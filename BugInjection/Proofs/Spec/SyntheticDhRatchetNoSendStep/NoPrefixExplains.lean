@@ -21,22 +21,16 @@ import Symbolic.Proofs.Swarm.CREF.RecvPrekeyNew.AcceptTie
 import Symbolic.Proofs.Swarm.CREF.RecvPrekeyNew.AcceptExplainPureA
 import Symbolic.Proofs.Swarm.CREF.RecvPrekeyNew.BobStartRun
 import Symbolic.Proofs.Swarm.CREF.SendWire.PendingPureA
-import Symbolic.Proofs.Swarm.UA.BI.Step
 import Symbolic.Proofs.Swarm.UA.XlateSteps
-import Symbolic.Proofs.Tests.CliNonvacuity.HandshakeCollisionsFalse
 import Symbolic.Proofs.Refinement.EncodeWithCovered
 import Symbolic.Proofs.Refinement.TripleRatchet.WireCovered
 import BugInjection.Proofs.Spec.RealPrims.CryptoEval
+import BugInjection.Proofs.Spec.SyntheticRecvCommon.CleanVisKit
+public import BugInjection.Proofs.Spec.SyntheticRecvCommon.PeelAgreeKit
 import DY.Trace.Basic
 import DY.Trace.Monad
 import DyLeanLemmas.DY.Trace.Basic
 import DyLeanLemmas.DY.Trace.Monad
-import DyLeanLemmas.DY.Trace.Manipulation
-import DyLeanLemmas.DY.Actions.Random
-import DyLeanLemmas.DY.Actions.Network
-import DyLeanLemmas.DY.Actions.ProtocolEvent
-import DyLeanLemmas.DY.Actions.PersistentLocalState
-import DyLeanLemmas.DY.Actions.PersistentGlobalState
 
 /-!
 # Send-Path Prefix Refutation for `DhRatchetNoSendStepCli` (`NoPrefixExplains.lean`)
@@ -95,23 +89,19 @@ open Symbolic.Swarm.CREF.CliPure.SndPure (gamma_trHonestWireMsg_addr)
 open Symbolic.Swarm.CREF.TR (Runs)
 open Symbolic.Swarm.CREF.TR.RecvHistStep2 (traceStatesP_setupTrace traceStatesP_at?_st)
 open Symbolic.Swarm.CREF.TR.RecvDec (getLocalState_snd)
-open Symbolic.Proofs.Swarm.UA.BI.Step (stepIn_ok next_network)
 open Symbolic.Proofs.Swarm.UA.XlateSteps (gamma_randTerm_eq stepIn_next run_bind_pure_snd)
-open Symbolic.Proofs.Tests.CliNonvacuity.HandshakeCollisionsFalse
-  (storeLocalState_tr_snd_eq logEvent_snd_eq)
+open Symbolic.BugInjection.Proofs.SyntheticRecvCommon.CleanTraceKit (append_len)
+open Symbolic.BugInjection.Proofs.SyntheticRecvCommon.CleanVisKit (encTrGen_lastSent)
+open Symbolic.BugInjection.Proofs.SyntheticRecvCommon.EncMsgRepKit
+  (exposures_kind_leak recv_outputs_accept split_vis_recv_rng)
+open Symbolic.BugInjection.Proofs.SyntheticRecvCommon.PeelAgreeKit
+  (stepsWF_append_right step_invisible_eq_network drawsMatch_single_pin at?_of_le_lt
+   NoPartyState noPartyState_setupTrace NoNewPartyState noNewPartyState_trans
+   noNewPartyState_runSteps_network noNewPartyState_step_other noPartyState_of_noNew
+   step_next_bobStart step_ok_encrypt step_next_encrypt step_ok_encryptAbort_false
+   step_ok_decrypt step_ok_decryptSkipped)
 
-/-! ## 1. `MatchesEventsAt` Peeling & `DrawsMatch` Single-Draw Pinning -/
-
-private theorem stepsWF_append_right :
-    ∀ (pre : List Step) {ss : List Step} {tr : ExecTrace},
-      StepsWF (pre ++ ss) tr → StepsWF ss (runSteps pre tr)
-  | [], _, _, hwf => hwf
-  | _ :: pre, _, _, ⟨_, _, hwf⟩ => stepsWF_append_right pre hwf
-
-private theorem step_invisible_eq_network {s : Step} (h : s.cls = .invisible) :
-    ∃ msg, s = .network msg := by
-  cases s <;> simp [Step.cls] at h
-  exact ⟨_, rfl⟩
+/-! ## 1. `MatchesEventsAt` Peeling & `NoBobState` / `NoNewBobState` -/
 
 private theorem matchesEventsAt_run_peel {interp : ExternInterpretation}
     {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost}
@@ -138,191 +128,12 @@ private theorem matchesEventsAt_run_peel {interp : ExternInterpretation}
       fun w hw => hsub w (List.mem_append_left _ hw),
       fun w hw => hsub w (List.mem_append_right _ hw), hrest⟩
 
-private theorem drawsMatch_single_pin {interp : ExternInterpretation}
-    {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost}
-    {visAll rest : List VisEntry} {ts : Nat} {coins : HwBytes}
-    (hgwf : GhostWF g visAll)
-    (hmem : rngEntry (randTerm ts 32) ∈ visAll)
-    (hdr : DrawsMatch interp r S g (rngEntry (randTerm ts 32) :: rest) coins) :
-    gamma interp S g (randTerm ts 32) = coins.take 32 := by
-  obtain ⟨pieces, _hne, hpref, hfa⟩ := hdr
-  obtain ⟨p, ps, hbm, _, rfl⟩ := List.forall₂_cons_right_iff.mp hfa
-  unfold BytesMatchEntry rngEntry at hbm
-  dsimp only [List.map] at hbm
-  have hp_eq : gamma interp S g (randTerm ts 32) = p := List.singleton_inj.mp hbm.2
-  have hlen_sig : (g.σ ts 32).length = 32 :=
-    hgwf.1 _ hmem rfl ts 32 (by decide) (by simp [rngEntry])
-  have hp_len : p.length = 32 := by
-    rw [← hp_eq, gamma_randTerm_eq _ _ _ _ _ (by decide)]
-    exact hlen_sig
-  obtain ⟨tail, hcoins⟩ := hpref
-  change p ++ ps.flatten ++ tail = coins at hcoins
-  rw [hp_eq, ← hcoins, List.append_assoc, ← hp_len, List.take_left]
+def NoBobState (tr : ExecTrace) : Prop := NoPartyState "bob" tr
 
-/-! ## 2. `NoBobState` & `NoNewBobState` Across Setup, Network, and Alice Steps -/
+theorem noBobState_setupTrace (r : ProtocolSetup) : NoBobState (setupTrace r) :=
+  noPartyState_setupTrace "bob" r
 
-def NoBobState (tr : ExecTrace) : Prop :=
-  ∀ i st, (tr.at? i : Option TRStEntry) ≠ some ⟨⟨"bob", st⟩⟩
-
-theorem noBobState_setupTrace (r : ProtocolSetup) : NoBobState (setupTrace r) := by
-  intro i st hat
-  exact traceStatesP_at?_st (traceStatesP_setupTrace (P := fun _ => False) r) hat
-
-def NoNewBobState (tr₀ tr : ExecTrace) : Prop :=
-  tr₀ ≤ tr ∧ ∀ j st, tr₀.length ≤ j → (tr.at? j : Option TRStEntry) ≠ some ⟨⟨"bob", st⟩⟩
-
-private theorem noNewBobState_refl (tr : ExecTrace) : NoNewBobState tr tr := by
-  refine ⟨DY.Trace.le_refl tr, fun j st hj hat => ?_⟩
-  exact absurd (bks_lt_length_of_at? hat) (by omega)
-
-private theorem at?_of_le_lt {E : Type} [ExecTraceTypes.Has E] {tr tr' : ExecTrace}
-    (hle : tr ≤ tr') {i : Nat} (hi : i < tr.length) :
-    (tr'.at? i : Option E) = (tr.at? i : Option E) := by
-  have hi' : i < tr'.length := Nat.lt_of_lt_of_le hi (DY.Trace.length_le tr tr' hle)
-  simp only [DY.Trace.at?, hi, hi', ↓reduceDIte]
-  rw [← DY.Trace.at_le tr tr' i hi hle]
-
-private theorem noNewBobState_trans {tr₀ tr₁ tr₂ : ExecTrace}
-    (h01 : NoNewBobState tr₀ tr₁) (h12 : NoNewBobState tr₁ tr₂) :
-    NoNewBobState tr₀ tr₂ := by
-  refine ⟨DY.Trace.le_trans _ _ _ h01.1 h12.1, fun j st hj hat => ?_⟩
-  by_cases hlt : j < tr₁.length
-  · rw [at?_of_le_lt h12.1 hlt] at hat
-    exact h01.2 j st hj hat
-  · exact h12.2 j st (Nat.le_of_not_lt hlt) hat
-
-private theorem noNewBobState_append_other {E : Type} [ExecTraceTypes.Has E] {tr₀ tr : ExecTrace}
-    (h : NoNewBobState tr₀ tr) (e : E)
-    (hnone : (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) : Option TRStEntry) = none) :
-    NoNewBobState tr₀ (tr.append e) :=
-  noNewBobState_trans h ⟨DY.Trace.append_le tr e, fun _ _ hj hat => by
-    rcases Symbolic.Swarm.COMPOSED.CompTrace.at?_append_cases hat with ⟨hlt, _⟩ | ⟨_, hp⟩
-    · omega
-    · rw [hnone] at hp; cases hp⟩
-
-private theorem noNewBobState_append_trSt_ne {tr₀ tr : ExecTrace} (h : NoNewBobState tr₀ tr)
-    (p : Participant) (hp : p ≠ "bob") (st₀ : TRState) :
-    NoNewBobState tr₀ (tr.append (TRStE p st₀)) :=
-  noNewBobState_trans h ⟨DY.Trace.append_le tr _, fun _ _ hj hat => by
-    rcases Symbolic.Swarm.COMPOSED.CompTrace.at?_append_cases hat with ⟨hlt, _⟩ | ⟨rfl, hproj⟩
-    · omega
-    · simp only [TRStE, Symbolic.Swarm.COMPOSED.CompTrace.proj_inj_eq, Option.some.injEq] at hproj
-      injection hproj with h1; injection h1 with hp_eq _; exact hp hp_eq⟩
-
-local macro "nbs_tac" hp:ident ho:ident hr:ident hst:ident hsp:ident hn:ident hk:ident hi:ident he:ident hs:ident hlmk:ident heq:ident hec:ident het:ident : tactic =>
-  `(tactic| repeat (first
-    | with_reducible apply Preserves.bind | with_reducible apply $hp:ident | with_reducible apply $ho:ident
-    | with_reducible apply Preserves.pure | with_reducible apply Preserves.failure | with_reducible apply $hr:ident
-    | with_reducible apply $hst:ident | with_reducible apply $hsp:ident | with_reducible apply $hn:ident
-    | with_reducible apply Preserves.getLocalState_tr | with_reducible apply Preserves.getLocalState_pq
-    | with_reducible apply $hk:ident | with_reducible apply $hi:ident
-    | with_reducible apply Preserves.receiveMessage | with_reducible apply Preserves.getEntry
-    | with_reducible apply Preserves.receiveSignalMsg | with_reducible apply Preserves.verifyMacAndDecrypt
-    | with_reducible apply $he:ident | with_reducible apply $hs:ident
-    | with_reducible apply Preserves.guardP | with_reducible apply Preserves.monadLiftErr
-    | with_reducible apply Preserves.guardTrace | with_reducible apply Preserves.requireTracePredicate
-    | with_reducible apply Preserves.traceLength | with_reducible apply $hlmk:ident
-    | with_reducible apply $heq:ident | with_reducible apply $hec:ident | with_reducible apply $het:ident
-    | split | with_reducible intro))
-
-private theorem noNewBobState_step_alice {s : Step} (tr : ExecTrace)
-    (hcls : s.cls = .party) (hp : s.party? = some "alice") :
-    NoNewBobState tr (s.next tr) := by
-  have hP_prod : ∀ {α β γ : Type} (p : α × β) (f : α → β → Traceful γ),
-      (∀ a b, Preserves (NoNewBobState tr) (f a b)) → Preserves (NoNewBobState tr) (Prod.casesOn p f) :=
-    fun ⟨a, b⟩ _ hf => hf a b
-  have hP_opt : ∀ {α β : Type} (o : Option α) (n : Traceful β) (f : α → Traceful β),
-      Preserves (NoNewBobState tr) n → (∀ a, Preserves (NoNewBobState tr) (f a)) →
-      Preserves (NoNewBobState tr) (Option.casesOn o n f) :=
-    fun o _ _ hn hs => match o with | none => hn | some a => hs a
-  have hRnd : ∀ n, Preserves (NoNewBobState tr) (DY.Random.genRand n : Traceful DY.Bytes) :=
-    fun n t h => (Runs.genRand t n).2.symm ▸ noNewBobState_append_other h (RndE n) rfl
-  have hNet : ∀ m, Preserves (NoNewBobState tr) (DY.Network.sendMessage m) :=
-    fun m t h => (Runs.sendMessage t m).2.symm ▸ noNewBobState_append_other h (NetE m) rfl
-  have hStTr : ∀ (st : TRState), Preserves (NoNewBobState tr) (DY.PersistentLocalState.storeLocalState "alice" st) :=
-    fun st t h => by rw [storeLocalState_tr_snd_eq]; exact noNewBobState_append_trSt_ne h "alice" (by decide) st
-  have hStPq : ∀ p (st : DY.Libsignal.PQXDH.PQXDHState), Preserves (NoNewBobState tr) (DY.PersistentLocalState.storeLocalState p st) :=
-    fun p st t h => (Runs.storeLocalState t p st).2.symm ▸ noNewBobState_append_other h (PQStE p st) rfl
-  have hEvPq : ∀ ev : DY.Libsignal.PQXDH.PQXDHEvent, Preserves (NoNewBobState tr) (DY.ProtocolEvent.logEvent ev) :=
-    fun ev t h => (Runs.logEvent t ev).2.symm ▸ noNewBobState_append_other h (PQEvE ev) rfl
-  have hEvC : ∀ ev : ComposedEvent, Preserves (NoNewBobState tr) (DY.ProtocolEvent.logEvent ev) :=
-    fun ev t h => by rw [logEvent_snd_eq]; exact noNewBobState_append_other h (CEvE ev) rfl
-  have hEvTr : ∀ ev : TREvent, Preserves (NoNewBobState tr) (DY.ProtocolEvent.logEvent ev) :=
-    fun ev t h => by rw [logEvent_snd_eq]; exact noNewBobState_append_other h (TREvE ev) rfl
-  have hKey : ∀ p h k, Preserves (NoNewBobState tr) (DY.Libsignal.PQXDH.getKey p h k) := fun p h _ =>
-    Preserves.bind (Preserves.getLocalState_pq p h) fun _ => Preserves.bind (Preserves.guardP _) fun _ => Preserves.pure _
-  have hId : ∀ p h, Preserves (NoNewBobState tr) (DY.Libsignal.PQXDH.lookupIdentity p h) := fun p h => by
-    unfold DY.Libsignal.PQXDH.lookupIdentity; refine Preserves.bind (Preserves.getEntry h) fun _ => ?_
-    split; · exact Preserves.bind (Preserves.guardP _) fun _ => Preserves.pure _
-    · exact Preserves.failure
-  have hLmk : ∀ s dir seed pq n r par st, Preserves (NoNewBobState tr) (logMessageKeyAndStore "alice" s dir seed pq n r par st) :=
-    fun _ _ _ _ _ _ _ st => Preserves.bind (hEvTr _) fun _ => hStTr st
-  have hErc : ∀ st pk, Preserves (NoNewBobState tr) (DY.Libsignal.TripleRatchet.ensureReceiverChain st pk) := fun st pk => by
-    simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only
-      [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor, DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
-    split
-    · exact Preserves.pure _
-    · exact Preserves.bind (Preserves.bind (Preserves.guardP _) fun _ => Preserves.bind (hRnd 32) fun _ => Preserves.pure _) fun _ => Preserves.pure _
-    · exact Preserves.failure
-  have hSkip : ∀ s pk rIdx src ck n k, Preserves (NoNewBobState tr) (DY.Libsignal.TripleRatchet.logSkippedKeys s pk rIdx src ck n k) := by
-    intro s pk rIdx src ck n k; induction k generalizing ck n with
-    | zero => exact Preserves.pure _
-    | succ k ih => exact Preserves.bind (hEvTr _) fun _ => ih _ _
-  have run_step : ∀ {c : DY.ReachabilityConfig} [DY.ReachabilityConfig.HasStep c reachability]
-      (x : c.Input) {α : Type} (f : Traceful α),
-      s.toInput = stepIn c x → ((c.step x).2.run tr).2.val = (f.run tr).2.val → Preserves (NoNewBobState tr) f →
-      NoNewBobState tr (s.next tr) := by
-    intro c _ x _ f hto hfeq hact; unfold Step.next; rw [hto, stepIn_next, hfeq]; exact hact tr (noNewBobState_refl tr)
-  cases s with
-  | aliceStart a b idStateIdx regIdxB bh =>
-    simp only [Step.party?, Option.some.injEq] at hp; subst hp
-    refine run_step (c := DY.Libsignal.Composed.aliceStart.reachability) ("alice", b, idStateIdx, regIdxB, bh)
-      (DY.Libsignal.Composed.aliceStart "alice" b idStateIdx regIdxB bh) rfl rfl ?_
-    simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.aliceStart_eq_inline]
-    exact Preserves.bind (by unfold DY.Libsignal.PQXDH.aliceHandshake; nbs_tac hP_prod hP_opt hRnd hStTr hStPq hNet hKey hId hErc hSkip hLmk hEvPq hEvC hEvTr)
-      fun _ => by nbs_tac hP_prod hP_opt hRnd hStTr hStPq hNet hKey hId hErc hSkip hLmk hEvPq hEvC hEvTr
-  | bobStart b a kh regIdxA mh pqIdx spqr =>
-    simp only [Step.party?, Option.some.injEq] at hp; subst hp
-    refine run_step (c := DY.Libsignal.Composed.bobStart.reachability) ("alice", a, kh, regIdxA, mh, pqIdx, spqr)
-      (DY.Libsignal.Composed.bobStart "alice" a kh regIdxA mh pqIdx spqr) rfl rfl ?_
-    simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.bobStart_eq_inline]
-    exact Preserves.bind (by unfold DY.Libsignal.PQXDH.bobHandshake; nbs_tac hP_prod hP_opt hRnd hStTr hStPq hNet hKey hId hErc hSkip hLmk hEvPq hEvC hEvTr)
-      fun _ => by nbs_tac hP_prod hP_opt hRnd hStTr hStPq hNet hKey hId hErc hSkip hLmk hEvPq hEvC hEvTr
-  | messageEncrypt me stateIdx cl pq =>
-    simp only [Step.party?, Option.some.injEq] at hp; subst hp
-    refine run_step (c := messageEncrypt.reachability) ("alice", stateIdx, cl, pq)
-      (messageEncrypt "alice" stateIdx cl pq) rfl rfl (by unfold messageEncrypt; nbs_tac hP_prod hP_opt hRnd hStTr hStPq hNet hKey hId hErc hSkip hLmk hEvPq hEvC hEvTr)
-  | messageEncryptAbort me stateIdx =>
-    simp only [Step.party?, Option.some.injEq] at hp; subst hp
-    refine run_step (c := DY.Libsignal.TripleRatchet.messageEncryptAbort.reachability) ("alice", stateIdx)
-      (DY.Libsignal.TripleRatchet.messageEncryptAbort "alice" stateIdx) rfl rfl (by unfold DY.Libsignal.TripleRatchet.messageEncryptAbort; nbs_tac hP_prod hP_opt hRnd hStTr hStPq hNet hKey hId hErc hSkip hLmk hEvPq hEvC hEvTr)
-  | messageDecrypt me stateIdx mIdx pq spqr =>
-    simp only [Step.party?, Option.some.injEq] at hp; subst hp
-    refine run_step (c := messageDecrypt.reachability) ("alice", stateIdx, mIdx, pq, spqr)
-      (messageDecrypt "alice" stateIdx mIdx pq spqr) rfl rfl ?_
-    simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
-    nbs_tac hP_prod hP_opt hRnd hStTr hStPq hNet hKey hId hErc hSkip hLmk hEvPq hEvC hEvTr
-  | messageDecryptSkipped me stateIdx mIdx sk pq spqr =>
-    simp only [Step.party?, Option.some.injEq] at hp; subst hp
-    refine run_step (c := messageDecryptSkipped.reachability) ("alice", stateIdx, mIdx, sk, pq, spqr)
-      (messageDecryptSkipped "alice" stateIdx mIdx sk pq spqr) rfl rfl (by unfold messageDecryptSkipped; nbs_tac hP_prod hP_opt hRnd hStTr hStPq hNet hKey hId hErc hSkip hLmk hEvPq hEvC hEvTr)
-  | _ => simp [Step.cls] at hcls
-
-private theorem noNewBobState_runSteps_network :
-    ∀ (pre : List Step) (tr : ExecTrace), (∀ x ∈ pre, ∃ msg, x = .network msg) → NoNewBobState tr (runSteps pre tr)
-  | [], tr, _ => noNewBobState_refl tr
-  | s :: pre, tr, hnet => by
-    obtain ⟨m, rfl⟩ := hnet s List.mem_cons_self
-    exact noNewBobState_trans ((next_network m tr).symm ▸ noNewBobState_append_other (noNewBobState_refl tr) (NetE m) rfl)
-      (noNewBobState_runSteps_network pre _ (fun x hx => hnet x (List.mem_cons_of_mem _ hx)))
-
-private theorem noBobState_of_noNew {tr tr' : ExecTrace}
-    (hnew : NoNewBobState tr tr') (h0 : NoBobState tr) : NoBobState tr' := by
-  intro i st hat
-  by_cases hlt : i < tr.length
-  · rw [at?_of_le_lt hnew.1 hlt] at hat
-    exact h0 i st hat
-  · exact hnew.2 i st (Nat.le_of_not_lt hlt) hat
+def NoNewBobState (tr₀ tr : ExecTrace) : Prop := NoNewPartyState "bob" tr₀ tr
 
 private theorem alice_step_noBobState {interp : ExternInterpretation}
     {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost}
@@ -334,12 +145,12 @@ private theorem alice_step_noBobState {interp : ExternInterpretation}
     (hrm : RunMatches interp r S g (runSteps pre tr) s e v initIds) :
     NoBobState (s.next (runSteps pre tr)) := by
   have hp : s.party? = some "alice" := hrm.2.1.trans (congrArg some halice)
-  exact noBobState_of_noNew
-    (noNewBobState_trans (noNewBobState_runSteps_network pre tr hnet)
-      (noNewBobState_step_alice (runSteps pre tr) hrm.1 hp))
+  exact noPartyState_of_noNew
+    (noNewPartyState_trans (noNewPartyState_runSteps_network pre tr hnet)
+      (noNewPartyState_step_other (runSteps pre tr) hrm.1 (by rw [hp]; decide)))
     h0
 
-/-! ## 3. Call 2 (`bob recv`) `BobDhsInv` & Call 3 (`bob send`) Wire Header Mismatch -/
+/-! ## 2. Call 2 (`bob recv`) `BobDhsInv` & Call 3 (`bob send`) Wire Header Mismatch -/
 
 def BobDhsInv (interp : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
     (coins : HwBytes) (tr : ExecTrace) : Prop :=
@@ -356,73 +167,6 @@ private theorem bobDhsInv_of_noNew {interp : ExternInterpretation}
     exact hinv i st hat
   · exact False.elim (hnew.2 i st (Nat.le_of_not_lt hlt) hat)
 
-private theorem step_next_bobStart (b a : Participant) (kh : DY.Libsignal.PQXDH.BobKeyHandles)
-    (regA : Nat) (mh : DY.Libsignal.PQXDH.PreKeyMsgHandles) (pqIdx : Nat) (spqr : UInt32)
-    (tr : ExecTrace) :
-    (Step.bobStart b a kh regA mh pqIdx spqr).next tr =
-      (Move.bobStart b a kh regA mh pqIdx spqr 0).next tr := by
-  dsimp only [Move.next, Move.act, Step.next, Step.toInput]
-  erw [stepIn_next]
-  exact (run_bind_pure_snd _ tr).symm
-
-private theorem step_ok_decrypt (me : Participant) (stateIdx mIdx pq : Nat) (spqr : UInt32)
-    (tr : ExecTrace) :
-    (Step.messageDecrypt me stateIdx mIdx pq spqr).ok tr =
-      ((messageDecrypt me stateIdx mIdx pq spqr).run tr).1.isSome :=
-  stepIn_ok messageDecrypt.reachability (me, stateIdx, mIdx, pq, spqr) tr
-
-private theorem step_ok_decryptSkipped (me : Participant) (stateIdx mIdx sk pq : Nat)
-    (spqr : UInt32) (tr : ExecTrace) :
-    (Step.messageDecryptSkipped me stateIdx mIdx sk pq spqr).ok tr =
-      ((messageDecryptSkipped me stateIdx mIdx sk pq spqr).run tr).1.isSome :=
-  stepIn_ok messageDecryptSkipped.reachability (me, stateIdx, mIdx, sk, pq, spqr) tr
-
-private theorem exposures_kind_leak {tr tr' : ExecTrace} {w : VisEntry}
-    (hw : w ∈ exposures tr tr') : w.kind = .leak := by
-  unfold exposures at hw
-  rcases List.mem_append.mp hw with hw | hw
-  · obtain ⟨j, _, hj⟩ := List.mem_filterMap.mp hw
-    unfold pqExposureAt at hj
-    rcases h : tr'.getEventAt DY.Libsignal.PQXDH.PQXDHEvent j with _ | ev <;> rw [h] at hj
-    · cases hj
-    · cases ev <;> simp at hj <;> subst hj <;> rfl
-  · obtain ⟨j, _, hj⟩ := List.mem_filterMap.mp hw
-    unfold trExposureAt at hj
-    rcases h : tr'.getEventAt TREvent j with _ | ev <;> rw [h] at hj
-    · cases hj
-    · cases ev <;> simp at hj <;> subst hj <;> rfl
-
-private theorem recv_outputs_accept {interp : ExternInterpretation}
-    {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost}
-    {e : RunEvent} {outs : List VisEntry} {initIds : Option BundlePreKeyIds}
-    (hexit : ∃ out, e.exit = some (0, out))
-    (hcmd : ∃ peer, e.cmd = .recv peer)
-    (hout : OutputsMatch interp r S g e outs initIds) :
-    ∃ w_out, outs = [w_out] ∧ w_out.kind = .accept := by
-  obtain ⟨out, he⟩ := hexit
-  obtain ⟨peer, hc⟩ := hcmd
-  unfold OutputsMatch at hout
-  rw [he, hc] at hout
-  obtain ⟨w_out, rfl, hbm⟩ := hout
-  exact ⟨w_out, rfl, hbm.1.symm⟩
-
-private theorem split_vis_recv_rng {inp v₀ v₂ w_out : VisEntry} {drs rest : List VisEntry}
-    {ts : Nat}
-    (hvis : inp :: (drs ++ [w_out]) = v₀ :: rngEntry (randTerm ts 32) :: v₂ :: rest)
-    (hkind : w_out.kind = .accept) :
-    inp = v₀ ∧ ∃ drs_rest, drs = rngEntry (randTerm ts 32) :: drs_rest := by
-  injection hvis with hinp htail
-  refine ⟨hinp, ?_⟩
-  cases drs with
-  | nil =>
-    dsimp only [List.nil_append] at htail
-    injection htail with hw _
-    rw [hw] at hkind; cases hkind
-  | cons d drs_rest =>
-    dsimp only [List.cons_append] at htail
-    injection htail with hd _
-    exact ⟨drs_rest, congrArg (· :: drs_rest) hd⟩
-
 private theorem bob_recv_step_dhsInv {interp : ExternInterpretation}
     {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost}
     {initIds : Option BundlePreKeyIds} {tr : ExecTrace} {pre : List Step} {s : Step}
@@ -438,7 +182,7 @@ private theorem bob_recv_step_dhsInv {interp : ExternInterpretation}
     BobDhsInv interp S g e.coins (s.next (runSteps pre tr)) := by
   set tr₂ := runSteps pre tr
   have hnoBob₂ : NoBobState tr₂ :=
-    noBobState_of_noNew (noNewBobState_runSteps_network pre tr hnet) hnoBob
+    noPartyState_of_noNew (noNewPartyState_runSteps_network pre tr hnet) hnoBob
   obtain ⟨_hcls, hparty, hfits, hpeer, hok, hexit, hvis_eq,
     inp, drs, outs, hv_split, _hbm_in, hdr, hout, _hrf, _hpf⟩ := hrm
   obtain ⟨peer₂, hcmd₂⟩ := hcmd
@@ -531,72 +275,40 @@ private theorem not_send_mem_encDraws {nr : List (DY.Bytes × Nat)} {v : VisEntr
     · cases hk
     · obtain ⟨_, _, rfl⟩ := List.mem_map.mp hrest; cases hk
 
-private theorem step_ok_encryptAbort_false (me : Participant) (stateIdx : Nat) (tr : ExecTrace) :
-    (Step.messageEncryptAbort me stateIdx).ok tr = false := by
-  unfold Step.ok Step.toInput
-  rw [stepIn_ok DY.Libsignal.TripleRatchet.messageEncryptAbort.reachability (me, stateIdx) tr]
-  dsimp only [DY.Libsignal.TripleRatchet.messageEncryptAbort.reachability, DY.Libsignal.TripleRatchet.messageEncryptAbort]
-  rw [run_bind_fst]
-  rcases ((DY.PersistentLocalState.getLocalState me stateIdx : Traceful TRState).run tr).1 with _ | _
-  · rfl
-  · dsimp only; rw [run_bind_fst, (Runs.genRand _ 32).1]; dsimp only; rw [DY.Traceful.run_failure]; rfl
-
 private theorem messageEncrypt_lastSent {me : Participant} {stateIdx cl pq : Nat} {tr₁ : ExecTrace}
     (hok : (Step.messageEncrypt me stateIdx cl pq).ok tr₁ = true) :
     ∃ st ctTerm pqTerm mac,
       (tr₁.at? stateIdx : Option TRStEntry) = some ⟨⟨me, st⟩⟩ ∧
       lastSent tr₁ ((Step.messageEncrypt me stateIdx cl pq).next tr₁) =
         some (DY.Concat.concat (trHonestWireMsg (DY.DiffieHellman.dhPk st.dhs) st.ns st.pn ctTerm pqTerm) mac) := by
-  unfold Step.ok Step.toInput at hok; rw [stepIn_ok messageEncrypt.reachability (me, stateIdx, cl, pq) tr₁] at hok
-  have hnext : (Step.messageEncrypt me stateIdx cl pq).next tr₁ = _ := stepIn_next messageEncrypt.reachability (me, stateIdx, cl, pq) tr₁
-  dsimp only [messageEncrypt.reachability] at hok hnext; unfold messageEncrypt at hok hnext
-  rw [run_bind_fst] at hok; rw [run_bind_snd] at hnext
+  rw [step_ok_encrypt] at hok; unfold messageEncrypt at hok; rw [run_bind_fst] at hok
   rcases hst : ((DY.PersistentLocalState.getLocalState me stateIdx : Traceful TRState).run tr₁).1 with _ | st
   · rw [hst] at hok; cases hok
   · have hat_st := bks_stored_of_getLocalState hst
-    rw [hst, getLocalState_snd] at hok hnext; dsimp only at hok hnext
-    have hguard : (_root_.guard (st.ns ≠ u32Max) : Traceful Unit) = pure () := by
-      unfold _root_.guard; split; · rfl
-      · next hneg => exfalso; unfold _root_.guard at hok; split at hok; exact hneg ‹_›; rw [run_bind_fst, DY.Traceful.run_failure] at hok; cases hok
-    rw [hguard, run_bind_fst, DY.Traceful.run_pure] at hok; rw [hguard, run_bind_snd, DY.Traceful.run_pure] at hnext; dsimp only at hok hnext
-    rw [run_bind_fst, (Runs.genRand tr₁ 32).1, (Runs.genRand tr₁ 32).2] at hok
-    rw [run_bind_snd, (Runs.genRand tr₁ 32).1, (Runs.genRand tr₁ 32).2] at hnext; dsimp only at hok hnext
-    let tr_r1 := tr₁.append (RndE 32)
-    rw [run_bind_fst, (Runs.genRand tr_r1 cl).1, (Runs.genRand tr_r1 cl).2] at hok
-    rw [run_bind_snd, (Runs.genRand tr_r1 cl).1, (Runs.genRand tr_r1 cl).2] at hnext; dsimp only at hok hnext
-    let tr_r2 := tr_r1.append (RndE cl); let spqrOut := DY.Spqr.spqrSend st.spqr (randTerm tr_r1.length cl)
-    rw [run_bind_fst, (Runs.sendMessage tr_r2 spqrOut.2.1).1, (Runs.sendMessage tr_r2 spqrOut.2.1).2] at hok
-    rw [run_bind_snd, (Runs.sendMessage tr_r2 spqrOut.2.1).1, (Runs.sendMessage tr_r2 spqrOut.2.1).2] at hnext; dsimp only at hok hnext
-    let tr_k := tr_r2.append (NetE spqrOut.2.1)
-    rw [run_bind_fst, rpkT_receiveMessage_fst, receiveMessage_snd] at hok
-    rw [run_bind_snd, rpkT_receiveMessage_fst, receiveMessage_snd] at hnext
-    rcases hpq : tr_k.getMessageSentAt pq with _ | pqSalt
+    rw [hst, getLocalState_snd] at hok; dsimp only at hok
+    have hns : st.ns ≠ u32Max := fun hm => by
+      rw [run_bind_fst] at hok
+      simp only [_root_.guard, hm, ne_eq, not_true_eq_false, ↓reduceIte, DY.Traceful.run_failure] at hok
+      cases hok
+    rw [run_bind_fst, show (_root_.guard (st.ns ≠ u32Max) : Traceful Unit) = pure () by
+      unfold _root_.guard; simp [hns], DY.Traceful.run_pure] at hok; dsimp only at hok
+    rw [run_bind_fst, (Runs.genRand tr₁ 32).1, (Runs.genRand tr₁ 32).2] at hok; dsimp only at hok
+    rw [run_bind_fst, (Runs.genRand _ cl).1, (Runs.genRand _ cl).2] at hok; dsimp only at hok
+    rw [run_bind_fst, (Runs.sendMessage _ _).1, (Runs.sendMessage _ _).2] at hok; dsimp only at hok
+    rw [run_bind_fst, rpkT_receiveMessage_fst] at hok
+    rcases hpq : (((tr₁.append (RndE 32)).append (RndE cl)).append (NetE _)).getMessageSentAt pq with _ | pqSalt
     · rw [hpq] at hok; cases hok
-    · rw [hpq] at hnext; dsimp only at hnext
-      have hlog : ∀ (ev : TREvent) (t : ExecTrace), ((DY.ProtocolEvent.logEvent ev).run t).1 = some () := fun _ _ => by
-        simp only [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1, DY.Traceful.run_bind, DY.Traceful.run_mk, DY.Traceful.run_pure]
-      let m := randTerm tr₁.length 32; let seed := (kdfCk st.cks).2; let keys := trMsgKeys pqSalt seed
-      let ctTerm := DY.SymEnc.symEnc keys.cipherKey keys.iv m
-      let wire := trHonestWireMsg (DY.DiffieHellman.dhPk st.dhs) st.ns st.pn ctTerm spqrOut.2.2
-      let mac := computeMac keys.macKey st.myIk st.peerIk wire
-      let evSent := TREvent.Sent me st.peer (DY.DiffieHellman.dhPk st.dhs) st.ns m
-      rw [run_bind_snd, hlog evSent tr_k, logEvent_snd_eq evSent tr_k] at hnext; dsimp only at hnext
-      let tr_s := tr_k.append (TREvE evSent); rw [run_bind_snd] at hnext; unfold logMessageKeyAndStore at hnext
-      let evMk := TREvent.MessageKey (st.sessionInfo me) .sender seed pqSalt st.ns st.rIdx stateIdx
-      rw [run_bind_snd, run_bind_fst, hlog evMk tr_s, logEvent_snd_eq evMk tr_s] at hnext; dsimp only at hnext
-      let tr_mk := tr_s.append (TREvE evMk); let st' : TRState := { st with cks := (kdfCk st.cks).1, ns := st.ns + 1, spqr := spqrOut.1 }
-      have hst1 : ((DY.PersistentLocalState.storeLocalState me st').run tr_mk).1 = some tr_mk.length := by
-        simp only [DY.PersistentLocalState.storeLocalState_eq_1, DY.PersistentGlobalState.storeGlobalState_eq_1, DY.appendEntry_eq_1, DY.Traceful.run_mk]
-      rw [hst1, storeLocalState_tr_snd_eq me st' tr_mk] at hnext; dsimp only at hnext
-      let tr_bef := tr_mk.append (TRStE me st'); let msgTerm := DY.Concat.concat wire mac
-      rw [(Runs.sendMessage tr_bef msgTerm).2] at hnext
-      refine ⟨st, ctTerm, spqrOut.2.2, mac, hat_st, ?_⟩
-      rw [hnext]; unfold lastSent
-      have hlen_app : ∀ {E : Type} [ExecTraceTypes.Has E] (t : ExecTrace) (x : E), (t.append x).length = t.length + 1 := fun _ _ => by
-        simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
-      have hlt : tr₁.length < (tr_bef.append (NetE msgTerm)).length := by dsimp [tr_bef, tr_mk, tr_s, tr_k, tr_r2, tr_r1]; simp only [hlen_app]; omega
-      simp only [hlt, ↓reduceIte, show (tr_bef.append (NetE msgTerm)).length - 1 = tr_bef.length by rw [hlen_app]; omega]
-      exact rpkT_getMessageSentAt_of_at? (Symbolic.Swarm.CREF.at?_append_length tr_bef (NetE msgTerm))
+    · have hpq_at : (((tr₁.append (RndE 32)).append (RndE cl)).append
+          (NetE (DY.Spqr.spqrSend st.spqr
+            (Symbolic.Proofs.Tests.Shared.Composed.Runs.rnd (tr₁.length + 1) cl)).2.1)).at? pq =
+          some (NetE pqSalt) := by
+        have h := Symbolic.Swarm.CREF.rpkT_at?_of_getMessageSentAt hpq
+        rw [append_len] at h
+        exact h
+      have hnext := (step_next_encrypt me stateIdx cl pq tr₁).trans
+        (Symbolic.BugInjection.Proofs.SyntheticRecvCommon.CleanTraceKit.Runs.messageEncryptGen hat_st hns hpq_at).2
+      rw [hnext, encTrGen_lastSent]
+      exact ⟨st, _, _, _, hat_st, rfl⟩
 
 private theorem whisper_ratchetKey_slice (addr rkB ctB pqB macB : HwBytes) (c pc : Nat) (hrk_len : rkB.length = 32) :
     ((wireWhisperTag :: (trWireBytes addr canonicalVariation ⟨4, rkB, c, pc, ctB⟩ pqB ++ macB)).drop 5).take 32 = rkB := by
@@ -636,7 +348,7 @@ theorem not_explains_prefix4_of_pub2
   have hdhs₃ := bob_recv_step_dhsInv halice_r hgwf hnb₂ hnet₂ rfl ⟨_, rfl⟩ hrm₂ hv₂_sub
   obtain ⟨pre₃, s₃, _, v₃, _, hnet₃, _, hrm₃, _, _, _⟩ := matchesEventsAt_run_peel (fun h => h _ rfl) hwf₃ hme₃ hvs₃_sub
   set tr₃ := runSteps pre₃ (s₂.next (runSteps pre₂ (s₁.next (runSteps pre₁ (s₀.next (runSteps pre₀ (setupTrace r)))))))
-  have hdhs_tr₃ := bobDhsInv_of_noNew (noNewBobState_runSteps_network pre₃ _ hnet₃) hdhs₃
+  have hdhs_tr₃ := bobDhsInv_of_noNew (noNewPartyState_runSteps_network pre₃ _ hnet₃) hdhs₃
   obtain ⟨_, hparty₃, hfits₃, _, hok₃, _, hv₃_eq, _, _, outs₃, hv₃_split, _, _, houts₃, _, _⟩ := hrm₃
   have hcmd₃ : dhEv3.cmd = .send ⟨"8a6f1c2e-3b4d-4e5f-9a0b-1c2d3e4f5a6b", 1⟩ := rfl
   have hexit₃ : dhEv3.exit = some (0, dhOut3) := rfl

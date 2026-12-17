@@ -345,7 +345,7 @@ private theorem codeAtomLoaded_jump26_veneer_align4
   intro ⟨hprop, halign_pc⟩
   have hsr := (ObjLink.singleRelocRealizesWord_iff _ _ _ _ _ _ _).mpr hprop
   simp only [ObjLink.singleRelocRealizesWord, ObjLink.LinkPlacement.isUndefWeakTarget,
-    ObjLink.LinkPlacement.resolveTarget_zero, hven, Option.getD_some,
+    hven, Option.getD_some,
     Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, ObjLink.branchInRangeBV_iff] at hsr
   have hd : (v - (pl.atomAddr atom.id + BitVec.ofNat 64 0)).toNat % 4 = 0 := hsr.1.1
   have hv_lt : v.toNat < 2 ^ 64 := v.isLt

@@ -13,6 +13,7 @@ public import Computational.Proofs.LegacySpec.Pqxdh.Security.Headline
 public import Computational.Proofs.SignalPqxdh.TwoKeyAndAuthStatements -- proof-setup: allow-public-import
 public import Computational.Proofs.SpecLemmas.SignalPqxdh.Assumptions -- proof-setup: allow-public-import
 public import Computational.Specifications.Pqxdh.Bound
+import LibsignalBinary.UntrustedSpecs.E2E.Pqxdh
 
 public section
 
@@ -115,7 +116,7 @@ structure PqxdhBounds (S : Setup) (R : PqxdhReds S) : Prop where
 
 theorem headline_of_security (hSec : ∀ (S : Setup), PqxdhSecurityStatement S) :
     Headline :=
-  fun P S => ⟨wellFormed_pqxdhCorrect P, hSec S⟩
+  fun P S => ⟨LibsignalBinary.UntrustedSpecs.E2E.Pqxdh.wellFormed_pqxdhCorrect P, hSec S⟩
 
 end SignalPqxdh.Security
 

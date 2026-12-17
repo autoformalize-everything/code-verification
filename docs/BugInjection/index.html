@@ -196,16 +196,21 @@
     <p class="lead">
       Interactive, standalone HTML walkthroughs of the bug-injection suites that test our formal
       security theorems <code>SignalSessionSecure</code> (<code>Symbolic/</code>) and
-      <code>libsignal_cli_pq_binary_correct</code> / <code>libsignal_cli_pq_secure_elf_binary</code>
+      <code>libsignal_cli_pq_binary_correct</code> / <code>libsignal_cli_pq_secure_standard_model</code> /
+      <code>libsignal_cli_pq_secure_random_oracle_hkdf</code>
       (<code>Computational/</code>) directly on compiled <code>libsignal-cli</code> ARM64 ELF
-      binaries. Every proved mutant carries a zero-<code>sorry</code> Lean disproof
-      <code>&not; SignalSessionSecure mutantCliElfBytes</code> in <code>BugInjection/</code>.
+      binaries. Across <code>BugInjection/</code>, 33 bugs carry zero-<code>sorry</code> symbolic
+      disproofs (<code>DisproofSymbolic.lean</code>) and 42 carry zero-<code>sorry</code>
+      computational ELF disproofs (<code>DisproofComputational.lean</code>: 41 Tier 1a
+      <code>BinaryRefinementRefuted</code>, plus <code>Synthetic/Bug05</code> proving Tier 2
+      <code>GameAdvantageRefuted</code> / <code>BenchmarkGuaranteeRefuted</code> under
+      <code>BenchmarkSampleNttRare</code> alongside unconditional Tier 1a).
     </p>
 
     <div class="summary-strip" aria-label="Suite summary metrics">
       <div class="stat">
-        <span class="stat-num">33 Proved</span>
-        <span class="stat-label">Total <code>0 sorry</code> ELF disproofs (4 historical + 17 synthetic + 12 natural)</span>
+        <span class="stat-num">33 Sym + 42 Comp</span>
+        <span class="stat-label"><code>0 sorry</code> ELF disproofs (4 historical + 17 synthetic + 12 sym / 21 comp natural)</span>
       </div>
       <div class="stat">
         <span class="stat-num">17 + 5</span>
@@ -245,7 +250,7 @@
       <a class="catalog-card" href="synthetic/index.html">
         <div class="card-top">
           <span class="pill pill-accent">White-Box Spec Coverage</span>
-          <span class="pill pill-verified">17 / 17 Symbolic Proved</span>
+          <span class="pill pill-verified">17 Sym + 17 Comp Proved</span>
         </div>
         <h2>Synthetic Spec-Audit Mutants (17 + 5)</h2>
         <p>
@@ -263,14 +268,16 @@
       <a class="catalog-card" href="natural/index.html">
         <div class="card-top">
           <span class="pill pill-accent">Spec-Blind External Validity</span>
-          <span class="pill pill-verified">12 / 12 In-Scope Proved</span>
+          <span class="pill pill-verified">12 Sym + 21 Comp Proved</span>
         </div>
         <h2>Spec-Blind Natural Mutants (46)</h2>
         <p>
           Searchable, filterable triage ledger across all 46 safe-Rust natural mutants authored
           spec-blind from 15 real 2024&ndash;2026 <code>signalapp/libsignal</code> fixes: 12 proved
-          in-scope <code>Symbolic</code> disproofs, 1 specification revision exposed (<code>#26</code>),
-          and 33 justified out-of-scope mutants (including 9 caught by <code>Computational</code>).
+          in-scope <code>Symbolic</code> disproofs (all 12 also proved in <code>Computational</code>,
+          including <code>#05</code> and <code>#08</code> under tightened <code>DEV-CLI3</code> Clause 6),
+          1 specification revision exposed (<code>#26</code>), and 33 justified out-of-<code>Symbolic</code>-scope
+          mutants (including 9 additional mutants proved in <code>Computational</code>).
         </p>
         <div class="card-meta">
           <span><code>BugInjection/Mutants/Natural/</code></span>
@@ -282,9 +289,12 @@
     <section class="note-box" aria-label="Lean proofs and build pipeline">
       <h3>Complete Lean Proof Index &amp; Replay Pipeline</h3>
       <p>
-        All 33 kernel-proved ELF-direct disproofs (<code>&not; SignalSessionSecure mutantCliElfBytes</code>,
-        <code>0 sorry</code>, standard Lean axioms only) and their machine-free specification halves,
-        non-vacuity checks, and stock-link replay workflow are indexed in
+        All 33 symbolic (<code>DisproofSymbolic.lean</code>, <code>&not; SignalSessionSecure mutantCliElfBytes</code>)
+        and 42 computational (<code>DisproofComputational.lean</code>: 41 Tier 1a
+        <code>BinaryRefinementRefuted</code> plus <code>Synthetic/Bug05</code> Tier 2 under
+        <code>BenchmarkSampleNttRare</code> alongside Tier 1a) kernel-proved ELF-direct disproofs
+        (<code>0 sorry</code>, standard Lean axioms only), together with their machine-free specification
+        halves, non-vacuity checks, and stock-link replay workflow, are indexed in
         <code>BugInjection/README.md</code> and <code>BugInjection/PIPELINE.md</code>.
       </p>
     </section>

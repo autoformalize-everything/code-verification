@@ -1,4 +1,4 @@
-# Translation configuration for `VerifiedLibraries/Musl/Implementation` (`rust-obj2lean`).
+# Translation configuration for `VerifiedLibraries/Musl/Implementation` (`elf2lean`).
 
 obj_name = "musl"
 title = "`VerifiedLibraries/Musl/Implementation`"
@@ -8,7 +8,7 @@ build_script = "build.sh"
 c_archives = ["build/libmusl_runtime.a"]
 
 [native_compiler]
-zig_version = "0.16.0"
+zig_version = "0.17.1"
 
 [atoms]
 atoms_file = "Generated/MuslAtoms.lean"

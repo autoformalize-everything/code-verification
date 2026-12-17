@@ -22,6 +22,7 @@ import Computational.Proofs.ReductionDsl.SizeBudgetBridge
 import Computational.Proofs.Game.PromotedCostedReds.AtomicOpsHonest
 import Computational.Proofs.ReductionDsl.SessionIoFacts
 import Computational.Proofs.Tactics.RdslBoundTactic
+import ProofLib.Solvers
 
 /-!
 # Tracker-Halted Promoted `CostedReduction`s for Hop 2
@@ -39,10 +40,9 @@ set_option autoImplicit false
 namespace Computational.Proofs.Game.PromotedCostedReds.HaltedSpkHop2RInProg
 
 open OracleSpec OracleComp
-open _root_.ReductionDsl (Sig Ty Var Env Ops Iface GameCodec Expr Comp CostedReduction
-  bits reductionSizeBudget atomicSig atomicSessionOps atomicSamplers
-  coinOnlyIface extractPtPrfIface atomicPrfIface e2eSessionCodec
-  BV256 BV512 U32 PtT GhostStT PlainT B recvResultT smQT smRT)
+open _root_.ReductionDsl (Ty Iface Expr Comp CostedReduction bits reductionSizeBudget
+  atomicSig atomicSessionOps atomicSamplers coinOnlyIface extractPtPrfIface atomicPrfIface
+  e2eSessionCodec BV256 PtT GhostStT PlainT B recvResultT smQT smRT)
 open Computational.Proofs.Game.PromotedCostedReds.AtomicOpsHonest
   (atomicSessionOps_sizeHonest atomicSamplers_sizeHonest)
 open _root_.CryptoGames (Party)
@@ -55,68 +55,52 @@ open CryptoGames.LibsignalSession (Crypto IdentityKey PublicKey GhostState KeyPa
   currentVersion)
 open CryptoGames.Ratchet.LibsignalSim (kemTrackEnc)
 open CryptoVerification.LibsignalSpqrV1 (MlKem spqrV1SessionUniformCoins)
-open CryptoVerification.LibsignalSession (ratchetCostBudget GRedBounded)
+open CryptoVerification.LibsignalSession (GRedBounded)
 open CryptoVerification.E2E (Bytes Hop2Aux Hop2Comp Hop2Hyb hop2Unif paramsIdsWithSpqr
   spkSwapHybridCount SpkSwapPrgHybridProg evalSpkSwapPrgHybrid
   SpkSwapPrfHybridProg evalSpkSwapPrfHybrid spkTier1Budget spkTier2Budget spkHopBudget)
 open CryptoVerification.E2E.Costed (gRedBounded_of_bounds gRedBounded_select_spkHopBudget_tier1First)
+open Computational.Proofs.SpecLemmas.Session.KemFailTrackBridge (KemFailSessionTrack initKemFailTrack)
 open Computational.Proofs.E2E.Dsl.DrSessionSimBookkeeping (e2eGsTy)
 open Computational.Proofs.E2E.Dsl.DrSessionSim (drCrArmC)
 open Computational.Proofs.Game.PromotedCostedReds.DrSessionSimSize (drCrArmC_size_le)
 open Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge (zeroPqxdhPrims
-  sessPureOp sessSpqrKemOp liftTy wk1Comp wk1Comp_eval
-  coinE2EIface liftCompCoins)
+  sessPureOp sessSpqrKemOp wk1Comp wk1Comp_eval coinE2EIface liftCompCoins)
 open Computational.Proofs.Game.PromotedCostedReds.SessionProgCommon (comp_eval_bind
   wk1Comp_size liftCompCoins_size_le e2eSessionCodec_rdec_liftVal_smRenc
   eval_eq_simulateQ_of_enc isQueryBoundP_of_makesAtMostQueries
-  dummyBoolSessionRed dummyBoolSessionRed_totalQueries dummyBoolSessionRed_totalCost_le
-  session_cost_le_ratchetCostBudget)
+  dummyBoolSessionRed dummyBoolSessionRed_totalQueries)
 open Computational.Proofs.E2E.Dsl.SmReachInv (SmReachBounded)
 open Computational.Proofs.Game.PromotedCostedReds.KemFailRedInit (kemTrackT)
-open Computational.Proofs.Game.PromotedCostedReds.KemFailRedSendCorrSub (boolOrE boolEqE
-  trE_e trE_c trE_st trE_sentB trE_sendCtr trE_cand trMk
-  bytes2EqLitE issue1275ScanStepE swapPairsStepE issue1275FixEsC honestExchangeFailsAtomicC
-  encRandBvAtomicE isKeysUnsampledV1E isHeaderReceivedV1E ekSideIsAE nextKemCoinsAtomicE
-  nextKemCandAtomicC stepPostKemSendE stepKemFailSendAtomicC)
-open Computational.Proofs.Game.PromotedCostedReds.KemFailRedDeliverWitness (KemTrackDeliverInv
-  KemTrackDeliverInv.mono)
+open Computational.Proofs.Game.PromotedCostedReds.KemFailRedSendCorrSub (trE_cand)
+open Computational.Proofs.Game.PromotedCostedReds.KemFailRedDeliverWitness (KemTrackDeliverInv)
 open Computational.Proofs.Game.PromotedCostedReds.KemFailRedDeliverWitnessSub (listNthOptB
   b64Take48ToB32E kemTrackDeliverAtomicE kemOnDeliverPostAtomicE)
-open Computational.Proofs.Game.PromotedCostedReds.SpkHop2RInDefs (hop2FullStTy hop2ChallTy
-  Hop2Mode Hop2EvalSpec Hop2AuxBounded
-  prgCoinMode prgLiftedMode prfOracleMode prgLiftedMode_evalSpec prfOracleMode_evalSpec
-  compCoinToPrf compCoinToPrf_wk1Comp compCoinToPrf_eval_eq_liftM
-  queries_coinOnly_zero redCoinToPrf eval_redCoinToPrf
-  stS stGs stAux stChall stMk auxBad draw256Coin_eval
-  hop2DlArmC size_hop2DlArmC hop2IjArmC size_hop2IjArmC)
+open Computational.Proofs.Game.PromotedCostedReds.SpkHop2RInDefs (hop2ChallTy
+  Hop2Mode Hop2EvalSpec Hop2AuxBounded prgCoinMode prgLiftedMode prfOracleMode
+  prgLiftedMode_evalSpec prfOracleMode_evalSpec compCoinToPrf compCoinToPrf_wk1Comp
+  compCoinToPrf_eval_eq_liftM queries_coinOnly_zero redCoinToPrf eval_redCoinToPrf
+  stS stGs stAux stChall stMk auxBad draw256Coin_eval hop2DlArmC size_hop2DlArmC
+  hop2IjArmC size_hop2IjArmC)
 open Computational.Proofs.Game.PromotedCostedReds.HaltedSpkHop2Step (hop2HaltedStTy
-  hstBase hstSessionTr hstTr hstWires hstMk hop2HaltedEnc
-  hop2InitBodyTrackC hop2InitPrfTrackC queries_hop2InitPrfTrackC
-  cost_hop2InitBodyTrackC cost_hop2InitPrfTrackC
-  size_hop2InitBodyTrackC_le size_hop2InitPrfTrackC_le
-  hop2InitTrackImpl hop2InitBodyTrackC_eval_and_inv
-  findHonestWireIdxE size_findHonestWireIdxE
+  hstBase hstSessionTr hstTr hstWires hstMk hop2InitBodyTrackC hop2InitPrfTrackC
+  queries_hop2InitPrfTrackC size_hop2InitBodyTrackC_le size_hop2InitPrfTrackC_le
+  hop2InitTrackImpl hop2InitBodyTrackC_eval_and_inv findHonestWireIdxE size_findHonestWireIdxE
   trPreE2EC chPreE2EC sendPostE2EC hop2SendAfterPreTrackC hop2StepTrackC
-  queries_hop2StepTrackC compCoinToPrf_hop2StepTrackC cost_hop2StepTrackC
-  size_trPreE2EC size_chPreE2EC size_sendPostE2EC)
+  queries_hop2StepTrackC compCoinToPrf_hop2StepTrackC size_trPreE2EC size_chPreE2EC size_sendPostE2EC)
 open Computational.Proofs.Game.PromotedCostedReds.HaltedSpkHop2Eval (kemBridgeToRef
   kemSessionBridgeToRef hop2BridgeHaltedEnc hop2StepTrackC_eval_and_inv)
 open Computational.Proofs.E2E.HaltedSpkDefs (hop2ImplTrackHalted hop2GameTrackHalted
   hop2PrgRedKTrackHalted hop2PrfRedKTrackHalted)
 open Computational.Proofs.Game.PromotedCostedReds.HaltedSpkHop2Tier1Tight (
   session_cost_le_spkTier1Budget q_add_eleven_le_spkTier1Budget
-  spkTier1Budget_mono_qep spkTier1Budget_le_ratchetCostBudget
   max_hop2StepTrackC_cost_le_tier1 cost_hop2InitBodyTrackC_tight cost_hop2InitPrfTrackC_tight)
 open Computational.Proofs.Game.PromotedCostedReds.HaltedSpkHop2Tier2Step (
-  spkHop2PrgProgHaltedTier2 spkHop2PrgProgHaltedTier2_totalQueries_zero
-  spkHop2PrgProgHaltedTier2_totalCost_le spkHop2PrgProgHaltedTier2_size_raw_le
-  spkHop2PrgProgHaltedTier2_gRedBounded_of_le
-  spkHop2PrfProgHaltedTier2 spkHop2PrfProgHaltedTier2_totalQueries_le
-  spkHop2PrfProgHaltedTier2_totalCost_le spkHop2PrfProgHaltedTier2_size_raw_le
-  spkHop2PrfProgHaltedTier2_gRedBounded_of_le)
+  spkHop2PrgProgHaltedTier2 spkHop2PrgProgHaltedTier2_gRedBounded_of_le
+  spkHop2PrfProgHaltedTier2 spkHop2PrfProgHaltedTier2_gRedBounded_of_le)
 open Computational.Proofs.Game.PromotedCostedReds.HaltedSpkHop2Tier2Eval (
   spkHop2PrgProgHaltedTier2_eval spkHop2PrfProgHaltedTier2_eval)
-open Computational.Proofs.ReductionDsl.SizeBudgetBridge (bits_mono bits_succ_le)
+open Computational.Proofs.ReductionDsl.SizeBudgetBridge (bits_mono)
 
 /-! ## Step size bounds -/
 
@@ -125,75 +109,33 @@ section StepSize
 set_option linter.unusedSectionVars false
 
 variable {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-  (C : Crypto) (K : MlKem)
-  (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
-  (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-  (lam : Pt)
+  (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
+  (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt)
 
 local notation "ESig" => CryptoVerification.E2E.Costed.e2eSig ℓ
-local notation "EOps" =>
-  CryptoVerification.E2E.Costed.e2eOps ℓ
-    Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.zeroPqxdhPrims C K decT encT
+local notation "EOps" => CryptoVerification.E2E.Costed.e2eOps ℓ zeroPqxdhPrims C K decT encT
 local notation "ASig" => atomicSig ℓ Pt
 local notation "AOps" => atomicSessionOps ℓ Pt C K Dh encPt encT decT lam
 
-theorem size_stepKemFailSendAtomicC_le (q : ℕ) {Γ : List (Ty ASig)}
-    (trE : Expr AOps Γ (kemTrackT ℓ Pt)) (qBE : Expr AOps Γ .bool)
-    (rqE : Expr AOps Γ BV512) :
-    (stepKemFailSendAtomicC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (decT := decT) (lam := lam) q trE qBE rqE).size ≤
-      trE.size + qBE.size + rqE.size + bits (q + 1) + 850 := by
-  have hb1 : bits 1 = 1 := by decide
-  have hb2 : bits 2 = 2 := by decide
-  have hb256 : bits 256 = 9 := by decide
-  have hb1024 : bits 1024 = 11 := by decide
-  have hb1536 : bits 1536 = 11 := by decide
-  have hb2048 : bits 2048 = 12 := by decide
-  have hop : ∀ (o : _root_.ReductionDsl.AtomicPureOp),
-      (AOps).opSize (.inl (.inl (.inl (.inl o)))) = o.opSize := fun _ => rfl
-  have hspqr : ∀ (o : _root_.ReductionDsl.AtomicSpqrKemOp),
-      (AOps).opSize (.inr o) = 0 := fun _ => rfl
-  dsimp only [stepKemFailSendAtomicC, nextKemCandAtomicC, stepPostKemSendE,
-    honestExchangeFailsAtomicC, issue1275FixEsC, issue1275ScanStepE, swapPairsStepE,
-    bytes2EqLitE, encRandBvAtomicE, isKeysUnsampledV1E, isHeaderReceivedV1E,
-    ekSideIsAE, nextKemCoinsAtomicE, boolOrE, boolEqE,
-    trE_e, trE_c, trE_st, trE_sentB, trE_sendCtr, trE_cand, trMk,
-    CryptoGames.SM.pGet, CryptoGames.SM.pSet,
-    Computational.Proofs.Game.PromotedCostedReds.SimFig8State.eLet,
-    Computational.Proofs.Game.PromotedCostedReds.SimFig8State.sOpPure,
-    Computational.Proofs.Game.PromotedCostedReds.SimFig8State.sOpSpqr,
-    sessPureOp, sessSpqrKemOp]
-  simp only [Comp.size, Expr.size, hop, hspqr, _root_.ReductionDsl.AtomicPureOp.opSize,
-    List.length_cons, List.length_nil,
-    Expr.v0, Expr.v1, Expr.v2, Expr.v3,
-    hb1, hb2, hb256, hb1024, hb1536, hb2048]
-  omega
-
-theorem size_kemOnDeliverPostAtomicE_le (L : ℕ) {Γ : List (Ty ASig)}
+private theorem size_kemOnDeliverPostAtomicE_le (L : ℕ) {Γ : List (Ty ASig)}
     (qBE : Expr AOps Γ .bool) (jOptE : Expr AOps Γ (.opt .nat))
     (rrOptE : Expr AOps Γ (.opt (recvResultT (ℓ := ℓ) (Pt := Pt))))
     (trE : Expr AOps Γ (kemTrackT ℓ Pt)) :
     (kemOnDeliverPostAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam) L qBE jOptE rrOptE trE).size ≤
       qBE.size + jOptE.size + rrOptE.size + trE.size + 2 * bits L + 350 := by
-  have hb0 : bits 0 = 1 := by decide
-  have hb1 : bits 1 = 1 := by decide
-  have hb3' : bits 3 = 2 := by decide
+  have hb : bits 0 = 1 ∧ bits 1 = 1 ∧ bits 3 = 2 := by decide
   have hop : ∀ (o : _root_.ReductionDsl.AtomicPureOp),
       (AOps).opSize (.inl (.inl (.inl (.inl o)))) = o.opSize := fun _ => rfl
   have hspqr : ∀ (o : _root_.ReductionDsl.AtomicSpqrKemOp),
       (AOps).opSize (.inr o) = 0 := fun _ => rfl
   dsimp only [kemOnDeliverPostAtomicE, kemTrackDeliverAtomicE, listNthOptB, b64Take48ToB32E,
-    Computational.Proofs.Game.PromotedCostedReds.SimFig8State.eLet,
-    Computational.Proofs.Game.PromotedCostedReds.SimFig8State.sOpPure,
-    Computational.Proofs.Game.PromotedCostedReds.SimFig8State.sOpSpqr,
-    sessPureOp, sessSpqrKemOp]
+    SimFig8State.eLet, SimFig8State.sOpPure, SimFig8State.sOpSpqr, sessPureOp, sessSpqrKemOp]
   simp only [Expr.size, hop, hspqr, _root_.ReductionDsl.AtomicPureOp.opSize,
-    List.length_cons, List.length_nil,
-    Expr.v0, Expr.v1, Expr.v2, Expr.v3, hb0, hb1, hb3']
-  omega
+    List.length_cons, List.length_nil, Expr.v0, Expr.v1, Expr.v2, Expr.v3, hb.1, hb.2.1, hb.2.2]
+  bound_solve
 
-theorem size_hop2SendAfterPreTrackC_le {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
+private theorem size_hop2SendAfterPreTrackC_le {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
     (M : Hop2Mode (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
       (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) I)
     (q : ℕ) (isChall : Bool) :
@@ -203,13 +145,10 @@ theorem size_hop2SendAfterPreTrackC_le {ι : Type} {T : OracleSpec ι} {I : Ifac
     (encT := encT) (decT := decT) (lam := lam) (I' := coinOnlyIface ℓ Pt) rfl
     (sendPostE2EC (ℓ := ℓ) (Pt := Pt) C K encT decT q isChall)).trans
     (Nat.mul_le_mul_left 9 (size_sendPostE2EC (ℓ := ℓ) (Pt := Pt) C K encT decT q isChall))
-  have hems : ∀ {Δ t} (c : Comp AOps (coinOnlyIface ℓ Pt) Δ t),
-      (M.embedCoin c).size = c.size := fun c => M.embedCoin_size c
-  rdsl_ub [hop2SendAfterPreTrackC, hstBase, hstTr, hstWires, hstMk, stS, stAux, stChall, stMk,
-      trE_cand]
-    using [hpost,
-      Computational.Proofs.Game.PromotedCostedReds.KemFailTrackDslBase.stepKemFailSendPairC_size_le,
-      hems, wk1Comp_size]
+  rdsl_ub! keeping [wk1Comp, liftCompCoins, Hop2Mode.embedCoin,
+      KemFailTrackDslBase.stepKemFailSendPairC]
+    using [hpost, KemFailTrackDslBase.stepKemFailSendPairC_size_le,
+      Hop2Mode.embedCoin_size M, wk1Comp_size]
 
 theorem size_hop2StepTrackC {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
     (M : Hop2Mode (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
@@ -237,47 +176,16 @@ theorem size_hop2StepTrackC {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
         drCrArmC_size_le (ℓ := ℓ) (P := zeroPqxdhPrims) (C := C) (K := K)
           (decT := decT) (encT := encT) (I := coinE2EIface CoinI) q
           (.fst .v0 : Expr EOps [tCr] (e2eGsTy ℓ)) (.snd .v0)))
-  have hsndF := size_hop2SendAfterPreTrackC_le C K Dh encPt encT decT lam M q false
-  have hsndT := size_hop2SendAfterPreTrackC_le C K Dh encPt encT decT lam M q true
-  let tG : List (Ty ASig) := [hop2HaltedStTy ℓ Pt, smQT]
-  let tDlArg : Ty ASig := .prod .bool (B 32)
-  let tDlIn : Ty ASig := .prod (hop2FullStTy ℓ Pt) tDlArg
-  let tDlOut : Ty ASig := .prod (smRT GhostStT) (hop2FullStTy ℓ Pt)
-  have hfind := size_findHonestWireIdxE C K Dh encPt encT decT lam q
-    (hstWires C K Dh encPt encT decT lam
-      (.v3 : Expr AOps (tDlArg :: .sum tDlArg (.sum (.prod .bool (B 32)) .bool) ::
-        .sum (.prod .bool (.prod PlainT (.prod PlainT (.opt BV512))))
-          (.sum tDlArg (.sum (.prod .bool (B 32)) .bool)) :: tG) (hop2HaltedStTy ℓ Pt)))
-    (.fst .v0) (.snd .v0)
-  have hdl := size_hop2DlArmC C K Dh encPt encT decT lam M q k
-  have hkemDl := size_kemOnDeliverPostAtomicE_le (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT lam q
-    (.fst (.v3 : Expr AOps (tDlOut :: tDlIn :: .opt .nat :: tDlArg ::
-      .sum tDlArg (.sum (.prod .bool (B 32)) .bool) ::
-      .sum (.prod .bool (.prod PlainT (.prod PlainT (.opt BV512))))
-        (.sum tDlArg (.sum (.prod .bool (B 32)) .bool)) :: tG) tDlArg))
-    .v2 (.fst (.snd (.fst .v0))) (hstTr C K Dh encPt encT decT lam .v6)
-  have hij := size_hop2IjArmC C K Dh encPt encT decT lam M q qep k
   dsimp only [hop2StepTrackC, CoinI, tCr] at htr hch hcr ⊢
-  generalize liftCompCoins (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (I' := coinOnlyIface ℓ Pt) rfl
-    (trPreE2EC C K encT decT qep) = trPreC at htr ⊢
-  generalize liftCompCoins (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (I' := coinOnlyIface ℓ Pt) rfl
-    (chPreE2EC C K encT decT qep) = chPreC at hch ⊢
-  generalize liftCompCoins (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (I' := coinOnlyIface ℓ Pt) rfl
-    (drCrArmC q (.fst .v0) (.snd .v0)) = crArmC at hcr ⊢
-  generalize hop2SendAfterPreTrackC C K Dh encPt encT decT lam M q false = sndFC at hsndF ⊢
-  generalize hop2SendAfterPreTrackC C K Dh encPt encT decT lam M q true = sndTC at hsndT ⊢
-  generalize findHonestWireIdxE C K Dh encPt encT decT lam q _ _ _ = findE at hfind ⊢
-  generalize hop2DlArmC C K Dh encPt encT decT lam M q k = dlC at hdl ⊢
-  generalize kemOnDeliverPostAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) q _ _ _ _ = kemDlE at hkemDl ⊢
-  generalize hop2IjArmC C K Dh encPt encT decT lam M q qep k = ijC at hij ⊢
-  simp only [hstBase, hstSessionTr, hstTr, hstWires, hstMk, stS, stGs, stAux, stChall, stMk,
-    M.embedCoin_size, wk1Comp_size, Comp.size, Expr.size,
-    Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v6] at hfind hkemDl ⊢
-  omega
+  simp only [Comp.size, M.embedCoin_size, wk1Comp_size]
+  rdsl_ub [hstBase, hstSessionTr, hstTr, hstWires, hstMk, stS, stGs, stAux, stChall, stMk]
+    using [htr, hch, hcr,
+      size_hop2SendAfterPreTrackC_le C K Dh encPt encT decT lam M q false,
+      size_hop2SendAfterPreTrackC_le C K Dh encPt encT decT lam M q true,
+      size_findHonestWireIdxE C K Dh encPt encT decT lam q,
+      size_hop2DlArmC C K Dh encPt encT decT lam M q k,
+      size_kemOnDeliverPostAtomicE_le (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT lam q,
+      size_hop2IjArmC C K Dh encPt encT decT lam M q qep k]
 
 end StepSize
 
@@ -287,10 +195,8 @@ section Hop2TrackReductions
 set_option linter.unusedSectionVars false
 
 variable {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-  (C : Crypto) (K : MlKem)
-  (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
-  (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-  (idA idB : IdentityKey) (lam : Pt)
+  (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
+  (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (idA idB : IdentityKey) (lam : Pt)
 
 local notation "ASig" => atomicSig ℓ Pt
 local notation "AOps" => atomicSessionOps ℓ Pt C K Dh encPt encT decT lam
@@ -302,14 +208,11 @@ local notation "AOps" => atomicSessionOps ℓ Pt C K Dh encPt encT decT lam
     (q qep k : ℕ) :
     CostedReduction AOps I
       (CryptoGames.SM.spec (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes)
-      (e2eSessionCodec ℓ Pt)
-      (.prod BV256 (hop2ChallTy ℓ Pt)) .unit .bool .bool where
+      (e2eSessionCodec ℓ Pt) (.prod BV256 (hop2ChallTy ℓ Pt)) .unit .bool .bool where
   σ := hop2HaltedStTy ℓ Pt
-  init := M.embedCoin
-    (hop2InitBodyTrackC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT idA idB lam k)
+  init := M.embedCoin (hop2InitBodyTrackC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT idA idB lam k)
   handle := hop2StepTrackC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT lam M q qep k
-  finish := .ret (auxBad (stAux C K Dh encPt encT decT lam
-    (hstBase C K Dh encPt encT decT lam .v0)))
+  finish := .ret (auxBad (stAux C K Dh encPt encT decT lam (hstBase C K Dh encPt encT decT lam .v0)))
 
 theorem redCoinToPrf_hop2GameTrackRed_prgCoinMode (q qep k : ℕ) :
     redCoinToPrf (hop2GameTrackRed (ℓ := ℓ) C K Dh encPt encT decT idA idB lam
@@ -318,15 +221,11 @@ theorem redCoinToPrf_hop2GameTrackRed_prgCoinMode (q qep k : ℕ) :
     hop2GameTrackRed (ℓ := ℓ) C K Dh encPt encT decT idA idB lam
       (prgLiftedMode (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
         (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)) q qep k := by
-  dsimp only [redCoinToPrf, hop2GameTrackRed]
-  rw [compCoinToPrf_hop2StepTrackC]
-  rfl
+  dsimp only [redCoinToPrf, hop2GameTrackRed]; rw [compCoinToPrf_hop2StepTrackC]; rfl
 
 private def flattenStateT {S₁ S₂ : Type} {M : Type → Type} [Monad M] {α : Type}
     (m : StateT S₁ (StateT S₂ M) α) : StateT (S₁ × S₂) M α :=
-  StateT.mk fun s => do
-    let z ← (m.run s.1).run s.2
-    pure (z.1.1, (z.1.2, z.2))
+  StateT.mk fun s => (m.run s.1).run s.2 >>= fun z => pure (z.1.1, (z.1.2, z.2))
 
 private theorem simulateQ_flattenStateT {ι : Type} {ospec : OracleSpec.{0, 0} ι}
     {S₁ S₂ α : Type} {M : Type → Type} [Monad M] [LawfulMonad M]
@@ -335,21 +234,17 @@ private theorem simulateQ_flattenStateT {ι : Type} {ospec : OracleSpec.{0, 0} �
     (simulateQ (fun q => flattenStateT (impl q)) oa).run (s₁, s₂) =
       (fun z => (z.1.1, (z.1.2, z.2))) <$> (((simulateQ impl oa).run s₁).run s₂) := by
   induction oa using OracleComp.inductionOn generalizing s₁ s₂ with
-  | pure a =>
-    simp [flattenStateT]
+  | pure _ => simp [flattenStateT]
   | query_bind q k ih =>
     simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
       id_eq, StateT.run_bind, flattenStateT, StateT.run_mk,
       map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind]
-    congr 1; funext z
-    simpa only [flattenStateT, map_eq_bind_pure_comp, Function.comp_def] using ih z.1.1 z.1.2 z.2
+    exact bind_congr fun z => by
+      simpa only [flattenStateT, map_eq_bind_pure_comp, Function.comp_def] using ih z.1.1 z.1.2 z.2
 
-@[expose] def hop2InitBridgeTrackImpl (k : ℕ)
-    (sc : BitVec 256 × (BitVec 256 × BitVec 256)) :
-    Hop2Comp Pt
-      (Unit × ((GameState (GhostState Bytes) (Plain ℓ) Bytes × Hop2Aux Pt) ×
-        Computational.Proofs.SpecLemmas.Session.KemFailTrackBridge.KemFailSessionTrack
-          C.F Bytes)) := do
+private def hop2InitBridgeTrackImpl (k : ℕ) (sc : BitVec 256 × (BitVec 256 × BitVec 256)) :
+    Hop2Comp Pt (Unit × ((GameState (GhostState Bytes) (Plain ℓ) Bytes × Hop2Aux Pt) ×
+      KemFailSessionTrack C.F Bytes)) := do
   let P := paramsIdsWithSpqr C (spqrV1SessionUniformCoins C.F K) idA idB
   let b ← (liftM ($ᵗ Bool : ProbComp Bool) : Hop2Comp Pt Bool)
   let ck0 ← hop2Unif (Pt := Pt)
@@ -359,29 +254,22 @@ private theorem simulateQ_flattenStateT {ι : Type} {ospec : OracleSpec.{0, 0} �
   let u1 ← hop2Unif (Pt := Pt)
   let ck1 := if k = 0 then sc.2.2 else u1
   let I0 := Dh.dh x (Dh.dh alice Dh.base)
-  let spk := (KeyPair.generate P.C x).publicKey
   let sessA := ((SessionState.new currentVersion P.idA P.idB 0
-    (P.spqr.init .a2b pqr)).addReceiverChain spk ⟨ck0, 0⟩).setSenderChain
+    (P.spqr.init .a2b pqr)).addReceiverChain (KeyPair.generate P.C x).publicKey ⟨ck0, 0⟩).setSenderChain
     (KeyPair.generate P.C alice) ⟨ck1, 0⟩
   let stA : GhostState Bytes := ⟨.A, sessA.setUnacknowledgedPreKeyMessage, 0, [0]⟩
   let stB := P.initB ⟨0, ck0, x, alice, pqr⟩
   let initSt : GameState (GhostState Bytes) (Plain ℓ) Bytes :=
     { st := fun Q => match Q with | .A => stA | .B => stB, b := b }
   let aux0 : Hop2Aux Pt :=
-    { made := [((0, I0), ck1)]
-      idx := fun Q => match Q with | .A => some 1 | .B => some 0
+    { made := [((0, I0), ck1)], idx := fun Q => match Q with | .A => some 1 | .B => some 0
       coins := fun Q => match Q with | .A => alice | .B => x }
-  let tr0 : Computational.Proofs.SpecLemmas.Session.KemFailTrackBridge.KemFailSessionTrack
-      C.F Bytes :=
-    (Computational.Proofs.SpecLemmas.Session.KemFailTrackBridge.initKemFailTrack C.F pqr, [])
-  return ((), ((initSt, aux0), tr0))
+  return ((), ((initSt, aux0), (initKemFailTrack C.F pqr, [])))
 
 theorem hop2GameTrackRed_eval
     (M : Hop2Mode (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-      (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
-      (extractPtPrfIface ℓ Pt))
-    {stepOf : BitVec 256 → Pt → Hop2Comp Pt (BitVec 256)}
-    (hM : Hop2EvalSpec M stepOf)
+      (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (extractPtPrfIface ℓ Pt))
+    {stepOf : BitVec 256 → Pt → Hop2Comp Pt (BitVec 256)} (hM : Hop2EvalSpec M stepOf)
     (q qep k : ℕ) (s : BitVec 256) (chall : BitVec 256 × BitVec 256)
     (A : Adversary (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes)
     (hA : MakesAtMostQueries A q) :
@@ -390,122 +278,75 @@ theorem hop2GameTrackRed_eval
     hop2GameTrackHalted (paramsIdsWithSpqr C (spqrV1SessionUniformCoins C.F K) idA idB)
       K ℓ Dh encT decT qep s ⟨k, chall, stepOf chall.1⟩ A := by
   let P := paramsIdsWithSpqr C (spqrV1SessionUniformCoins C.F K) idA idB
-  let TrackS := Computational.Proofs.SpecLemmas.Session.KemFailTrackBridge.KemFailSessionTrack
-    P.C.F Bytes
+  let TrackS := KemFailSessionTrack P.C.F Bytes
   let hyb : Hop2Hyb Pt := ⟨k, chall, stepOf chall.1⟩
-  let so : QueryImpl
-      (unifSpec + CryptoGames.SM.spec (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes)
+  let so : QueryImpl (unifSpec + CryptoGames.SM.spec (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes)
       (StateT ((GameState (GhostState Bytes) (Plain ℓ) Bytes × Hop2Aux Pt) ×
-        Computational.Proofs.SpecLemmas.Session.KemFailTrackBridge.KemFailSessionTrack
-          C.F Bytes) (Hop2Comp Pt)) :=
+        KemFailSessionTrack C.F Bytes) (Hop2Comp Pt)) :=
     fun q' => flattenStateT (hop2ImplTrackHalted (ℓ := ℓ) P K Dh encT decT qep s hyb q')
   let enc := hop2BridgeHaltedEnc C (ℓ := ℓ) (Pt := Pt) s chall
-  let Inv : ℕ →
-      (GameState (GhostState Bytes) (Plain ℓ) Bytes × Hop2Aux Pt) ×
-        Computational.Proofs.SpecLemmas.Session.KemFailTrackBridge.KemFailSessionTrack C.F Bytes →
-      Prop :=
-    fun m gat => m ≤ q ∧ SmReachBounded C K (q - m) gat.1.1 ∧
-      Hop2AuxBounded (q - m) gat.1.2 ∧
-      KemTrackDeliverInv C.F K (q - m) (kemTrackEnc (kemBridgeToRef gat.2.1)) ∧
-      gat.2.2.length ≤ q - m
-  have hinitBoth :=
-    hop2InitBodyTrackC_eval_and_inv (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT idA idB lam k s chall
-  have hinitEval :
-      (hop2GameTrackRed (ℓ := ℓ) C K Dh encPt encT decT idA idB lam M q qep k).init.eval
-        (.cons (s, chall) .nil) =
-      Prod.map id enc <$> hop2InitBridgeTrackImpl (ℓ := ℓ) (Pt := Pt) C K Dh idA idB k (s, chall) := by
-    dsimp only [hop2GameTrackRed]
-    rw [hM.embedCoin_eq, hinitBoth.1]
-    dsimp only [hop2InitTrackImpl, hop2InitBridgeTrackImpl, enc]
-    simp only [map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind]
-    rfl
+  let Inv : ℕ → (GameState (GhostState Bytes) (Plain ℓ) Bytes × Hop2Aux Pt) ×
+      KemFailSessionTrack C.F Bytes → Prop :=
+    fun m gat => m ≤ q ∧ SmReachBounded C K (q - m) gat.1.1 ∧ Hop2AuxBounded (q - m) gat.1.2 ∧
+      KemTrackDeliverInv C.F K (q - m) (kemTrackEnc (kemBridgeToRef gat.2.1)) ∧ gat.2.2.length ≤ q - m
+  have hinitBoth := hop2InitBodyTrackC_eval_and_inv (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT idA idB lam k s chall
   have hsim := eval_eq_simulateQ_of_enc
-    (hop2GameTrackRed (ℓ := ℓ) C K Dh encPt encT decT idA idB lam M q qep k)
-    enc Inv
-    (hop2InitBridgeTrackImpl (ℓ := ℓ) (Pt := Pt) C K Dh idA idB k)
-    so
-    (fun gat _ => (pure gat.1.2.bad : Hop2Comp Pt Bool))
-    q (s, chall)
-    hinitEval
+    (hop2GameTrackRed (ℓ := ℓ) C K Dh encPt encT decT idA idB lam M q qep k) enc Inv
+    (hop2InitBridgeTrackImpl (ℓ := ℓ) (Pt := Pt) C K Dh idA idB k) so
+    (fun gat _ => (pure gat.1.2.bad : Hop2Comp Pt Bool)) q (s, chall)
+    (by
+      dsimp only [hop2GameTrackRed]; rw [hM.embedCoin_eq, hinitBoth.1]
+      dsimp only [hop2InitTrackImpl, hop2InitBridgeTrackImpl, enc]
+      simp only [map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind]; rfl)
     (fun r hr => by
       dsimp only [hop2InitBridgeTrackImpl] at hr
       simp only [mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hr
-      obtain ⟨b, hb, ck0, hck0, x, hx, alice, halice, pqr, hpqr, u1, hu1, hrEq⟩ := hr
+      rcases hr with ⟨b, hb, ck0, hck0, x, hx, alice, halice, pqr, hpqr, u1, hu1, hrEq⟩
       have hrRef : (r.1, (r.2.1, kemSessionBridgeToRef r.2.2)) ∈ support
           (hop2InitTrackImpl (ℓ := ℓ) (Pt := Pt) C K Dh idA idB k (s, chall)) := by
-        rw [hrEq]
-        dsimp only [hop2InitTrackImpl]
+        rw [hrEq]; dsimp only [hop2InitTrackImpl]
         simp only [mem_support_bind_iff, support_pure, Set.mem_singleton_iff]
         exact ⟨b, hb, ck0, hck0, x, hx, alice, halice, pqr, hpqr, u1, hu1, rfl⟩
-      have h0 := hinitBoth.2 _ hrRef
-      refine ⟨Nat.le_refl q, ?_⟩
-      rw [Nat.sub_self]
-      exact h0)
-    (fun u gat => by
-      rcases gat with ⟨ga, trS⟩
-      let soP : QueryImpl
-          (unifSpec + CryptoGames.SM.spec (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes)
-          (StateT ((GameState (GhostState Bytes) (Plain ℓ) Bytes × Hop2Aux Pt) × TrackS)
-            (Hop2Comp Pt)) :=
-        fun q' => flattenStateT (hop2ImplTrackHalted (ℓ := ℓ) P K Dh encT decT qep s hyb q')
+      exact ⟨Nat.le_refl q, by rw [Nat.sub_self]; exact hinitBoth.2 _ hrRef⟩)
+    (fun u ⟨ga, trS⟩ => by
       let trS' : TrackS := trS
-      change (soP (.inl u)).run (ga, trS') =
+      change (flattenStateT (hop2ImplTrackHalted (ℓ := ℓ) P K Dh encT decT qep s hyb (.inl u))).run (ga, trS') =
         (StateT.lift ((extractPtPrfIface ℓ Pt).fwdU u)).run (ga, trS')
-      dsimp only [soP, flattenStateT, hop2ImplTrackHalted, extractPtPrfIface, atomicPrfIface]
-      simp only [StateT.run_mk, StateT.run_lift, StateT.run_bind, StateT.run_pure,
-        bind_assoc, pure_bind]
-      rfl)
-    (fun m sq gat hgat => by
-      rcases gat with ⟨⟨st, aux⟩, ⟨tr, honestWires⟩⟩
-      have hreachQ : SmReachBounded C K q st := hgat.2.1.mono (by omega)
-      have hauxQ : Hop2AuxBounded q aux := hgat.2.2.1.mono (by omega)
-      have htrQ : KemTrackDeliverInv C.F K q (kemTrackEnc (kemBridgeToRef tr)) :=
-        hgat.2.2.2.1.mono (by omega)
-      have hwiresQ : honestWires.length ≤ q := Nat.le_trans hgat.2.2.2.2 (by omega)
+      dsimp only [flattenStateT, hop2ImplTrackHalted, extractPtPrfIface, atomicPrfIface]
+      simp only [StateT.run_mk, StateT.run_lift, StateT.run_bind, StateT.run_pure, bind_assoc, pure_bind]; rfl)
+    (fun m sq ⟨⟨st, aux⟩, ⟨tr, honestWires⟩⟩ hgat => by
       have hstep := hop2StepTrackC_eval_and_inv C K Dh encPt encT decT idA idB lam M hM
         q (q - (m + 1)) qep k s chall st aux tr honestWires sq
-        hreachQ hgat.2.1 hauxQ hgat.2.2.1 htrQ hgat.2.2.2.1 hwiresQ hgat.2.2.2.2
-      refine ⟨?_, ?_⟩
-      · change (do
-            let p ← (hop2StepTrackC C K Dh encPt encT decT lam M q qep k).eval
-              (.cons (enc ((st, aux), (tr, honestWires)))
-                (.cons ((e2eSessionCodec ℓ Pt).qenc sq) .nil))
-            pure ((e2eSessionCodec ℓ Pt).rdec sq p.1, p.2)) =
+        (hgat.2.1.mono (by bound_solve)) hgat.2.1 (hgat.2.2.1.mono (by bound_solve)) hgat.2.2.1
+        (hgat.2.2.2.1.mono (by bound_solve)) hgat.2.2.2.1
+        (Nat.le_trans hgat.2.2.2.2 (by bound_solve)) hgat.2.2.2.2
+      refine ⟨?_, fun r hr => ?_⟩
+      · change ((hop2StepTrackC C K Dh encPt encT decT lam M q qep k).eval
+            (.cons (enc ((st, aux), (tr, honestWires))) (.cons ((e2eSessionCodec ℓ Pt).qenc sq) .nil)) >>=
+            fun p => pure ((e2eSessionCodec ℓ Pt).rdec sq p.1, p.2)) =
           Prod.map id enc <$> (so (.inr sq)).run ((st, aux), (tr, honestWires))
         rw [hstep.1]
-        let mStep : Hop2Comp Pt
-            (((CryptoGames.SM.spec (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes).Range sq ×
-              (GameState (GhostState Bytes) (Plain ℓ) Bytes × Hop2Aux Pt)) × TrackS) :=
-          ((hop2ImplTrackHalted (ℓ := ℓ) P K Dh encT decT qep s hyb (.inr sq)).run (st, aux)).run
-            (tr, honestWires)
-        change (do
-              let p ← (fun out =>
-                (Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.liftVal (Pt := Pt)
-                  (Computational.Proofs.E2E.Dsl.DrSessionSimBookkeeping.smRenc
-                    (ℓ := ℓ) (stT := .base .ghostSt) id sq out.1.1),
-                 hop2BridgeHaltedEnc C (ℓ := ℓ) (Pt := Pt) s chall (out.1.2, out.2))) <$> mStep
-              pure ((e2eSessionCodec ℓ Pt).rdec sq p.1, p.2)) =
-            Prod.map id enc <$> (do
-              let z ← mStep
-              pure (z.1.1, (z.1.2, z.2)))
+        let mStep : Hop2Comp Pt (((CryptoGames.SM.spec (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes).Range sq ×
+            (GameState (GhostState Bytes) (Plain ℓ) Bytes × Hop2Aux Pt)) × TrackS) :=
+          ((hop2ImplTrackHalted (ℓ := ℓ) P K Dh encT decT qep s hyb (.inr sq)).run (st, aux)).run (tr, honestWires)
+        change (((fun out => (AtomicSessionBridge.liftVal (Pt := Pt)
+              (E2E.Dsl.DrSessionSimBookkeeping.smRenc (ℓ := ℓ) (stT := .base .ghostSt) id sq out.1.1),
+              hop2BridgeHaltedEnc C (ℓ := ℓ) (Pt := Pt) s chall (out.1.2, out.2))) <$> mStep) >>=
+            fun p => pure ((e2eSessionCodec ℓ Pt).rdec sq p.1, p.2)) =
+          Prod.map id enc <$> (mStep >>= fun z => pure (z.1.1, (z.1.2, z.2)))
         simp only [map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind]
-        refine bind_congr fun out => congrArg pure ?_
-        exact Prod.ext (e2eSessionCodec_rdec_liftVal_smRenc Pt sq out.1.1) rfl
-      · intro r hr
-        dsimp only [so, flattenStateT] at hr
+        exact bind_congr fun out => congrArg pure (Prod.ext (e2eSessionCodec_rdec_liftVal_smRenc Pt sq out.1.1) rfl)
+      · dsimp only [so, flattenStateT] at hr
         simp only [StateT.run_mk, mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hr
-        obtain ⟨z, hz, rfl⟩ := hr
+        rcases hr with ⟨z, hz, rfl⟩
         have hz' := hstep.2 z hz
-        have heq : q - (m + 1) + 1 = q - m := by omega
-        exact ⟨by omega, heq ▸ hz'.1, heq ▸ hz'.2.1, heq ▸ hz'.2.2.1, heq ▸ hz'.2.2.2⟩)
+        have heq : q - (m + 1) + 1 = q - m := by bound_solve
+        exact ⟨by bound_solve, heq ▸ hz'.1, heq ▸ hz'.2.1, heq ▸ hz'.2.2.1, heq ▸ hz'.2.2.2⟩)
     (fun _ _ _ => rfl)
-    (fun {m n} _ hmn hn => ⟨by omega, hn.2.1.mono (by omega), hn.2.2.1.mono (by omega),
-      hn.2.2.2.1.mono (by omega), Nat.le_trans hn.2.2.2.2 (by omega)⟩)
-    (fun _ => A)
-    (fun _ => isQueryBoundP_of_makesAtMostQueries hA)
-  rw [hsim]
-  dsimp only [hop2GameTrackHalted, hop2InitBridgeTrackImpl]
-  simp only [bind_assoc, pure_bind]
+    (fun {_ _} _ _ hn => ⟨by bound_solve, hn.2.1.mono (by bound_solve), hn.2.2.1.mono (by bound_solve),
+      hn.2.2.2.1.mono (by bound_solve), Nat.le_trans hn.2.2.2.2 (by bound_solve)⟩)
+    (fun _ => A) (fun _ => isQueryBoundP_of_makesAtMostQueries hA)
+  rw [hsim]; dsimp only [hop2GameTrackHalted, hop2InitBridgeTrackImpl]; simp only [bind_assoc, pure_bind]
   refine bind_congr fun b => bind_congr fun ck0 => bind_congr fun x =>
     bind_congr fun alice => bind_congr fun pqr => bind_congr fun u1 => ?_
   let initSt : GameState (GhostState Bytes) (Plain ℓ) Bytes :=
@@ -513,28 +354,65 @@ theorem hop2GameTrackRed_eval
         | .A => ⟨.A, (((SessionState.new currentVersion P.idA P.idB 0
             (P.spqr.init .a2b pqr)).addReceiverChain (KeyPair.generate P.C x).publicKey ⟨ck0, 0⟩).setSenderChain
             (KeyPair.generate P.C alice) ⟨if k = 0 then chall.2 else u1, 0⟩).setUnacknowledgedPreKeyMessage, 0, [0]⟩
-        | .B => P.initB ⟨0, ck0, x, alice, pqr⟩
-      b := b }
+        | .B => P.initB ⟨0, ck0, x, alice, pqr⟩, b := b }
   let aux0 : Hop2Aux Pt :=
     { made := [((0, Dh.dh x (Dh.dh alice Dh.base)), if k = 0 then chall.2 else u1)]
       idx := fun Q => match Q with | .A => some 1 | .B => some 0
       coins := fun Q => match Q with | .A => alice | .B => x }
-  let tr₀ : TrackS :=
-    (Computational.Proofs.SpecLemmas.Session.KemFailTrackBridge.initKemFailTrack P.C.F pqr, [])
-  change (do
-        let z ← (simulateQ (fun q' => flattenStateT
-          (hop2ImplTrackHalted (ℓ := ℓ) P K Dh encT decT qep s hyb q')) A).run ((initSt, aux0), tr₀)
-        pure z.2.1.2.bad) =
-      (do
-        let z ← ((simulateQ (hop2ImplTrackHalted (ℓ := ℓ) P K Dh encT decT qep s hyb) A).run
-          (initSt, aux0)).run tr₀
-        pure z.1.2.2.bad)
-  rw [simulateQ_flattenStateT]
-  simp only [map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind]
+  let tr₀ : TrackS := (initKemFailTrack P.C.F pqr, [])
+  change ((simulateQ (fun q' => flattenStateT (hop2ImplTrackHalted (ℓ := ℓ) P K Dh encT decT qep s hyb q')) A).run
+        ((initSt, aux0), tr₀) >>= fun z => pure z.2.1.2.bad) =
+      (((simulateQ (hop2ImplTrackHalted (ℓ := ℓ) P K Dh encT decT qep s hyb) A).run (initSt, aux0)).run tr₀ >>=
+        fun z => pure z.1.2.2.bad)
+  rw [simulateQ_flattenStateT]; simp only [map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind]
 
-private theorem q_add_eleven_le_ratchetCostBudget (q' qep' : ℕ) :
-    q' + 11 ≤ ratchetCostBudget q' qep' :=
-  (q_add_eleven_le_spkTier1Budget q' qep').trans (spkTier1Budget_le_ratchetCostBudget q' qep')
+private theorem tier1_gRedBounded_ite {ι : Type} {T : OracleSpec.{0, 0} ι} (I : Iface ASig T)
+    (hSamp : ReductionDsl.SampSizeHonest I.smp)
+    (hio : ReductionDsl.IoHonest AOps I (e2eSessionCodec ℓ Pt)) (hu : I.uCost = 1) (inT : Ty ASig)
+    (R : CostedReduction AOps I (CryptoGames.SM.spec (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes)
+      (e2eSessionCodec ℓ Pt) inT .unit .bool .bool)
+    (wq : I.Tag → ℕ) (ws : I.smp.Samp → ℕ) (q qep k Q : ℕ) (hqep : qep ≤ q + 10)
+    (hi : ℓ < 10 ^ 6 ∧ k < 16 → R.init.cost ≤ 70100)
+    (hh : ℓ < 10 ^ 6 ∧ k < 16 → max 1 (R.handle.cost + 16) ≤ 5560000 + 1010 * q + 64 * bits qep)
+    (hf : ℓ < 10 ^ 6 ∧ k < 16 → R.finish.cost ≤ 100)
+    (hsi : ℓ < 10 ^ 6 ∧ k < 16 → R.init.size ≤ 6100)
+    (hsh : ℓ < 10 ^ 6 ∧ k < 16 → R.handle.size ≤
+      7540000 + 450 * bits q + 2 * bits (q + 1) + 36 * bits qep + 45 * bits (qep + 1) + 6 * bits k)
+    (hsf : ℓ < 10 ^ 6 ∧ k < 16 → R.finish.size ≤ 100)
+    (hqR : ℓ < 10 ^ 6 ∧ k < 16 → R.totalQueries wq ws q ≤ Q) :
+    GRedBounded (if ℓ < 10 ^ 6 ∧ k < 16 then R else dummyBoolSessionRed I inT)
+      wq ws q Q (spkTier1Budget q qep) := by
+  have hqB := q_add_eleven_le_spkTier1Budget q qep
+  have hrb : (7550000 : ℕ) ≤ reductionSizeBudget := by decide
+  refine gRedBounded_of_bounds _ wq ws q Q (spkTier1Budget q qep) ?_ ?_ ?_
+    (atomicSessionOps_sizeHonest ℓ Pt C K Dh encPt encT decT lam)
+    hSamp (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
+    (ReductionDsl.atomicSessionOps_noTbl ℓ Pt C K Dh encPt encT decT lam) hio
+  · split_ifs with hg
+    · have hmul := Nat.mul_le_mul_left q (hh hg)
+      have h1 := hi hg; have h2 := hf hg
+      have hbud := session_cost_le_spkTier1Budget q qep 70100 100 5560000 1010 64
+        (by decide) (by decide) (by decide) (by decide) (by decide)
+      dsimp only [CostedReduction.totalCost]; rw [hu]; bound_solve
+    · have hbud := session_cost_le_spkTier1Budget q qep 3 3 24 0 0
+        (by decide) (by decide) (by decide) (by decide) (by decide)
+      dsimp only [dummyBoolSessionRed, CostedReduction.totalCost, Comp.cost, Expr.cost]
+      rw [hu, show max 1 (1 + (1 + 1 + 1) + 1 + 1 + 1 + 1 + 16) = 24 by decide]; bound_solve
+  · split_ifs with hg
+    · have hbk : bits k ≤ 4 := (bits_mono (by bound_solve : k ≤ 15)).trans (by decide : bits 15 ≤ 4)
+      have hbq := bits_mono (by bound_solve : q ≤ spkTier1Budget q qep)
+      have hbq1 := bits_mono (by bound_solve : q + 1 ≤ spkTier1Budget q qep)
+      have hbqep := bits_mono (by bound_solve : qep ≤ spkTier1Budget q qep)
+      have hbqep1 := bits_mono (by bound_solve : qep + 1 ≤ spkTier1Budget q qep)
+      have h1 := hsi hg; have h2 := hsh hg; have h3 := hsf hg
+      dsimp only [CostedReduction.size]; bound_solve
+    · exact (SessionProgCommon.dummyBoolSessionRed_size_le _ _).trans (Nat.le_add_right _ _)
+  · split_ifs with hg
+    · exact hqR hg
+    · rw [dummyBoolSessionRed_totalQueries]; exact Nat.zero_le _
+
+private theorem inj_of_dec (hdec : ∀ T, decT (encT T) = some T) : Function.Injective encT :=
+  fun a b h => by have ha := hdec a; rw [h, hdec b] at ha; exact (Option.some.inj ha).symm
 
 @[expose] def spkHop2PrgProgHaltedReal (ℓ q qep k : ℕ) :
     SpkSwapPrgHybridProg Pt ℓ C K Dh encPt encT decT lam :=
@@ -546,120 +424,28 @@ private theorem q_add_eleven_le_ratchetCostBudget (q' qep' : ℕ) :
     SpkSwapPrgHybridProg Pt ℓ C K Dh encPt encT decT lam :=
   if ℓ < 10 ^ 6 ∧ k < 16 then
     spkHop2PrgProgHaltedReal (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k
-  else
-    dummyBoolSessionRed (coinOnlyIface ℓ Pt) (.prod BV256 (hop2ChallTy ℓ Pt))
-
-private theorem spkHop2PrgProgHaltedTier1_totalQueries_zero (ℓ q qep k : ℕ) :
-    (spkHop2PrgProgHaltedTier1 (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).totalQueries
-      Empty.elim (fun _ => 0) q = 0 := by
-  unfold spkHop2PrgProgHaltedTier1; split_ifs
-  · simp [spkHop2PrgProgHaltedReal, hop2GameTrackRed, CostedReduction.totalQueries,
-      queries_coinOnly_zero]
-  · exact dummyBoolSessionRed_totalQueries _ _ _ _ _
-
-private theorem tier1_totalCost_combine (q qep' ci ch cf : ℕ)
-    (hi : ci ≤ 70100) (hh : max 1 (ch + 16) ≤ 5560000 + 1010 * q + 64 * bits qep') (hf : cf ≤ 100) :
-    ci + q * max 1 (ch + 16) + cf ≤ spkTier1Budget q qep' := by
-  have hmul := Nat.mul_le_mul_left q hh
-  exact (show ci + q * max 1 (ch + 16) + cf ≤
-      70100 + q * (5560000 + 1010 * q + 64 * bits qep') + 100 by omega).trans
-    (session_cost_le_spkTier1Budget q qep' 70100 100 5560000 1010 64
-      (by omega) (by omega) (by omega) (by omega) (by omega))
-
-private theorem dummyBoolSessionRed_totalCost_tier1 {ι : Type} {T : OracleSpec ι}
-    (I : Iface ASig T) (hu : I.uCost = 1) (inT : Ty ASig) (q qep' : ℕ) :
-    (dummyBoolSessionRed (O := atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) I inT).totalCost q ≤
-      spkTier1Budget q qep' := by
-  have hbud := session_cost_le_spkTier1Budget q qep' 3 3 24 0 0
-    (by omega) (by omega) (by omega) (by omega) (by omega)
-  dsimp only [dummyBoolSessionRed, CostedReduction.totalCost, Comp.cost, Expr.cost]
-  rw [hu]
-  have hmax : max 1 (1 + (1 + 1 + 1) + 1 + 1 + 1 + 1 + 16) = 24 := by decide
-  rw [hmax]; omega
-
-private theorem tier1_size_raw_combine (q qep k si sh sf : ℕ) (hk : k < 16)
-    (hi : si ≤ 6100)
-    (hs : sh ≤ 7540000 + 450 * bits q + 2 * bits (q + 1) + 36 * bits qep + 45 * bits (qep + 1) + 6 * bits k)
-    (hf : sf ≤ 100) :
-    si + sh + sf ≤ 7550000 + 450 * bits q + 2 * bits (q + 1) + 36 * bits qep + 45 * bits (qep + 1) := by
-  have hbk : bits k ≤ 4 := (bits_mono (by omega : k ≤ 15)).trans (by decide : bits 15 ≤ 4)
-  omega
-
-private theorem size_le_of_raw_budget (q qep B sz : ℕ)
-    (hraw : sz ≤ 7860000 + 450 * bits q + 2 * bits (q + 1) + 36 * bits qep + 45 * bits (qep + 1))
-    (hqB : q + 11 ≤ B) (hqepB : qep + 1 ≤ B) :
-    sz ≤ reductionSizeBudget + 2 ^ 12 * bits B := by
-  have hbq : bits q ≤ bits B := bits_mono (by omega)
-  have hbq1 : bits (q + 1) ≤ bits B := bits_mono (by omega)
-  have hbqep : bits qep ≤ bits B := bits_mono (by omega)
-  have hbqep1 : bits (qep + 1) ≤ bits B := bits_mono hqepB
-  have hrb : (7860000 : ℕ) ≤ reductionSizeBudget := by decide
-  omega
-
-private theorem spkHop2PrgProgHaltedTier1_totalCost_le_tier1 (ℓ q qep k : ℕ) {qep' : ℕ}
-    (hqep : qep ≤ qep') :
-    (spkHop2PrgProgHaltedTier1 (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).totalCost q ≤
-      spkTier1Budget q qep' := by
-  unfold spkHop2PrgProgHaltedTier1; split_ifs with hguard
-  · exact tier1_totalCost_combine q qep' _ _ _
-      ((cost_hop2InitBodyTrackC_tight (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT idA idB lam k).trans (by omega))
-      (max_hop2StepTrackC_cost_le_tier1 (ℓ := ℓ) C K Dh encPt encT decT lam prgCoinMode q qep k hqep hguard.1 hguard.2)
-      (by simp only [spkHop2PrgProgHaltedReal, hop2GameTrackRed, Comp.cost, auxBad, stAux, hstBase, Expr.cost, Expr.v0]; omega)
-  · exact dummyBoolSessionRed_totalCost_tier1 C K Dh encPt encT decT lam _ rfl _ q qep'
-
-private theorem spkHop2PrgProgHaltedTier1_size_raw_le (ℓ q qep k : ℕ) :
-    (spkHop2PrgProgHaltedTier1 (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).size ≤
-      7550000 + 450 * bits q + 2 * bits (q + 1) + 36 * bits qep + 45 * bits (qep + 1) := by
-  unfold spkHop2PrgProgHaltedTier1; split_ifs with hguard
-  · exact tier1_size_raw_combine q qep k _ _ _ hguard.2
-      ((size_hop2InitBodyTrackC_le (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT idA idB lam k).trans (by decide))
-      (size_hop2StepTrackC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT lam prgCoinMode q qep k)
-      (by simp only [spkHop2PrgProgHaltedReal, hop2GameTrackRed, Comp.size, auxBad, stAux, hstBase, Expr.size, Expr.v0]; omega)
-  · have hd : (dummyBoolSessionRed (O := atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
-        (coinOnlyIface ℓ Pt) (.prod BV256 (hop2ChallTy ℓ Pt))).size ≤ 7550000 := by
-      change 14 ≤ 7550000; decide
-    omega
-
-private theorem spkHop2PrgProgHaltedTier1_gRedBounded (ℓ q qep k : ℕ) (hqep : qep ≤ q + 10) :
-    GRedBounded (spkHop2PrgProgHaltedTier1 (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k)
-      Empty.elim (fun _ => 0) q 0 (spkTier1Budget q qep) :=
-  gRedBounded_of_bounds _ Empty.elim (fun _ => 0) q 0 (spkTier1Budget q qep)
-    (spkHop2PrgProgHaltedTier1_totalCost_le_tier1 C K Dh encPt encT decT idA idB lam ℓ q qep k (Nat.le_refl qep))
-    (size_le_of_raw_budget q qep (spkTier1Budget q qep) _
-      ((spkHop2PrgProgHaltedTier1_size_raw_le C K Dh encPt encT decT idA idB lam ℓ q qep k).trans (by omega))
-      (q_add_eleven_le_spkTier1Budget q qep)
-      (Nat.le_trans (by omega) (q_add_eleven_le_spkTier1Budget q qep)))
-    (Nat.le_of_eq (spkHop2PrgProgHaltedTier1_totalQueries_zero C K Dh encPt encT decT idA idB lam ℓ q qep k))
-    (atomicSessionOps_sizeHonest ℓ Pt C K Dh encPt encT decT lam)
-    (atomicSamplers_sizeHonest ℓ Pt) (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
-    (ReductionDsl.atomicSessionOps_noTbl ℓ Pt C K Dh encPt encT decT lam)
-    (ReductionDsl.coinOnlyIface_session_ioHonest ℓ Pt C K Dh encPt encT decT lam)
+  else dummyBoolSessionRed (coinOnlyIface ℓ Pt) (.prod BV256 (hop2ChallTy ℓ Pt))
 
 private theorem spkHop2PrgProgHaltedTier1_eval (ℓ q qep k : ℕ) (s : BitVec 256)
     (A : Adversary (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes)
     (hk : k < spkSwapHybridCount) (hA : MakesAtMostQueries A q) (hℓ : ℓ < 10 ^ 6) :
     evalSpkSwapPrgHybrid
       (spkHop2PrgProgHaltedTier1 (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k) s A =
-    hop2PrgRedKTrackHalted
-      (paramsIdsWithSpqr C (spqrV1SessionUniformCoins C.F K) idA idB)
+    hop2PrgRedKTrackHalted (paramsIdsWithSpqr C (spqrV1SessionUniformCoins C.F K) idA idB)
       K ℓ Dh encPt encT decT qep s k A := by
-  have hk16 : k < 16 := by unfold spkSwapHybridCount at hk; omega
-  funext chall; dsimp only [evalSpkSwapPrgHybrid]
-  unfold spkHop2PrgProgHaltedTier1
+  have hk16 : k < 16 := by unfold spkSwapHybridCount at hk; bound_solve
+  funext chall; dsimp only [evalSpkSwapPrgHybrid]; unfold spkHop2PrgProgHaltedTier1
   simp only [hℓ, hk16, and_self, ↓reduceIte, spkHop2PrgProgHaltedReal]
-  let prfReal : QueryImpl (prfSpec Pt (BitVec 256)) ProbComp :=
-    fun I => pure ((extractPRF C.F encPt).tag chall.1 I)
   rw [eval_redCoinToPrf
       (hop2GameTrackRed (ℓ := ℓ) C K Dh encPt encT decT idA idB lam
         (prgCoinMode (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
           (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)) q qep k)
-      prfReal (fun _ => A) (s, chall),
+      (fun I => pure ((extractPRF C.F encPt).tag chall.1 I)) (fun _ => A) (s, chall),
     redCoinToPrf_hop2GameTrackRed_prgCoinMode C K Dh encPt encT decT idA idB lam q qep k,
     hop2GameTrackRed_eval C K Dh encPt encT decT idA idB lam
       (prgLiftedMode (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
         (encPt := encPt) (encT := encT) (decT := decT) (lam := lam))
-      prgLiftedMode_evalSpec q qep k s chall A hA]
-  rfl
+      prgLiftedMode_evalSpec q qep k s chall A hA]; rfl
 
 /-- Tracker-halted `CostedReduction` for `hop2PrgRedKTrackHalted`, branching on `spkTier1Budget` vs
 `spkTier2Budget`. -/
@@ -672,115 +458,33 @@ private theorem spkHop2PrgProgHaltedTier1_eval (ℓ q qep k : ℕ) (s : BitVec 2
 
 abbrev hop2PrgRedKHalted := @spkHop2PrgProgHalted
 
-theorem spkHop2PrgProgHalted_totalQueries_zero (ℓ q qep k : ℕ) :
-    (spkHop2PrgProgHalted (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).totalQueries
-      Empty.elim (fun _ => 0) q = 0 := by
-  unfold spkHop2PrgProgHalted; split_ifs
-  · exact spkHop2PrgProgHaltedTier1_totalQueries_zero C K Dh encPt encT decT idA idB lam ℓ q qep k
-  · exact spkHop2PrgProgHaltedTier2_totalQueries_zero C K Dh encPt encT decT idA idB lam ℓ q qep k
-
-theorem spkHop2PrgProgHalted_totalCost_le (ℓ q qep k : ℕ) {qep' : ℕ} (hqep : qep ≤ qep') :
-    (spkHop2PrgProgHalted (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).totalCost q ≤
-      ratchetCostBudget q qep' := by
-  unfold spkHop2PrgProgHalted; split_ifs with h
-  · exact (spkHop2PrgProgHaltedTier1_totalCost_le_tier1 C K Dh encPt encT decT idA idB lam ℓ q qep k
-      hqep).trans (spkTier1Budget_le_ratchetCostBudget q qep')
-  · have ht2 := spkHop2PrgProgHaltedTier2_totalCost_le C K Dh encPt encT decT idA idB lam ℓ q qep k
-      (Nat.le_refl qep)
-    exact ((ht2.trans (by omega : spkTier2Budget q qep ℓ ≤ spkTier1Budget q qep)).trans
-      (spkTier1Budget_mono_qep q hqep)).trans (spkTier1Budget_le_ratchetCostBudget q qep')
-
-theorem spkHop2PrgProgHalted_size_raw_le (ℓ q qep k : ℕ) :
-    (spkHop2PrgProgHalted (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).size ≤
-      7860000 + 450 * bits q + 2 * bits (q + 1) + 36 * bits qep + 45 * bits (qep + 1) := by
-  unfold spkHop2PrgProgHalted; split_ifs
-  · have h1 := spkHop2PrgProgHaltedTier1_size_raw_le C K Dh encPt encT decT idA idB lam ℓ q qep k; omega
-  · have h2 := spkHop2PrgProgHaltedTier2_size_raw_le C K Dh encPt encT decT idA idB lam ℓ q qep k; omega
-
-theorem spkHop2PrgProgHalted_size_le_of_clamp (ℓ q qep k : ℕ) {qep' : ℕ}
-    (hqep_B : qep + 1 ≤ ratchetCostBudget q qep') :
-    (spkHop2PrgProgHalted (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).size ≤
-      reductionSizeBudget + 2 ^ 12 * bits (ratchetCostBudget q qep') := by
-  have hraw := spkHop2PrgProgHalted_size_raw_le (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k
-  have hqB : q + 11 ≤ ratchetCostBudget q qep' := q_add_eleven_le_ratchetCostBudget q qep'
-  have hbq : bits q ≤ bits (ratchetCostBudget q qep') := bits_mono (by omega)
-  have hbq1 : bits (q + 1) ≤ bits (ratchetCostBudget q qep') := bits_mono (by omega)
-  have hbqep : bits qep ≤ bits (ratchetCostBudget q qep') := bits_mono (by omega)
-  have hbqep1 : bits (qep + 1) ≤ bits (ratchetCostBudget q qep') := bits_mono hqep_B
-  have hrb : (7860000 : ℕ) ≤ reductionSizeBudget := by decide
-  omega
-
-theorem spkHop2PrgProgHalted_size_le (ℓ q qep k : ℕ) {qep' : ℕ} (hqep_q : qep ≤ q + 10) :
-    (spkHop2PrgProgHalted (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).size ≤
-      reductionSizeBudget + 2 ^ 12 * bits (ratchetCostBudget q qep') := by
-  have hqB := q_add_eleven_le_ratchetCostBudget q qep'
-  exact spkHop2PrgProgHalted_size_le_of_clamp C K Dh encPt encT decT idA idB lam ℓ q qep k (by omega)
-
-theorem spkHop2PrgProgHalted_gRedBounded_of_clamp (ℓ q qep k : ℕ) {qep' : ℕ}
-    (hqep : qep ≤ qep') (hqep_B : qep + 1 ≤ ratchetCostBudget q qep') :
-    GRedBounded (spkHop2PrgProgHalted (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k)
-      Empty.elim (fun _ => 0) q 0 (ratchetCostBudget q qep') :=
-  gRedBounded_of_bounds _ Empty.elim (fun _ => 0) q 0 (ratchetCostBudget q qep')
-    (spkHop2PrgProgHalted_totalCost_le C K Dh encPt encT decT idA idB lam ℓ q qep k hqep)
-    (spkHop2PrgProgHalted_size_le_of_clamp C K Dh encPt encT decT idA idB lam ℓ q qep k hqep_B)
-    (Nat.le_of_eq (spkHop2PrgProgHalted_totalQueries_zero C K Dh encPt encT decT idA idB lam ℓ q qep k))
-    (atomicSessionOps_sizeHonest ℓ Pt C K Dh encPt encT decT lam)
-    (atomicSamplers_sizeHonest ℓ Pt)
-    (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
-    (ReductionDsl.atomicSessionOps_noTbl ℓ Pt C K Dh encPt encT decT lam)
-    (ReductionDsl.coinOnlyIface_session_ioHonest ℓ Pt C K Dh encPt encT decT lam)
-
-theorem spkHop2PrgProgHalted_gRedBounded_of_le (ℓ q qep k : ℕ) {qep' : ℕ}
-    (hqep_q : qep ≤ q + 10) (hqep : qep ≤ qep') :
-    GRedBounded (spkHop2PrgProgHalted (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k)
-      Empty.elim (fun _ => 0) q 0 (ratchetCostBudget q qep') :=
-  gRedBounded_of_bounds _ Empty.elim (fun _ => 0) q 0 (ratchetCostBudget q qep')
-    (spkHop2PrgProgHalted_totalCost_le C K Dh encPt encT decT idA idB lam ℓ q qep k hqep)
-    (spkHop2PrgProgHalted_size_le C K Dh encPt encT decT idA idB lam ℓ q qep k hqep_q)
-    (Nat.le_of_eq (spkHop2PrgProgHalted_totalQueries_zero C K Dh encPt encT decT idA idB lam ℓ q qep k))
-    (atomicSessionOps_sizeHonest ℓ Pt C K Dh encPt encT decT lam)
-    (atomicSamplers_sizeHonest ℓ Pt)
-    (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
-    (ReductionDsl.atomicSessionOps_noTbl ℓ Pt C K Dh encPt encT decT lam)
-    (ReductionDsl.coinOnlyIface_session_ioHonest ℓ Pt C K Dh encPt encT decT lam)
-
-theorem spkHop2PrgProgHalted_gRedBounded (ℓ q qep k : ℕ) (hqep : qep ≤ q + 10) :
-    GRedBounded (spkHop2PrgProgHalted (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k)
-      Empty.elim (fun _ => 0) q 0 (ratchetCostBudget q qep) :=
-  spkHop2PrgProgHalted_gRedBounded_of_le C K Dh encPt encT decT idA idB lam ℓ q qep k
-    hqep (Nat.le_refl qep)
-
-theorem spkHop2PrgProgHalted_gRedBounded_of_le_add_four (ℓ q qep k : ℕ) (hqep : qep ≤ q + 4) :
-    GRedBounded (spkHop2PrgProgHalted (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k)
-      Empty.elim (fun _ => 0) q 0 (ratchetCostBudget q qep) :=
-  spkHop2PrgProgHalted_gRedBounded C K Dh encPt encT decT idA idB lam ℓ q qep k (by omega)
-
-theorem spkHop2PrgProgHalted_gRedBounded_succ (ℓ q qep k : ℕ) (hqep : qep ≤ q + 10) :
-    GRedBounded (spkHop2PrgProgHalted (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k)
-      Empty.elim (fun _ => 0) q 0 (ratchetCostBudget q (qep + 1)) :=
-  spkHop2PrgProgHalted_gRedBounded_of_le C K Dh encPt encT decT idA idB lam ℓ q qep k
-    hqep (Nat.le_succ qep)
-
 theorem spkHop2PrgProgHalted_gRedBounded_tight (ℓ q qep k : ℕ) (hqep : qep ≤ q + 10) :
     GRedBounded (spkHop2PrgProgHalted (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k)
-      Empty.elim (fun _ => 0) q 0 (spkHopBudget q qep ℓ) := by
-  unfold spkHop2PrgProgHalted
-  exact gRedBounded_select_spkHopBudget_tier1First
+      Empty.elim (fun _ => 0) q 0 (spkHopBudget q qep ℓ) :=
+  gRedBounded_select_spkHopBudget_tier1First
     (spkHop2PrgProgHaltedTier1 (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k)
     (spkHop2PrgProgHaltedTier2 (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k)
     Empty.elim (fun _ => 0) q 0 qep ℓ
-    (spkHop2PrgProgHaltedTier1_gRedBounded C K Dh encPt encT decT idA idB lam ℓ q qep k hqep)
-    (spkHop2PrgProgHaltedTier2_gRedBounded_of_le C K Dh encPt encT decT idA idB lam ℓ q qep k
-      hqep (Nat.le_refl qep))
+    (tier1_gRedBounded_ite C K Dh encPt encT decT lam (coinOnlyIface ℓ Pt)
+      (atomicSamplers_sizeHonest ℓ Pt)
+      (ReductionDsl.coinOnlyIface_session_ioHonest ℓ Pt C K Dh encPt encT decT lam) rfl _ _
+      Empty.elim (fun _ => 0) q qep k 0 hqep
+      (fun _ => (cost_hop2InitBodyTrackC_tight (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT idA idB lam k).trans (by decide))
+      (fun hg => max_hop2StepTrackC_cost_le_tier1 (ℓ := ℓ) C K Dh encPt encT decT lam prgCoinMode q qep k (Nat.le_refl qep) hg.1 hg.2)
+      (fun _ => by simp only [spkHop2PrgProgHaltedReal, hop2GameTrackRed, Comp.cost, auxBad, stAux, hstBase, Expr.cost, Expr.v0]; decide)
+      (fun _ => (size_hop2InitBodyTrackC_le (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT idA idB lam k).trans (by decide))
+      (fun _ => size_hop2StepTrackC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT lam prgCoinMode q qep k)
+      (fun _ => by simp only [spkHop2PrgProgHaltedReal, hop2GameTrackRed, Comp.size, auxBad, stAux, hstBase, Expr.size, Expr.v0]; decide)
+      (fun _ => by simp [spkHop2PrgProgHaltedReal, hop2GameTrackRed, CostedReduction.totalQueries, queries_coinOnly_zero]))
+    (spkHop2PrgProgHaltedTier2_gRedBounded_of_le C K Dh encPt encT decT idA idB lam ℓ q qep k hqep (Nat.le_refl qep))
 
 theorem spkHop2PrgProgHalted_eval_of_inj (ℓ q qep k : ℕ) (s : BitVec 256)
     (A : Adversary (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes)
-    (hinj : Function.Injective encT)
-    (hk : k < spkSwapHybridCount) (hA : MakesAtMostQueries A q) (hℓ : ℓ < 10 ^ 6) :
+    (hinj : Function.Injective encT) (hk : k < spkSwapHybridCount)
+    (hA : MakesAtMostQueries A q) (hℓ : ℓ < 10 ^ 6) :
     evalSpkSwapPrgHybrid
       (spkHop2PrgProgHalted (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k) s A =
-    hop2PrgRedKTrackHalted
-      (paramsIdsWithSpqr C (spqrV1SessionUniformCoins C.F K) idA idB)
+    hop2PrgRedKTrackHalted (paramsIdsWithSpqr C (spqrV1SessionUniformCoins C.F K) idA idB)
       K ℓ Dh encPt encT decT qep s k A := by
   unfold spkHop2PrgProgHalted; split_ifs
   · exact spkHop2PrgProgHaltedTier1_eval C K Dh encPt encT decT idA idB lam ℓ q qep k s A hk hA hℓ
@@ -788,30 +492,14 @@ theorem spkHop2PrgProgHalted_eval_of_inj (ℓ q qep k : ℕ) (s : BitVec 256)
 
 theorem spkHop2PrgProgHalted_eval (ℓ q qep k : ℕ) (s : BitVec 256)
     (A : Adversary (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes)
-    (hdec : ∀ T, decT (encT T) = some T)
-    (hk : k < spkSwapHybridCount) (hA : MakesAtMostQueries A q) (hℓ : ℓ < 10 ^ 6) :
+    (hdec : ∀ T, decT (encT T) = some T) (hk : k < spkSwapHybridCount)
+    (hA : MakesAtMostQueries A q) (hℓ : ℓ < 10 ^ 6) :
     evalSpkSwapPrgHybrid
       (spkHop2PrgProgHalted (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k) s A =
-    hop2PrgRedKTrackHalted
-      (paramsIdsWithSpqr C (spqrV1SessionUniformCoins C.F K) idA idB)
-      K ℓ Dh encPt encT decT qep s k A := by
-  have hinj : Function.Injective encT := fun a b h => by
-    have ha := hdec a; rw [h, hdec b] at ha; exact (Option.some.inj ha).symm
-  exact spkHop2PrgProgHalted_eval_of_inj C K Dh encPt encT decT idA idB lam ℓ q qep k s A hinj hk hA hℓ
-
-theorem spkHop2PrgProgHalted_eval_at (ℓ q qep k : ℕ) (s : BitVec 256)
-    (chall : BitVec 256 × BitVec 256)
-    (A : Adversary (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes)
-    (hdec : ∀ T, decT (encT T) = some T)
-    (hA : MakesAtMostQueries A q) (hℓ : ℓ < 10 ^ 6) (hk : k < spkSwapHybridCount) :
-    (spkHop2PrgProgHalted (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).eval
-      (fun _ => A) (s, chall) =
-    hop2PrgRedKTrackHalted
-      (paramsIdsWithSpqr C (spqrV1SessionUniformCoins C.F K) idA idB)
-      K ℓ Dh encPt encT decT qep s k A chall :=
-  congrFun
-    (spkHop2PrgProgHalted_eval C K Dh encPt encT decT idA idB lam ℓ q qep k s A hdec hk hA hℓ)
-    chall
+    hop2PrgRedKTrackHalted (paramsIdsWithSpqr C (spqrV1SessionUniformCoins C.F K) idA idB)
+      K ℓ Dh encPt encT decT qep s k A :=
+  spkHop2PrgProgHalted_eval_of_inj C K Dh encPt encT decT idA idB lam ℓ q qep k s A
+    (inj_of_dec encT decT hdec) hk hA hℓ
 
 @[expose] def spkHop2PrfProgHaltedReal (ℓ q qep k : ℕ) :
     SpkSwapPrfHybridProg Pt ℓ C K Dh encPt encT decT lam where
@@ -820,105 +508,40 @@ theorem spkHop2PrgProgHalted_eval_at (ℓ q qep k : ℕ) (s : BitVec 256)
   handle := hop2StepTrackC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT lam
     (prfOracleMode (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
       (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)) q qep k
-  finish := .ret (auxBad (stAux C K Dh encPt encT decT lam
-    (hstBase C K Dh encPt encT decT lam .v0)))
+  finish := .ret (auxBad (stAux C K Dh encPt encT decT lam (hstBase C K Dh encPt encT decT lam .v0)))
 
 @[expose] def spkHop2PrfProgHaltedTier1 (ℓ q qep k : ℕ) :
     SpkSwapPrfHybridProg Pt ℓ C K Dh encPt encT decT lam :=
   if ℓ < 10 ^ 6 ∧ k < 16 then
     spkHop2PrfProgHaltedReal (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k
-  else
-    dummyBoolSessionRed (extractPtPrfIface ℓ Pt) BV256
-
-private theorem spkHop2PrfProgHaltedTier1_totalQueries_le (ℓ q qep k : ℕ) :
-    (spkHop2PrfProgHaltedTier1 (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).totalQueries
-      (fun _ => 1) (fun _ => 0) q ≤ q := by
-  unfold spkHop2PrfProgHaltedTier1; split_ifs
-  · have hstep := queries_hop2StepTrackC (ℓ := ℓ) C K Dh encPt encT decT lam
-      (prfOracleMode (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)) q qep k
-    dsimp only [prfOracleMode] at hstep
-    have hmul : q *
-        (spkHop2PrfProgHaltedReal (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).handle.queries
-          (fun _ => 1) (fun _ => 0) ≤ q * 1 :=
-      Nat.mul_le_mul_left q hstep
-    simp only [spkHop2PrfProgHaltedReal, CostedReduction.totalQueries, queries_hop2InitPrfTrackC,
-      Comp.queries] at hmul ⊢
-    omega
-  · rw [dummyBoolSessionRed_totalQueries]; omega
-
-private theorem spkHop2PrfProgHaltedTier1_totalCost_le_tier1 (ℓ q qep k : ℕ) {qep' : ℕ}
-    (hqep : qep ≤ qep') :
-    (spkHop2PrfProgHaltedTier1 (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).totalCost q ≤
-      spkTier1Budget q qep' := by
-  unfold spkHop2PrfProgHaltedTier1; split_ifs with hguard
-  · exact tier1_totalCost_combine q qep' _ _ _
-      (cost_hop2InitPrfTrackC_tight (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT idA idB lam k)
-      (max_hop2StepTrackC_cost_le_tier1 (ℓ := ℓ) C K Dh encPt encT decT lam prfOracleMode q qep k hqep hguard.1 hguard.2)
-      (by simp only [spkHop2PrfProgHaltedReal, Comp.cost, auxBad, stAux, hstBase, Expr.cost, Expr.v0]; omega)
-  · exact dummyBoolSessionRed_totalCost_tier1 C K Dh encPt encT decT lam _ rfl _ q qep'
-
-private theorem spkHop2PrfProgHaltedTier1_size_raw_le (ℓ q qep k : ℕ) :
-    (spkHop2PrfProgHaltedTier1 (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).size ≤
-      7550000 + 450 * bits q + 2 * bits (q + 1) + 36 * bits qep + 45 * bits (qep + 1) := by
-  unfold spkHop2PrfProgHaltedTier1; split_ifs with hguard
-  · exact tier1_size_raw_combine q qep k _ _ _ hguard.2
-      ((size_hop2InitPrfTrackC_le (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT idA idB lam k).trans (by decide))
-      (size_hop2StepTrackC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT lam prfOracleMode q qep k)
-      (by simp only [spkHop2PrfProgHaltedReal, Comp.size, auxBad, stAux, hstBase, Expr.size, Expr.v0]; omega)
-  · have hd : (dummyBoolSessionRed (O := atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
-        (extractPtPrfIface ℓ Pt) BV256).size ≤ 7550000 := by
-      change 14 ≤ 7550000; decide
-    omega
-
-private theorem spkHop2PrfProgHaltedTier1_gRedBounded (ℓ q qep k : ℕ) (hqep : qep ≤ q + 10) :
-    GRedBounded (spkHop2PrfProgHaltedTier1 (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k)
-      (fun _ => 1) (fun _ => 0) q q (spkTier1Budget q qep) :=
-  gRedBounded_of_bounds _ (fun _ => 1) (fun _ => 0) q q (spkTier1Budget q qep)
-    (spkHop2PrfProgHaltedTier1_totalCost_le_tier1 C K Dh encPt encT decT idA idB lam ℓ q qep k (Nat.le_refl qep))
-    (size_le_of_raw_budget q qep (spkTier1Budget q qep) _
-      ((spkHop2PrfProgHaltedTier1_size_raw_le C K Dh encPt encT decT idA idB lam ℓ q qep k).trans (by omega))
-      (q_add_eleven_le_spkTier1Budget q qep)
-      (Nat.le_trans (by omega) (q_add_eleven_le_spkTier1Budget q qep)))
-    (spkHop2PrfProgHaltedTier1_totalQueries_le C K Dh encPt encT decT idA idB lam ℓ q qep k)
-    (atomicSessionOps_sizeHonest ℓ Pt C K Dh encPt encT decT lam)
-    (atomicSamplers_sizeHonest ℓ Pt) (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
-    (ReductionDsl.atomicSessionOps_noTbl ℓ Pt C K Dh encPt encT decT lam)
-    (ReductionDsl.extractPtPrfIface_session_ioHonest ℓ Pt C K Dh encPt encT decT lam)
+  else dummyBoolSessionRed (extractPtPrfIface ℓ Pt) BV256
 
 private theorem spkHop2PrfProgHaltedTier1_eval (ℓ q qep k : ℕ) (s : BitVec 256)
     (A : Adversary (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes)
     (hk : k < spkSwapHybridCount) (hA : MakesAtMostQueries A q) (hℓ : ℓ < 10 ^ 6) :
     evalSpkSwapPrfHybrid
       (spkHop2PrfProgHaltedTier1 (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k) s A =
-    hop2PrfRedKTrackHalted
-      (paramsIdsWithSpqr C (spqrV1SessionUniformCoins C.F K) idA idB)
+    hop2PrfRedKTrackHalted (paramsIdsWithSpqr C (spqrV1SessionUniformCoins C.F K) idA idB)
       K ℓ Dh encT decT qep s k A := by
-  have hk16 : k < 16 := by unfold spkSwapHybridCount at hk; omega
-  dsimp only [evalSpkSwapPrfHybrid]
-  unfold spkHop2PrfProgHaltedTier1
+  have hk16 : k < 16 := by unfold spkSwapHybridCount at hk; bound_solve
+  dsimp only [evalSpkSwapPrfHybrid]; unfold spkHop2PrfProgHaltedTier1
   simp only [hℓ, hk16, and_self, ↓reduceIte]
   let RG := hop2GameTrackRed (ℓ := ℓ) C K Dh encPt encT decT idA idB lam
     (prfOracleMode (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
       (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)) q qep k
-  have hinit :
-      (hop2InitPrfTrackC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT idA idB lam k).eval
-        (.cons s .nil) =
-      (do
-        let r ← hop2Unif (Pt := Pt)
-        let c ← hop2Unif (Pt := Pt)
+  have hinit : (hop2InitPrfTrackC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT idA idB lam k).eval
+      (.cons s .nil) = (hop2Unif (Pt := Pt) >>= fun r => hop2Unif (Pt := Pt) >>= fun c =>
         RG.init.eval (.cons (s, (r, c)) .nil)) := by
     dsimp only [hop2InitPrfTrackC, RG, hop2GameTrackRed, prfOracleMode, compCoinToPrf]
     rw [compCoinToPrf_wk1Comp]
-    simp only [comp_eval_bind, compCoinToPrf_eval_eq_liftM, draw256Coin_eval, wk1Comp_eval]
-    rfl
+    simp only [comp_eval_bind, compCoinToPrf_eval_eq_liftM, draw256Coin_eval, wk1Comp_eval]; rfl
   dsimp only [CostedReduction.eval, spkHop2PrfProgHaltedReal, RG, hop2GameTrackRed] at hinit ⊢
   rw [hinit]; simp only [bind_assoc]; unfold hop2PrfRedKTrackHalted
-  refine bind_congr fun r => bind_congr fun c => ?_
-  exact hop2GameTrackRed_eval C K Dh encPt encT decT idA idB lam
-    (prfOracleMode (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-      (encPt := encPt) (encT := encT) (decT := decT) (lam := lam))
-    prfOracleMode_evalSpec q qep k s (r, c) A hA
+  exact bind_congr fun r => bind_congr fun c =>
+    hop2GameTrackRed_eval C K Dh encPt encT decT idA idB lam
+      (prfOracleMode (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
+        (encPt := encPt) (encT := encT) (decT := decT) (lam := lam))
+      prfOracleMode_evalSpec q qep k s (r, c) A hA
 
 /-- Tracker-halted `CostedReduction` for `hop2PrfRedKTrackHalted`, branching on `spkTier1Budget` vs
 `spkTier2Budget`. -/
@@ -931,115 +554,41 @@ private theorem spkHop2PrfProgHaltedTier1_eval (ℓ q qep k : ℕ) (s : BitVec 2
 
 abbrev hop2PrfRedKHalted := @spkHop2PrfProgHalted
 
-theorem spkHop2PrfProgHalted_totalQueries_le (ℓ q qep k : ℕ) :
-    (spkHop2PrfProgHalted (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).totalQueries
-      (fun _ => 1) (fun _ => 0) q ≤ q := by
-  unfold spkHop2PrfProgHalted; split_ifs
-  · exact spkHop2PrfProgHaltedTier1_totalQueries_le C K Dh encPt encT decT idA idB lam ℓ q qep k
-  · exact spkHop2PrfProgHaltedTier2_totalQueries_le C K Dh encPt encT decT idA idB lam ℓ q qep k
-
-theorem spkHop2PrfProgHalted_totalCost_le (ℓ q qep k : ℕ) {qep' : ℕ} (hqep : qep ≤ qep') :
-    (spkHop2PrfProgHalted (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).totalCost q ≤
-      ratchetCostBudget q qep' := by
-  unfold spkHop2PrfProgHalted; split_ifs with h
-  · exact (spkHop2PrfProgHaltedTier1_totalCost_le_tier1 C K Dh encPt encT decT idA idB lam ℓ q qep k
-      hqep).trans (spkTier1Budget_le_ratchetCostBudget q qep')
-  · have ht2 := spkHop2PrfProgHaltedTier2_totalCost_le C K Dh encPt encT decT idA idB lam ℓ q qep k
-      (Nat.le_refl qep)
-    exact ((ht2.trans (by omega : spkTier2Budget q qep ℓ ≤ spkTier1Budget q qep)).trans
-      (spkTier1Budget_mono_qep q hqep)).trans (spkTier1Budget_le_ratchetCostBudget q qep')
-
-theorem spkHop2PrfProgHalted_size_raw_le (ℓ q qep k : ℕ) :
-    (spkHop2PrfProgHalted (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).size ≤
-      7860000 + 450 * bits q + 2 * bits (q + 1) + 36 * bits qep + 45 * bits (qep + 1) := by
-  unfold spkHop2PrfProgHalted; split_ifs
-  · have h1 := spkHop2PrfProgHaltedTier1_size_raw_le C K Dh encPt encT decT idA idB lam ℓ q qep k; omega
-  · have h2 := spkHop2PrfProgHaltedTier2_size_raw_le C K Dh encPt encT decT idA idB lam ℓ q qep k; omega
-
-theorem spkHop2PrfProgHalted_size_le_of_clamp (ℓ q qep k : ℕ) {qep' : ℕ}
-    (hqep_B : qep + 1 ≤ ratchetCostBudget q qep') :
-    (spkHop2PrfProgHalted (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).size ≤
-      reductionSizeBudget + 2 ^ 12 * bits (ratchetCostBudget q qep') := by
-  have hraw := spkHop2PrfProgHalted_size_raw_le (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k
-  have hqB : q + 11 ≤ ratchetCostBudget q qep' := q_add_eleven_le_ratchetCostBudget q qep'
-  have hbq : bits q ≤ bits (ratchetCostBudget q qep') := bits_mono (by omega)
-  have hbq1 : bits (q + 1) ≤ bits (ratchetCostBudget q qep') := bits_mono (by omega)
-  have hbqep : bits qep ≤ bits (ratchetCostBudget q qep') := bits_mono (by omega)
-  have hbqep1 : bits (qep + 1) ≤ bits (ratchetCostBudget q qep') := bits_mono hqep_B
-  have hrb : (7860000 : ℕ) ≤ reductionSizeBudget := by decide
-  omega
-
-theorem spkHop2PrfProgHalted_size_le (ℓ q qep k : ℕ) {qep' : ℕ} (hqep_q : qep ≤ q + 10) :
-    (spkHop2PrfProgHalted (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).size ≤
-      reductionSizeBudget + 2 ^ 12 * bits (ratchetCostBudget q qep') := by
-  have hqB := q_add_eleven_le_ratchetCostBudget q qep'
-  exact spkHop2PrfProgHalted_size_le_of_clamp C K Dh encPt encT decT idA idB lam ℓ q qep k (by omega)
-
-theorem spkHop2PrfProgHalted_gRedBounded_of_clamp (ℓ q qep k : ℕ) {qep' : ℕ}
-    (hqep : qep ≤ qep') (hqep_B : qep + 1 ≤ ratchetCostBudget q qep') :
-    GRedBounded (spkHop2PrfProgHalted (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k)
-      (fun _ => 1) (fun _ => 0) q q (ratchetCostBudget q qep') :=
-  gRedBounded_of_bounds _ (fun _ => 1) (fun _ => 0) q q (ratchetCostBudget q qep')
-    (spkHop2PrfProgHalted_totalCost_le C K Dh encPt encT decT idA idB lam ℓ q qep k hqep)
-    (spkHop2PrfProgHalted_size_le_of_clamp C K Dh encPt encT decT idA idB lam ℓ q qep k hqep_B)
-    (spkHop2PrfProgHalted_totalQueries_le C K Dh encPt encT decT idA idB lam ℓ q qep k)
-    (atomicSessionOps_sizeHonest ℓ Pt C K Dh encPt encT decT lam)
-    (atomicSamplers_sizeHonest ℓ Pt)
-    (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
-    (ReductionDsl.atomicSessionOps_noTbl ℓ Pt C K Dh encPt encT decT lam)
-    (ReductionDsl.extractPtPrfIface_session_ioHonest ℓ Pt C K Dh encPt encT decT lam)
-
-theorem spkHop2PrfProgHalted_gRedBounded_of_le (ℓ q qep k : ℕ) {qep' : ℕ}
-    (hqep_q : qep ≤ q + 10) (hqep : qep ≤ qep') :
-    GRedBounded (spkHop2PrfProgHalted (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k)
-      (fun _ => 1) (fun _ => 0) q q (ratchetCostBudget q qep') :=
-  gRedBounded_of_bounds _ (fun _ => 1) (fun _ => 0) q q (ratchetCostBudget q qep')
-    (spkHop2PrfProgHalted_totalCost_le C K Dh encPt encT decT idA idB lam ℓ q qep k hqep)
-    (spkHop2PrfProgHalted_size_le C K Dh encPt encT decT idA idB lam ℓ q qep k hqep_q)
-    (spkHop2PrfProgHalted_totalQueries_le C K Dh encPt encT decT idA idB lam ℓ q qep k)
-    (atomicSessionOps_sizeHonest ℓ Pt C K Dh encPt encT decT lam)
-    (atomicSamplers_sizeHonest ℓ Pt)
-    (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
-    (ReductionDsl.atomicSessionOps_noTbl ℓ Pt C K Dh encPt encT decT lam)
-    (ReductionDsl.extractPtPrfIface_session_ioHonest ℓ Pt C K Dh encPt encT decT lam)
-
-theorem spkHop2PrfProgHalted_gRedBounded (ℓ q qep k : ℕ) (hqep : qep ≤ q + 10) :
-    GRedBounded (spkHop2PrfProgHalted (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k)
-      (fun _ => 1) (fun _ => 0) q q (ratchetCostBudget q qep) :=
-  spkHop2PrfProgHalted_gRedBounded_of_le C K Dh encPt encT decT idA idB lam ℓ q qep k
-    hqep (Nat.le_refl qep)
-
-theorem spkHop2PrfProgHalted_gRedBounded_of_le_add_four (ℓ q qep k : ℕ) (hqep : qep ≤ q + 4) :
-    GRedBounded (spkHop2PrfProgHalted (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k)
-      (fun _ => 1) (fun _ => 0) q q (ratchetCostBudget q qep) :=
-  spkHop2PrfProgHalted_gRedBounded C K Dh encPt encT decT idA idB lam ℓ q qep k (by omega)
-
-theorem spkHop2PrfProgHalted_gRedBounded_succ (ℓ q qep k : ℕ) (hqep : qep ≤ q + 10) :
-    GRedBounded (spkHop2PrfProgHalted (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k)
-      (fun _ => 1) (fun _ => 0) q q (ratchetCostBudget q (qep + 1)) :=
-  spkHop2PrfProgHalted_gRedBounded_of_le C K Dh encPt encT decT idA idB lam ℓ q qep k
-    hqep (Nat.le_succ qep)
-
 theorem spkHop2PrfProgHalted_gRedBounded_tight (ℓ q qep k : ℕ) (hqep : qep ≤ q + 10) :
     GRedBounded (spkHop2PrfProgHalted (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k)
-      (fun _ => 1) (fun _ => 0) q q (spkHopBudget q qep ℓ) := by
-  unfold spkHop2PrfProgHalted
-  exact gRedBounded_select_spkHopBudget_tier1First
+      (fun _ => 1) (fun _ => 0) q q (spkHopBudget q qep ℓ) :=
+  gRedBounded_select_spkHopBudget_tier1First
     (spkHop2PrfProgHaltedTier1 (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k)
     (spkHop2PrfProgHaltedTier2 (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k)
     (fun _ => 1) (fun _ => 0) q q qep ℓ
-    (spkHop2PrfProgHaltedTier1_gRedBounded C K Dh encPt encT decT idA idB lam ℓ q qep k hqep)
-    (spkHop2PrfProgHaltedTier2_gRedBounded_of_le C K Dh encPt encT decT idA idB lam ℓ q qep k
-      hqep (Nat.le_refl qep))
+    (tier1_gRedBounded_ite C K Dh encPt encT decT lam (extractPtPrfIface ℓ Pt)
+      (atomicSamplers_sizeHonest ℓ Pt)
+      (ReductionDsl.extractPtPrfIface_session_ioHonest ℓ Pt C K Dh encPt encT decT lam) rfl _ _
+      (fun _ => 1) (fun _ => 0) q qep k q hqep
+      (fun _ => cost_hop2InitPrfTrackC_tight (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT idA idB lam k)
+      (fun hg => max_hop2StepTrackC_cost_le_tier1 (ℓ := ℓ) C K Dh encPt encT decT lam prfOracleMode q qep k (Nat.le_refl qep) hg.1 hg.2)
+      (fun _ => by simp only [spkHop2PrfProgHaltedReal, Comp.cost, auxBad, stAux, hstBase, Expr.cost, Expr.v0]; decide)
+      (fun _ => (size_hop2InitPrfTrackC_le (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT idA idB lam k).trans (by decide))
+      (fun _ => size_hop2StepTrackC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT lam prfOracleMode q qep k)
+      (fun _ => by simp only [spkHop2PrfProgHaltedReal, Comp.size, auxBad, stAux, hstBase, Expr.size, Expr.v0]; decide)
+      (fun _ => by
+        have hstep := queries_hop2StepTrackC (ℓ := ℓ) C K Dh encPt encT decT lam
+          (prfOracleMode (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
+            (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)) q qep k
+        dsimp only [prfOracleMode] at hstep
+        have hmul := Nat.mul_le_mul_left q hstep
+        simp only [spkHop2PrfProgHaltedReal, CostedReduction.totalQueries, queries_hop2InitPrfTrackC,
+          Comp.queries] at hmul ⊢
+        rw [Nat.zero_add, Nat.add_zero]; exact hmul.trans (by rw [Nat.mul_one])))
+    (spkHop2PrfProgHaltedTier2_gRedBounded_of_le C K Dh encPt encT decT idA idB lam ℓ q qep k hqep (Nat.le_refl qep))
 
 theorem spkHop2PrfProgHalted_eval_of_inj (ℓ q qep k : ℕ) (s : BitVec 256)
     (A : Adversary (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes)
-    (hinj : Function.Injective encT)
-    (hk : k < spkSwapHybridCount) (hA : MakesAtMostQueries A q) (hℓ : ℓ < 10 ^ 6) :
+    (hinj : Function.Injective encT) (hk : k < spkSwapHybridCount)
+    (hA : MakesAtMostQueries A q) (hℓ : ℓ < 10 ^ 6) :
     evalSpkSwapPrfHybrid
       (spkHop2PrfProgHalted (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k) s A =
-    hop2PrfRedKTrackHalted
-      (paramsIdsWithSpqr C (spqrV1SessionUniformCoins C.F K) idA idB)
+    hop2PrfRedKTrackHalted (paramsIdsWithSpqr C (spqrV1SessionUniformCoins C.F K) idA idB)
       K ℓ Dh encT decT qep s k A := by
   unfold spkHop2PrfProgHalted; split_ifs
   · exact spkHop2PrfProgHaltedTier1_eval C K Dh encPt encT decT idA idB lam ℓ q qep k s A hk hA hℓ
@@ -1047,16 +596,14 @@ theorem spkHop2PrfProgHalted_eval_of_inj (ℓ q qep k : ℕ) (s : BitVec 256)
 
 theorem spkHop2PrfProgHalted_eval (ℓ q qep k : ℕ) (s : BitVec 256)
     (A : Adversary (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes)
-    (hdec : ∀ T, decT (encT T) = some T)
-    (hk : k < spkSwapHybridCount) (hA : MakesAtMostQueries A q) (hℓ : ℓ < 10 ^ 6) :
+    (hdec : ∀ T, decT (encT T) = some T) (hk : k < spkSwapHybridCount)
+    (hA : MakesAtMostQueries A q) (hℓ : ℓ < 10 ^ 6) :
     evalSpkSwapPrfHybrid
       (spkHop2PrfProgHalted (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k) s A =
-    hop2PrfRedKTrackHalted
-      (paramsIdsWithSpqr C (spqrV1SessionUniformCoins C.F K) idA idB)
-      K ℓ Dh encT decT qep s k A := by
-  have hinj : Function.Injective encT := fun a b h => by
-    have ha := hdec a; rw [h, hdec b] at ha; exact (Option.some.inj ha).symm
-  exact spkHop2PrfProgHalted_eval_of_inj C K Dh encPt encT decT idA idB lam ℓ q qep k s A hinj hk hA hℓ
+    hop2PrfRedKTrackHalted (paramsIdsWithSpqr C (spqrV1SessionUniformCoins C.F K) idA idB)
+      K ℓ Dh encT decT qep s k A :=
+  spkHop2PrfProgHalted_eval_of_inj C K Dh encPt encT decT idA idB lam ℓ q qep k s A
+    (inj_of_dec encT decT hdec) hk hA hℓ
 
 end Hop2TrackReductions
 

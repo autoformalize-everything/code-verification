@@ -18,12 +18,13 @@ import DyLeanLemmas.DY.Trace.Basic
 import DyLeanLemmas.DY.Actions.ProtocolEvent
 
 /-!
-# Prekey Class Secrecy and Encapsulation Coin Unobservability
+# Prekey Class Secrecy, Coin Unobservability, and Handshake Compromise Bridge
 
-Proves trace-entry disjointness and owner uniqueness for prekey records (`SPKAt.owner_unique`,
-`PQAt.owner_unique`, `OPKAt.owner_unique`), class secrecy under `SpqrInv` (`pub_SPK`, `pub_PQ`,
-`pub_OPK`, `pub_EK`), Diffie-Hellman shared-secret inversion in `Pub` (`pub_agree_dhPk`), and
-unobservability of Alice's KEM encapsulation coins (`not_pub_coins`).
+Proves prekey owner uniqueness (`SPKAt.owner_unique`, `PQAt.owner_unique`, `OPKAt.owner_unique`),
+class secrecy under `SpqrInv` (`pub_SPK`, `pub_PQ`, `pub_OPK`, `pub_EK`), Diffie-Hellman inversion
+in `Pub` (`pub_agree_dhPk`), unobservability of Alice's KEM coins (`not_pub_coins`), and the
+shared parametric Alice/Bob handshake-compromise bridges (`aliceHandshakeWasCompromised_of_closed`,
+`bobHandshakeWasCompromised_of_closed`).
 -/
 
 public section
@@ -35,394 +36,291 @@ namespace Symbolic.Swarm.COMPOSED.CompInv
 open DY DY.Comparse
 open DY.Literal DY.Concat DY.DiffieHellman DY.PQKem DY.Signature DY.X25519
 open DY.Libsignal.TripleRatchet
-open DY.Libsignal.TripleRatchet
 open DY.Libsignal.PQXDH hiding x25519LowOrder
 open DY.Libsignal.Composed
 open Symbolic.Swarm.COMPOSED.CompTermAlgebra
 open Symbolic.Swarm.COMPOSED.CompKeyInversion
 open Symbolic.Swarm.COMPOSED.CompInv.CompPubInv
 
-/-! ## Trace-entry exclusivity and prekey owner uniqueness -/
+/-! ## Trace-entry Exclusivity and Prekey Owner Uniqueness -/
 
 namespace HsClassHelpers
 
 theorem proj_inj {E : Type} [ExecTraceTypes.Has E] (e : E) :
-    (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) : Option E) = some e := by
-  rw [TraceEntryHas.inj_proj_eq]
+    (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) : Option E) = some e :=
+  BundleVerifyHelpers.proj_inj e
 
 theorem evAt_unique {tr : ExecTrace} {ev ev' : PQXDHEvent} {i : Nat}
-    (h : tr.EventLoggedAt ev i) (h' : tr.EventLoggedAt ev' i) : ev = ev' := by
-  simp only [DY.Trace.EventLoggedAt_eq_1] at h h'
-  rw [h] at h'
-  cases h'
-  rfl
+    (h : tr.EventLoggedAt ev i) (h' : tr.EventLoggedAt ev' i) : ev = ev' :=
+  BundleVerifyHelpers.evAt_unique h h'
 
-theorem randAt_unique {tr : ExecTrace} {t n n' : Nat} (h : RandAt tr t n) (h' : RandAt tr t n') : n = n' := by
-  unfold RandAt at h h'
-  rw [h] at h'
-  cases h'
-  rfl
+theorem randAt_unique {tr : ExecTrace} {t n n' : Nat} (h : RandAt tr t n)
+    (h' : RandAt tr t n') : n = n' := by
+  unfold RandAt at h h'; rw [h] at h'; cases h'; rfl
 
 theorem randAt_not_evAt {tr : ExecTrace} {t n : Nat} {ev : PQXDHEvent} (h : RandAt tr t n)
-    (h' : tr.EventLoggedAt ev t) : False := by
-  unfold RandAt at h
-  simp only [DY.Trace.EventLoggedAt_eq_1] at h'
-  rw [Trace.at?_eq_some] at h h'
-  obtain ⟨_, h⟩ := h
-  obtain ⟨_, h'⟩ := h'
-  rw [h] at h'
-  have hc := congrArg (TraceEntryHas.proj (EntryT := EvEntry)) h'
-  rw [proj_inj] at hc
-  cases hc
-
-theorem netAt_not_evAt {tr : ExecTrace} {t : Nat} {msg : Bytes} {ev : PQXDHEvent}
-    (h : NetAt tr msg t) (h' : tr.EventLoggedAt ev t) : False := by
-  unfold NetAt at h
-  simp only [DY.Trace.EventLoggedAt_eq_1] at h'
-  rw [Trace.at?_eq_some] at h h'
-  obtain ⟨_, h⟩ := h
-  obtain ⟨_, h'⟩ := h'
-  rw [h] at h'
-  have hc := congrArg (TraceEntryHas.proj (EntryT := EvEntry)) h'
-  rw [proj_inj] at hc
-  cases hc
+    (h' : tr.EventLoggedAt ev t) : False := BundleVerifyHelpers.randAt_not_evAt h h'
 
 theorem randAt_not_netAt {tr : ExecTrace} {t n : Nat} {msg : Bytes}
-    (h : RandAt tr t n) (h' : NetAt tr msg t) : False := by
-  unfold RandAt at h
-  unfold NetAt at h'
-  rw [Trace.at?_eq_some] at h h'
-  obtain ⟨_, h⟩ := h
-  obtain ⟨_, h'⟩ := h'
-  rw [h] at h'
-  have hc := congrArg (TraceEntryHas.proj (EntryT := NetEntry)) h'
-  rw [proj_inj] at hc
-  cases hc
+    (h : RandAt tr t n) (h' : NetAt tr msg t) : False :=
+  BundleVerifyHelpers.at?_disjoint h h' rfl
 
-theorem netAt_not_trEvAt {tr : ExecTrace} {t : Nat} {msg : Bytes} {ev : TREvent}
-    (h : NetAt tr msg t) (h' : tr.EventLoggedAt ev t) : False := by
-  unfold NetAt at h
-  simp only [DY.Trace.EventLoggedAt_eq_1] at h'
-  rw [Trace.at?_eq_some] at h h'
-  obtain ⟨_, h⟩ := h
-  obtain ⟨_, h'⟩ := h'
-  rw [h] at h'
-  have hc := congrArg (TraceEntryHas.proj (EntryT := TREvEntry)) h'
-  rw [proj_inj] at hc
-  cases hc
-
-theorem pqAt_ne_rnd32 {tr : ExecTrace} {b : Participant} {t : Nat} (hq : PQAt tr b (rnd t 32)) : False := by
-  obtain ⟨t', hr, _⟩ := hq
-  have := (rnd_inj hr).2
-  omega
+private theorem randAt_succ_contra {tr : ExecTrace} {t sz : Nat} (hr : RandAt tr (t + 1) sz) :
+    (∀ p, ¬ IKAt tr p (rnd t 32)) ∧ (∀ b, ¬ OPKAt tr b (rnd t 32)) ∧
+    ¬ RatchetAt tr (rnd t 32) ∧ ¬ TRRatchetAt tr (rnd t 32) ∧
+    (∀ t' n msg, rnd t 32 = rnd (t' + 1) n → NetAt tr msg (t' + 2) → False) := by
+  refine ⟨fun _ ⟨_, ht, _, he⟩ => ?_, fun _ ⟨_, ht, _, he⟩ => ?_,
+    fun ⟨t', ht, _, _, _, _, _, _, _, _, _, _, _, _, _, hn, _, _⟩ => ?_,
+    fun ⟨_, _, ht, _, hn⟩ => ?_, fun t' _ _ ht hn => ?_⟩
+  · cases (rnd_inj ht).1; exact randAt_not_evAt hr he
+  · cases (rnd_inj ht).1; exact randAt_not_evAt hr he
+  · have h1 := (rnd_inj ht).1
+    exact randAt_not_netAt hr (by rw [show t' + 3 = t + 1 by omega] at hn; exact hn)
+  · cases (rnd_inj ht).1; exact randAt_not_netAt hr hn
+  · have h1 := (rnd_inj ht).1
+    exact randAt_not_netAt hr (by rw [show t' + 2 = t + 1 by omega] at hn; exact hn)
 
 end HsClassHelpers
 
 open HsClassHelpers
 
-theorem SPKAt.owner_unique {tr : ExecTrace} {b b' : Participant} {r : Bytes} (h : SPKAt tr b r)
-    (h' : SPKAt tr b' r) : b = b' := by
-  obtain ⟨t, hr, _, _, hev⟩ := h
-  obtain ⟨t', hr', _, _, hev'⟩ := h'
-  have ht : t = t' := (rnd_inj (hr.symm.trans hr')).1
-  subst ht
-  have heq := evAt_unique hev hev'
-  cases heq
-  rfl
+theorem SPKAt.owner_unique {tr : ExecTrace} {b b' : Participant} {r : Bytes}
+    (h : SPKAt tr b r) (h' : SPKAt tr b' r) : b = b' := by
+  obtain ⟨_, hr, _, _, he⟩ := h; obtain ⟨_, hr', _, _, he'⟩ := h'
+  obtain rfl := (rnd_inj (hr.symm.trans hr')).1; cases evAt_unique he he'; rfl
 
-theorem PQAt.owner_unique {tr : ExecTrace} {b b' : Participant} {r : Bytes} (h : PQAt tr b r)
-    (h' : PQAt tr b' r) : b = b' := by
-  obtain ⟨t, hr, _, _, hev⟩ := h
-  obtain ⟨t', hr', _, _, hev'⟩ := h'
-  have ht : t = t' := (rnd_inj (hr.symm.trans hr')).1
-  subst ht
-  have heq := evAt_unique hev hev'
-  cases heq
-  rfl
+theorem PQAt.owner_unique {tr : ExecTrace} {b b' : Participant} {r : Bytes}
+    (h : PQAt tr b r) (h' : PQAt tr b' r) : b = b' := by
+  obtain ⟨_, hr, _, _, he⟩ := h; obtain ⟨_, hr', _, _, he'⟩ := h'
+  obtain rfl := (rnd_inj (hr.symm.trans hr')).1; cases evAt_unique he he'; rfl
 
 theorem OPKAt.owner_unique {tr : ExecTrace} {b b' : Participant} {r : Bytes}
     (h : OPKAt tr b r) (h' : OPKAt tr b' r) : b = b' := by
-  obtain ⟨t, hr, _, hev⟩ := h
-  obtain ⟨t', hr', _, hev'⟩ := h'
-  have ht : t = t' := (rnd_inj (hr.symm.trans hr')).1
-  subst ht
-  have heq := evAt_unique hev hev'
-  cases heq
-  rfl
+  obtain ⟨_, hr, _, he⟩ := h; obtain ⟨_, hr', _, he'⟩ := h'
+  obtain rfl := (rnd_inj (hr.symm.trans hr')).1; cases evAt_unique he he'; rfl
 
-/-! ## Prekey class secrecy and `pub_agree_dhPk` -/
-
-theorem pub_SPK_of_spqrInv {tr : ExecTrace} (hinv : SpqrInv tr) {b : Participant} {r : Bytes}
-    (hspk : SPKAt tr b r) (hpub : Pub tr r) :
-    tr.EventLogged (PQXDHEvent.CompromisedSPK b (DiffieHellman.dhPk r)) ∨
-    (∃ j, tr.EventLoggedAt PQXDHEvent.BrokenDH j) := by
-  have hs₀ := hspk
-  obtain ⟨t, rfl, _, hr64, hev⟩ := hspk
-  rcases Pub.inv_rand hinv hpub with
-    ⟨p, hik, _⟩ | ⟨b', hspk', he⟩ | ⟨b', hpq, _⟩ | ⟨b', hopk, _⟩ |
-    ⟨_, hbdh⟩ | ⟨⟨b', hpq⟩, _⟩ | ⟨hrat, _⟩ | hmsg
-  · obtain ⟨t', ht', _, hev'⟩ := hik
-    cases (rnd_inj ht').1
-    exact (randAt_not_evAt hr64 hev').elim
-  · cases SPKAt.owner_unique hs₀ hspk'
-    exact .inl he
-  · exact (pqAt_ne_rnd32 hpq).elim
-  · obtain ⟨t', ht', _, hev'⟩ := hopk
-    cases (rnd_inj ht').1
-    exact (randAt_not_evAt hr64 hev').elim
-  · exact .inr hbdh
-  · exact (pqAt_ne_rnd32 hpq).elim
-  · rcases hrat with ⟨t', ht', _, _, _, a, b', ikA, ikB, spk, pqpk, opk, ek, ct, keys, hn3, _, _⟩ |
-      ⟨t', msg, ht', _, hn⟩
-    · have ht : t = t' + 2 := (rnd_inj ht').1
-      have hidx : t' + 3 = t + 1 := by omega
-      rw [hidx] at hn3
-      exact (randAt_not_netAt hr64 hn3).elim
-    · cases (rnd_inj ht').1
-      exact (randAt_not_netAt hr64 hn).elim
-  · rcases hmsg with ⟨t', n, msg, ht', _, _, hn2, _⟩ | ⟨t', n, msg, ht', _, _, hn2, _⟩
-    · cases (rnd_inj ht').1
-      exact (netAt_not_evAt hn2 hev).elim
-    · have ht : t = t' + 1 := (rnd_inj ht').1
-      have hidx : t' + 2 = t + 1 := by omega
-      rw [hidx] at hn2
-      exact (randAt_not_netAt hr64 hn2).elim
+/-! ## Prekey Class Secrecy, `pub_agree_dhPk`, and Coin Unobservability -/
 
 theorem pub_SPK {tr : ExecTrace} (hinv : SpqrInv tr) {b : Participant} {r : Bytes}
     (hspk : SPKAt tr b r) (hpub : Pub tr r) :
-    tr.EventLogged (PQXDHEvent.CompromisedSPK b (DiffieHellman.dhPk r)) ∨
-    (∃ j, tr.EventLoggedAt PQXDHEvent.BrokenDH j) :=
-  pub_SPK_of_spqrInv hinv hspk hpub
-
-theorem pub_PQ_of_spqrInv {tr : ExecTrace} (hinv : SpqrInv tr) {b : Participant} {r : Bytes}
-    (hpq : PQAt tr b r) (hpub : Pub tr r) :
-    tr.EventLogged (PQXDHEvent.CompromisedPQSPK b (PQKem.kemPk r)) ∨
-    tr.EventLogged PQXDHEvent.BrokenKEM := by
-  have hq₀ := hpq
-  obtain ⟨t, rfl, _, hr64, _⟩ := hpq
+    tr.EventLogged (PQXDHEvent.CompromisedSPK b (dhPk r)) ∨
+    (∃ j, tr.EventLoggedAt PQXDHEvent.BrokenDH j) := by
+  have hs₀ := hspk; obtain ⟨t, rfl, _, hr64, hev⟩ := hspk
+  obtain ⟨hnoIK, hnoOPK, hnoRat, hnoTR, hnoMsg2⟩ := randAt_succ_contra hr64
   rcases Pub.inv_rand hinv hpub with
-    ⟨p, ⟨_, ht, _⟩, _⟩ | ⟨b', ⟨_, ht, _⟩, _⟩ | ⟨b', hpq', he⟩ | ⟨b', ⟨_, ht, _⟩, _⟩ |
-    ⟨hdh, _⟩ | ⟨_, hbkem⟩ | ⟨hrat, _⟩ | hmsg
-  · have := (rnd_inj ht).2; omega
-  · have := (rnd_inj ht).2; omega
-  · cases PQAt.owner_unique hq₀ hpq'
-    exact .inl he
-  · have := (rnd_inj ht).2; omega
-  · rcases hdh with ⟨_, _, ht, _⟩ | ⟨_, _, ht, _⟩ | ⟨_, _, ht, _⟩ |
-      ⟨_, ht, _⟩ | ⟨_, ht, _⟩ | ⟨_, _, ht, _⟩ <;>
-      (have := (rnd_inj ht).2; omega)
-  · exact .inr hbkem
-  · rcases hrat with ⟨_, ht, _⟩ | ⟨_, _, ht, _⟩ <;> (have := (rnd_inj ht).2; omega)
-  · rcases hmsg with ⟨_, _, _, ht, _⟩ | ⟨t', n, msg, ht', _, _, hn2, _⟩
-    · have := (rnd_inj ht).2; omega
-    · have ht : t = t' + 1 := (rnd_inj ht').1
-      have hidx : t' + 2 = t + 1 := by omega
-      rw [hidx] at hn2
-      exact (randAt_not_netAt hr64 hn2).elim
+    ⟨_, hik, _⟩ | ⟨_, hspk', he⟩ | ⟨_, hpq, _⟩ | ⟨_, hopk, _⟩ |
+    ⟨_, hbdh⟩ | ⟨⟨_, hpq⟩, _⟩ | ⟨hrat | htr, _⟩ | hmsg
+  · exact (hnoIK _ hik).elim
+  · cases SPKAt.owner_unique hs₀ hspk'; exact .inl he
+  · exact (BundleVerifyHelpers.pqAt_ne_rnd32 hpq).elim
+  · exact (hnoOPK _ hopk).elim
+  · exact .inr hbdh
+  · exact (BundleVerifyHelpers.pqAt_ne_rnd32 hpq).elim
+  · exact (hnoRat hrat).elim
+  · exact (hnoTR htr).elim
+  · rcases hmsg with ⟨_, _, _, ht, _, _, hn2, _⟩ | ⟨_, _, _, ht, _, _, hn2, _⟩
+    · cases (rnd_inj ht).1; exact (BundleVerifyHelpers.netAt_not_evAt hn2 hev).elim
+    · exact (hnoMsg2 _ _ _ ht hn2).elim
 
 theorem pub_PQ {tr : ExecTrace} (hinv : SpqrInv tr) {b : Participant} {r : Bytes}
     (hpq : PQAt tr b r) (hpub : Pub tr r) :
-    tr.EventLogged (PQXDHEvent.CompromisedPQSPK b (PQKem.kemPk r)) ∨
-    tr.EventLogged PQXDHEvent.BrokenKEM :=
-  pub_PQ_of_spqrInv hinv hpq hpub
-
-theorem pub_OPK_of_spqrInv {tr : ExecTrace} (hinv : SpqrInv tr) {b : Participant} {r : Bytes}
-    (hopk : OPKAt tr b r) (hpub : Pub tr r) :
-    tr.EventLogged (PQXDHEvent.CompromisedOPK b (DiffieHellman.dhPk r)) ∨
-    tr.EventLogged PQXDHEvent.BrokenDH := by
-  have ho₀ := hopk
-  obtain ⟨t, rfl, _, hev⟩ := hopk
+    tr.EventLogged (PQXDHEvent.CompromisedPQSPK b (kemPk r)) ∨
+    tr.EventLogged PQXDHEvent.BrokenKEM := by
+  have hq₀ := hpq; obtain ⟨t, rfl, _, hr64, _⟩ := hpq
   rcases Pub.inv_rand hinv hpub with
-    ⟨p, hik, _⟩ | ⟨b', hspk, _⟩ | ⟨b', hpq, _⟩ | ⟨b', hopk', he⟩ |
-    ⟨_, hbdh⟩ | ⟨⟨b', hpq⟩, _⟩ | ⟨hrat, _⟩ | hmsg
-  · obtain ⟨t', ht', _, hev'⟩ := hik
-    cases (rnd_inj ht').1
-    cases evAt_unique hev hev'
-  · obtain ⟨t', ht', _, hr64, _⟩ := hspk
-    cases (rnd_inj ht').1
-    exact (randAt_not_evAt hr64 hev).elim
-  · exact (pqAt_ne_rnd32 hpq).elim
-  · cases OPKAt.owner_unique ho₀ hopk'
-    exact .inl he
-  · exact .inr hbdh
-  · exact (pqAt_ne_rnd32 hpq).elim
-  · rcases hrat with ⟨t', ht', _, _, _, a, b', ikA, ikB, spk, pqpk, opk, ek, ct, keys, hn3, _, _⟩ |
-      ⟨t', msg, ht', _, hn⟩
-    · have ht : t = t' + 2 := (rnd_inj ht').1
-      have hidx : t' + 3 = t + 1 := by omega
-      rw [hidx] at hn3
-      exact (netAt_not_evAt hn3 hev).elim
-    · cases (rnd_inj ht').1
-      exact (netAt_not_evAt hn hev).elim
-  · rcases hmsg with ⟨t', n, msg, ht', _, hr1, _, _⟩ | ⟨t', n, msg, ht', _, _, hn2, _⟩
-    · cases (rnd_inj ht').1
-      exact (randAt_not_evAt hr1 hev).elim
-    · have ht : t = t' + 1 := (rnd_inj ht').1
-      have hidx : t' + 2 = t + 1 := by omega
-      rw [hidx] at hn2
-      exact (netAt_not_evAt hn2 hev).elim
+    ⟨_, ⟨_, ht, _⟩, _⟩ | ⟨_, ⟨_, ht, _⟩, _⟩ | ⟨_, hpq', he⟩ | ⟨_, ⟨_, ht, _⟩, _⟩ |
+    ⟨hdh, _⟩ | ⟨_, hbkem⟩ | ⟨hrat, _⟩ | hmsg
+  · have := (rnd_inj ht).2; omega
+  · have := (rnd_inj ht).2; omega
+  · cases PQAt.owner_unique hq₀ hpq'; exact .inl he
+  · have := (rnd_inj ht).2; omega
+  · rcases hdh with ⟨_, _, ht, _⟩ | ⟨_, _, ht, _⟩ | ⟨_, _, ht, _⟩ |
+      ⟨_, ht, _⟩ | ⟨_, ht, _⟩ | ⟨_, _, ht, _⟩ <;> (have := (rnd_inj ht).2; omega)
+  · exact .inr hbkem
+  · rcases hrat with ⟨_, ht, _⟩ | ⟨_, _, ht, _⟩ <;> (have := (rnd_inj ht).2; omega)
+  · rcases hmsg with ⟨_, _, _, ht, _⟩ | ⟨t', _, _, ht', _, _, hn2, _⟩
+    · have := (rnd_inj ht).2; omega
+    · have h1 := (rnd_inj ht').1
+      exact (randAt_not_netAt hr64 (by rw [show t' + 2 = t + 1 by omega] at hn2; exact hn2)).elim
 
 theorem pub_OPK {tr : ExecTrace} (hinv : SpqrInv tr) {b : Participant} {r : Bytes}
     (hopk : OPKAt tr b r) (hpub : Pub tr r) :
-    tr.EventLogged (PQXDHEvent.CompromisedOPK b (DiffieHellman.dhPk r)) ∨
-    tr.EventLogged PQXDHEvent.BrokenDH :=
-  pub_OPK_of_spqrInv hinv hopk hpub
+    tr.EventLogged (PQXDHEvent.CompromisedOPK b (dhPk r)) ∨
+    tr.EventLogged PQXDHEvent.BrokenDH := by
+  have ho₀ := hopk; obtain ⟨t, rfl, _, hev⟩ := hopk
+  obtain ⟨hnoSPK, hnoRat, hnoTR, hnoMsg⟩ := BundleVerifyHelpers.evAt_succ_contra hev
+  rcases Pub.inv_rand hinv hpub with
+    ⟨_, ⟨_, ht, _, hev'⟩, _⟩ | ⟨_, hspk, _⟩ | ⟨_, hpq, _⟩ | ⟨_, hopk', he⟩ |
+    ⟨_, hbdh⟩ | ⟨⟨_, hpq⟩, _⟩ | ⟨hrat | htr, _⟩ | hmsg
+  · cases (rnd_inj ht).1; cases evAt_unique hev hev'
+  · exact (hnoSPK _ hspk).elim
+  · exact (BundleVerifyHelpers.pqAt_ne_rnd32 hpq).elim
+  · cases OPKAt.owner_unique ho₀ hopk'; exact .inl he
+  · exact .inr hbdh
+  · exact (BundleVerifyHelpers.pqAt_ne_rnd32 hpq).elim
+  · exact (hnoRat hrat).elim
+  · exact (hnoTR htr).elim
+  · exact (hnoMsg hmsg).elim
 
-theorem pub_EK_of_spqrInv {tr : ExecTrace} (hinv : SpqrInv tr) {t : Nat}
+theorem pub_EK {tr : ExecTrace} (hinv : SpqrInv tr) {t : Nat}
     (h : AliceSlot tr t) (hpub : Pub tr (rnd t 32)) :
     ∃ j, tr.EventLoggedAt PQXDHEvent.BrokenDH j := by
-  obtain ⟨_, hr1, hr2, _, _, _, _, _, _, _, _, _, _, _, _, _⟩ := h
+  obtain ⟨_, hr1, hr2, _⟩ := h
+  obtain ⟨hnoIK, hnoOPK, hnoRat, hnoTR, hnoMsg2⟩ := randAt_succ_contra hr1
   rcases Pub.inv_rand hinv hpub with
-    ⟨p, ⟨t', ht', _, hev⟩, _⟩ | ⟨b, ⟨t', ht', _, hr64, _⟩, _⟩ | ⟨b, hpq, _⟩ |
-    ⟨b, ⟨t', ht', _, hev⟩, _⟩ | ⟨_, hbdh⟩ | ⟨⟨b, hpq⟩, _⟩ | ⟨hrat, _⟩ | hmsg
-  · cases (rnd_inj ht').1
-    exact (randAt_not_evAt hr1 hev).elim
-  · cases (rnd_inj ht').1
-    have := randAt_unique hr1 hr64
-    omega
-  · exact (pqAt_ne_rnd32 hpq).elim
-  · cases (rnd_inj ht').1
-    exact (randAt_not_evAt hr1 hev).elim
+    ⟨_, hik, _⟩ | ⟨_, ⟨_, ht, _, hr64, _⟩, _⟩ | ⟨_, hpq, _⟩ | ⟨_, hopk, _⟩ |
+    ⟨_, hbdh⟩ | ⟨⟨_, hpq⟩, _⟩ | ⟨hrat | htr, _⟩ | hmsg
+  · exact (hnoIK _ hik).elim
+  · cases (rnd_inj ht).1; have := randAt_unique hr1 hr64; omega
+  · exact (BundleVerifyHelpers.pqAt_ne_rnd32 hpq).elim
+  · exact (hnoOPK _ hopk).elim
   · exact hbdh
-  · exact (pqAt_ne_rnd32 hpq).elim
-  · rcases hrat with ⟨t', ht', _, _, _, a, b, ikA, ikB, spk, pqpk, opk, ek, ct, keys, hn3, _, _⟩ |
-      ⟨t', msg, ht', _, hn⟩
-    · have ht : t = t' + 2 := (rnd_inj ht').1
-      have hidx : t' + 3 = t + 1 := by omega
-      rw [hidx] at hn3
-      exact (randAt_not_netAt hr1 hn3).elim
-    · cases (rnd_inj ht').1
-      exact (randAt_not_netAt hr1 hn).elim
-  · rcases hmsg with ⟨t', n, msg, ht', _, _, hn2, _⟩ | ⟨t', n, msg, ht', _, _, hn2, _⟩
-    · cases (rnd_inj ht').1
-      exact (randAt_not_netAt hr2 hn2).elim
-    · have ht : t = t' + 1 := (rnd_inj ht').1
-      have hidx : t' + 2 = t + 1 := by omega
-      rw [hidx] at hn2
-      exact (randAt_not_netAt hr1 hn2).elim
-
-theorem pub_EK {tr : ExecTrace} (hinv : SpqrInv tr) {t : Nat} (h : AliceSlot tr t) (hpub : Pub tr (rnd t 32)) :
-    ∃ j, tr.EventLoggedAt PQXDHEvent.BrokenDH j :=
-  pub_EK_of_spqrInv hinv h hpub
-
-theorem pub_agree_dhPk_of_spqrInv {tr : ExecTrace} (hinv : SpqrInv tr) {s1 s2 : Bytes}
-    (h : Pub tr (agree (DiffieHellman.dhPk s1) s2)) :
-    Pub tr s1 ∨ Pub tr s2 := by
-  unfold agree at h
-  rw [x25519Key_dhPk] at h
-  dsimp only [DiffieHellman.dh, DiffieHellman.CanDH.dh, DiffieHellman.dhPk, DiffieHellman.CanDH.dhPk] at h
-  simp only [BytesView.view_pack] at h
-  split at h
-  · rcases Pub.inv_dhPack hinv h with hs2 | ⟨s, heq, hs⟩
-    · exact .inr hs2
-    · obtain rfl := dhPk_inj heq
-      exact .inl hs
-  · rcases Pub.inv_dhPack hinv h with hs1 | ⟨s, heq, hs⟩
-    · exact .inl hs1
-    · obtain rfl := dhPk_inj heq
-      exact .inr hs
+  · exact (BundleVerifyHelpers.pqAt_ne_rnd32 hpq).elim
+  · exact (hnoRat hrat).elim
+  · exact (hnoTR htr).elim
+  · rcases hmsg with ⟨_, _, _, ht, _, _, hn2, _⟩ | ⟨_, _, _, ht, _, _, hn2, _⟩
+    · cases (rnd_inj ht).1; exact (randAt_not_netAt hr2 hn2).elim
+    · exact (hnoMsg2 _ _ _ ht hn2).elim
 
 theorem pub_agree_dhPk {tr : ExecTrace} (hinv : SpqrInv tr) {s1 s2 : Bytes}
-    (h : Pub tr (agree (DiffieHellman.dhPk s1) s2)) :
-    Pub tr s1 ∨ Pub tr s2 :=
-  pub_agree_dhPk_of_spqrInv hinv h
+    (h : Pub tr (agree (dhPk s1) s2)) : Pub tr s1 ∨ Pub tr s2 := by
+  unfold agree at h; rw [x25519Key_dhPk] at h
+  dsimp only [DiffieHellman.dh, DiffieHellman.CanDH.dh, DiffieHellman.dhPk,
+    DiffieHellman.CanDH.dhPk] at h
+  simp only [BytesView.view_pack] at h
+  split at h
+  · exact (Pub.inv_dhPack hinv h).elim .inr fun ⟨_, heq, hs⟩ => .inl (dhPk_inj heq ▸ hs)
+  · exact (Pub.inv_dhPack hinv h).elim .inl fun ⟨_, heq, hs⟩ => .inr (dhPk_inj heq ▸ hs)
 
-/-! ## Unobservability of KEM encapsulation coins -/
-
-namespace HsClassHelpers
-
-theorem not_ikAt_coins {tr : ExecTrace} {t : Nat} (hs : AliceSlot tr t)
-    {p : Participant} (h : IKAt tr p (rnd (t + 1) 32)) : False := by
-  obtain ⟨_, _, hr2, _⟩ := hs
-  obtain ⟨t', ht', _, hev⟩ := h
-  have : t' = t + 1 := (rnd_inj ht').1.symm
-  subst this
-  exact randAt_not_evAt hr2 hev
-
-theorem not_spkAt_coins {tr : ExecTrace} {t : Nat} (hs : AliceSlot tr t)
-    {b : Participant} (h : SPKAt tr b (rnd (t + 1) 32)) : False := by
-  obtain ⟨_, _, hr2, _⟩ := hs
-  obtain ⟨t', ht', _, hr64, _⟩ := h
-  have : t' = t + 1 := (rnd_inj ht').1.symm
-  subst this
-  have := randAt_unique hr2 hr64
-  omega
-
-theorem not_opkAt_coins {tr : ExecTrace} {t : Nat} (hs : AliceSlot tr t)
-    {b : Participant} (h : OPKAt tr b (rnd (t + 1) 32)) : False := by
-  obtain ⟨_, _, hr2, _⟩ := hs
-  obtain ⟨t', ht', _, hev⟩ := h
-  have : t' = t + 1 := (rnd_inj ht').1.symm
-  subst this
-  exact randAt_not_evAt hr2 hev
-
-theorem not_ekAt_coins {tr : ExecTrace} {t : Nat} (hs : AliceSlot tr t) (h : EKAt tr (rnd (t + 1) 32)) : False := by
-  obtain ⟨_, _, _, a, b, ikA, ikB, spk, pqpk, opk, ek, ct, keys, hn3, _, _⟩ := hs
-  obtain ⟨t', ht', _, _, hr2', _⟩ := h
-  have ht : t' = t + 1 := (rnd_inj ht').1.symm
-  have hidx : t' + 2 = t + 3 := by omega
-  rw [hidx] at hr2'
-  exact randAt_not_netAt hr2' hn3
-
-theorem not_ratchetAt_coins {tr : ExecTrace} {t : Nat} (hs : AliceSlot tr t)
-    (h : RatchetAt tr (rnd (t + 1) 32)) : False := by
-  obtain ⟨_, _, hr2, _⟩ := hs
-  obtain ⟨t', ht', _, _, _, a, b, ikA, ikB, spk, pqpk, opk, ek, ct, keys, hn3', _, _⟩ := h
-  have ht : t + 1 = t' + 2 := (rnd_inj ht').1
-  have hidx : t' + 3 = t + 2 := by omega
-  rw [hidx] at hn3'
-  exact randAt_not_netAt hr2 hn3'
-
-theorem not_trRatchetAt_coins {tr : ExecTrace} {t : Nat} (hs : AliceSlot tr t)
-    (h : TRRatchetAt tr (rnd (t + 1) 32)) : False := by
-  obtain ⟨_, _, hr2, _⟩ := hs
-  obtain ⟨t', msg, ht', _, hn1'⟩ := h
-  have ht : t' = t + 1 := (rnd_inj ht').1.symm
-  subst ht
-  exact randAt_not_netAt hr2 hn1'
-
-theorem not_msgEncRandAt_coins {tr : ExecTrace} {t : Nat} (hs : AliceSlot tr t)
-    (h : MsgEncRandAt tr (rnd (t + 1) 32)) : False := by
-  obtain ⟨_, _, hr2, a, b, ikA, ikB, spk, pqpk, opk, ek, ct, keys, _, hn4, _⟩ := hs
-  rcases h with ⟨t', n, msg, ht', _, _, _, ev, hev3⟩ |
-    ⟨t', n, msg, ht', _, _, hn2, _⟩
-  · have ht : t' = t + 1 := (rnd_inj ht').1.symm
-    have hidx : t' + 3 = t + 4 := by omega
-    rw [hidx] at hev3
-    exact netAt_not_trEvAt hn4 hev3
-  · have ht : t' = t := by have := (rnd_inj ht').1; omega
-    subst ht
-    exact randAt_not_netAt hr2 hn2
-
-end HsClassHelpers
-
-theorem not_pub_coins_of_spqrInv {tr : ExecTrace} (hinv : SpqrInv tr) {t : Nat} (hs : AliceSlot tr t) :
-    ¬ Pub tr (rnd (t + 1) 32) := by
+theorem not_pub_coins_of_spqrInv {tr : ExecTrace} (hinv : SpqrInv tr) {t : Nat}
+    (hs : AliceSlot tr t) : ¬ Pub tr (rnd (t + 1) 32) := by
   intro h
+  obtain ⟨hnoIK, hnoOPK, hnoRat, hnoTR, hnoMsg2⟩ := randAt_succ_contra hs.2.2.1
+  have hnoSPK : ∀ b, ¬ SPKAt tr b (rnd (t + 1) 32) := fun _ ⟨_, ht', _, hr64, _⟩ => by
+    have : _ = t + 1 := (rnd_inj ht').1.symm; subst this
+    have := randAt_unique hs.2.2.1 hr64; omega
+  have hnoEK : ¬ EKAt tr (rnd (t + 1) 32) := fun ⟨t', ht', _, _, hr2', _⟩ => by
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, hn3, _, _⟩ := hs
+    have h1 := (rnd_inj ht').1
+    exact randAt_not_netAt (by rw [show t' + 2 = t + 3 by omega] at hr2'; exact hr2') hn3
   rcases Pub.inv_rand hinv h with
-    ⟨p, hik, _⟩ | ⟨b, hspk, _⟩ | ⟨b, hpq, _⟩ | ⟨b, hopk, _⟩ |
-    ⟨hdh, _⟩ | ⟨⟨b, hpq⟩, _⟩ | ⟨hrat, _⟩ | hmsg
-  · exact not_ikAt_coins hs hik
-  · exact not_spkAt_coins hs hspk
-  · exact pqAt_ne_rnd32 hpq
-  · exact not_opkAt_coins hs hopk
-  · rcases hdh with ⟨p, hik⟩ | ⟨b, hspk⟩ | ⟨b, hopk⟩ | hek | hrat | htrrat
-    · exact not_ikAt_coins hs hik
-    · exact not_spkAt_coins hs hspk
-    · exact not_opkAt_coins hs hopk
-    · exact not_ekAt_coins hs hek
-    · exact not_ratchetAt_coins hs hrat
-    · exact not_trRatchetAt_coins hs htrrat
-  · exact pqAt_ne_rnd32 hpq
-  · rcases hrat with hrat | htrrat
-    · exact not_ratchetAt_coins hs hrat
-    · exact not_trRatchetAt_coins hs htrrat
-  · exact not_msgEncRandAt_coins hs hmsg
+    ⟨_, hik, _⟩ | ⟨_, hspk, _⟩ | ⟨_, hpq, _⟩ | ⟨_, hopk, _⟩ |
+    ⟨hdh, _⟩ | ⟨⟨_, hpq⟩, _⟩ | ⟨hrat | htr, _⟩ | hmsg
+  · exact hnoIK _ hik
+  · exact hnoSPK _ hspk
+  · exact BundleVerifyHelpers.pqAt_ne_rnd32 hpq
+  · exact hnoOPK _ hopk
+  · rcases hdh with ⟨_, h⟩ | ⟨_, h⟩ | ⟨_, h⟩ | h | h | h
+    · exact hnoIK _ h
+    · exact hnoSPK _ h
+    · exact hnoOPK _ h
+    · exact hnoEK h
+    · exact hnoRat h
+    · exact hnoTR h
+  · exact BundleVerifyHelpers.pqAt_ne_rnd32 hpq
+  · exact hnoRat hrat
+  · exact hnoTR htr
+  · obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, hn4, _⟩ := hs
+    rcases hmsg with ⟨t', _, _, ht', _, _, _, _, hev3⟩ | ⟨t', _, _, ht', _, _, hn2, _⟩
+    · have h1 := (rnd_inj ht').1
+      exact BundleVerifyHelpers.at?_disjoint hn4
+        ((DY.Trace.EventLoggedAt_eq_1 _ _ _).mp (by rw [show t' + 3 = t + 4 by omega] at hev3; exact hev3)) rfl
+    · exact hnoMsg2 t' _ _ ht' hn2
 
 /-- Under `SpqrInv tr`, the KEM encapsulation coins `rnd (t + 1) 32` of an `AliceSlot` are never in
 `Pub tr`. -/
-theorem not_pub_coins {tr : ExecTrace} (hinv : SpqrInv tr) {t : Nat} (h : AliceSlot tr t) :
-    ¬ Pub tr (rnd (t + 1) 32) :=
-  not_pub_coins_of_spqrInv hinv h
+abbrev not_pub_coins := @not_pub_coins_of_spqrInv
+
+/-! ## Unified Alice and Bob Handshake Compromise Bridges -/
+
+/-- Parametric initiator-secrecy / Alice handshake-compromise bridge shared by `CompInv` and
+`CompFsTop`. -/
+theorem aliceHandshakeWasCompromised_of_closed {tr : ExecTrace} (hinv : SpqrInv tr)
+    {C : Bytes → Prop} {R : Prop}
+    (hpub_rnd : ∀ {t sz}, C (rnd t sz) → Pub tr (rnd t sz))
+    (hinv_ag : ∀ {s1 s2}, C (agree (dhPk s1) s2) → C s1 ∨ C s2)
+    (hinv_ss : ∀ {pk e}, C (kemEncap pk e).2 → (C pk ∧ C e) ∨ (∃ sk, pk = kemPk sk ∧ C sk))
+    {a b : Participant} {ikA ikB spk pqpk : Bytes} {opk : Option Bytes}
+    {ek ct : Bytes} {keys : HandshakeKeys} {i : Nat}
+    (hA : tr.EventLoggedAt (PQXDHEvent.AliceDone a b ikA ikB spk pqpk opk ek ct keys) i)
+    (hikm : ∀ d1 d2 d3 d4 ss, keys = pqxdhKdf (pqxdhIkm d1 d2 d3 d4 ss) →
+      (C d1 ∧ C d2 ∧ C d3 ∧ (∀ d, d4 = some d → C d) ∧ C ss) ∨ R) :
+    AliceHandshakeWasCompromised b ikB spk pqpk i tr ∨ R := by
+  have hpub_eq : ∀ {r sz} {P : Nat → Prop}, (∃ t, r = rnd t sz ∧ P t) → C r → Pub tr r :=
+    fun ⟨_, h, _⟩ c => h ▸ hpub_rnd (h ▸ c)
+  obtain ⟨t, sA, rfl, hslot, _, _, _, hagr, hbundle⟩ :=
+    hinv.aliceDone _ _ _ _ _ _ _ _ _ _ _ hA
+  rcases hbundle with ⟨sB, sS, sQ, hB, rfl, hS, rfl, hQ, rfl⟩ | ⟨j, hj, hlt⟩ | ⟨j, hj, hlt⟩
+  · have hkeys : keys = pqxdhKdf (pqxdhIkm (agree (dhPk sS) sA) (agree (dhPk sB) (rnd t 32))
+        (agree (dhPk sS) (rnd t 32)) (opk.map (agree · (rnd t 32)))
+        (kemEncap (kemPk sQ) (rnd (t + 1) 32)).2) := by
+      rcases hE : kemEncap (kemPk sQ) (rnd (t + 1) 32) with ⟨c, s⟩
+      simp only [aliceAgreement, hE, Prod.mk.injEq] at hagr; exact hagr.2
+    rcases hikm _ _ _ _ _ hkeys with ⟨_, hd2, hd3, _, hss⟩ | hr
+    · have hPQ : tr.EventLogged (PQXDHEvent.CompromisedPQSPK b (kemPk sQ)) ∨
+          tr.EventLogged PQXDHEvent.BrokenKEM :=
+        (hinv_ss hss).elim (fun ⟨_, hc⟩ => absurd (hpub_rnd hc) (not_pub_coins hinv hslot))
+          fun ⟨_, hsk, hpk⟩ => by obtain rfl := kemPk_inj hsk; exact pub_PQ hinv hQ (hpub_eq hQ hpk)
+      rcases hinv_ag hd2 with h2 | h2
+      · rcases pub_IK hinv hB (hpub_eq hB h2) with ⟨j, hj⟩ | ⟨j, hj⟩
+        · rcases hinv_ag hd3 with h3 | h3
+          · rcases pub_SPK hinv hS (hpub_eq hS h3) with hcs | ⟨j', hj'⟩
+            · exact .inl (.inl ⟨j, hj, .inr ⟨hcs, hPQ⟩⟩)
+            · exact .inl (.inr ⟨j', hj', .inr hPQ⟩)
+          · obtain ⟨j', hj'⟩ := pub_EK hinv hslot (hpub_rnd h3); exact .inl (.inr ⟨j', hj', .inr hPQ⟩)
+        · exact .inl (.inr ⟨j, hj, .inr hPQ⟩)
+      · obtain ⟨j, hj⟩ := pub_EK hinv hslot (hpub_rnd h2); exact .inl (.inr ⟨j, hj, .inr hPQ⟩)
+    · exact .inr hr
+  · exact .inl (.inl ⟨j, hj, .inl hlt⟩)
+  · exact .inl (.inr ⟨j, hj, .inl hlt⟩)
+
+/-- Parametric responder-secrecy / Bob handshake-compromise bridge shared by `CompInv` and
+`CompFsTop`. -/
+theorem bobHandshakeWasCompromised_of_closed {tr : ExecTrace} (hinv : SpqrInv tr)
+    {C : Bytes → Prop} {R : Prop}
+    (hpub_rnd : ∀ {t sz}, C (rnd t sz) → Pub tr (rnd t sz))
+    (hinv_ag : ∀ {s1 s2}, C (agree (dhPk s1) s2) → C s1 ∨ C s2)
+    (hinv_ss : ∀ {pk e}, C (kemEncap pk e).2 → (C pk ∧ C e) ∨ (∃ sk, pk = kemPk sk ∧ C sk))
+    {b a : Participant} {ikB ikA spk pqpk : Bytes} {opk : Option Bytes}
+    {ek ct : Bytes} {keys : HandshakeKeys} {i : Nat}
+    (hB : tr.EventLoggedAt (PQXDHEvent.BobDone b a ikB ikA spk pqpk opk ek ct keys) i)
+    (hikm : ∀ d1 d2 d3 d4 ss, keys = pqxdhKdf (pqxdhIkm d1 d2 d3 d4 ss) →
+      (C d1 ∧ C d2 ∧ C d3 ∧ (∀ d, d4 = some d → C d) ∧ C ss) ∨ R) :
+    BobHandshakeWasCompromised b a ikB ikA spk pqpk opk i tr ∨ R := by
+  have hpub_eq : ∀ {r sz} {P : Nat → Prop}, (∃ t, r = rnd t sz ∧ P t) → C r → Pub tr r :=
+    fun ⟨_, h, _⟩ c => h ▸ hpub_rnd (h ▸ c)
+  obtain ⟨sB, sS, sQ, o, ss, hsB, hikB, hsS, hspk, hsQ, hpqpk, ho, hopk, _, hdec, hkeys, _, hauth⟩ :=
+    hinv.bobDone _ _ _ _ _ _ _ _ _ _ _ hB
+  rcases hauth with ⟨j, a', b', spk', opk', _, hAlice⟩ | hCIK | hCSPK | hBDH
+  · obtain ⟨t, sA, _, hSlot, _, _, hek_eq, hAliceAgree, _⟩ :=
+      hinv.aliceDone _ _ _ _ _ _ _ _ _ _ _ hAlice
+    have hct : ct = (kemEncap (kemPk sQ) (rnd (t + 1) 32)).1 := by
+      simpa [aliceAgreement, hpqpk] using congrArg Prod.fst hAliceAgree
+    have hss_eq : ss = (kemEncap (kemPk sQ) (rnd (t + 1) 32)).2 := by
+      rw [hdec, hct, kemDecap_kemEncap sQ (rnd (t + 1) 32)]; rfl
+    rcases hikm _ _ _ _ _ hkeys with ⟨_, hdh2, hdh3, hdh4, hssPub⟩ | hr
+    · rw [hss_eq] at hssPub
+      have hpqLeak : tr.EventLogged (PQXDHEvent.CompromisedPQSPK b pqpk) ∨
+          tr.EventLogged PQXDHEvent.BrokenKEM :=
+        hpqpk ▸ (hinv_ss hssPub).elim (fun ⟨_, hc⟩ => absurd (hpub_rnd hc) (not_pub_coins hinv hSlot))
+          fun ⟨_, heq, hsk⟩ => by obtain rfl := kemPk_inj heq; exact pub_PQ hinv hsQ (hpub_eq hsQ hsk)
+      by_cases hBDH : tr.EventLogged PQXDHEvent.BrokenDH
+      · exact .inl (.inr (.inr ⟨hBDH, hpqLeak⟩))
+      · have hnotEk : ¬ C (rnd t 32) := fun h => hBDH (pub_EK hinv hSlot (hpub_rnd h))
+        rw [hek_eq] at hdh2 hdh3 hdh4
+        have hikBComp := hikB ▸ (pub_IK hinv hsB (hpub_eq hsB ((hinv_ag hdh2).resolve_left hnotEk))).resolve_right hBDH
+        have hspkComp := hspk ▸ (pub_SPK hinv hsS (hpub_eq hsS ((hinv_ag hdh3).resolve_left hnotEk))).resolve_right hBDH
+        refine .inl (.inr (.inl ⟨hikBComp, hspkComp, ?_, hpqLeak⟩))
+        cases o with
+        | none => subst hopk; exact .inl rfl
+        | some sO =>
+          subst hopk
+          have hsO := (hinv_ag (hdh4 _ rfl)).resolve_left hnotEk
+          have hO := ho sO rfl
+          exact .inr ⟨dhPk sO, rfl, hinv.compOpk_loggedBefore hB ((pub_OPK hinv hO (hpub_eq hO hsO)).resolve_right hBDH)⟩
+    · exact .inr hr
+  · exact .inl (.inl (.inl hCIK))
+  · exact .inl (.inl (.inr (.inl hCSPK)))
+  · exact .inl (.inl (.inr (.inr hBDH)))
 
 end Symbolic.Swarm.COMPOSED.CompInv

@@ -84,144 +84,84 @@ abbrev signalMessageNewAtom :=
 
 /-! ## 1. Three-Way `encodeVarint` & `encoded_len` Bridges -/
 
-private theorem trunc8_and_7f_of_lt {v : BitVec 64} (h : v < 0x80#64) :
-    (v &&& 0x7f#64).truncate 8 = v.truncate 8 := by
-  have hv : v.toNat < 2 ^ 7 := by rw [BitVec.lt_def] at h; exact h
-  ext i hi
-  have h8 : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 ∨ i = 5 ∨ i = 6 ∨ i = 7 := by omega
-  rcases h8 with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> simp
-  rw [← BitVec.getLsbD_eq_getElem, BitVec.getLsbD]
-  exact Nat.testBit_lt_two_pow hv
-
-private theorem trunc8_or_80_eq (v : BitVec 64) :
-    (v.truncate 8 ||| 0x80#8) = (0x80#8 ||| (v &&& 0x7f#64).truncate 8) := by
-  ext i hi
-  have h8 : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 ∨ i = 5 ∨ i = 6 ∨ i = 7 := by omega
-  rcases h8 with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> simp
-
-private theorem spqrProtoAux_eq_loop :
-    ∀ (fuel : Nat) (v : BitVec 64),
-      1 ≤ fuel → v.toNat < 2 ^ (7 * fuel) →
-      CryptoVerification.LibsignalSpqrV1.Proto.encodeVarintAux fuel v = encodeVarintLoop fuel v
+private theorem encodeVarintAux_eq_gen (g : Nat → BitVec 64 → List (BitVec 8))
+    (hbase : ∀ f v, 1 ≤ f → v < 0x80#64 → g f v = [v.truncate 8])
+    (hstep : ∀ f v, ¬ v < 0x80#64 →
+      g (f + 2) v = (v.truncate 8 ||| 0x80#8) :: g (f + 1) (v >>> 7)) :
+    ∀ (fuel : Nat) (v : BitVec 64), 1 ≤ fuel → v.toNat < 2 ^ (7 * fuel) →
+      CryptoVerification.LibsignalSpqrV1.Proto.encodeVarintAux fuel v = g fuel v
   | 0, _, h1, _ => by omega
   | 1, v, _, hv => by
     have hlt : v < 0x80#64 := by rw [BitVec.lt_def]; simpa using hv
-    simp [CryptoVerification.LibsignalSpqrV1.Proto.encodeVarintAux, encodeVarintLoop, hlt,
-      trunc8_and_7f_of_lt hlt]
+    rw [hbase 1 v (by decide) hlt]
+    simp [CryptoVerification.LibsignalSpqrV1.Proto.encodeVarintAux, hlt]
   | fuel + 2, v, _, hv => by
-    unfold CryptoVerification.LibsignalSpqrV1.Proto.encodeVarintAux encodeVarintLoop
-    dsimp only
+    unfold CryptoVerification.LibsignalSpqrV1.Proto.encodeVarintAux
     by_cases hlt : v < 0x80#64
-    · simp [hlt, trunc8_and_7f_of_lt hlt]
-    · simp only [hlt, ↓reduceIte, trunc8_or_80_eq]
+    · rw [hbase (fuel + 2) v (by omega) hlt]; simp [hlt]
+    · simp only [hlt, ↓reduceIte, hstep fuel v hlt]
       congr 1
-      apply spqrProtoAux_eq_loop (fuel + 1) (v >>> 7) (by omega)
+      refine encodeVarintAux_eq_gen g hbase hstep (fuel + 1) (v >>> 7) (by omega) ?_
       rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
       exact (Nat.div_lt_iff_lt_mul (by decide)).mpr (by
         have hpow : 2 ^ (7 * (fuel + 2)) = 2 ^ (7 * (fuel + 1)) * 2 ^ 7 := by
           rw [← Nat.pow_add]; exact congrArg (2 ^ ·) (by omega)
         omega)
+
+theorem proto_encodeVarint_eq_wire (v : BitVec 64) :
+    CryptoVerification.LibsignalSpqrV1.Proto.encodeVarint v =
+      CryptoVerification.LibsignalSpqrV1.encodeVarint v [] := by
+  unfold CryptoVerification.LibsignalSpqrV1.Proto.encodeVarint
+    CryptoVerification.LibsignalSpqrV1.encodeVarint
+    CryptoVerification.LibsignalSpqrV1.encode_varint MAX_VARINT_BYTES_LEN
+  rw [List.nil_append]
+  refine encodeVarintAux_eq_gen encodeVarintLoop (fun f v hf hlt => ?_) (fun f v hlt => ?_)
+    10 v (by decide) (by have := v.isLt; omega)
+  · cases f with
+    | zero => omega
+    | succ n =>
+      simp only [encodeVarintLoop, hlt, ↓reduceIte]
+      congr 1; clear *- hlt; bv_solve
+  · simp only [encodeVarintLoop, hlt, ↓reduceIte]
+    congr 1; bv_solve
 
 theorem spqrProto_encodeVarint_length (v : BitVec 64) :
     (CryptoVerification.LibsignalSpqrV1.Proto.encodeVarint v).length = varintLen v := by
-  have heq : CryptoVerification.LibsignalSpqrV1.Proto.encodeVarint v =
-      CryptoVerification.LibsignalSpqrV1.encodeVarint v [] := by
-    unfold CryptoVerification.LibsignalSpqrV1.Proto.encodeVarint
-      CryptoVerification.LibsignalSpqrV1.encodeVarint
-      CryptoVerification.LibsignalSpqrV1.encode_varint MAX_VARINT_BYTES_LEN
-    rw [List.nil_append]
-    exact spqrProtoAux_eq_loop 10 v (by decide) (by have := v.isLt; omega)
-  rw [heq, ← varintLen_eq_encodeVarint_length]
-
-private theorem trunc8_or_80_eq_protoCodec (v : BitVec 64) :
-    (v.truncate 8 ||| 0x80#8) = ((v &&& 0x7F) ||| 0x80).setWidth 8 := by
-  ext i hi
-  have h8 : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 ∨ i = 5 ∨ i = 6 ∨ i = 7 := by omega
-  rcases h8 with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> simp
-
-private theorem spqrProtoAux_eq_protoCodecAux :
-    ∀ (fuel : Nat) (v : BitVec 64),
-      1 ≤ fuel → v.toNat < 2 ^ (7 * fuel) →
-      CryptoVerification.LibsignalSpqrV1.Proto.encodeVarintAux fuel v =
-        CryptoVerification.LibsignalProtoCodec.encodeVarintAux fuel v
-  | 0, _, h1, _ => by omega
-  | 1, v, _, hv => by
-    have hlt : v < 0x80#64 := by rw [BitVec.lt_def]; simpa using hv
-    have hltN : v.toNat < 0x80 := by simpa using hv
-    simp [CryptoVerification.LibsignalSpqrV1.Proto.encodeVarintAux,
-      CryptoVerification.LibsignalProtoCodec.encodeVarintAux, hlt, hltN]
-  | fuel + 2, v, _, hv => by
-    unfold CryptoVerification.LibsignalSpqrV1.Proto.encodeVarintAux
-      CryptoVerification.LibsignalProtoCodec.encodeVarintAux
-    have hiff : (v < 0x80#64) ↔ (v.toNat < 0x80) := BitVec.lt_def
-    by_cases hlt : v < 0x80#64
-    · have hltN := hiff.mp hlt
-      simp [hlt, hltN]
-    · have hltN : ¬ v.toNat < 0x80 := fun h => hlt (hiff.mpr h)
-      simp only [hlt, hltN, ↓reduceIte, trunc8_or_80_eq_protoCodec]
-      congr 1
-      apply spqrProtoAux_eq_protoCodecAux (fuel + 1) (v >>> 7) (by omega)
-      rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
-      exact (Nat.div_lt_iff_lt_mul (by decide)).mpr (by
-        have hpow : 2 ^ (7 * (fuel + 2)) = 2 ^ (7 * (fuel + 1)) * 2 ^ 7 := by
-          rw [← Nat.pow_add]; exact congrArg (2 ^ ·) (by omega)
-        omega)
+  rw [proto_encodeVarint_eq_wire, ← varintLen_eq_encodeVarint_length]
 
 theorem spqrProto_encodeVarint_eq_protoCodec (v : BitVec 64) :
     CryptoVerification.LibsignalSpqrV1.Proto.encodeVarint v =
-      CryptoVerification.LibsignalProtoCodec.encodeVarint v :=
-  spqrProtoAux_eq_protoCodecAux 10 v (by decide) (by have := v.isLt; omega)
+      CryptoVerification.LibsignalProtoCodec.encodeVarint v := by
+  refine encodeVarintAux_eq_gen CryptoVerification.LibsignalProtoCodec.encodeVarintAux
+    (fun f v hf hlt => ?_) (fun f v hlt => ?_) 10 v (by decide) (by have := v.isLt; omega)
+  · cases f with
+    | zero => omega
+    | succ n =>
+      have hltN : v.toNat < 0x80 := BitVec.lt_def.mp hlt
+      simp [CryptoVerification.LibsignalProtoCodec.encodeVarintAux, hltN]
+  · have hltN : ¬ v.toNat < 0x80 := fun h => hlt (BitVec.lt_def.mpr h)
+    simp only [CryptoVerification.LibsignalProtoCodec.encodeVarintAux, hltN, ↓reduceIte]
+    congr 1; bv_solve
 
 private theorem trunc8_or_80_eq_ofNat_mod (v : BitVec 64) :
     (v.truncate 8 ||| 0x80#8) = BitVec.ofNat 8 (v.toNat % 128 + 128) := by
-  have h1 : BitVec.ofNat 8 (v.toNat % 128 + 128) = BitVec.ofNat 8 (v.toNat % 128) + 0x80#8 := by
+  have h1 : BitVec.ofNat 8 (v.toNat % 128 + 128) = (v.truncate 8 &&& 0x7f#8) + 0x80#8 := by
     apply BitVec.eq_of_toNat_eq
-    simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
+    simp only [BitVec.toNat_add, BitVec.toNat_and, BitVec.toNat_ofNat, BitVec.toNat_setWidth]
+    rw [show 127 % 2 ^ 8 = 2 ^ 7 - 1 from rfl, Nat.and_two_pow_sub_one_eq_mod]
     omega
-  have h2 : BitVec.ofNat 8 (v.toNat % 128) = v.truncate 8 &&& 0x7f#8 := by
-    apply BitVec.eq_of_toNat_eq
-    change (v.toNat % 128) % 256 = (v.truncate 8).toNat &&& 127
-    rw [Nat.and_two_pow_sub_one_eq_mod _ 7, BitVec.toNat_setWidth]
-    omega
-  rw [h1, h2]
-  generalize v.truncate 8 = b
-  revert b; decide
-
-private theorem spqrProtoAux_eq_sessionApi_varint :
-    ∀ (fuel : Nat) (v : BitVec 64),
-      1 ≤ fuel → v.toNat < 2 ^ (7 * fuel) →
-      CryptoVerification.LibsignalSpqrV1.Proto.encodeVarintAux fuel v = varint v.toNat
-  | 0, _, h1, _ => by omega
-  | 1, v, _, hv => by
-    have hlt : v < 0x80#64 := by rw [BitVec.lt_def]; simpa using hv
-    have hltN : v.toNat < 128 := by simpa using hv
-    rw [varint]
-    simp only [CryptoVerification.LibsignalSpqrV1.Proto.encodeVarintAux, hlt, hltN, ↓reduceDIte, ↓reduceIte]
-    rfl
-  | fuel + 2, v, _, hv => by
-    rw [varint]
-    unfold CryptoVerification.LibsignalSpqrV1.Proto.encodeVarintAux
-    have hiff : (v < 0x80#64) ↔ (v.toNat < 128) := BitVec.lt_def
-    by_cases hlt : v < 0x80#64
-    · have hltN := hiff.mp hlt
-      simp only [hlt, hltN, ↓reduceDIte, ↓reduceIte]
-      rfl
-    · have hltN : ¬ v.toNat < 128 := fun h => hlt (hiff.mpr h)
-      simp only [hlt, hltN, ↓reduceDIte, ↓reduceIte, trunc8_or_80_eq_ofNat_mod]
-      congr 1
-      have hdiv : (v >>> 7).toNat = v.toNat / 128 := by
-        rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
-      rw [← hdiv]
-      apply spqrProtoAux_eq_sessionApi_varint (fuel + 1) (v >>> 7) (by omega)
-      rw [hdiv]
-      exact (Nat.div_lt_iff_lt_mul (by decide)).mpr (by
-        have hpow : 2 ^ (7 * (fuel + 2)) = 2 ^ (7 * (fuel + 1)) * 2 ^ 7 := by
-          rw [← Nat.pow_add]; exact congrArg (2 ^ ·) (by omega)
-        omega)
+  rw [h1]; bv_solve
 
 theorem spqrProto_encodeVarint_eq_sessionApi (v : BitVec 64) :
-    CryptoVerification.LibsignalSpqrV1.Proto.encodeVarint v = varint v.toNat :=
-  spqrProtoAux_eq_sessionApi_varint 10 v (by decide) (by have := v.isLt; omega)
+    CryptoVerification.LibsignalSpqrV1.Proto.encodeVarint v = varint v.toNat := by
+  refine encodeVarintAux_eq_gen (fun _ x => varint x.toNat)
+    (fun _ x _ hlt => ?_) (fun _ x hlt => ?_) 10 v (by decide) (by have := v.isLt; omega)
+  · rw [varint]; have hltN : x.toNat < 128 := BitVec.lt_def.mp hlt
+    simp only [hltN, ↓reduceDIte]; rfl
+  · rw [varint]; have hltN : ¬ x.toNat < 128 := fun h => hlt (BitVec.lt_def.mpr h)
+    have hdiv : (x >>> 7).toNat = x.toNat / 128 := by
+      rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+    simp only [hltN, ↓reduceDIte, ← trunc8_or_80_eq_ofNat_mod, ← hdiv]
 
 theorem encodeBytesField_eq_spqr {tag : Nat} {tagByte : BitVec 8}
     (htag : encodeKey tag .lengthDelimited = [tagByte]) (v : List (BitVec 8)) :
@@ -247,17 +187,13 @@ theorem prostUint32Field_eq_spqr {tag : Nat} {tagByte : BitVec 8}
     (htag : key tag 0 = [tagByte]) (v : BitVec 32) :
     uint32Field tag (some v) =
       [tagByte] ++ CryptoVerification.LibsignalSpqrV1.Proto.encodeVarint (v.zeroExtend 64) := by
-  have htn : (v.zeroExtend 64).toNat = v.toNat := by
-    rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by have := v.isLt; omega)]
+  have htn : (v.zeroExtend 64).toNat = v.toNat := by bv_omega
   simp [uint32Field, htag, spqrProto_encodeVarint_eq_sessionApi, htn]
 
 private theorem encodeKey_len1 {tag : Nat} {wt : CryptoVerification.LibsignalProtoCodec.WireType}
-    (hlt : tag * 8 + wt.toNat < 128) :
-    (encodeKey tag wt).length = 1 := by
-  unfold encodeKey
-  rw [← spqrProto_encodeVarint_eq_protoCodec]
-  have hbv : BitVec.ofNat 64 (tag * 8 + wt.toNat) < 0x80#64 := by
-    rw [BitVec.lt_def, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; exact hlt
+    (hlt : tag * 8 + wt.toNat < 128) : (encodeKey tag wt).length = 1 := by
+  unfold encodeKey; rw [← spqrProto_encodeVarint_eq_protoCodec]
+  have hbv : BitVec.ofNat 64 (tag * 8 + wt.toNat) < 0x80#64 := by bv_omega
   simp [CryptoVerification.LibsignalSpqrV1.Proto.encodeVarint,
     CryptoVerification.LibsignalSpqrV1.Proto.encodeVarintAux, hbv]
 
@@ -269,8 +205,7 @@ private theorem optBytesField_protoCodec_len {tag : Nat} (htag : tag * 8 + 2 < 1
   | some v =>
     unfold encodeBytesField optBytesFieldLen
     rw [List.length_append, List.length_append, encodeKey_len1 htag,
-      ← spqrProto_encodeVarint_eq_protoCodec, spqrProto_encodeVarint_length]
-    rfl
+      ← spqrProto_encodeVarint_eq_protoCodec, spqrProto_encodeVarint_length]; rfl
 
 private theorem optU32Field_protoCodec_len {tag : Nat} (htag : tag * 8 < 128)
     (opt : Option (BitVec 32)) :
@@ -306,32 +241,26 @@ theorem protoWireSignalMessageEncodedLen_eq (hdr : ProtoWireSignalMessageHdr)
 
 private theorem prostKey_len1 {tag wt : Nat} (hlt : 8 * tag + wt < 128) :
     (key tag wt).length = 1 := by
-  unfold key
-  rw [varint]
-  simp [hlt]
+  unfold key; rw [varint]; simp [hlt]
 
-private theorem prostBytesField_len {tag : Nat} (htag : 8 * tag + 2 < 128)
+theorem prostBytesField_len {tag : Nat} (htag : 8 * tag + 2 < 128)
     (opt : Option (List (BitVec 8))) (hbnd : ∀ v, opt = some v → v.length < 2 ^ 64) :
     (bytesField tag opt).length = optBytesFieldLen (opt.map List.length) := by
   cases opt with
   | none => rfl
   | some v =>
-    have hv := hbnd v rfl
     have htn : (BitVec.ofNat 64 v.length).toNat = v.length := by
-      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hv]
+      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (hbnd v rfl)]
     unfold bytesField optBytesFieldLen
     rw [List.length_append, List.length_append, prostKey_len1 htag,
-      ← htn, ← spqrProto_encodeVarint_eq_sessionApi, spqrProto_encodeVarint_length, htn]
-    rfl
+      ← htn, ← spqrProto_encodeVarint_eq_sessionApi, spqrProto_encodeVarint_length, htn]; rfl
 
-private theorem prostU32Field_len {tag : Nat} (htag : 8 * tag < 128)
-    (opt : Option (BitVec 32)) :
+theorem prostU32Field_len {tag : Nat} (htag : 8 * tag < 128) (opt : Option (BitVec 32)) :
     (uint32Field tag opt).length = optU32FieldLen opt := by
   cases opt with
   | none => rfl
   | some v =>
-    have htn : (v.zeroExtend 64).toNat = v.toNat := by
-      rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by have := v.isLt; omega)]
+    have htn : (v.zeroExtend 64).toNat = v.toNat := by bv_omega
     unfold uint32Field optU32FieldLen
     rw [List.length_append, prostKey_len1 htag,
       ← htn, ← spqrProto_encodeVarint_eq_sessionApi, spqrProto_encodeVarint_length]
@@ -369,12 +298,7 @@ theorem protoWirePreKeySignalMessageEncodedLen_eq (hdr : ProtoWirePreKeySignalMe
 
 theorem hw_versionByte_eq {w : BitVec 64} {ver : BitVec 8} (hver : w.truncate 8 = ver) :
     (4#64 ||| ((w.truncate 32 <<< 4).zeroExtend 64)).truncate 8 = versionByte ver := by
-  subst hver
-  unfold versionByte currentVersion
-  ext i hi
-  have h8 : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 ∨ i = 5 ∨ i = 6 ∨ i = 7 := by omega
-  rcases h8 with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-    simp [BitVec.truncate_eq_setWidth]
+  subst hver; unfold versionByte currentVersion; bv_solve
 
 theorem mallocPhysCost_le_stepPhys (req : Nat) :
     mallocPhysCost req ≤ bytesMergeStepPhys req := by
@@ -397,70 +321,39 @@ theorem uninit_split_at (base : BitVec 64) (a b cap : Nat)
       (ptsToUninit (base + BitVec.ofNat 64 a) b ∗
        ptsToUninit (base + BitVec.ofNat 64 (a + b)) (cap - (a + b))) := by
   have h1 : cap - a = b + (cap - (a + b)) := by omega
-  have h2 : (base + BitVec.ofNat 64 a) + BitVec.ofNat 64 b = base + BitVec.ofNat 64 (a + b) := by
-    apply BitVec.eq_of_toNat_eq; simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
+  have h2 : (base + BitVec.ofNat 64 a) + BitVec.ofNat 64 b = base + BitVec.ofNat 64 (a + b) := by bv_omega
   rw [h1, ptsToUninit_add (by omega), h2]
 
-theorem cap_ne_len_of_lt {len cap : Nat} (hle : len + 1 ≤ cap) (hc : cap < 2 ^ 64) :
-    (BitVec.ofNat 64 cap == BitVec.ofNat 64 len) = false := by
+theorem bv64_eq_iff_nat {a b : Nat} (ha : a < 2 ^ 64) (hb : b < 2 ^ 64) :
+    (BitVec.ofNat 64 a == BitVec.ofNat 64 b) = false ↔ a ≠ b := by
   rw [Bool.eq_false_iff, ne_eq, beq_iff_eq]
-  intro heq
+  refine ⟨fun h heq => h (heq ▸ rfl), fun hne heq => hne ?_⟩
   have ht := congrArg BitVec.toNat heq
-  rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt hc, Nat.mod_eq_of_lt (by omega)] at ht
-  omega
+  rwa [BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt ha, Nat.mod_eq_of_lt hb] at ht
+
+theorem cap_ne_len_of_lt {len cap : Nat} (hle : len + 1 ≤ cap) (hc : cap < 2 ^ 64) :
+    (BitVec.ofNat 64 cap == BitVec.ofNat 64 len) = false :=
+  (bv64_eq_iff_nat hc (by omega)).mpr (by omega)
+
+theorem n_le_cap_sub_len {used n cap : Nat} (hle : used + n ≤ cap) (hc : cap < 2 ^ 64) :
+    BitVec.ofNat 64 n ≤ BitVec.ofNat 64 cap - BitVec.ofNat 64 used := by
+  bv_omega
 
 theorem cap_sub_len_not_lt {used n cap : Nat} (hle : used + n ≤ cap) (hc : cap < 2 ^ 64) :
-    ¬ (BitVec.ofNat 64 cap - BitVec.ofNat 64 used < BitVec.ofNat 64 n) := by
-  rw [BitVec.lt_def]
-  have hu : (BitVec.ofNat 64 used).toNat = used := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have hc' : (BitVec.ofNat 64 cap).toNat = cap := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hc]
-  have hn : (BitVec.ofNat 64 n).toNat = n := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have hle_bv : BitVec.ofNat 64 used ≤ BitVec.ofNat 64 cap := by
-    rw [BitVec.le_def, hu, hc']; omega
-  rw [BitVec.toNat_sub_of_le hle_bv, hc', hu, hn]
-  omega
+    ¬ (BitVec.ofNat 64 cap - BitVec.ofNat 64 used < BitVec.ofNat 64 n) :=
+  BitVec.not_lt.mpr (n_le_cap_sub_len hle hc)
 
 private theorem pure_eq_emp {P : Prop} (h : P) : (⌜P⌝ : SepProp) = emp := by
   simp [h]
 
-theorem vecU8CapOwn_open_push1 (vecPtr bufPtr : BitVec 64) (cap : Nat)
-    (bs : List (BitVec 8)) (hle : bs.length + 1 ≤ cap) :
+theorem vecU8CapOwn_pure (vecPtr bufPtr : BitVec 64) (cap : Nat) (bs : List (BitVec 8)) :
     VecU8CapOwn vecPtr bufPtr cap bs ⊢
-      ⌜vecPtr.toNat + 24 ≤ 2 ^ 64 ∧ cap < 2 ^ 63 ∧ bufPtr ≠ 0#64 ∧ bufPtr.toNat + cap ≤ 2 ^ 64⌝ ∗
-      ptsToU64 vecPtr .full (BitVec.ofNat 64 cap) ∗
-      ptsToU64 (vecPtr + 8#64) .full bufPtr ∗
-      ptsToU64 (vecPtr + 16#64) .full (BitVec.ofNat 64 bs.length) ∗
-      ptsTo bufPtr .full bs ∗
-      ptsToUninit (bufPtr + BitVec.ofNat 64 bs.length) 1 ∗
-      ptsToUninit (bufPtr + BitVec.ofNat 64 (bs.length + 1)) (cap - (bs.length + 1)) := by
+      ⌜vecPtr.toNat + 24 ≤ 2 ^ 64 ∧ bs.length ≤ cap ∧ 0 < cap ∧ cap < 2 ^ 63 ∧
+        bufPtr ≠ 0#64 ∧ bufPtr.toNat + cap ≤ 2 ^ 64⌝ ∗
+      VecU8CapOwn vecPtr bufPtr cap bs := by
   unfold VecU8CapOwn
-  refine pure_sepConj_elim_left fun ⟨hv, _, _, h63, hne, hb⟩ => ?_
-  rw [uninit_split_at bufPtr bs.length 1 cap hle hb]
-  refine pure_sepConj_intro_left ⟨hv, h63, hne, hb⟩ ?_
-  sep_perm
-
-theorem vecU8CapOwn_close_push1 (vecPtr bufPtr : BitVec 64) (cap : Nat)
-    (bs : List (BitVec 8)) (b : BitVec 8)
-    (hv : vecPtr.toNat + 24 ≤ 2 ^ 64) (hle : bs.length + 1 ≤ cap)
-    (h63 : cap < 2 ^ 63) (hne : bufPtr ≠ 0#64) (hb : bufPtr.toNat + cap ≤ 2 ^ 64) :
-    (ptsToU64 vecPtr .full (BitVec.ofNat 64 cap) ∗
-     ptsToU64 (vecPtr + 8#64) .full bufPtr ∗
-     ptsToU64 (vecPtr + 16#64) .full (BitVec.ofNat 64 (bs.length + 1)) ∗
-     ptsTo bufPtr .full bs ∗
-     ptsTo (bufPtr + BitVec.ofNat 64 bs.length) .full [b] ∗
-     ptsToUninit (bufPtr + BitVec.ofNat 64 (bs.length + 1)) (cap - (bs.length + 1))) ⊢
-    VecU8CapOwn vecPtr bufPtr cap (bs ++ [b]) := by
-  unfold VecU8CapOwn
-  have happ : (ptsTo bufPtr .full bs ∗ ptsTo (bufPtr + BitVec.ofNat 64 bs.length) .full [b]) =
-      ptsTo bufPtr .full (bs ++ [b]) :=
-    (ptsTo_append (addr := bufPtr) (dq := .full) (bs1 := bs) (bs2 := [b]) (by simp; omega)).symm
-  have hlen : (bs ++ [b]).length = bs.length + 1 := by simp
-  rw [hlen, pure_eq_emp ⟨hv, hle, by omega, h63, hne, hb⟩, emp_sepConj, ← happ]
-  sep_perm
+  exact pure_sepConj_elim_left fun hp =>
+    pure_sepConj_intro_left hp (pure_sepConj_intro_left hp Entails.rfl)
 
 theorem vecU8CapOwn_open_copy (vecPtr bufPtr : BitVec 64) (cap n : Nat)
     (bs : List (BitVec 8)) (hle : bs.length + n ≤ cap) :
@@ -496,6 +389,31 @@ theorem vecU8CapOwn_close_copy (vecPtr bufPtr : BitVec 64) (cap : Nat)
   have hlen : (bs ++ src).length = bs.length + src.length := by simp
   rw [hlen, pure_eq_emp ⟨hv, hle, hpos, h63, hne, hb⟩, emp_sepConj, ← happ]
   sep_perm
+
+theorem vecU8CapOwn_open_push1 (vecPtr bufPtr : BitVec 64) (cap : Nat)
+    (bs : List (BitVec 8)) (hle : bs.length + 1 ≤ cap) :
+    VecU8CapOwn vecPtr bufPtr cap bs ⊢
+      ⌜vecPtr.toNat + 24 ≤ 2 ^ 64 ∧ cap < 2 ^ 63 ∧ bufPtr ≠ 0#64 ∧ bufPtr.toNat + cap ≤ 2 ^ 64⌝ ∗
+      ptsToU64 vecPtr .full (BitVec.ofNat 64 cap) ∗
+      ptsToU64 (vecPtr + 8#64) .full bufPtr ∗
+      ptsToU64 (vecPtr + 16#64) .full (BitVec.ofNat 64 bs.length) ∗
+      ptsTo bufPtr .full bs ∗
+      ptsToUninit (bufPtr + BitVec.ofNat 64 bs.length) 1 ∗
+      ptsToUninit (bufPtr + BitVec.ofNat 64 (bs.length + 1)) (cap - (bs.length + 1)) :=
+  vecU8CapOwn_open_copy vecPtr bufPtr cap 1 bs hle
+
+theorem vecU8CapOwn_close_push1 (vecPtr bufPtr : BitVec 64) (cap : Nat)
+    (bs : List (BitVec 8)) (b : BitVec 8)
+    (hv : vecPtr.toNat + 24 ≤ 2 ^ 64) (hle : bs.length + 1 ≤ cap)
+    (h63 : cap < 2 ^ 63) (hne : bufPtr ≠ 0#64) (hb : bufPtr.toNat + cap ≤ 2 ^ 64) :
+    (ptsToU64 vecPtr .full (BitVec.ofNat 64 cap) ∗
+     ptsToU64 (vecPtr + 8#64) .full bufPtr ∗
+     ptsToU64 (vecPtr + 16#64) .full (BitVec.ofNat 64 (bs.length + 1)) ∗
+     ptsTo bufPtr .full bs ∗
+     ptsTo (bufPtr + BitVec.ofNat 64 bs.length) .full [b] ∗
+     ptsToUninit (bufPtr + BitVec.ofNat 64 (bs.length + 1)) (cap - (bs.length + 1))) ⊢
+    VecU8CapOwn vecPtr bufPtr cap (bs ++ [b]) :=
+  vecU8CapOwn_close_copy vecPtr bufPtr cap bs [b] hv hle (by omega) h63 hne hb
 
 /-! ## 3. `SignalMessage::new` (`P032`) Budgets & `rfl`-Identical `AbiSpec` -/
 

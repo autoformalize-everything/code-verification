@@ -1,8 +1,16 @@
+# Copyright 2026 Google LLC
+#
+# All code is licensed under the Apache License, Version 2.0 (the "Apache 2.0"); you may not use this file except in compliance with the Apache 2.0 license. You may obtain a copy of the License at https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the specific language governing permissions and
+# limitations under the License.
+
 # Declarative VDec decompilation configuration for `CaseStudies/Hashbrown`.
 
 base_dir = "../.."
 atoms = "Generated/HashbrownAtoms.lean"
 out_dir = "Generated"
+v2 = true
 
 [[fn]]
 atom = "hashbrown_len"
@@ -43,3 +51,114 @@ out = "NewDecomp.lean"
 atom = "hashbrown_drop"
 fn_name = "hbDrop"
 out = "DropDecomp.lean"
+
+[[fn]]
+atom = "hashbrown_with_capacity"
+fn_name = "hbWithCapacity"
+out = "WithCapacityDecomp.lean"
+args = ["x8", "x0"]
+ret = []
+call_sigs = { "_RNvCs1njKG4L9aB3_7___rustc12___rust_alloc" = [2, 1], "_RNvCs1njKG4L9aB3_7___rustc35___rust_no_alloc_shim_is_unstable_v2" = [0, 0], "memset" = [3, 1] }
+unreachable_blocks = [11, 12]
+
+[[fn]]
+atom = "hashbrown_insert"
+fn_name = "hbInsert"
+out = "InsertDecomp.lean"
+args = ["x0", "x1", "x2"]
+ret = ["x0", "x1"]
+call_sigs = { "_RINvMs6_NtCs89ugn4b1LpI_9hashbrown3rawINtB6_8RawTableTyyEE14reserve_rehashNCINvNtB8_3map11make_hasheryyNtCshFcXHcRlu86_18hashbrown_verified13FxBuildHasherE0EB1F_" = [4, 1] }
+
+[[fn]]
+atom = "rINvMs6_NtCs89ugn4b1LpI_9hashbrown3rawINtB6_8RawTableTyyEE14reserve_rehashNCINvNtB8_3map11make_hasheryyNtCshFcXHcRlu86_18hashbrown_verified13FxBuildHasherE0EB1F"
+fn_name = "hbReserveRehash"
+out = "ReserveRehashDecomp.lean"
+args = ["x0", "x1", "x2", "x3"]
+ret = ["x0"]
+call_sigs = { "_RNvCs1njKG4L9aB3_7___rustc12___rust_alloc" = [2, 1], "_RNvCs1njKG4L9aB3_7___rustc14___rust_dealloc" = [3, 0], "_RNvCs1njKG4L9aB3_7___rustc35___rust_no_alloc_shim_is_unstable_v2" = [0, 0], "memmove" = [3, 1], "memset" = [3, 1] }
+unreachable_blocks = [45, 48]
+
+[[fn]]
+atom = "rNvCsgSBH4q8JdHO_13hashbrown_cli8bytes_eq"
+fn_name = "cliBytesEq"
+out = "BytesEqDecomp.lean"
+args = ["x0", "x1", "x2", "x3"]
+ret = ["x0"]
+
+[[fn]]
+atom = "rNvCsgSBH4q8JdHO_13hashbrown_cli12strip_prefix"
+fn_name = "cliStripPrefix"
+out = "StripPrefixDecomp.lean"
+args = ["x0", "x1", "x2", "x3"]
+ret = ["x0", "x1"]
+call_sigs = { "atom:rNvCsgSBH4q8JdHO_13hashbrown_cli8bytes_eqAtomId" = [4, 1] }
+
+[[fn]]
+atom = "rNvCsgSBH4q8JdHO_13hashbrown_cli16split_once_space"
+fn_name = "cliSplitOnceSpace"
+out = "SplitOnceSpaceDecomp.lean"
+args = ["x8", "x0", "x1"]
+ret = []
+
+[[fn]]
+atom = "rNvCsgSBH4q8JdHO_13hashbrown_cli17parse_decimal_u64"
+fn_name = "cliParseDecimalU64"
+out = "ParseDecimalU64Decomp.lean"
+args = ["x0", "x1"]
+ret = ["x0", "x1"]
+
+[[fn]]
+atom = "rNvCsgSBH4q8JdHO_13hashbrown_cli13parse_command"
+fn_name = "cliParseCommand"
+out = "ParseCommandDecomp.lean"
+args = ["x8", "x0", "x1"]
+ret = []
+call_sigs = { "atom:rNvCsgSBH4q8JdHO_13hashbrown_cli12strip_prefixAtomId" = [4, 2], "atom:rNvCsgSBH4q8JdHO_13hashbrown_cli16split_once_spaceAtomId" = { args = 2, rets = 0, sret = true }, "atom:rNvCsgSBH4q8JdHO_13hashbrown_cli17parse_decimal_u64AtomId" = [2, 2], "atom:rNvCsgSBH4q8JdHO_13hashbrown_cli8bytes_eqAtomId" = [4, 1] }
+
+[[fn]]
+atom = "rNvCsgSBH4q8JdHO_13hashbrown_cli10print_bool"
+fn_name = "cliPrintBool"
+out = "PrintBoolDecomp.lean"
+args = ["x0"]
+ret = []
+call_sigs = { "_RNvNtNtCsiKaSbYLw9fL_3std2io5stdio6__print" = [2, 0] }
+
+[[fn]]
+atom = "rNvCsgSBH4q8JdHO_13hashbrown_cli9print_u64"
+fn_name = "cliPrintU64"
+out = "PrintU64Decomp.lean"
+args = ["x0"]
+ret = []
+call_sigs = { "_RNvNtNtCsiKaSbYLw9fL_3std2io5stdio6__print" = [2, 0] }
+
+[[fn]]
+atom = "rNvCsgSBH4q8JdHO_13hashbrown_cli4main"
+fn_name = "cliRustMain"
+out = "RustMainDecomp.lean"
+args = []
+ret = ["x0"]
+call_sigs = { "_RNvCs1njKG4L9aB3_7___rustc14___rust_dealloc" = [3, 0], "_RNvNtNtCsiKaSbYLw9fL_3std2io5stdio5stdin" = [0, 1], "_RNvNtNtCsiKaSbYLw9fL_3std2io5stdio6__print" = [2, 0], "_RNvXs3_NtNtCsiKaSbYLw9fL_3std2io5stdioNtB5_5StdinNtB7_4Read11read_to_end" = [2, 2], "_RNvXsd_NtNtCs2kXltWtc1W_4core2io5errorNtB5_11CustomOwnerNtNtNtB9_3ops4drop4Drop4drop" = [1, 0], "_RNvXso_NtNtCsiKaSbYLw9fL_3std2io5stdioNtB5_6StderrNtB7_5Write9write_all" = [3, 1], "hashbrown_clear" = [1, 0], "hashbrown_contains_key" = [2, 1], "hashbrown_drop" = [1, 0], "hashbrown_get" = [2, 2], "hashbrown_insert" = [3, 2], "hashbrown_is_empty" = [1, 1], "hashbrown_len" = [1, 1], "hashbrown_new" = { args = 0, rets = 0, sret = true }, "hashbrown_remove" = [2, 2], "hashbrown_with_capacity" = { args = 1, rets = 0, sret = true }, "atom:rNvCsgSBH4q8JdHO_13hashbrown_cli10print_boolAtomId" = [1, 0], "atom:rNvCsgSBH4q8JdHO_13hashbrown_cli13parse_commandAtomId" = { args = 2, rets = 0, sret = true }, "atom:rNvCsgSBH4q8JdHO_13hashbrown_cli9print_u64AtomId" = [1, 0] }
+
+[[fn]]
+atom = "main"
+fn_name = "cMain"
+out = "CMainDecomp.lean"
+args = ["x0", "x1"]
+ret = ["x0"]
+call_sigs = { "_RNvNtCsiKaSbYLw9fL_3std2rt19lang_start_internal" = [5, 1] }
+
+[[fn]]
+atom = "rNCINvNtCsiKaSbYLw9fL_3std2rt10lang_startNtNtB6_7process8ExitCodeE0CsgSBH4q8JdHO_13hashbrown_cli"
+fn_name = "langStartClosure"
+out = "LangStartClosureDecomp.lean"
+args = ["x0"]
+ret = ["x0"]
+call_sigs = { "atom:rINvNtNtCsiKaSbYLw9fL_3std3sys9backtrace28_rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECsgSBH4q8JdHO_13hashbrown_cliAtomId" = [1, 1] }
+
+[[fn]]
+atom = "rNSNvYNCINvNtCsiKaSbYLw9fL_3std2rt10lang_startNtNtBb_7process8ExitCodeE0INtNtNtCs2kXltWtc1W_4core3ops8function6FnOnceuE9call_once6vtableCsgSBH4q8JdHO_13hashbrown_cli"
+fn_name = "langStartVtableShim"
+out = "LangStartVtableShimDecomp.lean"
+args = ["x0"]
+ret = ["x0"]
+call_sigs = { "atom:rINvNtNtCsiKaSbYLw9fL_3std3sys9backtrace28_rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECsgSBH4q8JdHO_13hashbrown_cliAtomId" = [1, 1] }

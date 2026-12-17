@@ -12,6 +12,8 @@ module
 import ProofLib.BV.BvSmt
 public import ProofLib.BV.Flags
 import ProofLib.BV.Solve
+meta import Lean
+meta import ProofLib.BV.BvSmt
 
 /-!
 # End-to-End Proof-Producing `bv_smt` Test Suite (`ProofLib.Testing.BvSmtTest`)
@@ -458,5 +460,44 @@ info: 'ProofLib.Testing.BvSmtTest.sext32_to_64_injective' depends on axioms: [pr
 -/
 #guard_msgs in
 #print axioms sext32_to_64_injective
+
+/-! ## `findBvSmt` Submodule Candidate Paths & Path-Cache Tests -/
+
+open Lean Elab Command in
+#eval show CommandElabM Unit from do
+  -- Submodule candidate paths (`arm64-semantics/...`) are registered for downstream workspaces.
+  let cands := ProofLib.BV.BvSmt.bvSmtCandidatePaths
+  unless cands.contains (System.FilePath.mk "arm64-semantics/.lake/build/bin/bv-smt") do
+    throwError "missing arm64-semantics/.lake/build/bin/bv-smt in bvSmtCandidatePaths"
+  unless cands.contains (System.FilePath.mk "arm64-semantics/tools/target/release/bv-smt") do
+    throwError "missing arm64-semantics/tools/target/release/bv-smt in bvSmtCandidatePaths"
+  -- Default discovery populates `bvSmtPathCache`; cached value is returned without re-probing,
+  -- and `proofLib.bv.smtPath` bypasses the cache without clobbering it.
+  let saved ← ProofLib.BV.BvSmt.bvSmtPathCache.get
+  try
+    ProofLib.BV.BvSmt.bvSmtPathCache.set none
+    let resolved ← liftCoreM ProofLib.BV.BvSmt.findBvSmt
+    let hasEnvOverride :=
+      ((← IO.getEnv "LEAN_BV_SMT").bind fun s => if s.isEmpty then none else some s).isSome ||
+      ((← IO.getEnv "BV_SMT").bind fun s => if s.isEmpty then none else some s).isSome
+    if !hasEnvOverride then
+      let cached? ← ProofLib.BV.BvSmt.bvSmtPathCache.get
+      unless cached? == some resolved do
+        throwError "expected bvSmtPathCache to store `{resolved}`, got `{cached?}`"
+      let sentinel : System.FilePath := "/__bv_smt_cache_sentinel__"
+      ProofLib.BV.BvSmt.bvSmtPathCache.set (some sentinel)
+      let hit ← liftCoreM ProofLib.BV.BvSmt.findBvSmt
+      unless hit == sentinel do
+        throwError "expected findBvSmt to return cached sentinel, got `{hit}`"
+      let bypass ← liftCoreM do
+        withOptions (fun o => ProofLib.BV.BvSmt.proofLib.bv.smtPath.set o resolved.toString) do
+          ProofLib.BV.BvSmt.findBvSmt
+      unless bypass == resolved do
+        throwError "expected proofLib.bv.smtPath to bypass cache, got `{bypass}`"
+      let stillCached? ← ProofLib.BV.BvSmt.bvSmtPathCache.get
+      unless stillCached? == some sentinel do
+        throwError "expected proofLib.bv.smtPath bypass not to overwrite bvSmtPathCache"
+  finally
+    ProofLib.BV.BvSmt.bvSmtPathCache.set saved
 
 end ProofLib.Testing.BvSmtTest

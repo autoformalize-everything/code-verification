@@ -73,23 +73,23 @@ private theorem countLoop_ok (onExit : ProcessOutcome → Prop) (cfg : CallCfg)
       ∃ₛ i : BitVec 64,
         ⌜args = [.i64 n, .i64 i] ∧ k = n.toNat - i.toNat ∧ i.toNat ≤ n.toNat⌝
     else ⌜False⌝
-  iStart
+  ipm enter
   wp_steps
   wp_jump
-  iStop
+  ipm exit
   refine Entails.trans ?_ (VDec.V2.wpBlock_nat_loop Inv ?_ n.toNat 1 [.i64 n, .i64 0#64])
   · simp only [Inv, ↓reduceIte]
-    iStart
-    iExists 0#64
-    iPureIntro
+    ipm enter
+    ipm goal exists 0#64
+    ipm goal pure
     exact ⟨rfl, by simp, Nat.zero_le _⟩
   · intro k bid bargs ih
-    iStart
+    ipm enter
     dsimp only [Inv]
     split
     · rename_i hbid
       subst hbid
-      iDestruct H as ⟨%i, %hi⟩
+      ipm have ⟨pure i, pure hi⟩ from hyp H
       rcases hi with ⟨hargs, hk, hle⟩
       subst hargs
       wp_steps
@@ -123,12 +123,12 @@ private theorem countLoop_ok (onExit : ProcessOutcome → Prop) (cfg : CallCfg)
           omega
         wp_steps
         wp_jump
-        iApply (ih (n.toNat - (i + 1#64).toNat) hdec 1 [.i64 n, .i64 (i + 1#64)])
+        ipm goal apply by ih (n.toNat - (i + 1#64).toNat) hdec 1 [.i64 n, .i64 (i + 1#64)]
         simp only [Inv, ↓reduceIte]
-        iExists (i + 1#64)
-        iPureIntro
+        ipm goal exists (i + 1#64)
+        ipm goal pure
         exact ⟨rfl, rfl, hk'⟩
-    · iDestruct H as %hf
+    · ipm have pure hf from hyp H
       cases hf
 
 private def switchIR : IRFn := {
@@ -155,7 +155,7 @@ private theorem switch_ok (onExit : ProcessOutcome → Prop) (cfg : CallCfg)
     emp ⊢ wpBlock onExit cfg switchIR ab
       (fun rv => ⌜rv = [.i64 (if x = 0#64 then 10#64 else 20#64)]⌝)
       0 [.i64 x] := by
-  iStart
+  ipm enter
   wp_steps
   wp_switch
   · intro heq0
@@ -198,15 +198,12 @@ private theorem allocaRoundtrip_ok (onExit : ProcessOutcome → Prop) (cfg : Cal
       (.fn2 (pre := fun _ _ => emp) (post := fun x y r => ⌜r = x + y⌝)) := by
   v2_start
   wp_steps
-  iMod (ptsTo_uninit_of_full (allocaBase 0) (leBytes64 a0)) as hu0
-  iMod (ptsTo_uninit_of_full (allocaBase 0 + 8#64) (leBytes64 a1)) as hu1
+  ipm update hu0 by ptsTo_uninit_of_full (allocaBase 0) (leBytes64 a0)
+  ipm update hu1 by ptsTo_uninit_of_full (allocaBase 0 + 8#64) (leBytes64 a1)
   wp_ret
   simp only [leBytes64, List.length_cons, List.length_nil, Nat.reduceAdd]
-  iStop
-  have hadd := ptsToUninit_add (addr := allocaBase 0) (m := 8) (n := 8) (by decide)
-  rw [show (16 : Nat) = 8 + 8 from rfl, hadd]
-  iStart
-  iFrame
+  ipm have hall := combine [hu0, hu1]
+  ipm frame
 
 /-! ## 3. Direct Call With Auto-Synthesized `FnSpecAt` & Multi-Return -/
 
@@ -241,11 +238,11 @@ private theorem directCaller_ok (onExit : ProcessOutcome → Prop) (addr : BitVe
         directCallerIR (fun _ => 0#64)
         (fun rv => ⌜rv = [.i64 ((x + 1#64) + (x + 2#64))]⌝)
         0 [.i64 x] := by
-  iStart
+  ipm enter
   wp_steps
   wp_call
   wp_steps
-  iDestruct hCallPost as %hp
+  ipm have pure hp from hyp hCallPost
   rcases hp with ⟨rfl, rfl⟩
   wp_ret
 
@@ -325,7 +322,7 @@ private theorem blrCall_v2_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlace
       (CodeAtomLoaded blrCallAtom pl ∗ emp) blrCallIR (blrCallerSpec onExit fnPtr calleeSpec) := by
     dsimp only [blrCallerSpec]
     v2_start
-    iDestruct H1 as %hfp
+    ipm have pure hfp from hyp H1
     rw [← hfp] at *
     wp_steps
     wp_call calleeSpec
@@ -413,22 +410,22 @@ private theorem tailBr_v2_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
       (CodeAtomLoaded tailBrAtom pl ∗ emp) tailBrIR (tailBrCallerSpec onExit fnPtr calleeSpec) := by
     dsimp only [tailBrCallerSpec, tailBrIR]
     v2_start
-    iDestruct H1 as %hfp
+    ipm have pure hfp from hyp H1
     rw [← hfp] at *
     wp_steps
     refine AtomSep.IPM.EnvsEntails.conseq_goal (VDec.V2.wpTerm_tailCallIndirect calleeSpec hchkCall) ?_
     dsimp only [VDec.IR.IRFn.allocas, tailBrIR, CallCfg.ofFn, CallCfg.retCount, tailBrHints,
       VDec.IR.envGetList, VDec.IR.envGet, VDec.V2.abiValsOfVals, VDec.V2.abiValOfVal,
       VDec.IR.Val.as64, List.map]
-    iFrame!
-    iIntros retVals %hshape hpost
-    iModIntro
+    ipm frame!
+    ipm intro retVals, pure hshape, hpost
+    ipm update intro
     rcases hshape with ⟨hlen, h64⟩
     rcases retVals with _ | ⟨v0, _ | _⟩
     · simp at hlen
     · rcases h64 v0 (by simp) with ⟨r0, rfl⟩
       dsimp only [CallSpec.listGetD, AbiVal.as64, abiValsOfVals, abiValOfVal, List.map]
-      iFrame!
+      ipm frame!
     · simp at hlen
   have hent := liftFn_sound_direct (onExit := onExit) (pl := pl) (extraCtx := emp)
     tailBrAtom tailBrCfg tailBrHints tailBrIR
@@ -450,7 +447,7 @@ example (onExit : ProcessOutcome → Prop) (cfg : CallCfg) (ab : AllocaId → Bi
       { entry := 0, params := [.i64], retTys := [.i64], allocas := [],
         blocks := [{ params := [.i64], ops := [.load .W64 false true 0], term := .ret [0] }] }
       ab (fun _ => emp) 0 [.i64 addr] := by
-  iStart
+  ipm enter
   wp_block
   wp_step
 
@@ -466,7 +463,7 @@ private theorem test_wp_branch_ident (onExit : ProcessOutcome → Prop) (cfg : C
           { params := [.i64], ops := [], term := .ret [0] }
         ] }
       ab (fun rv => ⌜rv = [.i64 x]⌝) 0 [.i64 x] := by
-  iStart
+  ipm enter
   wp_steps
   wp_branch hbr
   · wp_steps; wp_ret
@@ -480,7 +477,7 @@ private theorem test_slice_load_auto_length (onExit : ProcessOutcome → Prop) (
         { entry := 0, params := [.i64], retTys := [.i64], allocas := [],
           blocks := [{ params := [.i64], ops := [.load .W64 false true 0], term := .ret [0] }] }
         ab (fun _ => emp) 0 [.i64 (base + BitVec.ofNat 64 off)] := by
-  iStart as hsub
+  ipm enter as hsub
   wp_steps
   wp_ret
 
@@ -499,14 +496,14 @@ private theorem test_symbolic_stack_tail_call (onExit : ProcessOutcome → Prop)
           blocks := [{ params := [.i64], ops := [], term := .tailCall 0 [0] }] }
         ab (fun _ => emp) 0 [.i64 x] := by
   intro cfg spec
-  iStart as #hfn
+  ipm enter as pers hfn
   wp_steps
   wp_tail_call spec
   dsimp only [spec, CallSpec.fn1]
-  iFrame
-  iIntros _ _
-  iModIntro
-  iPureIntro
+  ipm frame
+  ipm intro _, _
+  ipm update intro
+  ipm goal pure
 
 /-- Wave 3.2: `wp_branch hbr` reduces `envGetList` on target block args, and `v2_start` unfolds
     `@[reducible]` `CallSpec`s + strips trailing `∗ emp` on 0-alloca functions. -/
@@ -548,14 +545,14 @@ private theorem test_wp_tail_call_uses_maxTailStack (onExit : ProcessOutcome →
           blocks := [{ params := [.i64], ops := [], term := .tailCall 0 [0] }] }
         ab (fun _ => emp) 0 [.i64 x] := by
   intro cfg spec
-  iStart as #hfn
+  ipm enter as pers hfn
   wp_steps
   wp_tail_call spec
   dsimp only [spec, CallSpec.fn1]
-  iFrame
-  iIntros _ _
-  iModIntro
-  iPureIntro
+  ipm frame
+  ipm intro _, _
+  ipm update intro
+  ipm goal pure
 
 -- Negative test: `wp_tail_call` rejects a callee exceeding `cfg.maxTailStack`.
 /--
@@ -585,15 +582,15 @@ private theorem test_wp_tail_call_rejects_over_maxTailStack (onExit : ProcessOut
           blocks := [{ params := [.i64], ops := [], term := .tailCall 0 [0] }] }
         ab (fun _ => emp) 0 [.i64 x] := by
   intro cfg spec
-  iStart as #hfn
+  ipm enter as pers hfn
   wp_steps
   wp_tail_call spec
   · omega
   · dsimp only [spec, CallSpec.fn1]
-    iFrame
-    iIntros _ _
-    iModIntro
-    iPureIntro
+    ipm frame
+    ipm intro _, _
+    ipm update intro
+    ipm goal pure
 
 /-- Regression: direct instantiation of `FnV2Ok` produces concrete `AtomSep.Entails` (`⊢`) and
     `AtomSep.sepConj` (`∗`) so `rw [emp_sepConj, sepConj_emp]` and `wpBlock_sound` work directly. -/
@@ -617,7 +614,7 @@ private theorem test_fnV2Ok_direct_instantiation_rw (onExit : ProcessOutcome →
   have _ := wpBlock_sound hwp
   exact hwp
 
-/-- Regression: `v2_start` + `iCombine` + `iDestruct` + `iExact` on `ptsTo` slices. -/
+/-- Regression: `v2_start` + `combine` + `ipm have ... by` + `ipm goal exact` on `ptsTo` slices. -/
 private theorem test_v2_start_icombine_idestruct_iexact (onExit : ProcessOutcome → Prop)
     (cfg : CallCfg) (b1 b2 : BitVec 8) :
     FnV2Ok onExit cfg emp
@@ -629,16 +626,16 @@ private theorem test_v2_start_icombine_idestruct_iexact (onExit : ProcessOutcome
   v2_start
   wp_steps
   wp_ret_raw
-  iSplitR []
-  · iCombine H H1 as h12
+  ipm goal split right []
+  · ipm have h12 := combine [H, H1]
     have hmerge : (ptsTo a0 .full [b1] ∗ ptsTo (a0 + 1#64) .full [b2]) ⊢
         ptsTo a0 .full [b1, b2] :=
       Entails.of_eq (ptsTo_append (addr := a0) (dq := .full) (bs1 := [b1]) (bs2 := [b2]) (by simp)).symm
-    iDestruct (hmerge) as hfull
-    iSplitL [hfull]
-    · iExact hfull
-    · iPureIntro; trivial
-  · iPureIntro
+    ipm have hfull by hmerge
+    ipm goal split left [hfull]
+    · ipm goal exact hfull
+    · ipm goal pure; trivial
+  · ipm goal pure
 
 /-! ## 7. FP/SIMD `v0..v7` Callee Calls & Returns (End-to-End Decompiled Atoms) -/
 
@@ -720,8 +717,8 @@ private theorem fpWrap_v2_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
   wp_call fpCalleeSpec
   dsimp only [fpCalleeSpec, CallSpec.fn_x1_v1, CallSpec.a64, CallSpec.a128, CallSpec.listGetD,
     AbiVal.as64, AbiVal.as128]
-  iFrame!
-  iIntros r0 hpost
+  ipm frame!
+  ipm intro r0, hpost
   wp_steps
   wp_ret
 
@@ -825,7 +822,7 @@ private theorem test_mem_storeD_uninit_and_full (onExit : ProcessOutcome → Pro
         (fun rv => ⌜rv = [.v128 ((v2.truncate 64).zeroExtend 128)]⌝ ∗
           ptsTo addr .full (leBytes64 (v2.truncate 64)) ∗ ptsToUninit (addr + 8#64) 8)
         0 [.i64 addr, .v128 v1, .v128 v2] := by
-  iStart as hu
+  ipm enter as hu
   wp_steps
   wp_ret
 
@@ -850,7 +847,7 @@ private theorem test_mem_loadVecN_storeVecN (onExit : ProcessOutcome → Prop) (
           ptsTo dst .full
             (leBytes128 (Arm64.word128OfBytesLE bs 16) ++ leBytes128 (Arm64.word128OfBytesLE bs 0)))
         0 [.i64 src, .i64 dst] := by
-  iStart as [#hsrc hdst]
+  ipm enter as [pers hsrc, hdst]
   wp_steps
   wp_ret
 
@@ -876,13 +873,13 @@ private theorem test_mem_atomics_load_store_rmw_cas (onExit : ProcessOutcome →
         (fun rv => ⌜rv = [.i64 (y + x)]⌝ ∗
           ptsTo addr .full (if (y + x == y) then leBytes64 x else leBytes64 (y + x)))
         0 [.i64 addr, .i64 x, .i64 y] := by
-  iStart as hmem
+  ipm enter as hmem
   wp_steps
   wp_ret_raw
-  iSplit
+  ipm goal split
   · simp [Arm64.evalAtomicOp]
   · simp [Arm64.evalAtomicOp]
-    iFrame [hmem]
+    ipm frame [hmem]
 
 private theorem test_mem_stxr (onExit : ProcessOutcome → Prop) (cfg : CallCfg)
     (ab : AllocaId → BitVec 64) (addr : BitVec 64) (halign : (addr &&& 7#64) = 0#64)
@@ -901,18 +898,18 @@ private theorem test_mem_stxr (onExit : ProcessOutcome → Prop) (cfg : CallCfg)
           (⌜rv = [.i32 0#32]⌝ ∗ ptsTo addr .full (leBytes64 newVal) ∗ exclFuel fuel) ∨ₛ
           (⌜rv = [.i32 1#32] ∧ 0 < fuel⌝ ∗ ptsTo addr .full (leBytes64 oldVal) ∗ exclFuel (fuel - 1)))
         0 [.i64 addr, .i64 newVal] := by
-  iStart as [hmem hfuel]
+  ipm enter as [hmem, hfuel]
   wp_step
   wp_step
   · wp_steps
     wp_ret_raw
-    iLeft
-    iFrame!
+    ipm goal left
+    ipm frame!
   · intro hpos
     wp_steps
     wp_ret_raw
-    iRight
-    iFrame!
+    ipm goal right
+    ipm frame!
 
 /-! ## 9. `wp_loop` Inside IPM Mode & `v2_start as [...]` -/
 
@@ -928,17 +925,17 @@ private theorem test_wp_loop_in_ipm (onExit : ProcessOutcome → Prop) (cfg : Ca
       ∃ₛ i : BitVec 64,
         ⌜args = [.i64 n, .i64 i] ∧ k = n.toNat - i.toNat ∧ i.toNat ≤ n.toNat⌝
     else ⌜False⌝
-  iStart as hcell
+  ipm enter as hcell
   wp_steps
   wp_jump
   wp_loop Nat.lt Nat.lt_wfRel.wf Inv with n.toNat
   · intro k bid bargs ih
-    iStart
+    ipm enter
     dsimp only [Inv]
     split
     · rename_i hbid
       subst hbid
-      iDestruct H as [hcell' ⟨%i, %hi⟩]
+      ipm have [hcell', ⟨pure i, pure hi⟩] from hyp H
       rcases hi with ⟨hargs, hk, hle⟩
       subst hargs
       wp_steps
@@ -961,18 +958,18 @@ private theorem test_wp_loop_in_ipm (onExit : ProcessOutcome → Prop) (cfg : Ca
         have hdec : n.toNat - (i + 1#64).toNat < k := by omega
         wp_steps
         wp_jump
-        iApply (ih (n.toNat - (i + 1#64).toNat) hdec 1 [.i64 n, .i64 (i + 1#64)])
+        ipm goal apply by ih (n.toNat - (i + 1#64).toNat) hdec 1 [.i64 n, .i64 (i + 1#64)]
         simp only [Inv, ↓reduceIte]
-        iFrame
-        iExists (i + 1#64)
-        iPureIntro
+        ipm frame
+        ipm goal exists (i + 1#64)
+        ipm goal pure
         exact ⟨rfl, rfl, by omega⟩
-    · iDestruct H as %hf
+    · ipm have pure hf from hyp H
       cases hf
   · simp only [Inv, ↓reduceIte]
-    iFrame
-    iExists 0#64
-    iPureIntro
+    ipm frame
+    ipm goal exists 0#64
+    ipm goal pure
     exact ⟨rfl, by simp, Nat.zero_le _⟩
 
 private theorem test_v2_start_custom_names (onExit : ProcessOutcome → Prop) (cfg : CallCfg)
@@ -986,8 +983,8 @@ private theorem test_v2_start_custom_names (onExit : ProcessOutcome → Prop) (c
   v2_start as [hx hy]
   wp_steps
   wp_ret_raw
-  iFrame [hx hy]
-  iPureIntro
+  ipm frame [hx, hy]
+  ipm goal pure
   trivial
 
 /-! ## 10. Soundness Bridge Wrappers (`_deadBlocks`, `_withMaxCalleeStack`, `_got`) -/
@@ -1173,14 +1170,14 @@ private theorem test_ofAbiSpec_in_wp_call {onExit : ProcessOutcome → Prop}
   have hFn : ctx ⊢ FnSpecAt onExit calleeAddr
       (CallSpec.ofAbiSpec (.c 1 1 v1AddOneAbi.stackNeed .sysv) v1AddOneAbi) :=
     fnSpecAt_of_abiCallOk_c 1 1 hV1
-  iStart as #hctx
-  iDestruct (hFn) with [#hctx] as #hcallee
+  ipm enter as pers hctx
+  ipm have pers hcallee consuming hctx by hFn
   wp_steps
   wp_call (CallSpec.ofAbiSpec (.c 1 1 v1AddOneAbi.stackNeed .sysv) v1AddOneAbi)
   dsimp only [v1AddOneAbi]
-  iSplit
+  ipm goal split
   · exact hx
-  · iIntros r0 %hret
+  · ipm intro r0, pure hret
     subst hret
     wp_steps
     wp_ret
@@ -1214,7 +1211,7 @@ example (onExit : ProcessOutcome → Prop) (cfg : CallCfg) (ab : AllocaId → Bi
       { entry := 0, params := [.i64], retTys := [.i64], allocas := [],
         blocks := [{ params := [.i64], ops := [.loadAtomic .X64 true 0], term := .ret [0] }] }
       ab (fun _ => emp) 0 [.i64 addr] := by
-  iStart
+  ipm enter
   wp_block
   wp_step
 
@@ -1226,7 +1223,7 @@ example (onExit : ProcessOutcome → Prop) (cfg : CallCfg) (ab : AllocaId → Bi
       { entry := 0, params := [.i64, .i64], retTys := [.i32], allocas := [],
         blocks := [{ params := [.i64, .i64], ops := [.stxr .X64 1 0], term := .ret [0] }] }
       ab (fun _ => emp) 0 [.i64 addr, .i64 v] := by
-  iStart
+  ipm enter
   wp_block
   wp_step
 
@@ -1242,23 +1239,23 @@ private theorem test_wp_branch_iApply_wpBlock_wand (onExit : ProcessOutcome → 
     (P ∗ (P -∗ VDec.V2.wpBlock onExit cfg fn ab (fun rv => ⌜rv = [.i64 x]⌝) 2 [.i64 x])) ⊢
       VDec.V2.wpBlock onExit cfg fn ab (fun rv => ⌜rv = [.i64 x]⌝) 0 [.i64 x] := by
   intro fn
-  iStart as [hP hCont]
+  ipm enter as [hP, hCont]
   wp_steps
   wp_branch hbr
   · wp_steps
     wp_jump
-    iApply hCont
-    iExact hP
-  · iApply hCont
-    iExact hP
+    ipm goal apply hyp hCont
+    ipm goal exact hP
+  · ipm goal apply hyp hCont
+    ipm goal exact hP
 
 private theorem test_iApply_wpBlock_abbrev_vs_wpBlockG (onExit : ProcessOutcome → Prop) (cfg : CallCfg)
     (ab : AllocaId → BitVec 64) (fn : IRFn) (P : SepProp) (post tailPost : List Val → SepProp)
     (bid : BlockId) (args : List Val) :
     (P ∗ (P -∗ VDec.V2.wpBlock onExit cfg fn ab post bid args tailPost)) ⊢
       VDec.V2.wpBlockG VDec.V2.arm64V2Arch onExit cfg fn ab post bid args tailPost := by
-  iStart as [hP hCont]
-  iApply hCont
-  iExact hP
+  ipm enter as [hP, hCont]
+  ipm goal apply hyp hCont
+  ipm goal exact hP
 
 end VDec.Testing.VDecV2Tests

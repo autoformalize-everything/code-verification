@@ -374,19 +374,22 @@ theorem chain_from_pb_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
           add_ofNat_bound (n1 := 32) (n2 := 24) (by omega)
         rw [hfromPb_ok]
         dsimp only [ChainResultOwn]
-        sym_pack_post unfold [ChainOwn, VecDequeChainEpochOwn, SpqrByteVecOwn]
-          [padSret, cap, 0, bufPtr, nrCap, nrBufPtr]
-        refine Entails.trans ?_ (AtomSep.bupd_intro _)
         have hpair : ∀ (p a b : BitVec 64),
             ptsTo p .full (leBytes64 a ++ leBytes64 b) =
               (ptsToU64 p .full a ∗ ptsToU64 (p + 8#64) .full b) := fun p a b => by
           rw [ptsTo_append (by simp)]; rfl
-        simp only [hpair, List.length_nil, Nat.zero_mul, Nat.zero_add, Nat.sub_zero,
+        conv in Reaches _ _ _ _ =>
+          arg 3
+          simp only [hpair,
+            show rb0.x8 + (32#64 + 16#64) = rb0.x8 + 32#64 + 16#64 from (BitVec.add_assoc ..).symm,
+            show rb0.x8 + 32#64 + 16#64 + 8#64 = rb0.x8 + 56#64 from by
+              rw [addr_add_nat_add rb0.x8 32 16, addr_add_nat_add rb0.x8 48 8]]
+        sym_pack_post unfold [ChainOwn, VecDequeChainEpochOwn, SpqrByteVecOwn]
+          [padSret, cap, 0, bufPtr, nrCap, nrBufPtr]
+        refine Entails.trans ?_ (AtomSep.bupd_intro _)
+        simp only [List.length_nil, Nat.zero_mul, Nat.zero_add, Nat.sub_zero,
           AtomSep.ptsToUninit_zero, Nat.zero_le, ite_true,
-          ChainEpochSliceOwn, ChainEpochPBSliceOwn, BitVec.add_zero,
-          show (32#64 : BitVec 64) + 16#64 = 48#64 from rfl,
-          show rb0.x8 + 32#64 + 16#64 = rb0.x8 + 48#64 from addr_add_nat_add rb0.x8 32 16,
-          show rb0.x8 + 48#64 + 8#64 = rb0.x8 + 56#64 from addr_add_nat_add rb0.x8 48 8]
+          ChainEpochSliceOwn, ChainEpochPBSliceOwn, BitVec.add_zero]
         by_cases hc0 : cap = 0 <;> by_cases hnr0 : nrCap = 0 <;>
           simp only [hc0, hnr0, ite_true, ite_false] <;> sep_cancel
       | none =>

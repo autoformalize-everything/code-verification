@@ -24,7 +24,6 @@ game-level coupling to `libsignalToModularSchemeSimHalted`.-/
 public section
 
 set_option autoImplicit false
-set_option linter.unusedSectionVars false
 
 namespace Computational.Proofs.Game.PromotedCostedReds.SimFig8HaltedEval
 
@@ -32,7 +31,7 @@ open OracleComp OracleSpec
 open _root_.CryptoGames (Party)
 open _root_.CryptoGames.CKA (DHFun)
 open _root_.CryptoGames.CBC (Plain)
-open _root_.CryptoGames.LibsignalSession (Crypto PublicKey IdentityKey GhostState Params)
+open _root_.CryptoGames.LibsignalSession (Crypto PublicKey IdentityKey GhostState)
 open _root_.CryptoGames.Ratchet.LibsignalInst (LibsignalMsgPublicPart lFig8)
 open _root_.CryptoVerification.LibsignalProtoCodec (protoSignalCodec)
 open _root_.CryptoVerification.LibsignalSpqrV1 (MlKem Bytes)
@@ -40,25 +39,19 @@ open _root_.CryptoVerification.E2E (idsOf paramsV1)
 open _root_.CryptoGames.LibsignalSM.Proofs.SessionShort (SendMsgsOk GuardedSMShort)
 open Computational.Proofs.ReductionDsl.Fig8Atomic (atomicShortPubB)
 open Computational.Proofs.Game.PromotedCostedReds.SimFig8Halted
-  (libsignalToModularSchemeSimHalted simCNoneWinEventHalted
-   simFig8ClampSanHalted simFig8RedProgHalted)
+  (libsignalToModularSchemeSimHalted simCNoneWinEventHalted simFig8ClampSanHalted simFig8RedProgHalted)
 open Computational.Proofs.Game.PromotedCostedReds.SimFig8HaltedCoupling
   (simFig8ClampSanHalted_sm_game_eq simFig8ClampSanHalted_simCNoneWinEvent_eq)
-
-private theorem paramsV1_idsOf_eq (C : Crypto) (K : MlKem) (idA idB : IdentityKey) (R : Party) :
-    (if R == Party.A then (paramsV1 C K idA idB).idA else (paramsV1 C K idA idB).idB) =
-      idsOf idA idB R := by
-  cases R <;> rfl
 
 section Theorems
 
 variable {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+  (hℓ : ℓ < 10 ^ 6) (C : Crypto) (K : MlKem) (idA idB : IdentityKey)
+  (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
+  (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt) (qep q : ℕ)
 
-theorem simFig8RedProgHalted_eval_san (hℓ : ℓ < 10 ^ 6)
-    (C : Crypto) (K : MlKem) (idA idB : IdentityKey)
-    (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
-    (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (lam : Pt) (qep q : ℕ)
+include hℓ in
+theorem simFig8RedProgHalted_eval_san
     (A : CryptoGames.SM.Adversary (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes)
     (hq : CryptoGames.SM.MakesAtMostQueries A q) :
     (simFig8RedProgHalted (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep q).eval
@@ -67,11 +60,8 @@ theorem simFig8RedProgHalted_eval_san (hℓ : ℓ < 10 ^ 6)
         lam qep (2 ^ 32 + q + 2) (50000 * q) (25001 * q + 25000) (25000 * q) A :=
   SimFig8HaltedEvalSan.simFig8RedProgHalted_eval_san hℓ C K idA idB Dh encPt encT decT lam qep q A hq
 
-theorem simFig8RedProgHalted_queries (hℓ : ℓ < 10 ^ 6)
-    (C : Crypto) (K : MlKem) (idA idB : IdentityKey)
-    (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
-    (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (lam : Pt) (qep q : ℕ)
+include hℓ in
+theorem simFig8RedProgHalted_queries
     (A : CryptoGames.SM.Adversary (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes)
     (hq : CryptoGames.SM.MakesAtMostQueries A q) :
     CryptoGames.SM.MakesAtMostQueries
@@ -79,11 +69,8 @@ theorem simFig8RedProgHalted_queries (hℓ : ℓ < 10 ^ 6)
         (fun _ => A) ()) q :=
   SimFig8HaltedEvalSan.simFig8RedProgHalted_queries hℓ C K idA idB Dh encPt encT decT lam qep q A hq
 
-theorem simFig8RedProgHalted_equalPub (hℓ : ℓ < 10 ^ 6)
-    (C : Crypto) (K : MlKem) (idA idB : IdentityKey)
-    (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
-    (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (lam : Pt) (qep q : ℕ)
+include hℓ in
+theorem simFig8RedProgHalted_equalPub
     (A : CryptoGames.SM.Adversary (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes)
     (hq : CryptoGames.SM.MakesAtMostQueries A q) :
     CryptoGames.SM.EqualPubChalls (fun m : LibsignalMsgPublicPart × Plain ℓ => m.1)
@@ -91,11 +78,8 @@ theorem simFig8RedProgHalted_equalPub (hℓ : ℓ < 10 ^ 6)
         (fun _ => A) ()) :=
   SimFig8HaltedEvalSan.simFig8RedProgHalted_equalPub hℓ C K idA idB Dh encPt encT decT lam qep q A hq
 
-theorem simFig8RedProgHalted_sendShort (hℓ : ℓ < 10 ^ 6)
-    (C : Crypto) (K : MlKem) (idA idB : IdentityKey)
-    (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
-    (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (lam : Pt) (qep q : ℕ)
+include hℓ in
+theorem simFig8RedProgHalted_sendShort
     (A : CryptoGames.SM.Adversary (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes)
     (hq : CryptoGames.SM.MakesAtMostQueries A q) :
     SendMsgsOk (fun m : LibsignalMsgPublicPart × Plain ℓ => m.1.shortB)
@@ -103,11 +87,8 @@ theorem simFig8RedProgHalted_sendShort (hℓ : ℓ < 10 ^ 6)
         (fun _ => A) ()) :=
   SimFig8HaltedEvalSan.simFig8RedProgHalted_sendShort hℓ C K idA idB Dh encPt encT decT lam qep q A hq
 
-theorem simFig8RedProgHalted_sendAtomicShort (hℓ : ℓ < 10 ^ 6)
-    (C : Crypto) (K : MlKem) (idA idB : IdentityKey)
-    (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
-    (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (lam : Pt) (qep q : ℕ)
+include hℓ in
+theorem simFig8RedProgHalted_sendAtomicShort
     (A : CryptoGames.SM.Adversary (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes)
     (hq : CryptoGames.SM.MakesAtMostQueries A q) :
     SendMsgsOk (fun m : LibsignalMsgPublicPart × Plain ℓ => atomicShortPubB m.1)
@@ -116,11 +97,8 @@ theorem simFig8RedProgHalted_sendAtomicShort (hℓ : ℓ < 10 ^ 6)
   SimFig8HaltedEvalSan.simFig8RedProgHalted_sendAtomicShort
     hℓ C K idA idB Dh encPt encT decT lam qep q A hq
 
-theorem simFig8RedProgHalted_guardedSMShort (hℓ : ℓ < 10 ^ 6)
-    (C : Crypto) (K : MlKem) (idA idB : IdentityKey)
-    (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
-    (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (lam : Pt) (qep q : ℕ)
+include hℓ in
+theorem simFig8RedProgHalted_guardedSMShort
     (A : CryptoGames.SM.Adversary (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes)
     (hq : CryptoGames.SM.MakesAtMostQueries A q) :
     GuardedSMShort
@@ -129,11 +107,8 @@ theorem simFig8RedProgHalted_guardedSMShort (hℓ : ℓ < 10 ^ 6)
   SimFig8HaltedEvalSan.simFig8RedProgHalted_guardedSMShort
     hℓ C K idA idB Dh encPt encT decT lam qep q A hq
 
-theorem simFig8RedProgHalted_sm_game_eq (hℓ : ℓ < 10 ^ 6)
-    (C : Crypto) (K : MlKem) (idA idB : IdentityKey)
-    (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
-    (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (lam : Pt) (qep q : ℕ)
+include hℓ in
+theorem simFig8RedProgHalted_sm_game_eq
     (cfg : CryptoGames.SM.Config (LibsignalMsgPublicPart × Plain ℓ))
     (A : CryptoGames.SM.Adversary (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes)
     (hq : CryptoGames.SM.MakesAtMostQueries A q) :
@@ -147,15 +122,12 @@ theorem simFig8RedProgHalted_sm_game_eq (hℓ : ℓ < 10 ^ 6)
           (fun _ => A) ()) := by
   rw [simFig8RedProgHalted_eval_san hℓ C K idA idB Dh encPt encT decT lam qep q A hq]
   exact (simFig8ClampSanHalted_sm_game_eq (paramsV1 C K idA idB) K Dh encPt encT decT
-    (idsOf idA idB) (paramsV1_idsOf_eq C K idA idB) lam qep
+    (idsOf idA idB) (fun R => by cases R <;> rfl) lam qep
     (2 ^ 32 + q + 2) (50000 * q) (25001 * q + 25000) (25000 * q) cfg hq
     (by omega) (by omega) le_rfl le_rfl le_rfl).symm
 
-theorem simFig8RedProgHalted_simCNoneWinEvent_eq (hℓ : ℓ < 10 ^ 6)
-    (C : Crypto) (K : MlKem) (idA idB : IdentityKey)
-    (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
-    (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (lam : Pt) (qep q : ℕ)
+include hℓ in
+theorem simFig8RedProgHalted_simCNoneWinEvent_eq
     (A : CryptoGames.SM.Adversary (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes)
     (hq : CryptoGames.SM.MakesAtMostQueries A q) :
     simCNoneWinEventHalted (paramsV1 C K idA idB) K ℓ
@@ -170,7 +142,7 @@ theorem simFig8RedProgHalted_simCNoneWinEvent_eq (hℓ : ℓ < 10 ^ 6)
         return s.win) := by
   rw [simFig8RedProgHalted_eval_san hℓ C K idA idB Dh encPt encT decT lam qep q A hq]
   exact simFig8ClampSanHalted_simCNoneWinEvent_eq (paramsV1 C K idA idB) K Dh encPt encT decT
-    (idsOf idA idB) (paramsV1_idsOf_eq C K idA idB) lam qep
+    (idsOf idA idB) (fun R => by cases R <;> rfl) lam qep
     (2 ^ 32 + q + 2) (50000 * q) (25001 * q + 25000) (25000 * q) hq
     (by omega) (by omega) le_rfl le_rfl le_rfl
 

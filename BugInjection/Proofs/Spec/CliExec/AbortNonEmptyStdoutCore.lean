@@ -10,20 +10,15 @@ limitations under the License.
 module
 
 public import Arm64
-public import BugInjection.Proofs.Spec.CliExec.RadixMemAux
-public import BugInjection.Proofs.Spec.CliExec.RadixMem
-public import BugInjection.Proofs.Spec.CliExec.FastState
-public import BugInjection.Proofs.Spec.CliExec.PlacedExecCore
-public import BugInjection.Proofs.Spec.CliExec.ElfFullSpecPlacedCore
-public import BugInjection.Proofs.Spec.CliExec.FastEvalAbortCore
+public import ProofLib.Arm64.FastExec.Chunked
 
 /-!
-# Spec-Free Non-Empty-Stdout `SIGABRT` and `SampleNTT` PC-Avoidance Runners (`AbortNonEmptyStdoutCore`)
+# Spec-Free `SampleNTT` PC-Avoidance & Seed-Guard Runners (`AbortNonEmptyStdoutCore`)
 
-Pure `Arm64`-only executable definitions and chunk runners split out of
-`AbortNonEmptyStdoutSound` so `PreAbortStdoutExfil/FastInputs.lean` and generated `Call*/C*.lean`
-chunks depend on zero `LibsignalBinary.Specifications.*` or `BugInjection.Framework.*` modules.
-Soundness bridges live in `AbortNonEmptyStdoutSound`.
+Pure `Arm64` + `ProofLib.Arm64.FastExec.Chunked` definitions and guarded/PC-avoiding chunk runners
+split out of `AbortNonEmptyStdoutSound` so `PreAbortStdoutExfil/FastInputs.lean` and generated
+`Call*/C*.lean` chunks import zero `LibsignalBinary.Specifications.*`, `Symbolic.*`,
+`Computational.*`, `GeneratedLean.*`, or `BugInjection.Framework.*` modules.
 -/
 
 namespace Symbolic.BugInjection.Proofs.CliExec.AbortNonEmptyStdoutCore
@@ -32,21 +27,14 @@ public section
 
 set_option autoImplicit false
 
-open Arm64.Process (ProcessInputs ProcessOutcome)
-open Symbolic.BugInjection.Proofs.CliExec.RadixMemAux (BinTree btGet)
-open Symbolic.BugInjection.Proofs.CliExec.FastState (FastState)
-open Symbolic.BugInjection.Proofs.CliExec.PlacedExecCore (
-  FastProgPlaced StepEntryPlaced fastRunPow2CachedPlacedCore fastSigAbrt fastStepCachedPlacedCore
-  initFastStateFromBasePlacedProcess isSignaledWith progPlacedDepth
+open Arm64 (State)
+open ProofLib.Arm64.FastExec (
+  Arm64PartialFastState PartialReachableSafe checkPartialAbortedNonEmptyStdout
+  fastRunChunkPartialAvoidPcs fastRunChunkPartialGuarded fastRunExactPartialAvoidPcs
+  fastRunExactPartialGuarded
 )
-open Symbolic.BugInjection.Proofs.CliExec.FastEvalAbortCore (
-  fastEvalInstAbort fastEvalInstAbortB fastEvalInstAbortSigB fastEvalInstAbort_eq_batched
-  fastRunPow2CachedPlacedAbortSig
-)
-open Symbolic.BugInjection.Proofs.CliExec.ElfFullSpecPlacedCore (
-  ElfFullSpecPlaced MkCkpt ckptInit headerElfOfFullPlaced prebuiltOfFullPlaced
-  runElfChunkPlacedRHS
-)
+
+/-! ## 1. `SampleNTT` Entry-Point Addresses & Guard Predicate -/
 
 /-- Image-free container holding the 5 `libcrux_ml_kem` `SampleNTT` entry-point virtual addresses
 checked against `.symtab`-resolved `CliElfAddrs` in `AbortNonEmptyStdoutSound`. -/
@@ -58,234 +46,150 @@ structure SampleNttAddrs where
   mlkemDecapsVa   : BitVec 64
   deriving DecidableEq, Repr
 
-/-- Check that `fs` terminated by `SIGABRT` (`fastSigAbrt = 6#7`) with non-empty `stdout`. -/
-@[expose] def checkFastAbortedNonEmptyStdout (fs : FastState) : Bool :=
-  isSignaledWith fs.status fastSigAbrt &&
-  !(ProcessOutcome.traceStreamBytes .stdout fs.trace).isEmpty
+/-- All 5 `SampleNTT` entry-point VAs (for zero-overhead `DecCache`-based avoidance chunks). -/
+@[expose] def SampleNttAddrs.allPcs (s : SampleNttAddrs) : List (BitVec 64) :=
+  [s.kyberEncapsVa, s.kyberDecapsVa, s.mlkemFromSeedVa, s.mlkemEncaps1Va, s.mlkemDecapsVa]
 
-/-- Check via the depth-62 instruction cache `ic` that none of the 4 non-`from_seed` `SampleNTT`
-entry points were executed during the chunk. -/
-@[expose] def checkIcAvoidsOther4 (s : SampleNttAddrs) (ic : BinTree StepEntryPlaced) : Bool :=
-  (btGet progPlacedDepth ic (s.kyberEncapsVa.toNat / 4)).isNone &&
-  (btGet progPlacedDepth ic (s.kyberDecapsVa.toNat / 4)).isNone &&
-  (btGet progPlacedDepth ic (s.mlkemEncaps1Va.toNat / 4)).isNone &&
-  (btGet progPlacedDepth ic (s.mlkemDecapsVa.toNat / 4)).isNone
+/-- The 4 non-`from_seed` `SampleNTT` entry-point VAs. -/
+@[expose] def SampleNttAddrs.other4Pcs (s : SampleNttAddrs) : List (BitVec 64) :=
+  [s.kyberEncapsVa, s.kyberDecapsVa, s.mlkemEncaps1Va, s.mlkemDecapsVa]
 
-/-- Check via the depth-62 instruction cache `ic` that none of the 5 `SampleNTT` entry points were
-executed during the chunk. -/
-@[expose] def checkIcAvoidsSampleNtt (s : SampleNttAddrs) (ic : BinTree StepEntryPlaced) : Bool :=
-  checkIcAvoidsOther4 s ic &&
-  (btGet progPlacedDepth ic (s.mlkemFromSeedVa.toNat / 4)).isNone
-
-/-- Single-step runner that guards visits to `mlkemFromSeedVa`: whenever `fs.pc = mlkemFromSeedVa`,
-the 64 bytes read from `x0` must equal `allowedSeed`. -/
-@[expose] def fastStepCachedPlacedGuardMlkem
-    (evalF : Arm64.Instr → FastState → Option FastState)
-    (mlkemFromSeedVa : BitVec 64) (allowedSeed : List (BitVec 8))
-    (fp : FastProgPlaced) (ic : BinTree StepEntryPlaced) (fs : FastState) :
-    Option (BinTree StepEntryPlaced × FastState) :=
-  match fs.status with
-  | .Running =>
-    if fs.pc == mlkemFromSeedVa then
-      if fs.mem.readBytes (fs.readReg64 .x0) 64 == allowedSeed then
-        fastStepCachedPlacedCore evalF fp ic fs
-      else
-        none
-    else
-      fastStepCachedPlacedCore evalF fp ic fs
-  | _ => none
-
-/-- Execute up to `2 ^ k` guarded steps by recursive doubling, populating `ic`. -/
-@[expose] def fastRunPow2CachedPlacedGuardMlkem
-    (evalF : Arm64.Instr → FastState → Option FastState)
-    (mlkemFromSeedVa : BitVec 64) (allowedSeed : List (BitVec 8))
-    (fp : FastProgPlaced) :
-    Nat → BinTree StepEntryPlaced → FastState → Option (BinTree StepEntryPlaced × FastState)
-  | 0, ic, fs =>
-    match fs.status with
-    | .Running =>
-      fastStepCachedPlacedGuardMlkem evalF mlkemFromSeedVa allowedSeed fp ic fs
-    | _ => some (ic, fs)
-  | k + 1, ic, fs =>
-    match fs.status with
-    | .Running =>
-      match fastRunPow2CachedPlacedGuardMlkem evalF mlkemFromSeedVa allowedSeed fp k ic fs with
-      | some (ic1, fs1) =>
-        fastRunPow2CachedPlacedGuardMlkem evalF mlkemFromSeedVa allowedSeed fp k ic1 fs1
-      | none => none
-    | _ => some (ic, fs)
-
-/-- Non-final chunk runner checking via `ic'` that none of the 5 `SampleNTT` entry points were
-executed. -/
-@[expose] def runElfChunkPlacedNoSampleNttLHS (s : SampleNttAddrs)
-    (fs : ElfFullSpecPlaced) (pinputs : ProcessInputs) (k : Nat) (src : MkCkpt) :
-    Option FastState :=
-  let pb := prebuiltOfFullPlaced fs
-  match initFastStateFromBasePlacedProcess (headerElfOfFullPlaced fs) pb pinputs with
-  | none => none
-  | some fs0 =>
-    match fastRunPow2CachedPlacedCore fastEvalInstAbort pb.prog k .empty (src pb fs0) with
-    | none => none
-    | some (ic', fs') =>
-      if checkIcAvoidsSampleNtt s ic' then some fs' else none
-
-/-- Cache-line-batched counterpart of `runElfChunkPlacedNoSampleNttLHS`. -/
-@[expose] def runElfChunkPlacedNoSampleNttLHSB (s : SampleNttAddrs)
-    (fs : ElfFullSpecPlaced) (pinputs : ProcessInputs) (k : Nat) (src : MkCkpt) :
-    Option FastState :=
-  let pb := prebuiltOfFullPlaced fs
-  match initFastStateFromBasePlacedProcess (headerElfOfFullPlaced fs) pb pinputs with
-  | none => none
-  | some fs0 =>
-    match fastRunPow2CachedPlacedCore fastEvalInstAbortB pb.prog k .empty (src pb fs0) with
-    | none => none
-    | some (ic', fs') =>
-      if checkIcAvoidsSampleNtt s ic' then some fs' else none
-
-theorem runElfChunkPlacedNoSampleNttLHS_eq_batched (s : SampleNttAddrs)
-    (fs : ElfFullSpecPlaced) (pinputs : ProcessInputs) (k : Nat) (src : MkCkpt) :
-    runElfChunkPlacedNoSampleNttLHS s fs pinputs k src =
-      runElfChunkPlacedNoSampleNttLHSB s fs pinputs k src := by
-  unfold runElfChunkPlacedNoSampleNttLHS runElfChunkPlacedNoSampleNttLHSB
-  rw [fastEvalInstAbort_eq_batched]
-
-/-- Non-final chunk runner checking `allowedSeed` at every `mlkemFromSeedVa` visit and checking
-via `ic'` that none of the other 4 `SampleNTT` entry points were executed. -/
-@[expose] def runElfChunkPlacedGuardSeedLHS (s : SampleNttAddrs) (allowedSeed : List (BitVec 8))
-    (fs : ElfFullSpecPlaced) (pinputs : ProcessInputs) (k : Nat) (src : MkCkpt) :
-    Option FastState :=
-  let pb := prebuiltOfFullPlaced fs
-  match initFastStateFromBasePlacedProcess (headerElfOfFullPlaced fs) pb pinputs with
-  | none => none
-  | some fs0 =>
-    match fastRunPow2CachedPlacedGuardMlkem fastEvalInstAbort
-        s.mlkemFromSeedVa allowedSeed pb.prog k .empty (src pb fs0) with
-    | none => none
-    | some (ic', fs') =>
-      if checkIcAvoidsOther4 s ic' then some fs' else none
-
-/-- Cache-line-batched counterpart of `runElfChunkPlacedGuardSeedLHS`. -/
-@[expose] def runElfChunkPlacedGuardSeedLHSB (s : SampleNttAddrs) (allowedSeed : List (BitVec 8))
-    (fs : ElfFullSpecPlaced) (pinputs : ProcessInputs) (k : Nat) (src : MkCkpt) :
-    Option FastState :=
-  let pb := prebuiltOfFullPlaced fs
-  match initFastStateFromBasePlacedProcess (headerElfOfFullPlaced fs) pb pinputs with
-  | none => none
-  | some fs0 =>
-    match fastRunPow2CachedPlacedGuardMlkem fastEvalInstAbortB
-        s.mlkemFromSeedVa allowedSeed pb.prog k .empty (src pb fs0) with
-    | none => none
-    | some (ic', fs') =>
-      if checkIcAvoidsOther4 s ic' then some fs' else none
-
-theorem runElfChunkPlacedGuardSeedLHS_eq_batched (s : SampleNttAddrs) (allowedSeed : List (BitVec 8))
-    (fs : ElfFullSpecPlaced) (pinputs : ProcessInputs) (k : Nat) (src : MkCkpt) :
-    runElfChunkPlacedGuardSeedLHS s allowedSeed fs pinputs k src =
-      runElfChunkPlacedGuardSeedLHSB s allowedSeed fs pinputs k src := by
-  unfold runElfChunkPlacedGuardSeedLHS runElfChunkPlacedGuardSeedLHSB
-  rw [fastEvalInstAbort_eq_batched]
-
-/-- Final chunk checker verifying both `checkIcAvoidsSampleNtt` on `ic'` and native `SIGABRT`
-termination (`rt_sigprocmask` / `tkill` / `tgkill`) with non-empty `stdout`. -/
-@[expose] def checkElfFinalChunkPlacedAbortedStdoutNoSampleNtt (s : SampleNttAddrs)
-    (fs : ElfFullSpecPlaced) (pinputs : ProcessInputs) (k : Nat) (src : MkCkpt) : Bool :=
-  let pb := prebuiltOfFullPlaced fs
-  match initFastStateFromBasePlacedProcess (headerElfOfFullPlaced fs) pb pinputs with
-  | none => false
-  | some fs0 =>
-    match fastRunPow2CachedPlacedAbortSig fastEvalInstAbortSigB pb.prog k .empty
-        { fs := src pb fs0, sigMask := 0#64, sigPending := 0#64 } with
+/-- Per-step executable guard on `Arm64PartialFastState`: rejects the 4 non-`from_seed`
+`SampleNTT` entry points and, whenever `pc = s.mlkemFromSeedVa`, requires the 64 bytes pointed
+to by `x0` (static, stack, or relocatable `mmap`) to be concrete and equal to `allowedSeed`. -/
+@[expose] def checkMlkemSeed (s : SampleNttAddrs) (allowedSeed : List (BitVec 8))
+    (ps : Arm64PartialFastState) : Bool :=
+  let pc := ps.fs.pc
+  if pc == s.kyberEncapsVa || pc == s.kyberDecapsVa ||
+     pc == s.mlkemEncaps1Va || pc == s.mlkemDecapsVa then
+    false
+  else if pc == s.mlkemFromSeedVa then
+    match ps.readBytesConcrete? (ps.fs.readReg64 .x0) (ps.getGprTag .x0) 64 with
+    | some bs => bs == allowedSeed
     | none => false
-    | some (ic', stf) =>
-      checkIcAvoidsSampleNtt s ic' && checkFastAbortedNonEmptyStdout stf.fs
+  else
+    true
 
-/-! ## Multi-Chunk Safe Reachability Predicate -/
+/-- Alias for `checkMlkemSeed` used with `fastRunChunkPartialGuarded` / `fastRunExactPartialGuarded`. -/
+abbrev guardMlkemSeed (s : SampleNttAddrs) (allowedSeed : List (BitVec 8)) :
+    Arm64PartialFastState → Bool :=
+  checkMlkemSeed s allowedSeed
 
-inductive FastSafeReachablePlaced (s : SampleNttAddrs) (allowedSeed : List (BitVec 8))
-    (fp : FastProgPlaced) : FastState → FastState → Prop where
-  | refl (fs : FastState) : FastSafeReachablePlaced s allowedSeed fp fs fs
-  | pow2_avoid {fs1 fs2 : FastState} {k : Nat} {ic' : BinTree StepEntryPlaced}
-      (hrun : fastRunPow2CachedPlacedCore fastEvalInstAbort fp k .empty fs1 = some (ic', fs2))
-      (hav : checkIcAvoidsSampleNtt s ic' = true) :
-      FastSafeReachablePlaced s allowedSeed fp fs1 fs2
-  | pow2_guard {fs1 fs2 : FastState} {k : Nat} {ic' : BinTree StepEntryPlaced}
-      (hrun : fastRunPow2CachedPlacedGuardMlkem fastEvalInstAbort
-        s.mlkemFromSeedVa allowedSeed fp k .empty fs1 = some (ic', fs2))
-      (hav : checkIcAvoidsOther4 s ic' = true) :
-      FastSafeReachablePlaced s allowedSeed fp fs1 fs2
-  | trans {fs1 fs2 fs3 : FastState}
-      (h1 : FastSafeReachablePlaced s allowedSeed fp fs1 fs2)
-      (h2 : FastSafeReachablePlaced s allowedSeed fp fs2 fs3) :
-      FastSafeReachablePlaced s allowedSeed fp fs1 fs3
+/-- Architectural safety invariant along every `.Running` state: none of the 4 other `SampleNTT`
+entry points are visited, and any visit to `s.mlkemFromSeedVa` passes `allowedSeed` at `x0`. -/
+@[expose] def SampleNttSafe (s : SampleNttAddrs) (allowedSeed : List (BitVec 8))
+    (u : State) : Prop :=
+  u.pc ≠ s.kyberEncapsVa ∧
+  u.pc ≠ s.kyberDecapsVa ∧
+  u.pc ≠ s.mlkemEncaps1Va ∧
+  u.pc ≠ s.mlkemDecapsVa ∧
+  (u.pc = s.mlkemFromSeedVa → u.mem.readBytes (u.readReg64 .x0) 64 = allowedSeed)
 
-@[expose] def ElfCkptSafeReachablePlaced (s : SampleNttAddrs) (allowedSeed : List (BitVec 8))
-    (fs : ElfFullSpecPlaced) (pinputs : ProcessInputs) (dst : MkCkpt) : Prop :=
-  ∀ fs0 : FastState,
-    initFastStateFromBasePlacedProcess (headerElfOfFullPlaced fs) (prebuiltOfFullPlaced fs) pinputs =
-      some fs0 →
-    FastSafeReachablePlaced s allowedSeed (prebuiltOfFullPlaced fs).prog fs0
-      (dst (prebuiltOfFullPlaced fs) fs0)
+theorem sampleNttSafe_of_avoidAllPcs {s : SampleNttAddrs} {allowedSeed : List (BitVec 8)}
+    {u : State} (h : ∀ va ∈ s.allPcs, u.pc ≠ va) :
+    SampleNttSafe s allowedSeed u := by
+  have hKe : u.pc ≠ s.kyberEncapsVa := h _ (by simp [SampleNttAddrs.allPcs])
+  have hKd : u.pc ≠ s.kyberDecapsVa := h _ (by simp [SampleNttAddrs.allPcs])
+  have hMf : u.pc ≠ s.mlkemFromSeedVa := h _ (by simp [SampleNttAddrs.allPcs])
+  have hMe : u.pc ≠ s.mlkemEncaps1Va := h _ (by simp [SampleNttAddrs.allPcs])
+  have hMd : u.pc ≠ s.mlkemDecapsVa := h _ (by simp [SampleNttAddrs.allPcs])
+  exact ⟨hKe, hKd, hMe, hMd, fun hEq => absurd hEq hMf⟩
 
-theorem ElfCkptSafeReachablePlaced.init (s : SampleNttAddrs) (allowedSeed : List (BitVec 8))
-    {fs : ElfFullSpecPlaced} {pinputs : ProcessInputs} :
-    ElfCkptSafeReachablePlaced s allowedSeed fs pinputs ckptInit := by
-  intro fs0 _
-  exact .refl fs0
+theorem checkMlkemSeed_sound {s : SampleNttAddrs} {allowedSeed : List (BitVec 8)}
+    {ρ : Nat → BitVec 64} {ps : Arm64PartialFastState} {u : State}
+    (hag : ps.Agrees ρ u) (_hrun : u.status = .Running)
+    (hchk : checkMlkemSeed s allowedSeed ps = true) :
+    SampleNttSafe s allowedSeed u := by
+  unfold checkMlkemSeed at hchk
+  dsimp only at hchk
+  split at hchk
+  · cases hchk
+  · rename_i hnot4
+    simp only [Bool.or_eq_true, beq_iff_eq, not_or] at hnot4
+    obtain ⟨⟨⟨hneKe, hneKd⟩, hneMe⟩, hneMd⟩ := hnot4
+    have hpc : u.pc = ps.fs.pc := hag.pc
+    refine ⟨by rw [hpc]; exact hneKe, by rw [hpc]; exact hneKd,
+      by rw [hpc]; exact hneMe, by rw [hpc]; exact hneMd, fun hmf => ?_⟩
+    have hmf' : ps.fs.pc = s.mlkemFromSeedVa := hpc.symm.trans hmf
+    simp only [hmf', beq_self_eq_true, ↓reduceIte] at hchk
+    cases hread : ps.readBytesConcrete? (ps.fs.readReg64 .x0) (ps.getGprTag .x0) 64 with
+    | none => rw [hread] at hchk; cases hchk
+    | some bs =>
+      rw [hread] at hchk
+      have hbs : bs = allowedSeed := eq_of_beq hchk
+      obtain ⟨_, hmem⟩ := ps.readBytesConcrete?_sound hag (hag.readReg64_agrees .x0) hread
+      rw [hmem, hbs]
 
-theorem ElfCkptSafeReachablePlaced.stepAvoid {s : SampleNttAddrs} {allowedSeed : List (BitVec 8)}
-    {fs : ElfFullSpecPlaced} {pinputs : ProcessInputs} {src dst : MkCkpt} {k : Nat}
-    (hprev : ElfCkptSafeReachablePlaced s allowedSeed fs pinputs src)
-    (hchunk : runElfChunkPlacedNoSampleNttLHS s fs pinputs k src =
-      runElfChunkPlacedRHS fs pinputs dst) :
-    ElfCkptSafeReachablePlaced s allowedSeed fs pinputs dst := by
-  intro fs0 hinit
-  have h1 := hprev fs0 hinit
-  unfold runElfChunkPlacedNoSampleNttLHS runElfChunkPlacedRHS at hchunk
-  dsimp only at hchunk
-  rw [hinit] at hchunk
-  dsimp only at hchunk
-  cases hrun : fastRunPow2CachedPlacedCore fastEvalInstAbort
-      (prebuiltOfFullPlaced fs).prog k .empty (src (prebuiltOfFullPlaced fs) fs0) with
-  | none => rw [hrun] at hchunk; nomatch hchunk
-  | some p =>
-    rcases p with ⟨ic', fs'⟩
-    rw [hrun] at hchunk
-    dsimp only at hchunk
-    cases hav : checkIcAvoidsSampleNtt s ic' with
-    | false => rw [hav] at hchunk; nomatch hchunk
-    | true =>
-      rw [hav] at hchunk
-      simp only [↓reduceIte, Option.some.injEq] at hchunk
-      subst hchunk
-      exact .trans h1 (.pow2_avoid hrun hav)
+theorem guardMlkemSeed_sound {s : SampleNttAddrs} {allowedSeed : List (BitVec 8)}
+    {ρ : Nat → BitVec 64} {ps : Arm64PartialFastState} {u : State}
+    (hag : ps.Agrees ρ u) (hrun : u.status = .Running)
+    (hchk : guardMlkemSeed s allowedSeed ps = true) :
+    SampleNttSafe s allowedSeed u :=
+  checkMlkemSeed_sound hag hrun hchk
 
-theorem ElfCkptSafeReachablePlaced.stepGuard {s : SampleNttAddrs} {allowedSeed : List (BitVec 8)}
-    {fs : ElfFullSpecPlaced} {pinputs : ProcessInputs} {src dst : MkCkpt} {k : Nat}
-    (hprev : ElfCkptSafeReachablePlaced s allowedSeed fs pinputs src)
-    (hchunk : runElfChunkPlacedGuardSeedLHS s allowedSeed fs pinputs k src =
-      runElfChunkPlacedRHS fs pinputs dst) :
-    ElfCkptSafeReachablePlaced s allowedSeed fs pinputs dst := by
-  intro fs0 hinit
-  have h1 := hprev fs0 hinit
-  unfold runElfChunkPlacedGuardSeedLHS runElfChunkPlacedRHS at hchunk
-  dsimp only at hchunk
-  rw [hinit] at hchunk
-  dsimp only at hchunk
-  cases hrun : fastRunPow2CachedPlacedGuardMlkem fastEvalInstAbort
-      s.mlkemFromSeedVa allowedSeed (prebuiltOfFullPlaced fs).prog k .empty
-      (src (prebuiltOfFullPlaced fs) fs0) with
-  | none => rw [hrun] at hchunk; nomatch hchunk
-  | some p =>
-    rcases p with ⟨ic', fs'⟩
-    rw [hrun] at hchunk
-    dsimp only at hchunk
-    cases hav : checkIcAvoidsOther4 s ic' with
-    | false => rw [hav] at hchunk; nomatch hchunk
-    | true =>
-      rw [hav] at hchunk
-      simp only [↓reduceIte, Option.some.injEq] at hchunk
-      subst hchunk
-      exact .trans h1 (.pow2_guard hrun hav)
+/-! ## 2. Spec-Free Chunk Runners & `PartialReachableSafe` Constructors -/
+
+/-- Run a `2 ^ k`-step frozen-`.text` chunk avoiding all 5 `SampleNTT` entry points via `DecCache`. -/
+@[expose] def runPartialChunkAvoidSampleNtt (s : SampleNttAddrs) (k : Nat)
+    (ps : Arm64PartialFastState) : Option Arm64PartialFastState :=
+  fastRunChunkPartialAvoidPcs s.allPcs k ps
+
+/-- Run an exact `n`-step frozen-`.text` chunk avoiding all 5 `SampleNTT` entry points via `DecCache`. -/
+@[expose] def runPartialExactAvoidSampleNtt (s : SampleNttAddrs) (n : Nat)
+    (ps : Arm64PartialFastState) : Option Arm64PartialFastState :=
+  fastRunExactPartialAvoidPcs s.allPcs n ps
+
+/-- Run a `2 ^ k`-step guarded chunk checking `guardMlkemSeed s allowedSeed` at every step. -/
+@[expose] def runPartialChunkGuardMlkemSeed (s : SampleNttAddrs) (allowedSeed : List (BitVec 8))
+    (k : Nat) (ps : Arm64PartialFastState) : Option Arm64PartialFastState :=
+  fastRunChunkPartialGuarded (guardMlkemSeed s allowedSeed) k ps
+
+/-- Run an exact `n`-step guarded chunk checking `guardMlkemSeed s allowedSeed` at every step. -/
+@[expose] def runPartialExactGuardMlkemSeed (s : SampleNttAddrs) (allowedSeed : List (BitVec 8))
+    (n : Nat) (ps : Arm64PartialFastState) : Option Arm64PartialFastState :=
+  fastRunExactPartialGuarded (guardMlkemSeed s allowedSeed) n ps
+
+/-- Final `2 ^ k`-step chunk checker verifying `SampleNTT` avoidance and `SIGABRT` with non-empty `stdout`. -/
+@[expose] def checkPartialChunkAbortedNonEmptyStdoutAvoidSampleNtt (s : SampleNttAddrs) (k : Nat)
+    (ps : Arm64PartialFastState) : Bool :=
+  match fastRunChunkPartialAvoidPcs s.allPcs k ps with
+  | none => false
+  | some psf => checkPartialAbortedNonEmptyStdout psf
+
+/-- Final `n`-step chunk checker verifying `SampleNTT` avoidance and `SIGABRT` with non-empty `stdout`. -/
+@[expose] def checkPartialExactAbortedNonEmptyStdoutAvoidSampleNtt (s : SampleNttAddrs) (n : Nat)
+    (ps : Arm64PartialFastState) : Bool :=
+  match fastRunExactPartialAvoidPcs s.allPcs n ps with
+  | none => false
+  | some psf => checkPartialAbortedNonEmptyStdout psf
+
+theorem partialReachableSafe_of_avoidChunk {s : SampleNttAddrs} {allowedSeed : List (BitVec 8)}
+    {k : Nat} {ps0 ps1 : Arm64PartialFastState}
+    (h : runPartialChunkAvoidSampleNtt s k ps0 = some ps1) :
+    PartialReachableSafe (SampleNttSafe s allowedSeed) ps0 ps1 :=
+  (PartialReachableSafe.of_fastRunChunkPartialAvoidPcs h).mono
+    (fun _ => sampleNttSafe_of_avoidAllPcs)
+
+theorem partialReachableSafe_of_avoidExact {s : SampleNttAddrs} {allowedSeed : List (BitVec 8)}
+    {n : Nat} {ps0 ps1 : Arm64PartialFastState}
+    (h : runPartialExactAvoidSampleNtt s n ps0 = some ps1) :
+    PartialReachableSafe (SampleNttSafe s allowedSeed) ps0 ps1 :=
+  (PartialReachableSafe.of_fastRunExactPartialAvoidPcs h).mono
+    (fun _ => sampleNttSafe_of_avoidAllPcs)
+
+theorem partialReachableSafe_of_guardChunk {s : SampleNttAddrs} {allowedSeed : List (BitVec 8)}
+    {k : Nat} {ps0 ps1 : Arm64PartialFastState}
+    (h : runPartialChunkGuardMlkemSeed s allowedSeed k ps0 = some ps1) :
+    PartialReachableSafe (SampleNttSafe s allowedSeed) ps0 ps1 :=
+  PartialReachableSafe.of_fastRunChunkPartialGuarded
+    (fun _ _ _ hag hrun hchk => guardMlkemSeed_sound hag hrun hchk) h
+
+theorem partialReachableSafe_of_guardExact {s : SampleNttAddrs} {allowedSeed : List (BitVec 8)}
+    {n : Nat} {ps0 ps1 : Arm64PartialFastState}
+    (h : runPartialExactGuardMlkemSeed s allowedSeed n ps0 = some ps1) :
+    PartialReachableSafe (SampleNttSafe s allowedSeed) ps0 ps1 :=
+  PartialReachableSafe.of_fastRunExactPartialGuarded
+    (fun _ _ _ hag hrun hchk => guardMlkemSeed_sound hag hrun hchk) h
 
 end
 

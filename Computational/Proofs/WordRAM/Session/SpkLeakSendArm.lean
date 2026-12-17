@@ -9,8 +9,9 @@ limitations under the License.
 
 module
 
-public import Computational.Proofs.WordRAM.Session.SpkLeakSimReach  -- proof-setup: allow-public-import SpkLeakSendArmCert appears in the public statement of spkLeakSendArm_cert
-public import Computational.Proofs.WordRAM.Session.SpkEpoch0SendArm  -- proof-setup: allow-public-import e0SendB appears in the public statement of spkLeakSendArm_cert
+public import Computational.Proofs.WordRAM.Session.DynSpkRegimeEpoch0Kit  -- proof-setup: allow-public-import SpkLeakSendArmCert and e0SendB appear in the public statement of spkLeakSendArm_cert
+public import Computational.Proofs.WordRAM.Session.SpkLeakSimReach  -- proof-setup: allow-public-import compatibility re-export of SpkLeakSimReach namespace for downstream callers
+public import Computational.Proofs.WordRAM.Session.SpkEpoch0SendArm  -- proof-setup: allow-public-import compatibility re-export of SpkEpoch0SendArm namespace for downstream callers
 import Computational.Proofs.E2E.Dsl.DrSessionSim
 import Computational.Proofs.E2E.Dsl.DrSessionSimBookkeeping
 import Computational.Proofs.E2E.Dsl.DrSessionSimSend
@@ -19,22 +20,20 @@ import Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge
 import Computational.Proofs.Game.PromotedCostedReds.HaltedEpoch0Step
 import Computational.Proofs.Game.PromotedCostedReds.HaltedSpkLeakProgSub
 import Computational.Proofs.Game.PromotedCostedReds.KemFailTrackDslBase
-import Computational.Proofs.MainSecurity.BitCodecProofs
 import Computational.Proofs.WordRAM.Abstract.ShortAnsWitness
 import Computational.Proofs.WordRAM.Compile.Fits
 import Computational.Proofs.WordRAM.Compile.Interface
-import Computational.Proofs.WordRAM.Compile.Templates.ConvFin
 import Computational.Proofs.WordRAM.Native.PqLay
+import Computational.Proofs.WordRAM.Session.ChainLink
+import Computational.Proofs.WordRAM.Session.DynSpkRegimeEpoch0
 import Computational.Proofs.WordRAM.Session.Fig8LiftSOK
 import Computational.Proofs.WordRAM.Session.LiftCompileSessPt
 import Computational.Proofs.WordRAM.Session.SessLiftSOK
 import Computational.Proofs.WordRAM.Session.SpkDrSimCombinators
 import Computational.Proofs.WordRAM.Session.SpkDrSimDrSend
 import Computational.Proofs.WordRAM.Session.SpkDrSimSpqr
-import Computational.Proofs.WordRAM.Session.SpkEpoch0DlArm
-import Computational.Proofs.WordRAM.Session.SpkEpoch0InjArm
-import Computational.Proofs.WordRAM.Session.SpkEpoch0SendGs
-import Computational.Proofs.WordRAM.Session.SpkEpoch0SimReach
+import Computational.Proofs.WordRAM.Session.SpkEpoch0Side
+import Computational.Proofs.WordRAM.Session.SpkLeakDlInjCrArms
 import Computational.Proofs.WordRAM.Session.SpkLeakSendKem
 import Computational.Proofs.WordRAM.Session.SpkSessOKLib
 import Computational.Proofs.WordRAM.Session.SpkSessQuery
@@ -58,13 +57,14 @@ public section
 set_option autoImplicit false
 
 open CryptoGames.CKA (DHFun)
-open CryptoGames.LibsignalSession (Crypto PublicKey)
+open CryptoGames.LibsignalSession (Crypto IdentityKey PublicKey)
 open CryptoGames.SM (boolEq healedByE leN maxN maxOptE orE pGet pSet posEpoch posEq posIdx
   posSender posTy sendsInE)
 open CryptoVerification.E2E (Bytes)
 open CryptoVerification.E2E.Costed (e2eOps e2eSig smRT)
+open CryptoVerification.E2E.RAM (sessionRAMTimeMax sessionWireMin)
 open CryptoVerification.LibsignalSpqrV1 (MlKem)
-open MainSecurity (BitCodec Fits LawfulBitCodec RAMWordWindow)
+open MainSecurity (BitCodec Fits LawfulBitCodec RAMWidthOK RAMWordWindow)
 open ReductionDsl (B BV256 BV512 Env Expr GhostStT PlainT Ty atomicSessionOps atomicSig
   extractPtPrfIface)
 open Computational.Proofs.E2E.Dsl.DrSessionSim (e2eSamIfNec512C)
@@ -81,11 +81,12 @@ open Computational.Proofs.Game.PromotedCostedReds.HaltedSpkLeakProgSub (sendGate
   sendGate2E2EE sendOrChallArgT sendPostE2EE sendPrepInE2EE spkHaltedStTy spkSendOrChallHaltedC)
 open Computational.Proofs.Game.PromotedCostedReds.KemFailTrackDslBase (kemTrackT sessionEmbed
   stepKemFailSendC)
-open Computational.Proofs.MainSecurity.BitCodecProofs (lawfulBitCodec_bitVec)
 open Computational.Proofs.WordRAM.Abstract.ShortAnsWitness (encode_plain_len)
 open Computational.Proofs.WordRAM.Compile.Interface (exprFitsW)
-open Computational.Proofs.WordRAM.Compile.Templates.ConvFin (encode_bv_length)
 open Computational.Proofs.WordRAM.Native.PqLay (aEnc)
+open Computational.Proofs.WordRAM.Session.ChainLink (v1SpkHaltedTier1)
+open Computational.Proofs.WordRAM.Session.DynSpkRegimeEpoch0 (e0Fit_e2eRecordE fits_e2eRecordE
+  fw_e2eEpMgmtE fw_e2eSafeChE)
 open Computational.Proofs.WordRAM.Session.Fig8LiftSOK (SessOK envHd envTl)
 open Computational.Proofs.WordRAM.Session.LiftCompileSessPt (withAtomicSmp)
 open Computational.Proofs.WordRAM.Session.SessLiftSOK (aEnc_bytes_length)
@@ -93,19 +94,16 @@ open Computational.Proofs.WordRAM.Session.SpkDrSimCombinators (CtxOK GhostSnapTi
   exprFitsW_of_trivFits ok_bind ok_caseOpt ok_ite ok_letE ok_noOpE ok_trivE)
 open Computational.Proofs.WordRAM.Session.SpkDrSimDrSend (ok_drSendC)
 open Computational.Proofs.WordRAM.Session.SpkDrSimSpqr (coinE2ECompLift)
-open Computational.Proofs.WordRAM.Session.SpkEpoch0DlArm (e0KemTrFit_of_trackFit)
-open Computational.Proofs.WordRAM.Session.SpkEpoch0InjArm (ij_eval_liftExpr_pair)
-open Computational.Proofs.WordRAM.Session.SpkEpoch0InjRefuse (exprConstMax exprFitsW_of_shapeOK)
-open Computational.Proofs.WordRAM.Session.SpkEpoch0SendArm (e0KemTrFit_mono e0SendB e0SendB_le_XS
-  e0TrackFit_cons e0TrackFit_swap)
-open Computational.Proofs.WordRAM.Session.SpkEpoch0SendGs (e0Fit_e2eRecordE fits_e2eRecordE
-  fw_e2eEpMgmtE fw_e2eSafeChE)
-open Computational.Proofs.WordRAM.Session.SpkEpoch0SimReach (E0GsFit E0KemTrFit E0RespFit
-  E0TrackFit e0Blob e0Grow e0_capFit)
+open Computational.Proofs.WordRAM.Session.DynSpkRegimeEpoch0Kit (E0GsFit E0KemTrFit E0RespFit
+  E0TrackFit SpkLeakSendArmCert SpkLeakStFit SpkSendReqOK e0Blob e0Grow e0KemTrFit_mono
+  e0KemTrFit_of_trackFit e0SendB e0SendB_le_XS e0TrackFit_cons e0TrackFit_swap e0_capFit
+  exprConstMax exprFitsW_of_shapeOK ij_eval_liftExpr_pair spkCtx spkLeakRed_tightRuntime_of_arms)
+open Computational.Proofs.WordRAM.Session.SpkEpoch0Side (e0_hnW_of_widthOK)
+open Computational.Proofs.WordRAM.Session.SpkLeakDlInjCrArms (spkLeakCrArm_cert spkLeakDlArm_cert
+  spkLeakDlB_le_XS spkLeakIjArm_cert spkLeakIjB_le_XS)
 open Computational.Proofs.WordRAM.Session.SpkLeakSendKem (ok_stepKemFailSendC)
-open Computational.Proofs.WordRAM.Session.SpkLeakSimReach (SpkLeakSendArmCert SpkLeakStFit
-  SpkSendReqOK spkCtx)
-open Computational.Proofs.WordRAM.Session.SpkSessOKLib (SpkLiftCtx smRBits_length_le_spkSessRespCap)
+open Computational.Proofs.WordRAM.Session.SpkSessOKLib (SessBaseTightRuntimeBounds SpkLiftCtx
+  smRBits_length_le_spkSessRespCap)
 open Computational.Proofs.WordRAM.Session.SpkSessQuery (spkSessXS)
 
 namespace Computational.Proofs.WordRAM.Session.SpkLeakSendArm
@@ -574,14 +572,39 @@ theorem spkLeakSendArm_cert {n : ℕ} (hq : q < 2 ^ 39) (hqep : qep < 2 ^ 39) :
 
 end MainCert
 
-/-! ## §3. Unconditional Regime A & Regime B Witnesses (`Pt = BitVec 256`) -/
+/-! ## §3. Zero-Residual Leaf `#27` Assembly (`v1SpkHaltedTier1_spkLeakRed_tightRuntime_lam`) -/
 
-section Regimes
-
-variable (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) (BitVec 256))
-  (encPt : BitVec 256 → Bytes) (encT : BitVec 256 → PublicKey)
-  (decT : PublicKey → Option (BitVec 256)) (lam : BitVec 256)
-
-end Regimes
+/-- **General-`lam` `#27` (`SESS-SPK-3`)**: `SessBaseTightRuntimeBounds` on
+`(v1SpkHaltedTier1 …).spkLeakRed` with **zero residual hypotheses**. -/
+noncomputable def v1SpkHaltedTier1_spkLeakRed_tightRuntime_lam {Pt : Type} [BitCodec Pt]
+    [DecidableEq Pt] [Zero Pt] [SampleableType Pt] {ℓ w n : ℕ} (hWin : RAMWordWindow w)
+    (hLaw : LawfulBitCodec Pt)
+    (hPtFixed : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
+    (_hnMin : sessionWireMin ≤ n)
+    (C : Crypto) (K : MlKem) (idA idB : IdentityKey) (Dh : DHFun (BitVec 256) Pt)
+    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt)
+    (qep q : ℕ) (hℓ : ℓ < 10 ^ 6) (hq32 : 2 * (q + 1) + 25002 < 2 ^ 32)
+    (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n) :
+    SessBaseTightRuntimeBounds n q hLaw hWin
+      (v1SpkHaltedTier1 (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep q).spkLeakRed :=
+  have hPt768 : ∀ p : Pt, (BitCodec.encode p).length ≤ 768 := by
+    obtain ⟨k, hk, hEq⟩ := hPtFixed
+    exact fun p => (hEq p).trans_le (hk.trans (by decide))
+  have hCapFit := e0_capFit ℓ w hWin.1 hℓ
+  have hnW := e0_hnW_of_widthOK hℓ hq32 hW
+  have hq39 : q < 2 ^ 39 := by omega
+  have hqep39 : min qep (q + 4) < 2 ^ 39 := by omega
+  spkLeakRed_tightRuntime_of_arms ℓ w Pt hLaw hWin hPt768 hCapFit C K Dh encPt encT decT lam
+    idA idB hℓ hq32 hW
+    (spkLeakSendArm_cert ℓ w Pt hLaw hWin hPt768 hCapFit C K Dh encPt encT decT lam
+      q (min qep (q + 4)) hq39 hqep39)
+    (spkLeakDlArm_cert ℓ w Pt hLaw hWin hPt768 hCapFit C K Dh encPt encT decT lam
+      (by omega) hℓ hnW)
+    (spkLeakIjArm_cert ℓ w Pt hLaw hWin hPt768 hCapFit C K Dh encPt encT decT lam
+      hq39 hqep39 hℓ hnW)
+    (spkLeakCrArm_cert ℓ w Pt hLaw hWin hPt768 hCapFit C K Dh encPt encT decT lam (by omega))
+    (fun hq1 =>
+      ⟨e0SendB_le_XS ℓ hq1 hℓ, spkLeakDlB_le_XS ℓ hq1 hℓ, spkLeakIjB_le_XS ℓ hq1 hℓ,
+        Nat.zero_le _⟩)
 
 end Computational.Proofs.WordRAM.Session.SpkLeakSendArm

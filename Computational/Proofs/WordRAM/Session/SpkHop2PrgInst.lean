@@ -9,29 +9,20 @@ limitations under the License.
 
 module
 
-public import Computational.Proofs.WordRAM.Session.ChainLink  -- proof-setup: allow-public-import v1SpkHaltedTier1 appears in hop2PrgRedK, hop2PrgRedK_runtimeBounds, and hop2PrgRedK_agree
-public import Computational.Proofs.WordRAM.Session.SpkCompile  -- proof-setup: allow-public-import SessCoinBaseRedParams and compileSessCoinBase appear in hop2PrgRedK and hop2PrgRedK_agree
+public import Computational.Proofs.WordRAM.Session.ChainLink  -- proof-setup: allow-public-import v1SpkHaltedTier1 appears in hop2PrgRedK and hop2PrgRedK_runtimeBounds
+public import Computational.Proofs.WordRAM.Session.SpkCompile  -- proof-setup: allow-public-import SessCoinBaseRedParams appears in hop2PrgRedK
 public import Computational.Proofs.WordRAM.Session.SpkHop2PtEqKit  -- proof-setup: allow-public-import Hop2LiftCtx and Hop2CoinRuntimeBounds appear in exported Hop-2 instances and runtime-bound theorems
 public import Computational.Proofs.WordRAM.Session.SpkHop2StepRecvTreeSOK  -- proof-setup: allow-public-import Hop2RecvExprCerts and DrSimFullCerts appear in exported mode-generic certificate instances
-import Computational.Proofs.E2E.Dsl.DrSessionSimSend
-import Computational.Proofs.E2E.Dsl.SpqrSim
 import Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge
 import Computational.Proofs.Game.PromotedCostedReds.HaltedSpkHop2RInProg
-import Computational.Proofs.MainSecurity.BitCodecProofs
 import Computational.Proofs.SessionCostedHalt
 import Computational.Proofs.WordRAM.Compile.Interface
-import Computational.Proofs.WordRAM.Compile.ReSamp
 import Computational.Proofs.WordRAM.Compile.Templates.ConvFin
 import Computational.Proofs.WordRAM.Native.PqLay
-import Computational.Proofs.WordRAM.Session.Fig8LiftSOK
 import Computational.Proofs.WordRAM.Session.LiftCompileSessPt
 import Computational.Proofs.WordRAM.Session.LinkInst
-import Computational.Proofs.WordRAM.Session.LinkSlices
-import Computational.Proofs.WordRAM.Session.MapsCongr
 import Computational.Proofs.WordRAM.Session.OuterDFSimHooks
-import Computational.Proofs.WordRAM.Session.OuterDFSimRedOps
 import Computational.Proofs.WordRAM.Session.SessLiftSOK
-import Computational.Proofs.WordRAM.Session.SpkDrSimCombinators
 import Computational.Proofs.WordRAM.Session.SpkDrSimDrRecv
 import Computational.Proofs.WordRAM.Session.SpkDrSimDrSend
 import Computational.Proofs.WordRAM.Session.SpkDrSimSpqr
@@ -39,62 +30,41 @@ import Computational.Proofs.WordRAM.Session.SpkHop2InitFinishSOK
 import Computational.Proofs.WordRAM.Session.SpkHop2RecvExprSOK
 import Computational.Proofs.WordRAM.Session.SpkHop2StepSendSubSOK
 import Computational.Proofs.WordRAM.Session.SpkHop2StepTrackSOK
-import Computational.Proofs.WordRAM.Session.SpkHop2WOpBound
 import Computational.Proofs.WordRAM.Session.SpkOuterCoinRedOps
-import Computational.Proofs.WordRAM.Session.SpkSessCodec
 import Computational.Proofs.WordRAM.Session.SpkSessOKLib
-import Computational.Proofs.WordRAM.Session.SpkSessQuery
 import Mathlib.Tactic.Linarith
 
 /-!
-# Tier-1 `hop2PrgRedK` Word-RAM Parameter & `PrgEq` Agreement (`Session/SpkHop2PrgInst`, `#28`)
+# Tier-1 `hop2PrgRedK` Word-RAM Parameter & Runtime-Bound Instantiation (`#28`)
 
 **Not trusted.** Instantiates the mode-generic Hop-2 `SessOK` certificates (`DrSimFullCerts`,
-`Hop2RecvExprCerts`, `Hop2CoinRuntimeBounds`) and proves the `#28` (`SESS-SPK-4`) `PrgEq` simulation
-agreement for `(v1SpkHaltedTier1 …).hop2PrgRedK j` (`j < spkSwapHybridCount`), matching the
-`hop2PrgRedK` / `agree_hop2Prg` fields of `SpkOuterCoinSim.Hop2InlinePtEqTier1`, together with
-concrete Regime A (`w = 64, n = 2 ^ 20, ℓ = 256, qep = 16, q = 16`) and Regime B
-(`w = 192, n = 2 ^ 130, ℓ = 999999, qep = 2 ^ 40, q = 2 ^ 40`) witnesses.
+`Hop2RecvExprCerts`, `Hop2CoinRuntimeBounds`) for `(v1SpkHaltedTier1 …).hop2PrgRedK j`.
 -/
 
 public section
 
 set_option autoImplicit false
 
-open OracleComp OracleSpec
 open CryptoGames.CKA (DHFun)
 open CryptoGames.LibsignalSession (Crypto IdentityKey PublicKey)
-open CryptoVerification.E2E (Bytes SessAdv evalSpkSwapPrgHybrid spkHopBudgetN spkSwapHybridCount)
-open CryptoVerification.E2E.RAM (SessG SessPrimArgs gameOf runCoin sessionRAMTimeMax sessionWireMin)
+open CryptoVerification.E2E (Bytes spkSwapHybridCount)
+open CryptoVerification.E2E.RAM (sessionRAMTimeMax)
 open CryptoVerification.LibsignalSpqrV1 (MlKem)
 open MainSecurity (BitCodec Fits LawfulBitCodec RAMWidthOK RAMWordWindow)
-open ReductionDsl (BV256 Comp CostedReduction Env Expr Iface Ty atomicSessionOps atomicSig
-  coinOnlyIface e2eSessionCodec)
-open SessionPrim (sessPrimSpec)
-open Computational.Proofs.E2E.Dsl.DrSessionSimSend (drSendC)
-open Computational.Proofs.E2E.Dsl.SpqrSim (spqrDslHooks)
-open Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge (coinE2EIface
-  drReceiveAtomicC liftCompCoins liftCtx liftExpr liftTy zeroPqxdhPrims)
+open ReductionDsl (BV256 Comp atomicSessionOps coinOnlyIface e2eSessionCodec)
+open Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge (coinE2EIface liftCompCoins)
 open Computational.Proofs.Game.PromotedCostedReds.HaltedSpkHop2RInProg (spkHop2PrgProgHaltedReal
   spkHop2PrgProgHaltedTier1)
-open Computational.Proofs.MainSecurity.BitCodecProofs (encode_bitVec_length lawfulBitCodec_bitVec)
 open Computational.Proofs.SessionCostedHalt (mkSpkCostedRedsHalted_hop2PrgRedK_of_lt qepClamp)
 open Computational.Proofs.WordRAM.Compile.Interface (ValFitsW)
-open Computational.Proofs.WordRAM.Compile.ReSamp (reSampI reSampR)
 open Computational.Proofs.WordRAM.Compile.Templates.ConvFin (encode_bv_length)
 open Computational.Proofs.WordRAM.Native.PqLay (aEnc)
 open Computational.Proofs.WordRAM.Session.ChainLink (v1SpkHaltedTier1)
-open Computational.Proofs.WordRAM.Session.Fig8LiftSOK (SessOK)
-open Computational.Proofs.WordRAM.Session.LiftCompileSessPt (coinEmb liftSessCoinBaseRed ptStblC
-  sessCoinBaseIface sessCoinBaseReSampFn sessTblC withAtomicSmp)
+open Computational.Proofs.WordRAM.Session.LiftCompileSessPt (withAtomicSmp)
 open Computational.Proofs.WordRAM.Session.LinkInst (pos_of_ramWordWindow)
-open Computational.Proofs.WordRAM.Session.LinkSlices (sessionClassesAbs)
-open Computational.Proofs.WordRAM.Session.MapsCongr (PrgEq)
 open Computational.Proofs.WordRAM.Session.OuterDFSimHooks (sessionRAMTimeMax_fits_headroom64)
-open Computational.Proofs.WordRAM.Session.OuterDFSimRedOps (sessOkOpB)
 open Computational.Proofs.WordRAM.Session.SessLiftSOK (aEnc_bytes_length)
-open Computational.Proofs.WordRAM.Session.SpkCompile (SessCoinBaseRedParams compileSessCoinBase)
-open Computational.Proofs.WordRAM.Session.SpkDrSimCombinators (GhostSnapTightW)
+open Computational.Proofs.WordRAM.Session.SpkCompile (SessCoinBaseRedParams)
 open Computational.Proofs.WordRAM.Session.SpkDrSimDrRecv (ok_drReceiveAtomicC)
 open Computational.Proofs.WordRAM.Session.SpkDrSimDrSend (ok_drSendC)
 open Computational.Proofs.WordRAM.Session.SpkDrSimSpqr (E2ECompLift)
@@ -102,32 +72,21 @@ open Computational.Proofs.WordRAM.Session.SpkHop2InitFinishSOK (Hop2Reach embedA
   embedAtomicSmp_empty_eq fits_of_lt64 hop2PrgModeCerts hop2_fits_bundle ok_hop2Finish
   ok_hop2InitBodyTrackC valFitsW_smQT)
 open Computational.Proofs.WordRAM.Session.SpkHop2PtEqKit (Hop2CoinRuntimeBounds Hop2LiftCtx
- compileHop2Prg_runCoin hop2CoinLiftCtx hop2CoinRuntimeBounds_of_sessOK mkHop2CoinParamsTight
- ptEqTagCoin? unqueryPtEqR wOpSampNonPtEq)
+  hop2CoinLiftCtx hop2CoinRuntimeBounds_of_sessOK mkHop2CoinParamsTight ptEqTagCoin?)
 open Computational.Proofs.WordRAM.Session.SpkHop2RecvExprSOK (ok_dhTargetPtAtomicE
   ok_hasSenderChainE2EE ok_hop2BadAtE2EE ok_hop2LookupE ok_needsDHE2EE
   ok_prepHop2DHStateE2EE_tight ok_sendHalfRealE2EE)
 open Computational.Proofs.WordRAM.Session.SpkHop2StepRecvTreeSOK (Hop2RecvExprCerts)
 open Computational.Proofs.WordRAM.Session.SpkHop2StepSendSubSOK (DrSimFullCerts)
 open Computational.Proofs.WordRAM.Session.SpkHop2StepTrackSOK (ok_hop2StepTrackC)
-open Computational.Proofs.WordRAM.Session.SpkHop2WOpBound (
-  v1SpkHaltedTier1_hop2PrgRedK_wOpSampNonPtEq_le)
 open Computational.Proofs.WordRAM.Session.SpkOuterCoinRedOps (
-  v1SpkHaltedTier1_hop2PrgRedK_redOps_spqrSplit v1SpkHaltedTier1_hop2PrgRedK_size_and_costs)
-open Computational.Proofs.WordRAM.Session.SpkSessCodec (smRBits)
-open Computational.Proofs.WordRAM.Session.SpkSessOKLib (SpkLiftCtx sessCoinBaseAnsPredTight
- sessCoinBaseTightDynKit)
-open Computational.Proofs.WordRAM.Session.SpkSessQuery (spkSessRespCap spkSessXF spkSessXI
-  spkSessXS)
+  v1SpkHaltedTier1_hop2PrgRedK_redOps_spqrSplit)
+open Computational.Proofs.WordRAM.Session.SpkSessOKLib (SpkLiftCtx)
 
 namespace Computational.Proofs.WordRAM.Session.SpkHop2PrgInst
 
-/-! ## §1. Mode-Generic `DrSimFullCerts` & `Hop2RecvExprCerts` Instances (Shared with `#29`) -/
-
 section SharedCertInstances
 
-/-- `E2ECompLift` homomorphic lift for `embedAtomicSmp ctx.I₀ ∘ liftCompCoins rfl` on
-`coinE2EIface (coinOnlyIface ℓ Pt)`. -/
 private def embedCoinE2ECompLift {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
     [SampleableType Pt] {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
     {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
@@ -144,8 +103,6 @@ private def embedCoinE2ECompLift {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [Decida
   caseSum_eq _ _ _ := rfl
   iter_eq _ _ _ := rfl
 
-/-- Concrete `DrSimFullCerts` instance from `SpkDrSimDrSend.ok_drSendC` and
-`SpkDrSimDrRecv.ok_drReceiveAtomicC` (reusable directly by `#29` `SpkHop2PrfInst`). -/
 theorem drSimFullCerts_inst {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
     [SampleableType Pt] {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
     {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
@@ -169,8 +126,6 @@ theorem drSimFullCerts_inst {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq
       (fun _ out _ h g' tOut idxOut pt hs => h (g', (tOut, (idxOut, pt))) hs)
       (by omega)
 
-/-- Concrete `Hop2RecvExprCerts` instance bundling the 7 receive-expression certificates from
-`SpkHop2RecvExprSOK` (reusable directly by `#29` `SpkHop2PrfInst`). -/
 theorem hop2RecvExprCerts_inst {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
     [SampleableType Pt] {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
     {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
@@ -178,20 +133,15 @@ theorem hop2RecvExprCerts_inst {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [Decidabl
     Hop2RecvExprCerts hctx where
   ok_hop2LookupE L hLFit {_} {_} lE tE qE hnoL hnoT hnoQ {_} {_} {_} hl ht hq :=
     ok_hop2LookupE hctx L hLFit lE tE qE hnoL hnoT hnoQ hl ht hq
-  ok_hasSenderChainE2EE {_} hepFit hep144 {_} hP :=
-    ok_hasSenderChainE2EE hctx.base hepFit hep144 hP
-  ok_needsDHE2EE {_} hepFit hep144 {_} hP :=
-    ok_needsDHE2EE hctx.base hepFit hep144 hP
-  ok_sendHalfRealE2EE {_} :=
-    ok_sendHalfRealE2EE hctx.base
-  ok_dhTargetPtAtomicE {_} {_} srkE hno {_} hsrk :=
-    ok_dhTargetPtAtomicE hctx.base srkE hno hsrk
+  ok_hasSenderChainE2EE {_} hepFit hep144 {_} hP := ok_hasSenderChainE2EE hctx.base hepFit hep144 hP
+  ok_needsDHE2EE {_} hepFit hep144 {_} hP := ok_needsDHE2EE hctx.base hepFit hep144 hP
+  ok_sendHalfRealE2EE {_} := ok_sendHalfRealE2EE hctx.base
+  ok_dhTargetPtAtomicE {_} {_} srkE hno {_} hsrk := ok_dhTargetPtAtomicE hctx.base srkE hno hsrk
   ok_prepHop2DHStateE2EE_tight {_} hepFit hep144 {_} hP :=
     ok_prepHop2DHStateE2EE_tight hctx.base hepFit hep144 hP
   ok_hop2BadAtE2EE {_} hepFit hep144 B_wire hWireFit {_} hP :=
     ok_hop2BadAtE2EE hctx.base hepFit hep144 B_wire hWireFit hP
 
-/-- Width headroom `Fits w (4096 * n + 512 * ℓ + 2 ^ 24)` from `RAMWidthOK w (2 * sessionRAMTimeMax …) n`. -/
 theorem hop2_wire4096_fit {ℓ w n qep q : ℕ} (hWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6)
     (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n) :
     Fits w (4096 * n + 512 * ℓ + 2 ^ 24) := by
@@ -209,11 +159,8 @@ theorem hop2_wire4096_fit {ℓ w n qep q : ℕ} (hWin : RAMWordWindow w) (hℓ :
 
 end SharedCertInstances
 
-/-! ## §2. `hop2PrgRedK` Parameter Constructor, `Hop2CoinRuntimeBounds`, & `PrgEq` Agreement -/
-
 section PrgInst
 
-/-- Compiled Word-RAM `SessCoinBaseRedParams` for `#28` (`hop2PrgRedK`, inline `.ptEq` via `BlobEq`). -/
 @[expose] noncomputable def hop2PrgRedK {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
     [SampleableType Pt] (ℓ w n : ℕ) (hWin : RAMWordWindow w)
     (C : Crypto) (K : MlKem) (idA idB : IdentityKey) (Dh : DHFun (BitVec 256) Pt)
@@ -223,15 +170,10 @@ section PrgInst
   mkHop2CoinParamsTight ℓ Pt C K Dh encPt encT decT lam w (pos_of_ramWordWindow hWin) n q
     ((v1SpkHaltedTier1 (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep q).hop2PrgRedK j)
 
-/-- Concrete `Hop2CoinRuntimeBounds` discharge for `(v1SpkHaltedTier1 …).hop2PrgRedK j` via
-`hop2CoinRuntimeBounds_of_sessOK`. -/
 noncomputable def hop2PrgRedK_runtimeBounds {ℓ w n qep q : ℕ} {Pt : Type} [BitCodec Pt]
-    [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    (hLaw : LawfulBitCodec Pt)
-    (hPt768 : ∀ p : Pt, (BitCodec.encode p).length ≤ 768)
-    (hWin : RAMWordWindow w)
-    (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
-    (hℓ : ℓ < 10 ^ 6)
+    [DecidableEq Pt] [Zero Pt] [SampleableType Pt] (hLaw : LawfulBitCodec Pt)
+    (hPt768 : ∀ p : Pt, (BitCodec.encode p).length ≤ 768) (hWin : RAMWordWindow w)
+    (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n) (hℓ : ℓ < 10 ^ 6)
     (C : Crypto) (K : MlKem) (idA idB : IdentityKey) (Dh : DHFun (BitVec 256) Pt)
     (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
     (lam : Pt) {j : ℕ} (hj : j < spkSwapHybridCount) :
@@ -244,8 +186,7 @@ noncomputable def hop2PrgRedK_runtimeBounds {ℓ w n qep q : ℕ} {Pt : Type} [B
   have hTag : hctx.ptEqTag? =
       ptEqTagCoin? (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
         (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) := by
-    funext g
-    rcases g with (⟨(((p | _) | o) | _) | _, _⟩ | _) <;> try rfl
+    funext g; rcases g with (⟨(((p | _) | o) | _) | _, _⟩ | _) <;> try rfl
     cases o <;> rfl
   have hM := hop2PrgModeCerts hLaw hWin hPt768 hCapFit C K Dh encPt encT decT lam
   have hdr := drSimFullCerts_inst hctx.base
@@ -257,51 +198,33 @@ noncomputable def hop2PrgRedK_runtimeBounds {ℓ w n qep q : ℕ} {Pt : Type} [B
         (qepClamp qep q) j := by
     dsimp only [v1SpkHaltedTier1]
     rw [mkSpkCostedRedsHalted_hop2PrgRedK_of_lt _ _ _ _ hj]
-    unfold spkHop2PrgProgHaltedTier1
-    simp only [hℓ, hj16, and_self, ↓reduceIte]
+    unfold spkHop2PrgProgHaltedTier1; simp only [hℓ, hj16, and_self, ↓reduceIte]
   rw [hR] at hOps0 ⊢
   have hbvFit : ∀ v : BitVec 256, ValFitsW w (aEnc ℓ Pt) BV256 v := fun v => by
     change Fits w (BitCodec.encode v).length
-    rw [encode_bv_length]
-    exact fits_of_lt64 hWin.1 256 (by decide)
+    rw [encode_bv_length]; exact fits_of_lt64 hWin.1 256 (by decide)
   exact hop2CoinRuntimeBounds_of_sessOK (ℓ := ℓ) (rIn := .prod BV256 (.prod BV256 BV256))
-    hLaw hPt768 hWin
-    (fun x => ⟨hbvFit x.1, hbvFit x.2.1, hbvFit x.2.2⟩)
-    (fun t ht => (valFitsW_smQT Pt hWin.1 hℓ hnFit t ht).1)
-    _ hOps0
-    (fun _ rem st => Hop2Reach ℓ w Pt q rem st)
-    (fun _ _ _ _ h => h.1)
+    hLaw hPt768 hWin (fun x => ⟨hbvFit x.1, hbvFit x.2.1, hbvFit x.2.2⟩)
+    (fun t ht => (valFitsW_smQT Pt hWin.1 hℓ hnFit t ht).1) _ hOps0
+    (fun _ rem st => Hop2Reach ℓ w Pt q rem st) (fun _ _ _ _ h => h.1)
     (fun x => by
-      have hi := ok_hop2InitBodyTrackC hctx idA idB q n j
-        (P := fun ρ => ρ.get .zero = x)
+      have hi := ok_hop2InitBodyTrackC hctx idA idB q n j (P := fun ρ => ρ.get .zero = x)
       dsimp only [Hop2LiftCtx.OK, Hop2LiftCtx.liftUqC] at hi
       have hEmb : ∀ {Γ t}
           (c : Comp (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) (coinOnlyIface ℓ Pt) Γ t),
           embedAtomicSmp hctx.base.I₀ c = c := embedAtomicSmp_empty_eq
-      rw [hEmb, hTag] at hi
-      exact hi)
+      rw [hEmb, hTag] at hi; exact hi)
     (fun x rem t hrem ht => by
       have hs := ok_hop2StepTrackC hctx hM hdr hrecv hℓ hj16 hrem h2qFit h2q144 hWire4096
         hqepFit hnFit t ht
         (P := fun ρ => Hop2Reach ℓ w Pt q (rem + 1) (ρ.get .zero) ∧
-          ρ.get (.succ .zero) = (e2eSessionCodec ℓ Pt).qenc t)
-        (fun _ h => h)
-      dsimp only [Hop2LiftCtx.OK, Hop2LiftCtx.liftUqC] at hs
-      rw [hTag] at hs
-      exact hs)
+          ρ.get (.succ .zero) = (e2eSessionCodec ℓ Pt).qenc t) (fun _ h => h)
+      dsimp only [Hop2LiftCtx.OK, Hop2LiftCtx.liftUqC] at hs; rw [hTag] at hs; exact hs)
     (fun x rem b _ => by
       have hf := ok_hop2Finish hctx q n
         (P := fun ρ => Hop2Reach ℓ w Pt q rem (ρ.get .zero) ∧ ρ.get (.succ .zero) = b)
-      dsimp only [Hop2LiftCtx.OK, Hop2LiftCtx.liftUqC] at hf
-      rw [hTag] at hf
-      exact hf)
+      dsimp only [Hop2LiftCtx.OK, Hop2LiftCtx.liftUqC] at hf; rw [hTag] at hf; exact hf)
 
 end PrgInst
-
-/-! ## §3. Concrete Regime A (`w = 64, n = 2 ^ 20, ℓ = 256`) & Regime B (`w = 192, n = 2 ^ 130, ℓ = 999999`) Witnesses -/
-
-section ConcreteRegimeWitnesses
-
-end ConcreteRegimeWitnesses
 
 end Computational.Proofs.WordRAM.Session.SpkHop2PrgInst

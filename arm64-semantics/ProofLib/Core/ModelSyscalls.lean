@@ -12,30 +12,34 @@ module
 public import ProofLib.Core.World
 public import ProofLib.Core.VaSlots
 public import ProofLib.Core.SyscallDefs
+public import ProofLib.Core.SyscallArch
 public import Iris.BI.DerivedLaws
 import ProofLib.Core.Model
+import ProofLib.Core.ModelSignalSyscallsCore
 
 /-!
 # Raw Linux AArch64 Syscall Step Soundness (`ProofLib.Core.ModelSyscalls`)
 
 - **Layer / Role**: Internal engine syscall model (`ProofLib:Proof`, imported **privately** by
   `ProofLib.Logic.Core` with zero `Iris` or `Model` leakage into public `ProofLib.Logic`).
-- **Purpose**: Proves `RawStepAt4` transition soundness against `Arm64.Step Arm64.Program.pureMem`,
-  `Arm64.Syscall.standard`, and `MachineRelProp` for signal-control syscalls (`SYS_rt_sigaction`,
-  `SYS_sigaltstack`, `SYS_rt_sigprocmask`, blocked `SYS_tkill`/`SYS_tgkill`), and provides shared
-  `rawStepAt4_of_*` constructors for deterministic instructions, deterministic `SVC #0` syscalls,
-  and relational `SVC #0` syscalls.
+- **Purpose**: Provides shared `rawStepAt4_of_*` constructors, the AArch64 `LinuxSyscallEnv` /
+  `rawStepAt4_of_linuxSyscallStep` bridge lifting architecture-neutral `LinuxSyscallStep` rules
+  into `RawStepAt4`, and `RawStepAt4` signal-control syscall wrappers (`SYS_rt_sigaction`,
+  `SYS_sigaltstack`, `SYS_rt_sigprocmask`, blocked `SYS_tkill`/`SYS_tgkill`) delegating to
+  `ProofLib.Core.ModelSignalSyscallsCore`.
 -/
 
 set_option autoImplicit false
 
 @[expose] public section
 
+local stepindex Nat
+
 namespace AtomSep
 
 open Arm64 Arm64.Process
 
-local infixr:65 " ⊙ " => Iris.CMRA.op
+local infixr:65 " ⊙ " => Iris.ORA.op
 
 /-- Single-instruction `pc -> pc + 4#64` raw relational transition contract over `WorldUR`,
     decoupling per-syscall (deterministic or non-deterministic) and per-atomic `MachineRelProp`
@@ -52,6 +56,24 @@ def RawStepAt4 (word : BitVec 32) (pc : BitVec 64)
             iprop(⌜s'.status = .Running ∧ s'.pc = nextPc⌝ ∗
                   StateInterp s' ∗
                   (⌜nextPc = pc + 4#64⌝ ∗ Q))
+
+/-- OOM-aware single-instruction `pc -> pc + 4#64` raw relational transition contract over
+    `WorldUR`, parameterized by `allowOom : Bool`: when `allowOom = true`, transitioning to
+    `s'.status = .OutOfMemory` is discharged immediately; otherwise `s'` must stay `.Running` at
+    `pc + 4#64` with `StateInterpOom allowOom s' ∗ Q`. -/
+def RawStepAt4Oom (word : BitVec 32) (pc : BitVec 64)
+    (P Q : Iris.UPred WorldUR) : Prop :=
+  pc.toNat % 4 = 0 ∧
+  ∃ inst : Instr, Arm64.decode word = some inst ∧
+    ∀ (allowOom : Bool) (s : State), s.status = .Running → s.pc = pc →
+      Program.pureMem.fetchMem s.mem s.pc = some inst →
+      ∀ s' : State, Step Program.pureMem s s' →
+        iprop(StateInterpOom allowOom s ∗ ownFrag (fragCodeAt pc (leBytes32 word)) ∗ P) ⊢
+          |==> (iprop(⌜allowOom = true ∧ s'.status = .OutOfMemory⌝) ∨
+            ∃ nextPc : BitVec 64,
+              iprop(⌜s'.status = .Running ∧ s'.pc = nextPc⌝ ∗
+                    StateInterpOom allowOom s' ∗
+                    (⌜nextPc = pc + 4#64⌝ ∗ Q)))
 
 /-- Prove `RawStepAt4` for a non-`SVC #0` instruction (`execInstPure`) from a pure
     `MachineFrag` / `MachineRelProp` frame-preserving update with access to both
@@ -149,8 +171,9 @@ theorem rawStepAt4_of_rel_svc_va_sig {pc : BitVec 64}
     RawStepAt4 0xd4000001#32 pc P Q := by
   refine ⟨halign, .system false 0#16, decode_svc0Word, fun s hrun hpc hfetch s' hmstep => ?_⟩
   have hsvc : evalSvcRel Syscall.standard s s' := (step_pureMem_svc_iff hrun hfetch).mp hmstep
-  rcases hsvc with ⟨sRaw, hsRaw, rfl⟩
-  have hsvc' : evalSvcRel Syscall.standard s (wrapSvcState s sRaw) := ⟨sRaw, hsRaw, rfl⟩
+  rcases hsvc with ⟨sRaw, sve', hsRaw, hvl, rfl⟩
+  have hsvc' : evalSvcRel Syscall.standard s { wrapSvcState s sRaw with sve := sve' } :=
+    ⟨sRaw, sve', hsRaw, hvl, rfl⟩
   have hdrop :
       iprop(StateInterp s ∗ ownFrag (fragCodeAt pc (leBytes32 0xd4000001#32)) ∗ P) ⊢
       iprop(StateInterp s ∗ ownFrag b) :=
@@ -163,13 +186,63 @@ theorem rawStepAt4_of_rel_svc_va_sig {pc : BitVec 64}
   refine hextract.trans ?_
   refine pure_sep_elim_l fun ⟨hva, hsig, hrel_b⟩ => ?_
   obtain ⟨hrun', hpc', b', hupd, hQ⟩ := hstep s hva hsig hrun hpc hrel_b sRaw hsRaw
-  refine (stateInterp_ownFrag_bupd_update hupd
+  refine (stateInterp_ownFrag_bupd_update (s' := { wrapSvcState s sRaw with sve := sve' })
+    (fun bf hrel => hupd bf hrel)
     (evalSvcRel_standard_userVaMapped hsvc')
     (evalSvcRel_standard_sigStateInv hsvc' hrun')).trans ?_
   apply Iris.BIUpdate.mono
   refine (Iris.BI.sep_mono .rfl hQ).trans ?_
   refine Iris.BI.exists_intro_trans (pc + 4#64) ?_
   exact pure_sep_intro_l ⟨hrun', hpc'⟩ (Iris.BI.sep_mono .rfl (pure_sep_intro_l rfl .rfl))
+
+/-- Prove `RawStepAt4Oom` for a relational `SVC #0` syscall over `Syscall.standard` with access to
+    both `UserVaMapped s.mem` and `SigStateInv s`, allowing either `.OutOfMemory` termination when
+    `allowOom = true` or a normal `.Running` post-fragment transition `b'` entailing `Q`. -/
+theorem rawStepAt4Oom_of_rel_svc_va_sig {pc : BitVec 64}
+    {P : Iris.UPred WorldUR} {b : MachineFrag} {Q : Iris.UPred WorldUR}
+    (halign : pc.toNat % 4 = 0)
+    (hP : P ⊢ ownFrag b)
+    (hstep : ∀ (allowOom : Bool) (s : State),
+      UserVaMapped s.mem → SigStateInv s → s.status = .Running → s.pc = pc →
+      MachineRelPropOom allowOom s b →
+      ∀ sRaw : State, Syscall.standard s sRaw →
+        let s' := wrapSvcState s sRaw
+        (allowOom = true ∧ s'.status = .OutOfMemory) ∨
+        (s'.status = .Running ∧ s'.pc = pc + 4#64 ∧
+          ∃ b' : MachineFrag,
+            (∀ bf, MachineRelPropOom allowOom s (b • bf) →
+              MachineRelPropOom allowOom s' (b' • bf)) ∧
+            (ownFrag b' ⊢ Q))) :
+    RawStepAt4Oom 0xd4000001#32 pc P Q := by
+  refine ⟨halign, .system false 0#16, decode_svc0Word,
+    fun allowOom s hrun hpc hfetch s' hmstep => ?_⟩
+  have hsvc : evalSvcRel Syscall.standard s s' := (step_pureMem_svc_iff hrun hfetch).mp hmstep
+  rcases hsvc with ⟨sRaw, sve', hsRaw, hvl, rfl⟩
+  have hsvc' : evalSvcRel Syscall.standard s { wrapSvcState s sRaw with sve := sve' } :=
+    ⟨sRaw, sve', hsRaw, hvl, rfl⟩
+  have hdrop :
+      iprop(StateInterpOom allowOom s ∗ ownFrag (fragCodeAt pc (leBytes32 0xd4000001#32)) ∗ P) ⊢
+      iprop(StateInterpOom allowOom s ∗ ownFrag b) :=
+    Iris.BI.sep_mono .rfl (Iris.BI.sep_elim_right.trans hP)
+  refine hdrop.trans ?_
+  have hextract :
+      iprop(StateInterpOom allowOom s ∗ ownFrag b) ⊢
+      iprop(⌜UserVaMapped s.mem ∧ SigStateInv s ∧ MachineRelPropOom allowOom s b⌝ ∗
+        (StateInterpOom allowOom s ∗ ownFrag b)) :=
+    assert_pure_l (stateInterpOom_ownFrag_rel_va_sig s b)
+  refine hextract.trans ?_
+  refine pure_sep_elim_l fun ⟨hva, hsig, hrel_b⟩ => ?_
+  rcases hstep allowOom s hva hsig hrun hpc hrel_b sRaw hsRaw with
+    ⟨hallow, hoom⟩ | ⟨hrun', hpc', b', hupd, hQ⟩
+  · exact (Iris.BI.pure_intro ⟨hallow, hoom⟩).trans (Iris.BI.or_intro_l.trans Iris.BIUpdate.intro)
+  · refine (stateInterpOom_ownFrag_bupd_update (s' := { wrapSvcState s sRaw with sve := sve' })
+      (fun bf hrel => hupd bf hrel)
+      (evalSvcRel_standard_userVaMapped hsvc')
+      (evalSvcRel_standard_sigStateInv hsvc' hrun')).trans ?_
+    apply Iris.BIUpdate.mono
+    refine (Iris.BI.sep_mono .rfl hQ).trans ?_
+    refine (Iris.BI.exists_intro_trans (pc + 4#64) ?_).trans Iris.BI.or_intro_r
+    exact pure_sep_intro_l ⟨hrun', hpc'⟩ (Iris.BI.sep_mono .rfl (pure_sep_intro_l rfl .rfl))
 
 /-- Prove `RawStepAt4` for a relational `SVC #0` syscall over `Syscall.standard` with access to
     `UserVaMapped s.mem`. -/
@@ -400,8 +473,10 @@ theorem readReg32_x1 {s : State} {rb : MachineRegs} (h : MachineRegs.ofState s =
 theorem sp_of_fragRegs {s : State} {rb : MachineRegs} (h : MachineRegs.ofState s = rb) :
     s.sp = rb.sp := by rw [← h]; rfl
 
-private local instance : Std.Associative (α := MachineFrag) Iris.CMRA.op := ⟨fun _ _ _ => Iris.CMRA.assoc.symm⟩
-private local instance : Std.Commutative (α := MachineFrag) Iris.CMRA.op := ⟨fun _ _ => Iris.CMRA.comm⟩
+private local instance : Std.Associative (α := MachineFrag) Iris.ORA.op := ⟨fun _ _ _ => Iris.ORA.assoc.symm⟩
+private local instance : Std.Commutative (α := MachineFrag) Iris.ORA.op := ⟨fun _ _ => Iris.ORA.comm⟩
+private local instance : Std.Associative (α := LinuxMemFrag) Iris.ORA.op := ⟨fun _ _ _ => Iris.ORA.assoc.symm⟩
+private local instance : Std.Commutative (α := LinuxMemFrag) Iris.ORA.op := ⟨fun _ _ => Iris.ORA.comm⟩
 
 theorem rel_perm {s : State} {f1 f2 : MachineFrag} (h : f1 = f2)
     (hrel : MachineRelProp s f1) : MachineRelProp s f2 := h ▸ hrel
@@ -423,62 +498,269 @@ theorem upd_regs {s s' : State} {rb rb' : MachineRegs} {bf : MachineFrag}
     MachineRelProp s' (fragRegs rb' ⊙ bf) :=
   machineRelProp_update_regs hrb' hmem htpidr hbrk hphys hfs htrace hsa hsas hexcl hrel hsm hsp
 
-/-! ## 2. `SYS_rt_sigaction` (`134`) -/
+/-! ## 2. Architecture-Neutral Linux Syscall Bridge (`arm64SyscallEnv` & `rawStepAt4_of_linuxSyscallStep`) -/
 
-private theorem acts_of_fragSigActions {s : State} {acts : BitVec 32 → SigAction}
-    {bf : MachineFrag}
-    (hrel : MachineRelProp s (fragSigActions acts • bf)) :
-    s.sigActions = acts := by
-  have hr : MachineRelProp s (fragSigActions acts) := machineRelProp_mono hrel ⟨bf, rfl⟩
-  exact hr.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+/-- Linux AArch64 `LinuxSyscallEnv` connecting `arm64VaSlotConfig` and `Arm64.arm64Abi`. -/
+def arm64SyscallEnv : LinuxSyscallEnv where
+  cfg := arm64VaSlotConfig
+  abi := Arm64.arm64Abi
+  vaLimit_eq := by decide
+  untag_of_le := fun x hx => untaggedAddr_of_le_userVaLimit hx
+  statLen := 128
+  length_encodeStat := fun e => by
+    cases e <;> simp [Arm64.encodeLinuxStat, AsmCore.encodeGenericStat, leBytes64, leBytes32]
 
-private theorem machineRelProp_update_sigActions {s s' : State}
-    {acts acts' : BitVec 32 → SigAction} {bf : MachineFrag}
-    (hrel : MachineRelProp s (fragSigActions acts • bf))
-    (hsa : s'.sigActions = acts')
-    (hregs : MachineRegs.ofState s' = MachineRegs.ofState s)
-    (htp : s'.tpidrEl0 = s.tpidrEl0)
-    (hmem : s'.mem = s.mem)
-    (hbrks : s'.brkStart = s.brkStart)
-    (hbrke : s'.brk = s.brk)
-    (hphys : s'.physMemAvail = s.physMemAvail)
-    (hfs : s'.fs = s.fs)
-    (htrace : s'.trace = s.trace)
-    (hsas : s'.sigAltStack = s.sigAltStack)
+/-- Extract `AsmCore.SyscallArgs` from an AArch64 `MachineRegs` bank (`X0..X5`, `SP`). -/
+def arm64ArgsOfRegs (rb : MachineRegs) : AsmCore.SyscallArgs where
+  a0 := rb.x0
+  a1 := rb.x1
+  a2 := rb.x2
+  a3 := rb.x3
+  a4 := rb.x4
+  a5 := rb.x5
+  sp := rb.sp
+
+theorem arm64Args_eq_of_regs {s : State} {rb : MachineRegs}
+    (h : MachineRegs.ofState s = rb) :
+    Arm64.arm64Args s = arm64ArgsOfRegs rb := by
+  subst h
+  rfl
+
+/-- `wrapSvcState s sRaw = sRaw` whenever `KeepsFrozen s.mem sRaw.mem` and `tpidrEl0` is preserved. -/
+theorem wrapSvcState_eq_of_keepsFrozen {s sRaw : State}
+    (hf : KeepsFrozen s.mem sRaw.mem)
+    (htpidr : sRaw.tpidrEl0 = s.tpidrEl0) :
+    wrapSvcState s sRaw = sRaw :=
+  wrapSvcState_eq_of_preserves_frozen hf htpidr
+
+/-- Discharge the `Syscall.standard` dispatch premise for any deterministic `AsmCore.SyscallHandler`
+    wrapped by `Arm64.applySyscallResult`. -/
+theorem syscall_standard_det_dispatch {nr : BitVec 64} {h : AsmCore.SyscallHandler}
+    {hnd : State → State}
+    (hfind : Syscall.standardTable.find? (·.1 == nr) = some (nr, SvcRel.ofFn hnd))
+    (heq : ∀ s : State, hnd s = Arm64.applySyscallResult s (h Arm64.arm64Abi (Arm64.arm64Args s) s.mem s.os)) :
+    ∀ s s' : State, s.readReg64 .x8 = nr →
+      Syscall.standard s s' →
+      AsmCore.SyscallHandlerRel.ofFn h Arm64.arm64Abi (Arm64.arm64Args s) s.mem s.os
+        (fun r => s' = Arm64.applySyscallResult s r) := fun s s' hx8 hs' => by
+  rw [syscall_standard_of_det_fn hx8 hfind hs', heq s]
+  rfl
+
+/-- Frame an unused `LinuxMemFrag` on the left of a `LinuxSyscallStep`. -/
+theorem linuxSyscallStep_frame_left
+    {env : LinuxSyscallEnv} {h : AsmCore.SyscallHandlerRel} {args : AsmCore.SyscallArgs}
+    {fFrame fPre : LinuxMemFrag} {onExit : ProcessOutcome → Prop}
+    {onOom : Memory → LinuxOsState → Prop} {post : BitVec 64 → LinuxMemFrag → Prop}
+    (hs : LinuxSyscallStep env h args fPre onExit onOom post) :
+    LinuxSyscallStep env h args (fFrame • fPre) onExit onOom
+      (fun ret f => ∃ fPost, f = fFrame • fPost ∧ post ret fPost) := by
+  intro m os hva hsig hrel
+  have hrelPre : LinuxMemRel env.cfg m os fPre :=
+    linuxMemRel_mono_left (by rwa [Iris.ORA.comm] at hrel)
+  obtain ⟨htot, hsafety⟩ := hs m os hva hsig hrelPre
+  refine ⟨htot, fun P hP => ?_⟩
+  obtain ⟨r, hPr, hf, hout⟩ := hsafety P hP
+  refine ⟨r, hPr, hf, ?_⟩
+  rcases hout with hExit | hOom | ⟨hrun, hwr, hadv, hva', hsig', fPost, hupd, hpost⟩
+  · exact Or.inl hExit
+  · exact Or.inr (Or.inl hOom)
+  · refine Or.inr (Or.inr ⟨hrun, hwr, hadv, hva', hsig', fFrame • fPost, fun frame hfr => ?_,
+      fPost, rfl, hpost⟩)
+    have hfr' : LinuxMemRel env.cfg m os (fPre • (fFrame • frame)) := by
+      have heq : (fFrame • fPre) • frame = fPre • (fFrame • frame) := by ac_rfl
+      exact heq ▸ hfr
+    have hpost' := hupd (fFrame • frame) hfr'
+    have heq' : fPost • (fFrame • frame) = (fFrame • fPost) • frame := by ac_rfl
+    exact heq' ▸ hpost'
+
+/-- Lift an architecture-neutral normal-returning `LinuxSyscallStep` over `arm64SyscallEnv` into
+    an AArch64 `RawStepAt4` over `Syscall.standard`. -/
+theorem rawStepAt4_of_linuxSyscallStep
+    {nr : BitVec 64} {h : AsmCore.SyscallHandlerRel}
+    {pc : BitVec 64} {rb : MachineRegs} {fPre : LinuxMemFrag}
+    {postCore : BitVec 64 → LinuxMemFrag → Prop}
+    {Q : Iris.UPred WorldUR}
+    (halign : pc.toNat % 4 = 0)
+    (hnr : rb.x8 = nr)
+    (hdisp : ∀ s s' : State, s.readReg64 .x8 = nr →
+      Syscall.standard s s' →
+      h Arm64.arm64Abi (Arm64.arm64Args s) s.mem s.os (fun r => s' = Arm64.applySyscallResult s r))
+    (hstep : LinuxSyscallStep arm64SyscallEnv h (arm64ArgsOfRegs rb) fPre
+      (fun _ => False) (fun _ _ => False) postCore)
+    (hpost : ∀ ret fPost, postCore ret fPost →
+      ownFrag (fragRegs { rb with x0 := ret } • ofLinux fPost) ⊢ Q) :
+    RawStepAt4 0xd4000001#32 pc (ownFrag (fragRegs rb • ofLinux fPre)) Q := by
+  refine rawStepAt4_of_rel_svc_va_sig halign .rfl
+    fun s hva hsig hrun hpc hrel_b sRaw hsRaw => ?_
+  have hrb : MachineRegs.ofState s = rb := regs_of_fragRegs hrel_b
+  have hlin : LinuxMemRel arm64VaSlotConfig s.mem s.os fPre := by
+    have h1 := (machineRelProp_iff_linux s (fragRegs rb • ofLinux fPre)).mp hrel_b
+    have h2 := h1.2.2.2
+    simp only [toLinux_op, toLinux_fragRegs, toLinux_ofLinux, LinuxMemFrag.empty_op] at h2
+    exact h2
+  have hh := hdisp s sRaw (readReg64_x8 hrb ▸ hnr) hsRaw
+  rw [arm64Args_eq_of_regs hrb] at hh
+  obtain ⟨_, hsafety⟩ := hstep s.mem s.os hva ((sigStateInv_iff_core s).mp hsig) hlin
+  obtain ⟨r, hsRaw_eq, hf, hout⟩ := hsafety _ hh
+  rcases hout with ⟨_, _, hFalse⟩ | ⟨_, hFalse⟩ |
+      ⟨hrun_r, hwr_r, hadv_r, _hva', _hsig', fPost, hupd, hpost_r⟩
+  · exact False.elim hFalse
+  · exact False.elim hFalse
+  · have hwrap : wrapSvcState s sRaw = sRaw :=
+      wrapSvcState_eq_of_keepsFrozen (by rw [hsRaw_eq]; exact hf) (by rw [hsRaw_eq])
+    dsimp only
+    rw [hwrap]
+    have hrun' : sRaw.status = .Running := by
+      rw [hsRaw_eq]; dsimp only [Arm64.applySyscallResult]; rw [hrun_r]; exact hrun
+    have hpc' : sRaw.pc = pc + 4#64 := by
+      rw [hsRaw_eq]; dsimp only [Arm64.applySyscallResult]; rw [hadv_r, hpc]; rfl
+    have hregs' : MachineRegs.ofState sRaw = { rb with x0 := r.ret } := by
+      have h1 : MachineRegs.ofState sRaw = MachineRegs.ofState (s.writeReg64 Reg.x0 r.ret) := by
+        rw [hsRaw_eq]
+        dsimp only [Arm64.applySyscallResult]
+        rw [hwr_r]
+        rfl
+      rw [h1, MachineRegs.ofState_writeReg64, hrb]
+      rfl
+    refine ⟨hrun', hpc', fragRegs { rb with x0 := r.ret } • ofLinux fPost,
+      machineRelProp_upd_linux hregs' (by rw [hsRaw_eq]) (by rw [hsRaw_eq])
+        (by rw [hsRaw_eq]; exact hupd),
+      hpost r.ret fPost hpost_r⟩
+
+/-- Convenience variant of `rawStepAt4_of_linuxSyscallStep` accepting an arbitrary precondition `P`
+    entailing `ownFrag (fragRegs rb • ofLinux fPre)`. -/
+theorem rawStepAt4_of_linuxSyscallStep_eq
+    {nr : BitVec 64} {h : AsmCore.SyscallHandlerRel}
+    {pc : BitVec 64} {rb : MachineRegs} {fPre : LinuxMemFrag}
+    {postCore : BitVec 64 → LinuxMemFrag → Prop}
+    {P Q : Iris.UPred WorldUR}
+    (halign : pc.toNat % 4 = 0)
+    (hP : P ⊢ ownFrag (fragRegs rb • ofLinux fPre))
+    (hnr : rb.x8 = nr)
+    (hdisp : ∀ s s' : State, s.readReg64 .x8 = nr →
+      Syscall.standard s s' →
+      h Arm64.arm64Abi (Arm64.arm64Args s) s.mem s.os (fun r => s' = Arm64.applySyscallResult s r))
+    (hstep : LinuxSyscallStep arm64SyscallEnv h (arm64ArgsOfRegs rb) fPre
+      (fun _ => False) (fun _ _ => False) postCore)
+    (hpost : ∀ ret fPost, postCore ret fPost →
+      ownFrag (fragRegs { rb with x0 := ret } • ofLinux fPost) ⊢ Q) :
+    RawStepAt4 0xd4000001#32 pc P Q := by
+  have hbase := rawStepAt4_of_linuxSyscallStep halign hnr hdisp hstep hpost
+  rcases hbase with ⟨hal, inst, hdec, htr⟩
+  refine ⟨hal, inst, hdec, fun s hrun hpc hfetch s' hmstep => ?_⟩
+  exact (Iris.BI.sep_mono .rfl (Iris.BI.sep_mono .rfl hP)).trans
+    (htr s hrun hpc hfetch s' hmstep)
+
+theorem ofLinux_fragOomAllowed :
+    ofLinux LinuxMemFrag.fragOomAllowed = fragOomAllowed := rfl
+
+/-- Lift an architecture-neutral `LinuxMemRelOom arm64VaSlotConfig allowOom` frame-preserving
+    update to `MachineRelPropOom allowOom`. -/
+theorem machineRelPropOom_upd_linux {allowOom : Bool} {s s' : State} {rb rb' : MachineRegs}
+    {fPre fPost : LinuxMemFrag}
+    (hregs' : MachineRegs.ofState s' = rb')
+    (htpidr : s'.tpidrEl0 = s.tpidrEl0)
     (hexcl : s'.exclFails = s.exclFails)
-    (hsm : s'.sigMask = s.sigMask := by rfl)
-    (hsp : s'.sigPending = s.sigPending := by rfl) :
-    MachineRelProp s' (fragSigActions acts' • bf) := by
-  rcases hrel with ⟨hr_regs, hr_tpidr, hr_data, hr_code, hr_anon, hr_brk, hr_phys,
-                    hr_fds, hr_fdc, hr_stdin, hr_stdout, hr_stderr, hr_fs,
-                    hr_vas, hr_sa, hr_sas, hr_excl, hr_sm, hr_sp⟩
-  obtain ⟨hframe_none, _⟩ := exclOptRel_op_some_frame_none hr_sa
-  refine ⟨by
-            show ExclOptRel (fun rb => MachineRegs.ofState s' = rb)
-              ((fragSigActions acts').regs ⊙ bf.regs)
-            rw [hregs]; exact hr_regs,
-          htp ▸ hr_tpidr,
-          hmem ▸ hr_data, hmem ▸ hr_code, hmem ▸ hr_anon,
-          by
-            show ExclOptRel (fun p : BitVec 64 × BitVec 64 => s'.brkStart = p.1 ∧ s'.brk = p.2)
-              ((fragSigActions acts').brk ⊙ bf.brk)
-            rw [hbrks, hbrke]; exact hr_brk,
-          hphys ▸ hr_phys,
-          hfs ▸ hr_fds, hfs ▸ hr_fdc,
-          hfs ▸ hr_stdin,
-          htrace ▸ hr_stdout,
-          htrace ▸ hr_stderr,
-          hfs ▸ hr_fs,
-          hmem ▸ hr_vas,
-          by
-            show ExclOptRel (fun v => s'.sigActions = v)
-              ((fragSigActions acts').os.sigActions ⊙ bf.os.sigActions)
-            rw [hframe_none]
-            exact hsa,
-          hsas ▸ hr_sas,
-          hexcl ▸ hr_excl,
-          hsm ▸ hr_sm,
-          hsp ▸ hr_sp⟩
+    (hupd : ∀ lbf : LinuxMemFrag,
+      LinuxMemRelOom arm64VaSlotConfig allowOom s.mem s.os (fPre • lbf) →
+      LinuxMemRelOom arm64VaSlotConfig allowOom s'.mem s'.os (fPost • lbf)) :
+    ∀ bf : MachineFrag,
+      MachineRelPropOom allowOom s ((fragRegs rb • ofLinux fPre) • bf) →
+      MachineRelPropOom allowOom s' ((fragRegs rb' • ofLinux fPost) • bf) :=
+  machineRelPropOomCore_upd_linux arm64LinuxCpuView hregs' htpidr hexcl hupd
+
+/-- Lift an architecture-neutral OOM-aware `LinuxSyscallStepOom` over `arm64SyscallEnv` into
+    an AArch64 `RawStepAt4Oom` over `Syscall.standard`. -/
+theorem rawStepAt4Oom_of_linuxSyscallStepOom
+    {nr : BitVec 64} {h : AsmCore.SyscallHandlerRel}
+    {pc : BitVec 64} {rb : MachineRegs} {fPre : LinuxMemFrag}
+    {postCore : BitVec 64 → LinuxMemFrag → Prop}
+    {Q : Iris.UPred WorldUR}
+    (halign : pc.toNat % 4 = 0)
+    (hnr : rb.x8 = nr)
+    (hdisp : ∀ s s' : State, s.readReg64 .x8 = nr →
+      Syscall.standard s s' →
+      h Arm64.arm64Abi (Arm64.arm64Args s) s.mem s.os (fun r => s' = Arm64.applySyscallResult s r))
+    (hstep : ∀ allowOom : Bool,
+      LinuxSyscallStepOom arm64SyscallEnv allowOom h (arm64ArgsOfRegs rb) fPre
+        (fun _ => False) (fun _ _ => False) postCore)
+    (hpost : ∀ ret fPost, postCore ret fPost →
+      ownFrag (fragRegs { rb with x0 := ret } • ofLinux fPost) ⊢ Q) :
+    RawStepAt4Oom 0xd4000001#32 pc (ownFrag (fragRegs rb • ofLinux fPre)) Q := by
+  refine rawStepAt4Oom_of_rel_svc_va_sig halign .rfl
+    fun allowOom s hva hsig hrun hpc hrel_b sRaw hsRaw => ?_
+  have hrb : MachineRegs.ofState s = rb := by
+    have h1 := (machineRelPropOomCore_iff_linux arm64LinuxCpuView allowOom s
+      (fragRegs rb • ofLinux fPre)).mp hrel_b
+    exact h1.1
+  have hlin : LinuxMemRelOom arm64VaSlotConfig allowOom s.mem s.os fPre := by
+    have h1 := (machineRelPropOomCore_iff_linux arm64LinuxCpuView allowOom s
+      (fragRegs rb • ofLinux fPre)).mp hrel_b
+    have h2 := h1.2.2.2
+    simp only [toLinuxCore_op, toLinuxCore_ofLinuxCore] at h2
+    have hfr : toLinuxCore (fragRegs rb) = {} := rfl
+    rw [hfr, LinuxMemFrag.empty_op] at h2
+    exact h2
+  have hh := hdisp s sRaw (readReg64_x8 hrb ▸ hnr) hsRaw
+  rw [arm64Args_eq_of_regs hrb] at hh
+  obtain ⟨_, hsafety⟩ := hstep allowOom s.mem s.os hva ((sigStateInv_iff_core s).mp hsig) hlin
+  obtain ⟨r, hsRaw_eq, hf, hout⟩ := hsafety _ hh
+  rcases hout with ⟨_, _, hFalse⟩ | ⟨hoom_r, hallow | hFalse⟩ |
+      ⟨hrun_r, hwr_r, hadv_r, _hva', _hsig', fPost, hupd, hpost_r⟩
+  · exact False.elim hFalse
+  · refine Or.inl ⟨hallow, ?_⟩
+    dsimp only [wrapSvcState]
+    rw [hsRaw_eq]
+    dsimp only [Arm64.applySyscallResult]
+    rw [hoom_r]
+  · exact False.elim hFalse
+  · refine Or.inr ?_
+    have hwrap : wrapSvcState s sRaw = sRaw :=
+      wrapSvcState_eq_of_keepsFrozen (by rw [hsRaw_eq]; exact hf) (by rw [hsRaw_eq])
+    rw [hwrap]
+    have hrun' : sRaw.status = .Running := by
+      rw [hsRaw_eq]; dsimp only [Arm64.applySyscallResult]; rw [hrun_r]; exact hrun
+    have hpc' : sRaw.pc = pc + 4#64 := by
+      rw [hsRaw_eq]; dsimp only [Arm64.applySyscallResult]; rw [hadv_r, hpc]; rfl
+    have hregs' : MachineRegs.ofState sRaw = { rb with x0 := r.ret } := by
+      have h1 : MachineRegs.ofState sRaw = MachineRegs.ofState (s.writeReg64 Reg.x0 r.ret) := by
+        rw [hsRaw_eq]
+        dsimp only [Arm64.applySyscallResult]
+        rw [hwr_r]
+        rfl
+      rw [h1, MachineRegs.ofState_writeReg64, hrb]
+      rfl
+    refine ⟨hrun', hpc', fragRegs { rb with x0 := r.ret } • ofLinux fPost,
+      machineRelPropOom_upd_linux hregs' (by rw [hsRaw_eq]) (by rw [hsRaw_eq])
+        (by rw [hsRaw_eq]; exact hupd),
+      hpost r.ret fPost hpost_r⟩
+
+/-- Convenience variant of `rawStepAt4Oom_of_linuxSyscallStepOom` accepting an arbitrary precondition
+    `P` entailing `ownFrag (fragRegs rb • ofLinux fPre)`. -/
+theorem rawStepAt4Oom_of_linuxSyscallStepOom_eq
+    {nr : BitVec 64} {h : AsmCore.SyscallHandlerRel}
+    {pc : BitVec 64} {rb : MachineRegs} {fPre : LinuxMemFrag}
+    {postCore : BitVec 64 → LinuxMemFrag → Prop}
+    {P Q : Iris.UPred WorldUR}
+    (halign : pc.toNat % 4 = 0)
+    (hP : P ⊢ ownFrag (fragRegs rb • ofLinux fPre))
+    (hnr : rb.x8 = nr)
+    (hdisp : ∀ s s' : State, s.readReg64 .x8 = nr →
+      Syscall.standard s s' →
+      h Arm64.arm64Abi (Arm64.arm64Args s) s.mem s.os (fun r => s' = Arm64.applySyscallResult s r))
+    (hstep : ∀ allowOom : Bool,
+      LinuxSyscallStepOom arm64SyscallEnv allowOom h (arm64ArgsOfRegs rb) fPre
+        (fun _ => False) (fun _ _ => False) postCore)
+    (hpost : ∀ ret fPost, postCore ret fPost →
+      ownFrag (fragRegs { rb with x0 := ret } • ofLinux fPost) ⊢ Q) :
+    RawStepAt4Oom 0xd4000001#32 pc P Q := by
+  have hbase := rawStepAt4Oom_of_linuxSyscallStepOom halign hnr hdisp hstep hpost
+  rcases hbase with ⟨hal, inst, hdec, htr⟩
+  refine ⟨hal, inst, hdec, fun allowOom s hrun hpc hfetch s' hmstep => ?_⟩
+  exact (Iris.BI.sep_mono .rfl (Iris.BI.sep_mono .rfl hP)).trans
+    (htr allowOom s hrun hpc hfetch s' hmstep)
+
+/-! ## 3. `SYS_rt_sigaction` (`134`) -/
 
 /-- `SYS_rt_sigaction` (`134`) query with `act = 0` and `oldact = 0` (`sigsetsize = 8`). -/
 theorem step_sys_rt_sigaction_query_null_raw {pc : BitVec 64} {rb : MachineRegs}
@@ -492,43 +774,18 @@ theorem step_sys_rt_sigaction_query_null_raw {pc : BitVec 64} {rb : MachineRegs}
     RawStepAt4 0xd4000001#32 pc
       (ownFrag (fragRegs rb))
       (ownFrag (fragRegs { rb with x0 := 0#64 })) := by
-  refine rawStepAt4_of_det_svc halign .rfl fun s hrun hpc hrel_b => ?_
-  have hrb : MachineRegs.ofState s = rb := hrel_b.1
-  let sOut := (s.writeReg64 Reg.x0 0#64).advancePC
-  have hdet : ∀ sRaw, Syscall.standard s sRaw → sRaw = sOut := fun sRaw hsRaw => by
-    rw [syscall_standard_of_det_fn (readReg64_x8 hrb ▸ hnr) rfl hsRaw]
-    unfold execRtSigaction
-    rw [readReg32_x0 hrb, readReg64_x1 hrb, readReg64_x2 hrb, readReg64_x3 hrb, hact, hold, hsz]
-    dsimp only
-    have hnle : ¬ ((rb.x0.truncate 32).toNat > 64) := by omega
-    simp only [bne_self_eq_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte, hsig_pos,
-      hnle, decide_false, Bool.or_false, beq_self_eq_true, sOut]
-  refine ⟨sOut, hdet, wrapSvcState_nomem rfl rfl,
-    hrun, by simp [sOut, CpuState.advancePC, CpuState.writeReg64, hpc],
-    fragRegs { rb with x0 := 0#64 }, fun bf hrel => ?_, .rfl⟩
-  exact upd_regs hrel
-    (by dsimp only [sOut]; rw [MachineRegs.ofState_advancePC, MachineRegs.ofState_writeReg64, hrb]; rfl)
-    rfl rfl ⟨rfl, rfl⟩ rfl rfl rfl rfl rfl rfl
+  refine rawStepAt4_of_linuxSyscallStep_eq (fPre := {}) halign
+    (by simp only [ofLinux_unit, ownFrag_op, ownFrag_unit]; exact Iris.BI.sep_emp.mpr)
+    hnr (syscall_standard_det_dispatch rfl fun _ => rfl)
+    (linuxStep_rt_sigaction_query_null hsig_pos hsig_le hact hold hsz)
+    (fun ret fPost ⟨hret, hf⟩ => by
+      subst hret; subst hf
+      simp only [ofLinux_unit, ownFrag_op, ownFrag_unit]
+      exact Iris.BI.sep_emp.mp)
 
-private theorem state_setSigPending_self (s : State) : s.setSigPending s.sigPending = s := by
-  cases s; rfl
-
-private theorem rtSigaction_s1_eq (s : State) (signum : BitVec 32) (actAddr : BitVec 64)
-    (sa : SigAction) (actBs : List (BitVec 8))
-    (hr0 : s.mem.read64 actAddr = word64OfBytesLE actBs 0) :
-    (if (signum == LINUX_SIGABRT && s.mem.read64 actAddr == SIG_IGN) = true then
-      (s.setSigAction signum sa).setSigPending ((s.setSigAction signum sa).sigPending &&& ~~~SIGABRT_MASK)
-     else s.setSigAction signum sa) =
-    (s.setSigPending (evalRtSigactionPending signum s.sigPending actBs)).setSigAction signum sa := by
-  unfold evalRtSigactionPending
-  rw [hr0]
-  split
-  · rfl
-  · rw [state_setSigPending_self]
-
-/-- `SYS_rt_sigaction` (`134`) update with readable 32-byte `act` (`act ≠ 0`) and `oldact = 0`
-    when `SIGABRT` is not being set to `SIG_IGN` (preserving `s.sigPending` without requiring
-    `sigPendingOwn`). -/
+/-- `SYS_rt_sigaction` (`134`) with non-null `act` (`rb.x1 ≠ 0`), null `oldact` (`rb.x2 = 0`), and
+    `sigsetsize = 8`: installs `evalRtSigactionUpdate actBs` in `fragSigActions` and returns `0`.
+    Does not require `fragSigPending` when `signum ≠ SIGABRT` or `handler ≠ SIG_IGN`. -/
 theorem step_sys_rt_sigaction_set_null_raw {pc : BitVec 64} {rb : MachineRegs}
     {acts : BitVec 32 → SigAction} {dq : Iris.DFrac} {actBs : List (BitVec 8)}
     (halign : pc.toNat % 4 = 0)
@@ -547,85 +804,18 @@ theorem step_sys_rt_sigaction_set_null_raw {pc : BitVec 64} {rb : MachineRegs}
             ownFrag (fragSigActions
               (updateSigActions acts (rb.x0.truncate 32) (evalRtSigactionUpdate actBs))) ∗
             ownFrag (fragPtsTo rb.x1 dq actBs)) := by
-  refine rawStepAt4_of_det_svc_va_sig (b := fragRegs rb ⊙ fragSigActions acts ⊙ fragPtsTo rb.x1 dq actBs)
-    halign (by simp only [ownFrag_op]; exact .rfl) fun s _ hsig hrun hpc hrel_b => ?_
-  have hrb := regs_of_fragRegs
-    (bf := fragSigActions acts ⊙ fragPtsTo rb.x1 dq actBs) hrel_b
-  have hacts := acts_of_fragSigActions
-    (bf := fragRegs rb ⊙ fragPtsTo rb.x1 dq actBs)
-    (rel_perm (by ac_rfl) hrel_b)
-  obtain ⟨_, hcanRead, _, hr8⟩ :=
-    canRead_and_readBytes_of_fragPtsTo
-      (bf := fragRegs rb ⊙ fragSigActions acts) (rel_perm (by ac_rfl) hrel_b)
-  obtain ⟨hlen32, hsig_pos, hsig_le, hne_kill, hne_stop, hdisp⟩ := hvalid
-  have hallR : s.mem.allPerm (·.r) rb.x1 32 = true := by
-    rw [hlen32] at hcanRead; exact (Bool.and_eq_true _ _).mp hcanRead |>.1
-  have hcr32 : s.mem.canRead rb.x1 32 = true := by rwa [← hlen32]
-  have hr0 : s.mem.read64 rb.x1 = word64OfBytesLE actBs 0 := by
-    simpa using mem_read64_at_local s.mem rb.x1 actBs hr8 (off := 0) (by omega)
-  have hr8_8 : s.mem.read64 (rb.x1 + 8#64) = word64OfBytesLE actBs 8 := by
-    simpa using mem_read64_at_local s.mem rb.x1 actBs hr8 (off := 8) (by omega)
-  have hr16 : s.mem.read64 (rb.x1 + 16#64) = word64OfBytesLE actBs 16 := by
-    simpa using mem_read64_at_local s.mem rb.x1 actBs hr8 (off := 16) (by omega)
-  have hr24 : s.mem.read64 (rb.x1 + 24#64) = word64OfBytesLE actBs 24 := by
-    simpa using mem_read64_at_local s.mem rb.x1 actBs hr8 (off := 24) (by omega)
-  let acts' := updateSigActions acts (rb.x0.truncate 32) (evalRtSigactionUpdate actBs)
-  let s1 := s.setSigAction (rb.x0.truncate 32)
-    { handler  := s.mem.read64 rb.x1
-      flags    := s.mem.read64 (rb.x1 + 8#64) &&& UAPI_SA_FLAGS
-      restorer := s.mem.read64 (rb.x1 + 16#64)
-      mask     := s.mem.read64 (rb.x1 + 24#64) &&& ~~~SIG_UNBLOCKABLE_MASK }
-  have hs1_sa : s1.sigActions = acts' := by
-    dsimp only [s1, acts', CpuState.sigActions, CpuState.setSigAction, updateSigActions, evalRtSigactionUpdate]
-    dsimp only [CpuState.sigActions] at hacts
-    rw [hr0, hr8_8, hr16, hr24, hacts]; rfl
-  have hs0_self : s.setSigPending (evalRtSigactionPending (rb.x0.truncate 32) s.sigPending actBs) = s := by
-    rw [evalRtSigactionPending_eq_of_no_abrt_ign hsig_pos hsig_le hsig.2 hnoflush]
-    exact state_setSigPending_self s
-  let sOut := (s1.writeReg64 Reg.x0 0#64).advancePC
-  have hdet : ∀ sRaw, Syscall.standard s sRaw → sRaw = sOut := fun sRaw hsRaw => by
-    rw [syscall_standard_of_det_fn (readReg64_x8 hrb ▸ hnr) rfl hsRaw]
-    unfold execRtSigaction
-    rw [readReg32_x0 hrb, readReg64_x1 hrb, readReg64_x2 hrb, readReg64_x3 hrb, hold, hsz]
-    dsimp only
-    have hnle : ¬ ((rb.x0.truncate 32).toNat > 64) := by omega
-    have hact_beq : (rb.x1 == 0#64) = false := beq_eq_false_iff_ne.mpr hact_ne
-    have hact_bne : (rb.x1 != 0#64) = true := bne_iff_ne.mpr hact_ne
-    have hkill_f : (rb.x0.truncate 32 == LINUX_SIGKILL) = false := beq_eq_false_iff_ne.mpr hne_kill
-    have hstop_f : (rb.x0.truncate 32 == LINUX_SIGSTOP) = false := beq_eq_false_iff_ne.mpr hne_stop
-    have hguard_f :
-        (rb.x1 != 0#64 && s.mem.read64 rb.x1 != SIG_DFL && s.mem.read64 rb.x1 != SIG_IGN &&
-          rb.x0.truncate 32 != LINUX_SIGSEGV && rb.x0.truncate 32 != LINUX_SIGBUS) = false := by
-      rw [hr0]
-      rcases hdisp with hh | hh | hh | hh <;> simp [hh]
-    rw [hguard_f]
-    simp only [bne_self_eq_false, Bool.false_eq_true, ↓reduceIte, hact_bne, hact_nowrap,
-      decide_true, Bool.not_true, hallR, Bool.or_false, Bool.and_false, hcr32, hsig_pos, hnle,
-      decide_false, hkill_f, hstop_f, hact_beq, beq_self_eq_true]
-    rw [rtSigaction_s1_eq s (rb.x0.truncate 32) rb.x1 _ actBs hr0, hs0_self]
-  refine ⟨sOut, hdet, wrapSvcState_nomem rfl rfl,
-    hrun, by simp [sOut, s1, CpuState.setSigAction, CpuState.advancePC, CpuState.writeReg64, hpc],
-    fragRegs { rb with x0 := 0#64 } ⊙ fragSigActions acts' ⊙ fragPtsTo rb.x1 dq actBs,
-    fun bf hrel => ?_, by simp only [ownFrag_op]; exact .rfl⟩
-  have hrel' : MachineRelProp s
-      (fragSigActions acts ⊙ fragRegs rb ⊙ fragPtsTo rb.x1 dq actBs ⊙ bf) :=
-    rel_perm (by ac_rfl) hrel
-  have hs1 := machineRelProp_update_sigActions (s' := s1) (acts' := acts')
-    hrel' hs1_sa rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
-  have hs1' : MachineRelProp s1
-      (fragRegs rb ⊙ fragSigActions acts' ⊙ fragPtsTo rb.x1 dq actBs ⊙ bf) :=
-    rel_perm (by ac_rfl) hs1
-  rw [show (fragRegs { rb with x0 := 0#64 } ⊙ fragSigActions acts' ⊙ fragPtsTo rb.x1 dq actBs) ⊙ bf =
-      fragRegs { rb with x0 := 0#64 } ⊙ fragSigActions acts' ⊙ fragPtsTo rb.x1 dq actBs ⊙ bf by ac_rfl]
-  exact upd_regs hs1'
-    (by
-      rw [MachineRegs.ofState_advancePC, MachineRegs.ofState_writeReg64]
-      change { MachineRegs.ofState s with x0 := 0#64 } = _
-      rw [hrb])
-    rfl rfl ⟨rfl, rfl⟩ rfl rfl rfl rfl rfl rfl
+  have _ := hact_nowrap
+  refine rawStepAt4_of_linuxSyscallStep_eq halign
+    (by simp only [ofLinux_op, ofLinux_fragSigActions, ofLinux_fragPtsTo, ownFrag_op]; exact .rfl)
+    hnr (syscall_standard_det_dispatch rfl fun _ => rfl)
+    (linuxStep_rt_sigaction_set_null hact_ne hvalid hold hsz hnoflush)
+    (by rintro ret fPost ⟨rfl, rfl⟩
+        simp only [ofLinux_op, ofLinux_fragSigActions, ofLinux_fragPtsTo, ownFrag_op]
+        exact .rfl)
 
-/-- `SYS_rt_sigaction` (`134`) update with readable 32-byte `act` (`act ≠ 0`) and writable 32-byte
-    `oldact` (`oldact ≠ 0`, `ptsToUninit`) when `SIGABRT` is not being set to `SIG_IGN`. -/
+/-- `SYS_rt_sigaction` (`134`) with non-null `act` (`rb.x1 ≠ 0`), non-null `oldact` (`rb.x2 ≠ 0`),
+    and `sigsetsize = 8`: installs `evalRtSigactionUpdate actBs` in `fragSigActions`, writes the
+    previous 32-byte `struct k_sigaction` into `oldact`, and returns `0`. -/
 theorem step_sys_rt_sigaction_set_old_raw {pc : BitVec 64} {rb : MachineRegs}
     {acts : BitVec 32 → SigAction} {dq : Iris.DFrac} {actBs : List (BitVec 8)}
     (halign : pc.toNat % 4 = 0)
@@ -646,115 +836,20 @@ theorem step_sys_rt_sigaction_set_old_raw {pc : BitVec 64} {rb : MachineRegs}
               (updateSigActions acts (rb.x0.truncate 32) (evalRtSigactionUpdate actBs))) ∗
             ownFrag (fragPtsTo rb.x1 dq actBs) ∗
             ownFrag (fragPtsTo rb.x2 (.own 1) (SigAction.toBytes (acts (rb.x0.truncate 32))))) := by
-  refine rawStepAt4_of_det_svc_va_sig
-    (b := fragRegs rb ⊙ fragSigActions acts ⊙ fragPtsTo rb.x1 dq actBs ⊙ fragPtsToUninit rb.x2 32)
-    halign (by simp only [ownFrag_op]; exact .rfl) fun s _ hsig hrun hpc hrel_b => ?_
-  have hrb := regs_of_fragRegs
-    (bf := fragSigActions acts ⊙ fragPtsTo rb.x1 dq actBs ⊙ fragPtsToUninit rb.x2 32) hrel_b
-  have hacts := acts_of_fragSigActions
-    (bf := fragRegs rb ⊙ fragPtsTo rb.x1 dq actBs ⊙ fragPtsToUninit rb.x2 32)
-    (rel_perm (by ac_rfl) hrel_b)
-  obtain ⟨_, hcanRead, _, hr8⟩ :=
-    canRead_and_readBytes_of_fragPtsTo
-      (bf := fragRegs rb ⊙ fragSigActions acts ⊙ fragPtsToUninit rb.x2 32)
-      (rel_perm (by ac_rfl) hrel_b)
-  obtain ⟨_, hcw32⟩ :=
-    canWrite_of_fragPtsToUninit
-      (bf := fragRegs rb ⊙ fragSigActions acts ⊙ fragPtsTo rb.x1 dq actBs)
-      (rel_perm (by ac_rfl) hrel_b)
-  obtain ⟨hlen32, hsig_pos, hsig_le, hne_kill, hne_stop, hdisp⟩ := hvalid
-  have hallR : s.mem.allPerm (·.r) rb.x1 32 = true := by
-    rw [hlen32] at hcanRead; exact (Bool.and_eq_true _ _).mp hcanRead |>.1
-  have hcr32 : s.mem.canRead rb.x1 32 = true := by rwa [← hlen32]
-  have hr0 : s.mem.read64 rb.x1 = word64OfBytesLE actBs 0 := by
-    simpa using mem_read64_at_local s.mem rb.x1 actBs hr8 (off := 0) (by omega)
-  have hr8_8 : s.mem.read64 (rb.x1 + 8#64) = word64OfBytesLE actBs 8 := by
-    simpa using mem_read64_at_local s.mem rb.x1 actBs hr8 (off := 8) (by omega)
-  have hr16 : s.mem.read64 (rb.x1 + 16#64) = word64OfBytesLE actBs 16 := by
-    simpa using mem_read64_at_local s.mem rb.x1 actBs hr8 (off := 16) (by omega)
-  have hr24 : s.mem.read64 (rb.x1 + 24#64) = word64OfBytesLE actBs 24 := by
-    simpa using mem_read64_at_local s.mem rb.x1 actBs hr8 (off := 24) (by omega)
-  let oldSa := acts (rb.x0.truncate 32)
-  have holdSa : s.getSigAction (rb.x0.truncate 32) = oldSa := by
-    dsimp only [oldSa, CpuState.getSigAction]
-    dsimp only [CpuState.sigActions] at hacts
-    rw [hacts]
-  let acts' := updateSigActions acts (rb.x0.truncate 32) (evalRtSigactionUpdate actBs)
-  let s1 := s.setSigAction (rb.x0.truncate 32)
-    { handler  := s.mem.read64 rb.x1
-      flags    := s.mem.read64 (rb.x1 + 8#64) &&& UAPI_SA_FLAGS
-      restorer := s.mem.read64 (rb.x1 + 16#64)
-      mask     := s.mem.read64 (rb.x1 + 24#64) &&& ~~~SIG_UNBLOCKABLE_MASK }
-  have hs1_sa : s1.sigActions = acts' := by
-    dsimp only [s1, acts', CpuState.sigActions, CpuState.setSigAction, updateSigActions, evalRtSigactionUpdate]
-    dsimp only [CpuState.sigActions] at hacts
-    rw [hr0, hr8_8, hr16, hr24, hacts]; rfl
-  have hs0_self : s.setSigPending (evalRtSigactionPending (rb.x0.truncate 32) s.sigPending actBs) = s := by
-    rw [evalRtSigactionPending_eq_of_no_abrt_ign hsig_pos hsig_le hsig.2 hnoflush]
-    exact state_setSigPending_self s
-  let sOut := ((s1.setMem (s.mem.writeBytes rb.x2 (SigAction.toBytes oldSa))).writeReg64
-    Reg.x0 0#64).advancePC
-  have hdet : ∀ sRaw, Syscall.standard s sRaw → sRaw = sOut := fun sRaw hsRaw => by
-    rw [syscall_standard_of_det_fn (readReg64_x8 hrb ▸ hnr) rfl hsRaw]
-    unfold execRtSigaction
-    rw [readReg32_x0 hrb, readReg64_x1 hrb, readReg64_x2 hrb, readReg64_x3 hrb, hsz]
-    dsimp only
-    rw [holdSa]
-    have hnle : ¬ ((rb.x0.truncate 32).toNat > 64) := by omega
-    have hact_beq : (rb.x1 == 0#64) = false := beq_eq_false_iff_ne.mpr hact_ne
-    have hact_bne : (rb.x1 != 0#64) = true := bne_iff_ne.mpr hact_ne
-    have hold_beq : (rb.x2 == 0#64) = false := beq_eq_false_iff_ne.mpr hold_ne
-    have hkill_f : (rb.x0.truncate 32 == LINUX_SIGKILL) = false := beq_eq_false_iff_ne.mpr hne_kill
-    have hstop_f : (rb.x0.truncate 32 == LINUX_SIGSTOP) = false := beq_eq_false_iff_ne.mpr hne_stop
-    have hguard_f :
-        (rb.x1 != 0#64 && s.mem.read64 rb.x1 != SIG_DFL && s.mem.read64 rb.x1 != SIG_IGN &&
-          rb.x0.truncate 32 != LINUX_SIGSEGV && rb.x0.truncate 32 != LINUX_SIGBUS) = false := by
-      rw [hr0]
-      rcases hdisp with hh | hh | hh | hh <;> simp [hh]
-    rw [hguard_f]
-    simp only [bne_self_eq_false, Bool.false_eq_true, ↓reduceIte, hact_bne, hact_nowrap,
-      decide_true, Bool.not_true, hallR, Bool.or_false, Bool.and_false, hcr32, hsig_pos, hnle,
-      decide_false, hkill_f, hstop_f, hact_beq, hold_beq, hold_nowrap]
-    rw [rtSigaction_s1_eq s (rb.x0.truncate 32) rb.x1 _ actBs hr0, hs0_self]
-    simp only [CpuState.setSigAction, hcw32, Bool.not_true]
-    rfl
-  refine ⟨sOut, hdet,
-    wrapSvcState_writeBytes (by rw [length_sigAction_toBytes]; exact hcw32) rfl rfl,
-    hrun, by simp [sOut, s1, CpuState.setSigAction, CpuState.setMem, CpuState.advancePC, CpuState.writeReg64, hpc],
-    fragRegs { rb with x0 := 0#64 } ⊙ fragSigActions acts' ⊙ fragPtsTo rb.x1 dq actBs ⊙
-      fragPtsTo rb.x2 (.own 1) (SigAction.toBytes oldSa),
-    fun bf hrel => ?_, by simp only [ownFrag_op]; exact .rfl⟩
-  have hrel' : MachineRelProp s
-      (fragSigActions acts ⊙ fragRegs rb ⊙ fragPtsTo rb.x1 dq actBs ⊙ fragPtsToUninit rb.x2 32 ⊙ bf) :=
-    rel_perm (by ac_rfl) hrel
-  have hs1 := machineRelProp_update_sigActions (s' := s1) (acts' := acts')
-    hrel' hs1_sa rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
-  have hp_uninit :
-      fragSigActions acts' ⊙ fragRegs rb ⊙ fragPtsTo rb.x1 dq actBs ⊙ fragPtsToUninit rb.x2 32 ⊙ bf =
-      fragPtsToUninit rb.x2 (SigAction.toBytes oldSa).length ⊙
-        fragRegs rb ⊙ fragSigActions acts' ⊙ fragPtsTo rb.x1 dq actBs ⊙ bf := by
-    rw [length_sigAction_toBytes]; ac_rfl
-  rw [hp_uninit] at hs1
-  have hmem_upd := machineRelProp_setMem_writeBytes_uninit hs1
-  have hs1_mem : s1.mem = s.mem := rfl
-  rw [hs1_mem] at hmem_upd
-  have hmem_upd' : MachineRelProp (s1.setMem (s.mem.writeBytes rb.x2 (SigAction.toBytes oldSa)))
-      (fragRegs rb ⊙ fragSigActions acts' ⊙ fragPtsTo rb.x1 dq actBs ⊙
-        fragPtsTo rb.x2 (.own 1) (SigAction.toBytes oldSa) ⊙ bf) := rel_perm (by ac_rfl) hmem_upd
-  rw [show (fragRegs { rb with x0 := 0#64 } ⊙ fragSigActions acts' ⊙ fragPtsTo rb.x1 dq actBs ⊙
-        fragPtsTo rb.x2 (.own 1) (SigAction.toBytes oldSa)) ⊙ bf =
-      fragRegs { rb with x0 := 0#64 } ⊙ fragSigActions acts' ⊙ fragPtsTo rb.x1 dq actBs ⊙
-        fragPtsTo rb.x2 (.own 1) (SigAction.toBytes oldSa) ⊙ bf by ac_rfl]
-  exact upd_regs hmem_upd'
-    (by
-      dsimp only [sOut]
-      rw [MachineRegs.ofState_advancePC, MachineRegs.ofState_writeReg64,
-          MachineRegs.ofState_setMem]
-      change { MachineRegs.ofState s with x0 := 0#64 } = _
-      rw [hrb])
-    rfl rfl ⟨rfl, rfl⟩ rfl rfl rfl rfl rfl rfl
+  have _ := hact_nowrap
+  have _ := hold_nowrap
+  refine rawStepAt4_of_linuxSyscallStep_eq halign
+    (by simp only [ofLinux_op, ofLinux_fragSigActions, ofLinux_fragPtsTo,
+          ofLinux_fragPtsToUninit, ownFrag_op]; exact .rfl)
+    hnr (syscall_standard_det_dispatch rfl fun _ => rfl)
+    (linuxStep_rt_sigaction_set_old hact_ne hvalid hold_ne hsz hnoflush)
+    (by rintro ret fPost ⟨rfl, rfl⟩
+        simp only [ofLinux_op, ofLinux_fragSigActions, ofLinux_fragPtsTo, ownFrag_op]
+        exact .rfl)
 
-/-- `SYS_rt_sigaction` (`134`) query with `act = 0` and writable 32-byte `oldact` (`oldact ≠ 0`). -/
+/-- `SYS_rt_sigaction` (`134`) query with `act = 0`, non-null `oldact` (`rb.x2 ≠ 0`), and
+    `sigsetsize = 8`, writing some 32-byte `SigAction.toBytes oldSa` without requiring
+    `fragSigActions`. -/
 theorem step_sys_rt_sigaction_query_old_raw {pc : BitVec 64} {rb : MachineRegs}
     (halign : pc.toNat % 4 = 0)
     (hnr : rb.x8 = SYS_RT_SIGACTION)
@@ -769,48 +864,19 @@ theorem step_sys_rt_sigaction_query_old_raw {pc : BitVec 64} {rb : MachineRegs}
       iprop(∃ oldSa : SigAction,
         ownFrag (fragRegs { rb with x0 := 0#64 }) ∗
         ownFrag (fragPtsTo rb.x2 (.own 1) (SigAction.toBytes oldSa))) := by
-  refine rawStepAt4_of_det_svc (b := fragRegs rb ⊙ fragPtsToUninit rb.x2 32)
-    halign (by simp only [ownFrag_op]; exact .rfl) fun s hrun hpc hrel_b => ?_
-  have hrb := regs_of_fragRegs (bf := fragPtsToUninit rb.x2 32) hrel_b
-  obtain ⟨_, hcw32⟩ :=
-    canWrite_of_fragPtsToUninit (bf := fragRegs rb) (rel_perm (by ac_rfl) hrel_b)
-  let oldSa := s.getSigAction (rb.x0.truncate 32)
-  let sOut := ((s.setMem (s.mem.writeBytes rb.x2 (SigAction.toBytes oldSa))).writeReg64
-    Reg.x0 0#64).advancePC
-  have hdet : ∀ sRaw, Syscall.standard s sRaw → sRaw = sOut := fun sRaw hsRaw => by
-    rw [syscall_standard_of_det_fn (readReg64_x8 hrb ▸ hnr) rfl hsRaw]
-    unfold execRtSigaction
-    rw [readReg32_x0 hrb, readReg64_x1 hrb, readReg64_x2 hrb, readReg64_x3 hrb, hact, hsz]
-    dsimp only
-    have hnle : ¬ ((rb.x0.truncate 32).toNat > 64) := by omega
-    have hold_beq : (rb.x2 == 0#64) = false := beq_eq_false_iff_ne.mpr hold_ne
-    simp only [bne_self_eq_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte, hsig_pos, hnle,
-      decide_false, Bool.or_false, beq_self_eq_true, hold_beq, hold_nowrap, decide_true,
-      Bool.not_true, hcw32]
-    rfl
-  refine ⟨sOut, hdet,
-    wrapSvcState_writeBytes (by rw [length_sigAction_toBytes]; exact hcw32) rfl rfl,
-    hrun, by simp [sOut, CpuState.setMem, CpuState.advancePC, CpuState.writeReg64, hpc],
-    fragRegs { rb with x0 := 0#64 } ⊙ fragPtsTo rb.x2 (.own 1) (SigAction.toBytes oldSa),
-    fun bf hrel => ?_,
-    (by simp only [ownFrag_op]; exact Iris.BI.exists_intro_trans oldSa .rfl)⟩
-  have hperm_in :
-      (fragRegs rb ⊙ fragPtsToUninit rb.x2 32) ⊙ bf =
-      fragPtsToUninit rb.x2 (SigAction.toBytes oldSa).length ⊙ fragRegs rb ⊙ bf := by
-    rw [length_sigAction_toBytes]; ac_rfl
-  rw [hperm_in] at hrel
-  have hmem_upd := machineRelProp_setMem_writeBytes_uninit hrel
-  have hmem_upd' : MachineRelProp (s.setMem (s.mem.writeBytes rb.x2 (SigAction.toBytes oldSa)))
-      (fragRegs rb ⊙ fragPtsTo rb.x2 (.own 1) (SigAction.toBytes oldSa) ⊙ bf) := rel_perm (by ac_rfl) hmem_upd
-  rw [show (fragRegs { rb with x0 := 0#64 } ⊙ fragPtsTo rb.x2 (.own 1) (SigAction.toBytes oldSa)) ⊙ bf =
-      fragRegs { rb with x0 := 0#64 } ⊙ fragPtsTo rb.x2 (.own 1) (SigAction.toBytes oldSa) ⊙ bf by ac_rfl]
-  exact upd_regs hmem_upd'
-    (by dsimp only [sOut]; rw [MachineRegs.ofState_advancePC, MachineRegs.ofState_writeReg64,
-            MachineRegs.ofState_setMem, hrb]; rfl)
-    rfl rfl ⟨rfl, rfl⟩ rfl rfl rfl rfl rfl rfl
+  have _ := hold_nowrap
+  refine rawStepAt4_of_linuxSyscallStep_eq halign
+    (by simp only [ofLinux_fragPtsToUninit, ownFrag_op]; exact .rfl)
+    hnr (syscall_standard_det_dispatch rfl fun _ => rfl)
+    (linuxStep_rt_sigaction_query_old hsig_pos hsig_le hact hold_ne hsz)
+    (by rintro ret fPost ⟨rfl, oldSa, rfl⟩
+        refine Iris.BI.exists_intro_trans oldSa ?_
+        simp only [ofLinux_fragPtsTo, ownFrag_op]
+        exact .rfl)
 
-/-- `SYS_rt_sigaction` (`134`) query with `act = 0`, `sigActionsOwn acts`, and writable 32-byte
-    `oldact` (`oldact ≠ 0`), yielding the exact recorded `acts (rb.x0.truncate 32)`. -/
+/-- `SYS_rt_sigaction` (`134`) query with `act = 0`, non-null `oldact` (`rb.x2 ≠ 0`), and
+    `sigsetsize = 8` while owning `fragSigActions acts`: writes the exact recorded
+    `SigAction.toBytes (acts signum)` into `oldact`. -/
 theorem step_sys_rt_sigaction_query_old_own_raw {pc : BitVec 64} {rb : MachineRegs}
     {acts : BitVec 32 → SigAction}
     (halign : pc.toNat % 4 = 0)
@@ -826,117 +892,17 @@ theorem step_sys_rt_sigaction_query_old_own_raw {pc : BitVec 64} {rb : MachineRe
             ownFrag (fragPtsToUninit rb.x2 32))
       iprop(ownFrag (fragRegs { rb with x0 := 0#64 }) ∗ ownFrag (fragSigActions acts) ∗
             ownFrag (fragPtsTo rb.x2 (.own 1) (SigAction.toBytes (acts (rb.x0.truncate 32))))) := by
-  refine rawStepAt4_of_det_svc
-    (b := fragRegs rb ⊙ fragSigActions acts ⊙ fragPtsToUninit rb.x2 32)
-    halign (by simp only [ownFrag_op]; exact .rfl) fun s hrun hpc hrel_b => ?_
-  have hrb := regs_of_fragRegs
-    (bf := fragSigActions acts ⊙ fragPtsToUninit rb.x2 32) hrel_b
-  have hacts := acts_of_fragSigActions
-    (bf := fragRegs rb ⊙ fragPtsToUninit rb.x2 32)
-    (rel_perm (by ac_rfl) hrel_b)
-  obtain ⟨_, hcw32⟩ :=
-    canWrite_of_fragPtsToUninit
-      (bf := fragRegs rb ⊙ fragSigActions acts)
-      (rel_perm (by ac_rfl) hrel_b)
-  let oldSa := acts (rb.x0.truncate 32)
-  have holdSa : s.getSigAction (rb.x0.truncate 32) = oldSa := by
-    dsimp only [oldSa, CpuState.getSigAction]
-    dsimp only [CpuState.sigActions] at hacts
-    rw [hacts]
-  let sOut := ((s.setMem (s.mem.writeBytes rb.x2 (SigAction.toBytes oldSa))).writeReg64
-    Reg.x0 0#64).advancePC
-  have hdet : ∀ sRaw, Syscall.standard s sRaw → sRaw = sOut := fun sRaw hsRaw => by
-    rw [syscall_standard_of_det_fn (readReg64_x8 hrb ▸ hnr) rfl hsRaw]
-    unfold execRtSigaction
-    rw [readReg32_x0 hrb, readReg64_x1 hrb, readReg64_x2 hrb, readReg64_x3 hrb, hact, hsz]
-    dsimp only
-    rw [holdSa]
-    have hnle : ¬ ((rb.x0.truncate 32).toNat > 64) := by omega
-    have hold_beq : (rb.x2 == 0#64) = false := beq_eq_false_iff_ne.mpr hold_ne
-    simp only [bne_self_eq_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte, hsig_pos, hnle,
-      decide_false, Bool.or_false, beq_self_eq_true, hold_beq, hold_nowrap, decide_true,
-      Bool.not_true, hcw32]
-    rfl
-  refine ⟨sOut, hdet,
-    wrapSvcState_writeBytes (by rw [length_sigAction_toBytes]; exact hcw32) rfl rfl,
-    hrun, by simp [sOut, CpuState.setMem, CpuState.advancePC, CpuState.writeReg64, hpc],
-    fragRegs { rb with x0 := 0#64 } ⊙ fragSigActions acts ⊙
-      fragPtsTo rb.x2 (.own 1) (SigAction.toBytes oldSa),
-    fun bf hrel => ?_, by simp only [ownFrag_op]; exact .rfl⟩
-  have hperm_in :
-      (fragRegs rb ⊙ fragSigActions acts ⊙ fragPtsToUninit rb.x2 32) ⊙ bf =
-      fragPtsToUninit rb.x2 (SigAction.toBytes oldSa).length ⊙
-        fragRegs rb ⊙ fragSigActions acts ⊙ bf := by
-    rw [length_sigAction_toBytes]; ac_rfl
-  rw [hperm_in] at hrel
-  have hmem_upd := machineRelProp_setMem_writeBytes_uninit hrel
-  have hmem_upd' : MachineRelProp (s.setMem (s.mem.writeBytes rb.x2 (SigAction.toBytes oldSa)))
-      (fragRegs rb ⊙ fragSigActions acts ⊙ fragPtsTo rb.x2 (.own 1) (SigAction.toBytes oldSa) ⊙ bf) :=
-    rel_perm (by ac_rfl) hmem_upd
-  rw [show (fragRegs { rb with x0 := 0#64 } ⊙ fragSigActions acts ⊙
-        fragPtsTo rb.x2 (.own 1) (SigAction.toBytes oldSa)) ⊙ bf =
-      fragRegs { rb with x0 := 0#64 } ⊙ fragSigActions acts ⊙
-        fragPtsTo rb.x2 (.own 1) (SigAction.toBytes oldSa) ⊙ bf by ac_rfl]
-  exact upd_regs hmem_upd'
-    (by dsimp only [sOut]; rw [MachineRegs.ofState_advancePC, MachineRegs.ofState_writeReg64,
-            MachineRegs.ofState_setMem, hrb]; rfl)
-    rfl rfl ⟨rfl, rfl⟩ rfl rfl rfl rfl rfl rfl
+  have _ := hold_nowrap
+  refine rawStepAt4_of_linuxSyscallStep_eq halign
+    (by simp only [ofLinux_op, ofLinux_fragSigActions, ofLinux_fragPtsToUninit, ownFrag_op]
+        exact .rfl)
+    hnr (syscall_standard_det_dispatch rfl fun _ => rfl)
+    (linuxStep_rt_sigaction_query_old_own hsig_pos hsig_le hact hold_ne hsz)
+    (by rintro ret fPost ⟨rfl, rfl⟩
+        simp only [ofLinux_op, ofLinux_fragSigActions, ofLinux_fragPtsTo, ownFrag_op]
+        exact .rfl)
 
-/-! ## 3. `SYS_sigaltstack` (`132`) -/
-
-private theorem sas_of_fragSigAltStack {s : State} {sas : SigAltStack} {bf : MachineFrag}
-    (hrel : MachineRelProp s (fragSigAltStack sas • bf)) :
-    s.sigAltStack = sas := by
-  have hr : MachineRelProp s (fragSigAltStack sas) := machineRelProp_mono hrel ⟨bf, rfl⟩
-  exact hr.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-
-private theorem machineRelProp_update_sigAltStack {s s' : State} {sas sas' : SigAltStack}
-    {bf : MachineFrag}
-    (hrel : MachineRelProp s (fragSigAltStack sas • bf))
-    (hsas : s'.sigAltStack = sas')
-    (hregs : MachineRegs.ofState s' = MachineRegs.ofState s)
-    (htp : s'.tpidrEl0 = s.tpidrEl0)
-    (hmem : s'.mem = s.mem)
-    (hbrks : s'.brkStart = s.brkStart)
-    (hbrke : s'.brk = s.brk)
-    (hphys : s'.physMemAvail = s.physMemAvail)
-    (hfs : s'.fs = s.fs)
-    (htrace : s'.trace = s.trace)
-    (hsa : s'.sigActions = s.sigActions)
-    (hexcl : s'.exclFails = s.exclFails)
-    (hsm : s'.sigMask = s.sigMask := by rfl)
-    (hsp : s'.sigPending = s.sigPending := by rfl) :
-    MachineRelProp s' (fragSigAltStack sas' • bf) := by
-  rcases hrel with ⟨hr_regs, hr_tpidr, hr_data, hr_code, hr_anon, hr_brk, hr_phys,
-                    hr_fds, hr_fdc, hr_stdin, hr_stdout, hr_stderr, hr_fs,
-                    hr_vas, hr_sa, hr_sas, hr_excl, hr_sm, hr_sp⟩
-  obtain ⟨hframe_none, _⟩ := exclOptRel_op_some_frame_none hr_sas
-  refine ⟨by
-            show ExclOptRel (fun rb => MachineRegs.ofState s' = rb)
-              ((fragSigAltStack sas').regs ⊙ bf.regs)
-            rw [hregs]; exact hr_regs,
-          htp ▸ hr_tpidr,
-          hmem ▸ hr_data, hmem ▸ hr_code, hmem ▸ hr_anon,
-          by
-            show ExclOptRel (fun p : BitVec 64 × BitVec 64 => s'.brkStart = p.1 ∧ s'.brk = p.2)
-              ((fragSigAltStack sas').brk ⊙ bf.brk)
-            rw [hbrks, hbrke]; exact hr_brk,
-          hphys ▸ hr_phys,
-          hfs ▸ hr_fds, hfs ▸ hr_fdc,
-          hfs ▸ hr_stdin,
-          htrace ▸ hr_stdout,
-          htrace ▸ hr_stderr,
-          hfs ▸ hr_fs,
-          hmem ▸ hr_vas,
-          hsa ▸ hr_sa,
-          by
-            show ExclOptRel (fun v => s'.sigAltStack = v)
-              ((fragSigAltStack sas').os.sigAltStack ⊙ bf.os.sigAltStack)
-            rw [hframe_none]
-            exact hsas,
-          hexcl ▸ hr_excl,
-          hsm ▸ hr_sm,
-          hsp ▸ hr_sp⟩
+/-! ## 4. `SYS_sigaltstack` (`132`) -/
 
 /-- `SYS_sigaltstack` (`132`) query with `uss = 0` and `uoss = 0`. -/
 theorem step_sys_sigaltstack_query_null_raw {pc : BitVec 64} {rb : MachineRegs}
@@ -948,27 +914,19 @@ theorem step_sys_sigaltstack_query_null_raw {pc : BitVec 64} {rb : MachineRegs}
     RawStepAt4 0xd4000001#32 pc
       iprop(ownFrag (fragRegs rb) ∗ ownFrag (fragSigAltStack sas))
       iprop(ownFrag (fragRegs { rb with x0 := 0#64 }) ∗ ownFrag (fragSigAltStack sas)) := by
-  refine rawStepAt4_of_det_svc (b := fragRegs rb ⊙ fragSigAltStack sas)
-    halign (by simp only [ownFrag_op]; exact .rfl) fun s hrun hpc hrel_b => ?_
-  have hrb := regs_of_fragRegs (bf := fragSigAltStack sas) hrel_b
-  let sOut := (s.writeReg64 Reg.x0 0#64).advancePC
-  have hdet : ∀ sRaw, Syscall.standard s sRaw → sRaw = sOut := fun sRaw hsRaw => by
-    rw [syscall_standard_of_det_fn (readReg64_x8 hrb ▸ hnr) rfl hsRaw]
-    unfold execSigaltstack
-    rw [readReg64_x0 hrb, readReg64_x1 hrb, huss, huoss]
-    rfl
-  refine ⟨sOut, hdet, wrapSvcState_nomem rfl rfl,
-    hrun, by simp [sOut, CpuState.advancePC, CpuState.writeReg64, hpc],
-    fragRegs { rb with x0 := 0#64 } ⊙ fragSigAltStack sas,
-    fun bf hrel => ?_, by simp only [ownFrag_op]; exact .rfl⟩
-  have hrel' : MachineRelProp s (fragRegs rb ⊙ fragSigAltStack sas ⊙ bf) := rel_perm (by ac_rfl) hrel
-  rw [show (fragRegs { rb with x0 := 0#64 } ⊙ fragSigAltStack sas) ⊙ bf =
-      fragRegs { rb with x0 := 0#64 } ⊙ fragSigAltStack sas ⊙ bf by ac_rfl]
-  exact upd_regs hrel'
-    (by dsimp only [sOut]; rw [MachineRegs.ofState_advancePC, MachineRegs.ofState_writeReg64, hrb]; rfl)
-    rfl rfl ⟨rfl, rfl⟩ rfl rfl rfl rfl rfl rfl
+  refine rawStepAt4_of_linuxSyscallStep_eq
+    (fPre := LinuxMemFrag.fragSigAltStack sas • {}) halign
+    (by simp only [ofLinux_op, ofLinux_fragSigAltStack, ofLinux_unit, ownFrag_op, ownFrag_unit]
+        exact Iris.BI.sep_mono .rfl Iris.BI.sep_emp.mpr)
+    hnr (syscall_standard_det_dispatch rfl fun _ => rfl)
+    (linuxSyscallStep_frame_left (linuxStep_sigaltstack_query_null huss huoss))
+    (fun ret fPost ⟨fInner, hf, hret, hfInner⟩ => by
+      subst hret; subst hfInner; subst hf
+      simp only [ofLinux_op, ofLinux_fragSigAltStack, ofLinux_unit, ownFrag_op, ownFrag_unit]
+      exact Iris.BI.sep_mono .rfl Iris.BI.sep_emp.mp)
 
-/-- `SYS_sigaltstack` (`132`) query with `uss = 0` and writable 24-byte `uoss` (`uoss ≠ 0`). -/
+/-- `SYS_sigaltstack` (`132`) query with `uss = 0` and non-null `uoss` (`rb.x1 ≠ 0`), writing
+    `sas.toBytes rb.sp` into `uoss`. -/
 theorem step_sys_sigaltstack_query_uoss_raw {pc : BitVec 64} {rb : MachineRegs}
     {sas : SigAltStack}
     (halign : pc.toNat % 4 = 0)
@@ -981,53 +939,18 @@ theorem step_sys_sigaltstack_query_uoss_raw {pc : BitVec 64} {rb : MachineRegs}
             ownFrag (fragPtsToUninit rb.x1 24))
       iprop(ownFrag (fragRegs { rb with x0 := 0#64 }) ∗ ownFrag (fragSigAltStack sas) ∗
             ownFrag (fragPtsTo rb.x1 (.own 1) (sas.toBytes rb.sp))) := by
-  refine rawStepAt4_of_det_svc
-    (b := fragRegs rb ⊙ fragSigAltStack sas ⊙ fragPtsToUninit rb.x1 24)
-    halign (by simp only [ownFrag_op]; exact .rfl) fun s hrun hpc hrel_b => ?_
-  have hrb := regs_of_fragRegs
-    (bf := fragSigAltStack sas ⊙ fragPtsToUninit rb.x1 24) hrel_b
-  have hsas := sas_of_fragSigAltStack
-    (bf := fragRegs rb ⊙ fragPtsToUninit rb.x1 24)
-    (rel_perm (by ac_rfl) hrel_b)
-  obtain ⟨_, hcw24⟩ :=
-    canWrite_of_fragPtsToUninit
-      (bf := fragRegs rb ⊙ fragSigAltStack sas)
-      (rel_perm (by ac_rfl) hrel_b)
-  let sOut := ((s.setMem (s.mem.writeBytes rb.x1 (sas.toBytes rb.sp))).writeReg64
-    Reg.x0 0#64).advancePC
-  have hdet : ∀ sRaw, Syscall.standard s sRaw → sRaw = sOut := fun sRaw hsRaw => by
-    rw [syscall_standard_of_det_fn (readReg64_x8 hrb ▸ hnr) rfl hsRaw]
-    unfold execSigaltstack
-    rw [readReg64_x0 hrb, readReg64_x1 hrb, sp_of_fragRegs hrb, hsas, huss]
-    dsimp only
-    have huoss_beq : (rb.x1 == 0#64) = false := beq_eq_false_iff_ne.mpr huoss_ne
-    simp only [bne_self_eq_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte, beq_self_eq_true,
-      huoss_beq, huoss_nowrap, decide_true, Bool.not_true, Bool.or_false, hcw24]
-    rfl
-  refine ⟨sOut, hdet,
-    wrapSvcState_writeBytes (by rw [length_sigAltStack_toBytes]; exact hcw24) rfl rfl,
-    hrun, by simp [sOut, CpuState.setMem, CpuState.advancePC, CpuState.writeReg64, hpc],
-    fragRegs { rb with x0 := 0#64 } ⊙ fragSigAltStack sas ⊙
-      fragPtsTo rb.x1 (.own 1) (sas.toBytes rb.sp),
-    fun bf hrel => ?_, by simp only [ownFrag_op]; exact .rfl⟩
-  have hperm_in :
-      (fragRegs rb ⊙ fragSigAltStack sas ⊙ fragPtsToUninit rb.x1 24) ⊙ bf =
-      fragPtsToUninit rb.x1 (sas.toBytes rb.sp).length ⊙ fragRegs rb ⊙ fragSigAltStack sas ⊙ bf := by
-    rw [length_sigAltStack_toBytes]; ac_rfl
-  rw [hperm_in] at hrel
-  have hmem_upd := machineRelProp_setMem_writeBytes_uninit hrel
-  have hmem_upd' : MachineRelProp (s.setMem (s.mem.writeBytes rb.x1 (sas.toBytes rb.sp)))
-      (fragRegs rb ⊙ fragSigAltStack sas ⊙ fragPtsTo rb.x1 (.own 1) (sas.toBytes rb.sp) ⊙ bf) := rel_perm (by ac_rfl) hmem_upd
-  rw [show (fragRegs { rb with x0 := 0#64 } ⊙ fragSigAltStack sas ⊙
-        fragPtsTo rb.x1 (.own 1) (sas.toBytes rb.sp)) ⊙ bf =
-      fragRegs { rb with x0 := 0#64 } ⊙ fragSigAltStack sas ⊙
-        fragPtsTo rb.x1 (.own 1) (sas.toBytes rb.sp) ⊙ bf by ac_rfl]
-  exact upd_regs hmem_upd'
-    (by dsimp only [sOut]; rw [MachineRegs.ofState_advancePC, MachineRegs.ofState_writeReg64,
-            MachineRegs.ofState_setMem, hrb]; rfl)
-    rfl rfl ⟨rfl, rfl⟩ rfl rfl rfl rfl rfl rfl
+  have _ := huoss_nowrap
+  refine rawStepAt4_of_linuxSyscallStep_eq halign
+    (by simp only [ofLinux_op, ofLinux_fragSigAltStack, ofLinux_fragPtsToUninit, ownFrag_op]
+        exact .rfl)
+    hnr (syscall_standard_det_dispatch rfl fun _ => rfl)
+    (linuxStep_sigaltstack_query_uoss huss huoss_ne)
+    (by rintro ret fPost ⟨rfl, rfl⟩
+        simp only [ofLinux_op, ofLinux_fragSigAltStack, ofLinux_fragPtsTo, ownFrag_op]
+        exact .rfl)
 
-/-- `SYS_sigaltstack` (`132`) update with readable 24-byte `uss` (`uss ≠ 0`) and `uoss = 0`. -/
+/-- `SYS_sigaltstack` (`132`) with non-null `uss` (`rb.x0 ≠ 0`) and null `uoss` (`rb.x1 = 0`):
+    updates `fragSigAltStack` to `evalSigAltStackUpdate ussBs` and returns `0`. -/
 theorem step_sys_sigaltstack_set_null_raw {pc : BitVec 64} {rb : MachineRegs}
     {sas : SigAltStack} {dq : Iris.DFrac} {ussBs : List (BitVec 8)}
     (halign : pc.toNat % 4 = 0)
@@ -1042,81 +965,18 @@ theorem step_sys_sigaltstack_set_null_raw {pc : BitVec 64} {rb : MachineRegs}
       iprop(ownFrag (fragRegs { rb with x0 := 0#64 }) ∗
             ownFrag (fragSigAltStack (evalSigAltStackUpdate ussBs)) ∗
             ownFrag (fragPtsTo rb.x0 dq ussBs)) := by
-  refine rawStepAt4_of_det_svc
-    (b := fragRegs rb ⊙ fragSigAltStack sas ⊙ fragPtsTo rb.x0 dq ussBs)
-    halign (by simp only [ownFrag_op]; exact .rfl) fun s hrun hpc hrel_b => ?_
-  have hrb := regs_of_fragRegs
-    (bf := fragSigAltStack sas ⊙ fragPtsTo rb.x0 dq ussBs) hrel_b
-  have hsas := sas_of_fragSigAltStack
-    (bf := fragRegs rb ⊙ fragPtsTo rb.x0 dq ussBs)
-    (rel_perm (by ac_rfl) hrel_b)
-  obtain ⟨_, hcanRead, _, hr8⟩ :=
-    canRead_and_readBytes_of_fragPtsTo
-      (bf := fragRegs rb ⊙ fragSigAltStack sas)
-      (rel_perm (by ac_rfl) hrel_b)
-  obtain ⟨hlen24, honstack_f, hmode_ok⟩ := hvalid
-  have hallR : s.mem.allPerm (·.r) rb.x0 24 = true := by
-    rw [hlen24] at hcanRead; exact (Bool.and_eq_true _ _).mp hcanRead |>.1
-  have hcr24 : s.mem.canRead rb.x0 24 = true := by rwa [← hlen24]
-  have hrSp : s.mem.read64 rb.x0 = word64OfBytesLE ussBs 0 := by
-    simpa using mem_read64_at_local s.mem rb.x0 ussBs hr8 (off := 0) (by omega)
-  have hrFl : s.mem.read32 (rb.x0 + 8#64) = word32OfBytesLE ussBs 8 := by
-    simpa using mem_read32_at_local s.mem rb.x0 ussBs hr8 (off := 8) (by omega)
-  have hrSz : s.mem.read64 (rb.x0 + 16#64) = word64OfBytesLE ussBs 16 := by
-    simpa using mem_read64_at_local s.mem rb.x0 ussBs hr8 (off := 16) (by omega)
-  let sas' := evalSigAltStackUpdate ussBs
-  let sOut := ((s.setSigAltStack sas').writeReg64 Reg.x0 0#64).advancePC
-  have hdet : ∀ sRaw, Syscall.standard s sRaw → sRaw = sOut := fun sRaw hsRaw => by
-    rw [syscall_standard_of_det_fn (readReg64_x8 hrb ▸ hnr) rfl hsRaw]
-    unfold execSigaltstack
-    rw [readReg64_x0 hrb, readReg64_x1 hrb, sp_of_fragRegs hrb, hsas, huoss]
-    dsimp only at hmode_ok ⊢
-    rw [hrSp, hrFl, hrSz]
-    have huss_beq : (rb.x0 == 0#64) = false := beq_eq_false_iff_ne.mpr huss_ne
-    have huss_bne : (rb.x0 != 0#64) = true := bne_iff_ne.mpr huss_ne
-    let ssSp := word64OfBytesLE ussBs 0
-    let ssFlags := word32OfBytesLE ussBs 8
-    let ssSize := word64OfBytesLE ussBs 16
-    let ssMode := ssFlags &&& ~~~SS_AUTODISARM
-    have hbm2 : (ssMode != SS_DISABLE && ssMode != SS_ONSTACK && ssMode != 0#32) = false := by
-      rcases hmode_ok with hm | ⟨hm | hm, _⟩ <;> simp [ssMode, ssFlags, hm]
-    have hbs2 : (ssMode != SS_DISABLE && decide (ssSize.toNat < MINSIGSTKSZ) &&
-        sas != { sp := ssSp, size := ssSize, ssFlags := ssFlags }) = false := by
-      rcases hmode_ok with hm | ⟨_, hsz_ok | hsame⟩
-      · simp [ssMode, ssFlags, hm]
-      · have hnlt : ¬ (ssSize.toNat < MINSIGSTKSZ) := by dsimp only [ssSize]; omega
-        simp [hnlt]
-      · simp [ssSp, ssFlags, ssSize, hsame, bne, BEq.beq, instBEqSigAltStack.beq]
-    simp only [huss_bne, huss_nowrap, decide_true, Bool.not_true, hallR, Bool.or_false,
-      Bool.and_false, Bool.false_eq_true, ↓reduceIte, hcr24, honstack_f, huss_beq, beq_self_eq_true]
-    change (if (ssMode != SS_DISABLE && ssMode != SS_ONSTACK && ssMode != 0#32) = true then _
-      else if (ssMode != SS_DISABLE && decide (ssSize.toNat < MINSIGSTKSZ) &&
-          sas != { sp := ssSp, size := ssSize, ssFlags := ssFlags }) = true then _
-      else _) = sOut
-    rw [hbm2, hbs2]
-    simp only [Bool.false_eq_true, ↓reduceIte, sOut, sas', evalSigAltStackUpdate]
-    by_cases hdis : (ssMode == SS_DISABLE) = true <;> simp [ssMode, ssFlags, hdis]
-  refine ⟨sOut, hdet, wrapSvcState_nomem rfl rfl,
-    hrun, by simp [sOut, CpuState.setSigAltStack, CpuState.advancePC, CpuState.writeReg64, hpc],
-    fragRegs { rb with x0 := 0#64 } ⊙ fragSigAltStack sas' ⊙ fragPtsTo rb.x0 dq ussBs,
-    fun bf hrel => ?_, by simp only [ownFrag_op]; exact .rfl⟩
-  have hrel' : MachineRelProp s (fragSigAltStack sas ⊙ fragRegs rb ⊙ fragPtsTo rb.x0 dq ussBs ⊙ bf) := rel_perm (by ac_rfl) hrel
-  have hs1 := machineRelProp_update_sigAltStack (s' := s.setSigAltStack sas') (sas' := sas')
-    hrel' rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
-  have hs1' : MachineRelProp (s.setSigAltStack sas')
-      (fragRegs rb ⊙ fragSigAltStack sas' ⊙ fragPtsTo rb.x0 dq ussBs ⊙ bf) := rel_perm (by ac_rfl) hs1
-  rw [show (fragRegs { rb with x0 := 0#64 } ⊙ fragSigAltStack sas' ⊙ fragPtsTo rb.x0 dq ussBs) ⊙ bf =
-      fragRegs { rb with x0 := 0#64 } ⊙ fragSigAltStack sas' ⊙ fragPtsTo rb.x0 dq ussBs ⊙ bf by ac_rfl]
-  exact upd_regs hs1'
-    (by
-      dsimp only [sOut]
-      rw [MachineRegs.ofState_advancePC, MachineRegs.ofState_writeReg64]
-      change { MachineRegs.ofState s with x0 := 0#64 } = _
-      rw [hrb])
-    rfl rfl ⟨rfl, rfl⟩ rfl rfl rfl rfl rfl rfl
+  have _ := huss_nowrap
+  refine rawStepAt4_of_linuxSyscallStep_eq halign
+    (by simp only [ofLinux_op, ofLinux_fragSigAltStack, ofLinux_fragPtsTo, ownFrag_op]; exact .rfl)
+    hnr (syscall_standard_det_dispatch rfl fun _ => rfl)
+    (linuxStep_sigaltstack_set_null huss_ne hvalid huoss)
+    (by rintro ret fPost ⟨rfl, rfl⟩
+        simp only [ofLinux_op, ofLinux_fragSigAltStack, ofLinux_fragPtsTo, ownFrag_op]
+        exact .rfl)
 
-/-- `SYS_sigaltstack` (`132`) update with readable 24-byte `uss` (`uss ≠ 0`) and writable 24-byte
-    `uoss` (`uoss ≠ 0`, `ptsToUninit`). -/
+/-- `SYS_sigaltstack` (`132`) with non-null `uss` (`rb.x0 ≠ 0`) and non-null `uoss` (`rb.x1 ≠ 0`):
+    writes the previous `sas.toBytes rb.sp` into `uoss`, updates `fragSigAltStack` to
+    `evalSigAltStackUpdate ussBs`, and returns `0`. -/
 theorem step_sys_sigaltstack_set_uoss_raw {pc : BitVec 64} {rb : MachineRegs}
     {sas : SigAltStack} {dq : Iris.DFrac} {ussBs : List (BitVec 8)}
     (halign : pc.toNat % 4 = 0)
@@ -1133,192 +993,21 @@ theorem step_sys_sigaltstack_set_uoss_raw {pc : BitVec 64} {rb : MachineRegs}
             ownFrag (fragSigAltStack (evalSigAltStackUpdate ussBs)) ∗
             ownFrag (fragPtsTo rb.x0 dq ussBs) ∗
             ownFrag (fragPtsTo rb.x1 (.own 1) (sas.toBytes rb.sp))) := by
-  refine rawStepAt4_of_det_svc
-    (b := fragRegs rb ⊙ fragSigAltStack sas ⊙ fragPtsTo rb.x0 dq ussBs ⊙ fragPtsToUninit rb.x1 24)
-    halign (by simp only [ownFrag_op]; exact .rfl) fun s hrun hpc hrel_b => ?_
-  have hrb := regs_of_fragRegs
-    (bf := fragSigAltStack sas ⊙ fragPtsTo rb.x0 dq ussBs ⊙ fragPtsToUninit rb.x1 24) hrel_b
-  have hsas := sas_of_fragSigAltStack
-    (bf := fragRegs rb ⊙ fragPtsTo rb.x0 dq ussBs ⊙ fragPtsToUninit rb.x1 24)
-    (rel_perm (by ac_rfl) hrel_b)
-  obtain ⟨_, hcanRead, _, hr8⟩ :=
-    canRead_and_readBytes_of_fragPtsTo
-      (bf := fragRegs rb ⊙ fragSigAltStack sas ⊙ fragPtsToUninit rb.x1 24)
-      (rel_perm (by ac_rfl) hrel_b)
-  obtain ⟨_, hcw24⟩ :=
-    canWrite_of_fragPtsToUninit
-      (bf := fragRegs rb ⊙ fragSigAltStack sas ⊙ fragPtsTo rb.x0 dq ussBs)
-      (rel_perm (by ac_rfl) hrel_b)
-  obtain ⟨hlen24, honstack_f, hmode_ok⟩ := hvalid
-  have hallR : s.mem.allPerm (·.r) rb.x0 24 = true := by
-    rw [hlen24] at hcanRead; exact (Bool.and_eq_true _ _).mp hcanRead |>.1
-  have hcr24 : s.mem.canRead rb.x0 24 = true := by rwa [← hlen24]
-  have hrSp : s.mem.read64 rb.x0 = word64OfBytesLE ussBs 0 := by
-    simpa using mem_read64_at_local s.mem rb.x0 ussBs hr8 (off := 0) (by omega)
-  have hrFl : s.mem.read32 (rb.x0 + 8#64) = word32OfBytesLE ussBs 8 := by
-    simpa using mem_read32_at_local s.mem rb.x0 ussBs hr8 (off := 8) (by omega)
-  have hrSz : s.mem.read64 (rb.x0 + 16#64) = word64OfBytesLE ussBs 16 := by
-    simpa using mem_read64_at_local s.mem rb.x0 ussBs hr8 (off := 16) (by omega)
-  let sas' := evalSigAltStackUpdate ussBs
-  let s1 := s.setSigAltStack sas'
-  let sOut := ((s1.setMem (s.mem.writeBytes rb.x1 (sas.toBytes rb.sp))).writeReg64
-    Reg.x0 0#64).advancePC
-  have hdet : ∀ sRaw, Syscall.standard s sRaw → sRaw = sOut := fun sRaw hsRaw => by
-    rw [syscall_standard_of_det_fn (readReg64_x8 hrb ▸ hnr) rfl hsRaw]
-    unfold execSigaltstack
-    rw [readReg64_x0 hrb, readReg64_x1 hrb, sp_of_fragRegs hrb, hsas]
-    dsimp only at hmode_ok ⊢
-    rw [hrSp, hrFl, hrSz]
-    have huss_beq : (rb.x0 == 0#64) = false := beq_eq_false_iff_ne.mpr huss_ne
-    have huss_bne : (rb.x0 != 0#64) = true := bne_iff_ne.mpr huss_ne
-    have huoss_beq : (rb.x1 == 0#64) = false := beq_eq_false_iff_ne.mpr huoss_ne
-    let ssSp := word64OfBytesLE ussBs 0
-    let ssFlags := word32OfBytesLE ussBs 8
-    let ssSize := word64OfBytesLE ussBs 16
-    let ssMode := ssFlags &&& ~~~SS_AUTODISARM
-    have hbm2 : (ssMode != SS_DISABLE && ssMode != SS_ONSTACK && ssMode != 0#32) = false := by
-      rcases hmode_ok with hm | ⟨hm | hm, _⟩ <;> simp [ssMode, ssFlags, hm]
-    have hbs2 : (ssMode != SS_DISABLE && decide (ssSize.toNat < MINSIGSTKSZ) &&
-        sas != { sp := ssSp, size := ssSize, ssFlags := ssFlags }) = false := by
-      rcases hmode_ok with hm | ⟨_, hsz_ok | hsame⟩
-      · simp [ssMode, ssFlags, hm]
-      · have hnlt : ¬ (ssSize.toNat < MINSIGSTKSZ) := by dsimp only [ssSize]; omega
-        simp [hnlt]
-      · simp [ssSp, ssFlags, ssSize, hsame, bne, BEq.beq, instBEqSigAltStack.beq]
-    simp only [huss_bne, huss_nowrap, decide_true, Bool.not_true, hallR, Bool.or_false,
-      Bool.and_false, Bool.false_eq_true, ↓reduceIte, hcr24, honstack_f, huss_beq, huoss_beq,
-      huoss_nowrap]
-    change (if (ssMode != SS_DISABLE && ssMode != SS_ONSTACK && ssMode != 0#32) = true then _
-      else if (ssMode != SS_DISABLE && decide (ssSize.toNat < MINSIGSTKSZ) &&
-          sas != { sp := ssSp, size := ssSize, ssFlags := ssFlags }) = true then _
-      else _) = sOut
-    rw [hbm2, hbs2]
-    simp only [Bool.false_eq_true, ↓reduceIte, sOut, s1, sas', evalSigAltStackUpdate]
-    by_cases hdis : (ssMode == SS_DISABLE) = true <;>
-      simp [ssMode, ssFlags, hdis, CpuState.setSigAltStack, hcw24]
-  refine ⟨sOut, hdet,
-    wrapSvcState_writeBytes (by rw [length_sigAltStack_toBytes]; exact hcw24) rfl rfl,
-    hrun, by simp [sOut, s1, CpuState.setSigAltStack, CpuState.setMem, CpuState.advancePC, CpuState.writeReg64, hpc],
-    fragRegs { rb with x0 := 0#64 } ⊙ fragSigAltStack sas' ⊙ fragPtsTo rb.x0 dq ussBs ⊙
-      fragPtsTo rb.x1 (.own 1) (sas.toBytes rb.sp),
-    fun bf hrel => ?_, by simp only [ownFrag_op]; exact .rfl⟩
-  have hrel' : MachineRelProp s
-      (fragSigAltStack sas ⊙ fragRegs rb ⊙ fragPtsTo rb.x0 dq ussBs ⊙ fragPtsToUninit rb.x1 24 ⊙ bf) := rel_perm (by ac_rfl) hrel
-  have hs1 := machineRelProp_update_sigAltStack (s' := s1) (sas' := sas')
-    hrel' rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
-  have hp_uninit :
-      fragSigAltStack sas' ⊙ fragRegs rb ⊙ fragPtsTo rb.x0 dq ussBs ⊙ fragPtsToUninit rb.x1 24 ⊙ bf =
-      fragPtsToUninit rb.x1 (sas.toBytes rb.sp).length ⊙
-        fragRegs rb ⊙ fragSigAltStack sas' ⊙ fragPtsTo rb.x0 dq ussBs ⊙ bf := by
-    rw [length_sigAltStack_toBytes]; ac_rfl
-  rw [hp_uninit] at hs1
-  have hmem_upd := machineRelProp_setMem_writeBytes_uninit hs1
-  have hs1_mem : s1.mem = s.mem := rfl
-  rw [hs1_mem] at hmem_upd
-  have hmem_upd' : MachineRelProp (s1.setMem (s.mem.writeBytes rb.x1 (sas.toBytes rb.sp)))
-      (fragRegs rb ⊙ fragSigAltStack sas' ⊙ fragPtsTo rb.x0 dq ussBs ⊙
-        fragPtsTo rb.x1 (.own 1) (sas.toBytes rb.sp) ⊙ bf) := rel_perm (by ac_rfl) hmem_upd
-  rw [show (fragRegs { rb with x0 := 0#64 } ⊙ fragSigAltStack sas' ⊙ fragPtsTo rb.x0 dq ussBs ⊙
-        fragPtsTo rb.x1 (.own 1) (sas.toBytes rb.sp)) ⊙ bf =
-      fragRegs { rb with x0 := 0#64 } ⊙ fragSigAltStack sas' ⊙ fragPtsTo rb.x0 dq ussBs ⊙
-        fragPtsTo rb.x1 (.own 1) (sas.toBytes rb.sp) ⊙ bf by ac_rfl]
-  exact upd_regs hmem_upd'
-    (by
-      dsimp only [sOut]
-      rw [MachineRegs.ofState_advancePC, MachineRegs.ofState_writeReg64,
-          MachineRegs.ofState_setMem]
-      change { MachineRegs.ofState s with x0 := 0#64 } = _
-      rw [hrb])
-    rfl rfl ⟨rfl, rfl⟩ rfl rfl rfl rfl rfl rfl
+  have _ := huss_nowrap
+  have _ := huoss_nowrap
+  refine rawStepAt4_of_linuxSyscallStep_eq halign
+    (by simp only [ofLinux_op, ofLinux_fragSigAltStack, ofLinux_fragPtsTo,
+          ofLinux_fragPtsToUninit, ownFrag_op]; exact .rfl)
+    hnr (syscall_standard_det_dispatch rfl fun _ => rfl)
+    (linuxStep_sigaltstack_set_uoss huss_ne hvalid huoss_ne)
+    (by rintro ret fPost ⟨rfl, rfl⟩
+        simp only [ofLinux_op, ofLinux_fragSigAltStack, ofLinux_fragPtsTo, ownFrag_op]
+        exact .rfl)
 
-/-! ## 4. `SYS_rt_sigprocmask` (`135`), Pending Flush, & Blocked `SYS_tkill` / `SYS_tgkill` -/
+/-! ## 5. Signal Mask, Pending Signals, & Blocked `tkill`/`tgkill` -/
 
-private theorem ofState_setSigMask (s : State) (mask : BitVec 64) :
-    MachineRegs.ofState (s.setSigMask mask) = MachineRegs.ofState s := rfl
-
-private theorem ofState_setSigPending (s : State) (pend : BitVec 64) :
-    MachineRegs.ofState (s.setSigPending pend) = MachineRegs.ofState s := rfl
-
-private theorem mask_of_fragSigMask {s : State} {mask : BitVec 64} {bf : MachineFrag}
-    (hrel : MachineRelProp s (fragSigMask mask • bf)) :
-    s.sigMask = mask := by
-  have hr : MachineRelProp s (fragSigMask mask) := machineRelProp_mono hrel ⟨bf, rfl⟩
-  exact hr.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-
-private theorem pend_of_fragSigPending {s : State} {pend : BitVec 64} {bf : MachineFrag}
-    (hrel : MachineRelProp s (fragSigPending pend • bf)) :
-    s.sigPending = pend := by
-  have hr : MachineRelProp s (fragSigPending pend) := machineRelProp_mono hrel ⟨bf, rfl⟩
-  exact hr.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
-
-private theorem machineRelProp_update_sigMask {s s' : State} {mask mask' : BitVec 64}
-    {bf : MachineFrag}
-    (hrel : MachineRelProp s (fragSigMask mask • bf))
-    (hsm : s'.sigMask = mask')
-    (hregs : MachineRegs.ofState s' = MachineRegs.ofState s := by rfl)
-    (htp : s'.tpidrEl0 = s.tpidrEl0 := by rfl)
-    (hmem : s'.mem = s.mem := by rfl)
-    (hbrks : s'.brkStart = s.brkStart := by rfl)
-    (hbrke : s'.brk = s.brk := by rfl)
-    (hphys : s'.physMemAvail = s.physMemAvail := by rfl)
-    (hfs : s'.fs = s.fs := by rfl)
-    (htrace : s'.trace = s.trace := by rfl)
-    (hsa : s'.sigActions = s.sigActions := by rfl)
-    (hsas : s'.sigAltStack = s.sigAltStack := by rfl)
-    (hexcl : s'.exclFails = s.exclFails := by rfl)
-    (hsp : s'.sigPending = s.sigPending := by rfl) :
-    MachineRelProp s' (fragSigMask mask' • bf) := by
-  rcases hrel with ⟨hr_regs, hr_tpidr, hr_data, hr_code, hr_anon, hr_brk, hr_phys,
-                    hr_fds, hr_fdc, hr_stdin, hr_stdout, hr_stderr, hr_fs,
-                    hr_vas, hr_sa, hr_sas, hr_excl, hr_sm, hr_sp⟩
-  obtain ⟨hframe_none, _⟩ := exclOptRel_op_some_frame_none hr_sm
-  refine ⟨by show ExclOptRel (fun rb => MachineRegs.ofState s' = rb)
-               ((fragSigMask mask').regs ⊙ bf.regs); rw [hregs]; exact hr_regs,
-          htp ▸ hr_tpidr, hmem ▸ hr_data, hmem ▸ hr_code, hmem ▸ hr_anon,
-          by show ExclOptRel (fun p : BitVec 64 × BitVec 64 => s'.brkStart = p.1 ∧ s'.brk = p.2)
-               ((fragSigMask mask').brk ⊙ bf.brk); rw [hbrks, hbrke]; exact hr_brk,
-          hphys ▸ hr_phys, hfs ▸ hr_fds, hfs ▸ hr_fdc, hfs ▸ hr_stdin,
-          htrace ▸ hr_stdout, htrace ▸ hr_stderr, hfs ▸ hr_fs, hmem ▸ hr_vas,
-          hsa ▸ hr_sa, hsas ▸ hr_sas, hexcl ▸ hr_excl,
-          by show ExclOptRel (fun v => s'.sigMask = v)
-               ((fragSigMask mask').os.sigMask ⊙ bf.os.sigMask); rw [hframe_none]; exact hsm,
-          hsp ▸ hr_sp⟩
-
-private theorem machineRelProp_update_sigPending {s s' : State} {pend pend' : BitVec 64}
-    {bf : MachineFrag}
-    (hrel : MachineRelProp s (fragSigPending pend • bf))
-    (hsp : s'.sigPending = pend')
-    (hregs : MachineRegs.ofState s' = MachineRegs.ofState s := by rfl)
-    (htp : s'.tpidrEl0 = s.tpidrEl0 := by rfl)
-    (hmem : s'.mem = s.mem := by rfl)
-    (hbrks : s'.brkStart = s.brkStart := by rfl)
-    (hbrke : s'.brk = s.brk := by rfl)
-    (hphys : s'.physMemAvail = s.physMemAvail := by rfl)
-    (hfs : s'.fs = s.fs := by rfl)
-    (htrace : s'.trace = s.trace := by rfl)
-    (hsa : s'.sigActions = s.sigActions := by rfl)
-    (hsas : s'.sigAltStack = s.sigAltStack := by rfl)
-    (hexcl : s'.exclFails = s.exclFails := by rfl)
-    (hsm : s'.sigMask = s.sigMask := by rfl) :
-    MachineRelProp s' (fragSigPending pend' • bf) := by
-  rcases hrel with ⟨hr_regs, hr_tpidr, hr_data, hr_code, hr_anon, hr_brk, hr_phys,
-                    hr_fds, hr_fdc, hr_stdin, hr_stdout, hr_stderr, hr_fs,
-                    hr_vas, hr_sa, hr_sas, hr_excl, hr_sm, hr_sp⟩
-  obtain ⟨hframe_none, _⟩ := exclOptRel_op_some_frame_none hr_sp
-  refine ⟨by show ExclOptRel (fun rb => MachineRegs.ofState s' = rb)
-               ((fragSigPending pend').regs ⊙ bf.regs); rw [hregs]; exact hr_regs,
-          htp ▸ hr_tpidr, hmem ▸ hr_data, hmem ▸ hr_code, hmem ▸ hr_anon,
-          by show ExclOptRel (fun p : BitVec 64 × BitVec 64 => s'.brkStart = p.1 ∧ s'.brk = p.2)
-               ((fragSigPending pend').brk ⊙ bf.brk); rw [hbrks, hbrke]; exact hr_brk,
-          hphys ▸ hr_phys, hfs ▸ hr_fds, hfs ▸ hr_fdc, hfs ▸ hr_stdin,
-          htrace ▸ hr_stdout, htrace ▸ hr_stderr, hfs ▸ hr_fs, hmem ▸ hr_vas,
-          hsa ▸ hr_sa, hsas ▸ hr_sas, hexcl ▸ hr_excl,
-          hsm ▸ hr_sm,
-          by show ExclOptRel (fun v => s'.sigPending = v)
-               ((fragSigPending pend').os.sigPending ⊙ bf.os.sigPending); rw [hframe_none]; exact hsp⟩
-
-/-- `SYS_rt_sigaction` (`134`) update with `oldact = 0` owning `fragSigPending pend`, flushing any
-    pending bit for `signum` when `SIG_IGN` (or `SIG_DFL` on default-ignored signals) is installed. -/
+/-- `SYS_rt_sigaction` (`134`) with non-null `act`, null `oldact`, and `sigsetsize = 8` while
+    owning `fragSigPending pend` (handles `SIG_IGN` pending-`SIGABRT` flushing). -/
 theorem step_sys_rt_sigaction_set_null_pending_raw {pc : BitVec 64} {rb : MachineRegs}
     {acts : BitVec 32 → SigAction} {pend : BitVec 64} {dq : Iris.DFrac} {actBs : List (BitVec 8)}
     (halign : pc.toNat % 4 = 0)
@@ -1336,82 +1025,18 @@ theorem step_sys_rt_sigaction_set_null_pending_raw {pc : BitVec 64} {rb : Machin
               (updateSigActions acts (rb.x0.truncate 32) (evalRtSigactionUpdate actBs))) ∗
             ownFrag (fragSigPending (evalRtSigactionPending (rb.x0.truncate 32) pend actBs)) ∗
             ownFrag (fragPtsTo rb.x1 dq actBs)) := by
-  refine rawStepAt4_of_det_svc
-    (b := fragRegs rb ⊙ fragSigActions acts ⊙ fragSigPending pend ⊙ fragPtsTo rb.x1 dq actBs)
-    halign (by simp only [ownFrag_op]; exact .rfl) fun s hrun hpc hrel_b => ?_
-  have hrb := regs_of_fragRegs
-    (bf := fragSigActions acts ⊙ fragSigPending pend ⊙ fragPtsTo rb.x1 dq actBs) hrel_b
-  have hacts := acts_of_fragSigActions
-    (bf := fragRegs rb ⊙ fragSigPending pend ⊙ fragPtsTo rb.x1 dq actBs) (rel_perm (by ac_rfl) hrel_b)
-  have hpend := pend_of_fragSigPending
-    (bf := fragRegs rb ⊙ fragSigActions acts ⊙ fragPtsTo rb.x1 dq actBs) (rel_perm (by ac_rfl) hrel_b)
-  obtain ⟨_, hcanRead, _, hr8⟩ :=
-    canRead_and_readBytes_of_fragPtsTo
-      (bf := fragRegs rb ⊙ fragSigActions acts ⊙ fragSigPending pend) (rel_perm (by ac_rfl) hrel_b)
-  obtain ⟨hlen32, hsig_pos, hsig_le, hne_kill, hne_stop, hdisp⟩ := hvalid
-  have hallR : s.mem.allPerm (·.r) rb.x1 32 = true := by
-    rw [hlen32] at hcanRead; exact (Bool.and_eq_true _ _).mp hcanRead |>.1
-  have hcr32 : s.mem.canRead rb.x1 32 = true := by rwa [← hlen32]
-  have hr0 : s.mem.read64 rb.x1 = word64OfBytesLE actBs 0 := by
-    simpa using mem_read64_at_local s.mem rb.x1 actBs hr8 (off := 0) (by omega)
-  have hr8_8 : s.mem.read64 (rb.x1 + 8#64) = word64OfBytesLE actBs 8 := by
-    simpa using mem_read64_at_local s.mem rb.x1 actBs hr8 (off := 8) (by omega)
-  have hr16 : s.mem.read64 (rb.x1 + 16#64) = word64OfBytesLE actBs 16 := by
-    simpa using mem_read64_at_local s.mem rb.x1 actBs hr8 (off := 16) (by omega)
-  have hr24 : s.mem.read64 (rb.x1 + 24#64) = word64OfBytesLE actBs 24 := by
-    simpa using mem_read64_at_local s.mem rb.x1 actBs hr8 (off := 24) (by omega)
-  let pend' := evalRtSigactionPending (rb.x0.truncate 32) pend actBs
-  let acts' := updateSigActions acts (rb.x0.truncate 32) (evalRtSigactionUpdate actBs)
-  let s0 := s.setSigPending pend'
-  let s1 := s0.setSigAction (rb.x0.truncate 32)
-    { handler  := s.mem.read64 rb.x1
-      flags    := s.mem.read64 (rb.x1 + 8#64) &&& UAPI_SA_FLAGS
-      restorer := s.mem.read64 (rb.x1 + 16#64)
-      mask     := s.mem.read64 (rb.x1 + 24#64) &&& ~~~SIG_UNBLOCKABLE_MASK }
-  have hs1_sa : s1.sigActions = acts' := by
-    dsimp only [s1, s0, acts', CpuState.sigActions, CpuState.setSigAction, CpuState.setSigPending, updateSigActions, evalRtSigactionUpdate]
-    dsimp only [CpuState.sigActions] at hacts
-    rw [hr0, hr8_8, hr16, hr24, hacts]; rfl
-  let sOut := (s1.writeReg64 Reg.x0 0#64).advancePC
-  have hdet : ∀ sRaw, Syscall.standard s sRaw → sRaw = sOut := fun sRaw hsRaw => by
-    rw [syscall_standard_of_det_fn (readReg64_x8 hrb ▸ hnr) rfl hsRaw]; unfold execRtSigaction
-    rw [readReg32_x0 hrb, readReg64_x1 hrb, readReg64_x2 hrb, readReg64_x3 hrb, hold, hsz]
-    dsimp only
-    have hnle : ¬ ((rb.x0.truncate 32).toNat > 64) := by omega
-    have hact_beq : (rb.x1 == 0#64) = false := beq_eq_false_iff_ne.mpr hact_ne
-    have hact_bne : (rb.x1 != 0#64) = true := bne_iff_ne.mpr hact_ne
-    have hkill_f : (rb.x0.truncate 32 == LINUX_SIGKILL) = false := beq_eq_false_iff_ne.mpr hne_kill
-    have hstop_f : (rb.x0.truncate 32 == LINUX_SIGSTOP) = false := beq_eq_false_iff_ne.mpr hne_stop
-    have hguard_f :
-        (rb.x1 != 0#64 && s.mem.read64 rb.x1 != SIG_DFL && s.mem.read64 rb.x1 != SIG_IGN &&
-          rb.x0.truncate 32 != LINUX_SIGSEGV && rb.x0.truncate 32 != LINUX_SIGBUS) = false := by
-      rw [hr0]; rcases hdisp with hh | hh | hh | hh <;> simp [hh]
-    rw [hguard_f]
-    simp only [bne_self_eq_false, Bool.false_eq_true, ↓reduceIte, hact_bne, hact_nowrap,
-      decide_true, Bool.not_true, hallR, Bool.or_false, Bool.and_false, hcr32, hsig_pos, hnle,
-      decide_false, hkill_f, hstop_f, hact_beq, beq_self_eq_true]
-    rw [rtSigaction_s1_eq s (rb.x0.truncate 32) rb.x1 _ actBs hr0, hpend]
-  refine ⟨sOut, hdet, wrapSvcState_nomem rfl rfl,
-    hrun, by simp [sOut, s1, s0, CpuState.setSigAction, CpuState.setSigPending, CpuState.advancePC, CpuState.writeReg64, hpc],
-    fragRegs { rb with x0 := 0#64 } ⊙ fragSigActions acts' ⊙ fragSigPending pend' ⊙ fragPtsTo rb.x1 dq actBs,
-    fun bf hrel => ?_, by simp only [ownFrag_op]; exact .rfl⟩
-  have hs0 := machineRelProp_update_sigPending (s' := s0) (pend' := pend')
-    (rel_perm (by ac_rfl) hrel : MachineRelProp s
-      (fragSigPending pend ⊙ (fragSigActions acts ⊙ fragRegs rb ⊙ fragPtsTo rb.x1 dq actBs ⊙ bf))) rfl
-  have hs1 := machineRelProp_update_sigActions (s' := s1) (acts' := acts')
-    (rel_perm (by ac_rfl) hs0 : MachineRelProp s0
-      (fragSigActions acts ⊙ (fragRegs rb ⊙ fragSigPending pend' ⊙ fragPtsTo rb.x1 dq actBs ⊙ bf)))
-    hs1_sa rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
-  rw [show (fragRegs { rb with x0 := 0#64 } ⊙ fragSigActions acts' ⊙ fragSigPending pend' ⊙
-        fragPtsTo rb.x1 dq actBs) ⊙ bf =
-      fragRegs { rb with x0 := 0#64 } ⊙
-        (fragSigActions acts' ⊙ fragSigPending pend' ⊙ fragPtsTo rb.x1 dq actBs ⊙ bf) by ac_rfl]
-  exact upd_regs (rel_perm (by ac_rfl) hs1)
-    (by rw [MachineRegs.ofState_advancePC, MachineRegs.ofState_writeReg64]
-        change { MachineRegs.ofState s with x0 := 0#64 } = _; rw [hrb])
-    rfl rfl ⟨rfl, rfl⟩ rfl rfl rfl rfl rfl rfl
+  have _ := hact_nowrap
+  refine rawStepAt4_of_linuxSyscallStep_eq halign
+    (by simp only [ofLinux_op, ofLinux_fragSigActions, ofLinux_fragSigPending,
+          ofLinux_fragPtsTo, ownFrag_op]; exact .rfl)
+    hnr (syscall_standard_det_dispatch rfl fun _ => rfl)
+    (linuxStep_rt_sigaction_set_null_pending hact_ne hvalid hold hsz)
+    (by rintro ret fPost ⟨rfl, rfl⟩
+        simp only [ofLinux_op, ofLinux_fragSigActions, ofLinux_fragSigPending,
+          ofLinux_fragPtsTo, ownFrag_op]
+        exact .rfl)
 
-/-- `SYS_rt_sigaction` (`134`) update with writable 32-byte `oldact` (`oldact ≠ 0`, `ptsToUninit`)
+/-- `SYS_rt_sigaction` (`134`) with non-null `act`, non-null `oldact`, and `sigsetsize = 8` while
     owning `fragSigPending pend`. -/
 theorem step_sys_rt_sigaction_set_old_pending_raw {pc : BitVec 64} {rb : MachineRegs}
     {acts : BitVec 32 → SigAction} {pend : BitVec 64} {dq : Iris.DFrac} {actBs : List (BitVec 8)}
@@ -1433,112 +1058,20 @@ theorem step_sys_rt_sigaction_set_old_pending_raw {pc : BitVec 64} {rb : Machine
             ownFrag (fragSigPending (evalRtSigactionPending (rb.x0.truncate 32) pend actBs)) ∗
             ownFrag (fragPtsTo rb.x1 dq actBs) ∗
             ownFrag (fragPtsTo rb.x2 (.own 1) (SigAction.toBytes (acts (rb.x0.truncate 32))))) := by
-  refine rawStepAt4_of_det_svc
-    (b := fragRegs rb ⊙ fragSigActions acts ⊙ fragSigPending pend ⊙ fragPtsTo rb.x1 dq actBs ⊙
-          fragPtsToUninit rb.x2 32)
-    halign (by simp only [ownFrag_op]; exact .rfl) fun s hrun hpc hrel_b => ?_
-  have hrb := regs_of_fragRegs
-    (bf := fragSigActions acts ⊙ fragSigPending pend ⊙ fragPtsTo rb.x1 dq actBs ⊙ fragPtsToUninit rb.x2 32) hrel_b
-  have hacts := acts_of_fragSigActions
-    (bf := fragRegs rb ⊙ fragSigPending pend ⊙ fragPtsTo rb.x1 dq actBs ⊙ fragPtsToUninit rb.x2 32)
-    (rel_perm (by ac_rfl) hrel_b)
-  have hpend := pend_of_fragSigPending
-    (bf := fragRegs rb ⊙ fragSigActions acts ⊙ fragPtsTo rb.x1 dq actBs ⊙ fragPtsToUninit rb.x2 32)
-    (rel_perm (by ac_rfl) hrel_b)
-  obtain ⟨_, hcanRead, _, hr8⟩ :=
-    canRead_and_readBytes_of_fragPtsTo
-      (bf := fragRegs rb ⊙ fragSigActions acts ⊙ fragSigPending pend ⊙ fragPtsToUninit rb.x2 32)
-      (rel_perm (by ac_rfl) hrel_b)
-  obtain ⟨_, hcw32⟩ :=
-    canWrite_of_fragPtsToUninit
-      (bf := fragRegs rb ⊙ fragSigActions acts ⊙ fragSigPending pend ⊙ fragPtsTo rb.x1 dq actBs)
-      (rel_perm (by ac_rfl) hrel_b)
-  obtain ⟨hlen32, hsig_pos, hsig_le, hne_kill, hne_stop, hdisp⟩ := hvalid
-  have hallR : s.mem.allPerm (·.r) rb.x1 32 = true := by
-    rw [hlen32] at hcanRead; exact (Bool.and_eq_true _ _).mp hcanRead |>.1
-  have hcr32 : s.mem.canRead rb.x1 32 = true := by rwa [← hlen32]
-  have hr0 : s.mem.read64 rb.x1 = word64OfBytesLE actBs 0 := by
-    simpa using mem_read64_at_local s.mem rb.x1 actBs hr8 (off := 0) (by omega)
-  have hr8_8 : s.mem.read64 (rb.x1 + 8#64) = word64OfBytesLE actBs 8 := by
-    simpa using mem_read64_at_local s.mem rb.x1 actBs hr8 (off := 8) (by omega)
-  have hr16 : s.mem.read64 (rb.x1 + 16#64) = word64OfBytesLE actBs 16 := by
-    simpa using mem_read64_at_local s.mem rb.x1 actBs hr8 (off := 16) (by omega)
-  have hr24 : s.mem.read64 (rb.x1 + 24#64) = word64OfBytesLE actBs 24 := by
-    simpa using mem_read64_at_local s.mem rb.x1 actBs hr8 (off := 24) (by omega)
-  let oldSa := acts (rb.x0.truncate 32)
-  have holdSa : s.getSigAction (rb.x0.truncate 32) = oldSa := by
-    dsimp only [oldSa, CpuState.getSigAction]
-    dsimp only [CpuState.sigActions] at hacts
-    rw [hacts]
-  let pend' := evalRtSigactionPending (rb.x0.truncate 32) pend actBs
-  let acts' := updateSigActions acts (rb.x0.truncate 32) (evalRtSigactionUpdate actBs)
-  let s0 := s.setSigPending pend'
-  let s1 := s0.setSigAction (rb.x0.truncate 32)
-    { handler  := s.mem.read64 rb.x1
-      flags    := s.mem.read64 (rb.x1 + 8#64) &&& UAPI_SA_FLAGS
-      restorer := s.mem.read64 (rb.x1 + 16#64)
-      mask     := s.mem.read64 (rb.x1 + 24#64) &&& ~~~SIG_UNBLOCKABLE_MASK }
-  have hs1_sa : s1.sigActions = acts' := by
-    dsimp only [s1, s0, acts', CpuState.sigActions, CpuState.setSigAction, CpuState.setSigPending, updateSigActions, evalRtSigactionUpdate]
-    dsimp only [CpuState.sigActions] at hacts
-    rw [hr0, hr8_8, hr16, hr24, hacts]; rfl
-  let sOut := ((s1.setMem (s.mem.writeBytes rb.x2 (SigAction.toBytes oldSa))).writeReg64
-    Reg.x0 0#64).advancePC
-  have hdet : ∀ sRaw, Syscall.standard s sRaw → sRaw = sOut := fun sRaw hsRaw => by
-    rw [syscall_standard_of_det_fn (readReg64_x8 hrb ▸ hnr) rfl hsRaw]; unfold execRtSigaction
-    rw [readReg32_x0 hrb, readReg64_x1 hrb, readReg64_x2 hrb, readReg64_x3 hrb, hsz]
-    dsimp only; rw [holdSa]
-    have hnle : ¬ ((rb.x0.truncate 32).toNat > 64) := by omega
-    have hact_beq : (rb.x1 == 0#64) = false := beq_eq_false_iff_ne.mpr hact_ne
-    have hact_bne : (rb.x1 != 0#64) = true := bne_iff_ne.mpr hact_ne
-    have hold_beq : (rb.x2 == 0#64) = false := beq_eq_false_iff_ne.mpr hold_ne
-    have hkill_f : (rb.x0.truncate 32 == LINUX_SIGKILL) = false := beq_eq_false_iff_ne.mpr hne_kill
-    have hstop_f : (rb.x0.truncate 32 == LINUX_SIGSTOP) = false := beq_eq_false_iff_ne.mpr hne_stop
-    have hguard_f :
-        (rb.x1 != 0#64 && s.mem.read64 rb.x1 != SIG_DFL && s.mem.read64 rb.x1 != SIG_IGN &&
-          rb.x0.truncate 32 != LINUX_SIGSEGV && rb.x0.truncate 32 != LINUX_SIGBUS) = false := by
-      rw [hr0]; rcases hdisp with hh | hh | hh | hh <;> simp [hh]
-    rw [hguard_f]
-    simp only [bne_self_eq_false, Bool.false_eq_true, ↓reduceIte, hact_bne, hact_nowrap,
-      decide_true, Bool.not_true, hallR, Bool.or_false, Bool.and_false, hcr32, hsig_pos, hnle,
-      decide_false, hkill_f, hstop_f, hact_beq, hold_beq, hold_nowrap]
-    rw [rtSigaction_s1_eq s (rb.x0.truncate 32) rb.x1 _ actBs hr0, hpend]
-    simp only [CpuState.setSigAction, CpuState.setSigPending, hcw32, Bool.not_true]
-    rfl
-  refine ⟨sOut, hdet,
-    wrapSvcState_writeBytes (by rw [length_sigAction_toBytes]; exact hcw32) rfl rfl,
-    hrun, by simp [sOut, s1, s0, CpuState.setSigAction, CpuState.setSigPending, CpuState.setMem, CpuState.advancePC, CpuState.writeReg64, hpc],
-    fragRegs { rb with x0 := 0#64 } ⊙ fragSigActions acts' ⊙ fragSigPending pend' ⊙
-      fragPtsTo rb.x1 dq actBs ⊙ fragPtsTo rb.x2 (.own 1) (SigAction.toBytes oldSa),
-    fun bf hrel => ?_, by simp only [ownFrag_op]; exact .rfl⟩
-  have hs0 := machineRelProp_update_sigPending (s' := s0) (pend' := pend')
-    (rel_perm (by ac_rfl) hrel : MachineRelProp s
-      (fragSigPending pend ⊙ (fragSigActions acts ⊙ fragRegs rb ⊙ fragPtsTo rb.x1 dq actBs ⊙ fragPtsToUninit rb.x2 32 ⊙ bf))) rfl
-  have hs1 := machineRelProp_update_sigActions (s' := s1) (acts' := acts')
-    (rel_perm (by ac_rfl) hs0 : MachineRelProp s0
-      (fragSigActions acts ⊙ (fragRegs rb ⊙ fragSigPending pend' ⊙ fragPtsTo rb.x1 dq actBs ⊙ fragPtsToUninit rb.x2 32 ⊙ bf)))
-    hs1_sa rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
-  have hp_uninit :
-      fragSigActions acts' ⊙ (fragRegs rb ⊙ fragSigPending pend' ⊙ fragPtsTo rb.x1 dq actBs ⊙ fragPtsToUninit rb.x2 32 ⊙ bf) =
-      fragPtsToUninit rb.x2 (SigAction.toBytes oldSa).length ⊙
-        (fragRegs rb ⊙ fragSigActions acts' ⊙ fragSigPending pend' ⊙ fragPtsTo rb.x1 dq actBs ⊙ bf) := by
-    rw [length_sigAction_toBytes]; ac_rfl
-  rw [hp_uninit] at hs1
-  have hmem_upd := machineRelProp_setMem_writeBytes_uninit hs1
-  have hs1_mem : s1.mem = s.mem := rfl
-  rw [hs1_mem] at hmem_upd
-  rw [show (fragRegs { rb with x0 := 0#64 } ⊙ fragSigActions acts' ⊙ fragSigPending pend' ⊙
-        fragPtsTo rb.x1 dq actBs ⊙ fragPtsTo rb.x2 (.own 1) (SigAction.toBytes oldSa)) ⊙ bf =
-      fragRegs { rb with x0 := 0#64 } ⊙
-        (fragSigActions acts' ⊙ fragSigPending pend' ⊙ fragPtsTo rb.x1 dq actBs ⊙
-          fragPtsTo rb.x2 (.own 1) (SigAction.toBytes oldSa) ⊙ bf) by ac_rfl]
-  exact upd_regs (rel_perm (by ac_rfl) hmem_upd)
-    (by dsimp only [sOut]; rw [MachineRegs.ofState_advancePC, MachineRegs.ofState_writeReg64,
-            MachineRegs.ofState_setMem]; change { MachineRegs.ofState s with x0 := 0#64 } = _; rw [hrb])
-    rfl rfl ⟨rfl, rfl⟩ rfl rfl rfl rfl rfl rfl
+  have _ := hact_nowrap
+  have _ := hold_nowrap
+  refine rawStepAt4_of_linuxSyscallStep_eq halign
+    (by simp only [ofLinux_op, ofLinux_fragSigActions, ofLinux_fragSigPending,
+          ofLinux_fragPtsTo, ofLinux_fragPtsToUninit, ownFrag_op]; exact .rfl)
+    hnr (syscall_standard_det_dispatch rfl fun _ => rfl)
+    (linuxStep_rt_sigaction_set_old_pending hact_ne hvalid hold_ne hsz)
+    (by rintro ret fPost ⟨rfl, rfl⟩
+        simp only [ofLinux_op, ofLinux_fragSigActions, ofLinux_fragSigPending,
+          ofLinux_fragPtsTo, ownFrag_op]
+        exact .rfl)
 
-/-- `SYS_rt_sigprocmask` (`135`) query with `set = 0` and writable 8-byte `oldset` (`oldset ≠ 0`),
-    without requiring `sigMaskOwn` or `sigPendingOwn`. -/
+/-- `SYS_rt_sigprocmask` (`135`) query (`set = 0`, `oldset ≠ 0`, `sigsetsize = 8`) writing some
+    8-byte `leBytes64 mask` into `oldset` without requiring `sigMaskOwn` or `sigPendingOwn`. -/
 theorem step_sys_rt_sigprocmask_query_old_raw {pc : BitVec 64} {rb : MachineRegs}
     (halign : pc.toNat % 4 = 0)
     (hnr : rb.x8 = SYS_RT_SIGPROCMASK)
@@ -1550,42 +1083,18 @@ theorem step_sys_rt_sigprocmask_query_old_raw {pc : BitVec 64} {rb : MachineRegs
       iprop(∃ mask : BitVec 64,
         ownFrag (fragRegs { rb with x0 := 0#64 }) ∗
         ownFrag (fragPtsTo rb.x2 (.own 1) (leBytes64 mask))) := by
-  refine rawStepAt4_of_det_svc_va_sig (b := fragRegs rb ⊙ fragPtsToUninit rb.x2 8)
-    halign (by simp only [ownFrag_op]; exact .rfl) fun s hva hsig hrun hpc hrel_b => ?_
-  have hrb := regs_of_fragRegs (bf := fragPtsToUninit rb.x2 8) hrel_b
-  obtain ⟨_, hcw8⟩ := canWrite_of_fragPtsToUninit (bf := fragRegs rb) (rel_perm (by ac_rfl) hrel_b)
-  have hva_le2 : rb.x2.toNat + 8 ≤ USER_VA_LIMIT := va_bound_of_canWrite hva (by decide) (by decide) hcw8
-  have hlim_u64 : USER_VA_LIMIT ≤ 2 ^ 64 := by decide
-  have hbound2 : decide (rb.x2.toNat + 8 ≤ 2 ^ 64) = true := decide_eq_true (by omega)
-  let sOut := ((s.setMem (s.mem.writeBytes rb.x2 (leBytes64 s.sigMask))).writeReg64 Reg.x0 0#64).advancePC
-  have hdet : ∀ sRaw, Syscall.standard s sRaw → sRaw = sOut := fun sRaw hsRaw => by
-    rw [syscall_standard_of_det_fn (readReg64_x8 hrb ▸ hnr) rfl hsRaw]; unfold execRtSigprocmask
-    rw [readReg64_x1 hrb, readReg64_x2 hrb, readReg64_x3 hrb, hset, hsz]
-    dsimp only
-    have hold_beq : (rb.x2 == 0#64) = false := beq_eq_false_iff_ne.mpr hold_ne
-    have hpend : sOut.sigPending &&& ~~~sOut.sigMask = 0#64 := hsig.1
-    rw [hbound2]
-    simp [hold_beq, hcw8, sOut, hpend]
-  refine ⟨sOut, hdet,
-    wrapSvcState_writeBytes (by simp [leBytes64]; exact hcw8) rfl rfl,
-    hrun, by simp [sOut, CpuState.setMem, CpuState.advancePC, CpuState.writeReg64, hpc],
-    fragRegs { rb with x0 := 0#64 } ⊙ fragPtsTo rb.x2 (.own 1) (leBytes64 s.sigMask),
-    fun bf hrel => ?_,
-    by simp only [ownFrag_op]; exact Iris.BI.exists_intro_trans s.sigMask .rfl⟩
-  have hperm_in :
-      (fragRegs rb ⊙ fragPtsToUninit rb.x2 8) ⊙ bf =
-      fragPtsToUninit rb.x2 (leBytes64 s.sigMask).length ⊙ fragRegs rb ⊙ bf := by
-    simp [leBytes64]; ac_rfl
-  rw [hperm_in] at hrel
-  have hmem_upd := machineRelProp_setMem_writeBytes_uninit hrel
-  rw [show (fragRegs { rb with x0 := 0#64 } ⊙ fragPtsTo rb.x2 (.own 1) (leBytes64 s.sigMask)) ⊙ bf =
-      fragRegs { rb with x0 := 0#64 } ⊙ fragPtsTo rb.x2 (.own 1) (leBytes64 s.sigMask) ⊙ bf by ac_rfl]
-  exact upd_regs (rel_perm (by ac_rfl) hmem_upd)
-    (by dsimp only [sOut]; rw [MachineRegs.ofState_advancePC, MachineRegs.ofState_writeReg64,
-            MachineRegs.ofState_setMem, hrb]; rfl)
-    rfl rfl ⟨rfl, rfl⟩ rfl rfl rfl rfl rfl rfl
+  refine rawStepAt4_of_linuxSyscallStep_eq halign
+    (by simp only [ofLinux_fragPtsToUninit, ownFrag_op]; exact .rfl)
+    hnr (syscall_standard_det_dispatch rfl fun _ => rfl)
+    (linuxStep_rt_sigprocmask_query_old hset hold_ne hsz)
+    (fun ret fPost ⟨hret, mask, hf⟩ => by
+      subst hret; subst hf
+      refine Iris.BI.exists_intro_trans mask ?_
+      simp only [ofLinux_fragPtsTo, ownFrag_op]
+      exact .rfl)
 
-/-- `SYS_rt_sigprocmask` (`135`) query with `set = 0`, `sigMaskOwn mask`, and writable 8-byte `oldset`. -/
+/-- `SYS_rt_sigprocmask` (`135`) query (`set = 0`, `oldset ≠ 0`, `sigsetsize = 8`) while owning
+    `fragSigMask mask`. -/
 theorem step_sys_rt_sigprocmask_query_old_own_raw {pc : BitVec 64} {rb : MachineRegs}
     {mask : BitVec 64}
     (halign : pc.toNat % 4 = 0)
@@ -1597,43 +1106,16 @@ theorem step_sys_rt_sigprocmask_query_old_own_raw {pc : BitVec 64} {rb : Machine
       iprop(ownFrag (fragRegs rb) ∗ ownFrag (fragSigMask mask) ∗ ownFrag (fragPtsToUninit rb.x2 8))
       iprop(ownFrag (fragRegs { rb with x0 := 0#64 }) ∗ ownFrag (fragSigMask mask) ∗
             ownFrag (fragPtsTo rb.x2 (.own 1) (leBytes64 mask))) := by
-  refine rawStepAt4_of_det_svc_va_sig
-    (b := fragRegs rb ⊙ fragSigMask mask ⊙ fragPtsToUninit rb.x2 8)
-    halign (by simp only [ownFrag_op]; exact .rfl) fun s hva hsig hrun hpc hrel_b => ?_
-  have hrb := regs_of_fragRegs (bf := fragSigMask mask ⊙ fragPtsToUninit rb.x2 8) hrel_b
-  have hmask := mask_of_fragSigMask (bf := fragRegs rb ⊙ fragPtsToUninit rb.x2 8) (rel_perm (by ac_rfl) hrel_b)
-  obtain ⟨_, hcw8⟩ := canWrite_of_fragPtsToUninit (bf := fragRegs rb ⊙ fragSigMask mask) (rel_perm (by ac_rfl) hrel_b)
-  have hva_le2 : rb.x2.toNat + 8 ≤ USER_VA_LIMIT := va_bound_of_canWrite hva (by decide) (by decide) hcw8
-  have hlim_u64 : USER_VA_LIMIT ≤ 2 ^ 64 := by decide
-  have hbound2 : decide (rb.x2.toNat + 8 ≤ 2 ^ 64) = true := decide_eq_true (by omega)
-  let sOut := ((s.setMem (s.mem.writeBytes rb.x2 (leBytes64 mask))).writeReg64 Reg.x0 0#64).advancePC
-  have hdet : ∀ sRaw, Syscall.standard s sRaw → sRaw = sOut := fun sRaw hsRaw => by
-    rw [syscall_standard_of_det_fn (readReg64_x8 hrb ▸ hnr) rfl hsRaw]; unfold execRtSigprocmask
-    rw [readReg64_x1 hrb, readReg64_x2 hrb, readReg64_x3 hrb, hset, hsz]
-    dsimp only
-    have hold_beq : (rb.x2 == 0#64) = false := beq_eq_false_iff_ne.mpr hold_ne
-    have hpend : sOut.sigPending &&& ~~~sOut.sigMask = 0#64 := hsig.1
-    rw [hbound2, hmask]
-    simp [hold_beq, hcw8, sOut, hpend]
-  refine ⟨sOut, hdet,
-    wrapSvcState_writeBytes (by simp [leBytes64]; exact hcw8) rfl rfl,
-    hrun, by simp [sOut, CpuState.setMem, CpuState.advancePC, CpuState.writeReg64, hpc],
-    fragRegs { rb with x0 := 0#64 } ⊙ fragSigMask mask ⊙ fragPtsTo rb.x2 (.own 1) (leBytes64 mask),
-    fun bf hrel => ?_, by simp only [ownFrag_op]; exact .rfl⟩
-  have hperm_in :
-      (fragRegs rb ⊙ fragSigMask mask ⊙ fragPtsToUninit rb.x2 8) ⊙ bf =
-      fragPtsToUninit rb.x2 (leBytes64 mask).length ⊙ (fragRegs rb ⊙ fragSigMask mask ⊙ bf) := by
-    simp [leBytes64]; ac_rfl
-  rw [hperm_in] at hrel
-  have hmem_upd := machineRelProp_setMem_writeBytes_uninit hrel
-  rw [show (fragRegs { rb with x0 := 0#64 } ⊙ fragSigMask mask ⊙ fragPtsTo rb.x2 (.own 1) (leBytes64 mask)) ⊙ bf =
-      fragRegs { rb with x0 := 0#64 } ⊙ (fragSigMask mask ⊙ fragPtsTo rb.x2 (.own 1) (leBytes64 mask) ⊙ bf) by ac_rfl]
-  exact upd_regs (rel_perm (by ac_rfl) hmem_upd)
-    (by dsimp only [sOut]; rw [MachineRegs.ofState_advancePC, MachineRegs.ofState_writeReg64,
-            MachineRegs.ofState_setMem, hrb]; rfl)
-    rfl rfl ⟨rfl, rfl⟩ rfl rfl rfl rfl rfl rfl
+  refine rawStepAt4_of_linuxSyscallStep_eq halign
+    (by simp only [ofLinux_op, ofLinux_fragSigMask, ofLinux_fragPtsToUninit, ownFrag_op]
+        exact .rfl)
+    hnr (syscall_standard_det_dispatch rfl fun _ => rfl)
+    (linuxStep_rt_sigprocmask_query_old_own hset hold_ne hsz)
+    (by rintro ret fPost ⟨rfl, rfl⟩
+        simp only [ofLinux_op, ofLinux_fragSigMask, ofLinux_fragPtsTo, ownFrag_op]
+        exact .rfl)
 
-/-- `SYS_rt_sigprocmask` (`135`) mask update (`set ≠ 0`, `oldset = 0`, `sigsetsize = 8`) when no
+/-- `SYS_rt_sigprocmask` (`135`) update (`set ≠ 0`, `oldset = 0`, `sigsetsize = 8`) when no
     pending signal becomes deliverable (`(pend &&& ~~~newMask) = 0#64`). -/
 theorem step_sys_rt_sigprocmask_set_mask_raw {pc : BitVec 64} {rb : MachineRegs}
     {mask pend : BitVec 64} {dq : Iris.DFrac} {setBs : List (BitVec 8)}
@@ -1653,63 +1135,19 @@ theorem step_sys_rt_sigprocmask_set_mask_raw {pc : BitVec 64} {rb : MachineRegs}
             ownFrag (fragSigMask (evalRtSigprocmaskUpdate (rb.x0.truncate 32) mask setBs)) ∗
             ownFrag (fragSigPending pend) ∗
             ownFrag (fragPtsTo rb.x1 dq setBs)) := by
-  refine rawStepAt4_of_det_svc_va
-    (b := fragRegs rb ⊙ fragSigMask mask ⊙ fragSigPending pend ⊙ fragPtsTo rb.x1 dq setBs)
-    halign (by simp only [ownFrag_op]; exact .rfl) fun s hva hrun hpc hrel_b => ?_
-  have hrb := regs_of_fragRegs
-    (bf := fragSigMask mask ⊙ fragSigPending pend ⊙ fragPtsTo rb.x1 dq setBs) hrel_b
-  have hmask := mask_of_fragSigMask
-    (bf := fragRegs rb ⊙ fragSigPending pend ⊙ fragPtsTo rb.x1 dq setBs) (rel_perm (by ac_rfl) hrel_b)
-  have hpend := pend_of_fragSigPending
-    (bf := fragRegs rb ⊙ fragSigMask mask ⊙ fragPtsTo rb.x1 dq setBs) (rel_perm (by ac_rfl) hrel_b)
-  obtain ⟨_, hcanRead, _, hr8⟩ := canRead_and_readBytes_of_fragPtsTo
-    (bf := fragRegs rb ⊙ fragSigMask mask ⊙ fragSigPending pend) (rel_perm (by ac_rfl) hrel_b)
-  have hcr8 : s.mem.canRead rb.x1 8 = true := by rwa [← hset_len]
-  have hallR : s.mem.allPerm (·.r) rb.x1 8 = true := (Bool.and_eq_true _ _).mp hcr8 |>.1
-  have hva_le1 : rb.x1.toNat + 8 ≤ USER_VA_LIMIT := va_bound_of_canRead hva (by decide) (by decide) hcr8
-  have hlim_u64 : USER_VA_LIMIT ≤ 2 ^ 64 := by decide
-  have hbound1 : decide (rb.x1.toNat + 8 ≤ 2 ^ 64) = true := decide_eq_true (by omega)
-  have hr64 : s.mem.read64 rb.x1 = word64OfBytesLE setBs 0 := by
-    simpa using mem_read64_at_local s.mem rb.x1 setBs hr8 (off := 0) (by omega)
-  let newMask := evalRtSigprocmaskUpdate (rb.x0.truncate 32) mask setBs
-  let s1 := s.setSigMask newMask
-  let sOut := (s1.writeReg64 Reg.x0 0#64).advancePC
-  have hdet : ∀ sRaw, Syscall.standard s sRaw → sRaw = sOut := fun sRaw hsRaw => by
-    rw [syscall_standard_of_det_fn (readReg64_x8 hrb ▸ hnr) rfl hsRaw]; unfold execRtSigprocmask
-    rw [readReg32_x0 hrb, readReg64_x1 hrb, readReg64_x2 hrb, readReg64_x3 hrb, hold, hsz]
-    dsimp only
-    have hset_bne : (rb.x1 != 0#64) = true := bne_iff_ne.mpr hset_ne
-    have hset_beq : (rb.x1 == 0#64) = false := beq_eq_false_iff_ne.mpr hset_ne
-    have hhow_guard : (rb.x0.truncate 32 != 0#32 && rb.x0.truncate 32 != 1#32 &&
-        rb.x0.truncate 32 != 2#32) = false := by
-      rcases hhow with hh | hh | hh <;> simp [hh]
-    have hnm_eq : ((if rb.x0.truncate 32 == 0#32 then mask ||| word64OfBytesLE setBs 0
-        else if rb.x0.truncate 32 == 1#32 then mask &&& ~~~word64OfBytesLE setBs 0
-        else word64OfBytesLE setBs 0) &&& ~~~SIG_UNBLOCKABLE_MASK) = newMask := rfl
-    rw [hbound1, hr64, hmask]
-    simp only [bne_self_eq_false, Bool.false_eq_true, ↓reduceIte, hset_bne,
-      Bool.not_true, Bool.and_false, hallR, hcr8, hhow_guard, hset_beq, hnm_eq, beq_self_eq_true]
-    change (if (sOut.sigPending &&& ~~~sOut.sigMask == 0#64) = true then sOut else _) = sOut
-    have hsp_eq : sOut.sigPending = pend := hpend
-    have hsm_eq : sOut.sigMask = newMask := rfl
-    rw [hsp_eq, hsm_eq, hnodeliv]; rfl
-  refine ⟨sOut, hdet, wrapSvcState_nomem rfl rfl,
-    hrun, by simp [sOut, s1, CpuState.setSigMask, CpuState.advancePC, CpuState.writeReg64, hpc],
-    fragRegs { rb with x0 := 0#64 } ⊙ fragSigMask newMask ⊙ fragSigPending pend ⊙ fragPtsTo rb.x1 dq setBs,
-    fun bf hrel => ?_, by simp only [ownFrag_op]; exact .rfl⟩
-  have hs1 := machineRelProp_update_sigMask (s' := s1) (mask' := newMask)
-    (rel_perm (by ac_rfl) hrel : MachineRelProp s
-      (fragSigMask mask ⊙ (fragRegs rb ⊙ fragSigPending pend ⊙ fragPtsTo rb.x1 dq setBs ⊙ bf))) rfl
-  rw [show (fragRegs { rb with x0 := 0#64 } ⊙ fragSigMask newMask ⊙ fragSigPending pend ⊙ fragPtsTo rb.x1 dq setBs) ⊙ bf =
-      fragRegs { rb with x0 := 0#64 } ⊙ (fragSigMask newMask ⊙ fragSigPending pend ⊙ fragPtsTo rb.x1 dq setBs ⊙ bf) by ac_rfl]
-  exact upd_regs (rel_perm (by ac_rfl) hs1)
-    (by dsimp only [sOut, s1]; rw [MachineRegs.ofState_advancePC, MachineRegs.ofState_writeReg64,
-            ofState_setSigMask, hrb]; rfl)
-    rfl rfl ⟨rfl, rfl⟩ rfl rfl rfl rfl rfl rfl
+  refine rawStepAt4_of_linuxSyscallStep_eq halign
+    (by simp only [ofLinux_op, ofLinux_fragSigMask, ofLinux_fragSigPending,
+          ofLinux_fragPtsTo, ownFrag_op]; exact .rfl)
+    hnr (syscall_standard_det_dispatch rfl fun _ => rfl)
+    (linuxStep_rt_sigprocmask_set_mask hhow hset_ne hset_len hold hsz hnodeliv)
+    (by rintro ret fPost ⟨rfl, rfl⟩
+        simp only [ofLinux_op, ofLinux_fragSigMask, ofLinux_fragSigPending,
+          ofLinux_fragPtsTo, ownFrag_op]
+        exact .rfl)
 
-/-- `SYS_rt_sigprocmask` (`135`) mask update (`set ≠ 0`, `oldset ≠ 0`, `ptsToUninit rb.x2 8`,
-    `sigsetsize = 8`) when no pending signal becomes deliverable (`(pend &&& ~~~newMask) = 0#64`),
-    writing `leBytes64 mask` to `rb.x2` and updating `sigMaskOwn`. -/
+/-- `SYS_rt_sigprocmask` (`135`) update (`set ≠ 0`, `oldset ≠ 0`, `sigsetsize = 8`) when no
+    pending signal becomes deliverable (`(pend &&& ~~~newMask) = 0#64`), writing `leBytes64 mask`
+    to `rb.x2` and updating `sigMaskOwn`. -/
 theorem step_sys_rt_sigprocmask_set_mask_old_raw {pc : BitVec 64} {rb : MachineRegs}
     {mask pend : BitVec 64} {dq : Iris.DFrac} {setBs : List (BitVec 8)}
     (halign : pc.toNat % 4 = 0)
@@ -1730,91 +1168,17 @@ theorem step_sys_rt_sigprocmask_set_mask_old_raw {pc : BitVec 64} {rb : MachineR
             ownFrag (fragSigPending pend) ∗
             ownFrag (fragPtsTo rb.x1 dq setBs) ∗
             ownFrag (fragPtsTo rb.x2 (.own 1) (leBytes64 mask))) := by
-  refine rawStepAt4_of_det_svc_va
-    (b := fragRegs rb ⊙ fragSigMask mask ⊙ fragSigPending pend ⊙ fragPtsTo rb.x1 dq setBs ⊙
-          fragPtsToUninit rb.x2 8)
-    halign (by simp only [ownFrag_op]; exact .rfl) fun s hva hrun hpc hrel_b => ?_
-  have hrb := regs_of_fragRegs
-    (bf := fragSigMask mask ⊙ fragSigPending pend ⊙ fragPtsTo rb.x1 dq setBs ⊙ fragPtsToUninit rb.x2 8) hrel_b
-  have hmask := mask_of_fragSigMask
-    (bf := fragRegs rb ⊙ fragSigPending pend ⊙ fragPtsTo rb.x1 dq setBs ⊙ fragPtsToUninit rb.x2 8)
-    (rel_perm (by ac_rfl) hrel_b)
-  have hpend := pend_of_fragSigPending
-    (bf := fragRegs rb ⊙ fragSigMask mask ⊙ fragPtsTo rb.x1 dq setBs ⊙ fragPtsToUninit rb.x2 8)
-    (rel_perm (by ac_rfl) hrel_b)
-  obtain ⟨_, hcanRead, _, hr8⟩ := canRead_and_readBytes_of_fragPtsTo
-    (bf := fragRegs rb ⊙ fragSigMask mask ⊙ fragSigPending pend ⊙ fragPtsToUninit rb.x2 8)
-    (rel_perm (by ac_rfl) hrel_b)
-  obtain ⟨_, hcw8⟩ := canWrite_of_fragPtsToUninit
-    (bf := fragRegs rb ⊙ fragSigMask mask ⊙ fragSigPending pend ⊙ fragPtsTo rb.x1 dq setBs)
-    (rel_perm (by ac_rfl) hrel_b)
-  have hcr8 : s.mem.canRead rb.x1 8 = true := by rwa [← hset_len]
-  have hallR : s.mem.allPerm (·.r) rb.x1 8 = true := (Bool.and_eq_true _ _).mp hcr8 |>.1
-  have hva_le1 : rb.x1.toNat + 8 ≤ USER_VA_LIMIT := va_bound_of_canRead hva (by decide) (by decide) hcr8
-  have hva_le2 : rb.x2.toNat + 8 ≤ USER_VA_LIMIT := va_bound_of_canWrite hva (by decide) (by decide) hcw8
-  have hlim_u64 : USER_VA_LIMIT ≤ 2 ^ 64 := by decide
-  have hbound1 : decide (rb.x1.toNat + 8 ≤ 2 ^ 64) = true := decide_eq_true (by omega)
-  have hbound2 : decide (rb.x2.toNat + 8 ≤ 2 ^ 64) = true := decide_eq_true (by omega)
-  have hr64 : s.mem.read64 rb.x1 = word64OfBytesLE setBs 0 := by
-    simpa using mem_read64_at_local s.mem rb.x1 setBs hr8 (off := 0) (by omega)
-  let newMask := evalRtSigprocmaskUpdate (rb.x0.truncate 32) mask setBs
-  let s1 := s.setSigMask newMask
-  let sOut := ((s1.setMem (s.mem.writeBytes rb.x2 (leBytes64 mask))).writeReg64 Reg.x0 0#64).advancePC
-  have hdet : ∀ sRaw, Syscall.standard s sRaw → sRaw = sOut := fun sRaw hsRaw => by
-    rw [syscall_standard_of_det_fn (readReg64_x8 hrb ▸ hnr) rfl hsRaw]; unfold execRtSigprocmask
-    rw [readReg32_x0 hrb, readReg64_x1 hrb, readReg64_x2 hrb, readReg64_x3 hrb, hsz]
-    dsimp only
-    have hset_bne : (rb.x1 != 0#64) = true := bne_iff_ne.mpr hset_ne
-    have hset_beq : (rb.x1 == 0#64) = false := beq_eq_false_iff_ne.mpr hset_ne
-    have hold_beq : (rb.x2 == 0#64) = false := beq_eq_false_iff_ne.mpr hold_ne
-    have hhow_guard : (rb.x0.truncate 32 != 0#32 && rb.x0.truncate 32 != 1#32 &&
-        rb.x0.truncate 32 != 2#32) = false := by
-      rcases hhow with hh | hh | hh <;> simp [hh]
-    have hnm_eq : ((if rb.x0.truncate 32 == 0#32 then mask ||| word64OfBytesLE setBs 0
-        else if rb.x0.truncate 32 == 1#32 then mask &&& ~~~word64OfBytesLE setBs 0
-        else word64OfBytesLE setBs 0) &&& ~~~SIG_UNBLOCKABLE_MASK) = newMask := rfl
-    have hmem_s1 : (s.setSigMask newMask).mem = s.mem := rfl
-    rw [hbound1, hbound2, hr64, hmask]
-    simp only [bne_self_eq_false, Bool.false_eq_true, ↓reduceIte, hset_bne,
-      Bool.not_true, Bool.and_false, Bool.or_false, hallR, hcr8, hhow_guard, hset_beq,
-      hold_beq, hnm_eq, hmem_s1, hcw8]
-    change (if (sOut.sigPending &&& ~~~sOut.sigMask == 0#64) = true then sOut else _) = sOut
-    have hsp_eq : sOut.sigPending = pend := hpend
-    have hsm_eq : sOut.sigMask = newMask := rfl
-    rw [hsp_eq, hsm_eq, hnodeliv]; rfl
-  refine ⟨sOut, hdet,
-    wrapSvcState_writeBytes (by simp [leBytes64]; exact hcw8) rfl rfl,
-    hrun, by simp [sOut, s1, CpuState.setSigMask, CpuState.setMem, CpuState.advancePC, CpuState.writeReg64, hpc],
-    fragRegs { rb with x0 := 0#64 } ⊙ fragSigMask newMask ⊙ fragSigPending pend ⊙
-      fragPtsTo rb.x1 dq setBs ⊙ fragPtsTo rb.x2 (.own 1) (leBytes64 mask),
-    fun bf hrel => ?_, by simp only [ownFrag_op]; exact .rfl⟩
-  have hs1 := machineRelProp_update_sigMask (s' := s1) (mask' := newMask)
-    (rel_perm (by ac_rfl) hrel : MachineRelProp s
-      (fragSigMask mask ⊙ (fragRegs rb ⊙ fragSigPending pend ⊙ fragPtsTo rb.x1 dq setBs ⊙ fragPtsToUninit rb.x2 8 ⊙ bf))) rfl
-  have hp_uninit :
-      fragSigMask newMask ⊙ (fragRegs rb ⊙ fragSigPending pend ⊙ fragPtsTo rb.x1 dq setBs ⊙ fragPtsToUninit rb.x2 8 ⊙ bf) =
-      fragPtsToUninit rb.x2 (leBytes64 mask).length ⊙
-        (fragRegs rb ⊙ fragSigMask newMask ⊙ fragSigPending pend ⊙ fragPtsTo rb.x1 dq setBs ⊙ bf) := by
-    simp [leBytes64]; ac_rfl
-  rw [hp_uninit] at hs1
-  have hmem_upd := machineRelProp_setMem_writeBytes_uninit hs1
-  have hs1_mem : s1.mem = s.mem := rfl
-  rw [hs1_mem] at hmem_upd
-  rw [show (fragRegs { rb with x0 := 0#64 } ⊙ fragSigMask newMask ⊙ fragSigPending pend ⊙
-        fragPtsTo rb.x1 dq setBs ⊙ fragPtsTo rb.x2 (.own 1) (leBytes64 mask)) ⊙ bf =
-      fragRegs { rb with x0 := 0#64 } ⊙
-        (fragSigMask newMask ⊙ fragSigPending pend ⊙ fragPtsTo rb.x1 dq setBs ⊙
-          fragPtsTo rb.x2 (.own 1) (leBytes64 mask) ⊙ bf) by ac_rfl]
-  exact upd_regs (rel_perm (by ac_rfl) hmem_upd)
-    (by dsimp only [sOut, s1]; rw [MachineRegs.ofState_advancePC, MachineRegs.ofState_writeReg64,
-            MachineRegs.ofState_setMem, ofState_setSigMask, hrb]; rfl)
-    rfl rfl ⟨rfl, rfl⟩ rfl rfl rfl rfl rfl rfl
+  refine rawStepAt4_of_linuxSyscallStep_eq halign
+    (by simp only [ofLinux_op, ofLinux_fragSigMask, ofLinux_fragSigPending,
+          ofLinux_fragPtsTo, ofLinux_fragPtsToUninit, ownFrag_op]; exact .rfl)
+    hnr (syscall_standard_det_dispatch rfl fun _ => rfl)
+    (linuxStep_rt_sigprocmask_set_mask_old hhow hset_ne hset_len hold_ne hsz hnodeliv)
+    (by rintro ret fPost ⟨rfl, rfl⟩
+        simp only [ofLinux_op, ofLinux_fragSigMask, ofLinux_fragSigPending,
+          ofLinux_fragPtsTo, ownFrag_op]
+        exact .rfl)
 
-private theorem sigabrt_bit_5 : SIGABRT_BIT[5] = true := by decide
-
-private theorem sig_unblockable_bit_5 : SIG_UNBLOCKABLE_MASK[5] = false := by decide
-
-/-- `SYS_rt_sigprocmask` (`135`) `SIG_UNBLOCK` (`how = 1#32`, `set ≠ 0`, `oldset = 0`) of a mask
+/-- `SYS_rt_sigprocmask` (`135`) `SIG_UNBLOCK` (`how = 1`) with `set ≠ 0`, `oldset = 0` on a set
     that does not clear `SIGABRT_BIT` (`(word64OfBytesLE setBs 0 &&& SIGABRT_BIT) = 0#64`):
     updates `sigMaskOwn` without requiring `sigPendingOwn` (via `SigStateInv`). -/
 theorem step_sys_rt_sigprocmask_unblock_nonabrt_raw {pc : BitVec 64} {rb : MachineRegs}
@@ -1832,69 +1196,15 @@ theorem step_sys_rt_sigprocmask_unblock_nonabrt_raw {pc : BitVec 64} {rb : Machi
       iprop(ownFrag (fragRegs { rb with x0 := 0#64 }) ∗
             ownFrag (fragSigMask ((mask &&& ~~~word64OfBytesLE setBs 0) &&& ~~~SIG_UNBLOCKABLE_MASK)) ∗
             ownFrag (fragPtsTo rb.x1 dq setBs)) := by
-  refine rawStepAt4_of_det_svc_va_sig
-    (b := fragRegs rb ⊙ fragSigMask mask ⊙ fragPtsTo rb.x1 dq setBs)
-    halign (by simp only [ownFrag_op]; exact .rfl) fun s hva hsig hrun hpc hrel_b => ?_
-  have hrb := regs_of_fragRegs (bf := fragSigMask mask ⊙ fragPtsTo rb.x1 dq setBs) hrel_b
-  have hmask := mask_of_fragSigMask (bf := fragRegs rb ⊙ fragPtsTo rb.x1 dq setBs) (rel_perm (by ac_rfl) hrel_b)
-  obtain ⟨_, hcanRead, _, hr8⟩ := canRead_and_readBytes_of_fragPtsTo
-    (bf := fragRegs rb ⊙ fragSigMask mask) (rel_perm (by ac_rfl) hrel_b)
-  have hcr8 : s.mem.canRead rb.x1 8 = true := by rwa [← hset_len]
-  have hallR : s.mem.allPerm (·.r) rb.x1 8 = true := (Bool.and_eq_true _ _).mp hcr8 |>.1
-  have hva_le1 : rb.x1.toNat + 8 ≤ USER_VA_LIMIT := va_bound_of_canRead hva (by decide) (by decide) hcr8
-  have hlim_u64 : USER_VA_LIMIT ≤ 2 ^ 64 := by decide
-  have hbound1 : decide (rb.x1.toNat + 8 ≤ 2 ^ 64) = true := decide_eq_true (by omega)
-  have hr64 : s.mem.read64 rb.x1 = word64OfBytesLE setBs 0 := by
-    simpa using mem_read64_at_local s.mem rb.x1 setBs hr8 (off := 0) (by omega)
-  let newMask := (mask &&& ~~~word64OfBytesLE setBs 0) &&& ~~~SIG_UNBLOCKABLE_MASK
-  have hdeliv0 : s.sigPending &&& ~~~newMask = 0#64 := by
-    apply BitVec.eq_of_getElem_eq; intro i hi
-    have h1 := congrArg (·[i]) hsig.1
-    have h2 := congrArg (·[i]) hsig.2
-    simp only [hmask, BitVec.getElem_and, BitVec.getElem_not, BitVec.getElem_zero] at h1 h2 ⊢
-    by_cases hi5 : i = 5
-    · subst hi5
-      have hw5 := congrArg (·[5]) hnoabrt
-      simp only [BitVec.getElem_and, BitVec.getElem_zero, sigabrt_bit_5, Bool.and_true] at hw5
-      simpa [newMask, hw5, sig_unblockable_bit_5] using h1
-    · have habrt : SIGABRT_BIT[i] = false := by clear h1 h2; revert i hi hi5; decide
-      simp [habrt] at h2
-      simp [h2]
-  let s1 := s.setSigMask newMask
-  let sOut := (s1.writeReg64 Reg.x0 0#64).advancePC
-  have hdet : ∀ sRaw, Syscall.standard s sRaw → sRaw = sOut := fun sRaw hsRaw => by
-    rw [syscall_standard_of_det_fn (readReg64_x8 hrb ▸ hnr) rfl hsRaw]; unfold execRtSigprocmask
-    rw [readReg32_x0 hrb, readReg64_x1 hrb, readReg64_x2 hrb, readReg64_x3 hrb, hhow, hold, hsz]
-    dsimp only
-    have hset_bne : (rb.x1 != 0#64) = true := bne_iff_ne.mpr hset_ne
-    have hset_beq : (rb.x1 == 0#64) = false := beq_eq_false_iff_ne.mpr hset_ne
-    rw [hbound1, hr64, hmask]
-    simp only [bne_self_eq_false, Bool.false_eq_true, ↓reduceIte, hset_bne,
-      Bool.not_true, Bool.and_false, hallR, hcr8, hset_beq, beq_self_eq_true,
-      show (1#32 == 0#32) = false from rfl]
-    change (if (sOut.sigPending &&& ~~~sOut.sigMask == 0#64) = true then sOut else _) = sOut
-    have hsp_eq : sOut.sigPending = s.sigPending := rfl
-    have hsm_eq : sOut.sigMask = newMask := rfl
-    rw [hsp_eq, hsm_eq, hdeliv0]; rfl
-  refine ⟨sOut, hdet, wrapSvcState_nomem rfl rfl,
-    hrun, by simp [sOut, s1, CpuState.setSigMask, CpuState.advancePC, CpuState.writeReg64, hpc],
-    fragRegs { rb with x0 := 0#64 } ⊙ fragSigMask newMask ⊙ fragPtsTo rb.x1 dq setBs,
-    fun bf hrel => ?_, by simp only [ownFrag_op]; exact .rfl⟩
-  have hs1 := machineRelProp_update_sigMask (s' := s1) (mask' := newMask)
-    (rel_perm (by ac_rfl) hrel : MachineRelProp s
-      (fragSigMask mask ⊙ (fragRegs rb ⊙ fragPtsTo rb.x1 dq setBs ⊙ bf))) rfl
-  rw [show (fragRegs { rb with x0 := 0#64 } ⊙ fragSigMask newMask ⊙ fragPtsTo rb.x1 dq setBs) ⊙ bf =
-      fragRegs { rb with x0 := 0#64 } ⊙ (fragSigMask newMask ⊙ fragPtsTo rb.x1 dq setBs ⊙ bf) by ac_rfl]
-  exact upd_regs (rel_perm (by ac_rfl) hs1)
-    (by dsimp only [sOut, s1]; rw [MachineRegs.ofState_advancePC, MachineRegs.ofState_writeReg64,
-            ofState_setSigMask, hrb]; rfl)
-    rfl rfl ⟨rfl, rfl⟩ rfl rfl rfl rfl rfl rfl
+  refine rawStepAt4_of_linuxSyscallStep_eq halign
+    (by simp only [ofLinux_op, ofLinux_fragSigMask, ofLinux_fragPtsTo, ownFrag_op]; exact .rfl)
+    hnr (syscall_standard_det_dispatch rfl fun _ => rfl)
+    (linuxStep_rt_sigprocmask_unblock_nonabrt hhow hset_ne hset_len hold hsz hnoabrt)
+    (by rintro ret fPost ⟨rfl, rfl⟩
+        simp only [ofLinux_op, ofLinux_fragSigMask, ofLinux_fragPtsTo, ownFrag_op]
+        exact .rfl)
 
-private theorem readReg32_x2_sig {s : State} {rb : MachineRegs} (h : MachineRegs.ofState s = rb) :
-    s.readReg32 Reg.x2 = rb.x2.truncate 32 := by
-  change (s.readReg64 Reg.x2).truncate 32 = _; rw [readReg64_x2 h]
-
-/-- `SYS_tkill` (`130`) sending `SIGABRT` (`6`) to `tid = 1` while `SIGABRT` has `SIG_DFL`
+/-- `SYS_tkill` (`130`) targeting `tid = 1` with `sig = SIGABRT` (`6`) when `SIGABRT` has `SIG_DFL`
     disposition and is blocked (`(mask &&& SIGABRT_BIT) ≠ 0#64`): queues `SIGABRT_BIT` in
     `sigPendingOwn`, returns `0#64` in `x0`, and advances PC by 4. -/
 theorem step_sys_tkill_sigabrt_blocked_raw {pc : BitVec 64} {rb : MachineRegs}
@@ -1910,42 +1220,21 @@ theorem step_sys_tkill_sigabrt_blocked_raw {pc : BitVec 64} {rb : MachineRegs}
             ownFrag (fragSigMask mask) ∗ ownFrag (fragSigPending pend))
       iprop(ownFrag (fragRegs { rb with x0 := 0#64 }) ∗ ownFrag (fragSigActions acts) ∗
             ownFrag (fragSigMask mask) ∗ ownFrag (fragSigPending (pend ||| SIGABRT_BIT))) := by
-  refine rawStepAt4_of_det_svc
-    (b := fragRegs rb ⊙ fragSigActions acts ⊙ fragSigMask mask ⊙ fragSigPending pend)
-    halign (by simp only [ownFrag_op]; exact .rfl) fun s hrun hpc hrel_b => ?_
-  have hrb := regs_of_fragRegs
-    (bf := fragSigActions acts ⊙ fragSigMask mask ⊙ fragSigPending pend) hrel_b
-  have hmask := mask_of_fragSigMask
-    (bf := fragRegs rb ⊙ fragSigActions acts ⊙ fragSigPending pend) (rel_perm (by ac_rfl) hrel_b)
-  have hpend := pend_of_fragSigPending
-    (bf := fragRegs rb ⊙ fragSigActions acts ⊙ fragSigMask mask) (rel_perm (by ac_rfl) hrel_b)
-  let s1 := s.setSigPending (pend ||| SIGABRT_BIT)
-  let sOut := (s1.writeReg64 Reg.x0 0#64).advancePC
-  have hdet : ∀ sRaw, Syscall.standard s sRaw → sRaw = sOut := fun sRaw hsRaw => by
-    rw [syscall_standard_of_det_fn (readReg64_x8 hrb ▸ hnr) rfl hsRaw]; unfold execTkill execSendSpecific
-    rw [readReg32_x0 hrb, readReg32_x1 hrb, htid, hsig]
-    dsimp only
-    have hblk_t : (mask &&& SIGABRT_MASK != 0#64) = true := bne_iff_ne.mpr hblk
-    rw [hmask, hpend, hblk_t]; rfl
-  refine ⟨sOut, hdet, wrapSvcState_nomem rfl rfl,
-    hrun, by simp [sOut, s1, CpuState.setSigPending, CpuState.advancePC, CpuState.writeReg64, hpc],
-    fragRegs { rb with x0 := 0#64 } ⊙ fragSigActions acts ⊙ fragSigMask mask ⊙
-      fragSigPending (pend ||| SIGABRT_BIT),
-    fun bf hrel => ?_, by simp only [ownFrag_op]; exact .rfl⟩
-  have hs1 := machineRelProp_update_sigPending (s' := s1) (pend' := pend ||| SIGABRT_BIT)
-    (rel_perm (by ac_rfl) hrel : MachineRelProp s
-      (fragSigPending pend ⊙ (fragRegs rb ⊙ fragSigActions acts ⊙ fragSigMask mask ⊙ bf))) rfl
-  rw [show (fragRegs { rb with x0 := 0#64 } ⊙ fragSigActions acts ⊙ fragSigMask mask ⊙
-        fragSigPending (pend ||| SIGABRT_BIT)) ⊙ bf =
-      fragRegs { rb with x0 := 0#64 } ⊙
-        (fragSigActions acts ⊙ fragSigMask mask ⊙ fragSigPending (pend ||| SIGABRT_BIT) ⊙ bf) by ac_rfl]
-  exact upd_regs (rel_perm (by ac_rfl) hs1)
-    (by dsimp only [sOut, s1]; rw [MachineRegs.ofState_advancePC, MachineRegs.ofState_writeReg64,
-            ofState_setSigPending, hrb]; rfl)
-    rfl rfl ⟨rfl, rfl⟩ rfl rfl rfl rfl rfl rfl
+  refine rawStepAt4_of_linuxSyscallStep_eq
+    (fPre := LinuxMemFrag.fragSigActions acts •
+      (LinuxMemFrag.fragSigMask mask • LinuxMemFrag.fragSigPending pend)) halign
+    (by simp only [ofLinux_op, ofLinux_fragSigActions, ofLinux_fragSigMask,
+          ofLinux_fragSigPending, ownFrag_op]; exact .rfl)
+    hnr (syscall_standard_det_dispatch rfl fun _ => rfl)
+    (linuxSyscallStep_frame_left (linuxStep_tkill_sigabrt_blocked htid hsig hblk))
+    (fun ret fPost ⟨fInner, hf, hret, hfInner⟩ => by
+      subst hret; subst hfInner; subst hf
+      simp only [ofLinux_op, ofLinux_fragSigActions, ofLinux_fragSigMask,
+        ofLinux_fragSigPending, ownFrag_op]
+      exact .rfl)
 
-/-- `SYS_tgkill` (`131`) sending `SIGABRT` (`6`) to `(tgid, tid) = (1, 1)` while `SIGABRT` has
-    `SIG_DFL` disposition and is blocked (`(mask &&& SIGABRT_BIT) ≠ 0#64`). -/
+/-- `SYS_tgkill` (`131`) targeting `tgid = 1`, `tid = 1` with `sig = SIGABRT` (`6`) when `SIGABRT`
+    has `SIG_DFL` disposition and is blocked (`(mask &&& SIGABRT_BIT) ≠ 0#64`). -/
 theorem step_sys_tgkill_sigabrt_blocked_raw {pc : BitVec 64} {rb : MachineRegs}
     {acts : BitVec 32 → SigAction} {mask pend : BitVec 64}
     (halign : pc.toNat % 4 = 0)
@@ -1960,38 +1249,17 @@ theorem step_sys_tgkill_sigabrt_blocked_raw {pc : BitVec 64} {rb : MachineRegs}
             ownFrag (fragSigMask mask) ∗ ownFrag (fragSigPending pend))
       iprop(ownFrag (fragRegs { rb with x0 := 0#64 }) ∗ ownFrag (fragSigActions acts) ∗
             ownFrag (fragSigMask mask) ∗ ownFrag (fragSigPending (pend ||| SIGABRT_BIT))) := by
-  refine rawStepAt4_of_det_svc
-    (b := fragRegs rb ⊙ fragSigActions acts ⊙ fragSigMask mask ⊙ fragSigPending pend)
-    halign (by simp only [ownFrag_op]; exact .rfl) fun s hrun hpc hrel_b => ?_
-  have hrb := regs_of_fragRegs
-    (bf := fragSigActions acts ⊙ fragSigMask mask ⊙ fragSigPending pend) hrel_b
-  have hmask := mask_of_fragSigMask
-    (bf := fragRegs rb ⊙ fragSigActions acts ⊙ fragSigPending pend) (rel_perm (by ac_rfl) hrel_b)
-  have hpend := pend_of_fragSigPending
-    (bf := fragRegs rb ⊙ fragSigActions acts ⊙ fragSigMask mask) (rel_perm (by ac_rfl) hrel_b)
-  let s1 := s.setSigPending (pend ||| SIGABRT_BIT)
-  let sOut := (s1.writeReg64 Reg.x0 0#64).advancePC
-  have hdet : ∀ sRaw, Syscall.standard s sRaw → sRaw = sOut := fun sRaw hsRaw => by
-    rw [syscall_standard_of_det_fn (readReg64_x8 hrb ▸ hnr) rfl hsRaw]; unfold execTgkill execSendSpecific
-    rw [readReg32_x0 hrb, readReg32_x1 hrb, readReg32_x2_sig hrb, htgid, htid, hsig]
-    dsimp only
-    have hblk_t : (mask &&& SIGABRT_MASK != 0#64) = true := bne_iff_ne.mpr hblk
-    rw [hmask, hpend, hblk_t]; rfl
-  refine ⟨sOut, hdet, wrapSvcState_nomem rfl rfl,
-    hrun, by simp [sOut, s1, CpuState.setSigPending, CpuState.advancePC, CpuState.writeReg64, hpc],
-    fragRegs { rb with x0 := 0#64 } ⊙ fragSigActions acts ⊙ fragSigMask mask ⊙
-      fragSigPending (pend ||| SIGABRT_BIT),
-    fun bf hrel => ?_, by simp only [ownFrag_op]; exact .rfl⟩
-  have hs1 := machineRelProp_update_sigPending (s' := s1) (pend' := pend ||| SIGABRT_BIT)
-    (rel_perm (by ac_rfl) hrel : MachineRelProp s
-      (fragSigPending pend ⊙ (fragRegs rb ⊙ fragSigActions acts ⊙ fragSigMask mask ⊙ bf))) rfl
-  rw [show (fragRegs { rb with x0 := 0#64 } ⊙ fragSigActions acts ⊙ fragSigMask mask ⊙
-        fragSigPending (pend ||| SIGABRT_BIT)) ⊙ bf =
-      fragRegs { rb with x0 := 0#64 } ⊙
-        (fragSigActions acts ⊙ fragSigMask mask ⊙ fragSigPending (pend ||| SIGABRT_BIT) ⊙ bf) by ac_rfl]
-  exact upd_regs (rel_perm (by ac_rfl) hs1)
-    (by dsimp only [sOut, s1]; rw [MachineRegs.ofState_advancePC, MachineRegs.ofState_writeReg64,
-            ofState_setSigPending, hrb]; rfl)
-    rfl rfl ⟨rfl, rfl⟩ rfl rfl rfl rfl rfl rfl
+  refine rawStepAt4_of_linuxSyscallStep_eq
+    (fPre := LinuxMemFrag.fragSigActions acts •
+      (LinuxMemFrag.fragSigMask mask • LinuxMemFrag.fragSigPending pend)) halign
+    (by simp only [ofLinux_op, ofLinux_fragSigActions, ofLinux_fragSigMask,
+          ofLinux_fragSigPending, ownFrag_op]; exact .rfl)
+    hnr (syscall_standard_det_dispatch rfl fun _ => rfl)
+    (linuxSyscallStep_frame_left (linuxStep_tgkill_sigabrt_blocked htgid htid hsig hblk))
+    (fun ret fPost ⟨fInner, hf, hret, hfInner⟩ => by
+      subst hret; subst hfInner; subst hf
+      simp only [ofLinux_op, ofLinux_fragSigActions, ofLinux_fragSigMask,
+        ofLinux_fragSigPending, ownFrag_op]
+      exact .rfl)
 
 end AtomSep

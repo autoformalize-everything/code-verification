@@ -11,14 +11,14 @@ module
 
 public import LibsignalBinary.Specifications.SignalSession.CliElf
 public import Symbolic.Specifications.Refinement.ElfBinding
-import LibsignalBinary.Proofs.CliElfProof
+import LibsignalBinary.UntrustedSpecs.CliElf
 import Symbolic.Proofs.Keygen.RefinementKeygen
 
 /-!
 # Whole-Protocol CLI Refinement for `cliElfBytes`
 
-Instantiates `comp_refines_cli_keygen_of_extendedCorrect` at `cliElf_extended_correct_proof`
-(`LibsignalBinary.Proofs.CliElfProof`) to conclude directory-opaque `CompRefinesCliBinary cliElfBytes`
+Instantiates `comp_refines_cli_keygen_of_extendedCorrect` at `cliElf_extended_correct`
+(`LibsignalBinary.UntrustedSpecs.CliElf`) to conclude directory-opaque `CompRefinesCliBinary cliElfBytes`
 (`0-sorry` top-level assembly).
 -/
 
@@ -30,13 +30,13 @@ namespace Symbolic.Proofs.TopLevelHelpers.Composed.Cli
 
 open CryptoVerification.SignalSession (cliElfBytes)
 open DY.Libsignal.Composed.Refinement.Cli (CompRefinesCliBinary)
-open LibsignalBinary.Proofs.CliElfProof (cliElf_extended_correct_proof)
+open LibsignalBinary.UntrustedSpecs.CliElf (cliElf_extended_correct)
 open Symbolic.Proofs.Keygen.RefinementKeygen (comp_refines_cli_keygen_of_extendedCorrect)
 
 /-- Directory-opaque `keygen`-bootstrapped CLI refinement and progress for `cliElfBytes`
 (`CompRefinesCliBinary cliElfBytes`). -/
 theorem comp_refines_cli_elf_proof :
     CompRefinesCliBinary cliElfBytes :=
-  comp_refines_cli_keygen_of_extendedCorrect cliElf_extended_correct_proof
+  comp_refines_cli_keygen_of_extendedCorrect cliElf_extended_correct
 
 end Symbolic.Proofs.TopLevelHelpers.Composed.Cli

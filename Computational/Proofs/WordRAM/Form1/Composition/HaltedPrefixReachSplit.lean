@@ -39,7 +39,7 @@ generic shape/fits/cost walker) and Track B (G6 Prefix semantic support triples 
   the `appendL (nInst + 1)` clamp on `insts` / `instMeta` / `sessH`, tracker `V1State ≤ 2 ^ 17` &
   `honestWires ≤ 2 * ℓ + 130000`, and `PausedT t` + `idx < nInst` at pause.
 * **Exact `_iff` split & monotonicity (`prefixReach1_iff`, `prefixReachP_iff`, `prefixReach2_iff`,
-  `step_noop`):** mirrors `HaltedKindReachSplit` (`sat_list_min_iff`).
+  `step_noop`):** mirrors `CompRegimeKindDrSem` (`sat_list_min_iff`).
 * **Arm-wise answer shapes & semantics (`PrefixAnsSemSm`, `prefixAnsShpSm`, `prefixAnsShpFs`,
   `PrefixHandleAnsPost`):** shared postcondition consumed by `PrefixAnsOK` (`post_honest_resp`).
 -/

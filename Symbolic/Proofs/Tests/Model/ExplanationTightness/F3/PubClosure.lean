@@ -9,42 +9,10 @@ limitations under the License.
 
 module
 
-import DY.Bytes.Basic
-import DY.ALaCarte.Basic
-import DY.Trace.Basic
-import DY.Trace.Monad
-import DY.Trace.Manipulation
+public import Symbolic.Specifications.Model.Instance
 import DY.Trace.BaseAttackerKnowledge
-import DY.Actions.Network
-import DY.Actions.PersistentLocalState
-import DY.Actions.PersistentGlobalState
-import DY.Actions.ProtocolEvent
-import DY.Actions.Random
-import DY.Bytes.AttackerKnowledge
-import DY.EquationalTheory.Literal
-import DY.EquationalTheory.Concat
-import DY.EquationalTheory.DiffieHellman
-import DY.EquationalTheory.KdfExtract
-import DY.EquationalTheory.Sign
 import DyLeanLemmas.DY.Bytes.Basic
 import DyLeanLemmas.DY.Bytes.AttackerKnowledge
-import DyLeanLemmas.DY.Trace.Basic
-import DyLeanLemmas.DY.Trace.BaseAttackerKnowledge
-import DyLeanLemmas.DY.Actions.Network
-import DyLeanLemmas.DY.Actions.ProtocolEvent
-import DyLeanLemmas.DY.Actions.Random
-import DyLeanLemmas.DY.EquationalTheory.Literal
-import DyLeanLemmas.DY.EquationalTheory.Concat
-import DyLeanLemmas.DY.EquationalTheory.DiffieHellman
-import DyLeanLemmas.DY.EquationalTheory.KdfExtract
-import DyLeanLemmas.DY.EquationalTheory.Sign
-import Symbolic.Specifications.Model.EquationalTheory.SymEnc
-import Symbolic.Specifications.Model.EquationalTheory.Trunc
-import Symbolic.Specifications.Model.EquationalTheory.X25519
-import Symbolic.Specifications.Model.EquationalTheory.Kem
-import Symbolic.Specifications.Model.EquationalTheory.Spqr
-import Symbolic.Specifications.Model.EquationalTheory.TrWireMsg
-public import Symbolic.Specifications.Model.Instance
 import Symbolic.Proofs.SpecLemmas.Model.EquationalTheory.Spqr
 import Symbolic.Proofs.Tests.Model.ExplanationTightness.F3.TermAlgebra
 import Symbolic.Proofs.DyWP.ComposedWP
@@ -53,10 +21,8 @@ import Symbolic.Proofs.DyWP.ComposedWP
 # Trace-Independent Attacker-Knowledge Closure
 
 Defines `Pub L`, the set of terms built from public constants and random draws with timestamps in
-`L`, and proves closure under all 13 attacker theories of `DY.Libsignal.Composed.attackerKnowledge`
-(`Pub.attackerKnowledge_implies`, `Pub.of_attackerKnows`). Inversion lemmas (`Pub.inv_kdf`,
-`Pub.inv_cat`, `Pub.inv_dh`, `Pub.inv_rand`) then show that keys derived from `DH2 = DH(EK_A, IK_B)`
-lie outside `Pub L` whenever neither `EK_A` nor `IK_B` is in `L`.
+`L`, proves closure under all 13 attacker theories of `DY.Libsignal.Composed.attackerKnowledge`, and
+establishes inversion and secrecy-propagation lemmas for keys derived from `DH2 = DH(EK_A, IK_B)`.
 -/
 
 public section
@@ -65,23 +31,19 @@ set_option autoImplicit false
 
 namespace Symbolic.Proofs.Tests.Model.ExplanationTightness.F3.PubClosure
 
-open Symbolic.Proofs.Tests.Model.ExplanationTightness.F3.TermAlgebra (concat_inj dhPk_inj
-  kdfExtract_inj kemDecap_eq_some_iff kemEncap_snd_inj x25519Key_dhPk)
-
-open DY DY.Comparse
-open DY.Literal DY.Concat DY.DiffieHellman DY.KdfExtract DY.SymEnc DY.Trunc
+open Symbolic.Proofs.Tests.Model.ExplanationTightness.F3.TermAlgebra
+  (concat_inj dhPk_inj kdfExtract_inj kemDecap_eq_some_iff x25519Key_dhPk)
+open DY DY.Comparse DY.Literal DY.Concat DY.DiffieHellman DY.KdfExtract DY.SymEnc DY.Trunc
 open DY.X25519 DY.PQKem DY.Signature DY.Spqr DY.TrWire
 open DY.Libsignal.TripleRatchet
 open DY.Libsignal.PQXDH hiding x25519LowOrder
 open DY.Libsignal.Composed
 
-abbrev rndTerm (t n : Nat) : Bytes :=
-  ({ timestamp := t, size := n } : Random.Random Bytes).pack
+abbrev rndTerm (t n : Nat) : Bytes := ({ timestamp := t, size := n } : Random.Random Bytes).pack
 
 theorem rndTerm_inj {t t' n n' : Nat} (h : rndTerm t n = rndTerm t' n') : t = t' ∧ n = n' := by
   have hv := congrArg (fun b : Bytes => b.view? Random.Random) h
-  simp only [rndTerm, BytesView.view_pack, Option.some.injEq, Random.Random.mk.injEq] at hv
-  exact hv
+  simpa only [rndTerm, BytesView.view_pack, Option.some.injEq, Random.Random.mk.injEq] using hv
 
 /-- Terms derivable from the random values with timestamps in `L` (and from public constants). -/
 inductive Pub (L : Nat → Prop) : Bytes → Prop where
@@ -128,46 +90,37 @@ variable {L : Nat → Prop}
 local macro "pub_contra" hq:ident : tactic =>
   `(tactic| (
     try dsimp [rndTerm, Literal.literalToBytes, Concat.concat, KdfExtract.kdfExtract,
-      Trunc.trunc8, TrWire.trWireMsg, SymEnc.symEnc,
-      DiffieHellman.dhPk, PQKem.kemPk, PQKem.kemEncap,
-      Signature.vk, Signature.sign, Spqr.spqrInit, Spqr.spqrChainKey] at $hq:ident
+      Trunc.trunc8, TrWire.trWireMsg, SymEnc.symEnc, DiffieHellman.dhPk, PQKem.kemPk,
+      PQKem.kemEncap, Signature.vk, Signature.sign, Spqr.spqrInit, Spqr.spqrChainKey] at $hq:ident
     exact False.elim (DY.BytesView.pack_ne_pack_of_proj_none $hq:ident)))
 
-theorem Pub.inv_rand {t n : Nat} (h : Pub L (rndTerm t n)) : L t := by
+private theorem Pub.inv_rand {t n : Nat} (h : Pub L (rndTerm t n)) : L t := by
   generalize hq : rndTerm t n = q at h
   cases h with
   | rand hr => obtain ⟨rfl, rfl⟩ := rndTerm_inj hq; exact hr
   | _ => pub_contra hq
 
-theorem Pub.inv_cat {l r : Bytes} (h : Pub L (Concat.concat l r)) : Pub L l ∧ Pub L r := by
+private theorem Pub.inv_cat {l r : Bytes} (h : Pub L (Concat.concat l r)) : Pub L l ∧ Pub L r := by
   generalize hq : Concat.concat l r = q at h
   cases h with
   | cat hl hr => obtain ⟨rfl, rfl⟩ := concat_inj hq; exact ⟨hl, hr⟩
   | _ => pub_contra hq
 
-theorem Pub.inv_kdf {s m : Bytes} (h : Pub L (KdfExtract.kdfExtract s m)) : Pub L s ∧ Pub L m := by
+private theorem Pub.inv_kdf {s m : Bytes} (h : Pub L (KdfExtract.kdfExtract s m)) : Pub L s ∧ Pub L m := by
   generalize hq : KdfExtract.kdfExtract s m = q at h
   cases h with
   | kdf hs hm => obtain ⟨rfl, rfl⟩ := kdfExtract_inj hq; exact ⟨hs, hm⟩
   | _ => pub_contra hq
 
-theorem Pub.inv_dhPack {sk pk : Bytes} (h : Pub L ((({ sk := sk, pk := pk } : DiffieHellman.Dh.SubF Bytes)).pack)) :
+private theorem Pub.inv_dhPack {sk pk : Bytes} (h : Pub L ((({ sk := sk, pk := pk } : DiffieHellman.Dh.SubF Bytes)).pack)) :
     Pub L sk ∨ ∃ s, pk = DiffieHellman.dhPk s ∧ Pub L s := by
   generalize hq : (({ sk := sk, pk := pk } : DiffieHellman.Dh.SubF Bytes)).pack = q at h
   cases h with
-  | dhSk sk' pk' hsk => cases DY.BytesView.pack_inj.mp hq; exact .inl hsk
-  | dhPeer sk' s hs => cases DY.BytesView.pack_inj.mp hq; exact .inr ⟨s, rfl, hs⟩
+  | dhSk _ _ hsk => cases DY.BytesView.pack_inj.mp hq; exact .inl hsk
+  | dhPeer _ s hs => cases DY.BytesView.pack_inj.mp hq; exact .inr ⟨s, rfl, hs⟩
   | _ => pub_contra hq
 
-theorem Pub.inv_ss {pk e : Bytes} (h : Pub L (PQKem.kemEncap pk e).2) :
-    (Pub L pk ∧ Pub L e) ∨ (∃ sk, pk = PQKem.kemPk sk ∧ Pub L sk) := by
-  generalize hq : (PQKem.kemEncap pk e).2 = q at h
-  cases h with
-  | ss hpk he => obtain ⟨rfl, rfl⟩ := kemEncap_snd_inj hq; exact .inl ⟨hpk, he⟩
-  | ssKey e' hsk => obtain ⟨rfl, rfl⟩ := kemEncap_snd_inj hq; exact .inr ⟨_, rfl, hsk⟩
-  | _ => pub_contra hq
-
-theorem Pub.inv_trWire {v : UInt8} {rk : Bytes} {c pc : UInt32} {ct pq : Bytes}
+private theorem Pub.inv_trWire {v : UInt8} {rk : Bytes} {c pc : UInt32} {ct pq : Bytes}
     {ev : TrWire.EncodingVariation} (h : Pub L (TrWire.trWireMsg v rk c pc ct pq ev)) :
     Pub L rk ∧ Pub L ct ∧ Pub L pq := by
   generalize hq : TrWire.trWireMsg v rk c pc ct pq ev = q at h
@@ -177,36 +130,34 @@ theorem Pub.inv_trWire {v : UInt8} {rk : Bytes} {c pc : UInt32} {ct pq : Bytes}
     cases DY.BytesView.pack_inj.mp hq; exact ⟨hrk, hct, hpq⟩
   | _ => pub_contra hq
 
-theorem Pub.inv_enc {k iv m : Bytes} (h : Pub L (SymEnc.symEnc k iv m)) : Pub L m := by
+private theorem Pub.inv_enc {k iv m : Bytes} (h : Pub L (SymEnc.symEnc k iv m)) : Pub L m := by
   generalize hq : SymEnc.symEnc k iv m = q at h
   cases h with
-  | enc hm =>
-    dsimp [SymEnc.symEnc, SymEnc.CanSymEnc.symEnc] at hq
-    cases DY.BytesView.pack_inj.mp hq; exact hm
+  | enc hm => dsimp [SymEnc.symEnc, SymEnc.CanSymEnc.symEnc] at hq; cases DY.BytesView.pack_inj.mp hq; exact hm
   | _ => pub_contra hq
 
-theorem Pub.inv_variant {x : X25519.Variant.SubF Bytes} (h : Pub L x.pack) : Pub L x.key := by
+private theorem Pub.inv_variant {x : X25519.Variant.SubF Bytes} (h : Pub L x.pack) : Pub L x.key := by
   generalize hq : x.pack = q at h
   cases h with
-  | var v hkey => cases x; cases DY.BytesView.pack_inj.mp hq; exact hkey
+  | var _ hkey => cases x; cases DY.BytesView.pack_inj.mp hq; exact hkey
   | _ => pub_contra hq
 
-theorem Pub.inv_spqrInitPack {x : Spqr.InitState.SubF Bytes} (h : Pub L x.pack) :
+private theorem Pub.inv_spqrInitPack {x : Spqr.InitState.SubF Bytes} (h : Pub L x.pack) :
     Pub L x.authKey ∧ Pub L x.params := by
   generalize hq : x.pack = q at h
   cases h with
-  | spqrInit hk hp =>
-    dsimp [Spqr.spqrInit] at hq; cases x; cases DY.BytesView.pack_inj.mp hq; exact ⟨hk, hp⟩
+  | spqrInit hk hp => dsimp [Spqr.spqrInit] at hq; cases x; cases DY.BytesView.pack_inj.mp hq; exact ⟨hk, hp⟩
   | _ => pub_contra hq
 
-theorem Pub.inv_spqrSendStatePack {x : Spqr.SendState.SubF Bytes} (h : Pub L x.pack) :
+private theorem Pub.inv_spqrSendStatePack {x : Spqr.SendState.SubF Bytes} (h : Pub L x.pack) :
     Pub L x.st ∧ Pub L x.coins := by
   generalize hq : x.pack = q at h
   cases h with
   | spqrSendState hst hc => cases x; cases DY.BytesView.pack_inj.mp hq; exact ⟨hst, hc⟩
   | _ => pub_contra hq
 
-theorem Pub.inv_spqrRecvStatePack {x : Spqr.RecvState.SubF Bytes} (h : Pub L x.pack) : Pub L x.st ∧ Pub L x.msg := by
+private theorem Pub.inv_spqrRecvStatePack {x : Spqr.RecvState.SubF Bytes} (h : Pub L x.pack) :
+    Pub L x.st ∧ Pub L x.msg := by
   generalize hq : x.pack = q at h
   cases h with
   | spqrRecvState hst hm => cases x; cases DY.BytesView.pack_inj.mp hq; exact ⟨hst, hm⟩
@@ -214,106 +165,59 @@ theorem Pub.inv_spqrRecvStatePack {x : Spqr.RecvState.SubF Bytes} (h : Pub L x.p
 
 end PubInversions
 
-/-! ## Derived constructors -/
+/-! ## Derived Constructors and Closure Under Attacker Knowledge -/
 
-section Derived
-
-variable {L : Nat → Prop}
-
-theorem Pub.dh {pk sk : Bytes} (hsk : Pub L sk) : Pub L (DiffieHellman.dh pk sk) := by
+private theorem Pub.dh {L : Nat → Prop} {pk sk : Bytes} (hsk : Pub L sk) : Pub L (DiffieHellman.dh pk sk) := by
   dsimp only [DiffieHellman.dh, DiffieHellman.CanDH.dh]
   split
-  · rename_i sk2 _
-    split
+  · rename_i sk2 _; split
     · exact .dhSk sk (DiffieHellman.dhPk sk2) hsk
     · exact .dhPeer sk2 sk hsk
   · exact .dhSk sk pk hsk
 
-theorem Pub.inv_dh {pk sk : Bytes} (h : Pub L (DiffieHellman.dh pk sk)) :
+private theorem Pub.inv_dh {L : Nat → Prop} {pk sk : Bytes} (h : Pub L (DiffieHellman.dh pk sk)) :
     Pub L sk ∨ ∃ s, pk = DiffieHellman.dhPk s ∧ Pub L s := by
-  revert h
-  dsimp only [DiffieHellman.dh, DiffieHellman.CanDH.dh]
+  revert h; dsimp only [DiffieHellman.dh, DiffieHellman.CanDH.dh]
   have hp := Bytes.pack_view? DiffieHellman.DhPk.SubF pk
   cases hv : pk.view? DiffieHellman.DhPk.SubF with
-  | none =>
-    intro h
-    exact Pub.inv_dhPack h
+  | none => exact Pub.inv_dhPack
   | some x =>
-    rw [hv] at hp
-    rcases x with ⟨sk2⟩
-    dsimp only
-    intro h
-    split at h
+    rw [hv] at hp; rcases x with ⟨sk2⟩; dsimp only; intro h; split at h
     · rcases Pub.inv_dhPack h with h1 | ⟨s, hs, h2⟩
       · exact .inl h1
-      · exact .inr ⟨s, by rw [← hp]; exact hs, h2⟩
+      · exact .inr ⟨s, hp ▸ hs, h2⟩
     · rcases Pub.inv_dhPack h with h1 | ⟨s, hs, h2⟩
       · exact .inr ⟨sk2, hp.symm, h1⟩
-      · have := dhPk_inj hs
-        subst this
-        exact .inl h2
+      · obtain rfl := dhPk_inj hs; exact .inl h2
 
-theorem Pub.normalizeX25519Key {pk : Bytes} (h : Pub L pk) : Pub L (X25519.normalizeX25519Key pk) := by
+private theorem Pub.normalizeX25519Key {L : Nat → Prop} {pk : Bytes} (h : Pub L pk) :
+    Pub L (X25519.normalizeX25519Key pk) := by
   unfold X25519.normalizeX25519Key
   have hp := Bytes.pack_view? X25519.Variant.SubF pk
   cases hv : pk.view? X25519.Variant.SubF with
   | none => exact h
-  | some x =>
-    rw [hv] at hp
-    rw [← hp] at h
-    exact Pub.inv_variant h
+  | some _ => rw [hv] at hp; dsimp only at hp; rw [← hp] at h; exact Pub.inv_variant h
 
-theorem Pub.x25519TorsionVariant {key : Bytes} (v : Fin 4) (t : Fin 8) (h : Pub L key) :
-    Pub L (X25519.x25519TorsionVariant key v t) := by
-  dsimp [X25519.x25519TorsionVariant]
-  split
-  · exact Pub.normalizeX25519Key h
-  · exact .var v (Pub.normalizeX25519Key h)
-
-theorem Pub.spqrSendKey_of (st coins : Bytes) : Pub L (Spqr.spqrSend st coins).2.1 := by
-  unfold Spqr.spqrSend
-  dsimp only
+theorem Pub.spqrSendKey_of {L : Nat → Prop} (st coins : Bytes) : Pub L (Spqr.spqrSend st coins).2.1 := by
+  unfold Spqr.spqrSend; dsimp only
   cases st.view? Spqr.InitState.SubF with
   | none => exact .spqrSendKey st coins
   | some x => exact .spqrChainKey x.authKey x.params (Spqr.encodeSpqrIndexTerm 1)
 
-theorem Pub.spqrRecvState_of {st msg : Bytes} {idx : UInt32} {r : Bytes × Bytes}
-    (hrecv : Spqr.spqrRecv st msg idx = some r) (hst : Pub L st) (hm : Pub L msg) :
-    Pub L r.1 := by
-  rw [Spqr.spqrRecv_state st msg idx r hrecv]
-  exact .spqrRecvState hst hm
-
-theorem Pub.spqrRecvKey_of {st msg : Bytes} {idx : UInt32} {r : Bytes × Bytes}
+private theorem Pub.spqrRecvKey_of {L : Nat → Prop} {st msg : Bytes} {idx : UInt32} {r : Bytes × Bytes}
     (hrecv : Spqr.spqrRecv st msg idx = some r) : Pub L r.2 := by
-  unfold Spqr.spqrRecv at hrecv
-  split at hrecv
-  · cases hrecv
+  unfold Spqr.spqrRecv at hrecv; split at hrecv; · cases hrecv
   · cases hv : st.view? Spqr.InitState.SubF with
-    | none =>
-      rw [hv] at hrecv
-      injection hrecv with hrecv'
-      subst hrecv'
-      exact .spqrRecvKey st msg
+    | none => rw [hv] at hrecv; injection hrecv with h'; subst h'; exact .spqrRecvKey st msg
     | some x =>
-      rw [hv] at hrecv
-      rcases x with ⟨authKey, params⟩
-      dsimp only at hrecv
+      rw [hv] at hrecv; rcases x with ⟨authKey, params⟩; dsimp only at hrecv
       cases hd : Spqr.spqrParamsDir? params with
-      | none =>
-        rw [hd] at hrecv
-        cases hrecv
-      | some dir =>
-        rw [hd] at hrecv
-        injection hrecv with hrecv'
-        subst hrecv'
-        dsimp only
+      | none => rw [hd] at hrecv; cases hrecv
+      | some _ =>
+        rw [hd] at hrecv; injection hrecv with h'; subst h'; dsimp only
         split
         · exact .literal _
         · exact .spqrChainKey authKey _ (Spqr.encodeSpqrIndexTerm idx)
-
-end Derived
-
-/-! ## Closure under the attacker -/
 
 theorem Pub.attackerKnowledge_implies (L : Nat → Prop) :
     SubAttackerKnowledge.Implies AttackerKnowledge.attackerKnowledge (Pub L) :=
@@ -326,18 +230,20 @@ theorem Pub.attackerKnowledge_implies (L : Nat → Prop) :
       dh := fun _ _ _ _ _ _ hsk => Pub.dh hsk
       kdf := fun _ _ _ _ _ hs hm => .kdf hs hm
       symEnc := fun _ _ _ _ _ _ _ _ _ hm => .enc hm
-      symDec := fun k iv ct m hdec _ _ _ _ _ _ hct => by
+      symDec := fun _ _ ct _ hdec _ _ _ _ _ _ hct => by
         dsimp [SymEnc.symDec, SymEnc.CanSymEnc.symDec] at hdec
         have hp := Bytes.pack_view? SymEnc.Enc.SubF ct
         cases hv : ct.view? SymEnc.Enc.SubF with
         | none => rw [hv] at hdec; cases hdec
         | some x =>
-          rw [hv] at hdec hp; rcases x with ⟨k', iv', msg'⟩; dsimp only at hdec hp
-          split at hdec
-          · injection hdec with hdec'; subst hdec'; rw [← hp] at hct; exact Pub.inv_enc hct
+          rw [hv] at hdec hp; rcases x with ⟨_, _, _⟩; dsimp only at hdec hp; split at hdec
+          · injection hdec with h'; subst h'; exact Pub.inv_enc (hp ▸ hct)
           · cases hdec
       trunc := fun m _ _ _ => .trunc m
-      x25519Var := fun _ v t _ _ hk => Pub.x25519TorsionVariant v t hk
+      x25519Var := fun _ v _ _ _ hk => by
+        dsimp [X25519.x25519TorsionVariant]; split
+        · exact Pub.normalizeX25519Key hk
+        · exact .var v (Pub.normalizeX25519Key hk)
       x25519Unvar := fun _ _ _ h => Pub.inv_variant h
       kemPk := fun sk _ _ _ => .kemPub sk
       kemEncapFst := fun pk e _ _ _ _ _ => .encap pk e
@@ -352,7 +258,8 @@ theorem Pub.attackerKnowledge_implies (L : Nat → Prop) :
       spqrSendState := fun _ _ _ _ _ hst hc => .spqrSendState hst hc
       spqrSendKey := fun st c _ _ _ _ _ => Pub.spqrSendKey_of st c
       spqrSendMsg := fun st c _ _ _ _ _ => .spqrSendMsg st c
-      spqrRecvState := fun _ _ _ _ hrecv _ _ _ hst hm => Pub.spqrRecvState_of hrecv hst hm
+      spqrRecvState := fun _ _ _ _ hrecv _ _ _ hst hm => by
+        rw [Spqr.spqrRecv_state _ _ _ _ hrecv]; exact .spqrRecvState hst hm
       spqrRecvKey := fun _ _ _ _ hrecv _ _ _ _ _ => Pub.spqrRecvKey_of hrecv
       spqrInitProj := fun _ _ h => Pub.inv_spqrInitPack h
       spqrSendProj := fun _ _ h => Pub.inv_spqrSendStatePack h
@@ -363,82 +270,46 @@ theorem Pub.attackerKnowledge_implies (L : Nat → Prop) :
 /-- If every network message of `tr` belongs to `Pub L`, then every attacker-known term on `tr`
 belongs to `Pub L`. -/
 theorem Pub.of_attackerKnows {L : Nat → Prop} {tr : ExecTrace}
-    (hnet : ∀ y, tr.BaseAttackerKnows y → Pub L y) {x : Bytes} (hk : x.AttackerKnows tr) :
-    Pub L x := by
-  refine Bytes.AttackerKnows.is_least_fixpoint (Pub L) x tr (Pub.attackerKnowledge_implies L) (fun y hy => ?_) hk
-  simp only [DY.Bytes.AttackerKnows.baseKnowledge_eq_1, SubAttackerKnowledge.fromPred] at hy
-  exact hnet y hy
+    (hnet : ∀ y, tr.BaseAttackerKnows y → Pub L y) {x : Bytes} (hk : x.AttackerKnows tr) : Pub L x :=
+  Bytes.AttackerKnows.is_least_fixpoint (Pub L) x tr (Pub.attackerKnowledge_implies L) (fun y hy => by
+    simp only [DY.Bytes.AttackerKnows.baseKnowledge_eq_1, SubAttackerKnowledge.fromPred] at hy
+    exact hnet y hy) hk
 
-/-! ## Keys derived from `DH2 = DH(EK_A, IK_B)` are not public -/
+/-! ## Keys Derived from `DH2 = DH(EK_A, IK_B)` Are Not Public -/
 
 section KeyChain
-
 variable {L : Nat → Prop}
 
 theorem Pub.not_rand {t n : Nat} (h : ¬ L t) : ¬ Pub L (rndTerm t n) := fun hp => h (Pub.inv_rand hp)
 
 theorem Pub.not_agree {ikB ek : Bytes} (hek : ¬ Pub L ek) (hikB : ¬ Pub L ikB) :
-    ¬ Pub L (agree (DiffieHellman.dhPk ikB) ek) := by
-  intro h
-  unfold agree at h
-  rw [x25519Key_dhPk] at h
-  rcases Pub.inv_dh h with h1 | ⟨s, hs, h2⟩
+    ¬ Pub L (agree (DiffieHellman.dhPk ikB) ek) := fun h => by
+  unfold agree at h; rw [x25519Key_dhPk] at h
+  rcases Pub.inv_dh h with h1 | ⟨_, hs, h2⟩
   · exact hek h1
-  · obtain rfl := dhPk_inj hs
-    exact hikB h2
+  · obtain rfl := dhPk_inj hs; exact hikB h2
 
-theorem Pub.not_pqxdhIkm {d1 d2 d3 : Bytes} {d4 : Option Bytes} {ss : Bytes}
-    (h2 : ¬ Pub L d2) : ¬ Pub L (pqxdhIkm d1 d2 d3 d4 ss) := by
-  intro h
-  unfold pqxdhIkm at h
-  exact h2 (Pub.inv_cat (Pub.inv_cat (Pub.inv_cat h).2).2).1
+theorem Pub.not_pqxdhIkm {d1 d2 d3 : Bytes} {d4 : Option Bytes} {ss : Bytes} (h2 : ¬ Pub L d2) :
+    ¬ Pub L (pqxdhIkm d1 d2 d3 d4 ss) := fun h => by
+  unfold pqxdhIkm at h; exact h2 (Pub.inv_cat (Pub.inv_cat (Pub.inv_cat h).2).2).1
 
-theorem Pub.not_pqxdhKdf_rk {ikm : Bytes} (h : ¬ Pub L ikm) : ¬ Pub L (pqxdhKdf ikm).rk := by
-  intro hp
-  change Pub L (KdfExtract.kdfExtract (KdfExtract.kdfExtract _ ikm) _) at hp
-  exact h (Pub.inv_kdf (Pub.inv_kdf hp).1).2
-
-theorem Pub.not_pqxdhKdf_ck {ikm : Bytes} (h : ¬ Pub L ikm) : ¬ Pub L (pqxdhKdf ikm).ck := by
-  intro hp
-  change Pub L (KdfExtract.kdfExtract (KdfExtract.kdfExtract _ ikm) _) at hp
-  exact h (Pub.inv_kdf (Pub.inv_kdf hp).1).2
-
-theorem Pub.not_createChain_fst {rk : Bytes} (theirPk ourSk : Bytes) (h : ¬ Pub L rk) :
-    ¬ Pub L (DY.Libsignal.TripleRatchet.createChain rk theirPk ourSk).1 := by
-  intro hp
-  change Pub L (KdfExtract.kdfExtract (KdfExtract.kdfExtract rk _) _) at hp
-  exact h (Pub.inv_kdf (Pub.inv_kdf hp).1).1
+theorem Pub.not_pqxdhKdf_rk {ikm : Bytes} (h : ¬ Pub L ikm) : ¬ Pub L (pqxdhKdf ikm).rk :=
+  fun hp => h (Pub.inv_kdf (Pub.inv_kdf (hp : Pub L (KdfExtract.kdfExtract (KdfExtract.kdfExtract _ ikm) _))).1).2
 
 theorem Pub.not_createChain_snd {rk : Bytes} (theirPk ourSk : Bytes) (h : ¬ Pub L rk) :
-    ¬ Pub L (DY.Libsignal.TripleRatchet.createChain rk theirPk ourSk).2 := by
-  intro hp
-  change Pub L (KdfExtract.kdfExtract (KdfExtract.kdfExtract rk _) _) at hp
-  exact h (Pub.inv_kdf (Pub.inv_kdf hp).1).1
+    ¬ Pub L (DY.Libsignal.TripleRatchet.createChain rk theirPk ourSk).2 :=
+  fun hp => h (Pub.inv_kdf (Pub.inv_kdf (hp : Pub L (KdfExtract.kdfExtract (KdfExtract.kdfExtract rk _) _))).1).1
 
-theorem Pub.not_kdfCk_fst {ck : Bytes} (h : ¬ Pub L ck) : ¬ Pub L (kdfCk ck).1 := by
-  intro hp
-  change Pub L (KdfExtract.kdfExtract ck _) at hp
-  exact h (Pub.inv_kdf hp).1
-
-theorem Pub.not_kdfCk_snd {ck : Bytes} (h : ¬ Pub L ck) : ¬ Pub L (kdfCk ck).2 := by
-  intro hp
-  change Pub L (KdfExtract.kdfExtract ck _) at hp
-  exact h (Pub.inv_kdf hp).1
-
-theorem Pub.not_chainKeyAt {ck : Bytes} (h : ¬ Pub L ck) (n : Nat) : ¬ Pub L (chainKeyAt ck n) := by
-  induction n generalizing ck with
-  | zero => exact h
-  | succ n ih => exact ih (Pub.not_kdfCk_fst h)
+theorem Pub.not_kdfCk_snd {ck : Bytes} (h : ¬ Pub L ck) : ¬ Pub L (kdfCk ck).2 :=
+  fun hp => h (Pub.inv_kdf (hp : Pub L (KdfExtract.kdfExtract ck _))).1
 
 theorem Pub.not_trMsgKeys_cipherKey {seed : Bytes} (pqSalt : Bytes) (h : ¬ Pub L seed) :
-    ¬ Pub L (trMsgKeys pqSalt seed).cipherKey := by
-  intro hp
-  change Pub L (KdfExtract.kdfExtract (KdfExtract.kdfExtract pqSalt seed) _) at hp
-  exact h (Pub.inv_kdf (Pub.inv_kdf hp).1).2
+    ¬ Pub L (trMsgKeys pqSalt seed).cipherKey :=
+  fun hp => h (Pub.inv_kdf (Pub.inv_kdf (hp : Pub L (KdfExtract.kdfExtract (KdfExtract.kdfExtract pqSalt seed) _))).1).2
 
 end KeyChain
 
-/-! ## Base knowledge of appended entries -/
+/-! ## Base Knowledge of Appended Entries -/
 
 @[simp] theorem baseAttackerKnows_append_net (tr : ExecTrace) (msg b : Bytes) :
     Trace.BaseAttackerKnows (tr.append (Network.ExecEntryT.mk msg)) b ↔ b = msg ∨ Trace.BaseAttackerKnows tr b :=

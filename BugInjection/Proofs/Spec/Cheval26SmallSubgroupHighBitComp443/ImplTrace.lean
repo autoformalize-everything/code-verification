@@ -315,6 +315,9 @@ theorem scrub_filesOf_eq_filesOf_scrubList {files : List (String × HwBytes)}
 /-- Alice's session path written without `toString` so `Arm64.normalizePath` reduces in the kernel. -/
 def aliceSessPath : String := "sessions/5d3e2f10-7a8b-4c9d-8e0f-a1b2c3d4e5f6.1"
 
+/-- Bob's session path (for peer Alice) written without `toString` so `Arm64.normalizePath` reduces in the kernel. -/
+def bobSessPath : String := "sessions/8a6f1c2e-3b4d-4e5f-9a0b-1c2d3e4f5a6b.1"
+
 private theorem nat_repr_one : Nat.repr 1 = "1" := by
   rw [Nat.repr_of_lt (by omega), Nat.digitChar_eq_one.mpr rfl]; rfl
 

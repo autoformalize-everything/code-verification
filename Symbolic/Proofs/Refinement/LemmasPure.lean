@@ -10,13 +10,9 @@ limitations under the License.
 module
 
 public import Symbolic.Proofs.LegacyFromInit.TraceExplanation
-import DY.Trace.Monad
 public import Mathlib.Tactic.Continuity
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Symbolic.Proofs.Refinement.EncodeWithCovered
-import VCVio.EvalDist.ProbabilityNotation
 import DyLeanLemmas.DY.Trace.Monad
-public import Symbolic.Specifications.Refinement.Concretization
 
 /-!
 # Clamping, byte-array round-trip, and session protobuf helpers
@@ -73,7 +69,6 @@ open DY DY.Comparse
 
 end Runs
 
-open CryptoProofLib.Refinement (ExternInterpretation)
 open DY.Libsignal.Rust
 
 section RecordBytes

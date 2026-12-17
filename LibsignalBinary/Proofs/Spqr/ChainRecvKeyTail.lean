@@ -123,7 +123,7 @@ private theorem gcLoop_length_le {self prevGc : KeyHistory} {h : List (BitVec 8)
     {params : CryptoVerification.LibsignalSpqrV1.ChainParamsPB} {i : Nat}
     (hok : KeyHistory.gcLoop self h params i = .ok prevGc) : prevGc.data.length ≤ self.data.length := by
   induction hk : self.data.length - i using Nat.strong_induction_on generalizing i self with
-  | h d ih =>
+  | ind d ih =>
     by_cases hj : i < self.data.length
     · rw [ChainRecvKeyGet.gcLoop_step hj] at hok; split at hok; · cases hok
       · split at hok

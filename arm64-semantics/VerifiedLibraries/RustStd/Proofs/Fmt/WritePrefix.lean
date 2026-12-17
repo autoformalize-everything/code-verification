@@ -11,6 +11,10 @@ module
 
 public import ProofLib
 public import VerifiedLibraries.RustStd.Generated.RustStdAtoms
+import ProofLib.Arm64.V4.Upper
+import ProofLib.Core.V4.Tactics
+import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+import VerifiedLibraries.RustStd.Proofs.Fmt.WritePrefixV4
 
 /-!
 # `core::fmt::Formatter::pad_integral::write_prefix` & Shared `core::fmt::Write` Callback Contract
@@ -188,36 +192,51 @@ theorem write_prefix_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacem
     AbiCallOk onExit
       (pl.atomAddr rNvNvMsa_NtCs2kXltWtc1W_4core3fmtNtB7_9Formatter12pad_integral12write_prefixAtom.id)
       ctx writePrefixSpec := by
-  apply AbiCallOk.of_exact_stack
-  intro rb hsp
-  dsimp only [writePrefixSpec]
-  apply Reaches.mono_pre (P' :=
-    ⌜rb.x2.truncate 32 = 0xffffffff#32 ∧ rb.x3 = 0#64⌝ ∗
-      (ctx ∗ regsOwn rb ∗ StackBelow rb.sp 48))
-  · sep_perm
-  apply Reaches.pure_left
-  rintro ⟨hw2, hx3⟩
-  sym_stack_alloc 48
-  sym_steps
-  -- +0x24: b.eq +0x50 (taken because w2 + 1 = 0)
-  sym_branch hbeq
-  · -- Taken (+0x50): cbz x20, +0x74 (taken because x20 = rb.x3 = 0)
-    sym_branch hcbz
-    · -- Taken (+0x74): mov w0, wzr; ldp ...; ret
-      sym_steps 4
-      norm_regs
-      sym_stack_free
-      sym_ret
-    · -- Not taken: impossible since x20 = rb.x3 = 0
-      exfalso
-      revert hcbz
-      rw [hx3]
-      decide
-  · -- Not taken: impossible since w2 = 0xffffffff#32
-    exfalso
-    revert hbeq
-    rw [hw2]
-    decide
+  open ProofLib.V4 ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges in
+  let envCtx : Arm64EnvCtx :=
+    { symAddr := fun _ => 0#64
+      calls := fun _ _ _ => False
+      callsInd := fun _ _ _ => False }
+  let v4Spec : V4CallSpec SepProp :=
+    { cc := ccId_gpr 5 1
+      pre := fun args =>
+        match args with
+        | [_, _, .int .w64 x2, .int .w64 x3, _] =>
+            ⌜x2.truncate 32 = 0xffffffff#32 ∧ x3 = 0#64⌝
+        | _ => ⌜False⌝
+      post := fun _ rets =>
+        match rets with
+        | [.int .w64 r0] => ⌜r0 = 0#64⌝
+        | _ => ⌜False⌝ }
+  haveI : ∀ args, SepNoTpidr (v4Spec.pre args) := fun args => by
+    dsimp only [v4Spec]; split <;> exact inferInstance
+  haveI : ∀ args rets, SepNoTpidr (v4Spec.post args rets) := fun _ rets => by
+    dsimp only [v4Spec]; split <;> exact inferInstance
+  refine abiCallOk_of_v4_tpidr (envCtx := envCtx) (cc := cc5_1) (stackNeed := 48)
+    (fn := writePrefix_l2) (v4Spec := v4Spec) (Nat.le_refl _)
+    (fun rb => by
+      change ⌜rb.x2.truncate 32 = 0xffffffff#32 ∧ rb.x3 = 0#64⌝ ⊢
+        ⌜rb.x2.truncate 32 = 0xffffffff#32 ∧ rb.x3 = 0#64⌝
+      exact Entails.refl _)
+    (fun rb rb' => by
+      change ⌜rb'.x0 = 0#64⌝ ⊢ ⌜rb'.x0 = 0#64⌝
+      exact Entails.refl _)
+    (writePrefix_lower_l2 pl ctx envCtx hcode) ?_
+  intro tp args ab
+  dsimp only [v4Spec, allocaRes, allocaResAux]
+  split
+  · rename_i a0 a1 x2 x3 a4
+    refine pure_sepConj_elim_left fun ⟨hw2, hx3⟩ => ?_
+    -- Block 0: checks (x2.truncate 32 + 1 == 0) → true since x2.truncate 32 = 0xffffffff#32
+    wp_erased_steps
+    rw [hw2]; simp only [show (0xffffffff#32 + 1#32 == 0#32) = true by decide, ↓reduceIte, BitVec.zero_or]
+    -- Block 2: checks (x3 == 0) → true since x3 = 0#64
+    wp_erased_steps
+    rw [hx3]; simp only [show (0#64 == 0#64) = true by decide, ↓reduceIte]
+    -- Block 4: returns 0#64
+    wp_erased_steps
+    exact Entails.trans (pure_sepConj_intro_right trivial (Entails.refl _)) (bupd_intro _)
+  · exact pure_sepConj_elim_left False.elim
 
 /-- Symbol-level `AbiCallOk` for `_RNvNvMsa_NtCs2kXltWtc1W_4core3fmtNtB7_9Formatter12pad_integral12write_prefix`. -/
 @[fn_spec "_RNvNvMsa_NtCs2kXltWtc1W_4core3fmtNtB7_9Formatter12pad_integral12write_prefix"]

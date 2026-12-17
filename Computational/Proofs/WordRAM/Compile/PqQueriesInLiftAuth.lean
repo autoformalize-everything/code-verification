@@ -13,13 +13,7 @@ public import Computational.Proofs.WordRAM.Compile.PqQueriesInLift  -- proof-set
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthHandshake -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthPrfBase -- proof-setup: allow-public-import
 
-/-!
-# `QueriesIn` lift lemmas for the Auth challenger lifts (`PqQueriesInLiftAuth`)
-
-Untrusted. `QueriesIn` transport through `Comp.liftChal` (AuthHandshake) and
-`AuthPrf.liftPrimComp` (AuthPrfBase), both `pqPrimIface → pqChalIface C` with queries routed
-to `Sum.inl`; for use as `qin_tac [...]` lift lemmas.
--/
+/-! # `QueriesIn` lift lemmas for the Auth challenger lifts (`PqQueriesInLiftAuth`) -/
 
 public section
 
@@ -29,46 +23,27 @@ set_option autoImplicit false
 
 open OracleSpec
 open _root_.ReductionDsl (Ty Comp)
-open Computational.Proofs.WordRAM.Compile.CompCompileOn (QueriesIn)
+open _root_.SignalPqxdh.LegacyCosted (pqSig pqxdhOps pqPrimIface pqChalIface ChallengerOracle)
+open CompCompileOn (QueriesIn)
 
-open _root_.SignalPqxdh.LegacyCosted (pqxdhOps pqPrimIface pqChalIface ChallengerOracle) in
-theorem qin_liftChal {C : ChallengerOracle} {U : (pqChalIface C).Tag → Prop}
-    {Γ : List (Ty SignalPqxdh.LegacyCosted.pqSig)} {t : Ty SignalPqxdh.LegacyCosted.pqSig}
-    {c : Comp pqxdhOps pqPrimIface Γ t} (h : QueriesIn (fun g => U (Sum.inl g)) c) :
-    QueriesIn U (c.liftChal (C := C)) := by
-  induction c with
-  | ret _ => trivial
-  | bind _ _ ih1 ih2 => exact ⟨ih1 h.1, ih2 h.2⟩
-  | ite _ _ _ ih1 ih2 => exact ⟨ih1 h.1, ih2 h.2⟩
-  | caseOpt _ _ _ ih1 ih2 => exact ⟨ih1 h.1, ih2 h.2⟩
-  | caseSum _ _ _ ih1 ih2 => exact ⟨ih1 h.1, ih2 h.2⟩
-  | sample _ _ => trivial
-  | query _ _ => exact h
-  | iter _ _ _ ih => exact ih h
-  | findM _ _ _ ih => exact ih h
-  | anyM _ _ _ ih => exact ih h
-  | mapM _ _ _ ih => exact ih h
-  | consumeFirstM _ _ _ _ ih => exact ih h
-  | foldM _ _ _ _ ih => exact ih h
+local macro "qin_ind_inl " c:ident h:ident : tactic =>
+  `(tactic| induction $c:ident with
+    | ret _ | sample _ _ => trivial
+    | query _ _ => exact $h:ident
+    | bind _ _ ih1 ih2 | ite _ _ _ ih1 ih2 | caseOpt _ _ _ ih1 ih2 | caseSum _ _ _ ih1 ih2 =>
+        exact ⟨ih1 ($h:ident).1, ih2 ($h:ident).2⟩
+    | iter _ _ _ ih | findM _ _ _ ih | anyM _ _ _ ih | mapM _ _ _ ih
+    | consumeFirstM _ _ _ _ ih | foldM _ _ _ _ ih => exact ih $h:ident)
 
-open _root_.SignalPqxdh.LegacyCosted (pqxdhOps pqPrimIface pqChalIface ChallengerOracle) in
-theorem qin_liftPrimComp {C : ChallengerOracle} {U : (pqChalIface C).Tag → Prop}
-    {Γ : List (Ty SignalPqxdh.LegacyCosted.pqSig)} {t : Ty SignalPqxdh.LegacyCosted.pqSig}
-    {c : Comp pqxdhOps pqPrimIface Γ t} (h : QueriesIn (fun g => U (Sum.inl g)) c) :
+variable {C : ChallengerOracle} {U : (pqChalIface C).Tag → Prop} {Γ : List (Ty pqSig)} {t : Ty pqSig}
+
+theorem qin_liftChal {c : Comp pqxdhOps pqPrimIface Γ t}
+    (h : QueriesIn (fun g => U (Sum.inl g)) c) : QueriesIn U (c.liftChal (C := C)) := by
+  qin_ind_inl c h
+
+theorem qin_liftPrimComp {c : Comp pqxdhOps pqPrimIface Γ t}
+    (h : QueriesIn (fun g => U (Sum.inl g)) c) :
     QueriesIn U (SignalPqxdh.Security.ReductionDsl.AuthPrf.liftPrimComp (C := C) c) := by
-  induction c with
-  | ret _ => trivial
-  | bind _ _ ih1 ih2 => exact ⟨ih1 h.1, ih2 h.2⟩
-  | ite _ _ _ ih1 ih2 => exact ⟨ih1 h.1, ih2 h.2⟩
-  | caseOpt _ _ _ ih1 ih2 => exact ⟨ih1 h.1, ih2 h.2⟩
-  | caseSum _ _ _ ih1 ih2 => exact ⟨ih1 h.1, ih2 h.2⟩
-  | sample _ _ => trivial
-  | query _ _ => exact h
-  | iter _ _ _ ih => exact ih h
-  | findM _ _ _ ih => exact ih h
-  | anyM _ _ _ ih => exact ih h
-  | mapM _ _ _ ih => exact ih h
-  | consumeFirstM _ _ _ _ ih => exact ih h
-  | foldM _ _ _ _ ih => exact ih h
+  qin_ind_inl c h
 
 end Computational.Proofs.WordRAM.Compile.PqQueriesInLiftAuth

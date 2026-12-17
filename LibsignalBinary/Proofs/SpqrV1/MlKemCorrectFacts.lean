@@ -9,6 +9,7 @@ limitations under the License.
 
 module
 
+public import LibsignalBinary.UntrustedSpecs.SpqrV1.InitDefs
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.MlKemCorrect
 public import LibsignalBinary.Specifications.CryptoGames.AEAD.CBCDefs
 public import LibsignalBinary.Specifications.CryptoGames.AEAD.EffSalt
@@ -54,16 +55,6 @@ theorem MlKem.correctWith_one (K : MlKem) : K.CorrectWith 1 := by
 theorem MlKem.CorrectWith.mono {K : MlKem} {δ δ' : ℝ≥0∞} (h : K.CorrectWith δ) (hδ : δ ≤ δ') :
     K.CorrectWith δ' :=
   h.trans hδ
-
-/-- An idealized ML-KEM: all keys, ciphertexts and secrets are zero, so decapsulation always
-returns the encapsulated secret. Used only to show that `CorrectWith K 0` is satisfiable. -/
-@[expose] def MlKem.ideal : MlKem where
-  keyPair _ := List.Vector.replicate 2400 0
-  encaps1 _ _ := some (List.Vector.replicate 960 0, List.Vector.replicate 2080 0,
-    List.Vector.replicate 32 0)
-  encaps2 _ _ := List.Vector.replicate 128 0
-  decaps _ _ _ := List.Vector.replicate 32 0
-  validPk _ _ := true
 
 private theorem vector_toList_replicate {α : Type} (n : Nat) (a : α) :
     (List.Vector.replicate n a).toList = List.replicate n a := rfl

@@ -12,13 +12,7 @@ module
 public import Computational.Proofs.WordRAM.Compile.CompileRed  -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Compile.TwoStage  -- proof-setup: allow-public-import
 
-/-!
-# The generic compiled transducer of a two-stage `TwoStageCostedReduction`
-
-Untrusted. The two-stage analogue of `CompileRed`: six phases (`init`, `handlePre`, `chDone`,
-`resume`, `handlePost`, `finish`), each `pre ++ compileComp cm ++ suf ++ [halt ptr len]`
-(`CompileRed.compilePhase`), assembled by `TwoStage.mkTwoStage`.
--/
+/-! # Compiled two-stage transducer (`CompileRed2`) -/
 
 public section
 
@@ -28,16 +22,12 @@ namespace Computational.Proofs.WordRAM.Compile.CompileRed2
 
 open _root_.MainSecurity (TwoStageRAMTransducer)
 open _root_.ReductionDsl (Sig Ty Ops Iface GameCodec TwoStageCostedReduction)
-open Computational.Proofs.WordRAM.Compile.ExprCompile (ExtCode)
-open Computational.Proofs.WordRAM.Compile.CompCompile (ExtCodeC)
-open Computational.Proofs.WordRAM.Compile.CompileRed (PhaseCode compilePhase phaseFuel)
-open Computational.Proofs.WordRAM.Compile.TwoStage (mkTwoStage)
+open ExprCompile (ExtCode)
+open CompCompile (ExtCodeC)
+open CompileRed (PhaseCode compilePhase phaseFuel)
+open TwoStage (mkTwoStage)
 open OracleSpec
 
-variable {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I : Iface S T} {κ : Type}
-  {G : OracleSpec κ} {C : GameCodec S G} {rIn aIn aOut ch rIn2 out : Ty S}
-
-/-- Codec code of the six phases. -/
 structure RedCode2 where
   init : PhaseCode
   pre : PhaseCode
@@ -46,8 +36,9 @@ structure RedCode2 where
   post : PhaseCode
   fin : PhaseCode
 
-/-- **The compiled two-stage transducer** of `R` at word size `w`, body time constant `28`. -/
-@[expose] def compileRed2 (w : Nat) (E : ExtCode O) (EC : ExtCodeC O I)
+@[expose] def compileRed2 {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I : Iface S T}
+    {κ : Type} {G : OracleSpec κ} {C : GameCodec S G} {rIn aIn aOut ch rIn2 out : Ty S}
+    (w : Nat) (E : ExtCode O) (EC : ExtCodeC O I)
     (R : TwoStageCostedReduction O I G C rIn aIn aOut ch rIn2 out) (rc : RedCode2) :
     TwoStageRAMTransducer :=
   mkTwoStage (compilePhase w E EC rc.init R.init) (compilePhase w E EC rc.pre R.handlePre)

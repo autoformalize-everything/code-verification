@@ -28,40 +28,18 @@ public import LibsignalBinary.Proofs.Cli.LinkExtProtocol -- proof-setup: allow-p
 public import BugInjection.Proofs.Computational.SynRatchet.WhisperRefute
 import LibsignalBinary.Proofs.Runtime.Top
 import LibsignalBinary.Proofs.Wire.Top
-import LibsignalBinary.Proofs.Crypto.Aes.CpuFeatures
-import LibsignalBinary.Proofs.Spqr.Spec
-import LibsignalBinary.Proofs.Spqr.Gf16Accel
-import LibsignalBinary.Proofs.Protocol.CodecsProst
-import LibsignalBinary.Proofs.Protocol.CodecsWireMsg5
-import LibsignalBinary.Proofs.Protocol.PoolAlloc4d
-import LibsignalBinary.Proofs.Cli.Coins
-import LibsignalBinary.Proofs.Cli.IoDefs
-import LibsignalBinary.Proofs.Cli.Parse
-import LibsignalBinary.Proofs.Cli.Stores1
-import LibsignalBinary.Proofs.Cli.MainRun
-import LibsignalBinary.Proofs.Cli.MainExec
-import LibsignalBinary.Proofs.Cli.MainExecStartup1
-import LibsignalBinary.Proofs.Cli.MainBridge2
 import LibsignalBinary.Proofs.Cli.MainBridge8
-import LibsignalBinary.Proofs.Cli.MainDeps
 import LibsignalBinary.Proofs.Cli.LinkExtExtraProjections
 import LibsignalBinary.Proofs.Cli.LinkExtSpqrPool3
-import LibsignalBinary.Proofs.Cli.LinkExtSpqrSend
 import LibsignalBinary.Proofs.Cli.LinkExtProtocol1
-import BugInjection.Proofs.Computational.Tier1b.MutantStartup
-import BugInjection.Proofs.Computational.SynRatchet.SpqrRecvGreater
+import BugInjection.Proofs.Computational.Synthetic.RunnerKit
+import BugInjection.Proofs.Computational.SynOpk.SpqrRecvGtVDec
 
 /-!
 # Shared Whole-Process Whisper-`recv` Disproof Runner (`SynRatchet.MainRecvRunner`)
 
-Image-free driver shared by `Synthetic/Bug03`, `Synthetic/Bug11`, and `Synthetic/Bug12`.
-Given any mutant ELF carving satisfying `LibsignalCliFullPlacement`, `CliNonProtocolLoaded`,
-clean `Protocol` sub-contexts, `LibsignalCliStaticWritable`, a pure separation witness on
-`synRecvInp`, and a `ratchetDecryptSignalSpec` contract for `mkSynHops evalTry persistMut`,
-drives `_start → __init_libc → .init_array → main → .fini_array → exit` on `synRecvInp`
-(using zero-ML-KEM `SpqrRecvGreater.cli_spqr_recv_greater_of_nonProtocol` and vacuous
-`False`-domain stubs for `initiate` / `decrypt_prekey` / `encrypt`) and concludes
-`BugInjection.Computational.BinaryRefinementRefuted bytes`.
+Image-free driver shared by `Synthetic/Bug03`, `Synthetic/Bug11`, and `Synthetic/Bug12`,
+backed by `Synthetic.RunnerKit` and `SynOpk.SpqrRecvGtVDec`.
 -/
 
 set_option autoImplicit false
@@ -71,28 +49,18 @@ public section
 namespace BugInjection.Proofs.Computational.SynRatchet.MainRecvRunner
 
 open Arm64
-open Arm64.Process (ElfImage ProcessInputs STACK_BASE_MIN bytesOfString initFsState)
-open AtomSep (
-  AbiCallOk Dfrac Entails GName SepPersistent SepProp VaGranularity emp false_elim fsEntries
-  memPool pure_elim pure_intro pure_sepConj_elim_left pure_sepConj_intro_left sepConj_elim_left
-  sepConj_emp sepConj_mono sepConj_mono_right sepExists_elim sepExists_intro
-  sepExists_sepConj_left stdoutStream stderrStream
-)
+open Arm64.Process (ElfImage ProcessInputs STACK_BASE_MIN initFsState)
+open AtomSep (AbiCallOk Dfrac GName SepPersistent SepProp emp memPool)
 open AtomSep.ObjLink (LinkPlacement)
-open AtomSep.Process (execveArgvPtr)
 open VerifiedLibraries.MuslRust (MuslRustTlsPhdrLayout builtin_tlsAtom)
 open VerifiedLibraries.MuslRust.Pure (copyTlsTp8)
 open CryptoGames.HMAC (keyToBytes32)
 open CryptoGames.LibsignalSession (IdentityKey SignalMessage)
-open CryptoVerification.LibsignalTripleRatchetRepr (uuidTryParse)
 open CryptoVerification.E2E (wireWhisper)
 open CryptoVerification.SignalSession (
-  Cmd Outcome OutcomeMatchesProcess cliProcessInputs fsView maxPlaintextBytes partyAddress
+  Cmd Outcome OutcomeMatchesProcess cliProcessInputs partyAddress
   pqRecvWhisperModel pqxdhExpectedOutcome realCrypto realPEParams realPqxdhPrims
-  stdinCapBytes
 )
-open LibsignalBinary.Proofs.Runtime.StartupCli.Defs (transparentArgvPairs)
-open LibsignalBinary.Proofs.Runtime.StartupCli.Top (transparent_argvPtr_tail_bound)
 open LibsignalBinary.Proofs.Crypto.Curve25519.Edwards (
   EdwardsTorsionFreeCtx EdwardsTorsionFreePlacement
 )
@@ -108,108 +76,99 @@ open LibsignalBinary.Proofs.Protocol.RatchetCoreCtx (
   protocolRatchetPqxdhCtx_to_pqxdhAccept protocolRatchetPqxdhCtx_to_rootKeyCreateChain
 )
 open LibsignalBinary.Proofs.Protocol.DefsLayout (ProtoSessionData)
-open LibsignalBinary.Proofs.Protocol.CodecsProst (protocolProstPrimitives_ok)
-open LibsignalBinary.Proofs.Protocol.CodecsWireMsg5 (
-  signal_message_new_valid_sym_ok smNewStackNeed
-)
-open LibsignalBinary.Proofs.Protocol.PoolAlloc4d (abiCallOk_conseq)
-open LibsignalBinary.Proofs.Cli.IoDefs (FILE_CAP)
 open LibsignalBinary.Proofs.Cli.ExtDepsPlacement (ratchetDecryptSignalSym)
-open LibsignalBinary.Proofs.Cli.ExtDepsTypes (parseCliAddress CliHwStorageInv)
 open LibsignalBinary.Proofs.Cli.ExtDepsProtocol (CliExtProtocol)
 open LibsignalBinary.Proofs.Cli.ExtDepsStoresSpqr (
   CliExtStoresSpqr protocolAddressFmtSpec protocolAddressFmtSym
 )
-open LibsignalBinary.Proofs.Cli.HrmSpecs (
-  CliHrmContracts CliHrmModelOps DirChanges HrmEval cliAllLoadedCtx_to_parse
-  cliAllLoadedCtx_to_stores ratchetDecryptSignalSpec
-)
+open LibsignalBinary.Proofs.Cli.HrmSpecs (DirChanges HrmEval ratchetDecryptSignalSpec)
 open LibsignalBinary.Proofs.Cli.MainRunDefs (
   cliRunDom cliRunEval cliRunInitPhys cliRunInitSlots cliRunMsgSlots cliRunPhys cliRunRecvPhys
-  cliRunSendPhys cliRunSlots cliRunStack
+  cliRunSendPhys cliRunSlots
 )
-open LibsignalBinary.Proofs.Cli.MainExecDefs (
-  coinsPathBytes commitStoresEntries mainStackNeed mainValidPhys mainValidSlots MainCalleeDeps
-)
-open LibsignalBinary.Proofs.Cli.MainExecStartup1 (
-  cliInputs0 cliInputs0_valid cli_loadState_sp_and_cap
-  transparentArgvPairs_cliInputs0_length transparentArgvPairs_cliInputs0_snd
-)
+open LibsignalBinary.Proofs.Cli.MainExecDefs (mainValidPhys mainValidSlots)
 open LibsignalBinary.Proofs.Cli.MainExecStartup2 (
-  CliAbortEnv CliAbortPre CliAbortRunEnv CliAbortTidEnv CliMainSpatialPre CliMainStartupCtx
-  cliAbortRunEnv_with_fsEntries cliAbortTidEnv_to_runEnv
+  CliAbortPre CliAbortRunEnv CliAbortTidEnv CliMainStartupCtx
 )
 open LibsignalBinary.Proofs.Cli.MainExecStartup (cliMkMallocngGib2)
-open LibsignalBinary.Proofs.Cli.MainBridge2 (validCliAddress_of_pair)
 open LibsignalBinary.Proofs.Cli.MainBridge8 (
   cliExecEval cliExecPre defaultHrmModelOps mainValidPhys_default_le mainValidSlots_default_le
-  pqCmd_argv_valid_for pqInputs_dirs_loadable pqInputsFor_coins_entry pqInputsFor_files_loadable
-)
-open LibsignalBinary.Proofs.Cli.AddressParamDefs (
-  pqRecvInputsFor_partyAddress pqxdhPartyInSpecDomainFor_partyAddress_iff
-  validAddressPair_partyAddress
-)
-open LibsignalBinary.Proofs.Cli.MainDeps (
-  CliExternalSubsystemDeps mkCliExtStoresSpqr mkCliParseExtDeps mkCliStoresExtDeps
 )
 open LibsignalBinary.Proofs.Cli.LinkBudgets (
-  cliAddEpochMaxPhys cliAddEpochMaxSlots cliCallocStack cliDecodeMaxPhys cliDecodeMaxSlots
-  cliHookStack cliKeyCodecPhys cliKeyCodecSlots cliOtrMaxPhys cliOtrMaxSlots
-  cliSessCodecPhys cliSessCodecSlots cliSpqrSendBudgets cliStoresSpqrOps
-  cli_add_phys_le cli_add_slots_le cli_dec_phys_le cli_dec_slots_le
+  cliOtrMaxPhys cliOtrMaxSlots cliStoresSpqrOps
   cli_otr_phys_le cli_otr_slots_le cli_phys_gib2_le cli_slots_gib2_le cli_stack_main_le
 )
 open LibsignalBinary.Proofs.Cli.LinkExtExtraProjections (
   cliRuntimeFmtPlacement_of_full nonProtocol_to_cliRuntimeFmt
 )
-open LibsignalBinary.Proofs.Cli.LinkExtSpqrEnv (
-  CliNonProtocolLoaded cliPanicLocContracts_of_nonProtocol cliStartupPlacement_of_full
-  cli_memcpy_uninit_of_nonProtocol cli_memset_uninit_of_nonProtocol
-  nonProtocol_to_cliAll nonProtocol_to_core nonProtocol_to_runtime nonProtocol_to_wire
-)
+open LibsignalBinary.Proofs.Cli.LinkExtSpqrEnv (CliNonProtocolLoaded cliStartupPlacement_of_full)
 open LibsignalBinary.Proofs.Cli.LinkExtSpqrPool3 (
   cli_spqr_initial_state_b2a_bounded_of_nonProtocol cli_spqr_initial_state_of_nonProtocol
-)
-open LibsignalBinary.Proofs.Cli.LinkExtSpqrSend (
-  cliSpqrSendExtDeps_of_nonProtocol cliSpqrSendPanicExtDeps_of_nonProtocol
-  cli_sha256_compress_of_nonProtocol
 )
 open LibsignalBinary.Proofs.Cli.LinkExtProtocol1 (
   mainCtx_to_loaded mainCtx_to_mCtx mainCtx_to_maxLogOff
 )
 open LibsignalBinary.Proofs.Cli.LinkExtProtocol (
-  ProtocolCoreSubCtxs cliExtProtocol_of_nonProtocol cliExtProtocol_of_ratchetCore
-  cli_decode_varint_slow_of_nonProtocol cli_handshake_keys_derive_of_ctx
-  cli_identity_key_decode_of_nonProtocol cli_identity_key_pair_try_from_of_nonProtocol
+  ProtocolCoreSubCtxs cliExtProtocol_of_ratchetCore cli_handshake_keys_derive_of_ctx
   cli_initialize_bob_session_of_ctxs cli_initialize_bob_session_stuck_of_ctxs
-  cli_kem_pub_key_len_of_nonProtocol cli_mkg_generate_keys_of_ctx
-  cli_pre_key_record_deserialize_of_nonProtocol cli_protocolExtWire_of_nonProtocol
-  cli_protocol_addr_fmt_of_nonProtocol cli_public_key_eq_of_nonProtocol
-  cli_public_key_serialize_of_nonProtocol cli_ratchet_consume_mk_of_ctxs
-  cli_ratchet_find_recv_ck_of_ctx cli_root_key_create_chain_of_ctx
-  cli_service_id_parse_of_nonProtocol cli_session_record_deserialize_of_nonProtocol
-  cli_session_record_serialize_of_nonProtocol cli_set_session_state_of_ctx
-  cli_pksm_try_from_of_ctx cli_signal_msg_try_from_of_ctx
-  cli_signal_msg_verify_mac_of_ctx
+  cli_mkg_generate_keys_of_ctx cli_pksm_try_from_of_ctx cli_ratchet_consume_mk_of_ctxs
+  cli_ratchet_find_recv_ck_of_ctx cli_root_key_create_chain_of_ctx cli_set_session_state_of_ctx
+  cli_signal_msg_try_from_of_ctx cli_signal_msg_verify_mac_of_ctx
 )
-open LibsignalBinary.Proofs.LinkBase (
-  LibsignalCliFullPlacement LibsignalCliStaticWritable
-)
-open BugInjection.Proofs.Computational.Tier1b.MutantStartup (
-  MutantCliStartupPlacement cliAllLoadedCtx_to_mutantStartupCli cli_mutant_runsTo_of_main_gib2
+open LibsignalBinary.Proofs.LinkBase (LibsignalCliFullPlacement LibsignalCliStaticWritable)
+open BugInjection.Proofs.Computational.Synthetic.RunnerKit (
+  cli_mutant_recv_runsTo cli_spqrSend_clean_of_ratchet mkCliStoresAndLeaf_std
+  vacuous_cliHrm_decPrekey_ok vacuous_cliHrm_enc_ok vacuous_cliHrm_init_ok
 )
 open BugInjection.Proofs.Computational.SynRatchet.WhisperRefute (
   binaryRefinementRefuted_of_recv_whisper_ne mkSynHops synHrmStack synProtocolOps
   synRc synRecvInp synRecvInp_argv synRecv_stdin_within_cap synSm
   synSpqrRecvGreater synSpqrRecvGreater_not_panic synStA1 synStA1_in_domain
 )
-open BugInjection.Proofs.Computational.SynRatchet.SpqrRecvGreater (
-  cli_spqr_recv_greater_of_nonProtocol
+open BugInjection.Proofs.Computational.SynOpk.SpqrRecvGtVDec (
+  cli_spqr_recv_gt_of_nonProtocol
 )
 
-private theorem list_getElem_congr {α : Type} {l1 l2 : List α} (h : l1 = l2) (k : Nat)
-    (hk1 : k < l1.length) (hk2 : k < l2.length) : l1[k] = l2[k] := by
-  subst h; rfl
+private theorem cli_spqr_recv_greater_of_nonProtocol {pl : LinkPlacement}
+    {entryAddr phdrAddr tdataVaddr : BitVec 64} {phnum : Nat}
+    {phdrBytes tdataBytes : List (BitVec 8)}
+    (hfull : LibsignalCliFullPlacement pl entryAddr)
+    (hrt : LibsignalBinary.Proofs.Runtime.Spec.RuntimeSatisfiesModule pl)
+    (hplRtFmt : LibsignalBinary.Proofs.Cli.LinkExtProtocol1.CliRuntimeFmtPlacement pl)
+    (i : CryptoVerification.SignalSession.Inputs)
+    (Q : Outcome → Prop) (sp0 : BitVec 64) (γ : GName) (lseFlag : BitVec 8)
+    {ctx : SepProp} [SepPersistent ctx]
+    (hstat : ctx ⊢ CliNonProtocolLoaded pl phdrAddr tdataVaddr phdrBytes tdataBytes)
+    (hctxRtFmt : ctx ⊢ LibsignalBinary.Proofs.Cli.LinkExtProtocol1.CliRuntimeFmtCtx pl)
+    (hlse : ctx ⊢ AtomSep.ptsToU8 (pl.symAddr "__aarch64_have_lse_atomics") .discarded lseFlag)
+    (hlog : ctx ⊢ LibsignalBinary.Proofs.Spqr.InitApiDefs.SpqrMaxLogOffCtx pl)
+    (hm : ctx ⊢ (cliMkMallocngGib2 (cliStartupPlacement_of_full hfull) sp0 i Q phdrAddr phnum γ).Ctx)
+    (stPtr msgPtr sretPtr : BitVec 64) (dqSt dqMsg : Dfrac)
+    (stBs msgBs : List (BitVec 8)) (pa sa : Nat) :
+    let onExit := fun out => ∃ o, Q o ∧ OutcomeMatchesProcess o out
+    let m := cliMkMallocngGib2 (cliStartupPlacement_of_full hfull) sp0 i Q phdrAddr phnum γ
+    AbiCallOk onExit (pl.symAddr LibsignalBinary.Proofs.Spqr.Defs.spqrRecvSym) ctx
+      (LibsignalBinary.Proofs.Cli.ExtDepsProtocol3.spqrRecvSpec
+        realCrypto.F realPqxdhPrims.K LibsignalBinary.Proofs.Cli.LinkBudgets.cliProtocolOps.trPqrValid
+        synSpqrRecvGreater m.Heap m.Block stPtr msgPtr sretPtr dqSt dqMsg stBs msgBs
+        (LibsignalBinary.Proofs.Spqr.Gf16Accel.SpqrOnceStorageInv pl)
+        (LibsignalBinary.Proofs.Spqr.Gf16Accel.SpqrOnceStorageInv pl)
+        pa sa LibsignalBinary.Proofs.Cli.LinkBudgets.cliProtocolOps.spqrRecvPhys
+        LibsignalBinary.Proofs.Cli.LinkBudgets.cliProtocolOps.spqrRecvSlots
+        LibsignalBinary.Proofs.Cli.LinkBudgets.cliProtocolOps.callStack) := by
+  intro onExit m rb cap hsp hcap
+  refine AtomSep.Reaches.mono_pre ?_
+    (cli_spqr_recv_gt_of_nonProtocol hfull hrt hplRtFmt i Q sp0 γ lseFlag hstat hctxRtFmt hlse hlog hm
+      stPtr msgPtr sretPtr dqSt dqMsg stBs msgBs pa sa rb cap hsp hcap)
+  dsimp only [LibsignalBinary.Proofs.Cli.ExtDepsProtocol3.spqrRecvSpec]
+  refine AtomSep.sepConj_mono_right _ (AtomSep.sepConj_mono_right _
+    (AtomSep.sepConj_mono_right _ (AtomSep.pure_sepConj_elim_left fun h => ?_)))
+  obtain ⟨h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, hgt, h17, h18⟩ := h
+  refine AtomSep.pure_sepConj_intro_left
+    ⟨h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, ?_, h17, h18⟩
+    AtomSep.Entails.rfl
+  rcases hgt with ⟨pqr0, rfl, rfl⟩
+  exact ⟨⟨.a2b, pqr0, rfl⟩, rfl⟩
 
 private theorem mainValidPhys_synHops_le
     (evalTry : ProtoSessionData → SignalMessage → List (BitVec 8) → BitVec 8 →
@@ -229,13 +188,12 @@ private theorem mainValidPhys_synHops_le
         ⟨Nat.le_trans (Nat.add_le_add_left (Nat.le_max_right _ _) _) (Nat.le_max_left _ _),
          Nat.le_trans (Nat.add_le_add_left (Nat.le_max_right _ _) _) (Nat.le_max_right _ _)⟩)
         (Nat.le_max_right _ _)⟩
-  have h0 := hrun_le 0
-  have hn := hrun_le (Nat.min LibsignalBinary.Proofs.Cli.IoDefs.STDIN_CAP stdinLen)
   refine Nat.le_trans ?_ hdef
   dsimp only [mainValidPhys]
   exact Nat.add_le_add_right (Nat.add_le_add_left
-    (Nat.max_le.mpr ⟨Nat.le_trans h0 (Nat.le_max_left _ _),
-      Nat.le_trans hn (Nat.le_max_right _ _)⟩) _) _
+    (Nat.max_le.mpr ⟨Nat.le_trans (hrun_le 0) (Nat.le_max_left _ _),
+      Nat.le_trans (hrun_le (Nat.min LibsignalBinary.Proofs.Cli.IoDefs.STDIN_CAP stdinLen))
+        (Nat.le_max_right _ _)⟩) _) _
 
 private theorem mainValidSlots_synHops_le
     (evalTry : ProtoSessionData → SignalMessage → List (BitVec 8) → BitVec 8 →
@@ -255,18 +213,14 @@ private theorem mainValidSlots_synHops_le
         ⟨Nat.le_trans (Nat.le_max_right _ _) (Nat.le_max_left _ _),
          Nat.le_trans (Nat.le_max_right _ _) (Nat.le_max_right _ _)⟩) _)
         (Nat.le_max_right _ _)⟩
-  have h0 := hrun_le 0
-  have hn := hrun_le (Nat.min LibsignalBinary.Proofs.Cli.IoDefs.STDIN_CAP stdinLen)
   refine Nat.le_trans ?_ hdef
   dsimp only [mainValidSlots]
   exact Nat.add_le_add_right (Nat.add_le_add_left
-    (Nat.max_le.mpr ⟨Nat.le_trans h0 (Nat.le_max_left _ _),
-      Nat.le_trans hn (Nat.le_max_right _ _)⟩) _) _
+    (Nat.max_le.mpr ⟨Nat.le_trans (hrun_le 0) (Nat.le_max_left _ _),
+      Nat.le_trans (hrun_le (Nat.min LibsignalBinary.Proofs.Cli.IoDefs.STDIN_CAP stdinLen))
+        (Nat.le_max_right _ _)⟩) _) _
 
-/-- Variant of `synProtocolOps` parameterizing `allowSetSessionState` (set to `False` when
-`SessionRecord::set_session_state` is dead-code-eliminated as in `Synthetic/Bug12`) and
-`allowConsumeMk` (set to `False` when `double_ratchet.rs` line shifts alter the panic-location
-`.rodata` atoms as in `Synthetic/Bug11`). -/
+/-- Variant of `synProtocolOps` parameterizing `allowSetSessionState` and `allowConsumeMk`. -/
 @[expose] noncomputable def synProtocolOpsSet (allowSet : Prop)
     (allowConsumeMk : Prop := True) :
     LibsignalBinary.Proofs.Cli.ExtDepsProtocol.CliProtocolModelOps :=
@@ -275,9 +229,7 @@ private theorem mainValidSlots_synHops_le
     allowConsumeMk := allowConsumeMk }
 
 /-- Shared whole-process whisper-`recv` disproof driver parameterized by `allowSet` and
-`allowConsumeMk` (`True True` for `Bug03`, `False True` for `Bug12` where `set_session_state` is
-dead-code-eliminated, and `True False` for `Bug11` where `double_ratchet.rs` line shifts alter
-the panic-location `.rodata` atoms). -/
+`allowConsumeMk`. -/
 theorem syn_recv_binaryRefinementRefuted_set
     (allowSet allowConsumeMk : Prop)
     {bytes : List (BitVec 8)} {elf : ElfImage}
@@ -289,10 +241,8 @@ theorem syn_recv_binaryRefinementRefuted_set
       HrmEval (List (BitVec 8) × ProtoSessionData × IdentityKey))
     (persistMut : ProtoSessionData → ProtoSessionData → ProtoSessionData)
     (hparse : ElfImage.parse bytes = .ok elf)
-    (hwf : elf.WellFormed = true)
-    (hentry : elf.entry = entryAddr)
-    (hphdr : elf.phdrVaddr = 0x200040#64)
-    (hphent : elf.phent = 56) (hphnum : elf.phnum = 9)
+    (hwf : elf.WellFormed = true) (hentry : elf.entry = entryAddr)
+    (hphdr : elf.phdrVaddr = 0x200040#64) (hphent : elf.phent = 56) (hphnum : elf.phnum = 9)
     (hbrk : elf.brkStart.toNat ≤ STACK_BASE_MIN)
     (hfull : LibsignalCliFullPlacement pl entryAddr)
     (htls : MuslRustTlsPhdrLayout 0x200040#64 9 tdataVaddr tlsIdx phdrBytes tdataBytes)
@@ -357,97 +307,35 @@ theorem syn_recv_binaryRefinementRefuted_set
           dqSm dqR dqL dqFs dqTape entries sm smAddrs rName rDev lName lDev
           chIdOwn chIdPeers chSess tape pa sa)) :
     BugInjection.Computational.BinaryRefinementRefuted bytes := by
-  let hops := mkSynHops evalTry persistMut
-  let cmd : Cmd := .recv (partyAddress .B)
-  let stdinBs : List (BitVec 8) := wireWhisper :: synSm.serialized
-  let fs0 := initFsState (cliProcessInputs synRecvInp)
-  let oBug : Outcome := cliExecEval (cliRunEval hops) cmd fs0 (keyToBytes32 synRc) stdinBs
   obtain ⟨hpre_exec, hne_out⟩ := hsep
-  have hpair := validAddressPair_partyAddress
-  have hvB := validCliAddress_of_pair hpair .B
-  obtain ⟨hascii, hfit, hparse_addr⟩ := pqCmd_argv_valid_for hvB cmd (Or.inr (Or.inr rfl))
-  have hascii_inp : ∀ a ∈ synRecvInp.argv, CryptoVerification.SignalSession.PrintableAsciiArg a := by
-    rw [synRecvInp_argv]; exact hascii
-  have hfit_inp : CryptoVerification.SignalSession.ArgvFitsInitialStack synRecvInp.argv := by
-    rw [synRecvInp_argv]; exact hfit
-  have hdomFor := (pqxdhPartyInSpecDomainFor_partyAddress_iff).mpr synStA1_in_domain
-  have hdirs : ∀ d ∈ synRecvInp.dirs, CryptoVerification.SignalSession.LoadablePath d :=
-    pqInputs_dirs_loadable realPEParams synStA1 cmd [] (keyToBytes32 synRc) stdinBs
-      (by intro _ h; cases h)
-  have hfiles : ∀ f ∈ synRecvInp.files,
-      LibsignalBinary.Proofs.SignalSession.Cli.Parity.LoadableFile f := by
-    have hEq := pqRecvInputsFor_partyAddress realPEParams synStA1 stdinBs synRc
-    change ∀ f ∈ (CryptoVerification.SignalSession.pqRecvInputs realPEParams synStA1
-      stdinBs synRc).files, _
-    rw [← hEq]
-    exact pqInputsFor_files_loadable hpair hdomFor cmd (by intro _ h; cases h)
-      (by simp [keyToBytes32]) stdinBs
-  have hcoins_ent : fs0.entries
-      (Arm64.normalizePath (AtomSep.cStringOfBytes coinsPathBytes)) =
-      some (.file (keyToBytes32 synRc)) := by
-    have hEq := pqRecvInputsFor_partyAddress realPEParams synStA1 stdinBs synRc
-    dsimp only [fs0, synRecvInp]
-    rw [← hEq]
-    exact pqInputsFor_coins_entry realPEParams hpair synStA1 cmd (extra := [])
-      (by intro _ h; cases h) (keyToBytes32 synRc) stdinBs
-  let rName := bytesOfString (partyAddress .B).name
-  let rDev := BitVec.ofNat 8 (partyAddress .B).device
-  let v : LibsignalBinary.Proofs.Cli.MainExec.ValidCliArgv := .recv (partyAddress .B).text
-  have hparse_v : parseCliAddress uuidTryParse v.addrBytes = some (rName, rDev) := hparse_addr
-  let t : List (BitVec 8) × (FsPath → Option FsEntry) × Bool :=
-    match cliRunEval hops fs0.entries (.recv rName rDev) {} stdinBs (keyToBytes32 synRc) with
-    | .panic => ([], fs0.entries, true)
-    | .err => ([], fs0.entries, false)
-    | .ok (st', out) => (out, commitStoresEntries fs0.entries st', false)
+  have hother : synStA1.party.other = .B := by
+    have h := synRecvInp_argv
+    unfold synRecvInp CryptoVerification.SignalSession.pqRecvInputs at h
+    cases hp : synStA1.party with
+    | A => rfl
+    | B =>
+      simp only [hp, CryptoGames.Party.other, partyAddress, Cmd.argv] at h
+      cases h
   let hplStart := cliStartupPlacement_of_full hfull
   let hplFmt := cliRuntimeFmtPlacement_of_full hfull
-  let hplMut : MutantCliStartupPlacement pl entryAddr :=
-    { startup := hfull.startup, mallocng := hfull.mallocng,
-      cliAll := hplStart.cliAll, entry_eq := hfull.entry_eq,
-      entry_ge_mmap_min := hfull.entry_ge_mmap_min,
-      reg_frame_zero := hfull.reg_frame_zero,
-      cxa_fin_zero := hfull.cxa_fin_zero,
-      dereg_frame_zero := hfull.dereg_frame_zero,
-      init_arr0 := hfull.init_arr0, init_arr1 := hfull.init_arr1,
-      init_arr2 := hfull.init_arr2, fini_arr0 := hfull.fini_arr0,
-      sym_errno := hplStart.sym_errno, sym_getauxval := hplStart.sym_getauxval,
-      ven_getauxval_errno := hplStart.ven_getauxval_errno, sym_memset := hplStart.sym_memset }
   have hrt := LibsignalBinary.Proofs.Runtime.Top.runtime_satisfies hfull.runtime
   have hwire := LibsignalBinary.Proofs.Wire.Top.wire_satisfies hfull.wire
-  have hfmt_load : LoadedCtx ⊢ LibsignalBinary.Proofs.Cli.LinkExtProtocol1.CliRuntimeFmtCtx pl :=
-    nonProtocol_to_cliRuntimeFmt hnp_load
-  have hrun_res := cli_mutant_runsTo_of_main_gib2 (elf := elf) (i := synRecvInp) (o := oBug)
-    (finalOut := t.1) (finalEntries := t.2.1) hplMut htls hwf hentry hphdr hphent hphnum
-    hbrk hascii_inp hfit_inp hdirs hfiles (fun _ hl => hcarve hl)
-    (nonProtocol_to_core hnp_load)
-    (Entails.trans (nonProtocol_to_cliAll hnp_load) cliAllLoadedCtx_to_mutantStartupCli)
-    hwr
-    fun s0 hload γ lseFlag featWord _hnz => ?_
-  · exact binaryRefinementRefuted_of_recv_whisper_ne hparse synStA1 synStA1_in_domain
-      synSm.serialized synRecv_stdin_within_cap synRc hrun_res.2 hne_out
-  · let Q0 : Outcome → Prop := (· = oBug)
-    let onExit := fun out => ∃ o, Q0 o ∧ OutcomeMatchesProcess o out
-    let tp := copyTlsTp8 (pl.atomAddr builtin_tlsAtom.id)
-    let m := cliMkMallocngGib2 hplStart s0.sp synRecvInp Q0 0x200040#64 9 γ
-    let mainCtx := CliMainStartupCtx m (LoadedCtx ∗ emp) s0.sp synRecvInp
-      0x200040#64 entryAddr tp 9 lseFlag featWord
-    let abortEnv := CliAbortEnv pl tp tdataBytes
-    let abortTidEnv := CliAbortTidEnv pl Q0 tp tdataBytes
-    have hload_proj : mainCtx ⊢ LoadedCtx := by
-      dsimp only [mainCtx, CliMainStartupCtx]; sep_cancel
-    have hnp : mainCtx ⊢ CliNonProtocolLoaded pl 0x200040#64 tdataVaddr phdrBytes tdataBytes :=
-      Entails.trans hload_proj hnp_load
-    have hcli_ctx : mainCtx ⊢ LibsignalBinary.Proofs.LinkBase.CliAllLoadedCtx pl :=
-      nonProtocol_to_cliAll hnp
-    have hm_ctx : mainCtx ⊢ m.Ctx := mainCtx_to_mCtx
-    have hlse : mainCtx ⊢ AtomSep.ptsToU8 (pl.symAddr "__aarch64_have_lse_atomics")
-        .discarded lseFlag := by
-      rw [hfull.extra.sym_lse]; dsimp only [mainCtx, CliMainStartupCtx]; sep_cancel
-    have hms : m.mallocStackNeed = 4880 := rfl
-    have hfs : m.freeStackNeed = 1680 := rfl
-    have hproto : CliExtProtocol onExit pl mainCtx m realCrypto.F realPqxdhPrims.K
-        (synProtocolOpsSet allowSet allowConsumeMk) (CliAbortPre abortTidEnv) :=
-      cliExtProtocol_of_ratchetCore (ExtraCtx := emp)
+  have hfmt_load := nonProtocol_to_cliRuntimeFmt hnp_load
+  let hops := mkSynHops evalTry persistMut
+  let pops := synProtocolOpsSet allowSet allowConsumeMk
+  have hrun := cli_mutant_recv_runsTo
+    ⟨hwf, hentry, hphdr, hphent, hphnum, hbrk, hfull, htls, hcarve, hnp_load, hwr⟩
+    synStA1 synStA1_in_domain (wireWhisper :: synSm.serialized) synRecv_stdin_within_cap synRc
+    pops hops synHrmStack rfl
+    (mainValidPhys_synHops_le evalTry persistMut _)
+    (mainValidSlots_synHops_le evalTry persistMut _)
+    cli_stack_main_le (by rw [hother]; exact hpre_exec) fun s0 γ lseFlag featWord => by
+      rw [hother]
+      intro m mainCtx
+      have hnp : mainCtx ⊢ CliNonProtocolLoaded pl 0x200040#64 tdataVaddr phdrBytes tdataBytes :=
+        mainCtx_to_loaded hnp_load
+      have hm_ctx : mainCtx ⊢ m.Ctx := mainCtx_to_mCtx
+      have hproto := cliExtProtocol_of_ratchetCore (ExtraCtx := emp)
         (allowExcuse := False) (allowVerifyMac := True) (spqrRecvTerm := synSpqrRecvGreater)
         (allowSetSessionState := allowSet) (allowAllocFormat := True)
         (allowConsumeMk := allowConsumeMk)
@@ -457,8 +345,7 @@ theorem syn_recv_binaryRefinementRefuted_set
         (consumeMk := ⟨synProtocolOps.consumeMkEval, synProtocolOps.consumeMk_seed_len_lt⟩)
         (consumeMkDom := synProtocolOps.consumeMkDom)
         (verifyMacEval := synProtocolOps.verifyMacEval)
-        (deriveKeys := synProtocolOps.deriveKeys)
-        (commitSpqrState := true)
+        (deriveKeys := synProtocolOps.deriveKeys) (commitSpqrState := true)
         (signalMsgTryFromDom := synProtocolOps.signalMsgTryFromDom)
         (signalMsgTryFromEval := synProtocolOps.signalMsgTryFromEval)
         (signalMsgTryFrom_ser_len := synProtocolOps.signalMsgTryFrom_ser_len)
@@ -478,17 +365,14 @@ theorem syn_recv_binaryRefinementRefuted_set
         (cli_initialize_bob_session_of_ctxs (ExtraCtx := emp) (bobPre := synProtocolOps.bobPre)
           hplStart hrt hwire hplCanon hplTf hnp_load hprot
           (hrat_full.trans protocolRatchetPqxdhCtx_to_pqxdhAccept)
-          (hrat_full.trans protocolRatchetPqxdhCtx_to_initBobSession)
-          hcanonCtx htfCtx
+          (hrat_full.trans protocolRatchetPqxdhCtx_to_initBobSession) hcanonCtx htfCtx
           (fun pP aP sP dqP dqK u aK pa sa =>
-            cli_spqr_initial_state_b2a_bounded_of_nonProtocol hfull hrt
-              synRecvInp Q0 s0.sp γ hnp mainCtx_to_maxLogOff hm_ctx 1572864 384
-              (by decide) (by decide) pP aP sP dqP dqK u aK pa sa))
+            cli_spqr_initial_state_b2a_bounded_of_nonProtocol hfull hrt _ _ s0.sp γ hnp
+              mainCtx_to_maxLogOff hm_ctx 1572864 384 (by decide) (by decide) pP aP sP dqP dqK u aK pa sa))
         (fun _ => cli_initialize_bob_session_stuck_of_ctxs (ExtraCtx := emp)
           hplStart hwire hplCanon hplTf hnp_load hprot
           (hrat_full.trans protocolRatchetPqxdhCtx_to_pqxdhAccept)
-          (hrat_full.trans protocolRatchetPqxdhCtx_to_initBobSession)
-          hcanonCtx htfCtx)
+          (hrat_full.trans protocolRatchetPqxdhCtx_to_initBobSession) hcanonCtx htfCtx)
         (cli_root_key_create_chain_of_ctx (ExtraCtx := emp) hplStart hrt hwire hnp_load hprot
           (hrat_full.trans protocolRatchetPqxdhCtx_to_rootKeyCreateChain))
         (fun _ => cli_mkg_generate_keys_of_ctx (ExtraCtx := emp) hplStart hnp_load hprot
@@ -498,348 +382,28 @@ theorem syn_recv_binaryRefinementRefuted_set
           hplStart hrt hwire htls rfl hnp_load hprot hfind_ctx
           (hrat_full.trans protocolRatchetPqxdhCtx_to_consumeMk) (hpanicLoc hcmk))
         (fun pP aP sP dqP dqK params ePre pa sa =>
-          cli_spqr_initial_state_of_nonProtocol hfull hrt
-            synRecvInp Q0 s0.sp γ hnp mainCtx_to_maxLogOff hm_ctx
+          cli_spqr_initial_state_of_nonProtocol hfull hrt _ _ s0.sp γ hnp mainCtx_to_maxLogOff hm_ctx
             pP aP sP dqP dqK params ePre pa sa)
         (fun stP msgP srP dqSt dqMsg stBs msgBs pa sa =>
-          cli_spqr_recv_greater_of_nonProtocol hfull synRecvInp Q0 s0.sp γ hnp hm_ctx
-            stP msgP srP dqSt dqMsg stBs msgBs pa sa)
+          cli_spqr_recv_greater_of_nonProtocol hfull hrt hplFmt _ _ s0.sp γ lseFlag hnp
+            (nonProtocol_to_cliRuntimeFmt hnp)
+            (LibsignalBinary.Proofs.Cli.LinkExtSpqrEnv.mainCtx_to_lse hfull)
+            mainCtx_to_maxLogOff hm_ctx stP msgP srP dqSt dqMsg stBs msgBs pa sa)
         (fun h => False.elim h)
-    have hwire_ext : LibsignalBinary.Proofs.Protocol.DefsSpecsWire.ProtocolExtWire onExit pl mainCtx m :=
-      cli_protocolExtWire_of_nonProtocol (ExtraCtx := emp) hplStart hrt hwire hnp_load hprot.core
-    have hprost := protocolProstPrimitives_ok m hfull.protocolFull.core
-      (mainCtx_to_loaded hprot.codecsCore) (mainCtx_to_loaded hprot.allocDrop)
-      (nonProtocol_to_runtime hnp) hm_ctx hwire_ext
-      (cli_decode_varint_slow_of_nonProtocol (ExtraCtx := emp) hplStart hrt hwire hnp_load hprot.core)
-    have hsm_new : ∀ macKeyPtr localAddrOptPtr remoteAddrPtr srkPtr ctPtr localIkPtr
-        remoteIkPtr pqMsgPtr sretPtr dqMac dqSrk dqCt dqLik dqRik dqPq ver macKey
-        addrOwn serializedAddrs srk counter prevCounter ct pqMsg localIk remoteIk pa sa,
-        LibsignalBinary.Proofs.Cli.SpqrSendExtDeps.OtrValidAddrs m.Block localAddrOptPtr
-          remoteAddrPtr serializedAddrs addrOwn →
-        AbiCallOk onExit
-          (pl.symAddr LibsignalBinary.Proofs.Cli.SpqrSendPlacement.signalMessageNewSym) mainCtx
-          (LibsignalBinary.Proofs.Cli.SpqrSendExtDeps.signalMessageNewCallSpec realCrypto.F
-            m.Heap m.Block macKeyPtr localAddrOptPtr remoteAddrPtr srkPtr ctPtr localIkPtr
-            remoteIkPtr pqMsgPtr sretPtr dqMac dqSrk dqCt dqLik dqRik dqPq ver macKey addrOwn
-            serializedAddrs srk counter prevCounter ct pqMsg localIk remoteIk pa sa
-            (cliSpqrSendBudgets.signalMsgNewPhys ct.length pqMsg.length)
-            (cliSpqrSendBudgets.signalMsgNewSlots ct.length pqMsg.length)
-            cliSpqrSendBudgets.signalMsgNewStack) :=
-      fun macKeyPtr localAddrOptPtr remoteAddrPtr srkPtr ctPtr localIkPtr remoteIkPtr pqMsgPtr
-          sretPtr dqMac dqSrk dqCt dqLik dqRik dqPq ver macKey addrOwn serializedAddrs srk
-          counter prevCounter ct pqMsg localIk remoteIk pa sa haddr =>
-        abiCallOk_conseq
-          (signal_message_new_valid_sym_ok realCrypto.F m hwire_ext hprost
-            macKeyPtr localAddrOptPtr remoteAddrPtr srkPtr ctPtr localIkPtr remoteIkPtr pqMsgPtr
-            sretPtr dqMac dqSrk dqCt dqLik dqRik dqPq ver macKey addrOwn serializedAddrs srk counter
-            prevCounter ct pqMsg localIk remoteIk pa sa haddr hfull.protocolFull.core hrt
-            (mainCtx_to_loaded hprot.core) (mainCtx_to_loaded hprot.crypto)
-            (mainCtx_to_loaded hcodecs) (nonProtocol_to_runtime hnp) hm_ctx
-            (cli_sha256_compress_of_nonProtocol hfull synRecvInp Q0 s0.sp γ hnp hm_ctx)
-            (cli_memcpy_uninit_of_nonProtocol hfull hnp)
-            (cli_memset_uninit_of_nonProtocol hfull hnp))
-          (show smNewStackNeed m ≤ cliSpqrSendBudgets.signalMsgNewStack by
-            dsimp only [smNewStackNeed, cliSpqrSendBudgets]; rw [hms, hfs]; decide)
-          (fun _ => Entails.rfl) (fun _ _ => Entails.rfl)
-    let ext : CliExternalSubsystemDeps onExit pl mainCtx m realCrypto.F realPqxdhPrims.K
-        (synProtocolOpsSet allowSet allowConsumeMk) cliStoresSpqrOps cliSpqrSendBudgets
-        cliSessCodecPhys cliSessCodecSlots cliKeyCodecPhys cliKeyCodecSlots cliCallocStack
-        cliHookStack (CliAbortPre abortTidEnv) :=
-      { runtime := hrt
-        runtimeCtx := nonProtocol_to_runtime hnp
-        wire := hwire
-        wireCtx := nonProtocol_to_wire hnp
-        protocolWire := hwire_ext
-        protocol := hproto
-        spqrSend := cliSpqrSendExtDeps_of_nonProtocol hfull hrt synRecvInp Q0
-          s0.sp γ lseFlag hnp
-          (fun _ => mainCtx_to_loaded hprot.crypto)
-          (fun _ => mainCtx_to_loaded hrat_full)
-          hlse mainCtx_to_maxLogOff hm_ctx (fun _ => hsm_new)
-        spqrSendPanic := cliSpqrSendPanicExtDeps_of_nonProtocol hfull hrt
-          synRecvInp Q0 s0.sp γ lseFlag hnp
-          (fun _ => mainCtx_to_loaded hprot.crypto)
-          (fun _ => mainCtx_to_loaded hrat_full) hlse hm_ctx
-          (cliPanicLocContracts_of_nonProtocol hfull htls synRecvInp Q0
-            s0.sp γ lseFlag featWord (Entails.trans (sepConj_elim_left _ _) hnp_load))
-        decode_varint_slow_ok := cli_decode_varint_slow_of_nonProtocol (ExtraCtx := emp)
-          hplStart hrt hwire hnp_load hprot.core
-        kem_pub_key_len_ok := cli_kem_pub_key_len_of_nonProtocol (ExtraCtx := emp)
-          hplStart hrt hwire hnp_load hprot.core
-        service_id_parse_ok := cli_service_id_parse_of_nonProtocol (ExtraCtx := emp)
-          hplStart hrt hwire hnp_load hprot.core
-        protocol_addr_fmt_ok := cli_protocol_addr_fmt_of_nonProtocol (ExtraCtx := emp)
-          hplStart hplFmt hrt hnp_load hfmt_load hprot.fmtPrimary
-        identity_key_decode_ok := cli_identity_key_decode_of_nonProtocol (ExtraCtx := emp)
-          hplStart hprot.core
-        public_key_eq_ok := cli_public_key_eq_of_nonProtocol (ExtraCtx := emp)
-          hplStart hwire hnp_load hprot.core
-        public_key_serialize_ok := cli_public_key_serialize_of_nonProtocol (ExtraCtx := emp)
-          hplStart hrt hnp_load hprot.core
-        identity_key_pair_try_from_ok := cli_identity_key_pair_try_from_of_nonProtocol
-          (ExtraCtx := emp) hplStart hrt hwire hnp_load hprot
-        session_record_deserialize_ok := cli_session_record_deserialize_of_nonProtocol
-          (ExtraCtx := emp) hplStart hrt hwire hnp_load hprot
-        session_record_serialize_ok := cli_session_record_serialize_of_nonProtocol
-          (ExtraCtx := emp) hplStart hrt hwire hnp_load hprot hser_ctx
-        pre_key_record_deserialize_ok := cli_pre_key_record_deserialize_of_nonProtocol
-          (ExtraCtx := emp) hplStart hrt hwire hnp_load hprot
-        spqr_recv_panic := fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hpan hterm _ _ =>
-          absurd hpan (by rw [synSpqrRecvGreater_not_panic hterm]; decide) }
-    have hpExt := mkCliParseExtDeps hplStart.cliAll hcli_ctx hm_ctx ext
-    have hsExt := mkCliStoresExtDeps hplStart.cliAll hcli_ctx hm_ctx ext
-    have hs := mkCliExtStoresSpqr hplStart.cliAll hfull.cliStoresSyms hcli_ctx
-      (Entails.trans hload_proj hdirPut) hm_ctx
-      hfull.protocolFull.log_align cli_dec_phys_le cli_dec_slots_le
-      cli_add_phys_le cli_add_slots_le ext
-    have hleaf := LibsignalBinary.Proofs.Cli.Stores1.cliMainRunLeafDeps_mk
-      hplStart.cliAll.parse (cliAllLoadedCtx_to_parse hcli_ctx) hpExt
-      hplStart.cliAll.stores (cliAllLoadedCtx_to_stores hcli_ctx) hsExt
-      fun s dP nP dqD dqN d n pa sa =>
-        LibsignalBinary.Proofs.Cli.Parse.path_stores_ok m s dP nP dqD dqN d n pa sa
-          hplStart.cliAll.stores (cliAllLoadedCtx_to_stores hcli_ctx) ext.runtimeCtx hm_ctx
-    have hrm : CliHrmContracts onExit pl mainCtx m hops (CliAbortRunEnv abortTidEnv) :=
-      { initiate_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ =>
-          LibsignalBinary.Proofs.Cli.Stores1.abiCallOk_of_pre_false fun _ =>
-            (sepConj_elim_left _ _).trans
-              (pure_elim fun h => pure_intro (by simp [hops, mkSynHops] at h))
-        decrypt_prekey_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ =>
-          LibsignalBinary.Proofs.Cli.Stores1.abiCallOk_of_pre_false fun _ =>
-            (sepConj_elim_left _ _).trans
-              (pure_elim fun h => pure_intro (by simp [hops, mkSynHops] at h))
-        encrypt_ok := fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ =>
-          LibsignalBinary.Proofs.Cli.Stores1.abiCallOk_of_pre_false fun _ =>
-            (sepConj_elim_left _ _).trans
-              (pure_elim fun h => pure_intro (by simp [hops, mkSynHops] at h))
-        decrypt_signal_ok := hdec_ok s0 γ lseFlag featWord hproto hs ext.protocol_addr_fmt_ok }
-    have hmain_deps : MainCalleeDeps onExit pl mainCtx m
-        (LibsignalBinary.Proofs.Cli.MainExec.BoundedRunDom (cliRunDom hops))
-        (cliRunEval hops) (cliRunPhys synProtocolOps hops)
-        (cliRunSlots synProtocolOps hops) (cliRunStack m synProtocolOps hops)
-        (CliAbortRunEnv abortTidEnv) :=
-      { placement := hplStart.cliAll, loadedCtx := hcli_ctx
-        mainCode := Entails.trans (nonProtocol_to_core hnp)
-          (by unfold LibsignalBinary.Proofs.LinkBase.LibsignalCliCoreLoaded
-                LibsignalBinary.Proofs.Cli.Base.CliLoadedCtx; sep_cancel)
-        runtime := hrt
-        runtimeCtx := ext.runtimeCtx, mallocCtx := hm_ctx, address_ok := hleaf.cli_address_ok
-        run_ok := fun sr cp sp ip np di df dt ent c st inp tp' pa sa =>
-          LibsignalBinary.Proofs.Cli.MainRun.cli_run_ok m (synProtocolOpsSet allowSet allowConsumeMk)
-            hops ext.protocol hleaf hrm hplStart.cliAll hcli_ctx ext.runtimeCtx hm_ctx
-            sr cp sp ip np di df dt ent c st inp tp' pa sa }
-    let pairs := transparentArgvPairs (cliInputs0 synRecvInp)
-    refine ⟨LibsignalBinary.Proofs.Cli.MainExec.cliMainSpec m
-        (cliRunDom hops) (cliRunEval hops)
-        (cliRunPhys synProtocolOps hops) (cliRunSlots synProtocolOps hops)
-        (cliRunStack m synProtocolOps hops) abortTidEnv (execveArgvPtr s0.sp) v pairs
-        fs0.entries (some (keyToBytes32 synRc)) stdinBs [] (2 ^ 30) 130800,
-      t.2.2, emp,
-      LibsignalBinary.Proofs.Cli.MainExec.cliMainSpec_frameX30 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _,
-      ?_,
-      LibsignalBinary.Proofs.Cli.MainExec.cli_exec_main_ok hmain_deps (execveArgvPtr s0.sp) v pairs
-        fs0.entries (some (keyToBytes32 synRc)) stdinBs []
-        (cliAbortTidEnv_to_runEnv abortTidEnv) (2 ^ 30) 130800,
-      ?_, ?_⟩
-    · dsimp only [LibsignalBinary.Proofs.Cli.MainExec.cliMainSpec]
-      unfold mainStackNeed cliRunStack
-      have := m.mallocStackNeed_le; have := m.reallocStackNeed_le; have := m.freeStackNeed_le
-      change _ ≤ 6283264
-      have hsm : 143152 + synProtocolOps.callStack + synHrmStack ≤ 6283264 := cli_stack_main_le
-      have hhs : hops.hrmStack = synHrmStack := rfl
-      rw [hhs]; omega
-    · intro rb_in hx0 hx1
-      obtain ⟨_, hsp_eq, _, _⟩ := cli_loadState_sp_and_cap hbrk hascii_inp hfit_inp hload
-      have htail_bnd : (execveArgvPtr s0.sp + 8#64).toNat + 8 * pairs.length ≤ 2 ^ 64 := by
-        rw [hsp_eq]; exact transparent_argvPtr_tail_bound (cliInputs0_valid hascii_inp hfit_inp)
-      have hplen : pairs.length = v.rawArgs.length := by
-        dsimp only [pairs]
-        rw [transparentArgvPairs_cliInputs0_length synRecvInp, synRecvInp_argv]
-        rfl
-      have hpbs : ∀ k (hk : k < pairs.length) (_ : k < v.rawArgs.length),
-          pairs[k].2 = bytesOfString v.rawArgs[k] := fun k hk hk' => by
-        dsimp only [pairs] at hk ⊢
-        exact (transparentArgvPairs_cliInputs0_snd synRecvInp k hk).trans
-          (congrArg bytesOfString (list_getElem_congr synRecvInp_argv k
-            (transparentArgvPairs_cliInputs0_length synRecvInp ▸ hk) hk'))
-      have hpa_ok := mainValidPhys_synHops_le evalTry persistMut stdinBs.length
-      have hsa_ok := mainValidSlots_synHops_le evalTry persistMut stdinBs.length
-      have hpre_v : ∀ pn pd, parseCliAddress uuidTryParse v.addrBytes = some (pn, pd) →
-          (keyToBytes32 synRc).length ≤ FILE_CAP →
-          LibsignalBinary.Proofs.Cli.MainExec.validWithinStdinCap v stdinBs = true →
-          ¬ (LibsignalBinary.Proofs.Cli.MainExec.validIsSend v = true ∧
-             LibsignalBinary.Proofs.Cli.MainExec.MAX_SEND_PLAINTEXT < stdinBs.length) →
-          cliRunDom hops fs0.entries (v.toCallVal pn pd) {}
-            (LibsignalBinary.Proofs.Cli.MainExec.validEffInput v stdinBs)
-            (keyToBytes32 synRc) ∧
-          (∀ st' out, cliRunEval hops fs0.entries (v.toCallVal pn pd) {}
-            (LibsignalBinary.Proofs.Cli.MainExec.validEffInput v stdinBs)
-            (keyToBytes32 synRc) = .ok (st', out) →
-            LibsignalBinary.Proofs.Cli.MainExec.CommitStoresValid fs0.entries st') :=
-        fun pn pd had hcf hwin hnover => hpre_exec pn pd had hcf hwin hnover
-      rw [sepConj_emp]
-      dsimp only [LibsignalBinary.Proofs.Cli.MainExec.cliMainSpec, Option.getD,
-        CliMainSpatialPre, VaGranularity.initSupply]
-      refine pure_sepConj_intro_left
-        ⟨hx0, hx1, hplen, hpbs, hascii, hfit, htail_bnd, hcoins_ent, hpa_ok, hsa_ok, hpre_v⟩ ?_
-      have hcap : (keyToBytes32 synRc).length ≤ FILE_CAP := by
-        simp [keyToBytes32]; exact show 32 ≤ FILE_CAP by decide
-      have hwin : LibsignalBinary.Proofs.Cli.MainExec.validWithinStdinCap v stdinBs = true := by
-        dsimp only [LibsignalBinary.Proofs.Cli.MainExec.validWithinStdinCap, v]
-        rw [show LibsignalBinary.Proofs.Cli.IoDefs.STDIN_CAP = stdinCapBytes from rfl]
-        exact decide_eq_true synRecv_stdin_within_cap
-      have hnover : ¬ (LibsignalBinary.Proofs.Cli.MainExec.validIsSend v = true ∧
-          LibsignalBinary.Proofs.Cli.MainExec.MAX_SEND_PLAINTEXT < stdinBs.length) := by
-        simp [LibsignalBinary.Proofs.Cli.MainExec.validIsSend, v]
-      have hwin_cmd : LibsignalBinary.Proofs.Cli.MainBridge8.cmdWithinStdinCap cmd stdinBs = true := by
-        dsimp only [LibsignalBinary.Proofs.Cli.MainBridge8.cmdWithinStdinCap, cmd]
-        rw [show LibsignalBinary.Proofs.Cli.IoDefs.STDIN_CAP = stdinCapBytes from rfl]
-        exact decide_eq_true synRecv_stdin_within_cap
-      have hnover_cmd : ¬ (LibsignalBinary.Proofs.Cli.MainBridge8.cmdIsSend cmd = true ∧
-          maxPlaintextBytes < stdinBs.length) := by
-        simp [LibsignalBinary.Proofs.Cli.MainBridge8.cmdIsSend, cmd]
-      have hab_al : (if t.2.2 then abortEnv else emp) ⊢
-          (match parseCliAddress uuidTryParse v.addrBytes with
-           | some (pn, pd) =>
-             if (keyToBytes32 synRc).length ≤ FILE_CAP ∧
-                LibsignalBinary.Proofs.Cli.MainExec.validWithinStdinCap v stdinBs = true ∧
-                ¬ (LibsignalBinary.Proofs.Cli.MainExec.validIsSend v = true ∧
-                   LibsignalBinary.Proofs.Cli.MainExec.MAX_SEND_PLAINTEXT < stdinBs.length) ∧
-                (cliRunEval hops fs0.entries (v.toCallVal pn pd) {}
-                  (LibsignalBinary.Proofs.Cli.MainExec.validEffInput v stdinBs)
-                  (keyToBytes32 synRc)).isPanic
-               then ⌜Q0 .aborted⌝ ∗ abortEnv else emp
-           | none => emp) := by
-        rw [hparse_v]
-        dsimp only
-        rw [show v.toCallVal rName rDev = .recv rName rDev from rfl,
-          show LibsignalBinary.Proofs.Cli.MainExec.validEffInput v stdinBs = stdinBs from rfl]
-        cases hre : cliRunEval hops fs0.entries (.recv rName rDev) {} stdinBs (keyToBytes32 synRc) with
-        | panic =>
-          have ht2 : t.2.2 = true := by dsimp only [t]; rw [hre]
-          have ho : oBug = .aborted := by
-            dsimp only [oBug]; unfold cliExecEval
-            change (match parseCliAddress uuidTryParse (LibsignalBinary.Proofs.Cli.MainBridge8.cmdAddrBytes cmd) with | _ => _) = _
-            rw [hparse_addr]
-            simp only [hcap, hwin_cmd, hnover_cmd, and_self, ↓reduceIte]
-            dsimp only [cmd, LibsignalBinary.Proofs.Cli.MainBridge8.cmdToCallVal,
-              LibsignalBinary.Proofs.Cli.MainBridge8.cmdEffInput,
-              LibsignalBinary.Proofs.Cli.AddressParamDefs.addrOfParty]
-            change (match cliRunEval hops fs0.entries (.recv rName rDev) {}
-              stdinBs (keyToBytes32 synRc) with | _ => _) = _
-            rw [hre]
-          rw [ht2]; simp only [hcap, hwin, hnover, true_and, ↓reduceIte,
-            LibsignalBinary.Proofs.Cli.HrmSpecs.HrmEval.isPanic]
-          exact pure_sepConj_intro_left ho.symm Entails.rfl
-        | err =>
-          have ht2 : t.2.2 = false := by dsimp only [t]; rw [hre]
-          rw [ht2]; simp only [Bool.false_eq_true, and_false, ↓reduceIte,
-            LibsignalBinary.Proofs.Cli.HrmSpecs.HrmEval.isPanic]
-          exact Entails.rfl
-        | ok val =>
-          have ht2 : t.2.2 = false := by dsimp only [t]; rw [hre]
-          rw [ht2]; simp only [Bool.false_eq_true, and_false, ↓reduceIte,
-            LibsignalBinary.Proofs.Cli.HrmSpecs.HrmEval.isPanic]
-          exact Entails.rfl
-      refine Entails.trans (sepConj_mono (Entails.trans (by sep_cancel : _ ⊢
-        LibsignalBinary.Proofs.Cli.MainExecParse1.CliArgvCstrsOwn (execveArgvPtr s0.sp + 8#64) pairs ∗
-          LibsignalBinary.Proofs.Cli.Coins.CoinsGlobalsOwn pl 1#64 0 ∗
-          AtomSep.stdinStream stdinBs ∗
-          LibsignalBinary.Proofs.Crypto.Aes.CpuFeatures.AesHwStorageInv pl ∗
-          LibsignalBinary.Proofs.Spqr.Spec.SpqrWritableInit pl ∗ AtomSep.fdCredit 1 ∗
-          fsEntries .full fs0.entries ∗ stdoutStream [] ∗ m.Heap (2 ^ 30) 130800)
-        (by
-          sep_rw [LibsignalBinary.Proofs.Spqr.Gf16Accel.spqrOnceStorageInv_of_init pl]
-          dsimp only [CliHwStorageInv]; sep_cancel : _ ⊢
-          LibsignalBinary.Proofs.Cli.MainExecParse1.CliArgvCstrsOwn (execveArgvPtr s0.sp + 8#64) pairs ∗
-            LibsignalBinary.Proofs.Cli.Coins.CoinsGlobalsOwn pl 1#64 0 ∗
-            AtomSep.stdinStream stdinBs ∗ CliHwStorageInv pl ∗ AtomSep.fdCredit 1 ∗
-            fsEntries .full fs0.entries ∗ stdoutStream [] ∗ m.Heap (2 ^ 30) 130800)) hab_al) ?_
-      dsimp only [abortEnv, abortTidEnv, CliAbortTidEnv]
-      repeat rw [AtomSep.sepConj_assoc]
-      exact Entails.rfl
-    · intro _ rb_out _ _ _
-      have herr_stream : abortEnv ⊢ stderrStream [] := by dsimp only [abortEnv, CliAbortEnv]; sep_cancel
-      have hcap : (keyToBytes32 synRc).length ≤ FILE_CAP := by
-        simp [keyToBytes32]; exact show 32 ≤ FILE_CAP by decide
-      have hwin : LibsignalBinary.Proofs.Cli.MainExec.validWithinStdinCap v stdinBs = true := by
-        dsimp only [LibsignalBinary.Proofs.Cli.MainExec.validWithinStdinCap, v]
-        rw [show LibsignalBinary.Proofs.Cli.IoDefs.STDIN_CAP = stdinCapBytes from rfl]
-        exact decide_eq_true synRecv_stdin_within_cap
-      have hnover : ¬ (LibsignalBinary.Proofs.Cli.MainExec.validIsSend v = true ∧
-          LibsignalBinary.Proofs.Cli.MainExec.MAX_SEND_PLAINTEXT < stdinBs.length) := by
-        simp [LibsignalBinary.Proofs.Cli.MainExec.validIsSend, v]
-      have hwin_cmd : LibsignalBinary.Proofs.Cli.MainBridge8.cmdWithinStdinCap cmd stdinBs = true := by
-        dsimp only [LibsignalBinary.Proofs.Cli.MainBridge8.cmdWithinStdinCap, cmd]
-        rw [show LibsignalBinary.Proofs.Cli.IoDefs.STDIN_CAP = stdinCapBytes from rfl]
-        exact decide_eq_true synRecv_stdin_within_cap
-      have hnover_cmd : ¬ (LibsignalBinary.Proofs.Cli.MainBridge8.cmdIsSend cmd = true ∧
-          maxPlaintextBytes < stdinBs.length) := by
-        simp [LibsignalBinary.Proofs.Cli.MainBridge8.cmdIsSend, cmd]
-      dsimp only [LibsignalBinary.Proofs.Cli.MainExec.cliMainSpec]
-      unfold LibsignalBinary.Proofs.Cli.MainExec.cliMainPost
-      dsimp only [Option.getD, List.nil_append]
-      rw [hparse_v]
-      simp only [hcap, hwin, hnover, and_self, ↓reduceDIte, ↓reduceIte]
-      rw [show v.toCallVal rName rDev = .recv rName rDev from rfl,
-        show LibsignalBinary.Proofs.Cli.MainExec.validEffInput v stdinBs = stdinBs from rfl]
-      cases hre : cliRunEval hops fs0.entries (.recv rName rDev) {} stdinBs (keyToBytes32 synRc) with
-      | panic =>
-        have ht2 : t.2.2 = true := by dsimp only [t]; rw [hre]
-        rw [ht2]; simp only [↓reduceIte]
-        exact Entails.trans (by sep_cancel : _ ⊢ ⌜False⌝) (false_elim _)
-      | err =>
-        have ht : t = ([], fs0.entries, false) := by dsimp only [t]; rw [hre]
-        have ho : oBug = .exited 1 [] (fsView fs0) := by
-          dsimp only [oBug]; unfold cliExecEval; rw [hparse_addr]
-          simp only [hcap, hwin_cmd, hnover_cmd, and_self, ↓reduceIte]
-          dsimp only [cmd, LibsignalBinary.Proofs.Cli.MainBridge8.cmdToCallVal,
-            LibsignalBinary.Proofs.Cli.MainBridge8.cmdEffInput,
-            LibsignalBinary.Proofs.Cli.AddressParamDefs.addrOfParty]
-          change (match cliRunEval hops fs0.entries (.recv rName rDev) {}
-            stdinBs (keyToBytes32 synRc) with | _ => _) = _
-          rw [hre]
-        rw [ht]; simp only [Bool.false_eq_true, ↓reduceIte]
-        rw [sepExists_sepConj_left]; refine sepExists_elim fun pa' => ?_
-        rw [sepExists_sepConj_left]; refine sepExists_elim fun sa' => ?_
-        rw [sepExists_sepConj_left]; refine sepExists_elim fun np' => ?_
-        rw [sepExists_sepConj_left]; refine sepExists_elim fun tp' => ?_
-        rw [sepExists_sepConj_left]; refine sepExists_elim fun stdinRem => ?_
-        refine Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ herr_stream)) ?_
-        refine Entails.trans (by sep_cancel : _ ⊢
-          ⌜(2 ^ 30) - mainValidPhys (cliRunPhys synProtocolOps hops) stdinBs.length ≤ pa' ∧
-            130800 - mainValidSlots (cliRunSlots synProtocolOps hops) stdinBs.length ≤ sa' ∧
-            rb_out.x0 = 1#64⌝ ∗
-          (stdoutStream [] ∗ stderrStream [] ∗ fsEntries .full fs0.entries)) ?_
-        exact pure_sepConj_elim_left fun ⟨_, _, hr0⟩ => by
-          refine Entails.trans ?_ (sepExists_intro _ 1)
-          exact pure_sepConj_intro_left ⟨by decide, hr0, ho.symm⟩ Entails.rfl
-      | ok val =>
-        rcases val with ⟨st', out⟩
-        have ht : t = (out, commitStoresEntries fs0.entries st', false) := by dsimp only [t]; rw [hre]
-        have ho : oBug = .exited 0 out (fsView { fs0 with entries := commitStoresEntries fs0.entries st' }) := by
-          dsimp only [oBug]; unfold cliExecEval; rw [hparse_addr]
-          simp only [hcap, hwin_cmd, hnover_cmd, and_self, ↓reduceIte]
-          dsimp only [cmd, LibsignalBinary.Proofs.Cli.MainBridge8.cmdToCallVal,
-            LibsignalBinary.Proofs.Cli.MainBridge8.cmdEffInput,
-            LibsignalBinary.Proofs.Cli.AddressParamDefs.addrOfParty]
-          change (match cliRunEval hops fs0.entries (.recv rName rDev) {}
-            stdinBs (keyToBytes32 synRc) with | _ => _) = _
-          rw [hre]
-        rw [ht]; simp only [Bool.false_eq_true, ↓reduceIte]
-        rw [sepExists_sepConj_left]; refine sepExists_elim fun pa' => ?_
-        rw [sepExists_sepConj_left]; refine sepExists_elim fun sa' => ?_
-        rw [sepExists_sepConj_left]; refine sepExists_elim fun np' => ?_
-        rw [sepExists_sepConj_left]; refine sepExists_elim fun tp' => ?_
-        rw [sepExists_sepConj_left]; refine sepExists_elim fun stdinRem => ?_
-        refine Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ herr_stream)) ?_
-        refine Entails.trans (by sep_cancel : _ ⊢
-          ⌜(2 ^ 30) - mainValidPhys (cliRunPhys synProtocolOps hops) stdinBs.length ≤ pa' ∧
-            130800 - mainValidSlots (cliRunSlots synProtocolOps hops) stdinBs.length ≤ sa' ∧
-            rb_out.x0 = 0#64⌝ ∗
-          (stdoutStream out ∗ stderrStream [] ∗ fsEntries .full (commitStoresEntries fs0.entries st'))) ?_
-        exact pure_sepConj_elim_left fun ⟨_, _, hr0⟩ => by
-          refine Entails.trans ?_ (sepExists_intro _ 0)
-          exact pure_sepConj_intro_left ⟨by decide, hr0, ho.symm⟩ Entails.rfl
+      obtain ⟨hspqrSend, hspqrPanic⟩ := cli_spqrSend_clean_of_ratchet hfull htls hrt hwire
+        _ _ s0.sp γ lseFlag featWord hnp_load hprot hrat_full hcodecs
+      obtain ⟨hs, hleaf⟩ := mkCliStoresAndLeaf_std hfull hrt hwire _ _ s0.sp γ lseFlag featWord
+        pops (hnp_load := hnp_load) (hprot := hprot) (hdirPut := hdirPut) (hser := hser_ctx)
+        (hproto := hproto) (hspqrSend := hspqrSend) (hspqrPanic := hspqrPanic)
+        (hspqrNoPanic := fun _ _ hterm hpan => absurd hpan (by rw [synSpqrRecvGreater_not_panic hterm]; decide))
+      refine ⟨hproto, hleaf,
+        ⟨vacuous_cliHrm_init_ok (fun _ _ _ _ _ _ _ _ _ _ h => h),
+         vacuous_cliHrm_decPrekey_ok (fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ h => h),
+         vacuous_cliHrm_enc_ok (fun _ _ _ _ _ _ _ _ _ _ h => h),
+         hdec_ok s0 γ lseFlag featWord hproto hs hs.protocol_addr_fmt_ok⟩⟩
+  rw [hother] at hrun
+  exact binaryRefinementRefuted_of_recv_whisper_ne hparse synStA1 synStA1_in_domain
+    synSm.serialized synRecv_stdin_within_cap synRc hrun.2 hne_out
 
 /-- Shared whole-process whisper-`recv` disproof driver with `allowSetSessionState := True`
 (used by `Synthetic/Bug03`). -/
@@ -853,10 +417,8 @@ theorem syn_recv_binaryRefinementRefuted
       HrmEval (List (BitVec 8) × ProtoSessionData × IdentityKey))
     (persistMut : ProtoSessionData → ProtoSessionData → ProtoSessionData)
     (hparse : ElfImage.parse bytes = .ok elf)
-    (hwf : elf.WellFormed = true)
-    (hentry : elf.entry = entryAddr)
-    (hphdr : elf.phdrVaddr = 0x200040#64)
-    (hphent : elf.phent = 56) (hphnum : elf.phnum = 9)
+    (hwf : elf.WellFormed = true) (hentry : elf.entry = entryAddr)
+    (hphdr : elf.phdrVaddr = 0x200040#64) (hphent : elf.phent = 56) (hphnum : elf.phnum = 9)
     (hbrk : elf.brkStart.toNat ≤ STACK_BASE_MIN)
     (hfull : LibsignalCliFullPlacement pl entryAddr)
     (htls : MuslRustTlsPhdrLayout 0x200040#64 9 tdataVaddr tlsIdx phdrBytes tdataBytes)

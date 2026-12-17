@@ -2150,7 +2150,7 @@ def prepare_repo_and_bins(
     export_out = eff_repo / ".GeneratedLean"
     export_out.mkdir(parents=True, exist_ok=True)
     cmd = [
-        *engine_tool_cmd(engine_dir, "rust-obj2lean", env=env),
+        *engine_tool_cmd(engine_dir, "elf2lean", env=env),
         "--out-dir", str(export_out),
         "--namespace-prefix", "CryptoVerification",
     ]
@@ -2383,7 +2383,7 @@ def prepare_unpinned_repo(
             io_exp = work_dir / "io_export"
             io_exp.mkdir(parents=True, exist_ok=True)
             cmd = [
-                *engine_tool_cmd(engine_dir, "rust-obj2lean", env=env),
+                *engine_tool_cmd(engine_dir, "elf2lean", env=env),
                 "--out-dir", str(io_exp),
                 "--namespace-prefix", "CryptoVerification",
                 "--config", str(io_cfg),

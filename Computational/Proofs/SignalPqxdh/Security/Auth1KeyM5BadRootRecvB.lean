@@ -12,18 +12,15 @@ module
 public import Computational.Proofs.SignalPqxdh.Security.Auth1KeyM5BadRootRecv -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.Security.AuthGapDhHopC6c3 -- proof-setup: allow-public-import
 import Computational.Proofs.SignalPqxdh.Security.AuthGapDhHopC2b
-import Computational.Proofs.SignalPqxdh.Security.AuthGapDhHopC6b
 import Computational.Proofs.SignalPqxdh.Security.Collisions
 import Computational.Proofs.SpecLemmas.SignalPqxdh.Game
 
 /-!
 # Audit M5 Type-(b2) root-key collision invariants and RO-cache isolation (Part 2)
 
-Defines the monotone strengthened `DH1` bad event `badAuthM5Dh1StrongLatched` (implying
-`badAuthM5Dh1Latched`), the step-preserved trace invariant `AuthM5B2RunInv` (combining key-store
-validity, ideal-session validity, list length budgets, 4-origin `roCache` provenance, and forward
-soundness `AuthM5B2HitSoundInv`), and the reverse RO-cache isolation lemmas used in
-`Auth1KeyM5BadRootRecvC.lean` to couple a fixed Type-(b2) source slot against a dummy root key.
+Defines the monotone strengthened `DH1` bad event `badAuthM5Dh1StrongLatched`, the step-preserved
+trace invariant `AuthM5B2RunInv`, and the forward/reverse RO-cache isolation lemmas used in
+`Auth1KeyM5BadRootRecvC.lean` and `Auth1KeyM5Mon.lean`.
 -/
 
 public section
@@ -37,7 +34,35 @@ open Proofs.SignalPqxdh.Security.FgGapDh
 
 namespace Proofs.SignalPqxdh.Security
 
-/-! ## Section 1: Monotone strengthened `DH1` bad event -/
+/-! ## Section 1: Monotone strengthened `DH1` bad event & list helpers -/
+
+/-- Shared uniqueness lemma for lists with duplicate-free projected keys. -/
+theorem eq_of_nodup_map_key {α β : Type} (f : α → β) {l : List α}
+    (hNd : (l.map f).Nodup) {x y : α} (hx : x ∈ l) (hy : y ∈ l) (hEq : f x = f y) : x = y := by
+  induction l with
+  | nil => nomatch hx
+  | cons hd tl ih =>
+    rw [List.map_cons, List.nodup_cons] at hNd
+    rcases List.mem_cons.mp hx with rfl | hxt <;> rcases List.mem_cons.mp hy with hye | hyt
+    · exact hye.symm
+    · exact False.elim (hNd.1 (List.mem_map.mpr ⟨y, hyt, hEq.symm⟩))
+    · subst hye; exact False.elim (hNd.1 (List.mem_map.mpr ⟨x, hxt, hEq⟩))
+    · exact ih hNd.2 hxt hyt
+
+/-- Lookup preservation across the `corruptIK uVal` principal-list map. -/
+theorem find?_map_corruptIK (l : List (ℕ × PrincipalEntry)) (uVal target : ℕ) :
+    (l.map (fun (idx, e) =>
+      if idx == uVal then (idx, { e with corrupted := true }) else (idx, e))).find?
+      (fun (u, _) => u == target) =
+    (l.find? (fun (u, _) => u == target)).map (fun (idx, e) =>
+      if idx == uVal then (idx, { e with corrupted := true }) else (idx, e)) := by
+  induction l with
+  | nil => rfl
+  | cons hd tl ih =>
+    rcases hd with ⟨idx, e⟩
+    rw [List.map_cons, List.find?_cons, List.find?_cons]; dsimp only
+    cases hU : (idx == uVal) <;> cases hT : (idx == target) <;>
+      simp only [hU, hT, Bool.false_eq_true, ↓reduceIte, Option.map_some, ih]
 
 /-- Strengthened per-index `DH1` bad event requiring a non-empty (32-byte) secret key witness in
     Clauses 3–4, making the predicate monotone under state extensions. -/
@@ -74,8 +99,8 @@ namespace Proofs.SignalPqxdh.Security
     (List.range S.N_spk_tot).any (fun bIdx =>
       badAuthM5Dh1StrongLatchedAt P maxLen uIdx bIdx tr))
 
-theorem badAuthM5Dh1StrongAt_imp_badAuthM5Dh1At {S : Setup} (P : Primitives) (maxLen uIdx bIdx : ℕ)
-    (st : AuthState S) (advRoLog : List Bytes)
+private theorem badAuthM5Dh1StrongAt_imp_badAuthM5Dh1At {S : Setup} (P : Primitives)
+    (maxLen uIdx bIdx : ℕ) (st : AuthState S) (advRoLog : List Bytes)
     (sendRecs : List (Nat × Bytes)) (respRecs : List AuthRespRecord)
     (h : badAuthM5Dh1StrongAt P maxLen uIdx bIdx st advRoLog sendRecs respRecs = true) :
     badAuthM5Dh1At P maxLen uIdx bIdx st advRoLog sendRecs respRecs = true := by
@@ -88,42 +113,58 @@ theorem badAuthM5Dh1StrongAt_imp_badAuthM5Dh1At {S : Setup} (P : Primitives) (ma
     | none => rw [hB] at h; cases h
     | some bp =>
       rw [hB] at h; dsimp only at h ⊢
-      rcases Bool.and_eq_true_iff.mp h with ⟨hNC, hOr⟩
-      refine Bool.and_eq_true_iff.mpr ⟨hNC, ?_⟩
-      rcases Bool.or_eq_true_iff.mp hOr with h123 | h4
-      · rcases Bool.or_eq_true_iff.mp h123 with h12 | h3
-        · exact Bool.or_eq_true_iff.mpr (Or.inl (Bool.or_eq_true_iff.mpr (Or.inl h12)))
-        · rcases List.any_eq_true.mp h3 with ⟨rec, hRec, hAnd⟩
-          exact Bool.or_eq_true_iff.mpr (Or.inl (Bool.or_eq_true_iff.mpr (Or.inr
-            (List.any_eq_true.mpr ⟨rec, hRec, (Bool.and_eq_true_iff.mp hAnd).2⟩))))
-      · rcases List.any_eq_true.mp h4 with ⟨r, hR, hAnd⟩
-        exact Bool.or_eq_true_iff.mpr (Or.inr
-          (List.any_eq_true.mpr ⟨r, hR, (Bool.and_eq_true_iff.mp hAnd).2⟩))
+      simp only [Bool.and_eq_true, Bool.or_eq_true, List.any_eq_true] at h ⊢
+      refine ⟨h.1, ?_⟩
+      rcases h.2 with ((h12 | ⟨rec, hr, _, hEq⟩) | ⟨r, hr, _, hEq⟩)
+      · exact Or.inl (Or.inl h12)
+      · exact Or.inl (Or.inr ⟨rec, hr, hEq⟩)
+      · exact Or.inr ⟨r, hr, hEq⟩
 
 theorem badAuthM5Dh1StrongLatched_imp {S : Setup} (P : Primitives) (maxLen : ℕ)
     (tr : AuthM5G4TraceState S)
     (h : badAuthM5Dh1StrongLatched P maxLen tr = true) :
     badAuthM5Dh1Latched P maxLen tr = true := by
-  unfold badAuthM5Dh1StrongLatched at h; unfold badAuthM5Dh1Latched
-  rcases List.any_eq_true.mp h with ⟨uIdx, huR, hB⟩
-  rcases List.any_eq_true.mp hB with ⟨bIdx, hbR, hAt⟩
-  refine List.any_eq_true.mpr ⟨uIdx, huR, List.any_eq_true.mpr ⟨bIdx, hbR, ?_⟩⟩
-  unfold badAuthM5Dh1StrongLatchedAt at hAt; unfold badAuthM5Dh1LatchedAt
-  rcases Bool.or_eq_true_iff.mp hAt with hL | hA
-  · exact Bool.or_eq_true_iff.mpr (Or.inl hL)
-  · exact Bool.or_eq_true_iff.mpr (Or.inr (badAuthM5Dh1StrongAt_imp_badAuthM5Dh1At P maxLen uIdx
-      bIdx tr.mst.hyb.base tr.advRoLog tr.sendRecs tr.respRecs hA))
+  unfold badAuthM5Dh1StrongLatched badAuthM5Dh1StrongLatchedAt at h
+  unfold badAuthM5Dh1Latched badAuthM5Dh1LatchedAt
+  simp only [List.any_eq_true, Bool.or_eq_true] at h ⊢
+  rcases h with ⟨uIdx, huR, bIdx, hbR, hL | hA⟩
+  · exact ⟨uIdx, huR, bIdx, hbR, Or.inl hL⟩
+  · exact ⟨uIdx, huR, bIdx, hbR, Or.inr (badAuthM5Dh1StrongAt_imp_badAuthM5Dh1At P maxLen uIdx
+      bIdx tr.mst.hyb.base tr.advRoLog tr.sendRecs tr.respRecs hA)⟩
 
-theorem badAuthM5Dh1StrongLatched_of_at {S : Setup} (P : Primitives) (maxLen uIdx bIdx : ℕ)
-    (tr : AuthM5G4TraceState S) (huLt : uIdx < S.N_id) (hbLt : bIdx < S.N_spk_tot)
-    (hAt : badAuthM5Dh1StrongAt P maxLen uIdx bIdx tr.mst.hyb.base tr.advRoLog tr.sendRecs
-      tr.respRecs = true) :
+private theorem badDh1Strong_of_clause {S : Setup} (P : Primitives) (maxLen : ℕ)
+    (tr : AuthM5G4TraceState S) (hKS : ValidAuthKeyStoresFull S P tr.mst.hyb.base)
+    {u_r k j : ℕ} {senderEntry : PrincipalEntry} {bEntry : SpkBundleEntry}
+    (huMem : (u_r, senderEntry) ∈ tr.mst.hyb.base.principals)
+    (huNC : (!senderEntry.corrupted) = true)
+    (hbMem : ((k, j), bEntry) ∈ tr.mst.hyb.base.spkBundles)
+    (hClause :
+      let bIdx := spkBundleFlatIdxVal S (k, j)
+      let zTarget := P.x25519 senderEntry.secIKA0 bEntry.spkPk
+      let spkErased := eraseSpkBundlesFg S bIdx tr.mst.hyb.base.spkBundles
+      let advKeyPows := tr.mst.hyb.base.advKeys.map (fun (sk, pk) => (sk, P.pow8 pk))
+      (advKeyPows.take maxLen).any (fun (_, powPk) => powPk == P.pow8 senderEntry.ikAPk) = true ∨
+      (tr.advRoLog.take maxLen).any (fun sec => FgGapDh.extractDh1 sec == zTarget) = true ∨
+      (tr.sendRecs.take S.N_dh).any (fun rec =>
+        !(lookupAuthSpkSkTake S P spkErased advKeyPows rec.2).isEmpty &&
+        (initSendRecDh1Cand S P tr.mst.hyb.base.principals spkErased advKeyPows rec == zTarget)) = true ∨
+      (tr.respRecs.take S.N_sess_tot).any (fun r =>
+        respAuthCandGuard S spkErased r.bKey &&
+        (respAuthDh1Cand S P spkErased r == zTarget)) = true) :
     badAuthM5Dh1StrongLatched P maxLen tr = true := by
-  unfold badAuthM5Dh1StrongLatched
-  refine List.any_eq_true.mpr ⟨uIdx, List.mem_range.mpr huLt,
-    List.any_eq_true.mpr ⟨bIdx, List.mem_range.mpr hbLt, ?_⟩⟩
-  unfold badAuthM5Dh1StrongLatchedAt
-  exact Bool.or_eq_true_iff.mpr (Or.inr hAt)
+  have hFindU := find_principals_eq_some_of_mem hKS.1.1 huMem
+  have hFindB := find_spkBundles_flatIdx_eq_some_of_mem hKS.1.2.1 hbMem
+  unfold badAuthM5Dh1StrongLatched badAuthM5Dh1StrongLatchedAt
+  simp only [List.any_eq_true, List.mem_range, Bool.or_eq_true]
+  refine ⟨u_r, hKS.1.1.1 (u_r, senderEntry) huMem, spkBundleFlatIdxVal S (k, j),
+    List.mem_range.mp (spkBundleFlatIdxVal_mem_range hKS.1.2.1 hbMem), Or.inr ?_⟩
+  unfold badAuthM5Dh1StrongAt; rw [hFindU, hFindB]; dsimp only
+  simp only [huNC, Bool.true_and, Bool.or_eq_true]
+  rcases hClause with h1 | h2 | h3 | h4
+  · exact Or.inl (Or.inl (Or.inl h1))
+  · exact Or.inl (Or.inl (Or.inr h2))
+  · exact Or.inl (Or.inr h3)
+  · exact Or.inr h4
 
 /-! ### Helper lemmas for `badAuthM5Dh1StrongAt` monotonicity -/
 
@@ -133,36 +174,27 @@ private theorem lookupAuthSpkSkTake_nonEmpty_info_m5 {S : Setup} (P : Primitives
       (st.advKeys.map (fun (sk, pk) => (sk, P.pow8 pk))) spkPk).isEmpty) = true) :
     let sk := lookupAuthSpkSkTake S P (eraseSpkBundlesFg S bIdx st.spkBundles)
       (st.advKeys.map (fun (sk, pk) => (sk, P.pow8 pk))) spkPk
-    sk.length = 32 ∧ P.pow8 (P.x25519Base sk) = P.pow8 spkPk ∧
-    (isGameSpk P st.spkBundles spkPk = true ∨ isAdvRegistered P st.advKeys spkPk = true) := by
+    sk.length = 32 ∧ P.pow8 (P.x25519Base sk) = P.pow8 spkPk := by
   dsimp only
   unfold lookupAuthSpkSkTake at hNE ⊢; dsimp only at hNE ⊢
   cases hF1 : ((eraseSpkBundlesFg S bIdx st.spkBundles).take S.N_dh).find?
       (fun (_, b) => !b.spkSk.isEmpty && P.pow8 b.spkPk == P.pow8 spkPk) with
   | some p =>
     rw [hF1] at hNE; dsimp only at hNE ⊢
-    have hMemT := List.mem_of_find?_eq_some hF1
-    have hPred := List.find?_some (p := fun (x : (Nat × Nat) × SpkBundleEntry) =>
-      !x.2.spkSk.isEmpty && P.pow8 x.2.spkPk == P.pow8 spkPk) hF1
-    rcases Bool.and_eq_true_iff.mp hPred with ⟨hSkNE, hPow⟩
-    have hMemE := List.mem_of_mem_take hMemT
-    unfold eraseSpkBundlesFg at hMemE
-    rcases List.mem_map.mp hMemE with ⟨⟨k0, b0⟩, hb0Mem, hEq⟩
+    rcases Bool.and_eq_true_iff.mp (List.find?_some (p := fun (x : (Nat × Nat) × SpkBundleEntry) =>
+      !x.2.spkSk.isEmpty && P.pow8 x.2.spkPk == P.pow8 spkPk) hF1) with ⟨hSkNE, hPow⟩
+    rcases List.mem_map.mp (List.mem_of_mem_take (List.mem_of_find?_eq_some hF1)) with
+      ⟨⟨k0, b0⟩, hb0Mem, hEq⟩
     have hSkEq : p.2.spkSk = b0.spkSk ∧ p.2.spkPk = b0.spkPk := by
       dsimp only [eraseSpkBundleEntryFg] at hEq
       by_cases hHit : (FgGapDh.spkBundleFlatIdxVal S k0 == bIdx) = true
-      · exfalso
-        simp only [hHit, ↓reduceIte] at hEq
+      · simp only [hHit, ↓reduceIte] at hEq
         have hEmp : p.2.spkSk.isEmpty = true := by rw [← hEq]; rfl
         rw [hEmp] at hSkNE; cases hSkNE
-      · simp only [hHit] at hEq
-        rw [← hEq]; exact ⟨rfl, rfl⟩
+      · simp only [hHit] at hEq; rw [← hEq]; exact ⟨rfl, rfl⟩
     have hb0Info := hKS.1.2.2.2.2.1 (k0, b0) hb0Mem
-    refine ⟨by rw [hSkEq.1]; exact hb0Info.1,
-      by rw [hSkEq.1, ← hb0Info.2.1, ← hSkEq.2]; exact beq_iff_eq.mp hPow,
-      Or.inl ?_⟩
-    unfold isGameSpk
-    exact List.any_eq_true.mpr ⟨(k0, b0), hb0Mem, by dsimp only; rw [← hSkEq.2]; exact hPow⟩
+    exact ⟨by rw [hSkEq.1]; exact hb0Info.1,
+      by rw [hSkEq.1, ← hb0Info.2.1, ← hSkEq.2]; exact beq_iff_eq.mp hPow⟩
   | none =>
     rw [hF1] at hNE; dsimp only at hNE ⊢
     cases hF2 : (st.advKeys.map (fun (sk, pk) => (sk, P.pow8 pk))).find?
@@ -170,21 +202,16 @@ private theorem lookupAuthSpkSkTake_nonEmpty_info_m5 {S : Setup} (P : Primitives
     | none => rw [hF2] at hNE; cases hNE
     | some ap =>
       rw [hF2] at hNE; dsimp only at hNE ⊢
-      rcases ap with ⟨ap1, ap2⟩
-      have hMem := List.mem_of_find?_eq_some hF2
-      have hPow : ap2 = P.pow8 spkPk := beq_iff_eq.mp (List.find?_some
+      have hPow : ap.2 = P.pow8 spkPk := beq_iff_eq.mp (List.find?_some
         (p := fun (x : Bytes × Bytes) => x.2 == P.pow8 spkPk) hF2)
-      rcases List.mem_map.mp hMem with ⟨⟨sk0, pk0⟩, hkvMem, hEq⟩
-      injection hEq with hSkEq hPowEq
-      subst hSkEq
+      rcases List.mem_map.mp (List.mem_of_find?_eq_some hF2) with ⟨⟨sk0, pk0⟩, hkvMem, hEq⟩
+      have h1 : ap.1 = sk0 := congrArg Prod.fst hEq.symm
+      have h2 : P.pow8 pk0 = ap.2 := congrArg Prod.snd hEq
       have hAdv := hKS.1.2.2.2.2.2.2 (sk0, pk0) hkvMem
-      refine ⟨hAdv.1, by rw [← hAdv.2, hPowEq, hPow], Or.inr ?_⟩
-      unfold isAdvRegistered
-      exact List.any_eq_true.mpr ⟨(sk0, pk0), hkvMem, beq_iff_eq.mpr (by rw [hPowEq, hPow])⟩
+      exact ⟨by rw [h1]; exact hAdv.1, by rw [h1, ← hAdv.2, h2, hPow]⟩
 
 private theorem lookupAuthSpkSkTake_mono_of_traceSub {S : Setup} (P : Primitives) (bIdx : ℕ)
-    {st1 st2 : AuthState S}
-    (hKS2 : ValidAuthKeyStoresFull S P st2) (hSub : AuthBaseTraceSub st1 st2)
+    {st1 st2 : AuthState S} (hKS2 : ValidAuthKeyStoresFull S P st2) (hSub : AuthBaseTraceSub st1 st2)
     (spkPk : Bytes)
     (hNE1 : (!(lookupAuthSpkSkTake S P (eraseSpkBundlesFg S bIdx st1.spkBundles)
       (st1.advKeys.map (fun (sk, pk) => (sk, P.pow8 pk))) spkPk).isEmpty) = true) :
@@ -192,68 +219,51 @@ private theorem lookupAuthSpkSkTake_mono_of_traceSub {S : Setup} (P : Primitives
       (st2.advKeys.map (fun (sk, pk) => (sk, P.pow8 pk))) spkPk
     (!sk2.isEmpty) = true ∧ sk2.length = 32 ∧ P.pow8 (P.x25519Base sk2) = P.pow8 spkPk := by
   dsimp only
-  have hLen2 := validAuthKeyStoresFull_lengths_le S P st2 hKS2
   have hTakeE2 : (eraseSpkBundlesFg S bIdx st2.spkBundles).take S.N_dh =
       eraseSpkBundlesFg S bIdx st2.spkBundles :=
-    List.take_of_length_le (by unfold eraseSpkBundlesFg; rw [List.length_map]; exact hLen2.2.1)
+    List.take_of_length_le (by
+      unfold eraseSpkBundlesFg; rw [List.length_map]
+      exact (validAuthKeyStoresFull_lengths_le S P st2 hKS2).2.1)
   have hNonEmpty2 :
       (!(lookupAuthSpkSkTake S P (eraseSpkBundlesFg S bIdx st2.spkBundles)
         (st2.advKeys.map (fun (sk, pk) => (sk, P.pow8 pk))) spkPk).isEmpty) = true := by
-    unfold lookupAuthSpkSkTake at hNE1 ⊢; dsimp only at hNE1 ⊢
-    rw [hTakeE2]
-    cases hF1 : ((eraseSpkBundlesFg S bIdx st1.spkBundles).take S.N_dh).find?
+    unfold lookupAuthSpkSkTake at hNE1 ⊢; dsimp only at hNE1 ⊢; rw [hTakeE2]
+    cases hF2 : (eraseSpkBundlesFg S bIdx st2.spkBundles).find?
         (fun (_, b) => !b.spkSk.isEmpty && P.pow8 b.spkPk == P.pow8 spkPk) with
-    | some p1 =>
-      have hMem1 := List.mem_of_mem_take (List.mem_of_find?_eq_some hF1)
-      have hPred1 := List.find?_some (p := fun (x : (Nat × Nat) × SpkBundleEntry) =>
-        !x.2.spkSk.isEmpty && P.pow8 x.2.spkPk == P.pow8 spkPk) hF1
-      unfold eraseSpkBundlesFg at hMem1
-      rcases List.mem_map.mp hMem1 with ⟨x0, hx0Mem, hx0Eq⟩
-      have hx0Mem2 : x0 ∈ st2.spkBundles := hSub.spkBundles_sub.subset hx0Mem
-      have hp1Mem2 : p1 ∈ eraseSpkBundlesFg S bIdx st2.spkBundles :=
-        List.mem_map.mpr ⟨x0, hx0Mem2, hx0Eq⟩
-      cases hF2 : (eraseSpkBundlesFg S bIdx st2.spkBundles).find?
-          (fun (_, b) => !b.spkSk.isEmpty && P.pow8 b.spkPk == P.pow8 spkPk) with
-      | none => exact False.elim (List.find?_eq_none.mp hF2 p1 hp1Mem2 hPred1)
-      | some p2 =>
-        dsimp only
-        exact (Bool.and_eq_true_iff.mp (List.find?_some
-          (p := fun (x : (Nat × Nat) × SpkBundleEntry) =>
-            !x.2.spkSk.isEmpty && P.pow8 x.2.spkPk == P.pow8 spkPk) hF2)).1
+    | some p2 =>
+      exact (Bool.and_eq_true_iff.mp (List.find?_some (p := fun (x : (Nat × Nat) × SpkBundleEntry) =>
+        !x.2.spkSk.isEmpty && P.pow8 x.2.spkPk == P.pow8 spkPk) hF2)).1
     | none =>
-      rw [hF1] at hNE1; dsimp only at hNE1
-      cases hA1 : (st1.advKeys.map (fun (sk, pk) => (sk, P.pow8 pk))).find?
-          (fun (_, powPk) => powPk == P.pow8 spkPk) with
-      | none => rw [hA1] at hNE1; cases hNE1
-      | some a1 =>
-        have ha1Mem := List.mem_of_find?_eq_some hA1
-        have ha1Pred := List.find?_some (p := fun (x : Bytes × Bytes) => x.2 == P.pow8 spkPk) hA1
-        rcases List.mem_map.mp ha1Mem with ⟨kv, hkvMem1, hkvEq⟩
-        have ha1Mem2 : a1 ∈ st2.advKeys.map (fun (sk, pk) => (sk, P.pow8 pk)) :=
-          List.mem_map.mpr ⟨kv, hSub.advKeys_sub.subset hkvMem1, hkvEq⟩
-        cases hF2 : (eraseSpkBundlesFg S bIdx st2.spkBundles).find?
-            (fun (_, b) => !b.spkSk.isEmpty && P.pow8 b.spkPk == P.pow8 spkPk) with
-        | some p2 =>
-          dsimp only
-          exact (Bool.and_eq_true_iff.mp (List.find?_some
-            (p := fun (x : (Nat × Nat) × SpkBundleEntry) =>
-              !x.2.spkSk.isEmpty && P.pow8 x.2.spkPk == P.pow8 spkPk) hF2)).1
-        | none =>
-          dsimp only
+      dsimp only
+      cases hF1 : ((eraseSpkBundlesFg S bIdx st1.spkBundles).take S.N_dh).find?
+          (fun (_, b) => !b.spkSk.isEmpty && P.pow8 b.spkPk == P.pow8 spkPk) with
+      | some p1 =>
+        rcases List.mem_map.mp (List.mem_of_mem_take (List.mem_of_find?_eq_some hF1)) with
+          ⟨x0, hx0Mem, hx0Eq⟩
+        exact False.elim (List.find?_eq_none.mp hF2 p1
+          (List.mem_map.mpr ⟨x0, hSub.spkBundles_sub.subset hx0Mem, hx0Eq⟩)
+          (List.find?_some (p := fun (x : (Nat × Nat) × SpkBundleEntry) =>
+            !x.2.spkSk.isEmpty && P.pow8 x.2.spkPk == P.pow8 spkPk) hF1))
+      | none =>
+        rw [hF1] at hNE1; dsimp only at hNE1
+        cases hA1 : (st1.advKeys.map (fun (sk, pk) => (sk, P.pow8 pk))).find?
+            (fun (_, powPk) => powPk == P.pow8 spkPk) with
+        | none => rw [hA1] at hNE1; cases hNE1
+        | some a1 =>
+          rcases List.mem_map.mp (List.mem_of_find?_eq_some hA1) with ⟨kv, hkvMem1, hkvEq⟩
           cases hA2 : (st2.advKeys.map (fun (sk, pk) => (sk, P.pow8 pk))).find?
               (fun (_, powPk) => powPk == P.pow8 spkPk) with
-          | none => exact False.elim (List.find?_eq_none.mp hA2 a1 ha1Mem2 ha1Pred)
+          | none =>
+            exact False.elim (List.find?_eq_none.mp hA2 a1
+              (List.mem_map.mpr ⟨kv, hSub.advKeys_sub.subset hkvMem1, hkvEq⟩)
+              (List.find?_some (p := fun (x : Bytes × Bytes) => x.2 == P.pow8 spkPk) hA1))
           | some a2 =>
-            dsimp only
-            rcases a2 with ⟨a21, a22⟩
-            have ha2Mem := List.mem_of_find?_eq_some hA2
-            rcases List.mem_map.mp ha2Mem with ⟨⟨sk2, pk2⟩, hkv2, hEq2⟩
-            injection hEq2 with hSkEq2 _
-            subst hSkEq2
+            rcases List.mem_map.mp (List.mem_of_find?_eq_some hA2) with ⟨⟨sk2, pk2⟩, hkv2, hEq2⟩
+            have h1 : a2.1 = sk2 := congrArg Prod.fst hEq2.symm
             have hLen32 := (hKS2.1.2.2.2.2.2.2 (sk2, pk2) hkv2).1
-            cases hSkC : sk2 <;> simp_all
+            dsimp only; rw [h1]; cases sk2 <;> simp_all
   have hInfo2 := lookupAuthSpkSkTake_nonEmpty_info_m5 P bIdx hKS2 spkPk hNonEmpty2
-  exact ⟨hNonEmpty2, hInfo2.1, hInfo2.2.1⟩
+  exact ⟨hNonEmpty2, hInfo2.1, hInfo2.2⟩
 
 private theorem initSendRecDh1Cand_mono_of_traceSub {S : Setup} (P : Primitives)
     (hP : CryptoWellFormedPrimitivesδ P) (bIdx : ℕ)
@@ -275,15 +285,14 @@ private theorem initSendRecDh1Cand_mono_of_traceSub {S : Setup} (P : Primitives)
   refine ⟨hMono2.1, ?_⟩
   rcases hSender with ⟨uE1, huE1Mem⟩
   rcases hSub.exists_prin huE1Mem with ⟨uE2, huE2Mem, _, hIkEq⟩
-  have hFU1 := find_principals_eq_some_of_mem hKS1.1.1 huE1Mem
-  have hFU2 := find_principals_eq_some_of_mem hKS2.1.1 huE2Mem
   have hIk1 := hKS1.1.2.2.2.1 (rec.1, uE1) huE1Mem
   have hw := hP.toWellFormedPrimitivesδ
   unfold initSendRecDh1Cand lookupSenderIkPk
-  rw [hFU1, hFU2]; dsimp only
+  rw [find_principals_eq_some_of_mem hKS1.1.1 huE1Mem,
+      find_principals_eq_some_of_mem hKS2.1.1 huE2Mem]; dsimp only
   rw [hIkEq, hIk1.2, ← hw.x25519_comm uE1.secIKA0, ← hw.x25519_comm uE1.secIKA0]
   exact hP.x25519_pow8_congr uE1.secIKA0 _ _ (hw.x25519Base_len _) (hw.x25519Base_len _)
-    (hMono2.2.2.trans hInfo1.2.1.symm)
+    (hMono2.2.2.trans hInfo1.2.symm)
 
 private theorem respAuthCand_mono_of_traceSub {S : Setup} (P : Primitives) (bIdx : ℕ)
     {st1 st2 : AuthState S} (hKS1 : ValidAuthKeyStoresFull S P st1)
@@ -293,70 +302,42 @@ private theorem respAuthCand_mono_of_traceSub {S : Setup} (P : Primitives) (bIdx
     respAuthCandGuard S (eraseSpkBundlesFg S bIdx st2.spkBundles) r.bKey = true ∧
     respAuthDh1Cand S P (eraseSpkBundlesFg S bIdx st2.spkBundles) r =
     respAuthDh1Cand S P (eraseSpkBundlesFg S bIdx st1.spkBundles) r := by
-  have hLen1 := validAuthKeyStoresFull_lengths_le S P st1 hKS1
-  have hLen2 := validAuthKeyStoresFull_lengths_le S P st2 hKS2
-  have hTake1 : (eraseSpkBundlesFg S bIdx st1.spkBundles).take S.N_dh =
-      eraseSpkBundlesFg S bIdx st1.spkBundles :=
-    List.take_of_length_le (by unfold eraseSpkBundlesFg; rw [List.length_map]; exact hLen1.2.1)
-  have hTake2 : (eraseSpkBundlesFg S bIdx st2.spkBundles).take S.N_dh =
-      eraseSpkBundlesFg S bIdx st2.spkBundles :=
-    List.take_of_length_le (by unfold eraseSpkBundlesFg; rw [List.length_map]; exact hLen2.2.1)
-  unfold respAuthCandGuard at hGuard1 ⊢
-  rw [hTake1] at hGuard1; rw [hTake2]
+  have hTake : ∀ {st : AuthState S}, ValidAuthKeyStoresFull S P st →
+      (eraseSpkBundlesFg S bIdx st.spkBundles).take S.N_dh = eraseSpkBundlesFg S bIdx st.spkBundles :=
+    fun {st} hKS => List.take_of_length_le (by
+      unfold eraseSpkBundlesFg; rw [List.length_map]
+      exact (validAuthKeyStoresFull_lengths_le S P st hKS).2.1)
+  have hTake1 := hTake hKS1; have hTake2 := hTake hKS2
+  unfold respAuthCandGuard at hGuard1 ⊢; rw [hTake1] at hGuard1; rw [hTake2]
   cases hF1 : (eraseSpkBundlesFg S bIdx st1.spkBundles).find? (fun (idx, _) => idx == r.bKey) with
   | none => rw [hF1] at hGuard1; cases hGuard1
   | some p1 =>
     rw [hF1] at hGuard1; dsimp only at hGuard1
-    have hp1Mem1 := List.mem_of_find?_eq_some hF1
     have hp1Key : p1.1 = r.bKey :=
       beq_iff_eq.mp (List.find?_some (p := fun (x : (Nat × Nat) × SpkBundleEntry) => x.1 == r.bKey) hF1)
-    unfold eraseSpkBundlesFg at hp1Mem1
-    rcases List.mem_map.mp hp1Mem1 with ⟨⟨k0, b0⟩, hb0Mem1, hEq0⟩
-    have hk0 : k0 = r.bKey := (congrArg Prod.fst hEq0).trans hp1Key
-    subst hk0
-    have hb0Mem2 : (r.bKey, b0) ∈ st2.spkBundles := hSub.spkBundles_sub.subset hb0Mem1
+    rcases List.mem_map.mp (List.mem_of_find?_eq_some hF1) with ⟨⟨k0, b0⟩, hb0Mem1, hEq0⟩
     have hp1Mem2 : p1 ∈ eraseSpkBundlesFg S bIdx st2.spkBundles :=
-      List.mem_map.mpr ⟨(r.bKey, b0), hb0Mem2, hEq0⟩
+      List.mem_map.mpr ⟨(k0, b0), hSub.spkBundles_sub.subset hb0Mem1, hEq0⟩
     have hNodup2 : ((eraseSpkBundlesFg S bIdx st2.spkBundles).map Prod.fst).Nodup := by
       have hMap : (eraseSpkBundlesFg S bIdx st2.spkBundles).map Prod.fst =
-          st2.spkBundles.map Prod.fst := by
-        unfold eraseSpkBundlesFg; rw [List.map_map]; rfl
+          st2.spkBundles.map Prod.fst := by unfold eraseSpkBundlesFg; rw [List.map_map]; rfl
       rw [hMap]
       have hVS := hKS2.1.2.1.2
-      have hF : (st2.spkBundles.map (fun e => ecSpkSlotIdx S e.1)) =
-          (st2.spkBundles.map Prod.fst).map (ecSpkSlotIdx S) := by
-        rw [List.map_map]; rfl
-      rw [hF] at hVS
+      rw [show (st2.spkBundles.map (fun e => ecSpkSlotIdx S e.1)) =
+        (st2.spkBundles.map Prod.fst).map (ecSpkSlotIdx S) by rw [List.map_map]; rfl] at hVS
       exact List.Nodup.of_map _ hVS
     have hF2 : (eraseSpkBundlesFg S bIdx st2.spkBundles).find? (fun (idx, _) => idx == r.bKey) =
         some p1 := by
       cases hF2' : (eraseSpkBundlesFg S bIdx st2.spkBundles).find? (fun (idx, _) => idx == r.bKey) with
-      | none =>
-        exact False.elim (List.find?_eq_none.mp hF2' p1 hp1Mem2 (beq_iff_eq.mpr hp1Key))
+      | none => exact False.elim (List.find?_eq_none.mp hF2' p1 hp1Mem2 (beq_iff_eq.mpr hp1Key))
       | some p2 =>
-        have hp2Mem2 := List.mem_of_find?_eq_some hF2'
         have hp2Key : p2.1 = r.bKey :=
           beq_iff_eq.mp (List.find?_some (p := fun (x : (Nat × Nat) × SpkBundleEntry) => x.1 == r.bKey) hF2')
-        have hEq : p2 = p1 := by
-          generalize eraseSpkBundlesFg S bIdx st2.spkBundles = l at hNodup2 hp1Mem2 hp2Mem2
-          induction l with
-          | nil => nomatch hp2Mem2
-          | cons hd tl ih =>
-            rw [List.map_cons, List.nodup_cons] at hNodup2
-            rcases List.mem_cons.mp hp2Mem2 with rfl | h2tl <;>
-            rcases List.mem_cons.mp hp1Mem2 with h1eq | h1tl
-            · exact h1eq.symm
-            · exact False.elim (hNodup2.1 (List.mem_map.mpr ⟨p1, h1tl, by rw [hp1Key, hp2Key]⟩))
-            · subst h1eq
-              exact False.elim (hNodup2.1 (List.mem_map.mpr ⟨p2, h2tl, by rw [hp2Key, hp1Key]⟩))
-            · exact ih hNodup2.2 h1tl h2tl
-        rw [hEq]
-    rw [hF2]; dsimp only
-    refine ⟨hGuard1, ?_⟩
-    unfold respAuthDh1Cand respAuthCand
-    rw [hTake1, hTake2, hF1, hF2]
+        rw [eq_of_nodup_map_key Prod.fst hNodup2 (List.mem_of_find?_eq_some hF2') hp1Mem2 (hp2Key.trans hp1Key.symm)]
+    rw [hF2]; refine ⟨hGuard1, ?_⟩
+    unfold respAuthDh1Cand respAuthCand; rw [hTake1, hTake2, hF1, hF2]
 
-theorem badAuthM5Dh1StrongAt_mono_of_traceSub {S : Setup} (P : Primitives)
+private theorem badAuthM5Dh1StrongAt_mono_of_traceSub {S : Setup} (P : Primitives)
     (hP : CryptoWellFormedPrimitivesδ P) (maxLen uIdx bIdx : ℕ)
     {st1 st2 : AuthState S} {advRo1 advRo2 : List Bytes}
     {send1 send2 : List (Nat × Bytes)} {resp1 resp2 : List AuthRespRecord}
@@ -381,58 +362,37 @@ theorem badAuthM5Dh1StrongAt_mono_of_traceSub {S : Setup} (P : Primitives)
     | some bp1 =>
       rw [hB1] at hAt1; dsimp only at hAt1
       rcases up1 with ⟨u1, uE1⟩
-      have hu1Mem := List.mem_of_find?_eq_some hU1
       have hu1Key : u1 = uIdx :=
         beq_iff_eq.mp (List.find?_some (p := fun (x : Nat × PrincipalEntry) => x.1 == uIdx) hU1)
       subst hu1Key
-      have hb1Mem := List.mem_of_find?_eq_some hB1
       have hb1Key : spkBundleFlatIdxVal S bp1.1 = bIdx :=
         beq_iff_eq.mp (List.find?_some (p := fun (x : (Nat × Nat) × SpkBundleEntry) =>
           spkBundleFlatIdxVal S x.1 == bIdx) hB1)
-      rcases hSub.exists_prin hu1Mem with ⟨uE2, hu2Mem, hSecEq, hIkEq⟩
+      rcases hSub.exists_prin (List.mem_of_find?_eq_some hU1) with ⟨uE2, hu2Mem, hSecEq, hIkEq⟩
       have hU2 := find_principals_eq_some_of_mem hKS2.1.1 hu2Mem
-      have hb2Mem : bp1 ∈ st2.spkBundles := hSub.spkBundles_sub.subset hb1Mem
       have hB2 : st2.spkBundles.find? (fun (k, _) => spkBundleFlatIdxVal S k == bIdx) = some bp1 := by
-        rw [← hb1Key]; exact find_spkBundles_flatIdx_eq_some_of_mem hKS2.1.2.1 hb2Mem
+        rw [← hb1Key]
+        exact find_spkBundles_flatIdx_eq_some_of_mem hKS2.1.2.1
+          (hSub.spkBundles_sub.subset (List.mem_of_find?_eq_some hB1))
       rw [hU2, hB2]; dsimp only
-      have hNC2 := hNotCorr2 uE2 hU2
-      rw [hNC2, Bool.true_and, hIkEq, hSecEq]
-      rw [List.take_of_length_le (by rw [List.length_map]; exact hAdvLen2),
-          List.take_of_length_le hRoLen2,
-          List.take_of_length_le hSendLen2,
+      rw [hNotCorr2 uE2 hU2, Bool.true_and, hIkEq, hSecEq,
+          List.take_of_length_le (by rw [List.length_map]; exact hAdvLen2),
+          List.take_of_length_le hRoLen2, List.take_of_length_le hSendLen2,
           List.take_of_length_le hRespLen2]
-      rcases Bool.and_eq_true_iff.mp hAt1 with ⟨_, hOr⟩
-      rcases Bool.or_eq_true_iff.mp hOr with h123 | h4
-      · rcases Bool.or_eq_true_iff.mp h123 with h12 | h3
-        · rcases Bool.or_eq_true_iff.mp h12 with h1 | h2
-          · rcases List.any_eq_true.mp h1 with ⟨ap, hapMem, hapEq⟩
-            have hapMem2 : ap ∈ st2.advKeys.map (fun (sk, pk) => (sk, P.pow8 pk)) :=
-              (hSub.advKeys_sub.map _).subset (List.mem_of_mem_take hapMem)
-            exact Bool.or_eq_true_iff.mpr (Or.inl (Bool.or_eq_true_iff.mpr (Or.inl
-              (Bool.or_eq_true_iff.mpr (Or.inl (List.any_eq_true.mpr ⟨ap, hapMem2, hapEq⟩))))))
-          · rcases List.any_eq_true.mp h2 with ⟨sec, hsecMem, hsecEq⟩
-            have hsecMem2 : sec ∈ advRo2 := hRoSub.subset (List.mem_of_mem_take hsecMem)
-            exact Bool.or_eq_true_iff.mpr (Or.inl (Bool.or_eq_true_iff.mpr (Or.inl
-              (Bool.or_eq_true_iff.mpr (Or.inr (List.any_eq_true.mpr ⟨sec, hsecMem2, hsecEq⟩))))))
-        · rcases List.any_eq_true.mp h3 with ⟨rec, hrecMem, hrecAnd⟩
-          have hrecMem1 := List.mem_of_mem_take hrecMem
-          rcases Bool.and_eq_true_iff.mp hrecAnd with ⟨hNE1, hCand1⟩
-          rcases initSendRecDh1Cand_mono_of_traceSub P hP bIdx hKS1 hKS2 hSub rec
-            (hSendSenders rec hrecMem1) hNE1 with ⟨hNE2, hCandEq⟩
-          refine Bool.or_eq_true_iff.mpr (Or.inl (Bool.or_eq_true_iff.mpr (Or.inr
-            (List.any_eq_true.mpr ⟨rec, hSendSub.subset hrecMem1, ?_⟩))))
-          rw [Bool.and_eq_true, hCandEq]; exact ⟨hNE2, hCand1⟩
-      · rcases List.any_eq_true.mp h4 with ⟨r, hrMem, hrAnd⟩
-        have hrMem1 := List.mem_of_mem_take hrMem
-        rcases Bool.and_eq_true_iff.mp hrAnd with ⟨hG1, hCand1⟩
-        rcases respAuthCand_mono_of_traceSub P bIdx hKS1 hKS2 hSub r hG1 with ⟨hG2, hCandEq⟩
-        refine Bool.or_eq_true_iff.mpr (Or.inr
-          (List.any_eq_true.mpr ⟨r, hRespSub.subset hrMem1, ?_⟩))
-        rw [Bool.and_eq_true, hCandEq]; exact ⟨hG2, hCand1⟩
+      simp only [Bool.and_eq_true, Bool.or_eq_true, List.any_eq_true] at hAt1 ⊢
+      rcases hAt1.2 with (((⟨ap, hM, hE⟩ | ⟨sec, hM, hE⟩) | ⟨rec, hM, hNE1, hC1⟩) | ⟨r, hM, hG1, hC1⟩)
+      · exact Or.inl (Or.inl (Or.inl ⟨ap, (hSub.advKeys_sub.map _).subset (List.mem_of_mem_take hM), hE⟩))
+      · exact Or.inl (Or.inl (Or.inr ⟨sec, hRoSub.subset (List.mem_of_mem_take hM), hE⟩))
+      · have hm1 := List.mem_of_mem_take hM
+        rcases initSendRecDh1Cand_mono_of_traceSub P hP bIdx hKS1 hKS2 hSub rec
+          (hSendSenders rec hm1) hNE1 with ⟨hNE2, hCEq⟩
+        exact Or.inl (Or.inr ⟨rec, hSendSub.subset hm1, hNE2, by rw [hCEq]; exact hC1⟩)
+      · have hm1 := List.mem_of_mem_take hM
+        rcases respAuthCand_mono_of_traceSub P bIdx hKS1 hKS2 hSub r hG1 with ⟨hG2, hCEq⟩
+        exact Or.inr ⟨r, hRespSub.subset hm1, hG2, by rw [hCEq]; exact hC1⟩
 
 /-! ## Section 2: Trace invariants and 4-origin `roCache` provenance -/
 
-/-- Witness that an `roCache` entry `secrets` came from an earlier non-ideal `send` query. -/
 @[expose] def AuthM5SendRoOrigin (S : Setup) (P : Primitives) (bs : AuthM5B2TraceState S)
     (secrets : Bytes) : Prop :=
   ∃ (st0 : AuthState S) (u : Fin S.N_id) (uEntry0 uEntry : PrincipalEntry)
@@ -451,14 +411,12 @@ theorem badAuthM5Dh1StrongAt_mono_of_traceSub {S : Setup} (P : Primitives)
     secrets = idealSessionSecrets P uEntry sessEntry.ekASk ss_s s_ideal ∧
     (u.val, bundle.spkB) ∈ bs.tr.sendRecs ∧
     ((let peerPrincipal? := findHonestPrincipal P st0.principals bundle.ikB
-      let isFreshPeer := match peerPrincipal? with | some (_, p) => !p.corrupted | none => false
+      let isFreshPeer := peerPrincipal?.elim false (fun p => !p.2.corrupted)
       let pqspkHon :=
         (checkBundleProvenanceExact P st0.principals st0.spkBundles st0.opkEntries bundle).2.2
       let spkHonIdeal := checkBundleSpkHonIdeal P st0.principals st0.spkBundles bundle
       isFreshPeer || (peerPrincipal?.isSome && spkHonIdeal && pqspkHon)) = false)
 
-/-- Witness that an `roCache` entry `secrets` came from an earlier non-(b2) receive query
-    (corrupted honest sender or KOSK-registered adversarial sender). -/
 @[expose] def AuthM5NonB2RespOrigin (S : Setup) (P : Primitives) (bs : AuthM5B2TraceState S)
     (secrets : Bytes) : Prop :=
   ∃ (r : AuthRespRecord) (b_r : SpkBundleEntry),
@@ -471,7 +429,6 @@ theorem badAuthM5Dh1StrongAt_mono_of_traceSub {S : Setup} (P : Primitives)
      (∃ u_p pEntry, (u_p, pEntry) ∈ bs.tr.mst.hyb.base.principals ∧
         P.pow8 r.ikAPk = P.pow8 pEntry.ikAPk ∧ pEntry.corrupted = true))
 
-/-- Full handshake witness for a Type-(b2) source record `sr ∈ bs.b2SrcRecs`. -/
 @[expose] def ValidB2SrcRec (S : Setup) (P : Primitives) (bs : AuthM5B2TraceState S)
     (sr : AuthM5B2SrcRec) : Prop :=
   sr.srcSlot < bs.recvCount ∧
@@ -491,7 +448,6 @@ theorem badAuthM5Dh1StrongAt_mono_of_traceSub {S : Setup} (P : Primitives)
     rRec.ekAPk = hdr.ekAPk ∧
     hdr.ikAPk.length = 32
 
-/-- 4-origin provenance invariant for every `roCache` entry in `bs`. -/
 @[expose] def AuthM5B2RoOriginInv (S : Setup) (P : Primitives) (bs : AuthM5B2TraceState S) : Prop :=
   ∀ secrets dk,
     bs.tr.mst.hyb.base.roCache.find? (fun (s, _) => s == secrets) = some (secrets, dk) →
@@ -500,13 +456,6 @@ theorem badAuthM5Dh1StrongAt_mono_of_traceSub {S : Setup} (P : Primitives)
     AuthM5NonB2RespOrigin S P bs secrets ∨
     (∃ sr ∈ bs.b2SrcRecs, sr.secrets = secrets ∧ sr.rkStar = dk.rootKey)
 
-/-- Note: every entry `(s, dk)` found by `find? (fun (s, _) => s == secrets)` has `s = secrets`. -/
-theorem find?_roCache_fst_eq {roCache : List (Bytes × DRKey)} {secrets : Bytes} {p : Bytes × DRKey}
-    (h : roCache.find? (fun (s, _) => s == secrets) = some p) : p.1 = secrets :=
-  beq_iff_eq.mp (List.find?_some (p := fun (x : Bytes × DRKey) => x.1 == secrets) h)
-
-/-- Combined step-preserved trace invariant on `AuthM5B2TraceState S` parameterised by remaining
-    query budgets `(remTotal, remRoRoot, remSend, remRecv)`. -/
 structure AuthM5B2RunInv (S : Setup) (b : QueryBudget) (P : Primitives)
     (remTotal remRoRoot remSend remRecv : ℕ) (bs : AuthM5B2TraceState S) : Prop where
   validKS         : ValidAuthKeyStoresFull S P bs.tr.mst.hyb.base
@@ -528,9 +477,7 @@ structure AuthM5B2RunInv (S : Setup) (b : QueryBudget) (P : Primitives)
                       badAuthM5Dh1StrongLatched P b.q_total bs.tr = true ∨
                       ∃ sr ∈ bs.b2SrcRecs, badRootHitB2FromSrc sr.srcSlot bs = true
 
-/-! ### Monotonicity of origin witnesses and `badRootHitB2FromSrc` -/
-
-theorem validAuthRespHandshake_of_traceSub {S : Setup} (P : Primitives)
+private theorem validAuthRespHandshake_of_traceSub {S : Setup} (P : Primitives)
     {hst1 hst2 : AuthHybridState S} (hSub : AuthHybridTraceSub hst1 hst2)
     {k : Fin S.N_id} {j : Fin S.N_recv} {kEntry : PrincipalEntry} {bEntry : SpkBundleEntry}
     {opkPk? dh4? : Option Bytes} {ss_r : Bytes}
@@ -544,14 +491,12 @@ theorem validAuthRespHandshake_of_traceSub {S : Setup} (P : Primitives)
     hIkL, hEkL, hCanon, hDec, hSub.recvRecs_sub.subset hrKemMem, hPk, hSk, hCt, hSs, ?_⟩
   rcases hOpk with ⟨rfl, rfl⟩ | ⟨o, oEntry, hoMem, hOpkEq, hDh4⟩
   · exact Or.inl ⟨rfl, rfl⟩
-  · have hMem2 := hSub.base_sub.opk_keys_sub.subset
-      (List.mem_map.mpr ⟨((k.val, j.val, o), oEntry), hoMem, rfl⟩)
-    rcases List.mem_map.mp hMem2 with ⟨⟨idx2, oE2⟩, ho2Mem, hPair⟩
-    injection hPair with hIdxEq hRest; injection hRest with hSkEq hPkEq
-    subst hIdxEq
+  · rcases List.mem_map.mp (hSub.base_sub.opk_keys_sub.subset
+      (List.mem_map.mpr ⟨((k.val, j.val, o), oEntry), hoMem, rfl⟩)) with ⟨⟨idx2, oE2⟩, ho2Mem, hPair⟩
+    injection hPair with hIdxEq hRest; injection hRest with hSkEq hPkEq; subst hIdxEq
     exact Or.inr ⟨o, oE2, ho2Mem, by rw [hPkEq]; exact hOpkEq, by rw [hSkEq]; exact hDh4⟩
 
-theorem authM5SendRoOrigin_of_traceSub {S : Setup} (P : Primitives)
+private theorem authM5SendRoOrigin_of_traceSub {S : Setup} (P : Primitives)
     {bs1 bs2 : AuthM5B2TraceState S} {secrets : Bytes}
     (hSub : AuthHybridTraceSub bs1.tr.mst.hyb bs2.tr.mst.hyb)
     (hSendSub : bs1.tr.sendRecs.Sublist bs2.tr.sendRecs)
@@ -561,15 +506,12 @@ theorem authM5SendRoOrigin_of_traceSub {S : Setup} (P : Primitives)
     sessEntry, s_ideal, initRec, hKS0, hSub0, hFU0, hIkEq1, hKosk0,
     hPeerIk, hPeerSpk, hPeerPq, hVi1, hSec1, hInSend, hNonId⟩
   rcases validIdealAuthSession_of_traceSub P hSub hVi1 with ⟨uEntry2, hSecEq, hIkEq2, hVi2⟩
-  have hIdealSecEq : idealSessionSecrets P uEntry2 sessEntry.ekASk ss_s s_ideal =
-      idealSessionSecrets P uEntry1 sessEntry.ekASk ss_s s_ideal := by
-    unfold idealSessionSecrets; rw [hSecEq]
   exact ⟨st0, u, uEntry0, uEntry2, bundle, kemCoins, ss_s, sessEntry, s_ideal, initRec,
     hKS0, hSub0.trans hSub.base_sub, hFU0, hIkEq2.trans hIkEq1, hKosk0,
-    hPeerIk, hPeerSpk, hPeerPq, hVi2, hSec1.trans hIdealSecEq.symm,
+    hPeerIk, hPeerSpk, hPeerPq, hVi2, by rw [hSec1]; unfold idealSessionSecrets; rw [hSecEq],
     hSendSub.subset hInSend, hNonId⟩
 
-theorem authM5NonB2RespOrigin_of_traceSub {S : Setup} (P : Primitives)
+private theorem authM5NonB2RespOrigin_of_traceSub {S : Setup} (P : Primitives)
     {bs1 bs2 : AuthM5B2TraceState S} {secrets : Bytes}
     (hSub : AuthHybridTraceSub bs1.tr.mst.hyb bs2.tr.mst.hyb)
     (hRespSub : bs1.tr.respRecs.Sublist bs2.tr.respRecs)
@@ -584,17 +526,16 @@ theorem authM5NonB2RespOrigin_of_traceSub {S : Setup} (P : Primitives)
   · rcases hCorrMono u_p pE1 hpMem hCorr with ⟨pE2, hp2Mem, hIkEq, hCorr2⟩
     exact Or.inr ⟨u_p, pE2, hp2Mem, by rw [hIkEq]; exact hPow, hCorr2⟩
 
-theorem validB2SrcRec_of_traceSub {S : Setup} (P : Primitives)
+private theorem validB2SrcRec_of_traceSub {S : Setup} (P : Primitives)
     {bs1 bs2 : AuthM5B2TraceState S} {sr : AuthM5B2SrcRec}
     (hSub : AuthHybridTraceSub bs1.tr.mst.hyb bs2.tr.mst.hyb)
     (hRespSub : bs1.tr.respRecs.Sublist bs2.tr.respRecs)
-    (hRcLe : bs1.recvCount ≤ bs2.recvCount)
-    (hV : ValidB2SrcRec S P bs1 sr) :
+    (hRcLe : bs1.recvCount ≤ bs2.recvCount) (hV : ValidB2SrcRec S P bs1 sr) :
     ValidB2SrcRec S P bs2 sr := by
   rcases hV with ⟨hLt, uE1, k, j, kE1, bE, opkPk?, dh4?, ss_r, rKem, hdr, rRec,
     hbKey, huMem, hPowU, hr1, hSec, hrRecMem, hrRecBk, hrRecIk, hrRecEk, hHdrLen⟩
   rcases hSub.base_sub.exists_prin huMem with ⟨uE2, hu2Mem, _, huIkEq⟩
-  rcases validAuthRespHandshake_of_traceSub P hSub hr1 with ⟨kE2, hkSecEq, hkIkEq, hr2⟩
+  rcases validAuthRespHandshake_of_traceSub P hSub hr1 with ⟨kE2, hkSecEq, _, hr2⟩
   refine ⟨Nat.lt_of_lt_of_le hLt hRcLe, uE2, k, j, kE2, bE, opkPk?, dh4?, ss_r, rKem, hdr, rRec,
     hbKey, hu2Mem, by rw [huIkEq]; exact hPowU, hr2, ?_, hRespSub.subset hrRecMem,
     hrRecBk, hrRecIk, hrRecEk, hHdrLen⟩
@@ -602,135 +543,98 @@ theorem validB2SrcRec_of_traceSub {S : Setup} (P : Primitives)
 
 theorem authHybridExtends_of_traceSub {S : Setup} (P : Primitives)
     {hst1 hst2 : AuthHybridState S} (hSub : AuthHybridTraceSub hst1 hst2) :
-    AuthHybridExtends P hst1 hst2 := by
-  have hP : (hst1.base.principals.map (fun (_, e) => P.pow8 e.ikAPk)).Sublist
-      (hst2.base.principals.map (fun (_, e) => P.pow8 e.ikAPk)) := by
-    have h1 := hSub.base_sub.prin_keys_sub.map (fun (_, _, ik) => P.pow8 ik)
-    simp only [List.map_map] at h1; exact h1
-  have hS : (hst1.base.spkBundles.map (fun (_, b) => P.pow8 b.spkPk)).Sublist
-      (hst2.base.spkBundles.map (fun (_, b) => P.pow8 b.spkPk)) :=
-    hSub.base_sub.spkBundles_sub.map _
-  have hO : (hst1.base.opkEntries.map (fun (_, o) => P.pow8 o.opkPk)).Sublist
-      (hst2.base.opkEntries.map (fun (_, o) => P.pow8 o.opkPk)) := by
-    have h1 := hSub.base_sub.opk_keys_sub.map (fun (_, _, pk) => P.pow8 pk)
-    simp only [List.map_map] at h1; exact h1
-  have hK : (hst1.base.spkBundles.map (fun (_, b) => b.pqspkPk)).Sublist
-      (hst2.base.spkBundles.map (fun (_, b) => b.pqspkPk)) :=
-    hSub.base_sub.spkBundles_sub.map _
-  exact ⟨hP, hS, hO, hK, hSub.base_sub.sessions_sub, hSub.initRecs_sub, hSub.recvRecs_sub⟩
+    AuthHybridExtends P hst1 hst2 :=
+  ⟨by have h := hSub.base_sub.prin_keys_sub.map (fun (_, _, ik) => P.pow8 ik)
+      rw [List.map_map, List.map_map] at h; exact h,
+   hSub.base_sub.spkBundles_sub.map _,
+   by have h := hSub.base_sub.opk_keys_sub.map (fun (_, _, pk) => P.pow8 pk)
+      rw [List.map_map, List.map_map] at h; exact h,
+   hSub.base_sub.spkBundles_sub.map _,
+   hSub.base_sub.sessions_sub, hSub.initRecs_sub, hSub.recvRecs_sub⟩
 
 /-! ## Section 3: Forward & Reverse RO-Cache Isolation Lemmas -/
 
-/-- Helper: `advRoLog` entry with matching `DH1` triggers `badAuthM5Dh1StrongLatched`. -/
-theorem badDh1Strong_of_mem_advRoLog {S : Setup} (P : Primitives)
+private theorem noEc_noKem_of_not_abort {S : Setup} (P : Primitives) {hst : AuthHybridState S}
+    (hAbF : isAuthG3Abort P hst = false) :
+    hasEcPkCollisionAuth P hst = false ∧ hasBadKemShCrAuth P hst = false := by
+  unfold isAuthG3Abort at hAbF
+  simp only [Bool.or_eq_false_iff] at hAbF
+  exact ⟨hAbF.1.1.1, hAbF.2⟩
+
+private theorem spkEntry_eq_of_mem_same_key {S : Setup} (P : Primitives)
+    {st : AuthState S} (hKS : ValidAuthKeyStoresFull S P st)
+    {key : ℕ × ℕ} {b1 b2 : SpkBundleEntry}
+    (h1 : (key, b1) ∈ st.spkBundles) (h2 : (key, b2) ∈ st.spkBundles) : b1 = b2 := by
+  have hf1 := find_spkBundles_flatIdx_eq_some_of_mem hKS.1.2.1 h1
+  rw [find_spkBundles_flatIdx_eq_some_of_mem hKS.1.2.1 h2] at hf1
+  injection hf1 with hP; injection hP with _ hE; exact hE.symm
+
+private theorem badDh1Strong_of_mem_advRoLog {S : Setup} (P : Primitives)
     (hP : CryptoWellFormedPrimitivesδ P) (maxLen : ℕ) (tr : AuthM5G4TraceState S)
-    (hKS : ValidAuthKeyStoresFull S P tr.mst.hyb.base)
-    (hRoLen : tr.advRoLog.length ≤ maxLen)
+    (hKS : ValidAuthKeyStoresFull S P tr.mst.hyb.base) (hRoLen : tr.advRoLog.length ≤ maxLen)
     {u_r k j : ℕ} {senderEntry : PrincipalEntry} {bEntry : SpkBundleEntry}
     {ikAPk_hdr secrets : Bytes}
     (huMem : (u_r, senderEntry) ∈ tr.mst.hyb.base.principals)
-    (huNC : (!senderEntry.corrupted) = true)
-    (hPowIk : P.pow8 ikAPk_hdr = P.pow8 senderEntry.ikAPk)
+    (huNC : (!senderEntry.corrupted) = true) (hPowIk : P.pow8 ikAPk_hdr = P.pow8 senderEntry.ikAPk)
     (hbMem : ((k, j), bEntry) ∈ tr.mst.hyb.base.spkBundles)
     (hRoMem : secrets ∈ tr.advRoLog)
     (hDh1 : FgGapDh.extractDh1 secrets = P.x25519 bEntry.spkSk ikAPk_hdr) :
     badAuthM5Dh1StrongLatched P maxLen tr = true := by
-  have hFindU := find_principals_eq_some_of_mem hKS.1.1 huMem
-  have hFindB := find_spkBundles_flatIdx_eq_some_of_mem hKS.1.2.1 hbMem
   have huIk := hKS.1.2.2.2.1 (u_r, senderEntry) huMem
   have hbSpk := hKS.1.2.2.2.2.1 ((k, j), bEntry) hbMem
-  have hPowBase : P.pow8 ikAPk_hdr = P.pow8 (P.x25519Base senderEntry.secIKA0) := by
-    rw [hPowIk, huIk.2]
   have hTargetEq : P.x25519 bEntry.spkSk ikAPk_hdr = P.x25519 senderEntry.secIKA0 bEntry.spkPk := by
-    rw [x25519_comm_of_pow8_eq_auth P hP bEntry.spkSk senderEntry.secIKA0 ikAPk_hdr hPowBase,
-        ← hbSpk.2.1]
-  have huLt : u_r < S.N_id := hKS.1.1.1 (u_r, senderEntry) huMem
-  have hbLt : spkBundleFlatIdxVal S (k, j) < S.N_spk_tot :=
-    List.mem_range.mp (spkBundleFlatIdxVal_mem_range hKS.1.2.1 hbMem)
-  refine badAuthM5Dh1StrongLatched_of_at P maxLen u_r (spkBundleFlatIdxVal S (k, j)) tr huLt hbLt ?_
-  unfold badAuthM5Dh1StrongAt; rw [hFindU, hFindB]; dsimp only
-  rw [huNC, Bool.true_and, List.take_of_length_le hRoLen]
-  exact Bool.or_eq_true_iff.mpr (Or.inl (Bool.or_eq_true_iff.mpr (Or.inl
-    (Bool.or_eq_true_iff.mpr (Or.inr (List.any_eq_true.mpr
-      ⟨secrets, hRoMem, beq_iff_eq.mpr (hDh1.trans hTargetEq)⟩))))))
+    rw [x25519_comm_of_pow8_eq_auth P hP bEntry.spkSk senderEntry.secIKA0 ikAPk_hdr
+      (by rw [hPowIk, huIk.2]), ← hbSpk.2.1]
+  refine badDh1Strong_of_clause P maxLen tr hKS huMem huNC hbMem (Or.inr (Or.inl ?_))
+  rw [List.take_of_length_le hRoLen]
+  exact List.any_eq_true.mpr ⟨secrets, hRoMem, beq_iff_eq.mpr (hDh1.trans hTargetEq)⟩
 
-/-- Helper: `advKeys` `pow8` collision with an uncorrupted honest principal triggers
-    `badAuthM5Dh1StrongLatched` (Clause 1). -/
-theorem badDh1Strong_of_advKey_pow8_eq {S : Setup} (P : Primitives) (maxLen : ℕ)
+private theorem badDh1Strong_of_advKey_pow8_eq {S : Setup} (P : Primitives) (maxLen : ℕ)
     (tr : AuthM5G4TraceState S) (hKS : ValidAuthKeyStoresFull S P tr.mst.hyb.base)
     (hAdvLen : tr.mst.hyb.base.advKeys.length ≤ maxLen)
-    {u_r k j : ℕ} {senderEntry : PrincipalEntry} {bEntry : SpkBundleEntry}
-    {sk_a pk_a : Bytes}
+    {u_r k j : ℕ} {senderEntry : PrincipalEntry} {bEntry : SpkBundleEntry} {sk_a pk_a : Bytes}
     (huMem : (u_r, senderEntry) ∈ tr.mst.hyb.base.principals)
-    (huNC : (!senderEntry.corrupted) = true)
-    (hbMem : ((k, j), bEntry) ∈ tr.mst.hyb.base.spkBundles)
+    (huNC : (!senderEntry.corrupted) = true) (hbMem : ((k, j), bEntry) ∈ tr.mst.hyb.base.spkBundles)
     (hAdvMem : (sk_a, pk_a) ∈ tr.mst.hyb.base.advKeys)
     (hPowEq : P.pow8 pk_a = P.pow8 senderEntry.ikAPk) :
     badAuthM5Dh1StrongLatched P maxLen tr = true := by
-  have hFindU := find_principals_eq_some_of_mem hKS.1.1 huMem
-  have hFindB := find_spkBundles_flatIdx_eq_some_of_mem hKS.1.2.1 hbMem
-  have huLt : u_r < S.N_id := hKS.1.1.1 (u_r, senderEntry) huMem
-  have hbLt : spkBundleFlatIdxVal S (k, j) < S.N_spk_tot :=
-    List.mem_range.mp (spkBundleFlatIdxVal_mem_range hKS.1.2.1 hbMem)
-  refine badAuthM5Dh1StrongLatched_of_at P maxLen u_r (spkBundleFlatIdxVal S (k, j)) tr huLt hbLt ?_
-  unfold badAuthM5Dh1StrongAt; rw [hFindU, hFindB]; dsimp only
-  rw [huNC, Bool.true_and, List.take_of_length_le (by rw [List.length_map]; exact hAdvLen)]
-  refine Bool.or_eq_true_iff.mpr (Or.inl (Bool.or_eq_true_iff.mpr (Or.inl
-    (Bool.or_eq_true_iff.mpr (Or.inl (List.any_eq_true.mpr
-      ⟨(sk_a, P.pow8 pk_a), List.mem_map.mpr ⟨(sk_a, pk_a), hAdvMem, rfl⟩,
-       beq_iff_eq.mpr hPowEq⟩))))))
+  refine badDh1Strong_of_clause P maxLen tr hKS huMem huNC hbMem (Or.inl ?_)
+  rw [List.take_of_length_le (by rw [List.length_map]; exact hAdvLen)]
+  exact List.any_eq_true.mpr ⟨(sk_a, P.pow8 pk_a), List.mem_map.mpr ⟨(sk_a, pk_a), hAdvMem, rfl⟩,
+    beq_iff_eq.mpr hPowEq⟩
 
-/-- Helper: earlier responder record with `r.bKey ≠ (k, j)` and matching `DH1` triggers
-    `badAuthM5Dh1StrongLatched` (Clause 4). -/
-theorem badDh1Strong_of_respRec_ne {S : Setup} (P : Primitives)
+private theorem badDh1Strong_of_respRec_ne {S : Setup} (P : Primitives)
     (hP : CryptoWellFormedPrimitivesδ P) (maxLen : ℕ) (tr : AuthM5G4TraceState S)
-    (hKS : ValidAuthKeyStoresFull S P tr.mst.hyb.base)
-    (hRespLen : tr.respRecs.length ≤ S.N_sess_tot)
+    (hKS : ValidAuthKeyStoresFull S P tr.mst.hyb.base) (hRespLen : tr.respRecs.length ≤ S.N_sess_tot)
     {u_r k j : ℕ} {senderEntry : PrincipalEntry} {bEntry b_r : SpkBundleEntry}
     {ikAPk_hdr : Bytes} {r : AuthRespRecord}
     (huMem : (u_r, senderEntry) ∈ tr.mst.hyb.base.principals)
-    (huNC : (!senderEntry.corrupted) = true)
-    (hPowIk : P.pow8 ikAPk_hdr = P.pow8 senderEntry.ikAPk)
-    (hbMem : ((k, j), bEntry) ∈ tr.mst.hyb.base.spkBundles)
-    (hrMem : r ∈ tr.respRecs)
-    (hbrMem : (r.bKey, b_r) ∈ tr.mst.hyb.base.spkBundles)
-    (hNe : r.bKey ≠ (k, j))
+    (huNC : (!senderEntry.corrupted) = true) (hPowIk : P.pow8 ikAPk_hdr = P.pow8 senderEntry.ikAPk)
+    (hbMem : ((k, j), bEntry) ∈ tr.mst.hyb.base.spkBundles) (hrMem : r ∈ tr.respRecs)
+    (hbrMem : (r.bKey, b_r) ∈ tr.mst.hyb.base.spkBundles) (hNe : r.bKey ≠ (k, j))
     (hDh1 : P.x25519 b_r.spkSk r.ikAPk = P.x25519 bEntry.spkSk ikAPk_hdr) :
     badAuthM5Dh1StrongLatched P maxLen tr = true := by
-  have hFindU := find_principals_eq_some_of_mem hKS.1.1 huMem
-  have hFindB := find_spkBundles_flatIdx_eq_some_of_mem hKS.1.2.1 hbMem
   have huIk := hKS.1.2.2.2.1 (u_r, senderEntry) huMem
   have hbSpk := hKS.1.2.2.2.2.1 ((k, j), bEntry) hbMem
   have hbrSpk := hKS.1.2.2.2.2.1 (r.bKey, b_r) hbrMem
-  have hLengths := validAuthKeyStoresFull_lengths_le S P tr.mst.hyb.base hKS
-  have hPowBase : P.pow8 ikAPk_hdr = P.pow8 (P.x25519Base senderEntry.secIKA0) := by
-    rw [hPowIk, huIk.2]
   have hTargetEq : P.x25519 bEntry.spkSk ikAPk_hdr = P.x25519 senderEntry.secIKA0 bEntry.spkPk := by
-    rw [x25519_comm_of_pow8_eq_auth P hP bEntry.spkSk senderEntry.secIKA0 ikAPk_hdr hPowBase,
-        ← hbSpk.2.1]
-  rcases respAuthCand_eraseSpkBundlesFg_eq_of_ne P hKS.1.2.1 hLengths.2.1 hbrMem hbMem hNe
+    rw [x25519_comm_of_pow8_eq_auth P hP bEntry.spkSk senderEntry.secIKA0 ikAPk_hdr
+      (by rw [hPowIk, huIk.2]), ← hbSpk.2.1]
+  rcases respAuthCand_eraseSpkBundlesFg_eq_of_ne P hKS.1.2.1
+    (validAuthKeyStoresFull_lengths_le S P tr.mst.hyb.base hKS).2.1 hbrMem hbMem hNe
     r.ikAPk with ⟨hCand, hGuard⟩
-  have huLt : u_r < S.N_id := hKS.1.1.1 (u_r, senderEntry) huMem
-  have hbLt : spkBundleFlatIdxVal S (k, j) < S.N_spk_tot :=
-    List.mem_range.mp (spkBundleFlatIdxVal_mem_range hKS.1.2.1 hbMem)
-  refine badAuthM5Dh1StrongLatched_of_at P maxLen u_r (spkBundleFlatIdxVal S (k, j)) tr huLt hbLt ?_
-  unfold badAuthM5Dh1StrongAt; rw [hFindU, hFindB]; dsimp only
-  rw [huNC, Bool.true_and, List.take_of_length_le hRespLen]
-  refine Bool.or_eq_true_iff.mpr (Or.inr (List.any_eq_true.mpr ⟨r, hrMem, ?_⟩))
-  rw [Bool.and_eq_true]
-  exact ⟨hGuard hbrSpk.1, beq_iff_eq.mpr (by unfold respAuthDh1Cand; rw [hCand, hDh1, hTargetEq])⟩
+  refine badDh1Strong_of_clause P maxLen tr hKS huMem huNC hbMem (Or.inr (Or.inr (Or.inr ?_)))
+  rw [List.take_of_length_le hRespLen]
+  refine List.any_eq_true.mpr ⟨r, hrMem, Bool.and_eq_true_iff.mpr
+    ⟨hGuard hbrSpk.1, beq_iff_eq.mpr (by unfold respAuthDh1Cand; rw [hCand, hDh1, hTargetEq])⟩⟩
 
-/-- Helper: non-ideal send record with `pow8 peerSpkPk ≠ pow8 bEntry.spkPk` and matching `DH1`
-    triggers `badAuthM5Dh1StrongLatched` (Clause 3). -/
-theorem badDh1Strong_of_sendRec_spk_ne {S : Setup} (P : Primitives)
+private theorem badDh1Strong_of_sendRec_spk_ne {S : Setup} (P : Primitives)
     (hP : CryptoWellFormedPrimitivesδ P) (maxLen : ℕ) (tr : AuthM5G4TraceState S)
-    (hKS : ValidAuthKeyStoresFull S P tr.mst.hyb.base)
-    (hSendLen : tr.sendRecs.length ≤ S.N_dh)
+    (hKS : ValidAuthKeyStoresFull S P tr.mst.hyb.base) (hSendLen : tr.sendRecs.length ≤ S.N_dh)
     {u_r u_s k j : ℕ} {senderEntry uEntry_s : PrincipalEntry} {bEntry : SpkBundleEntry}
     {sessEntry : AuthInitiatorEntry S} {ikAPk_hdr : Bytes}
     (huMem_r : (u_r, senderEntry) ∈ tr.mst.hyb.base.principals)
-    (huNC : (!senderEntry.corrupted) = true)
-    (hPowIk : P.pow8 ikAPk_hdr = P.pow8 senderEntry.ikAPk)
+    (huNC : (!senderEntry.corrupted) = true) (hPowIk : P.pow8 ikAPk_hdr = P.pow8 senderEntry.ikAPk)
     (huMem_s : (u_s, uEntry_s) ∈ tr.mst.hyb.base.principals)
     (hbMem : ((k, j), bEntry) ∈ tr.mst.hyb.base.spkBundles)
     (hSendRecMem : (u_s, sessEntry.peerSpkPk) ∈ tr.sendRecs)
@@ -740,127 +644,76 @@ theorem badDh1Strong_of_sendRec_spk_ne {S : Setup} (P : Primitives)
     (hSpkNe : P.pow8 sessEntry.peerSpkPk ≠ P.pow8 bEntry.spkPk)
     (hDh1 : P.x25519 uEntry_s.secIKA0 sessEntry.peerSpkPk = P.x25519 bEntry.spkSk ikAPk_hdr) :
     badAuthM5Dh1StrongLatched P maxLen tr = true := by
-  have hFindU_r := find_principals_eq_some_of_mem hKS.1.1 huMem_r
-  have hFindU_s := find_principals_eq_some_of_mem hKS.1.1 huMem_s
   have hFindB := find_spkBundles_flatIdx_eq_some_of_mem hKS.1.2.1 hbMem
-  have huIk_r := hKS.1.2.2.2.1 (u_r, senderEntry) huMem_r
-  have huIk_s := hKS.1.2.2.2.1 (u_s, uEntry_s) huMem_s
   have hbSpk := hKS.1.2.2.2.2.1 ((k, j), bEntry) hbMem
-  have hLengths := validAuthKeyStoresFull_lengths_le S P tr.mst.hyb.base hKS
   have hSpkUnique : ∀ kv ∈ tr.mst.hyb.base.spkBundles,
       kv.2.spkSk.length = 32 ∧ kv.2.spkPk = P.x25519Base kv.2.spkSk ∧
       ((spkBundleFlatIdxVal S kv.1 == spkBundleFlatIdxVal S (k, j)) = true →
-        kv.2.spkSk = bEntry.spkSk) := by
-    intro kv hkv
+        kv.2.spkSk = bEntry.spkSk) := fun kv hkv => by
     have hkvSpk := hKS.1.2.2.2.2.1 kv hkv
     refine ⟨hkvSpk.1, hkvSpk.2.1, fun hFlatEq => ?_⟩
     have hFB1 := find_spkBundles_flatIdx_eq_some_of_mem hKS.1.2.1 hkv
     rw [beq_iff_eq.mp hFlatEq, hFindB] at hFB1
-    injection hFB1 with hPair; injection hPair with _ hbEq; rw [hbEq]
+    injection hFB1 with hP1; injection hP1 with _ hbEq; rw [hbEq]
   rcases dh1_eq_imp_initAuthDh1Cand_eq_of_pow8_spk_ne_any_sender P hP
     (spkBundleFlatIdxVal S (k, j)) tr.mst.hyb.base.principals tr.mst.hyb.base.spkBundles
     (tr.mst.hyb.base.advKeys.map (fun (sk, pk) => (sk, P.pow8 pk))) tr.mst.hyb.base.advKeys
-    sessEntry u_s uEntry_s senderEntry bEntry ikAPk_hdr huIk_s huIk_r ⟨hbSpk.1, hbSpk.2.1⟩
-    (by rw [hsSender]; exact hFindU_s) hSpkUnique hLengths.2.1 rfl hKS.1.2.2.2.2.2.2
-    hSpkReg hPowIk hSpkNe hDh1 with ⟨hGuard, hCandEq⟩
-  have hGuardNE : (!(lookupAuthSpkSkTake S P
-      (eraseSpkBundlesFg S (spkBundleFlatIdxVal S (k, j)) tr.mst.hyb.base.spkBundles)
-      (tr.mst.hyb.base.advKeys.map (fun (sk, pk) => (sk, P.pow8 pk)))
-      sessEntry.peerSpkPk).isEmpty) = true := (Bool.and_eq_true_iff.mp hGuard).1
-  have huLt : u_r < S.N_id := hKS.1.1.1 (u_r, senderEntry) huMem_r
-  have hbLt : spkBundleFlatIdxVal S (k, j) < S.N_spk_tot :=
-    List.mem_range.mp (spkBundleFlatIdxVal_mem_range hKS.1.2.1 hbMem)
-  refine badAuthM5Dh1StrongLatched_of_at P maxLen u_r (spkBundleFlatIdxVal S (k, j)) tr huLt hbLt ?_
-  unfold badAuthM5Dh1StrongAt; rw [hFindU_r, hFindB]; dsimp only
-  rw [huNC, Bool.true_and, List.take_of_length_le hSendLen]
-  refine Bool.or_eq_true_iff.mpr (Or.inl (Bool.or_eq_true_iff.mpr (Or.inr
-    (List.any_eq_true.mpr ⟨(u_s, sessEntry.peerSpkPk), hSendRecMem, ?_⟩))))
-  rw [Bool.and_eq_true]
-  refine ⟨hGuardNE, beq_iff_eq.mpr ?_⟩
-  have hDef : initSendRecDh1Cand S P tr.mst.hyb.base.principals
-      (eraseSpkBundlesFg S (spkBundleFlatIdxVal S (k, j)) tr.mst.hyb.base.spkBundles)
-      (tr.mst.hyb.base.advKeys.map (fun (sk, pk) => (sk, P.pow8 pk)))
-      (u_s, sessEntry.peerSpkPk) =
-      initAuthDh1Cand S P tr.mst.hyb.base.principals
-        (eraseSpkBundlesFg S (spkBundleFlatIdxVal S (k, j)) tr.mst.hyb.base.spkBundles)
-        (tr.mst.hyb.base.advKeys.map (fun (sk, pk) => (sk, P.pow8 pk))) sessEntry := by
-    unfold initSendRecDh1Cand initAuthDh1Cand; rw [hsSender]
-  rw [hDef, hCandEq]
+    sessEntry u_s uEntry_s senderEntry bEntry ikAPk_hdr
+    (hKS.1.2.2.2.1 (u_s, uEntry_s) huMem_s) (hKS.1.2.2.2.1 (u_r, senderEntry) huMem_r)
+    ⟨hbSpk.1, hbSpk.2.1⟩ (by rw [hsSender]; exact find_principals_eq_some_of_mem hKS.1.1 huMem_s)
+    hSpkUnique (validAuthKeyStoresFull_lengths_le S P tr.mst.hyb.base hKS).2.1 rfl
+    hKS.1.2.2.2.2.2.2 hSpkReg hPowIk hSpkNe hDh1 with ⟨hGuard, hCandEq⟩
+  refine badDh1Strong_of_clause P maxLen tr hKS huMem_r huNC hbMem (Or.inr (Or.inr (Or.inl ?_)))
+  rw [List.take_of_length_le hSendLen]
+  refine List.any_eq_true.mpr ⟨(u_s, sessEntry.peerSpkPk), hSendRecMem, Bool.and_eq_true_iff.mpr
+    ⟨(Bool.and_eq_true_iff.mp hGuard).1, beq_iff_eq.mpr ?_⟩⟩
+  change initAuthDh1Cand S P tr.mst.hyb.base.principals _ _ sessEntry = _ at hCandEq
+  unfold initSendRecDh1Cand; unfold initAuthDh1Cand at hCandEq; rw [hsSender] at hCandEq; exact hCandEq
 
-/-- Helper: Subcase 4B (adversarial key in `advKeys` with `pow8 bEntry.spkPk = pow8 spkB`)
-    triggers `badAuthM5Dh1StrongLatched` (Clause 3). -/
-theorem badDh1Strong_of_sendRec_advKey_pow8_eq {S : Setup} (P : Primitives)
+private theorem badDh1Strong_of_sendRec_advKey_pow8_eq {S : Setup} (P : Primitives)
     (hP : CryptoWellFormedPrimitivesδ P) (maxLen : ℕ) (tr : AuthM5G4TraceState S)
     (hKS : ValidAuthKeyStoresFull S P tr.mst.hyb.base)
-    (hNoEc : hasEcPkCollisionAuth P tr.mst.hyb = false)
-    (hSendLen : tr.sendRecs.length ≤ S.N_dh)
-    {uIdx k j : ℕ} {uEntry : PrincipalEntry} {bEntry : SpkBundleEntry}
-    {s : AuthInitiatorEntry S}
-    (huMem : (uIdx, uEntry) ∈ tr.mst.hyb.base.principals)
-    (huNC : (!uEntry.corrupted) = true)
+    (hNoEc : hasEcPkCollisionAuth P tr.mst.hyb = false) (hSendLen : tr.sendRecs.length ≤ S.N_dh)
+    {uIdx k j : ℕ} {uEntry : PrincipalEntry} {bEntry : SpkBundleEntry} {s : AuthInitiatorEntry S}
+    (huMem : (uIdx, uEntry) ∈ tr.mst.hyb.base.principals) (huNC : (!uEntry.corrupted) = true)
     (hbMem : ((k, j), bEntry) ∈ tr.mst.hyb.base.spkBundles)
-    (hSendRecMem : (uIdx, s.peerSpkPk) ∈ tr.sendRecs)
-    (hsMem : s ∈ tr.mst.hyb.base.sessions)
+    (hSendRecMem : (uIdx, s.peerSpkPk) ∈ tr.sendRecs) (hsMem : s ∈ tr.mst.hyb.base.sessions)
     (hsSender : sessionSenderIdx s.sid = uIdx)
     (hAdvReg : isAdvRegistered P tr.mst.hyb.base.advKeys s.peerSpkPk = true)
     (hPowEq : P.pow8 bEntry.spkPk = P.pow8 s.peerSpkPk) :
     badAuthM5Dh1StrongLatched P maxLen tr = true := by
-  have hFindU := find_principals_eq_some_of_mem hKS.1.1 huMem
-  have hFindB := find_spkBundles_flatIdx_eq_some_of_mem hKS.1.2.1 hbMem
-  have huIk := hKS.1.2.2.2.1 (uIdx, uEntry) huMem
   have hLengths := validAuthKeyStoresFull_lengths_le S P tr.mst.hyb.base hKS
-  have hsTake : s ∈ tr.mst.hyb.base.sessions.take S.N_dh := by
-    rw [List.take_of_length_le hLengths.2.2.2]; exact hsMem
   have hCand := (subcase4B_advKey_imp_badAuthFgDh1AtNonEmpty P hP maxLen uIdx
-    (spkBundleFlatIdxVal S (k, j)) tr.mst.hyb tr.advRoLog tr.respRecs hNoEc hFindU hFindB huNC
-    huIk hKS.1.2.2.2.2.2.2 hsTake hsSender hAdvReg hPowEq).1
-  have hFindNone := find_nonEmpty_eraseSpkBundlesFg_eq_none_of_noEc P tr.mst.hyb hNoEc hbMem rfl
-    hPowEq
+    (spkBundleFlatIdxVal S (k, j)) tr.mst.hyb tr.advRoLog tr.respRecs hNoEc
+    (find_principals_eq_some_of_mem hKS.1.1 huMem)
+    (find_spkBundles_flatIdx_eq_some_of_mem hKS.1.2.1 hbMem) huNC
+    (hKS.1.2.2.2.1 (uIdx, uEntry) huMem) hKS.1.2.2.2.2.2.2
+    (by rw [List.take_of_length_le hLengths.2.2.2]; exact hsMem) hsSender hAdvReg hPowEq).1
+  have hFindNone := find_nonEmpty_eraseSpkBundlesFg_eq_none_of_noEc P tr.mst.hyb hNoEc hbMem rfl hPowEq
   have hNE : (!(lookupAuthSpkSkTake S P
       (eraseSpkBundlesFg S (spkBundleFlatIdxVal S (k, j)) tr.mst.hyb.base.spkBundles)
       (tr.mst.hyb.base.advKeys.map (fun (sk, pk) => (sk, P.pow8 pk))) s.peerSpkPk).isEmpty) = true := by
-    unfold lookupAuthSpkSkTake; dsimp only
-    rw [hFindNone]; dsimp only
+    unfold lookupAuthSpkSkTake; dsimp only; rw [hFindNone]; dsimp only
     cases hFA : (tr.mst.hyb.base.advKeys.map (fun (sk, pk) => (sk, P.pow8 pk))).find?
         (fun (_, wPk) => wPk == P.pow8 s.peerSpkPk) with
     | none =>
-      unfold isAdvRegistered at hAdvReg
       rcases List.any_eq_true.mp hAdvReg with ⟨⟨sk0, pk0⟩, hkv, hP0⟩
       exact False.elim (List.find?_eq_none.mp hFA (sk0, P.pow8 pk0)
-        (List.mem_map.mpr ⟨(sk0, pk0), hkv, rfl⟩)
-        (beq_iff_eq.mpr (beq_iff_eq.mp hP0).symm))
+        (List.mem_map.mpr ⟨(sk0, pk0), hkv, rfl⟩) (beq_iff_eq.mpr (beq_iff_eq.mp hP0).symm))
     | some ap =>
-      dsimp only
-      rcases ap with ⟨ap1, ap2⟩
       rcases List.mem_map.mp (List.mem_of_find?_eq_some hFA) with ⟨⟨sk0, pk0⟩, hkv, hEq⟩
-      injection hEq with hSkEq _
-      subst hSkEq
+      have h1 : ap.1 = sk0 := congrArg Prod.fst hEq.symm
       have h32 := (hKS.1.2.2.2.2.2.2 (sk0, pk0) hkv).1
-      cases hSkC : sk0 <;> simp_all
-  have huLt : uIdx < S.N_id := hKS.1.1.1 (uIdx, uEntry) huMem
-  have hbLt : spkBundleFlatIdxVal S (k, j) < S.N_spk_tot :=
-    List.mem_range.mp (spkBundleFlatIdxVal_mem_range hKS.1.2.1 hbMem)
-  refine badAuthM5Dh1StrongLatched_of_at P maxLen uIdx (spkBundleFlatIdxVal S (k, j)) tr huLt hbLt ?_
-  unfold badAuthM5Dh1StrongAt; rw [hFindU, hFindB]; dsimp only
-  rw [huNC, Bool.true_and, List.take_of_length_le hSendLen]
-  refine Bool.or_eq_true_iff.mpr (Or.inl (Bool.or_eq_true_iff.mpr (Or.inr
-    (List.any_eq_true.mpr ⟨(uIdx, s.peerSpkPk), hSendRecMem, ?_⟩))))
-  rw [Bool.and_eq_true]
-  refine ⟨hNE, beq_iff_eq.mpr ?_⟩
-  have hDef : initSendRecDh1Cand S P tr.mst.hyb.base.principals
-      (eraseSpkBundlesFg S (spkBundleFlatIdxVal S (k, j)) tr.mst.hyb.base.spkBundles)
-      (tr.mst.hyb.base.advKeys.map (fun (sk, pk) => (sk, P.pow8 pk)))
-      (uIdx, s.peerSpkPk) =
-      initAuthDh1CandNonEmpty S P tr.mst.hyb.base.principals
-        (eraseSpkBundlesFg S (spkBundleFlatIdxVal S (k, j)) tr.mst.hyb.base.spkBundles)
-        (tr.mst.hyb.base.advKeys.map (fun (sk, pk) => (sk, P.pow8 pk))) s := by
-    unfold initSendRecDh1Cand initAuthDh1CandNonEmpty lookupAuthSpkSkTake lookupSpkSkTakeNonEmpty
-    rw [hsSender]; rfl
-  rw [hDef, hCand]
+      dsimp only; rw [h1]; cases sk0 <;> simp_all
+  refine badDh1Strong_of_clause P maxLen tr hKS huMem huNC hbMem (Or.inr (Or.inr (Or.inl ?_)))
+  rw [List.take_of_length_le hSendLen]
+  refine List.any_eq_true.mpr ⟨(uIdx, s.peerSpkPk), hSendRecMem, Bool.and_eq_true_iff.mpr
+    ⟨hNE, beq_iff_eq.mpr ?_⟩⟩
+  unfold initSendRecDh1Cand lookupAuthSpkSkTake
+  unfold initAuthDh1CandNonEmpty lookupSpkSkTakeNonEmpty at hCand
+  rw [hsSender] at hCand; exact hCand
 
-/-- Core forward isolation: if an unmatched uncorrupted-honest-sender receive has `secrets` with
-    `AuthM5SendRoOrigin`, then `isAuthG3Abort` or `badAuthM5Dh1StrongLatched` holds. -/
-theorem b2Recv_sendRoOrigin_imp_abort_or_badDh1 {S : Setup} (P : Primitives)
+private theorem b2Recv_sendRoOrigin_imp_abort_or_badDh1 {S : Setup} (P : Primitives)
     (hP : CryptoWellFormedPrimitivesδ P) (maxLen : ℕ) (bs : AuthM5B2TraceState S)
     (hKS : ValidAuthKeyStoresFull S P bs.tr.mst.hyb.base)
     (hSendLen : bs.tr.sendRecs.length ≤ S.N_dh)
@@ -879,80 +732,60 @@ theorem b2Recv_sendRoOrigin_imp_abort_or_badDh1 {S : Setup} (P : Primitives)
   by_cases hAbDec : isAuthG3Abort P hstDec = true
   · exact Or.inl hAbDec
   · right
-    have hAbDecF : isAuthG3Abort P hstDec = false := Bool.eq_false_iff.mpr hAbDec
-    have hNoBadKem : hasBadKemShCrAuth P hstDec = false := by
-      unfold isAuthG3Abort at hAbDecF; exact (Bool.or_eq_false_iff.mp hAbDecF).2
-    have hNoEcDec : hasEcPkCollisionAuth P hstDec = false := by
-      unfold isAuthG3Abort at hAbDecF
-      exact (Bool.or_eq_false_iff.mp (Bool.or_eq_false_iff.mp
-        (Bool.or_eq_false_iff.mp hAbDecF).1).1).1
-    have hNoEc : hasEcPkCollisionAuth P bs.tr.mst.hyb = false := hNoEcDec
+    rcases noEc_noKem_of_not_abort P (Bool.eq_false_iff.mpr hAbDec) with ⟨hNoEc, hNoBadKem⟩
     rcases hOrig with ⟨st0, u, uEntry0, uEntry, bundle, kemCoins, ss_s,
       sessEntry, s_ideal, initRec, hKS0, hSub0, hFU0, hIkEq, hKosk0,
       hPeerIk, hPeerSpk, hPeerPq, hVi, hSecEq, hInSend, hNonId⟩
-    have hViDec : ValidIdealAuthSession S P hstDec s_ideal sessEntry u.val uEntry kemCoins ss_s
-        initRec := hVi
-    rcases secrets_eq_imp_components P hP hstDec hNoBadKem hViDec hr hSecEq.symm with
+    rcases secrets_eq_imp_components P hP hstDec hNoBadKem hVi hr hSecEq.symm with
       ⟨_, hDh1, _, _, _, _, _⟩
     have hFp' : bs.tr.mst.hyb.base.principals.find? (fun (_, e) => P.pow8 hdr.ikAPk == P.pow8 e.ikAPk) =
         some (u_r, senderEntry) := hFp
-    have huMem_r : (u_r, senderEntry) ∈ bs.tr.mst.hyb.base.principals := List.mem_of_find?_eq_some hFp'
+    have huMem_r := List.mem_of_find?_eq_some hFp'
     have hPowIk_r : P.pow8 hdr.ikAPk = P.pow8 senderEntry.ikAPk :=
       beq_iff_eq.mp (List.find?_some (p := fun (x : Nat × PrincipalEntry) =>
         P.pow8 hdr.ikAPk == P.pow8 x.2.ikAPk) hFp')
-    have hkMem : (k.val, kEntry) ∈ bs.tr.mst.hyb.base.principals := hr.1
-    have hbMem : ((k.val, j.val), bEntry) ∈ bs.tr.mst.hyb.base.spkBundles := hr.2.1
     have hSessSpk : sessEntry.peerSpkPk = bundle.spkB := by rw [hVi.2.2.2.2.2.1, hPeerSpk]
     have hSendIdx : sessionSenderIdx sessEntry.sid = u.val := by
       rw [hVi.2.1, hVi.2.2.2.2.2.2.2.2.2.1]
     by_cases hPowSpk : P.pow8 bEntry.spkPk = P.pow8 s_ideal.peerSpkPk
     · have hMatch := secrets_eq_imp_matchIdealAuthHandshake_of_pow8_spk_eq P hP hstDec
-        hKS.1 hNoBadKem hViDec hr hPowSpk hSecEq.symm
+        hKS.1 hNoBadKem hVi hr hPowSpk hSecEq.symm
+      unfold matchIdealAuthHandshake at hMatch
+      simp only [Bool.and_eq_true, beq_iff_eq] at hMatch
+      rcases hMatch with ⟨⟨⟨⟨⟨⟨hPowIkA, hPowIkB⟩, _⟩, _⟩, _⟩, hPqEq⟩, _⟩
       by_cases hIn0 : ∃ b0, ((k.val, j.val), b0) ∈ st0.spkBundles
       · exfalso
         rcases hIn0 with ⟨b0, hb0Mem0⟩
-        unfold matchIdealAuthHandshake at hMatch
-        simp only [Bool.and_eq_true, beq_iff_eq] at hMatch
-        rcases hMatch with ⟨⟨⟨⟨⟨⟨_, hPowIkB⟩, _⟩, _⟩, _⟩, hPqEq⟩, _⟩
         have hCond := subcase4A_sendRoOrigin_imp_idealSend P st0 bs.tr.mst.hyb hKS0 hSub0
-          hKS.1 hNoEc hkMem hbMem hb0Mem0
+          hKS.1 hNoEc hr.1 hr.2.1 hb0Mem0
           (by rw [hPowIkB, hPeerIk]) (by rw [hPowSpk, hPeerSpk]) (by rw [hPqEq, hPeerPq])
         cases hFP0 : findHonestPrincipal P st0.principals bundle.ikB <;>
-          simp only [hFP0] at hCond hNonId <;> (rw [hNonId] at hCond; cases hCond)
+          simp only [hFP0, Option.elim] at hCond hNonId <;> (rw [hNonId] at hCond; cases hCond)
       · have hNotIn0 : ∀ b0, ((k.val, j.val), b0) ∉ st0.spkBundles := fun b0 hb0 => hIn0 ⟨b0, hb0⟩
-        unfold matchIdealAuthHandshake at hMatch
-        simp only [Bool.and_eq_true, beq_iff_eq] at hMatch
-        rcases hMatch with ⟨⟨⟨⟨⟨⟨hPowIkA, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩
-        have huMem_s : (u.val, uEntry) ∈ bs.tr.mst.hyb.base.principals := hVi.2.2.2.2.2.2.2.2.1
-        have hsIkPk : s_ideal.ikAPk = uEntry.ikAPk := hVi.2.2.2.2.2.2.2.2.2.2.1
-        have hNodupPrin := nodup_principals_of_hasEcPkCollisionAuth_false P bs.tr.mst.hyb hNoEc
-        have hPrinEq : (u_r, senderEntry) = (u.val, uEntry) :=
-          eq_of_nodup_map_auth (fun (_, e) => P.pow8 e.ikAPk) hNodupPrin huMem_r huMem_s
-            (by dsimp only; rw [← hPowIk_r, hPowIkA, hsIkPk])
-        have huEntryEq : senderEntry = uEntry := congrArg Prod.snd hPrinEq
-        rw [huEntryEq] at hHon
+        have huMem_s := hVi.2.2.2.2.2.2.2.2.1
+        have hPrinEq := eq_of_nodup_map_auth (fun (_, e) => P.pow8 e.ikAPk)
+          (nodup_principals_of_hasEcPkCollisionAuth_false P bs.tr.mst.hyb hNoEc) huMem_r huMem_s
+          (by dsimp only; rw [← hPowIk_r, hPowIkA, hVi.2.2.2.2.2.2.2.2.2.2.1])
+        rw [(Prod.mk.inj hPrinEq).2] at hHon
         rcases Bool.or_eq_true_iff.mp hKosk0 with hGame0 | hAdv0
         · exfalso
           have hEcT := (subcase4B_honest_spk_imp_hasEcPkCollisionAuth P st0 bs.tr.mst.hyb
-            hNotIn0 (hSub0.subSpk P) hbMem hGame0 (by rw [hPowSpk, hPeerSpk])).1
-          rw [hNoEc] at hEcT; cases hEcT
+            hNotIn0 (hSub0.subSpk P) hr.2.1 hGame0 (by rw [hPowSpk, hPeerSpk])).1
+          exact Bool.noConfusion (hNoEc.symm.trans hEcT)
         · have hAdv1 : isAdvRegistered P bs.tr.mst.hyb.base.advKeys sessEntry.peerSpkPk = true := by
             rw [hSessSpk]; unfold isAdvRegistered at hAdv0 ⊢
             rcases List.any_eq_true.mp hAdv0 with ⟨kv, hkv, hP0⟩
             exact List.any_eq_true.mpr ⟨kv, hSub0.subAdv kv hkv, hP0⟩
           exact badDh1Strong_of_sendRec_advKey_pow8_eq P hP maxLen bs.tr hKS hNoEc hSendLen
-            huMem_s hHon hbMem (hSessSpk ▸ hInSend) hVi.1 hSendIdx hAdv1
+            huMem_s hHon hr.2.1 (hSessSpk ▸ hInSend) hVi.1 hSendIdx hAdv1
             (by rw [hPowSpk, hPeerSpk, ← hSessSpk])
-    · have hSpkReg := isGameSpk_or_isAdvRegistered_mono_of_traceSub P hSub0
-        sessEntry.peerSpkPk (by rw [hSessSpk]; exact hKosk0)
-      exact badDh1Strong_of_sendRec_spk_ne P hP maxLen bs.tr hKS hSendLen huMem_r hHon hPowIk_r
-        hVi.2.2.2.2.2.2.2.2.1 hbMem (hSessSpk ▸ hInSend) hSendIdx hSpkReg
+    · exact badDh1Strong_of_sendRec_spk_ne P hP maxLen bs.tr hKS hSendLen huMem_r hHon hPowIk_r
+        hVi.2.2.2.2.2.2.2.2.1 hr.2.1 (hSessSpk ▸ hInSend) hSendIdx
+        (isGameSpk_or_isAdvRegistered_mono_of_traceSub P hSub0 sessEntry.peerSpkPk (by rw [hSessSpk]; exact hKosk0))
         (fun h => hPowSpk (by rw [← h, hSessSpk, hPeerSpk]))
         (by rw [hSessSpk, ← hPeerSpk]; exact hDh1)
 
-/-- Core forward isolation for Origin 3 (`AuthM5NonB2RespOrigin`): either `isAuthG3Abort` or
-    `badAuthM5Dh1StrongLatched` holds. -/
-theorem b2Recv_nonB2RespOrigin_imp_abort_or_badDh1 {S : Setup} (P : Primitives)
+private theorem b2Recv_nonB2RespOrigin_imp_abort_or_badDh1 {S : Setup} (P : Primitives)
     (hP : CryptoWellFormedPrimitivesδ P) (maxLen : ℕ) (bs : AuthM5B2TraceState S)
     (hKS : ValidAuthKeyStoresFull S P bs.tr.mst.hyb.base)
     (hAdvLen : bs.tr.mst.hyb.base.advKeys.length ≤ maxLen)
@@ -960,122 +793,88 @@ theorem b2Recv_nonB2RespOrigin_imp_abort_or_badDh1 {S : Setup} (P : Primitives)
     {u_r k j : ℕ} {senderEntry : PrincipalEntry} {bEntry : SpkBundleEntry}
     {ikAPk_hdr secrets : Bytes}
     (huMem : (u_r, senderEntry) ∈ bs.tr.mst.hyb.base.principals)
-    (huNC : (!senderEntry.corrupted) = true)
-    (hPowIk : P.pow8 ikAPk_hdr = P.pow8 senderEntry.ikAPk)
-    (hHdrLen : ikAPk_hdr.length = 32)
-    (hbMem : ((k, j), bEntry) ∈ bs.tr.mst.hyb.base.spkBundles)
+    (huNC : (!senderEntry.corrupted) = true) (hPowIk : P.pow8 ikAPk_hdr = P.pow8 senderEntry.ikAPk)
+    (hHdrLen : ikAPk_hdr.length = 32) (hbMem : ((k, j), bEntry) ∈ bs.tr.mst.hyb.base.spkBundles)
     (hDh1 : FgGapDh.extractDh1 secrets = P.x25519 bEntry.spkSk ikAPk_hdr)
     (hOrig : AuthM5NonB2RespOrigin S P bs secrets) :
     isAuthG3Abort P bs.tr.mst.hyb = true ∨ badAuthM5Dh1StrongLatched P maxLen bs.tr = true := by
   by_cases hAb : isAuthG3Abort P bs.tr.mst.hyb = true
   · exact Or.inl hAb
   · right
-    have hAbF : isAuthG3Abort P bs.tr.mst.hyb = false := Bool.eq_false_iff.mpr hAb
-    have hNoEc : hasEcPkCollisionAuth P bs.tr.mst.hyb = false := by
-      unfold isAuthG3Abort at hAbF
-      exact (Bool.or_eq_false_iff.mp (Bool.or_eq_false_iff.mp
-        (Bool.or_eq_false_iff.mp hAbF).1).1).1
+    have hNoEc := (noEc_noKem_of_not_abort P (Bool.eq_false_iff.mpr hAb)).1
     rcases hOrig with ⟨r, b_r, hrMem, hbrMem, hrLen, hrDh1, hCase⟩
     by_cases hNe : r.bKey ≠ (k, j)
     · exact badDh1Strong_of_respRec_ne P hP maxLen bs.tr hKS hRespLen huMem huNC hPowIk hbMem
         hrMem hbrMem hNe (hrDh1.symm.trans hDh1)
     · push Not at hNe
-      have hbrEq : b_r = bEntry := by
-        have hF1 := find_spkBundles_flatIdx_eq_some_of_mem hKS.1.2.1 (hNe ▸ hbrMem)
-        have hF2 := find_spkBundles_flatIdx_eq_some_of_mem hKS.1.2.1 hbMem
-        rw [hF2] at hF1; injection hF1 with hP1; injection hP1 with _ hE; exact hE.symm
+      have hbrEq := spkEntry_eq_of_mem_same_key P hKS (hNe ▸ hbrMem) hbMem
       subst hbrEq
-      have hbSk32 : b_r.spkSk.length = 32 := (hKS.1.2.2.2.2.1 ((k, j), b_r) hbMem).1
       have hPowR : P.pow8 r.ikAPk = P.pow8 senderEntry.ikAPk :=
-        (hP.x25519_inj_pow8 b_r.spkSk r.ikAPk ikAPk_hdr hbSk32 hrLen hHdrLen
-          (hrDh1.symm.trans hDh1)).trans hPowIk
+        (hP.x25519_inj_pow8 b_r.spkSk r.ikAPk ikAPk_hdr
+          (hKS.1.2.2.2.2.1 ((k, j), b_r) hbMem).1 hrLen hHdrLen (hrDh1.symm.trans hDh1)).trans hPowIk
       rcases hCase with ⟨sk_a, pk_a, hAdv, hPowA⟩ | ⟨u_p, pE, hpMem, hPowP, hCorr⟩
       · exact badDh1Strong_of_advKey_pow8_eq P maxLen bs.tr hKS hAdvLen huMem huNC hbMem hAdv
           (hPowA.symm.trans hPowR)
       · exfalso
-        have hNodup := nodup_principals_of_hasEcPkCollisionAuth_false P bs.tr.mst.hyb hNoEc
-        have hEq := eq_of_nodup_map_auth (fun (_, e) => P.pow8 e.ikAPk) hNodup hpMem huMem
+        have hEq := eq_of_nodup_map_auth (fun (_, e) => P.pow8 e.ikAPk)
+          (nodup_principals_of_hasEcPkCollisionAuth_false P bs.tr.mst.hyb hNoEc) hpMem huMem
           (by dsimp only; rw [← hPowP, hPowR])
-        have hPEq : pE = senderEntry := congrArg Prod.snd hEq
-        subst hPEq; rw [hCorr] at huNC; cases huNC
+        rw [(Prod.mk.inj hEq).2] at hCorr; rw [hCorr] at huNC; cases huNC
 
-/-- Core forward isolation for Origin 4 (earlier Type-(b2) source record `sr ∈ bs.b2SrcRecs`):
-    either `isAuthG3Abort`, `badAuthM5Dh1StrongLatched`, or `sr.uIdx = u_r`. -/
-theorem b2Recv_b2SrcOrigin_imp_abort_or_badDh1_or_same_sender {S : Setup} (P : Primitives)
+private theorem b2Recv_b2SrcOrigin_imp_abort_or_badDh1_or_same_sender {S : Setup} (P : Primitives)
     (hP : CryptoWellFormedPrimitivesδ P) (maxLen : ℕ) (bs : AuthM5B2TraceState S)
     (hKS : ValidAuthKeyStoresFull S P bs.tr.mst.hyb.base)
     (hRespLen : bs.tr.respRecs.length ≤ S.N_sess_tot)
     {u_r k j : ℕ} {senderEntry : PrincipalEntry} {bEntry : SpkBundleEntry}
     {ikAPk_hdr secrets : Bytes} {sr : AuthM5B2SrcRec}
     (huMem : (u_r, senderEntry) ∈ bs.tr.mst.hyb.base.principals)
-    (huNC : (!senderEntry.corrupted) = true)
-    (hPowIk : P.pow8 ikAPk_hdr = P.pow8 senderEntry.ikAPk)
-    (hHdrLen : ikAPk_hdr.length = 32)
-    (hbMem : ((k, j), bEntry) ∈ bs.tr.mst.hyb.base.spkBundles)
+    (huNC : (!senderEntry.corrupted) = true) (hPowIk : P.pow8 ikAPk_hdr = P.pow8 senderEntry.ikAPk)
+    (hHdrLen : ikAPk_hdr.length = 32) (hbMem : ((k, j), bEntry) ∈ bs.tr.mst.hyb.base.spkBundles)
     (hDh1 : FgGapDh.extractDh1 secrets = P.x25519 bEntry.spkSk ikAPk_hdr)
     (hValidSr : ValidB2SrcRec S P bs sr) (hSecSr : sr.secrets = secrets) :
-    isAuthG3Abort P bs.tr.mst.hyb = true ∨
-    badAuthM5Dh1StrongLatched P maxLen bs.tr = true ∨
+    isAuthG3Abort P bs.tr.mst.hyb = true ∨ badAuthM5Dh1StrongLatched P maxLen bs.tr = true ∨
     sr.uIdx = u_r := by
   by_cases hAb : isAuthG3Abort P bs.tr.mst.hyb = true
   · exact Or.inl hAb
-  · have hAbF : isAuthG3Abort P bs.tr.mst.hyb = false := Bool.eq_false_iff.mpr hAb
-    have hNoEc : hasEcPkCollisionAuth P bs.tr.mst.hyb = false := by
-      unfold isAuthG3Abort at hAbF
-      exact (Bool.or_eq_false_iff.mp (Bool.or_eq_false_iff.mp
-        (Bool.or_eq_false_iff.mp hAbF).1).1).1
-    rcases hValidSr with ⟨_, uE0, k0, j0, kE0, bE0, opk0?, dh40?, ss0, rKem0, hdr0, rRec0,
-      hbKey0, hu0Mem, hPow0, hr0, hSec0, hrRec0Mem, hrRec0Bk, hrRec0Ik, _, hHdr0Len⟩
+  · have hNoEc := (noEc_noKem_of_not_abort P (Bool.eq_false_iff.mpr hAb)).1
+    rcases hValidSr with ⟨_, uE0, k0, j0, kE0, bE0, _, _, _, _, hdr0, rRec0,
+      _, hu0Mem, hPow0, hr0, hSec0, hrRec0Mem, hrRec0Bk, hrRec0Ik, _, hHdr0Len⟩
     have hDh10 : FgGapDh.extractDh1 secrets = P.x25519 bE0.spkSk rRec0.ikAPk := by
       rw [← hSecSr, hSec0, hrRec0Ik]; unfold recvHandshakeSecrets
       exact extractDh1_buildSecrets (hP.toWellFormedPrimitivesδ.x25519_len bE0.spkSk hdr0.ikAPk)
     by_cases hNe : rRec0.bKey ≠ (k, j)
-    · right; left
-      exact badDh1Strong_of_respRec_ne P hP maxLen bs.tr hKS hRespLen huMem huNC hPowIk hbMem
-        hrRec0Mem (by rw [hrRec0Bk]; exact hr0.2.1) hNe (hDh10.symm.trans hDh1)
+    · exact Or.inr (Or.inl (badDh1Strong_of_respRec_ne P hP maxLen bs.tr hKS hRespLen huMem huNC
+        hPowIk hbMem hrRec0Mem (by rw [hrRec0Bk]; exact hr0.2.1) hNe (hDh10.symm.trans hDh1)))
     · push Not at hNe
-      have hbE0Mem : ((k, j), bE0) ∈ bs.tr.mst.hyb.base.spkBundles := by
-        have hKeyEq : (k0.val, j0.val) = (k, j) := hrRec0Bk.symm.trans hNe
-        rw [← hKeyEq]; exact hr0.2.1
-      have hbE0Eq : bE0 = bEntry := by
-        have hF1 := find_spkBundles_flatIdx_eq_some_of_mem hKS.1.2.1 hbE0Mem
-        have hF2 := find_spkBundles_flatIdx_eq_some_of_mem hKS.1.2.1 hbMem
-        rw [hF2] at hF1; injection hF1 with hP1; injection hP1 with _ hE; exact hE.symm
+      have hbE0Eq := spkEntry_eq_of_mem_same_key P hKS
+        (by rw [← hrRec0Bk.symm.trans hNe]; exact hr0.2.1) hbMem
       subst hbE0Eq
-      have hbSk32 : bE0.spkSk.length = 32 := (hKS.1.2.2.2.2.1 ((k, j), bE0) hbMem).1
       have hPowEq : P.pow8 uE0.ikAPk = P.pow8 senderEntry.ikAPk := by
         rw [← hPow0, ← hrRec0Ik]
-        exact (hP.x25519_inj_pow8 bE0.spkSk rRec0.ikAPk ikAPk_hdr hbSk32
-          (by rw [hrRec0Ik]; exact hHdr0Len) hHdrLen (hDh10.symm.trans hDh1)).trans hPowIk
-      have hNodup := nodup_principals_of_hasEcPkCollisionAuth_false P bs.tr.mst.hyb hNoEc
-      have hEq := eq_of_nodup_map_auth (fun (_, e) => P.pow8 e.ikAPk) hNodup hu0Mem huMem hPowEq
-      right; right; exact congrArg Prod.fst hEq
+        exact (hP.x25519_inj_pow8 bE0.spkSk rRec0.ikAPk ikAPk_hdr
+          (hKS.1.2.2.2.2.1 ((k, j), bE0) hbMem).1 (by rw [hrRec0Ik]; exact hHdr0Len)
+          hHdrLen (hDh10.symm.trans hDh1)).trans hPowIk
+      exact Or.inr (Or.inr (congrArg Prod.fst (eq_of_nodup_map_auth (fun (_, e) => P.pow8 e.ikAPk)
+        (nodup_principals_of_hasEcPkCollisionAuth_false P bs.tr.mst.hyb hNoEc) hu0Mem huMem hPowEq)))
 
-/-- Reverse RO-cache isolation (1/3): an adversarial `roQuery` querying `sr.secrets` while `sr.uIdx`
-    is uncorrupted triggers `badAuthM5Dh1StrongLatched` (Clause 2). -/
 theorem b2SrcRec_hit_by_roQuery_imp_badDh1 {S : Setup} (P : Primitives)
     (hP : CryptoWellFormedPrimitivesδ P) (maxLen : ℕ) (bs : AuthM5B2TraceState S)
     (hKS : ValidAuthKeyStoresFull S P bs.tr.mst.hyb.base)
-    (hRoLen : (bs.tr.advRoLog.length + 1) ≤ maxLen)
-    {sr : AuthM5B2SrcRec} (hValidSr : ValidB2SrcRec S P bs sr)
+    (hRoLen : (bs.tr.advRoLog.length + 1) ≤ maxLen) {sr : AuthM5B2SrcRec}
+    (hValidSr : ValidB2SrcRec S P bs sr)
     (hNC : ∀ uE, bs.tr.mst.hyb.base.principals.find? (fun (u, _) => u == sr.uIdx) =
       some (sr.uIdx, uE) → (!uE.corrupted) = true) :
     badAuthM5Dh1StrongLatched P maxLen
       { bs.tr with advRoLog := sr.secrets :: bs.tr.advRoLog } = true := by
-  rcases hValidSr with ⟨_, uE, k, j, kE, bE, _, dh4?, ss_r, _, hdr, _,
+  rcases hValidSr with ⟨_, uE, _, _, _, bE, _, _, _, _, hdr, _,
     _, huMem, hPowU, hr, hSec, _, _, _, _, _⟩
-  have hFU := find_principals_eq_some_of_mem hKS.1.1 huMem
-  have huNC := hNC uE hFU
-  have hDh1 : FgGapDh.extractDh1 sr.secrets = P.x25519 bE.spkSk hdr.ikAPk := by
-    rw [hSec]; unfold recvHandshakeSecrets
-    exact extractDh1_buildSecrets (hP.toWellFormedPrimitivesδ.x25519_len bE.spkSk hdr.ikAPk)
   exact badDh1Strong_of_mem_advRoLog P hP maxLen
-    { bs.tr with advRoLog := sr.secrets :: bs.tr.advRoLog } hKS
-    (by dsimp; omega) huMem huNC hPowU hr.2.1 (List.mem_cons_self ..) hDh1
+    { bs.tr with advRoLog := sr.secrets :: bs.tr.advRoLog } hKS (by dsimp; omega)
+    huMem (hNC uE (find_principals_eq_some_of_mem hKS.1.1 huMem)) hPowU hr.2.1
+    (List.mem_cons_self ..) (by
+      rw [hSec]; unfold recvHandshakeSecrets
+      exact extractDh1_buildSecrets (hP.toWellFormedPrimitivesδ.x25519_len bE.spkSk hdr.ikAPk))
 
-/-- Reverse RO-cache isolation (2/3): a later non-ideal `send` producing `secrets = sr.secrets`
-    while `sr.uIdx` is uncorrupted triggers `isAuthG3Abort` or `badAuthM5Dh1StrongLatched` on the
-    post-send state `bs'`. -/
 theorem b2SrcRec_hit_by_nonIdealSend_imp_abort_or_badDh1 {S : Setup} (P : Primitives)
     (hP : CryptoWellFormedPrimitivesδ P) (maxLen : ℕ)
     (bs bs' : AuthM5B2TraceState S)
@@ -1091,15 +890,13 @@ theorem b2SrcRec_hit_by_nonIdealSend_imp_abort_or_badDh1 {S : Setup} (P : Primit
     {s_ideal : IdealAuthSession S} {initRec : _root_.SignalPqxdh.Security.InitKemRecord S}
     (hKosk0 : (isGameSpk P bs.tr.mst.hyb.base.spkBundles bundle.spkB ||
       isAdvRegistered P bs.tr.mst.hyb.base.advKeys bundle.spkB) = true)
-    (hPeerIk : s_ideal.peerIkPk = bundle.ikB)
-    (hPeerSpk : s_ideal.peerSpkPk = bundle.spkB)
+    (hPeerIk : s_ideal.peerIkPk = bundle.ikB) (hPeerSpk : s_ideal.peerSpkPk = bundle.spkB)
     (hPeerPq : s_ideal.peerPqspkPk = bundle.pqspkB)
-    (hVi' : ValidIdealAuthSession S P bs'.tr.mst.hyb s_ideal sessEntry u.val uEntry kemCoins ss_s
-      initRec)
+    (hVi' : ValidIdealAuthSession S P bs'.tr.mst.hyb s_ideal sessEntry u.val uEntry kemCoins ss_s initRec)
     (hSecEq : idealSessionSecrets P uEntry sessEntry.ekASk ss_s s_ideal = sr.secrets)
     (hInSend' : (u.val, bundle.spkB) ∈ bs'.tr.sendRecs)
     (hNonId : (let peerPrincipal? := findHonestPrincipal P bs.tr.mst.hyb.base.principals bundle.ikB
-      let isFreshPeer := match peerPrincipal? with | some (_, p) => !p.corrupted | none => false
+      let isFreshPeer := peerPrincipal?.elim false (fun p => !p.2.corrupted)
       let pqspkHon :=
         (checkBundleProvenanceExact P bs.tr.mst.hyb.base.principals bs.tr.mst.hyb.base.spkBundles
           bs.tr.mst.hyb.base.opkEntries bundle).2.2
@@ -1110,14 +907,8 @@ theorem b2SrcRec_hit_by_nonIdealSend_imp_abort_or_badDh1 {S : Setup} (P : Primit
   by_cases hAb' : isAuthG3Abort P bs'.tr.mst.hyb = true
   · exact Or.inl hAb'
   · right
-    have hAbF' : isAuthG3Abort P bs'.tr.mst.hyb = false := Bool.eq_false_iff.mpr hAb'
-    have hNoBadKem' : hasBadKemShCrAuth P bs'.tr.mst.hyb = false := by
-      unfold isAuthG3Abort at hAbF'; exact (Bool.or_eq_false_iff.mp hAbF').2
-    have hNoEc' : hasEcPkCollisionAuth P bs'.tr.mst.hyb = false := by
-      unfold isAuthG3Abort at hAbF'
-      exact (Bool.or_eq_false_iff.mp (Bool.or_eq_false_iff.mp
-        (Bool.or_eq_false_iff.mp hAbF').1).1).1
-    rcases hValidSr with ⟨_, uE0, k, j, kE0, bE, opkPk?, dh4?, ss_r, rKem, hdr, _,
+    rcases noEc_noKem_of_not_abort P (Bool.eq_false_iff.mpr hAb') with ⟨hNoEc', hNoBadKem'⟩
+    rcases hValidSr with ⟨_, uE0, _, _, _, bE, _, dh4?, ss_r, _, hdr, _,
       _, hu0Mem, hPow0, hr0, hSecSr, _, _, _, _, _⟩
     rcases hSub.base_sub.exists_prin hu0Mem with ⟨uE', hu'Mem, _, huIkEq⟩
     have huNC' := hNC' uE' (find_principals_eq_some_of_mem hKS'.1.1 hu'Mem)
@@ -1134,24 +925,21 @@ theorem b2SrcRec_hit_by_nonIdealSend_imp_abort_or_badDh1 {S : Setup} (P : Primit
     · exfalso
       have hMatch := secrets_eq_imp_matchIdealAuthHandshake_of_pow8_spk_eq P hP bs'.tr.mst.hyb
         hKS'.1 hNoBadKem' hVi' hr' hPowSpk hSecEq'
-      unfold matchIdealAuthHandshake at hMatch
-      simp only [Bool.and_eq_true, beq_iff_eq] at hMatch
+      unfold matchIdealAuthHandshake at hMatch; simp only [Bool.and_eq_true, beq_iff_eq] at hMatch
       rcases hMatch with ⟨⟨⟨⟨⟨⟨_, hPowIkB⟩, _⟩, _⟩, _⟩, hPqEq⟩, _⟩
       have hCond := subcase4A_sendRoOrigin_imp_idealSend P bs.tr.mst.hyb.base bs'.tr.mst.hyb
         hKS0.1 hSub.base_sub hKS'.1 hNoEc' hr'.1 hr'.2.1 hr0.2.1
         (by rw [hPowIkB, hPeerIk]) (by rw [hPowSpk, hPeerSpk]) (by rw [hPqEq, hPeerPq])
       cases hFP0 : findHonestPrincipal P bs.tr.mst.hyb.base.principals bundle.ikB <;>
-        simp only [hFP0] at hCond hNonId <;> (rw [hNonId] at hCond; cases hCond)
-    · have hSpkReg := isGameSpk_or_isAdvRegistered_mono_of_traceSub P hSub.base_sub
-        sessEntry.peerSpkPk (by rw [hSessSpk]; exact hKosk0)
-      exact badDh1Strong_of_sendRec_spk_ne P hP maxLen bs'.tr hKS' hSendLen' hu'Mem huNC'
+        simp only [hFP0, Option.elim] at hCond hNonId <;> (rw [hNonId] at hCond; cases hCond)
+    · exact badDh1Strong_of_sendRec_spk_ne P hP maxLen bs'.tr hKS' hSendLen' hu'Mem huNC'
         (hPow0.trans (congrArg P.pow8 huIkEq.symm)) hVi'.2.2.2.2.2.2.2.2.1 hr'.2.1
-        (hSessSpk ▸ hInSend') hSendIdx hSpkReg (fun h => hPowSpk (by rw [← h, hSessSpk, hPeerSpk]))
+        (hSessSpk ▸ hInSend') hSendIdx
+        (isGameSpk_or_isAdvRegistered_mono_of_traceSub P hSub.base_sub sessEntry.peerSpkPk
+          (by rw [hSessSpk]; exact hKosk0))
+        (fun h => hPowSpk (by rw [← h, hSessSpk, hPeerSpk]))
         (by rw [hSessSpk, ← hPeerSpk]; exact hDh1)
 
-/-- Reverse RO-cache isolation (3/3): a later non-(b2) receive query computing `secrets = sr.secrets`
-    while `sr.uIdx` is uncorrupted triggers `isAuthG3Abort` or `badAuthM5Dh1StrongLatched` on the
-    post-receive state `bs'`. -/
 theorem b2SrcRec_hit_by_nonB2Recv_imp_abort_or_badDh1 {S : Setup} (P : Primitives)
     (hP : CryptoWellFormedPrimitivesδ P) (maxLen : ℕ) (bs : AuthM5B2TraceState S)
     (hKS : ValidAuthKeyStoresFull S P bs.tr.mst.hyb.base)
@@ -1164,9 +952,8 @@ theorem b2SrcRec_hit_by_nonB2Recv_imp_abort_or_badDh1 {S : Setup} (P : Primitive
     (hbMem : ((k, j), bEntry) ∈ bs.tr.mst.hyb.base.spkBundles)
     (hKosk : koskSenderOk P bs.tr.mst.hyb.base.principals bs.tr.mst.hyb.base.advKeys msg.hdr.ikAPk = true)
     (hIkLen : msg.hdr.ikAPk.length = 32)
-    (hNonB2 : match findHonestPrincipal P bs.tr.mst.hyb.base.principals msg.hdr.ikAPk with
-      | some (_, sE) => sE.corrupted = true
-      | none => True)
+    (hNonB2 : (findHonestPrincipal P bs.tr.mst.hyb.base.principals msg.hdr.ikAPk).bind
+      (fun (sIdx, sE) => if !sE.corrupted then some sIdx else none) = none)
     (hDh1Eq : P.x25519 bEntry.spkSk msg.hdr.ikAPk = FgGapDh.extractDh1 sr.secrets) :
     let rRec : AuthRespRecord := { bKey := (k, j), ikAPk := msg.hdr.ikAPk, ekAPk := msg.hdr.ekAPk }
     isAuthG3Abort P bs.tr.mst.hyb = true ∨
@@ -1175,13 +962,9 @@ theorem b2SrcRec_hit_by_nonB2Recv_imp_abort_or_badDh1 {S : Setup} (P : Primitive
   by_cases hAb : isAuthG3Abort P bs.tr.mst.hyb = true
   · exact Or.inl hAb
   · right
-    have hAbF : isAuthG3Abort P bs.tr.mst.hyb = false := Bool.eq_false_iff.mpr hAb
-    have hNoEc : hasEcPkCollisionAuth P bs.tr.mst.hyb = false := by
-      unfold isAuthG3Abort at hAbF
-      exact (Bool.or_eq_false_iff.mp (Bool.or_eq_false_iff.mp
-        (Bool.or_eq_false_iff.mp hAbF).1).1).1
-    rcases hValidSr with ⟨_, uE, k0, j0, kE0, bE0, _, dh40?, ss0, _, hdr0, _,
-      hbKey0, huMem, hPow0, hr0, hSec0, _, _, _, _, hHdr0Len⟩
+    have hNoEc := (noEc_noKem_of_not_abort P (Bool.eq_false_iff.mpr hAb)).1
+    rcases hValidSr with ⟨_, uE, k0, j0, _, bE0, _, _, _, _, hdr0, _,
+      _, huMem, hPow0, hr0, hSec0, _, _, _, _, hHdr0Len⟩
     have huNC := hNC uE (find_principals_eq_some_of_mem hKS.1.1 huMem)
     have hDh1Sr : FgGapDh.extractDh1 sr.secrets = P.x25519 bE0.spkSk hdr0.ikAPk := by
       rw [hSec0]; unfold recvHandshakeSecrets
@@ -1193,37 +976,30 @@ theorem b2SrcRec_hit_by_nonB2Recv_imp_abort_or_badDh1 {S : Setup} (P : Primitive
         hKS (by dsimp; omega) huMem huNC hPow0 hr0.2.1 (List.mem_cons_self ..) hbMem hNe
         (hDh1Eq.trans hDh1Sr)
     · push Not at hNe
-      have hbEq : bEntry = bE0 := by
-        have hF1 := find_spkBundles_flatIdx_eq_some_of_mem hKS.1.2.1 (hNe ▸ hbMem)
-        have hF2 := find_spkBundles_flatIdx_eq_some_of_mem hKS.1.2.1 hr0.2.1
-        rw [hF2] at hF1; injection hF1 with hP1; injection hP1 with _ hE; exact hE.symm
+      have hbEq := spkEntry_eq_of_mem_same_key P hKS (hNe ▸ hbMem) hr0.2.1
       subst hbEq
-      have hbSk32 : bEntry.spkSk.length = 32 := (hKS.1.2.2.2.2.1 ((k, j), bEntry) hbMem).1
       have hPowMsg : P.pow8 msg.hdr.ikAPk = P.pow8 uE.ikAPk :=
-        (hP.x25519_inj_pow8 bEntry.spkSk msg.hdr.ikAPk hdr0.ikAPk hbSk32 hIkLen hHdr0Len
-          (hDh1Eq.trans hDh1Sr)).trans hPow0
+        (hP.x25519_inj_pow8 bEntry.spkSk msg.hdr.ikAPk hdr0.ikAPk
+          (hKS.1.2.2.2.2.1 ((k, j), bEntry) hbMem).1 hIkLen hHdr0Len (hDh1Eq.trans hDh1Sr)).trans hPow0
       cases hFP : findHonestPrincipal P bs.tr.mst.hyb.base.principals msg.hdr.ikAPk with
       | some sp =>
         rcases sp with ⟨sIdx, sE⟩
-        rw [hFP] at hNonB2; dsimp only at hNonB2
+        rw [hFP] at hNonB2; dsimp only [Option.bind_some] at hNonB2
+        have hCorr : sE.corrupted = true := by cases hC : sE.corrupted <;> simp_all
         have hFP' : bs.tr.mst.hyb.base.principals.find?
             (fun (_, e) => P.pow8 msg.hdr.ikAPk == P.pow8 e.ikAPk) = some (sIdx, sE) := hFP
-        have hsMem := List.mem_of_find?_eq_some hFP'
         have hPowS : P.pow8 msg.hdr.ikAPk = P.pow8 sE.ikAPk :=
           beq_iff_eq.mp (List.find?_some (p := fun (x : Nat × PrincipalEntry) =>
             P.pow8 msg.hdr.ikAPk == P.pow8 x.2.ikAPk) hFP')
-        have hNodup := nodup_principals_of_hasEcPkCollisionAuth_false P bs.tr.mst.hyb hNoEc
-        have hEq := eq_of_nodup_map_auth (fun (_, e) => P.pow8 e.ikAPk) hNodup hsMem huMem
-          (by dsimp only; rw [← hPowS, hPowMsg])
-        have hsEq : sE = uE := congrArg Prod.snd hEq
-        subst hsEq; rw [hNonB2] at huNC; cases huNC
+        have hEq := eq_of_nodup_map_auth (fun (_, e) => P.pow8 e.ikAPk)
+          (nodup_principals_of_hasEcPkCollisionAuth_false P bs.tr.mst.hyb hNoEc)
+          (List.mem_of_find?_eq_some hFP') huMem (by dsimp only; rw [← hPowS, hPowMsg])
+        rw [(Prod.mk.inj hEq).2] at hCorr; rw [hCorr] at huNC; cases huNC
       | none =>
         unfold koskSenderOk at hKosk
         rcases Bool.or_eq_true_iff.mp hKosk with hHon | hAdv
-        · exfalso
-          unfold isGameIdKey at hHon; rw [hFP] at hHon; cases hHon
-        · unfold isAdvRegistered at hAdv
-          rcases List.any_eq_true.mp hAdv with ⟨⟨sk_a, pk_a⟩, hAdvMem, hPowA⟩
+        · exfalso; unfold isGameIdKey at hHon; rw [hFP] at hHon; cases hHon
+        · rcases List.any_eq_true.mp hAdv with ⟨⟨sk_a, pk_a⟩, hAdvMem, hPowA⟩
           exact badDh1Strong_of_advKey_pow8_eq P maxLen
             { bs.tr with respRecs :=
                 { bKey := (k, j), ikAPk := msg.hdr.ikAPk, ekAPk := msg.hdr.ekAPk } :: bs.tr.respRecs }
@@ -1250,7 +1026,7 @@ theorem authM5B2RunInv_empty (S : Setup) (b : QueryBudget) (P : Primitives) (sec
     roOrigin := by intro _ _ h; cases h
     hitSound := by simp [AuthM5B2TraceState.empty] }
 
-theorem badRootHitB2FromSrc_mono_nonCorrupt {S : Setup} (srcSlot : ℕ)
+private theorem badRootHitB2FromSrc_mono_nonCorrupt {S : Setup} (srcSlot : ℕ)
     {bs1 bs2 : AuthM5B2TraceState S}
     (hPrinEq : bs2.tr.mst.hyb.base.principals = bs1.tr.mst.hyb.base.principals)
     (hNonB2Sub : bs1.nonB2RootKeys.Sublist bs2.nonB2RootKeys)
@@ -1259,17 +1035,13 @@ theorem badRootHitB2FromSrc_mono_nonCorrupt {S : Setup} (srcSlot : ℕ)
     (hHit : badRootHitB2FromSrc srcSlot bs1 = true) :
     badRootHitB2FromSrc srcSlot bs2 = true := by
   unfold badRootHitB2FromSrc at hHit ⊢
-  rcases Bool.or_eq_true_iff.mp hHit with hL | hA
-  · exact Bool.or_eq_true_iff.mpr (Or.inl (List.contains_iff_mem.mpr
-      (hLatchSub.subset (List.contains_iff_mem.mp hL))))
-  · rcases List.any_eq_true.mp hA with ⟨r, hrMem, hrCond⟩
-    rcases Bool.and_eq_true_iff.mp hrCond with ⟨h12, hRk⟩
-    refine Bool.or_eq_true_iff.mpr (Or.inr (List.any_eq_true.mpr ⟨r, hSrcSub.subset hrMem, ?_⟩))
-    rw [hPrinEq, Bool.and_eq_true]
-    exact ⟨h12, List.contains_iff_mem.mpr (hNonB2Sub.subset (List.contains_iff_mem.mp hRk))⟩
+  simp only [Bool.or_eq_true, List.contains_iff_mem, List.any_eq_true, Bool.and_eq_true] at hHit ⊢
+  rcases hHit with hL | ⟨r, hr, h12, hRk⟩
+  · exact Or.inl (hLatchSub.subset hL)
+  · exact Or.inr ⟨r, hSrcSub.subset hr, by rw [hPrinEq]; exact h12, hNonB2Sub.subset hRk⟩
 
-theorem badRootHitB2FromSrc_mono_initPrin {S : Setup} (srcSlot uVal : ℕ) (entry : PrincipalEntry)
-    {bs1 bs2 : AuthM5B2TraceState S}
+private theorem badRootHitB2FromSrc_mono_initPrin {S : Setup} (srcSlot uVal : ℕ)
+    (entry : PrincipalEntry) {bs1 bs2 : AuthM5B2TraceState S}
     (hNotIn : (bs1.tr.mst.hyb.base.principals.any (fun (idx, _) => idx == uVal)) = false)
     (hPrinEq : bs2.tr.mst.hyb.base.principals = (uVal, entry) :: bs1.tr.mst.hyb.base.principals)
     (hNonB2Eq : bs2.nonB2RootKeys = bs1.nonB2RootKeys)
@@ -1288,7 +1060,6 @@ theorem badRootHitB2FromSrc_mono_initPrin {S : Setup} (srcSlot uVal : ℕ) (entr
     | none => rw [hF] at hFind; cases hFind
     | some pu =>
       rw [hF] at hFind
-      have hpuMem := List.mem_of_find?_eq_some hF
       have hpuKey : pu.1 = r.uIdx :=
         beq_iff_eq.mp (List.find?_some (p := fun (x : Nat × PrincipalEntry) => x.1 == r.uIdx) hF)
       have hNe : (uVal == r.uIdx) = false := by
@@ -1296,14 +1067,15 @@ theorem badRootHitB2FromSrc_mono_initPrin {S : Setup} (srcSlot uVal : ℕ) (entr
         · rfl
         · exfalso
           have hA1 : bs1.tr.mst.hyb.base.principals.any (fun (idx, _) => idx == uVal) = true :=
-            List.any_eq_true.mpr ⟨pu, hpuMem, beq_iff_eq.mpr (hpuKey.trans (beq_iff_eq.mp hEq).symm)⟩
+            List.any_eq_true.mpr ⟨pu, List.mem_of_find?_eq_some hF,
+              beq_iff_eq.mpr (hpuKey.trans (beq_iff_eq.mp hEq).symm)⟩
           rw [hNotIn] at hA1; cases hA1
       refine Bool.or_eq_true_iff.mpr (Or.inr (List.any_eq_true.mpr ⟨r, hrMem, ?_⟩))
       rw [List.find?_cons]; dsimp only; rw [hNe, hF]
       exact Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr ⟨hSlot, hFind⟩, hRk⟩
 
-theorem badRootHitB2FromSrc_mono_corruptIK {S : Setup} (srcSlot uVal : ℕ) (uEntry : PrincipalEntry)
-    {bs1 bs2 : AuthM5B2TraceState S}
+private theorem badRootHitB2FromSrc_mono_corruptIK {S : Setup} (srcSlot uVal : ℕ)
+    (uEntry : PrincipalEntry) {bs1 bs2 : AuthM5B2TraceState S}
     (hFindU : bs1.tr.mst.hyb.base.principals.find? (fun (u, _) => u == uVal) = some (uVal, uEntry))
     (hPrinEq : bs2.tr.mst.hyb.base.principals = bs1.tr.mst.hyb.base.principals.map
       (fun (idx, e) => if idx == uVal then (idx, { e with corrupted := true }) else (idx, e)))
@@ -1327,1097 +1099,179 @@ theorem badRootHitB2FromSrc_mono_corruptIK {S : Setup} (srcSlot uVal : ℕ) (uEn
     rcases Bool.and_eq_true_iff.mp hrCond with ⟨h12, hRk⟩
     rcases Bool.and_eq_true_iff.mp h12 with ⟨hSlot, hFind⟩
     by_cases hEqU : r.uIdx = uVal
-    · subst hEqU
-      rw [hFindU] at hFind; dsimp only at hFind
-      simp only [hFind, ↓reduceIte]
+    · subst hEqU; rw [hFindU] at hFind; dsimp only at hFind; simp only [hFind, ↓reduceIte]
       refine Bool.or_eq_true_iff.mpr (Or.inl (List.contains_iff_mem.mpr
         (List.mem_append_left _ (List.mem_map.mpr ⟨r, ?_, beq_iff_eq.mp hSlot⟩))))
       exact List.mem_filter.mpr ⟨hrMem, by rw [beq_self_eq_true, Bool.true_and]; exact hRk⟩
-    · have hMapFind : (bs1.tr.mst.hyb.base.principals.map (fun (idx, e) =>
-          if idx == uVal then (idx, { e with corrupted := true }) else (idx, e))).find?
-          (fun (u, _) => u == r.uIdx) =
-          bs1.tr.mst.hyb.base.principals.find? (fun (u, _) => u == r.uIdx) := by
-        induction bs1.tr.mst.hyb.base.principals with
-        | nil => rfl
-        | cons hd tl ih =>
-          rcases hd with ⟨idx, e⟩
-          rw [List.map_cons, List.find?_cons, List.find?_cons]
-          by_cases hI : idx = uVal
-          · subst hI
-            simp only [beq_self_eq_true, ↓reduceIte]
-            have hBeqF : (idx == r.uIdx) = false := beq_eq_false_iff_ne.mpr (Ne.symm hEqU)
-            rw [hBeqF]; exact ih
-          · have hBeqF : (idx == uVal) = false := beq_eq_false_iff_ne.mpr hI
-            simp only [hBeqF, Bool.false_eq_true, ↓reduceIte]
-            cases (idx == r.uIdx)
-            · exact ih
-            · rfl
-      refine Bool.or_eq_true_iff.mpr (Or.inr (List.any_eq_true.mpr ⟨r, hrMem, ?_⟩))
-      rw [hMapFind, Bool.and_eq_true, Bool.and_eq_true]
-      exact ⟨⟨hSlot, hFind⟩, hRk⟩
+    · refine Bool.or_eq_true_iff.mpr (Or.inr (List.any_eq_true.mpr ⟨r, hrMem, ?_⟩))
+      rw [find?_map_corruptIK]
+      cases hF : bs1.tr.mst.hyb.base.principals.find? (fun (u, _) => u == r.uIdx) with
+      | none => rw [hF] at hFind; cases hFind
+      | some pu =>
+        have hpuK : pu.1 = r.uIdx :=
+          beq_iff_eq.mp (List.find?_some (p := fun (x : Nat × PrincipalEntry) => x.1 == r.uIdx) hF)
+        rw [hF] at hFind; simp only [Option.map_some, hpuK, beq_eq_false_iff_ne.mpr hEqU,
+          Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true]
+        exact ⟨⟨hSlot, hFind⟩, hRk⟩
 
-/-- Monotonicity of `badAuthM5Dh1StrongLatched` across `corruptIK uVal`. -/
-theorem badAuthM5Dh1StrongLatched_mono_corruptIK {S : Setup} (P : Primitives)
-    (hP : CryptoWellFormedPrimitivesδ P) (maxLen uVal : ℕ) (uEntry : PrincipalEntry)
+private theorem badAuthM5Dh1StrongLatched_mono_corruptIK {S : Setup} (P : Primitives)
+    (hP : CryptoWellFormedPrimitivesδ P) (maxLen uVal : ℕ)
     {tr1 tr2 : AuthM5G4TraceState S}
     (hKS1 : ValidAuthKeyStoresFull S P tr1.mst.hyb.base)
     (hKS2 : ValidAuthKeyStoresFull S P tr2.mst.hyb.base)
-    (hAdvLen : tr1.mst.hyb.base.advKeys.length ≤ maxLen)
-    (hRoLen : tr1.advRoLog.length ≤ maxLen)
-    (hSendLen : tr1.sendRecs.length ≤ S.N_dh)
-    (hRespLen : tr1.respRecs.length ≤ S.N_sess_tot)
+    (hAdvLen : tr1.mst.hyb.base.advKeys.length ≤ maxLen) (hRoLen : tr1.advRoLog.length ≤ maxLen)
+    (hSendLen : tr1.sendRecs.length ≤ S.N_dh) (hRespLen : tr1.respRecs.length ≤ S.N_sess_tot)
     (hSendSenders : ∀ rec ∈ tr1.sendRecs, ∃ uE, (rec.1, uE) ∈ tr1.mst.hyb.base.principals)
-    (hFindU : tr1.mst.hyb.base.principals.find? (fun (u, _) => u == uVal) = some (uVal, uEntry))
     (hSub : AuthBaseTraceSub tr1.mst.hyb.base tr2.mst.hyb.base)
     (hPrinEq : tr2.mst.hyb.base.principals = tr1.mst.hyb.base.principals.map
       (fun (idx, e) => if idx == uVal then (idx, { e with corrupted := true }) else (idx, e)))
     (hAdvKeysEq : tr2.mst.hyb.base.advKeys = tr1.mst.hyb.base.advKeys)
-    (hRoEq : tr2.advRoLog = tr1.advRoLog)
-    (hSendEq : tr2.sendRecs = tr1.sendRecs)
+    (hRoEq : tr2.advRoLog = tr1.advRoLog) (hSendEq : tr2.sendRecs = tr1.sendRecs)
     (hRespEq : tr2.respRecs = tr1.respRecs)
     (hLatchEq : tr2.latchedDh1 = latchDh1M5ForPrincipal S P uVal tr1.mst.hyb.base tr1.advRoLog
       tr1.sendRecs tr1.respRecs tr1.latchedDh1)
     (hBad : badAuthM5Dh1StrongLatched P maxLen tr1 = true) :
     badAuthM5Dh1StrongLatched P maxLen tr2 = true := by
-  unfold badAuthM5Dh1StrongLatched at hBad ⊢
-  rcases List.any_eq_true.mp hBad with ⟨uIdx, huR, hB⟩
-  rcases List.any_eq_true.mp hB with ⟨bIdx, hbR, hAt⟩
-  refine List.any_eq_true.mpr ⟨uIdx, huR, List.any_eq_true.mpr ⟨bIdx, hbR, ?_⟩⟩
-  unfold badAuthM5Dh1StrongLatchedAt at hAt ⊢
-  rcases Bool.or_eq_true_iff.mp hAt with hL | hA
-  · refine Bool.or_eq_true_iff.mpr (Or.inl (List.contains_iff_mem.mpr ?_))
-    rw [hLatchEq, mem_latchDh1M5ForPrincipal_iff]
-    exact Or.inr (List.contains_iff_mem.mp hL)
+  unfold badAuthM5Dh1StrongLatched badAuthM5Dh1StrongLatchedAt at hBad ⊢
+  simp only [List.any_eq_true, Bool.or_eq_true, List.contains_iff_mem] at hBad ⊢
+  rcases hBad with ⟨uIdx, huR, bIdx, hbR, hL | hA⟩
+  · exact ⟨uIdx, huR, bIdx, hbR, Or.inl (by rw [hLatchEq, mem_latchDh1M5ForPrincipal_iff]; exact Or.inr hL)⟩
   · by_cases hEqU : uIdx = uVal
     · subst hEqU
-      refine Bool.or_eq_true_iff.mpr (Or.inl (List.contains_iff_mem.mpr ?_))
+      refine ⟨uIdx, huR, bIdx, hbR, Or.inl ?_⟩
       rw [hLatchEq, mem_latchDh1M5ForPrincipal_iff]
-      exact Or.inl ⟨rfl, List.mem_range.mp hbR,
-        badAuthM5Dh1At_imp_max P maxLen uIdx bIdx tr1.mst.hyb.base tr1.advRoLog tr1.sendRecs
-          tr1.respRecs (badAuthM5Dh1StrongAt_imp_badAuthM5Dh1At P maxLen uIdx bIdx
-            tr1.mst.hyb.base tr1.advRoLog tr1.sendRecs tr1.respRecs hA)⟩
-    · refine Bool.or_eq_true_iff.mpr (Or.inr ?_)
-      have hNotCorr2 : ∀ uE2, tr2.mst.hyb.base.principals.find? (fun (u, _) => u == uIdx) =
-          some (uIdx, uE2) → (!uE2.corrupted) = true := by
-        intro uE2 hFU2
-        have hMapFind : (tr1.mst.hyb.base.principals.map (fun (idx, e) =>
-            if idx == uVal then (idx, { e with corrupted := true }) else (idx, e))).find?
-            (fun (u, _) => u == uIdx) =
-            tr1.mst.hyb.base.principals.find? (fun (u, _) => u == uIdx) := by
-          induction tr1.mst.hyb.base.principals with
-          | nil => rfl
-          | cons hd tl ih =>
-            rcases hd with ⟨idx, e⟩
-            rw [List.map_cons, List.find?_cons, List.find?_cons]
-            by_cases hI : idx = uVal
-            · subst hI; simp only [beq_self_eq_true, ↓reduceIte]
-              rw [beq_eq_false_iff_ne.mpr (Ne.symm hEqU)]; exact ih
-            · simp only [beq_eq_false_iff_ne.mpr hI, Bool.false_eq_true, ↓reduceIte]
-              cases (idx == uIdx) <;> first | exact ih | rfl
-        rw [hPrinEq, hMapFind] at hFU2
-        unfold badAuthM5Dh1StrongAt at hA
-        rw [hFU2] at hA
-        cases hB1 : tr1.mst.hyb.base.spkBundles.find? (fun (k, _) => spkBundleFlatIdxVal S k == bIdx) with
-        | none => rw [hB1] at hA; cases hA
-        | some bp => rw [hB1] at hA; exact (Bool.and_eq_true_iff.mp hA).1
-      exact badAuthM5Dh1StrongAt_mono_of_traceSub P hP maxLen uIdx bIdx hKS1 hKS2 hSub
+      exact Or.inl ⟨rfl, List.mem_range.mp hbR, badAuthM5Dh1At_imp_max P maxLen uIdx bIdx _ _ _ _
+        (badAuthM5Dh1StrongAt_imp_badAuthM5Dh1At P maxLen uIdx bIdx _ _ _ _ hA)⟩
+    · refine ⟨uIdx, huR, bIdx, hbR, Or.inr ?_⟩
+      refine badAuthM5Dh1StrongAt_mono_of_traceSub P hP maxLen uIdx bIdx hKS1 hKS2 hSub
         (by rw [hAdvKeysEq]; exact hAdvLen) (by rw [hRoEq]; exact hRoLen)
         (by rw [hSendEq]; exact hSendLen) (by rw [hRespEq]; exact hRespLen)
-        (by rw [hRoEq]) (by rw [hSendEq]) (by rw [hRespEq]) hSendSenders hNotCorr2 hA
+        (by rw [hRoEq]) (by rw [hSendEq]) (by rw [hRespEq]) hSendSenders (fun uE2 hFU2 => ?_) hA
+      rw [hPrinEq, find?_map_corruptIK] at hFU2
+      cases hU1 : tr1.mst.hyb.base.principals.find? (fun (u, _) => u == uIdx) with
+      | none => rw [hU1] at hFU2; cases hFU2
+      | some pu1 =>
+        have hK1 : pu1.1 = uIdx :=
+          beq_iff_eq.mp (List.find?_some (p := fun (x : Nat × PrincipalEntry) => x.1 == uIdx) hU1)
+        rw [hU1] at hFU2
+        simp only [Option.map_some, hK1, beq_eq_false_iff_ne.mpr hEqU, Bool.false_eq_true, ↓reduceIte] at hFU2
+        injection hFU2 with hP2; injection hP2 with _ hE2; subst hE2
+        unfold badAuthM5Dh1StrongAt at hA; rw [hU1] at hA
+        cases hB1 : tr1.mst.hyb.base.spkBundles.find? (fun (k, _) => spkBundleFlatIdxVal S k == bIdx) with
+        | none => rw [hB1] at hA; cases hA
+        | some _ => rw [hB1] at hA; exact (Bool.and_eq_true_iff.mp hA).1
 
-/-- Monotonicity of `badAuthM5Dh1StrongLatched` across any non-`corruptIK` step (where existing
-    principals keep their `corrupted` bit). -/
-theorem badAuthM5Dh1StrongLatched_mono_nonCorrupt {S : Setup} (P : Primitives)
+private theorem badAuthM5Dh1StrongLatched_mono_nonCorrupt {S : Setup} (P : Primitives)
     (hP : CryptoWellFormedPrimitivesδ P) (maxLen : ℕ)
     {tr1 tr2 : AuthM5G4TraceState S}
     (hKS1 : ValidAuthKeyStoresFull S P tr1.mst.hyb.base)
     (hKS2 : ValidAuthKeyStoresFull S P tr2.mst.hyb.base)
     (hSub : AuthBaseTraceSub tr1.mst.hyb.base tr2.mst.hyb.base)
-    (hAdvLen2 : tr2.mst.hyb.base.advKeys.length ≤ maxLen)
-    (hRoLen2 : tr2.advRoLog.length ≤ maxLen)
-    (hSendLen2 : tr2.sendRecs.length ≤ S.N_dh)
-    (hRespLen2 : tr2.respRecs.length ≤ S.N_sess_tot)
-    (hRoSub : tr1.advRoLog.Sublist tr2.advRoLog)
-    (hSendSub : tr1.sendRecs.Sublist tr2.sendRecs)
+    (hAdvLen2 : tr2.mst.hyb.base.advKeys.length ≤ maxLen) (hRoLen2 : tr2.advRoLog.length ≤ maxLen)
+    (hSendLen2 : tr2.sendRecs.length ≤ S.N_dh) (hRespLen2 : tr2.respRecs.length ≤ S.N_sess_tot)
+    (hRoSub : tr1.advRoLog.Sublist tr2.advRoLog) (hSendSub : tr1.sendRecs.Sublist tr2.sendRecs)
     (hRespSub : tr1.respRecs.Sublist tr2.respRecs)
     (hLatchSub : tr1.latchedDh1.Sublist tr2.latchedDh1)
     (hSendSenders : ∀ rec ∈ tr1.sendRecs, ∃ uE, (rec.1, uE) ∈ tr1.mst.hyb.base.principals)
     (hPrinSub : tr1.mst.hyb.base.principals.Sublist tr2.mst.hyb.base.principals)
     (hBad : badAuthM5Dh1StrongLatched P maxLen tr1 = true) :
     badAuthM5Dh1StrongLatched P maxLen tr2 = true := by
-  unfold badAuthM5Dh1StrongLatched at hBad ⊢
-  rcases List.any_eq_true.mp hBad with ⟨uIdx, huR, hB⟩
-  rcases List.any_eq_true.mp hB with ⟨bIdx, hbR, hAt⟩
-  refine List.any_eq_true.mpr ⟨uIdx, huR, List.any_eq_true.mpr ⟨bIdx, hbR, ?_⟩⟩
-  unfold badAuthM5Dh1StrongLatchedAt at hAt ⊢
-  rcases Bool.or_eq_true_iff.mp hAt with hL | hA
-  · exact Bool.or_eq_true_iff.mpr (Or.inl (List.contains_iff_mem.mpr
-      (hLatchSub.subset (List.contains_iff_mem.mp hL))))
-  · refine Bool.or_eq_true_iff.mpr (Or.inr ?_)
-    have hNotCorr2 : ∀ uE2, tr2.mst.hyb.base.principals.find? (fun (u, _) => u == uIdx) =
-        some (uIdx, uE2) → (!uE2.corrupted) = true := by
-      intro uE2 hFU2
-      unfold badAuthM5Dh1StrongAt at hA
-      cases hU1 : tr1.mst.hyb.base.principals.find? (fun (u, _) => u == uIdx) with
-      | none => rw [hU1] at hA; cases hA
-      | some up1 =>
-        rw [hU1] at hA
-        cases hB1 : tr1.mst.hyb.base.spkBundles.find? (fun (k, _) => spkBundleFlatIdxVal S k == bIdx) with
-        | none => rw [hB1] at hA; cases hA
-        | some bp =>
-          rw [hB1] at hA
-          rcases up1 with ⟨u1, uE1⟩
-          have hu1Mem := List.mem_of_find?_eq_some hU1
-          have hu1Key : u1 = uIdx :=
-            beq_iff_eq.mp (List.find?_some (p := fun (x : Nat × PrincipalEntry) => x.1 == uIdx) hU1)
-          subst hu1Key
-          have hF2' := find_principals_eq_some_of_mem hKS2.1.1 (hPrinSub.subset hu1Mem)
-          rw [hF2'] at hFU2; injection hFU2 with hP; injection hP with _ hEq; subst hEq
-          exact (Bool.and_eq_true_iff.mp hA).1
-    exact badAuthM5Dh1StrongAt_mono_of_traceSub P hP maxLen uIdx bIdx hKS1 hKS2 hSub
-      hAdvLen2 hRoLen2 hSendLen2 hRespLen2 hRoSub hSendSub hRespSub hSendSenders hNotCorr2 hA
+  unfold badAuthM5Dh1StrongLatched badAuthM5Dh1StrongLatchedAt at hBad ⊢
+  simp only [List.any_eq_true, Bool.or_eq_true, List.contains_iff_mem] at hBad ⊢
+  rcases hBad with ⟨uIdx, huR, bIdx, hbR, hL | hA⟩
+  · exact ⟨uIdx, huR, bIdx, hbR, Or.inl (hLatchSub.subset hL)⟩
+  · refine ⟨uIdx, huR, bIdx, hbR, Or.inr ?_⟩
+    refine badAuthM5Dh1StrongAt_mono_of_traceSub P hP maxLen uIdx bIdx hKS1 hKS2 hSub
+      hAdvLen2 hRoLen2 hSendLen2 hRespLen2 hRoSub hSendSub hRespSub hSendSenders (fun uE2 hFU2 => ?_) hA
+    unfold badAuthM5Dh1StrongAt at hA
+    cases hU1 : tr1.mst.hyb.base.principals.find? (fun (u, _) => u == uIdx) with
+    | none => rw [hU1] at hA; cases hA
+    | some up1 =>
+      rw [hU1] at hA
+      cases hB1 : tr1.mst.hyb.base.spkBundles.find? (fun (k, _) => spkBundleFlatIdxVal S k == bIdx) with
+      | none => rw [hB1] at hA; cases hA
+      | some _ =>
+        rw [hB1] at hA; rcases up1 with ⟨u1, uE1⟩
+        have hu1Key : u1 = uIdx :=
+          beq_iff_eq.mp (List.find?_some (p := fun (x : Nat × PrincipalEntry) => x.1 == uIdx) hU1)
+        subst hu1Key
+        have hF2' := find_principals_eq_some_of_mem hKS2.1.1 (hPrinSub.subset (List.mem_of_find?_eq_some hU1))
+        rw [hF2'] at hFU2; injection hFU2 with hP2; injection hP2 with _ hEq; subst hEq
+        exact (Bool.and_eq_true_iff.mp hA).1
 
-/-! ### Step preservation helpers for `send`, `recv`, and simple queries -/
+/-! ### Shared step-preservation packaging helpers -/
 
-private theorem authM5B2SendStep_preserves_inv {S : Setup} (b : QueryBudget) (P : Primitives)
-    (hP : CryptoWellFormedPrimitivesδ P) (sid : SessionId S) (u : Fin S.N_id)
-    (bundle : PreKeyBundleInput) (m0 m1 : Bytes)
-    (remT remRR remS remR : ℕ) (bs : AuthM5B2TraceState S)
-    (hInv : AuthM5B2RunInv S b P remT remRR (remS + 1) remR bs)
-    (hSendSid : (∃ i, sid = .sendOPK u i) ∨ (∃ i, sid = .sendNoOPK u i))
-    {x : AuthResponse × AuthM5B2TraceState S}
-    (hx : x ∈ support (authM5B2SendStep S P sid u bundle m0 m1 bs)) :
-    AuthM5B2RunInv S b P remT remRR remS remR x.2 ∧
-    AuthHybridTraceSub bs.tr.mst.hyb x.2.tr.mst.hyb ∧
-    bs.tr.mst.hyb.base.principals = x.2.tr.mst.hyb.base.principals ∧
-    bs.tr.advRoLog = x.2.tr.advRoLog ∧
-    bs.tr.sendRecs.Sublist x.2.tr.sendRecs ∧
-    bs.tr.respRecs = x.2.tr.respRecs ∧
-    bs.tr.latchedDh1 = x.2.tr.latchedDh1 ∧
-    bs.recvCount = x.2.recvCount ∧
-    bs.nonB2RootKeys.Sublist x.2.nonB2RootKeys ∧
-    bs.b2SrcRecs = x.2.b2SrcRecs ∧
-    bs.b2SrcHitLatched = x.2.b2SrcHitLatched := by
-  have hRefl : AuthM5B2RunInv S b P remT remRR remS remR bs ∧
-      AuthHybridTraceSub bs.tr.mst.hyb bs.tr.mst.hyb ∧
-      bs.tr.mst.hyb.base.principals = bs.tr.mst.hyb.base.principals ∧
-      bs.tr.advRoLog = bs.tr.advRoLog ∧
-      bs.tr.sendRecs.Sublist bs.tr.sendRecs ∧
-      bs.tr.respRecs = bs.tr.respRecs ∧
-      bs.tr.latchedDh1 = bs.tr.latchedDh1 ∧
-      bs.recvCount = bs.recvCount ∧
-      bs.nonB2RootKeys.Sublist bs.nonB2RootKeys ∧
-      bs.b2SrcRecs = bs.b2SrcRecs ∧
-      bs.b2SrcHitLatched = bs.b2SrcHitLatched :=
-    ⟨{ hInv with
-        sendRecsLen := by have := hInv.sendRecsLen; omega
-        nonB2Len := by have := hInv.nonB2Len; omega },
-     AuthHybridTraceSub.refl _, rfl, rfl, List.Sublist.refl _, rfl, rfl, rfl, List.Sublist.refl _,
-     rfl, rfl⟩
-  unfold authM5B2SendStep at hx; dsimp only at hx
-  by_cases h1 : (m0.length != m1.length) = true
-  · simp only [h1, ↓reduceIte, mem_support_pure_iff] at hx; rw [hx]; exact hRefl
-  simp only [h1, Bool.false_eq_true, ↓reduceIte] at hx
-  by_cases h2 : bs.tr.mst.hyb.base.usedSendSessions.contains sid = true
-  · simp only [h2, ↓reduceIte, mem_support_pure_iff] at hx; rw [hx]; exact hRefl
-  simp only [h2, Bool.false_eq_true, ↓reduceIte] at hx
-  cases hFU : bs.tr.mst.hyb.base.principals.find? (fun (idx, _) => idx == u.val) with
-  | none => rw [hFU] at hx; rw [mem_support_pure_iff] at hx; rw [hx]; exact hRefl
-  | some pu =>
-    rw [hFU] at hx; dsimp only at hx
-    rcases pu with ⟨uIdx0, uEntry⟩
-    have huMem0 := List.mem_of_find?_eq_some hFU
-    have huKey0 : uIdx0 = u.val :=
-      beq_iff_eq.mp (List.find?_some (p := fun (x : Nat × PrincipalEntry) => x.1 == u.val) hFU)
-    subst huKey0
-    have hBody : ∀ (isFreshPeer : Bool)
-        (hFreshDef : isFreshPeer = match findHonestPrincipal P bs.tr.mst.hyb.base.principals bundle.ikB with
-          | some (_, pE) => !pE.corrupted | none => false),
-        x ∈ support ((do
-          if !isFreshPeer && m0 != m1 then return (.noneResp, bs)
-          let msgPlain := if isFreshPeer then (if bs.tr.mst.hyb.base.secb then m1 else m0) else m0
-          if !koskBundleOk P bs.tr.mst.hyb.base.principals bs.tr.mst.hyb.base.spkBundles
-              bs.tr.mst.hyb.base.opkEntries bs.tr.mst.hyb.base.advKeys bundle then
-            return (.noneResp, bs)
-          let ekASk ← sampleScalar32
-          let kemCoins ← sampleCoins32
-          let ephASk ← sampleScalar32
-          let spqrCoins ← sampleCoins32
-          let sigPkB := resolveSigPk P bs.tr.mst.hyb.base.principals bundle.ikB
-          if !(P.sigVerify sigPkB (encodeEC bundle.spkB) bundle.spkSig &&
-               P.sigVerify sigPkB (encodeKEM bundle.pqspkB) bundle.pqspkSig) then
-            return (.noneResp, bs)
-          let some (ss, kemCt) := P.kemEncaps bundle.pqspkB kemCoins | return (.noneResp, bs)
-          let ekAPk := P.x25519Base ekASk
-          let (spkHon, opkHon, pqspkHon) := checkBundleProvenanceExact P bs.tr.mst.hyb.base.principals
-            bs.tr.mst.hyb.base.spkBundles bs.tr.mst.hyb.base.opkEntries bundle
-          let spkHonIdeal := checkBundleSpkHonIdeal P bs.tr.mst.hyb.base.principals
-            bs.tr.mst.hyb.base.spkBundles bundle
-          let isIdealSend : Bool :=
-            isFreshPeer || ((findHonestPrincipal P bs.tr.mst.hyb.base.principals bundle.ikB).isSome &&
-              spkHonIdeal && pqspkHon)
-          let sendRecs' := if isIdealSend then bs.tr.sendRecs else (u.val, bundle.spkB) :: bs.tr.sendRecs
-          let dh1 := P.x25519 uEntry.secIKA0 bundle.spkB
-          let dh2 := P.x25519 ekASk bundle.ikB
-          let dh3 := P.x25519 ekASk bundle.spkB
-          let dh4? := bundle.opkB?.map (fun (_, opkPk) => P.x25519 ekASk opkPk)
-          let secrets := buildSecrets dh1 dh2 dh3 dh4? ss
-          let (drKey, roCache') ←
-            if isIdealSend then do let dk ← sampleDRKey96; pure (dk, bs.tr.mst.hyb.base.roCache)
-            else evalHkdfOrRo true P bs.tr.mst.hyb.base.roCache secrets
-          let ephAPk := P.x25519Base ephASk
-          let dhRatchet := P.x25519 ephASk bundle.spkB
-          let ((rk1, ck1_0), rootRoCache') ←
-            if isIdealSend then do
-              let r ← sampleBytes32; let c ← sampleBytes32; pure ((r, c), bs.tr.mst.hyb.base.rootRoCache)
-            else evalRootKdfOrRo true P bs.tr.mst.hyb.base.rootRoCache drKey.rootKey dhRatchet
-          let nonB2' := if isIdealSend then bs.nonB2RootKeys else drKey.rootKey :: bs.nonB2RootKeys
-          let mstPersisted : AuthM5State S :=
-            { bs.tr.mst with hyb := { bs.tr.mst.hyb with base :=
-                { bs.tr.mst.hyb.base with roCache := roCache', rootRoCache := rootRoCache' } } }
-          let (mkSeed, ck1_1) ←
-            if isIdealSend then do let ms ← sampleBytes32; let cn ← sampleBytes32; pure (ms, cn)
-            else pure (P.chainKdfSeed ck1_0, P.chainKdfNext ck1_0)
-          let some (_pqrStA, spqrSalt?, pqRatchetMsg) := P.spqrInitSend drKey.pqrKey spqrCoins
-            | return (.noneResp, { bs with tr := { bs.tr with mst := mstPersisted, sendRecs := sendRecs' },
-                                           nonB2RootKeys := nonB2' })
-          let deriveMessageKeys ←
-            if isIdealSend then sampleMessageKeys80 else pure (P.deriveMsgKeys mkSeed spqrSalt?)
-          let ad := firstMsgAD uEntry.ikAPk bundle.ikB ephAPk pqRatchetMsg
-          let aeadCt := P.aeadEnc deriveMessageKeys ad msgPlain
-          let (resp, mst') := finishAuthM5Send P sid uEntry
-            (findHonestPrincipal P bs.tr.mst.hyb.base.principals bundle.ikB)
-            isFreshPeer isIdealSend bundle m0 m1 ekASk ekAPk ss kemCt ephASk ephAPk
-            spkHon opkHon pqspkHon drKey rk1 ck1_0 mkSeed ck1_1 spqrSalt? pqRatchetMsg
-            deriveMessageKeys ad aeadCt msgPlain roCache' rootRoCache' bs.tr.mst
-          return (resp, { bs with tr := { bs.tr with mst := mst', sendRecs := sendRecs' },
-                                  nonB2RootKeys := nonB2' })) : ProbComp (AuthResponse × AuthM5B2TraceState S)) →
-        AuthM5B2RunInv S b P remT remRR remS remR x.2 ∧
-        AuthHybridTraceSub bs.tr.mst.hyb x.2.tr.mst.hyb ∧
-        bs.tr.mst.hyb.base.principals = x.2.tr.mst.hyb.base.principals ∧
-        bs.tr.advRoLog = x.2.tr.advRoLog ∧
-        bs.tr.sendRecs.Sublist x.2.tr.sendRecs ∧
-        bs.tr.respRecs = x.2.tr.respRecs ∧
-        bs.tr.latchedDh1 = x.2.tr.latchedDh1 ∧
-        bs.recvCount = x.2.recvCount ∧
-        bs.nonB2RootKeys.Sublist x.2.nonB2RootKeys ∧
-        bs.b2SrcRecs = x.2.b2SrcRecs ∧
-        bs.b2SrcHitLatched = x.2.b2SrcHitLatched := by
-      intro isFreshPeer hFreshDef hB
-      by_cases h3 : (!isFreshPeer && m0 != m1) = true
-      · simp only [h3, ↓reduceIte, mem_support_pure_iff] at hB; rw [hB]; exact hRefl
-      simp only [h3, Bool.false_eq_true, ↓reduceIte] at hB
-      by_cases h4 : (!koskBundleOk P bs.tr.mst.hyb.base.principals bs.tr.mst.hyb.base.spkBundles
-          bs.tr.mst.hyb.base.opkEntries bs.tr.mst.hyb.base.advKeys bundle) = true
-      · simp only [h4, ↓reduceIte, mem_support_pure_iff] at hB; rw [hB]; exact hRefl
-      simp only [h4, Bool.false_eq_true, ↓reduceIte] at hB
-      have hKosk : koskBundleOk P bs.tr.mst.hyb.base.principals bs.tr.mst.hyb.base.spkBundles
-          bs.tr.mst.hyb.base.opkEntries bs.tr.mst.hyb.base.advKeys bundle = true := by
-        cases hK : koskBundleOk P bs.tr.mst.hyb.base.principals bs.tr.mst.hyb.base.spkBundles
-            bs.tr.mst.hyb.base.opkEntries bs.tr.mst.hyb.base.advKeys bundle
-        · exfalso; exact h4 (by rw [hK]; rfl)
-        · rfl
-      rw [MonadAttach.mem_support_bind] at hB; rcases hB with ⟨ekASk, hek, hB⟩
-      rw [MonadAttach.mem_support_bind] at hB; rcases hB with ⟨kemCoins, hkc, hB⟩
-      rw [MonadAttach.mem_support_bind] at hB; rcases hB with ⟨ephASk, heph, hB⟩
-      rw [MonadAttach.mem_support_bind] at hB; rcases hB with ⟨spqrCoins, hspqr, hRest⟩
-      have hek32 := length_of_mem_support_sampleScalar32 hek
-      have heph32 := length_of_mem_support_sampleScalar32 heph
-      by_cases h5 : (!(P.sigVerify (resolveSigPk P bs.tr.mst.hyb.base.principals bundle.ikB)
-          (encodeEC bundle.spkB) bundle.spkSig &&
-        P.sigVerify (resolveSigPk P bs.tr.mst.hyb.base.principals bundle.ikB)
-          (encodeKEM bundle.pqspkB) bundle.pqspkSig)) = true
-      · simp only [h5, ↓reduceIte, mem_support_pure_iff] at hRest; rw [hRest]; exact hRefl
-      simp only [h5, Bool.false_eq_true, ↓reduceIte] at hRest
-      cases hEnc : P.kemEncaps bundle.pqspkB kemCoins with
-      | none => rw [hEnc] at hRest; rw [mem_support_pure_iff] at hRest; rw [hRest]; exact hRefl
-      | some sc =>
-        rcases sc with ⟨ss, kemCt⟩
-        rw [hEnc] at hRest; dsimp only at hRest
-        set isIdealSend : Bool :=
-          isFreshPeer || ((findHonestPrincipal P bs.tr.mst.hyb.base.principals bundle.ikB).isSome &&
-            checkBundleSpkHonIdeal P bs.tr.mst.hyb.base.principals bs.tr.mst.hyb.base.spkBundles bundle &&
-            (checkBundleProvenanceExact P bs.tr.mst.hyb.base.principals bs.tr.mst.hyb.base.spkBundles
-              bs.tr.mst.hyb.base.opkEntries bundle).2.2)
-        have hSpqrSome : ∀ pqrKey, ∃ pqrStA spqrSalt? pqMsg,
-            P.spqrInitSend pqrKey spqrCoins = some (pqrStA, spqrSalt?, pqMsg) := by
-          intro pqrKey
-          have hS := hP.toWellFormedPrimitivesδ.spqrInitSend_some pqrKey spqrCoins
-          cases hP0 : P.spqrInitSend pqrKey spqrCoins with
-          | none => rw [hP0] at hS; cases hS
-          | some triple => rcases triple with ⟨a, b0, c⟩; exact ⟨a, b0, c, rfl⟩
-        set secrets := buildSecrets (P.x25519 uEntry.secIKA0 bundle.spkB)
-          (P.x25519 ekASk bundle.ikB) (P.x25519 ekASk bundle.spkB)
-          (bundle.opkB?.map (fun (_, opkPk) => P.x25519 ekASk opkPk)) ss
-        set msgPlain := if isFreshPeer then (if bs.tr.mst.hyb.base.secb then m1 else m0) else m0
-        have hExtract : ∃ drKey roCache' rk1 ck1_0 rootRoCache' mkSeed ck1_1 pqrStA spqrSalt? pqRatchetMsg mk,
-            (if isIdealSend = true then roCache' = bs.tr.mst.hyb.base.roCache
-             else (drKey, roCache') ∈ support (evalHkdfOrRo true P bs.tr.mst.hyb.base.roCache secrets)) ∧
-            P.spqrInitSend drKey.pqrKey spqrCoins = some (pqrStA, spqrSalt?, pqRatchetMsg) ∧
-            x = (let ad := firstMsgAD uEntry.ikAPk bundle.ikB (P.x25519Base ephASk) pqRatchetMsg
-                 let aeadCt := P.aeadEnc mk ad msgPlain
-                 let (resp, mst') := finishAuthM5Send P sid uEntry
-                   (findHonestPrincipal P bs.tr.mst.hyb.base.principals bundle.ikB)
-                   isFreshPeer isIdealSend bundle m0 m1 ekASk (P.x25519Base ekASk) ss kemCt
-                   ephASk (P.x25519Base ephASk)
-                   (checkBundleProvenanceExact P bs.tr.mst.hyb.base.principals bs.tr.mst.hyb.base.spkBundles
-                     bs.tr.mst.hyb.base.opkEntries bundle).1
-                   (checkBundleProvenanceExact P bs.tr.mst.hyb.base.principals bs.tr.mst.hyb.base.spkBundles
-                     bs.tr.mst.hyb.base.opkEntries bundle).2.1
-                   (checkBundleProvenanceExact P bs.tr.mst.hyb.base.principals bs.tr.mst.hyb.base.spkBundles
-                     bs.tr.mst.hyb.base.opkEntries bundle).2.2
-                   drKey rk1 ck1_0 mkSeed ck1_1 spqrSalt? pqRatchetMsg mk ad aeadCt msgPlain
-                   roCache' rootRoCache' bs.tr.mst
-                 (resp, { bs with
-                   tr := { bs.tr with
-                     mst := mst',
-                     sendRecs := if isIdealSend then bs.tr.sendRecs else (u.val, bundle.spkB) :: bs.tr.sendRecs },
-                   nonB2RootKeys := if isIdealSend then bs.nonB2RootKeys else drKey.rootKey :: bs.nonB2RootKeys })) := by
-          by_cases hId : isIdealSend = true
-          · simp only [hId, ↓reduceIte] at hRest ⊢
-            rw [MonadAttach.mem_support_bind] at hRest; rcases hRest with ⟨drKey, _, hRest⟩
-            rw [pure_bind, MonadAttach.mem_support_bind] at hRest; rcases hRest with ⟨rk1, _, hRest⟩
-            rw [MonadAttach.mem_support_bind] at hRest; rcases hRest with ⟨ck1_0, _, hRest⟩
-            rw [pure_bind, MonadAttach.mem_support_bind] at hRest; rcases hRest with ⟨mkSeed, _, hRest⟩
-            rw [MonadAttach.mem_support_bind] at hRest; rcases hRest with ⟨ck1_1, _, hRest⟩
-            rw [pure_bind] at hRest
-            rcases hSpqrSome drKey.pqrKey with ⟨pqrStA, spqrSalt?, pqRatchetMsg, hSpqrEq⟩
-            rw [hSpqrEq] at hRest; dsimp only at hRest
-            rw [MonadAttach.mem_support_bind] at hRest; rcases hRest with ⟨mk, _, hPure⟩
-            rw [mem_support_pure_iff] at hPure
-            exact ⟨drKey, bs.tr.mst.hyb.base.roCache, rk1, ck1_0, bs.tr.mst.hyb.base.rootRoCache,
-              mkSeed, ck1_1, pqrStA, spqrSalt?, pqRatchetMsg, mk, rfl, hSpqrEq, hPure⟩
-          · have hIdF : isIdealSend = false := Bool.eq_false_iff.mpr hId
-            simp only [hIdF, Bool.false_eq_true, ↓reduceIte] at hRest ⊢
-            rw [MonadAttach.mem_support_bind] at hRest; rcases hRest with ⟨⟨drKey, roCache'⟩, hDrSup, hRest⟩
-            rw [MonadAttach.mem_support_bind] at hRest; rcases hRest with ⟨⟨⟨rk1, ck1_0⟩, rootRoCache'⟩, _, hRest⟩
-            rw [pure_bind] at hRest
-            rcases hSpqrSome drKey.pqrKey with ⟨pqrStA, spqrSalt?, pqRatchetMsg, hSpqrEq⟩
-            rw [hSpqrEq] at hRest; dsimp only at hRest
-            rw [pure_bind, mem_support_pure_iff] at hRest
-            exact ⟨drKey, roCache', rk1, ck1_0, rootRoCache', P.chainKdfSeed ck1_0, P.chainKdfNext ck1_0,
-              pqrStA, spqrSalt?, pqRatchetMsg, P.deriveMsgKeys (P.chainKdfSeed ck1_0) spqrSalt?,
-              hDrSup, hSpqrEq, hRest⟩
-        rcases hExtract with ⟨drKey, roCache', rk1, ck1_0, rootRoCache', mkSeed, ck1_1,
-          pqrStA, spqrSalt?, pqRatchetMsg, mk, hDrInfo, hSpqrEq, hXEq⟩
-        subst hXEq
-        -- Compute the exact fields of `finishAuthM5Send`
-        set ad := firstMsgAD uEntry.ikAPk bundle.ikB (P.x25519Base ephASk) pqRatchetMsg
-        set aeadCt := P.aeadEnc mk ad msgPlain
-        set sessEntry : AuthInitiatorEntry S := {
-          sid := sid, peerIkPk := bundle.ikB, peerSpkPk := bundle.spkB,
-          peerOpkPk? := bundle.opkB?.map Prod.snd, peerPqspkPk := bundle.pqspkB,
-          spkHonest := (checkBundleProvenanceExact P bs.tr.mst.hyb.base.principals
-            bs.tr.mst.hyb.base.spkBundles bs.tr.mst.hyb.base.opkEntries bundle).1,
-          opkHonest := (checkBundleProvenanceExact P bs.tr.mst.hyb.base.principals
-            bs.tr.mst.hyb.base.spkBundles bs.tr.mst.hyb.base.opkEntries bundle).2.1,
-          pqspkHonest := (checkBundleProvenanceExact P bs.tr.mst.hyb.base.principals
-            bs.tr.mst.hyb.base.spkBundles bs.tr.mst.hyb.base.opkEntries bundle).2.2,
-          ekASk := ekASk, ephASk := ephASk, fresh := isFreshPeer,
-          challenged := isFreshPeer && (m0 != m1) }
-        set initRec : _root_.SignalPqxdh.Security.InitKemRecord S := {
-          sid := sid, pqspkPk := bundle.pqspkB, kemCt := kemCt, kemSs := ss }
-        set s_ideal : IdealAuthSession S := {
-          sid := sid, ikAPk := uEntry.ikAPk, peerIkPk := bundle.ikB, peerSpkPk := bundle.spkB,
-          peerOpkPk? := bundle.opkB?.map Prod.snd, ekAPk := P.x25519Base ekASk,
-          peerPqspkPk := bundle.pqspkB, kemCt := kemCt, ephAPk := P.x25519Base ephASk,
-          spqrSalt? := spqrSalt?, pqRatchetMsg := pqRatchetMsg, ad := ad, aeadCt := aeadCt,
-          msgPlain := msgPlain, drKey := drKey, rk1 := rk1, ck1_0 := ck1_0, mkSeed := mkSeed,
-          ck1_1 := ck1_1, deriveMessageKeys := mk }
-        have hFinBase :
-            let fin := finishAuthM5Send P sid uEntry
-              (findHonestPrincipal P bs.tr.mst.hyb.base.principals bundle.ikB)
-              isFreshPeer isIdealSend bundle m0 m1 ekASk (P.x25519Base ekASk) ss kemCt
-              ephASk (P.x25519Base ephASk) sessEntry.spkHonest sessEntry.opkHonest
-              sessEntry.pqspkHonest drKey rk1 ck1_0 mkSeed ck1_1 spqrSalt? pqRatchetMsg
-              mk ad aeadCt msgPlain roCache' rootRoCache' bs.tr.mst
-            fin.2.hyb.base.principals = bs.tr.mst.hyb.base.principals ∧
-            fin.2.hyb.base.spkBundles = bs.tr.mst.hyb.base.spkBundles ∧
-            fin.2.hyb.base.opkEntries = bs.tr.mst.hyb.base.opkEntries ∧
-            fin.2.hyb.base.advKeys = bs.tr.mst.hyb.base.advKeys ∧
-            fin.2.hyb.base.sessions = sessEntry :: bs.tr.mst.hyb.base.sessions ∧
-            fin.2.hyb.base.usedSendSessions = sid :: bs.tr.mst.hyb.base.usedSendSessions ∧
-            fin.2.hyb.base.roCache = roCache' ∧
-            fin.2.hyb.initKemRecs = initRec :: bs.tr.mst.hyb.initKemRecs ∧
-            fin.2.hyb.recvKemRecs = bs.tr.mst.hyb.recvKemRecs ∧
-            fin.2.hyb.idealSessions =
-              (if isIdealSend then s_ideal :: bs.tr.mst.hyb.idealSessions
-               else bs.tr.mst.hyb.idealSessions) := by
-          unfold finishAuthM5Send
-          cases findHonestPrincipal P bs.tr.mst.hyb.base.principals bundle.ikB <;>
-            cases hOpk : bundle.opkB? <;>
-            simp only [hOpk, s_ideal, sessEntry, initRec] <;>
-            exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-        rcases hFinBase with ⟨hPrinEq, hSpkEq, hOpkEq, hAdvEq, hSessEq, hUsedEq, hRoEq,
-          hInitEq, hRecvEq, hIdealEq⟩
-        set bs' : AuthM5B2TraceState S :=
-          { bs with
-            tr := { bs.tr with
-              mst := (finishAuthM5Send P sid uEntry
-                (findHonestPrincipal P bs.tr.mst.hyb.base.principals bundle.ikB)
-                isFreshPeer isIdealSend bundle m0 m1 ekASk (P.x25519Base ekASk) ss kemCt
-                ephASk (P.x25519Base ephASk) sessEntry.spkHonest sessEntry.opkHonest
-                sessEntry.pqspkHonest drKey rk1 ck1_0 mkSeed ck1_1 spqrSalt? pqRatchetMsg
-                mk ad aeadCt msgPlain roCache' rootRoCache' bs.tr.mst).2,
-              sendRecs := if isIdealSend then bs.tr.sendRecs else (u.val, bundle.spkB) :: bs.tr.sendRecs },
-            nonB2RootKeys := if isIdealSend then bs.nonB2RootKeys else drKey.rootKey :: bs.nonB2RootKeys }
-        have hSubHyb : AuthHybridTraceSub bs.tr.mst.hyb bs'.tr.mst.hyb :=
-          ⟨⟨by rw [hPrinEq], by rw [hSpkEq], by rw [hOpkEq],
-            by rw [hAdvEq], by rw [hSessEq]; exact List.sublist_cons_self _ _⟩,
-           by rw [hInitEq]; exact List.sublist_cons_self _ _,
-           by rw [hRecvEq],
-           by rw [hIdealEq]; split_ifs; exact List.sublist_cons_self _ _; exact List.Sublist.refl _⟩
-        have hSendSub : bs.tr.sendRecs.Sublist bs'.tr.sendRecs := by
-          dsimp [bs']; split_ifs; exact List.Sublist.refl _; exact List.sublist_cons_self _ _
-        have hNonB2Sub : bs.nonB2RootKeys.Sublist bs'.nonB2RootKeys := by
-          dsimp [bs']; split_ifs; exact List.Sublist.refl _; exact List.sublist_cons_self _ _
-        have hSidNotMem : sid ∉ bs.tr.mst.hyb.base.usedSendSessions :=
-          fun hM => h2 (List.contains_iff_mem.mpr hM)
-        have hValidPeer := koskBundleOk_imp_validPeerKeys P bs.tr.mst.hyb.base hInv.validKS.1
-          bundle hKosk
-        have hIsSendSid : IsSendSessionId S sid := by
-          rcases hSendSid with ⟨i, rfl⟩ | ⟨i, rfl⟩ <;> trivial
-        have hValidKS' : ValidAuthKeyStoresFull S P bs'.tr.mst.hyb.base := by
-          rcases hInv.validKS with ⟨hKS, hVSI, hUsed⟩
-          have hSessNew : ValidAuthKeyStores S P bs'.tr.mst.hyb.base := by
-            refine ⟨by rw [hPrinEq]; exact hKS.1, by rw [hSpkEq]; exact hKS.2.1,
-              by rw [hOpkEq]; exact hKS.2.2.1, by rw [hPrinEq]; exact hKS.2.2.2.1,
-              by rw [hSpkEq, hPrinEq]; exact hKS.2.2.2.2.1,
-              by rw [hOpkEq]; exact hKS.2.2.2.2.2.1,
-              by rw [hAdvEq]; exact hKS.2.2.2.2.2.2⟩
-          have hVSI' : ValidSessionIds S ((sessPksAuth S P bs'.tr.mst.hyb.base).map Prod.fst) := by
-            unfold sessPksAuth; rw [hSessEq, List.map_cons, List.map_cons]; dsimp only
-            refine (validSessionIds_cons S sid ((sessPksAuth S P bs.tr.mst.hyb.base).map Prod.fst)
-              hIsSendSid hVSI ?_).1
-            rw [← hUsed]
-            cases hA : bs.tr.mst.hyb.base.usedSendSessions.any (fun s => s == sid)
-            · rfl
-            · exfalso
-              rcases List.any_eq_true.mp hA with ⟨s0, hs0, hEq⟩
-              exact hSidNotMem (beq_iff_eq.mp hEq ▸ hs0)
-          have hUsed' : bs'.tr.mst.hyb.base.usedSendSessions =
-              (sessPksAuth S P bs'.tr.mst.hyb.base).map Prod.fst := by
-            unfold sessPksAuth; rw [hUsedEq, hSessEq, List.map_cons, List.map_cons]; dsimp only
-            rw [hUsed]; rfl
-          exact ⟨hSessNew, hVSI', hUsed'⟩
-        have hViNew : ValidIdealAuthSession S P bs'.tr.mst.hyb s_ideal sessEntry u.val uEntry
-            kemCoins ss initRec := by
-          have hSenderIdx : sessionSenderIdx sid = u.val := by
-            rcases hSendSid with ⟨i, rfl⟩ | ⟨i, rfl⟩ <;> rfl
-          refine ⟨by rw [hSessEq]; exact List.mem_cons_self .., rfl, hek32, rfl, rfl, rfl, rfl,
-            rfl, by rw [hPrinEq]; exact huMem0, hSenderIdx, rfl, hEnc,
-            by rw [hInitEq]; exact List.mem_cons_self .., rfl, rfl, rfl,
-            hValidPeer.1, hValidPeer.2.1, hValidPeer.2.2⟩
-        have hSpkRegNew : (isGameSpk P bs'.tr.mst.hyb.base.spkBundles sessEntry.peerSpkPk ||
-            isAdvRegistered P bs'.tr.mst.hyb.base.advKeys sessEntry.peerSpkPk) = true := by
-          rw [hSpkEq, hAdvEq]; dsimp only [sessEntry]
-          unfold koskBundleOk at hKosk
-          exact (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp hKosk).1).2
-        have hValidIdeal' : ValidAllIdealAuthSessions S P bs'.tr.mst.hyb := by
-          intro s0 hs0
-          have hOld : s0 ∈ bs.tr.mst.hyb.idealSessions →
-              ∃ se u0 uE0 kc ss0 iR,
-                ValidIdealAuthSession S P bs'.tr.mst.hyb s0 se u0 uE0 kc ss0 iR ∧
-                (isGameSpk P bs'.tr.mst.hyb.base.spkBundles se.peerSpkPk ||
-                 isAdvRegistered P bs'.tr.mst.hyb.base.advKeys se.peerSpkPk) = true := by
-            intro hM
-            rcases hInv.validIdeal s0 hM with ⟨se, u0, uE0, kc, ss0, iR, hVi0, hSpk0⟩
-            rcases validIdealAuthSession_of_traceSub P hSubHyb hVi0 with ⟨uE1, _, _, hVi1⟩
-            exact ⟨se, u0, uE1, kc, ss0, iR, hVi1,
-              isGameSpk_or_isAdvRegistered_mono_of_traceSub P hSubHyb.base_sub _ hSpk0⟩
-          rw [hIdealEq] at hs0
-          by_cases hId : isIdealSend = true
-          · simp only [hId, ↓reduceIte] at hs0
-            rcases List.mem_cons.mp hs0 with rfl | hTl
-            · exact ⟨sessEntry, u.val, uEntry, kemCoins, ss, initRec, hViNew, hSpkRegNew⟩
-            · exact hOld hTl
-          · simp only [hId] at hs0; exact hOld hs0
-        have hSendRecsLen' : bs'.tr.sendRecs.length + remS ≤ S.N_send_tot := by
-          dsimp [bs']; split_ifs
-          · have := hInv.sendRecsLen; omega
-          · have := hInv.sendRecsLen; simp only [List.length_cons]; omega
-        have hNonB2Len' : bs'.nonB2RootKeys.length + remRR + remS + remR ≤
-            b.q_roRoot + S.N_send_tot + S.N_recv_tot := by
-          dsimp [bs']; split_ifs
-          · have := hInv.nonB2Len; omega
-          · have := hInv.nonB2Len; simp only [List.length_cons]; omega
-        have hSendSenders' : ∀ rec ∈ bs'.tr.sendRecs, ∃ uE, (rec.1, uE) ∈ bs'.tr.mst.hyb.base.principals := by
-          intro rec hrec; rw [hPrinEq]
-          dsimp [bs'] at hrec
-          split_ifs at hrec
-          · exact hInv.sendRecsSenders rec hrec
-          · rcases List.mem_cons.mp hrec with rfl | hTl
-            · exact ⟨uEntry, huMem0⟩
-            · exact hInv.sendRecsSenders rec hTl
-        have hRoOrigin' : AuthM5B2RoOriginInv S P bs' := by
-          have hPreserve : ∀ sec dk,
-              bs.tr.mst.hyb.base.roCache.find? (fun (s, _) => s == sec) = some (sec, dk) →
-              sec ∈ bs'.tr.advRoLog ∨ AuthM5SendRoOrigin S P bs' sec ∨
-              AuthM5NonB2RespOrigin S P bs' sec ∨
-              (∃ sr ∈ bs'.b2SrcRecs, sr.secrets = sec ∧ sr.rkStar = dk.rootKey) := by
-            intro sec dk hF
-            rcases hInv.roOrigin sec dk hF with h1 | h2 | h3 | h4
-            · exact Or.inl h1
-            · exact Or.inr (Or.inl (authM5SendRoOrigin_of_traceSub P hSubHyb hSendSub h2))
-            · exact Or.inr (Or.inr (Or.inl (authM5NonB2RespOrigin_of_traceSub P hSubHyb
-                (List.Sublist.refl _) (fun u0 p1 hm hc => ⟨p1, by rw [hPrinEq]; exact hm, rfl, hc⟩) h3)))
-            · exact Or.inr (Or.inr (Or.inr h4))
-          intro sec dk hF; rw [hRoEq] at hF
-          by_cases hId : isIdealSend = true
-          · simp only [hId, ↓reduceIte] at hDrInfo; rw [hDrInfo] at hF
-            exact hPreserve sec dk hF
-          · have hIdF : isIdealSend = false := Bool.eq_false_iff.mpr hId
-            simp only [hId] at hDrInfo
-            unfold evalHkdfOrRo at hDrInfo
-            simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hDrInfo
-            cases hOldF : bs.tr.mst.hyb.base.roCache.find? (fun (inp, _) => inp == secrets) with
-            | some p0 =>
-              rw [hOldF, mem_support_pure_iff] at hDrInfo
-              injection hDrInfo with _ hRoC; subst hRoC
-              exact hPreserve sec dk hF
-            | none =>
-              rw [hOldF, MonadAttach.mem_support_bind] at hDrInfo
-              rcases hDrInfo with ⟨dkNew, _, hEq⟩
-              rw [mem_support_pure_iff] at hEq
-              injection hEq with _ hRoC; subst hRoC
-              rw [List.find?_cons] at hF; dsimp only at hF
-              cases hBeq : (secrets == sec)
-              · rw [hBeq] at hF; exact hPreserve sec dk hF
-              · have hSecEq : secrets = sec := beq_iff_eq.mp hBeq
-                subst hSecEq
-                refine Or.inr (Or.inl ⟨bs.tr.mst.hyb.base, u, uEntry, uEntry, bundle, kemCoins, ss,
-                  sessEntry, s_ideal, initRec, hInv.validKS.1, hSubHyb.base_sub, hFU, rfl, ?_,
-                  rfl, rfl, rfl, hViNew, ?_, by dsimp [bs']; simp [hIdF], ?_⟩)
-                · unfold koskBundleOk at hKosk
-                  exact (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp hKosk).1).2
-                · unfold idealSessionSecrets; dsimp only [s_ideal, sessEntry, secrets]
-                  rw [Option.map_map]; rfl
-                · dsimp only; rw [← hFreshDef]; exact hIdF
-        have hHitSound' : (!bs'.b2RootHitAtRec.isEmpty) = true →
-            isAuthG3Abort P bs'.tr.mst.hyb = true ∨
-            badAuthM5Dh1StrongLatched P b.q_total bs'.tr = true ∨
-            ∃ sr ∈ bs'.b2SrcRecs, badRootHitB2FromSrc sr.srcSlot bs' = true := by
-          intro hNE
-          rcases hInv.hitSound hNE with hAb | hDh | ⟨sr, hsrMem, hHit⟩
-          · exact Or.inl (isAuthG3Abort_mono_of_extends P (authHybridExtends_of_traceSub P hSubHyb) hAb)
-          · right; left
-            exact badAuthM5Dh1StrongLatched_mono_nonCorrupt P hP b.q_total hInv.validKS hValidKS'
-              hSubHyb.base_sub (by rw [hAdvEq]; have := hInv.advKeyLen; omega)
-              (by dsimp [bs']; have := hInv.advRoLen; omega)
-              (by have : S.N_send_tot ≤ S.N_dh := by unfold Setup.N_dh; omega
-                  omega)
-              (by dsimp [bs']; have : S.N_recv_tot ≤ S.N_sess_tot := by unfold Setup.N_sess_tot; omega
-                  have := hInv.respRecsLen; omega)
-              (List.Sublist.refl _) hSendSub (List.Sublist.refl _) (List.Sublist.refl _)
-              hInv.sendRecsSenders (by rw [hPrinEq]) hDh
-          · right; right
-            exact ⟨sr, hsrMem, badRootHitB2FromSrc_mono_nonCorrupt sr.srcSlot hPrinEq hNonB2Sub
-              (List.Sublist.refl _) (List.Sublist.refl _) hHit⟩
-        exact ⟨{ validKS := hValidKS'
-                 validIdeal := hValidIdeal'
-                 advRoLen := by dsimp [bs']; exact hInv.advRoLen
-                 advKeyLen := by rw [hAdvEq]; exact hInv.advKeyLen
-                 sendRecsLen := hSendRecsLen'
-                 respRecsLen := by dsimp [bs']; exact hInv.respRecsLen
-                 recvCountLe := by dsimp [bs']; exact hInv.recvCountLe
-                 nonB2Len := hNonB2Len'
-                 sendRecsSenders := hSendSenders'
-                 validB2Srcs := fun sr hsr => validB2SrcRec_of_traceSub P hSubHyb
-                   (List.Sublist.refl _) (Nat.le_refl _) (hInv.validB2Srcs sr hsr)
-                 b2SrcNodup := by dsimp [bs']; exact hInv.b2SrcNodup
-                 b2LatchedLt := by dsimp [bs']; exact hInv.b2LatchedLt
-                 roOrigin := hRoOrigin'
-                 hitSound := hHitSound' },
-               hSubHyb, hPrinEq.symm, rfl, hSendSub, rfl, rfl, rfl, hNonB2Sub, rfl, rfl⟩
-    exact hBody _ rfl hx
+@[expose] def AuthM5B2StepPost {S : Setup} (b : QueryBudget) (P : Primitives)
+    (remT remRR remS remR : ℕ) (bs bs' : AuthM5B2TraceState S) : Prop :=
+  AuthM5B2RunInv S b P remT remRR remS remR bs' ∧
+  AuthHybridTraceSub bs.tr.mst.hyb bs'.tr.mst.hyb ∧
+  bs.nonB2RootKeys.Sublist bs'.nonB2RootKeys ∧
+  bs.b2SrcRecs.Sublist bs'.b2SrcRecs ∧
+  bs.b2SrcHitLatched.Sublist bs'.b2SrcHitLatched ∧
+  (isAuthG3Abort P bs.tr.mst.hyb = true → isAuthG3Abort P bs'.tr.mst.hyb = true) ∧
+  (badAuthM5Dh1StrongLatched P b.q_total bs.tr = true →
+    badAuthM5Dh1StrongLatched P b.q_total bs'.tr = true) ∧
+  (∀ srcSlot, badRootHitB2FromSrc srcSlot bs = true → badRootHitB2FromSrc srcSlot bs' = true)
 
-/-- Helper: step preservation of `AuthM5B2RunInv` across `evalAuthM5B2RecvSchedule` +
-    `finishAuthM5RecvOPK`/`finishAuthM5RecvNoOPK`. -/
-private theorem authM5B2RecvSched_preserves_inv {S : Setup} (b : QueryBudget) (P : Primitives)
-    (hP : CryptoWellFormedPrimitivesδ P) (lazyB2 : Bool) (targetSrc : Option ℕ)
-    (sampRk : ProbComp Bytes) (remT remRR remS remR : ℕ)
-    (bs : AuthM5B2TraceState S) (hInv : AuthM5B2RunInv S b P remT remRR remS (remR + 1) bs)
-    (k : Fin S.N_id) (j : Fin S.N_recv) (kEntry : PrincipalEntry) (bEntry : SpkBundleEntry)
-    (opkPk? dh4? : Option Bytes) (ss : Bytes) (msg : PreKeyMsg)
-    (rKem : _root_.SignalPqxdh.Security.RecvKemRecord)
-    (hKosk : koskSenderOk P bs.tr.mst.hyb.base.principals bs.tr.mst.hyb.base.advKeys msg.hdr.ikAPk = true)
-    (hValidResp : ValidAuthRespHandshake S P
-      { bs.tr.mst.hyb with recvKemRecs := rKem :: bs.tr.mst.hyb.recvKemRecs }
-      k j kEntry bEntry opkPk? dh4? ss rKem msg.hdr)
-    (hIkLen : msg.hdr.ikAPk.length = 32)
-    (finMst : AuthM5RecvScheduleRes S → AuthM5State S)
-    (hFinSub : ∀ res, AuthHybridTraceSub
-        { bs.tr.mst.hyb with recvKemRecs := rKem :: bs.tr.mst.hyb.recvKemRecs } (finMst res).hyb ∧
-      (finMst res).hyb.base.principals = bs.tr.mst.hyb.base.principals ∧
-      (finMst res).hyb.base.spkBundles = bs.tr.mst.hyb.base.spkBundles ∧
-      (finMst res).hyb.base.advKeys = bs.tr.mst.hyb.base.advKeys ∧
-      (finMst res).hyb.base.sessions = bs.tr.mst.hyb.base.sessions ∧
-      (finMst res).hyb.base.usedSendSessions = bs.tr.mst.hyb.base.usedSendSessions ∧
-      (finMst res).hyb.base.roCache = res.2.1 ∧
-      (finMst res).hyb.idealSessions = bs.tr.mst.hyb.idealSessions ∧
-      ValidAuthKeyStoresFull S P (finMst res).hyb.base)
-    {schedRes : AuthM5B2RecvSchedRes S}
-    (hSup : schedRes ∈ support (evalAuthM5B2RecvSchedule lazyB2 targetSrc sampRk P
-      { bs with tr := { bs.tr with mst := { bs.tr.mst with hyb :=
-          { bs.tr.mst.hyb with recvKemRecs := rKem :: bs.tr.mst.hyb.recvKemRecs } } } }
-      k.val j.val kEntry bEntry opkPk?
-      (recvHandshakeSecrets P kEntry bEntry dh4? ss msg.hdr) msg)) :
-    let rRec : AuthRespRecord := { bKey := (k.val, j.val), ikAPk := msg.hdr.ikAPk, ekAPk := msg.hdr.ekAPk }
-    let bs' : AuthM5B2TraceState S := {
-      tr := { bs.tr with mst := finMst schedRes.1, respRecs := rRec :: bs.tr.respRecs }
-      recvCount := bs.recvCount + 1
-      nonB2RootKeys := schedRes.2.1
-      b2SrcRecs := schedRes.2.2.1
-      b2RootHitAtRec := schedRes.2.2.2
-      b2SrcHitLatched := bs.b2SrcHitLatched }
-    AuthM5B2RunInv S b P remT remRR remS remR bs' ∧
-    AuthHybridTraceSub bs.tr.mst.hyb bs'.tr.mst.hyb ∧
-    bs.tr.mst.hyb.base.principals = bs'.tr.mst.hyb.base.principals ∧
-    bs.tr.advRoLog = bs'.tr.advRoLog ∧
-    bs.tr.sendRecs = bs'.tr.sendRecs ∧
-    bs.tr.respRecs.Sublist bs'.tr.respRecs ∧
-    bs.tr.latchedDh1 = bs'.tr.latchedDh1 ∧
-    bs.recvCount ≤ bs'.recvCount ∧
-    bs.nonB2RootKeys.Sublist bs'.nonB2RootKeys ∧
-    bs.b2SrcRecs.Sublist bs'.b2SrcRecs ∧
-    bs.b2SrcHitLatched = bs'.b2SrcHitLatched := by
-  dsimp only
-  set hstDec := { bs.tr.mst.hyb with recvKemRecs := rKem :: bs.tr.mst.hyb.recvKemRecs }
-  set secrets := recvHandshakeSecrets P kEntry bEntry dh4? ss msg.hdr
-  set rRec : AuthRespRecord := { bKey := (k.val, j.val), ikAPk := msg.hdr.ikAPk, ekAPk := msg.hdr.ekAPk }
-  set bs' : AuthM5B2TraceState S := {
-    tr := { bs.tr with mst := finMst schedRes.1, respRecs := rRec :: bs.tr.respRecs }
-    recvCount := bs.recvCount + 1
-    nonB2RootKeys := schedRes.2.1
-    b2SrcRecs := schedRes.2.2.1
-    b2RootHitAtRec := schedRes.2.2.2
-    b2SrcHitLatched := bs.b2SrcHitLatched }
-  rcases hFinSub schedRes.1 with ⟨hSubDec, hPrinEq, hSpkEq, hAdvEq, hSessEq, hUsedEq, hRoEq,
-    hIdealEq, hValidKS'⟩
-  have hSubHyb : AuthHybridTraceSub bs.tr.mst.hyb bs'.tr.mst.hyb :=
-    ⟨hSubDec.base_sub, hSubDec.initRecs_sub,
-     (List.sublist_cons_self _ _).trans hSubDec.recvRecs_sub, hSubDec.idealSessions_sub⟩
-  have hRespSub : bs.tr.respRecs.Sublist bs'.tr.respRecs := List.sublist_cons_self _ _
-  have hValidIdeal' : ValidAllIdealAuthSessions S P bs'.tr.mst.hyb :=
-    validAllIdealAuthSessions_of_traceSub P hSubHyb hIdealEq hInv.validIdeal
-  have hDh1Sec : FgGapDh.extractDh1 secrets = P.x25519 bEntry.spkSk msg.hdr.ikAPk := by
-    unfold secrets recvHandshakeSecrets
-    exact extractDh1_buildSecrets (hP.toWellFormedPrimitivesδ.x25519_len bEntry.spkSk msg.hdr.ikAPk)
-  -- Helper to lift old `roOrigin` entries and old `hitSound`
-  have hLiftOldRo : ∀ sec dk,
-      bs.tr.mst.hyb.base.roCache.find? (fun (s, _) => s == sec) = some (sec, dk) →
-      bs.b2SrcRecs.Sublist bs'.b2SrcRecs →
-      sec ∈ bs'.tr.advRoLog ∨ AuthM5SendRoOrigin S P bs' sec ∨
-      AuthM5NonB2RespOrigin S P bs' sec ∨
-      (∃ sr ∈ bs'.b2SrcRecs, sr.secrets = sec ∧ sr.rkStar = dk.rootKey) := by
-    intro sec dk hF hSrcSub
-    rcases hInv.roOrigin sec dk hF with h1 | h2 | h3 | ⟨sr, hsr, hsrS, hsrR⟩
-    · exact Or.inl h1
-    · exact Or.inr (Or.inl (authM5SendRoOrigin_of_traceSub P hSubHyb (List.Sublist.refl _) h2))
-    · exact Or.inr (Or.inr (Or.inl (authM5NonB2RespOrigin_of_traceSub P hSubHyb hRespSub
-        (fun _ p1 hm hc => ⟨p1, by rw [hPrinEq]; exact hm, rfl, hc⟩) h3)))
-    · exact Or.inr (Or.inr (Or.inr ⟨sr, hSrcSub.subset hsr, hsrS, hsrR⟩))
-  have hLiftOldHit : bs.nonB2RootKeys.Sublist bs'.nonB2RootKeys →
-      bs.b2SrcRecs.Sublist bs'.b2SrcRecs →
-      (!bs.b2RootHitAtRec.isEmpty) = true →
-      isAuthG3Abort P bs'.tr.mst.hyb = true ∨
-      badAuthM5Dh1StrongLatched P b.q_total bs'.tr = true ∨
-      ∃ sr ∈ bs'.b2SrcRecs, badRootHitB2FromSrc sr.srcSlot bs' = true := by
-    intro hNBSub hSrcSub hNE
-    rcases hInv.hitSound hNE with hAb | hDh | ⟨sr, hsr, hHit⟩
-    · exact Or.inl (isAuthG3Abort_mono_of_extends P (authHybridExtends_of_traceSub P hSubHyb) hAb)
-    · right; left
-      exact badAuthM5Dh1StrongLatched_mono_nonCorrupt P hP b.q_total hInv.validKS hValidKS'
-        hSubHyb.base_sub (by rw [hAdvEq]; have := hInv.advKeyLen; omega)
-        (by dsimp [bs']; have := hInv.advRoLen; omega)
-        (by dsimp [bs']; have : S.N_send_tot ≤ S.N_dh := by unfold Setup.N_dh; omega
-            have := hInv.sendRecsLen; omega)
-        (by have : S.N_recv_tot ≤ S.N_sess_tot := by unfold Setup.N_sess_tot; omega
-            dsimp [bs']; have := hInv.respRecsLen; omega)
-        (List.Sublist.refl _) (List.Sublist.refl _) hRespSub (List.Sublist.refl _)
-        hInv.sendRecsSenders (by rw [hPrinEq]) hDh
-    · right; right
-      exact ⟨sr, hSrcSub.subset hsr, badRootHitB2FromSrc_mono_nonCorrupt sr.srcSlot hPrinEq
-        hNBSub hSrcSub (List.Sublist.refl _) hHit⟩
-  -- Helper packaging the final goal from branch-specific facts
-  have hFinish :
-      bs.nonB2RootKeys.Sublist bs'.nonB2RootKeys →
-      bs'.nonB2RootKeys.length ≤ bs.nonB2RootKeys.length + 1 →
-      bs.b2SrcRecs.Sublist bs'.b2SrcRecs →
-      (∀ sr ∈ bs'.b2SrcRecs, ValidB2SrcRec S P bs' sr) →
-      (bs'.b2SrcRecs.map AuthM5B2SrcRec.srcSlot).Nodup →
-      AuthM5B2RoOriginInv S P bs' →
-      ((!bs'.b2RootHitAtRec.isEmpty) = true →
-        isAuthG3Abort P bs'.tr.mst.hyb = true ∨
-        badAuthM5Dh1StrongLatched P b.q_total bs'.tr = true ∨
-        ∃ sr ∈ bs'.b2SrcRecs, badRootHitB2FromSrc sr.srcSlot bs' = true) →
-      AuthM5B2RunInv S b P remT remRR remS remR bs' ∧
-      AuthHybridTraceSub bs.tr.mst.hyb bs'.tr.mst.hyb ∧
-      bs.tr.mst.hyb.base.principals = bs'.tr.mst.hyb.base.principals ∧
-      bs.tr.advRoLog = bs'.tr.advRoLog ∧
-      bs.tr.sendRecs = bs'.tr.sendRecs ∧
-      bs.tr.respRecs.Sublist bs'.tr.respRecs ∧
-      bs.tr.latchedDh1 = bs'.tr.latchedDh1 ∧
-      bs.recvCount ≤ bs'.recvCount ∧
-      bs.nonB2RootKeys.Sublist bs'.nonB2RootKeys ∧
-      bs.b2SrcRecs.Sublist bs'.b2SrcRecs ∧
-      bs.b2SrcHitLatched = bs'.b2SrcHitLatched := by
-    intro hNBSub hNBLen hSrcSub hVSrcs hNodup hRoO hHitS
-    exact ⟨{ validKS := hValidKS'
-             validIdeal := hValidIdeal'
-             advRoLen := hInv.advRoLen
-             advKeyLen := by rw [hAdvEq]; exact hInv.advKeyLen
-             sendRecsLen := hInv.sendRecsLen
-             respRecsLen := by dsimp [bs']; have := hInv.respRecsLen; omega
-             recvCountLe := by dsimp [bs']; have := hInv.recvCountLe; omega
-             nonB2Len := by have := hInv.nonB2Len; omega
-             sendRecsSenders := fun rec hr => by rw [hPrinEq]; exact hInv.sendRecsSenders rec hr
-             validB2Srcs := hVSrcs
-             b2SrcNodup := hNodup
-             b2LatchedLt := fun s hs => Nat.lt_succ_of_lt (hInv.b2LatchedLt s hs)
-             roOrigin := hRoO
-             hitSound := hHitS },
-           hSubHyb, hPrinEq.symm, rfl, rfl, hRespSub, rfl, Nat.le_succ _, hNBSub, hSrcSub, rfl⟩
-  -- Unfold `evalAuthM5B2RecvSchedule` on `hSup`
-  unfold evalAuthM5B2RecvSchedule at hSup; dsimp only at hSup
-  cases hMatch : bs.tr.mst.hyb.idealSessions.find?
-      (matchIdealAuthHandshake P kEntry.ikAPk bEntry.spkPk opkPk? bEntry.pqspkPk msg.hdr) with
-  | some s =>
-    rw [hMatch] at hSup; dsimp only at hSup
-    have hSame : schedRes.1.2.1 = bs.tr.mst.hyb.base.roCache ∧
-        schedRes.2.1 = bs.nonB2RootKeys ∧ schedRes.2.2.1 = bs.b2SrcRecs ∧
-        schedRes.2.2.2 = bs.b2RootHitAtRec := by
-      split_ifs at hSup
-      · cases hSp : P.spqrInitRecv s.drKey.pqrKey msg.pqRatchetMsg with
-        | none => rw [hSp, mem_support_pure_iff] at hSup; subst hSup; exact ⟨rfl, rfl, rfl, rfl⟩
-        | some sp =>
-          rw [hSp] at hSup; dsimp only at hSup
-          split_ifs at hSup <;> (rw [mem_support_pure_iff] at hSup; subst hSup; exact ⟨rfl, rfl, rfl, rfl⟩)
-      · rw [MonadAttach.mem_support_bind] at hSup
-        rcases hSup with ⟨_, _, hPure⟩
-        rw [mem_support_pure_iff] at hPure; subst hPure; exact ⟨rfl, rfl, rfl, rfl⟩
-    rcases hSame with ⟨hRoSame, hNbSame, hSrcSame, hHitSame⟩
-    have hSrcEq : bs'.b2SrcRecs = bs.b2SrcRecs := hSrcSame
-    have hNbEq : bs'.nonB2RootKeys = bs.nonB2RootKeys := hNbSame
-    refine hFinish (by rw [hNbEq]) (by rw [hNbEq]; omega) (by rw [hSrcEq])
-      (fun sr hsr => validB2SrcRec_of_traceSub P hSubHyb hRespSub (Nat.le_succ _)
-        (hInv.validB2Srcs sr (hSrcEq ▸ hsr)))
-      (by rw [hSrcEq]; exact hInv.b2SrcNodup)
-      (fun sec dk hF => by
-        rw [hRoEq, hRoSame] at hF; exact hLiftOldRo sec dk hF (by rw [hSrcEq]))
-      (fun hNE => hLiftOldHit (by rw [hNbEq]) (by rw [hSrcEq]) (by dsimp [bs'] at hNE; rw [hHitSame] at hNE; exact hNE))
-  | none =>
-    rw [hMatch] at hSup; dsimp only at hSup
-    -- Helper for the two non-(b2) branches (sender not honest OR sender corrupted)
-    have hNonB2Branch :
-        ((∃ sk_a pk_a, (sk_a, pk_a) ∈ bs.tr.mst.hyb.base.advKeys ∧
-            P.pow8 msg.hdr.ikAPk = P.pow8 pk_a) ∨
-         (∃ u_p pE, (u_p, pE) ∈ bs.tr.mst.hyb.base.principals ∧
-            P.pow8 msg.hdr.ikAPk = P.pow8 pE.ikAPk ∧ pE.corrupted = true)) →
-        schedRes ∈ support (do
-          let (drKey, roCache') ← evalHkdfOrRo true P bs.tr.mst.hyb.base.roCache secrets
-          let ((rk1, ck1_0), rootRoCache') ←
-            evalRootKdfOrRo true P bs.tr.mst.hyb.base.rootRoCache drKey.rootKey
-              (P.x25519 bEntry.spkSk msg.ephAPk)
-          let nonB2' := drKey.rootKey :: bs.nonB2RootKeys
-          let mkSeed := P.chainKdfSeed ck1_0
-          let ck1_1 := P.chainKdfNext ck1_0
-          match P.spqrInitRecv drKey.pqrKey msg.pqRatchetMsg with
-          | none =>
-            pure ((none, roCache', rootRoCache', bs.tr.mst.idealRootCache, bs.tr.mst.mkSaltCache),
-              nonB2', bs.b2SrcRecs, bs.b2RootHitAtRec)
-          | some (_pqrStB, spqrSalt?) =>
-            match P.aeadDec (P.deriveMsgKeys mkSeed spqrSalt?)
-                (firstMsgAD msg.hdr.ikAPk kEntry.ikAPk msg.ephAPk msg.pqRatchetMsg) msg.aeadCt with
-            | none =>
-              pure ((none, roCache', rootRoCache', bs.tr.mst.idealRootCache, bs.tr.mst.mkSaltCache),
-                nonB2', bs.b2SrcRecs, bs.b2RootHitAtRec)
-            | some pt =>
-              pure ((some (drKey, rk1, ck1_1, pt), roCache', rootRoCache',
-                  bs.tr.mst.idealRootCache, bs.tr.mst.mkSaltCache),
-                nonB2', bs.b2SrcRecs, bs.b2RootHitAtRec)) →
-        AuthM5B2RunInv S b P remT remRR remS remR bs' ∧
-        AuthHybridTraceSub bs.tr.mst.hyb bs'.tr.mst.hyb ∧
-        bs.tr.mst.hyb.base.principals = bs'.tr.mst.hyb.base.principals ∧
-        bs.tr.advRoLog = bs'.tr.advRoLog ∧
-        bs.tr.sendRecs = bs'.tr.sendRecs ∧
-        bs.tr.respRecs.Sublist bs'.tr.respRecs ∧
-        bs.tr.latchedDh1 = bs'.tr.latchedDh1 ∧
-        bs.recvCount ≤ bs'.recvCount ∧
-        bs.nonB2RootKeys.Sublist bs'.nonB2RootKeys ∧
-        bs.b2SrcRecs.Sublist bs'.b2SrcRecs ∧
-        bs.b2SrcHitLatched = bs'.b2SrcHitLatched := by
-      intro hSenderCase hSupNB
-      rw [MonadAttach.mem_support_bind] at hSupNB
-      rcases hSupNB with ⟨⟨dk, roC⟩, hHkdf, hRest1⟩
-      rw [MonadAttach.mem_support_bind] at hRest1
-      rcases hRest1 with ⟨⟨⟨rk1, ck1_0⟩, rrc⟩, _, hRest2⟩
-      have hExtract : schedRes.1.2.1 = roC ∧ schedRes.2.1 = dk.rootKey :: bs.nonB2RootKeys ∧
-          schedRes.2.2.1 = bs.b2SrcRecs ∧ schedRes.2.2.2 = bs.b2RootHitAtRec := by
-        cases hSp : P.spqrInitRecv dk.pqrKey msg.pqRatchetMsg with
-        | none => rw [hSp, mem_support_pure_iff] at hRest2; subst hRest2; exact ⟨rfl, rfl, rfl, rfl⟩
-        | some sp =>
-          rw [hSp] at hRest2; dsimp only at hRest2
-          cases hDec : P.aeadDec (P.deriveMsgKeys (P.chainKdfSeed ck1_0) sp.2)
-              (firstMsgAD msg.hdr.ikAPk kEntry.ikAPk msg.ephAPk msg.pqRatchetMsg) msg.aeadCt with
-          | none => rw [hDec, mem_support_pure_iff] at hRest2; subst hRest2; exact ⟨rfl, rfl, rfl, rfl⟩
-          | some pt => rw [hDec, mem_support_pure_iff] at hRest2; subst hRest2; exact ⟨rfl, rfl, rfl, rfl⟩
-      rcases hExtract with ⟨hRoC, hNbC, hSrcC, hHitC⟩
-      have hRoOrigin' : AuthM5B2RoOriginInv S P bs' := by
-        intro sec dk0 hF; rw [hRoEq, hRoC] at hF
-        unfold evalHkdfOrRo at hHkdf
-        simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hHkdf
-        cases hOld : bs.tr.mst.hyb.base.roCache.find? (fun (inp, _) => inp == secrets) with
-        | some p0 =>
-          rw [hOld, mem_support_pure_iff] at hHkdf; injection hHkdf with _ hEqC; subst hEqC
-          exact hLiftOldRo sec dk0 hF (by dsimp [bs']; rw [hSrcC])
-        | none =>
-          rw [hOld, MonadAttach.mem_support_bind] at hHkdf
-          rcases hHkdf with ⟨dkNew, _, hEq⟩; rw [mem_support_pure_iff] at hEq
-          injection hEq with _ hEqC; subst hEqC
-          rw [List.find?_cons] at hF; dsimp only at hF
-          cases hBeq : (secrets == sec)
-          · rw [hBeq] at hF; exact hLiftOldRo sec dk0 hF (by dsimp [bs']; rw [hSrcC])
-          · have hSecEq : secrets = sec := beq_iff_eq.mp hBeq; subst hSecEq
-            refine Or.inr (Or.inr (Or.inl ⟨rRec, bEntry, List.mem_cons_self ..,
-              by rw [hSpkEq]; exact hValidResp.2.1, hIkLen, hDh1Sec, ?_⟩))
-            rcases hSenderCase with ⟨sk_a, pk_a, hAdv, hPow⟩ | ⟨u_p, pE, hpMem, hPow, hCorr⟩
-            · exact Or.inl ⟨sk_a, pk_a, by rw [hAdvEq]; exact hAdv, hPow⟩
-            · exact Or.inr ⟨u_p, pE, by rw [hPrinEq]; exact hpMem, hPow, hCorr⟩
-      refine hFinish (by dsimp [bs']; rw [hNbC]; exact List.sublist_cons_self _ _)
-        (by dsimp [bs']; rw [hNbC]; simp) (by dsimp [bs']; rw [hSrcC])
-        (fun sr hsr => validB2SrcRec_of_traceSub P hSubHyb hRespSub (Nat.le_succ _)
-          (hInv.validB2Srcs sr (by dsimp [bs'] at hsr; rw [hSrcC] at hsr; exact hsr)))
-        (by dsimp [bs']; rw [hSrcC]; exact hInv.b2SrcNodup) hRoOrigin'
-        (fun hNE => hLiftOldHit (by dsimp [bs']; rw [hNbC]; exact List.sublist_cons_self _ _)
-          (by dsimp [bs']; rw [hSrcC])
-          (by dsimp [bs'] at hNE; rw [hHitC] at hNE; exact hNE))
-    cases hFP : findHonestPrincipal P bs.tr.mst.hyb.base.principals msg.hdr.ikAPk with
-    | none =>
-      rw [hFP] at hSup; dsimp only at hSup
-      have hAdvSender : ∃ sk_a pk_a, (sk_a, pk_a) ∈ bs.tr.mst.hyb.base.advKeys ∧
-          P.pow8 msg.hdr.ikAPk = P.pow8 pk_a := by
-        unfold koskSenderOk at hKosk
-        rcases Bool.or_eq_true_iff.mp hKosk with hHon | hAdv
-        · exfalso; unfold isGameIdKey at hHon; rw [hFP] at hHon; cases hHon
-        · unfold isAdvRegistered at hAdv
-          rcases List.any_eq_true.mp hAdv with ⟨⟨sk_a, pk_a⟩, hM, hP'⟩
-          exact ⟨sk_a, pk_a, hM, beq_iff_eq.mp hP'⟩
-      exact hNonB2Branch (Or.inl hAdvSender) hSup
-    | some spH =>
-      rcases spH with ⟨sIdx, sEntry⟩
-      rw [hFP] at hSup; dsimp only at hSup
-      have hFP' : bs.tr.mst.hyb.base.principals.find?
-          (fun (_, e) => P.pow8 msg.hdr.ikAPk == P.pow8 e.ikAPk) = some (sIdx, sEntry) := hFP
-      have hsMem := List.mem_of_find?_eq_some hFP'
-      have hPowS : P.pow8 msg.hdr.ikAPk = P.pow8 sEntry.ikAPk :=
-        beq_iff_eq.mp (List.find?_some (p := fun (x : Nat × PrincipalEntry) =>
-          P.pow8 msg.hdr.ikAPk == P.pow8 x.2.ikAPk) hFP')
-      by_cases hNC : (!sEntry.corrupted) = true
-      · simp only [hNC, ↓reduceIte] at hSup
-        -- Type-(b2) receive branch!
-        have hExtractB2 :
-            ∃ (dk : DRKey) (roC : List (Bytes × DRKey)) (wasMiss : Bool)
-              (rrc : List ((Bytes × Bytes) × (Bytes × Bytes))),
-              ((bs.tr.mst.hyb.base.roCache.find? (fun (inp, _) => inp == secrets) = none ∧
-                roC = (secrets, dk) :: bs.tr.mst.hyb.base.roCache ∧ wasMiss = true) ∨
-               (bs.tr.mst.hyb.base.roCache.find? (fun (inp, _) => inp == secrets) = some (secrets, dk) ∧
-                roC = bs.tr.mst.hyb.base.roCache ∧ wasMiss = false)) ∧
-              schedRes =
-                ((none, roC, rrc, bs.tr.mst.idealRootCache, bs.tr.mst.mkSaltCache),
-                 bs.nonB2RootKeys,
-                 (if wasMiss then
-                    { srcSlot := bs.recvCount, uIdx := sIdx, bKey := (k.val, j.val),
-                      secrets := secrets, rkStar := dk.rootKey } :: bs.b2SrcRecs
-                  else bs.b2SrcRecs),
-                 (if bs.nonB2RootKeys.contains dk.rootKey then bs.recvCount :: bs.b2RootHitAtRec
-                  else bs.b2RootHitAtRec)) := by
-          have hStepRrc : ∀ (dk : DRKey) (roC : List (Bytes × DRKey)) (wasMiss : Bool),
-              schedRes ∈ support
-                (if lazyB2 = true then do
-                  let rootRoCache' ← pure bs.tr.mst.hyb.base.rootRoCache
-                  return ((none, roC, rootRoCache', bs.tr.mst.idealRootCache, bs.tr.mst.mkSaltCache),
-                    bs.nonB2RootKeys,
-                    (if wasMiss = true then
-                      { srcSlot := bs.recvCount, uIdx := sIdx, bKey := (k.val, j.val),
-                        secrets := secrets, rkStar := dk.rootKey } :: bs.b2SrcRecs
-                     else bs.b2SrcRecs),
-                    (if bs.nonB2RootKeys.contains dk.rootKey = true then bs.recvCount :: bs.b2RootHitAtRec
-                     else bs.b2RootHitAtRec))
-                else do
-                  let resRoot ← evalRootKdfOrRo true P bs.tr.mst.hyb.base.rootRoCache
-                    dk.rootKey (P.x25519 bEntry.spkSk msg.ephAPk)
-                  let rootRoCache' ← pure resRoot.2
-                  return ((none, roC, rootRoCache', bs.tr.mst.idealRootCache, bs.tr.mst.mkSaltCache),
-                    bs.nonB2RootKeys,
-                    (if wasMiss = true then
-                      { srcSlot := bs.recvCount, uIdx := sIdx, bKey := (k.val, j.val),
-                        secrets := secrets, rkStar := dk.rootKey } :: bs.b2SrcRecs
-                     else bs.b2SrcRecs),
-                    (if bs.nonB2RootKeys.contains dk.rootKey = true then bs.recvCount :: bs.b2RootHitAtRec
-                     else bs.b2RootHitAtRec))) →
-              ∃ rrc, schedRes =
-                ((none, roC, rrc, bs.tr.mst.idealRootCache, bs.tr.mst.mkSaltCache),
-                 bs.nonB2RootKeys,
-                 (if wasMiss then
-                    { srcSlot := bs.recvCount, uIdx := sIdx, bKey := (k.val, j.val),
-                      secrets := secrets, rkStar := dk.rootKey } :: bs.b2SrcRecs
-                  else bs.b2SrcRecs),
-                 (if bs.nonB2RootKeys.contains dk.rootKey then bs.recvCount :: bs.b2RootHitAtRec
-                  else bs.b2RootHitAtRec)) := by
-            intro dk roC wasMiss hM
-            cases lazyB2
-            · simp only [Bool.false_eq_true, ↓reduceIte] at hM
-              rw [MonadAttach.mem_support_bind] at hM
-              rcases hM with ⟨resRoot, _, hM⟩
-              rw [pure_bind, mem_support_pure_iff] at hM; exact ⟨resRoot.2, hM⟩
-            · simp only [↓reduceIte, pure_bind, mem_support_pure_iff] at hM
-              exact ⟨bs.tr.mst.hyb.base.rootRoCache, hM⟩
-          cases hRoFind : bs.tr.mst.hyb.base.roCache.find? (fun (inp, _) => inp == secrets) with
-          | some p0 =>
-            rcases p0 with ⟨sec0, dk⟩
-            have hSec0Eq : sec0 = secrets := find?_roCache_fst_eq hRoFind
-            subst hSec0Eq
-            rw [hRoFind] at hSup; dsimp only at hSup
-            rw [pure_bind] at hSup; dsimp only at hSup
-            rcases hStepRrc dk bs.tr.mst.hyb.base.roCache false hSup with ⟨rrc, hEq⟩
-            exact ⟨dk, bs.tr.mst.hyb.base.roCache, false, rrc, Or.inr ⟨rfl, rfl, rfl⟩, hEq⟩
-          | none =>
-            rw [hRoFind] at hSup; dsimp only at hSup
-            by_cases hTgt : (targetSrc == some bs.recvCount) = true
-            · simp only [hTgt, ↓reduceIte] at hSup
-              rw [MonadAttach.mem_support_bind] at hSup; rcases hSup with ⟨rk, _, hSup⟩
-              rw [MonadAttach.mem_support_bind] at hSup; rcases hSup with ⟨ck, _, hSup⟩
-              rw [MonadAttach.mem_support_bind] at hSup; rcases hSup with ⟨pk, _, hSup⟩
-              rw [pure_bind, pure_bind] at hSup; dsimp only at hSup
-              let dk : DRKey := { rootKey := rk, chainKey := ck, pqrKey := pk }
-              rcases hStepRrc dk ((secrets, dk) :: bs.tr.mst.hyb.base.roCache) true hSup with ⟨rrc, hEq⟩
-              exact ⟨dk, (secrets, dk) :: bs.tr.mst.hyb.base.roCache, true, rrc,
-                Or.inl ⟨rfl, rfl, rfl⟩, hEq⟩
-            · simp only [hTgt, Bool.false_eq_true, ↓reduceIte] at hSup
-              rw [MonadAttach.mem_support_bind] at hSup; rcases hSup with ⟨dk, _, hSup⟩
-              rw [pure_bind] at hSup; dsimp only at hSup
-              rcases hStepRrc dk ((secrets, dk) :: bs.tr.mst.hyb.base.roCache) true hSup with ⟨rrc, hEq⟩
-              exact ⟨dk, (secrets, dk) :: bs.tr.mst.hyb.base.roCache, true, rrc,
-                Or.inl ⟨rfl, rfl, rfl⟩, hEq⟩
-        rcases hExtractB2 with ⟨dk, roC, wasMiss, rrc, hRoCase, hSchedEq⟩
-        subst hSchedEq
-        set srcRec : AuthM5B2SrcRec := {
-          srcSlot := bs.recvCount, uIdx := sIdx, bKey := (k.val, j.val),
-          secrets := secrets, rkStar := dk.rootKey }
-        have hSrcSub : bs.b2SrcRecs.Sublist bs'.b2SrcRecs := by
-          dsimp [bs']; split_ifs; exact List.sublist_cons_self _ _; exact List.Sublist.refl _
-        have hValidSrcNew : ValidB2SrcRec S P bs' srcRec := by
-          rcases validAuthRespHandshake_of_traceSub P hSubDec hValidResp with ⟨kE', hkSec, _, hr'⟩
-          refine ⟨Nat.lt_succ_self _, sEntry, k, j, kE', bEntry, opkPk?, dh4?, ss, rKem,
-            msg.hdr, rRec, rfl, by rw [hPrinEq]; exact hsMem, hPowS, hr', ?_,
-            List.mem_cons_self .., rfl, rfl, rfl, hIkLen⟩
-          unfold srcRec secrets recvHandshakeSecrets; rw [hkSec]
-        have hVSrcs' : ∀ sr ∈ bs'.b2SrcRecs, ValidB2SrcRec S P bs' sr := by
-          intro sr hsr; dsimp [bs'] at hsr
-          split_ifs at hsr
-          · rcases List.mem_cons.mp hsr with rfl | hTl
-            · exact hValidSrcNew
-            · exact validB2SrcRec_of_traceSub P hSubHyb hRespSub (Nat.le_succ _) (hInv.validB2Srcs sr hTl)
-          · exact validB2SrcRec_of_traceSub P hSubHyb hRespSub (Nat.le_succ _) (hInv.validB2Srcs sr hsr)
-        have hNodup' : (bs'.b2SrcRecs.map AuthM5B2SrcRec.srcSlot).Nodup := by
-          dsimp [bs']; split_ifs
-          · rw [List.map_cons, List.nodup_cons]
-            refine ⟨fun hIn => ?_, hInv.b2SrcNodup⟩
-            rcases List.mem_map.mp hIn with ⟨sr0, hsr0, hEqSlot⟩
-            have hLt := (hInv.validB2Srcs sr0 hsr0).1
-            dsimp [srcRec] at hEqSlot; omega
-          · exact hInv.b2SrcNodup
-        rcases hRoCase with ⟨hRoFind, rfl, rfl⟩ | ⟨hRoFind, rfl, rfl⟩
-        · have hRoOrigin' : AuthM5B2RoOriginInv S P bs' := by
-            intro sec dk1 hF; rw [hRoEq, List.find?_cons] at hF; dsimp only at hF
-            cases hBeq : (secrets == sec)
-            · rw [hBeq] at hF; exact hLiftOldRo sec dk1 hF hSrcSub
-            · rw [hBeq] at hF; injection hF with hP1; injection hP1 with _ hDk1Eq; subst hDk1Eq
-              have hSecEq : secrets = sec := beq_iff_eq.mp hBeq; subst hSecEq
-              exact Or.inr (Or.inr (Or.inr ⟨srcRec, by dsimp [bs']; exact List.mem_cons_self ..,
-                rfl, rfl⟩))
-          have hHitSound' : (!bs'.b2RootHitAtRec.isEmpty) = true →
-              isAuthG3Abort P bs'.tr.mst.hyb = true ∨
-              badAuthM5Dh1StrongLatched P b.q_total bs'.tr = true ∨
-              ∃ sr ∈ bs'.b2SrcRecs, badRootHitB2FromSrc sr.srcSlot bs' = true := by
-            intro hNE; dsimp [bs'] at hNE
-            by_cases hC : bs.nonB2RootKeys.contains dk.rootKey = true
-            · right; right
-              refine ⟨srcRec, by dsimp [bs']; exact List.mem_cons_self .., ?_⟩
-              unfold badRootHitB2FromSrc
-              refine Bool.or_eq_true_iff.mpr (Or.inr (List.any_eq_true.mpr
-                ⟨srcRec, by dsimp [bs']; exact List.mem_cons_self .., ?_⟩))
-              have hFPrin := find_principals_eq_some_of_mem hValidKS'.1.1 (by rw [hPrinEq]; exact hsMem)
-              dsimp [srcRec]; rw [beq_self_eq_true, hFPrin]; dsimp only
-              rw [hNC, hC]; rfl
-            · simp only [hC, Bool.false_eq_true, ↓reduceIte] at hNE
-              exact hLiftOldHit (List.Sublist.refl _) hSrcSub hNE
-          exact hFinish (List.Sublist.refl _) (by dsimp [bs']; omega) hSrcSub hVSrcs' hNodup' hRoOrigin' hHitSound'
-        · have hRoOrigin' : AuthM5B2RoOriginInv S P bs' := by
-            intro sec dk1 hF; rw [hRoEq] at hF; exact hLiftOldRo sec dk1 hF hSrcSub
-          have hHitSound' : (!bs'.b2RootHitAtRec.isEmpty) = true →
-              isAuthG3Abort P bs'.tr.mst.hyb = true ∨
-              badAuthM5Dh1StrongLatched P b.q_total bs'.tr = true ∨
-              ∃ sr ∈ bs'.b2SrcRecs, badRootHitB2FromSrc sr.srcSlot bs' = true := by
-            intro hNE; dsimp [bs'] at hNE
-            by_cases hC : bs.nonB2RootKeys.contains dk.rootKey = true
-            · -- Use 4-origin provenance of `(secrets, dk) ∈ roCache`!
-              have hLiftDh : badAuthM5Dh1StrongLatched P b.q_total bs.tr = true →
-                  badAuthM5Dh1StrongLatched P b.q_total bs'.tr = true :=
-                badAuthM5Dh1StrongLatched_mono_nonCorrupt P hP b.q_total hInv.validKS hValidKS'
-                  hSubHyb.base_sub (by rw [hAdvEq]; have := hInv.advKeyLen; omega)
-                  (by dsimp [bs']; have := hInv.advRoLen; omega)
-                  (by dsimp [bs']; have : S.N_send_tot ≤ S.N_dh := by unfold Setup.N_dh; omega
-                      have := hInv.sendRecsLen; omega)
-                  (by have : S.N_recv_tot ≤ S.N_sess_tot := by unfold Setup.N_sess_tot; omega
-                      dsimp [bs']; have := hInv.respRecsLen; omega)
-                  (List.Sublist.refl _) (List.Sublist.refl _) hRespSub (List.Sublist.refl _)
-                  hInv.sendRecsSenders (by rw [hPrinEq])
-              rcases hInv.roOrigin secrets dk hRoFind with hInLog | hSendO | hNonB2O | ⟨sr, hsrMem, hsrSec, hsrRk⟩
-              · right; left
-                exact hLiftDh (badDh1Strong_of_mem_advRoLog P hP b.q_total bs.tr hInv.validKS
-                  (by have := hInv.advRoLen; omega) hsMem hNC hPowS hValidResp.2.1 hInLog hDh1Sec)
-              · rcases b2Recv_sendRoOrigin_imp_abort_or_badDh1 P hP b.q_total bs hInv.validKS
-                  (by have : S.N_send_tot ≤ S.N_dh := by unfold Setup.N_dh; omega
-                      have := hInv.sendRecsLen; omega)
-                  hValidResp hFP hNC hSendO with hAbDec | hDh
-                · exact Or.inl (isAuthG3Abort_mono_of_extends P (authHybridExtends_of_traceSub P hSubDec) hAbDec)
-                · exact Or.inr (Or.inl (hLiftDh hDh))
-              · rcases b2Recv_nonB2RespOrigin_imp_abort_or_badDh1 P hP b.q_total bs hInv.validKS
-                  (by have := hInv.advKeyLen; omega)
-                  (by have : S.N_recv_tot ≤ S.N_sess_tot := by unfold Setup.N_sess_tot; omega
-                      have := hInv.respRecsLen; omega)
-                  hsMem hNC hPowS hIkLen hValidResp.2.1 hDh1Sec hNonB2O with hAb | hDh
-                · exact Or.inl (isAuthG3Abort_mono_of_extends P (authHybridExtends_of_traceSub P hSubHyb) hAb)
-                · exact Or.inr (Or.inl (hLiftDh hDh))
-              · rcases b2Recv_b2SrcOrigin_imp_abort_or_badDh1_or_same_sender P hP b.q_total bs
-                  hInv.validKS
-                  (by have : S.N_recv_tot ≤ S.N_sess_tot := by unfold Setup.N_sess_tot; omega
-                      have := hInv.respRecsLen; omega)
-                  hsMem hNC hPowS hIkLen hValidResp.2.1 hDh1Sec (hInv.validB2Srcs sr hsrMem) hsrSec
-                  with hAb | hDh | hSameU
-                · exact Or.inl (isAuthG3Abort_mono_of_extends P (authHybridExtends_of_traceSub P hSubHyb) hAb)
-                · exact Or.inr (Or.inl (hLiftDh hDh))
-                · right; right
-                  refine ⟨sr, hSrcSub.subset hsrMem, ?_⟩
-                  unfold badRootHitB2FromSrc
-                  refine Bool.or_eq_true_iff.mpr (Or.inr (List.any_eq_true.mpr
-                    ⟨sr, hSrcSub.subset hsrMem, ?_⟩))
-                  have hFPrin := find_principals_eq_some_of_mem hValidKS'.1.1 (by rw [hPrinEq]; exact hsMem)
-                  rw [beq_self_eq_true, hSameU, hFPrin]; dsimp only
-                  rw [hNC, hsrRk, hC]; rfl
-            · simp only [hC, Bool.false_eq_true, ↓reduceIte] at hNE
-              exact hLiftOldHit (List.Sublist.refl _) hSrcSub hNE
-          exact hFinish (List.Sublist.refl _) (by dsimp [bs']; omega) hSrcSub hVSrcs' hNodup' hRoOrigin' hHitSound'
-      · simp only [hNC, Bool.false_eq_true, ↓reduceIte] at hSup
-        have hCorr : sEntry.corrupted = true := by
-          cases hC : sEntry.corrupted
-          · exfalso; exact hNC (by rw [hC]; rfl)
-          · rfl
-        exact hNonB2Branch (Or.inr ⟨sIdx, sEntry, hsMem, hPowS, hCorr⟩) hSup
+private theorem badDh1_mono_of_nonCorrupt_inv {S : Setup} {b : QueryBudget} {P : Primitives}
+    (hP : CryptoWellFormedPrimitivesδ P) {remT remRR remS remR : ℕ}
+    {bs bs' : AuthM5B2TraceState S}
+    (hInv : AuthM5B2RunInv S b P remT remRR remS remR bs)
+    (hKS' : ValidAuthKeyStoresFull S P bs'.tr.mst.hyb.base)
+    (hSub : AuthBaseTraceSub bs.tr.mst.hyb.base bs'.tr.mst.hyb.base)
+    (hAdvLen : bs'.tr.mst.hyb.base.advKeys.length ≤ b.q_total)
+    (hRoLen : bs'.tr.advRoLog.length ≤ b.q_total)
+    (hSendLen : bs'.tr.sendRecs.length ≤ S.N_send_tot)
+    (hRespLen : bs'.tr.respRecs.length ≤ S.N_recv_tot)
+    (hRoSub : bs.tr.advRoLog.Sublist bs'.tr.advRoLog := by exact List.Sublist.refl _)
+    (hSendSub : bs.tr.sendRecs.Sublist bs'.tr.sendRecs := by exact List.Sublist.refl _)
+    (hRespSub : bs.tr.respRecs.Sublist bs'.tr.respRecs := by exact List.Sublist.refl _)
+    (hLatchSub : bs.tr.latchedDh1.Sublist bs'.tr.latchedDh1 := by exact List.Sublist.refl _)
+    (hPrinSub : bs.tr.mst.hyb.base.principals.Sublist bs'.tr.mst.hyb.base.principals := by exact List.Sublist.refl _) :
+    badAuthM5Dh1StrongLatched P b.q_total bs.tr = true →
+    badAuthM5Dh1StrongLatched P b.q_total bs'.tr = true :=
+  badAuthM5Dh1StrongLatched_mono_nonCorrupt P hP b.q_total hInv.validKS hKS' hSub
+    hAdvLen hRoLen
+    (by have : S.N_send_tot ≤ S.N_dh := (by unfold Setup.N_dh; omega); omega)
+    (by have : S.N_recv_tot ≤ S.N_sess_tot := (by unfold Setup.N_sess_tot; omega); omega)
+    hRoSub hSendSub hRespSub hLatchSub hInv.sendRecsSenders hPrinSub
 
-/-- Helper: `AuthHybridTraceSub` is preserved when only `roCache` and/or `rootRoCache` change. -/
+private theorem roOrigin_lift_old {S : Setup} (P : Primitives)
+    {bs bs' : AuthM5B2TraceState S}
+    (hInv : AuthM5B2RoOriginInv S P bs)
+    (hSub : AuthHybridTraceSub bs.tr.mst.hyb bs'.tr.mst.hyb)
+    {sec : Bytes} {dk : DRKey}
+    (hF : bs.tr.mst.hyb.base.roCache.find? (fun (s, _) => s == sec) = some (sec, dk))
+    (hAdvRoSub : bs.tr.advRoLog.Sublist bs'.tr.advRoLog := by exact List.Sublist.refl _)
+    (hSndSub : bs.tr.sendRecs.Sublist bs'.tr.sendRecs := by exact List.Sublist.refl _)
+    (hRspSub : bs.tr.respRecs.Sublist bs'.tr.respRecs := by exact List.Sublist.refl _)
+    (hSrcSub : bs.b2SrcRecs.Sublist bs'.b2SrcRecs := by exact List.Sublist.refl _)
+    (hCorrMono : ∀ u0 p1, (u0, p1) ∈ bs.tr.mst.hyb.base.principals → p1.corrupted = true →
+      ∃ p2, (u0, p2) ∈ bs'.tr.mst.hyb.base.principals ∧ p2.ikAPk = p1.ikAPk ∧ p2.corrupted = true :=
+      by exact fun _ p hm hc => ⟨p, hm, rfl, hc⟩) :
+    sec ∈ bs'.tr.advRoLog ∨ AuthM5SendRoOrigin S P bs' sec ∨ AuthM5NonB2RespOrigin S P bs' sec ∨
+    (∃ sr ∈ bs'.b2SrcRecs, sr.secrets = sec ∧ sr.rkStar = dk.rootKey) := by
+  rcases hInv sec dk hF with h1 | h2 | h3 | ⟨sr, hsr, hs⟩
+  · exact Or.inl (hAdvRoSub.subset h1)
+  · exact Or.inr (Or.inl (authM5SendRoOrigin_of_traceSub P hSub hSndSub h2))
+  · exact Or.inr (Or.inr (Or.inl (authM5NonB2RespOrigin_of_traceSub P hSub hRspSub hCorrMono h3)))
+  · exact Or.inr (Or.inr (Or.inr ⟨sr, hSrcSub.subset hsr, hs⟩))
+
+private theorem roOrigin_of_same_roCache {S : Setup} (P : Primitives)
+    {bs bs' : AuthM5B2TraceState S}
+    (hInv : AuthM5B2RoOriginInv S P bs)
+    (hSub : AuthHybridTraceSub bs.tr.mst.hyb bs'.tr.mst.hyb)
+    (hRoEq : bs'.tr.mst.hyb.base.roCache = bs.tr.mst.hyb.base.roCache)
+    (hAdvRoSub : bs.tr.advRoLog.Sublist bs'.tr.advRoLog := by exact List.Sublist.refl _)
+    (hSndSub : bs.tr.sendRecs.Sublist bs'.tr.sendRecs := by exact List.Sublist.refl _)
+    (hRspSub : bs.tr.respRecs.Sublist bs'.tr.respRecs := by exact List.Sublist.refl _)
+    (hSrcSub : bs.b2SrcRecs.Sublist bs'.b2SrcRecs := by exact List.Sublist.refl _)
+    (hCorrMono : ∀ u0 p1, (u0, p1) ∈ bs.tr.mst.hyb.base.principals → p1.corrupted = true →
+      ∃ p2, (u0, p2) ∈ bs'.tr.mst.hyb.base.principals ∧ p2.ikAPk = p1.ikAPk ∧ p2.corrupted = true :=
+      by exact fun _ p hm hc => ⟨p, hm, rfl, hc⟩) :
+    AuthM5B2RoOriginInv S P bs' := fun _ _ hF =>
+  roOrigin_lift_old P hInv hSub (by rw [← hRoEq]; exact hF) hAdvRoSub hSndSub hRspSub hSrcSub hCorrMono
+
 private theorem authHybridTraceSub_of_roCaches {S : Setup} (hst : AuthHybridState S)
     (rc : List (Bytes × DRKey)) (rrc : List ((Bytes × Bytes) × (Bytes × Bytes))) :
     AuthHybridTraceSub hst
@@ -2425,39 +1279,28 @@ private theorem authHybridTraceSub_of_roCaches {S : Setup} (hst : AuthHybridStat
   ⟨⟨List.Sublist.refl _, List.Sublist.refl _, List.Sublist.refl _, List.Sublist.refl _,
     List.Sublist.refl _⟩, List.Sublist.refl _, List.Sublist.refl _, List.Sublist.refl _⟩
 
-/-- Full step preservation of `AuthM5B2RunInv` across every query `q : AuthQuery S` of
-    `authM5B2StepCore lazyB2 targetSrc sampRk`. -/
 private theorem authM5B2RunInv_lift_simple {S : Setup} (b : QueryBudget) (P : Primitives)
-    (_hP : CryptoWellFormedPrimitivesδ P) (remT remRR remS remR remRR' : ℕ)
-    {bs bs' : AuthM5B2TraceState S}
+    (remT remRR remS remR remRR' : ℕ) {bs bs' : AuthM5B2TraceState S}
     (hInv : AuthM5B2RunInv S b P (remT + 1) remRR remS remR bs)
     (hKS' : ValidAuthKeyStoresFull S P bs'.tr.mst.hyb.base)
     (hSub : AuthHybridTraceSub bs.tr.mst.hyb bs'.tr.mst.hyb)
-    (hIdEq : bs'.tr.mst.hyb.idealSessions = bs.tr.mst.hyb.idealSessions)
     (hAdvRoLen : bs'.tr.advRoLog.length + remT ≤ b.q_total)
     (hAdvKeyLen : bs'.tr.mst.hyb.base.advKeys.length + remT ≤ b.q_total)
-    (hSndEq : bs'.tr.sendRecs = bs.tr.sendRecs)
-    (hRspEq : bs'.tr.respRecs = bs.tr.respRecs)
-    (hRcEq : bs'.recvCount = bs.recvCount)
-    (hNBSub : bs.nonB2RootKeys.Sublist bs'.nonB2RootKeys)
     (hNBLen : bs'.nonB2RootKeys.length + remRR' + remS + remR ≤ b.q_roRoot + S.N_send_tot + S.N_recv_tot)
-    (hSrcEq : bs'.b2SrcRecs = bs.b2SrcRecs)
-    (hHitEq : bs'.b2RootHitAtRec = bs.b2RootHitAtRec)
-    (hLatSub : bs.b2SrcHitLatched.Sublist bs'.b2SrcHitLatched)
-    (hLatLt : ∀ s ∈ bs'.b2SrcHitLatched, s < bs'.recvCount)
     (hRoOrig : AuthM5B2RoOriginInv S P bs')
     (hMonoDh : badAuthM5Dh1StrongLatched P b.q_total bs.tr = true →
       badAuthM5Dh1StrongLatched P b.q_total bs'.tr = true)
-    (hMonoB2 : ∀ slot, badRootHitB2FromSrc slot bs = true → badRootHitB2FromSrc slot bs' = true) :
-    AuthM5B2RunInv S b P remT remRR' remS remR bs' ∧
-    AuthHybridTraceSub bs.tr.mst.hyb bs'.tr.mst.hyb ∧
-    bs.nonB2RootKeys.Sublist bs'.nonB2RootKeys ∧
-    bs.b2SrcRecs.Sublist bs'.b2SrcRecs ∧
-    bs.b2SrcHitLatched.Sublist bs'.b2SrcHitLatched ∧
-    (isAuthG3Abort P bs.tr.mst.hyb = true → isAuthG3Abort P bs'.tr.mst.hyb = true) ∧
-    (badAuthM5Dh1StrongLatched P b.q_total bs.tr = true →
-      badAuthM5Dh1StrongLatched P b.q_total bs'.tr = true) ∧
-    (∀ srcSlot, badRootHitB2FromSrc srcSlot bs = true → badRootHitB2FromSrc srcSlot bs' = true) := by
+    (hMonoB2 : ∀ slot, badRootHitB2FromSrc slot bs = true → badRootHitB2FromSrc slot bs' = true := by exact fun _ => id)
+    (hNBSub : bs.nonB2RootKeys.Sublist bs'.nonB2RootKeys := by exact List.Sublist.refl _)
+    (hLatSub : bs.b2SrcHitLatched.Sublist bs'.b2SrcHitLatched := by exact List.Sublist.refl _)
+    (hLatLt : ∀ s ∈ bs'.b2SrcHitLatched, s < bs'.recvCount := by exact hInv.b2LatchedLt)
+    (hIdEq : bs'.tr.mst.hyb.idealSessions = bs.tr.mst.hyb.idealSessions := by exact rfl)
+    (hSndEq : bs'.tr.sendRecs = bs.tr.sendRecs := by exact rfl)
+    (hRspEq : bs'.tr.respRecs = bs.tr.respRecs := by exact rfl)
+    (hRcEq : bs'.recvCount = bs.recvCount := by exact rfl)
+    (hSrcEq : bs'.b2SrcRecs = bs.b2SrcRecs := by exact rfl)
+    (hHitEq : bs'.b2RootHitAtRec = bs.b2RootHitAtRec := by exact rfl) :
+    AuthM5B2StepPost b P remT remRR' remS remR bs bs' := by
   have hAb := isAuthG3Abort_mono_of_extends P (authHybridExtends_of_traceSub P hSub)
   refine ⟨{ validKS := hKS'
             validIdeal := validAllIdealAuthSessions_of_traceSub P hSub hIdEq hInv.validIdeal
@@ -2470,8 +1313,7 @@ private theorem authM5B2RunInv_lift_simple {S : Setup} (b : QueryBudget) (P : Pr
             sendRecsSenders := fun rec hrec => by
               rw [hSndEq] at hrec
               rcases hInv.sendRecsSenders rec hrec with ⟨uE, huE⟩
-              rcases hSub.base_sub.exists_prin huE with ⟨uE', huE', _, _⟩
-              exact ⟨uE', huE'⟩
+              rcases hSub.base_sub.exists_prin huE with ⟨uE', huE', _, _⟩; exact ⟨uE', huE'⟩
             validB2Srcs := fun sr hsr => by
               rw [hSrcEq] at hsr
               exact validB2SrcRec_of_traceSub P hSub (by rw [hRspEq]) (by rw [hRcEq]) (hInv.validB2Srcs sr hsr)
@@ -2486,24 +1328,834 @@ private theorem authM5B2RunInv_lift_simple {S : Setup} (b : QueryBudget) (P : Pr
               · exact Or.inr (Or.inr ⟨sr, by rw [hSrcEq]; exact hsr, hMonoB2 sr.srcSlot hH⟩) },
     hSub, hNBSub, by rw [hSrcEq], hLatSub, hAb, hMonoDh, hMonoB2⟩
 
-private theorem roOrigin_of_same_roCache {S : Setup} (P : Primitives)
-    {bs bs' : AuthM5B2TraceState S}
-    (hInv : AuthM5B2RoOriginInv S P bs)
-    (hSub : AuthHybridTraceSub bs.tr.mst.hyb bs'.tr.mst.hyb)
-    (hRoEq : bs'.tr.mst.hyb.base.roCache = bs.tr.mst.hyb.base.roCache)
-    (hAdvRoSub : bs.tr.advRoLog.Sublist bs'.tr.advRoLog)
-    (hSndSub : bs.tr.sendRecs.Sublist bs'.tr.sendRecs)
-    (hRspSub : bs.tr.respRecs.Sublist bs'.tr.respRecs)
-    (hSrcSub : bs.b2SrcRecs.Sublist bs'.b2SrcRecs)
-    (hCorrMono : ∀ u0 p1, (u0, p1) ∈ bs.tr.mst.hyb.base.principals → p1.corrupted = true →
-      ∃ p2, (u0, p2) ∈ bs'.tr.mst.hyb.base.principals ∧ p2.ikAPk = p1.ikAPk ∧ p2.corrupted = true) :
-    AuthM5B2RoOriginInv S P bs' := by
-  intro sec dk hF; rw [hRoEq] at hF
-  rcases hInv sec dk hF with h1 | h2 | h3 | ⟨sr, hsr, hs⟩
-  · exact Or.inl (hAdvRoSub.subset h1)
-  · exact Or.inr (Or.inl (authM5SendRoOrigin_of_traceSub P hSub hSndSub h2))
-  · exact Or.inr (Or.inr (Or.inl (authM5NonB2RespOrigin_of_traceSub P hSub hRspSub hCorrMono h3)))
-  · exact Or.inr (Or.inr (Or.inr ⟨sr, hSrcSub.subset hsr, hs⟩))
+private theorem authM5B2StepPost_refl {S : Setup} {b : QueryBudget} {P : Primitives}
+    {remT remRR remS remR remT' remRR' remS' remR' : ℕ} {bs : AuthM5B2TraceState S}
+    (hT : remT' ≤ remT) (hRR : remRR' ≤ remRR) (hS : remS' ≤ remS) (hR : remR' ≤ remR)
+    (hInv : AuthM5B2RunInv S b P remT remRR remS remR bs) :
+    AuthM5B2StepPost b P remT' remRR' remS' remR' bs bs :=
+  ⟨{ hInv with
+      advRoLen := by have := hInv.advRoLen; omega
+      advKeyLen := by have := hInv.advKeyLen; omega
+      sendRecsLen := by have := hInv.sendRecsLen; omega
+      respRecsLen := by have := hInv.respRecsLen; omega
+      recvCountLe := by have := hInv.recvCountLe; omega
+      nonB2Len := by have := hInv.nonB2Len; omega },
+   AuthHybridTraceSub.refl _, List.Sublist.refl _, List.Sublist.refl _, List.Sublist.refl _,
+   id, id, fun _ => id⟩
+
+/-! ### Step preservation for `send` -/
+
+private theorem authM5B2SendStep_preserves_inv {S : Setup} (b : QueryBudget) (P : Primitives)
+    (hP : CryptoWellFormedPrimitivesδ P) (sid : SessionId S) (u : Fin S.N_id)
+    (bundle : PreKeyBundleInput) (m0 m1 : Bytes)
+    (remT remRR remS remR : ℕ) (bs : AuthM5B2TraceState S)
+    (hInv : AuthM5B2RunInv S b P (remT + 1) remRR (remS + 1) remR bs)
+    (hSendSid : (∃ i, sid = .sendOPK u i) ∨ (∃ i, sid = .sendNoOPK u i))
+    {x : AuthResponse × AuthM5B2TraceState S}
+    (hx : x ∈ support (authM5B2SendStep S P sid u bundle m0 m1 bs)) :
+    AuthM5B2StepPost b P remT remRR remS remR bs x.2 := by
+  have hRefl := authM5B2StepPost_refl (Nat.le_succ remT) le_rfl (Nat.le_succ remS) le_rfl hInv
+  have hIfSup : ∀ (c : Bool) (m : ProbComp (AuthResponse × AuthM5B2TraceState S)),
+      x ∈ support (if c then pure (.noneResp, bs) else m) →
+      AuthM5B2StepPost b P remT remRR remS remR bs x.2 ∨ (c = false ∧ x ∈ support m) := by
+    intro c m h; cases c
+    · exact Or.inr ⟨rfl, h⟩
+    · simp only [↓reduceIte, mem_support_pure_iff] at h; rw [h]; exact Or.inl hRefl
+  unfold authM5B2SendStep at hx; dsimp only at hx
+  rcases hIfSup _ _ hx with h | ⟨_, hx⟩; · exact h
+  rcases hIfSup _ _ hx with h | ⟨h2F, hx⟩; · exact h
+  cases hFU : bs.tr.mst.hyb.base.principals.find? (fun (idx, _) => idx == u.val) with
+  | none => rw [hFU, mem_support_pure_iff] at hx; rw [hx]; exact hRefl
+  | some pu =>
+    rw [hFU] at hx; dsimp only at hx
+    rcases pu with ⟨uIdx0, uEntry⟩
+    have huMem0 := List.mem_of_find?_eq_some hFU
+    have huKey0 : uIdx0 = u.val :=
+      beq_iff_eq.mp (List.find?_some (p := fun (x : Nat × PrincipalEntry) => x.1 == u.val) hFU)
+    subst huKey0
+    rcases hIfSup _ _ hx with h | ⟨_, hx⟩; · exact h
+    rcases hIfSup _ _ hx with h | ⟨h4F, hx⟩; · exact h
+    have hKosk : koskBundleOk P bs.tr.mst.hyb.base.principals bs.tr.mst.hyb.base.spkBundles
+        bs.tr.mst.hyb.base.opkEntries bs.tr.mst.hyb.base.advKeys bundle = true :=
+      by simpa only [Bool.not_eq_false'] using h4F
+    simp only [MonadAttach.mem_support_bind] at hx
+    rcases hx with ⟨ekASk, hek, kemCoins, _, ephASk, _, spqrCoins, _, hRest⟩
+    rcases hIfSup _ _ hRest with h | ⟨_, hRest⟩; · exact h
+    cases hEnc : P.kemEncaps bundle.pqspkB kemCoins with
+    | none => rw [hEnc, mem_support_pure_iff] at hRest; rw [hRest]; exact hRefl
+    | some sc =>
+      rcases sc with ⟨ss, kemCt⟩
+      rw [hEnc] at hRest; dsimp only at hRest
+      set isFresh : Bool :=
+        (findHonestPrincipal P bs.tr.mst.hyb.base.principals bundle.ikB).elim false (fun p => !p.2.corrupted)
+      set prov := checkBundleProvenanceExact P bs.tr.mst.hyb.base.principals
+        bs.tr.mst.hyb.base.spkBundles bs.tr.mst.hyb.base.opkEntries bundle
+      set isIdealSend : Bool :=
+        isFresh || ((findHonestPrincipal P bs.tr.mst.hyb.base.principals bundle.ikB).isSome &&
+          checkBundleSpkHonIdeal P bs.tr.mst.hyb.base.principals bs.tr.mst.hyb.base.spkBundles bundle && prov.2.2)
+      set secrets := buildSecrets (P.x25519 uEntry.secIKA0 bundle.spkB)
+        (P.x25519 ekASk bundle.ikB) (P.x25519 ekASk bundle.spkB)
+        (bundle.opkB?.map (fun (_, opkPk) => P.x25519 ekASk opkPk)) ss
+      set msgPlain := if isFresh then (if bs.tr.mst.hyb.base.secb then m1 else m0) else m0
+      have hSpqrSome : ∀ pqrKey, ∃ pqrStA spqrSalt? pqMsg,
+          P.spqrInitSend pqrKey spqrCoins = some (pqrStA, spqrSalt?, pqMsg) := fun pqrKey => by
+        have hS := hP.toWellFormedPrimitivesδ.spqrInitSend_some pqrKey spqrCoins
+        cases hP0 : P.spqrInitSend pqrKey spqrCoins with
+        | none => rw [hP0] at hS; cases hS
+        | some triple => rcases triple with ⟨a, b0, c⟩; exact ⟨a, b0, c, rfl⟩
+      have hExtract : ∃ drKey roCache' rk1 ck1_0 rootRoCache' mkSeed ck1_1 pqrStA spqrSalt? pqRatchetMsg mk,
+          (if isIdealSend = true then roCache' = bs.tr.mst.hyb.base.roCache
+           else (drKey, roCache') ∈ support (evalHkdfOrRo true P bs.tr.mst.hyb.base.roCache secrets)) ∧
+          P.spqrInitSend drKey.pqrKey spqrCoins = some (pqrStA, spqrSalt?, pqRatchetMsg) ∧
+          x = (let ad := firstMsgAD uEntry.ikAPk bundle.ikB (P.x25519Base ephASk) pqRatchetMsg
+               let (resp, mst') := finishAuthM5Send P sid uEntry
+                 (findHonestPrincipal P bs.tr.mst.hyb.base.principals bundle.ikB)
+                 isFresh isIdealSend bundle m0 m1 ekASk (P.x25519Base ekASk) ss kemCt
+                 ephASk (P.x25519Base ephASk) prov.1 prov.2.1 prov.2.2
+                 drKey rk1 ck1_0 mkSeed ck1_1 spqrSalt? pqRatchetMsg mk ad (P.aeadEnc mk ad msgPlain) msgPlain
+                 roCache' rootRoCache' bs.tr.mst
+               (resp, { bs with
+                 tr := { bs.tr with
+                   mst := mst',
+                   sendRecs := if isIdealSend then bs.tr.sendRecs else (u.val, bundle.spkB) :: bs.tr.sendRecs },
+                 nonB2RootKeys := if isIdealSend then bs.nonB2RootKeys else drKey.rootKey :: bs.nonB2RootKeys })) := by
+        by_cases hId : isIdealSend = true
+        · simp only [hId, ↓reduceIte, pure_bind, MonadAttach.mem_support_bind] at hRest ⊢
+          rcases hRest with ⟨drKey, _, rk1, _, ck1_0, _, mkSeed, _, ck1_1, _, hRest⟩
+          rcases hSpqrSome drKey.pqrKey with ⟨pqrStA, spqrSalt?, pqRatchetMsg, hSpqrEq⟩
+          rw [hSpqrEq] at hRest; dsimp only at hRest
+          simp only [MonadAttach.mem_support_bind, mem_support_pure_iff] at hRest
+          rcases hRest with ⟨mk, _, hPure⟩
+          exact ⟨drKey, bs.tr.mst.hyb.base.roCache, rk1, ck1_0, bs.tr.mst.hyb.base.rootRoCache,
+            mkSeed, ck1_1, pqrStA, spqrSalt?, pqRatchetMsg, mk, rfl, hSpqrEq, hPure⟩
+        · have hIdF : isIdealSend = false := Bool.eq_false_iff.mpr hId
+          simp only [hIdF, Bool.false_eq_true, ↓reduceIte, pure_bind, MonadAttach.mem_support_bind] at hRest ⊢
+          rcases hRest with ⟨⟨drKey, roCache'⟩, hDrSup, ⟨⟨rk1, ck1_0⟩, rootRoCache'⟩, _, hRest⟩
+          rcases hSpqrSome drKey.pqrKey with ⟨pqrStA, spqrSalt?, pqRatchetMsg, hSpqrEq⟩
+          rw [hSpqrEq] at hRest; dsimp only at hRest; rw [mem_support_pure_iff] at hRest
+          exact ⟨drKey, roCache', rk1, ck1_0, rootRoCache', P.chainKdfSeed ck1_0, P.chainKdfNext ck1_0,
+            pqrStA, spqrSalt?, pqRatchetMsg, P.deriveMsgKeys (P.chainKdfSeed ck1_0) spqrSalt?,
+            hDrSup, hSpqrEq, hRest⟩
+      rcases hExtract with ⟨drKey, roCache', rk1, ck1_0, rootRoCache', mkSeed, ck1_1,
+        pqrStA, spqrSalt?, pqRatchetMsg, mk, hDrInfo, _, hXEq⟩
+      subst hXEq
+      set ad := firstMsgAD uEntry.ikAPk bundle.ikB (P.x25519Base ephASk) pqRatchetMsg
+      set sessEntry : AuthInitiatorEntry S := {
+        sid := sid, peerIkPk := bundle.ikB, peerSpkPk := bundle.spkB,
+        peerOpkPk? := bundle.opkB?.map Prod.snd, peerPqspkPk := bundle.pqspkB,
+        spkHonest := prov.1, opkHonest := prov.2.1, pqspkHonest := prov.2.2,
+        ekASk := ekASk, ephASk := ephASk, fresh := isFresh, challenged := isFresh && (m0 != m1) }
+      set initRec : _root_.SignalPqxdh.Security.InitKemRecord S :=
+        { sid := sid, pqspkPk := bundle.pqspkB, kemCt := kemCt, kemSs := ss }
+      set s_ideal : IdealAuthSession S := {
+        sid := sid, ikAPk := uEntry.ikAPk, peerIkPk := bundle.ikB, peerSpkPk := bundle.spkB,
+        peerOpkPk? := bundle.opkB?.map Prod.snd, ekAPk := P.x25519Base ekASk,
+        peerPqspkPk := bundle.pqspkB, kemCt := kemCt, ephAPk := P.x25519Base ephASk,
+        spqrSalt? := spqrSalt?, pqRatchetMsg := pqRatchetMsg, ad := ad,
+        aeadCt := P.aeadEnc mk ad msgPlain, msgPlain := msgPlain, drKey := drKey, rk1 := rk1,
+        ck1_0 := ck1_0, mkSeed := mkSeed, ck1_1 := ck1_1, deriveMessageKeys := mk }
+      set fin := finishAuthM5Send P sid uEntry
+        (findHonestPrincipal P bs.tr.mst.hyb.base.principals bundle.ikB)
+        isFresh isIdealSend bundle m0 m1 ekASk (P.x25519Base ekASk) ss kemCt
+        ephASk (P.x25519Base ephASk) prov.1 prov.2.1 prov.2.2
+        drKey rk1 ck1_0 mkSeed ck1_1 spqrSalt? pqRatchetMsg mk ad (P.aeadEnc mk ad msgPlain) msgPlain
+        roCache' rootRoCache' bs.tr.mst
+      have hFinBase :
+          fin.2.hyb.base.principals = bs.tr.mst.hyb.base.principals ∧
+          fin.2.hyb.base.spkBundles = bs.tr.mst.hyb.base.spkBundles ∧
+          fin.2.hyb.base.opkEntries = bs.tr.mst.hyb.base.opkEntries ∧
+          fin.2.hyb.base.advKeys = bs.tr.mst.hyb.base.advKeys ∧
+          fin.2.hyb.base.sessions = sessEntry :: bs.tr.mst.hyb.base.sessions ∧
+          fin.2.hyb.base.usedSendSessions = sid :: bs.tr.mst.hyb.base.usedSendSessions ∧
+          fin.2.hyb.base.roCache = roCache' ∧
+          fin.2.hyb.initKemRecs = initRec :: bs.tr.mst.hyb.initKemRecs ∧
+          fin.2.hyb.recvKemRecs = bs.tr.mst.hyb.recvKemRecs ∧
+          fin.2.hyb.idealSessions =
+            (if isIdealSend then s_ideal :: bs.tr.mst.hyb.idealSessions else bs.tr.mst.hyb.idealSessions) := by
+        dsimp only [fin]; unfold finishAuthM5Send
+        cases findHonestPrincipal P bs.tr.mst.hyb.base.principals bundle.ikB <;>
+          cases hOpk : bundle.opkB? <;>
+          simp only [hOpk, s_ideal, sessEntry, initRec] <;>
+          exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+      rcases hFinBase with ⟨hPrinEq, hSpkEq, hOpkEq, hAdvEq, hSessEq, hUsedEq, hRoEq,
+        hInitEq, hRecvEq, hIdealEq⟩
+      set bs' : AuthM5B2TraceState S :=
+        { bs with
+          tr := { bs.tr with
+            mst := fin.2,
+            sendRecs := if isIdealSend then bs.tr.sendRecs else (u.val, bundle.spkB) :: bs.tr.sendRecs },
+          nonB2RootKeys := if isIdealSend then bs.nonB2RootKeys else drKey.rootKey :: bs.nonB2RootKeys }
+      have hSubHyb : AuthHybridTraceSub bs.tr.mst.hyb bs'.tr.mst.hyb :=
+        ⟨⟨by rw [hPrinEq], by rw [hSpkEq], by rw [hOpkEq], by rw [hAdvEq],
+          by rw [hSessEq]; exact List.sublist_cons_self _ _⟩,
+         by rw [hInitEq]; exact List.sublist_cons_self _ _, by rw [hRecvEq],
+         by rw [hIdealEq]; split_ifs; exact List.sublist_cons_self _ _; exact List.Sublist.refl _⟩
+      have hSendSub : bs.tr.sendRecs.Sublist bs'.tr.sendRecs := by
+        dsimp [bs']; split_ifs; exact List.Sublist.refl _; exact List.sublist_cons_self _ _
+      have hNonB2Sub : bs.nonB2RootKeys.Sublist bs'.nonB2RootKeys := by
+        dsimp [bs']; split_ifs; exact List.Sublist.refl _; exact List.sublist_cons_self _ _
+      have hValidPeer := koskBundleOk_imp_validPeerKeys P bs.tr.mst.hyb.base hInv.validKS.1 bundle hKosk
+      have hValidKS' : ValidAuthKeyStoresFull S P bs'.tr.mst.hyb.base := by
+        rcases hInv.validKS with ⟨hKS, hVSI, hUsed⟩
+        refine ⟨⟨by rw [hPrinEq]; exact hKS.1, by rw [hSpkEq]; exact hKS.2.1,
+          by rw [hOpkEq]; exact hKS.2.2.1, by rw [hPrinEq]; exact hKS.2.2.2.1,
+          by rw [hSpkEq, hPrinEq]; exact hKS.2.2.2.2.1,
+          by rw [hOpkEq]; exact hKS.2.2.2.2.2.1, by rw [hAdvEq]; exact hKS.2.2.2.2.2.2⟩, ?_, ?_⟩
+        · unfold sessPksAuth; rw [hSessEq, List.map_cons, List.map_cons]; dsimp only
+          refine (validSessionIds_cons S sid ((sessPksAuth S P bs.tr.mst.hyb.base).map Prod.fst)
+            (by rcases hSendSid with ⟨_, rfl⟩ | ⟨_, rfl⟩ <;> trivial) hVSI ?_).1
+          rw [← hUsed]; apply List.any_eq_false.mpr; intro s0 hs0 hEq
+          have hC : bs.tr.mst.hyb.base.usedSendSessions.contains sid = true :=
+            List.contains_iff_mem.mpr (beq_iff_eq.mp hEq ▸ hs0)
+          rw [h2F] at hC; cases hC
+        · unfold sessPksAuth; rw [hUsedEq, hSessEq, List.map_cons, List.map_cons]; dsimp only; rw [hUsed]; rfl
+      have hViNew : ValidIdealAuthSession S P bs'.tr.mst.hyb s_ideal sessEntry u.val uEntry
+          kemCoins ss initRec :=
+        ⟨by rw [hSessEq]; exact List.mem_cons_self .., rfl, length_of_mem_support_sampleScalar32 hek,
+         rfl, rfl, rfl, rfl, rfl, by rw [hPrinEq]; exact huMem0,
+         by rcases hSendSid with ⟨_, rfl⟩ | ⟨_, rfl⟩ <;> rfl, rfl, hEnc,
+         by rw [hInitEq]; exact List.mem_cons_self .., rfl, rfl, rfl,
+         hValidPeer.1, hValidPeer.2.1, hValidPeer.2.2⟩
+      have hSpkRegNew : (isGameSpk P bs'.tr.mst.hyb.base.spkBundles sessEntry.peerSpkPk ||
+          isAdvRegistered P bs'.tr.mst.hyb.base.advKeys sessEntry.peerSpkPk) = true := by
+        rw [hSpkEq, hAdvEq]; unfold koskBundleOk at hKosk
+        exact (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp hKosk).1).2
+      have hSendRecsLen' : bs'.tr.sendRecs.length + remS ≤ S.N_send_tot := by
+        dsimp [bs']; split_ifs <;> (have := hInv.sendRecsLen; (try rw [List.length_cons]); omega)
+      have hMonoDh : badAuthM5Dh1StrongLatched P b.q_total bs.tr = true →
+          badAuthM5Dh1StrongLatched P b.q_total bs'.tr = true :=
+        badDh1_mono_of_nonCorrupt_inv hP hInv hValidKS' hSubHyb.base_sub
+          (by rw [hAdvEq]; have := hInv.advKeyLen; omega) (by dsimp [bs']; have := hInv.advRoLen; omega)
+          (by omega) (by dsimp [bs']; have := hInv.respRecsLen; omega)
+          (hSendSub := hSendSub) (hPrinSub := by rw [hPrinEq])
+      have hMonoB2 : ∀ slot, badRootHitB2FromSrc slot bs = true → badRootHitB2FromSrc slot bs' = true :=
+        fun slot => badRootHitB2FromSrc_mono_nonCorrupt slot hPrinEq hNonB2Sub (List.Sublist.refl _) (List.Sublist.refl _)
+      have hAb := isAuthG3Abort_mono_of_extends P (authHybridExtends_of_traceSub P hSubHyb)
+      refine ⟨{
+        validKS := hValidKS'
+        validIdeal := fun s0 hs0 => by
+          have hOld : s0 ∈ bs.tr.mst.hyb.idealSessions →
+              ∃ se u0 uE0 kc ss0 iR,
+                ValidIdealAuthSession S P bs'.tr.mst.hyb s0 se u0 uE0 kc ss0 iR ∧
+                (isGameSpk P bs'.tr.mst.hyb.base.spkBundles se.peerSpkPk ||
+                  isAdvRegistered P bs'.tr.mst.hyb.base.advKeys se.peerSpkPk) = true := fun hM => by
+            rcases hInv.validIdeal s0 hM with ⟨se, u0, uE0, kc, ss0, iR, hVi0, hSpk0⟩
+            rcases validIdealAuthSession_of_traceSub P hSubHyb hVi0 with ⟨uE1, _, _, hVi1⟩
+            exact ⟨se, u0, uE1, kc, ss0, iR, hVi1,
+              isGameSpk_or_isAdvRegistered_mono_of_traceSub P hSubHyb.base_sub _ hSpk0⟩
+          rw [hIdealEq] at hs0; split_ifs at hs0
+          · rcases List.mem_cons.mp hs0 with rfl | hTl
+            · exact ⟨sessEntry, u.val, uEntry, kemCoins, ss, initRec, hViNew, hSpkRegNew⟩
+            · exact hOld hTl
+          · exact hOld hs0
+        advRoLen := by dsimp [bs']; have := hInv.advRoLen; omega
+        advKeyLen := by rw [hAdvEq]; have := hInv.advKeyLen; omega
+        sendRecsLen := hSendRecsLen'
+        respRecsLen := hInv.respRecsLen
+        recvCountLe := hInv.recvCountLe
+        nonB2Len := by dsimp [bs']; split_ifs <;> (have := hInv.nonB2Len; (try rw [List.length_cons]); omega)
+        sendRecsSenders := fun rec hrec => by
+          rw [hPrinEq]; dsimp [bs'] at hrec; split_ifs at hrec
+          · exact hInv.sendRecsSenders rec hrec
+          · rcases List.mem_cons.mp hrec with rfl | hTl
+            · exact ⟨uEntry, huMem0⟩
+            · exact hInv.sendRecsSenders rec hTl
+        validB2Srcs := fun sr hsr => validB2SrcRec_of_traceSub P hSubHyb (List.Sublist.refl _) (Nat.le_refl _) (hInv.validB2Srcs sr hsr)
+        b2SrcNodup := hInv.b2SrcNodup
+        b2LatchedLt := hInv.b2LatchedLt
+        roOrigin := fun sec dk hF => by
+          have hOld := fun h => roOrigin_lift_old (bs' := bs') (sec := sec) (dk := dk) P hInv.roOrigin hSubHyb h
+            (hSndSub := hSendSub) (hCorrMono := fun _ p hm hc => ⟨p, by rw [hPrinEq]; exact hm, rfl, hc⟩)
+          rw [hRoEq] at hF
+          by_cases hId : isIdealSend = true
+          · simp only [hId, ↓reduceIte] at hDrInfo; rw [hDrInfo] at hF; exact hOld hF
+          · have hIdF : isIdealSend = false := Bool.eq_false_iff.mpr hId
+            simp only [hId] at hDrInfo
+            unfold evalHkdfOrRo at hDrInfo; simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hDrInfo
+            cases hOldF : bs.tr.mst.hyb.base.roCache.find? (fun (inp, _) => inp == secrets) with
+            | some _ =>
+              rw [hOldF, mem_support_pure_iff] at hDrInfo; injection hDrInfo with _ hRoC; subst hRoC
+              exact hOld hF
+            | none =>
+              rw [hOldF, MonadAttach.mem_support_bind] at hDrInfo
+              rcases hDrInfo with ⟨_, _, hEq⟩; rw [mem_support_pure_iff] at hEq
+              injection hEq with _ hRoC; subst hRoC
+              rw [List.find?_cons] at hF; dsimp only at hF
+              cases hBeq : (secrets == sec)
+              · rw [hBeq] at hF; exact hOld hF
+              · have hSecEq := beq_iff_eq.mp hBeq; subst hSecEq
+                refine Or.inr (Or.inl ⟨bs.tr.mst.hyb.base, u, uEntry, uEntry, bundle, kemCoins, ss,
+                  sessEntry, s_ideal, initRec, hInv.validKS.1, hSubHyb.base_sub, hFU, rfl, ?_,
+                  rfl, rfl, rfl, hViNew, ?_, by dsimp [bs']; simp [hIdF], hIdF⟩)
+                · unfold koskBundleOk at hKosk; exact (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp hKosk).1).2
+                · unfold idealSessionSecrets; dsimp only [s_ideal, sessEntry, secrets]; rw [Option.map_map]; rfl
+        hitSound := fun hNE => by
+          rcases hInv.hitSound hNE with hA | hD | ⟨sr, hsr, hH⟩
+          · exact Or.inl (hAb hA)
+          · exact Or.inr (Or.inl (hMonoDh hD))
+          · exact Or.inr (Or.inr ⟨sr, hsr, hMonoB2 sr.srcSlot hH⟩) },
+        hSubHyb, hNonB2Sub, List.Sublist.refl _, List.Sublist.refl _, hAb, hMonoDh, hMonoB2⟩
+
+/-! ### Step preservation for `recv` -/
+
+private theorem authM5B2RecvSched_preserves_inv {S : Setup} (b : QueryBudget) (P : Primitives)
+    (hP : CryptoWellFormedPrimitivesδ P) (lazyB2 : Bool) (targetSrc : Option ℕ)
+    (sampRk : ProbComp Bytes) (remT remRR remS remR : ℕ)
+    (bs : AuthM5B2TraceState S) (hInv : AuthM5B2RunInv S b P (remT + 1) remRR remS (remR + 1) bs)
+    (k : Fin S.N_id) (j : Fin S.N_recv) (kEntry : PrincipalEntry) (bEntry : SpkBundleEntry)
+    (opkPk? dh4? : Option Bytes) (ss : Bytes) (msg : PreKeyMsg)
+    (rKem : _root_.SignalPqxdh.Security.RecvKemRecord)
+    (hKosk : koskSenderOk P bs.tr.mst.hyb.base.principals bs.tr.mst.hyb.base.advKeys msg.hdr.ikAPk = true)
+    (hValidResp : ValidAuthRespHandshake S P
+      { bs.tr.mst.hyb with recvKemRecs := rKem :: bs.tr.mst.hyb.recvKemRecs }
+      k j kEntry bEntry opkPk? dh4? ss rKem msg.hdr)
+    (hIkLen : msg.hdr.ikAPk.length = 32)
+    (finMst : AuthM5RecvScheduleRes S → AuthM5State S)
+    (hFinSub : ∀ res, AuthHybridTraceSub
+        { bs.tr.mst.hyb with recvKemRecs := rKem :: bs.tr.mst.hyb.recvKemRecs } (finMst res).hyb ∧
+      (finMst res).hyb.base.principals = bs.tr.mst.hyb.base.principals ∧
+      (finMst res).hyb.base.spkBundles = bs.tr.mst.hyb.base.spkBundles ∧
+      (finMst res).hyb.base.advKeys = bs.tr.mst.hyb.base.advKeys ∧
+      (finMst res).hyb.base.roCache = res.2.1 ∧
+      (finMst res).hyb.idealSessions = bs.tr.mst.hyb.idealSessions ∧
+      ValidAuthKeyStoresFull S P (finMst res).hyb.base)
+    {schedRes : AuthM5B2RecvSchedRes S}
+    (hSup : schedRes ∈ support (evalAuthM5B2RecvSchedule lazyB2 targetSrc sampRk P
+      { bs with tr := { bs.tr with mst := { bs.tr.mst with hyb :=
+          { bs.tr.mst.hyb with recvKemRecs := rKem :: bs.tr.mst.hyb.recvKemRecs } } } }
+      k.val j.val kEntry bEntry opkPk?
+      (recvHandshakeSecrets P kEntry bEntry dh4? ss msg.hdr) msg)) :
+    let rRec : AuthRespRecord := { bKey := (k.val, j.val), ikAPk := msg.hdr.ikAPk, ekAPk := msg.hdr.ekAPk }
+    AuthM5B2StepPost b P remT remRR remS remR bs
+      { tr := { bs.tr with mst := finMst schedRes.1, respRecs := rRec :: bs.tr.respRecs }
+        recvCount := bs.recvCount + 1
+        nonB2RootKeys := schedRes.2.1
+        b2SrcRecs := schedRes.2.2.1
+        b2RootHitAtRec := schedRes.2.2.2
+        b2SrcHitLatched := bs.b2SrcHitLatched } := by
+  dsimp only
+  set secrets := recvHandshakeSecrets P kEntry bEntry dh4? ss msg.hdr
+  set rRec : AuthRespRecord := { bKey := (k.val, j.val), ikAPk := msg.hdr.ikAPk, ekAPk := msg.hdr.ekAPk }
+  set bs' : AuthM5B2TraceState S := {
+    tr := { bs.tr with mst := finMst schedRes.1, respRecs := rRec :: bs.tr.respRecs }
+    recvCount := bs.recvCount + 1
+    nonB2RootKeys := schedRes.2.1
+    b2SrcRecs := schedRes.2.2.1
+    b2RootHitAtRec := schedRes.2.2.2
+    b2SrcHitLatched := bs.b2SrcHitLatched }
+  rcases hFinSub schedRes.1 with ⟨hSubDec, hPrinEq, hSpkEq, hAdvEq, hRoEq, hIdealEq, hValidKS'⟩
+  have hSubHyb : AuthHybridTraceSub bs.tr.mst.hyb bs'.tr.mst.hyb :=
+    ⟨hSubDec.base_sub, hSubDec.initRecs_sub, (List.sublist_cons_self _ _).trans hSubDec.recvRecs_sub,
+     hSubDec.idealSessions_sub⟩
+  have hRespSub : bs.tr.respRecs.Sublist bs'.tr.respRecs := List.sublist_cons_self _ _
+  have hDh1Sec : FgGapDh.extractDh1 secrets = P.x25519 bEntry.spkSk msg.hdr.ikAPk := by
+    unfold secrets recvHandshakeSecrets
+    exact extractDh1_buildSecrets (hP.toWellFormedPrimitivesδ.x25519_len bEntry.spkSk msg.hdr.ikAPk)
+  have hAb := isAuthG3Abort_mono_of_extends P (authHybridExtends_of_traceSub P hSubHyb)
+  have hMonoDh : badAuthM5Dh1StrongLatched P b.q_total bs.tr = true →
+      badAuthM5Dh1StrongLatched P b.q_total bs'.tr = true :=
+    badDh1_mono_of_nonCorrupt_inv hP hInv hValidKS' hSubHyb.base_sub
+      (by rw [hAdvEq]; have := hInv.advKeyLen; omega) (by dsimp [bs']; have := hInv.advRoLen; omega)
+      (by dsimp [bs']; have := hInv.sendRecsLen; omega)
+      (by dsimp [bs']; have := hInv.respRecsLen; omega)
+      (hRespSub := hRespSub) (hPrinSub := by rw [hPrinEq])
+  have hLiftOldRo : ∀ sec dk,
+      bs.tr.mst.hyb.base.roCache.find? (fun (s, _) => s == sec) = some (sec, dk) →
+      bs.b2SrcRecs.Sublist bs'.b2SrcRecs →
+      sec ∈ bs'.tr.advRoLog ∨ AuthM5SendRoOrigin S P bs' sec ∨ AuthM5NonB2RespOrigin S P bs' sec ∨
+      (∃ sr ∈ bs'.b2SrcRecs, sr.secrets = sec ∧ sr.rkStar = dk.rootKey) := fun sec dk hF hSrcSub =>
+    roOrigin_lift_old (bs' := bs') P hInv.roOrigin hSubHyb hF (hRspSub := hRespSub) (hSrcSub := hSrcSub)
+      (hCorrMono := fun _ p hm hc => ⟨p, by rw [hPrinEq]; exact hm, rfl, hc⟩)
+  have hLiftOldHit : bs.nonB2RootKeys.Sublist bs'.nonB2RootKeys → bs.b2SrcRecs.Sublist bs'.b2SrcRecs →
+      (!bs.b2RootHitAtRec.isEmpty) = true →
+      isAuthG3Abort P bs'.tr.mst.hyb = true ∨ badAuthM5Dh1StrongLatched P b.q_total bs'.tr = true ∨
+      ∃ sr ∈ bs'.b2SrcRecs, badRootHitB2FromSrc sr.srcSlot bs' = true := fun hNBSub hSrcSub hNE => by
+    rcases hInv.hitSound hNE with hA | hD | ⟨sr, hsr, hH⟩
+    · exact Or.inl (hAb hA)
+    · exact Or.inr (Or.inl (hMonoDh hD))
+    · exact Or.inr (Or.inr ⟨sr, hSrcSub.subset hsr,
+        badRootHitB2FromSrc_mono_nonCorrupt sr.srcSlot hPrinEq hNBSub hSrcSub (List.Sublist.refl _) hH⟩)
+  have hFinish :
+      bs.nonB2RootKeys.Sublist bs'.nonB2RootKeys →
+      bs'.nonB2RootKeys.length ≤ bs.nonB2RootKeys.length + 1 →
+      bs.b2SrcRecs.Sublist bs'.b2SrcRecs →
+      (∀ sr ∈ bs'.b2SrcRecs, ValidB2SrcRec S P bs' sr) →
+      (bs'.b2SrcRecs.map AuthM5B2SrcRec.srcSlot).Nodup →
+      AuthM5B2RoOriginInv S P bs' →
+      ((!bs'.b2RootHitAtRec.isEmpty) = true →
+        isAuthG3Abort P bs'.tr.mst.hyb = true ∨ badAuthM5Dh1StrongLatched P b.q_total bs'.tr = true ∨
+        ∃ sr ∈ bs'.b2SrcRecs, badRootHitB2FromSrc sr.srcSlot bs' = true) →
+      AuthM5B2StepPost b P remT remRR remS remR bs bs' := fun hNBSub hNBLen hSrcSub hVSrcs hNodup hRoO hHitS =>
+    ⟨{ validKS := hValidKS'
+       validIdeal := validAllIdealAuthSessions_of_traceSub P hSubHyb hIdealEq hInv.validIdeal
+       advRoLen := by dsimp [bs']; have := hInv.advRoLen; omega
+       advKeyLen := by rw [hAdvEq]; have := hInv.advKeyLen; omega
+       sendRecsLen := hInv.sendRecsLen
+       respRecsLen := by dsimp [bs']; have := hInv.respRecsLen; omega
+       recvCountLe := by dsimp [bs']; have := hInv.recvCountLe; omega
+       nonB2Len := by have := hInv.nonB2Len; omega
+       sendRecsSenders := fun rec hr => by rw [hPrinEq]; exact hInv.sendRecsSenders rec hr
+       validB2Srcs := hVSrcs
+       b2SrcNodup := hNodup
+       b2LatchedLt := fun s hs => Nat.lt_succ_of_lt (hInv.b2LatchedLt s hs)
+       roOrigin := hRoO
+       hitSound := hHitS },
+     hSubHyb, hNBSub, hSrcSub, List.Sublist.refl _, hAb, hMonoDh,
+     fun slot => badRootHitB2FromSrc_mono_nonCorrupt slot hPrinEq hNBSub hSrcSub (List.Sublist.refl _)⟩
+  unfold evalAuthM5B2RecvSchedule at hSup; dsimp only at hSup
+  cases hMatch : bs.tr.mst.hyb.idealSessions.find?
+      (matchIdealAuthHandshake P kEntry.ikAPk bEntry.spkPk opkPk? bEntry.pqspkPk msg.hdr) with
+  | some s =>
+    rw [hMatch] at hSup; dsimp only at hSup
+    have hSame : schedRes.1.2.1 = bs.tr.mst.hyb.base.roCache ∧
+        schedRes.2.1 = bs.nonB2RootKeys ∧ schedRes.2.2.1 = bs.b2SrcRecs ∧
+        schedRes.2.2.2 = bs.b2RootHitAtRec := by
+      split_ifs at hSup
+      · rw [mem_support_pure_iff] at hSup; subst hSup; exact ⟨rfl, rfl, rfl, rfl⟩
+      · simp only [MonadAttach.mem_support_bind, mem_support_pure_iff] at hSup
+        rcases hSup with ⟨_, _, rfl⟩; exact ⟨rfl, rfl, rfl, rfl⟩
+    rcases hSame with ⟨hRoS, hNbS, hSrcS, hHitS⟩
+    refine hFinish (by dsimp [bs']; rw [hNbS]) (by dsimp [bs']; rw [hNbS]; omega)
+      (by dsimp [bs']; rw [hSrcS])
+      (fun sr hsr => validB2SrcRec_of_traceSub P hSubHyb hRespSub (Nat.le_succ _)
+        (hInv.validB2Srcs sr (by dsimp [bs'] at hsr; rw [hSrcS] at hsr; exact hsr)))
+      (by dsimp [bs']; rw [hSrcS]; exact hInv.b2SrcNodup)
+      (fun sec dk hF => by rw [hRoEq, hRoS] at hF; exact hLiftOldRo sec dk hF (by dsimp [bs']; rw [hSrcS]))
+      (fun hNE => hLiftOldHit (by dsimp [bs']; rw [hNbS]) (by dsimp [bs']; rw [hSrcS])
+        (by dsimp [bs'] at hNE; rw [hHitS] at hNE; exact hNE))
+  | none =>
+    rw [hMatch] at hSup; dsimp only at hSup
+    cases hB2 : (findHonestPrincipal P bs.tr.mst.hyb.base.principals msg.hdr.ikAPk).bind
+        (fun (sIdx, sEntry) => if !sEntry.corrupted then some sIdx else none) with
+    | none =>
+      rw [hB2] at hSup; unfold evalAuthM5B2RecvNonB2 at hSup
+      simp only [MonadAttach.mem_support_bind, mem_support_pure_iff] at hSup
+      rcases hSup with ⟨⟨dk, roC⟩, hHkdf, ⟨⟨_, _⟩, _⟩, _, rfl⟩
+      have hSenderCase :
+          (∃ sk_a pk_a, (sk_a, pk_a) ∈ bs.tr.mst.hyb.base.advKeys ∧ P.pow8 msg.hdr.ikAPk = P.pow8 pk_a) ∨
+          (∃ u_p pE, (u_p, pE) ∈ bs.tr.mst.hyb.base.principals ∧
+            P.pow8 msg.hdr.ikAPk = P.pow8 pE.ikAPk ∧ pE.corrupted = true) := by
+        cases hFP : findHonestPrincipal P bs.tr.mst.hyb.base.principals msg.hdr.ikAPk with
+        | none =>
+          unfold koskSenderOk at hKosk
+          rcases Bool.or_eq_true_iff.mp hKosk with hHon | hAdv
+          · exfalso; unfold isGameIdKey at hHon; rw [hFP] at hHon; cases hHon
+          · rcases List.any_eq_true.mp hAdv with ⟨⟨sk_a, pk_a⟩, hM, hP'⟩
+            exact Or.inl ⟨sk_a, pk_a, hM, beq_iff_eq.mp hP'⟩
+        | some sp =>
+          rcases sp with ⟨sIdx, sEntry⟩; rw [hFP] at hB2; dsimp only [Option.bind_some] at hB2
+          have hCorr : sEntry.corrupted = true := by cases hC : sEntry.corrupted <;> simp_all
+          have hFP' : bs.tr.mst.hyb.base.principals.find?
+              (fun (_, e) => P.pow8 msg.hdr.ikAPk == P.pow8 e.ikAPk) = some (sIdx, sEntry) := hFP
+          exact Or.inr ⟨sIdx, sEntry, List.mem_of_find?_eq_some hFP',
+            beq_iff_eq.mp (List.find?_some (p := fun (x : Nat × PrincipalEntry) =>
+              P.pow8 msg.hdr.ikAPk == P.pow8 x.2.ikAPk) hFP'), hCorr⟩
+      refine hFinish (List.sublist_cons_self _ _) (by dsimp [bs']; simp) (List.Sublist.refl _)
+        (fun sr hsr => validB2SrcRec_of_traceSub P hSubHyb hRespSub (Nat.le_succ _) (hInv.validB2Srcs sr hsr))
+        hInv.b2SrcNodup (fun sec dk0 hF => by
+          rw [hRoEq] at hF; unfold evalHkdfOrRo at hHkdf
+          simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hHkdf
+          cases hOld : bs.tr.mst.hyb.base.roCache.find? (fun (inp, _) => inp == secrets) with
+          | some _ =>
+            rw [hOld, mem_support_pure_iff] at hHkdf; injection hHkdf with _ hEqC; subst hEqC
+            exact hLiftOldRo sec dk0 hF (List.Sublist.refl _)
+          | none =>
+            rw [hOld, MonadAttach.mem_support_bind] at hHkdf
+            rcases hHkdf with ⟨_, _, hEq⟩; rw [mem_support_pure_iff] at hEq
+            injection hEq with _ hEqC; subst hEqC; rw [List.find?_cons] at hF; dsimp only at hF
+            cases hBeq : (secrets == sec)
+            · rw [hBeq] at hF; exact hLiftOldRo sec dk0 hF (List.Sublist.refl _)
+            · have hSecEq := beq_iff_eq.mp hBeq; subst hSecEq
+              refine Or.inr (Or.inr (Or.inl ⟨rRec, bEntry, List.mem_cons_self ..,
+                by rw [hSpkEq]; exact hValidResp.2.1, hIkLen, hDh1Sec, ?_⟩))
+              rcases hSenderCase with ⟨sk_a, pk_a, hAdv, hPow⟩ | ⟨u_p, pE, hpMem, hPow, hCorr⟩
+              · exact Or.inl ⟨sk_a, pk_a, by rw [hAdvEq]; exact hAdv, hPow⟩
+              · exact Or.inr ⟨u_p, pE, by rw [hPrinEq]; exact hpMem, hPow, hCorr⟩)
+        (fun hNE => hLiftOldHit (List.sublist_cons_self _ _) (List.Sublist.refl _) hNE)
+    | some sIdx =>
+      rw [hB2] at hSup; dsimp only at hSup
+      cases hFP : findHonestPrincipal P bs.tr.mst.hyb.base.principals msg.hdr.ikAPk with
+      | none => rw [hFP] at hB2; cases hB2
+      | some spH =>
+        rcases spH with ⟨sIdx0, sEntry⟩; rw [hFP] at hB2; dsimp only [Option.bind_some] at hB2
+        have ⟨hNC, hIdxEq⟩ : (!sEntry.corrupted) = true ∧ sIdx0 = sIdx := by
+          cases hC : sEntry.corrupted <;> simp_all
+        subst hIdxEq
+        have hFP' : bs.tr.mst.hyb.base.principals.find?
+            (fun (_, e) => P.pow8 msg.hdr.ikAPk == P.pow8 e.ikAPk) = some (sIdx0, sEntry) := hFP
+        have hsMem := List.mem_of_find?_eq_some hFP'
+        have hPowS : P.pow8 msg.hdr.ikAPk = P.pow8 sEntry.ikAPk :=
+          beq_iff_eq.mp (List.find?_some (p := fun (x : Nat × PrincipalEntry) =>
+            P.pow8 msg.hdr.ikAPk == P.pow8 x.2.ikAPk) hFP')
+        let mkOut (dk : DRKey) (roC : List (Bytes × DRKey)) (wasMiss : Bool)
+            (rrc : List ((Bytes × Bytes) × (Bytes × Bytes))) : AuthM5B2RecvSchedRes S :=
+          ((none, roC, rrc, bs.tr.mst.idealRootCache, bs.tr.mst.mkSaltCache), bs.nonB2RootKeys,
+            (if wasMiss then
+              { srcSlot := bs.recvCount, uIdx := sIdx0, bKey := (k.val, j.val),
+                secrets := secrets, rkStar := dk.rootKey } :: bs.b2SrcRecs
+             else bs.b2SrcRecs),
+            (if bs.nonB2RootKeys.contains dk.rootKey then bs.recvCount :: bs.b2RootHitAtRec else bs.b2RootHitAtRec))
+        have hExtractB2 : ∃ dk roC wasMiss rrc,
+            (if wasMiss then bs.tr.mst.hyb.base.roCache.find? (fun (inp, _) => inp == secrets) = none ∧
+               roC = (secrets, dk) :: bs.tr.mst.hyb.base.roCache
+             else bs.tr.mst.hyb.base.roCache.find? (fun (inp, _) => inp == secrets) = some (secrets, dk) ∧
+               roC = bs.tr.mst.hyb.base.roCache) ∧ schedRes = mkOut dk roC wasMiss rrc := by
+          have hTail : ∀ dk roC wasMiss,
+              schedRes ∈ support ((if lazyB2 = true then pure bs.tr.mst.hyb.base.rootRoCache
+                else evalRootKdfOrRo true P bs.tr.mst.hyb.base.rootRoCache dk.rootKey
+                  (P.x25519 bEntry.spkSk msg.ephAPk) >>= fun p => pure p.2) >>= fun rrc =>
+                pure (mkOut dk roC wasMiss rrc)) → ∃ rrc, schedRes = mkOut dk roC wasMiss rrc := by
+            intro dk roC wasMiss hT
+            cases lazyB2
+            · simp only [Bool.false_eq_true, ↓reduceIte, bind_assoc, pure_bind,
+                MonadAttach.mem_support_bind, mem_support_pure_iff] at hT
+              rcases hT with ⟨p, _, hEq⟩; exact ⟨p.2, hEq⟩
+            · simp only [↓reduceIte, pure_bind, mem_support_pure_iff] at hT; exact ⟨_, hT⟩
+          cases hRoFind : bs.tr.mst.hyb.base.roCache.find? (fun (inp, _) => inp == secrets) with
+          | some p0 =>
+            rcases p0 with ⟨sec0, dk0⟩
+            have hSec0Eq : sec0 = secrets :=
+              beq_iff_eq.mp (List.find?_some (p := fun (x : Bytes × DRKey) => x.1 == secrets) hRoFind)
+            subst hSec0Eq; rw [hRoFind] at hSup; dsimp only at hSup; rw [pure_bind] at hSup
+            rcases hTail dk0 bs.tr.mst.hyb.base.roCache false
+              (by cases lazyB2 <;> simpa only [↓reduceIte, Bool.false_eq_true, bind_assoc, pure_bind, mkOut] using hSup)
+              with ⟨rrc, hEq⟩
+            exact ⟨dk0, bs.tr.mst.hyb.base.roCache, false, rrc, ⟨rfl, rfl⟩, hEq⟩
+          | none =>
+            rw [hRoFind] at hSup; dsimp only at hSup
+            have hMiss : ∃ dk0, schedRes ∈ support ((if lazyB2 = true then pure bs.tr.mst.hyb.base.rootRoCache
+                else evalRootKdfOrRo true P bs.tr.mst.hyb.base.rootRoCache dk0.rootKey
+                  (P.x25519 bEntry.spkSk msg.ephAPk) >>= fun p => pure p.2) >>= fun rrc =>
+                pure (mkOut dk0 ((secrets, dk0) :: bs.tr.mst.hyb.base.roCache) true rrc)) := by
+              by_cases hTgt : (targetSrc == some bs.recvCount) = true
+              · simp only [hTgt, ↓reduceIte, pure_bind, MonadAttach.mem_support_bind] at hSup
+                rcases hSup with ⟨rk, _, ck, _, pk, _, hSup⟩
+                exact ⟨{ rootKey := rk, chainKey := ck, pqrKey := pk },
+                  by cases lazyB2 <;> simpa only [↓reduceIte, Bool.false_eq_true, bind_assoc, pure_bind, mkOut] using hSup⟩
+              · simp only [Bool.eq_false_iff.mpr hTgt, Bool.false_eq_true, ↓reduceIte, pure_bind,
+                  MonadAttach.mem_support_bind] at hSup
+                rcases hSup with ⟨dk0, _, hSup⟩
+                exact ⟨dk0, by cases lazyB2 <;> simpa only [↓reduceIte, Bool.false_eq_true, bind_assoc, pure_bind, mkOut] using hSup⟩
+            rcases hMiss with ⟨dk0, hM⟩; rcases hTail dk0 _ true hM with ⟨rrc, hEq⟩
+            exact ⟨dk0, _, true, rrc, ⟨rfl, rfl⟩, hEq⟩
+        rcases hExtractB2 with ⟨dk, roC, wasMiss, rrc, hRoInfo, hSchedEq⟩
+        dsimp only [mkOut] at hSchedEq; subst hSchedEq
+        set srcRec : AuthM5B2SrcRec :=
+          { srcSlot := bs.recvCount, uIdx := sIdx0, bKey := (k.val, j.val),
+            secrets := secrets, rkStar := dk.rootKey }
+        have hSrcSub : bs.b2SrcRecs.Sublist bs'.b2SrcRecs := by
+          dsimp [bs']; split_ifs; exact List.sublist_cons_self _ _; exact List.Sublist.refl _
+        have hVSrcs' : ∀ sr ∈ bs'.b2SrcRecs, ValidB2SrcRec S P bs' sr := fun sr hsr => by
+          dsimp [bs'] at hsr; split_ifs at hsr
+          · rcases List.mem_cons.mp hsr with rfl | hTl
+            · rcases validAuthRespHandshake_of_traceSub P hSubDec hValidResp with ⟨kE', hkSec, _, hr'⟩
+              exact ⟨Nat.lt_succ_self _, sEntry, k, j, kE', bEntry, opkPk?, dh4?, ss, rKem,
+                msg.hdr, rRec, rfl, by rw [hPrinEq]; exact hsMem, hPowS, hr',
+                by dsimp only [secrets, recvHandshakeSecrets]; rw [hkSec],
+                List.mem_cons_self .., rfl, rfl, rfl, hIkLen⟩
+            · exact validB2SrcRec_of_traceSub P hSubHyb hRespSub (Nat.le_succ _) (hInv.validB2Srcs sr hTl)
+          · exact validB2SrcRec_of_traceSub P hSubHyb hRespSub (Nat.le_succ _) (hInv.validB2Srcs sr hsr)
+        have hNodup' : (bs'.b2SrcRecs.map AuthM5B2SrcRec.srcSlot).Nodup := by
+          dsimp [bs']; split_ifs
+          · rw [List.map_cons, List.nodup_cons]
+            refine ⟨fun hIn => ?_, hInv.b2SrcNodup⟩
+            rcases List.mem_map.mp hIn with ⟨sr0, hsr0, hEqSlot⟩
+            have := (hInv.validB2Srcs sr0 hsr0).1; dsimp [srcRec] at hEqSlot; omega
+          · exact hInv.b2SrcNodup
+        cases wasMiss with
+        | true =>
+          rcases hRoInfo with ⟨_, rfl⟩
+          refine hFinish (List.Sublist.refl _) (by dsimp [bs']; omega) hSrcSub hVSrcs' hNodup'
+            (fun sec dk1 hF => by
+              rw [hRoEq, List.find?_cons] at hF; dsimp only at hF
+              cases hBeq : (secrets == sec)
+              · rw [hBeq] at hF; exact hLiftOldRo sec dk1 hF hSrcSub
+              · rw [hBeq] at hF; injection hF with hP; injection hP with _ hDk1; subst hDk1
+                have hSecEq := beq_iff_eq.mp hBeq; subst hSecEq
+                exact Or.inr (Or.inr (Or.inr ⟨srcRec, by dsimp [bs']; exact List.mem_cons_self .., rfl, rfl⟩)))
+            (fun hNE => by
+              dsimp [bs'] at hNE
+              by_cases hC : bs.nonB2RootKeys.contains dk.rootKey = true
+              · refine Or.inr (Or.inr ⟨srcRec, by dsimp [bs']; exact List.mem_cons_self .., ?_⟩)
+                unfold badRootHitB2FromSrc
+                refine Bool.or_eq_true_iff.mpr (Or.inr (List.any_eq_true.mpr
+                  ⟨srcRec, by dsimp [bs']; exact List.mem_cons_self .., ?_⟩))
+                rw [find_principals_eq_some_of_mem hValidKS'.1.1 (by rw [hPrinEq]; exact hsMem)]
+                simp [bs', srcRec, hNC, List.mem_of_elem_eq_true hC]
+              · simp only [hC, Bool.false_eq_true, ↓reduceIte] at hNE
+                exact hLiftOldHit (List.Sublist.refl _) hSrcSub hNE)
+        | false =>
+          rcases hRoInfo with ⟨hRoFind, rfl⟩
+          refine hFinish (List.Sublist.refl _) (by dsimp [bs']; omega) hSrcSub hVSrcs' hNodup'
+            (fun sec dk1 hF => by rw [hRoEq] at hF; exact hLiftOldRo sec dk1 hF hSrcSub)
+            (fun hNE => by
+              dsimp [bs'] at hNE
+              by_cases hC : bs.nonB2RootKeys.contains dk.rootKey = true
+              · rcases hInv.roOrigin secrets dk hRoFind with hInLog | hSendO | hNonB2O | ⟨sr, hsrMem, hsrSec, hsrRk⟩
+                · exact Or.inr (Or.inl (hMonoDh (badDh1Strong_of_mem_advRoLog P hP b.q_total bs.tr hInv.validKS
+                    (by have := hInv.advRoLen; omega) hsMem hNC hPowS hValidResp.2.1 hInLog hDh1Sec)))
+                · rcases b2Recv_sendRoOrigin_imp_abort_or_badDh1 P hP b.q_total bs hInv.validKS
+                    (by have : S.N_send_tot ≤ S.N_dh := by unfold Setup.N_dh; omega
+                        have := hInv.sendRecsLen; omega) hValidResp hFP hNC hSendO with hAbDec | hDh
+                  · exact Or.inl (isAuthG3Abort_mono_of_extends P (authHybridExtends_of_traceSub P hSubDec) hAbDec)
+                  · exact Or.inr (Or.inl (hMonoDh hDh))
+                · rcases b2Recv_nonB2RespOrigin_imp_abort_or_badDh1 P hP b.q_total bs hInv.validKS
+                    (by have := hInv.advKeyLen; omega)
+                    (by have : S.N_recv_tot ≤ S.N_sess_tot := by unfold Setup.N_sess_tot; omega
+                        have := hInv.respRecsLen; omega)
+                    hsMem hNC hPowS hIkLen hValidResp.2.1 hDh1Sec hNonB2O with hAb0 | hDh
+                  · exact Or.inl (hAb hAb0)
+                  · exact Or.inr (Or.inl (hMonoDh hDh))
+                · rcases b2Recv_b2SrcOrigin_imp_abort_or_badDh1_or_same_sender P hP b.q_total bs hInv.validKS
+                    (by have : S.N_recv_tot ≤ S.N_sess_tot := by unfold Setup.N_sess_tot; omega
+                        have := hInv.respRecsLen; omega)
+                    hsMem hNC hPowS hIkLen hValidResp.2.1 hDh1Sec (hInv.validB2Srcs sr hsrMem) hsrSec with
+                    hAb0 | hDh | hSameU
+                  · exact Or.inl (hAb hAb0)
+                  · exact Or.inr (Or.inl (hMonoDh hDh))
+                  · refine Or.inr (Or.inr ⟨sr, hSrcSub.subset hsrMem, ?_⟩)
+                    unfold badRootHitB2FromSrc
+                    refine Bool.or_eq_true_iff.mpr (Or.inr (List.any_eq_true.mpr ⟨sr, hSrcSub.subset hsrMem, ?_⟩))
+                    rw [hSameU, find_principals_eq_some_of_mem hValidKS'.1.1 (by rw [hPrinEq]; exact hsMem)]
+                    simp [bs', hNC, hsrRk, List.mem_of_elem_eq_true hC]
+              · simp only [hC, Bool.false_eq_true, ↓reduceIte] at hNE
+                exact hLiftOldHit (List.Sublist.refl _) hSrcSub hNE)
+
+private theorem authM5B2RecvStep_preserves_inv {S : Setup} (b : QueryBudget) (P : Primitives)
+    (hP : CryptoWellFormedPrimitivesδ P) (lazyB2 : Bool) (targetSrc : Option ℕ)
+    (sampRk : ProbComp Bytes) (k : Fin S.N_id) (j : Fin S.N_recv)
+    (slot : Fin S.N_opk ⊕ Fin S.N_no_opk) (msg : PreKeyMsg)
+    (remT remRR remS remR : ℕ) (bs : AuthM5B2TraceState S)
+    (hInv : AuthM5B2RunInv S b P (remT + 1) remRR remS (remR + 1) bs)
+    {x : AuthResponse × AuthM5B2TraceState S}
+    (hx : x ∈ support (authM5B2RecvStep lazyB2 targetSrc sampRk P k j slot msg bs)) :
+    AuthM5B2StepPost b P remT remRR remS remR bs x.2 := by
+  let respRecs' := if msg.hdr.ikAPk.length == 32 && msg.hdr.ekAPk.length == 32 then
+    { bKey := (k.val, j.val), ikAPk := msg.hdr.ikAPk, ekAPk := msg.hdr.ekAPk } :: bs.tr.respRecs else bs.tr.respRecs
+  let bsE : AuthM5B2TraceState S := { bs with tr := { bs.tr with respRecs := respRecs' }, recvCount := bs.recvCount + 1 }
+  have hEarly : AuthM5B2StepPost b P remT remRR remS remR bs bsE := by
+    have hRespSubE : bs.tr.respRecs.Sublist respRecs' := by
+      dsimp only [respRecs']; split_ifs; exact List.sublist_cons_self _ _; exact List.Sublist.refl _
+    have hRespLenE : respRecs'.length + remR ≤ S.N_recv_tot := by
+      dsimp only [respRecs']; split_ifs <;> (have := hInv.respRecsLen; (try rw [List.length_cons]); omega)
+    have hMonoDhE := badDh1_mono_of_nonCorrupt_inv (bs' := bsE) hP hInv hInv.validKS (AuthBaseTraceSub.refl _)
+      (by dsimp only [bsE]; have := hInv.advKeyLen; omega) (by dsimp only [bsE]; have := hInv.advRoLen; omega)
+      (by dsimp only [bsE]; have := hInv.sendRecsLen; omega) (by dsimp only [bsE]; omega) (hRespSub := hRespSubE)
+    exact ⟨{ hInv with
+              advRoLen := by dsimp [bsE]; have := hInv.advRoLen; omega
+              advKeyLen := by dsimp [bsE]; have := hInv.advKeyLen; omega
+              respRecsLen := hRespLenE
+              recvCountLe := by dsimp [bsE]; have := hInv.recvCountLe; omega
+              nonB2Len := by dsimp [bsE]; have := hInv.nonB2Len; omega
+              validB2Srcs := fun sr hsr => validB2SrcRec_of_traceSub (bs1 := bs) (bs2 := bsE) P
+                (AuthHybridTraceSub.refl _) hRespSubE (Nat.le_succ _) (hInv.validB2Srcs sr hsr)
+              b2LatchedLt := fun s hs => Nat.lt_succ_of_lt (hInv.b2LatchedLt s hs)
+              roOrigin := roOrigin_of_same_roCache (bs' := bsE) P hInv.roOrigin (AuthHybridTraceSub.refl _) rfl
+                (hRspSub := hRespSubE)
+              hitSound := fun hNE => by
+                rcases hInv.hitSound hNE with hA | hD | hH
+                · exact Or.inl hA
+                · exact Or.inr (Or.inl (hMonoDhE hD))
+                · exact Or.inr (Or.inr hH) },
+      AuthHybridTraceSub.refl _, List.Sublist.refl _, List.Sublist.refl _, List.Sublist.refl _,
+      id, hMonoDhE, fun _ => id⟩
+  have hIfEarly : ∀ (c : Bool) (m : ProbComp (AuthResponse × AuthM5B2TraceState S)),
+      x ∈ support (if c then pure (.noneResp, bsE) else m) →
+      AuthM5B2StepPost b P remT remRR remS remR bs x.2 ∨ (c = false ∧ x ∈ support m) := by
+    intro c m h; cases c
+    · exact Or.inr ⟨rfl, h⟩
+    · simp only [↓reduceIte, mem_support_pure_iff] at h; rw [h]; exact Or.inl hEarly
+  unfold authM5B2RecvStep at hx; dsimp only at hx
+  rcases hIfEarly _ _ hx with h | ⟨h1F, hx⟩; · exact h
+  have hHdrOk : msg.hdr.ikAPk.length = 32 ∧ msg.hdr.ekAPk.length = 32 := by
+    simp only [Bool.not_eq_false', Bool.and_eq_true, beq_iff_eq] at h1F
+    exact ⟨h1F.1.1.2, h1F.1.2⟩
+  rcases hIfEarly _ _ hx with h | ⟨_, hx⟩; · exact h
+  rcases hIfEarly _ _ hx with h | ⟨h3F, hx⟩; · exact h
+  have hKosk : koskSenderOk P bs.tr.mst.hyb.base.principals bs.tr.mst.hyb.base.advKeys msg.hdr.ikAPk = true := by
+    simpa only [Bool.not_eq_false'] using h3F
+  cases hFK : bs.tr.mst.hyb.base.principals.find? (fun (idx, _) => idx == k.val) with
+  | none => rw [hFK, mem_support_pure_iff] at hx; rw [hx]; exact hEarly
+  | some pk =>
+    rw [hFK] at hx
+    cases hFB : bs.tr.mst.hyb.base.spkBundles.find? (fun (idx, _) => idx == (k.val, j.val)) with
+    | none => rw [hFB, mem_support_pure_iff] at hx; rw [hx]; exact hEarly
+    | some pb =>
+      rw [hFB] at hx; dsimp only at hx
+      rcases pk with ⟨kIdx, kEntry⟩; rcases pb with ⟨bIdx, bEntry⟩
+      have hkEq : kIdx = k.val := beq_iff_eq.mp (List.find?_some (p := fun (x : Nat × PrincipalEntry) => x.1 == k.val) hFK)
+      have hbEq : bIdx = (k.val, j.val) := beq_iff_eq.mp (List.find?_some (p := fun (x : (Nat × Nat) × SpkBundleEntry) => x.1 == (k.val, j.val)) hFB)
+      subst hkEq; subst hbEq
+      have hFinOpk : ∀ (o : Fin S.N_opk) (oE : OpkEntry) ut' rKem res,
+          let hstDec := { bs.tr.mst.hyb with recvKemRecs := rKem :: bs.tr.mst.hyb.recvKemRecs }
+          let fin := finishAuthM5RecvOPK false P k j o kEntry bEntry oE ut' msg hstDec res
+          AuthHybridTraceSub hstDec fin.2.hyb ∧
+          fin.2.hyb.base.principals = bs.tr.mst.hyb.base.principals ∧
+          fin.2.hyb.base.spkBundles = bs.tr.mst.hyb.base.spkBundles ∧
+          fin.2.hyb.base.advKeys = bs.tr.mst.hyb.base.advKeys ∧
+          fin.2.hyb.base.roCache = res.2.1 ∧
+          fin.2.hyb.idealSessions = bs.tr.mst.hyb.idealSessions ∧
+          ValidAuthKeyStoresFull S P fin.2.hyb.base := by
+        intro o oE ut' rKem ⟨res?, roC, rootRoC, _, _⟩
+        dsimp only; unfold finishAuthM5RecvOPK; dsimp only
+        cases res? with
+        | none => exact ⟨authHybridTraceSub_of_roCaches _ roC rootRoC, rfl, rfl, rfl, rfl, rfl,
+            validAuthKeyStoresFull_of_fields_eq hInv.validKS⟩
+        | some _ =>
+          let opkF : ((ℕ × ℕ × ℕ) × OpkEntry) → ((ℕ × ℕ × ℕ) × OpkEntry) := fun (idx, e) =>
+            if idx == (k.val, j.val, o.val) then (idx, { e with consumed := true }) else (idx, e)
+          have hMapCon : ∀ {α : Type} (g : ((ℕ × ℕ × ℕ) × OpkEntry) → α),
+              (∀ idx e, g (idx, { e with consumed := true }) = g (idx, e)) →
+              (bs.tr.mst.hyb.base.opkEntries.map opkF).map g = bs.tr.mst.hyb.base.opkEntries.map g := by
+            intro _ g hg; rw [List.map_map]; congr 1; funext ⟨idx, e⟩; dsimp only [Function.comp, opkF]
+            cases (idx == (k.val, j.val, o.val)) <;> simp only [Bool.false_eq_true, ↓reduceIte, hg]
+          have hMemCon : ∀ {Q : ((ℕ × ℕ × ℕ) × OpkEntry) → Prop},
+              (∀ idx e, Q (idx, e) → Q (idx, { e with consumed := true })) →
+              (∀ e ∈ bs.tr.mst.hyb.base.opkEntries, Q e) →
+              ∀ e ∈ bs.tr.mst.hyb.base.opkEntries.map opkF, Q e := by
+            intro Q hQ hAll e he; rcases List.mem_map.mp he with ⟨⟨idx, oe⟩, hM, rfl⟩
+            dsimp only [opkF]; split_ifs; exact hQ _ _ (hAll _ hM); exact hAll _ hM
+          have hKS' : ValidAuthKeyStoresFull S P { bs.tr.mst.hyb.base with
+              opkEntries := bs.tr.mst.hyb.base.opkEntries.map opkF,
+              usedRecvOPK := (k.val, j.val, o.val) :: bs.tr.mst.hyb.base.usedRecvOPK,
+              seenKyberBaseKeys := ut', roCache := roC, rootRoCache := rootRoC } := by
+            rcases hInv.validKS with ⟨hKS, hVSI, hUsed⟩
+            exact ⟨⟨hKS.1, hKS.2.1, ⟨hMemCon (fun _ _ h => h) hKS.2.2.1.1,
+                by rw [hMapCon _ (fun _ _ => rfl)]; exact hKS.2.2.1.2⟩,
+              hKS.2.2.2.1, hKS.2.2.2.2.1, hMemCon (fun _ _ h => h) hKS.2.2.2.2.2.1, hKS.2.2.2.2.2.2⟩,
+              hVSI, hUsed⟩
+          have hOpkMap := hMapCon (fun (idx, o0) => (idx, o0.opkSk, o0.opkPk)) (fun _ _ => rfl)
+          have hSub0 : ∀ hasW sentO recO, AuthHybridTraceSub
+              { bs.tr.mst.hyb with recvKemRecs := rKem :: bs.tr.mst.hyb.recvKemRecs }
+              { bs.tr.mst.hyb with
+                base := { bs.tr.mst.hyb.base with
+                  hasWonAuth := hasW, opkEntries := bs.tr.mst.hyb.base.opkEntries.map opkF,
+                  usedRecvOPK := (k.val, j.val, o.val) :: bs.tr.mst.hyb.base.usedRecvOPK,
+                  seenKyberBaseKeys := ut', sentOPKEvents := sentO, recvdOPKEvents := recO,
+                  roCache := roC, rootRoCache := rootRoC },
+                recvKemRecs := rKem :: bs.tr.mst.hyb.recvKemRecs } := fun _ _ _ =>
+            ⟨⟨List.Sublist.refl _, List.Sublist.refl _, by rw [hOpkMap], List.Sublist.refl _, List.Sublist.refl _⟩,
+             List.Sublist.refl _, List.Sublist.refl _, List.Sublist.refl _⟩
+          cases findHonestPrincipal P bs.tr.mst.hyb.base.principals msg.hdr.ikAPk with
+          | none => exact ⟨hSub0 _ _ _, rfl, rfl, rfl, rfl, rfl, hKS'⟩
+          | some sp => dsimp only; cases (!sp.2.corrupted) <;>
+              exact ⟨hSub0 _ _ _, rfl, rfl, rfl, rfl, rfl, validAuthKeyStoresFull_of_fields_eq hKS'⟩
+      have hFinNoOpk : ∀ (l : Fin S.N_no_opk) ut' rKem res,
+          let hstDec := { bs.tr.mst.hyb with recvKemRecs := rKem :: bs.tr.mst.hyb.recvKemRecs }
+          let fin := finishAuthM5RecvNoOPK false P k j l kEntry bEntry ut' msg hstDec res
+          AuthHybridTraceSub hstDec fin.2.hyb ∧
+          fin.2.hyb.base.principals = bs.tr.mst.hyb.base.principals ∧
+          fin.2.hyb.base.spkBundles = bs.tr.mst.hyb.base.spkBundles ∧
+          fin.2.hyb.base.advKeys = bs.tr.mst.hyb.base.advKeys ∧
+          fin.2.hyb.base.roCache = res.2.1 ∧
+          fin.2.hyb.idealSessions = bs.tr.mst.hyb.idealSessions ∧
+          ValidAuthKeyStoresFull S P fin.2.hyb.base := by
+        intro l ut' rKem ⟨res?, roC, rootRoC, _, _⟩
+        dsimp only; unfold finishAuthM5RecvNoOPK; dsimp only
+        have hSubS : ∀ hasW usedN seenK sentN recN, AuthHybridTraceSub
+            { bs.tr.mst.hyb with recvKemRecs := rKem :: bs.tr.mst.hyb.recvKemRecs }
+            { bs.tr.mst.hyb with
+              base := { bs.tr.mst.hyb.base with
+                hasWonAuth := hasW, usedRecvNoOPK := usedN, seenKyberBaseKeys := seenK,
+                sentNoOPKEvents := sentN, recvdNoOPKEvents := recN, roCache := roC, rootRoCache := rootRoC },
+              recvKemRecs := rKem :: bs.tr.mst.hyb.recvKemRecs } := fun _ _ _ _ _ =>
+          ⟨⟨List.Sublist.refl _, List.Sublist.refl _, List.Sublist.refl _, List.Sublist.refl _, List.Sublist.refl _⟩,
+           List.Sublist.refl _, List.Sublist.refl _, List.Sublist.refl _⟩
+        cases res? with
+        | none => exact ⟨hSubS _ _ _ _ _, rfl, rfl, rfl, rfl, rfl, validAuthKeyStoresFull_of_fields_eq hInv.validKS⟩
+        | some _ =>
+          cases findHonestPrincipal P bs.tr.mst.hyb.base.principals msg.hdr.ikAPk with
+          | none => exact ⟨hSubS _ _ _ _ _, rfl, rfl, rfl, rfl, rfl, validAuthKeyStoresFull_of_fields_eq hInv.validKS⟩
+          | some sp => dsimp only; cases (!sp.2.corrupted) <;>
+              exact ⟨hSubS _ _ _ _ _, rfl, rfl, rfl, rfl, rfl, validAuthKeyStoresFull_of_fields_eq hInv.validKS⟩
+      have hAfterOpk : ∀ (opkPk? dh4? : Option Bytes)
+          (finFn : List (ℕ × UInt32 × UInt32 × Bytes) → AuthHybridState S →
+            AuthM5RecvScheduleRes S → AuthResponse × AuthM5State S),
+          ((opkPk? = none ∧ dh4? = none) ∨
+            ∃ o oEntry, ((k.val, j.val, o), oEntry) ∈ bs.tr.mst.hyb.base.opkEntries ∧
+              opkPk? = some oEntry.opkPk ∧ dh4? = some (P.x25519 oEntry.opkSk msg.hdr.ekAPk)) →
+          (∀ ut' rKem res,
+            let hstDec := { bs.tr.mst.hyb with recvKemRecs := rKem :: bs.tr.mst.hyb.recvKemRecs }
+            AuthHybridTraceSub hstDec (finFn ut' hstDec res).2.hyb ∧
+            (finFn ut' hstDec res).2.hyb.base.principals = bs.tr.mst.hyb.base.principals ∧
+            (finFn ut' hstDec res).2.hyb.base.spkBundles = bs.tr.mst.hyb.base.spkBundles ∧
+            (finFn ut' hstDec res).2.hyb.base.advKeys = bs.tr.mst.hyb.base.advKeys ∧
+            (finFn ut' hstDec res).2.hyb.base.roCache = res.2.1 ∧
+            (finFn ut' hstDec res).2.hyb.idealSessions = bs.tr.mst.hyb.idealSessions ∧
+            ValidAuthKeyStoresFull S P (finFn ut' hstDec res).2.hyb.base) →
+          x ∈ support (do
+            let (replayOk, usedTriples') :=
+              checkAndMarkKyberBaseKeySeen bs.tr.mst.hyb.base.seenKyberBaseKeys k.val
+                msg.hdr.pqspkId msg.hdr.spkId msg.hdr.ekAPk
+            if !replayOk || !P.isCanonical msg.hdr.ekAPk || !P.isCanonical msg.ephAPk then
+              return (AuthResponse.noneResp, bsE)
+            let some ss := P.kemDecaps bEntry.pqspkSk msg.hdr.kemCt | return (AuthResponse.noneResp, bsE)
+            let rKem : _root_.SignalPqxdh.Security.RecvKemRecord :=
+              { k := k.val, j := j.val, pqspkPk := bEntry.pqspkPk,
+                pqspkSk := bEntry.pqspkSk, kemCt := msg.hdr.kemCt, kemSs := ss }
+            let hstDec := { bs.tr.mst.hyb with recvKemRecs := rKem :: bs.tr.mst.hyb.recvKemRecs }
+            let bsDec := { bs with tr := { bs.tr with mst := { bs.tr.mst with hyb := hstDec } } }
+            let secrets := buildSecrets (P.x25519 bEntry.spkSk msg.hdr.ikAPk)
+              (P.x25519 kEntry.secIKA0 msg.hdr.ekAPk) (P.x25519 bEntry.spkSk msg.hdr.ekAPk) dh4? ss
+            let (schedRes, nonB2', b2Src', b2Hit') ←
+              evalAuthM5B2RecvSchedule lazyB2 targetSrc sampRk P bsDec k.val j.val kEntry bEntry
+                opkPk? secrets msg
+            let (resp, mst') := finFn usedTriples' hstDec schedRes
+            return (resp,
+              { bs with
+                tr := { bs.tr with mst := mst', respRecs := respRecs' }
+                recvCount := bs.recvCount + 1
+                nonB2RootKeys := nonB2'
+                b2SrcRecs := b2Src'
+                b2RootHitAtRec := b2Hit' })) →
+          AuthM5B2StepPost b P remT remRR remS remR bs x.2 := by
+        intro opkPk? dh4? finFn hOpkP hFinP hx'
+        rcases hIfEarly _ _ hx' with h | ⟨h5F, hx'⟩; · exact h
+        have hCanonEk : P.isCanonical msg.hdr.ekAPk = true := by
+          simp only [Bool.or_eq_false_iff, Bool.not_eq_false'] at h5F; exact h5F.1.2
+        cases hDec : P.kemDecaps bEntry.pqspkSk msg.hdr.kemCt with
+        | none => rw [hDec, mem_support_pure_iff] at hx'; rw [hx']; exact hEarly
+        | some ss =>
+          rw [hDec] at hx'; dsimp only at hx'
+          rw [MonadAttach.mem_support_bind] at hx'
+          rcases hx' with ⟨schedRes, hSup, hPure⟩; rw [mem_support_pure_iff] at hPure; subst hPure
+          set rKem : _root_.SignalPqxdh.Security.RecvKemRecord :=
+            { k := k.val, j := j.val, pqspkPk := bEntry.pqspkPk, pqspkSk := bEntry.pqspkSk,
+              kemCt := msg.hdr.kemCt, kemSs := ss }
+          set ut' := (checkAndMarkKyberBaseKeySeen bs.tr.mst.hyb.base.seenKyberBaseKeys k.val
+            msg.hdr.pqspkId msg.hdr.spkId msg.hdr.ekAPk).2
+          set hstDec := { bs.tr.mst.hyb with recvKemRecs := rKem :: bs.tr.mst.hyb.recvKemRecs }
+          have hRecCond : (msg.hdr.ikAPk.length == 32 && msg.hdr.ekAPk.length == 32) = true := by
+            rw [hHdrOk.1, hHdrOk.2]; rfl
+          dsimp only [respRecs']; simp only [hRecCond, ↓reduceIte]
+          exact authM5B2RecvSched_preserves_inv b P hP lazyB2 targetSrc sampRk remT remRR remS remR
+            bs hInv k j kEntry bEntry opkPk? dh4? ss msg rKem hKosk
+            ⟨List.mem_of_find?_eq_some hFK, List.mem_of_find?_eq_some hFB, hHdrOk.1, hHdrOk.2,
+             hCanonEk, hDec, List.mem_cons_self .., rfl, rfl, rfl, rfl, hOpkP⟩
+            hHdrOk.1 (fun res => (finFn ut' hstDec res).2) (hFinP ut' rKem) hSup
+      cases slot with
+      | inl o =>
+        dsimp only at hx
+        cases hFO : bs.tr.mst.hyb.base.opkEntries.find? (fun (idx, _) => idx == (k.val, j.val, o.val)) with
+        | none => rw [hFO, mem_support_pure_iff] at hx; rw [hx]; exact hEarly
+        | some po =>
+          rw [hFO] at hx; dsimp only at hx
+          by_cases hCons : po.2.consumed = true
+          · simp only [hCons, ↓reduceIte, mem_support_pure_iff] at hx; rw [hx]; exact hEarly
+          · simp only [Bool.eq_false_iff.mpr hCons, Bool.false_eq_true, ↓reduceIte] at hx
+            have hoK : po.1 = (k.val, j.val, o.val) :=
+              beq_iff_eq.mp (List.find?_some (p := fun (x : (Nat × Nat × Nat) × OpkEntry) => x.1 == (k.val, j.val, o.val)) hFO)
+            exact hAfterOpk (some po.2.opkPk) (some (P.x25519 po.2.opkSk msg.hdr.ekAPk))
+              (fun ut hstD sr => finishAuthM5RecvOPK false P k j o kEntry bEntry po.2 ut msg hstD sr)
+              (Or.inr ⟨o.val, po.2, by rw [← hoK]; exact List.mem_of_find?_eq_some hFO, rfl, rfl⟩)
+              (fun ut' rKem res => hFinOpk o po.2 ut' rKem res) hx
+      | inr l =>
+        dsimp only at hx
+        exact hAfterOpk none none
+          (fun ut hstD sr => finishAuthM5RecvNoOPK false P k j l kEntry bEntry ut msg hstD sr)
+          (Or.inl ⟨rfl, rfl⟩) (fun ut' rKem res => hFinNoOpk l ut' rKem res) hx
+
+/-! ### Full step & simulation preservation -/
 
 theorem authM5B2StepCore_preserves_inv {S : Setup} (b : QueryBudget) (P : Primitives)
     (hP : CryptoWellFormedPrimitivesδ P) (lazyB2 : Bool) (targetSrc : Option ℕ)
@@ -2515,541 +2167,135 @@ theorem authM5B2StepCore_preserves_inv {S : Setup} (b : QueryBudget) (P : Primit
     (hRecvPos : isAuthRecvQuery (.inr q) → 0 < remR)
     {x : AuthResponse × AuthM5B2TraceState S}
     (hx : x ∈ support (authM5B2StepCore lazyB2 targetSrc sampRk S P q bs)) :
-    AuthM5B2RunInv S b P remT
+    AuthM5B2StepPost b P remT
       (remRR - if isAuthRoRootQuery (.inr q) then 1 else 0)
       (remS - if isAuthSendQuery (.inr q) then 1 else 0)
-      (remR - if isAuthRecvQuery (.inr q) then 1 else 0) x.2 ∧
-    AuthHybridTraceSub bs.tr.mst.hyb x.2.tr.mst.hyb ∧
-    bs.nonB2RootKeys.Sublist x.2.nonB2RootKeys ∧
-    bs.b2SrcRecs.Sublist x.2.b2SrcRecs ∧
-    bs.b2SrcHitLatched.Sublist x.2.b2SrcHitLatched ∧
-    (isAuthG3Abort P bs.tr.mst.hyb = true → isAuthG3Abort P x.2.tr.mst.hyb = true) ∧
-    (badAuthM5Dh1StrongLatched P b.q_total bs.tr = true →
-      badAuthM5Dh1StrongLatched P b.q_total x.2.tr = true) ∧
-    (∀ srcSlot, badRootHitB2FromSrc srcSlot bs = true → badRootHitB2FromSrc srcSlot x.2 = true) := by
-  have hUnchanged : ∀ (hRR : ¬isAuthRoRootQuery (.inr q)) (hS : ¬isAuthSendQuery (.inr q))
+      (remR - if isAuthRecvQuery (.inr q) then 1 else 0) bs x.2 := by
+  have hUnch : ∀ (hRR : ¬isAuthRoRootQuery (.inr q)) (hS : ¬isAuthSendQuery (.inr q))
       (hR : ¬isAuthRecvQuery (.inr q)),
-      AuthM5B2RunInv S b P remT
+      AuthM5B2StepPost b P remT
         (remRR - if isAuthRoRootQuery (.inr q) then 1 else 0)
         (remS - if isAuthSendQuery (.inr q) then 1 else 0)
-        (remR - if isAuthRecvQuery (.inr q) then 1 else 0) bs ∧
-      AuthHybridTraceSub bs.tr.mst.hyb bs.tr.mst.hyb ∧
-      bs.nonB2RootKeys.Sublist bs.nonB2RootKeys ∧
-      bs.b2SrcRecs.Sublist bs.b2SrcRecs ∧
-      bs.b2SrcHitLatched.Sublist bs.b2SrcHitLatched ∧
-      (isAuthG3Abort P bs.tr.mst.hyb = true → isAuthG3Abort P bs.tr.mst.hyb = true) ∧
-      (badAuthM5Dh1StrongLatched P b.q_total bs.tr = true →
-        badAuthM5Dh1StrongLatched P b.q_total bs.tr = true) ∧
-      (∀ srcSlot, badRootHitB2FromSrc srcSlot bs = true → badRootHitB2FromSrc srcSlot bs = true) := by
+        (remR - if isAuthRecvQuery (.inr q) then 1 else 0) bs bs := by
     intro hRR hS hR; simp only [hRR, hS, hR, ↓reduceIte, Nat.sub_zero]
-    exact ⟨{ hInv with advRoLen := by have := hInv.advRoLen; omega
-                       advKeyLen := by have := hInv.advKeyLen; omega },
-           AuthHybridTraceSub.refl _, List.Sublist.refl _, List.Sublist.refl _, List.Sublist.refl _,
-           id, id, fun _ => id⟩
-  have hSendPack : ∀ (sid : SessionId S) (u : Fin S.N_id) (bundle : PreKeyBundleInput) (m0 m1 : Bytes)
-      (remS' : ℕ) (hS : remS = remS' + 1) (hSid : (∃ i, sid = .sendOPK u i) ∨ (∃ i, sid = .sendNoOPK u i))
-      (hMem : x ∈ support (authM5B2SendStep S P sid u bundle m0 m1 bs)),
-      AuthM5B2RunInv S b P remT remRR remS' remR x.2 ∧
-      AuthHybridTraceSub bs.tr.mst.hyb x.2.tr.mst.hyb ∧
-      bs.nonB2RootKeys.Sublist x.2.nonB2RootKeys ∧
-      bs.b2SrcRecs.Sublist x.2.b2SrcRecs ∧
-      bs.b2SrcHitLatched.Sublist x.2.b2SrcHitLatched ∧
-      (isAuthG3Abort P bs.tr.mst.hyb = true → isAuthG3Abort P x.2.tr.mst.hyb = true) ∧
-      (badAuthM5Dh1StrongLatched P b.q_total bs.tr = true →
-        badAuthM5Dh1StrongLatched P b.q_total x.2.tr = true) ∧
-      (∀ srcSlot, badRootHitB2FromSrc srcSlot bs = true → badRootHitB2FromSrc srcSlot x.2 = true) := by
-    intro sid u bundle m0 m1 remS' hS hSid hMem
-    subst hS
-    have hInv' : AuthM5B2RunInv S b P remT remRR (remS' + 1) remR bs :=
-      { hInv with advRoLen := by have := hInv.advRoLen; omega
-                  advKeyLen := by have := hInv.advKeyLen; omega }
-    rcases authM5B2SendStep_preserves_inv b P hP sid u bundle m0 m1 remT remRR remS' remR bs hInv' hSid hMem with
-      ⟨hI', hSub, hPEq, hRoEq, hSSub, hREq, hLEq, _, hNBSub, hSrcEq, hLatEq⟩
-    refine ⟨hI', hSub, hNBSub, by rw [hSrcEq], by rw [hLatEq],
-      isAuthG3Abort_mono_of_extends P (authHybridExtends_of_traceSub P hSub),
-      badAuthM5Dh1StrongLatched_mono_nonCorrupt P hP b.q_total hInv.validKS hI'.validKS hSub.base_sub
-        (by have := hI'.advKeyLen; omega) (by have := hI'.advRoLen; omega)
-        (by have : S.N_send_tot ≤ S.N_dh := by unfold Setup.N_dh; omega
-            have := hI'.sendRecsLen; omega)
-        (by have : S.N_recv_tot ≤ S.N_sess_tot := by unfold Setup.N_sess_tot; omega
-            have := hI'.respRecsLen; omega)
-        (by rw [hRoEq]) hSSub (by rw [hREq]) (by rw [hLEq]) hInv.sendRecsSenders (by rw [hPEq]),
-      fun slot => badRootHitB2FromSrc_mono_nonCorrupt slot hPEq.symm hNBSub (by rw [hSrcEq]) (by rw [hLatEq])⟩
-  have hRecvEarly : ∀ (k : Fin S.N_id) (j : Fin S.N_recv) (msg : PreKeyMsg) (remR' : ℕ) (hR : remR = remR' + 1),
-      let respRecs' := if (msg.hdr.ikAPk.length == 32 && msg.hdr.ekAPk.length == 32) = true then
-        { bKey := (k.val, j.val), ikAPk := msg.hdr.ikAPk, ekAPk := msg.hdr.ekAPk } :: bs.tr.respRecs else bs.tr.respRecs
-      let bsE : AuthM5B2TraceState S := { bs with tr := { bs.tr with respRecs := respRecs' }, recvCount := bs.recvCount + 1 }
-      AuthM5B2RunInv S b P remT remRR remS remR' bsE ∧
-      AuthHybridTraceSub bs.tr.mst.hyb bsE.tr.mst.hyb ∧
-      bs.nonB2RootKeys.Sublist bsE.nonB2RootKeys ∧
-      bs.b2SrcRecs.Sublist bsE.b2SrcRecs ∧
-      bs.b2SrcHitLatched.Sublist bsE.b2SrcHitLatched ∧
-      (isAuthG3Abort P bs.tr.mst.hyb = true → isAuthG3Abort P bsE.tr.mst.hyb = true) ∧
-      (badAuthM5Dh1StrongLatched P b.q_total bs.tr = true →
-        badAuthM5Dh1StrongLatched P b.q_total bsE.tr = true) ∧
-      (∀ srcSlot, badRootHitB2FromSrc srcSlot bs = true → badRootHitB2FromSrc srcSlot bsE = true) := by
-    intro k j msg remR' hR respRecs' bsE; subst hR
-    have hRespSubE : bs.tr.respRecs.Sublist respRecs' := by
-      show bs.tr.respRecs.Sublist (if (msg.hdr.ikAPk.length == 32 && msg.hdr.ekAPk.length == 32) = true then
-        { bKey := (k.val, j.val), ikAPk := msg.hdr.ikAPk, ekAPk := msg.hdr.ekAPk } :: bs.tr.respRecs else bs.tr.respRecs)
-      cases hC : (msg.hdr.ikAPk.length == 32 && msg.hdr.ekAPk.length == 32)
-      · simp only [Bool.false_eq_true, ↓reduceIte]; exact List.Sublist.refl _
-      · simp only [↓reduceIte]; exact List.sublist_cons_self _ _
-    have hRespLenE : respRecs'.length + remR' ≤ S.N_recv_tot := by
-      show (if (msg.hdr.ikAPk.length == 32 && msg.hdr.ekAPk.length == 32) = true then
-        { bKey := (k.val, j.val), ikAPk := msg.hdr.ikAPk, ekAPk := msg.hdr.ekAPk } :: bs.tr.respRecs else bs.tr.respRecs).length + remR' ≤ S.N_recv_tot
-      cases hC : (msg.hdr.ikAPk.length == 32 && msg.hdr.ekAPk.length == 32)
-      · simp only [Bool.false_eq_true, ↓reduceIte]; have := hInv.respRecsLen; omega
-      · simp only [↓reduceIte, List.length_cons]; have := hInv.respRecsLen; omega
-    have hMonoDhE : badAuthM5Dh1StrongLatched P b.q_total bs.tr = true →
-        badAuthM5Dh1StrongLatched P b.q_total bsE.tr = true :=
-      badAuthM5Dh1StrongLatched_mono_nonCorrupt P hP b.q_total hInv.validKS hInv.validKS
-        (AuthBaseTraceSub.refl _) (by dsimp only [bsE]; have := hInv.advKeyLen; omega)
-        (by dsimp only [bsE]; have := hInv.advRoLen; omega)
-        (by dsimp only [bsE]; have : S.N_send_tot ≤ S.N_dh := by unfold Setup.N_dh; omega
-            have := hInv.sendRecsLen; omega)
-        (by dsimp only [bsE]; have : S.N_recv_tot ≤ S.N_sess_tot := by unfold Setup.N_sess_tot; omega
-            omega)
-        (List.Sublist.refl _) (List.Sublist.refl _) hRespSubE (List.Sublist.refl _)
-        hInv.sendRecsSenders (List.Sublist.refl _)
-    exact ⟨{ hInv with
-              advRoLen := by dsimp only [bsE]; have := hInv.advRoLen; omega
-              advKeyLen := by dsimp only [bsE]; have := hInv.advKeyLen; omega
-              respRecsLen := hRespLenE
-              recvCountLe := by dsimp only [bsE]; have := hInv.recvCountLe; omega
-              nonB2Len := by dsimp only [bsE]; have := hInv.nonB2Len; omega
-              validB2Srcs := fun sr hsr => validB2SrcRec_of_traceSub P (bs1 := bs) (bs2 := bsE)
-                (AuthHybridTraceSub.refl _) hRespSubE (Nat.le_succ _) (hInv.validB2Srcs sr hsr)
-              b2LatchedLt := fun s hs => Nat.lt_succ_of_lt (hInv.b2LatchedLt s hs)
-              roOrigin := roOrigin_of_same_roCache P hInv.roOrigin (AuthHybridTraceSub.refl _) rfl
-                (List.Sublist.refl _) (List.Sublist.refl _) hRespSubE (List.Sublist.refl _)
-                (fun _ p hm hc => ⟨p, hm, rfl, hc⟩)
-              hitSound := fun hNE => by
-                rcases hInv.hitSound hNE with hAb | hDh | hHit
-                · exact Or.inl hAb
-                · exact Or.inr (Or.inl (hMonoDhE hDh))
-                · exact Or.inr (Or.inr hHit) },
-      AuthHybridTraceSub.refl _, List.Sublist.refl _, List.Sublist.refl _,
-      List.Sublist.refl _, id, hMonoDhE, fun _ => id⟩
-  have hRecvPack : ∀ {bs' : AuthM5B2TraceState S} {remR' : ℕ}
-      (hI' : AuthM5B2RunInv S b P remT remRR remS remR' bs')
-      (hSub : AuthHybridTraceSub bs.tr.mst.hyb bs'.tr.mst.hyb)
-      (hPEq : bs.tr.mst.hyb.base.principals = bs'.tr.mst.hyb.base.principals)
-      (hRoEq : bs'.tr.advRoLog = bs.tr.advRoLog) (hSEq : bs'.tr.sendRecs = bs.tr.sendRecs)
-      (hRSub : bs.tr.respRecs.Sublist bs'.tr.respRecs) (hLEq : bs'.tr.latchedDh1 = bs.tr.latchedDh1)
-      (hNBSub : bs.nonB2RootKeys.Sublist bs'.nonB2RootKeys) (hSrcSub : bs.b2SrcRecs.Sublist bs'.b2SrcRecs)
-      (hLatEq : bs'.b2SrcHitLatched = bs.b2SrcHitLatched),
-      AuthM5B2RunInv S b P remT remRR remS remR' bs' ∧
-      AuthHybridTraceSub bs.tr.mst.hyb bs'.tr.mst.hyb ∧
-      bs.nonB2RootKeys.Sublist bs'.nonB2RootKeys ∧
-      bs.b2SrcRecs.Sublist bs'.b2SrcRecs ∧
-      bs.b2SrcHitLatched.Sublist bs'.b2SrcHitLatched ∧
-      (isAuthG3Abort P bs.tr.mst.hyb = true → isAuthG3Abort P bs'.tr.mst.hyb = true) ∧
-      (badAuthM5Dh1StrongLatched P b.q_total bs.tr = true →
-        badAuthM5Dh1StrongLatched P b.q_total bs'.tr = true) ∧
-      (∀ srcSlot, badRootHitB2FromSrc srcSlot bs = true → badRootHitB2FromSrc srcSlot bs' = true) := by
-    intro bs' remR' hI' hSub hPEq hRoEq hSEq hRSub hLEq hNBSub hSrcSub hLatEq
-    exact ⟨hI', hSub, hNBSub, hSrcSub, by rw [hLatEq],
-      isAuthG3Abort_mono_of_extends P (authHybridExtends_of_traceSub P hSub),
-      badAuthM5Dh1StrongLatched_mono_nonCorrupt P hP b.q_total hInv.validKS hI'.validKS hSub.base_sub
-        (by have := hI'.advKeyLen; omega) (by have := hI'.advRoLen; omega)
-        (by have : S.N_send_tot ≤ S.N_dh := by unfold Setup.N_dh; omega
-            have := hI'.sendRecsLen; omega)
-        (by have : S.N_recv_tot ≤ S.N_sess_tot := by unfold Setup.N_sess_tot; omega
-            have := hI'.respRecsLen; omega)
-        (by rw [hRoEq]) (by rw [hSEq]) hRSub (by rw [hLEq]) hInv.sendRecsSenders (by rw [hPEq]),
-      fun slot => badRootHitB2FromSrc_mono_nonCorrupt slot hPEq.symm hNBSub hSrcSub (by rw [hLatEq])⟩
+    exact authM5B2StepPost_refl (by omega) le_rfl le_rfl le_rfl hInv
+  have hLiftSimple : ∀ (st' : AuthState S) (hKS' : ValidAuthKeyStoresFull S P st')
+      (hSub : AuthHybridTraceSub bs.tr.mst.hyb { bs.tr.mst.hyb with base := st' })
+      (hRo : st'.roCache = bs.tr.mst.hyb.base.roCache)
+      (hAdvLen : st'.advKeys.length + remT ≤ b.q_total)
+      (hPrinSub : bs.tr.mst.hyb.base.principals.Sublist st'.principals)
+      (hB2Mono : ∀ slot, badRootHitB2FromSrc slot bs = true →
+        badRootHitB2FromSrc slot { bs with tr := { bs.tr with
+          mst := { bs.tr.mst with hyb := { bs.tr.mst.hyb with base := st' } } } } = true),
+      AuthM5B2StepPost b P remT remRR remS remR bs
+        { bs with tr := { bs.tr with
+            mst := { bs.tr.mst with hyb := { bs.tr.mst.hyb with base := st' } } } } :=
+    fun st' hKS' hSub hRo hAdvLen hPrinSub hB2Mono =>
+      let bs' : AuthM5B2TraceState S :=
+        { bs with tr := { bs.tr with
+            mst := { bs.tr.mst with hyb := { bs.tr.mst.hyb with base := st' } } } }
+      authM5B2RunInv_lift_simple b P remT remRR remS remR remRR (bs' := bs') hInv hKS' hSub
+        (by dsimp only [bs']; have := hInv.advRoLen; omega) hAdvLen hInv.nonB2Len
+        (roOrigin_of_same_roCache (bs' := bs') P hInv.roOrigin hSub hRo
+          (hCorrMono := fun _ p hm hc => ⟨p, hPrinSub.subset hm, rfl, hc⟩))
+        (badDh1_mono_of_nonCorrupt_inv (bs' := bs') hP hInv hKS' hSub.base_sub
+          (by dsimp only [bs']; omega) (by dsimp only [bs']; have := hInv.advRoLen; omega)
+          (by dsimp only [bs']; have := hInv.sendRecsLen; omega)
+          (by dsimp only [bs']; have := hInv.respRecsLen; omega)
+          (hPrinSub := hPrinSub))
+        hB2Mono
   cases q with
-  | sendOPK u i bundle m0 m1 =>
-    have hSP := hSendPos trivial
-    obtain ⟨remS', rfl⟩ := Nat.exists_eq_succ_of_ne_zero (by omega : remS ≠ 0)
-    have hF1 : ¬isAuthRoRootQuery (S := S) (.inr (.sendOPK u i bundle m0 m1)) := id
-    have hT2 : isAuthSendQuery (S := S) (.inr (.sendOPK u i bundle m0 m1)) := trivial
-    have hF3 : ¬isAuthRecvQuery (S := S) (.inr (.sendOPK u i bundle m0 m1)) := id
-    simp only [hF1, hT2, hF3, ↓reduceIte, Nat.sub_zero, Nat.succ_sub_one]
+  | sendOPK u i bundle m0 m1 | sendNoOPK u i bundle m0 m1 =>
+    obtain ⟨remS', rfl⟩ := Nat.exists_eq_succ_of_ne_zero (by have := hSendPos trivial; omega : remS ≠ 0)
+    simp only [isAuthRoRootQuery, isAuthSendQuery, isAuthRecvQuery, ↓reduceIte, Nat.sub_zero, Nat.succ_sub_one]
     unfold authM5B2StepCore at hx; dsimp only at hx
-    by_cases hOpt : bundle.opkB?.isNone = true
-    · simp only [hOpt, ↓reduceIte, mem_support_pure_iff] at hx; rw [hx]; dsimp only
-      exact ⟨{ hInv with advRoLen := by have := hInv.advRoLen; omega
-                         advKeyLen := by have := hInv.advKeyLen; omega
-                         sendRecsLen := by have := hInv.sendRecsLen; omega
-                         nonB2Len := by have := hInv.nonB2Len; omega },
-             AuthHybridTraceSub.refl _, List.Sublist.refl _, List.Sublist.refl _,
-             List.Sublist.refl _, id, id, fun _ => id⟩
-    · simp only [hOpt, Bool.false_eq_true, ↓reduceIte] at hx
-      exact hSendPack (.sendOPK u i) u bundle m0 m1 remS' rfl (Or.inl ⟨i, rfl⟩) hx
-  | sendNoOPK u i bundle m0 m1 =>
-    have hSP := hSendPos trivial
-    obtain ⟨remS', rfl⟩ := Nat.exists_eq_succ_of_ne_zero (by omega : remS ≠ 0)
-    have hF1 : ¬isAuthRoRootQuery (S := S) (.inr (.sendNoOPK u i bundle m0 m1)) := id
-    have hT2 : isAuthSendQuery (S := S) (.inr (.sendNoOPK u i bundle m0 m1)) := trivial
-    have hF3 : ¬isAuthRecvQuery (S := S) (.inr (.sendNoOPK u i bundle m0 m1)) := id
-    simp only [hF1, hT2, hF3, ↓reduceIte, Nat.sub_zero, Nat.succ_sub_one]
-    unfold authM5B2StepCore at hx; dsimp only at hx
-    by_cases hOpt : bundle.opkB?.isSome = true
-    · simp only [hOpt, ↓reduceIte, mem_support_pure_iff] at hx; rw [hx]; dsimp only
-      exact ⟨{ hInv with advRoLen := by have := hInv.advRoLen; omega
-                         advKeyLen := by have := hInv.advKeyLen; omega
-                         sendRecsLen := by have := hInv.sendRecsLen; omega
-                         nonB2Len := by have := hInv.nonB2Len; omega },
-             AuthHybridTraceSub.refl _, List.Sublist.refl _, List.Sublist.refl _,
-             List.Sublist.refl _, id, id, fun _ => id⟩
-    · simp only [hOpt, Bool.false_eq_true, ↓reduceIte] at hx
-      exact hSendPack (.sendNoOPK u i) u bundle m0 m1 remS' rfl (Or.inr ⟨i, rfl⟩) hx
+    split at hx
+    · rw [mem_support_pure_iff] at hx; rw [hx]
+      exact authM5B2StepPost_refl (by omega) le_rfl (by omega) le_rfl hInv
+    · exact authM5B2SendStep_preserves_inv b P hP _ u bundle m0 m1 remT remRR remS' remR bs hInv
+        (by first | exact Or.inl ⟨i, rfl⟩ | exact Or.inr ⟨i, rfl⟩) hx
   | recvOPK k j o msg =>
-    have hRP := hRecvPos trivial
-    obtain ⟨remR', rfl⟩ := Nat.exists_eq_succ_of_ne_zero (by omega : remR ≠ 0)
-    have hF1 : ¬isAuthRoRootQuery (S := S) (.inr (.recvOPK k j o msg)) := id
-    have hF2 : ¬isAuthSendQuery (S := S) (.inr (.recvOPK k j o msg)) := id
-    have hT3 : isAuthRecvQuery (S := S) (.inr (.recvOPK k j o msg)) := trivial
-    simp only [hF1, hF2, hT3, ↓reduceIte, Nat.sub_zero, Nat.succ_sub_one]
-    have hEarly := hRecvEarly k j msg remR' rfl
-    unfold authM5B2StepCore at hx; dsimp only at hx
-    by_cases h1 : (!(msg.hdr.spkId == UInt32.ofNat j.val && msg.hdr.pqspkId == UInt32.ofNat j.val &&
-        msg.hdr.opkId? == some (UInt32.ofNat o.val) && msg.hdr.ikAPk.length == 32 &&
-        msg.hdr.ekAPk.length == 32 && msg.ephAPk.length == 32)) = true
-    · simp only [h1, ↓reduceIte, mem_support_pure_iff] at hx; rw [hx]; exact hEarly
-    simp only [h1, Bool.false_eq_true, ↓reduceIte] at hx
-    have hHdrOk : (msg.hdr.spkId == UInt32.ofNat j.val && msg.hdr.pqspkId == UInt32.ofNat j.val &&
-        msg.hdr.opkId? == some (UInt32.ofNat o.val) && msg.hdr.ikAPk.length == 32 &&
-        msg.hdr.ekAPk.length == 32 && msg.ephAPk.length == 32) = true := by
-      cases hC : (msg.hdr.spkId == UInt32.ofNat j.val && msg.hdr.pqspkId == UInt32.ofNat j.val &&
-        msg.hdr.opkId? == some (UInt32.ofNat o.val) && msg.hdr.ikAPk.length == 32 &&
-        msg.hdr.ekAPk.length == 32 && msg.ephAPk.length == 32) <;> simp_all
-    simp only [Bool.and_eq_true, beq_iff_eq] at hHdrOk
-    rcases hHdrOk with ⟨⟨⟨⟨⟨_, _⟩, _⟩, hIkLen⟩, hEkLen⟩, _⟩
-    by_cases h2 : bs.tr.mst.hyb.base.usedRecvOPK.contains (k.val, j.val, o.val) = true
-    · simp only [h2, ↓reduceIte, mem_support_pure_iff] at hx; rw [hx]; exact hEarly
-    simp only [h2, Bool.false_eq_true, ↓reduceIte] at hx
-    by_cases h3 : (!koskSenderOk P bs.tr.mst.hyb.base.principals bs.tr.mst.hyb.base.advKeys msg.hdr.ikAPk) = true
-    · simp only [h3, ↓reduceIte, mem_support_pure_iff] at hx; rw [hx]; exact hEarly
-    simp only [h3, Bool.false_eq_true, ↓reduceIte] at hx
-    have hKosk : koskSenderOk P bs.tr.mst.hyb.base.principals bs.tr.mst.hyb.base.advKeys msg.hdr.ikAPk = true := by
-      cases hC : koskSenderOk P bs.tr.mst.hyb.base.principals bs.tr.mst.hyb.base.advKeys msg.hdr.ikAPk
-      · exfalso; exact h3 (by rw [hC]; rfl)
-      · rfl
-    cases hFK : bs.tr.mst.hyb.base.principals.find? (fun (idx, _) => idx == k.val) with
-    | none => rw [hFK, mem_support_pure_iff] at hx; rw [hx]; exact hEarly
-    | some pk =>
-      rw [hFK] at hx
-      cases hFB : bs.tr.mst.hyb.base.spkBundles.find? (fun (idx, _) => idx == (k.val, j.val)) with
-      | none => rw [hFB, mem_support_pure_iff] at hx; rw [hx]; exact hEarly
-      | some pb =>
-        rw [hFB] at hx
-        cases hFO : bs.tr.mst.hyb.base.opkEntries.find? (fun (idx, _) => idx == (k.val, j.val, o.val)) with
-        | none => rw [hFO, mem_support_pure_iff] at hx; rw [hx]; exact hEarly
-        | some po =>
-          rw [hFO] at hx; dsimp only at hx
-          by_cases h4 : po.2.consumed = true
-          · simp only [h4, ↓reduceIte, mem_support_pure_iff] at hx; rw [hx]; exact hEarly
-          simp only [h4, Bool.false_eq_true, ↓reduceIte] at hx
-          by_cases h5 : (!(checkAndMarkKyberBaseKeySeen bs.tr.mst.hyb.base.seenKyberBaseKeys k.val
-              msg.hdr.pqspkId msg.hdr.spkId msg.hdr.ekAPk).1 ||
-              !P.isCanonical msg.hdr.ekAPk || !P.isCanonical msg.ephAPk) = true
-          · simp only [h5, ↓reduceIte, mem_support_pure_iff] at hx; rw [hx]; exact hEarly
-          simp only [h5, Bool.false_eq_true, ↓reduceIte] at hx
-          have hCanonEk : P.isCanonical msg.hdr.ekAPk = true := by
-            cases hC : P.isCanonical msg.hdr.ekAPk; exfalso; exact h5 (by simp [hC]); rfl
-          cases hDec : P.kemDecaps pb.2.pqspkSk msg.hdr.kemCt with
-          | none => rw [hDec, mem_support_pure_iff] at hx; rw [hx]; exact hEarly
-          | some ss =>
-            rw [hDec] at hx; dsimp only at hx; rw [MonadAttach.mem_support_bind] at hx
-            rcases hx with ⟨schedRes, hSup, hPure⟩; rw [mem_support_pure_iff] at hPure; subst hPure
-            rcases pk with ⟨kIdx, kEntry⟩; rcases pb with ⟨bIdx, bEntry⟩; rcases po with ⟨oIdx, oEntry⟩
-            have hkEq : kIdx = k.val := beq_iff_eq.mp (List.find?_some (p := fun (x : Nat × PrincipalEntry) => x.1 == k.val) hFK)
-            have hbEq : bIdx = (k.val, j.val) := beq_iff_eq.mp (List.find?_some (p := fun (x : (Nat × Nat) × SpkBundleEntry) => x.1 == (k.val, j.val)) hFB)
-            have hoEq : oIdx = (k.val, j.val, o.val) := beq_iff_eq.mp (List.find?_some (p := fun (x : (Nat × Nat × Nat) × OpkEntry) => x.1 == (k.val, j.val, o.val)) hFO)
-            subst hkEq; subst hbEq; subst hoEq
-            set rKem : _root_.SignalPqxdh.Security.RecvKemRecord :=
-              { k := k.val, j := j.val, pqspkPk := bEntry.pqspkPk, pqspkSk := bEntry.pqspkSk, kemCt := msg.hdr.kemCt, kemSs := ss }
-            have hValidResp : ValidAuthRespHandshake S P
-                { bs.tr.mst.hyb with recvKemRecs := rKem :: bs.tr.mst.hyb.recvKemRecs }
-                k j kEntry bEntry (some oEntry.opkPk) (some (P.x25519 oEntry.opkSk msg.hdr.ekAPk)) ss rKem msg.hdr :=
-              ⟨List.mem_of_find?_eq_some hFK, List.mem_of_find?_eq_some hFB, hIkLen, hEkLen, hCanonEk, hDec,
-               List.mem_cons_self .., rfl, rfl, rfl, rfl, Or.inr ⟨o.val, oEntry, List.mem_of_find?_eq_some hFO, rfl, rfl⟩⟩
-            have hFinSub : ∀ res,
-                let fin := (finishAuthM5RecvOPK false P k j o kEntry bEntry oEntry
-                  (checkAndMarkKyberBaseKeySeen bs.tr.mst.hyb.base.seenKyberBaseKeys k.val
-                    msg.hdr.pqspkId msg.hdr.spkId msg.hdr.ekAPk).2 msg
-                  { bs.tr.mst.hyb with recvKemRecs := rKem :: bs.tr.mst.hyb.recvKemRecs } res).2
-                AuthHybridTraceSub { bs.tr.mst.hyb with recvKemRecs := rKem :: bs.tr.mst.hyb.recvKemRecs } fin.hyb ∧
-                fin.hyb.base.principals = bs.tr.mst.hyb.base.principals ∧
-                fin.hyb.base.spkBundles = bs.tr.mst.hyb.base.spkBundles ∧
-                fin.hyb.base.advKeys = bs.tr.mst.hyb.base.advKeys ∧
-                fin.hyb.base.sessions = bs.tr.mst.hyb.base.sessions ∧
-                fin.hyb.base.usedSendSessions = bs.tr.mst.hyb.base.usedSendSessions ∧
-                fin.hyb.base.roCache = res.2.1 ∧ fin.hyb.idealSessions = bs.tr.mst.hyb.idealSessions ∧
-                ValidAuthKeyStoresFull S P fin.hyb.base := by
-              rintro ⟨res?, roC, rootRoC, idealC, mkC⟩; unfold finishAuthM5RecvOPK; dsimp only
-              cases res? with
-              | none => exact ⟨authHybridTraceSub_of_roCaches _ roC rootRoC, rfl, rfl, rfl, rfl, rfl, rfl, rfl, validAuthKeyStoresFull_of_fields_eq hInv.validKS⟩
-              | some _ =>
-                have hOpkMap : (bs.tr.mst.hyb.base.opkEntries.map (fun (idx, e) =>
-                    if idx == (k.val, j.val, o.val) then (idx, { e with consumed := true }) else (idx, e))).map
-                    (fun (idx, o0) => (idx, o0.opkSk, o0.opkPk)) =
-                    bs.tr.mst.hyb.base.opkEntries.map (fun (idx, o0) => (idx, o0.opkSk, o0.opkPk)) := by
-                  rw [List.map_map]; congr 1; funext ⟨idx, e⟩; dsimp only [Function.comp]
-                  cases (idx == (k.val, j.val, o.val)) <;> simp only [Bool.false_eq_true, ↓reduceIte]
-                have hKS' : ValidAuthKeyStoresFull S P
-                    { bs.tr.mst.hyb.base with
-                      opkEntries := bs.tr.mst.hyb.base.opkEntries.map (fun (idx, e) =>
-                        if idx == (k.val, j.val, o.val) then (idx, { e with consumed := true }) else (idx, e))
-                      usedRecvOPK := (k.val, j.val, o.val) :: bs.tr.mst.hyb.base.usedRecvOPK
-                      seenKyberBaseKeys := (checkAndMarkKyberBaseKeySeen bs.tr.mst.hyb.base.seenKyberBaseKeys
-                        k.val msg.hdr.pqspkId msg.hdr.spkId msg.hdr.ekAPk).2
-                      roCache := roC, rootRoCache := rootRoC } := by
-                  rcases hInv.validKS with ⟨hKS, hVSI, hUsed⟩
-                  refine ⟨⟨hKS.1, hKS.2.1, ?_, hKS.2.2.2.1, hKS.2.2.2.2.1, ?_, hKS.2.2.2.2.2.2⟩, hVSI, hUsed⟩
-                  · constructor
-                    · intro e he; rcases List.mem_map.mp he with ⟨⟨idx, oe⟩, hM, hE⟩
-                      have := hKS.2.2.1.1 (idx, oe) hM; dsimp only at hE
-                      by_cases hC : (idx == (k.val, j.val, o.val)) = true <;> (simp only [hC, Bool.false_eq_true, ↓reduceIte] at hE; rw [← hE]; exact this)
-                    · have hM : (bs.tr.mst.hyb.base.opkEntries.map (fun (idx, e) =>
-                          if idx == (k.val, j.val, o.val) then (idx, { e with consumed := true }) else (idx, e))).map (fun e => ecOpkSlotIdx S e.1) =
-                          bs.tr.mst.hyb.base.opkEntries.map (fun e => ecOpkSlotIdx S e.1) := by
-                        rw [List.map_map]; congr 1; funext ⟨idx, e⟩; dsimp only [Function.comp]
-                        cases (idx == (k.val, j.val, o.val)) <;> simp only [Bool.false_eq_true, ↓reduceIte]
-                      rw [hM]; exact hKS.2.2.1.2
-                  · intro e he; rcases List.mem_map.mp he with ⟨⟨idx, oe⟩, hM, hE⟩
-                    have := hKS.2.2.2.2.2.1 (idx, oe) hM; dsimp only at hE
-                    by_cases hC : (idx == (k.val, j.val, o.val)) = true <;> (simp only [hC, Bool.false_eq_true, ↓reduceIte] at hE; rw [← hE]; exact this)
-                have hSub0 : ∀ hasW sentO recO, AuthHybridTraceSub
-                    { bs.tr.mst.hyb with recvKemRecs := rKem :: bs.tr.mst.hyb.recvKemRecs }
-                    { bs.tr.mst.hyb with
-                      base := { bs.tr.mst.hyb.base with
-                        hasWonAuth := hasW,
-                        opkEntries := bs.tr.mst.hyb.base.opkEntries.map (fun (idx, e) =>
-                          if idx == (k.val, j.val, o.val) then (idx, { e with consumed := true }) else (idx, e)),
-                        usedRecvOPK := (k.val, j.val, o.val) :: bs.tr.mst.hyb.base.usedRecvOPK,
-                        seenKyberBaseKeys := (checkAndMarkKyberBaseKeySeen bs.tr.mst.hyb.base.seenKyberBaseKeys
-                          k.val msg.hdr.pqspkId msg.hdr.spkId msg.hdr.ekAPk).2,
-                        sentOPKEvents := sentO, recvdOPKEvents := recO, roCache := roC, rootRoCache := rootRoC },
-                      recvKemRecs := rKem :: bs.tr.mst.hyb.recvKemRecs } := fun _ _ _ =>
-                  ⟨⟨List.Sublist.refl _, List.Sublist.refl _, by rw [hOpkMap], List.Sublist.refl _, List.Sublist.refl _⟩,
-                   List.Sublist.refl _, List.Sublist.refl _, List.Sublist.refl _⟩
-                cases findHonestPrincipal P bs.tr.mst.hyb.base.principals msg.hdr.ikAPk with
-                | none => exact ⟨hSub0 _ _ _, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hKS'⟩
-                | some sp => dsimp only; cases (!sp.2.corrupted) <;>
-                    exact ⟨hSub0 _ _ _, rfl, rfl, rfl, rfl, rfl, rfl, rfl, validAuthKeyStoresFull_of_fields_eq hKS'⟩
-            have hRecCond : (msg.hdr.ikAPk.length == 32 && msg.hdr.ekAPk.length == 32) = true := by rw [hIkLen, hEkLen]; rfl
-            simp only [hRecCond, ↓reduceIte]
-            rcases authM5B2RecvSched_preserves_inv b P hP lazyB2 targetSrc sampRk remT remRR remS
-              remR' bs { hInv with advRoLen := (by have := hInv.advRoLen; omega), advKeyLen := (by have := hInv.advKeyLen; omega) }
-              k j kEntry bEntry (some oEntry.opkPk) (some (P.x25519 oEntry.opkSk msg.hdr.ekAPk)) ss msg rKem
-              hKosk hValidResp hIkLen _ hFinSub hSup with
-              ⟨hI', hSub, hPEq, hRoEq, hSEq, hRSub, hLEq, _, hNBSub, hSrcSub, hLatEq⟩
-            exact hRecvPack hI' hSub hPEq hRoEq hSEq hRSub hLEq hNBSub hSrcSub hLatEq
+    obtain ⟨remR', rfl⟩ := Nat.exists_eq_succ_of_ne_zero (by have := hRecvPos trivial; omega : remR ≠ 0)
+    simp only [isAuthRoRootQuery, isAuthSendQuery, isAuthRecvQuery, ↓reduceIte, Nat.sub_zero, Nat.succ_sub_one]
+    exact authM5B2RecvStep_preserves_inv b P hP lazyB2 targetSrc sampRk k j (.inl o) msg remT remRR remS remR' bs hInv hx
   | recvNoOPK k j l msg =>
-    have hRP := hRecvPos trivial
-    obtain ⟨remR', rfl⟩ := Nat.exists_eq_succ_of_ne_zero (by omega : remR ≠ 0)
-    have hF1 : ¬isAuthRoRootQuery (S := S) (.inr (.recvNoOPK k j l msg)) := id
-    have hF2 : ¬isAuthSendQuery (S := S) (.inr (.recvNoOPK k j l msg)) := id
-    have hT3 : isAuthRecvQuery (S := S) (.inr (.recvNoOPK k j l msg)) := trivial
-    simp only [hF1, hF2, hT3, ↓reduceIte, Nat.sub_zero, Nat.succ_sub_one]
-    have hEarly := hRecvEarly k j msg remR' rfl
-    unfold authM5B2StepCore at hx; dsimp only at hx
-    by_cases h1 : (!(msg.hdr.spkId == UInt32.ofNat j.val && msg.hdr.pqspkId == UInt32.ofNat j.val &&
-        msg.hdr.opkId? == none && msg.hdr.ikAPk.length == 32 &&
-        msg.hdr.ekAPk.length == 32 && msg.ephAPk.length == 32)) = true
-    · simp only [h1, ↓reduceIte, mem_support_pure_iff] at hx; rw [hx]; exact hEarly
-    simp only [h1, Bool.false_eq_true, ↓reduceIte] at hx
-    have hHdrOk : (msg.hdr.spkId == UInt32.ofNat j.val && msg.hdr.pqspkId == UInt32.ofNat j.val &&
-        msg.hdr.opkId? == none && msg.hdr.ikAPk.length == 32 &&
-        msg.hdr.ekAPk.length == 32 && msg.ephAPk.length == 32) = true := by
-      cases hC : (msg.hdr.spkId == UInt32.ofNat j.val && msg.hdr.pqspkId == UInt32.ofNat j.val &&
-        msg.hdr.opkId? == none && msg.hdr.ikAPk.length == 32 &&
-        msg.hdr.ekAPk.length == 32 && msg.ephAPk.length == 32)
-      · exfalso; exact h1 (by rw [hC]; rfl)
-      · rfl
-    simp only [Bool.and_eq_true, beq_iff_eq] at hHdrOk
-    rcases hHdrOk with ⟨⟨⟨⟨⟨_, _⟩, _⟩, hIkLen⟩, hEkLen⟩, _⟩
-    by_cases h2 : bs.tr.mst.hyb.base.usedRecvNoOPK.contains (k.val, j.val, l.val) = true
-    · simp only [h2, ↓reduceIte, mem_support_pure_iff] at hx; rw [hx]; exact hEarly
-    simp only [h2, Bool.false_eq_true, ↓reduceIte] at hx
-    by_cases h3 : (!koskSenderOk P bs.tr.mst.hyb.base.principals bs.tr.mst.hyb.base.advKeys msg.hdr.ikAPk) = true
-    · simp only [h3, ↓reduceIte, mem_support_pure_iff] at hx; rw [hx]; exact hEarly
-    simp only [h3, Bool.false_eq_true, ↓reduceIte] at hx
-    have hKosk : koskSenderOk P bs.tr.mst.hyb.base.principals bs.tr.mst.hyb.base.advKeys msg.hdr.ikAPk = true := by
-      cases hC : koskSenderOk P bs.tr.mst.hyb.base.principals bs.tr.mst.hyb.base.advKeys msg.hdr.ikAPk
-      · exfalso; exact h3 (by rw [hC]; rfl)
-      · rfl
-    cases hFK : bs.tr.mst.hyb.base.principals.find? (fun (idx, _) => idx == k.val) with
-    | none => rw [hFK, mem_support_pure_iff] at hx; rw [hx]; exact hEarly
-    | some pk =>
-      rw [hFK] at hx
-      cases hFB : bs.tr.mst.hyb.base.spkBundles.find? (fun (idx, _) => idx == (k.val, j.val)) with
-      | none => rw [hFB, mem_support_pure_iff] at hx; rw [hx]; exact hEarly
-      | some pb =>
-        rw [hFB] at hx; dsimp only at hx
-        by_cases h5 : (!(checkAndMarkKyberBaseKeySeen bs.tr.mst.hyb.base.seenKyberBaseKeys k.val
-            msg.hdr.pqspkId msg.hdr.spkId msg.hdr.ekAPk).1 ||
-            !P.isCanonical msg.hdr.ekAPk || !P.isCanonical msg.ephAPk) = true
-        · simp only [h5, ↓reduceIte, mem_support_pure_iff] at hx; rw [hx]; exact hEarly
-        simp only [h5, Bool.false_eq_true, ↓reduceIte] at hx
-        have hCanonEk : P.isCanonical msg.hdr.ekAPk = true := by
-          cases hC : P.isCanonical msg.hdr.ekAPk; exfalso; exact h5 (by simp [hC]); rfl
-        cases hDec : P.kemDecaps pb.2.pqspkSk msg.hdr.kemCt with
-        | none => rw [hDec, mem_support_pure_iff] at hx; rw [hx]; exact hEarly
-        | some ss =>
-          rw [hDec] at hx; dsimp only at hx; rw [MonadAttach.mem_support_bind] at hx
-          rcases hx with ⟨schedRes, hSup, hPure⟩; rw [mem_support_pure_iff] at hPure; subst hPure
-          rcases pk with ⟨kIdx, kEntry⟩; rcases pb with ⟨bIdx, bEntry⟩
-          have hkEq : kIdx = k.val := beq_iff_eq.mp (List.find?_some (p := fun (x : Nat × PrincipalEntry) => x.1 == k.val) hFK)
-          have hbEq : bIdx = (k.val, j.val) := beq_iff_eq.mp (List.find?_some (p := fun (x : (Nat × Nat) × SpkBundleEntry) => x.1 == (k.val, j.val)) hFB)
-          subst hkEq; subst hbEq
-          set rKem : _root_.SignalPqxdh.Security.RecvKemRecord :=
-            { k := k.val, j := j.val, pqspkPk := bEntry.pqspkPk, pqspkSk := bEntry.pqspkSk, kemCt := msg.hdr.kemCt, kemSs := ss }
-          have hValidResp : ValidAuthRespHandshake S P
-              { bs.tr.mst.hyb with recvKemRecs := rKem :: bs.tr.mst.hyb.recvKemRecs }
-              k j kEntry bEntry none none ss rKem msg.hdr :=
-            ⟨List.mem_of_find?_eq_some hFK, List.mem_of_find?_eq_some hFB, hIkLen, hEkLen, hCanonEk, hDec,
-             List.mem_cons_self .., rfl, rfl, rfl, rfl, Or.inl ⟨rfl, rfl⟩⟩
-          have hFinSub : ∀ res,
-              let fin := (finishAuthM5RecvNoOPK false P k j l kEntry bEntry
-                (checkAndMarkKyberBaseKeySeen bs.tr.mst.hyb.base.seenKyberBaseKeys k.val
-                  msg.hdr.pqspkId msg.hdr.spkId msg.hdr.ekAPk).2 msg
-                { bs.tr.mst.hyb with recvKemRecs := rKem :: bs.tr.mst.hyb.recvKemRecs } res).2
-              AuthHybridTraceSub { bs.tr.mst.hyb with recvKemRecs := rKem :: bs.tr.mst.hyb.recvKemRecs } fin.hyb ∧
-              fin.hyb.base.principals = bs.tr.mst.hyb.base.principals ∧
-              fin.hyb.base.spkBundles = bs.tr.mst.hyb.base.spkBundles ∧
-              fin.hyb.base.advKeys = bs.tr.mst.hyb.base.advKeys ∧
-              fin.hyb.base.sessions = bs.tr.mst.hyb.base.sessions ∧
-              fin.hyb.base.usedSendSessions = bs.tr.mst.hyb.base.usedSendSessions ∧
-              fin.hyb.base.roCache = res.2.1 ∧ fin.hyb.idealSessions = bs.tr.mst.hyb.idealSessions ∧
-              ValidAuthKeyStoresFull S P fin.hyb.base := by
-            rintro ⟨res?, roC, rootRoC, idealC, mkC⟩; unfold finishAuthM5RecvNoOPK; dsimp only
-            have hSubSame : ∀ hasW usedN seenK sentN recN, AuthHybridTraceSub
-                { bs.tr.mst.hyb with recvKemRecs := rKem :: bs.tr.mst.hyb.recvKemRecs }
-                { bs.tr.mst.hyb with
-                  base := { bs.tr.mst.hyb.base with
-                    hasWonAuth := hasW, usedRecvNoOPK := usedN,
-                    seenKyberBaseKeys := seenK, sentNoOPKEvents := sentN, recvdNoOPKEvents := recN,
-                    roCache := roC, rootRoCache := rootRoC },
-                  recvKemRecs := rKem :: bs.tr.mst.hyb.recvKemRecs } := fun _ _ _ _ _ =>
-              ⟨⟨List.Sublist.refl _, List.Sublist.refl _, List.Sublist.refl _, List.Sublist.refl _, List.Sublist.refl _⟩,
-               List.Sublist.refl _, List.Sublist.refl _, List.Sublist.refl _⟩
-            cases res? with
-            | none => exact ⟨hSubSame _ _ _ _ _, rfl, rfl, rfl, rfl, rfl, rfl, rfl, validAuthKeyStoresFull_of_fields_eq hInv.validKS⟩
-            | some _ =>
-              cases findHonestPrincipal P bs.tr.mst.hyb.base.principals msg.hdr.ikAPk with
-              | none => exact ⟨hSubSame _ _ _ _ _, rfl, rfl, rfl, rfl, rfl, rfl, rfl, validAuthKeyStoresFull_of_fields_eq hInv.validKS⟩
-              | some sp => dsimp only; cases (!sp.2.corrupted) <;>
-                  exact ⟨hSubSame _ _ _ _ _, rfl, rfl, rfl, rfl, rfl, rfl, rfl, validAuthKeyStoresFull_of_fields_eq hInv.validKS⟩
-          have hRecCond : (msg.hdr.ikAPk.length == 32 && msg.hdr.ekAPk.length == 32) = true := by rw [hIkLen, hEkLen]; rfl
-          simp only [hRecCond, ↓reduceIte]
-          rcases authM5B2RecvSched_preserves_inv b P hP lazyB2 targetSrc sampRk remT remRR remS
-            remR' bs { hInv with advRoLen := (by have := hInv.advRoLen; omega), advKeyLen := (by have := hInv.advKeyLen; omega) }
-            k j kEntry bEntry none none ss msg rKem hKosk hValidResp hIkLen _ hFinSub hSup with
-            ⟨hI', hSub, hPEq, hRoEq, hSEq, hRSub, hLEq, _, hNBSub, hSrcSub, hLatEq⟩
-          exact hRecvPack hI' hSub hPEq hRoEq hSEq hRSub hLEq hNBSub hSrcSub hLatEq
+    obtain ⟨remR', rfl⟩ := Nat.exists_eq_succ_of_ne_zero (by have := hRecvPos trivial; omega : remR ≠ 0)
+    simp only [isAuthRoRootQuery, isAuthSendQuery, isAuthRecvQuery, ↓reduceIte, Nat.sub_zero, Nat.succ_sub_one]
+    exact authM5B2RecvStep_preserves_inv b P hP lazyB2 targetSrc sampRk k j (.inr l) msg remT remRR remS remR' bs hInv hx
   | roRootQuery rk dh =>
-    have hRRP := hRoRootPos trivial
-    obtain ⟨remRR', rfl⟩ := Nat.exists_eq_succ_of_ne_zero (by omega : remRR ≠ 0)
-    have hT1 : isAuthRoRootQuery (S := S) (.inr (.roRootQuery rk dh)) := trivial
-    have hF2 : ¬isAuthSendQuery (S := S) (.inr (.roRootQuery rk dh)) := id
-    have hF3 : ¬isAuthRecvQuery (S := S) (.inr (.roRootQuery rk dh)) := id
-    simp only [hT1, hF2, hF3, ↓reduceIte, Nat.sub_zero, Nat.succ_sub_one]
+    obtain ⟨remRR', rfl⟩ := Nat.exists_eq_succ_of_ne_zero (by have := hRoRootPos trivial; omega : remRR ≠ 0)
+    simp only [isAuthRoRootQuery, isAuthSendQuery, isAuthRecvQuery, ↓reduceIte, Nat.sub_zero, Nat.succ_sub_one]
     unfold authM5B2StepCore authM5Step pqxdhAuthImpl1KeyG at hx
     simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte, Bool.not_true,
       StateT.run_bind, StateT.run_get, StateT.run_monadLift, monadLift_self, StateT.run_set,
       StateT.run_pure, pure_bind, bind_assoc, MonadAttach.mem_support_bind, mem_support_pure_iff] at hx
-    rcases hx with ⟨⟨_, rrc'⟩, _, hEq⟩; rw [hEq]; dsimp only
-    have hSub : AuthHybridTraceSub bs.tr.mst.hyb { bs.tr.mst.hyb with base := { bs.tr.mst.hyb.base with rootRoCache := rrc' } } :=
-      authHybridTraceSub_of_roCaches _ _ rrc'
+    rcases hx with ⟨⟨_, rrc'⟩, _, rfl⟩
+    have hSub := authHybridTraceSub_of_roCaches bs.tr.mst.hyb bs.tr.mst.hyb.base.roCache rrc'
     have hNBSub : bs.nonB2RootKeys.Sublist (rk :: bs.nonB2RootKeys) := List.sublist_cons_self _ _
-    exact authM5B2RunInv_lift_simple b P hP remT (remRR' + 1) remS remR remRR' hInv
-      (validAuthKeyStoresFull_of_fields_eq hInv.validKS) hSub rfl
-      (by dsimp only; have := hInv.advRoLen; omega) (by dsimp only; have := hInv.advKeyLen; omega) rfl rfl rfl hNBSub
-      (by dsimp only; have := hInv.nonB2Len; simp only [List.length_cons]; omega)
-      rfl rfl (List.Sublist.refl _) hInv.b2LatchedLt
-      (roOrigin_of_same_roCache P hInv.roOrigin hSub rfl (List.Sublist.refl _) (List.Sublist.refl _)
-        (List.Sublist.refl _) (List.Sublist.refl _) (fun _ p hm hc => ⟨p, hm, rfl, hc⟩))
-      id (fun slot => badRootHitB2FromSrc_mono_nonCorrupt (bs1 := bs) slot rfl hNBSub (List.Sublist.refl _) (List.Sublist.refl _))
+    exact authM5B2RunInv_lift_simple b P remT (remRR' + 1) remS remR remRR' hInv
+      (validAuthKeyStoresFull_of_fields_eq hInv.validKS) hSub
+      (by dsimp; have := hInv.advRoLen; omega) (by dsimp; have := hInv.advKeyLen; omega)
+      (by dsimp; have := hInv.nonB2Len; omega)
+      (roOrigin_of_same_roCache P hInv.roOrigin hSub rfl) id
+      (fun slot => badRootHitB2FromSrc_mono_nonCorrupt (bs1 := bs) slot rfl hNBSub (List.Sublist.refl _) (List.Sublist.refl _))
+      hNBSub
   | roQuery secrets =>
-    have hF1 : ¬isAuthRoRootQuery (S := S) (.inr (.roQuery secrets)) := id
-    have hF2 : ¬isAuthSendQuery (S := S) (.inr (.roQuery secrets)) := id
-    have hF3 : ¬isAuthRecvQuery (S := S) (.inr (.roQuery secrets)) := id
-    simp only [hF1, hF2, hF3, ↓reduceIte, Nat.sub_zero]
+    simp only [isAuthRoRootQuery, isAuthSendQuery, isAuthRecvQuery, ↓reduceIte, Nat.sub_zero]
     unfold authM5B2StepCore authM5Step pqxdhAuthImpl1KeyG at hx
     simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte, Bool.not_true,
       StateT.run_bind, StateT.run_get, StateT.run_monadLift, monadLift_self, StateT.run_set,
       StateT.run_pure, pure_bind, bind_assoc, MonadAttach.mem_support_bind, mem_support_pure_iff] at hx
-    rcases hx with ⟨⟨dk, roC'⟩, hHkdf, rfl⟩
+    rcases hx with ⟨⟨_, roC'⟩, hHkdf, rfl⟩
     have hKS' : ValidAuthKeyStoresFull S P { bs.tr.mst.hyb.base with roCache := roC' } :=
       validAuthKeyStoresFull_of_fields_eq hInv.validKS
-    have hSub : AuthHybridTraceSub bs.tr.mst.hyb { bs.tr.mst.hyb with base := { bs.tr.mst.hyb.base with roCache := roC' } } :=
-      authHybridTraceSub_of_roCaches _ roC' _
+    have hSub := authHybridTraceSub_of_roCaches bs.tr.mst.hyb roC' bs.tr.mst.hyb.base.rootRoCache
     let bs' : AuthM5B2TraceState S :=
       { bs with tr := { bs.tr with
           mst := { bs.tr.mst with hyb := { bs.tr.mst.hyb with base := { bs.tr.mst.hyb.base with roCache := roC' } } },
           advRoLog := secrets :: bs.tr.advRoLog } }
-    have hRoOrigin' : AuthM5B2RoOriginInv S P bs' := by
-      have hLift : ∀ sec dk0, bs.tr.mst.hyb.base.roCache.find? (fun (s, _) => s == sec) = some (sec, dk0) →
-          sec ∈ (secrets :: bs.tr.advRoLog) ∨ AuthM5SendRoOrigin S P bs' sec ∨ AuthM5NonB2RespOrigin S P bs' sec ∨
-          (∃ sr ∈ bs.b2SrcRecs, sr.secrets = sec ∧ sr.rkStar = dk0.rootKey) := by
-        intro sec dk0 hF
-        rcases hInv.roOrigin sec dk0 hF with h1 | h2 | h3 | h4
-        · exact Or.inl (List.mem_cons_of_mem _ h1)
-        · exact Or.inr (Or.inl (authM5SendRoOrigin_of_traceSub P hSub (List.Sublist.refl _) h2))
-        · exact Or.inr (Or.inr (Or.inl (authM5NonB2RespOrigin_of_traceSub P hSub (List.Sublist.refl _) (fun _ p hm hc => ⟨p, hm, rfl, hc⟩) h3)))
-        · exact Or.inr (Or.inr (Or.inr h4))
-      intro sec dk0 hF; dsimp only at hF
-      unfold evalHkdfOrRo at hHkdf; simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hHkdf
-      cases hOld : bs.tr.mst.hyb.base.roCache.find? (fun (inp, _) => inp == secrets) with
-      | some p0 => rw [hOld, mem_support_pure_iff] at hHkdf; injection hHkdf with _ hC; subst hC; exact hLift sec dk0 hF
+    have hRoOrig' : AuthM5B2RoOriginInv S P bs' := fun sec dk0 hF => by
+      have hOld := fun h => roOrigin_lift_old (bs' := bs') (sec := sec) (dk := dk0) P hInv.roOrigin hSub h
+        (hAdvRoSub := List.sublist_cons_self _ _)
+      dsimp only at hF; unfold evalHkdfOrRo at hHkdf
+      simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hHkdf
+      cases hOldF : bs.tr.mst.hyb.base.roCache.find? (fun (inp, _) => inp == secrets) with
+      | some _ => rw [hOldF, mem_support_pure_iff] at hHkdf; injection hHkdf with _ hC; subst hC; exact hOld hF
       | none =>
-        rw [hOld, MonadAttach.mem_support_bind] at hHkdf
-        rcases hHkdf with ⟨dkN, _, hEq⟩; rw [mem_support_pure_iff] at hEq; injection hEq with _ hC; subst hC
-        rw [List.find?_cons] at hF; dsimp only at hF
+        rw [hOldF, MonadAttach.mem_support_bind] at hHkdf
+        rcases hHkdf with ⟨_, _, hEq⟩; rw [mem_support_pure_iff] at hEq
+        injection hEq with _ hC; subst hC; rw [List.find?_cons] at hF; dsimp only at hF
         cases hBeq : (secrets == sec)
-        · rw [hBeq] at hF; exact hLift sec dk0 hF
-        · have hSE : secrets = sec := beq_iff_eq.mp hBeq; subst hSE; exact Or.inl (List.mem_cons_self ..)
-    exact authM5B2RunInv_lift_simple b P hP remT remRR remS remR remRR hInv hKS' hSub rfl
-      (by dsimp only; have := hInv.advRoLen; simp only [List.length_cons]; omega)
-      (by dsimp only; have := hInv.advKeyLen; omega) rfl rfl rfl (List.Sublist.refl _) hInv.nonB2Len
-      rfl rfl (List.Sublist.refl _) hInv.b2LatchedLt hRoOrigin'
-      (badAuthM5Dh1StrongLatched_mono_nonCorrupt P hP b.q_total hInv.validKS hKS' hSub.base_sub
-        (by dsimp only; have := hInv.advKeyLen; omega)
-        (by dsimp only; have := hInv.advRoLen; simp only [List.length_cons]; omega)
-        (by dsimp only; have : S.N_send_tot ≤ S.N_dh := by unfold Setup.N_dh; omega
-            have := hInv.sendRecsLen; omega)
-        (by dsimp only; have : S.N_recv_tot ≤ S.N_sess_tot := by unfold Setup.N_sess_tot; omega
-            have := hInv.respRecsLen; omega)
-        (List.sublist_cons_self _ _) (List.Sublist.refl _) (List.Sublist.refl _) (List.Sublist.refl _)
-        hInv.sendRecsSenders (List.Sublist.refl _))
-      (fun _ => id)
+        · rw [hBeq] at hF; exact hOld hF
+        · have hSecEq := beq_iff_eq.mp hBeq; subst hSecEq; exact Or.inl (List.mem_cons_self ..)
+    exact authM5B2RunInv_lift_simple b P remT remRR remS remR remRR hInv hKS' hSub
+      (by dsimp; have := hInv.advRoLen; omega)
+      (by dsimp; have := hInv.advKeyLen; omega) hInv.nonB2Len hRoOrig'
+      (badDh1_mono_of_nonCorrupt_inv hP hInv hKS' hSub.base_sub
+        (by dsimp; have := hInv.advKeyLen; omega)
+        (by dsimp; have := hInv.advRoLen; omega)
+        (by dsimp; have := hInv.sendRecsLen; omega) (by dsimp; have := hInv.respRecsLen; omega)
+        (hRoSub := List.sublist_cons_self _ _))
   | corruptIK u =>
-    have hF1 : ¬isAuthRoRootQuery (S := S) (.inr (.corruptIK u)) := id
-    have hF2 : ¬isAuthSendQuery (S := S) (.inr (.corruptIK u)) := id
-    have hF3 : ¬isAuthRecvQuery (S := S) (.inr (.corruptIK u)) := id
+    simp only [isAuthRoRootQuery, isAuthSendQuery, isAuthRecvQuery, ↓reduceIte, Nat.sub_zero]
     unfold authM5B2StepCore authM5Step pqxdhAuthImpl1KeyG at hx
     simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_get,
       pure_bind, bind_assoc] at hx
     cases hFU : bs.tr.mst.hyb.base.principals.find? (fun (idx, _) => idx == u.val) with
     | none =>
       rw [hFU, StateT.run_pure, pure_bind, mem_support_pure_iff] at hx; rw [hx]; dsimp only
-      simp only [hF1, hF2, hF3, ↓reduceIte, Nat.sub_zero]
-      exact authM5B2RunInv_lift_simple b P hP remT remRR remS remR remRR hInv hInv.validKS
-        (AuthHybridTraceSub.refl _) rfl (by dsimp only; have := hInv.advRoLen; omega) (by dsimp only; have := hInv.advKeyLen; omega)
-        rfl rfl rfl (List.Sublist.refl _) hInv.nonB2Len rfl rfl (List.Sublist.refl _) hInv.b2LatchedLt
-        hInv.roOrigin
-        (badAuthM5Dh1StrongLatched_mono_nonCorrupt P hP b.q_total hInv.validKS hInv.validKS
-          (AuthBaseTraceSub.refl _) (by dsimp only; have := hInv.advKeyLen; omega) (by dsimp only; have := hInv.advRoLen; omega)
-          (by dsimp only; have : S.N_send_tot ≤ S.N_dh := by unfold Setup.N_dh; omega
-              have := hInv.sendRecsLen; omega)
-          (by dsimp only; have : S.N_recv_tot ≤ S.N_sess_tot := by unfold Setup.N_sess_tot; omega
-              have := hInv.respRecsLen; omega)
-          (List.Sublist.refl _) (List.Sublist.refl _) (List.Sublist.refl _)
-          (by unfold latchDh1M5ForPrincipal; exact List.sublist_append_right _ _)
-          hInv.sendRecsSenders (List.Sublist.refl _))
-        (fun _ => id)
+      exact authM5B2RunInv_lift_simple b P remT remRR remS remR remRR hInv hInv.validKS
+        (AuthHybridTraceSub.refl _) (by dsimp; have := hInv.advRoLen; omega)
+        (by dsimp; have := hInv.advKeyLen; omega) hInv.nonB2Len hInv.roOrigin
+        (badDh1_mono_of_nonCorrupt_inv hP hInv hInv.validKS (AuthBaseTraceSub.refl _)
+          (by dsimp; have := hInv.advKeyLen; omega) (by dsimp; have := hInv.advRoLen; omega)
+          (by dsimp; have := hInv.sendRecsLen; omega) (by dsimp; have := hInv.respRecsLen; omega)
+          (hLatchSub := by unfold latchDh1M5ForPrincipal; exact List.sublist_append_right _ _))
     | some pu =>
       rcases pu with ⟨uIdx0, uEntry⟩
       have huKey0 : uIdx0 = u.val := beq_iff_eq.mp (List.find?_some (p := fun (x : Nat × PrincipalEntry) => x.1 == u.val) hFU)
-      subst huKey0
-      rw [hFU] at hx; dsimp only at hx
+      subst huKey0; rw [hFU] at hx; dsimp only at hx
       simp only [StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind, mem_support_pure_iff] at hx
-      rw [hx]; dsimp only; simp only [hF1, hF2, hF3, ↓reduceIte, Nat.sub_zero]
+      rw [hx]; dsimp only
       set principals' := bs.tr.mst.hyb.base.principals.map (fun (idx, e) =>
         if idx == u.val then (idx, { e with corrupted := true }) else (idx, e))
       have hPrinMap : principals'.map (fun (idx, e) => (idx, e.secIKA0, e.ikAPk)) =
@@ -3062,63 +2308,55 @@ theorem authM5B2StepCore_preserves_inv {S : Setup} (b : QueryBudget) (P : Primit
          List.Sublist.refl _, List.Sublist.refl _, List.Sublist.refl _⟩
       have hKS' : ValidAuthKeyStoresFull S P { bs.tr.mst.hyb.base with principals := principals' } := by
         rcases hInv.validKS with ⟨hKS, hVSI, hUsed⟩
-        refine ⟨⟨?_, hKS.2.1, hKS.2.2.1, ?_, ?_, hKS.2.2.2.2.2.1, hKS.2.2.2.2.2.2⟩, hVSI, hUsed⟩
-        · constructor
-          · intro p hp; rcases List.mem_map.mp hp with ⟨⟨idx, e⟩, hm, heq⟩
-            have := hKS.1.1 (idx, e) hm; dsimp only at heq
-            by_cases hC : (idx == u.val) = true <;> (simp only [hC, Bool.false_eq_true, ↓reduceIte] at heq; rw [← heq]; exact this)
-          · have hFst : principals'.map Prod.fst = bs.tr.mst.hyb.base.principals.map Prod.fst := by
-              unfold principals'; rw [List.map_map]; congr 1; funext ⟨idx, e⟩; dsimp only [Function.comp]
-              cases (idx == u.val) <;> simp only [Bool.false_eq_true, ↓reduceIte]
-            rw [hFst]; exact hKS.1.2
+        refine ⟨⟨⟨?_, ?_⟩, hKS.2.1, hKS.2.2.1, ?_, ?_, hKS.2.2.2.2.2.1, hKS.2.2.2.2.2.2⟩, hVSI, hUsed⟩
+        · intro p hp; rcases List.mem_map.mp hp with ⟨⟨idx, e⟩, hm, heq⟩
+          have := hKS.1.1 (idx, e) hm; dsimp only at heq
+          by_cases hC : (idx == u.val) = true <;> (simp only [hC, Bool.false_eq_true, ↓reduceIte] at heq; rw [← heq]; exact this)
+        · have hFst : principals'.map Prod.fst = bs.tr.mst.hyb.base.principals.map Prod.fst := by
+            unfold principals'; rw [List.map_map]; congr 1; funext ⟨idx, e⟩; dsimp only [Function.comp]
+            cases (idx == u.val) <;> simp only [Bool.false_eq_true, ↓reduceIte]
+          rw [hFst]; exact hKS.1.2
         · intro p hp; rcases List.mem_map.mp hp with ⟨⟨idx, e⟩, hm, heq⟩
           have := hKS.2.2.2.1 (idx, e) hm; dsimp only at heq
           by_cases hC : (idx == u.val) = true <;> (simp only [hC, Bool.false_eq_true, ↓reduceIte] at heq; rw [← heq]; exact this)
         · intro kb hkb; rcases hKS.2.2.2.2.1 kb hkb with ⟨h1, h2, ⟨kE, hkM⟩, h4⟩
           rcases hSub.base_sub.exists_prin hkM with ⟨kE', hkM', _, _⟩; exact ⟨h1, h2, ⟨kE', hkM'⟩, h4⟩
-      exact authM5B2RunInv_lift_simple b P hP remT remRR remS remR remRR hInv hKS' hSub rfl
-        (by dsimp only; have := hInv.advRoLen; omega) (by dsimp only; have := hInv.advKeyLen; omega) rfl rfl rfl
-        (List.Sublist.refl _) hInv.nonB2Len rfl rfl
-        (by split_ifs; exact List.sublist_append_right _ _; exact List.Sublist.refl _)
-        (fun s hs => by
+      exact authM5B2RunInv_lift_simple b P remT remRR remS remR remRR hInv hKS' hSub
+        (by dsimp; have := hInv.advRoLen; omega) (by dsimp; have := hInv.advKeyLen; omega) hInv.nonB2Len
+        (roOrigin_of_same_roCache P hInv.roOrigin hSub rfl (hCorrMono := fun u0 p1 hm hc => by
+          by_cases hE : u0 = u.val
+          · subst hE; exact ⟨{ p1 with corrupted := true }, List.mem_map.mpr ⟨(u.val, p1), hm, by simp⟩, rfl, rfl⟩
+          · exact ⟨p1, List.mem_map.mpr ⟨(u0, p1), hm, by simp [beq_eq_false_iff_ne.mpr hE]⟩, rfl, hc⟩))
+        (badAuthM5Dh1StrongLatched_mono_corruptIK P hP b.q_total u.val hInv.validKS hKS'
+          (by have := hInv.advKeyLen; omega) (by have := hInv.advRoLen; omega)
+          (by have : S.N_send_tot ≤ S.N_dh := (by unfold Setup.N_dh; omega); have := hInv.sendRecsLen; omega)
+          (by have : S.N_recv_tot ≤ S.N_sess_tot := (by unfold Setup.N_sess_tot; omega); have := hInv.respRecsLen; omega)
+          hInv.sendRecsSenders hSub.base_sub rfl rfl rfl rfl rfl rfl)
+        (fun slot => badRootHitB2FromSrc_mono_corruptIK slot u.val uEntry hFU rfl rfl rfl rfl)
+        (hLatSub := by split_ifs; exact List.sublist_append_right _ _; exact List.Sublist.refl _)
+        (hLatLt := fun s hs => by
           dsimp only at hs; split_ifs at hs
           · rcases List.mem_append.mp hs with hL | hR
             · rcases List.mem_map.mp hL with ⟨sr, hsr, rfl⟩
               exact (hInv.validB2Srcs sr (List.mem_filter.mp hsr).1).1
             · exact hInv.b2LatchedLt s hR
           · exact hInv.b2LatchedLt s hs)
-        (roOrigin_of_same_roCache P hInv.roOrigin hSub rfl (List.Sublist.refl _) (List.Sublist.refl _)
-          (List.Sublist.refl _) (List.Sublist.refl _) (fun u0 p1 hm hc => by
-            by_cases hE : u0 = u.val
-            · subst hE; exact ⟨{ p1 with corrupted := true }, List.mem_map.mpr ⟨(u.val, p1), hm, by simp⟩, rfl, rfl⟩
-            · exact ⟨p1, List.mem_map.mpr ⟨(u0, p1), hm, by simp [beq_eq_false_iff_ne.mpr hE]⟩, rfl, hc⟩))
-        (badAuthM5Dh1StrongLatched_mono_corruptIK P hP b.q_total u.val uEntry hInv.validKS hKS'
-          (by have := hInv.advKeyLen; omega) (by have := hInv.advRoLen; omega)
-          (by have : S.N_send_tot ≤ S.N_dh := by unfold Setup.N_dh; omega
-              have := hInv.sendRecsLen; omega)
-          (by have : S.N_recv_tot ≤ S.N_sess_tot := by unfold Setup.N_sess_tot; omega
-              have := hInv.respRecsLen; omega)
-          hInv.sendRecsSenders hFU hSub.base_sub rfl rfl rfl rfl rfl rfl)
-        (fun slot => badRootHitB2FromSrc_mono_corruptIK slot u.val uEntry hFU rfl rfl rfl rfl)
   | initPrin u =>
-    have hF1 : ¬isAuthRoRootQuery (S := S) (.inr (.initPrin u)) := id
-    have hF2 : ¬isAuthSendQuery (S := S) (.inr (.initPrin u)) := id
-    have hF3 : ¬isAuthRecvQuery (S := S) (.inr (.initPrin u)) := id
     unfold authM5B2StepCore authM5Step pqxdhAuthImpl1KeyG at hx
     simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_get,
       pure_bind, bind_assoc] at hx
     by_cases h1 : (bs.tr.mst.hyb.base.principals.any (fun (idx, _) => idx == u.val)) = true
     · simp only [h1, ↓reduceIte, StateT.run_pure, pure_bind, mem_support_pure_iff] at hx
-      rw [hx]; exact hUnchanged hF1 hF2 hF3
+      rw [hx]; exact hUnch id id id
     · have h1F : (bs.tr.mst.hyb.base.principals.any (fun (idx, _) => idx == u.val)) = false := Bool.eq_false_iff.mpr h1
       simp only [h1F, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_monadLift,
         monadLift_self, StateT.run_set, StateT.run_pure, pure_bind, bind_assoc,
         MonadAttach.mem_support_bind, mem_support_pure_iff] at hx
-      rcases hx with ⟨secIKA0, hSk, hEq⟩; rw [hEq]; dsimp only
-      simp only [hF1, hF2, hF3, ↓reduceIte, Nat.sub_zero]
-      set entry : PrincipalEntry := {
-        secIKA0 := secIKA0, ikAPk := P.x25519Base secIKA0,
-        secIKAsign := secIKA0, ikSignPk := P.x25519Base secIKA0, corrupted := false }
+      rcases hx with ⟨secIKA0, hSk, rfl⟩
+      simp only [isAuthRoRootQuery, isAuthSendQuery, isAuthRecvQuery, ↓reduceIte, Nat.sub_zero]
+      set entry : PrincipalEntry :=
+        { secIKA0 := secIKA0, ikAPk := P.x25519Base secIKA0,
+          secIKAsign := secIKA0, ikSignPk := P.x25519Base secIKA0, corrupted := false }
       have hSub : AuthHybridTraceSub bs.tr.mst.hyb
           { bs.tr.mst.hyb with base := { bs.tr.mst.hyb.base with principals := (u.val, entry) :: bs.tr.mst.hyb.base.principals } } :=
         ⟨⟨List.sublist_cons_self _ _, List.Sublist.refl _, List.Sublist.refl _, List.Sublist.refl _, List.Sublist.refl _⟩,
@@ -3126,61 +2364,44 @@ theorem authM5B2StepCore_preserves_inv {S : Setup} (b : QueryBudget) (P : Primit
       have hKS' : ValidAuthKeyStoresFull S P
           { bs.tr.mst.hyb.base with principals := (u.val, entry) :: bs.tr.mst.hyb.base.principals } := by
         rcases hInv.validKS with ⟨hKS, hVSI, hUsed⟩
-        refine ⟨⟨?_, hKS.2.1, hKS.2.2.1, ?_, ?_, hKS.2.2.2.2.2.1, hKS.2.2.2.2.2.2⟩, hVSI, hUsed⟩
-        · constructor
-          · intro p hp; rcases List.mem_cons.mp hp with rfl | hTl; exact u.isLt; exact hKS.1.1 p hTl
-          · rw [List.map_cons, List.nodup_cons]
-            refine ⟨fun hIn => ?_, hKS.1.2⟩
-            rcases List.mem_map.mp hIn with ⟨p, hp, hEqP⟩
-            have hA : bs.tr.mst.hyb.base.principals.any (fun (idx, _) => idx == u.val) = true :=
-              List.any_eq_true.mpr ⟨p, hp, beq_iff_eq.mpr hEqP⟩
-            rw [h1F] at hA; cases hA
-        · intro p hp; rcases List.mem_cons.mp hp with rfl | hTl
-          exact ⟨length_of_mem_support_sampleScalar32 hSk, rfl⟩; exact hKS.2.2.2.1 p hTl
-        · intro kb hkb; rcases hKS.2.2.2.2.1 kb hkb with ⟨h1', h2', ⟨kE, hkM⟩, h4'⟩
-          exact ⟨h1', h2', ⟨kE, List.mem_cons_of_mem _ hkM⟩, h4'⟩
-      exact authM5B2RunInv_lift_simple b P hP remT remRR remS remR remRR hInv hKS' hSub rfl
-        (by dsimp only; have := hInv.advRoLen; omega) (by dsimp only; have := hInv.advKeyLen; omega) rfl rfl rfl
-        (List.Sublist.refl _) hInv.nonB2Len rfl rfl (List.Sublist.refl _) hInv.b2LatchedLt
-        (roOrigin_of_same_roCache P hInv.roOrigin hSub rfl (List.Sublist.refl _) (List.Sublist.refl _)
-          (List.Sublist.refl _) (List.Sublist.refl _) (fun _ p hm hc => ⟨p, List.mem_cons_of_mem _ hm, rfl, hc⟩))
-        (badAuthM5Dh1StrongLatched_mono_nonCorrupt P hP b.q_total hInv.validKS hKS' hSub.base_sub
-          (by dsimp only; have := hInv.advKeyLen; omega) (by dsimp only; have := hInv.advRoLen; omega)
-          (by dsimp only; have : S.N_send_tot ≤ S.N_dh := by unfold Setup.N_dh; omega
-              have := hInv.sendRecsLen; omega)
-          (by dsimp only; have : S.N_recv_tot ≤ S.N_sess_tot := by unfold Setup.N_sess_tot; omega
-              have := hInv.respRecsLen; omega)
-          (List.Sublist.refl _) (List.Sublist.refl _) (List.Sublist.refl _) (List.Sublist.refl _)
-          hInv.sendRecsSenders (List.sublist_cons_self _ _))
+        refine ⟨⟨⟨fun p hp => by rcases List.mem_cons.mp hp with rfl | hTl; exact u.isLt; exact hKS.1.1 p hTl, ?_⟩,
+          hKS.2.1, hKS.2.2.1,
+          fun p hp => by rcases List.mem_cons.mp hp with rfl | hTl; exact ⟨length_of_mem_support_sampleScalar32 hSk, rfl⟩; exact hKS.2.2.2.1 p hTl,
+          fun kb hkb => by rcases hKS.2.2.2.2.1 kb hkb with ⟨h1', h2', ⟨kE, hkM⟩, h4'⟩; exact ⟨h1', h2', ⟨kE, List.mem_cons_of_mem _ hkM⟩, h4'⟩,
+          hKS.2.2.2.2.2.1, hKS.2.2.2.2.2.2⟩, hVSI, hUsed⟩
+        rw [List.map_cons, List.nodup_cons]
+        refine ⟨fun hIn => ?_, hKS.1.2⟩
+        rcases List.mem_map.mp hIn with ⟨p, hp, hEqP⟩
+        have hA : bs.tr.mst.hyb.base.principals.any (fun (idx, _) => idx == u.val) = true :=
+          List.any_eq_true.mpr ⟨p, hp, beq_iff_eq.mpr hEqP⟩
+        rw [h1F] at hA; cases hA
+      exact hLiftSimple _ hKS' hSub rfl (by dsimp only; have := hInv.advKeyLen; omega)
+        (List.sublist_cons_self _ _)
         (fun slot => badRootHitB2FromSrc_mono_initPrin slot u.val entry h1F rfl rfl rfl rfl)
   | genSPK u j =>
-    have hF1 : ¬isAuthRoRootQuery (S := S) (.inr (.genSPK u j)) := id
-    have hF2 : ¬isAuthSendQuery (S := S) (.inr (.genSPK u j)) := id
-    have hF3 : ¬isAuthRecvQuery (S := S) (.inr (.genSPK u j)) := id
     unfold authM5B2StepCore authM5Step pqxdhAuthImpl1KeyG at hx
     simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_get,
       pure_bind, bind_assoc] at hx
     by_cases h1 : (bs.tr.mst.hyb.base.spkBundles.any (fun (k, _) => k == (u.val, j.val))) = true
     · simp only [h1, ↓reduceIte, StateT.run_pure, pure_bind, mem_support_pure_iff] at hx
-      rw [hx]; exact hUnchanged hF1 hF2 hF3
+      rw [hx]; exact hUnch id id id
     · have h1F : (bs.tr.mst.hyb.base.spkBundles.any (fun (k, _) => k == (u.val, j.val))) = false := Bool.eq_false_iff.mpr h1
       simp only [h1F, Bool.false_eq_true, ↓reduceIte] at hx
       cases hFU : bs.tr.mst.hyb.base.principals.find? (fun (idx, _) => idx == u.val) with
-      | none => rw [hFU, StateT.run_pure, pure_bind, mem_support_pure_iff] at hx; rw [hx]; exact hUnchanged hF1 hF2 hF3
+      | none => rw [hFU, StateT.run_pure, pure_bind, mem_support_pure_iff] at hx; rw [hx]; exact hUnch id id id
       | some pu =>
         rcases pu with ⟨uIdx0, uEntry⟩
         have huKey0 : uIdx0 = u.val := beq_iff_eq.mp (List.find?_some (p := fun (x : Nat × PrincipalEntry) => x.1 == u.val) hFU)
-        subst huKey0
-        rw [hFU] at hx
+        subst huKey0; rw [hFU] at hx
         simp only [StateT.run_bind, StateT.run_monadLift, monadLift_self, StateT.run_set,
           StateT.run_pure, pure_bind, bind_assoc, MonadAttach.mem_support_bind, mem_support_pure_iff] at hx
-        rcases hx with ⟨spkSk, hSpk, rSpk, _, ⟨pqspkPk, pqspkSk⟩, hKem, rPq, _, hEq⟩
-        rw [hEq]; dsimp only; simp only [hF1, hF2, hF3, ↓reduceIte, Nat.sub_zero]
-        set bEntry : SpkBundleEntry := {
-          spkSk := spkSk, spkPk := P.x25519Base spkSk,
-          spkSig := P.sigSign uEntry.secIKAsign (encodeEC (P.x25519Base spkSk)) rSpk,
-          pqspkSk := pqspkSk, pqspkPk := pqspkPk,
-          pqspkSig := P.sigSign uEntry.secIKAsign (encodeKEM pqspkPk) rPq }
+        rcases hx with ⟨spkSk, hSpk, rSpk, _, ⟨pqspkPk, pqspkSk⟩, hKem, rPq, _, rfl⟩
+        simp only [isAuthRoRootQuery, isAuthSendQuery, isAuthRecvQuery, ↓reduceIte, Nat.sub_zero]
+        set bEntry : SpkBundleEntry :=
+          { spkSk := spkSk, spkPk := P.x25519Base spkSk,
+            spkSig := P.sigSign uEntry.secIKAsign (encodeEC (P.x25519Base spkSk)) rSpk,
+            pqspkSk := pqspkSk, pqspkPk := pqspkPk,
+            pqspkSig := P.sigSign uEntry.secIKAsign (encodeKEM pqspkPk) rPq }
         have hSub : AuthHybridTraceSub bs.tr.mst.hyb
             { bs.tr.mst.hyb with base := { bs.tr.mst.hyb.base with spkBundles := ((u.val, j.val), bEntry) :: bs.tr.mst.hyb.base.spkBundles } } :=
           ⟨⟨List.Sublist.refl _, List.sublist_cons_self _ _, List.Sublist.refl _, List.Sublist.refl _, List.Sublist.refl _⟩,
@@ -3189,44 +2410,30 @@ theorem authM5B2StepCore_preserves_inv {S : Setup} (b : QueryBudget) (P : Primit
             { bs.tr.mst.hyb.base with spkBundles := ((u.val, j.val), bEntry) :: bs.tr.mst.hyb.base.spkBundles } := by
           rcases hInv.validKS with ⟨hKS, hVSI, hUsed⟩
           refine ⟨⟨hKS.1, (validSpkBundles_cons S u j bEntry bs.tr.mst.hyb.base.spkBundles hKS.2.1 h1F).1,
-            hKS.2.2.1, hKS.2.2.2.1, ?_, hKS.2.2.2.2.2.1, hKS.2.2.2.2.2.2⟩, hVSI, hUsed⟩
-          intro kb hkb; rcases List.mem_cons.mp hkb with rfl | hTl
-          · refine ⟨length_of_mem_support_sampleScalar32 hSpk, rfl, ⟨uEntry, List.mem_of_find?_eq_some hFU⟩, ?_⟩
-            unfold sampleKemKeyGen at hKem
-            simp only [MonadAttach.mem_support_bind, mem_support_pure_iff] at hKem
-            rcases hKem with ⟨seed, _, hEqK⟩
-            exact ⟨seed, congrArg Prod.fst hEqK.symm, congrArg Prod.snd hEqK.symm⟩
-          · exact hKS.2.2.2.2.1 kb hTl
-        exact authM5B2RunInv_lift_simple b P hP remT remRR remS remR remRR hInv hKS' hSub rfl
-          (by dsimp only; have := hInv.advRoLen; omega) (by dsimp only; have := hInv.advKeyLen; omega) rfl rfl rfl
-          (List.Sublist.refl _) hInv.nonB2Len rfl rfl (List.Sublist.refl _) hInv.b2LatchedLt
-          (roOrigin_of_same_roCache P hInv.roOrigin hSub rfl (List.Sublist.refl _) (List.Sublist.refl _)
-            (List.Sublist.refl _) (List.Sublist.refl _) (fun _ p hm hc => ⟨p, hm, rfl, hc⟩))
-          (badAuthM5Dh1StrongLatched_mono_nonCorrupt P hP b.q_total hInv.validKS hKS' hSub.base_sub
-            (by dsimp only; have := hInv.advKeyLen; omega) (by dsimp only; have := hInv.advRoLen; omega)
-            (by dsimp only; have : S.N_send_tot ≤ S.N_dh := by unfold Setup.N_dh; omega
-                have := hInv.sendRecsLen; omega)
-            (by dsimp only; have : S.N_recv_tot ≤ S.N_sess_tot := by unfold Setup.N_sess_tot; omega
-                have := hInv.respRecsLen; omega)
-            (List.Sublist.refl _) (List.Sublist.refl _) (List.Sublist.refl _) (List.Sublist.refl _)
-            hInv.sendRecsSenders (List.Sublist.refl _))
-          (fun _ => id)
+            hKS.2.2.1, hKS.2.2.2.1, fun kb hkb => by
+              rcases List.mem_cons.mp hkb with rfl | hTl
+              · refine ⟨length_of_mem_support_sampleScalar32 hSpk, rfl, ⟨uEntry, List.mem_of_find?_eq_some hFU⟩, ?_⟩
+                unfold sampleKemKeyGen at hKem
+                simp only [MonadAttach.mem_support_bind, mem_support_pure_iff] at hKem
+                rcases hKem with ⟨seed, _, hEqK⟩
+                exact ⟨seed, congrArg Prod.fst hEqK.symm, congrArg Prod.snd hEqK.symm⟩
+              · exact hKS.2.2.2.2.1 kb hTl,
+            hKS.2.2.2.2.2.1, hKS.2.2.2.2.2.2⟩, hVSI, hUsed⟩
+        exact hLiftSimple _ hKS' hSub rfl (by dsimp only; have := hInv.advKeyLen; omega)
+          (List.Sublist.refl _) (fun _ => id)
   | genOPK u j o =>
-    have hF1 : ¬isAuthRoRootQuery (S := S) (.inr (.genOPK u j o)) := id
-    have hF2 : ¬isAuthSendQuery (S := S) (.inr (.genOPK u j o)) := id
-    have hF3 : ¬isAuthRecvQuery (S := S) (.inr (.genOPK u j o)) := id
     unfold authM5B2StepCore authM5Step pqxdhAuthImpl1KeyG at hx
     simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_get,
       pure_bind, bind_assoc] at hx
     by_cases h1 : (bs.tr.mst.hyb.base.opkEntries.any (fun (k, _) => k == (u.val, j.val, o.val))) = true
     · simp only [h1, ↓reduceIte, StateT.run_pure, pure_bind, mem_support_pure_iff] at hx
-      rw [hx]; exact hUnchanged hF1 hF2 hF3
+      rw [hx]; exact hUnch id id id
     · have h1F : (bs.tr.mst.hyb.base.opkEntries.any (fun (k, _) => k == (u.val, j.val, o.val))) = false := Bool.eq_false_iff.mpr h1
       simp only [h1F, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_monadLift,
         monadLift_self, StateT.run_set, StateT.run_pure, pure_bind, bind_assoc,
         MonadAttach.mem_support_bind, mem_support_pure_iff] at hx
-      rcases hx with ⟨opkSk, hOpk, hEq⟩; rw [hEq]; dsimp only
-      simp only [hF1, hF2, hF3, ↓reduceIte, Nat.sub_zero]
+      rcases hx with ⟨opkSk, hOpk, rfl⟩
+      simp only [isAuthRoRootQuery, isAuthSendQuery, isAuthRecvQuery, ↓reduceIte, Nat.sub_zero]
       set oEntry : OpkEntry := { opkSk := opkSk, opkPk := P.x25519Base opkSk, consumed := false }
       have hSub : AuthHybridTraceSub bs.tr.mst.hyb
           { bs.tr.mst.hyb with base := { bs.tr.mst.hyb.base with opkEntries := ((u.val, j.val, o.val), oEntry) :: bs.tr.mst.hyb.base.opkEntries } } :=
@@ -3236,77 +2443,46 @@ theorem authM5B2StepCore_preserves_inv {S : Setup} (b : QueryBudget) (P : Primit
           { bs.tr.mst.hyb.base with opkEntries := ((u.val, j.val, o.val), oEntry) :: bs.tr.mst.hyb.base.opkEntries } := by
         rcases hInv.validKS with ⟨hKS, hVSI, hUsed⟩
         refine ⟨⟨hKS.1, hKS.2.1, (validOpkEntries_cons S u j o oEntry bs.tr.mst.hyb.base.opkEntries hKS.2.2.1 h1F).1,
-          hKS.2.2.2.1, hKS.2.2.2.2.1, ?_, hKS.2.2.2.2.2.2⟩, hVSI, hUsed⟩
-        intro ko hko; rcases List.mem_cons.mp hko with rfl | hTl
-        exact ⟨length_of_mem_support_sampleScalar32 hOpk, rfl⟩; exact hKS.2.2.2.2.2.1 ko hTl
-      exact authM5B2RunInv_lift_simple b P hP remT remRR remS remR remRR hInv hKS' hSub rfl
-        (by dsimp only; have := hInv.advRoLen; omega) (by dsimp only; have := hInv.advKeyLen; omega) rfl rfl rfl
-        (List.Sublist.refl _) hInv.nonB2Len rfl rfl (List.Sublist.refl _) hInv.b2LatchedLt
-        (roOrigin_of_same_roCache P hInv.roOrigin hSub rfl (List.Sublist.refl _) (List.Sublist.refl _)
-          (List.Sublist.refl _) (List.Sublist.refl _) (fun _ p hm hc => ⟨p, hm, rfl, hc⟩))
-        (badAuthM5Dh1StrongLatched_mono_nonCorrupt P hP b.q_total hInv.validKS hKS' hSub.base_sub
-          (by dsimp only; have := hInv.advKeyLen; omega) (by dsimp only; have := hInv.advRoLen; omega)
-          (by dsimp only; have : S.N_send_tot ≤ S.N_dh := by unfold Setup.N_dh; omega
-              have := hInv.sendRecsLen; omega)
-          (by dsimp only; have : S.N_recv_tot ≤ S.N_sess_tot := by unfold Setup.N_sess_tot; omega
-              have := hInv.respRecsLen; omega)
-          (List.Sublist.refl _) (List.Sublist.refl _) (List.Sublist.refl _) (List.Sublist.refl _)
-          hInv.sendRecsSenders (List.Sublist.refl _))
-        (fun _ => id)
+          hKS.2.2.2.1, hKS.2.2.2.2.1,
+          fun ko hko => by rcases List.mem_cons.mp hko with rfl | hTl; exact ⟨length_of_mem_support_sampleScalar32 hOpk, rfl⟩; exact hKS.2.2.2.2.2.1 ko hTl,
+          hKS.2.2.2.2.2.2⟩, hVSI, hUsed⟩
+      exact hLiftSimple _ hKS' hSub rfl (by dsimp only; have := hInv.advKeyLen; omega)
+        (List.Sublist.refl _) (fun _ => id)
   | registerKey sk =>
-    have hF1 : ¬isAuthRoRootQuery (S := S) (.inr (.registerKey sk)) := id
-    have hF2 : ¬isAuthSendQuery (S := S) (.inr (.registerKey sk)) := id
-    have hF3 : ¬isAuthRecvQuery (S := S) (.inr (.registerKey sk)) := id
     unfold authM5B2StepCore authM5Step pqxdhAuthImpl1KeyG at hx
     simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_get,
       pure_bind, bind_assoc] at hx
     cases hReg : registerAdvKey P bs.tr.mst.hyb.base.advKeys sk with
-    | none => rw [hReg, StateT.run_pure, pure_bind, mem_support_pure_iff] at hx; rw [hx]; exact hUnchanged hF1 hF2 hF3
+    | none => rw [hReg, StateT.run_pure, pure_bind, mem_support_pure_iff] at hx; rw [hx]; exact hUnch id id id
     | some p =>
       rcases p with ⟨pk, advKeys'⟩; rw [hReg] at hx; dsimp only at hx
       simp only [StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind, mem_support_pure_iff] at hx
-      rw [hx]; dsimp only; simp only [hF1, hF2, hF3, ↓reduceIte, Nat.sub_zero]
-      have hRegInfo : sk.length = 32 ∧ pk = P.x25519Base sk ∧ advKeys' = (sk, pk) :: bs.tr.mst.hyb.base.advKeys := by
+      rw [hx]; dsimp only
+      simp only [isAuthRoRootQuery, isAuthSendQuery, isAuthRecvQuery, ↓reduceIte, Nat.sub_zero]
+      have ⟨hSk32, hPkEq, hAdvEq⟩ : sk.length = 32 ∧ pk = P.x25519Base sk ∧ advKeys' = (sk, pk) :: bs.tr.mst.hyb.base.advKeys := by
         unfold registerAdvKey at hReg
         by_cases hL : (sk.length != 32) = true
         · simp only [hL, ↓reduceIte] at hReg; cases hReg
         · simp only [hL, Bool.false_eq_true, ↓reduceIte] at hReg
           injection hReg with hEq; injection hEq with h1 h2
-          exact ⟨by cases hC : (sk.length == 32)
-                    · exfalso; exact hL (by rw [bne_iff_ne]; intro h32; rw [beq_iff_eq.mpr h32] at hC; cases hC)
-                    · exact beq_iff_eq.mp hC, h1.symm, by rw [← h1]; exact h2.symm⟩
-      rcases hRegInfo with ⟨hSk32, hPkEq, hAdvEq⟩
+          have hLF : (sk.length != 32) = false := Bool.eq_false_iff.mpr hL
+          exact ⟨by simpa only [bne_eq_false_iff_eq] using hLF, h1.symm, by rw [← h1]; exact h2.symm⟩
       have hSub : AuthHybridTraceSub bs.tr.mst.hyb { bs.tr.mst.hyb with base := { bs.tr.mst.hyb.base with advKeys := advKeys' } } :=
         ⟨⟨List.Sublist.refl _, List.Sublist.refl _, List.Sublist.refl _, by rw [hAdvEq]; exact List.sublist_cons_self _ _, List.Sublist.refl _⟩,
          List.Sublist.refl _, List.Sublist.refl _, List.Sublist.refl _⟩
       have hKS' : ValidAuthKeyStoresFull S P { bs.tr.mst.hyb.base with advKeys := advKeys' } := by
         rcases hInv.validKS with ⟨hKS, hVSI, hUsed⟩
-        refine ⟨⟨hKS.1, hKS.2.1, hKS.2.2.1, hKS.2.2.2.1, hKS.2.2.2.2.1, hKS.2.2.2.2.2.1, ?_⟩, hVSI, hUsed⟩
-        intro kv hkv; rw [hAdvEq] at hkv; rcases List.mem_cons.mp hkv with rfl | hTl
-        exact ⟨hSk32, hPkEq⟩; exact hKS.2.2.2.2.2.2 kv hTl
-      exact authM5B2RunInv_lift_simple b P hP remT remRR remS remR remRR hInv hKS' hSub rfl
-        (by dsimp only; have := hInv.advRoLen; omega) (by dsimp only; rw [hAdvEq]; have := hInv.advKeyLen; simp only [List.length_cons]; omega)
-        rfl rfl rfl (List.Sublist.refl _) hInv.nonB2Len rfl rfl (List.Sublist.refl _) hInv.b2LatchedLt
-        (roOrigin_of_same_roCache P hInv.roOrigin hSub rfl (List.Sublist.refl _) (List.Sublist.refl _)
-          (List.Sublist.refl _) (List.Sublist.refl _) (fun _ p hm hc => ⟨p, hm, rfl, hc⟩))
-        (badAuthM5Dh1StrongLatched_mono_nonCorrupt P hP b.q_total hInv.validKS hKS' hSub.base_sub
-          (by dsimp only; rw [hAdvEq]; have := hInv.advKeyLen; simp only [List.length_cons]; omega)
-          (by dsimp only; have := hInv.advRoLen; omega)
-          (by dsimp only; have : S.N_send_tot ≤ S.N_dh := by unfold Setup.N_dh; omega
-              have := hInv.sendRecsLen; omega)
-          (by dsimp only; have : S.N_recv_tot ≤ S.N_sess_tot := by unfold Setup.N_sess_tot; omega
-              have := hInv.respRecsLen; omega)
-          (List.Sublist.refl _) (List.Sublist.refl _) (List.Sublist.refl _) (List.Sublist.refl _)
-          hInv.sendRecsSenders (List.Sublist.refl _))
-        (fun _ => id)
+        refine ⟨⟨hKS.1, hKS.2.1, hKS.2.2.1, hKS.2.2.2.1, hKS.2.2.2.2.1, hKS.2.2.2.2.2.1,
+          fun kv hkv => by rw [hAdvEq] at hkv; rcases List.mem_cons.mp hkv with rfl | hTl; exact ⟨hSk32, hPkEq⟩; exact hKS.2.2.2.2.2.2 kv hTl⟩,
+          hVSI, hUsed⟩
+      exact hLiftSimple _ hKS' hSub rfl
+        (by rw [hAdvEq]; have := hInv.advKeyLen; simp only [List.length_cons]; omega)
+        (List.Sublist.refl _) (fun _ => id)
   | revealDhSecrets =>
-    have hF1 : ¬isAuthRoRootQuery (S := S) (.inr .revealDhSecrets) := id
-    have hF2 : ¬isAuthSendQuery (S := S) (.inr .revealDhSecrets) := id
-    have hF3 : ¬isAuthRecvQuery (S := S) (.inr .revealDhSecrets) := id
     unfold authM5B2StepCore authM5Step pqxdhAuthImpl1KeyG at hx
     simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_get,
       StateT.run_pure, pure_bind, mem_support_pure_iff] at hx
-    rw [hx]; exact hUnchanged hF1 hF2 hF3
+    rw [hx]; exact hUnch id id id
 
 /-- Preservation of `AuthM5B2RunInv` across a full `simulateQ` execution of `pqxdhAuthM5B2ImplCore`. -/
 theorem simulateQ_authM5B2ImplCore_preserves_inv {S : Setup} (b : QueryBudget) (P : Primitives)
@@ -3332,51 +2508,31 @@ theorem simulateQ_authM5B2ImplCore_preserves_inv {S : Setup} (b : QueryBudget) (
   induction oa using OracleComp.inductionOn with
   | pure a =>
     intro remT remRR remS remR bs _ _ _ _ hInv y hy
-    rw [simulateQ_pure, StateT.run_pure, mem_support_pure_iff] at hy; rw [hy]; dsimp only
-    exact ⟨{ hInv with
-              advRoLen := by have := hInv.advRoLen; omega
-              advKeyLen := by have := hInv.advKeyLen; omega
-              sendRecsLen := by have := hInv.sendRecsLen; omega
-              respRecsLen := by have := hInv.respRecsLen; omega
-              recvCountLe := by have := hInv.recvCountLe; omega
-              nonB2Len := by have := hInv.nonB2Len; omega },
-           List.Sublist.refl _, id, id, fun _ => id⟩
+    rw [simulateQ_pure, StateT.run_pure, mem_support_pure_iff] at hy; rw [hy]
+    have hP0 := authM5B2StepPost_refl (Nat.zero_le remT) (Nat.zero_le remRR) (Nat.zero_le remS) (Nat.zero_le remR) hInv
+    exact ⟨hP0.1, hP0.2.2.1, hP0.2.2.2.2.2.1, hP0.2.2.2.2.2.2.1, hP0.2.2.2.2.2.2.2⟩
   | query_bind t mx ih =>
     intro remT remRR remS remR bs hT hRR hS hR hInv y hy
     rw [OracleComp.isQueryBoundP_query_bind_iff] at hT hRR hS hR
-    rcases hT with ⟨hT0, hTCont⟩
-    rcases hRR with ⟨hRR0, hRRCont⟩
-    rcases hS with ⟨hS0, hSCont⟩
-    rcases hR with ⟨hR0, hRCont⟩
     rcases t with uq | gq
-    · rw [simulateQ_run_query_inl, MonadAttach.mem_support_bind] at hy
-      rcases hy with ⟨u, _, hy'⟩
-      have hT' := hTCont u
-      have hRR' := hRRCont u
-      have hS' := hSCont u
-      have hR' := hRCont u
+    · rw [simulateQ_run_query_inl, MonadAttach.mem_support_bind] at hy; rcases hy with ⟨u, _, hy'⟩
+      have hT' := hT.2 u; have hRR' := hRR.2 u; have hS' := hS.2 u; have hR' := hR.2 u
       simp only [isGameQuery, isAuthRoRootQuery, isAuthSendQuery, isAuthRecvQuery,
         Bool.false_eq_true, ↓reduceIte] at hT' hRR' hS' hR'
       exact ih u remT remRR remS remR bs hT' hRR' hS' hR' hInv y hy'
     · rw [simulateQ_run_query_inr, MonadAttach.mem_support_bind] at hy
       rcases hy with ⟨⟨r, bs1⟩, hStep, hy'⟩
-      have hTPos : 0 < remT := hT0.resolve_left (fun h => h rfl)
-      obtain ⟨remT', rfl⟩ := Nat.exists_eq_succ_of_ne_zero (by omega : remT ≠ 0)
+      obtain ⟨remT', rfl⟩ := Nat.exists_eq_succ_of_ne_zero (by have := hT.1.resolve_left (fun h => h rfl); omega : remT ≠ 0)
       rcases authM5B2StepCore_preserves_inv b P hP lazyB2 targetSrc sampRk gq remT' remRR remS remR
-        bs hInv (fun h => hRR0.resolve_left (fun hn => hn h))
-        (fun h => hS0.resolve_left (fun hn => hn h))
-        (fun h => hR0.resolve_left (fun hn => hn h)) hStep with ⟨hInv1, _, hNB1, _, _, hAb1, hDh1, hB21⟩
-      have hSubIf : ∀ (Q : Prop) [Decidable Q] (n : ℕ),
-          (n - if Q then 1 else 0) = if Q then n - 1 else n := by
+        bs hInv (fun h => hRR.1.resolve_left (fun hn => hn h))
+        (fun h => hS.1.resolve_left (fun hn => hn h))
+        (fun h => hR.1.resolve_left (fun hn => hn h)) hStep with ⟨hInv1, _, hNB1, _, _, hAb1, hDh1, hB21⟩
+      have hSubIf : ∀ (Q : Prop) [Decidable Q] (n : ℕ), (n - if Q then 1 else 0) = if Q then n - 1 else n := by
         intro Q _ n; split_ifs <;> omega
       rw [hSubIf, hSubIf, hSubIf] at hInv1
-      have hT' := hTCont r
-      have hRR' := hRRCont r
-      have hS' := hSCont r
-      have hR' := hRCont r
-      have hTG : isGameQuery (Sum.inr gq : Nat ⊕ AuthQuery S) = true := rfl
+      have hT' := hT.2 r; have hTG : isGameQuery (Sum.inr gq : Nat ⊕ AuthQuery S) = true := rfl
       simp only [hTG, ↓reduceIte, Nat.succ_sub_one] at hT'
-      rcases ih r remT' _ _ _ bs1 hT' hRR' hS' hR' hInv1 y hy' with
+      rcases ih r remT' _ _ _ bs1 hT' (hRR.2 r) (hS.2 r) (hR.2 r) hInv1 y hy' with
         ⟨hInvF, hNB2, hAb2, hDh2, hB22⟩
       exact ⟨hInvF, hNB1.trans hNB2, fun h => hAb2 (hAb1 h), fun h => hDh2 (hDh1 h),
         fun s h => hB22 s (hB21 s h)⟩

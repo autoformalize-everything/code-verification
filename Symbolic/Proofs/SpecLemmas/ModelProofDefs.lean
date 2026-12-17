@@ -9,8 +9,6 @@ limitations under the License.
 
 module
 
-public import Symbolic.Specifications.Model.TripleRatchet
-public import Symbolic.Specifications.Model.PQXDH
 public import Symbolic.Specifications.Model.Composed
 import DyLeanLemmas.DY.Actions.ProtocolEvent
 import DyLeanLemmas.DY.Trace.Monad
@@ -42,74 +40,35 @@ low-order. -/
       let (_rk1, ckr) := createChain st.rk theirPk st.dhs
       some ({ ratchetKey := theirPk, chainKey := ckr, index := 0, rIdx := st.rIdx + 2 }, true)
 
-theorem recvChainFor_eq_find_recvHalfStep (st : DRState) (theirPk : Bytes) : recvChainFor st theirPk =
-      match findRecvChain st.recv theirPk with
-      | some c => some (c, false)
-      | none => (recvHalfStep st theirPk).map (fun (_, c) => (c, true)) := by
-  unfold recvChainFor recvHalfStep
-  cases findRecvChain st.recv theirPk with
-  | some c => rfl
-  | none =>
-    cases x25519LowOrder theirPk <;> rfl
-
-theorem match_find_recvHalfStep_eq_recvChainFor {α : Type} (st : TRState) (pk : Bytes)
-    (onFresh : RecvChain → α) (onOther : α) :
-    (match findRecvChain st.recv pk, recvHalfStep st.toDRState pk with
-     | none, some (_, c) => onFresh c
-     | _, _ => onOther) =
-    (match recvChainFor st.toDRState pk with
-     | some (c, true) => onFresh c
-     | _ => onOther) := by
-  unfold recvChainFor recvHalfStep
-  cases findRecvChain st.recv pk with
-  | some _ => rfl
-  | none => cases x25519LowOrder pk <;> rfl
-
 end KeyScheduleLemmas
 
 section TraceHelperLemmas
 
 theorem traceful_ext [ExecTraceTypes] {α : Type} {x y : Traceful α}
-    (h : ∀ tr, (x.run tr).1 = (y.run tr).1 ∧ (x.run tr).2.val = (y.run tr).2.val) :
-    x = y := by
+    (h : ∀ tr, (x.run tr).1 = (y.run tr).1 ∧ (x.run tr).2.val = (y.run tr).2.val) : x = y := by
   funext tr
   have heq : x.run tr = y.run tr := by
-    rcases hx : x.run tr with ⟨ox, tx, htx⟩
-    rcases hy : y.run tr with ⟨oy, ty, hty⟩
-    have ⟨h1, h2⟩ := h tr
-    rw [hx, hy] at h1 h2
-    dsimp only at h1 h2
-    subst h1 h2
-    rfl
+    rcases hx : x.run tr with ⟨ox, tx, htx⟩; rcases hy : y.run tr with ⟨oy, ty, hty⟩
+    obtain ⟨h1, h2⟩ := h tr; rw [hx, hy] at h1 h2; dsimp only at h1 h2; subst h1 h2; rfl
   exact (DY.Traceful.run_eq_1 x tr).symm.trans (heq.trans (DY.Traceful.run_eq_1 y tr))
 
 theorem traceful_pure_bind [ExecTraceTypes] {α β : Type} (a : α) (f : α → Traceful β) :
-    (Pure.pure a >>= f) = f a := by
-  apply traceful_ext
-  intro tr
-  rw [Traceful.run_bind, Traceful.run_pure]
-  exact ⟨rfl, rfl⟩
+    (Pure.pure a >>= f) = f a :=
+  traceful_ext fun tr => by rw [Traceful.run_bind, Traceful.run_pure]; exact ⟨rfl, rfl⟩
 
 theorem traceful_failure_bind [ExecTraceTypes] {α β : Type} (f : α → Traceful β) :
-    ((failure : Traceful α) >>= f) = failure := by
-  apply traceful_ext
-  intro tr
-  rw [Traceful.run_bind, Traceful.run_failure, Traceful.run_failure]
-  exact ⟨rfl, rfl⟩
+    ((failure : Traceful α) >>= f) = failure :=
+  traceful_ext fun tr => by rw [Traceful.run_bind, Traceful.run_failure, Traceful.run_failure]; exact ⟨rfl, rfl⟩
 
 theorem traceful_bind_assoc [ExecTraceTypes] {α β γ : Type}
     (m : Traceful α) (f : α → Traceful β) (g : β → Traceful γ) :
-    ((m >>= f) >>= g) = (m >>= fun x => f x >>= g) := by
-  apply traceful_ext
-  intro tr
-  rw [Traceful.run_bind, Traceful.run_bind, Traceful.run_bind]
-  rcases h1 : m.run tr with ⟨_ | a, tr1⟩
-  · exact ⟨rfl, rfl⟩
-  · dsimp only
-    rw [Traceful.run_bind (f a) g]
-    rcases h2 : (f a).run tr1.val with ⟨_ | b, tr2⟩
+    ((m >>= f) >>= g) = (m >>= fun x => f x >>= g) :=
+  traceful_ext fun tr => by
+    rw [Traceful.run_bind, Traceful.run_bind, Traceful.run_bind]
+    rcases m.run tr with ⟨_ | a, tr1⟩
     · exact ⟨rfl, rfl⟩
-    · exact ⟨rfl, rfl⟩
+    · dsimp only; rw [Traceful.run_bind (f a) g]
+      rcases (f a).run tr1.val with ⟨_ | b, tr2⟩ <;> exact ⟨rfl, rfl⟩
 
 theorem anyEventOnTrace_eq_at? (EventT : Type) [ExecTraceTypes] [ExecTraceTypes.Has (ProtocolEvent.ExecEntryT EventT)]
     (tr : ExecTrace) (p : EventT → Bool) :
@@ -118,10 +77,8 @@ theorem anyEventOnTrace_eq_at? (EventT : Type) [ExecTraceTypes] [ExecTraceTypes.
         | some e => p e.ev
         | none => false := by
   unfold anyEventOnTrace
-  apply List.any_congr rfl
-  intro i
-  rw [DY.Trace.getEventAt_eq_1]
-  cases (tr.at? i : Option (ProtocolEvent.ExecEntryT EventT)) <;> rfl
+  exact List.any_congr rfl fun i => by
+    rw [DY.Trace.getEventAt_eq_1]; cases (tr.at? i : Option (ProtocolEvent.ExecEntryT EventT)) <;> rfl
 
 end TraceHelperLemmas
 
@@ -185,20 +142,13 @@ theorem messageDecrypt_eq_inline (me : Participant) (stateIdx msgIdx pqIdx : Nat
         c.rIdx stateIdx { st with recv := setRecvChain st.recv c', spqr := spqr' }) := by
   unfold messageDecrypt decryptInMemory PendingDecrypt.logRatchet PendingDecrypt.commit
   simp only [traceful_bind_assoc]
-  congr 1; funext st0
-  congr 1; funext msg
-  congr 1; funext ⟨st, c, ratcheted⟩
+  congr 1; funext _; congr 1; funext msg; congr 1; funext ⟨st, c, ratcheted⟩
   cases consumeMessageKey c msg.counter with
   | none => exact traceful_failure_bind _
   | some p1 =>
-    rcases p1 with ⟨seed, c'⟩
-    dsimp only
     cases Spqr.spqrRecv st.spqr msg.pqRatchet spqrMsgIdx with
     | none => exact traceful_failure_bind _
-    | some p2 =>
-      rcases p2 with ⟨spqr', key⟩
-      cases ratcheted <;>
-        simp only [Bool.false_eq_true, ↓reduceIte, traceful_bind_assoc, traceful_pure_bind]
+    | some p2 => cases ratcheted <;> simp only [Bool.false_eq_true, ↓reduceIte, traceful_bind_assoc, traceful_pure_bind]
 
 theorem isCurrentSnapshot_eq_at? (tr : ExecTrace) (stateIdx : Nat) : isCurrentSnapshot tr stateIdx =
       match (tr.at? stateIdx : Option (PersistentGlobalState.State.ExecEntryT
@@ -301,18 +251,13 @@ theorem bobStart_eq_inline (b a : Participant) (kh : PQXDH.BobKeyHandles) (regId
   unfold bobStart TripleRatchet.initBobState TripleRatchet.decryptInMemory
     TripleRatchet.PendingDecrypt.logRatchet TripleRatchet.PendingDecrypt.commit
   simp only [TripleRatchet.traceful_bind_assoc]
-  congr 1; funext o
-  congr 1; funext msg
-  congr 1; funext ⟨st, c, ratcheted⟩
+  congr 1; funext o; congr 1; funext msg; congr 1; funext ⟨st, c, ratcheted⟩
   cases TripleRatchet.consumeMessageKey c msg.counter with
   | none => exact TripleRatchet.traceful_failure_bind _
   | some p1 =>
-    rcases p1 with ⟨seed, c'⟩
-    dsimp only
     cases Spqr.spqrRecv st.spqr msg.pqRatchet spqrMsgIdx with
     | none => exact TripleRatchet.traceful_failure_bind _
     | some p2 =>
-      rcases p2 with ⟨spqr', key⟩
       cases o.opk <;> cases ratcheted <;>
         simp only [Bool.false_eq_true, ↓reduceIte, TripleRatchet.traceful_bind_assoc,
           TripleRatchet.traceful_pure_bind]

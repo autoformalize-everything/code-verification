@@ -11,23 +11,19 @@ module
 
 public import ProofLib.ABI.V2.Contract
 public import ProofLib.Effects.Hoare
+public import ProofLib.Effects.ABICore
 public import ProofLib.Core.ObjUnit
-import ProofLib.Sep.Tactics
 
 /-!
 # Compositional Traced Procedure Contracts (`ProofLib.Effects.ABI`)
 
 - **Layer / Role**: Untrusted verification infrastructure (`ProofLib:Effects`, `Role::Proof`).
-- **Purpose**: Compositional AAPCS64 subroutine contracts over `WpAtEff` and orthogonal effect
-  channels:
-  1. `FnSpecEffAt onExit entry spec` and `SymFnSpecEff onExit pl name spec` — first-class
-     `[SepPersistent]` traced procedure contracts reusing `AtomSep.ABI.V2.CallSpec`, `CallSig`,
-     `CalleeSavedPreservedFor`, and `StackBelow`.
-  2. `CtFnSpecAt` — existential constant-time procedure contracts (`□ ∀ pub, ∃ ctDelta, ∀ sec ct0,
-     FnSpecEffAt ...`) whose quantifier order structurally enforces secret-independence of
-     `ctDelta` across calls without manual shadow trace lists.
-  3. `CallSpec` decorators (`withMemBound`, `withMemExact`, `withCt`, `withCtMemExact`) and
-     direct `BL` / `RET` call/return stepping rules over `FnSpecEffAt` and `CtFnSpecAt`.
+- **Purpose**: AArch64 specializations of `ProofLib.Effects.ABICore` over `WpAtEff`,
+  `AtomSep.ABI.V2.CallSpec`, and orthogonal effect channels:
+  1. `FnSpecEffAt`, `SymFnSpecEff`, and existential `CtFnSpecAt` backed by `arm64EffAbiArch`.
+  2. `CallSpec` decorators (`withMemBound`, `withMemExact`, `withCt`, `withCtMemExact`,
+     `withCtMemBound`).
+  3. Direct AArch64 `BL` / `RET` call/return stepping rules over `FnSpecEffAt`.
 -/
 
 set_option autoImplicit false
@@ -37,6 +33,20 @@ public section
 namespace AtomSep.Effects
 
 open Arm64 Arm64.Obj Arm64.Process AtomSep AtomSep.IPM AtomSep.ABI.V2 AtomSep.ObjLink
+
+/-- Canonical AArch64 `EffAbiArch` instance over `AtomSep.SepProp` and `Arm64.Effect`. -/
+@[expose, reducible] def arm64EffAbiArch : EffAbiArch SepProp Effect where
+  toEffHoareArch := arm64EffHoareArch
+  Regs := MachineRegs
+  CallSig := CallSig
+  sp := fun rb => rb.sp
+  retPc := fun rb => rb.x30
+  entrySpOk := fun sig rb cap => rb.sp.toNat % 16 = 0 ∧ sig.stackNeed ≤ cap
+  regsOwn := regsOwn
+  StackBelow := StackBelow
+  readArgs := fun sig rb => sig.readArgs rb
+  readRets := fun sig rb => sig.readRets rb
+  calleeSavedPreserved := fun sig rb rb' => CalleeSavedPreservedFor sig.flavor rb rb'
 
 /-! ## 1. Persistent Traced Function Contracts (`FnSpecEffAt`, `SymFnSpecEff`, `CtFnSpecAt`) -/
 
@@ -56,9 +66,8 @@ open Arm64 Arm64.Obj Arm64.Process AtomSep AtomSep.IPM AtomSep.ABI.V2 AtomSep.Ob
 
 instance instSepPersistentFnSpecEffAt (onExit : ProcessOutcome → List Effect → Prop)
     (entry : BitVec 64) (spec : CallSpec) :
-    SepPersistent (FnSpecEffAt onExit entry spec) := by
-  unfold FnSpecEffAt
-  infer_instance
+    SepPersistent (FnSpecEffAt onExit entry spec) :=
+  fnSpecEffAtG_pers arm64EffAbiArch onExit entry spec
 
 /-- Named symbol traced contract under `pl`. -/
 @[expose] def SymFnSpecEff (onExit : ProcessOutcome → List Effect → Prop) (pl : LinkPlacement)
@@ -67,23 +76,20 @@ instance instSepPersistentFnSpecEffAt (onExit : ProcessOutcome → List Effect �
 
 instance instSepPersistentSymFnSpecEff (onExit : ProcessOutcome → List Effect → Prop)
     (pl : LinkPlacement) (name : String) (spec : CallSpec) :
-    SepPersistent (SymFnSpecEff onExit pl name spec) := by
-  unfold SymFnSpecEff
-  infer_instance
+    SepPersistent (SymFnSpecEff onExit pl name spec) :=
+  symFnSpecEffG_pers arm64EffAbiArch onExit pl name spec
 
 theorem SymFnSpecEff.fnSpecEffAt (onExit : ProcessOutcome → List Effect → Prop)
     (pl : LinkPlacement) (name : String) (spec : CallSpec) :
     SymFnSpecEff onExit pl name spec ⊢ FnSpecEffAt onExit (pl.symAddr name) spec :=
-  sepConj_elim_right _ _
+  SymFnSpecEffG.fnSpecEffAt arm64EffAbiArch onExit pl name spec
 
 theorem SymFnSpecEff.of_atom {onExit : ProcessOutcome → List Effect → Prop} {pl : LinkPlacement}
     {id : AtomId} {name : String} {spec : CallSpec}
     (hsym : pl.symAddr name = pl.atomAddr id)
     (hnonweak : pl.undefWeak name = false) :
-    FnSpecEffAt onExit (pl.atomAddr id) spec ⊢ SymFnSpecEff onExit pl name spec := by
-  unfold SymFnSpecEff
-  rw [hsym]
-  exact pure_sepConj_intro_left hnonweak Entails.rfl
+    FnSpecEffAt onExit (pl.atomAddr id) spec ⊢ SymFnSpecEff onExit pl name spec :=
+  SymFnSpecEffG.of_atom (A := arm64EffAbiArch) hsym hnonweak
 
 /-- Existential constant-time procedure contract: for every public parameter `pub : Pub`, there
     exists a single secret-independent projected CT trace delta `ctDelta : List Effect` satisfied
@@ -98,13 +104,12 @@ theorem SymFnSpecEff.of_atom {onExit : ProcessOutcome → List Effect → Prop} 
 instance instSepPersistentCtFnSpecAt {Pub Sec : Type}
     (onExit : ProcessOutcome → List Effect → Prop) (entry : BitVec 64)
     (spec : Pub → Sec → List Effect → List Effect → CallSpec) :
-    SepPersistent (CtFnSpecAt onExit entry spec) := by
-  unfold CtFnSpecAt
-  infer_instance
+    SepPersistent (CtFnSpecAt onExit entry spec) :=
+  ctFnSpecAtG_pers arm64EffAbiArch onExit entry spec
 
 /-- Introduce `FnSpecEffAt` from a `ReachesEff` proof over persistent context `ctx`. -/
 theorem fnSpecEffAt_intro {onExit : ProcessOutcome → List Effect → Prop} {entry : BitVec 64}
-    {ctx : SepProp} [SepPersistent ctx] {spec : CallSpec}
+    {ctx : SepProp} [hctx : SepPersistent ctx] {spec : CallSpec}
     (h : ∀ (rb : MachineRegs) (cap : Nat),
       rb.sp.toNat % 16 = 0 → spec.sig.stackNeed ≤ cap →
       ReachesEff onExit entry
@@ -114,21 +119,8 @@ theorem fnSpecEffAt_intro {onExit : ProcessOutcome → List Effect → Prop} {en
           ∃ₛ rb', ⌜CalleeSavedPreservedFor spec.sig.flavor rb rb'⌝ ∗
             regsOwn rb' ∗ StackBelow rb.sp cap ∗
             spec.post (spec.sig.readArgs rb) (spec.sig.readRets rb'))) :
-    ctx ⊢ FnSpecEffAt onExit entry spec := by
-  unfold FnSpecEffAt
-  rw [← pers_eq_self ctx]
-  refine pers_mono ?_
-  apply sepForall_intro; intro rb
-  apply sepForall_intro; intro cap
-  apply sepImp_intro; rw [sepConj_comm]
-  refine pure_sepConj_elim_left fun ⟨hsp, hcap⟩ => ?_
-  apply sepImp_intro; apply sepImp_intro; apply sepImp_intro
-  have hrearr :
-      (((ctx ∗ regsOwn rb) ∗ StackBelow rb.sp cap) ∗ spec.pre (spec.sig.readArgs rb)) =
-      (ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗ spec.pre (spec.sig.readArgs rb)) := by
-    simp only [sepConj_assoc]
-  rw [hrearr]
-  exact wpAtEff_of_reachesEff (h rb cap hsp hcap)
+    ctx ⊢ FnSpecEffAt onExit entry spec :=
+  fnSpecEffAtG_intro (A := arm64EffAbiArch) hctx (fun rb cap hok => h rb cap hok.1 hok.2)
 
 /-- Eliminate `FnSpecEffAt` into a concrete `ReachesEff` call judgment. -/
 theorem fnSpecEffAt_elim {onExit : ProcessOutcome → List Effect → Prop} {entry : BitVec 64}
@@ -141,57 +133,18 @@ theorem fnSpecEffAt_elim {onExit : ProcessOutcome → List Effect → Prop} {ent
         ⌜pc' = rb.x30⌝ ∗
         ∃ₛ rb', ⌜CalleeSavedPreservedFor spec.sig.flavor rb rb'⌝ ∗
           regsOwn rb' ∗ StackBelow rb.sp cap ∗
-          spec.post (spec.sig.readArgs rb) (spec.sig.readRets rb')) := by
-  refine reachesEff_of_wpAtEff ?_
-  unfold FnSpecEffAt
-  have h1 :
-      (□ (∀ₛ (rb : MachineRegs) (cap : Nat),
-        ⌜rb.sp.toNat % 16 = 0 ∧ spec.sig.stackNeed ≤ cap⌝ -∗
-        regsOwn rb -∗ StackBelow rb.sp cap -∗ spec.pre (spec.sig.readArgs rb) -∗
-        WpAtEff onExit entry (fun pc' =>
-          ⌜pc' = rb.x30⌝ ∗
-          ∃ₛ rb', ⌜CalleeSavedPreservedFor spec.sig.flavor rb rb'⌝ ∗
-            regsOwn rb' ∗ StackBelow rb.sp cap ∗
-            spec.post (spec.sig.readArgs rb) (spec.sig.readRets rb')))) ⊢
-      (regsOwn rb -∗ StackBelow rb.sp cap -∗ spec.pre (spec.sig.readArgs rb) -∗
-        WpAtEff onExit entry (fun pc' =>
-          ⌜pc' = rb.x30⌝ ∗
-          ∃ₛ rb', ⌜CalleeSavedPreservedFor spec.sig.flavor rb rb'⌝ ∗
-            regsOwn rb' ∗ StackBelow rb.sp cap ∗
-            spec.post (spec.sig.readArgs rb) (spec.sig.readRets rb'))) := by
-    refine Entails.trans (pers_elim _)
-      (Entails.trans (sepForall_elim _ rb) (Entails.trans (sepForall_elim _ cap) ?_))
-    exact Entails.trans
-      (by rw [sepConj_comm]; exact pure_sepConj_intro_left ⟨hsp, hcap⟩ Entails.rfl)
-      (sepImp_elim Entails.rfl)
-  have h2 := sepImp_elim (sepImp_elim (sepImp_elim h1))
-  have hrearr :
-      ((FnSpecEffAt onExit entry spec ∗ regsOwn rb) ∗ StackBelow rb.sp cap) ∗
-        spec.pre (spec.sig.readArgs rb) =
-      FnSpecEffAt onExit entry spec ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗
-        spec.pre (spec.sig.readArgs rb) := by
-    simp only [sepConj_assoc]
-  unfold FnSpecEffAt at hrearr
-  rw [← hrearr]
-  exact h2
+          spec.post (spec.sig.readArgs rb) (spec.sig.readRets rb')) :=
+  fnSpecEffAtG_elim (A := arm64EffAbiArch) rb cap ⟨hsp, hcap⟩
 
 /-- Introduce `CtFnSpecAt` from a Lean proof whose `ctDelta` depends only on `pub : Pub`. -/
 theorem ctFnSpecAt_intro {Pub Sec : Type}
     {onExit : ProcessOutcome → List Effect → Prop} {entry : BitVec 64}
-    {ctx : SepProp} [SepPersistent ctx]
+    {ctx : SepProp} [hctx : SepPersistent ctx]
     {spec : Pub → Sec → List Effect → List Effect → CallSpec}
     (h : ∀ pub : Pub, ∃ ctDelta : List Effect, ∀ (sec : Sec) (ct0 : List Effect),
       ctx ⊢ FnSpecEffAt onExit entry (spec pub sec ct0 ctDelta)) :
-    ctx ⊢ CtFnSpecAt onExit entry spec := by
-  unfold CtFnSpecAt
-  rw [← pers_eq_self ctx]
-  refine pers_mono ?_
-  apply sepForall_intro; intro pub
-  obtain ⟨ctDelta, hspec⟩ := h pub
-  refine Entails.trans ?_ (sepExists_intro _ ctDelta)
-  apply sepForall_intro; intro sec
-  apply sepForall_intro; intro ct0
-  exact hspec sec ct0
+    ctx ⊢ CtFnSpecAt onExit entry spec :=
+  ctFnSpecAtG_intro (A := arm64EffAbiArch) hctx h
 
 /-- Eliminate `CtFnSpecAt` at public argument `pub` to obtain an existentially quantified
     secret-independent trace delta `ctDelta` with `FnSpecEffAt` for all `sec` and `ct0`. -/
@@ -201,9 +154,8 @@ theorem ctFnSpecAt_elim {Pub Sec : Type}
     (pub : Pub) :
     CtFnSpecAt onExit entry spec ⊢
       ∃ₛ ctDelta : List Effect, ∀ₛ (sec : Sec) (ct0 : List Effect),
-        FnSpecEffAt onExit entry (spec pub sec ct0 ctDelta) := by
-  unfold CtFnSpecAt
-  exact Entails.trans (pers_elim _) (sepForall_elim _ pub)
+        FnSpecEffAt onExit entry (spec pub sec ct0 ctDelta) :=
+  ctFnSpecAtG_elim (A := arm64EffAbiArch) pub
 
 /-- Eliminate `CtFnSpecAt` at `(pub, sec, ct0)` into `∃ₛ ctDelta, FnSpecEffAt ...`. -/
 theorem ctFnSpecAt_elim_at {Pub Sec : Type}
@@ -211,10 +163,8 @@ theorem ctFnSpecAt_elim_at {Pub Sec : Type}
     {spec : Pub → Sec → List Effect → List Effect → CallSpec}
     (pub : Pub) (sec : Sec) (ct0 : List Effect) :
     CtFnSpecAt onExit entry spec ⊢
-      ∃ₛ ctDelta : List Effect, FnSpecEffAt onExit entry (spec pub sec ct0 ctDelta) := by
-  refine Entails.trans (ctFnSpecAt_elim pub) (sepExists_elim fun ctDelta => ?_)
-  refine Entails.trans (Entails.trans (sepForall_elim _ sec) (sepForall_elim _ ct0)) ?_
-  exact sepExists_intro (fun d => FnSpecEffAt onExit entry (spec pub sec ct0 d)) ctDelta
+      ∃ₛ ctDelta : List Effect, FnSpecEffAt onExit entry (spec pub sec ct0 ctDelta) :=
+  ctFnSpecAtG_elim_at (A := arm64EffAbiArch) pub sec ct0
 
 /-! ## 2. Effect-Channel `CallSpec` Decorators -/
 
@@ -280,35 +230,11 @@ theorem step_bl_fnSpecEffAt_ct {onExit : ProcessOutcome → List Effect → Prop
           regsOwn rb' ∗ StackBelow rb.sp cap ∗
           spec.post (spec.sig.readArgs rbCall) (spec.sig.readRets rb')) := by
   intro rbCall
-  let cspec := CallSpec.withCt spec (ct0 ++ [.pc pc]) ctDelta dq true
-  have hbl := step_pure_ct (onExit := onExit) (pc := pc) (nextPc := pc + offset)
-    (word := word) (inst := .bl offset) (rb := rb) (rb' := rbCall) (dq := dq) (ct0 := ct0)
-    halign hdec rfl rfl (fun _ => rfl)
-  have hspEq : rbCall.sp = rb.sp := rfl
-  have hspCall : rbCall.sp.toNat % 16 = 0 := hspEq ▸ hsp
-  have hcall := fnSpecEffAt_elim (onExit := onExit) (entry := pc + offset) (spec := cspec)
-    rbCall cap hspCall hcap
-  have h1 := ReachesEffAt.frame
-    (FnSpecEffAt onExit (pc + offset) cspec ∗ StackBelow rb.sp cap ∗ spec.pre (spec.sig.readArgs rbCall))
-    hbl
-  have h2 := ReachesEff.frame effectsIgnored hcall
-  refine ReachesEff.bind_at (ReachesEffAt.conseq (by sep_perm) h1 Entails.rfl) ?_
-  refine ReachesEff.conseq ?_ h2 fun pc' => ?_
-  · dsimp only [cspec, CallSpec.withCt]
-    rw [hspEq]
-    sep_perm
-  · have hlr : rbCall.x30 = pc + 4#64 := rfl
-    have hctAssoc : (ct0 ++ [.pc pc]) ++ ctDelta = ct0 ++ (.pc pc :: ctDelta) := by
-      simp [List.append_assoc]
-    dsimp only [cspec, CallSpec.withCt]
-    rw [hlr, hspEq, hctAssoc]
-    rw [sepConj_comm (⌜pc' = pc + 4#64⌝ ∗ _) effectsIgnored]
-    rw [← sepConj_assoc, sepConj_comm effectsIgnored ⌜pc' = pc + 4#64⌝, sepConj_assoc]
-    refine sepConj_mono_right _ ?_
-    rw [sepExists_sepConj_right]
-    refine sepExists_elim fun rb' => ?_
-    refine Entails.trans ?_ (sepConj_mono_right _ (sepExists_intro _ rb'))
-    sep_perm
+  exact step_call_fnSpecEffAt_ctG (A := arm64EffAbiArch)
+    (step_pure_ct (onExit := onExit) (pc := pc) (nextPc := pc + offset)
+      (word := word) (inst := .bl offset) (rb := rb) (rb' := rbCall) (dq := dq) (ct0 := ct0)
+      halign hdec rfl rfl (fun _ => rfl))
+    rfl rfl ⟨hsp, hcap⟩
 
 /-- Direct `BL` call rule in memory-bound-only mode (zero `ditOwn`, zero CT trace overhead). -/
 theorem step_bl_fnSpecEffAt_mem {onExit : ProcessOutcome → List Effect → Prop}
@@ -330,21 +256,11 @@ theorem step_bl_fnSpecEffAt_mem {onExit : ProcessOutcome → List Effect → Pro
           regsOwn rb' ∗ StackBelow rb.sp cap ∗
           spec.post (spec.sig.readArgs rbCall) (spec.sig.readRets rb')) := by
   intro rbCall
-  have hbl := step_pure_mem (onExit := onExit) (pc := pc) (nextPc := pc + offset)
-    (word := word) (inst := .bl offset) (rb := rb) (rb' := rbCall) halign hdec rfl rfl (fun _ => rfl)
-  have hspEq : rbCall.sp = rb.sp := rfl
-  have hspCall : rbCall.sp.toNat % 16 = 0 := hspEq ▸ hsp
-  have hcall := fnSpecEffAt_elim (onExit := onExit) (entry := pc + offset) (spec := spec)
-    rbCall cap hspCall hcap
-  have h1 := ReachesEffAt.frame
-    (FnSpecEffAt onExit (pc + offset) spec ∗ StackBelow rb.sp cap ∗ spec.pre (spec.sig.readArgs rbCall))
-    hbl
-  have h2 := ReachesEff.frame (effectsIgnored ∗ ctTraceIgnored) hcall
-  refine ReachesEff.bind_at (ReachesEffAt.conseq (by sep_perm) h1 Entails.rfl) ?_
-  refine ReachesEff.conseq (by rw [hspEq]; sep_perm) h2 fun pc' => ?_
-  have hlr : rbCall.x30 = pc + 4#64 := rfl
-  rw [hlr, hspEq]
-  sep_perm
+  exact step_call_fnSpecEffAt_memG (A := arm64EffAbiArch)
+    (step_pure_mem (onExit := onExit) (pc := pc) (nextPc := pc + offset)
+      (word := word) (inst := .bl offset) (rb := rb) (rb' := rbCall)
+      halign hdec rfl rfl (fun _ => rfl))
+    rfl rfl ⟨hsp, hcap⟩
 
 /-- Direct `RET` return rule in CT mode (`PSTATE.DIT = 1`). -/
 theorem step_ret_ct {onExit : ProcessOutcome → List Effect → Prop}

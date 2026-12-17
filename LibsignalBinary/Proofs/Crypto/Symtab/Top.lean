@@ -12,6 +12,7 @@ module
 public import LibsignalBinary.Proofs.Crypto.Spec
 import ProofLib.Process.FastElf
 import ProofLib.Pure.Bytes
+import Mathlib.Tactic.Set
 
 /-!
 # Soundness of `fastCheckSampleNttSymtab` (`LibsignalBinary.Proofs.Crypto.Symtab.Top`)
@@ -142,8 +143,8 @@ private theorem findSymtabShdr_take :
     by_cases hc : (listReadU32LE sh 4 == 2) = true
     · simp only [hc, ↓reduceIte, Option.some.injEq, Prod.mk.injEq]
       refine ⟨listReadU64LE_take sh (by omega), listReadU64LE_take sh (by omega),
-        listReadU32LE_take sh (by omega), listReadU32LE_take sh (by omega),
-        listReadU64LE_take sh (by omega)⟩
+        listReadU64LE_take sh (by omega), listReadU32LE_take sh (by omega),
+        listReadU32LE_take sh (by omega), listReadU64LE_take sh (by omega)⟩
     · simp only [hc, Bool.false_eq_true, ↓reduceIte]
       have hdrop : (sh.take ((n + 1) * 64)).drop 64 = (sh.drop 64).take (n * 64) := by
         rw [List.drop_take, show (n + 1) * 64 - 64 = n * 64 by omega]
@@ -681,7 +682,7 @@ private theorem elfImage_parse_ok_symbols {elfBytes : List (BitVec 8)} {elf : El
     (hparse : ElfImage.parse elfBytes = .ok elf) :
     parseSymtab elfBytes elfBytes.length (listReadU64LE elfBytes 40)
       (listReadU16LE elfBytes 58) (listReadU16LE elfBytes 60) = .ok elf.symbols := by
-  unfold ElfImage.parse at hparse
+  unfold ElfImage.parse AsmCore.Process.ElfImage.parseFor at hparse
   dsimp only at hparse
   by_cases hc1 : elfBytes.length < 64
   · simp [hc1, Bind.bind, Except.bind] at hparse
@@ -702,37 +703,46 @@ private theorem elfImage_parse_ok_symbols {elfBytes : List (BitVec 8)} {elf : El
             by_cases hc6 : (listReadU16LE elfBytes 16 != 2) = true
             · simp [hc6] at hparse
             · simp only [hc6, Bool.false_eq_true, ↓reduceIte] at hparse
-              by_cases hc7 : (listReadU16LE elfBytes 18 != 183) = true
+              by_cases hc7 : (listReadU16LE elfBytes 18 != Arm64.Process.arm64ElfCfg.eMachine.toNat) = true
               · simp [hc7] at hparse
               · simp only [hc7, Bool.false_eq_true, ↓reduceIte] at hparse
-                by_cases hc8 : (listReadU16LE elfBytes 54 != 56) = true
-                · simp [hc8] at hparse
-                · simp only [hc8, Bool.false_eq_true, ↓reduceIte] at hparse
-                  by_cases hc9 : (listReadU16LE elfBytes 56 == 0) = true
-                  · simp [hc9] at hparse
-                  · simp only [hc9, Bool.false_eq_true, ↓reduceIte] at hparse
-                    by_cases hc10 : listReadU64LE elfBytes 32 + listReadU16LE elfBytes 56 * 56 > elfBytes.length
-                    · simp [hc10] at hparse
-                    · simp only [hc10, ↓reduceIte] at hparse
-                      cases hph : Arm64.Process.parseProgramHeaders elfBytes elfBytes.length
-                          (listReadU64LE elfBytes 32) (listReadU16LE elfBytes 56 * 56)
-                          (listReadU16LE elfBytes 56) (elfBytes.drop (listReadU64LE elfBytes 32))
-                          [] 0#64 0 with
-                      | error e => simp [hph] at hparse
-                      | ok phRes =>
-                        rcases phRes with ⟨regions, phdrVaddr, maxEnd⟩
-                        simp only [hph] at hparse
-                        cases hsym : parseSymtab elfBytes elfBytes.length
-                            (listReadU64LE elfBytes 40) (listReadU16LE elfBytes 58)
-                            (listReadU16LE elfBytes 60) with
-                        | error e => simp [hsym] at hparse
-                        | ok syms =>
-                          simp only [hsym] at hparse
-                          split at hparse
-                          · nomatch hparse
-                          · injection hparse with helf
-                            subst helf
-                            rfl
+                by_cases hc7b : (listReadU32LE elfBytes 20 != 1) = true
+                · simp [hc7b] at hparse
+                · simp only [hc7b, Bool.false_eq_true, ↓reduceIte] at hparse
+                  by_cases hc8 : (listReadU16LE elfBytes 54 != 56) = true
+                  · simp [hc8] at hparse
+                  · simp only [hc8, Bool.false_eq_true, ↓reduceIte] at hparse
+                    by_cases hc9 : (listReadU16LE elfBytes 56 == 0) = true
+                    · simp [hc9] at hparse
+                    · simp only [hc9, Bool.false_eq_true, ↓reduceIte] at hparse
+                      by_cases hc9b : (listReadU16LE elfBytes 56 == 0xffff) = true
+                      · simp [hc9b] at hparse
+                      · simp only [hc9b, Bool.false_eq_true, ↓reduceIte] at hparse
+                        by_cases hc9c : (listReadU64LE elfBytes 32 == 0) = true
+                        · simp [hc9c] at hparse
+                        · simp only [hc9c, Bool.false_eq_true, ↓reduceIte] at hparse
+                          by_cases hc10 : listReadU64LE elfBytes 32 + listReadU16LE elfBytes 56 * 56 > elfBytes.length
+                          · simp [hc10] at hparse
+                          · simp only [hc10, ↓reduceIte] at hparse
+                            cases hph : Arm64.Process.parseProgramHeaders elfBytes elfBytes.length
+                                (listReadU64LE elfBytes 32) (listReadU16LE elfBytes 56 * 56)
+                                (listReadU16LE elfBytes 56) (elfBytes.drop (listReadU64LE elfBytes 32))
+                                [] 0#64 0 with
+                            | error e => simp [hph] at hparse
+                            | ok phRes =>
+                              rcases phRes with ⟨regions, phdrVaddr, maxEnd⟩
+                              simp only [hph] at hparse
+                              cases hsym : parseSymtab elfBytes elfBytes.length
+                                  (listReadU64LE elfBytes 40) (listReadU16LE elfBytes 58)
+                                  (listReadU16LE elfBytes 60) with
+                              | error e => simp [hsym] at hparse
+                              | ok syms =>
+                                simp only [hsym] at hparse
+                                split at hparse
+                                · nomatch hparse
+                                · injection hparse with helf
+                                  subst helf
+                                  rfl
 
 private theorem validAscii_kyberEncaps : ValidAsciiSym kyberEncapsSym :=
   validAsciiSym_of_bool (by decide)
@@ -877,35 +887,37 @@ theorem symtab_sound_proof {elfBytes : List (BitVec 8)} {elf : ElfImage}
     generalize listReadU64LE elfBytes 40 = eShoff at hfast hsym
     generalize listReadU16LE elfBytes 58 = eShentsize at hfast hsym
     generalize listReadU16LE elfBytes 60 = eShnum at hfast hsym
-    by_cases hg2 : (eShnum == 0 || eShentsize != 64 || decide (eShoff < symStart) ||
+    by_cases hg2 : (eShoff == 0 || eShnum == 0 || eShentsize != 64 || decide (eShoff < symStart) ||
         decide (eShoff + eShnum * 64 > fileSize)) = true
     · simp [hg2] at hfast
     · simp only [hg2, Bool.false_eq_true, ↓reduceIte] at hfast
       simp only [Bool.or_eq_true, beq_iff_eq, bne_iff_ne, decide_eq_true_eq, not_or,
         Classical.not_not] at hg2
-      rcases hg2 with ⟨⟨⟨hshnum_nz, hshent_eq⟩, hshoff_ge⟩, hsh_end⟩
+      rcases hg2 with ⟨⟨⟨⟨hshoff_nz, hshnum_nz⟩, hshent_eq⟩, hshoff_ge⟩, hsh_end⟩
       have hsh_slice : fastTake (eShnum * 64) (fastDropBytes (eShoff - symStart)
           (elfBytes.drop symStart)) = (elfBytes.drop eShoff).take (eShnum * 64) := by
         rw [fastTake_eq_take, fastDropBytes_eq_drop, List.drop_drop,
             show symStart + (eShoff - symStart) = eShoff by omega]
       rw [hsh_slice, findSymtabShdr_take] at hfast
       unfold parseSymtab at hsym
+      have hshoff_b : (eShoff == 0) = false := beq_eq_false_iff_ne.mpr hshoff_nz
       have hshnum_b : (eShnum == 0) = false := beq_eq_false_iff_ne.mpr hshnum_nz
       have hshent_b : (eShentsize != 64) = false := by simp [hshent_eq]
       have hsh_end' : ¬ (eShoff + eShnum * 64 > fileSize) := by omega
-      simp only [hshnum_b, hshent_b, hsh_end', Bool.false_eq_true, ↓reduceIte,
+      simp only [hshoff_b, hshnum_b, hshent_b, hsh_end', Bool.false_eq_true, ↓reduceIte,
         Bind.bind, Except.bind, Pure.pure, Except.pure] at hsym
       cases hfind : findSymtabShdr eShnum (elfBytes.drop eShoff) with
       | none => simp [hfind] at hfast
       | some info =>
-        rcases info with ⟨shOffset, shSize, shLink, shInfo, shEntsize⟩
+        rcases info with ⟨shFlags, shOffset, shSize, shLink, shInfo, shEntsize⟩
         simp only [hfind] at hfast hsym
-        by_cases hg3 : (shEntsize != 24 || shSize % 24 != 0 ||
+        by_cases hg3 : ((shFlags &&& 0x800) != 0 || shEntsize != 24 || shSize % 24 != 0 ||
             decide (shInfo > shSize / 24) || shOffset != symStart ||
             decide (symStart + (shSize / 24) * 24 >
               listReadU64LE (((elfBytes.drop eShoff).take (eShnum * 64)).drop (shLink * 64)) 24) ||
             decide (shLink ≥ eShnum) ||
             listReadU32LE (((elfBytes.drop eShoff).take (eShnum * 64)).drop (shLink * 64)) 4 != 3 ||
+            (listReadU64LE (((elfBytes.drop eShoff).take (eShnum * 64)).drop (shLink * 64)) 8 &&& 0x800) != 0 ||
             decide (listReadU64LE (((elfBytes.drop eShoff).take (eShnum * 64)).drop (shLink * 64)) 24 +
               listReadU64LE (((elfBytes.drop eShoff).take (eShnum * 64)).drop (shLink * 64)) 32 >
               fileSize)) = true
@@ -913,8 +925,8 @@ theorem symtab_sound_proof {elfBytes : List (BitVec 8)} {elf : ElfImage}
         · simp only [hg3, Bool.false_eq_true, ↓reduceIte] at hfast
           simp only [Bool.or_eq_true, bne_iff_ne, decide_eq_true_eq, not_or,
             Classical.not_not] at hg3
-          rcases hg3 with ⟨⟨⟨⟨⟨⟨⟨hent_eq, hmod_eq⟩, hinfo_le⟩, hsymStart_eq⟩, hsymEnd_le⟩,
-            hlink_lt⟩, hstrType_eq⟩, hstrEnd_le⟩
+          rcases hg3 with ⟨⟨⟨⟨⟨⟨⟨⟨⟨hshFlags_eq, hent_eq⟩, hmod_eq⟩, hinfo_le⟩, hsymStart_eq⟩,
+            hsymEnd_le⟩, hlink_lt⟩, hstrType_eq⟩, hstrFlags_eq⟩, hstrEnd_le⟩
           have hstrSh_drop : ((elfBytes.drop eShoff).take (eShnum * 64)).drop (shLink * 64) =
               ((elfBytes.drop eShoff).drop (shLink * 64)).take ((eShnum - shLink) * 64) := by
             rw [List.drop_take, ← Nat.sub_mul]
@@ -922,6 +934,9 @@ theorem symtab_sound_proof {elfBytes : List (BitVec 8)} {elf : ElfImage}
           have hstr_type : listReadU32LE (((elfBytes.drop eShoff).take (eShnum * 64)).drop (shLink * 64)) 4 =
               listReadU32LE ((elfBytes.drop eShoff).drop (shLink * 64)) 4 := by
             rw [hstrSh_drop]; exact listReadU32LE_take _ (by omega)
+          have hstr_flags : listReadU64LE (((elfBytes.drop eShoff).take (eShnum * 64)).drop (shLink * 64)) 8 =
+              listReadU64LE ((elfBytes.drop eShoff).drop (shLink * 64)) 8 := by
+            rw [hstrSh_drop]; exact listReadU64LE_take _ (by omega)
           have hstr_off : listReadU64LE (((elfBytes.drop eShoff).take (eShnum * 64)).drop (shLink * 64)) 24 =
               listReadU64LE ((elfBytes.drop eShoff).drop (shLink * 64)) 24 := by
             rw [hstrSh_drop]; exact listReadU64LE_take _ (by omega)
@@ -929,6 +944,7 @@ theorem symtab_sound_proof {elfBytes : List (BitVec 8)} {elf : ElfImage}
               listReadU64LE ((elfBytes.drop eShoff).drop (shLink * 64)) 32 := by
             rw [hstrSh_drop]; exact listReadU64LE_take _ (by omega)
           rw [hstr_type] at hstrType_eq
+          rw [hstr_flags] at hstrFlags_eq
           rw [hstr_off] at hsymEnd_le hstrEnd_le hfast
           rw [hstr_sz] at hstrEnd_le hfast
           generalize listReadU64LE ((elfBytes.drop eShoff).drop (shLink * 64)) 24 = strOffset
@@ -938,16 +954,19 @@ theorem symtab_sound_proof {elfBytes : List (BitVec 8)} {elf : ElfImage}
           have hshSize_bound : ¬ (symStart + shSize > fileSize) := by
             have hdiv : shSize = (shSize / 24) * 24 := by omega
             omega
+          have hshFlags_b : ((shFlags &&& 0x800) != 0) = false := by simp [hshFlags_eq]
           have hent_b : (shEntsize != 24) = false := by simp [hent_eq]
           have hmod_b : (shSize % 24 != 0) = false := by simp [hmod_eq]
           have hinfo_b : ¬ (shInfo > shSize / 24) := by omega
           have hlink_b : ¬ (shLink ≥ eShnum) := by omega
           have hstype_b : (listReadU32LE ((elfBytes.drop eShoff).drop (shLink * 64)) 4 != 3) = false := by
             rw [hstrType_eq]; rfl
+          have hsflags_b : ((listReadU64LE ((elfBytes.drop eShoff).drop (shLink * 64)) 8 &&& 0x800) != 0) = false := by
+            rw [hstrFlags_eq]; rfl
           have hsend_b : ¬ (strOffset + strSize > fileSize) := by omega
           rw [hsymStart_eq] at hsym
-          simp only [hent_b, hshSize_bound, hmod_b, hinfo_b, hlink_b, hstype_b, hsend_b,
-            Bool.false_eq_true, ↓reduceIte] at hsym
+          simp only [hshFlags_b, hent_b, hshSize_bound, hmod_b, hinfo_b, hlink_b, hstype_b,
+            hsflags_b, hsend_b, Bool.false_eq_true, ↓reduceIte] at hsym
           cases hglob : parseSymtabEntries (elfBytes.drop strOffset) strSize
               (shSize / 24 - shInfo) (elfBytes.drop (symStart + shInfo * 24)) [] with
           | error _ => simp [hglob] at hsym

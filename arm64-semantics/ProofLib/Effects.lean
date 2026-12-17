@@ -13,6 +13,7 @@ public import ProofLib.Effects.Theory
 public import ProofLib.Effects.Hoare
 public import ProofLib.Effects.ABI
 public import ProofLib.Effects.Process
+public import ProofLib.Effects.ReactiveServer
 public import ProofLib.Effects.Tactics
 
 /-!

@@ -1,4 +1,4 @@
-# Translation configuration for `VerifiedLibraries/Mallocng/Implementation` (`rust-obj2lean`).
+# Translation configuration for `VerifiedLibraries/Mallocng/Implementation` (`elf2lean`).
 
 obj_name = "mallocng"
 title = "`VerifiedLibraries/Mallocng/Implementation`"

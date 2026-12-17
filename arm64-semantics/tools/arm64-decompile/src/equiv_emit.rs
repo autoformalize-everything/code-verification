@@ -3771,7 +3771,7 @@ mod tests {
 
     #[test]
     fn qualifies_same_name_across_distinct_decomp_modules() {
-        // Same `fn_name` ("qoi_c_decode") across two distinct decomp modules must qualify both
+        // Same `fn_name` ("sample_decode") across two distinct decomp modules must qualify both
         // sides and MUST NOT dump both conflicting namespaces into `open`.
         let st_ir = IrFn {
             entry: 0,
@@ -3789,19 +3789,19 @@ mod tests {
                 term: Term::Ret(vec![]),
             }],
         };
-        let src_meta = EquivFnMeta::from_ir("qoi_c_decode", "qoi_c_decodeAtom", &st_ir, vec![]);
-        let bin_meta = EquivFnMeta::from_ir("qoi_c_decode", "qoi_c_decodeAtom", &st_ir, vec![]);
+        let src_meta = EquivFnMeta::from_ir("sample_decode", "sample_decodeAtom", &st_ir, vec![]);
+        let bin_meta = EquivFnMeta::from_ir("sample_decode", "sample_decodeAtom", &st_ir, vec![]);
         let analysis = analyze_equiv_pair(&st_ir, &src_meta, &st_ir, &bin_meta).unwrap();
         let extra_opens = vec![
-            "FormalRfcs.Qoi.PhoboslabQoi.Generated.QoiCDecodeDecomp".to_string(),
-            "FormalRfcs.Qoi.PhoboslabQoiOs.Generated.QoiCDecodeDecomp".to_string(),
+            "Example.Codec.SampleBase.Generated.SampleDecodeDecomp".to_string(),
+            "Example.Codec.SampleOpt.Generated.SampleDecodeDecomp".to_string(),
         ];
         let lean = emit_equiv_module(
             &EquivEmitConfig {
-                namespace: "FormalRfcs.Qoi.PhoboslabQoiOs.Proofs.QoiCDecodeEquiv",
-                cert_name: "qoi_c_decode",
-                src_decomp_import: "FormalRfcs.Qoi.PhoboslabQoi.Generated.QoiCDecodeDecomp",
-                bin_decomp_import: "FormalRfcs.Qoi.PhoboslabQoiOs.Generated.QoiCDecodeDecomp",
+                namespace: "Example.Codec.SampleOpt.Proofs.SampleDecodeEquiv",
+                cert_name: "sample_decode",
+                src_decomp_import: "Example.Codec.SampleBase.Generated.SampleDecodeDecomp",
+                bin_decomp_import: "Example.Codec.SampleOpt.Generated.SampleDecodeDecomp",
                 src_decomp_ns: None,
                 bin_decomp_ns: None,
                 extra_imports: &[],
@@ -3815,17 +3815,17 @@ mod tests {
         );
         assert_no_forbidden_tokens(&lean);
         assert!(
-            lean.contains("FormalRfcs.Qoi.PhoboslabQoi.Generated.QoiCDecodeDecomp.qoi_c_decodeMonadic"),
+            lean.contains("Example.Codec.SampleBase.Generated.SampleDecodeDecomp.sample_decodeMonadic"),
             "source reference must be qualified:\n{}",
             lean
         );
         assert!(
-            lean.contains("FormalRfcs.Qoi.PhoboslabQoiOs.Generated.QoiCDecodeDecomp.qoi_c_decodeMonadic"),
+            lean.contains("Example.Codec.SampleOpt.Generated.SampleDecodeDecomp.sample_decodeMonadic"),
             "target reference must be qualified:\n{}",
             lean
         );
         assert!(
-            lean.contains("FormalRfcs.Qoi.PhoboslabQoiOs.Generated.QoiCDecodeDecomp.qoi_c_decodeHints"),
+            lean.contains("Example.Codec.SampleOpt.Generated.SampleDecodeDecomp.sample_decodeHints"),
             "target Hints must be qualified:\n{}",
             lean
         );
@@ -3834,12 +3834,12 @@ mod tests {
             .find(|l| l.starts_with("open "))
             .expect("expected open line");
         assert!(
-            !open_line.contains("PhoboslabQoi.Generated.QoiCDecodeDecomp"),
+            !open_line.contains("SampleBase.Generated.SampleDecodeDecomp"),
             "conflicting source decomp namespace must not be opened: {}",
             open_line
         );
         assert!(
-            !open_line.contains("PhoboslabQoiOs.Generated.QoiCDecodeDecomp"),
+            !open_line.contains("SampleOpt.Generated.SampleDecodeDecomp"),
             "conflicting target decomp namespace must not be opened: {}",
             open_line
         );

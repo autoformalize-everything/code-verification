@@ -12,9 +12,7 @@ module
 public import BugInjection.Framework.CliShapePlaced
 public import BugInjection.Framework.KeygenShape
 public import BugInjection.Proofs.Spec.Common.KeygenSpecBridge.SendRecvNoCol
-import Symbolic.Proofs.SpecLemmas.Model.EquationalTheory.Trunc
-import Symbolic.Proofs.SpecLemmas.Model.EquationalTheory.SymEnc
-import Symbolic.Proofs.SpecLemmas.Model.EquationalTheory.TrWireMsg
+import BugInjection.Proofs.Spec.Common.KeygenSpecBridge.TraceRunKit
 import DyLeanLemmas.DY.Actions.Network
 import DyLeanLemmas.DY.Actions.PersistentGlobalState
 import DyLeanLemmas.DY.Actions.PersistentLocalState
@@ -22,11 +20,6 @@ import DyLeanLemmas.DY.Actions.ProtocolEvent
 import DyLeanLemmas.DY.Actions.Random
 import DyLeanLemmas.DY.Bytes.AttackerKnowledge
 import DyLeanLemmas.DY.Bytes.Basic
-import DyLeanLemmas.DY.EquationalTheory.Concat
-import DyLeanLemmas.DY.EquationalTheory.DiffieHellman
-import DyLeanLemmas.DY.EquationalTheory.KdfExtract
-import DyLeanLemmas.DY.EquationalTheory.Literal
-import DyLeanLemmas.DY.EquationalTheory.Sign
 import DyLeanLemmas.DY.Trace.BaseAttackerKnowledge
 import DyLeanLemmas.DY.Trace.Basic
 import DyLeanLemmas.DY.Trace.Manipulation
@@ -44,17 +37,13 @@ Proves:
    `not_nextEventCollidesKeygen_send_lt32_of_noPriorSendRecv`: for any `keygen`-bootstrapped prefix
    `evs₁Kg` with no prior exit-0 `.send` or exit-0 `.recv` event, every attacker-unknown
    `assumedInjectiveKg` memo entry in `prefixTermsKeygen` has byte length `≥ 32`, directly refuting
-   `NextEventCollidesKeygen` for any `.send` event whose plaintext has length `< 32` (zero legacy
-   send-collision proof required!).
+   `NextEventCollidesKeygen` for any `.send` event whose plaintext has length `< 32`.
 2. `checkCollisionFreeTraceKg` and `not_collisionAfterExplainedPrefixKeygen_of_check`: computable
-   checker refuting `CollisionAfterExplainedPrefixKeygen` for all traces containing only `.init`,
-   `.clear`, `.env`, rejected `.recv`, non-v4 `.recv`, and pre-send/recv `.send` (`len < 32`)
-   events (`AddrKeyLeak`, `UnackPrekeyOmitted`, `PqxdhKemSsOmitted`, `Exit1EagerSessionCommit`,
-   `PrekeyStartV3Accept`, `Nat08`, etc.).
+   checker refuting `CollisionAfterExplainedPrefixKeygen` for traces without valid `.recv` or
+   post-send/recv `.send`.
 3. `specHalfKeygen_of_legacy_noValidRecv`: turnkey lift from legacy
    `cliCompShapeRealSpec.SpecHalf (CliSetupMatchesRealPinned w) evs0` to
-   `(cliCompShapeKeygen elf).SpecHalf (KeygenFitsPinned ks rawDirA rawDirB elf) evsKg` whenever
-   `KeygenCompatLegacy`, `checkEventsCompat`, and `checkCollisionFreeTraceKg` hold.
+   `(cliCompShapeKeygen elf).SpecHalf (KeygenFitsPinned ks rawDirA rawDirB elf) evsKg`.
 -/
 
 public section
@@ -68,71 +57,69 @@ open scoped DY.Libsignal.Composed
 open Arm64.Process (ElfImage)
 open CryptoProofLib.Refinement (ExternInterpretation)
 open CryptoVerification.SignalSession (Cmd Inputs Outcome)
-open DY (ExecTrace ExecTraceTypes Participant ReachabilityConfig Trace Traceful)
+open DY (ExecTrace ExecTraceTypes Participant Trace Traceful)
 open DY.Libsignal (HwBytes)
 open DY.Libsignal.HwEvents (CliEvent EnvEvent RunEvent)
 open DY.Libsignal.PQXDH
-  (BundleHandles PQXDHState PQXDHEvent agree aliceHandshake encodeEC encodeKEM pqxdhIkm pqxdhKdf
-   pqxdhLabel serializedIk)
-open DY.Libsignal.PQXDH.Refinement (kyberEncapsSymbol parsePreKeyWire preKeyBundleByteLength)
-open DY.Libsignal.TripleRatchet
-  (KeyComponent TREvent TRState createChain hkdfBlock1 hkdfBlock2 hmac initAliceState kdfRk lit
-   litByte)
+  (BundleHandles PQXDHState PQXDHEvent agree aliceAgreement encodeEC encodeKEM pqxdhIkm pqxdhKdf
+   serializedIk)
+open DY.Libsignal.PQXDH.Refinement (parsePreKeyWire preKeyBundleByteLength)
+open DY.Libsignal.TripleRatchet (TREvent TRState createChain initAliceState)
 open DY.Libsignal.TripleRatchet.Refinement (wireWhisperTag)
-open DY.Libsignal.Composed (ComposedEvent aliceStart)
+open DY.Libsignal.Composed (ComposedEvent)
 open DY.Libsignal.Composed.Refinement
-  (Ghost OpaqueSymbolSemantics ProtocolSetup Step StepsWF VisEntry VisEventKind
-   aliceDraws aliceVis concretizeAll concretizeConcat concretizeDh concretizeDhPk
-   concretizeKdf concretizeKemEncap concretizeKemPk concretizeKemRej concretizeKemSS
-   concretizeLit concretizeRandom concretizeSign concretizeSpqrChainKey concretizeSpqrInit
-   concretizeSpqrRecvKey concretizeSpqrRecvState concretizeSpqrSendKey concretizeSpqrSendMsg
-   concretizeSpqrSendState concretizeSym concretizeTrWire concretizeTrunc concretizeVariant
-   concretizeVk exposures gamma gamma' kyberKey lastSent newIndices newRandoms node opaqueNode
-   randTerm received rngEntry runSteps spqrKeyNode stepIn stepView)
-open DY.Libsignal.Composed.Refinement.Cli
-  (DirectorySnapshot RealSpqrMatch realCliHooks)
+  (Ghost OpaqueSymbolSemantics Step StepsWF VisEntry VisEventKind aliceDraws aliceVis exposures
+   gamma gamma' kyberKey lastSent randTerm received rngEntry runSteps stepView)
+open DY.Libsignal.Composed.Refinement.Cli (DirectorySnapshot realCliHooks)
 open DY.Libsignal.Composed.Refinement.Keygen
-  (BundlePreKeyIdsKg BytesMatchEntryKeygen CliEventKg CollisionAfterExplainedPrefixKeygen
-   ExplainsKeygen ExternContractsHoldKeygen GhostAndSemMatchKeygenSetup GhostWFKeygen
-   KeygenBoot KeygenSetup KeygenSetupWF MatchesEventsAtKeygen MemoCollisionOnKeygen
-   NextEventCollidesKeygen RealPrimsMatchKg RunMatchesKeygen assumedInjectiveKg
-   invertEntryKg kyberCoinEntropyKg plaintextTermsKg prefixTermsKeygen principalTermsKeygen
-   ptEntryAtKg realCliHooksKg realOpaqueSem runTraceN setupRandomsAtN setupTraceN
-   storedSecretsKg storedStatesN)
+  (BundlePreKeyIdsKg CliEventKg CollisionAfterExplainedPrefixKeygen ExplainsKeygen
+   ExternContractsHoldKeygen GhostAndSemMatchKeygenSetup GhostWFKeygen KeygenBoot KeygenSetup
+   KeygenSetupWF MatchesEventsAtKeygen MemoCollisionOnKeygen NextEventCollidesKeygen
+   RealPrimsMatchKg assumedInjectiveKg invertEntryKg plaintextTermsKg prefixTermsKeygen
+   principalTermsKeygen ptEntryAtKg realOpaqueSem runTraceN setupRandomsAtN setupTraceN)
 open Symbolic.BugInjection
-  (KeygenFitsPinned KeygenWitnessRec PQXDHSpqrSetup cliCompShapeKeygen cliCompShapeRealSpec)
+  (KeygenFitsPinned PQXDHSpqrSetup cliCompShapeKeygen cliCompShapeRealSpec)
 open Symbolic.BugInjection.Proofs.Common.RealPrimsImplHalf (CliSetupMatchesRealPinned)
 open Symbolic.Swarm.COMPOSED.CompPresPQXDH
-  (NetAt.baseAttackerKnows at?_append_cases at?_append_eq at?_append_of_lt
-   baseAttackerKnows_append_cEv baseAttackerKnows_append_ev baseAttackerKnows_append_net
-   baseAttackerKnows_append_rnd baseAttackerKnows_append_st baseAttackerKnows_append_trEv
-   baseAttackerKnows_append_trSt kemPkInvert_eq_some)
-open Symbolic.Swarm.CREF.TR
-  (EvE NetE RndE StE length_hmacWith setupTr1 setupTr2 setupTr3 setupTr4 setupTr5)
+  (NetAt.baseAttackerKnows at?_append_cases baseAttackerKnows_append_cEv
+   baseAttackerKnows_append_ev baseAttackerKnows_append_net baseAttackerKnows_append_rnd
+   baseAttackerKnows_append_st baseAttackerKnows_append_trEv baseAttackerKnows_append_trSt
+   kemPkInvert_eq_some)
+open Symbolic.Swarm.CREF.TR (EvE NetE RndE StE setupTr1 setupTr2 setupTr3 setupTr4 setupTr5)
 open Symbolic.Proofs.Tests.CliNonvacuity.PtNoCollisionBase (runSteps_append runSteps_le step_le_next)
 open BugInjection.Proofs.Spec.Common.KeygenSpecBridge.SetupBridge
-  (KeygenCompatLegacy appendGenPq appendGenSpk checkEventsCompat checkKeygenCompatLegacy
-   cliSetupMatchesRealPinned_of_keygen keygenCompatLegacy_of_check realSpqrMatch_bridgeSem
-   setupRandomsAtN_eq setupTr4_length setupTr5_length setupTraceNExplicit setupTraceN_eq_explicit)
-open BugInjection.Proofs.Spec.Common.KeygenSpecBridge.BytesInd (rec_eq_concretizeAll)
-open BugInjection.Proofs.Spec.Common.KeygenSpecBridge.TermProjAlg (composed_attackerKnows_ind)
+  (KeygenCompatLegacy appendGenPq appendGenSpk checkEventsCompat setupRandomsAtN_eq
+   setupTr4_length setupTr5_length setupTraceNExplicit setupTraceN_eq_explicit)
+open BugInjection.Proofs.Spec.Common.KeygenSpecBridge.TraceRunKit
+  (CEvE TREvE TRStE aliceStart_newRandoms aliceStart_run_shape appendGenPq_len appendGenSpk_len
+   expose_step_cases exposures_kind_leak getKey_run_cases run_bind_some run_bind_tr_eq
+   run_getKey_some run_guardTrace_some run_logEvent_eq run_receiveMessage_some run_sendMessage_eq
+   stepIn_next_eq stepIn_ok_exists stepsWF_append)
 open BugInjection.Proofs.Spec.Common.KeygenSpecBridge.ForwardProj (not_explainsKeygen_of_legacy)
 open BugInjection.Proofs.Spec.Common.KeygenSpecBridge.SendRecvNoCol
-  (assumedInjectiveKg_concat assumedInjectiveKg_kemRej assumedInjectiveKg_lit
-   assumedInjectiveKg_trWire assumedInjectiveKg_var not_nextEventCollidesKeygen_init
+  (MemoInv gamma'_randTerm_nz memoInv_agree memoInv_attackerKnows memoInv_concat
+   memoInv_createChain memoInv_dhPk memoInv_encodeEC memoInv_encodeKEM memoInv_kemEncap
+   memoInv_kemPk memoInv_literalToBytes memoInv_normalizeX25519Key memoInv_of_dhPk
+   memoInv_of_kemPk memoInv_pqxdhIkm memoInv_pqxdhKdf memoInv_rand memoInv_serializedIk
+   memoInv_sign memoInv_spqrInit memoInv_vk not_nextEventCollidesKeygen_init
    not_nextEventCollidesKeygen_keygen not_nextEventCollidesKeygen_recv_nonV4
-   not_nextEventCollidesKeygen_recv_rejected serialize_localTR_memo_fields serialize_pqxdh_memo_elim
-   trStateFields)
+   not_nextEventCollidesKeygen_recv_rejected serialize_localTR_memo_fields
+   serialize_pqxdh_memo_elim trStateFields)
 
 /-! ## 1. `MemoGe32` Invariant on Keygen Traces -/
 
 section MemoGe32Sec
-unseal DY.Bytes
 
-private def MemoGe32 (interp : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
+private abbrev MemoGe32 (interp : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
     (tr : ExecTrace) (u : DY.Bytes) : Prop :=
-  ∀ x ∈ (gamma' interp S g u).memo, assumedInjectiveKg x.1 = true →
-    ¬ x.1.AttackerKnows tr → 32 ≤ x.2.2.length
+  MemoInv interp S g tr (fun x => 32 ≤ x.2.2.length) u
+
+private abbrev hGe32 : ∀ x : DY.Bytes × DY.Bytes × HwBytes, x.2.2.length = 32 → 32 ≤ x.2.2.length :=
+  fun _ h => by omega
+
+private abbrev hGe1568 : ∀ x : DY.Bytes × DY.Bytes × HwBytes,
+    x.2.2.length = 1568 → 32 ≤ x.2.2.length :=
+  fun _ h => by omega
 
 private def TrMemoGe32 (interp : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
     (trN tr_k : ExecTrace) : Prop :=
@@ -159,699 +146,38 @@ private theorem trMemoGe32_getMessageSentAt {interp : ExternInterpretation}
     rw [hat] at hm; injection hm with hm; subst hm
     exact h.1 e.msg (NetAt.baseAttackerKnows hat)
 
-private theorem gamma'_randTerm_nz_sl (interp : ExternInterpretation) (S : OpaqueSymbolSemantics)
-    (g : Ghost) (ts n : Nat) (hn : n ≠ 0) :
-    gamma' interp S g (randTerm ts n) =
-      { bytes := g.σ ts n, shape := randTerm ts n,
-        memo := [(randTerm ts n, randTerm ts n, g.σ ts n)] } := by
-  unfold gamma'
-  change ({ timestamp := ts, size := n } : DY.Random.Random DY.Bytes).pack.rec (concretizeAll interp S g) = _
-  rw [rec_eq_concretizeAll (concretizeRandom g)]
-  simp only [concretizeRandom, hn, ↓reduceIte, node, List.flatMap_nil]
-  rfl
-
-private theorem memoGe32_rand {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
-    {g : Ghost} {trN : ExecTrace} {ts sz : Nat}
-    (hlen : sz ≠ 0 → 32 ≤ (g.σ ts sz).length) :
-    MemoGe32 interp S g trN (randTerm ts sz) := by
-  intro x hx _ _
-  by_cases hsz : sz = 0
-  · subst hsz
-    unfold gamma' at hx
-    change x ∈ (({ timestamp := ts, size := 0 } : DY.Random.Random DY.Bytes).pack.rec
-      (concretizeAll interp S g)).memo at hx
-    rw [rec_eq_concretizeAll (concretizeRandom g)] at hx
-    simp [concretizeRandom] at hx
-  · rw [gamma'_randTerm_nz_sl interp S g ts sz hsz] at hx
-    simp only [List.mem_singleton] at hx
-    subst hx
-    exact hlen hsz
-
-private theorem memoGe32_lit (interp : ExternInterpretation) (S : OpaqueSymbolSemantics)
-    (g : Ghost) (trN : ExecTrace) (bs : ByteArray) :
-    MemoGe32 interp S g trN (DY.Literal.literalToBytes bs) := by
-  intro x hx hinj _
-  unfold gamma' at hx
-  change x ∈ (({ lit := bs } : DY.Literal.Literal.SubF DY.Bytes).pack.rec
-    (concretizeAll interp S g)).memo at hx
-  rw [rec_eq_concretizeAll concretizeLit] at hx
-  simp only [concretizeLit, node, List.flatMap_nil, List.mem_singleton] at hx
-  subst hx
-  dsimp only at hinj
-  rw [assumedInjectiveKg_lit] at hinj
-  cases hinj
-
-private theorem memoGe32_concat {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
-    {g : Ghost} {trN : ExecTrace} {l r : DY.Bytes}
-    (hl : MemoGe32 interp S g trN l) (hr : MemoGe32 interp S g trN r) :
-    MemoGe32 interp S g trN (DY.Concat.concat l r) := by
-  intro x hx hinj hnk
-  unfold gamma' at hx
-  change x ∈ (({ lhs := l, rhs := r } : DY.Concat.Concat.SubF DY.Bytes).pack.rec
-    (concretizeAll interp S g)).memo at hx
-  rw [rec_eq_concretizeAll concretizeConcat] at hx
-  simp only [concretizeConcat, node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-    List.mem_cons, List.mem_append] at hx
-  rcases hx with rfl | hxl | hxr
-  · dsimp only at hinj
-    have hfalse := assumedInjectiveKg_concat l r
-    change assumedInjectiveKg ({ lhs := l, rhs := r } : DY.Concat.Concat.SubF DY.Bytes).pack = false at hfalse
-    rw [hfalse] at hinj; cases hinj
-  · exact hl x hxl hinj hnk
-  · exact hr x hxr hinj hnk
-
-private theorem memoGe32_of_concat {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
-    {g : Ghost} {trN : ExecTrace} {l r : DY.Bytes}
-    (h : MemoGe32 interp S g trN (DY.Concat.concat l r)) :
-    MemoGe32 interp S g trN l ∧ MemoGe32 interp S g trN r := by
-  refine ⟨fun x hx hinj hnk => h x ?_ hinj hnk, fun x hx hinj hnk => h x ?_ hinj hnk⟩
-  · unfold gamma'
-    change x ∈ (({ lhs := l, rhs := r } : DY.Concat.Concat.SubF DY.Bytes).pack.rec
-      (concretizeAll interp S g)).memo
-    rw [rec_eq_concretizeAll concretizeConcat]
-    simp only [concretizeConcat, node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-      List.mem_cons, List.mem_append]
-    exact Or.inr (Or.inl hx)
-  · unfold gamma'
-    change x ∈ (({ lhs := l, rhs := r } : DY.Concat.Concat.SubF DY.Bytes).pack.rec
-      (concretizeAll interp S g)).memo
-    rw [rec_eq_concretizeAll concretizeConcat]
-    simp only [concretizeConcat, node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-      List.mem_cons, List.mem_append]
-    exact Or.inr (Or.inr hx)
-
-private theorem memoGe32_dhPk {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
-    {g : Ghost} {trN : ExecTrace} {sk : DY.Bytes}
-    (hc : ExternContractsHoldKeygen interp) (hsk : MemoGe32 interp S g trN sk) :
-    MemoGe32 interp S g trN (DY.DiffieHellman.dhPk sk) := by
-  intro x hx hinj hnk
-  unfold gamma' at hx
-  change x ∈ (({ sk := sk } : DY.DiffieHellman.DhPk.SubF DY.Bytes).pack.rec
-    (concretizeAll interp S g)).memo at hx
-  rw [rec_eq_concretizeAll (concretizeDhPk interp)] at hx
-  simp only [concretizeDhPk, node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-    List.mem_cons] at hx
-  rcases hx with rfl | hxsk
-  · change 32 ≤ ((interp DY.Libsignal.Refinement.x25519PublicKeySymbol [_]).getD []).length
-    rw [hc.1.x25519_public_key_length]
-  · exact hsk x hxsk hinj hnk
-
-private theorem memoGe32_of_dhPk {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
-    {g : Ghost} {trN : ExecTrace} {sk : DY.Bytes}
-    (h : MemoGe32 interp S g trN (DY.DiffieHellman.dhPk sk)) :
-    MemoGe32 interp S g trN sk := by
-  intro x hx hinj hnk
-  apply h x _ hinj hnk
-  unfold gamma'
-  change x ∈ (({ sk := sk } : DY.DiffieHellman.DhPk.SubF DY.Bytes).pack.rec
-    (concretizeAll interp S g)).memo
-  rw [rec_eq_concretizeAll (concretizeDhPk interp)]
-  simp only [concretizeDhPk, node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-    List.mem_cons]
-  exact Or.inr hx
-
-private theorem memoGe32_dh_pack {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
-    {g : Ghost} {trN : ExecTrace} {pk sk : DY.Bytes}
-    (hc : ExternContractsHoldKeygen interp)
-    (hpk : MemoGe32 interp S g trN pk) (hsk : MemoGe32 interp S g trN sk) :
-    MemoGe32 interp S g trN ({ pk := pk, sk := sk } : DY.DiffieHellman.Dh.SubF DY.Bytes).pack := by
-  intro x hx hinj hnk
-  unfold gamma' at hx
-  rw [rec_eq_concretizeAll (concretizeDh interp)] at hx
-  simp only [concretizeDh, node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-    List.mem_cons, List.mem_append] at hx
-  rcases hx with rfl | hxpk | hxsk
-  · change 32 ≤ ((interp DY.Libsignal.Refinement.x25519AgreementSymbol [_, _]).getD []).length
-    rw [hc.1.x25519_agreement_length]
-  · exact hpk x hxpk hinj hnk
-  · exact hsk x hxsk hinj hnk
-
-private theorem memoGe32_dh {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
-    {g : Ghost} {trN : ExecTrace} {pk sk : DY.Bytes}
-    (hc : ExternContractsHoldKeygen interp)
-    (hpk : MemoGe32 interp S g trN pk) (hsk : MemoGe32 interp S g trN sk) :
-    MemoGe32 interp S g trN (DY.DiffieHellman.dh pk sk) := by
-  have hv := DY.Bytes.pack_view? DY.DiffieHellman.DhPk.SubF pk
-  simp only [DY.DiffieHellman.dh, DY.DiffieHellman.CanDH.dh]
-  split
-  · rename_i sk2 heq
-    rw [heq] at hv; simp only at hv; subst hv
-    have hsk2 := memoGe32_of_dhPk hpk
-    split
-    · exact memoGe32_dh_pack hc hpk hsk
-    · exact memoGe32_dh_pack hc (memoGe32_dhPk hc hsk) hsk2
-  · exact memoGe32_dh_pack hc hpk hsk
-
-private theorem memoGe32_kdfExtract {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
-    {g : Ghost} {trN : ExecTrace} {salt ikm : DY.Bytes}
-    (hs : MemoGe32 interp S g trN salt) (hi : MemoGe32 interp S g trN ikm) :
-    MemoGe32 interp S g trN (DY.KdfExtract.kdfExtract salt ikm) := by
-  intro x hx hinj hnk
-  unfold gamma' at hx
-  change x ∈ (({ salt := salt, ikm := ikm } : DY.KdfExtract.KdfExtract.SubF DY.Bytes).pack.rec
-    (concretizeAll interp S g)).memo at hx
-  rw [rec_eq_concretizeAll (concretizeKdf interp)] at hx
-  simp only [concretizeKdf, node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-    List.mem_cons, List.mem_append] at hx
-  rcases hx with rfl | hxs | hxi
-  · dsimp only
-    rw [length_hmacWith]
-  · exact hs x hxs hinj hnk
-  · exact hi x hxi hinj hnk
-
-private theorem memoGe32_kemPk {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
-    {g : Ghost} {trN : ExecTrace} {sk : DY.Bytes}
-    (hsk : MemoGe32 interp S g trN sk) :
-    MemoGe32 interp S g trN (DY.PQKem.kemPk sk) := by
-  intro x hx hinj hnk
-  unfold gamma' at hx
-  change x ∈ (({ sk := sk } : DY.PQKem.Pk.SubF DY.Bytes).pack.rec
-    (concretizeAll interp S g)).memo at hx
-  rw [rec_eq_concretizeAll (concretizeKemPk S)] at hx
-  simp only [concretizeKemPk, opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil] at hx
-  exact hsk x hx hinj hnk
-
-private theorem memoGe32_of_kemPk {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
-    {g : Ghost} {trN : ExecTrace} {sk : DY.Bytes}
-    (h : MemoGe32 interp S g trN (DY.PQKem.kemPk sk)) :
-    MemoGe32 interp S g trN sk := by
-  intro x hx hinj hnk
-  apply h x _ hinj hnk
-  unfold gamma'
-  change x ∈ (({ sk := sk } : DY.PQKem.Pk.SubF DY.Bytes).pack.rec
-    (concretizeAll interp S g)).memo
-  rw [rec_eq_concretizeAll (concretizeKemPk S)]
-  simp only [concretizeKemPk, opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil]
-  exact hx
-
-private theorem memoGe32_kemEncap {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
-    {g : Ghost} {trN : ExecTrace} {pk e : DY.Bytes}
-    (hreal : RealPrimsMatchKg interp)
-    (hpk_len : (gamma interp S g pk).length = 1568)
-    (hpk : MemoGe32 interp S g trN pk) (he : MemoGe32 interp S g trN e) :
-    MemoGe32 interp S g trN (DY.PQKem.kemEncap pk e).1 ∧
-    MemoGe32 interp S g trN (DY.PQKem.kemEncap pk e).2 := by
-  constructor
-  · intro x hx hinj hnk
-    unfold gamma' at hx
-    change x ∈ (({ pk := pk, entropy := e } : DY.PQKem.Encap.SubF DY.Bytes).pack.rec
-      (concretizeAll interp S g)).memo at hx
-    rw [rec_eq_concretizeAll (concretizeKemEncap interp)] at hx
-    dsimp only [concretizeKemEncap] at hx
-    split_ifs at hx with helen
-    · simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-        List.mem_cons, List.mem_append] at hx
-      rcases hx with rfl | hxpk | hxe
-      · let pkV : List.Vector (BitVec 8) 1568 := ⟨(pk.rec (concretizeAll interp S g)).bytes, hpk_len⟩
-        let eV : List.Vector (BitVec 8) 32 := ⟨(e.rec (concretizeAll interp S g)).bytes, helen⟩
-        have h1 : (realCliHooksKg.Q.encaps pkV eV).1.toList.length = 1568 := (realCliHooksKg.Q.encaps pkV eV).1.2
-        have h2 : (realCliHooksKg.Q.encaps pkV eV).2.toList.length = 32 := (realCliHooksKg.Q.encaps pkV eV).2.2
-        change 32 ≤ (((interp kyberEncapsSymbol [pkV.toList, eV.toList]).getD []).take 1568).length
-        rw [hreal.2.2.2.2.2.1 pkV eV, Option.getD_some, List.length_take, List.length_append, h1, h2]
-        omega
-      · exact hpk x hxpk hinj hnk
-      · exact he x hxe hinj hnk
-    · simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-        List.mem_append] at hx
-      exact hx.elim (fun h => hpk x h hinj hnk) (fun h => he x h hinj hnk)
-  · intro x hx hinj hnk
-    unfold gamma' at hx
-    change x ∈ (({ pk := pk, entropy := e } : DY.PQKem.SharedSecret.SubF DY.Bytes).pack.rec
-      (concretizeAll interp S g)).memo at hx
-    rw [rec_eq_concretizeAll (concretizeKemSS interp S)] at hx
-    dsimp only [concretizeKemSS] at hx
-    split_ifs at hx with helen
-    · simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-        List.mem_cons, List.mem_append] at hx
-      rcases hx with rfl | hxpk | hxe
-      · let pkV : List.Vector (BitVec 8) 1568 := ⟨(pk.rec (concretizeAll interp S g)).bytes, hpk_len⟩
-        let eV : List.Vector (BitVec 8) 32 := ⟨(e.rec (concretizeAll interp S g)).bytes, helen⟩
-        have h1 : (realCliHooksKg.Q.encaps pkV eV).1.toList.length = 1568 := (realCliHooksKg.Q.encaps pkV eV).1.2
-        have h2 : (realCliHooksKg.Q.encaps pkV eV).2.toList.length = 32 := (realCliHooksKg.Q.encaps pkV eV).2.2
-        change 32 ≤ (((interp kyberEncapsSymbol [pkV.toList, eV.toList]).getD []).drop 1568).length
-        rw [hreal.2.2.2.2.2.1 pkV eV, Option.getD_some, List.length_drop, List.length_append, h1, h2]
-      · exact hpk x hxpk hinj hnk
-      · exact he x hxe hinj hnk
-    · simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-        List.mem_append] at hx
-      exact hx.elim (fun h => hpk x h hinj hnk) (fun h => he x h hinj hnk)
-
-private theorem memoGe32_kemRej {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
-    {g : Ghost} {trN : ExecTrace} {sk ct : DY.Bytes}
-    (hsk : MemoGe32 interp S g trN sk) (hct : MemoGe32 interp S g trN ct) :
-    MemoGe32 interp S g trN (DY.PQKem.kemRejKey sk ct) := by
-  intro x hx hinj hnk
-  unfold gamma' at hx
-  change x ∈ (({ sk := sk, cipher := ct } : DY.PQKem.RejKey.SubF DY.Bytes).pack.rec
-    (concretizeAll interp S g)).memo at hx
-  rw [rec_eq_concretizeAll (concretizeKemRej S)] at hx
-  simp only [concretizeKemRej, node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-    List.mem_cons, List.mem_append] at hx
-  rcases hx with rfl | hxs | hxc
-  · dsimp only at hinj; rw [assumedInjectiveKg_kemRej] at hinj; cases hinj
-  · exact hsk x hxs hinj hnk
-  · exact hct x hxc hinj hnk
-
-private theorem memoGe32_vk {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
-    {g : Ghost} {trN : ExecTrace} {sk : DY.Bytes}
-    (hsk : MemoGe32 interp S g trN sk) :
-    MemoGe32 interp S g trN (DY.Signature.vk sk) := by
-  intro x hx hinj hnk
-  unfold gamma' at hx
-  change x ∈ (({ sk := sk } : DY.Signature.Vk.SubF DY.Bytes).pack.rec
-    (concretizeAll interp S g)).memo at hx
-  rw [rec_eq_concretizeAll (concretizeVk S)] at hx
-  simp only [concretizeVk, opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil] at hx
-  exact hsk x hx hinj hnk
-
-private theorem memoGe32_sign {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
-    {g : Ghost} {trN : ExecTrace} {sk nonce msg : DY.Bytes}
-    (hsk : MemoGe32 interp S g trN sk) (hn : MemoGe32 interp S g trN nonce)
-    (hm : MemoGe32 interp S g trN msg) :
-    MemoGe32 interp S g trN (DY.Signature.sign sk nonce msg) := by
-  intro x hx hinj hnk
-  unfold gamma' at hx
-  change x ∈ (({ sk := sk, nonce := nonce, msg := msg } : DY.Signature.Sign.SubF DY.Bytes).pack.rec
-    (concretizeAll interp S g)).memo at hx
-  rw [rec_eq_concretizeAll (concretizeSign S)] at hx
-  simp only [concretizeSign, opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-    List.mem_append] at hx
-  rcases hx with h1 | h2 | h3
-  · exact hsk x h1 hinj hnk
-  · exact hn x h2 hinj hnk
-  · exact hm x h3 hinj hnk
-
-private theorem memoGe32_spqrInit {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
-    {g : Ghost} {trN : ExecTrace} {a p : DY.Bytes}
-    (ha : MemoGe32 interp S g trN a) (hp : MemoGe32 interp S g trN p) :
-    MemoGe32 interp S g trN (DY.Spqr.spqrInit a p) := by
-  intro x hx hinj hnk
-  unfold gamma' at hx
-  change x ∈ (({ authKey := a, params := p } : DY.Spqr.InitState.SubF DY.Bytes).pack.rec
-    (concretizeAll interp S g)).memo at hx
-  rw [rec_eq_concretizeAll (concretizeSpqrInit S)] at hx
-  simp only [concretizeSpqrInit, opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-    List.mem_append] at hx
-  exact hx.elim (fun h => ha x h hinj hnk) (fun h => hp x h hinj hnk)
-
-private theorem memoGe32_normalizeX25519Key {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
-    {g : Ghost} {trN : ExecTrace} {k : DY.Bytes}
-    (hk : MemoGe32 interp S g trN k) :
-    MemoGe32 interp S g trN (DY.X25519.normalizeX25519Key k) := by
-  unfold DY.X25519.normalizeX25519Key
-  cases hv : k.view? DY.X25519.Variant.SubF with
-  | none => exact hk
-  | some v =>
-    have hp := DY.Bytes.pack_view? DY.X25519.Variant.SubF k
-    rw [hv] at hp; dsimp only at hp; rw [← hp] at hk
-    intro x hx hinj hnk
-    apply hk x _ hinj hnk
-    unfold gamma'
-    rw [rec_eq_concretizeAll (concretizeVariant interp)]
-    simp only [concretizeVariant, node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-      List.mem_cons]
-    exact Or.inr hx
-
-private theorem memoGe32_agree {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
-    {g : Ghost} {trN : ExecTrace} {pk sk : DY.Bytes}
-    (hc : ExternContractsHoldKeygen interp)
-    (hpk : MemoGe32 interp S g trN pk) (hsk : MemoGe32 interp S g trN sk) :
-    MemoGe32 interp S g trN (agree pk sk) :=
-  memoGe32_dh hc (memoGe32_normalizeX25519Key hpk) hsk
-
-private theorem memoGe32_encodeEC {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
-    {g : Ghost} {trN : ExecTrace} {pk : DY.Bytes}
-    (hpk : MemoGe32 interp S g trN pk) :
-    MemoGe32 interp S g trN (encodeEC pk) := by
-  unfold encodeEC; exact memoGe32_concat (memoGe32_lit interp S g trN _) hpk
-
-private theorem memoGe32_encodeKEM {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
-    {g : Ghost} {trN : ExecTrace} {pk : DY.Bytes}
-    (hpk : MemoGe32 interp S g trN pk) :
-    MemoGe32 interp S g trN (encodeKEM pk) := by
-  unfold encodeKEM; exact memoGe32_concat (memoGe32_lit interp S g trN _) hpk
-
-private theorem memoGe32_serializedIk {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
-    {g : Ghost} {trN : ExecTrace} {ik : DY.Bytes}
-    (hik : MemoGe32 interp S g trN ik) :
-    MemoGe32 interp S g trN (serializedIk ik) := by
-  unfold serializedIk; exact memoGe32_encodeEC hik
-
-private theorem memoGe32_hkdfBlock1 {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
-    {g : Ghost} {trN : ExecTrace} {prk info : DY.Bytes}
-    (hprk : MemoGe32 interp S g trN prk) (hinfo : MemoGe32 interp S g trN info) :
-    MemoGe32 interp S g trN (hkdfBlock1 prk info) := by
-  unfold hkdfBlock1 hmac litByte
-  exact memoGe32_kdfExtract hprk (memoGe32_concat hinfo (memoGe32_lit interp S g trN _))
-
-private theorem memoGe32_hkdfBlock2 {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
-    {g : Ghost} {trN : ExecTrace} {prk info : DY.Bytes}
-    (hprk : MemoGe32 interp S g trN prk) (hinfo : MemoGe32 interp S g trN info) :
-    MemoGe32 interp S g trN (hkdfBlock2 prk info) := by
-  unfold hkdfBlock2 hmac litByte
-  exact memoGe32_kdfExtract hprk
-    (memoGe32_concat (memoGe32_hkdfBlock1 hprk hinfo)
-      (memoGe32_concat hinfo (memoGe32_lit interp S g trN _)))
-
-private theorem memoGe32_hkdfBlock3 {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
-    {g : Ghost} {trN : ExecTrace} {prk info : DY.Bytes}
-    (hprk : MemoGe32 interp S g trN prk) (hinfo : MemoGe32 interp S g trN info) :
-    MemoGe32 interp S g trN (DY.Libsignal.TripleRatchet.hkdfBlock3 prk info) := by
-  unfold DY.Libsignal.TripleRatchet.hkdfBlock3 hmac litByte
-  exact memoGe32_kdfExtract hprk
-    (memoGe32_concat (memoGe32_hkdfBlock2 hprk hinfo)
-      (memoGe32_concat hinfo (memoGe32_lit interp S g trN _)))
-
-private theorem memoGe32_pqxdhIkm {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
-    {g : Ghost} {trN : ExecTrace} {dh1 dh2 dh3 ss : DY.Bytes} {dh4 : Option DY.Bytes}
-    (h1 : MemoGe32 interp S g trN dh1) (h2 : MemoGe32 interp S g trN dh2)
-    (h3 : MemoGe32 interp S g trN dh3)
-    (h4 : ∀ d, dh4 = some d → MemoGe32 interp S g trN d)
-    (hss : MemoGe32 interp S g trN ss) :
-    MemoGe32 interp S g trN (pqxdhIkm dh1 dh2 dh3 dh4 ss) := by
-  unfold pqxdhIkm DY.Libsignal.PQXDH.discontinuity
-  cases dh4 with
-  | none =>
-    exact memoGe32_concat (memoGe32_lit interp S g trN _)
-      (memoGe32_concat h1 (memoGe32_concat h2 (memoGe32_concat h3 hss)))
-  | some d =>
-    exact memoGe32_concat (memoGe32_lit interp S g trN _)
-      (memoGe32_concat h1 (memoGe32_concat h2 (memoGe32_concat h3 (memoGe32_concat (h4 d rfl) hss))))
-
-private theorem memoGe32_pqxdhKdf {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
-    {g : Ghost} {trN : ExecTrace} {ikm : DY.Bytes}
-    (hikm : MemoGe32 interp S g trN ikm) :
-    MemoGe32 interp S g trN (pqxdhKdf ikm).rk ∧
-    MemoGe32 interp S g trN (pqxdhKdf ikm).ck ∧
-    MemoGe32 interp S g trN (pqxdhKdf ikm).pqr := by
-  unfold pqxdhKdf pqxdhLabel DY.Libsignal.TripleRatchet.zeroSalt hmac lit
-  have hprk := memoGe32_kdfExtract (memoGe32_lit interp S g trN ⟨Array.replicate 32 0⟩) hikm
-  have hinfo := memoGe32_lit interp S g trN "WhisperText_X25519_SHA-256_CRYSTALS-KYBER-1024".toUTF8
-  exact ⟨memoGe32_hkdfBlock1 hprk hinfo, memoGe32_hkdfBlock2 hprk hinfo, memoGe32_hkdfBlock3 hprk hinfo⟩
-
-private theorem memoGe32_createChain {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
-    {g : Ghost} {trN : ExecTrace} {rk pk sk : DY.Bytes}
-    (hc : ExternContractsHoldKeygen interp)
-    (hrk : MemoGe32 interp S g trN rk) (hpk : MemoGe32 interp S g trN pk)
-    (hsk : MemoGe32 interp S g trN sk) :
-    MemoGe32 interp S g trN (createChain rk pk sk).1 ∧
-    MemoGe32 interp S g trN (createChain rk pk sk).2 := by
-  unfold createChain kdfRk hmac lit
-  have hprk := memoGe32_kdfExtract hrk (memoGe32_agree hc hpk hsk)
-  have hinfo := memoGe32_lit interp S g trN ("WhisperRatchet".toUTF8)
-  exact ⟨memoGe32_hkdfBlock1 hprk hinfo, memoGe32_hkdfBlock2 hprk hinfo⟩
-
-/-! ### 1a. Closure under `AttackerKnows` (guarded by `¬ x.1.AttackerKnows trN`) -/
-
-local macro "mg32_spqr_arg" tr_k:ident S:ident hv:ident conc:term:max pf1:term:max pf2:term:max : tactic =>
-  `(tactic| (
-    refine ⟨⟨DY.Bytes.AttackerKnows.prove DY.Spqr.spqrStateArg.attackerKnowledge _ $tr_k $pf1,
-        fun x hx hinj hnk => ($hv).2 x (by unfold gamma'; rw [rec_eq_concretizeAll ($conc $S)]; simp only [$conc:term, opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append]; exact Or.inl hx) hinj hnk⟩,
-      ⟨DY.Bytes.AttackerKnows.prove DY.Spqr.spqrStateArg.attackerKnowledge _ $tr_k $pf2,
-        fun x hx hinj hnk => ($hv).2 x (by unfold gamma'; rw [rec_eq_concretizeAll ($conc $S)]; simp only [$conc:term, opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append]; exact Or.inr hx) hinj hnk⟩⟩))
-
-local macro "mg32_kem_ak" tr_k:ident trN:ident hle:ident hak:ident hpk:ident he:ident x:ident hx:ident hinj:ident hnk:ident conc:term:max conc_def:term:max : tactic =>
-  `(tactic| (
-    rw [rec_eq_concretizeAll $conc] at $hx:ident; dsimp only [$conc_def:term] at $hx:ident; revert $hx:ident; split_ifs
-    · intro hx'
-      simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons, List.mem_append] at hx'
-      rcases hx' with h0 | h1 | h2
-      · subst h0; exact absurd (DY.Bytes.AttackerKnows_le _ $tr_k $trN $hle $hak) $hnk
-      · exact ($hpk).2 $x h1 $hinj $hnk
-      · exact ($he).2 $x h2 $hinj $hnk
-    · intro hx'
-      simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append] at hx'
-      exact hx'.elim (fun h => ($hpk).2 $x h $hinj $hnk) (fun h => ($he).2 $x h $hinj $hnk)))
-
-private theorem memoGe32_attackerKnows {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
-    {g : Ghost} {trN tr_k : ExecTrace} (hle : tr_k ≤ trN)
-    (hBase : ∀ b, tr_k.BaseAttackerKnows b → MemoGe32 interp S g trN b)
-    {u : DY.Bytes} (hu : u.AttackerKnows tr_k) : MemoGe32 interp S g trN u := by
-  suffices h : u.AttackerKnows tr_k ∧ MemoGe32 interp S g trN u from h.2
-  have hspqr_init_sub : ∀ {st : DY.Bytes} {v : DY.Spqr.InitState.SubF DY.Bytes},
-      st.view? DY.Spqr.InitState.SubF = some v → MemoGe32 interp S g trN st →
-      MemoGe32 interp S g trN v.authKey ∧ MemoGe32 interp S g trN v.params := by
-    intro st v hv hst
-    have hp := DY.Bytes.pack_view? DY.Spqr.InitState.SubF st; rw [hv] at hp; dsimp only at hp; rw [← hp] at hst
-    exact ⟨fun y hy hi' hn' => hst y (by unfold gamma'; rw [rec_eq_concretizeAll (concretizeSpqrInit S)]; simp only [concretizeSpqrInit, opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append]; exact Or.inl hy) hi' hn',
-           fun y hy hi' hn' => hst y (by unfold gamma'; rw [rec_eq_concretizeAll (concretizeSpqrInit S)]; simp only [concretizeSpqrInit, opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append]; exact Or.inr hy) hi' hn'⟩
-  refine composed_attackerKnows_ind (tr := tr_k)
-    (P := fun b => b.AttackerKnows tr_k ∧ MemoGe32 interp S g trN b)
-    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ hu
-  · intro b hbase; exact ⟨DY.Bytes.AttackerKnows.prove_from_base b tr_k hbase, hBase b hbase⟩
-  · intro bs; exact ⟨DY.Bytes.AttackerKnows.prove DY.Literal.literalToBytes.attackerKnowledge _ tr_k (by rw [DY.Literal.literalToBytes.attackerKnowledge_pred]; exact ⟨bs, rfl⟩), memoGe32_lit interp S g trN bs⟩
-  · intro l r hl hr; exact ⟨DY.Concat.attacker_knows_concat l r tr_k hl.1 hr.1, memoGe32_concat hl.2 hr.2⟩
-  · intro l r hlr
-    exact ⟨by have hs := DY.Concat.attacker_knows_split (DY.Concat.concat l r) l.length tr_k hlr.1; rw [DY.Concat.split_concat] at hs; exact hs.1, (memoGe32_of_concat hlr.2).1⟩
-  · intro l r hlr
-    exact ⟨by have hs := DY.Concat.attacker_knows_split (DY.Concat.concat l r) l.length tr_k hlr.1; rw [DY.Concat.split_concat] at hs; exact hs.2, (memoGe32_of_concat hlr.2).2⟩
-  · intro sk hsk
-    have hak := DY.DiffieHellman.attacker_knows_dhPk sk tr_k hsk.1
-    refine ⟨hak, fun x hx hinj hnk => ?_⟩
-    unfold gamma' at hx; change x ∈ (({ sk := sk } : DY.DiffieHellman.DhPk.SubF DY.Bytes).pack.rec (concretizeAll interp S g)).memo at hx
-    rw [rec_eq_concretizeAll (concretizeDhPk interp)] at hx
-    simp only [concretizeDhPk, node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons] at hx
-    rcases hx with rfl | hxsk
-    · exact absurd (DY.Bytes.AttackerKnows_le _ tr_k trN hle hak) hnk
-    · exact hsk.2 x hxsk hinj hnk
-  · intro pk sk hpk hsk
-    have hak := DY.DiffieHellman.attacker_knows_dh pk sk tr_k hpk.1 hsk.1
-    refine ⟨hak, fun x hx hinj hnk => ?_⟩
-    have hv := DY.Bytes.pack_view? DY.DiffieHellman.DhPk.SubF pk
-    simp only [DY.DiffieHellman.dh, DY.DiffieHellman.CanDH.dh] at hx hak
-    split at hx
-    · rename_i sk2 heq; rw [heq] at hv; simp only at hv; subst hv
-      have hsk2 := memoGe32_of_dhPk hpk.2
-      split at hx
-      · rename_i hord; unfold gamma' at hx; rw [rec_eq_concretizeAll (concretizeDh interp)] at hx
-        simp only [concretizeDh, node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons, List.mem_append] at hx
-        rcases hx with rfl | hx1 | hx2
-        · rw [heq] at hak; dsimp only at hak; simp only [hord, ↓reduceIte] at hak
-          exact absurd (DY.Bytes.AttackerKnows_le _ tr_k trN hle hak) hnk
-        · exact hpk.2 x hx1 hinj hnk
-        · exact hsk.2 x hx2 hinj hnk
-      · rename_i hord; unfold gamma' at hx; rw [rec_eq_concretizeAll (concretizeDh interp)] at hx
-        simp only [concretizeDh, node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons, List.mem_append] at hx
-        rcases hx with rfl | hx1 | hx2
-        · rw [heq] at hak; dsimp only at hak; simp only [hord, ↓reduceIte] at hak
-          exact absurd (DY.Bytes.AttackerKnows_le _ tr_k trN hle hak) hnk
-        · change x ∈ (({ sk := sk } : DY.DiffieHellman.DhPk.SubF DY.Bytes).pack.rec (concretizeAll interp S g)).memo at hx1
-          rw [rec_eq_concretizeAll (concretizeDhPk interp)] at hx1
-          simp only [concretizeDhPk, node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons] at hx1
-          rcases hx1 with rfl | hxs
-          · exact absurd (DY.Bytes.AttackerKnows_le _ tr_k trN hle (DY.DiffieHellman.attacker_knows_dhPk sk tr_k hsk.1)) hnk
-          · exact hsk.2 x hxs hinj hnk
-        · exact hsk2 x hx2 hinj hnk
-    · rename_i hne; unfold gamma' at hx; rw [rec_eq_concretizeAll (concretizeDh interp)] at hx
-      simp only [concretizeDh, node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons, List.mem_append] at hx
-      rcases hx with rfl | hx1 | hx2
-      · rw [hne] at hak; exact absurd (DY.Bytes.AttackerKnows_le _ tr_k trN hle hak) hnk
-      · exact hpk.2 x hx1 hinj hnk
-      · exact hsk.2 x hx2 hinj hnk
-  · intro salt ikm hs hi; exact ⟨DY.KdfExtract.attacker_knows_kdfExtract salt ikm tr_k hs.1 hi.1, memoGe32_kdfExtract hs.2 hi.2⟩
-  · intro k iv m hk hiv hm
-    have hak := DY.SymEnc.attacker_knows_symEnc k iv m tr_k hk.1 hiv.1 hm.1
-    refine ⟨hak, fun x hx hinj hnk => ?_⟩
-    unfold gamma' at hx; change x ∈ (({ key := k, iv := iv, msg := m } : DY.SymEnc.Enc.SubF DY.Bytes).pack.rec (concretizeAll interp S g)).memo at hx
-    rw [rec_eq_concretizeAll (concretizeSym interp)] at hx
-    simp only [concretizeSym, node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons, List.mem_append] at hx
-    rcases hx with rfl | h1 | h2 | h3
-    · exact absurd (DY.Bytes.AttackerKnows_le _ tr_k trN hle hak) hnk
-    · exact hk.2 x h1 hinj hnk
-    · exact hiv.2 x h2 hinj hnk
-    · exact hm.2 x h3 hinj hnk
-  · intro k iv m hk hiv hc_enc
-    refine ⟨DY.SymEnc.attacker_knows_symDec k iv _ m tr_k hk.1 hiv.1 hc_enc.1 (DY.SymEnc.symDec_symEnc _ _ _), fun x hx hinj hnk => hc_enc.2 x ?_ hinj hnk⟩
-    unfold gamma'; change x ∈ (({ key := k, iv := iv, msg := m } : DY.SymEnc.Enc.SubF DY.Bytes).pack.rec (concretizeAll interp S g)).memo
-    rw [rec_eq_concretizeAll (concretizeSym interp)]
-    simp only [concretizeSym, node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons, List.mem_append]
-    exact Or.inr (Or.inr (Or.inr hx))
-  · intro m hm
-    have hak := DY.Trunc.attacker_knows_trunc8 m tr_k hm.1
-    refine ⟨hak, fun x hx hinj hnk => ?_⟩
-    unfold gamma' at hx; change x ∈ (({ input := m } : DY.Trunc.Trunc8.SubF DY.Bytes).pack.rec (concretizeAll interp S g)).memo at hx
-    rw [rec_eq_concretizeAll concretizeTrunc] at hx
-    simp only [concretizeTrunc, node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons] at hx
-    rcases hx with rfl | hxm
-    · exact absurd (DY.Bytes.AttackerKnows_le _ tr_k trN hle hak) hnk
-    · exact hm.2 x hxm hinj hnk
-  · intro k v t hk
-    refine ⟨DY.Bytes.AttackerKnows.prove DY.X25519.x25519Variant.attackerKnowledge _ tr_k ⟨k, v, t, rfl, hk.1⟩, fun x hx hinj hnk => ?_⟩
-    unfold DY.X25519.x25519TorsionVariant at hx
-    have hnorm := memoGe32_normalizeX25519Key hk.2
-    split at hx
-    · exact hnorm x hx hinj hnk
-    · unfold gamma' at hx; rw [rec_eq_concretizeAll (concretizeVariant interp)] at hx
-      simp only [concretizeVariant, node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons] at hx
-      rcases hx with rfl | hxk
-      · dsimp only at hinj; rw [assumedInjectiveKg_var] at hinj; cases hinj
-      · exact hnorm x hxk hinj hnk
-  · intro v hv
-    refine ⟨DY.Bytes.AttackerKnows.prove DY.X25519.normalizeX25519Key.attackerKnowledge _ tr_k ⟨v, hv.1, rfl⟩, fun x hx hinj hnk => hv.2 x ?_ hinj hnk⟩
-    unfold gamma'; rw [rec_eq_concretizeAll (concretizeVariant interp)]
-    simp only [concretizeVariant, node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons]; exact Or.inr hx
-  · intro sk hsk; exact ⟨DY.Bytes.AttackerKnows.prove DY.PQKem.kemPk.attackerKnowledge _ tr_k ⟨sk, rfl, hsk.1⟩, memoGe32_kemPk hsk.2⟩
-  · intro pk e hpk he
-    have hak : (DY.PQKem.kemEncap pk e).1.AttackerKnows tr_k :=
-      DY.Bytes.AttackerKnows.prove DY.PQKem.kemEncapCipher.attackerKnowledge _ tr_k ⟨pk, e, (DY.PQKem.kemEncap pk e).2, rfl, hpk.1, he.1⟩
-    refine ⟨hak, fun x hx hinj hnk => ?_⟩
-    unfold gamma' at hx; change x ∈ (({ pk := pk, entropy := e } : DY.PQKem.Encap.SubF DY.Bytes).pack.rec (concretizeAll interp S g)).memo at hx
-    mg32_kem_ak tr_k trN hle hak hpk he x hx hinj hnk (concretizeKemEncap interp) concretizeKemEncap
-  · intro pk e hpk he
-    have hak : (DY.PQKem.kemEncap pk e).2.AttackerKnows tr_k :=
-      DY.Bytes.AttackerKnows.prove DY.PQKem.kemEncapSS.attackerKnowledge _ tr_k ⟨pk, e, (DY.PQKem.kemEncap pk e).1, rfl, hpk.1, he.1⟩
-    refine ⟨hak, fun x hx hinj hnk => ?_⟩
-    unfold gamma' at hx; change x ∈ (({ pk := pk, entropy := e } : DY.PQKem.SharedSecret.SubF DY.Bytes).pack.rec (concretizeAll interp S g)).memo at hx
-    mg32_kem_ak tr_k trN hle hak hpk he x hx hinj hnk (concretizeKemSS interp S) concretizeKemSS
-  · intro sk e hsk hct
-    have hdec : some (DY.PQKem.kemEncap (DY.PQKem.kemPk sk) e).2 = DY.PQKem.kemDecap sk (DY.PQKem.kemEncap (DY.PQKem.kemPk sk) e).1 := by
-      simp [DY.PQKem.kemDecap, DY.PQKem.kemEncap, DY.PQKem.kemPk, DY.BytesView.view_pack]
-    have hak : (DY.PQKem.kemEncap (DY.PQKem.kemPk sk) e).2.AttackerKnows tr_k :=
-      DY.Bytes.AttackerKnows.prove DY.PQKem.kemDecap.attackerKnowledge _ tr_k ⟨sk, _, hdec, hsk.1, hct.1⟩
-    refine ⟨hak, fun x hx hinj hnk => ?_⟩
-    unfold gamma' at hx
-    change x ∈ (({ pk := DY.PQKem.kemPk sk, entropy := e } : DY.PQKem.SharedSecret.SubF DY.Bytes).pack.rec (concretizeAll interp S g)).memo at hx
-    rw [rec_eq_concretizeAll (concretizeKemSS interp S)] at hx; dsimp only [concretizeKemSS] at hx
-    have hct_children : ∀ y, (y ∈ (gamma' interp S g (DY.PQKem.kemPk sk)).memo ∨ y ∈ (gamma' interp S g e).memo) →
-        y ∈ (gamma' interp S g (DY.PQKem.kemEncap (DY.PQKem.kemPk sk) e).1).memo := by
-      intro y hy; unfold gamma'
-      change y ∈ (({ pk := DY.PQKem.kemPk sk, entropy := e } : DY.PQKem.Encap.SubF DY.Bytes).pack.rec (concretizeAll interp S g)).memo
-      rw [rec_eq_concretizeAll (concretizeKemEncap interp)]; dsimp only [concretizeKemEncap]; split_ifs
-      · simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons, List.mem_append]; exact Or.inr hy
-      · simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append]; exact hy
-    split_ifs at hx
-    · simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons, List.mem_append] at hx
-      rcases hx with rfl | h1 | h2
-      · exact absurd (DY.Bytes.AttackerKnows_le _ tr_k trN hle hak) hnk
-      · exact hct.2 x (hct_children x (Or.inl h1)) hinj hnk
-      · exact hct.2 x (hct_children x (Or.inr h2)) hinj hnk
-    · simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append] at hx
-      exact hct.2 x (hct_children x hx) hinj hnk
-  · intro sk ct hsk hct; exact ⟨DY.Bytes.AttackerKnows.prove DY.PQKem.kemRejKey.attackerKnowledge _ tr_k ⟨sk, ct, rfl, hsk.1, hct.1⟩, memoGe32_kemRej hsk.2 hct.2⟩
-  · intro sk hsk; exact ⟨DY.Signature.attacker_knows_vk sk tr_k hsk.1, memoGe32_vk hsk.2⟩
-  · intro sk n m hsk hn hm; exact ⟨DY.Signature.attacker_knows_sign sk n m tr_k hsk.1 hn.1 hm.1, memoGe32_sign hsk.2 hn.2 hm.2⟩
-  · intro a p ha hp; exact ⟨DY.Bytes.AttackerKnows.prove DY.Spqr.spqrInit.attackerKnowledge _ tr_k ⟨a, p, rfl, ha.1, hp.1⟩, memoGe32_spqrInit ha.2 hp.2⟩
-  · intro a p i ha hp hi
-    refine ⟨DY.Bytes.AttackerKnows.prove DY.Spqr.spqrChainKey.attackerKnowledge _ tr_k ⟨a, p, i, rfl, ha.1, hp.1, hi.1⟩, fun x hx hinj hnk => ?_⟩
-    unfold gamma' at hx; change x ∈ (({ authKey := a, params := p, idx := i } : DY.Spqr.ChainKey.SubF DY.Bytes).pack.rec (concretizeAll interp S g)).memo at hx
-    rw [rec_eq_concretizeAll (concretizeSpqrChainKey S)] at hx
-    simp only [concretizeSpqrChainKey, spqrKeyNode, opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append] at hx
-    rcases hx with h1 | h2 | h3
-    · exact ha.2 x h1 hinj hnk
-    · exact hp.2 x h2 hinj hnk
-    · exact hi.2 x h3 hinj hnk
-  · intro st c hst hc_
-    refine ⟨DY.Bytes.AttackerKnows.prove DY.Spqr.spqrSendState.attackerKnowledge _ tr_k ⟨st, c, rfl, hst.1, hc_.1⟩, fun x hx hinj hnk => ?_⟩
-    unfold gamma' at hx; change x ∈ (({ st := st, coins := c } : DY.Spqr.SendState.SubF DY.Bytes).pack.rec (concretizeAll interp S g)).memo at hx
-    rw [rec_eq_concretizeAll (concretizeSpqrSendState S)] at hx
-    simp only [concretizeSpqrSendState, opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append] at hx
-    exact hx.elim (fun h => hst.2 x h hinj hnk) (fun h => hc_.2 x h hinj hnk)
-  · intro st c hst hc_
-    refine ⟨DY.Bytes.AttackerKnows.prove DY.Spqr.spqrSendKey.attackerKnowledge _ tr_k ⟨st, c, rfl, hst.1, hc_.1⟩, fun x hx hinj hnk => ?_⟩
-    unfold DY.Spqr.spqrSend at hx; dsimp only at hx
-    cases hv : st.view? DY.Spqr.InitState.SubF with
-    | none =>
-      rw [hv] at hx; dsimp only at hx; unfold gamma' at hx; rw [rec_eq_concretizeAll (concretizeSpqrSendKey S)] at hx
-      simp only [concretizeSpqrSendKey, spqrKeyNode, opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append] at hx
-      exact hx.elim (fun h => hst.2 x h hinj hnk) (fun h => hc_.2 x h hinj hnk)
-    | some v =>
-      rw [hv] at hx; dsimp only at hx
-      have hst_sub := hspqr_init_sub hv hst.2
-      unfold gamma' DY.Spqr.spqrChainKey DY.Spqr.encodeSpqrIndexTerm at hx
-      rw [rec_eq_concretizeAll (concretizeSpqrChainKey S)] at hx
-      simp only [concretizeSpqrChainKey, spqrKeyNode, opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append] at hx
-      rcases hx with h1 | h2 | h3
-      · exact hst_sub.1 x h1 hinj hnk
-      · exact hst_sub.2 x h2 hinj hnk
-      · exact memoGe32_lit interp S g trN _ x h3 hinj hnk
-  · intro st c hst hc_
-    refine ⟨DY.Bytes.AttackerKnows.prove DY.Spqr.spqrSendMsg.attackerKnowledge _ tr_k ⟨st, c, rfl, hst.1, hc_.1⟩, fun x hx hinj hnk => ?_⟩
-    unfold gamma' at hx; change x ∈ (({ st := st, coins := c } : DY.Spqr.SendMsg.SubF DY.Bytes).pack.rec (concretizeAll interp S g)).memo at hx
-    rw [rec_eq_concretizeAll (concretizeSpqrSendMsg S)] at hx
-    simp only [concretizeSpqrSendMsg, opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append] at hx
-    exact hx.elim (fun h => hst.2 x h hinj hnk) (fun h => hc_.2 x h hinj hnk)
-  · intro st m i r hrec hst hm
-    have hr1 : r.1 = ({ st := st, msg := m } : DY.Spqr.RecvState.SubF DY.Bytes).pack := by
-      unfold DY.Spqr.spqrRecv at hrec; split at hrec; cases hrec
-      cases hv : st.view? DY.Spqr.InitState.SubF with
-      | none => rw [hv] at hrec; injection hrec with h'; rw [← h']
-      | some v =>
-        rw [hv] at hrec; dsimp only at hrec
-        cases hd : DY.Spqr.spqrParamsDir? v.params with
-        | none => rw [hd] at hrec; cases hrec
-        | some _ => rw [hd] at hrec; injection hrec with h'; rw [← h']
-    refine ⟨DY.Bytes.AttackerKnows.prove DY.Spqr.spqrRecvState.attackerKnowledge _ tr_k ⟨st, m, i, r, hrec, rfl, hst.1, hm.1⟩, fun x hx hinj hnk => ?_⟩
-    rw [hr1] at hx; unfold gamma' at hx; rw [rec_eq_concretizeAll (concretizeSpqrRecvState S)] at hx
-    simp only [concretizeSpqrRecvState, opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append] at hx
-    exact hx.elim (fun h => hst.2 x h hinj hnk) (fun h => hm.2 x h hinj hnk)
-  · intro st m i r hrec hst hm
-    refine ⟨DY.Bytes.AttackerKnows.prove DY.Spqr.spqrRecvKey.attackerKnowledge _ tr_k ⟨st, m, i, r, hrec, rfl, hst.1, hm.1⟩, fun x hx hinj hnk => ?_⟩
-    unfold DY.Spqr.spqrRecv at hrec; split at hrec; cases hrec
-    cases hv : st.view? DY.Spqr.InitState.SubF with
-    | none =>
-      rw [hv] at hrec; injection hrec with h'; rw [← h'] at hx; dsimp only at hx; unfold gamma' at hx
-      rw [rec_eq_concretizeAll (concretizeSpqrRecvKey S)] at hx
-      simp only [concretizeSpqrRecvKey, spqrKeyNode, opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append] at hx
-      exact hx.elim (fun h => hst.2 x h hinj hnk) (fun h => hm.2 x h hinj hnk)
-    | some v =>
-      rw [hv] at hrec; dsimp only at hrec
-      cases hd : DY.Spqr.spqrParamsDir? v.params with
-      | none => rw [hd] at hrec; cases hrec
-      | some _ =>
-        rw [hd] at hrec; injection hrec with h'; rw [← h'] at hx; dsimp only at hx; split at hx
-        · exact memoGe32_lit interp S g trN _ x hx hinj hnk
-        · have hst_sub := hspqr_init_sub hv hst.2
-          unfold gamma' DY.Spqr.spqrChainKey DY.Spqr.encodeSpqrIndexTerm DY.Spqr.encodeSpqrDirectionParams at hx
-          rw [rec_eq_concretizeAll (concretizeSpqrChainKey S)] at hx
-          simp only [concretizeSpqrChainKey, spqrKeyNode, opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append] at hx
-          rcases hx with h1 | h2 | h3
-          · exact hst_sub.1 x h1 hinj hnk
-          · exact memoGe32_lit interp S g trN _ x h2 hinj hnk
-          · exact memoGe32_lit interp S g trN _ x h3 hinj hnk
-  · intro v hv; mg32_spqr_arg tr_k S hv concretizeSpqrInit (Or.inl ⟨v, hv.1, Or.inl rfl⟩) (Or.inl ⟨v, hv.1, Or.inr rfl⟩)
-  · intro v hv; mg32_spqr_arg tr_k S hv concretizeSpqrSendState (Or.inr (Or.inl ⟨v, hv.1, Or.inl rfl⟩)) (Or.inr (Or.inl ⟨v, hv.1, Or.inr rfl⟩))
-  · intro v hv; mg32_spqr_arg tr_k S hv concretizeSpqrRecvState (Or.inr (Or.inr ⟨v, hv.1, Or.inl rfl⟩)) (Or.inr (Or.inr ⟨v, hv.1, Or.inr rfl⟩))
-  · intro v hrk hct hpq
-    refine ⟨DY.TrWire.attacker_knows_trWireMsg _ _ _ _ _ _ _ tr_k hrk.1 hct.1 hpq.1, fun x hx hinj hnk => ?_⟩
-    unfold gamma' at hx; rw [rec_eq_concretizeAll (concretizeTrWire g)] at hx
-    simp only [concretizeTrWire, node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons, List.mem_append] at hx
-    rcases hx with rfl | h1 | h2 | h3
-    · dsimp only at hinj; rw [assumedInjectiveKg_trWire] at hinj; cases hinj
-    · exact hrk.2 x h1 hinj hnk
-    · exact hct.2 x h2 hinj hnk
-    · exact hpq.2 x h3 hinj hnk
-  · intro v hv
-    have ⟨hk1, hk2, hk3⟩ := DY.TrWire.attacker_knows_trWireMsg_args _ _ _ _ _ _ _ tr_k hv.1
-    refine ⟨⟨hk1, fun x hx hinj hnk => hv.2 x (by unfold gamma'; rw [rec_eq_concretizeAll (concretizeTrWire g)]; simp only [concretizeTrWire, node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons, List.mem_append]; exact Or.inr (Or.inl hx)) hinj hnk⟩,
-      ⟨hk2, fun x hx hinj hnk => hv.2 x (by unfold gamma'; rw [rec_eq_concretizeAll (concretizeTrWire g)]; simp only [concretizeTrWire, node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons, List.mem_append]; exact Or.inr (Or.inr (Or.inl hx))) hinj hnk⟩,
-      ⟨hk3, fun x hx hinj hnk => hv.2 x (by unfold gamma'; rw [rec_eq_concretizeAll (concretizeTrWire g)]; simp only [concretizeTrWire, node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons, List.mem_append]; exact Or.inr (Or.inr (Or.inr hx))) hinj hnk⟩⟩
-
-/-! ### 1b. `TrMemoGe32` Preservation Across Appends and Setup -/
+/-! ### 1a. `TrMemoGe32` Preservation Across Appends and Setup -/
 
 private theorem trMemoGe32_append_gen {E : Type} [ExecTraceTypes.Has E]
-    {interp : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost} {trN tr : ExecTrace} (e : E)
-    (h : TrMemoGe32 interp S g trN tr)
+    {interp : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost} {trN tr : ExecTrace}
+    (e : E) (h : TrMemoGe32 interp S g trN tr)
     (hBase : ∀ b, (tr.append e).BaseAttackerKnows b → MemoGe32 interp S g trN b)
     (hTrSt : ∀ ls x, (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) :
-        Option (DY.PersistentGlobalState.State.ExecEntryT (DY.PersistentLocalState.LocalState TRState))) = some x →
+        Option (DY.PersistentGlobalState.State.ExecEntryT
+          (DY.PersistentLocalState.LocalState TRState))) = some x →
       some x.st = some ls → ∀ f ∈ trStateFields ls.state, MemoGe32 interp S g trN f :=
       by intro _ _ hp; cases hp)
     (hPqSt : ∀ ls x, (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) :
-        Option (DY.PersistentGlobalState.State.ExecEntryT (DY.PersistentLocalState.LocalState PQXDHState))) = some x →
+        Option (DY.PersistentGlobalState.State.ExecEntryT
+          (DY.PersistentLocalState.LocalState PQXDHState))) = some x →
       some x.st = some ls → MemoGe32 interp S g trN ls.state.sk :=
       by intro _ _ hp; cases hp)
-    (hTrEv : ∀ s pk n seed rIdx srcIdx x, (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) :
+    (hTrEv : ∀ s pk n seed rIdx srcIdx x,
+      (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) :
         Option (DY.ProtocolEvent.ExecEntryT TREvent)) = some x →
       some x.ev = some (.SkippedKeyStored s pk n seed rIdx srcIdx) → MemoGe32 interp S g trN seed :=
       by intro _ _ _ _ _ _ _ hp; cases hp)
-    (hPqEv : ∀ p ikPk vk hon x, (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) :
+    (hPqEv : ∀ p ikPk vk hon x,
+      (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) :
         Option (DY.ProtocolEvent.ExecEntryT PQXDHEvent)) = some x →
       some x.ev = some (.IdentityRegistered p ikPk vk hon) → MemoGe32 interp S g trN ikPk :=
       by intro _ _ _ _ _ hp; cases hp) :
     TrMemoGe32 interp S g trN (tr.append e) := by
   refine ⟨hBase, ?_, ?_, ?_, ?_⟩
   · intro i ls hls; unfold DY.ExecTrace.getLocalStateAt at hls
-    cases hat : ((tr.append e).at? i : Option (DY.PersistentGlobalState.State.ExecEntryT (DY.PersistentLocalState.LocalState TRState))) with
+    cases hat : ((tr.append e).at? i :
+      Option (DY.PersistentGlobalState.State.ExecEntryT
+        (DY.PersistentLocalState.LocalState TRState))) with
     | none => rw [hat] at hls; cases hls
     | some x =>
       rw [hat] at hls
@@ -859,7 +185,9 @@ private theorem trMemoGe32_append_gen {E : Type} [ExecTraceTypes.Has E]
       · exact h.2.1 i ls (by unfold DY.ExecTrace.getLocalStateAt; rw [h0]; exact hls)
       · exact hTrSt ls x hp (by simpa using hls)
   · intro i ls hls; unfold DY.ExecTrace.getLocalStateAt at hls
-    cases hat : ((tr.append e).at? i : Option (DY.PersistentGlobalState.State.ExecEntryT (DY.PersistentLocalState.LocalState PQXDHState))) with
+    cases hat : ((tr.append e).at? i :
+      Option (DY.PersistentGlobalState.State.ExecEntryT
+        (DY.PersistentLocalState.LocalState PQXDHState))) with
     | none => rw [hat] at hls; cases hls
     | some x =>
       rw [hat] at hls
@@ -883,100 +211,83 @@ private theorem trMemoGe32_append_gen {E : Type} [ExecTraceTypes.Has E]
       · exact h.2.2.2.2 i p ikPk vk hon (by rw [DY.Trace.getEventAt_eq_1, h0]; exact hev)
       · exact hPqEv p ikPk vk hon x hp hev
 
-private theorem trMemoGe32_append_rnd {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
-    {g : Ghost} {trN tr : ExecTrace} (n : Nat) (h : TrMemoGe32 interp S g trN tr) :
-    TrMemoGe32 interp S g trN (tr.append (RndE n)) :=
+private theorem trMemoGe32_append_rnd {i : ExternInterpretation} {S : OpaqueSymbolSemantics}
+    {g : Ghost} {trN tr : ExecTrace} (n : Nat) (h : TrMemoGe32 i S g trN tr) :
+    TrMemoGe32 i S g trN (tr.append (RndE n)) :=
   trMemoGe32_append_gen (RndE n) h (fun m hm => h.1 m ((baseAttackerKnows_append_rnd tr n m).mp hm))
 
-private theorem trMemoGe32_append_pqEv {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
-    {g : Ghost} {trN tr : ExecTrace} (ev : PQXDHEvent) (h : TrMemoGe32 interp S g trN tr)
-    (hid : ∀ p ikPk vk hon, ev = .IdentityRegistered p ikPk vk hon → MemoGe32 interp S g trN ikPk) :
-    TrMemoGe32 interp S g trN (tr.append (EvE ev)) :=
+private theorem trMemoGe32_append_pqEv {i : ExternInterpretation} {S : OpaqueSymbolSemantics}
+    {g : Ghost} {trN tr : ExecTrace} (ev : PQXDHEvent) (h : TrMemoGe32 i S g trN tr)
+    (hid : ∀ p ikPk vk hon, ev = .IdentityRegistered p ikPk vk hon → MemoGe32 i S g trN ikPk :=
+      by intro _ _ _ _ hc; cases hc) :
+    TrMemoGe32 i S g trN (tr.append (EvE ev)) :=
   trMemoGe32_append_gen (EvE ev) h (fun m hm => h.1 m ((baseAttackerKnows_append_ev tr ev m).mp hm))
     (hPqEv := fun p ikPk vk hon x hp hev => by
       have hx : x = EvE ev := (Option.some.inj (hp : some (EvE ev) = some x)).symm
       subst hx; exact hid p ikPk vk hon (Option.some.inj hev))
 
-private theorem trMemoGe32_append_cEv {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
-    {g : Ghost} {trN tr : ExecTrace} (ev : ComposedEvent) (h : TrMemoGe32 interp S g trN tr) :
-    TrMemoGe32 interp S g trN (tr.append (⟨ev⟩ : DY.ProtocolEvent.ExecEntryT ComposedEvent)) :=
-  trMemoGe32_append_gen (⟨ev⟩ : DY.ProtocolEvent.ExecEntryT ComposedEvent) h
-    (fun m hm => h.1 m ((baseAttackerKnows_append_cEv tr ev m).mp hm))
+private theorem trMemoGe32_append_cEv {i : ExternInterpretation} {S : OpaqueSymbolSemantics}
+    {g : Ghost} {trN tr : ExecTrace} (ev : ComposedEvent) (h : TrMemoGe32 i S g trN tr) :
+    TrMemoGe32 i S g trN (tr.append (CEvE ev)) :=
+  trMemoGe32_append_gen (CEvE ev) h (fun m hm => h.1 m ((baseAttackerKnows_append_cEv tr ev m).mp hm))
 
-private theorem trMemoGe32_append_trEv_nonSkipped {interp : ExternInterpretation}
+private theorem trMemoGe32_append_trEv_nonSkipped {i : ExternInterpretation}
     {S : OpaqueSymbolSemantics} {g : Ghost} {trN tr : ExecTrace} (ev : TREvent)
     (hns : ∀ s pk n seed rIdx srcIdx, ev ≠ .SkippedKeyStored s pk n seed rIdx srcIdx)
-    (h : TrMemoGe32 interp S g trN tr) :
-    TrMemoGe32 interp S g trN (tr.append (⟨ev⟩ : DY.ProtocolEvent.ExecEntryT TREvent)) :=
-  trMemoGe32_append_gen (⟨ev⟩ : DY.ProtocolEvent.ExecEntryT TREvent) h
-    (fun m hm => h.1 m ((baseAttackerKnows_append_trEv tr ev m).mp hm))
+    (h : TrMemoGe32 i S g trN tr) :
+    TrMemoGe32 i S g trN (tr.append (TREvE ev)) :=
+  trMemoGe32_append_gen (TREvE ev) h (fun m hm => h.1 m ((baseAttackerKnows_append_trEv tr ev m).mp hm))
     (hTrEv := fun s pk n seed rIdx srcIdx x hp hev => by
-      have hx : x = ⟨ev⟩ := (Option.some.inj (hp : some ⟨ev⟩ = some x)).symm
+      have hx : x = TREvE ev := (Option.some.inj (hp : some (TREvE ev) = some x)).symm
       subst hx; exact absurd (Option.some.inj hev) (hns s pk n seed rIdx srcIdx))
 
-private theorem trMemoGe32_append_net {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
+private theorem trMemoGe32_append_net {i : ExternInterpretation} {S : OpaqueSymbolSemantics}
     {g : Ghost} {trN tr : ExecTrace} {m : DY.Bytes}
-    (h : TrMemoGe32 interp S g trN tr) (hm : MemoGe32 interp S g trN m) :
-    TrMemoGe32 interp S g trN (tr.append (NetE m)) :=
+    (h : TrMemoGe32 i S g trN tr) (hm : MemoGe32 i S g trN m) :
+    TrMemoGe32 i S g trN (tr.append (NetE m)) :=
   trMemoGe32_append_gen (NetE m) h
-    (fun b hb => (baseAttackerKnows_append_net tr m b).mp hb |>.elim (· ▸ hm) (h.1 b))
+    (fun b hb => ((baseAttackerKnows_append_net tr m b).mp hb).elim (· ▸ hm) (h.1 b))
 
-private theorem trMemoGe32_append_pqSt {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
+private theorem trMemoGe32_append_pqSt {i : ExternInterpretation} {S : OpaqueSymbolSemantics}
     {g : Ghost} {trN tr : ExecTrace} (p : Participant) (st : PQXDHState)
-    (h : TrMemoGe32 interp S g trN tr) (hsk : MemoGe32 interp S g trN st.sk) :
-    TrMemoGe32 interp S g trN (tr.append (StE p st)) :=
+    (h : TrMemoGe32 i S g trN tr) (hsk : MemoGe32 i S g trN st.sk) :
+    TrMemoGe32 i S g trN (tr.append (StE p st)) :=
   trMemoGe32_append_gen (StE p st) h (fun b hb => h.1 b ((baseAttackerKnows_append_st tr p st b).mp hb))
     (hPqSt := fun ls x hp hls => by
       have hx : x = StE p st := (Option.some.inj (hp : some (StE p st) = some x)).symm
       subst hx; have h' := Option.some.inj hls; subst h'; exact hsk)
 
-private theorem trMemoGe32_append_trSt {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
+private theorem trMemoGe32_append_trSt {i : ExternInterpretation} {S : OpaqueSymbolSemantics}
     {g : Ghost} {trN tr : ExecTrace} (p : Participant) (st : TRState)
-    (h : TrMemoGe32 interp S g trN tr) (hf : ∀ f ∈ trStateFields st, MemoGe32 interp S g trN f) :
-    TrMemoGe32 interp S g trN (tr.append (⟨⟨p, st⟩⟩ : DY.PersistentGlobalState.State.ExecEntryT (DY.PersistentLocalState.LocalState TRState))) :=
-  trMemoGe32_append_gen (⟨⟨p, st⟩⟩ : DY.PersistentGlobalState.State.ExecEntryT (DY.PersistentLocalState.LocalState TRState)) h
+    (h : TrMemoGe32 i S g trN tr) (hf : ∀ f ∈ trStateFields st, MemoGe32 i S g trN f) :
+    TrMemoGe32 i S g trN (tr.append (TRStE p st)) :=
+  trMemoGe32_append_gen (TRStE p st) h
     (fun b hb => h.1 b ((baseAttackerKnows_append_trSt tr p st b).mp hb))
     (hTrSt := fun ls x hp hls => by
-      have hx : x = ⟨⟨p, st⟩⟩ := (Option.some.inj (hp : some ⟨⟨p, st⟩⟩ = some x)).symm
+      have hx : x = TRStE p st := (Option.some.inj (hp : some (TRStE p st) = some x)).symm
       subst hx; have h' := Option.some.inj hls; subst h'; exact hf)
-
-private theorem trMemoGe32_nil (interp : ExternInterpretation) (S : OpaqueSymbolSemantics)
-    (g : Ghost) (trN : ExecTrace) : TrMemoGe32 interp S g trN Trace.nil := by
-  refine ⟨fun m hm => ?_, fun i ls hls => ?_, fun i ls hls => ?_,
-    fun i s pk n seed rIdx srcIdx hev => ?_, fun i p ikPk vk hon hev => ?_⟩
-  · simp [DY.Trace.BaseAttackerKnows_eq_1] at hm
-  · unfold DY.ExecTrace.getLocalStateAt at hls; simp [DY.Trace.at?] at hls
-  · unfold DY.ExecTrace.getLocalStateAt at hls; simp [DY.Trace.at?] at hls
-  · rw [DY.Trace.getEventAt_eq_1] at hev; simp [DY.Trace.at?] at hev
-  · rw [DY.Trace.getEventAt_eq_1] at hev; simp [DY.Trace.at?] at hev
 
 private theorem keygenFresh_len_ge32 {ks : KeygenSetup} (hwf : KeygenSetupWF ks)
     {ts sz : Nat} (hmem : (ts, sz) ∈ setupRandomsAtN ks)
     (hnA : ks.nA = 0) (hnB : ks.nB = 0 ∨ ks.nB = 1) :
     32 ≤ (ks.fresh ts sz).length := by
   have hNe : ks.alice ≠ ks.bob := hwf.1
-  have hlenA : ks.coinsA.length = 452 := by
-    have h := hwf.2.2.2.2.1; rw [hnA] at h; exact h
+  have hlenA : ks.coinsA.length = 452 := by have h := hwf.2.2.2.2.1; rw [hnA] at h; exact h
   have hslice32 : ∀ (c : HwBytes) (off : Nat), off + 32 ≤ c.length →
-      (DY.Libsignal.Composed.Refinement.clamp (DY.Libsignal.Refinement.slice c off 32)).length = 32 := by
-    intro c off hoff
+      32 ≤ (DY.Libsignal.Composed.Refinement.clamp
+        (DY.Libsignal.Refinement.slice c off 32)).length := fun c off hoff => by
     unfold DY.Libsignal.Composed.Refinement.clamp DY.Libsignal.Refinement.slice
-    have hlen : ((c.drop off).take 32).length = 32 := by
-      rw [List.length_take, List.length_drop]; omega
-    simp only [hlen, ↓reduceIte, List.length_mapIdx]
+    have hlen : ((c.drop off).take 32).length = 32 := by rw [List.length_take, List.length_drop]; omega
+    simp only [hlen, ↓reduceIte, List.length_mapIdx]; omega
   have hslice64 : ∀ (c : HwBytes) (off : Nat), off + 64 ≤ c.length →
-      (DY.Libsignal.Refinement.slice c off 64).length = 64 := by
-    intro c off hoff
-    unfold DY.Libsignal.Refinement.slice
-    rw [List.length_take, List.length_drop]; omega
+      32 ≤ (DY.Libsignal.Refinement.slice c off 64).length := fun c off hoff => by
+    unfold DY.Libsignal.Refinement.slice; rw [List.length_take, List.length_drop]; omega
   have hstride64 : ∀ (c : HwBytes) (off : Nat),
-      (DY.Libsignal.Composed.Refinement.Keygen.stride4Bytes c off 64).length = 64 := by
-    intro c off
+      32 ≤ (DY.Libsignal.Composed.Refinement.Keygen.stride4Bytes c off 64).length := fun c off => by
     unfold DY.Libsignal.Composed.Refinement.Keygen.stride4Bytes
-    rw [List.length_map, List.length_range]
+    rw [List.length_map, List.length_range]; decide
   rcases hnB with hnB0 | hnB1
-  · have hlenB : ks.coinsB.length = 452 := by
-      have h := hwf.2.2.2.2.2; rw [hnB0] at h; exact h
+  · have hlenB : ks.coinsB.length = 452 := by have h := hwf.2.2.2.2.2; rw [hnB0] at h; exact h
     rw [setupRandomsAtN_eq ks (withOpk := false) hNe hnA (by simp [hnB0])] at hmem
     simp only [Bool.false_eq_true, ↓reduceIte, List.mem_cons, List.not_mem_nil, or_false,
       Prod.mk.injEq] at hmem
@@ -988,20 +299,9 @@ private theorem keygenFresh_len_ge32 {ks : KeygenSetup} (hwf : KeygenSetupWF ks)
         DY.Libsignal.Composed.Refinement.Keygen.keygenSpkNonce,
         DY.Libsignal.Composed.Refinement.Keygen.keygenLrKyberSeed,
         DY.Libsignal.Composed.Refinement.Keygen.keygenLrKyberNonce,
-        Nat.mul_zero, Nat.add_zero, Nat.reduceAdd,
-        Nat.reduceEqDiff, Nat.reduceLT, ↓reduceIte]
-    · rw [hslice32 _ _ (by omega)]
-    · rw [hslice32 _ _ (by omega)]
-    · rw [hslice32 _ _ (by omega)]
-    · rw [hslice64 _ _ (by omega)]; decide
-    · rw [hstride64]; decide
-    · rw [hslice64 _ _ (by omega)]; decide
-    · rw [hslice32 _ _ (by omega)]
-    · rw [hslice64 _ _ (by omega)]; decide
-    · rw [hstride64]; decide
-    · rw [hslice64 _ _ (by omega)]; decide
-  · have hlenB : ks.coinsB.length = 804 := by
-      have h := hwf.2.2.2.2.2; rw [hnB1] at h; exact h
+        Nat.mul_zero, Nat.add_zero, Nat.reduceAdd, Nat.reduceEqDiff, Nat.reduceLT, ↓reduceIte] <;>
+      first | exact hslice32 _ _ (by omega) | exact hslice64 _ _ (by omega) | exact hstride64 _ _
+  · have hlenB : ks.coinsB.length = 804 := by have h := hwf.2.2.2.2.2; rw [hnB1] at h; exact h
     rw [setupRandomsAtN_eq ks (withOpk := true) hNe hnA (by simp [hnB1])] at hmem
     simp only [↓reduceIte, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at hmem
     rcases hmem with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ |
@@ -1017,56 +317,31 @@ private theorem keygenFresh_len_ge32 {ks : KeygenSetup} (hwf : KeygenSetupWF ks)
         DY.Libsignal.Composed.Refinement.Keygen.keygenOtKyberSeed,
         DY.Libsignal.Composed.Refinement.Keygen.keygenOtKyberNonce,
         Nat.mul_one, Nat.reduceAdd, Nat.reduceSub, Nat.reduceDiv, Nat.reduceMod,
-        Nat.reduceEqDiff, Nat.reduceLT, ↓reduceIte]
-    · rw [hslice32 _ _ (by omega)]
-    · rw [hslice32 _ _ (by omega)]
-    · rw [hslice32 _ _ (by omega)]
-    · rw [hslice64 _ _ (by omega)]; decide
-    · rw [hstride64]; decide
-    · rw [hslice64 _ _ (by omega)]; decide
-    · rw [hslice32 _ _ (by omega)]
-    · rw [hstride64]; decide
-    · rw [hslice64 _ _ (by omega)]; decide
-    · rw [hslice32 _ _ (by omega)]
-    · rw [hslice64 _ _ (by omega)]; decide
-    · rw [hstride64]; decide
-    · rw [hslice64 _ _ (by omega)]; decide
+        Nat.reduceEqDiff, Nat.reduceLT, ↓reduceIte] <;>
+      first | exact hslice32 _ _ (by omega) | exact hslice64 _ _ (by omega) | exact hstride64 _ _
 
 private theorem trMemoGe32_appendGenSpk {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
     {g : Ghost} {trN tr : ExecTrace} (hc : ExternContractsHoldKeygen interp)
-    (p : Participant) (idTerm : DY.Bytes)
-    (h : TrMemoGe32 interp S g trN tr)
+    (p : Participant) (idTerm : DY.Bytes) (h : TrMemoGe32 interp S g trN tr)
     (hid : MemoGe32 interp S g trN idTerm)
     (h0 : MemoGe32 interp S g trN (randTerm tr.length 32))
     (h1 : MemoGe32 interp S g trN (randTerm (tr.length + 1) 64)) :
-    TrMemoGe32 interp S g trN (appendGenSpk tr p idTerm) := by
-  unfold appendGenSpk
-  have hspk := memoGe32_dhPk hc h0
-  have hsig := memoGe32_sign hid h1 (memoGe32_encodeEC hspk)
-  exact trMemoGe32_append_net
-    (trMemoGe32_append_net
-      (trMemoGe32_append_pqSt _ _
-        (trMemoGe32_append_pqEv _
-          (trMemoGe32_append_rnd _ (trMemoGe32_append_rnd _ h))
-          (fun _ _ _ _ h => by cases h)) h0) hspk) hsig
+    TrMemoGe32 interp S g trN (appendGenSpk tr p idTerm) :=
+  let hspk := memoInv_dhPk hc hGe32 h0
+  trMemoGe32_append_net (trMemoGe32_append_net (trMemoGe32_append_pqSt _ _
+    (trMemoGe32_append_pqEv _ (trMemoGe32_append_rnd _ (trMemoGe32_append_rnd _ h))) h0) hspk)
+    (memoInv_sign hid h1 (memoInv_encodeEC hspk))
 
 private theorem trMemoGe32_appendGenPq {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
-    {g : Ghost} {trN tr : ExecTrace}
-    (p : Participant) (idTerm : DY.Bytes)
-    (h : TrMemoGe32 interp S g trN tr)
-    (hid : MemoGe32 interp S g trN idTerm)
+    {g : Ghost} {trN tr : ExecTrace} (p : Participant) (idTerm : DY.Bytes)
+    (h : TrMemoGe32 interp S g trN tr) (hid : MemoGe32 interp S g trN idTerm)
     (h0 : MemoGe32 interp S g trN (randTerm tr.length 64))
     (h1 : MemoGe32 interp S g trN (randTerm (tr.length + 1) 64)) :
-    TrMemoGe32 interp S g trN (appendGenPq tr p idTerm) := by
-  unfold appendGenPq
-  have hpq := memoGe32_kemPk h0
-  have hsig := memoGe32_sign hid h1 (memoGe32_encodeKEM hpq)
-  exact trMemoGe32_append_net
-    (trMemoGe32_append_net
-      (trMemoGe32_append_pqSt _ _
-        (trMemoGe32_append_pqEv _
-          (trMemoGe32_append_rnd _ (trMemoGe32_append_rnd _ h))
-          (fun _ _ _ _ h => by cases h)) h0) hpq) hsig
+    TrMemoGe32 interp S g trN (appendGenPq tr p idTerm) :=
+  let hpq := memoInv_kemPk h0
+  trMemoGe32_append_net (trMemoGe32_append_net (trMemoGe32_append_pqSt _ _
+    (trMemoGe32_append_pqEv _ (trMemoGe32_append_rnd _ (trMemoGe32_append_rnd _ h))) h0) hpq)
+    (memoInv_sign hid h1 (memoInv_encodeKEM hpq))
 
 private theorem trMemoGe32_setup {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
     {ks : KeygenSetup} {g : Ghost} {trN : ExecTrace}
@@ -1075,316 +350,84 @@ private theorem trMemoGe32_setup {interp : ExternInterpretation} {S : OpaqueSymb
     (hnA : ks.nA = 0) (hnB : ks.nB = 0 ∨ ks.nB = 1) :
     TrMemoGe32 interp S g trN (setupTraceN ks) := by
   have hNe : ks.alice ≠ ks.bob := hwf.1
-  have hr : ∀ ts sz, (ts, sz) ∈ setupRandomsAtN ks → MemoGe32 interp S g trN (randTerm ts sz) := by
-    intro ts sz hmem
-    refine memoGe32_rand fun _ => ?_
-    rw [hgas.1 (ts, sz) hmem]
-    exact keygenFresh_len_ge32 hwf hmem hnA hnB
+  have hr : ∀ ts sz, (ts, sz) ∈ setupRandomsAtN ks → MemoGe32 interp S g trN (randTerm ts sz) :=
+    fun ts sz hmem => memoInv_rand fun _ => by
+      rw [hgas.1 (ts, sz) hmem]; exact keygenFresh_len_ge32 hwf hmem hnA hnB
+  have hnil : TrMemoGe32 interp S g trN Trace.nil :=
+    ⟨fun _ hm => by simp [DY.Trace.BaseAttackerKnows_eq_1] at hm,
+     fun _ _ hls => by unfold DY.ExecTrace.getLocalStateAt at hls; simp [DY.Trace.at?] at hls,
+     fun _ _ hls => by unfold DY.ExecTrace.getLocalStateAt at hls; simp [DY.Trace.at?] at hls,
+     fun _ _ _ _ _ _ _ hev => by rw [DY.Trace.getEventAt_eq_1] at hev; simp [DY.Trace.at?] at hev,
+     fun _ _ _ _ _ hev => by rw [DY.Trace.getEventAt_eq_1] at hev; simp [DY.Trace.at?] at hev⟩
   have h4 : ∀ (hr0 : MemoGe32 interp S g trN (randTerm 0 32))
       (hr5 : MemoGe32 interp S g trN (randTerm 5 32))
       (hr10 : MemoGe32 interp S g trN (randTerm 10 32))
       (hr11 : MemoGe32 interp S g trN (randTerm 11 64))
       (hr16 : MemoGe32 interp S g trN (randTerm 16 64))
       (hr17 : MemoGe32 interp S g trN (randTerm 17 64)),
-      TrMemoGe32 interp S g trN (setupTr4 ks.alice ks.bob) := by
-    intro hr0 hr5 hr10 hr11 hr16 hr17
-    have h1 : TrMemoGe32 interp S g trN (setupTr1 ks.alice) := by
-      unfold setupTr1
-      exact trMemoGe32_append_pqSt _ _
-        (trMemoGe32_append_net
-          (trMemoGe32_append_net
-            (trMemoGe32_append_pqEv _ (trMemoGe32_append_rnd _ (trMemoGe32_nil interp S g trN))
-              (fun _ _ _ _ h => by injection h with _ hik; subst hik; exact memoGe32_dhPk hc hr0))
-            (memoGe32_dhPk hc hr0)) (memoGe32_vk hr0)) hr0
-    have h2 : TrMemoGe32 interp S g trN (setupTr2 ks.alice ks.bob) := by
-      unfold setupTr2
-      exact trMemoGe32_append_pqSt _ _
-        (trMemoGe32_append_net
-          (trMemoGe32_append_net
-            (trMemoGe32_append_pqEv _ (trMemoGe32_append_rnd _ h1)
-              (fun _ _ _ _ h => by injection h with _ hik; subst hik; exact memoGe32_dhPk hc hr5))
-            (memoGe32_dhPk hc hr5)) (memoGe32_vk hr5)) hr5
-    have h3 : TrMemoGe32 interp S g trN (setupTr3 ks.alice ks.bob) := by
-      unfold setupTr3
-      exact trMemoGe32_append_net
-        (trMemoGe32_append_net
-          (trMemoGe32_append_pqSt _ _
-            (trMemoGe32_append_pqEv _ (trMemoGe32_append_rnd _ (trMemoGe32_append_rnd _ h2))
-              (fun _ _ _ _ h => by cases h))
-            hr10)
-          (memoGe32_dhPk hc hr10))
-        (memoGe32_sign hr5 hr11 (memoGe32_encodeEC (memoGe32_dhPk hc hr10)))
-    unfold setupTr4
-    exact trMemoGe32_append_net
-      (trMemoGe32_append_net
-        (trMemoGe32_append_pqSt _ _
-          (trMemoGe32_append_pqEv _ (trMemoGe32_append_rnd _ (trMemoGe32_append_rnd _ h3))
-            (fun _ _ _ _ h => by cases h))
-          hr16)
-        (memoGe32_kemPk hr16))
-      (memoGe32_sign hr5 hr17 (memoGe32_encodeKEM (memoGe32_kemPk hr16)))
+      TrMemoGe32 interp S g trN (setupTr4 ks.alice ks.bob) := fun hr0 hr5 hr10 hr11 hr16 hr17 => by
+    have h1 : TrMemoGe32 interp S g trN (setupTr1 ks.alice) := trMemoGe32_append_pqSt _ _
+      (trMemoGe32_append_net (trMemoGe32_append_net
+        (trMemoGe32_append_pqEv _ (trMemoGe32_append_rnd _ hnil)
+          (fun _ _ _ _ h => by injection h with _ hik; subst hik; exact memoInv_dhPk hc hGe32 hr0))
+        (memoInv_dhPk hc hGe32 hr0)) (memoInv_vk hr0)) hr0
+    have h2 : TrMemoGe32 interp S g trN (setupTr2 ks.alice ks.bob) := trMemoGe32_append_pqSt _ _
+      (trMemoGe32_append_net (trMemoGe32_append_net
+        (trMemoGe32_append_pqEv _ (trMemoGe32_append_rnd _ h1)
+          (fun _ _ _ _ h => by injection h with _ hik; subst hik; exact memoInv_dhPk hc hGe32 hr5))
+        (memoInv_dhPk hc hGe32 hr5)) (memoInv_vk hr5)) hr5
+    have h3 : TrMemoGe32 interp S g trN (setupTr3 ks.alice ks.bob) :=
+      trMemoGe32_append_net (trMemoGe32_append_net (trMemoGe32_append_pqSt _ _
+        (trMemoGe32_append_pqEv _ (trMemoGe32_append_rnd _ (trMemoGe32_append_rnd _ h2))) hr10)
+        (memoInv_dhPk hc hGe32 hr10)) (memoInv_sign hr5 hr11 (memoInv_encodeEC (memoInv_dhPk hc hGe32 hr10)))
+    exact trMemoGe32_append_net (trMemoGe32_append_net (trMemoGe32_append_pqSt _ _
+      (trMemoGe32_append_pqEv _ (trMemoGe32_append_rnd _ (trMemoGe32_append_rnd _ h3))) hr16)
+      (memoInv_kemPk hr16)) (memoInv_sign hr5 hr17 (memoInv_encodeKEM (memoInv_kemPk hr16)))
   rcases hnB with hnB0 | hnB1
   · have hr' : ∀ p ∈ [(0, 32), (5, 32), (10, 32), (11, 64), (16, 64), (17, 64),
         (22, 32), (23, 64), (28, 64), (29, 64)],
         MemoGe32 interp S g trN (randTerm p.1 p.2) := fun p hp =>
       hr p.1 p.2 (by rw [setupRandomsAtN_eq ks (withOpk := false) hNe hnA (by simp [hnB0])]; simpa using hp)
-    rw [setupTraceN_eq_explicit ks (withOpk := false) hNe hnA (by simp [hnB0])]
-    unfold setupTraceNExplicit
+    rw [setupTraceN_eq_explicit ks (withOpk := false) hNe hnA (by simp [hnB0])]; unfold setupTraceNExplicit
     have h4' := h4 (hr' (0, 32) (by decide)) (hr' (5, 32) (by decide)) (hr' (10, 32) (by decide))
       (hr' (11, 64) (by decide)) (hr' (16, 64) (by decide)) (hr' (17, 64) (by decide))
-    have hlen4 : (setupTr4 ks.alice ks.bob).length = 22 := setupTr4_length ks.alice ks.bob
-    have hspkA := trMemoGe32_appendGenSpk hc ks.alice (randTerm 0 32) h4'
-      (hr' (0, 32) (by decide))
-      (by rw [hlen4]; exact hr' (22, 32) (by decide))
-      (by rw [hlen4]; exact hr' (23, 64) (by decide))
+    have hlen4 := setupTr4_length ks.alice ks.bob
+    have hspkA := trMemoGe32_appendGenSpk hc ks.alice (randTerm 0 32) h4' (hr' (0, 32) (by decide))
+      (by rw [hlen4]; exact hr' (22, 32) (by decide)) (by rw [hlen4]; exact hr' (23, 64) (by decide))
     have hlenA : (appendGenSpk (setupTr4 ks.alice ks.bob) ks.alice (randTerm 0 32)).length = 28 := by
-      simp [appendGenSpk, DY.Trace.append_eq_1, DY.Trace.length_eq_2, hlen4]
-    exact trMemoGe32_appendGenPq ks.alice (randTerm 0 32) hspkA
-      (hr' (0, 32) (by decide))
-      (by rw [hlenA]; exact hr' (28, 64) (by decide))
-      (by rw [hlenA]; exact hr' (29, 64) (by decide))
+      rw [appendGenSpk_len, hlen4]
+    exact trMemoGe32_appendGenPq ks.alice (randTerm 0 32) hspkA (hr' (0, 32) (by decide))
+      (by rw [hlenA]; exact hr' (28, 64) (by decide)) (by rw [hlenA]; exact hr' (29, 64) (by decide))
   · have hr' : ∀ p ∈ [(0, 32), (5, 32), (10, 32), (11, 64), (16, 64), (17, 64),
         (22, 32), (26, 64), (27, 64), (32, 32), (33, 64), (38, 64), (39, 64)],
         MemoGe32 interp S g trN (randTerm p.1 p.2) := fun p hp =>
       hr p.1 p.2 (by rw [setupRandomsAtN_eq ks (withOpk := true) hNe hnA (by simp [hnB1])]; simpa using hp)
-    rw [setupTraceN_eq_explicit ks (withOpk := true) hNe hnA (by simp [hnB1])]
-    unfold setupTraceNExplicit
+    rw [setupTraceN_eq_explicit ks (withOpk := true) hNe hnA (by simp [hnB1])]; unfold setupTraceNExplicit
     have h4' := h4 (hr' (0, 32) (by decide)) (hr' (5, 32) (by decide)) (hr' (10, 32) (by decide))
       (hr' (11, 64) (by decide)) (hr' (16, 64) (by decide)) (hr' (17, 64) (by decide))
-    have h5' : TrMemoGe32 interp S g trN (setupTr5 ks.alice ks.bob) := by
-      unfold setupTr5
-      exact trMemoGe32_append_net
-        (trMemoGe32_append_pqSt _ _
-          (trMemoGe32_append_pqEv _
-            (trMemoGe32_append_rnd _ h4') (fun _ _ _ _ h => by cases h)) (hr' (22, 32) (by decide)))
-        (memoGe32_dhPk hc (hr' (22, 32) (by decide)))
-    have hlen5 : (setupTr5 ks.alice ks.bob).length = 26 := setupTr5_length ks.alice ks.bob
-    have hotB := trMemoGe32_appendGenPq ks.bob (randTerm 5 32) h5'
-      (hr' (5, 32) (by decide))
-      (by rw [hlen5]; exact hr' (26, 64) (by decide))
-      (by rw [hlen5]; exact hr' (27, 64) (by decide))
+    have h5' : TrMemoGe32 interp S g trN (setupTr5 ks.alice ks.bob) :=
+      trMemoGe32_append_net (trMemoGe32_append_pqSt _ _
+        (trMemoGe32_append_pqEv _ (trMemoGe32_append_rnd _ h4')) (hr' (22, 32) (by decide)))
+        (memoInv_dhPk hc hGe32 (hr' (22, 32) (by decide)))
+    have hlen5 := setupTr5_length ks.alice ks.bob
+    have hotB := trMemoGe32_appendGenPq ks.bob (randTerm 5 32) h5' (hr' (5, 32) (by decide))
+      (by rw [hlen5]; exact hr' (26, 64) (by decide)) (by rw [hlen5]; exact hr' (27, 64) (by decide))
     have hlenOt : (appendGenPq (setupTr5 ks.alice ks.bob) ks.bob (randTerm 5 32)).length = 32 := by
-      simp [appendGenPq, DY.Trace.append_eq_1, DY.Trace.length_eq_2, hlen5]
-    have hspkA := trMemoGe32_appendGenSpk hc ks.alice (randTerm 0 32) hotB
-      (hr' (0, 32) (by decide))
-      (by rw [hlenOt]; exact hr' (32, 32) (by decide))
-      (by rw [hlenOt]; exact hr' (33, 64) (by decide))
+      rw [appendGenPq_len, hlen5]
+    have hspkA := trMemoGe32_appendGenSpk hc ks.alice (randTerm 0 32) hotB (hr' (0, 32) (by decide))
+      (by rw [hlenOt]; exact hr' (32, 32) (by decide)) (by rw [hlenOt]; exact hr' (33, 64) (by decide))
     have hlenSpkA : (appendGenSpk (appendGenPq (setupTr5 ks.alice ks.bob) ks.bob (randTerm 5 32))
-        ks.alice (randTerm 0 32)).length = 38 := by
-      simp [appendGenSpk, DY.Trace.append_eq_1, DY.Trace.length_eq_2, hlenOt]
-    exact trMemoGe32_appendGenPq ks.alice (randTerm 0 32) hspkA
-      (hr' (0, 32) (by decide))
-      (by rw [hlenSpkA]; exact hr' (38, 64) (by decide))
-      (by rw [hlenSpkA]; exact hr' (39, 64) (by decide))
+        ks.alice (randTerm 0 32)).length = 38 := by rw [appendGenSpk_len, hlenOt]
+    exact trMemoGe32_appendGenPq ks.alice (randTerm 0 32) hspkA (hr' (0, 32) (by decide))
+      (by rw [hlenSpkA]; exact hr' (38, 64) (by decide)) (by rw [hlenSpkA]; exact hr' (39, 64) (by decide))
 
-/-! ### 1c. `Traceful` Step Lemmas for `TrMemoGe32` -/
-
-private theorem stepIn_next_eq_sl (c : ReachabilityConfig)
-    [inst : ReachabilityConfig.HasStep c DY.Libsignal.Composed.reachability]
-    (x : c.Input) (tr : ExecTrace) :
-    ((DY.Libsignal.Composed.reachability.step (stepIn c x)).2.run tr).2.val =
-      ((c.step x).2.run tr).2.val :=
-  congrArg (fun s => (s.2.run tr).2.val) (inst.pf_step x).symm
-
-private theorem stepIn_ok_eq_sl (c : ReachabilityConfig)
-    [inst : ReachabilityConfig.HasStep c DY.Libsignal.Composed.reachability]
-    (x : c.Input) (tr : ExecTrace) :
-    ((DY.Libsignal.Composed.reachability.step (stepIn c x)).2.run tr).1.isSome =
-      ((c.step x).2.run tr).1.isSome :=
-  congrArg (fun s => (s.2.run tr).1.isSome) (inst.pf_step x).symm
-
-private theorem run_bind_some_sl {α β : Type} {x : Traceful α} {f : α → Traceful β}
-    {tr : ExecTrace} {b : β} (h : ((x >>= f).run tr).1 = some b) :
-    ∃ a : α, (x.run tr).1 = some a ∧
-      ((f a).run (x.run tr).2.val).1 = some b ∧
-      ((x >>= f).run tr).2.val = ((f a).run (x.run tr).2.val).2.val := by
-  rw [DY.Traceful.run_bind] at h ⊢
-  cases hx : x.run tr with
-  | mk o tr1 =>
-    cases o with
-    | none => rw [hx] at h; cases h
-    | some a => rw [hx] at h; exact ⟨a, rfl, h, rfl⟩
-
-private theorem run_genRand_eq_sl (n : Nat) (tr : ExecTrace) :
-    ((DY.Random.genRand n : Traceful DY.Bytes).run tr).1 = some (randTerm tr.length n) ∧
-    ((DY.Random.genRand n : Traceful DY.Bytes).run tr).2.val = tr.append (RndE n) := by
-  simp [DY.Random.genRand_eq_1, DY.appendEntry_eq_1, DY.Traceful.run_bind, DY.Traceful.run_mk,
-    DY.Traceful.run_pure, randTerm, RndE]
-
-private theorem run_sendMessage_eq_sl (m : DY.Bytes) (tr : ExecTrace) :
-    ((DY.Network.sendMessage m).run tr).1 = some tr.length ∧
-    ((DY.Network.sendMessage m).run tr).2.val = tr.append (NetE m) := by
-  simp [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1, DY.Traceful.run_mk, NetE]
-
-private theorem run_logEvent_eq_sl {E : Type} [ExecTraceTypes.Has (DY.ProtocolEvent.ExecEntryT E)]
-    (ev : E) (tr : ExecTrace) :
-    ((DY.ProtocolEvent.logEvent ev).run tr).1 = some () ∧
-    ((DY.ProtocolEvent.logEvent ev).run tr).2.val =
-      tr.append (⟨ev⟩ : DY.ProtocolEvent.ExecEntryT E) := by
-  simp [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1, DY.Traceful.run_bind,
-    DY.Traceful.run_mk, DY.Traceful.run_pure]
-
-private theorem run_storeLocalState_eq_sl {S : Type}
-    [ExecTraceTypes.Has (DY.PersistentLocalState.State.ExecEntryT S)]
-    (p : Participant) (st : S) (tr : ExecTrace) :
-    ((DY.PersistentLocalState.storeLocalState p st).run tr).1 = some tr.length ∧
-    ((DY.PersistentLocalState.storeLocalState p st).run tr).2.val =
-      tr.append (⟨⟨p, st⟩⟩ : DY.PersistentGlobalState.State.ExecEntryT
-        (DY.PersistentLocalState.LocalState S)) := by
-  simp [DY.PersistentLocalState.storeLocalState_eq_1, DY.PersistentGlobalState.storeGlobalState_eq_1,
-    DY.appendEntry_eq_1, DY.Traceful.run_mk]
-
-private theorem run_receiveMessage_some_sl {idx : Nat} {tr : ExecTrace} {m : DY.Bytes}
-    (h : ((DY.Network.receiveMessage idx).run tr).1 = some m) :
-    tr.getMessageSentAt idx = some m ∧ ((DY.Network.receiveMessage idx).run tr).2.val = tr := by
-  rw [DY.Network.receiveMessage_eq_1, DY.Traceful.run_bind] at h ⊢
-  have hge : (DY.getEntry idx : Traceful DY.Network.ExecEntryT).run tr =
-      ((tr.at? idx : Option DY.Network.ExecEntryT), ⟨tr, DY.Trace.le_refl tr⟩) := by
-    rw [DY.getEntry_eq_1, DY.Traceful.run_mk]
-  rw [hge] at h ⊢
-  cases hat : (tr.at? idx : Option DY.Network.ExecEntryT) with
-  | none => rw [hat] at h; cases h
-  | some e =>
-    rw [hat] at h; dsimp only at h
-    rw [DY.Traceful.run_pure] at h; injection h with hm; subst hm
-    exact ⟨by rw [DY.Trace.getMessageSentAt_eq_1, hat], by simp [DY.Traceful.run_pure]⟩
-
-private theorem run_getLocalState_some_sl {S : Type}
-    [ExecTraceTypes.Has (DY.PersistentLocalState.State.ExecEntryT S)]
-    {p : Participant} {idx : Nat} {tr : ExecTrace} {st : S}
-    (h : ((DY.PersistentLocalState.getLocalState p idx : Traceful S).run tr).1 = some st) :
-    tr.getLocalStateAt S idx = some ⟨p, st⟩ ∧
-    ((DY.PersistentLocalState.getLocalState p idx : Traceful S).run tr).2.val = tr := by
-  rw [DY.PersistentLocalState.getLocalState_eq_1, DY.Traceful.run_bind] at h ⊢
-  have hgs : (DY.PersistentGlobalState.getGlobalState idx :
-      Traceful (DY.PersistentLocalState.LocalState S)).run tr =
-      ((tr.at? idx : Option (DY.PersistentGlobalState.State.ExecEntryT
-        (DY.PersistentLocalState.LocalState S))).map (·.st),
-       ⟨tr, DY.Trace.le_refl tr⟩) := by
-    rw [DY.PersistentGlobalState.getGlobalState_eq_1, DY.Traceful.run_bind,
-      DY.getEntry_eq_1, DY.Traceful.run_mk]
-    cases (tr.at? idx : Option (DY.PersistentGlobalState.State.ExecEntryT
-      (DY.PersistentLocalState.LocalState S))) <;> simp [DY.Traceful.run_pure]
-  rw [hgs] at h ⊢
-  cases hat : (tr.at? idx : Option (DY.PersistentGlobalState.State.ExecEntryT
-      (DY.PersistentLocalState.LocalState S))) with
-  | none => rw [hat] at h; cases h
-  | some e =>
-    rw [hat] at h; dsimp only at h
-    by_cases hp : e.st.participant = p
-    · simp only [Option.map_some, hp, _root_.guard, ↓reduceIte, DY.Traceful.run_bind,
-        DY.Traceful.run_pure, Option.some.injEq] at h ⊢
-      subst h
-      exact ⟨by unfold DY.ExecTrace.getLocalStateAt; rw [hat, Option.map_some]; cases e with | mk st_e => cases st_e with | mk p_e s_e => dsimp only at hp ⊢; subst hp; rfl, trivial⟩
-    · simp only [Option.map_some, hp, _root_.guard, ↓reduceIte, DY.Traceful.run_bind,
-        DY.Traceful.run_failure] at h
-      cases h
-
-private theorem run_getLocalState_tr_eq_sl {S : Type}
-    [ExecTraceTypes.Has (DY.PersistentLocalState.State.ExecEntryT S)]
-    (p : Participant) (idx : Nat) (tr : ExecTrace) :
-    ((DY.PersistentLocalState.getLocalState p idx : Traceful S).run tr).2.val = tr := by
-  rw [DY.PersistentLocalState.getLocalState_eq_1, DY.Traceful.run_bind]
-  have hgs : (DY.PersistentGlobalState.getGlobalState idx :
-      Traceful (DY.PersistentLocalState.LocalState S)).run tr =
-      ((tr.at? idx : Option (DY.PersistentGlobalState.State.ExecEntryT
-        (DY.PersistentLocalState.LocalState S))).map (·.st),
-       ⟨tr, DY.Trace.le_refl tr⟩) := by
-    rw [DY.PersistentGlobalState.getGlobalState_eq_1, DY.Traceful.run_bind,
-      DY.getEntry_eq_1, DY.Traceful.run_mk]
-    cases (tr.at? idx : Option (DY.PersistentGlobalState.State.ExecEntryT
-      (DY.PersistentLocalState.LocalState S))) <;> simp [DY.Traceful.run_pure]
-  rw [hgs]
-  cases (tr.at? idx : Option (DY.PersistentGlobalState.State.ExecEntryT
-      (DY.PersistentLocalState.LocalState S))) with
-  | none => rfl
-  | some e =>
-    dsimp only
-    by_cases hp : e.st.participant = p <;>
-      simp [hp, _root_.guard, DY.Traceful.run_bind, DY.Traceful.run_pure, DY.Traceful.run_failure]
-
-private theorem run_lookupIdentity_some_sl {p : Participant} {idx : Nat} {tr : ExecTrace}
-    {ikPk vkPk : DY.Bytes}
-    (h : ((DY.Libsignal.PQXDH.lookupIdentity p idx).run tr).1 = some (ikPk, vkPk)) :
-    (∃ hon, tr.getEventAt PQXDHEvent idx = some (.IdentityRegistered p ikPk vkPk hon)) ∧
-    ((DY.Libsignal.PQXDH.lookupIdentity p idx).run tr).2.val = tr := by
-  unfold DY.Libsignal.PQXDH.lookupIdentity at h ⊢
-  rw [DY.Traceful.run_bind, DY.getEntry_eq_1, DY.Traceful.run_mk] at h ⊢
-  cases hat : (tr.at? idx : Option (DY.ProtocolEvent.ExecEntryT PQXDHEvent)) with
-  | none => rw [hat] at h; cases h
-  | some e =>
-    rw [hat] at h; dsimp only at h ⊢
-    cases hev : e.ev with
-    | IdentityRegistered p' ik' vk' hon =>
-      rw [hev] at h; dsimp only at h ⊢
-      by_cases hp : p' = p
-      · simp only [hp, _root_.guard, ↓reduceIte, DY.Traceful.run_bind, DY.Traceful.run_pure,
-          Option.some.injEq, Prod.mk.injEq] at h ⊢
-        rcases h with ⟨rfl, rfl⟩
-        exact ⟨⟨hon, by rw [DY.Trace.getEventAt_eq_1, hat]; dsimp only; rw [hev, hp]⟩, trivial⟩
-      · simp only [hp, _root_.guard, ↓reduceIte, DY.Traceful.run_bind, DY.Traceful.run_failure] at h
-        cases h
-    | _ => rw [hev] at h; simp only [DY.Traceful.run_failure] at h; cases h
-
-private theorem run_getKey_some_sl {p : Participant} {idx : Nat} {k : DY.Libsignal.PQXDH.KeyKind}
-    {tr : ExecTrace} {sk : DY.Bytes}
-    (h : ((DY.Libsignal.PQXDH.getKey p idx k).run tr).1 = some sk) :
-    tr.getLocalStateAt PQXDHState idx = some ⟨p, { kind := k, sk := sk }⟩ ∧
-    ((DY.Libsignal.PQXDH.getKey p idx k).run tr).2.val = tr := by
-  unfold DY.Libsignal.PQXDH.getKey at h ⊢
-  obtain ⟨st, h1, h2, htr⟩ := run_bind_some_sl h
-  have hls := run_getLocalState_some_sl (S := PQXDHState) h1
-  rw [hls.2] at h2 htr
-  by_cases hk : st.kind = k
-  · simp only [hk, _root_.guard, ↓reduceIte, DY.Traceful.run_bind, DY.Traceful.run_pure,
-      Option.some.injEq] at h2 htr
-    subst h2
-    exact ⟨by cases st; dsimp only at hk ⊢; subst hk; exact hls.1,
-      by rw [DY.Traceful.run_bind]; simp only [h1, hls.2, hk, _root_.guard, ↓reduceIte,
-        DY.Traceful.run_bind, DY.Traceful.run_pure]⟩
-  · simp only [hk, _root_.guard, ↓reduceIte, DY.Traceful.run_bind, DY.Traceful.run_failure] at h2
-    cases h2
-
-private theorem run_getKey_tr_eq_sl (p : Participant) (idx : Nat) (k : DY.Libsignal.PQXDH.KeyKind)
-    (tr : ExecTrace) :
-    ((DY.Libsignal.PQXDH.getKey p idx k).run tr).2.val = tr := by
-  unfold DY.Libsignal.PQXDH.getKey
-  rw [DY.Traceful.run_bind]
-  have hls := run_getLocalState_tr_eq_sl (S := PQXDHState) p idx tr
-  cases h1 : (DY.PersistentLocalState.getLocalState p idx : Traceful PQXDHState).run tr with
-  | mk o tr1 =>
-    rw [h1] at hls; dsimp only at hls
-    cases o with
-    | none => exact hls
-    | some st =>
-      dsimp only; rw [hls]
-      by_cases hk : st.kind = k <;>
-        simp [hk, _root_.guard, DY.Traceful.run_bind, DY.Traceful.run_pure, DY.Traceful.run_failure]
-
-private theorem run_guard_some_sl {P : Prop} [Decidable P] {tr : ExecTrace} {u : Unit}
-    (h : ((_root_.guard P : Traceful Unit).run tr).1 = some u) :
-    P ∧ ((_root_.guard P : Traceful Unit).run tr).2.val = tr := by
-  by_cases hp : P
-  · exact ⟨hp, by simp [hp, _root_.guard, DY.Traceful.run_pure]⟩
-  · simp only [hp, _root_.guard, ↓reduceIte, DY.Traceful.run_failure] at h; cases h
-
-private theorem run_guardTrace_some_sl {p : ExecTrace → Bool} {tr : ExecTrace} {u : Unit}
-    (h : ((DY.Libsignal.TripleRatchet.guardTrace p).run tr).1 = some u) :
-    p tr = true ∧ ((DY.Libsignal.TripleRatchet.guardTrace p).run tr).2.val = tr := by
-  unfold DY.Libsignal.TripleRatchet.guardTrace at h ⊢
-  rw [DY.Traceful.run_mk] at h ⊢
-  by_cases hp : p tr = true
-  · exact ⟨hp, by split_ifs; rfl⟩
-  · simp only [hp, Bool.false_eq_true, ↓reduceIte] at h; cases h
+/-! ### 1b. Step Preservation for `TrMemoGe32` -/
 
 private theorem trMemoGe32_invisible {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
     {g : Ghost} {trN : ExecTrace} :
     ∀ {ss : List Step} {tr_k : ExecTrace},
-      (∀ x ∈ ss, x.cls = .invisible) →
-      StepsWF ss tr_k →
-      runSteps ss tr_k ≤ trN →
-      TrMemoGe32 interp S g trN tr_k →
-      TrMemoGe32 interp S g trN (runSteps ss tr_k)
+      (∀ x ∈ ss, x.cls = .invisible) → StepsWF ss tr_k → runSteps ss tr_k ≤ trN →
+      TrMemoGe32 interp S g trN tr_k → TrMemoGe32 interp S g trN (runSteps ss tr_k)
   | [], _, _, _, _, h => h
   | s :: ss, tr_k, hinv, hwf, hle, h => by
     have hs_inv := hinv s (List.mem_cons_self ..)
@@ -1395,361 +438,209 @@ private theorem trMemoGe32_invisible {interp : ExternInterpretation} {S : Opaque
         DY.Trace.le_trans _ _ _ (step_le_next _ _) (DY.Trace.le_trans _ _ _ (runSteps_le ss _) hle)
       have hnext : (Step.network m).next tr_k = tr_k.append (NetE m) := by
         unfold Step.next; dsimp only [Step.toInput]
-        rw [stepIn_next_eq_sl]
-        exact (run_sendMessage_eq_sl m tr_k).2
-      rw [runSteps, hnext] at hle ⊢
-      rw [hnext] at hwf
+        rw [stepIn_next_eq]; exact (run_sendMessage_eq m tr_k).2
+      rw [runSteps, hnext] at hle ⊢; rw [hnext] at hwf
       exact trMemoGe32_invisible (fun x hx => hinv x (List.mem_cons_of_mem _ hx)) hwf.2.2 hle
-        (trMemoGe32_append_net h (memoGe32_attackerKnows hle_k h.1 hwf.1))
+        (trMemoGe32_append_net h (memoInv_attackerKnows hle_k h.1 hwf.1))
     | _ => simp [Step.cls] at hs_inv
 
-private theorem run_bind_tr_eq_sl {α β : Type} {x : Traceful α} {f : α → Traceful β}
-    {tr tr1 : ExecTrace} {a : α} (h1 : (x.run tr).1 = some a) (h2 : (x.run tr).2.val = tr1) :
-    ((x >>= f).run tr).2.val = ((f a).run tr1).2.val := by
-  rw [DY.Traceful.run_bind]; cases hx : x.run tr with
-  | mk o t => rcases t with ⟨tv, _⟩; rw [hx] at h1 h2; dsimp only at h1 h2; subst h1; subst h2; rfl
-
-local macro "sl_step" h:ident htr:ident lem:term:max : tactic =>
-  `(tactic| (obtain ⟨_, h1_, $h:ident, htr_⟩ := run_bind_some_sl $h:ident
-             rw [($lem h1_).2] at $h:ident htr_
-             have $htr:ident := ($htr:ident).trans htr_))
-
-local macro "sl_step_eq" h:ident htr:ident eqterm:term:max : tactic =>
-  `(tactic| (obtain ⟨_, _, $h:ident, htr_⟩ := run_bind_some_sl $h:ident
-             rw [($eqterm).2] at $h:ident htr_
-             have $htr:ident := ($htr:ident).trans htr_))
-
-private theorem aliceStart_run_shape_sl {a b : Participant} {idStateIdx regIdxB : Nat} {hb : BundleHandles}
-    {tr_k : ExecTrace} (hok : (Step.aliceStart a b idStateIdx regIdxB hb).ok tr_k = true) :
-    ∃ (ikASk ikB vkB spk spkSig pqpk pqSig : DY.Bytes) (opk : Option DY.Bytes) (honB : Bool)
-      (ev1 : PQXDHEvent) (ev2 : TREvent) (ev3 : ComposedEvent),
-      (∀ q ikPk vk hon, ev1 ≠ .IdentityRegistered q ikPk vk hon) ∧
-      (∀ s pk n seed rIdx srcIdx, ev2 ≠ .SkippedKeyStored s pk n seed rIdx srcIdx) ∧
-      tr_k.getLocalStateAt PQXDHState idStateIdx = some ⟨a, { kind := .identity, sk := ikASk }⟩ ∧
-      tr_k.getEventAt PQXDHEvent regIdxB = some (.IdentityRegistered b ikB vkB honB) ∧
-      tr_k.getMessageSentAt hb.spk = some spk ∧
-      tr_k.getMessageSentAt hb.spkSig = some spkSig ∧
-      tr_k.getMessageSentAt hb.pqpk = some pqpk ∧
-      tr_k.getMessageSentAt hb.pqpkSig = some pqSig ∧
-      (∀ p, opk = some p → ∃ oi, hb.opk = some oi ∧ tr_k.getMessageSentAt oi = some p) ∧
-      let (ct, keys) := DY.Libsignal.PQXDH.aliceAgreement ikASk (randTerm tr_k.length 32) ikB spk pqpk opk (randTerm (tr_k.length + 1) 32)
-      let stA := initAliceState b (serializedIk (DY.DiffieHellman.dhPk ikASk)) (serializedIk ikB)
-        (randTerm (tr_k.length + 2) 32) spk keys.rk keys.ck keys.pqr
-      (Step.aliceStart a b idStateIdx regIdxB hb).next tr_k =
-        (((((((((tr_k.append (RndE 32)).append (RndE 32)).append (RndE 32)).append
-          (NetE (DY.DiffieHellman.dhPk (randTerm tr_k.length 32)))).append (NetE ct)).append (EvE ev1)).append
-          (⟨ev2⟩ : DY.ProtocolEvent.ExecEntryT TREvent)).append (⟨ev3⟩ : DY.ProtocolEvent.ExecEntryT ComposedEvent)).append
-          (⟨⟨a, stA⟩⟩ : DY.PersistentGlobalState.State.ExecEntryT (DY.PersistentLocalState.LocalState TRState))) := by
-  have hok' : ((aliceStart a b idStateIdx regIdxB hb).run tr_k).1.isSome = true := by
-    unfold Step.ok Step.toInput at hok
-    rwa [stepIn_ok_eq_sl DY.Libsignal.Composed.aliceStart.reachability (a, b, idStateIdx, regIdxB, hb) tr_k] at hok
-  obtain ⟨_, hrun⟩ := Option.isSome_iff_exists.mp hok'
-  have hnext : (Step.aliceStart a b idStateIdx regIdxB hb).next tr_k = ((aliceStart a b idStateIdx regIdxB hb).run tr_k).2.val :=
-    stepIn_next_eq_sl DY.Libsignal.Composed.aliceStart.reachability (a, b, idStateIdx, regIdxB, hb) tr_k
-  rw [hnext]; unfold aliceStart at hrun ⊢
-  obtain ⟨o, h1, h2, htr1⟩ := run_bind_some_sl hrun
-  unfold aliceHandshake at h1
-  obtain ⟨ikASk, ha1, ha2, hta⟩ := run_bind_some_sl h1
-  have hikA := run_getKey_some_sl ha1; rw [hikA.2] at ha2 hta
-  obtain ⟨⟨ikB, vkB⟩, ha3, ha2, hta2⟩ := run_bind_some_sl ha2
-  have hikB := run_lookupIdentity_some_sl ha3; rw [hikB.2] at ha2 hta2; have hta := hta.trans hta2
-  obtain ⟨spk, ha5, ha2, hta3⟩ := run_bind_some_sl ha2
-  have hspk := run_receiveMessage_some_sl ha5; rw [hspk.2] at ha2 hta3; have hta := hta.trans hta3
-  obtain ⟨spkSig, ha7, ha2, hta4⟩ := run_bind_some_sl ha2
-  have hssig := run_receiveMessage_some_sl ha7; rw [hssig.2] at ha2 hta4; have hta := hta.trans hta4
-  obtain ⟨pqpk, ha9, ha2, hta5⟩ := run_bind_some_sl ha2
-  have hpq := run_receiveMessage_some_sl ha9; rw [hpq.2] at ha2 hta5; have hta := hta.trans hta5
-  obtain ⟨pqSig, ha11, ha2, hta6⟩ := run_bind_some_sl ha2
-  have hpqsig := run_receiveMessage_some_sl ha11; rw [hpqsig.2] at ha2 hta6; have hta := hta.trans hta6
-  sl_step ha2 hta run_guard_some_sl
-  sl_step ha2 hta run_guard_some_sl
-  have ⟨opk, hopk, ha14, hta7⟩ : ∃ opk : Option DY.Bytes,
-      (∀ p, opk = some p → ∃ oi, hb.opk = some oi ∧ tr_k.getMessageSentAt oi = some p) ∧
-      ((do let ek ← DY.Random.genRand 32; guard (!DY.X25519.x25519LowOrder spk)
-           guard (opk.all fun o => !DY.X25519.x25519LowOrder o); let entropy ← DY.Random.genRand 32
-           let (ct, keys) := DY.Libsignal.PQXDH.aliceAgreement ikASk ek ikB spk pqpk opk entropy
-           pure ({ ikA := DY.DiffieHellman.dhPk ikASk, ikB, spk, pqpk, opk, ek := DY.DiffieHellman.dhPk ek, ct, keys } :
-             DY.Libsignal.PQXDH.AliceHandshakeOut)).run tr_k).1 = some o ∧
-      ((aliceHandshake a b idStateIdx regIdxB hb).run tr_k).2.val =
-      ((do let ek ← DY.Random.genRand 32; guard (!DY.X25519.x25519LowOrder spk)
-           guard (opk.all fun o => !DY.X25519.x25519LowOrder o); let entropy ← DY.Random.genRand 32
-           let (ct, keys) := DY.Libsignal.PQXDH.aliceAgreement ikASk ek ikB spk pqpk opk entropy
-           pure ({ ikA := DY.DiffieHellman.dhPk ikASk, ikB, spk, pqpk, opk, ek := DY.DiffieHellman.dhPk ek, ct, keys } :
-             DY.Libsignal.PQXDH.AliceHandshakeOut)).run tr_k).2.val := by
-    unfold aliceHandshake
-    cases hopk_hb : hb.opk with
-    | none => rw [hopk_hb] at ha2 hta; exact ⟨none, (fun _ h => by cases h), ha2, hta⟩
-    | some oi =>
-      rw [hopk_hb] at ha2 hta; obtain ⟨m, hm1, hm2, htm⟩ := run_bind_some_sl ha2
-      have hrm := run_receiveMessage_some_sl hm1; rw [hrm.2] at hm2 htm
-      exact ⟨some m, (fun p hp => by injection hp with h'; subst h'; exact ⟨oi, rfl, hrm.1⟩), hm2, hta.trans htm⟩
-  obtain ⟨ek, ha15, ha16, hta8⟩ := run_bind_some_sl ha14
-  have hek := run_genRand_eq_sl 32 tr_k
-  rw [hek.1] at ha15; injection ha15 with hek_eq; subst hek_eq; rw [hek.2] at ha16 hta8; have hta := hta7.trans hta8
-  sl_step ha16 hta run_guard_some_sl
-  sl_step ha16 hta run_guard_some_sl
-  obtain ⟨entropy, ha21, ha22, hta11⟩ := run_bind_some_sl ha16
-  have hent := run_genRand_eq_sl 32 (tr_k.append (RndE 32))
-  rw [hent.1] at ha21; injection ha21 with hent_eq; subst hent_eq; rw [hent.2] at ha22 hta11
-  simp only [DY.Traceful.run_pure, Option.some.injEq] at ha22 hta11; subst ha22
-  have htr_ah : ((aliceHandshake a b idStateIdx regIdxB hb).run tr_k).2.val = (tr_k.append (RndE 32)).append (RndE 32) := hta.trans hta11
-  rw [htr_ah] at h2 htr1
-  set tr2 := (tr_k.append (RndE 32)).append (RndE 32)
-  obtain ⟨dhs, h3, h2, htr2⟩ := run_bind_some_sl h2
-  have hdhs := run_genRand_eq_sl 32 tr2
-  rw [hdhs.1] at h3; injection h3 with hdhs_eq; subst hdhs_eq; rw [hdhs.2] at h2 htr2; have htr1 := htr1.trans htr2
-  sl_step_eq h2 htr1 (run_sendMessage_eq_sl _ _)
-  sl_step_eq h2 htr1 (run_sendMessage_eq_sl _ _)
-  obtain ⟨_, _, h2, htr5⟩ := run_bind_some_sl h2
-  have htl : ∀ tr' : ExecTrace, ((DY.Libsignal.TripleRatchet.traceLength).run tr').2.val = tr' :=
-    fun tr' => by simp [DY.Libsignal.TripleRatchet.traceLength, DY.Traceful.run_mk]
-  rw [htl] at h2 htr5; have htr1 := htr1.trans htr5
-  sl_step_eq h2 htr1 (run_logEvent_eq_sl _ _)
-  sl_step_eq h2 htr1 (run_logEvent_eq_sl _ _)
-  sl_step_eq h2 htr1 (run_logEvent_eq_sl _ _)
-  rw [(run_storeLocalState_eq_sl (S := TRState) _ _ _).2] at htr1
-  have hlen1 : (tr_k.append (RndE 32)).length = tr_k.length + 1 := by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
-  have hlen2 : tr2.length = tr_k.length + 2 := by simp [tr2, DY.Trace.append_eq_1, DY.Trace.length_eq_2]
-  rw [hlen1, hlen2] at htr1
-  obtain ⟨honB, hregB⟩ := hikB.1
-  exact ⟨ikASk, ikB, vkB, spk, spkSig, pqpk, pqSig, opk, honB, _, _, _,
-    (fun _ _ _ _ h => by cases h), (fun _ _ _ _ _ _ h => by cases h),
-    hikA.1, hregB, hspk.1, hssig.1, hpq.1, hpqsig.1, hopk, htr1⟩
-
 private theorem trMemoGe32_aliceStart {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
-    {g : Ghost} {trN tr_k : ExecTrace} (hc : ExternContractsHoldKeygen interp) (hreal : RealPrimsMatchKg interp)
-    {a b : Participant} {idStateIdx regIdxB : Nat} {hb : BundleHandles}
-    (hinv : TrMemoGe32 interp S g trN tr_k)
+    {g : Ghost} {trN tr_k : ExecTrace} (hc : ExternContractsHoldKeygen interp)
+    (hreal : RealPrimsMatchKg interp) {a b : Participant} {idStateIdx regIdxB : Nat}
+    {hb : BundleHandles} (hinv : TrMemoGe32 interp S g trN tr_k)
     (hok : (Step.aliceStart a b idStateIdx regIdxB hb).ok tr_k = true)
     (hpq_len : ∀ pqpk, tr_k.getMessageSentAt hb.pqpk = some pqpk → (gamma interp S g pqpk).length = 1568)
-    (hr0 : 32 ≤ (g.σ tr_k.length 32).length) (hr1 : 32 ≤ (g.σ (tr_k.length + 1) 32).length) (hr2 : 32 ≤ (g.σ (tr_k.length + 2) 32).length) :
+    (hr0 : 32 ≤ (g.σ tr_k.length 32).length) (hr1 : 32 ≤ (g.σ (tr_k.length + 1) 32).length)
+    (hr2 : 32 ≤ (g.σ (tr_k.length + 2) 32).length) :
     TrMemoGe32 interp S g trN ((Step.aliceStart a b idStateIdx regIdxB hb).next tr_k) := by
-  obtain ⟨ikASk, ikB, vkB, spk, _, pqpk, _, opk, honB, _, _, _, hev1, hev2, hikA, hregB, hspk, _, hpq, _, hopk, htr⟩ :=
-    aliceStart_run_shape_sl hok
-  rw [htr]
-  have hm_ek : MemoGe32 interp S g trN (randTerm tr_k.length 32) := memoGe32_rand fun _ => hr0
-  have hm_ent : MemoGe32 interp S g trN (randTerm (tr_k.length + 1) 32) := memoGe32_rand fun _ => hr1
-  have hm_dhs : MemoGe32 interp S g trN (randTerm (tr_k.length + 2) 32) := memoGe32_rand fun _ => hr2
+  obtain ⟨ikASk, ikB, vkB, spk, _, pqpk, _, opk, honB, _, _, _, hev1, hev2, hikA, hregB, hspk, _,
+    hpq, _, _, _, hopk, htr⟩ := aliceStart_run_shape hok
+  dsimp only [aliceAgreement] at htr; rw [htr]
+  have hm_ek : MemoGe32 interp S g trN (randTerm tr_k.length 32) := memoInv_rand fun _ => hr0
+  have hm_ent : MemoGe32 interp S g trN (randTerm (tr_k.length + 1) 32) := memoInv_rand fun _ => hr1
+  have hm_dhs : MemoGe32 interp S g trN (randTerm (tr_k.length + 2) 32) := memoInv_rand fun _ => hr2
   have hm_ikASk := hinv.2.2.1 idStateIdx _ hikA
   have hm_ikB := hinv.2.2.2.2 regIdxB b ikB vkB honB hregB
   have hm_spk := trMemoGe32_getMessageSentAt hinv hspk
   have hm_pqpk := trMemoGe32_getMessageSentAt hinv hpq
-  have hm_kem := memoGe32_kemEncap hreal (hpq_len pqpk hpq) hm_pqpk hm_ent
-  have hm_keys := memoGe32_pqxdhKdf (memoGe32_pqxdhIkm (dh4 := Option.map (agree · (randTerm tr_k.length 32)) opk)
-    (memoGe32_agree hc hm_spk hm_ikASk) (memoGe32_agree hc hm_ikB hm_ek) (memoGe32_agree hc hm_spk hm_ek)
+  have hm_kem := memoInv_kemEncap hreal hGe1568 hGe32 (hpq_len pqpk hpq) hm_pqpk hm_ent
+  have hm_keys := memoInv_pqxdhKdf hGe32 (memoInv_pqxdhIkm
+    (dh4 := Option.map (agree · (randTerm tr_k.length 32)) opk)
+    (memoInv_agree hc hGe32 hm_spk hm_ikASk) (memoInv_agree hc hGe32 hm_ikB hm_ek)
+    (memoInv_agree hc hGe32 hm_spk hm_ek)
     (fun d hd => by
       cases opk with
       | none => cases hd
-      | some p => injection hd with hd; subst hd; obtain ⟨oi, _, hoi⟩ := hopk p rfl; exact memoGe32_agree hc (trMemoGe32_getMessageSentAt hinv hoi) hm_ek)
+      | some p =>
+        injection hd with hd; subst hd; obtain ⟨oi, _, hoi⟩ := hopk p rfl
+        exact memoInv_agree hc hGe32 (trMemoGe32_getMessageSentAt hinv hoi) hm_ek)
     hm_kem.2)
-  have hm_cc := memoGe32_createChain hc hm_keys.1 hm_spk hm_dhs
+  have hm_cc := memoInv_createChain hc hGe32 hm_keys.1 hm_spk hm_dhs
   refine trMemoGe32_append_trSt a _ (trMemoGe32_append_cEv _ (trMemoGe32_append_trEv_nonSkipped _ hev2
     (trMemoGe32_append_pqEv _ (trMemoGe32_append_net (trMemoGe32_append_net
       (trMemoGe32_append_rnd _ (trMemoGe32_append_rnd _ (trMemoGe32_append_rnd _ hinv)))
-      (memoGe32_dhPk hc hm_ek)) hm_kem.1) (fun _ _ _ _ h => absurd h (hev1 _ _ _ _))))) ?_
+      (memoInv_dhPk hc hGe32 hm_ek)) hm_kem.1) (fun _ _ _ _ h => absurd h (hev1 _ _ _ _))))) ?_
   intro f hf
-  simp only [trStateFields, initAliceState, List.mem_append, List.mem_cons, List.not_mem_nil, or_false, List.flatMap_cons, List.flatMap_nil, List.append_nil] at hf
+  simp only [trStateFields, initAliceState, List.mem_append, List.mem_cons, List.not_mem_nil,
+    or_false, List.flatMap_cons, List.flatMap_nil, List.append_nil] at hf
   rcases hf with (rfl | rfl | rfl | rfl | rfl | rfl | rfl) | (rfl | rfl)
-  · exact memoGe32_serializedIk (memoGe32_dhPk hc hm_ikASk)
-  · exact memoGe32_serializedIk hm_ikB
+  · exact memoInv_serializedIk (memoInv_dhPk hc hGe32 hm_ikASk)
+  · exact memoInv_serializedIk hm_ikB
   · exact hm_cc.1
   · exact hm_dhs
   · exact hm_cc.2
-  · exact memoGe32_concat (memoGe32_dhPk hc hm_dhs) hm_keys.1
-  · exact memoGe32_spqrInit hm_keys.2.2 (memoGe32_lit interp S g trN _)
+  · exact memoInv_concat (memoInv_dhPk hc hGe32 hm_dhs) hm_keys.1
+  · exact memoInv_spqrInit hm_keys.2.2 (memoInv_literalToBytes _)
   · exact hm_spk
   · exact hm_keys.2.1
-
-private theorem exposures_kind_leak_sl {tr tr' : ExecTrace} {u : VisEntry}
-    (hu : u ∈ exposures tr tr') : u.kind = .leak := by
-  unfold exposures at hu
-  rcases List.mem_append.mp hu with h1 | h2
-  · obtain ⟨j, _, hj⟩ := List.mem_filterMap.mp h1
-    unfold DY.Libsignal.Composed.Refinement.pqExposureAt at hj
-    cases hget : tr'.getEventAt PQXDHEvent j with
-    | none => rw [hget] at hj; cases hj
-    | some ev => rw [hget] at hj; cases ev <;> simp only [Option.some.injEq, reduceCtorEq] at hj; all_goals (subst hj; rfl)
-  · obtain ⟨j, _, hj⟩ := List.mem_filterMap.mp h2
-    unfold DY.Libsignal.Composed.Refinement.trExposureAt at hj
-    cases hget : tr'.getEventAt TREvent j with
-    | none => rw [hget] at hj; cases hj
-    | some ev => rw [hget] at hj; cases ev <;> simp only [Option.some.injEq, reduceCtorEq] at hj; all_goals (subst hj; rfl)
 
 private theorem trMemoGe32_logSend_pq {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
     {g : Ghost} {trN tr_k : ExecTrace} (ev : PQXDHEvent) (val : DY.Bytes)
     (hnid : ∀ q ikPk vk hon, ev ≠ .IdentityRegistered q ikPk vk hon)
     (hinv : TrMemoGe32 interp S g trN tr_k) (hval : MemoGe32 interp S g trN val) :
     TrMemoGe32 interp S g trN ((do DY.ProtocolEvent.logEvent ev; DY.Network.sendMessage val).run tr_k).2.val := by
-  have ⟨h1, h2⟩ := run_logEvent_eq_sl ev tr_k
-  rw [run_bind_tr_eq_sl h1 h2, (run_sendMessage_eq_sl val _).2]
+  have ⟨h1, h2⟩ := run_logEvent_eq ev tr_k
+  rw [run_bind_tr_eq h1 h2, (run_sendMessage_eq val _).2]
   exact trMemoGe32_append_net (trMemoGe32_append_pqEv _ hinv (fun q ikPk vk hon h => absurd h (hnid q ikPk vk hon))) hval
-
-private theorem trMemoGe32_logSend_tr {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
-    {g : Ghost} {trN tr_k : ExecTrace} (ev : TREvent) (val : DY.Bytes)
-    (hns : ∀ s pk n seed rIdx srcIdx, ev ≠ .SkippedKeyStored s pk n seed rIdx srcIdx)
-    (hinv : TrMemoGe32 interp S g trN tr_k) (hval : MemoGe32 interp S g trN val) :
-    TrMemoGe32 interp S g trN ((do DY.ProtocolEvent.logEvent ev; DY.Network.sendMessage val).run tr_k).2.val := by
-  have ⟨h1, h2⟩ := run_logEvent_eq_sl ev tr_k
-  rw [run_bind_tr_eq_sl h1 h2, (run_sendMessage_eq_sl val _).2]
-  exact trMemoGe32_append_net (trMemoGe32_append_trEv_nonSkipped ev hns hinv) hval
 
 private theorem trMemoGe32_compromise_core {interp : ExternInterpretation}
     {S : OpaqueSymbolSemantics} {g : Ghost} {trN tr_k : ExecTrace}
     (p : Participant) (idx : Nat) (k : DY.Libsignal.PQXDH.KeyKind) (mkEv : DY.Bytes → PQXDHEvent)
-    (hnid : ∀ sk q ikPk vk hon, mkEv sk ≠ .IdentityRegistered q ikPk vk hon) (hinv : TrMemoGe32 interp S g trN tr_k) :
-    TrMemoGe32 interp S g trN ((do let sk ← DY.Libsignal.PQXDH.getKey p idx k; DY.ProtocolEvent.logEvent (mkEv sk); DY.Network.sendMessage sk).run tr_k).2.val := by
+    (hnid : ∀ sk q ikPk vk hon, mkEv sk ≠ .IdentityRegistered q ikPk vk hon)
+    (hinv : TrMemoGe32 interp S g trN tr_k) :
+    TrMemoGe32 interp S g trN
+      ((do let sk ← DY.Libsignal.PQXDH.getKey p idx k; DY.ProtocolEvent.logEvent (mkEv sk);
+           DY.Network.sendMessage sk).run tr_k).2.val := by
   rw [DY.Traceful.run_bind]
+  have hgk := getKey_run_cases p idx k tr_k
   cases h1 : (DY.Libsignal.PQXDH.getKey p idx k).run tr_k with
   | mk o tr1 =>
-    have ht1 : tr1.val = tr_k := by have := run_getKey_tr_eq_sl p idx k tr_k; rw [h1] at this; exact this
+    rw [h1] at hgk; dsimp only at hgk
     cases o with
-    | none => dsimp only; rw [ht1]; exact hinv
-    | some sk => dsimp only; rw [ht1]; exact trMemoGe32_logSend_pq (mkEv sk) sk (hnid sk) hinv (hinv.2.2.1 idx _ (run_getKey_some_sl (by rw [h1])).1)
+    | none => dsimp only; rw [hgk.1]; exact hinv
+    | some sk =>
+      dsimp only; rw [hgk.1]
+      exact trMemoGe32_logSend_pq (mkEv sk) sk (hnid sk) hinv (hinv.2.2.1 idx _ (hgk.2 sk rfl))
 
 private theorem trMemoGe32_envStep {interp : ExternInterpretation} {ks : KeygenSetup}
-    {S : OpaqueSymbolSemantics} {g : Ghost} {trN tr_k : ExecTrace} {s : Step} {ev : EnvEvent} {v : List VisEntry}
-    (hinv : TrMemoGe32 interp S g trN tr_k)
-    (hEnv : DY.Libsignal.Composed.Refinement.Keygen.EnvMatchesKeygen interp CryptoGames.MLKEM.kyber1024KeyPair ks S g tr_k s ev v) :
+    {S : OpaqueSymbolSemantics} {g : Ghost} {trN tr_k : ExecTrace} {s : Step} {ev : EnvEvent}
+    {v : List VisEntry} (hinv : TrMemoGe32 interp S g trN tr_k)
+    (hEnv : DY.Libsignal.Composed.Refinement.Keygen.EnvMatchesKeygen interp
+      CryptoGames.MLKEM.kyber1024KeyPair ks S g tr_k s ev v) :
     TrMemoGe32 interp S g trN (s.next tr_k) ∧ (∀ u ∈ v, u.kind ≠ .send ∧ u.kind ≠ .pt) := by
   have hinvert_vis : ∀ {s' : Step} {lay : DY.Libsignal.Composed.Refinement.VisByteLayout},
       v = invertEntryKg s' tr_k lay → ∀ u ∈ v, u.kind ≠ .send ∧ u.kind ≠ .pt := by
     intro s' lay hv u hu; rw [hv] at hu; unfold invertEntryKg at hu
     cases hls : lastSent tr_k (s'.next tr_k) with
     | none => rw [hls] at hu; cases hu
-    | some m => rw [hls] at hu; simp only [Option.map_some, Option.toList_some, List.mem_singleton] at hu; subst hu; exact ⟨by dsimp only; decide, by dsimp only; decide⟩
+    | some m =>
+      rw [hls] at hu; simp only [Option.map_some, Option.toList_some, List.mem_singleton] at hu
+      subst hu; exact ⟨by dsimp only; decide, by dsimp only; decide⟩
+  have hexpose : ((∃ me idx k, s = .exposeKey me idx k) ∨ (∃ me idx, s = .exposeSpqr me idx) ∨
+      (∃ idx, s = .exposeSkipped idx)) → TrMemoGe32 interp S g trN (s.next tr_k) := fun hs => by
+    rcases expose_step_cases (tr := tr_k) hs with ⟨_, hnext⟩ | ⟨_, tev, val, hnext, hns, hval⟩
+    · rw [hnext]; exact hinv
+    · rw [hnext]; refine trMemoGe32_append_net (trMemoGe32_append_trEv_nonSkipped tev hns hinv) ?_
+      rcases hval with ⟨me, idx, st, hst, hf⟩ | ⟨idx, si, pk, n, rIdx, srcIdx, hev⟩
+      · rcases hf with rfl | rfl | rfl | rfl | ⟨c, hc, rfl⟩
+        · exact hinv.2.1 idx _ hst _ (by simp [trStateFields])
+        · exact hinv.2.1 idx _ hst _ (by simp [trStateFields])
+        · exact hinv.2.1 idx _ hst _ (by simp [trStateFields])
+        · exact hinv.2.1 idx _ hst _ (by simp [trStateFields])
+        · exact hinv.2.1 idx _ hst _ (List.mem_append_right _ (List.mem_flatMap.mpr ⟨c, hc, by simp⟩))
+      · exact hinv.2.2.2.1 idx si pk n val rIdx srcIdx hev
   cases ev with
   | leak p k =>
     obtain ⟨_, his, _, hv_eq, _, _, _⟩ := hEnv
-    refine ⟨?_, fun u hu => by rw [hv_eq] at hu; cases s <;> simp [DY.Libsignal.Composed.Refinement.Keygen.IsLeakKg] at his <;> simp [stepView] at hu; all_goals (rw [exposures_kind_leak_sl hu]; exact ⟨by decide, by decide⟩)⟩
+    refine ⟨?_, fun u hu => by
+      rw [hv_eq] at hu
+      cases s <;> simp [DY.Libsignal.Composed.Refinement.Keygen.IsLeakKg] at his <;>
+        simp [stepView] at hu
+      all_goals (rw [exposures_kind_leak hu]; exact ⟨by decide, by decide⟩)⟩
     cases s with
     | compromiseIK q idx =>
-      unfold Step.next Step.toInput; rw [stepIn_next_eq_sl DY.Libsignal.PQXDH.compromiseIK.reachability (q, idx) tr_k]
-      exact trMemoGe32_compromise_core q idx .identity (fun sk => .CompromisedIK q (DY.DiffieHellman.dhPk sk)) (fun _ _ _ _ _ h => by cases h) hinv
+      unfold Step.next Step.toInput; rw [stepIn_next_eq DY.Libsignal.PQXDH.compromiseIK.reachability (q, idx) tr_k]
+      exact trMemoGe32_compromise_core q idx .identity (fun sk => .CompromisedIK q (DY.DiffieHellman.dhPk sk))
+        (fun _ _ _ _ _ h => by cases h) hinv
     | compromiseSPK b idx =>
-      unfold Step.next Step.toInput; rw [stepIn_next_eq_sl DY.Libsignal.PQXDH.compromiseSPK.reachability (b, idx) tr_k]
-      exact trMemoGe32_compromise_core b idx .signedPrekey (fun sk => .CompromisedSPK b (DY.DiffieHellman.dhPk sk)) (fun _ _ _ _ _ h => by cases h) hinv
+      unfold Step.next Step.toInput; rw [stepIn_next_eq DY.Libsignal.PQXDH.compromiseSPK.reachability (b, idx) tr_k]
+      exact trMemoGe32_compromise_core b idx .signedPrekey (fun sk => .CompromisedSPK b (DY.DiffieHellman.dhPk sk))
+        (fun _ _ _ _ _ h => by cases h) hinv
     | compromisePQSPK b idx =>
-      unfold Step.next Step.toInput; rw [stepIn_next_eq_sl DY.Libsignal.PQXDH.compromisePQSPK.reachability (b, idx) tr_k]
-      exact trMemoGe32_compromise_core b idx .pqPrekey (fun sk => .CompromisedPQSPK b (DY.PQKem.kemPk sk)) (fun _ _ _ _ _ h => by cases h) hinv
+      unfold Step.next Step.toInput; rw [stepIn_next_eq DY.Libsignal.PQXDH.compromisePQSPK.reachability (b, idx) tr_k]
+      exact trMemoGe32_compromise_core b idx .pqPrekey (fun sk => .CompromisedPQSPK b (DY.PQKem.kemPk sk))
+        (fun _ _ _ _ _ h => by cases h) hinv
     | compromiseOPK b idx =>
-      unfold Step.next Step.toInput; rw [stepIn_next_eq_sl DY.Libsignal.PQXDH.compromiseOPK.reachability (b, idx) tr_k]
-      dsimp only [DY.Libsignal.PQXDH.compromiseOPK.reachability]; unfold DY.Libsignal.PQXDH.compromiseOPK; rw [DY.Traceful.run_bind]
+      unfold Step.next Step.toInput; rw [stepIn_next_eq DY.Libsignal.PQXDH.compromiseOPK.reachability (b, idx) tr_k]
+      dsimp only [DY.Libsignal.PQXDH.compromiseOPK.reachability]; unfold DY.Libsignal.PQXDH.compromiseOPK
+      rw [DY.Traceful.run_bind]; have hgk := getKey_run_cases b idx .oneTimePrekey tr_k
       cases h1 : (DY.Libsignal.PQXDH.getKey b idx .oneTimePrekey).run tr_k with
       | mk o tr1 =>
-        have ht1 : tr1.val = tr_k := by have := run_getKey_tr_eq_sl b idx .oneTimePrekey tr_k; rw [h1] at this; exact this
+        rw [h1] at hgk; dsimp only at hgk
         cases o with
-        | none => dsimp only; rw [ht1]; exact hinv
+        | none => dsimp only; rw [hgk.1]; exact hinv
         | some opk =>
-          dsimp only; rw [ht1, DY.Traceful.run_bind]; unfold DY.Libsignal.TripleRatchet.guardTrace; rw [DY.Traceful.run_mk]
-          split_ifs
-          · exact trMemoGe32_logSend_pq _ opk (fun _ _ _ _ h => by cases h) hinv (hinv.2.2.1 idx _ (run_getKey_some_sl (by rw [h1])).1)
+          dsimp only; rw [hgk.1, DY.Traceful.run_bind]; unfold DY.Libsignal.TripleRatchet.guardTrace
+          rw [DY.Traceful.run_mk]; split_ifs
+          · exact trMemoGe32_logSend_pq _ opk (fun _ _ _ _ h => by cases h) hinv (hinv.2.2.1 idx _ (hgk.2 opk rfl))
           · exact hinv
-    | exposeKey me idx comp =>
-      unfold Step.next Step.toInput; rw [stepIn_next_eq_sl DY.Libsignal.TripleRatchet.exposeKey.reachability (me, idx, comp) tr_k]
-      dsimp only [DY.Libsignal.TripleRatchet.exposeKey.reachability]; unfold DY.Libsignal.TripleRatchet.exposeKey; rw [DY.Traceful.run_bind]
-      cases h1 : (DY.PersistentLocalState.getLocalState me idx : Traceful TRState).run tr_k with
-      | mk o tr1 =>
-        have ht1 : tr1.val = tr_k := by have := run_getLocalState_tr_eq_sl (S := TRState) me idx tr_k; rw [h1] at this; exact this
-        cases o with
-        | none => dsimp only; rw [ht1]; exact hinv
-        | some st =>
-          have hst := (run_getLocalState_some_sl (S := TRState) (by rw [h1])).1; dsimp only; rw [ht1]
-          cases comp with
-          | rk => exact trMemoGe32_logSend_tr _ st.rk (fun _ _ _ _ _ _ h => by cases h) hinv (hinv.2.1 idx _ hst _ (by simp [trStateFields]))
-          | dhs => exact trMemoGe32_logSend_tr _ st.dhs (fun _ _ _ _ _ _ h => by cases h) hinv (hinv.2.1 idx _ hst _ (by simp [trStateFields]))
-          | cks => exact trMemoGe32_logSend_tr _ st.cks (fun _ _ _ _ _ _ h => by cases h) hinv (hinv.2.1 idx _ hst _ (by simp [trStateFields]))
-          | ckr pk =>
-            dsimp only
-            cases hf : DY.Libsignal.TripleRatchet.findRecvChain st.recv pk with
-            | none => dsimp only; rw [DY.Traceful.run_failure]; exact hinv
-            | some c =>
-              dsimp only
-              exact trMemoGe32_logSend_tr _ c.chainKey (fun _ _ _ _ _ _ h => by cases h) hinv
-                (hinv.2.1 idx _ hst _ (List.mem_append_right _ (List.mem_flatMap.mpr ⟨c, List.mem_of_find?_eq_some hf, by simp⟩)))
-    | exposeSpqr me idx =>
-      unfold Step.next Step.toInput; rw [stepIn_next_eq_sl DY.Libsignal.TripleRatchet.exposeSpqr.reachability (me, idx) tr_k]
-      dsimp only [DY.Libsignal.TripleRatchet.exposeSpqr.reachability]; unfold DY.Libsignal.TripleRatchet.exposeSpqr; rw [DY.Traceful.run_bind]
-      cases h1 : (DY.PersistentLocalState.getLocalState me idx : Traceful TRState).run tr_k with
-      | mk o tr1 =>
-        have ht1 : tr1.val = tr_k := by have := run_getLocalState_tr_eq_sl (S := TRState) me idx tr_k; rw [h1] at this; exact this
-        cases o with
-        | none => dsimp only; rw [ht1]; exact hinv
-        | some st =>
-          dsimp only; rw [ht1]
-          exact trMemoGe32_logSend_tr _ st.spqr (fun _ _ _ _ _ _ h => by cases h) hinv (hinv.2.1 idx _ (run_getLocalState_some_sl (S := TRState) (by rw [h1])).1 _ (by simp [trStateFields]))
-    | exposeSkipped skIdx =>
-      unfold Step.next Step.toInput; rw [stepIn_next_eq_sl DY.Libsignal.TripleRatchet.exposeSkipped.reachability skIdx tr_k]
-      dsimp only [DY.Libsignal.TripleRatchet.exposeSkipped.reachability]; unfold DY.Libsignal.TripleRatchet.exposeSkipped
-      rw [DY.Traceful.run_bind, DY.getEntry_eq_1, DY.Traceful.run_mk]
-      cases hat : (tr_k.at? skIdx : Option (DY.ProtocolEvent.ExecEntryT TREvent)) with
-      | none => exact hinv
-      | some e =>
-        dsimp only
-        cases hev : e.ev with
-        | SkippedKeyStored s pk n seed rIdx srcIdx =>
-          dsimp only; rw [DY.Traceful.run_bind]; unfold DY.Libsignal.TripleRatchet.guardTrace; rw [DY.Traceful.run_mk]
-          split_ifs
-          · exact trMemoGe32_logSend_tr _ seed (fun _ _ _ _ _ _ h => by cases h) hinv
-              (hinv.2.2.2.1 skIdx s pk n seed rIdx srcIdx (by rw [DY.Trace.getEventAt_eq_1, hat]; dsimp only; rw [hev]))
-          · exact hinv
-        | _ => rw [DY.Traceful.run_failure]; exact hinv
+    | exposeKey me idx comp => exact hexpose (Or.inl ⟨me, idx, comp, rfl⟩)
+    | exposeSpqr me idx => exact hexpose (Or.inr (Or.inl ⟨me, idx, rfl⟩))
+    | exposeSkipped skIdx => exact hexpose (Or.inr (Or.inr ⟨skIdx, rfl⟩))
     | _ => simp [DY.Libsignal.Composed.Refinement.Keygen.IsLeakKg] at his
   | breakDH =>
-    rcases hEnv with ⟨rfl, rfl⟩
-    refine ⟨?_, fun _ hu => by cases hu⟩
-    unfold Step.next Step.toInput; rw [stepIn_next_eq_sl DY.Libsignal.PQXDH.breakDH.reachability () tr_k]
-    dsimp only [DY.Libsignal.PQXDH.breakDH.reachability]; unfold DY.Libsignal.PQXDH.breakDH; rw [(run_logEvent_eq_sl _ _).2]
-    exact trMemoGe32_append_pqEv _ hinv (fun _ _ _ _ h => by cases h)
+    rcases hEnv with ⟨rfl, rfl⟩; refine ⟨?_, fun _ hu => by cases hu⟩
+    unfold Step.next Step.toInput; rw [stepIn_next_eq DY.Libsignal.PQXDH.breakDH.reachability () tr_k]
+    dsimp only [DY.Libsignal.PQXDH.breakDH.reachability]; unfold DY.Libsignal.PQXDH.breakDH
+    rw [(run_logEvent_eq _ _).2]; exact trMemoGe32_append_pqEv _ hinv
   | breakKEM =>
-    rcases hEnv with ⟨rfl, rfl⟩
-    refine ⟨?_, fun _ hu => by cases hu⟩
-    unfold Step.next Step.toInput; rw [stepIn_next_eq_sl DY.Libsignal.PQXDH.breakKEM.reachability () tr_k]
-    dsimp only [DY.Libsignal.PQXDH.breakKEM.reachability]; unfold DY.Libsignal.PQXDH.breakKEM; rw [(run_logEvent_eq_sl _ _).2]
-    exact trMemoGe32_append_pqEv _ hinv (fun _ _ _ _ h => by cases h)
+    rcases hEnv with ⟨rfl, rfl⟩; refine ⟨?_, fun _ hu => by cases hu⟩
+    unfold Step.next Step.toInput; rw [stepIn_next_eq DY.Libsignal.PQXDH.breakKEM.reachability () tr_k]
+    dsimp only [DY.Libsignal.PQXDH.breakKEM.reachability]; unfold DY.Libsignal.PQXDH.breakKEM
+    rw [(run_logEvent_eq _ _).2]; exact trMemoGe32_append_pqEv _ hinv
   | invertDH pk sk =>
-    obtain ⟨h, rfl, hok, _, hv_eq, _, _, _⟩ := hEnv
-    refine ⟨?_, hinvert_vis hv_eq⟩
-    unfold Step.ok Step.toInput at hok; rw [stepIn_ok_eq_sl DY.Libsignal.PQXDH.invertDH.reachability h tr_k] at hok
-    obtain ⟨_, hrun⟩ := Option.isSome_iff_exists.mp hok
-    unfold Step.next Step.toInput; rw [stepIn_next_eq_sl DY.Libsignal.PQXDH.invertDH.reachability h tr_k]
+    obtain ⟨h, rfl, hok, _, hv_eq, _, _, _⟩ := hEnv; refine ⟨?_, hinvert_vis hv_eq⟩
+    obtain ⟨_, hrun⟩ := stepIn_ok_exists DY.Libsignal.PQXDH.invertDH.reachability hok
+    unfold Step.next Step.toInput; rw [stepIn_next_eq DY.Libsignal.PQXDH.invertDH.reachability h tr_k]
     dsimp only [DY.Libsignal.PQXDH.invertDH.reachability] at hrun ⊢; unfold DY.Libsignal.PQXDH.invertDH at hrun ⊢
-    obtain ⟨_, h1, h2, htr⟩ := run_bind_some_sl hrun; rw [(run_guardTrace_some_sl h1).2] at h2 htr
-    obtain ⟨pkT, h3, h4, htr2⟩ := run_bind_some_sl h2
-    have hpk := run_receiveMessage_some_sl h3; rw [hpk.2] at h4 htr2
+    obtain ⟨_, h1, h2, htr⟩ := run_bind_some hrun; rw [(run_guardTrace_some h1).2] at h2 htr
+    obtain ⟨pkT, h3, h4, htr2⟩ := run_bind_some h2
+    have hpk := run_receiveMessage_some h3; rw [hpk.2] at h4 htr2
     cases hex : DY.Libsignal.PQXDH.extractDhSecretKey (DY.X25519.normalizeX25519Key pkT) with
     | none => rw [hex, DY.Traceful.run_failure] at h4; cases h4
     | some skT =>
-      rw [hex] at h4 htr2; rw [(run_sendMessage_eq_sl skT tr_k).2] at htr2; rw [htr, htr2]
-      have hm_norm := memoGe32_normalizeX25519Key (trMemoGe32_getMessageSentAt hinv hpk.1)
+      rw [hex] at h4 htr2; rw [(run_sendMessage_eq skT tr_k).2] at htr2; rw [htr, htr2]
+      have hm_norm := memoInv_normalizeX25519Key (trMemoGe32_getMessageSentAt hinv hpk.1)
       unfold DY.Libsignal.PQXDH.extractDhSecretKey at hex
       cases hv : (DY.X25519.normalizeX25519Key pkT).view? DY.DiffieHellman.DhPk.SubF with
       | none => rw [hv] at hex; cases hex
       | some dp =>
         rw [hv] at hex; simp only [Option.some.injEq] at hex; subst hex
-        have hp := DY.Bytes.pack_view? DY.DiffieHellman.DhPk.SubF (DY.X25519.normalizeX25519Key pkT); rw [hv] at hp; rw [← hp] at hm_norm
-        exact trMemoGe32_append_net hinv (memoGe32_of_dhPk hm_norm)
+        have hp := DY.Bytes.pack_view? DY.DiffieHellman.DhPk.SubF (DY.X25519.normalizeX25519Key pkT)
+        rw [hv] at hp; dsimp only at hp; rw [← hp] at hm_norm
+        exact trMemoGe32_append_net hinv (memoInv_of_dhPk hm_norm)
   | invertKEM pk sk =>
-    obtain ⟨h, rfl, hok, _, hv_eq, _, _, _⟩ := hEnv
-    refine ⟨?_, hinvert_vis hv_eq⟩
-    unfold Step.ok Step.toInput at hok; rw [stepIn_ok_eq_sl DY.Libsignal.PQXDH.invertKEM.reachability h tr_k] at hok
-    obtain ⟨_, hrun⟩ := Option.isSome_iff_exists.mp hok
-    unfold Step.next Step.toInput; rw [stepIn_next_eq_sl DY.Libsignal.PQXDH.invertKEM.reachability h tr_k]
+    obtain ⟨h, rfl, hok, _, hv_eq, _, _, _⟩ := hEnv; refine ⟨?_, hinvert_vis hv_eq⟩
+    obtain ⟨_, hrun⟩ := stepIn_ok_exists DY.Libsignal.PQXDH.invertKEM.reachability hok
+    unfold Step.next Step.toInput; rw [stepIn_next_eq DY.Libsignal.PQXDH.invertKEM.reachability h tr_k]
     dsimp only [DY.Libsignal.PQXDH.invertKEM.reachability] at hrun ⊢; unfold DY.Libsignal.PQXDH.invertKEM at hrun ⊢
-    obtain ⟨_, h1, h2, htr⟩ := run_bind_some_sl hrun; rw [(run_guardTrace_some_sl h1).2] at h2 htr
-    obtain ⟨pkT, h3, h4, htr2⟩ := run_bind_some_sl h2
-    have hpk := run_receiveMessage_some_sl h3; rw [hpk.2] at h4 htr2
-    obtain ⟨skT, h5, h6, htr3⟩ := run_bind_some_sl h4
-    have hinvK : pkT = DY.PQKem.kemPk skT ∧ ((liftM (DY.PQKem.invertKemPublicKey pkT) : Traceful DY.Bytes).run tr_k).2.val = tr_k := by
-      dsimp only [liftM, monadLift, MonadLiftT.monadLift, MonadLift.monadLift] at h5 ⊢; rw [DY.Traceful.run_mk] at h5 ⊢
+    obtain ⟨_, h1, h2, htr⟩ := run_bind_some hrun; rw [(run_guardTrace_some h1).2] at h2 htr
+    obtain ⟨pkT, h3, h4, htr2⟩ := run_bind_some h2
+    have hpk := run_receiveMessage_some h3; rw [hpk.2] at h4 htr2
+    obtain ⟨skT, h5, h6, htr3⟩ := run_bind_some h4
+    have hinvK : pkT = DY.PQKem.kemPk skT ∧
+        ((liftM (DY.PQKem.invertKemPublicKey pkT) : Traceful DY.Bytes).run tr_k).2.val = tr_k := by
+      dsimp only [liftM, monadLift, MonadLiftT.monadLift, MonadLift.monadLift] at h5 ⊢
+      rw [DY.Traceful.run_mk] at h5 ⊢
       cases hkem : DY.PQKem.invertKemPublicKey pkT with
       | none => rw [hkem] at h5; cases h5
       | some sk' => rw [hkem] at h5; injection h5 with hsk; subst hsk; exact ⟨kemPkInvert_eq_some hkem, rfl⟩
-    rw [hinvK.2] at h6 htr3; rw [(run_sendMessage_eq_sl skT tr_k).2] at htr3; rw [htr, htr2, htr3]
+    rw [hinvK.2] at h6 htr3; rw [(run_sendMessage_eq skT tr_k).2] at htr3; rw [htr, htr2, htr3]
     have hm_pk := trMemoGe32_getMessageSentAt hinv hpk.1; rw [hinvK.1] at hm_pk
-    exact trMemoGe32_append_net hinv (memoGe32_of_kemPk hm_pk)
+    exact trMemoGe32_append_net hinv (memoInv_of_kemPk hm_pk)
   | registerCorrupt _ _ => exact hEnv.elim
 
-/-! ### 1d. Induction on `MatchesEventsAtKeygen` for Prefixes With No Exit-0 `.send`/`.recv` -/
+/-! ### 1c. Induction on `MatchesEventsAtKeygen` for Prefixes With No Exit-0 `.send`/`.recv` -/
 
 /-- Returns `true` iff `evs` contains no exit-0 `.send` and no exit-0 `.recv` event. -/
 @[expose] def checkNoExit0SendRecv : List CliEventKg → Bool
@@ -1763,55 +654,13 @@ private theorem trMemoGe32_envStep {interp : ExternInterpretation} {ks : KeygenS
       | _, _ => true
     ok && checkNoExit0SendRecv rest
 
-private theorem stepsWF_append_sl {ss1 ss2 : List Step} {tr : ExecTrace} :
-    StepsWF (ss1 ++ ss2) tr ↔ StepsWF ss1 tr ∧ StepsWF ss2 (runSteps ss1 tr) := by
-  induction ss1 generalizing tr with
-  | nil => simp [StepsWF, runSteps]
-  | cons s ss ih => simp only [List.cons_append, StepsWF, runSteps, ih, and_assoc]
-
-private theorem aliceStart_newRandoms_sl {a b : Participant} {idStateIdx regIdxB : Nat}
-    {hb : BundleHandles} {tr_k : ExecTrace} (hok : (Step.aliceStart a b idStateIdx regIdxB hb).ok tr_k = true) :
-    (newRandoms tr_k ((Step.aliceStart a b idStateIdx regIdxB hb).next tr_k)).map (·.1) =
-      [randTerm tr_k.length 32, randTerm (tr_k.length + 1) 32, randTerm (tr_k.length + 2) 32] := by
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, htrN'_eq⟩ := aliceStart_run_shape_sl hok
-  set trN' := (Step.aliceStart a b idStateIdx regIdxB hb).next tr_k
-  have hlen : trN'.length = tr_k.length + 9 := by rw [htrN'_eq]; simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
-  have hat_eq : ∀ (tr : ExecTrace) (i : Nat), i = tr.length →
-      ((tr.append (RndE 32)).at? i : Option DY.Random.ExecEntryT) = some (RndE 32) :=
-    fun tr i hi => by subst hi; exact at?_append_eq tr (RndE 32)
-  have hat_ne : ∀ {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e : E) (i : Nat), i = tr.length →
-      (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) : Option DY.Random.ExecEntryT) = none →
-      ((tr.append e).at? i : Option DY.Random.ExecEntryT) = none := fun tr e i hi hp => by
-    cases h : ((tr.append e).at? i : Option DY.Random.ExecEntryT) with
-    | none => rfl
-    | some _ =>
-      rcases at?_append_cases h with ⟨hlt, _⟩ | ⟨_, hq⟩
-      · omega
-      · rw [hp] at hq; cases hq
-  have hat_some : ∀ d, d < 3 → (trN'.at? (tr_k.length + d) : Option DY.Random.ExecEntryT) = some (RndE 32) := by
-    intro d hd; rw [htrN'_eq]; have : d = 0 ∨ d = 1 ∨ d = 2 := by omega
-    rcases this with rfl | rfl | rfl <;>
-      (repeat (rw [at?_append_of_lt]; swap; (simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega))
-       exact hat_eq _ _ (by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2]))
-  have hat_none : ∀ d, 3 ≤ d → d < 9 → (trN'.at? (tr_k.length + d) : Option DY.Random.ExecEntryT) = none := by
-    intro d hd1 hd2; rw [htrN'_eq]; have : d = 3 ∨ d = 4 ∨ d = 5 ∨ d = 6 ∨ d = 7 ∨ d = 8 := by omega
-    rcases this with rfl | rfl | rfl | rfl | rfl | rfl <;>
-      (try repeat (rw [at?_append_of_lt]; swap; (simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega))) <;>
-      exact hat_ne _ _ _ (by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2]) rfl
-  unfold newRandoms newIndices; rw [hlen, show tr_k.length + 9 - tr_k.length = 9 by omega]
-  have hr9 : List.range' tr_k.length 9 = [tr_k.length, tr_k.length + 1, tr_k.length + 2, tr_k.length + 3,
-    tr_k.length + 4, tr_k.length + 5, tr_k.length + 6, tr_k.length + 7, tr_k.length + 8] := by simp [List.range']
-  rw [hr9]; have h0 := hat_some 0 (by omega); simp only [Nat.add_zero] at h0
-  simp [h0, hat_some 1 (by omega), hat_some 2 (by omega), hat_none 3 (by omega) (by omega),
-    hat_none 4 (by omega) (by omega), hat_none 5 (by omega) (by omega),
-    hat_none 6 (by omega) (by omega), hat_none 7 (by omega) (by omega), hat_none 8 (by omega) (by omega), RndE]
-
 private theorem trMemoGe32_of_matchesEventsAtKeygen {interp : ExternInterpretation}
-    {ks : KeygenSetup} {S : OpaqueSymbolSemantics} {g : Ghost} {trN : ExecTrace} {visN : List VisEntry}
-    (hc : ExternContractsHoldKeygen interp) (hreal : RealPrimsMatchKg interp) (hgwf : GhostWFKeygen ks g visN)
-    {idsKg : Option BundlePreKeyIdsKg} {bobBk : Option HwBytes}
+    {ks : KeygenSetup} {S : OpaqueSymbolSemantics} {g : Ghost} {trN : ExecTrace}
+    {visN : List VisEntry} (hc : ExternContractsHoldKeygen interp) (hreal : RealPrimsMatchKg interp)
+    (hgwf : GhostWFKeygen ks g visN) {idsKg : Option BundlePreKeyIdsKg} {bobBk : Option HwBytes}
     {tr_k : ExecTrace} {ss_rem : List Step} {evs_rem : List CliEventKg} {vis_rem : List VisEntry}
-    (hm : MatchesEventsAtKeygen interp CryptoGames.MLKEM.kyber1024KeyPair ks S g idsKg bobBk tr_k ss_rem evs_rem vis_rem) :
+    (hm : MatchesEventsAtKeygen interp CryptoGames.MLKEM.kyber1024KeyPair ks S g idsKg bobBk
+      tr_k ss_rem evs_rem vis_rem) :
     StepsWF ss_rem tr_k → runSteps ss_rem tr_k ≤ trN → (∀ u ∈ vis_rem, u ∈ visN) →
     checkNoExit0SendRecv evs_rem = true → TrMemoGe32 interp S g trN tr_k →
     TrMemoGe32 interp S g trN (runSteps ss_rem tr_k) ∧ (∀ u ∈ vis_rem, u.kind ≠ .send ∧ u.kind ≠ .pt) := by
@@ -1819,22 +668,24 @@ private theorem trMemoGe32_of_matchesEventsAtKeygen {interp : ExternInterpretati
   | nil hss => intro hwf hle _ _ hinv; exact ⟨trMemoGe32_invisible hss hwf hle hinv, fun _ hu => by cases hu⟩
   | @run0 _ _ _ pre ss' evKg evsKg' vs hpre _ hrest ih =>
     intro hwf hle hvis_sub hno hinv
-    obtain ⟨hwf_pre, hwf_ss⟩ := stepsWF_append_sl.mp hwf; rw [runSteps_append] at hle ⊢
+    obtain ⟨hwf_pre, hwf_ss⟩ := stepsWF_append.mp hwf; rw [runSteps_append] at hle ⊢
     exact ih hwf_ss hle hvis_sub (Bool.and_eq_true _ _ |>.mp hno).2
       (trMemoGe32_invisible hpre hwf_pre (DY.Trace.le_trans _ _ _ (runSteps_le ss' _) hle) hinv)
   | clear _ ih => intro hwf hle hvis_sub hno hinv; exact ih hwf hle hvis_sub hno hinv
   | env hpre henv _ ih =>
     intro hwf hle hvis_sub hno hinv
-    obtain ⟨hwf_pre, _, _, hwf_ss⟩ := stepsWF_append_sl.mp hwf; rw [runSteps_append, runSteps] at hle ⊢
+    obtain ⟨hwf_pre, _, _, hwf_ss⟩ := stepsWF_append.mp hwf; rw [runSteps_append, runSteps] at hle ⊢
     obtain ⟨hinv_next, hvis_v⟩ := trMemoGe32_envStep
-      (trMemoGe32_invisible hpre hwf_pre (DY.Trace.le_trans _ _ _ (step_le_next _ _) (DY.Trace.le_trans _ _ _ (runSteps_le _ _) hle)) hinv) henv
+      (trMemoGe32_invisible hpre hwf_pre (DY.Trace.le_trans _ _ _ (step_le_next _ _)
+        (DY.Trace.le_trans _ _ _ (runSteps_le _ _) hle)) hinv) henv
     obtain ⟨hinv_end, hvis_vs⟩ := ih hwf_ss hle (fun u hu => hvis_sub u (List.mem_append_right _ hu)) hno hinv_next
     exact ⟨hinv_end, fun u hu => (List.mem_append.mp hu).elim (hvis_v u) (hvis_vs u)⟩
   | run1 hpre hrun _hrest ih =>
     rename_i idsKg' bobBk' tr_k' pre s ss' evKg evsKg' v vs
     intro hwf hle hvis_sub hno hinv
-    obtain ⟨hwf_pre, _, _, hwf_ss⟩ := stepsWF_append_sl.mp hwf; rw [runSteps_append, runSteps] at hle ⊢
-    have hinv_pre := trMemoGe32_invisible hpre hwf_pre (DY.Trace.le_trans _ _ _ (step_le_next s _) (DY.Trace.le_trans _ _ _ (runSteps_le ss' _) hle)) hinv
+    obtain ⟨hwf_pre, _, _, hwf_ss⟩ := stepsWF_append.mp hwf; rw [runSteps_append, runSteps] at hle ⊢
+    have hinv_pre := trMemoGe32_invisible hpre hwf_pre (DY.Trace.le_trans _ _ _ (step_le_next s _)
+      (DY.Trace.le_trans _ _ _ (runSteps_le ss' _) hle)) hinv
     obtain ⟨_, _, hfits, _, hok, ⟨out, hexit⟩, hvis_eq, inp, drs, outs, hv_split, hbme_inp, _, _, _, _⟩ := hrun
     unfold checkNoExit0SendRecv at hno; rw [Bool.and_eq_true] at hno; obtain ⟨hok_ev, hno_rest⟩ := hno
     cases hcmd : evKg.cmd with
@@ -1846,60 +697,77 @@ private theorem trMemoGe32_of_matchesEventsAtKeygen {interp : ExternInterpretati
       cases s with
       | aliceStart a b idStateIdx regIdxB hb =>
         set tr1 := runSteps pre tr_k'
-        have hnr := aliceStart_newRandoms_sl hok
+        have hnr := aliceStart_newRandoms hok
         have hv_alice : v = aliceVis tr1 ((Step.aliceStart a b idStateIdx regIdxB hb).next tr1) hb ++
             exposures tr1 ((Step.aliceStart a b idStateIdx regIdxB hb).next tr1) := by
           unfold stepView at hvis_eq; simp only [hok, ↓reduceIte] at hvis_eq; exact hvis_eq
-        have hdraws_in : ∀ u ∈ aliceDraws (DY.Libsignal.Composed.Refinement.eventIdx DY.Libsignal.Composed.Refinement.isAliceDone tr1
-            ((Step.aliceStart a b idStateIdx regIdxB hb).next tr1))
-            [randTerm tr1.length 32, randTerm (tr1.length + 1) 32, randTerm (tr1.length + 2) 32], u ∈ visN :=
-          fun u hu => hvis_sub u (List.mem_append_left _ (by rw [hv_alice]; refine List.mem_append_left _ ?_; unfold aliceVis; rw [hnr]; exact List.mem_cons_of_mem _ hu))
+        have hdraws_in : ∀ u ∈ aliceDraws
+            (DY.Libsignal.Composed.Refinement.eventIdx DY.Libsignal.Composed.Refinement.isAliceDone tr1
+              ((Step.aliceStart a b idStateIdx regIdxB hb).next tr1))
+            [randTerm tr1.length 32, randTerm (tr1.length + 1) 32, randTerm (tr1.length + 2) 32],
+            u ∈ visN := fun u hu => hvis_sub u (List.mem_append_left _ (by
+          rw [hv_alice]; refine List.mem_append_left _ ?_; unfold aliceVis; rw [hnr]
+          exact List.mem_cons_of_mem _ hu))
         have hr0 : 32 ≤ (g.σ tr1.length 32).length := by
-          have := hgwf.1 (rngEntry (randTerm tr1.length 32)) (hdraws_in _ (by simp [aliceDraws])) rfl tr1.length 32 (by decide) (by simp [rngEntry]); omega
+          have := hgwf.1 (rngEntry (randTerm tr1.length 32)) (hdraws_in _ (by simp [aliceDraws])) rfl
+            tr1.length 32 (by decide) (by simp [rngEntry]); omega
         have hr1 : 32 ≤ (g.σ (tr1.length + 1) 32).length := by
           have := hgwf.1 ⟨.rng, [randTerm (tr1.length + 1) 32], .kyberCoin 0, none⟩
-            (hdraws_in _ (by simp [aliceDraws, DY.Libsignal.Composed.Refinement.kyberCoinEntries])) rfl (tr1.length + 1) 32 (by decide) (by simp); omega
+            (hdraws_in _ (by simp [aliceDraws, DY.Libsignal.Composed.Refinement.kyberCoinEntries]))
+            rfl (tr1.length + 1) 32 (by decide) (by simp); omega
         have hr2 : 32 ≤ (g.σ (tr1.length + 2) 32).length := by
           have := hgwf.1 { rngEntry (randTerm (tr1.length + 2) 32) with
-            anchor := DY.Libsignal.Composed.Refinement.eventIdx DY.Libsignal.Composed.Refinement.isAliceDone tr1
-              ((Step.aliceStart a b idStateIdx regIdxB hb).next tr1) } (hdraws_in _ (by simp [aliceDraws])) rfl (tr1.length + 2) 32 (by decide) (by simp [rngEntry])
+            anchor := DY.Libsignal.Composed.Refinement.eventIdx
+              DY.Libsignal.Composed.Refinement.isAliceDone tr1
+              ((Step.aliceStart a b idStateIdx regIdxB hb).next tr1) }
+            (hdraws_in _ (by simp [aliceDraws])) rfl (tr1.length + 2) 32 (by decide) (by simp [rngEntry])
           omega
-        have hpq_len : ∀ pqpk, tr1.getMessageSentAt hb.pqpk = some pqpk → (gamma interp S g pqpk).length = 1568 := by
+        have hpq_len : ∀ pqpk, tr1.getMessageSentAt hb.pqpk = some pqpk →
+            (gamma interp S g pqpk).length = 1568 := by
           intro pqpk hpq_at
-          have hinp_eq : inp = ⟨.recv, received tr1 ([hb.spk, hb.spkSig, hb.pqpk, hb.pqpkSig] ++ hb.opk.toList), .bundle, none⟩ := by
-            rw [hv_split] at hv_alice; unfold aliceVis at hv_alice; rw [List.cons_append] at hv_alice; exact (List.cons.inj hv_alice).1
+          have hinp_eq : inp = ⟨.recv,
+              received tr1 ([hb.spk, hb.spkSig, hb.pqpk, hb.pqpkSig] ++ hb.opk.toList), .bundle, none⟩ := by
+            rw [hv_split] at hv_alice; unfold aliceVis at hv_alice
+            rw [List.cons_append] at hv_alice; exact (List.cons.inj hv_alice).1
           rw [hinp_eq] at hbme_inp
-          have hbun : DY.Libsignal.Composed.Refinement.Keygen.PreKeyBundleLayoutMatchesKg interp S g evKg.input
-              (received tr1 ([hb.spk, hb.spkSig, hb.pqpk, hb.pqpkSig] ++ hb.opk.toList)) := hbme_inp.2
-          obtain ⟨_, _, _, t0, t1, _, t3, _, _, _, _, _, _, _, _, _, h0, h1', _, h3', _, _⟩ := aliceStart_run_shape_sl hok
-          have ⟨hkpk_eq, hblen⟩ : DY.Libsignal.PQXDH.Refinement.BundleBlob.kpkPub evKg.input = kyberKey (gamma interp S g pqpk) ∧
-              evKg.input.length = preKeyBundleByteLength := by
+          have hbun : DY.Libsignal.Composed.Refinement.Keygen.PreKeyBundleLayoutMatchesKg interp S g
+              evKg.input (received tr1 ([hb.spk, hb.spkSig, hb.pqpk, hb.pqpkSig] ++ hb.opk.toList)) := hbme_inp.2
+          obtain ⟨_, _, _, t0, t1, _, t3, _, _, _, _, _, _, _, _, _, h0, h1', _, h3', _, _, _, _⟩ :=
+            aliceStart_run_shape hok
+          have ⟨hkpk_eq, hblen⟩ : DY.Libsignal.PQXDH.Refinement.BundleBlob.kpkPub evKg.input =
+              kyberKey (gamma interp S g pqpk) ∧ evKg.input.length = preKeyBundleByteLength := by
             cases hopk_o : hb.opk with
             | none =>
-              simp only [received, List.cons_append, List.nil_append, hopk_o, Option.toList_none, List.filterMap_cons, List.filterMap_nil,
-                h0, h1', hpq_at, h3', DY.Libsignal.Composed.Refinement.Keygen.PreKeyBundleLayoutMatchesKg,
+              simp only [received, List.cons_append, List.nil_append, hopk_o, Option.toList_none,
+                List.filterMap_cons, List.filterMap_nil, h0, h1', hpq_at, h3',
+                DY.Libsignal.Composed.Refinement.Keygen.PreKeyBundleLayoutMatchesKg,
                 DY.Libsignal.Composed.Refinement.Keygen.BundleSignedKeysMatchKg] at hbun
               exact ⟨hbun.1.2.2.2.1, hbun.1.1⟩
             | some oi =>
               cases hoi : tr1.getMessageSentAt oi <;> (
-                simp only [received, List.cons_append, List.nil_append, hopk_o, Option.toList_some, List.filterMap_cons, List.filterMap_nil,
-                  h0, h1', hpq_at, h3', hoi, DY.Libsignal.Composed.Refinement.Keygen.PreKeyBundleLayoutMatchesKg,
+                simp only [received, List.cons_append, List.nil_append, hopk_o, Option.toList_some,
+                  List.filterMap_cons, List.filterMap_nil, h0, h1', hpq_at, h3', hoi,
+                  DY.Libsignal.Composed.Refinement.Keygen.PreKeyBundleLayoutMatchesKg,
                   DY.Libsignal.Composed.Refinement.Keygen.BundleSignedKeysMatchKg] at hbun
                 exact ⟨hbun.1.2.2.2.1, hbun.1.1⟩)
           have h1569 : (DY.Libsignal.PQXDH.Refinement.BundleBlob.kpkPub evKg.input).length = 1569 := by
-            unfold DY.Libsignal.PQXDH.Refinement.BundleBlob.kpkPub DY.Libsignal.Refinement.slice; rw [List.length_take, List.length_drop, hblen]; decide
+            unfold DY.Libsignal.PQXDH.Refinement.BundleBlob.kpkPub DY.Libsignal.Refinement.slice
+            rw [List.length_take, List.length_drop, hblen]; decide
           rw [hkpk_eq] at h1569; unfold kyberKey at h1569; simp only [List.length_cons] at h1569; omega
-        obtain ⟨hinv_end, hvis_vs⟩ := ih hwf_ss hle (fun u hu => hvis_sub u (List.mem_append_right _ hu)) hno_rest
+        obtain ⟨hinv_end, hvis_vs⟩ := ih hwf_ss hle
+          (fun u hu => hvis_sub u (List.mem_append_right _ hu)) hno_rest
           (trMemoGe32_aliceStart hc hreal hinv_pre hok hpq_len hr0 hr1 hr2)
         refine ⟨hinv_end, fun u hu => ?_⟩
         rcases List.mem_append.mp hu with h1 | h2
         · rw [hv_alice] at h1
           rcases List.mem_append.mp h1 with h1a | h1b
           · unfold aliceVis at h1a; rw [hnr] at h1a
-            simp only [List.mem_cons, aliceDraws, List.mem_append, rngEntry, DY.Libsignal.Composed.Refinement.kyberCoinEntries,
-              List.mem_map, List.mem_range, List.take_succ_cons, List.take_zero, List.not_mem_nil, or_false] at h1a
-            rcases h1a with rfl | (rfl | ⟨j, _, rfl⟩) | ⟨_, rfl, rfl⟩ <;> exact ⟨by dsimp only; decide, by dsimp only; decide⟩
-          · rw [exposures_kind_leak_sl h1b]; exact ⟨by decide, by decide⟩
+            simp only [List.mem_cons, aliceDraws, List.mem_append, rngEntry,
+              DY.Libsignal.Composed.Refinement.kyberCoinEntries, List.mem_map, List.mem_range,
+              List.take_succ_cons, List.take_zero, List.not_mem_nil, or_false] at h1a
+            rcases h1a with rfl | (rfl | ⟨j, _, rfl⟩) | ⟨_, rfl, rfl⟩ <;>
+              exact ⟨by dsimp only; decide, by dsimp only; decide⟩
+          · rw [exposures_kind_leak h1b]; exact ⟨by decide, by decide⟩
         · exact hvis_vs u h2
       | _ => cases hfits
 
@@ -1915,15 +783,12 @@ theorem not_memoCollisionOnKeygen_send_lt32_of_noPriorSendRecv {Rel : Inputs →
     {interp : ExternInterpretation} {ks : KeygenSetup} {kb : KeygenBoot Rel ks}
     {gN : Ghost} {ssN : List Step} {visN : List VisEntry}
     {evs₁Kg : List CliEventKg} {ptBytes : HwBytes}
-    (hc : ExternContractsHoldKeygen interp)
-    (hreal : RealPrimsMatchKg interp)
-    (hwf : KeygenSetupWF ks)
-    (hnA : ks.nA = 0) (hnB : ks.nB = 0 ∨ ks.nB = 1)
+    (hc : ExternContractsHoldKeygen interp) (hreal : RealPrimsMatchKg interp)
+    (hwf : KeygenSetupWF ks) (hnA : ks.nA = 0) (hnB : ks.nB = 0 ∨ ks.nB = 1)
     (hnoSR : checkNoExit0SendRecv evs₁Kg = true)
     (hexp : ExplainsKeygen interp CryptoGames.MLKEM.kyber1024KeyPair ks kb (realOpaqueSem interp)
       gN ssN visN evs₁Kg)
-    (hpt_eq : gN.σ (runTraceN ks ssN).length 32 = ptBytes)
-    (hpt_lt32 : ptBytes.length < 32) :
+    (hpt_eq : gN.σ (runTraceN ks ssN).length 32 = ptBytes) (hpt_lt32 : ptBytes.length < 32) :
     ¬ MemoCollisionOnKeygen interp ks (realOpaqueSem interp) gN
       (fun u => u.AttackerKnows (runTraceN ks ssN)) (runTraceN ks ssN) visN
       [randTerm (runTraceN ks ssN).length 32] [randTerm (runTraceN ks ssN).length 32] := by
@@ -1934,25 +799,17 @@ theorem not_memoCollisionOnKeygen_send_lt32_of_noPriorSendRecv {Rel : Inputs →
     hexp.2.2.2.2 hexp.2.2.2.1.2.2.1 (DY.Trace.le_refl trN) (fun _ h => h) hnoSR hsetup_inv
   obtain ⟨x₁, hx₁_new, x₂, hx₂_terms, _, _, hx₁_pt, _, hbytes_eq⟩ := hcol
   simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil] at hx₁_new
-  rw [gamma'_randTerm_nz_sl _ _ _ _ _ (by decide : (32 : Nat) ≠ 0)] at hx₁_new
-  simp only [List.mem_singleton] at hx₁_new
-  subst hx₁_new
-  dsimp only at hx₁_pt hbytes_eq
+  rw [gamma'_randTerm_nz _ _ _ _ _ (by decide : (32 : Nat) ≠ 0)] at hx₁_new
+  simp only [List.mem_singleton] at hx₁_new; subst hx₁_new; dsimp only at hx₁_pt hbytes_eq
   have hx₁_in_pts : randTerm trN.length 32 ∈ plaintextTermsKg visN ++ [randTerm trN.length 32] :=
     List.mem_append_right _ (List.mem_singleton_self _)
   obtain ⟨hx₂_not_pt, hx₂_inj, hx₂_not_know⟩ := hx₁_pt hx₁_in_pts
-  have hx₂_not_new : x₂ ∉ [randTerm trN.length 32].flatMap
-      (fun t => (gamma' interp (realOpaqueSem interp) gN t).memo) := by
-    intro hmem
-    simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil] at hmem
-    rw [gamma'_randTerm_nz_sl _ _ _ _ _ (by decide : (32 : Nat) ≠ 0)] at hmem
-    simp only [List.mem_singleton] at hmem
-    subst hmem; exact hx₂_not_pt hx₁_in_pts
   have hx₂_pre : x₂ ∈ (prefixTermsKeygen ks trN visN).flatMap
-      (fun t => (gamma' interp (realOpaqueSem interp) gN t).memo) := by
-    rcases List.mem_append.mp hx₂_terms with h1 | h2
-    · exact h1
-    · exact absurd h2 hx₂_not_new
+      (fun t => (gamma' interp (realOpaqueSem interp) gN t).memo) :=
+    (List.mem_append.mp hx₂_terms).resolve_right fun hmem => by
+      simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil] at hmem
+      rw [gamma'_randTerm_nz _ _ _ _ _ (by decide : (32 : Nat) ≠ 0)] at hmem
+      simp only [List.mem_singleton] at hmem; subst hmem; exact hx₂_not_pt hx₁_in_pts
   obtain ⟨w_t, hw_mem, hx₂_in_w⟩ := List.mem_flatMap.mp hx₂_pre
   have hge32 : 32 ≤ x₂.2.2.length := by
     unfold prefixTermsKeygen principalTermsKeygen at hw_mem
@@ -1971,13 +828,13 @@ theorem not_memoCollisionOnKeygen_send_lt32_of_noPriorSendRecv {Rel : Inputs →
         | none => rw [hget] at hi; cases hi
         | some ls =>
           rw [hget] at hi; injection hi with hser; subst hser
-          have hxsk := serialize_pqxdh_memo_elim interp (realOpaqueSem interp) gN ls hx₂_in_w hx₂_inj
-          exact hinv_end.2.2.1 i ls hget x₂ hxsk hx₂_inj hx₂_not_know
+          exact hinv_end.2.2.1 i ls hget x₂
+            (serialize_pqxdh_memo_elim interp (realOpaqueSem interp) gN ls hx₂_in_w hx₂_inj)
+            hx₂_inj hx₂_not_know
     · obtain ⟨v, hv_f, _⟩ := List.mem_flatMap.mp hpt_m
       rw [List.mem_filter] at hv_f
       exact absurd (beq_iff_eq.mp hv_f.2) (hvis_no v hv_f.1).2
-  rw [← hbytes_eq, hpt_eq] at hge32
-  omega
+  rw [← hbytes_eq, hpt_eq] at hge32; omega
 
 /-- Direct refutation of `NextEventCollidesKeygen` on `.send` (`ev.input.length < 32`) whenever
 `evs₁Kg` has no prior exit-0 `.send` or `.recv` event. -/
@@ -1985,27 +842,21 @@ theorem not_nextEventCollidesKeygen_send_lt32_of_noPriorSendRecv {Rel : Inputs �
     {interp : ExternInterpretation} {ks : KeygenSetup} {kb : KeygenBoot Rel ks}
     {gN : Ghost} {ssN : List Step} {visN : List VisEntry}
     {evs₁Kg : List CliEventKg} {ev : RunEvent} {peer : CryptoVerification.SignalSession.Address}
-    (hc : ExternContractsHoldKeygen interp)
-    (hreal : RealPrimsMatchKg interp)
-    (hwf : KeygenSetupWF ks)
-    (hnA : ks.nA = 0) (hnB : ks.nB = 0 ∨ ks.nB = 1)
-    (hnoSR : checkNoExit0SendRecv evs₁Kg = true)
-    (hcmd : ev.cmd = .send peer)
+    (hc : ExternContractsHoldKeygen interp) (hreal : RealPrimsMatchKg interp)
+    (hwf : KeygenSetupWF ks) (hnA : ks.nA = 0) (hnB : ks.nB = 0 ∨ ks.nB = 1)
+    (hnoSR : checkNoExit0SendRecv evs₁Kg = true) (hcmd : ev.cmd = .send peer)
     (hpt_lt32 : ev.input.length < 32)
     (hexp : ExplainsKeygen interp CryptoGames.MLKEM.kyber1024KeyPair ks kb (realOpaqueSem interp)
       gN ssN visN evs₁Kg) :
     ¬ NextEventCollidesKeygen interp CryptoGames.MLKEM.kyber1024KeyPair ks kb
       (realOpaqueSem interp) gN ssN visN evs₁Kg ev := by
-  intro hnext
-  unfold NextEventCollidesKeygen at hnext
-  rw [hcmd] at hnext
+  intro hnext; unfold NextEventCollidesKeygen at hnext; rw [hcmd] at hnext
   obtain ⟨hbme, hcol_all⟩ := hnext
   have hcol_gN := hcol_all gN ⟨rfl, visN, hexp⟩
   obtain ⟨_, hmap⟩ := hbme
   simp only [ptEntryAtKg, List.map_cons, List.map_nil, List.cons.injEq, and_true] at hmap
   have hpt_eq : gN.σ (runTraceN ks ssN).length 32 = ev.input := by
-    rw [← hmap]; unfold gamma
-    rw [gamma'_randTerm_nz_sl _ _ _ _ _ (by decide : (32 : Nat) ≠ 0)]
+    rw [← hmap]; unfold gamma; rw [gamma'_randTerm_nz _ _ _ _ _ (by decide : (32 : Nat) ≠ 0)]
   exact not_memoCollisionOnKeygen_send_lt32_of_noPriorSendRecv hc hreal hwf hnA hnB hnoSR
     hexp hpt_eq hpt_lt32 hcol_gN
 
@@ -2042,19 +893,18 @@ or `.recv`. -/
 private theorem checkCollisionFreeTraceKgGo_split :
     ∀ (seen : Bool) (evs₁ : List CliEventKg) (ev : RunEvent) (evs₂ : List CliEventKg),
       checkCollisionFreeTraceKgGo seen (evs₁ ++ .run ev :: evs₂) = true →
-      (seen = false →
-        (match ev.cmd with
-         | .keygen _ _ => True
-         | .init _ _ => True
-         | .send _ => checkNoExit0SendRecv evs₁ = true ∧ ev.input.length < 32
-         | .recv _ =>
-           (∀ out, ev.exit ≠ some (0, out)) ∨
-           (ev.input.head? ≠ some wireWhisperTag ∧
-             ∀ p, parsePreKeyWire ev.input = some p → p.version ≠ 4))) := by
-  intro seen evs₁ ev evs₂ hchk hseen
-  subst hseen
-  induction evs₁ with
+      (match ev.cmd with
+       | .keygen _ _ => True
+       | .init _ _ => True
+       | .send _ => seen = false ∧ checkNoExit0SendRecv evs₁ = true ∧ ev.input.length < 32
+       | .recv _ =>
+         (∀ out, ev.exit ≠ some (0, out)) ∨
+         (ev.input.head? ≠ some wireWhisperTag ∧
+           ∀ p, parsePreKeyWire ev.input = some p → p.version ≠ 4)) := by
+  intro seen evs₁ ev evs₂
+  induction evs₁ generalizing seen with
   | nil =>
+    intro hchk
     simp only [List.nil_append, checkCollisionFreeTraceKgGo, Bool.and_eq_true] at hchk
     have hthis := hchk.1
     cases hcmd : ev.cmd with
@@ -2062,155 +912,70 @@ private theorem checkCollisionFreeTraceKgGo_split :
     | init _ _ => trivial
     | send _ =>
       rw [hcmd] at hthis
-      simp only [Bool.not_false, Bool.true_and, decide_eq_true_eq] at hthis
-      exact ⟨rfl, hthis⟩
+      simp only [Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq] at hthis
+      exact ⟨hthis.1, rfl, hthis.2⟩
     | recv _ =>
       rw [hcmd] at hthis
       cases hex : ev.exit with
       | none => exact Or.inl fun _ h => by cases h
       | some p =>
-        cases p with
-        | mk code out =>
-          cases code with
-          | zero =>
-            rw [hex] at hthis
-            simp only [Bool.and_eq_true, bne_iff_ne, ne_eq] at hthis
-            refine Or.inr ⟨hthis.1, fun pk hpk => ?_⟩
-            rw [hpk] at hthis
-            simpa [bne_iff_ne] using hthis.2
-          | succ n => exact Or.inl fun _ h => by injection h with h'; cases h'
+        rcases p with ⟨code, out⟩
+        cases code with
+        | zero =>
+          rw [hex] at hthis; simp only [Bool.and_eq_true, bne_iff_ne, ne_eq] at hthis
+          refine Or.inr ⟨hthis.1, fun pk hpk => ?_⟩
+          rw [hpk] at hthis; simpa [bne_iff_ne] using hthis.2
+        | succ _ => exact Or.inl fun _ h => by injection h with h'; cases h'
   | cons e rest ih =>
-    simp only [List.cons_append] at hchk
+    intro hchk; simp only [List.cons_append] at hchk
     cases e with
-    | clear _ => exact ih hchk
-    | env _ => exact ih hchk
+    | clear _ => exact ih seen hchk
+    | env _ => exact ih seen hchk
     | run ev0 =>
       simp only [checkCollisionFreeTraceKgGo, Bool.and_eq_true] at hchk
-      have hrest := hchk.2
-      by_cases hsr : (match ev0.cmd, ev0.exit with
-        | .send _, some (0, _) => true
-        | .recv _, some (0, _) => true
-        | _, _ => false) = true
-      · have hgo_true : ∀ (xs : List CliEventKg),
-            checkCollisionFreeTraceKgGo true (xs ++ .run ev :: evs₂) = true →
-            match ev.cmd with
-            | .keygen _ _ => True
-            | .init _ _ => True
-            | .send _ => False
-            | .recv _ =>
-              (∀ out, ev.exit ≠ some (0, out)) ∨
-              (ev.input.head? ≠ some wireWhisperTag ∧
-                ∀ p, parsePreKeyWire ev.input = some p → p.version ≠ 4) := by
-          intro xs hxs
-          induction xs with
-          | nil =>
-            simp only [List.nil_append, checkCollisionFreeTraceKgGo, Bool.and_eq_true] at hxs
-            have ht := hxs.1
-            cases hcmd : ev.cmd with
-            | keygen _ _ => trivial
-            | init _ _ => trivial
-            | send _ => rw [hcmd] at ht; simp at ht
-            | recv _ =>
-              rw [hcmd] at ht
-              cases hex : ev.exit with
-              | none => exact Or.inl fun _ h => by cases h
-              | some p =>
-                cases p with
-                | mk code out =>
-                  cases code with
-                  | zero =>
-                    rw [hex] at ht; simp only [Bool.and_eq_true, bne_iff_ne, ne_eq] at ht
-                    refine Or.inr ⟨ht.1, fun pk hpk => ?_⟩
-                    rw [hpk] at ht; simpa [bne_iff_ne] using ht.2
-                  | succ n => exact Or.inl fun _ h => by injection h with h'; cases h'
-          | cons e' xs' ih' =>
-            simp only [List.cons_append] at hxs
-            cases e' with
-            | clear _ => exact ih' hxs
-            | env _ => exact ih' hxs
-            | run _ =>
-              simp only [checkCollisionFreeTraceKgGo, Bool.true_or, Bool.and_eq_true] at hxs
-              exact ih' hxs.2
-        have hrest_t : checkCollisionFreeTraceKgGo true (rest ++ CliEventKg.run ev :: evs₂) = true := by
-          simp only [Bool.false_or] at hrest
-          cases h0 : ev0.cmd <;> cases h1 : ev0.exit <;> simp only [h0, h1] at hsr hrest
-          · cases hsr
-          · cases hsr
-          · cases hsr
-          · cases hsr
-          · cases hsr
-          · rename_i p; cases p with | mk c o => cases c with | zero => exact hrest | succ _ => cases hsr
-          · cases hsr
-          · rename_i p; cases p with | mk c o => cases c with | zero => exact hrest | succ _ => cases hsr
-        have ht := hgo_true rest hrest_t
-        cases hcmd : ev.cmd <;> rw [hcmd] at ht
-        · exact ht
-        · exact ht
-        · exact ht.elim
-        · exact ht
-      · have hsr_f : (match ev0.cmd, ev0.exit with
-          | .send _, some (0, _) => true
-          | .recv _, some (0, _) => true
-          | _, _ => false) = false := Bool.eq_false_iff.mpr hsr
-        have hrest_f : checkCollisionFreeTraceKgGo false (rest ++ CliEventKg.run ev :: evs₂) = true := by
-          simp only [Bool.false_or] at hrest
-          cases h0 : ev0.cmd <;> cases h1 : ev0.exit <;> simp only [h0, h1] at hsr_f hrest
-          · exact hrest
-          · exact hrest
-          · exact hrest
-          · exact hrest
-          · exact hrest
-          · rename_i p; cases p with | mk c o => cases c with | zero => cases hsr_f | succ _ => exact hrest
-          · exact hrest
-          · rename_i p; cases p with | mk c o => cases c with | zero => cases hsr_f | succ _ => exact hrest
-        have hih := ih hrest_f
-        cases hcmd : ev.cmd <;> rw [hcmd] at hih
-        · trivial
-        · exact hih
-        · refine ⟨?_, hih.2⟩
-          unfold checkNoExit0SendRecv
-          rw [Bool.and_eq_true]
-          refine ⟨?_, hih.1⟩
-          cases h0 : ev0.cmd <;> cases h1 : ev0.exit <;> simp only [h0, h1] at hsr_f ⊢
-          all_goals (rename_i p; cases p with | mk c o => cases c with | zero => cases hsr_f | succ _ => rfl)
-        · trivial
+      have hih := ih _ hchk.2
+      cases hcmd : ev.cmd <;> rw [hcmd] at hih
+      · trivial
+      · trivial
+      · rcases hih with ⟨hnext, hno, hlt⟩
+        simp only [Bool.or_eq_false_iff] at hnext
+        refine ⟨hnext.1, ?_, hlt⟩
+        unfold checkNoExit0SendRecv; rw [Bool.and_eq_true]; refine ⟨?_, hno⟩
+        have hsr := hnext.2
+        cases h0 : ev0.cmd <;> cases h1 : ev0.exit <;> simp only [h0, h1] at hsr ⊢
+        all_goals (rename_i p; rcases p with ⟨c, _⟩; cases c with | zero => cases hsr | succ _ => rfl)
+      · exact hih
 
 /-- Refutes `CollisionAfterExplainedPrefixKeygen` whenever `checkCollisionFreeTraceKg evsKg = true`! -/
 theorem not_collisionAfterExplainedPrefixKeygen_of_check {Rel : Inputs → Option Outcome → Prop}
     {interp : ExternInterpretation} {ks : KeygenSetup} {kb : KeygenBoot Rel ks}
-    {evsKg : List CliEventKg}
-    (hc : ExternContractsHoldKeygen interp)
-    (hreal : RealPrimsMatchKg interp)
-    (hwf : KeygenSetupWF ks)
+    {evsKg : List CliEventKg} (hc : ExternContractsHoldKeygen interp)
+    (hreal : RealPrimsMatchKg interp) (hwf : KeygenSetupWF ks)
     (hnA : ks.nA = 0) (hnB : ks.nB = 0 ∨ ks.nB = 1)
     (hchk : checkCollisionFreeTraceKg evsKg = true) :
     ¬ CollisionAfterExplainedPrefixKeygen interp CryptoGames.MLKEM.kyber1024KeyPair ks kb
         (realOpaqueSem interp) evsKg := by
   rintro ⟨evs₁, ev, evs₂, gN, ssN, visN, heq, hexp, hnext⟩
   rw [heq] at hchk
-  have hsp := checkCollisionFreeTraceKgGo_split false evs₁ ev evs₂ hchk rfl
+  have hsp := checkCollisionFreeTraceKgGo_split false evs₁ ev evs₂ hchk
   cases hcmd : ev.cmd with
-  | keygen a n =>
-    exact not_nextEventCollidesKeygen_keygen hcmd hnext
-  | init peer dir =>
-    exact not_nextEventCollidesKeygen_init hcmd hnext
-  | send peer =>
+  | keygen _ _ => exact not_nextEventCollidesKeygen_keygen hcmd hnext
+  | init _ _ => exact not_nextEventCollidesKeygen_init hcmd hnext
+  | send _ =>
     rw [hcmd] at hsp
     exact not_nextEventCollidesKeygen_send_lt32_of_noPriorSendRecv hc hreal hwf hnA hnB
-      hsp.1 hcmd hsp.2 hexp hnext
-  | recv peer =>
+      hsp.2.1 hcmd hsp.2.2 hexp hnext
+  | recv _ =>
     rw [hcmd] at hsp
-    rcases hsp with hrej | ⟨hnw, hnv4⟩
-    · exact not_nextEventCollidesKeygen_recv_rejected hcmd hrej hnext
-    · exact not_nextEventCollidesKeygen_recv_nonV4 hcmd hnw hnv4 hnext
+    exact hsp.elim (fun hrej => not_nextEventCollidesKeygen_recv_rejected hcmd hrej hnext)
+      (fun ⟨hnw, hnv4⟩ => not_nextEventCollidesKeygen_recv_nonV4 hcmd hnw hnv4 hnext)
 
 /-- **Turnkey `SpecHalf` Lift for All Non-Valid-Recv Bugs:**
 Directly lifts any legacy `cliCompShapeRealSpec.SpecHalf (CliSetupMatchesRealPinned w) evs0` proof
 to `(cliCompShapeKeygen elf).SpecHalf (KeygenFitsPinned ks rawDirA rawDirB elf) evsKg` whenever
 `KeygenCompatLegacy`, `checkEventsCompat`, and `checkCollisionFreeTraceKg` hold. -/
 theorem specHalfKeygen_of_legacy_noValidRecv {elf : ElfImage}
-    {ks : KeygenSetup} {w : PQXDHSpqrSetup}
-    {rawDirA rawDirB : DirectorySnapshot}
+    {ks : KeygenSetup} {w : PQXDHSpqrSetup} {rawDirA rawDirB : DirectorySnapshot}
     {evsKg : List CliEventKg} {evs0 : List CliEvent}
     (hcompat : KeygenCompatLegacy ks w rawDirA rawDirB)
     (hevs : checkEventsCompat ks w evsKg evs0 = true)
@@ -2221,10 +986,8 @@ theorem specHalfKeygen_of_legacy_noValidRecv {elf : ElfImage}
   obtain ⟨hwf, hks, hdirA, hdirB, hc, hreal⟩ := hfit
   refine ⟨hwf, fun _ _ hexpOrCol => ?_⟩
   rcases r with ⟨ks', kb⟩
-  dsimp only at hwf hks hdirA hdirB hexpOrCol
-  subst hks
-  have hcompat' : KeygenCompatLegacy ks' w kb.rawDirA kb.rawDirB := by
-    rw [hdirA, hdirB]; exact hcompat
+  dsimp only at hwf hks hdirA hdirB hexpOrCol; subst hks
+  have hcompat' : KeygenCompatLegacy ks' w kb.rawDirA kb.rawDirB := by rw [hdirA, hdirB]; exact hcompat
   have hnA : ks'.nA = 0 := hcompat'.2.2.2.2.1
   have hnB : ks'.nB = 0 ∨ ks'.nB = 1 := by
     have h := hcompat'.2.2.2.2.2.1

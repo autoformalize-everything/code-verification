@@ -18,7 +18,6 @@ public import Computational.Proofs.LegacySpec.Session.StatementSpkModel
 import Computational.Proofs.CryptoGames.Ratchet.LibsignalSMInstanceProofDefs
 import Computational.Proofs.SignalWireRoundTrip
 import Computational.Proofs.SpqrV1Sync.SendTotalExtras
-import Mathlib.Tactic.Ring
 public import Computational.Proofs.CryptoGames.Ratchet.LibsignalWireRoundTrip -- proof-setup: allow-public-import
 
 /-!
@@ -35,7 +34,6 @@ set_option autoImplicit false
 namespace Computational.Proofs.E2E.HaltedSpkDefs
 
 open scoped BigOperators ENNReal
-open MeasureTheory (Measure lintegral_add_left lintegral_add_right lintegral_const lintegral_mono)
 open OracleComp OracleSpec
 open Computational.Proofs.SpecLemmas.Session.KemFailTrackBridge (KemFailSessionTrack
   KemFailTrackState challRTrackHalted deliverRTrackHalted gameRTrackHalted initKemFailTrack
@@ -375,38 +373,30 @@ end MixtureDefs
 
 section Combinators
 
+export CryptoVerification.E2E.Signed (evalDist_bind_apply_lintegral evalDist_bind_apply_le_add
+  evalDist_bind_apply_le_add_const evalDist_bind_apply_le_const hybrid_chain_le)
+
 private theorem addrsE_length (uuidParse : UuidParser) (s r : Party) (a : List (BitVec 8))
     (h : serializedPartyAddresses uuidParse s r = some a) : a.length = 36 := by
   unfold serializedPartyAddresses at h
   cases hs : serviceIdParse uuidParse (utf8 (partyAddressName s)) <;>
     cases hr : serviceIdParse uuidParse (utf8 (partyAddressName r)) <;> simp_all [addrBytes]
-  subst h
-  simp
+  subst h; simp
 
 theorem lengthsOk_paramsIdsWithSpqr {PQC : Type} (C : Crypto) (spqr : Spqr Bytes PQC)
     (idA idB : IdentityKey) (ℓ : ℕ) (hℓ : ℓ < 2 ^ 31)
     (hLspqr : ∀ st rq st' salt msg, spqr.send st rq = some (st', salt, msg) →
       msg.length < 2 ^ 29) :
-    LengthsOk (paramsIdsWithSpqr C spqr idA idB) ℓ := by
-  refine ⟨by omega, ?_, ?_, ?_⟩
-  · intro st rq st' salt msg h
-    exact hLspqr st rq st' salt msg h
-  · intro a h
-    rw [addrsE_length _ _ _ a h]; decide
-  · intro a h
-    rw [addrsE_length _ _ _ a h]; decide
+    LengthsOk (paramsIdsWithSpqr C spqr idA idB) ℓ :=
+  ⟨by omega, fun _ _ _ _ _ h => hLspqr _ _ _ _ _ h,
+    fun a h => by rw [addrsE_length _ _ _ a h]; decide,
+    fun a h => by rw [addrsE_length _ _ _ a h]; decide⟩
 
 theorem lengthsOk_paramsIdsWithSpqr_spqrV1 (C : Crypto) (K : MlKem)
     (idA idB : IdentityKey) (ℓ : ℕ) (hℓ : ℓ < 2 ^ 31) :
     LengthsOk (paramsIdsWithSpqr C (spqrV1SessionUniformCoins C.F K) idA idB) ℓ :=
-  lengthsOk_paramsIdsWithSpqr C (spqrV1SessionUniformCoins C.F K) idA idB ℓ hℓ
-    (fun st r st' salt pm h =>
-      Nat.lt_of_le_of_lt (spqrV1Send_msg_len_le C.F K st r st' salt pm h) (by decide))
-
-@[local simp] private theorem stateT_lift_get_run2 {m : Type → Type} [Monad m] [LawfulMonad m]
-    {S₁ S₂ : Type} (s₁ : S₁) (s₂ : S₂) :
-    (((StateT.lift get : StateT S₁ (StateT S₂ m) S₂).run s₁).run s₂) = pure ((s₂, s₁), s₂) := by
-  simp [StateT.run_lift]
+  lengthsOk_paramsIdsWithSpqr C (spqrV1SessionUniformCoins C.F K) idA idB ℓ hℓ fun _ _ _ _ _ h =>
+    Nat.lt_of_le_of_lt (spqrV1Send_msg_len_le C.F K _ _ _ _ _ h) (by decide)
 
 @[local simp] private theorem stateT_lift_liftM_run2 {m : Type → Type} [Monad m] [LawfulMonad m]
     {S₁ S₂ α : Type} (c : m α) (s₁ : S₁) (s₂ : S₂) :
@@ -414,13 +404,8 @@ theorem lengthsOk_paramsIdsWithSpqr_spqrV1 (C : Crypto) (K : MlKem)
       (fun a => ((a, s₁), s₂)) <$> c := by
   simp [StateT.run_lift, StateT.run_monadLift, map_eq_bind_pure_comp]
 
-@[local simp] private theorem liftStateT_run2_eq {m : Type → Type} [Monad m] [LawfulMonad m]
-    {S₁ S₂ α : Type} (c : StateT S₁ m α) (s₁ : S₁) (s₂ : S₂) :
-    (((liftStateT c : StateT S₁ (StateT S₂ m) α).run s₁).run s₂) =
-      (fun rs => (rs, s₂)) <$> c.run s₁ := by
-  unfold liftStateT
-  change (liftM (c.run s₁) : StateT S₂ m (α × S₁)).run s₂ = _
-  simp [StateT.run_monadLift, map_eq_bind_pure_comp]
+@[local simp] private theorem bytes_beq_eq_instDecidableEq (a b : Bytes) :
+    (a == b) = @BEq.beq Bytes instBEqOfDecidableEq a b := by simp
 
 theorem deliverRTrackHalted_run {Key St Msg RCoins C : Type}
     [DecidableEq Msg] [DecidableEq C] [SampleableType RCoins]
@@ -429,20 +414,20 @@ theorem deliverRTrackHalted_run {Key St Msg RCoins C : Type}
     (st : GameState St Msg C) (tr : KemFailSessionTrack F C) :
     (((deliverRTrackHalted F K sm cfg x).run st).run tr) =
       (fun rs => (rs, updateKemFailOnDeliver F K tr x rs.1)) <$> (deliverR sm cfg x).run st := by
-  rcases x with ⟨Q, w⟩
-  rcases tr with ⟨tk, hw⟩
+  rcases x with ⟨Q, w⟩; rcases tr with ⟨tk, hw⟩
+  have hlift : ∀ s t, (((liftStateT (deliverR sm cfg (Q, w)) :
+        StateT _ (StateT (KemFailSessionTrack F C) ProbComp) _).run s).run t) =
+      (fun rs => (rs, t)) <$> (deliverR sm cfg (Q, w)).run s := fun s t => by
+    unfold liftStateT
+    change (liftM ((deliverR sm cfg (Q, w)).run s) : StateT _ ProbComp _).run t = _
+    simp [StateT.run_monadLift, map_eq_bind_pure_comp]
   unfold deliverRTrackHalted updateKemFailOnDeliver
-  simp only [StateT.run_bind, stateT_lift_get_run2, liftStateT_run2_eq,
+  simp only [StateT.run_bind, StateT.run_lift, StateT.run_get, hlift,
     bind_pure_comp, map_eq_bind_pure_comp, bind_assoc, pure_bind, Function.comp_apply]
   refine bind_congr fun ⟨res, st'⟩ => ?_
   cases res with
   | none => simp
-  | some r =>
-    cases r <;> cases hw.reverse.findIdx? (fun wp => wp.1 == w && wp.2 == Q.other) <;> simp
-
-@[local simp] private theorem bytes_beq_eq_instDecidableEq (a b : Bytes) :
-    (a == b) = @BEq.beq Bytes instBEqOfDecidableEq a b := by
-  simp
+  | some r => cases r <;> cases hw.reverse.findIdx? (fun wp => wp.1 == w && wp.2 == Q.other) <;> simp
 
 theorem deliverSpkTrackHalted_run {Pt : Type} [DecidableEq Pt] [Zero Pt] {ℓ : ℕ}
     (P : Params Bytes (BitVec 512)) (K : MlKem)
@@ -453,23 +438,17 @@ theorem deliverSpkTrackHalted_run {Pt : Type} [DecidableEq Pt] [Zero Pt] {ℓ : 
     (((deliverSpkTrackHalted P K ℓ Dh encT decT s x).run st).run tr) =
       (fun rs => (rs, updateKemFailOnDeliver P.C.F K tr x rs.1)) <$>
         (deliverSpk P ℓ Dh encT decT s x).run st := by
-  rcases x with ⟨Q, w⟩
-  rcases tr with ⟨tk, hw⟩
+  rcases x with ⟨Q, w⟩; rcases tr with ⟨tk, hw⟩
   unfold deliverSpkTrackHalted liftSpkNoTrackM updateKemFailOnDeliver
   simp only [StateT.run_bind, StateT.run_mk, StateT.run_lift, StateT.run_get,
     bind_pure_comp, map_eq_bind_pure_comp, bind_assoc, pure_bind, Function.comp_apply,
     bytes_beq_eq_instDecidableEq]
-  refine bind_congr fun (res : Option (RecvResult (Plain ℓ)) × _) => ?_
-  rcases res with ⟨res, st'⟩
+  refine bind_congr fun ⟨res, st'⟩ => ?_
   cases res with
   | none => simp
   | some r =>
-    cases r with
-    | accepted _ _ _ =>
-      cases hfind : hw.reverse.findIdx?
-        (fun wp => @BEq.beq Bytes instBEqOfDecidableEq wp.1 w && wp.2 == Q.other) <;>
-        simp
-    | _ => simp
+    cases r <;> cases hw.reverse.findIdx?
+      (fun wp => @BEq.beq Bytes instBEqOfDecidableEq wp.1 w && wp.2 == Q.other) <;> simp
 
 theorem hop2DeliverTrackHalted_run {Pt : Type} [DecidableEq Pt] [Zero Pt] {ℓ : ℕ}
     (P : Params Bytes (BitVec 512)) (K : MlKem)
@@ -480,23 +459,17 @@ theorem hop2DeliverTrackHalted_run {Pt : Type} [DecidableEq Pt] [Zero Pt] {ℓ :
     (((hop2DeliverTrackHalted P K Dh encT decT s h x).run st).run tr) =
       (fun rs => (rs, updateKemFailOnDeliver P.C.F K tr x rs.1)) <$>
         (hop2Deliver P Dh encT decT s h x).run st := by
-  rcases x with ⟨Q, w⟩
-  rcases tr with ⟨tk, hw⟩
+  rcases x with ⟨Q, w⟩; rcases tr with ⟨tk, hw⟩
   unfold hop2DeliverTrackHalted liftHop2NoTrackM updateKemFailOnDeliver
   simp only [StateT.run_bind, StateT.run_mk, StateT.run_lift, StateT.run_get,
     bind_pure_comp, map_eq_bind_pure_comp, bind_assoc, pure_bind, Function.comp_apply,
     bytes_beq_eq_instDecidableEq]
-  refine bind_congr fun (res : Option (RecvResult (Plain ℓ)) × _) => ?_
-  rcases res with ⟨res, st'⟩
+  refine bind_congr fun ⟨res, st'⟩ => ?_
   cases res with
   | none => simp
   | some r =>
-    cases r with
-    | accepted _ _ _ =>
-      cases hfind : hw.reverse.findIdx?
-        (fun wp => @BEq.beq Bytes instBEqOfDecidableEq wp.1 w && wp.2 == Q.other) <;>
-        simp
-    | _ => simp
+    cases r <;> cases hw.reverse.findIdx?
+      (fun wp => @BEq.beq Bytes instBEqOfDecidableEq wp.1 w && wp.2 == Q.other) <;> simp
 
 /-- Every outcome of `transmitRTrackHalted` either halts returning `(none, s)` or lies in the
 support of `transmitR`. -/
@@ -507,39 +480,29 @@ theorem transmitRTrackHalted_support {Key St Msg RCoins C : Type}
     {z : (Option C × GameState St Msg C) × KemFailSessionTrack F C}
     (hz : z ∈ support (((transmitRTrackHalted F K sm Δ qep cfg x).run s).run tr)) :
     z.1 = (none, s) ∨ z.1 ∈ support ((transmitR sm Δ qep cfg x).run s) := by
-  rcases x with ⟨P, m, r⟩
-  rcases tr with ⟨tk, hw⟩
-  unfold transmitRTrackHalted at hz
-  unfold transmitR
+  rcases x with ⟨P, m, r⟩; rcases tr with ⟨tk, hw⟩
+  unfold transmitRTrackHalted at hz; unfold transmitR
   simp only [StateT.run_bind, StateT.run_get, pure_bind] at hz ⊢
   cases hok : cfg.sendOK s P
   · simp only [hok, Bool.not_false, ↓reduceIte, StateT.run_pure, support_pure,
-      Set.mem_singleton_iff] at hz
-    subst hz; left; rfl
+      Set.mem_singleton_iff] at hz; subst hz; exact .inl rfl
   · simp only [hok, Bool.not_true, Bool.false_eq_true, ↓reduceIte, CryptoGames.SM.transmitImpl,
       StateT.run_bind, StateT.run_get, pure_bind] at hz ⊢
     cases hwin : s.win
-    · simp only [hwin, Bool.false_eq_true, ↓reduceIte, StateT.run_bind,
-        StateT.run_monadLift, monadLift_self, StateT.run_lift,
-        bind_assoc, pure_bind, MonadAttach.mem_support_bind] at hz ⊢
+    · simp only [hwin, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_monadLift,
+        monadLift_self, StateT.run_lift, bind_assoc, pure_bind, MonadAttach.mem_support_bind] at hz ⊢
       rcases hz with ⟨⟨coins, bad⟩, hsam, hz⟩
       cases hep : s.epMgmt Δ qep P bad with
-      | none =>
-        simp only [hep, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz
-        subst hz; left; rfl
+      | none => simp only [hep, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz; subst hz; exact .inl rfl
       | some s₁ =>
         cases hcand : (stepKemFailSend F K tk P coins).cand.isSome
-        · simp [hep, hcand] at hz
-          subst hz
-          right
-          refine ⟨(coins, bad), hsam, ?_⟩
-          simp only [hep, StateT.run_bind, StateT.run_set, pure_bind, StateT.run_pure,
-            support_pure, Set.mem_singleton_iff]
-          rfl
-        · simp [hep, hcand] at hz
-          subst hz; left; rfl
+        · simp [hep, hcand] at hz; subst hz
+          exact .inr ⟨(coins, bad), hsam, by
+            simp only [hep, StateT.run_bind, StateT.run_set, pure_bind, StateT.run_pure,
+              support_pure, Set.mem_singleton_iff]; rfl⟩
+        · simp [hep, hcand] at hz; subst hz; exact .inl rfl
     · simp only [hwin, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz
-      subst hz; left; rfl
+      subst hz; exact .inl rfl
 
 /-- Every outcome of `challRTrackHalted` either halts returning `(none, s)` or lies in the
 support of `challR`. -/
@@ -550,54 +513,41 @@ theorem challRTrackHalted_support {Key St Msg RCoins C : Type}
     {z : (Option C × GameState St Msg C) × KemFailSessionTrack F C}
     (hz : z ∈ support (((challRTrackHalted F K sm Δ qep cfg x).run s).run tr)) :
     z.1 = (none, s) ∨ z.1 ∈ support ((challR sm Δ qep cfg x).run s) := by
-  rcases x with ⟨P, m₀, m₁, r⟩
-  rcases tr with ⟨tk, hw⟩
-  unfold challRTrackHalted at hz
-  unfold challR
+  rcases x with ⟨P, m₀, m₁, r⟩; rcases tr with ⟨tk, hw⟩
+  unfold challRTrackHalted at hz; unfold challR
   simp only [StateT.run_bind, StateT.run_get, pure_bind] at hz ⊢
   cases hok : cfg.sendOK s P
   · simp only [hok, Bool.not_false, ↓reduceIte, StateT.run_pure, support_pure,
-      Set.mem_singleton_iff] at hz
-    subst hz; left; rfl
+      Set.mem_singleton_iff] at hz; subst hz; exact .inl rfl
   · simp only [hok, Bool.not_true, Bool.false_eq_true, ↓reduceIte, CryptoGames.SM.challImpl,
       StateT.run_bind, StateT.run_get, pure_bind] at hz ⊢
     cases hwin : s.win
-    · simp only [hwin, Bool.false_eq_true, ↓reduceIte, StateT.run_bind,
-        StateT.run_monadLift, monadLift_self, StateT.run_lift,
-        bind_assoc, pure_bind, MonadAttach.mem_support_bind] at hz ⊢
+    · simp only [hwin, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_monadLift,
+        monadLift_self, StateT.run_lift, bind_assoc, pure_bind, MonadAttach.mem_support_bind] at hz ⊢
       rcases hz with ⟨⟨coins, bad⟩, hsam, hz⟩
       cases hep : s.epMgmt Δ qep P bad with
-      | none =>
-        simp only [hep, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz
-        subst hz; left; rfl
+      | none => simp only [hep, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz; subst hz; exact .inl rfl
       | some s₁ =>
         cases hsafe : (!(s₁.safeCh Δ P) || !(cfg.base.challAllowedIn (s₁.epoch P)))
         · cases hcand : (stepKemFailSend F K tk P coins).cand.isSome
-          · simp [hep, hsafe, hcand] at hz
-            subst hz
-            right
-            refine ⟨(coins, bad), hsam, ?_⟩
-            simp only [hep, hsafe, Bool.false_eq_true, ↓reduceIte, StateT.run_bind,
-              StateT.run_set, pure_bind, StateT.run_pure, support_pure, Set.mem_singleton_iff]
-            rfl
-          · simp [hep, hsafe, hcand] at hz
-            subst hz; left; rfl
-        · simp only [hep, hsafe, ↓reduceIte, StateT.run_pure, support_pure,
-            Set.mem_singleton_iff] at hz
-          subst hz; left; rfl
+          · simp [hep, hsafe, hcand] at hz; subst hz
+            exact .inr ⟨(coins, bad), hsam, by
+              simp only [hep, hsafe, Bool.false_eq_true, ↓reduceIte, StateT.run_bind,
+                StateT.run_set, pure_bind, StateT.run_pure, support_pure, Set.mem_singleton_iff]; rfl⟩
+          · simp [hep, hsafe, hcand] at hz; subst hz; exact .inl rfl
+        · simp only [hep, hsafe, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz
+          subst hz; exact .inl rfl
     · simp only [hwin, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz
-      subst hz; left; rfl
+      subst hz; exact .inl rfl
 
 theorem transmitRTrackHalted_mapSt_eq {Key₁ Key₂ St Msg RCoins₁ RCoins₂ C : Type}
     (F : ShaCompress) (K : MlKem)
     (sm₁ : SMSchemeR Key₁ St Msg (BitVec 512) RCoins₁ C)
     (sm₂ : SMSchemeR Key₂ St Msg (BitVec 512) RCoins₂ C)
-    (Δ qep : ℕ) (cfg₁ cfg₂ : ConfigR St Msg C)
-    (f : GameState St Msg C → GameState St Msg C)
+    (Δ qep : ℕ) (cfg₁ cfg₂ : ConfigR St Msg C) (f : GameState St Msg C → GameState St Msg C)
     (x : Party × Msg × Option (BitVec 512))
     (s : GameState St Msg C) (tr : KemFailSessionTrack F C)
-    (hsendOK : cfg₂.sendOK (f s) x.1 = cfg₁.sendOK s x.1)
-    (hwin : (f s).win = s.win)
+    (hsendOK : cfg₂.sendOK (f s) x.1 = cfg₁.sendOK s x.1) (hwin : (f s).win = s.win)
     (hep : ∀ bad, (f s).epMgmt Δ qep x.1 bad = Option.map f (s.epMgmt Δ qep x.1 bad))
     (hsend : cfg₁.sendOK s x.1 = true → ∀ bad s₁ coins, s.epMgmt Δ qep x.1 bad = some s₁ →
       let o₁ := sm₁.send (s₁.st x.1) x.2.1 coins
@@ -608,9 +558,7 @@ theorem transmitRTrackHalted_mapSt_eq {Key₁ Key₂ St Msg RCoins₁ RCoins₂ 
     (((transmitRTrackHalted F K sm₂ Δ qep cfg₂ x).run (f s)).run tr) =
       Prod.map (Prod.map id f) id <$>
         (((transmitRTrackHalted F K sm₁ Δ qep cfg₁ x).run s).run tr) := by
-  rcases x with ⟨P, m, r⟩
-  rcases tr with ⟨tk, hw⟩
-  dsimp only at hsendOK hep hsend
+  rcases x with ⟨P, m, r⟩; rcases tr with ⟨tk, hw⟩; dsimp only at hsendOK hep hsend
   unfold transmitRTrackHalted
   simp only [StateT.run_bind, StateT.run_get, pure_bind, hsendOK, hwin]
   cases hok : cfg₁.sendOK s P
@@ -619,8 +567,7 @@ theorem transmitRTrackHalted_mapSt_eq {Key₁ Key₂ St Msg RCoins₁ RCoins₂ 
     cases hw_flag : s.win
     · simp only [Bool.false_eq_true, ↓reduceIte, StateT.run_bind, stateT_lift_liftM_run2,
         map_eq_bind_pure_comp, bind_assoc, pure_bind, Function.comp_apply]
-      refine bind_congr fun ⟨coins, bad⟩ => ?_
-      rw [hep bad]
+      refine bind_congr fun ⟨coins, bad⟩ => ?_; rw [hep bad]
       cases hs₁ : s.epMgmt Δ qep P bad with
       | none => simp
       | some s₁ =>
@@ -628,9 +575,8 @@ theorem transmitRTrackHalted_mapSt_eq {Key₁ Key₂ St Msg RCoins₁ RCoins₂ 
         cases hcand : (stepKemFailSend F K tk P coins).cand.isSome
         · obtain ⟨hout, hrec⟩ := hsend hok bad s₁ coins hs₁
           simp only [hcand, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_lift,
-            StateT.run_get, StateT.run_set, StateT.run_pure,
-            Function.comp_apply, pure_bind, Prod.map_apply, id_eq]
-          rw [hrec, hout]
+            StateT.run_get, StateT.run_set, StateT.run_pure, Function.comp_apply, pure_bind,
+            Prod.map_apply, id_eq]; rw [hrec, hout]
         · simp [hcand]
     · simp
 
@@ -638,12 +584,10 @@ theorem challRTrackHalted_mapSt_eq {Key₁ Key₂ St Msg RCoins₁ RCoins₂ C :
     (F : ShaCompress) (K : MlKem)
     (sm₁ : SMSchemeR Key₁ St Msg (BitVec 512) RCoins₁ C)
     (sm₂ : SMSchemeR Key₂ St Msg (BitVec 512) RCoins₂ C)
-    (Δ qep : ℕ) (cfg₁ cfg₂ : ConfigR St Msg C)
-    (f : GameState St Msg C → GameState St Msg C)
+    (Δ qep : ℕ) (cfg₁ cfg₂ : ConfigR St Msg C) (f : GameState St Msg C → GameState St Msg C)
     (x : Party × Msg × Msg × Option (BitVec 512))
     (s : GameState St Msg C) (tr : KemFailSessionTrack F C)
-    (hsendOK : cfg₂.sendOK (f s) x.1 = cfg₁.sendOK s x.1)
-    (hwin : (f s).win = s.win)
+    (hsendOK : cfg₂.sendOK (f s) x.1 = cfg₁.sendOK s x.1) (hwin : (f s).win = s.win)
     (hb : (f s).b = s.b)
     (hep : ∀ bad, (f s).epMgmt Δ qep x.1 bad = Option.map f (s.epMgmt Δ qep x.1 bad))
     (hsafe : cfg₁.sendOK s x.1 = true → ∀ bad s₁, s.epMgmt Δ qep x.1 bad = some s₁ →
@@ -659,9 +603,7 @@ theorem challRTrackHalted_mapSt_eq {Key₁ Key₂ St Msg RCoins₁ RCoins₂ C :
     (((challRTrackHalted F K sm₂ Δ qep cfg₂ x).run (f s)).run tr) =
       Prod.map (Prod.map id f) id <$>
         (((challRTrackHalted F K sm₁ Δ qep cfg₁ x).run s).run tr) := by
-  rcases x with ⟨P, m₀, m₁, r⟩
-  rcases tr with ⟨tk, hw⟩
-  dsimp only at hsendOK hep hsafe hsend
+  rcases x with ⟨P, m₀, m₁, r⟩; rcases tr with ⟨tk, hw⟩; dsimp only at hsendOK hep hsafe hsend
   unfold challRTrackHalted
   simp only [StateT.run_bind, StateT.run_get, pure_bind, hsendOK, hwin]
   cases hok : cfg₁.sendOK s P
@@ -670,23 +612,20 @@ theorem challRTrackHalted_mapSt_eq {Key₁ Key₂ St Msg RCoins₁ RCoins₂ C :
     cases hw_flag : s.win
     · simp only [Bool.false_eq_true, ↓reduceIte, StateT.run_bind, stateT_lift_liftM_run2,
         map_eq_bind_pure_comp, bind_assoc, pure_bind, Function.comp_apply]
-      refine bind_congr fun ⟨coins, bad⟩ => ?_
-      rw [hep bad]
+      refine bind_congr fun ⟨coins, bad⟩ => ?_; rw [hep bad]
       cases hs₁ : s.epMgmt Δ qep P bad with
       | none => simp
       | some s₁ =>
         simp only [Option.map_some]
-        obtain ⟨hsf, hall, hmsg⟩ := hsafe hok bad s₁ hs₁
-        rw [hsf, hall, hmsg, hb]
+        obtain ⟨hsf, hall, hmsg⟩ := hsafe hok bad s₁ hs₁; rw [hsf, hall, hmsg, hb]
         cases hch : (!(s₁.safeCh Δ P) || !(cfg₁.base.challAllowedIn (s₁.epoch P)))
         · simp only [Bool.false_eq_true, ↓reduceIte]
           cases hcand : (stepKemFailSend F K tk P coins).cand.isSome
           · obtain ⟨hout, hrec⟩ := hsend hok bad s₁
               ((cfg₁.base.challMsg (s₁.epoch P)).getD (if s.b then m₁ else m₀)) coins hs₁
             simp only [hcand, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_lift,
-              StateT.run_get, StateT.run_set, StateT.run_pure,
-              Function.comp_apply, pure_bind, Prod.map_apply, id_eq]
-            rw [hrec, hout]
+              StateT.run_get, StateT.run_set, StateT.run_pure, Function.comp_apply, pure_bind,
+              Prod.map_apply, id_eq]; rw [hrec, hout]
           · simp [hcand]
         · simp
     · simp
@@ -704,8 +643,7 @@ theorem simulateQ_run2_stateT {ι₁ ι₂ : Type} {spec₁ : OracleSpec.{0, 0} 
   | query_bind q k ih =>
     simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
       id_map, StateT.run_bind]
-    congr 1; funext z
-    exact ih z.1.1 z.1.2 z.2
+    exact bind_congr fun z => ih z.1.1 z.1.2 z.2
 
 theorem simulateQ_mapSt2_run_eq {ι : Type} {ospec : OracleSpec.{0, 0} ι} {S₁ S₂ S₃ α : Type}
     (impl₁ : QueryImpl ospec (StateT S₁ (StateT S₃ ProbComp)))
@@ -728,83 +666,12 @@ theorem simulateQ_mapSt2_run_eq {ι : Type} {ospec : OracleSpec.{0, 0} ι} {S₁
     rcases z with ⟨⟨a, s'⟩, tr'⟩
     simpa only [Prod.map_apply, id_eq, map_eq_bind_pure_comp] using hih
 
-theorem evalDist_bind_apply_lintegral {α : Type} (oa : ProbComp α) (f : α → ProbComp Bool)
-    (v : Bool) :
-    letI : MeasurableSpace α := ⊤
-    𝒟[oa >>= f] {v} = ∫⁻ a, 𝒟[f a] {v} ∂𝒟[oa] := by
-  let _ : MeasurableSpace α := ⊤
-  have _ : DiscreteMeasurableSpace α := ⟨fun _ => trivial⟩
-  rw [evalDist_bind_of_discrete,
-    Measure.bind_apply MeasurableSet.of_discrete Measurable.of_discrete.aemeasurable]
-
-theorem evalDist_bind_apply_le_add {α : Type} (oa : ProbComp α)
-    (f g h : α → ProbComp Bool) (c : ℝ≥0∞) (v w : Bool)
-    (H : ∀ a, 𝒟[f a] {v} ≤ 𝒟[g a] {v} + (c + 𝒟[h a] {w})) :
-    𝒟[oa >>= f] {v} ≤ 𝒟[oa >>= g] {v} + (c + 𝒟[oa >>= h] {w}) := by
-  let _ : MeasurableSpace α := ⊤
-  have _ : DiscreteMeasurableSpace α := ⟨fun _ => trivial⟩
-  rw [evalDist_bind_apply_lintegral, evalDist_bind_apply_lintegral,
-    evalDist_bind_apply_lintegral]
-  calc ∫⁻ a, 𝒟[f a] {v} ∂𝒟[oa]
-      ≤ ∫⁻ a, (𝒟[g a] {v} + (c + 𝒟[h a] {w})) ∂𝒟[oa] := lintegral_mono H
-    _ = ∫⁻ a, 𝒟[g a] {v} ∂𝒟[oa] + (c + ∫⁻ a, 𝒟[h a] {w} ∂𝒟[oa]) := by
-      rw [lintegral_add_left Measurable.of_discrete, lintegral_add_left measurable_const,
-        lintegral_const, evalDist_apply_univ_eq_one, mul_one]
-
-theorem evalDist_bind_apply_le_add_const {α : Type} (oa : ProbComp α)
-    (f g : α → ProbComp Bool) (c : ℝ≥0∞) (v : Bool)
-    (H : ∀ a, 𝒟[f a] {v} ≤ 𝒟[g a] {v} + c) :
-    𝒟[oa >>= f] {v} ≤ 𝒟[oa >>= g] {v} + c := by
-  let _ : MeasurableSpace α := ⊤
-  have _ : DiscreteMeasurableSpace α := ⟨fun _ => trivial⟩
-  rw [evalDist_bind_apply_lintegral, evalDist_bind_apply_lintegral]
-  calc ∫⁻ a, 𝒟[f a] {v} ∂𝒟[oa]
-      ≤ ∫⁻ a, (𝒟[g a] {v} + c) ∂𝒟[oa] := lintegral_mono H
-    _ = ∫⁻ a, 𝒟[g a] {v} ∂𝒟[oa] + c := by
-      rw [lintegral_add_right _ measurable_const, lintegral_const, evalDist_apply_univ_eq_one,
-        mul_one]
-
-theorem evalDist_bind_apply_le_const {α : Type} (oa : ProbComp α)
-    (f : α → ProbComp Bool) (c : ℝ≥0∞) (v : Bool) (H : ∀ a, 𝒟[f a] {v} ≤ c) :
-    𝒟[oa >>= f] {v} ≤ c := by
-  let _ : MeasurableSpace α := ⊤
-  rw [evalDist_bind_apply_lintegral]
-  calc ∫⁻ a, 𝒟[f a] {v} ∂𝒟[oa] ≤ ∫⁻ _a, c ∂𝒟[oa] := lintegral_mono H
-    _ = c := by rw [lintegral_const, evalDist_apply_univ_eq_one, mul_one]
-
-theorem hybrid_chain_le (R T a : ℕ → ℝ≥0∞) (ε : ℝ≥0∞) (n : ℕ)
-    (h1 : ∀ k, R k ≤ a k + T k) (h2 : ∀ k < n, T k ≤ R (k + 1) + ε) :
-    R 0 ≤ (∑ k ∈ Finset.range (n + 1), a k) + (n : ℝ≥0∞) * ε + T n := by
-  have hm : ∀ m ≤ n, R 0 ≤ (∑ k ∈ Finset.range m, a k) + (m : ℝ≥0∞) * ε + R m := by
-    intro m
-    induction m with
-    | zero => intro _; simp
-    | succ m ih =>
-      intro hmn
-      calc R 0 ≤ (∑ k ∈ Finset.range m, a k) + (m : ℝ≥0∞) * ε + R m := ih (by omega)
-        _ ≤ (∑ k ∈ Finset.range m, a k) + (m : ℝ≥0∞) * ε + (a m + (R (m + 1) + ε)) := by
-          gcongr
-          exact (h1 m).trans (add_le_add le_rfl (h2 m (by omega)))
-        _ = (∑ k ∈ Finset.range (m + 1), a k) + ((m + 1 : ℕ) : ℝ≥0∞) * ε + R (m + 1) := by
-          rw [Finset.sum_range_succ]; push_cast; ring
-  calc R 0 ≤ (∑ k ∈ Finset.range n, a k) + (n : ℝ≥0∞) * ε + R n := hm n le_rfl
-    _ ≤ (∑ k ∈ Finset.range n, a k) + (n : ℝ≥0∞) * ε + (a n + T n) := by gcongr; exact h1 n
-    _ = (∑ k ∈ Finset.range (n + 1), a k) + (n : ℝ≥0∞) * ε + T n := by
-      rw [Finset.sum_range_succ]; ring
-
 theorem prgReal_true_le {Seed Out : Type} [SampleableType Seed] [SampleableType Out]
     (G : PRGScheme Seed Out) (B : PRGScheme.PRGAdversary Out) :
     𝒟[G.prgRealExperiment B] {true} ≤
       G.prgAdvantage B + 𝒟[PRGScheme.prgIdealExperiment B] {true} := by
   unfold PRGScheme.prgAdvantage MeasureTheory.Measure.boolDist ENNReal.absDiff
-  calc 𝒟[G.prgRealExperiment B] {true}
-      ≤ (𝒟[G.prgRealExperiment B] {true} - 𝒟[PRGScheme.prgIdealExperiment B] {true}) +
-          𝒟[PRGScheme.prgIdealExperiment B] {true} := le_tsub_add
-    _ ≤ ((𝒟[G.prgRealExperiment B] {true} - 𝒟[PRGScheme.prgIdealExperiment B] {true}) +
-          (𝒟[PRGScheme.prgIdealExperiment B] {true} - 𝒟[G.prgRealExperiment B] {true})) +
-          𝒟[PRGScheme.prgIdealExperiment B] {true} := by
-        gcongr
-        exact le_self_add
+  exact le_tsub_add.trans (add_le_add_left le_self_add _)
 
 theorem prfBranch_false_true_le {Key Input Tag : Type} [SampleableType Key]
     [DecidableEq Input] [SampleableType Tag]
@@ -813,14 +680,7 @@ theorem prfBranch_false_true_le {Key Input Tag : Type} [SampleableType Key]
       mac.prfAdvantage A + 𝒟[mac.branch true A] {true} := by
   rw [MACScheme.prfAdvantage_eq_boolDist]
   unfold MeasureTheory.Measure.boolDist ENNReal.absDiff
-  calc 𝒟[mac.branch false A] {true}
-      ≤ (𝒟[mac.branch false A] {true} - 𝒟[mac.branch true A] {true}) +
-          𝒟[mac.branch true A] {true} := le_tsub_add
-    _ ≤ ((𝒟[mac.branch true A] {true} - 𝒟[mac.branch false A] {true}) +
-          (𝒟[mac.branch false A] {true} - 𝒟[mac.branch true A] {true})) +
-          𝒟[mac.branch true A] {true} := by
-        gcongr
-        exact le_add_self
+  exact le_tsub_add.trans (add_le_add_left le_add_self _)
 
 end Combinators
 

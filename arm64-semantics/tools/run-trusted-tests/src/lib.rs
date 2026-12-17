@@ -42,8 +42,10 @@ pub mod fuzz_gen;
 pub mod lean_oracle;
 pub mod model;
 pub mod process_e2e;
+pub mod qemu_sve;
 pub mod sail;
 pub mod std_syscall_inventory;
+pub mod trace_diff;
 pub mod unicorn;
 
 #[cfg(all(test, target_os = "linux"))]
@@ -55,7 +57,10 @@ use std::process::Command;
 use std::sync::Mutex;
 
 use anyhow::{Context, Result, anyhow, bail};
-use isa_oracle::{Arm64Oracle, NO_EXIT_PC, Outcome, Policy, TestInput, diff};
+use isa_oracle::{
+    Arm64Oracle, NO_EXIT_PC, Outcome, Policy, TestInput, TraceOracleKind, UnicornTraceQuirk,
+    classify_unicorn_trace_quirk, diff, diff_step_effects,
+};
 use sail_aarch64::SailOracle;
 use unicorn_aarch64::UnicornOracle;
 
@@ -455,7 +460,7 @@ pub fn run_suite_lockstep(
 ) -> Result<bool> {
     let mut lean_oracle = LeanOracle::new(diff_eval_bin).map_err(|e| anyhow!("{e}"))?;
     let mut uc_oracle = if oracle_sel.includes_unicorn() {
-        Some(UnicornOracle::new().map_err(|e| anyhow!("{e}"))?)
+        Some(UnicornOracle::new_with_tracing().map_err(|e| anyhow!("{e}"))?)
     } else {
         None
     };
@@ -477,6 +482,9 @@ pub fn run_suite_lockstep(
     let mut passed = 0usize;
     let mut failed = 0usize;
     let mut total_words = 0usize;
+    let mut total_effect_steps = 0usize;
+    let mut uc_stxr_trace_quirks = 0usize;
+    let mut uc_cas_trace_quirks = 0usize;
     let mut executed_all = 0usize;
     let mut skipped_sail = 0usize;
     let mut unmodeled_decode = 0usize;
@@ -508,6 +516,7 @@ pub fn run_suite_lockstep(
                 .map_err(|e| anyhow!("SailOracle::load failed on `{}`: {e}", tc.name))?;
         }
 
+        let mut cur_state = input.state.clone();
         let mut cur_pc = input.state.pc;
         let mut case_mismatches: Vec<String> = Vec::new();
         let mut last_lean: Option<Outcome> = None;
@@ -522,25 +531,28 @@ pub fn run_suite_lockstep(
             }
             let insn_word = lookup_code_word(&input, cur_pc).unwrap_or(0);
 
-            let l_out = lean_oracle.step();
-            let u_out = if use_unicorn {
+            let (l_out, l_traces) = lean_oracle.step_traced();
+            let u_res = if use_unicorn {
                 let uc = uc_oracle.as_mut().unwrap();
                 Some(if has_exclusive_ls {
                     let mut prefix = input.clone();
                     prefix.exit_pc = NO_EXIT_PC;
                     prefix.max_steps = step_idx;
-                    uc.run(&prefix)
+                    uc.run_traced(&prefix)
                 } else {
-                    uc.step()
+                    uc.step_traced()
                 })
             } else {
                 None
             };
-            let s_out = if use_sail {
-                Some(sail_oracle.as_mut().unwrap().step())
+            let s_res = if use_sail {
+                Some(sail_oracle.as_mut().unwrap().step_traced())
             } else {
                 None
             };
+
+            let u_out = u_res.as_ref().map(|(o, _)| o.clone());
+            let s_out = s_res.as_ref().map(|(o, _)| o.clone());
 
             match &l_out {
                 Outcome::Unmodeled { pc, word } => {
@@ -587,10 +599,99 @@ pub fn run_suite_lockstep(
                 }
             }
 
-            let next_pc = match &l_out {
-                Outcome::Ok { state, .. } => state.pc,
-                _ => cur_pc,
+            let (next_pc, next_state) = match &l_out {
+                Outcome::Ok { state, .. } => (state.pc, state.clone()),
+                _ => (cur_pc, cur_state.clone()),
             };
+
+            if case_mismatches.is_empty() {
+                total_effect_steps += 1;
+                match l_traces.first() {
+                    Some(l_tr) => {
+                        let mut sail_trace_clean = false;
+                        if let Some((_, Some(ref s_tr))) = s_res {
+                            let s_tr_diffs = diff_step_effects(
+                                cur_pc,
+                                next_pc,
+                                insn_word,
+                                l_tr,
+                                s_tr,
+                                TraceOracleKind::Sail,
+                            );
+                            if s_tr_diffs.is_empty() {
+                                sail_trace_clean = true;
+                            } else {
+                                case_mismatches.push(trace_diff::format_trace_mismatch(
+                                    &tc.name,
+                                    step_idx,
+                                    cur_pc,
+                                    next_pc,
+                                    insn_word,
+                                    Some(&cur_state),
+                                    l_tr,
+                                    TraceOracleKind::Sail,
+                                    s_tr,
+                                    &s_tr_diffs,
+                                ));
+                            }
+                        }
+                        if let Some((_, ref u_traces)) = u_res {
+                            if let Some(u_tr) = u_traces.last() {
+                                let u_tr_diffs = diff_step_effects(
+                                    cur_pc,
+                                    next_pc,
+                                    insn_word,
+                                    l_tr,
+                                    u_tr,
+                                    TraceOracleKind::Unicorn,
+                                );
+                                if !u_tr_diffs.is_empty() {
+                                    if sail_trace_clean
+                                        && let Some(quirk) = classify_unicorn_trace_quirk(
+                                            insn_word,
+                                            l_tr,
+                                            u_tr,
+                                            &u_tr_diffs,
+                                        )
+                                    {
+                                        match quirk {
+                                            UnicornTraceQuirk::StxrCmpxchgRead => {
+                                                uc_stxr_trace_quirks += 1;
+                                            }
+                                            UnicornTraceQuirk::FailedCasWriteBack => {
+                                                uc_cas_trace_quirks += 1;
+                                            }
+                                        }
+                                    } else {
+                                        case_mismatches.push(trace_diff::format_trace_mismatch(
+                                            &tc.name,
+                                            step_idx,
+                                            cur_pc,
+                                            next_pc,
+                                            insn_word,
+                                            Some(&cur_state),
+                                            l_tr,
+                                            TraceOracleKind::Unicorn,
+                                            u_tr,
+                                            &u_tr_diffs,
+                                        ));
+                                    }
+                                }
+                            } else {
+                                case_mismatches.push(format!(
+                                    "step {step_idx} (pc=0x{cur_pc:016x}, insn=0x{insn_word:08x}): Unicorn produced 0 trace steps"
+                                ));
+                            }
+                        }
+                    }
+                    None => {
+                        case_mismatches.push(format!(
+                            "step {step_idx} (pc=0x{cur_pc:016x}, insn=0x{insn_word:08x}): Lean produced 0 StepEffectTrace entries"
+                        ));
+                    }
+                }
+            }
+
             last_lean = Some(l_out);
             last_uc = u_out;
             last_sail = s_out;
@@ -599,6 +700,7 @@ pub fn run_suite_lockstep(
                 break;
             }
             cur_pc = next_pc;
+            cur_state = next_state;
             if cur_pc == input.exit_pc {
                 break;
             }
@@ -655,6 +757,9 @@ pub fn run_suite_lockstep(
     );
     println!("  Total test cases        : {}", suite.len());
     println!("  Total instruction words : {total_words}");
+    println!(
+        "  Effect-trace steps      : {total_effect_steps} (Unicorn TCG quirks adjudicated by Sail: stxr_cmpxchg_reads={uc_stxr_trace_quirks}, failed_cas_writebacks={uc_cas_trace_quirks})"
+    );
     println!(
         "  Outcome classification  : executed_all_oracles={executed_all}, skipped_sail={skipped_sail}, unmodeled_decode={unmodeled_decode}, exec_exception={exec_exception}"
     );
@@ -765,6 +870,18 @@ pub fn run_differential_validation_ext(
         && oracle_sel == OracleSelection::All
     {
         let seed = resolve_head_sha_seed(repo_root);
+        let trace_report = trace_diff::run_effect_trace_validation(
+            &diff_eval_bin,
+            oracle_sel,
+            seed,
+            100,
+            2500,
+        )?;
+        trace_diff::print_trace_diff_report(&trace_report, 20);
+        if !trace_report.is_clean() {
+            return Ok(false);
+        }
+
         let cfg = fuzz::FuzzConfig {
             repo_root: repo_root.to_path_buf(),
             diff_eval_bin,

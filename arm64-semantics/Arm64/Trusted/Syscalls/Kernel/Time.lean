@@ -9,52 +9,28 @@ limitations under the License.
 
 module
 
+public import AsmCore.Syscalls.Kernel.Time
 public import Arm64.Trusted.Syscalls.Include.Uapi
 
 /-!
-# Clock and Time Syscalls
+# Clock and Time Syscalls (`Arm64.Trusted.Syscalls.Kernel.Time`)
 
-Trusted model of the Linux AArch64 `clock_gettime` syscall (`kernel/time/posix-timers.c`,
-`include/uapi/linux/time.h`), defining `SYS_CLOCK_GETTIME`, the 16-byte `struct timespec`
-encoder `encodeTimespec`, and `execClockGettime`.
+Linux AArch64 syscall number (`SYS_CLOCK_GETTIME = 113`), re-export of `encodeTimespec`, and
+`State`-level adapter delegating to `AsmCore.Syscalls.Kernel.Time`.
 -/
 
 @[expose] public section
 
 namespace Arm64
 
-/-- Linux AArch64 `clock_gettime` syscall number (`__NR_clock_gettime = 113`, `include/uapi/asm-generic/unistd.h:318`, `kernel/time/posix-timers.c:1150`). -/
+/-- Linux AArch64 `__NR_clock_gettime` (`113`, `include/uapi/asm-generic/unistd.h`). -/
 def SYS_CLOCK_GETTIME : BitVec 64 := 113#64
 
-/-- 16-byte little-endian Linux AArch64 `struct timespec` (`tv_sec` at `+0`, `tv_nsec` at `+8`,
-    matching `put_timespec64` in `kernel/time/time.c:89`). -/
-def encodeTimespec (ts : Timespec) : List (BitVec 8) :=
-  leBytes64 ts.sec ++ leBytes64 (BitVec.ofNat 64 ts.nsec.val)
+export AsmCore (encodeTimespec)
 
-/-- `clock_gettime(clk_id, tp)` (`__NR_clock_gettime = 113`, `kernel/time/posix-timers.c:1150`):
-    models `SYSCALL_DEFINE2(clock_gettime, ...)` and the AArch64 vDSO `__kernel_clock_gettime`
-    (`lib/vdso/gettimeofday.c`) for static POSIX clocks `0..7`
-    (`CLOCK_REALTIME = 0`, `CLOCK_MONOTONIC = 1`, `CLOCK_PROCESS_CPUTIME_ID = 2`,
-    `CLOCK_THREAD_CPUTIME_ID = 3`, `CLOCK_MONOTONIC_RAW = 4`, `CLOCK_REALTIME_COARSE = 5`,
-    `CLOCK_MONOTONIC_COARSE = 6`, `CLOCK_BOOTTIME = 7`):
-    - `[INTENTIONAL_SCOPE]`: if `clk.toNat > 7`, fails closed with
-      `.Exception "unmodeled clock_gettime clockid"`;
-    - if `!s.mem.canWrite tp 16`, returns `EFAULT_RET` (`-EFAULT`, matching `put_timespec64`
-      `copy_to_user` in `kernel/time/time.c`; on loaded process states `[USER_VA_LIMIT, 2 ^ 64)` is
-      unmapped, so `!s.mem.canWrite tp 16` also rejects `access_ok` overflows);
-    - `[INTENTIONAL_OVERAPPROX]`: non-deterministically selects any normalized `ts : Timespec`,
-      writes the 16-byte little-endian `struct timespec` (`encodeTimespec ts`), and returns `0`.
-      No monotonicity is assumed across successive calls. -/
+/-- Relational `clock_gettime(clk_id, tp)` (`SYS_CLOCK_GETTIME = 113`). -/
 def execClockGettimeRel (s s' : State) : Prop :=
-  let clk := s.readReg32 Reg.x0
-  let tp  := s.readReg64 Reg.x1
-  if clk.toNat > 7 then
-    s' = s.setStatus (.Exception "unmodeled clock_gettime clockid")
-  else if !s.mem.canWrite tp 16 then
-    s' = (s.writeReg64 Reg.x0 EFAULT_RET).advancePC
-  else
-    ∃ ts : Timespec,
-      s' = ((s.setMem (s.mem.writeBytes tp (encodeTimespec ts))).writeReg64 Reg.x0 0#64).advancePC
+  AsmCore.execClockGettimeRel arm64Abi (arm64Args s) s.mem s.os (fun r => s' = applySyscallResult s r)
 
 namespace Syscall
 

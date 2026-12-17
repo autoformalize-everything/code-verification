@@ -15,6 +15,7 @@ public import Computational.Proofs.LegacySpec.Pqxdh.Security.HeadlineDelta
 public import LibsignalBinary.Specifications.LibsignalE2E.PqxdhModelLink
 import Computational.Proofs.ReductionDsl.SizeBudgetBridge
 import Computational.Proofs.ReductionDsl.GRedBoundedOfBounds
+import ProofLib.Solvers
 
 public section
 
@@ -27,11 +28,8 @@ set_option autoImplicit false
 
 Defines transcript-mirror helpers for the composed PQXDH + Double-Ratchet V1 experiment and proves
 monotonicity of ratchet, FS-AEAD, SPK, and session-mixture bounds in query and epoch budgets.
-Covers composed-model deviations `DEV-C5` and `DEV-C8`–`DEV-C13`, alongside inherited deviations
-`DEV-LS2`, `DEV-LS22`, `DEV-LS24`, `DEV-LS28`, `DEV-LS33`, `DEV-LS34`, `DEV-LS37`, `DEV-PQ1`,
-`DEV-PQ3`, `DEV-PQ5`, `DEV-PQ6`, `DEV-PQ8`, `DEV-PQ11`, `DEV-CLI11`, and `DEV-E8`.
-**DEV-C14 (formalization): Per-session `u32` counter budget (`_hq32`).** Per-session query budgets
-`qs k` satisfy `2 * (qs k + 1) + 25002 < 2 ^ 32`.-/
+Covers composed-model deviations `DEV-C5`, `DEV-C8`–`DEV-C14`, and inherited deviations.
+-/
 
 open OracleComp OracleSpec MeasureTheory ENNReal
 
@@ -39,8 +37,7 @@ namespace CryptoVerification.E2E
 
 open CryptoGames CryptoGames.LibsignalSM Ratchet LibsignalInst LibsignalSession
   HMAC HKDF CBC LibsignalAead SM SM.Construction CKA AEADScheme MACScheme WireAEAD FSAEAD
-  CryptoGames.Ratchet.LibsignalSim
-  CryptoGames.FSAEAD.Thm5
+  CryptoGames.Ratchet.LibsignalSim CryptoGames.FSAEAD.Thm5
   CryptoVerification.LibsignalProtoCodec CryptoVerification.LibsignalSession
   CryptoVerification.LibsignalSpqrV1
 
@@ -82,16 +79,6 @@ structure DrvState (S : SignalPqxdh.Setup) (ℓ : ℕ) where
     { ds with sends := (.sendNoOPK u i, bnd, hdr) :: ds.sends }
   | _, _ => ds
 
-/-! **DEV-C9 (formalization): Exact-bytes promotion guard (`startDR sid`).** Promotion requires
-exact byte matches on the mirrored initiator session, `ikB`, and `spkB`, with distinct `ekAPk`
-headers. -/
-
-/-! **DEV-C12 (formalization): `KeyInd.testSession` is withheld in `composedExpWithSpqr`.**
-`KeyInd` queries are forwarded and mirrored except `testSession`, which returns `.noneResp`. -/
-
-/-! **DEV-C10 (formalization): `startDR` reveals the bundle's signed pre-key secret (`revealSpkSk`).**
-**DEV-C11 (formalization): Post-promotion responder handoff to Double Ratchet.** -/
-
 /-- Composed end-of-game freshness predicate matching `KeyInd`'s `allTestedClean`. -/
 @[expose] def composedClean {S : SignalPqxdh.Setup} (P : SignalPqxdh.Primitives)
     (st : SignalPqxdh.KeyIndState S) : Bool :=
@@ -102,13 +89,8 @@ headers. -/
       !r.tested ||
         SignalPqxdh.isKeyIndRespStillFresh P true st.principals st.spkBundles st.sessions r)
 
-/-! **DEV-C8 (formalization): ROM for the PQXDH KDF.** -/
-
 namespace Prefix
-
 end Prefix
-
-/-! **DEV-C13 (formalization): Static per-instance query budgets (`qs`) and SPQR v1 modeling.** -/
 
 end CryptoVerification.E2E
 
@@ -116,11 +98,9 @@ namespace Computational.Proofs.SpecLemmas.Session.StatementComposed
 
 open _root_.CryptoGames CryptoGames.LibsignalSM Ratchet LibsignalInst LibsignalSession
   HMAC HKDF CBC LibsignalAead SM SM.Construction CKA AEADScheme MACScheme WireAEAD FSAEAD
-  CryptoGames.Ratchet.LibsignalSim
-  CryptoGames.FSAEAD.Thm5
+  CryptoGames.Ratchet.LibsignalSim CryptoGames.FSAEAD.Thm5
   CryptoVerification.LibsignalProtoCodec CryptoVerification.LibsignalSession
-  CryptoVerification.E2E
-  Computational.Proofs.ReductionDsl
+  CryptoVerification.E2E Computational.Proofs.ReductionDsl
 
 /-! ## Admissible leak-guess set -/
 
@@ -137,12 +117,8 @@ theorem admissibleLastLeakGuesses_mono (Δ : ℕ) {t₁ t₂ : ℕ} (ht : t₁ �
 
 theorem ratchetCostBudget_mono {q₁ q₂ qep₁ qep₂ : ℕ} (hq : q₁ ≤ q₂) (hqep : qep₁ ≤ qep₂) :
     ratchetCostBudget q₁ qep₁ ≤ ratchetCostBudget q₂ qep₂ := by
-  unfold ratchetCostBudget
-  have h1 : (q₁ + 1) ^ 2 ≤ (q₂ + 1) ^ 2 := Nat.pow_le_pow_left (by omega) 2
-  have h2 : maxForwardJumps + ReductionDsl.bits qep₁ ≤
-      maxForwardJumps + ReductionDsl.bits qep₂ :=
-    Nat.add_le_add_left (SizeBudgetBridge.bits_mono hqep) maxForwardJumps
-  exact Nat.mul_le_mul (Nat.mul_le_mul_left _ h1) h2
+  have := SizeBudgetBridge.bits_mono hqep
+  unfold ratchetCostBudget; refine Nat.mul_le_mul ?_ ?_ <;> bound_solve
 
 theorem ratchetCostBudget_mono_qep {q qep₁ qep₂ : ℕ} (hqep : qep₁ ≤ qep₂) :
     ratchetCostBudget q qep₁ ≤ ratchetCostBudget q qep₂ :=
@@ -150,46 +126,33 @@ theorem ratchetCostBudget_mono_qep {q qep₁ qep₂ : ℕ} (hqep : qep₁ ≤ qe
 
 theorem two_pow_24_mul_le_ratchetCostBudget (q qep : ℕ) :
     2 ^ 24 * (q + 1) ≤ ratchetCostBudget q qep := by
-  unfold ratchetCostBudget
-  have hmfj : maxForwardJumps = 25000 := rfl
-  have hbits : 1 ≤ ReductionDsl.bits qep := SizeBudgetBridge.bits_pos qep
-  have hsq : q + 1 ≤ (q + 1) ^ 2 := by nlinarith
-  nlinarith
+  have := SizeBudgetBridge.bits_pos qep
+  have : q + 1 ≤ (q + 1) ^ 2 := Nat.le_self_pow (by decide) _
+  unfold ratchetCostBudget; rw [Nat.mul_right_comm]
+  refine Nat.mul_le_mul ?_ ?_ <;> bound_solve [maxForwardJumps]
 
 theorem q_add_eleven_le_ratchetCostBudget (q qep : ℕ) :
     q + 11 ≤ ratchetCostBudget q qep := by
-  have h := two_pow_24_mul_le_ratchetCostBudget q qep
-  omega
+  have := two_pow_24_mul_le_ratchetCostBudget q qep; bound_solve
 
 theorem ratchetCostBudget_pos (q qep : ℕ) :
     0 < ratchetCostBudget q qep := by
-  have h := two_pow_24_mul_le_ratchetCostBudget q qep
-  omega
+  have := two_pow_24_mul_le_ratchetCostBudget q qep; bound_solve
 
 theorem ratchetFsAdapterBudget_mono {qR₁ qR₂ qep₁ qep₂ : ℕ}
     (hqR : qR₁ ≤ qR₂) (hqep : qep₁ ≤ qep₂) :
     ratchetFsAdapterBudget qR₁ qep₁ ≤ ratchetFsAdapterBudget qR₂ qep₂ := by
+  have := SizeBudgetBridge.bits_mono hqep
   unfold ratchetFsAdapterBudget
-  have h1 : 2 ^ 24 * (qR₁ + 1) ≤ 2 ^ 24 * (qR₂ + 1) := Nat.mul_le_mul_left _ (by omega)
-  have h2 : 2 ^ 10 * (qR₁ + 1) ^ 2 ≤ 2 ^ 10 * (qR₂ + 1) ^ 2 :=
-    Nat.mul_le_mul_left _ (Nat.pow_le_pow_left (by omega) 2)
-  have h3 : 2 ^ 12 * (qR₁ + 1) * ReductionDsl.bits qep₁ ≤
-      2 ^ 12 * (qR₂ + 1) * ReductionDsl.bits qep₂ :=
-    Nat.mul_le_mul (Nat.mul_le_mul_left _ (by omega)) (SizeBudgetBridge.bits_mono hqep)
-  omega
+  refine Nat.add_le_add (Nat.add_le_add ?_ ?_) (Nat.mul_le_mul ?_ ?_) <;> bound_solve
 
 theorem fsRatchetCostBudget_mono {q₁ q₂ qep₁ qep₂ : ℕ}
     (hq : q₁ ≤ q₂) (hqep : qep₁ ≤ qep₂) :
     fsRatchetCostBudget q₁ qep₁ ≤ fsRatchetCostBudget q₂ qep₂ := by
+  have := SizeBudgetBridge.bits_mono hqep
   unfold fsRatchetCostBudget
-  refine min_le_min (ratchetCostBudget_mono hq hqep) ?_
-  have h1 : 2 ^ 14 * (q₁ + 1) ^ 2 ≤ 2 ^ 14 * (q₂ + 1) ^ 2 :=
-    Nat.mul_le_mul_left _ (Nat.pow_le_pow_left (by omega) 2)
-  have h2 : 2 ^ 15 * (q₁ + 1) * (maxForwardJumps + ReductionDsl.bits qep₁) ≤
-      2 ^ 15 * (q₂ + 1) * (maxForwardJumps + ReductionDsl.bits qep₂) :=
-    Nat.mul_le_mul (Nat.mul_le_mul_left _ (by omega))
-      (Nat.add_le_add_left (SizeBudgetBridge.bits_mono hqep) _)
-  omega
+  refine min_le_min (ratchetCostBudget_mono hq hqep)
+    (Nat.add_le_add ?_ (Nat.mul_le_mul ?_ ?_)) <;> bound_solve
 
 theorem fsRatchetCostBudget_le_ratchetCostBudget (q qep : ℕ) :
     fsRatchetCostBudget q qep ≤ ratchetCostBudget q qep :=
@@ -197,32 +160,10 @@ theorem fsRatchetCostBudget_le_ratchetCostBudget (q qep : ℕ) :
 
 theorem reductionSizeBudget_add_bits_mono {B₁ B₂ : ℕ} (hB : B₁ ≤ B₂) :
     ReductionDsl.reductionSizeBudget + 2 ^ 12 * ReductionDsl.bits B₁ ≤
-      ReductionDsl.reductionSizeBudget + 2 ^ 12 * ReductionDsl.bits B₂ :=
-  Nat.add_le_add_left (Nat.mul_le_mul_left _ (SizeBudgetBridge.bits_mono hB)) _
+      ReductionDsl.reductionSizeBudget + 2 ^ 12 * ReductionDsl.bits B₂ := by
+  have := SizeBudgetBridge.bits_mono hB; bound_solve
 
-/-! ## `CostedFits`, `GRedBounded`, and `GTwoStageBounded` monotonicity -/
-
-theorem costedFits_mono {S : ReductionDsl.Sig} {B₁ B₂ : ℕ} (hB : B₁ ≤ B₂) :
-    ∀ (t : ReductionDsl.Ty S) (x : t.denote), CostedFits B₁ t x → CostedFits B₂ t x
-  | .base _, _, hx => le_trans hx hB
-  | .unit, _, _ => trivial
-  | .bool, _, _ => trivial
-  | .nat, _, hx => le_trans hx hB
-  | .opt _, none, _ => trivial
-  | .opt t, some a, hx => costedFits_mono hB t a hx
-  | .prod t u, x, hx => ⟨costedFits_mono hB t x.1 hx.1, costedFits_mono hB u x.2 hx.2⟩
-  | .sum t _, .inl a, hx => costedFits_mono hB t a hx
-  | .sum _ u, .inr b, hx => costedFits_mono hB u b hx
-  | .list t, _, hx => ⟨le_trans hx.1 hB, fun y hy => costedFits_mono hB t y (hx.2 y hy)⟩
-  | .tbl t, _, hx => fun i => costedFits_mono hB t _ (hx i)
-
-theorem costedMidFits_mono {S : ReductionDsl.Sig} {κ : Type} {G : OracleSpec κ} {α : Type}
-    {B₁ B₂ : ℕ} (hB : B₁ ≤ B₂) (π σ ch : ReductionDsl.Ty S) :
-    ∀ m : ReductionDsl.Mid G α π.denote σ.denote ch.denote,
-      CostedMidFits B₁ π σ ch m → CostedMidFits B₂ π σ ch m
-  | .done _ s, hs => costedFits_mono hB σ s hs
-  | .paused _ c p s _, ⟨hc, hp, hs⟩ =>
-    ⟨costedFits_mono hB ch c hc, costedFits_mono hB π p hp, costedFits_mono hB σ s hs⟩
+/-! ## `GRedBounded` and `GTwoStageBounded` monotonicity -/
 
 theorem gRedBounded_mono_budget {S : ReductionDsl.Sig}
     {O : ReductionDsl.Ops S} {ι κ : Type}
@@ -234,13 +175,9 @@ theorem gRedBounded_mono_budget {S : ReductionDsl.Sig}
     (h : GRedBounded R wTag wSamp q qOut B₁) :
     GRedBounded R wTag wSamp q qOut B₂ := by
   rcases h with ⟨hCost, hSize, hQ, hO, hS, hSig, hNoTbl, -, hRun⟩
-  refine ⟨le_trans hCost hB,
-    le_trans hSize (reductionSizeBudget_add_bits_mono hB),
+  exact ⟨le_trans hCost hB, le_trans hSize (reductionSizeBudget_add_bits_mono hB),
     hQ, hO, hS, hSig, hNoTbl, fun B => R.time_le_timeBudget_of_ioHonest hIo (le_trans hCost hB) _,
-    fun B hOut A hAq hFit x hx => ?_⟩
-  have hW : 2 * (B₁ + q + 1) * (B + 1) ≤ 2 * (B₂ + q + 1) * (B + 1) :=
-    Nat.mul_le_mul_right _ (by omega)
-  exact (hRun B hOut A hAq hFit x hx).mono hW
+    fun B hOut A hAq hFit x hx => (hRun B hOut A hAq hFit x hx).mono (by bound_solve)⟩
 
 theorem gTwoStageBounded_mono_budget {S : ReductionDsl.Sig}
     {O : ReductionDsl.Ops S} {ι κ : Type}
@@ -252,13 +189,9 @@ theorem gTwoStageBounded_mono_budget {S : ReductionDsl.Sig}
     (h : GTwoStageBounded R wTag wSamp q qOut B₁) :
     GTwoStageBounded R wTag wSamp q qOut B₂ := by
   rcases h with ⟨hCost, hSize, hQ, hO, hS, hSig, hNoTbl, -, hRun⟩
-  refine ⟨le_trans hCost hB,
-    le_trans hSize (reductionSizeBudget_add_bits_mono hB),
+  exact ⟨le_trans hCost hB, le_trans hSize (reductionSizeBudget_add_bits_mono hB),
     hQ, hO, hS, hSig, hNoTbl, fun B => R.time_le_timeBudget_of_ioHonest hIo (le_trans hCost hB) _,
-    fun B hOut A hFit x hx dflt => ?_⟩
-  have hW : 2 * (B₁ + 2 * q + 1) * (B + 1) ≤ 2 * (B₂ + 2 * q + 1) * (B + 1) :=
-    Nat.mul_le_mul_right _ (by omega)
-  exact (hRun B hOut A hFit x hx dflt).mono hW
+    fun B hOut A hFit x hx dflt => (hRun B hOut A hFit x hx dflt).mono (by bound_solve)⟩
 
 theorem fsCostedBounds_mono_qep {Pt : Type} [DecidableEq Pt]
     {C : Crypto} {codec : SignalMessageProtoCodec} {ℓ : ℕ}
@@ -267,56 +200,38 @@ theorem fsCostedBounds_mono_qep {Pt : Type} [DecidableEq Pt]
     {R : FsCostedReds C codec ℓ encT idOf}
     (h : fsCostedBounds qR qep₁ R) :
     fsCostedBounds qR qep₂ R := by
-  have hAdapt : ratchetFsAdapterBudget qR qep₁ ≤ ratchetFsAdapterBudget qR qep₂ :=
-    ratchetFsAdapterBudget_mono le_rfl hqep
-  have hHyb : fsRatchetCostBudget qR qep₁ ≤ fsRatchetCostBudget qR qep₂ :=
-    fsRatchetCostBudget_mono le_rfl hqep
-  have hPub := ReductionDsl.fsPub_ioHonest ℓ Pt C encT
-  have hPrg := ReductionDsl.fsPrg_ioHonest ℓ Pt C encT
-  have hMul := ReductionDsl.fsMulti_ioHonest ℓ Pt C encT
-  have hSlot := ReductionDsl.fsSlot_ioHonest ℓ Pt C encT
-  have hLS := ReductionDsl.fsLSalt_ioHonest ℓ Pt C encT
-  have hLW := ReductionDsl.fsLWire_ioHonest ℓ Pt C encT
+  have hAdapt := ratchetFsAdapterBudget_mono (qR₁ := qR) le_rfl hqep
+  have hHyb := fsRatchetCostBudget_mono (q₁ := qR) le_rfl hqep
   rcases h with ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9⟩
-  exact ⟨gRedBounded_mono_budget hAdapt hPub h1,
-    fun j hj => gTwoStageBounded_mono_budget hHyb hPrg (h2 j hj),
-    fun la => gTwoStageBounded_mono_budget hHyb hMul (h3 la),
-    fun j hj => gRedBounded_mono_budget hAdapt hSlot (h4 j hj),
-    gRedBounded_mono_budget hAdapt hLS h5,
-    fun j hj => gRedBounded_mono_budget hAdapt hSlot (h6 j hj),
-    gRedBounded_mono_budget hAdapt hLW h7,
-    fun j hj => gTwoStageBounded_mono_budget hHyb hPrg (h8 j hj),
-    fun la => gTwoStageBounded_mono_budget hHyb hMul (h9 la)⟩
+  exact ⟨gRedBounded_mono_budget hAdapt (ReductionDsl.fsPub_ioHonest ℓ Pt C encT) h1,
+    fun j hj => gTwoStageBounded_mono_budget hHyb (ReductionDsl.fsPrg_ioHonest ℓ Pt C encT) (h2 j hj),
+    fun la => gTwoStageBounded_mono_budget hHyb (ReductionDsl.fsMulti_ioHonest ℓ Pt C encT) (h3 la),
+    fun j hj => gRedBounded_mono_budget hAdapt (ReductionDsl.fsSlot_ioHonest ℓ Pt C encT) (h4 j hj),
+    gRedBounded_mono_budget hAdapt (ReductionDsl.fsLSalt_ioHonest ℓ Pt C encT) h5,
+    fun j hj => gRedBounded_mono_budget hAdapt (ReductionDsl.fsSlot_ioHonest ℓ Pt C encT) (h6 j hj),
+    gRedBounded_mono_budget hAdapt (ReductionDsl.fsLWire_ioHonest ℓ Pt C encT) h7,
+    fun j hj => gTwoStageBounded_mono_budget hHyb (ReductionDsl.fsPrg_ioHonest ℓ Pt C encT) (h8 j hj),
+    fun la => gTwoStageBounded_mono_budget hHyb (ReductionDsl.fsMulti_ioHonest ℓ Pt C encT) (h9 la)⟩
 
 /-! ## Two-tier SPK budgets -/
 
 theorem spkLeakRedUBudget_le_ratchetCostBudget (q qep : ℕ) :
     spkLeakRedUBudget q ≤ ratchetCostBudget q qep := by
-  unfold spkLeakRedUBudget
-  have h := two_pow_24_mul_le_ratchetCostBudget q qep
-  omega
+  have := two_pow_24_mul_le_ratchetCostBudget q qep
+  bound_solve [spkLeakRedUBudget]
 
 theorem spkTier1Budget_mono {q₁ q₂ qep₁ qep₂ : ℕ} (hq : q₁ ≤ q₂) (hqep : qep₁ ≤ qep₂) :
     spkTier1Budget q₁ qep₁ ≤ spkTier1Budget q₂ qep₂ := by
+  have := SizeBudgetBridge.bits_mono hqep
   unfold spkTier1Budget
-  have h1 : 2 ^ 10 * (q₁ + 1) ^ 2 ≤ 2 ^ 10 * (q₂ + 1) ^ 2 :=
-    Nat.mul_le_mul_left _ (Nat.pow_le_pow_left (by omega) 2)
-  have h2 : 2 ^ 9 * maxForwardJumps * (q₁ + 1) ≤ 2 ^ 9 * maxForwardJumps * (q₂ + 1) :=
-    Nat.mul_le_mul_left _ (by omega)
-  have h3 : 2 ^ 8 * (q₁ + 1) * ReductionDsl.bits qep₁ ≤
-      2 ^ 8 * (q₂ + 1) * ReductionDsl.bits qep₂ :=
-    Nat.mul_le_mul (Nat.mul_le_mul_left _ (by omega)) (SizeBudgetBridge.bits_mono hqep)
-  omega
+  refine Nat.add_le_add (Nat.add_le_add ?_ ?_) (Nat.mul_le_mul ?_ ?_) <;> bound_solve
 
 theorem spkTier2Budget_mono {q₁ q₂ qep₁ qep₂ ℓ₁ ℓ₂ : ℕ}
     (hq : q₁ ≤ q₂) (hqep : qep₁ ≤ qep₂) (hℓ : ℓ₁ ≤ ℓ₂) :
     spkTier2Budget q₁ qep₁ ℓ₁ ≤ spkTier2Budget q₂ qep₂ ℓ₂ := by
-  unfold spkTier2Budget
-  have hbq : ReductionDsl.bits (q₁ + 1) ≤ ReductionDsl.bits (q₂ + 1) :=
-    SizeBudgetBridge.bits_mono (by omega)
-  have hbep : ReductionDsl.bits qep₁ ≤ ReductionDsl.bits qep₂ :=
-    SizeBudgetBridge.bits_mono hqep
-  exact Nat.mul_le_mul (by omega) (by omega)
+  have := SizeBudgetBridge.bits_mono (by omega : q₁ + 1 ≤ q₂ + 1)
+  have := SizeBudgetBridge.bits_mono hqep
+  unfold spkTier2Budget; refine Nat.mul_le_mul ?_ ?_ <;> bound_solve
 
 theorem spkHopBudget_mono {q₁ q₂ qep₁ qep₂ ℓ₁ ℓ₂ : ℕ}
     (hq : q₁ ≤ q₂) (hqep : qep₁ ≤ qep₂) (hℓ : ℓ₁ ≤ ℓ₂) :
@@ -333,13 +248,11 @@ theorem spkHopBudget_le_spkTier1Budget (q qep ℓ : ℕ) :
 
 theorem spkTier1Budget_le_ratchetCostBudget (q qep : ℕ) :
     spkTier1Budget q qep ≤ ratchetCostBudget q qep := by
-  unfold spkTier1Budget ratchetCostBudget
-  have hmfj : maxForwardJumps = 25000 := rfl
-  have hsq : q + 1 ≤ (q + 1) ^ 2 := by nlinarith
+  have hsq : q + 1 ≤ (q + 1) ^ 2 := Nat.le_self_pow (by decide) _
   have hb : 2 ^ 8 * (q + 1) * ReductionDsl.bits qep ≤
-      2 ^ 12 * (q + 1) ^ 2 * ReductionDsl.bits qep :=
-    Nat.mul_le_mul_right _ (by nlinarith)
-  nlinarith
+      2 ^ 12 * (q + 1) ^ 2 * ReductionDsl.bits qep := by bound_solve
+  have hmfj : maxForwardJumps = 25000 := rfl
+  unfold spkTier1Budget ratchetCostBudget; nlinarith
 
 theorem spkHopBudget_le_ratchetCostBudget (q qep ℓ : ℕ) :
     spkHopBudget q qep ℓ ≤ ratchetCostBudget q qep :=
@@ -353,7 +266,7 @@ theorem spkCostedBounds_mono_qep {Pt : Type} [DecidableEq Pt] [Zero Pt] [Samplea
     {R : SpkCostedReds Pt ℓ C K Dh encPt encT decT lam}
     (h : spkCostedBounds q qep₁ R) :
     spkCostedBounds q qep₂ R := by
-  have hB : spkHopBudget q qep₁ ℓ ≤ spkHopBudget q qep₂ ℓ := spkHopBudget_mono_qep hqep
+  have hB := spkHopBudget_mono_qep (q := q) (ℓ := ℓ) hqep
   have hX := ReductionDsl.spkExtract_ioHonest ℓ Pt C K Dh encPt encT decT lam
   have hC := ReductionDsl.spkCoin_ioHonest ℓ Pt C K Dh encPt encT decT lam
   rcases h with ⟨h1, h2, h3, h4⟩
@@ -368,8 +281,7 @@ theorem spuriousStepTerm_mono {Pt : Type}
     (encPt : Pt → List (BitVec 8)) (Dh : DHFun (BitVec 256) Pt)
     {q₁ q₂ qep₁ qep₂ : ℕ} (hq : q₁ ≤ q₂) (hqep : qep₁ ≤ qep₂) :
     spuriousStepTerm F encPt Dh q₁ qep₁ ≤ spuriousStepTerm F encPt Dh q₂ qep₂ := by
-  unfold spuriousStepTerm
-  gcongr
+  unfold spuriousStepTerm; gcongr
 
 theorem spuriousStepTerm_mono_qep {Pt : Type}
     (F : ShaState → List (BitVec 8) → ShaState)
@@ -383,9 +295,16 @@ theorem refineConst_mono_qep {Pt : Type} [DecidableEq Pt] [Zero Pt]
     {qep₁ qep₂ : ℕ} (hqep : qep₁ ≤ qep₂) :
     refineConst Z Dh encPt q qep₁ δ ≤ refineConst Z Dh encPt q qep₂ δ := by
   unfold refineConst
-  have hsp := spuriousStepTerm_mono_qep Z.F encPt Dh q hqep
-  have h1 : (qep₁ : ℝ≥0∞) ≤ (qep₂ : ℝ≥0∞) := Nat.cast_le.mpr hqep
+  have := spuriousStepTerm_mono_qep Z.F encPt Dh q hqep
+  have : (qep₁ : ℝ≥0∞) ≤ (qep₂ : ℝ≥0∞) := Nat.cast_le.mpr hqep
   gcongr
+
+private theorem sum_guess_mono {Δ a b : ℕ} (h : a ≤ b) {f g : Option ℕ → ℝ≥0∞}
+    (hfg : ∀ tL, f tL ≤ g tL) :
+    ∑ tL ∈ admissibleLastLeakGuesses Δ a, f tL ≤
+      ∑ tL ∈ admissibleLastLeakGuesses Δ b, g tL :=
+  le_trans (Finset.sum_le_sum fun tL _ => hfg tL)
+    (Finset.sum_le_sum_of_subset (admissibleLastLeakGuesses_mono Δ h))
 
 /-- `hiddenSaltMixtureBound` (with unclamped `B_{cka,prng,fs}_u` and hoisted `macForgeryTerm`)
 is monotone in `qep`. -/
@@ -400,48 +319,16 @@ theorem hiddenSaltMixtureBound_mono_qep {Pt : Type} [DecidableEq Pt] [Zero Pt] [
       hiddenSaltMixtureBound Z K ℓ Dh encPt encT decT lam qep₂ q δ oa ida idb R A :=
   letI : MeasurableSpace α := ⊤
   by
-    unfold hiddenSaltMixtureBound
-    dsimp only
-    let termU (qep : ℕ) (tL : Option ℕ) : ℝ≥0∞ :=
-      ∑ par ∈ ({false, true} : Finset Bool),
-        ((∫⁻ o, CKA.advantage (dhScheme Dh) 1 (healEpoch tL)
-            (((R o).B_cka_u tL par).eval
-              (fun _ => (R o).challSimDF.eval
-                (fun _ => (R o).simDeliverForge.eval (fun _ => A o) ()) ()) ()) ∂𝒟[oa]) +
-          (∑ t ∈ Finset.Ico (healEpoch tL) ((qep + 1) + 2),
-            ((∫⁻ o, PRFPRNG.advantage (rootPRNG Z.F encPt)
-                (((R o).B_prng_u tL par t).eval
-                  (fun _ => (R o).challSimDF.eval
-                    (fun _ => (R o).simDeliverForge.eval (fun _ => A o) ()) ()) ()) ∂𝒟[oa]) +
-              (∑ j ∈ Finset.range q,
-                ∫⁻ o, fsAeadAuthSlotSumBound Z (min (2 * q) (q + 2)) (R o).fs
-                  (fun stage la => ((R o).B_fs_u stage la j tL par t).eval
-                    (fun _ => (R o).challSimDF.eval
-                      (fun _ => (R o).simDeliverForge.eval (fun _ => A o) ()) ()) ()) ∂𝒟[oa]))) +
-          4 * CryptoVerification.LibsignalSession.macForgeryTerm Z q)
-    have hU : ∑ tL ∈ admissibleLastLeakGuesses 4 ((qep₁ + 1) + 1), termU qep₁ tL ≤
-        ∑ tL ∈ admissibleLastLeakGuesses 4 ((qep₂ + 1) + 1), termU qep₂ tL := by
-      refine le_trans
-        (Finset.sum_le_sum fun tL _ => Finset.sum_le_sum fun par _ =>
-          add_le_add
-            (add_le_add le_rfl
-              (Finset.sum_le_sum_of_subset (Finset.Ico_subset_Ico_right (by omega))))
-            le_rfl)
-        (Finset.sum_le_sum_of_subset (admissibleLastLeakGuesses_mono 4 (by omega)))
+    unfold hiddenSaltMixtureBound; dsimp only
     have hsp := spuriousStepTerm_mono_qep Z.F encPt Dh q hqep
-    have hδ : ((qep₁ : ℝ≥0∞) + 1) * ((qep₁ : ℝ≥0∞) + 2) * δ ≤
-        ((qep₂ : ℝ≥0∞) + 1) * ((qep₂ : ℝ≥0∞) + 2) * δ := by
-      have hqcast : (qep₁ : ℝ≥0∞) ≤ (qep₂ : ℝ≥0∞) := Nat.cast_le.mpr hqep
-      gcongr
-    exact add_le_add
-      (add_le_add
-        (add_le_add
-          (add_le_add
-            (Finset.sum_le_sum_of_subset (Finset.Ico_subset_Ico_right (by omega)))
-            (Finset.sum_le_sum_of_subset (Finset.Ico_subset_Ico_right (by omega))))
-          hU)
-        hsp)
-      hδ
+    have hqcast : (qep₁ : ℝ≥0∞) ≤ (qep₂ : ℝ≥0∞) := Nat.cast_le.mpr hqep
+    refine add_le_add (add_le_add (add_le_add (add_le_add
+      (Finset.sum_le_sum_of_subset (Finset.Ico_subset_Ico_right (by omega)))
+      (Finset.sum_le_sum_of_subset (Finset.Ico_subset_Ico_right (by omega))))
+      (sum_guess_mono (by omega) fun _ => Finset.sum_le_sum fun _ _ =>
+        add_le_add (add_le_add le_rfl
+          (Finset.sum_le_sum_of_subset (Finset.Ico_subset_Ico_right (by omega)))) le_rfl))
+      hsp) (by gcongr)
 
 /-- `fig8MixShortAuthV1` (with hoisted `8 * macForgeryTerm Z q` per `tL` bucket) is monotone
 in `qep`. -/
@@ -454,38 +341,11 @@ theorem fig8MixShortAuthV1_mono_qep {Pt : Type} [DecidableEq Pt] [Zero Pt] [Samp
     (A : α → SM.Adversary (GhostState Bytes) (CBC.Plain ℓ) (BitVec 512) Bytes) :
     fig8MixShortAuthV1 Z K ℓ Dh encPt encT decT lam qep₁ q oa ida idb R A ≤
       fig8MixShortAuthV1 Z K ℓ Dh encPt encT decT lam qep₂ q oa ida idb R A := by
-  unfold fig8MixShortAuthV1
-  dsimp only
-  let termA (qep : ℕ) (tL : Option ℕ) : ℝ≥0∞ :=
-    CKA.advantage (dhScheme Dh) 1 (healEpoch tL)
-        (prefixAdvAvg oa fun o =>
-          ((R o).fig8.redCKAAuth tL).eval
-            (fun _ => (R o).fig8.challSim.eval
-              (fun _ => (R o).simFig8.eval (fun _ => A o) ()) ()) ())
-      + (∑ t ∈ Finset.Ico (healEpoch tL) ((qep + 1) + 2),
-          (2 * PRFPRNG.advantage (rootPRNG Z.F encPt)
-              (prefixAdvAvg oa fun o =>
-                ((R o).fig8.redPRNGAuth tL t).eval
-                  (fun _ => (R o).fig8.challSim.eval
-                    (fun _ => (R o).simFig8.eval (fun _ => A o) ()) ()) ())
-            + ∑ j ∈ Finset.range (q + 1),
-                fsAeadAuthMixtureCompBound Z protoSignalCodec ℓ oa (min (2 * q) (q + 2))
-                  (fun o => (R o).fs)
-                  (fun stage la o =>
-                    ((R o).fig8.redFSAuth stage la j tL t).eval
-                      (fun _ => (R o).fig8.challSim.eval
-                        (fun _ => (R o).simFig8.eval (fun _ => A o) ()) ()) ())))
-      + 8 * CryptoVerification.LibsignalSession.macForgeryTerm Z q
-  have hSum : ∑ tL ∈ admissibleLastLeakGuesses (2 + 1) ((qep₁ + 1) + 1), termA qep₁ tL ≤
-      ∑ tL ∈ admissibleLastLeakGuesses (2 + 1) ((qep₂ + 1) + 1), termA qep₂ tL :=
-    le_trans
-      (Finset.sum_le_sum fun tL _ =>
-        add_le_add
-          (add_le_add le_rfl
-            (Finset.sum_le_sum_of_subset (Finset.Ico_subset_Ico_right (by omega))))
-          le_rfl)
-      (Finset.sum_le_sum_of_subset (admissibleLastLeakGuesses_mono (2 + 1) (by omega)))
-  exact mul_le_mul_of_nonneg_left hSum zero_le
+  unfold fig8MixShortAuthV1; dsimp only
+  exact mul_le_mul_of_nonneg_left
+    (sum_guess_mono (by omega) fun _ => add_le_add
+      (add_le_add le_rfl (Finset.sum_le_sum_of_subset (Finset.Ico_subset_Ico_right (by omega))))
+      le_rfl) zero_le
 
 theorem fig8MixShortPrivV1_mono_qep {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
     {α : Type} (Z : Crypto) (K : CryptoVerification.LibsignalSpqrV1.MlKem) (ℓ : ℕ)
@@ -511,12 +371,12 @@ theorem uniformStartMixtureBound_mono_qep
     uniformStartMixtureBound Z K ℓ Dh encPt encT decT lam qep₁ q δ oa ida idb R A ≤
       uniformStartMixtureBound Z K ℓ Dh encPt encT decT lam qep₂ q δ oa ida idb R A := by
   unfold uniformStartMixtureBound
-  have hauth := fig8MixShortAuthV1_mono_qep Z K ℓ Dh encPt encT decT lam hqep q oa ida idb R
+  have := fig8MixShortAuthV1_mono_qep Z K ℓ Dh encPt encT decT lam hqep q oa ida idb R
     (fun o => RefuseB0.refuseCorrB0 (A o))
-  have hpriv := fig8MixShortPrivV1_mono_qep Z K ℓ Dh encPt encT decT lam hqep q oa ida idb R
+  have := fig8MixShortPrivV1_mono_qep Z K ℓ Dh encPt encT decT lam hqep q oa ida idb R
     (fun o => RefuseB0.refuseCorrB0 (A o))
-  have href := refineConst_mono_qep Z Dh encPt q δ hqep
-  have hhs := hiddenSaltMixtureBound_mono_qep Z K ℓ Dh encPt encT decT lam hqep q δ oa ida idb R
+  have := refineConst_mono_qep Z Dh encPt q δ hqep
+  have := hiddenSaltMixtureBound_mono_qep Z K ℓ Dh encPt encT decT lam hqep q δ oa ida idb R
     (fun o => RefuseB0.refuseCorrB0 (A o))
   gcongr
 

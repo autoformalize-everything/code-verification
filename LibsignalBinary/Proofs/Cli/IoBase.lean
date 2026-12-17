@@ -61,7 +61,7 @@ open VerifiedLibraries.RustStd (
 )
 open LibsignalBinary.Generated.Runtime (openAtom)
 open LibsignalBinary.Proofs.Runtime.Defs (
-  finishGrowU8FreshSpec finishGrowU8ReallocSpec
+  finishGrowU8FreshSpec finishGrowU8ReallocSpec openatCap
 )
 open LibsignalBinary.Proofs.Runtime.Spec (RuntimePlacement RuntimeLoadedCtx)
 open LibsignalBinary.Proofs.Cli.IoBase1 (
@@ -221,13 +221,13 @@ theorem errno_location_two_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
       ValidRelFilePath (cStringOfBytes pathBytes) ∧
       entries (normalizePath (cStringOfBytes pathBytes)) = none ∧
       ancestorWalkErrno? { entries := entries } (cStringOfBytes pathBytes) = none⌝ ∗
-    fdCredit 1 ∗
+    openatCap ∗
     fsEntries dqFs entries ∗
     ptsTo pathPtr dqPath (pathBytes ++ [0#8]) ∗
     ErrnoOwn
   post := fun _ rb' =>
     ⌜rb'.x0 = -1#64⌝ ∗
-    fdCredit 1 ∗
+    openatCap ∗
     fsEntries dqFs entries ∗
     ptsTo pathPtr dqPath (pathBytes ++ [0#8]) ∗
     ErrnoValOwn 2#32

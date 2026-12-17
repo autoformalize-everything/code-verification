@@ -10,7 +10,7 @@ limitations under the License.
 module
 
 public import ProofLib.VDec.Lift.FnGenMemSound
-import ProofLib.VDec.Lift.LeafAluSound
+import ProofLib.Sep.Tactics
 
 /-!
 # Function-Level Private Stack Slot & Pair Load/Store Soundness (`VDec.Lift.FnFrameMemSound`)
@@ -2489,7 +2489,7 @@ private theorem setWidth_setWidth_32 (w : BitVec 32) : BitVec.setWidth 32 (BitVe
 private theorem setWidth_signExtend_16_32 (h : BitVec 16) :
     BitVec.setWidth 32 (h.signExtend 64) = h.signExtend 32 := by
   apply BitVec.eq_of_getLsbD_eq; intro i hi
-  simp [BitVec.getElem_signExtend, hi]
+  simp [BitVec.getElem_signExtend, hi, show i < 64 by omega]
 
 private theorem setWidth_setWidth_16_32 (h : BitVec 16) :
     BitVec.setWidth 32 (BitVec.setWidth 64 h) = BitVec.setWidth 32 h := by
@@ -2499,7 +2499,7 @@ private theorem setWidth_setWidth_16_32 (h : BitVec 16) :
 private theorem setWidth_signExtend_8_32 (b : BitVec 8) :
     BitVec.setWidth 32 (b.signExtend 64) = b.signExtend 32 := by
   apply BitVec.eq_of_getLsbD_eq; intro i hi
-  simp [BitVec.getElem_signExtend, hi]
+  simp [BitVec.getElem_signExtend, hi, show i < 64 by omega]
 
 private theorem setWidth_setWidth_8_32 (b : BitVec 8) :
     BitVec.setWidth 32 (BitVec.setWidth 64 b) = BitVec.setWidth 32 b := by

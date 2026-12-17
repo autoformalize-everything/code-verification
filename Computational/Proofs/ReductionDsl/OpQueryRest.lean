@@ -15,15 +15,9 @@ public import Computational.Proofs.ReductionDsl.OpQuery
 /-!
 # Unused "rest" query tags for `ReductionDsl` interfaces
 
-Untrusted. `Iface.addRest I' Rt` extends an interface `I' : Iface S T'` with a family `Rt.R` of
-extra query tags that the program never uses. They exist so that the wire spec of the interface
-(`Σ g : Tag, dom g`) is in bijection with the trusted oracle `T'`: after `withOpQ` sends the
-tabled ops to some of the trusted primitive queries, the remaining primitive queries become
-`Rt` tags.
-
-`Comp.inlR` retags a program over `I'` as a program over `I'.addRest Rt` (each query `g` becomes
-`.inl g`). It preserves `eval` (`Comp.inlR_eval`), `cost`, `size` and weighted `queries` exactly.
-The same holds for single-stage and two-stage reductions (`inlRed`, `inlRed2`).
+Untrusted. `Iface.addRest I' Rt` extends `I' : Iface S T'` with extra unused query tags `Rt.R`,
+and `Comp.inlR` / `inlRed` / `inlRed2` retag programs while preserving semantics, cost, size, and
+weighted query counts.
 -/
 
 public section
@@ -90,10 +84,6 @@ variable (I' : Iface S T') (Rt : RestQ S T')
     (Iface.addRest I' Rt).qCost (.inl g) = I'.qCost g := rfl
 @[simp] theorem Iface.addRest_qCost_inr (r : Rt.R) :
     (Iface.addRest I' Rt).qCost (.inr r) = Rt.cost r := rfl
-theorem Iface.addRest_enc_inl (g : I'.Tag) (x : (I'.dom g).denote) :
-    (Iface.addRest I' Rt).enc (.inl g) x = I'.enc g x := rfl
-theorem Iface.addRest_enc_inr (r : Rt.R) (x : (Rt.dom r).denote) :
-    (Iface.addRest I' Rt).enc (.inr r) x = Rt.q r x := rfl
 
 /-- Retag a program over `I'` as a program over `I'.addRest Rt`. -/
 @[expose] def Comp.inlR : {Γ : List (Ty S)} → {t : Ty S} → Comp O I' Γ t →
@@ -114,37 +104,20 @@ theorem Iface.addRest_enc_inr (r : Rt.R) (x : (Rt.dom r).denote) :
 
 variable {I' Rt}
 
-/-- Retagging preserves the semantics exactly. -/
 @[simp] theorem Comp.inlR_eval {Γ : List (Ty S)} {t : Ty S} (c : Comp O I' Γ t) (ρ : Env Γ) :
     (Comp.inlR I' Rt c).eval ρ = c.eval ρ := by
-  induction c with
-  | ret e => rfl
-  | bind c k ihc ihk => simp only [Comp.inlR, Comp.eval, ihc, ihk]
-  | ite b c d ihc ihd => simp only [Comp.inlR, Comp.eval, ihc, ihd]
-  | caseOpt e n s ihn ihs => simp only [Comp.inlR, Comp.eval, ihn, ihs]
-  | caseSum e l r ihl ihr => simp only [Comp.inlR, Comp.eval, ihl, ihr]
-  | sample s e => rfl
-  | query g e => rfl
-  | iter n e body ih => simp only [Comp.inlR, Comp.eval, ih]
-  | findM K l p ih => simp only [Comp.inlR, Comp.eval, ih]
-  | anyM K l p ih => simp only [Comp.inlR, Comp.eval, ih]
-  | mapM K l f ih => simp only [Comp.inlR, Comp.eval, ih]
-  | consumeFirstM K l p mk ih => simp only [Comp.inlR, Comp.eval, ih]
-  | foldM K l z f ih => simp only [Comp.inlR, Comp.eval, ih]
+  induction c <;> simp only [Comp.inlR, Comp.eval, *] <;> rfl
 
-/-- Retagging preserves the static cost exactly. -/
 @[simp] theorem Comp.inlR_cost {Γ : List (Ty S)} {t : Ty S} (c : Comp O I' Γ t) :
     (Comp.inlR I' Rt c).cost = c.cost := by
   induction c <;> simp only [Comp.inlR, Comp.cost, Iface.addRest_qCost_inl, Iface.addRest_smp, *]
   all_goals rfl
 
-/-- Retagging preserves the syntax-tree size exactly. -/
 @[simp] theorem Comp.inlR_size {Γ : List (Ty S)} {t : Ty S} (c : Comp O I' Γ t) :
     (Comp.inlR I' Rt c).size = c.size := by
   induction c <;> simp only [Comp.inlR, Comp.size, *]
   all_goals rfl
 
-/-- Retagging preserves weighted query counts (the weight of `.inl g` is that of `g`). -/
 theorem Comp.inlR_queries (w : (Iface.addRest I' Rt).Tag → ℕ) (ws : I'.smp.Samp → ℕ)
     {Γ : List (Ty S)} {t : Ty S} (c : Comp O I' Γ t) :
     (Comp.inlR I' Rt c).queries w ws = c.queries (fun g => w (.inl g)) ws := by
@@ -176,14 +149,10 @@ variable (I' Rt) in
   handlePost := Comp.inlR I' Rt R.handlePost
   finish := Comp.inlR I' Rt R.finish
 
-theorem handlerImpl_inlR {σ : Ty S} (h : Comp O I' [σ, C.Q] (.prod C.R σ)) :
+private theorem handlerImpl_inlR {σ : Ty S} (h : Comp O I' [σ, C.Q] (.prod C.R σ)) :
     handlerImpl (C := C) (Comp.inlR I' Rt h) = handlerImpl (C := C) h := by
-  funext q
-  rcases q with n | t
-  · rfl
-  · simp only [handlerImpl, Comp.inlR_eval]
+  funext q; rcases q with _ | _ <;> [rfl; simp only [handlerImpl, Comp.inlR_eval]]
 
-/-- Retagging preserves single-stage reduction semantics. -/
 @[simp] theorem inlRed_eval (R : CostedReduction O I' G C rIn aIn aOut out)
     (A : aIn.denote → OracleComp (unifSpec + G) aOut.denote) (x : rIn.denote) :
     (inlRed I' Rt R).eval A x = R.eval A x := by
@@ -203,63 +172,46 @@ theorem inlRed_totalQueries (R : CostedReduction O I' G C rIn aIn aOut out)
     (inlRed I' Rt R).totalQueries w ws q = R.totalQueries (fun g => w (.inl g)) ws q := by
   simp only [CostedReduction.totalQueries, inlRed, Comp.inlR_queries]
 
-theorem runFuel_inlR {σ : Ty S} (h : Comp O I' [σ, C.Q] (.prod C.R σ)) {α : Type} (dflt : α)
-    (oa : OracleComp (unifSpec + G) α) :
+private theorem runFuel_inlR {σ : Ty S} (h : Comp O I' [σ, C.Q] (.prod C.R σ)) {α : Type}
+    (dflt : α) (oa : OracleComp (unifSpec + G) α) :
     ∀ (f : ℕ) (s : σ.denote),
       runFuel (C := C) (Comp.inlR I' Rt h) dflt oa f s = runFuel (C := C) h dflt oa f s := by
   induction oa using OracleComp.inductionOn with
-  | pure x => intro f s; rw [runFuel_pure', runFuel_pure']
-  | query_bind q mx ih =>
-    intro f s
-    rcases q with n | t
-    · rw [runFuel_inl', runFuel_inl']
-      exact bind_congr fun u => ih u f s
+  | pure _ => intro _ _; rw [runFuel_pure', runFuel_pure']
+  | query_bind q _ ih =>
+    intro f s; rcases q with _ | _
+    · rw [runFuel_inl', runFuel_inl']; exact bind_congr fun u => ih u f s
     · cases f with
       | zero => rw [runFuel_inr_zero', runFuel_inr_zero']
       | succ f =>
         rw [runFuel_inr_succ', runFuel_inr_succ', Comp.inlR_eval]
         exact bind_congr fun p => ih _ f p.2
 
-theorem inlRed2_run1 (R : TwoStageCostedReduction O I' G C rIn aIn aOut ch rIn2 out) {α : Type}
-    (dflt : α) (oa : OracleComp (unifSpec + G) α) :
+private theorem inlRed2_run1 (R : TwoStageCostedReduction O I' G C rIn aIn aOut ch rIn2 out)
+    {α : Type} (dflt : α) (oa : OracleComp (unifSpec + G) α) :
     ∀ (f : ℕ) (s : R.σ.denote), (inlRed2 I' Rt R).run1 dflt oa f s = R.run1 dflt oa f s := by
   induction oa using OracleComp.inductionOn with
-  | pure x => intro f s; rw [run1_pure', run1_pure']
-  | query_bind q mx ih =>
-    intro f s
-    rcases q with n | t
-    · rw [run1_inl', run1_inl']
-      exact bind_congr fun u => ih u f s
+  | pure _ => intro _ _; rw [run1_pure', run1_pure']
+  | query_bind q _ ih =>
+    intro f s; rcases q with _ | _
+    · rw [run1_inl', run1_inl']; exact bind_congr fun u => ih u f s
     · cases f with
       | zero => rw [run1_inr_zero', run1_inr_zero']
       | succ f =>
-        rw [run1_inr_succ', run1_inr_succ']
-        simp only [inlRed2, Comp.inlR_eval]
-        refine bind_congr fun res => ?_
-        rcases res with ⟨v, s'⟩ | ⟨c, p, s'⟩
-        · exact ih _ f s'
-        · rfl
+        rw [run1_inr_succ', run1_inr_succ']; simp only [inlRed2, Comp.inlR_eval]
+        exact bind_congr fun res => by rcases res with ⟨_, _⟩ | ⟨_, _, _⟩ <;> [exact ih _ f _; rfl]
 
-/-- Retagging preserves stage-1 semantics. -/
 @[simp] theorem inlRed2_eval1 (R : TwoStageCostedReduction O I' G C rIn aIn aOut ch rIn2 out)
     (A : aIn.denote → OracleComp (unifSpec + G) aOut.denote) (x : rIn.denote) (fuel : ℕ)
-    (dflt : aOut.denote) :
-    (inlRed2 I' Rt R).eval1 A x fuel dflt = R.eval1 A x fuel dflt := by
-  simp only [TwoStageCostedReduction.eval1]
-  rw [Comp.inlR_eval]
-  refine bind_congr fun r => ?_
-  rw [inlRed2_run1]
-  refine bind_congr fun m => ?_
-  rcases m with ⟨b, s'⟩ | ⟨t, c, p, s', k⟩
-  · simp only [Comp.inlR_eval]
-  · rfl
+    (dflt : aOut.denote) : (inlRed2 I' Rt R).eval1 A x fuel dflt = R.eval1 A x fuel dflt := by
+  simp only [TwoStageCostedReduction.eval1, Comp.inlR_eval]
+  refine bind_congr fun _ => ?_; rw [inlRed2_run1]
+  exact bind_congr fun m => by rcases m with ⟨_, _⟩ | ⟨_, _, _, _, _⟩ <;> rfl
 
-/-- Retagging preserves stage-2 semantics. -/
 @[simp] theorem inlRed2_eval2 (R : TwoStageCostedReduction O I' G C rIn aIn aOut ch rIn2 out)
     (m : Mid G aOut.denote R.π.denote R.σ.denote ch.denote) (y : rIn2.denote) (fuel : ℕ)
-    (dflt : aOut.denote) :
-    (inlRed2 I' Rt R).eval2 m y fuel dflt = R.eval2 m y fuel dflt := by
-  rcases m with ⟨b, s⟩ | ⟨t, c, p, s, k⟩
+    (dflt : aOut.denote) : (inlRed2 I' Rt R).eval2 m y fuel dflt = R.eval2 m y fuel dflt := by
+  rcases m with ⟨_, _⟩ | ⟨_, _, _, _, _⟩
   · simp only [TwoStageCostedReduction.eval2, pure_bind, inlRed2, Comp.inlR_eval]
   · simp only [TwoStageCostedReduction.eval2, inlRed2, Comp.inlR_eval, runFuel_inlR]
 
@@ -270,10 +222,5 @@ theorem inlRed2_run1 (R : TwoStageCostedReduction O I' G C rIn aIn aOut ch rIn2 
 @[simp] theorem inlRed2_size (R : TwoStageCostedReduction O I' G C rIn aIn aOut ch rIn2 out) :
     (inlRed2 I' Rt R).size = R.size := by
   simp only [TwoStageCostedReduction.size, inlRed2, Comp.inlR_size]
-
-theorem inlRed2_totalQueries (R : TwoStageCostedReduction O I' G C rIn aIn aOut ch rIn2 out)
-    (w : (Iface.addRest I' Rt).Tag → ℕ) (ws : I'.smp.Samp → ℕ) (q : ℕ) :
-    (inlRed2 I' Rt R).totalQueries w ws q = R.totalQueries (fun g => w (.inl g)) ws q := by
-  simp only [TwoStageCostedReduction.totalQueries, inlRed2, Comp.inlR_queries]
 
 end Computational.Proofs.ReductionDsl.OpQuery

@@ -34,7 +34,9 @@ use std::io::{BufReader, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
-use isa_oracle::{Arm64Oracle, CpuState, FaultKind, Outcome, TestInput};
+use isa_oracle::{
+    Arm64Oracle, CpuState, DivOpEffect, FaultKind, MemAccess, Outcome, StepEffectTrace, TestInput,
+};
 
 const CMD_QUIT: u8 = 0x00;
 const CMD_LOAD: u8 = 0x01;
@@ -42,6 +44,9 @@ const CMD_STEP: u8 = 0x02;
 const CMD_RUN: u8 = 0x03;
 const CMD_READ: u8 = 0x04;
 const CMD_RUN_BATCH: u8 = 0x05;
+const CMD_STEP_EFFECTS: u8 = 0x06;
+const CMD_RUN_BATCH_EFFECTS: u8 = 0x07;
+const CMD_RUN_EFFECTS: u8 = 0x08;
 
 /// Serialize a [`CpuState`] (`801` bytes, little-endian) into `buf`.
 pub fn encode_cpu_state(buf: &mut Vec<u8>, state: &CpuState) {
@@ -219,6 +224,90 @@ pub fn decode_outcome(bytes: &[u8], off: &mut usize) -> Result<Outcome, String> 
     }
 }
 
+/// Deserialize one [`StepEffectTrace`] matching `Testing.Harness.pushStepEffects` in `Serve.lean`.
+pub fn decode_step_effects(bytes: &[u8], off: &mut usize) -> Result<StepEffectTrace, String> {
+    let pc = read_u64(bytes, off)?;
+    let branch_tag = read_u8(bytes, off)?;
+    let branch_taken = match branch_tag {
+        0 => None,
+        1 => Some(false),
+        2 => Some(true),
+        other => {
+            return Err(format!(
+                "invalid branch tag {other} in StepEffectTrace from diff_eval --serve"
+            ));
+        }
+    };
+    let flags = read_u8(bytes, off)?;
+    let has_var_time = (flags & 1) != 0;
+    let has_non_dit = (flags & 2) != 0;
+    let has_pc = (flags & 4) != 0;
+
+    let num_reads = read_u32(bytes, off)? as usize;
+    let mut mem_reads = Vec::with_capacity(num_reads);
+    for _ in 0..num_reads {
+        let addr = read_u64(bytes, off)?;
+        let n = read_u64(bytes, off)?;
+        mem_reads.push(MemAccess { addr, bytes: n });
+    }
+
+    let num_writes = read_u32(bytes, off)? as usize;
+    let mut mem_writes = Vec::with_capacity(num_writes);
+    for _ in 0..num_writes {
+        let addr = read_u64(bytes, off)?;
+        let n = read_u64(bytes, off)?;
+        mem_writes.push(MemAccess { addr, bytes: n });
+    }
+
+    let num_divs = read_u32(bytes, off)? as usize;
+    let mut div_ops = Vec::with_capacity(num_divs);
+    for _ in 0..num_divs {
+        let width_bits = read_u8(bytes, off)?;
+        let signed = read_u8(bytes, off)? != 0;
+        let rn = read_u64(bytes, off)?;
+        let rm = read_u64(bytes, off)?;
+        div_ops.push(DivOpEffect {
+            width_bits,
+            signed,
+            rn,
+            rm,
+        });
+    }
+
+    let num_non_dit = read_u32(bytes, off)? as usize;
+    let mut non_dit_vals = Vec::with_capacity(num_non_dit);
+    for _ in 0..num_non_dit {
+        non_dit_vals.push(read_u64(bytes, off)?);
+    }
+
+    Ok(StepEffectTrace {
+        pc,
+        has_pc,
+        branch_taken,
+        mem_reads,
+        mem_writes,
+        prefetches: Vec::new(),
+        has_var_time,
+        div_ops,
+        has_non_dit,
+        non_dit_vals,
+    })
+}
+
+/// Deserialize `(Outcome, Vec<StepEffectTrace>)` matching `pushOutcomeWithEffects` in `Serve.lean`.
+pub fn decode_outcome_with_effects(
+    bytes: &[u8],
+    off: &mut usize,
+) -> Result<(Outcome, Vec<StepEffectTrace>), String> {
+    let outcome = decode_outcome(bytes, off)?;
+    let num_steps = read_u32(bytes, off)? as usize;
+    let mut traces = Vec::with_capacity(num_steps);
+    for _ in 0..num_steps {
+        traces.push(decode_step_effects(bytes, off)?);
+    }
+    Ok((outcome, traces))
+}
+
 /// Persistent out-of-process [`Arm64Oracle`] backed by `diff_eval --serve`.
 pub struct LeanOracle {
     diff_eval_bin: PathBuf,
@@ -313,6 +402,96 @@ impl LeanOracle {
             }
             Err(e) => Outcome::OracleError(e),
         }
+    }
+
+    /// Step one instruction via `CMD_STEP_EFFECTS`, returning `(Outcome, Vec<StepEffectTrace>)`.
+    pub fn step_traced(&mut self) -> (Outcome, Vec<StepEffectTrace>) {
+        if let Err(e) = self.send_frame(&[CMD_STEP_EFFECTS]) {
+            return (Outcome::OracleError(e), Vec::new());
+        }
+        match self.recv_frame() {
+            Ok(resp) => {
+                let mut off = 0;
+                decode_outcome_with_effects(&resp, &mut off)
+                    .unwrap_or_else(|e| (Outcome::OracleError(e), Vec::new()))
+            }
+            Err(e) => (Outcome::OracleError(e), Vec::new()),
+        }
+    }
+
+    /// Load and run `input` via `CMD_RUN_EFFECTS`, returning `(Outcome, Vec<StepEffectTrace>)`.
+    pub fn run_traced(&mut self, input: &TestInput) -> (Outcome, Vec<StepEffectTrace>) {
+        self.tx_buf.clear();
+        self.tx_buf.push(CMD_RUN_EFFECTS);
+        encode_test_input(&mut self.tx_buf, input);
+        let payload = std::mem::take(&mut self.tx_buf);
+        let send_res = self.send_frame(&payload);
+        self.tx_buf = payload;
+        if let Err(e) = send_res {
+            return (Outcome::OracleError(e), Vec::new());
+        }
+        match self.recv_frame() {
+            Ok(resp) => {
+                let mut off = 0;
+                decode_outcome_with_effects(&resp, &mut off)
+                    .unwrap_or_else(|e| (Outcome::OracleError(e), Vec::new()))
+            }
+            Err(e) => (Outcome::OracleError(e), Vec::new()),
+        }
+    }
+
+    /// Evaluate a batch of [`TestInput`]s in parallel via `CMD_RUN_BATCH_EFFECTS`, returning
+    /// `(Outcome, Vec<StepEffectTrace>)` per input.
+    pub fn run_batch_traced(
+        &mut self,
+        inputs: &[TestInput],
+    ) -> Vec<(Outcome, Vec<StepEffectTrace>)> {
+        if inputs.is_empty() {
+            return Vec::new();
+        }
+        self.tx_buf.clear();
+        self.tx_buf.reserve(5 + inputs.len() * 880);
+        self.tx_buf.push(CMD_RUN_BATCH_EFFECTS);
+        self.tx_buf
+            .extend_from_slice(&(inputs.len() as u32).to_le_bytes());
+        for inp in inputs {
+            encode_test_input(&mut self.tx_buf, inp);
+        }
+        let payload = std::mem::take(&mut self.tx_buf);
+        let send_res = self.send_frame(&payload);
+        self.tx_buf = payload;
+        if let Err(e) = send_res {
+            return vec![(Outcome::OracleError(e), Vec::new()); inputs.len()];
+        }
+        let resp = match self.recv_frame() {
+            Ok(r) => r,
+            Err(e) => return vec![(Outcome::OracleError(e), Vec::new()); inputs.len()],
+        };
+        let mut off = 0;
+        let count = match read_u32(&resp, &mut off) {
+            Ok(c) => c as usize,
+            Err(e) => return vec![(Outcome::OracleError(e), Vec::new()); inputs.len()],
+        };
+        if count != inputs.len() {
+            return vec![
+                (
+                    Outcome::OracleError(format!(
+                        "diff_eval --serve RUN_BATCH_EFFECTS returned {count} outcomes for {} inputs",
+                        inputs.len()
+                    )),
+                    Vec::new()
+                );
+                inputs.len()
+            ];
+        }
+        let mut out = Vec::with_capacity(count);
+        for _ in 0..count {
+            match decode_outcome_with_effects(&resp, &mut off) {
+                Ok(pair) => out.push(pair),
+                Err(e) => out.push((Outcome::OracleError(e), Vec::new())),
+            }
+        }
+        out
     }
 }
 

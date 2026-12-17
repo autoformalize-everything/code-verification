@@ -10,11 +10,9 @@ limitations under the License.
 module
 
 public import Computational.Proofs.E2E.Dsl.SpqrSimChain -- proof-setup: allow-public-import
-import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.ChainDir
-import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.ChainRecv
-public import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.TightSize -- proof-setup: allow-public-import
-import LibsignalBinary.Proofs.SpqrV1Sync.ChainSync
-public import LibsignalBinary.Proofs.SpqrV1Sync.ChainSyncBase
+import LibsignalBinary.UntrustedSpecs.SpqrV1.SyncSendTotal
+public import LibsignalBinary.UntrustedSpecs.SpqrV1.SyncSendDefs
+import LibsignalBinary.UntrustedSpecs.SpqrV1.SyncChain
 public import Computational.Proofs.E2E.ComposedBinaryLinkV1 -- proof-setup: allow-public-import
 public import Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables -- proof-setup: allow-public-import
 import Computational.Proofs.E2E.Dsl.ClampsLossless
@@ -51,12 +49,13 @@ open Computational.Proofs.E2E.Dsl.SpqrSimChain (spqrChainNextKeyC cost_spqrChain
   listGetExpr eval_listGetExpr cost_listGetExpr
   listSetExpr eval_listSetExpr cost_listSetExpr
   spqrEpochIdxExpr eval_spqrEpochIdxExpr cost_spqrEpochIdxExpr)
-open CryptoVerification.LibsignalSpqrV1 (MlKem Direction ChainParamsPB EpochDirectionPB
-  Chain KeyHistory ChainEpoch ChainEpochDirection spqrHkdfWith ChainResult bytesLt)
+open CryptoVerification.LibsignalSpqrV1 (MlKem Direction ChainParamsPB EpochDirectionPB Chain
+  KeyHistory ChainEpoch ChainEpochDirection spqrHkdfWith ChainResult bytesLt)
 open CryptoVerification.SpqrV1Sync.ChainSync (ChainOk RecvDirOk dparams seedAt)
-open LibsignalBinary.Proofs.SpqrV1Sync.ChainSyncBase (dparams_maxOoo dparams_maxJump
+open CryptoVerification.SpqrV1Sync.SendTotal (RecvSmallTight)
+open LibsignalBinary.UntrustedSpecs.SpqrV1.SyncChain (dparams_maxOoo dparams_maxJump
   dparams_trimSize length_nextAt length_seedAt bytesLt_toBEBytes4 toBEBytes4_injective)
-open CryptoVerification.SpqrV1Sync.SendTotal (RecvSmallTight crcv_epochIdx_eq st_recvPrev_tight)
+open LibsignalBinary.UntrustedSpecs.SpqrV1.SyncSendTotal (crcv_epochIdx_eq st_recvPrev_tight)
 
 /-! ## `KeyHistory` entry encoding -/
 

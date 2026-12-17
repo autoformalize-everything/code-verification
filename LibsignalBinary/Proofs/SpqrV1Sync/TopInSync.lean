@@ -44,80 +44,6 @@ open CryptoVerification.SpqrV1Sync.ChainSync
 open CryptoGames.LibsignalSession (ShaCompress SpqrDirection)
 open CryptoGames.HKDF (Salt)
 
-/-! ## Chain epoch of a braid state -/
-
-/-- Whether a braid state has already emitted the `EpochSecret` of its current braid epoch
-(the four CT-side states after `.headerReceived`). -/
-@[expose] def keyedB {F : ShaCompress} : St F → Bool
-  | .ct1Sampled _ | .ekReceivedCt1Sampled _ | .ct1Acknowledged _ | .ct2Sampled _ => true
-  | _ => false
-
-/-- Chain epoch reached by an honest party in braid state `st`. -/
-@[expose] def chainCur {F : ShaCompress} (st : St F) : ℕ :=
-  st.epoch.toNat - 1 + (if keyedB st then 1 else 0)
-
-/-! ## Serialized top-level state -/
-
-/-- `PqRatchetStatePB` record assembled from braid state `st`, `vn?`, and optional `Chain`. -/
-@[expose] def topPb {F : ShaCompress} (st : St F) (vn? : Option VersionNegotiationPB) (ch? : Option Chain) :
-    PqRatchetStatePB V1State :=
-  { inner := some st.into_pb, versionNegotiation := vn?, chain := ch?.map Chain.intoPb }
-
-@[expose] def topBytes (F : ShaCompress) (K : MlKem) (st : St F) (vn? : Option VersionNegotiationPB)
-    (ch? : Option Chain) : Bytes :=
-  (spqrDeps F K).encodeState (topPb st vn? ch?)
-
-/-- Initial `VersionNegotiationPB` stored by `Top.initialState` (`Version.v1`, `dparams`). -/
-@[expose] def vnOf (dir : Direction) (authKey : Bytes) : VersionNegotiationPB :=
-  { authKey := authKey, direction := dir.toI32, minVersion := Version.v1.toI32,
-    chainParams := some dparams }
-
-/-- Decodes the braid `States` component from serialized `PqRatchetState` bytes. -/
-@[expose] def braidOf (F : ShaCompress) (K : MlKem) (bytes : Bytes) : Option (St F) :=
-  match LibsignalSpqrV1.decodeState (spqrDeps F K) bytes with
-  | .ok pb =>
-    match pb.inner with
-    | some v =>
-      match States.from_pb spqrPolyApi (spqrAuthApi F) v with
-      | .ok st => some st
-      | .error _ => none
-    | none => none
-  | .error _ => none
-
-/-- Initial braid state for direction `dir` (`init_a` for `.a2b`, `init_b` for `.b2a`). -/
-@[expose] def initStates (F : ShaCompress) (authKey : Bytes) : Direction → Except StatesPanic (St F)
-  | .a2b => States.init_a spqrPolyApi (spqrAuthApi F) authKey
-  | .b2a => States.init_b spqrPolyApi (spqrAuthApi F) authKey
-
-/-- Every link's send-direction `KeyHistory` is empty (`next_key` never records skipped keys). -/
-@[expose] def SendPrevNil (ch : Chain) : Prop :=
-  ∀ l ∈ ch.links, l.send.prev.data = []
-
-/-- Witnessed top-level state invariant joining `topBytes`, `ChainOk`, `chainCur`, and
-`SendPrevNil`. -/
-structure PartyTopW (F : ShaCompress) (K : MlKem) (authKey : Bytes) (dir : Direction)
-    (secret : ℕ → Bytes) (st : St F) (sendEp : ℕ) (sendCtr : ℕ → ℕ) (recvSet : ℕ → Finset ℕ)
-    (bytes : Bytes) (vn? : Option VersionNegotiationPB) (ch? : Option Chain) (chE : Chain) :
-    Prop where
-  hbytes : bytes = topBytes F K st vn? ch?
-  hvn : vn? = none ∨ vn? = some (vnOf dir authKey)
-  hch : ch? = some chE ∨
-    (ch? = none ∧ vn? = some (vnOf dir authKey) ∧
-      chainFromVersionNegotiation (spqrHkdfWith F) (vnOf dir authKey) = .ok chE)
-  hok : ChainOk F authKey dir secret sendCtr recvSet chE
-  hcur : chE.currentEpoch.toNat = chainCur st
-  hsendEp : chE.sendEpoch.toNat = sendEp
-  /-- The chain's `sendEpoch` is strictly below the current braid epoch. -/
-  hsendLe : sendEp + 1 ≤ st.epoch.toNat
-  /-- Every link's send key history is empty (used by `TopSize.partyTop_length_lt`). -/
-  hsendPrev : SendPrevNil chE
-
-/-- Existentially quantified top-level honest-party state invariant. -/
-@[expose] def PartyTop (F : ShaCompress) (K : MlKem) (authKey : Bytes) (dir : Direction)
-    (secret : ℕ → Bytes) (st : St F) (sendEp : ℕ) (sendCtr : ℕ → ℕ) (recvSet : ℕ → Finset ℕ)
-    (bytes : Bytes) : Prop :=
-  ∃ vn? ch? chE, PartyTopW F K authKey dir secret st sendEp sendCtr recvSet bytes vn? ch? chE
-
 /-! ## State and chain protobuf round-trips -/
 
 theorem decodeState_topBytes (F : ShaCompress) (K : MlKem) (st : St F)
@@ -1291,29 +1217,6 @@ theorem send_topBytes (F : ShaCompress) (K : MlKem) (st st' : St F)
   unfold LibsignalSpqrV1.send
   rw [decodeState_topBytes F K st vn? ch? hsize]
   simp only [topPb, spqrDeps, hcodec, liftStatesResult, h]
-
-/-- The `Ordering.equal` v1 message-handling branch of `Top.recv`. -/
-@[expose] def recvEqual (F : ShaCompress) (K : MlKem) (st : St F) (vn? : Option VersionNegotiationPB)
-    (ch? : Option Chain) (pre : MsgPreamble) : SpqrApiResult Recv := do
-  let sckaMsg ← (spqrDeps F K).msgDeserialize pre.epoch pre.remaining
-  let st0 ← (spqrDeps F K).statesFromPb st.into_pb
-  let (key, st1) ← (spqrDeps F K).statesRecv st0 sckaMsg
-  if pre.epoch == 0#64 then
-    .error (.panic .recvEpochUnderflow)
-  else do
-    let chain0 ← SpqrApiResult.ofError
-      (chainFrom (spqrHkdfWith F) (ch?.map Chain.intoPb) vn?)
-    let chain1 ←
-      match key with
-      | some epochSecret => SpqrApiResult.ofChainPanic (chain0.addEpoch (spqrHkdfWith F) epochSecret)
-      | none => pure chain0
-    let (chain2, msgKey) ←
-      SpqrApiResult.ofChainResult (chain1.recvKey (spqrHkdfWith F) (pre.epoch - 1#64) pre.index)
-    let newStateBytes := (spqrDeps F K).encodeState
-      { inner := some ((spqrDeps F K).statesIntoPb st1), versionNegotiation := none,
-        chain := some chain2.intoPb }
-    let outKey : MessageKey := if msgKey.isEmpty then none else some msgKey
-    .ok { state := newStateBytes, key := outKey }
 
 /-- `LibsignalSpqrV1.recv` on `topBytes` and a version-1 preamble dispatches to `recvEqual`. -/
 theorem recv_topBytes (F : ShaCompress) (K : MlKem) (authKey : Bytes) (dir : Direction) (st : St F)

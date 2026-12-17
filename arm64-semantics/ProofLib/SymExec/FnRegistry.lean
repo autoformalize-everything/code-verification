@@ -9,17 +9,19 @@ limitations under the License.
 
 module
 
+public import ProofLib.SymExec.FnRegistryCore
 public import ProofLib.Object.Types
 public meta import Lean
+public meta import ProofLib.SymExec.FnRegistryCore
 public meta import ProofLib.Object.Types
 
 /-!
-# Callee Contract Registry `@[fn_spec]` and Completeness Lint (`ProofLib.SymExec.FnRegistry`)
+# AArch64 Callee Contract Completeness Lint & Word-Tree Caches (`ProofLib.SymExec.FnRegistry`)
 
-Registers verified per-function contract theorems by their ELF/C symbol name (`@[fn_spec "sym"]`)
-so symbolic call tactics (`sym_call`) can look up callee specifications across module boundaries,
-and provides `#fn_specs` inspection plus `#check_fn_specs` completeness checking over `CodeAtom`
-`.call26` / `.jump26` relocations.
+Re-exports the ISA-agnostic `@[fn_spec]` registry and `#fn_specs` command from
+`ProofLib.SymExec.FnRegistryCore`, and adds AArch64-specific `.call26` / `.jump26` `CodeAtom`
+symbol extraction (`externalCallSymbolsOfAtom`, `externalCallSymbolsOfAtoms`), `#check_fn_specs`,
+and per-process `CodeWordTree` caches (`atomWordTreeDataCache`, `atomWordTreeDeclCache`).
 -/
 
 @[expose] public section
@@ -48,169 +50,6 @@ end
 namespace AtomSep
 
 open Lean Elab Command Term Meta
-
-/-- Persistent entry mapping an ELF/C symbol name `sym` to a verified `@[fn_spec]` theorem. -/
-structure FnSpecEntry where
-  /-- External ELF/C symbol name (e.g. `"upper_buf"`, `"read"`, `"__errno_location"`). -/
-  sym : String
-  /-- Fully qualified Lean declaration name of the contract theorem. -/
-  declName : Name
-  deriving Inhabited, Repr, BEq
-
-/-- Persistent environment state indexing `@[fn_spec]` entries by symbol name. -/
-abbrev FnSpecMap := Std.HashMap String (Array Name)
-
-/-- Insert an `FnSpecEntry` into a `FnSpecMap`, preserving registration order without duplicates. -/
-def FnSpecMap.insertEntry (m : FnSpecMap) (e : FnSpecEntry) : FnSpecMap :=
-  let cur := m.getD e.sym #[]
-  if cur.contains e.declName then m else m.insert e.sym (cur.push e.declName)
-
-/-- Persistent environment extension storing all `@[fn_spec]` registrations across modules. -/
-initialize fnSpecExt : SimplePersistentEnvExtension FnSpecEntry FnSpecMap ←
-  registerSimplePersistentEnvExtension {
-    addImportedFn := fun importedArrays =>
-      importedArrays.foldl (fun acc arr => arr.foldl FnSpecMap.insertEntry acc) {}
-    addEntryFn := FnSpecMap.insertEntry
-  }
-
-/-- Look up all `@[fn_spec]` theorem names registered for `sym` in `env`. -/
-def lookupFnSpecs (env : Environment) (sym : String) : Array Name :=
-  (fnSpecExt.getState env).getD sym #[]
-
-/-- Return all `(sym, declNames)` bindings currently registered in `env`, sorted by `sym`. -/
-def allFnSpecsSorted (env : Environment) : Array (String × Array Name) :=
-  let pairs := (fnSpecExt.getState env).toArray
-  pairs.qsort (fun a b => a.1 < b.1)
-
-/-- `@[fn_spec "sym"]` (or `@[fn_spec]`, defaulting to the last component of the declaration name)
-    registers a global `AbiCallOk` symbol contract theorem (`pl.symAddr "sym"`) for automatic
-    callee resolution in `sym_call` (both direct `.call26`/`.jump26` calls and `.rodata` `.abs64`
-    vtable `BLR`/`BR` dispatches) and completeness auditing in `#check_fn_specs`.
-
-    - Must have global visibility (never `local` or `scoped`); typically emitted automatically from
-      `<fn>_atom_ok` via `#derive_fn_specs sym "sym" from <fn>_atom_ok`.
-    - Ensure the referenced `def mySpec : AbiSpec` carries `@[expose]` under `public section` so
-      downstream `sym_call` callers can reduce `.pre`, `.post`, and `.stackNeed`. -/
-syntax (name := fnSpecAttr) "fn_spec" (ppSpace str)? : attr
-
-initialize registerBuiltinAttribute {
-  name := `fnSpecAttr
-  descr := "Register a per-function contract theorem for an ELF/C symbol (`@[fn_spec \"sym\"]`)"
-  applicationTime := .afterTypeChecking
-  add := fun declName stx attrKind => do
-    unless attrKind == .global do
-      throwError "@[fn_spec] must have global visibility so cross-module callers see the contract"
-    let sym ← match stx with
-      | `(attr| fn_spec $s:str) => pure s.getString
-      | `(attr| fn_spec) =>
-        match declName with
-        | .str _ last => pure last
-        | _ => throwError "@[fn_spec] requires an explicit symbol string on non-string declaration names"
-      | _ => throwError "invalid @[fn_spec] syntax; expected `@[fn_spec \"sym\"]` or `@[fn_spec]`"
-    if sym.isEmpty then
-      throwError "@[fn_spec] symbol name must be non-empty"
-    let env ← getEnv
-    let some info := env.find? declName
-      | throwError "unknown declaration `{declName}`"
-    match info with
-    | .thmInfo _ => pure ()
-    | _ =>
-      let (isPropTy, _, _) ← MetaM.toIO
-        (isProp info.type)
-        { fileName := "<fn_spec>", fileMap := default }
-        { env }
-      unless isPropTy do
-        throwError "@[fn_spec] may only be applied to theorems/propositions, got `{declName}`"
-    modifyEnv fun env => fnSpecExt.addEntry env { sym, declName }
-}
-
-/-- `#fn_specs` (or `#fn_specs "sym"`) prints all `@[fn_spec]` callee contracts currently
-    registered in the Lean environment (sorted by symbol name, or filtered to `"sym"`). -/
-syntax (name := fnSpecsCmd) "#fn_specs" (ppSpace str)? : command
-
-/-- Command elaborator for `#fn_specs`. -/
-@[command_elab fnSpecsCmd]
-def elabFnSpecsCmd : CommandElab := fun stx => do
-  let filter? : Option String ← match stx with
-    | `(command| #fn_specs $s:str) => pure (some s.getString)
-    | `(command| #fn_specs) => pure none
-    | _ => throwUnsupportedSyntax
-  let env ← getEnv
-  match filter? with
-  | some sym =>
-    let decls := lookupFnSpecs env sym
-    if decls.isEmpty then
-      logInfo m!"@[fn_spec] `{sym}`: (none registered)"
-    else
-      let lines := decls.toList.map (fun d => m!"  - {MessageData.ofConstName d}")
-      logInfo m!"@[fn_spec] `{sym}` ({decls.size}):\n{MessageData.joinSep lines "\n"}"
-  | none =>
-    let all := allFnSpecsSorted env
-    if all.isEmpty then
-      logInfo m!"@[fn_spec]: no contracts registered in current environment"
-    else
-      let lines := all.toList.map fun (sym, decls) =>
-        let names := MessageData.joinSep (decls.toList.map MessageData.ofConstName) ", "
-        m!"  `{sym}` → [{names}]"
-      logInfo m!"Registered @[fn_spec] contracts ({all.size} symbols):\n{MessageData.joinSep lines "\n"}"
-
-/-- Evaluate a closed `Expr` of type `List String` via safe `Meta.whnf` reduction. -/
-partial def reduceStringList (e : Expr) : MetaM (Array String) := do
-  let mut cur := e
-  let mut acc : Array String := #[]
-  let mut fuel := 4096
-  while fuel > 0 do
-    fuel := fuel - 1
-    let w ← withTransparency .all (whnf cur)
-    if w.isAppOfArity ``List.nil 1 then
-      return acc
-    else if w.isAppOfArity ``List.cons 3 then
-      let head ← withTransparency .all (whnf (w.getArg! 1))
-      let some s ← reduceStringExpr? head
-        | throwError "#check_fn_specs: could not reduce symbol string `{head}` to a literal"
-      acc := acc.push s
-      cur := w.getArg! 2
-    else
-      throwError "#check_fn_specs: could not reduce list `{w}` to `List.nil` / `List.cons`"
-  throwError "#check_fn_specs: exceeded reduction fuel while extracting symbol list"
-where
-  /-- Reduce a closed `String` expression to a concrete `String` literal. -/
-  reduceStringExpr? (sExpr : Expr) : MetaM (Option String) := do
-    if let .lit (.strVal s) := sExpr then
-      return some s
-    -- Also handle `String.ofList [Char.ofNat ...]` if produced by whnf
-    if sExpr.isAppOfArity ``String.ofList 1 then
-      let mut csExpr := sExpr.getArg! 0
-      let mut chars : List Char := []
-      let mut cfuel := 1024
-      while cfuel > 0 do
-        cfuel := cfuel - 1
-        let cw ← withTransparency .all (whnf csExpr)
-        if cw.isAppOfArity ``List.nil 1 then
-          return some (String.ofList chars.reverse)
-        else if cw.isAppOfArity ``List.cons 3 then
-          let ch ← withTransparency .all (whnf (cw.getArg! 1))
-          let some n ← reduceNatLit? ch
-            | return none
-          chars := Char.ofNat n :: chars
-          csExpr := cw.getArg! 2
-        else
-          return none
-    return none
-  reduceNatLit? (cExpr : Expr) : MetaM (Option Nat) := do
-    if cExpr.isAppOfArity ``Char.ofNat 1 then
-      let nw ← withTransparency .all (whnf (cExpr.getArg! 0))
-      if let .lit (.natVal n) := nw then return some n else return none
-    if cExpr.isAppOfArity ``Char.mk 2 then
-      let uw ← withTransparency .all (whnf (cExpr.getArg! 0))
-      if uw.isAppOfArity ``UInt32.ofBitVec 1 then
-        let bw ← withTransparency .all (whnf (uw.getArg! 0))
-        if bw.isAppOfArity ``BitVec.ofFin 2 then
-          let fw ← withTransparency .all (whnf (bw.getArg! 1))
-          if fw.isAppOfArity ``Fin.mk 3 then
-            let vw ← withTransparency .all (whnf (fw.getArg! 1))
-            if let .lit (.natVal n) := vw then return some n else return none
-    return none
 
 /-- `#check_fn_specs <atoms> [ignoring [<str>, ...]]` checks at elaboration time that every
     external `.call26` / `.jump26` symbol target in `<atoms> : List AtomSep.ObjLink.CodeAtom` has at
@@ -252,6 +91,50 @@ def elabCheckFnSpecsCmd : CommandElab := fun stx => do
   if !missing.isEmpty then
     let missingFmt := String.intercalate ", " (missing.toList.map fun s => s!"`{s}`")
     throwError "#check_fn_specs failed: missing @[fn_spec] contract(s) for external call target(s): {missingFmt}"
+
+/-- Persistent entry associating a `CodeAtom` declaration with a pre-derived, kernel-verified
+    `(treeDef, treeOk)` `CodeWordTree` pair (`#derive_code_word_tree`). -/
+structure CodeWordTreeEntry where
+  /-- Fully qualified `CodeAtom` declaration name. -/
+  atomName : Name
+  /-- Fully qualified `ObjLink.CodeWordTree` definition name. -/
+  treeDef : Name
+  /-- Fully qualified validity theorem name (`CodeWordTree.Valid treeDef atom nWords = true`). -/
+  treeOk : Name
+  /-- Number of 32-bit instruction words certified by `treeOk`. -/
+  nWords : Nat
+  /-- Whether `(treeDef, treeOk)` are exported (`public`) and usable by downstream modules. -/
+  isPublic : Bool
+  deriving Inhabited, Repr, BEq
+
+/-- Persistent environment map from `CodeAtom` declaration name to registered `CodeWordTree`
+    entries (ordered with newest/most-local candidates retained without duplicates). -/
+abbrev CodeWordTreeMap := Std.HashMap Name (Array CodeWordTreeEntry)
+
+/-- Insert a `CodeWordTreeEntry` into `CodeWordTreeMap` without duplicating `(treeDef, treeOk)`. -/
+def CodeWordTreeMap.insertEntry (m : CodeWordTreeMap) (e : CodeWordTreeEntry) : CodeWordTreeMap :=
+  let cur := m.getD e.atomName #[]
+  if cur.any fun x => x.treeDef == e.treeDef && x.treeOk == e.treeOk then m
+  else m.insert e.atomName (cur.push e)
+
+/-- Persistent environment extension storing `#derive_code_word_tree` registrations across async
+    theorem branches in the same module and across downstream importing modules. Private entries
+    remain module-local and are filtered out when loading imported `.olean`s. -/
+initialize codeWordTreeExt : SimplePersistentEnvExtension CodeWordTreeEntry CodeWordTreeMap ←
+  registerSimplePersistentEnvExtension {
+    addImportedFn := fun importedArrays =>
+      importedArrays.foldl (fun acc arr =>
+        arr.foldl (fun m e => if e.isPublic then CodeWordTreeMap.insertEntry m e else m) acc) {}
+    addEntryFn := CodeWordTreeMap.insertEntry
+  }
+
+/-- Look up all pre-derived `CodeWordTreeEntry` registrations for `atomName` in `env`. -/
+def lookupCodeWordTreeDecls (env : Environment) (atomName : Name) : Array CodeWordTreeEntry :=
+  (codeWordTreeExt.getState env).getD atomName #[]
+
+/-- Register a pre-derived `(treeDef, treeOk)` `CodeWordTreeEntry` in the active environment. -/
+def registerCodeWordTreeDecl (entry : CodeWordTreeEntry) : CoreM Unit :=
+  modifyEnv (codeWordTreeExt.addEntry · entry)
 
 /-- Per-process `MetaM` cache of precomputed `CodeWordTree` word arrays, tree expressions, and word
     counts keyed by `CodeAtom` declaration name. -/

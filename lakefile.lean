@@ -19,12 +19,12 @@ game-based definitions in `Computational/Specifications/` and
 `Symbolic/Specifications/Model/`).
 
 Whenever a `GeneratedLean.*` module is fetched or built, `target rustExports` (hooked into
-`Module.inputFacet` by `generatedInputFacet`) lazily runs `arm64-semantics/tools/rust-obj2lean` on
+`Module.inputFacet` by `generatedInputFacet`) lazily runs `arm64-semantics/tools/elf2lean` on
 each `translation.toml` in `exportConfigs` and populates `.GeneratedLean/`. Queries and targets
 that do not touch `GeneratedLean.*` never invoke `cargo` or `rustc`.
 -/
 
-/-- Per-subsystem translation configurations passed to `rust-obj2lean` for `libsignal-cli.elf`. -/
+/-- Per-subsystem translation configurations passed to `elf2lean` for `libsignal-cli.elf`. -/
 def exportConfigs : Array FilePath := #[
   "LibsignalBinary/Proofs/Build/runtime.toml",
   "LibsignalBinary/Proofs/Build/cli.toml",
@@ -118,9 +118,13 @@ def computeRelativeFilesTrace (dir : FilePath) (caption : String) (files : Array
 def rustcBuildTrace (rustc : String) : BuildTrace :=
   .ofHash (pureHash rustc) s!"rustc: {rustc}"
 
-/-- Normalized value of `RUST_OBJ2LEAN_PERTURB_BYTES` (`"0"` when unset or empty). -/
+/-- Normalized value of `ELF2LEAN_PERTURB_BYTES` (falling back to `RUST_OBJ2LEAN_PERTURB_BYTES`,
+`"0"` when unset or empty). -/
 def perturbBytesEnv : IO String := do
-  match ← IO.getEnv "RUST_OBJ2LEAN_PERTURB_BYTES" with
+  let raw ← match ← IO.getEnv "ELF2LEAN_PERTURB_BYTES" with
+    | some v => pure (some v)
+    | none => IO.getEnv "RUST_OBJ2LEAN_PERTURB_BYTES"
+  match raw with
   | some v =>
     let t := v.trimAscii.toString
     return if t.isEmpty then "0" else t
@@ -311,13 +315,13 @@ def ensureRustExports (dir : FilePath) : JobM (BuildTrace × Array FilePath) := 
   let iniPos ← getLogPos
   updateAction .build
   IO.FS.createDirAll genDir
-  -- Do not pre-delete outputs before running `rust-obj2lean` so its `write_if_changed` check
+  -- Do not pre-delete outputs before running `elf2lean` so its `write_if_changed` check
   -- preserves existing `.lean` mtimes when generated output text is unchanged.
   let manifest := dir / "arm64-semantics" / "tools" / "Cargo.toml"
   let mut args : Array String := #[
     "run", "--release", "--quiet", "--locked",
     "--manifest-path", manifest.toString,
-    "--bin", "rust-obj2lean",
+    "--bin", "elf2lean",
     "--",
     "--out-dir", genDir.toString
   ]
@@ -337,7 +341,7 @@ def ensureRustExports (dir : FilePath) : JobM (BuildTrace × Array FilePath) := 
   if out.exitCode != 0 then
     for p in allOutputPaths ++ companionBinPaths do
       removeFileIfExists p
-    error s!"rust-obj2lean failed with exit code {out.exitCode}"
+    error s!"elf2lean failed with exit code {out.exitCode}"
   -- Copy the verified zero-stub `libsignal-cli.elf` (`43c103ec...`) built/staged by `build_atoms.sh`
   -- to `.GeneratedLean/GeneratedLean/LibsignalCliBinPlacement.bin` (if missing or changed) so
   -- `LibsignalCliBinPlacement.lean` embeds slices from its own `.bin` sidecar without referencing
@@ -386,7 +390,7 @@ def ensureRustExports (dir : FilePath) : JobM (BuildTrace × Array FilePath) := 
     args := #[
       "run", "--release", "--quiet", "--locked",
       "--manifest-path", manifest.toString,
-      "--bin", "rust-obj2lean",
+      "--bin", "elf2lean",
       "--",
       "place-elf",
       "--elf", plBinRel.toString,
@@ -419,10 +423,10 @@ def ensureRustExports (dir : FilePath) : JobM (BuildTrace × Array FilePath) := 
   if placeOut.exitCode != 0 then
     for p in allOutputPaths ++ companionBinPaths do
       removeFileIfExists p
-    error s!"rust-obj2lean place-elf failed with exit code {placeOut.exitCode}:\n{placeOut.stderr}"
+    error s!"elf2lean place-elf failed with exit code {placeOut.exitCode}:\n{placeOut.stderr}"
   for p in allOutputPaths ++ companionBinPaths do
     unless ← p.pathExists do
-      error s!"rust-obj2lean succeeded, but expected output is missing: {p}"
+      error s!"elf2lean succeeded, but expected output is missing: {p}"
   let buildLog := (← getLog).takeFrom iniPos
   IO.FS.createDirAll buildDir
   writeBuildTrace buildTraceFile fullTrace allRelOutputs buildLog
@@ -460,11 +464,13 @@ require «arm64-semantics» from "arm64-semantics"
 require «verified-libraries» from "arm64-semantics/VerifiedLibraries"
 
 require VCVio from git
-  "https://github.com/Verified-zkEVM/VCVio" @ "88efe9715a9fa9e7d89635c38cf70259836766c2"
+  "https://github.com/Verified-zkEVM/VCVio" @ "8781becff83faa559bfd1f1abf376d6e3ecd8f2d"
 
 -- DyLean symbolic protocol framework (ePrint 2026/1493) for `Symbolic/Specifications/Model/`.
+-- Pinned to `v4.36.0-rc1` (`cdf1401d5c`) rather than `v4.36.0` (`bd605db6e2`) to keep
+-- `Trace.nil`/`Trace.snoc` intact across trusted `Symbolic/Specifications/` with 0 TCB edits.
 require dylean from git
-  "https://github.com/BobDyLean/dylean" @ "v4.35.0"
+  "https://github.com/BobDyLean/dylean" @ "cdf1401d5c245c1ac76778c3b5dbb2a7538abf29"
 
 /-- Adaptive per-process Lean memory cap (`-M`, in MiB; paired with `-j` in `leanMemoryCapArgs`):
 * `$LEAN_MAX_MEM_MB` if set;
@@ -568,11 +574,21 @@ package «crypto-verification» where
     ⟨`weak.linter.iris.style.nameCheck, false⟩
   ]
   -- `weakLeanArgs` are not part of the build trace, so adding the `-M` / `-j` caps (and disabling
-  -- Mathlib's `linter.unusedTactic`, which fires on `v4.35.0` under `warningAsError`) rebuilds nothing cached.
-  weakLeanArgs := leanMemoryCapArgs ++ #["-Dweak.linter.unusedTactic=false"]
+  -- Mathlib's `linter.unusedTactic` and `linter.concreteInstances`, plus `linter.deprecated.syntax`
+  -- for legacy `AtomSep.IPM` `i*` tactics deprecated in `arm64-semantics` #2196, which fire under
+  -- `warningAsError`) rebuilds nothing cached.
+  weakLeanArgs := leanMemoryCapArgs ++ #[
+    "-Dweak.linter.unusedTactic=false",
+    "-Dweak.linter.concreteInstances=false",
+    "-Dweak.linter.deprecated.syntax=false"
+  ]
   -- `lake serve` forwards `moreGlobalServerArgs` (not `moreServerArgs`) to `lean --server`, which
   -- passes `-M` and `-j` on to every per-file `lean --worker`.
-  moreGlobalServerArgs := leanMemoryCapArgs ++ #["-Dweak.linter.unusedTactic=false"]
+  moreGlobalServerArgs := leanMemoryCapArgs ++ #[
+    "-Dweak.linter.unusedTactic=false",
+    "-Dweak.linter.concreteInstances=false",
+    "-Dweak.linter.deprecated.syntax=false"
+  ]
   -- Enabled by default unless `$LAKE_ROOT_ARTIFACT_CACHE` is `false`/`0` or `$CV_BUG_INJECTION` is set (see `rootArtifactCache`).
   enableArtifactCache := rootArtifactCache ()
   -- `.lake/build`, except in a bug-injection build (see `bugInjection`).
@@ -971,6 +987,86 @@ lean_lib BugInjectionDisproofs where
   ]
   leanOptions := #[⟨`warningAsError, false⟩]
 
+/-- Non-mutant `BugInjection/Proofs/{Binary,Computational}` support modules (`CkptMacro`,
+`CkptDump`, `Tier1a`, `Tier1b`, witness builders, wiring/refutation helpers, and per-bug
+`FastInputs`/`Files`/`Nodes*`). None of these modules transitively import
+`GeneratedLean.BugInjectionMutant*` or generated `Call*`/`Stage*Carve` checkpoints, so keeping
+them in a `@[default_target]` library ensures local `lake build` and `CI / lake build` catch
+engine/toolchain regressions immediately and populate the GCS module cache before sharded
+disproof runs. Declared after `BugInjectionDisproofs` so Lake's last-matching `ws.findModule?`
+resolution keeps these support modules under the package-level `warningAsError := true`. -/
+@[default_target]
+lean_lib BugInjectionSupport where
+  roots := #[]
+  globs := #[
+    .submodules `BugInjection.Proofs.Binary.CkptDump,
+    .submodules `BugInjection.Proofs.Computational.Common,
+    .submodules `BugInjection.Proofs.Computational.Tier1a,
+    .submodules `BugInjection.Proofs.Computational.Tier1b,
+    .one `BugInjection.Proofs.Binary.AddrKeyLeak.Nodes,
+    .one `BugInjection.Proofs.Binary.DecryptCloneNotPersisted.Nodes,
+    .one `BugInjection.Proofs.Binary.DhRatchetNoSendStep.Nodes,
+    .one `BugInjection.Proofs.Binary.EvictedChainSkippedKey.Nodes,
+    .one `BugInjection.Proofs.Binary.Exit1EagerSessionCommit.Nodes,
+    .one `BugInjection.Proofs.Binary.ImplicitRejectMac.Nodes,
+    .one `BugInjection.Proofs.Binary.KeepOpk.Nodes,
+    .one `BugInjection.Proofs.Binary.N02PqxdhMissingDiscontinuityPrefix.Nodes,
+    .one `BugInjection.Proofs.Binary.N03PqxdhCanonicalityWrongKey.Nodes,
+    .one `BugInjection.Proofs.Binary.N05KemCiphertextPrefixSlice.Nodes,
+    .one `BugInjection.Proofs.Binary.N08PrekeyVersionLtBound.Nodes,
+    .one `BugInjection.Proofs.Binary.N18ChainKeyHmacSwappedKeyAndSeed.Nodes,
+    .one `BugInjection.Proofs.Binary.N19RootKeyCreateChainOmitsPriorRootSalt.Nodes,
+    .one `BugInjection.Proofs.Binary.N20SkippedMessageKeyFindWithoutRemove.Nodes,
+    .one `BugInjection.Proofs.Binary.N22ConsumeMessageKeyOffByOneChainUpdate.Nodes,
+    .one `BugInjection.Proofs.Binary.N25SignalMessageMacOmitsVersionByte.Nodes,
+    .one `BugInjection.Proofs.Binary.N31PqxdhOtpkIdentityKeyDh.Nodes,
+    .one `BugInjection.Proofs.Binary.N33PrekeyOmittedOtpkRemoval.Nodes,
+    .one `BugInjection.Proofs.Binary.N39SignalMessageVersionLowNibbleMask.Nodes,
+    .one `BugInjection.Proofs.Binary.PqxdhKemSsOmitted.Nodes,
+    .one `BugInjection.Proofs.Binary.PreAbortStdoutExfil.Files,
+    .one `BugInjection.Proofs.Binary.PrekeyStartV3Accept.Nodes,
+    .one `BugInjection.Proofs.Binary.PromotedPrekeyHeaders.Nodes,
+    .one `BugInjection.Proofs.Binary.RecvChainPrivRetained.Nodes,
+    .one `BugInjection.Proofs.Binary.SignalMsgCanonicalMac.Nodes,
+    .one `BugInjection.Proofs.Binary.SkippedKeyReplay.Nodes,
+    .one `BugInjection.Proofs.Binary.SmallSubgroup.Nodes,
+    .one `BugInjection.Proofs.Binary.UnackPrekeyOmitted.Nodes,
+    .one `BugInjection.Proofs.Binary.VerifyMacSkip.Nodes,
+    .one `BugInjection.Proofs.Binary.WeakState.Nodes,
+    .one `BugInjection.Proofs.Binary.WrongReceiverUks.Files,
+    .one `BugInjection.Proofs.Binary.WrongSenderUks.Files,
+    .one `BugInjection.Proofs.Binary.ZeroBaseKeyPqxdh.Nodes,
+    .one `BugInjection.Proofs.Computational.NatTail.AnyBannerAbort,
+    .one `BugInjection.Proofs.Computational.NatTail.Bug21Witness,
+    .one `BugInjection.Proofs.Computational.NatTail.Bug37ProtoAddrFmt,
+    .one `BugInjection.Proofs.Computational.NatTail.Bug37Witness,
+    .one `BugInjection.Proofs.Computational.NatTail.InitiateHelpers,
+    .one `BugInjection.Proofs.Computational.NatTail.Nat39CliRun,
+    .one `BugInjection.Proofs.Computational.NatTail.Nat39Witness,
+    .one `BugInjection.Proofs.Computational.NatTail.RxToRoTrap,
+    .one `BugInjection.Proofs.Computational.NatTail.SharedInitCarrier,
+    .one `BugInjection.Proofs.Computational.NatTail.SpqrRecvNoDecaps,
+    .one `BugInjection.Proofs.Computational.PrekeyReject.Bug05InitBob,
+    .one `BugInjection.Proofs.Computational.PrekeyReject.RecvWiring,
+    .one `BugInjection.Proofs.Computational.PrekeyReject.V3Witness,
+    .one `BugInjection.Proofs.Computational.SynOpk.Bug06Witness,
+    .one `BugInjection.Proofs.Computational.SynOpk.Bug07Witness,
+    .one `BugInjection.Proofs.Computational.SynOpk.OuterDecryptPrekey,
+    .one `BugInjection.Proofs.Computational.SynOpk.RecvWiring,
+    .one `BugInjection.Proofs.Computational.SynPqxdh.NaturalBug01Witness,
+    .one `BugInjection.Proofs.Computational.SynPqxdh.NaturalBug16Witness,
+    .one `BugInjection.Proofs.Computational.SynPqxdh.NaturalBug17Witness,
+    .one `BugInjection.Proofs.Computational.SynPqxdh.NaturalBug38Witness,
+    .one `BugInjection.Proofs.Computational.SynPqxdh.RefuteHelpers,
+    .one `BugInjection.Proofs.Computational.SynRatchet.Bug12TryDecryptNarrow,
+    .one `BugInjection.Proofs.Computational.SynRatchet.TryDecryptCommon,
+    .one `BugInjection.Proofs.Computational.SynSkipKey.Bug08Witness,
+    .one `BugInjection.Proofs.Computational.SynSkipKey.Bug15Witness,
+    .one `BugInjection.Proofs.Computational.SynSkipKey.RecvMainHelper,
+    .one `BugInjection.Proofs.Computational.Tier2.VerifyMacSkipGame,
+    .one `BugInjection.Proofs.Computational.Tier2.VerifyMacSkipSpqrGt
+  ]
+
 /-- Static `GeneratedLean.*` module list derived from `exportOutputs` without touching the
 filesystem at configuration-load time (plus `GeneratedLean.BugInjectionMutant` and
 `GeneratedLean.BugInjectionMutantImage` in `CV_BUG_INJECTION` mode). -/
@@ -1125,6 +1221,7 @@ lean_lib CliElfLib where
     `LibsignalBinary.Proofs.CliElfCarve,
     `LibsignalBinary.Proofs.CliElfSymtab,
     `LibsignalBinary.Proofs.CliElfProof,
+    `LibsignalBinary.UntrustedSpecs.CliElf,
     `Computational.Proofs.LibsignalCli.ElfHeadlinePq,
     `Computational.Theorems.Main,
     `Symbolic.Proofs.TopLevelHelpers.Composed.Cli.RefinementElf,

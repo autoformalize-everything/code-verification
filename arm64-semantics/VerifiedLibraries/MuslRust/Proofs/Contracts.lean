@@ -243,6 +243,47 @@ def memmoveUninitSpec (dq : Dfrac) (srcBs : List (BitVec 8)) : AbiSpec :=
 def memmoveSpec (dq : Dfrac) (dstBs srcBs : List (BitVec 8)) : AbiSpec :=
   memcpySpec dq dstBs srcBs
 
+/-- `bcmp(p1, p2, len) -> i32` (`memcmp`) equality-test contract (`w0 = 0 ↔ bs1 = bs2`). -/
+def bcmpSpec (p1 p2 : BitVec 64) (dq1 dq2 : Dfrac) (bs1 bs2 : List (BitVec 8)) : AbiSpec where
+  stackNeed := 0
+  pre := fun rb =>
+    ⌜rb.x0 = p1 ∧
+      rb.x1 = p2 ∧
+      rb.x2.toNat = bs1.length ∧
+      bs1.length = bs2.length ∧
+      p1.toNat + bs1.length ≤ 2 ^ 64 ∧
+      p2.toNat + bs2.length ≤ 2 ^ 64⌝ ∗
+    ptsTo p1 dq1 bs1 ∗
+    ptsTo p2 dq2 bs2
+  post := fun _ rb' =>
+    ⌜rb'.x0.truncate 32 = 0#32 ↔ bs1 = bs2⌝ ∗
+    ptsTo p1 dq1 bs1 ∗
+    ptsTo p2 dq2 bs2
+
+#derive_abi_frames bcmpSpec
+
+/-- NUL-terminated C string `s` (`0#8 ∉ s`) at `ptr` followed by `pad` (`7 ≤ pad.length`),
+    accommodating word-at-a-time `ldr` reads inside `strlen`. -/
+def cstrPaddedPtsTo (ptr : BitVec 64) (dq : Dfrac) (s pad : List (BitVec 8)) : SepProp :=
+  ⌜ptr ≠ 0#64 ∧ 0#8 ∉ s ∧ 7 ≤ pad.length ∧ ptr.toNat + s.length + 1 + pad.length ≤ 2 ^ 64⌝ ∗
+  ptsTo ptr dq (s ++ [0#8] ++ pad)
+
+instance instSepPersistentCstrPaddedPtsTo_discarded (ptr : BitVec 64) (s pad : List (BitVec 8)) :
+    SepPersistent (cstrPaddedPtsTo ptr .discarded s pad) := by
+  unfold cstrPaddedPtsTo; infer_instance
+
+/-- `strlen(ptr) -> usize` contract over `cstrPaddedPtsTo`. -/
+def strlenPaddedSpec (ptr : BitVec 64) (dq : Dfrac) (s pad : List (BitVec 8)) : AbiSpec where
+  stackNeed := 0
+  pre := fun rb =>
+    ⌜rb.x0 = ptr⌝ ∗
+    cstrPaddedPtsTo ptr dq s pad
+  post := fun _ rb' =>
+    ⌜rb'.x0 = BitVec.ofNat 64 s.length⌝ ∗
+    cstrPaddedPtsTo ptr dq s pad
+
+#derive_abi_frames strlenPaddedSpec
+
 /-! ## 7. Standard I/O Contracts (`read`, `write`, `poll`) -/
 
 /-- Contract for `read(0, buf, count)` (`stackNeed := 32`), clamped to `MAX_RW_COUNT`. -/
@@ -349,6 +390,59 @@ def mmapAnonProtNoneSpec : AbiSpec where
     anonRange rb'.x0 pgLen
 
 #derive_abi_frames mmapAnonProtNoneSpec
+
+/-- Unlimited-size OOM-mode anonymous `PROT_NONE` `mmap(NULL, len, 0, 0x22 | 0x20022, -1, 0)`
+    (`stackNeed := 64`), requiring `oomAllowed ∗ vaSlots 1` with no `2^36` size cap. -/
+def mmapAnonProtNoneOomSpec : AbiSpec where
+  stackNeed := 64
+  pre := fun rb =>
+    ⌜rb.x0 = 0#64 ∧
+      0 < rb.x1.toNat ∧
+      rb.x1.toNat ≤ USER_VA_LIMIT ∧
+      rb.x2.truncate 32 = 0#32 ∧
+      (rb.x3.truncate 32 = 0x22#32 ∨ rb.x3.truncate 32 = 0x20022#32) ∧
+      rb.x4.truncate 32 = 0xffffffff#32 ∧
+      rb.x5 = 0#64⌝ ∗
+    oomAllowed ∗
+    vaSlots 1
+  post := fun rb rb' =>
+    let pgLen := Arm64.pageAlignUp rb.x1.toNat
+    ⌜MMAP_MIN_ADDR ≤ rb'.x0.toNat ∧
+      rb'.x0.toNat % PAGE_SIZE = 0 ∧
+      rb'.x0.toNat + pgLen ≤ USER_VA_LIMIT⌝ ∗
+    oomAllowed ∗
+    vaSlots 1 ∗
+    protNoneRange rb'.x0 pgLen ∗
+    anonRange rb'.x0 pgLen
+
+#derive_abi_frames mmapAnonProtNoneOomSpec
+
+/-- Flexible anonymous `PROT_NONE` `mmap(NULL, len, 0, 0x22 | 0x20022, -1, 0)` (`stackNeed := 64`):
+    under strict VA budgets (`extraSlots + 2 ≤ VaGranularity.gib64.numSlots`) requires
+    `pageAlignUp len ≤ 2 ^ 36`; under OOM-minted `vaSlots` (`extraSlots + 2 > numSlots`), drops
+    the `2 ^ 36` cap while consuming 2 VA slots (`vaSlots (extraSlots + 2) → vaSlots extraSlots`). -/
+def mmapAnonProtNoneFlexSpec (extraSlots : Nat) : AbiSpec where
+  stackNeed := 64
+  pre := fun rb =>
+    ⌜rb.x0 = 0#64 ∧
+      0 < rb.x1.toNat ∧
+      rb.x1.toNat ≤ USER_VA_LIMIT ∧
+      (extraSlots + 2 ≤ VaGranularity.gib64.numSlots → Arm64.pageAlignUp rb.x1.toNat ≤ 2 ^ 36) ∧
+      rb.x2.truncate 32 = 0#32 ∧
+      (rb.x3.truncate 32 = 0x22#32 ∨ rb.x3.truncate 32 = 0x20022#32) ∧
+      rb.x4.truncate 32 = 0xffffffff#32 ∧
+      rb.x5 = 0#64⌝ ∗
+    vaSlots (extraSlots + 2)
+  post := fun rb rb' =>
+    let pgLen := Arm64.pageAlignUp rb.x1.toNat
+    ⌜MMAP_MIN_ADDR ≤ rb'.x0.toNat ∧
+      rb'.x0.toNat % PAGE_SIZE = 0 ∧
+      rb'.x0.toNat + pgLen ≤ USER_VA_LIMIT⌝ ∗
+    vaSlots extraSlots ∗
+    protNoneRange rb'.x0 pgLen ∗
+    anonRange rb'.x0 pgLen
+
+#derive_abi_frames mmapAnonProtNoneFlexSpec
 
 /-- `MAP_FIXED | MAP_PRIVATE | MAP_ANON` `PROT_NONE` `mmap(addr, len, 0, 0x32, -1, 0)` (`stackNeed := 64`),
     replacing a `MunmapRegion P addr pgLen refund` with a `protNoneRange` guard region. -/
@@ -495,6 +589,8 @@ structure MuslAllocDepsIface (onExit : ProcessOutcome → Prop) (pl : LinkPlacem
     AbiCallOk onExit (pl.symAddr "mmap") Ctx mmapAnonRwZeroSpec
   mmap_anon_protNone_ok :
     AbiCallOk onExit (pl.symAddr "mmap") Ctx mmapAnonProtNoneSpec
+  mmap_anon_protNone_flex_ok : ∀ extraSlots : Nat,
+    AbiCallOk onExit (pl.symAddr "mmap") Ctx (mmapAnonProtNoneFlexSpec extraSlots)
   mmap_fixed_protNone_ok : ∀ (P : SepProp) (refund : Nat),
     AbiCallOk onExit (pl.symAddr "mmap") Ctx (mmapFixedProtNoneSpec P refund)
   mprotect_uninit_to_protNone_ok : ∀ dqLibc : Dfrac,
@@ -637,6 +733,8 @@ structure MuslAllocDepsIfaceAt (vg : VaGranularity) (onExit : ProcessOutcome →
     AbiCallOk onExit (pl.symAddr "mmap") Ctx (mmapAnonRwZeroSpecAt vg)
   mmap_anon_protNone_ok :
     AbiCallOk onExit (pl.symAddr "mmap") Ctx (mmapAnonProtNoneSpecAt vg)
+  mmap_anon_protNone_flex_ok : vg = .gib64 → ∀ extraSlots : Nat,
+    AbiCallOk onExit (pl.symAddr "mmap") Ctx (mmapAnonProtNoneFlexSpec extraSlots)
   mmap_fixed_protNone_ok : ∀ (P : SepProp) (refund : Nat),
     AbiCallOk onExit (pl.symAddr "mmap") Ctx (mmapFixedProtNoneSpec P refund)
   mprotect_uninit_to_protNone_ok : ∀ dqLibc : Dfrac,
@@ -671,6 +769,8 @@ structure MuslAllocCoreDepsIfaceAt (vg : VaGranularity) (onExit : ProcessOutcome
     AbiCallOk onExit (pl.symAddr "mmap") Ctx (mmapAnonRwZeroSpecAt vg)
   mmap_anon_protNone_ok :
     AbiCallOk onExit (pl.symAddr "mmap") Ctx (mmapAnonProtNoneSpecAt vg)
+  mmap_anon_protNone_flex_ok : vg = .gib64 → ∀ extraSlots : Nat,
+    AbiCallOk onExit (pl.symAddr "mmap") Ctx (mmapAnonProtNoneFlexSpec extraSlots)
   mmap_fixed_protNone_ok : ∀ (P : SepProp) (refund : Nat),
     AbiCallOk onExit (pl.symAddr "mmap") Ctx (mmapFixedProtNoneSpec P refund)
   mprotect_uninit_to_protNone_ok : ∀ dqLibc : Dfrac,
@@ -696,6 +796,7 @@ def MuslAllocDepsIfaceAt.toCore {vg : VaGranularity} {onExit : ProcessOutcome �
   mmap_anon_rw_ok := d.mmap_anon_rw_ok
   mmap_anon_rw_zero_ok := d.mmap_anon_rw_zero_ok
   mmap_anon_protNone_ok := d.mmap_anon_protNone_ok
+  mmap_anon_protNone_flex_ok := d.mmap_anon_protNone_flex_ok
   mmap_fixed_protNone_ok := d.mmap_fixed_protNone_ok
   mprotect_uninit_to_protNone_ok := d.mprotect_uninit_to_protNone_ok
   mprotect_protNone_to_uninit_ok := d.mprotect_protNone_to_uninit_ok

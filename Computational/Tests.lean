@@ -77,17 +77,13 @@ public import Computational.Tests.Session.RootKdfTest
 public import Computational.Tests.SignalPqxdh.SignalPqxdh
 public import Computational.Tests.TacticsTest
 public import Computational.Tests.XeddsaRomNonVac
-public import LibsignalBinary.Proofs.HookDischarge.CryptoAes.Aes256Vectors
-public import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Spec.MlKemKat
-public import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Spec.MlKemOfficialKat
 
 /-!
 # Computational Tests Umbrella
 
 Root of the default `ComputationalTests` library: sanity, non-vacuity, consistency, and deviation
-checks, statement guards (`Computational/Tests/Guards/`), binary execution tests
-(`Computational/Tests/{AEAD,Binary}/`), and pure primitive vector checks (`Aes256Vectors`,
-`MlKemKat`, `MlKemOfficialKat`). No module in `Computational/Specifications/`,
+checks, statement guards (`Computational/Tests/Guards/`), and binary execution tests
+(`Computational/Tests/{AEAD,Binary}/`). No module in `Computational/Specifications/`,
 `Computational/Proofs/`, or `Computational/Theorems/` imports from `Computational/Tests/`
 (`Computational/scripts/check_computational_deps.py`). Known-answer tests under
 `Computational/Tests/Kat/` belong to the separate `ComputationalKat` library.

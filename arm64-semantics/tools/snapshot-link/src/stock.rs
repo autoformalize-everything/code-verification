@@ -11,7 +11,7 @@
 //! # Purpose & Trust Role
 //! - **Trust Role:** `[OUTSIDE TCB]`. Produces an ordinary static executable for a layout-generic
 //!   proof to be checked against; nothing about its layout is assumed.
-//! - **Purpose:** for each `--config`, write the exact relocatable objects `rust-obj2lean`
+//! - **Purpose:** for each `--config`, write the exact relocatable objects `elf2lean`
 //!   extracts (the `.o` bytes the proofs are about, not the pinned/renamed copies the default
 //!   recipe links), compile `main` (`--main-c`, or a `--main-rust` staticlib), and link them with
 //!   the musl C runtime `zig cc` would use by calling `ld.lld` directly with the flags in
@@ -53,8 +53,8 @@ use crate::{
 use anyhow::{Context, Result, bail, ensure};
 use object::read::elf::{ElfFile64, FileHeader, ProgramHeader};
 use object::{Endianness, Object, ObjectSection};
-use rust_obj2lean::trusted_common::{ExternDecl, ObjObject};
-use rust_obj2lean::untrusted_driver::{self, Toolchain, config::load_config};
+use elf2lean::trusted_common::{ExternDecl, ObjObject};
+use elf2lean::untrusted_driver::{self, Toolchain, config::load_config};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -790,7 +790,7 @@ fn zig_runtime(
 /// The global (or weak) functions and objects the library objects of `images` define, sorted and
 /// deduplicated: the `--gc-sections` roots of `--stock-keep-library`.
 fn library_roots(images: &[StockImage]) -> impl Iterator<Item = String> {
-    use rust_obj2lean::trusted_common::{SymBind, SymKind, SymSection};
+    use elf2lean::trusted_common::{SymBind, SymKind, SymSection};
     let mut v: Vec<String> = images
         .iter()
         .flat_map(|im| im.objects.iter())

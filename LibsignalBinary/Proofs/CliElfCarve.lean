@@ -162,9 +162,9 @@ theorem libsignalCliBin_carve_static {img : ElfImage} {inputs : ProcessInputs} {
     img inputs s0 (s0.mem) hparse hload
 
 set_option maxHeartbeats 2000000 in
-/-- Alias map redirecting the 5 `core::str::converts::from_utf8` / `core::fmt` `Runtime` code atoms
-also claimed by `VerifiedLibraries.RustStd` to their byte-identical `RustStd`
-canonical atoms in `libsignalCliBinPl`. -/
+/-- Alias map redirecting overlapping `Runtime` code atoms also claimed by
+`VerifiedLibraries.{MuslRust,RustStd}` (whose `Runtime` atom IDs are absent from `libsignalCliBinPl`)
+to their byte-identical canonical atoms in `libsignalCliBinPl`. -/
 @[expose] def aliasCanonId (id : AtomId) : Option AtomId :=
   if id.unit == "core_cli" then
     if id.idx == LibsignalBinary.Generated.Runtime.rNvNtNtCs2kXltWtc1W_4core3str8converts9from_utf8Atom.id.idx then
@@ -177,11 +177,77 @@ canonical atoms in `libsignalCliBinPl`. -/
       some VerifiedLibraries.RustStd.rNvXsi_NtCs2kXltWtc1W_4core3fmteNtB5_7Display3fmtAtom.id
     else if id.idx == LibsignalBinary.Generated.Runtime.rNvXs8_NtNtNtCs2kXltWtc1W_4core3fmt3num3impmNtB9_7Display3fmtAtom.id.idx then
       some VerifiedLibraries.RustStd.rNvXs8_NtNtNtCs2kXltWtc1W_4core3fmt3num3impmNtB9_7Display3fmtAtom.id
+    else if id.idx == LibsignalBinary.Generated.Runtime.rNvXNtNtNtCs2kXltWtc1W_4core3fmt3num3imphNtB6_7Display3fmtAtom.id.idx then
+      some VerifiedLibraries.RustStd.rNvXNtNtNtCs2kXltWtc1W_4core3fmt3num3imphNtB6_7Display3fmtAtom.id
+    else none
+  else if id.unit == "musl_close" then
+    if id.idx == LibsignalBinary.Generated.Runtime.closeAtom.id.idx then
+      some VerifiedLibraries.MuslRust.closeAtom.id
+    else if id.idx == LibsignalBinary.Generated.Runtime.aio_closeAtom.id.idx then
+      some VerifiedLibraries.MuslRust.aio_closeAtom.id
+    else none
+  else if id.unit == "musl_getenv" then
+    if id.idx == LibsignalBinary.Generated.PanicHook.getenvAtom.id.idx then
+      some VerifiedLibraries.MuslRust.getenvAtom.id
+    else none
+  else if id.unit == "core_ph" then
+    if id.idx == LibsignalBinary.Generated.PanicHook.rNvMs3_NtNtCs2kXltWtc1W_4core3ffi5c_strNtB5_4CStr19from_bytes_with_nulAtom.id.idx then
+      some VerifiedLibraries.RustStd.rNvMs3_NtNtCs2kXltWtc1W_4core3ffi5c_strNtB5_4CStr19from_bytes_with_nulAtom.id
+    else none
+  else if id.unit == "std_ph" then
+    if id.idx == LibsignalBinary.Generated.PanicHook.lanon_1699e6c0cf99637dfdb5a66151c647f0_73Atom.id.idx then
+      some VerifiedLibraries.RustStd.std_fs_env_io_lanon_1699e6c0cf99637dfdb5a66151c647f0_73Atom.id
+    else none
+  else if id.unit == "musl_bcmp" then
+    if id.idx == LibsignalBinary.Generated.Runtime.bcmpAtom.id.idx then
+      some VerifiedLibraries.MuslRust.bcmpAtom.id
+    else none
+  else if id.unit == "musl_memcmp" then
+    if id.idx == LibsignalBinary.Generated.Runtime.memcmpAtom.id.idx then
+      some VerifiedLibraries.MuslRust.memcmpAtom.id
+    else none
+  else if id.unit == "rt_cb_lse_cas8_acq_rel" then
+    if id.idx == LibsignalBinary.Generated.Runtime.aarch64_cas8_acq_relAtom.id.idx then
+      some VerifiedLibraries.RustStd.aarch64_cas8_acq_relAtom.id
+    else none
+  else if id.unit == "rt_cb_lse_ldadd8_rel" then
+    if id.idx == LibsignalBinary.Generated.Runtime.aarch64_ldadd8_relAtom.id.idx then
+      some VerifiedLibraries.RustStd.aarch64_ldadd8_relAtom.id
+    else none
+  else if id.unit == "rt_cb_lse_ldadd8_relax" then
+    if id.idx == LibsignalBinary.Generated.Runtime.aarch64_ldadd8_relaxAtom.id.idx then
+      some VerifiedLibraries.RustStd.aarch64_ldadd8_relaxAtom.id
+    else none
+  else if id.unit == "ph_cb_lse_ldadd4_rel" then
+    if id.idx == LibsignalBinary.Generated.PanicHook.aarch64_ldadd4_relAtom.id.idx then
+      some VerifiedLibraries.RustStd.aarch64_ldadd4_relAtom.id
+    else none
+  else if id.unit == "alloc_cli" then
+    if id.idx == LibsignalBinary.Generated.Runtime.rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNtNtCshlmZ2E5RoO1_5alloc6string6StringEBEAtom.id.idx then
+      some VerifiedLibraries.RustStd.rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNtNtCshlmZ2E5RoO1_5alloc6string6StringEBEAtom.id
+    else if id.idx == LibsignalBinary.Generated.Runtime.rINvNvMs2_NtCshlmZ2E5RoO1_5alloc7raw_vecINtB8_11RawVecInnerpE7reserve21do_reserve_and_handleNtNtBa_5alloc6GlobalEBaAtom.id.idx then
+      some VerifiedLibraries.RustStd.rINvNvMs2_NtCshlmZ2E5RoO1_5alloc7raw_vecINtB8_11RawVecInnerpE7reserve21do_reserve_and_handleNtNtBa_5alloc6GlobalEBaAtom.id
+    else if id.idx == LibsignalBinary.Generated.Runtime.rNvNvNtCshlmZ2E5RoO1_5alloc3fmt6format12format_innerAtom.id.idx then
+      some VerifiedLibraries.RustStd.rNvNvNtCshlmZ2E5RoO1_5alloc3fmt6format12format_innerAtom.id
+    else if id.idx == LibsignalBinary.Generated.Runtime.rNvXsZ_NtCshlmZ2E5RoO1_5alloc6stringNtB5_6StringNtNtCs2kXltWtc1W_4core3fmt5Write10write_charAtom.id.idx then
+      some VerifiedLibraries.RustStd.rNvXsZ_NtCshlmZ2E5RoO1_5alloc6stringNtB5_6StringNtNtCs2kXltWtc1W_4core3fmt5Write10write_charAtom.id
+    else if id.idx == LibsignalBinary.Generated.Runtime.rNvXsZ_NtCshlmZ2E5RoO1_5alloc6stringNtB5_6StringNtNtCs2kXltWtc1W_4core3fmt5Write9write_strAtom.id.idx then
+      some VerifiedLibraries.RustStd.rNvXsZ_NtCshlmZ2E5RoO1_5alloc6stringNtB5_6StringNtNtCs2kXltWtc1W_4core3fmt5Write9write_strAtom.id
+    else if id.idx == LibsignalBinary.Generated.Runtime.rNvYNtNtCshlmZ2E5RoO1_5alloc6string6StringNtNtCs2kXltWtc1W_4core3fmt5Write9write_fmtB6Atom.id.idx then
+      some VerifiedLibraries.RustStd.rNvYNtNtCshlmZ2E5RoO1_5alloc6string6StringNtNtCs2kXltWtc1W_4core3fmt5Write9write_fmtB6Atom.id
+    else if id.idx == LibsignalBinary.Generated.Runtime.lanon_d9d3cc0569bd3fb98ad6d8d5fdbbd918_6Atom.id.idx then
+      some VerifiedLibraries.RustStd.lanon_d9d3cc0569bd3fb98ad6d8d5fdbbd918_6Atom.id
+    else if id.idx == LibsignalBinary.Generated.Runtime.lanon_d9d3cc0569bd3fb98ad6d8d5fdbbd918_34Atom.id.idx then
+      some VerifiedLibraries.RustStd.lanon_d9d3cc0569bd3fb98ad6d8d5fdbbd918_34Atom.id
+    else if id.idx == LibsignalBinary.Generated.Runtime.lanon_d9d3cc0569bd3fb98ad6d8d5fdbbd918_35Atom.id.idx then
+      some VerifiedLibraries.RustStd.lanon_d9d3cc0569bd3fb98ad6d8d5fdbbd918_35Atom.id
+    else if id.idx == LibsignalBinary.Generated.Runtime.lanon_d9d3cc0569bd3fb98ad6d8d5fdbbd918_37Atom.id.idx then
+      some VerifiedLibraries.RustStd.lanon_d9d3cc0569bd3fb98ad6d8d5fdbbd918_37Atom.id
     else none
   else none
 
-/-- Rebind the 5 overlapping `Runtime` code atom IDs in `pl` to their `RustStd` canonical addresses
-while keeping `symAddr`, `undefWeak`, `gotSlot`, `veneerAt`, and all other `atomAddr`s identical. -/
+/-- Rebind the overlapping `Runtime` code atom IDs in `pl` to their `MuslRust`/`RustStd` canonical
+addresses while keeping `symAddr`, `undefWeak`, `gotSlot`, `veneerAt`, and all other `atomAddr`s identical. -/
 @[expose] def rebindCliPl (pl : LinkPlacement) : LinkPlacement :=
   { pl with
     atomAddr := fun id =>
@@ -775,18 +841,26 @@ private theorem codeAtom_of_merged (primary : CodeAtom) {secondary : CodeAtom}
       codeAt (cliBinPl.atomAddr secondary.id) s) slice)
 
 private theorem dataAtomRealizesBytes_congr {a1 a2 : ObjDataAtom} (pl : LinkPlacement)
-    (base : BitVec 64) (hsz : a2.size = a1.size) (hrel : a2.relocs = a1.relocs) :
+    (base : BitVec 64) (hsz : a2.size = a1.size)
+    (hrel : relocListEquiv pl a1.relocs a2.relocs = true) :
     ∀ fuel off ar sr,
       dataAtomRealizesBytes a2 pl base fuel off ar sr =
         dataAtomRealizesBytes a1 pl base fuel off ar sr
   | 0, _, _, _ => by simp [dataAtomRealizesBytes, hsz]
   | fuel + 1, off, ar, sr => by
-    simp only [dataAtomRealizesBytes, hsz, hrel]
+    simp only [dataAtomRealizesBytes, hsz]
     split
     · rfl
-    · split
-      · split <;> simp [dataAtomRealizesBytes_congr pl base hsz hrel fuel]
-      · simp [dataAtomRealizesBytes_congr pl base hsz hrel fuel]
+    · cases h1 : relocSiteAt a1.relocs off with
+      | none =>
+        rw [relocSiteAt_of_equiv_none pl hrel h1]
+        simp only [dataAtomRealizesBytes_congr pl base hsz hrel fuel]
+      | some r1 =>
+        obtain ⟨r2, h2, _, hp⟩ := relocSiteAt_of_equiv_some pl hrel h1
+        obtain ⟨_, hkind, _, _, _, _, hres⟩ := relocPairEquiv_resolve pl hp
+        rw [h2]; dsimp only
+        rw [hkind, hres]
+        cases r1.kind <;> simp only [dataAtomRealizesBytes_congr pl base hsz hrel fuel]
 
 private theorem roData_of_merged {ctx : SepProp} [SepPersistent ctx]
     (primary : ObjDataAtom) {secondary : ObjDataAtom}
@@ -796,8 +870,7 @@ private theorem roData_of_merged {ctx : SepProp} [SepPersistent ctx]
       cliBinPl.atomAddr primary.id := by decide)
     (hsz : secondary.size = primary.size := by decide)
     (hbs : secondary.bytes = primary.bytes := by decide)
-    (hr1 : primary.relocs = [] := by rfl)
-    (hr2 : secondary.relocs = [] := by rfl)
+    (hrel : relocListEquiv cliBinPl primary.relocs secondary.relocs = true := by decide)
     (hal : (cliBinPl.atomAddr secondary.id).toNat % secondary.align.max 1 = 0 := by
       decide) :
     ctx ⊢ RODataAtomLoaded secondary cliBinPl := by
@@ -808,8 +881,7 @@ private theorem roData_of_merged {ctx : SepProp} [SepPersistent ctx]
     unfold dataAtomRealizesSlice at hreal ⊢
     rw [haddr, hsz, hbs]
     dsimp only at hreal ⊢
-    rw [dataAtomRealizesBytes_congr cliBinPl (cliBinPl.atomAddr primary.id)
-      hsz (hr2.trans hr1.symm)]
+    rw [dataAtomRealizesBytes_congr cliBinPl (cliBinPl.atomAddr primary.id) hsz hrel]
     simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hreal ⊢
     exact ⟨⟨⟨hreal.1.1.1, haddr ▸ hal⟩, hreal.1.2⟩, hreal.2⟩
   rw [← haddr]
@@ -824,7 +896,25 @@ private def cliBinLoadedCtxPlus : SepProp :=
   CodeAtomLoaded LibsignalBinary.Generated.Runtime.rNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter3padAtom cliBinPl ∗
   CodeAtomLoaded LibsignalBinary.Generated.Runtime.rNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter9write_strAtom cliBinPl ∗
   CodeAtomLoaded LibsignalBinary.Generated.Runtime.rNvXsi_NtCs2kXltWtc1W_4core3fmteNtB5_7Display3fmtAtom cliBinPl ∗
-  CodeAtomLoaded LibsignalBinary.Generated.Runtime.rNvXs8_NtNtNtCs2kXltWtc1W_4core3fmt3num3impmNtB9_7Display3fmtAtom cliBinPl
+  CodeAtomLoaded LibsignalBinary.Generated.Runtime.rNvXs8_NtNtNtCs2kXltWtc1W_4core3fmt3num3impmNtB9_7Display3fmtAtom cliBinPl ∗
+  CodeAtomLoaded LibsignalBinary.Generated.Runtime.rNvXNtNtNtCs2kXltWtc1W_4core3fmt3num3imphNtB6_7Display3fmtAtom cliBinPl ∗
+  CodeAtomLoaded LibsignalBinary.Generated.Runtime.bcmpAtom cliBinPl ∗
+  CodeAtomLoaded LibsignalBinary.Generated.Runtime.memcmpAtom cliBinPl ∗
+  CodeAtomLoaded LibsignalBinary.Generated.Runtime.rNvMs5_NtCshlmZ2E5RoO1_5alloc7raw_vecNtB5_11RawVecInner11finish_growB7Atom cliBinPl ∗
+  CodeAtomLoaded LibsignalBinary.Generated.Runtime.aarch64_cas8_acq_relAtom cliBinPl ∗
+  CodeAtomLoaded LibsignalBinary.Generated.Runtime.aarch64_ldadd8_relAtom cliBinPl ∗
+  CodeAtomLoaded LibsignalBinary.Generated.Runtime.aarch64_ldadd8_relaxAtom cliBinPl ∗
+  CodeAtomLoaded LibsignalBinary.Generated.PanicHook.aarch64_ldadd4_relAtom cliBinPl ∗
+  CodeAtomLoaded LibsignalBinary.Generated.Runtime.rNvNvNtCshlmZ2E5RoO1_5alloc3fmt6format12format_innerAtom cliBinPl ∗
+  RODataAtomLoaded LibsignalBinary.Generated.Runtime.lanon_d9d3cc0569bd3fb98ad6d8d5fdbbd918_34Atom cliBinPl ∗
+  CodeAtomLoaded LibsignalBinary.Generated.Runtime.rNvXsZ_NtCshlmZ2E5RoO1_5alloc6stringNtB5_6StringNtNtCs2kXltWtc1W_4core3fmt5Write9write_strAtom cliBinPl ∗
+  CodeAtomLoaded LibsignalBinary.Generated.Runtime.rINvNvMs2_NtCshlmZ2E5RoO1_5alloc7raw_vecINtB8_11RawVecInnerpE7reserve21do_reserve_and_handleNtNtBa_5alloc6GlobalEBaAtom cliBinPl ∗
+  CodeAtomLoaded LibsignalBinary.Generated.Runtime.closeAtom cliBinPl ∗
+  CodeAtomLoaded LibsignalBinary.Generated.Runtime.aio_closeAtom cliBinPl ∗
+  CodeAtomLoaded LibsignalBinary.Generated.PanicHook.getenvAtom cliBinPl ∗
+  CodeAtomLoaded LibsignalBinary.Generated.PanicHook.rNvMs3_NtNtCs2kXltWtc1W_4core3ffi5c_strNtB5_4CStr19from_bytes_with_nulAtom cliBinPl ∗
+  RODataAtomLoaded LibsignalBinary.Generated.PanicHook.lanon_1699e6c0cf99637dfdb5a66151c647f0_73Atom cliBinPl ∗
+  RODataAtomLoaded LibsignalBinary.Generated.PanicHook.lanon_1699e6c0cf99637dfdb5a66151c647f0_74Atom cliBinPl
 
 private instance instSepPersistentCliBinLoadedCtxPlus : SepPersistent cliBinLoadedCtxPlus := by
   unfold cliBinLoadedCtxPlus
@@ -844,7 +934,43 @@ private theorem cliBinLoadedCtx_to_plus :
       (codeAtom_of_merged VerifiedLibraries.RustStd.rNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter9write_strAtom)
     (dup_entails
       (codeAtom_of_merged VerifiedLibraries.RustStd.rNvXsi_NtCs2kXltWtc1W_4core3fmteNtB5_7Display3fmtAtom)
-      (codeAtom_of_merged VerifiedLibraries.RustStd.rNvXs8_NtNtNtCs2kXltWtc1W_4core3fmt3num3impmNtB9_7Display3fmtAtom))))))
+    (dup_entails
+      (codeAtom_of_merged VerifiedLibraries.RustStd.rNvXs8_NtNtNtCs2kXltWtc1W_4core3fmt3num3impmNtB9_7Display3fmtAtom)
+    (dup_entails
+      (codeAtom_of_merged VerifiedLibraries.RustStd.rNvXNtNtNtCs2kXltWtc1W_4core3fmt3num3imphNtB6_7Display3fmtAtom)
+    (dup_entails
+      (codeAtom_of_merged VerifiedLibraries.MuslRust.bcmpAtom)
+    (dup_entails
+      (codeAtom_of_merged VerifiedLibraries.MuslRust.memcmpAtom)
+    (dup_entails
+      (codeAtom_of_merged VerifiedLibraries.RustStd.rNvMs5_NtCshlmZ2E5RoO1_5alloc7raw_vecNtB5_11RawVecInner11finish_growB7Atom)
+    (dup_entails
+      (codeAtom_of_merged VerifiedLibraries.RustStd.aarch64_cas8_acq_relAtom)
+    (dup_entails
+      (codeAtom_of_merged VerifiedLibraries.RustStd.aarch64_ldadd8_relAtom)
+    (dup_entails
+      (codeAtom_of_merged VerifiedLibraries.RustStd.aarch64_ldadd8_relaxAtom)
+    (dup_entails
+      (codeAtom_of_merged VerifiedLibraries.RustStd.aarch64_ldadd4_relAtom)
+    (dup_entails
+      (codeAtom_of_merged VerifiedLibraries.RustStd.rNvNvNtCshlmZ2E5RoO1_5alloc3fmt6format12format_innerAtom)
+    (dup_entails
+      (roData_of_merged VerifiedLibraries.RustStd.lanon_d9d3cc0569bd3fb98ad6d8d5fdbbd918_34Atom)
+    (dup_entails
+      (codeAtom_of_merged VerifiedLibraries.RustStd.rNvXsZ_NtCshlmZ2E5RoO1_5alloc6stringNtB5_6StringNtNtCs2kXltWtc1W_4core3fmt5Write9write_strAtom)
+    (dup_entails
+      (codeAtom_of_merged VerifiedLibraries.RustStd.rINvNvMs2_NtCshlmZ2E5RoO1_5alloc7raw_vecINtB8_11RawVecInnerpE7reserve21do_reserve_and_handleNtNtBa_5alloc6GlobalEBaAtom)
+    (dup_entails
+      (codeAtom_of_merged VerifiedLibraries.MuslRust.closeAtom)
+    (dup_entails
+      (codeAtom_of_merged VerifiedLibraries.MuslRust.aio_closeAtom)
+    (dup_entails
+      (codeAtom_of_merged VerifiedLibraries.MuslRust.getenvAtom)
+    (dup_entails
+      (codeAtom_of_merged VerifiedLibraries.RustStd.rNvMs3_NtNtCs2kXltWtc1W_4core3ffi5c_strNtB5_4CStr19from_bytes_with_nulAtom)
+    (dup_entails
+      (roData_of_merged VerifiedLibraries.RustStd.std_fs_env_io_lanon_1699e6c0cf99637dfdb5a66151c647f0_73Atom)
+      (roData_of_merged VerifiedLibraries.RustStd.std_fs_env_io_lanon_1699e6c0cf99637dfdb5a66151c647f0_74Atom))))))))))))))))))))))))
 
 private theorem libsignalCliBin_core_loaded_ok :
     cliBinLoadedCtxPlus ⊢
@@ -1123,6 +1249,13 @@ theorem libsignalCliBin_cliKeygen_loaded_ok :
   libsignalCliBinLoadedCtx_eq ▸
     Entails.trans cliBinLoadedCtx_to_plus libsignalCliBin_cliKeygen_loaded_plus_ok
 
+private theorem bssData_eq_of_merged (primary secondary : ObjDataAtom)
+    (haddr : cliBinPl.atomAddr secondary.id = cliBinPl.atomAddr primary.id := by decide)
+    (hsz : secondary.size = primary.size := by decide) :
+    BssDataAtomInit secondary cliBinPl = BssDataAtomInit primary cliBinPl := by
+  unfold BssDataAtomInit
+  rw [haddr, hsz]
+
 /-- Spatial projection of `LibsignalCliStaticWritable` from `libsignalCliBinWritableInit` (`0-sorry`). -/
 theorem libsignalCliBin_writable_ok :
     libsignalCliBinWritableInit ⊢ LibsignalCliStaticWritable cliBinPl := by
@@ -1134,6 +1267,9 @@ theorem libsignalCliBin_writable_ok :
     CryptoWritableInit,
     SpqrWritableInit,
     CliWritableInit]
+  rw [bssData_eq_of_merged
+    VerifiedLibraries.RustStd.std_fs_env_io_rNvNtNtNtCsiKaSbYLw9fL_3std3sys3pal4unix19ON_BROKEN_PIPE_USED_0Atom
+    LibsignalBinary.Generated.PanicHook.rNvNtNtNtCsiKaSbYLw9fL_3std3sys3pal4unix19ON_BROKEN_PIPE_USED_0Atom]
   extract_writable_init
 
 end LibsignalBinary.Proofs.CliElfCarve

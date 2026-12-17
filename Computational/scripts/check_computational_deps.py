@@ -36,9 +36,14 @@ to an external package. "The umbrella" is `Computational.lean` (module `Computat
    `universe` or `set_option`, and the body of each `theorem NAME` is `NAME_proof`, possibly
    applied to identifiers (the proof lives in `Computational/Proofs/`).
 4. A `Computational.Proofs.*` module never imports `Computational.Theorems.*` or
-   `Computational.Tests.*`, and only `Computational.Tests.*` modules import `Computational.Tests.*`
+   `Computational.Tests.*`, only `Computational.Tests.*` modules import `Computational.Tests.*`
    (files under `scripts/`, standalone CI tools run with `lean` and built by no library, are
-   exempt).
+   exempt), and no `Computational.*` module (including the umbrella `Computational.lean`,
+   `Computational/Proofs/`, `Computational/Tests/`, and `Computational/Tests/Kat/`) imports
+   `LibsignalBinary.Proofs.*` or other internal `LibsignalBinary` modules outside
+   `LibsignalBinary.Specifications.*` and `LibsignalBinary.UntrustedSpecs.*` (while
+   `Computational/Specifications/` and `Computational/Theorems/` permit only
+   `LibsignalBinary.Specifications.*`).
 5. (Checked by `scripts/TrustedClosure.lean`, not here: every theorem of `Computational/Theorems/`
    is a headline, and its trusted closure contains no declaration from a proof file.)
 6. Every module under `Computational/` is built: it is reachable by local imports from the roots of
@@ -69,6 +74,20 @@ to an external package. "The umbrella" is `Computational.lean` (module `Computat
    `(sampleKemKeyGen, CliAbstractConclusion)`, `(sampleKemKeyGen, CliAbstractKeygenConclusion)`,
    `(CliRAMRedsOK, CliRAMConclusion)`, and `AllSecurityQueriesHoldOnHwTrace*` paired with
    `CollisionAfterExplainedPrefix` or `NextEventCollides*`).
+9. Every `BugInjection/**/DisproofComputational.lean` file is a thin, statement-only disproof
+   wrapper (analogous to `Computational/Theorems/*.lean` in Rule 3):
+   - `public import` / `public meta import` is restricted strictly to trusted target/statement
+     modules (`BugInjection.Framework.Computational*`, `Computational.Specifications.*`,
+     `LibsignalBinary.Specifications.*`, and `GeneratedLean.BugInjectionMutant`);
+   - private `import` may additionally import carrier proof modules strictly under
+     `BugInjection.Proofs.Computational.*` (never `ProofLib.*`, `VerifiedLibraries.*`,
+     `LibsignalBinary.Proofs.*`, `Computational.Proofs.*`, `BugInjection.Proofs.{Binary,Spec}.*`,
+     `GeneratedLean.*Atoms`, or `GeneratedLean.BugInjectionMutant{Image,Atoms,Placement}`);
+   - top-level declarations are restricted to public `theorem <name> ... := <carrier>` (with
+     `<carrier>` ending in `<name>_proof`, no `by` tactic proofs, no `private` helpers, no
+     `def`/`abbrev`/`instance`/`elab_static_carve`), `#guard`, name-resolution `example ... := <ident>`,
+     `#print axioms <ident>`, and module/section/namespace/open/set_option directives, with at
+     least `theorem disproof`, one `#guard`, and `#print axioms disproof`.
 
 Every rule also reports imports of `Computational.*` modules that have no source file. Prints every
 violation and a summary, and exits with 1 if there is a violation. Needs only Python 3 (and `git`
@@ -118,14 +137,16 @@ UNBUILT_PREFIXES = {
 EXPORT_EXCLUDED = frozenset({KAT})
 THEOREM_COMMANDS = ("theorem", "namespace", "section", "end", "open", "export", "variable",
                     "universe", "set_option")
+DISPROOF_COMP_COMMANDS = THEOREM_COMMANDS + ("#guard", "#print", "example")
 
 _COMMENT_TOKEN = re.compile(r"/-|-/|--")
 # The file-level `@[expose] public section` of a Lean `module` (inserted by Modulize.lean); it
 # declares nothing, so a Theorems file may contain it.
 _FILE_PUBLIC_SECTION = re.compile(r"(?:@\[expose\]\s+)?public\s+section")
-_IMPORT = re.compile(r"(?:public\s+)?(?:meta\s+)?import\s+(?:all\s+)?(.+)")
+_IMPORT = re.compile(r"(public\s+)?(?:meta\s+)?import\s+(?:all\s+)?(.+)")
 _IDENT = r"[^\W\d][\w.'!?]*"
 _THEOREM = re.compile(rf"theorem\s+({_IDENT})")
+_PRINT_AXIOMS = re.compile(rf"#print\s+axioms\s+({_IDENT})\s*")
 _BODY = re.compile(rf"({_IDENT})((?:\s+{_IDENT})*)")
 
 
@@ -156,9 +177,9 @@ def strip_line(line, depth):
     return "".join(out), depth
 
 
-def read_module(path):
-    """Returns the modules imported by the header of a Lean file and the code lines after it."""
-    imports = []
+def read_module_entries(path):
+    """Returns `(module, is_public)` header import entries and the code lines after the header."""
+    entries = []
     code_lines = []
     depth = 0
     in_header = True
@@ -171,11 +192,19 @@ def read_module(path):
                     continue
                 m = _IMPORT.fullmatch(stripped)
                 if m is not None:
-                    imports.extend(m.group(1).split())
+                    is_public = m.group(1) is not None
+                    for mod in m.group(2).split():
+                        entries.append((mod, is_public))
                     continue
                 in_header = False
             code_lines.append(code)
-    return imports, code_lines
+    return entries, code_lines
+
+
+def read_module(path):
+    """Returns the modules imported by the header of a Lean file and the code lines after it."""
+    entries, code_lines = read_module_entries(path)
+    return [mod for mod, _ in entries], code_lines
 
 
 def _is_git_worktree(root):
@@ -231,6 +260,141 @@ def top_level_assign(text):
         elif depth == 0 and text.startswith(":=", i):
             return i
     return -1
+
+
+def is_disproof_computational_file(f):
+    return f.startswith("BugInjection/") and f.endswith("/DisproofComputational.lean")
+
+
+def is_allowed_disproof_comp_public_import(imp):
+    return (
+        imp == "GeneratedLean.BugInjectionMutant"
+        or imp.startswith("BugInjection.Framework.Computational")
+        or under(imp, SPECS)
+        or under(imp, "LibsignalBinary.Specifications")
+    )
+
+
+def is_allowed_disproof_comp_private_import(imp):
+    return (
+        is_allowed_disproof_comp_public_import(imp)
+        or imp.startswith("BugInjection.Proofs.Computational.")
+    )
+
+
+def disproof_computational_file_violations(f, import_entries, code_lines):
+    """Rule 9: `BugInjection/**/DisproofComputational.lean` is a thin statement-only wrapper."""
+    out = []
+    for imp, is_public in import_entries:
+        if is_public:
+            if not is_allowed_disproof_comp_public_import(imp):
+                out.append(
+                    f"{f}: forbidden public import `{imp}` in DisproofComputational.lean "
+                    "(only trusted specifications, BugInjection.Framework.Computational*, and "
+                    "GeneratedLean.BugInjectionMutant may be publicly imported)"
+                )
+        elif not is_allowed_disproof_comp_private_import(imp):
+            out.append(
+                f"{f}: forbidden import `{imp}` in DisproofComputational.lean "
+                "(move proof code into BugInjection/Proofs/Computational/ and import only "
+                "carrier modules from there)"
+            )
+
+    commands = []  # (line number, lines)
+    bracket_depth = 0
+    for n, line in enumerate(code_lines, 1):
+        if not line.strip():
+            continue
+        if (line[0].isspace() or bracket_depth > 0) and commands:
+            commands[-1][1].append(line)
+        else:
+            commands.append((n, [line]))
+        i_ch = 0
+        ln_len = len(line)
+        while i_ch < ln_len:
+            ch = line[i_ch]
+            if ch == '"':
+                i_ch += 1
+                while i_ch < ln_len and line[i_ch] != '"':
+                    i_ch += 2 if line[i_ch] == "\\" else 1
+                i_ch += 1
+                continue
+            if ch in "([{⦃⟨":
+                bracket_depth += 1
+            elif ch in ")]}⦄⟩":
+                bracket_depth = max(0, bracket_depth - 1)
+            i_ch += 1
+
+    has_disproof = False
+    has_guard = False
+    has_print_axioms_disproof = False
+    for _, lines in commands:
+        text = "\n".join(lines)
+        stripped = text.strip()
+        if _FILE_PUBLIC_SECTION.fullmatch(stripped):
+            continue
+        head = text.split(None, 1)[0]
+        if head not in DISPROOF_COMP_COMMANDS:
+            out.append(
+                f"{f}: top-level command `{head}` (DisproofComputational.lean must be a thin "
+                "statement-only wrapper; move proofs and helpers into BugInjection/Proofs/Computational/)"
+            )
+            continue
+        if head == "set_option":
+            if re.search(r"\bin\b", stripped):
+                out.append(
+                    f"{f}: scoped `set_option ... in` is forbidden in DisproofComputational.lean"
+                )
+            continue
+        if head == "#guard":
+            has_guard = True
+            continue
+        if head == "#print":
+            pm = _PRINT_AXIOMS.fullmatch(stripped)
+            if pm is None:
+                out.append(
+                    f"{f}: `#print` in DisproofComputational.lean must be `#print axioms <ident>` "
+                    f"(got `{stripped}`)"
+                )
+            elif pm.group(1) == "disproof":
+                has_print_axioms_disproof = True
+            continue
+        if head == "example":
+            i = top_level_assign(text[len("example"):])
+            body = text[len("example") + i + 2:].strip() if i >= 0 else ""
+            bm = _BODY.fullmatch(body)
+            if bm is None or bm.group(1) == "by":
+                out.append(
+                    f"{f}: `example` in DisproofComputational.lean must be a single-identifier "
+                    f"type check (body: `{' '.join(body.split()) or '<none>'}`)"
+                )
+            continue
+        if head != "theorem":
+            continue
+        m = _THEOREM.match(text)
+        if m is None:
+            out.append(f"{f}: cannot parse the theorem `{text.splitlines()[0]}`")
+            continue
+        name = m.group(1)
+        if name == "disproof":
+            has_disproof = True
+        i = top_level_assign(text[m.end():])
+        body = text[m.end() + i + 2:].strip() if i >= 0 else ""
+        bm = _BODY.fullmatch(body)
+        short = name.rsplit(".", 1)[-1]
+        if bm is None or bm.group(1) == "by" or bm.group(1).rsplit(".", 1)[-1] != short + "_proof":
+            out.append(
+                f"{f}: theorem {name} is not proved by `<carrier>.{short}_proof` "
+                f"(body: `{' '.join(body.split()) or '<none>'}`)"
+            )
+
+    if not has_disproof:
+        out.append(f"{f}: missing required `theorem disproof` declaration")
+    if not has_guard:
+        out.append(f"{f}: missing required `#guard` mutant-identity check")
+    if not has_print_axioms_disproof:
+        out.append(f"{f}: missing required `#print axioms disproof` check")
+    return out
 
 
 def theorem_file_violations(f, code_lines):
@@ -546,15 +710,20 @@ def main(argv=None):
 
     path_of = {}  # module -> file
     imports_of = {}  # module -> imported modules
+    import_entries_of = {}  # module -> [(imported module, is_public)]
     code_of = {}  # Theorems module -> code lines after the header
+    disproof_comp_code_of = {}  # DisproofComputational module -> code lines after the header
     restatement_violations = []
     for f in lean_files(args.root):
         mod = f[:-len(".lean")].replace("/", ".")
-        imports, code = read_module(os.path.join(args.root, f))
+        entries, code = read_module_entries(os.path.join(args.root, f))
         path_of[mod] = f
-        imports_of[mod] = imports
+        import_entries_of[mod] = entries
+        imports_of[mod] = [imp for imp, _ in entries]
         if under(mod, THEOREMS):
             code_of[mod] = code
+        if is_disproof_computational_file(f):
+            disproof_comp_code_of[mod] = code
         restatement_violations.extend(headline_restatement_violations(f, code))
     local_tops = {top(m) for m in path_of}
 
@@ -601,6 +770,15 @@ def main(argv=None):
                 violations[4].append(f"{f}: imports {imp}")
             if under(imp, TESTS) and not under(mod, TESTS) and not f.startswith("scripts/"):
                 violations[4].append(f"{f}: imports {imp}")
+            if is_comp(mod) and top(imp) == "LibsignalBinary" and not (
+                under(imp, "LibsignalBinary.Specifications")
+                or (under(imp, "LibsignalBinary.UntrustedSpecs") and not under(mod, THEOREMS))
+            ):
+                violations[4].append(
+                    f"{f}: imports forbidden LibsignalBinary module {imp} "
+                    "(Computational/Theorems/ may import only LibsignalBinary.Specifications.*; "
+                    "other Computational.* modules may import Specifications.* or UntrustedSpecs.*)"
+                )
             # Rule 6 (Kat isolation)
             if under(imp, KAT) and not under(mod, KAT):
                 violations[6].append(f"{f}: imports {imp} (Computational/Tests/Kat/ is not "
@@ -610,6 +788,12 @@ def main(argv=None):
                 violations[7].append(f"{f}: imports {imp}")
     for mod in sorted(code_of):
         violations[3].extend(theorem_file_violations(path_of[mod], code_of[mod]))
+    for mod in sorted(disproof_comp_code_of):
+        violations[9].extend(
+            disproof_computational_file_violations(
+                path_of[mod], import_entries_of[mod], disproof_comp_code_of[mod]
+            )
+        )
 
     # Rule 6: breadth-first over local imports from the roots of the default libraries.
     reached = set()
@@ -667,6 +851,8 @@ def main(argv=None):
     print(f"  rule 7 (scripts.* not imported): {len(violations[7])} violations")
     print(f"  rule 8 (canonical CLI security statements not restated): "
           f"{len(violations[8])} violations")
+    print(f"  rule 9 (DisproofComputational thin-wrapper purity, "
+          f"{len(disproof_comp_code_of)} files): {len(violations[9])} violations")
     return 1 if any(violations.values()) else 0
 
 

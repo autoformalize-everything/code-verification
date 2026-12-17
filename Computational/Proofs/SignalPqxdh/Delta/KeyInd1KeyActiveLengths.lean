@@ -756,31 +756,6 @@ theorem runKeyInd1KeySim_mem_support_activeBounded
     KeyIndActiveBounded P finalSt b.q_on :=
   (keyIndActiveLengths_of_runKeyInd1KeySim S P b A (secb, out, finalSt) hsupp).toBounded P
 
-/-- Invariant relating `initKemRecs` and `recvKemRecs` in `KeyIndShCrState S` to `sendCount` and
-    `base.spkBundles`. -/
-@[expose] def ShCrKemRecsValid {S : Setup} (hst : KeyIndShCrState S) : Prop :=
-  (∀ i ∈ hst.initKemRecs, i.sendIdx < hst.sendCount) ∧
-  (∀ r ∈ hst.recvKemRecs, r.k < S.N_id ∧ r.j < S.N_recv ∧
-    r.bIdx = spkSlotFlatIdx S (r.k, r.j) ∧
-    ((r.k, r.j), r.pqspkPk, r.pqspkSk) ∈
-      hst.base.spkBundles.map (fun (idx, b) => (idx, b.pqspkPk, b.pqspkSk)))
-
-private theorem liftShCrBase_kemRecs_step {S : Setup} {Resp : Type}
-    (m : StateT (KeyIndState S) ProbComp Resp) (hst : KeyIndShCrState S)
-    (hV : ShCrKemRecsValid hst)
-    (hSub : ∀ y ∈ support (m.run hst.base),
-      ∀ p ∈ hst.base.spkBundles.map (fun (idx, b) => (idx, b.pqspkPk, b.pqspkSk)),
-        p ∈ y.2.spkBundles.map (fun (idx, b) => (idx, b.pqspkPk, b.pqspkSk))) :
-    ∀ x ∈ support ((liftKeyIndShCrBase m).run hst),
-      ShCrKemRecsValid x.2 ∧ x.2.sendCount = hst.sendCount := by
-  intro x hx
-  simp only [liftKeyIndShCrBase, liftShCrBase, StateT.run, MonadAttach.mem_support_bind,
-    support_pure, Set.mem_singleton_iff] at hx
-  rcases hx with ⟨y, hy, rfl⟩
-  refine ⟨⟨hV.1, fun r hr => ?_⟩, rfl⟩
-  rcases hV.2 r hr with ⟨hk, hj, hb, hmem⟩
-  exact ⟨hk, hj, hb, hSub y hy _ hmem⟩
-
 theorem pqxdhKeyIndImpl_preserves_spkBundles_nonGen {S : Setup} (useRo : Bool)
     (P : Primitives) (q : KeyIndQuery S) (st : KeyIndState S)
     (hNotGen : ∀ u j, q ≠ .genSPK u j) (hNotRev : ∀ u j, q ≠ .revealSpkSk u j) :

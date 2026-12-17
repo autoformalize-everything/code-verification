@@ -10,9 +10,6 @@ limitations under the License.
 module
 
 public import Computational.Proofs.ReductionDsl.FsAtomicMacrosBase -- proof-setup: allow-public-import
-import Computational.Proofs.ReductionDsl.PubRed
-import Computational.Proofs.ReductionDsl.FSAEAD.SaltWire
-import Computational.Proofs.GameHop.StateSim
 
 /-! # `CoinSimEquiv` soundness for `compilePureTwoStageRed` -/
 
@@ -21,39 +18,13 @@ public section
 set_option autoImplicit false
 
 open OracleSpec OracleComp
-open ReductionDsl (Sig Ty Var Env Ops Samplers Iface Expr Comp GameCodec CostedReduction
-  handlerImpl bits iterM findML anyML mapML consumeFirstML foldML atomicSig AtomicPureOp
-  AtomicSymOp atomicFsOps atomicBaseSamplers bytesToWordLE fitBytesN toLEBytes fig8PubAdOfV
-  fig8PubAdT fig8PubAdV fsRecvStOfV fsRecvStT fsRecvStV fsRrDec fsRrEnc fsSendStOfV fsSendStT
-  fsSendStV lctOfV lctT lctV lpubOfV lpubT lpubV salt32OfV salt32V slotAdOfV slotAdT slotAdV
-  wireSaltCtOfV wireSaltCtT wireSaltCtV wireSignalHdrOfV wireSignalHdrT wireSignalHdrV)
+open ReductionDsl (Sig Ty Ops Iface GameCodec TwoStageCostedReduction Mid runFuel)
 
 namespace Computational.Proofs.ReductionDsl.FsAtomicMacros
-open CryptoGames (Party WireAEAD MACScheme AEADScheme CipherScheme)
-open CryptoGames.HMAC (toBEBytes keyToBytes32 hmacWith hmacSha256Trunc8 bytesToWord64LE hmacScheme)
-open CryptoGames.HKDF (bytesToKey32 deriveMessageKeys DerivedMessageKeys)
-open CryptoGames.CBC (Plain Block nBlocks cbcPkcs7EncryptOnly blockToBytesLE cbcDecRaw)
-open CryptoGames.Ratchet (keyToBytesVec32 padOrTruncatePlain)
-open CryptoGames.Ratchet.LibsignalInst (Salt32 LibsignalCiphertextWithSalt32
-  LibsignalMsgPublicPart dummyKey lIds lHeader lWire lAeadK lAead lAeadR lPubOf lChainPRG lIdeal
-  lSaltPRF32 lSaltRed lWireRed slotSaltRed slotWireRed LibsignalWireOracleSpec)
-open CryptoGames.LibsignalSession (Crypto ShaCompress PublicKey IdentityKey MessageKeyGenerator
-  ProtoSignalMessage SignalMessage SignalHeader SignalMessageProtoCodec serializeContent computeMac
-  macLength aesCbcEncrypt aesCbcDecrypt currentVersion signalWireCodec maxForwardJumps)
-open CryptoGames.LibsignalAead (SerializedIdentityKeys wireEncode libsignalReceiveWire
-  libsignalWireAead)
-open CryptoGames.SM.Construction (Header)
-open CryptoGames.FSAEAD (ReceiveResult RatchetSenderState RatchetReceiverState)
-open CryptoVerification.LibsignalProtoCodec (WireType decodeVarintAux decodeVarint decodeKey
-  skipBytes skipScalar skipField skipGroup mergeBytes mergeUint32 mergeField decodeLoop
-  emptyProtoSignalMessage decode encodeVarintAux encodeVarint encodeKey encodeBytesField
-  encodeUint32Field encode protoSignalCodec)
-open CryptoVerification.E2E (Bytes u8Vec toU8 ofU8 vecU8 fitVec)
 
 section PureMacro
 
 open Computational.Proofs.ReductionDsl.MacroLift (mapTy toVal)
-open _root_.ReductionDsl (TwoStageCostedReduction Mid runFuel)
 open CryptoVerification.LibsignalSession (evalTwoStage1)
 
 theorem compilePureTwoStageRed_coinSimEquiv {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂}
@@ -86,158 +57,101 @@ theorem compilePureTwoStageRed_coinSimEquiv {S₁ S₂ : Sig} {O₁ : Ops S₁} 
         (toVal M.baseTy M.toDen rIn₁ x))
       (evalTwoStage1 (S := S₁) R fuel dflt A x) := by
   rcases C₂ with ⟨Q₂, R₂, qenc₂, rdec₂, cc₂⟩
-  dsimp only at hQ hR; subst hQ; subst hR
-  dsimp only at hQenc hRdec
+  dsimp only at hQ hR; subst hQ hR; dsimp only at hQenc hRdec
   let C₂' : GameCodec S₂ G := ⟨mapTy M.baseTy C₁.Q, mapTy M.baseTy C₁.R, qenc₂, rdec₂, cc₂⟩
   let R₂' := compilePureTwoStageRed C₂' M R rfl rfl
-  have hRun1 : ∀ {α : Type} (d0 : α) (oa : OracleComp (unifSpec + G) α) (f : ℕ)
-      (s₁ : R.σ.denote),
+  let toV := toVal M.baseTy M.toDen
+  have hcc := fun {Γ t} c ρ => compilePureComp_coinSimEquiv M hOp hSamp hQuery (Γ := Γ) (t := t) c ρ
+  have hstep : ∀ {α β γ} {ma : OracleComp T α} {mb : OracleComp T β} {f : β → α}
+      {ka : α → OracleComp T γ} {kb : β → OracleComp T γ},
+      CoinSimEquiv I₂.fwdU ma (f <$> mb) →
+      (∀ y, CoinSimEquiv I₂.fwdU (ka (f y)) (kb y)) →
+      CoinSimEquiv I₂.fwdU (ma >>= ka) (mb >>= kb) :=
+    fun h hk => (h.bind fun _ => .refl _).trans (by rw [bind_map_left]; exact (CoinSimEquiv.refl _).bind hk)
+  have hRun1 : ∀ {α : Type} (d0 : α) (oa : OracleComp (unifSpec + G) α) (f : ℕ) (s₁ : R.σ.denote),
       CoinSimEquiv I₂.fwdU
-        (R₂'.run1 d0 oa f (toVal M.baseTy M.toDen R.σ s₁))
+        (R₂'.run1 d0 oa f (toV R.σ s₁))
         (compilePureTwoStageMid C₂' M R rfl rfl <$> R.run1 d0 oa f s₁) := by
     intro α d0 oa
     induction oa using OracleComp.inductionOn with
     | pure a =>
       intro f s₁
-      exact CoinSimEquiv.of_eq (by simp [TwoStageCostedReduction.run1, construct_pure,
-        compilePureTwoStageMid])
+      exact .of_eq (by
+        simp [TwoStageCostedReduction.run1, construct_pure, compilePureTwoStageMid, toV])
     | query_bind q mx ih =>
       intro f s₁
       rcases q with n | t
       · simp only [TwoStageCostedReduction.run1, construct_query_bind, hFwdU n, map_bind]
-        exact (CoinSimEquiv.refl (I₁.fwdU n)).bind fun u => ih u f s₁
+        exact (CoinSimEquiv.refl _).bind fun u => ih u f s₁
       · cases f with
         | zero =>
-          exact CoinSimEquiv.of_eq (by simp [TwoStageCostedReduction.run1, construct_query_bind,
-            compilePureTwoStageMid])
+          exact .of_eq (by
+            simp [TwoStageCostedReduction.run1, construct_query_bind, compilePureTwoStageMid, toV])
         | succ f =>
           simp only [TwoStageCostedReduction.run1, construct_query_bind, map_bind]
-          dsimp only [R₂', C₂', compilePureTwoStageRed, castHandlePre]
-          rw [hQenc t]
-          change CoinSimEquiv I₂.fwdU
-            ((compilePureComp M R.handlePre).eval
-              (mapPureEnv M.baseTy M.toDen (.cons s₁ (.cons (C₁.qenc t) .nil))) >>= _)
-            _
-          refine ((compilePureComp_coinSimEquiv M hOp hSamp hQuery R.handlePre
-            (.cons s₁ (.cons (C₁.qenc t) .nil))).bind fun _ => CoinSimEquiv.refl _).trans ?_
-          rw [bind_map_left]
-          refine (CoinSimEquiv.refl _).bind fun res => ?_
+          dsimp only [R₂', C₂', compilePureTwoStageRed, castHandlePre]; rw [hQenc t]
+          refine hstep (hcc R.handlePre (.cons s₁ (.cons (C₁.qenc t) .nil))) fun res => ?_
           rcases res with ⟨v₁, s₁'⟩ | ⟨c₁, p₁, s₁'⟩
-          · dsimp [toVal]
-            rw [hRdec t v₁]
-            exact ih (C₁.rdec t v₁) f s₁'
-          · exact CoinSimEquiv.of_eq (by dsimp [toVal]; erw [map_pure]; rfl)
+          · dsimp only [Sum.map, Sum.elim, Function.comp_def, toV, toVal]
+            rw [hRdec t v₁]; exact ih (C₁.rdec t v₁) f s₁'
+          · exact .of_eq (by dsimp [toV, toVal]; erw [map_pure]; rfl)
   have hRunFuel : ∀ {α : Type} (d0 : α) (oa : OracleComp (unifSpec + G) α) (f : ℕ)
       (s₁ : R.σ.denote),
       CoinSimEquiv I₂.fwdU
-        (runFuel (C := C₂') R₂'.handlePost d0 oa f (toVal M.baseTy M.toDen R.σ s₁))
-        (Prod.map id (toVal M.baseTy M.toDen R.σ) <$>
-          runFuel (C := C₁) R.handlePost d0 oa f s₁) := by
+        (runFuel (C := C₂') R₂'.handlePost d0 oa f (toV R.σ s₁))
+        (Prod.map id (toV R.σ) <$> runFuel (C := C₁) R.handlePost d0 oa f s₁) := by
     intro α d0 oa
     induction oa using OracleComp.inductionOn with
-    | pure a =>
-      intro f s₁
-      exact CoinSimEquiv.of_eq (by simp [runFuel, construct_pure, Prod.map])
+    | pure a => intro f s₁; exact .of_eq (by simp [runFuel, construct_pure, Prod.map])
     | query_bind q mx ih =>
       intro f s₁
       rcases q with n | t
       · simp only [runFuel, construct_query_bind, hFwdU n, map_bind]
-        exact (CoinSimEquiv.refl (I₁.fwdU n)).bind fun u => ih u f s₁
+        exact (CoinSimEquiv.refl _).bind fun u => ih u f s₁
       · cases f with
-        | zero =>
-          exact CoinSimEquiv.of_eq (by simp [runFuel, construct_query_bind, Prod.map])
+        | zero => exact .of_eq (by simp [runFuel, construct_query_bind, Prod.map])
         | succ f =>
           simp only [runFuel, construct_query_bind, map_bind]
-          dsimp only [R₂', C₂', compilePureTwoStageRed, castHandle]
-          rw [hQenc t]
-          change CoinSimEquiv I₂.fwdU
-            ((compilePureComp M R.handlePost).eval
-              (mapPureEnv M.baseTy M.toDen (.cons s₁ (.cons (C₁.qenc t) .nil))) >>= _)
-            _
-          refine ((compilePureComp_coinSimEquiv M hOp hSamp hQuery R.handlePost
-            (.cons s₁ (.cons (C₁.qenc t) .nil))).bind fun _ => CoinSimEquiv.refl _).trans ?_
-          rw [bind_map_left]
-          refine (CoinSimEquiv.refl _).bind fun ⟨v₁, s₁'⟩ => ?_
-          dsimp only [toVal]
-          rw [hRdec t v₁]
-          exact ih (C₁.rdec t v₁) f s₁'
+          dsimp only [R₂', C₂', compilePureTwoStageRed, castHandle]; rw [hQenc t]
+          refine hstep (hcc R.handlePost (.cons s₁ (.cons (C₁.qenc t) .nil))) fun ⟨v₁, s₁'⟩ => ?_
+          dsimp only [toV, toVal]; rw [hRdec t v₁]; exact ih (C₁.rdec t v₁) f s₁'
+  have hFin : ∀ (b : Bool) (s₁ : R.σ.denote),
+      CoinSimEquiv I₂.fwdU
+        (R₂'.finish.eval (.cons (toV R.σ s₁) (.cons b (.cons () .nil))))
+        (R.finish.eval (.cons s₁ (.cons b (.cons () .nil)))) := fun b s₁ =>
+    (hcc R.finish (.cons s₁ (.cons b (.cons () .nil)))).trans
+      (.of_eq (show id <$> _ = _ from id_map _))
   have hEval1 :
       CoinSimEquiv I₂.fwdU
-        (R₂'.eval1 A (toVal M.baseTy M.toDen rIn₁ x) fuel dflt)
+        (R₂'.eval1 A (toV rIn₁ x) fuel dflt)
         (Prod.map id (compilePureTwoStageMid C₂' M R rfl rfl) <$> R.eval1 A x fuel dflt) := by
     simp only [TwoStageCostedReduction.eval1, map_bind]
-    change CoinSimEquiv I₂.fwdU
-      ((compilePureComp M R.init).eval (mapPureEnv M.baseTy M.toDen (.cons x .nil)) >>= _)
-      _
-    refine ((compilePureComp_coinSimEquiv M hOp hSamp hQuery R.init
-      (.cons x .nil)).bind fun _ => CoinSimEquiv.refl _).trans ?_
-    erw [bind_map_left]
-    refine (CoinSimEquiv.refl _).bind fun ⟨a, s₁⟩ => ?_
-    dsimp only [toVal]
-    refine ((hRun1 dflt (A a) fuel s₁).bind fun _ => CoinSimEquiv.refl _).trans ?_
-    rw [bind_map_left]
-    refine (CoinSimEquiv.refl _).bind fun m => ?_
+    refine hstep (hcc R.init (.cons x .nil)) fun ⟨a, s₁⟩ => ?_
+    dsimp only [toV, toVal]
+    refine hstep (hRun1 dflt (A a) fuel s₁) fun m => ?_
     cases m with
     | done b s₁' =>
-      dsimp only [compilePureTwoStageMid]
-      simp only [map_bind]
-      change CoinSimEquiv I₂.fwdU
-        ((compilePureComp M R.chDone).eval
-          (mapPureEnv M.baseTy M.toDen (.cons s₁' (.cons b .nil))) >>= _)
-        _
-      refine ((compilePureComp_coinSimEquiv M hOp hSamp hQuery R.chDone
-        (.cons s₁' (.cons b .nil))).bind fun _ => CoinSimEquiv.refl _).trans ?_
-      rw [bind_map_left]
-      exact (CoinSimEquiv.refl _).bind fun c₁ =>
-        CoinSimEquiv.of_eq (by simp [toVal, compilePureTwoStageMid])
-    | paused t c₁ p₁ s₁' k =>
-      exact CoinSimEquiv.of_eq (by simp [compilePureTwoStageMid])
+      dsimp only [compilePureTwoStageMid]; simp only [map_bind]
+      refine hstep (hcc R.chDone (.cons s₁' (.cons b .nil))) fun _ =>
+        .of_eq (by simp [toVal, compilePureTwoStageMid])
+    | paused t c₁ p₁ s₁' k => exact .of_eq (by simp [compilePureTwoStageMid])
   have hEval2 : ∀ m : Mid G Bool R.π.denote R.σ.denote Unit,
       CoinSimEquiv I₂.fwdU
         (R₂'.eval2 (compilePureTwoStageMid C₂' M R rfl rfl m) () fuel dflt)
         (R.eval2 m () fuel dflt) := by
-    intro m
-    cases m with
+    intro m; cases m with
     | done b s₁ =>
       simp only [TwoStageCostedReduction.eval2, compilePureTwoStageMid, pure_bind]
-      change CoinSimEquiv I₂.fwdU
-        ((compilePureComp M R.finish).eval
-          (mapPureEnv M.baseTy M.toDen (.cons s₁ (.cons b (.cons () .nil)))))
-        _
-      exact (compilePureComp_coinSimEquiv M hOp hSamp hQuery R.finish
-        (.cons s₁ (.cons b (.cons () .nil)))).trans
-        (CoinSimEquiv.of_eq (show id <$> _ = _ from id_map _))
+      exact hFin b s₁
     | paused t c₁ p₁ s₁ k =>
       simp only [TwoStageCostedReduction.eval2, compilePureTwoStageMid]
-      change CoinSimEquiv I₂.fwdU
-        ((compilePureComp M R.resume).eval
-          (mapPureEnv M.baseTy M.toDen (.cons s₁ (.cons p₁ (.cons () .nil)))) >>= _)
-        _
-      refine ((compilePureComp_coinSimEquiv M hOp hSamp hQuery R.resume
-        (.cons s₁ (.cons p₁ (.cons () .nil)))).bind fun _ => CoinSimEquiv.refl _).trans ?_
-      erw [bind_map_left]
-      refine (CoinSimEquiv.refl _).bind fun ⟨v₁, s₁'⟩ => ?_
-      dsimp only [toVal]
-      have hr : C₂'.rdec t (toVal M.baseTy M.toDen C₁.R v₁) = C₁.rdec t v₁ := hRdec t v₁
-      rw [hr]
-      refine ((hRunFuel dflt (k (C₁.rdec t v₁)) fuel s₁').bind
-        fun _ => CoinSimEquiv.refl _).trans ?_
-      rw [bind_map_left]
-      refine (CoinSimEquiv.refl _).bind fun ⟨b, s₁''⟩ => ?_
-      dsimp only [Prod.map, id]
-      change CoinSimEquiv I₂.fwdU
-        ((compilePureComp M R.finish).eval
-          (mapPureEnv M.baseTy M.toDen (.cons s₁'' (.cons b (.cons () .nil)))))
-        _
-      exact (compilePureComp_coinSimEquiv M hOp hSamp hQuery R.finish
-        (.cons s₁'' (.cons b (.cons () .nil)))).trans
-        (CoinSimEquiv.of_eq (show id <$> _ = _ from id_map _))
-  change CoinSimEquiv I₂.fwdU (evalTwoStage1 R₂' fuel dflt A (toVal M.baseTy M.toDen rIn₁ x)) _
+      refine hstep (hcc R.resume (.cons s₁ (.cons p₁ (.cons () .nil)))) fun ⟨v₁, s₁'⟩ => ?_
+      dsimp only [toV, toVal]
+      rw [show C₂'.rdec t (toV C₁.R v₁) = C₁.rdec t v₁ from hRdec t v₁]
+      exact hstep (hRunFuel dflt (k (C₁.rdec t v₁)) fuel s₁') fun ⟨b, s₁''⟩ => hFin b s₁''
+  change CoinSimEquiv I₂.fwdU (evalTwoStage1 R₂' fuel dflt A (toV rIn₁ x)) _
   simp only [evalTwoStage1]
-  refine (hEval1.bind fun _ => CoinSimEquiv.refl _).trans ?_
-  rw [bind_map_left]
-  exact (CoinSimEquiv.refl _).bind fun ⟨_, m⟩ => hEval2 m
-
+  exact hstep hEval1 fun ⟨_, m⟩ => hEval2 m
 
 end PureMacro
 

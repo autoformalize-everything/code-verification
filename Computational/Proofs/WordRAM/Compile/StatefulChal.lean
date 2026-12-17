@@ -166,46 +166,6 @@ variable {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I : Iface S T} {
   [BitCodec (Σ g : I.Tag, (I.dom g).denote)]
   [BitCodec (Σ q : (Σ g : I.Tag, (I.dom g).denote), (wireSpec I).Range q)]
 
-/-- **Wire-kernel simulation for a generic implementation** (`transducer_eval_eq_liftN` before
-the bridge): phase couplings under `liftImpl impl` give equality of the RAM kernel and the wire
-reduction after `simulateQ impl`. -/
-theorem kernel_eq_liftN (R : CostedReduction O I G C rIn aIn aOut out)
-    (Rram : OracleRAMTransducer) (wd : Nat) (M : RAMMacros)
-    (ws : TransducerWireSpec G (wireSpec I) T rIn.denote aIn.denote aOut.denote out.denote)
-    {ι' : Type} {spec' : OracleSpec ι'}
-    (impl : QueryImpl (unifSpec + wireSpec I) (OracleComp spec'))
-    (InvN : Nat → RAMSnapshot Rram.r → R.σ.denote → Prop) (x : rIn.denote) (qFuel : Nat)
-    (hinit : Coup (fun (p : List Bool × RAMSnapshot Rram.r) (q : aIn.denote × R.σ.denote) =>
-        ws.cAIn.decodeOut p.1 = q.1 ∧ InvN qFuel p.2 q.2)
-      (simulateQ (liftImpl impl) (evalRAMPhase (spec := wireSpec I) wd M
-        Rram.initP Rram.tInit (RAMSnapshot.empty Rram.r) (ws.cIn.encode x)))
-      (simulateQ (liftImpl impl) (wireEval R.init (.cons x .nil))))
-    (hstep : ∀ n t snap s, n < qFuel → InvN (n + 1) snap s →
-      Coup (fun (p : List Bool × RAMSnapshot Rram.r) (q : G.Range t × R.σ.denote) =>
-          ws.game.decR t p.1 = q.1 ∧ InvN n p.2 q.2)
-        (simulateQ (liftImpl impl) (evalRAMPhase (spec := wireSpec I) wd M
-          Rram.handleP Rram.tStep snap (ws.game.encQ t)))
-        (simulateQ (liftImpl impl) ((wireHandlerImpl R.handle (.inr t)).run s)))
-    (hfin : ∀ n snap s b, n ≤ qFuel → InvN n snap s →
-      Coup (fun (p : List Bool × RAMSnapshot Rram.r) (o : out.denote) => ws.cOut.decodeOut p.1 = o)
-        (simulateQ (liftImpl impl) (evalRAMPhase (spec := wireSpec I) wd M
-          Rram.finishP Rram.tFin snap (ws.cAOut.encode b)))
-        (simulateQ (liftImpl impl) (wireEval R.finish (.cons s (.cons b .nil)))))
-    (A : aIn.denote → OracleComp (unifSpec + G) aOut.denote)
-    (hQ : ∀ a, IsQueryBoundP (A a) (fun q => q.isRight = true) qFuel)
-    (hTK : Rram.tStepK = [] := by rfl) :
-    simulateQ impl (Rram.evalKernel wd M ws A x qFuel) = simulateQ impl (wireRedR R A x) := by
-  have hK := evalKernel_guard_eqN Rram wd M ws (liftImpl impl)
-    (wireEval R.init (.cons x .nil)) (wireHandlerImpl R.handle)
-    (fun s b => wireEval R.finish (.cons s (.cons b .nil))) InvN
-    (fun u => rfl) x qFuel hinit hstep hfin A hQ hTK
-  rw [simulateQ_liftImpl, simulateQ_liftImpl] at hK
-  exact optionT_lift_inj ws.cOut.defaultVal hK
-
-/-- **Transducer simulation against a stateful challenger, from the kernel.** If the RAM kernel
-and the wire reduction agree after the restricted implementation `implA I Ans`, the RAM transducer
-computes `R.eval` against every stateful challenger `chal` answering (through the wire bridge)
-inside `Ans` on `Inv`, from every `Inv` state. -/
 theorem transducer_eval_eq_stateful_of_kernel (R : CostedReduction O I G C rIn aIn aOut out)
     (Rram : OracleRAMTransducer) (wd : Nat) (M : RAMMacros)
     (ws : TransducerWireSpec G (wireSpec I) T rIn.denote aIn.denote aOut.denote out.denote)

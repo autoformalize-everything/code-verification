@@ -45,7 +45,7 @@ use crate::stock::StockImage;
 use anyhow::{Context, Result};
 use object::read::elf::{ElfFile64, SectionHeader};
 use object::{Endianness, Object, ObjectSection, ObjectSymbol, SectionFlags, SymbolFlags};
-use rust_obj2lean::trusted_common::{
+use elf2lean::trusted_common::{
     ObjObject, ObjSection, RelocType, SymBind, SymKind, SymSection,
 };
 use crate::pinned_layout::{self, patch_code};

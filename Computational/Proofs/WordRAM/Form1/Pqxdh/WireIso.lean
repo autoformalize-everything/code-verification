@@ -18,34 +18,11 @@ import Computational.Proofs.SignalPqxdh.Security.SaltKey
 /-!
 # Native-to-DSL wire sections (`WireIso` + `BridgeCompatJ`) for all PQXDH interfaces (L5)
 
-Untrusted, proofs only.
-
-Unlike Session's `OpQuery.WireBij` (`WireBij.ofQ_toQ`), PQXDH's `ReductionDsl` interfaces carry
-nominal length-indexed tags (`PTag.sigSign (m : ℕ+)`, `FirstMsgPTag.aeadEnc a m c`,
-`msgKeyPrfOracle.Tag = ℕ+`, `hmacPrfOracle.Tag = ℕ+`), making `I.enc` many-to-one so `ofQ_toQ` is
-false. However, `WireTransport.WireIso (wireSpec J) W` requires **only a right inverse** (`toQ_ofQ`)
-on queries and `fwd_back` on answers.
-
-Contents:
-1. **`WireSec W T J`**: generic right-inverse wire section over any target spec `T`, inducing
-   pull-back `BitCodec`s (`domCodec`, `pairCodec`), `WireIso (wireSpec J) W` (`wireIso`),
-   `BridgeCompatJ` (`bridgeCompat`), `reSamp` invariance (`WireSec.reSamp`), and the native
-   sigma-pair prefix split `pair_encode_split` consumed by `Native.PqAnsBridge`.
-2. **Concrete unconditional `WireSec` + `BridgeCompatJ` instances** onto all four trusted
-   `HeadlineRAM` challenger wire specs (`unifBridge primSpec` for `shcrWire`/`ckWire`/`cpaWire`,
-   `unifAssocBridge` for `sigWire`/`gdhWire`, `mkWire` via `SaltKey`, and `intWire`):
-   * `pqAuthPrimWireSec` / `pqAuthPrim_bridgeCompat` (`pqAuthPrimIface` ↔ `primSpec`);
-   * `pqAuthSigDdhWireSec` / `pqAuthSigDdh_bridgeCompat`
-     (`pqAuthSigAndDdhIface` ↔ `primSpec + sigAndDdhSpec`);
-   * `pqPrfMkWireSec` / `pqPrfMk_bridgeCompat`
-     (`pqPrfMkIface` ↔ `primSpec + prfMsgKeysSpec`);
-   * `pqPrfHmacWireSec` / `pqPrfHmac_bridgeCompat`
-     (`pqPrfHmacIface` ↔ `primSpec + prfHmacSpec`).
-3. **Semantics- and cost-identical tag inclusions for `KeyInd`'s 3 reductions** (`PTag` has 11
-   constructors vs. 19 in `PrimQuery`, so `KeyInd` reductions embed into the 19-prim `Auth`
-   interfaces before pull-back compilation):
-   * `pqPrimToAuthC` / `pqPrimToAuthR` / `pqPrimToAuthR2` (`pqPrimIface → pqAuthPrimIface`);
-   * `pqSigDdhToAuthC` / `pqSigDdhToAuthR` (`pqSigAndDdhIface → pqAuthSigAndDdhIface`).
+Untrusted, proofs only. Supplies:
+1. `WireSec W T J`: right-inverse wire section inducing `domCodec`, `pairCodec`, `wireIso`,
+   `bridgeCompat`, `reSamp`, and `pair_encode_split`.
+2. Concrete `WireSec` instances onto all four trusted `HeadlineRAM` challenger wire specs.
+3. Semantics- and cost-identical tag inclusions `pqPrimToAuthC`/`R2` and `pqSigDdhToAuthC`/`R`.
 -/
 
 public section
@@ -56,23 +33,16 @@ namespace Computational.Proofs.WordRAM.Form1.Pqxdh.WireIso
 
 open OracleComp OracleSpec
 open _root_.MainSecurity (BitCodec TargetWireBridge)
-open _root_.MainSecurity.RAMBound (unifBridge unifAssocBridge)
 open _root_.ReductionDsl (Sig Ty Env Ops Comp Iface GameCodec CostedReduction
-  TwoStageCostedReduction Mid pqAtomicSig PTag drKeyV drKeyOfV pqPrimIface pqSigAndDdhIface
-  iterM findML anyML mapML consumeFirstML foldML handlerImpl runFuel)
-open _root_.SignalPqxdh (Bytes DRKey MessageKeys PrimQuery primSpec PrimBaseSpec
-  SigQuery DdhQuery sigAndDdhSpec PrfMsgKeysQuery prfMsgKeysSpec PrfHmacQuery prfHmacSpec
-  effectiveHkdfSaltBytes)
-open _root_.SignalPqxdh.NativeCodecs (instBitCodecPrimQuery instBitCodecPrimSigma
-  instBitCodecSigQuery instBitCodecSigSigma instBitCodecDdhSigma instBitCodecPrfMsgKeysQuery
-  instBitCodecPrfMsgKeysSigma instBitCodecPrfHmacQuery instBitCodecPrfHmacSigma)
-open _root_.SignalPqxdh.Costed (msgKeysT msgKeysV msgKeysOfV FirstMsgPTag AuthPTag pqAuthPrimIface
-  sigAndDdhOracle saltKeyEnc msgKeyPrfOracle hmacPrfOracle pqAuthSigAndDdhIface pqPrfMkIface
-  pqPrfHmacIface)
+  TwoStageCostedReduction Mid pqAtomicSig PTag drKeyOfV pqPrimIface pqSigAndDdhIface
+  handlerImpl runFuel)
+open _root_.SignalPqxdh (PrimQuery primSpec PrimBaseSpec sigAndDdhSpec prfMsgKeysSpec
+  prfHmacSpec effectiveHkdfSaltBytes)
+open _root_.SignalPqxdh.Costed (msgKeysV msgKeysOfV FirstMsgPTag AuthPTag pqAuthPrimIface
+  sigAndDdhOracle saltKeyEnc pqAuthSigAndDdhIface pqPrfMkIface pqPrfHmacIface)
 open _root_.SignalPqxdh.Security (saltKeyB_toList_some)
 open Computational.Proofs.WordRAM.Compile.Interface (wireSpec wireBridge)
 open Computational.Proofs.WordRAM.Compile.ReSamp (SampFn reSampI)
-open Computational.Proofs.WordRAM.Compile.CodeSizeDepth (dslCompSize dslRedSize dslRed2Size)
 open Computational.Proofs.WordRAM.Session.WireTransport (WireIso)
 open Computational.Proofs.WordRAM.Session.LiftCompileJ (BridgeCompatJ)
 
@@ -81,20 +51,14 @@ open Computational.Proofs.WordRAM.Session.LiftCompileJ (BridgeCompatJ)
 section Generic
 
 /-- A right-inverse wire section of a trusted wire spec `W` into a `ReductionDsl` interface `J`
-over target `T`. Unlike `OpQuery.WireBij`, `ofQ_toQ` and `back_fwd` are **not** required. -/
+over target `T`. Unlike `OpQuery.WireBij`, `ofQ_toQ` and `back_fwd` are not required. -/
 structure WireSec {S : Sig} {ιW ιT : Type} (W : OracleSpec ιW) (T : OracleSpec ιT)
     (J : Iface S T) where
-  /-- Forward query projection onto `W.Domain`. -/
   toQ : (g : J.Tag) → (J.dom g).denote → W.Domain
-  /-- Right-inverse section picking a canonical `(g, x)` for each `W` query. -/
   ofQ : W.Domain → (Σ g : J.Tag, (J.dom g).denote)
-  /-- `ofQ` is a right inverse of `toQ`. -/
   toQ_ofQ : ∀ q : W.Domain, toQ (ofQ q).1 (ofQ q).2 = q
-  /-- Forward answer map from `J` codomain to `W` range. -/
   ansFwd : (g : J.Tag) → (x : (J.dom g).denote) → (J.cod g).denote → W.Range (toQ g x)
-  /-- Pull-back answer map from `W` range to `J` codomain. -/
   ansBack : (g : J.Tag) → (x : (J.dom g).denote) → W.Range (toQ g x) → (J.cod g).denote
-  /-- `ansBack` is a right inverse of `ansFwd`. -/
   fwd_back : ∀ g x (a : W.Range (toQ g x)), ansFwd g x (ansBack g x a) = a
 
 namespace WireSec
@@ -120,7 +84,7 @@ variable {S : Sig} {ιW ιT : Type} {W : OracleSpec ιW} {T : OracleSpec ιT} {J
   decode bs := (BitCodec.decode (α := Σ q : W.Domain, W.Range q) bs).map
     (fun p => (⟨B.ofQ p.1.1, B.ansOfQ p.1.1 p.1.2⟩, p.2))
 
-/-- **`WireTransport.WireIso` induced by a `WireSec`** under its pull-back codecs. -/
+/-- `WireTransport.WireIso` induced by a `WireSec` under its pull-back codecs. -/
 @[expose] def wireIso [BitCodec W.Domain] [BitCodec (Σ q : W.Domain, W.Range q)]
     (B : WireSec W T J) :
     @WireIso _ _ (wireSpec J) W B.domCodec B.pairCodec _ _ :=
@@ -139,16 +103,6 @@ variable {S : Sig} {ιW ιT : Type} {W : OracleSpec ιW} {T : OracleSpec ιT} {J
         Σ q : W.Domain, W.Range q)
       rw [B.fwd_back])
 
-/-- **`BridgeCompatJ` for `B.wireIso`** from coin agreement and challenger-query agreement. -/
-@[simp] theorem wireIso_toQ [BitCodec W.Domain] [BitCodec (Σ q : W.Domain, W.Range q)]
-    (B : WireSec W T J) (q : Σ g : J.Tag, (J.dom g).denote) :
-    @WireIso.toQ _ _ (wireSpec J) W B.domCodec B.pairCodec _ _ B.wireIso q = B.toQ q.1 q.2 := rfl
-
-@[simp] theorem wireIso_ansBack [BitCodec W.Domain] [BitCodec (Σ q : W.Domain, W.Range q)]
-    (B : WireSec W T J) (q : Σ g : J.Tag, (J.dom g).denote) (a : W.Range (B.toQ q.1 q.2)) :
-    @WireIso.ansBack _ _ (wireSpec J) W B.domCodec B.pairCodec _ _ B.wireIso q a =
-      B.ansBack q.1 q.2 a := rfl
-
 theorem bridgeCompat [BitCodec W.Domain] [BitCodec (Σ q : W.Domain, W.Range q)]
     (B : WireSec W T J) (b' : TargetWireBridge W T)
     (hU : ∀ u, b'.fwdUnif u = J.fwdU u)
@@ -159,11 +113,9 @@ theorem bridgeCompat [BitCodec W.Domain] [BitCodec (Σ q : W.Domain, W.Range q)]
   · simp [WireIso.impl, TargetWireBridge.toQueryImpl, wireBridge, hU]
   · simp only [WireIso.impl, simulateQ_map, wireBridge]
     refine Eq.trans ?_ (hC g x)
-    simp [TargetWireBridge.toQueryImpl]
-    rfl
+    simp [TargetWireBridge.toQueryImpl]; rfl
 
-/-- Re-implementing samplers (`reSampI J f`) leaves `Tag`, `dom`, `cod`, `enc`, `dec`, and `fwdU`
-definitionally unchanged, so a `WireSec` transfers unchanged. -/
+/-- Re-implementing samplers (`reSampI J f`) preserves `WireSec` definitionally. -/
 @[expose] def reSamp (B : WireSec W T J) (f : SampFn J) : WireSec W T (reSampI J f) where
   toQ := B.toQ
   ofQ := B.ofQ
@@ -177,13 +129,9 @@ theorem reSamp_bridgeCompat [BitCodec W.Domain] [BitCodec (Σ q : W.Domain, W.Ra
     (h : @BridgeCompatJ _ _ _ J B.domCodec B.pairCodec _ _ _ _ B.wireIso b') :
     @BridgeCompatJ _ _ _ (reSampI J f) (B.reSamp f).domCodec (B.reSamp f).pairCodec _ _ _ _
       (B.reSamp f).wireIso b' := by
-  rintro (u | ⟨g, x⟩)
-  · exact h (.inl u)
-  · exact h (.inr ⟨g, x⟩)
+  rintro (u | ⟨g, x⟩) <;> [exact h (.inl u); exact h (.inr ⟨g, x⟩)]
 
-/-- Prefix-split helper for `QueryGN`: under `B.domCodec` and `B.pairCodec`, if `W`'s pair codec
-splits as `encode ⟨q, a⟩ = encode q ++ ansEnc q a`, then `wireSpec J`'s pair codec splits with
-`ansEnc (B.toQ g x) (B.ansFwd g x y)`. -/
+/-- Prefix-split helper for `QueryGN` under `B.domCodec` and `B.pairCodec`. -/
 theorem pair_encode_split [BitCodec W.Domain] [BitCodec (Σ q : W.Domain, W.Range q)]
     (B : WireSec W T J) (ansEnc : (q : W.Domain) → W.Range q → List Bool)
     (hW : ∀ q a, BitCodec.encode (⟨q, a⟩ : Σ q' : W.Domain, W.Range q') =
@@ -197,12 +145,11 @@ end WireSec
 
 end Generic
 
-/-! ## 2. Concrete `WireSec` + `BridgeCompatJ` for all four PQXDH challenger wires -/
+/-! ## 2. Concrete `WireSec` instances for all four PQXDH challenger wires -/
 
 section PqxdhWires
 
-/-- Canonical right-inverse section `PrimQuery → Σ t : AuthPTag, t.dom.denote` (`m := 1` on
-nominal length parameters). -/
+/-- Canonical right-inverse section `PrimQuery → Σ t : AuthPTag, t.dom.denote` (`m := 1`). -/
 @[expose] def authPTagOfPrim : PrimQuery → Σ t : AuthPTag, t.dom.denote
   | .x25519 sk pk => ⟨.inl .x25519, (sk, pk)⟩
   | .x25519Base sk => ⟨.inl .x25519Base, sk⟩
@@ -227,8 +174,7 @@ nominal length parameters). -/
 theorem authPTag_enc_ofPrim (q : PrimQuery) :
     (authPTagOfPrim q).1.enc (authPTagOfPrim q).2 = q := by
   cases q with
-  | aeadEnc mk ad pt => cases mk; rfl
-  | aeadDec mk ad ct => cases mk; rfl
+  | aeadEnc mk _ _ | aeadDec mk _ _ => cases mk; rfl
   | _ => rfl
 
 /-- Forward answer inverse of `PTag.dec` (definitionally matching `PqAnsBridge.ptagAnsFwd`). -/
@@ -268,15 +214,9 @@ theorem authPTag_enc_ofPrim (q : PrimQuery) :
 
 theorem authPTag_fwd_back (t : AuthPTag) (x : t.dom.denote) (a : primSpec (t.enc x)) :
     authPTagAnsFwd t x (t.dec x a) = a := by
-  rcases t with t | t
-  · cases t with
-    | hkdfDerive96 _ => cases a; rfl
-    | _ => rfl
-  · cases t with
-    | deriveMsgKeys _ => cases a; rfl
-    | _ => rfl
+  rcases t with t | t <;> cases t <;> rfl
 
-/-- **1. `pqAuthPrimIface` ↔ `primSpec`** (`shcrWire`, `ckWire`, `cpaWire`). -/
+/-- 1. `pqAuthPrimIface` ↔ `primSpec`. -/
 @[expose] def pqAuthPrimWireSec : WireSec primSpec PrimBaseSpec pqAuthPrimIface where
   toQ := AuthPTag.enc
   ofQ := authPTagOfPrim
@@ -285,7 +225,7 @@ theorem authPTag_fwd_back (t : AuthPTag) (x : t.dom.denote) (a : primSpec (t.enc
   ansBack := AuthPTag.dec
   fwd_back := authPTag_fwd_back
 
-/-- **2. `pqAuthSigAndDdhIface` ↔ `primSpec + sigAndDdhSpec`** (`sigWire`, `gdhWire`). -/
+/-- 2. `pqAuthSigAndDdhIface` ↔ `primSpec + sigAndDdhSpec`. -/
 @[expose] def pqAuthSigDdhWireSec :
     WireSec (primSpec + sigAndDdhSpec) (PrimBaseSpec + sigAndDdhSpec) pqAuthSigAndDdhIface where
   toQ
@@ -298,30 +238,25 @@ theorem authPTag_fwd_back (t : AuthPTag) (x : t.dom.denote) (a : primSpec (t.enc
     | .inr (.inr x) => ⟨.inr (.inr ()), x⟩
   toQ_ofQ
     | .inl q => congrArg Sum.inl (authPTag_enc_ofPrim q)
-    | .inr (.inl (.sign _)) => rfl
-    | .inr (.inr _) => rfl
+    | .inr (.inl (.sign _)) | .inr (.inr _) => rfl
   ansFwd
     | .inl t, x, y => authPTagAnsFwd t x y
-    | .inr (.inl _), _, y => y
-    | .inr (.inr ()), _, y => y
+    | .inr (.inl _), _, y | .inr (.inr ()), _, y => y
   ansBack
     | .inl t, x, a => t.dec x a
-    | .inr (.inl _), _, a => a
-    | .inr (.inr ()), _, a => a
+    | .inr (.inl _), _, a | .inr (.inr ()), _, a => a
   fwd_back
     | .inl t, x, a => authPTag_fwd_back t x a
-    | .inr (.inl _), _, _ => rfl
-    | .inr (.inr ()), _, _ => rfl
+    | .inr (.inl _), _, _ | .inr (.inr ()), _, _ => rfl
 
 /-- Right inverse of `effectiveHkdfSaltBytes` on 32-byte vectors (`some v.toList`). -/
 theorem effectiveHkdfSaltBytes_some_toList (v : List.Vector UInt8 32) :
     effectiveHkdfSaltBytes (some v.toList) = v := by
   apply List.Vector.toList_injective
   have hv : v.toList.length ≤ 32 := by rw [v.toList_length]
-  rw [saltKeyB_toList_some hv, v.toList_length]
-  simp
+  rw [saltKeyB_toList_some hv, v.toList_length]; simp
 
-/-- **3. `pqPrfMkIface` ↔ `primSpec + prfMsgKeysSpec`** (`mkWire`). -/
+/-- 3. `pqPrfMkIface` ↔ `primSpec + prfMsgKeysSpec`. -/
 @[expose] def pqPrfMkWireSec :
     WireSec (primSpec + prfMsgKeysSpec) (PrimBaseSpec + prfMsgKeysSpec) pqPrfMkIface where
   toQ
@@ -333,7 +268,7 @@ theorem effectiveHkdfSaltBytes_some_toList (v : List.Vector UInt8 32) :
   toQ_ofQ
     | .inl q => congrArg Sum.inl (authPTag_enc_ofPrim q)
     | .inr (.derive v) => by
-        show Sum.inr (PrfMsgKeysQuery.derive (effectiveHkdfSaltBytes (some v.toList))) = _
+        show Sum.inr (SignalPqxdh.PrfMsgKeysQuery.derive (effectiveHkdfSaltBytes (some v.toList))) = _
         rw [effectiveHkdfSaltBytes_some_toList]
   ansFwd
     | .inl t, x, y => authPTagAnsFwd t x y
@@ -345,7 +280,7 @@ theorem effectiveHkdfSaltBytes_some_toList (v : List.Vector UInt8 32) :
     | .inl t, x, a => authPTag_fwd_back t x a
     | .inr _, _, a => by cases a; rfl
 
-/-- **4. `pqPrfHmacIface` ↔ `primSpec + prfHmacSpec`** (`intWire`). -/
+/-- 4. `pqPrfHmacIface` ↔ `primSpec + prfHmacSpec`. -/
 @[expose] def pqPrfHmacWireSec :
     WireSec (primSpec + prfHmacSpec) (PrimBaseSpec + prfHmacSpec) pqPrfHmacIface where
   toQ
@@ -393,48 +328,23 @@ variable {O : Ops pqAtomicSig} {κ : Type} {G : OracleSpec κ} {Cd : GameCodec p
   | _, _, .consumeFirstM K l p mk => .consumeFirstM K l (pqPrimToAuthC p) mk
   | _, _, .foldM K l z f => .foldM K l z (pqPrimToAuthC f)
 
-@[simp] theorem pqPrimToAuthC_eval {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig}
+private theorem pqPrimToAuthC_eval {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig}
     (c : Comp O pqPrimIface Γ t) (ρ : Env Γ) : (pqPrimToAuthC c).eval ρ = c.eval ρ := by
   induction c with
   | ret _ | sample _ _ | query _ _ => rfl
   | bind _ _ ih1 ih2 => simp [pqPrimToAuthC, Comp.eval, ih1, ih2]
-  | ite _ _ _ ih1 ih2 => simp only [pqPrimToAuthC, Comp.eval]; split <;> [exact ih1 _; exact ih2 _]
-  | caseOpt _ _ _ ih1 ih2 =>
-      simp only [pqPrimToAuthC, Comp.eval]; split <;> [exact ih1 _; exact ih2 _]
-  | caseSum _ _ _ ih1 ih2 =>
-      simp only [pqPrimToAuthC, Comp.eval]; split <;> [exact ih1 _; exact ih2 _]
-  | iter n e _ ih =>
-      simp only [pqPrimToAuthC, Comp.eval]
-      congr 1; funext a; exact ih (.cons a ρ)
-  | findM _ _ _ ih =>
-      simp only [pqPrimToAuthC, Comp.eval]
-      congr 1; funext x; exact ih (.cons x ρ)
-  | anyM _ _ _ ih =>
-      simp only [pqPrimToAuthC, Comp.eval]
-      congr 1; funext x; exact ih (.cons x ρ)
-  | mapM _ _ _ ih =>
-      simp only [pqPrimToAuthC, Comp.eval]
-      congr 1; funext x; exact ih (.cons x ρ)
-  | consumeFirstM _ _ _ _ ih =>
-      simp only [pqPrimToAuthC, Comp.eval]
-      congr 1; funext x; exact ih (.cons x ρ)
+  | ite _ _ _ ih1 ih2 | caseOpt _ _ _ ih1 ih2 | caseSum _ _ _ ih1 ih2 =>
+    simp only [pqPrimToAuthC, Comp.eval]; split <;> [exact ih1 _; exact ih2 _]
+  | iter _ _ _ ih | findM _ _ _ ih | anyM _ _ _ ih | mapM _ _ _ ih | consumeFirstM _ _ _ _ ih =>
+    simp only [pqPrimToAuthC, Comp.eval]; congr 1; funext x; exact ih (.cons x ρ)
   | foldM _ _ _ _ ih =>
-      simp only [pqPrimToAuthC, Comp.eval]
-      congr 1; funext x acc; exact ih (.cons x (.cons acc ρ))
+    simp only [pqPrimToAuthC, Comp.eval]; congr 1; funext x acc; exact ih (.cons x (.cons acc ρ))
 
 @[simp] theorem pqPrimToAuthC_cost {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig}
     (c : Comp O pqPrimIface Γ t) : (pqPrimToAuthC c).cost = c.cost := by
   induction c <;> simp_all [pqPrimToAuthC, Comp.cost, AuthPTag.qCost]
 
-@[simp] theorem pqPrimToAuthC_size {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig}
-    (c : Comp O pqPrimIface Γ t) : (pqPrimToAuthC c).size = c.size := by
-  induction c <;> simp_all [pqPrimToAuthC, Comp.size]
-
-@[simp] theorem pqPrimToAuthC_dslCompSize {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig}
-    (c : Comp O pqPrimIface Γ t) : dslCompSize (pqPrimToAuthC c) = dslCompSize c := by
-  induction c <;> simp_all [pqPrimToAuthC, dslCompSize]
-
-/-- Embed a two-stage `pqPrimIface` reduction (e.g. `KeyInd` `shcr`) into `pqAuthPrimIface`. -/
+/-- Embed a two-stage `pqPrimIface` reduction into `pqAuthPrimIface`. -/
 @[expose] def pqPrimToAuthR2
     (R : TwoStageCostedReduction O pqPrimIface G Cd rIn aIn aOut ch rIn2 out) :
     TwoStageCostedReduction O pqAuthPrimIface G Cd rIn aIn aOut ch rIn2 out where
@@ -447,7 +357,7 @@ variable {O : Ops pqAtomicSig} {κ : Type} {G : OracleSpec κ} {Cd : GameCodec p
   handlePost := pqPrimToAuthC R.handlePost
   finish := pqPrimToAuthC R.finish
 
-theorem pqPrimToAuthR2_run1
+private theorem pqPrimToAuthR2_run1
     (R : TwoStageCostedReduction O pqPrimIface G Cd rIn aIn aOut ch rIn2 out)
     {α : Type} (dflt : α) (oa : OracleComp (unifSpec + G) α) (fuel : ℕ) (s : R.σ.denote) :
     (pqPrimToAuthR2 R).run1 dflt oa fuel s = R.run1 dflt oa fuel s := by
@@ -462,74 +372,52 @@ theorem pqPrimToAuthR2_run1
       | succ fuel =>
         unfold TwoStageCostedReduction.run1
         rw [construct_query_bind, construct_query_bind]
-        dsimp only [pqPrimToAuthR2]
-        rw [pqPrimToAuthC_eval]
+        dsimp only [pqPrimToAuthR2]; rw [pqPrimToAuthC_eval]
         refine bind_congr fun r => ?_
-        rcases r with ⟨v, s'⟩ | ⟨_, _, _⟩
-        · exact ih (Cd.rdec t v) fuel s'
-        · rfl
+        rcases r with ⟨v, s'⟩ | ⟨_, _, _⟩ <;> [exact ih (Cd.rdec t v) fuel s'; rfl]
 
 @[simp] theorem pqPrimToAuthR2_eval1
     (R : TwoStageCostedReduction O pqPrimIface G Cd rIn aIn aOut ch rIn2 out)
     (Adv : aIn.denote → OracleComp (unifSpec + G) aOut.denote) (x : rIn.denote) (fuel : ℕ)
     (dflt : aOut.denote) :
     (pqPrimToAuthR2 R).eval1 Adv x fuel dflt = R.eval1 Adv x fuel dflt := by
-  unfold TwoStageCostedReduction.eval1
-  dsimp only [pqPrimToAuthR2]
-  rw [pqPrimToAuthC_eval]
+  unfold TwoStageCostedReduction.eval1; dsimp only [pqPrimToAuthR2]; rw [pqPrimToAuthC_eval]
   refine bind_congr fun p => ?_
   have hr := pqPrimToAuthR2_run1 R dflt (Adv p.1) fuel p.2
-  dsimp only [pqPrimToAuthR2] at hr
-  rw [hr]
+  dsimp only [pqPrimToAuthR2] at hr; rw [hr]
   refine bind_congr fun m => ?_
-  rcases m with ⟨b, s'⟩ | ⟨_, _, _, _, _⟩
-  · simp only [pqPrimToAuthC_eval]
-  · rfl
+  rcases m with ⟨b, s'⟩ | ⟨_, _, _, _, _⟩ <;> [simp only [pqPrimToAuthC_eval]; rfl]
 
 @[simp] theorem pqPrimToAuthR2_eval2
     (R : TwoStageCostedReduction O pqPrimIface G Cd rIn aIn aOut ch rIn2 out)
     (m : Mid G aOut.denote R.π.denote R.σ.denote ch.denote) (y : rIn2.denote) (fuel : ℕ)
     (dflt : aOut.denote) :
     (pqPrimToAuthR2 R).eval2 m y fuel dflt = R.eval2 m y fuel dflt := by
-  unfold TwoStageCostedReduction.eval2
-  dsimp only [pqPrimToAuthR2]
+  unfold TwoStageCostedReduction.eval2; dsimp only [pqPrimToAuthR2]
   rcases m with ⟨b, s⟩ | ⟨t, c, p, s, k⟩
   · simp only [pure_bind, pqPrimToAuthC_eval]
-  · dsimp only
-    rw [pqPrimToAuthC_eval]
+  · dsimp only; rw [pqPrimToAuthC_eval]
     have hrf : ∀ (oa : OracleComp (unifSpec + G) aOut.denote) (n : ℕ) (st : R.σ.denote),
         runFuel (C := Cd) (pqPrimToAuthC R.handlePost) dflt oa n st =
           runFuel (C := Cd) R.handlePost dflt oa n st := by
-      intro oa
-      induction oa using OracleComp.inductionOn with
+      intro oa; induction oa using OracleComp.inductionOn with
       | pure _ => intros; rfl
       | query_bind q' k' ih =>
-        intro n st
-        rcases q' with u | q'
-        · unfold runFuel
-          rw [construct_query_bind, construct_query_bind]
+        intro n st; rcases q' with u | q'
+        · unfold runFuel; rw [construct_query_bind, construct_query_bind]
           exact bind_congr fun v => ih v n st
         · cases n with
           | zero => rfl
           | succ n =>
-            unfold runFuel
-            rw [construct_query_bind, construct_query_bind]
-            dsimp only
-            rw [pqPrimToAuthC_eval]
-            exact bind_congr fun r => ih (Cd.rdec q' r.1) n r.2
+            unfold runFuel; rw [construct_query_bind, construct_query_bind]; dsimp only
+            rw [pqPrimToAuthC_eval]; exact bind_congr fun r => ih (Cd.rdec q' r.1) n r.2
     refine bind_congr fun q => ?_
-    rw [hrf]
-    exact bind_congr fun _ => pqPrimToAuthC_eval R.finish _
+    rw [hrf]; exact bind_congr fun _ => pqPrimToAuthC_eval R.finish _
 
 @[simp] theorem pqPrimToAuthR2_totalCost
     (R : TwoStageCostedReduction O pqPrimIface G Cd rIn aIn aOut ch rIn2 out) (q : ℕ) :
     (pqPrimToAuthR2 R).totalCost q = R.totalCost q := by
   simp [TwoStageCostedReduction.totalCost, pqPrimToAuthR2]
-
-@[simp] theorem pqPrimToAuthR2_dslRed2Size
-    (R : TwoStageCostedReduction O pqPrimIface G Cd rIn aIn aOut ch rIn2 out) :
-    dslRed2Size (pqPrimToAuthR2 R) = dslRed2Size R := by
-  simp [dslRed2Size, pqPrimToAuthR2]
 
 /-- Embed a query node over `pqSigAndDdhIface` into `pqAuthSigAndDdhIface`. -/
 @[expose] def pqSigDdhQueryToAuth {Γ : List (Ty pqAtomicSig)} :
@@ -556,61 +444,29 @@ theorem pqPrimToAuthR2_run1
   | _, _, .consumeFirstM K l p mk => .consumeFirstM K l (pqSigDdhToAuthC p) mk
   | _, _, .foldM K l z f => .foldM K l z (pqSigDdhToAuthC f)
 
-@[simp] theorem pqSigDdhToAuthC_eval {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig}
+private theorem pqSigDdhToAuthC_eval {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig}
     (c : Comp O pqSigAndDdhIface Γ t) (ρ : Env Γ) : (pqSigDdhToAuthC c).eval ρ = c.eval ρ := by
   induction c with
   | ret _ | sample _ _ => rfl
-  | query g _ => rcases g with t | (m | ⟨⟩) <;> rfl
+  | query g _ => rcases g with _ | (_ | ⟨⟩) <;> rfl
   | bind _ _ ih1 ih2 =>
-      simp only [pqSigDdhToAuthC, Comp.eval, ih1]
-      exact bind_congr fun x => ih2 (.cons x ρ)
-  | ite _ _ _ ih1 ih2 =>
-      simp only [pqSigDdhToAuthC, Comp.eval]; split <;> [exact ih1 _; exact ih2 _]
-  | caseOpt _ _ _ ih1 ih2 =>
-      simp only [pqSigDdhToAuthC, Comp.eval]; split <;> [exact ih1 _; exact ih2 _]
-  | caseSum _ _ _ ih1 ih2 =>
-      simp only [pqSigDdhToAuthC, Comp.eval]; split <;> [exact ih1 _; exact ih2 _]
-  | iter n e _ ih =>
-      simp only [pqSigDdhToAuthC, Comp.eval]
-      congr 1; funext a; exact ih (.cons a ρ)
-  | findM _ _ _ ih =>
-      simp only [pqSigDdhToAuthC, Comp.eval]
-      congr 1; funext x; exact ih (.cons x ρ)
-  | anyM _ _ _ ih =>
-      simp only [pqSigDdhToAuthC, Comp.eval]
-      congr 1; funext x; exact ih (.cons x ρ)
-  | mapM _ _ _ ih =>
-      simp only [pqSigDdhToAuthC, Comp.eval]
-      congr 1; funext x; exact ih (.cons x ρ)
-  | consumeFirstM _ _ _ _ ih =>
-      simp only [pqSigDdhToAuthC, Comp.eval]
-      congr 1; funext x; exact ih (.cons x ρ)
+    simp only [pqSigDdhToAuthC, Comp.eval, ih1]; exact bind_congr fun x => ih2 (.cons x ρ)
+  | ite _ _ _ ih1 ih2 | caseOpt _ _ _ ih1 ih2 | caseSum _ _ _ ih1 ih2 =>
+    simp only [pqSigDdhToAuthC, Comp.eval]; split <;> [exact ih1 _; exact ih2 _]
+  | iter _ _ _ ih | findM _ _ _ ih | anyM _ _ _ ih | mapM _ _ _ ih | consumeFirstM _ _ _ _ ih =>
+    simp only [pqSigDdhToAuthC, Comp.eval]; congr 1; funext x; exact ih (.cons x ρ)
   | foldM _ _ _ _ ih =>
-      simp only [pqSigDdhToAuthC, Comp.eval]
-      congr 1; funext x acc; exact ih (.cons x (.cons acc ρ))
+    simp only [pqSigDdhToAuthC, Comp.eval]; congr 1; funext x acc; exact ih (.cons x (.cons acc ρ))
 
 @[simp] theorem pqSigDdhToAuthC_cost {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig}
     (c : Comp O pqSigAndDdhIface Γ t) : (pqSigDdhToAuthC c).cost = c.cost := by
   induction c with
   | query g _ =>
-      rcases g with t | (m | ⟨⟩) <;>
-        simp [pqSigDdhToAuthC, pqSigDdhQueryToAuth, Comp.cost, AuthPTag.qCost, sigAndDdhOracle]
+    rcases g with _ | (_ | ⟨⟩) <;>
+      simp [pqSigDdhToAuthC, pqSigDdhQueryToAuth, Comp.cost, AuthPTag.qCost, sigAndDdhOracle]
   | _ => simp_all [pqSigDdhToAuthC, Comp.cost]
 
-@[simp] theorem pqSigDdhToAuthC_size {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig}
-    (c : Comp O pqSigAndDdhIface Γ t) : (pqSigDdhToAuthC c).size = c.size := by
-  induction c with
-  | query g _ => rcases g with t | (m | ⟨⟩) <;> rfl
-  | _ => simp_all [pqSigDdhToAuthC, Comp.size]
-
-@[simp] theorem pqSigDdhToAuthC_dslCompSize {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig}
-    (c : Comp O pqSigAndDdhIface Γ t) : dslCompSize (pqSigDdhToAuthC c) = dslCompSize c := by
-  induction c with
-  | query g _ => rcases g with t | (m | ⟨⟩) <;> rfl
-  | _ => simp_all [pqSigDdhToAuthC, dslCompSize]
-
-/-- Embed a single-stage `pqSigAndDdhIface` reduction (e.g. `KeyInd` `sig`, `gdh`) into
-`pqAuthSigAndDdhIface`. -/
+/-- Embed a single-stage `pqSigAndDdhIface` reduction into `pqAuthSigAndDdhIface`. -/
 @[expose] def pqSigDdhToAuthR
     (R : CostedReduction O pqSigAndDdhIface G Cd rIn aIn aOut out) :
     CostedReduction O pqAuthSigAndDdhIface G Cd rIn aIn aOut out where
@@ -623,27 +479,13 @@ theorem pqPrimToAuthR2_run1
     (R : CostedReduction O pqSigAndDdhIface G Cd rIn aIn aOut out)
     (Adv : aIn.denote → OracleComp (unifSpec + G) aOut.denote) (x : rIn.denote) :
     (pqSigDdhToAuthR R).eval Adv x = R.eval Adv x := by
-  unfold CostedReduction.eval CostedReduction.impl
-  dsimp only [pqSigDdhToAuthR]
+  unfold CostedReduction.eval CostedReduction.impl; dsimp only [pqSigDdhToAuthR]
   have hh : handlerImpl (C := Cd) (pqSigDdhToAuthC R.handle) = handlerImpl (C := Cd) R.handle := by
-    funext q
-    rcases q with u | t
+    funext q; rcases q with u | t
     · rfl
-    · apply StateT.ext; intro s
-      simp only [handlerImpl, pqSigDdhToAuthC_eval]
-      rfl
+    · apply StateT.ext; intro s; simp only [handlerImpl, pqSigDdhToAuthC_eval]; rfl
   rw [pqSigDdhToAuthC_eval, hh]
   exact bind_congr fun p => bind_congr fun _ => pqSigDdhToAuthC_eval R.finish _
-
-@[simp] theorem pqSigDdhToAuthR_totalCost
-    (R : CostedReduction O pqSigAndDdhIface G Cd rIn aIn aOut out) (q : ℕ) :
-    (pqSigDdhToAuthR R).totalCost q = R.totalCost q := by
-  simp [CostedReduction.totalCost, pqSigDdhToAuthR]
-
-@[simp] theorem pqSigDdhToAuthR_dslRedSize
-    (R : CostedReduction O pqSigAndDdhIface G Cd rIn aIn aOut out) :
-    dslRedSize (pqSigDdhToAuthR R) = dslRedSize R := by
-  simp [dslRedSize, pqSigDdhToAuthR]
 
 end TagLift
 

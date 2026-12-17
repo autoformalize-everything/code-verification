@@ -28,7 +28,7 @@ set_option autoImplicit false
 
 namespace VDec.IR
 
-open Arm64 AtomSep
+open AsmCore AtomSep
 
 /-- Function contract at the `LowIR` level over a separation-logic world `W`. -/
 structure IRCallSpecW (W : VDecWorld) where
@@ -79,21 +79,21 @@ structure CalleeEnvW (W : VDecWorld) where
         bs1.length = 8 ∧ bs2.length = 8 ∧
         W.Entails P (W.sepConj (W.ptsTo addr dq bs1)
           (W.sepConj (W.ptsTo (addr + 8#64) dq bs2) R)) ∧
-        k (.i64 (Arm64.word64OfBytesLE bs2 0) :: .i64 (Arm64.word64OfBytesLE bs1 0) :: env)
+        k (.i64 (AsmCore.word64OfBytesLE bs2 0) :: .i64 (AsmCore.word64OfBytesLE bs1 0) :: env)
           (W.sepConj (W.ptsTo addr dq bs1) (W.sepConj (W.ptsTo (addr + 8#64) dq bs2) R))
   | .loadD addrIdx, env, P, k =>
       let addr := (envGet env addrIdx).as64
       ∃ (dq : Dfrac) (bs : List (BitVec 8)) (R : W.Prop_),
         bs.length = 8 ∧
         W.Entails P (W.sepConj (W.ptsTo addr dq bs) R) ∧
-        k (.v128 ((Arm64.word64OfBytesLE bs 0).zeroExtend 128) :: env)
+        k (.v128 ((AsmCore.word64OfBytesLE bs 0).zeroExtend 128) :: env)
           (W.sepConj (W.ptsTo addr dq bs) R)
   | .loadQ addrIdx, env, P, k =>
       let addr := (envGet env addrIdx).as64
       ∃ (dq : Dfrac) (bs : List (BitVec 8)) (R : W.Prop_),
         bs.length = 16 ∧
         W.Entails P (W.sepConj (W.ptsTo addr dq bs) R) ∧
-        k (.v128 (Arm64.word128OfBytesLE bs 0) :: env)
+        k (.v128 (AsmCore.word128OfBytesLE bs 0) :: env)
           (W.sepConj (W.ptsTo addr dq bs) R)
   | .loadPairQ addrIdx, env, P, k =>
       let addr := (envGet env addrIdx).as64
@@ -101,7 +101,7 @@ structure CalleeEnvW (W : VDecWorld) where
         bs1.length = 16 ∧ bs2.length = 16 ∧
         W.Entails P (W.sepConj (W.ptsTo addr dq bs1)
           (W.sepConj (W.ptsTo (addr + 16#64) dq bs2) R)) ∧
-        k (.v128 (Arm64.word128OfBytesLE bs2 0) :: .v128 (Arm64.word128OfBytesLE bs1 0) :: env)
+        k (.v128 (AsmCore.word128OfBytesLE bs2 0) :: .v128 (AsmCore.word128OfBytesLE bs1 0) :: env)
           (W.sepConj (W.ptsTo addr dq bs1) (W.sepConj (W.ptsTo (addr + 16#64) dq bs2) R))
   | .loadVecN q n addrIdx, env, P, k =>
       let addr := (envGet env addrIdx).as64

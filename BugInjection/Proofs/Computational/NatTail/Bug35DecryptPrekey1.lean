@@ -71,6 +71,7 @@ namespace BugInjection.Proofs.Computational.NatTail.Bug35DecryptPrekey1
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
+open LibsignalBinary.Proofs.Runtime.Defs (openatCap)
 open AtomSep (
   SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved AbiSpec AbiCallOk
   CodeAtomLoaded StackBelow stackBelow_free_uninit Reaches regsOwn emp pers_dup
@@ -1037,7 +1038,7 @@ theorem bug35_decrypt_prekey_of_closure_ok {onExit : ProcessOutcome → Prop} {p
         DirOwn m.Block opkPtr
           (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_47Atom.id) 17 .full c6 ∗
         DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full c7 ∗
-        CoinsState pl dqTape np' tp' ∗ CliHwStorageInv pl ∗ fdCredit 1 ∗
+        CoinsState pl dqTape np' tp' ∗ CliHwStorageInv pl ∗ openatCap ∗
         fsEntries dqFs entries ∗ m.Heap pa' sa')) ?_
     refine sepConj_mono_right _ (sepConj_mono_right _ ?_)
     refine Entails.trans ?_ (sepExists_intro _ pa')

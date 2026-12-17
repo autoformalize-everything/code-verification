@@ -11,7 +11,7 @@ module
 
 public import ProofLib.VDec.Lift.FnAluSound
 import ProofLib.BV.Atomics
-import ProofLib.VDec.Lift.LeafAluSound
+import ProofLib.Sep.Tactics
 
 /-!
 # Function-Level Atomic Load, Store, RMW, CAS, & Exclusive-Store Soundness (`VDec.Lift.FnAtomicSound`)
@@ -22,7 +22,9 @@ import ProofLib.VDec.Lift.LeafAluSound
   - `liftFnStoreAtomic_sound` (`STLR*` → `Op.storeAtomic`),
   - `liftFnAtomicRmw_sound` (`LD<op>*`, `SWP*` → `Op.atomicRmw`),
   - `liftFnCas_sound` (`CAS*` → `Op.cas`),
-  - `liftFnStxr_sound` (`STXR*`, `STLXR*` → `Op.stxr`).
+  - `liftFnStxr_sound` (`STXR*`, `STLXR*` → `Op.stxr`),
+  - `evalPureInstr?_dmb_barrier` / `evalPureInstr?_dmb` (`DMB`, `DSB`, `ISB`, `CLREX`
+    memory-barrier no-op evaluation lemmas; `VDec.Lift` lifts `Arm64.Instr.barrier` to `[]` ops).
 -/
 
 public section
@@ -886,5 +888,21 @@ theorem liftFnStxr_sound {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
           ((fnReadReg32_run (pl := pl) (lay := lay) (callees := callees) (rb0 := rb0) (rb := rb) hr2).map
             fun env2 ⟨hlt, hv⟩ => ⟨hlt, by
               rw [hv]; exact encodeStoreVal_sub32_eq _ (rb.readReg64 rt) (by intro hc; cases hc)⟩) hlift
+
+/-! ## 6. Memory Barriers (`DMB` / `DSB` / `ISB` / `CLREX`) -/
+
+/-- AArch64 memory barriers (`DMB`, `DSB`, `ISB`, `CLREX`, encoded as `Arm64.Instr.barrier crm op2`)
+    are sequential no-ops under `evalPureInstr?`, advancing `pc` by `4#64` with registers and memory
+    unchanged (`VDec.Lift.liftFnInst` emits `[]` IR ops for `DMB`/`barrier`). -/
+theorem evalPureInstr?_dmb_barrier (pc : BitVec 64) (crm : BitVec 4) (op2 : BitVec 3)
+    (rb : MachineRegs) :
+    evalPureInstr? pc (.barrier crm op2) rb = some (pc + 4#64, rb) :=
+  rfl
+
+/-- Specialization of `evalPureInstr?_dmb_barrier` for `DMB <option>` (`dmb ish`, `dmb ishst`,
+    `dmb sy`, etc., encoded as `Arm64.Instr.barrier crm 5#3`). -/
+theorem evalPureInstr?_dmb (pc : BitVec 64) (crm : BitVec 4) (rb : MachineRegs) :
+    evalPureInstr? pc (.barrier crm 5#3) rb = some (pc + 4#64, rb) :=
+  rfl
 
 end VDec.Lift

@@ -156,71 +156,6 @@ variable (P : Primitives)
 @[expose] def PW {α : Type} (oa : OracleComp PrimBaseSpec α) (Q : α → Prop) : Prop :=
   ∀ x ∈ support (simulateQ (primBaseImpl P) oa), Q x
 
-theorem pw_pure {α : Type} (a : α) (Q : α → Prop) (h : Q a) : PW P (pure a) Q := by
-  intro x hx
-  simp only [simulateQ_pure, support_pure, Set.mem_singleton_iff] at hx
-  subst hx; exact h
-
-theorem pw_bind {α β : Type} (oa : OracleComp PrimBaseSpec α) (f : α → OracleComp PrimBaseSpec β)
-    (R : α → Prop) (Q : β → Prop) (h1 : PW P oa R) (h2 : ∀ a, R a → PW P (f a) Q) :
-    PW P (oa >>= f) Q := by
-  intro x hx
-  simp only [simulateQ_bind, mem_support_bind_iff] at hx
-  obtain ⟨a, ha, hx⟩ := hx
-  exact h2 a (h1 a ha) x hx
-
-theorem pw_bind_any {α β : Type} (oa : OracleComp PrimBaseSpec α)
-    (f : α → OracleComp PrimBaseSpec β) (Q : β → Prop) (h2 : ∀ a, PW P (f a) Q) :
-    PW P (oa >>= f) Q :=
-  pw_bind P oa f (fun _ => True) Q (fun _ _ => trivial) (fun a _ => h2 a)
-
-theorem pw_primQ_bind {β : Type} (op : PrimQuery) (f : primSpec.Range op → OracleComp PrimBaseSpec β)
-    (Q : β → Prop) (h : PW P (f (primAns P op)) Q) : PW P (primQ op >>= f) Q := by
-  intro x hx
-  simp only [simulateQ_bind, simulateQ_primQ, primImpl_eq_pure, pure_bind] at hx
-  exact h x hx
-
-theorem pw_mono {α : Type} (oa : OracleComp PrimBaseSpec α) (Q Q' : α → Prop)
-    (h : PW P oa Q) (hQ : ∀ a, Q a → Q' a) : PW P oa Q' :=
-  fun x hx => hQ x (h x hx)
-
-theorem pw_ite {α : Type} (c : Prop) [Decidable c] (oa ob : OracleComp PrimBaseSpec α)
-    (Q : α → Prop) (h1 : c → PW P oa Q) (h2 : ¬ c → PW P ob Q) :
-    PW P (if c then oa else ob) Q := by
-  split_ifs with hc
-  · exact h1 hc
-  · exact h2 hc
-
-theorem pw_findMPrim {α : Type} (p : α → OracleComp PrimBaseSpec Bool) (R : α → Prop)
-    (hp : ∀ a, PW P (p a) (fun b => b = true → R a)) :
-    ∀ L : List α, PW P (findMPrim p L) (fun r => ∀ a, r = some a → a ∈ L ∧ R a)
-  | [] => by
-    unfold findMPrim
-    exact pw_pure P _ _ (fun a h => by cases h)
-  | x :: xs => by
-    unfold findMPrim
-    refine pw_bind P _ _ _ _ (hp x) (fun b hb => ?_)
-    cases b
-    · simp only [Bool.false_eq_true, ↓reduceIte]
-      exact pw_mono P _ _ _ (pw_findMPrim p R hp xs)
-        (fun r h a ha => ⟨List.mem_cons_of_mem _ (h a ha).1, (h a ha).2⟩)
-    · simp only [↓reduceIte]
-      exact pw_pure P _ _ (fun a ha => by
-        cases ha; exact ⟨List.mem_cons_self, hb rfl⟩)
-
-theorem pw_findHonestPrincipalPrim (S : Setup) (principals : List (Nat × PrincipalEntry))
-    (ikB : Bytes) :
-    PW P (findHonestPrincipalPrim S principals ikB) (fun r => ∀ a, r = some a →
-      a ∈ principals ∧ P.pow8 ikB = P.pow8 a.2.ikAPk) := by
-  unfold findHonestPrincipalPrim
-  refine pw_mono P _ _ _ (pw_findMPrim P _ (fun a => P.pow8 ikB = P.pow8 a.2.ikAPk) ?_ _) ?_
-  · intro a
-    refine pw_primQ_bind P _ _ _ (pw_primQ_bind P _ _ _ (pw_pure P _ _ ?_))
-    intro h
-    simpa [primAns] using h
-  · intro r h a ha
-    exact ⟨List.mem_of_mem_take (h a ha).1, (h a ha).2⟩
-
 end PW
 
 /-! ## Discipline calculus for `AeadMuIntSimSpec` computations -/
@@ -279,13 +214,6 @@ theorem muOK_bind_any {α β : Type} (oa : OracleComp AeadMuIntSimSpec α)
     (f : α → OracleComp AeadMuIntSimSpec β) (Q : β → Prop)
     (h1 : MuOK P oa (fun _ => True)) (h2 : ∀ a, MuOK P (f a) Q) : MuOK P (oa >>= f) Q :=
   muOK_bind P oa f _ Q h1 (fun a _ => h2 a)
-
-theorem muOK_ite {α : Type} (c : Prop) [Decidable c] (oa ob : OracleComp AeadMuIntSimSpec α)
-    (Q : α → Prop) (h1 : c → MuOK P oa Q) (h2 : ¬ c → MuOK P ob Q) :
-    MuOK P (if c then oa else ob) Q := by
-  split_ifs with hc
-  · exact h1 hc
-  · exact h2 hc
 
 theorem muOK_encOnceMuQ (i : Nat) (ad pt : Bytes) (hg : goodFirstMsgAD ad = true) :
     MuOK P (encOnceMuQ i ad pt) (fun _ => True) := by

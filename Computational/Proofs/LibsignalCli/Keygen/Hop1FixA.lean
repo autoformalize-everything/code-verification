@@ -369,10 +369,12 @@ clamped at `M_*_on S b` and preserving `prins` and `origInstMetaTbl`. -/
                     (.caseSum .v0
                       (.fst (.var (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ .zero)))))))))))
                       (.caseSum .v0
-                        (.fst (.var (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ .zero))))))))))))
+                        (.fst (.var (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ
+                          (.succ .zero))))))))))))
                         (.caseSum .v0
                           (let dE : Expr (e2eAdapterOps ℓ decT encT) _ (drvMirrorKeygenTy S ℓ) :=
-                             .fst (.var (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ .zero))))))))))))
+                             .fst (.var (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ
+                               (.succ .zero))))))))))))
                            let uib := .v6
                            let sidE : Expr (e2eAdapterOps ℓ decT encT) _ (sidT S) :=
                              .inl (.pair (.fst uib) (.fst (.snd uib)))
@@ -385,7 +387,8 @@ clamped at `M_*_on S b` and preserving `prins` and `origInstMetaTbl`. -/
                                      (.cons (.pair sidE (.pair bndE .v0))
                                        (.fst (.snd (.snd (.snd dE))))))
                                    (.snd (.snd (.snd (.snd dE))))))))
-                          (.fst (.var (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ .zero)))))))))))))))))))
+                          (.fst (.var (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ
+                            (.succ .zero)))))))))))))))))))
               (.caseSum .v0
                 (.caseSum (.snd (.snd .v6))
                   (.fst (.var (.succ (.succ (.succ (.succ (.succ (.succ (.succ .zero)))))))))
@@ -394,12 +397,15 @@ clamped at `M_*_on S b` and preserving `prins` and `origInstMetaTbl`. -/
                     (.caseSum .v0
                       (.fst (.var (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ .zero)))))))))))
                       (.caseSum .v0
-                        (.fst (.var (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ .zero))))))))))))
+                        (.fst (.var (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ
+                          (.succ .zero))))))))))))
                         (.caseSum .v0
-                          (.fst (.var (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ .zero)))))))))))))
+                          (.fst (.var (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ
+                            (.succ .zero)))))))))))))
                           (.caseSum .v0
                             (let dE : Expr (e2eAdapterOps ℓ decT encT) _ (drvMirrorKeygenTy S ℓ) :=
-                               .fst (.var (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ .zero)))))))))))))
+                               .fst (.var (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ
+                                 (.succ (.succ .zero)))))))))))))
                              let uib := .v6
                              let sidE : Expr (e2eAdapterOps ℓ decT encT) _ (sidT S) :=
                                .inr (.inl (.pair (.fst uib) (.fst (.snd uib))))
@@ -412,7 +418,8 @@ clamped at `M_*_on S b` and preserving `prins` and `origInstMetaTbl`. -/
                                        (.cons (.pair sidE (.pair bndE .v0))
                                          (.fst (.snd (.snd (.snd dE))))))
                                      (.snd (.snd (.snd (.snd dE))))))))
-                            (.fst (.var (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ .zero))))))))))))))))))))
+                            (.fst (.var (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ
+                              (.succ (.succ .zero))))))))))))))))))))
                 (.fst .v6)))))))
 
 /-- `startDR` promotion guard returning both the 1-based `keygen` `adapterInstMetaT` (with
@@ -514,7 +521,8 @@ clamped at `M_*_on S b` and preserving `prins` and `origInstMetaTbl`. -/
                   (let randReg := bv256LowU32Expr .v0
                    let ikPk := Expr.fst .v1
                    let uVar := Expr.var (O := e2eAdapterOps ℓ decT encT) (.succ (.succ (.succ (.succ .zero))))
-                   let σVar := Expr.var (O := e2eAdapterOps ℓ decT encT) (.succ (.succ (.succ (.succ (.succ (.succ (.succ .zero)))))))
+                   let σVar := Expr.var (O :=
+                     e2eAdapterOps ℓ decT encT) (.succ (.succ (.succ (.succ (.succ (.succ (.succ .zero)))))))
                    let drv := Expr.snd (.snd σVar)
                    let drv' := Expr.pair
                      (.take (.nat (M_id_on S b)) (.cons (.pair uVar (.pair ikPk randReg)) (.fst drv)))
@@ -897,105 +905,69 @@ reusing `adapterCrArm` verbatim. -/
   (cliAdapterHop1KeygenAtomic S ℓ b qStart x25519DecT x25519EncT).eval
     (fun _ => cliGameAdversaryReassoc A) ()
 
+
 /-! ## 4. Pure-expression evaluation, query-bound, and cost proofs -/
 
 private theorem msgPreamble_byte_1_0_keygen (b : BitVec 8) :
     (match CryptoVerification.LibsignalSpqrV1.msgPreamble [b, 1#8, 0#8] with
       | .ok p => some (p.version, (p.epoch, (p.index, p.remaining.take [b, 1#8, 0#8].length)))
-      | .error _ => none) = some (b, (1#64, (0, []))) := by
-  revert b
-  decide
-
-private theorem eval_byte1ToNatE_keygen {ℓ : ℕ} {Pt : Type}
-    {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
-    {Γ : List (Ty (e2eSig ℓ))}
-    (e : Expr (e2eAdapterOps ℓ decT encT) Γ (B 1)) (ρ : _root_.ReductionDsl.Env Γ) (b : BitVec 8)
-    (he : e.eval ρ = [b]) :
-    (byte1ToNatE e).eval ρ = b.toNat := by
-  have h1 : (adapterPureOp (decT := decT) (encT := encT) (.bytesLit 2 [1#8, 0#8])
-      (Γ := Γ) .unit).eval ρ = [1#8, 0#8] :=
-    Computational.Proofs.E2E.Dsl.TablesHonest.eval_adapterPureOp _ _ _
-  have h2 : (adapterPureOp (decT := decT) (encT := encT) (.bytesCat 1 2)
-      (.pair e (adapterPureOp (.bytesLit 2 [1#8, 0#8]) .unit))).eval ρ = [b, 1#8, 0#8] := by
-    refine (Computational.Proofs.E2E.Dsl.TablesHonest.eval_adapterPureOp _ _ _).trans ?_
-    change e.eval ρ ++ _ = [b, 1#8, 0#8]
-    rw [he, h1]; rfl
-  have h3 : (adapterPureOp (decT := decT) (encT := encT) (.bytesWiden 3 29)
-      (adapterPureOp (.bytesCat 1 2)
-        (.pair e (adapterPureOp (.bytesLit 2 [1#8, 0#8]) .unit)))).eval ρ = [b, 1#8, 0#8] :=
-    (Computational.Proofs.E2E.Dsl.TablesHonest.eval_adapterPureOp _ _ _).trans h2
-  have h4 : (adapterPureOp (decT := decT) (encT := encT) .spqrParsePreamble
-      (adapterPureOp (.bytesWiden 3 29)
-        (adapterPureOp (.bytesCat 1 2)
-          (.pair e (adapterPureOp (.bytesLit 2 [1#8, 0#8]) .unit))))).eval ρ =
-      some (b, (1#64, (0, []))) :=
-    (Computational.Proofs.E2E.Dsl.TablesHonest.eval_adapterPureOp _ _ _).trans
-      ((congrArg
-        (Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.E2EPureOp.eval ℓ
-          .spqrParsePreamble) h3).trans (msgPreamble_byte_1_0_keygen b))
-  unfold byte1ToNatE
-  rw [Expr.eval, h4]
-  rfl
+      | .error _ => none) = some (b, (1#64, (0, []))) := by revert b; decide
 
 private theorem eval_byteAt32ToNatExpr {ℓ : ℕ} {Pt : Type}
-    {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
-    {Γ : List (Ty (e2eSig ℓ))}
+    {decT : PublicKey → Option Pt} {encT : Pt → PublicKey} {Γ : List (Ty (e2eSig ℓ))}
     (bs : Expr (e2eAdapterOps ℓ decT encT) Γ (B 32)) (ρ : _root_.ReductionDsl.Env Γ)
     (v : List (BitVec 8)) (hv : bs.eval ρ = v) (k : ℕ) (hk : k < v.length) :
     (byteAt32ToNatExpr bs k).eval ρ = (v[k]'hk).toNat := by
-  unfold byteAt32ToNatExpr
-  refine eval_byte1ToNatE_keygen _ ρ (v[k]'hk) ?_
-  rw [Computational.Proofs.E2E.Dsl.TablesHonest.eval_adapterPureOp,
-    Computational.Proofs.E2E.Dsl.TablesHonest.eval_adapterPureOp]
-  change ((bs.eval ρ).drop k).take 1 = [v[k]'hk]
-  rw [hv, List.take_one_drop_eq_of_lt_length hk, List.get_eq_getElem]
+  have he : (adapterPureOp (decT := decT) (encT := encT) (.bytesTakeK 32 1)
+      (adapterPureOp (.bytesDrop 32) (.pair (.nat k) bs))).eval ρ = [v[k]'hk] := by
+    rw [Computational.Proofs.E2E.Dsl.TablesHonest.eval_adapterPureOp,
+      Computational.Proofs.E2E.Dsl.TablesHonest.eval_adapterPureOp]
+    change ((bs.eval ρ).drop k).take 1 = [v[k]'hk]
+    rw [hv, List.take_one_drop_eq_of_lt_length hk, List.get_eq_getElem]
+  have h1 : (adapterPureOp (decT := decT) (encT := encT) (.bytesLit 2 [1#8, 0#8]) (Γ := Γ) .unit).eval ρ = [1#8, 0#8] :=
+    Computational.Proofs.E2E.Dsl.TablesHonest.eval_adapterPureOp _ _ _
+  have h3 : (adapterPureOp (decT := decT) (encT := encT) (.bytesWiden 3 29)
+      (adapterPureOp (.bytesCat 1 2) (.pair (adapterPureOp (.bytesTakeK 32 1) (adapterPureOp (.bytesDrop 32)
+        (.pair (.nat k) bs)))
+        (adapterPureOp (.bytesLit 2 [1#8, 0#8]) .unit)))).eval ρ = [v[k]'hk, 1#8, 0#8] := by
+    refine (Computational.Proofs.E2E.Dsl.TablesHonest.eval_adapterPureOp _ _ _).trans
+      ((Computational.Proofs.E2E.Dsl.TablesHonest.eval_adapterPureOp _ _ _).trans ?_)
+    change _ ++ _ = _
+    rw [he, h1]
+    rfl
+  have h4 : (adapterPureOp (decT := decT) (encT := encT) .spqrParsePreamble _).eval ρ = some (v[k]'hk, (1#64,
+    (0, []))) :=
+    (Computational.Proofs.E2E.Dsl.TablesHonest.eval_adapterPureOp _ _ _).trans
+      ((congrArg (Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.E2EPureOp.eval ℓ
+        .spqrParsePreamble) h3).trans
+        (msgPreamble_byte_1_0_keygen _))
+  unfold byteAt32ToNatExpr byte1ToNatE
+  rw [Expr.eval, h4]
+  rfl
 
 private theorem toBEBytes4_drop3_take1_bv (x : BitVec 8) :
     ((_root_.ByteSpecs.toBEBytes 4 (BitVec.ofNat 32 x.toNat)).drop 3).take 1 = [x] := by
-  revert x
-  decide
-
-private theorem toBEBytes4_drop3_take1_of_lt (n : Fin 256) :
-    ((_root_.ByteSpecs.toBEBytes 4 (BitVec.ofNat 32 n.val)).drop 3).take 1 =
-      [BitVec.ofNat 8 n.val] := by
-  have h := toBEBytes4_drop3_take1_bv (BitVec.ofNat 8 n.val)
-  simpa [BitVec.toNat_ofNat, Nat.mod_eq_of_lt n.isLt] using h
+      revert x
+      decide
 
 private theorem eval_natToByte1Expr {ℓ : ℕ} {Pt : Type}
-    {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
-    {Γ : List (Ty (e2eSig ℓ))}
-    (e : Expr (e2eAdapterOps ℓ decT encT) Γ .nat) (ρ : _root_.ReductionDsl.Env Γ)
-    (hlt : e.eval ρ < 256) :
+    {decT : PublicKey → Option Pt} {encT : Pt → PublicKey} {Γ : List (Ty (e2eSig ℓ))}
+    (e : Expr (e2eAdapterOps ℓ decT encT) Γ .nat) (ρ : _root_.ReductionDsl.Env Γ) (hlt : e.eval ρ < 256) :
     (natToByte1Expr e).eval ρ = [BitVec.ofNat 8 (e.eval ρ)] := by
   unfold natToByte1Expr
   rw [Computational.Proofs.E2E.Dsl.TablesHonest.eval_adapterPureOp,
-    Computational.Proofs.E2E.Dsl.TablesHonest.eval_adapterPureOp,
-    Expr.eval,
+    Computational.Proofs.E2E.Dsl.TablesHonest.eval_adapterPureOp, Expr.eval,
     Computational.Proofs.E2E.Dsl.TablesHonest.eval_adapterPureOp,
     Computational.Proofs.E2E.Dsl.TablesHonest.eval_adapterPureOp]
-  change ((_root_.ByteSpecs.toBEBytes 4 (BitVec.ofNat 32 (e.eval ρ))).drop 3).take 1 =
-    [BitVec.ofNat 8 (e.eval ρ)]
-  exact toBEBytes4_drop3_take1_of_lt ⟨e.eval ρ, hlt⟩
+  change ((_root_.ByteSpecs.toBEBytes 4 (BitVec.ofNat 32 (e.eval ρ))).drop 3).take 1 = [BitVec.ofNat 8 (e.eval ρ)]
+  simpa [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt] using toBEBytes4_drop3_take1_bv (BitVec.ofNat 8 (e.eval ρ))
 
-private theorem clampLowByte_bv (x : BitVec 8) :
-    BitVec.ofNat 8 (8 * (x.toNat / 8)) = x &&& 0xF8#8 := by
+private theorem clampLowByte_bv (x : BitVec 8) : BitVec.ofNat 8 (8 * (x.toNat / 8)) = x &&& 0xF8#8 := by
   revert x
   decide
-
-private theorem clampLowByte_eq (b : UInt8) :
-    UInt8.ofBitVec (BitVec.ofNat 8 (8 * (b.toBitVec.toNat / 8))) = b &&& 0xF8 := by
-  rw [clampLowByte_bv]
-  rfl
-
-private theorem clampHighByte_bv (x : BitVec 8) :
-    BitVec.ofNat 8 (x.toNat % 64 + 64) = (x &&& 0x7F#8) ||| 0x40#8 := by
+private theorem clampHighByte_bv (x : BitVec 8) : BitVec.ofNat 8 (x.toNat % 64 + 64) = (x &&& 0x7F#8) ||| 0x40#8 := by
   revert x
   decide
-
-private theorem clampHighByte_eq (b : UInt8) :
-    UInt8.ofBitVec (BitVec.ofNat 8 (b.toBitVec.toNat % 64 + 64)) = (b &&& 0x7F) ||| 0x40 := by
-  rw [clampHighByte_bv]
-  rfl
 
 /-- `clampScalar25519Expr` evaluates identically to `SignalPqxdh.clampScalar25519` on 32-byte keys. -/
 theorem eval_clampScalar25519Expr {ℓ : ℕ} {Pt : Type} {decT : PublicKey → Option Pt}
@@ -1007,135 +979,84 @@ theorem eval_clampScalar25519Expr {ℓ : ℕ} {Pt : Type} {decT : PublicKey → 
   have hskLen : sk.length = 32 := hlen
   let bs : List (BitVec 8) := CryptoVerification.E2E.ofU8 sk
   have hbsLen : bs.length = 32 := by simp [bs, CryptoVerification.E2E.ofU8, hskLen]
-  have hfit : _root_.SignalPqxdh.fitBytesRef 32 sk = sk := by
-    unfold _root_.SignalPqxdh.fitBytesRef
-    simp [hskLen]
   have h0lt : 0 < bs.length := by omega
   have h31lt : 31 < bs.length := by omega
   have h0sk : 0 < sk.length := by omega
   have h31sk : 31 < sk.length := by omega
-  have hbs0 : bs[0]'h0lt = (sk[0]'h0sk).toBitVec := by
-    simp [bs, CryptoVerification.E2E.ofU8]
-  have hbs31 : bs[31]'h31lt = (sk[31]'h31sk).toBitVec := by
-    simp [bs, CryptoVerification.E2E.ofU8]
+  have hbs0 : bs[0]'h0lt = (sk[0]'h0sk).toBitVec := by simp [bs, CryptoVerification.E2E.ofU8]
+  have hbs31 : bs[31]'h31lt = (sk[31]'h31sk).toBitVec := by simp [bs, CryptoVerification.E2E.ofU8]
   have hb0Lt : 8 * ((bs[0]'h0lt).toNat / 8) < 256 := by
-    have := (bs[0]'h0lt).isLt; omega
+    have := (bs[0]'h0lt).isLt
+    omega
   have hb31Lt : (bs[31]'h31lt).toNat % 64 + 64 < 256 := by omega
   let ρ' : _root_.ReductionDsl.Env (B 32 :: PB 32 :: Γ) := .cons bs (.cons sk ρ)
-  have hb0Eval :
-      (byteAt32ToNatExpr (decT := decT) (encT := encT) (Γ := B 32 :: PB 32 :: Γ) .v0 0).eval ρ' =
-        (bs[0]'h0lt).toNat :=
+  have hb0Eval : (byteAt32ToNatExpr (decT := decT) (encT := encT) (Γ := B 32 :: PB 32 :: Γ) .v0 0).eval ρ' =
+    (bs[0]'h0lt).toNat :=
     eval_byteAt32ToNatExpr .v0 ρ' bs rfl 0 h0lt
-  have hb31Eval :
-      (byteAt32ToNatExpr (decT := decT) (encT := encT) (Γ := B 32 :: PB 32 :: Γ) .v0 31).eval ρ' =
-        (bs[31]'h31lt).toNat :=
+  have hb31Eval : (byteAt32ToNatExpr (decT := decT) (encT := encT) (Γ := B 32 :: PB 32 :: Γ) .v0 31).eval ρ' =
+    (bs[31]'h31lt).toNat :=
     eval_byteAt32ToNatExpr .v0 ρ' bs rfl 31 h31lt
-  have hLowByte :
-      (natToByte1Expr (decT := decT) (encT := encT) (Γ := B 32 :: PB 32 :: Γ)
-        (.mulK 8 (.divK 8 (byteAt32ToNatExpr .v0 0)))).eval ρ' =
+  have hLowByte : (natToByte1Expr (decT := decT) (encT := encT) (Γ :=
+    B 32 :: PB 32 :: Γ) (.mulK 8 (.divK 8 (byteAt32ToNatExpr .v0 0)))).eval ρ' =
       [BitVec.ofNat 8 (8 * ((bs[0]'h0lt).toNat / 8))] := by
-    have hlt' : (Expr.mulK 8 (.divK 8 (byteAt32ToNatExpr (decT := decT) (encT := encT)
-        (Γ := B 32 :: PB 32 :: Γ) .v0 0))).eval ρ' < 256 := by
-      dsimp only [Expr.eval]; rw [hb0Eval]; exact hb0Lt
+    have hlt' : (Expr.mulK 8 (.divK 8 (byteAt32ToNatExpr (decT := decT) (encT := encT) (Γ :=
+      B 32 :: PB 32 :: Γ) .v0 0))).eval ρ' < 256 := by
+      dsimp only [Expr.eval]
+      rw [hb0Eval]
+      exact hb0Lt
     rw [eval_natToByte1Expr _ ρ' hlt']
-    dsimp only [Expr.eval]; rw [hb0Eval]
-  have hHighByte :
-      (natToByte1Expr (decT := decT) (encT := encT) (Γ := B 32 :: PB 32 :: Γ)
-        (.add (.modK 64 (byteAt32ToNatExpr .v0 31)) (.nat 64))).eval ρ' =
+    dsimp only [Expr.eval]
+    rw [hb0Eval]
+  have hHighByte : (natToByte1Expr (decT := decT) (encT := encT) (Γ :=
+    B 32 :: PB 32 :: Γ) (.add (.modK 64 (byteAt32ToNatExpr .v0 31)) (.nat 64))).eval ρ' =
       [BitVec.ofNat 8 ((bs[31]'h31lt).toNat % 64 + 64)] := by
-    have hlt' : (Expr.add (.modK 64 (byteAt32ToNatExpr (decT := decT) (encT := encT)
-        (Γ := B 32 :: PB 32 :: Γ) .v0 31)) (.nat 64)).eval ρ' < 256 := by
-      dsimp only [Expr.eval]; rw [hb31Eval]; exact hb31Lt
+    have hlt' : (Expr.add (.modK 64 (byteAt32ToNatExpr (decT := decT) (encT := encT) (Γ :=
+      B 32 :: PB 32 :: Γ) .v0 31)) (.nat 64)).eval ρ' < 256 := by
+      dsimp only [Expr.eval]
+      rw [hb31Eval]
+      exact hb31Lt
     rw [eval_natToByte1Expr _ ρ' hlt']
-    dsimp only [Expr.eval]; rw [hb31Eval]
-  have hMid :
-      (adapterPureOp (decT := decT) (encT := encT) (.bytesTakeK 32 30)
-        (adapterPureOp (.bytesDrop 32)
-          (.pair (.nat 1) (Expr.v0 (Γ := PB 32 :: Γ))))).eval ρ' =
-        (bs.drop 1).take 30 :=
-    (Computational.Proofs.E2E.Dsl.TablesHonest.eval_adapterPureOp _ _ _).trans
-      (congrArg (fun (xs : List (BitVec 8)) => xs.take 30)
-        (Computational.Proofs.E2E.Dsl.TablesHonest.eval_adapterPureOp _ _ _))
-  have hCat1 :
-      (adapterPureOp (decT := decT) (encT := encT) (.bytesCat 1 30)
-        (.pair (natToByte1Expr (.mulK 8 (.divK 8 (byteAt32ToNatExpr .v0 0))))
-          (adapterPureOp (.bytesTakeK 32 30)
-            (adapterPureOp (.bytesDrop 32)
-              (.pair (.nat 1) (Expr.v0 (Γ := PB 32 :: Γ))))))).eval ρ' =
-        [BitVec.ofNat 8 (8 * ((bs[0]'h0lt).toNat / 8))] ++ (bs.drop 1).take 30 :=
-    (Computational.Proofs.E2E.Dsl.TablesHonest.eval_adapterPureOp _ _ _).trans
-      (congrArg₂ (fun (a b : List (BitVec 8)) => a ++ b) hLowByte hMid)
-  have hCat2 :
-      (adapterPureOp (decT := decT) (encT := encT) (.bytesCat 31 1)
-        (.pair
-          (adapterPureOp (.bytesCat 1 30)
-            (.pair (natToByte1Expr (.mulK 8 (.divK 8 (byteAt32ToNatExpr .v0 0))))
-              (adapterPureOp (.bytesTakeK 32 30)
-                (adapterPureOp (.bytesDrop 32)
-                  (.pair (.nat 1) (Expr.v0 (Γ := PB 32 :: Γ)))))))
-          (natToByte1Expr (.add (.modK 64 (byteAt32ToNatExpr .v0 31)) (.nat 64))))).eval ρ' =
-        ([BitVec.ofNat 8 (8 * ((bs[0]'h0lt).toNat / 8))] ++ (bs.drop 1).take 30) ++
-          [BitVec.ofNat 8 ((bs[31]'h31lt).toNat % 64 + 64)] :=
-    (Computational.Proofs.E2E.Dsl.TablesHonest.eval_adapterPureOp _ _ _).trans
-      (congrArg₂ (fun (a b : List (BitVec 8)) => a ++ b) hCat1 hHighByte)
-  have hBody :
-      (adapterPureOp (decT := decT) (encT := encT) (.bytesToPbytes 32)
-        (adapterPureOp (.bytesCat 31 1)
-          (.pair
-            (adapterPureOp (.bytesCat 1 30)
-              (.pair (natToByte1Expr (.mulK 8 (.divK 8 (byteAt32ToNatExpr .v0 0))))
-                (adapterPureOp (.bytesTakeK 32 30)
-                  (adapterPureOp (.bytesDrop 32)
-                    (.pair (.nat 1) (Expr.v0 (Γ := PB 32 :: Γ)))))))
-            (natToByte1Expr (.add (.modK 64 (byteAt32ToNatExpr .v0 31)) (.nat 64)))))).eval ρ' =
-        CryptoVerification.E2E.toU8
-          (([BitVec.ofNat 8 (8 * ((bs[0]'h0lt).toNat / 8))] ++ (bs.drop 1).take 30) ++
-            [BitVec.ofNat 8 ((bs[31]'h31lt).toNat % 64 + 64)]) :=
-    (Computational.Proofs.E2E.Dsl.TablesHonest.eval_adapterPureOp _ _ _).trans
-      (congrArg CryptoVerification.E2E.toU8 hCat2)
-  have hLenEval :
-      (Expr.eqN (adapterPureOp (decT := decT) (encT := encT) (.bytesLen 32)
-        (Expr.v0 (Γ := PB 32 :: Γ))) (.nat 32)).eval ρ' = true := by
-    change decide ((adapterPureOp (decT := decT) (encT := encT) (.bytesLen 32)
-      (Expr.v0 (Γ := PB 32 :: Γ))).eval ρ' = 32) = true
-    have hL : (adapterPureOp (decT := decT) (encT := encT) (.bytesLen 32)
-        (Expr.v0 (Γ := PB 32 :: Γ))).eval ρ' = 32 :=
-      (Computational.Proofs.E2E.Dsl.TablesHonest.eval_adapterPureOp _ _ _).trans hbsLen
-    rw [hL]; rfl
-  have hStep :
-      (clampScalar25519Expr e).eval ρ =
-        CryptoVerification.E2E.toU8
-          (([BitVec.ofNat 8 (8 * ((bs[0]'h0lt).toNat / 8))] ++ (bs.drop 1).take 30) ++
-            [BitVec.ofNat 8 ((bs[31]'h31lt).toNat % 64 + 64)]) := by
+    dsimp only [Expr.eval]
+    rw [hb31Eval]
+  have hStep : (clampScalar25519Expr e).eval ρ =
+      CryptoVerification.E2E.toU8 (([BitVec.ofNat 8 (8 * ((bs[0]'h0lt).toNat / 8))] ++ (bs.drop 1).take 30) ++
+        [BitVec.ofNat 8 ((bs[31]'h31lt).toNat % 64 + 64)]) := by
     unfold clampScalar25519Expr
     rw [Expr.eval, Expr.eval]
     change (Expr.ite _ _ _).eval ρ' = _
-    rw [Expr.eval, hLenEval]
+    rw [Expr.eval]
+    have hLen : (Expr.eqN (adapterPureOp (decT := decT) (encT := encT) (.bytesLen 32) (Expr.v0 (Γ :=
+      PB 32 :: Γ))) (.nat 32)).eval ρ' = true := by
+      change decide ((adapterPureOp (decT := decT) (encT := encT) (.bytesLen 32) (Expr.v0 (Γ :=
+        PB 32 :: Γ))).eval ρ' = 32) = true
+      have hL : (adapterPureOp (decT := decT) (encT := encT) (.bytesLen 32) (Expr.v0 (Γ := PB 32 :: Γ))).eval ρ' = 32 :=
+        (Computational.Proofs.E2E.Dsl.TablesHonest.eval_adapterPureOp _ _ _).trans hbsLen
+      rw [hL]
+      rfl
+    rw [hLen]
     simp only [↓reduceIte]
-    exact hBody
+    refine (Computational.Proofs.E2E.Dsl.TablesHonest.eval_adapterPureOp _ _ _).trans
+      (congrArg CryptoVerification.E2E.toU8 ?_)
+    refine (Computational.Proofs.E2E.Dsl.TablesHonest.eval_adapterPureOp _ _ _).trans (congrArg₂ (· ++ ·) ?_ hHighByte)
+    refine (Computational.Proofs.E2E.Dsl.TablesHonest.eval_adapterPureOp _ _ _).trans (congrArg₂ (· ++ ·) hLowByte ?_)
+    exact (Computational.Proofs.E2E.Dsl.TablesHonest.eval_adapterPureOp _ _ _).trans
+      (congrArg (List.take 30) (Computational.Proofs.E2E.Dsl.TablesHonest.eval_adapterPureOp _ _ _))
   rw [hStep]
   change _ = _root_.SignalPqxdh.clampScalar25519 sk
   unfold _root_.SignalPqxdh.clampScalar25519
-  rw [hfit]
+  rw [show _root_.SignalPqxdh.fitBytesRef 32 sk = sk by unfold _root_.SignalPqxdh.fitBytesRef; simp [hskLen]]
   dsimp only
   have htake0 : sk.take 1 = [sk[0]'h0sk] := by
-    have h := List.take_one_drop_eq_of_lt_length h0sk
-    rw [List.drop_zero, List.get_eq_getElem] at h
-    exact h
+    simpa [List.get_eq_getElem] using List.take_one_drop_eq_of_lt_length h0sk
   have htake31 : (sk.drop 31).take 1 = [sk[31]'h31sk] := by
-    have h := List.take_one_drop_eq_of_lt_length h31sk
-    rw [List.get_eq_getElem] at h
-    exact h
+    simpa [List.get_eq_getElem] using List.take_one_drop_eq_of_lt_length h31sk
   rw [htake0, htake31, hbs0, hbs31]
-  have hid : (UInt8.ofBitVec ∘ UInt8.toBitVec) = id := by
-    funext x; exact UInt8.ofBitVec_toBitVec x
-  change List.map UInt8.ofBitVec
-      (([BitVec.ofNat 8 (8 * ((sk[0]'h0sk).toBitVec.toNat / 8))] ++
-          ((List.map UInt8.toBitVec sk).drop 1).take 30) ++
-        [BitVec.ofNat 8 ((sk[31]'h31sk).toBitVec.toNat % 64 + 64)]) = _
+  have hid : (UInt8.ofBitVec ∘ UInt8.toBitVec) = id := funext UInt8.ofBitVec_toBitVec
+  change List.map UInt8.ofBitVec (([BitVec.ofNat 8 (8 * ((sk[0]'h0sk).toBitVec.toNat / 8))] ++
+    ((List.map UInt8.toBitVec sk).drop 1).take 30) ++ [BitVec.ofNat 8 ((sk[31]'h31sk).toBitVec.toNat % 64 + 64)]) = _
   rw [List.map_append, List.map_append, List.map_cons, List.map_nil, List.map_cons, List.map_nil,
     ← List.map_drop, ← List.map_take, List.map_map, hid, List.map_id,
-    clampLowByte_eq, clampHighByte_eq, List.map_cons, List.map_nil, List.map_cons, List.map_nil]
+    clampLowByte_bv, clampHighByte_bv, List.map_cons, List.map_nil, List.map_cons, List.map_nil]; rfl
 
 /-- `cliAdapterHop1KeygenAtomic` has identical oracle evaluation to `cliAdapterHop1KeygenProg`. -/
 theorem cliAdapterHop1KeygenAtomic_eval_eq {S : Setup} {ℓ : ℕ} (b : QueryBudget) (qStart : ℕ)
@@ -1149,18 +1070,12 @@ theorem cliAdapterHop1KeygenAtomic_eval_eq {S : Setup} {ℓ : ℕ} (b : QueryBud
 /-- Pure semantic translation of `KeyIndQuery` matching `translateKeyIndQDownExpr`. -/
 @[expose] def shiftBundleDownPure (b : _root_.SignalPqxdh.PreKeyBundleInput) :
     _root_.SignalPqxdh.PreKeyBundleInput :=
-  { b with
-    spkId := b.spkId - 1
-    opkB? := b.opkB?.map fun (id, pk) => (id - 1, pk)
-    pqspkId := b.pqspkId - 1 }
+  { b with spkId := b.spkId - 1, opkB? := b.opkB?.map fun (id, pk) => (id - 1, pk), pqspkId := b.pqspkId - 1 }
 
 /-- Pure semantic translation of `HandshakeHdr` matching `shiftHdrDownExpr`. -/
 @[expose] def shiftHdrDownPure (h : _root_.SignalPqxdh.HandshakeHdr) :
     _root_.SignalPqxdh.HandshakeHdr :=
-  { h with
-    spkId := h.spkId - 1
-    opkId? := h.opkId?.map (· - 1)
-    pqspkId := h.pqspkId - 1 }
+  { h with spkId := h.spkId - 1, opkId? := h.opkId?.map (· - 1), pqspkId := h.pqspkId - 1 }
 
 /-- Pure semantic translation of `KeyIndQuery` matching `translateKeyIndQDownExpr`. -/
 @[expose] def translateKeyIndQDownPure {S : Setup} :
@@ -1171,206 +1086,148 @@ theorem cliAdapterHop1KeygenAtomic_eval_eq {S : Setup} {ℓ : ℕ} (b : QueryBud
   | .acceptNoOPK k j l h => .acceptNoOPK k j l (shiftHdrDownPure h)
   | q => q
 
-private theorem eval_shiftPu32DownExpr {ℓ : ℕ} {Pt : Type}
-    {decT : PublicKey → Option Pt} {encT : Pt → PublicKey} {Γ : List (Ty (e2eSig ℓ))}
-    (e : Expr (e2eAdapterOps ℓ decT encT) Γ PU32) (ρ : _root_.ReductionDsl.Env Γ) :
-    (shiftPu32DownExpr e).eval ρ = e.eval ρ - 1 := by
-  unfold shiftPu32DownExpr
-  rfl
-
 private theorem eval_shiftBundleDownExpr {ℓ : ℕ} {Pt : Type}
     {decT : PublicKey → Option Pt} {encT : Pt → PublicKey} {Γ : List (Ty (e2eSig ℓ))}
-    (e : Expr (e2eAdapterOps ℓ decT encT) Γ bundleT) (ρ : _root_.ReductionDsl.Env Γ)
+    (bE : Expr (e2eAdapterOps ℓ decT encT) Γ bundleT) (ρ : _root_.ReductionDsl.Env Γ)
     (b : _root_.SignalPqxdh.PreKeyBundleInput)
-    (he : e.eval ρ =
-      Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.bundleV (ℓ := ℓ) b) :
-    (shiftBundleDownExpr e).eval ρ =
-      Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.bundleV (ℓ := ℓ)
-        (shiftBundleDownPure b) := by
+    (hb : bE.eval ρ = Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.bundleV (ℓ := ℓ) b) :
+    (shiftBundleDownExpr bE).eval ρ =
+      Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.bundleV (ℓ :=
+        ℓ) (shiftBundleDownPure b) := by
+  rcases b with ⟨_, _, _, _, opkB?, _, _, _⟩
   unfold shiftBundleDownExpr shiftBundleDownPure
-  cases b with
-  | mk ikB spkId spkB spkSig opkB? pqspkId pqspkB pqspkSig =>
-    cases opkB? with
-    | none =>
-      dsimp only [Expr.eval, Expr.v0, _root_.ReductionDsl.Env.get]
-      rw [he]
-      rfl
-    | some p =>
-      rcases p with ⟨id, pk⟩
-      dsimp only [Expr.eval, Expr.v0, _root_.ReductionDsl.Env.get]
-      rw [he]
-      rfl
+  rcases opkB? with _ | ⟨_, _⟩ <;> (dsimp only [Expr.eval, Expr.v0, _root_.ReductionDsl.Env.get]; rw [hb]; rfl)
 
 private theorem eval_shiftHdrDownExpr {ℓ : ℕ} {Pt : Type}
     {decT : PublicKey → Option Pt} {encT : Pt → PublicKey} {Γ : List (Ty (e2eSig ℓ))}
-    (e : Expr (e2eAdapterOps ℓ decT encT) Γ hdrT) (ρ : _root_.ReductionDsl.Env Γ)
+    (hE : Expr (e2eAdapterOps ℓ decT encT) Γ hdrT) (ρ : _root_.ReductionDsl.Env Γ)
     (h : _root_.SignalPqxdh.HandshakeHdr)
-    (he : e.eval ρ =
-      Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.hdrV (ℓ := ℓ) h) :
-    (shiftHdrDownExpr e).eval ρ =
-      Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.hdrV (ℓ := ℓ)
-        (shiftHdrDownPure h) := by
+    (hh : hE.eval ρ = Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.hdrV (ℓ := ℓ) h) :
+    (shiftHdrDownExpr hE).eval ρ =
+      Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.hdrV (ℓ := ℓ) (shiftHdrDownPure h) := by
+  rcases h with ⟨_, _, _, opkId?, _, _⟩
   unfold shiftHdrDownExpr shiftHdrDownPure
-  cases h with
-  | mk ikAPk ekAPk spkId opkId? pqspkId kemCt =>
-    cases opkId? with
-    | none =>
-      dsimp only [Expr.eval, Expr.v0, _root_.ReductionDsl.Env.get]
-      rw [he]
-      rfl
-    | some id =>
-      dsimp only [Expr.eval, Expr.v0, _root_.ReductionDsl.Env.get]
-      rw [he]
-      rfl
+  rcases opkId? with _ | _ <;> (dsimp only [Expr.eval, Expr.v0, _root_.ReductionDsl.Env.get]; rw [hh]; rfl)
 
 private theorem eval_translateKeyIndQDownExpr {S : Setup} {ℓ : ℕ} {Pt : Type}
     {decT : PublicKey → Option Pt} {encT : Pt → PublicKey} {Γ : List (Ty (e2eSig ℓ))}
     (e : Expr (e2eAdapterOps ℓ decT encT) Γ (keyIndQT S)) (ρ : _root_.ReductionDsl.Env Γ)
     (kq : _root_.SignalPqxdh.KeyIndQuery S)
-    (he : e.eval ρ =
-      Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.keyIndQenc (ℓ := ℓ) kq) :
+    (he : e.eval ρ = Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.keyIndQenc (ℓ := ℓ) kq) :
     Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.keyIndQdec (ℓ := ℓ)
       ((translateKeyIndQDownExpr e).eval ρ) = translateKeyIndQDownPure kq := by
   cases kq with
-  | initPrin u =>
-    unfold translateKeyIndQDownExpr; rw [Expr.eval, he]; rfl
-  | corruptIK u =>
-    unfold translateKeyIndQDownExpr; rw [Expr.eval, he]; rfl
-  | genSPK u j =>
-    unfold translateKeyIndQDownExpr; rw [Expr.eval, he]; rfl
-  | genOPK u j o =>
-    unfold translateKeyIndQDownExpr; rw [Expr.eval, he]; rfl
+  | initPrin _ | corruptIK _ | genSPK _ _ | genOPK _ _ _ | roQuery _ | revealDhSecrets | registerKey _ | revealSpkSk _ _ =>
+    unfold translateKeyIndQDownExpr
+    rw [Expr.eval, he]
+    rfl
+  | testSession sid =>
+    rw [show (translateKeyIndQDownExpr e).eval ρ = Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.keyIndQenc (ℓ := ℓ) (.testSession sid) by unfold translateKeyIndQDownExpr; rw [Expr.eval, he]; rfl]
+    exact Computational.Proofs.E2E.Dsl.TablesHonest.keyIndQdec_keyIndQenc (.testSession sid)
+  | revealSessionKey sid =>
+    rw [show (translateKeyIndQDownExpr e).eval ρ = Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.keyIndQenc (ℓ := ℓ) (.revealSessionKey sid) by unfold translateKeyIndQDownExpr; rw [Expr.eval, he]; rfl]
+    exact Computational.Proofs.E2E.Dsl.TablesHonest.keyIndQdec_keyIndQenc (.revealSessionKey sid)
   | initiateOPK u i b =>
     unfold translateKeyIndQDownExpr
     rw [Expr.eval, he]
-    simp only [Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.keyIndQenc,
-      Expr.eval, Expr.v0, _root_.ReductionDsl.Env.get]
+    simp only [Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.keyIndQenc, Expr.eval,
+      Expr.v0, _root_.ReductionDsl.Env.get]
     rw [eval_shiftBundleDownExpr (b := b) _ _ rfl]
-    exact Computational.Proofs.E2E.Dsl.TablesHonest.keyIndQdec_keyIndQenc
-      (.initiateOPK u i (shiftBundleDownPure b))
+    exact Computational.Proofs.E2E.Dsl.TablesHonest.keyIndQdec_keyIndQenc (.initiateOPK u i (shiftBundleDownPure b))
   | initiateNoOPK u i b =>
     unfold translateKeyIndQDownExpr
     rw [Expr.eval, he]
-    simp only [Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.keyIndQenc,
-      Expr.eval, Expr.v0, _root_.ReductionDsl.Env.get]
+    simp only [Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.keyIndQenc, Expr.eval,
+      Expr.v0, _root_.ReductionDsl.Env.get]
     rw [eval_shiftBundleDownExpr (b := b) _ _ rfl]
-    exact Computational.Proofs.E2E.Dsl.TablesHonest.keyIndQdec_keyIndQenc
-      (.initiateNoOPK u i (shiftBundleDownPure b))
+    exact Computational.Proofs.E2E.Dsl.TablesHonest.keyIndQdec_keyIndQenc (.initiateNoOPK u i (shiftBundleDownPure b))
   | acceptOPK k j o h =>
     unfold translateKeyIndQDownExpr
     rw [Expr.eval, he]
-    simp only [Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.keyIndQenc,
-      Expr.eval, Expr.v0, _root_.ReductionDsl.Env.get]
+    simp only [Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.keyIndQenc, Expr.eval,
+      Expr.v0, _root_.ReductionDsl.Env.get]
     rw [eval_shiftHdrDownExpr (h := h) _ _ rfl]
-    exact Computational.Proofs.E2E.Dsl.TablesHonest.keyIndQdec_keyIndQenc
-      (.acceptOPK k j o (shiftHdrDownPure h))
+    exact Computational.Proofs.E2E.Dsl.TablesHonest.keyIndQdec_keyIndQenc (.acceptOPK k j o (shiftHdrDownPure h))
   | acceptNoOPK k j l h =>
     unfold translateKeyIndQDownExpr
     rw [Expr.eval, he]
-    simp only [Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.keyIndQenc,
-      Expr.eval, Expr.v0, _root_.ReductionDsl.Env.get]
+    simp only [Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.keyIndQenc, Expr.eval,
+      Expr.v0, _root_.ReductionDsl.Env.get]
     rw [eval_shiftHdrDownExpr (h := h) _ _ rfl]
-    exact Computational.Proofs.E2E.Dsl.TablesHonest.keyIndQdec_keyIndQenc
-      (.acceptNoOPK k j l (shiftHdrDownPure h))
-  | testSession sid =>
-    have hval : (translateKeyIndQDownExpr e).eval ρ =
-        Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.keyIndQenc (ℓ := ℓ)
-          (.testSession sid) := by
-      unfold translateKeyIndQDownExpr; rw [Expr.eval, he]; rfl
-    rw [hval]
-    exact Computational.Proofs.E2E.Dsl.TablesHonest.keyIndQdec_keyIndQenc (.testSession sid)
-  | roQuery sec =>
-    unfold translateKeyIndQDownExpr; rw [Expr.eval, he]; rfl
-  | revealDhSecrets =>
-    unfold translateKeyIndQDownExpr; rw [Expr.eval, he]; rfl
-  | revealSessionKey sid =>
-    have hval : (translateKeyIndQDownExpr e).eval ρ =
-        Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.keyIndQenc (ℓ := ℓ)
-          (.revealSessionKey sid) := by
-      unfold translateKeyIndQDownExpr; rw [Expr.eval, he]; rfl
-    rw [hval]
-    exact Computational.Proofs.E2E.Dsl.TablesHonest.keyIndQdec_keyIndQenc (.revealSessionKey sid)
-  | registerKey sk =>
-    unfold translateKeyIndQDownExpr; rw [Expr.eval, he]; rfl
-  | revealSpkSk u j =>
-    unfold translateKeyIndQDownExpr; rw [Expr.eval, he]; rfl
+    exact Computational.Proofs.E2E.Dsl.TablesHonest.keyIndQdec_keyIndQenc (.acceptNoOPK k j l (shiftHdrDownPure h))
 
 section QueryBoundsKeygen
 
 private theorem qb0_ret {Sig₀ : _root_.ReductionDsl.Sig} {ι : Type} {T : OracleSpec ι}
     {O : _root_.ReductionDsl.Ops Sig₀} {I : _root_.ReductionDsl.Iface Sig₀ T}
-    (P : ι → Prop) [DecidablePred P] {Γ : List (Ty Sig₀)} {t : Ty Sig₀}
-    {e : Expr O Γ t} {ρ : _root_.ReductionDsl.Env Γ} :
-    ((Comp.ret e : Comp O I Γ t).eval ρ).IsQueryBoundP P 0 :=
-  isQueryBoundP_pure P (e.eval ρ) 0
+    (P : ι → Prop) [DecidablePred P] {Γ : List (Ty Sig₀)} {t : Ty Sig₀} {e : Expr O Γ t}
+      {ρ : _root_.ReductionDsl.Env Γ} :
+    ((Comp.ret e : Comp O I Γ t).eval ρ).IsQueryBoundP P 0 := isQueryBoundP_pure P (e.eval ρ) 0
 
 private theorem qb0_ite {Sig₀ : _root_.ReductionDsl.Sig} {ι : Type} {T : OracleSpec ι}
     {O : _root_.ReductionDsl.Ops Sig₀} {I : _root_.ReductionDsl.Iface Sig₀ T}
-    (P : ι → Prop) [DecidablePred P] {Γ : List (Ty Sig₀)} {t : Ty Sig₀}
-    {b : Expr O Γ .bool} {c d : Comp O I Γ t} {ρ : _root_.ReductionDsl.Env Γ}
+    (P : ι → Prop) [DecidablePred P] {Γ : List (Ty Sig₀)} {t : Ty Sig₀} {b : Expr O Γ .bool} {c d : Comp O I Γ t}
+      {ρ : _root_.ReductionDsl.Env Γ}
     (hc : (c.eval ρ).IsQueryBoundP P 0) (hd : (d.eval ρ).IsQueryBoundP P 0) :
     ((Comp.ite b c d).eval ρ).IsQueryBoundP P 0 := by
-  simp only [Comp.eval]; split_ifs; exact hc; exact hd
+      simp only [Comp.eval]
+      split_ifs <;> assumption
 
 private theorem qb0_caseOpt {Sig₀ : _root_.ReductionDsl.Sig} {ι : Type} {T : OracleSpec ι}
     {O : _root_.ReductionDsl.Ops Sig₀} {I : _root_.ReductionDsl.Iface Sig₀ T}
-    (P : ι → Prop) [DecidablePred P] {Γ : List (Ty Sig₀)} {a t : Ty Sig₀}
-    {e : Expr O Γ (.opt a)} {n : Comp O I Γ t} {s : Comp O I (a :: Γ) t}
-    {ρ : _root_.ReductionDsl.Env Γ}
-    (hn : (n.eval ρ).IsQueryBoundP P 0)
-    (hs : ∀ x, (s.eval (.cons x ρ)).IsQueryBoundP P 0) :
+    (P : ι → Prop) [DecidablePred P] {Γ : List (Ty Sig₀)} {a t : Ty Sig₀} {e : Expr O Γ (.opt a)} {n : Comp O I Γ t}
+      {s : Comp O I (a :: Γ) t} {ρ : _root_.ReductionDsl.Env Γ}
+    (hn : (n.eval ρ).IsQueryBoundP P 0) (hs : ∀ x, (s.eval (.cons x ρ)).IsQueryBoundP P 0) :
     ((Comp.caseOpt e n s).eval ρ).IsQueryBoundP P 0 := by
-  simp only [Comp.eval]; cases e.eval ρ with | none => exact hn | some x => exact hs x
+      simp only [Comp.eval]
+      cases e.eval ρ with | none => exact hn | some x => exact hs x
 
 private theorem qb0_caseSum {Sig₀ : _root_.ReductionDsl.Sig} {ι : Type} {T : OracleSpec ι}
     {O : _root_.ReductionDsl.Ops Sig₀} {I : _root_.ReductionDsl.Iface Sig₀ T}
-    (P : ι → Prop) [DecidablePred P] {Γ : List (Ty Sig₀)} {a b t : Ty Sig₀}
-    {e : Expr O Γ (.sum a b)} {l : Comp O I (a :: Γ) t} {r : Comp O I (b :: Γ) t}
-    {ρ : _root_.ReductionDsl.Env Γ}
-    (hl : ∀ x, (l.eval (.cons x ρ)).IsQueryBoundP P 0)
-    (hr : ∀ y, (r.eval (.cons y ρ)).IsQueryBoundP P 0) :
+    (P : ι → Prop) [DecidablePred P] {Γ : List (Ty Sig₀)} {a b t : Ty Sig₀} {e : Expr O Γ (.sum a b)}
+      {l : Comp O I (a :: Γ) t} {r : Comp O I (b :: Γ) t} {ρ : _root_.ReductionDsl.Env Γ}
+    (hl : ∀ x, (l.eval (.cons x ρ)).IsQueryBoundP P 0) (hr : ∀ y, (r.eval (.cons y ρ)).IsQueryBoundP P 0) :
     ((Comp.caseSum e l r).eval ρ).IsQueryBoundP P 0 := by
-  simp only [Comp.eval]; cases e.eval ρ with | inl x => exact hl x | inr y => exact hr y
+      simp only [Comp.eval]
+      cases e.eval ρ with | inl x => exact hl x | inr y => exact hr y
 
 private theorem qb0_caseSum_inl {Sig₀ : _root_.ReductionDsl.Sig} {ι : Type} {T : OracleSpec ι}
     {O : _root_.ReductionDsl.Ops Sig₀} {I : _root_.ReductionDsl.Iface Sig₀ T}
-    (P : ι → Prop) [DecidablePred P] {Γ : List (Ty Sig₀)} {a b t : Ty Sig₀}
-    {e : Expr O Γ (.sum a b)} {l : Comp O I (a :: Γ) t} {r : Comp O I (b :: Γ) t}
-    {ρ : _root_.ReductionDsl.Env Γ} {x : a.denote} (he : e.eval ρ = .inl x)
-    (hl : (l.eval (.cons x ρ)).IsQueryBoundP P 0) :
+    (P : ι → Prop) [DecidablePred P] {Γ : List (Ty Sig₀)} {a b t : Ty Sig₀} {e : Expr O Γ (.sum a b)}
+      {l : Comp O I (a :: Γ) t} {r : Comp O I (b :: Γ) t} {ρ : _root_.ReductionDsl.Env Γ} {x : a.denote}
+    (he : e.eval ρ = .inl x) (hl : (l.eval (.cons x ρ)).IsQueryBoundP P 0) :
     ((Comp.caseSum e l r).eval ρ).IsQueryBoundP P 0 := by
-  simp only [Comp.eval, he]; exact hl
+      simp only [Comp.eval, he]
+      exact hl
 
 private theorem qb0_caseSum_inr {Sig₀ : _root_.ReductionDsl.Sig} {ι : Type} {T : OracleSpec ι}
     {O : _root_.ReductionDsl.Ops Sig₀} {I : _root_.ReductionDsl.Iface Sig₀ T}
-    (P : ι → Prop) [DecidablePred P] {Γ : List (Ty Sig₀)} {a b t : Ty Sig₀}
-    {e : Expr O Γ (.sum a b)} {l : Comp O I (a :: Γ) t} {r : Comp O I (b :: Γ) t}
-    {ρ : _root_.ReductionDsl.Env Γ} {y : b.denote} (he : e.eval ρ = .inr y)
-    (hr : (r.eval (.cons y ρ)).IsQueryBoundP P 0) :
+    (P : ι → Prop) [DecidablePred P] {Γ : List (Ty Sig₀)} {a b t : Ty Sig₀} {e : Expr O Γ (.sum a b)}
+      {l : Comp O I (a :: Γ) t} {r : Comp O I (b :: Γ) t} {ρ : _root_.ReductionDsl.Env Γ} {y : b.denote}
+    (he : e.eval ρ = .inr y) (hr : (r.eval (.cons y ρ)).IsQueryBoundP P 0) :
     ((Comp.caseSum e l r).eval ρ).IsQueryBoundP P 0 := by
-  simp only [Comp.eval, he]; exact hr
+      simp only [Comp.eval, he]
+      exact hr
 
 private theorem qb0_bind_ret {Sig₀ : _root_.ReductionDsl.Sig} {ι : Type} {T : OracleSpec ι}
     {O : _root_.ReductionDsl.Ops Sig₀} {I : _root_.ReductionDsl.Iface Sig₀ T}
-    (P : ι → Prop) [DecidablePred P] {Γ : List (Ty Sig₀)} {a t : Ty Sig₀}
-    {e : Expr O Γ a} {k : Comp O I (a :: Γ) t} {ρ : _root_.ReductionDsl.Env Γ}
+    (P : ι → Prop) [DecidablePred P] {Γ : List (Ty Sig₀)} {a t : Ty Sig₀} {e : Expr O Γ a} {k : Comp O I (a :: Γ) t}
+      {ρ : _root_.ReductionDsl.Env Γ}
     (hk : (k.eval (.cons (e.eval ρ) ρ)).IsQueryBoundP P 0) :
-    ((Comp.bind (.ret e) k).eval ρ).IsQueryBoundP P 0 := by
-  simpa [Comp.eval] using hk
+    ((Comp.bind (.ret e) k).eval ρ).IsQueryBoundP P 0 := by simpa [Comp.eval] using hk
 
 private theorem qb0_bind {Sig₀ : _root_.ReductionDsl.Sig} {ι : Type} {T : OracleSpec ι}
     {O : _root_.ReductionDsl.Ops Sig₀} {I : _root_.ReductionDsl.Iface Sig₀ T}
-    (P : ι → Prop) [DecidablePred P] {Γ : List (Ty Sig₀)} {a t : Ty Sig₀}
-    {c : Comp O I Γ a} {k : Comp O I (a :: Γ) t} {ρ : _root_.ReductionDsl.Env Γ}
-    (hc : (c.eval ρ).IsQueryBoundP P 0)
-    (hk : ∀ x, (k.eval (.cons x ρ)).IsQueryBoundP P 0) :
+    (P : ι → Prop) [DecidablePred P] {Γ : List (Ty Sig₀)} {a t : Ty Sig₀} {c : Comp O I Γ a} {k : Comp O I (a :: Γ) t}
+      {ρ : _root_.ReductionDsl.Env Γ}
+    (hc : (c.eval ρ).IsQueryBoundP P 0) (hk : ∀ x, (k.eval (.cons x ρ)).IsQueryBoundP P 0) :
     ((Comp.bind c k).eval ρ).IsQueryBoundP P 0 := by
-  simpa [Comp.eval] using isQueryBoundP_bind hc (fun x _ => hk x)
+      simpa [Comp.eval] using isQueryBoundP_bind hc (fun x _ => hk x)
 
 private theorem qb0_query {Sig₀ : _root_.ReductionDsl.Sig} {ι : Type} {T : OracleSpec ι}
     {O : _root_.ReductionDsl.Ops Sig₀} {I : _root_.ReductionDsl.Iface Sig₀ T}
-    (P : ι → Prop) [DecidablePred P] {Γ : List (Ty Sig₀)}
-    {g : I.Tag} {e : Expr O Γ (I.dom g)} {ρ : _root_.ReductionDsl.Env Γ}
+    (P : ι → Prop) [DecidablePred P] {Γ : List (Ty Sig₀)} {g : I.Tag} {e : Expr O Γ (I.dom g)}
+      {ρ : _root_.ReductionDsl.Env Γ}
     (hg : ¬ P (I.enc g (e.eval ρ))) :
     ((Comp.query g e : Comp O I Γ (I.cod g)).eval ρ).IsQueryBoundP P 0 := by
   simp only [Comp.eval, isQueryBoundP_map_iff, isQueryBoundP_query_iff]
@@ -1378,35 +1235,11 @@ private theorem qb0_query {Sig₀ : _root_.ReductionDsl.Sig} {ι : Type} {T : Or
 
 private theorem qb0_sample {Sig₀ : _root_.ReductionDsl.Sig} {ι : Type} {T : OracleSpec ι}
     {O : _root_.ReductionDsl.Ops Sig₀} {I : _root_.ReductionDsl.Iface Sig₀ T}
-    (P : ι → Prop) [DecidablePred P] {Γ : List (Ty Sig₀)}
-    (s : I.smp.Samp) (e : Expr O Γ (I.smp.sDom s)) (ρ : _root_.ReductionDsl.Env Γ)
+    (P : ι → Prop) [DecidablePred P] {Γ : List (Ty Sig₀)} (s : I.smp.Samp) (e : Expr O Γ (I.smp.sDom s))
+      (ρ : _root_.ReductionDsl.Env Γ)
     (hU0 : ∀ m, (I.fwdU m).IsQueryBoundP P 0) :
     ((Comp.sample s e : Comp O I Γ (I.smp.sTy s)).eval ρ).IsQueryBoundP P 0 :=
   Comp.queryBound_eval P (fun _ => 1) (fun _ => 0) (fun _ _ _ => le_rfl) hU0 (.sample s e) ρ
-
-private theorem simulateQ_run_stateT_of_step_le_keygen
-    {ι κ σ α : Type} {G : OracleSpec κ} {T : OracleSpec ι}
-    {P_src : κ → Prop} [DecidablePred P_src] {P_tgt : ι → Prop} [DecidablePred P_tgt]
-    {impl : QueryImpl G (StateT σ (OracleComp T))}
-    (hstep : ∀ q s, ((impl q).run s).IsQueryBoundP P_tgt (if P_src q then 1 else 0))
-    {oa : OracleComp G α} {n : ℕ}
-    (hoa : oa.IsQueryBoundP P_src n) (s : σ) :
-    ((simulateQ impl oa).run s).IsQueryBoundP P_tgt n := by
-  induction oa using OracleComp.inductionOn generalizing n s with
-  | pure _ => simp [simulateQ_pure]
-  | query_bind q cont ih =>
-    rw [isQueryBoundP_query_bind_iff] at hoa
-    rw [simulateQ_query_bind, StateT.run_bind]
-    by_cases hp : P_src q
-    · have hpos : 0 < n := hoa.1.resolve_left (not_not.mpr hp)
-      have hcont : ∀ u, (cont u).IsQueryBoundP P_src (n - 1) := fun u => by
-        simpa [hp] using hoa.2 u
-      refine (isQueryBoundP_bind (hstep q s) fun z _ => ih z.1 (hcont z.1) z.2).mono ?_
-      simp only [hp, ↓reduceIte]; omega
-    · have hcont : ∀ u, (cont u).IsQueryBoundP P_src n := fun u => by
-        simpa [hp] using hoa.2 u
-      refine (isQueryBoundP_bind (hstep q s) fun z _ => ih z.1 (hcont z.1) z.2).mono ?_
-      simp only [hp, ↓reduceIte]; omega
 
 /-- Each invocation of `cliAdapterHop1KeygenHandle` makes at most `1` target `BhG` oracle query
 (`Comp.sample` draws only from `unifSpec` with weight `0`). -/
@@ -1418,280 +1251,245 @@ theorem cliAdapterHop1KeygenHandle_queries_eq_one {S : Setup} {ℓ : ℕ} (b : Q
   have hCh : (cliAdapterChArmKeygen S ℓ decT encT).queries (fun _ => 1) (fun _ => 0) = 1 := rfl
   have hDl : (cliAdapterDlArmKeygen S ℓ decT encT).queries (fun _ => 1) (fun _ => 0) = 1 := rfl
   have hIj : (cliAdapterIjArmKeygen S ℓ decT encT).queries (fun _ => 1) (fun _ => 0) = 1 := rfl
-  have hCr :
-      (adapterCrArm S ℓ BHDRCtlQuery.startDR (bhCtlUnStart (S := S)) decT encT
-        (drvMirrorKeygenTy S ℓ)).queries (fun _ => 1) (fun _ => 0) = 1 := rfl
+  have hCr : (adapterCrArm S ℓ BHDRCtlQuery.startDR (bhCtlUnStart (S :=
+    S)) decT encT (drvMirrorKeygenTy S ℓ)).queries (fun _ => 1) (fun _ => 0) = 1 := rfl
   have h2 : (cliAdapterSmDispatchKeygen S ℓ decT encT).queries (fun _ => 1) (fun _ => 0) = 1 := by
     simp only [cliAdapterSmDispatchKeygen, Comp.queries, hTr, hCh, hDl, hIj, hCr, max_self]
   simp only [cliAdapterHop1KeygenHandle, Comp.queries, hKi, h2]
   rfl
 
-set_option linter.unusedSimpArgs false in
-private theorem isQueryBoundP_cliAdapterHop1KeygenHandle_eval_ij_cr {S : Setup} {ℓ : ℕ}
-    (b : QueryBudget) (qStart : ℕ) {Pt : Type}
-    (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
-    (pKi : _root_.SignalPqxdh.KeyIndQuery S → Bool) (pCtl : BHDRCtlQuery S → Bool)
-    (pInst : ℕ → Bool)
-    (s : (cliAdapterKeygenStateTy S ℓ).denote) (i : ℕ)
-    (rest : (_root_.CryptoGames.Party × CryptoVerification.E2E.Bytes) ⊕ _root_.CryptoGames.Party)
-    (hpFalse : pInst i = false) :
-    ((cliAdapterHop1KeygenHandle S ℓ b qStart decT encT).eval
-      (.cons s (.cons ((e2eBhAdapterCodec S ℓ).qenc
-        (.inr ⟨i, match rest with | .inl pc => .inl (.inr pc) | .inr p => .inr p⟩)) .nil))).IsQueryBoundP
-      (fun q =>
-        Computational.Proofs.LibsignalCli.MainHaltedPrefixCore.bhClassifyTarget pKi pCtl pInst q = true) 0 := by
-  let P_tgt : (unifSpec + CryptoVerification.E2E.bhTargetGameSpec S ℓ (BitVec 512)).Domain → Prop :=
-    fun q =>
-      Computational.Proofs.LibsignalCli.MainHaltedPrefixCore.bhClassifyTarget pKi pCtl pInst q = true
-  rcases rest with ⟨p, c⟩ | p
-  · unfold cliAdapterHop1KeygenHandle
-    refine qb0_caseSum_inr P_tgt rfl (qb0_ite P_tgt ?_ (qb0_ret P_tgt))
-    unfold cliAdapterSmDispatchKeygen
-    refine qb0_caseSum_inr P_tgt rfl (qb0_caseSum_inr P_tgt rfl
-      (qb0_caseSum_inr P_tgt rfl (qb0_caseSum_inl P_tgt rfl ?_)))
-    unfold cliAdapterIjArmKeygen cliQuery
-    cases p <;>
-    · repeat' first
-        | with_reducible exact qb0_ret P_tgt
-        | with_reducible apply qb0_ite P_tgt
-        | (with_reducible apply qb0_caseOpt P_tgt) <;> try intro _
-        | with_reducible apply qb0_bind_ret P_tgt
-        | refine qb0_bind P_tgt
-            (qb0_query P_tgt (by
-              simp only [P_tgt, e2eBhAdapterIface,
-                Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eAdapterIface,
-                Computational.Proofs.LibsignalCli.MainHaltedPrefixCore.bhClassifyTarget,
-                Computational.Proofs.LibsignalCli.MainHaltedPrefixCore.bhClassifyTargetOnly,
-                Expr.eval, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v6,
-                _root_.ReductionDsl.Env.get, hpFalse, Bool.false_eq_true, not_false_eq_true]))
-            (fun _ => ?_)
-  · unfold cliAdapterHop1KeygenHandle
-    refine qb0_caseSum_inr P_tgt rfl (qb0_ite P_tgt ?_ (qb0_ret P_tgt))
-    unfold cliAdapterSmDispatchKeygen
-    refine qb0_caseSum_inr P_tgt rfl (qb0_caseSum_inr P_tgt rfl
-      (qb0_caseSum_inr P_tgt rfl (qb0_caseSum_inr P_tgt rfl ?_)))
-    unfold adapterCrArm
-    refine qb0_caseOpt P_tgt (qb0_ret P_tgt) (fun _ =>
-      qb0_bind P_tgt (qb0_query P_tgt ?_) (fun _ =>
-        qb0_caseOpt P_tgt (qb0_ret P_tgt) (fun _ => qb0_ret P_tgt)))
-    simp only [P_tgt, e2eBhAdapterIface,
-      Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eAdapterIface,
-      e2eBhAdapterCodec,
-      Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eAdapterCodec,
-      Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.smQenc,
-      Computational.Proofs.LibsignalCli.MainHaltedPrefixCore.bhClassifyTarget,
-      Computational.Proofs.LibsignalCli.MainHaltedPrefixCore.bhClassifyTargetOnly,
-      Expr.eval, Expr.v0, Expr.v1, Expr.v5, _root_.ReductionDsl.Env.get, hpFalse,
-      Bool.false_eq_true, not_false_eq_true]
-
-set_option linter.unusedSimpArgs false in
-private theorem isQueryBoundP_cliAdapterHop1KeygenHandle_eval {S : Setup} {ℓ : ℕ}
-    (b : QueryBudget) (qStart : ℕ) {Pt : Type}
-    (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
-    (pKi : _root_.SignalPqxdh.KeyIndQuery S → Bool)
-    (hpKi : ∀ kq, pKi (translateKeyIndQDownPure kq) = pKi kq)
-    (pCtl : BHDRCtlQuery S → Bool) (pInst : ℕ → Bool)
-    (s : (cliAdapterKeygenStateTy S ℓ).denote)
-    (t : (CryptoVerification.E2E.bhGameSpec S ℓ (BitVec 512)).Domain) :
-    ((cliAdapterHop1KeygenHandle S ℓ b qStart decT encT).eval
-      (.cons s (.cons ((e2eBhAdapterCodec S ℓ).qenc t) .nil))).IsQueryBoundP
-      (fun q =>
-        Computational.Proofs.LibsignalCli.MainHaltedPrefixCore.bhClassifyTarget pKi pCtl pInst q = true)
-      (if CryptoVerification.E2E.bhClassifyGameOnly pKi pCtl pInst t
-        then 1 else 0) := by
-  let P_tgt : (unifSpec + CryptoVerification.E2E.bhTargetGameSpec S ℓ (BitVec 512)).Domain → Prop :=
-    fun q =>
-      Computational.Proofs.LibsignalCli.MainHaltedPrefixCore.bhClassifyTarget pKi pCtl pInst q = true
-  have hU0 : ∀ m, ((e2eBhAdapterIface S ℓ).fwdU m).IsQueryBoundP P_tgt 0 := fun m =>
-    (isQueryBoundP_query_iff
-      (spec := unifSpec + CryptoVerification.E2E.bhTargetGameSpec S ℓ (BitVec 512))
-      P_tgt (Sum.inl m) 0).2 (by
-        simp [P_tgt, Computational.Proofs.LibsignalCli.MainHaltedPrefixCore.bhClassifyTarget])
-  by_cases hp :
-      CryptoVerification.E2E.bhClassifyGameOnly pKi pCtl pInst t = true
-  · rw [ite_eq_left_iff.mpr (fun h => False.elim (h hp))]
-    rw [← cliAdapterHop1KeygenHandle_queries_eq_one b qStart decT encT]
-    exact Comp.queryBound_eval P_tgt (fun _ => 1) (fun _ => 0) (fun _ _ _ => le_rfl) hU0
-      (cliAdapterHop1KeygenHandle S ℓ b qStart decT encT)
-      (.cons s (.cons ((e2eBhAdapterCodec S ℓ).qenc t) .nil))
-  · rw [ite_eq_right_iff.mpr (fun h => False.elim (hp h))]
-    have hpFalse :
-        CryptoVerification.E2E.bhClassifyGameOnly pKi pCtl pInst t = false :=
-      Bool.eq_false_iff.mpr hp
-    rcases t with (kq | cq) | ⟨i, (((⟨p, m, r⟩ | ⟨p, m0, m1, r⟩) | ⟨p, c⟩) | ⟨p, c⟩) | p⟩
-    · simp only [CryptoVerification.E2E.bhClassifyGameOnly] at hpFalse
-      unfold cliAdapterHop1KeygenHandle
-      refine qb0_caseSum_inl P_tgt rfl ?_
-      unfold cliAdapterKiOrCtlArmHop1Keygen cliQuery
-      refine qb0_caseSum_inl P_tgt rfl ?_
-      refine qb0_ite P_tgt
-        (qb0_bind P_tgt (qb0_query P_tgt ?_) (fun _ => qb0_ret P_tgt))
-        (qb0_ite P_tgt (qb0_ret P_tgt) ?_)
-      · simp [P_tgt, e2eBhAdapterIface,
-          Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eAdapterIface,
-          e2eBhAdapterCodec,
-          Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eAdapterCodec,
-          Computational.Proofs.LibsignalCli.MainHaltedPrefixCore.bhClassifyTarget,
-          Computational.Proofs.LibsignalCli.MainHaltedPrefixCore.bhClassifyTargetOnly,
-          Expr.eval, Expr.v0, Computational.Proofs.E2E.Dsl.TablesHonest.keyIndQdec_keyIndQenc,
-          hpFalse]
-      · cases hkq : kq with
-        | initPrin u =>
-          refine qb0_caseSum_inl P_tgt rfl ?_
-          refine qb0_bind P_tgt (qb0_query P_tgt ?_) (fun _ =>
-            qb0_caseSum P_tgt (fun _ => qb0_ret P_tgt) (fun _ =>
-              qb0_caseSum P_tgt
-                (fun _ => qb0_bind P_tgt (qb0_sample P_tgt _ _ _ hU0) (fun _ => qb0_ret P_tgt))
-                (fun _ => qb0_ret P_tgt)))
-          subst hkq
-          simp [P_tgt, e2eBhAdapterIface,
-            Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eAdapterIface,
-            Computational.Proofs.LibsignalCli.MainHaltedPrefixCore.bhClassifyTarget,
-            Computational.Proofs.LibsignalCli.MainHaltedPrefixCore.bhClassifyTargetOnly,
-            Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.keyIndQdec,
-            Expr.eval, Expr.v0, hpFalse]
-        | _ =>
-          refine qb0_caseSum_inr P_tgt (by subst hkq; rfl) ?_
-          refine qb0_bind P_tgt (qb0_query P_tgt ?_) (fun _ => qb0_ret P_tgt)
-          dsimp only [P_tgt, e2eBhAdapterIface,
-            Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eAdapterIface,
-            Computational.Proofs.LibsignalCli.MainHaltedPrefixCore.bhClassifyTarget,
-            Computational.Proofs.LibsignalCli.MainHaltedPrefixCore.bhClassifyTargetOnly]
-          rw [eval_translateKeyIndQDownExpr (.inr .v0) _ kq (by subst hkq; rfl), hpKi kq, hpFalse]
-          exact Bool.false_ne_true
-    · cases cq with | startDR sid =>
-      simp only [CryptoVerification.E2E.bhClassifyGameOnly] at hpFalse
-      unfold cliAdapterHop1KeygenHandle
-      refine qb0_caseSum_inl P_tgt rfl ?_
-      unfold cliAdapterKiOrCtlArmHop1Keygen cliQuery
-      refine qb0_caseSum_inr P_tgt rfl ?_
-      refine qb0_bind P_tgt (qb0_query P_tgt ?_) (fun _ =>
-        qb0_caseOpt P_tgt (qb0_ret P_tgt) (fun _ =>
-          qb0_caseOpt P_tgt (qb0_ret P_tgt) (fun _ => qb0_ret P_tgt)))
-      simp [P_tgt, e2eBhAdapterIface,
-        Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eAdapterIface,
-        e2eBhAdapterCodec,
-        Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eAdapterCodec,
-        bhCtlUnStart,
-        Computational.Proofs.LibsignalCli.MainHaltedPrefixCore.bhClassifyTarget,
-        Computational.Proofs.LibsignalCli.MainHaltedPrefixCore.bhClassifyTargetOnly,
-        Expr.eval, Expr.v0, Computational.Proofs.E2E.Dsl.TablesHonest.sidOfV_sidV, hpFalse]
-    · simp only [CryptoVerification.E2E.bhClassifyGameOnly] at hpFalse
-      unfold cliAdapterHop1KeygenHandle
-      refine qb0_caseSum_inr P_tgt rfl (qb0_ite P_tgt ?_ (qb0_ret P_tgt))
-      unfold cliAdapterSmDispatchKeygen
-      refine qb0_caseSum_inl P_tgt rfl ?_
-      unfold cliAdapterTrArmKeygen cliQuery
-      refine qb0_caseOpt P_tgt (qb0_ret P_tgt) (fun _ =>
-        qb0_bind P_tgt (qb0_query P_tgt ?_) (fun _ =>
-          qb0_caseOpt P_tgt (qb0_ret P_tgt) (fun _ => qb0_ret P_tgt)))
-      simp only [P_tgt,
-        Computational.Proofs.LibsignalCli.MainHaltedPrefixCore.bhClassifyTarget,
-        Computational.Proofs.LibsignalCli.MainHaltedPrefixCore.bhClassifyTargetOnly,
-        Expr.eval, Expr.v1, Expr.v2, _root_.ReductionDsl.Env.get, hpFalse,
-        Bool.false_eq_true, not_false_eq_true]
-    · simp only [CryptoVerification.E2E.bhClassifyGameOnly] at hpFalse
-      unfold cliAdapterHop1KeygenHandle
-      refine qb0_caseSum_inr P_tgt rfl (qb0_ite P_tgt ?_ (qb0_ret P_tgt))
-      unfold cliAdapterSmDispatchKeygen
-      refine qb0_caseSum_inr P_tgt rfl (qb0_caseSum_inl P_tgt rfl ?_)
-      unfold cliAdapterChArmKeygen cliQuery
-      refine qb0_caseOpt P_tgt (qb0_ret P_tgt) (fun _ =>
-        qb0_bind P_tgt (qb0_query P_tgt ?_) (fun _ =>
-          qb0_caseOpt P_tgt (qb0_ret P_tgt) (fun _ => qb0_ret P_tgt)))
-      simp only [P_tgt,
-        Computational.Proofs.LibsignalCli.MainHaltedPrefixCore.bhClassifyTarget,
-        Computational.Proofs.LibsignalCli.MainHaltedPrefixCore.bhClassifyTargetOnly,
-        Expr.eval, Expr.v1, Expr.v3, _root_.ReductionDsl.Env.get, hpFalse,
-        Bool.false_eq_true, not_false_eq_true]
-    · simp only [CryptoVerification.E2E.bhClassifyGameOnly] at hpFalse
-      unfold cliAdapterHop1KeygenHandle
-      refine qb0_caseSum_inr P_tgt rfl (qb0_ite P_tgt ?_ (qb0_ret P_tgt))
-      unfold cliAdapterSmDispatchKeygen
-      refine qb0_caseSum_inr P_tgt rfl (qb0_caseSum_inr P_tgt rfl (qb0_caseSum_inl P_tgt rfl ?_))
-      unfold cliAdapterDlArmKeygen cliQuery
-      cases p <;>
-      · repeat' first
-          | with_reducible exact qb0_ret P_tgt
-          | with_reducible apply qb0_ite P_tgt
-          | (with_reducible apply qb0_caseOpt P_tgt) <;> try intro _
-          | with_reducible apply qb0_bind_ret P_tgt
-          | refine qb0_bind P_tgt
-              (qb0_query P_tgt (by
-                simp only [P_tgt,
-                  Computational.Proofs.LibsignalCli.MainHaltedPrefixCore.bhClassifyTarget,
-                  Computational.Proofs.LibsignalCli.MainHaltedPrefixCore.bhClassifyTargetOnly,
-                  Expr.eval, Expr.v0, Expr.v1, Expr.v3, Expr.v4, Expr.v5, Expr.v6,
-                  _root_.ReductionDsl.Env.get, hpFalse, Bool.false_eq_true, not_false_eq_true]))
-              (fun _ => ?_)
-    · simp only [CryptoVerification.E2E.bhClassifyGameOnly] at hpFalse
-      exact isQueryBoundP_cliAdapterHop1KeygenHandle_eval_ij_cr b qStart decT encT pKi pCtl pInst
-        s i (.inl (p, c)) hpFalse
-    · simp only [CryptoVerification.E2E.bhClassifyGameOnly] at hpFalse
-      exact isQueryBoundP_cliAdapterHop1KeygenHandle_eval_ij_cr b qStart decT encT pKi pCtl pInst
-        s i (.inr p) hpFalse
-
-private theorem isQueryBoundP_cliAdapterHop1KeygenProg_eval {S : Setup} {ℓ : ℕ} (b : QueryBudget)
+private theorem isQueryBoundP_cliAdapterHop1KeygenHandle_dl {S : Setup} {ℓ : ℕ} (b : QueryBudget)
     (qStart : ℕ) {Pt : Type} (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
-    (pKi : _root_.SignalPqxdh.KeyIndQuery S → Bool)
-    (hpKi : ∀ kq, pKi (translateKeyIndQDownPure kq) = pKi kq)
-    (pCtl : BHDRCtlQuery S → Bool) (pInst : ℕ → Bool)
+    (P_tgt : (unifSpec + CryptoVerification.E2E.bhTargetGameSpec S ℓ (BitVec 512)).Domain → Prop) [DecidablePred P_tgt]
+    (s : (cliAdapterKeygenStateTy S ℓ).denote) (i : ℕ) (p : _root_.CryptoGames.Party) (c : CryptoVerification.E2E.Bytes)
+    (hdl' : ∀ p' c', ¬ P_tgt (.inr (.inr ⟨i, .inl (.inl (.inr (p', c')))⟩)))
+    (hij' : ∀ p' c', ¬ P_tgt (.inr (.inr ⟨i, .inl (.inr (p', c'))⟩))) :
+    ((cliAdapterHop1KeygenHandle S ℓ b qStart decT encT).eval (.cons s (.cons ((e2eBhAdapterCodec S ℓ).qenc (.inr ⟨i,
+      .inl (.inl (.inr (p, c)))⟩)) .nil))).IsQueryBoundP P_tgt 0 := by
+  unfold cliAdapterHop1KeygenHandle
+  refine qb0_caseSum_inr P_tgt rfl (qb0_ite P_tgt ?_ (qb0_ret P_tgt))
+  unfold cliAdapterSmDispatchKeygen
+  refine qb0_caseSum_inr P_tgt rfl (qb0_caseSum_inr P_tgt rfl (qb0_caseSum_inl P_tgt rfl ?_))
+  unfold cliAdapterDlArmKeygen cliQuery
+  cases p <;>
+  · repeat' first
+      | with_reducible exact qb0_ret P_tgt
+      | with_reducible apply qb0_ite P_tgt
+      | (with_reducible apply qb0_caseOpt P_tgt) <;> try intro _
+      | with_reducible apply qb0_bind_ret P_tgt
+      | refine qb0_bind P_tgt (qb0_query P_tgt
+          (by dsimp only [e2eBhAdapterIface, Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eAdapterIface, Expr.eval, Expr.v0, Expr.v1, Expr.v3, Expr.v4, Expr.v5, Expr.v6, _root_.ReductionDsl.Env.get]; first | exact hdl' _ _ | exact hij' _ _)) fun _ =>
+        ?_
+
+private theorem isQueryBoundP_cliAdapterHop1KeygenHandle_ij {S : Setup} {ℓ : ℕ} (b : QueryBudget)
+    (qStart : ℕ) {Pt : Type} (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
+    (P_tgt : (unifSpec + CryptoVerification.E2E.bhTargetGameSpec S ℓ (BitVec 512)).Domain → Prop) [DecidablePred P_tgt]
+    (s : (cliAdapterKeygenStateTy S ℓ).denote) (i : ℕ) (p : _root_.CryptoGames.Party) (c : CryptoVerification.E2E.Bytes)
+    (hij' : ∀ p' c', ¬ P_tgt (.inr (.inr ⟨i, .inl (.inr (p', c'))⟩))) :
+    ((cliAdapterHop1KeygenHandle S ℓ b qStart decT encT).eval (.cons s (.cons ((e2eBhAdapterCodec S ℓ).qenc (.inr ⟨i,
+      .inl (.inr (p, c))⟩)) .nil))).IsQueryBoundP P_tgt 0 := by
+  unfold cliAdapterHop1KeygenHandle
+  refine qb0_caseSum_inr P_tgt rfl (qb0_ite P_tgt ?_ (qb0_ret P_tgt))
+  unfold cliAdapterSmDispatchKeygen
+  refine qb0_caseSum_inr P_tgt rfl (qb0_caseSum_inr P_tgt rfl (qb0_caseSum_inr P_tgt rfl (qb0_caseSum_inl P_tgt
+    rfl ?_)))
+  unfold cliAdapterIjArmKeygen cliQuery
+  cases p <;>
+  · repeat' first
+      | with_reducible exact qb0_ret P_tgt
+      | with_reducible apply qb0_ite P_tgt
+      | (with_reducible apply qb0_caseOpt P_tgt) <;> try intro _
+      | with_reducible apply qb0_bind_ret P_tgt
+      | refine qb0_bind P_tgt (qb0_query P_tgt
+          (by dsimp only [e2eBhAdapterIface, Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eAdapterIface, Expr.eval, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v6, _root_.ReductionDsl.Env.get]; exact hij' _ _)) fun _ =>
+        ?_
+
+private theorem isQueryBoundP_cliAdapterHop1KeygenProg_eval_gen {S : Setup} {ℓ : ℕ} (b : QueryBudget)
+    (qStart : ℕ) {Pt : Type} (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
+    (p_src_only : (CryptoVerification.E2E.bhGameSpec S ℓ (BitVec 512)).Domain → Bool)
+    (P_tgt : (unifSpec + CryptoVerification.E2E.bhTargetGameSpec S ℓ (BitVec 512)).Domain → Prop) [DecidablePred P_tgt]
+    (hU : ∀ u, ¬ P_tgt (.inl u))
+    (hKi : ∀ kq, p_src_only (.inl (.inl kq)) = false → ¬ P_tgt (.inr (.inl (.inl kq))) ∧
+      ¬ P_tgt (.inr (.inl (.inl (translateKeyIndQDownPure kq)))))
+    (hCtl : ∀ sid, p_src_only (.inl (.inr (.startDR sid))) = false → ¬ P_tgt (.inr (.inl (.inr (.startDR sid)))))
+    (hTr : ∀ i p m r, p_src_only (.inr ⟨i, .inl (.inl (.inl (.inl (p, m, r))))⟩) = false → ¬ P_tgt (.inr (.inr ⟨i,
+      .inl (.inl (.inl (.inl (p, m, r))))⟩)))
+    (hCh : ∀ i p m0 m1 r, p_src_only (.inr ⟨i, .inl (.inl (.inl (.inr (p, m0, m1,
+      r))))⟩) = false → ¬ P_tgt (.inr (.inr ⟨i, .inl (.inl (.inl (.inr (p, m0, m1, r))))⟩)))
+    (hDl : ∀ i p c, p_src_only (.inr ⟨i, .inl (.inl (.inr (p, c)))⟩) = false → (∀ p' c', ¬ P_tgt (.inr (.inr ⟨i,
+      .inl (.inl (.inr (p', c')))⟩))) ∧ (∀ p' c', ¬ P_tgt (.inr (.inr ⟨i, .inl (.inr (p', c'))⟩))))
+    (hIj : ∀ i p c, p_src_only (.inr ⟨i, .inl (.inr (p, c))⟩) = false → ∀ p' c', ¬ P_tgt (.inr (.inr ⟨i,
+      .inl (.inr (p', c'))⟩)))
+    (hCr : ∀ i p, p_src_only (.inr ⟨i, .inr p⟩) = false → ¬ P_tgt (.inr (.inr ⟨i, .inr p⟩)))
     {A : CliGameAdversary S ℓ (BitVec 512)} {m : ℕ}
-    (hA : A.run.IsQueryBoundP
-      (fun q =>
-        CryptoVerification.E2E.bhClassifyComposed pKi pCtl pInst q = true)
-      m) :
-    ((cliAdapterHop1KeygenProg S ℓ b qStart decT encT).eval
-      (fun _ => cliGameAdversaryReassoc A) ()).IsQueryBoundP
-      (fun q =>
-        Computational.Proofs.LibsignalCli.MainHaltedPrefixCore.bhClassifyTarget pKi pCtl pInst q = true)
-      m := by
-  let P_src : (unifSpec + CryptoVerification.E2E.bhGameSpec S ℓ (BitVec 512)).Domain → Prop :=
-    fun q =>
-      CryptoVerification.E2E.bhClassifyGame pKi pCtl pInst q = true
-  let P_tgt : (unifSpec + CryptoVerification.E2E.bhTargetGameSpec S ℓ (BitVec 512)).Domain → Prop :=
-    fun q =>
-      Computational.Proofs.LibsignalCli.MainHaltedPrefixCore.bhClassifyTarget pKi pCtl pInst q = true
-  have hReassoc : (cliGameAdversaryReassoc A).IsQueryBoundP P_src m :=
-    CryptoVerification.E2E.isQueryBoundP_bhAdvRun pKi pCtl pInst A m hA
+    (hReassoc : (cliGameAdversaryReassoc A).IsQueryBoundP (fun q =>
+      (match q with | .inl _ => false | .inr t => p_src_only t) = true) m) :
+    ((cliAdapterHop1KeygenProg S ℓ b qStart decT encT).eval (fun _ =>
+      cliGameAdversaryReassoc A) ()).IsQueryBoundP P_tgt m := by
+  have hU0 : ∀ u, ((e2eBhAdapterIface S ℓ).fwdU u).IsQueryBoundP P_tgt 0 := fun u =>
+    (isQueryBoundP_query_iff (spec := unifSpec +
+      CryptoVerification.E2E.bhTargetGameSpec S ℓ (BitVec 512)) P_tgt (.inl u) 0).2 (fun h => False.elim (hU u h))
+  have hHandle : ∀ s t,
+    ((cliAdapterHop1KeygenHandle S ℓ b qStart decT encT).eval (.cons s (.cons
+    ((e2eBhAdapterCodec S ℓ).qenc t) .nil))).IsQueryBoundP P_tgt (if p_src_only t = true then 1 else 0) := by
+    intro s t
+    cases hp : p_src_only t
+    · simp only [Bool.false_eq_true, ↓reduceIte]
+      rcases t with (kq | cq) | ⟨i, (((⟨p, msg, r⟩ | ⟨p, m0, m1, r⟩) | ⟨p, c⟩) | ⟨p, c⟩) | p⟩
+      · unfold cliAdapterHop1KeygenHandle
+        refine qb0_caseSum_inl P_tgt rfl ?_
+        unfold cliAdapterKiOrCtlArmHop1Keygen cliQuery
+        refine qb0_caseSum_inl P_tgt rfl ?_
+        refine qb0_ite P_tgt (qb0_bind P_tgt (qb0_query P_tgt ?_) fun _ =>
+          qb0_ret P_tgt) (qb0_ite P_tgt (qb0_ret P_tgt) ?_)
+        · simpa [e2eBhAdapterIface,
+            Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eAdapterIface,
+            e2eBhAdapterCodec, Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eAdapterCodec,
+            Expr.eval, Expr.v0, Computational.Proofs.E2E.Dsl.TablesHonest.keyIndQdec_keyIndQenc] using (hKi kq hp).1
+        · cases hkq : kq with
+          | initPrin u =>
+            refine qb0_caseSum_inl P_tgt rfl (qb0_bind P_tgt (qb0_query P_tgt ?_) fun _ => qb0_caseSum P_tgt (fun _ =>
+              qb0_ret P_tgt) fun _ =>
+              qb0_caseSum P_tgt (fun _ => qb0_bind P_tgt (qb0_sample P_tgt _ _ _ hU0) fun _ => qb0_ret P_tgt) fun _ =>
+              qb0_ret P_tgt)
+            subst hkq
+            simpa [e2eBhAdapterIface,
+              Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eAdapterIface,
+              Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.keyIndQdec, Expr.eval,
+              Expr.v0] using (hKi (.initPrin u) hp).1
+          | _ =>
+            refine qb0_caseSum_inr P_tgt (by subst hkq; rfl) (qb0_bind P_tgt (qb0_query P_tgt ?_) fun _ =>
+              qb0_ret P_tgt)
+            dsimp only [e2eBhAdapterIface,
+              Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eAdapterIface]
+            rw [eval_translateKeyIndQDownExpr (.inr .v0) _ kq (by subst hkq; rfl)]
+            exact (hKi kq hp).2
+      · cases cq with | startDR sid =>
+        unfold cliAdapterHop1KeygenHandle
+        refine qb0_caseSum_inl P_tgt rfl ?_
+        unfold cliAdapterKiOrCtlArmHop1Keygen cliQuery
+        refine qb0_caseSum_inr P_tgt rfl ?_
+        refine qb0_bind P_tgt (qb0_query P_tgt ?_) fun _ => qb0_caseOpt P_tgt (qb0_ret P_tgt) fun _ =>
+          qb0_caseOpt P_tgt (qb0_ret P_tgt) fun _ => qb0_ret P_tgt
+        simpa [e2eBhAdapterIface,
+          Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eAdapterIface, e2eBhAdapterCodec,
+          Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eAdapterCodec, bhCtlUnStart,
+          Expr.eval, Expr.v0, Computational.Proofs.E2E.Dsl.TablesHonest.sidOfV_sidV] using hCtl sid hp
+      · unfold cliAdapterHop1KeygenHandle
+        refine qb0_caseSum_inr P_tgt rfl (qb0_ite P_tgt ?_ (qb0_ret P_tgt))
+        unfold cliAdapterSmDispatchKeygen
+        refine qb0_caseSum_inl P_tgt rfl ?_
+        unfold cliAdapterTrArmKeygen cliQuery
+        refine qb0_caseOpt P_tgt (qb0_ret P_tgt) fun _ => qb0_bind P_tgt (qb0_query P_tgt ?_) fun _ =>
+          qb0_caseOpt P_tgt (qb0_ret P_tgt) fun _ => qb0_ret P_tgt
+        have h' := hTr i p msg r hp
+        cases p <;> cases r <;> simpa [e2eBhAdapterIface,
+          Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eAdapterIface, e2eBhAdapterCodec,
+          Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eAdapterCodec,
+          Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.smQenc, Expr.eval, Expr.v1,
+          Expr.v2, _root_.ReductionDsl.Env.get] using h'
+      · unfold cliAdapterHop1KeygenHandle
+        refine qb0_caseSum_inr P_tgt rfl (qb0_ite P_tgt ?_ (qb0_ret P_tgt))
+        unfold cliAdapterSmDispatchKeygen
+        refine qb0_caseSum_inr P_tgt rfl (qb0_caseSum_inl P_tgt rfl ?_)
+        unfold cliAdapterChArmKeygen cliQuery
+        refine qb0_caseOpt P_tgt (qb0_ret P_tgt) fun _ => qb0_bind P_tgt (qb0_query P_tgt ?_) fun _ =>
+          qb0_caseOpt P_tgt (qb0_ret P_tgt) fun _ => qb0_ret P_tgt
+        have h' := hCh i p m0 m1 r hp
+        cases p <;> cases r <;> simpa [e2eBhAdapterIface,
+          Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eAdapterIface, e2eBhAdapterCodec,
+          Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eAdapterCodec,
+          Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.smQenc, Expr.eval, Expr.v1,
+          Expr.v3, _root_.ReductionDsl.Env.get] using h'
+      · exact isQueryBoundP_cliAdapterHop1KeygenHandle_dl b qStart decT encT P_tgt s i p c (hDl i p c hp).1
+          (hDl i p c hp).2
+      · exact isQueryBoundP_cliAdapterHop1KeygenHandle_ij b qStart decT encT P_tgt s i p c (hIj i p c hp)
+      · unfold cliAdapterHop1KeygenHandle
+        refine qb0_caseSum_inr P_tgt rfl (qb0_ite P_tgt ?_ (qb0_ret P_tgt))
+        unfold cliAdapterSmDispatchKeygen
+        refine qb0_caseSum_inr P_tgt rfl (qb0_caseSum_inr P_tgt rfl (qb0_caseSum_inr P_tgt rfl (qb0_caseSum_inr
+          P_tgt rfl ?_)))
+        unfold adapterCrArm
+        refine qb0_caseOpt P_tgt (qb0_ret P_tgt) fun _ => qb0_bind P_tgt (qb0_query P_tgt ?_) fun _ =>
+          qb0_caseOpt P_tgt (qb0_ret P_tgt) fun _ => qb0_ret P_tgt
+        have h' := hCr i p hp
+        cases p <;> simpa [e2eBhAdapterIface,
+          Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eAdapterIface, e2eBhAdapterCodec,
+          Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eAdapterCodec,
+          Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.smQenc, Expr.eval, Expr.v0,
+          Expr.v1, Expr.v5, _root_.ReductionDsl.Env.get] using h'
+    · simp only [↓reduceIte]
+      rw [← cliAdapterHop1KeygenHandle_queries_eq_one b qStart decT encT]
+      exact Comp.queryBound_eval P_tgt (fun _ => 1) (fun _ => 0) (fun _ _ _ =>
+        le_rfl) hU0 (cliAdapterHop1KeygenHandle S ℓ b qStart decT encT) _
+  have hSim : ∀ {α : Type} (oa : OracleComp (unifSpec +
+    CryptoVerification.E2E.bhGameSpec S ℓ (BitVec 512)) α) (n : ℕ) s,
+      oa.IsQueryBoundP (fun q => (match q with | .inl _ => false | .inr t => p_src_only t) = true) n →
+      ((simulateQ (_root_.ReductionDsl.CostedReduction.impl
+        (cliAdapterHop1KeygenProg S ℓ b qStart decT encT)) oa).run s).IsQueryBoundP P_tgt n := by
+    intro α oa
+    induction oa using OracleComp.inductionOn with
+    | pure _ =>
+      intro _ _ _
+      simp [simulateQ_pure]
+    | query_bind q cont ih =>
+      intro n s hoa
+      rw [isQueryBoundP_query_bind_iff] at hoa
+      rw [simulateQ_query_bind, StateT.run_bind]
+      rcases q with u | t
+      · have hStepU :
+          ((_root_.ReductionDsl.CostedReduction.impl (cliAdapterHop1KeygenProg S ℓ b qStart decT encT)
+          (.inl u)).run s).IsQueryBoundP P_tgt 0 :=
+          isQueryBoundP_bind (n := 0) (m := 0) (hU0 u) fun a _ => isQueryBoundP_pure P_tgt (a, s) 0
+        exact (isQueryBoundP_bind hStepU fun z _ => ih z.1 n z.2 (by simpa using hoa.2 z.1)).mono (by omega)
+      · have hStep :
+          ((_root_.ReductionDsl.CostedReduction.impl (cliAdapterHop1KeygenProg S ℓ b qStart decT encT)
+          (.inr t)).run s).IsQueryBoundP P_tgt (if p_src_only t = true then 1 else 0) := by
+          rw [← Nat.add_zero (if p_src_only t = true then 1 else 0)]
+          exact isQueryBoundP_bind (hHandle s t) fun _ _ => isQueryBoundP_pure P_tgt _ 0
+        cases hp : p_src_only t
+        · exact (isQueryBoundP_bind hStep fun z _ => ih z.1 n z.2 (by simpa [hp] using hoa.2 z.1)).mono (by simp [hp])
+        · have hpos : 0 < n := hoa.1.resolve_left (by simp [hp])
+          exact (isQueryBoundP_bind hStep fun z _ =>
+            ih z.1 (n - 1) z.2 (by simpa [hp] using hoa.2 z.1)).mono (by simp [hp]; omega)
   unfold _root_.ReductionDsl.CostedReduction.eval
   dsimp only [cliAdapterHop1KeygenProg, Comp.eval]
   rw [pure_bind]
-  refine isQueryBoundP_bind (m := 0)
-    (simulateQ_run_stateT_of_step_le_keygen ?_ hReassoc _)
-    (fun _ _ => isQueryBoundP_pure P_tgt _ 0)
-  intro q s
-  cases q with
-  | inl u =>
-    have hnc : ¬ P_src (.inl u) := by
-      simp [P_src, CryptoVerification.E2E.bhClassifyGame]
-    rw [ite_eq_right_iff.mpr (fun h => False.elim (hnc h))]
-    exact isQueryBoundP_bind (n := 0) (m := 0)
-      ((isQueryBoundP_query_iff
-        (spec := unifSpec + CryptoVerification.E2E.bhTargetGameSpec S ℓ (BitVec 512))
-        P_tgt (Sum.inl u) 0).2 (by
-          simp [P_tgt, Computational.Proofs.LibsignalCli.MainHaltedPrefixCore.bhClassifyTarget]))
-      (fun a _ => isQueryBoundP_pure P_tgt (a, s) 0)
-  | inr t =>
-    rw [← Nat.add_zero (if P_src (.inr t) then 1 else 0)]
-    exact isQueryBoundP_bind
-      (isQueryBoundP_cliAdapterHop1KeygenHandle_eval b qStart decT encT pKi hpKi pCtl pInst s t)
-      (fun p _ => isQueryBoundP_pure P_tgt _ 0)
+  exact isQueryBoundP_bind (m := 0) (hSim _ m _ hReassoc) fun _ _ => isQueryBoundP_pure P_tgt _ 0
 
 private theorem isQueryBoundP_congr_src_keygen {ι α : Type} {spec : OracleSpec ι}
-    {p q : ι → Prop} [DecidablePred p] [DecidablePred q]
-    (hpq : ∀ x, q x ↔ p x) {oa : OracleComp spec α} {n : ℕ}
-    (h : oa.IsQueryBoundP p n) : oa.IsQueryBoundP q n := by
+    {p q : ι → Prop} [DecidablePred p] [DecidablePred q] (hpq : ∀ x, q x ↔ p x)
+    {oa : OracleComp spec α} {n : ℕ} (h : oa.IsQueryBoundP p n) : oa.IsQueryBoundP q n := by
   induction oa using OracleComp.inductionOn generalizing n with
   | pure _ => simp
   | query_bind t cont ih =>
     rw [isQueryBoundP_query_bind_iff] at h ⊢
     refine ⟨h.1.imp (mt (hpq t).mp) id, fun u => ?_⟩
-    by_cases ht : p t
-    · have hqt : q t := (hpq t).mpr ht
+    by_cases ht : p t <;> [have hqt := (hpq t).mpr ht; have hqt := mt (hpq t).mp ht] <;>
       simpa [ht, hqt] using ih u (by simpa [ht] using h.2 u)
-    · have hqt : ¬ q t := mt (hpq t).mp ht
-      simpa [ht, hqt] using ih u (by simpa [ht] using h.2 u)
+
+private theorem isQueryBoundP_cliAdapterHop1KeygenProg_classify {S : Setup} {ℓ : ℕ} (b : QueryBudget)
+    (qStart : ℕ) {Pt : Type} (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
+    (pKi : _root_.SignalPqxdh.KeyIndQuery S → Bool) (hpKi : ∀ kq, pKi (translateKeyIndQDownPure kq) = pKi kq)
+    (pCtl : BHDRCtlQuery S → Bool) (pInst : ℕ → Bool) {A : CliGameAdversary S ℓ (BitVec 512)} {m : ℕ}
+    (hA : A.run.IsQueryBoundP (fun q => CryptoVerification.E2E.bhClassifyComposed pKi pCtl pInst q = true) m) :
+    ((cliAdapterHop1KeygenProg S ℓ b qStart decT encT).eval (fun _ => cliGameAdversaryReassoc A) ()).IsQueryBoundP
+      (fun q => Computational.Proofs.LibsignalCli.MainHaltedPrefixCore.bhClassifyTarget pKi pCtl pInst q = true) m :=
+  isQueryBoundP_cliAdapterHop1KeygenProg_eval_gen b qStart decT encT
+    (CryptoVerification.E2E.bhClassifyGameOnly pKi pCtl pInst)
+    (fun q => Computational.Proofs.LibsignalCli.MainHaltedPrefixCore.bhClassifyTarget pKi pCtl pInst q = true)
+    (fun _ => by simp [Computational.Proofs.LibsignalCli.MainHaltedPrefixCore.bhClassifyTarget])
+    (fun kq h => by simp [CryptoVerification.E2E.bhClassifyGameOnly, Computational.Proofs.LibsignalCli.MainHaltedPrefixCore.bhClassifyTarget, Computational.Proofs.LibsignalCli.MainHaltedPrefixCore.bhClassifyTargetOnly, hpKi] at h ⊢; exact h)
+    (fun _ h => by simpa [CryptoVerification.E2E.bhClassifyGameOnly, Computational.Proofs.LibsignalCli.MainHaltedPrefixCore.bhClassifyTarget, Computational.Proofs.LibsignalCli.MainHaltedPrefixCore.bhClassifyTargetOnly] using h)
+    (fun _ _ _ _ h => by simpa [CryptoVerification.E2E.bhClassifyGameOnly, Computational.Proofs.LibsignalCli.MainHaltedPrefixCore.bhClassifyTarget, Computational.Proofs.LibsignalCli.MainHaltedPrefixCore.bhClassifyTargetOnly] using h)
+    (fun _ _ _ _ _ h => by simpa [CryptoVerification.E2E.bhClassifyGameOnly, Computational.Proofs.LibsignalCli.MainHaltedPrefixCore.bhClassifyTarget, Computational.Proofs.LibsignalCli.MainHaltedPrefixCore.bhClassifyTargetOnly] using h)
+    (fun _ _ _ h => by simp [CryptoVerification.E2E.bhClassifyGameOnly, Computational.Proofs.LibsignalCli.MainHaltedPrefixCore.bhClassifyTarget, Computational.Proofs.LibsignalCli.MainHaltedPrefixCore.bhClassifyTargetOnly] at h ⊢; exact fun _ => h)
+    (fun _ _ _ h _ _ => by simpa [CryptoVerification.E2E.bhClassifyGameOnly, Computational.Proofs.LibsignalCli.MainHaltedPrefixCore.bhClassifyTarget, Computational.Proofs.LibsignalCli.MainHaltedPrefixCore.bhClassifyTargetOnly] using h)
+    (fun _ _ h => by simpa [CryptoVerification.E2E.bhClassifyGameOnly, Computational.Proofs.LibsignalCli.MainHaltedPrefixCore.bhClassifyTarget, Computational.Proofs.LibsignalCli.MainHaltedPrefixCore.bhClassifyTargetOnly] using h)
+    (isQueryBoundP_congr_src_keygen (q := fun q =>
+      (match q with | .inl _ => false | .inr t => CryptoVerification.E2E.bhClassifyGameOnly pKi pCtl pInst t) =
+      true) (fun q => by cases q <;> simp [CryptoVerification.E2E.bhClassifyGame])
+      (CryptoVerification.E2E.isQueryBoundP_bhAdvRun pKi pCtl pInst A m hA))
 
 end QueryBoundsKeygen
 
@@ -1705,294 +1503,33 @@ theorem cliDslBA_hop1Keygen_perInstanceQueryBounds (S : Setup) (ℓ : ℕ)
   unfold cliDslBA_hop1Keygen
   rw [cliAdapterHop1KeygenAtomic_eval_eq]
   obtain ⟨⟨hRo, hInit, hAcc, hTot, hOn, hStartTot, hDr⟩, hStart, hPerInst⟩ := hA
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, fun k hk => ?_⟩
-  · exact isQueryBoundP_cliAdapterHop1KeygenProg_eval b qStart x25519DecT x25519EncT _
-      (fun kq => by cases kq <;> rfl) _ _
+  have hC := @isQueryBoundP_cliAdapterHop1KeygenProg_classify S ℓ b qStart _ x25519DecT x25519EncT
+  refine ⟨hC _ (fun kq => by cases kq <;> rfl) _ _ (isQueryBoundP_congr_src_keygen
+    (by rintro (((_ | kq) | _) | _) <;> [simp [CryptoVerification.E2E.bhClassifyComposed]; (cases kq <;> simp [CryptoVerification.E2E.bhClassifyComposed]); simp [CryptoVerification.E2E.bhClassifyComposed]; simp [CryptoVerification.E2E.bhClassifyComposed]]) hRo),
+    hC _ (fun kq => by cases kq <;> rfl) _ _
       (isQueryBoundP_congr_src_keygen
-        (by rintro (((_ | kq) | _) | _) <;>
-          [simp [CryptoVerification.E2E.bhClassifyComposed];
-           (cases kq <;>
-             simp [CryptoVerification.E2E.bhClassifyComposed]);
-           simp [CryptoVerification.E2E.bhClassifyComposed];
-           simp [CryptoVerification.E2E.bhClassifyComposed]]) hRo)
-  · exact isQueryBoundP_cliAdapterHop1KeygenProg_eval b qStart x25519DecT x25519EncT _
-      (fun kq => by cases kq <;> rfl) _ _
+      (by rintro (((_ | kq) | _) | _) <;> [simp [CryptoVerification.E2E.bhClassifyComposed]; (cases kq <;> simp [CryptoVerification.E2E.bhClassifyComposed]); simp [CryptoVerification.E2E.bhClassifyComposed]; simp [CryptoVerification.E2E.bhClassifyComposed]]) hInit),
+    hC _ (fun kq => by cases kq <;> rfl) _ _
       (isQueryBoundP_congr_src_keygen
-        (by rintro (((_ | kq) | _) | _) <;>
-          [simp [CryptoVerification.E2E.bhClassifyComposed];
-           (cases kq <;>
-             simp [CryptoVerification.E2E.bhClassifyComposed]);
-           simp [CryptoVerification.E2E.bhClassifyComposed];
-           simp [CryptoVerification.E2E.bhClassifyComposed]]) hInit)
-  · exact isQueryBoundP_cliAdapterHop1KeygenProg_eval b qStart x25519DecT x25519EncT _
-      (fun kq => by cases kq <;> rfl) _ _
+      (by rintro (((_ | kq) | _) | _) <;> [simp [CryptoVerification.E2E.bhClassifyComposed]; (cases kq <;> simp [CryptoVerification.E2E.bhClassifyComposed]); simp [CryptoVerification.E2E.bhClassifyComposed]; simp [CryptoVerification.E2E.bhClassifyComposed]]) hAcc),
+    hC _ (fun _ => rfl) _ _
       (isQueryBoundP_congr_src_keygen
-        (by rintro (((_ | kq) | _) | _) <;>
-          [simp [CryptoVerification.E2E.bhClassifyComposed];
-           (cases kq <;>
-             simp [CryptoVerification.E2E.bhClassifyComposed]);
-           simp [CryptoVerification.E2E.bhClassifyComposed];
-           simp [CryptoVerification.E2E.bhClassifyComposed]]) hAcc)
-  · exact isQueryBoundP_cliAdapterHop1KeygenProg_eval b qStart x25519DecT x25519EncT _
-      (fun _ => rfl) _ _
+      (by rintro (((_ | _) | _) | _) <;> simp [CryptoVerification.E2E.bhClassifyComposed]) hTot),
+    hC _ (fun kq => by cases kq <;> rfl) _ _
       (isQueryBoundP_congr_src_keygen
-        (by rintro (((_ | _) | _) | _) <;>
-          simp [CryptoVerification.E2E.bhClassifyComposed]) hTot)
-  · exact isQueryBoundP_cliAdapterHop1KeygenProg_eval b qStart x25519DecT x25519EncT _
-      (fun kq => by cases kq <;> rfl) _ _
+      (by rintro (((_ | kq) | _) | _) <;> [simp [CryptoVerification.E2E.bhClassifyComposed]; (cases kq <;> simp [CryptoVerification.E2E.bhClassifyComposed]); simp [CryptoVerification.E2E.bhClassifyComposed]; simp [CryptoVerification.E2E.bhClassifyComposed]]) hOn),
+    hC _ (fun _ => rfl) _ _
       (isQueryBoundP_congr_src_keygen
-        (by rintro (((_ | kq) | _) | _) <;>
-          [simp [CryptoVerification.E2E.bhClassifyComposed];
-           (cases kq <;>
-             simp [CryptoVerification.E2E.bhClassifyComposed]);
-           simp [CryptoVerification.E2E.bhClassifyComposed];
-           simp [CryptoVerification.E2E.bhClassifyComposed]]) hOn)
-  · exact isQueryBoundP_cliAdapterHop1KeygenProg_eval b qStart x25519DecT x25519EncT _
-      (fun _ => rfl) _ _
+      (by rintro (((_ | _) | _) | _) <;> simp [CryptoVerification.E2E.bhClassifyComposed]) hStartTot),
+    hC _ (fun _ => rfl) _ _
       (isQueryBoundP_congr_src_keygen
-        (by rintro (((_ | _) | _) | _) <;>
-          simp [CryptoVerification.E2E.bhClassifyComposed]) hStartTot)
-  · exact isQueryBoundP_cliAdapterHop1KeygenProg_eval b qStart x25519DecT x25519EncT _
-      (fun _ => rfl) _ _
+      (by rintro (((_ | _) | _) | _) <;> simp [CryptoVerification.E2E.bhClassifyComposed]) hStart),
+    hC _ (fun _ => rfl) _ _
       (isQueryBoundP_congr_src_keygen
-        (by rintro (((_ | _) | _) | _) <;>
-          simp [CryptoVerification.E2E.bhClassifyComposed]) hStart)
-  · exact isQueryBoundP_cliAdapterHop1KeygenProg_eval b qStart x25519DecT x25519EncT _
-      (fun _ => rfl) _ _
-      (isQueryBoundP_congr_src_keygen
-        (by rintro (((_ | _) | _) | _) <;>
-          simp [CryptoVerification.E2E.bhClassifyComposed]) hDr)
-  · exact isQueryBoundP_cliAdapterHop1KeygenProg_eval b qStart x25519DecT x25519EncT _
-      (fun _ => rfl) _ _
-      (by
-        refine isQueryBoundP_congr_src_keygen ?_ (hPerInst k hk)
-        intro q; rcases q with ((_ | _) | _) | ⟨i, _⟩ <;>
-          simp [CryptoVerification.E2E.bhClassifyComposed,
-            CryptoVerification.E2E.bhIsInstQueryWithSpqr])
-
-/-! ### Preservation of `CliHonestSendCoins` through `cliDslBA_hop1Keygen` -/
-
-private def bhGameChoosesCoinsOnlyKeygen {S : Setup} {ℓ : ℕ} :
-    (CryptoVerification.E2E.bhGameSpec S ℓ (BitVec 512)).Domain → Bool
-  | .inr ⟨_, sq⟩ => CryptoVerification.E2E.smSpecChoosesCoins sq
-  | _ => false
-
-private def bhGameChoosesCoinsKeygen {S : Setup} {ℓ : ℕ} :
-    (unifSpec + CryptoVerification.E2E.bhGameSpec S ℓ (BitVec 512)).Domain → Bool
-  | .inr t => bhGameChoosesCoinsOnlyKeygen t
-  | .inl _ => false
-
-private theorem bhGameChoosesCoinsKeygen_cliGameAdversaryReassoc {S : Setup} {ℓ : ℕ}
-    (A : CliGameAdversary S ℓ (BitVec 512)) (hHC : CryptoVerification.E2E.CliHonestSendCoins A) :
-    (cliGameAdversaryReassoc A).IsQueryBoundP (fun q => bhGameChoosesCoinsKeygen q = true) 0 := by
-  have haux : ∀ {α : Type} (oa : OracleComp (CryptoVerification.E2E.cliGameSpec S ℓ (BitVec 512)) α),
-      oa.IsQueryBoundP (fun q => CryptoVerification.E2E.composedChoosesCoins q = true) 0 →
-      (simulateQ (CryptoVerification.E2E.bhAdvToGameImpl S ℓ (BitVec 512)) oa).IsQueryBoundP
-        (fun q => bhGameChoosesCoinsKeygen q = true) 0 := by
-    intro α oa h
-    induction oa using OracleComp.inductionOn with
-    | pure a => simp [simulateQ_pure]
-    | query_bind q mx ih =>
-      rw [isQueryBoundP_query_bind_iff] at h
-      have h0 : ¬ CryptoVerification.E2E.composedChoosesCoins q = true := by simpa using h.1
-      have hcont : ∀ u, (mx u).IsQueryBoundP
-          (fun q => CryptoVerification.E2E.composedChoosesCoins q = true) 0 := fun u => by
-        simpa [h0] using h.2 u
-      rw [simulateQ_query_bind]
-      refine isQueryBoundP_bind (n := 0) (m := 0) ?_ (fun u _ => ih u (hcont u))
-      rcases q with ((n | kq) | cq) | ⟨i, sq⟩
-      · exact (isQueryBoundP_query_iff (spec := unifSpec + CryptoVerification.E2E.bhGameSpec S ℓ (BitVec 512))
-          (fun q => bhGameChoosesCoinsKeygen q = true) (.inl n) 0).2 (by simp [bhGameChoosesCoinsKeygen])
-      · exact (isQueryBoundP_query_iff (spec := unifSpec + CryptoVerification.E2E.bhGameSpec S ℓ (BitVec 512))
-          (fun q => bhGameChoosesCoinsKeygen q = true) (.inr (.inl (.inl kq))) 0).2
-          (by simp [bhGameChoosesCoinsKeygen, bhGameChoosesCoinsOnlyKeygen])
-      · exact (isQueryBoundP_query_iff (spec := unifSpec + CryptoVerification.E2E.bhGameSpec S ℓ (BitVec 512))
-          (fun q => bhGameChoosesCoinsKeygen q = true) (.inr (.inl (.inr cq))) 0).2
-          (by simp [bhGameChoosesCoinsKeygen, bhGameChoosesCoinsOnlyKeygen])
-      · exact (isQueryBoundP_query_iff (spec := unifSpec + CryptoVerification.E2E.bhGameSpec S ℓ (BitVec 512))
-          (fun q => bhGameChoosesCoinsKeygen q = true) (.inr (.inr ⟨i, sq⟩)) 0).2
-          (by
-            rcases sq with (((⟨_, _, r⟩ | ⟨_, _, _, r⟩) | _) | _) | _
-            · simpa [CryptoVerification.E2E.composedChoosesCoins, bhGameChoosesCoinsKeygen,
-                bhGameChoosesCoinsOnlyKeygen, CryptoVerification.E2E.smSpecChoosesCoins] using h0
-            · simpa [CryptoVerification.E2E.composedChoosesCoins, bhGameChoosesCoinsKeygen,
-                bhGameChoosesCoinsOnlyKeygen, CryptoVerification.E2E.smSpecChoosesCoins] using h0
-            · simp [bhGameChoosesCoinsKeygen, bhGameChoosesCoinsOnlyKeygen,
-                CryptoVerification.E2E.smSpecChoosesCoins]
-            · simp [bhGameChoosesCoinsKeygen, bhGameChoosesCoinsOnlyKeygen,
-                CryptoVerification.E2E.smSpecChoosesCoins]
-            · simp [bhGameChoosesCoinsKeygen, bhGameChoosesCoinsOnlyKeygen,
-                CryptoVerification.E2E.smSpecChoosesCoins])
-  exact haux A.run hHC
-
-set_option linter.unusedSimpArgs false in
-private theorem isQueryBoundP_cliAdapterHop1KeygenHandle_eval_honestCoins_ij_cr {S : Setup} {ℓ : ℕ}
-    (b : QueryBudget) (qStart : ℕ) {Pt : Type}
-    (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
-    (s : (cliAdapterKeygenStateTy S ℓ).denote) (i : ℕ)
-    (rest : (_root_.CryptoGames.Party × CryptoVerification.E2E.Bytes) ⊕ _root_.CryptoGames.Party) :
-    ((cliAdapterHop1KeygenHandle S ℓ b qStart decT encT).eval
-      (.cons s (.cons ((e2eBhAdapterCodec S ℓ).qenc
-        (.inr ⟨i, match rest with | .inl pc => .inl (.inr pc) | .inr p => .inr p⟩)) .nil))).IsQueryBoundP
-      (fun q => Computational.Proofs.LibsignalCli.HonestCoinsMultiSessionBound.bhTargetChoosesCoins q = true)
-      0 := by
-  let P_tgt : (unifSpec + CryptoVerification.E2E.bhTargetGameSpec S ℓ (BitVec 512)).Domain → Prop :=
-    fun q => Computational.Proofs.LibsignalCli.HonestCoinsMultiSessionBound.bhTargetChoosesCoins q = true
-  rcases rest with ⟨p, c⟩ | p
-  · unfold cliAdapterHop1KeygenHandle
-    refine qb0_caseSum_inr P_tgt rfl (qb0_ite P_tgt ?_ (qb0_ret P_tgt))
-    unfold cliAdapterSmDispatchKeygen
-    refine qb0_caseSum_inr P_tgt rfl (qb0_caseSum_inr P_tgt rfl
-      (qb0_caseSum_inr P_tgt rfl (qb0_caseSum_inl P_tgt rfl ?_)))
-    unfold cliAdapterIjArmKeygen cliQuery
-    cases p <;>
-    · repeat' first
-        | with_reducible exact qb0_ret P_tgt
-        | with_reducible apply qb0_ite P_tgt
-        | (with_reducible apply qb0_caseOpt P_tgt) <;> try intro _
-        | with_reducible apply qb0_bind_ret P_tgt
-        | refine qb0_bind P_tgt
-            (qb0_query P_tgt (by
-              simp only [P_tgt, e2eBhAdapterIface,
-                Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eAdapterIface,
-                Computational.Proofs.LibsignalCli.HonestCoinsMultiSessionBound.bhTargetChoosesCoins,
-                CryptoVerification.E2E.smSpecChoosesCoins, Expr.eval, Expr.v0, Expr.v1, Expr.v2,
-                Expr.v3, Expr.v4, Expr.v5, Expr.v6, _root_.ReductionDsl.Env.get,
-                Bool.false_eq_true, not_false_eq_true]))
-            (fun _ => ?_)
-  · unfold cliAdapterHop1KeygenHandle
-    refine qb0_caseSum_inr P_tgt rfl (qb0_ite P_tgt ?_ (qb0_ret P_tgt))
-    unfold cliAdapterSmDispatchKeygen
-    refine qb0_caseSum_inr P_tgt rfl (qb0_caseSum_inr P_tgt rfl
-      (qb0_caseSum_inr P_tgt rfl (qb0_caseSum_inr P_tgt rfl ?_)))
-    unfold adapterCrArm
-    refine qb0_caseOpt P_tgt (qb0_ret P_tgt) (fun _ =>
-      qb0_bind P_tgt (qb0_query P_tgt ?_) (fun _ =>
-        qb0_caseOpt P_tgt (qb0_ret P_tgt) (fun _ => qb0_ret P_tgt)))
-    simp only [P_tgt, e2eBhAdapterIface,
-      Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eAdapterIface,
-      e2eBhAdapterCodec,
-      Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eAdapterCodec,
-      Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.smQenc,
-      Computational.Proofs.LibsignalCli.HonestCoinsMultiSessionBound.bhTargetChoosesCoins,
-      CryptoVerification.E2E.smSpecChoosesCoins, Expr.eval, Expr.v0, Expr.v1, Expr.v5,
-      _root_.ReductionDsl.Env.get, Bool.false_eq_true, not_false_eq_true]
-
-set_option linter.unusedSimpArgs false in
-private theorem isQueryBoundP_cliAdapterHop1KeygenHandle_eval_honestCoins {S : Setup} {ℓ : ℕ}
-    (b : QueryBudget) (qStart : ℕ) {Pt : Type}
-    (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
-    (s : (cliAdapterKeygenStateTy S ℓ).denote)
-    (t : (CryptoVerification.E2E.bhGameSpec S ℓ (BitVec 512)).Domain) :
-    ((cliAdapterHop1KeygenHandle S ℓ b qStart decT encT).eval
-      (.cons s (.cons ((e2eBhAdapterCodec S ℓ).qenc t) .nil))).IsQueryBoundP
-      (fun q => Computational.Proofs.LibsignalCli.HonestCoinsMultiSessionBound.bhTargetChoosesCoins q = true)
-      (if bhGameChoosesCoinsOnlyKeygen t then 1 else 0) := by
-  let P_tgt : (unifSpec + CryptoVerification.E2E.bhTargetGameSpec S ℓ (BitVec 512)).Domain → Prop :=
-    fun q => Computational.Proofs.LibsignalCli.HonestCoinsMultiSessionBound.bhTargetChoosesCoins q = true
-  have hU0 : ∀ m, ((e2eBhAdapterIface S ℓ).fwdU m).IsQueryBoundP P_tgt 0 := fun m =>
-    (isQueryBoundP_query_iff (spec := unifSpec + CryptoVerification.E2E.bhTargetGameSpec S ℓ (BitVec 512))
-      P_tgt (Sum.inl m) 0).2 (by
-        simp [P_tgt, Computational.Proofs.LibsignalCli.HonestCoinsMultiSessionBound.bhTargetChoosesCoins])
-  by_cases hp : bhGameChoosesCoinsOnlyKeygen t = true
-  · rw [ite_eq_left_iff.mpr (fun h => False.elim (h hp))]
-    rw [← cliAdapterHop1KeygenHandle_queries_eq_one b qStart decT encT]
-    exact Comp.queryBound_eval P_tgt (fun _ => 1) (fun _ => 0) (fun _ _ _ => le_rfl) hU0
-      (cliAdapterHop1KeygenHandle S ℓ b qStart decT encT)
-      (.cons s (.cons ((e2eBhAdapterCodec S ℓ).qenc t) .nil))
-  · rw [ite_eq_right_iff.mpr (fun h => False.elim (hp h))]
-    have hpFalse : bhGameChoosesCoinsOnlyKeygen t = false := Bool.eq_false_iff.mpr hp
-    rcases t with (kq | cq) | ⟨i, (((⟨p, m, r⟩ | ⟨p, m0, m1, r⟩) | ⟨p, c⟩) | ⟨p, c⟩) | p⟩
-    · unfold cliAdapterHop1KeygenHandle
-      refine qb0_caseSum_inl P_tgt rfl ?_
-      unfold cliAdapterKiOrCtlArmHop1Keygen cliQuery
-      refine qb0_caseSum_inl P_tgt rfl ?_
-      refine qb0_ite P_tgt
-        (qb0_bind P_tgt (qb0_query P_tgt (by exact Bool.false_ne_true)) (fun _ => qb0_ret P_tgt))
-        (qb0_ite P_tgt (qb0_ret P_tgt)
-          (qb0_caseSum P_tgt
-            (fun _ =>
-              qb0_bind P_tgt (qb0_query P_tgt (by exact Bool.false_ne_true)) (fun _ =>
-                qb0_caseSum P_tgt (fun _ => qb0_ret P_tgt) (fun _ =>
-                  qb0_caseSum P_tgt
-                    (fun _ => qb0_bind P_tgt (qb0_sample P_tgt _ _ _ hU0) (fun _ => qb0_ret P_tgt))
-                    (fun _ => qb0_ret P_tgt))))
-            (fun _ =>
-              qb0_bind P_tgt (qb0_query P_tgt (by exact Bool.false_ne_true)) (fun _ => qb0_ret P_tgt))))
-    · cases cq with | startDR sid =>
-      unfold cliAdapterHop1KeygenHandle
-      refine qb0_caseSum_inl P_tgt rfl ?_
-      unfold cliAdapterKiOrCtlArmHop1Keygen cliQuery
-      refine qb0_caseSum_inr P_tgt rfl ?_
-      refine qb0_bind P_tgt (qb0_query P_tgt (by exact Bool.false_ne_true)) (fun _ =>
-        qb0_caseOpt P_tgt (qb0_ret P_tgt) (fun _ =>
-          qb0_caseOpt P_tgt (qb0_ret P_tgt) (fun _ => qb0_ret P_tgt)))
-    · have hr : r = none := by
-        cases r with
-        | none => rfl
-        | some _ => simp [bhGameChoosesCoinsOnlyKeygen, CryptoVerification.E2E.smSpecChoosesCoins] at hpFalse
-      subst hr
-      unfold cliAdapterHop1KeygenHandle
-      refine qb0_caseSum_inr P_tgt rfl (qb0_ite P_tgt ?_ (qb0_ret P_tgt))
-      unfold cliAdapterSmDispatchKeygen
-      refine qb0_caseSum_inl P_tgt rfl ?_
-      unfold cliAdapterTrArmKeygen cliQuery
-      refine qb0_caseOpt P_tgt (qb0_ret P_tgt) (fun _ =>
-        qb0_bind P_tgt (qb0_query P_tgt ?_) (fun _ =>
-          qb0_caseOpt P_tgt (qb0_ret P_tgt) (fun _ => qb0_ret P_tgt)))
-      simp only [P_tgt, e2eBhAdapterIface,
-        Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eAdapterIface,
-        e2eBhAdapterCodec,
-        Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eAdapterCodec,
-        Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.smQenc,
-        Computational.Proofs.LibsignalCli.HonestCoinsMultiSessionBound.bhTargetChoosesCoins,
-        CryptoVerification.E2E.smSpecChoosesCoins, Option.isSome_none, Expr.eval, Expr.v1, Expr.v2,
-        _root_.ReductionDsl.Env.get, Bool.false_eq_true, not_false_eq_true]
-    · have hr : r = none := by
-        cases r with
-        | none => rfl
-        | some _ => simp [bhGameChoosesCoinsOnlyKeygen, CryptoVerification.E2E.smSpecChoosesCoins] at hpFalse
-      subst hr
-      unfold cliAdapterHop1KeygenHandle
-      refine qb0_caseSum_inr P_tgt rfl (qb0_ite P_tgt ?_ (qb0_ret P_tgt))
-      unfold cliAdapterSmDispatchKeygen
-      refine qb0_caseSum_inr P_tgt rfl (qb0_caseSum_inl P_tgt rfl ?_)
-      unfold cliAdapterChArmKeygen cliQuery
-      refine qb0_caseOpt P_tgt (qb0_ret P_tgt) (fun _ =>
-        qb0_bind P_tgt (qb0_query P_tgt ?_) (fun _ =>
-          qb0_caseOpt P_tgt (qb0_ret P_tgt) (fun _ => qb0_ret P_tgt)))
-      simp only [P_tgt, e2eBhAdapterIface,
-        Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eAdapterIface,
-        e2eBhAdapterCodec,
-        Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eAdapterCodec,
-        Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.smQenc,
-        Computational.Proofs.LibsignalCli.HonestCoinsMultiSessionBound.bhTargetChoosesCoins,
-        CryptoVerification.E2E.smSpecChoosesCoins, Option.isSome_none, Expr.eval, Expr.v1, Expr.v3,
-        _root_.ReductionDsl.Env.get, Bool.false_eq_true, not_false_eq_true]
-    · unfold cliAdapterHop1KeygenHandle
-      refine qb0_caseSum_inr P_tgt rfl (qb0_ite P_tgt ?_ (qb0_ret P_tgt))
-      unfold cliAdapterSmDispatchKeygen
-      refine qb0_caseSum_inr P_tgt rfl (qb0_caseSum_inr P_tgt rfl (qb0_caseSum_inl P_tgt rfl ?_))
-      unfold cliAdapterDlArmKeygen cliQuery
-      cases p <;>
-      · repeat' first
-          | with_reducible exact qb0_ret P_tgt
-          | with_reducible apply qb0_ite P_tgt
-          | (with_reducible apply qb0_caseOpt P_tgt) <;> try intro _
-          | with_reducible apply qb0_bind_ret P_tgt
-          | refine qb0_bind P_tgt
-              (qb0_query P_tgt (by
-                simp only [P_tgt, e2eBhAdapterIface,
-                  Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eAdapterIface,
-                  Computational.Proofs.LibsignalCli.HonestCoinsMultiSessionBound.bhTargetChoosesCoins,
-                  CryptoVerification.E2E.smSpecChoosesCoins, Expr.eval, Expr.v0, Expr.v1, Expr.v3,
-                  Expr.v4, Expr.v5, Expr.v6, _root_.ReductionDsl.Env.get,
-                  Bool.false_eq_true, not_false_eq_true]))
-              (fun _ => ?_)
-    · exact isQueryBoundP_cliAdapterHop1KeygenHandle_eval_honestCoins_ij_cr b qStart decT encT s i
-        (.inl (p, c))
-    · exact isQueryBoundP_cliAdapterHop1KeygenHandle_eval_honestCoins_ij_cr b qStart decT encT s i
-        (.inr p)
+      (by rintro (((_ | _) | _) | _) <;> simp [CryptoVerification.E2E.bhClassifyComposed]) hDr),
+    fun k hk => hC _ (fun _ =>
+      rfl) _ _ (isQueryBoundP_congr_src_keygen
+      (by rintro (((_ | _) | _) | ⟨i, _⟩) <;> simp [CryptoVerification.E2E.bhClassifyComposed, CryptoVerification.E2E.bhIsInstQueryWithSpqr]) (hPerInst k hk))⟩
 
 /-- Honest-send-coin preservation through the `keygen` Hop-1 CLI adapter (`cliDslBA_hop1Keygen`):
 if `A` never supplies SPQR V1 send coins (`CliHonestSendCoins A`), then
@@ -2005,33 +1542,50 @@ theorem targetHonestSendCoins_cliDslBA_hop1Keygen (S : Setup) (ℓ : ℕ) (b : Q
       (cliDslBA_hop1Keygen S ℓ b qStart A) := by
   unfold cliDslBA_hop1Keygen
   rw [cliAdapterHop1KeygenAtomic_eval_eq]
-  unfold Computational.Proofs.LibsignalCli.HonestCoinsMultiSessionBound.TargetHonestSendCoins
-  let P_src : (unifSpec + CryptoVerification.E2E.bhGameSpec S ℓ (BitVec 512)).Domain → Prop :=
-    fun q => bhGameChoosesCoinsKeygen q = true
-  let P_tgt : (unifSpec + CryptoVerification.E2E.bhTargetGameSpec S ℓ (BitVec 512)).Domain → Prop :=
-    fun q => Computational.Proofs.LibsignalCli.HonestCoinsMultiSessionBound.bhTargetChoosesCoins q = true
-  have hReassoc : (cliGameAdversaryReassoc A).IsQueryBoundP P_src 0 :=
-    bhGameChoosesCoinsKeygen_cliGameAdversaryReassoc A hHC
-  unfold _root_.ReductionDsl.CostedReduction.eval
-  dsimp only [cliAdapterHop1KeygenProg, Comp.eval]
-  rw [pure_bind]
-  refine isQueryBoundP_bind (m := 0)
-    (simulateQ_run_stateT_of_step_le_keygen ?_ hReassoc _)
-    (fun _ _ => isQueryBoundP_pure P_tgt _ 0)
-  intro q s
-  cases q with
-  | inl u =>
-    have hnc : ¬ P_src (.inl u) := by simp [P_src, bhGameChoosesCoinsKeygen]
-    rw [ite_eq_right_iff.mpr (fun h => False.elim (hnc h))]
-    exact isQueryBoundP_bind (n := 0) (m := 0)
-      ((isQueryBoundP_query_iff (spec := unifSpec + CryptoVerification.E2E.bhTargetGameSpec S ℓ (BitVec 512))
-        P_tgt (Sum.inl u) 0).2 (by
-          simp [P_tgt, Computational.Proofs.LibsignalCli.HonestCoinsMultiSessionBound.bhTargetChoosesCoins]))
-      (fun a _ => isQueryBoundP_pure P_tgt (a, s) 0)
-  | inr t =>
-    rw [← Nat.add_zero (if P_src (.inr t) then 1 else 0)]
-    exact isQueryBoundP_bind
-      (isQueryBoundP_cliAdapterHop1KeygenHandle_eval_honestCoins b qStart x25519DecT x25519EncT s t)
-      (fun p _ => isQueryBoundP_pure P_tgt _ 0)
+  let p_only : (CryptoVerification.E2E.bhGameSpec S ℓ (BitVec 512)).Domain → Bool := fun t =>
+    match t with | .inr ⟨_, sq⟩ => CryptoVerification.E2E.smSpecChoosesCoins sq | _ => false
+  have hReassoc : (cliGameAdversaryReassoc A).IsQueryBoundP (fun q =>
+    (match q with | .inl _ => false | .inr t => p_only t) = true) 0 := by
+    have haux : ∀ {α : Type} (oa : OracleComp (CryptoVerification.E2E.cliGameSpec S ℓ (BitVec 512)) α),
+        oa.IsQueryBoundP (fun q => CryptoVerification.E2E.composedChoosesCoins q = true) 0 →
+        (simulateQ (CryptoVerification.E2E.bhAdvToGameImpl S ℓ (BitVec 512)) oa).IsQueryBoundP (fun q =>
+          (match q with | .inl _ => false | .inr t => p_only t) = true) 0 := by
+      intro α oa
+      induction oa using OracleComp.inductionOn with
+      | pure _ =>
+        intro _
+        simp [simulateQ_pure]
+      | query_bind q mx ih =>
+        intro h
+        rw [isQueryBoundP_query_bind_iff] at h
+        have h0 : ¬ CryptoVerification.E2E.composedChoosesCoins q = true := by simpa using h.1
+        rw [simulateQ_query_bind]
+        refine isQueryBoundP_bind (n := 0) (m := 0) ?_ fun u _ => ih u (by simpa [h0] using h.2 u)
+        rcases q with ((n | kq) | cq) | ⟨i, sq⟩
+        · exact (isQueryBoundP_query_iff (spec := unifSpec +
+            CryptoVerification.E2E.bhGameSpec S ℓ (BitVec 512)) _ (.inl n) 0).2 (by simp)
+        · exact (isQueryBoundP_query_iff (spec := unifSpec +
+            CryptoVerification.E2E.bhGameSpec S ℓ (BitVec 512)) _ (.inr (.inl (.inl kq))) 0).2 (by simp [p_only])
+        · exact (isQueryBoundP_query_iff (spec := unifSpec +
+            CryptoVerification.E2E.bhGameSpec S ℓ (BitVec 512)) _ (.inr (.inl (.inr cq))) 0).2 (by simp [p_only])
+        · exact (isQueryBoundP_query_iff (spec := unifSpec +
+            CryptoVerification.E2E.bhGameSpec S ℓ (BitVec 512)) _ (.inr (.inr ⟨i, sq⟩)) 0).2 (by
+            rcases sq with (((⟨_, _, r⟩ | ⟨_, _, _, r⟩) | _) | _) | _ <;>
+              first
+              | (simp [p_only, CryptoVerification.E2E.smSpecChoosesCoins]; done)
+              | simpa [p_only, CryptoVerification.E2E.composedChoosesCoins, CryptoVerification.E2E.smSpecChoosesCoins] using h0)
+    exact haux A.run hHC
+  exact isQueryBoundP_cliAdapterHop1KeygenProg_eval_gen b qStart x25519DecT x25519EncT p_only
+    (fun q => Computational.Proofs.LibsignalCli.HonestCoinsMultiSessionBound.bhTargetChoosesCoins q = true)
+    (fun _ => by simp [Computational.Proofs.LibsignalCli.HonestCoinsMultiSessionBound.bhTargetChoosesCoins])
+    (fun _ _ => by simp [Computational.Proofs.LibsignalCli.HonestCoinsMultiSessionBound.bhTargetChoosesCoins])
+    (fun _ _ => by simp [Computational.Proofs.LibsignalCli.HonestCoinsMultiSessionBound.bhTargetChoosesCoins])
+    (fun _ _ _ _ h => by simpa [p_only, Computational.Proofs.LibsignalCli.HonestCoinsMultiSessionBound.bhTargetChoosesCoins, CryptoVerification.E2E.smSpecChoosesCoins] using h)
+    (fun _ _ _ _ _ h => by simpa [p_only, Computational.Proofs.LibsignalCli.HonestCoinsMultiSessionBound.bhTargetChoosesCoins, CryptoVerification.E2E.smSpecChoosesCoins] using h)
+    (fun _ _ _ _ => ⟨fun _
+      _ => by simp [Computational.Proofs.LibsignalCli.HonestCoinsMultiSessionBound.bhTargetChoosesCoins, CryptoVerification.E2E.smSpecChoosesCoins], fun _ _ => by simp [Computational.Proofs.LibsignalCli.HonestCoinsMultiSessionBound.bhTargetChoosesCoins, CryptoVerification.E2E.smSpecChoosesCoins]⟩)
+    (fun _ _ _ _ _ _ => by simp [Computational.Proofs.LibsignalCli.HonestCoinsMultiSessionBound.bhTargetChoosesCoins, CryptoVerification.E2E.smSpecChoosesCoins])
+    (fun _ _ _ => by simp [Computational.Proofs.LibsignalCli.HonestCoinsMultiSessionBound.bhTargetChoosesCoins, CryptoVerification.E2E.smSpecChoosesCoins])
+    hReassoc
 
 end Computational.Proofs.LibsignalCli.Keygen.Hop1FixA

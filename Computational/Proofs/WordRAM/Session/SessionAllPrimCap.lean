@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Computational.Proofs.WordRAM.Session.SessionTouchedSlicesS1Banked  -- proof-setup: allow-public-import sessBankedPrimCap and ShortAnsNonemptyAt appear in public signatures
+public import Computational.Proofs.WordRAM.Session.SessRestRegimeTouchedS1  -- proof-setup: allow-public-import sessBankedPrimCap and ShortAnsNonemptyAt appear in public signatures
 public import Computational.Proofs.WordRAM.Session.SpkSessOKLib  -- proof-setup: allow-public-import spkOpCapTight appears in sessAllPrimCap
 public import Computational.Proofs.WordRAM.Session.FsCodeDefs  -- proof-setup: allow-public-import fsPrimAnsCap appears in public signatures
 import Computational.Proofs.WordRAM.Abstract.ShortAnsWitness
@@ -47,7 +47,7 @@ open Computational.Proofs.WordRAM.Session.SessOpAnsCap (sessOpAnsCap sessPrimImp
 open Computational.Proofs.WordRAM.Session.SpkSessOKLib (sessPrimImpl_encode_le_spkOpCapTight
   spkOpCapTight spkOpCapTight_le_spkOpCap)
 open Computational.Proofs.WordRAM.Session.SpkSessQuery (spkOpCap)
-open Computational.Proofs.WordRAM.Session.SessionTouchedSlicesS1Banked (sessBankedPrimCap
+open Computational.Proofs.WordRAM.Session.SessRestRegimeTouchedS1 (sessBankedPrimCap
   sessBankedPrimCap_le_opCap)
 
 namespace Computational.Proofs.WordRAM.Session.SessionAllPrimCap

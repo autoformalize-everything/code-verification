@@ -12,23 +12,7 @@ module
 public import Computational.Proofs.WordRAM.Compile.CompileSim  -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Compile.CompCompileOn  -- proof-setup: allow-public-import
 
-/-!
-# Answer-guard congruence for `CompXB` (`CompXBCongrA`)
-
-Untrusted, proofs only (`Computational/Proofs/`). If two answer predicates `A`, `A'` agree on
-every query a computation can issue, the guarded runs coincide, hence so do the guarded supports
-and every `CompXB` derivation transports between them.
-
-* `ansGuard_run_congr`: at the `OracleComp` level, under `WireQueriesWithin Q` of the
-  `A`-guarded run, with `A`, `A'` agreeing wherever `Q` holds.
-* `gsupp_congr_of_guardedQueriesWithin`: the guarded-support corollary.
-* `compQFit_of_queriesIn`: static tag-set `QueriesIn U cm` discharges `compQFit` everywhere.
-* `wireEval_gsupp_congr`: `QueriesIn U cm` + tag-level agreement on `U` ⇒ equal guarded supports.
-* `compXB_congrA`: `QueriesIn U cm` + tag-level agreement ⇒ `CompXB A' cm X → CompXB A cm X`.
-
-Typical use: `A'` = `A` restricted (e.g. `False`) on tags the computation never queries, so that
-`A'` has finite answer sets (`GsuppFiniteAll`) while the reduction is stated at `A`.
--/
+/-! # Answer-guard congruence for `CompXB` (`CompXBCongrA`) -/
 
 public section
 
@@ -38,57 +22,39 @@ namespace Computational.Proofs.WordRAM.Compile.CompXBCongrA
 
 open OracleComp OracleSpec
 open _root_.ReductionDsl (Sig Ty Env Ops Expr Comp Iface)
-open Computational.Proofs.WordRAM.Compile.Interface (wireSpec wireEval AnsPred ansGuard gsupp)
-open Computational.Proofs.WordRAM.Compile.ExprCompile (ExtCode)
-open Computational.Proofs.WordRAM.Compile.CompCompile (ExtCodeC CompXB)
-open Computational.Proofs.WordRAM.Compile.CompCompileOn (QueriesIn)
-open Computational.Proofs.WordRAM.Compile.CompileSim (WireQueriesWithin GuardedQueriesWithin
+open Interface (wireSpec wireEval AnsPred ansGuard gsupp)
+open ExprCompile (ExtCode)
+open CompCompile (ExtCodeC CompXB)
+open CompCompileOn (QueriesIn)
+open CompileSim (WireQueriesWithin GuardedQueriesWithin
   compQFit wireEval_queriesWithin run_simulateQ_ansGuard_inl run_simulateQ_ansGuard_inr)
 
 variable {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I : Iface S T}
 
-/-! ## 1. Guarded-run congruence -/
-
 open Classical in
-/-- **Guarded runs agree** when `A`, `A'` agree on every query `⟨g, x⟩` with `Q g x`, and every
-query along the `A`-guarded run satisfies `Q`. -/
+/-- Guarded runs agree when `A`, `A'` agree on every query `⟨g, x⟩` satisfying `Q`. -/
 theorem ansGuard_run_congr (A A' : AnsPred I) (Q : ∀ g : I.Tag, (I.dom g).denote → Prop)
     (hAA : ∀ g x, Q g x → ∀ y, A g x y ↔ A' g x y) (wt : I.Tag → Nat) {α : Type}
     (oa : OracleComp (unifSpec + wireSpec I) α) :
     ∀ rem, WireQueriesWithin I Q wt (simulateQ (ansGuard I A) oa).run rem →
       (simulateQ (ansGuard I A) oa).run = (simulateQ (ansGuard I A') oa).run := by
   induction oa using OracleComp.inductionOn with
-  | pure a => intro _ _; simp
+  | pure _ => intro _ _; simp
   | query_bind q mx ih =>
     intro rem h
     rcases q with u | ⟨g, x⟩
-    · rw [run_simulateQ_ansGuard_inl] at h ⊢
-      rw [run_simulateQ_ansGuard_inl]
+    · rw [run_simulateQ_ansGuard_inl] at h ⊢; rw [run_simulateQ_ansGuard_inl]
       simp only [WireQueriesWithin, construct_query_bind] at h
       exact bind_congr fun v => ih v rem (h v)
-    · rw [run_simulateQ_ansGuard_inr] at h ⊢
-      rw [run_simulateQ_ansGuard_inr]
+    · rw [run_simulateQ_ansGuard_inr] at h ⊢; rw [run_simulateQ_ansGuard_inr]
       simp only [WireQueriesWithin, construct_query_bind] at h
       obtain ⟨_, hq, hy⟩ := h
       refine bind_congr fun y => ?_
       have hy' := hy y
       by_cases hA : A g x y
-      · have hA' : A' g x y := (hAA g x hq y).1 hA
-        rw [ite_eq_left hA] at hy'
-        rw [ite_eq_left hA, ite_eq_left hA']
-        exact ih y _ hy'
-      · have hA' : ¬ A' g x y := fun h' => hA ((hAA g x hq y).2 h')
-        rw [ite_eq_right hA, ite_eq_right hA']
-
-/-- **Guarded supports agree** under the hypotheses of `ansGuard_run_congr`. -/
-theorem gsupp_congr_of_guardedQueriesWithin (A A' : AnsPred I)
-    (Q : ∀ g : I.Tag, (I.dom g).denote → Prop) (hAA : ∀ g x, Q g x → ∀ y, A g x y ↔ A' g x y)
-    (wt : I.Tag → Nat) (rem : Nat) {α : Type} (oa : OracleComp (unifSpec + wireSpec I) α)
-    (h : GuardedQueriesWithin I A Q wt rem oa) : gsupp I A oa = gsupp I A' oa := by
-  ext x
-  simp only [gsupp, Set.mem_ofPred_eq, ansGuard_run_congr A A' Q hAA wt oa rem h]
-
-/-! ## 2. Static tag sets -/
+      · have hA' := (hAA g x hq y).1 hA
+        rw [ite_eq_left hA] at hy'; rw [ite_eq_left hA, ite_eq_left hA']; exact ih y _ hy'
+      · rw [ite_eq_right hA, ite_eq_right (fun h' => hA ((hAA g x hq y).2 h'))]
 
 /-- Static `QueriesIn U cm` discharges `compQFit A (fun g _ => U g) cm ρ` at every `ρ`. -/
 theorem compQFit_of_queriesIn (A : AnsPred I) {U : I.Tag → Prop} :
@@ -96,77 +62,58 @@ theorem compQFit_of_queriesIn (A : AnsPred I) {U : I.Tag → Prop} :
       QueriesIn U cm → ∀ ρ : Env Γ, compQFit A (fun g _ => U g) cm ρ
   | _, _, .ret _, _, _ | _, _, .sample _ _, _, _ => trivial
   | _, _, .query _ _, h, _ => h
-  | _, _, .bind c k, h, ρ =>
-      ⟨compQFit_of_queriesIn A c h.1 ρ, fun x _ => compQFit_of_queriesIn A k h.2 (.cons x ρ)⟩
-  | _, _, .ite b c d, h, ρ => by
-      dsimp only [compQFit]
-      split_ifs <;> [exact compQFit_of_queriesIn A c h.1 ρ;
-        exact compQFit_of_queriesIn A d h.2 ρ]
+  | _, _, .bind c k, h, ρ => ⟨compQFit_of_queriesIn A c h.1 ρ, fun x _ => compQFit_of_queriesIn A k h.2 (.cons x ρ)⟩
+  | _, _, .ite _ c d, h, ρ => by
+      dsimp only [compQFit]; split_ifs <;> [exact compQFit_of_queriesIn A c h.1 ρ; exact compQFit_of_queriesIn A d h.2 ρ]
   | _, _, .caseOpt e n s, h, ρ => by
-      dsimp only [compQFit]
-      cases e.eval ρ with
+      dsimp only [compQFit]; cases e.eval ρ with
       | none => exact compQFit_of_queriesIn A n h.1 ρ
       | some x => exact compQFit_of_queriesIn A s h.2 (.cons x ρ)
   | _, _, .caseSum e l r, h, ρ => by
-      dsimp only [compQFit]
-      cases e.eval ρ with
+      dsimp only [compQFit]; cases e.eval ρ with
       | inl x => exact compQFit_of_queriesIn A l h.1 (.cons x ρ)
       | inr y => exact compQFit_of_queriesIn A r h.2 (.cons y ρ)
   | _, _, .iter _ _ body, hb, ρ => fun _ _ a _ => compQFit_of_queriesIn A body hb (.cons a ρ)
   | _, _, .findM _ _ p, hp, ρ | _, _, .anyM _ _ p, hp, ρ
-  | _, _, .mapM _ _ p, hp, ρ | _, _, .consumeFirstM _ _ p _, hp, ρ =>
-      fun x _ => compQFit_of_queriesIn A p hp (.cons x ρ)
-  | _, _, .foldM _ _ _ f, hf, ρ =>
-      fun _ _ x _ acc _ => compQFit_of_queriesIn A f hf (.cons x (.cons acc ρ))
+  | _, _, .mapM _ _ p, hp, ρ | _, _, .consumeFirstM _ _ p _, hp, ρ => fun x _ => compQFit_of_queriesIn A p hp (.cons x ρ)
+  | _, _, .foldM _ _ _ f, hf, ρ => fun _ _ x _ acc _ => compQFit_of_queriesIn A f hf (.cons x (.cons acc ρ))
 
-/-- **Guarded supports of `wireEval cm ρ` agree** when `cm` only queries tags in `U` and `A`,
-`A'` agree on those tags. -/
+/-- Guarded supports of `wireEval cm ρ` agree when `cm` only queries `U` and `A`, `A'` agree on `U`. -/
 theorem wireEval_gsupp_congr (A A' : AnsPred I) {U : I.Tag → Prop}
     (hAA : ∀ g, U g → ∀ x y, A g x y ↔ A' g x y) {Γ : List (Ty S)} {t : Ty S}
     (cm : Comp O I Γ t) (hQ : QueriesIn U cm) (ρ : Env Γ) :
-    gsupp I A (wireEval cm ρ) = gsupp I A' (wireEval cm ρ) :=
-  gsupp_congr_of_guardedQueriesWithin A A' (fun g _ => U g) (fun g x hg y => hAA g hg x y)
-    (fun _ => 0) _ _
-    (wireEval_queriesWithin A (fun g _ => U g) (fun _ => 0) (fun _ => 0) cm ρ
-      (compQFit_of_queriesIn A cm hQ ρ))
+    gsupp I A (wireEval cm ρ) = gsupp I A' (wireEval cm ρ) := by
+  ext x
+  simp only [gsupp, Set.mem_ofPred_eq, ansGuard_run_congr A A' (fun g _ => U g)
+    (fun g _ hg y => hAA g hg _ y) (fun _ => 0) _ _
+    (wireEval_queriesWithin A (fun g _ => U g) (fun _ => 0) (fun _ => 0) cm ρ (compQFit_of_queriesIn A cm hQ ρ))]
 
-/-! ## 3. `CompXB` transport -/
-
-/-- **`CompXB` transports across answer guards that agree on the queried tags.** -/
+/-- `CompXB` transports across answer guards that agree on the queried tags. -/
 theorem compXB_congrA (A A' : AnsPred I) (E : ExtCode O) (EC : ExtCodeC O I) {U : I.Tag → Prop}
     (hAA : ∀ g, U g → ∀ x y, A g x y ↔ A' g x y) {Γ : List (Ty S)} {t : Ty S}
     {cm : Comp O I Γ t} {X : Env Γ → Nat} (hX : CompXB A' E EC cm X) :
     QueriesIn U cm → CompXB A E EC cm X := by
   induction hX with
   | ret e X h => exact fun _ => .ret e X h
-  | bind c k Xc Xk X _ _ h ihc ihk =>
-    intro hQ
-    refine .bind c k Xc Xk X (ihc hQ.1) (ihk hQ.2) fun ρ => ?_
-    rw [wireEval_gsupp_congr A A' hAA c hQ.1 ρ]
-    exact h ρ
-  | ite b c d Xc Xd X _ _ h ihc ihd => exact fun hQ => .ite b c d Xc Xd X (ihc hQ.1) (ihd hQ.2) h
-  | caseOpt e n s Xn Xs X _ _ h ihn ihs =>
-    exact fun hQ => .caseOpt e n s Xn Xs X (ihn hQ.1) (ihs hQ.2) h
-  | caseSum e l r Xl Xr X _ _ h ihl ihr =>
-    exact fun hQ => .caseSum e l r Xl Xr X (ihl hQ.1) (ihr hQ.2) h
   | sample s e X h => exact fun _ => .sample s e X h
   | query g e X h => exact fun _ => .query g e X h
+  | bind c k Xc Xk X _ _ h ihc ihk =>
+    exact fun hQ => .bind c k Xc Xk X (ihc hQ.1) (ihk hQ.2) fun ρ => by
+      rw [wireEval_gsupp_congr A A' hAA c hQ.1 ρ]; exact h ρ
+  | ite b c d Xc Xd X _ _ h ihc ihd => exact fun hQ => .ite b c d Xc Xd X (ihc hQ.1) (ihd hQ.2) h
+  | caseOpt e n s Xn Xs X _ _ h ihn ihs => exact fun hQ => .caseOpt e n s Xn Xs X (ihn hQ.1) (ihs hQ.2) h
+  | caseSum e l r Xl Xr X _ _ h ihl ihr => exact fun hQ => .caseSum e l r Xl Xr X (ihl hQ.1) (ihr hQ.2) h
   | iter n e body Xb Y X _ hY h ihb =>
-    intro hQ
-    refine .iter n e body Xb Y X (ihb hQ) (fun ρ k hk a ha => hY ρ k hk a ?_) h
+    refine fun hQ => .iter n e body Xb Y X (ihb hQ) (fun ρ k hk a ha => hY ρ k hk a ?_) h
     have hc := wireEval_gsupp_congr A A' hAA (Comp.iter k e body) hQ ρ
-    simp only [wireEval] at hc
-    rwa [hc] at ha
+    simp only [wireEval] at hc; rwa [hc] at ha
   | findM K l p Xp X _ h ihp => exact fun hQ => .findM K l p Xp X (ihp hQ) h
   | anyM K l p Xp X _ h ihp => exact fun hQ => .anyM K l p Xp X (ihp hQ) h
   | mapM K l f Xf X _ h ihf => exact fun hQ => .mapM K l f Xf X (ihf hQ) h
-  | consumeFirstM K l p mk Xp X _ h ihp =>
-    exact fun hQ => .consumeFirstM K l p mk Xp X (ihp hQ) h
+  | consumeFirstM K l p mk Xp X _ h ihp => exact fun hQ => .consumeFirstM K l p mk Xp X (ihp hQ) h
   | foldM K l z f Xf Y X _ hY h ihf =>
-    intro hQ
-    refine .foldM K l z f Xf Y X (ihf hQ) (fun ρ k hk x hx acc hacc => hY ρ k hk x hx acc ?_) h
+    refine fun hQ => .foldM K l z f Xf Y X (ihf hQ) (fun ρ k hk x hx acc hacc => hY ρ k hk x hx acc ?_) h
     have hc := wireEval_gsupp_congr A A' hAA (Comp.foldM k l z f) hQ ρ
-    simp only [wireEval] at hc
-    rwa [hc] at hacc
+    simp only [wireEval] at hc; rwa [hc] at hacc
 
 end Computational.Proofs.WordRAM.Compile.CompXBCongrA

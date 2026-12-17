@@ -12,31 +12,11 @@ module
 public import LibsignalBinary.Specifications.CryptoGames.Ratchet.RootKdfDefs
 public import LibsignalBinary.Specifications.CryptoGames.Ratchet.ChainDefs
 public import LibsignalBinary.Specifications.CryptoGames.PRNG.Defs
+public import LibsignalBinary.UntrustedSpecs.Crypto.RatchetDefs
 
 /-!
 # Proof-Side Definitions for `RootKdfDefs`
 
-One-step `rootKdf` PRG game (`rootStepPRG`) and its HMAC-PRF reduction (`rootStepRed`).
+Re-exports `CryptoGames.Ratchet.rootStepPRG` and `CryptoGames.Ratchet.rootStepRed` from
+`LibsignalBinary.UntrustedSpecs.Crypto.RatchetDefs`.
 -/
-
-public section
-
-open OracleComp OracleSpec ENNReal
-namespace CryptoGames
-namespace Ratchet
-open HMAC HKDF CBC MACScheme
-
-/-- One `rootKdf` step on a uniform root key and fixed public input `I`, viewed as a PRG. -/
-def rootStepPRG (F : ShaState → List (BitVec 8) → ShaState) {Pt : Type}
-    (enc : Pt → List (BitVec 8)) (I : Pt) : PRGScheme RootKey (RootKey × ChainKey) :=
-  ⟨fun σ => rootKdf F σ (enc I)⟩
-
-/-- PRF reduction for `rootStepPRG`: queries `extractPRF` at `I`, expands the output, and runs `B`. -/
-@[expose] def rootStepRed (F : ShaState → List (BitVec 8) → ShaState) {Pt : Type} (I : Pt)
-    (B : PRGScheme.PRGAdversary (RootKey × ChainKey)) : PRFAdversary Pt (BitVec 256) :=
-  show OracleComp (unifSpec + prfSpec Pt (BitVec 256)) Bool from do
-  let prk ← evalQuery (Input := Pt) (Tag := BitVec 256) I
-  (liftM (B ((expandPRG F).gen prk)) : OracleComp (unifSpec + prfSpec Pt (BitVec 256)) Bool)
-
-end Ratchet
-end CryptoGames

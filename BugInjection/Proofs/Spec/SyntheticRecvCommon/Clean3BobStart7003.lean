@@ -89,31 +89,25 @@ open Symbolic.Proofs.Tests.CliNonvacuity.HandshakeSteps
 open Symbolic.Proofs.Tests.CliNonvacuity.HandshakeCollisionsFalse
   (length_append_entry_eq getEventAt_eq_at? getMessageSentAt_eq_at?)
 open Symbolic.Proofs.Tests.CliNonvacuity.Table.MkTerm (tRnd)
-open Symbolic.BugInjection.Proofs.SyntheticRecvCommon.CompI7003 (compI7003)
-open Symbolic.BugInjection.Proofs.SyntheticRecvCommon.CompFits7003 (compFitsPinned7003)
 open Symbolic.BugInjection.Proofs.SyntheticRecvCommon.TraceEvents7003
-open Symbolic.BugInjection.Proofs.SyntheticRecvCommon.Gamma7003 (setup_ids_7003)
 open Symbolic.BugInjection.Proofs.SyntheticRecvCommon.PrefixPins7003
-  (SemPinned2 if_pos' if_neg' getMessageSentAt_of_at?_net
+  (if_pos' if_neg' getMessageSentAt_of_at?_net
    at?_append_other_eq at?_append_same_eq at?_nil_eq length_append_eq)
 open Symbolic.BugInjection.Proofs.SyntheticRecvCommon.PrefixPins7003B (bobTr0)
 open Symbolic.BugInjection.Proofs.SyntheticRecvCommon.TraceState7003
   (NoSkippedKeys noSkippedKeys_setupTr4 noSkippedKeys_aliceTr noSkippedKeys_encTrCl
    noSkippedKeys_bobTr0 bobTr0_bobDone_mem)
 open Symbolic.BugInjection.Proofs.SyntheticRecvCommon.Dag7003Data
-open Symbolic.BugInjection.Proofs.SyntheticRecvCommon.Memo7003Combinators (gamma_of_termAt)
 open Symbolic.BugInjection.Proofs.SyntheticRecvCommon.Dag7003Nodes
   (isAliceWire isAliceWire_tTrW_dhPk_rnd gClean7003 gClean7003_σ_length
    o1Pure o1_eq_pure stA0Pure stA0_eq_pure key0Pure spqrSend_stA0_key
    pqMsg1Pure stA1Pure encMsg1Pure encSig1Pure
-   dhsBPure stB00Pure stB0'Pure cBPure cB'Pure stB1Pure CommonNodes mkCommonNodes)
-open Symbolic.BugInjection.Proofs.SyntheticRecvCommon.Dag7003States
-  (ghostAndSemMatchSetup_gClean7003 pqSecrets7003)
+   dhsBPure stB00Pure stB0'Pure cBPure cB'Pure stB1Pure)
+open Symbolic.BugInjection.Proofs.SyntheticRecvCommon.Dag7003States (pqSecrets7003)
 open Symbolic.BugInjection.Proofs.SyntheticRecvCommon.Clean2BobStart7003
 
 attribute [local irreducible] Symbolic.BugInjection.hexBytes
 attribute [local irreducible] ByteSpecs.hmacWith
-
 
 /-! ## 1. Clean 3-Step Definitions & `m2Clean` (`bobStart`) Execution -/
 
@@ -250,7 +244,7 @@ theorem m2Clean_runs (cl₁ : Nat) :
       skipTr tr ((stB0'Pure cl₁).sessionInfo "bob") (encSig1Pure cl₁).2.ratchetKey
         (cBPure cl₁) n (encSig1Pure cl₁).2.counter = tr :=
     fun tr _ => by change ((Pure.pure () : Traceful Unit).run tr).2.val = tr; rw [DY.Traceful.run_pure]
-  dsimp only [] at hbs
+  dsimp only [Runs.bobStartGoal] at hbs
   rw [hskip] at hbs
   have hcnt : (encSig1Pure cl₁).2.counter = 0 := rfl
   have hidx : (cBPure cl₁).index = 0 := rfl
@@ -493,81 +487,5 @@ theorem pendingPreKey_t7Clean_46 (cl₁ : Nat) :
     rw [t7Clean_trEvent_eq cl₁ 45 (by decide), if_pos' rfl]
     exact decide_eq_true rfl
   rw [hdec]; rfl
-
-theorem runMatches_clean2 {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
-    (mode : Bool) (cl₁ cl₃ : Nat)
-    (hf : compFitsPinned7003 setup7003 compI7003 r)
-    (hkpk : S.kemPk (bytesOf pqskBId) = bytesOf pqpkId) (hsem2 : SemPinned2 S cl₁) :
-    RunMatches compI7003 r S (gClean7003 mode cl₁ cl₃)
-      ((m1Clean cl₁).next ((m0Of false).next (setupTrace r))) m2Clean (ev2Of mode)
-      (stepView m2Clean (t6Clean cl₁) true) (some (none, 7#32, 9#32)) := by
-  let g := gClean7003 mode cl₁ cl₃
-  have cn := mkCommonNodes (mode := mode) (S := S) (pts := [tRnd 31 32]) (cl₁ := cl₁) (cl₃ := cl₃) hkpk hsem2
-  obtain ⟨ha, hb, hopk, _⟩ := setup_ids_7003 hf
-  have htr2 : (m1Clean cl₁).next ((m0Of false).next (setupTrace r)) = t6Clean cl₁ := by
-    rw [setupTrace_eq_t4 ha hb hopk, m0_next_false, (m1Clean_props cl₁).2.2.1]
-  have hx := xClean_mem mode cl₁ cl₃ hf hkpk hsem2
-  rw [runTrace_ssClean2 ha hb hopk] at hx
-  have hin2 : (ev2Of mode).input = out1Of mode := by
-    cases mode with
-    | false => dsimp [ev2Of, ev2_m1, out1Of]; exact out1M1Raw_eq
-    | true => dsimp [ev2Of, ev2_m2, out1Of]; exact out1M2Raw_eq
-  let inp2 : VisEntry := ⟨.recv, [o1Pure.ek, o1Pure.ct, encMsg1Pure cl₁], .preKeyRecv, none⟩
-  let drs2 : List VisEntry := [rngEntry (randTerm 38 32)]
-  let out2 : VisEntry :=
-    ⟨.accept, [tRnd 31 32], .single,
-      DY.Libsignal.Composed.Refinement.eventIdx DY.Libsignal.Composed.Refinement.isBobDone
-        (t6Clean cl₁) (t7Clean cl₁)⟩
-  refine ⟨rfl, by cases mode <;> rfl, by cases mode <;> trivial, ha.symm,
-    by rw [htr2]; exact m2Clean_ok cl₁,
-    by cases mode with | false => exact ⟨pt1M1Raw, rfl⟩ | true => exact ⟨pt1M2Raw, rfl⟩,
-    by rw [htr2, vis_m2Clean cl₁ (DY.Libsignal.Composed.Refinement.runWrapped (ev2Of mode)), vis_m2Clean cl₁ true],
-    inp2, drs2, [out2], by rw [vis_m2Clean]; rfl, ?_, ?_, ?_, ?_, ?_⟩
-  · refine ⟨by cases mode <;> rfl, ?_⟩
-    rw [hin2]
-    refine ⟨hx.2.2.2.1, p1Of mode, parse_out1Of mode, ?_⟩
-    simp only [Bool.false_eq_true, ↓reduceIte]
-    cases mode <;> decide +kernel
-  · have hc_eq : (ev2Of mode).coins = coins2Bytes := by
-      cases mode with | false => exact coins2Raw_eq | true => exact coins2Raw_eq
-    refine ⟨[bytesOf dhsBId], fun p hp => by rcases List.mem_singleton.mp hp with rfl; decide,
-      by rw [hc_eq]; decide +kernel, List.Forall₂.cons ⟨rfl, ?_⟩ List.Forall₂.nil⟩
-    dsimp only [rngEntry, List.map]
-    exact congrArg (· :: []) (gamma_of_termAt cn.dhsB)
-  · have hm0_gam : gamma compI7003 S g (tRnd 31 32) = (if mode then pt1M2Bytes else pt1M1Bytes) :=
-      Symbolic.BugInjection.Proofs.SyntheticRecvCommon.Gamma7003.gamma_randTerm_pos S g 31 32 (by decide)
-    cases mode
-    · dsimp only [OutputsMatch, ev2Of, ev2_m1]; rw [pt1M1Raw_eq]
-      exact ⟨out2, rfl, rfl, congrArg (· :: []) hm0_gam⟩
-    · dsimp only [OutputsMatch, ev2Of, ev2_m2]; rw [pt1M2Raw_eq]
-      exact ⟨out2, rfl, rfl, congrArg (· :: []) hm0_gam⟩
-  · rw [htr2, hin2]; exact hx
-  · rw [htr2]; dsimp only [DY.Libsignal.Composed.Refinement.PathFaithfulAt, m2Clean]
-    intro p _ ⟨ek, hek, _⟩; rw [bobDoneBaseKeys_t6Clean] at hek; cases hek
-
-theorem explains_clean3 {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
-    {g₀ : Ghost} {ss₀ : List Step} {vis₀ : List VisEntry}
-    (mode : Bool) (cl₁ cl₃ : Nat)
-    (hf : compFitsPinned7003 setup7003 compI7003 r)
-    (hex : Explains compI7003 r S g₀ ss₀ vis₀ [.run ev0, .run (ev1Of mode), .run (ev2Of mode)])
-    (hsem2 : SemPinned2 S cl₁) :
-    Explains compI7003 r S (gClean7003 mode cl₁ cl₃) (ssClean3 cl₁) (visClean3 cl₁)
-      [.run ev0, .run (ev1Of mode), .run (ev2Of mode)] := by
-  obtain ⟨hgc, hkpk⟩ := ghostAndSemMatchSetup_gClean7003 mode cl₁ cl₃ hf hex.1
-  obtain ⟨ha, hb, hopk, _⟩ := setup_ids_7003 hf
-  refine ⟨hgc, ghostWF_clean3 mode cl₁ cl₃, modelRunWF_clean3 ha hb hopk cl₁ hsem2.1, ?_⟩
-  unfold DY.Libsignal.Composed.Refinement.MatchesEvents ssClean3
-  have hnb1 : DY.Libsignal.Composed.Refinement.nextBundleIds (some (none, 7#32, 9#32)) (ev1Of mode) =
-      some (none, 7#32, 9#32) := by cases mode <;> rfl
-  have hnil : MatchesEventsAt compI7003 r S (gClean7003 mode cl₁ cl₃)
-      (DY.Libsignal.Composed.Refinement.nextBundleIds (some (none, 7#32, 9#32)) (ev2Of mode))
-      (m2Clean.next ((m1Clean cl₁).next ((m0Of false).next (setupTrace r)))) [] [] [] :=
-    MatchesEventsAt.nil (fun _ h => nomatch h)
-  have h2 := matchesEvents_run1 (runMatches_clean2 mode cl₁ cl₃ hf hkpk hsem2) hnil
-  rw [List.append_nil, ← hnb1] at h2
-  have h1 := matchesEvents_run1 (runMatches_clean1 mode cl₁ cl₃ hf hkpk hsem2) h2
-  rw [← ev0_nextBundleIds] at h1
-  simpa [visClean3, visClean2, List.append_assoc] using
-    matchesEvents_run1 (runMatches_clean0 mode cl₁ cl₃ hf hgc hkpk hsem2) h1
 
 end Symbolic.BugInjection.Proofs.SyntheticRecvCommon.Clean3BobStart7003

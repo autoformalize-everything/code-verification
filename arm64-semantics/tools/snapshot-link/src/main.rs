@@ -12,7 +12,7 @@
 //!   it produces is trusted: the snapshot records whatever the loader actually mapped, and Lean
 //!   proofs compare those bytes against the exported image.
 //! - **Purpose:** `snapshot-link --config <translation.toml> --out-dir <dir>` extracts the
-//!   objects of a `translation.toml` with `rust-obj2lean`, links them with `ld.lld` into a static
+//!   objects of a `translation.toml` with `elf2lean`, links them with `ld.lld` into a static
 //!   non-PIE musl executable whose image part matches the exported `Arm64.Obj.LinkedImage`
 //!   loaded at `--base`, checks that embedding (see [`verify`]), and writes `<name>` +
 //!   `link.json`. `--config` (with its `--base`, `--expect-code`, `--expect-data`, paired by
@@ -120,7 +120,7 @@ pub struct Cli {
     /// Extern symbol names whose stubs emit `b <sym>` even when `--stubs zero` / `--stubs mixed`.
     #[arg(long, value_delimiter = ',')]
     pub branch_stubs: Vec<String>,
-    /// Optional `translation.toml` whose `[[native_objects]]` are compiled via `rust-obj2lean`
+    /// Optional `translation.toml` whose `[[native_objects]]` are compiled via `elf2lean`
     /// and linked after `main.o` and before runtime archives.
     #[arg(long)]
     pub native_objects: Option<PathBuf>,

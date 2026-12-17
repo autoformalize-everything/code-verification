@@ -11,7 +11,7 @@ module
 
 -- proof-setup: allow-public-import (`KindP6Obligations`, `compTwoOpsInst`, `compKindQueryCodecSpec17` in exported statements)
 public import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindP6Close
-import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindV2StepFuel
+import Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindV2Fuel
 import Computational.Proofs.WordRAM.Form1.Composition.AutoCompHaltedKindP6Base
 
 /-!
@@ -44,7 +44,7 @@ open Computational.Proofs.WordRAM.Form1.Composition.HaltedCompPureKit (compTwoOp
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindP6Obligations (KindFinDesSerOKG
   KindFitsFin KindFitsInit KindFitsStep KindInitDesSerOK KindP6Obligations KindStepFuel)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindSimExpr (compKindQueryCodecSpec17)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindV2StepFuel (kindFitsFin
+open Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindV2Fuel (kindFitsFin
   kindFitsInit_spec17 kindFitsStep_spec17_true kindStepFuel_spec17_true)
 open Computational.Proofs.WordRAM.Form1.Composition.AutoCompHaltedKindP6Base (kindFin_desSerOKG
   kindInit_desSerOK)

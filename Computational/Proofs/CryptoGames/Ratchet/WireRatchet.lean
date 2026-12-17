@@ -11,10 +11,10 @@ module
 
 public import LibsignalBinary.Specifications.CryptoGames.Ratchet.WireRatchetDefs
 public import LibsignalBinary.Specifications.CryptoGames.AEAD.WireAeadDefs
-public import LibsignalBinary.Proofs.CryptoGames.AEAD.CBCProof.EtM
+public import LibsignalBinary.UntrustedSpecs.Crypto.AeadCbcDefs
+import LibsignalBinary.UntrustedSpecs.Crypto.AeadCbc
 public import LibsignalBinary.Specifications.CryptoGames.AEAD.LibsignalAead
-public import LibsignalBinary.Proofs.CryptoGames.AEAD.CBCProof.CBCDec
-public import LibsignalBinary.Proofs.CryptoGames.AEAD.CBCProof.MacPrecompDefs
+public import LibsignalBinary.Specifications.CryptoGames.AEAD.CBCDecDefs
 
 /-!
 # Lemmas for libsignal's symmetric wire ratchet

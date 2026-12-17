@@ -843,7 +843,9 @@ local macro "def_pe_vec_arm" pushName:ident armName:ident isPtsNum:num : command
                 iApply (hih ($updAcc) rest' pa' sa' (by omega) (by omega) hpts_next hpolys_next hloop' hb'); iFrame))
               dsimp only [R1]; iFrame
             · have hcap_eq := nestedVec_eq_of_not_ne hcap63 hlen_cap (by simpa using hne_cap); subst hcap_eq
-              iDestruct (nestedVecBody_eq_ent block bufPtr ($fldAcc)) with [hbody] as hbody
+              have hbody_ent := nestedVecBody_eq_ent block bufPtr ($fldAcc)
+              simp only [↓reduceIte] at hbody_ent ⊢
+              iDestruct (hbody_ent) with [hbody] as hbody
               have hcan_grow : $modeId = .canon → ($fldAcc).length = 0 ∨ ($fldAcc).length = 4 ∨ ($fldAcc).length = 8 := by
                 intro hm; obtain ⟨hce, _⟩ := hex_cap (by simp [hm]); exact (polyCapAt_eq_self_iff (hlen16_can hm)).mp hce
               iDestruct (raw_to_ptsToU64 ($fldBase) (BitVec.ofNat 64 ($fldAcc).length)) with [hcap_r] as hcap
@@ -867,6 +869,7 @@ local macro "def_pe_vec_arm" pushName:ident armName:ident isPtsNum:num : command
                 (costP := bytesCostP $modeId ($depsId).bytesPhys wt_f rest + growVecCostP $modeId ($depsId).growVecPhys ($fldAcc).length)
                 (costS := bytesCostS $modeId ($depsId).bytesSlots wt_f rest + growVecCostS $modeId ($depsId).growVecSlots ($fldAcc).length)
                 (nextF := ()) (nextPhys := pa2) (nextSlots := sa2) hcost_lin hcost_can (by omega) (by omega) hloop_eq hb
+              try rw [BitVec.add_assoc msgPtr 24#64 8#64, show (24#64 : BitVec 64) + 8#64 = BitVec.ofNat 64 (24 + 8) from rfl]
               iDestruct (ptsToU64_to_raw_at ($off8Nat msgPtr) newPtr) with [hptr] as hptr_r
               let R2 : SepProp := ctx ∗ ptsToUninit (ab 0 + 24#64) 48 ∗
                 MaybeExactNestedByteVecOwn ($modeId == .canon) block ($othBase) ($othAcc) ∗

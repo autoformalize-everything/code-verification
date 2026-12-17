@@ -34,7 +34,10 @@ set_option autoImplicit false
 
 namespace SignalPqxdh.Security.ReductionDsl.KeyInd
 
-open _root_.ReductionDsl hiding B PTag U32 bundleOfV bundleT bundleV dhSecretsT drKeyOfV drKeyT drKeyV hdrOfV hdrT hdrV keyIndCodec keyIndQT keyIndQenc keyIndRT keyIndRdec keyIndRenc pqPrimIface pqSigAndDdhIface sampleIndex sidT sidV
+open _root_.ReductionDsl hiding
+  B PTag U32 bundleOfV bundleT bundleV dhSecretsT drKeyOfV drKeyT drKeyV hdrOfV hdrT hdrV
+  keyIndCodec keyIndQT keyIndQenc keyIndRT keyIndRdec keyIndRenc pqPrimIface pqSigAndDdhIface
+  sampleIndex sidT sidV
 open SignalPqxdh SignalPqxdh.LegacyCosted SignalPqxdh.Security
 open OracleSpec OracleComp RoKem
 
@@ -84,8 +87,7 @@ attribute [simp] bundleV hdrV drKeyV sidV keyIndRenc keyIndQenc
 theorem shcrPostC_eq_tail (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List PT}
     (s : Var Γ₁ shcrStTy) (q : Var Γ₂ keyIndQueryTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
     shcrPostC (Δ := Δ) S K s q =
-      caseSumV (v q) (fun u => onBase s fun g => initPrinB K g u) (shcrPostTailC S K s) :=
-  rfl
+      caseSumV (v q) (fun u => onBase s fun g => initPrinB K g u) (shcrPostTailC S K s) := rfl
 
 @[expose] def shcr1KeyPreC (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List PT}
     (s : Var Γ₁ shcrStTy) (q : Var Γ₂ keyIndQueryTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
@@ -94,7 +96,8 @@ theorem shcrPostC_eq_tail (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List PT}
   caseOptV (v p) (bindV (shcr1KeyPostC S K s q) fun r => .ret (.inl (v r))) fun d =>
   .ret (.inr (.pair (buPqspkB (.fst (.snd (v d)))) (.pair (v d) (v s))))
 
-/-- Two-stage `ReductionDsl` program for `shcrReductionKeyInd1KeyCore S b` with extraction bound `Q` and state-list bound `K`. -/
+/-- Two-stage `ReductionDsl` program for `shcrReductionKeyInd1KeyCore S b` with extraction bound `Q` and state-list
+    bound `K`. -/
 @[expose] def shcrKeyInd1KeyProg (S : Setup) (Q K : Nat) :
     TwoStageCostedReduction pqxdhOps pqPrimIface (keyIndSpec S) (keyIndCodec S)
       (.prod (B 1568) (B 3168)) .unit .bool (B 1568) (.prod (B 32) (B 1568)) (B 1568) where
@@ -122,30 +125,25 @@ abbrev shcrKeyInd1KeyDslProg (S : Setup) (b : QueryBudget) :=
 theorem initPrin1KeyB_cost_le (K : Nat) {Γ₁ Γ₂ Δ : List PT}
     (st : Var Γ₁ keyIndStateTy) (u : Var Γ₂ .nat) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
     (initPrin1KeyB (Δ := Δ) K st u).cost ≤ (initPrinB (Δ := Δ) K st u).cost := by
-  simp only [initPrin1KeyB, initPrinB, bindV, eAny, natEq,
-    stPrin, stSecb, stSpks, stOpks, stSess, stResps, stUsedO, stUsedN, stKyb, stRo, stAdv,
-    stUpd, stMk, peMk, rs, rNone, rInitPrin,
+  simp only [initPrin1KeyB, initPrinB, bindV, eAny, natEq, stPrin, stSecb, stSpks, stOpks, stSess,
+    stResps, stUsedO, stUsedN, stKyb, stRo, stAdv, stUpd, stMk, peMk, rs, rNone, rInitPrin,
     cost_sBytes32, cost_qX25519Base, cost_qSigPkGen, cost_v, Comp.cost, Expr.cost]
   simp (discharger := clear *- ; omega) only [Nat.max_eq_right]
   omega
 
 theorem initPrin1KeyB_queries_le (K : Nat) {Γ₁ Γ₂ Δ : List PT}
     (st : Var Γ₁ keyIndStateTy) (u : Var Γ₂ .nat) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
-    (initPrin1KeyB (Δ := Δ) K st u).queries primW primWS ≤
-      (initPrinB (Δ := Δ) K st u).queries primW primWS := by
+    (initPrin1KeyB (Δ := Δ) K st u).queries primW primWS ≤ (initPrinB (Δ := Δ) K st u).queries primW primWS := by
   simp [initPrin1KeyB, initPrinB, bindV, Comp.queries]
 
-theorem caseSumV_cost_le_left {τ₁ τ₂ τ : PT} {Γ : List PT}
-    (e : Expr pqxdhOps Γ (.sum τ₁ τ₂))
+theorem caseSumV_cost_le_left {τ₁ τ₂ τ : PT} {Γ : List PT} (e : Expr pqxdhOps Γ (.sum τ₁ τ₂))
     (l₁ l₂ : Var (τ₁ :: Γ) τ₁ → Comp pqxdhOps pqPrimIface (τ₁ :: Γ) τ)
-    (r : Var (τ₂ :: Γ) τ₂ → Comp pqxdhOps pqPrimIface (τ₂ :: Γ) τ)
-    (hl : (l₁ .zero).cost ≤ (l₂ .zero).cost) :
+    (r : Var (τ₂ :: Γ) τ₂ → Comp pqxdhOps pqPrimIface (τ₂ :: Γ) τ) (hl : (l₁ .zero).cost ≤ (l₂ .zero).cost) :
     (caseSumV e l₁ r).cost ≤ (caseSumV e l₂ r).cost := by
   dsimp only [caseSumV, Comp.cost]
   omega
 
-theorem caseSumV_queries_le_left {τ₁ τ₂ τ : PT} {Γ : List PT}
-    (e : Expr pqxdhOps Γ (.sum τ₁ τ₂))
+theorem caseSumV_queries_le_left {τ₁ τ₂ τ : PT} {Γ : List PT} (e : Expr pqxdhOps Γ (.sum τ₁ τ₂))
     (l₁ l₂ : Var (τ₁ :: Γ) τ₁ → Comp pqxdhOps pqPrimIface (τ₁ :: Γ) τ)
     (r : Var (τ₂ :: Γ) τ₂ → Comp pqxdhOps pqPrimIface (τ₂ :: Γ) τ)
     (hl : (l₁ .zero).queries primW primWS ≤ (l₂ .zero).queries primW primWS) :
@@ -153,47 +151,19 @@ theorem caseSumV_queries_le_left {τ₁ τ₂ τ : PT} {Γ : List PT}
   dsimp only [caseSumV, Comp.queries]
   omega
 
-private theorem securityStepCostBudget_le_legacy (S : Setup) (b : QueryBudget) :
-    _root_.SignalPqxdh.Security.stepCostBudget S b ≤
-      _root_.SignalPqxdh.LegacyCosted.stepCostBudget S b := by
-  refine (security_stepCostBudget_le S b).trans ?_
-  unfold stepCostBudget _root_.SignalPqxdh.LegacyCosted.stepCostBudget
-  obtain ⟨d, hd⟩ := Nat.exists_eq_add_of_le _root_.SignalPqxdh.Security.two_pow_16_le_stepCostLead
-  rw [hd]
-  have hEq : (2 ^ 16 + d) * (b.q_total + S.N_dh + S.N_sess_tot + 1) ^ 2 =
-      ((2 ^ 16 + d) * (b.q_total + 1) * (b.q_total + S.N_dh + S.N_sess_tot + 1) +
-        2 ^ 11 * S.N_dh ^ 2 + 2 ^ 8 * S.N_dh * S.N_sess_tot) +
-      ((2 ^ 16 + d) * (b.q_total + 1) * (S.N_dh + S.N_sess_tot) +
-        63488 * S.N_dh ^ 2 + 130816 * S.N_dh * S.N_sess_tot + 65536 * S.N_sess_tot ^ 2 +
-        d * (S.N_dh + S.N_sess_tot) ^ 2) := by ring
-  rw [hEq]
-  exact Nat.le_add_right _ _
-
 theorem initPrin1KeyB_size_le (K : Nat) {Γ₁ Γ₂ Δ : List PT}
     (st : Var Γ₁ keyIndStateTy) (u : Var Γ₂ .nat) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
     (initPrin1KeyB (Δ := Δ) K st u).size ≤ (initPrinB (Δ := Δ) K st u).size := by
-  simp only [initPrin1KeyB, initPrinB, bindV, eAny, natEq,
-    stPrin, stSecb, stSpks, stOpks, stSess, stResps, stUsedO, stUsedN, stKyb, stRo, stAdv,
-    stUpd, stMk, peMk, rs, rNone, rInitPrin,
-    sBytes32, qX25519Base, qSigPkGen, v, Comp.size, Expr.size]
-  omega
+  simp only [initPrin1KeyB, initPrinB, bindV, eAny, natEq, stPrin, stSecb, stSpks, stOpks, stSess,
+    stResps, stUsedO, stUsedN, stKyb, stRo, stAdv, stUpd, stMk, peMk, rs, rNone, rInitPrin,
+    sBytes32, qX25519Base, qSigPkGen, v, Comp.size, Expr.size]; omega
 
-theorem caseSumV_size_le_left {τ₁ τ₂ τ : PT} {Γ : List PT}
-    (e : Expr pqxdhOps Γ (.sum τ₁ τ₂))
+theorem caseSumV_size_le_left {τ₁ τ₂ τ : PT} {Γ : List PT} (e : Expr pqxdhOps Γ (.sum τ₁ τ₂))
     (l₁ l₂ : Var (τ₁ :: Γ) τ₁ → Comp pqxdhOps pqPrimIface (τ₁ :: Γ) τ)
-    (r : Var (τ₂ :: Γ) τ₂ → Comp pqxdhOps pqPrimIface (τ₂ :: Γ) τ)
-    (hl : (l₁ .zero).size ≤ (l₂ .zero).size) :
+    (r : Var (τ₂ :: Γ) τ₂ → Comp pqxdhOps pqPrimIface (τ₂ :: Γ) τ) (hl : (l₁ .zero).size ≤ (l₂ .zero).size) :
     (caseSumV e l₁ r).size ≤ (caseSumV e l₂ r).size := by
   dsimp only [caseSumV, Comp.size]
   omega
-
-@[simp] private theorem sh_partnerC_size {Γ₁ Γ₂ Δ : List PT} [Ext Γ₁ Δ] [Ext Γ₂ Δ]
-    (s : Var Γ₁ keyIndSessionEntryTy) (r : Var Γ₂ keyIndRespEntryTy) :
-    (partnerC (Δ := Δ) s r).size = 211 := by
-  simp only [partnerC, bindV, qPow8, getDBytes, optBytesEq, eLet2, eLet, eCaseOpt,
-    eqB, litB, v, Comp.size, Expr.size]
-  simp only [_root_.SignalPqxdh.LegacyCosted.pqxdhOps, _root_.SignalPqxdh.LegacyCosted.pqBytesOps,
-    Ops.sum, Sum.elim_inl]
 
 /-! ## Branch evaluation and invariant preservation -/
 
@@ -201,19 +171,16 @@ theorem initPrin1KeyB_eval (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List PT} [Ext
     (st : Var Γ₁ keyIndStateTy) (env : Env Δ) (s : KeyIndState S)
     (hs : env.get (Ext.wk st) = keyIndStateToVal s) (hB : KeyIndListsBounded s K)
     (uV : Var Γ₂ .nat) (u : Fin S.N_id) (hu : env.get (Ext.wk uV) = u.val) :
-    (initPrin1KeyB K st uV).eval env =
-      encRS <$> (pqxdhKeyIndImpl1KeyRoPrim S (.initPrin u)).run s := by
+    (initPrin1KeyB K st uV).eval env = encRS <$> (pqxdhKeyIndImpl1KeyRoPrim S (.initPrin u)).run s := by
   unfold initPrin1KeyB
   core_simp [hs, hu, List.take_of_length_le, hB.principals_le]
   simp only [pqxdhKeyIndImpl1KeyRoPrim]
-  by_cases h : (s.principals.any fun x => x.1 == ↑u) = true
-  · simp [h, encRS, keyIndRespToVal, keyIndRenc]
-  · simp [h, encRS, keyIndRespToVal, keyIndRenc, liftM, sampleScalar32]
+  by_cases h : (s.principals.any fun x => x.1 == ↑u) = true <;> simp [h, encRS, keyIndRespToVal, keyIndRenc, liftM,
+    sampleScalar32]
 
 theorem pqxdhKeyIndImpl1KeyRoPrim_hol (S : Setup) (n : Nat) (q : KeyIndQuery S)
     (s : KeyIndState S) (hB : KeyIndListsBounded s n) :
-    HoldsOnLeaves (fun x => KeyIndListsBounded x.2 (n + 1))
-      ((pqxdhKeyIndImpl1KeyRoPrim S q).run s) := by
+    HoldsOnLeaves (fun x => KeyIndListsBounded x.2 (n + 1)) ((pqxdhKeyIndImpl1KeyRoPrim S q).run s) := by
   cases q with
   | initPrin u =>
     obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10⟩ := hB
@@ -221,12 +188,11 @@ theorem pqxdhKeyIndImpl1KeyRoPrim_hol (S : Setup) (n : Nat) (q : KeyIndQuery S)
     khol_simp
     split
     · exact HoldsOnLeaves.pure (by khol_leaf)
-    · refine HoldsOnLeaves.bind_const _ fun _ => HoldsOnLeaves.bind_const _ fun _ => ?_
-      khol_simp
-      exact HoldsOnLeaves.pure (by khol_leaf)
-  | _ =>
-    simpa [pqxdhKeyIndImpl1KeyRoPrim, StateT.run_bind, StateT.run_get, pure_bind] using
-      pqxdhKeyIndImplPrim_hol true S n _ s hB
+    · exact HoldsOnLeaves.bind_const _ fun _ => HoldsOnLeaves.bind_const _ fun _ => by
+        khol_simp
+        exact HoldsOnLeaves.pure (by khol_leaf)
+  | _ => simpa [pqxdhKeyIndImpl1KeyRoPrim, StateT.run_bind, StateT.run_get,
+      pure_bind] using pqxdhKeyIndImplPrim_hol true S n _ s hB
 
 theorem pqxdhKeyIndShCrPrimImpl1Key_inv (S : Setup) (pk sk : Bytes) (n : ℕ) (q : KeyIndQuery S)
     (h : KeyIndShCrState S) (hI : ShInv pk sk n h) :
@@ -234,29 +200,24 @@ theorem pqxdhKeyIndShCrPrimImpl1Key_inv (S : Setup) (pk sk : Bytes) (n : ℕ) (q
       ((pqxdhKeyIndShCrPrimImpl1Key true S q).run h) := by
   cases q with
   | initPrin u =>
-    simp only [pqxdhKeyIndShCrPrimImpl1Key, liftShCrBasePrim, StateT.run]
     exact HoldsOnLeaves.bind (pqxdhKeyIndImpl1KeyRoPrim_hol S n (.initPrin u) h.base hI.bnd)
-      fun p hp => HoldsOnLeaves.pure ⟨hp, hI.tpk, hI.tsk⟩
-  | _ =>
-    simpa [pqxdhKeyIndShCrPrimImpl1Key] using pqxdhKeyIndShCrPrimImpl_inv S pk sk n _ h hI
+      fun _ hp => HoldsOnLeaves.pure ⟨hp, hI.tpk, hI.tsk⟩
+  | _ => simpa [pqxdhKeyIndShCrPrimImpl1Key] using pqxdhKeyIndShCrPrimImpl_inv S pk sk n _ h hI
 
 theorem shcr1KeyPostC_eval (S : Setup) (K n : Nat) {Γ₁ Γ₂ Δ : List PT} [Ext Γ₁ Δ] [Ext Γ₂ Δ]
     (sV : Var Γ₁ shcrStTy) (qV : Var Γ₂ keyIndQueryTy) (env : Env Δ) (q : KeyIndQuery S)
     (h : KeyIndShCrState S) (sIdx : Nat) (chosen : Bytes)
-    (hs : env.get (Ext.wk sV) = shcrStToVal h sIdx chosen)
-    (hq : env.get (Ext.wk qV) = keyIndQueryToVal q)
+    (hs : env.get (Ext.wk sV) = shcrStToVal h sIdx chosen) (hq : env.get (Ext.wk qV) = keyIndQueryToVal q)
     (hB : KeyIndListsBounded h.base n) (hn : n + 1 ≤ K) :
-    (shcr1KeyPostC S K sV qV).eval env =
-      encSCS sIdx chosen <$> (pqxdhKeyIndShCrPrimImpl1Key true S q).run h := by
+    (shcr1KeyPostC S K sV qV).eval env = encSCS sIdx chosen <$> (pqxdhKeyIndShCrPrimImpl1Key true S q).run h := by
   cases q with
   | initPrin u =>
-    have hK : KeyIndListsBounded h.base K := hB.mono (by omega)
     unfold shcr1KeyPostC pqxdhKeyIndShCrPrimImpl1Key
     simp only [caseSumV, Comp.eval, Expr.eval, v, hq, keyIndQueryToVal]
     refine Eq.trans (b := encSCS sIdx chosen <$>
-        (liftShCrBasePrim (S := S) (pqxdhKeyIndImpl1KeyRoPrim S (.initPrin u))).run h) ?_ rfl
+      (liftShCrBasePrim (S := S) (pqxdhKeyIndImpl1KeyRoPrim S (.initPrin u))).run h) ?_ rfl
     exact onBase_eval S _ _ h sIdx chosen (by simpa [Ext.step_wk', Env.get_succ'] using hs) _ _
-      (initPrin1KeyB_eval S K _ _ h.base rfl hK _ u rfl)
+      (initPrin1KeyB_eval S K _ _ h.base rfl (hB.mono (by omega)) _ u rfl)
   | _ =>
     have hEq : (shcr1KeyPostC S K sV qV).eval env = (shcrPostC S K sV qV).eval env := by
       rw [shcrPostC_eq_tail]
@@ -281,45 +242,37 @@ theorem shcr1KeyPreC_eval (S : Setup) (K n : ℕ) (q : KeyIndQuery S) (h : KeyIn
         (.cons (shcrStToVal h sIdx chosen) (.cons (keyIndQueryToVal q) .nil)) =
       Sum.map (encSCS sIdx chosen) (Prod.map id (Prod.map encPause (shcrStToVal · sIdx chosen))) <$>
         stepMid1Key S sIdx q h := by
-  have hK : KeyIndListsBounded h.base K := hB.mono (by omega)
   unfold shcr1KeyPreC
   simp only [bindV, caseOptV, Comp.eval]
-  rw [pauseCheckC_eval S K _ _ h sIdx chosen rfl hK _ q rfl]
+  rw [pauseCheckC_eval S K _ _ h sIdx chosen rfl (hB.mono (by omega)) _ q rfl]
   simp only [stepMid1Key, map_eq_bind_pure_comp, bind_assoc, pure_bind, Function.comp_def]
   refine bind_congr fun o => ?_
-  rcases o with _ | d
+  rcases o with _ | ⟨sid, bu, k, e⟩
   · simp only [Option.map_none, Expr.eval]
     rw [shcr1KeyPostC_eval S K n _ _ _ q h sIdx chosen rfl rfl hB hn]
     simp [map_eq_bind_pure_comp, Expr.eval, v]
-  · obtain ⟨sid, bu, k, e⟩ := d
-    simp [Expr.eval, v, encPause, shcrStToVal, preKeyBundleToVal]
+  · simp [Expr.eval, v, encPause, shcrStToVal, preKeyBundleToVal]
 
 theorem stepUntilShCr1Key_eq (S : Setup) (sIdx : ℕ) (mx : OracleComp (unifSpec + keyIndSpec S) Bool)
     (h : KeyIndShCrState S) (fuel : ℕ) :
     stepUntilShCrFuelKeyInd1KeyPrim S sIdx mx h fuel =
       Gsh S <$> stepUntilPauseFuel false (stepMid1Key S sIdx) mx fuel h := by
   refine stepUntilPauseFuel_char false (stepMid1Key S sIdx) (Gsh S)
-    (fun mx fuel h => stepUntilShCrFuelKeyInd1KeyPrim S sIdx mx h fuel) ?_ ?_ ?_ ?_ mx fuel h
-  · intro a fuel s; rfl
-  · intro uq k fuel s
-    simp only [stepUntilShCrFuelKeyInd1KeyPrim]
-    rw [OracleComp.construct_query_bind]
-  · intro gq k s
-    simp only [stepUntilShCrFuelKeyInd1KeyPrim]
-    rw [OracleComp.construct_query_bind]
+    (fun mx fuel h => stepUntilShCrFuelKeyInd1KeyPrim S sIdx mx h fuel) (fun _ _ _ => rfl)
+    (fun _ _ _ _ => by simp only [stepUntilShCrFuelKeyInd1KeyPrim]; rw [OracleComp.construct_query_bind])
+    (fun _ _ _ => by simp only [stepUntilShCrFuelKeyInd1KeyPrim]; rw [OracleComp.construct_query_bind]; rfl)
+    (fun _ _ _ _ => ?_) mx fuel h
+  simp only [stepUntilShCrFuelKeyInd1KeyPrim]
+  rw [OracleComp.construct_query_bind]
+  dsimp only
+  rw [tryPauseMid_shallow, bind_map_left]
+  simp only [stepMid1Key, bind_assoc]
+  refine bind_congr fun o => ?_
+  rcases o with _ | d
+  · simp only [Option.map_none, map_eq_bind_pure_comp, bind_assoc]
     rfl
-  · intro gq k fuel s
-    simp only [stepUntilShCrFuelKeyInd1KeyPrim]
-    rw [OracleComp.construct_query_bind]
-    dsimp only
-    rw [tryPauseMid_shallow, bind_map_left]
-    simp only [stepMid1Key, bind_assoc]
-    refine bind_congr fun o => ?_
-    rcases o with _ | d
-    · simp only [Option.map_none, map_eq_bind_pure_comp, bind_assoc]
-      rfl
-    · simp only [Option.map_some, pure_bind]
-      rfl
+  · simp only [Option.map_some, pure_bind]
+    rfl
 
 theorem runWithFuelShCr1Key_eq (S : Setup) (mx : OracleComp (unifSpec + keyIndSpec S) Bool)
     (h : KeyIndShCrState S) (fuel : ℕ) :
@@ -327,18 +280,14 @@ theorem runWithFuelShCr1Key_eq (S : Setup) (mx : OracleComp (unifSpec + keyIndSp
       runWithFuelPrim false (fun q s => (pqxdhKeyIndShCrPrimImpl1Key true S q).run s) mx fuel h := by
   have := runWithFuelPrim_char false (fun q s => (pqxdhKeyIndShCrPrimImpl1Key true S q).run s) id
     (fun mx fuel h => runWithFuelKeyInd1KeyShCrPrim S mx h fuel) (fun _ _ _ => rfl)
-    (fun uq k fuel s => by
-      simp only [runWithFuelKeyInd1KeyShCrPrim]; rw [OracleComp.construct_query_bind])
-    (fun gq k s => by
-      simp only [runWithFuelKeyInd1KeyShCrPrim]; rw [OracleComp.construct_query_bind]; rfl)
-    (fun gq k fuel s => by
-      simp only [runWithFuelKeyInd1KeyShCrPrim]; rw [OracleComp.construct_query_bind]) mx fuel h
+    (fun _ _ _ _ => by simp only [runWithFuelKeyInd1KeyShCrPrim]; rw [OracleComp.construct_query_bind])
+    (fun _ _ _ => by simp only [runWithFuelKeyInd1KeyShCrPrim]; rw [OracleComp.construct_query_bind]; rfl)
+    (fun _ _ _ _ => by simp only [runWithFuelKeyInd1KeyShCrPrim]; rw [OracleComp.construct_query_bind]) mx fuel h
   rw [this, id_map]
 
 theorem stepMid1Key_inv (S : Setup) (sIdx : ℕ) (pk sk : Bytes) (n : ℕ) (q : KeyIndQuery S)
     (h : KeyIndShCrState S) (hI : ShInv pk sk n h) :
-    HoldsOnLeaves (PreStepInvC (ShInv pk sk) (fun d : PauseMid S => d.2.1.pqspkB) n)
-      (stepMid1Key S sIdx q h) := by
+    HoldsOnLeaves (PreStepInvC (ShInv pk sk) (fun d : PauseMid S => d.2.1.pqspkB) n) (stepMid1Key S sIdx q h) := by
   unfold stepMid1Key
   refine HoldsOnLeaves.bind_const _ fun o => ?_
   rcases o with _ | d
@@ -369,24 +318,20 @@ theorem stepMid1Key_inv (S : Setup) (sIdx : ℕ) (pk sk : Bytes) (n : ℕ) (q : 
   findCollision := fun st => findCollisionKeyInd1KeyPrim S b (toShallow st)
   q_prim := primQueryBudget S b
 
-theorem kemShCrExp_mid1Key_core (P : Primitives) (S : Setup) (b : QueryBudget)
-    (A : KeyIndAdversary S) :
+theorem kemShCrExp_mid1Key_core (P : Primitives) (S : Setup) (b : QueryBudget) (A : KeyIndAdversary S) :
     KemShCr P (shcrReductionKeyInd1KeyCore S b A) = KemShCr P (midAdv1Key S b A) := by
   refine SignalPqxdh.Security.ReductionDsl.AuthHs.kemShCr_eq_of_choosePk_spk_send
     P S (shcrReductionKeyInd1KeyCore S b A) (midAdv1Key S b A) toShallow
     (fun bIdx sIdx pk sk => do
       let secb ← embedUnif ($ᵗ Bool)
-      let r ← stepUntilPauseFuel false (stepMid1Key S sIdx) A.run b.q_total
-        (initSh S secb bIdx pk sk)
+      let r ← stepUntilPauseFuel false (stepMid1Key S sIdx) A.run b.q_total (initSh S secb bIdx pk sk)
       pure (chosenOf pk r.2, (pk, sk, sIdx, r))) ?_ ?_ (fun _ _ _ => rfl)
   · intro pk sk
-    simp only [shcrReductionKeyInd1KeyCore, choosePkKeyInd1KeyPrimAt, map_eq_bind_pure_comp,
-      bind_assoc, pure_bind, Function.comp_def]
-    refine bind_congr fun idx => bind_congr fun secb => ?_
+    simp only [shcrReductionKeyInd1KeyCore, choosePkKeyInd1KeyPrimAt, map_eq_bind_pure_comp, bind_assoc, pure_bind,
+      Function.comp_def]
+    refine bind_congr fun _ => bind_congr fun _ => ?_
     rw [stepUntilShCr1Key_eq, bind_map_left]
-    refine bind_congr fun r => ?_
-    obtain ⟨c, st⟩ := r
-    rcases st with ⟨a, h⟩ | ⟨q, d, h, k⟩ <;> rfl
+    exact bind_congr fun ⟨_, st⟩ => by rcases st with ⟨_, _⟩ | ⟨_, _, _, _⟩ <;> rfl
   · intro pk sk
     simp only [midAdv1Key, midRun1Key]
     split_ifs <;> simp only [map_eq_bind_pure_comp, bind_assoc, pure_bind, Function.comp_def]
@@ -406,20 +351,18 @@ theorem stepPreD1Key_eq (S : Setup) (Q K K' : ℕ) (sIdx : ℕ) (pk sk : Bytes) 
         (Prod.map id (Prod.map encPause (shcrStToVal · sIdx pk))) <$> stepMid1Key S sIdx q h := by
   unfold stepPreD1Key
   have hpre : (shcrKeyInd1KeyProg S Q K).handlePre.eval
-      (.cons (shcrStToVal h sIdx pk) (.cons (keyIndQueryToVal q) .nil)) = _ :=
+    (.cons (shcrStToVal h sIdx pk) (.cons (keyIndQueryToVal q) .nil)) = _ :=
     shcr1KeyPreC_eval S K K' q h sIdx pk hI.bnd hK
   rw [hpre, map_eq_bind_pure_comp, map_eq_bind_pure_comp]
   erw [bind_assoc]
   refine bind_congr fun x => ?_
   rcases x with ⟨r, h'⟩ | ⟨c, d, h'⟩
-  · have hr : valToKeyIndResp (keyIndRespToVal r) = r := keyIndRdec_keyIndRenc r
-    simp only [Function.comp_apply, Sum.map_inl, encSCS, Prod.map, id]
+  · simp only [Function.comp_apply, Sum.map_inl, encSCS, Prod.map, id]
     erw [pure_bind]
-    simp only [hr]
+    simp only [keyIndRdec_keyIndRenc]
   · rfl
 
-theorem eval1_1Key_unfold (S : Setup) (Q K : ℕ) (A : KeyIndAdversary S) (pk sk : Bytes)
-    (fuel : ℕ) :
+theorem eval1_1Key_unfold (S : Setup) (Q K : ℕ) (A : KeyIndAdversary S) (pk sk : Bytes) (fuel : ℕ) :
     (shcrKeyInd1KeyProg S Q K).eval1 (fun _ => A.run) (pk, sk) fuel false =
     (do
       let (_, st0) ← (shcrKeyInd1KeyProg S Q K).init.eval (.cons (pk, sk) .nil)
@@ -432,50 +375,46 @@ theorem eval1_1Key_unfold (S : Setup) (Q K : ℕ) (A : KeyIndAdversary S) (pk sk
       | (c?, .paused gq p stPaused c) =>
         let ch1 := c?.getD pk
         pure (ch1, .paused gq ch1 p stPaused c) :
-      OracleComp PrimBaseSpec (Bytes × Mid (keyIndSpec S) Bool pauseTy.denote
-        shcrStTy.denote Bytes)) := by
+      OracleComp PrimBaseSpec (Bytes × Mid (keyIndSpec S) Bool pauseTy.denote shcrStTy.denote Bytes)) := by
   unfold TwoStageCostedReduction.eval1
-  refine bind_congr (m := OracleComp PrimBaseSpec) fun ast0 => ?_
-  rcases ast0 with ⟨a, st0⟩
-  dsimp only
-  rw [GRed2_run1_eq_stepUntilPauseFuel (shcrKeyInd1KeyProg S Q K) false pk A.run fuel st0,
-    bind_map_left]
-  refine bind_congr2 ?_ fun r => ?_
-  · congr 1; funext q st; unfold stepPreD1Key
-    refine bind_congr fun x => ?_
-    rcases x with ⟨_, _⟩ | ⟨_, _, _⟩ <;> rfl
-  rcases r with ⟨c?, ⟨aOut, stFinal⟩ | ⟨gq, p, stPaused, c⟩⟩ <;> rfl
+  refine bind_congr (m := OracleComp PrimBaseSpec) fun ⟨_, st0⟩ => ?_
+  dsimp only; rw [GRed2_run1_eq_stepUntilPauseFuel (shcrKeyInd1KeyProg S Q K) false pk A.run fuel st0, bind_map_left]
+  refine bind_congr2 (by
+    congr 1
+    funext q st
+    unfold stepPreD1Key
+    exact bind_congr fun x => by rcases x with ⟨_, _⟩ | ⟨_, _, _⟩ <;> rfl)
+    fun ⟨_, s⟩ => by rcases s with ⟨_, _⟩ | ⟨_, _, _, _⟩ <;> rfl
 
 theorem stepRun1Key_bounded (S : Setup) (Q K Ks sIdx : ℕ) (pk sk : Bytes) (A : KeyIndAdversary S)
     (h0 : KeyIndShCrState S) (hI0 : ShInv pk sk 0 h0)
-    (hA : IsQueryBoundP A.run (fun q : ℕ ⊕ KeyIndQuery S => q.isRight = true) Ks)
-    (hK : Ks + 1 ≤ K) :
+    (hA : IsQueryBoundP A.run (fun q : ℕ ⊕ KeyIndQuery S => q.isRight = true) Ks) (hK : Ks + 1 ≤ K) :
     HoldsOnLeaves (Stage1InvC (ShInv pk sk) (fun d : PauseMid S => d.2.1.pqspkB) Ks)
         (stepUntilPauseFuel false (stepMid1Key S sIdx) A.run Ks h0) ∧
       stepUntilPauseFuel false (stepPreD1Key S Q K) A.run Ks (shcrStToVal h0 sIdx pk) =
         Prod.map id (RedProg2State.mapSt encPause (shcrStToVal · sIdx pk)) <$>
           stepUntilPauseFuel false (stepMid1Key S sIdx) A.run Ks h0 :=
-  stepUntilPauseFuel_map_boundedC false encPause (shcrStToVal · sIdx pk)
-    (ShInv pk sk) (fun d : PauseMid S => d.2.1.pqspkB) (fun hnm hI => ShInv.mono hnm hI)
-    (stepMid1Key S sIdx) (stepPreD1Key S Q K) Ks
-    (fun _ q st hn hI => stepPreD1Key_eq S Q K _ sIdx pk sk q st hI (by omega))
+  stepUntilPauseFuel_map_boundedC false encPause (shcrStToVal · sIdx pk) (ShInv pk sk)
+    (fun d : PauseMid S => d.2.1.pqspkB) (fun hnm hI => ShInv.mono hnm hI)
+    (stepMid1Key S sIdx) (stepPreD1Key S Q K) Ks (fun _ q st hn hI => stepPreD1Key_eq S Q K _ sIdx pk sk q st hI (by
+      omega))
     (fun n q st hI => stepMid1Key_inv S sIdx pk sk n q st hI) A.run Ks hA Ks 0 h0 hI0 (by omega)
 
 theorem midRun1Key_inv (S : Setup) (b : QueryBudget) (A : KeyIndAdversary S) (pk sk : Bytes)
     (hA : IsQueryBoundP A.run (fun q : ℕ ⊕ KeyIndQuery S => q.isRight = true) b.q_total) :
-    HoldsOnLeaves
-      (fun x => Stage1InvC (ShInv pk sk) (fun d : PauseMid S => d.2.1.pqspkB) b.q_total x.2)
+    HoldsOnLeaves (fun x => Stage1InvC (ShInv pk sk) (fun d : PauseMid S => d.2.1.pqspkB) b.q_total x.2)
       (midRun1Key S b A pk sk) := by
   unfold midRun1Key
   split_ifs
-  · refine HoldsOnLeaves.bind_const _ fun secb => ?_
-    exact HoldsOnLeaves.bind (stepRun1Key_bounded S b.q_total (b.q_total + 1) b.q_total 0 pk sk A
-      (initSh S secb 0 pk sk) (initSh_inv _ _ _ _ _) hA le_rfl).1 fun _ hr => HoldsOnLeaves.pure hr
-  · refine HoldsOnLeaves.bind_const _ fun uIdx => HoldsOnLeaves.bind_const _ fun jIdx =>
-      HoldsOnLeaves.bind_const _ fun sIdx => HoldsOnLeaves.bind_const _ fun secb => ?_
-    exact HoldsOnLeaves.bind (stepRun1Key_bounded S b.q_total (b.q_total + 1) b.q_total sIdx pk sk A
-      (initSh S secb (uIdx * S.N_recv + jIdx) pk sk)
-      (initSh_inv _ _ _ _ _) hA le_rfl).1 fun _ hr => HoldsOnLeaves.pure hr
+  · exact HoldsOnLeaves.bind_const _ fun secb => HoldsOnLeaves.bind
+      (stepRun1Key_bounded S b.q_total (b.q_total +
+        1) b.q_total 0 pk sk A (initSh S secb 0 pk sk) (initSh_inv _ _ _ _ _) hA le_rfl).1
+      fun _ hr => HoldsOnLeaves.pure hr
+  · exact HoldsOnLeaves.bind_const _ fun uIdx => HoldsOnLeaves.bind_const _ fun jIdx =>
+      HoldsOnLeaves.bind_const _ fun sIdx => HoldsOnLeaves.bind_const _ fun secb => HoldsOnLeaves.bind
+        (stepRun1Key_bounded S b.q_total (b.q_total + 1) b.q_total sIdx pk sk A
+          (initSh S secb (uIdx * S.N_recv + jIdx) pk sk) (initSh_inv _ _ _ _ _) hA le_rfl).1
+        fun _ hr => HoldsOnLeaves.pure hr
 
 theorem shcr1KeyInit_eval (S : Setup) (Q K : ℕ) (pk sk : Bytes) :
     (shcrKeyInd1KeyProg S Q K).init.eval (.cons (pk, sk) .nil) =
@@ -490,10 +429,8 @@ theorem shcr1KeyInit_eval (S : Setup) (Q K : ℕ) (pk sk : Bytes) :
         pure ((), shcrStToVal (initSh S secb (uIdx * S.N_recv + jIdx) pk sk) sIdx pk)) :=
   shcrInit_eval S Q K pk sk
 
-theorem eval1_1Key_eq (S : Setup) (Q K : ℕ) (b : QueryBudget) (A : KeyIndAdversary S)
-    (pk sk : Bytes)
-    (hA : IsQueryBoundP A.run (fun q : ℕ ⊕ KeyIndQuery S => q.isRight = true) b.q_total)
-    (hK : b.q_total + 1 ≤ K) :
+theorem eval1_1Key_eq (S : Setup) (Q K : ℕ) (b : QueryBudget) (A : KeyIndAdversary S) (pk sk : Bytes)
+    (hA : IsQueryBoundP A.run (fun q : ℕ ⊕ KeyIndQuery S => q.isRight = true) b.q_total) (hK : b.q_total + 1 ≤ K) :
     (shcrKeyInd1KeyProg S Q K).eval1 (fun _ => A.run) (pk, sk) b.q_total false =
     (fun x => (chosenOf pk x.2.2, encMid pk x)) <$> midRun1Key S b A pk sk := by
   have hBody : ∀ bIdx sIdx secb,
@@ -501,31 +438,29 @@ theorem eval1_1Key_eq (S : Setup) (Q K : ℕ) (b : QueryBudget) (A : KeyIndAdver
         (shcrStToVal (initSh S secb bIdx pk sk) sIdx pk) >>= fun r =>
         match r with
         | (_, .done aOut stFinal) => do
-          let v ← (shcrKeyInd1KeyProg S Q K).chDone.eval (.cons stFinal (.cons aOut .nil))
-          pure (v, .done aOut stFinal)
+            let v ← (shcrKeyInd1KeyProg S Q K).chDone.eval (.cons stFinal (.cons aOut .nil))
+            pure (v, .done aOut stFinal)
         | (c?, .paused gq p stPaused c) =>
-          let ch1 := c?.getD pk
-          pure (ch1, .paused gq ch1 p stPaused c)) =
-      (stepUntilPauseFuel false (stepMid1Key S sIdx) A.run b.q_total
-        (initSh S secb bIdx pk sk) >>= fun r =>
+            let ch1 := c?.getD pk
+            pure (ch1, .paused gq ch1 p stPaused c)) =
+      (stepUntilPauseFuel false (stepMid1Key S sIdx) A.run b.q_total (initSh S secb bIdx pk sk) >>= fun r =>
         pure (chosenOf pk r.2, encMid pk (sIdx, r))) := by
     intro bIdx sIdx secb
-    obtain ⟨hInv, hEq⟩ := stepRun1Key_bounded S Q K b.q_total sIdx pk sk A
-      (initSh S secb bIdx pk sk) (initSh_inv _ _ _ _ _) hA hK
+    obtain ⟨hInv, hEq⟩ :=
+      stepRun1Key_bounded S Q K b.q_total sIdx pk sk A (initSh S secb bIdx pk sk) (initSh_inv _ _ _ _ _) hA hK
     erw [hEq, bind_map_left]
-    refine hInv.bind_congr _ _ fun r hr => ?_
-    obtain ⟨c, ⟨a, h⟩ | ⟨q, d, h, k⟩⟩ := r
+    refine hInv.bind_congr _ _ fun ⟨_, s⟩ hr => ?_
+    rcases s with ⟨_, _⟩ | ⟨_, _, _, _⟩
     · obtain ⟨rfl, hI⟩ := hr
-      simp [shcrKeyInd1KeyProg, Comp.eval, Expr.eval, shcrStToVal, chosenOf, encMid,
-        RedProg2State.mapSt, hI.tpk]
+      simp [shcrKeyInd1KeyProg, Comp.eval, Expr.eval, shcrStToVal, chosenOf, encMid, RedProg2State.mapSt, hI.tpk]
     · obtain ⟨rfl, -⟩ := hr
       rfl
   rw [eval1_1Key_unfold, shcr1KeyInit_eval]
   unfold midRun1Key
   split_ifs <;> simp only [map_eq_bind_pure_comp, bind_assoc, pure_bind, Function.comp_def]
-  · refine bind_congr fun secb => hBody 0 0 secb
-  · refine bind_congr fun uIdx => bind_congr fun jIdx => bind_congr fun sIdx =>
-      bind_congr fun secb => hBody (uIdx * S.N_recv + jIdx) sIdx secb
+  · exact bind_congr fun secb => hBody 0 0 secb
+  · exact bind_congr fun uIdx => bind_congr fun jIdx => bind_congr fun sIdx => bind_congr fun secb =>
+      hBody (uIdx * S.N_recv + jIdx) sIdx secb
 
 /-! ## DSL adversary, semantic bounds, and advantage equality -/
 
@@ -554,92 +489,79 @@ theorem stepPostD1Key_eq (S : Setup) (Q K Ks sIdx : ℕ) (pk sk chosen : Bytes) 
       Prod.map id (shcrStToVal · sIdx chosen) <$> (pqxdhKeyIndShCrPrimImpl1Key true S q).run h := by
   unfold stepPostD1Key
   have hpost : (shcrKeyInd1KeyProg S Q K).handlePost.eval
-      (.cons (shcrStToVal h sIdx chosen) (.cons (keyIndQueryToVal q) .nil)) =
+    (.cons (shcrStToVal h sIdx chosen) (.cons (keyIndQueryToVal q) .nil)) =
       encSCS sIdx chosen <$> (pqxdhKeyIndShCrPrimImpl1Key true S q).run h :=
-    shcr1KeyPostC_eval S K Ks (Γ₁ := [shcrStTy, keyIndQueryTy]) (Γ₂ := [keyIndQueryTy])
-      (Δ := [shcrStTy, keyIndQueryTy]) .zero .zero _ q h sIdx chosen rfl rfl hI.bnd hK
+    shcr1KeyPostC_eval S K Ks (Γ₁ := [shcrStTy, keyIndQueryTy]) (Γ₂ := [keyIndQueryTy]) (Δ := [shcrStTy,
+      keyIndQueryTy])
+      .zero .zero _ q h sIdx chosen rfl rfl hI.bnd hK
   rw [hpost, map_eq_bind_pure_comp, map_eq_bind_pure_comp]
   erw [bind_assoc]
   refine bind_congr fun x => ?_
-  have hr : valToKeyIndResp (keyIndRespToVal x.1) = x.1 := keyIndRdec_keyIndRenc x.1
   simp only [Function.comp_apply, encSCS, Prod.map, id]
   erw [pure_bind]
-  simp only [hr]
+  simp only [keyIndRdec_keyIndRenc]
 
-theorem eval2_1Key_done (S : Setup) (Q K fuel : ℕ) (a : Bool) (st : shcrStTy.denote)
-    (ss ct : Bytes) :
+theorem eval2_1Key_done (S : Setup) (Q K fuel : ℕ) (a : Bool) (st : shcrStTy.denote) (ss ct : Bytes) :
     (shcrKeyInd1KeyProg S Q K).eval2 (.done a st) (ss, ct) fuel false =
     (shcrKeyIndProg S Q K).finish.eval (.cons st (.cons a (.cons (ss, ct) .nil))) := by
-  simp only [TwoStageCostedReduction.eval2, pure_bind]; rfl
+  simp only [TwoStageCostedReduction.eval2, pure_bind]
+  rfl
 
 theorem eval2_1Key_paused (S : Setup) (Q K fuel : ℕ) (q : KeyIndQuery S) (ch : Bytes)
     (p : pauseTy.denote) (st : shcrStTy.denote)
-    (k : KeyIndResponse → OracleComp (unifSpec + keyIndSpec S) Bool)
-    (ss ct : Bytes) :
+    (k : KeyIndResponse → OracleComp (unifSpec + keyIndSpec S) Bool) (ss ct : Bytes) :
     (shcrKeyInd1KeyProg S Q K).eval2 (.paused q ch p st k) (ss, ct) fuel false =
     ((shcrKeyIndProg S Q K).resume.eval (.cons st (.cons p (.cons (ss, ct) .nil))) >>=
       fun (x : SCS.denote) => runWithFuelPrim false (stepPostD1Key S Q K)
         (k (valToKeyIndResp x.1)) fuel x.2 >>= fun (y : Bool × shcrStTy.denote) =>
       (shcrKeyIndProg S Q K).finish.eval (.cons y.2 (.cons y.1 (.cons (ss, ct) .nil)))) := by
   simp only [TwoStageCostedReduction.eval2]
-  refine bind_congr fun x => ?_
-  rw [runFuel_pqPrimIface_eq_runWithFuelPrim]
-  rfl
+  exact bind_congr fun _ => by
+    rw [runFuel_pqPrimIface_eq_runWithFuelPrim]
+    rfl
 
 theorem kemShCrExp_dsl1Key_mid (P : Primitives) (S : Setup) (b : QueryBudget) (K : ℕ)
     (A : KeyIndAdversary S)
-    (hA : IsQueryBoundP A.run (fun q : ℕ ⊕ KeyIndQuery S => q.isRight = true) b.q_total)
-    (hK : b.q_total + 1 ≤ K) :
+    (hA : IsQueryBoundP A.run (fun q : ℕ ⊕ KeyIndQuery S => q.isRight = true) b.q_total) (hK : b.q_total + 1 ≤ K) :
     kemShCrExp P (shcrKeyInd1KeyDslAdvK S b K A) = kemShCrExp P (midAdv1Key S b A) := by
   refine kemShCrExp_congr P (midAdv1Key S b A) (shcrKeyInd1KeyDslAdvK S b K A)
-    (fun st => Stage1InvC (ShInv st.1 st.2.1) (fun d : PauseMid S => d.2.1.pqspkB)
-      b.q_total st.2.2.2)
-    (fun st => encMid st.1 st.2.2) ?_ ?_ ?_
-  · intro pk sk
-    simp only [shcrKeyInd1KeyDslAdvK, midAdv1Key]
-    rw [eval1_1Key_eq S b.q_total K b A pk sk hA hK, Functor.map_map]
-  · intro pk sk
-    simp only [midAdv1Key]
-    exact HoldsOnLeaves.map _ (midRun1Key_inv S b A pk sk hA) fun _ hx => hx
-  · rintro ⟨pk, sk, sIdx, c, ⟨a, h⟩ | ⟨q, d, h, k⟩⟩ ⟨_, hI⟩ ss ct
-    · have hI' : ShInv pk sk b.q_total h := hI
-      show (shcrKeyInd1KeyProg S b.q_total K).eval2
-          (.done a (shcrStToVal h sIdx pk)) (ss, ct) b.q_total false =
-        findCollisionKeyInd1KeyPrim S b (pk, sk, pk, .inl (a, h)) ss ct
-      erw [eval2_1Key_done, shcrFinish_eval]
-      simp only [findCollisionKeyInd1KeyPrim, pure_bind, hI'.tpk, hI'.tsk]
-    · obtain ⟨n, r, hIn, hnr, hk⟩ := hI
-      show (shcrKeyInd1KeyProg S b.q_total K).eval2
-          (.paused q d.2.1.pqspkB (encPause d) (shcrStToVal h sIdx pk) k) (ss, ct) b.q_total
-          false =
-        findCollisionKeyInd1KeyPrim S b (pk, sk, d.2.1.pqspkB, .inr (toPaused h k d)) ss ct
-      erw [eval2_1Key_paused, shcrResume_eval S _ K d h sIdx pk ss ct (hIn.bnd.mono (by omega))]
-      erw [bind_map_left]
-      simp only [findCollisionKeyInd1KeyPrim, resumePausedKeyInd1KeyPrim, toPaused, bind_assoc]
-      refine (postKem_inv S pk sk n d h hIn ss ct).bind_congr _ _ fun p hp => ?_
-      obtain ⟨resp, h'⟩ := p
-      have hr : valToKeyIndResp (keyIndRespToVal resp) = resp := keyIndRdec_keyIndRenc resp
-      dsimp only [encSCS]
-      rw [hr]
-      obtain ⟨hInvR, hEqR⟩ := runWithFuelPrim_map_bounded false (shcrStToVal · sIdx d.2.1.pqspkB)
-        (fun n h => ShInv pk sk n h) (fun hnm hI => ShInv.mono hnm hI)
-        (fun q s => (pqxdhKeyIndShCrPrimImpl1Key true S q).run s) (stepPostD1Key S b.q_total K)
-        b.q_total (fun q st hI => stepPostD1Key_eq S b.q_total K b.q_total sIdx pk sk _ q st hI hK)
-        (fun n q st hI => pqxdhKeyIndShCrPrimImpl1Key_inv S pk sk n q st hI) (k resp) r (hk resp)
-        b.q_total (n + 1) h' hp (by omega)
-      rw [hEqR, bind_map_left, runWithFuelShCr1Key_eq]
-      refine hInvR.bind_congr _ _ fun y hy => ?_
-      obtain ⟨a, hf⟩ := y
+    (fun st => Stage1InvC (ShInv st.1 st.2.1) (fun d : PauseMid S => d.2.1.pqspkB) b.q_total st.2.2.2)
+    (fun st => encMid st.1 st.2.2)
+    (fun pk sk => by
+      simp only [shcrKeyInd1KeyDslAdvK, midAdv1Key]
+      rw [eval1_1Key_eq S b.q_total K b A pk sk hA hK, Functor.map_map])
+    (fun pk sk => HoldsOnLeaves.map _ (midRun1Key_inv S b A pk sk hA) fun _ hx => hx) ?_
+  rintro ⟨pk, sk, sIdx, c, ⟨a, h⟩ | ⟨q, d, h, k⟩⟩ ⟨_, hI⟩ ss ct
+  · show (shcrKeyInd1KeyProg S b.q_total K).eval2 (.done a (shcrStToVal h sIdx pk)) (ss, ct) b.q_total false =
+      findCollisionKeyInd1KeyPrim S b (pk, sk, pk, .inl (a, h)) ss ct
+    erw [eval2_1Key_done, shcrFinish_eval]
+    simp only [findCollisionKeyInd1KeyPrim, pure_bind, hI.tpk, hI.tsk]
+  · obtain ⟨n, r, hIn, hnr, hk⟩ := hI
+    show (shcrKeyInd1KeyProg S b.q_total K).eval2 (.paused q d.2.1.pqspkB (encPause d) (shcrStToVal h sIdx pk) k)
+        (ss, ct) b.q_total false =
+      findCollisionKeyInd1KeyPrim S b (pk, sk, d.2.1.pqspkB, .inr (toPaused h k d)) ss ct
+    erw [eval2_1Key_paused, shcrResume_eval S _ K d h sIdx pk ss ct (hIn.bnd.mono (by omega)), bind_map_left]
+    simp only [findCollisionKeyInd1KeyPrim, resumePausedKeyInd1KeyPrim, toPaused, bind_assoc]
+    refine (postKem_inv S pk sk n d h hIn ss ct).bind_congr _ _ fun ⟨resp, h'⟩ hp => ?_
+    have hr : valToKeyIndResp (keyIndRespToVal resp) = resp := keyIndRdec_keyIndRenc resp
+    dsimp only [encSCS]
+    rw [hr]
+    obtain ⟨hInvR, hEqR⟩ := runWithFuelPrim_map_bounded false (shcrStToVal · sIdx d.2.1.pqspkB)
+      (fun n h => ShInv pk sk n h) (fun hnm hI => ShInv.mono hnm hI)
+      (fun q s => (pqxdhKeyIndShCrPrimImpl1Key true S q).run s) (stepPostD1Key S b.q_total K) b.q_total
+      (fun q st hI => stepPostD1Key_eq S b.q_total K b.q_total sIdx pk sk _ q st hI hK)
+      (fun n q st hI => pqxdhKeyIndShCrPrimImpl1Key_inv S pk sk n q st hI) (k resp) r (hk resp)
+      b.q_total (n + 1) h' hp (by omega)
+    rw [hEqR, bind_map_left, runWithFuelShCr1Key_eq]
+    exact hInvR.bind_congr _ _ fun ⟨a, hf⟩ hy => by
       dsimp only [Prod.map, id]
       erw [shcrFinish_eval]
       rw [hy.tpk, hy.tsk]
 
 theorem kemShCrExp_shcrKeyInd1KeyDslAdvK_of_queryBound (P : Primitives) (S : Setup) (b : QueryBudget)
     (K : ℕ) (A : KeyIndAdversary S)
-    (hA : IsQueryBoundP A.run (fun q : ℕ ⊕ KeyIndQuery S => q.isRight = true) b.q_total)
-    (hK : b.q_total + 1 ≤ K) :
-    KemShCr P (shcrKeyInd1KeyDslAdvK S b K A) =
-      KemShCr P (shcrReductionKeyInd1KeyCore S b A) := by
+    (hA : IsQueryBoundP A.run (fun q : ℕ ⊕ KeyIndQuery S => q.isRight = true) b.q_total) (hK : b.q_total + 1 ≤ K) :
+    KemShCr P (shcrKeyInd1KeyDslAdvK S b K A) = KemShCr P (shcrReductionKeyInd1KeyCore S b A) := by
   have hDslMid : KemShCr P (shcrKeyInd1KeyDslAdvK S b K A) = KemShCr P (midAdv1Key S b A) := by
     unfold KemShCr
     rw [kemShCrExp_dsl1Key_mid P S b K A hA hK]
@@ -647,18 +569,14 @@ theorem kemShCrExp_shcrKeyInd1KeyDslAdvK_of_queryBound (P : Primitives) (S : Set
 
 theorem kemShCrExp_shcrKeyInd1KeyDslAdvK (P : Primitives) (S : Setup) (b : QueryBudget) (K : ℕ)
     (A : BoundedAdv (KeyIndAdversary S) b) (hK : b.q_total + 1 ≤ K) :
-    KemShCr P (shcrKeyInd1KeyDslAdvK S b K A.1) =
-      KemShCr P (shcrReductionKeyInd1Key S b A) := by
-  have hA : IsQueryBoundP A.1.run (fun q : ℕ ⊕ KeyIndQuery S => q.isRight = true) b.q_total := by
-    have h := A.2.2.2.2.1
-    convert h using 1; funext q; cases q <;> rfl
-  exact kemShCrExp_shcrKeyInd1KeyDslAdvK_of_queryBound P S b K A.1 hA hK
+    KemShCr P (shcrKeyInd1KeyDslAdvK S b K A.1) = KemShCr P (shcrReductionKeyInd1Key S b A) :=
+  kemShCrExp_shcrKeyInd1KeyDslAdvK_of_queryBound P S b K A.1
+    (by convert A.2.2.2.2.1 using 1; funext q; cases q <;> rfl) hK
 
 theorem kemShCrExp_shcrKeyInd1KeyDslAdv (P : Primitives) (S : Setup) (b : QueryBudget)
     (A : BoundedAdv (KeyIndAdversary S) b) :
     KemShCr P (shcrKeyInd1KeyDslAdv S b A) = KemShCr P (shcrReductionKeyInd1Key S b A) :=
-  kemShCrExp_shcrKeyInd1KeyDslAdvK P S b (keyIndLoopBound b) A (by
-    change b.q_total + 1 ≤ 2 * b.q_total + 1; omega)
+  kemShCrExp_shcrKeyInd1KeyDslAdvK P S b (keyIndLoopBound b) A (by change b.q_total + 1 ≤ 2 * b.q_total + 1; omega)
 
 /-- Exact `KemShCr` advantage equality between `shcrKeyInd1KeyDslAdv` and `shcrReductionKeyInd1Key`. -/
 theorem KemShCr_shcrKeyInd1KeyDslAdv (P : Primitives) (S : Setup) (b : QueryBudget)

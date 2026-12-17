@@ -130,8 +130,8 @@ theorem count_dot_toString (n : Nat) : (toString n).toList.count '.' = 0 := by
   rfl
 
 private theorem splitSlash_go_cons_ne {c : Char} (cur cs : List Char) (hc : c ≠ '/') :
-    Arm64.splitSlash.go cur (c :: cs) = Arm64.splitSlash.go (c :: cur) cs := by
-  conv_lhs => unfold Arm64.splitSlash.go
+    AsmCore.splitSlash.go cur (c :: cs) = AsmCore.splitSlash.go (c :: cur) cs := by
+  conv_lhs => unfold AsmCore.splitSlash.go
   split
   · contradiction
   · rename_i cs' heq
@@ -144,10 +144,10 @@ private theorem splitSlash_go_cons_ne {c : Char} (cur cs : List Char) (hc : c �
 
 private theorem splitSlash_go_dot_le :
     ∀ (cs cur : List Char) {seg : String},
-      seg ∈ Arm64.splitSlash.go cur cs →
+      seg ∈ AsmCore.splitSlash.go cur cs →
         seg.toList.count '.' ≤ cur.count '.' + cs.count '.'
   | [], cur, seg, hmem => by
-    have hgo : Arm64.splitSlash.go cur [] = [String.ofList cur.reverse] := rfl
+    have hgo : AsmCore.splitSlash.go cur [] = [String.ofList cur.reverse] := rfl
     rw [hgo, List.mem_singleton] at hmem
     subst hmem
     rw [String.toList_ofList, List.count_reverse]
@@ -155,8 +155,8 @@ private theorem splitSlash_go_dot_le :
   | c :: cs, cur, seg, hmem => by
     by_cases hc : c = '/'
     · subst hc
-      have hgo : Arm64.splitSlash.go cur ('/' :: cs) =
-          String.ofList cur.reverse :: Arm64.splitSlash.go [] cs := rfl
+      have hgo : AsmCore.splitSlash.go cur ('/' :: cs) =
+          String.ofList cur.reverse :: AsmCore.splitSlash.go [] cs := rfl
       rw [hgo, List.mem_cons] at hmem
       rcases hmem with rfl | hmem
       · rw [String.toList_ofList, List.count_reverse]

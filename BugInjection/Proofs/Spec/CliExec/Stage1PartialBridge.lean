@@ -12,51 +12,28 @@ module
 public import Arm64
 public import ProofLib.Logic.Core
 public import ProofLib.Object.StaticTypes
+public import ProofLib.Core.FastExec.FastMem
+public import ProofLib.Core.FastExec.PartialOverlay
+public import ProofLib.Arm64.FastExec.State
+public import ProofLib.Arm64.FastExec.HoareHookBridge
+public import ProofLib.Arm64.FastExec.Chunked
+public import VerifiedLibraries.MuslRust.Proofs.Pure.Auxv
+public import LibsignalBinary.Specifications.SignalSession.CliProcess
 public import LibsignalBinary.Specifications.CryptoGames.DH.X25519
-public import LibsignalBinary.Specifications.CryptoGames.Ratchet.LibsignalSession
-public import VerifiedLibraries.MuslRust -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.Crypto.Curve25519.MontgomeryDefs
 public import LibsignalBinary.Proofs.Crypto.Curve25519.Top -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.PlacementExtra -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.CoreVerify2a -- proof-setup: allow-public-import
-public import BugInjection.Proofs.Spec.CliExec.RadixMemAux -- proof-setup: allow-public-import
-public import BugInjection.Proofs.Spec.CliExec.RadixMem -- proof-setup: allow-public-import
-public import BugInjection.Proofs.Spec.CliExec.RadixMemVmBatched -- proof-setup: allow-public-import
-public import BugInjection.Proofs.Spec.CliExec.PlacedExecCore -- proof-setup: allow-public-import
-public import BugInjection.Proofs.Spec.CliExec.ElfFullSpecPlacedCore -- proof-setup: allow-public-import
-public import BugInjection.Proofs.Spec.CliExec.PrebuildPlaced -- proof-setup: allow-public-import
-public import BugInjection.Proofs.Spec.CliExec.ElfFullSpecPlaced -- proof-setup: allow-public-import
-public import BugInjection.Proofs.Spec.CliExec.InitPlacedSound -- proof-setup: allow-public-import
-public import BugInjection.Proofs.Spec.CliExec.PartialFastState -- proof-setup: allow-public-import
-public import BugInjection.Proofs.Spec.CliExec.PartialEvalCore -- proof-setup: allow-public-import
-public import BugInjection.Proofs.Spec.CliExec.PartialCkptCore -- proof-setup: allow-public-import
-public import BugInjection.Proofs.Spec.CliExec.PartialEvalSoundAux -- proof-setup: allow-public-import
-public import BugInjection.Proofs.Spec.CliExec.PartialEvalSoundMem -- proof-setup: allow-public-import
-public import BugInjection.Proofs.Spec.CliExec.PartialEvalSoundVm -- proof-setup: allow-public-import
-public import BugInjection.Proofs.Spec.CliExec.HoareHookBridge -- proof-setup: allow-public-import
+public import BugInjection.Proofs.Spec.CliExec.ElfFullSpecDirect -- proof-setup: allow-public-import
+public import BugInjection.Proofs.Spec.CliExec.StageHookBase
 public import BugInjection.Proofs.Spec.CliExec.Stage1HookRules -- proof-setup: allow-public-import
-public import BugInjection.Proofs.Spec.CliExec.Stage1CarveSupport -- proof-setup: allow-public-import
 
 /-!
-# Stage-1 `PartialFastState`-to-`PartialFastState` Hoare Hook Bridge (`Stage1PartialBridge`)
+# Stage-1 `Arm64PartialFastState`-to-`Arm64PartialFastState` Hoare Hook Bridge (`Stage1PartialBridge`)
 
-Connects the `Arm64.State`-level verified Stage-1 crypto/protocol hook rules (`Stage1HookRules`)
-and per-mutant ELF carves (`Stage1CarveSupport`) with `PartialFastState.Agrees` and
-`PartialEvalSoundVm.applyHookReturn_agrees`:
-
-1. **Fast `rfl_kernel`-checkable boolean precondition checkers** (`checkHookPre_dh`,
-   `checkHookPre_derivePk`, `checkHookPre_verifySig`) supporting BOTH concrete static/stack
-   pointers (`.static`) AND relocatable non-fixed `SYS_mmap` pointers (`.rel`), with line-batched
-   `FastMem.allPermB` stack writability checks.
-2. **Post-state transformers** (`applyDhHook`, `applyDerivePkHook`, `applyVerifySigHook`) and
-   `ElfFullSpecPlaced` wrappers (`runElfHookDhLHS`, `runElfHookDerivePkLHS`,
-   `runElfHookVerifySigLHS`) matching `CkptDump.CommonPlaced.execStage1Hook` byte-for-byte.
-3. **Turnkey `StepReaches Program.pureMem` transition theorems** (`partial_hook_x25519_dh`,
-   `partial_hook_derive_pk`, `partial_hook_verify_sig`) plus `PartialExecInv` preserving
-   `PartialFastState.Agrees`, `GuardedStaticMapped`, `KeepsFrozen`, and the `STORAGE.0` side
-   invariant across chained `verify_signature` / `dh` / `derive_pk` calls.
-
-NOTE (PR #1743 spec-decoupling): Imported ONLY by `Call<k>.lean` and `Call<k>/H*.lean`, NEVER by
-spec-free `Call<k>/C*.lean`, `Call<k>/Ckpt*.lean`, `PartialCkptMacro.lean`, or `CkptDump/*.lean`.
+Connects the verified Stage-1 hook rules (`Stage1HookRules`) and shared single-`sret` /
+`PartialExecInv` combinators (reused by `Stage2aPartialBridge` and `Stage2bPartialBridge`) with
+upstream `ProofLib.{Core,Arm64}.FastExec.*`.
 -/
 
 public section
@@ -69,156 +46,202 @@ namespace Symbolic.BugInjection.Proofs.CliExec.Stage1PartialBridge
 open Arm64 Arm64.Mem Arm64.Process
 open AtomSep (CalleeSavedPreserved Entails MachineRegs SepProp memPool)
 open AtomSep.ObjLink (LinkPlacement)
-open CryptoGames.LibsignalSession (PublicKey)
+open ProofLib.Core.FastExec (
+  ByteTag FastMem InActiveMmap MAX_MMAP_LEN MAX_MMAP_REGIONS MmapPlacementOk MmapRegion
+  PartialMemTags RegTag ResolvedAddr SHADOW_MMAP_BASE inAddrRange inAddrRange_iff
+  inAddrRange_iff_bounds keepsFrozen_refl keepsFrozen_trans lookupMmapRegion
+  lookupMmapRegion_mem lookupMmapRegion_of_mem_pairwise shadowBaseOfId
+)
+open ProofLib.Arm64.FastExec (
+  Arm64PartialFastState FrozenRange GuardedPreserved GuardedStaticMapped
+  MaskedPostRel NoSvcInMem PartialReachableGuarded
+  agrees_withGuardedStatic fastRunChunkPartial fastRunExactPartial
+  guardedStaticMapped_withGuardedStatic_cons inFrozenRanges maskMem overlapsGuarded
+  overlapsGuarded_false_not_inAddrRange stepReaches_bind stepReaches_mono
+)
+open ProofLib.Arm64.FastExec.Arm64PartialFastState (
+  HookMemWrite HookRegWrite ShadowMapsTo
+)
 open VerifiedLibraries.MuslRust (encodeAuxvPairs lookupAuxvFirst)
+open CryptoVerification.SignalSession (CliElfAddrs)
 open LibsignalBinary.Proofs.Crypto.Curve25519.MontgomeryDefs (x25519DiffieHellmanSym)
 open LibsignalBinary.Proofs.Crypto.Curve25519.Top (Curve25519LoadedCtx Curve25519Placement)
 open LibsignalBinary.Proofs.Protocol.PlacementExtra (
   ProtocolExtraCtx ProtocolPlacementExtra derivePublicKeyBytesSym
 )
 open LibsignalBinary.Proofs.Protocol.CoreVerify2a (publicKeyVerifySigPure publicKeyVerifySigSym)
-open Symbolic.BugInjection.Proofs.CliExec.RadixMemAux (BinTree)
-open Symbolic.BugInjection.Proofs.CliExec.RadixMem (FastMem)
-open Symbolic.BugInjection.Proofs.CliExec.ElfFullSpecPlacedCore (
-  ElfFullSpecPlaced headerElfOfFullPlaced prebuiltOfFullPlaced
+open Symbolic.BugInjection.Proofs.CliExec.ElfFullSpecDirect (
+  ElfFullSpecPlaced ElfFullValidElf MkPartialCkpt initPartialStateForElf
+  initPartialStateForElf_sound runPartialChunkLHS runPartialChunkRHS runPartialExactLHS
 )
-open Symbolic.BugInjection.Proofs.CliExec.PartialFastState (
-  ByteTag LineTag MAX_MMAP_COUNT MAX_MMAP_SIZE MmapRegion PartialFastState
-  SHADOW_MMAP_BASE SHADOW_MMAP_STRIDE shadowBaseOfId shadowBaseOfId_add_toNat
-  shadowBaseOfId_toNat
-)
-open Symbolic.BugInjection.Proofs.CliExec.PartialFastState.PartialFastState (
-  GuardedPreserved HookMemWrite InActiveMmap MemAgrees ResolvedAddr applyHookReturn
-  getMemTagAt initPartialStateFromBasePlacedProcess overlapsGuarded
-  overlapsGuarded_false_disjoint withGuardedStatic
-)
-open Symbolic.BugInjection.Proofs.CliExec.PartialEvalCore (resolvedOverlapsGuarded)
-open Symbolic.BugInjection.Proofs.CliExec.PartialCkptCore (MkPartialCkpt)
-open Symbolic.BugInjection.Proofs.CliExec.PartialEvalSoundAux (
-  fastMemToMemory fastMem_agrees_toMemory readReg64_eq_of_conc resolvePtrVal_sound
-  resolvePtr_sound resolvedAddrValid resolved_byte_corresp shadowBaseOfId_props
-)
-open Symbolic.BugInjection.Proofs.CliExec.PartialEvalSoundMem (GuardedStaticMapped)
-open Symbolic.BugInjection.Proofs.CliExec.PartialEvalSoundVm (
-  PartialCalleeSaved PartialHookPost applyHookReturn_agrees
-)
-open Symbolic.BugInjection.Proofs.CliExec.HoareHookBridge (
-  NoSvcInMem maskMem stepReaches_mono
-)
+open Symbolic.BugInjection.Proofs.CliExec.StageHookBase (StageHookPost)
 open Symbolic.BugInjection.Proofs.CliExec.Stage1HookRules (
   ReadableBytes Stage1HookPost VerifySigLoadedCtx VerifySigPlacement WritableRange
   derivePkWritableDom hook_derive_pk_stepReaches hook_verify_sig_stepReaches
-  hook_x25519_dh_stepReaches inRange sha512HwStorageAddr stackRange verifySigWritableDom
-  x25519DhWritableDom
-)
-open Symbolic.BugInjection.Proofs.CliExec.Stage1CarveSupport (
-  FrozenRange inFrozenRanges
+  hook_x25519_dh_stepReaches inRange inRange_eq_false_iff inRange_eq_true_iff
+  inRange_iff_noWrap inRange_one_iff sha512HwStorageAddr stackRange stackRange_iff
+  verifySigWritableDom x25519DhWritableDom
 )
 
-/-! ## 1. Low-Level Boolean Precondition Checkers -/
+/-! ## 1. Low-Level Shadow Precondition Checkers & Shared Single-`sret` Combinators -/
 
-/-- Line-batched `Perm.rw` check over `[ra.shadowEa, ra.shadowEa + len)`. -/
-@[expose] def checkShadowPermRw (fm : FastMem) (ra : ResolvedAddr) (len : Nat) : Bool :=
-  fm.allPermB (fun op => op == some Perm.rw) ra.shadowEa len
+/-- Resolve register `r`'s tagged pointer for a `len`-byte access on `ps`. -/
+@[expose, inline] def resolveRegPtr (ps : Arm64PartialFastState) (r : Reg) (len : Nat) :
+    Option ResolvedAddr :=
+  ps.resolvePtr (ps.fs.readReg64 r) (ps.getGprTag r) len
 
-/-- Exact byte-wise concrete readable check over `[addr, addr + bs.length)`.
-Short-circuits `!p.x` so `frozenRanges` is only consulted on executable bytes. -/
-@[expose] def checkReadableBytesLoop (fm : FastMem) (mt : BinTree LineTag)
-    (frozenRanges : List FrozenRange) (isStatic : Bool) (addr : BitVec 64) :
-    List (BitVec 8) → Bool
-  | [] => true
-  | b :: rest =>
-    let p := fm.perm addr
-    p.r && (!p.x || (isStatic && inFrozenRanges frozenRanges addr)) &&
-    (getMemTagAt mt addr.toNat == .conc) &&
-    (fm.read8 addr == b) &&
-    checkReadableBytesLoop fm mt frozenRanges isStatic (addr + 1#64) rest
+/-- $O(\#\text{VMA})$ check that every byte in `[ra.shadowEa, ra.shadowEa + len)` has `Perm.rw`. -/
+@[expose, inline] def checkShadowPermRw (fm : FastMem) (ra : ResolvedAddr) (len : Nat) : Bool :=
+  fm.fastAllRw ra.shadowEa len
 
-/-- Check readable concrete bytes at resolved address `ra` (static or relocatable `mmap`). -/
-@[expose] def checkShadowReadableBytes (ps : PartialFastState) (frozenRanges : List FrozenRange)
-    (ra : ResolvedAddr) (bs : List (BitVec 8)) : Bool :=
-  let isStatic := match ra with | .static _ => true | .rel _ _ _ => false
-  checkReadableBytesLoop ps.fs.mem ps.memTags frozenRanges isStatic ra.shadowEa bs
+/-- Fallback per-byte check that every byte in `[base, base + n)` is either non-executable or in
+    `frozenRanges`. -/
+@[expose] def checkNonExecOrFrozenLoop (fm : FastMem) (frozenRanges : List FrozenRange)
+    (base : BitVec 64) : Nat → Bool
+  | 0 => true
+  | n + 1 =>
+    (!(fm.perm base).x || inFrozenRanges frozenRanges base) &&
+    checkNonExecOrFrozenLoop fm frozenRanges (base + 1#64) n
 
-/-- Exact disjointness test between two resolved memory ranges `(ra1, len1)` and `(ra2, len2)`.
-Sound whenever both are valid (`resolvedAddrValid`) and any `.static` side is mapped in `ps.fs.mem`
-(active `.rel` regions are automatically disjoint from all mapped static addresses and from
-distinct active `.rel` regions by `MemAgrees`). -/
+/-- Fast precondition check for `ReadableBytes s.mem (inFrozenRanges frozenRanges) (ra.realEa ρ) bs`. -/
+@[expose] def checkShadowReadableBytes (ps : Arm64PartialFastState)
+    (frozenRanges : List FrozenRange) (ra : ResolvedAddr) (bs : List (BitVec 8)) : Bool :=
+  let sa := ra.shadowEa
+  let len := bs.length
+  ps.fs.mem.fastCanRead sa len &&
+  (ps.fs.mem.fastAllPerm (fun p => !p.x) sa len ||
+    (ra.isStatic && checkNonExecOrFrozenLoop ps.fs.mem frozenRanges sa len)) &&
+  ps.memTags.isRangeAllConc sa len &&
+  (ps.fs.mem.readBytes sa len == bs)
+
+/-- Sound syntactic interval disjointness check between two resolved addresses. -/
 @[expose] def resolvedDisjoint (ra1 : ResolvedAddr) (len1 : Nat)
     (ra2 : ResolvedAddr) (len2 : Nat) : Bool :=
   match ra1, ra2 with
   | .static a1, .static a2 =>
     decide (a1.toNat + len1 ≤ a2.toNat ∨ a2.toNat + len2 ≤ a1.toNat)
+  | .rel id1 off1 _, .rel id2 off2 _ =>
+    if id1 == id2 then
+      decide (off1.toNat + len1 ≤ off2.toNat ∨ off2.toNat + len2 ≤ off1.toNat)
+    else true
   | .static _, .rel _ _ _ => true
   | .rel _ _ _, .static _ => true
-  | .rel id1 _ off1, .rel id2 _ off2 =>
-    if id1 != id2 then true
-    else decide (off1.toNat + len1 ≤ off2.toNat ∨ off2.toNat + len2 ≤ off1.toNat)
 
-/-- `rfl_kernel`-checkable precondition for `StaticSecret::diffie_hellman` (`stackNeed = 1808`). -/
-@[expose] def checkHookPre_dh (ps : PartialFastState) (entryPc : BitVec 64)
-    (frozenRanges : List FrozenRange) (skBs pkBs expectedOut : List (BitVec 8)) : Bool :=
+/-- Shared scalar header check for AAPCS64 single-`sret` hooks returning to `x30`. -/
+@[expose, inline] def checkSretHookPreCommon (ps : Arm64PartialFastState) (entryPc : BitVec 64)
+    (stackNeed outLen : Nat) (expectedOut : List (BitVec 8)) : Bool :=
   (ps.fs.status == .Running) &&
   ps.fs.exclFails.isEmpty &&
   (ps.fs.pc == entryPc) &&
   (ps.getGprTag Reg.x30 == .conc) &&
   decide (ps.fs.sp.toNat % 16 = 0) &&
-  decide (1808 ≤ ps.fs.sp.toNat) &&
+  decide (stackNeed ≤ ps.fs.sp.toNat) &&
   decide (ps.fs.sp.toNat ≤ USER_VA_LIMIT) &&
-  (skBs.length == 32) &&
-  (pkBs.length == 32) &&
-  (expectedOut.length == 32) &&
-  match ps.resolvePtr Reg.x0 32, ps.resolvePtr Reg.x1 32, ps.resolvePtr Reg.x8 32 with
-  | some skRa, some pkRa, some sretRa =>
-    let stackRa : ResolvedAddr := .static (ps.fs.sp - 1808#64)
-    checkShadowPermRw ps.fs.mem stackRa 1808 &&
-    checkShadowPermRw ps.fs.mem sretRa 32 &&
-    checkShadowReadableBytes ps frozenRanges skRa skBs &&
-    checkShadowReadableBytes ps frozenRanges pkRa pkBs &&
-    resolvedDisjoint stackRa 1808 sretRa 32 &&
-    resolvedDisjoint stackRa 1808 skRa 32 &&
-    resolvedDisjoint sretRa 32 skRa 32 &&
-    resolvedDisjoint stackRa 1808 pkRa 32 &&
-    resolvedDisjoint sretRa 32 pkRa 32 &&
-    !overlapsGuarded ps.guardedStatic (ps.fs.sp - 1808#64) 1808 &&
-    !resolvedOverlapsGuarded ps sretRa 32
-  | _, _, _ => false
+  (expectedOut.length == outLen)
 
-/-- `rfl_kernel`-checkable precondition for `PrivateKey::derive_public_key_bytes` (`stackNeed = 1920`). -/
-@[expose] def checkHookPre_derivePk (ps : PartialFastState) (entryPc : BitVec 64)
-    (frozenRanges : List FrozenRange) (skBs expectedOut : List (BitVec 8)) : Bool :=
-  (ps.fs.status == .Running) &&
-  ps.fs.exclFails.isEmpty &&
-  (ps.fs.pc == entryPc) &&
-  (ps.getGprTag Reg.x30 == .conc) &&
-  decide (ps.fs.sp.toNat % 16 = 0) &&
-  decide (1920 ≤ ps.fs.sp.toNat) &&
-  decide (ps.fs.sp.toNat ≤ USER_VA_LIMIT) &&
-  (skBs.length == 32) &&
-  (expectedOut.length == 32) &&
-  match ps.resolvePtr Reg.x0 32, ps.resolvePtr Reg.x8 32 with
-  | some skRa, some sretRa =>
-    let stackRa : ResolvedAddr := .static (ps.fs.sp - 1920#64)
-    checkShadowPermRw ps.fs.mem stackRa 1920 &&
-    checkShadowPermRw ps.fs.mem sretRa 32 &&
-    checkShadowReadableBytes ps frozenRanges skRa skBs &&
-    resolvedDisjoint stackRa 1920 sretRa 32 &&
-    resolvedDisjoint stackRa 1920 skRa 32 &&
-    resolvedDisjoint sretRa 32 skRa 32 &&
-    !overlapsGuarded ps.guardedStatic (ps.fs.sp - 1920#64) 1920 &&
-    !resolvedOverlapsGuarded ps sretRa 32
+/-- Shared stack + `sret` RW, disjointness, and guarded-static check for single-`sret` hooks. -/
+@[expose, inline] def checkSretOutBase (ps : Arm64PartialFastState) (stackNeed outLen : Nat)
+    (sretRa : ResolvedAddr) : Bool :=
+  let stackAddr := ps.fs.sp - BitVec.ofNat 64 stackNeed
+  let stackRa : ResolvedAddr := .static stackAddr
+  checkShadowPermRw ps.fs.mem stackRa stackNeed &&
+  checkShadowPermRw ps.fs.mem sretRa outLen &&
+  resolvedDisjoint stackRa stackNeed sretRa outLen &&
+  !overlapsGuarded ps.guardedStatic stackAddr stackNeed &&
+  !ps.resolvedOverlapsGuarded sretRa outLen
+
+/-- Shared readability + disjointness-from-writable check for one RO input slice. -/
+@[expose, inline] def checkSretRoIn (ps : Arm64PartialFastState) (frozenRanges : List FrozenRange)
+    (stackNeed outLen inLen : Nat) (sretRa inRa : ResolvedAddr) (inBs : List (BitVec 8)) : Bool :=
+  let stackRa : ResolvedAddr := .static (ps.fs.sp - BitVec.ofNat 64 stackNeed)
+  checkShadowReadableBytes ps frozenRanges inRa inBs &&
+  resolvedDisjoint stackRa stackNeed inRa inLen &&
+  resolvedDisjoint sretRa outLen inRa inLen
+
+/-- Generic 1-input single-`sret` precondition checker (`x0` → `x8`). -/
+@[expose, inline] def checkSretHookPre1 (ps : Arm64PartialFastState) (entryPc : BitVec 64)
+    (stackNeed in0Len outLen : Nat) (frozenRanges : List FrozenRange)
+    (in0Bs expectedOut : List (BitVec 8)) : Bool :=
+  checkSretHookPreCommon ps entryPc stackNeed outLen expectedOut &&
+  (in0Bs.length == in0Len) &&
+  match resolveRegPtr ps Reg.x0 in0Len, resolveRegPtr ps Reg.x8 outLen with
+  | some ra0, some sretRa =>
+    checkSretOutBase ps stackNeed outLen sretRa &&
+    checkSretRoIn ps frozenRanges stackNeed outLen in0Len sretRa ra0 in0Bs
   | _, _ => false
 
-/-- `rfl_kernel`-checkable precondition for `PublicKey::verify_signature` (`stackNeed = 9472`). -/
-@[expose] def checkHookPre_verifySig (ps : PartialFastState)
+/-- Generic 2-input single-`sret` precondition checker (`x0`, `x1` → `x8`). -/
+@[expose, inline] def checkSretHookPre2 (ps : Arm64PartialFastState) (entryPc : BitVec 64)
+    (stackNeed in0Len in1Len outLen : Nat) (frozenRanges : List FrozenRange)
+    (in0Bs in1Bs expectedOut : List (BitVec 8)) : Bool :=
+  checkSretHookPreCommon ps entryPc stackNeed outLen expectedOut &&
+  (in0Bs.length == in0Len) &&
+  (in1Bs.length == in1Len) &&
+  match resolveRegPtr ps Reg.x0 in0Len, resolveRegPtr ps Reg.x1 in1Len,
+        resolveRegPtr ps Reg.x8 outLen with
+  | some ra0, some ra1, some sretRa =>
+    checkSretOutBase ps stackNeed outLen sretRa &&
+    checkSretRoIn ps frozenRanges stackNeed outLen in0Len sretRa ra0 in0Bs &&
+    checkSretRoIn ps frozenRanges stackNeed outLen in1Len sretRa ra1 in1Bs
+  | _, _, _ => false
+
+/-- Generic 3-input single-`sret` precondition checker (`x0`, `x1`, `x2` → `x8`). -/
+@[expose, inline] def checkSretHookPre3 (ps : Arm64PartialFastState) (entryPc : BitVec 64)
+    (stackNeed in0Len in1Len in2Len outLen : Nat) (frozenRanges : List FrozenRange)
+    (in0Bs in1Bs in2Bs expectedOut : List (BitVec 8)) : Bool :=
+  checkSretHookPreCommon ps entryPc stackNeed outLen expectedOut &&
+  (in0Bs.length == in0Len) &&
+  (in1Bs.length == in1Len) &&
+  (in2Bs.length == in2Len) &&
+  match resolveRegPtr ps Reg.x0 in0Len, resolveRegPtr ps Reg.x1 in1Len,
+        resolveRegPtr ps Reg.x2 in2Len, resolveRegPtr ps Reg.x8 outLen with
+  | some ra0, some ra1, some ra2, some sretRa =>
+    checkSretOutBase ps stackNeed outLen sretRa &&
+    checkSretRoIn ps frozenRanges stackNeed outLen in0Len sretRa ra0 in0Bs &&
+    checkSretRoIn ps frozenRanges stackNeed outLen in1Len sretRa ra1 in1Bs &&
+    checkSretRoIn ps frozenRanges stackNeed outLen in2Len sretRa ra2 in2Bs
+  | _, _, _, _ => false
+
+/-- Generic post-state transformer for single-`sret` hooks returning to `x30`. -/
+@[expose, inline] def applySretHook (ps : Arm64PartialFastState) (stackNeed outLen : Nat)
+    (expectedOut : List (BitVec 8)) : Option Arm64PartialFastState :=
+  match resolveRegPtr ps Reg.x8 outLen with
+  | some sretRa =>
+    some (ps.applyHookReturn (ps.fs.readReg64 Reg.x30) []
+      [{ shadowAddr := sretRa.shadowEa, bytes := expectedOut }]
+      [(ps.fs.sp - BitVec.ofNat 64 stackNeed, stackNeed)])
+  | none => none
+
+/-- Generic `rfl_kernel` LHS combining a precondition checker and post-state transformer on `src ps0`. -/
+@[expose, inline] def runElfHookLHS (fs : ElfFullSpecPlaced) (pinputs : ProcessInputs)
+    (src : MkPartialCkpt) (chk : Arm64PartialFastState → Bool)
+    (app : Arm64PartialFastState → Option Arm64PartialFastState) :
+    Option Arm64PartialFastState :=
+  match initPartialStateForElf fs pinputs with
+  | none => none
+  | some ps0 =>
+    let ps1 := src ps0
+    if chk ps1 then app ps1 else none
+
+/-! ## 2. Stage-1 Hook Precondition Checkers, Transformers, & `ElfFullSpecPlaced` LHS Wrappers -/
+
+@[expose] def checkHookPre_dh (ps : Arm64PartialFastState) (entryPc : BitVec 64)
+    (frozenRanges : List FrozenRange) (skBs pkBs expectedOut : List (BitVec 8)) : Bool :=
+  checkSretHookPre2 ps entryPc 1808 32 32 32 frozenRanges skBs pkBs expectedOut
+
+@[expose] def checkHookPre_derivePk (ps : Arm64PartialFastState) (entryPc : BitVec 64)
+    (frozenRanges : List FrozenRange) (skBs expectedOut : List (BitVec 8)) : Bool :=
+  checkSretHookPre1 ps entryPc 1920 32 32 frozenRanges skBs expectedOut
+
+/-- Scalar precondition check for `PublicKey::verify_signature` (`stackNeed = 9472`). -/
+@[expose, inline] def checkVerifySigScalar (ps : Arm64PartialFastState)
     (entryPc storageAddr libcAddr auxvPtr : BitVec 64)
-    (frozenRanges : List FrozenRange)
     (pkBs msgBs sigBs : List (BitVec 8))
     (pairs : List (BitVec 64 × BitVec 64))
     (needStorageConc : Bool) : Bool :=
-  let errnoAddr := ps.fs.tpidrEl0 - 0xa4#64
-  let libcAuxvAddr := libcAddr + 8#64
-  let auxvLen := (pairs.length + 1) * 16
+  let errnoAddr : BitVec 64 := ps.fs.tpidrEl0 - 0xa4#64
+  let libcAuxvAddr : BitVec 64 := libcAddr + 8#64
+  let auxvLen : Nat := (pairs.length + 1) * 16
   (ps.fs.status == .Running) &&
   ps.fs.exclFails.isEmpty &&
   (ps.fs.pc == entryPc) &&
@@ -237,122 +260,118 @@ distinct active `.rel` regions by `MemAgrees`). -/
   decide (errnoAddr.toNat + 4 ≤ USER_VA_LIMIT) &&
   decide (libcAuxvAddr.toNat + 8 ≤ USER_VA_LIMIT) &&
   decide (auxvPtr.toNat + auxvLen ≤ USER_VA_LIMIT) &&
-  pairs.all (fun p => p.1 != 0#64) &&
+  (pairs.all fun p => p.1 != 0#64) &&
   ((lookupAuxvFirst pairs 16#64 &&& 2228224#64) != 0#64) &&
   (if needStorageConc then
-     (getMemTagAt ps.memTags storageAddr.toNat == .conc) &&
-     (ps.fs.mem.read8 storageAddr == 0xff#8 || ps.fs.mem.read8 storageAddr == 1#8)
-   else
-     ps.guardedStatic.any (fun p => p.1 == storageAddr && p.2 == 1)) &&
-  match ps.resolvePtr Reg.x0 32, ps.resolvePtr Reg.x1 msgBs.length, ps.resolvePtr Reg.x3 sigBs.length with
-  | some pkRa, some msgRa, some sigRa =>
-    let stackRa : ResolvedAddr := .static (ps.fs.sp - 9472#64)
-    let storageRa : ResolvedAddr := .static storageAddr
-    let errnoRa : ResolvedAddr := .static errnoAddr
-    let libcRa : ResolvedAddr := .static libcAuxvAddr
-    let auxvRa : ResolvedAddr := .static auxvPtr
-    checkShadowPermRw ps.fs.mem stackRa 9472 &&
-    checkShadowPermRw ps.fs.mem storageRa 1 &&
-    checkShadowPermRw ps.fs.mem errnoRa 4 &&
-    checkShadowReadableBytes ps frozenRanges pkRa pkBs &&
-    checkShadowReadableBytes ps frozenRanges msgRa msgBs &&
-    checkShadowReadableBytes ps frozenRanges sigRa sigBs &&
-    checkShadowReadableBytes ps frozenRanges libcRa (Arm64.leBytes64 auxvPtr) &&
-    checkShadowReadableBytes ps frozenRanges auxvRa (encodeAuxvPairs pairs) &&
-    resolvedDisjoint stackRa 9472 storageRa 1 &&
-    resolvedDisjoint stackRa 9472 errnoRa 4 &&
-    resolvedDisjoint storageRa 1 errnoRa 4 &&
-    resolvedDisjoint stackRa 9472 pkRa 32 &&
-    resolvedDisjoint storageRa 1 pkRa 32 &&
-    resolvedDisjoint errnoRa 4 pkRa 32 &&
-    resolvedDisjoint stackRa 9472 msgRa msgBs.length &&
-    resolvedDisjoint storageRa 1 msgRa msgBs.length &&
-    resolvedDisjoint errnoRa 4 msgRa msgBs.length &&
-    resolvedDisjoint stackRa 9472 sigRa sigBs.length &&
-    resolvedDisjoint storageRa 1 sigRa sigBs.length &&
-    resolvedDisjoint errnoRa 4 sigRa sigBs.length &&
-    resolvedDisjoint stackRa 9472 libcRa 8 &&
-    resolvedDisjoint storageRa 1 libcRa 8 &&
-    resolvedDisjoint errnoRa 4 libcRa 8 &&
-    resolvedDisjoint stackRa 9472 auxvRa auxvLen &&
-    resolvedDisjoint storageRa 1 auxvRa auxvLen &&
-    resolvedDisjoint errnoRa 4 auxvRa auxvLen
-  | _, _, _ => false
+    (ps.memTags.get storageAddr).isConc &&
+    (ps.fs.mem.read8 storageAddr == 0xff#8 || ps.fs.mem.read8 storageAddr == 1#8)
+  else
+    ps.guardedStatic.any (fun p => p.1 == storageAddr && p.2 == 1))
 
-/-! ## 2. Post-Hook State Transformers & `ElfFullSpecPlaced` Wrappers -/
+/-- Shared RW + RO + disjointness check for one RO slice against the 3 `verify_sig` RW regions. -/
+@[expose, inline] def checkVerifySigRoIn (ps : Arm64PartialFastState)
+    (frozenRanges : List FrozenRange) (storageAddr : BitVec 64)
+    (ra : ResolvedAddr) (bs : List (BitVec 8)) : Bool :=
+  let stackRa : ResolvedAddr := .static (ps.fs.sp - 9472#64)
+  let storageRa : ResolvedAddr := .static storageAddr
+  let errnoRa : ResolvedAddr := .static (ps.fs.tpidrEl0 - 0xa4#64)
+  checkShadowReadableBytes ps frozenRanges ra bs &&
+  resolvedDisjoint stackRa 9472 ra bs.length &&
+  resolvedDisjoint storageRa 1 ra bs.length &&
+  resolvedDisjoint errnoRa 4 ra bs.length
 
-@[expose] def applyDhHook (ps : PartialFastState) (expectedOut : List (BitVec 8)) :
-    Option PartialFastState :=
-  match ps.resolvePtr Reg.x8 32 with
-  | some sretRa =>
-    some (ps.applyHookReturn 1808 [{ shadowAddr := sretRa.shadowEa, bytes := expectedOut }] [] [])
-  | none => none
-
-@[expose] def applyDerivePkHook (ps : PartialFastState) (expectedOut : List (BitVec 8)) :
-    Option PartialFastState :=
-  match ps.resolvePtr Reg.x8 32 with
-  | some sretRa =>
-    some (ps.applyHookReturn 1920 [{ shadowAddr := sretRa.shadowEa, bytes := expectedOut }] [] [])
-  | none => none
-
-@[expose] def applyVerifySigHook (ps : PartialFastState) (storageAddr : BitVec 64)
-    (retBool : Bool) : PartialFastState :=
-  let errnoAddr := ps.fs.tpidrEl0 - 0xa4#64
-  let psPost0 := ps.applyHookReturn 9472 []
-    [(Reg.x0, if retBool then 1#64 else 0#64)]
-    [(storageAddr, 1), (errnoAddr, 4)]
-  let hasGuard := psPost0.guardedStatic.any fun p => p.1 == storageAddr && p.2 == 1
-  let gs := if hasGuard then psPost0.guardedStatic else (storageAddr, 1) :: psPost0.guardedStatic
-  psPost0.withGuardedStatic gs
-
-/-- `rfl_kernel` LHS combining `checkHookPre_dh` and `applyDhHook` on `src pb ps0`. -/
-@[expose] def runElfHookDhLHS (fs : ElfFullSpecPlaced) (pinputs : ProcessInputs)
-    (src : MkPartialCkpt) (entryPc : BitVec 64) (frozenRanges : List FrozenRange)
-    (skBs pkBs expectedOut : List (BitVec 8)) : Option PartialFastState :=
-  let pb := prebuiltOfFullPlaced fs
-  match initPartialStateFromBasePlacedProcess (headerElfOfFullPlaced fs) pb pinputs with
-  | none => none
-  | some ps0 =>
-    let ps1 := src pb ps0
-    if checkHookPre_dh ps1 entryPc frozenRanges skBs pkBs expectedOut then
-      applyDhHook ps1 expectedOut
-    else none
-
-/-- `rfl_kernel` LHS combining `checkHookPre_derivePk` and `applyDerivePkHook` on `src pb ps0`. -/
-@[expose] def runElfHookDerivePkLHS (fs : ElfFullSpecPlaced) (pinputs : ProcessInputs)
-    (src : MkPartialCkpt) (entryPc : BitVec 64) (frozenRanges : List FrozenRange)
-    (skBs expectedOut : List (BitVec 8)) : Option PartialFastState :=
-  let pb := prebuiltOfFullPlaced fs
-  match initPartialStateFromBasePlacedProcess (headerElfOfFullPlaced fs) pb pinputs with
-  | none => none
-  | some ps0 =>
-    let ps1 := src pb ps0
-    if checkHookPre_derivePk ps1 entryPc frozenRanges skBs expectedOut then
-      applyDerivePkHook ps1 expectedOut
-    else none
-
-/-- `rfl_kernel` LHS combining `checkHookPre_verifySig` and `applyVerifySigHook` on `src pb ps0`. -/
-@[expose] def runElfHookVerifySigLHS (fs : ElfFullSpecPlaced) (pinputs : ProcessInputs)
-    (src : MkPartialCkpt) (entryPc storageAddr libcAddr auxvPtr : BitVec 64)
+/-- `rfl_kernel`-checkable precondition for `PublicKey::verify_signature` (`stackNeed = 9472`). -/
+@[expose] def checkHookPre_verifySig (ps : Arm64PartialFastState)
+    (entryPc storageAddr libcAddr auxvPtr : BitVec 64)
     (frozenRanges : List FrozenRange)
     (pkBs msgBs sigBs : List (BitVec 8))
     (pairs : List (BitVec 64 × BitVec 64))
-    (retBool needStorageConc : Bool) : Option PartialFastState :=
-  let pb := prebuiltOfFullPlaced fs
-  match initPartialStateFromBasePlacedProcess (headerElfOfFullPlaced fs) pb pinputs with
-  | none => none
-  | some ps0 =>
-    let ps1 := src pb ps0
-    if checkHookPre_verifySig ps1 entryPc storageAddr libcAddr auxvPtr
-        frozenRanges pkBs msgBs sigBs pairs needStorageConc then
-      some (applyVerifySigHook ps1 storageAddr retBool)
-    else none
+    (needStorageConc : Bool) : Bool :=
+  checkVerifySigScalar ps entryPc storageAddr libcAddr auxvPtr pkBs msgBs sigBs pairs needStorageConc &&
+  match resolveRegPtr ps Reg.x0 32,
+        resolveRegPtr ps Reg.x1 msgBs.length,
+        resolveRegPtr ps Reg.x3 sigBs.length with
+  | some pkRa, some msgRa, some sigRa =>
+    let stackRa : ResolvedAddr := .static (ps.fs.sp - 9472#64)
+    let storageRa : ResolvedAddr := .static storageAddr
+    let errnoRa : ResolvedAddr := .static (ps.fs.tpidrEl0 - 0xa4#64)
+    checkShadowPermRw ps.fs.mem stackRa 9472 &&
+    checkShadowPermRw ps.fs.mem storageRa 1 &&
+    checkShadowPermRw ps.fs.mem errnoRa 4 &&
+    resolvedDisjoint stackRa 9472 storageRa 1 &&
+    resolvedDisjoint stackRa 9472 errnoRa 4 &&
+    resolvedDisjoint storageRa 1 errnoRa 4 &&
+    checkVerifySigRoIn ps frozenRanges storageAddr pkRa pkBs &&
+    checkVerifySigRoIn ps frozenRanges storageAddr msgRa msgBs &&
+    checkVerifySigRoIn ps frozenRanges storageAddr sigRa sigBs &&
+    checkVerifySigRoIn ps frozenRanges storageAddr (.static (libcAddr + 8#64)) (Arm64.leBytes64 auxvPtr) &&
+    checkVerifySigRoIn ps frozenRanges storageAddr (.static auxvPtr) (encodeAuxvPairs pairs)
+  | _, _, _ => false
 
-/-! ## 3. Soundness Helpers for Precondition Checkers & `Stage1HookPost` -/
+@[expose] def applyDhHook (ps : Arm64PartialFastState) (expectedOut : List (BitVec 8)) :
+    Option Arm64PartialFastState :=
+  applySretHook ps 1808 32 expectedOut
+
+@[expose] def applyDerivePkHook (ps : Arm64PartialFastState) (expectedOut : List (BitVec 8)) :
+    Option Arm64PartialFastState :=
+  applySretHook ps 1920 32 expectedOut
+
+@[expose] def applyVerifySigHook (ps : Arm64PartialFastState) (storageAddr : BitVec 64)
+    (retBool : Bool) : Arm64PartialFastState :=
+  let ps' := ps.applyHookReturn (ps.fs.readReg64 Reg.x30)
+    [{ reg := 0#5, val := if retBool then 1#64 else 0#64, tag := .conc }]
+    []
+    [(ps.fs.sp - 9472#64, 9472), (storageAddr, 1), (ps.fs.tpidrEl0 - 0xa4#64, 4)]
+  let gs' :=
+    if ps'.guardedStatic.any (fun p => p.1 == storageAddr && p.2 == 1) then
+      ps'.guardedStatic
+    else
+      (storageAddr, 1) :: ps'.guardedStatic
+  ps'.withGuardedStatic gs'
+
+@[expose] def runElfHookDhLHS (fs : ElfFullSpecPlaced) (pinputs : ProcessInputs)
+    (src : MkPartialCkpt) (entryPc : BitVec 64) (frozenRanges : List FrozenRange)
+    (skBs pkBs expectedOut : List (BitVec 8)) : Option Arm64PartialFastState :=
+  runElfHookLHS fs pinputs src
+    (fun ps1 => checkHookPre_dh ps1 entryPc frozenRanges skBs pkBs expectedOut)
+    (fun ps1 => applyDhHook ps1 expectedOut)
+
+@[expose] def runElfHookDerivePkLHS (fs : ElfFullSpecPlaced) (pinputs : ProcessInputs)
+    (src : MkPartialCkpt) (entryPc : BitVec 64) (frozenRanges : List FrozenRange)
+    (skBs expectedOut : List (BitVec 8)) : Option Arm64PartialFastState :=
+  runElfHookLHS fs pinputs src
+    (fun ps1 => checkHookPre_derivePk ps1 entryPc frozenRanges skBs expectedOut)
+    (fun ps1 => applyDerivePkHook ps1 expectedOut)
+
+@[expose] def runElfHookVerifySigLHS (fs : ElfFullSpecPlaced) (pinputs : ProcessInputs)
+    (src : MkPartialCkpt) (entryPc storageAddr libcAddr auxvPtr : BitVec 64)
+    (frozenRanges : List FrozenRange) (pkBs msgBs sigBs : List (BitVec 8))
+    (pairs : List (BitVec 64 × BitVec 64)) (retBool needStorageConc : Bool) :
+    Option Arm64PartialFastState :=
+  runElfHookLHS fs pinputs src
+    (fun ps1 => checkHookPre_verifySig ps1 entryPc storageAddr libcAddr auxvPtr
+      frozenRanges pkBs msgBs sigBs pairs needStorageConc)
+    (fun ps1 => some (applyVerifySigHook ps1 storageAddr retBool))
+
+/-! ## 3. Soundness Lemmas for Low-Level Precondition Checkers (Shared API) -/
+
+@[expose] def StaticMappedIfStatic (ps : Arm64PartialFastState) (ra : ResolvedAddr)
+    (len : Nat) : Prop :=
+  ra.isStatic = true → ∀ k < len, (ps.fs.mem.perm (ra.shadowEa + BitVec.ofNat 64 k)).mapped = true
 
 private theorem bv64_add_succ (a : BitVec 64) (k : Nat) :
     (a + 1#64) + BitVec.ofNat 64 k = a + BitVec.ofNat 64 (k + 1) := by
-  rw [BitVec.add_assoc, ← BitVec.ofNat_add]; congr 2; omega
+  apply BitVec.eq_of_toNat_eq; simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
+
+private theorem bv64_add_sub_toNat_eq {b a : BitVec 64} (hle : b.toNat ≤ a.toNat) :
+    b + BitVec.ofNat 64 (a.toNat - b.toNat) = a := by
+  apply BitVec.eq_of_toNat_eq
+  simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
+  have ha := a.isLt; have hb := b.isLt; omega
+
+private theorem bv64_add_add_ofNat (a b : BitVec 64) (k : Nat) :
+    (a + b) + BitVec.ofNat 64 k = a + BitVec.ofNat 64 (b.toNat + k) := by
+  apply BitVec.eq_of_toNat_eq; simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
 
 private theorem mem_allPerm_index {m : Memory} {pred : Option Perm → Bool} :
     ∀ {n : Nat} {base : BitVec 64},
@@ -360,288 +379,79 @@ private theorem mem_allPerm_index {m : Memory} {pred : Option Perm → Bool} :
       ∀ i, i < n → pred (m.perm (base + BitVec.ofNat 64 i)) = true
   | 0, _, _, _, hi => absurd hi (Nat.not_lt_zero _)
   | n + 1, base, h, i, hi => by
-    unfold Mem.allPerm at h
-    simp only [Bool.and_eq_true] at h
+    unfold Mem.allPerm at h; simp only [Bool.and_eq_true] at h
     cases i with
     | zero => simpa only [BitVec.add_zero] using h.1
     | succ i' =>
       have ih := mem_allPerm_index h.2 i' (by omega)
       rwa [bv64_add_succ] at ih
 
-private theorem checkShadowPermRw_shadow {fm : FastMem} {ra : ResolvedAddr} {len : Nat}
-    (h : checkShadowPermRw fm ra len = true) :
-    ∀ i, i < len → fm.perm (ra.shadowEa + BitVec.ofNat 64 i) = some Perm.rw := by
-  unfold checkShadowPermRw at h
-  have hag := fastMem_agrees_toMemory fm
-  rw [← FastMem.allPerm_eq_batched, FastMem.allPerm_eq hag] at h
-  intro i hi
-  have hi' := mem_allPerm_index h i hi
-  rw [← FastMem.perm_eq hag] at hi'
-  exact eq_of_beq hi'
-
-private theorem checkShadowPermRw_sound {ρ : Nat → BitVec 64} {ps : PartialFastState} {m : Memory}
-    (hm : MemAgrees ρ ps m) {ra : ResolvedAddr} {len : Nat}
-    (hv : resolvedAddrValid ps len ra)
-    (h : checkShadowPermRw ps.fs.mem ra len = true) :
-    WritableRange m (ra.realEa ρ) len := by
-  have hsh := checkShadowPermRw_shadow h
-  intro i hi
-  have hp := hsh i hi
-  have hmp : (ps.fs.mem.perm (ra.shadowEa + BitVec.ofNat 64 i)).mapped = true := by
-    rw [hp]; rfl
-  have hcor := resolved_byte_corresp hm hv hi
-    (by cases ra with | static _ => exact Or.inl hmp | rel _ _ _ => trivial)
-  exact ⟨by rw [hcor.1, hp], hcor.2.2.1⟩
-
-private theorem checkReadableBytesLoop_shadow {fm : FastMem} {mt : BinTree LineTag}
-    {frozenRanges : List FrozenRange} {isStatic : Bool} :
-    ∀ {bs : List (BitVec 8)} {base : BitVec 64},
-      checkReadableBytesLoop fm mt frozenRanges isStatic base bs = true →
-      ∀ i (hi : i < bs.length),
-        let a := base + BitVec.ofNat 64 i
-        (fm.perm a).r = true ∧
-        ((fm.perm a).x = false ∨ (isStatic = true ∧ inFrozenRanges frozenRanges a = true)) ∧
-        getMemTagAt mt a.toNat = .conc ∧
-        fm.read8 a = bs[i]'hi
-  | [], _, _, _, hi => absurd hi (Nat.not_lt_zero _)
-  | b :: rest, base, h, i, hi => by
-    unfold checkReadableBytesLoop at h
-    simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true', beq_iff_eq] at h
-    cases i with
-    | zero =>
-      simpa only [BitVec.add_zero] using ⟨h.1.1.1.1, h.1.1.1.2, h.1.1.2, h.1.2⟩
-    | succ i' =>
-      have hi' : i' < rest.length := by simpa using hi
-      have ih := checkReadableBytesLoop_shadow h.2 i' hi'
-      simpa only [bv64_add_succ, List.getElem_cons_succ] using ih
-
 private theorem perm_mapped_of_r {op : Option Perm} (hr : op.r = true) : op.mapped = true := by
   cases op with
   | none => cases hr
   | some _ => rfl
 
-private theorem checkShadowReadableBytes_mapped {ps : PartialFastState}
-    {frozenRanges : List FrozenRange} {ra : ResolvedAddr} {bs : List (BitVec 8)}
-    (h : checkShadowReadableBytes ps frozenRanges ra bs = true) :
-    ∀ i, i < bs.length → (ps.fs.mem.perm (ra.shadowEa + BitVec.ofNat 64 i)).mapped = true := by
-  unfold checkShadowReadableBytes at h
-  intro i hi
-  exact perm_mapped_of_r (checkReadableBytesLoop_shadow h i hi).1
+private theorem byteTag_eq_conc_of_isConc {t : ByteTag} (h : t.isConc = true) : t = .conc := by
+  cases t <;> first | rfl | cases h
 
-private theorem checkShadowReadableBytes_sound {ρ : Nat → BitVec 64} {ps : PartialFastState}
-    {m : Memory} (hm : MemAgrees ρ ps m) {frozenRanges : List FrozenRange}
-    {ra : ResolvedAddr} {bs : List (BitVec 8)}
-    (hv : resolvedAddrValid ps bs.length ra)
-    (h : checkShadowReadableBytes ps frozenRanges ra bs = true) :
-    ReadableBytes m (inFrozenRanges frozenRanges) (ra.realEa ρ) bs := by
-  unfold checkShadowReadableBytes at h
-  have hsh := checkReadableBytesLoop_shadow h
-  intro i hi
-  obtain ⟨hr, hx, htag, hb⟩ := hsh i hi
-  have hmp : (ps.fs.mem.perm (ra.shadowEa + BitVec.ofNat 64 i)).mapped = true :=
-    perm_mapped_of_r hr
-  have hcor := resolved_byte_corresp hm hv hi
-    (by cases ra with | static _ => exact Or.inl hmp | rel _ _ _ => trivial)
-  have hreal_b : m.read8 (ra.realEa ρ + BitVec.ofNat 64 i) = bs[i]'hi := by
-    have hbt := hcor.2.2.2.2 hmp
-    dsimp only [PartialFastState.getMemTag] at hbt
-    rw [htag] at hbt
-    exact hbt.trans hb
-  refine ⟨by rw [hcor.1, hr], ?_, hcor.2.2.1, hreal_b⟩
-  rcases hx with hnx | ⟨hstat, hfrz⟩
-  · exact Or.inl (by rw [hcor.1, hnx])
-  · cases ra with
-    | static a => exact Or.inr hfrz
-    | rel _ _ _ => cases hstat
-
-private theorem resolved_realEa_bounds {ρ : Nat → BitVec 64} {ps : PartialFastState} {m : Memory}
-    (hm : MemAgrees ρ ps m) {ra : ResolvedAddr} {len : Nat}
-    (hv : resolvedAddrValid ps len ra) :
-    (ra.realEa ρ).toNat + len ≤ USER_VA_LIMIT := by
-  cases ra with
-  | static a => exact hv
-  | rel id sz off =>
-    rcases hv with ⟨r, hrmem, rfl, rfl, _, hle⟩
-    have hrb := (hm.relBounds r hrmem).2.2
-    have hadd : (ρ r.id + off).toNat = (ρ r.id).toNat + off.toNat := by
-      unfold USER_VA_LIMIT at hrb
-      rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
-    dsimp only [ResolvedAddr.realEa]; omega
-
-private theorem resolved_realEa_noWrap {ρ : Nat → BitVec 64} {ps : PartialFastState} {m : Memory}
-    (hm : MemAgrees ρ ps m) {ra : ResolvedAddr} {len : Nat}
-    (hv : resolvedAddrValid ps len ra) :
-    (ra.realEa ρ).toNat + len ≤ 2 ^ 64 := by
-  have h := resolved_realEa_bounds hm hv
-  unfold USER_VA_LIMIT at h; omega
-
-private theorem inRange_bounds_of_noWrap {base a : BitVec 64} {len : Nat}
-    (hnoWrap : base.toNat + len ≤ 2 ^ 64) (ha : inRange base len a) :
-    base.toNat ≤ a.toNat ∧ a.toNat < base.toNat + len := by
-  unfold inRange at ha
-  have hbl := base.isLt; have hal := a.isLt
-  by_cases hle : base.toNat ≤ a.toNat
-  · have hsub : (a - base).toNat = a.toNat - base.toNat := by
-      rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr hle)]
-    omega
-  · have hsub : (a - base).toNat = 2 ^ 64 - base.toNat + a.toNat := by
-      rw [BitVec.toNat_sub, Nat.mod_eq_of_lt (by omega)]
-    omega
-
-private theorem inRange_of_bounds {base a : BitVec 64} {len : Nat}
-    (hlo : base.toNat ≤ a.toNat) (hhi : a.toNat < base.toNat + len) :
-    inRange base len a := by
-  unfold inRange
-  rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr hlo)]; omega
-
-private theorem stackRange_iff_bounds {sp a : BitVec 64} {cap : Nat}
-    (hge : cap ≤ sp.toNat) :
-    stackRange sp cap a ↔ sp.toNat - cap ≤ a.toNat ∧ a.toNat < sp.toNat := by
-  have hsub : (sp - BitVec.ofNat 64 cap).toNat = sp.toNat - cap := by
-    have hsp := sp.isLt
-    rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; exact hge)),
-        BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have hnw : (sp - BitVec.ofNat 64 cap).toNat + cap ≤ 2 ^ 64 := by
-    have hsp := sp.isLt; omega
-  constructor
-  · intro h
-    have hb := inRange_bounds_of_noWrap hnw h
-    omega
-  · intro ⟨hlo, hhi⟩
-    exact inRange_of_bounds (by omega) (by omega)
-
-private def StaticMappedIfStatic (ps : PartialFastState) (ra : ResolvedAddr) (len : Nat) : Prop :=
-  match ra with
-  | .static a => ∀ i, i < len → (ps.fs.mem.perm (a + BitVec.ofNat 64 i)).mapped = true
-  | .rel _ _ _ => True
-
-private theorem execStatus_eq_running_of_beq {st : ExecStatus}
+theorem execStatus_eq_running_of_beq {st : ExecStatus}
     (h : (st == .Running) = true) : st = .Running := by
   cases st <;> first | rfl | cases h
 
-private theorem resolved_static_disj_rel {ρ : Nat → BitVec 64} {ps : PartialFastState} {m : Memory}
-    (hm : MemAgrees ρ ps m) {a1 : BitVec 64} {len1 : Nat} {id2 sz2 : Nat} {off2 : BitVec 64}
-    {len2 : Nat}
-    (hv1 : resolvedAddrValid ps len1 (.static a1))
-    (hv2 : resolvedAddrValid ps len2 (.rel id2 sz2 off2))
-    (hmap1 : ∀ i, i < len1 → (ps.fs.mem.perm (a1 + BitVec.ofNat 64 i)).mapped = true)
-    {a : BitVec 64} (h1 : inRange a1 len1 a) (h2 : inRange (ρ id2 + off2) len2 a) : False := by
-  have hb1 := inRange_bounds_of_noWrap (resolved_realEa_noWrap hm hv1) h1
-  have hb2 := inRange_bounds_of_noWrap (resolved_realEa_noWrap hm hv2) h2
-  dsimp only [ResolvedAddr.realEa] at hb1 hb2
-  rcases hv2 with ⟨r, hrmem, rfl, rfl, hact, hle⟩
-  have hrb := (hm.relBounds r hrmem).2.2
-  have hadd2 : (ρ r.id + off2).toNat = (ρ r.id).toNat + off2.toNat := by
-    unfold USER_VA_LIMIT at hrb; rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
-  have hidx1 : a.toNat - a1.toNat < len1 := by omega
-  have ha1_eq : a1 + BitVec.ofNat 64 (a.toNat - a1.toNat) = a := by
-    apply BitVec.eq_of_toNat_eq
-    have : a1.toNat + len1 ≤ USER_VA_LIMIT := hv1
-    unfold USER_VA_LIMIT at this
-    rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
-        Nat.mod_eq_of_lt (by omega)]; omega
-  have hm_true : (ps.fs.mem.perm a).mapped = true := by
-    rw [← ha1_eq]; exact hmap1 _ hidx1
-  have hoff : a.toNat - (ρ r.id).toNat < r.size := by omega
-  have ha2_eq : ρ r.id + BitVec.ofNat 64 (a.toNat - (ρ r.id).toNat) = a := by
-    apply BitVec.eq_of_toNat_eq
-    unfold USER_VA_LIMIT at hrb
-    rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
-        Nat.mod_eq_of_lt (by omega)]; omega
-  have hm_false := hm.relDisjointStatic r hrmem hact (a.toNat - (ρ r.id).toNat) hoff
-  rw [ha2_eq, hm_true] at hm_false; cases hm_false
+theorem resolveRegPtr_sound {ρ : Nat → BitVec 64} {ps : Arm64PartialFastState} {s : State}
+    (hag : ps.Agrees ρ s) {r : Reg} {len : Nat} {ra : ResolvedAddr}
+    (hres : resolveRegPtr ps r len = some ra) :
+    ra.shadowEa = ps.fs.readReg64 r ∧
+    ra.realEa ρ = s.readReg64 r ∧
+    ps.ResolvedAddrValid len ra :=
+  ps.resolvePtr_sound hres (hag.readReg64_agrees r)
 
-private theorem resolvedDisjoint_sound {ρ : Nat → BitVec 64} {ps : PartialFastState} {m : Memory}
-    (hm : MemAgrees ρ ps m) {ra1 ra2 : ResolvedAddr} {len1 len2 : Nat}
-    (hv1 : resolvedAddrValid ps len1 ra1) (hv2 : resolvedAddrValid ps len2 ra2)
-    (hmap1 : StaticMappedIfStatic ps ra1 len1)
-    (hmap2 : StaticMappedIfStatic ps ra2 len2)
-    (hdisj : resolvedDisjoint ra1 len1 ra2 len2 = true) :
-    ∀ a : BitVec 64, inRange (ra1.realEa ρ) len1 a → ¬ inRange (ra2.realEa ρ) len2 a := by
-  intro a h1 h2
-  cases ra1 with
-  | static a1 =>
-    cases ra2 with
-    | static a2 =>
-      have hb1 := inRange_bounds_of_noWrap (resolved_realEa_noWrap hm hv1) h1
-      have hb2 := inRange_bounds_of_noWrap (resolved_realEa_noWrap hm hv2) h2
-      dsimp only [resolvedDisjoint] at hdisj
-      have hd := of_decide_eq_true hdisj
-      dsimp only [ResolvedAddr.realEa] at hb1 hb2; omega
-    | rel id2 sz2 off2 =>
-      exact resolved_static_disj_rel hm hv1 hv2 hmap1 h1 h2
-  | rel id1 sz1 off1 =>
-    cases ra2 with
-    | static a2 =>
-      exact resolved_static_disj_rel hm hv2 hv1 hmap2 h2 h1
-    | rel id2 sz2 off2 =>
-      have hb1 := inRange_bounds_of_noWrap (resolved_realEa_noWrap hm hv1) h1
-      have hb2 := inRange_bounds_of_noWrap (resolved_realEa_noWrap hm hv2) h2
-      rcases hv1 with ⟨r1, hr1, rfl, rfl, hact1, hle1⟩
-      rcases hv2 with ⟨r2, hr2, rfl, rfl, hact2, hle2⟩
-      have hrb1 := (hm.relBounds r1 hr1).2.2
-      have hrb2 := (hm.relBounds r2 hr2).2.2
-      have hadd1 : (ρ r1.id + off1).toNat = (ρ r1.id).toNat + off1.toNat := by
-        unfold USER_VA_LIMIT at hrb1; rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
-      have hadd2 : (ρ r2.id + off2).toNat = (ρ r2.id).toNat + off2.toNat := by
-        unfold USER_VA_LIMIT at hrb2; rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
-      dsimp only [ResolvedAddr.realEa] at hb1 hb2
-      dsimp only [resolvedDisjoint] at hdisj
-      by_cases heq : r1.id = r2.id
-      · simp [heq] at hdisj
-        rw [heq] at hadd1 hb1; omega
-      · have hrel_d := hm.relDisjoint r1 hr1 r2 hr2 hact1 hact2 heq
-        omega
+theorem static_resolvedAddrValid {ps : Arm64PartialFastState} {a : BitVec 64} {len : Nat}
+    (hpos : 0 < len) (hlim : a.toNat + len ≤ USER_VA_LIMIT) :
+    ps.ResolvedAddrValid len (.static a) :=
+  ⟨by omega, hlim⟩
 
-private theorem stage1HookPost_to_partial {w : BitVec 64 → Prop} {s0 sf : State}
-    (h : Stage1HookPost w s0 sf) : PartialHookPost w s0 sf where
-  status_eq := h.status_eq
-  pc_eq := h.pc_eq
-  os_eq := h.os_eq
-  tpidrEl0_eq := h.tpidrEl0_eq
-  excl_suffix := h.excl_suffix
-  calleeSaved :=
-    { sp := h.calleeSaved.sp_eq
-      gpr := fun idx hlo hhi => by
-        have hcs := h.calleeSaved
-        change sf.readReg64 (.gpr idx) = s0.readReg64 (.gpr idx)
-        have h19 : idx.toNat = 19 ∨ idx.toNat = 20 ∨ idx.toNat = 21 ∨ idx.toNat = 22 ∨
-            idx.toNat = 23 ∨ idx.toNat = 24 ∨ idx.toNat = 25 ∨ idx.toNat = 26 ∨
-            idx.toNat = 27 ∨ idx.toNat = 28 ∨ idx.toNat = 29 := by omega
-        rcases h19 with h1 | h1 | h1 | h1 | h1 | h1 | h1 | h1 | h1 | h1 | h1
-        · have : idx = 19#5 := BitVec.eq_of_toNat_eq h1; subst this; exact hcs.x19_eq
-        · have : idx = 20#5 := BitVec.eq_of_toNat_eq h1; subst this; exact hcs.x20_eq
-        · have : idx = 21#5 := BitVec.eq_of_toNat_eq h1; subst this; exact hcs.x21_eq
-        · have : idx = 22#5 := BitVec.eq_of_toNat_eq h1; subst this; exact hcs.x22_eq
-        · have : idx = 23#5 := BitVec.eq_of_toNat_eq h1; subst this; exact hcs.x23_eq
-        · have : idx = 24#5 := BitVec.eq_of_toNat_eq h1; subst this; exact hcs.x24_eq
-        · have : idx = 25#5 := BitVec.eq_of_toNat_eq h1; subst this; exact hcs.x25_eq
-        · have : idx = 26#5 := BitVec.eq_of_toNat_eq h1; subst this; exact hcs.x26_eq
-        · have : idx = 27#5 := BitVec.eq_of_toNat_eq h1; subst this; exact hcs.x27_eq
-        · have : idx = 28#5 := BitVec.eq_of_toNat_eq h1; subst this; exact hcs.x28_eq
-        · have : idx = 29#5 := BitVec.eq_of_toNat_eq h1; subst this; exact hcs.x29_eq
-      vreg_lo64 := fun idx hlo hhi => by
-        have hcs := h.calleeSaved
-        have h8 : idx.toNat = 8 ∨ idx.toNat = 9 ∨ idx.toNat = 10 ∨ idx.toNat = 11 ∨
-            idx.toNat = 12 ∨ idx.toNat = 13 ∨ idx.toNat = 14 ∨ idx.toNat = 15 := by omega
-        rcases h8 with h1 | h1 | h1 | h1 | h1 | h1 | h1 | h1
-        · have : idx = 8#5 := BitVec.eq_of_toNat_eq h1; subst this; exact hcs.d8_eq
-        · have : idx = 9#5 := BitVec.eq_of_toNat_eq h1; subst this; exact hcs.d9_eq
-        · have : idx = 10#5 := BitVec.eq_of_toNat_eq h1; subst this; exact hcs.d10_eq
-        · have : idx = 11#5 := BitVec.eq_of_toNat_eq h1; subst this; exact hcs.d11_eq
-        · have : idx = 12#5 := BitVec.eq_of_toNat_eq h1; subst this; exact hcs.d12_eq
-        · have : idx = 13#5 := BitVec.eq_of_toNat_eq h1; subst this; exact hcs.d13_eq
-        · have : idx = 14#5 := BitVec.eq_of_toNat_eq h1; subst this; exact hcs.d14_eq
-        · have : idx = 15#5 := BitVec.eq_of_toNat_eq h1; subst this; exact hcs.d15_eq }
-  userVaMapped := h.userVaMapped
-  sigStateInv := h.sigStateInv
-  mem_outside := h.mem_outside
-  mem_perm := h.mem_perm
-  mem_anon := h.mem_anon
-  mem_lazyFree := h.mem_lazyFree
-  keepsFrozen := h.keepsFrozen
+theorem stack_resolvedAddrValid {ps : Arm64PartialFastState} {cap : Nat}
+    (hpos : 0 < cap) (hge : cap ≤ ps.fs.sp.toNat) (hlim : ps.fs.sp.toNat ≤ USER_VA_LIMIT) :
+    ps.ResolvedAddrValid cap (.static (ps.fs.sp - BitVec.ofNat 64 cap)) := by
+  have hsp := ps.fs.sp.isLt
+  have hcap_lt : cap < 2 ^ 64 := by omega
+  have hsub : (ps.fs.sp - BitVec.ofNat 64 cap).toNat = ps.fs.sp.toNat - cap := by
+    rw [BitVec.toNat_sub_of_le
+      (BitVec.le_def.mpr (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hcap_lt]; exact hge)),
+      BitVec.toNat_ofNat, Nat.mod_eq_of_lt hcap_lt]
+  exact ⟨by omega, by omega⟩
 
-private theorem read8_of_readBytes_eq {m : Memory} :
+theorem resolved_realEa_bounds {ρ : Nat → BitVec 64} {ps : Arm64PartialFastState} {s : State}
+    (hag : ps.Agrees ρ s) {ra : ResolvedAddr} {len : Nat}
+    (hv : ps.ResolvedAddrValid len ra) :
+    (ra.realEa ρ).toNat + len ≤ USER_VA_LIMIT := by
+  cases ra with
+  | static _ => exact hv.2
+  | rel _ off _ =>
+    rcases hv with ⟨_, r, hlu, hact, hle⟩
+    obtain ⟨hmem, hid⟩ := lookupMmapRegion_mem hlu; subst hid
+    have hrb := (hag.placementOk.2.2.2.2.1 r hmem hact).2.2.2.2.2
+    have hadd : (ρ r.id + off).toNat = (ρ r.id).toNat + off.toNat := by
+      unfold USER_VA_LIMIT at hrb; rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
+    dsimp only [ResolvedAddr.realEa]; omega
+
+theorem resolved_realEa_noWrap {ρ : Nat → BitVec 64} {ps : Arm64PartialFastState} {s : State}
+    (hag : ps.Agrees ρ s) {ra : ResolvedAddr} {len : Nat}
+    (hv : ps.ResolvedAddrValid len ra) :
+    (ra.realEa ρ).toNat + len ≤ 2 ^ 64 := by
+  have h := resolved_realEa_bounds hag hv; unfold USER_VA_LIMIT at h; omega
+
+theorem inRange_bounds_of_noWrap {base a : BitVec 64} {len : Nat}
+    (hnoWrap : base.toNat + len ≤ 2 ^ 64) (ha : inRange base len a = true) :
+    base.toNat ≤ a.toNat ∧ a.toNat < base.toNat + len :=
+  (inRange_iff_noWrap hnoWrap a).mp ha
+
+theorem stackRange_iff_bounds {sp a : BitVec 64} {cap : Nat} (hge : cap ≤ sp.toNat) :
+    stackRange sp cap a = true ↔ sp.toNat - cap ≤ a.toNat ∧ a.toNat < sp.toNat :=
+  stackRange_iff hge a
+
+theorem read8_of_readBytes_eq {m : Memory} :
     ∀ {n : Nat} {base : BitVec 64} {bs : List (BitVec 8)},
       m.readBytes base n = bs →
       ∀ k (hk : k < bs.length), m.read8 (base + BitVec.ofNat 64 k) = bs[k]'hk
@@ -651,122 +461,641 @@ private theorem read8_of_readBytes_eq {m : Memory} :
     cases k with
     | zero => simp [Mem.readBytes]
     | succ k' =>
-      have hk' : k' < (m.readBytes (base + 1#64) n).length := by
-        simpa [Mem.readBytes] using hk
+      have hk' : k' < (m.readBytes (base + 1#64) n).length := by simpa [Mem.readBytes] using hk
       have ih := read8_of_readBytes_eq (m := m) (n := n) (base := base + 1#64) rfl k' hk'
       rw [bv64_add_succ] at ih
       simpa [Mem.readBytes] using ih
 
-private theorem inRange_rel_implies_inActive {ρ : Nat → BitVec 64} {ps : PartialFastState}
-    {m : Memory} (hm : MemAgrees ρ ps m) {id sz : Nat} {off : BitVec 64} {len : Nat}
-    (hv : resolvedAddrValid ps len (.rel id sz off))
-    {a : BitVec 64} (ha : inRange (ρ id + off) len a) :
-    ∃ r ∈ ps.mmaps, InActiveMmap ρ r a := by
-  have hb := inRange_bounds_of_noWrap (resolved_realEa_noWrap hm hv) ha
-  dsimp only [ResolvedAddr.realEa] at hb
-  rcases hv with ⟨r, hrmem, rfl, rfl, hact, hle⟩
-  have hrb := (hm.relBounds r hrmem).2.2
-  have hadd : (ρ r.id + off).toNat = (ρ r.id).toNat + off.toNat := by
+theorem checkShadowPermRw_shadow {fm : FastMem} (hs : fm.PermSound)
+    {ra : ResolvedAddr} {len : Nat} (h : checkShadowPermRw fm ra len = true) :
+    ∀ i, i < len → fm.perm (ra.shadowEa + BitVec.ofNat 64 i) = some Perm.rw := by
+  unfold checkShadowPermRw at h; rw [FastMem.fastAllRw_eq hs] at h
+  intro i hi
+  have hi' := mem_allPerm_index h i hi
+  rw [← FastMem.perm_eq] at hi'
+  exact eq_of_beq hi'
+
+theorem checkShadowPermRw_mapped {ps : Arm64PartialFastState} (hs : ps.fs.mem.PermSound)
+    {ra : ResolvedAddr} {len : Nat} (h : checkShadowPermRw ps.fs.mem ra len = true) :
+    StaticMappedIfStatic ps ra len := by
+  intro _ i hi; rw [checkShadowPermRw_shadow hs h i hi]; rfl
+
+theorem checkShadowPermRw_sound {ρ : Nat → BitVec 64} {ps : Arm64PartialFastState} {s : State}
+    (hag : ps.Agrees ρ s) {ra : ResolvedAddr} {len : Nat}
+    (hv : ps.ResolvedAddrValid len ra)
+    (h : checkShadowPermRw ps.fs.mem ra len = true) :
+    WritableRange s.mem (ra.realEa ρ) len := by
+  have hsh := checkShadowPermRw_shadow hag.permSound h
+  have hpt := hag.resolvedAddr_mem_agrees hv (checkShadowPermRw_mapped hag.permSound h)
+  intro i hi; exact ⟨(hpt i hi).1.trans (hsh i hi), hag.actual_isLazyFree_false _⟩
+
+/-- Pointwise `Perm.rw` extraction from `WritableRange` over any valid resolved address. -/
+theorem perm_rw_of_inRange_resolved {ρ : Nat → BitVec 64} {ps : Arm64PartialFastState} {s : State}
+    (hag : ps.Agrees ρ s) {ra : ResolvedAddr} {len : Nat}
+    (hv : ps.ResolvedAddrValid len ra)
+    (hrw : WritableRange s.mem (ra.realEa ρ) len)
+    {a : BitVec 64} (ha : inRange (ra.realEa ρ) len a = true) :
+    s.mem.perm a = some Perm.rw := by
+  have hb := inRange_bounds_of_noWrap (resolved_realEa_noWrap hag hv) ha
+  have hp := (hrw (a.toNat - (ra.realEa ρ).toNat) (by omega)).1
+  rwa [bv64_add_sub_toNat_eq hb.1] at hp
+
+private theorem checkNonExecOrFrozenLoop_sound {fm : FastMem} {frozenRanges : List FrozenRange} :
+    ∀ {n : Nat} {base : BitVec 64},
+      checkNonExecOrFrozenLoop fm frozenRanges base n = true →
+      ∀ i, i < n →
+        (fm.perm (base + BitVec.ofNat 64 i)).x = false ∨
+        inFrozenRanges frozenRanges (base + BitVec.ofNat 64 i) = true
+  | 0, _, _, _, hi => absurd hi (Nat.not_lt_zero _)
+  | n + 1, base, h, i, hi => by
+    unfold checkNonExecOrFrozenLoop at h
+    simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at h
+    cases i with
+    | zero => simpa only [BitVec.add_zero] using h.1
+    | succ i' =>
+      have ih := checkNonExecOrFrozenLoop_sound h.2 i' (by omega)
+      rwa [bv64_add_succ] at ih
+
+theorem checkShadowReadableBytes_mapped {ps : Arm64PartialFastState} (hs : ps.fs.mem.PermSound)
+    {frozenRanges : List FrozenRange} {ra : ResolvedAddr} {bs : List (BitVec 8)}
+    (h : checkShadowReadableBytes ps frozenRanges ra bs = true) :
+    StaticMappedIfStatic ps ra bs.length := by
+  unfold checkShadowReadableBytes at h; simp only [Bool.and_eq_true] at h
+  have hcr := h.1.1.1
+  unfold FastMem.fastCanRead at hcr; rw [FastMem.fastAllPerm_eq hs] at hcr
+  intro _ i hi
+  have hr := mem_allPerm_index hcr i hi
+  rw [← FastMem.perm_eq] at hr
+  exact perm_mapped_of_r hr
+
+theorem checkShadowReadableBytes_sound {ρ : Nat → BitVec 64} {ps : Arm64PartialFastState}
+    {s : State} (hag : ps.Agrees ρ s) {frozenRanges : List FrozenRange}
+    {ra : ResolvedAddr} {bs : List (BitVec 8)}
+    (hv : ps.ResolvedAddrValid bs.length ra)
+    (h : checkShadowReadableBytes ps frozenRanges ra bs = true) :
+    ReadableBytes s.mem (inFrozenRanges frozenRanges) (ra.realEa ρ) bs := by
+  have hmap := checkShadowReadableBytes_mapped hag.permSound h
+  unfold checkShadowReadableBytes at h
+  simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at h
+  obtain ⟨⟨⟨hcr, hnx_or⟩, hconc⟩, hrb⟩ := h
+  unfold FastMem.fastCanRead at hcr
+  rw [FastMem.fastAllPerm_eq hag.permSound] at hcr
+  rw [FastMem.readBytes_eq] at hrb
+  have hpt := hag.resolvedAddr_mem_agrees hv hmap
+  have hall_conc := PartialMemTags.isRangeAllConc_sound hconc
+  intro i hi
+  have hr_sh : (ps.fs.mem.perm (ra.shadowEa + BitVec.ofNat 64 i)).r = true := by
+    rw [FastMem.perm_eq]; exact mem_allPerm_index hcr i hi
+  have hbt := (hpt i hi).2.2; rw [hall_conc i hi] at hbt
+  have hread_sh : ps.fs.mem.read8 (ra.shadowEa + BitVec.ofNat 64 i) = bs[i]'hi := by
+    rw [FastMem.read8_eq]; exact read8_of_readBytes_eq hrb i hi
+  refine ⟨by rw [(hpt i hi).1, hr_sh], ?_, hag.actual_isLazyFree_false _, hbt.trans hread_sh⟩
+  rcases hnx_or with hnx | ⟨hstat, hloop⟩
+  · rw [FastMem.fastAllPerm_eq hag.permSound] at hnx
+    have hnx_i := mem_allPerm_index hnx i hi
+    simp only [Bool.not_eq_true'] at hnx_i; rw [← FastMem.perm_eq] at hnx_i
+    exact Or.inl (by rw [(hpt i hi).1, hnx_i])
+  · rcases checkNonExecOrFrozenLoop_sound hloop i hi with hnx_i | hfrz_i
+    · exact Or.inl (by rw [(hpt i hi).1, hnx_i])
+    · cases ra with
+      | static _ => exact Or.inr hfrz_i
+      | rel _ _ _ => cases hstat
+
+private theorem resolved_static_disj_rel {ρ : Nat → BitVec 64} {ps : Arm64PartialFastState}
+    {s : State} (hag : ps.Agrees ρ s)
+    {a1 : BitVec 64} {len1 : Nat} {id2 : Nat} {off2 sa2 : BitVec 64} {len2 : Nat}
+    (hv1 : ps.ResolvedAddrValid len1 (.static a1))
+    (hv2 : ps.ResolvedAddrValid len2 (.rel id2 off2 sa2))
+    (hmap1 : ∀ i < len1, (ps.fs.mem.perm (a1 + BitVec.ofNat 64 i)).mapped = true)
+    {a : BitVec 64} (h1 : inRange a1 len1 a = true) (h2 : inRange (ρ id2 + off2) len2 a = true) :
+    False := by
+  have hb1 := inRange_bounds_of_noWrap (resolved_realEa_noWrap hag hv1) h1
+  have hb2 := inRange_bounds_of_noWrap (resolved_realEa_noWrap hag hv2) h2
+  dsimp only [ResolvedAddr.realEa] at hb1 hb2
+  rcases hv2 with ⟨_, r, hlu, hact, hle⟩
+  obtain ⟨hmem, hid⟩ := lookupMmapRegion_mem hlu; subst hid
+  have hrb := (hag.placementOk.2.2.2.2.1 r hmem hact).2.2.2.2.2
+  have hadd2 : (ρ r.id + off2).toNat = (ρ r.id).toNat + off2.toNat := by
     unfold USER_VA_LIMIT at hrb; rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
-  exact ⟨r, hrmem, hact, by omega, by omega⟩
+  have hm_true : (ps.fs.mem.perm a).mapped = true := by
+    rw [← bv64_add_sub_toNat_eq hb1.1]; exact hmap1 _ (by omega)
+  have hm_none := hag.relDisjointStatic r hmem hact (a.toNat - (ρ r.id).toNat) (by omega)
+  rw [bv64_add_sub_toNat_eq (by omega)] at hm_none
+  rw [hm_none] at hm_true; cases hm_true
 
-private theorem inRange_static_disj_activeMmap {ρ : Nat → BitVec 64} {ps : PartialFastState}
-    {m : Memory} (hm : MemAgrees ρ ps m) {base : BitVec 64} {len : Nat}
-    (hv : resolvedAddrValid ps len (.static base))
-    (hmap : ∀ i, i < len → (ps.fs.mem.perm (base + BitVec.ofNat 64 i)).mapped = true)
-    {r : MmapRegion} (hr : r ∈ ps.mmaps) (hact : r.active = true) {off : Nat} (hoff : off < r.size)
-    (hin : inRange base len (ρ r.id + BitVec.ofNat 64 off)) : False := by
-  have hb := inRange_bounds_of_noWrap (resolved_realEa_noWrap hm hv) hin
-  dsimp only [ResolvedAddr.realEa] at hb
-  set x := ρ r.id + BitVec.ofNat 64 off
-  have hidx : x.toNat - base.toNat < len := by omega
-  have hxeq : base + BitVec.ofNat 64 (x.toNat - base.toNat) = x := by
-    apply BitVec.eq_of_toNat_eq
-    have : base.toNat + len ≤ USER_VA_LIMIT := hv
-    unfold USER_VA_LIMIT at this
-    rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
-        Nat.mod_eq_of_lt (by omega)]; omega
-  have hm_t : (ps.fs.mem.perm x).mapped = true := by rw [← hxeq]; exact hmap _ hidx
-  have hm_f := hm.relDisjointStatic r hr hact off hoff
-  rw [hm_t] at hm_f; cases hm_f
+theorem resolvedDisjoint_sound {ρ : Nat → BitVec 64} {ps : Arm64PartialFastState} {s : State}
+    (hag : ps.Agrees ρ s) {ra1 ra2 : ResolvedAddr} {len1 len2 : Nat}
+    (hv1 : ps.ResolvedAddrValid len1 ra1) (hv2 : ps.ResolvedAddrValid len2 ra2)
+    (hmap1 : StaticMappedIfStatic ps ra1 len1) (hmap2 : StaticMappedIfStatic ps ra2 len2)
+    (hdisj : resolvedDisjoint ra1 len1 ra2 len2 = true) :
+    ∀ a : BitVec 64,
+      inRange (ra1.realEa ρ) len1 a = true →
+      inRange (ra2.realEa ρ) len2 a = false := by
+  intro a h1
+  cases h2 : inRange (ra2.realEa ρ) len2 a with
+  | false => rfl
+  | true =>
+    exfalso
+    cases ra1 with
+    | static _ =>
+      cases ra2 with
+      | static _ =>
+        have hb1 := inRange_bounds_of_noWrap (resolved_realEa_noWrap hag hv1) h1
+        have hb2 := inRange_bounds_of_noWrap (resolved_realEa_noWrap hag hv2) h2
+        have hd := of_decide_eq_true hdisj
+        dsimp only [ResolvedAddr.realEa] at hb1 hb2; omega
+      | rel _ _ _ => exact resolved_static_disj_rel hag hv1 hv2 (hmap1 rfl) h1 h2
+    | rel _ off1 _ =>
+      cases ra2 with
+      | static _ => exact resolved_static_disj_rel hag hv2 hv1 (hmap2 rfl) h2 h1
+      | rel _ off2 _ =>
+        have hb1 := inRange_bounds_of_noWrap (resolved_realEa_noWrap hag hv1) h1
+        have hb2 := inRange_bounds_of_noWrap (resolved_realEa_noWrap hag hv2) h2
+        rcases hv1 with ⟨_, r1, hlu1, hact1, hle1⟩
+        rcases hv2 with ⟨_, r2, hlu2, hact2, hle2⟩
+        obtain ⟨hm1, hid1⟩ := lookupMmapRegion_mem hlu1; subst hid1
+        obtain ⟨hm2, hid2⟩ := lookupMmapRegion_mem hlu2; subst hid2
+        have hrb1 := (hag.placementOk.2.2.2.2.1 r1 hm1 hact1).2.2.2.2.2
+        have hrb2 := (hag.placementOk.2.2.2.2.1 r2 hm2 hact2).2.2.2.2.2
+        have hadd1 : (ρ r1.id + off1).toNat = (ρ r1.id).toNat + off1.toNat := by
+          unfold USER_VA_LIMIT at hrb1; rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
+        have hadd2 : (ρ r2.id + off2).toNat = (ρ r2.id).toNat + off2.toNat := by
+          unfold USER_VA_LIMIT at hrb2; rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
+        dsimp only [ResolvedAddr.realEa] at hb1 hb2
+        dsimp only [resolvedDisjoint] at hdisj
+        by_cases heq : r1.id = r2.id
+        · simp [heq] at hdisj; rw [heq] at hadd1 hb1; omega
+        · have hrel_d := hag.placementOk.2.2.2.2.2 r1 hm1 r2 hm2 hact1 hact2 heq; omega
 
-private theorem sret_dom_mmap {ρ : Nat → BitVec 64} {ps : PartialFastState} {m : Memory}
-    (hm : MemAgrees ρ ps m) {sretRa : ResolvedAddr} {len : Nat}
-    (hv : resolvedAddrValid ps len sretRa)
-    (hmap_sret : StaticMappedIfStatic ps sretRa len)
-    {r : MmapRegion} (hr : r ∈ ps.mmaps) (hact : r.active = true) {off : Nat} (hoff : off < r.size)
-    (hin : inRange (sretRa.realEa ρ) len (ρ r.id + BitVec.ofNat 64 off)) :
-    ∃ off0 : BitVec 64, sretRa = .rel r.id r.size off0 ∧
-      sretRa.shadowEa.toNat ≤ (r.shadowBase + BitVec.ofNat 64 off).toNat ∧
-      (r.shadowBase + BitVec.ofNat 64 off).toNat < sretRa.shadowEa.toNat + len := by
-  cases sretRa with
-  | static a =>
-    exact False.elim (inRange_static_disj_activeMmap hm hv hmap_sret hr hact hoff hin)
-  | rel id0 sz0 off0 =>
-    have hb := inRange_bounds_of_noWrap (resolved_realEa_noWrap hm hv) hin
-    rcases hv with ⟨r0, hr0, rfl, rfl, hact0, hle0⟩
-    have hrb := (hm.relBounds r hr).2.2
-    have hrb0 := (hm.relBounds r0 hr0).2.2
-    have hx_toNat : (ρ r.id + BitVec.ofNat 64 off).toNat = (ρ r.id).toNat + off := by
-      unfold USER_VA_LIMIT at hrb
-      rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
-          Nat.mod_eq_of_lt (by omega)]
-    have hbase0 : (ρ r0.id + off0).toNat = (ρ r0.id).toNat + off0.toNat := by
-      unfold USER_VA_LIMIT at hrb0; rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
-    dsimp only [ResolvedAddr.realEa] at hb
-    have hid_eq : r0.id = r.id := by
-      by_contra hne
-      have hd := hm.relDisjoint r0 hr0 r hr hact0 hact hne
-      omega
-    have hr_eq : r0 = r := hm.mmapsWf.2.2.2 r0 hr0 r hr hid_eq
-    subst r0
-    have hwf := hm.mmapsWf.2.1 r hr
-    have hcnt : r.id < MAX_MMAP_COUNT := Nat.lt_of_lt_of_le hwf.1 hm.mmapsWf.1
-    have hsh_off := shadowBaseOfId_add_toNat hcnt (show off ≤ MAX_MMAP_SIZE by omega)
-    have hsh_off0 := shadowBaseOfId_add_toNat hcnt (show off0.toNat ≤ MAX_MMAP_SIZE by omega)
-    rw [BitVec.ofNat_toNat, BitVec.setWidth_eq] at hsh_off0
-    refine ⟨off0, rfl, ?_, ?_⟩
-    · dsimp only [ResolvedAddr.shadowEa, MmapRegion.shadowBase]
-      rw [hsh_off, hsh_off0]; omega
-    · dsimp only [ResolvedAddr.shadowEa, MmapRegion.shadowBase]
-      rw [hsh_off, hsh_off0]; omega
+theorem resolvedOverlapsGuarded_static (ps : Arm64PartialFastState) (addr : BitVec 64) (len : Nat) :
+    ps.resolvedOverlapsGuarded (.static addr) len = overlapsGuarded ps.guardedStatic addr len := by
+  cases h : ps.guardedStatic <;>
+    simp [Arm64PartialFastState.resolvedOverlapsGuarded, h, ResolvedAddr.isStatic,
+      ResolvedAddr.shadowEa]
 
-private theorem guarded_not_in_range {ρ : Nat → BitVec 64} {ps : PartialFastState} {m : Memory}
-    (hm : MemAgrees ρ ps m) (hgm : GuardedStaticMapped ps)
-    {ra : ResolvedAddr} {len : Nat} (hv : resolvedAddrValid ps len ra)
-    (hno : resolvedOverlapsGuarded ps ra len = false)
+theorem guarded_not_in_range {ρ : Nat → BitVec 64} {ps : Arm64PartialFastState} {s : State}
+    (hag : ps.Agrees ρ s) (hgm : GuardedStaticMapped ps)
+    {ra : ResolvedAddr} {len : Nat}
+    (hv : ps.ResolvedAddrValid len ra)
+    (hno : ps.resolvedOverlapsGuarded ra len = false)
     {p : BitVec 64 × Nat} (hp : p ∈ ps.guardedStatic) {a : BitVec 64}
-    (ha : p.1.toNat ≤ a.toNat ∧ a.toNat < p.1.toNat + p.2) :
-    ¬ inRange (ra.realEa ρ) len a := by
-  intro hin
+    (ha : inAddrRange p.1 p.2 a = true) :
+    inRange (ra.realEa ρ) len a = false := by
   cases ra with
-  | static b =>
-    have hb := inRange_bounds_of_noWrap (resolved_realEa_noWrap hm hv) hin
-    exact overlapsGuarded_false_disjoint hno p hp a ha hb
-  | rel id sz off =>
-    obtain ⟨hlim, hmap⟩ := hgm p hp
-    have hmp := hmap a ha
-    have hv_p : resolvedAddrValid ps p.2 (.static p.1) := hlim
-    have hmap_p : ∀ i, i < p.2 → (ps.fs.mem.perm (p.1 + BitVec.ofNat 64 i)).mapped = true := by
-      intro i hi
-      apply hmap (p.1 + BitVec.ofNat 64 i)
-      unfold USER_VA_LIMIT at hlim
-      rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
-          Nat.mod_eq_of_lt (by omega)]
-      omega
-    have hp_in : inRange p.1 p.2 a := inRange_of_bounds ha.1 ha.2
-    exact resolved_static_disj_rel hm hv_p hv hmap_p hp_in hin
+  | static _ =>
+    rw [resolvedOverlapsGuarded_static] at hno
+    have hlim_p : p.1.toNat + p.2 ≤ 2 ^ 64 := by
+      have := (hgm p hp).1; unfold USER_VA_LIMIT at this; omega
+    exact overlapsGuarded_false_not_inAddrRange hno (resolved_realEa_noWrap hag hv) p hp hlim_p a ha
+  | rel id off _ =>
+    cases hin : inRange (ρ id + off) len a with
+    | false => exact hin
+    | true =>
+      exfalso
+      have hmap_a : (ps.fs.mem.perm a).mapped = true := (hgm p hp).2 a ha
+      have hb := inRange_bounds_of_noWrap (resolved_realEa_noWrap hag hv) hin
+      dsimp only [ResolvedAddr.realEa] at hb
+      rcases hv with ⟨_, r, hlu, hact, hle⟩
+      obtain ⟨hmem, hid⟩ := lookupMmapRegion_mem hlu; subst hid
+      have hrb := (hag.placementOk.2.2.2.2.1 r hmem hact).2.2.2.2.2
+      have hadd : (ρ r.id + off).toNat = (ρ r.id).toNat + off.toNat := by
+        unfold USER_VA_LIMIT at hrb; rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
+      have hnone := hag.relDisjointStatic r hmem hact (a.toNat - (ρ r.id).toNat) (by omega)
+      rw [bv64_add_sub_toNat_eq (by omega)] at hnone
+      rw [hnone] at hmap_a; cases hmap_a
 
-/-! ## 4. Turnkey `PartialFastState`-to-`PartialFastState` Stage-1 Hook Transitions -/
+theorem writableDom_false_of_gap {ρ : Nat → BitVec 64} {ps : Arm64PartialFastState} {s0 : State}
+    {w : BitVec 64 → Bool} (hag : ps.Agrees ρ s0)
+    (hw_rw : ∀ a, w a = true → s0.mem.perm a = some Perm.rw) :
+    ∀ a : BitVec 64, ps.staticLoEnd ≤ a.toNat → a.toNat < ps.staticHiStart →
+      (∀ r ∈ ps.mmaps, ¬ InActiveMmap ρ r a) → w a = false := by
+  intro a hlo hhi hno
+  cases hw : w a with
+  | false => rfl
+  | true =>
+    have hcell := hag.gapUnmapped a hlo hhi hno
+    have hp := hw_rw a hw
+    simp [Mem.perm, hcell] at hp
 
-/-- Turnkey `PartialFastState` Hoare-hook transition for `StaticSecret::diffie_hellman`
-(`stackNeed = 1808`, supports static/stack and relocatable `mmap` inputs/outputs). -/
+theorem shadowMapsTo_inRange_real_imp_shadow {ρ : Nat → BitVec 64}
+    {ps : Arm64PartialFastState} {s0 : State}
+    (hag : ps.Agrees ρ s0) {raW : ResolvedAddr} {len : Nat}
+    (hval : ps.ResolvedAddrValid len raW)
+    (hmap : StaticMappedIfStatic ps raW len)
+    {sa ra : BitVec 64} (hsm : ShadowMapsTo ρ ps sa ra)
+    (hin : inRange (raW.realEa ρ) len ra = true) :
+    inAddrRange raW.shadowEa len sa = true := by
+  have hb := inRange_bounds_of_noWrap (resolved_realEa_noWrap hag hval) hin
+  rcases hsm with ⟨rfl, _, hno⟩ | ⟨r, hr, hact, off', hoff', rfl, rfl⟩
+  · cases raW with
+    | static _ => exact hin
+    | rel _ off0 _ =>
+      exfalso
+      rcases hval with ⟨_, r0, hlu0, hact0, hle0⟩
+      obtain ⟨hmem0, hid0⟩ := lookupMmapRegion_mem hlu0; subst hid0
+      have hrb0 := (hag.placementOk.2.2.2.2.1 r0 hmem0 hact0).2.2.2.2.2
+      have hadd0 : (ρ r0.id + off0).toNat = (ρ r0.id).toNat + off0.toNat := by
+        unfold USER_VA_LIMIT at hrb0; rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
+      dsimp only [ResolvedAddr.realEa] at hb
+      exact hno r0 hmem0 ⟨hact0, by omega, by omega⟩
+  · cases raW with
+    | static _ =>
+      exfalso; dsimp only [ResolvedAddr.realEa] at hb
+      have hmp : (ps.fs.mem.perm (ρ r.id + BitVec.ofNat 64 off')).mapped = true := by
+        rw [← bv64_add_sub_toNat_eq hb.1]; exact hmap rfl _ (by omega)
+      rw [hag.relDisjointStatic r hr hact off' hoff'] at hmp; cases hmp
+    | rel _ off0 _ =>
+      rcases hval with ⟨rfl, r0, hlu0, hact0, hle0⟩
+      obtain ⟨hmem0, hid0⟩ := lookupMmapRegion_mem hlu0; subst hid0
+      have hrb := (hag.placementOk.2.2.2.2.1 r hr hact).2.2.2.2.2
+      have hrb0 := (hag.placementOk.2.2.2.2.1 r0 hmem0 hact0).2.2.2.2.2
+      have hadd_r := MmapPlacementOk.realAdd_toNat_of_lt hag.placementOk hr hact hoff'
+      have hadd0 : (ρ r0.id + off0).toNat = (ρ r0.id).toNat + off0.toNat := by
+        unfold USER_VA_LIMIT at hrb0; rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
+      dsimp only [ResolvedAddr.realEa] at hb
+      have hid_eq : r0.id = r.id := by
+        by_contra hne
+        have hd := hag.placementOk.2.2.2.2.2 r0 hmem0 r hr hact0 hact hne; omega
+      have hr_eq : r0 = r := by
+        have hlu_r := lookupMmapRegion_of_mem_pairwise hag.mmapsWf.2 hr
+        rw [← hid_eq, hlu0] at hlu_r; exact Option.some.inj hlu_r
+      subst r0
+      have hlen_lt : len ≤ 2 ^ 64 := by
+        have hrv := (hag.mmapsWf.1 r hr).2.2.2; unfold MAX_MMAP_LEN at hrv; omega
+      have hsa_eq : r.shadowBase + BitVec.ofNat 64 off' =
+          (shadowBaseOfId r.id + off0) + BitVec.ofNat 64 (off' - off0.toNat) := by
+        dsimp only [MmapRegion.shadowBase]
+        rw [bv64_add_add_ofNat, Nat.add_sub_of_le (by omega)]
+      rw [hsa_eq, inAddrRange_iff]
+      have hsub : ((shadowBaseOfId r.id + off0) + BitVec.ofNat 64 (off' - off0.toNat) -
+          (shadowBaseOfId r.id + off0)).toNat = off' - off0.toNat := by
+        rw [BitVec.add_comm (shadowBaseOfId r.id + off0), BitVec.add_sub_cancel,
+          BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+      dsimp only [ResolvedAddr.shadowEa]; omega
+
+/-- Reusable post-hook agreement combiner for single-`sret` AAPCS64 hooks. -/
+theorem applyHookReturn_singleSret_agrees
+    {ρ : Nat → BitVec 64} {ps1 : Arm64PartialFastState} {s sf sf_sub : State}
+    {keepDom : BitVec 64 → Bool}
+    {stackNeed outLen : Nat} {sretRa : ResolvedAddr} {expectedOut : List (BitVec 8)}
+    (hag : ps1.Agrees ρ s) (hgm : GuardedStaticMapped ps1)
+    (hrel : MaskedPostRel keepDom
+      (fun a => inAddrRange (s.sp - BitVec.ofNat 64 stackNeed) stackNeed a ||
+        inAddrRange (sretRa.realEa ρ) outLen a) s sf sf_sub)
+    (hstatus : sf.status = .Running)
+    (hpc : sf.pc = s.readReg64 Reg.x30)
+    (hcs : CalleeSavedPreserved (MachineRegs.ofState s) (MachineRegs.ofState sf))
+    (htp : sf.tpidrEl0 = s.tpidrEl0)
+    (hrunEq : ps1.fs.status = .Running)
+    (hexcl : ps1.fs.exclFails = [])
+    (hlr : ps1.getGprTag Reg.x30 = .conc)
+    (hout_len : expectedOut.length = outLen)
+    (hstack_v : ps1.ResolvedAddrValid stackNeed (.static (ps1.fs.sp - BitVec.ofNat 64 stackNeed)))
+    (hsret_v : ps1.ResolvedAddrValid outLen sretRa)
+    (hstack_rw_b : checkShadowPermRw ps1.fs.mem (.static (ps1.fs.sp - BitVec.ofNat 64 stackNeed)) stackNeed = true)
+    (hsret_rw_b : checkShadowPermRw ps1.fs.mem sretRa outLen = true)
+    (hng_st : overlapsGuarded ps1.guardedStatic (ps1.fs.sp - BitVec.ofNat 64 stackNeed) stackNeed = false)
+    (hng_sr : ps1.resolvedOverlapsGuarded sretRa outLen = false)
+    (hrb : sf.mem.readBytes (sretRa.realEa ρ) outLen = expectedOut) :
+    let ps2 := ps1.applyHookReturn (ps1.fs.readReg64 Reg.x30) []
+      [{ shadowAddr := sretRa.shadowEa, bytes := expectedOut }]
+      [(ps1.fs.sp - BitVec.ofNat 64 stackNeed, stackNeed)]
+    ps2.Agrees ρ sf ∧
+    GuardedStaticMapped ps2 ∧
+    s.mem.KeepsFrozen sf.mem ∧
+    GuardedPreserved ps1.guardedStatic s.mem sf.mem := by
+  have hstack_map := checkShadowPermRw_mapped hag.permSound hstack_rw_b
+  have hsret_map := checkShadowPermRw_mapped hag.permSound hsret_rw_b
+  have hstack_rw := checkShadowPermRw_sound hag hstack_v hstack_rw_b
+  have hsret_rw := checkShadowPermRw_sound hag hsret_v hsret_rw_b
+  have hw_rw : ∀ a, (inAddrRange (s.sp - BitVec.ofNat 64 stackNeed) stackNeed a ||
+      inAddrRange (sretRa.realEa ρ) outLen a) = true → s.mem.perm a = some Perm.rw := by
+    intro a hw
+    rcases Bool.or_eq_true _ _ |>.mp hw with hst | hsr
+    · rw [hag.sp] at hst; exact perm_rw_of_inRange_resolved hag hstack_v hstack_rw hst
+    · exact perm_rw_of_inRange_resolved hag hsret_v hsret_rw hsr
+  have hag' : (ps1.applyHookReturn (ps1.fs.readReg64 Reg.x30) []
+      [{ shadowAddr := sretRa.shadowEa, bytes := expectedOut }]
+      [(ps1.fs.sp - BitVec.ofNat 64 stackNeed, stackNeed)]).Agrees ρ sf :=
+    Arm64PartialFastState.applyHookReturn_agrees_of_maskedPostRel hag hrel
+      (hstatus.trans (hag.status.trans hrunEq).symm)
+      (hpc.trans (hag.readReg64_eq_of_conc hlr))
+      hcs htp hexcl
+      (writableDom_false_of_gap hag hw_rw)
+      (fun _ hm _ => nomatch hm)
+      (fun w hw => by
+        rcases List.mem_singleton.mp hw with rfl
+        exact ⟨sretRa, rfl, hout_len ▸ hsret_v, hout_len ▸ hsret_map, hout_len ▸ hrb⟩)
+      (fun sa ra hsm hun hmw => by
+        cases hw : (inAddrRange (s.sp - BitVec.ofNat 64 stackNeed) stackNeed ra ||
+            inAddrRange (sretRa.realEa ρ) outLen ra) with
+        | false => rfl
+        | true =>
+          exfalso
+          rcases Bool.or_eq_true _ _ |>.mp hw with hst | hsr
+          · rw [hag.sp] at hst
+            have hin := shadowMapsTo_inRange_real_imp_shadow hag hstack_v hstack_map hsm hst
+            dsimp only [ResolvedAddr.shadowEa] at hin; simp [hin] at hun
+          · have hin := shadowMapsTo_inRange_real_imp_shadow hag hsret_v hsret_map hsm hsr
+            simp [hout_len, hin] at hmw)
+  have hgm' :=
+    Arm64PartialFastState.applyHookReturn_guardedStaticMapped (ps1.fs.readReg64 Reg.x30) []
+      [{ shadowAddr := sretRa.shadowEa, bytes := expectedOut }]
+      [(ps1.fs.sp - BitVec.ofNat 64 stackNeed, stackNeed)] hgm
+  have hgp : GuardedPreserved ps1.guardedStatic s.mem sf.mem := by
+    intro p hp a ha
+    apply hrel.mem_outside a
+    have hst_f : inAddrRange (s.sp - BitVec.ofNat 64 stackNeed) stackNeed a = false := by
+      rw [hag.sp]
+      exact guarded_not_in_range hag hgm hstack_v
+        ((resolvedOverlapsGuarded_static ps1 _ _).trans hng_st) hp ha
+    have hsr_f : inAddrRange (sretRa.realEa ρ) outLen a = false :=
+      guarded_not_in_range hag hgm hsret_v hng_sr hp ha
+    simp [hst_f, hsr_f]
+  exact ⟨hag', hgm', hrel.keeps_frozen, hgp⟩
+
+/-! ## 4. Generic Single-`sret` Partial-Hook Bridges (1 / 2 / 3 RO Inputs) -/
+
+theorem applySretHook_guardedStatic {ps1 ps2 : Arm64PartialFastState}
+    {stackNeed outLen : Nat} {expectedOut : List (BitVec 8)}
+    (happly : applySretHook ps1 stackNeed outLen expectedOut = some ps2) :
+    ps2.guardedStatic = ps1.guardedStatic := by
+  unfold applySretHook at happly
+  cases hsret : resolveRegPtr ps1 Reg.x8 outLen with
+  | none => rw [hsret] at happly; nomatch happly
+  | some _ =>
+    rw [hsret] at happly; injection happly with h; subst h
+    exact Arm64PartialFastState.applyHookReturn_guardedStatic ..
+
+private theorem checkSretRoIn_sound {ρ : Nat → BitVec 64} {ps1 : Arm64PartialFastState} {s : State}
+    {frozenRanges : List FrozenRange} {stackNeed outLen inLen : Nat}
+    {sretRa inRa : ResolvedAddr} {inBs : List (BitVec 8)}
+    (hag : ps1.Agrees ρ s)
+    (hstack_v : ps1.ResolvedAddrValid stackNeed (.static (ps1.fs.sp - BitVec.ofNat 64 stackNeed)))
+    (hsret_v : ps1.ResolvedAddrValid outLen sretRa)
+    (hin_v : ps1.ResolvedAddrValid inLen inRa)
+    (hstack_map : StaticMappedIfStatic ps1 (.static (ps1.fs.sp - BitVec.ofNat 64 stackNeed)) stackNeed)
+    (hsret_map : StaticMappedIfStatic ps1 sretRa outLen)
+    (hin_len : inBs.length = inLen)
+    (hchk : checkSretRoIn ps1 frozenRanges stackNeed outLen inLen sretRa inRa inBs = true) :
+    ReadableBytes s.mem (inFrozenRanges frozenRanges) (inRa.realEa ρ) inBs ∧
+    (∀ a, (stackRange s.sp stackNeed a || inRange (sretRa.realEa ρ) outLen a) = true →
+      inRange (inRa.realEa ρ) inLen a = false) := by
+  unfold checkSretRoIn at hchk
+  simp only [Bool.and_eq_true] at hchk
+  obtain ⟨⟨hrd_b, hd_st⟩, hd_sr⟩ := hchk
+  have hin_map : StaticMappedIfStatic ps1 inRa inLen :=
+    hin_len ▸ checkShadowReadableBytes_mapped hag.permSound hrd_b
+  refine ⟨checkShadowReadableBytes_sound hag (hin_len.symm ▸ hin_v) hrd_b, fun a hw => ?_⟩
+  rcases Bool.or_eq_true _ _ |>.mp hw with hst | hsr
+  · rw [hag.sp] at hst
+    exact resolvedDisjoint_sound hag hstack_v hin_v hstack_map hin_map hd_st a hst
+  · exact resolvedDisjoint_sound hag hsret_v hin_v hsret_map hin_map hd_sr a hsr
+
+private theorem partial_sret_hook_base
+    {ρ : Nat → BitVec 64} {ps1 ps2 : Arm64PartialFastState} {s : State}
+    {entryPc : BitVec 64} {stackNeed outLen : Nat}
+    {sretRa : ResolvedAddr} {expectedOut : List (BitVec 8)}
+    (hstack_pos : 0 < stackNeed)
+    (hag : ps1.Agrees ρ s) (hgm : GuardedStaticMapped ps1)
+    (hcomm : checkSretHookPreCommon ps1 entryPc stackNeed outLen expectedOut = true)
+    (hsret : resolveRegPtr ps1 Reg.x8 outLen = some sretRa)
+    (hbase : checkSretOutBase ps1 stackNeed outLen sretRa = true)
+    (happly : applySretHook ps1 stackNeed outLen expectedOut = some ps2)
+    (hrule :
+      s.status = .Running → s.pc = entryPc →
+      s.sp.toNat % 16 = 0 → stackNeed ≤ s.sp.toNat →
+      s.readReg64 Reg.x8 = sretRa.realEa ρ →
+      (sretRa.realEa ρ).toNat + outLen ≤ 2 ^ 64 →
+      WritableRange s.mem (s.sp - BitVec.ofNat 64 stackNeed) stackNeed →
+      WritableRange s.mem (sretRa.realEa ρ) outLen →
+      (∀ a, stackRange s.sp stackNeed a = true → inRange (sretRa.realEa ρ) outLen a = false) →
+      StaticMappedIfStatic ps1 (.static (ps1.fs.sp - BitVec.ofNat 64 stackNeed)) stackNeed →
+      StaticMappedIfStatic ps1 sretRa outLen →
+      ps1.ResolvedAddrValid stackNeed (.static (ps1.fs.sp - BitVec.ofNat 64 stackNeed)) →
+      ps1.ResolvedAddrValid outLen sretRa →
+      StepReaches Program.pureMem (fun sf =>
+        StageHookPost (fun a => stackRange s.sp stackNeed a || inRange (sretRa.realEa ρ) outLen a)
+          (s.readReg64 Reg.x30) s sf ∧
+        sf.mem.readBytes (sretRa.realEa ρ) outLen = expectedOut) s) :
+    StepReaches Program.pureMem (fun sf =>
+      ps2.Agrees ρ sf ∧ GuardedStaticMapped ps2 ∧
+      s.mem.KeepsFrozen sf.mem ∧ GuardedPreserved ps1.guardedStatic s.mem sf.mem) s := by
+  unfold checkSretHookPreCommon at hcomm
+  simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hcomm
+  obtain ⟨⟨⟨⟨⟨⟨⟨hrun, hexcl_b⟩, hpc_sh⟩, hlr⟩, hsp16⟩, hsp_ge⟩, hsp_lim⟩, hout_len⟩ := hcomm
+  unfold checkSretOutBase at hbase
+  simp only [Bool.and_eq_true, Bool.not_eq_true'] at hbase
+  obtain ⟨⟨⟨⟨hstack_rw_b, hsret_rw_b⟩, hd_st_sr⟩, hng_st⟩, hng_sr⟩ := hbase
+  unfold applySretHook at happly; rw [hsret] at happly
+  injection happly with hps2_eq; subst hps2_eq
+  have hrunEq := execStatus_eq_running_of_beq hrun
+  have hexcl := List.isEmpty_iff.mp hexcl_b
+  obtain ⟨_, hsret_re, hsret_v⟩ := resolveRegPtr_sound hag hsret
+  have hstack_v := stack_resolvedAddrValid hstack_pos hsp_ge hsp_lim
+  have hstack_map := checkShadowPermRw_mapped hag.permSound hstack_rw_b
+  have hsret_map := checkShadowPermRw_mapped hag.permSound hsret_rw_b
+  have hreach := hrule
+    (hag.status.trans hrunEq) (hag.pc.trans hpc_sh)
+    (by rw [hag.sp]; exact hsp16) (by rw [hag.sp]; exact hsp_ge)
+    hsret_re.symm (resolved_realEa_noWrap hag hsret_v)
+    (by rw [hag.sp]; exact checkShadowPermRw_sound hag hstack_v hstack_rw_b)
+    (checkShadowPermRw_sound hag hsret_v hsret_rw_b)
+    (fun a ha => by
+      rw [hag.sp] at ha
+      exact resolvedDisjoint_sound hag hstack_v hsret_v hstack_map hsret_map hd_st_sr a ha)
+    hstack_map hsret_map hstack_v hsret_v
+  refine stepReaches_mono ?_ hreach
+  intro sf ⟨hpost, hrb⟩
+  exact applyHookReturn_singleSret_agrees hag hgm hpost.toMaskedPostRel
+    hpost.status_eq hpost.pc_eq hpost.calleeSaved hpost.tpidrEl0_eq
+    hrunEq hexcl hlr hout_len hstack_v hsret_v hstack_rw_b hsret_rw_b hng_st hng_sr hrb
+
+/-- Generic turnkey bridge for 1-input (`x0` → `x8`) single-`sret` hooks. -/
+theorem partial_sret_hook_1
+    {ρ : Nat → BitVec 64} {ps1 ps2 : Arm64PartialFastState} {s : State}
+    {entryPc : BitVec 64} {stackNeed in0Len outLen : Nat}
+    {frozenRanges : List FrozenRange} {in0Bs expectedOut : List (BitVec 8)}
+    (hstack_pos : 0 < stackNeed)
+    (hag : ps1.Agrees ρ s) (hgm : GuardedStaticMapped ps1)
+    (hpre : checkSretHookPre1 ps1 entryPc stackNeed in0Len outLen frozenRanges in0Bs expectedOut = true)
+    (happly : applySretHook ps1 stackNeed outLen expectedOut = some ps2)
+    (hrule : ∀ (in0Ptr sretPtr : BitVec 64),
+      s.status = .Running → s.pc = entryPc →
+      s.sp.toNat % 16 = 0 → stackNeed ≤ s.sp.toNat →
+      s.readReg64 Reg.x0 = in0Ptr → s.readReg64 Reg.x8 = sretPtr →
+      in0Bs.length = in0Len →
+      in0Ptr.toNat + in0Len ≤ 2 ^ 64 → sretPtr.toNat + outLen ≤ 2 ^ 64 →
+      WritableRange s.mem (s.sp - BitVec.ofNat 64 stackNeed) stackNeed →
+      WritableRange s.mem sretPtr outLen →
+      ReadableBytes s.mem (inFrozenRanges frozenRanges) in0Ptr in0Bs →
+      (∀ a, stackRange s.sp stackNeed a = true → inRange sretPtr outLen a = false) →
+      (∀ a, (stackRange s.sp stackNeed a || inRange sretPtr outLen a) = true →
+        inRange in0Ptr in0Len a = false) →
+      StepReaches Program.pureMem (fun sf =>
+        StageHookPost (fun a => stackRange s.sp stackNeed a || inRange sretPtr outLen a)
+          (s.readReg64 Reg.x30) s sf ∧
+        sf.mem.readBytes sretPtr outLen = expectedOut) s) :
+    StepReaches Program.pureMem (fun sf =>
+      ps2.Agrees ρ sf ∧ GuardedStaticMapped ps2 ∧
+      s.mem.KeepsFrozen sf.mem ∧ GuardedPreserved ps1.guardedStatic s.mem sf.mem) s := by
+  unfold checkSretHookPre1 at hpre
+  simp only [Bool.and_eq_true, beq_iff_eq] at hpre
+  obtain ⟨⟨hcomm, hin0_len⟩, hrest⟩ := hpre
+  cases h0 : resolveRegPtr ps1 Reg.x0 in0Len with
+  | none => rw [h0] at hrest; cases hrest
+  | some ra0 =>
+    cases hsret : resolveRegPtr ps1 Reg.x8 outLen with
+    | none => rw [h0, hsret] at hrest; cases hrest
+    | some sretRa =>
+      rw [h0, hsret] at hrest; simp only [Bool.and_eq_true] at hrest
+      obtain ⟨hbase, hin0_chk⟩ := hrest
+      obtain ⟨_, h0_re, h0_v⟩ := resolveRegPtr_sound hag h0
+      refine partial_sret_hook_base hstack_pos hag hgm hcomm hsret hbase happly
+        fun hrun hpc hsp16 hsp_ge hsret_re hsret_nw hstack_rw hsret_rw hd_st_sr hstack_map hsret_map hstack_v hsret_v => ?_
+      obtain ⟨h0_rd, h0_disj⟩ :=
+        checkSretRoIn_sound hag hstack_v hsret_v h0_v hstack_map hsret_map hin0_len hin0_chk
+      exact hrule (ra0.realEa ρ) (sretRa.realEa ρ) hrun hpc hsp16 hsp_ge h0_re.symm hsret_re
+        hin0_len (resolved_realEa_noWrap hag h0_v) hsret_nw hstack_rw hsret_rw h0_rd hd_st_sr h0_disj
+
+/-- Generic turnkey bridge for 2-input (`x0`, `x1` → `x8`) single-`sret` hooks. -/
+theorem partial_sret_hook_2
+    {ρ : Nat → BitVec 64} {ps1 ps2 : Arm64PartialFastState} {s : State}
+    {entryPc : BitVec 64} {stackNeed in0Len in1Len outLen : Nat}
+    {frozenRanges : List FrozenRange} {in0Bs in1Bs expectedOut : List (BitVec 8)}
+    (hstack_pos : 0 < stackNeed)
+    (hag : ps1.Agrees ρ s) (hgm : GuardedStaticMapped ps1)
+    (hpre : checkSretHookPre2 ps1 entryPc stackNeed in0Len in1Len outLen frozenRanges in0Bs in1Bs expectedOut = true)
+    (happly : applySretHook ps1 stackNeed outLen expectedOut = some ps2)
+    (hrule : ∀ (in0Ptr in1Ptr sretPtr : BitVec 64),
+      s.status = .Running → s.pc = entryPc →
+      s.sp.toNat % 16 = 0 → stackNeed ≤ s.sp.toNat →
+      s.readReg64 Reg.x0 = in0Ptr → s.readReg64 Reg.x1 = in1Ptr → s.readReg64 Reg.x8 = sretPtr →
+      in0Bs.length = in0Len → in1Bs.length = in1Len →
+      in0Ptr.toNat + in0Len ≤ 2 ^ 64 → in1Ptr.toNat + in1Len ≤ 2 ^ 64 →
+      sretPtr.toNat + outLen ≤ 2 ^ 64 →
+      WritableRange s.mem (s.sp - BitVec.ofNat 64 stackNeed) stackNeed →
+      WritableRange s.mem sretPtr outLen →
+      ReadableBytes s.mem (inFrozenRanges frozenRanges) in0Ptr in0Bs →
+      ReadableBytes s.mem (inFrozenRanges frozenRanges) in1Ptr in1Bs →
+      (∀ a, stackRange s.sp stackNeed a = true → inRange sretPtr outLen a = false) →
+      (∀ a, (stackRange s.sp stackNeed a || inRange sretPtr outLen a) = true →
+        inRange in0Ptr in0Len a = false) →
+      (∀ a, (stackRange s.sp stackNeed a || inRange sretPtr outLen a) = true →
+        inRange in1Ptr in1Len a = false) →
+      StepReaches Program.pureMem (fun sf =>
+        StageHookPost (fun a => stackRange s.sp stackNeed a || inRange sretPtr outLen a)
+          (s.readReg64 Reg.x30) s sf ∧
+        sf.mem.readBytes sretPtr outLen = expectedOut) s) :
+    StepReaches Program.pureMem (fun sf =>
+      ps2.Agrees ρ sf ∧ GuardedStaticMapped ps2 ∧
+      s.mem.KeepsFrozen sf.mem ∧ GuardedPreserved ps1.guardedStatic s.mem sf.mem) s := by
+  unfold checkSretHookPre2 at hpre
+  simp only [Bool.and_eq_true, beq_iff_eq] at hpre
+  obtain ⟨⟨⟨hcomm, hin0_len⟩, hin1_len⟩, hrest⟩ := hpre
+  cases h0 : resolveRegPtr ps1 Reg.x0 in0Len with
+  | none => rw [h0] at hrest; cases hrest
+  | some ra0 =>
+    cases h1 : resolveRegPtr ps1 Reg.x1 in1Len with
+    | none => rw [h0, h1] at hrest; cases hrest
+    | some ra1 =>
+      cases hsret : resolveRegPtr ps1 Reg.x8 outLen with
+      | none => rw [h0, h1, hsret] at hrest; cases hrest
+      | some sretRa =>
+        rw [h0, h1, hsret] at hrest; simp only [Bool.and_eq_true] at hrest
+        obtain ⟨⟨hbase, hin0_chk⟩, hin1_chk⟩ := hrest
+        obtain ⟨_, h0_re, h0_v⟩ := resolveRegPtr_sound hag h0
+        obtain ⟨_, h1_re, h1_v⟩ := resolveRegPtr_sound hag h1
+        refine partial_sret_hook_base hstack_pos hag hgm hcomm hsret hbase happly
+          fun hrun hpc hsp16 hsp_ge hsret_re hsret_nw hstack_rw hsret_rw hd_st_sr hstack_map hsret_map hstack_v hsret_v => ?_
+        obtain ⟨h0_rd, h0_disj⟩ :=
+          checkSretRoIn_sound hag hstack_v hsret_v h0_v hstack_map hsret_map hin0_len hin0_chk
+        obtain ⟨h1_rd, h1_disj⟩ :=
+          checkSretRoIn_sound hag hstack_v hsret_v h1_v hstack_map hsret_map hin1_len hin1_chk
+        exact hrule (ra0.realEa ρ) (ra1.realEa ρ) (sretRa.realEa ρ) hrun hpc hsp16 hsp_ge
+          h0_re.symm h1_re.symm hsret_re hin0_len hin1_len
+          (resolved_realEa_noWrap hag h0_v) (resolved_realEa_noWrap hag h1_v) hsret_nw
+          hstack_rw hsret_rw h0_rd h1_rd hd_st_sr h0_disj h1_disj
+
+/-- Generic turnkey bridge for 3-input (`x0`, `x1`, `x2` → `x8`) single-`sret` hooks. -/
+theorem partial_sret_hook_3
+    {ρ : Nat → BitVec 64} {ps1 ps2 : Arm64PartialFastState} {s : State}
+    {entryPc : BitVec 64} {stackNeed in0Len in1Len in2Len outLen : Nat}
+    {frozenRanges : List FrozenRange} {in0Bs in1Bs in2Bs expectedOut : List (BitVec 8)}
+    (hstack_pos : 0 < stackNeed)
+    (hag : ps1.Agrees ρ s) (hgm : GuardedStaticMapped ps1)
+    (hpre : checkSretHookPre3 ps1 entryPc stackNeed in0Len in1Len in2Len outLen frozenRanges
+      in0Bs in1Bs in2Bs expectedOut = true)
+    (happly : applySretHook ps1 stackNeed outLen expectedOut = some ps2)
+    (hrule : ∀ (in0Ptr in1Ptr in2Ptr sretPtr : BitVec 64),
+      s.status = .Running → s.pc = entryPc →
+      s.sp.toNat % 16 = 0 → stackNeed ≤ s.sp.toNat →
+      s.readReg64 Reg.x0 = in0Ptr → s.readReg64 Reg.x1 = in1Ptr →
+      s.readReg64 Reg.x2 = in2Ptr → s.readReg64 Reg.x8 = sretPtr →
+      in0Bs.length = in0Len → in1Bs.length = in1Len → in2Bs.length = in2Len →
+      in0Ptr.toNat + in0Len ≤ 2 ^ 64 → in1Ptr.toNat + in1Len ≤ 2 ^ 64 →
+      in2Ptr.toNat + in2Len ≤ 2 ^ 64 → sretPtr.toNat + outLen ≤ 2 ^ 64 →
+      WritableRange s.mem (s.sp - BitVec.ofNat 64 stackNeed) stackNeed →
+      WritableRange s.mem sretPtr outLen →
+      ReadableBytes s.mem (inFrozenRanges frozenRanges) in0Ptr in0Bs →
+      ReadableBytes s.mem (inFrozenRanges frozenRanges) in1Ptr in1Bs →
+      ReadableBytes s.mem (inFrozenRanges frozenRanges) in2Ptr in2Bs →
+      (∀ a, stackRange s.sp stackNeed a = true → inRange sretPtr outLen a = false) →
+      (∀ a, (stackRange s.sp stackNeed a || inRange sretPtr outLen a) = true →
+        inRange in0Ptr in0Len a = false) →
+      (∀ a, (stackRange s.sp stackNeed a || inRange sretPtr outLen a) = true →
+        inRange in1Ptr in1Len a = false) →
+      (∀ a, (stackRange s.sp stackNeed a || inRange sretPtr outLen a) = true →
+        inRange in2Ptr in2Len a = false) →
+      StepReaches Program.pureMem (fun sf =>
+        StageHookPost (fun a => stackRange s.sp stackNeed a || inRange sretPtr outLen a)
+          (s.readReg64 Reg.x30) s sf ∧
+        sf.mem.readBytes sretPtr outLen = expectedOut) s) :
+    StepReaches Program.pureMem (fun sf =>
+      ps2.Agrees ρ sf ∧ GuardedStaticMapped ps2 ∧
+      s.mem.KeepsFrozen sf.mem ∧ GuardedPreserved ps1.guardedStatic s.mem sf.mem) s := by
+  unfold checkSretHookPre3 at hpre
+  simp only [Bool.and_eq_true, beq_iff_eq] at hpre
+  obtain ⟨⟨⟨⟨hcomm, hin0_len⟩, hin1_len⟩, hin2_len⟩, hrest⟩ := hpre
+  cases h0 : resolveRegPtr ps1 Reg.x0 in0Len with
+  | none => rw [h0] at hrest; cases hrest
+  | some ra0 =>
+    cases h1 : resolveRegPtr ps1 Reg.x1 in1Len with
+    | none => rw [h0, h1] at hrest; cases hrest
+    | some ra1 =>
+      cases h2 : resolveRegPtr ps1 Reg.x2 in2Len with
+      | none => rw [h0, h1, h2] at hrest; cases hrest
+      | some ra2 =>
+        cases hsret : resolveRegPtr ps1 Reg.x8 outLen with
+        | none => rw [h0, h1, h2, hsret] at hrest; cases hrest
+        | some sretRa =>
+          rw [h0, h1, h2, hsret] at hrest; simp only [Bool.and_eq_true] at hrest
+          obtain ⟨⟨⟨hbase, hin0_chk⟩, hin1_chk⟩, hin2_chk⟩ := hrest
+          obtain ⟨_, h0_re, h0_v⟩ := resolveRegPtr_sound hag h0
+          obtain ⟨_, h1_re, h1_v⟩ := resolveRegPtr_sound hag h1
+          obtain ⟨_, h2_re, h2_v⟩ := resolveRegPtr_sound hag h2
+          refine partial_sret_hook_base hstack_pos hag hgm hcomm hsret hbase happly
+            fun hrun hpc hsp16 hsp_ge hsret_re hsret_nw hstack_rw hsret_rw hd_st_sr hstack_map hsret_map hstack_v hsret_v => ?_
+          obtain ⟨h0_rd, h0_disj⟩ :=
+            checkSretRoIn_sound hag hstack_v hsret_v h0_v hstack_map hsret_map hin0_len hin0_chk
+          obtain ⟨h1_rd, h1_disj⟩ :=
+            checkSretRoIn_sound hag hstack_v hsret_v h1_v hstack_map hsret_map hin1_len hin1_chk
+          obtain ⟨h2_rd, h2_disj⟩ :=
+            checkSretRoIn_sound hag hstack_v hsret_v h2_v hstack_map hsret_map hin2_len hin2_chk
+          exact hrule (ra0.realEa ρ) (ra1.realEa ρ) (ra2.realEa ρ) (sretRa.realEa ρ)
+            hrun hpc hsp16 hsp_ge h0_re.symm h1_re.symm h2_re.symm hsret_re
+            hin0_len hin1_len hin2_len
+            (resolved_realEa_noWrap hag h0_v) (resolved_realEa_noWrap hag h1_v)
+            (resolved_realEa_noWrap hag h2_v) hsret_nw
+            hstack_rw hsret_rw h0_rd h1_rd h2_rd hd_st_sr h0_disj h1_disj h2_disj
+
+/-! ## 5. Turnkey Stage-1 `Arm64PartialFastState` Hook Transition Theorems -/
+
 theorem partial_hook_x25519_dh
-    {ρ : Nat → BitVec 64} {ps1 ps2 : PartialFastState} {s : State}
+    {ρ : Nat → BitVec 64} {ps1 ps2 : Arm64PartialFastState} {s : State}
     {pl : LinkPlacement} {frozenRanges : List FrozenRange}
     {entryPc : BitVec 64} {skBs pkBs expectedOut : List (BitVec 8)}
-    (hag : ps1.Agrees ρ s)
-    (hgm : GuardedStaticMapped ps1)
+    (hag : ps1.Agrees ρ s) (hgm : GuardedStaticMapped ps1)
     (hpre : checkHookPre_dh ps1 entryPc frozenRanges skBs pkBs expectedOut = true)
     (happly : applyDhHook ps1 expectedOut = some ps2)
     (hspec : CryptoGames.RFC7748.x25519 skBs pkBs = expectedOut)
@@ -774,150 +1103,27 @@ theorem partial_hook_x25519_dh
     (hfrozen : ∀ a, inFrozenRanges frozenRanges a = true →
       (s.mem.perm a = some Perm.rx ∨ s.mem.perm a = some Perm.ro) ∧
       s.mem.isLazyFree a = false)
-    (hns_svc : NoSvcInMem (maskMem s.mem (fun a => inFrozenRanges frozenRanges a = true)))
+    (hns_svc : NoSvcInMem (maskMem s.mem (inFrozenRanges frozenRanges)))
     (hpl : Curve25519Placement pl)
     (hctx : ∀ m : Memory,
       (∀ a, inFrozenRanges frozenRanges a = true → m.cells a = s.mem.cells a) →
       memPool m (inFrozenRanges frozenRanges) ⊢ |==> Curve25519LoadedCtx pl) :
     StepReaches Program.pureMem (fun sf =>
-      ps2.Agrees ρ sf ∧
-      GuardedStaticMapped ps2 ∧
-      s.mem.KeepsFrozen sf.mem ∧
-      GuardedPreserved ps1.guardedStatic s.mem sf.mem) s := by
-  unfold checkHookPre_dh at hpre
-  simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hpre
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hrun, hexcl_b⟩, hpc_sh⟩, hlr⟩, hsp16⟩, hsp_ge⟩, hsp_lim⟩, hsk_len⟩, hpk_len⟩, hout_len⟩, hrest⟩ := hpre
-  cases hsk : ps1.resolvePtr Reg.x0 32 with
-  | none => rw [hsk] at hrest; cases hrest
-  | some skRa =>
-    cases hpk : ps1.resolvePtr Reg.x1 32 with
-    | none => rw [hsk, hpk] at hrest; cases hrest
-    | some pkRa =>
-      cases hsret : ps1.resolvePtr Reg.x8 32 with
-      | none => rw [hsk, hpk, hsret] at hrest; cases hrest
-      | some sretRa =>
-        rw [hsk, hpk, hsret] at hrest
-        dsimp only at hrest
-        simp only [Bool.and_eq_true, Bool.not_eq_true'] at hrest
-        obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hstack_rw_b, hsret_rw_b⟩, hsk_rd_b⟩, hpk_rd_b⟩, hd_st_sr⟩, hd_st_sk⟩, hd_sr_sk⟩, hd_st_pk⟩, hd_sr_pk⟩, hng_st⟩, hng_sr⟩ := hrest
-        unfold applyDhHook at happly
-        rw [hsret] at happly
-        injection happly with hps2_eq
-        subst hps2_eq
-        have hrunEq : ps1.fs.status = .Running := execStatus_eq_running_of_beq hrun
-        have hexcl : ps1.fs.exclFails = [] := List.isEmpty_iff.mp hexcl_b
-        obtain ⟨hsk_v, _, hsk_re⟩ := resolvePtr_sound hag hsk
-        obtain ⟨hpk_v, _, hpk_re⟩ := resolvePtr_sound hag hpk
-        obtain ⟨hsret_v, _, hsret_re⟩ := resolvePtr_sound hag hsret
-        have hstack_v : resolvedAddrValid ps1 1808 (.static (ps1.fs.sp - 1808#64)) := by
-          dsimp only [resolvedAddrValid]
-          have hsub : (ps1.fs.sp - 1808#64).toNat = ps1.fs.sp.toNat - 1808 := by
-            have := ps1.fs.sp.isLt
-            rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by rw [BitVec.toNat_ofNat]; omega)), BitVec.toNat_ofNat]
-          omega
-        have hstack_map : StaticMappedIfStatic ps1 (.static (ps1.fs.sp - 1808#64)) 1808 := fun i hi => by
-          have hp := checkShadowPermRw_shadow hstack_rw_b i hi
-          dsimp only [ResolvedAddr.shadowEa] at hp
-          rw [hp]; rfl
-        have hsret_map : StaticMappedIfStatic ps1 sretRa 32 := by
-          cases sretRa with
-          | static a =>
-            intro i hi
-            have hp := checkShadowPermRw_shadow hsret_rw_b i hi
-            dsimp only [ResolvedAddr.shadowEa] at hp
-            rw [hp]; rfl
-          | rel _ _ _ => trivial
-        have hsk_map : StaticMappedIfStatic ps1 skRa 32 := by
-          cases skRa with
-          | static a => exact fun i hi => checkShadowReadableBytes_mapped hsk_rd_b i (hsk_len.symm ▸ hi)
-          | rel _ _ _ => trivial
-        have hpk_map : StaticMappedIfStatic ps1 pkRa 32 := by
-          cases pkRa with
-          | static a => exact fun i hi => checkShadowReadableBytes_mapped hpk_rd_b i (hpk_len.symm ▸ hi)
-          | rel _ _ _ => trivial
-        have hreach := hook_x25519_dh_stepReaches
-          (s0 := s) (pl := pl) (frozenDom := inFrozenRanges frozenRanges)
-          (skPtr := skRa.realEa ρ) (pkPtr := pkRa.realEa ρ) (sretPtr := sretRa.realEa ρ)
-          (skBs := skBs) (pkBs := pkBs)
-          (by rw [← hag.status, hrunEq])
-          (by rw [← hag.pc, hpc_sh, hentry])
-          (by rw [← hag.sp]; exact hsp16)
-          (by rw [← hag.sp]; exact hsp_ge)
-          hsk_re.symm hpk_re.symm hsret_re.symm
-          hsk_len hpk_len
-          (resolved_realEa_noWrap hag.mem hsk_v)
-          (resolved_realEa_noWrap hag.mem hpk_v)
-          (resolved_realEa_noWrap hag.mem hsret_v)
-          (by rw [← hag.sp]; exact checkShadowPermRw_sound hag.mem hstack_v hstack_rw_b)
-          (checkShadowPermRw_sound hag.mem hsret_v hsret_rw_b)
-          (checkShadowReadableBytes_sound hag.mem (hsk_len.symm ▸ hsk_v) hsk_rd_b)
-          (checkShadowReadableBytes_sound hag.mem (hpk_len.symm ▸ hpk_v) hpk_rd_b)
-          (fun a ha => by
-            rw [← hag.sp] at ha
-            exact resolvedDisjoint_sound hag.mem hstack_v hsret_v hstack_map hsret_map hd_st_sr a ha)
-          (fun a hw => by
-            rcases hw with hst | hsr
-            · rw [← hag.sp] at hst
-              exact resolvedDisjoint_sound hag.mem hstack_v hsk_v hstack_map hsk_map hd_st_sk a hst
-            · exact resolvedDisjoint_sound hag.mem hsret_v hsk_v hsret_map hsk_map hd_sr_sk a hsr)
-          (fun a hw => by
-            rcases hw with hst | hsr
-            · rw [← hag.sp] at hst
-              exact resolvedDisjoint_sound hag.mem hstack_v hpk_v hstack_map hpk_map hd_st_pk a hst
-            · exact resolvedDisjoint_sound hag.mem hsret_v hpk_v hsret_map hpk_map hd_sr_pk a hsr)
-          hag.mem.userVa hag.sigInv hfrozen hns_svc hpl hctx
-        refine stepReaches_mono ?_ hreach
-        intro sf ⟨hpost, hrb⟩
-        rw [hspec] at hrb
-        have hpostP := stage1HookPost_to_partial hpost
-        have ⟨hag', hgm'⟩ := applyHookReturn_agrees hag hgm hpostP hrunEq hexcl hlr 1808 hsp_ge
-          [(sretRa, expectedOut)] [] []
-          (fun _ hp => nomatch hp)
-          (fun t ht => by
-            rcases List.mem_singleton.mp ht with rfl; dsimp only; rw [hout_len]; exact hsret_v)
-          (fun t ht k hk => by
-            rcases List.mem_singleton.mp ht with rfl; exact read8_of_readBytes_eq hrb k hk)
-          (fun t1 ht1 t2 ht2 a h1 h2 => by
-            rcases List.mem_singleton.mp ht1 with rfl
-            rcases List.mem_singleton.mp ht2 with rfl; rfl)
-          (fun a ha hnot _ hw => by
-            rcases hw with hst | hsr
-            · rw [← hag.sp] at hst
-              exact Or.inl ((stackRange_iff_bounds hsp_ge).mp hst)
-            · cases sretRa with
-              | static sb =>
-                have hb := inRange_bounds_of_noWrap (resolved_realEa_noWrap hag.mem hsret_v) hsr
-                exact Or.inr (Or.inr ⟨(.static sb, expectedOut), List.mem_singleton_self _, rfl,
-                  by dsimp only [ResolvedAddr.shadowEa, ResolvedAddr.realEa] at hb ⊢; omega⟩)
-              | rel id sz off =>
-                obtain ⟨r, hr, hact⟩ := inRange_rel_implies_inActive hag.mem hsret_v hsr
-                exact False.elim (hnot r hr hact))
-          (fun r hr hact off hoff hw => by
-            rcases hw with hst | hsr
-            · rw [← hag.sp] at hst
-              exact False.elim (inRange_static_disj_activeMmap hag.mem hstack_v hstack_map hr hact hoff hst)
-            · obtain ⟨off0, hrel, hlo, hhi⟩ := sret_dom_mmap hag.mem hsret_v hsret_map hr hact hoff hsr
-              exact Or.inr (Or.inr ⟨(sretRa, expectedOut), List.mem_singleton_self _, off0, hrel,
-                by omega, by rw [hout_len]; exact hhi⟩))
-          (fun _ hp => nomatch hp)
-        have hgp : GuardedPreserved ps1.guardedStatic s.mem sf.mem := by
-          intro p hp a ha
-          apply hpost.mem_outside a
-          intro hw
-          rcases hw with hst | hsr
-          · rw [← hag.sp] at hst
-            exact guarded_not_in_range hag.mem hgm hstack_v hng_st hp ha hst
-          · exact guarded_not_in_range hag.mem hgm hsret_v hng_sr hp ha hsr
-        exact ⟨hag', hgm', hpost.keepsFrozen, hgp⟩
+      ps2.Agrees ρ sf ∧ GuardedStaticMapped ps2 ∧
+      s.mem.KeepsFrozen sf.mem ∧ GuardedPreserved ps1.guardedStatic s.mem sf.mem) s :=
+  partial_sret_hook_2 (by omega) hag hgm hpre happly fun
+      skPtr pkPtr sretPtr hrun hpc hsp16 hsp_ge hx0 hx1 hx8 hsk_len hpk_len
+      hsk_nw hpk_nw hsret_nw hstack_rw hsret_rw hsk_rd hpk_rd hd_st_sr hd_w_sk hd_w_pk => by
+    rw [← hspec]
+    exact hook_x25519_dh_stepReaches hrun (hpc.trans hentry.symm) hsp16 hsp_ge hx0 hx1 hx8
+      hsk_len hpk_len hsk_nw hpk_nw hsret_nw hstack_rw hsret_rw hsk_rd hpk_rd
+      hd_st_sr hd_w_sk hd_w_pk hag.userVa hag.sigInv hfrozen hns_svc hpl hctx
 
-/-- Turnkey `PartialFastState` Hoare-hook transition for `PrivateKey::derive_public_key_bytes`
-(`stackNeed = 1920`, supports static/stack and relocatable `mmap` inputs/outputs). -/
 theorem partial_hook_derive_pk
-    {ρ : Nat → BitVec 64} {ps1 ps2 : PartialFastState} {s : State}
+    {ρ : Nat → BitVec 64} {ps1 ps2 : Arm64PartialFastState} {s : State}
     {pl : LinkPlacement} {frozenRanges : List FrozenRange}
     {entryPc : BitVec 64} {skBs expectedOut : List (BitVec 8)}
-    (hag : ps1.Agrees ρ s)
-    (hgm : GuardedStaticMapped ps1)
+    (hag : ps1.Agrees ρ s) (hgm : GuardedStaticMapped ps1)
     (hpre : checkHookPre_derivePk ps1 entryPc frozenRanges skBs expectedOut = true)
     (happly : applyDerivePkHook ps1 expectedOut = some ps2)
     (hspec : CryptoGames.RFC7748.x25519Pubkey skBs = expectedOut)
@@ -925,135 +1131,21 @@ theorem partial_hook_derive_pk
     (hfrozen : ∀ a, inFrozenRanges frozenRanges a = true →
       (s.mem.perm a = some Perm.rx ∨ s.mem.perm a = some Perm.ro) ∧
       s.mem.isLazyFree a = false)
-    (hns_svc : NoSvcInMem (maskMem s.mem (fun a => inFrozenRanges frozenRanges a = true)))
-    (hpl : Curve25519Placement pl)
-    (hplExtra : ProtocolPlacementExtra pl)
+    (hns_svc : NoSvcInMem (maskMem s.mem (inFrozenRanges frozenRanges)))
+    (hpl : Curve25519Placement pl) (hplExtra : ProtocolPlacementExtra pl)
     (hctx : ∀ m : Memory,
       (∀ a, inFrozenRanges frozenRanges a = true → m.cells a = s.mem.cells a) →
       memPool m (inFrozenRanges frozenRanges) ⊢ |==> (Curve25519LoadedCtx pl ∗ ProtocolExtraCtx pl)) :
     StepReaches Program.pureMem (fun sf =>
-      ps2.Agrees ρ sf ∧
-      GuardedStaticMapped ps2 ∧
-      s.mem.KeepsFrozen sf.mem ∧
-      GuardedPreserved ps1.guardedStatic s.mem sf.mem) s := by
-  unfold checkHookPre_derivePk at hpre
-  simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hpre
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨hrun, hexcl_b⟩, hpc_sh⟩, hlr⟩, hsp16⟩, hsp_ge⟩, hsp_lim⟩, hsk_len⟩, hout_len⟩, hrest⟩ := hpre
-  cases hsk : ps1.resolvePtr Reg.x0 32 with
-  | none => rw [hsk] at hrest; cases hrest
-  | some skRa =>
-    cases hsret : ps1.resolvePtr Reg.x8 32 with
-    | none => rw [hsk, hsret] at hrest; cases hrest
-    | some sretRa =>
-      rw [hsk, hsret] at hrest
-      dsimp only at hrest
-      simp only [Bool.and_eq_true, Bool.not_eq_true'] at hrest
-      obtain ⟨⟨⟨⟨⟨⟨⟨hstack_rw_b, hsret_rw_b⟩, hsk_rd_b⟩, hd_st_sr⟩, hd_st_sk⟩, hd_sr_sk⟩, hng_st⟩, hng_sr⟩ := hrest
-      unfold applyDerivePkHook at happly
-      rw [hsret] at happly
-      injection happly with hps2_eq
-      subst hps2_eq
-      have hrunEq : ps1.fs.status = .Running := execStatus_eq_running_of_beq hrun
-      have hexcl : ps1.fs.exclFails = [] := List.isEmpty_iff.mp hexcl_b
-      obtain ⟨hsk_v, _, hsk_re⟩ := resolvePtr_sound hag hsk
-      obtain ⟨hsret_v, _, hsret_re⟩ := resolvePtr_sound hag hsret
-      have hstack_v : resolvedAddrValid ps1 1920 (.static (ps1.fs.sp - 1920#64)) := by
-        dsimp only [resolvedAddrValid]
-        have hsub : (ps1.fs.sp - 1920#64).toNat = ps1.fs.sp.toNat - 1920 := by
-          have := ps1.fs.sp.isLt
-          rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by rw [BitVec.toNat_ofNat]; omega)), BitVec.toNat_ofNat]
-        omega
-      have hstack_map : StaticMappedIfStatic ps1 (.static (ps1.fs.sp - 1920#64)) 1920 := fun i hi => by
-        have hp := checkShadowPermRw_shadow hstack_rw_b i hi
-        dsimp only [ResolvedAddr.shadowEa] at hp
-        rw [hp]; rfl
-      have hsret_map : StaticMappedIfStatic ps1 sretRa 32 := by
-        cases sretRa with
-        | static a =>
-          intro i hi
-          have hp := checkShadowPermRw_shadow hsret_rw_b i hi
-          dsimp only [ResolvedAddr.shadowEa] at hp
-          rw [hp]; rfl
-        | rel _ _ _ => trivial
-      have hsk_map : StaticMappedIfStatic ps1 skRa 32 := by
-        cases skRa with
-        | static a => exact fun i hi => checkShadowReadableBytes_mapped hsk_rd_b i (hsk_len.symm ▸ hi)
-        | rel _ _ _ => trivial
-      have hreach := hook_derive_pk_stepReaches
-        (s0 := s) (pl := pl) (frozenDom := inFrozenRanges frozenRanges)
-        (skPtr := skRa.realEa ρ) (sretPtr := sretRa.realEa ρ) (skBs := skBs)
-        (by rw [← hag.status, hrunEq])
-        (by rw [← hag.pc, hpc_sh, hentry])
-        (by rw [← hag.sp]; exact hsp16)
-        (by rw [← hag.sp]; exact hsp_ge)
-        hsk_re.symm hsret_re.symm hsk_len
-        (resolved_realEa_noWrap hag.mem hsk_v)
-        (resolved_realEa_noWrap hag.mem hsret_v)
-        (by rw [← hag.sp]; exact checkShadowPermRw_sound hag.mem hstack_v hstack_rw_b)
-        (checkShadowPermRw_sound hag.mem hsret_v hsret_rw_b)
-        (checkShadowReadableBytes_sound hag.mem (hsk_len.symm ▸ hsk_v) hsk_rd_b)
-        (fun a ha => by
-          rw [← hag.sp] at ha
-          exact resolvedDisjoint_sound hag.mem hstack_v hsret_v hstack_map hsret_map hd_st_sr a ha)
-        (fun a hw => by
-          rcases hw with hst | hsr
-          · rw [← hag.sp] at hst
-            exact resolvedDisjoint_sound hag.mem hstack_v hsk_v hstack_map hsk_map hd_st_sk a hst
-          · exact resolvedDisjoint_sound hag.mem hsret_v hsk_v hsret_map hsk_map hd_sr_sk a hsr)
-        hag.mem.userVa hag.sigInv hfrozen hns_svc hpl hplExtra hctx
-      refine stepReaches_mono ?_ hreach
-      intro sf ⟨hpost, hrb⟩
-      rw [hspec] at hrb
-      have hpostP := stage1HookPost_to_partial hpost
-      have ⟨hag', hgm'⟩ := applyHookReturn_agrees hag hgm hpostP hrunEq hexcl hlr 1920 hsp_ge
-        [(sretRa, expectedOut)] [] []
-        (fun _ hp => nomatch hp)
-        (fun t ht => by
-          rcases List.mem_singleton.mp ht with rfl; dsimp only; rw [hout_len]; exact hsret_v)
-        (fun t ht k hk => by
-          rcases List.mem_singleton.mp ht with rfl; exact read8_of_readBytes_eq hrb k hk)
-        (fun t1 ht1 t2 ht2 a h1 h2 => by
-          rcases List.mem_singleton.mp ht1 with rfl
-          rcases List.mem_singleton.mp ht2 with rfl; rfl)
-        (fun a ha hnot _ hw => by
-          rcases hw with hst | hsr
-          · rw [← hag.sp] at hst
-            exact Or.inl ((stackRange_iff_bounds hsp_ge).mp hst)
-          · cases sretRa with
-            | static sb =>
-              have hb := inRange_bounds_of_noWrap (resolved_realEa_noWrap hag.mem hsret_v) hsr
-              exact Or.inr (Or.inr ⟨(.static sb, expectedOut), List.mem_singleton_self _, rfl,
-                by dsimp only [ResolvedAddr.shadowEa, ResolvedAddr.realEa] at hb ⊢; omega⟩)
-            | rel id sz off =>
-              obtain ⟨r, hr, hact⟩ := inRange_rel_implies_inActive hag.mem hsret_v hsr
-              exact False.elim (hnot r hr hact))
-        (fun r hr hact off hoff hw => by
-          rcases hw with hst | hsr
-          · rw [← hag.sp] at hst
-            exact False.elim (inRange_static_disj_activeMmap hag.mem hstack_v hstack_map hr hact hoff hst)
-          · obtain ⟨off0, hrel, hlo, hhi⟩ := sret_dom_mmap hag.mem hsret_v hsret_map hr hact hoff hsr
-            exact Or.inr (Or.inr ⟨(sretRa, expectedOut), List.mem_singleton_self _, off0, hrel,
-              by omega, by rw [hout_len]; exact hhi⟩))
-        (fun _ hp => nomatch hp)
-      have hgp : GuardedPreserved ps1.guardedStatic s.mem sf.mem := by
-        intro p hp a ha
-        apply hpost.mem_outside a
-        intro hw
-        rcases hw with hst | hsr
-        · rw [← hag.sp] at hst
-          exact guarded_not_in_range hag.mem hgm hstack_v hng_st hp ha hst
-        · exact guarded_not_in_range hag.mem hgm hsret_v hng_sr hp ha hsr
-      exact ⟨hag', hgm', hpost.keepsFrozen, hgp⟩
-
-private theorem inRange_one_eq {b a : BitVec 64} : inRange b 1 a ↔ a = b := by
-  unfold inRange
-  constructor
-  · intro h
-    have hz : (a - b).toNat = 0 := by omega
-    have h0 : a - b = 0#64 := BitVec.eq_of_toNat_eq hz
-    have := congrArg (· + b) h0
-    simpa [BitVec.sub_add_cancel] using this
-  · rintro rfl; simp
+      ps2.Agrees ρ sf ∧ GuardedStaticMapped ps2 ∧
+      s.mem.KeepsFrozen sf.mem ∧ GuardedPreserved ps1.guardedStatic s.mem sf.mem) s :=
+  partial_sret_hook_1 (by omega) hag hgm hpre happly fun
+      skPtr sretPtr hrun hpc hsp16 hsp_ge hx0 hx8 hsk_len hsk_nw hsret_nw
+      hstack_rw hsret_rw hsk_rd hd_st_sr hd_w_sk => by
+    rw [← hspec]
+    exact hook_derive_pk_stepReaches hrun (hpc.trans hentry.symm) hsp16 hsp_ge hx0 hx8
+      hsk_len hsk_nw hsret_nw hstack_rw hsret_rw hsk_rd hd_st_sr hd_w_sk
+      hag.userVa hag.sigInv hfrozen hns_svc hpl hplExtra hctx
 
 private theorem encodeAuxvPairs_length :
     ∀ pairs : List (BitVec 64 × BitVec 64), (encodeAuxvPairs pairs).length = (pairs.length + 1) * 16
@@ -1062,98 +1154,125 @@ private theorem encodeAuxvPairs_length :
     have ih := encodeAuxvPairs_length tl
     simp [encodeAuxvPairs, Arm64.leBytes64] at ih ⊢; omega
 
-private theorem agrees_withGuardedStatic {ρ : Nat → BitVec 64} {ps : PartialFastState} {s : State}
-    {gs : List (BitVec 64 × Nat)} (h : ps.Agrees ρ s) :
-    (ps.withGuardedStatic gs).Agrees ρ s :=
-  { gprs := h.gprs
-    vregs := h.vregs
-    sp := h.sp
-    pc := h.pc
-    pstate := h.pstate
-    fpsr := h.fpsr
-    mem :=
-      { mmapsWf := h.mem.mmapsWf
-        relBounds := h.mem.relBounds
-        relDisjoint := h.mem.relDisjoint
-        relDisjointStatic := h.mem.relDisjointStatic
-        staticGapBounds := h.mem.staticGapBounds
-        staticGapUnmapped := h.mem.staticGapUnmapped
-        shadowFresh := h.mem.shadowFresh
-        shadowPerm := h.mem.shadowPerm
-        userVa := h.mem.userVa
-        noLazyFree := h.mem.noLazyFree
-        shadowNoLazyFree := h.mem.shadowNoLazyFree
-        staticCells := h.mem.staticCells
-        mmapCells := h.mem.mmapCells }
-    tpidrEl0 := h.tpidrEl0
-    brkStart := h.brkStart
-    brk := h.brk
-    physMemAvail := h.physMemAvail
-    fs := h.fs
-    exclFails := h.exclFails
-    trace := h.trace
-    status := h.status
-    sigAltStack := h.sigAltStack
-    sigInv := h.sigInv }
+private theorem guardedStaticMapped_addStorageGuard {ps' : Arm64PartialFastState}
+    {storageAddr : BitVec 64}
+    (hgm : GuardedStaticMapped ps')
+    (hlim : storageAddr.toNat + 1 ≤ USER_VA_LIMIT)
+    (hmap : (ps'.fs.mem.perm storageAddr).mapped = true) :
+    GuardedStaticMapped (ps'.withGuardedStatic
+      (if ps'.guardedStatic.any (fun p => p.1 == storageAddr && p.2 == 1) then
+        ps'.guardedStatic
+      else (storageAddr, 1) :: ps'.guardedStatic)) := by
+  by_cases hany : ps'.guardedStatic.any (fun p => p.1 == storageAddr && p.2 == 1) = true
+  · simp only [hany, ↓reduceIte]; exact hgm
+  · simp only [hany, Bool.false_eq_true, ↓reduceIte]
+    refine guardedStaticMapped_withGuardedStatic_cons hgm hlim fun a ha => ?_
+    have ha_eq := (inRange_one_iff storageAddr a).mp ha; subst ha_eq; exact hmap
 
-private theorem guardedStaticMapped_withGuardedStatic_add {ps : PartialFastState}
-    {addr : BitVec 64} {len : Nat}
-    (hgm : GuardedStaticMapped ps)
-    (hlim : addr.toNat + len ≤ USER_VA_LIMIT)
-    (hmap : ∀ a : BitVec 64, addr.toNat ≤ a.toNat ∧ a.toNat < addr.toNat + len →
-      (ps.fs.mem.perm a).mapped = true) :
-    GuardedStaticMapped (ps.withGuardedStatic
-      (if ps.guardedStatic.any (fun p => p.1 == addr && p.2 == len)
-       then ps.guardedStatic else (addr, len) :: ps.guardedStatic)) := by
-  intro p hp
-  dsimp only [PartialFastState.withGuardedStatic] at hp ⊢
-  split at hp
-  · exact hgm p hp
-  · rcases List.mem_cons.mp hp with rfl | hp'
-    · exact ⟨hlim, hmap⟩
-    · exact hgm p hp'
+private theorem checkVerifySigRoIn_sound {ρ : Nat → BitVec 64} {ps1 : Arm64PartialFastState}
+    {s : State} {pl : LinkPlacement} {frozenRanges : List FrozenRange}
+    {storageAddr : BitVec 64} {ra : ResolvedAddr} {bs : List (BitVec 8)}
+    (hag : ps1.Agrees ρ s) (hstorage_eq : sha512HwStorageAddr pl = storageAddr)
+    (hstack_v : ps1.ResolvedAddrValid 9472 (.static (ps1.fs.sp - 9472#64)))
+    (hst_v : ps1.ResolvedAddrValid 1 (.static storageAddr))
+    (herr_v : ps1.ResolvedAddrValid 4 (.static (ps1.fs.tpidrEl0 - 0xa4#64)))
+    (hra_v : ps1.ResolvedAddrValid bs.length ra)
+    (hstack_map : StaticMappedIfStatic ps1 (.static (ps1.fs.sp - 9472#64)) 9472)
+    (hst_map : StaticMappedIfStatic ps1 (.static storageAddr) 1)
+    (herr_map : StaticMappedIfStatic ps1 (.static (ps1.fs.tpidrEl0 - 0xa4#64)) 4)
+    (hchk : checkVerifySigRoIn ps1 frozenRanges storageAddr ra bs = true) :
+    ReadableBytes s.mem (inFrozenRanges frozenRanges) (ra.realEa ρ) bs ∧
+    (∀ a, verifySigWritableDom pl s.sp s.tpidrEl0 a = true →
+      inRange (ra.realEa ρ) bs.length a = false) := by
+  unfold checkVerifySigRoIn at hchk
+  simp only [Bool.and_eq_true] at hchk
+  obtain ⟨⟨⟨hrd, hd1⟩, hd2⟩, hd3⟩ := hchk
+  have hra_map := checkShadowReadableBytes_mapped hag.permSound hrd
+  refine ⟨checkShadowReadableBytes_sound hag hra_v hrd, fun a hw => ?_⟩
+  simp only [verifySigWritableDom, Bool.or_eq_true, beq_iff_eq] at hw
+  rcases hw with (hst | heq_s) | herr
+  · rw [hag.sp] at hst; exact resolvedDisjoint_sound hag hstack_v hra_v hstack_map hra_map hd1 a hst
+  · rw [heq_s, hstorage_eq]
+    exact resolvedDisjoint_sound hag hst_v hra_v hst_map hra_map hd2 storageAddr
+      ((inRange_one_iff storageAddr storageAddr).mpr rfl)
+  · rw [hag.tpidrEl0] at herr
+    exact resolvedDisjoint_sound hag herr_v hra_v herr_map hra_map hd3 a herr
 
-private theorem applyHookRegWrites_mem_eq (ps : PartialFastState)
-    (regWrites : List (Reg × BitVec 64)) :
-    (PartialFastState.applyHookRegWrites ps regWrites).fs.mem = ps.fs.mem := by
-  induction regWrites generalizing ps with
-  | nil => rfl
-  | cons hd tl ih =>
-    unfold PartialFastState.applyHookRegWrites
-    rw [ih]
-    cases hreg : hd.1 with
-    | gpr idx =>
-      dsimp only [PartialFastState.setGprTag]
-      split
-      · simp only [FastState.FastState.writeReg64]; split <;> rfl
-      · simp only [RadixMemAux.withForcedBinTree_eq, FastState.FastState.writeReg64]; split <;> rfl
-    | sp =>
-      dsimp only [PartialFastState.setGprTag, FastState.FastState.writeReg64]
-      cases hd.2.toNat <;> rfl
-    | xzr => simp [PartialFastState.setGprTag, FastState.FastState.writeReg64]
+private theorem verifySig_post_agrees {ρ : Nat → BitVec 64} {ps1 : Arm64PartialFastState}
+    {s sf : State} {pl : LinkPlacement} {storageAddr : BitVec 64} {retBool : Bool}
+    (hag : ps1.Agrees ρ s) (hgm : GuardedStaticMapped ps1)
+    (hstorage_eq : sha512HwStorageAddr pl = storageAddr)
+    (hrunEq : ps1.fs.status = .Running) (hexcl : ps1.fs.exclFails = [])
+    (hlr : ps1.getGprTag Reg.x30 = .conc) (hst_lim : storageAddr.toNat + 1 ≤ USER_VA_LIMIT)
+    (hstack_v : ps1.ResolvedAddrValid 9472 (.static (ps1.fs.sp - 9472#64)))
+    (hst_v : ps1.ResolvedAddrValid 1 (.static storageAddr))
+    (herr_v : ps1.ResolvedAddrValid 4 (.static (ps1.fs.tpidrEl0 - 0xa4#64)))
+    (hstack_rw_b : checkShadowPermRw ps1.fs.mem (.static (ps1.fs.sp - 9472#64)) 9472 = true)
+    (hst_rw_b : checkShadowPermRw ps1.fs.mem (.static storageAddr) 1 = true)
+    (herr_rw_b : checkShadowPermRw ps1.fs.mem (.static (ps1.fs.tpidrEl0 - 0xa4#64)) 4 = true)
+    (hpost : Stage1HookPost (verifySigWritableDom pl s.sp s.tpidrEl0) s sf)
+    (hx0_out : sf.readReg64 Reg.x0 = if retBool then 1#64 else 0#64) :
+    (applyVerifySigHook ps1 storageAddr retBool).Agrees ρ sf ∧
+    GuardedStaticMapped (applyVerifySigHook ps1 storageAddr retBool) := by
+  have hstack_map := checkShadowPermRw_mapped hag.permSound hstack_rw_b
+  have hst_map := checkShadowPermRw_mapped hag.permSound hst_rw_b
+  have herr_map := checkShadowPermRw_mapped hag.permSound herr_rw_b
+  have hstack_rw := checkShadowPermRw_sound hag hstack_v hstack_rw_b
+  have hst_rw := checkShadowPermRw_sound hag hst_v hst_rw_b
+  have herr_rw := checkShadowPermRw_sound hag herr_v herr_rw_b
+  have hw_rw : ∀ a, verifySigWritableDom pl s.sp s.tpidrEl0 a = true →
+      s.mem.perm a = some Perm.rw := by
+    intro a hw
+    simp only [verifySigWritableDom, Bool.or_eq_true, beq_iff_eq] at hw
+    rcases hw with (hst | heq_s) | herr
+    · rw [hag.sp] at hst; exact perm_rw_of_inRange_resolved hag hstack_v hstack_rw hst
+    · rw [heq_s, hstorage_eq]
+      simpa only [ResolvedAddr.realEa, BitVec.add_zero] using (hst_rw 0 (by omega)).1
+    · rw [hag.tpidrEl0] at herr; exact perm_rw_of_inRange_resolved hag herr_v herr_rw herr
+  let nextPc := ps1.fs.readReg64 Reg.x30
+  let regWrites : List HookRegWrite :=
+    [{ reg := 0#5, val := if retBool then 1#64 else 0#64, tag := .conc }]
+  let uninitRanges : List (BitVec 64 × Nat) :=
+    [(ps1.fs.sp - 9472#64, 9472), (storageAddr, 1), (ps1.fs.tpidrEl0 - 0xa4#64, 4)]
+  have hag0 : (ps1.applyHookReturn nextPc regWrites [] uninitRanges).Agrees ρ sf :=
+    Arm64PartialFastState.applyHookReturn_agrees_of_maskedPostRel hag hpost.toMaskedPostRel
+      (hpost.status_eq.trans (hag.status.trans hrunEq).symm)
+      (hpost.pc_eq.trans (hag.readReg64_eq_of_conc hlr))
+      hpost.calleeSaved hpost.tpidrEl0_eq hexcl (writableDom_false_of_gap hag hw_rw)
+      (fun w hw _ => by
+        rcases List.mem_singleton.mp hw with rfl
+        exact ⟨by simpa [RegTag.agrees, Arm64.CpuState.readReg64] using hx0_out, trivial⟩)
+      (fun _ hm => nomatch hm)
+      (fun sa ra hsm hun _ => by
+        cases hw : verifySigWritableDom pl s.sp s.tpidrEl0 ra with
+        | false => rfl
+        | true =>
+          exfalso
+          simp only [verifySigWritableDom, Bool.or_eq_true, beq_iff_eq] at hw
+          rcases hw with (hst | heq_s) | herr
+          · rw [hag.sp] at hst
+            have hin := shadowMapsTo_inRange_real_imp_shadow hag hstack_v hstack_map hsm hst
+            dsimp only [ResolvedAddr.shadowEa] at hin; simp [uninitRanges, hin] at hun
+          · have hin_st : inRange (ResolvedAddr.static storageAddr |>.realEa ρ) 1 ra = true := by
+              rw [heq_s, hstorage_eq]; exact (inRange_one_iff storageAddr storageAddr).mpr rfl
+            have hin := shadowMapsTo_inRange_real_imp_shadow hag hst_v hst_map hsm hin_st
+            dsimp only [ResolvedAddr.shadowEa] at hin; simp [uninitRanges, hin] at hun
+          · rw [hag.tpidrEl0] at herr
+            have hin := shadowMapsTo_inRange_real_imp_shadow hag herr_v herr_map hsm herr
+            dsimp only [ResolvedAddr.shadowEa] at hin; simp [uninitRanges, hin] at hun)
+  have hgm0 := Arm64PartialFastState.applyHookReturn_guardedStaticMapped nextPc regWrites [] uninitRanges hgm
+  refine ⟨agrees_withGuardedStatic hag0 _, guardedStaticMapped_addStorageGuard hgm0 hst_lim ?_⟩
+  rw [Arm64PartialFastState.applyHookReturn_perm_eq]
+  simpa only [ResolvedAddr.shadowEa, BitVec.add_zero] using hst_map rfl 0 (by omega)
 
-private theorem applyHookReturn_mem_eq_of_nil (ps : PartialFastState) (stackNeed : Nat)
-    (regWrites : List (Reg × BitVec 64)) (extraPoison : List (BitVec 64 × Nat)) :
-    (ps.applyHookReturn stackNeed [] regWrites extraPoison).fs.mem = ps.fs.mem := by
-  unfold applyHookReturn
-  dsimp only [PartialFastState.applyHookMemWrites]
-  rw [applyHookRegWrites_mem_eq]
-  dsimp only [FastState.FastState.setPC]
-  cases (ps.fs.readReg64 Reg.x30).toNat <;> rfl
-
-set_option maxHeartbeats 800000 in
-/-- Turnkey `PartialFastState` Hoare-hook transition for `PublicKey::verify_signature`
-(`stackNeed = 9472`, supports static/stack and relocatable `mmap` inputs, plus automatic `STORAGE.0`
-guard installation for chained `verify_signature` calls). -/
 theorem partial_hook_verify_sig
-    {ρ : Nat → BitVec 64} {ps1 : PartialFastState} {s : State}
+    {ρ : Nat → BitVec 64} {ps1 : Arm64PartialFastState} {s : State}
     {pl : LinkPlacement} {frozenRanges : List FrozenRange}
     {entryPc storageAddr libcAddr auxvPtr : BitVec 64}
     {pkBs msgBs sigBs : List (BitVec 8)}
     {pairs : List (BitVec 64 × BitVec 64)}
     {retBool needStorageConc : Bool}
-    (hag : ps1.Agrees ρ s)
-    (hgm : GuardedStaticMapped ps1)
+    (hag : ps1.Agrees ρ s) (hgm : GuardedStaticMapped ps1)
     (hpre : checkHookPre_verifySig ps1 entryPc storageAddr libcAddr auxvPtr
       frozenRanges pkBs msgBs sigBs pairs needStorageConc = true)
     (hpk_len : pkBs.length = 32)
@@ -1161,290 +1280,149 @@ theorem partial_hook_verify_sig
     (hentry : pl.symAddr publicKeyVerifySigSym = entryPc)
     (hstorage_eq : sha512HwStorageAddr pl = storageAddr)
     (hlibc_eq : pl.symAddr "__libc" = libcAddr)
-    (hstorage_inv : needStorageConc = false →
-      (storageAddr, 1) ∈ ps1.guardedStatic →
+    (hstorage_inv : needStorageConc = false → (storageAddr, 1) ∈ ps1.guardedStatic →
       s.mem.read8 storageAddr = 0xff#8 ∨ s.mem.read8 storageAddr = 1#8)
     (hfrozen : ∀ a, inFrozenRanges frozenRanges a = true →
       (s.mem.perm a = some Perm.rx ∨ s.mem.perm a = some Perm.ro) ∧
       s.mem.isLazyFree a = false)
-    (hns_svc : NoSvcInMem (maskMem s.mem (fun a => inFrozenRanges frozenRanges a = true)))
+    (hns_svc : NoSvcInMem (maskMem s.mem (inFrozenRanges frozenRanges)))
     (hpl : VerifySigPlacement pl)
     (hctx : ∀ m : Memory,
       (∀ a, inFrozenRanges frozenRanges a = true → m.cells a = s.mem.cells a) →
       memPool m (inFrozenRanges frozenRanges) ⊢ |==> VerifySigLoadedCtx pl) :
     let ps2 := applyVerifySigHook ps1 storageAddr retBool
     StepReaches Program.pureMem (fun sf =>
-      ps2.Agrees ρ sf ∧
-      GuardedStaticMapped ps2 ∧
-      s.mem.KeepsFrozen sf.mem ∧
+      ps2.Agrees ρ sf ∧ GuardedStaticMapped ps2 ∧ s.mem.KeepsFrozen sf.mem ∧
       (sf.mem.read8 storageAddr = 0xff#8 ∨ sf.mem.read8 storageAddr = 1#8)) s := by
   unfold checkHookPre_verifySig at hpre
-  dsimp only at hpre
-  simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hpre
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hrun, hexcl_b⟩, hpc_sh⟩, hlr⟩, hx2_c⟩, hx4_c⟩, hx2_val⟩, hx4_val⟩,
+  simp only [Bool.and_eq_true] at hpre
+  obtain ⟨hscal, hrest⟩ := hpre
+  unfold checkVerifySigScalar at hscal; dsimp only at hscal
+  simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hscal
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hrun, hexcl_b⟩, hpc_sh⟩, hlr⟩, hx2_c⟩, hx4_c⟩, hx2_val⟩, hx4_val⟩,
     hsp16⟩, hsp_ge⟩, hsp_lim⟩, _⟩, hmsg_lt⟩, hsig_lt⟩, hst_lim⟩, herr_lim⟩, hlibc_lim⟩, hauxv_lim⟩,
-    hauxv_nz_b⟩, hhw_b⟩, hst_chk⟩, hrest⟩ := hpre
-  cases hpk : ps1.resolvePtr Reg.x0 32 with
+    hauxv_nz_b⟩, hhw_b⟩, hst_chk⟩ := hscal
+  cases hpk : resolveRegPtr ps1 Reg.x0 32 with
   | none => rw [hpk] at hrest; cases hrest
   | some pkRa =>
-    cases hmsg : ps1.resolvePtr Reg.x1 msgBs.length with
+    cases hmsg : resolveRegPtr ps1 Reg.x1 msgBs.length with
     | none => rw [hpk, hmsg] at hrest; cases hrest
     | some msgRa =>
-      cases hsig : ps1.resolvePtr Reg.x3 sigBs.length with
+      cases hsig : resolveRegPtr ps1 Reg.x3 sigBs.length with
       | none => rw [hpk, hmsg, hsig] at hrest; cases hrest
       | some sigRa =>
-        rw [hpk, hmsg, hsig] at hrest
-        dsimp only at hrest
+        rw [hpk, hmsg, hsig] at hrest; dsimp only at hrest
         simp only [Bool.and_eq_true] at hrest
-        obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hstack_rw_b, hst_rw_b⟩, herr_rw_b⟩, hpk_rd_b⟩, hmsg_rd_b⟩,
-          hsig_rd_b⟩, hlibc_rd_b⟩, hauxv_rd_b⟩, hd_st_sto⟩, hd_st_err⟩, hd_sto_err⟩,
-          hd_st_pk⟩, hd_sto_pk⟩, hd_err_pk⟩, hd_st_msg⟩, hd_sto_msg⟩, hd_err_msg⟩,
-          hd_st_sig⟩, hd_sto_sig⟩, hd_err_sig⟩, hd_st_libc⟩, hd_sto_libc⟩, hd_err_libc⟩,
-          hd_st_aux⟩, hd_sto_aux⟩, hd_err_aux⟩ := hrest
-        have hrunEq : ps1.fs.status = .Running := execStatus_eq_running_of_beq hrun
-        have hexcl : ps1.fs.exclFails = [] := List.isEmpty_iff.mp hexcl_b
-        obtain ⟨hpk_v, _, hpk_re⟩ := resolvePtr_sound hag hpk
-        obtain ⟨hmsg_v, _, hmsg_re⟩ := resolvePtr_sound hag hmsg
-        obtain ⟨hsig_v, _, hsig_re⟩ := resolvePtr_sound hag hsig
-        set errnoAddr : BitVec 64 := ps1.fs.tpidrEl0 - 0xa4#64
-        set libcAuxvAddr : BitVec 64 := libcAddr + 8#64
-        set auxvLen : Nat := (pairs.length + 1) * 16
-        have hstack_v : resolvedAddrValid ps1 9472 (.static (ps1.fs.sp - 9472#64)) := by
-          dsimp only [resolvedAddrValid]
-          have hsub : (ps1.fs.sp - 9472#64).toNat = ps1.fs.sp.toNat - 9472 := by
-            have := ps1.fs.sp.isLt
-            rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by rw [BitVec.toNat_ofNat]; omega)), BitVec.toNat_ofNat]
-          omega
-        have hst_v : resolvedAddrValid ps1 1 (.static storageAddr) := hst_lim
-        have herr_v : resolvedAddrValid ps1 4 (.static errnoAddr) := herr_lim
-        have hlibc_v : resolvedAddrValid ps1 8 (.static libcAuxvAddr) := hlibc_lim
-        have hauxv_v : resolvedAddrValid ps1 auxvLen (.static auxvPtr) := hauxv_lim
+        obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hstack_rw_b, hst_rw_b⟩, herr_rw_b⟩, hd_st_sto⟩, hd_st_err⟩, hd_sto_err⟩,
+          hpk_chk⟩, hmsg_chk⟩, hsig_chk⟩, hlibc_chk⟩, hauxv_chk⟩ := hrest
+        have hrunEq := execStatus_eq_running_of_beq hrun
+        have hexcl := List.isEmpty_iff.mp hexcl_b
+        obtain ⟨_, hpk_re, hpk_v⟩ := resolveRegPtr_sound hag hpk
+        obtain ⟨_, hmsg_re, hmsg_v⟩ := resolveRegPtr_sound hag hmsg
+        obtain ⟨_, hsig_re, hsig_v⟩ := resolveRegPtr_sound hag hsig
+        have hstack_v := stack_resolvedAddrValid (by omega) hsp_ge hsp_lim
+        have hst_v := static_resolvedAddrValid (ps := ps1) (by omega) hst_lim
+        have herr_v := static_resolvedAddrValid (ps := ps1) (by omega) herr_lim
+        have hlibc_v := static_resolvedAddrValid (ps := ps1) (by omega) hlibc_lim
+        have hauxv_v := static_resolvedAddrValid (ps := ps1) (by omega) hauxv_lim
         have hlibc_len : (Arm64.leBytes64 auxvPtr).length = 8 := by simp [Arm64.leBytes64]
-        have hauxv_len : (encodeAuxvPairs pairs).length = auxvLen := encodeAuxvPairs_length pairs
-        have hstack_map : StaticMappedIfStatic ps1 (.static (ps1.fs.sp - 9472#64)) 9472 := fun i hi => by
-          have hp := checkShadowPermRw_shadow hstack_rw_b i hi
-          dsimp only [ResolvedAddr.shadowEa] at hp
-          rw [hp]; rfl
-        have hst_map : StaticMappedIfStatic ps1 (.static storageAddr) 1 := fun i hi => by
-          have hp := checkShadowPermRw_shadow hst_rw_b i hi
-          dsimp only [ResolvedAddr.shadowEa] at hp
-          rw [hp]; rfl
-        have herr_map : StaticMappedIfStatic ps1 (.static errnoAddr) 4 := fun i hi => by
-          have hp := checkShadowPermRw_shadow herr_rw_b i hi
-          dsimp only [ResolvedAddr.shadowEa] at hp
-          rw [hp]; rfl
-        have hpk_map : StaticMappedIfStatic ps1 pkRa 32 := by
-          cases pkRa with
-          | static a => exact fun i hi => checkShadowReadableBytes_mapped hpk_rd_b i (hpk_len.symm ▸ hi)
-          | rel _ _ _ => trivial
-        have hmsg_map : StaticMappedIfStatic ps1 msgRa msgBs.length := by
-          cases msgRa with
-          | static a => exact fun i hi => checkShadowReadableBytes_mapped hmsg_rd_b i hi
-          | rel _ _ _ => trivial
-        have hsig_map : StaticMappedIfStatic ps1 sigRa sigBs.length := by
-          cases sigRa with
-          | static a => exact fun i hi => checkShadowReadableBytes_mapped hsig_rd_b i hi
-          | rel _ _ _ => trivial
-        have hlibc_map : StaticMappedIfStatic ps1 (.static libcAuxvAddr) 8 := fun i hi =>
-          checkShadowReadableBytes_mapped hlibc_rd_b i (hlibc_len.symm ▸ hi)
-        have hauxv_map : StaticMappedIfStatic ps1 (.static auxvPtr) auxvLen := fun i hi =>
-          checkShadowReadableBytes_mapped hauxv_rd_b i (hauxv_len.symm ▸ hi)
+        have hauxv_len : (encodeAuxvPairs pairs).length = (pairs.length + 1) * 16 := encodeAuxvPairs_length pairs
+        have hstack_map := checkShadowPermRw_mapped hag.permSound hstack_rw_b
+        have hst_map := checkShadowPermRw_mapped hag.permSound hst_rw_b
+        have herr_map := checkShadowPermRw_mapped hag.permSound herr_rw_b
+        have hpk_v' : ps1.ResolvedAddrValid pkBs.length pkRa := hpk_len.symm ▸ hpk_v
+        have hlibc_v' : ps1.ResolvedAddrValid (Arm64.leBytes64 auxvPtr).length (.static (libcAddr + 8#64)) :=
+          hlibc_len.symm ▸ hlibc_v
+        have hauxv_v' : ps1.ResolvedAddrValid (encodeAuxvPairs pairs).length (.static auxvPtr) :=
+          hauxv_len.symm ▸ hauxv_v
+        obtain ⟨hpk_rd, hpk_disj⟩ :=
+          checkVerifySigRoIn_sound hag hstorage_eq hstack_v hst_v herr_v hpk_v' hstack_map hst_map herr_map hpk_chk
+        obtain ⟨hmsg_rd, hmsg_disj⟩ :=
+          checkVerifySigRoIn_sound hag hstorage_eq hstack_v hst_v herr_v hmsg_v hstack_map hst_map herr_map hmsg_chk
+        obtain ⟨hsig_rd, hsig_disj⟩ :=
+          checkVerifySigRoIn_sound hag hstorage_eq hstack_v hst_v herr_v hsig_v hstack_map hst_map herr_map hsig_chk
+        obtain ⟨hlibc_rd, hlibc_disj⟩ :=
+          checkVerifySigRoIn_sound hag hstorage_eq hstack_v hst_v herr_v hlibc_v' hstack_map hst_map herr_map hlibc_chk
+        obtain ⟨hauxv_rd, hauxv_disj⟩ :=
+          checkVerifySigRoIn_sound hag hstorage_eq hstack_v hst_v herr_v hauxv_v' hstack_map hst_map herr_map hauxv_chk
         have hstorage_val : s.mem.read8 storageAddr = 0xff#8 ∨ s.mem.read8 storageAddr = 1#8 := by
           cases hnc : needStorageConc with
           | true =>
             rw [hnc] at hst_chk
             simp only [↓reduceIte, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hst_chk
-            have hmp0 : (ps1.fs.mem.perm (storageAddr + BitVec.ofNat 64 0)).mapped = true := hst_map 0 (by omega)
-            have hcor := resolved_byte_corresp hag.mem hst_v (k := 0) (by omega) (Or.inl hmp0)
-            have hbt := hcor.2.2.2.2 hmp0
-            simp only [ResolvedAddr.shadowEa, ResolvedAddr.realEa, BitVec.add_zero,
-              PartialFastState.getMemTag] at hbt
-            rw [hst_chk.1] at hbt
-            rw [hbt]; exact hst_chk.2
+            have hbt := (hag.resolvedAddr_mem_agrees hst_v hst_map 0 (by omega)).2.2
+            simp only [ResolvedAddr.shadowEa, ResolvedAddr.realEa, BitVec.add_zero] at hbt
+            rw [byteTag_eq_conc_of_isConc hst_chk.1] at hbt; rw [hbt]; exact hst_chk.2
           | false =>
-            rw [hnc] at hst_chk
-            simp only [Bool.false_eq_true, ↓reduceIte] at hst_chk
-            obtain ⟨p, hp_mem, hp_eq⟩ := List.any_eq_true.mp hst_chk
+            rw [hnc] at hst_chk; simp only [Bool.false_eq_true, ↓reduceIte] at hst_chk
+            obtain ⟨⟨_, _⟩, hp_mem, hp_eq⟩ := List.any_eq_true.mp hst_chk
             simp only [Bool.and_eq_true, beq_iff_eq] at hp_eq
-            rcases p with ⟨pa, pl_len⟩
-            dsimp only at hp_eq
-            obtain ⟨rfl, rfl⟩ := hp_eq
-            exact hstorage_inv hnc hp_mem
-        have hauxv_nz : ∀ p ∈ pairs, p.1 ≠ 0#64 := fun p hp => by
-          have h1 := List.all_eq_true.mp hauxv_nz_b p hp
-          simpa [bne_iff_ne] using h1
-        have hhw_bit : (lookupAuxvFirst pairs 16#64 &&& 2228224#64) ≠ 0#64 := by
-          simpa [bne_iff_ne] using hhw_b
+            obtain ⟨rfl, rfl⟩ := hp_eq; exact hstorage_inv hnc hp_mem
+        have hd_st_sto' : stackRange s.sp 9472 (sha512HwStorageAddr pl) = false := by
+          rw [hag.sp, hstorage_eq]
+          cases hst : stackRange ps1.fs.sp 9472 storageAddr with
+          | false => rfl
+          | true =>
+            have hf := resolvedDisjoint_sound hag hstack_v hst_v hstack_map hst_map hd_st_sto storageAddr hst
+            dsimp only [ResolvedAddr.realEa] at hf
+            rw [(inRange_one_iff storageAddr storageAddr).mpr rfl] at hf; cases hf
+        have hd_st_err' : ∀ a, stackRange s.sp 9472 a = true → inRange (s.tpidrEl0 - 0xa4#64) 4 a = false := fun a hst => by
+          rw [hag.sp] at hst; rw [hag.tpidrEl0]
+          exact resolvedDisjoint_sound hag hstack_v herr_v hstack_map herr_map hd_st_err a hst
+        have hd_sto_err' : inRange (s.tpidrEl0 - 0xa4#64) 4 (sha512HwStorageAddr pl) = false := by
+          rw [hag.tpidrEl0, hstorage_eq]
+          exact resolvedDisjoint_sound hag hst_v herr_v hst_map herr_map hd_sto_err
+            storageAddr ((inRange_one_iff storageAddr storageAddr).mpr rfl)
         have hreach := hook_verify_sig_stepReaches
           (s0 := s) (pl := pl) (frozenDom := inFrozenRanges frozenRanges)
           (pkPtr := pkRa.realEa ρ) (msgPtr := msgRa.realEa ρ)
           (sigPtr := sigRa.realEa ρ) (auxvPtr := auxvPtr)
           (pk := ⟨⟨pkBs, hpk_len⟩⟩) (msgBs := msgBs) (sigBs := sigBs) (pairs := pairs)
-          (by rw [← hag.status, hrunEq])
-          (by rw [← hag.pc, hpc_sh, hentry])
-          (by rw [← hag.sp]; exact hsp16)
-          (by rw [← hag.sp]; exact hsp_ge)
-          hpk_re.symm hmsg_re.symm
-          (by rw [← readReg64_eq_of_conc hag hx2_c, hx2_val])
-          hsig_re.symm
-          (by rw [← readReg64_eq_of_conc hag hx4_c, hx4_val])
-          (resolved_realEa_noWrap hag.mem hpk_v)
-          hmsg_lt hsig_lt
-          (resolved_realEa_noWrap hag.mem hmsg_v)
-          (resolved_realEa_noWrap hag.mem hsig_v)
-          hauxv_nz
-          (resolved_realEa_noWrap hag.mem hauxv_v)
-          hhw_bit
-          (by rw [← hag.sp]; exact checkShadowPermRw_sound hag.mem hstack_v hstack_rw_b)
-          (by rw [hstorage_eq]; exact checkShadowPermRw_sound hag.mem hst_v hst_rw_b)
+          (hag.status.trans hrunEq) (hag.pc.trans (hpc_sh.trans hentry.symm))
+          (by rw [hag.sp]; exact hsp16) (by rw [hag.sp]; exact hsp_ge)
+          hpk_re.symm hmsg_re.symm (by rw [hag.readReg64_eq_of_conc hx2_c, hx2_val])
+          hsig_re.symm (by rw [hag.readReg64_eq_of_conc hx4_c, hx4_val])
+          (resolved_realEa_noWrap hag hpk_v) hmsg_lt hsig_lt
+          (resolved_realEa_noWrap hag hmsg_v) (resolved_realEa_noWrap hag hsig_v)
+          (fun p hp => by simpa [bne_iff_ne] using List.all_eq_true.mp hauxv_nz_b p hp)
+          (resolved_realEa_noWrap hag hauxv_v) (by simpa [bne_iff_ne] using hhw_b)
+          (by rw [hag.sp]; exact checkShadowPermRw_sound hag hstack_v hstack_rw_b)
+          (by rw [hstorage_eq]; exact checkShadowPermRw_sound hag hst_v hst_rw_b)
           (by rw [hstorage_eq]; exact hstorage_val)
-          (by rw [← hag.tpidrEl0]; exact checkShadowPermRw_sound hag.mem herr_v herr_rw_b)
-          (checkShadowReadableBytes_sound hag.mem (hpk_len.symm ▸ hpk_v) hpk_rd_b)
-          (checkShadowReadableBytes_sound hag.mem hmsg_v hmsg_rd_b)
-          (checkShadowReadableBytes_sound hag.mem hsig_v hsig_rd_b)
-          (by rw [hlibc_eq]; exact checkShadowReadableBytes_sound hag.mem (hlibc_len.symm ▸ hlibc_v) hlibc_rd_b)
-          (checkShadowReadableBytes_sound hag.mem (hauxv_len.symm ▸ hauxv_v) hauxv_rd_b)
-          (fun hst => by
-            rw [← hag.sp, hstorage_eq] at hst
-            exact resolvedDisjoint_sound hag.mem hstack_v hst_v hstack_map hst_map hd_st_sto
-              storageAddr hst (inRange_one_eq.mpr rfl))
-          (fun a hst => by
-            rw [← hag.sp] at hst; rw [← hag.tpidrEl0]
-            exact resolvedDisjoint_sound hag.mem hstack_v herr_v hstack_map herr_map hd_st_err a hst)
-          (fun herr => by
-            rw [← hag.tpidrEl0, hstorage_eq] at herr
-            exact resolvedDisjoint_sound hag.mem hst_v herr_v hst_map herr_map hd_sto_err
-              storageAddr (inRange_one_eq.mpr rfl) herr)
-          (fun a hw => by
-            rcases hw with hst | heq_s | herr
-            · rw [← hag.sp] at hst
-              exact resolvedDisjoint_sound hag.mem hstack_v hpk_v hstack_map hpk_map hd_st_pk a hst
-            · rw [heq_s, hstorage_eq]
-              exact resolvedDisjoint_sound hag.mem hst_v hpk_v hst_map hpk_map hd_sto_pk
-                storageAddr (inRange_one_eq.mpr rfl)
-            · rw [← hag.tpidrEl0] at herr
-              exact resolvedDisjoint_sound hag.mem herr_v hpk_v herr_map hpk_map hd_err_pk a herr)
-          (fun a hw => by
-            rcases hw with hst | heq_s | herr
-            · rw [← hag.sp] at hst
-              exact resolvedDisjoint_sound hag.mem hstack_v hmsg_v hstack_map hmsg_map hd_st_msg a hst
-            · rw [heq_s, hstorage_eq]
-              exact resolvedDisjoint_sound hag.mem hst_v hmsg_v hst_map hmsg_map hd_sto_msg
-                storageAddr (inRange_one_eq.mpr rfl)
-            · rw [← hag.tpidrEl0] at herr
-              exact resolvedDisjoint_sound hag.mem herr_v hmsg_v herr_map hmsg_map hd_err_msg a herr)
-          (fun a hw => by
-            rcases hw with hst | heq_s | herr
-            · rw [← hag.sp] at hst
-              exact resolvedDisjoint_sound hag.mem hstack_v hsig_v hstack_map hsig_map hd_st_sig a hst
-            · rw [heq_s, hstorage_eq]
-              exact resolvedDisjoint_sound hag.mem hst_v hsig_v hst_map hsig_map hd_sto_sig
-                storageAddr (inRange_one_eq.mpr rfl)
-            · rw [← hag.tpidrEl0] at herr
-              exact resolvedDisjoint_sound hag.mem herr_v hsig_v herr_map hsig_map hd_err_sig a herr)
-          (fun a hw => by
-            rw [hlibc_eq]
-            rcases hw with hst | heq_s | herr
-            · rw [← hag.sp] at hst
-              exact resolvedDisjoint_sound hag.mem hstack_v hlibc_v hstack_map hlibc_map hd_st_libc a hst
-            · rw [heq_s, hstorage_eq]
-              exact resolvedDisjoint_sound hag.mem hst_v hlibc_v hst_map hlibc_map hd_sto_libc
-                storageAddr (inRange_one_eq.mpr rfl)
-            · rw [← hag.tpidrEl0] at herr
-              exact resolvedDisjoint_sound hag.mem herr_v hlibc_v herr_map hlibc_map hd_err_libc a herr)
-          (fun a hw => by
-            rcases hw with hst | heq_s | herr
-            · rw [← hag.sp] at hst
-              exact resolvedDisjoint_sound hag.mem hstack_v hauxv_v hstack_map hauxv_map hd_st_aux a hst
-            · rw [heq_s, hstorage_eq]
-              exact resolvedDisjoint_sound hag.mem hst_v hauxv_v hst_map hauxv_map hd_sto_aux
-                storageAddr (inRange_one_eq.mpr rfl)
-            · rw [← hag.tpidrEl0] at herr
-              exact resolvedDisjoint_sound hag.mem herr_v hauxv_v herr_map hauxv_map hd_err_aux a herr)
-          hag.mem.userVa hag.sigInv hfrozen hns_svc hpl hctx
+          (by rw [hag.tpidrEl0]; exact checkShadowPermRw_sound hag herr_v herr_rw_b)
+          hpk_rd hmsg_rd hsig_rd
+          (by rw [hlibc_eq]; exact hlibc_rd) hauxv_rd
+          hd_st_sto' hd_st_err' hd_sto_err'
+          (by simpa only [hpk_len] using hpk_disj) hmsg_disj hsig_disj
+          (by rw [hlibc_eq]; simpa only [hlibc_len, ResolvedAddr.realEa] using hlibc_disj)
+          (by simpa only [hauxv_len, ResolvedAddr.realEa] using hauxv_disj)
+          hag.userVa hag.sigInv hfrozen hns_svc hpl hctx
         refine stepReaches_mono ?_ hreach
         intro sf ⟨hpost, hx0_out, hst_out⟩
-        rw [hspec] at hx0_out
-        rw [hstorage_eq] at hst_out
-        have hpostP := stage1HookPost_to_partial hpost
-        have ⟨hag0, hgm0⟩ := applyHookReturn_agrees hag hgm hpostP hrunEq hexcl hlr 9472 hsp_ge
-          [] [(Reg.x0, if retBool then 1#64 else 0#64)]
-          [(storageAddr, 1), (errnoAddr, 4)]
-          (fun p hp => by
-            rcases List.mem_cons.mp hp with rfl | hp'
-            · dsimp only; unfold USER_VA_LIMIT at hst_lim; omega
-            · rcases List.mem_singleton.mp hp' with rfl; dsimp only; unfold USER_VA_LIMIT at herr_lim; omega)
-          (fun _ hp => nomatch hp)
-          (fun _ hp => nomatch hp)
-          (fun _ hp => nomatch hp)
-          (fun a _ _ _ hw => by
-            rcases hw with hst | heq_s | herr
-            · rw [← hag.sp] at hst
-              exact Or.inl ((stackRange_iff_bounds hsp_ge).mp hst)
-            · rw [heq_s, hstorage_eq]
-              exact Or.inr (Or.inl ⟨(storageAddr, 1), List.mem_cons_self, by dsimp only; omega, by dsimp only; omega⟩)
-            · rw [← hag.tpidrEl0] at herr
-              have hb := inRange_bounds_of_noWrap (resolved_realEa_noWrap hag.mem herr_v) herr
-              exact Or.inr (Or.inl ⟨(errnoAddr, 4), List.mem_cons_of_mem _ (List.mem_singleton_self _),
-                hb.1, hb.2⟩))
-          (fun r hr hact off hoff hw => by
-            rcases hw with hst | heq_s | herr
-            · rw [← hag.sp] at hst
-              exact False.elim (inRange_static_disj_activeMmap hag.mem hstack_v hstack_map hr hact hoff hst)
-            · rw [hstorage_eq] at heq_s
-              exact False.elim (inRange_static_disj_activeMmap hag.mem hst_v hst_map hr hact hoff
-                (inRange_one_eq.mpr heq_s))
-            · rw [← hag.tpidrEl0] at herr
-              exact False.elim (inRange_static_disj_activeMmap hag.mem herr_v herr_map hr hact hoff herr))
-          (fun p hp => by
-            rcases List.mem_singleton.mp hp with rfl
-            exact ⟨by dsimp only; decide, by dsimp only; decide, hx0_out⟩)
-        -- Guarding `(storageAddr, 1)` preserves `Agrees` (definitionally identical fields except `guardedStatic`)
-        -- and `GuardedStaticMapped`.
-        have hag_final : (applyVerifySigHook ps1 storageAddr retBool).Agrees ρ sf := by
-          unfold applyVerifySigHook
-          exact agrees_withGuardedStatic hag0
-        have hgm_final : GuardedStaticMapped (applyVerifySigHook ps1 storageAddr retBool) := by
-          unfold applyVerifySigHook
-          refine guardedStaticMapped_withGuardedStatic_add hgm0 hst_lim (fun a ha => ?_)
-          have ha_eq : a = storageAddr := BitVec.eq_of_toNat_eq (by omega)
-          subst ha_eq
-          rw [applyHookReturn_mem_eq_of_nil]
-          simpa only [BitVec.add_zero] using hst_map 0 (by omega)
-        exact ⟨hag_final, hgm_final, hpost.keepsFrozen, hst_out⟩
+        rw [hspec] at hx0_out; rw [hstorage_eq] at hst_out
+        obtain ⟨hag_f, hgm_f⟩ := verifySig_post_agrees hag hgm hstorage_eq hrunEq hexcl hlr
+          hst_lim hstack_v hst_v herr_v hstack_rw_b hst_rw_b herr_rw_b hpost hx0_out
+        exact ⟨hag_f, hgm_f, hpost.keepsFrozen, hst_out⟩
 
-/-! ## 5. Unified `PartialExecInv` Across Interleaved Chunks & Stage-1 Hooks -/
+/-! ## 6. Unified `PartialExecInv` Across Interleaved Chunks & Verified Hooks -/
 
-/-- Side invariant for `sha512::sha3_hwcap::STORAGE.0` threaded when guarded. -/
 @[expose] def StorageGuardInv (storageAddr? : Option (BitVec 64))
-    (ps : PartialFastState) (s : State) : Prop :=
+    (ps : Arm64PartialFastState) (s : State) : Prop :=
   match storageAddr? with
   | none => True
   | some sa =>
     (sa, 1) ∈ ps.guardedStatic →
       s.mem.read8 sa = 0xff#8 ∨ s.mem.read8 sa = 1#8
 
-/-- Unified concrete-state invariant threaded across interleaved partial chunks (`C*.lean`)
-and verified Stage-1 Hoare hooks (`H*.lean`) inside a single `Call<k>.lean` proof. -/
 @[expose] def PartialExecInv (s0 : State) (storageAddr? : Option (BitVec 64))
-    (ps : PartialFastState) (s : State) : Prop :=
+    (ps : Arm64PartialFastState) (s : State) : Prop :=
   (∃ ρ : Nat → BitVec 64, ps.Agrees ρ s) ∧
   GuardedStaticMapped ps ∧
   s0.mem.KeepsFrozen s.mem ∧
   StorageGuardInv storageAddr? ps s
 
-private theorem keepsFrozen_trans {m0 m1 m2 : Memory}
-    (h01 : m0.KeepsFrozen m1) (h12 : m1.KeepsFrozen m2) : m0.KeepsFrozen m2 := by
-  intro a hf
-  obtain ⟨hr1, hp1, hv1⟩ := h01 a hf
-  have hf1 : m1.Frozen a := by
-    unfold Mem.Frozen at hf ⊢
-    rw [hp1]; exact hf
-  obtain ⟨hr2, hp2, hv2⟩ := h12 a hf1
-  exact ⟨hr2.trans hr1, hp2.trans hp1, hv2.trans hv1⟩
-
 theorem partialExecInv_storage_of_guardedPreserved
-    {s0 s1 s2 : State} {ps1 ps2 : PartialFastState} {storageAddr? : Option (BitVec 64)}
+    {s0 s1 s2 : State} {ps1 ps2 : Arm64PartialFastState} {storageAddr? : Option (BitVec 64)}
     (hinv : PartialExecInv s0 storageAddr? ps1 s1)
     (hgs_eq : ps2.guardedStatic = ps1.guardedStatic)
     (hgp : GuardedPreserved ps1.guardedStatic s1.mem s2.mem) :
@@ -1452,17 +1430,89 @@ theorem partialExecInv_storage_of_guardedPreserved
   cases storageAddr? with
   | none => trivial
   | some sa =>
-    intro hmem
-    rw [hgs_eq] at hmem
-    have hcell := hgp (sa, 1) hmem sa (by dsimp only; exact ⟨Nat.le_refl _, by omega⟩)
+    intro hmem; rw [hgs_eq] at hmem
+    have hcell := hgp (sa, 1) hmem sa (by simp [inAddrRange])
     have hread : s2.mem.read8 sa = s1.mem.read8 sa := by simp only [Mem.read8, hcell]
-    rw [hread]
-    exact hinv.2.2.2 hmem
+    rw [hread]; exact hinv.2.2.2 hmem
 
-/-- Advance `PartialExecInv` across a `StaticSecret::diffie_hellman` hook step. -/
+/-- Generic `PartialExecInv` step lifter for any hook preserving `guardedStatic`. -/
+theorem partialExecInv_step_of_guardedPreserved
+    {s0 s1 : State} {storageAddr? : Option (BitVec 64)} {ps1 ps2 : Arm64PartialFastState}
+    (hinv : PartialExecInv s0 storageAddr? ps1 s1)
+    (hgs_eq : ps2.guardedStatic = ps1.guardedStatic)
+    (hstep : ∀ {ρ : Nat → BitVec 64}, ps1.Agrees ρ s1 → GuardedStaticMapped ps1 →
+      s0.mem.KeepsFrozen s1.mem →
+      StepReaches Program.pureMem (fun sf =>
+        ps2.Agrees ρ sf ∧ GuardedStaticMapped ps2 ∧
+        s1.mem.KeepsFrozen sf.mem ∧ GuardedPreserved ps1.guardedStatic s1.mem sf.mem) s1) :
+    StepReaches Program.pureMem (PartialExecInv s0 storageAddr? ps2) s1 := by
+  obtain ⟨⟨ρ, hag⟩, hgm, hkf, hst⟩ := hinv
+  refine stepReaches_mono ?_ (hstep hag hgm hkf)
+  intro sf ⟨hag', hgm', hkf', hgp⟩
+  exact ⟨⟨ρ, hag'⟩, hgm', keepsFrozen_trans hkf hkf',
+    partialExecInv_storage_of_guardedPreserved ⟨⟨ρ, hag⟩, hgm, hkf, hst⟩ hgs_eq hgp⟩
+
+theorem partialExecInv_init
+    {addrs : CliElfAddrs} {elf : ElfImage} {fs : ElfFullSpecPlaced}
+    {pinputs : ProcessInputs} {storageAddr? : Option (BitVec 64)}
+    {ps0 : Arm64PartialFastState}
+    (hv : ElfFullValidElf addrs elf fs)
+    (hinit : initPartialStateForElf fs pinputs = some ps0) :
+    ∃ s0 : State, elf.loadState pinputs = .ok s0 ∧ PartialExecInv s0 storageAddr? ps0 s0 := by
+  obtain ⟨s0, hload, hag, hgs_nil, hgm⟩ := initPartialStateForElf_sound hv hinit
+  have hst : StorageGuardInv storageAddr? ps0 s0 := by
+    cases storageAddr? with
+    | none => trivial
+    | some sa => intro hmem; rw [hgs_nil] at hmem; cases hmem
+  exact ⟨s0, hload, ⟨⟨fun _ => 0#64, hag⟩, hgm, keepsFrozen_refl s0.mem, hst⟩⟩
+
+theorem partialExecInv_step_reachableGuarded
+    {s0 s1 : State} {storageAddr? : Option (BitVec 64)} {ps1 ps2 : Arm64PartialFastState}
+    (hinv : PartialExecInv s0 storageAddr? ps1 s1) (hreach : PartialReachableGuarded ps1 ps2) :
+    StepReaches Program.pureMem (PartialExecInv s0 storageAddr? ps2) s1 := by
+  obtain ⟨⟨ρ1, hag1⟩, hgm1, hkf01, hst1⟩ := hinv
+  refine stepReaches_mono ?_ (hreach.run_mapped hag1 hgm1)
+  intro s2 ⟨ρ2, hag2, hkf12, hgs_eq, hgm2, hgp⟩
+  exact ⟨⟨ρ2, hag2⟩, hgm2, keepsFrozen_trans hkf01 hkf12,
+    partialExecInv_storage_of_guardedPreserved ⟨⟨ρ1, hag1⟩, hgm1, hkf01, hst1⟩ hgs_eq hgp⟩
+
+theorem partialExecInv_step_fastChunk
+    {s0 s1 : State} {storageAddr? : Option (BitVec 64)} {ps1 ps2 : Arm64PartialFastState} {k : Nat}
+    (hinv : PartialExecInv s0 storageAddr? ps1 s1) (hrun : fastRunChunkPartial k ps1 = some ps2) :
+    StepReaches Program.pureMem (PartialExecInv s0 storageAddr? ps2) s1 :=
+  partialExecInv_step_reachableGuarded hinv (PartialReachableGuarded.of_fastRunChunkPartial hrun)
+
+theorem partialExecInv_step_fastExact
+    {s0 s1 : State} {storageAddr? : Option (BitVec 64)} {ps1 ps2 : Arm64PartialFastState} {n : Nat}
+    (hinv : PartialExecInv s0 storageAddr? ps1 s1) (hrun : fastRunExactPartial n ps1 = some ps2) :
+    StepReaches Program.pureMem (PartialExecInv s0 storageAddr? ps2) s1 :=
+  partialExecInv_step_reachableGuarded hinv (PartialReachableGuarded.of_fastRunExactPartial hrun)
+
+theorem partialExecInv_step_chunk
+    {fs : ElfFullSpecPlaced} {pinputs : ProcessInputs}
+    {s0 : State} {storageAddr? : Option (BitVec 64)} {ps0 : Arm64PartialFastState}
+    {k : Nat} {src dst : MkPartialCkpt}
+    (hinit : initPartialStateForElf fs pinputs = some ps0)
+    (hprev : StepReaches Program.pureMem (PartialExecInv s0 storageAddr? (src ps0)) s0)
+    (hchunk : runPartialChunkLHS fs pinputs k src = runPartialChunkRHS fs pinputs dst) :
+    StepReaches Program.pureMem (PartialExecInv s0 storageAddr? (dst ps0)) s0 := by
+  unfold runPartialChunkLHS runPartialChunkRHS at hchunk; rw [hinit] at hchunk
+  exact stepReaches_bind hprev fun _ hinv => partialExecInv_step_fastChunk hinv hchunk
+
+theorem partialExecInv_step_exact
+    {fs : ElfFullSpecPlaced} {pinputs : ProcessInputs}
+    {s0 : State} {storageAddr? : Option (BitVec 64)} {ps0 : Arm64PartialFastState}
+    {n : Nat} {src dst : MkPartialCkpt}
+    (hinit : initPartialStateForElf fs pinputs = some ps0)
+    (hprev : StepReaches Program.pureMem (PartialExecInv s0 storageAddr? (src ps0)) s0)
+    (hchunk : runPartialExactLHS fs pinputs n src = runPartialChunkRHS fs pinputs dst) :
+    StepReaches Program.pureMem (PartialExecInv s0 storageAddr? (dst ps0)) s0 := by
+  unfold runPartialExactLHS runPartialChunkRHS at hchunk; rw [hinit] at hchunk
+  exact stepReaches_bind hprev fun _ hinv => partialExecInv_step_fastExact hinv hchunk
+
 theorem partialExecInv_step_dh
     {s0 s1 : State} {storageAddr? : Option (BitVec 64)}
-    {ps1 ps2 : PartialFastState} {pl : LinkPlacement} {frozenRanges : List FrozenRange}
+    {ps1 ps2 : Arm64PartialFastState} {pl : LinkPlacement} {frozenRanges : List FrozenRange}
     {entryPc : BitVec 64} {skBs pkBs expectedOut : List (BitVec 8)}
     (hinv : PartialExecInv s0 storageAddr? ps1 s1)
     (hpre : checkHookPre_dh ps1 entryPc frozenRanges skBs pkBs expectedOut = true)
@@ -1473,31 +1523,19 @@ theorem partialExecInv_step_dh
       (∀ a, inFrozenRanges frozenRanges a = true →
         (s1.mem.perm a = some Perm.rx ∨ s1.mem.perm a = some Perm.ro) ∧
         s1.mem.isLazyFree a = false) ∧
-      NoSvcInMem (maskMem s1.mem (fun a => inFrozenRanges frozenRanges a = true)) ∧
+      NoSvcInMem (maskMem s1.mem (inFrozenRanges frozenRanges)) ∧
       (∀ m : Memory,
         (∀ a, inFrozenRanges frozenRanges a = true → m.cells a = s1.mem.cells a) →
         memPool m (inFrozenRanges frozenRanges) ⊢ |==> Curve25519LoadedCtx pl))
     (hpl : Curve25519Placement pl) :
-    StepReaches Program.pureMem (PartialExecInv s0 storageAddr? ps2) s1 := by
-  obtain ⟨⟨ρ, hag⟩, hgm, hkf, hst⟩ := hinv
-  obtain ⟨hfrozen, hns, hctx⟩ := hcarve hkf
-  have hgs_eq : ps2.guardedStatic = ps1.guardedStatic := by
-    unfold applyDhHook at happly
-    cases hsret : ps1.resolvePtr Reg.x8 32 with
-    | none => rw [hsret] at happly; nomatch happly
-    | some sr =>
-      rw [hsret] at happly; injection happly with h; subst h
-      rfl
-  refine stepReaches_mono ?_
-    (partial_hook_x25519_dh hag hgm hpre happly hspec hentry hfrozen hns hpl hctx)
-  intro sf ⟨hag', hgm', hkf', hgp⟩
-  exact ⟨⟨ρ, hag'⟩, hgm', keepsFrozen_trans hkf hkf',
-    partialExecInv_storage_of_guardedPreserved ⟨⟨ρ, hag⟩, hgm, hkf, hst⟩ hgs_eq hgp⟩
+    StepReaches Program.pureMem (PartialExecInv s0 storageAddr? ps2) s1 :=
+  partialExecInv_step_of_guardedPreserved hinv (applySretHook_guardedStatic happly) fun hag hgm hkf =>
+    let ⟨hfrozen, hns, hctx⟩ := hcarve hkf
+    partial_hook_x25519_dh hag hgm hpre happly hspec hentry hfrozen hns hpl hctx
 
-/-- Advance `PartialExecInv` across a `PrivateKey::derive_public_key_bytes` hook step. -/
 theorem partialExecInv_step_derivePk
     {s0 s1 : State} {storageAddr? : Option (BitVec 64)}
-    {ps1 ps2 : PartialFastState} {pl : LinkPlacement} {frozenRanges : List FrozenRange}
+    {ps1 ps2 : Arm64PartialFastState} {pl : LinkPlacement} {frozenRanges : List FrozenRange}
     {entryPc : BitVec 64} {skBs expectedOut : List (BitVec 8)}
     (hinv : PartialExecInv s0 storageAddr? ps1 s1)
     (hpre : checkHookPre_derivePk ps1 entryPc frozenRanges skBs expectedOut = true)
@@ -1508,31 +1546,18 @@ theorem partialExecInv_step_derivePk
       (∀ a, inFrozenRanges frozenRanges a = true →
         (s1.mem.perm a = some Perm.rx ∨ s1.mem.perm a = some Perm.ro) ∧
         s1.mem.isLazyFree a = false) ∧
-      NoSvcInMem (maskMem s1.mem (fun a => inFrozenRanges frozenRanges a = true)) ∧
+      NoSvcInMem (maskMem s1.mem (inFrozenRanges frozenRanges)) ∧
       (∀ m : Memory,
         (∀ a, inFrozenRanges frozenRanges a = true → m.cells a = s1.mem.cells a) →
         memPool m (inFrozenRanges frozenRanges) ⊢ |==> (Curve25519LoadedCtx pl ∗ ProtocolExtraCtx pl)))
-    (hpl : Curve25519Placement pl)
-    (hplExtra : ProtocolPlacementExtra pl) :
-    StepReaches Program.pureMem (PartialExecInv s0 storageAddr? ps2) s1 := by
-  obtain ⟨⟨ρ, hag⟩, hgm, hkf, hst⟩ := hinv
-  obtain ⟨hfrozen, hns, hctx⟩ := hcarve hkf
-  have hgs_eq : ps2.guardedStatic = ps1.guardedStatic := by
-    unfold applyDerivePkHook at happly
-    cases hsret : ps1.resolvePtr Reg.x8 32 with
-    | none => rw [hsret] at happly; nomatch happly
-    | some sr =>
-      rw [hsret] at happly; injection happly with h; subst h
-      rfl
-  refine stepReaches_mono ?_
-    (partial_hook_derive_pk hag hgm hpre happly hspec hentry hfrozen hns hpl hplExtra hctx)
-  intro sf ⟨hag', hgm', hkf', hgp⟩
-  exact ⟨⟨ρ, hag'⟩, hgm', keepsFrozen_trans hkf hkf',
-    partialExecInv_storage_of_guardedPreserved ⟨⟨ρ, hag⟩, hgm, hkf, hst⟩ hgs_eq hgp⟩
+    (hpl : Curve25519Placement pl) (hplExtra : ProtocolPlacementExtra pl) :
+    StepReaches Program.pureMem (PartialExecInv s0 storageAddr? ps2) s1 :=
+  partialExecInv_step_of_guardedPreserved hinv (applySretHook_guardedStatic happly) fun hag hgm hkf =>
+    let ⟨hfrozen, hns, hctx⟩ := hcarve hkf
+    partial_hook_derive_pk hag hgm hpre happly hspec hentry hfrozen hns hpl hplExtra hctx
 
-/-- Advance `PartialExecInv` across a `PublicKey::verify_signature` hook step. -/
 theorem partialExecInv_step_verifySig
-    {s0 s1 : State} {ps1 ps2 : PartialFastState}
+    {s0 s1 : State} {ps1 ps2 : Arm64PartialFastState}
     {pl : LinkPlacement} {frozenRanges : List FrozenRange}
     {entryPc storageAddr libcAddr auxvPtr : BitVec 64}
     {pkBs msgBs sigBs : List (BitVec 8)}
@@ -1551,7 +1576,7 @@ theorem partialExecInv_step_verifySig
       (∀ a, inFrozenRanges frozenRanges a = true →
         (s1.mem.perm a = some Perm.rx ∨ s1.mem.perm a = some Perm.ro) ∧
         s1.mem.isLazyFree a = false) ∧
-      NoSvcInMem (maskMem s1.mem (fun a => inFrozenRanges frozenRanges a = true)) ∧
+      NoSvcInMem (maskMem s1.mem (inFrozenRanges frozenRanges)) ∧
       (∀ m : Memory,
         (∀ a, inFrozenRanges frozenRanges a = true → m.cells a = s1.mem.cells a) →
         memPool m (inFrozenRanges frozenRanges) ⊢ |==> VerifySigLoadedCtx pl))
@@ -1566,50 +1591,19 @@ theorem partialExecInv_step_verifySig
   intro sf ⟨hag', hgm', hkf', hst_out⟩
   exact ⟨⟨ρ, hag'⟩, hgm', keepsFrozen_trans hkf hkf', fun _ => hst_out⟩
 
-/-- Polymorphic-ELF memory transfer: any two `ElfImage`s validating the same `fs : ElfFullSpecPlaced`
-(`hv1 : ElfFullValidPlaced elf1 fs`, `hv2 : ElfFullValidPlaced elf2 fs`) load to identical initial
-`Arm64.Memory` under `pinputs`, allowing per-mutant `Stage1Carve` theorems (proved on the concrete
-`mutantCliElfImage`) to transfer cleanly onto polymorphic `{elf : ElfImage}` in `Call<k>.lean`. -/
-theorem loadMem_eq_of_elfFullValidPlaced
-    {elf1 elf2 : ElfImage} {fs : ElfFullSpecPlaced} {pinputs : ProcessInputs}
-    {fs0 : FastState.FastState} {s1 : State}
-    (hv1 : ElfFullSpecPlaced.ElfFullValidPlaced elf1 fs)
-    (hv2 : ElfFullSpecPlaced.ElfFullValidPlaced elf2 fs)
-    (hinit_h : PlacedExecCore.initFastStateFromBasePlacedProcess (headerElfOfFullPlaced fs)
-      (prebuiltOfFullPlaced fs) pinputs = some fs0)
+theorem elf_eq_of_elfFullValidElf
+    {addrs1 addrs2 : CliElfAddrs} {elf1 elf2 : ElfImage} {fs : ElfFullSpecPlaced}
+    (hv1 : ElfFullValidElf addrs1 elf1 fs) (hv2 : ElfFullValidElf addrs2 elf2 fs) :
+    elf1 = elf2 :=
+  Except.ok.inj (hv1.1.symm.trans hv2.1)
+
+theorem loadMem_eq_of_elfFullValidElf
+    {addrs1 addrs2 : CliElfAddrs} {elf1 elf2 : ElfImage} {fs : ElfFullSpecPlaced}
+    {pinputs : ProcessInputs} {s1 : State}
+    (hv1 : ElfFullValidElf addrs1 elf1 fs) (hv2 : ElfFullValidElf addrs2 elf2 fs)
     (hload1 : elf1.loadState pinputs = .ok s1) :
     ∃ s2 : State, elf2.loadState pinputs = .ok s2 ∧ s2.mem = s1.mem := by
-  have hinit1 : PlacedExecCore.initFastStateFromBasePlacedProcess elf1
-      (prebuiltOfFullPlaced fs) pinputs = some fs0 := by
-    rw [ElfFullSpecPlacedCore.initFastStateFromBasePlacedProcess_congr
-      (e1 := elf1) (e2 := headerElfOfFullPlaced fs)
-      (prebuiltOfFullPlaced fs) pinputs
-      hv1.entry_eq hv1.phdrVaddr_eq hv1.phent_eq hv1.phnum_eq hv1.brkStart_eq, hinit_h]
-  have hinit2 : PlacedExecCore.initFastStateFromBasePlacedProcess elf2
-      (prebuiltOfFullPlaced fs) pinputs = some fs0 := by
-    rw [ElfFullSpecPlacedCore.initFastStateFromBasePlacedProcess_congr
-      (e1 := elf2) (e2 := headerElfOfFullPlaced fs)
-      (prebuiltOfFullPlaced fs) pinputs
-      hv2.entry_eq hv2.phdrVaddr_eq hv2.phent_eq hv2.phnum_eq hv2.brkStart_eq, hinit_h]
-  obtain ⟨s1', hload1', hag1, _⟩ :=
-    InitPlacedSound.initFastStateFromBasePlacedProcess_sound
-      (PrebuildPlaced.prebuildElfPlaced_sound hv1.prebuild_eq) hinit1
-  obtain ⟨s2, hload2, hag2, _⟩ :=
-    InitPlacedSound.initFastStateFromBasePlacedProcess_sound
-      (PrebuildPlaced.prebuildElfPlaced_sound hv2.prebuild_eq) hinit2
-  have hs1 : s1' = s1 := Except.ok.inj (hload1'.symm.trans hload1)
-  subst s1'
-  refine ⟨s2, hload2, ?_⟩
-  cases hm1 : s1.mem with
-  | mk c1 =>
-    cases hm2 : s2.mem with
-    | mk c2 =>
-      congr 1
-      funext a
-      have h1 := hag1.mem a
-      have h2 := hag2.mem a
-      rw [hm1] at h1; rw [hm2] at h2
-      exact h2.symm.trans h1
+  have heq := elf_eq_of_elfFullValidElf hv1 hv2; subst heq; exact ⟨s1, hload1, rfl⟩
 
 end Symbolic.BugInjection.Proofs.CliExec.Stage1PartialBridge
 

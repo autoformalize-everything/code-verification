@@ -40,6 +40,7 @@ namespace LibsignalBinary.Proofs.Cli.MainRunInit2
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
+open LibsignalBinary.Proofs.Runtime.Defs (openatCap)
 open AtomSep (
   SepProp SepPersistent CalleeSavedPreserved Dfrac Entails Reaches ReachesAt MachineRegs
   regsOwn StackBelow emp ptsTo ptsToU32 ptsToU64 ptsToU128 ptsToUninit
@@ -450,7 +451,7 @@ theorem reaches_finish_err_post {onExit : ProcessOutcome → Prop} {pl : LinkPla
       ptsToUninit (spF + 0x130#64) 0xa0 ∗ ptsToUninit (spF + 0x2a0#64) 32 ∗
       ptsToUninit (spF + 0x4d0#64) 48 ∗ ptsToUninit (spF + 0x1750#64) 48 ∗ ptsToUninit (spF + 0x23b0#64) 48 ∗
       CliRunResultOwn pl m.Block sretPtr none ∗ ptsToUninit storesPtr 320 ∗
-      fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa sa ∗
+      openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa sa ∗
       InitBundlePass pl (abortEnv := abortEnv) pan callPtr inputPtr nextPtr dqIn dqTape input tape spF qTail) :
     ReachesAt onExit (pl.atomAddr cliRunAtom.id + 0x2c84#64) (pl.atomAddr cliRunAtom.id + 0x2c84#64)
       P (InitErrPost m rb0 spF sretPtr callPtr storesPtr inputPtr dqIn dqFs dqTape entries input
@@ -485,7 +486,7 @@ theorem reaches_finish_2bf0 {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
         ptsToUninit (spF + 0x4d0#64) 48 ∗ ptsToUninit (spF + 0x1750#64) 48 ∗ ptsToUninit (spF + 0x23b0#64) 48 ∗
         SpeDetached6 m.Block w0 w1 w2 w3 w4 w5 ∗ ptsTo lPtr .full lName ∗ VecU8Tail m.Block lCap lPtr .full lName ∗
         RawHeapBuf m.Block bCap bPtr ∗ ptsToUninit sretPtr 344 ∗ StoresOwn pl m.Block storesPtr .full st ∗
-        fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa sa ∗
+        openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa sa ∗
         InitBundlePass pl (abortEnv := abortEnv) pan callPtr inputPtr nextPtr dqIn dqTape input tape spF qTail)
       (InitErrPost m rb0 spF sretPtr callPtr storesPtr inputPtr dqIn dqFs dqTape entries input physFloor slotsFloor remCap) := by
   unfold ReachesAt
@@ -528,7 +529,7 @@ theorem reaches_finish_2b78 {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
         SpeDetached6 m.Block w0 w1 w2 w3 w4 w5 ∗ RawHeapBuf m.Block rCap rPtr ∗
         ptsTo lPtr .full lName ∗ VecU8Tail m.Block lCap lPtr .full lName ∗
         RawHeapBuf m.Block bCap bPtr ∗ ptsToUninit sretPtr 344 ∗ StoresOwn pl m.Block storesPtr .full st ∗
-        fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa sa ∗
+        openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa sa ∗
         InitBundlePass pl (abortEnv := abortEnv) pan callPtr inputPtr nextPtr dqIn dqTape input tape spF qTail)
       (InitErrPost m rb0 spF sretPtr callPtr storesPtr inputPtr dqIn dqFs dqTape entries input physFloor slotsFloor remCap) := by
   unfold ReachesAt
@@ -576,7 +577,7 @@ theorem reaches_finish_2b28 {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
         SpeDetached6 m.Block w0 w1 w2 w3 w4 w5 ∗ RawHeapBuf m.Block sCap sPtr ∗ RawHeapBuf m.Block rCap rPtr ∗
         ptsTo lPtr .full lName ∗ VecU8Tail m.Block lCap lPtr .full lName ∗
         RawHeapBuf m.Block bCap bPtr ∗ ptsToUninit sretPtr 344 ∗ StoresOwn pl m.Block storesPtr .full st ∗
-        fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa sa ∗
+        openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa sa ∗
         InitBundlePass pl (abortEnv := abortEnv) pan callPtr inputPtr nextPtr dqIn dqTape input tape spF qTail)
       (InitErrPost m rb0 spF sretPtr callPtr storesPtr inputPtr dqIn dqFs dqTape entries input physFloor slotsFloor remCap) := by
   unfold ReachesAt
@@ -625,7 +626,7 @@ theorem reaches_finish_2adc {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
         RawHeapBuf m.Block sCap sPtr ∗ RawHeapBuf m.Block rCap rPtr ∗
         ptsTo lPtr .full lName ∗ VecU8Tail m.Block lCap lPtr .full lName ∗
         RawHeapBuf m.Block bCap bPtr ∗ ptsToUninit sretPtr 344 ∗ StoresOwn pl m.Block storesPtr .full st ∗
-        fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa sa ∗
+        openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa sa ∗
         InitBundlePass pl (abortEnv := abortEnv) pan callPtr inputPtr nextPtr dqIn dqTape input tape spF qTail)
       (InitErrPost m rb0 spF sretPtr callPtr storesPtr inputPtr dqIn dqFs dqTape entries input physFloor slotsFloor remCap) := by
   unfold ReachesAt

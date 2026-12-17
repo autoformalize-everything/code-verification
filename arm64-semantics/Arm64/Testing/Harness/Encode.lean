@@ -11,6 +11,7 @@ module
 
 public import Arm64.Trusted.ISA.Syntax
 public import Arm64.Trusted.ISA.Decode
+public import Arm64.Testing.Harness.SveEncode
 
 /-!
 # ARM64 (AArch64 A64) AST-to-Binary Encoder (`Arm64.Testing.Harness.Encode`)
@@ -68,7 +69,7 @@ Moved out of the trusted `Arm64/Trusted/ISA/Syntax.lean`: specs only decode, so 
 encoder and its round-trip proof need these. -/
 
 /-- Encode a `MemWidth` into its 2-bit `size` field. -/
-def MemWidth.toBits : MemWidth → BitVec 2
+def _root_.AsmCore.MemWidth.toBits : MemWidth → BitVec 2
   | .B8  => 0#2
   | .H16 => 1#2
   | .W32 => 2#2
@@ -93,7 +94,7 @@ def ShiftType.toBits : ShiftType → BitVec 2
   | .ROR => 3#2
 
 /-- Encode a `CondCode` into its 4-bit `cond` field. -/
-def CondCode.toBits : CondCode → BitVec 4
+def _root_.AsmCore.CondCode.toBits : CondCode → BitVec 4
   | .EQ => 0x0#4
   | .NE => 0x1#4
   | .CS => 0x2#4
@@ -136,7 +137,7 @@ def MoveWideOp.toBits : MoveWideOp → BitVec 2
   | .MOVK => 3#2
 
 /-- Encode a `BitfieldOp` into its 2-bit `opc` field (`bits[30:29]`). -/
-def BitfieldOp.toBits : BitfieldOp → BitVec 2
+def _root_.AsmCore.BitfieldOp.toBits : BitfieldOp → BitVec 2
   | .SBFM => 0#2
   | .BFM  => 1#2
   | .UBFM => 2#2
@@ -178,21 +179,17 @@ def toBits (op : AesOp) : BitVec 2 :=
 
 end AesOp
 
-namespace AtomicOp
-
 /-- Encode an LSE atomic op as its 3-bit `opc` field (`SWP` uses `opc = 000` with `o3 = 1`).
     Inverse of `AtomicOp.ofBits` on the non-`SWP` ops. -/
-def toBits : AtomicOp → BitVec 3
+def _root_.AsmCore.AtomicOp.toBits : AtomicOp → BitVec 3
   | .ADD => 0#3 | .CLR => 1#3 | .EOR => 2#3 | .SET => 3#3
   | .SMAX => 4#3 | .SMIN => 5#3 | .UMAX => 6#3 | .UMIN => 7#3
   | .SWP => 0#3
 
 /-- The `o3` bit of an LSE atomic: set only for `SWP`. -/
-def isSwp : AtomicOp → Bool
+def _root_.AsmCore.AtomicOp.isSwp : AtomicOp → Bool
   | .SWP => true
   | _ => false
-
-end AtomicOp
 
 /-- `sf`-style selector for pair/exclusive-pair element size: `W32 ↦ false`, `X64 ↦ true`,
     other widths are not encodable. -/
@@ -1377,7 +1374,8 @@ def encodePrfm (prfop : BitVec 5) (addr : AddrMode) : Option (BitVec 32) :=
     else
       none
   | .RegOffset rn rm ext amount =>
-    if rn.isValidSP && rm.isValidZR && ext.toBits.getLsbD 1 && (amount == 0 || amount == 3) then
+    if rn.isValidSP && rm.isValidZR && ext.toBits.getLsbD 1 && (amount == 0 || amount == 3) &&
+       prfop.extractLsb' 3 2 != 3#2 then
       some (packLoadStoreRegOff 3#2 2#2 rm.toBits ext.toBits (amount == 3) rn.toBits prfop)
     else
       none
@@ -1889,6 +1887,8 @@ def encode (p : Instr) : Option (BitVec 32) :=
   | .simdElem op => encodeSimdElem op
 
   | .simdScalar op => encodeSimdScalar op
+
+  | .sve op => Sve.encode op
 
 /-- Decidable well-formedness predicate on `Instr`: `true` iff `encode p` succeeds. -/
 def Instr.wellFormed (p : Instr) : Bool :=

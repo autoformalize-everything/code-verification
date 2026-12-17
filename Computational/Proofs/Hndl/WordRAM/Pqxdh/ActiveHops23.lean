@@ -51,7 +51,7 @@ open MeasureTheory (Measure measure_ne_top)
 open OracleComp.ProgramLogic (wp wp_pure wp_bind wp_add wp_mono wp_mono_of_support)
 open _root_.SignalPqxdh (BoundedAdv Bytes CryptoWellFormedPrimitivesδ DRKey HandshakeHdr
   KemDeltaCorrect KeyIndAdversary KeyIndQuery KeyIndResponse PreKeyBundleInput Primitives
-  QueryBudget Setup buildSecrets isGameQuery isKeyIndOnlineQuery isKeyIndRecvQuery
+  QueryBudget SessionId Setup buildSecrets isGameQuery isKeyIndOnlineQuery isKeyIndRecvQuery
   isKeyIndSendQuery kemHonestExchangeFails keyIndSpec kyberCtLen kyberPkLen sampleBytes32
   sampleCoins32 sampleDRKey96 sampleKemKeyGen sampleRandom64)
 open _root_.SignalPqxdh.Hndl (HkdfPrf HkdfPrfQuery KemIndCca)
@@ -84,11 +84,26 @@ private theorem stateT_run_ite {σ α : Type} {m : Type → Type} (c : Prop) [De
     (if c then a else b).run s = if c then a.run s else b.run s := by
   split_ifs <;> rfl
 
-private theorem stateT_run_option_match {σ α β : Type} {m : Type → Type}
-    (o : Option β) (n : StateT σ m α) (s : β → StateT σ m α) (st : σ) :
-    (match o with | none => n | some x => s x).run st =
-      match o with | none => n.run st | some x => (s x).run st := by
-  cases o <;> rfl
+private theorem kemKeyGen_pk_len {P : Primitives} (hP : CryptoWellFormedPrimitivesδ P)
+    {pk sk : Bytes} (h : (pk, sk) ∈ support (sampleKemKeyGen P)) : pk.length = kyberPkLen := by
+  simp only [sampleKemKeyGen, mem_support_bind_iff, mem_support_pure_iff] at h
+  rcases h with ⟨seed, _, hEq⟩
+  have h1 := congrArg Prod.fst hEq; dsimp only at h1; rw [h1]; exact (hP.kemKeyGen_valid seed).1
+
+private theorem slot_sIdx_lt_of_ord {slots : List ActiveKemSlot} {M_send : Nat}
+    (hOrd : slots.map (·.sIdx) = (List.range M_send).reverse) {sl : ActiveKemSlot}
+    (hMem : sl ∈ slots) : sl.sIdx < M_send := by
+  have hM : sl.sIdx ∈ slots.map (·.sIdx) := List.mem_map_of_mem hMem
+  rwa [hOrd, List.mem_reverse, List.mem_range] at hM
+
+private theorem lin_idx_inj {M_send b₁ s₁ b₂ s₂ : Nat}
+    (hs₁ : s₁ < M_send) (hs₂ : s₂ < M_send) (hEq : b₁ * M_send + s₁ = b₂ * M_send + s₂) :
+    b₁ = b₂ ∧ s₁ = s₂ := by
+  have hPos : 0 < M_send := by omega
+  have hDiv := congrArg (· / M_send) hEq
+  rw [Nat.mul_comm b₁ M_send, Nat.mul_comm b₂ M_send, Nat.mul_add_div hPos, Nat.mul_add_div hPos,
+    Nat.div_eq_of_lt hs₁, Nat.div_eq_of_lt hs₂, Nat.add_zero, Nat.add_zero] at hDiv
+  exact ⟨hDiv, by subst hDiv; omega⟩
 
 private theorem ite_bind_evalDistEq {α₁ α₂ β : Type} (b : Bool)
     (t₁ e₁ : ProbComp α₁) (t₂ e₂ : ProbComp α₂)
@@ -164,77 +179,45 @@ theorem boolDist_uniformAvg_telescope_sum (M : ℕ) (H : ℕ → ProbComp Bool)
       𝒟[H 0].boolDist 𝒟[H M] ≤
         (M : ℝ≥0∞) * 𝒟[sampleFin M >>= R_true].boolDist 𝒟[sampleFin M >>= R_false] + E := by
   intro hNe
-  have hMpos : 0 < M := NeZero.pos M
-  have hMneTop : (M : ℝ≥0∞) ≠ ⊤ := ENNReal.natCast_ne_top M
-  have hfinRt : ∀ k, 𝒟[R_true k] {true} ≠ ⊤ := fun k => measure_ne_top _ _
-  have hfinRf : ∀ k, 𝒟[R_false k] {true} ≠ ⊤ := fun k => measure_ne_top _ _
   by_cases hETop : E = ⊤
   · subst hETop; simp
-  have hεNeTop : ∀ k : Fin M, ε k ≠ ⊤ := fun k hk => by
-    have hle : ε k ≤ E := le_trans (Finset.single_le_sum (fun _ _ => zero_le) (Finset.mem_univ k)) hSum
-    rw [hk, top_le_iff] at hle
-    exact hETop hle
-  have h_real_step : ∀ k : Fin M,
-      |(𝒟[H k.val] {true}).toReal - (𝒟[R_true k] {true}).toReal| ≤ (ε k).toReal := by
-    intro k
-    have htr := ENNReal.toReal_mono (hεNeTop k) (hTrue k)
-    rwa [Measure.toReal_boolDist] at htr
-  have h_tele :
-      (𝒟[H 0] {true}).toReal - (𝒟[H M] {true}).toReal =
-        ∑ k : Fin M, ((𝒟[H k.val] {true}).toReal - (𝒟[H (k.val + 1)] {true}).toReal) := by
+  have hMpos : 0 < M := NeZero.pos M
+  have hMreal : (0 : ℝ) < (M : ℝ) := Nat.cast_pos.mpr hMpos
+  have hεNeTop : ∀ k : Fin M, ε k ≠ ⊤ := fun k hk =>
+    hETop (top_le_iff.mp (hk ▸ le_trans (Finset.single_le_sum (fun _ _ => zero_le) (Finset.mem_univ k)) hSum))
+  have h_tele : (𝒟[H 0] {true}).toReal - (𝒟[H M] {true}).toReal =
+      ∑ k : Fin M, ((𝒟[H k.val] {true}).toReal - (𝒟[H (k.val + 1)] {true}).toReal) := by
     rw [Fin.sum_univ_eq_sum_range (fun i => (𝒟[H i] {true}).toReal - (𝒟[H (i + 1)] {true}).toReal)]
     exact sum_range_sub_telescope (fun i => (𝒟[H i] {true}).toReal) M
   have h_avg_t : (𝒟[sampleFin M >>= R_true] {true}).toReal =
       (∑ k : Fin M, (𝒟[R_true k] {true}).toReal) / (M : ℝ) := by
     rw [evalDist_sampleFin_bind_true, ENNReal.toReal_div, ENNReal.toReal_natCast,
-      ENNReal.toReal_sum (fun k _ => hfinRt k)]
+      ENNReal.toReal_sum fun k _ => measure_ne_top _ _]
   have h_avg_f : (𝒟[sampleFin M >>= R_false] {true}).toReal =
       (∑ k : Fin M, (𝒟[H (k.val + 1)] {true}).toReal) / (M : ℝ) := by
     rw [evalDist_sampleFin_bind_true, ENNReal.toReal_div, ENNReal.toReal_natCast,
-      ENNReal.toReal_sum (fun k _ => hfinRf k)]
-    congr 1
-    exact Finset.sum_congr rfl fun k _ => by rw [hFalse k]
-  have hMreal : (0 : ℝ) < (M : ℝ) := Nat.cast_pos.mpr hMpos
-  have hsplit :
-      (𝒟[H 0] {true}).toReal - (𝒟[H M] {true}).toReal =
-        (∑ k : Fin M, ((𝒟[H k.val] {true}).toReal - (𝒟[R_true k] {true}).toReal)) +
-        (M : ℝ) * ((𝒟[sampleFin M >>= R_true] {true}).toReal -
-                   (𝒟[sampleFin M >>= R_false] {true}).toReal) := by
+      ENNReal.toReal_sum fun k _ => measure_ne_top _ _]
+    exact congrArg (· / _) (Finset.sum_congr rfl fun k _ => by rw [hFalse k])
+  have hsplit : (𝒟[H 0] {true}).toReal - (𝒟[H M] {true}).toReal =
+      (∑ k : Fin M, ((𝒟[H k.val] {true}).toReal - (𝒟[R_true k] {true}).toReal)) +
+      (M : ℝ) * ((𝒟[sampleFin M >>= R_true] {true}).toReal - (𝒟[sampleFin M >>= R_false] {true}).toReal) := by
     rw [h_tele, h_avg_t, h_avg_f, ← sub_div, mul_div_cancel₀ _ (ne_of_gt hMreal),
       ← Finset.sum_sub_distrib, ← Finset.sum_add_distrib]
     exact Finset.sum_congr rfl fun k _ => by ring
-  have hSumReal : (∑ k : Fin M, (ε k).toReal) ≤ E.toReal := by
-    rw [← ENNReal.toReal_sum (fun k _ => hεNeTop k)]
-    exact ENNReal.toReal_mono hETop hSum
-  have habs_le :
-      |(𝒟[H 0] {true}).toReal - (𝒟[H M] {true}).toReal| ≤
-        (M : ℝ) * |(𝒟[sampleFin M >>= R_true] {true}).toReal -
-                    (𝒟[sampleFin M >>= R_false] {true}).toReal| + E.toReal := by
-    rw [hsplit]
-    have hsum_abs :
-        |∑ k : Fin M, ((𝒟[H k.val] {true}).toReal - (𝒟[R_true k] {true}).toReal)| ≤ E.toReal :=
-      calc |∑ k : Fin M, ((𝒟[H k.val] {true}).toReal - (𝒟[R_true k] {true}).toReal)|
-          ≤ ∑ k : Fin M, |(𝒟[H k.val] {true}).toReal - (𝒟[R_true k] {true}).toReal| :=
-            Finset.abs_sum_le_sum_abs _ _
-        _ ≤ ∑ k : Fin M, (ε k).toReal := Finset.sum_le_sum fun k _ => h_real_step k
-        _ ≤ E.toReal := hSumReal
-    have htri := abs_add_le
-      (∑ k : Fin M, ((𝒟[H k.val] {true}).toReal - (𝒟[R_true k] {true}).toReal))
-      ((M : ℝ) * ((𝒟[sampleFin M >>= R_true] {true}).toReal -
-                  (𝒟[sampleFin M >>= R_false] {true}).toReal))
-    rw [abs_mul, abs_of_pos hMreal] at htri
-    linarith
-  have havg_neTop : 𝒟[sampleFin M >>= R_true].boolDist 𝒟[sampleFin M >>= R_false] ≠ ⊤ :=
-    Measure.boolDist_ne_top _ _
+  have hsum_abs : |∑ k : Fin M, ((𝒟[H k.val] {true}).toReal - (𝒟[R_true k] {true}).toReal)| ≤ E.toReal :=
+    (Finset.abs_sum_le_sum_abs _ _).trans
+      ((Finset.sum_le_sum (g := fun k : Fin M => (ε k).toReal) fun k _ => by
+          have htr := ENNReal.toReal_mono (hεNeTop k) (hTrue k)
+          rw [Measure.toReal_boolDist] at htr; exact htr).trans
+        (by rw [← ENNReal.toReal_sum fun k _ => hεNeTop k]; exact ENNReal.toReal_mono hETop hSum))
   have hmul_neTop : (M : ℝ≥0∞) * 𝒟[sampleFin M >>= R_true].boolDist 𝒟[sampleFin M >>= R_false] ≠ ⊤ :=
-    ENNReal.mul_ne_top hMneTop havg_neTop
-  have hrhs_neTop :
-      (M : ℝ≥0∞) * 𝒟[sampleFin M >>= R_true].boolDist 𝒟[sampleFin M >>= R_false] + E ≠ ⊤ :=
-    ENNReal.add_ne_top.mpr ⟨hmul_neTop, hETop⟩
-  rw [← ENNReal.toReal_le_toReal (Measure.boolDist_ne_top _ _) hrhs_neTop,
+    ENNReal.mul_ne_top (ENNReal.natCast_ne_top M) (Measure.boolDist_ne_top _ _)
+  rw [← ENNReal.toReal_le_toReal (Measure.boolDist_ne_top _ _) (ENNReal.add_ne_top.mpr ⟨hmul_neTop, hETop⟩),
     Measure.toReal_boolDist, ENNReal.toReal_add hmul_neTop hETop,
-    ENNReal.toReal_mul, ENNReal.toReal_natCast, Measure.toReal_boolDist]
-  exact habs_le
+    ENNReal.toReal_mul, ENNReal.toReal_natCast, Measure.toReal_boolDist, hsplit]
+  have htri := abs_add_le (∑ k : Fin M, ((𝒟[H k.val] {true}).toReal - (𝒟[R_true k] {true}).toReal))
+    ((M : ℝ) * ((𝒟[sampleFin M >>= R_true] {true}).toReal - (𝒟[sampleFin M >>= R_false] {true}).toReal))
+  rw [abs_mul, abs_of_pos hMreal] at htri; linarith
 
 /-- If `f a` and `g a` have identical distributions whenever `bad a = false` on `support mx`,
 then `𝒟[mx >>= f].boolDist 𝒟[mx >>= g] ≤ Pr[bad]`. -/
@@ -508,14 +491,44 @@ private theorem genChalSlotsLean_go_eq_normal_of_lt {P : Primitives}
       | none => exact ih (idx + 1) acc (by omega)
       | some p => exact ih (idx + 1) (⟨idx, p.2, p.1, randSs⟩ :: acc) (by omega)
 
+private theorem patch_map_id_of_lt {sStar : Nat} (g : ActiveKemSlot → ActiveKemSlot)
+    {acc : List ActiveKemSlot} (hAll : ∀ sl ∈ acc, sl.sIdx < sStar) :
+    acc.map (fun sl => if sl.sIdx == sStar then g sl else sl) = acc := by
+  induction acc with
+  | nil => rfl
+  | cons x xs ih =>
+      have hNe : (x.sIdx == sStar) = false := beq_false_of_ne (by have := hAll x List.mem_cons_self; omega)
+      simp only [List.map_cons, hNe, Bool.false_eq_true, ↓reduceIte]
+      exact congrArg _ (ih fun sl hsl => hAll sl (List.mem_cons_of_mem _ hsl))
+
+private theorem genNormalSlotsLean_go_map_comm {P : Primitives} {pk : Bytes} {sStar : Nat}
+    (g : ActiveKemSlot → ActiveKemSlot) :
+    ∀ (k idx : Nat) (acc : List ActiveKemSlot), sStar < idx →
+      (genNormalSlotsLean.go P pk k idx acc >>= fun out =>
+        pure (out.map fun sl => if sl.sIdx == sStar then g sl else sl)) =
+      genNormalSlotsLean.go P pk k idx (acc.map fun sl => if sl.sIdx == sStar then g sl else sl) := by
+  intro k
+  induction k with
+  | zero => intro _ _ _; simp [genNormalSlotsLean.go]
+  | succ k ih =>
+      intro idx acc hLt
+      simp only [genNormalSlotsLean.go, bind_assoc]
+      refine bind_congr fun coins => bind_congr fun randSs => ?_
+      cases P.kemEncaps pk coins with
+      | none => exact ih (idx + 1) acc (by omega)
+      | some p =>
+          rcases p with ⟨ss0, ct⟩; dsimp only
+          have hNe : (idx == sStar) = false := beq_false_of_ne (by omega)
+          have hCons : (⟨idx, ct, ss0, randSs⟩ :: acc).map (fun sl => if sl.sIdx == sStar then g sl else sl) =
+              ⟨idx, ct, ss0, randSs⟩ :: acc.map (fun sl => if sl.sIdx == sStar then g sl else sl) := by
+            simp only [List.map_cons, hNe, Bool.false_eq_true, ↓reduceIte]
+          rw [← hCons]; exact ih (idx + 1) _ (by omega)
+
 private theorem genNormalSlotsLean_go_map_patch {P : Primitives}
     {pkStar : Bytes} (bBit : Bool) (sStar : Nat) :
     ∀ (k idx : Nat) (acc : List ActiveKemSlot) (slStar : ActiveKemSlot),
-      sStar < idx →
-      slStar ∈ acc →
-      slStar.sIdx = sStar →
-      (∀ sl ∈ acc, sl.sIdx < idx) →
-      (∀ sl ∈ acc, sl.sIdx = sStar → sl = slStar) →
+      sStar < idx → slStar ∈ acc → slStar.sIdx = sStar →
+      (∀ sl ∈ acc, sl.sIdx < idx) → (∀ sl ∈ acc, sl.sIdx = sStar → sl = slStar) →
       (genNormalSlotsLean.go P pkStar k idx acc >>= fun slotsN =>
         let sl := (slotsN.find? fun x => x.sIdx == sStar).getD dummySlot
         let ss := if bBit then sl.ss0 else sl.randSs
@@ -526,23 +539,20 @@ private theorem genNormalSlotsLean_go_map_patch {P : Primitives}
   intro k
   induction k with
   | zero =>
-      intro idx acc slStar hLt hMem hIdx hAll hUniq
+      intro idx acc slStar _ hMem hIdx _ hUniq
       simp only [genNormalSlotsLean.go, pure_bind]
       have hFind : acc.find? (fun x => x.sIdx == sStar) = some slStar := by
         cases hF : acc.find? (fun x => x.sIdx == sStar) with
-        | none =>
-            have := (List.find?_eq_none.mp hF) slStar hMem
-            simp [hIdx] at this
+        | none => have := (List.find?_eq_none.mp hF) slStar hMem; simp [hIdx] at this
         | some hit =>
             rw [hUniq hit (List.mem_of_find?_eq_some hF)
               (beq_iff_eq.mp (List.find?_some (p := fun (x : ActiveKemSlot) => x.sIdx == sStar) hF))]
-      rw [hFind]
-      rfl
+      rw [hFind]; rfl
   | succ k ih =>
       intro idx acc slStar hLt hMem hIdx hAll hUniq
       simp only [genNormalSlotsLean.go, bind_assoc]
       refine bind_congr fun coins => bind_congr fun randSs => ?_
-      cases hEnc : P.kemEncaps pkStar coins with
+      cases P.kemEncaps pkStar coins with
       | none =>
           exact ih (idx + 1) acc slStar (by omega) hMem hIdx
             (fun sl hsl => Nat.lt_succ_of_lt (hAll sl hsl)) hUniq
@@ -552,18 +562,12 @@ private theorem genNormalSlotsLean_go_map_patch {P : Primitives}
           have hPatchCons : patchChalSlots bBit sStar (⟨idx, ct, ss0, randSs⟩ :: acc) =
               ⟨idx, ct, ss0, randSs⟩ :: patchChalSlots bBit sStar acc := by
             simp only [patchChalSlots, List.map_cons, hNe, Bool.false_eq_true, ↓reduceIte]
-          dsimp only
-          rw [← hPatchCons]
-          exact ih (idx + 1) (⟨idx, ct, ss0, randSs⟩ :: acc) slStar (by omega)
-            (List.mem_cons_of_mem _ hMem) hIdx
-            (fun sl hsl => by
-              rcases List.mem_cons.mp hsl with rfl | hsl'
-              · exact Nat.lt_succ_self _
-              · exact Nat.lt_succ_of_lt (hAll sl hsl'))
-            (fun sl hsl hS => by
-              rcases List.mem_cons.mp hsl with rfl | hsl'
-              · dsimp only at hS; omega
-              · exact hUniq sl hsl' hS)
+          dsimp only; rw [← hPatchCons]
+          exact ih (idx + 1) _ slStar (by omega) (List.mem_cons_of_mem _ hMem) hIdx
+            (fun sl hsl => (List.mem_cons.mp hsl).elim (fun h => h ▸ Nat.lt_succ_self _)
+              fun h => Nat.lt_succ_of_lt (hAll sl h))
+            (fun sl hsl hS => (List.mem_cons.mp hsl).elim
+              (fun h => by subst h; dsimp only at hS; omega) fun h => hUniq sl h hS)
 
 /-- Exact coupling between `(rStar, ss1, genChalSlotsLean)` and `(genNormalSlotsLean, patchChalSlots)`. -/
 theorem evalDist_genNormalSlots_eq_chalSplit {P : Primitives}
@@ -583,34 +587,8 @@ theorem evalDist_genNormalSlots_eq_chalSplit {P : Primitives}
       let slStar := (slotsN.find? fun (sl : ActiveKemSlot) => sl.sIdx == sStar).getD dummySlot
       let ssStar := if bBit then slStar.ss0 else slStar.randSs
       pure (slStar.ct, ssStar, patchChalSlots bBit sStar slotsN)) := by
-  have hStep1 :
-      (do
-        let rStar ← sampleCoins32
-        match P.kemEncaps pkStar rStar with
-        | none => pure ([], [], [])
-        | some (ss0, ctStar) => do
-            let ss1 ← sampleBytes32
-            let ssStar := if bBit then ss0 else ss1
-            let slotsC ← genChalSlotsLean P M_send pkStar ctStar ssStar sStar
-            pure (ctStar, ssStar, slotsC)) =ᵈ
-      (sampleChalTriple P pkStar >>= fun (ctStar, ss0, ss1) =>
-        let ssStar := if bBit then ss0 else ss1
-        genChalSlotsLean P M_send pkStar ctStar ssStar sStar >>= fun slotsC =>
-          pure (ctStar, ssStar, slotsC)) := by
-    unfold sampleChalTriple
-    simp only [bind_assoc]
-    refine evalDistEq_bind_right_of_mem_support sampleCoins32 fun rStar hR => ?_
-    have hSome := hP.kemEncaps_isSome pkStar rStar hPk (length_of_mem_support_sampleBytes32 hR)
-    cases hEnc : P.kemEncaps pkStar rStar with
-    | none => simp [hEnc] at hSome
-    | some pair =>
-        rcases pair with ⟨ss0, ctStar⟩
-        simp only [pure_bind]
-        rfl
-  refine hStep1.trans ?_
   have hGo : ∀ (k idx : Nat) (acc : List ActiveKemSlot),
-      idx ≤ sStar → sStar < idx + k →
-      (∀ sl ∈ acc, sl.sIdx < idx) →
+      idx ≤ sStar → sStar < idx + k → (∀ sl ∈ acc, sl.sIdx < idx) →
       (sampleChalTriple P pkStar >>= fun (ctStar, ss0, ss1) =>
         let ssStar := if bBit then ss0 else ss1
         genChalSlotsLean.go P pkStar ctStar ssStar sStar k idx acc >>= fun slotsC =>
@@ -637,33 +615,19 @@ theorem evalDist_genNormalSlots_eq_chalSplit {P : Primitives}
               refine evalDistEq_bind_right_of_mem_support sampleBytes32 fun ss1 _ => ?_
               simp only [pure_bind]
               rw [genChalSlotsLean_go_eq_normal_of_lt k (idx + 1) _ (Nat.lt_succ_self _)]
-              have hPatchAcc : patchChalSlots bBit idx acc = acc := by
-                unfold patchChalSlots
-                induction acc with
-                | nil => rfl
-                | cons x xs ihA =>
-                    have hNe : (x.sIdx == idx) = false := beq_false_of_ne (by have := hAll x List.mem_cons_self; omega)
-                    simp only [List.map_cons, hNe, Bool.false_eq_true, ↓reduceIte]
-                    exact congrArg _ (ihA fun sl hsl => hAll sl (List.mem_cons_of_mem _ hsl))
               have hPatchHead : patchChalSlots bBit idx (⟨idx, ctStar, ss0, ss1⟩ :: acc) =
                   ⟨idx, ctStar, if bBit then ss0 else ss1, if bBit then ss0 else ss1⟩ :: acc := by
                 simp only [patchChalSlots, List.map_cons, beq_self_eq_true, ↓reduceIte]
-                exact congrArg _ hPatchAcc
+                exact congrArg _ (patch_map_id_of_lt _ hAll)
               have hEqM := genNormalSlotsLean_go_map_patch (P := P) (pkStar := pkStar) bBit idx k (idx + 1)
                 (⟨idx, ctStar, ss0, ss1⟩ :: acc) ⟨idx, ctStar, ss0, ss1⟩
                 (Nat.lt_succ_self _) List.mem_cons_self rfl
-                (fun sl hsl => by
-                  rcases List.mem_cons.mp hsl with rfl | hsl'
-                  · exact Nat.lt_succ_self _
-                  · exact Nat.lt_succ_of_lt (hAll sl hsl'))
-                (fun sl hsl hS => by
-                  rcases List.mem_cons.mp hsl with rfl | hsl'
-                  · rfl
-                  · have := hAll sl hsl'; omega)
-              rw [hPatchHead] at hEqM
-              exact evalDistEq_of_eq hEqM.symm
-        · have hIdxLt : idx < sStar := by omega
-          simp only [genChalSlotsLean.go, genNormalSlotsLean.go, hEq, ↓reduceIte, bind_assoc]
+                (fun sl hsl => (List.mem_cons.mp hsl).elim (fun h => h ▸ Nat.lt_succ_self _)
+                  fun h => Nat.lt_succ_of_lt (hAll sl h))
+                (fun sl hsl hS => (List.mem_cons.mp hsl).elim id
+                  fun h => by have := hAll sl h; omega)
+              rw [hPatchHead] at hEqM; exact evalDistEq_of_eq hEqM.symm
+        · simp only [genChalSlotsLean.go, genNormalSlotsLean.go, hEq, ↓reduceIte, bind_assoc]
           refine (evalDistEq_bind_bind_swap (sampleChalTriple P pkStar) sampleBytes32 _).trans ?_
           refine evalDistEq_bind_right_of_mem_support sampleBytes32 fun coins hC => ?_
           refine (evalDistEq_bind_bind_swap (sampleChalTriple P pkStar) sampleBytes32 _).trans ?_
@@ -674,11 +638,15 @@ theorem evalDist_genNormalSlots_eq_chalSplit {P : Primitives}
           | some pair =>
               rcases pair with ⟨ss0, ct⟩
               exact ih (idx + 1) (⟨idx, ct, ss0, randSs⟩ :: acc) (by omega) (by omega)
-                (fun sl hsl => by
-                  rcases List.mem_cons.mp hsl with rfl | hsl'
-                  · exact Nat.lt_succ_self _
-                  · exact Nat.lt_succ_of_lt (hAll sl hsl'))
-  exact hGo M_send 0 [] (Nat.zero_le _) (by omega) (fun _ h => nomatch h)
+                (fun sl hsl => (List.mem_cons.mp hsl).elim (fun h => h ▸ Nat.lt_succ_self _)
+                  fun h => Nat.lt_succ_of_lt (hAll sl h))
+  refine EvalDistEq.trans ?_ (hGo M_send 0 [] (Nat.zero_le _) (by omega) (fun _ h => nomatch h))
+  unfold sampleChalTriple; simp only [bind_assoc]
+  refine evalDistEq_bind_right_of_mem_support sampleCoins32 fun rStar hR => ?_
+  have hSome := hP.kemEncaps_isSome pkStar rStar hPk (length_of_mem_support_sampleBytes32 hR)
+  cases hEnc : P.kemEncaps pkStar rStar with
+  | none => simp [hEnc] at hSome
+  | some pair => rcases pair with ⟨ss0, ctStar⟩; simp only [pure_bind]; rfl
 
 /-- Pulling `ssChal ← sampleBytes32` out of `genNormalSlotsLean` at slot `sStar`. -/
 theorem evalDist_genNormalSlots_eq_patchRandSs {P : Primitives}
@@ -689,28 +657,6 @@ theorem evalDist_genNormalSlots_eq_patchRandSs {P : Primitives}
         let ssChal ← sampleBytes32
         let slots ← genNormalSlotsLean P M_send pk
         pure (patchRandSs sStar ssChal slots)) := by
-  have hMapGo : ∀ (k idx : Nat) (acc : List ActiveKemSlot) (ssChal : Bytes),
-      sStar < idx →
-      (genNormalSlotsLean.go P pk k idx acc >>= fun out => pure (patchRandSs sStar ssChal out)) =
-        genNormalSlotsLean.go P pk k idx (patchRandSs sStar ssChal acc) := by
-    intro k
-    induction k with
-    | zero => intro _ _ _ _; simp [genNormalSlotsLean.go]
-    | succ k ih =>
-        intro idx acc ssChal hLt
-        simp only [genNormalSlotsLean.go, bind_assoc]
-        refine bind_congr fun coins => bind_congr fun randSs => ?_
-        cases hEnc : P.kemEncaps pk coins with
-        | none => exact ih (idx + 1) acc ssChal (by omega)
-        | some p =>
-            rcases p with ⟨ss0, ct⟩
-            have hNe : (idx == sStar) = false := beq_false_of_ne (by omega)
-            have hCons : patchRandSs sStar ssChal (⟨idx, ct, ss0, randSs⟩ :: acc) =
-                ⟨idx, ct, ss0, randSs⟩ :: patchRandSs sStar ssChal acc := by
-              simp only [patchRandSs, List.map_cons, hNe, Bool.false_eq_true, ↓reduceIte]
-            dsimp only
-            rw [← hCons]
-            exact ih (idx + 1) (⟨idx, ct, ss0, randSs⟩ :: acc) ssChal (by omega)
   have hGo : ∀ (k idx : Nat) (acc : List ActiveKemSlot),
       idx ≤ sStar → sStar < idx + k → (∀ sl ∈ acc, sl.sIdx < idx) →
       genNormalSlotsLean.go P pk k idx acc =ᵈ
@@ -727,76 +673,35 @@ theorem evalDist_genNormalSlots_eq_patchRandSs {P : Primitives}
         · subst hEq
           simp only [genNormalSlotsLean.go, bind_assoc]
           refine (evalDistEq_bind_bind_swap sampleBytes32 sampleBytes32 _).trans ?_
-          refine evalDistEq_bind_right_of_mem_support sampleBytes32 fun ssChal _ => ?_
-          refine evalDistEq_bind_right_of_mem_support sampleBytes32 fun coins hC => ?_
+          refine evalDistEq_bind_right_of_mem_support sampleBytes32 fun ssChal _ =>
+            evalDistEq_bind_right_of_mem_support sampleBytes32 fun coins hC => ?_
           have hSome := hP.kemEncaps_isSome pk coins hPk (length_of_mem_support_sampleBytes32 hC)
           cases hEnc : P.kemEncaps pk coins with
           | none => simp [hEnc] at hSome
           | some pair =>
               rcases pair with ⟨ss0, ct⟩
-              have hPatchAcc : patchRandSs idx ssChal acc = acc := by
-                unfold patchRandSs
-                induction acc with
-                | nil => rfl
-                | cons x xs ihA =>
-                    have hNe : (x.sIdx == idx) = false := beq_false_of_ne (by have := hAll x List.mem_cons_self; omega)
-                    simp only [List.map_cons, hNe, Bool.false_eq_true, ↓reduceIte]
-                    exact congrArg _ (ihA fun sl hsl => hAll sl (List.mem_cons_of_mem _ hsl))
               have hBody : ∀ randSs : Bytes,
                   (genNormalSlotsLean.go P pk k (idx + 1) (⟨idx, ct, ss0, randSs⟩ :: acc) >>=
                     fun slots => pure (patchRandSs idx ssChal slots)) =
-                  genNormalSlotsLean.go P pk k (idx + 1) (⟨idx, ct, ss0, ssChal⟩ :: acc) := by
-                intro randSs
-                rw [hMapGo k (idx + 1) _ ssChal (Nat.lt_succ_self _)]
-                simp only [patchRandSs, List.map_cons, beq_self_eq_true, ↓reduceIte]
-                rw [show List.map (fun sl => if (sl.sIdx == idx) = true then { sl with randSs := ssChal } else sl) acc =
-                    patchRandSs idx ssChal acc from rfl, hPatchAcc]
-              simp only [hBody]
-              exact (evalDistEq_bind_const sampleBytes32 _).symm
+                  genNormalSlotsLean.go P pk k (idx + 1) (⟨idx, ct, ss0, ssChal⟩ :: acc) := fun randSs => by
+                rw [show (fun slots => pure (patchRandSs idx ssChal slots)) =
+                    (fun slots => pure (slots.map fun sl => if sl.sIdx == idx then { sl with randSs := ssChal } else sl)) from rfl,
+                  genNormalSlotsLean_go_map_comm _ k (idx + 1) _ (Nat.lt_succ_self _)]
+                simp only [List.map_cons, beq_self_eq_true, ↓reduceIte, patch_map_id_of_lt _ hAll]
+              simp only [hBody]; exact (evalDistEq_bind_const sampleBytes32 _).symm
         · simp only [genNormalSlotsLean.go, bind_assoc]
-          have hStep1 :
-              (sampleBytes32 >>= fun coins => sampleBytes32 >>= fun randSs =>
-                match P.kemEncaps pk coins with
-                | none => genNormalSlotsLean.go P pk k (idx + 1) acc
-                | some (ss0, ct) => genNormalSlotsLean.go P pk k (idx + 1) (⟨idx, ct, ss0, randSs⟩ :: acc)) =ᵈ
-              (sampleBytes32 >>= fun coins => sampleBytes32 >>= fun randSs => sampleBytes32 >>= fun ssChal =>
-                (match P.kemEncaps pk coins with
-                | none => genNormalSlotsLean.go P pk k (idx + 1) acc
-                | some (ss0, ct) => genNormalSlotsLean.go P pk k (idx + 1) (⟨idx, ct, ss0, randSs⟩ :: acc)) >>=
-                  fun slots => pure (patchRandSs sStar ssChal slots)) := by
-            refine evalDistEq_bind_right_of_mem_support sampleBytes32 fun coins hC =>
-              evalDistEq_bind_right_of_mem_support sampleBytes32 fun randSs _ => ?_
-            have hSome := hP.kemEncaps_isSome pk coins hPk (length_of_mem_support_sampleBytes32 hC)
-            cases hEnc : P.kemEncaps pk coins with
-            | none => simp [hEnc] at hSome
-            | some pair =>
-                rcases pair with ⟨ss0, ct⟩
-                dsimp only
-                exact ih (idx + 1) (⟨idx, ct, ss0, randSs⟩ :: acc) (by omega) (by omega)
-                  (fun sl hsl => by
-                    rcases List.mem_cons.mp hsl with rfl | hsl'
-                    · exact Nat.lt_succ_self _
-                    · exact Nat.lt_succ_of_lt (hAll sl hsl'))
-          refine hStep1.trans ?_
-          have hStep2 :
-              (sampleBytes32 >>= fun coins => sampleBytes32 >>= fun randSs => sampleBytes32 >>= fun ssChal =>
-                (match P.kemEncaps pk coins with
-                | none => genNormalSlotsLean.go P pk k (idx + 1) acc
-                | some (ss0, ct) => genNormalSlotsLean.go P pk k (idx + 1) (⟨idx, ct, ss0, randSs⟩ :: acc)) >>=
-                  fun slots => pure (patchRandSs sStar ssChal slots)) =ᵈ
-              (sampleBytes32 >>= fun coins => sampleBytes32 >>= fun ssChal => sampleBytes32 >>= fun randSs =>
-                (match P.kemEncaps pk coins with
-                | none => genNormalSlotsLean.go P pk k (idx + 1) acc
-                | some (ss0, ct) => genNormalSlotsLean.go P pk k (idx + 1) (⟨idx, ct, ss0, randSs⟩ :: acc)) >>=
-                  fun slots => pure (patchRandSs sStar ssChal slots)) :=
-            EvalDistEq.bind_right sampleBytes32 fun coins =>
-              evalDistEq_bind_bind_swap sampleBytes32 sampleBytes32 _
-          refine hStep2.trans ?_
-          refine (evalDistEq_bind_bind_swap sampleBytes32 sampleBytes32 _).trans ?_
-          refine EvalDistEq.bind_right sampleBytes32 fun ssChal => ?_
-          refine evalDistEq_bind_right_of_mem_support sampleBytes32 fun coins hC =>
-            evalDistEq_bind_right_of_mem_support sampleBytes32 fun randSs _ => ?_
-          cases P.kemEncaps pk coins <;> exact EvalDistEq.refl _
+          refine EvalDistEq.trans ?_ (evalDistEq_bind_bind_swap sampleBytes32 sampleBytes32 _).symm
+          refine evalDistEq_bind_right_of_mem_support sampleBytes32 fun coins hC => ?_
+          refine EvalDistEq.trans ?_ (evalDistEq_bind_bind_swap sampleBytes32 sampleBytes32 _).symm
+          refine evalDistEq_bind_right_of_mem_support sampleBytes32 fun randSs _ => ?_
+          have hSome := hP.kemEncaps_isSome pk coins hPk (length_of_mem_support_sampleBytes32 hC)
+          cases hEnc : P.kemEncaps pk coins with
+          | none => simp [hEnc] at hSome
+          | some pair =>
+              rcases pair with ⟨ss0, ct⟩; dsimp only
+              exact ih (idx + 1) (⟨idx, ct, ss0, randSs⟩ :: acc) (by omega) (by omega)
+                (fun sl hsl => (List.mem_cons.mp hsl).elim (fun h => h ▸ Nat.lt_succ_self _)
+                  fun h => Nat.lt_succ_of_lt (hAll sl h))
   exact hGo M_send 0 [] (Nat.zero_le _) (by omega) (fun _ h => nomatch h)
 
 /-- Per-slot decapsulation-failure bad event for Hop 2 (`bBit = true`):
@@ -827,23 +732,13 @@ private theorem sum_badAtFirstSlot_pointwise_le {P : Primitives} {skStar : Bytes
   have hNd : (slots.map (·.sIdx)).Nodup := by rw [hOrd]; exact List.nodup_reverse.mpr List.nodup_range
   let S_bad := (Finset.range M_send).filter fun s => badAtFirstSlot P skStar slots s = true
   let S_fail := (Finset.range M_send).filter fun j => slotFailsAt P skStar slots j = true
-  have hL : (∑ s ∈ Finset.range M_send, if badAtFirstSlot P skStar slots s then (1 : ℝ≥0∞) else 0) =
-      (S_bad.card : ℝ≥0∞) := by
-    rw [Finset.sum_boole]
-  have hR : (∑ j ∈ Finset.range M_send, if slotFailsAt P skStar slots j then (1 : ℝ≥0∞) else 0) =
-      (S_fail.card : ℝ≥0∞) := by
-    rw [Finset.sum_boole]
-  rw [hL, hR]
-  norm_cast
-  -- For every `s ∈ S_bad`, pick a failing slot index `j ∈ S_fail` whose earliest slot is `s`.
+  rw [Finset.sum_boole, Finset.sum_boole]; norm_cast
   have hEx : ∀ s ∈ S_bad, ∃ j ∈ S_fail,
       ∃ slJ ∈ slots, slJ.sIdx = j ∧ activeFirstSlot slots slJ.ct = some
         ((slots.find? fun x => x.sIdx == s).getD dummySlot) ∧
       ((slots.find? fun x => x.sIdx == s).getD dummySlot).sIdx = s := by
-    intro s hs
-    simp only [S_bad, Finset.mem_filter, Finset.mem_range] at hs
-    have hBad := hs.2
-    unfold badAtFirstSlot at hBad
+    intro s hs; simp only [S_bad, Finset.mem_filter, Finset.mem_range] at hs
+    have hBad := hs.2; unfold badAtFirstSlot at hBad
     cases hFS : slots.find? fun sl => sl.sIdx == s with
     | none => simp [hFS] at hBad
     | some slStar =>
@@ -853,39 +748,23 @@ private theorem sum_badAtFirstSlot_pointwise_le {P : Primitives} {skStar : Bytes
         have hStarMem := List.mem_of_find?_eq_some hFS
         have hStarIdx : slStar.sIdx = s :=
           beq_iff_eq.mp (List.find?_some (p := fun (sl : ActiveKemSlot) => sl.sIdx == s) hFS)
-        have hJInRange : slJ.sIdx < M_send := by
-          have hM : slJ.sIdx ∈ slots.map (·.sIdx) := List.mem_map_of_mem hJMem
-          rw [hOrd, List.mem_reverse, List.mem_range] at hM
-          exact hM
         have hFirst : activeFirstSlot slots slStar.ct = some slStar :=
           firstSlot_eq_some_of_minimal hOrd hStarMem fun sl hsl hLt hEq => by
-            have := hNoEarly sl hsl
-            rw [hStarIdx] at hLt
-            simp [hLt, hEq] at this
-        refine ⟨slJ.sIdx, ?_, slJ, hJMem, rfl, ?_, by simp [hStarIdx]⟩
-        · dsimp only [S_fail]
-          rw [Finset.mem_filter, Finset.mem_range]
-          refine ⟨hJInRange, ?_⟩
-          simp only [slotFailsAt, find?_sIdx_eq_some_of_mem hNd hJMem]
-          exact decide_eq_true hJFail
-        · simp only [hJCt, hFirst, Option.getD_some]
+            have := hNoEarly sl hsl; rw [hStarIdx] at hLt; simp [hLt, hEq] at this
+        refine ⟨slJ.sIdx, Finset.mem_filter.mpr ⟨Finset.mem_range.mpr (slot_sIdx_lt_of_ord hOrd hJMem),
+          by simp only [slotFailsAt, find?_sIdx_eq_some_of_mem hNd hJMem]; exact decide_eq_true hJFail⟩,
+          slJ, hJMem, rfl, by simp only [hJCt, hFirst, Option.getD_some], by simp [hStarIdx]⟩
   let f : Nat → Nat := fun s => if h : s ∈ S_bad then Classical.choose (hEx s h) else 0
-  refine Finset.card_le_card_of_injOn f (fun s hs => ?_) (fun s₁ hs₁ s₂ hs₂ hEq => ?_)
-  · rw [Finset.mem_coe] at hs ⊢
-    dsimp only [f]
-    simp only [hs, ↓reduceDIte]
-    exact (Classical.choose_spec (hEx s hs)).1
-  · rw [Finset.mem_coe] at hs₁ hs₂
-    dsimp only [f] at hEq
-    simp only [hs₁, hs₂, ↓reduceDIte] at hEq
-    obtain ⟨_, sl₁, hM₁, hIdx₁, hFirst₁, hS₁⟩ := Classical.choose_spec (hEx s₁ hs₁)
-    obtain ⟨_, sl₂, hM₂, hIdx₂, hFirst₂, hS₂⟩ := Classical.choose_spec (hEx s₂ hs₂)
-    have hSlEq : sl₁ = sl₂ := slot_mem_uniq_sIdx hNd hM₁ hM₂ (hIdx₁.trans (hEq.trans hIdx₂.symm))
-    rw [hSlEq] at hFirst₁
-    have hOpt : (slots.find? fun x => x.sIdx == s₁).getD dummySlot =
-        (slots.find? fun x => x.sIdx == s₂).getD dummySlot :=
-      Option.some.inj (hFirst₁.symm.trans hFirst₂)
-    rw [← hS₁, ← hS₂, hOpt]
+  refine Finset.card_le_card_of_injOn f (fun s hs => by
+      rw [Finset.mem_coe] at hs ⊢; dsimp only [f]; rw [dite_eq_left_of_eq_true (eq_true hs)]
+      exact (Classical.choose_spec (hEx s hs)).1)
+    fun s₁ hs₁ s₂ hs₂ hEq => by
+      rw [Finset.mem_coe] at hs₁ hs₂; dsimp only [f] at hEq
+      rw [dite_eq_left_of_eq_true (eq_true hs₁), dite_eq_left_of_eq_true (eq_true hs₂)] at hEq
+      obtain ⟨_, sl₁, hM₁, hIdx₁, hFirst₁, hS₁⟩ := Classical.choose_spec (hEx s₁ hs₁)
+      obtain ⟨_, sl₂, hM₂, hIdx₂, hFirst₂, hS₂⟩ := Classical.choose_spec (hEx s₂ hs₂)
+      rw [slot_mem_uniq_sIdx hNd hM₁ hM₂ (hIdx₁.trans (hEq.trans hIdx₂.symm))] at hFirst₁
+      rw [← hS₁, ← hS₂, Option.some.inj (hFirst₁.symm.trans hFirst₂)]
 
 /-- Summing `Pr[badAtFirstSlot ... s]` over `s < M_send` is bounded by `M_send * δ`. -/
 theorem sum_pr_badAtFirstSlot_le {P : Primitives} (hP : CryptoWellFormedPrimitivesδ P)
@@ -897,234 +776,358 @@ theorem sum_pr_badAtFirstSlot_le {P : Primitives} (hP : CryptoWellFormedPrimitiv
           pure (badAtFirstSlot P skStar slots s)] {true}) ≤
       (M_send : ℝ≥0∞) * δ := by
   let samplePair : ProbComp (Bytes × Bytes × List ActiveKemSlot) := do
-    let (pkStar, skStar) ← sampleKemKeyGen P
-    let slots ← genNormalSlotsLean P M_send pkStar
+    let (pkStar, skStar) ← sampleKemKeyGen P; let slots ← genNormalSlotsLean P M_send pkStar
     pure (pkStar, skStar, slots)
-  have hLhs : ∀ s : Nat,
-      𝒟[do let (pkStar, skStar) ← sampleKemKeyGen P
-           let slots ← genNormalSlotsLean P M_send pkStar
-           pure (badAtFirstSlot P skStar slots s)] {true} =
-      wp samplePair (fun p => if badAtFirstSlot P p.2.1 p.2.2 s then 1 else 0) := by
-    intro s
-    unfold samplePair
-    simp only [evalDist_bind_true_eq_wp, wp_bind, wp_pure, evalDist_pure_true_eq_ite]
-  simp_rw [hLhs]
-  rw [← wp_finset_sum]
+  have hLhs : ∀ s : Nat, 𝒟[do
+      let (pkStar, skStar) ← sampleKemKeyGen P
+      let slots ← genNormalSlotsLean P M_send pkStar
+      pure (badAtFirstSlot P skStar slots s)] {true} =
+      wp samplePair (fun p => if badAtFirstSlot P p.2.1 p.2.2 s then 1 else 0) := fun s => by
+    simp only [samplePair, evalDist_bind_true_eq_wp, wp_bind, wp_pure, evalDist_pure_true_eq_ite]
+  simp_rw [hLhs]; rw [← wp_finset_sum]
   have hMono :
       wp samplePair (fun p => ∑ s ∈ Finset.range M_send, if badAtFirstSlot P p.2.1 p.2.2 s then 1 else 0) ≤
       wp samplePair (fun p => ∑ j ∈ Finset.range M_send, if slotFailsAt P p.2.1 p.2.2 j then 1 else 0) := by
     refine wp_mono_of_support samplePair fun ⟨pkStar, skStar, slots⟩ hp => ?_
     simp only [samplePair, mem_support_bind_iff, mem_support_pure_iff] at hp
-    rcases hp with ⟨⟨pk', sk'⟩, hKp, slots', hSlots, hEq⟩
-    cases hEq
-    simp only [sampleKemKeyGen, mem_support_bind_iff, mem_support_pure_iff] at hKp
-    rcases hKp with ⟨seed, _, hSeed⟩
-    have hPkLen : pk'.length = kyberPkLen := by
-      have h1 := congrArg Prod.fst hSeed; dsimp only at h1; rw [h1]; exact (hP.kemKeyGen_valid seed).1
-    exact sum_badAtFirstSlot_pointwise_le (genNormalSlotsLean_order hP hPkLen hSlots)
-  refine hMono.trans ?_
-  rw [wp_finset_sum]
-  calc ∑ j ∈ Finset.range M_send, wp samplePair (fun p => if slotFailsAt P p.2.1 p.2.2 j then 1 else 0)
-      ≤ ∑ _j ∈ Finset.range M_send, δ := by
-        refine Finset.sum_le_sum fun j hj => ?_
-        rw [Finset.mem_range] at hj
-        have hEq1 : wp samplePair (fun p => if slotFailsAt P p.2.1 p.2.2 j then 1 else 0) =
-            𝒟[do let seed ← sampleRandom64
-                 let pk := (P.kemKeyGen seed).1
-                 let sk := (P.kemKeyGen seed).2
-                 let slots ← genNormalSlotsLean P M_send pk
-                 pure (slotFailsAt P sk slots j)] {true} := by
-          unfold samplePair sampleKemKeyGen
-          simp only [evalDist_bind_true_eq_wp, wp_bind, wp_pure, evalDist_pure_true_eq_ite]
-        rw [hEq1]
-        have hEq2 :
-            (do let seed ← sampleRandom64
-                let pk := (P.kemKeyGen seed).1
-                let sk := (P.kemKeyGen seed).2
-                let slots ← genNormalSlotsLean P M_send pk
-                pure (slotFailsAt P sk slots j)) =ᵈ
-            (do let seed ← sampleRandom64
-                let r ← sampleCoins32
-                pure (kemHonestExchangeFails P seed r)) := by
-          refine EvalDistEq.bind_right sampleRandom64 fun seed => ?_
-          have hPkLen := (hP.kemKeyGen_valid seed).1
-          have hSplit := (evalDist_genNormalSlots_eq_chalSplit hP hPkLen hj true).bind_left
-            (fun (ct, ss0, _) => pure (decide (P.kemDecaps (P.kemKeyGen seed).2 ct ≠ some ss0)))
-          have hRhs :
-              ((do let slotsN ← genNormalSlotsLean P M_send (P.kemKeyGen seed).1
-                   let slStar := (slotsN.find? fun (sl : ActiveKemSlot) => sl.sIdx == j).getD dummySlot
-                   pure (slStar.ct, slStar.ss0, patchChalSlots true j slotsN)) >>=
-                fun (ct, ss0, _) => pure (decide (P.kemDecaps (P.kemKeyGen seed).2 ct ≠ some ss0))) =ᵈ
-              (genNormalSlotsLean P M_send (P.kemKeyGen seed).1 >>= fun slots =>
-                pure (slotFailsAt P (P.kemKeyGen seed).2 slots j)) := by
-            simp only [bind_assoc, pure_bind]
-            refine evalDistEq_bind_right_of_mem_support _ fun slots hSlots => ?_
-            obtain ⟨_, _, hAll, hNd⟩ := genNormalSlotsLean_support hP hPkLen hSlots
-            obtain ⟨sl, hMem, hIdx⟩ := hAll j hj
-            have hF : slots.find? (fun x => x.sIdx == j) = some sl := by
-              rw [← hIdx]; exact find?_sIdx_eq_some_of_mem hNd hMem
-            simp [slotFailsAt, hF]
-          have hLhs :
-              ((do let rStar ← sampleCoins32
-                   match P.kemEncaps (P.kemKeyGen seed).1 rStar with
-                   | none => pure ([], [], [])
-                   | some (ss0, ctStar) => do
-                       let ss1 ← sampleBytes32
-                       let slotsC ← genChalSlotsLean P M_send (P.kemKeyGen seed).1 ctStar ss0 j
-                       pure (ctStar, ss0, slotsC)) >>=
-                fun (ct, ss0, _) => pure (decide (P.kemDecaps (P.kemKeyGen seed).2 ct ≠ some ss0))) =ᵈ
-              (sampleCoins32 >>= fun r => pure (kemHonestExchangeFails P seed r)) := by
-            simp only [bind_assoc]
-            refine evalDistEq_bind_right_of_mem_support sampleCoins32 fun r hR => ?_
-            have hSome := hP.kemEncaps_isSome (P.kemKeyGen seed).1 r hPkLen
-              (length_of_mem_support_sampleBytes32 hR)
-            cases hEnc : P.kemEncaps (P.kemKeyGen seed).1 r with
-            | none => simp [hEnc] at hSome
-            | some pair =>
-                rcases pair with ⟨ss0, ct⟩
-                simp only [kemHonestExchangeFails, hEnc, bind_assoc, pure_bind]
-                refine (evalDistEq_bind_const sampleBytes32 _).trans ?_
-                convert evalDistEq_bind_const (genChalSlotsLean P M_send (P.kemKeyGen seed).1 ct ss0 j)
-                  (pure (decide (P.kemDecaps (P.kemKeyGen seed).2 ct ≠ some ss0)))
-          exact hRhs.symm.trans (hSplit.symm.trans hLhs)
-        rw [hEq2.evalDist_eq]
-        exact hδ
-    _ = (M_send : ℝ≥0∞) * δ := by
-        rw [Finset.sum_const, Finset.card_range, nsmul_eq_mul]
+    rcases hp with ⟨⟨pk', sk'⟩, hKp, slots', hSlots, hEq⟩; cases hEq
+    exact sum_badAtFirstSlot_pointwise_le (genNormalSlotsLean_order hP (kemKeyGen_pk_len hP hKp) hSlots)
+  refine hMono.trans ?_; rw [wp_finset_sum]
+  refine (Finset.sum_le_sum fun j hj => ?_).trans (by rw [Finset.sum_const, Finset.card_range, nsmul_eq_mul])
+  rw [Finset.mem_range] at hj
+  have hEq1 : wp samplePair (fun p => if slotFailsAt P p.2.1 p.2.2 j then 1 else 0) =
+      𝒟[do let seed ← sampleRandom64; let slots ← genNormalSlotsLean P M_send (P.kemKeyGen seed).1
+           pure (slotFailsAt P (P.kemKeyGen seed).2 slots j)] {true} := by
+    simp only [samplePair, sampleKemKeyGen, evalDist_bind_true_eq_wp, wp_bind, wp_pure, evalDist_pure_true_eq_ite]
+  rw [hEq1]
+  have hEq2 :
+      (do let seed ← sampleRandom64; let slots ← genNormalSlotsLean P M_send (P.kemKeyGen seed).1
+          pure (slotFailsAt P (P.kemKeyGen seed).2 slots j)) =ᵈ
+      (do let seed ← sampleRandom64; let r ← sampleCoins32; pure (kemHonestExchangeFails P seed r)) := by
+    refine EvalDistEq.bind_right sampleRandom64 fun seed => ?_
+    have hPkLen := (hP.kemKeyGen_valid seed).1
+    have hSplit := (evalDist_genNormalSlots_eq_chalSplit hP hPkLen hj true).symm.bind_left
+      (fun (ct, ss0, _) => pure (decide (P.kemDecaps (P.kemKeyGen seed).2 ct ≠ some ss0)))
+    refine EvalDistEq.trans ?_ (hSplit.trans ?_)
+    · simp only [bind_assoc, pure_bind]
+      refine evalDistEq_bind_right_of_mem_support _ fun slots hSlots => ?_
+      obtain ⟨_, _, hAll, hNd⟩ := genNormalSlotsLean_support hP hPkLen hSlots
+      obtain ⟨sl, hMem, hIdx⟩ := hAll j hj
+      have hF : slots.find? (fun x => x.sIdx == j) = some sl := by rw [← hIdx]; exact find?_sIdx_eq_some_of_mem hNd hMem
+      simp [slotFailsAt, hF]
+    · simp only [bind_assoc]
+      refine evalDistEq_bind_right_of_mem_support sampleCoins32 fun r hR => ?_
+      have hSome := hP.kemEncaps_isSome (P.kemKeyGen seed).1 r hPkLen (length_of_mem_support_sampleBytes32 hR)
+      cases hEnc : P.kemEncaps (P.kemKeyGen seed).1 r with
+      | none => simp [hEnc] at hSome
+      | some pair =>
+          rcases pair with ⟨ss0, ct⟩
+          simp only [kemHonestExchangeFails, hEnc, bind_assoc, pure_bind, ↓reduceIte]
+          refine (evalDistEq_bind_const sampleBytes32 _).trans ?_
+          exact evalDistEq_bind_const (genChalSlotsLean P M_send (P.kemKeyGen seed).1 ct ss0 j)
+            (pure (decide (P.kemDecaps (P.kemKeyGen seed).2 ct ≠ some ss0)))
+  rw [hEq2.evalDist_eq]; exact hδ
 
 /-! ## §3. Shared `activeDispatch` Relational Congruence, `bStar` Pull-Out, & Hop 2 (`KemIndCca`) -/
 
 /-- State relation preserving all fields of `ActiveCoreState S` except `spkBundles` (related
 entrywise by `RelSpk`) and `(prfCache, σ)` (related by `RelCache`). -/
-private def CoreRel {S : Setup} {σ₁ σ₂ : Type}
+private structure CoreRel {S : Setup} {σ₁ σ₂ : Type}
     (RelSpk : ActiveSpk → ActiveSpk → Prop)
     (RelCache : List ActivePrfEntry → σ₁ → List ActivePrfEntry → σ₂ → Prop)
-    (st₁ : ActiveCoreState S) (s₁ : σ₁) (st₂ : ActiveCoreState S) (s₂ : σ₂) : Prop :=
-  st₁.principals = st₂.principals ∧
-  st₁.opkEntries = st₂.opkEntries ∧
-  st₁.advKeysP8 = st₂.advKeysP8 ∧
-  st₁.sessions = st₂.sessions ∧
-  st₁.respSessions = st₂.respSessions ∧
-  st₁.usedRecvOPK = st₂.usedRecvOPK ∧
-  st₁.usedRecvNoOPK = st₂.usedRecvNoOPK ∧
-  st₁.seenTriples = st₂.seenTriples ∧
-  st₁.secb = st₂.secb ∧
-  st₁.spkCnt = st₂.spkCnt ∧
-  st₁.sendCnt = st₂.sendCnt ∧
-  st₁.recvCnt = st₂.recvCnt ∧
-  RelCache st₁.prfCache s₁ st₂.prfCache s₂ ∧
-  List.Forall₂ (fun p₁ p₂ => p₁.1 = p₂.1 ∧ RelSpk p₁.2 p₂.2) st₁.spkBundles st₂.spkBundles
+    (st₁ : ActiveCoreState S) (s₁ : σ₁) (st₂ : ActiveCoreState S) (s₂ : σ₂) : Prop where
+  principals : st₁.principals = st₂.principals
+  opkEntries : st₁.opkEntries = st₂.opkEntries
+  advKeysP8 : st₁.advKeysP8 = st₂.advKeysP8
+  sessions : st₁.sessions = st₂.sessions
+  respSessions : st₁.respSessions = st₂.respSessions
+  usedRecvOPK : st₁.usedRecvOPK = st₂.usedRecvOPK
+  usedRecvNoOPK : st₁.usedRecvNoOPK = st₂.usedRecvNoOPK
+  seenTriples : st₁.seenTriples = st₂.seenTriples
+  secb : st₁.secb = st₂.secb
+  spkCnt : st₁.spkCnt = st₂.spkCnt
+  sendCnt : st₁.sendCnt = st₂.sendCnt
+  recvCnt : st₁.recvCnt = st₂.recvCnt
+  cache : RelCache st₁.prfCache s₁ st₂.prfCache s₂
+  spkBundles : List.Forall₂ (fun p₁ p₂ => p₁.1 = p₂.1 ∧ RelSpk p₁.2 p₂.2) st₁.spkBundles st₂.spkBundles
+
+local macro "core_rel " h:ident : tactic =>
+  `(tactic| (refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
+    try first | rfl | exact ($h).principals | exact ($h).opkEntries | exact ($h).advKeysP8
+              | exact ($h).sessions | exact ($h).respSessions | exact ($h).usedRecvOPK
+              | exact ($h).usedRecvNoOPK | exact ($h).seenTriples | exact ($h).secb
+              | exact ($h).spkCnt | exact ($h).sendCnt | exact ($h).recvCnt
+              | exact ($h).cache | exact ($h).spkBundles))
+
+private abbrev SpkMetaAgree (RelSpk : ActiveSpk → ActiveSpk → Prop) : Prop :=
+  ∀ a b, RelSpk a b →
+    a.bIdx = b.bIdx ∧ a.spkSk = b.spkSk ∧ a.spkPk = b.spkPk ∧ a.spkPkP8 = b.spkPkP8 ∧
+    a.pqPk = b.pqPk ∧ a.revealed = b.revealed
 
 private theorem spkRel_meta_agree {RelSpk : ActiveSpk → ActiveSpk → Prop}
-    (hMeta : ∀ a b, RelSpk a b →
-      a.bIdx = b.bIdx ∧ a.spkSk = b.spkSk ∧ a.spkPk = b.spkPk ∧ a.spkPkP8 = b.spkPkP8 ∧
-      a.pqPk = b.pqPk ∧ a.revealed = b.revealed)
-    {l₁ l₂ : List ((Nat × Nat) × ActiveSpk)}
+    (hMeta : SpkMetaAgree RelSpk) {l₁ l₂ : List ((Nat × Nat) × ActiveSpk)}
     (hF : List.Forall₂ (fun p₁ p₂ => p₁.1 = p₂.1 ∧ RelSpk p₁.2 p₂.2) l₁ l₂) :
-    (∀ f : (Nat × Nat) → ActiveSpk → Bool,
-      (∀ k a b, RelSpk a b → f k a = f k b) →
+    (∀ f : (Nat × Nat) → ActiveSpk → Bool, (∀ k a b, RelSpk a b → f k a = f k b) →
       l₁.any (fun p => f p.1 p.2) = l₂.any (fun p => f p.1 p.2)) ∧
-    (∀ f : (Nat × Nat) → ActiveSpk → Bool,
-      (∀ k a b, RelSpk a b → f k a = f k b) →
+    (∀ f : (Nat × Nat) → ActiveSpk → Bool, (∀ k a b, RelSpk a b → f k a = f k b) →
       Option.Rel (fun p₁ p₂ => p₁.1 = p₂.1 ∧ RelSpk p₁.2 p₂.2)
         (l₁.find? fun p => f p.1 p.2) (l₂.find? fun p => f p.1 p.2)) ∧
     (l₁.map fun p => p.2.spkSk) = (l₂.map fun p => p.2.spkSk) := by
   induction hF with
-  | nil =>
-      refine ⟨fun _ _ => rfl, fun _ _ => Option.Rel.none, rfl⟩
+  | nil => exact ⟨fun _ _ => rfl, fun _ _ => Option.Rel.none, rfl⟩
   | cons hHd _ ih =>
-      rcases hHd with ⟨hK, hR⟩
-      obtain ⟨hA, hFind, hMap⟩ := ih
-      refine ⟨fun f hf => ?_, fun f hf => ?_, ?_⟩
-      · simp only [List.any_cons, hK, hf _ _ _ hR, hA f hf]
-      · simp only [List.find?_cons, hK, hf _ _ _ hR]
-        cases f _ _
-        · exact hFind f hf
-        · exact Option.Rel.some ⟨hK, hR⟩
-      · simp only [List.map_cons, (hMeta _ _ hR).2.1, hMap]
+      rcases hHd with ⟨hK, hR⟩; obtain ⟨hA, hFind, hMap⟩ := ih
+      refine ⟨fun f hf => by simp only [List.any_cons, hK, hf _ _ _ hR, hA f hf], fun f hf => ?_,
+        by simp only [List.map_cons, (hMeta _ _ hR).2.1, hMap]⟩
+      simp only [List.find?_cons, hK, hf _ _ _ hR]
+      cases f _ _
+      · exact hFind f hf
+      · exact Option.Rel.some ⟨hK, hR⟩
 
 private theorem coreRel_allTestedClean {S : Setup} {σ₁ σ₂ : Type}
     {RelSpk : ActiveSpk → ActiveSpk → Prop}
     {RelCache : List ActivePrfEntry → σ₁ → List ActivePrfEntry → σ₂ → Prop}
-    (hMeta : ∀ a b, RelSpk a b →
-      a.bIdx = b.bIdx ∧ a.spkSk = b.spkSk ∧ a.spkPk = b.spkPk ∧ a.spkPkP8 = b.spkPkP8 ∧
-      a.pqPk = b.pqPk ∧ a.revealed = b.revealed)
+    (hMeta : SpkMetaAgree RelSpk)
     {st₁ st₂ : ActiveCoreState S} {s₁ : σ₁} {s₂ : σ₂}
     (hRel : CoreRel RelSpk RelCache st₁ s₁ st₂ s₂) (hybridCheck : Bool) :
     activeAllTestedClean hybridCheck st₁ = activeAllTestedClean hybridCheck st₂ := by
-  rcases hRel with ⟨hPr, _, _, hSe, hRe, _, _, _, _, _, _, _, _, hSpk⟩
-  obtain ⟨hAny, _, _⟩ := spkRel_meta_agree hMeta hSpk
+  obtain ⟨hAny, _, _⟩ := spkRel_meta_agree hMeta hRel.spkBundles
   have hRev : ∀ pk, ActiveEval.activeIsSpkRevealed st₁.spkBundles pk =
       ActiveEval.activeIsSpkRevealed st₂.spkBundles pk := fun pk =>
     hAny (fun _ b => b.revealed && pk == b.spkPkP8) fun _ a b hab => by
       rw [(hMeta a b hab).2.2.2.1, (hMeta a b hab).2.2.2.2.2]
-  have hMode : ∀ useRo, ActiveEval.activeAllTestedCleanMode useRo st₁ =
-      ActiveEval.activeAllTestedCleanMode useRo st₂ := fun useRo => by
-    simp only [ActiveEval.activeAllTestedCleanMode, hPr, hSe, hRe, hRev]
-  simp only [activeAllTestedClean, hMode]
+  simp only [activeAllTestedClean, ActiveEval.activeAllTestedCleanMode,
+    hRel.principals, hRel.sessions, hRel.respSessions, hRev]
 
-set_option maxHeartbeats 600000 in
+private abbrev GenPlug (S : Setup) (σ : Type) :=
+  ActiveCoreState S → StateT σ ProbComp (Bytes × Bytes × List ActiveKemSlot)
+private abbrev InitPlug (S : Setup) (σ : Type) :=
+  ActiveCoreState S → PreKeyBundleInput → Bytes → Bytes → Bytes → Option Bytes →
+    StateT σ ProbComp (Option (Bytes × DRKey × List ActivePrfEntry))
+private abbrev DecPlug (S : Setup) (σ : Type) :=
+  ActiveCoreState S → ActiveSpk → HandshakeHdr → Bytes → Bytes → Bytes →
+    Option Bytes → StateT σ ProbComp (Option DRKey × List ActivePrfEntry)
+
+private abbrev GenStepRel {S : Setup} {σ₁ σ₂ α : Type}
+    (RelSpk : ActiveSpk → ActiveSpk → Prop)
+    (RelCache : List ActivePrfEntry → σ₁ → List ActivePrfEntry → σ₂ → Prop)
+    (gen₁ : GenPlug S σ₁) (gen₂ : GenPlug S σ₂)
+    (st₁ st₂ : ActiveCoreState S) (s₁ : σ₁) (s₂ : σ₂) : Prop :=
+  ∀ (k₁ : (Bytes × Bytes × List ActiveKemSlot) → σ₁ → ProbComp α)
+    (k₂ : (Bytes × Bytes × List ActiveKemSlot) → σ₂ → ProbComp α),
+  (∀ pqPk pqSk₁ pqSk₂ sl₁ sl₂ s₁' s₂',
+    (∀ spkSk spkPk spkP8,
+      RelSpk ⟨st₁.spkCnt, spkSk, spkPk, spkP8, pqSk₁, pqPk, false, sl₁⟩
+             ⟨st₂.spkCnt, spkSk, spkPk, spkP8, pqSk₂, pqPk, false, sl₂⟩) →
+    RelCache st₁.prfCache s₁' st₂.prfCache s₂' →
+    k₁ (pqPk, pqSk₁, sl₁) s₁' =ᵈ k₂ (pqPk, pqSk₂, sl₂) s₂') →
+  ((gen₁ st₁).run s₁ >>= fun p => k₁ p.1 p.2) =ᵈ ((gen₂ st₂).run s₂ >>= fun p => k₂ p.1 p.2)
+
+private abbrev InitStepRel {S : Setup} {σ₁ σ₂ α : Type}
+    (RelCache : List ActivePrfEntry → σ₁ → List ActivePrfEntry → σ₂ → Prop)
+    (init₁ : InitPlug S σ₁) (init₂ : InitPlug S σ₂)
+    (st₁ st₂ : ActiveCoreState S) (s₁ : σ₁) (s₂ : σ₂) : Prop :=
+  ∀ bu dh1 dh2 dh3 dh4?
+    (k₁ : Option (Bytes × DRKey × List ActivePrfEntry) → σ₁ → ProbComp α)
+    (k₂ : Option (Bytes × DRKey × List ActivePrfEntry) → σ₂ → ProbComp α),
+  dh1.length = 32 → dh2.length = 32 → dh3.length = 32 →
+  (∀ d, dh4? = some d → d.length = 32) →
+  (∀ res₁ res₂ s₁' s₂',
+    ((res₁ = none ∧ res₂ = none ∧ RelCache st₁.prfCache s₁' st₂.prfCache s₂') ∨
+     (∃ ct dk c₁' c₂', res₁ = some (ct, dk, c₁') ∧ res₂ = some (ct, dk, c₂') ∧ RelCache c₁' s₁' c₂' s₂')) →
+    k₁ res₁ s₁' =ᵈ k₂ res₂ s₂') →
+  ((init₁ st₁ bu dh1 dh2 dh3 dh4?).run s₁ >>= fun p => k₁ p.1 p.2) =ᵈ
+  ((init₂ st₂ bu dh1 dh2 dh3 dh4?).run s₂ >>= fun p => k₂ p.1 p.2)
+
+private abbrev DecStepRel {S : Setup} {σ₁ σ₂ α : Type}
+    (RelSpk : ActiveSpk → ActiveSpk → Prop)
+    (RelCache : List ActivePrfEntry → σ₁ → List ActivePrfEntry → σ₂ → Prop)
+    (dec₁ : DecPlug S σ₁) (dec₂ : DecPlug S σ₂)
+    (st₁ st₂ : ActiveCoreState S) (s₁ : σ₁) (s₂ : σ₂) : Prop :=
+  ∀ b₁ b₂ hdr dh1 dh2 dh3 dh4?
+    (k₁ : (Option DRKey × List ActivePrfEntry) → σ₁ → ProbComp α)
+    (k₂ : (Option DRKey × List ActivePrfEntry) → σ₂ → ProbComp α),
+  RelSpk b₁ b₂ → hdr.kemCt.length = kyberCtLen →
+  dh1.length = 32 → dh2.length = 32 → dh3.length = 32 →
+  (∀ d, dh4? = some d → d.length = 32) →
+  (∀ dk? c₁' c₂' s₁' s₂', RelCache c₁' s₁' c₂' s₂' → k₁ (dk?, c₁') s₁' =ᵈ k₂ (dk?, c₂') s₂') →
+  ((dec₁ st₁ b₁ hdr dh1 dh2 dh3 dh4?).run s₁ >>= fun p => k₁ p.1 p.2) =ᵈ
+  ((dec₂ st₂ b₂ hdr dh1 dh2 dh3 dh4?).run s₂ >>= fun p => k₂ p.1 p.2)
+
+private def activeDispatchImpl {S : Setup} {σ : Type} (P : Primitives) (roMode allowRevealDh : Bool)
+    (gen : GenPlug S σ) (init : InitPlug S σ) (dec : DecPlug S σ) :
+    QueryImpl (unifSpec + keyIndSpec S) (StateT (ActiveCoreState S × σ) ProbComp) :=
+  (QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (ActiveCoreState S × σ) ProbComp) +
+    (fun q => StateT.mk fun (st, s) => do
+      let ((r, st'), s') ← (activeDispatch P roMode allowRevealDh gen init dec q st).run s
+      pure (r, (st', s')) : QueryImpl (keyIndSpec S) (StateT (ActiveCoreState S × σ) ProbComp))
+
+private def activeDispatchAtGen {S : Setup} {σ : Type} (P : Primitives) (roMode allowRevealDh : Bool)
+    (bStar : Nat) (genOther gAt : ProbComp (Bytes × Bytes × List ActiveKemSlot))
+    (init : InitPlug S σ) (dec : DecPlug S σ) :
+    QueryImpl (unifSpec + keyIndSpec S) (StateT (ActiveCoreState S × σ) ProbComp) :=
+  activeDispatchImpl P roMode allowRevealDh
+    (fun stx => StateT.lift (if stx.spkCnt == bStar then gAt else genOther)) init dec
+
+private theorem activeInit_coreRel_eq {S : Setup} {P : Primitives}
+    (hP : CryptoWellFormedPrimitivesδ P) {σ₁ σ₂ α : Type}
+    {RelSpk : ActiveSpk → ActiveSpk → Prop}
+    {RelCache : List ActivePrfEntry → σ₁ → List ActivePrfEntry → σ₂ → Prop}
+    (hMeta : SpkMetaAgree RelSpk) {init₁ : InitPlug S σ₁} {init₂ : InitPlug S σ₂}
+    (cont₁ : KeyIndResponse → ActiveCoreState S → σ₁ → ProbComp α)
+    (cont₂ : KeyIndResponse → ActiveCoreState S → σ₂ → ProbComp α)
+    (isOpk : Bool) (sid : SessionId S) (u : Fin S.N_id) (bu : PreKeyBundleInput)
+    (st₁ st₂ : ActiveCoreState S) (s₁ : σ₁) (s₂ : σ₂)
+    (hRel : CoreRel RelSpk RelCache st₁ s₁ st₂ s₂)
+    (hInitStep : InitStepRel (α := α) RelCache init₁ init₂ st₁ st₂ s₁ s₂)
+    (hCont : ∀ resp st₁' s₁' st₂' s₂',
+      CoreRel RelSpk RelCache st₁' s₁' st₂' s₂' →
+      cont₁ resp st₁' s₁' =ᵈ cont₂ resp st₂' s₂') :
+    ((activeInitiateCore P isOpk sid u bu init₁ st₁).run s₁ >>= fun p => cont₁ p.1.1 p.1.2 p.2) =ᵈ
+    ((activeInitiateCore P isOpk sid u bu init₂ st₂).run s₂ >>= fun p => cont₂ p.1.1 p.1.2 p.2) := by
+  obtain ⟨hAny, _, _⟩ := spkRel_meta_agree hMeta hRel.spkBundles
+  have hKosk : ActiveEval.activeKoskBundleOk st₂.principals st₁.spkBundles st₁.opkEntries st₁.advKeysP8
+      (P.pow8 bu.ikB) (P.pow8 bu.spkB) (bu.opkB?.map fun (_, opk) => P.pow8 opk) =
+      ActiveEval.activeKoskBundleOk st₂.principals st₂.spkBundles st₂.opkEntries st₂.advKeysP8
+      (P.pow8 bu.ikB) (P.pow8 bu.spkB) (bu.opkB?.map fun (_, opk) => P.pow8 opk) := by
+    simp only [ActiveEval.activeKoskBundleOk, hRel.opkEntries, hRel.advKeysP8,
+      hAny (fun _ b => P.pow8 bu.spkB == b.spkPkP8) fun _ a b hab => by rw [(hMeta a b hab).2.2.2.1]]
+  have hProv : ActiveEval.activeCheckBundleProv st₂.principals st₁.spkBundles st₁.opkEntries
+      (P.pow8 bu.ikB) (P.pow8 bu.spkB) (bu.opkB?.map fun (_, opk) => P.pow8 opk) bu.pqspkB =
+      ActiveEval.activeCheckBundleProv st₂.principals st₂.spkBundles st₂.opkEntries
+      (P.pow8 bu.ikB) (P.pow8 bu.spkB) (bu.opkB?.map fun (_, opk) => P.pow8 opk) bu.pqspkB := by
+    simp only [ActiveEval.activeCheckBundleProv, hRel.opkEntries]
+    cases ActiveEval.activeFindHonestPrin st₂.principals (P.pow8 bu.ikB) with
+    | none => rfl
+    | some hit =>
+        rcases hit with ⟨kP, _⟩; dsimp only
+        rw [hAny (fun p b => p.1 == kP && P.pow8 bu.spkB == b.spkPkP8) fun _ a b hab => by rw [(hMeta a b hab).2.2.2.1],
+          hAny (fun p b => p.1 == kP && bu.pqspkB == b.pqPk) fun _ a b hab => by rw [(hMeta a b hab).2.2.2.2.1]]
+  unfold activeInitiateCore; simp only [hRel.sessions, hRel.principals, stateT_run_ite]
+  refine ite_bind_evalDistEq _ _ _ _ _ _ _ (fun _ => by simp only [StateT.run_pure, pure_bind]; exact hCont .noneResp _ _ _ _ hRel) fun _ => ?_
+  cases st₂.principals.find? fun p => p.1 == u.val with
+  | none => simp only [StateT.run_pure, pure_bind]; exact hCont .noneResp _ _ _ _ hRel
+  | some uPair =>
+      rcases uPair with ⟨uIdx, uEntry⟩; dsimp only; simp only [hKosk, stateT_run_ite]
+      refine ite_bind_evalDistEq _ _ _ _ _ _ _ (fun _ => by simp only [StateT.run_pure, pure_bind]; exact hCont .noneResp _ _ _ _ hRel) fun _ => ?_
+      refine ite_bind_evalDistEq _ _ _ _ _ _ _ (fun _ => by simp only [StateT.run_pure, pure_bind]; exact hCont .noneResp _ _ _ _ hRel) fun _ => ?_
+      simp only [StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind]
+      refine EvalDistEq.bind_right sampleBytes32 fun ekASk => ?_
+      have hD4Len : ∀ d, (bu.opkB?.map fun (x : UInt32 × Bytes) => P.x25519 ekASk x.2) = some d → d.length = 32 := by
+        intro d hd; cases hO : bu.opkB? with
+        | none => simp [hO] at hd
+        | some p => simp only [hO, Option.map_some, Option.some.injEq] at hd; rw [← hd]; exact hP.x25519_len _ _
+      have hInitStep' : ∀ (k₁ : Option (Bytes × DRKey × List ActivePrfEntry) × σ₁ → ProbComp α)
+          (k₂ : Option (Bytes × DRKey × List ActivePrfEntry) × σ₂ → ProbComp α),
+          (∀ res₁ res₂ s₁' s₂',
+            ((res₁ = none ∧ res₂ = none ∧ RelCache st₁.prfCache s₁' st₂.prfCache s₂') ∨
+             (∃ ct dk c₁' c₂', res₁ = some (ct, dk, c₁') ∧ res₂ = some (ct, dk, c₂') ∧ RelCache c₁' s₁' c₂' s₂')) →
+            k₁ (res₁, s₁') =ᵈ k₂ (res₂, s₂')) →
+          ((init₁ st₁ bu (P.x25519 uEntry.secIKA0 bu.spkB) (P.x25519 ekASk bu.ikB)
+              (P.x25519 ekASk bu.spkB) (bu.opkB?.map fun (_, opk) => P.x25519 ekASk opk)).run s₁ >>= k₁) =ᵈ
+          ((init₂ st₂ bu (P.x25519 uEntry.secIKA0 bu.spkB) (P.x25519 ekASk bu.ikB)
+              (P.x25519 ekASk bu.spkB) (bu.opkB?.map fun (_, opk) => P.x25519 ekASk opk)).run s₂ >>= k₂) :=
+        fun k₁ k₂ hk => hInitStep bu _ _ _ _ (fun r s => k₁ (r, s)) (fun r s => k₂ (r, s))
+          (hP.x25519_len _ _) (hP.x25519_len _ _) (hP.x25519_len _ _) hD4Len hk
+      refine hInitStep' _ _ fun res₁ res₂ s₁' s₂' hRes => ?_
+      rcases hRes with ⟨rfl, rfl, hC'⟩ | ⟨ct, dk, c₁', c₂', rfl, rfl, hC'⟩
+      · simp only [StateT.run_pure, pure_bind]
+        exact hCont .noneResp st₁ s₁' st₂ s₂' (by core_rel hRel; exact hC')
+      · simp only [hRel.respSessions, hProv, StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind]
+        refine EvalDistEq.bind_right _ fun drKeyRand => ?_
+        cases ActiveEval.activeFindHonestPrin st₂.principals (P.pow8 bu.ikB) <;>
+          (simp only [StateT.run_pure, pure_bind]; exact hCont _ _ s₁' _ s₂' (by core_rel hRel; exact congrArg (· + 1) hRel.sendCnt; exact hC'))
+
+private theorem activeAccept_coreRel_eq {S : Setup} {P : Primitives}
+    (hP : CryptoWellFormedPrimitivesδ P) {σ₁ σ₂ α : Type}
+    {RelSpk : ActiveSpk → ActiveSpk → Prop}
+    {RelCache : List ActivePrfEntry → σ₁ → List ActivePrfEntry → σ₂ → Prop}
+    (hMeta : SpkMetaAgree RelSpk) {dec₁ : DecPlug S σ₁} {dec₂ : DecPlug S σ₂}
+    (cont₁ : KeyIndResponse → ActiveCoreState S → σ₁ → ProbComp α)
+    (cont₂ : KeyIndResponse → ActiveCoreState S → σ₂ → ProbComp α)
+    (isOpk : Bool) (sid : SessionId S) (k : Fin S.N_id) (j : Fin S.N_recv) (ol : Nat) (hdr : HandshakeHdr)
+    (st₁ st₂ : ActiveCoreState S) (s₁ : σ₁) (s₂ : σ₂)
+    (hRel : CoreRel RelSpk RelCache st₁ s₁ st₂ s₂)
+    (hDecStep : DecStepRel (α := α) RelSpk RelCache dec₁ dec₂ st₁ st₂ s₁ s₂)
+    (hCont : ∀ resp st₁' s₁' st₂' s₂',
+      CoreRel RelSpk RelCache st₁' s₁' st₂' s₂' →
+      cont₁ resp st₁' s₁' =ᵈ cont₂ resp st₂' s₂') :
+    ((activeAcceptCore P isOpk sid k j ol hdr dec₁ st₁).run s₁ >>= fun p => cont₁ p.1.1 p.1.2 p.2) =ᵈ
+    ((activeAcceptCore P isOpk sid k j ol hdr dec₂ st₂).run s₂ >>= fun p => cont₂ p.1.1 p.1.2 p.2) := by
+  obtain ⟨_, hFind, _⟩ := spkRel_meta_agree hMeta hRel.spkBundles
+  unfold activeAcceptCore; simp only [hRel.usedRecvOPK, hRel.usedRecvNoOPK, stateT_run_ite]
+  refine ite_bind_evalDistEq _ _ _ _ _ _ _ (fun _ => by simp only [StateT.run_pure, pure_bind]; exact hCont .noneResp _ _ _ _ hRel) fun h1 => ?_
+  have hCtLen : hdr.kemCt.length = kyberCtLen := by
+    simp only [Bool.not_eq_false', Bool.and_eq_true, beq_iff_eq] at h1; exact h1.1.2
+  simp only [hRel.principals, hRel.advKeysP8]
+  refine ite_bind_evalDistEq _ _ _ _ _ _ _ (fun _ => by simp only [StateT.run_pure, pure_bind]; exact hCont .noneResp _ _ _ _ hRel) fun _ => ?_
+  cases st₂.principals.find? fun p => p.1 == k.val with
+  | none => simp only [StateT.run_pure, pure_bind]; exact hCont .noneResp _ _ _ _ hRel
+  | some kPair =>
+      rcases kPair with ⟨kIdx, kEntry⟩; dsimp only
+      have hBF := hFind (fun p _ => p == (k.val, j.val)) fun _ _ _ _ => rfl
+      generalize st₁.spkBundles.find? (fun p => p.1 == (k.val, j.val)) = o1 at hBF ⊢
+      generalize st₂.spkBundles.find? (fun p => p.1 == (k.val, j.val)) = o2 at hBF ⊢
+      cases hBF with
+      | none => simp only [StateT.run_pure, pure_bind]; exact hCont .noneResp _ _ _ _ hRel
+      | some hBRel =>
+          rename_i p1 p2; rcases p1 with ⟨k1, b1⟩; rcases p2 with ⟨k2, b2⟩
+          dsimp only at hBRel ⊢; rcases hBRel with ⟨_, hSpkRel⟩
+          obtain ⟨_, hSpkSk, _, hSpkP8, hPqPk, _⟩ := hMeta b1 b2 hSpkRel
+          simp only [hRel.opkEntries]
+          split
+          · rename_i oEntry _; simp only [hRel.seenTriples, stateT_run_ite]
+            refine ite_bind_evalDistEq _ _ _ _ _ _ _ (fun _ => by simp only [StateT.run_pure, pure_bind]; exact hCont .noneResp _ _ _ _ hRel) fun _ => ?_
+            refine ite_bind_evalDistEq _ _ _ _ _ _ _ (fun _ => by simp only [StateT.run_pure, pure_bind]; exact hCont .noneResp _ _ _ _ hRel) fun _ => ?_
+            simp only [hSpkSk]
+            refine ite_bind_evalDistEq _ _ _ _ _ _ _ (fun _ => by simp only [StateT.run_pure, pure_bind]; exact hCont .noneResp _ _ _ _ hRel) fun _ => ?_
+            simp only [StateT.run_bind, bind_assoc]
+            have hD4Len : ∀ d, (if isOpk = true then some (P.x25519 oEntry.opkSk hdr.ekAPk) else none) = some d → d.length = 32 := by
+              intro d hd; cases isOpk
+              · simp at hd
+              · simp only [↓reduceIte, Option.some.injEq] at hd; rw [← hd]; exact hP.x25519_len _ _
+            have hDecStep' : ∀ (k₁ : (Option DRKey × List ActivePrfEntry) × σ₁ → ProbComp α)
+                (k₂ : (Option DRKey × List ActivePrfEntry) × σ₂ → ProbComp α),
+                (∀ dk? c₁' c₂' s₁' s₂', RelCache c₁' s₁' c₂' s₂' → k₁ ((dk?, c₁'), s₁') =ᵈ k₂ ((dk?, c₂'), s₂')) →
+                ((dec₁ st₁ b1 hdr (P.x25519 b2.spkSk hdr.ikAPk) (P.x25519 kEntry.secIKA0 hdr.ekAPk)
+                    (P.x25519 b2.spkSk hdr.ekAPk) (if isOpk then some (P.x25519 oEntry.opkSk hdr.ekAPk) else none)).run s₁ >>= k₁) =ᵈ
+                ((dec₂ st₂ b2 hdr (P.x25519 b2.spkSk hdr.ikAPk) (P.x25519 kEntry.secIKA0 hdr.ekAPk)
+                    (P.x25519 b2.spkSk hdr.ekAPk) (if isOpk then some (P.x25519 oEntry.opkSk hdr.ekAPk) else none)).run s₂ >>= k₂) :=
+              fun k₁ k₂ hk => hDecStep b1 b2 hdr _ _ _ _ (fun r s => k₁ (r, s)) (fun r s => k₂ (r, s))
+                hSpkRel hCtLen (hP.x25519_len _ _) (hP.x25519_len _ _) (hP.x25519_len _ _) hD4Len hk
+            refine hDecStep' _ _ fun dk? c₁' c₂' s₁' s₂' hC' => ?_
+            cases dk? with
+            | none =>
+                simp only [StateT.run_pure, pure_bind]
+                exact hCont .noneResp _ s₁' _ s₂' (by core_rel hRel; exact hC')
+            | some dk =>
+                simp only [hSpkP8, hPqPk, hRel.sessions, hRel.respSessions, hRel.recvCnt,
+                  StateT.run_bind, StateT.run_pure, StateT.run_lift, bind_assoc, pure_bind]
+                refine EvalDistEq.bind_right _ fun drKeyRand => ?_
+                exact hCont _ _ s₁' _ s₂' (by core_rel hRel; exact hC')
+          · simp only [StateT.run_pure, pure_bind]; exact hCont .noneResp _ _ _ _ hRel
+
 /-- Single-step CPS congruence for `activeDispatch` under `CoreRel`. -/
 private theorem activeDispatch_coreRel_eq {S : Setup} {P : Primitives}
     (hP : CryptoWellFormedPrimitivesδ P)
     {roMode allowRevealDh : Bool} {σ₁ σ₂ α : Type}
     {RelSpk : ActiveSpk → ActiveSpk → Prop}
     {RelCache : List ActivePrfEntry → σ₁ → List ActivePrfEntry → σ₂ → Prop}
-    (hMeta : ∀ a b, RelSpk a b →
-      a.bIdx = b.bIdx ∧ a.spkSk = b.spkSk ∧ a.spkPk = b.spkPk ∧ a.spkPkP8 = b.spkPkP8 ∧
-      a.pqPk = b.pqPk ∧ a.revealed = b.revealed)
+    (hMeta : SpkMetaAgree RelSpk)
     (hRev : ∀ a b, RelSpk a b → RelSpk { a with revealed := true } { b with revealed := true })
-    {gen₁ : ActiveCoreState S → StateT σ₁ ProbComp (Bytes × Bytes × List ActiveKemSlot)}
-    {gen₂ : ActiveCoreState S → StateT σ₂ ProbComp (Bytes × Bytes × List ActiveKemSlot)}
-    {init₁ : ActiveCoreState S → PreKeyBundleInput → Bytes → Bytes → Bytes → Option Bytes →
-      StateT σ₁ ProbComp (Option (Bytes × DRKey × List ActivePrfEntry))}
-    {init₂ : ActiveCoreState S → PreKeyBundleInput → Bytes → Bytes → Bytes → Option Bytes →
-      StateT σ₂ ProbComp (Option (Bytes × DRKey × List ActivePrfEntry))}
-    {dec₁ : ActiveCoreState S → ActiveSpk → HandshakeHdr → Bytes → Bytes → Bytes →
-      Option Bytes → StateT σ₁ ProbComp (Option DRKey × List ActivePrfEntry)}
-    {dec₂ : ActiveCoreState S → ActiveSpk → HandshakeHdr → Bytes → Bytes → Bytes →
-      Option Bytes → StateT σ₂ ProbComp (Option DRKey × List ActivePrfEntry)}
+    {gen₁ : GenPlug S σ₁} {gen₂ : GenPlug S σ₂}
+    {init₁ : InitPlug S σ₁} {init₂ : InitPlug S σ₂}
+    {dec₁ : DecPlug S σ₁} {dec₂ : DecPlug S σ₂}
     (cont₁ : KeyIndResponse → ActiveCoreState S → σ₁ → ProbComp α)
     (cont₂ : KeyIndResponse → ActiveCoreState S → σ₂ → ProbComp α)
     (q : KeyIndQuery S) (st₁ st₂ : ActiveCoreState S) (s₁ : σ₁) (s₂ : σ₂)
     (hRel : CoreRel RelSpk RelCache st₁ s₁ st₂ s₂)
-    (hGenStep : ∀ (u : Fin S.N_id) (j : Fin S.N_recv),
-      q = .genSPK u j →
+    (hGenStep : ∀ (u : Fin S.N_id) (j : Fin S.N_recv), q = .genSPK u j →
       (st₁.spkBundles.any fun p => p.1 == (u.val, j.val)) = false →
       (st₁.principals.find? fun p => p.1 == u.val).isSome = true →
-      ∀ (k₁ : (Bytes × Bytes × List ActiveKemSlot) → σ₁ → ProbComp α)
-        (k₂ : (Bytes × Bytes × List ActiveKemSlot) → σ₂ → ProbComp α),
-      (∀ pqPk pqSk₁ pqSk₂ sl₁ sl₂ s₁' s₂',
-        (∀ spkSk spkPk spkP8,
-          RelSpk ⟨st₁.spkCnt, spkSk, spkPk, spkP8, pqSk₁, pqPk, false, sl₁⟩
-                 ⟨st₂.spkCnt, spkSk, spkPk, spkP8, pqSk₂, pqPk, false, sl₂⟩) →
-        RelCache st₁.prfCache s₁' st₂.prfCache s₂' →
-        k₁ (pqPk, pqSk₁, sl₁) s₁' =ᵈ k₂ (pqPk, pqSk₂, sl₂) s₂') →
-      ((gen₁ st₁).run s₁ >>= fun p => k₁ p.1 p.2) =ᵈ ((gen₂ st₂).run s₂ >>= fun p => k₂ p.1 p.2))
-    (hInitStep : ∀ bu dh1 dh2 dh3 dh4?
-        (k₁ : Option (Bytes × DRKey × List ActivePrfEntry) → σ₁ → ProbComp α)
-        (k₂ : Option (Bytes × DRKey × List ActivePrfEntry) → σ₂ → ProbComp α),
-      dh1.length = 32 → dh2.length = 32 → dh3.length = 32 →
-      (∀ d, dh4? = some d → d.length = 32) →
-      (∀ res₁ res₂ s₁' s₂',
-        ((res₁ = none ∧ res₂ = none ∧ RelCache st₁.prfCache s₁' st₂.prfCache s₂') ∨
-         (∃ ct dk c₁' c₂', res₁ = some (ct, dk, c₁') ∧ res₂ = some (ct, dk, c₂') ∧
-           RelCache c₁' s₁' c₂' s₂')) →
-        k₁ res₁ s₁' =ᵈ k₂ res₂ s₂') →
-      ((init₁ st₁ bu dh1 dh2 dh3 dh4?).run s₁ >>= fun p => k₁ p.1 p.2) =ᵈ
-      ((init₂ st₂ bu dh1 dh2 dh3 dh4?).run s₂ >>= fun p => k₂ p.1 p.2))
-    (hDecStep : ∀ b₁ b₂ hdr dh1 dh2 dh3 dh4?
-        (k₁ : (Option DRKey × List ActivePrfEntry) → σ₁ → ProbComp α)
-        (k₂ : (Option DRKey × List ActivePrfEntry) → σ₂ → ProbComp α),
-      RelSpk b₁ b₂ →
-      hdr.kemCt.length = kyberCtLen →
-      dh1.length = 32 → dh2.length = 32 → dh3.length = 32 →
-      (∀ d, dh4? = some d → d.length = 32) →
-      (∀ dk? c₁' c₂' s₁' s₂',
-        RelCache c₁' s₁' c₂' s₂' →
-        k₁ (dk?, c₁') s₁' =ᵈ k₂ (dk?, c₂') s₂') →
-      ((dec₁ st₁ b₁ hdr dh1 dh2 dh3 dh4?).run s₁ >>= fun p => k₁ p.1 p.2) =ᵈ
-      ((dec₂ st₂ b₂ hdr dh1 dh2 dh3 dh4?).run s₂ >>= fun p => k₂ p.1 p.2))
+      GenStepRel (α := α) RelSpk RelCache gen₁ gen₂ st₁ st₂ s₁ s₂)
+    (hInitStep : InitStepRel (α := α) RelCache init₁ init₂ st₁ st₂ s₁ s₂)
+    (hDecStep : DecStepRel (α := α) RelSpk RelCache dec₁ dec₂ st₁ st₂ s₁ s₂)
     (hCont : ∀ resp st₁' s₁' st₂' s₂',
       CoreRel RelSpk RelCache st₁' s₁' st₂' s₂' →
       cont₁ resp st₁' s₁' =ᵈ cont₂ resp st₂' s₂') :
@@ -1132,356 +1135,106 @@ private theorem activeDispatch_coreRel_eq {S : Setup} {P : Primitives}
       fun p => cont₁ p.1.1 p.1.2 p.2) =ᵈ
     ((activeDispatch P roMode allowRevealDh gen₂ init₂ dec₂ q st₂).run s₂ >>=
       fun p => cont₂ p.1.1 p.1.2 p.2) := by
-  have hRel0 := hRel
-  rcases hRel with ⟨hPr, hOp, hAdv, hSe, hRe, hUO, hUN, hSn, hSb, hSC, hSnd, hRcv, hCache, hSpk⟩
-  obtain ⟨hAny, hFind, hSkMap⟩ := spkRel_meta_agree hMeta hSpk
-  have hKosk : ∀ p1 p2 p3,
-      ActiveEval.activeKoskBundleOk st₂.principals st₁.spkBundles st₁.opkEntries st₁.advKeysP8 p1 p2 p3 =
-      ActiveEval.activeKoskBundleOk st₂.principals st₂.spkBundles st₂.opkEntries st₂.advKeysP8 p1 p2 p3 := by
-    intro p1 p2 p3
-    simp only [ActiveEval.activeKoskBundleOk, hOp, hAdv]
-    have hA : (st₁.spkBundles.any fun (_, b) => p2 == b.spkPkP8) =
-        (st₂.spkBundles.any fun (_, b) => p2 == b.spkPkP8) :=
-      hAny (fun _ b => p2 == b.spkPkP8) fun _ a b hab => by rw [(hMeta a b hab).2.2.2.1]
-    rw [hA]
-  have hProv : ∀ p1 p2 p3 p4,
-      ActiveEval.activeCheckBundleProv st₂.principals st₁.spkBundles st₁.opkEntries p1 p2 p3 p4 =
-      ActiveEval.activeCheckBundleProv st₂.principals st₂.spkBundles st₂.opkEntries p1 p2 p3 p4 := by
-    intro p1 p2 p3 p4
-    simp only [ActiveEval.activeCheckBundleProv, hOp]
-    cases ActiveEval.activeFindHonestPrin st₂.principals p1 with
-    | none => rfl
-    | some hit =>
-        rcases hit with ⟨kP, _⟩
-        dsimp only
-        have hA1 : (st₁.spkBundles.any fun ((u, _), b) => u == kP && p2 == b.spkPkP8) =
-            (st₂.spkBundles.any fun ((u, _), b) => u == kP && p2 == b.spkPkP8) :=
-          hAny (fun p b => p.1 == kP && p2 == b.spkPkP8) fun _ a b hab => by
-            rw [(hMeta a b hab).2.2.2.1]
-        have hA2 : (st₁.spkBundles.any fun ((u, _), b) => u == kP && p4 == b.pqPk) =
-            (st₂.spkBundles.any fun ((u, _), b) => u == kP && p4 == b.pqPk) :=
-          hAny (fun p b => p.1 == kP && p4 == b.pqPk) fun _ a b hab => by
-            rw [(hMeta a b hab).2.2.2.2.1]
-        rw [hA1, hA2]
-  have hInitStep' : ∀ bu dh1 dh2 dh3 dh4?
-      (k₁ : Option (Bytes × DRKey × List ActivePrfEntry) × σ₁ → ProbComp α)
-      (k₂ : Option (Bytes × DRKey × List ActivePrfEntry) × σ₂ → ProbComp α),
-      dh1.length = 32 → dh2.length = 32 → dh3.length = 32 →
-      (∀ d, dh4? = some d → d.length = 32) →
-      (∀ res₁ res₂ s₁' s₂',
-        ((res₁ = none ∧ res₂ = none ∧ RelCache st₁.prfCache s₁' st₂.prfCache s₂') ∨
-         (∃ ct dk c₁' c₂', res₁ = some (ct, dk, c₁') ∧ res₂ = some (ct, dk, c₂') ∧
-           RelCache c₁' s₁' c₂' s₂')) →
-        k₁ (res₁, s₁') =ᵈ k₂ (res₂, s₂')) →
-      ((init₁ st₁ bu dh1 dh2 dh3 dh4?).run s₁ >>= k₁) =ᵈ
-      ((init₂ st₂ bu dh1 dh2 dh3 dh4?).run s₂ >>= k₂) :=
-    fun bu dh1 dh2 dh3 dh4? k₁ k₂ h1 h2 h3 h4 hk =>
-      hInitStep bu dh1 dh2 dh3 dh4? (fun r s => k₁ (r, s)) (fun r s => k₂ (r, s)) h1 h2 h3 h4 hk
-  have hDecStep' : ∀ b₁ b₂ hdr dh1 dh2 dh3 dh4?
-      (k₁ : (Option DRKey × List ActivePrfEntry) × σ₁ → ProbComp α)
-      (k₂ : (Option DRKey × List ActivePrfEntry) × σ₂ → ProbComp α),
-      RelSpk b₁ b₂ →
-      hdr.kemCt.length = kyberCtLen →
-      dh1.length = 32 → dh2.length = 32 → dh3.length = 32 →
-      (∀ d, dh4? = some d → d.length = 32) →
-      (∀ dk? c₁' c₂' s₁' s₂',
-        RelCache c₁' s₁' c₂' s₂' →
-        k₁ ((dk?, c₁'), s₁') =ᵈ k₂ ((dk?, c₂'), s₂')) →
-      ((dec₁ st₁ b₁ hdr dh1 dh2 dh3 dh4?).run s₁ >>= k₁) =ᵈ
-      ((dec₂ st₂ b₂ hdr dh1 dh2 dh3 dh4?).run s₂ >>= k₂) :=
-    fun b₁ b₂ hdr dh1 dh2 dh3 dh4? k₁ k₂ hR hCt h1 h2 h3 h4 hk =>
-      hDecStep b₁ b₂ hdr dh1 dh2 dh3 dh4? (fun r s => k₁ (r, s)) (fun r s => k₂ (r, s))
-        hR hCt h1 h2 h3 h4 hk
-  have hInitArm : ∀ isOpk sid u bu,
-      ((activeInitiateCore P isOpk sid u bu init₁ st₁).run s₁ >>= fun p => cont₁ p.1.1 p.1.2 p.2) =ᵈ
-      ((activeInitiateCore P isOpk sid u bu init₂ st₂).run s₂ >>= fun p => cont₂ p.1.1 p.1.2 p.2) := by
-    intro isOpk sid u bu
-    unfold activeInitiateCore
-    simp only [hSe, hPr, stateT_run_ite]
-    refine ite_bind_evalDistEq _ _ _ _ _ _ _ (fun _ => ?_) (fun _ => ?_)
-    · simp only [StateT.run_pure, pure_bind]
-      exact hCont .noneResp st₁ s₁ st₂ s₂ hRel0
-    · cases st₂.principals.find? fun p => p.1 == u.val with
-      | none =>
-          simp only [StateT.run_pure, pure_bind]
-          exact hCont .noneResp st₁ s₁ st₂ s₂ hRel0
-      | some uPair =>
-          rcases uPair with ⟨uIdx, uEntry⟩
-          dsimp only
-          simp only [hKosk, stateT_run_ite]
-          refine ite_bind_evalDistEq _ _ _ _ _ _ _ (fun _ => ?_) (fun _ => ?_)
-          · simp only [StateT.run_pure, pure_bind]; exact hCont .noneResp st₁ s₁ st₂ s₂ hRel0
-          · refine ite_bind_evalDistEq _ _ _ _ _ _ _ (fun _ => ?_) (fun _ => ?_)
-            · simp only [StateT.run_pure, pure_bind]; exact hCont .noneResp st₁ s₁ st₂ s₂ hRel0
-            · simp only [StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind]
-              refine EvalDistEq.bind_right sampleBytes32 fun ekASk => ?_
-              have hD4Len : ∀ d, (bu.opkB?.map fun (x : UInt32 × Bytes) => P.x25519 ekASk x.2) = some d →
-                  d.length = 32 := by
-                intro d hd
-                cases hO : bu.opkB? with
-                | none => simp [hO] at hd
-                | some p => simp only [hO, Option.map_some, Option.some.injEq] at hd; rw [← hd]; exact hP.x25519_len _ _
-              refine hInitStep' bu _ _ _ _ _ _ (hP.x25519_len _ _) (hP.x25519_len _ _)
-                (hP.x25519_len _ _) hD4Len fun res₁ res₂ s₁' s₂' hRes => ?_
-              rcases hRes with ⟨rfl, rfl, hC'⟩ | ⟨ct, dk, c₁', c₂', rfl, rfl, hC'⟩
-              · simp only [StateT.run_pure, pure_bind]
-                exact hCont .noneResp st₁ s₁' st₂ s₂'
-                  ⟨hPr, hOp, hAdv, hSe, hRe, hUO, hUN, hSn, hSb, hSC, hSnd, hRcv, hC', hSpk⟩
-              · simp only [hRe, hProv, StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind]
-                refine EvalDistEq.bind_right _ fun drKeyRand => ?_
-                cases ActiveEval.activeFindHonestPrin st₂.principals (P.pow8 bu.ikB) <;>
-                  exact hCont _ _ s₁' _ s₂'
-                    ⟨rfl, hOp, hAdv, rfl, rfl, hUO, hUN, hSn, hSb, hSC, by rw [hSnd], hRcv, hC', hSpk⟩
-  have hAcceptArm : ∀ isOpk sid k j ol hdr,
-      ((activeAcceptCore P isOpk sid k j ol hdr dec₁ st₁).run s₁ >>= fun p => cont₁ p.1.1 p.1.2 p.2) =ᵈ
-      ((activeAcceptCore P isOpk sid k j ol hdr dec₂ st₂).run s₂ >>= fun p => cont₂ p.1.1 p.1.2 p.2) := by
-    intro isOpk sid k j ol hdr
-    unfold activeAcceptCore
-    simp only [hUO, hUN, stateT_run_ite]
-    refine ite_bind_evalDistEq _ _ _ _ _ _ _ (fun _ => ?_) (fun h1 => ?_)
-    · simp only [StateT.run_pure, pure_bind]
-      exact hCont .noneResp st₁ s₁ st₂ s₂ hRel0
-    · have hCtLen : hdr.kemCt.length = kyberCtLen := by
-        simp only [Bool.not_eq_false', Bool.and_eq_true, beq_iff_eq] at h1
-        exact h1.1.2
-      simp only [hPr, hAdv]
-      refine ite_bind_evalDistEq _ _ _ _ _ _ _ (fun _ => ?_) (fun _ => ?_)
-      · simp only [StateT.run_pure, pure_bind]
-        exact hCont .noneResp st₁ s₁ st₂ s₂ hRel0
-      · cases st₂.principals.find? fun p => p.1 == k.val with
-        | none =>
-            simp only [StateT.run_pure, pure_bind]
-            exact hCont .noneResp st₁ s₁ st₂ s₂ hRel0
-        | some kPair =>
-            rcases kPair with ⟨kIdx, kEntry⟩
-            dsimp only
-            have hBF := hFind (fun p _ => p == (k.val, j.val)) fun _ _ _ _ => rfl
-            generalize st₁.spkBundles.find? (fun p => p.1 == (k.val, j.val)) = o1 at hBF ⊢
-            generalize st₂.spkBundles.find? (fun p => p.1 == (k.val, j.val)) = o2 at hBF ⊢
-            cases hBF with
-            | none =>
-                simp only [StateT.run_pure, pure_bind]
-                exact hCont .noneResp st₁ s₁ st₂ s₂ hRel0
-            | some hBRel =>
-                rename_i p1 p2
-                rcases p1 with ⟨k1, b1⟩
-                rcases p2 with ⟨k2, b2⟩
-                dsimp only at hBRel ⊢
-                rcases hBRel with ⟨_, hSpkRel⟩
-                obtain ⟨_, hSpkSk, _, hSpkP8, hPqPk, _⟩ := hMeta b1 b2 hSpkRel
-                simp only [hOp]
-                split
-                · rename_i oEntry _
-                  simp only [hSn, stateT_run_ite]
-                  refine ite_bind_evalDistEq _ _ _ _ _ _ _ (fun _ => ?_) (fun _ => ?_)
-                  · simp only [StateT.run_pure, pure_bind]
-                    exact hCont .noneResp st₁ s₁ st₂ s₂ hRel0
-                  · refine ite_bind_evalDistEq _ _ _ _ _ _ _ (fun _ => ?_) (fun _ => ?_)
-                    · simp only [StateT.run_pure, pure_bind]
-                      exact hCont .noneResp st₁ s₁ st₂ s₂ hRel0
-                    · simp only [hSpkSk]
-                      refine ite_bind_evalDistEq _ _ _ _ _ _ _ (fun _ => ?_) (fun _ => ?_)
-                      · simp only [StateT.run_pure, pure_bind]
-                        exact hCont .noneResp st₁ s₁ st₂ s₂ hRel0
-                      · simp only [StateT.run_bind, bind_assoc]
-                        have hD4Len : ∀ d, (if isOpk = true then some (P.x25519 oEntry.opkSk hdr.ekAPk) else none) = some d →
-                            d.length = 32 := by
-                          intro d hd
-                          cases isOpk
-                          · simp at hd
-                          · simp only [↓reduceIte, Option.some.injEq] at hd; rw [← hd]; exact hP.x25519_len _ _
-                        refine hDecStep' b1 b2 hdr _ _ _ _ _ _ hSpkRel hCtLen
-                          (hP.x25519_len _ _) (hP.x25519_len _ _) (hP.x25519_len _ _) hD4Len
-                          fun dk? c₁' c₂' s₁' s₂' hC' => ?_
-                        cases dk? with
-                        | none =>
-                            simp only [StateT.run_pure, pure_bind]
-                            exact hCont .noneResp _ s₁' _ s₂'
-                              ⟨rfl, rfl, rfl, hSe, hRe, rfl, rfl, rfl, hSb, hSC, hSnd, hRcv, hC', hSpk⟩
-                        | some dk =>
-                            simp only [hSpkP8, hPqPk, hSe, hRe, hRcv,
-                              StateT.run_bind, StateT.run_pure, StateT.run_lift, bind_assoc, pure_bind]
-                            refine EvalDistEq.bind_right _ fun drKeyRand => ?_
-                            exact hCont _ _ s₁' _ s₂'
-                              ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hSb, hSC, hSnd, rfl, hC', hSpk⟩
-                · simp only [StateT.run_pure, pure_bind]
-                  exact hCont .noneResp st₁ s₁ st₂ s₂ hRel0
+  obtain ⟨hAny, hFind, hSkMap⟩ := spkRel_meta_agree hMeta hRel.spkBundles
   cases q with
   | initPrin u =>
-      simp only [activeDispatch, hPr, stateT_run_ite]
+      simp only [activeDispatch, hRel.principals, stateT_run_ite]
       split_ifs
-      · simp only [StateT.run_pure, pure_bind]
-        exact hCont .noneResp st₁ s₁ st₂ s₂ hRel0
+      · simp only [StateT.run_pure, pure_bind]; exact hCont .noneResp _ _ _ _ hRel
       · simp only [StateT.run_bind, StateT.run_pure, StateT.run_lift, bind_assoc, pure_bind]
-        refine EvalDistEq.bind_right sampleBytes32 fun sk => ?_
-        exact hCont _ _ s₁ _ s₂
-          ⟨rfl, hOp, hAdv, hSe, hRe, hUO, hUN, hSn, hSb, hSC, hSnd, hRcv, hCache, hSpk⟩
+        exact EvalDistEq.bind_right sampleBytes32 fun _ => hCont _ _ s₁ _ s₂ (by core_rel hRel)
   | corruptIK u =>
-      simp only [activeDispatch, hPr]
-      cases st₂.principals.find? fun p => p.1 == u.val with
-      | none =>
-          simp only [StateT.run_pure, pure_bind]
-          exact hCont .noneResp st₁ s₁ st₂ s₂ hRel0
-      | some hit =>
-          simp only [StateT.run_pure, pure_bind]
-          exact hCont _ _ s₁ _ s₂
-            ⟨rfl, hOp, hAdv, hSe, hRe, hUO, hUN, hSn, hSb, hSC, hSnd, hRcv, hCache, hSpk⟩
+      simp only [activeDispatch, hRel.principals]
+      cases st₂.principals.find? fun p => p.1 == u.val <;>
+        (simp only [StateT.run_pure, pure_bind]; exact hCont _ _ s₁ _ s₂ (by core_rel hRel))
   | genSPK u j =>
-      simp only [activeDispatch, hPr, stateT_run_ite]
+      simp only [activeDispatch, hRel.principals, stateT_run_ite]
       have hDupEq : (st₁.spkBundles.any fun p => p.1 == (u.val, j.val)) =
           (st₂.spkBundles.any fun p => p.1 == (u.val, j.val)) :=
         hAny (fun p _ => p == (u.val, j.val)) fun _ _ _ _ => rfl
       cases hDup : st₁.spkBundles.any fun p => p.1 == (u.val, j.val) with
       | true =>
-          rw [hDupEq] at hDup
-          simp only [hDup, ↓reduceIte, StateT.run_pure, pure_bind]
-          exact hCont .noneResp st₁ s₁ st₂ s₂ hRel0
+          rw [hDupEq] at hDup; simp only [hDup, ↓reduceIte, StateT.run_pure, pure_bind]
+          exact hCont .noneResp _ _ _ _ hRel
       | false =>
-          have hDup2 : (st₂.spkBundles.any fun p => p.1 == (u.val, j.val)) = false := by
-            rw [← hDupEq, hDup]
+          have hDup2 : (st₂.spkBundles.any fun p => p.1 == (u.val, j.val)) = false := by rw [← hDupEq, hDup]
           simp only [hDup2, Bool.false_eq_true, ↓reduceIte]
           cases hFU : st₂.principals.find? fun p => p.1 == u.val with
-          | none =>
-              simp only [StateT.run_pure, pure_bind]
-              exact hCont .noneResp st₁ s₁ st₂ s₂ hRel0
+          | none => simp only [StateT.run_pure, pure_bind]; exact hCont .noneResp _ _ _ _ hRel
           | some uPair =>
               rcases uPair with ⟨uIdx, uEntry⟩
               simp only [StateT.run_bind, StateT.run_lift, StateT.run_pure, bind_assoc, pure_bind]
               refine EvalDistEq.bind_right sampleBytes32 fun spkSk =>
                 EvalDistEq.bind_right sampleRandom64 fun rSpk => ?_
-              let mkBu : Bytes → Bytes → PreKeyBundleInput := fun pqPk rPq =>
-                { ikB := uEntry.ikAPk, spkId := UInt32.ofNat j.val, spkB := P.x25519Base spkSk,
-                  spkSig := P.sigSign uEntry.secIKA0 (SignalPqxdh.encodeEC (P.x25519Base spkSk)) rSpk,
-                  opkB? := none, pqspkId := UInt32.ofNat j.val, pqspkB := pqPk,
-                  pqspkSig := P.sigSign uEntry.secIKA0 (SignalPqxdh.encodeKEM pqPk) rPq }
-              let mkSpk : Nat → Bytes → Bytes → List ActiveKemSlot → ActiveSpk := fun idx pqPk pqSk sls =>
-                { bIdx := idx, spkSk := spkSk, spkPk := P.x25519Base spkSk,
-                  spkPkP8 := P.pow8 (P.x25519Base spkSk), pqSk := pqSk, pqPk := pqPk,
-                  revealed := false, revSlots := sls }
-              refine hGenStep u j rfl hDup (by simp [hPr, hFU])
-                (fun (t : Bytes × Bytes × List ActiveKemSlot) (s₁' : σ₁) =>
-                  sampleRandom64 >>= fun rPq =>
-                    cont₁ (.bundleResp (mkBu t.1 rPq))
-                      { st₁ with
-                        principals := st₂.principals,
-                        spkBundles := ((u.val, j.val), mkSpk st₁.spkCnt t.1 t.2.1 t.2.2) :: st₁.spkBundles,
-                        spkCnt := st₁.spkCnt + 1 } s₁')
-                (fun (t : Bytes × Bytes × List ActiveKemSlot) (s₂' : σ₂) =>
-                  sampleRandom64 >>= fun rPq =>
-                    cont₂ (.bundleResp (mkBu t.1 rPq))
-                      { st₂ with
-                        spkBundles := ((u.val, j.val), mkSpk st₂.spkCnt t.1 t.2.1 t.2.2) :: st₂.spkBundles,
-                        spkCnt := st₂.spkCnt + 1 } s₂')
-                (fun pqPk pqSk₁ pqSk₂ sl₁ sl₂ s₁' s₂' hNewSpk hNewCache => by
-                  refine EvalDistEq.bind_right sampleRandom64 fun rPq => ?_
-                  exact hCont _ _ s₁' _ s₂'
-                    ⟨rfl, hOp, hAdv, hSe, hRe, hUO, hUN, hSn, hSb, by rw [hSC], hSnd, hRcv, hNewCache,
-                      List.Forall₂.cons ⟨rfl, hNewSpk spkSk (P.x25519Base spkSk) (P.pow8 (P.x25519Base spkSk))⟩ hSpk⟩)
+              have hGenStep' : ∀ (k₁ : (Bytes × Bytes × List ActiveKemSlot) × σ₁ → ProbComp α)
+                  (k₂ : (Bytes × Bytes × List ActiveKemSlot) × σ₂ → ProbComp α),
+                  (∀ pqPk pqSk₁ pqSk₂ sl₁ sl₂ s₁' s₂',
+                    (∀ spkSk spkPk spkP8,
+                      RelSpk ⟨st₁.spkCnt, spkSk, spkPk, spkP8, pqSk₁, pqPk, false, sl₁⟩
+                             ⟨st₂.spkCnt, spkSk, spkPk, spkP8, pqSk₂, pqPk, false, sl₂⟩) →
+                    RelCache st₁.prfCache s₁' st₂.prfCache s₂' →
+                    k₁ ((pqPk, pqSk₁, sl₁), s₁') =ᵈ k₂ ((pqPk, pqSk₂, sl₂), s₂')) →
+                  ((gen₁ st₁).run s₁ >>= k₁) =ᵈ ((gen₂ st₂).run s₂ >>= k₂) :=
+                fun k₁ k₂ hk => hGenStep u j rfl hDup (by simp [hRel.principals, hFU])
+                  (fun r s => k₁ (r, s)) (fun r s => k₂ (r, s)) hk
+              refine hGenStep' _ _ fun pqPk pqSk₁ pqSk₂ sl₁ sl₂ s₁' s₂' hNewSpk hNewCache =>
+                EvalDistEq.bind_right sampleRandom64 fun rPq =>
+                  hCont _ _ s₁' _ s₂' (by
+                    core_rel hRel
+                    · rw [hRel.spkCnt]
+                    · exact hNewCache
+                    · exact List.Forall₂.cons ⟨rfl, hNewSpk spkSk (P.x25519Base spkSk) (P.pow8 (P.x25519Base spkSk))⟩ hRel.spkBundles)
   | genOPK u j o =>
-      simp only [activeDispatch, hOp, stateT_run_ite]
+      simp only [activeDispatch, hRel.opkEntries, stateT_run_ite]
       split_ifs
-      · simp only [StateT.run_pure, pure_bind]
-        exact hCont .noneResp st₁ s₁ st₂ s₂ hRel0
+      · simp only [StateT.run_pure, pure_bind]; exact hCont .noneResp _ _ _ _ hRel
       · simp only [StateT.run_bind, StateT.run_pure, StateT.run_lift, bind_assoc, pure_bind]
-        refine EvalDistEq.bind_right sampleBytes32 fun sk => ?_
-        exact hCont _ _ s₁ _ s₂
-          ⟨hPr, rfl, hAdv, hSe, hRe, hUO, hUN, hSn, hSb, hSC, hSnd, hRcv, hCache, hSpk⟩
-  | initiateOPK u i bu => exact hInitArm true (.sendOPK u i) u bu
-  | initiateNoOPK u i bu => exact hInitArm false (.sendNoOPK u i) u bu
-  | acceptOPK k j o hdr => exact hAcceptArm true (.recvOPK k j o) k j o.val hdr
-  | acceptNoOPK k j l hdr => exact hAcceptArm false (.recvNoOPK k j l) k j l.val hdr
-  | testSession sid =>
-      simp only [activeDispatch, hSe, hRe, hSb]
+        exact EvalDistEq.bind_right sampleBytes32 fun _ => hCont _ _ s₁ _ s₂ (by core_rel hRel)
+  | initiateOPK u i bu => exact activeInit_coreRel_eq hP hMeta cont₁ cont₂ true (.sendOPK u i) u bu st₁ st₂ s₁ s₂ hRel hInitStep hCont
+  | initiateNoOPK u i bu => exact activeInit_coreRel_eq hP hMeta cont₁ cont₂ false (.sendNoOPK u i) u bu st₁ st₂ s₁ s₂ hRel hInitStep hCont
+  | acceptOPK k j o hdr => exact activeAccept_coreRel_eq hP hMeta cont₁ cont₂ true (.recvOPK k j o) k j o.val hdr st₁ st₂ s₁ s₂ hRel hDecStep hCont
+  | acceptNoOPK k j l hdr => exact activeAccept_coreRel_eq hP hMeta cont₁ cont₂ false (.recvNoOPK k j l) k j l.val hdr st₁ st₂ s₁ s₂ hRel hDecStep hCont
+  | testSession sid | revealSessionKey sid =>
+      simp only [activeDispatch, hRel.sessions, hRel.respSessions, hRel.secb]
       cases st₂.sessions.find? fun s => s.sid == sid with
-      | some e =>
+      | some _ =>
           dsimp only; simp only [stateT_run_ite]
-          refine ite_bind_evalDistEq _ _ _ _ _ _ _ (fun _ => ?_) (fun _ => ?_)
-          · simp only [StateT.run_pure, pure_bind]
-            exact hCont _ _ s₁ _ s₂
-              ⟨hPr, hOp, hAdv, rfl, rfl, hUO, hUN, hSn, rfl, hSC, hSnd, hRcv, hCache, hSpk⟩
-          · simp only [StateT.run_pure, pure_bind]
-            exact hCont .noneResp st₁ s₁ st₂ s₂ hRel0
+          split_ifs <;> (simp only [StateT.run_pure, pure_bind]; exact hCont _ _ s₁ _ s₂ (by core_rel hRel))
       | none =>
           dsimp only
           cases st₂.respSessions.find? fun r => r.sid == sid with
-          | none =>
-              simp only [StateT.run_pure, pure_bind]
-              exact hCont .noneResp st₁ s₁ st₂ s₂ hRel0
-          | some r =>
+          | none => simp only [StateT.run_pure, pure_bind]; exact hCont .noneResp _ _ _ _ hRel
+          | some _ =>
               dsimp only; simp only [stateT_run_ite]
-              refine ite_bind_evalDistEq _ _ _ _ _ _ _ (fun _ => ?_) (fun _ => ?_)
-              · simp only [StateT.run_pure, pure_bind]
-                exact hCont _ _ s₁ _ s₂
-                  ⟨hPr, hOp, hAdv, rfl, rfl, hUO, hUN, hSn, rfl, hSC, hSnd, hRcv, hCache, hSpk⟩
-              · simp only [StateT.run_pure, pure_bind]
-                exact hCont .noneResp st₁ s₁ st₂ s₂ hRel0
-  | roQuery sec =>
+              split_ifs <;> (simp only [StateT.run_pure, pure_bind]; exact hCont _ _ s₁ _ s₂ (by core_rel hRel))
+  | roQuery _ =>
       simp only [activeDispatch, stateT_run_ite]
-      cases roMode <;> (simp only [Bool.false_eq_true, ↓reduceIte, StateT.run_pure, pure_bind]; exact hCont _ st₁ s₁ st₂ s₂ hRel0)
+      cases roMode <;> (simp only [Bool.false_eq_true, ↓reduceIte, StateT.run_pure, pure_bind]; exact hCont _ _ s₁ _ s₂ hRel)
   | revealDhSecrets =>
-      simp only [activeDispatch, hPr, hSkMap, hOp, hSe, stateT_run_ite]
-      cases allowRevealDh <;> (simp only [Bool.false_eq_true, ↓reduceIte, StateT.run_pure, pure_bind]; exact hCont _ st₁ s₁ st₂ s₂ hRel0)
-  | revealSessionKey sid =>
-      simp only [activeDispatch, hSe, hRe]
-      cases st₂.sessions.find? fun s => s.sid == sid with
-      | some e =>
-          dsimp only; simp only [stateT_run_ite]
-          refine ite_bind_evalDistEq _ _ _ _ _ _ _ (fun _ => ?_) (fun _ => ?_)
-          · simp only [StateT.run_pure, pure_bind]
-            exact hCont .noneResp st₁ s₁ st₂ s₂ hRel0
-          · simp only [StateT.run_pure, pure_bind]
-            exact hCont _ _ s₁ _ s₂
-              ⟨hPr, hOp, hAdv, rfl, rfl, hUO, hUN, hSn, hSb, hSC, hSnd, hRcv, hCache, hSpk⟩
-      | none =>
-          dsimp only
-          cases st₂.respSessions.find? fun r => r.sid == sid with
-          | none =>
-              simp only [StateT.run_pure, pure_bind]
-              exact hCont .noneResp st₁ s₁ st₂ s₂ hRel0
-          | some r =>
-              dsimp only; simp only [stateT_run_ite]
-              refine ite_bind_evalDistEq _ _ _ _ _ _ _ (fun _ => ?_) (fun _ => ?_)
-              · simp only [StateT.run_pure, pure_bind]
-                exact hCont .noneResp st₁ s₁ st₂ s₂ hRel0
-              · simp only [StateT.run_pure, pure_bind]
-                exact hCont _ _ s₁ _ s₂
-                  ⟨hPr, hOp, hAdv, rfl, rfl, hUO, hUN, hSn, hSb, hSC, hSnd, hRcv, hCache, hSpk⟩
+      simp only [activeDispatch, hRel.principals, hSkMap, hRel.opkEntries, hRel.sessions, stateT_run_ite]
+      cases allowRevealDh <;> (simp only [Bool.false_eq_true, ↓reduceIte, StateT.run_pure, pure_bind]; exact hCont _ _ s₁ _ s₂ hRel)
   | registerKey sk =>
       simp only [activeDispatch, stateT_run_ite]
-      split_ifs
-      · simp only [StateT.run_pure, pure_bind]
-        exact hCont _ _ s₁ _ s₂
-          ⟨hPr, hOp, by rw [hAdv], hSe, hRe, hUO, hUN, hSn, hSb, hSC, hSnd, hRcv, hCache, hSpk⟩
-      · simp only [StateT.run_pure, pure_bind]
-        exact hCont .noneResp st₁ s₁ st₂ s₂ hRel0
+      split_ifs <;> (simp only [StateT.run_pure, pure_bind]; exact hCont _ _ s₁ _ s₂ (by core_rel hRel; try rw [hRel.advKeysP8]))
   | revealSpkSk u j =>
       simp only [activeDispatch]
       have hBF := hFind (fun p _ => p == (u.val, j.val)) fun _ _ _ _ => rfl
       generalize st₁.spkBundles.find? (fun p => p.1 == (u.val, j.val)) = o1 at hBF ⊢
       generalize st₂.spkBundles.find? (fun p => p.1 == (u.val, j.val)) = o2 at hBF ⊢
       cases hBF with
-      | none =>
-          simp only [StateT.run_pure, pure_bind]
-          exact hCont .noneResp st₁ s₁ st₂ s₂ hRel0
+      | none => simp only [StateT.run_pure, pure_bind]; exact hCont .noneResp _ _ _ _ hRel
       | some hBRel =>
-          rename_i p1 p2
-          rcases hBRel with ⟨_, hSpkRel⟩
-          rcases p1 with ⟨k1, b1⟩
-          rcases p2 with ⟨k2, b2⟩
-          simp only [StateT.run_pure, pure_bind]
-          rw [(hMeta b1 b2 hSpkRel).2.1]
+          rename_i p1 p2; rcases hBRel with ⟨_, hSpkRel⟩; rcases p1 with ⟨_, b1⟩; rcases p2 with ⟨_, b2⟩
+          simp only [StateT.run_pure, pure_bind]; rw [(hMeta b1 b2 hSpkRel).2.1]
           have hMapRel : List.Forall₂ (fun p₁ p₂ => p₁.1 = p₂.1 ∧ RelSpk p₁.2 p₂.2)
               (st₁.spkBundles.map fun (idx, b) => if idx == (u.val, j.val) then (idx, { b with revealed := true }) else (idx, b))
               (st₂.spkBundles.map fun (idx, b) => if idx == (u.val, j.val) then (idx, { b with revealed := true }) else (idx, b)) := by
             rw [List.forall₂_map_left_iff, List.forall₂_map_right_iff]
-            exact hSpk.imp fun _ _ ⟨hK, hR⟩ => by
-              dsimp only
-              rw [hK]
-              split_ifs
+            exact hRel.spkBundles.imp fun _ _ ⟨hK, hR⟩ => by
+              dsimp only; rw [hK]; split_ifs
               · exact ⟨rfl, hRev _ _ hR⟩
               · exact ⟨rfl, hR⟩
-          exact hCont _ _ s₁ _ s₂
-            ⟨hPr, hOp, hAdv, hSe, hRe, hUO, hUN, hSn, hSb, hSC, hSnd, hRcv, hCache, hMapRel⟩
+          exact hCont _ _ s₁ _ s₂ (by core_rel hRel; exact hMapRel)
 
 /-- Full `simulateQ` congruence (`EvalDistEq`) for any two `activeDispatch`-based `QueryImpl`s
 related by `CoreRel`. -/
@@ -1490,56 +1243,17 @@ private theorem simulateQ_coreRel_eq {S : Setup} {P : Primitives}
     {roMode allowRevealDh : Bool} {σ₁ σ₂ α β : Type}
     {RelSpk : ActiveSpk → ActiveSpk → Prop}
     {RelCache : List ActivePrfEntry → σ₁ → List ActivePrfEntry → σ₂ → Prop}
-    (hMeta : ∀ a b, RelSpk a b →
-      a.bIdx = b.bIdx ∧ a.spkSk = b.spkSk ∧ a.spkPk = b.spkPk ∧ a.spkPkP8 = b.spkPkP8 ∧
-      a.pqPk = b.pqPk ∧ a.revealed = b.revealed)
+    (hMeta : SpkMetaAgree RelSpk)
     (hRev : ∀ a b, RelSpk a b → RelSpk { a with revealed := true } { b with revealed := true })
-    {gen₁ : ActiveCoreState S → StateT σ₁ ProbComp (Bytes × Bytes × List ActiveKemSlot)}
-    {gen₂ : ActiveCoreState S → StateT σ₂ ProbComp (Bytes × Bytes × List ActiveKemSlot)}
-    {init₁ : ActiveCoreState S → PreKeyBundleInput → Bytes → Bytes → Bytes → Option Bytes →
-      StateT σ₁ ProbComp (Option (Bytes × DRKey × List ActivePrfEntry))}
-    {init₂ : ActiveCoreState S → PreKeyBundleInput → Bytes → Bytes → Bytes → Option Bytes →
-      StateT σ₂ ProbComp (Option (Bytes × DRKey × List ActivePrfEntry))}
-    {dec₁ : ActiveCoreState S → ActiveSpk → HandshakeHdr → Bytes → Bytes → Bytes →
-      Option Bytes → StateT σ₁ ProbComp (Option DRKey × List ActivePrfEntry)}
-    {dec₂ : ActiveCoreState S → ActiveSpk → HandshakeHdr → Bytes → Bytes → Bytes →
-      Option Bytes → StateT σ₂ ProbComp (Option DRKey × List ActivePrfEntry)}
+    {gen₁ : GenPlug S σ₁} {gen₂ : GenPlug S σ₂}
+    {init₁ : InitPlug S σ₁} {init₂ : InitPlug S σ₂}
+    {dec₁ : DecPlug S σ₁} {dec₂ : DecPlug S σ₂}
     (hGenStep : ∀ st₁ s₁ st₂ s₂, CoreRel RelSpk RelCache st₁ s₁ st₂ s₂ →
-      ∀ (k₁ : (Bytes × Bytes × List ActiveKemSlot) → σ₁ → ProbComp β)
-        (k₂ : (Bytes × Bytes × List ActiveKemSlot) → σ₂ → ProbComp β),
-      (∀ pqPk pqSk₁ pqSk₂ sl₁ sl₂ s₁' s₂',
-        (∀ spkSk spkPk spkP8,
-          RelSpk ⟨st₁.spkCnt, spkSk, spkPk, spkP8, pqSk₁, pqPk, false, sl₁⟩
-                 ⟨st₂.spkCnt, spkSk, spkPk, spkP8, pqSk₂, pqPk, false, sl₂⟩) →
-        RelCache st₁.prfCache s₁' st₂.prfCache s₂' →
-        k₁ (pqPk, pqSk₁, sl₁) s₁' =ᵈ k₂ (pqPk, pqSk₂, sl₂) s₂') →
-      ((gen₁ st₁).run s₁ >>= fun p => k₁ p.1 p.2) =ᵈ ((gen₂ st₂).run s₂ >>= fun p => k₂ p.1 p.2))
+      GenStepRel (α := β) RelSpk RelCache gen₁ gen₂ st₁ st₂ s₁ s₂)
     (hInitStep : ∀ st₁ s₁ st₂ s₂, CoreRel RelSpk RelCache st₁ s₁ st₂ s₂ →
-      ∀ bu dh1 dh2 dh3 dh4?
-        (k₁ : Option (Bytes × DRKey × List ActivePrfEntry) → σ₁ → ProbComp β)
-        (k₂ : Option (Bytes × DRKey × List ActivePrfEntry) → σ₂ → ProbComp β),
-      dh1.length = 32 → dh2.length = 32 → dh3.length = 32 →
-      (∀ d, dh4? = some d → d.length = 32) →
-      (∀ res₁ res₂ s₁' s₂',
-        ((res₁ = none ∧ res₂ = none ∧ RelCache st₁.prfCache s₁' st₂.prfCache s₂') ∨
-         (∃ ct dk c₁' c₂', res₁ = some (ct, dk, c₁') ∧ res₂ = some (ct, dk, c₂') ∧
-           RelCache c₁' s₁' c₂' s₂')) →
-        k₁ res₁ s₁' =ᵈ k₂ res₂ s₂') →
-      ((init₁ st₁ bu dh1 dh2 dh3 dh4?).run s₁ >>= fun p => k₁ p.1 p.2) =ᵈ
-      ((init₂ st₂ bu dh1 dh2 dh3 dh4?).run s₂ >>= fun p => k₂ p.1 p.2))
+      InitStepRel (α := β) RelCache init₁ init₂ st₁ st₂ s₁ s₂)
     (hDecStep : ∀ st₁ s₁ st₂ s₂, CoreRel RelSpk RelCache st₁ s₁ st₂ s₂ →
-      ∀ b₁ b₂ hdr dh1 dh2 dh3 dh4?
-        (k₁ : (Option DRKey × List ActivePrfEntry) → σ₁ → ProbComp β)
-        (k₂ : (Option DRKey × List ActivePrfEntry) → σ₂ → ProbComp β),
-      RelSpk b₁ b₂ →
-      hdr.kemCt.length = kyberCtLen →
-      dh1.length = 32 → dh2.length = 32 → dh3.length = 32 →
-      (∀ d, dh4? = some d → d.length = 32) →
-      (∀ dk? c₁' c₂' s₁' s₂',
-        RelCache c₁' s₁' c₂' s₂' →
-        k₁ (dk?, c₁') s₁' =ᵈ k₂ (dk?, c₂') s₂') →
-      ((dec₁ st₁ b₁ hdr dh1 dh2 dh3 dh4?).run s₁ >>= fun p => k₁ p.1 p.2) =ᵈ
-      ((dec₂ st₂ b₂ hdr dh1 dh2 dh3 dh4?).run s₂ >>= fun p => k₂ p.1 p.2))
+      DecStepRel (α := β) RelSpk RelCache dec₁ dec₂ st₁ st₂ s₁ s₂)
     (oa : OracleComp (unifSpec + keyIndSpec S) α)
     (st₁ st₂ : ActiveCoreState S) (s₁ : σ₁) (s₂ : σ₂)
     (hRel : CoreRel RelSpk RelCache st₁ s₁ st₂ s₂)
@@ -1547,19 +1261,10 @@ private theorem simulateQ_coreRel_eq {S : Setup} {P : Primitives}
     (fin₂ : α → ActiveCoreState S → σ₂ → ProbComp β)
     (hFin : ∀ a st₁' s₁' st₂' s₂', CoreRel RelSpk RelCache st₁' s₁' st₂' s₂' →
       fin₁ a st₁' s₁' =ᵈ fin₂ a st₂' s₂') :
-    let impl₁ : QueryImpl (unifSpec + keyIndSpec S) (StateT (ActiveCoreState S × σ₁) ProbComp) :=
-      (QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (ActiveCoreState S × σ₁) ProbComp) +
-        (fun q => StateT.mk fun (st, s) => do
-          let ((r, st'), s') ← (activeDispatch P roMode allowRevealDh gen₁ init₁ dec₁ q st).run s
-          pure (r, (st', s')) : QueryImpl (keyIndSpec S) (StateT (ActiveCoreState S × σ₁) ProbComp))
-    let impl₂ : QueryImpl (unifSpec + keyIndSpec S) (StateT (ActiveCoreState S × σ₂) ProbComp) :=
-      (QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (ActiveCoreState S × σ₂) ProbComp) +
-        (fun q => StateT.mk fun (st, s) => do
-          let ((r, st'), s') ← (activeDispatch P roMode allowRevealDh gen₂ init₂ dec₂ q st).run s
-          pure (r, (st', s')) : QueryImpl (keyIndSpec S) (StateT (ActiveCoreState S × σ₂) ProbComp))
-    ((simulateQ impl₁ oa).run (st₁, s₁) >>= fun p => fin₁ p.1 p.2.1 p.2.2) =ᵈ
-    ((simulateQ impl₂ oa).run (st₂, s₂) >>= fun p => fin₂ p.1 p.2.1 p.2.2) := by
-  intro impl₁ impl₂
+    ((simulateQ (activeDispatchImpl P roMode allowRevealDh gen₁ init₁ dec₁) oa).run (st₁, s₁) >>=
+      fun p => fin₁ p.1 p.2.1 p.2.2) =ᵈ
+    ((simulateQ (activeDispatchImpl P roMode allowRevealDh gen₂ init₂ dec₂) oa).run (st₂, s₂) >>=
+      fun p => fin₂ p.1 p.2.1 p.2.2) := by
   induction oa using OracleComp.inductionOn generalizing st₁ st₂ s₁ s₂ with
   | pure a =>
       simp only [simulateQ_pure, StateT.run_pure, pure_bind]
@@ -1569,12 +1274,12 @@ private theorem simulateQ_coreRel_eq {S : Setup} {P : Primitives}
         id_map, StateT.run_bind, bind_assoc]
       cases q with
       | inl u =>
-          dsimp only [impl₁, impl₂]
+          dsimp only [activeDispatchImpl]
           rw [liftTarget_add_inl_run, liftTarget_add_inl_run]
           simp only [bind_assoc, pure_bind]
           exact EvalDistEq.bind_right _ fun v => ih v st₁ st₂ s₁ s₂ hRel
       | inr kq =>
-          dsimp only [impl₁, impl₂, QueryImpl.add_apply_inr, StateT.run_mk]
+          dsimp only [activeDispatchImpl, QueryImpl.add_apply_inr, StateT.run_mk]
           simp only [bind_assoc, pure_bind]
           exact activeDispatch_coreRel_eq hP hMeta hRev _ _ kq st₁ st₂ s₁ s₂ hRel
             (fun _ _ _ _ _ => hGenStep st₁ s₁ st₂ s₂ hRel)
@@ -1585,12 +1290,7 @@ private theorem simulateQ_coreRel_eq {S : Setup} {P : Primitives}
 /-- Unified single-step support preservation for `secb`, `spkCnt`, and `spkBundles` across any
 `activeDispatch` step. -/
 private theorem activeDispatch_support_fields {S : Setup} {P : Primitives} {σ : Type}
-    {roMode allowRevealDh : Bool}
-    {gen : ActiveCoreState S → StateT σ ProbComp (Bytes × Bytes × List ActiveKemSlot)}
-    {init : ActiveCoreState S → PreKeyBundleInput → Bytes → Bytes → Bytes → Option Bytes →
-      StateT σ ProbComp (Option (Bytes × DRKey × List ActivePrfEntry))}
-    {dec : ActiveCoreState S → ActiveSpk → HandshakeHdr → Bytes → Bytes → Bytes →
-      Option Bytes → StateT σ ProbComp (Option DRKey × List ActivePrfEntry)}
+    {roMode allowRevealDh : Bool} {gen : GenPlug S σ} {init : InitPlug S σ} {dec : DecPlug S σ}
     {q : KeyIndQuery S} {st : ActiveCoreState S} {s : σ}
     {p : (KeyIndResponse × ActiveCoreState S) × σ}
     (hp : p ∈ support ((activeDispatch P roMode allowRevealDh gen init dec q st).run s)) :
@@ -1609,38 +1309,30 @@ private theorem activeDispatch_support_fields {S : Setup} {P : Primitives} {σ :
   have hUnch : ∀ {st' : ActiveCoreState S},
       st'.secb = st.secb → st'.spkCnt = st.spkCnt → st'.spkBundles = st.spkBundles →
       st'.secb = st.secb ∧ st.spkCnt ≤ st'.spkCnt ∧ st'.spkCnt ≤ st.spkCnt + 1 ∧
-        ((st'.spkCnt = st.spkCnt ∧
-            (st'.spkBundles = st.spkBundles ∨
-              ∃ u j, q = .revealSpkSk u j ∧
-                st'.spkBundles = st.spkBundles.map fun (idx, b) =>
-                  if idx == (u.val, j.val) then (idx, { b with revealed := true }) else (idx, b))) ∨
-          (∃ u j bEntry, q = .genSPK u j ∧
-            (st.spkBundles.any fun x => x.1 == (u.val, j.val)) = false ∧
+        ((st'.spkCnt = st.spkCnt ∧ (st'.spkBundles = st.spkBundles ∨
+            ∃ u j, q = .revealSpkSk u j ∧ st'.spkBundles = st.spkBundles.map fun (idx, b) =>
+              if idx == (u.val, j.val) then (idx, { b with revealed := true }) else (idx, b))) ∨
+          (∃ u j bEntry, q = .genSPK u j ∧ (st.spkBundles.any fun x => x.1 == (u.val, j.val)) = false ∧
             (st.principals.find? fun x => x.1 == u.val).isSome = true ∧
-            st'.spkCnt = st.spkCnt + 1 ∧
-            st'.spkBundles = ((u.val, j.val), bEntry) :: st.spkBundles)) :=
+            st'.spkCnt = st.spkCnt + 1 ∧ st'.spkBundles = ((u.val, j.val), bEntry) :: st.spkBundles)) :=
     fun h1 h2 h3 => ⟨h1, h2 ▸ le_rfl, h2 ▸ Nat.le_succ _, Or.inl ⟨h2, Or.inl h3⟩⟩
   have hInit : ∀ isOpk sid u bu,
       p ∈ support ((activeInitiateCore P isOpk sid u bu init st).run s) →
       p.1.2.secb = st.secb ∧ p.1.2.spkCnt = st.spkCnt ∧ p.1.2.spkBundles = st.spkBundles := by
     intro isOpk sid u bu h
-    unfold activeInitiateCore at h
-    simp only [stateT_run_ite] at h
-    refine ite_support_cases h (fun _ h => by simp only [StateT.run_pure, mem_support_pure_iff] at h; rw [h]; exact ⟨rfl, rfl, rfl⟩)
-      (fun _ h => ?_)
+    unfold activeInitiateCore at h; simp only [stateT_run_ite] at h
+    refine ite_support_cases h (fun _ h => by simp only [StateT.run_pure, mem_support_pure_iff] at h; rw [h]; exact ⟨rfl, rfl, rfl⟩) fun _ h => ?_
     cases hFU : st.principals.find? fun x => x.1 == u.val with
     | none => simp only [hFU, StateT.run_pure, mem_support_pure_iff] at h; rw [h]; exact ⟨rfl, rfl, rfl⟩
     | some _ =>
         simp only [hFU, stateT_run_ite] at h
-        refine ite_support_cases h (fun _ h => by simp only [StateT.run_pure, mem_support_pure_iff] at h; rw [h]; exact ⟨rfl, rfl, rfl⟩)
-          (fun _ h => ?_)
-        refine ite_support_cases h (fun _ h => by simp only [StateT.run_pure, mem_support_pure_iff] at h; rw [h]; exact ⟨rfl, rfl, rfl⟩)
-          (fun _ h => ?_)
+        refine ite_support_cases h (fun _ h => by simp only [StateT.run_pure, mem_support_pure_iff] at h; rw [h]; exact ⟨rfl, rfl, rfl⟩) fun _ h => ?_
+        refine ite_support_cases h (fun _ h => by simp only [StateT.run_pure, mem_support_pure_iff] at h; rw [h]; exact ⟨rfl, rfl, rfl⟩) fun _ h => ?_
         simp only [StateT.run_bind, StateT.run_lift, mem_support_bind_iff] at h
         rcases h with ⟨_, _, ⟨res, s1⟩, _, h⟩
         cases res with
         | none => simp only [StateT.run_pure, mem_support_pure_iff] at h; rw [h]; exact ⟨rfl, rfl, rfl⟩
-        | some triple =>
+        | some _ =>
             simp only [StateT.run_bind, StateT.run_lift, mem_support_bind_iff] at h
             rcases h with ⟨_, _, h⟩
             cases hFP : ActiveEval.activeFindHonestPrin st.principals (P.pow8 bu.ikB) <;>
@@ -1649,95 +1341,23 @@ private theorem activeDispatch_support_fields {S : Setup} {P : Primitives} {σ :
       p ∈ support ((activeAcceptCore P isOpk sid k j ol hdr dec st).run s) →
       p.1.2.secb = st.secb ∧ p.1.2.spkCnt = st.spkCnt ∧ p.1.2.spkBundles = st.spkBundles := by
     intro isOpk sid k j ol hdr h
-    unfold activeAcceptCore at h
-    simp only [stateT_run_ite] at h
-    refine ite_support_cases h (fun _ h => by simp only [StateT.run_pure, mem_support_pure_iff] at h; rw [h]; exact ⟨rfl, rfl, rfl⟩)
-      (fun _ h => ?_)
-    refine ite_support_cases h (fun _ h => by simp only [StateT.run_pure, mem_support_pure_iff] at h; rw [h]; exact ⟨rfl, rfl, rfl⟩)
-      (fun _ h => ?_)
-    cases hFK : st.principals.find? fun x => x.1 == k.val with
-    | none => simp only [hFK, StateT.run_pure, mem_support_pure_iff] at h; rw [h]; exact ⟨rfl, rfl, rfl⟩
-    | some kPair =>
-        simp only [hFK] at h
-        cases hFB : st.spkBundles.find? fun x => x.1 == (k.val, j.val) with
-        | none => simp only [hFB, StateT.run_pure, mem_support_pure_iff] at h; rw [h]; exact ⟨rfl, rfl, rfl⟩
-        | some bPair =>
-            simp only [hFB] at h
-            have hAfterO : ∀ (oEntry : ActiveEval.ActiveOpk),
-                p ∈ support (((if !(!st.seenTriples.any fun t =>
-                      t.1 == k.val && t.2.1 == hdr.pqspkId && t.2.2.1 == hdr.spkId && hdr.ekAPk == t.2.2.2) then
-                    return (KeyIndResponse.noneResp, st)
-                  else if !P.isCanonical hdr.ekAPk then return (KeyIndResponse.noneResp, st)
-                  else
-                    let dh1 := P.x25519 bPair.2.spkSk hdr.ikAPk
-                    let dh2 := P.x25519 kPair.2.secIKA0 hdr.ekAPk
-                    let dh3 := P.x25519 bPair.2.spkSk hdr.ekAPk
-                    let dh4? := if isOpk then some (P.x25519 oEntry.opkSk hdr.ekAPk) else none
-                    let z32 := List.replicate 32 (0 : UInt8)
-                    let dhOk := (dh1 != z32) && (dh2 != z32) && (dh3 != z32) &&
-                      dh4?.elim true (fun d4 => d4 != z32)
-                    if !dhOk then return (KeyIndResponse.noneResp, st)
-                    else do
-                      let (dk?, prfCache') ← dec st bPair.2 hdr dh1 dh2 dh3 dh4?
-                      match dk? with
-                      | none => return (KeyIndResponse.noneResp, { st with prfCache := prfCache' })
-                      | some dk =>
-                          let opkP8? := if isOpk then some oEntry.opkPkP8 else none
-                          let pKeys : ActiveEval.ActivePKeys :=
-                            { ikAP8 := P.pow8 hdr.ikAPk, peerIkP8 := kPair.2.ikAPkP8, peerSpkP8 := bPair.2.spkPkP8,
-                              peerOpkP8? := opkP8?, ekAPk := hdr.ekAPk, peerPqspk := bPair.2.pqPk, kemCt := hdr.kemCt }
-                          let drKeyRand ← StateT.lift (match st.sessions.find? fun s => s.pKeys == pKeys with
-                            | none => sampleDRKey96
-                            | some s => pure s.drKeyRand)
-                          let senderHon := (ActiveEval.activeFindHonestPrin st.principals (P.pow8 hdr.ikAPk)).isSome
-                          let respEntry : ActiveEval.ActiveRespSess S :=
-                            { sid, senderHon, tested := false, revealed := false, pKeys, drKeyReal := dk, drKeyRand }
-                          let opks' :=
-                            if isOpk then
-                              st.opkEntries.map fun (idx, o) =>
-                                if idx == (k.val, j.val, ol) then (idx, { o with consumed := true }) else (idx, o)
-                            else st.opkEntries
-                          let uOpk' := if isOpk then (k.val, j.val, ol) :: st.usedRecvOPK else st.usedRecvOPK
-                          let uNoOpk' := if isOpk then st.usedRecvNoOPK else (k.val, j.val, ol) :: st.usedRecvNoOPK
-                          let triple' := (k.val, hdr.pqspkId, hdr.spkId, hdr.ekAPk)
-                          let st' := { st with
-                            opkEntries := opks', respSessions := respEntry :: st.respSessions,
-                            usedRecvOPK := uOpk', usedRecvNoOPK := uNoOpk', seenTriples := triple' :: st.seenTriples,
-                            recvCnt := st.recvCnt + 1, prfCache := prfCache' }
-                          return (if senderHon then KeyIndResponse.acceptFreshResp else KeyIndResponse.drKeyResp dk, st')) :
-                    StateT σ ProbComp (KeyIndResponse × ActiveCoreState S)).run s) →
-                p.1.2.secb = st.secb ∧ p.1.2.spkCnt = st.spkCnt ∧ p.1.2.spkBundles = st.spkBundles := by
-              intro oEntry h
-              simp only [stateT_run_ite] at h
-              refine ite_support_cases h (fun _ h => by simp only [StateT.run_pure, mem_support_pure_iff] at h; rw [h]; exact ⟨rfl, rfl, rfl⟩)
-                (fun _ h => ?_)
-              refine ite_support_cases h (fun _ h => by simp only [StateT.run_pure, mem_support_pure_iff] at h; rw [h]; exact ⟨rfl, rfl, rfl⟩)
-                (fun _ h => ?_)
-              refine ite_support_cases h (fun _ h => by simp only [StateT.run_pure, mem_support_pure_iff] at h; rw [h]; exact ⟨rfl, rfl, rfl⟩)
-                (fun _ h => ?_)
-              simp only [StateT.run_bind, mem_support_bind_iff] at h
-              rcases h with ⟨⟨⟨dk?, c'⟩, s1⟩, _, h⟩
-              cases dk? with
-              | none => simp only [StateT.run_pure, mem_support_pure_iff] at h; rw [h]; exact ⟨rfl, rfl, rfl⟩
-              | some dk =>
-                  simp only [StateT.run_bind, StateT.run_lift, StateT.run_pure,
-                    mem_support_bind_iff, mem_support_pure_iff] at h
-                  rcases h with ⟨_, _, h⟩; rw [h]; exact ⟨rfl, rfl, rfl⟩
-            cases isOpk with
-            | false => exact hAfterO ⟨[], [], [], false⟩ h
-            | true =>
-                cases hFO : st.opkEntries.find? fun x => x.1 == (k.val, j.val, ol) with
-                | none => simp only [hFO] at h; rw [h]; exact ⟨rfl, rfl, rfl⟩
-                | some oPair =>
-                    simp only [hFO] at h
-                    cases hC : oPair.2.consumed with
-                    | true => simp only [hC, ↓reduceIte, StateT.run_pure, mem_support_pure_iff] at h; rw [h]; exact ⟨rfl, rfl, rfl⟩
-                    | false => simp only [hC, Bool.false_eq_true, ↓reduceIte] at h; exact hAfterO oPair.2 h
+    cases isOpk <;> (
+      simp only [activeAcceptCore, Bool.false_eq_true, ↓reduceIte, stateT_run_ite] at h
+      repeat (
+        split at h
+        all_goals try (simp only [StateT.run_pure, mem_support_pure_iff] at h; rw [h]; exact ⟨rfl, rfl, rfl⟩))
+      all_goals try (
+        simp only [StateT.run_bind, mem_support_bind_iff] at h
+        rcases h with ⟨⟨⟨dk?, _⟩, _⟩, _, h⟩
+        cases dk? with
+        | none => simp only [StateT.run_pure, mem_support_pure_iff] at h; rw [h]; exact ⟨rfl, rfl, rfl⟩
+        | some _ =>
+            simp only [StateT.run_bind, StateT.run_lift, StateT.run_pure, mem_support_bind_iff, mem_support_pure_iff] at h
+            rcases h with ⟨_, _, h⟩; rw [h]; exact ⟨rfl, rfl, rfl⟩))
   cases q with
-  | initPrin u =>
+  | initPrin u | genOPK u j o =>
       simp only [activeDispatch, stateT_run_ite] at hp
-      refine ite_support_cases hp (fun _ hp => by simp only [StateT.run_pure, mem_support_pure_iff] at hp; rw [hp]; exact hUnch rfl rfl rfl)
-        (fun _ hp => ?_)
+      refine ite_support_cases hp (fun _ hp => by simp only [StateT.run_pure, mem_support_pure_iff] at hp; rw [hp]; exact hUnch rfl rfl rfl) fun _ hp => ?_
       simp only [StateT.run_bind, StateT.run_lift, StateT.run_pure, mem_support_bind_iff, mem_support_pure_iff] at hp
       rcases hp with ⟨_, _, hp⟩; rw [hp]; exact hUnch rfl rfl rfl
   | corruptIK u =>
@@ -1747,93 +1367,46 @@ private theorem activeDispatch_support_fields {S : Setup} {P : Primitives} {σ :
   | genSPK u j =>
       simp only [activeDispatch, stateT_run_ite] at hp
       cases hDup : st.spkBundles.any fun x => x.1 == (u.val, j.val) with
-      | true =>
-          simp only [hDup, ↓reduceIte, StateT.run_pure, mem_support_pure_iff] at hp
-          rw [hp]; exact hUnch rfl rfl rfl
+      | true => simp only [hDup, ↓reduceIte, StateT.run_pure, mem_support_pure_iff] at hp; rw [hp]; exact hUnch rfl rfl rfl
       | false =>
           simp only [hDup, Bool.false_eq_true, ↓reduceIte] at hp
           cases hFU : st.principals.find? fun x => x.1 == u.val with
-          | none =>
-              simp only [hFU, StateT.run_pure, mem_support_pure_iff] at hp
-              rw [hp]; exact hUnch rfl rfl rfl
+          | none => simp only [hFU, StateT.run_pure, mem_support_pure_iff] at hp; rw [hp]; exact hUnch rfl rfl rfl
           | some uPair =>
               simp only [hFU, StateT.run_bind, StateT.run_lift, StateT.run_pure,
                 mem_support_bind_iff, mem_support_pure_iff] at hp
-              rcases hp with ⟨_, _, _, _, ⟨⟨pqPk, pqSk, slots⟩, _⟩, _, _, _, hp⟩
-              rw [hp]
-              exact ⟨rfl, Nat.le_succ _, le_rfl, Or.inr ⟨u, j, _, rfl, hDup, by simp [hFU], rfl, rfl⟩⟩
-  | genOPK u j o =>
-      simp only [activeDispatch, stateT_run_ite] at hp
-      refine ite_support_cases hp (fun _ hp => by simp only [StateT.run_pure, mem_support_pure_iff] at hp; rw [hp]; exact hUnch rfl rfl rfl)
-        (fun _ hp => ?_)
-      simp only [StateT.run_bind, StateT.run_lift, StateT.run_pure, mem_support_bind_iff, mem_support_pure_iff] at hp
-      rcases hp with ⟨_, _, hp⟩; rw [hp]; exact hUnch rfl rfl rfl
+              rcases hp with ⟨_, _, _, _, ⟨⟨_, _, _⟩, _⟩, _, _, _, hp⟩
+              rw [hp]; exact ⟨rfl, Nat.le_succ _, le_rfl, Or.inr ⟨u, j, _, rfl, hDup, by simp [hFU], rfl, rfl⟩⟩
   | initiateOPK u i bu => obtain ⟨h1, h2, h3⟩ := hInit true (.sendOPK u i) u bu hp; exact hUnch h1 h2 h3
   | initiateNoOPK u i bu => obtain ⟨h1, h2, h3⟩ := hInit false (.sendNoOPK u i) u bu hp; exact hUnch h1 h2 h3
   | acceptOPK k j o hdr => obtain ⟨h1, h2, h3⟩ := hAcc true (.recvOPK k j o) k j o.val hdr hp; exact hUnch h1 h2 h3
   | acceptNoOPK k j l hdr => obtain ⟨h1, h2, h3⟩ := hAcc false (.recvNoOPK k j l) k j l.val hdr hp; exact hUnch h1 h2 h3
-  | testSession sid =>
+  | testSession sid | revealSessionKey sid =>
       simp only [activeDispatch] at hp
-      cases hFS : st.sessions.find? fun s => s.sid == sid with
-      | some e =>
-          simp only [hFS, stateT_run_ite] at hp
-          refine ite_support_cases hp
-            (fun _ hp => by simp only [StateT.run_pure, mem_support_pure_iff] at hp; rw [hp]; exact hUnch rfl rfl rfl)
-            (fun _ hp => by simp only [StateT.run_pure, mem_support_pure_iff] at hp; rw [hp]; exact hUnch rfl rfl rfl)
-      | none =>
-          simp only [hFS] at hp
-          cases hFR : st.respSessions.find? fun r => r.sid == sid with
-          | none => simp only [hFR, StateT.run_pure, mem_support_pure_iff] at hp; rw [hp]; exact hUnch rfl rfl rfl
-          | some r =>
-              simp only [hFR, stateT_run_ite] at hp
-              refine ite_support_cases hp
-                (fun _ hp => by simp only [StateT.run_pure, mem_support_pure_iff] at hp; rw [hp]; exact hUnch rfl rfl rfl)
-                (fun _ hp => by simp only [StateT.run_pure, mem_support_pure_iff] at hp; rw [hp]; exact hUnch rfl rfl rfl)
-  | roQuery sec =>
+      all_goals (split at hp; swap; split at hp)
+      all_goals try (simp only [stateT_run_ite] at hp; split at hp)
+      all_goals (simp only [StateT.run_pure, mem_support_pure_iff] at hp; rw [hp]; exact hUnch rfl rfl rfl)
+  | roQuery _ =>
       simp only [activeDispatch, stateT_run_ite] at hp
       cases roMode <;> (simp only [Bool.false_eq_true, ↓reduceIte, StateT.run_pure, mem_support_pure_iff] at hp; rw [hp]; exact hUnch rfl rfl rfl)
   | revealDhSecrets =>
       simp only [activeDispatch, stateT_run_ite] at hp
       cases allowRevealDh <;> (simp only [Bool.false_eq_true, ↓reduceIte, StateT.run_pure, mem_support_pure_iff] at hp; rw [hp]; exact hUnch rfl rfl rfl)
-  | revealSessionKey sid =>
-      simp only [activeDispatch] at hp
-      cases hFS : st.sessions.find? fun s => s.sid == sid with
-      | some e =>
-          simp only [hFS, stateT_run_ite] at hp
-          refine ite_support_cases hp
-            (fun _ hp => by simp only [StateT.run_pure, mem_support_pure_iff] at hp; rw [hp]; exact hUnch rfl rfl rfl)
-            (fun _ hp => by simp only [StateT.run_pure, mem_support_pure_iff] at hp; rw [hp]; exact hUnch rfl rfl rfl)
-      | none =>
-          simp only [hFS] at hp
-          cases hFR : st.respSessions.find? fun r => r.sid == sid with
-          | none => simp only [hFR, StateT.run_pure, mem_support_pure_iff] at hp; rw [hp]; exact hUnch rfl rfl rfl
-          | some r =>
-              simp only [hFR, stateT_run_ite] at hp
-              refine ite_support_cases hp
-                (fun _ hp => by simp only [StateT.run_pure, mem_support_pure_iff] at hp; rw [hp]; exact hUnch rfl rfl rfl)
-                (fun _ hp => by simp only [StateT.run_pure, mem_support_pure_iff] at hp; rw [hp]; exact hUnch rfl rfl rfl)
-  | registerKey sk =>
+  | registerKey _ =>
       simp only [activeDispatch, stateT_run_ite] at hp
-      refine ite_support_cases hp
-        (fun _ hp => by simp only [StateT.run_pure, mem_support_pure_iff] at hp; rw [hp]; exact hUnch rfl rfl rfl)
-        (fun _ hp => by simp only [StateT.run_pure, mem_support_pure_iff] at hp; rw [hp]; exact hUnch rfl rfl rfl)
+      split at hp <;> (simp only [StateT.run_pure, mem_support_pure_iff] at hp; rw [hp]; exact hUnch rfl rfl rfl)
   | revealSpkSk u j =>
       simp only [activeDispatch] at hp
       cases hFB : st.spkBundles.find? fun x => x.1 == (u.val, j.val) with
       | none => simp only [hFB, StateT.run_pure, mem_support_pure_iff] at hp; rw [hp]; exact hUnch rfl rfl rfl
-      | some hit =>
+      | some _ =>
           simp only [hFB, StateT.run_pure, mem_support_pure_iff] at hp; rw [hp]
           exact ⟨rfl, le_rfl, Nat.le_succ _, Or.inl ⟨rfl, Or.inr ⟨u, j, rfl, rfl⟩⟩⟩
 
 /-- Monotonicity of `st.spkCnt` across any `activeDispatch` step: `st.spkCnt ≤ st'.spkCnt ≤ st.spkCnt + 1`,
 and equality holds whenever `q` is not an active `.genSPK`. -/
 private theorem activeDispatch_spkCnt_bounds {S : Setup} {P : Primitives} {σ : Type}
-    {roMode allowRevealDh : Bool}
-    {gen : ActiveCoreState S → StateT σ ProbComp (Bytes × Bytes × List ActiveKemSlot)}
-    {init : ActiveCoreState S → PreKeyBundleInput → Bytes → Bytes → Bytes → Option Bytes →
-      StateT σ ProbComp (Option (Bytes × DRKey × List ActivePrfEntry))}
-    {dec : ActiveCoreState S → ActiveSpk → HandshakeHdr → Bytes → Bytes → Bytes →
-      Option Bytes → StateT σ ProbComp (Option DRKey × List ActivePrfEntry)}
+    {roMode allowRevealDh : Bool} {gen : GenPlug S σ} {init : InitPlug S σ} {dec : DecPlug S σ}
     {q : KeyIndQuery S} {st : ActiveCoreState S} {s : σ}
     {p : (KeyIndResponse × ActiveCoreState S) × σ}
     (hp : p ∈ support ((activeDispatch P roMode allowRevealDh gen init dec q st).run s)) :
@@ -1855,22 +1428,11 @@ on `simulateQ`. -/
 private theorem simulateQ_genAt_eq_of_gt {S : Setup} {P : Primitives} {σ α : Type}
     (roMode allowRevealDh : Bool) (bStar : Nat)
     (genOther g1 g2 : ProbComp (Bytes × Bytes × List ActiveKemSlot))
-    (initPlug : ActiveCoreState S → PreKeyBundleInput → Bytes → Bytes → Bytes → Option Bytes →
-      StateT σ ProbComp (Option (Bytes × DRKey × List ActivePrfEntry)))
-    (decPlug : ActiveCoreState S → ActiveSpk → HandshakeHdr → Bytes → Bytes → Bytes →
-      Option Bytes → StateT σ ProbComp (Option DRKey × List ActivePrfEntry))
+    (initPlug : InitPlug S σ) (decPlug : DecPlug S σ)
     (oa : OracleComp (unifSpec + keyIndSpec S) α)
     (st : ActiveCoreState S) (s : σ) (hGt : bStar < st.spkCnt) :
-    let mkImpl (gAt : ProbComp (Bytes × Bytes × List ActiveKemSlot)) :
-        QueryImpl (unifSpec + keyIndSpec S) (StateT (ActiveCoreState S × σ) ProbComp) :=
-      (QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (ActiveCoreState S × σ) ProbComp) +
-        (fun q => StateT.mk fun (st', s') => do
-          let ((r, st''), s'') ← (activeDispatch P roMode allowRevealDh
-            (fun stx => StateT.lift (if stx.spkCnt == bStar then gAt else genOther))
-            initPlug decPlug q st').run s'
-          pure (r, (st'', s'')) : QueryImpl (keyIndSpec S) (StateT (ActiveCoreState S × σ) ProbComp))
-    (simulateQ (mkImpl g1) oa).run (st, s) =ᵈ (simulateQ (mkImpl g2) oa).run (st, s) := by
-  intro mkImpl
+    (simulateQ (activeDispatchAtGen P roMode allowRevealDh bStar genOther g1 initPlug decPlug) oa).run (st, s) =ᵈ
+      (simulateQ (activeDispatchAtGen P roMode allowRevealDh bStar genOther g2 initPlug decPlug) oa).run (st, s) := by
   induction oa using OracleComp.inductionOn generalizing st s with
   | pure a => simp only [simulateQ_pure, StateT.run_pure]; exact EvalDistEq.refl _
   | query_bind q k ih =>
@@ -1878,7 +1440,7 @@ private theorem simulateQ_genAt_eq_of_gt {S : Setup} {P : Primitives} {σ α : T
         id_map, StateT.run_bind]
       cases q with
       | inl u =>
-          dsimp only [mkImpl]
+          dsimp only [activeDispatchAtGen, activeDispatchImpl]
           simp_rw [liftTarget_add_inl_run]
           simp only [bind_assoc, pure_bind]
           exact EvalDistEq.bind_right _ fun v => ih v st s hGt
@@ -1892,7 +1454,7 @@ private theorem simulateQ_genAt_eq_of_gt {S : Setup} {P : Primitives} {σ α : T
                 (fun stx => StateT.lift (if stx.spkCnt == bStar then g2 else genOther))
                 initPlug decPlug kq st).run s := by
             cases kq <;> simp [activeDispatch, hNe]
-          dsimp only [mkImpl, QueryImpl.add_apply_inr, StateT.run_mk]
+          dsimp only [activeDispatchAtGen, activeDispatchImpl, QueryImpl.add_apply_inr, StateT.run_mk]
           simp only [bind_assoc, pure_bind]
           rw [hStepEq]
           refine evalDistEq_bind_right_of_mem_support _ fun p hp => ?_
@@ -1904,32 +1466,22 @@ private theorem simulateQ_genAt_eq_of_gt {S : Setup} {P : Primitives} {σ α : T
 sampling `genInline =ᵈ (preDist >>= genAt)` inline at `st.spkCnt = bStar`. -/
 private theorem evalDist_pull_at_bStar {S : Setup} {D σ α β : Type}
     (P : Primitives) (roMode allowRevealDh : Bool) (bStar : Nat)
-    (preDist : ProbComp D)
-    (genOther genInline : ProbComp (Bytes × Bytes × List ActiveKemSlot))
+    (preDist : ProbComp D) (genOther genInline : ProbComp (Bytes × Bytes × List ActiveKemSlot))
     (genAt : D → ProbComp (Bytes × Bytes × List ActiveKemSlot))
     (hGenEq : (preDist >>= genAt) =ᵈ genInline)
-    (initPlug : ActiveCoreState S → PreKeyBundleInput → Bytes → Bytes → Bytes → Option Bytes →
-      StateT σ ProbComp (Option (Bytes × DRKey × List ActivePrfEntry)))
-    (decPlug : ActiveCoreState S → ActiveSpk → HandshakeHdr → Bytes → Bytes → Bytes →
-      Option Bytes → StateT σ ProbComp (Option DRKey × List ActivePrfEntry))
+    (initPlug : InitPlug S σ) (decPlug : DecPlug S σ)
     (oa : OracleComp (unifSpec + keyIndSpec S) α)
     (st₀ : ActiveCoreState S) (s₀ : σ)
     (hLe : st₀.spkCnt ≤ bStar)
     (fin : α × ActiveCoreState S × σ → ProbComp β) :
-    let mkImpl (gAt : ProbComp (Bytes × Bytes × List ActiveKemSlot)) :
-        QueryImpl (unifSpec + keyIndSpec S) (StateT (ActiveCoreState S × σ) ProbComp) :=
-      (QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (ActiveCoreState S × σ) ProbComp) +
-        (fun q => StateT.mk fun (st, s) => do
-          let ((r, st'), s') ← (activeDispatch P roMode allowRevealDh
-            (fun stx => StateT.lift (if stx.spkCnt == bStar then gAt else genOther))
-            initPlug decPlug q st).run s
-          pure (r, (st', s')) : QueryImpl (keyIndSpec S) (StateT (ActiveCoreState S × σ) ProbComp))
     (do let d ← preDist
-        let res ← (simulateQ (mkImpl (genAt d)) oa).run (st₀, s₀)
+        let res ← (simulateQ (activeDispatchAtGen P roMode allowRevealDh bStar genOther (genAt d) initPlug decPlug) oa).run (st₀, s₀)
         fin res) =ᵈ
-    (do let res ← (simulateQ (mkImpl genInline) oa).run (st₀, s₀)
+    (do let res ← (simulateQ (activeDispatchAtGen P roMode allowRevealDh bStar genOther genInline initPlug decPlug) oa).run (st₀, s₀)
         fin res) := by
-  intro mkImpl
+  let mkImpl := fun gAt => activeDispatchAtGen P roMode allowRevealDh bStar genOther gAt initPlug decPlug
+  change (preDist >>= fun d => (simulateQ (mkImpl (genAt d)) oa).run (st₀, s₀) >>= fin) =ᵈ
+    ((simulateQ (mkImpl genInline) oa).run (st₀, s₀) >>= fin)
   induction oa using OracleComp.inductionOn generalizing st₀ s₀ with
   | pure a =>
       simp only [simulateQ_pure, StateT.run_pure, pure_bind]
@@ -1939,7 +1491,7 @@ private theorem evalDist_pull_at_bStar {S : Setup} {D σ α β : Type}
         id_map, StateT.run_bind, bind_assoc]
       cases q with
       | inl u =>
-          dsimp only [mkImpl]
+          dsimp only [mkImpl, activeDispatchAtGen, activeDispatchImpl]
           simp_rw [liftTarget_add_inl_run]
           simp only [bind_assoc, pure_bind]
           have hSwap := evalDistEq_bind_bind_swap preDist
@@ -1947,7 +1499,7 @@ private theorem evalDist_pull_at_bStar {S : Setup} {D σ α β : Type}
             (fun d v => (simulateQ (mkImpl (genAt d)) (k v)).run (st₀, s₀) >>= fin)
           refine hSwap.trans (EvalDistEq.bind_right _ fun v => ih v st₀ s₀ hLe)
       | inr kq =>
-          dsimp only [mkImpl, QueryImpl.add_apply_inr, StateT.run_mk]
+          dsimp only [mkImpl, activeDispatchAtGen, activeDispatchImpl, QueryImpl.add_apply_inr, StateT.run_mk]
           simp only [bind_assoc, pure_bind]
           have hNoHit :
               ((st₀.spkCnt < bStar) ∨
@@ -2005,128 +1557,351 @@ private theorem evalDist_pull_at_bStar {S : Setup} {D σ α β : Type}
                         exact hNoHit (Or.inr fun u' j' h => by cases h; exact Or.inr hFU)
                     | some uPair =>
                         rcases uPair with ⟨uIdx, uEntry⟩
+                        let mkOut (spkSk rSpk rPq pqPk pqSk : Bytes) (slots : List ActiveKemSlot) :
+                            KeyIndResponse × ActiveCoreState S :=
+                          (KeyIndResponse.bundleResp ⟨uEntry.ikAPk, UInt32.ofNat j.val, P.x25519Base spkSk,
+                              P.sigSign uEntry.secIKA0 (SignalPqxdh.encodeEC (P.x25519Base spkSk)) rSpk, none,
+                              UInt32.ofNat j.val, pqPk, P.sigSign uEntry.secIKA0 (SignalPqxdh.encodeKEM pqPk) rPq⟩,
+                            { st₀ with
+                              spkBundles := ((u.val, j.val), ⟨bStar, spkSk, P.x25519Base spkSk,
+                                P.pow8 (P.x25519Base spkSk), pqSk, pqPk, false, slots⟩) :: st₀.spkBundles,
+                              spkCnt := bStar + 1 })
                         have hStepG : ∀ g : ProbComp (Bytes × Bytes × List ActiveKemSlot),
                             (activeDispatch P roMode allowRevealDh
                               (fun stx => StateT.lift (if stx.spkCnt == bStar then g else genOther))
                               initPlug decPlug (.genSPK u j) st₀).run s₀ =
-                            (sampleBytes32 >>= fun spkSk =>
-                             sampleRandom64 >>= fun rSpk =>
-                             g >>= fun (pqPk, pqSk, slots) =>
-                             sampleRandom64 >>= fun rPq =>
-                               let spkPk := P.x25519Base spkSk
-                               let spkP8 := P.pow8 spkPk
-                               let spkSig := P.sigSign uEntry.secIKA0 (SignalPqxdh.encodeEC spkPk) rSpk
-                               let pqSig := P.sigSign uEntry.secIKA0 (SignalPqxdh.encodeKEM pqPk) rPq
-                               let bEntry : ActiveSpk :=
-                                 { bIdx := bStar, spkSk := spkSk, spkPk := spkPk, spkPkP8 := spkP8,
-                                   pqSk := pqSk, pqPk := pqPk, revealed := false, revSlots := slots }
-                               let buOut : PreKeyBundleInput :=
-                                 { ikB := uEntry.ikAPk, spkId := UInt32.ofNat j.val, spkB := spkPk,
-                                   spkSig := spkSig, opkB? := none, pqspkId := UInt32.ofNat j.val,
-                                   pqspkB := pqPk, pqspkSig := pqSig }
-                               let stNext : ActiveCoreState S :=
-                                 { st₀ with
-                                   spkBundles := ((u.val, j.val), bEntry) :: st₀.spkBundles,
-                                   spkCnt := bStar + 1 }
-                               pure ((.bundleResp buOut, stNext), s₀)) := fun g => by
+                            (sampleBytes32 >>= fun spkSk => sampleRandom64 >>= fun rSpk =>
+                             g >>= fun (pqPk, pqSk, slots) => sampleRandom64 >>= fun rPq =>
+                               pure (mkOut spkSk rSpk rPq pqPk pqSk slots, s₀)) := fun g => by
                           simp only [activeDispatch, hDup, Bool.false_eq_true, ↓reduceIte, hFU,
                             hEqB, beq_self_eq_true, StateT.run_bind, StateT.run_lift, StateT.run_pure,
-                            bind_assoc, pure_bind]
-                        simp_rw [hStepG]
-                        simp only [bind_assoc, pure_bind]
-                        have hGt : bStar < bStar + 1 := Nat.lt_succ_self bStar
-                        have hTailEq : ∀ (d : D) (spkSk rSpk rPq pqPk pqSk : Bytes)
-                            (slots : List ActiveKemSlot),
-                            let spkPk := P.x25519Base spkSk;
-                            let spkP8 := P.pow8 spkPk;
-                            let spkSig := P.sigSign uEntry.secIKA0 (SignalPqxdh.encodeEC spkPk) rSpk;
-                            let pqSig := P.sigSign uEntry.secIKA0 (SignalPqxdh.encodeKEM pqPk) rPq;
-                            let bEntry : ActiveSpk :=
-                              { bIdx := bStar, spkSk := spkSk, spkPk := spkPk, spkPkP8 := spkP8,
-                                pqSk := pqSk, pqPk := pqPk, revealed := false, revSlots := slots };
-                            let buOut : PreKeyBundleInput :=
-                              { ikB := uEntry.ikAPk, spkId := UInt32.ofNat j.val, spkB := spkPk,
-                                spkSig := spkSig, opkB? := none, pqspkId := UInt32.ofNat j.val,
-                                pqspkB := pqPk, pqspkSig := pqSig };
-                            let stNext : ActiveCoreState S :=
-                              { st₀ with
-                                spkBundles := ((u.val, j.val), bEntry) :: st₀.spkBundles,
-                                spkCnt := bStar + 1 };
-                            ((simulateQ (mkImpl (genAt d)) (k (.bundleResp buOut))).run (stNext, s₀) >>= fin) =ᵈ
-                            ((simulateQ (mkImpl genInline) (k (.bundleResp buOut))).run (stNext, s₀) >>= fin) :=
-                          fun d spkSk rSpk rPq pqPk pqSk slots =>
-                            (simulateQ_genAt_eq_of_gt roMode allowRevealDh bStar genOther (genAt d) genInline
-                              initPlug decPlug (k _) _ s₀ hGt).bind_left fin
+                            bind_assoc, pure_bind, mkOut]
+                        simp_rw [hStepG]; simp only [bind_assoc, pure_bind]
                         have hMid :
-                            (preDist >>= fun d =>
-                              sampleBytes32 >>= fun spkSk =>
-                              sampleRandom64 >>= fun rSpk =>
-                              genAt d >>= fun (pqPk, pqSk, slots) =>
-                              sampleRandom64 >>= fun rPq =>
-                                let spkPk := P.x25519Base spkSk
-                                let spkP8 := P.pow8 spkPk
-                                let spkSig := P.sigSign uEntry.secIKA0 (SignalPqxdh.encodeEC spkPk) rSpk
-                                let pqSig := P.sigSign uEntry.secIKA0 (SignalPqxdh.encodeKEM pqPk) rPq
-                                let bEntry : ActiveSpk :=
-                                  { bIdx := bStar, spkSk := spkSk, spkPk := spkPk, spkPkP8 := spkP8,
-                                    pqSk := pqSk, pqPk := pqPk, revealed := false, revSlots := slots }
-                                let buOut : PreKeyBundleInput :=
-                                  { ikB := uEntry.ikAPk, spkId := UInt32.ofNat j.val, spkB := spkPk,
-                                    spkSig := spkSig, opkB? := none, pqspkId := UInt32.ofNat j.val,
-                                    pqspkB := pqPk, pqspkSig := pqSig }
-                                let stNext : ActiveCoreState S :=
-                                  { st₀ with
-                                    spkBundles := ((u.val, j.val), bEntry) :: st₀.spkBundles,
-                                    spkCnt := bStar + 1 }
-                                (simulateQ (mkImpl (genAt d)) (k (.bundleResp buOut))).run (stNext, s₀) >>= fin) =ᵈ
-                            (preDist >>= fun d =>
-                              sampleBytes32 >>= fun spkSk =>
-                              sampleRandom64 >>= fun rSpk =>
-                              genAt d >>= fun (pqPk, pqSk, slots) =>
-                              sampleRandom64 >>= fun rPq =>
-                                let spkPk := P.x25519Base spkSk
-                                let spkP8 := P.pow8 spkPk
-                                let spkSig := P.sigSign uEntry.secIKA0 (SignalPqxdh.encodeEC spkPk) rSpk
-                                let pqSig := P.sigSign uEntry.secIKA0 (SignalPqxdh.encodeKEM pqPk) rPq
-                                let bEntry : ActiveSpk :=
-                                  { bIdx := bStar, spkSk := spkSk, spkPk := spkPk, spkPkP8 := spkP8,
-                                    pqSk := pqSk, pqPk := pqPk, revealed := false, revSlots := slots }
-                                let buOut : PreKeyBundleInput :=
-                                  { ikB := uEntry.ikAPk, spkId := UInt32.ofNat j.val, spkB := spkPk,
-                                    spkSig := spkSig, opkB? := none, pqspkId := UInt32.ofNat j.val,
-                                    pqspkB := pqPk, pqspkSig := pqSig }
-                                let stNext : ActiveCoreState S :=
-                                  { st₀ with
-                                    spkBundles := ((u.val, j.val), bEntry) :: st₀.spkBundles,
-                                    spkCnt := bStar + 1 }
-                                (simulateQ (mkImpl genInline) (k (.bundleResp buOut))).run (stNext, s₀) >>= fin) :=
+                            (preDist >>= fun d => sampleBytes32 >>= fun spkSk => sampleRandom64 >>= fun rSpk =>
+                              genAt d >>= fun (pqPk, pqSk, slots) => sampleRandom64 >>= fun rPq =>
+                                let out := mkOut spkSk rSpk rPq pqPk pqSk slots
+                                (simulateQ (mkImpl (genAt d)) (k out.1)).run (out.2, s₀) >>= fin) =ᵈ
+                            (preDist >>= fun d => sampleBytes32 >>= fun spkSk => sampleRandom64 >>= fun rSpk =>
+                              genAt d >>= fun (pqPk, pqSk, slots) => sampleRandom64 >>= fun rPq =>
+                                let out := mkOut spkSk rSpk rPq pqPk pqSk slots
+                                (simulateQ (mkImpl genInline) (k out.1)).run (out.2, s₀) >>= fin) :=
                           EvalDistEq.bind_right preDist fun d =>
                             EvalDistEq.bind_right sampleBytes32 fun spkSk =>
                             EvalDistEq.bind_right sampleRandom64 fun rSpk =>
                             EvalDistEq.bind_right (genAt d) fun ⟨pqPk, pqSk, slots⟩ =>
                             EvalDistEq.bind_right sampleRandom64 fun rPq =>
-                              hTailEq d spkSk rSpk rPq pqPk pqSk slots
+                              (simulateQ_genAt_eq_of_gt roMode allowRevealDh bStar genOther (genAt d) genInline
+                                initPlug decPlug (k _) _ s₀ (Nat.lt_succ_self bStar)).bind_left fin
                         refine hMid.trans ?_
                         refine (evalDistEq_bind_bind_swap preDist sampleBytes32 _).trans ?_
                         refine EvalDistEq.bind_right sampleBytes32 fun spkSk => ?_
                         refine (evalDistEq_bind_bind_swap preDist sampleRandom64 _).trans ?_
                         refine EvalDistEq.bind_right sampleRandom64 fun rSpk => ?_
-                        simpa only [bind_assoc] using hGenEq.bind_left fun ⟨pqPk, pqSk, slots⟩ =>
-                          sampleRandom64 >>= fun rPq =>
-                            (simulateQ (mkImpl genInline) (k (KeyIndResponse.bundleResp
-                              { ikB := uEntry.ikAPk, spkId := UInt32.ofNat j.val,
-                                spkB := P.x25519Base spkSk,
-                                spkSig := P.sigSign uEntry.secIKA0 (SignalPqxdh.encodeEC (P.x25519Base spkSk)) rSpk,
-                                opkB? := none, pqspkId := UInt32.ofNat j.val, pqspkB := pqPk,
-                                pqspkSig := P.sigSign uEntry.secIKA0 (SignalPqxdh.encodeKEM pqPk) rPq }))).run
-                              ({ st₀ with
-                                 spkBundles := ((u.val, j.val),
-                                   { bIdx := bStar, spkSk := spkSk, spkPk := P.x25519Base spkSk,
-                                     spkPkP8 := P.pow8 (P.x25519Base spkSk), pqSk := pqSk, pqPk := pqPk,
-                                     revealed := false, revSlots := slots }) :: st₀.spkBundles,
-                                 spkCnt := bStar + 1 }, s₀) >>= fin
-            | _ =>
-                exact hNoHit (Or.inr fun _ _ h => by cases h)
+                        simpa only [mkImpl, activeDispatchAtGen, activeDispatchImpl, bind_assoc] using
+                          hGenEq.bind_left fun ⟨pqPk, pqSk, slots⟩ =>
+                            sampleRandom64 >>= fun rPq =>
+                              let out := mkOut spkSk rSpk rPq pqPk pqSk slots
+                              (simulateQ (mkImpl genInline) (k out.1)).run (out.2, s₀) >>= fin
+            | _ => exact hNoHit (Or.inr fun _ _ h => by cases h)
+
+/-! ### Shared Plugs, Dispatch Wrapper, & Pull-Out Lemmas -/
+
+private def activeGenNorm (P : Primitives) (M_send : Nat) : ProbComp (Bytes × Bytes × List ActiveKemSlot) := do
+  let (pqPk, pqSk) ← sampleKemKeyGen P
+  let slots ← genNormalSlotsLean P M_send pqPk
+  pure (pqPk, pqSk, slots)
+
+private def activeKemInitPlug {S : Setup} (P : Primitives) (M_send kCut : Nat) : InitPlug S Unit :=
+  fun st' bu dh1 dh2 dh3 dh4? => do
+    match st'.spkBundles.find? fun p => bu.pqspkB == p.2.pqPk with
+    | none =>
+        let coins ← StateT.lift sampleBytes32
+        match P.kemEncaps bu.pqspkB coins with
+        | none => return none
+        | some (ss, ct) => return some (ct, P.hkdfDerive96 (buildSecrets dh1 dh2 dh3 dh4? ss), st'.prfCache)
+    | some (_, bE) =>
+        match bE.revSlots.find? fun sl => sl.sIdx == st'.sendCnt with
+        | none => return none
+        | some slot =>
+            let ss := match activeFirstSlotBelow M_send bE.revSlots bE.bIdx kCut slot.ct with
+              | none => slot.ss0 | some hit => hit.randSs
+            return some (slot.ct, P.hkdfDerive96 (buildSecrets dh1 dh2 dh3 dh4? ss), st'.prfCache)
+
+private def activeKemDecPlug {S : Setup} (P : Primitives) (M_send kCut : Nat) : DecPlug S Unit :=
+  fun st' bEntry hdr dh1 dh2 dh3 dh4? => do
+    match activeFirstSlotBelow M_send bEntry.revSlots bEntry.bIdx kCut hdr.kemCt with
+    | some hit => return (some (P.hkdfDerive96 (buildSecrets dh1 dh2 dh3 dh4? hit.randSs)), st'.prfCache)
+    | none =>
+        match P.kemDecaps bEntry.pqSk hdr.kemCt with
+        | none => return (none, st'.prfCache)
+        | some ss => return (some (P.hkdfDerive96 (buildSecrets dh1 dh2 dh3 dh4? ss)), st'.prfCache)
+
+private def activeKemChalDecPlug {S : Setup} (P : Primitives) (M_send bStar k1 : Nat)
+    (skStar ctStar : Bytes) : DecPlug S Unit :=
+  fun st' bEntry hdr dh1 dh2 dh3 dh4? => do
+    match activeFirstSlotBelow M_send bEntry.revSlots bEntry.bIdx k1 hdr.kemCt with
+    | some hit => return (some (P.hkdfDerive96 (buildSecrets dh1 dh2 dh3 dh4? hit.randSs)), st'.prfCache)
+    | none =>
+        let ss? :=
+          if bEntry.bIdx == bStar then
+            if hdr.kemCt == ctStar || hdr.kemCt.length != kyberCtLen then none else P.kemDecaps skStar hdr.kemCt
+          else P.kemDecaps bEntry.pqSk hdr.kemCt
+        match ss? with
+        | none => return (none, st'.prfCache)
+        | some ss => return (some (P.hkdfDerive96 (buildSecrets dh1 dh2 dh3 dh4? ss)), st'.prfCache)
+
+private def activePrfEvalSlot {S : Setup} (P : Primitives) (M_send kCut : Nat) :
+    ActiveCoreState S → Nat → Nat → Bytes → Bytes → Bytes → Bytes → Option Bytes →
+    StateT Unit ProbComp (DRKey × List ActivePrfEntry) :=
+  fun st' bIdx sMin randSs dh1 dh2 dh3 dh4? => do
+    if bIdx * M_send + sMin < kCut then
+      match activeFindPrfCache st'.prfCache bIdx sMin (dh1, dh2, dh3, dh4?) with
+      | some dk => pure (dk, st'.prfCache)
+      | none =>
+          let dk ← StateT.lift sampleDRKey96
+          pure (dk, ((bIdx, sMin), ((dh1, dh2, dh3, dh4?), dk)) :: st'.prfCache)
+    else
+      pure (P.hkdfDerive96 (buildSecrets dh1 dh2 dh3 dh4? randSs), st'.prfCache)
+
+private def activePrfInitPlug {S : Setup} (P : Primitives) (M_send kCut : Nat) : InitPlug S Unit :=
+  fun st' bu dh1 dh2 dh3 dh4? => do
+    match st'.spkBundles.find? fun p => bu.pqspkB == p.2.pqPk with
+    | none =>
+        let coins ← StateT.lift sampleBytes32
+        match P.kemEncaps bu.pqspkB coins with
+        | none => return none
+        | some (ss, ct) => return some (ct, P.hkdfDerive96 (buildSecrets dh1 dh2 dh3 dh4? ss), st'.prfCache)
+    | some (_, bE) =>
+        match bE.revSlots.find? fun sl => sl.sIdx == st'.sendCnt with
+        | none => return none
+        | some slot =>
+            match activeFirstSlot bE.revSlots slot.ct with
+            | none => return none
+            | some slotMin =>
+                let (dk, cache') ← activePrfEvalSlot P M_send kCut st' bE.bIdx slotMin.sIdx slotMin.randSs dh1 dh2 dh3 dh4?
+                return some (slot.ct, dk, cache')
+
+private def activePrfDecPlug {S : Setup} (P : Primitives) (M_send kCut : Nat) : DecPlug S Unit :=
+  fun st' bEntry hdr dh1 dh2 dh3 dh4? => do
+    match activeFirstSlot bEntry.revSlots hdr.kemCt with
+    | none =>
+        match P.kemDecaps bEntry.pqSk hdr.kemCt with
+        | none => return (none, st'.prfCache)
+        | some ss => return (some (P.hkdfDerive96 (buildSecrets dh1 dh2 dh3 dh4? ss)), st'.prfCache)
+    | some slotMin =>
+        let (dk, cache') ← activePrfEvalSlot P M_send kCut st' bEntry.bIdx slotMin.sIdx slotMin.randSs dh1 dh2 dh3 dh4?
+        return (some dk, cache')
+
+private abbrev activeDispatchAt {S : Setup} (P : Primitives) (M_send : Nat)
+    (roMode allowRevealDh : Bool) (bStar : Nat) (gAt : ProbComp (Bytes × Bytes × List ActiveKemSlot))
+    (init : InitPlug S Unit) (dec : DecPlug S Unit) :=
+  activeDispatchAtGen P roMode allowRevealDh bStar (activeGenNorm P M_send) gAt init dec
+
+private def activeFin {S : Setup} {σ : Type} (hybridCheck secb : Bool)
+    (res : Bool × ActiveCoreState S × σ) : ProbComp Bool :=
+  if activeAllTestedClean hybridCheck res.2.1 then pure (res.1 == secb) else $ᵗ Bool
+
+private theorem drop_unit_activeDispatch {S : Setup} (P : Primitives) (roMode allowRevealDh : Bool)
+    (implR1 : QueryImpl (keyIndSpec S) (StateT (ActiveCoreState S) ProbComp))
+    (gen : GenPlug S Unit) (init : InitPlug S Unit) (dec : DecPlug S Unit)
+    (hStep : ∀ q st, (implR1 q).run st = (activeDispatch P roMode allowRevealDh gen init dec q st).run () >>= fun p => pure p.1)
+    (oa : OracleComp (unifSpec + keyIndSpec S) Bool)
+    (st : ActiveCoreState S) (f : Bool × ActiveCoreState S → ProbComp Bool) :
+    ((simulateQ ((QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (ActiveCoreState S) ProbComp) + implR1) oa).run st >>= f) =
+    ((simulateQ (activeDispatchImpl P roMode allowRevealDh gen init dec) oa).run (st, ()) >>=
+      fun p => f (p.1, p.2.1)) := by
+  refine drop_unit_stateT implR1 _ (fun q st => ?_) oa st f
+  rw [hStep q st]; simp only [StateT.run_mk, bind_assoc, pure_bind]
+
+private theorem activeGenNorm_support {P : Primitives} (hP : CryptoWellFormedPrimitivesδ P)
+    {M_send : Nat} {pk sk : Bytes} {slots : List ActiveKemSlot}
+    (h : (pk, sk, slots) ∈ support (activeGenNorm P M_send)) :
+    pk.length = kyberPkLen ∧ slots.map (·.sIdx) = (List.range M_send).reverse ∧
+    (slots.map (·.sIdx)).Nodup ∧
+    ∀ s < M_send, ∃ sl ∈ slots, sl.sIdx = s ∧ slots.find? (fun x => x.sIdx == s) = some sl := by
+  simp only [activeGenNorm, mem_support_bind_iff, mem_support_pure_iff, Prod.mk.injEq] at h
+  rcases h with ⟨⟨pk0, sk0⟩, hPkSk, sl0, hSl, rfl, rfl, rfl⟩
+  have hPkLen := kemKeyGen_pk_len hP hPkSk
+  have hOrd := genNormalSlotsLean_order hP hPkLen hSl
+  have hNd : (slots.map (·.sIdx)).Nodup := by rw [hOrd]; exact List.nodup_reverse.mpr List.nodup_range
+  obtain ⟨_, _, hAll, _⟩ := genNormalSlotsLean_support hP hPkLen hSl
+  refine ⟨hPkLen, hOrd, hNd, fun s hs => ?_⟩
+  obtain ⟨sl, hM, hIdx⟩ := hAll s hs
+  exact ⟨sl, hM, hIdx, by rw [← hIdx]; exact find?_sIdx_eq_some_of_mem hNd hM⟩
+
+private theorem initPlug_match_spk {S : Setup} {P : Primitives} {σ₁ σ₂ β : Type}
+    {RelSpk : ActiveSpk → ActiveSpk → Prop}
+    {RelCache : List ActivePrfEntry → σ₁ → List ActivePrfEntry → σ₂ → Prop}
+    (hMeta : SpkMetaAgree RelSpk) {st₁ st₂ : ActiveCoreState S} {s₁ : σ₁} {s₂ : σ₂}
+    (hR : CoreRel RelSpk RelCache st₁ s₁ st₂ s₂) {bu : PreKeyBundleInput}
+    {dh1 dh2 dh3 : Bytes} {dh4? : Option Bytes}
+    {k₁ : Option (Bytes × DRKey × List ActivePrfEntry) → σ₁ → ProbComp β}
+    {k₂ : Option (Bytes × DRKey × List ActivePrfEntry) → σ₂ → ProbComp β}
+    {f₁ : ActiveSpk → StateT σ₁ ProbComp (Option (Bytes × DRKey × List ActivePrfEntry))}
+    {f₂ : ActiveSpk → StateT σ₂ ProbComp (Option (Bytes × DRKey × List ActivePrfEntry))}
+    (hk : ∀ res₁ res₂ s₁' s₂',
+      ((res₁ = none ∧ res₂ = none ∧ RelCache st₁.prfCache s₁' st₂.prfCache s₂') ∨
+       (∃ ct dk c₁' c₂', res₁ = some (ct, dk, c₁') ∧ res₂ = some (ct, dk, c₂') ∧ RelCache c₁' s₁' c₂' s₂')) →
+      k₁ res₁ s₁' =ᵈ k₂ res₂ s₂')
+    (hSome : ∀ b₁ b₂, RelSpk b₁ b₂ →
+      ((f₁ b₁).run s₁ >>= fun p => k₁ p.1 p.2) =ᵈ ((f₂ b₂).run s₂ >>= fun p => k₂ p.1 p.2)) :
+    ((match st₁.spkBundles.find? fun p => bu.pqspkB == p.2.pqPk with
+      | none => do
+          let coins ← StateT.lift sampleBytes32
+          match P.kemEncaps bu.pqspkB coins with
+          | none => return none
+          | some (ss, ct) => return some (ct, P.hkdfDerive96 (buildSecrets dh1 dh2 dh3 dh4? ss), st₁.prfCache)
+      | some (_, b₁) => f₁ b₁ : StateT σ₁ ProbComp _).run s₁ >>= fun p => k₁ p.1 p.2) =ᵈ
+    ((match st₂.spkBundles.find? fun p => bu.pqspkB == p.2.pqPk with
+      | none => do
+          let coins ← StateT.lift sampleBytes32
+          match P.kemEncaps bu.pqspkB coins with
+          | none => return none
+          | some (ss, ct) => return some (ct, P.hkdfDerive96 (buildSecrets dh1 dh2 dh3 dh4? ss), st₂.prfCache)
+      | some (_, b₂) => f₂ b₂ : StateT σ₂ ProbComp _).run s₂ >>= fun p => k₂ p.1 p.2) := by
+  obtain ⟨_, hFind, _⟩ := spkRel_meta_agree hMeta hR.spkBundles
+  have hF := hFind (fun _ b => bu.pqspkB == b.pqPk) fun _ a b hab => by rw [(hMeta a b hab).2.2.2.2.1]
+  generalize st₁.spkBundles.find? (fun p => bu.pqspkB == p.2.pqPk) = o1 at hF ⊢
+  generalize st₂.spkBundles.find? (fun p => bu.pqspkB == p.2.pqPk) = o2 at hF ⊢
+  cases hF with
+  | some hBR => exact hSome _ _ hBR.2
+  | none =>
+      simp only [StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind]
+      refine EvalDistEq.bind_right sampleBytes32 fun coins => ?_
+      cases P.kemEncaps bu.pqspkB coins with
+      | none => simp only [StateT.run_pure, pure_bind]; exact hk none none s₁ s₂ (Or.inl ⟨rfl, rfl, hR.cache⟩)
+      | some pair => simp only [StateT.run_pure, pure_bind]; exact hk _ _ s₁ s₂ (Or.inr ⟨pair.2, _, st₁.prfCache, st₂.prfCache, rfl, rfl, hR.cache⟩)
+
+private theorem simulateQ_coreRel_fin {S : Setup} {P : Primitives}
+    (hP : CryptoWellFormedPrimitivesδ P) {roMode allowRevealDh hybridCheck secb : Bool} {σ₁ σ₂ : Type}
+    {RelSpk : ActiveSpk → ActiveSpk → Prop}
+    {RelCache : List ActivePrfEntry → σ₁ → List ActivePrfEntry → σ₂ → Prop}
+    (hMeta : SpkMetaAgree RelSpk)
+    (hRev : ∀ a b, RelSpk a b → RelSpk { a with revealed := true } { b with revealed := true })
+    {gen₁ : GenPlug S σ₁} {gen₂ : GenPlug S σ₂}
+    {init₁ : InitPlug S σ₁} {init₂ : InitPlug S σ₂}
+    {dec₁ : DecPlug S σ₁} {dec₂ : DecPlug S σ₂}
+    (s₁ : σ₁) (s₂ : σ₂) (hCa0 : RelCache [] s₁ [] s₂)
+    (hGenStep : ∀ st₁ s₁ st₂ s₂, CoreRel RelSpk RelCache st₁ s₁ st₂ s₂ →
+      GenStepRel (α := Bool) RelSpk RelCache gen₁ gen₂ st₁ st₂ s₁ s₂)
+    (hInitStep : ∀ st₁ s₁ st₂ s₂, CoreRel RelSpk RelCache st₁ s₁ st₂ s₂ →
+      InitStepRel (α := Bool) RelCache init₁ init₂ st₁ st₂ s₁ s₂)
+    (hDecStep : ∀ st₁ s₁ st₂ s₂, CoreRel RelSpk RelCache st₁ s₁ st₂ s₂ →
+      DecStepRel (α := Bool) RelSpk RelCache dec₁ dec₂ st₁ st₂ s₁ s₂)
+    (oa : OracleComp (unifSpec + keyIndSpec S) Bool) :
+    ((simulateQ (activeDispatchImpl P roMode allowRevealDh gen₁ init₁ dec₁) oa).run
+      (ActiveCoreState.empty S secb, s₁) >>= activeFin hybridCheck secb) =ᵈ
+    ((simulateQ (activeDispatchImpl P roMode allowRevealDh gen₂ init₂ dec₂) oa).run
+      (ActiveCoreState.empty S secb, s₂) >>= activeFin hybridCheck secb) :=
+  simulateQ_coreRel_eq (RelSpk := RelSpk) (RelCache := RelCache) hP hMeta hRev hGenStep hInitStep hDecStep
+    oa (ActiveCoreState.empty S secb) (ActiveCoreState.empty S secb) s₁ s₂
+    ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hCa0, List.Forall₂.nil⟩
+    (fun a st _ => if activeAllTestedClean hybridCheck st then pure (a == secb) else $ᵗ Bool)
+    (fun a st _ => if activeAllTestedClean hybridCheck st then pure (a == secb) else $ᵗ Bool)
+    (fun _ _ _ _ _ hR => by rw [coreRel_allTestedClean hMeta hR hybridCheck])
+
+private theorem genNorm_lift_eq {S : Setup} (P : Primitives) (M_send bStar : Nat) :
+    (fun _ : ActiveCoreState S => (do
+      let (pqPk, pqSk) ← StateT.lift (sampleKemKeyGen P)
+      let slots ← StateT.lift (genNormalSlotsLean P M_send pqPk)
+      return (pqPk, pqSk, slots) : StateT Unit ProbComp _)) =
+    (fun stx : ActiveCoreState S =>
+      StateT.lift (if stx.spkCnt == bStar then activeGenNorm P M_send else activeGenNorm P M_send)) := by
+  funext stx; ext u; cases u; simp [activeGenNorm, StateT.run_bind, StateT.run_lift]
+
+private theorem evalDist_kemHybrid_pull_bStar {S : Setup} {P : Primitives} {b : QueryBudget}
+    (roMode allowRevealDh hybridCheck : Bool) (A : KeyIndAdversary S) (bStar kCut : Nat) :
+    activeKemHybridExp S P b roMode allowRevealDh hybridCheck A kCut =ᵈ
+      (activeGenNorm P (activeMSend S b) >>= fun p => $ᵗ Bool >>= fun secb =>
+        (simulateQ (activeDispatchAt P (activeMSend S b) roMode allowRevealDh bStar (pure p)
+          (activeKemInitPlug P (activeMSend S b) kCut) (activeKemDecPlug P (activeMSend S b) kCut)) A.run).run
+            (ActiveCoreState.empty S secb, ()) >>= activeFin hybridCheck secb) := by
+  set M_send := activeMSend S b
+  unfold activeKemHybridExp
+  refine (EvalDistEq.bind_right ($ᵗ Bool) fun secb => ?_).trans
+    (evalDistEq_bind_bind_swap ($ᵗ Bool) (activeGenNorm P M_send) _)
+  unfold activeKemHybridImpl
+  rw [drop_unit_activeDispatch P roMode allowRevealDh _
+      (fun stx => StateT.lift (if stx.spkCnt == bStar then activeGenNorm P M_send else activeGenNorm P M_send))
+      (activeKemInitPlug P M_send kCut) (activeKemDecPlug P M_send kCut) (fun q st => by
+        simp only [StateT.run_mk, activeKemHybridStep]
+        exact congrArg (fun g => (activeDispatch P roMode allowRevealDh g
+          (activeKemInitPlug P M_send kCut) (activeKemDecPlug P M_send kCut) q st).run () >>= fun p => pure p.1)
+          (genNorm_lift_eq (S := S) P M_send bStar))
+      A.run (ActiveCoreState.empty S secb)]
+  exact (evalDist_pull_at_bStar P roMode allowRevealDh bStar (activeGenNorm P M_send)
+    (activeGenNorm P M_send) (activeGenNorm P M_send) pure (by simp [bind_pure])
+    (activeKemInitPlug P M_send kCut) (activeKemDecPlug P M_send kCut)
+    A.run (ActiveCoreState.empty S secb) () (Nat.zero_le bStar) (activeFin hybridCheck secb)).symm
+
+private theorem evalDist_kemChalRun_pull_bStar {S : Setup} {P : Primitives} {b : QueryBudget}
+    (hP : CryptoWellFormedPrimitivesδ P) (roMode allowRevealDh hybridCheck : Bool)
+    (A : KeyIndAdversary S) {bStar sStar : Nat} (hsStar : sStar < activeMSend S b) (bBit : Bool) :
+    activeKemChalRun S P b roMode allowRevealDh hybridCheck A bStar sStar bBit =ᵈ
+      (activeGenNorm P (activeMSend S b) >>= fun (pkStar, skStar, slotsN) =>
+        let slStar := (slotsN.find? fun (sl : ActiveKemSlot) => sl.sIdx == sStar).getD dummySlot
+        $ᵗ Bool >>= fun secb =>
+          (simulateQ (activeDispatchAt P (activeMSend S b) roMode allowRevealDh bStar
+            (pure (pkStar, [], patchChalSlots bBit sStar slotsN))
+            (activeKemInitPlug P (activeMSend S b) (bStar * activeMSend S b + sStar + 1))
+            (activeKemChalDecPlug P (activeMSend S b) bStar (bStar * activeMSend S b + sStar + 1) skStar slStar.ct))
+            A.run).run (ActiveCoreState.empty S secb, ()) >>= activeFin hybridCheck secb) := by
+  set M_send := activeMSend S b
+  set k1 := bStar * M_send + sStar + 1
+  unfold activeKemChalRun; simp only [activeGenNorm, bind_assoc, pure_bind]
+  refine evalDistEq_bind_right_of_mem_support (sampleKemKeyGen P) fun (pkStar, skStar) hPkSk => ?_
+  have hPkLen := kemKeyGen_pk_len hP hPkSk
+  have hSplit := (evalDist_genNormalSlots_eq_chalSplit hP hPkLen hsStar bBit).bind_left
+    (fun (ctStar, _, slotsC) => $ᵗ Bool >>= fun secb =>
+      (simulateQ (activeDispatchAt P M_send roMode allowRevealDh bStar (pure (pkStar, [], slotsC))
+        (activeKemInitPlug P M_send k1) (activeKemChalDecPlug P M_send bStar k1 skStar ctStar)) A.run).run
+          (ActiveCoreState.empty S secb, ()) >>= activeFin hybridCheck secb)
+  refine EvalDistEq.trans ?_ (hSplit.trans (by simp only [bind_assoc, pure_bind]; exact EvalDistEq.refl _))
+  simp only [bind_assoc]
+  refine evalDistEq_bind_right_of_mem_support sampleCoins32 fun rStar hR => ?_
+  have hSome := hP.kemEncaps_isSome pkStar rStar hPkLen (length_of_mem_support_sampleBytes32 hR)
+  cases hEnc : P.kemEncaps pkStar rStar with
+  | none => simp [hEnc] at hSome
+  | some pair =>
+      rcases pair with ⟨ss0, ctStar⟩; dsimp only; simp only [bind_assoc]
+      refine EvalDistEq.bind_right sampleBytes32 fun ss1 => ?_
+      set ssStar := if bBit then ss0 else ss1
+      simp only [pure_bind]
+      refine (EvalDistEq.bind_right ($ᵗ Bool) fun secb => ?_).trans
+        (evalDistEq_bind_bind_swap ($ᵗ Bool) (genChalSlotsLean P M_send pkStar ctStar ssStar sStar) _)
+      have hGenEq :
+          (fun st' : ActiveCoreState S => (do
+            if st'.spkCnt == bStar then
+              let slots ← StateT.lift (genChalSlotsLean P M_send pkStar ctStar ssStar sStar)
+              return (pkStar, [], slots)
+            else
+              let (pqPk, pqSk) ← StateT.lift (sampleKemKeyGen P)
+              let slots ← StateT.lift (genNormalSlotsLean P M_send pqPk)
+              return (pqPk, pqSk, slots) : StateT Unit ProbComp _)) =
+          (fun stx : ActiveCoreState S => StateT.lift (if stx.spkCnt == bStar then
+            genChalSlotsLean P M_send pkStar ctStar ssStar sStar >>= fun slotsC => pure (pkStar, [], slotsC)
+          else activeGenNorm P M_send)) := by
+        funext stx; cases stx.spkCnt == bStar <;>
+          (ext u; cases u; simp [activeGenNorm, StateT.run_bind, StateT.run_lift])
+      unfold activeKemChalImpl
+      rw [drop_unit_activeDispatch P roMode allowRevealDh _
+          (fun stx => StateT.lift (if stx.spkCnt == bStar then
+            genChalSlotsLean P M_send pkStar ctStar ssStar sStar >>= fun slotsC => pure (pkStar, [], slotsC)
+          else activeGenNorm P M_send))
+          (activeKemInitPlug P M_send k1)
+          (activeKemChalDecPlug P M_send bStar k1 skStar ctStar) (fun q st => by
+            simp only [StateT.run_mk, activeKemChalStep, map_eq_bind_pure_comp, Function.comp_def]
+            exact congrArg (fun g => (activeDispatch P roMode allowRevealDh g
+              (activeKemInitPlug P M_send k1) (activeKemChalDecPlug P M_send bStar k1 skStar ctStar) q st).run () >>=
+              fun p => pure p.1) hGenEq)
+          A.run (ActiveCoreState.empty S secb)]
+      exact (evalDist_pull_at_bStar P roMode allowRevealDh bStar
+        (genChalSlotsLean P M_send pkStar ctStar ssStar sStar) (activeGenNorm P M_send)
+        (genChalSlotsLean P M_send pkStar ctStar ssStar sStar >>= fun slotsC => pure (pkStar, [], slotsC))
+        (fun slotsC => pure (pkStar, [], slotsC)) (EvalDistEq.refl _)
+        (activeKemInitPlug P M_send k1) (activeKemChalDecPlug P M_send bStar k1 skStar ctStar)
+        A.run (ActiveCoreState.empty S secb) () (Nat.zero_le bStar) (activeFin hybridCheck secb)).symm
 
 /-! ### Hop 2: KEM IND-CCA2 (`activeKemHybridExp ... 0` to `activeKemHybridExp ... M`) -/
 
@@ -2139,391 +1914,128 @@ private theorem patchChalSlots_sIdx_ct (bBit : Bool) (sStar : Nat) (slots : List
         ActiveKemSlot.mk sl.sIdx sl.ct ss ss else sl).ct = sl.ct) := by
   constructor <;> (intro sl _; split_ifs <;> rfl)
 
-private theorem patchChalSlots_order (bBit : Bool) (sStar : Nat) {slots : List ActiveKemSlot}
-    {M_send : Nat} (hOrd : slots.map (·.sIdx) = (List.range M_send).reverse) :
-    (patchChalSlots bBit sStar slots).map (·.sIdx) = (List.range M_send).reverse := by
-  rw [← hOrd, patchChalSlots, List.map_map]
-  congr 1; funext sl; dsimp only [Function.comp_def]; split_ifs <;> rfl
+private theorem patchChalSlots_find? (bBit : Bool) (sStar sIdx : Nat) (slots : List ActiveKemSlot) :
+    (patchChalSlots bBit sStar slots).find? (fun sl => sl.sIdx == sIdx) =
+      (slots.find? fun sl => sl.sIdx == sIdx).map
+        (fun sl => if sl.sIdx == sStar then
+          let ss := if bBit then sl.ss0 else sl.randSs
+          ⟨sl.sIdx, sl.ct, ss, ss⟩ else sl) := by
+  unfold patchChalSlots; rw [List.find?_map]; congr 2; funext sl; dsimp only [Function.comp_def]; split_ifs <;> rfl
 
 /-- Exact equality `activeKemChalRun ... bStar sStar false =ᵈ activeKemHybridExp ... (k + 1)`. -/
 private theorem evalDist_activeKemChalRun_false_eq_hybrid {S : Setup} {P : Primitives} {b : QueryBudget}
-    (hP : CryptoWellFormedPrimitivesδ P)
-    (roMode allowRevealDh hybridCheck : Bool) (A : KeyIndAdversary S)
+    (hP : CryptoWellFormedPrimitivesδ P) (roMode allowRevealDh hybridCheck : Bool) (A : KeyIndAdversary S)
     {bStar sStar : Nat} (hsStar : sStar < activeMSend S b) :
     activeKemChalRun S P b roMode allowRevealDh hybridCheck A bStar sStar false =ᵈ
-      activeKemHybridExp S P b roMode allowRevealDh hybridCheck A
-        (bStar * activeMSend S b + sStar + 1) := by
-  set M_send := activeMSend S b
-  set k1 := bStar * M_send + sStar + 1
-  let genNorm : ProbComp (Bytes × Bytes × List ActiveKemSlot) := do
-    let (pqPk, pqSk) ← sampleKemKeyGen P
-    let slots ← genNormalSlotsLean P M_send pqPk
-    pure (pqPk, pqSk, slots)
-  let initH : ActiveCoreState S → PreKeyBundleInput → Bytes → Bytes → Bytes → Option Bytes →
-      StateT Unit ProbComp (Option (Bytes × DRKey × List ActivePrfEntry)) :=
-    fun st' bu dh1 dh2 dh3 dh4? => do
-      match st'.spkBundles.find? fun p => bu.pqspkB == p.2.pqPk with
-      | none =>
-          let coins ← StateT.lift sampleBytes32
-          match P.kemEncaps bu.pqspkB coins with
-          | none => return none
-          | some (ss, ct) =>
-              return some (ct, P.hkdfDerive96 (buildSecrets dh1 dh2 dh3 dh4? ss), st'.prfCache)
-      | some (_, bE) =>
-          match bE.revSlots.find? fun sl => sl.sIdx == st'.sendCnt with
-          | none => return none
-          | some slot =>
-              let ss := match activeFirstSlotBelow M_send bE.revSlots bE.bIdx k1 slot.ct with
-                | none => slot.ss0
-                | some hit => hit.randSs
-              return some (slot.ct, P.hkdfDerive96 (buildSecrets dh1 dh2 dh3 dh4? ss), st'.prfCache)
-  let decH : ActiveCoreState S → ActiveSpk → HandshakeHdr → Bytes → Bytes → Bytes →
-      Option Bytes → StateT Unit ProbComp (Option DRKey × List ActivePrfEntry) :=
-    fun st' bEntry hdr dh1 dh2 dh3 dh4? => do
-      match activeFirstSlotBelow M_send bEntry.revSlots bEntry.bIdx k1 hdr.kemCt with
-      | some hit =>
-          return (some (P.hkdfDerive96 (buildSecrets dh1 dh2 dh3 dh4? hit.randSs)), st'.prfCache)
-      | none =>
-          match P.kemDecaps bEntry.pqSk hdr.kemCt with
-          | none => return (none, st'.prfCache)
-          | some ss =>
-              return (some (P.hkdfDerive96 (buildSecrets dh1 dh2 dh3 dh4? ss)), st'.prfCache)
-  let decC (skStar ctStar : Bytes) : ActiveCoreState S → ActiveSpk → HandshakeHdr → Bytes → Bytes →
-      Bytes → Option Bytes → StateT Unit ProbComp (Option DRKey × List ActivePrfEntry) :=
-    fun st' bEntry hdr dh1 dh2 dh3 dh4? => do
-      match activeFirstSlotBelow M_send bEntry.revSlots bEntry.bIdx k1 hdr.kemCt with
-      | some hit =>
-          return (some (P.hkdfDerive96 (buildSecrets dh1 dh2 dh3 dh4? hit.randSs)), st'.prfCache)
-      | none =>
-          let ss? :=
-            if bEntry.bIdx == bStar then
-              if hdr.kemCt == ctStar || hdr.kemCt.length != kyberCtLen then none
-              else P.kemDecaps skStar hdr.kemCt
-            else P.kemDecaps bEntry.pqSk hdr.kemCt
-          match ss? with
-          | none => return (none, st'.prfCache)
-          | some ss =>
-              return (some (P.hkdfDerive96 (buildSecrets dh1 dh2 dh3 dh4? ss)), st'.prfCache)
-  let mkImpl (gAt : ProbComp (Bytes × Bytes × List ActiveKemSlot))
-      (decP : ActiveCoreState S → ActiveSpk → HandshakeHdr → Bytes → Bytes → Bytes → Option Bytes →
-        StateT Unit ProbComp (Option DRKey × List ActivePrfEntry)) :
-      QueryImpl (unifSpec + keyIndSpec S) (StateT (ActiveCoreState S × Unit) ProbComp) :=
-    (QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (ActiveCoreState S × Unit) ProbComp) +
-      (fun q => StateT.mk fun (st, s) => do
-        let ((r, st'), s') ← (activeDispatch P roMode allowRevealDh
-          (fun stx => StateT.lift (if stx.spkCnt == bStar then gAt else genNorm))
-          initH decP q st).run s
-        pure (r, (st', s')) : QueryImpl (keyIndSpec S) (StateT (ActiveCoreState S × Unit) ProbComp))
-  let fin (secb : Bool) (res : Bool × ActiveCoreState S × Unit) : ProbComp Bool :=
-    if activeAllTestedClean hybridCheck res.2.1 then pure (res.1 == secb) else $ᵗ Bool
-  -- Step 1: Pull `slotsC` out of `activeKemChalRun`, then couple `(rStar, ss1, slotsC)` with `genNormalSlotsLean`
-  have hChalPull :
-      activeKemChalRun S P b roMode allowRevealDh hybridCheck A bStar sStar false =ᵈ
-      (do
-        let (pkStar, skStar) ← sampleKemKeyGen P
-        let slotsN ← genNormalSlotsLean P M_send pkStar
-        let slStar := (slotsN.find? fun (sl : ActiveKemSlot) => sl.sIdx == sStar).getD dummySlot
-        let secb ← $ᵗ Bool
-        let res ← (simulateQ (mkImpl (pure (pkStar, [], patchChalSlots false sStar slotsN))
-            (decC skStar slStar.ct)) A.run).run (ActiveCoreState.empty S secb, ())
-        fin secb res) := by
-    unfold activeKemChalRun
-    refine evalDistEq_bind_right_of_mem_support (sampleKemKeyGen P) fun (pkStar, skStar) hPkSk => ?_
-    have hPkLen : pkStar.length = kyberPkLen := by
-      simp only [sampleKemKeyGen, mem_support_bind_iff, mem_support_pure_iff] at hPkSk
-      rcases hPkSk with ⟨seed, _, hEq⟩
-      have h1 := congrArg Prod.fst hEq; dsimp only at h1; rw [h1]; exact (hP.kemKeyGen_valid seed).1
-    have hStep1 :
-        (do
-          let rStar ← sampleCoins32
-          match P.kemEncaps pkStar rStar with
-          | none => $ᵗ Bool
-          | some (ss0, ctStar) => do
-              let ss1 ← sampleBytes32
-              let secb ← $ᵗ Bool
-              let (b', finalSt) ←
-                (simulateQ (activeKemChalImpl P M_send roMode allowRevealDh bStar sStar
-                  pkStar skStar ctStar ss1) A.run).run (ActiveCoreState.empty S secb)
-              if activeAllTestedClean hybridCheck finalSt then pure (b' == secb) else $ᵗ Bool) =ᵈ
-        (do
-          let (ctStar, _, slotsC) ←
-            (do
-              let rStar ← sampleCoins32
-              match P.kemEncaps pkStar rStar with
-              | none => pure ([], [], [])
-              | some (ss0, ctStar) => do
-                  let ss1 ← sampleBytes32
-                  let slotsC ← genChalSlotsLean P M_send pkStar ctStar ss1 sStar
-                  pure (ctStar, ss1, slotsC))
-          let secb ← $ᵗ Bool
-          let res ← (simulateQ (mkImpl (pure (pkStar, [], slotsC))
-              (decC skStar ctStar)) A.run).run (ActiveCoreState.empty S secb, ())
-          fin secb res) := by
-      simp only [bind_assoc]
-      refine evalDistEq_bind_right_of_mem_support sampleCoins32 fun rStar hR => ?_
-      have hSome := hP.kemEncaps_isSome pkStar rStar hPkLen (length_of_mem_support_sampleBytes32 hR)
-      cases hEnc : P.kemEncaps pkStar rStar with
-      | none => simp [hEnc] at hSome
-      | some pair =>
-          rcases pair with ⟨ss0, ctStar⟩
-          dsimp only
-          simp only [bind_assoc]
-          refine EvalDistEq.bind_right sampleBytes32 fun ss1 => ?_
-          simp only [pure_bind]
-          -- Swap `secb` and `slotsC` on RHS, then apply `evalDist_pull_at_bStar`!
-          refine (EvalDistEq.bind_right ($ᵗ Bool) fun secb => ?_).trans
-            (evalDistEq_bind_bind_swap ($ᵗ Bool) (genChalSlotsLean P M_send pkStar ctStar ss1 sStar) _)
-          have hDrop :
-              ((simulateQ (activeKemChalImpl P M_send roMode allowRevealDh bStar sStar
-                pkStar skStar ctStar ss1) A.run).run (ActiveCoreState.empty S secb) >>=
-                fun (b', finalSt) => if activeAllTestedClean hybridCheck finalSt then pure (b' == secb) else $ᵗ Bool) =
-              ((simulateQ (mkImpl (genChalSlotsLean P M_send pkStar ctStar ss1 sStar >>=
-                  fun slotsC => pure (pkStar, [], slotsC)) (decC skStar ctStar)) A.run).run
-                (ActiveCoreState.empty S secb, ()) >>= fin secb) := by
-            refine drop_unit_stateT _ _ (fun q st => ?_) A.run (ActiveCoreState.empty S secb) _
-            change ((activeDispatch P roMode allowRevealDh _ _ _ q st).run () >>=
-                fun p => pure (p.1.1, (p.1.2, p.2))) =
-              ((Prod.fst <$> (activeDispatch P roMode allowRevealDh _ _ _ q st).run ()) >>=
-                fun (r, st') => pure (r, (st', ())))
-            simp only [map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind]
-            have hGenEq :
-                (fun stx : ActiveCoreState S =>
-                  (StateT.lift (if stx.spkCnt == bStar then
-                    genChalSlotsLean P M_send pkStar ctStar ss1 sStar >>= fun slotsC => pure (pkStar, [], slotsC)
-                  else genNorm) : StateT Unit ProbComp _)) =
-                (fun st' : ActiveCoreState S => do
-                  if st'.spkCnt == bStar then
-                    let slots ← StateT.lift (genChalSlotsLean P M_send pkStar ctStar ss1 sStar)
-                    return (pkStar, [], slots)
-                  else
-                    let (pqPk, pqSk) ← StateT.lift (sampleKemKeyGen P)
-                    let slots ← StateT.lift (genNormalSlotsLean P M_send pqPk)
-                    return (pqPk, pqSk, slots)) := by
-              funext stx; cases stx.spkCnt == bStar <;>
-                (ext u; cases u; simp [genNorm, StateT.run_bind, StateT.run_lift])
-            rw [hGenEq]
-            exact bind_congr fun ⟨⟨_, _⟩, ⟨⟩⟩ => rfl
-          rw [hDrop]
-          exact (evalDist_pull_at_bStar P roMode allowRevealDh bStar
-            (genChalSlotsLean P M_send pkStar ctStar ss1 sStar) genNorm
-            (genChalSlotsLean P M_send pkStar ctStar ss1 sStar >>= fun slotsC => pure (pkStar, [], slotsC))
-            (fun slotsC => pure (pkStar, [], slotsC)) (EvalDistEq.refl _) initH (decC skStar ctStar)
-            A.run (ActiveCoreState.empty S secb) () (Nat.zero_le bStar) (fin secb)).symm
-    refine hStep1.trans ?_
-    have hSplit := (evalDist_genNormalSlots_eq_chalSplit hP hPkLen hsStar false).bind_left
-      (fun (ctStar, _, slotsC) => do
-        let secb ← $ᵗ Bool
-        let res ← (simulateQ (mkImpl (pure (pkStar, [], slotsC)) (decC skStar ctStar)) A.run).run
-          (ActiveCoreState.empty S secb, ())
-        fin secb res)
-    exact hSplit.trans (by simp only [bind_assoc, pure_bind]; exact EvalDistEq.refl _)
-  -- Step 2: Pull `(pkStar, skStar, slotsN)` out of `activeKemHybridExp ... k1`
-  have hHybPull :
-      activeKemHybridExp S P b roMode allowRevealDh hybridCheck A k1 =ᵈ
-      (do
-        let (pkStar, skStar) ← sampleKemKeyGen P
-        let slotsN ← genNormalSlotsLean P M_send pkStar
-        let secb ← $ᵗ Bool
-        let res ← (simulateQ (mkImpl (pure (pkStar, skStar, slotsN)) decH) A.run).run
-          (ActiveCoreState.empty S secb, ())
-        fin secb res) := by
-    unfold activeKemHybridExp
-    have hPerSecb : ∀ secb : Bool,
-        ((simulateQ (activeKemHybridImpl P M_send roMode allowRevealDh k1) A.run).run
-            (ActiveCoreState.empty S secb) >>=
-          fun (b', finalSt) => if activeAllTestedClean hybridCheck finalSt then pure (b' == secb) else $ᵗ Bool) =ᵈ
-        (genNorm >>= fun p =>
-          (simulateQ (mkImpl (pure p) decH) A.run).run (ActiveCoreState.empty S secb, ()) >>= fin secb) := by
-      intro secb
-      have hDrop :
-          ((simulateQ (activeKemHybridImpl P M_send roMode allowRevealDh k1) A.run).run
-              (ActiveCoreState.empty S secb) >>=
-            fun (b', finalSt) => if activeAllTestedClean hybridCheck finalSt then pure (b' == secb) else $ᵗ Bool) =
-          ((simulateQ (mkImpl genNorm decH) A.run).run (ActiveCoreState.empty S secb, ()) >>= fin secb) := by
-        refine drop_unit_stateT _ _ (fun q st => ?_) A.run (ActiveCoreState.empty S secb) _
-        change ((activeDispatch P roMode allowRevealDh _ _ _ q st).run () >>=
-            fun p => pure (p.1.1, (p.1.2, p.2))) =
-          (((activeDispatch P roMode allowRevealDh _ _ _ q st).run () >>= fun p => pure p.1) >>=
-            fun (r, st') => pure (r, (st', ())))
-        simp only [bind_assoc, pure_bind]
-        have hGenEq :
-            (fun stx : ActiveCoreState S =>
-              (StateT.lift (if stx.spkCnt == bStar then genNorm else genNorm) : StateT Unit ProbComp _)) =
-            (fun _ : ActiveCoreState S => do
-              let (pqPk, pqSk) ← StateT.lift (sampleKemKeyGen P)
-              let slots ← StateT.lift (genNormalSlotsLean P M_send pqPk)
-              return (pqPk, pqSk, slots)) := by
-          funext stx; ext u; cases u; simp [genNorm, StateT.run_bind, StateT.run_lift]
-        rw [hGenEq]
-        exact bind_congr fun ⟨⟨_, _⟩, ⟨⟩⟩ => rfl
-      rw [hDrop]
-      exact (evalDist_pull_at_bStar P roMode allowRevealDh bStar genNorm genNorm genNorm pure
-        (by simp [bind_pure]) initH decH A.run (ActiveCoreState.empty S secb) () (Nat.zero_le bStar)
-        (fin secb)).symm
-    refine (EvalDistEq.bind_right ($ᵗ Bool) hPerSecb).trans ?_
-    refine (evalDistEq_bind_bind_swap ($ᵗ Bool) genNorm _).trans ?_
-    simp only [genNorm, bind_assoc, pure_bind]; exact EvalDistEq.refl _
-  -- Step 3: Exact pointwise equality for every `(pkStar, skStar, slotsN)` in support!
-  refine hChalPull.trans (EvalDistEq.trans ?_ hHybPull.symm)
-  refine evalDistEq_bind_right_of_mem_support (sampleKemKeyGen P) fun (pkStar, skStar) hPkSk => ?_
-  have hPkLen : pkStar.length = kyberPkLen := by
-    simp only [sampleKemKeyGen, mem_support_bind_iff, mem_support_pure_iff] at hPkSk
-    rcases hPkSk with ⟨seed, _, hEq⟩
-    have h1 := congrArg Prod.fst hEq; dsimp only at h1; rw [h1]; exact (hP.kemKeyGen_valid seed).1
-  refine evalDistEq_bind_right_of_mem_support (genNormalSlotsLean P M_send pkStar) fun slotsN hSlotsN => ?_
-  have hOrdN := genNormalSlotsLean_order hP hPkLen hSlotsN
-  have hNdN : (slotsN.map (·.sIdx)).Nodup := by rw [hOrdN]; exact List.nodup_reverse.mpr List.nodup_range
-  obtain ⟨_, _, hAllN, _⟩ := genNormalSlotsLean_support hP hPkLen hSlotsN
-  obtain ⟨slStar, hStarMem, hStarIdx⟩ := hAllN sStar hsStar
-  have hFindStar : slotsN.find? (fun sl => sl.sIdx == sStar) = some slStar := by
-    rw [← hStarIdx]; exact find?_sIdx_eq_some_of_mem hNdN hStarMem
+      activeKemHybridExp S P b roMode allowRevealDh hybridCheck A (bStar * activeMSend S b + sStar + 1) := by
+  refine (evalDist_kemChalRun_pull_bStar hP roMode allowRevealDh hybridCheck A hsStar false).trans ?_
+  refine EvalDistEq.trans ?_ (evalDist_kemHybrid_pull_bStar roMode allowRevealDh hybridCheck A bStar (bStar * activeMSend S b + sStar + 1)).symm
+  set M_send := activeMSend S b; set k1 := bStar * M_send + sStar + 1
+  refine evalDistEq_bind_right_of_mem_support (activeGenNorm P M_send) fun ⟨pkStar, skStar, slotsN⟩ hSupp => ?_
+  obtain ⟨_, _, hNdN, hAllN⟩ := activeGenNorm_support hP hSupp
+  obtain ⟨slStar, hStarMem, hStarIdx, hFindStar⟩ := hAllN sStar hsStar
   refine EvalDistEq.bind_right ($ᵗ Bool) fun secb => ?_
-  -- Relate bundle `bStar` (`patchChalSlots false`, `pqSk = []`) with (`slotsN`, `pqSk = skStar`)
   let RelSpk : ActiveSpk → ActiveSpk → Prop := fun bC bH =>
     (bC.bIdx ≠ bStar ∧ bC = bH) ∨
-    (bC.bIdx = bStar ∧ bH.bIdx = bStar ∧ bC.spkSk = bH.spkSk ∧ bC.spkPk = bH.spkPk ∧
-      bC.spkPkP8 = bH.spkPkP8 ∧ bC.pqPk = bH.pqPk ∧ bC.revealed = bH.revealed ∧
-      bH.pqSk = skStar ∧ bH.revSlots = slotsN ∧ bC.revSlots = patchChalSlots false sStar slotsN)
-  let RelCache : List ActivePrfEntry → Unit → List ActivePrfEntry → Unit → Prop :=
-    fun c1 _ c2 _ => c1 = c2
-  have hMeta : ∀ a b, RelSpk a b →
-      a.bIdx = b.bIdx ∧ a.spkSk = b.spkSk ∧ a.spkPk = b.spkPk ∧ a.spkPkP8 = b.spkPkP8 ∧
-      a.pqPk = b.pqPk ∧ a.revealed = b.revealed := by
-    intro a b hr
-    rcases hr with ⟨_, rfl⟩ | ⟨h1, h2, h3, h4, h5, h6, h7, _⟩
-    · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
-    · exact ⟨h1.trans h2.symm, h3, h4, h5, h6, h7⟩
+    (bC.bIdx = bStar ∧ bH = { bC with pqSk := skStar, revSlots := slotsN } ∧
+      bC.revSlots = patchChalSlots false sStar slotsN)
+  have hMeta : SpkMetaAgree RelSpk := by
+    rintro a b (⟨_, rfl⟩ | ⟨_, rfl, _⟩) <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
   have hRev : ∀ a b, RelSpk a b → RelSpk { a with revealed := true } { b with revealed := true } := by
-    intro a b hr
-    rcases hr with ⟨hNe, rfl⟩ | ⟨h1, h2, h3, h4, h5, h6, _, h8, h9, h10⟩
+    rintro a b (⟨hNe, rfl⟩ | ⟨hB, rfl, hSl⟩)
     · exact Or.inl ⟨hNe, rfl⟩
-    · exact Or.inr ⟨h1, h2, h3, h4, h5, h6, rfl, h8, h9, h10⟩
-  have hPatchFSB : ∀ ct,
-      activeFirstSlotBelow M_send (patchChalSlots false sStar slotsN) bStar k1 ct =
+    · exact Or.inr ⟨hB, by cases a; rfl, hSl⟩
+  have hPatchFSB : ∀ ct, activeFirstSlotBelow M_send (patchChalSlots false sStar slotsN) bStar k1 ct =
       (activeFirstSlotBelow M_send slotsN bStar k1 ct).map
         (fun sl => if sl.sIdx == sStar then ⟨sl.sIdx, sl.ct, sl.randSs, sl.randSs⟩ else sl) := fun ct =>
-    firstSlotBelow_map_eq_of_preserve _ (patchChalSlots_sIdx_ct false sStar slotsN).1
-      (patchChalSlots_sIdx_ct false sStar slotsN).2 ct
+    firstSlotBelow_map_eq_of_preserve _ (patchChalSlots_sIdx_ct false sStar slotsN).1 (patchChalSlots_sIdx_ct false sStar slotsN).2 ct
   have hRandPres : ∀ sl : ActiveKemSlot,
-      (if sl.sIdx == sStar then ActiveKemSlot.mk sl.sIdx sl.ct sl.randSs sl.randSs else sl).randSs =
-      sl.randSs := fun sl => by split_ifs <;> rfl
-  simp only [hFindStar, Option.getD_some]
-  refine simulateQ_coreRel_eq (RelSpk := RelSpk) (RelCache := RelCache) hP hMeta hRev ?_ ?_ ?_ A.run
-    (ActiveCoreState.empty S secb) (ActiveCoreState.empty S secb) () ()
-    ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, List.Forall₂.nil⟩
-    (fun a st _ => if activeAllTestedClean hybridCheck st then pure (a == secb) else $ᵗ Bool)
-    (fun a st _ => if activeAllTestedClean hybridCheck st then pure (a == secb) else $ᵗ Bool)
-    (fun a st1 _ st2 _ hR => by rw [coreRel_allTestedClean hMeta hR hybridCheck])
-  · -- `genKem`
-    intro st₁ _ st₂ _ hR k₁ k₂ hk
-    have hSC : st₁.spkCnt = st₂.spkCnt := hR.2.2.2.2.2.2.2.2.2.1
-    have hCa : st₁.prfCache = st₂.prfCache := hR.2.2.2.2.2.2.2.2.2.2.2.2.1
-    rw [hSC]
-    by_cases hB : st₂.spkCnt = bStar
+      (if sl.sIdx == sStar then ActiveKemSlot.mk sl.sIdx sl.ct sl.randSs sl.randSs else sl).randSs = sl.randSs :=
+    fun _ => by split_ifs <;> rfl
+  simp only [hFindStar, Option.getD_some, activeDispatchAt]
+  refine simulateQ_coreRel_fin (RelSpk := RelSpk) (RelCache := fun c1 _ c2 _ => c1 = c2) hP hMeta hRev () () rfl ?_ ?_ ?_ A.run
+  · intro st₁ _ st₂ _ hR k₁ k₂ hk
+    dsimp only; rw [hR.spkCnt]; by_cases hB : st₂.spkCnt = bStar
     · simp only [hB, beq_self_eq_true, ↓reduceIte, StateT.run_lift, pure_bind]
       exact hk pkStar [] skStar (patchChalSlots false sStar slotsN) slotsN () ()
-        (fun _ _ _ => Or.inr ⟨hSC ▸ hB, hB, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩) hCa
+        (fun _ _ _ => Or.inr ⟨hR.spkCnt ▸ hB, by simp [hR.spkCnt], rfl⟩) hR.cache
     · simp only [beq_false_of_ne hB, Bool.false_eq_true, ↓reduceIte, StateT.run_lift, bind_assoc, pure_bind]
-      refine EvalDistEq.bind_right genNorm fun ⟨pqPk, pqSk, slots⟩ =>
-        hk pqPk pqSk pqSk slots slots () () (fun _ _ _ => by rw [hSC]; exact Or.inl ⟨hB, rfl⟩) hCa
-  · -- `initPlug`
-    intro st₁ _ st₂ _ hR bu dh1 dh2 dh3 dh4? k₁ k₂ _ _ _ _ hk
-    have hSpk := hR.2.2.2.2.2.2.2.2.2.2.2.2.2
-    have hCa : st₁.prfCache = st₂.prfCache := hR.2.2.2.2.2.2.2.2.2.2.2.2.1
-    have hSnd : st₁.sendCnt = st₂.sendCnt := hR.2.2.2.2.2.2.2.2.2.2.1
-    obtain ⟨_, hFind, _⟩ := spkRel_meta_agree hMeta hSpk
-    have hF := hFind (fun _ b => bu.pqspkB == b.pqPk) fun _ a b hab => by rw [(hMeta a b hab).2.2.2.2.1]
-    simp only [initH, hCa, hSnd]
-    generalize st₁.spkBundles.find? (fun p => bu.pqspkB == p.2.pqPk) = o1 at hF ⊢
-    generalize st₂.spkBundles.find? (fun p => bu.pqspkB == p.2.pqPk) = o2 at hF ⊢
-    cases hF with
-    | none =>
-        simp only [StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind]
-        refine EvalDistEq.bind_right sampleBytes32 fun coins => ?_
-        cases P.kemEncaps bu.pqspkB coins with
-        | none => simp only [StateT.run_pure, pure_bind]; exact hk none none () () (Or.inl ⟨rfl, rfl, hCa⟩)
-        | some pair => simp only [StateT.run_pure, pure_bind]; exact hk _ _ () () (Or.inr ⟨pair.2, _, st₂.prfCache, st₂.prfCache, rfl, rfl, rfl⟩)
-    | some hBR =>
-        rename_i p1 p2
-        rcases p1 with ⟨_, bC⟩
-        rcases p2 with ⟨_, bH⟩
-        dsimp only at hBR ⊢
-        rcases hBR with ⟨_, hSpkRel⟩
-        rcases hSpkRel with ⟨_, rfl⟩ | ⟨hBC, hBH, _, _, _, _, _, _, hSlH, hSlC⟩
-        · cases bC.revSlots.find? fun sl => sl.sIdx == st₂.sendCnt with
-          | none => simp only [StateT.run_pure, pure_bind]; exact hk none none () () (Or.inl ⟨rfl, rfl, hCa⟩)
-          | some slot => simp only [StateT.run_pure, pure_bind]; exact hk _ _ () () (Or.inr ⟨slot.ct, _, st₂.prfCache, st₂.prfCache, rfl, rfl, rfl⟩)
-        · simp only [hBC, hBH, hSlH, hSlC]
-          have hFindPatch : (patchChalSlots false sStar slotsN).find? (fun sl => sl.sIdx == st₂.sendCnt) =
-              (slotsN.find? fun sl => sl.sIdx == st₂.sendCnt).map
-                (fun sl => if sl.sIdx == sStar then ⟨sl.sIdx, sl.ct, sl.randSs, sl.randSs⟩ else sl) := by
-            unfold patchChalSlots
-            rw [List.find?_map]
-            congr 2; funext sl; dsimp only [Function.comp_def]; split_ifs <;> rfl
-          rw [hFindPatch]
-          cases hFS : slotsN.find? fun sl => sl.sIdx == st₂.sendCnt with
-          | none => simp only [Option.map_none, StateT.run_pure, pure_bind]; exact hk none none () () (Or.inl ⟨rfl, rfl, hCa⟩)
-          | some slot =>
-              simp only [Option.map_some]
-              have hCtEq : (if slot.sIdx == sStar then ActiveKemSlot.mk slot.sIdx slot.ct slot.randSs slot.randSs else slot).ct = slot.ct := by
-                split_ifs <;> rfl
-              rw [hCtEq, hPatchFSB]
-              cases hHit : activeFirstSlotBelow M_send slotsN bStar k1 slot.ct with
-              | some hit =>
-                  simp only [Option.map_some, hRandPres, StateT.run_pure, pure_bind]
-                  exact hk _ _ () () (Or.inr ⟨slot.ct, _, st₂.prfCache, st₂.prfCache, rfl, rfl, rfl⟩)
-              | none =>
-                  have hNeS : slot.sIdx ≠ sStar := by
-                    intro hEqS
-                    have hIn := List.mem_of_find?_eq_some hFS
-                    have hSame : slot = slStar := slot_mem_uniq_sIdx hNdN hIn hStarMem (hEqS.trans hStarIdx.symm)
-                    subst hSame
-                    have hNonEmpty : activeFirstSlotBelow M_send slotsN bStar k1 slot.ct ≠ none := by
-                      unfold activeFirstSlotBelow
-                      rw [ne_eq, List.find?_eq_none]
-                      push Not
-                      exact ⟨slot, List.mem_reverse.mpr hStarMem, by simp [k1, hStarIdx]⟩
-                    exact hNonEmpty hHit
-                  simp only [Option.map_none, beq_false_of_ne hNeS, Bool.false_eq_true, ↓reduceIte,
-                    StateT.run_pure, pure_bind]
-                  exact hk _ _ () () (Or.inr ⟨slot.ct, _, st₂.prfCache, st₂.prfCache, rfl, rfl, rfl⟩)
-  · -- `decPlug`
-    intro st₁ _ st₂ _ hR bC bH hdr dh1 dh2 dh3 dh4? k₁ k₂ hSpkRel hCtLen _ _ _ _ hk
-    have hCa : st₁.prfCache = st₂.prfCache := hR.2.2.2.2.2.2.2.2.2.2.2.2.1
-    simp only [decC, decH, hCa]
-    rcases hSpkRel with ⟨hNe, rfl⟩ | ⟨hBC, hBH, _, _, _, _, _, hSkH, hSlH, hSlC⟩
+      exact EvalDistEq.bind_right (activeGenNorm P M_send) fun ⟨pqPk, pqSk, slots⟩ =>
+        hk pqPk pqSk pqSk slots slots () () (fun _ _ _ => by rw [hR.spkCnt]; exact Or.inl ⟨hB, rfl⟩) hR.cache
+  · intro st₁ _ st₂ _ hR bu dh1 dh2 dh3 dh4? k₁ k₂ _ _ _ _ hk
+    simp only [activeKemInitPlug, hR.sendCnt]
+    refine initPlug_match_spk hMeta hR hk fun bC bH hSpkRel => ?_
+    have hCa : st₁.prfCache = st₂.prfCache := hR.cache; simp only [hCa]
+    rcases hSpkRel with ⟨_, rfl⟩ | ⟨hBC, rfl, hSlC⟩
+    · cases bC.revSlots.find? fun sl => sl.sIdx == st₂.sendCnt with
+      | none => simp only [StateT.run_pure, pure_bind]; exact hk none none () () (Or.inl ⟨rfl, rfl, hCa⟩)
+      | some slot => simp only [StateT.run_pure, pure_bind]; exact hk _ _ () () (Or.inr ⟨slot.ct, _, st₂.prfCache, st₂.prfCache, rfl, rfl, rfl⟩)
+    · simp only [hBC, hSlC, patchChalSlots_find?, Bool.false_eq_true, ↓reduceIte]
+      cases hFS : slotsN.find? fun sl => sl.sIdx == st₂.sendCnt with
+      | none => simp only [Option.map_none, StateT.run_pure, pure_bind]; exact hk none none () () (Or.inl ⟨rfl, rfl, hCa⟩)
+      | some slot =>
+          have hCtEq : (if slot.sIdx == sStar then ActiveKemSlot.mk slot.sIdx slot.ct slot.randSs slot.randSs else slot).ct = slot.ct := by split_ifs <;> rfl
+          simp only [Option.map_some, hCtEq, hPatchFSB]
+          cases hHit : activeFirstSlotBelow M_send slotsN bStar k1 slot.ct with
+          | some _ =>
+              simp only [Option.map_some, hRandPres, StateT.run_pure, pure_bind]
+              exact hk _ _ () () (Or.inr ⟨slot.ct, _, st₂.prfCache, st₂.prfCache, rfl, rfl, rfl⟩)
+          | none =>
+              have hNeS : slot.sIdx ≠ sStar := fun hEqS => by
+                have hSame := slot_mem_uniq_sIdx hNdN (List.mem_of_find?_eq_some hFS) hStarMem (hEqS.trans hStarIdx.symm)
+                subst hSame; have hN := List.find?_eq_none.mp hHit slot (List.mem_reverse.mpr hStarMem)
+                simp [k1, hStarIdx] at hN
+              simp only [Option.map_none, beq_false_of_ne hNeS, Bool.false_eq_true, ↓reduceIte, StateT.run_pure, pure_bind]
+              exact hk _ _ () () (Or.inr ⟨slot.ct, _, st₂.prfCache, st₂.prfCache, rfl, rfl, rfl⟩)
+  · intro st₁ _ st₂ _ hR bC bH hdr dh1 dh2 dh3 dh4? k₁ k₂ hSpkRel hCtLen _ _ _ _ hk
+    have hCa : st₁.prfCache = st₂.prfCache := hR.cache
+    simp only [activeKemChalDecPlug, activeKemDecPlug, hCa]
+    rcases hSpkRel with ⟨hNe, rfl⟩ | ⟨hBC, rfl, hSlC⟩
     · simp only [beq_false_of_ne hNe, Bool.false_eq_true, ↓reduceIte]
       cases activeFirstSlotBelow M_send bC.revSlots bC.bIdx k1 hdr.kemCt with
-      | some hit => simp only [StateT.run_pure, pure_bind]; exact hk _ st₂.prfCache st₂.prfCache () () rfl
-      | none =>
-          cases P.kemDecaps bC.pqSk hdr.kemCt <;>
-            (simp only [StateT.run_pure, pure_bind]; exact hk _ st₂.prfCache st₂.prfCache () () rfl)
-    · simp only [hBC, hBH, hSkH, hSlH, hSlC, beq_self_eq_true, ↓reduceIte, hPatchFSB]
+      | some _ => simp only [StateT.run_pure, pure_bind]; exact hk _ st₂.prfCache st₂.prfCache () () rfl
+      | none => cases P.kemDecaps bC.pqSk hdr.kemCt <;> (simp only [StateT.run_pure, pure_bind]; exact hk _ st₂.prfCache st₂.prfCache () () rfl)
+    · simp only [hBC, hSlC, beq_self_eq_true, ↓reduceIte, hPatchFSB]
       cases hHit : activeFirstSlotBelow M_send slotsN bStar k1 hdr.kemCt with
-      | some hit =>
-          simp only [Option.map_some, hRandPres, StateT.run_pure, pure_bind]
-          exact hk _ st₂.prfCache st₂.prfCache () () rfl
+      | some _ => simp only [Option.map_some, hRandPres, StateT.run_pure, pure_bind]; exact hk _ st₂.prfCache st₂.prfCache () () rfl
       | none =>
-          simp only [Option.map_none]
-          have hNeCt : hdr.kemCt ≠ slStar.ct := by
-            intro hEqCt
-            have hNonEmpty : activeFirstSlotBelow M_send slotsN bStar k1 hdr.kemCt ≠ none := by
-              unfold activeFirstSlotBelow
-              rw [ne_eq, List.find?_eq_none]
-              push Not
-              exact ⟨slStar, List.mem_reverse.mpr hStarMem, by simp [k1, hStarIdx, hEqCt]⟩
-            exact hNonEmpty hHit
+          have hNeCt : hdr.kemCt ≠ slStar.ct := fun hEqCt => by
+            have hN := List.find?_eq_none.mp hHit slStar (List.mem_reverse.mpr hStarMem)
+            simp [k1, hStarIdx, hEqCt] at hN
           have hGuard : ((hdr.kemCt == slStar.ct) || (hdr.kemCt.length != kyberCtLen)) = false := by
             simp [beq_false_of_ne hNeCt, hCtLen]
-          simp only [hGuard, Bool.false_eq_true, ↓reduceIte]
-          cases P.kemDecaps skStar hdr.kemCt <;>
-            (simp only [StateT.run_pure, pure_bind]; exact hk _ st₂.prfCache st₂.prfCache () () rfl)
+          simp only [Option.map_none, hGuard, Bool.false_eq_true, ↓reduceIte]
+          cases P.kemDecaps skStar hdr.kemCt <;> (simp only [StateT.run_pure, pure_bind]; exact hk _ st₂.prfCache st₂.prfCache () () rfl)
+
+private theorem firstSlotBelow_other_bIdx_eq {M_send bStar sStar bIdx : Nat}
+    {slList : List ActiveKemSlot} (hsStar : sStar < M_send) (hNe : bIdx ≠ bStar)
+    (hO : slList.map (·.sIdx) = (List.range M_send).reverse) (ct : Bytes) :
+    activeFirstSlotBelow M_send slList bIdx (bStar * M_send + sStar) ct =
+      activeFirstSlotBelow M_send slList bIdx (bStar * M_send + sStar + 1) ct := by
+  unfold activeFirstSlotBelow
+  have hGo : ∀ l : List ActiveKemSlot, (∀ sl ∈ l, sl.sIdx < M_send) →
+      l.find? (fun sl => decide (bIdx * M_send + sl.sIdx < bStar * M_send + sStar) && (ct == sl.ct)) =
+      l.find? (fun sl => decide (bIdx * M_send + sl.sIdx < bStar * M_send + sStar + 1) && (ct == sl.ct)) := by
+    intro l hl
+    induction l with
+    | nil => rfl
+    | cons x xs ih =>
+        have hx := hl x List.mem_cons_self
+        have hIff : (bIdx * M_send + x.sIdx < bStar * M_send + sStar) ↔
+            (bIdx * M_send + x.sIdx < bStar * M_send + sStar + 1) := by
+          have hNeLin : bIdx * M_send + x.sIdx ≠ bStar * M_send + sStar :=
+            fun hEq => hNe (lin_idx_inj hx hsStar hEq).1
+          omega
+        simp only [List.find?_cons, decide_eq_decide.mpr hIff]
+        cases decide (bIdx * M_send + x.sIdx < bStar * M_send + sStar + 1) && (ct == x.ct)
+        · exact ih fun y hy => hl y (List.mem_cons_of_mem _ hy)
+        · rfl
+  exact hGo slList.reverse fun sl hsl => slot_sIdx_lt_of_ord hO (List.mem_reverse.mp hsl)
 
 /-- Tight coupling for `bBit = true`: `H_k` and `activeKemChalRun ... bStar sStar true` agree
 identically outside `badAtFirstSlot P skStar slotsN sStar`. -/
 private theorem boolDist_activeKemHybrid_chalRun_true_le {S : Setup} {P : Primitives} {b : QueryBudget}
-    (hP : CryptoWellFormedPrimitivesδ P)
-    (roMode allowRevealDh hybridCheck : Bool) (A : KeyIndAdversary S)
+    (hP : CryptoWellFormedPrimitivesδ P) (roMode allowRevealDh hybridCheck : Bool) (A : KeyIndAdversary S)
     {bStar sStar : Nat} (hsStar : sStar < activeMSend S b) :
     𝒟[activeKemHybridExp S P b roMode allowRevealDh hybridCheck A (bStar * activeMSend S b + sStar)].boolDist
       𝒟[activeKemChalRun S P b roMode allowRevealDh hybridCheck A bStar sStar true] ≤
@@ -2531,453 +2043,123 @@ private theorem boolDist_activeKemHybrid_chalRun_true_le {S : Setup} {P : Primit
         let (pkStar, skStar) ← sampleKemKeyGen P
         let slots ← genNormalSlotsLean P (activeMSend S b) pkStar
         pure (badAtFirstSlot P skStar slots sStar)] {true} := by
+  rw [(evalDist_kemHybrid_pull_bStar roMode allowRevealDh hybridCheck A bStar (bStar * activeMSend S b + sStar)).evalDist_eq,
+    (evalDist_kemChalRun_pull_bStar hP roMode allowRevealDh hybridCheck A hsStar true).evalDist_eq]
   set M_send := activeMSend S b
-  set k0 := bStar * M_send + sStar
-  set k1 := bStar * M_send + sStar + 1
-  let genNorm : ProbComp (Bytes × Bytes × List ActiveKemSlot) := do
-    let (pqPk, pqSk) ← sampleKemKeyGen P
-    let slots ← genNormalSlotsLean P M_send pqPk
-    pure (pqPk, pqSk, slots)
-  let initK (kCut : Nat) : ActiveCoreState S → PreKeyBundleInput → Bytes → Bytes → Bytes → Option Bytes →
-      StateT Unit ProbComp (Option (Bytes × DRKey × List ActivePrfEntry)) :=
-    fun st' bu dh1 dh2 dh3 dh4? => do
-      match st'.spkBundles.find? fun p => bu.pqspkB == p.2.pqPk with
-      | none =>
-          let coins ← StateT.lift sampleBytes32
-          match P.kemEncaps bu.pqspkB coins with
-          | none => return none
-          | some (ss, ct) =>
-              return some (ct, P.hkdfDerive96 (buildSecrets dh1 dh2 dh3 dh4? ss), st'.prfCache)
-      | some (_, bE) =>
-          match bE.revSlots.find? fun sl => sl.sIdx == st'.sendCnt with
-          | none => return none
-          | some slot =>
-              let ss := match activeFirstSlotBelow M_send bE.revSlots bE.bIdx kCut slot.ct with
-                | none => slot.ss0
-                | some hit => hit.randSs
-              return some (slot.ct, P.hkdfDerive96 (buildSecrets dh1 dh2 dh3 dh4? ss), st'.prfCache)
-  let decH : ActiveCoreState S → ActiveSpk → HandshakeHdr → Bytes → Bytes → Bytes →
-      Option Bytes → StateT Unit ProbComp (Option DRKey × List ActivePrfEntry) :=
-    fun st' bEntry hdr dh1 dh2 dh3 dh4? => do
-      match activeFirstSlotBelow M_send bEntry.revSlots bEntry.bIdx k0 hdr.kemCt with
-      | some hit =>
-          return (some (P.hkdfDerive96 (buildSecrets dh1 dh2 dh3 dh4? hit.randSs)), st'.prfCache)
-      | none =>
-          match P.kemDecaps bEntry.pqSk hdr.kemCt with
-          | none => return (none, st'.prfCache)
-          | some ss =>
-              return (some (P.hkdfDerive96 (buildSecrets dh1 dh2 dh3 dh4? ss)), st'.prfCache)
-  let decC (skStar ctStar : Bytes) : ActiveCoreState S → ActiveSpk → HandshakeHdr → Bytes → Bytes →
-      Bytes → Option Bytes → StateT Unit ProbComp (Option DRKey × List ActivePrfEntry) :=
-    fun st' bEntry hdr dh1 dh2 dh3 dh4? => do
-      match activeFirstSlotBelow M_send bEntry.revSlots bEntry.bIdx k1 hdr.kemCt with
-      | some hit =>
-          return (some (P.hkdfDerive96 (buildSecrets dh1 dh2 dh3 dh4? hit.randSs)), st'.prfCache)
-      | none =>
-          let ss? :=
-            if bEntry.bIdx == bStar then
-              if hdr.kemCt == ctStar || hdr.kemCt.length != kyberCtLen then none
-              else P.kemDecaps skStar hdr.kemCt
-            else P.kemDecaps bEntry.pqSk hdr.kemCt
-          match ss? with
-          | none => return (none, st'.prfCache)
-          | some ss =>
-              return (some (P.hkdfDerive96 (buildSecrets dh1 dh2 dh3 dh4? ss)), st'.prfCache)
-  let mkImpl (gAt : ProbComp (Bytes × Bytes × List ActiveKemSlot))
-      (initP : ActiveCoreState S → PreKeyBundleInput → Bytes → Bytes → Bytes → Option Bytes →
-        StateT Unit ProbComp (Option (Bytes × DRKey × List ActivePrfEntry)))
-      (decP : ActiveCoreState S → ActiveSpk → HandshakeHdr → Bytes → Bytes → Bytes → Option Bytes →
-        StateT Unit ProbComp (Option DRKey × List ActivePrfEntry)) :
-      QueryImpl (unifSpec + keyIndSpec S) (StateT (ActiveCoreState S × Unit) ProbComp) :=
-    (QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (ActiveCoreState S × Unit) ProbComp) +
-      (fun q => StateT.mk fun (st, s) => do
-        let ((r, st'), s') ← (activeDispatch P roMode allowRevealDh
-          (fun stx => StateT.lift (if stx.spkCnt == bStar then gAt else genNorm))
-          initP decP q st).run s
-        pure (r, (st', s')) : QueryImpl (keyIndSpec S) (StateT (ActiveCoreState S × Unit) ProbComp))
-  let fin (secb : Bool) (res : Bool × ActiveCoreState S × Unit) : ProbComp Bool :=
-    if activeAllTestedClean hybridCheck res.2.1 then pure (res.1 == secb) else $ᵗ Bool
-  let runH : Bytes × Bytes × List ActiveKemSlot → ProbComp Bool := fun (pkStar, skStar, slotsN) => do
-    let secb ← $ᵗ Bool
-    let res ← (simulateQ (mkImpl (pure (pkStar, skStar, slotsN)) (initK k0) decH) A.run).run
-      (ActiveCoreState.empty S secb, ())
-    fin secb res
-  let runC : Bytes × Bytes × List ActiveKemSlot → ProbComp Bool := fun (pkStar, skStar, slotsN) => do
-    let slStar := (slotsN.find? fun (sl : ActiveKemSlot) => sl.sIdx == sStar).getD dummySlot
-    let secb ← $ᵗ Bool
-    let res ← (simulateQ (mkImpl (pure (pkStar, [], patchChalSlots true sStar slotsN))
-        (initK k1) (decC skStar slStar.ct)) A.run).run (ActiveCoreState.empty S secb, ())
-    fin secb res
-  have hHybPull : activeKemHybridExp S P b roMode allowRevealDh hybridCheck A k0 =ᵈ (genNorm >>= runH) := by
-    unfold activeKemHybridExp
-    have hPerSecb : ∀ secb : Bool,
-        ((simulateQ (activeKemHybridImpl P M_send roMode allowRevealDh k0) A.run).run
-            (ActiveCoreState.empty S secb) >>=
-          fun (b', finalSt) => if activeAllTestedClean hybridCheck finalSt then pure (b' == secb) else $ᵗ Bool) =ᵈ
-        (genNorm >>= fun p =>
-          (simulateQ (mkImpl (pure p) (initK k0) decH) A.run).run (ActiveCoreState.empty S secb, ()) >>= fin secb) := by
-      intro secb
-      have hDrop :
-          ((simulateQ (activeKemHybridImpl P M_send roMode allowRevealDh k0) A.run).run
-              (ActiveCoreState.empty S secb) >>=
-            fun (b', finalSt) => if activeAllTestedClean hybridCheck finalSt then pure (b' == secb) else $ᵗ Bool) =
-          ((simulateQ (mkImpl genNorm (initK k0) decH) A.run).run (ActiveCoreState.empty S secb, ()) >>= fin secb) := by
-        refine drop_unit_stateT _ _ (fun q st => ?_) A.run (ActiveCoreState.empty S secb) _
-        change ((activeDispatch P roMode allowRevealDh _ _ _ q st).run () >>=
-            fun p => pure (p.1.1, (p.1.2, p.2))) =
-          (((activeDispatch P roMode allowRevealDh _ _ _ q st).run () >>= fun p => pure p.1) >>=
-            fun (r, st') => pure (r, (st', ())))
-        simp only [bind_assoc, pure_bind]
-        have hGenEq :
-            (fun stx : ActiveCoreState S =>
-              (StateT.lift (if stx.spkCnt == bStar then genNorm else genNorm) : StateT Unit ProbComp _)) =
-            (fun _ : ActiveCoreState S => do
-              let (pqPk, pqSk) ← StateT.lift (sampleKemKeyGen P)
-              let slots ← StateT.lift (genNormalSlotsLean P M_send pqPk)
-              return (pqPk, pqSk, slots)) := by
-          funext stx; ext u; cases u; simp [genNorm, StateT.run_bind, StateT.run_lift]
-        rw [hGenEq]
-        exact bind_congr fun ⟨⟨_, _⟩, ⟨⟩⟩ => rfl
-      rw [hDrop]
-      exact (evalDist_pull_at_bStar P roMode allowRevealDh bStar genNorm genNorm genNorm pure
-        (by simp [bind_pure]) (initK k0) decH A.run (ActiveCoreState.empty S secb) () (Nat.zero_le bStar)
-        (fin secb)).symm
-    exact (EvalDistEq.bind_right ($ᵗ Bool) hPerSecb).trans (evalDistEq_bind_bind_swap ($ᵗ Bool) genNorm _)
-  have hChalPull : activeKemChalRun S P b roMode allowRevealDh hybridCheck A bStar sStar true =ᵈ (genNorm >>= runC) := by
-    unfold activeKemChalRun
-    simp only [genNorm, bind_assoc, pure_bind]
-    refine evalDistEq_bind_right_of_mem_support (sampleKemKeyGen P) fun (pkStar, skStar) hPkSk => ?_
-    have hPkLen : pkStar.length = kyberPkLen := by
-      simp only [sampleKemKeyGen, mem_support_bind_iff, mem_support_pure_iff] at hPkSk
-      rcases hPkSk with ⟨seed, _, hEq⟩
-      have h1 := congrArg Prod.fst hEq; dsimp only at h1; rw [h1]; exact (hP.kemKeyGen_valid seed).1
-    have hStep1 :
-        (do
-          let rStar ← sampleCoins32
-          match P.kemEncaps pkStar rStar with
-          | none => $ᵗ Bool
-          | some (ss0, ctStar) => do
-              let ss1 ← sampleBytes32
-              let secb ← $ᵗ Bool
-              let (b', finalSt) ←
-                (simulateQ (activeKemChalImpl P M_send roMode allowRevealDh bStar sStar
-                  pkStar skStar ctStar ss0) A.run).run (ActiveCoreState.empty S secb)
-              if activeAllTestedClean hybridCheck finalSt then pure (b' == secb) else $ᵗ Bool) =ᵈ
-        (do
-          let (ctStar, _, slotsC) ←
-            (do
-              let rStar ← sampleCoins32
-              match P.kemEncaps pkStar rStar with
-              | none => pure ([], [], [])
-              | some (ss0, ctStar) => do
-                  let ss1 ← sampleBytes32
-                  let slotsC ← genChalSlotsLean P M_send pkStar ctStar ss0 sStar
-                  pure (ctStar, ss0, slotsC))
-          let secb ← $ᵗ Bool
-          let res ← (simulateQ (mkImpl (pure (pkStar, [], slotsC))
-              (initK k1) (decC skStar ctStar)) A.run).run (ActiveCoreState.empty S secb, ())
-          fin secb res) := by
-      simp only [bind_assoc]
-      refine evalDistEq_bind_right_of_mem_support sampleCoins32 fun rStar hR => ?_
-      have hSome := hP.kemEncaps_isSome pkStar rStar hPkLen (length_of_mem_support_sampleBytes32 hR)
-      cases hEnc : P.kemEncaps pkStar rStar with
-      | none => simp [hEnc] at hSome
-      | some pair =>
-          rcases pair with ⟨ss0, ctStar⟩
-          dsimp only
-          simp only [bind_assoc]
-          refine EvalDistEq.bind_right sampleBytes32 fun _ => ?_
-          simp only [pure_bind]
-          refine (EvalDistEq.bind_right ($ᵗ Bool) fun secb => ?_).trans
-            (evalDistEq_bind_bind_swap ($ᵗ Bool) (genChalSlotsLean P M_send pkStar ctStar ss0 sStar) _)
-          have hDrop :
-              ((simulateQ (activeKemChalImpl P M_send roMode allowRevealDh bStar sStar
-                pkStar skStar ctStar ss0) A.run).run (ActiveCoreState.empty S secb) >>=
-                fun (b', finalSt) => if activeAllTestedClean hybridCheck finalSt then pure (b' == secb) else $ᵗ Bool) =
-              ((simulateQ (mkImpl (genChalSlotsLean P M_send pkStar ctStar ss0 sStar >>=
-                  fun slotsC => pure (pkStar, [], slotsC)) (initK k1) (decC skStar ctStar)) A.run).run
-                (ActiveCoreState.empty S secb, ()) >>= fin secb) := by
-            refine drop_unit_stateT _ _ (fun q st => ?_) A.run (ActiveCoreState.empty S secb) _
-            change ((activeDispatch P roMode allowRevealDh _ _ _ q st).run () >>=
-                fun p => pure (p.1.1, (p.1.2, p.2))) =
-              ((Prod.fst <$> (activeDispatch P roMode allowRevealDh _ _ _ q st).run ()) >>=
-                fun (r, st') => pure (r, (st', ())))
-            simp only [map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind]
-            have hGenEq :
-                (fun stx : ActiveCoreState S =>
-                  (StateT.lift (if stx.spkCnt == bStar then
-                    genChalSlotsLean P M_send pkStar ctStar ss0 sStar >>= fun slotsC => pure (pkStar, [], slotsC)
-                  else genNorm) : StateT Unit ProbComp _)) =
-                (fun st' : ActiveCoreState S => do
-                  if st'.spkCnt == bStar then
-                    let slots ← StateT.lift (genChalSlotsLean P M_send pkStar ctStar ss0 sStar)
-                    return (pkStar, [], slots)
-                  else
-                    let (pqPk, pqSk) ← StateT.lift (sampleKemKeyGen P)
-                    let slots ← StateT.lift (genNormalSlotsLean P M_send pqPk)
-                    return (pqPk, pqSk, slots)) := by
-              funext stx; cases stx.spkCnt == bStar <;>
-                (ext u; cases u; simp [genNorm, StateT.run_bind, StateT.run_lift])
-            rw [hGenEq]
-            exact bind_congr fun ⟨⟨_, _⟩, ⟨⟩⟩ => rfl
-          rw [hDrop]
-          exact (evalDist_pull_at_bStar P roMode allowRevealDh bStar
-            (genChalSlotsLean P M_send pkStar ctStar ss0 sStar) genNorm
-            (genChalSlotsLean P M_send pkStar ctStar ss0 sStar >>= fun slotsC => pure (pkStar, [], slotsC))
-            (fun slotsC => pure (pkStar, [], slotsC)) (EvalDistEq.refl _) (initK k1) (decC skStar ctStar)
-            A.run (ActiveCoreState.empty S secb) () (Nat.zero_le bStar) (fin secb)).symm
-    refine hStep1.trans ?_
-    have hSplit := (evalDist_genNormalSlots_eq_chalSplit hP hPkLen hsStar true).bind_left
-      (fun (ctStar, _, slotsC) => do
-        let secb ← $ᵗ Bool
-        let res ← (simulateQ (mkImpl (pure (pkStar, [], slotsC)) (initK k1) (decC skStar ctStar)) A.run).run
-          (ActiveCoreState.empty S secb, ())
-        fin secb res)
-    exact hSplit.trans (by simp only [runC, bind_assoc, pure_bind]; exact EvalDistEq.refl _)
-  rw [hHybPull.evalDist_eq, hChalPull.evalDist_eq]
-  have hBadEq :
-      𝒟[do
-          let (pkStar, skStar) ← sampleKemKeyGen P
-          let slots ← genNormalSlotsLean P M_send pkStar
-          pure (badAtFirstSlot P skStar slots sStar)] {true} =
-      𝒟[genNorm >>= fun p => pure (badAtFirstSlot P p.2.1 p.2.2 sStar)] {true} := by
-    simp [genNorm]
+  let k0 := bStar * M_send + sStar; let k1 := bStar * M_send + sStar + 1
+  have hBadEq : 𝒟[do
+      let (pkStar, skStar) ← sampleKemKeyGen P
+      let slots ← genNormalSlotsLean P M_send pkStar
+      pure (badAtFirstSlot P skStar slots sStar)] {true} =
+      𝒟[activeGenNorm P M_send >>= fun p => pure (badAtFirstSlot P p.2.1 p.2.2 sStar)] {true} := by
+    simp [activeGenNorm]
   rw [hBadEq]
-  refine boolDist_le_pr_of_eq_on_good genNorm (fun p => badAtFirstSlot P p.2.1 p.2.2 sStar) runH runC ?_
+  refine boolDist_le_pr_of_eq_on_good (activeGenNorm P M_send) (fun p => badAtFirstSlot P p.2.1 p.2.2 sStar) _ _ ?_
   rintro ⟨pk', sk', slots'⟩ hSupp hGood
-  simp only [genNorm, mem_support_bind_iff, mem_support_pure_iff] at hSupp
-  rcases hSupp with ⟨⟨pk0, sk0⟩, hPkSk, slots0, hSlotsN, hEq⟩
-  simp only [Prod.mk.injEq] at hEq
-  rcases hEq with ⟨rfl, rfl, rfl⟩
-  have hPkLen : pk'.length = kyberPkLen := by
-    simp only [sampleKemKeyGen, mem_support_bind_iff, mem_support_pure_iff] at hPkSk
-    rcases hPkSk with ⟨seed, _, hEq⟩
-    have h1 := congrArg Prod.fst hEq; dsimp only at h1; rw [h1]; exact (hP.kemKeyGen_valid seed).1
-  have hOrdN := genNormalSlotsLean_order hP hPkLen hSlotsN
-  have hNdN : (slots'.map (·.sIdx)).Nodup := by rw [hOrdN]; exact List.nodup_reverse.mpr List.nodup_range
-  obtain ⟨_, _, hAllN, _⟩ := genNormalSlotsLean_support hP hPkLen hSlotsN
-  obtain ⟨slStar, hStarMem, hStarIdx⟩ := hAllN sStar hsStar
-  have hFindStar : slots'.find? (fun sl => sl.sIdx == sStar) = some slStar := by
-    rw [← hStarIdx]; exact find?_sIdx_eq_some_of_mem hNdN hStarMem
-  -- Unpack `badAtFirstSlot P sk' slots' sStar = false`
+  obtain ⟨_, hOrdN, _, hAllN⟩ := activeGenNorm_support hP hSupp
+  obtain ⟨slStar, hStarMem, hStarIdx, hFindStar⟩ := hAllN sStar hsStar
   have hGoodImp : (∀ sl ∈ slots', sl.sIdx < sStar → sl.ct ≠ slStar.ct) →
-      ∀ sl ∈ slots', sl.ct = slStar.ct → P.kemDecaps sk' sl.ct = some sl.ss0 := by
-    intro hNoEarly sl hSlMem hSlCt
-    unfold badAtFirstSlot at hGood
-    rw [hFindStar] at hGood
+      ∀ sl ∈ slots', sl.ct = slStar.ct → P.kemDecaps sk' sl.ct = some sl.ss0 := fun hNoEarly sl hSlMem hSlCt => by
+    unfold badAtFirstSlot at hGood; rw [hFindStar] at hGood
     simp only [Bool.and_eq_false_iff, Bool.not_eq_false', List.any_eq_true, List.any_eq_false,
       Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hGood
     rcases hGood with ⟨slE, hEMem, hELt, hECt⟩ | hNoFail
     · exact absurd hECt (hNoEarly slE hEMem hELt)
-    · have hNF := hNoFail sl hSlMem
-      simp only [hSlCt, true_and, ne_eq, not_not] at hNF
-      rw [hSlCt]; exact hNF
-  -- Now prove `𝒟[runH (pk', sk', slots')] = 𝒟[runC (pk', sk', slots')]`!
-  simp only [runH, runC, hFindStar, Option.getD_some]
+    · have hNF := hNoFail sl hSlMem; simp only [hSlCt, true_and, ne_eq, not_not] at hNF; rw [hSlCt]; exact hNF
+  simp only [hFindStar, Option.getD_some, activeDispatchAt]
   refine (EvalDistEq.bind_right ($ᵗ Bool) fun secb => ?_).evalDist_eq
   let RelSpk : ActiveSpk → ActiveSpk → Prop := fun bH bC =>
     (bH.bIdx ≠ bStar ∧ bH = bC ∧ bH.revSlots.map (·.sIdx) = (List.range M_send).reverse) ∨
-    (bH.bIdx = bStar ∧ bC.bIdx = bStar ∧ bH.spkSk = bC.spkSk ∧ bH.spkPk = bC.spkPk ∧
-      bH.spkPkP8 = bC.spkPkP8 ∧ bH.pqPk = bC.pqPk ∧ bH.revealed = bC.revealed ∧
-      bH.pqSk = sk' ∧ bH.revSlots = slots' ∧ bC.revSlots = patchChalSlots true sStar slots')
-  let RelCache : List ActivePrfEntry → Unit → List ActivePrfEntry → Unit → Prop :=
-    fun c1 _ c2 _ => c1 = c2
-  have hMeta : ∀ a b, RelSpk a b →
-      a.bIdx = b.bIdx ∧ a.spkSk = b.spkSk ∧ a.spkPk = b.spkPk ∧ a.spkPkP8 = b.spkPkP8 ∧
-      a.pqPk = b.pqPk ∧ a.revealed = b.revealed := by
-    intro a b hr
-    rcases hr with ⟨_, rfl, _⟩ | ⟨h1, h2, h3, h4, h5, h6, h7, _⟩
-    · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
-    · exact ⟨h1.trans h2.symm, h3, h4, h5, h6, h7⟩
+    (bH.bIdx = bStar ∧ bC = { bH with pqSk := [], revSlots := patchChalSlots true sStar slots' } ∧
+      bH.pqSk = sk' ∧ bH.revSlots = slots')
+  have hMeta : SpkMetaAgree RelSpk := by
+    rintro a b (⟨_, rfl, _⟩ | ⟨_, rfl, _⟩) <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
   have hRev : ∀ a b, RelSpk a b → RelSpk { a with revealed := true } { b with revealed := true } := by
-    intro a b hr
-    rcases hr with ⟨hNe, rfl, hO⟩ | ⟨h1, h2, h3, h4, h5, h6, _, h8, h9, h10⟩
+    rintro a b (⟨hNe, rfl, hO⟩ | ⟨hB, rfl, hSk, hSl⟩)
     · exact Or.inl ⟨hNe, rfl, hO⟩
-    · exact Or.inr ⟨h1, h2, h3, h4, h5, h6, rfl, h8, h9, h10⟩
-  have hOtherCutoff : ∀ {bIdx : Nat} {slList : List ActiveKemSlot} (ct : Bytes),
-      bIdx ≠ bStar → slList.map (·.sIdx) = (List.range M_send).reverse →
-      activeFirstSlotBelow M_send slList bIdx k0 ct = activeFirstSlotBelow M_send slList bIdx k1 ct := by
-    intro bIdx slList ct hNe hO
-    unfold activeFirstSlotBelow
-    have hSub : ∀ sl ∈ slList.reverse, sl.sIdx < M_send := fun sl hsl => by
-      have hM : sl.sIdx ∈ slList.map (·.sIdx) := List.mem_map_of_mem (List.mem_reverse.mp hsl)
-      rw [hO, List.mem_reverse, List.mem_range] at hM; exact hM
-    have hGo : ∀ l : List ActiveKemSlot, (∀ sl ∈ l, sl.sIdx < M_send) →
-        l.find? (fun sl => decide (bIdx * M_send + sl.sIdx < k0) && (ct == sl.ct)) =
-        l.find? (fun sl => decide (bIdx * M_send + sl.sIdx < k1) && (ct == sl.ct)) := by
-      intro l hl
-      induction l with
-      | nil => rfl
-      | cons x xs ih =>
-          have hx := hl x List.mem_cons_self
-          have hIff : (bIdx * M_send + x.sIdx < k0) ↔ (bIdx * M_send + x.sIdx < k1) := by
-            have hNeLin : bIdx * M_send + x.sIdx ≠ bStar * M_send + sStar := by
-              intro hEq
-              have hDiv : (bIdx * M_send + x.sIdx) / M_send = (bStar * M_send + sStar) / M_send :=
-                congrArg (· / M_send) hEq
-              have hPos : 0 < M_send := by omega
-              rw [Nat.mul_comm bIdx M_send, Nat.mul_comm bStar M_send,
-                Nat.mul_add_div hPos, Nat.mul_add_div hPos, Nat.div_eq_of_lt hx,
-                Nat.div_eq_of_lt hsStar, Nat.add_zero, Nat.add_zero] at hDiv
-              exact hNe hDiv
-            omega
-          simp only [List.find?_cons, decide_eq_decide.mpr hIff]
-          cases decide (bIdx * M_send + x.sIdx < k1) && (ct == x.ct)
-          · exact ih fun y hy => hl y (List.mem_cons_of_mem _ hy)
-          · rfl
-    exact hGo slList.reverse hSub
-  have hPatchFSB : ∀ ct,
-      activeFirstSlotBelow M_send (patchChalSlots true sStar slots') bStar k1 ct =
-      (activeFirstSlotBelow M_send slots' bStar k1 ct).map
+    · exact Or.inr ⟨hB, by cases a; rfl, hSk, hSl⟩
+  have hPatchFSB : ∀ ct, activeFirstSlotBelow M_send (patchChalSlots true sStar slots') bStar (bStar * M_send + sStar + 1) ct =
+      (activeFirstSlotBelow M_send slots' bStar (bStar * M_send + sStar + 1) ct).map
         (fun sl => if sl.sIdx == sStar then ⟨sl.sIdx, sl.ct, sl.ss0, sl.ss0⟩ else sl) := fun ct =>
-    firstSlotBelow_map_eq_of_preserve _ (patchChalSlots_sIdx_ct true sStar slots').1
-      (patchChalSlots_sIdx_ct true sStar slots').2 ct
-  refine simulateQ_coreRel_eq (RelSpk := RelSpk) (RelCache := RelCache) hP hMeta hRev ?_ ?_ ?_ A.run
-    (ActiveCoreState.empty S secb) (ActiveCoreState.empty S secb) () ()
-    ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, List.Forall₂.nil⟩
-    (fun a st _ => if activeAllTestedClean hybridCheck st then pure (a == secb) else $ᵗ Bool)
-    (fun a st _ => if activeAllTestedClean hybridCheck st then pure (a == secb) else $ᵗ Bool)
-    (fun a st1 _ st2 _ hR => by rw [coreRel_allTestedClean hMeta hR hybridCheck])
-  · -- `genKem`
-    intro st₁ ⟨⟩ st₂ ⟨⟩ hR k₁ k₂ hk
-    have hSC : st₁.spkCnt = st₂.spkCnt := hR.2.2.2.2.2.2.2.2.2.1
-    have hCa : st₁.prfCache = st₂.prfCache := hR.2.2.2.2.2.2.2.2.2.2.2.2.1
-    rw [hSC]
-    by_cases hB : st₂.spkCnt = bStar
+    firstSlotBelow_map_eq_of_preserve _ (patchChalSlots_sIdx_ct true sStar slots').1 (patchChalSlots_sIdx_ct true sStar slots').2 ct
+  have hHitLt : ∀ {ct : Bytes} {hit : ActiveKemSlot},
+      activeFirstSlotBelow M_send slots' bStar k0 ct = some hit → hit.sIdx < sStar := fun {ct} {_} hHit0 => by
+    have hP' := List.find?_some (p := fun (sl : ActiveKemSlot) => decide (bStar * M_send + sl.sIdx < k0) && (ct == sl.ct)) hHit0
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hP'; omega
+  have hNoEarly : ∀ {ct : Bytes}, activeFirstSlotBelow M_send slots' bStar k0 ct = none → ct = slStar.ct →
+      ∀ sl ∈ slots', sl.sIdx < sStar → sl.ct ≠ slStar.ct := fun hHit0 hCtStar sl hM hLt hEq => by
+    have hN := List.find?_eq_none.mp hHit0 sl (List.mem_reverse.mpr hM)
+    simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq, not_and] at hN; exact hN (by omega) (hCtStar.trans hEq.symm)
+  refine simulateQ_coreRel_fin (RelSpk := RelSpk) (RelCache := fun c1 _ c2 _ => c1 = c2) hP hMeta hRev () () rfl ?_ ?_ ?_ A.run
+  · intro st₁ ⟨⟩ st₂ ⟨⟩ hR k₁ k₂ hk
+    dsimp only; rw [hR.spkCnt]; by_cases hB : st₂.spkCnt = bStar
     · simp only [hB, beq_self_eq_true, ↓reduceIte, StateT.run_lift, pure_bind]
       exact hk pk' sk' [] slots' (patchChalSlots true sStar slots') () ()
-        (fun _ _ _ => Or.inr ⟨hSC ▸ hB, hB, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩) hCa
+        (fun _ _ _ => Or.inr ⟨hR.spkCnt ▸ hB, by simp [hR.spkCnt], rfl, rfl⟩) hR.cache
     · simp only [beq_false_of_ne hB, Bool.false_eq_true, ↓reduceIte, StateT.run_lift, bind_assoc, pure_bind]
-      refine evalDistEq_bind_right_of_mem_support genNorm fun ⟨pqPk, pqSk, slots⟩ hp => ?_
-      have hO : slots.map (·.sIdx) = (List.range M_send).reverse := by
-        simp only [genNorm, mem_support_bind_iff, mem_support_pure_iff] at hp
-        rcases hp with ⟨⟨pk2, sk2⟩, hPS2, sl2, hSl2, hEq2⟩
-        cases hEq2
-        simp only [sampleKemKeyGen, mem_support_bind_iff, mem_support_pure_iff] at hPS2
-        rcases hPS2 with ⟨seed2, _, hEqS⟩
-        have hL2 : pk2.length = kyberPkLen := by
-          have := congrArg Prod.fst hEqS; dsimp only at this; rw [this]; exact (hP.kemKeyGen_valid seed2).1
-        exact genNormalSlotsLean_order hP hL2 hSl2
-      exact hk pqPk pqSk pqSk slots slots () () (fun _ _ _ => by rw [hSC]; exact Or.inl ⟨hB, rfl, hO⟩) hCa
-  · -- `initPlug`
-    intro st₁ ⟨⟩ st₂ ⟨⟩ hR bu dh1 dh2 dh3 dh4? k₁ k₂ _ _ _ _ hk
-    have hSpk := hR.2.2.2.2.2.2.2.2.2.2.2.2.2
-    have hCa : st₁.prfCache = st₂.prfCache := hR.2.2.2.2.2.2.2.2.2.2.2.2.1
-    have hSnd : st₁.sendCnt = st₂.sendCnt := hR.2.2.2.2.2.2.2.2.2.2.1
-    obtain ⟨_, hFind, _⟩ := spkRel_meta_agree hMeta hSpk
-    have hF := hFind (fun _ b => bu.pqspkB == b.pqPk) fun _ a b hab => by rw [(hMeta a b hab).2.2.2.2.1]
-    simp only [initK, hCa, hSnd]
-    generalize st₁.spkBundles.find? (fun p => bu.pqspkB == p.2.pqPk) = o1 at hF ⊢
-    generalize st₂.spkBundles.find? (fun p => bu.pqspkB == p.2.pqPk) = o2 at hF ⊢
-    cases hF with
-    | none =>
-        simp only [StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind]
-        refine EvalDistEq.bind_right sampleBytes32 fun coins => ?_
-        cases P.kemEncaps bu.pqspkB coins with
-        | none => simp only [StateT.run_pure, pure_bind]; exact hk none none () () (Or.inl ⟨rfl, rfl, hCa⟩)
-        | some pair => simp only [StateT.run_pure, pure_bind]; exact hk _ _ () () (Or.inr ⟨pair.2, _, st₂.prfCache, st₂.prfCache, rfl, rfl, rfl⟩)
-    | some hBR =>
-        rename_i p1 p2
-        rcases p1 with ⟨_, bH⟩
-        rcases p2 with ⟨_, bC⟩
-        dsimp only at hBR ⊢
-        rcases hBR with ⟨_, hSpkRel⟩
-        rcases hSpkRel with ⟨hNe, rfl, hO⟩ | ⟨hBH, hBC, _, _, _, _, _, _, hSlH, hSlC⟩
-        · cases bH.revSlots.find? fun sl => sl.sIdx == st₂.sendCnt with
-          | none => simp only [StateT.run_pure, pure_bind]; exact hk none none () () (Or.inl ⟨rfl, rfl, hCa⟩)
-          | some slot =>
-              dsimp only
-              rw [hOtherCutoff slot.ct hNe hO]
-              simp only [StateT.run_pure, pure_bind]
+      refine evalDistEq_bind_right_of_mem_support (activeGenNorm P M_send) fun ⟨pqPk, pqSk, slots⟩ hp => ?_
+      exact hk pqPk pqSk pqSk slots slots () ()
+        (fun _ _ _ => by rw [hR.spkCnt]; exact Or.inl ⟨hB, rfl, (activeGenNorm_support hP hp).2.1⟩) hR.cache
+  · intro st₁ ⟨⟩ st₂ ⟨⟩ hR bu dh1 dh2 dh3 dh4? k₁ k₂ _ _ _ _ hk
+    simp only [activeKemInitPlug, hR.sendCnt]
+    refine initPlug_match_spk hMeta hR hk fun bH bC hSpkRel => ?_
+    have hCa : st₁.prfCache = st₂.prfCache := hR.cache; simp only [hCa]
+    rcases hSpkRel with ⟨hNe, rfl, hO⟩ | ⟨hBH, rfl, _, hSlH⟩
+    · cases bH.revSlots.find? fun sl => sl.sIdx == st₂.sendCnt with
+      | none => simp only [StateT.run_pure, pure_bind]; exact hk none none () () (Or.inl ⟨rfl, rfl, hCa⟩)
+      | some slot =>
+          dsimp only; rw [firstSlotBelow_other_bIdx_eq hsStar hNe hO slot.ct]
+          simp only [StateT.run_pure, pure_bind]
+          exact hk _ _ () () (Or.inr ⟨slot.ct, _, st₂.prfCache, st₂.prfCache, rfl, rfl, rfl⟩)
+    · simp only [hBH, hSlH, patchChalSlots_find?, ↓reduceIte]
+      cases hFS : slots'.find? fun sl => sl.sIdx == st₂.sendCnt with
+      | none => simp only [Option.map_none, StateT.run_pure, pure_bind]; exact hk none none () () (Or.inl ⟨rfl, rfl, hCa⟩)
+      | some slot =>
+          have hSlotMem := List.mem_of_find?_eq_some hFS
+          have hCtEq : (if slot.sIdx == sStar then ActiveKemSlot.mk slot.sIdx slot.ct slot.ss0 slot.ss0 else slot).ct = slot.ct := by split_ifs <;> rfl
+          have hSs0Eq : (if slot.sIdx == sStar then ActiveKemSlot.mk slot.sIdx slot.ct slot.ss0 slot.ss0 else slot).ss0 = slot.ss0 := by split_ifs <;> rfl
+          simp only [Option.map_some, hCtEq, hPatchFSB, firstSlotBelow_step_same_or_hit hOrdN hStarMem hStarIdx slot.ct]
+          cases hHit0 : activeFirstSlotBelow M_send slots' bStar k0 slot.ct with
+          | some hit =>
+              simp only [Option.map_some, beq_false_of_ne (Nat.ne_of_lt (hHitLt hHit0)), Bool.false_eq_true, ↓reduceIte, StateT.run_pure, pure_bind]
               exact hk _ _ () () (Or.inr ⟨slot.ct, _, st₂.prfCache, st₂.prfCache, rfl, rfl, rfl⟩)
-        · simp only [hBH, hBC, hSlH, hSlC]
-          have hFindPatch : (patchChalSlots true sStar slots').find? (fun sl => sl.sIdx == st₂.sendCnt) =
-              (slots'.find? fun sl => sl.sIdx == st₂.sendCnt).map
-                (fun sl => if sl.sIdx == sStar then ⟨sl.sIdx, sl.ct, sl.ss0, sl.ss0⟩ else sl) := by
-            unfold patchChalSlots
-            rw [List.find?_map]
-            congr 2; funext sl; dsimp only [Function.comp_def]; split_ifs <;> rfl
-          rw [hFindPatch]
-          cases hFS : slots'.find? fun sl => sl.sIdx == st₂.sendCnt with
-          | none => simp only [Option.map_none, StateT.run_pure, pure_bind]; exact hk none none () () (Or.inl ⟨rfl, rfl, hCa⟩)
-          | some slot =>
-              simp only [Option.map_some]
-              have hSlotMem := List.mem_of_find?_eq_some hFS
-              have hCtEq : (if slot.sIdx == sStar then ActiveKemSlot.mk slot.sIdx slot.ct slot.ss0 slot.ss0 else slot).ct = slot.ct := by
-                split_ifs <;> rfl
-              have hSs0Eq : (if slot.sIdx == sStar then ActiveKemSlot.mk slot.sIdx slot.ct slot.ss0 slot.ss0 else slot).ss0 = slot.ss0 := by
-                split_ifs <;> rfl
-              rw [hCtEq, hPatchFSB, firstSlotBelow_step_same_or_hit hOrdN hStarMem hStarIdx slot.ct]
-              cases hHit0 : activeFirstSlotBelow M_send slots' bStar k0 slot.ct with
-              | some hit =>
-                  have hHitLt : hit.sIdx < sStar := by
-                    have hP' := List.find?_some (p := fun (sl : ActiveKemSlot) => decide (bStar * M_send + sl.sIdx < k0) && (slot.ct == sl.ct)) hHit0
-                    simp only [Bool.and_eq_true, decide_eq_true_eq] at hP'
-                    omega
-                  simp only [Option.map_some, beq_false_of_ne (Nat.ne_of_lt hHitLt),
-                    Bool.false_eq_true, ↓reduceIte, StateT.run_pure, pure_bind]
+          | none =>
+              cases hEqCt : slot.ct == slStar.ct with
+              | false =>
+                  simp only [Bool.false_eq_true, ↓reduceIte, Option.map_none, hSs0Eq, StateT.run_pure, pure_bind]
                   exact hk _ _ () () (Or.inr ⟨slot.ct, _, st₂.prfCache, st₂.prfCache, rfl, rfl, rfl⟩)
-              | none =>
-                  cases hEqCt : slot.ct == slStar.ct with
-                  | false =>
-                      simp only [Bool.false_eq_true, ↓reduceIte, Option.map_none, hSs0Eq,
-                        StateT.run_pure, pure_bind]
-                      exact hk _ _ () () (Or.inr ⟨slot.ct, _, st₂.prfCache, st₂.prfCache, rfl, rfl, rfl⟩)
-                  | true =>
-                      have hCtStar : slot.ct = slStar.ct := beq_iff_eq.mp hEqCt
-                      simp only [↓reduceIte, Option.map_some, hStarIdx, beq_self_eq_true]
-                      have hNoEarly : ∀ sl ∈ slots', sl.sIdx < sStar → sl.ct ≠ slStar.ct := by
-                        intro sl hM hLt hEq
-                        have hNone := List.find?_eq_none.mp hHit0 sl (List.mem_reverse.mpr hM)
-                        simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq, not_and] at hNone
-                        exact hNone (by omega) (hCtStar.trans hEq.symm)
-                      have hDec1 := hGoodImp hNoEarly slot hSlotMem hCtStar
-                      have hDec2 := hGoodImp hNoEarly slStar hStarMem rfl
-                      rw [hCtStar] at hDec1
-                      have hSsEq : slot.ss0 = slStar.ss0 := Option.some.inj (hDec1.symm.trans hDec2)
-                      rw [hSsEq]
-                      simp only [StateT.run_pure, pure_bind]
-                      exact hk _ _ () () (Or.inr ⟨slot.ct, _, st₂.prfCache, st₂.prfCache, rfl, rfl, rfl⟩)
-  · -- `decPlug`
-    intro st₁ ⟨⟩ st₂ ⟨⟩ hR bH bC hdr dh1 dh2 dh3 dh4? k₁ k₂ hSpkRel hCtLen _ _ _ _ hk
-    have hCa : st₁.prfCache = st₂.prfCache := hR.2.2.2.2.2.2.2.2.2.2.2.2.1
-    simp only [decH, decC, hCa]
-    rcases hSpkRel with ⟨hNe, rfl, hO⟩ | ⟨hBH, hBC, _, _, _, _, _, hSkH, hSlH, hSlC⟩
-    · simp only [beq_false_of_ne hNe, Bool.false_eq_true, ↓reduceIte, hOtherCutoff hdr.kemCt hNe hO]
+              | true =>
+                  have hCtStar : slot.ct = slStar.ct := beq_iff_eq.mp hEqCt
+                  have hDec1 := hGoodImp (hNoEarly hHit0 hCtStar) slot hSlotMem hCtStar
+                  have hDec2 := hGoodImp (hNoEarly hHit0 hCtStar) slStar hStarMem rfl
+                  rw [hCtStar] at hDec1
+                  simp only [↓reduceIte, Option.map_some, hStarIdx, beq_self_eq_true,
+                    Option.some.inj (hDec1.symm.trans hDec2), StateT.run_pure, pure_bind]
+                  exact hk _ _ () () (Or.inr ⟨slot.ct, _, st₂.prfCache, st₂.prfCache, rfl, rfl, rfl⟩)
+  · intro st₁ ⟨⟩ st₂ ⟨⟩ hR bH bC hdr dh1 dh2 dh3 dh4? k₁ k₂ hSpkRel hCtLen _ _ _ _ hk
+    have hCa : st₁.prfCache = st₂.prfCache := hR.cache
+    simp only [activeKemDecPlug, activeKemChalDecPlug, hCa]
+    rcases hSpkRel with ⟨hNe, rfl, hO⟩ | ⟨hBH, rfl, hSkH, hSlH⟩
+    · simp only [beq_false_of_ne hNe, Bool.false_eq_true, ↓reduceIte, firstSlotBelow_other_bIdx_eq hsStar hNe hO hdr.kemCt]
       cases activeFirstSlotBelow M_send bH.revSlots bH.bIdx k1 hdr.kemCt with
-      | some hit => simp only [StateT.run_pure, pure_bind]; exact hk _ st₂.prfCache st₂.prfCache () () rfl
-      | none =>
-          cases P.kemDecaps bH.pqSk hdr.kemCt <;>
-            (simp only [StateT.run_pure, pure_bind]; exact hk _ st₂.prfCache st₂.prfCache () () rfl)
-    · simp only [hBH, hBC, hSkH, hSlH, hSlC, beq_self_eq_true, ↓reduceIte, hPatchFSB]
-      rw [firstSlotBelow_step_same_or_hit hOrdN hStarMem hStarIdx hdr.kemCt]
+      | some _ => simp only [StateT.run_pure, pure_bind]; exact hk _ st₂.prfCache st₂.prfCache () () rfl
+      | none => cases P.kemDecaps bH.pqSk hdr.kemCt <;> (simp only [StateT.run_pure, pure_bind]; exact hk _ st₂.prfCache st₂.prfCache () () rfl)
+    · simp only [hBH, hSkH, hSlH, beq_self_eq_true, ↓reduceIte, hPatchFSB,
+        firstSlotBelow_step_same_or_hit hOrdN hStarMem hStarIdx hdr.kemCt]
       cases hHit0 : activeFirstSlotBelow M_send slots' bStar k0 hdr.kemCt with
       | some hit =>
-          have hHitLt : hit.sIdx < sStar := by
-            have hP' := List.find?_some (p := fun (sl : ActiveKemSlot) => decide (bStar * M_send + sl.sIdx < k0) && (hdr.kemCt == sl.ct)) hHit0
-            simp only [Bool.and_eq_true, decide_eq_true_eq] at hP'
-            omega
-          simp only [Option.map_some, beq_false_of_ne (Nat.ne_of_lt hHitLt),
-            Bool.false_eq_true, ↓reduceIte, StateT.run_pure, pure_bind]
+          simp only [Option.map_some, beq_false_of_ne (Nat.ne_of_lt (hHitLt hHit0)), Bool.false_eq_true, ↓reduceIte, StateT.run_pure, pure_bind]
           exact hk _ st₂.prfCache st₂.prfCache () () rfl
       | none =>
           cases hEqCt : hdr.kemCt == slStar.ct with
           | false =>
               have hLenB : (hdr.kemCt.length != kyberCtLen) = false := by simp [hCtLen]
               simp only [hLenB, Bool.or_false, Bool.false_eq_true, ↓reduceIte, Option.map_none]
-              cases P.kemDecaps sk' hdr.kemCt <;>
-                (simp only [StateT.run_pure, pure_bind]; exact hk _ st₂.prfCache st₂.prfCache () () rfl)
+              cases P.kemDecaps sk' hdr.kemCt <;> (simp only [StateT.run_pure, pure_bind]; exact hk _ st₂.prfCache st₂.prfCache () () rfl)
           | true =>
               have hCtStar : hdr.kemCt = slStar.ct := beq_iff_eq.mp hEqCt
-              simp only [↓reduceIte, Option.map_some, hStarIdx, beq_self_eq_true]
-              have hNoEarly : ∀ sl ∈ slots', sl.sIdx < sStar → sl.ct ≠ slStar.ct := by
-                intro sl hM hLt hEq
-                have hNone := List.find?_eq_none.mp hHit0 sl (List.mem_reverse.mpr hM)
-                simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq, not_and] at hNone
-                exact hNone (by omega) (hCtStar.trans hEq.symm)
-              have hDecStar := hGoodImp hNoEarly slStar hStarMem rfl
-              rw [hCtStar, hDecStar]
-              simp only [StateT.run_pure, pure_bind]
+              simp only [↓reduceIte, Option.map_some, hStarIdx, beq_self_eq_true, hCtStar,
+                hGoodImp (hNoEarly hHit0 hCtStar) slStar hStarMem rfl, StateT.run_pure, pure_bind]
               exact hk _ st₂.prfCache st₂.prfCache () () rfl
 
 private theorem sum_fin_mul_mod (M_spk M_send : Nat) (f : Nat → ℝ≥0∞) :
@@ -2988,92 +2170,59 @@ private theorem sum_fin_mul_mod (M_spk M_send : Nat) (f : Nat → ℝ≥0∞) :
   | zero => simp
   | succ m ih =>
       rw [Nat.succ_mul, Finset.sum_range_add, ih]
-      have hMod : (∑ i ∈ Finset.range M_send, f ((m * M_send + i) % M_send)) =
-          ∑ s ∈ Finset.range M_send, f s := by
-        refine Finset.sum_congr rfl fun i hi => ?_
-        rw [Finset.mem_range] at hi
-        rw [Nat.mul_add_mod_self_right, Nat.mod_eq_of_lt hi]
+      have hMod : (∑ i ∈ Finset.range M_send, f ((m * M_send + i) % M_send)) = ∑ s ∈ Finset.range M_send, f s :=
+        Finset.sum_congr rfl fun i hi => by
+          rw [Finset.mem_range] at hi; rw [Nat.mul_add_mod_self_right, Nat.mod_eq_of_lt hi]
       rw [hMod, Nat.cast_succ, add_mul, one_mul]
 
-set_option maxHeartbeats 400000 in
+private theorem boolDist_sampleFin_eq_game_bias {M : Nat} [NeZero M] (run : Fin M → Bool → ProbComp Bool)
+    (gameExp : ProbComp Bool)
+    (hGame : gameExp =ᵈ (do let bBit ← $ᵗ Bool; let k ← sampleFin M; let z ← run k bBit; pure (z == bBit))) :
+    𝒟[sampleFin M >>= fun k => run k true].boolDist 𝒟[sampleFin M >>= fun k => run k false] =
+      𝒟[gameExp].boolBias := by
+  have hAvg : (do let bBit ← $ᵗ Bool; let k ← sampleFin M; let z ← run k bBit; pure (z == bBit)) =
+      (do let bBit ← $ᵗ Bool
+          let z ← if bBit then sampleFin M >>= fun k => run k true else sampleFin M >>= fun k => run k false
+          pure (z == bBit)) :=
+    bind_congr fun bBit => by cases bBit <;> simp
+  rw [hGame.evalDist_eq, hAvg]
+  exact (boolBias_bind_uniformBool_beq_eq_boolDist _ _).symm
+
 /-- **Hop 2 (`KemIndCca`):** For any bounded adversary `A` with `0 < activeMSpk S b` and
 `0 < activeMSend S b`,
 `𝒟[H_0].boolDist 𝒟[H_M] ≤ (M_spk * M_send) * KemIndCca P (dslKemCcaAdv ...) + (M_spk * M_send) * δ`. -/
 theorem active_hop2_kemCca_bound {S : Setup} {P : Primitives} {b : QueryBudget}
     (hP : CryptoWellFormedPrimitivesδ P) {δ : ℝ≥0∞} (hδ : KemDeltaCorrect P δ)
-    (roMode allowRevealDh hybridCheck : Bool)
-    (A : BoundedAdv (KeyIndAdversary S) b)
+    (roMode allowRevealDh hybridCheck : Bool) (A : BoundedAdv (KeyIndAdversary S) b)
     (hSpkPos : 0 < activeMSpk S b) (hSendPos : 0 < activeMSend S b) :
     let M := activeMSpk S b * activeMSend S b
     𝒟[activeKemHybridExp S P b roMode allowRevealDh hybridCheck A.1 0].boolDist
       𝒟[activeKemHybridExp S P b roMode allowRevealDh hybridCheck A.1 M] ≤
       (M : ℝ≥0∞) * KemIndCca P (dslKemCcaAdv S b roMode allowRevealDh hybridCheck A.1) +
         (M : ℝ≥0∞) * δ := by
-  set M_spk := activeMSpk S b
-  set M_send := activeMSend S b
-  set M := M_spk * M_send
-  have hMpos : 0 < M := Nat.mul_pos hSpkPos hSendPos
-  have : NeZero M := ⟨Nat.ne_of_gt hMpos⟩
-  let H : Nat → ProbComp Bool := activeKemHybridExp S P b roMode allowRevealDh hybridCheck A.1
-  let R_true : Fin M → ProbComp Bool := fun k =>
-    activeKemChalRun S P b roMode allowRevealDh hybridCheck A.1 (k.val / M_send) (k.val % M_send) true
-  let R_false : Fin M → ProbComp Bool := fun k =>
-    activeKemChalRun S P b roMode allowRevealDh hybridCheck A.1 (k.val / M_send) (k.val % M_send) false
-  let fEps : ℕ → ℝ≥0∞ := fun s =>
-    𝒟[do
-        let (pkStar, skStar) ← sampleKemKeyGen P
-        let slots ← genNormalSlotsLean P M_send pkStar
-        pure (badAtFirstSlot P skStar slots s)] {true}
-  let ε : Fin M → ℝ≥0∞ := fun k => fEps (k.val % M_send)
-  have hTrue : ∀ k : Fin M, 𝒟[H k.val].boolDist 𝒟[R_true k] ≤ ε k := by
-    intro k
-    have hMod : k.val % M_send < M_send := Nat.mod_lt _ hSendPos
-    have hDivMod : k.val / M_send * M_send + k.val % M_send = k.val := by
-      rw [Nat.mul_comm]; exact Nat.div_add_mod k.val M_send
-    have hB := boolDist_activeKemHybrid_chalRun_true_le hP roMode allowRevealDh hybridCheck A.1 (bStar := k.val / M_send) hMod
-    change 𝒟[activeKemHybridExp S P b roMode allowRevealDh hybridCheck A.1 (k.val / M_send * M_send + k.val % M_send)].boolDist
-      𝒟[R_true k] ≤ ε k at hB
-    rw [hDivMod] at hB
-    exact hB
-  have hFalse : ∀ k : Fin M, 𝒟[R_false k] = 𝒟[H (k.val + 1)] := by
-    intro k
-    have hMod : k.val % M_send < M_send := Nat.mod_lt _ hSendPos
-    have hDivMod : k.val / M_send * M_send + k.val % M_send = k.val := by
-      rw [Nat.mul_comm]; exact Nat.div_add_mod k.val M_send
-    have hEq := (evalDist_activeKemChalRun_false_eq_hybrid hP roMode allowRevealDh hybridCheck A.1 (bStar := k.val / M_send) hMod).evalDist_eq
-    change 𝒟[R_false k] = 𝒟[activeKemHybridExp S P b roMode allowRevealDh hybridCheck A.1
-      (k.val / M_send * M_send + k.val % M_send + 1)] at hEq
-    rw [hDivMod] at hEq
-    exact hEq
-  have hSum : (∑ k : Fin M, ε k) ≤ (M : ℝ≥0∞) * δ := by
-    calc (∑ k : Fin M, ε k)
+  set M_spk := activeMSpk S b; set M_send := activeMSend S b; set M := M_spk * M_send
+  have : NeZero M := ⟨Nat.ne_of_gt (Nat.mul_pos hSpkPos hSendPos)⟩
+  let H := activeKemHybridExp S P b roMode allowRevealDh hybridCheck A.1
+  let run (k : Fin M) (bBit : Bool) := activeKemChalRun S P b roMode allowRevealDh hybridCheck A.1 (k.val / M_send) (k.val % M_send) bBit
+  let fEps (s : ℕ) : ℝ≥0∞ := 𝒟[do let (pk, sk) ← sampleKemKeyGen P; let sl ← genNormalSlotsLean P M_send pk; pure (badAtFirstSlot P sk sl s)] {true}
+  have hDivMod : ∀ k : Fin M, k.val / M_send * M_send + k.val % M_send = k.val := fun k => by
+    rw [Nat.mul_comm]; exact Nat.div_add_mod k.val M_send
+  have hSum : (∑ k : Fin M, fEps (k.val % M_send)) ≤ (M : ℝ≥0∞) * δ := by
+    calc (∑ k : Fin M, fEps (k.val % M_send))
         = (M_spk : ℝ≥0∞) * ∑ s ∈ Finset.range M_send, fEps s := sum_fin_mul_mod M_spk M_send fEps
-      _ ≤ (M_spk : ℝ≥0∞) * ((M_send : ℝ≥0∞) * δ) :=
-          mul_le_mul' le_rfl (sum_pr_badAtFirstSlot_le hP hδ M_send)
+      _ ≤ (M_spk : ℝ≥0∞) * ((M_send : ℝ≥0∞) * δ) := mul_le_mul' le_rfl (sum_pr_badAtFirstSlot_le hP hδ M_send)
       _ = (M : ℝ≥0∞) * δ := by simp [M, Nat.cast_mul, mul_assoc]
-  have hTele := boolDist_uniformAvg_telescope_sum M H R_true R_false ε ((M : ℝ≥0∞) * δ)
-    hTrue hFalse hSum
-  have hCcaEq :
-      𝒟[sampleFin M >>= R_true].boolDist 𝒟[sampleFin M >>= R_false] =
-        KemIndCca P (dslKemCcaAdv S b roMode allowRevealDh hybridCheck A.1) := by
-    have hDsl := evalDist_kemIndCcaExp_dslKemCcaAdv (P := P) hSpkPos hSendPos roMode allowRevealDh hybridCheck A
-    have hAvg :
-        (do
-          let bBit ← $ᵗ Bool
-          let k ← sampleFin M
-          let z ← activeKemChalRun S P b roMode allowRevealDh hybridCheck A.1
-            (k.val / M_send) (k.val % M_send) bBit
-          pure (z == bBit)) =
-        (do
-          let bBit ← $ᵗ Bool
-          let z ← if bBit then sampleFin M >>= R_true else sampleFin M >>= R_false
-          pure (z == bBit)) := by
-      refine bind_congr fun bBit => ?_
-      cases bBit <;> simp [R_true, R_false]
-    have hBias := boolBias_bind_uniformBool_beq_eq_boolDist (sampleFin M >>= R_true) (sampleFin M >>= R_false)
-    unfold KemIndCca
-    rw [hDsl.evalDist_eq, hAvg]
-    exact hBias.symm
+  have hTele := boolDist_uniformAvg_telescope_sum M H (fun k => run k true) (fun k => run k false)
+    (fun k => fEps (k.val % M_send)) ((M : ℝ≥0∞) * δ)
+    (fun k => by
+      have hB := boolDist_activeKemHybrid_chalRun_true_le hP roMode allowRevealDh hybridCheck A.1 (bStar := k.val / M_send) (Nat.mod_lt k.val hSendPos)
+      rwa [hDivMod k] at hB)
+    (fun k => by
+      have hEq := (evalDist_activeKemChalRun_false_eq_hybrid hP roMode allowRevealDh hybridCheck A.1 (bStar := k.val / M_send) (Nat.mod_lt k.val hSendPos)).evalDist_eq
+      rwa [hDivMod k] at hEq) hSum
+  have hCcaEq : 𝒟[sampleFin M >>= fun k => run k true].boolDist 𝒟[sampleFin M >>= fun k => run k false] =
+      KemIndCca P (dslKemCcaAdv S b roMode allowRevealDh hybridCheck A.1) :=
+    boolDist_sampleFin_eq_game_bias run _ (evalDist_kemIndCcaExp_dslKemCcaAdv (P := P) hSpkPos hSendPos roMode allowRevealDh hybridCheck A)
   rwa [hCcaEq] at hTele
 
 /-! ## §4. Hop 3: Transition `H_M = F_0` & HKDF-PRF (`F_0` to `F_M`) -/
@@ -3115,12 +2264,7 @@ private theorem spkCapInv_lt_tot {S : Setup} {st : ActiveCoreState S} (hInv : Sp
   omega
 
 private theorem activeDispatch_spkCapInv_step {S : Setup} {P : Primitives} {σ : Type}
-    {roMode allowRevealDh : Bool}
-    {gen : ActiveCoreState S → StateT σ ProbComp (Bytes × Bytes × List ActiveKemSlot)}
-    {init : ActiveCoreState S → PreKeyBundleInput → Bytes → Bytes → Bytes → Option Bytes →
-      StateT σ ProbComp (Option (Bytes × DRKey × List ActivePrfEntry))}
-    {dec : ActiveCoreState S → ActiveSpk → HandshakeHdr → Bytes → Bytes → Bytes →
-      Option Bytes → StateT σ ProbComp (Option DRKey × List ActivePrfEntry)}
+    {roMode allowRevealDh : Bool} {gen : GenPlug S σ} {init : InitPlug S σ} {dec : DecPlug S σ}
     {q : KeyIndQuery S} {st : ActiveCoreState S} {s : σ}
     (hInv : SpkCapInv st)
     {p : (KeyIndResponse × ActiveCoreState S) × σ}
@@ -3151,61 +2295,74 @@ private theorem activeDispatch_spkCapInv_step {S : Setup} {P : Primitives} {σ :
         List.any_eq_true.mpr ⟨x, hx, beq_iff_eq.mpr hEq⟩
       rw [hDup] at hA; cases hA
 
+private theorem coreRel_eq_state {S : Setup} {σ₁ σ₂ : Type}
+    {RelSpk : ActiveSpk → ActiveSpk → Prop} {RelCache : List ActivePrfEntry → σ₁ → List ActivePrfEntry → σ₂ → Prop}
+    {st₁ st₂ : ActiveCoreState S} {s₁ : σ₁} {s₂ : σ₂}
+    (hR : CoreRel RelSpk RelCache st₁ s₁ st₂ s₂)
+    (hSpkEq : ∀ a b, RelSpk a b → a = b) (hCacheEq : RelCache st₁.prfCache s₁ st₂.prfCache s₂ → st₁.prfCache = st₂.prfCache) :
+    st₁ = st₂ := by
+  have hSpk : st₁.spkBundles = st₂.spkBundles := by
+    have hF := hR.spkBundles
+    generalize st₁.spkBundles = l1, st₂.spkBundles = l2 at hF ⊢
+    induction hF with
+    | nil => rfl
+    | cons hHd _ ih =>
+        rcases hHd with ⟨hK, hE⟩; have hB := hSpkEq _ _ hE
+        cases ‹(Nat × Nat) × ActiveSpk›; cases ‹(Nat × Nat) × ActiveSpk›
+        dsimp only at hK hB; subst hK hB; rw [ih]
+  have hC := hCacheEq hR.cache
+  cases st₁; cases st₂
+  have := hR.principals; have := hR.opkEntries; have := hR.advKeysP8; have := hR.sessions
+  have := hR.respSessions; have := hR.usedRecvOPK; have := hR.usedRecvNoOPK; have := hR.seenTriples
+  have := hR.secb; have := hR.spkCnt; have := hR.sendCnt; have := hR.recvCnt
+  simp_all only
+
 /-- Exact equality `activeKemHybridExp ... M =ᵈ activePrfHybridExp ... 0` for any bounded adversary. -/
 theorem evalDist_activeKemHybridM_eq_activePrfHybrid0 {S : Setup} {P : Primitives} {b : QueryBudget}
-    (hP : CryptoWellFormedPrimitivesδ P)
-    (roMode allowRevealDh hybridCheck : Bool)
+    (hP : CryptoWellFormedPrimitivesδ P) (roMode allowRevealDh hybridCheck : Bool)
     (A : BoundedAdv (KeyIndAdversary S) b) :
     let M := activeMSpk S b * activeMSend S b
     activeKemHybridExp S P b roMode allowRevealDh hybridCheck A.1 M =ᵈ
       activePrfHybridExp S P b roMode allowRevealDh hybridCheck A.1 0 := by
   classical
-  set M_spk := activeMSpk S b
-  set M_send := activeMSend S b
-  set M := M_spk * M_send
+  set M_spk := activeMSpk S b; set M_send := activeMSend S b; set M := M_spk * M_send
   let RelSpk : ActiveSpk → ActiveSpk → Prop := fun b1 b2 =>
     b1 = b2 ∧ b1.bIdx < M_spk ∧ b1.revSlots.map (·.sIdx) = (List.range M_send).reverse
-  let RelCache : List ActivePrfEntry → Unit → List ActivePrfEntry → Unit → Prop :=
-    fun c1 _ c2 _ => c1 = c2
-  have hMeta : ∀ a b, RelSpk a b →
-      a.bIdx = b.bIdx ∧ a.spkSk = b.spkSk ∧ a.spkPk = b.spkPk ∧ a.spkPkP8 = b.spkPkP8 ∧
-      a.pqPk = b.pqPk ∧ a.revealed = b.revealed := by
-    rintro a _ ⟨rfl, _, _⟩; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+  let RelCache : List ActivePrfEntry → Unit → List ActivePrfEntry → Unit → Prop := fun c1 _ c2 _ => c1 = c2
+  have hMeta : SpkMetaAgree RelSpk := by rintro a _ ⟨rfl, _, _⟩; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
   have hRev : ∀ a b, RelSpk a b → RelSpk { a with revealed := true } { b with revealed := true } := by
     rintro a _ ⟨rfl, h1, h2⟩; exact ⟨rfl, h1, h2⟩
+  have hAllLt : ∀ (bE : ActiveSpk), bE.bIdx < M_spk → bE.revSlots.map (·.sIdx) = (List.range M_send).reverse →
+      ∀ sl ∈ bE.revSlots, bE.bIdx * M_send + sl.sIdx < M := fun bE hbLt hbOrd sl hsl => by
+    have hM := slot_sIdx_lt_of_ord hbOrd hsl
+    have h1 : (bE.bIdx + 1) * M_send ≤ M_spk * M_send := Nat.mul_le_mul_right M_send hbLt
+    rw [Nat.add_mul, Nat.one_mul] at h1; omega
+  let runF (impl : QueryImpl (unifSpec + keyIndSpec S) (StateT (ActiveCoreState S) ProbComp))
+      (oa : OracleComp (unifSpec + keyIndSpec S) Bool) (st : ActiveCoreState S) : ProbComp Bool :=
+    (simulateQ impl oa).run st >>= fun (b', finalSt) =>
+      if activeAllTestedClean hybridCheck finalSt then pure (b' == finalSt.secb) else $ᵗ Bool
   have hMain : ∀ (oa : OracleComp (unifSpec + keyIndSpec S) Bool) (qOnRem qTotRem : Nat),
-      oa.IsQueryBoundP isKeyIndOnlineQuery qOnRem →
-      oa.IsQueryBoundP (fun q => isGameQuery q = true) qTotRem →
-      ∀ (st : ActiveCoreState S),
-        SpkCapInv st →
-        st.spkCnt + min qOnRem qTotRem ≤ activeMOn S b →
+      oa.IsQueryBoundP isKeyIndOnlineQuery qOnRem → oa.IsQueryBoundP (fun q => isGameQuery q = true) qTotRem →
+      ∀ (st : ActiveCoreState S), SpkCapInv st → st.spkCnt + min qOnRem qTotRem ≤ activeMOn S b →
         (∀ p ∈ st.spkBundles, p.2.bIdx < M_spk ∧ p.2.revSlots.map (·.sIdx) = (List.range M_send).reverse) →
-        ((simulateQ (activeKemHybridImpl P M_send roMode allowRevealDh M) oa).run st >>=
-          fun (b', finalSt) => if activeAllTestedClean hybridCheck finalSt then pure (b' == finalSt.secb) else $ᵗ Bool) =ᵈ
-        ((simulateQ (activePrfHybridImpl P M_send roMode allowRevealDh 0) oa).run st >>=
-          fun (b', finalSt) => if activeAllTestedClean hybridCheck finalSt then pure (b' == finalSt.secb) else $ᵗ Bool) := by
+        runF (activeKemHybridImpl P M_send roMode allowRevealDh M) oa st =ᵈ
+          runF (activePrfHybridImpl P M_send roMode allowRevealDh 0) oa st := by
     intro oa
     induction oa using OracleComp.inductionOn with
-    | pure a => intro _ _ _ _ st _ _ _; simp only [simulateQ_pure, StateT.run_pure, pure_bind]; exact EvalDistEq.refl _
+    | pure a => intro _ _ _ _ _ _ _ _; simp only [runF, simulateQ_pure, StateT.run_pure, pure_bind]; rfl
     | query_bind q k ih =>
         intro qOnRem qTotRem hBOn hBTot st hCap hOnRem hSpks
         rw [isQueryBoundP_query_bind_iff] at hBOn hBTot
-        simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
+        simp only [runF, simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
           id_map, StateT.run_bind, bind_assoc]
         cases q with
         | inl u =>
-            have hBO' : ∀ v, (k v).IsQueryBoundP isKeyIndOnlineQuery qOnRem := fun v => by
-              have h := hBOn.2 v
-              simp only [isKeyIndOnlineQuery, ↓reduceIte] at h
-              exact h
-            have hBT' : ∀ v, (k v).IsQueryBoundP (fun q => isGameQuery q = true) qTotRem := fun v => by
-              have h := hBTot.2 v
-              simp only [isGameQuery, Bool.false_eq_true, ↓reduceIte] at h
-              exact h
             simp only [activeKemHybridImpl, activePrfHybridImpl]
-            rw [liftTarget_add_inl_run, liftTarget_add_inl_run]
-            simp only [bind_assoc, pure_bind]
-            exact EvalDistEq.bind_right _ fun v => ih v qOnRem qTotRem (hBO' v) (hBT' v) st hCap hOnRem hSpks
+            rw [liftTarget_add_inl_run, liftTarget_add_inl_run]; simp only [bind_assoc, pure_bind]
+            exact EvalDistEq.bind_right _ fun v => ih v qOnRem qTotRem
+              (by have h := hBOn.2 v; simp only [isKeyIndOnlineQuery, ↓reduceIte] at h; exact h)
+              (by have h := hBTot.2 v; simp only [isGameQuery, Bool.false_eq_true, ↓reduceIte] at h; exact h)
+              st hCap hOnRem hSpks
         | inr kq =>
             have hRelSelf : CoreRel RelSpk RelCache st () st () :=
               ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
@@ -3215,574 +2372,304 @@ theorem evalDist_activeKemHybridM_eq_activePrfHybrid0 {S : Setup} {P : Primitive
             have hTotPos : 0 < qTotRem := hBTot.1.resolve_left (by simp [isGameQuery])
             simp only [activeKemHybridImpl, activePrfHybridImpl, QueryImpl.add_apply_inr, StateT.run_mk,
               activeKemHybridStep, activePrfHybridStep, bind_assoc, pure_bind]
-            have hLeftStrip : ∀ (impl : QueryImpl (unifSpec + keyIndSpec S) (StateT (ActiveCoreState S) ProbComp))
-                gen init dec,
+            have hLeftStrip : ∀ impl gen init dec,
+                ((activeDispatch P roMode allowRevealDh gen init dec kq st).run () >>= fun p => runF impl (k p.1.1) p.1.2) =ᵈ
                 ((activeDispatch P roMode allowRevealDh gen init dec kq st).run () >>= fun p =>
-                  (simulateQ impl (k p.1.1)).run p.1.2 >>=
-                    fun (b', finalSt) => if activeAllTestedClean hybridCheck finalSt then pure (b' == finalSt.secb) else $ᵗ Bool) =ᵈ
-                ((activeDispatch P roMode allowRevealDh gen init dec kq st).run () >>= fun p =>
-                  if hOk : SpkCapInv p.1.2 ∧ p.1.2.spkCnt + min qOn' qTot' ≤ activeMOn S b then
-                    (simulateQ impl (k p.1.1)).run p.1.2 >>=
-                      fun (b', finalSt) => if activeAllTestedClean hybridCheck finalSt then pure (b' == finalSt.secb) else $ᵗ Bool
-                  else pure false) := by
-              intro impl gen init dec
-              refine evalDistEq_bind_right_of_mem_support _ fun p hp => ?_
-              have hCap' := activeDispatch_spkCapInv_step hCap hp
-              obtain ⟨_, hUp, hNoG⟩ := activeDispatch_spkCnt_bounds hp
-              have hOn' : p.1.2.spkCnt + min qOn' qTot' ≤ activeMOn S b := by
-                dsimp only [qOn', qTot']
-                by_cases hO : isKeyIndOnlineQuery (.inr kq)
-                · have hOnPos : 0 < qOnRem := hBOn.1.resolve_left (not_not.mpr hO)
-                  simp only [hO, ↓reduceIte]; omega
-                · have hNotG : ∀ u j, kq = .genSPK u j →
-                      (st.spkBundles.any fun x => x.1 == (u.val, j.val)) = true ∨
-                      (st.principals.find? fun x => x.1 == u.val) = none := by
-                    intro u j hEq; subst hEq; simp [isKeyIndOnlineQuery] at hO
-                  simp only [hO, ↓reduceIte, hNoG hNotG]
-                  omega
-              simp only [hCap', hOn', and_self, ↓reduceDIte]
-              exact EvalDistEq.refl _
+                  if SpkCapInv p.1.2 ∧ p.1.2.spkCnt + min qOn' qTot' ≤ activeMOn S b then
+                    runF impl (k p.1.1) p.1.2 else pure false) := fun impl gen init dec =>
+              evalDistEq_bind_right_of_mem_support _ fun p hp => by
+                have hCap' := activeDispatch_spkCapInv_step hCap hp
+                obtain ⟨_, hUp, hNoG⟩ := activeDispatch_spkCnt_bounds hp
+                have hOn' : p.1.2.spkCnt + min qOn' qTot' ≤ activeMOn S b := by
+                  dsimp only [qOn', qTot']; by_cases hO : isKeyIndOnlineQuery (.inr kq)
+                  · have hOnPos : 0 < qOnRem := hBOn.1.resolve_left (not_not.mpr hO)
+                    simp only [hO, ↓reduceIte]; omega
+                  · simp only [hO, ↓reduceIte, hNoG fun u j hEq => by subst hEq; simp [isKeyIndOnlineQuery] at hO]; omega
+                simp only [hCap', hOn', and_self, ↓reduceIte]; rfl
             refine (hLeftStrip _ _ _ _).trans (EvalDistEq.trans ?_ (hLeftStrip _ _ _ _).symm)
             refine activeDispatch_coreRel_eq (RelSpk := RelSpk) (RelCache := RelCache) hP hMeta hRev
-              (fun r st' _ =>
-                if hOk : SpkCapInv st' ∧ st'.spkCnt + min qOn' qTot' ≤ activeMOn S b then
-                  (simulateQ (activeKemHybridImpl P M_send roMode allowRevealDh M) (k r)).run st' >>=
-                    fun (b', finalSt) => if activeAllTestedClean hybridCheck finalSt then pure (b' == finalSt.secb) else $ᵗ Bool
-                else pure false)
-              (fun r st' _ =>
-                if hOk : SpkCapInv st' ∧ st'.spkCnt + min qOn' qTot' ≤ activeMOn S b then
-                  (simulateQ (activePrfHybridImpl P M_send roMode allowRevealDh 0) (k r)).run st' >>=
-                    fun (b', finalSt) => if activeAllTestedClean hybridCheck finalSt then pure (b' == finalSt.secb) else $ᵗ Bool
-                else pure false)
+              (fun r st' _ => if SpkCapInv st' ∧ st'.spkCnt + min qOn' qTot' ≤ activeMOn S b then
+                runF (activeKemHybridImpl P M_send roMode allowRevealDh M) (k r) st' else pure false)
+              (fun r st' _ => if SpkCapInv st' ∧ st'.spkCnt + min qOn' qTot' ≤ activeMOn S b then
+                runF (activePrfHybridImpl P M_send roMode allowRevealDh 0) (k r) st' else pure false)
               kq st st () () hRelSelf ?_ ?_ ?_ ?_
-            · -- `genKem`
-              intro u j hQ hDup _ k₁ k₂ hk
-              have hOnPos : 0 < qOnRem := by
-                subst hQ; exact hBOn.1.resolve_left (by simp [isKeyIndOnlineQuery])
-              have hLtTot : st.spkCnt < S.N_spk_tot := spkCapInv_lt_tot hCap hDup
-              have hLtOn : st.spkCnt < activeMOn S b := by omega
-              have hLtMSpk : st.spkCnt < M_spk := Nat.lt_min.mpr ⟨hLtOn, hLtTot⟩
+            · intro u j hQ hDup _ k₁ k₂ hk
+              have hOnPos : 0 < qOnRem := by subst hQ; exact hBOn.1.resolve_left (by simp [isKeyIndOnlineQuery])
+              have hLtMSpk : st.spkCnt < M_spk := Nat.lt_min.mpr ⟨by omega, spkCapInv_lt_tot hCap hDup⟩
               simp only [StateT.run_bind, StateT.run_lift, StateT.run_pure, bind_assoc, pure_bind]
-              refine evalDistEq_bind_right_of_mem_support (sampleKemKeyGen P) fun ⟨pqPk, pqSk⟩ hPkSk => ?_
-              have hPkLen : pqPk.length = kyberPkLen := by
-                simp only [sampleKemKeyGen, mem_support_bind_iff, mem_support_pure_iff] at hPkSk
-                rcases hPkSk with ⟨seed, _, hEq⟩
-                have h1 := congrArg Prod.fst hEq; dsimp only at h1; rw [h1]; exact (hP.kemKeyGen_valid seed).1
-              refine evalDistEq_bind_right_of_mem_support (genNormalSlotsLean P M_send pqPk) fun slots hSl => ?_
-              exact hk pqPk pqSk pqSk slots slots () ()
-                (fun _ _ _ => ⟨rfl, hLtMSpk, genNormalSlotsLean_order hP hPkLen hSl⟩) rfl
-            · -- `initPlug`
-              intro bu dh1 dh2 dh3 dh4? k₁ k₂ _ _ _ _ hk
-              cases hFindB : st.spkBundles.find? fun p => bu.pqspkB == p.2.pqPk with
-              | none =>
-                  dsimp only
-                  simp only [StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind]
-                  refine EvalDistEq.bind_right sampleBytes32 fun coins => ?_
-                  cases P.kemEncaps bu.pqspkB coins with
-                  | none =>
-                      simp only [StateT.run_pure, pure_bind]
-                      exact hk none none () () (Or.inl ⟨rfl, rfl, rfl⟩)
-                  | some pair =>
-                      simp only [StateT.run_pure, pure_bind]
-                      exact hk _ _ () () (Or.inr ⟨pair.2, _, st.prfCache, st.prfCache, rfl, rfl, rfl⟩)
-              | some bPair =>
-                  rcases bPair with ⟨bKey, bE⟩
-                  dsimp only
-                  obtain ⟨hbLt, hbOrd⟩ := hSpks (bKey, bE) (List.mem_of_find?_eq_some hFindB)
-                  cases hFS : bE.revSlots.find? fun sl => sl.sIdx == st.sendCnt with
-                  | none =>
-                      dsimp only
-                      simp only [StateT.run_pure, pure_bind]
-                      exact hk none none () () (Or.inl ⟨rfl, rfl, rfl⟩)
-                  | some slot =>
-                      dsimp only
-                      have hSlotMem := List.mem_of_find?_eq_some hFS
-                      have hAllLt : ∀ sl ∈ bE.revSlots, bE.bIdx * M_send + sl.sIdx < M := by
-                        intro sl hsl
-                        have hM : sl.sIdx ∈ bE.revSlots.map (·.sIdx) := List.mem_map_of_mem hsl
-                        rw [hbOrd, List.mem_reverse, List.mem_range] at hM
-                        have h1 : (bE.bIdx + 1) * M_send ≤ M_spk * M_send :=
-                          Nat.mul_le_mul_right M_send hbLt
-                        rw [Nat.add_mul, Nat.one_mul] at h1
-                        omega
-                      rw [firstSlotBelow_eq_firstSlot_of_le hAllLt slot.ct]
-                      cases hFirst : activeFirstSlot bE.revSlots slot.ct with
-                      | none =>
-                          exfalso
-                          have hN := List.find?_eq_none.mp hFirst slot (List.mem_reverse.mpr hSlotMem)
-                          simp at hN
-                      | some slotMin =>
-                          simp only [Nat.not_lt_zero, ↓reduceIte, StateT.run_pure, pure_bind]
-                          exact hk _ _ () () (Or.inr ⟨slot.ct, _, st.prfCache, st.prfCache, rfl, rfl, rfl⟩)
-            · -- `decPlug`
-              intro b1 b2 hdr dh1 dh2 dh3 dh4? k₁ k₂ hSpkRel _ _ _ _ _ hk
+              refine evalDistEq_bind_right_of_mem_support (sampleKemKeyGen P) fun ⟨pqPk, pqSk⟩ hPkSk =>
+                evalDistEq_bind_right_of_mem_support (genNormalSlotsLean P M_send pqPk) fun slots hSl =>
+                  hk pqPk pqSk pqSk slots slots () ()
+                    (fun _ _ _ => ⟨rfl, hLtMSpk, genNormalSlotsLean_order hP (kemKeyGen_pk_len hP hPkSk) hSl⟩) rfl
+            · intro bu dh1 dh2 dh3 dh4? k₁ k₂ _ _ _ _ hk
+              refine initPlug_match_spk hMeta hRelSelf hk fun bE _ hSpkRel => ?_
               rcases hSpkRel with ⟨rfl, hbLt, hbOrd⟩
-              have hAllLt : ∀ sl ∈ b1.revSlots, b1.bIdx * M_send + sl.sIdx < M := by
-                intro sl hsl
-                have hM : sl.sIdx ∈ b1.revSlots.map (·.sIdx) := List.mem_map_of_mem hsl
-                rw [hbOrd, List.mem_reverse, List.mem_range] at hM
-                have h1 : (b1.bIdx + 1) * M_send ≤ M_spk * M_send :=
-                  Nat.mul_le_mul_right M_send hbLt
-                rw [Nat.add_mul, Nat.one_mul] at h1
-                omega
-              simp only [firstSlotBelow_eq_firstSlot_of_le hAllLt hdr.kemCt]
+              cases hFS : bE.revSlots.find? fun sl => sl.sIdx == st.sendCnt with
+              | none => dsimp only; simp only [StateT.run_pure, pure_bind]; exact hk none none () () (Or.inl ⟨rfl, rfl, rfl⟩)
+              | some slot =>
+                  dsimp only; rw [firstSlotBelow_eq_firstSlot_of_le (hAllLt bE hbLt hbOrd) slot.ct]
+                  cases hFirst : activeFirstSlot bE.revSlots slot.ct with
+                  | none =>
+                      have hN := List.find?_eq_none.mp hFirst slot (List.mem_reverse.mpr (List.mem_of_find?_eq_some hFS))
+                      simp at hN
+                  | some _ =>
+                      simp only [Nat.not_lt_zero, ↓reduceIte, StateT.run_pure, pure_bind]
+                      exact hk _ _ () () (Or.inr ⟨slot.ct, _, st.prfCache, st.prfCache, rfl, rfl, rfl⟩)
+            · intro b1 _ hdr _ _ _ _ _ _ hSpkRel _ _ _ _ _ hk
+              rcases hSpkRel with ⟨rfl, hbLt, hbOrd⟩
+              simp only [firstSlotBelow_eq_firstSlot_of_le (hAllLt b1 hbLt hbOrd) hdr.kemCt]
               cases activeFirstSlot b1.revSlots hdr.kemCt with
               | none =>
                   dsimp only
-                  cases P.kemDecaps b1.pqSk hdr.kemCt <;>
-                    (simp only [StateT.run_pure, pure_bind]; exact hk _ st.prfCache st.prfCache () () rfl)
-              | some slotMin =>
-                  simp only [Nat.not_lt_zero, ↓reduceIte, StateT.run_pure, pure_bind]
-                  exact hk _ st.prfCache st.prfCache () () rfl
-            · -- `cont`
-              intro resp st₁' _ st₂' _ hR'
-              have hEqSt : st₁' = st₂' := by
-                rcases hR' with ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14⟩
-                have hSpkEq : st₁'.spkBundles = st₂'.spkBundles := by
-                  generalize st₁'.spkBundles = l1 at h14 ⊢
-                  generalize st₂'.spkBundles = l2 at h14 ⊢
-                  induction h14 with
-                  | nil => rfl
-                  | cons hHd _ ih =>
-                      rcases hHd with ⟨hK, hE, _, _⟩
-                      cases ‹(Nat × Nat) × ActiveSpk›
-                      cases ‹(Nat × Nat) × ActiveSpk›
-                      dsimp only at hK hE; subst hK; subst hE; rw [ih]
-                cases st₁'; cases st₂'
-                simp only at h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 hSpkEq
-                subst h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 hSpkEq; rfl
-              subst hEqSt
+                  cases P.kemDecaps b1.pqSk hdr.kemCt <;> (simp only [StateT.run_pure, pure_bind]; exact hk _ st.prfCache st.prfCache () () rfl)
+              | some _ => simp only [Nat.not_lt_zero, ↓reduceIte, StateT.run_pure, pure_bind]; exact hk _ st.prfCache st.prfCache () () rfl
+            · intro resp st₁' _ st₂' _ hR'
+              have hEqSt := coreRel_eq_state hR' (fun _ _ h => h.1) id; subst hEqSt
               split_ifs with hOk
               · have hSpks' : ∀ p ∈ st₁'.spkBundles, p.2.bIdx < M_spk ∧
-                    p.2.revSlots.map (·.sIdx) = (List.range M_send).reverse := by
-                  intro p hp
-                  have hAll := List.forall₂_iff_get.mp hR'.2.2.2.2.2.2.2.2.2.2.2.2.2
-                  rcases List.getElem_of_mem hp with ⟨i, hi, rfl⟩
-                  exact (hAll.2 i hi hi).2.2
-                have hBO' : (k resp).IsQueryBoundP isKeyIndOnlineQuery qOn' := hBOn.2 resp
-                have hBT' : (k resp).IsQueryBoundP (fun q => isGameQuery q = true) qTot' := hBTot.2 resp
-                exact ih resp qOn' qTot' hBO' hBT' st₁' hOk.1 hOk.2 hSpks'
-              · exact EvalDistEq.refl _
+                    p.2.revSlots.map (·.sIdx) = (List.range M_send).reverse := fun p hp => by
+                  have hAll := List.forall₂_iff_get.mp hR'.spkBundles
+                  rcases List.getElem_of_mem hp with ⟨i, hi, rfl⟩; exact (hAll.2 i hi hi).2.2
+                exact ih resp qOn' qTot' (hBOn.2 resp) (hBTot.2 resp) st₁' hOk.1 hOk.2 hSpks'
+              · rfl
   unfold activeKemHybridExp activePrfHybridExp
   refine EvalDistEq.bind_right ($ᵗ Bool) fun secb => ?_
-  have hSecPres : ∀ (implR : QueryImpl (keyIndSpec S) (StateT (ActiveCoreState S) ProbComp))
-      (_hStepSec : ∀ q st p, p ∈ support ((implR q).run st) → p.2.secb = st.secb)
-      (oa : OracleComp (unifSpec + keyIndSpec S) Bool) (st : ActiveCoreState S),
-      ((simulateQ ((QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (ActiveCoreState S) ProbComp) + implR) oa).run st >>= fun (b', finalSt) =>
-        if activeAllTestedClean hybridCheck finalSt then pure (b' == st.secb) else $ᵗ Bool) =ᵈ
-      ((simulateQ ((QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (ActiveCoreState S) ProbComp) + implR) oa).run st >>= fun (b', finalSt) =>
-        if activeAllTestedClean hybridCheck finalSt then pure (b' == finalSt.secb) else $ᵗ Bool) := by
-    intro implR hStepSec oa st
+  have hSecPres : ∀ (implR : QueryImpl (keyIndSpec S) (StateT (ActiveCoreState S) ProbComp)),
+      (∀ q st r st', (r, st') ∈ support ((implR q).run st) → st'.secb = st.secb) →
+      ∀ (oa : OracleComp (unifSpec + keyIndSpec S) Bool) (st : ActiveCoreState S),
+      ((simulateQ ((QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (ActiveCoreState S) ProbComp) + implR) oa).run st >>=
+        fun (b', finalSt) => if activeAllTestedClean hybridCheck finalSt then pure (b' == st.secb) else $ᵗ Bool) =ᵈ
+      ((simulateQ ((QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (ActiveCoreState S) ProbComp) + implR) oa).run st >>=
+        fun (b', finalSt) => if activeAllTestedClean hybridCheck finalSt then pure (b' == finalSt.secb) else $ᵗ Bool) := by
+    intro implR hStep oa st
     refine evalDistEq_bind_right_of_mem_support _ fun ⟨b', finalSt⟩ hp => ?_
     have hEq : finalSt.secb = st.secb := by
       revert hp
       induction oa using OracleComp.inductionOn generalizing st b' finalSt with
-      | pure a => intro hp; simp only [simulateQ_pure, StateT.run_pure, mem_support_pure_iff] at hp; cases hp; rfl
+      | pure _ => intro hp; simp only [simulateQ_pure, StateT.run_pure, mem_support_pure_iff] at hp; cases hp; rfl
       | query_bind q k ih =>
-          intro hp
-          simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
+          intro hp; simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
             id_map, StateT.run_bind, mem_support_bind_iff] at hp
           rcases hp with ⟨⟨r, st₁⟩, h1, h2⟩
           have hS1 : st₁.secb = st.secb := by
             cases q with
             | inl u =>
-                rw [liftTarget_add_inl_run] at h1
-                simp only [mem_support_bind_iff, mem_support_pure_iff] at h1
+                rw [liftTarget_add_inl_run] at h1; simp only [mem_support_bind_iff, mem_support_pure_iff] at h1
                 rcases h1 with ⟨_, _, hEq⟩; cases hEq; rfl
-            | inr kq =>
-                simp only [QueryImpl.add_apply_inr] at h1
-                exact hStepSec kq st (r, st₁) h1
+            | inr kq => exact hStep kq st r st₁ (by simpa only [QueryImpl.add_apply_inr] using h1)
           exact (ih r st₁ b' finalSt h2).trans hS1
-    dsimp only
-    rw [hEq]
-  have hDispatchSec : ∀ {gen init dec} (q : KeyIndQuery S) (st : ActiveCoreState S)
-      (p : (KeyIndResponse × ActiveCoreState S) × Unit),
-      p ∈ support ((activeDispatch P roMode allowRevealDh gen init dec q st).run ()) →
-      p.1.2.secb = st.secb := fun _ _ _ hp => (activeDispatch_support_fields hp).1
-  have hSec1 := hSecPres
-    (fun q => StateT.mk fun st => activeKemHybridStep P M_send roMode allowRevealDh M q st)
-    (fun q st p hp => by
-      simp only [StateT.run_mk, activeKemHybridStep, mem_support_bind_iff, mem_support_pure_iff] at hp
-      rcases hp with ⟨x, hx, hEq⟩; rw [hEq]; exact hDispatchSec q st x hx)
-    A.1.run (ActiveCoreState.empty S secb)
-  have hSec2 := hSecPres
-    (fun q => StateT.mk fun st => activePrfHybridStep P M_send roMode allowRevealDh 0 q st)
-    (fun q st p hp => by
-      simp only [StateT.run_mk, activePrfHybridStep, mem_support_bind_iff, mem_support_pure_iff] at hp
-      rcases hp with ⟨x, hx, hEq⟩; rw [hEq]; exact hDispatchSec q st x hx)
-    A.1.run (ActiveCoreState.empty S secb)
-  exact hSec1.trans ((hMain A.1.run b.q_on b.q_total A.2.2.2.2.2 A.2.2.2.2.1 (ActiveCoreState.empty S secb)
-    (spkCapInv_empty S secb) (by simp [ActiveCoreState.empty, activeMOn]) (fun _ h => absurd h List.not_mem_nil)).trans hSec2.symm)
+    dsimp only; rw [hEq]
+  have hStepPres : ∀ (gen : GenPlug S Unit) (init : InitPlug S Unit) (dec : DecPlug S Unit)
+      (q : KeyIndQuery S) (st : ActiveCoreState S) (r : KeyIndResponse) (st' : ActiveCoreState S),
+      (r, st') ∈ support ((activeDispatch P roMode allowRevealDh gen init dec q st).run () >>= fun p => pure p.1) →
+      st'.secb = st.secb := fun _ _ _ _ _ _ _ hp => by
+    simp only [mem_support_bind_iff, mem_support_pure_iff] at hp
+    rcases hp with ⟨⟨⟨_, _⟩, _⟩, hx, hEq⟩; injection hEq with _ hSt; subst hSt
+    exact (activeDispatch_support_fields hx).1
+  exact (hSecPres _ (fun q st r st' hp => hStepPres _ _ _ q st r st' hp) A.1.run (ActiveCoreState.empty S secb)).trans
+    ((hMain A.1.run b.q_on b.q_total A.2.2.2.2.2 A.2.2.2.2.1 (ActiveCoreState.empty S secb)
+      (spkCapInv_empty S secb) (by simp [ActiveCoreState.empty, activeMOn]) (fun _ h => absurd h List.not_mem_nil)).trans
+      (hSecPres _ (fun q st r st' hp => hStepPres _ _ _ q st r st' hp) A.1.run (ActiveCoreState.empty S secb)).symm)
 
 private theorem activeFirstSlot_patchRandSs (sStar : Nat) (ssChal : Bytes)
     (slots : List ActiveKemSlot) (ct : Bytes) :
     activeFirstSlot (patchRandSs sStar ssChal slots) ct =
       (activeFirstSlot slots ct).map fun sl => if sl.sIdx == sStar then { sl with randSs := ssChal } else sl := by
-  unfold activeFirstSlot patchRandSs
-  rw [← List.map_reverse, List.find?_map]
+  unfold activeFirstSlot patchRandSs; rw [← List.map_reverse, List.find?_map]
   congr 2; funext sl; dsimp only [Function.comp_def]; split_ifs <;> rfl
 
-set_option maxHeartbeats 600000 in
-/-- Exact equality `activePrfChalRun ... bStar sStar true =ᵈ activePrfHybridExp ... kStar`. -/
-private theorem evalDist_activePrfChalRun_true_eq_hybrid {S : Setup} {P : Primitives} {b : QueryBudget}
-    (hP : CryptoWellFormedPrimitivesδ P)
-    (roMode allowRevealDh hybridCheck : Bool) (A : KeyIndAdversary S)
+private theorem prfChal_evalSlot_true {S : Setup} {P : Primitives} {M_send bStar sStar : Nat}
+    (hsStar : sStar < M_send) (ssChal : Bytes) (st₁ st₂ : ActiveCoreState S)
+    (cCache : List (HkdfPrfQuery × DRKey)) (bIdx sMin : Nat) (randSsC randSsH dh1 dh2 dh3 : Bytes)
+    (dh4? : Option Bytes)
+    (k₁ : (DRKey × List ActivePrfEntry) → List (HkdfPrfQuery × DRKey) → ProbComp Bool)
+    (k₂ : (DRKey × List ActivePrfEntry) → Unit → ProbComp Bool)
+    (hCa : st₁.prfCache = st₂.prfCache) (hsMin : sMin < M_send)
+    (hOnStar : bIdx = bStar ∧ sMin = sStar → randSsH = ssChal)
+    (hOffStar : ¬(bIdx = bStar ∧ sMin = sStar) → randSsC = randSsH)
+    (h1 : dh1.length = 32) (h2 : dh2.length = 32) (h3 : dh3.length = 32)
+    (h4 : ∀ d, dh4? = some d → d.length = 32)
+    (hk : ∀ dk c' cCache', k₁ (dk, c') cCache' =ᵈ k₂ (dk, c') ()) :
+    let kStar := bStar * M_send + sStar
+    ((if bIdx * M_send + sMin < kStar then
+        match activeFindPrfCache st₁.prfCache bIdx sMin (dh1, dh2, dh3, dh4?) with
+        | some dk => return (dk, st₁.prfCache)
+        | none => do
+            let dk ← StateT.lift sampleDRKey96
+            return (dk, ((bIdx, sMin), ((dh1, dh2, dh3, dh4?), dk)) :: st₁.prfCache)
+      else if (bIdx * M_send + sMin == kStar) = true then
+        return (P.hkdfDerive96 ((dhTupleToPrfQuery (dh1, dh2, dh3, dh4?)).buildIkm ssChal), st₁.prfCache)
+      else
+        return (P.hkdfDerive96 (buildSecrets dh1 dh2 dh3 dh4? randSsC), st₁.prfCache) :
+        StateT (List (HkdfPrfQuery × DRKey)) ProbComp _).run cCache >>= fun p => k₁ p.1 p.2) =ᵈ
+    ((activePrfEvalSlot P M_send kStar st₂ bIdx sMin randSsH dh1 dh2 dh3 dh4?).run () >>= fun p => k₂ p.1 p.2) := by
+  intro kStar; rw [hCa]
+  by_cases hLt : bIdx * M_send + sMin < kStar
+  · simp only [activePrfEvalSlot, hLt, ↓reduceIte]
+    cases activeFindPrfCache st₂.prfCache bIdx sMin (dh1, dh2, dh3, dh4?) with
+    | some dk => simp only [StateT.run_pure, pure_bind]; exact hk dk st₂.prfCache cCache
+    | none =>
+        simp only [StateT.run_bind, StateT.run_lift, StateT.run_pure, bind_assoc, pure_bind]
+        exact EvalDistEq.bind_right sampleDRKey96 fun dk => hk dk _ cCache
+  · simp only [activePrfEvalSlot, hLt, ↓reduceIte]
+    by_cases hEq : bIdx * M_send + sMin = kStar
+    · have hBS := lin_idx_inj hsMin hsStar hEq
+      simp only [hEq, beq_self_eq_true, ↓reduceIte, StateT.run_pure, pure_bind]
+      rw [dhTupleToPrfQuery_buildIkm h1 h2 h3 h4 ssChal, hOnStar hBS]; exact hk _ st₂.prfCache cCache
+    · have hNotBS : ¬(bIdx = bStar ∧ sMin = sStar) := fun ⟨hb, hs⟩ => hEq (by subst hb hs; rfl)
+      simp only [beq_false_of_ne hEq, Bool.false_eq_true, ↓reduceIte, StateT.run_pure, pure_bind, hOffStar hNotBS]
+      exact hk _ st₂.prfCache cCache
+
+private theorem evalDist_prfHybrid_pull_bStar {S : Setup} {P : Primitives} {b : QueryBudget}
+    (hP : CryptoWellFormedPrimitivesδ P) (roMode allowRevealDh hybridCheck : Bool) (A : KeyIndAdversary S)
     {bStar sStar : Nat} (hsStar : sStar < activeMSend S b) :
-    activePrfChalRun S P b roMode allowRevealDh hybridCheck A bStar sStar true =ᵈ
-      activePrfHybridExp S P b roMode allowRevealDh hybridCheck A
-        (bStar * activeMSend S b + sStar) := by
-  set M_send := activeMSend S b
-  set kStar := bStar * M_send + sStar
-  let genNorm : ProbComp (Bytes × Bytes × List ActiveKemSlot) := do
-    let (pqPk, pqSk) ← sampleKemKeyGen P
-    let slots ← genNormalSlotsLean P M_send pqPk
-    pure (pqPk, pqSk, slots)
+    let M_send := activeMSend S b
+    let kStar := bStar * M_send + sStar
+    activePrfHybridExp S P b roMode allowRevealDh hybridCheck A kStar =ᵈ
+      (sampleBytes32 >>= fun ssChal => $ᵗ Bool >>= fun secb =>
+        (simulateQ (activeDispatchAt P M_send roMode allowRevealDh bStar
+          (do let (pqPk, pqSk) ← sampleKemKeyGen P; let slots ← genNormalSlotsLean P M_send pqPk
+              pure (pqPk, pqSk, patchRandSs sStar ssChal slots))
+          (activePrfInitPlug P M_send kStar) (activePrfDecPlug P M_send kStar)) A.run).run
+            (ActiveCoreState.empty S secb, ()) >>= activeFin hybridCheck secb) := by
+  set M_send := activeMSend S b; set kStar := bStar * M_send + sStar
   let genPatched (ssChal : Bytes) : ProbComp (Bytes × Bytes × List ActiveKemSlot) := do
-    let (pqPk, pqSk) ← sampleKemKeyGen P
-    let slots ← genNormalSlotsLean P M_send pqPk
+    let (pqPk, pqSk) ← sampleKemKeyGen P; let slots ← genNormalSlotsLean P M_send pqPk
     pure (pqPk, pqSk, patchRandSs sStar ssChal slots)
-  have hGenPull : (sampleBytes32 >>= genPatched) =ᵈ genNorm := by
-    simp only [genPatched, genNorm]
+  have hGenPull : (sampleBytes32 >>= genPatched) =ᵈ activeGenNorm P M_send := by
+    simp only [genPatched, activeGenNorm]
     refine (evalDistEq_bind_bind_swap sampleBytes32 (sampleKemKeyGen P) _).trans ?_
     refine evalDistEq_bind_right_of_mem_support (sampleKemKeyGen P) fun (pqPk, pqSk) hPkSk => ?_
-    have hPkLen : pqPk.length = kyberPkLen := by
-      simp only [sampleKemKeyGen, mem_support_bind_iff, mem_support_pure_iff] at hPkSk
-      rcases hPkSk with ⟨seed, _, hEq⟩
-      have h1 := congrArg Prod.fst hEq; dsimp only at h1; rw [h1]; exact (hP.kemKeyGen_valid seed).1
-    simpa only [bind_assoc, pure_bind] using ((evalDist_genNormalSlots_eq_patchRandSs hP hPkLen hsStar).symm).bind_left
+    simpa only [bind_assoc, pure_bind] using ((evalDist_genNormalSlots_eq_patchRandSs hP (kemKeyGen_pk_len hP hPkSk) hsStar).symm).bind_left
       fun slots => pure (pqPk, pqSk, slots)
-  let evalSlotH : ActiveCoreState S → Nat → Nat → Bytes → Bytes → Bytes → Bytes → Option Bytes →
-      StateT Unit ProbComp (DRKey × List ActivePrfEntry) :=
-    fun st' bIdx sMin randSs dh1 dh2 dh3 dh4? => do
-      if bIdx * M_send + sMin < kStar then
-        match activeFindPrfCache st'.prfCache bIdx sMin (dh1, dh2, dh3, dh4?) with
-        | some dk => pure (dk, st'.prfCache)
-        | none =>
-            let dk ← StateT.lift sampleDRKey96
-            pure (dk, ((bIdx, sMin), ((dh1, dh2, dh3, dh4?), dk)) :: st'.prfCache)
-      else
-        pure (P.hkdfDerive96 (buildSecrets dh1 dh2 dh3 dh4? randSs), st'.prfCache)
-  let initH : ActiveCoreState S → PreKeyBundleInput → Bytes → Bytes → Bytes → Option Bytes →
-      StateT Unit ProbComp (Option (Bytes × DRKey × List ActivePrfEntry)) :=
-    fun st' bu dh1 dh2 dh3 dh4? => do
-      match st'.spkBundles.find? fun p => bu.pqspkB == p.2.pqPk with
-      | none =>
-          let coins ← StateT.lift sampleBytes32
-          match P.kemEncaps bu.pqspkB coins with
-          | none => return none
-          | some (ss, ct) =>
-              return some (ct, P.hkdfDerive96 (buildSecrets dh1 dh2 dh3 dh4? ss), st'.prfCache)
-      | some (_, bE) =>
-          match bE.revSlots.find? fun sl => sl.sIdx == st'.sendCnt with
-          | none => return none
-          | some slot =>
-              match activeFirstSlot bE.revSlots slot.ct with
-              | none => return none
-              | some slotMin =>
-                  let (dk, cache') ← evalSlotH st' bE.bIdx slotMin.sIdx slotMin.randSs dh1 dh2 dh3 dh4?
-                  return some (slot.ct, dk, cache')
-  let decH : ActiveCoreState S → ActiveSpk → HandshakeHdr → Bytes → Bytes → Bytes →
-      Option Bytes → StateT Unit ProbComp (Option DRKey × List ActivePrfEntry) :=
-    fun st' bEntry hdr dh1 dh2 dh3 dh4? => do
-      match activeFirstSlot bEntry.revSlots hdr.kemCt with
-      | none =>
-          match P.kemDecaps bEntry.pqSk hdr.kemCt with
-          | none => return (none, st'.prfCache)
-          | some ss =>
-              return (some (P.hkdfDerive96 (buildSecrets dh1 dh2 dh3 dh4? ss)), st'.prfCache)
-      | some slotMin =>
-          let (dk, cache') ← evalSlotH st' bEntry.bIdx slotMin.sIdx slotMin.randSs dh1 dh2 dh3 dh4?
-          return (some dk, cache')
-  let mkImplH (gAt : ProbComp (Bytes × Bytes × List ActiveKemSlot)) :
-      QueryImpl (unifSpec + keyIndSpec S) (StateT (ActiveCoreState S × Unit) ProbComp) :=
-    (QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (ActiveCoreState S × Unit) ProbComp) +
-      (fun q => StateT.mk fun (st, s) => do
-        let ((r, st'), s') ← (activeDispatch P roMode allowRevealDh
-          (fun stx => StateT.lift (if stx.spkCnt == bStar then gAt else genNorm))
-          initH decH q st).run s
-        pure (r, (st', s')) : QueryImpl (keyIndSpec S) (StateT (ActiveCoreState S × Unit) ProbComp))
-  let fin (secb : Bool) (res : Bool × ActiveCoreState S × Unit) : ProbComp Bool :=
-    if activeAllTestedClean hybridCheck res.2.1 then pure (res.1 == secb) else $ᵗ Bool
-  -- Pull `ssChal` out of `activePrfHybridExp ... kStar`
-  have hHybPull :
-      activePrfHybridExp S P b roMode allowRevealDh hybridCheck A kStar =ᵈ
-      (do
-        let ssChal ← sampleBytes32
-        let secb ← $ᵗ Bool
-        let res ← (simulateQ (mkImplH (genPatched ssChal)) A.run).run (ActiveCoreState.empty S secb, ())
-        fin secb res) := by
-    unfold activePrfHybridExp
-    refine (EvalDistEq.bind_right ($ᵗ Bool) fun secb => ?_).trans
-      (evalDistEq_bind_bind_swap ($ᵗ Bool) sampleBytes32 _)
-    have hDrop :
-        ((simulateQ (activePrfHybridImpl P M_send roMode allowRevealDh kStar) A.run).run
-            (ActiveCoreState.empty S secb) >>=
-          fun (b', finalSt) => if activeAllTestedClean hybridCheck finalSt then pure (b' == secb) else $ᵗ Bool) =
-        ((simulateQ (mkImplH genNorm) A.run).run (ActiveCoreState.empty S secb, ()) >>= fin secb) := by
-      refine drop_unit_stateT _ _ (fun q st => ?_) A.run (ActiveCoreState.empty S secb) _
-      change ((activeDispatch P roMode allowRevealDh _ _ _ q st).run () >>=
-          fun p => pure (p.1.1, (p.1.2, p.2))) =
-        (((activeDispatch P roMode allowRevealDh _ _ _ q st).run () >>= fun p => pure p.1) >>=
-          fun (r, st') => pure (r, (st', ())))
-      simp only [bind_assoc, pure_bind]
-      have hGenEq :
-          (fun stx : ActiveCoreState S =>
-            (StateT.lift (if stx.spkCnt == bStar then genNorm else genNorm) : StateT Unit ProbComp _)) =
-          (fun _ : ActiveCoreState S => do
-            let (pqPk, pqSk) ← StateT.lift (sampleKemKeyGen P)
-            let slots ← StateT.lift (genNormalSlotsLean P M_send pqPk)
-            return (pqPk, pqSk, slots)) := by
-        funext stx; ext u; cases u; simp [genNorm, StateT.run_bind, StateT.run_lift]
-      rw [hGenEq]
-      exact bind_congr fun ⟨⟨_, _⟩, ⟨⟩⟩ => rfl
-    rw [hDrop]
-    exact (evalDist_pull_at_bStar P roMode allowRevealDh bStar sampleBytes32 genNorm genNorm
-      genPatched hGenPull initH decH A.run (ActiveCoreState.empty S secb) () (Nat.zero_le bStar)
-      (fin secb)).symm
-  refine EvalDistEq.trans ?_ hHybPull.symm
+  unfold activePrfHybridExp
+  refine (EvalDistEq.bind_right ($ᵗ Bool) fun secb => ?_).trans (evalDistEq_bind_bind_swap ($ᵗ Bool) sampleBytes32 _)
+  unfold activePrfHybridImpl
+  rw [drop_unit_activeDispatch P roMode allowRevealDh _
+      (fun stx => StateT.lift (if stx.spkCnt == bStar then activeGenNorm P M_send else activeGenNorm P M_send))
+      (activePrfInitPlug P M_send kStar) (activePrfDecPlug P M_send kStar) (fun q st => by
+        simp only [StateT.run_mk, activePrfHybridStep]
+        exact congrArg (fun g => (activeDispatch P roMode allowRevealDh g
+          (activePrfInitPlug P M_send kStar) (activePrfDecPlug P M_send kStar) q st).run () >>= fun p => pure p.1)
+          (genNorm_lift_eq (S := S) P M_send bStar))
+      A.run (ActiveCoreState.empty S secb)]
+  exact (evalDist_pull_at_bStar P roMode allowRevealDh bStar sampleBytes32 (activeGenNorm P M_send)
+    (activeGenNorm P M_send) genPatched hGenPull (activePrfInitPlug P M_send kStar) (activePrfDecPlug P M_send kStar)
+    A.run (ActiveCoreState.empty S secb) () (Nat.zero_le bStar) (activeFin hybridCheck secb)).symm
+
+/-- Exact equality `activePrfChalRun ... bStar sStar true =ᵈ activePrfHybridExp ... kStar`. -/
+private theorem evalDist_activePrfChalRun_true_eq_hybrid {S : Setup} {P : Primitives} {b : QueryBudget}
+    (hP : CryptoWellFormedPrimitivesδ P) (roMode allowRevealDh hybridCheck : Bool) (A : KeyIndAdversary S)
+    {bStar sStar : Nat} (hsStar : sStar < activeMSend S b) :
+    activePrfChalRun S P b roMode allowRevealDh hybridCheck A bStar sStar true =ᵈ
+      activePrfHybridExp S P b roMode allowRevealDh hybridCheck A (bStar * activeMSend S b + sStar) := by
+  refine EvalDistEq.trans ?_ (evalDist_prfHybrid_pull_bStar hP roMode allowRevealDh hybridCheck A hsStar).symm
+  set M_send := activeMSend S b; set kStar := bStar * M_send + sStar
   unfold activePrfChalRun
-  refine EvalDistEq.bind_right sampleBytes32 fun ssChal =>
-    EvalDistEq.bind_right ($ᵗ Bool) fun secb => ?_
-  -- Pointwise equality for fixed `(ssChal, secb)` via `simulateQ_coreRel_eq`
+  refine EvalDistEq.bind_right sampleBytes32 fun ssChal => EvalDistEq.bind_right ($ᵗ Bool) fun secb => ?_
   let RelSpk : ActiveSpk → ActiveSpk → Prop := fun bC bH =>
     (bC.bIdx ≠ bStar ∧ bC = bH ∧ bC.revSlots.map (·.sIdx) = (List.range M_send).reverse) ∨
     (bC.bIdx = bStar ∧ bH = { bC with revSlots := patchRandSs sStar ssChal bC.revSlots } ∧
       bC.revSlots.map (·.sIdx) = (List.range M_send).reverse)
-  let RelCache : List ActivePrfEntry → List (HkdfPrfQuery × DRKey) → List ActivePrfEntry → Unit → Prop :=
-    fun c1 _ c2 _ => c1 = c2
-  have hMeta : ∀ a b, RelSpk a b →
-      a.bIdx = b.bIdx ∧ a.spkSk = b.spkSk ∧ a.spkPk = b.spkPk ∧ a.spkPkP8 = b.spkPkP8 ∧
-      a.pqPk = b.pqPk ∧ a.revealed = b.revealed := by
-    rintro a b (⟨_, rfl, _⟩ | ⟨_, rfl, _⟩) <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+  have hMeta : SpkMetaAgree RelSpk := by rintro a b (⟨_, rfl, _⟩ | ⟨_, rfl, _⟩) <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
   have hRev : ∀ a b, RelSpk a b → RelSpk { a with revealed := true } { b with revealed := true } := by
     rintro a b (⟨hNe, rfl, hO⟩ | ⟨hEq, rfl, hO⟩)
     · exact Or.inl ⟨hNe, rfl, hO⟩
-    · exact Or.inr ⟨hEq, rfl, hO⟩
-  have hPairEq : ∀ {bIdx sMin : Nat}, sMin < M_send →
-      bIdx * M_send + sMin = kStar → bIdx = bStar ∧ sMin = sStar := by
-    intro bIdx sMin hs hEq
-    have hPos : 0 < M_send := by omega
-    have hDiv : (bIdx * M_send + sMin) / M_send = (bStar * M_send + sStar) / M_send :=
-      congrArg (· / M_send) hEq
-    rw [Nat.mul_comm bIdx M_send, Nat.mul_comm bStar M_send,
-      Nat.mul_add_div hPos, Nat.mul_add_div hPos, Nat.div_eq_of_lt hs,
-      Nat.div_eq_of_lt hsStar, Nat.add_zero, Nat.add_zero] at hDiv
-    exact ⟨hDiv, by subst hDiv; omega⟩
-  have hEvalEq : ∀ (st₁ st₂ : ActiveCoreState S) (cCache : List (HkdfPrfQuery × DRKey))
-      (bIdx sMin : Nat) (randSsC randSsH dh1 dh2 dh3 : Bytes) (dh4? : Option Bytes)
-      (k₁ : (DRKey × List ActivePrfEntry) → List (HkdfPrfQuery × DRKey) → ProbComp Bool)
-      (k₂ : (DRKey × List ActivePrfEntry) → Unit → ProbComp Bool),
-      st₁.prfCache = st₂.prfCache →
-      sMin < M_send →
-      (bIdx = bStar ∧ sMin = sStar → randSsH = ssChal) →
-      (¬(bIdx = bStar ∧ sMin = sStar) → randSsC = randSsH) →
-      dh1.length = 32 → dh2.length = 32 → dh3.length = 32 →
-      (∀ d, dh4? = some d → d.length = 32) →
-      (∀ dk c' cCache', k₁ (dk, c') cCache' =ᵈ k₂ (dk, c') ()) →
-      ((if bIdx * M_send + sMin < kStar then
-          match activeFindPrfCache st₁.prfCache bIdx sMin (dh1, dh2, dh3, dh4?) with
+    · exact Or.inr ⟨hEq, by cases a; rfl, hO⟩
+  have hRunSlot : ∀ {st₁ st₂ : ActiveCoreState S} {cCache} {bC bH : ActiveSpk} {ct dh1 dh2 dh3 dh4?}
+      {k₁ : (DRKey × List ActivePrfEntry) → List (HkdfPrfQuery × DRKey) → ProbComp Bool}
+      {k₂ : (DRKey × List ActivePrfEntry) → Unit → ProbComp Bool} {slotMin : ActiveKemSlot},
+      RelSpk bC bH → st₁.prfCache = st₂.prfCache → activeFirstSlot bC.revSlots ct = some slotMin →
+      dh1.length = 32 → dh2.length = 32 → dh3.length = 32 → (∀ d, dh4? = some d → d.length = 32) →
+      (∀ dk c' cc', k₁ (dk, c') cc' =ᵈ k₂ (dk, c') ()) →
+      ((if bC.bIdx * M_send + slotMin.sIdx < kStar then
+          match activeFindPrfCache st₁.prfCache bC.bIdx slotMin.sIdx (dh1, dh2, dh3, dh4?) with
           | some dk => return (dk, st₁.prfCache)
-          | none => do
-              let dk ← StateT.lift sampleDRKey96
-              return (dk, ((bIdx, sMin), ((dh1, dh2, dh3, dh4?), dk)) :: st₁.prfCache)
-        else if (bIdx * M_send + sMin == kStar) = true then
+          | none => do let dk ← StateT.lift sampleDRKey96
+                       return (dk, ((bC.bIdx, slotMin.sIdx), ((dh1, dh2, dh3, dh4?), dk)) :: st₁.prfCache)
+        else if (bC.bIdx * M_send + slotMin.sIdx == kStar) = true then
           return (P.hkdfDerive96 ((dhTupleToPrfQuery (dh1, dh2, dh3, dh4?)).buildIkm ssChal), st₁.prfCache)
-        else
-          return (P.hkdfDerive96 (buildSecrets dh1 dh2 dh3 dh4? randSsC), st₁.prfCache) :
+        else return (P.hkdfDerive96 (buildSecrets dh1 dh2 dh3 dh4? slotMin.randSs), st₁.prfCache) :
           StateT (List (HkdfPrfQuery × DRKey)) ProbComp _).run cCache >>= fun p => k₁ p.1 p.2) =ᵈ
-      ((evalSlotH st₂ bIdx sMin randSsH dh1 dh2 dh3 dh4?).run () >>= fun p => k₂ p.1 p.2) := by
-    intro st₁ st₂ cCache bIdx sMin randSsC randSsH dh1 dh2 dh3 dh4? k₁ k₂ hCa hsMin hOnStar hOffStar
-      h1 h2 h3 h4 hk
-    rw [hCa]
-    by_cases hLt : bIdx * M_send + sMin < kStar
-    · simp only [evalSlotH, hLt, ↓reduceIte]
-      cases activeFindPrfCache st₂.prfCache bIdx sMin (dh1, dh2, dh3, dh4?) with
-      | some dk => simp only [StateT.run_pure, pure_bind]; exact hk dk st₂.prfCache cCache
-      | none =>
-          simp only [StateT.run_bind, StateT.run_lift, StateT.run_pure, bind_assoc, pure_bind]
-          exact EvalDistEq.bind_right sampleDRKey96 fun dk => hk dk _ cCache
-    · simp only [evalSlotH, hLt, ↓reduceIte]
-      by_cases hEq : bIdx * M_send + sMin = kStar
-      · have hBS := hPairEq hsMin hEq
-        simp only [hEq, beq_self_eq_true, ↓reduceIte, StateT.run_pure, pure_bind]
-        rw [dhTupleToPrfQuery_buildIkm h1 h2 h3 h4 ssChal, hOnStar hBS]
-        exact hk _ st₂.prfCache cCache
-      · have hNotBS : ¬(bIdx = bStar ∧ sMin = sStar) := fun ⟨hb, hs⟩ => hEq (by subst hb hs; rfl)
-        simp only [beq_false_of_ne hEq, Bool.false_eq_true, ↓reduceIte, StateT.run_pure, pure_bind,
-          hOffStar hNotBS]
-        exact hk _ st₂.prfCache cCache
-  have hStepDef :
-      (activePrfChalImpl P M_send roMode allowRevealDh bStar sStar true ssChal) =
-      ((QueryImpl.ofLift unifSpec ProbComp).liftTarget
-          (StateT (ActiveCoreState S × List (HkdfPrfQuery × DRKey)) ProbComp) +
-        (fun q => StateT.mk fun (st, s) => do
-          let ((r, st'), s') ← (activePrfChalStep P M_send roMode allowRevealDh bStar sStar true ssChal q st).run s
-          pure (r, (st', s')) : QueryImpl (keyIndSpec S) (StateT (ActiveCoreState S × List (HkdfPrfQuery × DRKey)) ProbComp))) := rfl
-  rw [hStepDef]
-  dsimp only [activePrfChalStep]
-  simp only [↓reduceIte]
-  refine simulateQ_coreRel_eq (RelSpk := RelSpk) (RelCache := RelCache) hP hMeta hRev ?_ ?_ ?_ A.run
-    (ActiveCoreState.empty S secb) (ActiveCoreState.empty S secb) [] ()
-    ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, List.Forall₂.nil⟩
-    (fun a st _ => if activeAllTestedClean hybridCheck st then pure (a == secb) else $ᵗ Bool)
-    (fun a st _ => if activeAllTestedClean hybridCheck st then pure (a == secb) else $ᵗ Bool)
-    (fun a st1 _ st2 _ hR => by rw [coreRel_allTestedClean hMeta hR hybridCheck])
-  · -- `genKem`
-    intro st₁ cCache st₂ _ hR k₁ k₂ hk
-    have hSC : st₁.spkCnt = st₂.spkCnt := hR.2.2.2.2.2.2.2.2.2.1
-    have hCa : st₁.prfCache = st₂.prfCache := hR.2.2.2.2.2.2.2.2.2.2.2.2.1
-    by_cases hB : st₂.spkCnt = bStar
-    · simp only [hB, beq_self_eq_true, ↓reduceIte, genPatched, StateT.run_bind, StateT.run_lift,
-        StateT.run_pure, bind_assoc, pure_bind]
-      refine evalDistEq_bind_right_of_mem_support (sampleKemKeyGen P) fun ⟨pqPk, pqSk⟩ hPkSk => ?_
-      have hPkLen : pqPk.length = kyberPkLen := by
-        simp only [sampleKemKeyGen, mem_support_bind_iff, mem_support_pure_iff] at hPkSk
-        rcases hPkSk with ⟨seed, _, hEq⟩
-        have h1 := congrArg Prod.fst hEq; dsimp only at h1; rw [h1]; exact (hP.kemKeyGen_valid seed).1
-      refine evalDistEq_bind_right_of_mem_support (genNormalSlotsLean P M_send pqPk) fun slots hSl => ?_
-      exact hk pqPk pqSk pqSk slots (patchRandSs sStar ssChal slots) cCache ()
-        (fun _ _ _ => by rw [hSC]; exact Or.inr ⟨hB, rfl, genNormalSlotsLean_order hP hPkLen hSl⟩) hCa
-    · simp only [beq_false_of_ne hB, Bool.false_eq_true, ↓reduceIte, genNorm, StateT.run_bind,
-        StateT.run_lift, StateT.run_pure, bind_assoc, pure_bind]
-      refine evalDistEq_bind_right_of_mem_support (sampleKemKeyGen P) fun ⟨pqPk, pqSk⟩ hPkSk => ?_
-      have hPkLen : pqPk.length = kyberPkLen := by
-        simp only [sampleKemKeyGen, mem_support_bind_iff, mem_support_pure_iff] at hPkSk
-        rcases hPkSk with ⟨seed, _, hEq⟩
-        have h1 := congrArg Prod.fst hEq; dsimp only at h1; rw [h1]; exact (hP.kemKeyGen_valid seed).1
-      refine evalDistEq_bind_right_of_mem_support (genNormalSlotsLean P M_send pqPk) fun slots hSl => ?_
-      exact hk pqPk pqSk pqSk slots slots cCache ()
-        (fun _ _ _ => by rw [hSC]; exact Or.inl ⟨hB, rfl, genNormalSlotsLean_order hP hPkLen hSl⟩) hCa
-  · -- `initPlug`
-    intro st₁ cCache st₂ s₂ hR bu dh1 dh2 dh3 dh4? k₁ k₂ h1 h2 h3 h4 hk
-    cases s₂
-    have hSpk := hR.2.2.2.2.2.2.2.2.2.2.2.2.2
-    have hCa : st₁.prfCache = st₂.prfCache := hR.2.2.2.2.2.2.2.2.2.2.2.2.1
-    have hSnd : st₁.sendCnt = st₂.sendCnt := hR.2.2.2.2.2.2.2.2.2.2.1
-    obtain ⟨_, hFind, _⟩ := spkRel_meta_agree hMeta hSpk
-    have hF := hFind (fun _ b => bu.pqspkB == b.pqPk) fun _ a b hab => by rw [(hMeta a b hab).2.2.2.2.1]
-    simp only [initH, hSnd]
-    generalize st₁.spkBundles.find? (fun p => bu.pqspkB == p.2.pqPk) = o1 at hF ⊢
-    generalize st₂.spkBundles.find? (fun p => bu.pqspkB == p.2.pqPk) = o2 at hF ⊢
-    cases hF with
+      ((match activeFirstSlot bH.revSlots ct with
+        | none => pure (P.hkdfDerive96 (buildSecrets dh1 dh2 dh3 dh4? []), st₂.prfCache)
+        | some sM => activePrfEvalSlot P M_send kStar st₂ bH.bIdx sM.sIdx sM.randSs dh1 dh2 dh3 dh4?).run () >>=
+        fun p => k₂ p.1 p.2) := by
+    intro st₁ st₂ cCache bC bH ct dh1 dh2 dh3 dh4? k₁ k₂ slotMin hSpk hCa hF h1 h2 h3 h4 hk
+    rcases hSpk with ⟨hNe, rfl, hOrd⟩ | ⟨hEqB, rfl, hOrd⟩
+    · have hsMin := slot_sIdx_lt_of_ord hOrd (List.mem_reverse.mp (List.mem_of_find?_eq_some hF))
+      rw [hF]; exact prfChal_evalSlot_true hsStar ssChal st₁ st₂ cCache bC.bIdx slotMin.sIdx slotMin.randSs
+        slotMin.randSs dh1 dh2 dh3 dh4? k₁ k₂ hCa hsMin (fun h => absurd h.1 hNe) (fun _ => rfl) h1 h2 h3 h4 hk
+    · have hsMin := slot_sIdx_lt_of_ord hOrd (List.mem_reverse.mp (List.mem_of_find?_eq_some hF))
+      rw [activeFirstSlot_patchRandSs, hF]; dsimp only
+      by_cases hS : slotMin.sIdx = sStar
+      · simp only [Option.map_some, hS, beq_self_eq_true, ↓reduceIte]
+        exact prfChal_evalSlot_true hsStar ssChal st₁ st₂ cCache bC.bIdx sStar slotMin.randSs ssChal
+          dh1 dh2 dh3 dh4? k₁ k₂ hCa (hS ▸ hsMin) (fun _ => rfl) (fun hNot => absurd ⟨hEqB, rfl⟩ hNot) h1 h2 h3 h4 hk
+      · simp only [Option.map_some, beq_false_of_ne hS, Bool.false_eq_true, ↓reduceIte]
+        exact prfChal_evalSlot_true hsStar ssChal st₁ st₂ cCache bC.bIdx slotMin.sIdx slotMin.randSs slotMin.randSs
+          dh1 dh2 dh3 dh4? k₁ k₂ hCa hsMin (fun h => absurd h.2 hS) (fun _ => rfl) h1 h2 h3 h4 hk
+  have hFirstH : ∀ {bC bH : ActiveSpk} {ct : Bytes}, RelSpk bC bH →
+      activeFirstSlot bH.revSlots ct =
+        (activeFirstSlot bC.revSlots ct).map fun sl =>
+          if bC.bIdx == bStar && sl.sIdx == sStar then { sl with randSs := ssChal } else sl := by
+    rintro bC bH ct (⟨hNe, rfl, _⟩ | ⟨hEqB, rfl, _⟩)
+    · simp [beq_false_of_ne hNe]
+    · simp [activeFirstSlot_patchRandSs, hEqB]
+  simp only [activePrfChalImpl, activePrfChalStep, ↓reduceIte, activeDispatchAt, activeDispatchAtGen]
+  refine simulateQ_coreRel_fin (RelSpk := RelSpk) (RelCache := fun c1 _ c2 _ => c1 = c2) hP hMeta hRev [] () rfl ?_ ?_ ?_ A.run
+  · intro st₁ cCache st₂ _ hR k₁ k₂ hk
+    dsimp only; by_cases hB : st₂.spkCnt = bStar
+    · simp only [hB, beq_self_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_lift, StateT.run_pure, bind_assoc, pure_bind]
+      refine evalDistEq_bind_right_of_mem_support (sampleKemKeyGen P) fun ⟨pqPk, pqSk⟩ hPkSk =>
+        evalDistEq_bind_right_of_mem_support (genNormalSlotsLean P M_send pqPk) fun slots hSl =>
+          hk pqPk pqSk pqSk slots (patchRandSs sStar ssChal slots) cCache ()
+            (fun _ _ _ => by rw [hR.spkCnt]; exact Or.inr ⟨hB, rfl, genNormalSlotsLean_order hP (kemKeyGen_pk_len hP hPkSk) hSl⟩) hR.cache
+    · simp only [beq_false_of_ne hB, Bool.false_eq_true, ↓reduceIte, activeGenNorm,
+        StateT.run_bind, StateT.run_lift, StateT.run_pure, bind_assoc, pure_bind]
+      refine evalDistEq_bind_right_of_mem_support (sampleKemKeyGen P) fun ⟨pqPk, pqSk⟩ hPkSk =>
+        evalDistEq_bind_right_of_mem_support (genNormalSlotsLean P M_send pqPk) fun slots hSl =>
+          hk pqPk pqSk pqSk slots slots cCache ()
+            (fun _ _ _ => by rw [hR.spkCnt]; exact Or.inl ⟨hB, rfl, genNormalSlotsLean_order hP (kemKeyGen_pk_len hP hPkSk) hSl⟩) hR.cache
+  · intro st₁ cCache st₂ ⟨⟩ hR bu dh1 dh2 dh3 dh4? k₁ k₂ h1 h2 h3 h4 hk
+    simp only [activePrfInitPlug, hR.sendCnt]
+    refine initPlug_match_spk hMeta hR hk fun bC bH hSpkRel => ?_
+    have hFindH : bH.revSlots.find? (fun sl => sl.sIdx == st₂.sendCnt) =
+        (bC.revSlots.find? fun sl => sl.sIdx == st₂.sendCnt).map
+          (fun sl => if bC.bIdx == bStar && sl.sIdx == sStar then { sl with randSs := ssChal } else sl) := by
+      rcases hSpkRel with ⟨hNe, rfl, _⟩ | ⟨hEqB, rfl, _⟩
+      · simp [beq_false_of_ne hNe]
+      · unfold patchRandSs; rw [List.find?_map]; congr 1
+        · funext sl; simp [hEqB]
+        · congr 1; funext sl; dsimp; split_ifs <;> rfl
+    rw [hFindH]
+    cases bC.revSlots.find? fun sl => sl.sIdx == st₂.sendCnt with
+    | none => simp only [Option.map_none, StateT.run_pure, pure_bind]; exact hk none none cCache () (Or.inl ⟨rfl, rfl, hR.cache⟩)
+    | some slot =>
+        have hCtEq : (if (bC.bIdx == bStar && slot.sIdx == sStar) = true then { slot with randSs := ssChal } else slot).ct = slot.ct := by split_ifs <;> rfl
+        simp only [Option.map_some, hCtEq, hFirstH hSpkRel]
+        cases hFirst : activeFirstSlot bC.revSlots slot.ct with
+        | none => simp only [Option.map_none, StateT.run_pure, pure_bind]; exact hk none none cCache () (Or.inl ⟨rfl, rfl, hR.cache⟩)
+        | some slotMin =>
+            have hRS := hRunSlot (cCache := cCache) hSpkRel hR.cache hFirst h1 h2 h3 h4
+              (k₁ := fun p cc => k₁ (some (slot.ct, p.1, p.2)) cc)
+              (k₂ := fun p u => k₂ (some (slot.ct, p.1, p.2)) u)
+              (fun dk c' cc' => hk _ _ cc' () (Or.inr ⟨slot.ct, dk, c', c', rfl, rfl, rfl⟩))
+            rw [hFirstH hSpkRel, hFirst] at hRS; simp only [Option.map_some] at hRS ⊢
+            rw [stateT_run_bind_pure, stateT_run_bind_pure]; exact hRS
+  · intro st₁ cCache st₂ ⟨⟩ hR bC bH hdr dh1 dh2 dh3 dh4? k₁ k₂ hSpkRel _ h1 h2 h3 h4 hk
+    simp only [activePrfDecPlug, hFirstH hSpkRel]
+    cases hFirst : activeFirstSlot bC.revSlots hdr.kemCt with
     | none =>
-        simp only [StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind]
-        refine EvalDistEq.bind_right sampleBytes32 fun coins => ?_
-        cases P.kemEncaps bu.pqspkB coins with
-        | none => simp only [StateT.run_pure, pure_bind]; exact hk none none cCache () (Or.inl ⟨rfl, rfl, hCa⟩)
-        | some pair => simp only [StateT.run_pure, pure_bind]; exact hk _ _ cCache () (Or.inr ⟨pair.2, _, st₁.prfCache, st₂.prfCache, rfl, rfl, hCa⟩)
-    | some hBR =>
-        rename_i p1 p2
-        rcases p1 with ⟨_, bC⟩
-        rcases p2 with ⟨_, bH⟩
-        dsimp only at hBR ⊢
-        rcases hBR with ⟨_, hSpkRel⟩
-        rcases hSpkRel with ⟨hNe, rfl, hOrd⟩ | ⟨hEqB, rfl, hOrd⟩
-        · cases bC.revSlots.find? fun sl => sl.sIdx == st₂.sendCnt with
-          | none => simp only [StateT.run_pure, pure_bind]; exact hk none none cCache () (Or.inl ⟨rfl, rfl, hCa⟩)
-          | some slot =>
-              dsimp only
-              cases hFirst : activeFirstSlot bC.revSlots slot.ct with
-              | none => simp only [StateT.run_pure, pure_bind]; exact hk none none cCache () (Or.inl ⟨rfl, rfl, hCa⟩)
-              | some slotMin =>
-                  have hsMin : slotMin.sIdx < M_send := by
-                    have hM : slotMin.sIdx ∈ bC.revSlots.map (·.sIdx) :=
-                      List.mem_map_of_mem (List.mem_reverse.mp (List.mem_of_find?_eq_some hFirst))
-                    rw [hOrd, List.mem_reverse, List.mem_range] at hM; exact hM
-                  dsimp only
-                  rw [stateT_run_bind_pure, stateT_run_bind_pure]
-                  exact hEvalEq st₁ st₂ cCache bC.bIdx slotMin.sIdx slotMin.randSs slotMin.randSs
-                    dh1 dh2 dh3 dh4?
-                    (fun p cc => k₁ (some (slot.ct, p.1, p.2)) cc)
-                    (fun p u => k₂ (some (slot.ct, p.1, p.2)) u)
-                    hCa hsMin (fun h => absurd h.1 hNe) (fun _ => rfl) h1 h2 h3 h4
-                    (fun dk c' cc' => hk _ _ cc' () (Or.inr ⟨slot.ct, dk, c', c', rfl, rfl, rfl⟩))
-        · have hFindP : (patchRandSs sStar ssChal bC.revSlots).find? (fun sl => sl.sIdx == st₂.sendCnt) =
-              (bC.revSlots.find? fun sl => sl.sIdx == st₂.sendCnt).map
-                (fun sl => if sl.sIdx == sStar then { sl with randSs := ssChal } else sl) := by
-            unfold patchRandSs; rw [List.find?_map]
-            congr 2; funext sl; dsimp only [Function.comp_def]; split_ifs <;> rfl
-          rw [hFindP]
-          cases bC.revSlots.find? fun sl => sl.sIdx == st₂.sendCnt with
-          | none => simp only [Option.map_none, StateT.run_pure, pure_bind]; exact hk none none cCache () (Or.inl ⟨rfl, rfl, hCa⟩)
-          | some slot =>
-              have hCtEq : (if slot.sIdx == sStar then { slot with randSs := ssChal } else slot).ct = slot.ct := by
-                split_ifs <;> rfl
-              simp only [Option.map_some, hCtEq, activeFirstSlot_patchRandSs]
-              cases hFirst : activeFirstSlot bC.revSlots slot.ct with
-              | none => simp only [Option.map_none, StateT.run_pure, pure_bind]; exact hk none none cCache () (Or.inl ⟨rfl, rfl, hCa⟩)
-              | some slotMin =>
-                  have hsMin : slotMin.sIdx < M_send := by
-                    have hM : slotMin.sIdx ∈ bC.revSlots.map (·.sIdx) :=
-                      List.mem_map_of_mem (List.mem_reverse.mp (List.mem_of_find?_eq_some hFirst))
-                    rw [hOrd, List.mem_reverse, List.mem_range] at hM; exact hM
-                  by_cases hS : slotMin.sIdx = sStar
-                  · simp only [Option.map_some, hS, beq_self_eq_true, ↓reduceIte]
-                    rw [stateT_run_bind_pure, stateT_run_bind_pure]
-                    exact hEvalEq st₁ st₂ cCache bC.bIdx sStar slotMin.randSs ssChal
-                      dh1 dh2 dh3 dh4?
-                      (fun p cc => k₁ (some (slot.ct, p.1, p.2)) cc)
-                      (fun p u => k₂ (some (slot.ct, p.1, p.2)) u)
-                      hCa (hS ▸ hsMin) (fun _ => rfl) (fun hNot => absurd ⟨hEqB, rfl⟩ hNot) h1 h2 h3 h4
-                      (fun dk c' cc' => hk _ _ cc' () (Or.inr ⟨slot.ct, dk, c', c', rfl, rfl, rfl⟩))
-                  · simp only [Option.map_some, beq_false_of_ne hS, Bool.false_eq_true, ↓reduceIte]
-                    rw [stateT_run_bind_pure, stateT_run_bind_pure]
-                    exact hEvalEq st₁ st₂ cCache bC.bIdx slotMin.sIdx slotMin.randSs slotMin.randSs
-                      dh1 dh2 dh3 dh4?
-                      (fun p cc => k₁ (some (slot.ct, p.1, p.2)) cc)
-                      (fun p u => k₂ (some (slot.ct, p.1, p.2)) u)
-                      hCa hsMin (fun h => absurd h.2 hS) (fun _ => rfl) h1 h2 h3 h4
-                      (fun dk c' cc' => hk _ _ cc' () (Or.inr ⟨slot.ct, dk, c', c', rfl, rfl, rfl⟩))
-  · -- `decPlug`
-    intro st₁ cCache st₂ s₂ hR bC bH hdr dh1 dh2 dh3 dh4? k₁ k₂ hSpkRel _ h1 h2 h3 h4 hk
-    cases s₂
-    have hCa : st₁.prfCache = st₂.prfCache := hR.2.2.2.2.2.2.2.2.2.2.2.2.1
-    simp only [decH]
-    rcases hSpkRel with ⟨hNe, rfl, hOrd⟩ | ⟨hEqB, rfl, hOrd⟩
-    · cases hFirst : activeFirstSlot bC.revSlots hdr.kemCt with
-      | none =>
-          cases P.kemDecaps bC.pqSk hdr.kemCt <;>
-            (simp only [StateT.run_pure, pure_bind]; exact hk _ st₁.prfCache st₂.prfCache cCache () hCa)
-      | some slotMin =>
-          have hsMin : slotMin.sIdx < M_send := by
-            have hM : slotMin.sIdx ∈ bC.revSlots.map (·.sIdx) :=
-              List.mem_map_of_mem (List.mem_reverse.mp (List.mem_of_find?_eq_some hFirst))
-            rw [hOrd, List.mem_reverse, List.mem_range] at hM; exact hM
-          dsimp only
-          rw [stateT_run_bind_pure, stateT_run_bind_pure]
-          exact hEvalEq st₁ st₂ cCache bC.bIdx slotMin.sIdx slotMin.randSs slotMin.randSs
-            dh1 dh2 dh3 dh4?
-            (fun p cc => k₁ (some p.1, p.2) cc)
-            (fun p u => k₂ (some p.1, p.2) u)
-            hCa hsMin (fun h => absurd h.1 hNe) (fun _ => rfl) h1 h2 h3 h4
-            (fun dk c' cc' => hk (some dk) c' c' cc' () rfl)
-    · rw [activeFirstSlot_patchRandSs]
-      cases hFirst : activeFirstSlot bC.revSlots hdr.kemCt with
-      | none =>
-          simp only [Option.map_none]
-          cases P.kemDecaps bC.pqSk hdr.kemCt <;>
-            (simp only [StateT.run_pure, pure_bind]; exact hk _ st₁.prfCache st₂.prfCache cCache () hCa)
-      | some slotMin =>
-          have hsMin : slotMin.sIdx < M_send := by
-            have hM : slotMin.sIdx ∈ bC.revSlots.map (·.sIdx) :=
-              List.mem_map_of_mem (List.mem_reverse.mp (List.mem_of_find?_eq_some hFirst))
-            rw [hOrd, List.mem_reverse, List.mem_range] at hM; exact hM
-          by_cases hS : slotMin.sIdx = sStar
-          · simp only [Option.map_some, hS, beq_self_eq_true, ↓reduceIte]
-            rw [stateT_run_bind_pure, stateT_run_bind_pure]
-            exact hEvalEq st₁ st₂ cCache bC.bIdx sStar slotMin.randSs ssChal
-              dh1 dh2 dh3 dh4?
-              (fun p cc => k₁ (some p.1, p.2) cc)
-              (fun p u => k₂ (some p.1, p.2) u)
-              hCa (hS ▸ hsMin) (fun _ => rfl) (fun hNot => absurd ⟨hEqB, rfl⟩ hNot) h1 h2 h3 h4
-              (fun dk c' cc' => hk (some dk) c' c' cc' () rfl)
-          · simp only [Option.map_some, beq_false_of_ne hS, Bool.false_eq_true, ↓reduceIte]
-            rw [stateT_run_bind_pure, stateT_run_bind_pure]
-            exact hEvalEq st₁ st₂ cCache bC.bIdx slotMin.sIdx slotMin.randSs slotMin.randSs
-              dh1 dh2 dh3 dh4?
-              (fun p cc => k₁ (some p.1, p.2) cc)
-              (fun p u => k₂ (some p.1, p.2) u)
-              hCa hsMin (fun h => absurd h.2 hS) (fun _ => rfl) h1 h2 h3 h4
-              (fun dk c' cc' => hk (some dk) c' c' cc' () rfl)
+        have hSkEq : bH.pqSk = bC.pqSk := by rcases hSpkRel with ⟨_, rfl, _⟩ | ⟨_, rfl, _⟩ <;> rfl
+        rw [hSkEq]; simp only [Option.map_none]
+        cases P.kemDecaps bC.pqSk hdr.kemCt <;> (simp only [StateT.run_pure, pure_bind]; exact hk _ st₁.prfCache st₂.prfCache cCache () hR.cache)
+    | some slotMin =>
+        have hRS := hRunSlot (cCache := cCache) hSpkRel hR.cache hFirst h1 h2 h3 h4
+          (k₁ := fun p cc => k₁ (some p.1, p.2) cc) (k₂ := fun p u => k₂ (some p.1, p.2) u)
+          (fun dk c' cc' => hk (some dk) c' c' cc' () rfl)
+        rw [hFirstH hSpkRel, hFirst] at hRS; simp only [Option.map_some] at hRS ⊢
+        rw [stateT_run_bind_pure, stateT_run_bind_pure]; exact hRS
 
 private def dhTupleLen32 (dh : DhTuple) : Prop :=
   dh.1.length = 32 ∧ dh.2.1.length = 32 ∧ dh.2.2.1.length = 32 ∧
@@ -3799,379 +2686,167 @@ private def PrfCacheSplit (M_send bStar sStar : Nat)
     (cCache.find? fun p => p.1 == dhTupleToPrfQuery dh).map Prod.snd =
       activeFindPrfCache cH bStar sStar dh)
 
-set_option maxHeartbeats 600000 in
+private theorem prfChal_evalSlot_false {S : Setup} {P : Primitives} {M_send bStar sStar : Nat}
+    (hsStar : sStar < M_send) (st₁ st₂ : ActiveCoreState S) (cCache : List (HkdfPrfQuery × DRKey))
+    (bIdx sMin : Nat) (randSs dh1 dh2 dh3 : Bytes) (dh4? : Option Bytes)
+    (k₁ : (DRKey × List ActivePrfEntry) → List (HkdfPrfQuery × DRKey) → ProbComp Bool)
+    (k₂ : (DRKey × List ActivePrfEntry) → Unit → ProbComp Bool)
+    (hSplit : PrfCacheSplit M_send bStar sStar st₁.prfCache cCache st₂.prfCache)
+    (hsMin : sMin < M_send) (hDhLen : dhTupleLen32 (dh1, dh2, dh3, dh4?))
+    (hk : ∀ dk c₁' c₂' cCache', PrfCacheSplit M_send bStar sStar c₁' cCache' c₂' → k₁ (dk, c₁') cCache' =ᵈ k₂ (dk, c₂') ()) :
+    let kStar := bStar * M_send + sStar
+    let k1 := bStar * M_send + sStar + 1
+    ((if bIdx * M_send + sMin < kStar then
+        match activeFindPrfCache st₁.prfCache bIdx sMin (dh1, dh2, dh3, dh4?) with
+        | some dk => return (dk, st₁.prfCache)
+        | none => do
+            let dk ← StateT.lift sampleDRKey96
+            return (dk, ((bIdx, sMin), ((dh1, dh2, dh3, dh4?), dk)) :: st₁.prfCache)
+      else if (bIdx * M_send + sMin == kStar) = true then do
+        let cache ← get
+        match cache.find? fun (q', _) => q' == dhTupleToPrfQuery (dh1, dh2, dh3, dh4?) with
+        | some (_, dk) => return (dk, st₁.prfCache)
+        | none => do
+            let dk ← StateT.lift sampleDRKey96
+            set ((dhTupleToPrfQuery (dh1, dh2, dh3, dh4?), dk) :: cache)
+            return (dk, st₁.prfCache)
+      else
+        return (P.hkdfDerive96 (buildSecrets dh1 dh2 dh3 dh4? randSs), st₁.prfCache) :
+        StateT (List (HkdfPrfQuery × DRKey)) ProbComp _).run cCache >>= fun p => k₁ p.1 p.2) =ᵈ
+    ((activePrfEvalSlot P M_send k1 st₂ bIdx sMin randSs dh1 dh2 dh3 dh4?).run () >>= fun p => k₂ p.1 p.2) := by
+  intro kStar k1
+  let dhT : DhTuple := (dh1, dh2, dh3, dh4?)
+  by_cases hLt : bIdx * M_send + sMin < kStar
+  · have hLt1 : bIdx * M_send + sMin < k1 := by omega
+    simp only [activePrfEvalSlot, hLt, hLt1, ↓reduceIte]; rw [hSplit.1 bIdx sMin dhT hLt]
+    cases activeFindPrfCache st₂.prfCache bIdx sMin dhT with
+    | some dk => simp only [StateT.run_pure, pure_bind]; exact hk dk _ _ cCache hSplit
+    | none =>
+        simp only [StateT.run_bind, StateT.run_lift, StateT.run_pure, bind_assoc, pure_bind]
+        refine EvalDistEq.bind_right sampleDRKey96 fun dk => hk dk _ _ cCache ⟨fun b' s' dh' hLt' => ?_, fun dh' hL' => ?_⟩
+        · simp only [activeFindPrfCache, List.find?_cons]
+          cases (((bIdx, sMin) == (b', s')) && (dhT == dh'))
+          · exact hSplit.1 b' s' dh' hLt'
+          · rfl
+        · have hNePair : ((bIdx, sMin) == (bStar, sStar)) = false := beq_false_of_ne fun hEq => by
+            have h1 := congrArg Prod.fst hEq; have h2 := congrArg Prod.snd hEq; dsimp only at h1 h2; subst h1 h2; omega
+          simp only [activeFindPrfCache, List.find?_cons, hNePair, Bool.false_and]; exact hSplit.2 dh' hL'
+  · by_cases hEq : bIdx * M_send + sMin = kStar
+    · have hLt1 : bIdx * M_send + sMin < k1 := by omega
+      obtain ⟨hBEq, hSEq⟩ := lin_idx_inj hsMin hsStar hEq
+      simp only [activePrfEvalSlot, hLt, hLt1, beq_iff_eq.mpr hEq, ↓reduceIte, StateT.run_bind, StateT.run_get, pure_bind]
+      rw [hBEq, hSEq]; have hMatch := hSplit.2 dhT hDhLen
+      cases hFC : cCache.find? fun p => p.1 == dhTupleToPrfQuery dhT with
+      | some hit =>
+          rw [hFC, Option.map_some] at hMatch; rw [← hMatch]
+          simp only [StateT.run_pure, pure_bind]; exact hk hit.2 st₁.prfCache st₂.prfCache cCache hSplit
+      | none =>
+          rw [hFC, Option.map_none] at hMatch; rw [← hMatch]
+          simp only [StateT.run_bind, StateT.run_lift, StateT.run_set, StateT.run_pure, bind_assoc, pure_bind]
+          refine EvalDistEq.bind_right sampleDRKey96 fun dk => hk dk st₁.prfCache
+            (((bStar, sStar), (dhT, dk)) :: st₂.prfCache) ((dhTupleToPrfQuery dhT, dk) :: cCache) ⟨fun b' s' dh' hLt' => ?_, fun dh' hL' => ?_⟩
+          · have hNePair : ((bStar, sStar) == (b', s')) = false := beq_false_of_ne fun hP' => by
+              have h1 := congrArg Prod.fst hP'; have h2 := congrArg Prod.snd hP'; dsimp only at h1 h2; subst h1 h2; omega
+            simp only [activeFindPrfCache, List.find?_cons, hNePair, Bool.false_and]; exact hSplit.1 b' s' dh' hLt'
+          · have hKeyEq : (dhTupleToPrfQuery dhT == dhTupleToPrfQuery dh') = (dhT == dh') := by
+              cases hE : dhT == dh' with
+              | true => rw [beq_iff_eq.mp hE, beq_self_eq_true]
+              | false =>
+                  refine beq_false_of_ne fun hQEq => ?_
+                  have hEqD := dhTupleToPrfQuery_inj hDhLen.1 hDhLen.2.1 hDhLen.2.2.1 hDhLen.2.2.2 hL'.1 hL'.2.1 hL'.2.2.1 hL'.2.2.2 hQEq
+                  dsimp only [dhT] at hE; rw [hEqD, beq_self_eq_true] at hE; cases hE
+            simp only [activeFindPrfCache, List.find?_cons, beq_self_eq_true, Bool.true_and, hKeyEq]
+            cases dhT == dh'
+            · exact hSplit.2 dh' hL'
+            · rfl
+    · have hNotLt1 : ¬(bIdx * M_send + sMin < k1) := by omega
+      simp only [activePrfEvalSlot, hLt, hNotLt1, beq_false_of_ne hEq, Bool.false_eq_true, ↓reduceIte, StateT.run_pure, pure_bind]
+      exact hk _ st₁.prfCache st₂.prfCache cCache hSplit
+
 /-- Exact equality `activePrfChalRun ... bStar sStar false =ᵈ activePrfHybridExp ... (kStar + 1)`. -/
 private theorem evalDist_activePrfChalRun_false_eq_hybrid {S : Setup} {P : Primitives} {b : QueryBudget}
-    (hP : CryptoWellFormedPrimitivesδ P)
-    (roMode allowRevealDh hybridCheck : Bool) (A : KeyIndAdversary S)
+    (hP : CryptoWellFormedPrimitivesδ P) (roMode allowRevealDh hybridCheck : Bool) (A : KeyIndAdversary S)
     {bStar sStar : Nat} (hsStar : sStar < activeMSend S b) :
     activePrfChalRun S P b roMode allowRevealDh hybridCheck A bStar sStar false =ᵈ
-      activePrfHybridExp S P b roMode allowRevealDh hybridCheck A
-        (bStar * activeMSend S b + sStar + 1) := by
-  set M_send := activeMSend S b
-  set kStar := bStar * M_send + sStar
-  set k1 := bStar * M_send + sStar + 1
+      activePrfHybridExp S P b roMode allowRevealDh hybridCheck A (bStar * activeMSend S b + sStar + 1) := by
+  set M_send := activeMSend S b; set kStar := bStar * M_send + sStar; set k1 := bStar * M_send + sStar + 1
   unfold activePrfChalRun activePrfHybridExp
-  have hPointwise : ∀ (ssChal : Bytes) (secb : Bool),
-      ((simulateQ (activePrfChalImpl P M_send roMode allowRevealDh bStar sStar false ssChal) A.run).run
-          (ActiveCoreState.empty S secb, []) >>=
-        fun (b', finalSt, _) => if activeAllTestedClean hybridCheck finalSt then pure (b' == secb) else $ᵗ Bool) =ᵈ
-      ((simulateQ (activePrfHybridImpl P M_send roMode allowRevealDh k1) A.run).run
-          (ActiveCoreState.empty S secb) >>=
-        fun (b', finalSt) => if activeAllTestedClean hybridCheck finalSt then pure (b' == secb) else $ᵗ Bool) := by
-    intro ssChal secb
-    let RelSpk : ActiveSpk → ActiveSpk → Prop := fun b1 b2 =>
-      b1 = b2 ∧ b1.revSlots.map (·.sIdx) = (List.range M_send).reverse
-    let RelCache : List ActivePrfEntry → List (HkdfPrfQuery × DRKey) → List ActivePrfEntry → Unit → Prop :=
-      fun cC cCache cH _ => PrfCacheSplit M_send bStar sStar cC cCache cH
-    have hMeta : ∀ a b, RelSpk a b →
-        a.bIdx = b.bIdx ∧ a.spkSk = b.spkSk ∧ a.spkPk = b.spkPk ∧ a.spkPkP8 = b.spkPkP8 ∧
-        a.pqPk = b.pqPk ∧ a.revealed = b.revealed := by
-      rintro a _ ⟨rfl, _⟩; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
-    have hRev : ∀ a b, RelSpk a b → RelSpk { a with revealed := true } { b with revealed := true } := by
-      rintro a _ ⟨rfl, hO⟩; exact ⟨rfl, hO⟩
-    have hPairEq : ∀ {bIdx sMin : Nat}, sMin < M_send →
-        bIdx * M_send + sMin = kStar → bIdx = bStar ∧ sMin = sStar := by
-      intro bIdx sMin hs hEq
-      have hPos : 0 < M_send := by omega
-      have hDiv : (bIdx * M_send + sMin) / M_send = (bStar * M_send + sStar) / M_send :=
-        congrArg (· / M_send) hEq
-      rw [Nat.mul_comm bIdx M_send, Nat.mul_comm bStar M_send,
-        Nat.mul_add_div hPos, Nat.mul_add_div hPos, Nat.div_eq_of_lt hs,
-        Nat.div_eq_of_lt hsStar, Nat.add_zero, Nat.add_zero] at hDiv
-      exact ⟨hDiv, by subst hDiv; omega⟩
-    let evalSlotH : ActiveCoreState S → Nat → Nat → Bytes → Bytes → Bytes → Bytes → Option Bytes →
-        StateT Unit ProbComp (DRKey × List ActivePrfEntry) :=
-      fun st' bIdx sMin randSs dh1 dh2 dh3 dh4? => do
-        if bIdx * M_send + sMin < k1 then
-          match activeFindPrfCache st'.prfCache bIdx sMin (dh1, dh2, dh3, dh4?) with
-          | some dk => pure (dk, st'.prfCache)
-          | none =>
-              let dk ← StateT.lift sampleDRKey96
-              pure (dk, ((bIdx, sMin), ((dh1, dh2, dh3, dh4?), dk)) :: st'.prfCache)
-        else
-          pure (P.hkdfDerive96 (buildSecrets dh1 dh2 dh3 dh4? randSs), st'.prfCache)
-    let genH : ActiveCoreState S → StateT Unit ProbComp (Bytes × Bytes × List ActiveKemSlot) :=
-      fun _ => do
-        let (pqPk, pqSk) ← StateT.lift (sampleKemKeyGen P)
-        let slots ← StateT.lift (genNormalSlotsLean P M_send pqPk)
-        return (pqPk, pqSk, slots)
-    let initH : ActiveCoreState S → PreKeyBundleInput → Bytes → Bytes → Bytes → Option Bytes →
-        StateT Unit ProbComp (Option (Bytes × DRKey × List ActivePrfEntry)) :=
-      fun st' bu dh1 dh2 dh3 dh4? => do
-        match st'.spkBundles.find? fun p => bu.pqspkB == p.2.pqPk with
-        | none =>
-            let coins ← StateT.lift sampleBytes32
-            match P.kemEncaps bu.pqspkB coins with
-            | none => return none
-            | some (ss, ct) =>
-                return some (ct, P.hkdfDerive96 (buildSecrets dh1 dh2 dh3 dh4? ss), st'.prfCache)
-        | some (_, bE) =>
-            match bE.revSlots.find? fun sl => sl.sIdx == st'.sendCnt with
-            | none => return none
-            | some slot =>
-                match activeFirstSlot bE.revSlots slot.ct with
-                | none => return none
-                | some slotMin =>
-                    let (dk, cache') ← evalSlotH st' bE.bIdx slotMin.sIdx slotMin.randSs dh1 dh2 dh3 dh4?
-                    return some (slot.ct, dk, cache')
-    let decH : ActiveCoreState S → ActiveSpk → HandshakeHdr → Bytes → Bytes → Bytes →
-        Option Bytes → StateT Unit ProbComp (Option DRKey × List ActivePrfEntry) :=
-      fun st' bEntry hdr dh1 dh2 dh3 dh4? => do
-        match activeFirstSlot bEntry.revSlots hdr.kemCt with
-        | none =>
-            match P.kemDecaps bEntry.pqSk hdr.kemCt with
-            | none => return (none, st'.prfCache)
-            | some ss =>
-                return (some (P.hkdfDerive96 (buildSecrets dh1 dh2 dh3 dh4? ss)), st'.prfCache)
+  refine (EvalDistEq.bind_right sampleBytes32 fun ssChal => EvalDistEq.bind_right ($ᵗ Bool) fun secb => ?_).trans
+    (evalDistEq_bind_const sampleBytes32 _)
+  let RelSpk : ActiveSpk → ActiveSpk → Prop := fun b1 b2 => b1 = b2 ∧ b1.revSlots.map (·.sIdx) = (List.range M_send).reverse
+  let RelCache : List ActivePrfEntry → List (HkdfPrfQuery × DRKey) → List ActivePrfEntry → Unit → Prop :=
+    fun cC cCache cH _ => PrfCacheSplit M_send bStar sStar cC cCache cH
+  have hMeta : SpkMetaAgree RelSpk := by rintro a _ ⟨rfl, _⟩; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+  have hRev : ∀ a b, RelSpk a b → RelSpk { a with revealed := true } { b with revealed := true } := by
+    rintro a _ ⟨rfl, hO⟩; exact ⟨rfl, hO⟩
+  unfold activePrfHybridImpl
+  rw [drop_unit_activeDispatch P roMode allowRevealDh _ _ (activePrfInitPlug P M_send k1)
+      (activePrfDecPlug P M_send k1) (fun q st => by simp only [StateT.run_mk, activePrfHybridStep]; rfl)
+      A.run (ActiveCoreState.empty S secb)]
+  simp only [activePrfChalImpl, activePrfChalStep, Bool.false_eq_true, ↓reduceIte]
+  refine simulateQ_coreRel_fin (RelSpk := RelSpk) (RelCache := RelCache) hP hMeta hRev [] ()
+    ⟨fun _ _ _ _ => rfl, fun _ _ => rfl⟩ ?_ ?_ ?_ A.run
+  · intro st₁ cCache st₂ _ hR k₁ k₂ hk
+    simp only [StateT.run_bind, StateT.run_lift, StateT.run_pure, bind_assoc, pure_bind]
+    refine evalDistEq_bind_right_of_mem_support (sampleKemKeyGen P) fun ⟨pqPk, pqSk⟩ hPkSk =>
+      evalDistEq_bind_right_of_mem_support (genNormalSlotsLean P M_send pqPk) fun slots hSl =>
+        hk pqPk pqSk pqSk slots slots cCache ()
+          (fun _ _ _ => by rw [hR.spkCnt]; exact ⟨rfl, genNormalSlotsLean_order hP (kemKeyGen_pk_len hP hPkSk) hSl⟩) hR.cache
+  · intro st₁ cCache st₂ _ hR bu dh1 dh2 dh3 dh4? k₁ k₂ h1 h2 h3 h4 hk
+    simp only [activePrfInitPlug, hR.sendCnt]
+    refine initPlug_match_spk hMeta hR hk fun bE bH hSpkRel => ?_
+    rcases hSpkRel with ⟨rfl, hOrd⟩
+    cases bE.revSlots.find? fun sl => sl.sIdx == st₂.sendCnt with
+    | none => simp only [StateT.run_pure, pure_bind]; exact hk none none cCache () (Or.inl ⟨rfl, rfl, hR.cache⟩)
+    | some slot =>
+        dsimp only
+        cases hFirst : activeFirstSlot bE.revSlots slot.ct with
+        | none => simp only [StateT.run_pure, pure_bind]; exact hk none none cCache () (Or.inl ⟨rfl, rfl, hR.cache⟩)
         | some slotMin =>
-            let (dk, cache') ← evalSlotH st' bEntry.bIdx slotMin.sIdx slotMin.randSs dh1 dh2 dh3 dh4?
-            return (some dk, cache')
-    let implH : QueryImpl (unifSpec + keyIndSpec S) (StateT (ActiveCoreState S × Unit) ProbComp) :=
-      (QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (ActiveCoreState S × Unit) ProbComp) +
-        (fun q => StateT.mk fun (st, s) => do
-          let ((r, st'), s') ← (activeDispatch P roMode allowRevealDh genH initH decH q st).run s
-          pure (r, (st', s')) : QueryImpl (keyIndSpec S) (StateT (ActiveCoreState S × Unit) ProbComp))
-    have hDropH :
-        ((simulateQ (activePrfHybridImpl P M_send roMode allowRevealDh k1) A.run).run
-            (ActiveCoreState.empty S secb) >>=
-          fun (b', finalSt) => if activeAllTestedClean hybridCheck finalSt then pure (b' == secb) else $ᵗ Bool) =
-        ((simulateQ implH A.run).run (ActiveCoreState.empty S secb, ()) >>=
-          fun (b', finalSt, _) => if activeAllTestedClean hybridCheck finalSt then pure (b' == secb) else $ᵗ Bool) := by
-      refine drop_unit_stateT _ _ (fun q st => ?_) A.run (ActiveCoreState.empty S secb) _
-      change ((activeDispatch P roMode allowRevealDh _ _ _ q st).run () >>=
-          fun p => pure (p.1.1, (p.1.2, p.2))) =
-        (((activeDispatch P roMode allowRevealDh _ _ _ q st).run () >>= fun p => pure p.1) >>=
-          fun (r, st') => pure (r, (st', ())))
-      simp only [bind_assoc, pure_bind]
-      exact bind_congr fun ⟨⟨_, _⟩, ⟨⟩⟩ => rfl
-    rw [hDropH]
-    have hEvalEq : ∀ (st₁ st₂ : ActiveCoreState S) (cCache : List (HkdfPrfQuery × DRKey))
-        (bIdx sMin : Nat) (randSs dh1 dh2 dh3 : Bytes) (dh4? : Option Bytes)
-        (k₁ : (DRKey × List ActivePrfEntry) → List (HkdfPrfQuery × DRKey) → ProbComp Bool)
-        (k₂ : (DRKey × List ActivePrfEntry) → Unit → ProbComp Bool),
-        PrfCacheSplit M_send bStar sStar st₁.prfCache cCache st₂.prfCache →
-        sMin < M_send →
-        dhTupleLen32 (dh1, dh2, dh3, dh4?) →
-        (∀ dk c₁' c₂' cCache',
-          PrfCacheSplit M_send bStar sStar c₁' cCache' c₂' →
-          k₁ (dk, c₁') cCache' =ᵈ k₂ (dk, c₂') ()) →
-        ((if bIdx * M_send + sMin < kStar then
-            match activeFindPrfCache st₁.prfCache bIdx sMin (dh1, dh2, dh3, dh4?) with
-            | some dk => return (dk, st₁.prfCache)
-            | none => do
-                let dk ← StateT.lift sampleDRKey96
-                return (dk, ((bIdx, sMin), ((dh1, dh2, dh3, dh4?), dk)) :: st₁.prfCache)
-          else if (bIdx * M_send + sMin == kStar) = true then do
-            let cache ← get
-            match cache.find? fun (q', _) => q' == dhTupleToPrfQuery (dh1, dh2, dh3, dh4?) with
-            | some (_, dk) => return (dk, st₁.prfCache)
-            | none => do
-                let dk ← StateT.lift sampleDRKey96
-                set ((dhTupleToPrfQuery (dh1, dh2, dh3, dh4?), dk) :: cache)
-                return (dk, st₁.prfCache)
-          else
-            return (P.hkdfDerive96 (buildSecrets dh1 dh2 dh3 dh4? randSs), st₁.prfCache) :
-            StateT (List (HkdfPrfQuery × DRKey)) ProbComp _).run cCache >>= fun p => k₁ p.1 p.2) =ᵈ
-        ((evalSlotH st₂ bIdx sMin randSs dh1 dh2 dh3 dh4?).run () >>= fun p => k₂ p.1 p.2) := by
-      intro st₁ st₂ cCache bIdx sMin randSs dh1 dh2 dh3 dh4? k₁ k₂ hSplit hsMin hDhLen hk
-      let dhT : DhTuple := (dh1, dh2, dh3, dh4?)
-      by_cases hLt : bIdx * M_send + sMin < kStar
-      · have hLt1 : bIdx * M_send + sMin < k1 := by omega
-        simp only [evalSlotH, hLt, hLt1, ↓reduceIte]
-        rw [hSplit.1 bIdx sMin dhT hLt]
-        cases activeFindPrfCache st₂.prfCache bIdx sMin dhT with
-        | some dk => simp only [StateT.run_pure, pure_bind]; exact hk dk _ _ cCache hSplit
-        | none =>
-            simp only [StateT.run_bind, StateT.run_lift, StateT.run_pure, bind_assoc, pure_bind]
-            refine EvalDistEq.bind_right sampleDRKey96 fun dk => hk dk _ _ cCache ⟨?_, ?_⟩
-            · intro b' s' dh' hLt'
-              simp only [activeFindPrfCache, List.find?_cons]
-              cases (((bIdx, sMin) == (b', s')) && (dhT == dh'))
-              · exact hSplit.1 b' s' dh' hLt'
-              · rfl
-            · intro dh' hL'
-              have hNePair : ((bIdx, sMin) == (bStar, sStar)) = false := by
-                refine beq_false_of_ne fun hEq => ?_
-                have h1 := congrArg Prod.fst hEq; have h2 := congrArg Prod.snd hEq
-                dsimp only at h1 h2; subst h1; subst h2; omega
-              simp only [activeFindPrfCache, List.find?_cons, hNePair, Bool.false_and]
-              exact hSplit.2 dh' hL'
-      · by_cases hEq : bIdx * M_send + sMin = kStar
-        · have hLt1 : bIdx * M_send + sMin < k1 := by omega
-          obtain ⟨hBEq, hSEq⟩ := hPairEq hsMin hEq
-          have hBeq : (bIdx * M_send + sMin == kStar) = true := beq_iff_eq.mpr hEq
-          simp only [evalSlotH, hLt, hLt1, hBeq, ↓reduceIte, StateT.run_bind, StateT.run_get, pure_bind]
-          rw [hBEq, hSEq]
-          have hMatch := hSplit.2 dhT hDhLen
-          cases hFC : cCache.find? fun p => p.1 == dhTupleToPrfQuery dhT with
-          | some hit =>
-              rw [hFC, Option.map_some] at hMatch
-              rw [← hMatch]
-              simp only [StateT.run_pure, pure_bind]
-              exact hk hit.2 st₁.prfCache st₂.prfCache cCache hSplit
-          | none =>
-              rw [hFC, Option.map_none] at hMatch
-              rw [← hMatch]
-              simp only [StateT.run_bind, StateT.run_lift, StateT.run_set, StateT.run_pure,
-                bind_assoc, pure_bind]
-              refine EvalDistEq.bind_right sampleDRKey96 fun dk => hk dk st₁.prfCache
-                (((bStar, sStar), (dhT, dk)) :: st₂.prfCache)
-                ((dhTupleToPrfQuery dhT, dk) :: cCache) ⟨?_, ?_⟩
-              · intro b' s' dh' hLt'
-                have hNePair : ((bStar, sStar) == (b', s')) = false := by
-                  refine beq_false_of_ne fun hP' => ?_
-                  have h1 := congrArg Prod.fst hP'; have h2 := congrArg Prod.snd hP'
-                  dsimp only at h1 h2; subst h1; subst h2; omega
-                simp only [activeFindPrfCache, List.find?_cons, hNePair, Bool.false_and]
-                exact hSplit.1 b' s' dh' hLt'
-              · intro dh' hL'
-                have hKeyEq : (dhTupleToPrfQuery dhT == dhTupleToPrfQuery dh') = (dhT == dh') := by
-                  cases hE : dhT == dh' with
-                  | true =>
-                      have hEqD := beq_iff_eq.mp hE; rw [hEqD, beq_self_eq_true]
-                  | false =>
-                      refine beq_false_of_ne fun hQEq => ?_
-                      have hEqD := dhTupleToPrfQuery_inj hDhLen.1 hDhLen.2.1 hDhLen.2.2.1 hDhLen.2.2.2
-                        hL'.1 hL'.2.1 hL'.2.2.1 hL'.2.2.2 hQEq
-                      dsimp only [dhT] at hE
-                      rw [hEqD, beq_self_eq_true] at hE; cases hE
-                simp only [activeFindPrfCache, List.find?_cons, beq_self_eq_true, Bool.true_and, hKeyEq]
-                cases dhT == dh'
-                · exact hSplit.2 dh' hL'
-                · rfl
-        · have hNotLt1 : ¬(bIdx * M_send + sMin < k1) := by omega
-          simp only [evalSlotH, hLt, hNotLt1, beq_false_of_ne hEq, Bool.false_eq_true, ↓reduceIte,
-            StateT.run_pure, pure_bind]
-          exact hk _ st₁.prfCache st₂.prfCache cCache hSplit
-    have hStepDef :
-        (activePrfChalImpl P M_send roMode allowRevealDh bStar sStar false ssChal) =
-        ((QueryImpl.ofLift unifSpec ProbComp).liftTarget
-            (StateT (ActiveCoreState S × List (HkdfPrfQuery × DRKey)) ProbComp) +
-          (fun q => StateT.mk fun (st, s) => do
-            let ((r, st'), s') ← (activePrfChalStep P M_send roMode allowRevealDh bStar sStar false ssChal q st).run s
-            pure (r, (st', s')) : QueryImpl (keyIndSpec S) (StateT (ActiveCoreState S × List (HkdfPrfQuery × DRKey)) ProbComp))) := rfl
-    rw [hStepDef]
-    dsimp only [activePrfChalStep]
-    simp only [Bool.false_eq_true, ↓reduceIte]
-    refine simulateQ_coreRel_eq (RelSpk := RelSpk) (RelCache := RelCache) hP hMeta hRev ?_ ?_ ?_ A.run
-      (ActiveCoreState.empty S secb) (ActiveCoreState.empty S secb) [] ()
-      ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-       ⟨fun _ _ _ _ => rfl, fun _ _ => rfl⟩, List.Forall₂.nil⟩
-      (fun a st _ => if activeAllTestedClean hybridCheck st then pure (a == secb) else $ᵗ Bool)
-      (fun a st _ => if activeAllTestedClean hybridCheck st then pure (a == secb) else $ᵗ Bool)
-      (fun a st1 _ st2 _ hR => by rw [coreRel_allTestedClean hMeta hR hybridCheck])
-    · -- `genKem`
-      intro st₁ cCache st₂ _ hR k₁ k₂ hk
-      have hSC : st₁.spkCnt = st₂.spkCnt := hR.2.2.2.2.2.2.2.2.2.1
-      have hSplit := hR.2.2.2.2.2.2.2.2.2.2.2.2.1
-      simp only [genH, StateT.run_bind, StateT.run_lift, StateT.run_pure, bind_assoc, pure_bind]
-      refine evalDistEq_bind_right_of_mem_support (sampleKemKeyGen P) fun ⟨pqPk, pqSk⟩ hPkSk => ?_
-      have hPkLen : pqPk.length = kyberPkLen := by
-        simp only [sampleKemKeyGen, mem_support_bind_iff, mem_support_pure_iff] at hPkSk
-        rcases hPkSk with ⟨seed, _, hEq⟩
-        have h1 := congrArg Prod.fst hEq; dsimp only at h1; rw [h1]; exact (hP.kemKeyGen_valid seed).1
-      refine evalDistEq_bind_right_of_mem_support (genNormalSlotsLean P M_send pqPk) fun slots hSl => ?_
-      exact hk pqPk pqSk pqSk slots slots cCache ()
-        (fun _ _ _ => by rw [hSC]; exact ⟨rfl, genNormalSlotsLean_order hP hPkLen hSl⟩) hSplit
-    · -- `initPlug`
-      intro st₁ cCache st₂ _ hR bu dh1 dh2 dh3 dh4? k₁ k₂ h1 h2 h3 h4 hk
-      have hSpk := hR.2.2.2.2.2.2.2.2.2.2.2.2.2
-      have hSplit := hR.2.2.2.2.2.2.2.2.2.2.2.2.1
-      have hSnd : st₁.sendCnt = st₂.sendCnt := hR.2.2.2.2.2.2.2.2.2.2.1
-      obtain ⟨_, hFind, _⟩ := spkRel_meta_agree hMeta hSpk
-      have hF := hFind (fun _ b => bu.pqspkB == b.pqPk) fun _ a b hab => by rw [(hMeta a b hab).2.2.2.2.1]
-      simp only [initH, hSnd]
-      generalize st₁.spkBundles.find? (fun p => bu.pqspkB == p.2.pqPk) = o1 at hF ⊢
-      generalize st₂.spkBundles.find? (fun p => bu.pqspkB == p.2.pqPk) = o2 at hF ⊢
-      cases hF with
-      | none =>
-          simp only [StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind]
-          refine EvalDistEq.bind_right sampleBytes32 fun coins => ?_
-          cases P.kemEncaps bu.pqspkB coins with
-          | none => simp only [StateT.run_pure, pure_bind]; exact hk none none cCache () (Or.inl ⟨rfl, rfl, hSplit⟩)
-          | some pair => simp only [StateT.run_pure, pure_bind]; exact hk _ _ cCache () (Or.inr ⟨pair.2, _, st₁.prfCache, st₂.prfCache, rfl, rfl, hSplit⟩)
-      | some hBR =>
-          rename_i p1 p2
-          rcases p1 with ⟨_, bE⟩
-          rcases p2 with ⟨_, bH⟩
-          dsimp only at hBR ⊢
-          rcases hBR with ⟨_, rfl, hOrd⟩
-          cases bE.revSlots.find? fun sl => sl.sIdx == st₂.sendCnt with
-          | none => simp only [StateT.run_pure, pure_bind]; exact hk none none cCache () (Or.inl ⟨rfl, rfl, hSplit⟩)
-          | some slot =>
-              dsimp only
-              cases hFirst : activeFirstSlot bE.revSlots slot.ct with
-              | none => simp only [StateT.run_pure, pure_bind]; exact hk none none cCache () (Or.inl ⟨rfl, rfl, hSplit⟩)
-              | some slotMin =>
-                  have hsMin : slotMin.sIdx < M_send := by
-                    have hM : slotMin.sIdx ∈ bE.revSlots.map (·.sIdx) :=
-                      List.mem_map_of_mem (List.mem_reverse.mp (List.mem_of_find?_eq_some hFirst))
-                    rw [hOrd, List.mem_reverse, List.mem_range] at hM; exact hM
-                  simp only [StateT.run_bind, StateT.run_pure, bind_assoc, pure_bind]
-                  exact hEvalEq st₁ st₂ cCache bE.bIdx slotMin.sIdx slotMin.randSs dh1 dh2 dh3 dh4?
-                    (fun p cc => k₁ (some (slot.ct, p.1, p.2)) cc)
-                    (fun p u => k₂ (some (slot.ct, p.1, p.2)) u)
-                    hSplit hsMin ⟨h1, h2, h3, h4⟩
-                    (fun dk c₁' c₂' cc' hSp' => hk _ _ cc' () (Or.inr ⟨slot.ct, dk, c₁', c₂', rfl, rfl, hSp'⟩))
-    · -- `decPlug`
-      intro st₁ cCache st₂ _ hR b1 b2 hdr dh1 dh2 dh3 dh4? k₁ k₂ hSpkRel _ h1 h2 h3 h4 hk
-      rcases hSpkRel with ⟨rfl, hOrd⟩
-      have hSplit := hR.2.2.2.2.2.2.2.2.2.2.2.2.1
-      simp only [decH]
-      cases hFirst : activeFirstSlot b1.revSlots hdr.kemCt with
-      | none =>
-          cases P.kemDecaps b1.pqSk hdr.kemCt <;>
-            (simp only [StateT.run_pure, pure_bind]; exact hk _ st₁.prfCache st₂.prfCache cCache () hSplit)
-      | some slotMin =>
-          have hsMin : slotMin.sIdx < M_send := by
-            have hM : slotMin.sIdx ∈ b1.revSlots.map (·.sIdx) :=
-              List.mem_map_of_mem (List.mem_reverse.mp (List.mem_of_find?_eq_some hFirst))
-            rw [hOrd, List.mem_reverse, List.mem_range] at hM; exact hM
-          simp only [StateT.run_bind, StateT.run_pure, bind_assoc, pure_bind]
-          exact hEvalEq st₁ st₂ cCache b1.bIdx slotMin.sIdx slotMin.randSs dh1 dh2 dh3 dh4?
-            (fun p cc => k₁ (some p.1, p.2) cc)
-            (fun p u => k₂ (some p.1, p.2) u)
-            hSplit hsMin ⟨h1, h2, h3, h4⟩
-            (fun dk c₁' c₂' cc' hSp' => hk (some dk) c₁' c₂' cc' () hSp')
-  have hDropSs :
-      (sampleBytes32 >>= fun ssChal => $ᵗ Bool >>= fun secb =>
-        (simulateQ (activePrfChalImpl P M_send roMode allowRevealDh bStar sStar false ssChal) A.run).run
-            (ActiveCoreState.empty S secb, []) >>=
-          fun (b', finalSt, _) => if activeAllTestedClean hybridCheck finalSt then pure (b' == secb) else $ᵗ Bool) =ᵈ
-      (sampleBytes32 >>= fun _ => $ᵗ Bool >>= fun secb =>
-        (simulateQ (activePrfHybridImpl P M_send roMode allowRevealDh k1) A.run).run
-            (ActiveCoreState.empty S secb) >>=
-          fun (b', finalSt) => if activeAllTestedClean hybridCheck finalSt then pure (b' == secb) else $ᵗ Bool) :=
-    EvalDistEq.bind_right sampleBytes32 fun ssChal =>
-      EvalDistEq.bind_right ($ᵗ Bool) fun secb => hPointwise ssChal secb
-  exact hDropSs.trans (evalDistEq_bind_const sampleBytes32 _)
+            have hsMin := slot_sIdx_lt_of_ord hOrd (List.mem_reverse.mp (List.mem_of_find?_eq_some hFirst))
+            simp only [StateT.run_bind, StateT.run_pure, bind_assoc, pure_bind]
+            exact prfChal_evalSlot_false hsStar st₁ st₂ cCache bE.bIdx slotMin.sIdx slotMin.randSs dh1 dh2 dh3 dh4?
+              (fun p cc => k₁ (some (slot.ct, p.1, p.2)) cc) (fun p u => k₂ (some (slot.ct, p.1, p.2)) u)
+              hR.cache hsMin ⟨h1, h2, h3, h4⟩ (fun dk c₁' c₂' cc' hSp' => hk _ _ cc' () (Or.inr ⟨slot.ct, dk, c₁', c₂', rfl, rfl, hSp'⟩))
+  · intro st₁ cCache st₂ _ hR b1 _ hdr dh1 dh2 dh3 dh4? k₁ k₂ hSpkRel _ h1 h2 h3 h4 hk
+    rcases hSpkRel with ⟨rfl, hOrd⟩; simp only [activePrfDecPlug]
+    cases hFirst : activeFirstSlot b1.revSlots hdr.kemCt with
+    | none => cases P.kemDecaps b1.pqSk hdr.kemCt <;> (simp only [StateT.run_pure, pure_bind]; exact hk _ st₁.prfCache st₂.prfCache cCache () hR.cache)
+    | some slotMin =>
+        have hsMin := slot_sIdx_lt_of_ord hOrd (List.mem_reverse.mp (List.mem_of_find?_eq_some hFirst))
+        simp only [StateT.run_bind, StateT.run_pure, bind_assoc, pure_bind]
+        exact prfChal_evalSlot_false hsStar st₁ st₂ cCache b1.bIdx slotMin.sIdx slotMin.randSs dh1 dh2 dh3 dh4?
+          (fun p cc => k₁ (some p.1, p.2) cc) (fun p u => k₂ (some p.1, p.2) u)
+          hR.cache hsMin ⟨h1, h2, h3, h4⟩ (fun dk c₁' c₂' cc' hSp' => hk (some dk) c₁' c₂' cc' () hSp')
 
 /-- **Hop 3 (`HkdfPrf`):** For any bounded adversary `A` with `0 < activeMSpk S b` and
 `0 < activeMSend S b`,
 `𝒟[F_0].boolDist 𝒟[F_M] ≤ (M_spk * M_send) * HkdfPrf P (dslHkdfPrfAdv ...)`. -/
 theorem active_hop3_hkdfPrf_bound {S : Setup} {P : Primitives} {b : QueryBudget}
-    (hP : CryptoWellFormedPrimitivesδ P)
-    (roMode allowRevealDh hybridCheck : Bool)
+    (hP : CryptoWellFormedPrimitivesδ P) (roMode allowRevealDh hybridCheck : Bool)
     (A : BoundedAdv (KeyIndAdversary S) b)
     (hSpkPos : 0 < activeMSpk S b) (hSendPos : 0 < activeMSend S b) :
     let M := activeMSpk S b * activeMSend S b
     𝒟[activePrfHybridExp S P b roMode allowRevealDh hybridCheck A.1 0].boolDist
       𝒟[activePrfHybridExp S P b roMode allowRevealDh hybridCheck A.1 M] ≤
       (M : ℝ≥0∞) * HkdfPrf P (dslHkdfPrfAdv S b roMode allowRevealDh hybridCheck A.1) := by
-  set M_spk := activeMSpk S b
-  set M_send := activeMSend S b
-  set M := M_spk * M_send
-  have hMpos : 0 < M := Nat.mul_pos hSpkPos hSendPos
-  have : NeZero M := ⟨Nat.ne_of_gt hMpos⟩
-  let F : Nat → ProbComp Bool := activePrfHybridExp S P b roMode allowRevealDh hybridCheck A.1
-  let R_true : Fin M → ProbComp Bool := fun k =>
-    activePrfChalRun S P b roMode allowRevealDh hybridCheck A.1 (k.val / M_send) (k.val % M_send) true
-  let R_false : Fin M → ProbComp Bool := fun k =>
-    activePrfChalRun S P b roMode allowRevealDh hybridCheck A.1 (k.val / M_send) (k.val % M_send) false
-  have hTrue : ∀ k : Fin M, 𝒟[F k.val].boolDist 𝒟[R_true k] ≤ 0 := by
-    intro k
-    have hMod : k.val % M_send < M_send := Nat.mod_lt _ hSendPos
-    have hDivMod : k.val / M_send * M_send + k.val % M_send = k.val := by
-      rw [Nat.mul_comm]; exact Nat.div_add_mod k.val M_send
-    have hEq := (evalDist_activePrfChalRun_true_eq_hybrid hP roMode allowRevealDh hybridCheck A.1 (bStar := k.val / M_send) hMod).evalDist_eq
-    change 𝒟[R_true k] = 𝒟[activePrfHybridExp S P b roMode allowRevealDh hybridCheck A.1
-      (k.val / M_send * M_send + k.val % M_send)] at hEq
-    rw [hDivMod] at hEq
-    rw [hEq, Measure.boolDist_self]
-  have hFalse : ∀ k : Fin M, 𝒟[R_false k] = 𝒟[F (k.val + 1)] := by
-    intro k
-    have hMod : k.val % M_send < M_send := Nat.mod_lt _ hSendPos
-    have hDivMod : k.val / M_send * M_send + k.val % M_send = k.val := by
-      rw [Nat.mul_comm]; exact Nat.div_add_mod k.val M_send
-    have hEq := (evalDist_activePrfChalRun_false_eq_hybrid hP roMode allowRevealDh hybridCheck A.1 (bStar := k.val / M_send) hMod).evalDist_eq
-    change 𝒟[R_false k] = 𝒟[activePrfHybridExp S P b roMode allowRevealDh hybridCheck A.1
-      (k.val / M_send * M_send + k.val % M_send + 1)] at hEq
-    rw [hDivMod] at hEq
-    exact hEq
-  have hTele := boolDist_uniformAvg_telescope M F R_true R_false 0 hTrue hFalse
+  set M_spk := activeMSpk S b; set M_send := activeMSend S b; set M := M_spk * M_send
+  have : NeZero M := ⟨Nat.ne_of_gt (Nat.mul_pos hSpkPos hSendPos)⟩
+  let F := activePrfHybridExp S P b roMode allowRevealDh hybridCheck A.1
+  let run (k : Fin M) (bBit : Bool) := activePrfChalRun S P b roMode allowRevealDh hybridCheck A.1 (k.val / M_send) (k.val % M_send) bBit
+  have hDivMod : ∀ k : Fin M, k.val / M_send * M_send + k.val % M_send = k.val := fun k => by
+    rw [Nat.mul_comm]; exact Nat.div_add_mod k.val M_send
+  have hTele := boolDist_uniformAvg_telescope M F (fun k => run k true) (fun k => run k false) 0
+    (fun k => by
+      have hEq := (evalDist_activePrfChalRun_true_eq_hybrid hP roMode allowRevealDh hybridCheck A.1 (bStar := k.val / M_send) (Nat.mod_lt k.val hSendPos)).evalDist_eq
+      rw [hDivMod k] at hEq; rw [hEq, Measure.boolDist_self])
+    (fun k => by
+      have hEq := (evalDist_activePrfChalRun_false_eq_hybrid hP roMode allowRevealDh hybridCheck A.1 (bStar := k.val / M_send) (Nat.mod_lt k.val hSendPos)).evalDist_eq
+      rwa [hDivMod k] at hEq)
   simp only [add_zero] at hTele
-  have hPrfEq :
-      𝒟[sampleFin M >>= R_true].boolDist 𝒟[sampleFin M >>= R_false] =
-        HkdfPrf P (dslHkdfPrfAdv S b roMode allowRevealDh hybridCheck A.1) := by
-    have hDsl := evalDist_hkdfPrfExp_dslHkdfPrfAdv (P := P) hSpkPos hSendPos roMode allowRevealDh hybridCheck A
-    have hAvg :
-        (do
-          let bBit ← $ᵗ Bool
-          let k ← sampleFin M
-          let z ← activePrfChalRun S P b roMode allowRevealDh hybridCheck A.1
-            (k.val / M_send) (k.val % M_send) bBit
-          pure (z == bBit)) =
-        (do
-          let bBit ← $ᵗ Bool
-          let z ← if bBit then sampleFin M >>= R_true else sampleFin M >>= R_false
-          pure (z == bBit)) := by
-      refine bind_congr fun bBit => ?_
-      cases bBit <;> simp [R_true, R_false]
-    have hBias := boolBias_bind_uniformBool_beq_eq_boolDist (sampleFin M >>= R_true) (sampleFin M >>= R_false)
-    unfold HkdfPrf
-    rw [hDsl.evalDist_eq, hAvg]
-    exact hBias.symm
+  have hPrfEq : 𝒟[sampleFin M >>= fun k => run k true].boolDist 𝒟[sampleFin M >>= fun k => run k false] =
+      HkdfPrf P (dslHkdfPrfAdv S b roMode allowRevealDh hybridCheck A.1) :=
+    boolDist_sampleFin_eq_game_bias run _ (evalDist_hkdfPrfExp_dslHkdfPrfAdv (P := P) hSpkPos hSendPos roMode allowRevealDh hybridCheck A)
   rwa [hPrfEq] at hTele
 
 end Computational.Proofs.Hndl.WordRAM.Pqxdh.ActiveHops23

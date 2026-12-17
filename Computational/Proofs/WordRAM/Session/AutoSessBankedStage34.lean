@@ -120,8 +120,7 @@ open Computational.Proofs.WordRAM.Compile.InlineOps (InlineTbl)
 open Computational.Proofs.WordRAM.Compile.Interface (AnsPred FrameDiscipline ValFitsW ansGuard
   gsupp guardRun numRegs wireBridge wireEval wireSpec)
 open Computational.Proofs.WordRAM.Compile.Phase (InvN fits_mono)
-open Computational.Proofs.WordRAM.Compile.PhaseSim (coup_of_joint haltOut haltSnap ramLoad_pc
-  support_simulateQ_subset)
+open Computational.Proofs.WordRAM.Compile.PhaseSim (coup_of_joint haltOut haltSnap ramLoad_pc)
 open Computational.Proofs.WordRAM.Compile.ReSamp (SampFn queries_reSampC reSampC reSampI reSampR)
 open Computational.Proofs.WordRAM.Compile.Simulation (Coup optionT_lift_inj runRAMHandleLoop_inl
   runRAMHandleLoop_inr simulateQ_wireRedR stepFuel_nil_of wireHandlerImpl wireRed wireRedR)
@@ -1090,7 +1089,7 @@ theorem phase_clamp_coup {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {
     rw [hev, simulateQ_map, hPhaseEq, Functor.map_map]; congr 1; funext oz; rcases oz with _ | z <;> rfl
   exact coup_of_joint (simulateQ (implWhere P) (F (gP c0)))
     (fun z => (haltOut w pc.ptr pc.len (gS z.2), haltSnap w pc.ptr pc.len (gS z.2))) Prod.fst ([], RAMSnapshot.empty numRegs)
-    hEvalEq hEq.symm (fun z hz => let hzF := support_simulateQ_subset (implWhere P) _ hz; ⟨(hexit z hzF).2.2, (hsufz z hzF).2.2.2⟩)
+    hEvalEq hEq.symm (fun z hz => let hzF := Computational.Proofs.WordRAM.Compile.PhaseSim.support_simulateQ_subset (implWhere P) _ hz; ⟨(hexit z hzF).2.2, (hsufz z hzF).2.2.2⟩)
 
 theorem runRAMHandleLoop_coup2_qIn {ιG ιW ιD : Type}
     {G' : OracleSpec ιG} {W₁ W₂ : OracleSpec ιW} {D : OracleSpec ιD}

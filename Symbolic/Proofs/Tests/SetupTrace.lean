@@ -10,7 +10,7 @@ limitations under the License.
 module
 
 public import Symbolic.Specifications.Refinement.ModelTraces
-import all DY.Trace.Monad
+import DyLeanLemmas.DY.Trace.Monad
 
 /-!
 # Reachability Proof for `Refinement.setupTrace`
@@ -34,7 +34,7 @@ private def ReachStep {α : Type} (x : Traceful α) : Prop :=
   ∀ tr : ExecTrace, tr.Reachable reachability → ((x.run tr).2.val).Reachable reachability
 
 private theorem ReachStep.pure {α : Type} (a : α) : ReachStep (Pure.pure a : Traceful α) :=
-  fun _ h => h
+  fun _ h => by rw [Traceful.run_pure]; exact h
 
 private theorem ReachStep.bind {α β : Type} {x : Traceful α} {f : α → Traceful β}
     (hx : ReachStep x) (hf : ∀ a, ReachStep (f a)) : ReachStep (x >>= f) := by
@@ -44,40 +44,23 @@ private theorem ReachStep.bind {α β : Type} {x : Traceful α} {f : α → Trac
   · have := hx tr htr; rwa [h] at this
   · have := hx tr htr; rw [h] at this; exact hf a trMid this
 
-private theorem ReachStep.registerIdentity (p : Participant) :
-    ReachStep (registerIdentity p) :=
-  fun tr h =>
-    (Traceful.PreservesReachability_base registerIdentity.reachability
-      reachability p tr h trivial).1
-
-private theorem ReachStep.genSignedPrekey (b : Participant) (i : Nat) :
-    ReachStep (genSignedPrekey b i) :=
-  fun tr h =>
-    (Traceful.PreservesReachability_base genSignedPrekey.reachability
-      reachability (b, i) tr h trivial).1
-
-private theorem ReachStep.genPQPrekey (b : Participant) (i : Nat) :
-    ReachStep (genPQPrekey b i) :=
-  fun tr h =>
-    (Traceful.PreservesReachability_base genPQPrekey.reachability
-      reachability (b, i) tr h trivial).1
-
-private theorem ReachStep.genOneTimePrekey (b : Participant) :
-    ReachStep (genOneTimePrekey b) :=
-  fun tr h =>
-    (Traceful.PreservesReachability_base genOneTimePrekey.reachability
-      reachability b tr h trivial).1
+private theorem ReachStep.of_step (c : DY.ReachabilityConfig)
+    [DY.ReachabilityConfig.HasStep c reachability] (x : c.Input)
+    (hp : ∀ tr, c.PreCond x tr := by intro _; trivial) : ReachStep (c.step x).2 :=
+  fun tr h => (Traceful.PreservesReachability_base c reachability x tr h (hp tr)).1
 
 private theorem ReachStep.setupAct (a b : Participant) (withOpk : Bool) :
     ReachStep (setupAct a b withOpk) := by
   unfold DY.Libsignal.Composed.Refinement.setupAct
-  refine ReachStep.bind (ReachStep.registerIdentity a) fun _ =>
-    ReachStep.bind (ReachStep.registerIdentity b) fun hB =>
-    ReachStep.bind (ReachStep.genSignedPrekey b hB) fun _ =>
-    ReachStep.bind (ReachStep.genPQPrekey b hB) fun _ => ?_
+  refine ReachStep.bind (ReachStep.of_step registerIdentity.reachability a) fun _ =>
+    ReachStep.bind (ReachStep.of_step registerIdentity.reachability b) fun hB =>
+    ReachStep.bind (ReachStep.of_step genSignedPrekey.reachability (b, hB)) fun _ =>
+    ReachStep.bind (ReachStep.of_step genPQPrekey.reachability (b, hB)) fun _ => ?_
   cases withOpk with
   | false => exact ReachStep.pure ()
-  | true => exact ReachStep.bind (ReachStep.genOneTimePrekey b) fun _ => ReachStep.pure ()
+  | true =>
+    exact ReachStep.bind (ReachStep.of_step genOneTimePrekey.reachability b) fun _ =>
+      ReachStep.pure ()
 
 theorem setupTrace_reachable_proof (r : ProtocolSetup) :
     (setupTrace r).Reachable reachability :=

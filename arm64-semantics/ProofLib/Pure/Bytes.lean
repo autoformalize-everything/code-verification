@@ -9,65 +9,85 @@ limitations under the License.
 
 module
 
-public import Arm64.Trusted.Pure.Bytes
+public import AsmCore.Pure.Bytes
 
 /-!
 # Pure Little-Endian Byte/Word Encoding and Subslice Algebra (`ProofLib.Pure.Bytes`)
 
-- **Layer / Role**: Untrusted pure proof library (`ProofLib.Pure`, `Init` + `Arm64.Trusted.Pure`
-  only).
+- **Layer / Role**: Untrusted pure proof library (`ProofLib.Pure`, `Init` + `AsmCore.Pure.Bytes`
+  only — zero ISA-specific imports).
 - **Purpose**: Unifies all trusted little-endian byte/word operations in
-  `Arm64.Trusted.Pure.Bytes` (`Arm64.Obj.bytesLE`, `Arm64.Obj.bytesOfWordLE`,
-  `Arm64.Obj.wordOfBytesLE`, `Arm64.leBytes16`/`32`/`64`/`128`,
-  `Arm64.word16OfBytesLE`/`32`/`64`/`128`, and `Arm64.Process.listGetByte`/`listReadU*LE`),
+  `AsmCore.Pure.Bytes` (`AsmCore.Obj.bytesLE`, `AsmCore.Obj.bytesOfWordLE`,
+  `AsmCore.Obj.wordOfBytesLE`, `AsmCore.leBytes16`/`32`/`64`/`128`,
+  `AsmCore.word16OfBytesLE`/`32`/`64`/`128`, and `AsmCore.Process.listGetByte`/`listReadU*LE`),
   establishes exact encode/decode roundtrips and ELF prefix-invariance lemmas, and provides
   byte-buffer subslice combinators (`readSlice`, `writeSlice`).
 -/
 
 @[expose] public section
 
+namespace Arm64
+export AsmCore (
+  leBytes16 leBytes32 leBytes64 leBytes128
+  word16OfBytesLE word32OfBytesLE word64OfBytesLE word128OfBytesLE
+)
+end Arm64
+
+namespace Arm64.Obj
+export AsmCore.Obj (
+  bytesLE wordOfBytesLE bytesOfWordLE
+  lookup lookupUnique bytesAt
+)
+end Arm64.Obj
+
+namespace Arm64.Process
+export AsmCore.Process (
+  bytesOfString listGetByte listReadU16LE listReadU32LE listReadU64LE
+)
+end Arm64.Process
+
 namespace AtomSep.Pure
 
 /-! ## Little-Endian Encoding Lengths -/
 
-/-- Length of `n`-byte little-endian encoding `Arm64.Obj.bytesLE n v` is `n`. -/
+/-- Length of `n`-byte little-endian encoding `AsmCore.Obj.bytesLE n v` is `n`. -/
 @[simp] theorem bytesLE_length (n : Nat) (v : BitVec 64) :
-    (Arm64.Obj.bytesLE n v).length = n := by
-  simp [Arm64.Obj.bytesLE]
+    (AsmCore.Obj.bytesLE n v).length = n := by
+  simp [AsmCore.Obj.bytesLE]
 
-/-- Length of 32-bit little-endian word encoding `Arm64.Obj.bytesOfWordLE w` is `4`. -/
+/-- Length of 32-bit little-endian word encoding `AsmCore.Obj.bytesOfWordLE w` is `4`. -/
 @[simp] theorem bytesOfWordLE_length (w : BitVec 32) :
-    (Arm64.Obj.bytesOfWordLE w).length = 4 :=
+    (AsmCore.Obj.bytesOfWordLE w).length = 4 :=
   rfl
 
-/-- Length of 16-bit little-endian byte encoding `Arm64.leBytes16 v` is `2`. -/
+/-- Length of 16-bit little-endian byte encoding `AsmCore.leBytes16 v` is `2`. -/
 @[simp] theorem leBytes16_length (v : BitVec 16) :
-    (Arm64.leBytes16 v).length = 2 :=
+    (AsmCore.leBytes16 v).length = 2 :=
   rfl
 
-/-- Length of 32-bit little-endian byte encoding `Arm64.leBytes32 v` is `4`. -/
+/-- Length of 32-bit little-endian byte encoding `AsmCore.leBytes32 v` is `4`. -/
 @[simp] theorem leBytes32_length (v : BitVec 32) :
-    (Arm64.leBytes32 v).length = 4 :=
+    (AsmCore.leBytes32 v).length = 4 :=
   rfl
 
-/-- Length of 64-bit little-endian byte encoding `Arm64.leBytes64 v` is `8`. -/
+/-- Length of 64-bit little-endian byte encoding `AsmCore.leBytes64 v` is `8`. -/
 @[simp] theorem leBytes64_length (v : BitVec 64) :
-    (Arm64.leBytes64 v).length = 8 :=
+    (AsmCore.leBytes64 v).length = 8 :=
   rfl
 
-/-- Length of 128-bit little-endian byte encoding `Arm64.leBytes128 v` is `16`. -/
+/-- Length of 128-bit little-endian byte encoding `AsmCore.leBytes128 v` is `16`. -/
 @[simp] theorem leBytes128_length (v : BitVec 128) :
-    (Arm64.leBytes128 v).length = 16 :=
+    (AsmCore.leBytes128 v).length = 16 :=
   rfl
 
-/-- Alias for `leBytes32_length`: length of 32-bit little-endian byte encoding `Arm64.leBytes32 v` is `4`. -/
+/-- Alias for `leBytes32_length`: length of 32-bit little-endian byte encoding `AsmCore.leBytes32 v` is `4`. -/
 theorem leBytes32_len (v : BitVec 32) :
-    (Arm64.leBytes32 v).length = 4 :=
+    (AsmCore.leBytes32 v).length = 4 :=
   leBytes32_length v
 
-/-- Alias for `leBytes64_length`: length of 64-bit little-endian byte encoding `Arm64.leBytes64 v` is `8`. -/
+/-- Alias for `leBytes64_length`: length of 64-bit little-endian byte encoding `AsmCore.leBytes64 v` is `8`. -/
 theorem leBytes64_len (v : BitVec 64) :
-    (Arm64.leBytes64 v).length = 8 :=
+    (AsmCore.leBytes64 v).length = 8 :=
   leBytes64_length v
 
 /-! ## Unification of Trusted Little-Endian Definitions -/
@@ -82,18 +102,18 @@ private theorem extractLsb'_zeroExtend_of_le {w₁ w₂ : Nat} (v : BitVec w₁)
   have hlt : start + i < w₂ := by omega
   simp [hi, hlt]
 
-/-- Unify 16-bit little-endian `Arm64.leBytes16 v` with 2-byte `Arm64.Obj.bytesLE 2 (v.zeroExtend 64)`. -/
+/-- Unify 16-bit little-endian `AsmCore.leBytes16 v` with 2-byte `AsmCore.Obj.bytesLE 2 (v.zeroExtend 64)`. -/
 theorem leBytes16_eq_bytesLE (v : BitVec 16) :
-    Arm64.leBytes16 v = Arm64.Obj.bytesLE 2 (v.zeroExtend 64) := by
+    AsmCore.leBytes16 v = AsmCore.Obj.bytesLE 2 (v.zeroExtend 64) := by
   have h0 := extractLsb'_zeroExtend_of_le v 0 8 (by omega) (by omega : 16 ≤ 64)
   have h8 := extractLsb'_zeroExtend_of_le v 8 8 (by omega) (by omega : 16 ≤ 64)
   change [v.extractLsb' 0 8, v.extractLsb' 8 8] =
     [(v.zeroExtend 64).extractLsb' 0 8, (v.zeroExtend 64).extractLsb' 8 8]
   rw [h0, h8]
 
-/-- Unify 32-bit little-endian `Arm64.leBytes32 v` with 4-byte `Arm64.Obj.bytesLE 4 (v.zeroExtend 64)`. -/
+/-- Unify 32-bit little-endian `AsmCore.leBytes32 v` with 4-byte `AsmCore.Obj.bytesLE 4 (v.zeroExtend 64)`. -/
 theorem leBytes32_eq_bytesLE (v : BitVec 32) :
-    Arm64.leBytes32 v = Arm64.Obj.bytesLE 4 (v.zeroExtend 64) := by
+    AsmCore.leBytes32 v = AsmCore.Obj.bytesLE 4 (v.zeroExtend 64) := by
   have h0  := extractLsb'_zeroExtend_of_le v 0  8 (by omega) (by omega : 32 ≤ 64)
   have h8  := extractLsb'_zeroExtend_of_le v 8  8 (by omega) (by omega : 32 ≤ 64)
   have h16 := extractLsb'_zeroExtend_of_le v 16 8 (by omega) (by omega : 32 ≤ 64)
@@ -103,14 +123,14 @@ theorem leBytes32_eq_bytesLE (v : BitVec 32) :
      (v.zeroExtend 64).extractLsb' 16 8, (v.zeroExtend 64).extractLsb' 24 8]
   rw [h0, h8, h16, h24]
 
-/-- Unify 64-bit little-endian `Arm64.leBytes64 v` with 8-byte `Arm64.Obj.bytesLE 8 v`. -/
+/-- Unify 64-bit little-endian `AsmCore.leBytes64 v` with 8-byte `AsmCore.Obj.bytesLE 8 v`. -/
 theorem leBytes64_eq_bytesLE (v : BitVec 64) :
-    Arm64.leBytes64 v = Arm64.Obj.bytesLE 8 v :=
+    AsmCore.leBytes64 v = AsmCore.Obj.bytesLE 8 v :=
   rfl
 
-/-- Unify 32-bit little-endian `Arm64.Obj.bytesOfWordLE w` with `Arm64.leBytes32 w`. -/
+/-- Unify 32-bit little-endian `AsmCore.Obj.bytesOfWordLE w` with `AsmCore.leBytes32 w`. -/
 theorem bytesOfWordLE_eq_leBytes32 (w : BitVec 32) :
-    Arm64.Obj.bytesOfWordLE w = Arm64.leBytes32 w :=
+    AsmCore.Obj.bytesOfWordLE w = AsmCore.leBytes32 w :=
   (leBytes32_eq_bytesLE w).symm
 
 private theorem or_shifts_eq_append4 (b0 b1 b2 b3 : BitVec 8) :
@@ -151,9 +171,9 @@ private theorem or_shifts_eq_append4 (b0 b1 b2 b3 : BitVec 8) :
         have hsub24 : i - 8 - 8 - 8 = i - 24 := by omega
         simp [h8, h16, h24, hb0, hb1, hb2, hi8_32, hi16_32, hi24_32, hn8, hn16, hsub24]
 
-/-- Unify 32-bit little-endian word decoding `Arm64.Obj.wordOfBytesLE` with `Arm64.word32OfBytesLE`. -/
+/-- Unify 32-bit little-endian word decoding `AsmCore.Obj.wordOfBytesLE` with `AsmCore.word32OfBytesLE`. -/
 theorem wordOfBytesLE_eq_word32OfBytesLE (xs : List (BitVec 8)) (off : Nat) :
-    Arm64.Obj.wordOfBytesLE xs off = Arm64.word32OfBytesLE xs off :=
+    AsmCore.Obj.wordOfBytesLE xs off = AsmCore.word32OfBytesLE xs off :=
   or_shifts_eq_append4
     (xs.getD off 0#8)
     (xs.getD (off + 1) 0#8)
@@ -199,16 +219,16 @@ private theorem extractLsb'_append_high {m n : Nat} (hi : BitVec m) (lo : BitVec
 
 /-- Decode-after-encode roundtrip for 16-bit little-endian words (`word16OfBytesLE (leBytes16 v) 0 = v`). -/
 @[simp] theorem word16OfBytesLE_leBytes16 (v : BitVec 16) :
-    Arm64.word16OfBytesLE (Arm64.leBytes16 v) 0 = v := by
+    AsmCore.word16OfBytesLE (AsmCore.leBytes16 v) 0 = v := by
   change v.extractLsb' 8 8 ++ v.extractLsb' 0 8 = v
   exact append_extractLsb'_halves (k := 8) v
 
 /-- Decode-after-encode roundtrip for 32-bit little-endian words (`word32OfBytesLE (leBytes32 v) 0 = v`). -/
 @[simp] theorem word32OfBytesLE_leBytes32 (v : BitVec 32) :
-    Arm64.word32OfBytesLE (Arm64.leBytes32 v) 0 = v := by
+    AsmCore.word32OfBytesLE (AsmCore.leBytes32 v) 0 = v := by
   apply BitVec.eq_of_getLsbD_eq
   intro i hi
-  unfold Arm64.word32OfBytesLE Arm64.leBytes32
+  unfold AsmCore.word32OfBytesLE AsmCore.leBytes32
   simp only [List.getD_cons_zero, List.getD_cons_succ, BitVec.getLsbD_append,
              BitVec.getLsbD_extractLsb']
   by_cases h8 : i < 8
@@ -230,14 +250,14 @@ private theorem extractLsb'_append_high {m n : Nat} (hi : BitVec m) (lo : BitVec
 
 /-- Decode-after-encode roundtrip for 32-bit little-endian instruction words (`wordOfBytesLE (bytesOfWordLE w) 0 = w`). -/
 @[simp] theorem wordOfBytesLE_bytesOfWordLE (w : BitVec 32) :
-    Arm64.Obj.wordOfBytesLE (Arm64.Obj.bytesOfWordLE w) 0 = w := by
+    AsmCore.Obj.wordOfBytesLE (AsmCore.Obj.bytesOfWordLE w) 0 = w := by
   rw [wordOfBytesLE_eq_word32OfBytesLE, bytesOfWordLE_eq_leBytes32]
   exact word32OfBytesLE_leBytes32 w
 
 private theorem leBytes64_eq_append_leBytes32 (v : BitVec 64) :
-    Arm64.leBytes64 v =
-      Arm64.leBytes32 (v.extractLsb' 0 32) ++ Arm64.leBytes32 (v.extractLsb' 32 32) := by
-  unfold Arm64.leBytes64 Arm64.leBytes32
+    AsmCore.leBytes64 v =
+      AsmCore.leBytes32 (v.extractLsb' 0 32) ++ AsmCore.leBytes32 (v.extractLsb' 32 32) := by
+  unfold AsmCore.leBytes64 AsmCore.leBytes32
   simp only [List.cons_append, List.nil_append]
   rw [extractLsb'_extractLsb' v 0  32 0  8 (by omega),
       extractLsb'_extractLsb' v 0  32 8  8 (by omega),
@@ -259,16 +279,16 @@ private theorem getD_append_right {α : Type} {xs ys : List α} {i : Nat} (d : �
   simp [List.getD_eq_getElem?_getD, List.getElem?_append_right hi]
 
 private theorem word32OfBytesLE_append_zero {xs ys : List (BitVec 8)} (h : 4 ≤ xs.length) :
-    Arm64.word32OfBytesLE (xs ++ ys) 0 = Arm64.word32OfBytesLE xs 0 := by
-  unfold Arm64.word32OfBytesLE
+    AsmCore.word32OfBytesLE (xs ++ ys) 0 = AsmCore.word32OfBytesLE xs 0 := by
+  unfold AsmCore.word32OfBytesLE
   rw [getD_append_left 0#8 (by omega),
       getD_append_left 0#8 (by omega),
       getD_append_left 0#8 (by omega),
       getD_append_left 0#8 (by omega)]
 
 private theorem word32OfBytesLE_append_right (xs ys : List (BitVec 8)) (k : Nat) :
-    Arm64.word32OfBytesLE (xs ++ ys) (xs.length + k) = Arm64.word32OfBytesLE ys k := by
-  unfold Arm64.word32OfBytesLE
+    AsmCore.word32OfBytesLE (xs ++ ys) (xs.length + k) = AsmCore.word32OfBytesLE ys k := by
+  unfold AsmCore.word32OfBytesLE
   rw [getD_append_right 0#8 (by omega),
       getD_append_right 0#8 (by omega),
       getD_append_right 0#8 (by omega),
@@ -281,36 +301,36 @@ private theorem word32OfBytesLE_append_right (xs ys : List (BitVec 8)) (k : Nat)
 
 /-- Decode-after-encode roundtrip for 64-bit little-endian words (`word64OfBytesLE (leBytes64 v) 0 = v`). -/
 @[simp] theorem word64OfBytesLE_leBytes64 (v : BitVec 64) :
-    Arm64.word64OfBytesLE (Arm64.leBytes64 v) 0 = v := by
-  unfold Arm64.word64OfBytesLE
+    AsmCore.word64OfBytesLE (AsmCore.leBytes64 v) 0 = v := by
+  unfold AsmCore.word64OfBytesLE
   rw [leBytes64_eq_append_leBytes32 v]
-  have hlen : (Arm64.leBytes32 (v.extractLsb' 0 32)).length = 4 := rfl
-  have h4 : (0 + 4 : Nat) = (Arm64.leBytes32 (v.extractLsb' 0 32)).length + 0 := by omega
+  have hlen : (AsmCore.leBytes32 (v.extractLsb' 0 32)).length = 4 := rfl
+  have h4 : (0 + 4 : Nat) = (AsmCore.leBytes32 (v.extractLsb' 0 32)).length + 0 := by omega
   rw [h4, word32OfBytesLE_append_right,
       word32OfBytesLE_append_zero (by omega),
       word32OfBytesLE_leBytes32, word32OfBytesLE_leBytes32]
   exact append_extractLsb'_halves (k := 32) v
 
 private theorem word64OfBytesLE_append_zero {xs ys : List (BitVec 8)} (h : 8 ≤ xs.length) :
-    Arm64.word64OfBytesLE (xs ++ ys) 0 = Arm64.word64OfBytesLE xs 0 := by
-  unfold Arm64.word64OfBytesLE Arm64.word32OfBytesLE
+    AsmCore.word64OfBytesLE (xs ++ ys) 0 = AsmCore.word64OfBytesLE xs 0 := by
+  unfold AsmCore.word64OfBytesLE AsmCore.word32OfBytesLE
   rw [getD_append_left 0#8 (by omega), getD_append_left 0#8 (by omega),
       getD_append_left 0#8 (by omega), getD_append_left 0#8 (by omega),
       getD_append_left 0#8 (by omega), getD_append_left 0#8 (by omega),
       getD_append_left 0#8 (by omega), getD_append_left 0#8 (by omega)]
 
 private theorem word64OfBytesLE_append_right (xs ys : List (BitVec 8)) (k : Nat) :
-    Arm64.word64OfBytesLE (xs ++ ys) (xs.length + k) = Arm64.word64OfBytesLE ys k := by
-  unfold Arm64.word64OfBytesLE
+    AsmCore.word64OfBytesLE (xs ++ ys) (xs.length + k) = AsmCore.word64OfBytesLE ys k := by
+  unfold AsmCore.word64OfBytesLE
   have h4 : xs.length + k + 4 = xs.length + (k + 4) := by omega
   rw [h4, word32OfBytesLE_append_right, word32OfBytesLE_append_right]
 
 /-- Decode-after-encode roundtrip for 128-bit little-endian words (`word128OfBytesLE (leBytes128 v) 0 = v`). -/
 @[simp] theorem word128OfBytesLE_leBytes128 (v : BitVec 128) :
-    Arm64.word128OfBytesLE (Arm64.leBytes128 v) 0 = v := by
-  unfold Arm64.word128OfBytesLE Arm64.leBytes128
-  have hlen : (Arm64.leBytes64 (v.extractLsb' 0 64)).length = 8 := rfl
-  have h8 : (0 + 8 : Nat) = (Arm64.leBytes64 (v.extractLsb' 0 64)).length + 0 := by omega
+    AsmCore.word128OfBytesLE (AsmCore.leBytes128 v) 0 = v := by
+  unfold AsmCore.word128OfBytesLE AsmCore.leBytes128
+  have hlen : (AsmCore.leBytes64 (v.extractLsb' 0 64)).length = 8 := rfl
+  have h8 : (0 + 8 : Nat) = (AsmCore.leBytes64 (v.extractLsb' 0 64)).length + 0 := by omega
   rw [h8, word64OfBytesLE_append_right,
       word64OfBytesLE_append_zero (by omega),
       word64OfBytesLE_leBytes64, word64OfBytesLE_leBytes64]
@@ -319,13 +339,13 @@ private theorem word64OfBytesLE_append_right (xs ys : List (BitVec 8)) (k : Nat)
 /-! ### Reverse Roundtrips (`leBytes* (word*OfBytesLE xs off)`) -/
 
 private theorem leBytes16_bytes (b1 b0 : BitVec 8) :
-    Arm64.leBytes16 (b1 ++ b0) = [b0, b1] := by
-  unfold Arm64.leBytes16
+    AsmCore.leBytes16 (b1 ++ b0) = [b0, b1] := by
+  unfold AsmCore.leBytes16
   rw [extractLsb'_append_low, extractLsb'_append_high]
 
 private theorem leBytes32_bytes (b3 b2 b1 b0 : BitVec 8) :
-    Arm64.leBytes32 (b3 ++ b2 ++ b1 ++ b0) = [b0, b1, b2, b3] := by
-  unfold Arm64.leBytes32
+    AsmCore.leBytes32 (b3 ++ b2 ++ b1 ++ b0) = [b0, b1, b2, b3] := by
+  unfold AsmCore.leBytes32
   have h0 : (b3 ++ b2 ++ b1 ++ b0).extractLsb' 0 8 = b0 :=
     extractLsb'_append_low (b3 ++ b2 ++ b1) b0
   have htop24 : (b3 ++ b2 ++ b1 ++ b0).extractLsb' 8 24 = b3 ++ b2 ++ b1 :=
@@ -349,15 +369,15 @@ private theorem leBytes32_bytes (b3 b2 b1 b0 : BitVec 8) :
   rw [h0, h8, h16, h24]
 
 private theorem leBytes64_append32 (w1 w0 : BitVec 32) :
-    Arm64.leBytes64 (w1 ++ w0) = Arm64.leBytes32 w0 ++ Arm64.leBytes32 w1 := by
+    AsmCore.leBytes64 (w1 ++ w0) = AsmCore.leBytes32 w0 ++ AsmCore.leBytes32 w1 := by
   rw [leBytes64_eq_append_leBytes32 (w1 ++ w0),
       extractLsb'_append_low w1 w0,
       extractLsb'_append_high w1 w0]
 
-/-- Split a 128-bit little-endian encoding `Arm64.leBytes128 (q1 ++ q0)` into low/high 64-bit chunks `Arm64.leBytes64 q0 ++ Arm64.leBytes64 q1`. -/
+/-- Split a 128-bit little-endian encoding `AsmCore.leBytes128 (q1 ++ q0)` into low/high 64-bit chunks `AsmCore.leBytes64 q0 ++ AsmCore.leBytes64 q1`. -/
 theorem leBytes128_append64 (q1 q0 : BitVec 64) :
-    Arm64.leBytes128 (q1 ++ q0) = Arm64.leBytes64 q0 ++ Arm64.leBytes64 q1 := by
-  unfold Arm64.leBytes128
+    AsmCore.leBytes128 (q1 ++ q0) = AsmCore.leBytes64 q0 ++ AsmCore.leBytes64 q1 := by
+  unfold AsmCore.leBytes128
   rw [extractLsb'_append_low q1 q0, extractLsb'_append_high q1 q0]
 
 private theorem drop_take_one {α : Type} {xs : List α} {off : Nat} (d : α)
@@ -377,8 +397,8 @@ private theorem drop_take_one {α : Type} {xs : List α} {off : Nat} (d : α)
 /-- Encode-after-decode roundtrip: re-encoding a decoded 16-bit little-endian word recovers the 2-byte slice `(xs.drop off).take 2`. -/
 theorem leBytes16_word16OfBytesLE {xs : List (BitVec 8)} {off : Nat}
     (h : off + 2 ≤ xs.length) :
-    Arm64.leBytes16 (Arm64.word16OfBytesLE xs off) = (xs.drop off).take 2 := by
-  unfold Arm64.word16OfBytesLE
+    AsmCore.leBytes16 (AsmCore.word16OfBytesLE xs off) = (xs.drop off).take 2 := by
+  unfold AsmCore.word16OfBytesLE
   rw [leBytes16_bytes]
   have h2 : (xs.drop off).take (1 + 1) =
       (xs.drop off).take 1 ++ ((xs.drop off).drop 1).take 1 := List.take_add
@@ -389,33 +409,33 @@ theorem leBytes16_word16OfBytesLE {xs : List (BitVec 8)} {off : Nat}
 /-- Encode-after-decode roundtrip: re-encoding a decoded 32-bit little-endian word recovers the 4-byte slice `(xs.drop off).take 4`. -/
 theorem leBytes32_word32OfBytesLE {xs : List (BitVec 8)} {off : Nat}
     (h : off + 4 ≤ xs.length) :
-    Arm64.leBytes32 (Arm64.word32OfBytesLE xs off) = (xs.drop off).take 4 := by
-  unfold Arm64.word32OfBytesLE
+    AsmCore.leBytes32 (AsmCore.word32OfBytesLE xs off) = (xs.drop off).take 4 := by
+  unfold AsmCore.word32OfBytesLE
   rw [leBytes32_bytes]
   have h4 : (xs.drop off).take (2 + 2) =
       (xs.drop off).take 2 ++ ((xs.drop off).drop 2).take 2 := List.take_add
   rw [List.drop_drop] at h4
   have hlo := leBytes16_word16OfBytesLE (xs := xs) (off := off) (by omega)
   have hhi := leBytes16_word16OfBytesLE (xs := xs) (off := off + 2) (by omega)
-  unfold Arm64.word16OfBytesLE at hlo hhi
+  unfold AsmCore.word16OfBytesLE at hlo hhi
   rw [leBytes16_bytes] at hlo hhi
   rw [h4, ← hlo, ← hhi]
   have h2 : off + 2 + 1 = off + 3 := by omega
   rw [h2]
   rfl
 
-/-- Encode-after-decode roundtrip for `Arm64.Obj.bytesOfWordLE ∘ wordOfBytesLE` recovering `(xs.drop off).take 4`. -/
+/-- Encode-after-decode roundtrip for `AsmCore.Obj.bytesOfWordLE ∘ wordOfBytesLE` recovering `(xs.drop off).take 4`. -/
 theorem bytesOfWordLE_wordOfBytesLE {xs : List (BitVec 8)} {off : Nat}
     (h : off + 4 ≤ xs.length) :
-    Arm64.Obj.bytesOfWordLE (Arm64.Obj.wordOfBytesLE xs off) = (xs.drop off).take 4 := by
+    AsmCore.Obj.bytesOfWordLE (AsmCore.Obj.wordOfBytesLE xs off) = (xs.drop off).take 4 := by
   rw [bytesOfWordLE_eq_leBytes32, wordOfBytesLE_eq_word32OfBytesLE]
   exact leBytes32_word32OfBytesLE h
 
 /-- Encode-after-decode roundtrip: re-encoding a decoded 64-bit little-endian word recovers the 8-byte slice `(xs.drop off).take 8`. -/
 theorem leBytes64_word64OfBytesLE {xs : List (BitVec 8)} {off : Nat}
     (h : off + 8 ≤ xs.length) :
-    Arm64.leBytes64 (Arm64.word64OfBytesLE xs off) = (xs.drop off).take 8 := by
-  unfold Arm64.word64OfBytesLE
+    AsmCore.leBytes64 (AsmCore.word64OfBytesLE xs off) = (xs.drop off).take 8 := by
+  unfold AsmCore.word64OfBytesLE
   rw [leBytes64_append32,
       leBytes32_word32OfBytesLE (by omega),
       leBytes32_word32OfBytesLE (by omega),
@@ -424,8 +444,8 @@ theorem leBytes64_word64OfBytesLE {xs : List (BitVec 8)} {off : Nat}
 /-- Encode-after-decode roundtrip: re-encoding a decoded 128-bit little-endian word recovers the 16-byte slice `(xs.drop off).take 16`. -/
 theorem leBytes128_word128OfBytesLE {xs : List (BitVec 8)} {off : Nat}
     (h : off + 16 ≤ xs.length) :
-    Arm64.leBytes128 (Arm64.word128OfBytesLE xs off) = (xs.drop off).take 16 := by
-  unfold Arm64.word128OfBytesLE
+    AsmCore.leBytes128 (AsmCore.word128OfBytesLE xs off) = (xs.drop off).take 16 := by
+  unfold AsmCore.word128OfBytesLE
   rw [leBytes128_append64,
       leBytes64_word64OfBytesLE (by omega),
       leBytes64_word64OfBytesLE (by omega),
@@ -435,8 +455,8 @@ theorem leBytes128_word128OfBytesLE {xs : List (BitVec 8)} {off : Nat}
 
 /-- Prefix invariance of `listGetByte`: reading a byte at `off` from `bs.take n` agrees with `bs` when `off + 1 ≤ n`. -/
 theorem listGetByte_take (bs : List (BitVec 8)) {off n : Nat} (h : off + 1 ≤ n) :
-    Arm64.Process.listGetByte (bs.take n) off = Arm64.Process.listGetByte bs off := by
-  unfold Arm64.Process.listGetByte
+    AsmCore.Process.listGetByte (bs.take n) off = AsmCore.Process.listGetByte bs off := by
+  unfold AsmCore.Process.listGetByte
   rw [List.drop_take]
   obtain ⟨k, hk⟩ : ∃ k, n - off = k + 1 := ⟨n - off - 1, by omega⟩
   rw [hk]
@@ -446,8 +466,8 @@ theorem listGetByte_take (bs : List (BitVec 8)) {off n : Nat} (h : off + 1 ≤ n
 
 /-- Prefix invariance of little-endian `listReadU16LE` on `bs.take n` when `off + 2 ≤ n`. -/
 theorem listReadU16LE_take (bs : List (BitVec 8)) {off n : Nat} (h : off + 2 ≤ n) :
-    Arm64.Process.listReadU16LE (bs.take n) off = Arm64.Process.listReadU16LE bs off := by
-  unfold Arm64.Process.listReadU16LE
+    AsmCore.Process.listReadU16LE (bs.take n) off = AsmCore.Process.listReadU16LE bs off := by
+  unfold AsmCore.Process.listReadU16LE
   rw [List.drop_take]
   obtain ⟨k, hk⟩ : ∃ k, n - off = k + 2 := ⟨n - off - 2, by omega⟩
   rw [hk]
@@ -458,8 +478,8 @@ theorem listReadU16LE_take (bs : List (BitVec 8)) {off n : Nat} (h : off + 2 ≤
 
 /-- Prefix invariance of little-endian `listReadU32LE` on `bs.take n` when `off + 4 ≤ n`. -/
 theorem listReadU32LE_take (bs : List (BitVec 8)) {off n : Nat} (h : off + 4 ≤ n) :
-    Arm64.Process.listReadU32LE (bs.take n) off = Arm64.Process.listReadU32LE bs off := by
-  unfold Arm64.Process.listReadU32LE
+    AsmCore.Process.listReadU32LE (bs.take n) off = AsmCore.Process.listReadU32LE bs off := by
+  unfold AsmCore.Process.listReadU32LE
   have h16_lo := listReadU16LE_take bs (off := off) (n := n) (by omega)
   have h16_hi := listReadU16LE_take bs (off := off + 2) (n := n) (by omega)
   rw [List.drop_take]
@@ -474,8 +494,8 @@ theorem listReadU32LE_take (bs : List (BitVec 8)) {off n : Nat} (h : off + 4 ≤
 
 /-- Prefix invariance of little-endian `listReadU64LE` on `bs.take n` when `off + 8 ≤ n`. -/
 theorem listReadU64LE_take (bs : List (BitVec 8)) {off n : Nat} (h : off + 8 ≤ n) :
-    Arm64.Process.listReadU64LE (bs.take n) off = Arm64.Process.listReadU64LE bs off := by
-  unfold Arm64.Process.listReadU64LE
+    AsmCore.Process.listReadU64LE (bs.take n) off = AsmCore.Process.listReadU64LE bs off := by
+  unfold AsmCore.Process.listReadU64LE
   have h32_lo := listReadU32LE_take bs (off := off) (n := n) (by omega)
   have h32_hi := listReadU32LE_take bs (off := off + 4) (n := n) (by omega)
   rw [List.drop_take]
@@ -805,49 +825,54 @@ theorem writeSlice_congr {bs1 bs2 p1 p2 : List (BitVec 8)} {o1 o2 : Nat}
 
 theorem leBytes16_word16OfBytesLE_eq_readSlice {bs : List (BitVec 8)} {off : Nat}
     (h : off + 2 ≤ bs.length) :
-    Arm64.leBytes16 (Arm64.word16OfBytesLE bs off) = readSlice bs off 2 :=
+    AsmCore.leBytes16 (AsmCore.word16OfBytesLE bs off) = readSlice bs off 2 :=
   leBytes16_word16OfBytesLE h
 
 theorem leBytes32_word32OfBytesLE_eq_readSlice {bs : List (BitVec 8)} {off : Nat}
     (h : off + 4 ≤ bs.length) :
-    Arm64.leBytes32 (Arm64.word32OfBytesLE bs off) = readSlice bs off 4 :=
+    AsmCore.leBytes32 (AsmCore.word32OfBytesLE bs off) = readSlice bs off 4 :=
   leBytes32_word32OfBytesLE h
 
 theorem leBytes64_word64OfBytesLE_eq_readSlice {bs : List (BitVec 8)} {off : Nat}
     (h : off + 8 ≤ bs.length) :
-    Arm64.leBytes64 (Arm64.word64OfBytesLE bs off) = readSlice bs off 8 :=
+    AsmCore.leBytes64 (AsmCore.word64OfBytesLE bs off) = readSlice bs off 8 :=
   leBytes64_word64OfBytesLE h
 
 theorem leBytes128_word128OfBytesLE_eq_readSlice {bs : List (BitVec 8)} {off : Nat}
     (h : off + 16 ≤ bs.length) :
-    Arm64.leBytes128 (Arm64.word128OfBytesLE bs off) = readSlice bs off 16 :=
+    AsmCore.leBytes128 (AsmCore.word128OfBytesLE bs off) = readSlice bs off 16 :=
   leBytes128_word128OfBytesLE h
 
 /-! ## 128-Bit / Paired 64-Bit Little-Endian Bridge (`LDP`/`STP` vs `LDR Q`/`STR Q`) -/
 
-/-- Split 128-bit little-endian encoding `Arm64.leBytes128 v` into low and high 64-bit `Arm64.leBytes64` halves (`LDP`/`STP` vs `LDR Q`/`STR Q`). -/
+/-- Split 128-bit little-endian encoding `AsmCore.leBytes128 v` into low and high 64-bit `AsmCore.leBytes64` halves (`LDP`/`STP` vs `LDR Q`/`STR Q`). -/
 theorem leBytes128_eq_append_leBytes64 (v : BitVec 128) :
-    Arm64.leBytes128 v =
-      Arm64.leBytes64 (v.extractLsb' 0 64) ++ Arm64.leBytes64 (v.extractLsb' 64 64) :=
+    AsmCore.leBytes128 v =
+      AsmCore.leBytes64 (v.extractLsb' 0 64) ++ AsmCore.leBytes64 (v.extractLsb' 64 64) :=
   rfl
 
-/-- Encode concatenated `(hi ++ lo : BitVec 128)` as `Arm64.leBytes64 lo ++ Arm64.leBytes64 hi` in little-endian order. -/
+/-- Encode concatenated `(hi ++ lo : BitVec 128)` as `AsmCore.leBytes64 lo ++ AsmCore.leBytes64 hi` in little-endian order. -/
 theorem leBytes128_append (hi lo : BitVec 64) :
-    Arm64.leBytes128 (hi ++ lo) = Arm64.leBytes64 lo ++ Arm64.leBytes64 hi :=
+    AsmCore.leBytes128 (hi ++ lo) = AsmCore.leBytes64 lo ++ AsmCore.leBytes64 hi :=
   leBytes128_append64 hi lo
+
+/-- Encode concatenated `(hi ++ lo : BitVec 128)` as `Arm64.leBytes64 lo ++ Arm64.leBytes64 hi` in little-endian order (`@[simp]` alias of `leBytes128_append`). -/
+@[simp] theorem leBytes128_append_64 (hi lo : BitVec 64) :
+    Arm64.leBytes128 (hi ++ lo) = Arm64.leBytes64 lo ++ Arm64.leBytes64 hi :=
+  leBytes128_append hi lo
 
 /-- Decode two adjacent 64-bit little-endian words `leBytes64 lo ++ leBytes64 hi` as 128-bit `hi ++ lo`. -/
 @[simp] theorem word128OfBytesLE_leBytes64_pair_exact (lo hi : BitVec 64) :
-    Arm64.word128OfBytesLE (Arm64.leBytes64 lo ++ Arm64.leBytes64 hi) 0 = hi ++ lo := by
+    AsmCore.word128OfBytesLE (AsmCore.leBytes64 lo ++ AsmCore.leBytes64 hi) 0 = hi ++ lo := by
   rw [← leBytes128_append64 hi lo, word128OfBytesLE_leBytes128]
 
 /-- Decode a 128-bit little-endian word from right-associated `leBytes64 lo ++ (leBytes64 hi ++ rest)` at offset `0`. -/
 @[simp] theorem word128OfBytesLE_leBytes64_pair_assoc (lo hi : BitVec 64) (rest : List (BitVec 8)) :
-    Arm64.word128OfBytesLE (Arm64.leBytes64 lo ++ (Arm64.leBytes64 hi ++ rest)) 0 = hi ++ lo := by
-  unfold Arm64.word128OfBytesLE
-  have hlen_lo : (Arm64.leBytes64 lo).length = 8 := rfl
-  have hlen_hi : (Arm64.leBytes64 hi).length = 8 := rfl
-  have h8 : (0 + 8 : Nat) = (Arm64.leBytes64 lo).length + 0 := by omega
+    AsmCore.word128OfBytesLE (AsmCore.leBytes64 lo ++ (AsmCore.leBytes64 hi ++ rest)) 0 = hi ++ lo := by
+  unfold AsmCore.word128OfBytesLE
+  have hlen_lo : (AsmCore.leBytes64 lo).length = 8 := rfl
+  have hlen_hi : (AsmCore.leBytes64 hi).length = 8 := rfl
+  have h8 : (0 + 8 : Nat) = (AsmCore.leBytes64 lo).length + 0 := by omega
   rw [h8, word64OfBytesLE_append_right,
       word64OfBytesLE_append_zero (by omega),
       word64OfBytesLE_append_zero (by omega),
@@ -855,43 +880,44 @@ theorem leBytes128_append (hi lo : BitVec 64) :
 
 /-- Decode a 128-bit little-endian word from left-associated `leBytes64 lo ++ leBytes64 hi ++ rest` at offset `0`. -/
 theorem word128OfBytesLE_leBytes64_pair (lo hi : BitVec 64) (rest : List (BitVec 8)) :
-    Arm64.word128OfBytesLE (Arm64.leBytes64 lo ++ Arm64.leBytes64 hi ++ rest) 0 = hi ++ lo := by
+    AsmCore.word128OfBytesLE (AsmCore.leBytes64 lo ++ AsmCore.leBytes64 hi ++ rest) 0 = hi ++ lo := by
   rw [List.append_assoc, word128OfBytesLE_leBytes64_pair_assoc]
 
-/-- Decode the low 64-bit half of `Arm64.leBytes128 v` at offset `0`. -/
+/-- Decode the low 64-bit half of `AsmCore.leBytes128 v` at offset `0`. -/
 @[simp] theorem word64OfBytesLE_leBytes128_lo (v : BitVec 128) :
-    Arm64.word64OfBytesLE (Arm64.leBytes128 v) 0 = v.extractLsb' 0 64 := by
-  unfold Arm64.leBytes128
-  have hlen : (Arm64.leBytes64 (v.extractLsb' 0 64)).length = 8 := rfl
+    AsmCore.word64OfBytesLE (AsmCore.leBytes128 v) 0 = v.extractLsb' 0 64 := by
+  unfold AsmCore.leBytes128
+  have hlen : (AsmCore.leBytes64 (v.extractLsb' 0 64)).length = 8 := rfl
   rw [word64OfBytesLE_append_zero (by omega), word64OfBytesLE_leBytes64]
 
-/-- Decode the high 64-bit half of `Arm64.leBytes128 v` at offset `8`. -/
+/-- Decode the high 64-bit half of `AsmCore.leBytes128 v` at offset `8`. -/
 @[simp] theorem word64OfBytesLE_leBytes128_hi (v : BitVec 128) :
-    Arm64.word64OfBytesLE (Arm64.leBytes128 v) 8 = v.extractLsb' 64 64 := by
-  unfold Arm64.leBytes128
-  change Arm64.word64OfBytesLE
-      (Arm64.leBytes64 (v.extractLsb' 0 64) ++ Arm64.leBytes64 (v.extractLsb' 64 64))
-      ((Arm64.leBytes64 (v.extractLsb' 0 64)).length + 0) = v.extractLsb' 64 64
+    AsmCore.word64OfBytesLE (AsmCore.leBytes128 v) 8 = v.extractLsb' 64 64 := by
+  unfold AsmCore.leBytes128
+  change AsmCore.word64OfBytesLE
+      (AsmCore.leBytes64 (v.extractLsb' 0 64) ++ AsmCore.leBytes64 (v.extractLsb' 64 64))
+      ((AsmCore.leBytes64 (v.extractLsb' 0 64)).length + 0) = v.extractLsb' 64 64
   rw [word64OfBytesLE_append_right, word64OfBytesLE_leBytes64]
 
-/-- Decode the low 64-bit half of `Arm64.leBytes128 v ++ rest` at offset `0`. -/
+/-- Decode the low 64-bit half of `AsmCore.leBytes128 v ++ rest` at offset `0`. -/
 @[simp] theorem word64OfBytesLE_leBytes128_append_lo (v : BitVec 128) (rest : List (BitVec 8)) :
-    Arm64.word64OfBytesLE (Arm64.leBytes128 v ++ rest) 0 = v.extractLsb' 0 64 := by
-  unfold Arm64.leBytes128
+    AsmCore.word64OfBytesLE (AsmCore.leBytes128 v ++ rest) 0 = v.extractLsb' 0 64 := by
+  unfold AsmCore.leBytes128
   rw [List.append_assoc]
-  have hlen : (Arm64.leBytes64 (v.extractLsb' 0 64)).length = 8 := rfl
+  have hlen : (AsmCore.leBytes64 (v.extractLsb' 0 64)).length = 8 := rfl
   rw [word64OfBytesLE_append_zero (by omega), word64OfBytesLE_leBytes64]
 
-/-- Decode the high 64-bit half of `Arm64.leBytes128 v ++ rest` at offset `8`. -/
+/-- Decode the high 64-bit half of `AsmCore.leBytes128 v ++ rest` at offset `8`. -/
 @[simp] theorem word64OfBytesLE_leBytes128_append_hi (v : BitVec 128) (rest : List (BitVec 8)) :
-    Arm64.word64OfBytesLE (Arm64.leBytes128 v ++ rest) 8 = v.extractLsb' 64 64 := by
-  unfold Arm64.leBytes128
+    AsmCore.word64OfBytesLE (AsmCore.leBytes128 v ++ rest) 8 = v.extractLsb' 64 64 := by
+  unfold AsmCore.leBytes128
   rw [List.append_assoc]
-  have hlen_hi : (Arm64.leBytes64 (v.extractLsb' 64 64)).length = 8 := rfl
-  change Arm64.word64OfBytesLE
-      (Arm64.leBytes64 (v.extractLsb' 0 64) ++ (Arm64.leBytes64 (v.extractLsb' 64 64) ++ rest))
-      ((Arm64.leBytes64 (v.extractLsb' 0 64)).length + 0) = v.extractLsb' 64 64
+  have hlen_hi : (AsmCore.leBytes64 (v.extractLsb' 64 64)).length = 8 := rfl
+  change AsmCore.word64OfBytesLE
+      (AsmCore.leBytes64 (v.extractLsb' 0 64) ++ (AsmCore.leBytes64 (v.extractLsb' 64 64) ++ rest))
+      ((AsmCore.leBytes64 (v.extractLsb' 0 64)).length + 0) = v.extractLsb' 64 64
   rw [word64OfBytesLE_append_right, word64OfBytesLE_append_zero (by omega),
       word64OfBytesLE_leBytes64]
 
 end AtomSep.Pure
+

@@ -9,6 +9,7 @@ limitations under the License.
 
 module
 
+public import ProofLib.ABI.V2.Generic
 public import ProofLib.Logic.ABI
 
 /-!
@@ -32,22 +33,6 @@ set_option autoImplicit false
 namespace AtomSep.ABI.V2
 
 open Arm64 AtomSep
-
-/-- Narrow AAPCS64 register value passed across a procedure boundary (GPR 64-bit or SIMD 128-bit). -/
-inductive AbiVal where
-  | gpr  (v : BitVec 64)
-  | simd (v : BitVec 128)
-  deriving DecidableEq, Repr, Inhabited
-
-/-- Project a 64-bit value from `AbiVal`. -/
-@[expose, reducible] def AbiVal.as64 : AbiVal → BitVec 64
-  | .gpr v => v
-  | .simd v => v.truncate 64
-
-/-- Project a 128-bit SIMD value from `AbiVal`. -/
-@[expose, reducible] def AbiVal.as128 : AbiVal → BitVec 128
-  | .simd v => v
-  | .gpr v => v.zeroExtend 128
 
 /-- Legal AAPCS64 argument / return register location.
     Excludes `x16`/`x17`, `x18`, `x19..x29`, `x30`, and `sp` by construction. -/
@@ -252,13 +237,6 @@ namespace CallSig
 
 end CallSig
 
-/-- Architecture-neutral calling-convention-abstract procedure contract parameterized by an
-    ISA-specific calling-convention signature `Sig` and separation-logic carrier `Prop_`. -/
-structure GenericCallSpec (Sig : Type) (Prop_ : Type) where
-  sig  : Sig
-  pre  : List AbiVal → Prop_
-  post : List AbiVal → List AbiVal → Prop_
-
 /-- Calling-convention-abstract AAPCS64 procedure contract.
     Because `pre` and `post` only see `List AbiVal` (projected through `CallSig`), every
     `CallSpec` is automatically independent of `x16`, `x30`, and `x18`. -/
@@ -302,17 +280,6 @@ theorem toAbiSpec_frameX18 (s : CallSpec) : s.toAbiSpec.FrameX18 :=
     abi.post (CallSig.regsOfVals sig.argLocs args) (CallSig.regsOfVals sig.retLocs rets)
 
 /-! ### Ergonomic Typed Constructors (`fn0`..`fn8`, `fn*_void`, `fn*_pair`, `sret*`, FP/SIMD) -/
-
-@[expose, reducible] def listGetD {α : Type _} : List α → Nat → α → α
-  | x :: _, 0, _ => x
-  | _ :: xs, n + 1, d => listGetD xs n d
-  | [], _, d => d
-
-@[expose, reducible] def a64 (xs : List AbiVal) (i : Nat) : BitVec 64 :=
-  (listGetD xs i (.gpr 0#64)).as64
-
-@[expose, reducible] def a128 (xs : List AbiVal) (i : Nat) : BitVec 128 :=
-  (listGetD xs i (.simd 0#128)).as128
 
 /-- `() → u64` C/Rust specification. -/
 @[expose] def fn0 (stackNeed : Nat := 0) (flavor : AbiFlavor := .sysv)

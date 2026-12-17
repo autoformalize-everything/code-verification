@@ -185,7 +185,7 @@ theorem mremapResize_inv {st : MallocngState}
         rw [Bool.or_eq_false_iff, BitVec.getLsbD_or, Bool.or_eq_false_iff, decide_eq_false_iff_not]
         exact ⟨⟨hsf.avail_false, hsf.freed_false⟩, by omega⟩
       simp only [List.getElem_cons_zero]
-      exact ⟨hbs0, hsf.aid_lt, hsf.off_le255, hfit_new, fun _ => hsc63_g, fun _ => hslack_lt⟩
+      exact ⟨hbs0, hsf.aid_lt, hsf.off_ok, hfit_new, fun _ => hsc63_g, fun _ => hslack_lt⟩
     · simp only [List.getElem_set_ne (Ne.symm hkg)]
       let gk := st.groups[k]'hk_old
       have hgwk : GroupWf st gk := h27 gk (List.getElem_mem hk_old)

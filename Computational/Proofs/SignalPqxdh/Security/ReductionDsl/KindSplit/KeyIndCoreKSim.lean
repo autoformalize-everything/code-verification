@@ -423,19 +423,25 @@ private theorem shcr_hResume (S : Setup) (b : QueryBudget)
       simp only [env0, Expr.eval, Expr.v0, Expr.v1, Expr.v2, Env.get, hs1, hp, hy]
     rw [hE, mapComp_eval tlPrimKeyInd _ shcrResumePreRoC_unsup]
   have hRoSim : ∀ pre : preTy.denote,
-      let env1 := Env.cons (embedVal preTy pre) env0
       Prod.map id Prod.fst <$>
           (roShadowQueryC tlPrimKeyInd f.roCap (shcrRoListAtomicE (.fst .v1)) (.snd .v1)
-            (.fst .v0)).eval env1 =
+            (.fst .v0)).eval (Env.cons (embedVal preTy pre) env0) =
         (hkdfOrRoC K true
           (Γ := [keyIndStateTy, _root_.SignalPqxdh.LegacyCosted.B 192])
           (Δ := [keyIndStateTy, _root_.SignalPqxdh.LegacyCosted.B 192])
           .zero (.var (.succ .zero))).eval (.cons sL.1 (.cons pre.1 .nil)) ∧
       ∀ out ∈ support ((roShadowQueryC tlPrimKeyInd f.roCap (shcrRoListAtomicE (.fst .v1))
-          (.snd .v1) (.fst .v0)).eval env1),
+          (.snd .v1) (.fst .v0)).eval (Env.cons (embedVal preTy pre) env0)),
         RoCacheAvlInv K f.roCap out.2.1 out.2.2 ∧
         out.2.1.length ≤ (embedVal roListLegacyTy (stRoList sL.1)).length + 1 := by
-    intro pre env1
+    intro pre
+    let env1 : Env [embedTy preTy, shcrKindStTy, embedTy pauseTy, embedTy scTy] :=
+      Env.cons (embedVal preTy pre) env0
+    change Prod.map id Prod.fst <$>
+        (roShadowQueryC tlPrimKeyInd f.roCap (shcrRoListAtomicE (.fst .v1)) (.snd .v1)
+          (.fst .v0)).eval env1 = _ ∧
+      ∀ out ∈ support ((roShadowQueryC tlPrimKeyInd f.roCap (shcrRoListAtomicE (.fst .v1))
+          (.snd .v1) (.fst .v0)).eval env1), _
     have hRoListEq : (shcrRoListAtomicE (.fst .v1)).eval env1 =
         embedVal roListLegacyTy (stRoList sL.1) := by
       rw [shcrRoListAtomicE_eval]
@@ -462,8 +468,11 @@ private theorem shcr_hResume (S : Setup) (b : QueryBudget)
       have hId : embedVal (.prod _root_.SignalPqxdh.LegacyCosted.drKeyT roListLegacyTy) = id := by
         funext ⟨⟨_, _, _⟩, l⟩; exact Prod.ext rfl (embedVal_roList_eq l)
       rw [hId, id_map]
-    rw [hSecEq, hRhsEq] at hSim
-    exact ⟨hSim.1, fun out hout => by rw [← hRoListEq]; exact hSim.2 out hout⟩
+    have hSim1 := hSim.1
+    rw [hSecEq, hRhsEq] at hSim1
+    refine ⟨by with_reducible exact hSim1, fun out hout => ?_⟩
+    rw [← hRoListEq]
+    with_reducible exact hSim.2 out hout
   have hPostStep : ∀ (pre : preTy.denote)
       (out : (drKeyT (ℓ := 0) (Pt := Empty)).denote × roListAtomicTy.denote × roAvlTy.denote),
       (runAt6 (.fst .v0) (.fst (.snd .v0)) (.snd .v1) (.fst .v2) .v3 .v4
@@ -577,7 +586,7 @@ private theorem shcr_hResume (S : Setup) (b : QueryBudget)
     subst hPreEq
     rw [mem_support_bind_iff] at hMem
     rcases hMem with ⟨out, hout, hMem⟩
-    obtain ⟨hAvl', hRoLen'⟩ := (hRoSim pre).2 out hout
+    obtain ⟨hAvl', hRoLen'⟩ := (hRoSim pre).2 out (by with_reducible exact hout)
     rw [hPostStep pre out, map_eq_bind_pure_comp, mem_support_bind_iff] at hMem
     rcases hMem with ⟨resAt, hResAt, hVsEq⟩
     rw [mem_support_bind_iff] at hResAt
@@ -650,23 +659,23 @@ private theorem shcr_hPost (S : Setup) (b : QueryBudget)
       tlPrimKeyInd.unsupportedW (fun _ => 0) = 0 := shcr1KeyActiveHandlePost_unsup S b
   rw [forgetShcrKindActive_eq_embed, liftKeyIndHandle_eval tlPrimKeyInd S _ hPostUnsup]
   change Prod.map id (forgetShcrKindActive S b) <$> _ = activePostEval S b sK t ∧ _
-  dsimp only [shcr1KeyKindHandlePostC, shcrKindHandlePostC, ite_true]
+  dsimp only [shcr1KeyKindHandlePostC, shcrKindHandlePostC]
   rw [dispatchKeyIndQ_eval]
   cases t with
-  | initPrin u => exact shcrInitPrinArm_sim S b c sK u hInv hBound
-  | corruptIK u => exact shcrCorruptArm_sim S b c sK u hInv hBound
-  | genSPK u j => exact shcrGenSpkArm_sim S b c sK u j hInv hBound
-  | genOPK u j o => exact shcrGenOpkArm_sim S b c sK u j o hInv hBound
-  | initiateOPK u i bu => exact shcrInitOpkArmPost_sim S b c sK u i bu hInv hBound
-  | initiateNoOPK u i bu => exact shcrInitNoOpkArmPost_sim S b c sK u i bu hInv hBound
-  | acceptOPK k j o hdr => exact shcrAccOpkArmPost_sim S b c sK k j o hdr hInv hBound
-  | acceptNoOPK k j l hdr => exact shcrAccNoOpkArmPost_sim S b c sK k j l hdr hInv hBound
-  | testSession sid => exact shcrTestArm_sim S b c sK sid hInv hBound
-  | roQuery sec => exact shcrRoArmK_sim S b c sK sec hInv hBound
-  | revealDhSecrets => exact shcrRevDhArm_sim S b c sK hInv hBound
-  | revealSessionKey sid => exact shcrRevSessArm_sim S b c sK sid hInv hBound
-  | registerKey sk => exact shcrRegKeyArm_sim S b c sK sk hInv hBound
-  | revealSpkSk u j => exact shcrRevSpkArm_sim S b c sK u j hInv hBound
+  | initPrin u => dsimp only; simp only [↓reduceIte]; with_reducible exact shcrInitPrinArm_sim S b c sK u hInv hBound
+  | corruptIK u => dsimp only; with_reducible exact shcrCorruptArm_sim S b c sK u hInv hBound
+  | genSPK u j => dsimp only; simp only [↓reduceIte]; with_reducible exact shcrGenSpkArm_sim S b c sK u j hInv hBound
+  | genOPK u j o => dsimp only; with_reducible exact shcrGenOpkArm_sim S b c sK u j o hInv hBound
+  | initiateOPK u i bu => dsimp only; with_reducible exact shcrInitOpkArmPost_sim S b c sK u i bu hInv hBound
+  | initiateNoOPK u i bu => dsimp only; with_reducible exact shcrInitNoOpkArmPost_sim S b c sK u i bu hInv hBound
+  | acceptOPK k j o hdr => dsimp only; with_reducible exact shcrAccOpkArmPost_sim S b c sK k j o hdr hInv hBound
+  | acceptNoOPK k j l hdr => dsimp only; with_reducible exact shcrAccNoOpkArmPost_sim S b c sK k j l hdr hInv hBound
+  | testSession sid => dsimp only; with_reducible exact shcrTestArm_sim S b c sK sid hInv hBound
+  | roQuery sec => dsimp only; with_reducible exact shcrRoArmK_sim S b c sK sec hInv hBound
+  | revealDhSecrets => dsimp only; with_reducible exact shcrRevDhArm_sim S b c sK hInv hBound
+  | revealSessionKey sid => dsimp only; with_reducible exact shcrRevSessArm_sim S b c sK sid hInv hBound
+  | registerKey sk => dsimp only; with_reducible exact shcrRegKeyArm_sim S b c sK sk hInv hBound
+  | revealSpkSk u j => dsimp only; with_reducible exact shcrRevSpkArm_sim S b c sK u j hInv hBound
 
 private theorem twoVarRen_eval {P R : PT} {Δ₁ Δ₂ : List PT}
     (c : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrimIface [P, shcrStTy] R)
@@ -918,27 +927,29 @@ private theorem shcr_hPre (S : Setup) (b : QueryBudget)
       tlPrimKeyInd.unsupportedW (fun _ => 0) = 0 := shcr1KeyActiveHandlePre_unsup S b
   rw [forgetShcrKindActive_eq_embed, liftKeyIndHandle_eval tlPrimKeyInd S _ hPreUnsup]
   change forgetPreOut id (forgetShcrKindActive S b) <$> _ = activePreEval S b sK t ∧ _
-  dsimp only [shcr1KeyKindHandlePreC, shcrKindHandlePreC, ite_true]
+  dsimp only [shcr1KeyKindHandlePreC, shcrKindHandlePreC]
   rw [dispatchKeyIndQ_eval]
   cases t with
-  | initPrin u => exact wrapInl_pre_sim S b c _ _ _ _ (by rintro _ _ _ ⟨⟩) (by rintro _ _ _ ⟨⟩) (shcrInitPrinArm_sim S b c sK u hInv hBound)
-  | corruptIK u => exact wrapInl_pre_sim S b c _ _ _ _ (by rintro _ _ _ ⟨⟩) (by rintro _ _ _ ⟨⟩) (shcrCorruptArm_sim S b c sK u hInv hBound)
-  | genSPK u j => exact wrapInl_pre_sim S b c _ _ _ _ (by rintro _ _ _ ⟨⟩) (by rintro _ _ _ ⟨⟩) (shcrGenSpkArm_sim S b c sK u j hInv hBound)
-  | genOPK u j o => exact wrapInl_pre_sim S b c _ _ _ _ (by rintro _ _ _ ⟨⟩) (by rintro _ _ _ ⟨⟩) (shcrGenOpkArm_sim S b c sK u j o hInv hBound)
+  | initPrin u => dsimp only; simp only [↓reduceIte]; (with_reducible refine wrapInl_pre_sim S b c _ _ _ _ ?_ ?_ (shcrInitPrinArm_sim S b c sK u hInv hBound)) <;> rintro _ _ _ ⟨⟩
+  | corruptIK u => dsimp only; (with_reducible refine wrapInl_pre_sim S b c _ _ _ _ ?_ ?_ (shcrCorruptArm_sim S b c sK u hInv hBound)) <;> rintro _ _ _ ⟨⟩
+  | genSPK u j => dsimp only; simp only [↓reduceIte]; (with_reducible refine wrapInl_pre_sim S b c _ _ _ _ ?_ ?_ (shcrGenSpkArm_sim S b c sK u j hInv hBound)) <;> rintro _ _ _ ⟨⟩
+  | genOPK u j o => dsimp only; (with_reducible refine wrapInl_pre_sim S b c _ _ _ _ ?_ ?_ (shcrGenOpkArm_sim S b c sK u j o hInv hBound)) <;> rintro _ _ _ ⟨⟩
   | initiateOPK u i bu =>
+    dsimp only
     have h := shcrInitOpkArmPre_sim S b c sK u i bu hInv hBound
-    exact ⟨h.1, fun vOut sK₁ hm => h.2.1 (vOut, sK₁) hm, fun cOut pK sK₁ hm => h.2.2 (cOut, pK, sK₁) hm⟩
+    with_reducible exact ⟨h.1, fun vOut sK₁ hm => h.2.1 (vOut, sK₁) hm, fun cOut pK sK₁ hm => h.2.2 (cOut, pK, sK₁) hm⟩
   | initiateNoOPK u i bu =>
+    dsimp only
     have h := shcrInitNoOpkArmPre_sim S b c sK u i bu hInv hBound
-    exact ⟨h.1, fun vOut sK₁ hm => h.2.1 (vOut, sK₁) hm, fun cOut pK sK₁ hm => h.2.2 (cOut, pK, sK₁) hm⟩
-  | acceptOPK k j o hdr => exact wrapInl_pre_sim S b c _ _ _ _ (by rintro _ _ _ ⟨⟩) (by rintro _ _ _ ⟨⟩) (shcrAccOpkArmPost_sim S b c sK k j o hdr hInv hBound)
-  | acceptNoOPK k j l hdr => exact wrapInl_pre_sim S b c _ _ _ _ (by rintro _ _ _ ⟨⟩) (by rintro _ _ _ ⟨⟩) (shcrAccNoOpkArmPost_sim S b c sK k j l hdr hInv hBound)
-  | testSession sid => exact wrapInl_pre_sim S b c _ _ _ _ (by rintro _ _ _ ⟨⟩) (by rintro _ _ _ ⟨⟩) (shcrTestArm_sim S b c sK sid hInv hBound)
-  | roQuery sec => exact wrapInl_pre_sim S b c _ _ _ _ (by rintro _ _ _ ⟨⟩) (by rintro _ _ _ ⟨⟩) (shcrRoArmK_sim S b c sK sec hInv hBound)
-  | revealDhSecrets => exact wrapInl_pre_sim S b c _ _ _ _ (by rintro _ _ _ ⟨⟩) (by rintro _ _ _ ⟨⟩) (shcrRevDhArm_sim S b c sK hInv hBound)
-  | revealSessionKey sid => exact wrapInl_pre_sim S b c _ _ _ _ (by rintro _ _ _ ⟨⟩) (by rintro _ _ _ ⟨⟩) (shcrRevSessArm_sim S b c sK sid hInv hBound)
-  | registerKey sk => exact wrapInl_pre_sim S b c _ _ _ _ (by rintro _ _ _ ⟨⟩) (by rintro _ _ _ ⟨⟩) (shcrRegKeyArm_sim S b c sK sk hInv hBound)
-  | revealSpkSk u j => exact wrapInl_pre_sim S b c _ _ _ _ (by rintro _ _ _ ⟨⟩) (by rintro _ _ _ ⟨⟩) (shcrRevSpkArm_sim S b c sK u j hInv hBound)
+    with_reducible exact ⟨h.1, fun vOut sK₁ hm => h.2.1 (vOut, sK₁) hm, fun cOut pK sK₁ hm => h.2.2 (cOut, pK, sK₁) hm⟩
+  | acceptOPK k j o hdr => dsimp only; (with_reducible refine wrapInl_pre_sim S b c _ _ _ _ ?_ ?_ (shcrAccOpkArmPost_sim S b c sK k j o hdr hInv hBound)) <;> rintro _ _ _ ⟨⟩
+  | acceptNoOPK k j l hdr => dsimp only; (with_reducible refine wrapInl_pre_sim S b c _ _ _ _ ?_ ?_ (shcrAccNoOpkArmPost_sim S b c sK k j l hdr hInv hBound)) <;> rintro _ _ _ ⟨⟩
+  | testSession sid => dsimp only; (with_reducible refine wrapInl_pre_sim S b c _ _ _ _ ?_ ?_ (shcrTestArm_sim S b c sK sid hInv hBound)) <;> rintro _ _ _ ⟨⟩
+  | roQuery sec => dsimp only; (with_reducible refine wrapInl_pre_sim S b c _ _ _ _ ?_ ?_ (shcrRoArmK_sim S b c sK sec hInv hBound)) <;> rintro _ _ _ ⟨⟩
+  | revealDhSecrets => dsimp only; (with_reducible refine wrapInl_pre_sim S b c _ _ _ _ ?_ ?_ (shcrRevDhArm_sim S b c sK hInv hBound)) <;> rintro _ _ _ ⟨⟩
+  | revealSessionKey sid => dsimp only; (with_reducible refine wrapInl_pre_sim S b c _ _ _ _ ?_ ?_ (shcrRevSessArm_sim S b c sK sid hInv hBound)) <;> rintro _ _ _ ⟨⟩
+  | registerKey sk => dsimp only; (with_reducible refine wrapInl_pre_sim S b c _ _ _ _ ?_ ?_ (shcrRegKeyArm_sim S b c sK sk hInv hBound)) <;> rintro _ _ _ ⟨⟩
+  | revealSpkSk u j => dsimp only; (with_reducible refine wrapInl_pre_sim S b c _ _ _ _ ?_ ?_ (shcrRevSpkArm_sim S b c sK u j hInv hBound)) <;> rintro _ _ _ ⟨⟩
 
 /-- Two-stage forgetful step simulation from `shcrKeyInd1KeyKindAtomicProg S b` to
 `shcrKeyInd1KeyActiveAtomicProg S b`. -/

@@ -99,27 +99,6 @@ theorem kemCorrExpProb_le (P : Primitives) (δ : ℝ) (hδ : KemDeltaCorrectReal
       simp [kemHonestExchangeFails, hEnc]
     · simp [hpk]
 
-/-- Two-key `G0 -> G3` hop bound under `CryptoWellFormedPrimitivesδ`. -/
-@[expose] def KIHopG0G3Stmt (S : Setup) : Prop :=
-  ∀ (P : Primitives), CryptoWellFormedPrimitivesδ P →
-    ∀ (b : QueryBudget) (A : BoundedAdv (KeyIndAdversary S) b),
-      |KeyIndAdvantage S P A.1 - keyIndAdvG3 S P A.1| ≤
-        (S.N_id : ℝ) * SigEufCma P (sigReductionKeyInd S b A) +
-        ((S.N_dh * (S.N_dh - 1) + S.N_send_tot * (S.N_send_tot - 1) : ℕ) : ℝ) / (2 : ℝ) ^ 251 +
-        (S.N_spk_tot : ℝ) * (S.N_send_tot : ℝ) * KemShCrReal P (shcrReductionKeyInd S b A) +
-        ((S.N_spk_tot * (S.N_spk_tot - 1) : ℕ) : ℝ) / (2 : ℝ) ^ 256
-
-/-- Two-key `GapDH` bound on `badKeyIndFgAny4` under `CryptoWellFormedPrimitivesδ`. -/
-@[expose] def KIGapDhStmt (S : Setup) : Prop :=
-  ∀ (b : QueryBudget) (P : Primitives), CryptoWellFormedPrimitivesδ P →
-    ∀ (A : BoundedAdv (KeyIndAdversary S) b),
-      (𝒟[runKeyIndFgSim S P A.1 >>= fun x =>
-          pure (badKeyIndFgAny4 P b.q_ro x.2.2.base x.2.2.advRoLog)] {true}).toReal ≤
-        ((S.N_spk_tot : ℝ) * ((S.N_id : ℝ) + (S.N_send_tot : ℝ)) +
-          (S.N_id : ℝ) * (S.N_send_tot : ℝ) +
-          (S.N_opk_tot : ℝ) * (S.N_send_opk_tot : ℝ)) *
-          GapDH P P.isValidDhTriple P.pow8 (fgKeyIndGapDhAdv4 S b A)
-
 /-- State-level implication from `ValidTagState` and `lazyStop` to `badKeyIndFgAny4`,
     `isKeyIndG3Abort`, or `hasBadKemCorrRecords`. -/
 @[expose] def KIStopStmt (S : Setup) : Prop :=
@@ -130,55 +109,6 @@ theorem kemCorrExpProb_le (P : Primitives) (δ : ℝ) (hδ : KemDeltaCorrectReal
       badKeyIndFgAny4 P maxLen adv.shCr.base adv.advRoLog = true ∨
       isKeyIndG3Abort P adv.shCr = true ∨
       hasBadKemCorrRecords S P adv.shCr.initKemRecs adv.shCr.recvKemRecs = true
-
-/-- Up-to-bad `G3 -> G3.5` coupling bound including `hasBadKemCorrRecords`. -/
-@[expose] def KICouplingStmt (S : Setup) : Prop :=
-  ∀ (P : Primitives) (maxLen : ℕ) (A : KeyIndAdversary S),
-    (∀ (testReal : Bool),
-      let full := (QueryImpl.ofLift unifSpec ProbComp).liftTarget
-          (StateT (KeyIndLazyState S) ProbComp) + pqxdhKeyIndAdvTagImpl false false testReal S P
-      ∀ p ∈ support ((simulateQ full A.run).run (KeyIndLazyState.empty S)),
-      lazyStop p.2.adv = true →
-      badKeyIndFgAny4 P maxLen p.2.adv.shCr.base p.2.adv.advRoLog = true ∨
-      isKeyIndG3Abort P p.2.adv.shCr = true ∨
-      hasBadKemCorrRecords S P p.2.adv.shCr.initKemRecs p.2.adv.shCr.recvKemRecs = true) →
-    keyIndAdvG3 S P A ≤
-      2 * (𝒟[runKeyIndFgSim S P A >>= fun x =>
-        pure (badKeyIndFgAny4 P maxLen x.2.2.base x.2.2.advRoLog)] {true}).toReal +
-      2 * (𝒟[runKeyIndShCrSim S P A >>= fun x =>
-        pure (hasBadKemCorrRecords S P x.2.2.initKemRecs x.2.2.recvKemRecs)] {true}).toReal
-
-/-- Per-index reduction of `hasBadKemCorrRecordsAt` in `runKeyIndShCrSim` to `kemCorrExpProb`. -/
-@[expose] def KICorrAtStmt (S : Setup) : Prop :=
-  ∀ (P : Primitives), CryptoWellFormedPrimitivesδ P →
-    ∀ (A : KeyIndAdversary S) (idx : ℕ), idx < S.N_spk_tot * S.N_send_tot →
-      ∃ choosePk : Bytes → Bytes → ProbComp Bytes,
-        (𝒟[runKeyIndShCrSim S P A >>= fun x =>
-            pure (hasBadKemCorrRecordsAt S P idx x.2.2.initKemRecs x.2.2.recvKemRecs)]
-          {true}).toReal ≤
-          (𝒟[kemCorrExpProb P choosePk] {true}).toReal
-
-theorem prob_hasBadKemCorrRecords_le (S : Setup) (hAt : KICorrAtStmt S)
-    (P : Primitives) (hP : CryptoWellFormedPrimitivesδ P) (δ : ℝ) (hδ : KemDeltaCorrectReal P δ)
-    (A : KeyIndAdversary S) :
-    (𝒟[runKeyIndShCrSim S P A >>= fun x =>
-        pure (hasBadKemCorrRecords S P x.2.2.initKemRecs x.2.2.recvKemRecs)] {true}).toReal ≤
-      (S.N_spk_tot : ℝ) * (S.N_send_tot : ℝ) * δ := by
-  have hU := _root_.SignalPqxdh.Security.toReal_any_range_le_sum (runKeyIndShCrSim S P A)
-    (S.N_spk_tot * S.N_send_tot)
-    (fun idx x => hasBadKemCorrRecordsAt S P idx x.2.2.initKemRecs x.2.2.recvKemRecs)
-  refine le_trans hU ?_
-  calc (∑ k ∈ Finset.range (S.N_spk_tot * S.N_send_tot),
-        (𝒟[runKeyIndShCrSim S P A >>= fun x =>
-          pure (hasBadKemCorrRecordsAt S P k x.2.2.initKemRecs x.2.2.recvKemRecs)] {true}).toReal)
-      ≤ ∑ _k ∈ Finset.range (S.N_spk_tot * S.N_send_tot), δ := by
-        refine Finset.sum_le_sum (fun k hk => ?_)
-        obtain ⟨choosePk, hC⟩ := hAt P hP A k (Finset.mem_range.mp hk)
-        exact le_trans hC (kemCorrExpProb_le P δ hδ choosePk)
-    _ = (S.N_spk_tot : ℝ) * (S.N_send_tot : ℝ) * δ := by
-        rw [Finset.sum_const, Finset.card_range, nsmul_eq_mul]
-        push_cast
-        ring
 
 theorem x25519_comm_of_pow8_eqδ (P : Primitives) (hP : CryptoWellFormedPrimitivesδ P)
     (a sk pk : Bytes) (hpow : P.pow8 pk = P.pow8 (P.x25519Base sk)) :
@@ -290,37 +220,5 @@ theorem keyIndPartner_imp_drKeyReal_eqδ {S : Setup} (P : Primitives)
         rw [x25519_comm_of_pow8_eqδ P hP s.ekASk oEntry.opkSk sOpkPk hOpkPow,
             ← hekPk, hEkEq]
       rw [hsKey, hrKey, hsOpk, Option.map_some, hDh1, hDh2, hDh3, hDh4, hSsEq]
-
-/-- Assembles the two-key hop obligations into `Pqxdh2KeyKeyIndReductionBoundδ` for
-    `pqxdhKeyIndSimulators`. -/
-theorem pqxdh_key_ind_withδ_of_hops (S : Setup)
-    (hHop : KIHopG0G3Stmt S) (hGdh : KIGapDhStmt S) (hStop : KIStopStmt S)
-    (hCoup : KICouplingStmt S) (hAt : KICorrAtStmt S) :
-    Pqxdh2KeyKeyIndReductionBoundδ S (pqxdhKeyIndSimulators S) := by
-  intro P hP δ hδ b A
-  have h03 := hHop P hP b A
-  have hC := hCoup P b.q_ro A.1 (by
-    intro testReal full p hp hS
-    exact hStop P hP b.q_ro p.2.adv
-      (validTagState_of_mem_support_simulateQ P false false testReal b A p hp) hS)
-  have hG := hGdh b P hP A
-  have hCorr := prob_hasBadKemCorrRecords_le S hAt P hP δ hδ A.1
-  have hNonneg : 0 ≤ KeyIndAdvantage S P A.1 :=
-    _root_.SignalPqxdh.Security.keyIndAdvantage_nonneg S P A.1
-  have htri := abs_sub_le (KeyIndAdvantage S P A.1) (keyIndAdvG3 S P A.1) 0
-  have hG3_nonneg : 0 ≤ keyIndAdvG3 S P A.1 := by
-    unfold keyIndAdvG3
-    exact ENNReal.toReal_nonneg
-  have hAbs0 : |KeyIndAdvantage S P A.1 - 0| = KeyIndAdvantage S P A.1 := by
-    rw [sub_zero, abs_of_nonneg hNonneg]
-  have hAbs3 : |keyIndAdvG3 S P A.1 - 0| = keyIndAdvG3 S P A.1 := by
-    rw [sub_zero, abs_of_nonneg hG3_nonneg]
-  rw [hAbs0, hAbs3] at htri
-  have hTerm : 2 * ((S.N_spk_tot : ℝ) * (S.N_send_tot : ℝ) * δ) = kemDecapsFailureTermReal S δ := by
-    unfold kemDecapsFailureTermReal; ring
-  unfold pqxdhKeyIndAdvantageBoundδReal pqxdhKeyIndBoundReal pqxdhKeyIndSimulators
-  dsimp only
-  set_option exponentiation.threshold 512 in
-  linarith
 
 end Proofs.SignalPqxdh.Security.PqxdhDelta

@@ -10,29 +10,9 @@ limitations under the License.
 module
 
 public import Computational.Proofs.CryptoGames.Ratchet.LibsignalWireRoundTrip -- proof-setup: allow-public-import
-import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.TopBytesSize
-import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.TopSend
-import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.TopRecv
-import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.TopRecvEqual
-import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.ChainRecv
-import LibsignalBinary.Proofs.SpqrV1Sync.ChainSync
-public import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.Defs
-import LibsignalBinary.Proofs.SpqrV1Sync.Codec.Msg
-import LibsignalBinary.Proofs.SpqrV1Sync.Codec.Varint
-import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.Assembly
-import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.BraidCodec
-import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.BraidPhi
-import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.BraidRecvCt
-import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.BraidRecvEk
-import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.BraidSendClosed
-import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.BraidSize
-import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.ChainDir
-import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.ChainPrev
-import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.ChainSmall
-import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.Erasure
-import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.ErasureDecAdd
-import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.ErasureDecMsg
-import LibsignalBinary.Proofs.SpqrV1Sync.TopSize
+import LibsignalBinary.UntrustedSpecs.SpqrV1.SyncSendTotal
+public import LibsignalBinary.UntrustedSpecs.SpqrV1.SyncChain
+import LibsignalBinary.UntrustedSpecs.SpqrV1.SyncCodec
 
 /-!
 # SPQR V1 Reachable-State Invariant and Message-Length Bound
@@ -55,6 +35,17 @@ open CryptoVerification.SpqrV1.Top.StateSize (optRaw rawVN rawChain rawEpochDir 
 open CryptoGames.LibsignalSession (ShaCompress SpqrDirection)
 open CryptoGames.HKDF (Salt)
 open CryptoGames.LibsignalSM.Corr
+open LibsignalBinary.UntrustedSpecs.SpqrV1.SyncChain (length_nextAt addEpoch_ok chs_epochIdx_eq
+  chs_advance_sendEpoch_ok sendKey_ok genAt_congr chainOk_congr decodeState_topBytes
+  chain_fromPb_intoPb addEpoch_sendPrevNil sendKey_sendPrevNil recvKey_sendPrevNil send_facts
+  recv_facts chainCur_send_key chainCur_recv_key chainCur_recv_none epoch_sub_one_le_chainCur
+  partyTop_epoch_pos send_topBytes recv_topBytes topBytes_length_le length_keyAt length_seedAt)
+open LibsignalBinary.UntrustedSpecs.SpqrV1.SyncSendTotal (topStmts chainCur_le_phiB st_bCodec
+  st_bPhi st_bRecvCt st_bRecvEk st_bSendClosed st_bSize st_decFresh st_encNext st_encNew st_decAdd
+  st_decMsg st_recvDir st_recvPrev crcv_epochIdx_eq st_chainRecv st_recvSmallAdd st_recvSmallSend
+  tsz_link_le st_chainFrom_ok treq_recv_epoch_le treq_spqrDeps_statesFromPb treq_statesRecv_ok
+  tsnd_addEpoch_opt tsnd_keyAt_isEmpty tsnd_messageKeyToSalt_keyAt tsnd_spqrDeps_msgEpoch
+  tsnd_sendAfterStates_ok tsnd_send_addEpoch)
 
 /-! ## Unbounded reachable-state invariant -/
 
@@ -836,8 +827,8 @@ theorem spqrReachFrom_topStateW (F : ShaCompress) (K : MlKem) {bytes bytes' : By
 
 private theorem encode_varint_length_le (v : BitVec 64) :
     (encode_varint v []).length ≤ 10 := by
-  simp only [encode_varint, MAX_VARINT_BYTES_LEN, List.nil_append, Codec.encodeVarintLoop_eq_proto]
-  exact (Codec.proto_encodeVarint_length v).2
+  simp only [encode_varint, MAX_VARINT_BYTES_LEN, List.nil_append, LibsignalBinary.UntrustedSpecs.SpqrV1.SyncCodec.encodeVarintLoop_eq_proto]
+  exact (LibsignalBinary.UntrustedSpecs.SpqrV1.SyncCodec.proto_encodeVarint_length v).2
 
 private theorem payloadBytes_length_le {P : PolyApi} (p : MessagePayload P) :
     (Codec.payloadBytes p).length ≤ 42 := by
@@ -852,7 +843,7 @@ private theorem payloadBytes_length_le {P : PolyApi} (p : MessagePayload P) :
 
 private theorem serialize_length_le {P : PolyApi} (m : Message P) (index : BitVec 32) :
     (m.serialize index).length ≤ 64 := by
-  rw [Codec.serialize_eq]
+  rw [LibsignalBinary.UntrustedSpecs.SpqrV1.SyncCodec.serialize_eq]
   simp only [List.length_cons, List.length_append]
   have h1 := encode_varint_length_le m.epoch
   have h2 := encode_varint_length_le (index.zeroExtend 64)

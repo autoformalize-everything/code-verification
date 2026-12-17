@@ -11,11 +11,8 @@ module
 
 public import Computational.Proofs.Game.PromotedCostedReds.KemFailRedLoopAndCost -- proof-setup: allow-public-import
 public import Computational.Proofs.Game.PromotedCostedReds.SimFig8State -- proof-setup: allow-public-import
-import Computational.Proofs.Game.PromotedCostedReds.SimFig8Kept
-import Computational.Proofs.Game.PromotedCostedReds.SimFig8Crypto
-import Computational.Proofs.E2E.Dsl.SpqrSimChain
-import Computational.Proofs.E2E.Dsl.ClampsLossless
 public import Computational.Proofs.Game.PromotedCostedReds.SimFig8LoopAndCost -- proof-setup: allow-public-import
+import Computational.Proofs.Tactics.RdslBoundTactic
 
 /-!
 # Atomic SPQR V1 Braid-Tracker Delivery Combinators and Bounds
@@ -44,11 +41,9 @@ open CryptoVerification.E2E (Bytes)
 open Computational.Proofs.Game.PromotedCostedReds.SimFig8LoopAndCost (honestPairEnc)
 open Computational.Proofs.Game.PromotedCostedReds.SimFig8State
   (eLet sOpPure sOpSpqr eval_eLet cost_eLet descBits_eLet
-   eval_sOpPure cost_sOpPure descBits_sOpPure
-   cost_sOpSpqr descBits_sOpSpqr bits_zero bits_eq_of_bounds)
+   eval_sOpPure cost_sOpPure descBits_sOpPure cost_sOpSpqr descBits_sOpSpqr)
 open Computational.Proofs.Game.PromotedCostedReds.KemFailRedLoopAndCost
-  (atomicSortDescBits atomicTyDescBits atomicPureOpDescBits
-   atomicSessionOpDescBits atomicExprDescBits varIdx kemCandVecToBv)
+  (atomicTyDescBits atomicSessionOpDescBits atomicExprDescBits kemCandVecToBv)
 
 @[expose, reducible] def kemCoinsT (ℓ : ℕ) (Pt : Type) : Ty (atomicSig ℓ Pt) :=
   .sum .unit (.sum (BV512 (ℓ := ℓ) (Pt := Pt)) (.prod (BV512 (ℓ := ℓ) (Pt := Pt)) (BV256 (ℓ := ℓ) (Pt := Pt))))
@@ -180,29 +175,10 @@ local notation "AOps" => atomicSessionOps ℓ Pt C K Dh encPt encT decT lam
 
 end Helpers
 
-private theorem hb1_bits : bits 1 = 1 :=
-  bits_eq_of_bounds (by omega) (by omega) (by omega) (by omega)
-
-private theorem hb2_bits : bits 2 = 2 :=
-  bits_eq_of_bounds (by omega) (by omega) (by omega) (by omega)
-
-private theorem hb3_bits : bits 3 = 2 :=
-  bits_eq_of_bounds (by omega) (by omega) (by omega) (by omega)
-
-private theorem hb32_pnat : bits ((32 : ℕ+) : ℕ) = 6 := by
-  change bits 32 = 6
-  exact bits_eq_of_bounds (by omega) (by omega) (by omega) (by omega)
-
-private theorem hb64_pnat : bits ((64 : ℕ+) : ℕ) = 7 := by
-  change bits 64 = 7
-  exact bits_eq_of_bounds (by omega) (by omega) (by omega) (by omega)
-
 private theorem foldr_len_aux {α : Type} :
     ∀ (ys : List α), ys.foldr (fun _ (acc : ℕ) => 1 + acc) 0 = ys.length
   | [] => rfl
-  | _ :: rest => by
-    simp only [List.foldr_cons, foldr_len_aux rest, List.length_cons]
-    omega
+  | _ :: rest => by simp only [List.foldr_cons, foldr_len_aux rest, List.length_cons]; omega
 
 private theorem foldr_nthOpt_aux {α : Type} (idx : ℕ) :
     ∀ (ys : List α) (off : ℕ),
@@ -213,12 +189,9 @@ private theorem foldr_nthOpt_aux {α : Type} (idx : ℕ) :
   | y :: rest, off => by
     have hlen : off + (y :: rest).length = (off + 1) + rest.length := by
       simp only [List.length_cons]; omega
-    simp only [List.foldr_cons, hlen, foldr_nthOpt_aux idx rest (off + 1)]
-    have hsub1 : (off + 1) - 1 = off := Nat.add_sub_cancel off 1
-    rw [hsub1]
+    simp only [List.foldr_cons, hlen, foldr_nthOpt_aux idx rest (off + 1), Nat.add_sub_cancel]
     by_cases heq : off = idx
-    · subst heq
-      simp
+    · subst heq; simp
     · by_cases hle : off ≤ idx
       · have hle' : off + 1 ≤ idx := by omega
         have hidx : idx - off = (idx - (off + 1)) + 1 := by omega
@@ -233,10 +206,7 @@ private theorem sendsIn_other_eq_senderOf_beq (t : ℕ) (Q : Party) :
     cases Q <;> simp [Party.senderOf, Party.other, partyToBool, h]
 
 private def stepRevIdx {α : Type} (p : α → Bool) (x : α) (acc : Option ℕ × ℕ) : Option ℕ × ℕ :=
-  (match acc.1 with
-   | none => if p x then some acc.2 else none
-   | some k => some k,
-   acc.2 + 1)
+  (match acc.1 with | none => if p x then some acc.2 else none | some k => some k, acc.2 + 1)
 
 private theorem foldl_stepRevIdx_some {α : Type} (p : α → Bool) :
     ∀ (ys : List α) (i k : ℕ),
@@ -251,13 +221,11 @@ private theorem foldl_stepRevIdx_none {α : Type} (p : α → Bool) :
   | y :: rest, k => by
     rw [List.findIdx?_cons, List.foldl_cons]
     cases hp : p y
-    · have h0 : stepRevIdx p y (none, k) = (none, k + 1) := by simp [stepRevIdx, hp]
-      rw [h0, foldl_stepRevIdx_none p rest (k + 1)]
-      rcases rest.findIdx? p with _ | m
-      · simp
-      · simp; omega
-    · have h0 : stepRevIdx p y (none, k) = (some k, k + 1) := by simp [stepRevIdx, hp]
-      rw [h0, foldl_stepRevIdx_some p rest k (k + 1)]
+    · rw [show stepRevIdx p y (none, k) = (none, k + 1) by simp [stepRevIdx, hp],
+        foldl_stepRevIdx_none p rest (k + 1)]
+      rcases rest.findIdx? p with _ | m <;> simp; omega
+    · rw [show stepRevIdx p y (none, k) = (some k, k + 1) by simp [stepRevIdx, hp],
+        foldl_stepRevIdx_some p rest k (k + 1)]
       simp
 
 private theorem foldr_eq_foldl_rev {α β : Type} (f : α → β → β) :
@@ -287,8 +255,7 @@ theorem b64Take48ToB32E_eval {Γ : List (Ty ASig)} (suf : Expr AOps Γ (B 64))
     (ρ : Env Γ) (bs : Bytes) (hsuf : suf.eval ρ = bs) (hlen : bs.length ≤ 48) :
     (b64Take48ToB32E (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam) suf).eval ρ = bs := by
-  have hpre : encode_varint ((0#32).zeroExtend 64) (encode_varint 0#64 [1#8]) = [1#8, 0#8, 0#8] :=
-    rfl
+  have hpre : encode_varint ((0#32).zeroExtend 64) (encode_varint 0#64 [1#8]) = [1#8, 0#8, 0#8] := rfl
   have ht64 : bs.take 64 = bs := List.take_of_length_le (by omega)
   have ht96 : ([1#8, 0#8, 0#8] ++ bs).take 96 = [1#8, 0#8, 0#8] ++ bs :=
     List.take_of_length_le (by simp; omega)
@@ -298,18 +265,7 @@ theorem b64Take48ToB32E_eval {Γ : List (Ty ASig)} (suf : Expr AOps Γ (B 64))
 theorem b64Take48ToB32E_cost {Γ : List (Ty ASig)} (suf : Expr AOps Γ (B 64)) :
     (b64Take48ToB32E (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam) suf).cost ≤ suf.cost + 200 := by
-  have h32 : ((32 : ℕ+) : ℕ) = 32 := rfl
-  simp only [b64Take48ToB32E, cost_sOpPure, AtomicPureOp.cost, Expr.cost, hb3_bits, h32]
-  omega
-
-theorem b64Take48ToB32E_descBits_le {Γ : List (Ty ASig)} (suf : Expr AOps Γ (B 64)) :
-    atomicExprDescBits atomicSessionOpDescBits
-      (b64Take48ToB32E (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-        (decT := decT) (lam := lam) suf) ≤
-    atomicExprDescBits atomicSessionOpDescBits suf + 2000 := by
-  simp only [b64Take48ToB32E, descBits_sOpPure, atomicPureOpDescBits, atomicExprDescBits,
-    hb32_pnat, hb3_bits]
-  omega
+  rdsl_ub! using [cost_sOpPure]
 
 theorem listNthOptB_eval (L : ℕ) {t : Ty ASig} {Γ : List (Ty ASig)}
     (xsE : Expr AOps Γ (.list t)) (jE : Expr AOps Γ .nat) (ρ : Env Γ)
@@ -328,10 +284,7 @@ theorem listNthOptB_cost (L : ℕ) {t : Ty ASig} {Γ : List (Ty ASig)}
     (listNthOptB (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam) L xsE jE).cost ≤
     xsE.cost + jE.cost + 32 * L + 64 := by
-  have hm : max 2 2 = 2 := rfl
-  simp only [listNthOptB, cost_eLet, Expr.cost, Expr.v0, Expr.v1, Expr.v2,
-    bits_zero, hb1_bits, Nat.reduceAdd, hm]
-  omega
+  rdsl_ub!
 
 theorem listNthOptB_descBits_le (L : ℕ) {t : Ty ASig} {Γ : List (Ty ASig)}
     (xsE : Expr AOps Γ (.list t)) (jE : Expr AOps Γ .nat) :
@@ -341,9 +294,7 @@ theorem listNthOptB_descBits_le (L : ℕ) {t : Ty ASig} {Γ : List (Ty ASig)}
     atomicExprDescBits atomicSessionOpDescBits xsE +
       atomicExprDescBits atomicSessionOpDescBits jE +
       atomicTyDescBits t + 8 * bits L + 1000 := by
-  dsimp only [listNthOptB, eLet, Expr.v0, Expr.v1, Expr.v2, atomicExprDescBits, varIdx]
-  simp only [Nat.reduceAdd, bits_zero, hb1_bits, hb2_bits]
-  omega
+  rdsl_ub!
 
 theorem findRevHonestIdxE_eval (L : ℕ) {Γ : List (Ty ASig)}
     (honestE : Expr AOps Γ (.list (.prod (B 32) (fig8CtT (ℓ := ℓ) (Pt := Pt)))))
@@ -377,14 +328,7 @@ theorem findRevHonestIdxE_cost (L : ℕ) {Γ : List (Ty ASig)}
     (findRevHonestIdxE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam) L honestE qBE wE).cost ≤
     honestE.cost + qBE.cost + wE.cost + 120 * L + 64 := by
-  have h32 : ((32 : ℕ+) : ℕ) = 32 := rfl
-  have hm1 : max 6 6 = 6 := rfl
-  have hm2 : max 3 1 = 3 := rfl
-  have hm3 : max 94 2 = 94 := rfl
-  simp only [findRevHonestIdxE, otherE, sendsInE, cost_eLet, cost_sOpPure, AtomicPureOp.cost,
-    Expr.cost, Expr.v0, Expr.v1, Expr.v2, bits_zero, hb1_bits, hb2_bits, h32,
-    Nat.reduceAdd, hm1, hm2, hm3]
-  omega
+  rdsl_ub! using [cost_sOpPure]
 
 theorem findRevHonestIdxE_descBits_le (L : ℕ) {Γ : List (Ty ASig)}
     (honestE : Expr AOps Γ (.list (.prod (B 32) (fig8CtT (ℓ := ℓ) (Pt := Pt)))))
@@ -396,55 +340,14 @@ theorem findRevHonestIdxE_descBits_le (L : ℕ) {Γ : List (Ty ASig)}
       atomicExprDescBits atomicSessionOpDescBits qBE +
       atomicExprDescBits atomicSessionOpDescBits wE +
       8 * bits L + 2000 := by
-  simp only [findRevHonestIdxE, otherE, sendsInE, descBits_eLet, descBits_sOpPure,
-    Expr.v0, Expr.v1, Expr.v2, atomicPureOpDescBits, atomicExprDescBits, atomicTyDescBits,
-    varIdx, Nat.reduceAdd, bits_zero, hb1_bits, hb2_bits, hb32_pnat]
-  omega
-
-private theorem atomicTyDescBits_kemSentEntryT :
-    atomicTyDescBits (kemSentEntryT ℓ Pt) ≤ 50 := by
-  dsimp only [kemSentEntryT, U64, B, U32, atomicTyDescBits, atomicSortDescBits]
-  rw [hb64_pnat]
-  omega
-
-private theorem b64Take48ToB32E_descBits_tight {Γ : List (Ty ASig)} (suf : Expr AOps Γ (B 64)) :
-    atomicExprDescBits atomicSessionOpDescBits
-      (b64Take48ToB32E (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-        (decT := decT) (lam := lam) suf) ≤
-    atomicExprDescBits atomicSessionOpDescBits suf + 250 := by
-  simp only [b64Take48ToB32E, descBits_sOpPure, atomicPureOpDescBits, atomicExprDescBits,
-    hb32_pnat, hb3_bits]
-  omega
+  rdsl_ub! using [descBits_sOpPure]
 
 theorem kemTrackDeliverAtomicE_cost (L : ℕ) {Γ : List (Ty ASig)}
     (trE : Expr AOps Γ (kemTrackT ℓ Pt)) (qBE : Expr AOps Γ .bool) (jE : Expr AOps Γ .nat) :
     (kemTrackDeliverAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam) L trE qBE jE).cost ≤
     trE.cost + qBE.cost + jE.cost + 32 * L + 8000 := by
-  let Γ0 : List (Ty ASig) := .prod (kemTrackT ℓ Pt) (.prod .bool .nat) :: Γ
-  let Γ1 : List (Ty ASig) := kemSentEntryT ℓ Pt :: Γ0
-  let Γ2 : List (Ty ASig) :=
-    .prod (.opt (.prod (U64 (ℓ := ℓ) (Pt := Pt)) (BV256 (ℓ := ℓ) (Pt := Pt))))
-      (B (ℓ := ℓ) (Pt := Pt) 32) :: Γ1
-  have hnth := listNthOptB_cost (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) L (t := kemSentEntryT ℓ Pt) (Γ := Γ0)
-    (.fst (.snd (.snd (.snd (.fst .v0))))) (.snd (.snd .v0))
-  have hsuf1 := b64Take48ToB32E_cost (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) (Γ := Γ1) (.snd (.fst .v0))
-  have hsuf2 := b64Take48ToB32E_cost (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) (Γ := Γ2) (.snd (.fst .v1))
-  have h32 : ((32 : ℕ+) : ℕ) = 32 := rfl
-  dsimp only [kemTrackDeliverAtomicE, Γ0, Γ1, Γ2] at hnth hsuf1 hsuf2 ⊢
-  generalize listNthOptB (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) L _ _ = eNth at hnth ⊢
-  generalize b64Take48ToB32E (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) (.snd (.fst .v0)) = eSuf1 at hsuf1 ⊢
-  generalize b64Take48ToB32E (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) (.snd (.fst .v1)) = eSuf2 at hsuf2 ⊢
-  simp only [cost_eLet, cost_sOpPure, cost_sOpSpqr, AtomicPureOp.cost, AtomicSpqrKemOp.cost,
-    Expr.cost, Expr.v0, Expr.v1, Expr.v2, h32, List.length_cons, List.length_nil]
-    at hnth hsuf1 hsuf2 ⊢
-  omega
+  rdsl_ub! using [listNthOptB_cost, b64Take48ToB32E_cost, cost_sOpPure, cost_sOpSpqr]
 
 theorem kemTrackDeliverAtomicE_descBits_le (L : ℕ) {Γ : List (Ty ASig)}
     (trE : Expr AOps Γ (kemTrackT ℓ Pt)) (qBE : Expr AOps Γ .bool) (jE : Expr AOps Γ .nat) :
@@ -455,33 +358,7 @@ theorem kemTrackDeliverAtomicE_descBits_le (L : ℕ) {Γ : List (Ty ASig)}
       atomicExprDescBits atomicSessionOpDescBits qBE +
       atomicExprDescBits atomicSessionOpDescBits jE +
       8 * bits L + 8000 := by
-  let Γ0 : List (Ty ASig) := .prod (kemTrackT ℓ Pt) (.prod .bool .nat) :: Γ
-  let Γ1 : List (Ty ASig) := kemSentEntryT ℓ Pt :: Γ0
-  let Γ2 : List (Ty ASig) :=
-    .prod (.opt (.prod (U64 (ℓ := ℓ) (Pt := Pt)) (BV256 (ℓ := ℓ) (Pt := Pt))))
-      (B (ℓ := ℓ) (Pt := Pt) 32) :: Γ1
-  have hnth := listNthOptB_descBits_le (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) L (t := kemSentEntryT ℓ Pt) (Γ := Γ0)
-    (.fst (.snd (.snd (.snd (.fst .v0))))) (.snd (.snd .v0))
-  have hsent := atomicTyDescBits_kemSentEntryT (ℓ := ℓ) (Pt := Pt)
-  have hsuf1 := b64Take48ToB32E_descBits_tight (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (Γ := Γ1) (.snd (.fst .v0))
-  have hsuf2 := b64Take48ToB32E_descBits_tight (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (Γ := Γ2) (.snd (.fst .v1))
-  dsimp only [kemTrackDeliverAtomicE, Γ0, Γ1, Γ2] at hnth hsuf1 hsuf2 ⊢
-  generalize listNthOptB (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) L _ _ = eNth at hnth ⊢
-  generalize atomicTyDescBits (kemSentEntryT ℓ Pt) = nSent at hnth hsent ⊢
-  generalize b64Take48ToB32E (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) (.snd (.fst .v0)) = eSuf1 at hsuf1 ⊢
-  generalize b64Take48ToB32E (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) (.snd (.fst .v1)) = eSuf2 at hsuf2 ⊢
-  simp only [descBits_eLet, descBits_sOpPure, descBits_sOpSpqr,
-    Expr.v0, Expr.v1, Expr.v2, BV512, BV256,
-    atomicPureOpDescBits, atomicExprDescBits, atomicTyDescBits, atomicSortDescBits,
-    varIdx, List.length_cons, List.length_nil, Nat.reduceAdd,
-    bits_zero, hb1_bits, hb2_bits, hb32_pnat] at hnth hsuf1 hsuf2 ⊢
-  omega
+  rdsl_ub! using [listNthOptB_descBits_le, descBits_sOpPure, descBits_sOpSpqr]
 
 theorem kemOnDeliverPostAtomicE_cost (L : ℕ) {Γ : List (Ty ASig)}
     (qBE : Expr AOps Γ .bool) (jOptE : Expr AOps Γ (.opt .nat))
@@ -490,20 +367,7 @@ theorem kemOnDeliverPostAtomicE_cost (L : ℕ) {Γ : List (Ty ASig)}
     (kemOnDeliverPostAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam) L qBE jOptE rrOptE trE).cost ≤
     qBE.cost + jOptE.cost + rrOptE.cost + trE.cost + 32 * L + 8200 := by
-  let Γ0 : List (Ty ASig) :=
-    .prod .bool (.prod (.opt .nat)
-      (.prod (.opt (recvResultT (ℓ := ℓ) (Pt := Pt))) (kemTrackT ℓ Pt))) :: Γ
-  let Γ3 : List (Ty ASig) :=
-    .nat :: .prod .nat (.prod .nat (.opt (PlainT (ℓ := ℓ) (Pt := Pt)))) ::
-      recvResultT (ℓ := ℓ) (Pt := Pt) :: Γ0
-  have hdel := kemTrackDeliverAtomicE_cost (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) L (Γ := Γ3)
-    (.snd (.snd (.snd .v3))) (.fst .v3) .v0
-  dsimp only [kemOnDeliverPostAtomicE, Γ0, Γ3] at hdel ⊢
-  generalize kemTrackDeliverAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) L _ _ _ = eDel at hdel ⊢
-  simp only [cost_eLet, Expr.cost, Expr.v0, Expr.v2, Expr.v3] at hdel ⊢
-  omega
+  rdsl_ub! using [kemTrackDeliverAtomicE_cost]
 
 theorem kemOnDeliverPostAtomicE_descBits_le (L : ℕ) {Γ : List (Ty ASig)}
     (qBE : Expr AOps Γ .bool) (jOptE : Expr AOps Γ (.opt .nat))
@@ -517,21 +381,7 @@ theorem kemOnDeliverPostAtomicE_descBits_le (L : ℕ) {Γ : List (Ty ASig)}
       atomicExprDescBits atomicSessionOpDescBits rrOptE +
       atomicExprDescBits atomicSessionOpDescBits trE +
       8 * bits L + 10000 := by
-  let Γ0 : List (Ty ASig) :=
-    .prod .bool (.prod (.opt .nat)
-      (.prod (.opt (recvResultT (ℓ := ℓ) (Pt := Pt))) (kemTrackT ℓ Pt))) :: Γ
-  let Γ3 : List (Ty ASig) :=
-    .nat :: .prod .nat (.prod .nat (.opt (PlainT (ℓ := ℓ) (Pt := Pt)))) ::
-      recvResultT (ℓ := ℓ) (Pt := Pt) :: Γ0
-  have hdel := kemTrackDeliverAtomicE_descBits_le (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) L (Γ := Γ3)
-    (.snd (.snd (.snd .v3))) (.fst .v3) .v0
-  dsimp only [kemOnDeliverPostAtomicE, Γ0, Γ3] at hdel ⊢
-  generalize kemTrackDeliverAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) L _ _ _ = eDel at hdel ⊢
-  simp only [descBits_eLet, Expr.v0, Expr.v2, Expr.v3, atomicExprDescBits, varIdx,
-    Nat.reduceAdd, bits_zero, hb2_bits, hb3_bits] at hdel ⊢
-  omega
+  rdsl_ub! using [kemTrackDeliverAtomicE_descBits_le]
 
 end EvalCostDesc
 

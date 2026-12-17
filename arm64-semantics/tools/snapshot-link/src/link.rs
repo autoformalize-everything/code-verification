@@ -10,7 +10,7 @@
 //! # Purpose & Trust Role
 //! - **Trust Role:** `[OUTSIDE TCB]` — produces an executable; [`crate::verify`] checks it and
 //!   the snapshot plus Lean proofs are what is trusted.
-//! - **Purpose:** Extract and link the objects of a `translation.toml` with `rust-obj2lean`
+//! - **Purpose:** Extract and link the objects of a `translation.toml` with `elf2lean`
 //!   (the `Arm64.Obj.LinkedImage` the Lean proofs are about), then link the *same* `.o` files
 //!   with `ld.lld` into a static non-PIE musl executable:
 //!   1. extern references are renamed (`llvm-objcopy --redefine-sym`) to per-extern stub
@@ -48,12 +48,12 @@
 use crate::llvm_driver::{self, ConfigDriverHint, LldBin, LlvmLinkTools};
 use crate::{Cli, NativeDriverArg, StubMode, verify};
 use anyhow::{Context, Result, bail, ensure};
-use rust_obj2lean::trusted_common::{
+use elf2lean::trusted_common::{
     ExternDecl, ExternKind, ObjObject, SecKind, SymBind, SymKind, SymSection,
 };
 use crate::pinned_layout::{self, GotEntry, LinkedImage};
-use rust_obj2lean::trusted_extractor::demangle_rust_symbol;
-use rust_obj2lean::untrusted_driver::{self, Toolchain, config::load_config};
+use elf2lean::trusted_extractor::demangle_rust_symbol;
+use elf2lean::untrusted_driver::{self, Toolchain, config::load_config};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -954,7 +954,7 @@ pub fn linker_script_std_images(images: &[ImageLayout]) -> String {
 }
 
 /// One translated image to link: the objects of one `translation.toml` and the
-/// `Arm64.Obj.LinkedImage` that `rust-obj2lean` exports for them.
+/// `Arm64.Obj.LinkedImage` that `elf2lean` exports for them.
 pub struct Image {
     pub objects: Vec<ObjObject>,
     pub externs: Vec<ExternDecl>,
@@ -1248,6 +1248,205 @@ pub fn stage_runtime_inputs(
     Ok(staged)
 }
 
+/// Canonicalize Zig's thread-shard-dependent `__anon_<u32>` local symbol and section names inside
+/// an ELF64 little-endian `ET_REL` archive member (e.g. `zigc_zcu.o`, `compiler_rt_zcu.o`).
+///
+/// Zig 0.17.1's parallel ZCU compiler embeds the OS worker thread's `InternPool` shard index in
+/// anonymous `.rodata.__anon_<N>` sections and `STB_LOCAL` `__anon_<N>` symbols, making
+/// `libzigc.a` and `libcompiler_rt.a` vary across host CPU counts even when all code, data,
+/// relocations, and section/symbol orders are identical. Rewriting `__anon_<digits>` sequentially
+/// in section-then-symbol order yields byte-identical staged archives across hosts.
+fn canonicalize_zig_anon_elf_member(obj: Vec<u8>) -> Result<Vec<u8>> {
+    const ELF_HDR_LEN: usize = 64;
+    const SHDR_LEN: usize = 64;
+    const SYM_LEN: usize = 24;
+    const SHT_SYMTAB: u32 = 2;
+    const SHT_NOBITS: u32 = 8;
+
+    if obj.len() < ELF_HDR_LEN
+        || &obj[0..4] != b"\x7fELF"
+        || obj[4] != 2
+        || obj[5] != 1
+        || u16::from_le_bytes([obj[16], obj[17]]) != 1
+        || !obj.windows(7).any(|w| w == b"__anon_")
+    {
+        return Ok(obj);
+    }
+
+    let u16_le = |off: usize| u16::from_le_bytes(obj[off..off + 2].try_into().unwrap());
+    let u32_le = |off: usize| u32::from_le_bytes(obj[off..off + 4].try_into().unwrap());
+    let u64_le = |off: usize| u64::from_le_bytes(obj[off..off + 8].try_into().unwrap());
+
+    let e_shoff = u64_le(40) as usize;
+    let e_shentsize = u16_le(58) as usize;
+    if e_shoff == 0 || e_shentsize != SHDR_LEN {
+        return Ok(obj);
+    }
+    let mut e_shnum = u16_le(60) as usize;
+    let mut e_shstrndx = u16_le(62) as usize;
+    if e_shnum == 0 {
+        ensure!(e_shoff + SHDR_LEN <= obj.len(), "truncated ELF shdr[0]");
+        e_shnum = u64_le(e_shoff + 32) as usize;
+    }
+    if e_shstrndx == 0xffff {
+        ensure!(e_shoff + SHDR_LEN <= obj.len(), "truncated ELF shdr[0]");
+        e_shstrndx = u32_le(e_shoff + 40) as usize;
+    }
+    ensure!(
+        e_shnum > 0
+            && e_shstrndx < e_shnum
+            && e_shoff + e_shnum.saturating_mul(SHDR_LEN) <= obj.len(),
+        "invalid ELF section header table"
+    );
+
+    let mut shdrs: Vec<[u8; SHDR_LEN]> = Vec::with_capacity(e_shnum);
+    for i in 0..e_shnum {
+        let off = e_shoff + i * SHDR_LEN;
+        let mut s = [0u8; SHDR_LEN];
+        s.copy_from_slice(&obj[off..off + SHDR_LEN]);
+        shdrs.push(s);
+    }
+    let sh_u32 = |s: &[u8; SHDR_LEN], off: usize| u32::from_le_bytes(s[off..off + 4].try_into().unwrap());
+    let sh_u64 = |s: &[u8; SHDR_LEN], off: usize| u64::from_le_bytes(s[off..off + 8].try_into().unwrap());
+
+    fn sec_slice<'a>(obj: &'a [u8], s: &[u8; SHDR_LEN], idx: usize) -> Result<&'a [u8]> {
+        let sh_type = u32::from_le_bytes(s[4..8].try_into().unwrap());
+        if sh_type == SHT_NOBITS {
+            return Ok(&[]);
+        }
+        let off = u64::from_le_bytes(s[24..32].try_into().unwrap()) as usize;
+        let sz = u64::from_le_bytes(s[32..40].try_into().unwrap()) as usize;
+        ensure!(off.saturating_add(sz) <= obj.len(), "section {idx} out of bounds");
+        Ok(&obj[off..off + sz])
+    }
+    fn read_cstr(tbl: &[u8], off: usize) -> Result<&[u8]> {
+        ensure!(off < tbl.len(), "string table offset {off} out of bounds");
+        let end = tbl[off..].iter().position(|&b| b == 0).unwrap_or(tbl.len() - off);
+        Ok(&tbl[off..off + end])
+    }
+
+    let mut anon_map: HashMap<Vec<u8>, Vec<u8>> = HashMap::new();
+    let mut rewrite_anon = |s: &[u8]| -> Vec<u8> {
+        if !s.windows(7).any(|w| w == b"__anon_") {
+            return s.to_vec();
+        }
+        let mut out = Vec::with_capacity(s.len());
+        let mut i = 0;
+        while i < s.len() {
+            if s[i..].starts_with(b"__anon_") {
+                let mut j = i + 7;
+                while j < s.len() && s[j].is_ascii_digit() {
+                    j += 1;
+                }
+                if j > i + 7 {
+                    let next_id = anon_map.len();
+                    let repl = anon_map
+                        .entry(s[i + 7..j].to_vec())
+                        .or_insert_with(|| format!("__anon_{next_id}").into_bytes());
+                    out.extend_from_slice(repl);
+                    i = j;
+                    continue;
+                }
+            }
+            out.push(s[i]);
+            i += 1;
+        }
+        out
+    };
+
+    let intern_str = |tbl: &mut Vec<u8>, idx_map: &mut HashMap<Vec<u8>, u32>, s: Vec<u8>| -> u32 {
+        if s.is_empty() {
+            return 0;
+        }
+        if let Some(&off) = idx_map.get(&s) {
+            return off;
+        }
+        let off = tbl.len() as u32;
+        tbl.extend_from_slice(&s);
+        tbl.push(0);
+        idx_map.insert(s, off);
+        off
+    };
+
+    let old_shstrtab = sec_slice(&obj, &shdrs[e_shstrndx], e_shstrndx)?.to_vec();
+    let mut new_shstrtab: Vec<u8> = vec![0];
+    let mut shstr_map: HashMap<Vec<u8>, u32> = HashMap::new();
+    for s in &mut shdrs {
+        let name_off = sh_u32(s, 0) as usize;
+        let orig = read_cstr(&old_shstrtab, name_off)?;
+        let canon = rewrite_anon(orig);
+        let new_off = intern_str(&mut new_shstrtab, &mut shstr_map, canon);
+        s[0..4].copy_from_slice(&new_off.to_le_bytes());
+    }
+
+    let mut replaced_bodies: HashMap<usize, Vec<u8>> = HashMap::new();
+    let mut strtab_maps: HashMap<usize, HashMap<Vec<u8>, u32>> = HashMap::new();
+    replaced_bodies.insert(e_shstrndx, new_shstrtab);
+    strtab_maps.insert(e_shstrndx, shstr_map);
+
+    for sym_idx in 0..e_shnum {
+        if sh_u32(&shdrs[sym_idx], 4) != SHT_SYMTAB {
+            continue;
+        }
+        let str_idx = sh_u32(&shdrs[sym_idx], 40) as usize;
+        ensure!(str_idx < e_shnum, "invalid symtab sh_link {str_idx}");
+        let old_strtab = sec_slice(&obj, &shdrs[str_idx], str_idx)?.to_vec();
+        let mut sym_body = sec_slice(&obj, &shdrs[sym_idx], sym_idx)?.to_vec();
+        ensure!(sym_body.len() % SYM_LEN == 0, "misaligned symtab size");
+        let new_strtab = replaced_bodies.entry(str_idx).or_insert_with(|| vec![0]);
+        let str_map = strtab_maps.entry(str_idx).or_default();
+        for chunk in sym_body.chunks_exact_mut(SYM_LEN) {
+            let st_name = u32::from_le_bytes(chunk[0..4].try_into().unwrap()) as usize;
+            let st_bind = chunk[4] >> 4;
+            let orig = read_cstr(&old_strtab, st_name)?;
+            let canon = if st_bind == 0 {
+                rewrite_anon(orig)
+            } else {
+                orig.to_vec()
+            };
+            let new_off = intern_str(new_strtab, str_map, canon);
+            chunk[0..4].copy_from_slice(&new_off.to_le_bytes());
+        }
+        replaced_bodies.insert(sym_idx, sym_body);
+    }
+
+    if anon_map.is_empty() {
+        return Ok(obj);
+    }
+
+    let mut out = Vec::with_capacity(obj.len() + 64);
+    out.extend_from_slice(&obj[..ELF_HDR_LEN]);
+    for i in 1..e_shnum {
+        let sh_type = sh_u32(&shdrs[i], 4);
+        let align = (sh_u64(&shdrs[i], 48) as usize).max(1);
+        let pad = (align - (out.len() % align)) % align;
+        if sh_type == SHT_NOBITS {
+            let aligned = out.len() + pad;
+            shdrs[i][24..32].copy_from_slice(&(aligned as u64).to_le_bytes());
+            continue;
+        }
+        out.resize(out.len() + pad, 0);
+        let new_off = out.len() as u64;
+        if let Some(body) = replaced_bodies.get(&i) {
+            shdrs[i][24..32].copy_from_slice(&new_off.to_le_bytes());
+            shdrs[i][32..40].copy_from_slice(&(body.len() as u64).to_le_bytes());
+            out.extend_from_slice(body);
+        } else {
+            let body = sec_slice(&obj, &shdrs[i], i)?;
+            shdrs[i][24..32].copy_from_slice(&new_off.to_le_bytes());
+            out.extend_from_slice(body);
+        }
+    }
+    let sh_pad = (8 - (out.len() % 8)) % 8;
+    out.resize(out.len() + sh_pad, 0);
+    let new_e_shoff = out.len() as u64;
+    out[40..48].copy_from_slice(&new_e_shoff.to_le_bytes());
+    for s in &shdrs {
+        out.extend_from_slice(s);
+    }
+    Ok(out)
+}
+
 /// Strip directory prefixes from member names in a deterministic GNU `!<arch>\n` archive emitted
 /// by `llvm-objcopy --enable-deterministic-archives`: names of `<= 15` bytes are written inline as
 /// `<base>/`, longer names go into a canonical `//` string table, and member file offsets in the
@@ -1325,7 +1524,8 @@ fn rewrite_gnu_archive(buf: &[u8], keep_only_obj: bool) -> Result<Vec<u8>> {
             trimmed.strip_suffix(b"/").unwrap_or(trimmed)
         };
         let base = raw_name.rsplit(|&b| b == b'/').next().unwrap_or(raw_name);
-        if keep_only_obj && !base.ends_with(b".o") {
+        let is_obj = base.ends_with(b".o");
+        if keep_only_obj && !is_obj {
             continue;
         }
         if base.len() <= 15 {
@@ -1340,6 +1540,13 @@ fn rewrite_gnu_archive(buf: &[u8], keep_only_obj: bool) -> Result<Vec<u8>> {
             let field = format!("/{new_off:<15}");
             hdr[..16].copy_from_slice(field.as_bytes());
         }
+        let payload = if !keep_only_obj && is_obj {
+            let norm = canonicalize_zig_anon_elf_member(payload)?;
+            hdr[48..58].copy_from_slice(format!("{:<10}", norm.len()).as_bytes());
+            norm
+        } else {
+            payload
+        };
         kept_records.push((rec_pos, hdr, payload));
     }
     let mut records = kept_records;
@@ -1635,7 +1842,12 @@ pub(crate) fn version(p: &Path, arg: &str) -> Result<String> {
 }
 
 pub fn sha256(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
+    use std::fmt::Write;
+    let mut s = String::with_capacity(64);
+    for b in Sha256::digest(bytes) {
+        let _ = write!(&mut s, "{b:02x}");
+    }
+    s
 }
 
 fn global_offsets<'a>(objs: &'a [ObjObject], li: &'a LinkedImage) -> HashMap<&'a str, u64> {
@@ -1676,7 +1888,7 @@ pub fn prepare_object_bytes(
 ) -> Result<Vec<u8>> {
     use object::elf;
     use object::read::elf::{FileHeader as _, SectionHeader as _};
-    use rust_obj2lean::trusted_common::RelocType;
+    use elf2lean::trusted_common::RelocType;
 
     let data: &[u8] = &o.elf_bytes;
     let header = elf::FileHeader64::<object::Endianness>::parse(data)?;
@@ -2215,7 +2427,7 @@ pub fn rust_encoded_rustflags(
         format!("--remap-path-prefix={}={}", work.display(), "/work"),
         format!("--remap-path-prefix={}={}", repo_root.display(), "/src"),
     ];
-    // Same codegen pins as `rust-obj2lean`, so a pre-verified Rust dependency compiled into the
+    // Same codegen pins as `elf2lean`, so a pre-verified Rust dependency compiled into the
     // driver's `main_rust.a` (e.g. a runtime crate with its own `[profile.release.package.*]`)
     // yields the same machine code as its standalone translated object.
     flags.extend(
@@ -2358,7 +2570,7 @@ pub fn run(cli: Cli) -> Result<()> {
         );
     }
 
-    // 1. Each image, exactly as `rust-obj2lean` exports it.
+    // 1. Each image, exactly as `elf2lean` exports it.
     let mut images = Vec::with_capacity(n);
     let mut _gen_dirs = Vec::with_capacity(n);
     let mut driver_hint = ConfigDriverHint::default();
@@ -2533,7 +2745,7 @@ fn link_images_with_driver(
     assembler.assemble(&work, "stubs.s", "stubs.o")?;
 
     // 2b. Optional native objects (`--musl-string` from pinned `self-contained/libc.a`, or
-    //     `--native-objects` compiled via `rust-obj2lean::untrusted_driver`).
+    //     `--native-objects` compiled via `elf2lean::untrusted_driver`).
     let mut native_objs = Vec::new();
     let mut native_paths = Vec::new();
     if cli.musl_string {

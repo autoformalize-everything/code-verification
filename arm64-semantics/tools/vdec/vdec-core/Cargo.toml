@@ -1,0 +1,25 @@
+# Copyright 2026 Google LLC
+#
+# All code is licensed under the Apache License, Version 2.0 (the "Apache 2.0"); you may not use this file except in compliance with the Apache 2.0 license. You may obtain a copy of the License at https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the specific language governing permissions and
+# limitations under the License.
+
+[package]
+name = "vdec-core"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# [OUTSIDE TCB] ISA-neutral verified decompiler core: V4 IR, CFG/dominators/cutpoints,
+# liveness/SSA construction, CallConv inference, origin-hint analysis, CT-safe L2 raising,
+# ISA frontend traits, and Cert 1 (L0+L1 sharded) / Cert 2 (L2 composed) Lean emitters.
+
+[lib]
+name = "vdec_core"
+path = "src/lib.rs"
+
+[dependencies]
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

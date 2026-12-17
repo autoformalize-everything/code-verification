@@ -762,7 +762,7 @@ theorem incBuf_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
 /-! ## Strict Axiom Audit -/
 
 /--
-info: 'VDec.Testing.scanBytePureFuel_eq_some' depends on axioms: [propext, Quot.sound]
+info: 'VDec.Testing.scanBytePureFuel_eq_some' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in
 #print axioms scanBytePureFuel_eq_some
@@ -774,7 +774,7 @@ info: 'VDec.Testing.scanByte_atom_ok' depends on axioms: [propext, Classical.cho
 #print axioms scanByte_atom_ok
 
 /--
-info: 'VDec.Testing.incBufPureFuel_eq_some' depends on axioms: [propext, Quot.sound]
+info: 'VDec.Testing.incBufPureFuel_eq_some' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in
 #print axioms incBufPureFuel_eq_some

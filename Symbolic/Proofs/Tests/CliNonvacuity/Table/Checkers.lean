@@ -12,18 +12,11 @@ module
 public import Symbolic.Proofs.Tests.CliNonvacuity.Table.Defs
 public import Symbolic.Proofs.Tests.CliNonvacuity.SessionDag -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Tests.CliNonvacuity.RecvNoCollision -- proof-setup: allow-public-import
-import DY.Bytes.Basic
 import DY.ALaCarte.Basic
 import Comparse.Basic
 import Comparse.Formats.Basic
 import Comparse.Formats.Derived
 import DY.Comparse
-import DY.Actions.PersistentLocalState
-import DY.Actions.Random
-import DY.EquationalTheory.Literal
-import DY.EquationalTheory.Concat
-import DY.EquationalTheory.DiffieHellman
-import DY.EquationalTheory.Sign
 
 /-!
 # Certified Table-Backed Collision, MAC, and Representation Checkers
@@ -45,14 +38,16 @@ open DY (ExecTrace)
 open CryptoProofLib.Refinement (ExternInterpretation)
 open CryptoVerification.LibsignalProtoCodec (protoSignalCodec)
 open DY.Libsignal (HwBytes)
+open DY.Libsignal.PQXDH.Refinement (preKeyBundleByteLength)
 open DY.Libsignal.TripleRatchet
   (TRState TRSignalMsg parseTrSignalMsg trMsgKeys computeMac)
+open DY.Libsignal.TripleRatchet.Refinement (wireWhisperTag)
 open DY.Libsignal.Composed.Refinement
-  (ProtocolSetup OpaqueSymbolSemantics Ghost VisEntry TrialCtx PreKeyFields PreKeyRep
-   gamma' gamma spqrHeaded ecKey kyberKey parsePreKeyWire OpkNamed pubBytes secretBytes
-   assumedInjective storedStates storedSecrets storedRatchetKeys
-   principalTerms prefixTerms plaintextTerms bobTrials whisperTrials trialTerms
-   recvRepresentationsOn preKeyRepresentationsOn)
+  (ProtocolSetup OpaqueSymbolSemantics Ghost VisEntry VisEventKind BundlePreKeyIds TrialCtx PreKeyFields
+   PreKeyRep BytesMatchEntry gamma' gamma spqrHeaded ecKey kyberKey slice clamp preKeyWire
+   parsePreKeyWire pubBytes secretBytes assumedInjective storedStates storedSecrets storedRatchetKeys
+   principalTerms prefixTerms plaintextTerms bobTrials whisperTrials trialTerms recvRepresentationsOn
+   preKeyRepresentationsOn)
 open Symbolic.Proofs.Tests.CliNonvacuity.SessionEval
   (beqBareOptFast beqBareOptFast_true beqBareOptFast_false emptyTrie trieBucket trieInsert
    foldl_memoTrie_mem forceTrieOnce forceTrieOnce_eq withForcedList withForcedList_eq)
@@ -66,38 +61,19 @@ open Symbolic.Proofs.Tests.CliNonvacuity.Table.Defs
   (BinTree CertNode CertTable MemoRec IdTreeSound lookupTerm
    seenSound_empty resolveAndCollect resolveAndCollect_sound)
 
-attribute [local instance]
-  DY.Libsignal.Composed.instBytesFunctor_symbolic
-  DY.Libsignal.Composed.instBytesLength_symbolic
-  DY.Libsignal.Composed.instAttackerKnowledge_symbolic
-  DY.Libsignal.Composed.instExecTraceTypes_symbolic
-  DY.Libsignal.Composed.instBaseAttackerKnowledge_symbolic
-  DY.Libsignal.Composed.instHasExecBytes
-  DY.Libsignal.Composed.instHasExecEntryT
-  DY.Libsignal.Composed.instHasExecEntryTBaseAttackerKnowledge
-  DY.Libsignal.Composed.instHasExecTrace
-  DY.Libsignal.Composed.instHasSubF
-  DY.Libsignal.Composed.instHasSubFAttackerKnowledge
-  DY.Libsignal.Composed.instHasSubFLength
-
 unseal DY.Bytes in
 @[expose] def noMemoEntryPairIdBool (pts : List DY.Bytes) (r₁ r₂ : MemoRec) : Bool :=
-  Nat.beq r₁.id r₂.id ||
-  !(r₁.bytes == r₂.bytes) ||
+  let hasPt := fun t : DY.Bytes => pts.any fun p => beqBareOptFast 256 t.val p.val == some true
+  Nat.beq r₁.id r₂.id || !(r₁.bytes == r₂.bytes) ||
   (beqBareOptFast 256 r₁.term.val r₂.term.val == some true) ||
   (!(assumedInjective r₁.term) && !(assumedInjective r₂.term)) ||
-  (pts.any (fun p => beqBareOptFast 256 r₁.term.val p.val == some true) &&
-    (pts.any (fun p => beqBareOptFast 256 r₂.term.val p.val == some true) ||
-      !(assumedInjective r₂.term))) ||
-  (pts.any (fun p => beqBareOptFast 256 r₂.term.val p.val == some true) &&
-    (pts.any (fun p => beqBareOptFast 256 r₁.term.val p.val == some true) ||
-      !(assumedInjective r₁.term)))
+  (hasPt r₁.term && (hasPt r₂.term || !(assumedInjective r₂.term))) ||
+  (hasPt r₂.term && (hasPt r₁.term || !(assumedInjective r₁.term)))
 
 unseal DY.Bytes in
 theorem noMemoEntryPairIdBool_imp (i : ExternInterpretation) (S : OpaqueSymbolSemantics)
     (g : Ghost) {d : Nat} {full : BinTree CertNode} {pts : List DY.Bytes} {r₁ r₂ : MemoRec}
-    (hid₁ : lookupTerm d full r₁.id = r₁.term)
-    (hid₂ : lookupTerm d full r₂.id = r₂.term)
+    (hid₁ : lookupTerm d full r₁.id = r₁.term) (hid₂ : lookupTerm d full r₂.id = r₂.term)
     (hb : noMemoEntryPairIdBool pts r₁ r₂ = true) :
     noMemoEntryPairCollides pts
       (r₁.term, (gamma' i S g r₁.term).shape, r₁.bytes)
@@ -105,22 +81,19 @@ theorem noMemoEntryPairIdBool_imp (i : ExternInterpretation) (S : OpaqueSymbolSe
   have heq : ∀ {a b : DY.Bytes}, beqBareOptFast 256 a.val b.val = some true → a = b :=
     fun h => Subtype.ext (beqBareOptFast_true 256 _ _ h)
   have hmem : ∀ {a : DY.Bytes},
-      (pts.any fun p => beqBareOptFast 256 a.val p.val == some true) = true → a ∈ pts := by
-    intro a ha; obtain ⟨p, hp, h⟩ := List.any_eq_true.mp ha
-    exact heq (beq_iff_eq.mp h) ▸ hp
+      (pts.any fun p => beqBareOptFast 256 a.val p.val == some true) = true → a ∈ pts := fun ha =>
+    let ⟨_, hp, h⟩ := List.any_eq_true.mp ha; heq (beq_iff_eq.mp h) ▸ hp
   unfold noMemoEntryPairIdBool at hb; unfold noMemoEntryPairCollides
-  simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq, List.contains_eq_mem,
-    decide_eq_true_eq] at hb ⊢
+  simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq, List.contains_eq_mem, decide_eq_true_eq] at hb ⊢
   rcases hb with ((((hid | h1) | h2) | h3) | ⟨h4, h5 | h5⟩) | ⟨h6, h7 | h7⟩
-  · have hteq : r₁.term = r₂.term := by rw [← hid₁, ← hid₂, Nat.beq_eq.mp hid]
-    exact Or.inl (Or.inl (Or.inl (Or.inr (by rw [hteq]))))
-  · exact Or.inl (Or.inl (Or.inl (Or.inl h1)))
-  · exact Or.inl (Or.inl (Or.inl (Or.inr (by rw [heq h2]))))
-  · exact Or.inl (Or.inl (Or.inr h3))
-  · exact Or.inl (Or.inr ⟨hmem h4, Or.inl (hmem h5)⟩)
-  · exact Or.inl (Or.inr ⟨hmem h4, Or.inr h5⟩)
-  · exact Or.inr ⟨hmem h6, Or.inl (hmem h7)⟩
-  · exact Or.inr ⟨hmem h6, Or.inr h7⟩
+  · exact .inl (.inl (.inl (.inr (by rw [← hid₁, ← hid₂, Nat.beq_eq.mp hid]))))
+  · exact .inl (.inl (.inl (.inl h1)))
+  · exact .inl (.inl (.inl (.inr (by rw [heq h2]))))
+  · exact .inl (.inl (.inr h3))
+  · exact .inl (.inr ⟨hmem h4, .inl (hmem h5)⟩)
+  · exact .inl (.inr ⟨hmem h4, .inr h5⟩)
+  · exact .inr ⟨hmem h6, .inl (hmem h7)⟩
+  · exact .inr ⟨hmem h6, .inr h7⟩
 
 @[expose] def noMemoCollisionHsTableBool (ct : CertTable) (γ : DY.Bytes → HwBytes)
     (sts : List (DY.PersistentLocalState.LocalState TRState))
@@ -135,9 +108,7 @@ theorem noMemoEntryPairIdBool_imp (i : ExternInterpretation) (S : OpaqueSymbolSe
       withForcedList stNew.2 [] fun newMemos =>
       forceTrieOnce (stAll.2.foldl
         (fun mt r => trieInsert mt (firstTwoBytesKey r.bytes) r) (emptyTrie 8)) fun memoTrie =>
-      let sfxs := sts.map fun ls =>
-        let (a, s) := stateAnchorPair ls
-        γ a ++ γ s
+      let sfxs := sts.map fun ls => let (a, s) := stateAnchorPair ls; γ a ++ γ s
       (newMemos.all fun r₁ =>
         !assumedInjective r₁.term || sfxs.all fun sfx =>
           !(decide (sfx.length ≤ r₁.bytes.length) &&
@@ -151,98 +122,66 @@ theorem noMemoCollisionBool_of_hsTableBool {interp : ExternInterpretation} {r : 
     {tr : ExecTrace} {vis : List VisEntry}
     {sts : List (DY.PersistentLocalState.LocalState TRState)}
     {sends secrets visPts newTerms newPts : List DY.Bytes}
-    (hc : IdTreeSound interp S g ct.depth ct.idTree)
-    (hγ : gamma interp S g = γ)
-    (hsts : storedStates r tr = sts)
-    (hsends : ((vis.filter (·.kind == .send)).flatMap (·.terms)) = sends)
-    (hsec : storedSecrets tr = secrets)
-    (hpts : plaintextTerms vis = visPts)
+    (hc : IdTreeSound interp S g ct.depth ct.idTree) (hγ : gamma interp S g = γ)
+    (hsts : storedStates r tr = sts) (hsends : ((vis.filter (·.kind == .send)).flatMap (·.terms)) = sends)
+    (hsec : storedSecrets tr = secrets) (hpts : plaintextTerms vis = visPts)
     (hb : noMemoCollisionHsTableBool ct γ sts sends secrets (visPts ++ newPts) newTerms = true) :
     noMemoCollisionBool interp r S g tr vis newTerms newPts = true := by
-  unfold noMemoCollisionHsTableBool at hb
+  unfold noMemoCollisionHsTableBool at hb; dsimp only at hb
+  rcases hresNew : resolveAndCollect ct newTerms (emptyTrie 9, []) with _ | stNew <;>
+    rw [hresNew] at hb; · cases hb
   dsimp only at hb
-  cases hresNew : resolveAndCollect ct newTerms (emptyTrie 9, []) with
-  | none => rw [hresNew] at hb; cases hb
-  | some stNew =>
-    rw [hresNew] at hb
-    dsimp only at hb
-    cases hresAll : resolveAndCollect ct
-        (sends ++ sts.flatMap trStateProxyRoots ++ secrets ++ (visPts ++ newPts)) stNew with
-    | none => rw [hresAll] at hb; cases hb
-    | some stAll =>
-      rw [hresAll] at hb
-      dsimp only at hb
-      rw [withForcedList_eq, List.reverse_nil, List.nil_append, forceTrieOnce_eq] at hb
-      simp only [Bool.and_eq_true] at hb
-      obtain ⟨hAnchor, hallPairs⟩ := hb
-      obtain ⟨hsNew, _, hinNew⟩ :=
-        resolveAndCollect_sound hc (seenSound_empty interp S g ct.depth ct.idTree 9) hresNew
-      obtain ⟨hsAll, hsub, hinAll⟩ := resolveAndCollect_sound hc hsNew hresAll
-      set prefProxy := sends ++ sts.flatMap trStateProxyRoots ++ secrets ++ (visPts ++ newPts)
-      have hpair : ∀ {r₁ r₂ : MemoRec},
-          r₁ ∈ stNew.2 → r₂ ∈ stAll.2 →
-          noMemoEntryPairCollides (plaintextTerms vis ++ newPts)
-            (r₁.term, (gamma' interp S g r₁.term).shape, r₁.bytes)
-            (r₂.term, (gamma' interp S g r₂.term).shape, r₂.bytes) = true := by
-        intro r₁ r₂ hr₁ hr₂
-        rw [hpts]
-        by_cases hbytes : r₁.bytes = r₂.bytes
-        · have hkey : firstTwoBytesKey r₁.bytes = firstTwoBytesKey r₂.bytes := by rw [hbytes]
-          have hbuck : r₂ ∈ trieBucket
-              (stAll.2.foldl (fun mt m => trieInsert mt (firstTwoBytesKey m.bytes) m) (emptyTrie 8))
-              (firstTwoBytesKey r₁.bytes) := by
-            rw [hkey]
-            exact foldl_memoTrie_mem (fun m => firstTwoBytesKey m.bytes) _ (emptyTrie 8) r₂ (Or.inl hr₂)
-          obtain ⟨hid₁, _⟩ := hsNew.1 r₁ hr₁
-          obtain ⟨hid₂, _⟩ := hsAll.1 r₂ hr₂
-          exact noMemoEntryPairIdBool_imp interp S g hid₁ hid₂
-            (List.all_eq_true.mp (List.all_eq_true.mp hallPairs r₁ hr₁) r₂ hbuck)
-        · unfold noMemoEntryPairCollides
-          simp [hbytes]
-      unfold noMemoCollisionBool
-      refine List.all_eq_true.mpr fun x₁ hx₁_raw => List.all_eq_true.mpr fun x₂ hx₂_raw => ?_
-      obtain ⟨t₁, ht₁, hmx₁⟩ := List.mem_flatMap.mp hx₁_raw
-      obtain ⟨r₁, hr₁, hrx₁⟩ := hinNew t₁ ht₁ x₁ hmx₁
-      subst hrx₁
-      rcases List.mem_append.mp hx₂_raw with hx₂_pref | hx₂_new
-      · obtain ⟨t₂, ht₂, hmx₂⟩ := List.mem_flatMap.mp hx₂_pref
-        dsimp only [prefixTerms, principalTerms] at ht₂
-        rw [hsts, hsends, hsec, hpts] at ht₂
-        simp only [List.mem_append, List.mem_map] at ht₂
-        rcases ht₂ with ((hsend | ⟨ls, hls, rfl⟩) | hsec') | hpt
-        · obtain ⟨r₂, hr₂, rfl⟩ := hinAll t₂ (by simp [prefProxy, hsend]) x₂ hmx₂
-          exact hpair hr₁ hr₂
-        · rcases serialize_localTR_memo interp S g ls hmx₂ with ⟨p, hp, hmxp⟩ | ⟨hinj₂, hsfx₂⟩
-          · obtain ⟨r₂, hr₂, rfl⟩ := hinAll p (by
-              dsimp only [prefProxy]; simp only [List.mem_append, List.mem_flatMap]
-              exact Or.inl (Or.inl (Or.inr ⟨ls, hls, hp⟩))) x₂ hmxp
-            exact hpair hr₁ hr₂
-          · cases hinj₁ : assumedInjective r₁.term
-            · unfold noMemoEntryPairCollides; simp [hinj₁, hinj₂]
-            · have hanc₁ := List.all_eq_true.mp hAnchor r₁ hr₁
-              simp only [hinj₁, Bool.not_true, Bool.false_or] at hanc₁
-              let sfx := γ (stateAnchorPair ls).1 ++ γ (stateAnchorPair ls).2
-              have hsfx_mem : sfx ∈ sts.map (fun ls0 =>
-                  let (a, s) := stateAnchorPair ls0
-                  γ a ++ γ s) :=
-                List.mem_map_of_mem hls
-              have hno_sfx := List.all_eq_true.mp hanc₁ sfx hsfx_mem
-              have hsfx_eq : sfx = gamma interp S g (stateAnchorPair ls).1 ++
-                  gamma interp S g (stateAnchorPair ls).2 := by
-                simp [sfx, hγ]
-              have hne : r₁.bytes ≠ x₂.2.2 := by
-                intro heq
-                rw [← hsfx_eq, ← heq] at hsfx₂
-                obtain ⟨hlen, hdrop⟩ := suffix_drop_eq hsfx₂
-                simp [hlen, hdrop] at hno_sfx
-              unfold noMemoEntryPairCollides; simp [hne]
-        · obtain ⟨r₂, hr₂, rfl⟩ := hinAll t₂ (by simp [prefProxy, hsec']) x₂ hmx₂
-          exact hpair hr₁ hr₂
-        · obtain ⟨r₂, hr₂, rfl⟩ := hinAll t₂ (by simp [prefProxy, hpt]) x₂ hmx₂
-          exact hpair hr₁ hr₂
-      · obtain ⟨t₂, ht₂, hmx₂⟩ := List.mem_flatMap.mp hx₂_new
-        obtain ⟨r₂, hr₂, rfl⟩ := hinNew t₂ ht₂ x₂ hmx₂
-        exact hpair hr₁ (hsub r₂ hr₂)
+  set prefProxy := sends ++ sts.flatMap trStateProxyRoots ++ secrets ++ (visPts ++ newPts)
+  rcases hresAll : resolveAndCollect ct prefProxy stNew with _ | stAll <;>
+    rw [hresAll] at hb; · cases hb
+  dsimp only at hb
+  rw [withForcedList_eq, List.reverse_nil, List.nil_append, forceTrieOnce_eq, Bool.and_eq_true] at hb
+  obtain ⟨hAnchor, hallPairs⟩ := hb
+  obtain ⟨hsNew, _, hinNew⟩ := resolveAndCollect_sound hc (seenSound_empty interp S g ct.depth ct.idTree 9) hresNew
+  obtain ⟨hsAll, hsub, hinAll⟩ := resolveAndCollect_sound hc hsNew hresAll
+  have hpair : ∀ {r₁ r₂ : MemoRec}, r₁ ∈ stNew.2 → r₂ ∈ stAll.2 →
+      noMemoEntryPairCollides (plaintextTerms vis ++ newPts)
+        (r₁.term, (gamma' interp S g r₁.term).shape, r₁.bytes)
+        (r₂.term, (gamma' interp S g r₂.term).shape, r₂.bytes) = true := by
+    intro r₁ r₂ hr₁ hr₂; rw [hpts]
+    by_cases hbytes : r₁.bytes = r₂.bytes
+    · have hbuck : r₂ ∈ trieBucket
+          (stAll.2.foldl (fun mt m => trieInsert mt (firstTwoBytesKey m.bytes) m) (emptyTrie 8))
+          (firstTwoBytesKey r₁.bytes) := by
+        rw [hbytes]; exact foldl_memoTrie_mem (fun m => firstTwoBytesKey m.bytes) _ (emptyTrie 8) r₂ (.inl hr₂)
+      exact noMemoEntryPairIdBool_imp interp S g (hsNew.1 r₁ hr₁).1 (hsAll.1 r₂ hr₂).1
+        (List.all_eq_true.mp (List.all_eq_true.mp hallPairs r₁ hr₁) r₂ hbuck)
+    · unfold noMemoEntryPairCollides; simp [hbytes]
+  unfold noMemoCollisionBool
+  refine List.all_eq_true.mpr fun x₁ hx₁_raw => List.all_eq_true.mpr fun x₂ hx₂_raw => ?_
+  obtain ⟨t₁, ht₁, hmx₁⟩ := List.mem_flatMap.mp hx₁_raw
+  obtain ⟨r₁, hr₁, rfl⟩ := hinNew t₁ ht₁ x₁ hmx₁
+  rcases List.mem_append.mp hx₂_raw with hx₂_pref | hx₂_new
+  · obtain ⟨t₂, ht₂, hmx₂⟩ := List.mem_flatMap.mp hx₂_pref
+    dsimp only [prefixTerms, principalTerms] at ht₂; rw [hsts, hsends, hsec, hpts] at ht₂
+    simp only [List.mem_append, List.mem_map] at ht₂
+    rcases ht₂ with ((hsend | ⟨ls, hls, rfl⟩) | hsec') | hpt
+    · obtain ⟨r₂, hr₂, rfl⟩ := hinAll t₂ (by simp [prefProxy, hsend]) x₂ hmx₂; exact hpair hr₁ hr₂
+    · rcases serialize_localTR_memo interp S g ls hmx₂ with ⟨p, hp, hmxp⟩ | ⟨hinj₂, hsfx₂⟩
+      · obtain ⟨r₂, hr₂, rfl⟩ := hinAll p (by
+          dsimp only [prefProxy]; simp only [List.mem_append, List.mem_flatMap]
+          exact .inl (.inl (.inr ⟨ls, hls, hp⟩))) x₂ hmxp
+        exact hpair hr₁ hr₂
+      · cases hinj₁ : assumedInjective r₁.term
+        · unfold noMemoEntryPairCollides; simp [hinj₁, hinj₂]
+        · have hanc₁ := List.all_eq_true.mp hAnchor r₁ hr₁
+          simp only [hinj₁, Bool.not_true, Bool.false_or] at hanc₁
+          have hno_sfx := List.all_eq_true.mp hanc₁ (γ (stateAnchorPair ls).1 ++ γ (stateAnchorPair ls).2)
+            (List.mem_map_of_mem hls)
+          have hne : r₁.bytes ≠ x₂.2.2 := fun heq => by
+            rw [hγ, ← heq] at hsfx₂; obtain ⟨hlen, hdrop⟩ := suffix_drop_eq hsfx₂
+            simp only [hlen, hdrop, decide_true, beq_self_eq_true, Bool.and_self, Bool.not_true] at hno_sfx
+            cases hno_sfx
+          unfold noMemoEntryPairCollides; simp [hne]
+    · obtain ⟨r₂, hr₂, rfl⟩ := hinAll t₂ (by simp [prefProxy, hsec']) x₂ hmx₂; exact hpair hr₁ hr₂
+    · obtain ⟨r₂, hr₂, rfl⟩ := hinAll t₂ (by simp [prefProxy, hpt]) x₂ hmx₂; exact hpair hr₁ hr₂
+  · obtain ⟨t₂, ht₂, hmx₂⟩ := List.mem_flatMap.mp hx₂_new
+    obtain ⟨r₂, hr₂, rfl⟩ := hinNew t₂ ht₂ x₂ hmx₂; exact hpair hr₁ (hsub r₂ hr₂)
 
 @[expose] def noMemoCollisionTableBool (ct : CertTable) (γ : DY.Bytes → HwBytes)
     (r : ProtocolSetup) (tr : ExecTrace) (vis : List VisEntry)
@@ -299,45 +238,35 @@ unseal DY.Bytes in
 theorem noMacForgeryBool_of_tableBool {interp : ExternInterpretation}
     {S : OpaqueSymbolSemantics} {g : Ghost} {γ : DY.Bytes → HwBytes}
     {honest : List DY.Bytes} {msg : TRSignalMsg} {ctxs : List TrialCtx}
-    (hγ : gamma interp S g = γ)
-    (hb : noMacForgeryTableBool γ honest msg ctxs = true) :
+    (hγ : gamma interp S g = γ) (hb : noMacForgeryTableBool γ honest msg ctxs = true) :
     noMacForgeryBool interp S g honest msg ctxs = true := by
+  subst hγ
   unfold noMacForgeryBool noUnknownSeedMacGuessBool noTruncatedMacSeedCollisionBool
     noMacForgeryTableBool at *
-  rw [hγ]
-  simp only [Bool.and_eq_true] at hb ⊢
-  refine ⟨hb.1, ?_⟩
-  have hb2 := hb.2
-  refine List.all_eq_true.mpr fun ctx hctx => ?_
-  have hc := List.all_eq_true.mp hb2 ctx hctx
+  rw [Bool.and_eq_true] at hb ⊢
+  refine ⟨hb.1, List.all_eq_true.mpr fun ctx hctx => ?_⟩
+  have hc := List.all_eq_true.mp hb.2 ctx hctx
   cases hcs : ctx.seed? with
   | none => rfl
   | some seed =>
-    rw [hcs] at hc
-    refine List.all_eq_true.mpr fun k hk => ?_
-    have hck := List.all_eq_true.mp hc k hk
-    simp only [Bool.or_eq_true] at hck ⊢
-    rcases hck with hneq | hall0
-    · exact Or.inl hneq
-    · refine Or.inr (List.all_eq_true.mpr fun ctx₀ hctx₀ => ?_)
-      have hc0 := List.all_eq_true.mp hall0 ctx₀ hctx₀
-      cases hc0s : ctx₀.seed? with
+    rw [hcs] at hc; refine List.all_eq_true.mpr fun k hk => ?_
+    have hck := List.all_eq_true.mp hc k hk; simp only [Bool.or_eq_true] at hck ⊢
+    refine hck.elim .inl fun hall0 => .inr (List.all_eq_true.mpr fun ctx₀ hctx₀ => ?_)
+    have hc0 := List.all_eq_true.mp hall0 ctx₀ hctx₀
+    cases hc0s : ctx₀.seed? with
+    | none => rfl
+    | some seed₀ =>
+      rw [hc0s] at hc0; simp only [Bool.or_eq_true] at hc0 ⊢
+      refine hc0.elim .inl fun hand => .inr ?_
+      simp only [Bool.and_eq_true] at hand ⊢
+      refine ⟨hand.1, ?_⟩; have hm := hand.2
+      cases hex : extractMacSeed? msg.mac with
       | none => rfl
-      | some seed₀ =>
-        rw [hc0s] at hc0
-        simp only [Bool.or_eq_true] at hc0 ⊢
-        rcases hc0 with hseq | hand
-        · exact Or.inl hseq
-        · simp only [Bool.and_eq_true] at hand ⊢
-          refine Or.inr ⟨hand.1, ?_⟩
-          have hm := hand.2
-          cases hex : extractMacSeed? msg.mac with
-          | none => rfl
-          | some sMac =>
-            rw [hex] at hm
-            have hne_val := beqBareOptFast_false 256 sMac.val seed₀.val (beq_iff_eq.mp hm)
-            have hne : sMac ≠ seed₀ := fun heq => hne_val (congrArg Subtype.val heq)
-            simp [hne]
+      | some sMac =>
+        rw [hex] at hm
+        have hne : sMac ≠ seed₀ := fun heq =>
+          beqBareOptFast_false 256 sMac.val seed₀.val (beq_iff_eq.mp hm) (congrArg Subtype.val heq)
+        simp [hne]
 
 theorem noBobStartCollisionBool_of_table {interp : ExternInterpretation} {r : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {g : Ghost} {ct : CertTable} {γ : DY.Bytes → HwBytes}
@@ -419,18 +348,13 @@ theorem recvRep_of_tableBool {interp : ExternInterpretation}
     (hp : parseTrSignalMsg t = some msg)
     (hb : recvRepTableBool γ b t msg = true) :
     t ∈ recvRepresentationsOn interp S g tr b := by
-  unfold recvRepTableBool at hb
-  rw [← hγ] at hb
+  unfold recvRepTableBool at hb; rw [← hγ] at hb
   simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at hb
   obtain ⟨⟨⟨⟨hγt, hw⟩, hmac⟩, hspqr⟩, hcodec⟩ := hb
-  refine ⟨hak, hγt, by simp [hp], ?_⟩
-  intro msg' hmsg'
-  rw [hp] at hmsg'
-  injection hmsg' with hmeq
-  subst hmeq
+  refine ⟨hak, hγt, by simp [hp], fun msg' hmsg' => ?_⟩
+  cases Option.some.inj (hp.symm.trans hmsg')
   refine ⟨hw, hmac, hspqr, fun m hm => ?_⟩
-  rw [hm] at hcodec
-  simp only [Bool.and_eq_true, beq_iff_eq] at hcodec
+  rw [hm] at hcodec; simp only [Bool.and_eq_true, beq_iff_eq] at hcodec
   exact ⟨hcodec.1.1.1.1, hcodec.1.1.1.2, hcodec.1.1.2, hcodec.1.2, hcodec.2⟩
 
 @[expose] def preKeyRepTableBool (γ : DY.Bytes → HwBytes)
@@ -473,23 +397,173 @@ theorem preKeyRep_of_tableBool {interp : ExternInterpretation} {r : ProtocolSetu
     (hhdr : preKeyHdrBool r ikAPub b = true)
     (hb : preKeyRepTableBool γ b x msg = true) :
     x ∈ preKeyRepresentationsOn interp r S g tr b := by
-  unfold preKeyRepTableBool at hb
-  unfold preKeyHdrBool at hhdr
-  rw [← hγ] at hb
-  rw [← hikA] at hhdr
+  unfold preKeyRepTableBool at hb; unfold preKeyHdrBool at hhdr
+  rw [← hγ] at hb; rw [← hikA] at hhdr
   cases hpw : parsePreKeyWire b with
   | none => rw [hpw] at hb; cases hb
   | some p =>
     rw [hpw] at hb hhdr
-    simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true', beq_iff_eq,
-      Option.isNone_iff_eq_none] at hb hhdr
+    simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true', beq_iff_eq, Option.isNone_iff_eq_none] at hb hhdr
     obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩ := hb
     obtain ⟨⟨⟨⟨hv, hspk⟩, hkpk⟩, hidA⟩, hopk⟩ := hhdr
-    have hopkNamed : ∃ used, OpkNamed r b used := by
-      rcases hopk with hopkT | hopkF
-      · exact ⟨true, p, hpw, hopkT⟩
-      · exact ⟨false, p, hpw, hopkF⟩
-    exact ⟨hek, hct, hmsg, ⟨p, hpw, h1, h2, h3, hv, hspk, hkpk, hidA, hopkNamed⟩,
+    exact ⟨hek, hct, hmsg, ⟨p, hpw, h1, h2, h3, hv, hspk, hkpk, hidA,
+        hopk.elim (fun h => ⟨true, p, hpw, h⟩) (fun h => ⟨false, p, hpw, h⟩)⟩,
       ⟨p, hpw, ⟨msg, hp, h4, h5, h11, h6, h7, h10, h8, h9⟩⟩⟩
+
+/-! ## Shared Table-Backed `BytesMatchEntry` Checker -/
+
+@[expose] def initIdsOf (r : ProtocolSetup) : BundlePreKeyIds :=
+  (if r.withOpk then some r.opkId else none, r.spkId, r.kpkId)
+
+@[expose] def bundleSignedKeysMatchGamma (γ : DY.Bytes → HwBytes) (b : HwBytes)
+    (spk spkSig pqpk pqpkSig : DY.Bytes) : Bool :=
+  (b.length == preKeyBundleByteLength) &&
+  (slice b 46 33 == ecKey (γ spk)) &&
+  (slice b 79 64 == γ spkSig) &&
+  (slice b 147 1569 == kyberKey (γ pqpk)) &&
+  (slice b 1716 64 == γ pqpkSig)
+
+@[expose] def bytesMatchEntryGamma (interp : ExternInterpretation) (r : ProtocolSetup)
+    (γ : DY.Bytes → HwBytes) (k : VisEventKind) (b : HwBytes) (v : VisEntry) : Bool :=
+  (k == v.kind) &&
+  match v.layout with
+  | .single => v.terms.map γ == [b]
+  | .whisper =>
+    match v.terms with
+    | [t] => b == wireWhisperTag :: γ t
+    | _ => false
+  | .bundle =>
+    match v.terms with
+    | [spk, spkSig, pqpk, pqpkSig] =>
+      bundleSignedKeysMatchGamma γ b spk spkSig pqpk pqpkSig && (b[4]? == some 0#8)
+    | [spk, spkSig, pqpk, pqpkSig, opk] =>
+      bundleSignedKeysMatchGamma γ b spk spkSig pqpk pqpkSig && (b[4]? == some 1#8) &&
+        (slice b 9 33 == ecKey (γ opk))
+    | _ => false
+  | .preKeySend =>
+    (k == .send) &&
+    match v.terms with
+    | [ek, ct, msg] =>
+      b == preKeyWire (if r.withOpk then some r.opkId else none) r.spkId r.kpkId r.regIdA
+        (ecKey (pubBytes interp (secretBytes r 0))) (γ ek) (γ ct) (γ msg)
+    | _ => false
+  | .preKeyRecv =>
+    let core := fun (ek ct msg : DY.Bytes) (p : PreKeyFields) =>
+      (p.baseKey.take 33 == ecKey (γ ek)) && (p.kyberCiphertext == some (kyberKey (γ ct))) &&
+        (p.message == γ msg) && (p.version == 4) && (p.signedPreKeyId == r.spkId) &&
+        (p.kyberPreKeyId == some r.kpkId) && (p.identityKey.take 33 == ecKey (pubBytes interp (secretBytes r 0)))
+    match v.terms, parsePreKeyWire b with
+    | [ek, ct, msg], some p => core ek ct msg p && p.preKeyId.isNone
+    | [ek, ct, msg, _], some p => core ek ct msg p && (p.preKeyId == some r.opkId) && r.withOpk
+    | _, _ => false
+  | .preKeyInner eks =>
+    let ikAPub := ecKey (pubBytes interp (secretBytes r 0))
+    match v.terms, parsePreKeyWire b with
+    | [t], some p =>
+      (p.version == 4) && (p.identityKey.take 33 == ikAPub) &&
+        (eks.any fun ek => p.baseKey.take 33 == ecKey (γ ek)) && (p.message == γ t)
+    | _, _ => false
+  | .fresh n => b.length == n
+  | .kyberCoin j =>
+    match v.terms with
+    | [t] => (b.length == 4) && ((γ t).length == 32) && (b.head? == (γ t)[j]?)
+    | _ => false
+  | .unconstrained => true
+  | .leakPq pq => if pq then b == r.kyberSecB else v.terms.map γ == [b]
+  | .leakRecord =>
+    match v.terms with
+    | [t] => (b == γ t) || (b == clamp (γ t))
+    | _ => false
+
+theorem bytesMatchEntry_of_bool {interp : ExternInterpretation} {r : ProtocolSetup}
+    {S : OpaqueSymbolSemantics} {g : Ghost} {γ : DY.Bytes → HwBytes}
+    {k : VisEventKind} {b : HwBytes} {v : VisEntry} (hγ : gamma interp S g = γ)
+    (h : bytesMatchEntryGamma interp r γ k b v = true) :
+    BytesMatchEntry interp r S g k b v (if k == .send then some (initIdsOf r) else none) := by
+  rcases v with ⟨vk, vts, vlay, vanc⟩
+  rw [← hγ] at h; unfold bytesMatchEntryGamma at h
+  simp only [Bool.and_eq_true] at h; obtain ⟨hk, hl⟩ := h
+  refine ⟨beq_iff_eq.mp hk, ?_⟩
+  cases vlay with
+  | single => exact beq_iff_eq.mp hl
+  | whisper =>
+    dsimp only at hl
+    rcases vts with _ | ⟨t, _ | _⟩ <;> try cases hl
+    exact ⟨t, rfl, beq_iff_eq.mp hl⟩
+  | bundle =>
+    dsimp only at hl
+    rcases vts with _ | ⟨spk, _ | ⟨spkSig, _ | ⟨pqpk, _ | ⟨pqpkSig, _ | ⟨opk, _ | _⟩⟩⟩⟩⟩ <;> try cases hl
+    · unfold bundleSignedKeysMatchGamma at hl; simp only [Bool.and_eq_true, beq_iff_eq] at hl
+      exact ⟨⟨hl.1.1.1.1.1, hl.1.1.1.1.2, hl.1.1.1.2, hl.1.1.2, hl.1.2⟩, hl.2⟩
+    · unfold bundleSignedKeysMatchGamma at hl; simp only [Bool.and_eq_true, beq_iff_eq] at hl
+      exact ⟨⟨hl.1.1.1.1.1.1, hl.1.1.1.1.1.2, hl.1.1.1.1.2, hl.1.1.1.2, hl.1.1.2⟩, hl.1.2, hl.2⟩
+  | preKeySend =>
+    dsimp only at hl; simp only [Bool.and_eq_true] at hl; obtain ⟨hks, hl⟩ := hl
+    rw [hks]; dsimp only [↓reduceIte, initIdsOf]
+    rcases vts with _ | ⟨ek, _ | ⟨ct, _ | ⟨msg, _ | _⟩⟩⟩ <;> try cases hl
+    exact ⟨if r.withOpk then some r.opkId else none, r.spkId, r.kpkId, rfl, beq_iff_eq.mp hl⟩
+  | preKeyRecv =>
+    dsimp only at hl
+    rcases vts with _ | ⟨ek, _ | ⟨ct, _ | ⟨msg, _ | ⟨opk, _ | _⟩⟩⟩⟩ <;> try cases hl
+    · cases hp : parsePreKeyWire b with
+      | none => rw [hp] at hl; cases hl
+      | some p =>
+        rw [hp] at hl; simp only [Bool.and_eq_true, beq_iff_eq, Option.isNone_iff_eq_none] at hl
+        obtain ⟨⟨⟨⟨⟨⟨⟨hbk, hct⟩, hmsg⟩, hv⟩, hspk⟩, hkpk⟩, hidA⟩, hopk⟩ := hl
+        exact ⟨⟨p, hp, hbk, hct, hmsg, hv, hspk, hkpk, hidA, false, ⟨p, hp, hopk⟩⟩, ⟨p, hp, hopk⟩⟩
+    · cases hp : parsePreKeyWire b with
+      | none => rw [hp] at hl; cases hl
+      | some p =>
+        rw [hp] at hl; simp only [Bool.and_eq_true, beq_iff_eq] at hl
+        obtain ⟨⟨⟨⟨⟨⟨⟨⟨hbk, hct⟩, hmsg⟩, hv⟩, hspk⟩, hkpk⟩, hidA⟩, hopk⟩, hwopk⟩ := hl
+        exact ⟨⟨p, hp, hbk, hct, hmsg, hv, hspk, hkpk, hidA, true, ⟨p, hp, hopk, hwopk⟩⟩, ⟨p, hp, hopk, hwopk⟩⟩
+  | preKeyInner eks =>
+    dsimp only at hl
+    rcases vts with _ | ⟨t, _ | _⟩ <;> try cases hl
+    cases hp : parsePreKeyWire b with
+    | none => rw [hp] at hl; cases hl
+    | some p =>
+      rw [hp] at hl; simp only [Bool.and_eq_true, List.any_eq_true, beq_iff_eq] at hl
+      obtain ⟨⟨⟨hv, hidA⟩, hex⟩, hmsg⟩ := hl; exact ⟨t, p, rfl, rfl, hv, hidA, hex, hmsg⟩
+  | fresh n => exact beq_iff_eq.mp hl
+  | kyberCoin j =>
+    rcases vts with _ | ⟨t, _ | _⟩ <;> try cases hl
+    simp only [Bool.and_eq_true, beq_iff_eq] at hl; exact ⟨hl.1.1, t, rfl, hl.1.2, hl.2⟩
+  | unconstrained => trivial
+  | leakPq pq => cases pq <;> exact beq_iff_eq.mp hl
+  | leakRecord =>
+    rcases vts with _ | ⟨t, _ | _⟩ <;> try cases hl
+    simp only [Bool.or_eq_true, beq_iff_eq] at hl; exact ⟨t, rfl, hl⟩
+
+@[expose] def forall₂BytesMatchAtBool (interp : ExternInterpretation) (r : ProtocolSetup)
+    (γ : DY.Bytes → HwBytes) (kbs : List (VisEventKind × HwBytes)) (vs : List VisEntry) : Bool :=
+  (kbs.length == vs.length) && (kbs.zip vs).all fun p => bytesMatchEntryGamma interp r γ p.1.1 p.1.2 p.2
+
+theorem forall₂_bytesMatchEntry_of_bool {interp : ExternInterpretation}
+    {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost} {γ : DY.Bytes → HwBytes}
+    (hγ : gamma interp S g = γ) :
+    ∀ {kbs : List (VisEventKind × HwBytes)} {vs : List VisEntry},
+      forall₂BytesMatchAtBool interp r γ kbs vs = true →
+      List.Forall₂ (fun kb v =>
+        BytesMatchEntry interp r S g kb.1 kb.2 v (if kb.1 == .send then some (initIdsOf r) else none)) kbs vs
+  | [], [], _ => .nil
+  | [], _ :: _, h => by simp [forall₂BytesMatchAtBool] at h
+  | _ :: _, [], h => by simp [forall₂BytesMatchAtBool] at h
+  | _ :: _, _ :: _, h => by
+    simp only [forall₂BytesMatchAtBool, List.length_cons, List.zip_cons_cons, List.all_cons,
+      Bool.and_eq_true, beq_iff_eq] at h
+    exact .cons (bytesMatchEntry_of_bool hγ h.2.1) (forall₂_bytesMatchEntry_of_bool hγ (by
+      simp [forall₂BytesMatchAtBool, Nat.succ.inj h.1, h.2.2]))
+
+theorem forall₂_split_append {α β : Type} {R : α → β → Prop} : ∀ {xs₁ xs₂ : List α} {ys₁ ys₂ : List β},
+      xs₁.length = ys₁.length →
+      List.Forall₂ R (xs₁ ++ xs₂) (ys₁ ++ ys₂) →
+      List.Forall₂ R xs₁ ys₁ ∧ List.Forall₂ R xs₂ ys₂
+  | [], _, [], _, _, h => ⟨.nil, h⟩
+  | [], _, _ :: _, _, hlen, _ => by cases hlen
+  | _ :: _, _, [], _, hlen, _ => by cases hlen
+  | _ :: _, _, _ :: _, _, hlen, .cons hr hrest =>
+    let ⟨h1, h2⟩ := forall₂_split_append (Nat.succ.inj hlen) hrest
+    ⟨.cons hr h1, h2⟩
 
 end Symbolic.Proofs.Tests.CliNonvacuity.Table.Checkers

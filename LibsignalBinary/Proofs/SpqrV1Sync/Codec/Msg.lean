@@ -9,6 +9,7 @@ limitations under the License.
 
 module
 
+public import LibsignalBinary.UntrustedSpecs.SpqrV1.SyncCalibDefs
 public import LibsignalBinary.Proofs.SpqrV1Sync.Codec.VarintPure -- proof-setup: allow-public-import
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.Assemble
 public import Batteries.Tactic.OpenPrivate
@@ -37,10 +38,6 @@ namespace CryptoVerification.SpqrV1Sync.Codec
 
 open CryptoVerification.LibsignalSpqrV1 hiding WireType DecodeErr decodeVarint encodeVarint
 open CryptoGames.LibsignalSession (ShaCompress)
-/-- Trailing chunk bytes written after the message-type tag by `Message.serialize`. -/
-@[expose] def payloadBytes {P : PolyApi} : MessagePayload P → Bytes
-  | .hdr c | .ek c | .ekCt1Ack c | .ct1 c | .ct2 c => encode_chunk c
-  | .none | .ct1Ack _ => []
 
 /-! ## Chunks -/
 

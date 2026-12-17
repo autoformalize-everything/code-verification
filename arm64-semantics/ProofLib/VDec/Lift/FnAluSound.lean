@@ -11,7 +11,7 @@ module
 
 public import ProofLib.VDec.Lift.FnAluArithSound
 public import ProofLib.VDec.Lift.FnAluBitSound
-import ProofLib.VDec.Lift.LeafAluSound
+import ProofLib.Sep.Tactics
 
 /-!
 # Function-Level Logical, CondSelect, & Atom Memory Steppers (`VDec.Lift.FnAluSound`)

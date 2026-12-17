@@ -9,7 +9,6 @@ limitations under the License.
 
 module
 
-import Symbolic.Proofs.Tests.Shared.ExplanationTightness.TRCommon
 public import Symbolic.Proofs.Tests.Model.ExplanationTightness.Scope -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Tests.Model.ExplanationTightness.Compromised -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Tests.Model.ExplanationTightness.Handshake -- proof-setup: allow-public-import
@@ -27,7 +26,6 @@ public section
 
 set_option autoImplicit false
 
-open Symbolic.Proofs.Tests.Shared.ExplanationTightness.TRCommon (TestTracePredicates mkTestTracePredicates FSQueryP PCSQueryP fsQuery_iff_test pcsQuery_iff_test)
 
 namespace Symbolic.Proofs.Tests.Model.ExplanationTightness.Unconditional
 

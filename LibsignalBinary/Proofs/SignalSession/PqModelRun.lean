@@ -10,6 +10,7 @@ limitations under the License.
 module
 
 public import LibsignalBinary.Specifications.SignalSession.PqDir
+public import LibsignalBinary.UntrustedSpecs.SignalSession.PqSessionDefs
 import all Init.Data.Repr
 import LibsignalBinary.Proofs.ProtoCodecRoundTrip
 import LibsignalBinary.Proofs.RecordCodecs.RoundTrip
@@ -1373,85 +1374,6 @@ private theorem pqRecvPrekey_observe_congr {X : UnreachedPqxdhPrimitives} {W : P
             simp [hm, hm₂]
 
 /-! ## 7. Witness predicates, `pqModelRun`, and `cliSpecPq_pqModelRun` -/
-
-/-- `(st, b, t)` witnesses an `init` input `i` in `CliSpecPqxdh`'s domain. -/
-@[expose] def InitWitness (W : PEParams) (i : Inputs)
-    (p : PqParty × PreKeyBundleFields × List.Vector (BitVec 8) initiateTapeLen) : Prop :=
-  PqxdhPartyInSpecDomain W p.1 ∧ p.1.session = none ∧ pqInitInputs W p.1 p.2.1 p.2.2 = i
-
-/-- `(st, m, r)` witnesses a `send` input `i` in `CliSpecPqxdh`'s domain. -/
-@[expose] def SendWitness (W : PEParams) (i : Inputs)
-    (p : PqParty × List (BitVec 8) × List.Vector (BitVec 8) 64) : Prop :=
-  PqxdhPartyInSpecDomain W p.1 ∧ p.2.1.length < 2 ^ 32 ∧ pqSendInputs W p.1 p.2.1 p.2.2 = i
-
-/-- `(st, c, rc)` witnesses a `recv` whisper (`2 ‖ c`) input `i` in `CliSpecPqxdh`'s domain. -/
-@[expose] def RecvWhisperWitness (W : PEParams) (i : Inputs)
-    (p : PqParty × List (BitVec 8) × BitVec 256) : Prop :=
-  PqxdhPartyInSpecDomain W p.1 ∧ p.2.1.length < 2 ^ 32 ∧ pqRecvInputs W p.1 (wireWhisper :: p.2.1) p.2.2 = i
-
-/-- `(st, m, rc)` witnesses a `recv` pre-key (`3 ‖ m.bytes`) input `i` in `CliSpecPqxdh`'s domain. -/
-@[expose] def RecvPrekeyWitness (W : PEParams) (i : Inputs)
-    (p : PqParty × PreKeyMessageFields × BitVec 256) : Prop :=
-  PqxdhPartyInSpecDomain W p.1 ∧ p.2.1.inner.length + 2048 < 2 ^ 32 ∧
-    (∀ x g, p.1.session = some (x, g) → PqSessionMatches x g p.2.1) ∧
-    pqRecvInputs W p.1 (wirePrekey :: p.2.1.bytes) p.2.2 = i
-
-/-- `(st, c, rc)` witnesses a `recv` non-whisper / non-prekey input `i` in `CliSpecPqxdh`'s domain. -/
-@[expose] def RecvOtherWitness (W : PEParams) (i : Inputs)
-    (p : PqParty × List (BitVec 8) × BitVec 256) : Prop :=
-  PqxdhPartyInSpecDomain W p.1 ∧ p.2.1.length < 2 ^ 32 ∧
-    p.2.1.head? ≠ some wireWhisper ∧ p.2.1.head? ≠ some wirePrekey ∧
-    pqRecvInputs W p.1 p.2.1 p.2.2 = i
-
-/-- `(st, body, rc)` witnesses a rejected tag-3 pre-key (`3 ‖ body`, `PksmRejectedAt st body`)
-input `i` in `CliSpecPqxdh`'s domain. -/
-@[expose] def RecvPrekeyRejectWitness (W : PEParams) (i : Inputs)
-    (p : PqParty × List (BitVec 8) × BitVec 256) : Prop :=
-  PqxdhPartyInSpecDomain W p.1 ∧ p.2.1.length < 2 ^ 32 ∧
-    PksmRejectedAt p.1 p.2.1 ∧
-    pqRecvInputs W p.1 (wirePrekey :: p.2.1) p.2.2 = i
-
-open Classical in
-/-- Pure PQXDH directory model run: answers every input in `CliSpecPqxdh`'s domain with the
-model's outcome, and `none` elsewhere. -/
-@[expose] noncomputable def pqModelRun (X : UnreachedPqxdhPrimitives) (W : PEParams) : CliRun := fun i =>
-  if h1 : ∃ p, InitWitness W i p then
-    some (pqxdhExpectedOutcome W i
-      (pqInitModel X W (Classical.choose h1).1 (Classical.choose h1).2.1 (Classical.choose h1).2.2))
-  else if h2 : ∃ p, SendWitness W i p then
-    if i.stdin.length > stdinCapBytes then
-      some (.exited 2 [] (filesOf i.files))
-    else if i.stdin.length > maxPlaintextBytes then
-      some (.exited 1 [] (filesOf i.files))
-    else
-      some (pqxdhExpectedOutcome W i
-        (pqSendModel W (Classical.choose h2).1 (Classical.choose h2).2.1
-          (Classical.choose h2).2.2.toList))
-  else if h3 : ∃ p, RecvWhisperWitness W i p then
-    if i.stdin.length > stdinCapBytes then
-      some (.exited 2 [] (filesOf i.files))
-    else
-      some (pqxdhExpectedOutcome W i
-        (pqRecvWhisperModel W (Classical.choose h3).1 (Classical.choose h3).2.1
-          (Classical.choose h3).2.2))
-  else if h4 : ∃ p, RecvPrekeyWitness W i p then
-    if i.stdin.length > stdinCapBytes then
-      some (.exited 2 [] (filesOf i.files))
-    else
-      some (pqxdhExpectedOutcome W i
-        (pqRecvPrekeyModel X W (Classical.choose h4).1 (Classical.choose h4).2.1
-          (Classical.choose h4).2.2))
-  else if _h5 : ∃ p, RecvOtherWitness W i p then
-    if i.stdin.length > stdinCapBytes then
-      some (.exited 2 [] (filesOf i.files))
-    else
-      some (.exited 1 [] (filesOf i.files))
-  else if _h6 : ∃ p, RecvPrekeyRejectWitness W i p then
-    if i.stdin.length > stdinCapBytes then
-      some (.exited 2 [] (filesOf i.files))
-    else
-      some (.exited 1 [] (filesOf i.files))
-  else none
 
 private theorem initWitness_argv {W : PEParams} {i : Inputs} {p} (h : InitWitness W i p) :
     i.argv.head? = some "init" := by

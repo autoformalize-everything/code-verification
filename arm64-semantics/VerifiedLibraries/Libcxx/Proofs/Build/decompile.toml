@@ -1,0 +1,596 @@
+# Copyright 2026 Google LLC
+#
+# All code is licensed under the Apache License, Version 2.0 (the "Apache 2.0"); you may not use this file except in compliance with the Apache 2.0 license. You may obtain a copy of the License at https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Declarative ProofLib V4 (`Arm64AtomBridge`) decompilation configuration for `VerifiedLibraries/Libcxx`.
+
+base_dir = "../.."
+atoms = "Generated/LibcxxAtoms.lean"
+out_dir = "Generated"
+v4 = true
+v4_atom_bridge = true
+v4_l2 = true
+v4_no_tpidr = true
+v4_emit_with = true
+noreturn_syms = [
+  "_ZNSt3__122__libcpp_verbose_abortEPKcz",
+  "_ZNSt3__120__throw_length_errorB9nqn220108EPKc",
+  "_ZNSt3__120__throw_out_of_rangeB9nqn220108EPKc",
+]
+
+# ---- RbTree (2 canonical atoms from Proofs/V4/RbTreeAtoms.lean) ----
+
+[[fn]]
+atoms = "Proofs/V4/RbTreeAtoms.lean"
+atom = "treeBalanceAfterInsertCanonAtom"
+fn_name = "treeBalanceAfterInsert"
+out = "TreeBalanceAfterInsertDecomp.lean"
+args = ["x0", "x1"]
+ret = []
+
+[[fn]]
+atoms = "Proofs/V4/RbTreeAtoms.lean"
+atom = "treeRemoveCanonAtom"
+fn_name = "treeRemove"
+out = "TreeRemoveDecomp.lean"
+args = ["x0", "x1"]
+ret = []
+
+# ---- Sort / Find<uint16_t*> (6 canonical atoms from Proofs/Runtime/Sort/Atoms.lean) ----
+
+[[fn]]
+atoms = "Proofs/Runtime/Sort/Atoms.lean"
+atom = "stdFindVecU16CanonAtom"
+fn_name = "stdFindVecU16"
+out = "StdFindVecU16Decomp.lean"
+args = ["x0", "x1", "x2"]
+ret = ["x0"]
+
+[[fn]]
+atoms = "Proofs/Runtime/Sort/Atoms.lean"
+atom = "stdSortU16CanonAtom"
+fn_name = "stdSortU16"
+out = "StdSortU16Decomp.lean"
+args = ["x0", "x1"]
+ret = []
+call_sigs = { _ZNSt3__111__introsortINS_17_ClassicAlgPolicyENS_6ranges4lessEPtLb1EEEvT1_S5_T0_NS_15iterator_traitsIS5_E15difference_typeEb = [5, 0] }
+
+[[fn]]
+atoms = "Proofs/Runtime/Sort/Atoms.lean"
+atom = "stdInsertionSortU16CanonAtom"
+fn_name = "stdInsertionSortU16"
+out = "StdInsertionSortU16Decomp.lean"
+args = ["x0", "x1"]
+ret = ["x0"]
+
+[[fn]]
+atoms = "Proofs/Runtime/Sort/Atoms.lean"
+atom = "stdBitsetPartitionU16CanonAtom"
+fn_name = "stdBitsetPartitionU16"
+out = "StdBitsetPartitionU16Decomp.lean"
+args = ["x0", "x1"]
+ret = ["x0", "x1"]
+shards = 2
+
+[[fn]]
+atoms = "Proofs/Runtime/Sort/Atoms.lean"
+atom = "stdPartialSortU16CanonAtom"
+fn_name = "stdPartialSortU16"
+out = "StdPartialSortU16Decomp.lean"
+args = ["x0", "x1", "x2"]
+ret = ["x0"]
+shards = 2
+
+[[fn]]
+atoms = "Proofs/Runtime/Sort/Atoms.lean"
+atom = "stdIntrosortU16CanonAtom"
+fn_name = "stdIntrosortU16"
+out = "StdIntrosortU16Decomp.lean"
+args = ["x0", "x1", "x2", "x3", "x4"]
+ret = []
+shards = 4
+call_sigs = { _ZNSt3__118__bitset_partitionB9nqn220108INS_17_ClassicAlgPolicyEPtNS_6ranges4lessEEENS_4pairIT0_bEES6_S6_T1_ = [2, 2], _ZNSt3__127__insertion_sort_incompleteB9nqn220108INS_17_ClassicAlgPolicyENS_6ranges4lessEPtEEbT1_S5_T0_ = [2, 1], _ZNSt3__111__introsortINS_17_ClassicAlgPolicyENS_6ranges4lessEPtLb1EEEvT1_S5_T0_NS_15iterator_traitsIS5_E15difference_typeEb = [5, 0], _ZNSt3__119__partial_sort_implB9nqn220108INS_17_ClassicAlgPolicyERNS_6ranges4lessEPtS5_EET1_S6_S6_T2_OT0_ = [3, 1] }
+
+# ---- SharedCount / Align (12 atoms) ----
+
+[[fn]]
+atom = "std_1_shared_count_shared_countAtom"
+fn_name = "sharedCountDtorD2"
+out = "SharedCountDtorD2Decomp.lean"
+args = []
+ret = []
+
+[[fn]]
+atom = "memory_std_1_shared_count_shared_countAtom"
+fn_name = "sharedCountDtorD0"
+out = "SharedCountDtorD0Decomp.lean"
+args = []
+ret = []
+
+[[fn]]
+atom = "std_1_shared_weak_count_shared_weak_countAtom"
+fn_name = "sharedWeakCountDtorD0"
+out = "SharedWeakCountDtorD0Decomp.lean"
+args = []
+ret = []
+
+[[fn]]
+atom = "std_1_shared_count_add_sharedAtom"
+fn_name = "sharedCountAddShared"
+out = "SharedCountAddSharedDecomp.lean"
+args = ["x0"]
+ret = []
+
+[[fn]]
+atom = "std_1_shared_weak_count_add_sharedAtom"
+fn_name = "sharedWeakCountAddShared"
+out = "SharedWeakCountAddSharedDecomp.lean"
+args = ["x0"]
+ret = []
+
+[[fn]]
+atom = "std_1_shared_weak_count_add_weakAtom"
+fn_name = "sharedWeakCountAddWeak"
+out = "SharedWeakCountAddWeakDecomp.lean"
+args = ["x0"]
+ret = []
+
+[[fn]]
+atom = "std_1_shared_weak_count_get_deleterAtom"
+fn_name = "sharedWeakCountGetDeleter"
+out = "SharedWeakCountGetDeleterDecomp.lean"
+args = ["x0"]
+ret = ["x0"]
+
+[[fn]]
+atom = "std_1_shared_weak_count_lockAtom"
+fn_name = "sharedWeakCountLock"
+out = "SharedWeakCountLockDecomp.lean"
+args = ["x0"]
+ret = ["x0"]
+
+[[fn]]
+atom = "std_1_alignAtom"
+fn_name = "stdAlign"
+out = "StdAlignDecomp.lean"
+args = ["x0", "x1", "x2", "x3"]
+ret = ["x0"]
+
+[[fn]]
+atom = "std_1_shared_weak_count_release_weakAtom"
+fn_name = "sharedWeakCountReleaseWeak"
+out = "SharedWeakCountReleaseWeakDecomp.lean"
+args = ["x0"]
+ret = []
+indirect_sigs = ["tail:28:1"]
+
+[[fn]]
+atom = "std_1_shared_count_release_sharedAtom"
+fn_name = "sharedCountReleaseShared"
+out = "SharedCountReleaseSharedDecomp.lean"
+args = ["x0"]
+ret = ["x0"]
+indirect_sigs = ["36:1:0"]
+
+[[fn]]
+atom = "std_1_shared_weak_count_release_sharedAtom"
+fn_name = "sharedWeakCountReleaseShared"
+out = "SharedWeakCountReleaseSharedDecomp.lean"
+args = ["x0"]
+ret = []
+indirect_sigs = ["40:1:0", "tail:92:1"]
+
+# ---- StringCore (6 non-throw atoms via vdec; 7 noreturn-bl throw helpers via synth below) ----
+
+[[fn]]
+atom = "string_std_1_basic_string_basic_stringAtom"
+fn_name = "stringDtor"
+out = "StringDtorDecomp.lean"
+args = ["x0"]
+ret = []
+call_sigs = { _ZdlPvm = [2, 0] }
+
+[[fn]]
+atom = "std_1_basic_string_operatorAtom"
+fn_name = "stringAssignChar"
+out = "StringAssignCharDecomp.lean"
+args = ["x0", "x1"]
+ret = ["x0"]
+
+[[fn]]
+atom = "std_1_basic_string_atAtom"
+fn_name = "stringAt"
+out = "StringAtDecomp.lean"
+args = ["x0", "x1"]
+ret = ["x0"]
+v4_dead_offsets = [48]
+
+[[fn]]
+atom = "string_std_1_basic_string_atAtom"
+fn_name = "stringAtConst"
+out = "StringAtConstDecomp.lean"
+args = ["x0", "x1"]
+ret = ["x0"]
+v4_dead_offsets = [48]
+
+[[fn]]
+atom = "string_std_1_basic_string_assign_s12Atom"
+fn_name = "stringAssignPtrLen"
+out = "StringAssignPtrLenDecomp.lean"
+args = ["x0", "x1", "x2"]
+ret = ["x0"]
+call_sigs = { _ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE17__assign_externalEPKcm = [3, 1] }
+
+[[fn]]
+atom = "std_1_basic_string_resizeAtom"
+fn_name = "stringResize"
+out = "StringResizeDecomp.lean"
+args = ["x0", "x1", "x2"]
+ret = []
+call_sigs = { _ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE6appendEmc = [3, 0] }
+
+# ---- StringCtor (6 atoms) ----
+
+[[fn]]
+atom = "std_1_basic_string_init_copy_ctor_externalAtom"
+fn_name = "initCopyCtorExt"
+out = "InitCopyCtorExtDecomp.lean"
+args = ["x0", "x1", "x2"]
+ret = []
+call_sigs = { _Znwm = [1, 1], memmove = [3, 0] }
+v4_dead_offsets = [120]
+
+[[fn]]
+atom = "string_std_1_basic_string_basic_string_s46Atom"
+fn_name = "copyCtor"
+out = "CopyCtorDecomp.lean"
+args = ["x0", "x1"]
+ret = []
+call_sigs = { _ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE25__init_copy_ctor_externalEPKcm = [3, 0] }
+
+[[fn]]
+atom = "string_std_1_basic_string_basic_string_s48Atom"
+fn_name = "copyCtorAlt"
+out = "CopyCtorAltDecomp.lean"
+args = ["x0", "x1"]
+ret = []
+call_sigs = { _ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE25__init_copy_ctor_externalEPKcm = [3, 0] }
+
+[[fn]]
+atom = "string_std_1_basic_string_init_s3Atom"
+fn_name = "initPtrLen"
+out = "InitPtrLenDecomp.lean"
+args = ["x0", "x1", "x2"]
+ret = []
+call_sigs = { _Znwm = [1, 1], memmove = [3, 0] }
+v4_dead_offsets = [136]
+
+[[fn]]
+atom = "string_std_1_basic_string_assign_s49Atom"
+fn_name = "assignCstr"
+out = "AssignCstrDecomp.lean"
+args = ["x0", "x1"]
+ret = ["x0"]
+call_sigs = { _ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE17__assign_externalEPKc = [2, 1] }
+
+[[fn]]
+atom = "std_1_basic_string_assign_externalAtom"
+fn_name = "assignExternal"
+out = "AssignExternalDecomp.lean"
+args = ["x0", "x1"]
+ret = ["x0"]
+call_sigs = { strlen = [1, 1], _ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE17__assign_externalEPKcm = [3, 1] }
+v4_callee_stacks = ["_ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE17__assign_externalEPKcm:32"]
+
+# ---- StringAppendFill / AssignExt / Grow / PushBack / ReserveAppend (6 atoms) ----
+
+[[fn]]
+atom = "std_1_basic_string_appendAtom"
+fn_name = "stringAppendFill"
+out = "StringAppendFillDecomp.lean"
+args = ["x0", "x1", "x2"]
+ret = ["x0"]
+call_sigs = { _Znwm = [1, 1], memmove = [3, 1], _ZdlPvm = [2, 0], memset = [3, 1] }
+v4_dead_offsets = [344]
+
+[[fn]]
+atom = "string_std_1_basic_string_assign_externalAtom"
+fn_name = "stringAssignExt"
+out = "StringAssignExtDecomp.lean"
+args = ["x0", "x1", "x2"]
+ret = ["x0"]
+call_sigs = { _Znwm = [1, 1], memcpy = [3, 1], _ZdlPvm = [2, 0], memmove = [3, 1] }
+v4_dead_offsets = [288]
+
+[[fn]]
+atom = "std_1_basic_string_grow_by_and_replaceAtom"
+fn_name = "stringGrow"
+out = "StringGrowDecomp.lean"
+args = ["x0", "x1", "x2", "x3", "x4", "x5", "x6", "x7"]
+ret = []
+call_sigs = { _Znwm = [1, 1], memmove = [3, 1], memcpy = [3, 1], _ZdlPvm = [2, 0] }
+v4_dead_offsets = [328]
+
+[[fn]]
+atom = "std_1_basic_string_push_backAtom"
+fn_name = "pushBack"
+out = "PushBackDecomp.lean"
+args = ["x0", "x1"]
+ret = []
+call_sigs = { _Znwm = [1, 1], memmove = [3, 1], _ZdlPvm = [2, 0] }
+v4_dead_offsets = [300]
+
+[[fn]]
+atom = "std_1_basic_string_reserveAtom"
+fn_name = "reserve"
+out = "ReserveDecomp.lean"
+args = ["x0", "x1"]
+ret = []
+call_sigs = { _Znwm = [1, 1], memmove = [3, 1], _ZdlPvm = [2, 0] }
+v4_dead_offsets = [184]
+
+[[fn]]
+atom = "string_std_1_basic_string_append_s15Atom"
+fn_name = "append"
+out = "AppendDecomp.lean"
+args = ["x0", "x1", "x2"]
+ret = ["x0"]
+call_sigs = { _ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE21__grow_by_and_replaceEmmmmmmPKc = [8, 0], memmove = [3, 1] }
+
+# ---- StdExcept (4 atoms: what, logic_error::what, ~exception, runtime_error copy ctor) ----
+
+[[fn]]
+atom = "std_runtime_error_whatAtom"
+fn_name = "runtimeErrorWhat"
+out = "RuntimeErrorWhatDecomp.lean"
+args = ["x0"]
+ret = ["x0"]
+
+[[fn]]
+atom = "std_logic_error_whatAtom"
+fn_name = "logicErrorWhat"
+out = "LogicErrorWhatDecomp.lean"
+args = ["x0"]
+ret = ["x0"]
+
+[[fn]]
+atom = "std_bad_typeid_bad_typeidAtom"
+fn_name = "exceptionDtor"
+out = "ExceptionDtorDecomp.lean"
+args = ["x0"]
+ret = []
+
+[[fn]]
+atom = "stdexcept_std_runtime_error_runtime_error_s7Atom"
+fn_name = "runtimeErrorCopyCtor"
+out = "RuntimeErrorCopyCtorDecomp.lean"
+args = ["x0", "x1"]
+ret = []
+
+# ---- ToString (3 atoms: __base_10_u32, to_string(int), to_string(unsigned long)) ----
+
+[[fn]]
+atom = "std_1_itoa_base_10_u32Atom"
+fn_name = "base10U32"
+out = "Base10U32Decomp.lean"
+args = ["x0", "x1"]
+ret = ["x0"]
+
+[[fn]]
+atom = "std_1_to_stringAtom"
+fn_name = "toStringInt"
+out = "ToStringIntDecomp.lean"
+args = ["x0", "x8"]
+ret = []
+call_sigs = { _ZNSt3__16__itoa13__base_10_u32B9nqn220108EPcj = [2, 1], memcpy = [3, 1] }
+v4_dead_offsets = [68, 172, 256]
+
+[[fn]]
+atom = "string_std_1_to_string_s137Atom"
+fn_name = "toStringSize"
+out = "ToStringSizeDecomp.lean"
+args = ["x0", "x8"]
+ret = []
+call_sigs = { _ZNSt3__16__itoa13__base_10_u32B9nqn220108EPcj = [2, 1], memcpy = [3, 1] }
+v4_dead_offsets = [332, 416]
+
+# ---- StringCore throw/abort helpers (7 trailing-noreturn-bl atoms via v4_mode = "synth") ----
+
+[[fn]]
+v4_mode = "synth"
+v4_l2 = false
+v4_bridge_kind = "none"
+v4_no_tpidr = true
+v4_cc_table = "libcxxCcTable"
+v4_cc_entries = [
+  { id = 0, gpr_args = 0, gpr_rets = 0, lean_expr = "lcxxCc0_0" },
+  { id = 1, gpr_args = 1, gpr_rets = 0, lean_expr = "lcxxCc1_0" },
+  { id = 3, gpr_args = 2, gpr_rets = 0, lean_expr = "lcxxCc2_0" },
+]
+extra_imports = ["VerifiedLibraries.Libcxx.Proofs.CcTable"]
+open = ["VerifiedLibraries.Libcxx"]
+atom = "std_throw_bad_allocAtom"
+fn_name = "throwBadAlloc"
+out = "StringCoreV4.lean"
+namespace = "VerifiedLibraries.Libcxx"
+v4_cc_id = 0
+v4_frame_size = 16
+v4_chunks = ["saved", "saved"]
+v4_dead_offsets = [20]
+v4_callees = [
+  { sym_id = 0, cc_id = 1, stack_need = 0, target_kind = "sym", sym = "_ZNSt3__122__libcpp_verbose_abortEPKcz" },
+]
+v4_data_refs = [
+  { sym_id = 1, target_kind = "atom", target_name = "new_helpers:3" },
+]
+
+[[fn]]
+v4_mode = "synth"
+v4_l2 = false
+v4_bridge_kind = "none"
+v4_no_tpidr = true
+v4_cc_table = "libcxxCcTable"
+v4_cc_entries = [
+  { id = 0, gpr_args = 0, gpr_rets = 0, lean_expr = "lcxxCc0_0" },
+  { id = 1, gpr_args = 1, gpr_rets = 0, lean_expr = "lcxxCc1_0" },
+  { id = 3, gpr_args = 2, gpr_rets = 0, lean_expr = "lcxxCc2_0" },
+]
+extra_imports = ["VerifiedLibraries.Libcxx.Proofs.CcTable"]
+open = ["VerifiedLibraries.Libcxx"]
+atom = "std_1_throw_length_errorAtom"
+fn_name = "throwLengthError"
+out = "StringCoreV4.lean"
+namespace = "VerifiedLibraries.Libcxx"
+v4_cc_id = 1
+v4_frame_size = 16
+v4_chunks = ["saved", "saved"]
+v4_dead_offsets = [24]
+v4_callees = [
+  { sym_id = 0, cc_id = 3, stack_need = 0, target_kind = "sym", sym = "_ZNSt3__122__libcpp_verbose_abortEPKcz" },
+]
+v4_data_refs = [
+  { sym_id = 1, target_kind = "atom", target_name = "string:169" },
+]
+
+[[fn]]
+v4_mode = "synth"
+v4_l2 = false
+v4_bridge_kind = "none"
+v4_no_tpidr = true
+v4_cc_table = "libcxxCcTable"
+v4_cc_entries = [
+  { id = 0, gpr_args = 0, gpr_rets = 0, lean_expr = "lcxxCc0_0" },
+  { id = 1, gpr_args = 1, gpr_rets = 0, lean_expr = "lcxxCc1_0" },
+  { id = 3, gpr_args = 2, gpr_rets = 0, lean_expr = "lcxxCc2_0" },
+]
+extra_imports = ["VerifiedLibraries.Libcxx.Proofs.CcTable"]
+open = ["VerifiedLibraries.Libcxx"]
+atom = "std_1_throw_out_of_rangeAtom"
+fn_name = "throwOutOfRange"
+out = "StringCoreV4.lean"
+namespace = "VerifiedLibraries.Libcxx"
+v4_cc_id = 1
+v4_frame_size = 16
+v4_chunks = ["saved", "saved"]
+v4_dead_offsets = [24]
+v4_callees = [
+  { sym_id = 0, cc_id = 3, stack_need = 0, target_kind = "sym", sym = "_ZNSt3__122__libcpp_verbose_abortEPKcz" },
+]
+v4_data_refs = [
+  { sym_id = 1, target_kind = "atom", target_name = "string:170" },
+]
+
+[[fn]]
+v4_mode = "synth"
+v4_l2 = false
+v4_bridge_kind = "none"
+v4_no_tpidr = true
+v4_cc_table = "libcxxCcTable"
+v4_cc_entries = [
+  { id = 0, gpr_args = 0, gpr_rets = 0, lean_expr = "lcxxCc0_0" },
+  { id = 1, gpr_args = 1, gpr_rets = 0, lean_expr = "lcxxCc1_0" },
+  { id = 3, gpr_args = 2, gpr_rets = 0, lean_expr = "lcxxCc2_0" },
+]
+extra_imports = ["VerifiedLibraries.Libcxx.Proofs.CcTable"]
+open = ["VerifiedLibraries.Libcxx"]
+atom = "std_1_basic_string_common_true_throw_length_errorAtom"
+fn_name = "commonThrowLengthError"
+out = "StringCoreV4.lean"
+namespace = "VerifiedLibraries.Libcxx"
+v4_cc_id = 0
+v4_frame_size = 16
+v4_chunks = ["saved", "saved"]
+v4_dead_offsets = [20]
+v4_callees = [
+  { sym_id = 0, cc_id = 1, stack_need = 0, target_kind = "sym", sym = "_ZNSt3__120__throw_length_errorB9nqn220108EPKc", weak = true },
+]
+v4_data_refs = [
+  { sym_id = 1, target_kind = "atom", target_name = "string:164" },
+]
+
+[[fn]]
+v4_mode = "synth"
+v4_l2 = false
+v4_bridge_kind = "none"
+v4_no_tpidr = true
+v4_cc_table = "libcxxCcTable"
+v4_cc_entries = [
+  { id = 0, gpr_args = 0, gpr_rets = 0, lean_expr = "lcxxCc0_0" },
+  { id = 1, gpr_args = 1, gpr_rets = 0, lean_expr = "lcxxCc1_0" },
+  { id = 3, gpr_args = 2, gpr_rets = 0, lean_expr = "lcxxCc2_0" },
+]
+extra_imports = ["VerifiedLibraries.Libcxx.Proofs.CcTable"]
+open = ["VerifiedLibraries.Libcxx"]
+atom = "std_1_basic_string_common_true_throw_out_of_rangeAtom"
+fn_name = "commonThrowOutOfRange"
+out = "StringCoreV4.lean"
+namespace = "VerifiedLibraries.Libcxx"
+v4_cc_id = 0
+v4_frame_size = 16
+v4_chunks = ["saved", "saved"]
+v4_dead_offsets = [20]
+v4_callees = [
+  { sym_id = 0, cc_id = 1, stack_need = 0, target_kind = "sym", sym = "_ZNSt3__120__throw_out_of_rangeB9nqn220108EPKc", weak = true },
+]
+v4_data_refs = [
+  { sym_id = 1, target_kind = "atom", target_name = "string:164" },
+]
+
+[[fn]]
+v4_mode = "synth"
+v4_l2 = false
+v4_bridge_kind = "none"
+v4_no_tpidr = true
+v4_cc_table = "libcxxCcTable"
+v4_cc_entries = [
+  { id = 0, gpr_args = 0, gpr_rets = 0, lean_expr = "lcxxCc0_0" },
+  { id = 1, gpr_args = 1, gpr_rets = 0, lean_expr = "lcxxCc1_0" },
+  { id = 3, gpr_args = 2, gpr_rets = 0, lean_expr = "lcxxCc2_0" },
+]
+extra_imports = ["VerifiedLibraries.Libcxx.Proofs.CcTable"]
+open = ["VerifiedLibraries.Libcxx"]
+atom = "std_1_basic_string_throw_length_errorAtom"
+fn_name = "strThrowLengthError"
+out = "StringCoreV4.lean"
+namespace = "VerifiedLibraries.Libcxx"
+v4_cc_id = 0
+v4_frame_size = 16
+v4_chunks = ["saved", "saved"]
+v4_dead_offsets = [20]
+v4_callees = [
+  { sym_id = 0, cc_id = 1, stack_need = 0, target_kind = "sym", sym = "_ZNSt3__120__throw_length_errorB9nqn220108EPKc", weak = true },
+]
+v4_data_refs = [
+  { sym_id = 1, target_kind = "atom", target_name = "string:164" },
+]
+
+[[fn]]
+v4_mode = "synth"
+v4_l2 = false
+v4_bridge_kind = "none"
+v4_no_tpidr = true
+v4_cc_table = "libcxxCcTable"
+v4_cc_entries = [
+  { id = 0, gpr_args = 0, gpr_rets = 0, lean_expr = "lcxxCc0_0" },
+  { id = 1, gpr_args = 1, gpr_rets = 0, lean_expr = "lcxxCc1_0" },
+  { id = 3, gpr_args = 2, gpr_rets = 0, lean_expr = "lcxxCc2_0" },
+]
+extra_imports = ["VerifiedLibraries.Libcxx.Proofs.CcTable"]
+open = ["VerifiedLibraries.Libcxx"]
+atom = "std_1_basic_string_throw_out_of_rangeAtom"
+fn_name = "strThrowOutOfRange"
+out = "StringCoreV4.lean"
+namespace = "VerifiedLibraries.Libcxx"
+v4_cc_id = 0
+v4_frame_size = 16
+v4_chunks = ["saved", "saved"]
+v4_dead_offsets = [20]
+v4_callees = [
+  { sym_id = 0, cc_id = 1, stack_need = 0, target_kind = "sym", sym = "_ZNSt3__120__throw_out_of_rangeB9nqn220108EPKc", weak = true },
+]
+v4_data_refs = [
+  { sym_id = 1, target_kind = "atom", target_name = "string:164" },
+]

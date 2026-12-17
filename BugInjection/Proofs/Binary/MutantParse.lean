@@ -39,6 +39,15 @@ set_option maxRecDepth 2000000 in
 set_option maxHeartbeats 4000000 in
 elab_mutant_parse_certs __mutantCert from mutantCliElfBytes mutantCliElfImage mutantCliElfAddrs
 
+/-- Pre-validated `FastElfCore.FastElfDesc` for the pinned mutant ELF (`mutantCliElfBytes`). -/
+def mutantCliElfDesc : FastElfCore.FastElfDesc :=
+  __mutantCert_desc
+
+/-- Kernel-checked descriptor certificate for `mutantCliElfBytes` and `mutantCliElfDesc`. -/
+theorem mutantCliElfDesc_ok :
+    FastElfCore.fastCheckElfDescFor Arm64.Process.arm64ElfCfg mutantCliElfBytes mutantCliElfDesc = true :=
+  __mutantCert_desc_ok
+
 /-- Parsing the pinned mutant ELF bytes yields `mutantCliElfImage`. -/
 theorem mutantCliElf_parse : ElfImage.parse mutantCliElfBytes = .ok mutantCliElfImage :=
   __mutantCert_parse

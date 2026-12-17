@@ -9,14 +9,11 @@ limitations under the License.
 
 module
 
-public import Computational.Proofs.SignalPqxdh.Delta.KindSplit.KeyInd1KeyKindShcrBoundsH  -- proof-setup: allow-public-import
-public import Computational.Proofs.WordRAM.Form1.PqT1TightHalts  -- proof-setup: allow-public-import
+public import Computational.Proofs.SignalPqxdh.Delta.KindSplit.KeyInd1KeyKindProgsH -- proof-setup: allow-public-import
+public import Computational.Proofs.WordRAM.Form1.PqT1TightHalts -- proof-setup: allow-public-import
+import Computational.Proofs.SignalPqxdh.Delta.KindSplit.KeyInd1KeyKindShcrBoundsH
 
-/-!
-# Hoisted KeyInd `shcr` total-cost bound (`PqTagCap2KeyIndSide`)
-
-Untrusted, proofs only. Provides `shcrKH_totalCost_le_RAM`.
--/
+/-! # Hoisted KeyInd `shcr` total-cost bound (`PqTagCap2KeyIndSide`) -/
 
 public section
 

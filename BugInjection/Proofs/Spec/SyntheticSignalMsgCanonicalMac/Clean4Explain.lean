@@ -73,23 +73,17 @@ open Symbolic.Proofs.Tests.CliNonvacuity.HandshakeSteps
   (m0Of setupTrace_false_eq m0_next_false modelRunWF_msPrefix2)
 open Symbolic.Proofs.Tests.CliNonvacuity.HandshakeCollisionsFalse (length_append_entry_eq)
 open Symbolic.Proofs.Tests.CliNonvacuity.Table.MkTerm (tRnd)
-open Symbolic.BugInjection.Proofs.SyntheticRecvCommon.CompI7003 (compI7003)
-open Symbolic.BugInjection.Proofs.SyntheticRecvCommon.CompFits7003 (compFitsPinned7003)
 open Symbolic.BugInjection.Proofs.SyntheticRecvCommon.TraceEvents7003
-open Symbolic.BugInjection.Proofs.SyntheticRecvCommon.Gamma7003 (setup_ids_7003)
 open Symbolic.BugInjection.Proofs.SyntheticRecvCommon.PrefixPins7003
   (SemPinned4_M2 encTrCl if_pos')
 open Symbolic.BugInjection.Proofs.SyntheticRecvCommon.TraceState7003
   (NoSkippedKeys noSkippedKeys_encTrCl)
 open Symbolic.BugInjection.Proofs.SyntheticRecvCommon.Dag7003Data
-open Symbolic.BugInjection.Proofs.SyntheticRecvCommon.Memo7003Combinators (gamma_of_termAt)
 open Symbolic.BugInjection.Proofs.SyntheticRecvCommon.Dag7003Nodes
   (isAliceWire isAliceWire_tTrW_dhPk_rnd gClean7003 gClean7003_σ_length
    o1Pure stA0Pure key0Pure stA1Pure encMsg1Pure
-   dhsBPure stB1Pure key3Pure stB2Pure encMsg3Pure encSig3Pure
-   coins48_safe_and_gamma CommonNodes mkCommonNodes M2Nodes mkM2Nodes)
-open Symbolic.BugInjection.Proofs.SyntheticRecvCommon.Dag7003States
-  (ghostAndSemMatchSetup_gClean7003 pqSecrets7003)
+   dhsBPure stB1Pure key3Pure stB2Pure encMsg3Pure encSig3Pure)
+open Symbolic.BugInjection.Proofs.SyntheticRecvCommon.Dag7003States (pqSecrets7003)
 open Symbolic.BugInjection.Proofs.SyntheticRecvCommon.Clean2BobStart7003
 open Symbolic.BugInjection.Proofs.SyntheticRecvCommon.Clean3BobStart7003
 

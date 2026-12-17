@@ -55,6 +55,7 @@ namespace LibsignalBinary.Proofs.Cli.MainRunInit5
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
+open LibsignalBinary.Proofs.Runtime.Defs (openatCap)
 open AtomSep (SepProp SepPersistent CalleeSavedPreserved Dfrac AbiCallOk Entails Reaches ReachesAt MachineRegs regsOwn StackBelow emp ptsTo ptsToU8 ptsToU16 ptsToU32 ptsToU64 ptsToU128 ptsToUninit ptsTo_append ptsToUninit_add ptsToUninit_zero fdCredit fsEntries sepExists_intro emp_sepConj sepConj_assoc sepConj_mono_left sepConj_mono_right pure_sepConj_intro_left)
 open AtomSep.ObjLink (CodeAtom LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.MuslRust (memcpyUninitSpec_frameX16 memcpyUninitSpec_frameX30)
@@ -219,7 +220,7 @@ theorem reaches_finish_2aa8 {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
         ptsToUninit (spF + 0x23e0#64) 0x610 ∗ SpeDetached6 m.Block w0 w1 w2 w3 w4 w5 ∗ RawHeapBuf m.Block oCap oPtr ∗ RawHeapBuf m.Block kCap kPtr ∗
         RawHeapBuf m.Block sCap sPtr ∗ RawHeapBuf m.Block rCap rPtr ∗ ptsTo lPtr .full lName ∗ VecU8Tail m.Block lCap lPtr .full lName ∗
         RawHeapBuf m.Block bCap bPtr ∗ ptsToUninit sretPtr 344 ∗ StoresOwn pl m.Block storesPtr .full st ∗ ptsToUninit callPtr 56 ∗
-        ptsTo inputPtr dqIn input ∗ CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa sa ∗ (if pan then abortEnv else emp))
+        ptsTo inputPtr dqIn input ∗ CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa sa ∗ (if pan then abortEnv else emp))
       (InitErrPost m rb0 spF sretPtr callPtr storesPtr inputPtr dqIn dqFs dqTape entries input physFloor slotsFloor remCap) := by
   unfold ReachesAt
   refine reaches_vecTail_to_raw m.Block lCap lPtr lName hl_le hl_ne hl_bnd (by sep_frame; exact Entails.rfl) ?_
@@ -505,7 +506,7 @@ abbrev StageBPre {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} (ctx ab
   ptsTo kPtr .full kpkFile ∗ VecU8Tail m.Block kCap kPtr .full kpkFile ∗ ptsTo sPtr .full spkFile ∗ VecU8Tail m.Block sCap sPtr .full spkFile ∗
   RawHeapBuf m.Block rCap rPtr ∗ ptsTo lPtr .full lName ∗ VecU8Tail m.Block lCap lPtr .full lName ∗ RawHeapBuf m.Block bCap bPtr ∗ ptsToUninit sretPtr 344 ∗
   StoresOwn pl m.Block storesPtr .full st ∗ ptsToUninit callPtr 56 ∗ ptsTo inputPtr dqIn input ∗ CoinsState pl dqTape nextPtr tape ∗
-  CliHwStorageInv pl ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa6 sa6 ∗ (if pan then abortEnv else emp)
+  CliHwStorageInv pl ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa6 sa6 ∗ (if pan then abortEnv else emp)
 
 abbrev StageCPre {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} (ctx abortEnv : SepProp) (m : MallocngIface onExit pl)
     (pan : Bool) (rb7 : MachineRegs) (spF sretPtr callPtr storesPtr inputPtr nextPtr lPtr bPtr rPtr sPtr kPtr spkSigPtr kpkSigPtr kpkBoxPtr : BitVec 64)
@@ -537,7 +538,7 @@ abbrev StageCPre {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} (ctx ab
   ptsTo spkSigPtr .full spkSig ∗ VecU8Tail m.Block 64 spkSigPtr .full spkSig ∗ ptsTo kpkSigPtr .full kpkSig ∗ VecU8Tail m.Block 64 kpkSigPtr .full kpkSig ∗
   ptsTo kpkBoxPtr .full kpkRaw ∗ m.Block kpkBoxPtr kpkRaw.length ∗ ptsTo lPtr .full lName ∗ VecU8Tail m.Block lCap lPtr .full lName ∗
   RawHeapBuf m.Block bCap bPtr ∗ ptsToUninit sretPtr 344 ∗ StoresOwn pl m.Block storesPtr .full st ∗ ptsToUninit callPtr 56 ∗
-  ptsTo inputPtr dqIn input ∗ CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa7 sa7 ∗ (if pan then abortEnv else emp)
+  ptsTo inputPtr dqIn input ∗ CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa7 sa7 ∗ (if pan then abortEnv else emp)
 
 set_option maxHeartbeats 400000 in
 theorem run_init_1318_to_24ec_at {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx abortEnv abortPre Q : SepProp} [SepPersistent ctx]
@@ -585,7 +586,7 @@ theorem run_init_1318_to_24ec_at {onExit : ProcessOutcome → Prop} {pl : LinkPl
         ptsToUninit (spF + 0x4d0#64) 48 ∗ ptsToUninit (spF + 0x1750#64) 48 ∗ ptsToUninit (spF + 0x23b0#64) 48 ∗
         ptsTo oPtr .full opkFile ∗ VecU8Tail m.Block oCap oPtr .full opkFile ∗ ptsTo kPtr .full kpkFile ∗ VecU8Tail m.Block kCap kPtr .full kpkFile ∗
         ptsTo sPtr .full spkFile ∗ VecU8Tail m.Block sCap sPtr .full spkFile ∗ RawHeapBuf m.Block rCap rPtr ∗ ptsTo lPtr .full lName ∗ VecU8Tail m.Block lCap lPtr .full lName ∗
-        RawHeapBuf m.Block bCap bPtr ∗ ptsToUninit sretPtr 344 ∗ StoresOwn pl m.Block storesPtr .full st ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa5 sa5 ∗
+        RawHeapBuf m.Block bCap bPtr ∗ ptsToUninit sretPtr 344 ∗ StoresOwn pl m.Block storesPtr .full st ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa5 sa5 ∗
         InitBundlePass pl (abortEnv := abortEnv) pan callPtr inputPtr nextPtr dqIn dqTape input tape spF qTail) Q := by
   rcases sp_off_props 0x4d0 48 hsp_nz hsp_al hsp_bnd (by decide) (by decide) (by decide) with ⟨_, _, h4d0_bnd⟩
   have hpl_d := hpl.storesDrop; have hctx_d := cliAllLoadedCtx_to_storesDrop hctx
@@ -674,7 +675,7 @@ theorem run_init_1318_to_24ec_at {onExit : ProcessOutcome → Prop} {pl : LinkPl
                   CliAddressOwn m.Block (spF + 0x2a0#64) .full rName rDev ∗ ptsToUninit (spF + 0x4d0#64) 48 ∗ ptsToUninit (spF + 0x1750#64) 48 ∗ ptsToUninit (spF + 0x23b0#64) 48 ∗ InitGapMidCarved spF ∗
                   RawHeapBuf m.Block oCap oPtr ∗ RawHeapBuf m.Block kCap kPtr ∗ RawHeapBuf m.Block sCap sPtr ∗ RawHeapBuf m.Block rCap rPtr ∗ ptsTo lPtr .full lName ∗ VecU8Tail m.Block lCap lPtr .full lName ∗
                   RawHeapBuf m.Block bCap bPtr ∗ ptsToUninit sretPtr 344 ∗ StoresOwn pl m.Block storesPtr .full st ∗ ptsToUninit callPtr 56 ∗ ptsTo inputPtr dqIn input ∗
-                  CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap (pa5 - mallocPhysCost 14) (sa5 - mallocSlotsCost 14) ∗ (if pan then abortEnv else emp))
+                  CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap (pa5 - mallocPhysCost 14) (sa5 - mallocSlotsCost 14) ∗ (if pan then abortEnv else emp))
                 (fun pc' => ⌜pc' = pl.atomAddr cliRunAtom.id + 0x2c84#64⌝ ∗ Q) := by
             intro tag rbJ hcopy hspJ hx19J hx20J hx21J hsimdJ
             have hrbJ : rbJ = { rbJ with sp := spF, x19 := storesPtr, x20 := sretPtr, x21 := BitVec.ofNat 64 lCap } := by cases rbJ; dsimp only at *; rw [hspJ, hx19J, hx20J, hx21J]

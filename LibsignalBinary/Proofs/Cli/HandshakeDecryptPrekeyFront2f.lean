@@ -53,6 +53,7 @@ public section
 namespace LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront2f
 open Arm64
 open Arm64.Process (ProcessOutcome)
+open LibsignalBinary.Proofs.Runtime.Defs (openatCap)
 open AtomSep (SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved AbiCallOk StackBelow Reaches emp regsOwn ptsTo ptsToU8 ptsToU64 ptsToU128 ptsToUninit fdCredit fsEntries emp_sepConj sepConj_emp sepConj_assoc sepConj_mono_left sepConj_mono_right sepConj_elim_left sepConj_elim_right sepExists_intro sepExists_sepConj_left pure_sepConj_intro_left pers_dup ptsTo_append)
 open AtomSep.ObjLink (CodeAtomLoaded LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
@@ -588,7 +589,7 @@ theorem mdp_ppi_id_kp_and_bob_0748 {onExit : ProcessOutcome → Prop} {pl : Link
               CliAddressOwn m.Block a.localAddrPtr dqLoc lName lDev ∗
               CliAddressOwn m.Block a.remoteAddrPtr dqRem rName rDev ∗
               DirOwn m.Block a.identityStorePtr 1#64 0 dqIdOwn chIdOwn ∗
-              fdCredit 1 ∗ fsEntries dqFs entries ∗ Frame)) post)
+              openatCap ∗ fsEntries dqFs entries ∗ Frame)) post)
     (hok : ∀ ourIk ourIdSk bobSd0 localRegFut paL saL rLr,
       evalGetIdentityKeyPair entries chIdOwn = some (ourIk, ourIdSk) →
       pops.bobEval ourIk ourIdSk ourSpkKp pm.identityKey pm.baseKey kpkPub kpkSec kp.ciphertext ourOpkKp
@@ -623,7 +624,7 @@ theorem mdp_ppi_id_kp_and_bob_0748 {onExit : ProcessOutcome → Prop} {pl : Link
           CliAddressOwn m.Block a.localAddrPtr dqLoc lName lDev ∗
           CliAddressOwn m.Block a.remoteAddrPtr dqRem rName rDev ∗
           DirOwn m.Block a.identityStorePtr 1#64 0 dqIdOwn chIdOwn ∗
-          fdCredit 1 ∗ fsEntries dqFs entries ∗
+          openatCap ∗ fsEntries dqFs entries ∗
           ptsToUninit spF 0x90 ∗ ptsToU64 (spF + 0x90#64) .full (a.futPtr + 0x398#64) ∗
           ptsToUninit (spF + 0x98#64) 0x10 ∗ ptsToU64 (spF + 0xa8#64) .full (a.futPtr + 0x4f2#64) ∗
           ptsToUninit (spF + 0xb0#64) 8 ∗ ptsToU64 (spF + 0xb8#64) .full (a.futPtr + 0x390#64) ∗
@@ -651,7 +652,7 @@ theorem mdp_ppi_id_kp_and_bob_0748 {onExit : ProcessOutcome → Prop} {pl : Link
         CliAddressOwn m.Block a.localAddrPtr dqLoc lName lDev ∗
         CliAddressOwn m.Block a.remoteAddrPtr dqRem rName rDev ∗
         DirOwn m.Block a.identityStorePtr 1#64 0 dqIdOwn chIdOwn ∗
-        fdCredit 1 ∗ fsEntries dqFs entries ∗
+        openatCap ∗ fsEntries dqFs entries ∗
         ptsToUninit spF 0x90 ∗ ptsToU64 (spF + 0x90#64) .full (a.futPtr + 0x398#64) ∗
         ptsToUninit (spF + 0x98#64) 0x10 ∗ ptsToU64 (spF + 0xa8#64) .full (a.futPtr + 0x4f2#64) ∗
         ptsToU64 (spF + 0xb0#64) .full wB0 ∗ ptsToU64 (spF + 0xb8#64) .full (a.futPtr + 0x390#64) ∗
@@ -766,7 +767,7 @@ theorem mdp_ppi_id_kp_and_bob_0748 {onExit : ProcessOutcome → Prop} {pl : Link
     refine reaches_forget_u64 (a.futPtr + 0x4f8#64) _ (by sep_frame; exact Entails.rfl) ?_; refine reaches_forget_u64 (a.futPtr + 0x500#64) _ (by sep_frame; exact Entails.rfl) ?_
     refine reaches_merge_uninit (a.futPtr + 0x4f3#64) 5 8 (by decide) (by sep_frame; exact Entails.rfl) ?_; refine reaches_merge_uninit (a.futPtr + 0x4f3#64) 13 8 (by decide) (by sep_frame; exact Entails.rfl) ?_; refine reaches_merge_uninit (a.futPtr + 0x4f3#64) 21 0x2d0 (by decide) (by sep_frame; exact Entails.rfl) ?_
     exact Reaches.mono_pre (by dsimp only [MdpPpiStackErrOwn, PollReadyVecResultOwn, ptsToU64, spF]; simp only [Nat.reduceAdd]; sep_perm)
-      (mdp_ppi_err_drop_kem_15b0 (Frame := PreKeySignalMessageOwn m.Block a.ctPtr dqCt pm innerAddrs ∗ CliAddressOwn m.Block a.localAddrPtr dqLoc lName lDev ∗ CliAddressOwn m.Block a.remoteAddrPtr dqRem rName rDev ∗ DirOwn m.Block a.identityStorePtr 1#64 0 dqIdOwn chIdOwn ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ Frame) (rb := rTo15b0) (pa := paI) (sa := saI) (w0 := wSpe) (tail40 := bs40) (prev := []) (curr := curr') (ourSpkKp := ourSpkKp) (kpkPub := kpkPub) (kpkSec := kpkSec) m a hpl hctx hrt_ctx hm hlog ha hsp0 hf_le (by omega) hwSpe hl40 rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (simdV10To15Eq_upd hsimdF)
+      (mdp_ppi_err_drop_kem_15b0 (Frame := PreKeySignalMessageOwn m.Block a.ctPtr dqCt pm innerAddrs ∗ CliAddressOwn m.Block a.localAddrPtr dqLoc lName lDev ∗ CliAddressOwn m.Block a.remoteAddrPtr dqRem rName rDev ∗ DirOwn m.Block a.identityStorePtr 1#64 0 dqIdOwn chIdOwn ∗ openatCap ∗ fsEntries dqFs entries ∗ Frame) (rb := rTo15b0) (pa := paI) (sa := saI) (w0 := wSpe) (tail40 := bs40) (prev := []) (curr := curr') (ourSpkKp := ourSpkKp) (kpkPub := kpkPub) (kpkSec := kpkSec) m a hpl hctx hrt_ctx hm hlog ha hsp0 hf_le (by omega) hwSpe hl40 rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (simdV10To15Eq_upd hsimdF)
         (fun rErr => hcont_err (Or.inl hid) paI saI wSpe bs40 rErr (by omega) (by omega) hl40))
   | some idPair =>
     rcases idPair with ⟨ourIk, ourIdSk⟩
@@ -777,7 +778,7 @@ theorem mdp_ppi_id_kp_and_bob_0748 {onExit : ProcessOutcome → Prop} {pl : Link
     simp only [BitVec.add_assoc, BitVec.reduceAdd]
     sym_steps; sym_bind_regs rToA28; exit_mdp2f_to ctx 0x0a28#64
     exact Reaches.mono_pre (by dsimp only [ptsToU64, ptsToU8, spF]; simp only [Nat.reduceAdd]; sep_perm)
-      (mdp_ppi_id_kp_some_0a28 (Frame := DirOwn m.Block a.identityStorePtr 1#64 0 dqIdOwn chIdOwn ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ Frame) (rToA28 := rToA28) (rem := rem) (paI := paI) (saI := saI) (idKpFut := idKpFut) (dqCt := dqCt) (dqLoc := dqLoc) (dqRem := dqRem) (lName := lName) (rName := rName) (lDev := lDev) (rDev := rDev) (pm := pm) (kp := kp) (innerAddrs := innerAddrs) (ourIk := ourIk) (ourIdSk := ourIdSk) (ourSpkKp := ourSpkKp) (ourOpkKp := ourOpkKp) (kpkPub := kpkPub) (kpkSec := kpkSec) (curr' := curr') (u0 := u0) (u1 := u1) (u2 := u2) (u3 := u3) (u4 := u4) (u5 := u5) (u6 := u6) (a0 := a0) (a1 := a1) (a2 := a2) (a3 := a3) (a4 := a4) (a5 := a5) (a6 := a6) (a63 := a63) (skHead7 := skHead7) (pad7K := pad7K) (wMid0 := wMid0) (wMid1 := wMid1) (wMid2 := wMid2) (wMid3 := wMid3) (wMid4 := wMid4) (wMid5 := wMid5) (w55 := w55) m a hl7K hfut_ne hfold_ik hfold_sk hpl hctx hrt_ctx hm hlog hp hs ha hsp0 hf_le (by omega) (by omega) (by omega) hkp hdec_ok (hbobPre ourIk ourIdSk hid) hmlkem rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (simdV10To15Eq_upd hsimdI2)
+      (mdp_ppi_id_kp_some_0a28 (Frame := DirOwn m.Block a.identityStorePtr 1#64 0 dqIdOwn chIdOwn ∗ openatCap ∗ fsEntries dqFs entries ∗ Frame) (rToA28 := rToA28) (rem := rem) (paI := paI) (saI := saI) (idKpFut := idKpFut) (dqCt := dqCt) (dqLoc := dqLoc) (dqRem := dqRem) (lName := lName) (rName := rName) (lDev := lDev) (rDev := rDev) (pm := pm) (kp := kp) (innerAddrs := innerAddrs) (ourIk := ourIk) (ourIdSk := ourIdSk) (ourSpkKp := ourSpkKp) (ourOpkKp := ourOpkKp) (kpkPub := kpkPub) (kpkSec := kpkSec) (curr' := curr') (u0 := u0) (u1 := u1) (u2 := u2) (u3 := u3) (u4 := u4) (u5 := u5) (u6 := u6) (a0 := a0) (a1 := a1) (a2 := a2) (a3 := a3) (a4 := a4) (a5 := a5) (a6 := a6) (a63 := a63) (skHead7 := skHead7) (pad7K := pad7K) (wMid0 := wMid0) (wMid1 := wMid1) (wMid2 := wMid2) (wMid3 := wMid3) (wMid4 := wMid4) (wMid5 := wMid5) (w55 := w55) m a hl7K hfut_ne hfold_ik hfold_sk hpl hctx hrt_ctx hm hlog hp hs ha hsp0 hf_le (by omega) (by omega) (by omega) hkp hdec_ok (hbobPre ourIk ourIdSk hid) hmlkem rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (simdV10To15Eq_upd hsimdI2)
         (fun ⟨err, hbob⟩ paE saE wSpe bs40 rErr hpE hsE hl40 a1 a2 a3 a4 a5 a6 a7 =>
           Reaches.mono_pre (by dsimp only [MdpErr3558Pre]; sep_perm)
             (hcont_err (Or.inr ⟨ourIk, ourIdSk, err, hid, hbob⟩) paE saE wSpe bs40 rErr (by omega) (by omega) hl40 a1 a2 a3 a4 a5 a6 a7))

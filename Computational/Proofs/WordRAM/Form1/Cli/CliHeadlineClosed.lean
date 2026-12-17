@@ -18,23 +18,7 @@ import Computational.Proofs.WordRAM.Form1.FlatLink.FlatCliModelInst
 import Computational.Proofs.WordRAM.Form1.FlatLink.FlatCliModelInstBank3
 import Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueCliInst
 
-/-!
-# Unconditional Zero-Hypothesis Main CLI Word-RAM Headline Closer (`CliHeadlineClosed`)
-
-**Not trusted** (`Computational/Proofs/` only, `std3` axioms only, `0` option raises, strictly
-disjoint from `CliElfLib` per `lake script run checkCliElfOwner`, `0` edits to
-`Computational/Specifications/` or `Computational/Theorems/`).
-
-Combines the flat-linked CLI clauses (`FlatCliModelInstBank3.flatLink_cli_clause1_keyInd_raw_sharedRo`,
-`FlatCliModelInst.flatLink_cli_clause2_keyInd`, and
-`FlatSessionPrologueCliInst.cli_sessLeafMPrimBoundFlat_tight33_closed`) with the Hop-1 adapter
-(`CliHop1Linker`, `Hop1AdapterList`) to close unconditionally:
-- `cliAbstractLinks_closed (S : Setup) (ℓ : ℕ) : CliAbstractLinks S ℓ`
-- `cliAbstractLinksAt_29_31_33_closed (S : Setup) (ℓ : ℕ) : CliAbstractLinksAt (2 ^ 29) (2 ^ 31) (2 ^ 33) S ℓ`
-- `cliElfSecureAbstract_closed` & `cliElfSecureAnyKemAbstract_closed`
-- `cliPqxdhBinaryCorrectAndSecureAbstract_closed` & `cliPqxdhBinaryCorrectAndSecureAnyKemAbstract_closed`
-  (Check-9 AST-exact match against `Computational/Specifications/LibsignalCli/HeadlineAbstract.lean`).
--/
+/-! # Unconditional Main CLI Word-RAM Headline Closer (`CliHeadlineClosed`) -/
 
 public section
 
@@ -67,12 +51,7 @@ namespace Computational.Proofs.WordRAM.Form1.Cli.CliHeadlineClosed
 
 /-! ## §1. Unconditional `CliAbstractLinks` & Main CLI Headline Closers (`0` Open Hypotheses) -/
 
-/-- **Unconditional `0`-hypothesis flat-linked `CliAbstractLinks S ℓ` closer** at default provable
-advice budgets `(2 ^ 29, 2 ^ 31, 2 ^ 33)` = `64 MiB / 256 MiB / 1 GiB` (flat exponent **`1`** on
-`ramLinkFactor`) — plugs in 1 argument into
-`ElfHeadlinePq.libsignal_cli_pq_secure_elf_binary_abstract_of_cliLink` and
-`ElfHeadlinePq.libsignal_cli_pq_secure_elf_binary_any_kem_abstract_of_cliLink` (kept strictly
-disjoint from `CliElfLib` per `checkCliElfOwner`). -/
+/-- Unconditional `CliAbstractLinks S ℓ` closer at `(2 ^ 29, 2 ^ 31, 2 ^ 33)`. -/
 theorem cliAbstractLinks_closed (S : Setup) (ℓ : ℕ) :
     CliAbstractLinks S ℓ := by
   intro hS hℓ X hP δ_kem hKem qep b qStart qs hq32 w n T_A D_A hWin hnMin
@@ -94,13 +73,12 @@ theorem cliAbstractLinks_closed (S : Setup) (ℓ : ℕ) :
     fun k hk flip => cli_sessLeafMPrimBoundFlat_tight33_closed S ℓ hS X hP qep hℓ b qStart qs
       hq32 w n T_A D_A hWin hnMin hW hFitsDA A hA hRAM k hk flip⟩
 
-/-- **Unconditional `0`-hypothesis `CliAbstractLinksAt (2 ^ 29) (2 ^ 31) (2 ^ 33) S ℓ` closer**. -/
+/-- Unconditional `CliAbstractLinksAt (2 ^ 29) (2 ^ 31) (2 ^ 33) S ℓ` closer. -/
 theorem cliAbstractLinksAt_29_31_33_closed (S : Setup) (ℓ : ℕ) :
     CliAbstractLinksAt (2 ^ 29) (2 ^ 31) (2 ^ 33) S ℓ :=
   cliAbstractLinks_closed S ℓ
 
-/-- **Unconditional ELF-direct Kyber-1024 CLI security (`CliPqxdhElfSecureAbstract`)** from the
-single binary refinement specification hypothesis `hSpec` (`0` open crypto/Word-RAM hypotheses). -/
+/-- Unconditional ELF-direct Kyber-1024 CLI security from `hSpec`. -/
 theorem cliElfSecureAbstract_closed (S : Setup) (ℓ : ℕ) (elf : ElfImage)
     (hSpec : ∀ X : UnreachedPqxdhPrimitives,
       CliSpecPqxdhOrExcusedAbort (CliReachesSampleNttStuck elf)
@@ -108,8 +86,7 @@ theorem cliElfSecureAbstract_closed (S : Setup) (ℓ : ℕ) (elf : ElfImage)
     CliPqxdhElfSecureAbstract S ℓ elf :=
   cliElfSecureAbstract_of_cliLink S ℓ elf hSpec (cliAbstractLinks_closed S ℓ)
 
-/-- **Unconditional ELF-direct KEM-generic CLI security (`CliPqxdhElfSecureAnyKemAbstract`)** from
-the single binary refinement specification hypothesis `hSpec` (`0` open crypto/Word-RAM hypotheses). -/
+/-- Unconditional ELF-direct KEM-generic CLI security from `hSpec`. -/
 theorem cliElfSecureAnyKemAbstract_closed (S : Setup) (ℓ : ℕ) (elf : ElfImage)
     (hSpec : ∀ X : UnreachedPqxdhPrimitives,
       CliSpecPqxdhOrExcusedAbort (CliReachesSampleNttStuck elf)
@@ -117,19 +94,13 @@ theorem cliElfSecureAnyKemAbstract_closed (S : Setup) (ℓ : ℕ) (elf : ElfImag
     CliPqxdhElfSecureAnyKemAbstract S ℓ elf :=
   cliElfSecureAnyKemAbstract_of_cliLink S ℓ elf hSpec (cliAbstractLinks_closed S ℓ)
 
-/-- **Unconditional Main CLI binary correctness & security
-(`CliPqxdhBinaryCorrectAndSecureAbstract bytes`, Check-9 AST-exact match against
-`Computational/Specifications/LibsignalCli/HeadlineAbstract.lean`)** from Lemma 4 (`hL4`) with
-`0` open crypto/Word-RAM hypotheses. -/
+/-- Unconditional Main CLI binary correctness & security from Lemma 4 (`hL4`). -/
 theorem cliPqxdhBinaryCorrectAndSecureAbstract_closed {bytes : List (BitVec 8)}
     (hL4 : CliPqxdhBinaryCorrect bytes) :
     CliPqxdhBinaryCorrectAndSecureAbstract bytes :=
   cliPqxdhBinaryCorrectAndSecureAbstract_of_cliLink hL4 cliAbstractLinks_closed
 
-/-- **Unconditional KEM-generic Main CLI binary correctness & security
-(`CliPqxdhBinaryCorrectAndSecureAnyKemAbstract bytes`, Check-9 AST-exact match against
-`Computational/Specifications/LibsignalCli/HeadlineAbstract.lean`)** from Lemma 4 (`hL4`) with
-`0` open crypto/Word-RAM hypotheses. -/
+/-- Unconditional KEM-generic Main CLI binary correctness & security from Lemma 4 (`hL4`). -/
 theorem cliPqxdhBinaryCorrectAndSecureAnyKemAbstract_closed {bytes : List (BitVec 8)}
     (hL4 : CliPqxdhBinaryCorrect bytes) :
     CliPqxdhBinaryCorrectAndSecureAnyKemAbstract bytes :=

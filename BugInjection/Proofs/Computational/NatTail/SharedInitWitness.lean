@@ -11,6 +11,8 @@ module
 
 public import LibsignalBinary.Proofs.Cli.MainBridge3 -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.AddressParamDefs -- proof-setup: allow-public-import
+public import LibsignalBinary.Specifications.LibsignalSpqrV1.Init
+import LibsignalBinary.Proofs.SpqrV1.InitFacts
 import Computational.Specifications.LibsignalCli.RealUnreachedPrims
 import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.Correctness.Crypto
 import Computational.Proofs.LibsignalCli.ConcreteX25519Group
@@ -490,6 +492,107 @@ noncomputable def natKlrSig : List.Vector (BitVec 8) 64 :=
 noncomputable def natBundleB : PreKeyBundleFields :=
   honestBundle realPEParams.C natMeB natKB natSpkSig natKlrSig
 
+private theorem initiateState_some_abstract (X : UnreachedPqxdhPrimitives)
+    (W : CryptoVerification.E2E.PEParams) (meA meB : LocalIdentity)
+    (kb : ResponderPreKeySecrets) (spkSig klrSig : List.Vector (BitVec 8) 64)
+    (tInit : List.Vector (BitVec 8) initiateTapeLen)
+    (hXnz : ∀ a b, W.C.X (clampScalar a) (W.C.pubKey (clampScalar b)) ≠
+      List.Vector.replicate 32 0#8)
+    (hopk : kb.opk = none)
+    (hsigs : (honestBundle W.C meB kb spkSig klrSig).signaturesVerify X W = true) :
+    let bundleB := honestBundle W.C meB kb spkSig klrSig
+    ∃ (xA : RecordExtras) (gA : GhostState Bytes)
+      (pA : CryptoGames.Ratchet.RootKey × CryptoGames.Ratchet.ChainKey)
+      (ck0 pqr0 : BitVec 256) (ephA : KeyPair),
+      initiateState X W .A meA bundleB tInit = some (xA, gA) ∧
+      gA.party = .A ∧
+      gA.epoch = 0 ∧
+      gA.session =
+        (((SessionState.new currentVersion
+            ⟨(keyPairOf W.C meA.idPriv).publicKey⟩
+            ⟨⟨bundleB.idPub⟩⟩ pA.1
+            ((pqxdhSpqrSession W).init .a2b pqr0)).addReceiverChain
+          ⟨bundleB.spkPub⟩ ⟨ck0, 0#32⟩).setSenderChain
+          ephA ⟨pA.2, 0#32⟩).setUnacknowledgedPreKeyMessage := by
+  intro bundleB
+  have hIK_ex : ∃ dk hdr, SignalPqxdh.Model.initiateKeys (modelPrims X W)
+      (initiateInput W meA bundleB tInit) = some (dk, hdr) := by
+    set P := modelPrims X W
+    set inp := initiateInput W meA bundleB tInit
+    have hsigs' := (Bool.and_eq_true _ _).mp hsigs
+    have hsig1 : P.sigVerify inp.bundle.ikB (SignalPqxdh.encodeEC inp.bundle.spkB)
+        inp.bundle.spkSig = true := hsigs'.1
+    have hsig2 : P.sigVerify inp.bundle.ikB (SignalPqxdh.encodeKEM inp.bundle.pqspkB)
+        inp.bundle.pqspkSig = true := hsigs'.2
+    have henc : P.kemEncaps inp.bundle.pqspkB inp.kemCoins =
+        some (vecU8 (W.Q.encaps kb.kpkPub (initiateKemCoins tInit)).2,
+              vecU8 (W.Q.encaps kb.kpkPub (initiateKemCoins tInit)).1) := by
+      dsimp only [P, inp, initiateInput, bundleB, honestBundle, modelPrims,
+        CryptoVerification.E2E.blockLevelPrims]
+      simp only [CryptoVerification.E2E.vecU8_length, SignalPqxdh.kyberPkLen,
+        beq_self_eq_true, ↓reduceIte, CryptoVerification.E2E.u8Vec_vecU8]
+    have hnz : ∀ (a : List UInt8) (b : List.Vector (BitVec 8) 32),
+        (P.x25519 a (vecU8 (W.C.pubKey (clampScalar b))) !=
+          List.replicate 32 0) = true := by
+      intro a b
+      apply bne_iff_ne.mpr
+      intro h0
+      have h1 : P.x25519 a (vecU8 (W.C.pubKey (clampScalar b))) =
+          vecU8 (W.C.X (clampScalar (u8Vec 32 a)) (W.C.pubKey (clampScalar b))) := by
+        dsimp only [P, modelPrims, CryptoVerification.E2E.blockLevelPrims]
+        rw [CryptoVerification.E2E.u8Vec_vecU8]
+      rw [h1] at h0
+      have h0' : u8Vec 32 (List.replicate 32 0) = List.Vector.replicate 32 0#8 := by
+        have hrep : vecU8 (List.Vector.replicate 32 (0#8 : BitVec 8)) =
+            List.replicate 32 0 := by decide
+        rw [← hrep, CryptoVerification.E2E.u8Vec_vecU8]
+      have hv := congrArg (u8Vec 32) h0
+      rw [CryptoVerification.E2E.u8Vec_vecU8, h0'] at hv
+      exact hXnz (u8Vec 32 a) b hv
+    have hdh1 : (P.x25519 inp.ikASk inp.bundle.spkB != List.replicate 32 0) = true :=
+      hnz inp.ikASk kb.spkPriv
+    have hdh2 : (P.x25519 inp.ekASk inp.bundle.ikB != List.replicate 32 0) = true :=
+      hnz inp.ekASk meB.idPriv
+    have hdh3 : (P.x25519 inp.ekASk inp.bundle.spkB != List.replicate 32 0) = true :=
+      hnz inp.ekASk kb.spkPriv
+    have hopkB : inp.bundle.opkB? = none := by
+      simp [inp, initiateInput, bundleB, honestBundle, hopk]
+    unfold SignalPqxdh.Model.initiateKeys
+    simp only [bind, Option.bind, guard, Pure.pure, hsig1, hsig2, henc, hdh1, hdh2, hdh3,
+      ↓reduceIte, show inp.trustedPeer = true from rfl, hopkB, Option.map_none,
+      SignalPqxdh.dhOptNonZero]
+    exact ⟨_, _, rfl⟩
+  obtain ⟨dk, hdr, hIK⟩ := hIK_ex
+  set rk0 := CryptoGames.HKDF.bytesToKey32 (ofU8 dk.rootKey)
+  set ck0 := CryptoGames.HKDF.bytesToKey32 (ofU8 dk.chainKey)
+  set pqr0 := CryptoGames.HKDF.bytesToKey32 (ofU8 dk.pqrKey)
+  set coinsA := CryptoGames.HKDF.bytesToKey32 ((tInit.toList.drop 160).take 32)
+  set ephA := KeyPair.generate W.C coinsA
+  set pA := CryptoGames.Ratchet.rootKdf W.C.F rk0
+    (W.C.X (clampScalar (CryptoGames.Ratchet.keyToBytesVec32 coinsA))
+      (W.C.pubKey (clampScalar kb.spkPriv))).toList
+  set idA_key : IdentityKey := ⟨(keyPairOf W.C meA.idPriv).publicKey⟩
+  set idB_key : IdentityKey := ⟨⟨bundleB.idPub⟩⟩
+  set sA0 := (((SessionState.new currentVersion idA_key idB_key pA.1
+    ((pqxdhSpqrSession W).init .a2b pqr0)).addReceiverChain
+    ⟨bundleB.spkPub⟩ ⟨ck0, 0#32⟩).setSenderChain
+    ephA ⟨pA.2, 0#32⟩).setUnacknowledgedPreKeyMessage
+  let xA := initiatorRecordExtras meA bundleB ⟨u8Vec 32 hdr.ekAPk⟩ (u8Vec 1568 hdr.kemCt)
+  let gA : GhostState Bytes := ⟨.A, sA0, 0, [0]⟩
+  refine ⟨xA, gA, pA, ck0, pqr0, ephA, ?_, rfl, rfl, rfl⟩
+  unfold initiateState; rw [hIK]; dsimp only
+  have hInitSess :
+      initializeInitiatorSession W.C (pqxdhSpqrSession W) idA_key idB_key
+        ⟨bundleB.spkPub⟩ rk0 ck0 pqr0 coinsA =
+      .ok (((SessionState.new currentVersion idA_key idB_key pA.1
+        ((pqxdhSpqrSession W).init .a2b pqr0)).addReceiverChain
+        ⟨bundleB.spkPub⟩ ⟨ck0, 0#32⟩).setSenderChain ephA ⟨pA.2, 0#32⟩) := by
+    dsimp only [initializeInitiatorSession, KeyPair.generate, bundleB, honestBundle,
+      keyPairOf, pA]
+    rw [rootCreateChain_honest W.C hXnz rk0 (CryptoGames.Ratchet.keyToBytesVec32 coinsA) kb.spkPriv]
+    rfl
+  rw [hInitSess]
+
 private theorem nat_initiateState_some :
     ∃ (xA : RecordExtras) (gA : GhostState Bytes)
       (pA : CryptoGames.Ratchet.RootKey × CryptoGames.Ratchet.ChainKey)
@@ -504,108 +607,23 @@ private theorem nat_initiateState_some :
             ((pqxdhSpqrSession realPEParams).init .a2b pqr0)).addReceiverChain
           ⟨natBundleB.spkPub⟩ ⟨ck0, 0#32⟩).setSenderChain
           ephA ⟨pA.2, 0#32⟩).setUnacknowledgedPreKeyMessage := by
-  have hCanon : ∀ a, (modelPrims natX realPEParams).isCanonical
-      (vecU8 (realPEParams.C.pubKey (clampScalar a))) = true := fun a => by
-    have h1 := realX25519_canon_base natX (vecU8 a) (by simp [vecU8])
-    have h2 : (modelPrims natX realPEParams).x25519Base (vecU8 a) =
-        vecU8 (realPEParams.C.pubKey (clampScalar a)) := by
-      dsimp only [modelPrims, CryptoVerification.E2E.blockLevelPrims]
-      rw [CryptoVerification.E2E.u8Vec_vecU8]
-    rw [h2] at h1; exact h1
-  have hsigs : natBundleB.signaturesVerify natX realPEParams = true := by
-    have hik_pk : vecU8 (keyPairOf realPEParams.C natMeB.idPriv).publicKey.bytes =
-        natX.sigPkGen (vecU8 natMeB.idPriv) := by
-      change vecU8 (CryptoGames.RFC7748.x25519PubFromSecretRef (clampScalar natMeB.idPriv)) =
-        vecU8 (CryptoGames.RFC7748.x25519PubFromSecretRef
-          (clampScalar (u8Vec 32 (vecU8 natMeB.idPriv))))
-      rw [CryptoVerification.E2E.u8Vec_vecU8]
-    unfold PreKeyBundleFields.signaturesVerify
-    rw [Bool.and_eq_true]
-    dsimp only [natBundleB, honestBundle, natKB, natSpkSig, natKlrSig, initiateInput]
-    rw [vecU8_realXeddsaSignVec, vecU8_realXeddsaSignVec, hik_pk]
-    have hec : SignalPqxdh.encodeEC (vecU8 (keyPairOf realPEParams.C natSpkPriv).publicKey.bytes) =
-        toU8 (djbKey (keyPairOf realPEParams.C natSpkPriv).publicKey.bytes) := rfl
-    have hkem : SignalPqxdh.encodeKEM (vecU8 natKlrPub) = toU8 (kyberKey natKlrPub) := rfl
-    rw [hec, hkem]
-    exact ⟨realXeddsaSign_correct _ _ _ _, realXeddsaSign_correct _ _ _ _⟩
-  have hIK_ex : ∃ dk hdr, SignalPqxdh.Model.initiateKeys (modelPrims natX realPEParams)
-      (initiateInput realPEParams natMeA natBundleB natTInit) = some (dk, hdr) := by
-    set P := modelPrims natX realPEParams
-    set inp := initiateInput realPEParams natMeA natBundleB natTInit
-    have hsigs' := (Bool.and_eq_true _ _).mp hsigs
-    have hsig1 : P.sigVerify inp.bundle.ikB (SignalPqxdh.encodeEC inp.bundle.spkB)
-        inp.bundle.spkSig = true := hsigs'.1
-    have hsig2 : P.sigVerify inp.bundle.ikB (SignalPqxdh.encodeKEM inp.bundle.pqspkB)
-        inp.bundle.pqspkSig = true := hsigs'.2
-    have henc : P.kemEncaps inp.bundle.pqspkB inp.kemCoins =
-        some (vecU8 (realPEParams.Q.encaps natKlrPub (initiateKemCoins natTInit)).2,
-              vecU8 (realPEParams.Q.encaps natKlrPub (initiateKemCoins natTInit)).1) := by
-      dsimp only [P, inp, initiateInput, natBundleB, honestBundle, natKB, modelPrims,
-        CryptoVerification.E2E.blockLevelPrims]
-      simp only [CryptoVerification.E2E.vecU8_length, SignalPqxdh.kyberPkLen,
-        beq_self_eq_true, ↓reduceIte, CryptoVerification.E2E.u8Vec_vecU8]
-    have hnz : ∀ (a : List UInt8) (b : List.Vector (BitVec 8) 32),
-        (P.x25519 a (vecU8 (realPEParams.C.pubKey (clampScalar b))) !=
-          List.replicate 32 0) = true := by
-      intro a b
-      apply bne_iff_ne.mpr
-      intro h0
-      have h1 : P.x25519 a (vecU8 (realPEParams.C.pubKey (clampScalar b))) =
-          vecU8 (realPEParams.C.X (clampScalar (u8Vec 32 a))
-            (realPEParams.C.pubKey (clampScalar b))) := by
-        dsimp only [P, modelPrims, CryptoVerification.E2E.blockLevelPrims]
-        rw [CryptoVerification.E2E.u8Vec_vecU8]
-      rw [h1] at h0
-      have h0' : u8Vec 32 (List.replicate 32 0) = List.Vector.replicate 32 0#8 := by
-        have hrep : vecU8 (List.Vector.replicate 32 (0#8 : BitVec 8)) =
-            List.replicate 32 0 := by decide
-        rw [← hrep, CryptoVerification.E2E.u8Vec_vecU8]
-      have hv := congrArg (u8Vec 32) h0
-      rw [CryptoVerification.E2E.u8Vec_vecU8, h0'] at hv
-      exact realCrypto_x25519_ne_zero (u8Vec 32 a) b hv
-    have hdh1 : (P.x25519 inp.ikASk inp.bundle.spkB != List.replicate 32 0) = true :=
-      hnz inp.ikASk natSpkPriv
-    have hdh2 : (P.x25519 inp.ekASk inp.bundle.ikB != List.replicate 32 0) = true :=
-      hnz inp.ekASk natMeB.idPriv
-    have hdh3 : (P.x25519 inp.ekASk inp.bundle.spkB != List.replicate 32 0) = true :=
-      hnz inp.ekASk natSpkPriv
-    unfold SignalPqxdh.Model.initiateKeys
-    simp only [bind, Option.bind, guard, Pure.pure, hsig1, hsig2, henc, hdh1, hdh2, hdh3,
-      ↓reduceIte, show inp.trustedPeer = true from rfl,
-      show SignalPqxdh.dhOptNonZero (Option.map (fun x => P.x25519 inp.ekASk x.2)
-        inp.bundle.opkB?) = true from rfl]
-    exact ⟨_, _, rfl⟩
-  obtain ⟨dk, hdr, hIK⟩ := hIK_ex
-  set rk0 := CryptoGames.HKDF.bytesToKey32 (ofU8 dk.rootKey)
-  set ck0 := CryptoGames.HKDF.bytesToKey32 (ofU8 dk.chainKey)
-  set pqr0 := CryptoGames.HKDF.bytesToKey32 (ofU8 dk.pqrKey)
-  set coinsA := CryptoGames.HKDF.bytesToKey32 ((natTInit.toList.drop 160).take 32)
-  set ephA := KeyPair.generate realPEParams.C coinsA
-  set pA := CryptoGames.Ratchet.rootKdf realPEParams.C.F rk0
-    (realPEParams.C.X (clampScalar (CryptoGames.Ratchet.keyToBytesVec32 coinsA))
-      (realPEParams.C.pubKey (clampScalar natSpkPriv))).toList
-  set idA_key : IdentityKey := ⟨(keyPairOf realPEParams.C natMeA.idPriv).publicKey⟩
-  set idB_key : IdentityKey := ⟨⟨natBundleB.idPub⟩⟩
-  set sA0 := (((SessionState.new currentVersion idA_key idB_key pA.1
-    ((pqxdhSpqrSession realPEParams).init .a2b pqr0)).addReceiverChain
-    ⟨natBundleB.spkPub⟩ ⟨ck0, 0#32⟩).setSenderChain
-    ephA ⟨pA.2, 0#32⟩).setUnacknowledgedPreKeyMessage
-  let xA := initiatorRecordExtras natMeA natBundleB ⟨u8Vec 32 hdr.ekAPk⟩ (u8Vec 1568 hdr.kemCt)
-  let gA : GhostState Bytes := ⟨.A, sA0, 0, [0]⟩
-  refine ⟨xA, gA, pA, ck0, pqr0, ephA, ?_, rfl, rfl, rfl⟩
-  unfold initiateState; rw [hIK]; dsimp only
-  have hInitSess :
-      initializeInitiatorSession realPEParams.C (pqxdhSpqrSession realPEParams) idA_key idB_key
-        ⟨natBundleB.spkPub⟩ rk0 ck0 pqr0 coinsA =
-      .ok (((SessionState.new currentVersion idA_key idB_key pA.1
-        ((pqxdhSpqrSession realPEParams).init .a2b pqr0)).addReceiverChain
-        ⟨natBundleB.spkPub⟩ ⟨ck0, 0#32⟩).setSenderChain ephA ⟨pA.2, 0#32⟩) := by
-    dsimp only [initializeInitiatorSession, KeyPair.generate, natBundleB, honestBundle,
-      natKB, keyPairOf, pA]
-    rw [rootCreateChain_honest realPEParams.C realCrypto_x25519_ne_zero rk0
-      (CryptoGames.Ratchet.keyToBytesVec32 coinsA) natSpkPriv]
-    rfl
-  rw [hInitSess]
+  refine initiateState_some_abstract natX realPEParams natMeA natMeB natKB natSpkSig natKlrSig
+    natTInit realCrypto_x25519_ne_zero rfl ?_
+  have hik_pk : vecU8 (keyPairOf realPEParams.C natMeB.idPriv).publicKey.bytes =
+      natX.sigPkGen (vecU8 natMeB.idPriv) := by
+    change vecU8 (CryptoGames.RFC7748.x25519PubFromSecretRef (clampScalar natMeB.idPriv)) =
+      vecU8 (CryptoGames.RFC7748.x25519PubFromSecretRef
+        (clampScalar (u8Vec 32 (vecU8 natMeB.idPriv))))
+    rw [CryptoVerification.E2E.u8Vec_vecU8]
+  unfold PreKeyBundleFields.signaturesVerify
+  rw [Bool.and_eq_true]
+  dsimp only [honestBundle, natKB, natSpkSig, natKlrSig, initiateInput]
+  rw [vecU8_realXeddsaSignVec, vecU8_realXeddsaSignVec, hik_pk]
+  have hec : SignalPqxdh.encodeEC (vecU8 (keyPairOf realPEParams.C natSpkPriv).publicKey.bytes) =
+      toU8 (djbKey (keyPairOf realPEParams.C natSpkPriv).publicKey.bytes) := rfl
+  have hkem : SignalPqxdh.encodeKEM (vecU8 natKlrPub) = toU8 (kyberKey natKlrPub) := rfl
+  rw [hec, hkem]
+  exact ⟨realXeddsaSign_correct _ _ _ _, realXeddsaSign_correct _ _ _ _⟩
 
 /-- Concrete `RecordExtras` for Alice's post-`init` session. -/
 noncomputable def natXA : RecordExtras :=

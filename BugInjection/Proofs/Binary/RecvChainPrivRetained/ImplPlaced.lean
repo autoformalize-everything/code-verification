@@ -12,7 +12,6 @@ module
 public import LibsignalBinary.Specifications.SignalSession.CliBinaryPq
 public import BugInjection.Mutants.Synthetic.Bug03.Witness
 public import BugInjection.Proofs.Spec.Common.KeygenImplHalf
-public import BugInjection.Proofs.Spec.CliExec.ElfFullSpecPlacedCore
 public import BugInjection.Proofs.Spec.CliExec.ElfFullSpecDirect
 public import BugInjection.Proofs.Spec.SyntheticRecvChainPrivRetained.DefsI0
 public import GeneratedLean.BugInjectionMutant
@@ -46,8 +45,7 @@ open Symbolic.BugInjection.Proofs.SyntheticRecvChainPrivRetained.DefsI0 (
 open Symbolic.BugInjection.Proofs.Common.KeygenImplHalf (
   TraceStepKg bundleFromPublicList impl_half_keygen_of_steps runEventOfFastKg
 )
-open Symbolic.BugInjection.Proofs.CliExec.ElfFullSpecPlacedCore (ElfFullSpecPlaced)
-open Symbolic.BugInjection.Proofs.CliExec.ElfFullSpecDirect (ElfFullValidElf)
+open Symbolic.BugInjection.Proofs.CliExec.ElfFullSpecDirect (ElfFullSpecPlaced ElfFullValidElf)
 open Symbolic.BugInjection.Disproofs.Impl.RecvChainPrivRetained.Files (
   rcprFastKgInpA rcprKgFilesA rcprFastKgInpB rcprKgFilesB
   rcprFastInp0 rcprFiles0 rcprFastInp1 rcprFiles1 rcprFastOut1

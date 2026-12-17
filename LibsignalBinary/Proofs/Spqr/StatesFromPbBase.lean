@@ -331,15 +331,6 @@ theorem dealloc_no_refund_ok {F : ShaCompress} {onExit : ProcessOutcome → Prop
   dsimp only [freeBlockBudgetSpec, freeBlockNoRefundSpec]
   exact m.Heap_mono (Nat.le_add_right _ _) (Nat.le_refl _)
 
-/-- Reclaim a non-empty `SpqrByteVecOwn` buffer (`cap ≠ 0`) into `ptsToUninit bufPtr cap ∗ block`. -/
-theorem reclaim_byteVec_buf {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) {bufPtr : BitVec 64} {bs : List (BitVec 8)} {cap : Nat}
-    (hle : bs.length ≤ cap) (hcap : cap ≤ 2 ^ 64) :
-    (ptsTo bufPtr .full bs ∗
-      ptsToUninit (bufPtr + BitVec.ofNat 64 bs.length) (cap - bs.length) ∗ m.Block bufPtr cap) ⊢
-      |==> (ptsToUninit bufPtr cap ∗ m.Block bufPtr cap) :=
-  m.reclaim_vec_prefix hle hcap
-
 @[simp]
 theorem leBytes64_length (w : BitVec 64) : (leBytes64 w).length = 8 := rfl
 
@@ -386,24 +377,6 @@ theorem pack_stateDecode_err (errPtr : BitVec 64) (bs23 : List (BitVec 8))
   rw [hm]
   unfold SpqrErrorOwn
   refine Entails.trans ?_ (sepExists_intro _ (0#8 :: bs23))
-  dsimp only [SpqrErrorBytesMatch, spqrErrorTag]
-  rw [sepConj_emp]
-  exact pure_sepConj_intro_left ⟨hbnd, by simp [hlen], rfl, trivial⟩ Entails.rfl
-
-/-- Pack `ptsToU8 errPtr .full 2#8 ∗ ptsTo (errPtr + 1#64) .full bs23` (`bs23.length = 23`) into
-`SpqrErrorOwn errPtr .full .msgDecode`. -/
-theorem pack_msgDecode_err (errPtr : BitVec 64) (bs23 : List (BitVec 8))
-    (hbnd : errPtr.toNat + 0x18 ≤ 2 ^ 64) (hlen : bs23.length = 23) :
-    (ptsToU8 errPtr .full 2#8 ∗ ptsTo (errPtr + 1#64) .full bs23) ⊢
-      SpqrErrorOwn errPtr .full .msgDecode := by
-  have hm : (ptsToU8 errPtr .full 2#8 ∗ ptsTo (errPtr + 1#64) .full bs23) =
-      ptsTo errPtr .full (2#8 :: bs23) := by
-    change (ptsTo errPtr .full [2#8] ∗ ptsTo (errPtr + 1#64) .full bs23) =
-      ptsTo errPtr .full ([2#8] ++ bs23)
-    rw [ptsTo_append (by simp [hlen])]; rfl
-  rw [hm]
-  unfold SpqrErrorOwn
-  refine Entails.trans ?_ (sepExists_intro _ (2#8 :: bs23))
   dsimp only [SpqrErrorBytesMatch, spqrErrorTag]
   rw [sepConj_emp]
   exact pure_sepConj_intro_left ⟨hbnd, by simp [hlen], rfl, trivial⟩ Entails.rfl
@@ -455,13 +428,6 @@ theorem add_ofNat_bound {ptr : BitVec 64} {off sz total : Nat}
     Nat.mod_eq_of_lt (show ptr.toNat + off < 2 ^ 64 by omega)]
   omega
 
-/-- Apply a frame-preserving `|==>` update in the postcondition of `Reaches`. -/
-theorem reaches_bupd_after {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
-    {P : SepProp} {Q post : BitVec 64 → SepProp}
-    (h : Reaches onExit pc P Q) (hupd : ∀ pc', Q pc' ⊢ |==> post pc') :
-    Reaches onExit pc P post :=
-  Reaches.bupd_post (Reaches.mono_post hupd h)
-
 /-- Deallocation-ready `Vec<u8>` slot (`24` B header at `hdrPtr` + uninit buffer + `m.Block`
 when `cap ≠ 0`). -/
 @[expose] def DropVecSlot {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -512,41 +478,6 @@ theorem pointSliceOwn_eq_polySliceOwn (block : BitVec 64 → Nat → SepProp)
   induction pts generalizing ptr with
   | nil => rfl
   | cons pt rest ih => simp only [PointSliceOwn, PolySliceOwn, List.map_cons, PointOwn, PolyOwn, ih]
-
-/-- Persistent `.rodata` extraction helper for `statesFromPbJtAtom`. -/
-theorem with_rodata_jt {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
-    {pl : LinkPlacement} {ctx state : SepProp} [SepPersistent ctx]
-    {post : BitVec 64 → SepProp}
-    (hro : ctx ⊢ RODataAtomLoaded statesFromPbJtAtom pl)
-    (hk : (pl.atomAddr statesFromPbJtAtom.id).toNat + statesFromPbJtAtom.bytes.length ≤ 2 ^ 64 →
-      Reaches onExit pc
-        (ctx ∗ state ∗ ptsTo (pl.atomAddr statesFromPbJtAtom.id) .discarded
-          statesFromPbJtAtom.bytes) post) :
-    Reaches onExit pc (ctx ∗ state) post := by
-  have hpts : RODataAtomLoaded statesFromPbJtAtom pl ⊢
-      ptsTo (pl.atomAddr statesFromPbJtAtom.id) .discarded statesFromPbJtAtom.bytes := by
-    have hlen : statesFromPbJtAtom.bytes.length = statesFromPbJtAtom.size := rfl
-    simpa [List.take_of_length_le (Nat.le_of_eq hlen)] using
-      roDataAtomLoaded_extract_slice (atom := statesFromPbJtAtom) (pl := pl)
-        (off := 0) (len := statesFromPbJtAtom.size) (by decide) rfl hlen
-  have hout : ctx ⊢
-      (⌜(pl.atomAddr statesFromPbJtAtom.id).toNat % Nat.max statesFromPbJtAtom.align 1 = 0 ∧
-        (pl.atomAddr statesFromPbJtAtom.id).toNat + statesFromPbJtAtom.size ≤ 2 ^ 48⌝ ∗
-       ptsTo (pl.atomAddr statesFromPbJtAtom.id) .discarded statesFromPbJtAtom.bytes) :=
-    Entails.trans (Entails.of_eq (pers_dup ctx))
-      (sepConj_mono (Entails.trans hro (roDataAtomLoaded_bounds statesFromPbJtAtom pl))
-        (Entails.trans hro hpts))
-  have hdup : (ctx ∗ state) ⊢
-      (⌜(pl.atomAddr statesFromPbJtAtom.id).toNat % Nat.max statesFromPbJtAtom.align 1 = 0 ∧
-        (pl.atomAddr statesFromPbJtAtom.id).toNat + statesFromPbJtAtom.size ≤ 2 ^ 48⌝ ∗
-       (ctx ∗ state ∗ ptsTo (pl.atomAddr statesFromPbJtAtom.id) .discarded
-         statesFromPbJtAtom.bytes)) := by
-    refine Entails.trans (sepConj_mono_left state (Entails.of_eq (pers_dup ctx))) ?_
-    refine Entails.trans (sepConj_mono_left state (sepConj_mono_right ctx hout)) ?_
-    sep_perm
-  refine Reaches.mono_pre hdup (Reaches.pure_left fun ⟨_, h48⟩ => ?_)
-  have hsz : statesFromPbJtAtom.bytes.length = statesFromPbJtAtom.size := rfl
-  exact hk (by omega)
 
 /-! ## 4. Fractional `Vec<u8>` Borrow & Shared Framing Combinators -/
 
@@ -665,12 +596,6 @@ theorem rejoin_byteVec_half_reclaim {onExit : ProcessOutcome → Prop} {pl : Lin
     sep_rw [m.reclaim_vec_prefix (ptr := bufPtr2) (bs := bs) (req := cap2) hle (by omega)]
     refine Entails.trans ?_ (bupd_intro _); sep_perm
 
-theorem reaches_pull_pure_5 {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
-    {A B C D rest : SepProp} {P : Prop} {post : BitVec 64 → SepProp}
-    (hk : P → Reaches onExit pc (A ∗ B ∗ C ∗ D ∗ rest) post) :
-    Reaches onExit pc (A ∗ B ∗ C ∗ D ∗ (⌜P⌝ ∗ rest)) post :=
-  Reaches.mono_pre (by sep_perm) (Reaches.pure_left hk)
-
 theorem bupd_rest {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {ctx : SepProp} {rb_cur : MachineRegs} {P_rest : SepProp} (Q_rest : SepProp)
     {post : BitVec 64 → SepProp}
@@ -682,41 +607,6 @@ theorem bupd_rest {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
       (Entails.trans (sepConj_mono_right _ (bupd_frame_l _ _)) (bupd_frame_l _ _)))
     hreach
 
-theorem join_slot_bupd {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
-    {ctx : SepProp} {rb_frame rb_cur : MachineRegs} {P_rest Q_rest : SepProp}
-    {post : BitVec 64 → SepProp}
-    (hcs : CalleeSavedPreserved rb_frame rb_cur)
-    (hnext : ∀ rb_next : MachineRegs, CalleeSavedPreserved rb_frame rb_next →
-      Reaches onExit pc (ctx ∗ regsOwn rb_next ∗ Q_rest) post)
-    (hbupd : P_rest ⊢ |==> Q_rest) :
-    Reaches onExit pc (ctx ∗ regsOwn rb_cur ∗ P_rest) post :=
-  bupd_rest Q_rest hbupd (hnext rb_cur hcs)
-
-theorem callee_saved_regs_eq {rb0 rb : MachineRegs} (h : CalleeSavedPreserved rb0 rb) :
-    { rb with
-      x0 := rb0.x0, x1 := rb0.x1, x2 := rb0.x2, x3 := rb0.x3,
-      x4 := rb0.x4, x5 := rb0.x5, x6 := rb0.x6, x7 := rb0.x7,
-      x8 := rb0.x8, x9 := rb0.x9, x10 := rb0.x10, x11 := rb0.x11,
-      x12 := rb0.x12, x13 := rb0.x13, x14 := rb0.x14, x15 := rb0.x15,
-      x16 := rb0.x16, x17 := rb0.x17, x18 := rb0.x18, x30 := rb0.x30,
-      pstate := rb0.pstate, fpsr := rb0.fpsr,
-      simd :=
-        { rb.simd with
-          v0 := rb0.simd.v0, v1 := rb0.simd.v1, v2 := rb0.simd.v2, v3 := rb0.simd.v3,
-          v4 := rb0.simd.v4, v5 := rb0.simd.v5, v6 := rb0.simd.v6, v7 := rb0.simd.v7,
-          v16 := rb0.simd.v16, v17 := rb0.simd.v17, v18 := rb0.simd.v18, v19 := rb0.simd.v19,
-          v20 := rb0.simd.v20, v21 := rb0.simd.v21, v22 := rb0.simd.v22, v23 := rb0.simd.v23,
-          v24 := rb0.simd.v24, v25 := rb0.simd.v25, v26 := rb0.simd.v26, v27 := rb0.simd.v27,
-          v28 := rb0.simd.v28, v29 := rb0.simd.v29, v30 := rb0.simd.v30, v31 := rb0.simd.v31 } } =
-    { rb0 with
-      simd :=
-        { rb0.simd with
-          v8 := rb.simd.v8, v9 := rb.simd.v9, v10 := rb.simd.v10, v11 := rb.simd.v11,
-          v12 := rb.simd.v12, v13 := rb.simd.v13, v14 := rb.simd.v14, v15 := rb.simd.v15 } } := by
-  cases rb0; cases rb
-  rcases h with ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, _⟩
-  rfl
-
 theorem cmn_minus1_iff (w : BitVec 64) :
     w + 1#64 = 0#64 ↔ w = vecNoneNicheWord := by
   constructor
@@ -725,29 +615,6 @@ theorem cmn_minus1_iff (w : BitVec 64) :
       _ = 0#64 - 1#64 := by rw [h]
       _ = vecNoneNicheWord := rfl
   · rintro rfl; rfl
-
-theorem unpack_byteVec_front {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {pc : BitVec 64} {rest : SepProp} {post : BitVec 64 → SepProp}
-    (m : MallocngIface onExit pl) (hdrPtr : BitVec 64) (bs : List (BitVec 8))
-    (hk : ∀ (cap : Nat) (bufPtr : BitVec 64),
-      hdrPtr.toNat + 24 ≤ 2 ^ 64 → bs.length ≤ cap → cap < 2 ^ 63 →
-      bufPtr ≠ 0#64 → bufPtr.toNat + cap ≤ 2 ^ 64 →
-      Reaches onExit pc
-        (ptsToU64 hdrPtr .full (BitVec.ofNat 64 cap) ∗
-          ptsToU64 (hdrPtr + 8#64) .full bufPtr ∗
-          ptsToU64 (hdrPtr + 16#64) .full (BitVec.ofNat 64 bs.length) ∗
-          (if cap = 0 then emp
-           else ptsTo bufPtr .full bs ∗
-             ptsToUninit (bufPtr + BitVec.ofNat 64 bs.length) (cap - bs.length) ∗
-             m.Block bufPtr cap) ∗
-          rest) post) :
-    Reaches onExit pc (SpqrByteVecOwn m.Block hdrPtr .full bs ∗ rest) post := by
-  unfold SpqrByteVecOwn
-  rw [sepExists_sepConj_left]; refine Reaches.exists_left fun cap => ?_
-  rw [sepExists_sepConj_left]; refine Reaches.exists_left fun bufPtr => ?_
-  rw [sepConj_assoc]; refine Reaches.pure_left fun ⟨h24, hle, hcap63, hne, hbnd⟩ => ?_
-  simp only [↓reduceIte, sepConj_assoc]
-  exact hk cap bufPtr h24 hle hcap63 hne hbnd
 
 theorem pack_byteVec_hdr {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (m : MallocngIface onExit pl) (hdrPtr : BitVec 64) (bs : List (BitVec 8))

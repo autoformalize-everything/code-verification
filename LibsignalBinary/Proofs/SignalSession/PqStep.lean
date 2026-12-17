@@ -10,45 +10,11 @@ limitations under the License.
 module
 
 public import LibsignalBinary.Specifications.SignalSession.PqDir
-
-set_option warningAsError false
+public import LibsignalBinary.UntrustedSpecs.SignalSession.PqSessionDefs
 
 /-!
 # Accepted Transitions of `CliSpecPqxdh` (`PqStep` and `lastResortUses`)
 
-Defines `PqStep` (one accepted CLI transition from `st` to `st'`) and `lastResortUses` (total count
-of `(spkId, baseKey)` entries recorded across last-resort `.base-keys` files) for `PqClosure.lean`.
+Compatibility re-export of `PqStep` and `lastResortUses` (canonical definitions in
+`LibsignalBinary.UntrustedSpecs.SignalSession.PqSessionDefs`).
 -/
-
-public section
-
-set_option autoImplicit false
-
-namespace CryptoVerification.SignalSession
-
-open CryptoGames CryptoGames.LibsignalSession CryptoGames.LibsignalSessionApi
-open CryptoVerification.E2E CryptoVerification.LibsignalProtoCodec
-/-- One accepted call of `CliSpecPqxdh`'s domain by the party `st`, leaving `st'` (the model
-accepts; the run then exits `0` with `encodeDir W st'`): `init` on an empty session slot, `send`,
-`recv` of `2 ‖ c`, and `recv` of `3 ‖ m.bytes` with no session or a matching one. -/
-inductive PqStep (X : UnreachedPqxdhPrimitives) (W : PEParams) (st : PqParty) : PqParty → Prop
-  | init (b : PreKeyBundleFields) (t : List.Vector (BitVec 8) initiateTapeLen) (st' : PqParty)
-      (out : List (BitVec 8)) :
-      st.session = none → pqInitModel X W st b t = some (some (st', out)) → PqStep X W st st'
-  | send (m : List (BitVec 8)) (r : List.Vector (BitVec 8) 64) (st' : PqParty)
-      (out : List (BitVec 8)) :
-      m.length < 2 ^ 32 → pqSendModel W st m r.toList = some (some (st', out)) →
-      PqStep X W st st'
-  | recvWhisper (c : List (BitVec 8)) (rc : BitVec 256) (st' : PqParty) (out : List (BitVec 8)) :
-      c.length < 2 ^ 32 → pqRecvWhisperModel W st c rc = some (some (st', out)) →
-      PqStep X W st st'
-  | recvPrekey (m : PreKeyMessageFields) (rc : BitVec 256) (st' : PqParty) (out : List (BitVec 8)) :
-      m.inner.length + 2048 < 2 ^ 32 → (∀ x g, st.session = some (x, g) → PqSessionMatches x g m) →
-      pqRecvPrekeyModel X W st m rc = some (some (st', out)) → PqStep X W st st'
-
-/-- The last-resort uses: how many `(signed pre-key id, base key)` pairs the party's
-last-resort Kyber pre-keys have accepted (the entries of their `.base-keys` files). -/
-@[expose] def lastResortUses (st : PqParty) : ℕ :=
-  (st.kyberLastResort.map fun e => e.2.2.length).sum
-
-end CryptoVerification.SignalSession

@@ -72,18 +72,40 @@ extract_suffix() {
   )
 }
 
+extract_suffix "-lse_cas1_acq.o" "cb_lse_cas1_acq.o"
+extract_suffix "-lse_cas1_acq_rel.o" "cb_lse_cas1_acq_rel.o"
+extract_suffix "-lse_cas2_acq_rel.o" "cb_lse_cas2_acq_rel.o"
+extract_suffix "-lse_cas4_relax.o" "cb_lse_cas4_relax.o"
 extract_suffix "-lse_cas4_acq.o" "cb_lse_cas4_acq.o"
+extract_suffix "-lse_cas4_acq_rel.o" "cb_lse_cas4_acq_rel.o"
 extract_suffix "-lse_cas8_relax.o" "cb_lse_cas8_relax.o"
 extract_suffix "-lse_cas8_acq.o" "cb_lse_cas8_acq.o"
+extract_suffix "-lse_cas8_acq_rel.o" "cb_lse_cas8_acq_rel.o"
+extract_suffix "-lse_swp4_acq.o" "cb_lse_swp4_acq.o"
 extract_suffix "-lse_swp4_rel.o" "cb_lse_swp4_rel.o"
+extract_suffix "-lse_swp8_acq_rel.o" "cb_lse_swp8_acq_rel.o"
+extract_suffix "-lse_ldadd4_rel.o" "cb_lse_ldadd4_rel.o"
+extract_suffix "-lse_ldadd8_rel.o" "cb_lse_ldadd8_rel.o"
+extract_suffix "-lse_ldadd8_relax.o" "cb_lse_ldadd8_relax.o"
 extract_suffix "-aarch64.o" "cb_aarch64_cpu_features.o"
 
 mkdir -p build
 rm -f "build/.libcompiler_builtins_aarch64.a.$$"
 "$LLVM_AR_BIN" rcsD "build/.libcompiler_builtins_aarch64.a.$$" \
+  "$stage_dir/objs/cb_lse_cas1_acq.o" \
+  "$stage_dir/objs/cb_lse_cas1_acq_rel.o" \
+  "$stage_dir/objs/cb_lse_cas2_acq_rel.o" \
+  "$stage_dir/objs/cb_lse_cas4_relax.o" \
   "$stage_dir/objs/cb_lse_cas4_acq.o" \
+  "$stage_dir/objs/cb_lse_cas4_acq_rel.o" \
   "$stage_dir/objs/cb_lse_cas8_relax.o" \
   "$stage_dir/objs/cb_lse_cas8_acq.o" \
+  "$stage_dir/objs/cb_lse_cas8_acq_rel.o" \
+  "$stage_dir/objs/cb_lse_swp4_acq.o" \
   "$stage_dir/objs/cb_lse_swp4_rel.o" \
+  "$stage_dir/objs/cb_lse_swp8_acq_rel.o" \
+  "$stage_dir/objs/cb_lse_ldadd4_rel.o" \
+  "$stage_dir/objs/cb_lse_ldadd8_rel.o" \
+  "$stage_dir/objs/cb_lse_ldadd8_relax.o" \
   "$stage_dir/objs/cb_aarch64_cpu_features.o"
 mv -f "build/.libcompiler_builtins_aarch64.a.$$" build/libcompiler_builtins_aarch64.a

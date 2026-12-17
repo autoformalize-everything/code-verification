@@ -27,11 +27,11 @@ import Computational.Proofs.LibsignalCli.PqFirstMessageSpqr
 import Computational.Proofs.SignalWireRoundTrip
 import Computational.Proofs.SpecLemmas.Game.StatementPq
 import Computational.Proofs.SpecLemmas.SignalSession.CliElfRunLemmas
-import LibsignalBinary.Proofs.HookDischarge.CryptoAes.Aes256Roundtrip
-import LibsignalBinary.Proofs.HookDischarge.CryptoX25519.MontgomeryLadder
-import LibsignalBinary.Proofs.SpecLemmas.FsFold
-import LibsignalBinary.Proofs.SpecLemmas.SignalSession.KeygenBundleEquiv
-import LibsignalBinary.Proofs.SpecLemmas.SignalSession.Run
+import LibsignalBinary.UntrustedSpecs.Crypto.Aes256
+import LibsignalBinary.UntrustedSpecs.Crypto.X25519
+import LibsignalBinary.UntrustedSpecs.E2E.Pqxdh
+import LibsignalBinary.UntrustedSpecs.SignalSession.FsFold
+import LibsignalBinary.UntrustedSpecs.SignalSession.PqSession
 import VCVio.EvalDist.ProbabilityBounds
 import VCVio.OracleComp.EvalDist.Measure
 
@@ -149,11 +149,9 @@ open CryptoGames.LibsignalSM.Proofs.Correctness (
   KeyPair_generate_publicKey clampScalar_idem dh_base_ne_zero encT_injective tryFrom_new
   verifyMacWithAddresses_new
 )
-open LibsignalBinary.Proofs.HookDischarge.CryptoAes.Aes256Roundtrip (aes256Dec_aes256Enc)
-open LibsignalBinary.Proofs.HookDischarge.CryptoX25519.MontgomeryLadder (x25519Ref_comm)
-open LibsignalBinary.Proofs.SpecLemmas.SignalSession.KeygenBundleEquiv (
-  pqKeygenModel_inSpecDomain
-)
+open LibsignalBinary.UntrustedSpecs.Crypto.Aes256 (aes256Dec_aes256Enc)
+open LibsignalBinary.UntrustedSpecs.Crypto.X25519 (x25519Ref_comm)
+open LibsignalBinary.UntrustedSpecs.SignalSession (pqKeygenModel_inSpecDomain)
 
 /-! ## 1. Directory, `FsReadEquiv`, `InputsFsValid`, and `KeygenDirInv` helpers -/
 
@@ -336,7 +334,7 @@ private theorem filesOf_miss_kg (files : List (String × List (BitVec 8))) (p : 
     (hnin : ∀ f ∈ files, Arm64.normalizePath p ≠ Arm64.normalizePath f.1) :
     filesOf files p = none := by
   rw [filesOf_eq_fileOfEntry_kg _ p hp, filesFold_entries_miss_kg files {} _ hp hfiles hnin]
-  exact NoFiles.base (Arm64.normalizePath p)
+  exact LibsignalBinary.UntrustedSpecs.SignalSession.NoFiles.base (Arm64.normalizePath p)
 
 private theorem filesOf_append_kg_right (l₁ l₂ : List (String × List (BitVec 8))) (p : String)
     (hp : IsKeygenFsKey (Arm64.normalizePath p))
@@ -364,7 +362,7 @@ private theorem filesOf_of_not_isKeygenFsKey (files : List (String × List (BitV
     · change fileOfEntry ((filesFold files {}).entries (Arm64.normalizePath p)) = none
       suffices ∀ (fs : Arm64.FsState), fileOfEntry (fs.entries (Arm64.normalizePath p)) = none →
           fileOfEntry ((filesFold files fs).entries (Arm64.normalizePath p)) = none by
-        exact this {} (NoFiles.base _)
+        exact this {} (LibsignalBinary.UntrustedSpecs.SignalSession.NoFiles.base _)
       induction files with
       | nil => intro fs hfs; exact hfs
       | cons hd tl ih =>
@@ -427,20 +425,20 @@ private theorem toString_nat_inj {a b : Nat} (h : toString a = toString b) : a =
     congrArg (fun ds => Nat.ofDigitChars 10 ds 0) hl
 
 private theorem splitSlash_go_cons_ne {c : Char} (cur cs : List Char) (hc : c ≠ '/') :
-    Arm64.splitSlash.go cur (c :: cs) = Arm64.splitSlash.go (c :: cur) cs := by
-  conv_lhs => unfold Arm64.splitSlash.go
+    AsmCore.splitSlash.go cur (c :: cs) = AsmCore.splitSlash.go (c :: cur) cs := by
+  conv_lhs => unfold AsmCore.splitSlash.go
   split
   · contradiction
   · rename_i cs' heq; injection heq with hc' _; exact absurd hc' hc
   · rename_i c' cs' _ heq; injection heq with h1 h2; subst h1 h2; rfl
 
 private theorem splitSlash_go_slash (cur cs : List Char) :
-    Arm64.splitSlash.go cur ('/' :: cs) = String.ofList cur.reverse :: Arm64.splitSlash.go [] cs := by
-  conv_lhs => unfold Arm64.splitSlash.go
+    AsmCore.splitSlash.go cur ('/' :: cs) = String.ofList cur.reverse :: AsmCore.splitSlash.go [] cs := by
+  conv_lhs => unfold AsmCore.splitSlash.go
   rfl
 
 private theorem splitSlash_go_prefix (cur pref rest : List Char) (h : ∀ c ∈ pref, c ≠ '/') :
-    Arm64.splitSlash.go cur (pref ++ rest) = Arm64.splitSlash.go (pref.reverse ++ cur) rest := by
+    AsmCore.splitSlash.go cur (pref ++ rest) = AsmCore.splitSlash.go (pref.reverse ++ cur) rest := by
   induction pref generalizing cur with
   | nil => rfl
   | cons c tl ih =>
@@ -449,9 +447,9 @@ private theorem splitSlash_go_prefix (cur pref rest : List Char) (h : ∀ c ∈ 
       simp [List.reverse_cons, List.append_assoc]
 
 private theorem splitSlash_go_no_slash (cur cs : List Char) (h : ∀ c ∈ cs, c ≠ '/') :
-    Arm64.splitSlash.go cur cs = [String.ofList (cur.reverse ++ cs)] := by
+    AsmCore.splitSlash.go cur cs = [String.ofList (cur.reverse ++ cs)] := by
   induction cs generalizing cur with
-  | nil => simp [Arm64.splitSlash.go]
+  | nil => simp [AsmCore.splitSlash.go]
   | cons c tl ih =>
       rw [splitSlash_go_cons_ne cur tl (h c List.mem_cons_self),
         ih (c :: cur) (fun x hx => h x (List.mem_cons_of_mem c hx))]
@@ -502,7 +500,8 @@ private theorem norm_pubSub_nat (sub : String)
     have hpub : "public/".toList = "public".toList ++ ['/'] := by decide
     have hsl : "/".toList = ['/'] := by decide
     rw [hpub, hsl]; simp only [List.append_assoc, List.cons_append, List.nil_append]
-    rw [splitSlash_go_prefix [] "public".toList _ (by decide), splitSlash_go_slash,
+    rw [splitSlash_go_prefix [] "public".toList _ (fun _ hc h => absurd (h ▸ hc) (by decide)),
+      splitSlash_go_slash,
       splitSlash_go_prefix [] sub.toList _ hs_slash, splitSlash_go_slash,
       splitSlash_go_no_slash [] (toString a).toList hslash]
     simp only [List.append_nil, List.reverse_nil, List.nil_append, List.reverse_reverse,
@@ -544,42 +543,42 @@ private theorem norm_sessionFile_party (P : Party) :
 private theorem norm_signedPreKeyFile (i : BitVec 32) :
     Arm64.normalizePath (signedPreKeyFile i) = ["signed-pre-keys", toString i.toNat] := by
   have h : signedPreKeyFile i = "signed-pre-keys" ++ "/" ++ toString i.toNat := rfl
-  rw [h]; exact norm_twoSeg_nat "signed-pre-keys" (by decide) (by decide) i.toNat
+  rw [h]; exact norm_twoSeg_nat "signed-pre-keys" (fun _ hc h => absurd (h ▸ hc) (by decide)) (by decide) i.toNat
 private theorem norm_oneTimePreKeyFile (i : BitVec 32) :
     Arm64.normalizePath (oneTimePreKeyFile i) = ["one-time-pre-keys", toString i.toNat] := by
   have h : oneTimePreKeyFile i = "one-time-pre-keys" ++ "/" ++ toString i.toNat := rfl
-  rw [h]; exact norm_twoSeg_nat "one-time-pre-keys" (by decide) (by decide) i.toNat
+  rw [h]; exact norm_twoSeg_nat "one-time-pre-keys" (fun _ hc h => absurd (h ▸ hc) (by decide)) (by decide) i.toNat
 private theorem norm_oneTimeKyberPreKeyFile (i : BitVec 32) :
     Arm64.normalizePath (oneTimeKyberPreKeyFile i) = ["one-time-kyber-pre-keys", toString i.toNat] := by
   have h : oneTimeKyberPreKeyFile i = "one-time-kyber-pre-keys" ++ "/" ++ toString i.toNat := rfl
-  rw [h]; exact norm_twoSeg_nat "one-time-kyber-pre-keys" (by decide) (by decide) i.toNat
+  rw [h]; exact norm_twoSeg_nat "one-time-kyber-pre-keys" (fun _ hc h => absurd (h ▸ hc) (by decide)) (by decide) i.toNat
 private theorem norm_lastResortKyberPreKeyFile (i : BitVec 32) :
     Arm64.normalizePath (lastResortKyberPreKeyFile i) =
       ["last-resort-kyber-pre-keys", toString i.toNat] := by
   have h : lastResortKyberPreKeyFile i = "last-resort-kyber-pre-keys" ++ "/" ++ toString i.toNat := rfl
-  rw [h]; exact norm_twoSeg_nat "last-resort-kyber-pre-keys" (by decide) (by decide) i.toNat
+  rw [h]; exact norm_twoSeg_nat "last-resort-kyber-pre-keys" (fun _ hc h => absurd (h ▸ hc) (by decide)) (by decide) i.toNat
 private theorem norm_publicSignedPreKeyFile (i : BitVec 32) :
     Arm64.normalizePath (publicSignedPreKeyFile i) =
       ["public", "signed-pre-keys", toString i.toNat] := by
   have h : publicSignedPreKeyFile i = "public/" ++ "signed-pre-keys" ++ "/" ++ toString i.toNat := rfl
-  rw [h]; exact norm_pubSub_nat "signed-pre-keys" (by decide) (by decide) i.toNat
+  rw [h]; exact norm_pubSub_nat "signed-pre-keys" (fun _ hc h => absurd (h ▸ hc) (by decide)) (by decide) i.toNat
 private theorem norm_publicOneTimePreKeyFile (i : BitVec 32) :
     Arm64.normalizePath (publicOneTimePreKeyFile i) =
       ["public", "one-time-pre-keys", toString i.toNat] := by
   have h : publicOneTimePreKeyFile i = "public/" ++ "one-time-pre-keys" ++ "/" ++ toString i.toNat := rfl
-  rw [h]; exact norm_pubSub_nat "one-time-pre-keys" (by decide) (by decide) i.toNat
+  rw [h]; exact norm_pubSub_nat "one-time-pre-keys" (fun _ hc h => absurd (h ▸ hc) (by decide)) (by decide) i.toNat
 private theorem norm_publicOneTimeKyberPreKeyFile (i : BitVec 32) :
     Arm64.normalizePath (publicOneTimeKyberPreKeyFile i) =
       ["public", "one-time-kyber-pre-keys", toString i.toNat] := by
   have h : publicOneTimeKyberPreKeyFile i =
       "public/" ++ "one-time-kyber-pre-keys" ++ "/" ++ toString i.toNat := rfl
-  rw [h]; exact norm_pubSub_nat "one-time-kyber-pre-keys" (by decide) (by decide) i.toNat
+  rw [h]; exact norm_pubSub_nat "one-time-kyber-pre-keys" (fun _ hc h => absurd (h ▸ hc) (by decide)) (by decide) i.toNat
 private theorem norm_publicLastResortKyberPreKeyFile (i : BitVec 32) :
     Arm64.normalizePath (publicLastResortKyberPreKeyFile i) =
       ["public", "last-resort-kyber-pre-keys", toString i.toNat] := by
   have h : publicLastResortKyberPreKeyFile i =
       "public/" ++ "last-resort-kyber-pre-keys" ++ "/" ++ toString i.toNat := rfl
-  rw [h]; exact norm_pubSub_nat "last-resort-kyber-pre-keys" (by decide) (by decide) i.toNat
+  rw [h]; exact norm_pubSub_nat "last-resort-kyber-pre-keys" (fun _ hc h => absurd (h ▸ hc) (by decide)) (by decide) i.toNat
 
 private theorem toString_ne_baseKeys (a b : Nat) : toString a ≠ toString b ++ ".base-keys" := by
   intro h
@@ -1428,8 +1427,8 @@ private theorem initFsState_files_keygen_eq {dirs : List String}
       (by rw [dirsFold_partyDirs_keygen_none hdirs hp]; simp)
   rw [option_fsEntry_eq_map_file hnd]; congr 1
   rw [filesOf_eq_fileOfEntry_kg i.files p hp]
-  exact (SameFiles.filesFold_same
-    (NoFiles.sameFiles (NoFiles.dirsFold_none dirs) NoFiles.base) i.files) (Arm64.normalizePath p)
+  exact (LibsignalBinary.UntrustedSpecs.SignalSession.SameFiles.filesFold_same
+    (LibsignalBinary.UntrustedSpecs.SignalSession.NoFiles.sameFiles (LibsignalBinary.UntrustedSpecs.SignalSession.NoFiles.dirsFold_none dirs) LibsignalBinary.UntrustedSpecs.SignalSession.NoFiles.base) i.files) (Arm64.normalizePath p)
 
 private theorem fsReadEquiv_of_dirReadEquiv_kg {i₁ i₂ : Inputs}
     (hdirs : i₁.dirs = i₂.dirs)
@@ -1548,7 +1547,8 @@ private theorem loadable_pubSub_nat (sub : String)
     have hpub : "public/".toList = "public".toList ++ ['/'] := by decide
     have hsl : "/".toList = ['/'] := by decide
     rw [hpub, hsl]; simp only [List.append_assoc, List.cons_append, List.nil_append]
-    rw [splitSlash_go_prefix [] "public".toList _ (by decide), splitSlash_go_slash,
+    rw [splitSlash_go_prefix [] "public".toList _ (fun _ hc h => absurd (h ▸ hc) (by decide)),
+      splitSlash_go_slash,
       splitSlash_go_prefix [] sub.toList _ hs_slash, splitSlash_go_slash,
       splitSlash_go_no_slash [] (toString a).toList hslash]
     simp only [List.append_nil, List.reverse_nil, List.nil_append, List.reverse_reverse,
@@ -1578,23 +1578,23 @@ private theorem loadable_cliKeygenPartyPaths (P : Party) (n : Nat) :
     · decide
     · decide
     · decide
-    · exact loadable_twoSeg_nat "signed-pre-keys" (by decide) (by decide) (by decide) _
-    · exact loadable_twoSeg_nat "last-resort-kyber-pre-keys" (by decide) (by decide) (by decide) _
+    · exact loadable_twoSeg_nat "signed-pre-keys" (fun _ hc h => absurd (h ▸ hc) (by decide)) (by decide) (by decide) _
+    · exact loadable_twoSeg_nat "last-resort-kyber-pre-keys" (fun _ hc h => absurd (h ▸ hc) (by decide)) (by decide) (by decide) _
     · have h1n : (1#32 : BitVec 32).toNat = 1 := rfl
       unfold baseKeysFile; rw [h1n, toString_one]; decide
   · rcases List.mem_map.mp h2 with ⟨k, _, rfl⟩
-    exact loadable_twoSeg_nat "one-time-pre-keys" (by decide) (by decide) (by decide) _
+    exact loadable_twoSeg_nat "one-time-pre-keys" (fun _ hc h => absurd (h ▸ hc) (by decide)) (by decide) (by decide) _
   · rcases List.mem_map.mp h3 with ⟨k, _, rfl⟩
-    exact loadable_twoSeg_nat "one-time-kyber-pre-keys" (by decide) (by decide) (by decide) _
+    exact loadable_twoSeg_nat "one-time-kyber-pre-keys" (fun _ hc h => absurd (h ▸ hc) (by decide)) (by decide) (by decide) _
   · rcases h4 with rfl | rfl | rfl | rfl
     · decide
     · decide
-    · exact loadable_pubSub_nat "signed-pre-keys" (by decide) (by decide) _
-    · exact loadable_pubSub_nat "last-resort-kyber-pre-keys" (by decide) (by decide) _
+    · exact loadable_pubSub_nat "signed-pre-keys" (fun _ hc h => absurd (h ▸ hc) (by decide)) (by decide) _
+    · exact loadable_pubSub_nat "last-resort-kyber-pre-keys" (fun _ hc h => absurd (h ▸ hc) (by decide)) (by decide) _
   · rcases List.mem_map.mp h5 with ⟨k, _, rfl⟩
-    exact loadable_pubSub_nat "one-time-pre-keys" (by decide) (by decide) _
+    exact loadable_pubSub_nat "one-time-pre-keys" (fun _ hc h => absurd (h ▸ hc) (by decide)) (by decide) _
   · rcases List.mem_map.mp h6 with ⟨k, _, rfl⟩
-    exact loadable_pubSub_nat "one-time-kyber-pre-keys" (by decide) (by decide) _
+    exact loadable_pubSub_nat "one-time-kyber-pre-keys" (fun _ hc h => absurd (h ▸ hc) (by decide)) (by decide) _
 
 private theorem fileCapBytes_le_maxLfs : fileCapBytes ≤ Arm64.MAX_LFS_FILESIZE := by decide
 
@@ -4132,7 +4132,7 @@ private theorem logTotal_cliOracleImplRM {run₀ : CliRun}
   have hep_st : ∀ (s s₁ : GameState KeygenCliPartyState (Plain ℓ) Bytes) (P : Party) (bad : Bool),
       s.epMgmt (2 + 1) qep P bad = some s₁ → s₁.st = s.st := by
     intro s s₁ P bad h; unfold CryptoGames.SM.GameState.epMgmt at h
-    split_ifs at h <;> simp at h <;> (try cases h; rfl)
+    split_ifs at h <;> simp at h <;> (cases h; rfl)
   rcases q with (((⟨P, m, r⟩ | ⟨P, m₀, m₁, r⟩) | ⟨P, c⟩) | ⟨P, c⟩) | P
   · -- transmitRM
     dsimp only [cliOracleImplRM, QueryImpl.add_apply, CryptoVerification.E2E.transmitRM]
@@ -5592,7 +5592,7 @@ private theorem honestFirstMsg_models
       rw [hKyber1]
     have hCanonP : ∀ e, P.isCanonical (P.x25519Base e) = true := fun e => hCanon (u8Vec 32 e)
     obtain ⟨drKey, hdr', _, _, _, hInit', hAcc', -, -⟩ :=
-      SignalPqxdh.pqxdh_handshake_roundtrip P
+      LibsignalBinary.UntrustedSpecs.E2E.Pqxdh.pqxdh_handshake_roundtrip P
         (modelPrims_x25519_comm X realPEParams realCrypto_x25519_comm)
         hCanonP (fun _ => vecU8_length _)
         (modelPrims_x25519Base_ne_zero X realPEParams realCrypto_x25519_ne_zero)

@@ -2,7 +2,7 @@
 
 Most program verification is at the source code level, typically in a language at about the level of abstraction of C or Rust. We instead verify at the assembly level, compiled for Arm64 on Linux; this avoids having to construct a formal model of a real source language and its compiler, at the cost of longer low-level proofs.
 
-Because the Lean kernel checks every proof down to standard axioms, proof automation (`ProofLib/`) and proof scripts (`Proofs/`) do not need human review. What *does* have to be right is the **execution model** in [`Arm64/Trusted/`](../Trusted/README.md) (and, when verifying relocatable object libraries via pre-link `.o` extraction, the pure ELF `.o` parser in [`tools/rust-obj2lean/src/trusted_extractor/`](../../tools/rust-obj2lean/README.md); static linking sits outside the TCB). A hardware instruction manual alone is not enough to describe end-to-end execution of compiled code: the code is linked into an executable or library image, loaded into virtual memory with page permissions, launched as a process under Linux with an initial user stack, and occasionally interacts with the operating system through system calls (`SVC #0`). Linux uses limited direct execution—almost all user-space instructions run directly on the processor at `EL0`—so modeling the user-space ISA alongside process initialization, virtual memory permissions, and a small set of system calls captures what happens at run time without modeling the Linux kernel itself.
+Because the Lean kernel checks every proof down to standard axioms, proof automation (`ProofLib/`) and proof scripts (`Proofs/`) do not need human review. What *does* have to be right is the **execution model** in [`Arm64/Trusted/`](../Trusted/README.md) (and, when verifying relocatable object libraries via pre-link `.o` extraction, the pure ELF `.o` parser in [`tools/elf2lean/src/trusted_extractor/`](../../tools/elf2lean/README.md); static linking sits outside the TCB). A hardware instruction manual alone is not enough to describe end-to-end execution of compiled code: the code is linked into an executable or library image, loaded into virtual memory with page permissions, launched as a process under Linux with an initial user stack, and occasionally interacts with the operating system through system calls (`SVC #0`). Linux uses limited direct execution—almost all user-space instructions run directly on the processor at `EL0`—so modeling the user-space ISA alongside process initialization, virtual memory permissions, and a small set of system calls captures what happens at run time without modeling the Linux kernel itself.
 
 Why believe that this execution model matches what actually happens when the compiled binary runs under Linux on Arm64? First, each component of the model is kept small, stays as close to the machine as possible, and **fails closed**: unsupported or `CONSTRAINED UNPREDICTABLE` encodings, dynamic ELF features, unmapped or non-executable memory accesses, writes to executable pages, and unmodeled system calls transition to halt or fault states rather than approximating behavior. Second, every layer is tested against independent external implementations—ARM's ASL-derived Sail model, Unicorn/QEMU, Berkeley SoftFloat 3e, LLVM's assembler and `ld.lld` linker, `qemu-aarch64` user-mode execution, and the host `x86_64` Linux kernel.
 
@@ -19,7 +19,7 @@ The package builds five CLI executables (`unit_tests`, `diff_eval`, `elf_eval`, 
 | [`lakefile.toml`](lakefile.toml) | Standalone `arm64-testing` Lake package (`Arm64Testing` library plus `diff_eval`). |
 | [`Harness/`](Harness/) | Untrusted A64 encoder (`Encode.lean`), deterministic executable Linux syscall runner (`SyscallExec.lean`), test formats and comparators (`TestCase.lean`, `Compare.lean`), IEEE-754 batch harness (`FpEval.lean`), binary oracle server (`Serve.lean`), and CLI entry point (`DifferentialEval.lean`). |
 | `Proofs/` | Kernel-checked `encode_of_decode` round-trip proof across all decode branches (`EncoderDecoder.lean`, `EncoderDecoder/Part1.lean`–`Part5.lean`), plus internal support for specification tours. |
-| [`Conformance/`](Conformance/) | Kernel-checked (`decide +kernel`) and relational conformance theorems over `decode`, `encode`, `execInstPure`, `brk`, `clock_gettime`, `getrandom`, `sched_getaffinity`, and ASL boundary cases (`IsaConformance.lean`). |
+| [`Conformance/`](Conformance/) & [`SystemISATest.lean`](SystemISATest.lean) | Kernel-checked (`decide +kernel`) and relational conformance theorems over `decode`, `encode`, `execInstPure`, `brk`, `clock_gettime`, `getrandom`, `sched_getaffinity`, ASL boundary cases (`IsaConformance.lean`), and privileged `SystemISA` exception/trap/decode conformance plus `EL0t` flat-memory embedding (`SystemISATest.lean`). |
 | [`Generators/`](Generators/) & [`Fixtures/`](Fixtures/) | Multi-instruction ISA test generators (`ExternalSuites.lean`, `HandWrittenVectors.lean`, `RandomFuzz.lean`, `CompiledBinary.lean`, `TrustedSuite.lean`), host Linux VFS/`mmap` trace generators (`SyscallTraces.lean`), and compiled `rustc -O` Rust crates (`Fixtures/compiled-binary/`). |
 | [`ElfLoaderDiff/`](ElfLoaderDiff/README.md) | Multi-compiler static `ET_EXEC` corpus, linker-produced reject binaries, and `qemu-aarch64` GDB entry snapshots testing `ElfImage.parse` and `ElfImage.loadState`. |
 | [`SyscallDiff/`](SyscallDiff/README.md) & `SyscallDiff.lean` | Freestanding `#![no_std]` `syscall_probe.elf` binary and runner testing 29 of the 31 modeled Linux `7.3` syscalls against `qemu-aarch64` (`readv` / `writev` are covered by kernel-checked equivalence to `read` / `write` in [`Regression/ReadWritev.lean`](Regression/ReadWritev.lean), not by `qemu` differential probes) (plus an unexercised `record-json` mode for native AArch64 Linux). |
@@ -68,7 +68,7 @@ Run this pass on its own with `cargo run --release --locked --manifest-path tool
 
 ### ASL manual inspection, conformance theorems, and unit tests
 
-Alongside differential fuzzing, each instruction's Lean decode and execute clauses are audited against ARM's official XML/ASL specification (`ISA_A64_xml_A_profile-2026-06`), extracted per instruction by `tools/dev/arm-asl-extract`. Boundary cases found during ASL review and proof campaigns are locked in permanently by kernel-checked (`decide +kernel`) conformance theorems in [`Conformance/IsaConformance.lean`](Conformance/IsaConformance.lean) (`PMULL`/`PMULL2`, AdvSIMD shifts/immediates, SHA/crypto extensions, fail-closed `brk`, relational `clock_gettime`/`getrandom`/`sched_getaffinity`, and ASL edge cases such as `BLR X30` and `FMADD` NaN propagation), alongside syscall regression suites in [`Regression/StdSyscalls.lean`](Regression/StdSyscalls.lean) and [`Regression/SyscallFamilies.lean`](Regression/SyscallFamilies.lean), compile-time byte-splicing tests in [`Regression/IncludeBytes.lean`](Regression/IncludeBytes.lean), and ASCII/decimal macro tests in [`AsciiTests.lean`](AsciiTests.lean).
+Alongside differential fuzzing, each instruction's Lean decode and execute clauses are audited against ARM's official XML/ASL specification (`ISA_A64_xml_A_profile-2026-06`), extracted per instruction by `tools/dev/arm-asl-extract`. Boundary cases found during ASL review and proof campaigns are locked in permanently by kernel-checked (`decide +kernel`) conformance theorems in [`Conformance/IsaConformance.lean`](Conformance/IsaConformance.lean) (`PMULL`/`PMULL2`, AdvSIMD shifts/immediates, SHA/crypto extensions, fail-closed `brk`, relational `clock_gettime`/`getrandom`/`sched_getaffinity`, and ASL edge cases such as `BLR X30` and `FMADD` NaN propagation) and privileged CPU core conformance & `EL0t` flat-memory embedding theorems in [`SystemISATest.lean`](SystemISATest.lean), alongside syscall regression suites in [`Regression/StdSyscalls.lean`](Regression/StdSyscalls.lean) and [`Regression/SyscallFamilies.lean`](Regression/SyscallFamilies.lean), compile-time byte-splicing tests in [`Regression/IncludeBytes.lean`](Regression/IncludeBytes.lean), and ASCII/decimal macro tests in [`AsciiTests.lean`](AsciiTests.lean).
 
 ---
 
@@ -78,12 +78,12 @@ We verify optimized compiled code (`--release` / `-O2`) built with deterministic
 
 Whole-binary execution (`Step`) fetches every instruction directly from executable memory with zero external hook overrides; `spec-oracle` can still probe compiled binaries in Unicorn during campaign development.
 
-Rust test suites in `rust-obj2lean` check object placement, relocation patching, and static ELF matching:
-- **Object placement and static ELF matching ([`untrusted_atoms/tests.rs`](../../tools/rust-obj2lean/src/untrusted_atoms/tests.rs)):** exercises `AtomSep.ObjLink` atom extraction, AArch64 relocation/relaxation encoders, out-of-range `call26` veneer thunks, and live `zig cc -Wl,--gc-sections` static ELF placement matching (`match_elf_placement`).
+Rust test suites in `elf2lean` check object placement, relocation patching, and static ELF matching:
+- **Object placement and static ELF matching ([`untrusted_atoms/tests.rs`](../../tools/elf2lean/src/untrusted_atoms/tests.rs)):** exercises `AtomSep.ObjLink` atom extraction, AArch64 relocation/relaxation encoders, out-of-range `call26` veneer thunks, and live `zig cc -Wl,--gc-sections` static ELF placement matching (`match_elf_placement`).
 
 Run the suite with:
 ```bash
-cargo test --locked --manifest-path tools/Cargo.toml -p rust-obj2lean untrusted_atoms -- --nocapture
+cargo test --locked --manifest-path tools/Cargo.toml -p elf2lean untrusted_atoms -- --nocapture
 ```
 A pass means every placed byte and relocation matches `ld.lld` across layouts and every invalid layout is rejected.
 
@@ -185,7 +185,7 @@ cargo test --locked --manifest-path tools/Cargo.toml -p run-trusted-tests
 cargo run --release --locked --manifest-path tools/Cargo.toml --bin run-trusted-tests
 
 # 5. Run ld.lld placed-library differential suites and live multi-compiler QEMU checks:
-REQUIRE_LINK_DIFF=1 cargo test --locked --manifest-path tools/Cargo.toml -p rust-obj2lean test_infra::placed_lld_diff -- --nocapture
+REQUIRE_LINK_DIFF=1 cargo test --locked --manifest-path tools/Cargo.toml -p elf2lean test_infra::placed_lld_diff -- --nocapture
 ./scripts/elf-loader-diff run
 ./scripts/process-e2e build --check && ./scripts/process-e2e regen --check
 ```

@@ -1540,12 +1540,12 @@ theorem gib2IfacePred_inplace (oldReq pa sa : Nat) :
 
 theorem gib2IfacePred_mremap (oldReq pa sa : Nat) :
     ReallocMremapStepAt .gib2 Gib2IfacePred Gib2IfacePred oldReq pa sa := by
-  intro st pe se allocId newReq gPos off hgPos hidx0 newBase newPages hinv _ hP hsl0 _ hmp hnp _ hthr _ hpc _ _ _ _
+  intro st pe se allocId newReq gPos off hgPos hidx0 newBase newPages hinv _ hP hsl0 hsc hmp hnp _ hthr _ hpc _ _ _ _
   dsimp only [Gib2IfacePred] at hP ⊢
   have hgw := (mallocngStateInv_group_props hinv).1 (st.groups[gPos]'hgPos) (List.getElem_mem hgPos)
   have hsf := reallocSlotFacts_of_userAlloc hgw hidx0 hsl0
   have hmono : mmapAllocPageBytes newReq (16 * off) ≤ mmapAllocPageBytes newReq 4080 := by
-    have hoff := hsf.off_le255
+    have hoff := hsf.off_ok.1 hsc
     unfold mmapAllocPageBytes Arm64.Process.pageAlignUp Arm64.Obj.pageSize
     exact Nat.mul_le_mul_right _ (Nat.div_le_div_right (by omega))
   have hub4080 : mmapAllocPageBytes newReq 4080 ≤ newReq + 20 + 4080 + 4096 - 1 :=
@@ -1640,7 +1640,9 @@ theorem libc_realloc_null_p_gib2_sym_ok {onExit : ProcessOutcome → Prop}
         physAvail slotsAvail 4960) := by
   rw [hpl.sym_libc_realloc]
   exact libc_realloc_null_atom_ok (MallocngHeapPAt .gib2 P γ pl) (MallocngBlock γ)
-    physAvail slotsAvail hpl hcode_lr (h_malloc physAvail slotsAvail)
+    physAvail slotsAvail hpl hcode_lr
+    (VerifiedLibraries.Mallocng.mallocngHeapPAt_dup_tpidr .gib2 P γ pl physAvail slotsAvail)
+    (h_malloc physAvail slotsAvail)
 
 theorem realloc_null_p_gib2_sym_ok {onExit : ProcessOutcome → Prop}
     {ctx : SepProp} [SepPersistent ctx] {P : HeapStatePred} {γ : GName} {pl : LinkPlacement}

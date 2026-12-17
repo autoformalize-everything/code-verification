@@ -15,8 +15,8 @@ public import Computational.Tests.AEAD.HMACTest
 public meta import Computational.Tests.AEAD.HMACTest -- shake: keep
 public import LibsignalBinary.Specifications.LibsignalTripleRatchet
 public meta import LibsignalBinary.Specifications.LibsignalTripleRatchet -- shake: keep
-public import LibsignalBinary.Proofs.TripleRatchetReprGhostDefs
-public meta import LibsignalBinary.Proofs.TripleRatchetReprGhostDefs -- shake: keep
+public import LibsignalBinary.UntrustedSpecs.Wire.TripleRatchetDefs
+public meta import LibsignalBinary.UntrustedSpecs.Wire.TripleRatchetDefs -- shake: keep
 
 /-!
 # Executable Run Tests for the Triple-Ratchet Session Entry Points (`Program.pureMem`)

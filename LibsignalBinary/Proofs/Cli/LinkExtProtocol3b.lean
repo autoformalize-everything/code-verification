@@ -504,6 +504,7 @@ theorem direct_spqr_error_invalid_params_ok {onExit : ProcessOutcome → Prop} {
       (Entails.trans hsubF hcode_ref) hstrF (Entails.trans hsubF hcode_pad)
       (Entails.trans hsubF hcode_str) hvt_align (Entails.trans hsubF hvt_slot)
       (AbiCallOk.mono_ctx hsubF (hws_msg sPtr)))
+  dsimp only [ctxF, msgBytes] at hcodeF hfw
   sym_call hfw; sep_rw [Entails.of_eq hsp_bs.symm]; sym_steps; sym_stack_free; sym_ret
   have herr : (ptsTo sPtr .discarded msgBytes ∗ ptsTo rb.x0 dq bs) ⊢
       SpqrErrorOwn rb.x0 dq (.invalidParams msg) := by
@@ -515,6 +516,6 @@ theorem direct_spqr_error_invalid_params_ok {onExit : ProcessOutcome → Prop} {
       (sepConj_mono_right _ (Entails.trans ?_ (sepExists_intro _ sPtr)))
     exact pure_sepConj_intro_left ⟨hs8, hs16, hsBd⟩ Entails.rfl
   (try sep_rw [affine_elim (ptsTo (pl.atomAddr spqrErrorFmtJtAtom.id) .discarded spqrErrorFmtJtAtom.bytes)])
-  sep_rw [herr] <;> (first | exact bupd_intro _ _ (by sep_cancel) | sep_cancel)
+  sep_rw [herr]; sep_cancel
 
 end LibsignalBinary.Proofs.Cli.LinkExtProtocol3b

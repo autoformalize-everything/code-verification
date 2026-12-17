@@ -584,15 +584,13 @@ theorem step_ser_prologue {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
           show (sp + 0x36c8#64) + BitVec.ofNat 64 8 = sp + 0x36d0#64 by rw [BitVec.add_assoc]; rfl,
           show (sp + 0x36d0#64) + BitVec.ofNat 64 8 = sp + 0x36d8#64 by rw [BitVec.add_assoc]; rfl]
     -- Convert zeroed `[sp + 0x10d0..0x1110)` to `ptsToUninit (sp + 0x10d0#64) 64` and fold `msg` + `desc`
-    have hrs_pk : AtomSep.Pure.readSlice (List.drop 32 hdr64) 0 32 = hdr64.drop 32 := by
-      dsimp only [AtomSep.Pure.readSlice]; rw [List.drop_zero]; simp [hhdr]
     have hx0_add : Add.add (sp + 12288#64) 1728#64 = sp + 0x36c0#64 := by
       change (sp + 12288#64) + 1728#64 = sp + 0x36c0#64; rw [BitVec.add_assoc]; rfl
     have hx1_add : Add.add (sp + 4096#64) 208#64 = sp + 0x10d0#64 := by
       change (sp + 4096#64) + 208#64 = sp + 0x10d0#64; rw [BitVec.add_assoc]; rfl
     have hx2_add : Add.add (sp + 4096#64) 2768#64 = sp + 0x1ad0#64 := by
       change (sp + 4096#64) + 2768#64 = sp + 0x1ad0#64; rw [BitVec.add_assoc]; rfl
-    rw [hrs_pk, show BitVec.zeroExtend 64 (BitVec.truncate 32 64#64) = 64#64 from rfl,
+    rw [show BitVec.zeroExtend 64 (BitVec.truncate 32 64#64) = 64#64 from rfl,
         show Add.add sp 2224#64 = sp + 0x8b0#64 from rfl, hx0_add, hx1_add, hx2_add,
         show Add.add (sp + 0x8b0#64) 264#64 = sp + 0x9b8#64 by
           change (sp + 0x8b0#64) + 264#64 = sp + 0x9b8#64; rw [BitVec.add_assoc]; rfl,

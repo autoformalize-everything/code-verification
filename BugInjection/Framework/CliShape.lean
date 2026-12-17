@@ -17,10 +17,10 @@ public import Symbolic.Proofs.LegacyFromInit.Binary
 /-!
 # CLI Refinement Shape and Setup Helpers
 
-**Checked by Lean.** Bug-injection harness infrastructure outside every promoted headline's trusted
-base. Defines witness setup records and byte-decoding helpers (`PQXDHSpqrSetup`,
-`CompKyberCorrectOn`, `SetupMatches`, `natBytes`, `hexBytes`, `CliSetupMatches`) and the
-`RefinementShape` `cliCompShape` instantiated directly over `elfRel elf` (`Program.pureMem`).
+Bug-injection harness infrastructure outside every promoted headline's trusted base. Defines
+witness setup records and byte-decoding helpers (`PQXDHSpqrSetup`, `CompKyberCorrectOn`,
+`SetupMatches`, `natBytes`, `hexBytes`, `CliSetupMatches`) and the `RefinementShape` `cliCompShape`
+instantiated directly over `elfRel elf` (`Program.pureMem`).
 -/
 
 @[expose] public section

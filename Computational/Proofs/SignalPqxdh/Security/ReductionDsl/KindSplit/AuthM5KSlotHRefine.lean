@@ -220,6 +220,11 @@ private theorem isTargetB2RootKeyE_eq
 
 end SlotCrossCtx
 
+attribute [local irreducible] prepareAuthM5SendKC finishUnifSendKC
+  prepareAuthM5RecvKC finishAuthM5RecvKC
+  evalSlotRecvSchedPreKC evalSlotTargetForgedPrimKC evalSlotTargetForgedChalKC
+  roM5ShadowArmC roRootM5ShadowArmC
+
 /-! ## Section 2: Legacy Hoisted Leg Elimination Lemmas -/
 
 set_option maxHeartbeats 600000 in
@@ -291,7 +296,8 @@ private theorem m5SlotRecvPrimClosedHC_elim (P : Primitives) (S : Setup) (K_on K
     simp only [simulateQ_bind, map_bind]
     have hTag := prepareAuthM5RecvKC_idealS false S K_on opk
       (Var.zero : Var [authM5StateTy, _] _)
-      (Var.zero : Var [recvQTy, m5SlotMetaTy, authM5StateTy, _] _) _ (mem_support_simulateQ _ _ hp?)
+      (Var.zero : Var [recvQTy, m5SlotMetaTy, authM5StateTy, _] _) _
+      (by with_reducible exact mem_support_simulateQ _ _ hp?)
     refine bind_congr_eq ?_ fun pre? _ => ?_
     · exact congrArg (simulateQ (primElim0 P)) (evalSlotRecvSchedPreKC_ce rfl rfl rfl)
     cases pre? with
@@ -378,7 +384,8 @@ private theorem slotRoArmC_idealS {ι : Type} {T : OracleSpec.{0, 0} ι} (A : At
   unfold slotRoArmC at hp
   simp only [Comp.eval, mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hp
   rcases hp with ⟨q, hq, rfl⟩
-  exact roM5ShadowArmC_idealS A false cap _ _ _ hq
+  simp only [slotIdealS, Expr.eval, Expr.v0, Expr.v2, Env.get]
+  simpa only [Expr.eval, Expr.v1, Env.get] using roM5ShadowArmC_idealS A false cap _ _ _ hq
 
 private theorem slotRoRootArmC_idealS {ι : Type} {T : OracleSpec.{0, 0} ι} (A : AtomicIface T) (cap : ℕ)
     {Γ : List (Ty pqAtomicSig)} (xv : ((PB 32).prod (PB 32)).denote) (sR : m5SlotShadowStTy.denote)
@@ -391,7 +398,8 @@ private theorem slotRoRootArmC_idealS {ι : Type} {T : OracleSpec.{0, 0} ι} (A 
   · simp only [support_pure, Set.mem_singleton_iff] at hp; subst hp; rfl
   · simp only [mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hp
     rcases hp with ⟨q, hq, rfl⟩
-    exact roRootM5ShadowArmC_idealS A false cap _ _ _ hq
+    simp only [slotIdealS, Expr.eval, Expr.v0, Expr.v1, Expr.v2, Env.get]
+    simpa only [Expr.eval, Expr.v1, Env.get] using roRootM5ShadowArmC_idealS A false cap _ _ _ hq
 
 attribute [local irreducible] slotRoArmC slotRoRootArmC slotSyncMetaC AuthM5KBase.syncM5ShadowRespC
   m5SlotSendClosedHC m5SlotSendClosedKC m5SlotRecvPrimClosedHC m5SlotRecvPrimClosedKC

@@ -13,6 +13,7 @@ import ProofLib.VDec
 import ProofLib.VDec.IR.Tactics
 import ProofLib.VDec.IR.SimdLib
 import ProofLib.Sep.Tactics
+import ProofLib.SymExec.Stepper
 
 /-!
 # VDec Stuck-PC, Exit-Hook, Indirect Call, & VReg Entry-Loc Regression Tests

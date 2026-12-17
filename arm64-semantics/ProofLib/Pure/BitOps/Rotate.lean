@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Arm64.Trusted.Pure
+public import AsmCore.Pure
 
 /-!
 # Pure Bit Rotations & Bit-Reversal Algebra (`ProofLib.Pure.BitOps.Rotate`)

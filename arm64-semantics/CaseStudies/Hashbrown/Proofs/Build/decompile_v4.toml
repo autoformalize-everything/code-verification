@@ -1,0 +1,237 @@
+# Copyright 2026 Google LLC
+#
+# All code is licensed under the Apache License, Version 2.0 (the "Apache 2.0"); you may not use this file except in compliance with the Apache 2.0 license. You may obtain a copy of the License at https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Declarative ProofLib V4 (`Arm64AtomBridge`, `NoTpidr`, `With`) decompilation configuration for
+# `CaseStudies/Hashbrown` (`Generated/V4/*V4.lean`, gitignored — zero committed V4 IR).
+
+base_dir = "../.."
+atoms = "Generated/HashbrownAtoms.lean"
+out_dir = "Generated/V4"
+v4 = true
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_l2 = true
+
+v4_callee_stacks = [
+  "memset:32",
+  "memmove:32",
+  "write:64",
+  "_RNvCs1njKG4L9aB3_7___rustc35___rust_no_alloc_shim_is_unstable_v2:0",
+  "_RNvCs1njKG4L9aB3_7___rustc12___rust_alloc:64",
+  "_RNvCs1njKG4L9aB3_7___rustc14___rust_dealloc:64",
+  "_RINvMs6_NtCs89ugn4b1LpI_9hashbrown3rawINtB6_8RawTableTyyEE14reserve_rehashNCINvNtB8_3map11make_hasheryyNtCshFcXHcRlu86_18hashbrown_verified13FxBuildHasherE0EB1F_:192",
+  "_RNvNtNtCsiKaSbYLw9fL_3std2io5stdio5stdin:64",
+  "_RNvXs3_NtNtCsiKaSbYLw9fL_3std2io5stdioNtB5_5StdinNtB7_4Read11read_to_end:256",
+  "_RNvNtNtCsiKaSbYLw9fL_3std2io5stdio6__print:64",
+  "_RNvXso_NtNtCsiKaSbYLw9fL_3std2io5stdioNtB5_6StderrNtB7_5Write9write_all:128",
+  "_RNvXsp_NtNtCsiKaSbYLw9fL_3std2io5stdioRNtB5_6StderrNtB7_5Write9write_all:64",
+  "_RNvXsd_NtNtCs2kXltWtc1W_4core2io5errorNtB5_11CustomOwnerNtNtNtB9_3ops4drop4Drop4drop:64",
+  "_RNvNtCsiKaSbYLw9fL_3std2rt19lang_start_internal:64",
+  "hashbrown_new:0",
+  "hashbrown_len:0",
+  "hashbrown_is_empty:0",
+  "hashbrown_contains_key:0",
+  "hashbrown_get:0",
+  "hashbrown_remove:0",
+  "hashbrown_clear:64",
+  "hashbrown_drop:64",
+  "hashbrown_with_capacity:128",
+  "hashbrown_insert:256",
+  "atom:rNvCsgSBH4q8JdHO_13hashbrown_cli8bytes_eqAtomId:0",
+  "atom:rNvCsgSBH4q8JdHO_13hashbrown_cli12strip_prefixAtomId:48",
+  "atom:rNvCsgSBH4q8JdHO_13hashbrown_cli16split_once_spaceAtomId:0",
+  "atom:rNvCsgSBH4q8JdHO_13hashbrown_cli17parse_decimal_u64AtomId:0",
+  "atom:rNvCsgSBH4q8JdHO_13hashbrown_cli13parse_commandAtomId:128",
+  "atom:rNvCsgSBH4q8JdHO_13hashbrown_cli10print_boolAtomId:64",
+  "atom:rNvCsgSBH4q8JdHO_13hashbrown_cli9print_u64AtomId:128",
+  "atom:rINvNtNtCsiKaSbYLw9fL_3std3sys9backtrace28_rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECsgSBH4q8JdHO_13hashbrown_cliAtomId:64",
+]
+
+# --- Basic Map Operations (5 atoms) ---
+
+[[fn]]
+atom = "hashbrown_len"
+fn_name = "hbLen"
+args = ["x0"]
+ret = ["x0"]
+out = "HbLenV4.lean"
+
+[[fn]]
+atom = "hashbrown_is_empty"
+fn_name = "hbIsEmpty"
+args = ["x0"]
+ret = ["x0"]
+out = "HbIsEmptyV4.lean"
+
+[[fn]]
+atom = "hashbrown_new"
+fn_name = "hbNew"
+args = ["x8"]
+ret = []
+out = "HbNewV4.lean"
+
+[[fn]]
+atom = "hashbrown_clear"
+fn_name = "hbClear"
+args = ["x0"]
+ret = []
+call_sigs = { "memset" = [3, 1] }
+out = "HbClearV4.lean"
+
+[[fn]]
+atom = "hashbrown_drop"
+fn_name = "hbDrop"
+args = ["x0"]
+ret = []
+call_sigs = { "_RNvCs1njKG4L9aB3_7___rustc14___rust_dealloc" = [3, 0] }
+out = "HbDropV4.lean"
+
+# --- Read Map Operations (2 atoms) ---
+
+[[fn]]
+atom = "hashbrown_contains_key"
+fn_name = "hbContainsKey"
+args = ["x0", "x1"]
+ret = ["x0"]
+out = "HbContainsKeyV4.lean"
+
+[[fn]]
+atom = "hashbrown_get"
+fn_name = "hbGet"
+args = ["x0", "x1"]
+ret = ["x0", "x1"]
+out = "HbGetV4.lean"
+
+# --- Mut Map Operations (3 atoms) ---
+
+[[fn]]
+atom = "hashbrown_remove"
+fn_name = "hbRemove"
+args = ["x0", "x1"]
+ret = ["x0", "x1"]
+out = "HbRemoveV4.lean"
+
+[[fn]]
+atom = "hashbrown_with_capacity"
+fn_name = "hbWithCapacity"
+args = ["x0", "x8"]
+ret = []
+call_sigs = { "_RNvCs1njKG4L9aB3_7___rustc35___rust_no_alloc_shim_is_unstable_v2" = [0, 0], "_RNvCs1njKG4L9aB3_7___rustc12___rust_alloc" = [2, 1], "memset" = [3, 1] }
+v4_dead_offsets = [0xfc, 0x108]
+out = "HbWithCapacityV4.lean"
+
+# Note: `hashbrown_insert` is omitted until `tools/vdec` emits `Arm64BlockHint.undefLocs`
+# for conditionally-initialized register `x11` at block `0x34` (instead of trailing `Op.undef`
+# before branch terminators, which `checkArm64Atom` rejects).
+# `unixStderrWriteAll` is omitted until `tools/vdec` emits `Arm64AtomHints.gotRefs` for
+# `.adrGotPage`/`.ld64GotLo12Nc` relocations.
+
+# --- Reserve / Rehash (1 large atom) ---
+
+[[fn]]
+atom = "rINvMs6_NtCs89ugn4b1LpI_9hashbrown3rawINtB6_8RawTableTyyEE14reserve_rehashNCINvNtB8_3map11make_hasheryyNtCshFcXHcRlu86_18hashbrown_verified13FxBuildHasherE0EB1F"
+fn_name = "hbReserveRehash"
+args = ["x0", "x1", "x2", "x3"]
+ret = ["x0"]
+call_sigs = { "_RNvCs1njKG4L9aB3_7___rustc35___rust_no_alloc_shim_is_unstable_v2" = [0, 0], "_RNvCs1njKG4L9aB3_7___rustc12___rust_alloc" = [2, 1], "memset" = [3, 1], "_RNvCs1njKG4L9aB3_7___rustc14___rust_dealloc" = [3, 0], "memmove" = [3, 1] }
+v4_dead_offsets = [0x3f0, 0x428]
+shards = 4
+out = "HbReserveRehashV4.lean"
+
+# --- CLI Parsing (5 atoms) ---
+
+[[fn]]
+atom = "rNvCsgSBH4q8JdHO_13hashbrown_cli8bytes_eq"
+fn_name = "cliBytesEq"
+args = ["x0", "x1", "x2", "x3"]
+ret = ["x0"]
+out = "CliBytesEqV4.lean"
+
+[[fn]]
+atom = "rNvCsgSBH4q8JdHO_13hashbrown_cli12strip_prefix"
+fn_name = "cliStripPrefix"
+args = ["x0", "x1", "x2", "x3"]
+ret = ["x0", "x1"]
+call_sigs = { "atom:rNvCsgSBH4q8JdHO_13hashbrown_cli8bytes_eqAtomId" = [4, 1] }
+out = "CliStripPrefixV4.lean"
+
+[[fn]]
+atom = "rNvCsgSBH4q8JdHO_13hashbrown_cli16split_once_space"
+fn_name = "cliSplitOnceSpace"
+args = ["x0", "x1", "x8"]
+ret = []
+out = "CliSplitOnceSpaceV4.lean"
+
+[[fn]]
+atom = "rNvCsgSBH4q8JdHO_13hashbrown_cli17parse_decimal_u64"
+fn_name = "cliParseDecimalU64"
+args = ["x0", "x1"]
+ret = ["x0", "x1"]
+out = "CliParseDecimalU64V4.lean"
+
+[[fn]]
+atom = "rNvCsgSBH4q8JdHO_13hashbrown_cli13parse_command"
+fn_name = "cliParseCommand"
+args = ["x0", "x1", "x8"]
+ret = []
+call_sigs = { "atom:rNvCsgSBH4q8JdHO_13hashbrown_cli12strip_prefixAtomId" = [4, 2], "atom:rNvCsgSBH4q8JdHO_13hashbrown_cli16split_once_spaceAtomId" = { args = 2, rets = 0, sret = true }, "atom:rNvCsgSBH4q8JdHO_13hashbrown_cli17parse_decimal_u64AtomId" = [2, 2], "atom:rNvCsgSBH4q8JdHO_13hashbrown_cli8bytes_eqAtomId" = [4, 1] }
+shards = 2
+out = "CliParseCommandV4.lean"
+
+# --- CLI I/O & Entry Shims (6 atoms; unixStderrWriteAll uses GOT relocs) ---
+
+[[fn]]
+atom = "rNvCsgSBH4q8JdHO_13hashbrown_cli10print_bool"
+fn_name = "cliPrintBool"
+args = ["x0"]
+ret = []
+call_sigs = { "_RNvNtNtCsiKaSbYLw9fL_3std2io5stdio6__print" = [2, 0] }
+out = "CliPrintBoolV4.lean"
+
+[[fn]]
+atom = "rNvCsgSBH4q8JdHO_13hashbrown_cli9print_u64"
+fn_name = "cliPrintU64"
+args = ["x0"]
+ret = []
+call_sigs = { "_RNvNtNtCsiKaSbYLw9fL_3std2io5stdio6__print" = [2, 0] }
+out = "CliPrintU64V4.lean"
+
+[[fn]]
+atom = "main"
+fn_name = "cMain"
+args = ["x0", "x1"]
+ret = ["x0"]
+call_sigs = { "_RNvNtCsiKaSbYLw9fL_3std2rt19lang_start_internal" = [5, 1] }
+out = "CMainV4.lean"
+
+[[fn]]
+atom = "rNCINvNtCsiKaSbYLw9fL_3std2rt10lang_startNtNtB6_7process8ExitCodeE0CsgSBH4q8JdHO_13hashbrown_cli"
+fn_name = "langStartClosure"
+args = ["x0"]
+ret = ["x0"]
+call_sigs = { "atom:rINvNtNtCsiKaSbYLw9fL_3std3sys9backtrace28_rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECsgSBH4q8JdHO_13hashbrown_cliAtomId" = [1, 1] }
+out = "LangStartClosureV4.lean"
+
+[[fn]]
+atom = "rNSNvYNCINvNtCsiKaSbYLw9fL_3std2rt10lang_startNtNtBb_7process8ExitCodeE0INtNtNtCs2kXltWtc1W_4core3ops8function6FnOnceuE9call_once6vtableCsgSBH4q8JdHO_13hashbrown_cli"
+fn_name = "langStartVtableShim"
+args = ["x0"]
+ret = ["x0"]
+call_sigs = { "atom:rINvNtNtCsiKaSbYLw9fL_3std3sys9backtrace28_rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECsgSBH4q8JdHO_13hashbrown_cliAtomId" = [1, 1] }
+out = "LangStartVtableShimV4.lean"
+
+# --- Rust Main (1 large atom) ---
+
+[[fn]]
+atom = "rNvCsgSBH4q8JdHO_13hashbrown_cli4main"
+fn_name = "cliRustMain"
+args = []
+ret = ["x0"]
+call_sigs = { "_RNvNtNtCsiKaSbYLw9fL_3std2io5stdio5stdin" = [0, 1], "_RNvXs3_NtNtCsiKaSbYLw9fL_3std2io5stdioNtB5_5StdinNtB7_4Read11read_to_end" = [2, 2], "_RNvCs1njKG4L9aB3_7___rustc14___rust_dealloc" = [3, 0], "hashbrown_new" = { args = 0, rets = 0, sret = true }, "hashbrown_remove" = [2, 2], "atom:rNvCsgSBH4q8JdHO_13hashbrown_cli13parse_commandAtomId" = { args = 2, rets = 0, sret = true }, "hashbrown_is_empty" = [1, 1], "atom:rNvCsgSBH4q8JdHO_13hashbrown_cli10print_boolAtomId" = [1, 0], "_RNvXso_NtNtCsiKaSbYLw9fL_3std2io5stdioNtB5_6StderrNtB7_5Write9write_all" = [3, 1], "hashbrown_get" = [2, 2], "hashbrown_contains_key" = [2, 1], "hashbrown_len" = [1, 1], "atom:rNvCsgSBH4q8JdHO_13hashbrown_cli9print_u64AtomId" = [1, 0], "hashbrown_insert" = [3, 2], "hashbrown_clear" = [1, 0], "hashbrown_drop" = [1, 0], "hashbrown_with_capacity" = { args = 1, rets = 0, sret = true }, "_RNvNtNtCsiKaSbYLw9fL_3std2io5stdio6__print" = [2, 0], "_RNvXsd_NtNtCs2kXltWtc1W_4core2io5errorNtB5_11CustomOwnerNtNtNtB9_3ops4drop4Drop4drop" = [1, 0] }
+shards = 4
+out = "CliRustMainV4.lean"

@@ -1,6 +1,6 @@
 # `snapshot-link`: link an exported image into a runnable executable (`[OUTSIDE TCB]`)
 
-`snapshot-link` links `translation.toml` C/Rust builds with stock `ld.lld` (`--stock`) into deterministic static AArch64 `ET_EXEC` executables consumed by whole-binary `ElfRunsTo` proofs, `rust-obj2lean` static ELF placement matching, and [`proc-snapshot`](../proc-snapshot/README.md). Nothing it produces is trusted: `ElfImage.parse` and `elab_static_carve` verify the resulting ELF image directly in the Lean kernel.
+`snapshot-link` links `translation.toml` C/Rust builds with stock `ld.lld` (`--stock`) into deterministic static AArch64 `ET_EXEC` executables consumed by whole-binary `ElfRunsTo` proofs, `elf2lean` static ELF placement matching, and [`proc-snapshot`](../proc-snapshot/README.md). Nothing it produces is trusted: `ElfImage.parse` and `elab_static_carve` verify the resulting ELF image directly in the Lean kernel.
 
 ## Usage
 
@@ -42,7 +42,7 @@ snapshot-link \
   is placed automatically: the first at `0x400000`, a later one at the first page boundary after
   every earlier image. Images must not overlap, and every base must be page aligned and at least
   one page above zero. The ELF and program headers go in the page below the lowest image.
-- Each image keeps the exact bytes `rust-obj2lean` exported for it, at `base + offset`. Image 0
+- Each image keeps the exact bytes `elf2lean` exported for it, at `base + offset`. Image 0
   uses the same section and symbol names as a single-image link, so a one-image link is unchanged;
   image `k > 0` uses `.img<k>.*` sections and its own `PT_LOAD` segments.
 - An extern function of one image that another image exports branches to that definition (with
@@ -87,14 +87,14 @@ snapshot-link --main-rust Implementation/my_app/Cargo.toml --out-dir out --name 
 
 ## Recipe
 
-1. Extract and link the objects exactly as `rust-obj2lean` does (same `.o` files, no recompilation).
+1. Extract and link the objects exactly as `elf2lean` does (same `.o` files, no recompilation).
 2. Rename each extern reference to a per-stub symbol (`llvm-objcopy --redefine-sym`), and
    assemble one 4-byte stub per extern with the pinned `zig cc`. `--stubs zero` gives `.word 0`,
    which is byte-identical to the exported image; `--stubs branch` gives `b <real function>`;
    `--stubs mixed` (or `--stubs zero --branch-stubs <names>`) emits `b <real function>` only for
    the selected externs (rejected if any name is absent from the image's extern stubs) and `.word 0`
    for the rest. When `--native-objects` is passed, selected `[[native_objects]]` are compiled with
-   the `rust-obj2lean` compiler and flag pipeline; when `--musl-string` is passed, selected `.lo`
+   the `elf2lean` compiler and flag pipeline; when `--musl-string` is passed, selected `.lo`
    members (`memcpy,memset,memmove,memcmp,bcmp` by default, or any `--native-only` subset of the 10
    `VerifiedLibraries/Musl` members) are extracted directly from the pinned Rust 1.98.1 bundled
    `aarch64-unknown-linux-musl` `self-contained/libc.a` (`SHA-256 = b03473b6...`) without `zig cc`
@@ -140,7 +140,7 @@ snapshot-link --stock [--stock-keep-library] [--stock-lld-arg=<arg>]... \
   --out-dir <dir> --name <exe>
 ```
 
-- **Inputs.** The library objects are the exact relocatable objects `rust-obj2lean` extracts for
+- **Inputs.** The library objects are the exact relocatable objects `elf2lean` extracts for
   each `--config`, unrenamed and with no stubs, linked in `--config` order. With `--main-c` or a
   `staticlib` `--main-rust`, they are combined with `main` and the musl runtime of a `zig cc`
   link.
@@ -248,7 +248,7 @@ The command writes three files:
 
   It also reports function survival and symbol visibility, ICF folds, the contiguity of library
   text and data, GOT slots, thunks and `.eh_frame`. Finally it checks whether the library text
-  keeps the `rust-obj2lean` trusted-linker layout: one address delta for all text sections, and no
+  keeps the `elf2lean` trusted-linker layout: one address delta for all text sections, and no
   differences in non-relocated bytes.
 
 `scripts/dev/stock-link-fixture [--check]` regenerates or drift-checks committed stock-link fixtures across `CaseStudies/<Campaign>/`.

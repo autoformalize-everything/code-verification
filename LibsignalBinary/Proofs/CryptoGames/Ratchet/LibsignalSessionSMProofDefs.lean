@@ -12,26 +12,11 @@ module
 public import LibsignalBinary.Specifications.CryptoGames.Ratchet.LibsignalSessionSM
 public import LibsignalBinary.Specifications.CryptoGames.Ratchet.LibsignalSession
 public import LibsignalBinary.Specifications.CryptoGames.Party
+public import LibsignalBinary.UntrustedSpecs.Crypto.RatchetDefs
 
 /-!
 # Proof-Side Definitions for `LibsignalSessionSM`
 
-Ghost-epoch alignment predicate and tuple equivalence for `InitKeys`.
+Re-exports `CryptoGames.LibsignalSession.GhostState.Aligned` and
+`CryptoGames.LibsignalSession.InitKeys.equiv` from `LibsignalBinary.UntrustedSpecs.Crypto.RatchetDefs`.
 -/
-
-public section
-
-namespace CryptoGames
-namespace LibsignalSession
-
-@[expose] def GhostState.Aligned {PQ : Type} (g : GhostState PQ) : Prop :=
-  g.chainEpochs.length = g.session.receiverChains.length
-
-@[expose] def InitKeys.equiv : (BitVec 256 × BitVec 256 × BitVec 256 × BitVec 256 × BitVec 256) ≃ InitKeys where
-  toFun x := ⟨x.1, x.2.1, x.2.2.1, x.2.2.2.1, x.2.2.2.2⟩
-  invFun k := (k.rootKey, k.chainKey, k.bobSpkCoins, k.aliceRatchetCoins, k.pqrKey)
-  left_inv _ := rfl
-  right_inv _ := rfl
-
-end LibsignalSession
-end CryptoGames

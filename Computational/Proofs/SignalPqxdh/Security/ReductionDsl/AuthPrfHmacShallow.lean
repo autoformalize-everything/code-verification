@@ -45,15 +45,13 @@ open OracleSpec OracleComp
 theorem prfHmacMuKey_eq (i : ℕ) (st : PrfHmacMuState) :
     prfHmacMuKey i st = embedPrim (spec := prfHmacSpec) (hmKeyP i st) := by
   unfold prfHmacMuKey hmKeyP
-  rcases h : st.keys.lookup i with _ | e
-  · simp only [embedPrim_bind, embedPrim_pure]
-    rfl
-  · rfl
+  rcases st.keys.lookup i with _ | _ <;> simp only [embedPrim_bind, embedPrim_pure]
+  rfl
 
 theorem embedPrim_ite {ι : Type} {spec : OracleSpec.{0, 0} ι} {α : Type} (c : Prop) [Decidable c]
     (a b : OracleComp PrimBaseSpec α) :
-    embedPrim (spec := spec) (if c then a else b) =
-      if c then embedPrim (spec := spec) a else embedPrim (spec := spec) b := by
+    embedPrim (spec := spec) (if c then a else b) = if c then embedPrim (spec := spec) a else embedPrim
+    (spec := spec) b := by
   split <;> rfl
 
 @[expose] def hmForgeP (jt i : ℕ) (ad ct : Bytes) (st : PrfHmacMuState) :
@@ -75,14 +73,12 @@ theorem embedPrim_ite {ι : Type} {spec : OracleSpec.{0, 0} ι} {α : Type} (c :
     else pure (false, st)
 
 theorem prfHmacMuStep_tryForge (jt i : ℕ) (ad ct : Bytes) (st : PrfHmacMuState) :
-    prfHmacMuStep jt (.tryForge i ad ct) st =
-      embedPrim (spec := prfHmacSpec) (hmForgeP jt i ad ct st) := by
+    prfHmacMuStep jt (.tryForge i ad ct) st = embedPrim (spec := prfHmacSpec) (hmForgeP jt i ad ct st) := by
   simp only [prfHmacMuStep, hmForgeP, embedPrim_ite]
   split
   · rfl
-  · rw [prfHmacMuKey_eq, embedPrim_bind]
-    refine bind_congr fun p => ?_
-    rcases p with ⟨⟨r, mk⟩, st'⟩
+  rw [prfHmacMuKey_eq, embedPrim_bind]
+  refine bind_congr fun ⟨⟨_, _⟩, _⟩ => by
     simp only [embedPrim_ite, embedPrim_bind, embedPrim_pure]
     rfl
 
@@ -104,12 +100,9 @@ structure HmEncCont where
   | some t => pure t
   | none => prfHmacEvalQ c.x0
 
-theorem HmEncCont.tagQ_of_some (c : HmEncCont) (t : Bytes) (h : c.tag = some t) :
-    c.tagQ = pure t := by
+theorem HmEncCont.tagQ_of_some (c : HmEncCont) (t : Bytes) (h : c.tag = some t) : c.tagQ = pure t := by
   simp only [HmEncCont.tagQ, h]
-
-theorem HmEncCont.tagQ_of_none (c : HmEncCont) (h : c.tag = none) :
-    c.tagQ = prfHmacEvalQ c.x0 := by
+theorem HmEncCont.tagQ_of_none (c : HmEncCont) (h : c.tag = none) : c.tagQ = prfHmacEvalQ c.x0 := by
   simp only [HmEncCont.tagQ, h]
 
 @[expose] def HmEncCont.post (c : HmEncCont) (t : Bytes) : Option Bytes × PrfHmacMuState :=
@@ -138,29 +131,26 @@ def hmEncResume : (Option Bytes × PrfHmacMuState) ⊕ HmEncCont →
   | .inr c => c.post <$> c.tagQ
 
 theorem prfHmacMuStep_encOnce (jt i : ℕ) (ad pt : Bytes) (st : PrfHmacMuState) :
-    prfHmacMuStep jt (.encOnce i ad pt) st =
-      embedPrim (spec := prfHmacSpec) (hmEncPre jt i ad pt st) >>= hmEncResume := by
+    prfHmacMuStep jt (.encOnce i ad pt) st = embedPrim (spec := prfHmacSpec)
+    (hmEncPre jt i ad pt st) >>= hmEncResume := by
   simp only [prfHmacMuStep, hmEncPre]
-  rcases h : st.chal.lookup i with _ | v
+  rcases st.chal.lookup i with _ | _
   · simp only [embedPrim_bind]
     rw [prfHmacMuKey_eq, bind_assoc]
-    refine bind_congr fun p => ?_
-    rcases p with ⟨⟨r, mk⟩, st'⟩
+    refine bind_congr fun ⟨⟨r, mk⟩, _⟩ => ?_
     rw [bind_assoc]
     change (prfHmacPrimQ (.aeadEnc mk ad pt) >>= _) = (prfHmacPrimQ (.aeadEnc mk ad pt) >>= _)
-    refine bind_congr fun ct => ?_
+    refine bind_congr fun _ => ?_
     by_cases hlt : r < jt
-    · have hle : r ≤ jt := hlt.le
-      simp only [hle, hlt, ↓reduceIte, prfHmacTagQ, embedPrim_bind, embedPrim_pure, bind_assoc,
-        pure_bind, hmEncResume]
+    · simp only [hlt.le, hlt, ↓reduceIte, prfHmacTagQ, embedPrim_bind, embedPrim_pure, bind_assoc, pure_bind,
+        hmEncResume]
       rfl
     · by_cases heq : r = jt
       · subst heq
         simp only [le_refl, hlt, ↓reduceIte, prfHmacTagQ, embedPrim_pure, pure_bind, hmEncResume,
           map_eq_bind_pure_comp]
         rfl
-      · have hgt : ¬ r ≤ jt := by omega
-        simp only [hgt, hlt, heq, ↓reduceIte, embedPrim_pure, pure_bind, hmEncResume]
+      · simp only [show ¬ r ≤ jt by omega, hlt, heq, ↓reduceIte, embedPrim_pure, pure_bind, hmEncResume]
   · rfl
 
 /-! ## Send -/
@@ -207,8 +197,7 @@ structure HmSendCont (S : Setup) where
   | .inr c => c.post <$> c.enc.tagQ
 
 theorem prfMuRun_runAuthSendMuPrim (S : Setup) (jt : ℕ) (sid : SessionId S) (u : Fin S.N_id)
-    (bundle : PreKeyBundleInput) (m0 m1 : Bytes) (hst : AuthHybridStateFixed S)
-    (mst : PrfHmacMuState) :
+    (bundle : PreKeyBundleInput) (m0 m1 : Bytes) (hst : AuthHybridStateFixed S) (mst : PrfHmacMuState) :
     prfMuRun jt (runAuthSendMuPrim S sid u bundle m0 m1 hst) mst =
       embedPrim (spec := prfHmacSpec) (hmSendPre S jt sid u bundle m0 m1 hst mst) >>= hmResume := by
   simp only [runAuthSendMuPrim, hmSendPre]
@@ -216,20 +205,17 @@ theorem prfMuRun_runAuthSendMuPrim (S : Setup) (jt : ℕ) (sid : SessionId S) (u
   refine bind_congr fun p? => ?_
   rcases p? with _ | p
   · rfl
-  · simp only [hmSendTail]
-    by_cases hI : p.isIdealSend = true
-    · simp only [hI, ↓reduceIte, bind_assoc, pure_bind]
-      rw [prfMuRun_bind, prfMuRun_encOnceMuQ, prfHmacMuStep_encOnce, bind_assoc, embedPrim_bind,
-        bind_assoc]
-      refine bind_congr fun e => ?_
-      rcases e with ⟨ct?, mst'⟩ | c
-      · simp only [hmEncResume, pure_bind, prfMuRun_pure, embedPrim_pure, hmResume]
-      · simp only [hmEncResume, embedPrim_pure, pure_bind, hmResume,
-          map_eq_bind_pure_comp, prfMuRun_pure, bind_assoc]
-        rfl
-    · simp only [hI, Bool.false_eq_true, ↓reduceIte, bind_assoc, pure_bind, primMuQ,
-        prfMuRun_bind, prfMuRun_embedPrimMu, bind_map_left, embedPrim_bind, prfMuRun_pure,
-        embedPrim_pure, hmResume]
+  simp only [hmSendTail]
+  by_cases hI : p.isIdealSend = true
+  · simp only [hI, ↓reduceIte, bind_assoc, pure_bind]
+    rw [prfMuRun_bind, prfMuRun_encOnceMuQ, prfHmacMuStep_encOnce, bind_assoc, embedPrim_bind, bind_assoc]
+    refine bind_congr fun e => ?_
+    rcases e with ⟨_, _⟩ | _
+    · simp only [hmEncResume, pure_bind, prfMuRun_pure, embedPrim_pure, hmResume]
+    · simp only [hmEncResume, embedPrim_pure, pure_bind, hmResume, map_eq_bind_pure_comp, prfMuRun_pure, bind_assoc]
+      rfl
+  · simp only [hI, Bool.false_eq_true, ↓reduceIte, bind_assoc, pure_bind, primMuQ,
+      prfMuRun_bind, prfMuRun_embedPrimMu, bind_map_left, embedPrim_bind, prfMuRun_pure, embedPrim_pure, hmResume]
 
 /-! ## Receive -/
 
@@ -284,19 +270,17 @@ theorem finishPrepareAuthRecvPrim_eq (S : Setup) (kVal jVal : Nat) (kEntry : Pri
         List ((Bytes × Bytes) × (Bytes × Bytes))) → AuthResponse × AuthHybridState S)
     (msg : PreKeyMsg) (hst : AuthHybridState S) :
     finishPrepareAuthRecvPrim S kVal jVal kEntry bEntry opkSk? opkPk? mkFinish msg hst =
-      Option.map (HmRecvData.toPrep mkFinish) <$>
-        hmFinishPrepP S kVal jVal kEntry bEntry opkSk? opkPk? msg hst := by
+      Option.map (HmRecvData.toPrep mkFinish) <$> hmFinishPrepP S kVal jVal kEntry bEntry opkSk? opkPk? msg hst := by
   simp only [finishPrepareAuthRecvPrim, hmFinishPrepP, map_bind]
-  refine bind_congr fun a => ?_
-  refine bind_congr fun b => ?_
+  refine bind_congr fun _ => bind_congr fun _ => ?_
   split
   · simp
-  · simp only [map_bind]
-    refine bind_congr fun ss? => ?_
-    rcases ss? with _ | ss
-    · simp
-    · simp only [map_bind, map_pure, Option.map_some]
-      rfl
+  simp only [map_bind]
+  refine bind_congr fun ss? => ?_
+  rcases ss? with _ | _
+  · simp
+  · simp only [map_bind, map_pure, Option.map_some]
+    rfl
 
 @[expose] def hmRecvOPKPrepP (S : Setup) (k : Fin S.N_id) (j : Fin S.N_recv) (o : Fin S.N_opk)
     (msg : PreKeyMsg) (hst : AuthHybridState S) :
@@ -335,20 +319,19 @@ theorem finishPrepareAuthRecvPrim_eq (S : Setup) (kVal jVal : Nat) (kEntry : Pri
 theorem prepareAuthRecvOPKPrim_eq (S : Setup) (k : Fin S.N_id) (j : Fin S.N_recv)
     (o : Fin S.N_opk) (msg : PreKeyMsg) (hst : AuthHybridState S) :
     prepareAuthRecvOPKPrim S k j o msg hst =
-      Option.map (HmRecvData.toPrep (finishErasedRecvOPK k j o)) <$>
-        hmRecvOPKPrepP S k j o msg hst := by
+      Option.map (HmRecvData.toPrep (finishErasedRecvOPK k j o)) <$> hmRecvOPKPrepP S k j o msg hst := by
   simp only [prepareAuthRecvOPKPrim, hmRecvOPKPrepP]
   split
   · simp
   split
   · simp
   rw [map_bind]
-  refine bind_congr fun ok => ?_
+  refine bind_congr fun _ => ?_
   split
   · simp
   split
-  · rename_i heq1 heq2 heq3
-    simp only [heq1, heq2, heq3]
+  · rename_i h1 h2 h3
+    simp only [h1, h2, h3]
     split
     · simp
     · exact finishPrepareAuthRecvPrim_eq _ _ _ _ _ _ _ _ _ _
@@ -361,20 +344,19 @@ theorem prepareAuthRecvOPKPrim_eq (S : Setup) (k : Fin S.N_id) (j : Fin S.N_recv
 theorem prepareAuthRecvNoOPKPrim_eq (S : Setup) (k : Fin S.N_id) (j : Fin S.N_recv)
     (l : Fin S.N_no_opk) (msg : PreKeyMsg) (hst : AuthHybridState S) :
     prepareAuthRecvNoOPKPrim S k j l msg hst =
-      Option.map (HmRecvData.toPrep (finishErasedRecvNoOPK k j l)) <$>
-        hmRecvNoOPKPrepP S k j l msg hst := by
+      Option.map (HmRecvData.toPrep (finishErasedRecvNoOPK k j l)) <$> hmRecvNoOPKPrepP S k j l msg hst := by
   simp only [prepareAuthRecvNoOPKPrim, hmRecvNoOPKPrepP]
   split
   · simp
   split
   · simp
   rw [map_bind]
-  refine bind_congr fun ok => ?_
+  refine bind_congr fun _ => ?_
   split
   · simp
   split
-  · rename_i heq1 heq2
-    simp only [heq1, heq2]
+  · rename_i h1 h2
+    simp only [h1, h2]
     exact finishPrepareAuthRecvPrim_eq _ _ _ _ _ _ _ _ _ _
   · rename_i hne
     split
@@ -428,26 +410,21 @@ abbrev HmSchedOut := Option (DRKey × Bytes × Bytes × Bytes × List (Bytes × 
 theorem prfMuRun_tryForge_bind {β : Type} (jt i : ℕ) (ad ct : Bytes)
     (k : Bool → OracleComp AeadMuIntSimSpec β) (mst : PrfHmacMuState) :
     prfMuRun jt (tryForgeMuQ i ad ct >>= k) mst =
-      embedPrim (spec := prfHmacSpec) (hmForgeP jt i ad ct mst) >>= fun p =>
-        prfMuRun jt (k p.1) p.2 := by
+      embedPrim (spec := prfHmacSpec) (hmForgeP jt i ad ct mst) >>= fun p => prfMuRun jt (k p.1) p.2 := by
   rw [prfMuRun_bind, prfMuRun_tryForgeMuQ, prfHmacMuStep_tryForge]
 
 local macro "hm_leaf" : tactic =>
-  `(tactic| (rw [prfMuRun_tryForge_bind, embedPrim_bind]
-             refine bind_congr fun p => ?_
-             rcases p with ⟨_, _⟩
-             exact prfMuRun_pure _ _ _))
+  `(tactic| (rw [prfMuRun_tryForge_bind, embedPrim_bind]; refine bind_congr fun ⟨_, _⟩ => prfMuRun_pure _ _ _))
 
 theorem prfMuRun_finishAuthRecvScheduleMuPrim {S : Setup} (jt : ℕ) (kEntry : PrincipalEntry)
     (msg : PreKeyMsg) (recvCount : Nat) (mkSaltCache : AuthMkSaltCache S)
     (sp : AuthIntRecvSchedPrep S) (mst : PrfHmacMuState) :
     prfMuRun jt (finishAuthRecvScheduleMuPrim kEntry msg recvCount mkSaltCache sp) mst =
-      embedPrim (spec := prfHmacSpec)
-        (hmSchedFinP jt kEntry msg recvCount mkSaltCache sp mst) := by
+      embedPrim (spec := prfHmacSpec) (hmSchedFinP jt kEntry msg recvCount mkSaltCache sp mst) := by
   simp only [finishAuthRecvScheduleMuPrim, hmSchedFinP]
   by_cases hI : sp.useIdealBranch = true
   · simp only [hI, ↓reduceIte]
-    rcases hm : sp.matchedSess? with _ | s
+    rcases sp.matchedSess? with _ | _
     · simp only
       hm_leaf
     · simp only
@@ -457,10 +434,9 @@ theorem prfMuRun_finishAuthRecvScheduleMuPrim {S : Setup} (jt : ℕ) (kEntry : P
       · split <;> rename_i heq <;> simp only [heq] <;> hm_leaf
       · hm_leaf
   · simp only [Bool.not_eq_true] at hI
-    simp only [hI, Bool.false_eq_true, ↓reduceIte, primMuQ, prfMuRun_bind, prfMuRun_embedPrimMu,
-      bind_map_left, embedPrim_bind]
-    refine bind_congr fun mk => bind_congr fun pt? => ?_
-    rcases pt? with _ | pt <;> rfl
+    simp only [hI, Bool.false_eq_true, ↓reduceIte, primMuQ, prfMuRun_bind, prfMuRun_embedPrimMu, bind_map_left,
+      embedPrim_bind]
+    refine bind_congr fun _ => bind_congr fun pt? => by rcases pt? with _ | _ <;> rfl
 
 @[expose] def hmSchedP (S : Setup) (jt : ℕ) (hstDec : AuthHybridState S) (recvCount : Nat)
     (mkSaltCache : AuthMkSaltCache S) (kEntry : PrincipalEntry) (bEntry : SpkBundleEntry)
@@ -472,12 +448,10 @@ theorem prfMuRun_finishAuthRecvScheduleMuPrim {S : Setup} (jt : ℕ) (kEntry : P
 
 theorem prfMuRun_evalAuthRecvScheduleMuPrim (S : Setup) (jt : ℕ) (hstDec : AuthHybridState S)
     (recvCount : Nat) (mkSaltCache : AuthMkSaltCache S) (kEntry : PrincipalEntry)
-    (bEntry : SpkBundleEntry) (opkPk? : Option Bytes) (secrets : Bytes) (msg : PreKeyMsg)
-    (mst : PrfHmacMuState) :
-    prfMuRun jt (evalAuthRecvScheduleMuPrim S hstDec recvCount mkSaltCache kEntry bEntry opkPk?
-        secrets msg) mst =
+    (bEntry : SpkBundleEntry) (opkPk? : Option Bytes) (secrets : Bytes) (msg : PreKeyMsg) (mst : PrfHmacMuState) :
+    prfMuRun jt (evalAuthRecvScheduleMuPrim S hstDec recvCount mkSaltCache kEntry bEntry opkPk? secrets msg) mst =
       embedPrim (spec := prfHmacSpec)
-        (hmSchedP S jt hstDec recvCount mkSaltCache kEntry bEntry opkPk? secrets msg mst) := by
+    (hmSchedP S jt hstDec recvCount mkSaltCache kEntry bEntry opkPk? secrets msg mst) := by
   simp only [evalAuthRecvScheduleMuPrim, hmSchedP]
   rw [prfMuRun_bind, prfMuRun_embedPrimMu, bind_map_left, embedPrim_bind]
   refine bind_congr fun sp? => ?_
@@ -542,41 +516,33 @@ theorem prfMuRun_recv_eq (S : Setup) (jt : ℕ) (msg : PreKeyMsg) (hst : AuthHyb
       | some d =>
         Sum.inl <$> hmRecvTail S jt msg hst mst d
           (mkFinish d.usedTriples' d.senderIsHonest d.hstDec)) >>= hmResume := by
-  rw [prfMuRun_bind, prfMuRun_embedPrimMu, bind_map_left, embedPrim_map, bind_map_left,
-    embedPrim_bind, bind_assoc]
+  rw [prfMuRun_bind, prfMuRun_embedPrimMu, bind_map_left, embedPrim_map, bind_map_left, embedPrim_bind, bind_assoc]
   refine bind_congr fun d? => ?_
-  rcases d? with _ | d
+  rcases d? with _ | _
   · rfl
-  · simp only [Option.map_some, HmRecvData.toPrep, hmRecvTail]
-    rw [prfMuRun_bind, prfMuRun_evalAuthRecvScheduleMuPrim, embedPrim_map, embedPrim_bind,
-      bind_map_left, bind_assoc]
-    refine bind_congr fun x => ?_
-    simp only [prfMuRun_pure, embedPrim_pure, pure_bind, hmResume]
+  simp only [Option.map_some, HmRecvData.toPrep, hmRecvTail]
+  rw [prfMuRun_bind, prfMuRun_evalAuthRecvScheduleMuPrim, embedPrim_map, embedPrim_bind, bind_map_left, bind_assoc]
+  refine bind_congr fun _ => by simp only [prfMuRun_pure, embedPrim_pure, pure_bind, hmResume]
 
-theorem prfMuRun_stepAuthMuPrim (S : Setup) (jt : ℕ) (q : AuthQuery S)
-    (hst : AuthHybridStateFixed S) (mst : PrfHmacMuState) :
-    prfMuRun jt (stepAuthMuPrim S q hst) mst =
-      embedPrim (spec := prfHmacSpec) (hmPre S jt q hst mst) >>= hmResume := by
-  cases q
-  case sendOPK u i bundle m0 m1 =>
+theorem prfMuRun_stepAuthMuPrim (S : Setup) (jt : ℕ) (q : AuthQuery S) (hst : AuthHybridStateFixed S)
+    (mst : PrfHmacMuState) :
+    prfMuRun jt (stepAuthMuPrim S q hst) mst = embedPrim (spec := prfHmacSpec)
+    (hmPre S jt q hst mst) >>= hmResume := by
+  cases q with
+  | sendOPK u _ bundle m0 m1 | sendNoOPK u _ bundle m0 m1 =>
     simp only [stepAuthMuPrim, hmPre]
     split
     · rfl
     · exact prfMuRun_runAuthSendMuPrim S jt _ u bundle m0 m1 hst mst
-  case sendNoOPK u i bundle m0 m1 =>
-    simp only [stepAuthMuPrim, hmPre]
-    split
-    · rfl
-    · exact prfMuRun_runAuthSendMuPrim S jt _ u bundle m0 m1 hst mst
-  case recvOPK k j o msg =>
+  | recvOPK k j o msg =>
     simp only [stepAuthMuPrim, hmPre]
     rw [prepareAuthRecvOPKPrim_eq]
     exact prfMuRun_recv_eq S jt msg hst mst _ (finishErasedRecvOPK k j o)
-  case recvNoOPK k j l msg =>
+  | recvNoOPK k j l msg =>
     simp only [stepAuthMuPrim, hmPre]
     rw [prepareAuthRecvNoOPKPrim_eq]
     exact prfMuRun_recv_eq S jt msg hst mst _ (finishErasedRecvNoOPK k j l)
-  all_goals
+  | _ =>
     simp only [stepAuthMuPrim, hmPre]
     rw [prfMuRun_embedPrimMu, embedPrim_map, bind_map_left]
     simp only [hmResume, bind_pure_comp]

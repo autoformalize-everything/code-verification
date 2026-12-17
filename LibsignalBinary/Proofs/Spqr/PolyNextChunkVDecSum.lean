@@ -250,7 +250,7 @@ private theorem parallelMult_take_pair (a : GF16) (cs : List GF16) {i : Nat}
        ⟨polyReduce (polyMul (cs[i + 1]'hi).value a.value)⟩] =
       parallelMult a (cs.take (i + 2)) := by
   induction i using Nat.strong_induction_on generalizing cs with
-  | h k ih =>
+  | ind k ih =>
     rcases k with _ | _ | k'
     · rcases cs with _ | ⟨c0, _ | ⟨c1, rest⟩⟩
       · simp at hi
@@ -280,10 +280,10 @@ private theorem parallelMult_take_last (a : GF16) (cs : List GF16)
     simpa [hs] using h (cs.length / 2) cs hm
   intro m; induction m with
   | zero =>
-    intro xs hlen; rcases xs with _ | ⟨c0, _ | ⟨c1, _⟩⟩ <;> (try simp at hlen)
+    intro xs hlen; rcases xs with _ | ⟨c0, _ | ⟨c1, _⟩⟩ <;> simp at hlen
     simp [parallelMult, CryptoVerification.LibsignalSpqrV1.unaccelerated.mul]
   | succ m' ih =>
-    intro xs hlen; rcases xs with _ | ⟨c0, _ | ⟨c1, rest⟩⟩ <;> (try simp at hlen)
+    intro xs hlen; rcases xs with _ | ⟨c0, _ | ⟨c1, rest⟩⟩ <;> simp at hlen
     simp only [show 2 * (m' + 1) = (2 * m') + 2 by omega, List.take_succ_cons, parallelMult,
       List.cons_append, List.getElem_cons_succ]
     congr 2; exact ih rest (by omega)
@@ -1170,7 +1170,7 @@ private theorem ir_parallel_mult_109 (k n : Nat) (ys : List GF16) (cs : List GF1
         halign_stor hcs_len (by omega) hn65536 (simdRegsOk_fmov hsimd _ _ _)
         (fun v8e v9e v10e hse => by
           refine VDec.IR.IRReaches.conseq ?_ (hk126 v8e v9e v10e hse)
-          rcases cs with _ | ⟨c0, _ | ⟨c1, _⟩⟩ <;> (try simp [hn1] at hcs_len)
+          rcases cs with _ | ⟨c0, _ | ⟨c1, _⟩⟩ <;> simp [hn1] at hcs_len
           simp only [List.take_zero, List.drop_succ_cons, List.drop_zero, gf16ListLeBytes,
             List.flatMap_nil, List.flatMap_cons, List.append_nil, ptsTo_nil, emp_sepConj,
             parallelMult, CryptoVerification.LibsignalSpqrV1.unaccelerated.mul,

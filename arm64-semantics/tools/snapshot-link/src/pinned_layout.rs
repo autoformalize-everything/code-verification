@@ -14,7 +14,7 @@
 use std::collections::{HashMap, HashSet};
 
 use anyhow::{Result, anyhow, bail};
-use rust_obj2lean::trusted_common::{
+use elf2lean::trusted_common::{
     ExternDecl, ExternKind, ObjObject, RelocType, SecKind, SymBind, SymKind, SymSection,
 };
 
@@ -150,13 +150,6 @@ fn check_supported(objs: &[ObjObject]) -> Result<()> {
             if (s.sh_flags & (object::elf::SHF_GROUP as u64)) != 0 {
                 bail!(
                     "unsupported (comdat): {}: section `{}` has SHF_GROUP",
-                    o.name,
-                    s.name
-                );
-            }
-            if s.is_rel {
-                bail!(
-                    "unsupported (rel_implicit_addend): {}: section `{}` uses SHT_REL relocations without explicit addends",
                     o.name,
                     s.name
                 );

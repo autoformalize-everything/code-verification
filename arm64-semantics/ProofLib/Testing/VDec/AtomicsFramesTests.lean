@@ -146,7 +146,8 @@ public theorem scAtomicRmwCas_abiCallOk {onExit : ProcessOutcome → Prop} {pl :
     have hrmwEq : encodeAtomicRmwBytes .ADD .X64 (Arm64.leBytes64 (v + 1#64)) (.i64 rb.x1) =
         Arm64.leBytes64 ((v + 1#64) + rb.x1) := by
       simp [encodeAtomicRmwBytes, decodeUnsigned64, Arm64.evalAtomicOp, encodeStoreVal, Val.as64,
-        AtomSep.Pure.word64OfBytesLE_leBytes64]
+        AtomSep.Pure.word64OfBytesLE_leBytes64,
+        show ∀ x : BitVec 64, x &&& 0xffffffffffffffff#64 = x from fun _ => BitVec.and_allOnes]
     refine .atomicRmwOp hal (readRW1_hit rb.x0 (v + 1#64))
       (by rw [hrmwEq]; exact writeRW1_some rb.x0 (v + 1#64) ((v + 1#64) + rb.x1)) ?_
     rw [AtomSep.Pure.word64OfBytesLE_leBytes64]

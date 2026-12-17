@@ -18,6 +18,7 @@ import Computational.Proofs.WordRAM.Link.BankedChainStages
 import Computational.Proofs.WordRAM.Link.NativePhaseReloc
 import Computational.Proofs.WordRAM.Link.RelocCallUnit2
 import Computational.Proofs.WordRAM.Link.TransducerCompose
+import ProofLib.Solvers
 
 /-!
 # Parametric Unconditional 6-Cap `QueryBounded` & `AllGameQueriesFit` (`FlatBank3AbortCaps`)
@@ -76,6 +77,12 @@ open Computational.Proofs.WordRAM.Form1.FlatLink.FlatBank3AbortCore (FB3ACapCls 
   relocR2Disp relocR2DispLeaves relocR2DispPC relocR2Instr relocR2InstrLen relocR2Instr_length
   relocR2Off_le_bodyLen relocR2QueryCode relocR2Target relocR2Unit)
 
+local notation:max "CReg " rA:arg => Fin (linkRegs rChain rA)
+local notation:max "CProg " rA:arg => RAMProgram (linkRegs rChain rA)
+local notation:max "CCfg " rA:arg => RAMCfg (linkRegs rChain rA)
+local notation:max "WKI " ℓ:arg Pt:arg S:arg => MPrimGA ℓ Pt + keyIndSpec S
+local notation:max "OComp " sp:arg => OracleComp (unifSpec + sp)
+
 /-! ## §1. Local Step Inversion, Bit-0 Sum Decode & Register Helpers -/
 
 section StepHelpers
@@ -95,8 +102,7 @@ private theorem next_of_ramStepWithin {ι : Type} {spec : OracleSpec ι}
     | .bin op d i j =>
         Fits w (op.eval (c.data.regs i) (c.data.regs j)) ∧
         c'.pc = c.pc + 1 ∧ c'.data = c.data.set d (op.eval (c.data.regs i) (c.data.regs j))
-    | .load d a =>
-        c'.pc = c.pc + 1 ∧ c'.data = c.data.set d (c.data.mem (c.data.regs a))
+    | .load d a => c'.pc = c.pc + 1 ∧ c'.data = c.data.set d (c.data.mem (c.data.regs a))
     | .store a s =>
         c'.pc = c.pc + 1 ∧ c'.data.regs = c.data.regs ∧
         c'.data.mem = Function.update c.data.mem (c.data.regs a) (c.data.regs s)
@@ -105,11 +111,9 @@ private theorem next_of_ramStepWithin {ι : Type} {spec : OracleSpec ι}
         c'.pc = (if evalCond cnd c.data.regs then t else c.pc + 1) ∧ c'.data = c.data
     | .rand d _ => ∃ v, Fits w v ∧ c'.pc = c.pc + 1 ∧ c'.data = c.data.set d v
     | .query ptr len _ outLen =>
-        ∃ q rem nBits m',
-          BitCodec.decode (α := spec.Domain)
+        ∃ q rem nBits m', BitCodec.decode (α := spec.Domain)
             (unpackWords w c.data.mem (c.data.regs ptr) (c.data.regs len)) = some (q, rem) ∧
-          c'.pc = c.pc + 1 ∧
-          c'.data = ⟨Function.update c.data.regs outLen nBits, m'⟩
+          c'.pc = c.pc + 1 ∧ c'.data = ⟨Function.update c.data.regs outLen nBits, m'⟩
     | .macro _ _ _ _ _ => False
     | .halt _ _ => False := by
   unfold ramStepWithin at hst; simp only [hp] at hst
@@ -119,7 +123,7 @@ private theorem next_of_ramStepWithin {ι : Type} {spec : OracleSpec ι}
     unfold ramStep at hs0; rw [hp] at hs0
     have hNextEq : ∀ {c₁ : RAMCfg r},
         RAMStep.next c' ∈ support ((if c₁.time ≤ maxTime then pure (RAMStep.next c₁) else pure RAMStep.fault) :
-          OracleComp (unifSpec + spec) (RAMStep r)) → c' = c₁ := fun h => by
+          OComp spec (RAMStep r)) → c' = c₁ := fun h => by
       split_ifs at h <;> simp at h; exact h
     cases instr with
     | const d v | bin op d i j =>
@@ -128,8 +132,7 @@ private theorem next_of_ramStepWithin {ι : Type} {spec : OracleSpec ι}
         · simp at hs0; subst hs0; simp at hs1
     | copy d src | load d a | jump t =>
         simp at hs0; subst hs0; obtain rfl := hNextEq hs1; exact ⟨rfl, rfl⟩
-    | store a src =>
-        simp at hs0; subst hs0; obtain rfl := hNextEq hs1; exact ⟨rfl, rfl, rfl⟩
+    | store a src => simp at hs0; subst hs0; obtain rfl := hNextEq hs1; exact ⟨rfl, rfl, rfl⟩
     | branch cnd t =>
         cases cnd <;> {
           dsimp only [evalCond] at hs0 ⊢
@@ -169,11 +172,9 @@ private theorem decode_sum_and_one {α β : Type} [BitCodec α] [BitCodec β]
     {w : ℕ} (hw : 1 ≤ w) {mem : ℕ → ℕ} {addr len : ℕ} {q : α ⊕ β} {rem : List Bool}
     (hDec : BitCodec.decode (α := α ⊕ β) (unpackWords w mem addr len) = some (q, rem)) :
     1 ≤ len ∧
-    (∀ a, q = .inl a → mem addr &&& 1 = 0 ∧
-      ∃ rest, unpackWords w mem addr len = false :: rest ∧
+    (∀ a, q = .inl a → mem addr &&& 1 = 0 ∧ ∃ rest, unpackWords w mem addr len = false :: rest ∧
         BitCodec.decode (α := α) rest = some (a, rem)) ∧
-    (∀ b, q = .inr b → mem addr &&& 1 ≠ 0 ∧
-      ∃ rest, unpackWords w mem addr len = true :: rest ∧
+    (∀ b, q = .inr b → mem addr &&& 1 ≠ 0 ∧ ∃ rest, unpackWords w mem addr len = true :: rest ∧
         BitCodec.decode (α := β) rest = some (b, rem)) := by
   rcases hbs : unpackWords w mem addr len with _ | ⟨b0, rest⟩
   · rw [hbs] at hDec; simp [BitCodec.decode] at hDec
@@ -210,13 +211,12 @@ private theorem upd_ne_val {r : ℕ} {regs : Fin r → ℕ} {a b : Fin r} {v : �
     (h : b.val ≠ a.val) : Function.update regs a v b = regs b :=
   Function.update_of_ne (fun heq => h (congrArg Fin.val heq)) v regs
 
-private theorem update_not_prot {r_A : ℕ} {regs : Fin (linkRegs rChain r_A) → ℕ}
-    {d rg : Fin (linkRegs rChain r_A)} {v : ℕ}
+private theorem update_not_prot {r_A : ℕ} {regs : CReg r_A → ℕ} {d rg : CReg r_A} {v : ℕ}
     (hNP : isAnyProtectedReg d = false) (hP : isAnyProtectedReg rg = true) :
     Function.update regs d v rg = regs rg :=
   Function.update_of_ne (fun h => by rw [h] at hP; rw [hP] at hNP; cases hNP) v regs
 
-theorem isAnyProtectedReg_false_of_val {r_A : ℕ} (rg : Fin (linkRegs rChain r_A))
+theorem isAnyProtectedReg_false_of_val {r_A : ℕ} (rg : CReg r_A)
     (h : 3 ≤ rg.val ∧ (rg.val < 62 ∨ 70 ≤ rg.val)) : isAnyProtectedReg rg = false :=
   FlatBank3AbortCore.isAnyProtectedReg_false_of_val rg h
 
@@ -243,8 +243,7 @@ theorem progAllowed_getElem {r : ℕ} {regOK : Fin r → Bool} {tgtOK : ℕ → 
   exact ⟨seg[pc - basePC]'hk, h0, hAll _ (List.getElem_mem hk)⟩
 
 theorem foldl_update_eq_of_not_mem {r : ℕ} :
-    ∀ (xs : List (Fin r × ℕ)) (f : Fin r → ℕ) (k : Fin r),
-      k ∉ xs.map Prod.fst →
+    ∀ (xs : List (Fin r × ℕ)) (f : Fin r → ℕ) (k : Fin r), k ∉ xs.map Prod.fst →
       xs.foldl (fun acc kv => Function.update acc kv.1 kv.2) f k = f k
   | [], _, _, _ => rfl
   | (a, b) :: xs, f, k, hNM => by
@@ -272,12 +271,10 @@ theorem foldl_update_eq_of_mem_nodup {r : ℕ} :
         exact foldl_update_eq_of_mem_nodup xs _ k v hTail hNd.2
 
 private theorem upd_consts_of_not_prot {w n_ki r_A : ℕ}
-    {regs : Fin (linkRegs rChain r_A) → ℕ} {d : Fin (linkRegs rChain r_A)} {v : ℕ}
-    (hNP : isAnyProtectedReg d = false)
+    {regs : CReg r_A → ℕ} {d : CReg r_A} {v : ℕ} (hNP : isAnyProtectedReg d = false)
     (hZ : regs regZero = 0) (h1 : regs regOne = 1) (hW : regs regW = w)
     (hM : regs fbMaxKiLen = min (n_ki + 1) (2 ^ w - 1)) :
-    Function.update regs d v regZero = 0 ∧
-    Function.update regs d v regOne = 1 ∧
+    Function.update regs d v regZero = 0 ∧ Function.update regs d v regOne = 1 ∧
     Function.update regs d v regW = w ∧
     Function.update regs d v fbMaxKiLen = min (n_ki + 1) (2 ^ w - 1) :=
   ⟨(update_not_prot hNP (by simp [isAnyProtectedReg, isGuardConstReg])).trans hZ,
@@ -306,9 +303,9 @@ structure Bank3CapLayout where
   q_recv_cap : ℕ
   q_on_cap : ℕ
   q_tot_cap : ℕ
-  bootConsts : List (Fin (linkRegs rChain r_A) × ℕ)
+  bootConsts : List (CReg r_A × ℕ)
   bootJumpPC : ℕ
-  prog : RAMProgram (linkRegs rChain r_A)
+  prog : CProg r_A
   allMPrimBlocks : List (MPrimBlock r_A)
 
 namespace Bank3CapLayout
@@ -323,8 +320,7 @@ abbrev bootLen (L : Bank3CapLayout) : ℕ := L.bootConsts.length + 1
 @[expose] def findMPrimBlock (L : Bank3CapLayout) (pc : ℕ) : Option (MPrimBlock L.r_A) :=
   L.allMPrimBlocks.find? fun b => decide (b.startPC ≤ pc ∧ pc ≤ b.startPC + 6)
 
-@[expose] def SafeJumpTarget (L : Bank3CapLayout) (t : ℕ) : Prop :=
-  L.bootLen ≤ t ∧
+@[expose] def SafeJumpTarget (L : Bank3CapLayout) (t : ℕ) : Prop := L.bootLen ≤ t ∧
   ¬ (L.kiHubPC + 1 ≤ t ∧ t ≤ L.kiHubPC + 36) ∧
   ∀ b ∈ L.allMPrimBlocks, ¬ (b.startPC + 1 ≤ t ∧ t ≤ b.startPC + 6)
 
@@ -362,8 +358,7 @@ theorem findMPrimBlock_eq_some_of_gap {L : Bank3CapLayout}
 
 end Bank3CapLayout
 
-@[expose] def capLiveReg {r_A : ℕ} (cls : FB3ACapCls)
-    (regs : Fin (linkRegs rChain r_A) → ℕ) : ℕ :=
+@[expose] def capLiveReg {r_A : ℕ} (cls : FB3ACapCls) (regs : CReg r_A → ℕ) : ℕ :=
   match cls with
   | .mp => regs fbCapR1Mp + regs fbCapR2Mp
   | .tot => regs fbCapTot
@@ -482,10 +477,8 @@ automatically preserved by any write outside `{regALen, regAPtr, regCur}`. -/
   if c.pc < L.bootLen then
     c.data.regs = (L.bootConsts.take c.pc).foldl (fun acc kv => Function.update acc kv.1 kv.2) (fun _ => 0)
   else
-    c.data.regs regZero = 0 ∧
-    c.data.regs regOne = 1 ∧
-    c.data.regs regW = L.w ∧
-    c.data.regs fbMaxKiLen = min (L.n_ki + 1) (2 ^ L.w - 1) ∧
+    c.data.regs regZero = 0 ∧ c.data.regs regOne = 1 ∧
+    c.data.regs regW = L.w ∧ c.data.regs fbMaxKiLen = min (L.n_ki + 1) (2 ^ L.w - 1) ∧
     (L.kiHubPC ≤ c.pc ∧ c.pc ≤ L.kiHubPC + 36 → KiHubBlkInv L.w L.n_ki (c.pc - L.kiHubPC) c.data) ∧
     (∀ b, L.findMPrimBlock c.pc = some b → MPrimBlkInv b (c.pc - b.startPC) c.data)
 
@@ -500,8 +493,7 @@ structure Bank3CapLayoutValid (L : Bank3CapLayout) : Prop where
     r fbMaxKiLen = min (L.n_ki + 1) (2 ^ L.w - 1) ∧
     r fbCapR1Mp ≤ L.c_R1_cap ∧ r fbCapR2Mp ≤ L.c_R2_cap ∧
     r fbCapRo ≤ L.q_ro_cap ∧ r fbCapSend ≤ L.q_send_cap ∧
-    r fbCapRecv ≤ L.q_recv_cap ∧ r fbCapOn ≤ L.q_on_cap ∧
-    r fbCapTot ≤ L.q_tot_cap
+    r fbCapRecv ≤ L.q_recv_cap ∧ r fbCapOn ≤ L.q_on_cap ∧ r fbCapTot ≤ L.q_tot_cap
   abort_safe : L.SafeJumpTarget L.abortPC
   kiHubExit_safe : L.SafeJumpTarget (L.kiHubPC + 37)
   kiHubCore_progAt : ProgAt L.prog L.kiHubPC (kiCapHubCore L.abortPC L.kiHubPC)
@@ -510,8 +502,7 @@ structure Bank3CapLayoutValid (L : Bank3CapLayout) : Prop where
   mprim_ge_boot : ∀ b ∈ L.allMPrimBlocks, L.bootLen ≤ b.startPC
   mprim_gap : ∀ b₁ ∈ L.allMPrimBlocks, ∀ b₂ ∈ L.allMPrimBlocks,
     b₁ = b₂ ∨ b₁.startPC + 14 ≤ b₂.startPC ∨ b₂.startPC + 14 ≤ b₁.startPC
-  mprim_progAt : ∀ b ∈ L.allMPrimBlocks,
-    ProgAt L.prog b.startPC
+  mprim_progAt : ∀ b ∈ L.allMPrimBlocks, ProgAt L.prog b.startPC
       (mprimGuardQueryCode b.rPtr b.rLen b.rOut b.rOutLen b.capR L.abortPC b.elsePC) ∧
     (b.capR = fbCapR1Mp ∨ b.capR = fbCapR2Mp) ∧
     b.rPtr ≠ regZero ∧ b.rPtr ≠ regOne ∧ b.rPtr ≠ regCur ∧ b.rPtr ≠ regTmp3 ∧
@@ -519,8 +510,7 @@ structure Bank3CapLayoutValid (L : Bank3CapLayout) : Prop where
     b.rLen ≠ regZero ∧ b.rLen ≠ regOne ∧ b.rLen ≠ regCur ∧ b.rLen ≠ regTmp3 ∧
     b.rLen ≠ fbCapR1Mp ∧ b.rLen ≠ fbCapR2Mp ∧
     b.rOutLen ≠ regZero ∧ b.rOutLen ≠ regOne ∧ b.rOutLen ≠ regW ∧ b.rOutLen ≠ fbMaxKiLen ∧
-    isAnyProtectedReg b.rOutLen = false ∧
-    L.SafeJumpTarget b.elsePC
+    isAnyProtectedReg b.rOutLen = false ∧ L.SafeJumpTarget b.elsePC
   classify_inert : ∀ {pc : ℕ}, L.bootLen ≤ pc → pc < L.prog.length →
     ¬ (L.kiHubPC ≤ pc ∧ pc ≤ L.kiHubPC + 36) → L.findMPrimBlock pc = none →
     ∃ ins, L.prog[pc]? = some ins ∧
@@ -575,8 +565,7 @@ private theorem relocR2Target_safeJumpTarget (L : Bank3CapLayout) {r₂ : ℕ}
     (p₂ : RAMProgram r₂) (basePC : ℕ)
     (hBoot : L.bootLen ≤ basePC) (hKiLt : L.kiHubPC + 36 < basePC)
     (hAbSafe : L.SafeJumpTarget L.abortPC)
-    (hSp : ∀ b ∈ L.allMPrimBlocks,
-      b.startPC + 6 < basePC ∨
+    (hSp : ∀ b ∈ L.allMPrimBlocks, b.startPC + 6 < basePC ∨
       basePC + relocR2BodyLen p₂ ≤ b.startPC ∨
       ∃ x ∈ r2MPrimBlocksAux basePC p₂, b.startPC = x.1)
     (t : ℕ) : L.SafeJumpTarget (relocR2Target p₂ basePC L.abortPC t) := by
@@ -597,19 +586,16 @@ private theorem relocR2BodyAux_nonBlock_ok (L : Bank3CapLayout) {r₂ : ℕ} (hr
     (hTgt : ∀ t, L.SafeJumpTarget (relocR2Target p₂ basePC L.abortPC t))
     (hFind : ∀ b ∈ L.allMPrimBlocks, ∀ pc, b.startPC ≤ pc → pc ≤ b.startPC + 6 →
       L.findMPrimBlock pc = some b)
-    (hOther : ∀ b ∈ L.allMPrimBlocks,
-      b.startPC + 6 < basePC ∨
+    (hOther : ∀ b ∈ L.allMPrimBlocks, b.startPC + 6 < basePC ∨
       basePC + relocR2BodyLen p₂ ≤ b.startPC ∨
       ∃ x ∈ r2MPrimBlocksAux basePC p₂, b.startPC = x.1) :
-    ∀ (curPC qIdx : ℕ) (rem : RAMProgram r₂) (pc : ℕ),
-      basePC ≤ curPC →
+    ∀ (curPC qIdx : ℕ) (rem : RAMProgram r₂) (pc : ℕ), basePC ≤ curPC →
       curPC + (rem.map relocR2InstrLen).sum = basePC + relocR2BodyLen p₂ →
       (∀ y ∈ r2MPrimBlocksAux basePC p₂, y.1 + 14 ≤ curPC ∨ y ∈ r2MPrimBlocksAux curPC rem) →
       (∀ y ∈ r2MPrimBlocksAux curPC rem, ∃ b ∈ L.allMPrimBlocks, b.startPC = y.1) →
       ProgAt L.prog curPC
         (relocR2BodyAux hr₂ p₂ phIdx basePC exitPC L.kiHubPC L.abortPC curPC qIdx rem) →
-      curPC ≤ pc → pc < curPC + (rem.map relocR2InstrLen).sum →
-      L.findMPrimBlock pc = none →
+      curPC ≤ pc → pc < curPC + (rem.map relocR2InstrLen).sum → L.findMPrimBlock pc = none →
       ∃ ins, L.prog[pc]? = some ins ∧
         InstrAllowed (fun rg => !isAnyProtectedReg rg) L.SafeJumpTarget ins := by
   intro curPC qIdx rem
@@ -662,8 +648,7 @@ private theorem relocR2BodyAux_nonBlock_ok (L : Bank3CapLayout) {r₂ : ℕ} (hr
                   have := hNoCur y hH; simp [relocR2InstrLen] at this; omega
             refine progAllowed_getElem hHead ?_ hlo (by rw [relocR2Instr_length]; exact hInHead)
             simp [relocR2Instr, relocHaltCode, ProgAllowed, InstrAllowed, hEx, hSafe3,
-              regOutPtr, regOutLen,
-              isAnyProtectedReg_sys_of_ge3 14 (by decide) (by decide),
+              regOutPtr, regOutLen, isAnyProtectedReg_sys_of_ge3 14 (by decide) (by decide),
               isAnyProtectedReg_sys_of_ge3 15 (by decide) (by decide)]
         | query ptr len outR outLen =>
             simp only [relocR2InstrLen] at hInHead hEndEq
@@ -707,8 +692,7 @@ private theorem relocR2BodyAux_nonBlock_ok (L : Bank3CapLayout) {r₂ : ℕ} (hr
                 isAnyProtectedReg_sys_of_ge3 12 (by decide) (by decide),
                 isAnyProtectedReg_sys_of_ge3 13 (by decide) (by decide),
                 isAnyProtectedReg_fR_of_range (j := (0 : Fin rChain)) (Or.inl (by decide))]
-      · have hSub' : ∀ y ∈ r2MPrimBlocksAux basePC p₂,
-            y.1 + 14 ≤ curPC + relocR2InstrLen x ∨
+      · have hSub' : ∀ y ∈ r2MPrimBlocksAux basePC p₂, y.1 + 14 ≤ curPC + relocR2InstrLen x ∨
             y ∈ r2MPrimBlocksAux (curPC + relocR2InstrLen x) xs := fun y hy => by
           rcases hSub y hy with hB | hH
           · left; omega
@@ -742,8 +726,7 @@ theorem relocR2Unit_classify_inert (L : Bank3CapLayout) {r₂ : ℕ} (hr₂ : r�
     (hEx : L.SafeJumpTarget exitPC)
     (hFind : ∀ b ∈ L.allMPrimBlocks, ∀ pc, b.startPC ≤ pc → pc ≤ b.startPC + 6 →
       L.findMPrimBlock pc = some b)
-    (hSp : ∀ b ∈ L.allMPrimBlocks,
-      b.startPC + 6 < basePC ∨
+    (hSp : ∀ b ∈ L.allMPrimBlocks, b.startPC + 6 < basePC ∨
       basePC + relocR2BodyLen p₂ ≤ b.startPC ∨
       ∃ x ∈ r2MPrimBlocksAux basePC p₂, b.startPC = x.1)
     (hInAll : ∀ y ∈ r2MPrimBlocksAux basePC p₂, ∃ b ∈ L.allMPrimBlocks, b.startPC = y.1)
@@ -794,8 +777,7 @@ theorem r2ThreeBlocks_mprim_valid (L : Bank3CapLayout) {r₂ : ℕ} (hr₂ : r�
     b.rLen ≠ regZero ∧ b.rLen ≠ regOne ∧ b.rLen ≠ regCur ∧ b.rLen ≠ regTmp3 ∧
     b.rLen ≠ fbCapR1Mp ∧ b.rLen ≠ fbCapR2Mp ∧
     b.rOutLen ≠ regZero ∧ b.rOutLen ≠ regOne ∧ b.rOutLen ≠ regW ∧ b.rOutLen ≠ fbMaxKiLen ∧
-    isAnyProtectedReg b.rOutLen = false ∧
-    L.SafeJumpTarget b.elsePC := by
+    isAnyProtectedReg b.rOutLen = false ∧ L.SafeJumpTarget b.elsePC := by
   have hBnd := r2ThreeBlocks_mem_cases hr₂ hb3
   have hElseSafe : ∀ {x : ℕ × Fin r₂ × Fin r₂}, b = r2MPrimBlock hr₂ x →
       L.SafeJumpTarget b.elsePC := fun hEq => by
@@ -804,27 +786,12 @@ theorem r2ThreeBlocks_mprim_valid (L : Bank3CapLayout) {r₂ : ℕ} (hr₂ : r�
       fun b' hb' hIn => by rcases hGap b hbAll b' hb' with rfl | h | h <;> omega⟩
   simp only [r2ThreeBlocks, List.mem_append, List.mem_map] at hb3
   rcases hb3 with (⟨x, hx, rfl⟩ | ⟨x, hx, rfl⟩) | ⟨x, hx, rfl⟩
-  · have h := r2MPrimBlock_core_ok hr₂ hU0 hx
-    exact ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2.1,
-      h.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.2.1,
-      h.2.2.2.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-      h.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-      h.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-      h.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2, hElseSafe rfl⟩
-  · have h := r2MPrimBlock_core_ok hr₂ hU1 hx
-    exact ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2.1,
-      h.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.2.1,
-      h.2.2.2.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-      h.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-      h.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-      h.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2, hElseSafe rfl⟩
-  · have h := r2MPrimBlock_core_ok hr₂ hU2 hx
-    exact ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2.1,
-      h.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.2.1,
-      h.2.2.2.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-      h.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-      h.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-      h.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2, hElseSafe rfl⟩
+  all_goals
+    first
+      | have ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17, h18, h19⟩ := r2MPrimBlock_core_ok hr₂ hU0 hx
+      | have ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17, h18, h19⟩ := r2MPrimBlock_core_ok hr₂ hU1 hx
+      | have ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17, h18, h19⟩ := r2MPrimBlock_core_ok hr₂ hU2 hx
+    exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17, h18, h19, hElseSafe rfl⟩
 
 /-- Shared 3-phase `R₂` inert-instruction classifier covering `[b0, b3)` (`b1 = b0 + u0`,
 `b2 = b1 + u1`, `b3 = b2 + u2`) in one call for both `FB3AParams` and `FlatModel1Params`. -/
@@ -852,8 +819,7 @@ theorem r2ThreePhases_classify_inert (L : Bank3CapLayout) {r₂ : ℕ} (hr₂ : 
   obtain ⟨hSp0, hSp1, hSp2⟩ := r2ThreeBlocks_split (r_A := L.r_A) hr₂
     (b0 := b0) (b1 := b0 + u0) (b2 := b0 + u0 + u1) (p0 := p0) (p1 := p1) (p2 := p2)
     (by omega) (by omega)
-  have hMemB : ∀ b ∈ L.allMPrimBlocks,
-      b.startPC + 6 < b0 ∨
+  have hMemB : ∀ b ∈ L.allMPrimBlocks, b.startPC + 6 < b0 ∨
       (b0 + 7 ≤ b.startPC ∧ b.startPC + 14 ≤ b0 + relocR2BodyLen p0) ∨
       (b0 + u0 + 7 ≤ b.startPC ∧ b.startPC + 14 ≤ b0 + u0 + relocR2BodyLen p1) ∨
       (b0 + u0 + u1 + 7 ≤ b.startPC ∧ b.startPC + 14 ≤ b0 + u0 + u1 + relocR2BodyLen p2) :=
@@ -888,8 +854,7 @@ theorem r2ThreePhases_classify_inert (L : Bank3CapLayout) {r₂ : ℕ} (hr₂ : 
 
 /-- Shared inert-instruction classifier for the 7-instruction `idxTableCode` tail of `kiCapHubSeg`. -/
 theorem kiCapHubSeg_idx_inert (L : Bank3CapLayout) {d0 d1 d2 : ℕ}
-    (hSeg : ProgAt L.prog L.kiHubPC
-      (kiCapHubCore L.abortPC L.kiHubPC ++
+    (hSeg : ProgAt L.prog L.kiHubPC (kiCapHubCore L.abortPC L.kiHubPC ++
         idxTableCode (regHubCaller hrChain) regTmp1 0 [d0, d1, d2] L.abortPC))
     (hSAb : L.SafeJumpTarget L.abortPC)
     (hD0 : L.SafeJumpTarget d0) (hD1 : L.SafeJumpTarget d1) (hD2 : L.SafeJumpTarget d2)
@@ -939,10 +904,10 @@ theorem findMPrimBlock_none_of_kiHub {L : Bank3CapLayout} (V : Bank3CapLayoutVal
   rcases V.kiHub_disjoint_mprim b hb with h | h <;> omega
 
 private theorem capLive_update_not_prot {r_A : ℕ} (cls : FB3ACapCls)
-    (regs : Fin (linkRegs rChain r_A) → ℕ) (d : Fin (linkRegs rChain r_A)) (v : ℕ)
+    (regs : CReg r_A → ℕ) (d : CReg r_A) (v : ℕ)
     (hNP : isAnyProtectedReg d = false) :
     capLiveReg cls (Function.update regs d v) = capLiveReg cls regs := by
-  have hU : ∀ rg : Fin (linkRegs rChain r_A),
+  have hU : ∀ rg : CReg r_A,
       isAnyProtectedReg rg = true → Function.update regs d v rg = regs rg :=
     fun _ hP => update_not_prot hNP hP
   cases cls <;> simp only [capLiveReg]
@@ -950,8 +915,8 @@ private theorem capLive_update_not_prot {r_A : ℕ} (cls : FB3ACapCls)
         hU fbCapR2Mp (by simp [isAnyProtectedReg, isCapGuardReg])]
   all_goals exact hU _ (by simp [isAnyProtectedReg, isCapGuardReg])
 
-private theorem capLive_update_sub1 {r_A : ℕ} (regs : Fin (linkRegs rChain r_A) → ℕ)
-    (capCls : FB3ACapCls) (capR : Fin (linkRegs rChain r_A)) (hPos : 1 ≤ regs capR)
+private theorem capLive_update_sub1 {r_A : ℕ} (regs : CReg r_A → ℕ)
+    (capCls : FB3ACapCls) (capR : CReg r_A) (hPos : 1 ≤ regs capR)
     (hCap : match capCls with
       | .mp => capR = fbCapR1Mp ∨ capR = fbCapR2Mp
       | .tot => capR = fbCapTot
@@ -974,12 +939,11 @@ private theorem capLive_update_sub1 {r_A : ℕ} (regs : Fin (linkRegs rChain r_A
       omega
 
 private theorem kiCore_set {w n_ki r_A : ℕ} {stage : ℕ} {d : RAMData (linkRegs rChain r_A)}
-    {rg : Fin (linkRegs rChain r_A)} {v : ℕ} (hB : KiCore w n_ki stage d)
+    {rg : CReg r_A} {v : ℕ} (hB : KiCore w n_ki stage d)
     (h10 : rg.val ≠ 10) (h11 : rg.val ≠ 11) (h19 : rg.val ≠ 19) :
     KiCore w n_ki stage (d.set rg v) := by
   unfold KiCore at hB ⊢
-  rw [set_regs_eq, set_mem_eq,
-    upd_ne_val (b := regALen) (by simp [regALen, sysReg]; omega),
+  rw [set_regs_eq, set_mem_eq, upd_ne_val (b := regALen) (by simp [regALen, sysReg]; omega),
     upd_ne_val (b := regAPtr) (by simp [regAPtr, sysReg]; omega),
     upd_ne_val (b := regCur) (by simp [regCur, sysReg]; omega)]
   exact hB
@@ -1079,8 +1043,7 @@ private theorem inert_step_capInv {ι : Type} {spec : OracleSpec ι}
     ⟨by omega, by omega, fun b hb hIn => by
       have hEq := V.findMPrimBlock_eq_some_of_mem hb (pc := c.pc) (by omega) (by omega)
       rw [hNone] at hEq; simp at hEq⟩
-  have mkNext : ∀ {t : ℕ} {d' : RAMData L.regs},
-      c'.pc = t → c'.data = d' → L.SafeJumpTarget t →
+  have mkNext : ∀ {t : ℕ} {d' : RAMData L.regs}, c'.pc = t → c'.data = d' → L.SafeJumpTarget t →
       d'.regs regZero = 0 → d'.regs regOne = 1 → d'.regs regW = L.w →
       d'.regs fbMaxKiLen = min (L.n_ki + 1) (2 ^ L.w - 1) →
       (∀ cls, capLiveReg cls d'.regs = capLiveReg cls c.data.regs) →
@@ -1120,8 +1083,7 @@ private theorem inert_step_capInv {ι : Type} {spec : OracleSpec ι}
 private theorem mprimBlk_step_capInv {ι : Type} {spec : OracleSpec ι}
     [BitCodec spec.Domain] [BitCodec (Σ q : spec.Domain, spec.Range q)]
     {L : Bank3CapLayout} (V : Bank3CapLayoutValid L) {maxTime : ℕ}
-    {c : RAMCfg L.regs} {b : MPrimBlock L.r_A}
-    (hFM : L.findMPrimBlock c.pc = some b)
+    {c : RAMCfg L.regs} {b : MPrimBlock L.r_A} (hFM : L.findMPrimBlock c.pc = some b)
     (hZ : c.data.regs regZero = 0) (h1 : c.data.regs regOne = 1) (hW : c.data.regs regW = L.w)
     (hM : c.data.regs fbMaxKiLen = min (L.n_ki + 1) (2 ^ L.w - 1))
     (hBInv : MPrimBlkInv b (c.pc - b.startPC) c.data) :
@@ -1131,10 +1093,8 @@ private theorem mprimBlk_step_capInv {ι : Type} {spec : OracleSpec ι}
     (∀ {qPtr qLen qOut qOutLen : Fin L.regs},
       L.prog[c.pc]? = some (.query qPtr qLen qOut qOutLen) →
       qPtr = b.rPtr ∧ qLen = b.rLen ∧ L.bootLen ≤ c.pc ∧
-      c.data.regs regCur = c.data.mem (c.data.regs b.rPtr) ∧
-      c.data.regs regCur &&& 1 = 0 ∧
-      L.pendingAt .mp c.pc c.data.regs = 1 ∧
-      ∀ {c' : RAMCfg L.regs},
+      c.data.regs regCur = c.data.mem (c.data.regs b.rPtr) ∧ c.data.regs regCur &&& 1 = 0 ∧
+      L.pendingAt .mp c.pc c.data.regs = 1 ∧ ∀ {c' : RAMCfg L.regs},
         RAMStep.next c' ∈ support (ramStepWithin (spec := spec) L.w RAMMacros.none maxTime L.prog c) →
         L.cfgCapB .mp c' = capLiveReg .mp c.data.regs) := by
   obtain ⟨hbMem, hlo, hhi⟩ := L.findMPrimBlock_some_mem hFM
@@ -1162,8 +1122,7 @@ private theorem mprimBlk_step_capInv {ι : Type} {spec : OracleSpec ι}
       hpc', hd', hP0 cls, hPendC cls]; omega
   have stepMp : ∀ {c' : RAMCfg L.regs} (u : ℕ) (_ : u ≤ 6), c'.pc = b.startPC + u →
       c'.data.regs regZero = 0 → c'.data.regs regOne = 1 → c'.data.regs regW = L.w →
-      c'.data.regs fbMaxKiLen = min (L.n_ki + 1) (2 ^ L.w - 1) →
-      MPrimBlkInv b u c'.data →
+      c'.data.regs fbMaxKiLen = min (L.n_ki + 1) (2 ^ L.w - 1) → MPrimBlkInv b u c'.data →
       (∀ cls, capLiveReg cls c'.data.regs + (if cls = .mp ∧ u = 6 then 1 else 0) ≤
         capLiveReg cls c.data.regs + (if cls = .mp ∧ c.pc = b.startPC + 6 then 1 else 0)) →
       L.CapInv c' ∧ ∀ cls, L.cfgCapB cls c' ≤ L.cfgCapB cls c := by
@@ -1201,8 +1160,7 @@ private theorem mprimBlk_step_capInv {ι : Type} {spec : OracleSpec ι}
       c.pc = b.startPC + u →
       (mprimGuardQueryCode b.rPtr b.rLen b.rOut b.rOutLen b.capR L.abortPC b.elsePC)[u]'(by simp; omega) =
         .branch cnd tgt →
-      L.SafeJumpTarget tgt →
-      (evalCond cnd c.data.regs = false → MPrimBlkInv b (u + 1) c.data) →
+      L.SafeJumpTarget tgt → (evalCond cnd c.data.regs = false → MPrimBlkInv b (u + 1) c.data) →
       (∀ {c' : RAMCfg L.regs},
         RAMStep.next c' ∈ support (ramStepWithin (spec := spec) L.w RAMMacros.none maxTime L.prog c) →
         L.CapInv c' ∧ ∀ cls, L.cfgCapB cls c' ≤ L.cfgCapB cls c) ∧ QGoal := by
@@ -1223,8 +1181,7 @@ private theorem mprimBlk_step_capInv {ι : Type} {spec : OracleSpec ι}
       (∀ {c' : RAMCfg L.regs},
         RAMStep.next c' ∈ support (ramStepWithin (spec := spec) L.w RAMMacros.none maxTime L.prog c) →
         c'.pc = b.startPC + u ∧ c'.data = c.data.set d v) →
-      MPrimBlkInv b u (c.data.set d v) → u ≠ 6 →
-      (∀ {c' : RAMCfg L.regs},
+      MPrimBlkInv b u (c.data.set d v) → u ≠ 6 → (∀ {c' : RAMCfg L.regs},
         RAMStep.next c' ∈ support (ramStepWithin (spec := spec) L.w RAMMacros.none maxTime L.prog c) →
         L.CapInv c' ∧ ∀ cls, L.cfgCapB cls c' ≤ L.cfgCapB cls c) ∧ QGoal := by
     intro u hu d v ins hp hne hNP hStep hMI' hu6
@@ -1386,11 +1343,10 @@ private theorem kiHub_step_capInv {ι : Type} {spec : OracleSpec ι}
   have hPendStep : ∀ (k : ℕ) (w0 : ℕ),
       (k < 13 ∨ (14 ≤ k ∧ k ≤ 18) ∨ (20 ≤ k ∧ k ≤ 25) ∨ k = 27 ∨ k = 30 ∨ k = 33) →
       ∀ cls, pendingKiHub cls (k + 1) w0 ≤ pendingKiHub cls k w0 := fun k w0 hk cls => by
-    cases cls <;> simp only [pendingKiHub] <;> (try split_ifs) <;> omega
+    cases cls <;> simp only [pendingKiHub] <;> cond_solve!
   have stepUnprot : ∀ (u : ℕ) (_ : u < 37) {d : Fin L.regs} {v : ℕ} {ins : RAMInstr L.regs},
       L.prog[c.pc]? = some ins → (∀ p l o ol, ins ≠ .query p l o ol) →
-      isAnyProtectedReg d = false →
-      (∀ {c' : RAMCfg L.regs},
+      isAnyProtectedReg d = false → (∀ {c' : RAMCfg L.regs},
         RAMStep.next c' ∈ support (ramStepWithin (spec := spec) L.w RAMMacros.none maxTime L.prog c) →
         c'.pc = L.kiHubPC + u ∧ c'.data = c.data.set d v) →
       KiHubBlkInv L.w L.n_ki u (c.data.set d v) →
@@ -1460,8 +1416,7 @@ private theorem kiHub_step_capInv {ι : Type} {spec : OracleSpec ι}
         (fun cls => by rw [hd', heq]; exact Nat.add_le_add_left (hPF cls) _)
   have stepCapDec : ∀ (k : ℕ) (hk : k + 1 < 37) (heq : off = k) (capCls : FB3ACapCls) (capR : Fin L.regs) (st : ℕ),
       (kiCapHubCore L.abortPC L.kiHubPC)[k]'(by rw [hCoreLen]; omega) = .bin .sub capR capR regOne →
-      KiCore L.w L.n_ki st c.data → 1 ≤ c.data.regs capR →
-      (match capCls with
+      KiCore L.w L.n_ki st c.data → 1 ≤ c.data.regs capR → (match capCls with
         | .mp => capR = fbCapR1Mp ∨ capR = fbCapR2Mp | .tot => capR = fbCapTot | .ro => capR = fbCapRo
         | .send => capR = fbCapSend | .recv => capR = fbCapRecv | .on => capR = fbCapOn) →
       63 ≤ capR.val ∧ capR.val ≤ 69 →
@@ -1624,32 +1579,26 @@ theorem step_capInv_and_budget {S : Setup} {ℓ : ℕ} {Pt : Type}
     [DecidableEq Pt] [Zero Pt] [SampleableType Pt] [BitCodec Pt]
     {L : Bank3CapLayout} (V : Bank3CapLayoutValid L) (hw11 : 11 ≤ L.w) (maxTime : ℕ) :
     (∀ {c c' : RAMCfg L.regs}, L.CapInv c →
-      RAMStep.next c' ∈ support (ramStepWithin (spec := MPrimGA ℓ Pt + keyIndSpec S) L.w RAMMacros.none maxTime L.prog c) →
+      RAMStep.next c' ∈ support (ramStepWithin (spec := WKI ℓ Pt S) L.w RAMMacros.none maxTime L.prog c) →
       L.CapInv c' ∧ ∀ cls, L.cfgCapB cls c' ≤ L.cfgCapB cls c) ∧
-    (∀ {c : RAMCfg L.regs} {ptr len outR outLen : Fin L.regs} {q : (MPrimGA ℓ Pt + keyIndSpec S).Domain} {rem : List Bool},
-      L.CapInv c →
-      L.prog[c.pc]? = some (.query ptr len outR outLen) →
-      BitCodec.decode (α := (MPrimGA ℓ Pt + keyIndSpec S).Domain)
+    (∀ {c : RAMCfg L.regs} {ptr len outR outLen : Fin L.regs} {q : (WKI ℓ Pt S).Domain} {rem : List Bool},
+      L.CapInv c → L.prog[c.pc]? = some (.query ptr len outR outLen) →
+      BitCodec.decode (α := (WKI ℓ Pt S).Domain)
         (unpackWords L.w c.data.mem (c.data.regs ptr) (c.data.regs len)) = some (q, rem) →
       (∀ kq, q = .inr kq → (BitCodec.encode kq).length ≤ L.n_ki) ∧
-      ∀ cls, fb3aCapPred S ℓ Pt cls q = true →
-        1 ≤ L.cfgCapB cls c ∧
-        ∀ {c' : RAMCfg L.regs},
-          RAMStep.next c' ∈ support (ramStepWithin (spec := MPrimGA ℓ Pt + keyIndSpec S) L.w RAMMacros.none maxTime L.prog c) →
+      ∀ cls, fb3aCapPred S ℓ Pt cls q = true → 1 ≤ L.cfgCapB cls c ∧ ∀ {c' : RAMCfg L.regs},
+          RAMStep.next c' ∈ support (ramStepWithin (spec := WKI ℓ Pt S) L.w RAMMacros.none maxTime L.prog c) →
           L.cfgCapB cls c' + 1 ≤ L.cfgCapB cls c) := by
-  have hBoth : ∀ {c : RAMCfg L.regs}, L.CapInv c →
-      (∀ {c' : RAMCfg L.regs},
-        RAMStep.next c' ∈ support (ramStepWithin (spec := MPrimGA ℓ Pt + keyIndSpec S) L.w RAMMacros.none maxTime L.prog c) →
+  have hBoth : ∀ {c : RAMCfg L.regs}, L.CapInv c → (∀ {c' : RAMCfg L.regs},
+        RAMStep.next c' ∈ support (ramStepWithin (spec := WKI ℓ Pt S) L.w RAMMacros.none maxTime L.prog c) →
         L.CapInv c' ∧ ∀ cls, L.cfgCapB cls c' ≤ L.cfgCapB cls c) ∧
-      (∀ {ptr len outR outLen : Fin L.regs} {q : (MPrimGA ℓ Pt + keyIndSpec S).Domain} {rem : List Bool},
+      (∀ {ptr len outR outLen : Fin L.regs} {q : (WKI ℓ Pt S).Domain} {rem : List Bool},
         L.prog[c.pc]? = some (.query ptr len outR outLen) →
-        BitCodec.decode (α := (MPrimGA ℓ Pt + keyIndSpec S).Domain)
+        BitCodec.decode (α := (WKI ℓ Pt S).Domain)
           (unpackWords L.w c.data.mem (c.data.regs ptr) (c.data.regs len)) = some (q, rem) →
         (∀ kq, q = .inr kq → (BitCodec.encode kq).length ≤ L.n_ki) ∧
-        ∀ cls, fb3aCapPred S ℓ Pt cls q = true →
-          1 ≤ L.cfgCapB cls c ∧
-          ∀ {c' : RAMCfg L.regs},
-            RAMStep.next c' ∈ support (ramStepWithin (spec := MPrimGA ℓ Pt + keyIndSpec S) L.w RAMMacros.none maxTime L.prog c) →
+        ∀ cls, fb3aCapPred S ℓ Pt cls q = true → 1 ≤ L.cfgCapB cls c ∧ ∀ {c' : RAMCfg L.regs},
+            RAMStep.next c' ∈ support (ramStepWithin (spec := WKI ℓ Pt S) L.w RAMMacros.none maxTime L.prog c) →
             L.cfgCapB cls c' + 1 ≤ L.cfgCapB cls c) := by
     intro c hInv
     by_cases hpcB : c.pc < L.bootLen
@@ -1664,7 +1613,7 @@ theorem step_capInv_and_budget {S : Setup} {ℓ : ℕ} {Pt : Type}
       · unfold Bank3CapLayout.CapInv at hInv; simp only [hpcB, ↓reduceIte] at hInv
         obtain ⟨hZ, h1, hW, hM, hKH, hMP⟩ := hInv
         by_cases hKi : L.kiHubPC ≤ c.pc ∧ c.pc ≤ L.kiHubPC + 36
-        · obtain ⟨hN, hQ36⟩ := kiHub_step_capInv (spec := MPrimGA ℓ Pt + keyIndSpec S)
+        · obtain ⟨hN, hQ36⟩ := kiHub_step_capInv (spec := WKI ℓ Pt S)
             V (c.pc - L.kiHubPC) (by omega) (by omega) hZ h1 hW hM (hKH hKi)
           refine ⟨hN, fun {ptr len outR outLen q rem} hpQ hDec => ?_⟩
           obtain ⟨rfl, rfl, hGeB, hBase, hPend36, hCapDrop⟩ := hQ36 hpQ
@@ -1688,10 +1637,9 @@ theorem step_capInv_and_budget {S : Setup} {ℓ : ℕ} {Pt : Type}
             have h426m : c.data.mem (c.data.regs regAPtr) &&& 426 ≠ 170 := by rwa [← hCurEq]
             obtain ⟨hRoIff, hSendIff, hRecvIff⟩ := ki_mask_classify hw11 hDec h682m h426m
             rw [← hCurEq] at hRoIff hSendIff hRecvIff
-            have hDrop : ∀ {cls}, L.pendingAt cls c.pc c.data.regs = 1 →
-                1 ≤ L.cfgCapB cls c ∧
+            have hDrop : ∀ {cls}, L.pendingAt cls c.pc c.data.regs = 1 → 1 ≤ L.cfgCapB cls c ∧
                 ∀ {c' : RAMCfg L.regs},
-                  RAMStep.next c' ∈ support (ramStepWithin (spec := MPrimGA ℓ Pt + keyIndSpec S) L.w RAMMacros.none maxTime L.prog c) →
+                  RAMStep.next c' ∈ support (ramStepWithin (spec := WKI ℓ Pt S) L.w RAMMacros.none maxTime L.prog c) →
                   L.cfgCapB cls c' + 1 ≤ L.cfgCapB cls c := fun hP1 =>
               ⟨by rw [cfgCapB_ge_boot L _ hGeB, hP1]; omega, fun hst => by
                 rw [hCapDrop hst _, cfgCapB_ge_boot L _ hGeB, hP1]⟩
@@ -1707,7 +1655,7 @@ theorem step_capInv_and_budget {S : Setup} {ℓ : ℕ} {Pt : Type}
               exact hDrop (by rw [hPend36 .on]; simp [pendingKiHub, hNe431])
         · cases hFM : L.findMPrimBlock c.pc with
           | some b =>
-              obtain ⟨hN, hQM⟩ := mprimBlk_step_capInv (spec := MPrimGA ℓ Pt + keyIndSpec S)
+              obtain ⟨hN, hQM⟩ := mprimBlk_step_capInv (spec := WKI ℓ Pt S)
                 V hFM hZ h1 hW hM (hMP b hFM)
               refine ⟨hN, fun {ptr len outR outLen q rem} hpQ hDec => ?_⟩
               obtain ⟨rfl, rfl, hGeB, hCurEq, hBit0, hPend1, hCapDrop⟩ := hQM hpQ
@@ -1734,13 +1682,13 @@ theorem cfgQueryBudget_prog {S : Setup} {ℓ : ℕ} {Pt : Type}
     [DecidableEq Pt] [Zero Pt] [SampleableType Pt] [BitCodec Pt]
     {L : Bank3CapLayout} (V : Bank3CapLayoutValid L) (hw11 : 11 ≤ L.w)
     (maxTime : ℕ) (cls : FB3ACapCls) :
-    CfgQueryBudget (MPrimGA ℓ Pt + keyIndSpec S) L.w L.prog maxTime
+    CfgQueryBudget (WKI ℓ Pt S) L.w L.prog maxTime
       (fb3aCapPred S ℓ Pt cls) L.CapInv (L.cfgCapB cls) := by
   obtain ⟨hNext, hQ⟩ := V.step_capInv_and_budget (S := S) (ℓ := ℓ) (Pt := Pt) hw11 maxTime
-  exact
-    { inv_next := fun hI hst => (hNext hI hst).1
-      budget_mono := fun hI hst => (hNext hI hst).2 cls
-      query_dec := fun hI hp _ _ hDec hPr => (hQ hI hp hDec).2 cls hPr }
+  exact {
+    inv_next := fun hI hst => (hNext hI hst).1
+    budget_mono := fun hI hst => (hNext hI hst).2 cls
+    query_dec := fun hI hp _ _ hDec hPr => (hQ hI hp hDec).2 cls hPr }
 
 theorem capInv_of_ramLoad {L : Bank3CapLayout} {bs : List Bool} {c₀ : RAMCfg L.regs}
     (hL : ramLoad L.w (RAMSnapshot.empty L.regs) bs = some c₀) :
@@ -1755,8 +1703,7 @@ theorem isQueryBoundP_evalOracleRAM_cls {S : Setup} {ℓ : ℕ} {Pt : Type}
     {In Out : Type} [BitCodec In] [BitCodec Out]
     {L : Bank3CapLayout} (V : Bank3CapLayoutValid L) (hw11 : 11 ≤ L.w) (maxTime : ℕ)
     (cls : FB3ACapCls) (dOut : Out) (x : In) :
-    IsQueryBoundP (evalOracleRAM (spec := MPrimGA ℓ Pt + keyIndSpec S) L.w RAMMacros.none L.prog
-      dOut maxTime x)
+    IsQueryBoundP (evalOracleRAM (spec := WKI ℓ Pt S) L.w RAMMacros.none L.prog dOut maxTime x)
       (fun t => liftPred (fb3aCapPred S ℓ Pt cls) t = true) (L.capInit cls) := by
   refine isQueryBoundP_evalOracleRAM_of_cfgBudget (V.cfgQueryBudget_prog hw11 maxTime cls) ?_
   intro c₀ hL
@@ -1791,8 +1738,7 @@ private theorem allGameQueriesFit_of_allQ_fitKi1 {S : Setup} (n : ℕ) {α : Typ
       · exact ⟨ht, fun v => ih v (hk v)⟩
 
 private theorem allMPrimKeyIndQueriesFit_of_allQ_fitKi2 {S : Setup} {ℓ : ℕ} {Pt : Type}
-    [BitCodec Pt] (n : ℕ) {α : Type}
-    (oa : OracleComp (unifSpec + (MPrimGA ℓ Pt + keyIndSpec S)) α)
+    [BitCodec Pt] (n : ℕ) {α : Type} (oa : OComp (WKI ℓ Pt S) α)
     (h : AllQ (fitKi2 S (MPrimGA ℓ Pt).Domain n) oa) :
     AllMPrimKeyIndQueriesFit ℓ Pt S n oa := by
   induction oa using OracleComp.inductionOn with
@@ -1817,15 +1763,13 @@ private theorem allQ_bind_of_mem_support {ι : Type} {T : OracleSpec ι} {α β 
 private theorem allQ_evalOracleRAM_of_step_inv {ι : Type} {spec : OracleSpec ι}
     [BitCodec spec.Domain] [BitCodec (Σ q : spec.Domain, spec.Range q)]
     {r : ℕ} {In Out : Type} [BitCodec In] [BitCodec Out] {x : In}
-    {w maxTime : ℕ} {p : RAMProgram r} {Inv : RAMCfg r → Prop}
-    {Pr : ℕ ⊕ spec.Domain → Prop}
+    {w maxTime : ℕ} {p : RAMProgram r} {Inv : RAMCfg r → Prop} {Pr : ℕ ⊕ spec.Domain → Prop}
     (hCoin : ∀ u, Pr (.inl u))
     (hInit : ∀ c₀, ramLoad w (RAMSnapshot.empty r) (BitCodec.encode (α := In) x) = some c₀ → Inv c₀)
     (hNext : ∀ {c c' : RAMCfg r}, Inv c →
       RAMStep.next c' ∈ support (ramStepWithin (spec := spec) w RAMMacros.none maxTime p c) → Inv c')
     (hQ : ∀ {c : RAMCfg r} {ptr len outR outLen : Fin r} {q : spec.Domain} {rem : List Bool},
-      Inv c → p[c.pc]? = some (.query ptr len outR outLen) →
-      BitCodec.decode (α := spec.Domain)
+      Inv c → p[c.pc]? = some (.query ptr len outR outLen) → BitCodec.decode (α := spec.Domain)
         (unpackWords w c.data.mem (c.data.regs ptr) (c.data.regs len)) = some (q, rem) →
       Pr (.inr q))
     (dOut : Out) :
@@ -1877,8 +1821,7 @@ private theorem allQ_fitKi2_evalOracleRAM {S : Setup} {ℓ : ℕ} {Pt : Type}
     {L : Bank3CapLayout} (V : Bank3CapLayoutValid L) (hw11 : 11 ≤ L.w)
     (maxTime : ℕ) (dOut : Out) (x : In) :
     AllQ (fitKi2 S (MPrimGA ℓ Pt).Domain L.n_ki)
-      (evalOracleRAM (spec := MPrimGA ℓ Pt + keyIndSpec S) L.w RAMMacros.none L.prog
-        dOut maxTime x) := by
+      (evalOracleRAM (spec := WKI ℓ Pt S) L.w RAMMacros.none L.prog dOut maxTime x) := by
   obtain ⟨hNext, hQ⟩ := V.step_capInv_and_budget (S := S) (ℓ := ℓ) (Pt := Pt) hw11 maxTime
   refine allQ_evalOracleRAM_of_step_inv (x := x) (Inv := L.CapInv)
     (Pr := fitKi2 S (MPrimGA ℓ Pt).Domain L.n_ki) (fun _ => trivial)
@@ -1904,10 +1847,9 @@ private theorem isQueryBoundP_simMPrimAdv_of_cls {S : Setup} {ℓ : ℕ} {Pt : T
     [DecidableEq Pt] [Zero Pt] [SampleableType Pt] [BitCodec Pt] [Inhabited Pt]
     (MP : ModelPrimBundle ℓ Pt)
     {cls : FB3ACapCls} {Pr : ℕ ⊕ KeyIndQuery S → Prop} [DecidablePred Pr]
-    (hCoin : ∀ u, ¬ Pr (.inl u))
-    (hMp : ∀ mp, fb3aCapPred S ℓ Pt cls (.inl mp) = false)
+    (hCoin : ∀ u, ¬ Pr (.inl u)) (hMp : ∀ mp, fb3aCapPred S ℓ Pt cls (.inl mp) = false)
     (hKi : ∀ kq, Pr (.inr kq) ↔ fb3aCapPred S ℓ Pt cls (.inr kq) = true)
-    {α : Type} (X : OracleComp (unifSpec + (MPrimGA ℓ Pt + keyIndSpec S)) α) {cap : ℕ}
+    {α : Type} (X : OComp (WKI ℓ Pt S) α) {cap : ℕ}
     (hB : IsQueryBoundP X (fun t => liftPred (fb3aCapPred S ℓ Pt cls) t = true) cap) :
     IsQueryBoundP (simulateQ (simMPrimAdv ℓ Pt MP (keyIndSpec S)) X) Pr cap := by
   induction X using OracleComp.inductionOn generalizing cap with
@@ -1926,8 +1868,7 @@ private theorem isQueryBoundP_simMPrimAdv_of_cls {S : Setup} {ℓ : ℕ} {Pt : T
       · have hLiftM : liftPred (fb3aCapPred S ℓ Pt cls) (.inr (.inl mp)) = false := hMp mp
         rcases mp with p | p <;> {
           dsimp only [simMPrimAdv]
-          refine isQueryBoundP_mono_nat
-            (isQueryBoundP_bind (n := 0) (m := cap)
+          refine isQueryBoundP_mono_nat (isQueryBoundP_bind (n := 0) (m := cap)
               (isQueryBoundP_liftM_probComp_zero hCoin _ 0) fun v _ => ?_)
             (Nat.zero_add cap).le
           exact ih v (by simpa only [hLiftM, Bool.false_eq_true, ↓reduceIte] using hB.2 v)
@@ -1953,11 +1894,10 @@ theorem Bank3CapLayoutValid.queryBounded_and_fit_prog_direct {S : Setup} {ℓ : 
     (hCaps : L.q_ro_cap ≤ b_ki.q_ro ∧ L.q_send_cap ≤ S.N_send_tot ∧
       L.q_recv_cap ≤ S.N_recv_tot ∧ L.q_tot_cap ≤ b_ki.q_total ∧ L.q_on_cap ≤ b_ki.q_on)
     (maxTime : ℕ) :
-    let g : Unit → OracleComp (unifSpec + (MPrimGA ℓ Pt + keyIndSpec S)) Bool :=
+    let g : Unit → OComp (WKI ℓ Pt S) Bool :=
       fun x => evalOracleRAM L.w RAMMacros.none L.prog false maxTime x
     let oa := simulateQ (simMPrimAdv ℓ Pt MP (keyIndSpec S)) (g ())
-    QueryBounded (⟨oa⟩ : KeyIndAdversary S) b_ki ∧
-    AllGameQueriesFit L.n_ki oa ∧
+    QueryBounded (⟨oa⟩ : KeyIndAdversary S) b_ki ∧ AllGameQueriesFit L.n_ki oa ∧
     KeyIndMPrimProgQueryBounded ℓ Pt S b_ki (L.c_R1_cap + L.c_R2_cap) (g ()) ∧
     AllMPrimKeyIndQueriesFit ℓ Pt S L.n_ki (g ()) := by
   intro g oa
@@ -1989,9 +1929,8 @@ theorem Bank3CapLayoutValid.queryBounded_and_fit_prog_direct {S : Setup} {ℓ : 
     · simpa [simMPrimAdv] using allQ_liftM_probComp (W := keyIndSpec S) (fitKi1 S L.n_ki) (fun _ => trivial) (primImpl MP.P p)
     · simpa [simMPrimAdv] using allQ_liftM_probComp (W := keyIndSpec S) (fitKi1 S L.n_ki) (fun _ => trivial) _
     · simpa [simMPrimAdv] using allQ_query (T := unifSpec + keyIndSpec S) (fitKi1 S L.n_ki) (.inr kq) ht
-  have mkDirect : ∀ (cls : FB3ACapCls) {Pr : ℕ ⊕ (MPrimGA ℓ Pt + keyIndSpec S).Domain → Prop}
-      [DecidablePred Pr] {cap : ℕ},
-      (∀ q, Pr q ↔ liftPred (fb3aCapPred S ℓ Pt cls) q = true) →
+  have mkDirect : ∀ (cls : FB3ACapCls) {Pr : ℕ ⊕ (WKI ℓ Pt S).Domain → Prop}
+      [DecidablePred Pr] {cap : ℕ}, (∀ q, Pr q ↔ liftPred (fb3aCapPred S ℓ Pt cls) q = true) →
       L.capInit cls ≤ cap → IsQueryBoundP (g ()) Pr cap := by
     intro cls Pr _ cap hEq hLe
     refine isQueryBoundP_mono_nat ?_ hLe
@@ -2022,11 +1961,10 @@ theorem Bank3CapLayoutValid.queryBounded_and_fit_prog {S : Setup} {ℓ : ℕ} {P
     (hCaps : L.q_ro_cap ≤ b_ki.q_ro ∧ L.q_send_cap ≤ S.N_send_tot ∧
       L.q_recv_cap ≤ S.N_recv_tot ∧ L.q_tot_cap ≤ b_ki.q_total ∧ L.q_on_cap ≤ b_ki.q_on)
     (maxTime : ℕ) :
-    let g : Unit → OracleComp (unifSpec + (MPrimGA ℓ Pt + keyIndSpec S)) Bool :=
+    let g : Unit → OComp (WKI ℓ Pt S) Bool :=
       fun x => evalOracleRAM L.w RAMMacros.none L.prog false maxTime x
     let oa := simulateQ (simMPrimAdv ℓ Pt MP (keyIndSpec S)) (g ())
-    QueryBounded (⟨oa⟩ : KeyIndAdversary S) b_ki ∧
-    AllGameQueriesFit L.n_ki oa ∧
+    QueryBounded (⟨oa⟩ : KeyIndAdversary S) b_ki ∧ AllGameQueriesFit L.n_ki oa ∧
     IsQueryBoundP (g ()) (fun q => q matches .inr (.inr _)) b_ki.q_total ∧
     IsQueryBoundP (g ()) (fun q => q matches .inr (.inl _)) (L.c_R1_cap + L.c_R2_cap) := by
   obtain ⟨hQB, hFit, hDir, _⟩ := V.queryBounded_and_fit_prog_direct MP b_ki hw11 hCaps maxTime
@@ -2047,8 +1985,7 @@ private theorem compileCallBodyAux2_progAllowed_gen {r₀ r_R r_A : ℕ}
     (hEmb : ∀ i, regOK (fR (emb i)) = true) (hT1 : regOK regTmp1 = true)
     (hFault : tgtOK faultPC) (hQGe : basePC ≤ qStubsBase) (hHGe : basePC ≤ hStubsBase)
     (hGe : ∀ t, basePC ≤ t → tgtOK t) :
-    ∀ (qIdx hIdx : ℕ) (rem : RAMProgram r₀),
-      ProgAllowed regOK tgtOK
+    ∀ (qIdx hIdx : ℕ) (rem : RAMProgram r₀), ProgAllowed regOK tgtOK
         (compileCallBodyAux2 (r_A := r_A) emb bankReg basePC qStubsBase hStubsBase faultPC
           p₀ qIdx hIdx rem)
   | _, _, [] => by simp [compileCallBodyAux2, InstrAllowed, hFault]
@@ -2085,8 +2022,7 @@ private theorem compileCallQStubsAux_progAllowed_gen {r₀ r_R r_A : ℕ}
     (hAO : regOK regAOut = true) (hRI : regOK regRetIdx = true) (hT1 : regOK regTmp1 = true)
     (hQCall : tgtOK qCallPC) :
     ∀ (stubPC k : ℕ) (sites : List (ℕ × Fin r₀ × Fin r₀ × Fin r₀ × Fin r₀)),
-      (∀ t, stubPC ≤ t → tgtOK t) →
-      ProgAllowed regOK tgtOK
+      (∀ t, stubPC ≤ t → tgtOK t) → ProgAllowed regOK tgtOK
         (compileCallQStubsAux (r_A := r_A) emb bankBase bankSize qCallPC stubPC k sites)
   | _, _, [], _ => by simp [compileCallQStubsAux]
   | stubPC, k, (_, _, _, _, _) :: rest, hGe => by
@@ -2101,8 +2037,7 @@ private theorem compileCallHStubsAux_progAllowed_gen {r₀ r_R r_A : ℕ}
     {regOK : Fin (linkRegs r_R r_A) → Bool} {tgtOK : ℕ → Prop}
     (emb : Fin r₀ → Fin r_R) (bankBase exitPC : ℕ)
     (hAP : regOK regAPtr = true) (hAL : regOK regALen = true) (hExit : tgtOK exitPC) :
-    ∀ (stubPC : ℕ) (sites : List (ℕ × Fin r₀ × Fin r₀)),
-      (∀ t, stubPC ≤ t → tgtOK t) →
+    ∀ (stubPC : ℕ) (sites : List (ℕ × Fin r₀ × Fin r₀)), (∀ t, stubPC ≤ t → tgtOK t) →
       ProgAllowed regOK tgtOK (compileCallHStubsAux (r_A := r_A) emb bankBase exitPC stubPC sites)
   | _, [], _ => by simp [compileCallHStubsAux]
   | stubPC, (_, _, _) :: rest, hGe => by
@@ -2194,8 +2129,7 @@ local macro "fb3a_pa_simp" : tactic =>
     repeat (first | with_reducible assumption | trivial | fb3a_not_prot | (with_reducible apply fb3aSafe_of_ge_r1InitPC; omega) | with_reducible apply And.intro)))
 
 theorem haltBridge_progAllowed {r_A : ℕ} {tgtOK : ℕ → Prop}
-    (regBit : Fin (linkRegs rChain r_A)) (basePC bankBase targetPC : ℕ)
-    (hBit : isAnyProtectedReg regBit = false)
+    (regBit : CReg r_A) (basePC bankBase targetPC : ℕ) (hBit : isAnyProtectedReg regBit = false)
     (hEnd : tgtOK (basePC + 5)) (hTgt : tgtOK targetPC) :
     ProgAllowed (fun rg => !isAnyProtectedReg rg) tgtOK
       (extractBoolBitCode regBit basePC ++ [.const regBank bankBase] ++
@@ -2328,17 +2262,14 @@ private theorem fb3a_classify_inert (P : FB3AParams) {pc : ℕ}
           ((try dsimp only [FB3AParams.r2InitDisp, FB3AParams.r2HandleDisp, FB3AParams.r2FinDisp, relocR2DispPC] at hIn); omega)⟩
   have r1UnitOk : ∀ {basePC qCallPC exitPC segLen : ℕ} {p₁ : RAMProgram P.R₁.r},
       P.r1InitPC ≤ basePC → P.r1InitPC ≤ qCallPC → P.r1InitPC ≤ exitPC →
-      ProgAt P.prog basePC
-        (relocCallUnit2 (r_A := P.r_A) (embStage fb3aJ0 P.hr₁) (sBank fb3aJ0)
+      ProgAt P.prog basePC (relocCallUnit2 (r_A := P.r_A) (embStage fb3aJ0 P.hr₁) (sBank fb3aJ0)
           (bankSz P.w) (bankSz P.w) basePC qCallPC exitPC P.abortPC p₁) →
       (relocCallUnit2 (r_A := P.r_A) (embStage fb3aJ0 P.hr₁) (sBank fb3aJ0)
         (bankSz P.w) (bankSz P.w) basePC qCallPC exitPC P.abortPC p₁).length = segLen →
-      basePC ≤ pc → pc < basePC + segLen →
-      ∃ ins, P.prog[pc]? = some ins ∧
+      basePC ≤ pc → pc < basePC + segLen → ∃ ins, P.prog[pc]? = some ins ∧
         InstrAllowed (fun rg => !isAnyProtectedReg rg) (fb3aCapLayout P).SafeJumpTarget ins :=
     fun hB hQ hE hP hLen hlo hhi =>
-      progAllowed_getElem hP
-        (relocCallUnit2_progAllowed_gen _ _ _ _ _ _ _ _ _ hEmb1
+      progAllowed_getElem hP (relocCallUnit2_progAllowed_gen _ _ _ _ _ _ _ _ _ hEmb1
           (not_prot_sys 10 (by decide) (by decide)) (not_prot_sys 11 (by decide) (by decide))
           (not_prot_sys 12 (by decide) (by decide)) (not_prot_sys 13 (by decide) (by decide))
           (not_prot_sys 16 (by decide) (by decide)) (hSGe _ hQ) (hSGe _ hE) hSAb
@@ -2414,8 +2345,8 @@ theorem fb3aCapLayoutValid (P : FB3AParams) : Bank3CapLayoutValid (fb3aCapLayout
   have hSAb := fb3aSafe_le_36 P (t := P.abortPC) (by omega) (by omega) (by omega)
   have hL0 := relocR2BodyLen_le_unitLen P.hr₂ P.R₂.initP
   have hL1 := relocR2BodyLen_le_unitLen P.hr₂ P.R₂.handleP
-  refine
-    { bootLen_le_kiHub := by omega
+  refine {
+      bootLen_le_kiHub := by omega
       boot_progAt := hBootP
       bootJump_safe := ⟨by omega, by omega, fun b hb hIn => by rcases P.allMPrimBlocks_mem_cases hb with h | h | h | h <;> omega⟩
       bootConsts_final := by
@@ -2435,8 +2366,7 @@ theorem fb3aCapLayoutValid (P : FB3AParams) : Bank3CapLayoutValid (fb3aCapLayout
       mprim_gap := fun b₁ h1 b₂ h2 => allMPrimBlocks_gap_eq P h1 h2
       mprim_progAt := fun b hb => by
         rcases List.mem_cons.1 hb with rfl | hR2
-        · exact ⟨hR1M, Or.inl rfl,
-            sysReg_ne (ha := by decide) (hb := by decide) (by decide),
+        · exact ⟨hR1M, Or.inl rfl, sysReg_ne (ha := by decide) (hb := by decide) (by decide),
             sysReg_ne (ha := by decide) (hb := by decide) (by decide),
             sysReg_ne (ha := by decide) (hb := by decide) (by decide),
             sysReg_ne (ha := by decide) (hb := by decide) (by decide),
@@ -2459,8 +2389,7 @@ theorem fb3aCapLayoutValid (P : FB3AParams) : Bank3CapLayoutValid (fb3aCapLayout
 @[expose] def capInit (P : FB3AParams) : FB3ACapCls → ℕ := (fb3aCapLayout P).capInit
 @[expose] def cfgCapB (P : FB3AParams) (cls : FB3ACapCls) (c : RAMCfg P.regs) : ℕ :=
   (fb3aCapLayout P).cfgCapB cls c
-@[expose] def CapInv (P : FB3AParams) (c : RAMCfg P.regs) : Prop :=
-  (fb3aCapLayout P).CapInv c
+@[expose] def CapInv (P : FB3AParams) (c : RAMCfg P.regs) : Prop := (fb3aCapLayout P).CapInv c
 
 theorem capInv_of_ramLoad (P : FB3AParams) {bs : List Bool} {c₀ : RAMCfg P.regs}
     (hL : ramLoad P.w (RAMSnapshot.empty P.regs) bs = some c₀) :
@@ -2470,38 +2399,34 @@ theorem capInv_of_ramLoad (P : FB3AParams) {bs : List Bool} {c₀ : RAMCfg P.reg
 theorem cfgQueryBudget_prog {S : Setup} {ℓ : ℕ} {Pt : Type}
     [DecidableEq Pt] [Zero Pt] [SampleableType Pt] [BitCodec Pt]
     (P : FB3AParams) (hw11 : 11 ≤ P.w) (maxTime : ℕ) (cls : FB3ACapCls) :
-    CfgQueryBudget (MPrimGA ℓ Pt + keyIndSpec S) P.w P.prog maxTime
+    CfgQueryBudget (WKI ℓ Pt S) P.w P.prog maxTime
       (fb3aCapPred S ℓ Pt cls) (CapInv P) (cfgCapB P cls) :=
   (fb3aCapLayoutValid P).cfgQueryBudget_prog hw11 maxTime cls
 
 theorem queryBounded_and_fit_prog_direct {S : Setup} {ℓ : ℕ} {Pt : Type}
     [DecidableEq Pt] [Zero Pt] [SampleableType Pt] [BitCodec Pt] [Inhabited Pt]
-    (P : FB3AParams) (MP : ModelPrimBundle ℓ Pt) (b_ki : QueryBudget)
-    (hw11 : 11 ≤ P.w)
+    (P : FB3AParams) (MP : ModelPrimBundle ℓ Pt) (b_ki : QueryBudget) (hw11 : 11 ≤ P.w)
     (hCaps : P.q_ro_cap ≤ b_ki.q_ro ∧ P.q_send_cap ≤ S.N_send_tot ∧
       P.q_recv_cap ≤ S.N_recv_tot ∧ P.q_tot_cap ≤ b_ki.q_total ∧ P.q_on_cap ≤ b_ki.q_on)
     (maxTime : ℕ) :
-    let g : Unit → OracleComp (unifSpec + (MPrimGA ℓ Pt + keyIndSpec S)) Bool :=
+    let g : Unit → OComp (WKI ℓ Pt S) Bool :=
       fun x => evalOracleRAM P.w RAMMacros.none P.prog false maxTime x
     let oa := simulateQ (simMPrimAdv ℓ Pt MP (keyIndSpec S)) (g ())
-    QueryBounded (⟨oa⟩ : KeyIndAdversary S) b_ki ∧
-    AllGameQueriesFit P.n_ki oa ∧
+    QueryBounded (⟨oa⟩ : KeyIndAdversary S) b_ki ∧ AllGameQueriesFit P.n_ki oa ∧
     KeyIndMPrimProgQueryBounded ℓ Pt S b_ki (P.c_R1_cap + P.c_R2_cap) (g ()) ∧
     AllMPrimKeyIndQueriesFit ℓ Pt S P.n_ki (g ()) :=
   (fb3aCapLayoutValid P).queryBounded_and_fit_prog_direct MP b_ki hw11 hCaps maxTime
 
 theorem queryBounded_and_fit_prog {S : Setup} {ℓ : ℕ} {Pt : Type}
     [DecidableEq Pt] [Zero Pt] [SampleableType Pt] [BitCodec Pt] [Inhabited Pt]
-    (P : FB3AParams) (MP : ModelPrimBundle ℓ Pt) (b_ki : QueryBudget)
-    (hw11 : 11 ≤ P.w)
+    (P : FB3AParams) (MP : ModelPrimBundle ℓ Pt) (b_ki : QueryBudget) (hw11 : 11 ≤ P.w)
     (hCaps : P.q_ro_cap ≤ b_ki.q_ro ∧ P.q_send_cap ≤ S.N_send_tot ∧
       P.q_recv_cap ≤ S.N_recv_tot ∧ P.q_tot_cap ≤ b_ki.q_total ∧ P.q_on_cap ≤ b_ki.q_on)
     (maxTime : ℕ) :
-    let g : Unit → OracleComp (unifSpec + (MPrimGA ℓ Pt + keyIndSpec S)) Bool :=
+    let g : Unit → OComp (WKI ℓ Pt S) Bool :=
       fun x => evalOracleRAM P.w RAMMacros.none P.prog false maxTime x
     let oa := simulateQ (simMPrimAdv ℓ Pt MP (keyIndSpec S)) (g ())
-    QueryBounded (⟨oa⟩ : KeyIndAdversary S) b_ki ∧
-    AllGameQueriesFit P.n_ki oa ∧
+    QueryBounded (⟨oa⟩ : KeyIndAdversary S) b_ki ∧ AllGameQueriesFit P.n_ki oa ∧
     IsQueryBoundP (g ()) (fun q => q matches .inr (.inr _)) b_ki.q_total ∧
     IsQueryBoundP (g ()) (fun q => q matches .inr (.inl _)) (P.c_R1_cap + P.c_R2_cap) :=
   (fb3aCapLayoutValid P).queryBounded_and_fit_prog MP b_ki hw11 hCaps maxTime

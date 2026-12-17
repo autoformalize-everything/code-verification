@@ -12,6 +12,7 @@ module
 public import Computational.Proofs.WordRAM.Session.OuterDFFsEngineSOK  -- proof-setup: allow-public-import FsVpInv, FsRecOK, FsSendMsgOK, FsSendCtOK, FsRecvMsgOK, FsMultiOpCerts, FsOuterQPre, FsOuterQPost, and SubstSrcOK appear in exported signatures
 public import Computational.Proofs.ReductionDsl.SM.DeliverForgePaperBucketFS  -- proof-setup: allow-public-import fsMultiDFBucketPaperFsRecvC, fsMultiDFBucketForgedHdrRevealC, and fsMultiDFBucketModeRevealC appear in exported signatures
 public import Computational.Proofs.WordRAM.Session.OuterDFSimResidualInst  -- proof-setup: allow-public-import DFPkgFs appears in dummyFig8SmDFRed_dfPkgFs
+import Computational.Proofs.WordRAM.ProofLibBridge
 import Computational.Proofs.MainSecurity.BitCodecProofs
 import Computational.Proofs.SessionCostedFig8.BundlesCompilers
 import Computational.Proofs.SessionCostedHalt
@@ -35,12 +36,12 @@ import Computational.Proofs.WordRAM.Session.SlotOtccaSessOK
 # Shared Multi-Session FS-AEAD Hook `SubstSrcOK` Certificates (`OuterDFFsHooksSOK`)
 
 **Not trusted.** Proves shared `SubstSrcOK` certificates for the multi-session FS-AEAD hooks
-consumed by both `#56` (`SESS-ODF-6`, `B_fs` via `hooksFSMultiC` over `fsMultiHsTy`) and
-`#59` (`SESS-ODF-9`, `B_fs_u` via `hooksFSMultiDFBucketPaperModeC` over `fsMultiDFBucketHsTy`):
+consumed by `#56` (`SESS-ODF-6`, `B_fs` over `fsMultiHsTy`) and `#59` (`SESS-ODF-9`, `B_fs_u`
+over `fsMultiDFBucketHsTy`):
 
 1. **§1 Strengthened Book & Step Hook Invariants (`FsBookStrongOK`, `FsHookStepInv`)**
 2. **§2 Challenger Answer & `FsOuterQPost` Unpackers (`FsChalAnsOK`, `fsChalAnsOK_opCap`)**
-3. **§3–§5 Hook `SubstSrcOK` Certificates (`fsSend`, `fsRecv`, `reveal`) & `dummyFig8SmDFRed`**.
+3. **§3–§5 Unified Hook `SubstSrcOK` Certificates (`fsSend`, `fsRecv`, `reveal`) & `dummyFig8SmDFRed`**.
 -/
 
 public section
@@ -112,19 +113,21 @@ open Computational.Proofs.WordRAM.Session.OuterDFDeliverForgeLift (Fig8DFROutBou
 open Computational.Proofs.WordRAM.Session.OuterDFEnginePureSOK (GsOK exprFitsW_healedByE
   exprFitsW_maxN exprFitsW_orE exprFitsW_pGet)
 open Computational.Proofs.WordRAM.Session.OuterDFFsAdapters (FsMultiOpCerts
-  SubstSrcOK.query_router_noOp SubstSrcOK.withValFitsW envFitsW_evalEnvMap_wire
-  outerDFQinOf_valFitsW prngSigAt toFsMultiCod toFsMultiDom)
-open Computational.Proofs.WordRAM.Session.OuterDFFsEngineSOK (FsOuterQPost
-  FsOuterQPre FsRecOK FsRecvMsgOK FsSendCtOK FsSendMsgOK FsVpInv SubstSrcOK.caseOpt_fsPure
+  SubstSrcOK.le_work SubstSrcOK.query_router_noOp SubstSrcOK.withValFitsW
+  envFitsW_evalEnvMap_wire outerDFQinOf_valFitsW prngSigAt toFsMultiCod toFsMultiDom)
+open Computational.Proofs.WordRAM.Session.OuterDFFsEngineSOK (FsOuterQPost FsOuterQPre FsRecOK
+  FsRecvMsgOK FsSendCtOK FsSendMsgOK FsVpInv SubstSrcOK.bind_fs SubstSrcOK.caseOpt_fsPure
   SubstSrcOK.caseOpt_noOp_fs SubstSrcOK.caseSum_noOp_fs SubstSrcOK.ite_fsPure
   SubstSrcOK.ite_noOp_fs SubstSrcOK.of_false SubstSrcOK.pointwise SubstSrcOK.ret_fsPure
-  compilePureAuxExpr_fsMulti_eq_fsPure exprFitsW_anyExtMultiDFVRE exprFitsW_unliftMultiDFVRE
-  fig8DFROutBound_arm2_fs fsRecvByteCap fsRecvMsgOK_of_bytes_sum fsRecvMsgOK_of_send fsSendByteCap
-  fsTransFilterE_sessOK fsTransFindE_sessOK rangeListC_substSrcOK unliftMultiDFVRE_eval_props
+  SubstSrcOK.ret_noOp_fs_mp compilePureAuxExpr_fsMulti_eq_fsPure exprFitsW_anyExtMultiDFVRE
+  exprFitsW_of_isAutoFitsZero exprFitsW_unliftMultiDFVRE fig8DFROutBound_arm2_fs fsRecvByteCap
+  fsRecvMsgOK_of_bytes_sum fsRecvMsgOK_of_send fsSendByteCap fsTransFilterE_sessOK
+  fsTransFindE_sessOK isAutoFitsZero isAutoFitsZero_compilePureAuxExpr isWireOnly_wk1
+  noOpExpr_of_isAutoFitsZero rangeListC_substSrcOK unliftMultiDFVRE_eval_props
   unliftMultiVRE_eq_df)
-open Computational.Proofs.WordRAM.Session.OuterDFPrngLiftE (liftReE_and liftReE_bool liftReE_caseOpt
-  liftReE_fst liftReE_inl liftReE_inr liftReE_ite liftReE_none liftReE_not liftReE_pair liftReE_snd
-  liftReE_some liftReE_tget liftReE_tset liftReE_var)
+open Computational.Proofs.WordRAM.Session.OuterDFPrngLiftE (liftReE_and liftReE_bool
+  liftReE_caseOpt liftReE_fst liftReE_inl liftReE_inr liftReE_ite liftReE_none liftReE_not
+  liftReE_pair liftReE_snd liftReE_some liftReE_tget liftReE_tset liftReE_var)
 open Computational.Proofs.WordRAM.Session.OuterDFPrngOpsOpCap (sessOpByteCap shiftedBfsRecvOpCap
   shiftedBfsSendOpCap shiftedFsRecvPost shiftedFsRecvPre shiftedFsSendPost shiftedFsSendPre)
 open Computational.Proofs.WordRAM.Session.OuterDFPureAuxSOK (pureAux_op)
@@ -149,14 +152,12 @@ open Computational.Proofs.WordRAM.Session.SlotOtccaSessOK (sat_pt_of_len valFits
 
 section BookAndStepInv
 
-/-- Concrete `fsMultiDFSessBookTy` at `(ℓ, Pt)`. -/
 abbrev mBookTyAt (ℓ : ℕ) (Pt : Type) : Ty (prngSigAt ℓ Pt) :=
   fsMultiDFSessBookTy (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
     (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
     (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
     (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
 
-/-- Concrete `fsaeadMultiHeaderAdIface` at `(ℓ, Pt)`. -/
 abbrev fsMultiHdrIface (ℓ : ℕ) (Pt : Type) [DecidableEq Pt] [Zero Pt] [SampleableType Pt] :=
   fsaeadMultiHeaderAdIface (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
     (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
@@ -164,38 +165,32 @@ abbrev fsMultiHdrIface (ℓ : ℕ) (Pt : Type) [DecidableEq Pt] [Zero Pt] [Sampl
     (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
     ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ Pt) ($ᵗ (BitVec 256))
 
-/-- Concrete `fsMultiVpTy` at `(ℓ, Pt)`. -/
 abbrev mVpTyAt (ℓ : ℕ) (Pt : Type) : Ty (prngSigAt ℓ Pt) :=
   fsMultiVpTy (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
     (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
     (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
     (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
 
-/-- Concrete `fsMultiHsTy` at `(ℓ, Pt)` (`#56`). -/
 abbrev mHsTyAt (ℓ : ℕ) (Pt : Type) : Ty (prngSigAt ℓ Pt) :=
   fsMultiHsTy (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
     (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
     (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
     (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
 
-/-- Concrete `fsMultiDFBucketHsTy` at `(ℓ, Pt)` (`#59`). -/
 abbrev mbHsTyAt (ℓ : ℕ) (Pt : Type) : Ty (prngSigAt ℓ Pt) :=
   fsMultiDFBucketHsTy (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
     (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
     (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
     (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
 
-/-- Polymorphic 5-tuple hook state type `t1 × t2 × t3 × (.tbl (.opt mBookTyAt)) × .bool`,
-unifying `mHsTyAt` (`#56`) and `mbHsTyAt` (`#59`). -/
+/-- Polymorphic 5-tuple hook state type unifying `mHsTyAt` (`#56`) and `mbHsTyAt` (`#59`). -/
 @[expose, reducible] def hsBookTailTy {ℓ : ℕ} {Pt : Type}
     (t1 t2 t3 : Ty (prngSigAt ℓ Pt)) : Ty (prngSigAt ℓ Pt) :=
   .prod t1 (.prod t2 (.prod t3 (.prod (.tbl (.opt (mBookTyAt ℓ Pt))) .bool)))
 
-/-- Strengthened per-session `book` entry invariant. -/
 @[expose] def FsBookStrongOK (ℓ cntCap : ℕ) (Pt : Type) [BitCodec Pt]
     (bk : (mapTy (fSortCKA ℓ Pt) (mBookTyAt ℓ Pt)).denote) : Prop :=
-  bk.2.1 ≤ cntCap ∧
-  bk.2.2.length ≤ cntCap ∧
+  bk.2.1 ≤ cntCap ∧ bk.2.2.length ≤ cntCap ∧
   ∀ e ∈ bk.2.2, e.2.2.2.1.1.length ≤ 6 * ℓ + 2 ^ 23
 
 theorem FsBookStrongOK.mono {ℓ c1 c2 : ℕ} {Pt : Type} [BitCodec Pt] (hc : c1 ≤ c2)
@@ -203,7 +198,6 @@ theorem FsBookStrongOK.mono {ℓ c1 c2 : ℕ} {Pt : Type} [BitCodec Pt] (hc : c1
     FsBookStrongOK ℓ c2 Pt bk :=
   ⟨h.1.trans hc, h.2.1.trans hc, h.2.2⟩
 
-/-- Strengthened `book` table invariant across all session indices `s : ℕ`. -/
 @[expose] def FsBookStrongTblOK (ℓ cntCap : ℕ) (Pt : Type) [BitCodec Pt]
     (book : ℕ → Option ((mapTy (fSortCKA ℓ Pt) (mBookTyAt ℓ Pt)).denote)) : Prop :=
   ∀ s bk, book s = some bk → FsBookStrongOK ℓ cntCap Pt bk
@@ -212,43 +206,44 @@ theorem fsBookStrongTblOK_mono {ℓ c1 c2 : ℕ} {Pt : Type} [BitCodec Pt] (hc :
     {book} (h : FsBookStrongTblOK ℓ c1 Pt book) : FsBookStrongTblOK ℓ c2 Pt book :=
   fun s bk hs => (h s bk hs).mono hc
 
-theorem fsBookStrongTblOK_set {ℓ cntCap : ℕ} {Pt : Type} [BitCodec Pt]
-    {book} (h : FsBookStrongTblOK ℓ cntCap Pt book) (s0 : ℕ) {bk0} (hbk0 : FsBookStrongOK ℓ cntCap Pt bk0) :
+private theorem fsBookStrongTblOK_set {ℓ cntCap : ℕ} {Pt : Type} [BitCodec Pt]
+    {book} (h : FsBookStrongTblOK ℓ cntCap Pt book) (s0 : ℕ) {bk0}
+    (hbk0 : FsBookStrongOK ℓ cntCap Pt bk0) :
     FsBookStrongTblOK ℓ cntCap Pt (fun s => if s = s0 then some bk0 else book s) := by
-  intro s bk hs
-  by_cases heq : s = s0
-  · subst heq; simp only [↓reduceIte, Option.some.injEq] at hs; subst hs; exact hbk0
+  intro s bk hs; by_cases heq : s = s0
+  · subst heq; simp only [↓reduceIte, Option.some.injEq] at hs; exact hs ▸ hbk0
   · simp only [heq, ↓reduceIte] at hs; exact h s bk hs
 
 /-- Unified hook + router step invariant for `HR0` / `HR1` / `HR2` in `FsHooksSubstSOK`. -/
 @[expose] def FsHookStepInv {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
-    {t1 t2 t3 : Ty (prngSigAt ℓ Pt)} (HPrefix : (mapTy (fSortCKA ℓ Pt) t1).denote ×
-      (mapTy (fSortCKA ℓ Pt) t2).denote ×
-      (mapTy (fSortCKA ℓ Pt) t3).denote → Prop)
+    {t1 t2 t3 : Ty (prngSigAt ℓ Pt)}
+    (HPrefix : (mapTy (fSortCKA ℓ Pt) t1).denote ×
+      (mapTy (fSortCKA ℓ Pt) t2).denote × (mapTy (fSortCKA ℓ Pt) t3).denote → Prop)
     (RInv : ℕ → (routerStTy ℓ Pt).denote → Prop) (cntCap u : ℕ)
-    (h : (mapTy (fSortCKA ℓ Pt) (hsBookTailTy t1 t2 t3)).denote) (r : (routerStTy ℓ Pt).denote) : Prop :=
+    (h : (mapTy (fSortCKA ℓ Pt) (hsBookTailTy t1 t2 t3)).denote)
+    (r : (routerStTy ℓ Pt).denote) : Prop :=
   ValFitsW w (aEnc ℓ Pt) (mapTy (fSortCKA ℓ Pt) (hsBookTailTy t1 t2 t3)) h ∧
-  HPrefix (h.1, h.2.1, h.2.2.1) ∧
-  FsBookStrongTblOK ℓ cntCap Pt h.2.2.2.1 ∧
-  RInv u r
+  HPrefix (h.1, h.2.1, h.2.2.1) ∧ FsBookStrongTblOK ℓ cntCap Pt h.2.2.2.1 ∧ RInv u r
 
 theorem fsHookStepInv_hr01 {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
-    {t1 t2 t3 : Ty (prngSigAt ℓ Pt)} {HPrefix0 HPrefix1 : (mapTy (fSortCKA ℓ Pt) t1).denote ×
-      (mapTy (fSortCKA ℓ Pt) t2).denote ×
-      (mapTy (fSortCKA ℓ Pt) t3).denote → Prop}
-    {RInv : ℕ → (routerStTy ℓ Pt).denote → Prop} {cntCap u : ℕ} (hPref : ∀ p, HPrefix0 p → HPrefix1 p)
+    {t1 t2 t3 : Ty (prngSigAt ℓ Pt)}
+    {HPrefix0 HPrefix1 : (mapTy (fSortCKA ℓ Pt) t1).denote ×
+      (mapTy (fSortCKA ℓ Pt) t2).denote × (mapTy (fSortCKA ℓ Pt) t3).denote → Prop}
+    {RInv : ℕ → (routerStTy ℓ Pt).denote → Prop} {cntCap u : ℕ}
+    (hPref : ∀ p, HPrefix0 p → HPrefix1 p)
     (h : (mapTy (fSortCKA ℓ Pt) (hsBookTailTy t1 t2 t3)).denote) (r : (routerStTy ℓ Pt).denote)
     (h0 : FsHookStepInv (ℓ := ℓ) (w := w) HPrefix0 RInv cntCap u h r) :
     FsHookStepInv (ℓ := ℓ) (w := w) HPrefix1 RInv cntCap u h r :=
   ⟨h0.1, hPref _ h0.2.1, h0.2.2.1, h0.2.2.2⟩
 
 theorem fsHookStepInv_hr12 {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
-    {t1 t2 t3 : Ty (prngSigAt ℓ Pt)} {HPrefix1 : (mapTy (fSortCKA ℓ Pt) t1).denote ×
-      (mapTy (fSortCKA ℓ Pt) t2).denote ×
-      (mapTy (fSortCKA ℓ Pt) t3).denote → Prop}
+    {t1 t2 t3 : Ty (prngSigAt ℓ Pt)}
+    {HPrefix1 : (mapTy (fSortCKA ℓ Pt) t1).denote ×
+      (mapTy (fSortCKA ℓ Pt) t2).denote × (mapTy (fSortCKA ℓ Pt) t3).denote → Prop}
     {RInv : ℕ → (routerStTy ℓ Pt).denote → Prop} {cntPre cntPost u0 u2 uMax : ℕ}
     (hCnt : cntPre ≤ cntPost) (hu : u0 ≤ u2) (huMax : u2 ≤ uMax)
-    (hRMono : ∀ ⦃u₁ u₂ : ℕ⦄ ⦃r0 : (routerStTy ℓ Pt).denote⦄, u₁ ≤ u₂ → u₂ ≤ uMax → RInv u₁ r0 → RInv u₂ r0)
+    (hRMono : ∀ ⦃u₁ u₂ : ℕ⦄ ⦃r0 : (routerStTy ℓ Pt).denote⦄,
+      u₁ ≤ u₂ → u₂ ≤ uMax → RInv u₁ r0 → RInv u₂ r0)
     (h : (mapTy (fSortCKA ℓ Pt) (hsBookTailTy t1 t2 t3)).denote) (r : (routerStTy ℓ Pt).denote)
     (h1 : FsHookStepInv (ℓ := ℓ) (w := w) HPrefix1 RInv cntPre u0 h r) :
     FsHookStepInv (ℓ := ℓ) (w := w) HPrefix1 RInv cntPost u2 h r :=
@@ -260,10 +255,10 @@ end BookAndStepInv
 
 section ChalAnsUnpack
 
-/-- Challenger answer invariant bundle on `.inr (.inr g)` needed by `fsSend`, `fsRecv`, and `reveal`. -/
 structure FsChalAnsOK (ℓ w n q : ℕ) {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
     [SampleableType Pt] {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
-    {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt} (hw0 : 0 < w)
+    {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
+    (hw0 : 0 < w)
     (Ans : AnsPred (sessReI ℓ w Pt (FsG Pt ℓ) C K Dh encPt encT decT lam
       (fsaeadHeaderIface ℓ Pt) hw0)) : Prop where
   tr_ok : ∀ x ct, Ans (.inr (.inr .tr)) x (some ct) → FsSendCtOK ℓ q n Pt ct
@@ -279,12 +274,8 @@ private theorem fsSendCtOK_of_len {ℓ n q : ℕ} {Pt : Type} [BitCodec Pt]
     (ct : (lctT (ℓ := ℓ) (Pt := Pt)).denote)
     (hlen : (BitCodec.encode (some (lctOfV (ℓ := ℓ) (Pt := Pt) ct))).length ≤ fsAnsCap ℓ q n .tr) :
     FsSendCtOK ℓ q n Pt ct := by
-  have hlen' := hlen
-  rw [encode_opt_lct_length_eq (ℓ := ℓ) (Pt := Pt) ct] at hlen'
-  dsimp only [fsAnsCap] at hlen'
-  have hc25 : (2 : ℕ) ^ 25 = 33554432 := by norm_num
-  have hc23 : (2 : ℕ) ^ 23 = 8388608 := by norm_num
-  exact ⟨by rw [hc25] at hlen'; rw [hc23]; omega, Or.inr hlen⟩
+  have hlen' := hlen; rw [encode_opt_lct_length_eq (ℓ := ℓ) (Pt := Pt) ct] at hlen'
+  dsimp only [fsAnsCap] at hlen'; exact ⟨by bound_solve, Or.inr hlen⟩
 
 private theorem fsRecvOut_of_len {ℓ n q : ℕ} {Pt : Type} [BitCodec Pt]
     (idx : ℕ) (mo : Option ((lpubT (ℓ := ℓ) (Pt := Pt)).denote × Plain ℓ))
@@ -299,14 +290,16 @@ private theorem fsRecvOut_of_len {ℓ n q : ℕ} {Pt : Type} [BitCodec Pt]
         (fun p => (lpubOfV p.1, p.2)) (.inr (idx, some m))))).length =
       2 + (BitCodec.encode idx).length + 1 +
         (BitCodec.encode (lpubOfV (ℓ := ℓ) (Pt := Pt) m.1, m.2)).length := by
-    change (true :: true :: (BitCodec.encode idx ++ (true :: BitCodec.encode (lpubOfV m.1, m.2)))).length = _
-    simp only [List.length_cons, List.length_append]; omega
-  rw [henc] at hlen; dsimp only [fsAnsCap] at hlen; unfold FsRecvMsgOK; omega
+    change (true :: true ::
+      (BitCodec.encode idx ++ (true :: BitCodec.encode (lpubOfV m.1, m.2)))).length = _
+    list_solve
+  rw [henc] at hlen; dsimp only [fsAnsCap] at hlen; unfold FsRecvMsgOK; bound_solve
 
 /-- Zero-residual instantiation of `FsChalAnsOK` on `fsChalAnsA_opCap`. -/
-theorem fsChalAnsOK_opCap {ℓ w n q : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
-    {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt} (hw0 : 0 < w) :
+theorem fsChalAnsOK_opCap {ℓ w n q : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
+    [SampleableType Pt] {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
+    {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
+    (hw0 : 0 < w) :
     FsChalAnsOK ℓ w n q hw0
       (fsChalAnsA_opCap (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
         (decT := decT) (lam := lam) w (sessOpAnsCap ℓ) (fsAnsCap ℓ q n) fsCapNat) where
@@ -316,15 +309,14 @@ theorem fsChalAnsOK_opCap {ℓ w n q : ℕ} {Pt : Type} [BitCodec Pt] [Decidable
   ij_ok _ idx mo h := fsRecvOut_of_len (q := q) idx mo h.1 h.2.2.1
   cs_ok _ ss h := by
     have hlen : (BitCodec.encode (some (fsSendStOfV ss))).length ≤ fsAnsCap ℓ q n .cs := h.1
-    dsimp only [fsAnsCap] at hlen
-    have hc12 : (2 : ℕ) ^ 12 = 4096 := by norm_num
-    omega
+    dsimp only [fsAnsCap] at hlen; bound_solve
 
-/-- Unpacks `FsOuterQPost` on `.tr` (`y1 = some ct`) into `FsSendCtOK ℓ q n Pt ct`. -/
-theorem fsSendCtOK_of_qPost_tr {ℓ w n q sIdx u : ℕ} {Pt : Type} [BitCodec Pt]
-    [DecidableEq Pt] [Zero Pt] [SampleableType Pt] {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
-    {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt} {hw0 : 0 < w}
-    {Ans : AnsPred (sessReI ℓ w Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) hw0)}
+private theorem fsSendCtOK_of_qPost_tr {ℓ w n q sIdx u : ℕ} {Pt : Type} [BitCodec Pt]
+    [DecidableEq Pt] [Zero Pt] [SampleableType Pt] {C : Crypto} {K : MlKem}
+    {Dh : DHFun (BitVec 256) Pt} {encPt : Pt → Bytes} {encT : Pt → PublicKey}
+    {decT : PublicKey → Option Pt} {lam : Pt} {hw0 : 0 < w}
+    {Ans : AnsPred (sessReI ℓ w Pt (FsG Pt ℓ) C K Dh encPt encT decT lam
+      (fsaeadHeaderIface ℓ Pt) hw0)}
     (hAns : FsChalAnsOK ℓ w n q hw0 Ans) (hu60 : u + 1 < 2 ^ 60)
     (x : (Ty.prod .nat ((fsaeadHeaderIface ℓ Pt).dom (toFsTag .tr))).denote)
     (ct : (lctT (ℓ := ℓ) (Pt := Pt)).denote)
@@ -334,70 +326,59 @@ theorem fsSendCtOK_of_qPost_tr {ℓ w n q sIdx u : ℕ} {Pt : Type} [BitCodec Pt
   · dsimp only [LocalRouterOut, Sat] at hq
     have hserEnc : (BitCodec.encode ct.2.1.1).length ≤ fsAuthCapK ℓ := hq.2.1.1.2
     rw [bv8List_encode_length] at hserEnc; dsimp only [fsAuthCapK] at hserEnc
-    have hc23 : (2 : ℕ) ^ 23 = 8388608 := by norm_num
-    have hc20 : (2 : ℕ) ^ 20 = 1048576 := by norm_num
-    have hlen20 : ct.2.1.1.length ≤ 4 * ℓ + 2 ^ 20 := by rw [hc23] at hserEnc; rw [hc20]; omega
-    exact ⟨by rw [hc20] at hlen20; rw [hc23]; omega, Or.inl ⟨lt_of_le_of_lt hq.1 hu60, hlen20⟩⟩
+    exact ⟨by bound_solve, Or.inl ⟨lt_of_le_of_lt hq.1 hu60, by bound_solve⟩⟩
 
-/-- Unpacks `FsOuterQPost` on `.dl` (`y1 = some (.inr (idx, mo))`). -/
-theorem fsRecvOut_of_qPost_dl {ℓ w n q sIdx u maxAccCap : ℕ} {Pt : Type} [BitCodec Pt]
-    [DecidableEq Pt] [Zero Pt] [SampleableType Pt] {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
-    {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt} {hw0 : 0 < w}
-    {Ans : AnsPred (sessReI ℓ w Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) hw0)}
+private theorem fsRecvOut_of_qPost (isDl : Bool) {ℓ w n q sIdx u maxAccCap : ℕ} {Pt : Type}
+    [BitCodec Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt] {C : Crypto} {K : MlKem}
+    {Dh : DHFun (BitVec 256) Pt} {encPt : Pt → Bytes} {encT : Pt → PublicKey}
+    {decT : PublicKey → Option Pt} {lam : Pt} {hw0 : 0 < w}
+    {Ans : AnsPred (sessReI ℓ w Pt (FsG Pt ℓ) C K Dh encPt encT decT lam
+      (fsaeadHeaderIface ℓ Pt) hw0)}
     (hAns : FsChalAnsOK ℓ w n q hw0 Ans) (hCapAcc : fsCapNat ≤ maxAccCap)
     (huAcc : (u + 1) * (maxForwardJumps + 1) ≤ maxAccCap) (hAcc192 : maxAccCap < 2 ^ 192)
     (x : (Ty.prod .nat ((fsaeadHeaderIface ℓ Pt).dom (toFsTag .dl))).denote)
-    (hct : x.2.2.2.1.1.length ≤ fsRecvByteCap ℓ n)
-    (idx : ℕ) (mo : Option ((lpubT (ℓ := ℓ) (Pt := Pt)).denote × Plain ℓ))
-    (hq : FsOuterQPost ℓ w n sIdx Pt C encT Ans .dl u x (some (.inr (idx, mo)))) :
+    (hct : x.2.2.2.1.1.length ≤ fsRecvByteCap ℓ n) (idx : ℕ)
+    (mo : Option ((lpubT (ℓ := ℓ) (Pt := Pt)).denote × Plain ℓ))
+    (hq : match isDl with
+      | true => FsOuterQPost ℓ w n sIdx Pt C encT Ans .dl u x (some (.inr (idx, mo)))
+      | false => FsOuterQPost ℓ w n sIdx Pt C encT Ans .ij u x (some (.inr (idx, mo)))) :
     idx ≤ maxAccCap ∧ idx < 2 ^ 192 ∧ (∀ m, mo = some m → FsRecvMsgOK ℓ n Pt m) := by
-  unfold FsOuterQPost at hq; split_ifs at hq with heq
-  · obtain ⟨h1, h2, h3⟩ := hAns.dl_ok x.2 idx mo hq; exact ⟨h1.trans hCapAcc, h2, h3⟩
-  · have hidxAcc : idx ≤ maxAccCap := (localRouterOut_dl_idx_le hq rfl).trans huAcc
-    refine ⟨hidxAcc, lt_of_le_of_lt hidxAcc hAcc192, fun ⟨pv, pl⟩ hm =>
-      fsRecvMsgOK_of_bytes_sum ((Nat.add_le_add_right hct 8).trans'
-        (lPubOfExpr_eval_bytes_sum_le C encT x.2.2.2 (hq.2 idx pv pl (hm ▸ rfl))))⟩
-
-/-- Unpacks `FsOuterQPost` on `.ij` (`y1 = some (.inr (idx, mo))`). -/
-theorem fsRecvOut_of_qPost_ij {ℓ w n q sIdx u maxAccCap : ℕ} {Pt : Type} [BitCodec Pt]
-    [DecidableEq Pt] [Zero Pt] [SampleableType Pt] {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
-    {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt} {hw0 : 0 < w}
-    {Ans : AnsPred (sessReI ℓ w Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) hw0)}
-    (hAns : FsChalAnsOK ℓ w n q hw0 Ans) (hCapAcc : fsCapNat ≤ maxAccCap)
-    (huAcc : (u + 1) * (maxForwardJumps + 1) ≤ maxAccCap) (hAcc192 : maxAccCap < 2 ^ 192)
-    (x : (Ty.prod .nat ((fsaeadHeaderIface ℓ Pt).dom (toFsTag .ij))).denote)
-    (hct : x.2.2.2.1.1.length ≤ fsRecvByteCap ℓ n)
-    (idx : ℕ) (mo : Option ((lpubT (ℓ := ℓ) (Pt := Pt)).denote × Plain ℓ))
-    (hq : FsOuterQPost ℓ w n sIdx Pt C encT Ans .ij u x (some (.inr (idx, mo)))) :
-    idx ≤ maxAccCap ∧ idx < 2 ^ 192 ∧ (∀ m, mo = some m → FsRecvMsgOK ℓ n Pt m) := by
-  unfold FsOuterQPost at hq; split_ifs at hq with heq
+  cases isDl <;> (dsimp only at hq; unfold FsOuterQPost at hq; split_ifs at hq with heq)
   · obtain ⟨h1, h2, h3⟩ := hAns.ij_ok x.2 idx mo hq; exact ⟨h1.trans hCapAcc, h2, h3⟩
   · have hidxAcc : idx ≤ maxAccCap := (localRouterOut_ij_idx_le hq rfl).trans huAcc
-    refine ⟨hidxAcc, lt_of_le_of_lt hidxAcc hAcc192, fun ⟨pv, pl⟩ hm =>
+    exact ⟨hidxAcc, lt_of_le_of_lt hidxAcc hAcc192, fun ⟨pv, pl⟩ hm =>
+      fsRecvMsgOK_of_bytes_sum ((Nat.add_le_add_right hct 8).trans'
+        (lPubOfExpr_eval_bytes_sum_le C encT x.2.2.2 (hq.2 idx pv pl (hm ▸ rfl))))⟩
+  · obtain ⟨h1, h2, h3⟩ := hAns.dl_ok x.2 idx mo hq; exact ⟨h1.trans hCapAcc, h2, h3⟩
+  · have hidxAcc : idx ≤ maxAccCap := (localRouterOut_dl_idx_le hq rfl).trans huAcc
+    exact ⟨hidxAcc, lt_of_le_of_lt hidxAcc hAcc192, fun ⟨pv, pl⟩ hm =>
       fsRecvMsgOK_of_bytes_sum ((Nat.add_le_add_right hct 8).trans'
         (lPubOfExpr_eval_bytes_sum_le C encT x.2.2.2 (hq.2 idx pv pl (hm ▸ rfl))))⟩
 
-/-- Unpacks `FsOuterQPost` on `.cs` (`y1 = some ss`) into `(BitCodec.encode (some (fsSendStOfV ss))).length ≤ 4096`. -/
+/-- Unpacks `FsOuterQPost` on `.cs` (`y1 = some ss`) into length `≤ 4096`. -/
 theorem vsLen_of_qPost_cs {ℓ w n q sIdx u : ℕ} {Pt : Type} [BitCodec Pt]
-    [DecidableEq Pt] [Zero Pt] [SampleableType Pt] {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
-    {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
-    {hw0 : 0 < w} (hw192 : w ≤ 192) {Ans : AnsPred (sessReI ℓ w Pt (FsG Pt ℓ) C K Dh encPt encT decT lam
+    [DecidableEq Pt] [Zero Pt] [SampleableType Pt] {C : Crypto} {K : MlKem}
+    {Dh : DHFun (BitVec 256) Pt} {encPt : Pt → Bytes} {encT : Pt → PublicKey}
+    {decT : PublicKey → Option Pt} {lam : Pt} {hw0 : 0 < w} (hw192 : w ≤ 192)
+    {Ans : AnsPred (sessReI ℓ w Pt (FsG Pt ℓ) C K Dh encPt encT decT lam
       (fsaeadHeaderIface ℓ Pt) hw0)}
-    (hAns : FsChalAnsOK ℓ w n q hw0 Ans) (x : (Ty.prod .nat ((fsaeadHeaderIface ℓ Pt).dom (toFsTag .cs))).denote)
+    (hAns : FsChalAnsOK ℓ w n q hw0 Ans)
+    (x : (Ty.prod .nat ((fsaeadHeaderIface ℓ Pt).dom (toFsTag .cs))).denote)
     (ss : (fsSendStT (ℓ := ℓ) (Pt := Pt)).denote)
     (hq : FsOuterQPost ℓ w n sIdx Pt C encT Ans .cs u x (some ss)) :
     (BitCodec.encode (some (fsSendStOfV ss))).length ≤ 4096 := by
   unfold FsOuterQPost at hq; split_ifs at hq with heq
   · exact hAns.cs_ok x.2 ss hq
   · dsimp only [LocalRouterOut, Sat] at hq
-    have hlt192 : ss.2 < 2 ^ 192 := lt_of_lt_of_le (Nat.lt_of_le_pred (Nat.two_pow_pos w) hq.2)
-      (Nat.pow_le_pow_right (by decide : 0 < 2) hw192)
+    have hlt192 : ss.2 < 2 ^ 192 :=
+      lt_of_lt_of_le (Nat.lt_of_le_pred (Nat.two_pow_pos w) hq.2)
+        (Nat.pow_le_pow_right (by decide : 0 < 2) hw192)
     rw [encode_option_some_len, encode_fsSendStOfV_len_eq]
     have hnat := encode_nat_len_le_of_lt_pow hlt192; omega
 
-/-- `LocalRouterIn .tr` from `FsSendMsgOK`, `Fits w hdr.1`, `Fits w (fsAuthCapK ℓ)`, and `hPt`. -/
-theorem localRouterIn_tr_of_sendMsgOK {ℓ w n : ℕ} {Pt : Type} [BitCodec Pt] [SampleableType Pt]
-    (hK : Fits w (fsAuthCapK ℓ)) (hPt : ∀ p : Pt, (BitCodec.encode p).length ≤ 512) (hdr : ℕ × Option Pt)
+private theorem localRouterIn_tr_of_sendMsgOK {ℓ w n : ℕ} {Pt : Type} [BitCodec Pt]
+    [SampleableType Pt] (hK : Fits w (fsAuthCapK ℓ))
+    (hPt : ∀ p : Pt, (BitCodec.encode p).length ≤ 512) (hdr : ℕ × Option Pt)
     (m : (lpubT (ℓ := ℓ) (Pt := Pt)).denote × Plain ℓ)
     (hEpW : Fits w hdr.1) (hm : FsSendMsgOK ℓ Pt m) :
     LocalRouterIn (ℓ := ℓ) (Pt := Pt) (fsAuthCapK ℓ) (fsAuthCapIn ℓ n) (maxWNat w) .tr (hdr, m) := by
@@ -415,7 +396,8 @@ theorem localRouterIn_tr_of_sendMsgOK {ℓ w n : ℕ} {Pt : Type} [BitCodec Pt] 
     simp only [encode_prod_length]; omega
   rw [hpubEq] at hm
   have hCapK := sessSendMaxF8_le_fsAuthCapK ℓ
-  have hpqSat := (valFitsW_bytes_of_len (ℓ := ℓ) (Pt := Pt) hK 32 pq ((by omega : (BitCodec.encode pq).length ≤ sessSendMaxF8 ℓ).trans hCapK)).2
+  have hpqSat := (valFitsW_bytes_of_len (ℓ := ℓ) (Pt := Pt) hK 32 pq
+    ((by omega : (BitCodec.encode pq).length ≤ sessSendMaxF8 ℓ).trans hCapK)).2
   have hadSat : Sat (aEnc ℓ Pt) (.opt (ReductionDsl.B 32)) (fsAuthCapK ℓ + 2, fsAuthCapK ℓ) addrs := by
     cases hAd : addrs with
     | none => exact trivial
@@ -423,71 +405,46 @@ theorem localRouterIn_tr_of_sendMsgOK {ℓ w n : ℕ} {Pt : Type} [BitCodec Pt] 
       rw [hAd, encode_option_some_len] at hm
       exact (valFitsW_bytes_of_len (ℓ := ℓ) (Pt := Pt) hK 32 a (by omega)).2
   exact ⟨hhdrSat, ⟨sat_u32 (by dsimp only [fsAuthCapK]; omega) pn, hpqSat,
-    sat_bv256 (by dsimp only [fsAuthCapK]; omega) sv, hadSat⟩, sat_plain (by dsimp only [fsAuthCapK]; omega) pl⟩
+    sat_bv256 (by dsimp only [fsAuthCapK]; omega) sv, hadSat⟩,
+    sat_plain (by dsimp only [fsAuthCapK]; omega) pl⟩
 
 end ChalAnsUnpack
 
-/-! ## §3. Local `SubstSrcOK` Helpers & Polymorphic `fsSend` Certificates -/
+/-! ## §3. Local Tactics & Shared Polymorphic Helpers (`lazyCsQueryMark`, `fsSend`) -/
 
-private def isAutoFitsZero {S : Sig} {O : Ops S} :
-    {Γ : List (Ty S)} → {t : Ty S} → Expr O Γ t → Bool
-  | _, _, .var _ | _, _, .unit | _, _, .bool _ | _, _, .none | _, _, .nil => true
-  | _, _, .nat n => n == 0
-  | _, _, .not a | _, _, .fst a | _, _, .snd a | _, _, .inl a | _, _, .inr a
-  | _, _, .some a | _, _, .len a | _, _, .tconst a => isAutoFitsZero a
-  | _, _, .sub a b | _, _, .lt a b | _, _, .eqN a b | _, _, .and a b
-  | _, _, .pair a b | _, _, .take a b | _, _, .tget a b | _, _, .letE a b =>
-      isAutoFitsZero a && isAutoFitsZero b
-  | _, _, .ite c a b | _, _, .caseOpt c a b | _, _, .caseSum c a b | _, _, .tset c a b =>
-      isAutoFitsZero c && isAutoFitsZero a && isAutoFitsZero b
-  | _, _, _ => false
+private theorem fsMB_fSort_eq {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+    {C : Crypto} {Dh : DHFun (BitVec 256) Pt} {encPt : Pt → Bytes} {encT : Pt → PublicKey}
+    {idOf : Party → IdentityKey} {lam : Pt} {qep' qR B0 : ℕ} :
+    (fsMultiPureAuxBundle ℓ Pt C Dh encPt encT idOf lam qep' qR B0 ($ᵗ (BitVec 256))).fSort =
+      fSortCKA ℓ Pt := rfl
 
-private theorem isAutoFitsZero_compilePureAuxExpr {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂}
-    {ι : Type} {T : OracleSpec ι} {I₁ : Iface S₁ T} {I₂ : Iface S₂ T} {auxT : Ty S₂}
-    (M : PureAuxBundle S₁ S₂ O₁ O₂ I₁ I₂ auxT) {Γ : List (Ty S₁)} {t : Ty S₁} (e : Expr O₁ Γ t)
-    (h : isAutoFitsZero e = true) : isAutoFitsZero (compilePureAuxExpr M e) = true := by
-  induction e <;> simp_all [isAutoFitsZero, compilePureAuxExpr]
+local macro "fs_env" : tactic =>
+  `(tactic| (try simp only [envTl_cons, envHd_cons] at *))
 
-private theorem exprFitsW_of_isAutoFitsZero {S : Sig} {O : Ops S}
-    {w : ℕ} (h0Fit : Fits w 0) (enc : (b : S.Base) → S.den b → List Bool)
-    {Γ : List (Ty S)} {t : Ty S} (e : Expr O Γ t) (h : isAutoFitsZero e = true) (ρ : Env Γ) :
-    exprFitsW w enc e ρ := by
-  induction e with
-  | var | unit | bool | none | nil => exact trivial
-  | nat n => have hn : n = 0 := beq_iff_eq.mp h; subst hn; exact h0Fit
-  | not _ ih | fst _ ih | snd _ ih | inl _ ih | inr _ ih | some _ ih | len _ ih | tconst _ ih => exact ih h ρ
-  | sub _ _ iha ihb | lt _ _ iha ihb | eqN _ _ iha ihb | and _ _ iha ihb
-  | pair _ _ iha ihb | take _ _ iha ihb | tget _ _ iha ihb =>
-    simp only [isAutoFitsZero, Bool.and_eq_true] at h; exact ⟨iha h.1 ρ, ihb h.2 ρ⟩
-  | letE a _ iha ihb =>
-    simp only [isAutoFitsZero, Bool.and_eq_true] at h; exact ⟨iha h.1 ρ, ihb h.2 (.cons (a.eval ρ) ρ)⟩
-  | ite c _ _ ihc iha ihb =>
-    simp only [isAutoFitsZero, Bool.and_eq_true] at h
-    refine ⟨ihc h.1.1 ρ, ?_⟩; cases c.eval ρ <;> [exact ihb h.2 ρ; exact iha h.1.2 ρ]
-  | caseOpt c _ _ ihc iha ihb =>
-    simp only [isAutoFitsZero, Bool.and_eq_true] at h
-    refine ⟨ihc h.1.1 ρ, ?_⟩; cases c.eval ρ with | none => exact iha h.1.2 ρ | some x => exact ihb h.2 (.cons x ρ)
-  | caseSum c _ _ ihc iha ihb =>
-    simp only [isAutoFitsZero, Bool.and_eq_true] at h
-    refine ⟨ihc h.1.1 ρ, ?_⟩; cases c.eval ρ with | inl x => exact iha h.1.2 (.cons x ρ) | inr y => exact ihb h.2 (.cons y ρ)
-  | tset _ _ _ ihc iha ihb =>
-    simp only [isAutoFitsZero, Bool.and_eq_true] at h; exact ⟨ihc h.1.1 ρ, iha h.1.2 ρ, ihb h.2 ρ⟩
-  | _ => exact nomatch h
+local macro "fs_eval" : tactic =>
+  `(tactic| (try dsimp only [fsMB_fSort_eq, envTl_cons, envHd_cons]
+             dsimp only [mapVarAux, exprWk1, Expr.renameM, compilePureAuxExpr,
+               Expr.eval, Env.get, Env.get_cons_zero, Env.get_cons_succ]))
+
+local macro "fs_eval" " at " h:ident : tactic =>
+  `(tactic| (try dsimp only [fsMB_fSort_eq, envTl_cons, envHd_cons] at $h:ident
+             dsimp only [mapVarAux, exprWk1, Expr.renameM, compilePureAuxExpr,
+               Expr.eval, Env.get, Env.get_cons_zero, Env.get_cons_succ] at $h:ident))
 
 local macro "fs_prep" : tactic =>
-  `(tactic| ((try rw [compilePureAuxExpr_fsMulti_eq_fsPure]); (try dsimp only [fsMultiPureAuxBundle])))
-
-local macro "fs_prep" " at " h:ident : tactic =>
-  `(tactic| ((try rw [compilePureAuxExpr_fsMulti_eq_fsPure] at $h:ident); (try dsimp only [fsMultiPureAuxBundle] at $h:ident)))
+  `(tactic| (try rw [compilePureAuxExpr_fsMulti_eq_fsPure]
+             try dsimp only [fsMultiPureAuxBundle]))
 
 local macro "fs_unlift" : tactic =>
-  `(tactic| (repeat first | rw [evalEnvMap_liftEnv1] | rw [evalEnvMap_liftEnvFst]))
+  `(tactic| repeat first | erw [evalEnvMap_liftEnv1] | erw [evalEnvMap_liftEnvFst])
 
 local macro "fs_unlift" " at " h:ident : tactic =>
-  `(tactic| (repeat first | rw [evalEnvMap_liftEnv1] at $h:ident | rw [evalEnvMap_liftEnvFst] at $h:ident))
+  `(tactic| repeat first | erw [evalEnvMap_liftEnv1] at $h:ident
+                         | erw [evalEnvMap_liftEnvFst] at $h:ident)
 
 local macro "fs_dunlift" : tactic =>
-  `(tactic| ((try dsimp only [envTl_cons, envHd_cons] at *); (repeat first | rw [evalEnvMap_liftEnv1] | rw [evalEnvMap_liftEnvFst])))
+  `(tactic| (fs_env
+             repeat first | erw [evalEnvMap_liftEnv1] | erw [evalEnvMap_liftEnvFst]))
 
 section HookCerts
 
@@ -495,20 +452,23 @@ variable {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt] [Sam
   {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
   {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
   {idOf : Party → IdentityKey} {hw0 : 0 < w}
-  {Ans : AnsPred (sessReI ℓ w Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) hw0)}
+  {Ans : AnsPred (sessReI ℓ w Pt (FsG Pt ℓ) C K Dh encPt encT decT lam
+    (fsaeadHeaderIface ℓ Pt) hw0)}
   {Wd : SiteD (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
     (sessReI ℓ w Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) hw0)}
 
+local notation "ckaPsT" => ckaPsTy (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
+  (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
+  (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
+  (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
 local notation "ckaHdrT" => ckaHdrTy (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
   (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
   (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
   (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
-
 local notation "ckaHdrCtT" => ckaHdrCtTy (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
   (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
   (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
   (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
-
 local notation "fsMultiHdrI" => fsaeadMultiHeaderAdIface (BitVec 256)
   (CryptoGames.CKA.DDH.State (BitVec 256) Pt) (BitVec 256) Pt Pt
   (BitVec 256) (BitVec 256) (BitVec 256)
@@ -518,35 +478,25 @@ local notation "fsMultiHdrI" => fsaeadMultiHeaderAdIface (BitVec 256)
 
 local notation:max "fOps" B0:arg => fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0
 local notation:max "aOps" => atomicFig8Ops ℓ Pt C Dh encPt encT lam
-local notation:max "fsPB" B0:arg => fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256))
-local notation:max "fsMB" qep':arg qR:arg B0:arg => fsMultiPureAuxBundle ℓ Pt C Dh encPt encT idOf lam qep' qR B0 ($ᵗ (BitVec 256))
-local notation:max "rQM" stage:arg la:arg sIdx:arg qR:arg => routerQueryMacro ℓ Pt C Dh encPt encT (idOf := idOf) (lam := lam) stage la sIdx qR
-local notation:max "mCtx" Γ:arg => mapCtx (S₁ := prngSigAt ℓ Pt) (fSortCKA ℓ Pt) (Ty.prod IdKey IdKey) Γ
+local notation:max "fsPB" B0:arg =>
+  fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256))
+local notation:max "fsMB" qep':arg qR:arg B0:arg =>
+  fsMultiPureAuxBundle ℓ Pt C Dh encPt encT idOf lam qep' qR B0 ($ᵗ (BitVec 256))
+local notation:max "rQM" stage:arg la:arg sIdx:arg qR:arg =>
+  routerQueryMacro ℓ Pt C Dh encPt encT (idOf := idOf) (lam := lam) stage la sIdx qR
+local notation:max "mCtx" Γ:arg =>
+  mapCtx (S₁ := prngSigAt ℓ Pt) (fSortCKA ℓ Pt) (Ty.prod IdKey IdKey) Γ
 local notation:max "mTy" t:arg => mapTy (S₁ := prngSigAt ℓ Pt) (fSortCKA ℓ Pt) t
-local notation:max "auxV" Γ:arg => auxVar (S₁ := prngSigAt ℓ Pt) (fSortCKA ℓ Pt) (Ty.prod IdKey IdKey) Γ
+local notation:max "auxV" Γ:arg =>
+  auxVar (S₁ := prngSigAt ℓ Pt) (fSortCKA ℓ Pt) (Ty.prod IdKey IdKey) Γ
 local notation:max "cP" B0:arg => compilePureAuxExpr (fsPB B0)
 local notation:max "lRE0" => liftReE C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) hw0
 local notation:max "FSOK" stage:arg la:arg sIdx:arg qep':arg qR:arg B0:arg =>
   SubstSrcOK K decT hw0 (aEnc ℓ Pt) Ans Wd (fsMB qep' qR B0)
     (fun s {_} e => Comp.sample (I := fsaeadHeaderIface ℓ Pt) s e) (rQM stage la sIdx qR)
-private abbrev FSOKgAux (stage la : Bool) (sIdx qep' qR B0 : ℕ) (Γ : List (Ty (prngSigAt ℓ Pt)))
-    {Δ : List (Ty (atomicSig ℓ Pt))} {t : Ty (prngSigAt ℓ Pt)}
-    (envMap : ∀ ⦃u⦄, Var (mCtx Γ) u → Expr aOps Δ u) (rExpr : Expr aOps Δ (routerStTy ℓ Pt))
-    (P : Env Δ → Prop) (c : Comp (fOps B0) (fsMultiHdrIface ℓ Pt) Γ t)
-    (Q : Env Δ → (Ty.prod (mTy t) (routerStTy ℓ Pt)).denote → Prop) (B : ℕ) : Prop :=
-  FSOK stage la sIdx qep' qR B0 envMap rExpr P c Q B
-
-private abbrev FSOKtAux (stage la : Bool) (sIdx qep' qR B0 : ℕ) (t : Ty (prngSigAt ℓ Pt))
-    {Γ : List (Ty (prngSigAt ℓ Pt))} {Δ : List (Ty (atomicSig ℓ Pt))}
-    (envMap : ∀ ⦃u⦄, Var (mCtx Γ) u → Expr aOps Δ u) (rExpr : Expr aOps Δ (routerStTy ℓ Pt))
-    (P : Env Δ → Prop) (c : Comp (fOps B0) (fsMultiHdrIface ℓ Pt) Γ t)
-    (Q : Env Δ → (Ty.prod (mTy t) (routerStTy ℓ Pt)).denote → Prop) (B : ℕ) : Prop :=
-  FSOK stage la sIdx qep' qR B0 envMap rExpr P c Q B
-
-local notation:max "FSOKg" => FSOKgAux (ℓ := ℓ) (w := w) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-  (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (idOf := idOf) (hw0 := hw0) (Ans := Ans) (Wd := Wd)
-local notation:max "FSOKt" => FSOKtAux (ℓ := ℓ) (w := w) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-  (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (idOf := idOf) (hw0 := hw0) (Ans := Ans) (Wd := Wd)
+local notation:max "FSOKg" stage:arg la:arg sIdx:arg qep':arg qR:arg B0:arg Γx:arg =>
+  SubstSrcOK K decT hw0 (aEnc ℓ Pt) Ans Wd (fsMB qep' qR B0)
+    (fun s {_} e => Comp.sample (I := fsaeadHeaderIface ℓ Pt) s e) (rQM stage la sIdx qR) (Γ := Γx)
 local notation:max "rCert" stage:arg la:arg sIdx:arg qR:arg RInv:arg n:arg uMax:arg qB:arg =>
   RouterQueryCert idOf hw0 Ans Wd stage la sIdx qR RInv
     (FsOuterQPre ℓ w n uMax sIdx Pt) (FsOuterQPost ℓ w n sIdx Pt C encT Ans) qB
@@ -554,110 +504,79 @@ local notation:max "fsRCerts" B0:arg pqB:arg addrB:arg n:arg =>
   FsMultiOpCerts hw0 Ans Wd idOf B0 B0 pqB addrB (fsRecvByteCap ℓ n) (2 ^ 24)
     (fsRecvByteCap ℓ n + 2 ^ 24) (2 * pqB + 16) (fsRecvByteCap ℓ n + 2 * ℓ + 2 ^ 23)
 
+local notation "wL1" => isWireOnly_liftEnv1
+local notation "wLF" => isWireOnly_liftEnvFst
+local notation "retF" => SubstSrcOK.ret_noOp_fs_mp
+local notation "bindF" => SubstSrcOK.bind_fs
+local notation "optF" => SubstSrcOK.caseOpt_noOp_fs
+local notation "sumF" => SubstSrcOK.caseSum_noOp_fs
+local notation "iteF" => SubstSrcOK.ite_noOp_fs
+local notation "sEnc" => aEnc ℓ Pt
+local notation "rStT" => routerStTy ℓ Pt
+local notation "rStD" => Ty.denote (routerStTy ℓ Pt)
+local notation "BkOK" => FsBookStrongTblOK ℓ
+local notation "HkInv" => FsHookStepInv (ℓ := ℓ) (w := w)
+set_option quotPrecheck false in
+local notation:max "EMap" Γ:arg Δ:arg => ∀ ⦃u⦄, Var (mCtx Γ) u → Expr aOps Δ u
+set_option quotPrecheck false in
+local notation:max "WEnv" Γ:arg envMap:arg => ∀ ⦃u⦄ (v : Var (mCtx Γ) u), isWireOnly (envMap v) = true
+set_option quotPrecheck false in
+local notation:max "WEnvOf" e:arg => ∀ ⦃u⦄ v, isWireOnly (e (u := u) v) = true
+set_option quotPrecheck false in
+local notation:max "RMonoT" RInv:arg uMax:arg =>
+  ∀ ⦃u₁ u₂ : ℕ⦄ ⦃r0 : rStD⦄, u₁ ≤ u₂ → u₂ ≤ uMax → RInv u₁ r0 → RInv u₂ r0
+set_option quotPrecheck false in
+local notation:max "PrefT" t1:arg t2:arg t3:arg =>
+  (mTy t1).denote × (mTy t2).denote × (mTy t3).denote → Prop
+local notation:max "lE1" tyA:arg e:arg => liftEnv1 (a := mTy tyA) e
+local notation:max "lEF" tyA:arg e:arg => liftEnvFst (a := mTy tyA) (rStTy := rStT) e
+local notation:max "fE" B0:arg Γ:arg t:arg => Expr (fOps B0) Γ t
+local notation:max "mVar" v:arg =>
+  mapVarAux (S₁ := prngSigAt ℓ Pt) (fSortCKA ℓ Pt) (Ty.prod IdKey IdKey) v
+local notation:max "autoFit" B0:arg e:arg h:arg =>
+  exprFitsW_of_isAutoFitsZero (Nat.two_pow_pos w) sEnc _
+    (isAutoFitsZero_compilePureAuxExpr (fsPB B0) e h)
+
 private abbrev getBkE {B0 : ℕ} {t1 t2 t3 : Ty (prngSigAt ℓ Pt)} {Γ : List (Ty (prngSigAt ℓ Pt))}
-    (hX : Expr (fOps B0) Γ (hsBookTailTy t1 t2 t3)) (sX : Expr (fOps B0) Γ .nat) :
-    Expr (fOps B0) Γ (mBookTyAt ℓ Pt) :=
+    (hX : fE B0 Γ (hsBookTailTy t1 t2 t3)) (sX : fE B0 Γ .nat) : fE B0 Γ (mBookTyAt ℓ Pt) :=
   Expr.caseOpt (.tget (.fst (.snd (.snd (.snd hX)))) sX) (.pair (.bool false) (.pair (.nat 0) .nil)) .v0
 
 private abbrev setBkE {B0 : ℕ} {t1 t2 t3 : Ty (prngSigAt ℓ Pt)} {Γ : List (Ty (prngSigAt ℓ Pt))}
-    (hX : Expr (fOps B0) Γ (hsBookTailTy t1 t2 t3)) (sX : Expr (fOps B0) Γ .nat)
-    (entX : Expr (fOps B0) Γ (mBookTyAt ℓ Pt)) : Expr (fOps B0) Γ (hsBookTailTy t1 t2 t3) :=
+    (hX : fE B0 Γ (hsBookTailTy t1 t2 t3)) (sX : fE B0 Γ .nat)
+    (entX : fE B0 Γ (mBookTyAt ℓ Pt)) : fE B0 Γ (hsBookTailTy t1 t2 t3) :=
   Expr.pair (.fst hX) (.pair (.fst (.snd hX)) (.pair (.fst (.snd (.snd hX)))
     (.pair (.tset (.fst (.snd (.snd (.snd hX)))) sX (.some entX)) (.snd (.snd (.snd (.snd hX)))))))
 
+private abbrev setLfWinE {B0 : ℕ} {t1 t2 t3 : Ty (prngSigAt ℓ Pt)} {Γ : List (Ty (prngSigAt ℓ Pt))}
+    (hX : fE B0 Γ (hsBookTailTy t1 t2 t3)) : fE B0 Γ (hsBookTailTy t1 t2 t3) :=
+  Expr.pair (.fst hX) (.pair (.fst (.snd hX)) (.pair (.fst (.snd (.snd hX)))
+    (.pair (.fst (.snd (.snd (.snd hX)))) (.bool true))))
+
 private abbrev fsSendTupTy (t1 t2 t3 : Ty (prngSigAt ℓ Pt)) : Ty (prngSigAt ℓ Pt) :=
-  .prod (hsBookTailTy t1 t2 t3) (.prod (cGsTy (mVpTyAt ℓ Pt)) (.prod .bool (.prod (.sum (.base .ss) .nat) (.prod
-      ckaHdrT (.prod (.base .msg) (.opt (.prod (.base .msg) (.base .msg))))))))
+  .prod (hsBookTailTy t1 t2 t3) (.prod (cGsTy (mVpTyAt ℓ Pt)) (.prod .bool
+    (.prod (.sum (.base .ss) .nat) (.prod ckaHdrT
+      (.prod (.base .msg) (.opt (.prod (.base .msg) (.base .msg))))))))
 
-private theorem SubstSrcOK.ret_noOp_fs {stage la : Bool} {sIdx qep' qR B0 : ℕ}
-    {Γ : List (Ty (prngSigAt ℓ Pt))} {Δ : List (Ty (atomicSig ℓ Pt))} {t : Ty (prngSigAt ℓ Pt)}
-    {envMap : ∀ ⦃u⦄, Var (mCtx Γ) u → Expr aOps Δ u} {rExpr : Expr aOps Δ (routerStTy ℓ Pt)}
-    (hwEnv : ∀ ⦃u⦄ (v : Var (mCtx Γ) u), isWireOnly (envMap v) = true) (hwR : isWireOnly rExpr = true)
-    {P : Env Δ → Prop} (e : Expr (fOps B0) Γ t)
-    {Q : Env Δ → (Ty.prod (mTy t) (routerStTy ℓ Pt)).denote → Prop} (heNo : noOpExpr e = true)
-    (heFit : ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → exprFitsW w (aEnc ℓ Pt) (cP B0 e) (evalEnvMap envMap ρ))
-    (hPost : ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → Q ρ ((cP B0 e).eval (evalEnvMap envMap ρ), rExpr.eval ρ)) :
-    FSOK stage la sIdx qep' qR B0 envMap rExpr P (.ret e) Q 0 := by
-  have hEq := compilePureAuxExpr_fsMulti_eq_fsPure C Dh encPt encT idOf lam qep' qR B0 ($ᵗ (BitVec 256)) e
-  exact OuterDFFsAdapters.SubstSrcOK.ret_noOp _ hwEnv hwR e heNo (fun ρ hp hρ => hEq.symm ▸ heFit ρ hp hρ)
-    (fun ρ hp hρ => by rw [hEq]; exact hPost ρ hp hρ)
-
-private theorem SubstSrcOK.le_work {stage la : Bool} {sIdx qep' qR B0 : ℕ}
-    {Γ : List (Ty (prngSigAt ℓ Pt))} {Δ : List (Ty (atomicSig ℓ Pt))} {t : Ty (prngSigAt ℓ Pt)}
-    {envMap : ∀ ⦃u⦄, Var (mCtx Γ) u → Expr aOps Δ u} {rExpr : Expr aOps Δ (routerStTy ℓ Pt)}
-    {P : Env Δ → Prop} {c : Comp (fOps B0) _ Γ t}
-    {Q : Env Δ → (Ty.prod (mTy t) (routerStTy ℓ Pt)).denote → Prop} {B B' : ℕ} (hB : B ≤ B')
-    (h : FSOK stage la sIdx qep' qR B0 envMap rExpr P c Q B) :
-    FSOK stage la sIdx qep' qR B0 envMap rExpr P c Q B' :=
-  h.conseq (fun _ hp => hp) (fun _ _ _ hq => hq) hB
-
-private theorem bind_fs {stage la : Bool} {sIdx qep' qR B0 : ℕ}
-    {Γ : List (Ty (prngSigAt ℓ Pt))} {Δ : List (Ty (atomicSig ℓ Pt))} {a t : Ty (prngSigAt ℓ Pt)}
-    {envMap : ∀ ⦃u⦄, Var (mCtx Γ) u → Expr aOps Δ u} {rExpr : Expr aOps Δ (routerStTy ℓ Pt)}
-    {P : Env Δ → Prop} {c : Comp (fOps B0) (fsMultiHdrIface ℓ Pt) Γ a}
-    {k : Comp (fOps B0) (fsMultiHdrIface ℓ Pt) (a :: Γ) t}
-    {Q : Env Δ → (Ty.prod (mTy t) (routerStTy ℓ Pt)).denote → Prop} {Bc Bk : ℕ}
-    (Qa : Env Δ → (Ty.prod (mTy a) (routerStTy ℓ Pt)).denote → Prop)
-    (hc : FSOK stage la sIdx qep' qR B0 envMap rExpr P c Qa Bc)
-    (hk : FSOKg stage la sIdx qep' qR B0 (a :: Γ)
-      (liftEnvFst (a := mTy a) (rStTy := routerStTy ℓ Pt) envMap) (.snd (.var .zero))
-      (fun ρ' : Env (.prod (mTy a) (routerStTy ℓ Pt) :: Δ) => P (envTl ρ') ∧ Qa (envTl ρ') (envHd ρ'))
-      k (fun ρ' y => Q (envTl ρ') y) Bk) :
-    FSOK stage la sIdx qep' qR B0 envMap rExpr P (.bind c k) Q (Bc + Bk) :=
-  SubstSrcOK.bind Qa hc hk
-
-private theorem caseOpt_noOp_fs_cka {stage la : Bool} {sIdx qep' qR B0 : ℕ}
-    {Γ : List (Ty (prngSigAt ℓ Pt))} {Δ : List (Ty (atomicSig ℓ Pt))} {a t : Ty (prngSigAt ℓ Pt)}
-    {envMap : ∀ ⦃u⦄, Var (mCtx Γ) u → Expr aOps Δ u} {rExpr : Expr aOps Δ (routerStTy ℓ Pt)}
-    (hwEnv : ∀ ⦃u⦄ (v : Var (mCtx Γ) u), isWireOnly (envMap v) = true)
-    {P : Env Δ → Prop} (e : Expr (fOps B0) Γ (.opt a))
-    {n : Comp (fOps B0) (fsMultiHdrIface ℓ Pt) Γ t} {s : Comp (fOps B0) (fsMultiHdrIface ℓ Pt) (a :: Γ) t}
-    {Q : Env Δ → (Ty.prod (mTy t) (routerStTy ℓ Pt)).denote → Prop} {Bn Bs : ℕ}
+private theorem sessOK_of_noOp_fs {B0 : ℕ} {Γ : List (Ty (prngSigAt ℓ Pt))}
+    {t : Ty (prngSigAt ℓ Pt)} {P₀ : Env (mCtx Γ) → Prop} (e : fE B0 Γ t)
     (heNo : noOpExpr e = true)
-    (heFit : ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → exprFitsW w (aEnc ℓ Pt) (cP B0 e) (evalEnvMap envMap ρ))
-    (hn : FSOK stage la sIdx qep' qR B0 envMap rExpr (fun ρ => P ρ ∧ (cP B0 e).eval (evalEnvMap envMap ρ) = none) n Q Bn)
-    (hs : FSOKg stage la sIdx qep' qR B0 (a :: Γ) (liftEnv1 (a := mTy a) envMap) (exprWk1 rExpr)
-      (fun ρ' : Env (mTy a :: Δ) => P (envTl ρ') ∧ (cP B0 e).eval (evalEnvMap envMap (envTl ρ')) = some (envHd ρ'))
-      s (fun ρ' y => Q (envTl ρ') y) Bs) :
-    FSOK stage la sIdx qep' qR B0 envMap rExpr P (.caseOpt e n s) Q (max Bn Bs) :=
-  SubstSrcOK.caseOpt_noOp_fs hwEnv e heNo heFit hn hs
-
-private theorem caseSum_noOp_fs_cka {stage la : Bool} {sIdx qep' qR B0 : ℕ}
-    {Γ : List (Ty (prngSigAt ℓ Pt))} {Δ : List (Ty (atomicSig ℓ Pt))} {a b t : Ty (prngSigAt ℓ Pt)}
-    {envMap : ∀ ⦃u⦄, Var (mCtx Γ) u → Expr aOps Δ u} {rExpr : Expr aOps Δ (routerStTy ℓ Pt)}
-    (hwEnv : ∀ ⦃u⦄ (v : Var (mCtx Γ) u), isWireOnly (envMap v) = true)
-    {P : Env Δ → Prop} (e : Expr (fOps B0) Γ (.sum a b))
-    {l : Comp (fOps B0) (fsMultiHdrIface ℓ Pt) (a :: Γ) t} {r : Comp (fOps B0) (fsMultiHdrIface ℓ Pt) (b :: Γ) t}
-    {Q : Env Δ → (Ty.prod (mTy t) (routerStTy ℓ Pt)).denote → Prop} {Bl Br : ℕ}
-    (heNo : noOpExpr e = true)
-    (heFit : ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → exprFitsW w (aEnc ℓ Pt) (cP B0 e) (evalEnvMap envMap ρ))
-    (hl : FSOKg stage la sIdx qep' qR B0 (a :: Γ) (liftEnv1 (a := mTy a) envMap) (exprWk1 rExpr)
-      (fun ρ' : Env (mTy a :: Δ) => P (envTl ρ') ∧ (cP B0 e).eval (evalEnvMap envMap (envTl ρ')) = .inl (envHd ρ'))
-      l (fun ρ' y => Q (envTl ρ') y) Bl)
-    (hr : FSOKg stage la sIdx qep' qR B0 (b :: Γ) (liftEnv1 (a := mTy b) envMap) (exprWk1 rExpr)
-      (fun ρ' : Env (mTy b :: Δ) => P (envTl ρ') ∧ (cP B0 e).eval (evalEnvMap envMap (envTl ρ')) = .inr (envHd ρ'))
-      r (fun ρ' y => Q (envTl ρ') y) Br) :
-    FSOK stage la sIdx qep' qR B0 envMap rExpr P (.caseSum e l r) Q (max Bl Br) :=
-  SubstSrcOK.caseSum_noOp_fs hwEnv e heNo heFit hl hr
-
-private theorem sessOK_of_noOp_fs {B0 : ℕ} {Γ : List (Ty (prngSigAt ℓ Pt))} {t : Ty (prngSigAt ℓ Pt)}
-    {P₀ : Env (mCtx Γ) → Prop} (e : Expr (fOps B0) Γ t) (heNo : noOpExpr e = true)
-    (heFit : ∀ ρM, P₀ ρM → exprFitsW w (aEnc ℓ Pt) (cP B0 e) ρM) :
-    SessOK w (aEnc ℓ Pt) Ans Wd P₀ (lRE0 (cP B0 e)) (fun ρM y => y = (cP B0 e).eval ρM) 0 :=
-  Fig8LiftReSOK.SessOK.liftRe_ret _ (liftQFree_of_noOpExpr _ (noOpExpr_compilePureAuxExpr (fsPB B0) e heNo))
+    (heFit : ∀ ρM, P₀ ρM → exprFitsW w sEnc (cP B0 e) ρM) :
+    SessOK w sEnc Ans Wd P₀ (lRE0 (cP B0 e)) (fun ρM y => y = (cP B0 e).eval ρM) 0 :=
+  Fig8LiftReSOK.SessOK.liftRe_ret _
+    (liftQFree_of_noOpExpr _ (noOpExpr_compilePureAuxExpr (fsPB B0) e heNo))
     (fun ρM hp _ => heFit ρM hp) (fun _ _ _ => rfl)
     (fun ρM _ _ => le_of_eq (exprWork_of_noOpExpr _ _ (noOpExpr_compilePureAuxExpr (fsPB B0) e heNo) ρM))
 
 omit [SampleableType Pt] in
 private theorem hsSetBook_stepInv {t1 t2 t3 : Ty (prngSigAt ℓ Pt)}
-    (HPrefix : (mTy t1).denote × (mTy t2).denote × (mTy t3).denote → Prop)
-    (RInv : ℕ → (routerStTy ℓ Pt).denote → Prop) {cntCap u : ℕ}
-    {h : (mTy (hsBookTailTy t1 t2 t3)).denote} {r : (routerStTy ℓ Pt).denote}
-    (hhFit : ValFitsW w (aEnc ℓ Pt) (mTy (hsBookTailTy t1 t2 t3)) h)
-    (hPref : HPrefix (h.1, h.2.1, h.2.2.1)) (hBkTbl : FsBookStrongTblOK ℓ cntCap Pt h.2.2.2.1) (hR : RInv u r)
+    (HPrefix : PrefT t1 t2 t3) (RInv : ℕ → rStD → Prop) {cntCap u : ℕ}
+    {h : (mTy (hsBookTailTy t1 t2 t3)).denote} {r : rStD}
+    (hhFit : ValFitsW w sEnc (mTy (hsBookTailTy t1 t2 t3)) h)
+    (hPref : HPrefix (h.1, h.2.1, h.2.2.1)) (hBkTbl : BkOK cntCap Pt h.2.2.2.1) (hR : RInv u r)
     (sIdx0 : ℕ) (bkNew : (mTy (mBookTyAt ℓ Pt)).denote)
-    (hbkFit : ValFitsW w (aEnc ℓ Pt) (mTy (mBookTyAt ℓ Pt)) bkNew)
-    (hbkOK : FsBookStrongOK ℓ cntCap Pt bkNew) : FsHookStepInv (ℓ := ℓ) (w := w) HPrefix RInv cntCap u
+    (hbkFit : ValFitsW w sEnc (mTy (mBookTyAt ℓ Pt)) bkNew)
+    (hbkOK : FsBookStrongOK ℓ cntCap Pt bkNew) :
+    HkInv HPrefix RInv cntCap u
       (h.1, (h.2.1, (h.2.2.1, ((fun s => if s = sIdx0 then some bkNew else h.2.2.2.1 s), h.2.2.2.2)))) r := by
   refine ⟨⟨hhFit.1, hhFit.2.1, hhFit.2.2.1, fun s hsFit => ?_, hhFit.2.2.2.2⟩,
     hPref, fsBookStrongTblOK_set hBkTbl sIdx0 hbkOK, hR⟩
@@ -668,97 +587,254 @@ private theorem hsSetBook_stepInv {t1 t2 t3 : Ty (prngSigAt ℓ Pt)}
 omit [DecidableEq Pt] [Zero Pt] [SampleableType Pt] in
 private theorem getBookAt_props {t1 t2 t3 : Ty (prngSigAt ℓ Pt)} {cntCap : ℕ}
     {h : (mTy (hsBookTailTy t1 t2 t3)).denote}
-    (hhFit : ValFitsW w (aEnc ℓ Pt) (mTy (hsBookTailTy t1 t2 t3)) h)
-    (hBkTbl : FsBookStrongTblOK ℓ cntCap Pt h.2.2.2.1) (sIdx0 : ℕ) (hsFit : Fits w sIdx0) :
-    let bk : (mTy (mBookTyAt ℓ Pt)).denote := match h.2.2.2.1 sIdx0 with | none => (false, (0, [])) | some b => b
-    ValFitsW w (aEnc ℓ Pt) (mTy (mBookTyAt ℓ Pt)) bk ∧ FsBookStrongOK ℓ cntCap Pt bk := by
+    (hhFit : ValFitsW w sEnc (mTy (hsBookTailTy t1 t2 t3)) h)
+    (hBkTbl : BkOK cntCap Pt h.2.2.2.1) (sIdx0 : ℕ) (hsFit : Fits w sIdx0) :
+    let bk : (mTy (mBookTyAt ℓ Pt)).denote :=
+      match h.2.2.2.1 sIdx0 with | none => (false, (0, [])) | some b => b
+    ValFitsW w sEnc (mTy (mBookTyAt ℓ Pt)) bk ∧ FsBookStrongOK ℓ cntCap Pt bk := by
   have h0Fit : Fits w 0 := Nat.two_pow_pos w
   rcases hget : h.2.2.2.1 sIdx0 with _ | b
-  · exact ⟨⟨trivial, h0Fit, h0Fit, fun _ hm => nomatch hm⟩, ⟨Nat.zero_le _, Nat.zero_le _, fun _ hm => nomatch hm⟩⟩
+  · exact ⟨⟨trivial, h0Fit, h0Fit, fun _ hm => nomatch hm⟩,
+      ⟨Nat.zero_le _, Nat.zero_le _, fun _ hm => nomatch hm⟩⟩
   · have ht := hhFit.2.2.2.1 sIdx0 hsFit; rw [hget] at ht; exact ⟨ht, hBkTbl sIdx0 b hget⟩
 
 omit [SampleableType Pt] in
 private theorem hsSetBook_markCorr_stepInv {t1 t2 t3 : Ty (prngSigAt ℓ Pt)}
-    (HPrefix : (mTy t1).denote × (mTy t2).denote × (mTy t3).denote → Prop)
-    (RInv : ℕ → (routerStTy ℓ Pt).denote → Prop) {cntPre cntPost u : ℕ} (hCnt : cntPre ≤ cntPost)
-    {h : (mTy (hsBookTailTy t1 t2 t3)).denote} {r : (routerStTy ℓ Pt).denote}
-    (hhFit : ValFitsW w (aEnc ℓ Pt) (mTy (hsBookTailTy t1 t2 t3)) h)
-    (hPref : HPrefix (h.1, h.2.1, h.2.2.1)) (hBkTbl : FsBookStrongTblOK ℓ cntPre Pt h.2.2.2.1) (hR : RInv u r)
+    (HPrefix : PrefT t1 t2 t3) (RInv : ℕ → rStD → Prop) {cntPre cntPost u : ℕ} (hCnt : cntPre ≤ cntPost)
+    {h : (mTy (hsBookTailTy t1 t2 t3)).denote} {r : rStD}
+    (hhFit : ValFitsW w sEnc (mTy (hsBookTailTy t1 t2 t3)) h)
+    (hPref : HPrefix (h.1, h.2.1, h.2.2.1)) (hBkTbl : BkOK cntPre Pt h.2.2.2.1) (hR : RInv u r)
     (sIdx0 : ℕ) (hsFit : Fits w sIdx0) :
-    let bk0 : (mTy (mBookTyAt ℓ Pt)).denote := match h.2.2.2.1 sIdx0 with | none => (false, (0, [])) | some b => b
-    FsHookStepInv (ℓ := ℓ) (w := w) HPrefix RInv cntPost u
-      (h.1, (h.2.1, (h.2.2.1, ((fun s => if s = sIdx0 then some (true, bk0.2) else h.2.2.2.1 s), h.2.2.2.2)))) r := by
+    let bk0 : (mTy (mBookTyAt ℓ Pt)).denote :=
+      match h.2.2.2.1 sIdx0 with | none => (false, (0, [])) | some b => b
+    HkInv HPrefix RInv cntPost u
+      (h.1, (h.2.1, (h.2.2.1,
+        ((fun s => if s = sIdx0 then some (true, bk0.2) else h.2.2.2.1 s), h.2.2.2.2)))) r := by
   have hBk := getBookAt_props hhFit hBkTbl sIdx0 hsFit
   exact hsSetBook_stepInv HPrefix RInv hhFit hPref (fsBookStrongTblOK_mono hCnt hBkTbl) hR sIdx0 _
     ⟨trivial, hBk.1.2⟩ (hBk.2.mono hCnt)
 
 omit [SampleableType Pt] in
 private theorem hsSetLfWin_stepInv {t1 t2 t3 : Ty (prngSigAt ℓ Pt)}
-    (HPrefix : (mTy t1).denote × (mTy t2).denote × (mTy t3).denote → Prop)
-    (RInv : ℕ → (routerStTy ℓ Pt).denote → Prop) {cntCap u : ℕ}
-    {h : (mTy (hsBookTailTy t1 t2 t3)).denote} {r : (routerStTy ℓ Pt).denote}
-    (hInv : FsHookStepInv (ℓ := ℓ) (w := w) HPrefix RInv cntCap u h r) :
-    FsHookStepInv (ℓ := ℓ) (w := w) HPrefix RInv cntCap u (h.1, (h.2.1, (h.2.2.1, (h.2.2.2.1, true)))) r :=
-  ⟨⟨hInv.1.1, hInv.1.2.1, hInv.1.2.2.1, hInv.1.2.2.2.1, trivial⟩, hInv.2.1, hInv.2.2.1, hInv.2.2.2⟩
+    (HPrefix : PrefT t1 t2 t3) (RInv : ℕ → rStD → Prop) {cntCap u : ℕ}
+    {h : (mTy (hsBookTailTy t1 t2 t3)).denote} {r : rStD}
+    (hInv : HkInv HPrefix RInv cntCap u h r) :
+    HkInv HPrefix RInv cntCap u (h.1, (h.2.1, (h.2.2.1, (h.2.2.2.1, true)))) r :=
+  ⟨⟨hInv.1.1, hInv.1.2.1, hInv.1.2.2.1, hInv.1.2.2.2.1, trivial⟩,
+    hInv.2.1, hInv.2.2.1, hInv.2.2.2⟩
 
-/-- Shared `.inl ss` local `CKAOp.fsSend` arm (`2 × shiftedBfsSendOpCap`). -/
-private theorem fsSendInl_substSrcOK
-    {n q : ℕ} {stage la : Bool} {sIdx qep' qR B0 B scPre scPost cntPre cntPost u0 uMax : ℕ}
-    {serB mEqE hEqE mEqM hEqM : ℕ}
-    (hOps : FsMultiOpCerts hw0 Ans Wd idOf B0 B (fsSendByteCap ℓ) (fsSendByteCap ℓ) serB mEqE hEqE mEqM hEqM)
-    {t1 t2 t3 : Ty (prngSigAt ℓ Pt)} {HPrefix1 : (mTy t1).denote × (mTy t2).denote × (mTy t3).denote → Prop}
-    {RInv : ℕ → (routerStTy ℓ Pt).denote → Prop} (hSc : scPre + 1 ≤ scPost) (hSc60 : scPost < 2 ^ 60)
-    (hCnt : cntPre ≤ cntPost) (hu2 : u0 + 2 ≤ uMax)
-    (hRMono : ∀ ⦃u₁ u₂ : ℕ⦄ ⦃r0 : (routerStTy ℓ Pt).denote⦄, u₁ ≤ u₂ → u₂ ≤ uMax → RInv u₁ r0 → RInv u₂ r0)
+/-- Shared lazy-`.cs` router query + `setBk` corruption mark combinator (`qB .cs + max 0 0` work). -/
+private theorem lazyCsQueryMark_substSrcOK
+    {n uMax : ℕ} {stage la : Bool} {sIdx qep' qR B0 cntPre cntPost u0 uOut : ℕ}
+    {RInv : ℕ → rStD → Prop} {qB : FSHdrTag → ℕ}
+    {t1 t2 t3 outT : Ty (prngSigAt ℓ Pt)} {HPrefix1 : PrefT t1 t2 t3}
     {Γ : List (Ty (prngSigAt ℓ Pt))} {Δ : List (Ty (atomicSig ℓ Pt))}
-    (envMap : ∀ ⦃u⦄, Var (mCtx Γ) u → Expr aOps Δ u) (rExpr : Expr aOps Δ (routerStTy ℓ Pt))
-    (ssE : Expr (fOps B0) Γ (.base .ss)) (hdrE : Expr (fOps B0) Γ ckaHdrT)
-    (mE : Expr (fOps B0) Γ (.base .msg)) (h0E : Expr (fOps B0) Γ (hsBookTailTy t1 t2 t3)) {P : Env Δ → Prop}
-    (hwEnv : ∀ ⦃u⦄ (v : Var (mCtx Γ) u), isWireOnly (envMap v) = true) (hrWire : isWireOnly rExpr = true)
-    (hssNo : noOpExpr ssE = true) (hhdrNo : noOpExpr hdrE = true) (hmNo : noOpExpr mE = true) (hh0No : noOpExpr h0E = true)
+    (hc : rCert stage la sIdx qR RInv n uMax qB) (hsIdxFit : Fits w sIdx)
+    (hCnt : cntPre ≤ cntPost) (hu1 : u0 + 1 ≤ uOut) (huOut : uOut ≤ uMax) (hRMono : RMonoT RInv uMax)
+    (envMap : EMap (.nat :: Γ) Δ) (rExpr : Expr aOps Δ rStT)
+    (hwEnv : WEnv (.nat :: Γ) envMap) (hrWire : isWireOnly rExpr = true)
+    (noneValE : fE B0 (.opt (.base .ss) :: .nat :: Γ) outT)
+    (hNoneE : fE B0 (.opt (.base .ss) :: .nat :: Γ) (hsBookTailTy t1 t2 t3))
+    (someValE : fE B0 (.base .ss :: .opt (.base .ss) :: .nat :: Γ) outT)
+    (hSomeE : fE B0 (.base .ss :: .opt (.base .ss) :: .nat :: Γ) (hsBookTailTy t1 t2 t3))
+    (sSomeE : fE B0 (.base .ss :: .opt (.base .ss) :: .nat :: Γ) .nat)
+    (bkTailE : fE B0 (.base .ss :: .opt (.base .ss) :: .nat :: Γ)
+      (.prod .nat (.list (.prod .nat ckaHdrCtT))))
+    (hAutoN : isAutoFitsZero (.pair noneValE hNoneE) = true)
+    (hAutoS : isAutoFitsZero (.pair someValE (setBkE hSomeE sSomeE (.pair (.bool true) bkTailE))) = true)
+    {P : Env Δ → Prop} {QVal : Env Δ → (mTy outT).denote → Prop}
+    (QCs : (fsSendStT (ℓ := ℓ) (Pt := Pt)).denote → Prop)
+    (hCsPost : ∀ (x : (Ty.prod .nat ((fsaeadHeaderIface ℓ Pt).dom (toFsTag .cs))).denote) ss,
+      FsOuterQPost ℓ w n sIdx Pt C encT Ans .cs u0 x (some ss) → QCs ss)
+    (hPre : ∀ ρ, P ρ → EnvFitsW w sEnc ρ →
+      let ρM := evalEnvMap envMap ρ; let sIdx0 := ρM.get .zero
+      Fits w sIdx0 ∧ ∃ h0, HkInv HPrefix1 RInv cntPre u0 h0 (rExpr.eval ρ) ∧
+        (∀ qcs, (cP B0 hNoneE).eval (.cons qcs ρM) = h0 ∧
+          QVal ρ ((cP B0 noneValE).eval (.cons qcs ρM))) ∧
+        (∀ ss, QCs ss → (cP B0 hSomeE).eval (.cons ss (.cons (some ss) ρM)) = h0 ∧
+          (cP B0 sSomeE).eval (.cons ss (.cons (some ss) ρM)) = sIdx0 ∧
+          (cP B0 bkTailE).eval (.cons ss (.cons (some ss) ρM)) =
+            (match h0.2.2.2.1 sIdx0 with | none => (0, []) | some b => b.2) ∧
+          QVal ρ ((cP B0 someValE).eval (.cons ss (.cons (some ss) ρM))))) :
+    FSOKg stage la sIdx qep' qR B0 (.nat :: Γ) envMap rExpr P
+      (.bind (.query (I := fsMultiHdrIface ℓ Pt) FSHdrTag.cs (.pair .v0 .unit))
+        (.caseOpt .v0 (.ret (.pair noneValE hNoneE))
+          (.ret (.pair someValE (setBkE hSomeE sSomeE (.pair (.bool true) bkTailE))))))
+      (fun ρ yh => HkInv HPrefix1 RInv cntPost uOut yh.1.2 yh.2 ∧ QVal ρ yh.1.1)
+      (qB .cs + max 0 0) := by
+  refine SubstSrcOK.pointwise _ fun ρ₀ hp₀ hρ₀ => ?_
+  let ρM₀ := evalEnvMap envMap ρ₀
+  obtain ⟨hs0Fit, h0, hInv0, hNoneEv, hSomeEv⟩ := hPre ρ₀ hp₀ hρ₀
+  refine bindF (Qa := fun _ qcs => RInv uOut qcs.2 ∧ ∀ ss, qcs.1 = some ss → QCs ss)
+    (SubstSrcOK.query_router_noOp (qep' := qep') (B0 := B0) (Γ := .nat :: Γ) hc .cs u0
+      envMap rExpr (.pair .v0 .unit) hwEnv rfl hrWire (fun _ _ => by fs_prep; exact ⟨trivial, trivial⟩)
+      (fun ρ hEq => by subst ρ; exact ⟨⟨hu1.trans huOut, hsIdxFit, hs0Fit, trivial⟩, hInv0.2.2.2⟩)
+      (fun _ _ _ hqp hri => ⟨hRMono hu1 huOut hri, fun ss hss => hCsPost _ ss (hss ▸ hqp)⟩)) ?_
+  let env1 := lEF (.opt (.base CKASort.ss)) envMap
+  have hw1 : WEnvOf env1 := wLF hwEnv
+  refine optF hw1 .v0 rfl (fun _ _ _ => trivial) ?_ ?_
+  · exact retF hw1 rfl _ (noOpExpr_of_isAutoFitsZero _ hAutoN) (fun _ _ _ => autoFit B0 _ hAutoN _)
+      (by rintro (_ | ⟨⟨qcs1, r1⟩, ρ⟩) ⟨⟨hEq, hR1, _⟩, _⟩ _
+          fs_env; subst hEq
+          fs_unlift; fs_eval; obtain ⟨hhN, hqvN⟩ := hNoneEv qcs1; rw [hhN]
+          exact ⟨⟨hInv0.1, hInv0.2.1, fsBookStrongTblOK_mono hCnt hInv0.2.2.1, hR1⟩, hqvN⟩)
+  · exact retF (wL1 hw1) rfl _ (noOpExpr_of_isAutoFitsZero _ hAutoS) (fun _ _ _ => autoFit B0 _ hAutoS _)
+      (by fs_prep; rintro (_ | ⟨ss, _ | ⟨⟨qcs1, r1⟩, ρ⟩⟩) ⟨⟨hEq, hR1, hQCs⟩, hSome⟩ _
+          fs_env; subst ρ
+          fs_unlift at hSome; dsimp only [Expr.v0] at hSome; fs_eval at hSome; fs_unlift
+          obtain ⟨hhS, hsS, htS, hqvS⟩ := hSomeEv ss (hQCs ss hSome)
+          rw [hSome]; dsimp only [setBkE]; fs_eval; rw [hhS, hsS, htS]
+          have hM := hsSetBook_markCorr_stepInv HPrefix1 RInv hCnt hInv0.1 hInv0.2.1
+            hInv0.2.2.1 hR1 (ρM₀.get .zero) hs0Fit
+          refine ⟨?_, hqvS⟩
+          rcases hget : h0.2.2.2.1 (ρM₀.get .zero) with _ | b <;>
+            (dsimp only at hM ⊢; rw [hget] at hM; exact hM))
+
+abbrev FsSendPre {n q B0 epCap idxCap maxAccCap used tcPre scPre skPre cntPre u0 : ℕ}
+    {RInv : ℕ → rStD → Prop} {t1 t2 t3 : Ty (prngSigAt ℓ Pt)} (HPrefix1 : PrefT t1 t2 t3)
+    {Γ : List (Ty (prngSigAt ℓ Pt))} {Δ : List (Ty (atomicSig ℓ Pt))}
+    (envMap : EMap Γ Δ) (rExpr : Expr aOps Δ rStT)
+    (hE : fE B0 Γ (hsBookTailTy t1 t2 t3)) (ctxE : fE B0 Γ (cGsTy (mVpTyAt ℓ Pt)))
+    (pE : fE B0 Γ .bool) (tE : fE B0 Γ .nat) (vE : fE B0 Γ (.sum (.base .ss) .nat))
+    (hdrE : fE B0 Γ ckaHdrT) (mE : fE B0 Γ (.base .msg))
+    (pairE : fE B0 Γ (.opt (.prod (.base .msg) (.base .msg)))) (ρ : Env Δ) : Prop :=
+  let MP := fsPB B0; let ρM := evalEnvMap envMap ρ
+  exprFitsW w sEnc (compilePureAuxExpr MP hE) ρM ∧
+  exprFitsW w sEnc (compilePureAuxExpr MP ctxE) ρM ∧
+  exprFitsW w sEnc (compilePureAuxExpr MP pE) ρM ∧
+  exprFitsW w sEnc (compilePureAuxExpr MP tE) ρM ∧
+  exprFitsW w sEnc (compilePureAuxExpr MP vE) ρM ∧
+  exprFitsW w sEnc (compilePureAuxExpr MP hdrE) ρM ∧
+  exprFitsW w sEnc (compilePureAuxExpr MP mE) ρM ∧
+  exprFitsW w sEnc (compilePureAuxExpr MP pairE) ρM ∧
+  HkInv HPrefix1 RInv cntPre u0 ((compilePureAuxExpr MP hE).eval ρM) (rExpr.eval ρ) ∧
+  GsOK (fSortCKA ℓ Pt) epCap idxCap maxAccCap (used + 1)
+    (FsVpInv (ℓ := ℓ) (Pt := Pt) tcPre scPre skPre) (FsRecOK ℓ q n Pt)
+    ((compilePureAuxExpr MP ctxE).eval ρM) ∧
+  (∀ x, (compilePureAuxExpr MP vE).eval ρM = .inl x → x.2 ≤ scPre) ∧
+  FsSendMsgOK ℓ Pt ((compilePureAuxExpr MP mE).eval ρM) ∧
+  (compilePureAuxExpr MP pairE).eval ρM = none
+
+abbrev FsSendPost {n q scPost cntPost u2 : ℕ}
+    {RInv : ℕ → rStD → Prop} {t1 t2 t3 : Ty (prngSigAt ℓ Pt)} (HPrefix1 : PrefT t1 t2 t3)
+    (yr : (Ty.prod (mTy (.prod (.opt (.prod (.sum (.base .ss) .nat) (.base .ct)))
+      (hsBookTailTy t1 t2 t3))) rStT).denote) : Prop :=
+  HkInv HPrefix1 RInv cntPost u2 yr.1.2 yr.2 ∧
+  ∀ v' ct, yr.1.1 = some (v', ct) →
+    (∀ x, v' = .inl x → x.2 ≤ scPost) ∧ FsSendCtOK ℓ q n Pt ct
+
+private structure SendHyp (n q uMax : ℕ) (stage la : Bool)
+    (sIdx qep' qR B0 B Δcka epCap scPre scPost cntPre cntPost u0 serB mEqE hEqE mEqM hEqM : ℕ)
+    (RInv : ℕ → rStD → Prop) (qB : FSHdrTag → ℕ) : Prop where
+  hc : rCert stage la sIdx qR RInv n uMax qB
+  hAns : FsChalAnsOK ℓ w n q hw0 Ans
+  hOps : FsMultiOpCerts hw0 Ans Wd idOf B0 B (fsSendByteCap ℓ) (fsSendByteCap ℓ)
+    serB mEqE hEqE mEqM hEqM
+  hK : Fits w (fsAuthCapK ℓ)
+  hsIdxFit : Fits w sIdx
+  hEpDelta : Fits w (epCap + (2 + Δcka))
+  hPt : ∀ p : Pt, (BitCodec.encode p).length ≤ 512
+  hSc : scPre + 1 ≤ scPost
+  hSc60 : scPost < 2 ^ 60
+  hCntStep : cntPre + 1 ≤ cntPost
+  hCntFit : Fits w cntPost
+  hu2 : u0 + 2 ≤ uMax
+  hu60 : u0 + 2 < 2 ^ 60
+  hRMono : RMonoT RInv uMax
+
+private abbrev fsSendTrChComp {B0 : ℕ} {t1 t2 t3 : Ty (prngSigAt ℓ Pt)}
+    {Γ : List (Ty (prngSigAt ℓ Pt))}
+    (pairE : fE B0 Γ (.opt (.prod (.base .msg) (.base .msg))))
+    (sIdxE : fE B0 Γ .nat) (hdrE : fE B0 Γ ckaHdrT) (mE : fE B0 Γ (.base .msg))
+    (sIdxChE : fE B0 (.prod (.base .msg) (.base .msg) :: Γ) .nat)
+    (hdrChE : fE B0 (.prod (.base .msg) (.base .msg) :: Γ) ckaHdrT)
+    (hNoneE : fE B0 (.opt (.base .ct) :: Γ) (hsBookTailTy t1 t2 t3))
+    (sIdxSomeE : fE B0 (.base .ct :: .opt (.base .ct) :: Γ) .nat)
+    (hSomeE : fE B0 (.base .ct :: .opt (.base .ct) :: Γ) (hsBookTailTy t1 t2 t3))
+    (hdrSomeE : fE B0 (.base .ct :: .opt (.base .ct) :: Γ) ckaHdrT) :
+    Comp (fOps B0) fsMultiHdrI Γ
+      (.prod (.opt (.prod (.sum (.base .ss) .nat) (.base .ct))) (hsBookTailTy t1 t2 t3)) :=
+  .bind (.caseOpt pairE
+      (.query (I := fsMultiHdrIface ℓ Pt) FSHdrTag.tr (.pair sIdxE (.pair hdrE mE)))
+      (.query (I := fsMultiHdrIface ℓ Pt) FSHdrTag.ch (.pair sIdxChE (.pair hdrChE .v0))))
+    (.caseOpt .v0 (.ret (.pair .none hNoneE))
+      (.ret (.pair (.some (.pair (.inr sIdxSomeE) .v0))
+        (setBkE hSomeE sIdxSomeE (.pair (.fst (getBkE hSomeE sIdxSomeE))
+          (.pair (.add (.fst (.snd (getBkE hSomeE sIdxSomeE))) (.nat 1))
+            (.cons (.pair (.add (.fst (.snd (getBkE hSomeE sIdxSomeE))) (.nat 1))
+                (.pair hdrSomeE .v0))
+              (.snd (.snd (getBkE hSomeE sIdxSomeE))))))))))
+
+section SendCore
+
+variable {n q uMax : ℕ} {stage la : Bool}
+  {sIdx qep' qR B0 B Δcka epCap idxCap maxAccCap used tcPre scPre scPost skPre cntPre cntPost u0 : ℕ}
+  {serB mEqE hEqE mEqM hEqM : ℕ}
+  {qB : FSHdrTag → ℕ} {t1 t2 t3 : Ty (prngSigAt ℓ Pt)}
+  {Γ : List (Ty (prngSigAt ℓ Pt))} {Δ : List (Ty (atomicSig ℓ Pt))}
+
+local notation:max "SH" RInv:arg => SendHyp (ℓ := ℓ) (w := w) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
+  (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (idOf := idOf)
+  (hw0 := hw0) (Ans := Ans) (Wd := Wd) n q uMax stage la sIdx qep' qR B0 B Δcka epCap
+  scPre scPost cntPre cntPost u0 serB mEqE hEqE mEqM hEqM RInv qB
+local notation:max "SPre" RInv:arg HPref:arg => FsSendPre (w := w) (n := n) (q := q) (epCap := epCap)
+  (idxCap := idxCap) (maxAccCap := maxAccCap) (used := used) (tcPre := tcPre) (scPre := scPre)
+  (skPre := skPre) (cntPre := cntPre) (u0 := u0) (RInv := RInv) HPref
+local notation:max "SPost" RInv:arg HPref:arg => FsSendPost (w := w) (n := n) (q := q)
+  (scPost := scPost) (cntPost := cntPost) (u2 := u0 + 2) (RInv := RInv) HPref
+
+private theorem fsSendInl_substSrcOK {RInv : ℕ → rStD → Prop} (H : SH RInv) {HPrefix1 : PrefT t1 t2 t3}
+    (envMap : EMap Γ Δ) (rExpr : Expr aOps Δ rStT)
+    (ssE : fE B0 Γ (.base .ss)) (hdrE : fE B0 Γ ckaHdrT)
+    (mE : fE B0 Γ (.base .msg)) (h0E : fE B0 Γ (hsBookTailTy t1 t2 t3))
+    {P : Env Δ → Prop} (hwEnv : WEnv Γ envMap) (hrWire : isWireOnly rExpr = true)
+    (hssNo : noOpExpr ssE = true) (hhdrNo : noOpExpr hdrE = true)
+    (hmNo : noOpExpr mE = true) (hh0No : noOpExpr h0E = true)
     (hAux : ∀ ρ, P ρ → (evalEnvMap envMap ρ).get (auxV Γ) = (idOf .A, idOf .B))
-    (hPre : ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ →
+    (hPre : ∀ ρ, P ρ → EnvFitsW w sEnc ρ →
       let ρM := evalEnvMap envMap ρ
-      exprFitsW w (aEnc ℓ Pt) (cP B0 ssE) ρM ∧ exprFitsW w (aEnc ℓ Pt) (cP B0 hdrE) ρM ∧
-      exprFitsW w (aEnc ℓ Pt) (cP B0 mE) ρM ∧ exprFitsW w (aEnc ℓ Pt) (cP B0 h0E) ρM ∧
+      exprFitsW w sEnc (cP B0 ssE) ρM ∧ exprFitsW w sEnc (cP B0 hdrE) ρM ∧
+      exprFitsW w sEnc (cP B0 mE) ρM ∧ exprFitsW w sEnc (cP B0 h0E) ρM ∧
       ((cP B0 ssE).eval ρM).2 ≤ scPre ∧ FsSendMsgOK ℓ Pt ((cP B0 mE).eval ρM) ∧
-      FsHookStepInv (ℓ := ℓ) (w := w) HPrefix1 RInv cntPre u0 ((cP B0 h0E).eval ρM) (rExpr.eval ρ)) :
-    FSOKt stage la sIdx qep' qR B0 (.prod (.opt (.prod (.sum (.base .ss) .nat) (.base .ct))) (hsBookTailTy t1 t2 t3))
-      envMap rExpr P
+      HkInv HPrefix1 RInv cntPre u0 ((cP B0 h0E).eval ρM) (rExpr.eval ρ)) :
+    FSOK stage la sIdx qep' qR B0 envMap rExpr P
       (.ret (.pair (.some (.pair
         (.inl (u := .nat) (.fst (.op (O := fOps B0) CKAOp.fsSend (.pair ssE (.pair hdrE mE)))))
         (.snd (.op (O := fOps B0) CKAOp.fsSend (.pair ssE (.pair hdrE mE)))))) h0E))
-      (fun _ yr => FsHookStepInv (ℓ := ℓ) (w := w) HPrefix1 RInv cntPost (u0 + 2) yr.1.2 yr.2 ∧
-        ∀ v' ct, yr.1.1 = some (v', ct) → (∀ x, v' = .inl x → x.2 ≤ scPost) ∧ FsSendCtOK ℓ q n Pt ct)
+      (fun _ yr => SPost RInv HPrefix1 yr)
       (2 * shiftedBfsSendOpCap ℓ (fsSendByteCap ℓ) (fsSendByteCap ℓ)) := by
   let P₀ : Env (mCtx Γ) → Prop := fun ρM =>
     ρM.get (auxV Γ) = (idOf .A, idOf .B) ∧
-    exprFitsW w (aEnc ℓ Pt) (cP B0 ssE) ρM ∧ exprFitsW w (aEnc ℓ Pt) (cP B0 hdrE) ρM ∧
-    exprFitsW w (aEnc ℓ Pt) (cP B0 mE) ρM ∧ exprFitsW w (aEnc ℓ Pt) (cP B0 h0E) ρM ∧
+    exprFitsW w sEnc (cP B0 ssE) ρM ∧ exprFitsW w sEnc (cP B0 hdrE) ρM ∧
+    exprFitsW w sEnc (cP B0 mE) ρM ∧ exprFitsW w sEnc (cP B0 h0E) ρM ∧
     ((cP B0 ssE).eval ρM).2 ≤ scPre ∧ FsSendMsgOK ℓ Pt ((cP B0 mE).eval ρM)
-  have hArg : SessOK w (aEnc ℓ Pt) Ans Wd P₀ (lRE0 (cP B0 (.pair ssE (.pair hdrE mE))))
+  have hArg : SessOK w sEnc Ans Wd P₀ (lRE0 (cP B0 (.pair ssE (.pair hdrE mE))))
       (fun ρM v => v = ((cP B0 ssE).eval ρM, (cP B0 hdrE).eval ρM, (cP B0 mE).eval ρM)) 0 :=
     (liftReE_pair (sessOK_of_noOp_fs ssE hssNo fun _ h => h.2.1)
       (liftReE_pair (sessOK_of_noOp_fs hdrE hhdrNo fun _ h => h.2.2.1)
         (sessOK_of_noOp_fs mE hmNo fun _ h => h.2.2.2.1))).conseq
       (fun _ h => h) (fun _ _ _ ⟨h1, h2, h3⟩ => Prod.ext h1 (Prod.ext h2 h3)) (by omega)
-  have hOp : SessOK w (aEnc ℓ Pt) Ans Wd P₀
+  have hOp : SessOK w sEnc Ans Wd P₀
       (lRE0 (cP B0 (.op (O := fOps B0) CKAOp.fsSend (.pair ssE (.pair hdrE mE)))))
-      (fun ρM res => shiftedFsSendPost (sessOpByteCap ℓ) ((cP B0 ssE).eval ρM, (cP B0 hdrE).eval ρM, (cP B0 mE).eval ρM) res)
+      (fun ρM res => shiftedFsSendPost (sessOpByteCap ℓ)
+        ((cP B0 ssE).eval ρM, (cP B0 hdrE).eval ρM, (cP B0 mE).eval ρM) res)
       (shiftedBfsSendOpCap ℓ (fsSendByteCap ℓ) (fsSendByteCap ℓ)) :=
-    (pureAux_op (w := w) (enc := aEnc ℓ Pt) (A := Ans) (Wd := Wd) (W := FsG Pt ℓ) (I := fsaeadHeaderIface ℓ Pt)
-      (fsPB B0) CKAOp.fsSend (P := P₀)
-      (Pop := fun ρ => shiftedFsSendPre (fsSendByteCap ℓ) (fsSendByteCap ℓ) (envHd ρ) ∧ envHd (envTl ρ) = (idOf .A, idOf .B))
-      (Qop := fun ρ res => shiftedFsSendPost (sessOpByteCap ℓ) (envHd ρ) res) (a := .pair ssE (.pair hdrE mE))
-      hArg (fun _ x hp hEq => by
+    (pureAux_op (w := w) (enc := aEnc ℓ Pt) (A := Ans) (Wd := Wd) (W := FsG Pt ℓ)
+      (I := fsaeadHeaderIface ℓ Pt) (fsPB B0) CKAOp.fsSend (P := P₀)
+      (Pop := fun ρ => shiftedFsSendPre (fsSendByteCap ℓ) (fsSendByteCap ℓ) (envHd ρ) ∧
+        envHd (envTl ρ) = (idOf .A, idOf .B))
+      (Qop := fun ρ res => shiftedFsSendPost (sessOpByteCap ℓ) (envHd ρ) res)
+      (a := .pair ssE (.pair hdrE mE)) hArg (fun _ x hp hEq => by
         dsimp only [envTl_cons, envHd_cons, shiftedFsSendPre]; rw [hEq]
         obtain ⟨hpq, had⟩ := trans_msg_bytes_le hp.2.2.2.2.2.2
-        exact ⟨⟨lt_of_le_of_lt ((Nat.add_le_add_right hp.2.2.2.2.2.1 1).trans hSc) hSc60,
-          hpq.trans (by dsimp only [fsSendByteCap]; omega), had.trans (by dsimp only [fsSendByteCap]; omega)⟩, hp.1⟩)
-      hOps.fsSend).conseq (fun _ h => h)
-      (fun _ _ _ ⟨_, hEq, hPost⟩ => by dsimp only [fsPureAuxBundle, envTl_cons, envHd_cons] at *; rw [← hEq]; exact hPost)
+        exact ⟨⟨lt_of_le_of_lt ((Nat.add_le_add_right hp.2.2.2.2.2.1 1).trans H.hSc) H.hSc60,
+          hpq.trans (by dsimp only [fsSendByteCap]; omega),
+          had.trans (by dsimp only [fsSendByteCap]; omega)⟩, hp.1⟩)
+      H.hOps.fsSend).conseq (fun _ h => h)
+      (fun _ _ _ ⟨_, hEq, hPost⟩ => by
+        dsimp only [fsPureAuxBundle, envTl_cons, envHd_cons] at *; rw [← hEq]; exact hPost)
       (Nat.zero_add _).le
-  have hFull : SessOK w (aEnc ℓ Pt) Ans Wd P₀
+  have hFull : SessOK w sEnc Ans Wd P₀
       (lRE0 (cP B0 (.pair (.some (.pair
         (.inl (u := .nat) (.fst (.op (O := fOps B0) CKAOp.fsSend (.pair ssE (.pair hdrE mE)))))
         (.snd (.op (O := fOps B0) CKAOp.fsSend (.pair ssE (.pair hdrE mE)))))) h0E)))
@@ -769,201 +845,158 @@ private theorem fsSendInl_substSrcOK
       (2 * shiftedBfsSendOpCap ℓ (fsSendByteCap ℓ) (fsSendByteCap ℓ)) :=
     (liftReE_pair (liftReE_some (liftReE_pair (liftReE_inl (b := .nat) (liftReE_fst hOp)) (liftReE_snd hOp)))
       (sessOK_of_noOp_fs h0E hh0No fun _ h => h.2.2.2.2.1)).conseq (fun _ h => h)
-      (fun _ _ _ h => by
-        rcases h with ⟨⟨⟨w1, w2⟩, ⟨⟨v1, ⟨o1, ho1, rfl⟩, hw1⟩, ⟨o2, ho2, hw2⟩⟩, hy1⟩, hh⟩
-        dsimp only at hw1 hw2
-        exact ⟨⟨o1, o2, hy1.trans (congrArg some (congrArg₂ Prod.mk hw1 hw2)), ho1, ho2⟩, hh⟩) (by omega)
+    (fun _ _ _ h => by
+      rcases h with ⟨⟨⟨w1, w2⟩, ⟨⟨v1, ⟨o1, ho1, rfl⟩, hw1⟩, ⟨o2, ho2, hw2⟩⟩, hy1⟩, hh⟩
+      dsimp only at hw1 hw2
+      exact ⟨⟨o1, o2, hy1.trans (congrArg some (congrArg₂ Prod.mk hw1 hw2)), ho1, ho2⟩, hh⟩) (by omega)
   exact SubstSrcOK.ret_fsPure hwEnv hrWire hFull
-    (fun ρ hp hρ => by obtain ⟨f1, f2, f3, f4, hsc0, hm0, _⟩ := hPre ρ hp hρ; exact ⟨hAux ρ hp, f1, f2, f3, f4, hsc0, hm0⟩)
+    (fun ρ hp hρ => by
+      obtain ⟨f1, f2, f3, f4, hsc0, hm0, _⟩ := hPre ρ hp hρ; exact ⟨hAux ρ hp, f1, f2, f3, f4, hsc0, hm0⟩)
     (fun ρ y hp hρ ⟨⟨o1, o2, hEq1, ho1, ho2⟩, hhEq⟩ => by
       obtain ⟨_, _, _, _, hsc0, _, hH1⟩ := hPre ρ hp hρ
-      refine ⟨hhEq ▸ fsHookStepInv_hr12 hCnt (Nat.le_add_right u0 2) hu2 hRMono _ _ hH1, fun v' ct hSome => ?_⟩
+      refine ⟨hhEq ▸ fsHookStepInv_hr12 (Nat.le_of_succ_le H.hCntStep)
+        (Nat.le_add_right u0 2) H.hu2 H.hRMono _ _ hH1, fun v' ct hSome => ?_⟩
       rw [hEq1] at hSome; rcases Prod.mk.inj (Option.some.inj hSome) with ⟨rfl, rfl⟩
       have hbc := OuterDFPrngOpsOpCap.sessOpByteCap_eq ℓ
-      have hc20 : (2 : ℕ) ^ 20 = 1048576 := by norm_num
-      have hc23 : (2 : ℕ) ^ 23 = 8388608 := by norm_num
       have hlen : o2.2.2.1.1.length ≤ 2 * ℓ + 1820 := by rw [← hbc]; exact ho2.2.2
-      exact ⟨fun x hx => by cases Sum.inl.inj hx; exact (le_trans (le_of_eq ho1.1) (Nat.add_le_add_right hsc0 1)).trans hSc,
-        ⟨by rw [hc23]; omega, Or.inl ⟨lt_of_le_of_lt ((le_trans (le_of_eq ho2.2.1) (Nat.add_le_add_right hsc0 1)).trans hSc) hSc60,
-          by rw [hc20]; omega⟩⟩⟩)
+      exact ⟨fun x hx => by
+          cases Sum.inl.inj hx
+          exact (le_trans (le_of_eq ho1.1) (Nat.add_le_add_right hsc0 1)).trans H.hSc,
+        ⟨by clear * - hlen; bound_solve, Or.inl ⟨lt_of_le_of_lt ((le_trans (le_of_eq ho2.2.1)
+          (Nat.add_le_add_right hsc0 1)).trans H.hSc) H.hSc60, by clear * - hlen; bound_solve⟩⟩⟩)
 
-private theorem exprFitsW_notSafeChAndNotCorr {B0 Δcka epCap idxCap maxAccCap used : ℕ} {VpOK RecOK}
-    (hEpDelta : Fits w (epCap + (2 + Δcka))) {Γ : List (Ty (prngSigAt ℓ Pt))}
-    (ctxE : Expr (fOps B0) Γ (cGsTy (mVpTyAt ℓ Pt))) (pE sCorrE : Expr (fOps B0) Γ .bool) (ρ : Env (mCtx Γ))
-    (hctx : exprFitsW w (aEnc ℓ Pt) (cP B0 ctxE) ρ) (hp : exprFitsW w (aEnc ℓ Pt) (cP B0 pE) ρ)
-    (hsCorr : exprFitsW w (aEnc ℓ Pt) (cP B0 sCorrE) ρ)
-    (hGs : GsOK (fSortCKA ℓ Pt) epCap idxCap maxAccCap used VpOK RecOK ((cP B0 ctxE).eval ρ)) :
-    exprFitsW w (aEnc ℓ Pt) (cP B0 (.and (.not (cSafeChE (2 + Δcka) ctxE pE)) (.not sCorrE))) ρ :=
-  ⟨⟨⟨hctx, hp⟩, exprFitsW_healedByE trivial (exprFitsW_pGet trivial trivial)
-    fun x hx => ⟨fits_mono (by omega) hEpDelta, fits_mono (Nat.add_le_add_right (hGs.tL_le x hx) (2 + Δcka)) hEpDelta⟩⟩, hsCorr⟩
-
-/-- Shared `.tr`/`.ch` router query + `setBk` tail of both lazy-`.cs` and no-`.cs` `fsSend`. -/
-private theorem fsSendTrChTail_substSrcOK {n q uMax : ℕ} {stage la : Bool}
-    {sIdx qep' qR B0 scPost cntPre cntPost u1 u2 : ℕ} {RInv : ℕ → (routerStTy ℓ Pt).denote → Prop}
-    {qB : FSHdrTag → ℕ} (hc : rCert stage la sIdx qR RInv n uMax qB) (hAns : FsChalAnsOK ℓ w n q hw0 Ans)
-    (hK : Fits w (fsAuthCapK ℓ)) (hsIdxFit : Fits w sIdx) (hPt : ∀ p : Pt, (BitCodec.encode p).length ≤ 512)
-    (hCntStep : cntPre + 1 ≤ cntPost) (hCntFit : Fits w cntPost)
-    (hu12 : u1 + 1 ≤ u2) (hu2 : u2 ≤ uMax) (hu1_60 : u1 + 1 < 2 ^ 60)
-    (hRMono : ∀ ⦃a b : ℕ⦄ ⦃r0 : (routerStTy ℓ Pt).denote⦄, a ≤ b → b ≤ uMax → RInv a r0 → RInv b r0)
-    {t1 t2 t3 : Ty (prngSigAt ℓ Pt)} {HPrefix1 : (mTy t1).denote × (mTy t2).denote × (mTy t3).denote → Prop}
-    {Γ : List (Ty (prngSigAt ℓ Pt))} {Δ : List (Ty (atomicSig ℓ Pt))}
-    (envMap : ∀ ⦃u⦄, Var (mCtx Γ) u → Expr aOps Δ u) (rExpr : Expr aOps Δ (routerStTy ℓ Pt))
-    (hwEnv : ∀ ⦃u⦄ (v : Var (mCtx Γ) u), isWireOnly (envMap v) = true) (hrWire : isWireOnly rExpr = true)
-    (pairE : Expr (fOps B0) Γ (.opt (.prod (.base .msg) (.base .msg))))
-    (sIdxE : Expr (fOps B0) Γ .nat) (hdrE : Expr (fOps B0) Γ ckaHdrT) (mE : Expr (fOps B0) Γ (.base .msg))
-    (sIdxChE : Expr (fOps B0) (.prod (.base .msg) (.base .msg) :: Γ) .nat)
-    (hdrChE : Expr (fOps B0) (.prod (.base .msg) (.base .msg) :: Γ) ckaHdrT)
-    (hNoneE : Expr (fOps B0) (.opt (.base .ct) :: Γ) (hsBookTailTy t1 t2 t3))
-    (sIdxSomeE : Expr (fOps B0) (.base .ct :: .opt (.base .ct) :: Γ) .nat)
-    (hSomeE : Expr (fOps B0) (.base .ct :: .opt (.base .ct) :: Γ) (hsBookTailTy t1 t2 t3))
-    (hdrSomeE : Expr (fOps B0) (.base .ct :: .opt (.base .ct) :: Γ) ckaHdrT)
-    (hpairNo : noOpExpr pairE = true) (hsIdxNo : noOpExpr sIdxE = true) (hhdrNo : noOpExpr hdrE = true)
-    (hmNo : noOpExpr mE = true) (hhNoneNo : noOpExpr hNoneE = true)
-    (hsIdxSomeNo : noOpExpr sIdxSomeE = true) (hhSomeNo : noOpExpr hSomeE = true) (hhdrSomeNo : noOpExpr hdrSomeE = true)
+private theorem fsSendTrChTail_substSrcOK {u1 : ℕ} {RInv : ℕ → rStD → Prop} (H : SH RInv)
+    {HPrefix1 : PrefT t1 t2 t3} (hu12 : u1 + 1 ≤ u0 + 2) (hu1_60 : u1 + 1 < 2 ^ 60)
+    (envMap : EMap Γ Δ) (rExpr : Expr aOps Δ rStT)
+    (hwEnv : WEnv Γ envMap) (hrWire : isWireOnly rExpr = true)
+    (pairE : fE B0 Γ (.opt (.prod (.base .msg) (.base .msg))))
+    (sIdxE : fE B0 Γ .nat) (hdrE : fE B0 Γ ckaHdrT) (mE : fE B0 Γ (.base .msg))
+    (sIdxChE : fE B0 (.prod (.base .msg) (.base .msg) :: Γ) .nat)
+    (hdrChE : fE B0 (.prod (.base .msg) (.base .msg) :: Γ) ckaHdrT)
+    (hNoneE : fE B0 (.opt (.base .ct) :: Γ) (hsBookTailTy t1 t2 t3))
+    (sIdxSomeE : fE B0 (.base .ct :: .opt (.base .ct) :: Γ) .nat)
+    (hSomeE : fE B0 (.base .ct :: .opt (.base .ct) :: Γ) (hsBookTailTy t1 t2 t3))
+    (hdrSomeE : fE B0 (.base .ct :: .opt (.base .ct) :: Γ) ckaHdrT)
+    (hpairNo : noOpExpr pairE = true) (hsIdxNo : noOpExpr sIdxE = true)
+    (hhdrNo : noOpExpr hdrE = true) (hmNo : noOpExpr mE = true) (hhNoneNo : noOpExpr hNoneE = true)
     (hsIdxSomeAuto : isAutoFitsZero sIdxSomeE = true) (hhSomeAuto : isAutoFitsZero hSomeE = true)
     (hhdrSomeAuto : isAutoFitsZero hdrSomeE = true) {P : Env Δ → Prop}
-    (hPre : ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ →
-      let ρM := evalEnvMap envMap ρ
-      let s0 := (cP B0 sIdxE).eval ρM
-      let hdr0 := (cP B0 hdrE).eval ρM
-      let m0 := (cP B0 mE).eval ρM
-      (cP B0 pairE).eval ρM = none ∧ exprFitsW w (aEnc ℓ Pt) (cP B0 pairE) ρM ∧
-      exprFitsW w (aEnc ℓ Pt) (cP B0 sIdxE) ρM ∧ exprFitsW w (aEnc ℓ Pt) (cP B0 hdrE) ρM ∧
-      exprFitsW w (aEnc ℓ Pt) (cP B0 mE) ρM ∧
-      Fits w s0 ∧ ValFitsW w (aEnc ℓ Pt) (mTy ckaHdrT) hdr0 ∧ FsSendMsgOK ℓ Pt m0 ∧
-      ∃ h1, FsHookStepInv (ℓ := ℓ) (w := w) HPrefix1 RInv cntPre u1 h1 (rExpr.eval ρ) ∧
-        (∀ qtr, exprFitsW w (aEnc ℓ Pt) (cP B0 hNoneE) (.cons qtr ρM) ∧ (cP B0 hNoneE).eval (.cons qtr ρM) = h1) ∧
+    (hPre : ∀ ρ, P ρ → EnvFitsW w sEnc ρ →
+      let ρM := evalEnvMap envMap ρ; let s0 := (cP B0 sIdxE).eval ρM
+      let hdr0 := (cP B0 hdrE).eval ρM; let m0 := (cP B0 mE).eval ρM
+      (cP B0 pairE).eval ρM = none ∧ exprFitsW w sEnc (cP B0 pairE) ρM ∧
+      exprFitsW w sEnc (cP B0 sIdxE) ρM ∧ exprFitsW w sEnc (cP B0 hdrE) ρM ∧
+      exprFitsW w sEnc (cP B0 mE) ρM ∧
+      Fits w s0 ∧ ValFitsW w sEnc (mTy ckaHdrT) hdr0 ∧ FsSendMsgOK ℓ Pt m0 ∧
+      ∃ h1, HkInv HPrefix1 RInv cntPre u1 h1 (rExpr.eval ρ) ∧
+        (∀ qtr, exprFitsW w sEnc (cP B0 hNoneE) (.cons qtr ρM) ∧
+          (cP B0 hNoneE).eval (.cons qtr ρM) = h1) ∧
         (∀ ct qtr, (cP B0 sIdxSomeE).eval (.cons ct (.cons qtr ρM)) = s0 ∧
           (cP B0 hSomeE).eval (.cons ct (.cons qtr ρM)) = h1 ∧
           (cP B0 hdrSomeE).eval (.cons ct (.cons qtr ρM)) = hdr0)) :
-    FSOKt stage la sIdx qep' qR B0 (.prod (.opt (.prod (.sum (.base .ss) .nat) (.base .ct))) (hsBookTailTy t1 t2 t3))
-      envMap rExpr P
-      (.bind (.caseOpt pairE
-          (.query (I := fsMultiHdrIface ℓ Pt) FSHdrTag.tr (.pair sIdxE (.pair hdrE mE)))
-          (.query (I := fsMultiHdrIface ℓ Pt) FSHdrTag.ch (.pair sIdxChE (.pair hdrChE .v0))))
-        (.caseOpt .v0 (.ret (.pair .none hNoneE))
-          (.ret (.pair (.some (.pair (.inr sIdxSomeE) .v0))
-            (setBkE hSomeE sIdxSomeE (.pair (.fst (getBkE hSomeE sIdxSomeE))
-              (.pair (.add (.fst (.snd (getBkE hSomeE sIdxSomeE))) (.nat 1))
-                (.cons (.pair (.add (.fst (.snd (getBkE hSomeE sIdxSomeE))) (.nat 1)) (.pair hdrSomeE .v0))
-                  (.snd (.snd (getBkE hSomeE sIdxSomeE)))))))))))
-      (fun _ yr => FsHookStepInv (ℓ := ℓ) (w := w) HPrefix1 RInv cntPost u2 yr.1.2 yr.2 ∧
-        ∀ v' ct, yr.1.1 = some (v', ct) → (∀ x, v' = .inl x → x.2 ≤ scPost) ∧ FsSendCtOK ℓ q n Pt ct)
+    FSOK stage la sIdx qep' qR B0 envMap rExpr P
+      (fsSendTrChComp pairE sIdxE hdrE mE sIdxChE hdrChE hNoneE sIdxSomeE hSomeE hdrSomeE)
+      (fun _ yr => SPost RInv HPrefix1 yr)
       (max (qB .tr) (qB .ch) + max 0 0) := by
-  have h1Fit : Fits w 1 := fits_mono (by omega) hCntFit
-  have h0Fit : Fits w 0 := Nat.two_pow_pos w
+  have h1Fit : Fits w 1 := fits_mono (by have := H.hCntStep; omega) H.hCntFit
   refine SubstSrcOK.pointwise _ fun ρ₀ hp₀ hρ₀ => ?_
   let ρM₀ := evalEnvMap envMap ρ₀
-  obtain ⟨hpairNone, fpair, fsIdx, fhdr, fm, hsIdx0Fit, hhdr0Vf, hm0OK, h1, hInv1, hhNone, hSomeEv⟩ := hPre ρ₀ hp₀ hρ₀
-  refine SubstSrcOK.bind
-    (Qa := fun _ qtr => RInv u2 qtr.2 ∧ ValFitsW w (aEnc ℓ Pt) (.opt (lctT (ℓ := ℓ) (Pt := Pt))) qtr.1 ∧
+  obtain ⟨hpairNone, fpair, fsIdx, fhdr, fm, hsIdx0Fit, hhdr0Vf, hm0OK, h1, hInv1, hhNone, hSomeEv⟩ :=
+    hPre ρ₀ hp₀ hρ₀
+  refine bindF (Qa := fun _ qtr => RInv (u0 + 2) qtr.2 ∧
+      ValFitsW w sEnc (.opt (lctT (ℓ := ℓ) (Pt := Pt))) qtr.1 ∧
       ∀ ct, qtr.1 = some ct → FsSendCtOK ℓ q n Pt ct) ?_ ?_
-  · refine SubstSrcOK.caseOpt_noOp_fs hwEnv pairE hpairNo
-      (fun _ hEq _ => by subst hEq; exact fpair) ?_ ?_
-    · refine (SubstSrcOK.withValFitsW (SubstSrcOK.query_router_noOp (qep' := qep') (B0 := B0) (Γ := Γ) hc .tr u1
-        envMap rExpr (.pair sIdxE (.pair hdrE mE)) hwEnv (by simp [noOpExpr, hsIdxNo, hhdrNo, hmNo]) hrWire
-        (Q := fun _ y => RInv u2 y.2 ∧ ∀ ct, y.1 = some ct → FsSendCtOK ℓ q n Pt ct)
+  · refine optF hwEnv pairE hpairNo (fun _ hEq _ => by subst hEq; exact fpair) ?_ ?_
+    · refine (SubstSrcOK.withValFitsW (SubstSrcOK.query_router_noOp (qep' := qep') (B0 := B0)
+        (Γ := Γ) H.hc .tr u1 envMap rExpr (.pair sIdxE (.pair hdrE mE)) hwEnv
+        (by simp [noOpExpr, hsIdxNo, hhdrNo, hmNo]) hrWire
+        (Q := fun _ y => RInv (u0 + 2) y.2 ∧ ∀ ct, y.1 = some ct → FsSendCtOK ℓ q n Pt ct)
         (fun ρ ⟨hEq, _⟩ => by subst ρ; rw [compilePureAuxExpr_fsMulti_eq_fsPure]; exact ⟨fsIdx, fhdr, fm⟩)
         (fun ρ ⟨hEq, _⟩ => by
           subst ρ; rw [compilePureAuxExpr_fsMulti_eq_fsPure]
-          exact ⟨⟨hu12.trans hu2, hsIdxFit, hsIdx0Fit, localRouterIn_tr_of_sendMsgOK hK hPt _ _ hhdr0Vf.1 hm0OK⟩, hInv1.2.2.2⟩)
-        (fun _ _ _ hqp hri => ⟨hRMono hu12 hu2 hri, fun ct hct => fsSendCtOK_of_qPost_tr hAns hu1_60 _ ct (hct ▸ hqp)⟩))).conseq
+          exact ⟨⟨hu12.trans H.hu2, H.hsIdxFit, hsIdx0Fit,
+            localRouterIn_tr_of_sendMsgOK H.hK H.hPt _ _ hhdr0Vf.1 hm0OK⟩, hInv1.2.2.2⟩)
+        (fun _ _ _ hqp hri => ⟨H.hRMono hu12 H.hu2 hri,
+          fun ct hct => fsSendCtOK_of_qPost_tr H.hAns hu1_60 _ ct (hct ▸ hqp)⟩))).conseq
         (fun _ h => h) (fun _ _ _ ⟨⟨hri, hct⟩, hvf⟩ => ⟨hri, hvf.1, hct⟩) le_rfl
     · exact SubstSrcOK.of_false _ fun ρ' ⟨hEq, hSome⟩ => by
-        rcases ρ' with _ | ⟨_, ρ⟩; dsimp only [envTl_cons] at hEq hSome; subst hEq; rw [hpairNone] at hSome; cases hSome
-  · refine SubstSrcOK.caseOpt_noOp_fs (isWireOnly_liftEnvFst hwEnv) .v0 rfl (fun _ _ _ => trivial) ?_ ?_
-    · exact SubstSrcOK.ret_noOp_fs (isWireOnly_liftEnvFst hwEnv) rfl _ (by simp [noOpExpr, hhNoneNo])
-        (by fs_prep; rintro ρ1 ⟨⟨hEq, _⟩, _⟩ _; rcases ρ1 with _ | ⟨⟨qtr1, r2⟩, ρ⟩; fs_dunlift; subst ρ
-            dsimp only [compilePureAuxExpr, exprFitsW]; exact ⟨trivial, (hhNone qtr1).1⟩)
-        (by fs_prep; rintro ρ1 ⟨⟨hEq, hR2, _, _⟩, _⟩ _; rcases ρ1 with _ | ⟨⟨qtr1, r2⟩, ρ⟩; fs_dunlift; subst ρ
-            dsimp only [compilePureAuxExpr, Expr.eval]; rw [(hhNone qtr1).2]
-            exact ⟨⟨hInv1.1, hInv1.2.1, fsBookStrongTblOK_mono (Nat.le_of_succ_le hCntStep) hInv1.2.2.1, hR2⟩, fun _ _ h => nomatch h⟩)
+        rcases ρ' with _ | ⟨_, ρ⟩; fs_env
+        subst hEq; rw [hpairNone] at hSome; cases hSome
+  · refine optF (wLF hwEnv) .v0 rfl (fun _ _ _ => trivial) ?_ ?_
+    · exact retF (wLF hwEnv) rfl _ (by simp [noOpExpr, hhNoneNo])
+        (by rintro (_ | ⟨⟨qtr1, r2⟩, ρ⟩) ⟨⟨hEq, _⟩, _⟩ _
+            fs_dunlift; subst hEq; exact ⟨trivial, (hhNone qtr1).1⟩)
+        (by rintro (_ | ⟨⟨qtr1, r2⟩, ρ⟩) ⟨⟨hEq, hR2, _, _⟩, _⟩ _
+            fs_dunlift; subst hEq; fs_eval; rw [(hhNone qtr1).2]
+            exact ⟨⟨hInv1.1, hInv1.2.1, fsBookStrongTblOK_mono (Nat.le_of_succ_le H.hCntStep)
+              hInv1.2.2.1, hR2⟩, fun _ _ h => nomatch h⟩)
     · have hBkAuto : isAutoFitsZero (getBkE hSomeE sIdxSomeE) = true := by
         simp [isAutoFitsZero, Expr.v0, hhSomeAuto, hsIdxSomeAuto]
-      have hAutoFit : ∀ ρM, exprFitsW w (aEnc ℓ Pt) (cP B0 (getBkE hSomeE sIdxSomeE)) ρM := fun ρM =>
-        exprFitsW_of_isAutoFitsZero h0Fit (aEnc ℓ Pt) _ (isAutoFitsZero_compilePureAuxExpr _ _ hBkAuto) ρM
+      have hAutoFit : ∀ ρM, exprFitsW w sEnc (cP B0 (getBkE hSomeE sIdxSomeE)) ρM :=
+        autoFit B0 _ hBkAuto
       have hBkProps := getBookAt_props hInv1.1 hInv1.2.2.1 _ hsIdx0Fit; dsimp only at hBkProps
-      exact SubstSrcOK.ret_noOp_fs (isWireOnly_liftEnv1 (isWireOnly_liftEnvFst hwEnv)) rfl _
-        (by simp [noOpExpr, Expr.v0, hsIdxSomeNo, hhSomeNo, hhdrSomeNo])
+      exact retF (wL1 (wLF hwEnv)) rfl _
+        (by simp [noOpExpr, Expr.v0, noOpExpr_of_isAutoFitsZero _ hsIdxSomeAuto,
+              noOpExpr_of_isAutoFitsZero _ hhSomeAuto, noOpExpr_of_isAutoFitsZero _ hhdrSomeAuto])
         (by
-          fs_prep; rintro ρ2 ⟨⟨hEq, _⟩, _⟩ _; rcases ρ2 with _ | ⟨ct, _ | ⟨⟨qtr1, r2⟩, ρ⟩⟩; fs_dunlift; subst ρ
+          fs_prep; rintro (_ | ⟨ct, _ | ⟨⟨qtr1, r2⟩, ρ⟩⟩) ⟨⟨hEq, _⟩, _⟩ _
+          fs_env; subst ρ; fs_unlift
           obtain ⟨hsEv, hhEv, _⟩ := hSomeEv ct qtr1
-          have hStepFit : ∀ {k : ℕ}, k ≤ cntPre → Fits w (k + 1) := fun hk => fits_mono ((Nat.add_le_add_right hk 1).trans hCntStep) hCntFit
-          have hF : exprFitsW w (aEnc ℓ Pt) (cP B0 sIdxSomeE) (.cons ct (.cons qtr1 ρM₀)) :=
-            exprFitsW_of_isAutoFitsZero h0Fit (aEnc ℓ Pt) _ (isAutoFitsZero_compilePureAuxExpr _ _ hsIdxSomeAuto) _
-          have hFh : exprFitsW w (aEnc ℓ Pt) (cP B0 hSomeE) (.cons ct (.cons qtr1 ρM₀)) :=
-            exprFitsW_of_isAutoFitsZero h0Fit (aEnc ℓ Pt) _ (isAutoFitsZero_compilePureAuxExpr _ _ hhSomeAuto) _
-          have hFhdr : exprFitsW w (aEnc ℓ Pt) (cP B0 hdrSomeE) (.cons ct (.cons qtr1 ρM₀)) :=
-            exprFitsW_of_isAutoFitsZero h0Fit (aEnc ℓ Pt) _ (isAutoFitsZero_compilePureAuxExpr _ _ hhdrSomeAuto) _
+          have hStepFit : ∀ {k : ℕ}, k ≤ cntPre → Fits w (k + 1) :=
+            fun hk => fits_mono ((Nat.add_le_add_right hk 1).trans H.hCntStep) H.hCntFit
+          have hF := autoFit B0 _ hsIdxSomeAuto (.cons ct (.cons qtr1 ρM₀))
+          have hFh := autoFit B0 _ hhSomeAuto (.cons ct (.cons qtr1 ρM₀))
+          have hFhdr := autoFit B0 _ hhdrSomeAuto (.cons ct (.cons qtr1 ρM₀))
           dsimp only [setBkE, compilePureAuxExpr, exprFitsW, Expr.v0]
           refine ⟨⟨hF, trivial⟩, hFh, hFh, hFh, ⟨hFh, hF, hAutoFit _,
-            ⟨⟨hAutoFit _, h1Fit, ?_⟩, ⟨⟨hAutoFit _, h1Fit, ?_⟩, ⟨hFhdr, trivial⟩⟩, hAutoFit _, ?_⟩⟩, hFh⟩
-          · dsimp only [compilePureAuxExpr, Expr.eval, mapVarAux, Env.get_cons_zero]; rw [hhEv, hsEv]
-            rcases hget : h1.2.2.2.1 ((cP B0 sIdxE).eval ρM₀) with _ | b <;> (rw [hget] at hBkProps; exact hStepFit hBkProps.2.1)
-          · dsimp only [compilePureAuxExpr, Expr.eval, mapVarAux, Env.get_cons_zero]; rw [hhEv, hsEv]
-            rcases hget : h1.2.2.2.1 ((cP B0 sIdxE).eval ρM₀) with _ | b <;> (rw [hget] at hBkProps; exact hStepFit hBkProps.2.1)
-          · dsimp only [compilePureAuxExpr, Expr.eval, mapVarAux, Env.get_cons_zero]; rw [hhEv, hsEv]
-            rcases hget : h1.2.2.2.1 ((cP B0 sIdxE).eval ρM₀) with _ | b <;> (rw [hget] at hBkProps; exact hStepFit hBkProps.2.2.1))
+            ⟨⟨hAutoFit _, h1Fit, ?_⟩, ⟨⟨hAutoFit _, h1Fit, ?_⟩, ⟨hFhdr, trivial⟩⟩,
+              hAutoFit _, ?_⟩⟩, hFh⟩ <;>
+            (fs_eval; rw [hhEv, hsEv]
+             rcases hget : h1.2.2.2.1 ((cP B0 sIdxE).eval ρM₀) with _ | b <;>
+               (rw [hget] at hBkProps
+                first | exact hStepFit hBkProps.2.1 | exact hStepFit hBkProps.2.2.1)))
         (by
-          fs_prep; rintro ρ2 ⟨⟨hEq, hR2, hvfOpt, hCtPost⟩, hSome⟩ _; rcases ρ2 with _ | ⟨ct, _ | ⟨⟨qtr1, r2⟩, ρ⟩⟩
-          dsimp only [envTl_cons, envHd_cons] at hEq hR2 hvfOpt hCtPost hSome; subst ρ
-          fs_unlift; (repeat first | rw [evalEnvMap_liftEnv1] at hSome | rw [evalEnvMap_liftEnvFst] at hSome)
-          dsimp only [compilePureAuxExpr, Expr.v0, Expr.eval, mapVarAux, Env.get_cons_zero] at hSome
+          fs_prep; rintro (_ | ⟨ct, _ | ⟨⟨qtr1, r2⟩, ρ⟩⟩) ⟨⟨hEq, hR2, hvfOpt, hCtPost⟩, hSome⟩ _
+          fs_env; subst ρ
+          fs_unlift; fs_unlift at hSome; dsimp only [Expr.v0] at hSome; fs_eval at hSome
           have hctOK : FsSendCtOK ℓ q n Pt ct := hCtPost ct hSome
-          have hctVf : ValFitsW w (aEnc ℓ Pt) (lctT (ℓ := ℓ) (Pt := Pt)) ct := by rw [hSome] at hvfOpt; exact hvfOpt
+          have hctVf : ValFitsW w sEnc (lctT (ℓ := ℓ) (Pt := Pt)) ct := by
+            rw [hSome] at hvfOpt; exact hvfOpt
           obtain ⟨hsEv, hhEv, hhdrEv⟩ := hSomeEv ct qtr1
           refine ⟨?_, fun v' ct' hOutEq => ?_⟩
-          · dsimp only [setBkE, getBkE, compilePureAuxExpr, Expr.v0, mapVarAux, Expr.eval, Env.get_cons_zero]
-            rw [hhEv, hsEv, hhdrEv]
+          · dsimp only [setBkE, getBkE, Expr.v0]; fs_eval; rw [hhEv, hsEv, hhdrEv]
             rcases hget : h1.2.2.2.1 ((cP B0 sIdxE).eval ρM₀) with _ | b <;>
-              (rw [hget] at hBkProps;
-               have hCnt1Fit := fits_mono ((Nat.add_le_add_right hBkProps.2.1 1).trans hCntStep) hCntFit;
-               have hLen1Fit := fits_mono ((Nat.add_le_add_right hBkProps.2.2.1 1).trans hCntStep) hCntFit;
+              (rw [hget] at hBkProps
+               have hCnt1Fit := fits_mono ((Nat.add_le_add_right hBkProps.2.1 1).trans H.hCntStep) H.hCntFit
+               have hLen1Fit := fits_mono ((Nat.add_le_add_right hBkProps.2.2.1 1).trans H.hCntStep) H.hCntFit
                refine hsSetBook_stepInv HPrefix1 RInv hInv1.1 hInv1.2.1
-                 (fsBookStrongTblOK_mono (Nat.le_of_succ_le hCntStep) hInv1.2.2.1) hR2 _ _
+                 (fsBookStrongTblOK_mono (Nat.le_of_succ_le H.hCntStep) hInv1.2.2.1) hR2 _ _
                  ⟨trivial, hCnt1Fit, hLen1Fit, fun e he => by
-                   rcases List.mem_cons.mp he with rfl | hm; exact ⟨hCnt1Fit, hhdr0Vf, hctVf⟩; exact hBkProps.1.2.2.2 e hm⟩
-                 ⟨(Nat.add_le_add_right hBkProps.2.1 1).trans hCntStep,
-                  (Nat.add_le_add_right hBkProps.2.2.1 1).trans hCntStep, fun e he => by
-                   rcases List.mem_cons.mp he with rfl | hm; exact hctOK.1; exact hBkProps.2.2.2 e hm⟩)
-          · dsimp only [compilePureAuxExpr, Expr.v0, mapVarAux, Expr.eval, Env.get_cons_zero] at hOutEq
+                   rcases List.mem_cons.mp he with rfl | hm
+                   · exact ⟨hCnt1Fit, hhdr0Vf, hctVf⟩
+                   · exact hBkProps.1.2.2.2 e hm⟩
+                 ⟨(Nat.add_le_add_right hBkProps.2.1 1).trans H.hCntStep,
+                  (Nat.add_le_add_right hBkProps.2.2.1 1).trans H.hCntStep, fun e he => by
+                   rcases List.mem_cons.mp he with rfl | hm
+                   · exact hctOK.1
+                   · exact hBkProps.2.2.2 e hm⟩)
+          · dsimp only [Expr.v0] at hOutEq; fs_eval at hOutEq
             rcases Prod.mk.inj (Option.some.inj hOutEq) with ⟨rfl, rfl⟩
             exact ⟨(fun _ hx => nomatch hx), hctOK⟩)
 
-/-- Unified `fsSend` body certificate (`lazyCs = true`: `fsMultiFsSendC Δcka false` & `fsMultiDFBucketFsSendC`;
-`lazyCs = false`: `fsMultiFsSendC Δcka true`). -/
-private theorem fsSendCore_substSrcOK (lazyCs : Bool) {n q uMax : ℕ} {stage la : Bool}
-    {sIdx qep' qR B0 B Δcka epCap idxCap maxAccCap used tcPre scPre scPost skPre cntPre cntPost u0 : ℕ}
-    {serB mEqE hEqE mEqM hEqM : ℕ} {RInv : ℕ → (routerStTy ℓ Pt).denote → Prop} {qB : FSHdrTag → ℕ}
-    (hc : rCert stage la sIdx qR RInv n uMax qB) (hAns : FsChalAnsOK ℓ w n q hw0 Ans)
-    (hOps : FsMultiOpCerts hw0 Ans Wd idOf B0 B (fsSendByteCap ℓ) (fsSendByteCap ℓ) serB mEqE hEqE mEqM hEqM)
-    (hK : Fits w (fsAuthCapK ℓ)) (hsIdxFit : Fits w sIdx) (hEpDelta : Fits w (epCap + (2 + Δcka)))
-    (hPt : ∀ p : Pt, (BitCodec.encode p).length ≤ 512) (hSc : scPre + 1 ≤ scPost) (hSc60 : scPost < 2 ^ 60)
-    (hCntStep : cntPre + 1 ≤ cntPost) (hCntFit : Fits w cntPost) (hu2 : u0 + 2 ≤ uMax) (hu60 : u0 + 2 < 2 ^ 60)
-    (hRMono : ∀ ⦃u₁ u₂ : ℕ⦄ ⦃r0 : (routerStTy ℓ Pt).denote⦄, u₁ ≤ u₂ → u₂ ≤ uMax → RInv u₁ r0 → RInv u₂ r0)
-    {t1 t2 t3 : Ty (prngSigAt ℓ Pt)} {HPrefix1 : (mTy t1).denote × (mTy t2).denote × (mTy t3).denote → Prop}
-    {Γ : List (Ty (prngSigAt ℓ Pt))} {Δ : List (Ty (atomicSig ℓ Pt))}
-    (envMap : ∀ ⦃u⦄, Var (mCtx Γ) u → Expr aOps Δ u) (rExpr : Expr aOps Δ (routerStTy ℓ Pt))
-    (hE : Expr (fOps B0) Γ (hsBookTailTy t1 t2 t3)) (ctxE : Expr (fOps B0) Γ (cGsTy (mVpTyAt ℓ Pt)))
-    (pE : Expr (fOps B0) Γ .bool) (tE : Expr (fOps B0) Γ .nat)
-    (vE : Expr (fOps B0) Γ (.sum (.base .ss) .nat)) (hdrE : Expr (fOps B0) Γ ckaHdrT)
-    (mE : Expr (fOps B0) Γ (.base .msg)) (pairE : Expr (fOps B0) Γ (.opt (.prod (.base .msg) (.base .msg))))
-    {P : Env Δ → Prop} (hwEnv : ∀ ⦃u⦄ (v : Var (mCtx Γ) u), isWireOnly (envMap v) = true)
-    (hrWire : isWireOnly rExpr = true) (hhNo : noOpExpr hE = true) (hctxNo : noOpExpr ctxE = true)
+private theorem fsSendCore_substSrcOK (lazyCs : Bool) {RInv : ℕ → rStD → Prop} (H : SH RInv)
+    {HPrefix1 : PrefT t1 t2 t3} (envMap : EMap Γ Δ) (rExpr : Expr aOps Δ rStT)
+    (hE : fE B0 Γ (hsBookTailTy t1 t2 t3)) (ctxE : fE B0 Γ (cGsTy (mVpTyAt ℓ Pt)))
+    (pE : fE B0 Γ .bool) (tE : fE B0 Γ .nat) (vE : fE B0 Γ (.sum (.base .ss) .nat))
+    (hdrE : fE B0 Γ ckaHdrT) (mE : fE B0 Γ (.base .msg))
+    (pairE : fE B0 Γ (.opt (.prod (.base .msg) (.base .msg)))) {P : Env Δ → Prop}
+    (hwEnv : WEnv Γ envMap) (hrWire : isWireOnly rExpr = true)
+    (hhNo : noOpExpr hE = true) (hctxNo : noOpExpr ctxE = true)
     (hpNo : noOpExpr pE = true) (_htNo : noOpExpr tE = true) (hvNo : noOpExpr vE = true)
     (hhdrNo : noOpExpr hdrE = true) (hmNo : noOpExpr mE = true) (hpairNo : noOpExpr pairE = true)
     (hAux : ∀ ρ, P ρ → (evalEnvMap envMap ρ).get (auxV Γ) = (idOf .A, idOf .B))
-    (hPre : ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ →
-      let ρM := evalEnvMap envMap ρ
-      exprFitsW w (aEnc ℓ Pt) (cP B0 hE) ρM ∧ exprFitsW w (aEnc ℓ Pt) (cP B0 ctxE) ρM ∧
-      exprFitsW w (aEnc ℓ Pt) (cP B0 pE) ρM ∧ exprFitsW w (aEnc ℓ Pt) (cP B0 tE) ρM ∧
-      exprFitsW w (aEnc ℓ Pt) (cP B0 vE) ρM ∧ exprFitsW w (aEnc ℓ Pt) (cP B0 hdrE) ρM ∧
-      exprFitsW w (aEnc ℓ Pt) (cP B0 mE) ρM ∧ exprFitsW w (aEnc ℓ Pt) (cP B0 pairE) ρM ∧
-      FsHookStepInv (ℓ := ℓ) (w := w) HPrefix1 RInv cntPre u0 ((cP B0 hE).eval ρM) (rExpr.eval ρ) ∧
-      GsOK (fSortCKA ℓ Pt) epCap idxCap maxAccCap (used + 1)
-        (FsVpInv (ℓ := ℓ) (Pt := Pt) tcPre scPre skPre) (FsRecOK ℓ q n Pt) ((cP B0 ctxE).eval ρM) ∧
-      (∀ x, (cP B0 vE).eval ρM = .inl x → x.2 ≤ scPre) ∧
-      FsSendMsgOK ℓ Pt ((cP B0 mE).eval ρM) ∧ (cP B0 pairE).eval ρM = none) :
+    (hPre : ∀ ρ, P ρ → EnvFitsW w sEnc ρ →
+      SPre RInv HPrefix1 envMap rExpr hE ctxE pE tE vE hdrE mE pairE ρ) :
     let inrBody : Comp (fOps B0) fsMultiHdrI (.nat :: fsSendTupTy t1 t2 t3 :: Γ)
         (.prod (.opt (.prod (.sum (.base .ss) .nat) (.base .ct))) (hsBookTailTy t1 t2 t3)) :=
       if lazyCs then
@@ -974,298 +1007,404 @@ private theorem fsSendCore_substSrcOK (lazyCs : Bool) {n q uMax : ℕ} {stage la
               (.ret (.pair (.bool true) (setBkE (.fst .v3) .v2 (.pair (.bool true)
                 (.pair (.fst (.snd (getBkE (.fst .v3) .v2))) (.snd (.snd (getBkE (.fst .v3) .v2))))))))))
             (.ret (.pair (.bool true) (.fst .v1))))
-          (.ite (.not (.fst .v0)) (.ret (.pair .none (.snd .v0))) (.bind
-            (.caseOpt (.snd (.snd (.snd (.snd (.snd (.snd .v2))))))
-              (.query (I := fsMultiHdrIface ℓ Pt) FSHdrTag.tr (.pair .v1
-                (.pair (.fst (.snd (.snd (.snd (.snd .v2))))) (.fst (.snd (.snd (.snd (.snd (.snd .v2)))))))))
-              (.query (I := fsMultiHdrIface ℓ Pt) FSHdrTag.ch (.pair .v2
-                (.pair (.fst (.snd (.snd (.snd (.snd .v3))))) .v0))))
-            (.caseOpt .v0 (.ret (.pair .none (.snd .v1))) (.ret (.pair (.some (.pair (.inr .v3) .v0))
-              (setBkE (.snd .v2) .v3 (.pair (.fst (getBkE (.snd .v2) .v3))
-                (.pair (.add (.fst (.snd (getBkE (.snd .v2) .v3))) (.nat 1))
-                  (.cons (.pair (.add (.fst (.snd (getBkE (.snd .v2) .v3))) (.nat 1))
-                    (.pair (.fst (.snd (.snd (.snd (.snd .v4))))) .v0))
-                    (.snd (.snd (getBkE (.snd .v2) .v3))))))))))))
+          (.ite (.not (.fst .v0)) (.ret (.pair .none (.snd .v0)))
+            (fsSendTrChComp (.snd (.snd (.snd (.snd (.snd (.snd .v2)))))) .v1
+              (.fst (.snd (.snd (.snd (.snd .v2))))) (.fst (.snd (.snd (.snd (.snd (.snd .v2))))))
+              .v2 (.fst (.snd (.snd (.snd (.snd .v3))))) (.snd .v1) .v3 (.snd .v2)
+              (.fst (.snd (.snd (.snd (.snd .v4)))))))
       else
         .ite (.and (.not (cSafeChE (2 + Δcka) (.fst (.snd .v1)) (.fst (.snd (.snd .v1)))))
             (.not (.fst (getBkE (.fst .v1) .v0))))
           (.ret (.pair .none (.fst .v1)))
-          (.bind (.caseOpt (.snd (.snd (.snd (.snd (.snd (.snd .v1))))))
-              (.query (I := fsMultiHdrIface ℓ Pt) FSHdrTag.tr (.pair .v0
-                (.pair (.fst (.snd (.snd (.snd (.snd .v1))))) (.fst (.snd (.snd (.snd (.snd (.snd .v1)))))))))
-              (.query (I := fsMultiHdrIface ℓ Pt) FSHdrTag.ch (.pair .v1
-                (.pair (.fst (.snd (.snd (.snd (.snd .v2))))) .v0))))
-            (.caseOpt .v0 (.ret (.pair .none (.fst .v2))) (.ret (.pair (.some (.pair (.inr .v2) .v0))
-              (setBkE (.fst .v3) .v2 (.pair (.fst (getBkE (.fst .v3) .v2))
-                (.pair (.add (.fst (.snd (getBkE (.fst .v3) .v2))) (.nat 1))
-                  (.cons (.pair (.add (.fst (.snd (getBkE (.fst .v3) .v2))) (.nat 1))
-                    (.pair (.fst (.snd (.snd (.snd (.snd .v3))))) .v0))
-                    (.snd (.snd (getBkE (.fst .v3) .v2)))))))))))
+          (fsSendTrChComp (.snd (.snd (.snd (.snd (.snd (.snd .v1)))))) .v0
+            (.fst (.snd (.snd (.snd (.snd .v1))))) (.fst (.snd (.snd (.snd (.snd (.snd .v1))))))
+            .v1 (.fst (.snd (.snd (.snd (.snd .v2))))) (.fst .v2) .v2 (.fst .v3)
+            (.fst (.snd (.snd (.snd (.snd .v3))))))
     FSOK stage la sIdx qep' qR B0 envMap rExpr P
       (.bind (.ret (.pair hE (.pair ctxE (.pair pE (.pair vE (.pair hdrE (.pair mE pairE)))))))
         (.caseSum (.fst (.snd (.snd (.snd .v0)))) (.ret (.pair (.some (.pair
-            (.inl (u := .nat) (.fst (.op (O := fOps B0) CKAOp.fsSend (.pair .v0 (.pair (.fst (.snd (.snd (.snd (.snd .v1)))))
-              (.fst (.snd (.snd (.snd (.snd (.snd .v1)))))))))))
-            (.snd (.op (O := fOps B0) CKAOp.fsSend (.pair .v0 (.pair (.fst (.snd (.snd (.snd (.snd .v1)))))
-              (.fst (.snd (.snd (.snd (.snd (.snd .v1)))))))))))) (.fst .v1))) inrBody))
-      (fun _ yr => FsHookStepInv (ℓ := ℓ) (w := w) HPrefix1 RInv cntPost (u0 + 2) yr.1.2 yr.2 ∧
-        ∀ v' ct, yr.1.1 = some (v', ct) → (∀ x, v' = .inl x → x.2 ≤ scPost) ∧ FsSendCtOK ℓ q n Pt ct)
-      (qB .cs + max (qB .tr) (qB .ch) + 2 * shiftedBfsSendOpCap ℓ (fsSendByteCap ℓ) (fsSendByteCap ℓ)) := by
+            (.inl (u := .nat) (.fst (.op (O := fOps B0) CKAOp.fsSend (.pair .v0
+              (.pair (.fst (.snd (.snd (.snd (.snd .v1)))))
+                (.fst (.snd (.snd (.snd (.snd (.snd .v1)))))))))))
+            (.snd (.op (O := fOps B0) CKAOp.fsSend (.pair .v0
+              (.pair (.fst (.snd (.snd (.snd (.snd .v1)))))
+                (.fst (.snd (.snd (.snd (.snd (.snd .v1))))))))))))
+          (.fst .v1))) inrBody))
+      (fun _ yr => SPost RInv HPrefix1 yr)
+      (qB .cs + max (qB .tr) (qB .ch) +
+        2 * shiftedBfsSendOpCap ℓ (fsSendByteCap ℓ) (fsSendByteCap ℓ)) := by
   intro inrBody
-  have h0Fit : Fits w 0 := Nat.two_pow_pos w
   refine SubstSrcOK.pointwise _ fun ρ₀ hp₀ hρ₀ => ?_
   let ρM₀ := evalEnvMap envMap ρ₀
   obtain ⟨fh, fctx, fp, _, fv, fhdr, fm, fpair, hInv0, hGs0, hvInl, hmOK, hpairNone⟩ := hPre ρ₀ hp₀ hρ₀
-  have hhdrVf := exprFitsW_val w (aEnc ℓ Pt) _ ρM₀ (envFitsW_evalEnvMap_wire w (aEnc ℓ Pt) envMap hwEnv hρ₀) fhdr
-  have hvVf := exprFitsW_val w (aEnc ℓ Pt) _ ρM₀ (envFitsW_evalEnvMap_wire w (aEnc ℓ Pt) envMap hwEnv hρ₀) fv
+  have hhdrVf := exprFitsW_val w sEnc _ ρM₀ (envFitsW_evalEnvMap_wire w sEnc envMap hwEnv hρ₀) fhdr
+  have hvVf := exprFitsW_val w sEnc _ ρM₀ (envFitsW_evalEnvMap_wire w sEnc envMap hwEnv hρ₀) fv
   refine SubstSrcOK.le_work
     (B := 0 + max (2 * shiftedBfsSendOpCap ℓ (fsSendByteCap ℓ) (fsSendByteCap ℓ))
       (qB .cs + (max (qB .tr) (qB .ch) + max 0 0))) (by omega) ?_
-  refine SubstSrcOK.bind
-    (Qa := fun _ tup => tup.1 = ((cP B0 hE).eval ρM₀, (cP B0 ctxE).eval ρM₀, (cP B0 pE).eval ρM₀,
-      (cP B0 vE).eval ρM₀, (cP B0 hdrE).eval ρM₀, (cP B0 mE).eval ρM₀, (cP B0 pairE).eval ρM₀) ∧ tup.2 = rExpr.eval ρ₀)
-    (SubstSrcOK.ret_noOp_fs hwEnv hrWire _ (by simp [noOpExpr, hhNo, hctxNo, hpNo, hvNo, hhdrNo, hmNo, hpairNo])
+  let tup0 := ((cP B0 hE).eval ρM₀, (cP B0 ctxE).eval ρM₀, (cP B0 pE).eval ρM₀,
+    (cP B0 vE).eval ρM₀, (cP B0 hdrE).eval ρM₀, (cP B0 mE).eval ρM₀, (cP B0 pairE).eval ρM₀)
+  refine bindF (Qa := fun _ tup => tup.1 = tup0 ∧ tup.2 = rExpr.eval ρ₀)
+    (retF hwEnv hrWire _ (by simp [noOpExpr, hhNo, hctxNo, hpNo, hvNo, hhdrNo, hmNo, hpairNo])
       (fun _ hEq _ => by subst hEq; exact ⟨fh, fctx, fp, fv, fhdr, fm, fpair⟩)
       (fun _ hEq _ => by subst hEq; exact ⟨rfl, rfl⟩)) ?_
-  refine SubstSrcOK.caseSum_noOp_fs (isWireOnly_liftEnvFst hwEnv) (.fst (.snd (.snd (.snd .v0)))) rfl (fun _ _ _ => trivial) ?_ ?_
-  · exact fsSendInl_substSrcOK (Γ := .base .ss :: fsSendTupTy t1 t2 t3 :: Γ) hOps hSc hSc60 (Nat.le_of_succ_le hCntStep) hu2 hRMono
-      (liftEnv1 (liftEnvFst envMap)) (exprWk1 (.snd (.var .zero))) .v0 (.fst (.snd (.snd (.snd (.snd .v1)))))
-      (.fst (.snd (.snd (.snd (.snd (.snd .v1)))))) (.fst .v1)
-      (isWireOnly_liftEnv1 (isWireOnly_liftEnvFst hwEnv)) rfl rfl rfl rfl rfl
-      (by fs_prep; rintro ρ2 ⟨⟨hEq, _⟩, _⟩; rcases ρ2 with _ | ⟨_, _ | ⟨_, ρ⟩⟩; fs_dunlift; subst ρ; exact hAux ρ₀ hp₀)
-      (by fs_prep; rintro ρ2 ⟨⟨hEq, htupEq, hrEq⟩, hInl⟩ _; rcases ρ2 with _ | ⟨ss, _ | ⟨⟨tup, r0⟩, ρ⟩⟩
-          dsimp only [envTl_cons, envHd_cons] at *; subst ρ; subst hrEq
-          (repeat first | rw [evalEnvMap_liftEnv1] at hInl | rw [evalEnvMap_liftEnvFst] at hInl); fs_unlift
-          dsimp only [mapVarAux, exprWk1, Expr.renameM, compilePureAuxExpr, Expr.v0, Expr.v1, Expr.eval, Env.get_cons_zero, Env.get_cons_succ] at hInl ⊢
-          rw [htupEq] at hInl ⊢; exact ⟨trivial, trivial, trivial, trivial, hvInl ss hInl, hmOK, hInv0⟩)
-  · have hCondFit : ∀ ρ2 : Env (mTy .nat :: .prod (mTy (fsSendTupTy t1 t2 t3)) (routerStTy ℓ Pt) :: Δ),
-        ((envTl (envTl ρ2) = ρ₀ ∧ (envHd (envTl ρ2)).1 = ((cP B0 hE).eval ρM₀, (cP B0 ctxE).eval ρM₀, (cP B0 pE).eval ρM₀,
-            (cP B0 vE).eval ρM₀, (cP B0 hdrE).eval ρM₀, (cP B0 mE).eval ρM₀, (cP B0 pairE).eval ρM₀) ∧
+  refine sumF (wLF hwEnv) (.fst (.snd (.snd (.snd .v0)))) rfl (fun _ _ _ => trivial) ?_ ?_
+  · exact fsSendInl_substSrcOK (Γ := .base .ss :: fsSendTupTy t1 t2 t3 :: Γ) H
+      (liftEnv1 (liftEnvFst envMap)) (exprWk1 (.snd (.var .zero)))
+      .v0 (.fst (.snd (.snd (.snd (.snd .v1))))) (.fst (.snd (.snd (.snd (.snd (.snd .v1))))))
+      (.fst .v1) (wL1 (wLF hwEnv)) rfl rfl rfl rfl rfl
+      (by rintro (_ | ⟨_, _ | ⟨_, ρ⟩⟩) ⟨⟨hEq, _⟩, _⟩
+          fs_env; subst ρ; fs_unlift; exact hAux ρ₀ hp₀)
+      (by rintro (_ | ⟨ss, _ | ⟨⟨tup, r0⟩, ρ⟩⟩) ⟨⟨hEq, htupEq, hrEq⟩, hInl⟩ _
+          fs_env; subst ρ; subst r0
+          fs_unlift at hInl; fs_unlift; dsimp only [Expr.v0, Expr.v1] at hInl ⊢
+          fs_eval at hInl; fs_eval; rw [htupEq] at hInl ⊢
+          exact ⟨trivial, trivial, trivial, trivial, hvInl ss hInl, hmOK, hInv0⟩)
+  · let env2 := lE1 .nat (lEF (fsSendTupTy t1 t2 t3) envMap)
+    have hw2 : WEnvOf env2 := wL1 (wLF hwEnv)
+    have hCondFit : ∀ ρ2 : Env (mTy .nat :: .prod (mTy (fsSendTupTy t1 t2 t3)) rStT :: Δ),
+        ((envTl (envTl ρ2) = ρ₀ ∧ (envHd (envTl ρ2)).1 = tup0 ∧
             (envHd (envTl ρ2)).2 = rExpr.eval ρ₀) ∧
-          (cP B0 (.fst (.snd (.snd (.snd .v0))) : Expr (fOps B0) (fsSendTupTy t1 t2 t3 :: Γ) _)).eval
+          (cP B0 (.fst (.snd (.snd (.snd .v0))) :
+            fE B0 (fsSendTupTy t1 t2 t3 :: Γ) _)).eval
             (evalEnvMap (liftEnvFst envMap) (envTl ρ2)) = .inr (envHd ρ2)) →
-        exprFitsW w (aEnc ℓ Pt) (cP B0 (.and (.not (cSafeChE (2 + Δcka) (.fst (.snd .v1)) (.fst (.snd (.snd .v1)))))
-          (.not (.fst (getBkE (.fst .v1) .v0))))) (evalEnvMap (liftEnv1 (liftEnvFst envMap)) ρ2) := by
-      rintro ρ2 ⟨⟨hEq, htupEq, _⟩, _⟩; rcases ρ2 with _ | ⟨sIdx', _ | ⟨⟨tup, r0⟩, ρ⟩⟩
-      dsimp only [envTl_cons, envHd_cons] at *; subst ρ; fs_unlift
-      exact exprFitsW_notSafeChAndNotCorr hEpDelta _ _ _ _ trivial trivial
-        (exprFitsW_of_isAutoFitsZero h0Fit (aEnc ℓ Pt) _ (isAutoFitsZero_compilePureAuxExpr _ _ rfl) _)
-        (by rw [htupEq]; exact hGs0)
-    have hInrFit : ∀ (sIdx' : ℕ) (tup : (mTy (fsSendTupTy t1 t2 t3)).denote) (r0 : (routerStTy ℓ Pt).denote),
-        tup = ((cP B0 hE).eval ρM₀, (cP B0 ctxE).eval ρM₀, (cP B0 pE).eval ρM₀, (cP B0 vE).eval ρM₀,
-          (cP B0 hdrE).eval ρM₀, (cP B0 mE).eval ρM₀, (cP B0 pairE).eval ρM₀) →
-        (cP B0 (.fst (.snd (.snd (.snd .v0))) : Expr (fOps B0) (fsSendTupTy t1 t2 t3 :: Γ) _)).eval
+        exprFitsW w sEnc (cP B0 (.and (.not (cSafeChE (2 + Δcka) (.fst (.snd .v1))
+          (.fst (.snd (.snd .v1))))) (.not (.fst (getBkE (.fst .v1) .v0)))))
+          (evalEnvMap env2 ρ2) := by
+      rintro (_ | ⟨sIdx', _ | ⟨⟨tup, r0⟩, ρ⟩⟩) ⟨⟨hEq, htupEq, _⟩, _⟩
+      fs_env; subst ρ; dsimp only [env2]; fs_unlift
+      have hGs' : GsOK (fSortCKA ℓ Pt) epCap idxCap maxAccCap (used + 1)
+          (FsVpInv (ℓ := ℓ) (Pt := Pt) tcPre scPre skPre) (FsRecOK ℓ q n Pt) tup.2.1 := by
+        rw [htupEq]; exact hGs0
+      exact ⟨⟨⟨trivial, trivial⟩, exprFitsW_healedByE trivial (exprFitsW_pGet trivial trivial)
+        fun x hx => ⟨fits_mono (by omega) H.hEpDelta,
+          fits_mono (Nat.add_le_add_right (hGs'.tL_le x hx) (2 + Δcka)) H.hEpDelta⟩⟩,
+        autoFit B0 _ rfl _⟩
+    have hInrFit : ∀ (sIdx' : ℕ) tup (r0 : rStD), tup = tup0 →
+        (cP B0 (.fst (.snd (.snd (.snd .v0))) :
+          fE B0 (fsSendTupTy t1 t2 t3 :: Γ) _)).eval
           (evalEnvMap (liftEnvFst envMap) (.cons (tup, r0) ρ₀)) = .inr sIdx' → Fits w sIdx' := by
       intro sIdx' tup r0 htupEq hInr
-      rw [evalEnvMap_liftEnvFst] at hInr
-      dsimp only [mapVarAux, exprWk1, Expr.renameM, compilePureAuxExpr, Expr.v0, Expr.eval, Env.get_cons_zero] at hInr
-      rw [htupEq] at hInr; dsimp only at hInr; have hv := hvVf; rw [hInr] at hv; exact hv
+      rw [evalEnvMap_liftEnvFst] at hInr; dsimp only [Expr.v0] at hInr; fs_eval at hInr
+      rw [htupEq] at hInr; dsimp only [tup0] at hInr; have hv := hvVf; rw [hInr] at hv; exact hv
     cases lazyCs
     · dsimp only [inrBody, Bool.false_eq_true, ↓reduceIte]
       refine SubstSrcOK.le_work (B := max 0 (max (qB .tr) (qB .ch) + max 0 0)) (by omega) ?_
-      refine SubstSrcOK.ite_noOp_fs (isWireOnly_liftEnv1 (isWireOnly_liftEnvFst hwEnv)) _ rfl
-        (fun ρ2 hp2 _ => hCondFit ρ2 (by fs_prep at hp2; exact hp2)) ?_ ?_
-      · exact SubstSrcOK.ret_noOp_fs (isWireOnly_liftEnv1 (isWireOnly_liftEnvFst hwEnv)) rfl _ rfl (fun _ _ _ => ⟨trivial, trivial⟩)
-          (by fs_prep; rintro ρ2 ⟨⟨⟨hEq, htupEq, hrEq⟩, _⟩, _⟩ _; rcases ρ2 with _ | ⟨sIdx', _ | ⟨⟨tup, r0⟩, ρ⟩⟩
-              dsimp only [envTl_cons, envHd_cons] at *; subst ρ; subst hrEq; fs_unlift
-              dsimp only [mapVarAux, Env.get_cons_zero, Env.get_cons_succ, exprWk1, Expr.renameM, compilePureAuxExpr, Expr.v1, Expr.eval]
-              rw [htupEq]; exact ⟨fsHookStepInv_hr12 (Nat.le_of_succ_le hCntStep) (Nat.le_add_right u0 2) hu2 hRMono _ _ hInv0, fun _ _ h => nomatch h⟩)
-      · exact fsSendTrChTail_substSrcOK (Γ := .nat :: fsSendTupTy t1 t2 t3 :: Γ) hc hAns hK hsIdxFit hPt hCntStep hCntFit (by omega : u0 + 1 ≤ u0 + 2) hu2 (by omega) hRMono
-          (liftEnv1 (liftEnvFst envMap)) (exprWk1 (.snd (.var .zero))) (isWireOnly_liftEnv1 (isWireOnly_liftEnvFst hwEnv)) rfl
-          (.snd (.snd (.snd (.snd (.snd (.snd .v1)))))) .v0 (.fst (.snd (.snd (.snd (.snd .v1))))) (.fst (.snd (.snd (.snd (.snd (.snd .v1))))))
-          .v1 (.fst (.snd (.snd (.snd (.snd .v2))))) (.fst .v2) .v2 (.fst .v3) (.fst (.snd (.snd (.snd (.snd .v3)))))
-          rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
-          (by fs_prep; rintro ρ2 ⟨⟨⟨hEq, htupEq, hrEq⟩, hInr⟩, _⟩ _; rcases ρ2 with _ | ⟨sIdx', _ | ⟨⟨tup, r0⟩, ρ⟩⟩
-              dsimp only [envTl_cons, envHd_cons] at *; subst ρ; subst hrEq
+      refine iteF hw2 _ rfl (fun ρ2 hp2 _ => hCondFit ρ2 hp2) ?_ ?_
+      · exact retF hw2 rfl _ rfl (fun _ _ _ => ⟨trivial, trivial⟩)
+          (by rintro (_ | ⟨sIdx', _ | ⟨⟨tup, r0⟩, ρ⟩⟩) ⟨⟨⟨hEq, htupEq, hrEq⟩, _⟩, _⟩ _
+              fs_env; subst ρ; subst r0
+              fs_unlift; dsimp only [Expr.v1]; fs_eval; rw [htupEq]
+              exact ⟨fsHookStepInv_hr12 (Nat.le_of_succ_le H.hCntStep)
+                (Nat.le_add_right u0 2) H.hu2 H.hRMono _ _ hInv0, fun _ _ h => nomatch h⟩)
+      · exact fsSendTrChTail_substSrcOK (Γ := .nat :: fsSendTupTy t1 t2 t3 :: Γ) (u1 := u0) H
+          (by omega) (by have := H.hu60; omega) env2 (exprWk1 (.snd (.var .zero))) hw2 rfl
+          (.snd (.snd (.snd (.snd (.snd (.snd .v1)))))) .v0 (.fst (.snd (.snd (.snd (.snd .v1)))))
+          (.fst (.snd (.snd (.snd (.snd (.snd .v1)))))) .v1 (.fst (.snd (.snd (.snd (.snd .v2)))))
+          (.fst .v2) .v2 (.fst .v3) (.fst (.snd (.snd (.snd (.snd .v3)))))
+          rfl rfl rfl rfl rfl rfl rfl rfl
+          (by rintro (_ | ⟨sIdx', _ | ⟨⟨tup, r0⟩, ρ⟩⟩) ⟨⟨⟨hEq, htupEq, hrEq⟩, hInr⟩, _⟩ _
+              fs_env; subst ρ; subst r0
               have hs0F := hInrFit sIdx' tup (rExpr.eval ρ₀) htupEq hInr
-              fs_unlift; dsimp only [mapVarAux, exprWk1, Expr.renameM, compilePureAuxExpr, Expr.v0, Expr.v1, Expr.eval, Env.get_cons_zero, Env.get_cons_succ]
-              rw [htupEq]; refine ⟨hpairNone, trivial, trivial, trivial, trivial, hs0F, hhdrVf, hmOK, (cP B0 hE).eval ρM₀, hInv0, fun _ => ⟨trivial, rfl⟩, fun _ _ => ⟨rfl, rfl, rfl⟩⟩)
+              dsimp only [env2]; fs_unlift; dsimp only [Expr.v0, Expr.v1]; fs_eval; rw [htupEq]
+              exact ⟨hpairNone, trivial, trivial, trivial, trivial, hs0F, hhdrVf, hmOK,
+                (cP B0 hE).eval ρM₀, hInv0, fun _ => ⟨trivial, rfl⟩, fun _ _ => ⟨rfl, rfl, rfl⟩⟩)
     · dsimp only [inrBody, ↓reduceIte]
-      refine SubstSrcOK.le_work (B := max (qB .cs + max 0 0) 0 + max 0 (max (qB .tr) (qB .ch) + max 0 0)) (by omega) ?_
-      refine SubstSrcOK.bind (Qa := fun _ okh => FsHookStepInv (ℓ := ℓ) (w := w) HPrefix1 RInv cntPre (u0 + 1) okh.1.2 okh.2) ?_ ?_
-      · refine SubstSrcOK.ite_noOp_fs (isWireOnly_liftEnv1 (isWireOnly_liftEnvFst hwEnv)) _ rfl
-          (fun ρ2 hp2 _ => hCondFit ρ2 (by fs_prep at hp2; exact hp2)) ?_ ?_
-        · refine SubstSrcOK.bind (Qa := fun _ qcs => RInv (u0 + 1) qcs.2)
-            (SubstSrcOK.query_router_noOp (qep' := qep') (B0 := B0) (Γ := .nat :: fsSendTupTy t1 t2 t3 :: Γ) hc .cs u0
-              (liftEnv1 (liftEnvFst envMap)) (exprWk1 (.snd (.var .zero))) (.pair .v0 .unit)
-              (isWireOnly_liftEnv1 (isWireOnly_liftEnvFst hwEnv)) rfl rfl
-              (fun _ _ => by fs_prep; exact ⟨trivial, trivial⟩)
-              (by fs_prep; rintro ρ2 ⟨⟨⟨hEq, htupEq, hrEq⟩, hInr⟩, _⟩; rcases ρ2 with _ | ⟨sIdx', _ | ⟨⟨tup, r0⟩, ρ⟩⟩
-                  dsimp only [envTl_cons, envHd_cons] at *; subst ρ; subst hrEq
-                  have hs0F := hInrFit sIdx' tup (rExpr.eval ρ₀) htupEq hInr
-                  rw [evalEnvMap_liftEnv1, evalEnvMap_liftEnvFst]; exact ⟨⟨by omega, hsIdxFit, hs0F, trivial⟩, hInv0.2.2.2⟩)
-              (fun _ _ _ _ hri => hri)) ?_
-          refine SubstSrcOK.caseOpt_noOp_fs (isWireOnly_liftEnvFst (isWireOnly_liftEnv1 (isWireOnly_liftEnvFst hwEnv)))
-            .v0 rfl (fun _ _ _ => trivial) ?_ ?_
-          · exact SubstSrcOK.ret_noOp_fs (isWireOnly_liftEnvFst (isWireOnly_liftEnv1 (isWireOnly_liftEnvFst hwEnv))) rfl _ rfl
-              (fun _ _ _ => ⟨trivial, trivial⟩)
-              (by fs_prep; rintro ρ3 ⟨⟨⟨⟨⟨hEq, htupEq, _⟩, _⟩, _⟩, hR1⟩, _⟩ _; rcases ρ3 with _ | ⟨⟨qcs1, r1⟩, _ | ⟨sIdx', _ | ⟨⟨tup, r0⟩, ρ⟩⟩⟩
-                  dsimp only [envTl_cons, envHd_cons] at *; subst ρ; fs_unlift
-                  dsimp only [mapVarAux, Env.get_cons_zero, Env.get_cons_succ, exprWk1, Expr.renameM, compilePureAuxExpr, Expr.v2, Expr.eval]
-                  rw [htupEq]; exact ⟨hInv0.1, hInv0.2.1, hInv0.2.2.1, hR1⟩)
-          · exact SubstSrcOK.ret_noOp_fs (isWireOnly_liftEnv1 (isWireOnly_liftEnvFst (isWireOnly_liftEnv1 (isWireOnly_liftEnvFst hwEnv)))) rfl _
-              (by simp [noOpExpr, Expr.v0, Expr.v2, Expr.v3])
-              (by fs_prep; rintro ρ4 _ _; rcases ρ4 with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, ρ⟩⟩⟩⟩; fs_dunlift
-                  exact exprFitsW_of_isAutoFitsZero h0Fit (aEnc ℓ Pt) _ (isAutoFitsZero_compilePureAuxExpr _ _ rfl) _)
-              (by fs_prep; rintro ρ4 ⟨⟨⟨⟨⟨hEq, htupEq, _⟩, _⟩, _⟩, hR1⟩, _⟩ hρ4
-                  rcases ρ4 with _ | ⟨ss, _ | ⟨⟨qcs1, r1⟩, _ | ⟨sIdx', _ | ⟨⟨tup, r0⟩, ρ⟩⟩⟩⟩
-                  dsimp only [envTl_cons, envHd_cons] at *; subst ρ; subst tup; fs_unlift
-                  dsimp only [mapVarAux, Env.get_cons_zero, Env.get_cons_succ, exprWk1, Expr.renameM, setBkE, getBkE, compilePureAuxExpr, Expr.v0, Expr.v2, Expr.v3, Expr.eval]
-                  have hM := hsSetBook_markCorr_stepInv HPrefix1 RInv le_rfl hInv0.1 hInv0.2.1 hInv0.2.2.1 hR1 sIdx' hρ4.2.2.1
-                  rcases hget : ((cP B0 hE).eval ρM₀).2.2.2.1 sIdx' with _ | b <;> (dsimp only at hM; rw [hget] at hM; exact hM))
-        · exact SubstSrcOK.ret_noOp_fs (isWireOnly_liftEnv1 (isWireOnly_liftEnvFst hwEnv)) rfl _ rfl (fun _ _ _ => ⟨trivial, trivial⟩)
-            (by fs_prep; rintro ρ2 ⟨⟨⟨hEq, htupEq, hrEq⟩, _⟩, _⟩ _; rcases ρ2 with _ | ⟨sIdx', _ | ⟨⟨tup, r0⟩, ρ⟩⟩
-                dsimp only [envTl_cons, envHd_cons] at *; subst ρ; subst hrEq; fs_unlift
-                dsimp only [mapVarAux, Env.get_cons_zero, Env.get_cons_succ, exprWk1, Expr.renameM, compilePureAuxExpr, Expr.v1, Expr.eval]
-                rw [htupEq]; exact ⟨hInv0.1, hInv0.2.1, hInv0.2.2.1, hRMono (by omega) (by omega) hInv0.2.2.2⟩)
-      · refine SubstSrcOK.ite_noOp_fs (isWireOnly_liftEnvFst (isWireOnly_liftEnv1 (isWireOnly_liftEnvFst hwEnv)))
-          (.not (.fst .v0)) rfl (fun _ _ _ => trivial) ?_ ?_
-        · exact SubstSrcOK.ret_noOp_fs (isWireOnly_liftEnvFst (isWireOnly_liftEnv1 (isWireOnly_liftEnvFst hwEnv))) rfl _ rfl
-            (fun _ _ _ => ⟨trivial, trivial⟩)
-            (by fs_prep; rintro ρ3 ⟨⟨_, hInv1⟩, _⟩ _; rcases ρ3 with _ | ⟨⟨okh1, r1⟩, _⟩; fs_dunlift
-                exact ⟨fsHookStepInv_hr12 (Nat.le_of_succ_le hCntStep) (Nat.add_le_add_left (by decide : 1 ≤ 2) u0) hu2 hRMono _ _ hInv1, fun _ _ h => nomatch h⟩)
-        · exact fsSendTrChTail_substSrcOK (Γ := .prod .bool (hsBookTailTy t1 t2 t3) :: .nat :: fsSendTupTy t1 t2 t3 :: Γ)
-            hc hAns hK hsIdxFit hPt hCntStep hCntFit le_rfl hu2 hu60 hRMono
-            (liftEnvFst (liftEnv1 (liftEnvFst envMap))) (.snd (.var .zero))
-            (isWireOnly_liftEnvFst (isWireOnly_liftEnv1 (isWireOnly_liftEnvFst hwEnv))) rfl
-            (.snd (.snd (.snd (.snd (.snd (.snd .v2)))))) .v1 (.fst (.snd (.snd (.snd (.snd .v2))))) (.fst (.snd (.snd (.snd (.snd (.snd .v2))))))
-            .v2 (.fst (.snd (.snd (.snd (.snd .v3))))) (.snd .v1) .v3 (.snd .v2) (.fst (.snd (.snd (.snd (.snd .v4)))))
-            rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
-            (by fs_prep; rintro ρ3 ⟨⟨⟨⟨hEq, htupEq, _⟩, hInr⟩, hInv1⟩, _⟩ _; rcases ρ3 with _ | ⟨⟨okh1, r1⟩, _ | ⟨sIdx', _ | ⟨⟨tup, r0⟩, ρ⟩⟩⟩
-                dsimp only [envTl_cons, envHd_cons] at *; subst ρ
+      refine SubstSrcOK.le_work
+        (B := max (qB .cs + max 0 0) 0 + max 0 (max (qB .tr) (qB .ch) + max 0 0)) (by omega) ?_
+      refine bindF (Qa := fun _ okh => HkInv HPrefix1 RInv cntPre (u0 + 1) okh.1.2 okh.2) ?_ ?_
+      · refine iteF hw2 _ rfl (fun ρ2 hp2 _ => hCondFit ρ2 hp2) ?_ ?_
+        · refine (lazyCsQueryMark_substSrcOK (Γ := fsSendTupTy t1 t2 t3 :: Γ)
+            (QVal := fun _ _ => True) H.hc H.hsIdxFit le_rfl
+            le_rfl (by have := H.hu2; omega) H.hRMono env2 (exprWk1 (.snd (.var .zero))) hw2 rfl
+            (.bool false) (.fst .v2) (.bool true) (.fst .v3) .v2
+            (.pair (.fst (.snd (getBkE (.fst .v3) .v2))) (.snd (.snd (getBkE (.fst .v3) .v2))))
+            rfl rfl (fun _ => True) (fun _ _ _ => trivial)
+            (by rintro (_ | ⟨sIdx', _ | ⟨⟨tup, r0⟩, ρ⟩⟩) ⟨⟨⟨hEq, htupEq, hrEq⟩, hInr⟩, _⟩ _
+                fs_env; subst ρ; subst r0
+                have hs0F := hInrFit sIdx' tup (rExpr.eval ρ₀) htupEq hInr
+                dsimp only [env2]; fs_unlift; refine ⟨hs0F, (cP B0 hE).eval ρM₀, hInv0, ?_, ?_⟩
+                · intro _; dsimp only [Expr.v2]; fs_eval; rw [htupEq]; exact ⟨rfl, trivial⟩
+                · intro _ _; dsimp only [getBkE, Expr.v0, Expr.v2, Expr.v3]; fs_eval; rw [htupEq]
+                  refine ⟨rfl, rfl, ?_, trivial⟩
+                  cases ((cP B0 hE).eval ρM₀).2.2.2.1 sIdx' <;> rfl)).conseq
+            (fun _ h => h) (fun _ _ _ h => h.1) le_rfl
+        · exact retF hw2 rfl _ rfl (fun _ _ _ => ⟨trivial, trivial⟩)
+            (by rintro (_ | ⟨sIdx', _ | ⟨⟨tup, r0⟩, ρ⟩⟩) ⟨⟨⟨hEq, htupEq, hrEq⟩, _⟩, _⟩ _
+                fs_env; subst ρ; subst r0
+                fs_unlift; dsimp only [Expr.v1]; fs_eval; rw [htupEq]
+                exact ⟨hInv0.1, hInv0.2.1, hInv0.2.2.1,
+                  H.hRMono (by omega) (by have := H.hu2; omega) hInv0.2.2.2⟩)
+      · let env3b := lEF (.prod .bool (hsBookTailTy t1 t2 t3)) env2
+        have hw3 : WEnvOf env3b := wLF hw2
+        refine iteF hw3 (.not (.fst .v0)) rfl (fun _ _ _ => trivial) ?_ ?_
+        · exact retF hw3 rfl _ rfl (fun _ _ _ => ⟨trivial, trivial⟩)
+            (by rintro (_ | ⟨⟨okh1, r1⟩, _⟩) ⟨⟨_, hInv1⟩, _⟩ _; fs_dunlift
+                exact ⟨fsHookStepInv_hr12 (Nat.le_of_succ_le H.hCntStep)
+                  (Nat.add_le_add_left (by decide : 1 ≤ 2) u0) H.hu2 H.hRMono _ _ hInv1,
+                  fun _ _ h => nomatch h⟩)
+        · exact fsSendTrChTail_substSrcOK
+            (Γ := .prod .bool (hsBookTailTy t1 t2 t3) :: .nat :: fsSendTupTy t1 t2 t3 :: Γ)
+            (u1 := u0 + 1) H le_rfl H.hu60 env3b (.snd (.var .zero)) hw3 rfl
+            (.snd (.snd (.snd (.snd (.snd (.snd .v2)))))) .v1 (.fst (.snd (.snd (.snd (.snd .v2)))))
+            (.fst (.snd (.snd (.snd (.snd (.snd .v2)))))) .v2 (.fst (.snd (.snd (.snd (.snd .v3)))))
+            (.snd .v1) .v3 (.snd .v2) (.fst (.snd (.snd (.snd (.snd .v4)))))
+            rfl rfl rfl rfl rfl rfl rfl rfl
+            (by rintro (_ | ⟨⟨okh1, r1⟩, _ | ⟨sIdx', _ | ⟨⟨tup, r0⟩, ρ⟩⟩⟩)
+                  ⟨⟨⟨⟨hEq, htupEq, _⟩, hInr⟩, hInv1⟩, _⟩ _
+                fs_env; subst hEq
                 have hs0F := hInrFit sIdx' tup r0 htupEq hInr
-                fs_unlift; dsimp only [mapVarAux, exprWk1, Expr.renameM, compilePureAuxExpr, Expr.v1, Expr.v2, Expr.eval, Env.get_cons_zero, Env.get_cons_succ]
-                rw [htupEq]; refine ⟨hpairNone, trivial, trivial, trivial, trivial, hs0F, hhdrVf, hmOK, okh1.2, hInv1, fun _ => ⟨trivial, rfl⟩, fun _ _ => ⟨rfl, rfl, rfl⟩⟩)
+                dsimp only [env3b, env2]; fs_unlift; dsimp only [Expr.v1, Expr.v2]; fs_eval; rw [htupEq]
+                exact ⟨hpairNone, trivial, trivial, trivial, trivial, hs0F, hhdrVf, hmOK,
+                  okh1.2, hInv1, fun _ => ⟨trivial, rfl⟩, fun _ _ => ⟨rfl, rfl, rfl⟩⟩)
 
-/-- **`SubstSrcOK` for `fsMultiFsSendC Δcka la`** (`#56`, `mHsTyAt`, both `la = true` and `la = false`). -/
+end SendCore
+
+/-- **`SubstSrcOK` for `fsMultiFsSendC Δcka la`** (`#56`, `mHsTyAt`, both `la = true` and `false`). -/
 theorem fsMultiFsSendC_substSrcOK {n q uMax : ℕ} {stage la : Bool}
     {sIdx qep' qR B0 B Δcka epCap idxCap maxAccCap used tcPre scPre scPost skPre cntPre cntPost u0 : ℕ}
-    {serB mEqE hEqE mEqM hEqM : ℕ} {RInv : ℕ → (routerStTy ℓ Pt).denote → Prop} {qB : FSHdrTag → ℕ}
+    {serB mEqE hEqE mEqM hEqM : ℕ} {RInv : ℕ → rStD → Prop} {qB : FSHdrTag → ℕ}
     (hc : rCert stage la sIdx qR RInv n uMax qB) (hAns : FsChalAnsOK ℓ w n q hw0 Ans)
-    (hOps : FsMultiOpCerts hw0 Ans Wd idOf B0 B (fsSendByteCap ℓ) (fsSendByteCap ℓ) serB mEqE hEqE mEqM hEqM)
+    (hOps : FsMultiOpCerts hw0 Ans Wd idOf B0 B (fsSendByteCap ℓ) (fsSendByteCap ℓ)
+      serB mEqE hEqE mEqM hEqM)
     (hK : Fits w (fsAuthCapK ℓ)) (hsIdxFit : Fits w sIdx) (hEpDelta : Fits w (epCap + (2 + Δcka)))
-    (hPt : ∀ p : Pt, (BitCodec.encode p).length ≤ 512) (hSc : scPre + 1 ≤ scPost) (hSc60 : scPost < 2 ^ 60)
-    (hCntStep : cntPre + 1 ≤ cntPost) (hCntFit : Fits w cntPost) (hu2 : u0 + 2 ≤ uMax) (hu60 : u0 + 2 < 2 ^ 60)
-    (hRMono : ∀ ⦃u₁ u₂ : ℕ⦄ ⦃r0 : (routerStTy ℓ Pt).denote⦄, u₁ ≤ u₂ → u₂ ≤ uMax → RInv u₁ r0 → RInv u₂ r0)
+    (hPt : ∀ p : Pt, (BitCodec.encode p).length ≤ 512) (hSc : scPre + 1 ≤ scPost)
+    (hSc60 : scPost < 2 ^ 60) (hCntStep : cntPre + 1 ≤ cntPost) (hCntFit : Fits w cntPost)
+    (hu2 : u0 + 2 ≤ uMax) (hu60 : u0 + 2 < 2 ^ 60) (hRMono : RMonoT RInv uMax)
     {HPrefix1 : _ → Prop} {Γ : List (Ty (prngSigAt ℓ Pt))} {Δ : List (Ty (atomicSig ℓ Pt))}
-    (envMap : ∀ ⦃u⦄, Var (mCtx Γ) u → Expr aOps Δ u) (rExpr : Expr aOps Δ (routerStTy ℓ Pt))
-    (hE : Expr (fOps B0) Γ (mHsTyAt ℓ Pt)) (ctxE : Expr (fOps B0) Γ (cGsTy (mVpTyAt ℓ Pt)))
-    (pE : Expr (fOps B0) Γ .bool) (tE : Expr (fOps B0) Γ .nat)
-    (vE : Expr (fOps B0) Γ (.sum (.base .ss) .nat)) (hdrE : Expr (fOps B0) Γ ckaHdrT)
-    (mE : Expr (fOps B0) Γ (.base .msg)) (pairE : Expr (fOps B0) Γ (.opt (.prod (.base .msg) (.base .msg))))
-    {P : Env Δ → Prop} (hwEnv : ∀ ⦃u⦄ (v : Var (mCtx Γ) u), isWireOnly (envMap v) = true)
-    (hrWire : isWireOnly rExpr = true) (hhNo : noOpExpr hE = true) (hctxNo : noOpExpr ctxE = true)
+    (envMap : EMap Γ Δ) (rExpr : Expr aOps Δ rStT)
+    (hE : fE B0 Γ (mHsTyAt ℓ Pt)) (ctxE : fE B0 Γ (cGsTy (mVpTyAt ℓ Pt)))
+    (pE : fE B0 Γ .bool) (tE : fE B0 Γ .nat) (vE : fE B0 Γ (.sum (.base .ss) .nat))
+    (hdrE : fE B0 Γ ckaHdrT) (mE : fE B0 Γ (.base .msg))
+    (pairE : fE B0 Γ (.opt (.prod (.base .msg) (.base .msg)))) {P : Env Δ → Prop}
+    (hwEnv : WEnv Γ envMap) (hrWire : isWireOnly rExpr = true)
+    (hhNo : noOpExpr hE = true) (hctxNo : noOpExpr ctxE = true)
     (hpNo : noOpExpr pE = true) (htNo : noOpExpr tE = true) (hvNo : noOpExpr vE = true)
     (hhdrNo : noOpExpr hdrE = true) (hmNo : noOpExpr mE = true) (hpairNo : noOpExpr pairE = true)
     (hAux : ∀ ρ, P ρ → (evalEnvMap envMap ρ).get (auxV Γ) = (idOf .A, idOf .B))
-    (hPre : ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ →
-      let MP := fsPB B0; let ρM := evalEnvMap envMap ρ
-      exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr MP hE) ρM ∧
-      exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr MP ctxE) ρM ∧
-      exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr MP pE) ρM ∧
-      exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr MP tE) ρM ∧
-      exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr MP vE) ρM ∧
-      exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr MP hdrE) ρM ∧
-      exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr MP mE) ρM ∧
-      exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr MP pairE) ρM ∧
-      FsHookStepInv (ℓ := ℓ) (w := w) HPrefix1 RInv cntPre u0 ((compilePureAuxExpr MP hE).eval ρM) (rExpr.eval ρ) ∧
-      GsOK (fSortCKA ℓ Pt) epCap idxCap maxAccCap (used + 1)
-        (FsVpInv (ℓ := ℓ) (Pt := Pt) tcPre scPre skPre) (FsRecOK ℓ q n Pt) ((compilePureAuxExpr MP ctxE).eval ρM) ∧
-      (∀ x, (compilePureAuxExpr MP vE).eval ρM = .inl x → x.2 ≤ scPre) ∧
-      FsSendMsgOK ℓ Pt ((compilePureAuxExpr MP mE).eval ρM) ∧ (compilePureAuxExpr MP pairE).eval ρM = none) :
-    FSOK stage la sIdx qep' qR B0 envMap rExpr P (fsMultiFsSendC Δcka la hE ctxE pE tE vE hdrE mE pairE)
-      (fun _ yr => FsHookStepInv (ℓ := ℓ) (w := w) HPrefix1 RInv cntPost (u0 + 2) yr.1.2 yr.2 ∧
-        ∀ v' ct, yr.1.1 = some (v', ct) → (∀ x, v' = .inl x → x.2 ≤ scPost) ∧ FsSendCtOK ℓ q n Pt ct)
-      (qB .cs + max (qB .tr) (qB .ch) + 2 * shiftedBfsSendOpCap ℓ (fsSendByteCap ℓ) (fsSendByteCap ℓ)) := by
+    (hPre : ∀ ρ, P ρ → EnvFitsW w sEnc ρ →
+      FsSendPre (w := w) (n := n) (q := q) (epCap := epCap) (idxCap := idxCap)
+        (maxAccCap := maxAccCap) (used := used) (tcPre := tcPre) (scPre := scPre) (skPre := skPre)
+        (cntPre := cntPre) (u0 := u0) (RInv := RInv) HPrefix1 envMap rExpr
+        hE ctxE pE tE vE hdrE mE pairE ρ) :
+    FSOK stage la sIdx qep' qR B0 envMap rExpr P
+      (fsMultiFsSendC Δcka la hE ctxE pE tE vE hdrE mE pairE)
+      (fun _ yr => FsSendPost (w := w) (n := n) (q := q) (scPost := scPost) (cntPost := cntPost)
+        (u2 := u0 + 2) (RInv := RInv) HPrefix1 yr)
+      (qB .cs + max (qB .tr) (qB .ch) +
+        2 * shiftedBfsSendOpCap ℓ (fsSendByteCap ℓ) (fsSendByteCap ℓ)) := by
+  have H : SendHyp n q uMax stage la sIdx qep' qR B0 B Δcka epCap scPre scPost cntPre cntPost u0
+      serB mEqE hEqE mEqM hEqM RInv qB :=
+    ⟨hc, hAns, hOps, hK, hsIdxFit, hEpDelta, hPt, hSc, hSc60, hCntStep, hCntFit, hu2, hu60, hRMono⟩
   cases la
-  · exact fsSendCore_substSrcOK true hc hAns hOps hK hsIdxFit hEpDelta hPt hSc hSc60 hCntStep
-      hCntFit hu2 hu60 hRMono envMap rExpr hE ctxE pE tE vE hdrE mE pairE hwEnv hrWire
-      hhNo hctxNo hpNo htNo hvNo hhdrNo hmNo hpairNo hAux hPre
-  · exact fsSendCore_substSrcOK false hc hAns hOps hK hsIdxFit hEpDelta hPt hSc hSc60 hCntStep
-      hCntFit hu2 hu60 hRMono envMap rExpr hE ctxE pE tE vE hdrE mE pairE hwEnv hrWire
-      hhNo hctxNo hpNo htNo hvNo hhdrNo hmNo hpairNo hAux hPre
+  · dsimp only [fsMultiFsSendC, Bool.false_eq_true, ↓reduceIte, fsMultiHsGetBookAt,
+      fsMultiHsSetBookAt, fsMultiHsMk, fsMultiHsCache, fsMultiHsTable, fsMultiHsSessions,
+      fsMultiHsBook, fsMultiHsLfWin]
+    exact fsSendCore_substSrcOK true H envMap rExpr hE ctxE pE tE vE hdrE mE pairE
+      hwEnv hrWire hhNo hctxNo hpNo htNo hvNo hhdrNo hmNo hpairNo hAux hPre
+  · dsimp only [fsMultiFsSendC, ↓reduceIte, fsMultiHsGetBookAt, fsMultiHsSetBookAt, fsMultiHsMk,
+      fsMultiHsCache, fsMultiHsTable, fsMultiHsSessions, fsMultiHsBook, fsMultiHsLfWin]
+    exact fsSendCore_substSrcOK false H envMap rExpr hE ctxE pE tE vE hdrE mE pairE
+      hwEnv hrWire hhNo hctxNo hpNo htNo hvNo hhdrNo hmNo hpairNo hAux hPre
 
 /-- **`SubstSrcOK` for `fsMultiDFBucketFsSendC Δcka laAux`** (`#59`, `mbHsTyAt`). -/
 theorem fsMultiDFBucketFsSendC_substSrcOK {n q uMax : ℕ} {stage la laAux : Bool}
     {sIdx qep' qR B0 B Δcka epCap idxCap maxAccCap used tcPre scPre scPost skPre cntPre cntPost u0 : ℕ}
-    {serB mEqE hEqE mEqM hEqM : ℕ} {RInv : ℕ → (routerStTy ℓ Pt).denote → Prop} {qB : FSHdrTag → ℕ}
+    {serB mEqE hEqE mEqM hEqM : ℕ} {RInv : ℕ → rStD → Prop} {qB : FSHdrTag → ℕ}
     (hc : rCert stage la sIdx qR RInv n uMax qB) (hAns : FsChalAnsOK ℓ w n q hw0 Ans)
-    (hOps : FsMultiOpCerts hw0 Ans Wd idOf B0 B (fsSendByteCap ℓ) (fsSendByteCap ℓ) serB mEqE hEqE mEqM hEqM)
+    (hOps : FsMultiOpCerts hw0 Ans Wd idOf B0 B (fsSendByteCap ℓ) (fsSendByteCap ℓ)
+      serB mEqE hEqE mEqM hEqM)
     (hK : Fits w (fsAuthCapK ℓ)) (hsIdxFit : Fits w sIdx) (hEpDelta : Fits w (epCap + (2 + Δcka)))
-    (hPt : ∀ p : Pt, (BitCodec.encode p).length ≤ 512) (hSc : scPre + 1 ≤ scPost) (hSc60 : scPost < 2 ^ 60)
-    (hCntStep : cntPre + 1 ≤ cntPost) (hCntFit : Fits w cntPost) (hu2 : u0 + 2 ≤ uMax) (hu60 : u0 + 2 < 2 ^ 60)
-    (hRMono : ∀ ⦃u₁ u₂ : ℕ⦄ ⦃r0 : (routerStTy ℓ Pt).denote⦄, u₁ ≤ u₂ → u₂ ≤ uMax → RInv u₁ r0 → RInv u₂ r0)
+    (hPt : ∀ p : Pt, (BitCodec.encode p).length ≤ 512) (hSc : scPre + 1 ≤ scPost)
+    (hSc60 : scPost < 2 ^ 60) (hCntStep : cntPre + 1 ≤ cntPost) (hCntFit : Fits w cntPost)
+    (hu2 : u0 + 2 ≤ uMax) (hu60 : u0 + 2 < 2 ^ 60) (hRMono : RMonoT RInv uMax)
     {HPrefix1 : _ → Prop} {Γ : List (Ty (prngSigAt ℓ Pt))} {Δ : List (Ty (atomicSig ℓ Pt))}
-    (envMap : ∀ ⦃u⦄, Var (mCtx Γ) u → Expr aOps Δ u) (rExpr : Expr aOps Δ (routerStTy ℓ Pt))
-    (hE : Expr (fOps B0) Γ (mbHsTyAt ℓ Pt)) (ctxE : Expr (fOps B0) Γ (cGsTy (mVpTyAt ℓ Pt)))
-    (pE : Expr (fOps B0) Γ .bool) (tE : Expr (fOps B0) Γ .nat)
-    (vE : Expr (fOps B0) Γ (.sum (.base .ss) .nat)) (hdrE : Expr (fOps B0) Γ ckaHdrT)
-    (mE : Expr (fOps B0) Γ (.base .msg)) (pairE : Expr (fOps B0) Γ (.opt (.prod (.base .msg) (.base .msg))))
-    {P : Env Δ → Prop} (hwEnv : ∀ ⦃u⦄ (v : Var (mCtx Γ) u), isWireOnly (envMap v) = true)
-    (hrWire : isWireOnly rExpr = true) (hhNo : noOpExpr hE = true) (hctxNo : noOpExpr ctxE = true)
+    (envMap : EMap Γ Δ) (rExpr : Expr aOps Δ rStT)
+    (hE : fE B0 Γ (mbHsTyAt ℓ Pt)) (ctxE : fE B0 Γ (cGsTy (mVpTyAt ℓ Pt)))
+    (pE : fE B0 Γ .bool) (tE : fE B0 Γ .nat) (vE : fE B0 Γ (.sum (.base .ss) .nat))
+    (hdrE : fE B0 Γ ckaHdrT) (mE : fE B0 Γ (.base .msg))
+    (pairE : fE B0 Γ (.opt (.prod (.base .msg) (.base .msg)))) {P : Env Δ → Prop}
+    (hwEnv : WEnv Γ envMap) (hrWire : isWireOnly rExpr = true)
+    (hhNo : noOpExpr hE = true) (hctxNo : noOpExpr ctxE = true)
     (hpNo : noOpExpr pE = true) (htNo : noOpExpr tE = true) (hvNo : noOpExpr vE = true)
     (hhdrNo : noOpExpr hdrE = true) (hmNo : noOpExpr mE = true) (hpairNo : noOpExpr pairE = true)
     (hAux : ∀ ρ, P ρ → (evalEnvMap envMap ρ).get (auxV Γ) = (idOf .A, idOf .B))
-    (hPre : ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ →
-      let MP := fsPB B0; let ρM := evalEnvMap envMap ρ
-      exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr MP hE) ρM ∧
-      exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr MP ctxE) ρM ∧
-      exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr MP pE) ρM ∧
-      exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr MP tE) ρM ∧
-      exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr MP vE) ρM ∧
-      exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr MP hdrE) ρM ∧
-      exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr MP mE) ρM ∧
-      exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr MP pairE) ρM ∧
-      FsHookStepInv (ℓ := ℓ) (w := w) HPrefix1 RInv cntPre u0 ((compilePureAuxExpr MP hE).eval ρM) (rExpr.eval ρ) ∧
-      GsOK (fSortCKA ℓ Pt) epCap idxCap maxAccCap (used + 1)
-        (FsVpInv (ℓ := ℓ) (Pt := Pt) tcPre scPre skPre) (FsRecOK ℓ q n Pt) ((compilePureAuxExpr MP ctxE).eval ρM) ∧
-      (∀ x, (compilePureAuxExpr MP vE).eval ρM = .inl x → x.2 ≤ scPre) ∧
-      FsSendMsgOK ℓ Pt ((compilePureAuxExpr MP mE).eval ρM) ∧ (compilePureAuxExpr MP pairE).eval ρM = none) :
-    FSOK stage la sIdx qep' qR B0 envMap rExpr P (fsMultiDFBucketFsSendC Δcka laAux hE ctxE pE tE vE hdrE mE pairE)
-      (fun _ yr => FsHookStepInv (ℓ := ℓ) (w := w) HPrefix1 RInv cntPost (u0 + 2) yr.1.2 yr.2 ∧
-        ∀ v' ct, yr.1.1 = some (v', ct) → (∀ x, v' = .inl x → x.2 ≤ scPost) ∧ FsSendCtOK ℓ q n Pt ct)
-      (qB .cs + max (qB .tr) (qB .ch) + 2 * shiftedBfsSendOpCap ℓ (fsSendByteCap ℓ) (fsSendByteCap ℓ)) :=
-  fsSendCore_substSrcOK true hc hAns hOps hK hsIdxFit hEpDelta hPt hSc hSc60 hCntStep
-    hCntFit hu2 hu60 hRMono envMap rExpr hE ctxE pE tE vE hdrE mE pairE hwEnv hrWire
-    hhNo hctxNo hpNo htNo hvNo hhdrNo hmNo hpairNo hAux hPre
-
+    (hPre : ∀ ρ, P ρ → EnvFitsW w sEnc ρ →
+      FsSendPre (w := w) (n := n) (q := q) (epCap := epCap) (idxCap := idxCap)
+        (maxAccCap := maxAccCap) (used := used) (tcPre := tcPre) (scPre := scPre) (skPre := skPre)
+        (cntPre := cntPre) (u0 := u0) (RInv := RInv) HPrefix1 envMap rExpr
+        hE ctxE pE tE vE hdrE mE pairE ρ) :
+    FSOK stage la sIdx qep' qR B0 envMap rExpr P
+      (fsMultiDFBucketFsSendC Δcka laAux hE ctxE pE tE vE hdrE mE pairE)
+      (fun _ yr => FsSendPost (w := w) (n := n) (q := q) (scPost := scPost) (cntPost := cntPost)
+        (u2 := u0 + 2) (RInv := RInv) HPrefix1 yr)
+      (qB .cs + max (qB .tr) (qB .ch) +
+        2 * shiftedBfsSendOpCap ℓ (fsSendByteCap ℓ) (fsSendByteCap ℓ)) := by
+  dsimp only [fsMultiDFBucketFsSendC, fsMultiDFBucketHsGetBookAt, fsMultiDFBucketHsSetBookAt,
+    fsMultiDFBucketHsMk, fsMultiDFBucketHsCache, fsMultiDFBucketHsTableTbl,
+    fsMultiDFBucketHsSessionsTbl, fsMultiDFBucketHsBook, fsMultiDFBucketHsLfWin]
+  exact fsSendCore_substSrcOK true ⟨hc, hAns, hOps, hK, hsIdxFit, hEpDelta, hPt, hSc, hSc60,
+    hCntStep, hCntFit, hu2, hu60, hRMono⟩ envMap rExpr hE ctxE pE tE vE hdrE mE pairE
+    hwEnv hrWire hhNo hctxNo hpNo htNo hvNo hhdrNo hmNo hpairNo hAux hPre
 
 /-! ## §4. Polymorphic `fsRecv` Hook Certificates (`fsMultiFsRecvC`, `fsMultiDFBucketPaperFsRecvC`) -/
 
-/-- Shared `.inl rs` local `CKAOp.fsReceive B0` arm (`shiftedBfsRecvOpCap ℓ w (fsRecvByteCap ℓ n)`). -/
-private theorem fsRecvInl_substSrcOK {n : ℕ} {stage la : Bool}
-    {sIdx qep' qR B0 maxAccCap cntPre cntPost u0 uMax pqB addrB mEqE hEqE mEqM hEqM : ℕ}
-    (hOps : FsMultiOpCerts hw0 Ans Wd idOf B0 B0 pqB addrB (fsRecvByteCap ℓ n) mEqE hEqE mEqM hEqM)
-    (hBAcc : B0 ≤ maxAccCap) (hCnt : cntPre ≤ cntPost) (hu2 : u0 + 2 ≤ uMax) {t1 t2 t3 : Ty (prngSigAt ℓ Pt)}
-    {HPrefix1 : (mTy t1).denote × (mTy t2).denote × (mTy t3).denote → Prop}
-    {RInv : ℕ → (routerStTy ℓ Pt).denote → Prop}
-    (hRMono : ∀ ⦃u₁ u₂ : ℕ⦄ ⦃r0 : (routerStTy ℓ Pt).denote⦄, u₁ ≤ u₂ → u₂ ≤ uMax → RInv u₁ r0 → RInv u₂ r0)
+private abbrev fsRecvTupTy (hsTy : Ty (prngSigAt ℓ Pt)) : Ty (prngSigAt ℓ Pt) :=
+  .prod hsTy (.prod (cGsTy (mVpTyAt ℓ Pt)) (.prod .nat (.prod (.sum (.base .rs) .nat)
+    (.prod ckaHdrT (.prod (.base .ct) (.opt cRecTy))))))
+private abbrev fsRecvQResTy : Ty (prngSigAt ℓ Pt) :=
+  .opt (.sum .unit (.prod .nat (.opt (.base .msg))))
+private abbrev fsRecvSumTy : Ty (prngSigAt ℓ Pt) := .sum .unit (.prod .nat (.opt (.base .msg)))
+private abbrev fsRecvIdxMoTy : Ty (prngSigAt ℓ Pt) := .prod .nat (.opt (.base .msg))
+abbrev fsRecvOutOptTy : Ty (prngSigAt ℓ Pt) :=
+  .opt (.prod (.sum (.base .rs) .nat) (.prod .nat (.base .msg)))
+
+private abbrev mkH4Expr (B0 L : ℕ) {t1 t2 t3 : Ty (prngSigAt ℓ Pt)}
+    {Γ : List (Ty (prngSigAt ℓ Pt))}
+    (h0E h1E : fE B0 Γ (hsBookTailTy t1 t2 t3)) (sIdxE msgIdxE : fE B0 Γ .nat)
+    (hdrE : fE B0 Γ ckaHdrT) (ctE : fE B0 Γ (.base .ct)) : fE B0 Γ (hsBookTailTy t1 t2 t3) :=
+  setBkE h1E sIdxE (.pair (.fst (getBkE h1E sIdxE)) (.pair (.fst (.snd (getBkE h1E sIdxE)))
+    (fsTransFilterE L (.snd (.snd (getBkE h1E sIdxE)))
+      (Expr.caseOpt (fsTransFindE L (.snd (.snd (getBkE h0E sIdxE))) (.pair hdrE ctE))
+        msgIdxE (.fst .v0)))))
+
+private abbrev fsRecvOutExpr {B0 : ℕ} {Γ : List (Ty (prngSigAt ℓ Pt))}
+    (sIdx1E : fE B0 (.base .msg :: fsRecvIdxMoTy :: Γ) .nat)
+    (sIdx2E : fE B0 (cRecTy :: fsRecvIdxMoTy :: Γ) .nat)
+    (recE : fE B0 (fsRecvIdxMoTy :: Γ) (.opt cRecTy)) :
+    fE B0 (fsRecvIdxMoTy :: Γ) (.opt fsRecvOutOptTy) :=
+  .caseOpt (.snd .v0) (.caseOpt recE .none
+    (.some (.some (.pair (.inr sIdx2E) (.pair (.fst .v1) (cRecMsg .v0))))))
+    (.some (.some (.pair (.inr sIdx1E) (.pair (.fst .v1) .v0))))
+
+private abbrev FilterBookProps {B0 n cntPre : ℕ} {t1 t2 t3 : Ty (prngSigAt ℓ Pt)}
+    (HPrefix1 : PrefT t1 t2 t3) {Γ' : List (Ty (prngSigAt ℓ Pt))}
+    (h0E h1E : fE B0 Γ' (hsBookTailTy t1 t2 t3)) (sIdxE msgIdxE : fE B0 Γ' .nat)
+    (hdrE : fE B0 Γ' ckaHdrT) (ctE : fE B0 Γ' (.base .ct)) (ρM : Env (mCtx Γ')) : Prop :=
+  exprFitsW w sEnc (cP B0 h0E) ρM ∧ exprFitsW w sEnc (cP B0 h1E) ρM ∧
+  exprFitsW w sEnc (cP B0 sIdxE) ρM ∧ exprFitsW w sEnc (cP B0 msgIdxE) ρM ∧
+  exprFitsW w sEnc (cP B0 hdrE) ρM ∧ exprFitsW w sEnc (cP B0 ctE) ρM ∧
+  ValFitsW w sEnc (mTy (hsBookTailTy t1 t2 t3)) ((cP B0 h1E).eval ρM) ∧
+  HPrefix1 (((cP B0 h1E).eval ρM).1, ((cP B0 h1E).eval ρM).2.1, ((cP B0 h1E).eval ρM).2.2.1) ∧
+  BkOK cntPre Pt ((cP B0 h0E).eval ρM).2.2.2.1 ∧
+  BkOK cntPre Pt ((cP B0 h1E).eval ρM).2.2.2.1 ∧
+  Fits w ((cP B0 sIdxE).eval ρM) ∧ ((cP B0 ctE).eval ρM).2.1.1.length ≤ fsRecvByteCap ℓ n
+
+private abbrev FsRecvInrPost {n maxAccCap cntPost u2 : ℕ}
+    {RInv : ℕ → rStD → Prop} {t1 t2 t3 : Ty (prngSigAt ℓ Pt)} (HPrefix1 : PrefT t1 t2 t3)
+    (yr : (Ty.prod (mTy (.prod (.opt fsRecvOutOptTy) (hsBookTailTy t1 t2 t3))) rStT).denote) : Prop :=
+  HkInv HPrefix1 RInv cntPost u2 yr.1.2 yr.2 ∧
+  ∀ v' idx mOut, yr.1.1 = some (some (v', idx, mOut)) →
+    idx ≤ maxAccCap ∧ idx < 2 ^ 192 ∧ FsRecvMsgOK ℓ n Pt mOut ∧ (∀ x, v' ≠ .inl x)
+
+abbrev FsRecvPre {n q B0 epCap idxCap maxAccCap used tcPre scPre skPre cntPre u0 : ℕ}
+    {RInv : ℕ → rStD → Prop} {t1 t2 t3 : Ty (prngSigAt ℓ Pt)} (HPrefix1 : PrefT t1 t2 t3)
     {Γ : List (Ty (prngSigAt ℓ Pt))} {Δ : List (Ty (atomicSig ℓ Pt))}
-    (envMap : ∀ ⦃u⦄, Var (mCtx Γ) u → Expr aOps Δ u) (rExpr : Expr aOps Δ (routerStTy ℓ Pt))
-    (rsE : Expr (fOps B0) Γ (.base .rs)) (hdrE : Expr (fOps B0) Γ ckaHdrT) (ctE : Expr (fOps B0) Γ (.base .ct))
-    (h0NoneE : Expr (fOps B0) Γ (hsBookTailTy t1 t2 t3))
-    (h0SomeE : Expr (fOps B0) (.prod (.base .rs) (.prod .nat (.base .msg)) :: Γ) (hsBookTailTy t1 t2 t3))
-    {P : Env Δ → Prop} (hwEnv : ∀ ⦃u⦄ (v : Var (mCtx Γ) u), isWireOnly (envMap v) = true)
-    (hrWire : isWireOnly rExpr = true) (hrsNo : noOpExpr rsE = true) (hhdrNo : noOpExpr hdrE = true)
-    (hctNo : noOpExpr ctE = true) (hh0NoneNo : noOpExpr h0NoneE = true) (hh0SomeNo : noOpExpr h0SomeE = true)
-    (hh0SomeFit : ∀ x ρM, exprFitsW w (aEnc ℓ Pt) (cP B0 h0NoneE) ρM → exprFitsW w (aEnc ℓ Pt) (cP B0 h0SomeE) (.cons x ρM))
+    (envMap : EMap Γ Δ) (rExpr : Expr aOps Δ rStT)
+    (hE : fE B0 Γ (hsBookTailTy t1 t2 t3)) (ctxE : fE B0 Γ (cGsTy (mVpTyAt ℓ Pt)))
+    (pE : fE B0 Γ .bool) (tE : fE B0 Γ .nat) (vE : fE B0 Γ (.sum (.base .rs) .nat))
+    (hdrE : fE B0 Γ ckaHdrT) (ctE : fE B0 Γ (.base .ct)) (recE : fE B0 Γ (.opt cRecTy))
+    (ρ : Env Δ) : Prop :=
+  let MP := fsPB B0; let ρM := evalEnvMap envMap ρ
+  let hdrVal := (compilePureAuxExpr MP hdrE).eval ρM
+  let ctVal := (compilePureAuxExpr MP ctE).eval ρM
+  exprFitsW w sEnc (compilePureAuxExpr MP hE) ρM ∧
+  exprFitsW w sEnc (compilePureAuxExpr MP ctxE) ρM ∧
+  exprFitsW w sEnc (compilePureAuxExpr MP pE) ρM ∧
+  exprFitsW w sEnc (compilePureAuxExpr MP tE) ρM ∧
+  exprFitsW w sEnc (compilePureAuxExpr MP vE) ρM ∧
+  exprFitsW w sEnc (compilePureAuxExpr MP hdrE) ρM ∧
+  exprFitsW w sEnc (compilePureAuxExpr MP ctE) ρM ∧
+  exprFitsW w sEnc (compilePureAuxExpr MP recE) ρM ∧
+  HkInv HPrefix1 RInv cntPre u0 ((compilePureAuxExpr MP hE).eval ρM) (rExpr.eval ρ) ∧
+  GsOK (fSortCKA ℓ Pt) epCap idxCap maxAccCap used
+    (FsVpInv (ℓ := ℓ) (Pt := Pt) tcPre scPre skPre) (FsRecOK ℓ q n Pt)
+    ((compilePureAuxExpr MP ctxE).eval ρM) ∧
+  (∀ x, (compilePureAuxExpr MP vE).eval ρM = .inl x →
+    x.2.1 < 2 ^ 60 ∧ ∀ p ∈ x.2.2, p.1 < 2 ^ 60) ∧
+  ctVal.2.1.1.length ≤ fsRecvByteCap ℓ n ∧ ctVal.1 < 2 ^ 60 ∧
+  LocalRouterIn (ℓ := ℓ) (Pt := Pt) (fsAuthCapK ℓ) (fsAuthCapIn ℓ n) (maxWNat w) .dl (hdrVal, ctVal) ∧
+  (∀ r, (compilePureAuxExpr MP recE).eval ρM = some r → FsRecOK ℓ q n Pt r)
+
+abbrev FsRecvPost {n B0 maxAccCap cntPost u2 : ℕ}
+    {RInv : ℕ → rStD → Prop} {t1 t2 t3 : Ty (prngSigAt ℓ Pt)} (HPrefix1 : PrefT t1 t2 t3)
+    {Γ : List (Ty (prngSigAt ℓ Pt))} {Δ : List (Ty (atomicSig ℓ Pt))}
+    (envMap : EMap Γ Δ) (vE : fE B0 Γ (.sum (.base .rs) .nat)) (ρ : Env Δ)
+    (yr : (Ty.prod (mTy (.prod (.opt fsRecvOutOptTy) (hsBookTailTy t1 t2 t3))) rStT).denote) : Prop :=
+  let MP := fsPB B0; let v0 := (compilePureAuxExpr MP vE).eval (evalEnvMap envMap ρ)
+  HkInv HPrefix1 RInv cntPost u2 yr.1.2 yr.2 ∧
+  ∀ v' idx mOut, yr.1.1 = some (some (v', idx, mOut)) →
+    idx ≤ maxAccCap ∧ idx < 2 ^ 192 ∧ FsRecvMsgOK ℓ n Pt mOut ∧
+    (∀ x, v' = .inl x → x.2.1 < 2 ^ 60 ∧ ∀ p ∈ x.2.2, p.1 < 2 ^ 60) ∧
+    (match v' with | .inl x => x.2.2.length | .inr _ => 0) ≤
+      (match v0 with | .inl x => x.2.2.length | .inr _ => 0) + maxForwardJumps
+
+private structure RecvHyp (n q uMax : ℕ) (stage la : Bool)
+    (sIdx qep' qR B0 L Δcka epCap maxAccCap cntPre cntPost u0 pqB addrB : ℕ)
+    (RInv : ℕ → rStD → Prop) (qB : FSHdrTag → ℕ) : Prop where
+  hc : rCert stage la sIdx qR RInv n uMax qB
+  hAns : FsChalAnsOK ℓ w n q hw0 Ans
+  hOps : fsRCerts B0 pqB addrB n
+  hw64 : 64 ≤ w
+  hℓ : ℓ < 10 ^ 6
+  hL : Fits w L
+  hsIdxFit : Fits w sIdx
+  hEpDelta : Fits w (epCap + (2 + Δcka))
+  hBAcc : B0 ≤ maxAccCap
+  huAcc : uMax * (maxForwardJumps + 1) ≤ maxAccCap
+  hCapAcc : fsCapNat ≤ maxAccCap
+  hAcc192 : maxAccCap < 2 ^ 192
+  hCntLtL : cntPre < L
+  hCnt : cntPre ≤ cntPost
+  hu2 : u0 + 2 ≤ uMax
+  hRMono : RMonoT RInv uMax
+
+section RecvCore
+
+variable {n q uMax : ℕ} {stage la : Bool}
+  {sIdx qep' qR B0 L Δcka epCap idxCap maxAccCap used tcPre scPre skPre cntPre cntPost u0 pqB addrB : ℕ}
+  {qB : FSHdrTag → ℕ} {t1 t2 t3 : Ty (prngSigAt ℓ Pt)}
+  {Γ : List (Ty (prngSigAt ℓ Pt))} {Δ : List (Ty (atomicSig ℓ Pt))}
+
+local notation:max "RH" RInv:arg => RecvHyp (ℓ := ℓ) (w := w) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
+  (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (idOf := idOf)
+  (hw0 := hw0) (Ans := Ans) (Wd := Wd) n q uMax stage la sIdx qep' qR B0 L Δcka epCap
+  maxAccCap cntPre cntPost u0 pqB addrB RInv qB
+local notation:max "RPre" RInv:arg HPref:arg => FsRecvPre (w := w) (n := n) (q := q) (epCap := epCap)
+  (idxCap := idxCap) (maxAccCap := maxAccCap) (used := used) (tcPre := tcPre) (scPre := scPre)
+  (skPre := skPre) (cntPre := cntPre) (u0 := u0) (RInv := RInv) HPref
+local notation:max "RPost" RInv:arg HPref:arg => FsRecvPost (w := w) (n := n)
+  (maxAccCap := maxAccCap) (cntPost := cntPost) (u2 := u0 + 2) (RInv := RInv) HPref
+local notation:max "RInrP" RInv:arg HPref:arg => FsRecvInrPost (w := w) (n := n)
+  (maxAccCap := maxAccCap) (cntPost := cntPost) (u2 := u0 + 2) (RInv := RInv) HPref
+
+private theorem fsRecvInl_substSrcOK {RInv : ℕ → rStD → Prop} (H : RH RInv) {HPrefix1 : PrefT t1 t2 t3}
+    (envMap : EMap Γ Δ) (rExpr : Expr aOps Δ rStT)
+    (rsE : fE B0 Γ (.base .rs)) (hdrE : fE B0 Γ ckaHdrT) (ctE : fE B0 Γ (.base .ct))
+    (h0NoneE : fE B0 Γ (hsBookTailTy t1 t2 t3))
+    (h0SomeE : fE B0 (.prod (.base .rs) (.prod .nat (.base .msg)) :: Γ) (hsBookTailTy t1 t2 t3))
+    {P : Env Δ → Prop} (hwEnv : WEnv Γ envMap) (hrWire : isWireOnly rExpr = true)
+    (hrsNo : noOpExpr rsE = true) (hhdrNo : noOpExpr hdrE = true) (hctNo : noOpExpr ctE = true)
+    (hh0NoneNo : noOpExpr h0NoneE = true) (hh0SomeNo : noOpExpr h0SomeE = true)
+    (hh0SomeFit : ∀ x ρM, exprFitsW w sEnc (cP B0 h0NoneE) ρM →
+      exprFitsW w sEnc (cP B0 h0SomeE) (.cons x ρM))
     (hh0SomeEval : ∀ x ρM, (cP B0 h0SomeE).eval (.cons x ρM) = (cP B0 h0NoneE).eval ρM)
     (hAux : ∀ ρ, P ρ → (evalEnvMap envMap ρ).get (auxV Γ) = (idOf .A, idOf .B))
-    (hPre : ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ →
-      let ρM := evalEnvMap envMap ρ; let rsVal := (cP B0 rsE).eval ρM; let ctVal := (cP B0 ctE).eval ρM
-      exprFitsW w (aEnc ℓ Pt) (cP B0 rsE) ρM ∧ exprFitsW w (aEnc ℓ Pt) (cP B0 hdrE) ρM ∧
-      exprFitsW w (aEnc ℓ Pt) (cP B0 ctE) ρM ∧ exprFitsW w (aEnc ℓ Pt) (cP B0 h0NoneE) ρM ∧
+    (hPre : ∀ ρ, P ρ → EnvFitsW w sEnc ρ →
+      let ρM := evalEnvMap envMap ρ; let rsVal := (cP B0 rsE).eval ρM
+      let ctVal := (cP B0 ctE).eval ρM
+      exprFitsW w sEnc (cP B0 rsE) ρM ∧ exprFitsW w sEnc (cP B0 hdrE) ρM ∧
+      exprFitsW w sEnc (cP B0 ctE) ρM ∧ exprFitsW w sEnc (cP B0 h0NoneE) ρM ∧
       rsVal.2.1 < 2 ^ 60 ∧ (∀ p ∈ rsVal.2.2, p.1 < 2 ^ 60) ∧
       ctVal.2.1.1.length ≤ fsRecvByteCap ℓ n ∧ ctVal.1 < 2 ^ 60 ∧
-      FsHookStepInv (ℓ := ℓ) (w := w) HPrefix1 RInv cntPre u0 ((cP B0 h0NoneE).eval ρM) (rExpr.eval ρ)) :
-    FSOKt stage la sIdx qep' qR B0 (.prod (.opt (.opt (.prod (.sum (.base .rs) .nat) (.prod .nat (.base .msg))))) (hsBookTailTy t1 t2 t3))
-      envMap rExpr P
+      HkInv HPrefix1 RInv cntPre u0 ((cP B0 h0NoneE).eval ρM) (rExpr.eval ρ)) :
+    FSOK stage la sIdx qep' qR B0 envMap rExpr P
       (.caseOpt (.op (O := fOps B0) (CKAOp.fsReceive B0) (.pair rsE (.pair hdrE ctE)))
         (.ret (.pair (.some .none) h0NoneE))
         (.ret (.pair (.some (.some (.pair (.inl (u := .nat) (.fst .v0)) (.snd .v0)))) h0SomeE)))
       (fun ρ yr =>
         let rs0 := (cP B0 rsE).eval (evalEnvMap envMap ρ)
-        FsHookStepInv (ℓ := ℓ) (w := w) HPrefix1 RInv cntPost (u0 + 2) yr.1.2 yr.2 ∧
+        HkInv HPrefix1 RInv cntPost (u0 + 2) yr.1.2 yr.2 ∧
         ∀ v' idx mOut, yr.1.1 = some (some (v', idx, mOut)) →
           idx ≤ maxAccCap ∧ idx < 2 ^ 192 ∧ FsRecvMsgOK ℓ n Pt mOut ∧
           (∀ x, v' = .inl x → x.2.1 < 2 ^ 60 ∧ ∀ p ∈ x.2.2, p.1 < 2 ^ 60) ∧
@@ -1273,1277 +1412,912 @@ private theorem fsRecvInl_substSrcOK {n : ℕ} {stage la : Bool}
       (shiftedBfsRecvOpCap ℓ w (fsRecvByteCap ℓ n)) := by
   let P₀ : Env (mCtx Γ) → Prop := fun ρM =>
     ρM.get (auxV Γ) = (idOf .A, idOf .B) ∧
-    exprFitsW w (aEnc ℓ Pt) (cP B0 rsE) ρM ∧ exprFitsW w (aEnc ℓ Pt) (cP B0 hdrE) ρM ∧
-    exprFitsW w (aEnc ℓ Pt) (cP B0 ctE) ρM ∧
+    exprFitsW w sEnc (cP B0 rsE) ρM ∧ exprFitsW w sEnc (cP B0 hdrE) ρM ∧
+    exprFitsW w sEnc (cP B0 ctE) ρM ∧
     ((cP B0 rsE).eval ρM).2.1 < 2 ^ 60 ∧ (∀ p ∈ ((cP B0 rsE).eval ρM).2.2, p.1 < 2 ^ 60) ∧
     ((cP B0 ctE).eval ρM).2.1.1.length ≤ fsRecvByteCap ℓ n ∧ ((cP B0 ctE).eval ρM).1 < 2 ^ 60
-  have hArg : SessOK w (aEnc ℓ Pt) Ans Wd P₀ (lRE0 (cP B0 (.pair rsE (.pair hdrE ctE))))
+  have hArg : SessOK w sEnc Ans Wd P₀ (lRE0 (cP B0 (.pair rsE (.pair hdrE ctE))))
       (fun ρM y => y = ((cP B0 rsE).eval ρM, (cP B0 hdrE).eval ρM, (cP B0 ctE).eval ρM)) 0 :=
     (liftReE_pair (sessOK_of_noOp_fs rsE hrsNo fun _ h => h.2.1)
       (liftReE_pair (sessOK_of_noOp_fs hdrE hhdrNo fun _ h => h.2.2.1)
         (sessOK_of_noOp_fs ctE hctNo fun _ h => h.2.2.2.1))).conseq
       (fun _ h => h) (fun _ _ _ ⟨h1, h2, h3⟩ => Prod.ext h1 (Prod.ext h2 h3)) (by omega)
-  have hOp : SessOK w (aEnc ℓ Pt) Ans Wd P₀
+  have hOp : SessOK w sEnc Ans Wd P₀
       (lRE0 (cP B0 (.op (O := fOps B0) (CKAOp.fsReceive B0) (.pair rsE (.pair hdrE ctE)))))
-      (fun ρM res => shiftedFsRecvPost B0 B0 (fsRecvByteCap ℓ n) ((cP B0 rsE).eval ρM, (cP B0 hdrE).eval ρM, (cP B0 ctE).eval ρM) res)
+      (fun ρM res => shiftedFsRecvPost B0 B0 (fsRecvByteCap ℓ n)
+        ((cP B0 rsE).eval ρM, (cP B0 hdrE).eval ρM, (cP B0 ctE).eval ρM) res)
       (shiftedBfsRecvOpCap ℓ w (fsRecvByteCap ℓ n)) :=
-    (pureAux_op (w := w) (enc := aEnc ℓ Pt) (A := Ans) (Wd := Wd) (W := FsG Pt ℓ) (I := fsaeadHeaderIface ℓ Pt)
-      (fsPB B0) (CKAOp.fsReceive B0) (P := P₀)
-      (Pop := fun ρ => shiftedFsRecvPre (fsRecvByteCap ℓ n) (envHd ρ) ∧ envHd (envTl ρ) = (idOf .A, idOf .B))
-      (Qop := fun ρ res => shiftedFsRecvPost B0 B0 (fsRecvByteCap ℓ n) (envHd ρ) res) (a := .pair rsE (.pair hdrE ctE))
-      hArg (fun _ x hp hEq => by
-        dsimp only [envTl_cons, envHd_cons]; subst hEq
+    (pureAux_op (w := w) (enc := aEnc ℓ Pt) (A := Ans) (Wd := Wd) (W := FsG Pt ℓ)
+      (I := fsaeadHeaderIface ℓ Pt) (fsPB B0) (CKAOp.fsReceive B0) (P := P₀)
+      (Pop := fun ρ => shiftedFsRecvPre (fsRecvByteCap ℓ n) (envHd ρ) ∧
+        envHd (envTl ρ) = (idOf .A, idOf .B))
+      (Qop := fun ρ res => shiftedFsRecvPost B0 B0 (fsRecvByteCap ℓ n) (envHd ρ) res)
+      (a := .pair rsE (.pair hdrE ctE)) hArg (fun _ x hp hEq => by
+        fs_env; subst hEq
         obtain ⟨hAux0, _, _, _, hr1, hr2, hc1, hc2⟩ := hp; exact ⟨⟨hc1, hc2, hr1, hr2⟩, hAux0⟩)
-      hOps.fsReceive).conseq (fun _ h => h)
-      (fun _ _ _ ⟨_, hEq, hPost⟩ => by dsimp only [fsPureAuxBundle, envTl_cons, envHd_cons] at *; rw [← hEq]; exact hPost)
+      H.hOps.fsReceive).conseq (fun _ h => h)
+      (fun _ _ _ ⟨_, hEq, hPost⟩ => by
+        dsimp only [fsPureAuxBundle, envTl_cons, envHd_cons] at *; rw [← hEq]; exact hPost)
       (Nat.zero_add _).le
   refine SubstSrcOK.le_work (B := shiftedBfsRecvOpCap ℓ w (fsRecvByteCap ℓ n) + max 0 0) (by omega) ?_
   refine SubstSrcOK.caseOpt_fsPure hwEnv hOp (fun ρ hp hρ => by
-      obtain ⟨f1, f2, f3, _, hr1, hr2, hc1, hc2, _⟩ := hPre ρ hp hρ; exact ⟨hAux ρ hp, f1, f2, f3, hr1, hr2, hc1, hc2⟩) ?_ ?_
-  · exact SubstSrcOK.ret_noOp_fs hwEnv hrWire _ (by simp [noOpExpr, hh0NoneNo])
+      obtain ⟨f1, f2, f3, _, hr1, hr2, hc1, hc2, _⟩ := hPre ρ hp hρ
+      exact ⟨hAux ρ hp, f1, f2, f3, hr1, hr2, hc1, hc2⟩) ?_ ?_
+  · exact retF hwEnv hrWire _ (by simp [noOpExpr, hh0NoneNo])
       (fun ρ ⟨hp, _⟩ hρ => ⟨trivial, (hPre ρ hp hρ).2.2.2.1⟩)
-      (fun ρ ⟨hp, _⟩ hρ => ⟨fsHookStepInv_hr12 hCnt (Nat.le_add_right u0 2) hu2 hRMono _ _ (hPre ρ hp hρ).2.2.2.2.2.2.2.2, fun _ _ _ h => nomatch h⟩)
-  · exact SubstSrcOK.ret_noOp_fs (Γ := _ :: Γ) (isWireOnly_liftEnv1 hwEnv) ((isWireOnly_renameM _ _).trans hrWire) _
-      (by simp [noOpExpr, Expr.v0, hh0SomeNo])
-      (by fs_prep; rintro ρ' ⟨hp, _⟩ hρ'; rcases ρ' with _ | ⟨x, ρ⟩; rw [evalEnvMap_liftEnv1]
+      (fun ρ ⟨hp, _⟩ hρ => ⟨fsHookStepInv_hr12 H.hCnt (Nat.le_add_right u0 2) H.hu2 H.hRMono _ _
+        (hPre ρ hp hρ).2.2.2.2.2.2.2.2, fun _ _ _ h => nomatch h⟩)
+  · exact retF (wL1 hwEnv) (isWireOnly_wk1 hrWire) _ (by simp [noOpExpr, Expr.v0, hh0SomeNo])
+      (by rintro (_ | ⟨x, ρ⟩) ⟨hp, _⟩ hρ'; erw [evalEnvMap_liftEnv1]
           exact ⟨⟨trivial, trivial⟩, hh0SomeFit x _ (hPre ρ hp hρ'.2).2.2.2.1⟩)
-      (by fs_prep; rintro ρ' ⟨hp, hPost⟩ hρ'; rcases ρ' with _ | ⟨⟨rs', idx', pub, pl⟩, ρ⟩
-          have hPre0 := hPre ρ hp hρ'.2; rw [evalEnvMap_liftEnv1]; erw [exprWk1_eval]
-          dsimp only [exprWk1, Expr.renameM, compilePureAuxExpr, Expr.v0, Expr.eval, mapVarAux, Env.get_cons_zero, Env.get_cons_succ]
-          rw [hh0SomeEval]; refine ⟨fsHookStepInv_hr12 hCnt (Nat.le_add_right u0 2) hu2 hRMono _ _ hPre0.2.2.2.2.2.2.2.2, ?_⟩
+      (by rintro (_ | ⟨⟨rs', idx', pub, pl⟩, ρ⟩) ⟨hp, hPost⟩ hρ'
+          have hPre0 := hPre ρ hp hρ'.2; erw [evalEnvMap_liftEnv1]
+          dsimp only [Expr.v0]; fs_eval; erw [hh0SomeEval, exprWk1_eval]
+          refine ⟨fsHookStepInv_hr12 H.hCnt (Nat.le_add_right u0 2) H.hu2 H.hRMono _ _
+            hPre0.2.2.2.2.2.2.2.2, ?_⟩
           intro v' idx mOut hSome
           rcases Prod.mk.inj (Option.some.inj (Option.some.inj hSome)) with ⟨rfl, hRest⟩
-          rcases Prod.mk.inj hRest with ⟨rfl, rfl⟩
-          dsimp only [shiftedFsRecvPost] at hPost
+          rcases Prod.mk.inj hRest with ⟨rfl, rfl⟩; dsimp only [shiftedFsRecvPost] at hPost
           have hc60 : (2 : ℕ) ^ 60 ≤ 2 ^ 192 := Nat.pow_le_pow_right (by decide : 0 < 2) (by decide)
-          exact ⟨hPost.2.2.2.1.trans hBAcc, lt_of_lt_of_le hPost.2.2.2.2.1 hc60, fsRecvMsgOK_of_bytes_sum hPost.2.2.2.2.2,
+          exact ⟨hPost.2.2.2.1.trans H.hBAcc, lt_of_lt_of_le hPost.2.2.2.2.1 hc60,
+            fsRecvMsgOK_of_bytes_sum hPost.2.2.2.2.2,
             fun x hx => by cases Sum.inl.inj hx; exact ⟨hPost.1, hPost.2.1⟩,
             hPost.2.2.1.trans (Nat.add_le_add_right (Nat.min_le_right _ _) _)⟩)
 
-/-- Helper: `SessOK` for `fsTransFindE L (.snd (.snd (getBkE hE sIdxE))) (.pair hdrE ctE)` (`cntPre * 375000000`). -/
-private theorem matched_sessOK {B0 L n cntPre pqB addrB : ℕ} (hw64 : 64 ≤ w) (hℓ : ℓ < 10 ^ 6) (hL : Fits w L)
-    (hOps : fsRCerts B0 pqB addrB n) {t1 t2 t3 : Ty (prngSigAt ℓ Pt)} {Γ : List (Ty (prngSigAt ℓ Pt))}
-    {P₀ : Env (mCtx Γ) → Prop} (hE : Expr (fOps B0) Γ (hsBookTailTy t1 t2 t3)) (sIdxE : Expr (fOps B0) Γ .nat)
-    (hdrE : Expr (fOps B0) Γ ckaHdrT) (ctE : Expr (fOps B0) Γ (.base .ct))
-    (hhNo : noOpExpr hE = true) (hsNo : noOpExpr sIdxE = true) (hhdrNo : noOpExpr hdrE = true) (hctNo : noOpExpr ctE = true)
-    (hAux : ∀ ρM, P₀ ρM → ρM.get (auxV Γ) = (idOf .A, idOf .B))
-    (hProps : ∀ ρM, P₀ ρM →
-      exprFitsW w (aEnc ℓ Pt) (cP B0 hE) ρM ∧ exprFitsW w (aEnc ℓ Pt) (cP B0 sIdxE) ρM ∧
-      exprFitsW w (aEnc ℓ Pt) (cP B0 hdrE) ρM ∧ exprFitsW w (aEnc ℓ Pt) (cP B0 ctE) ρM ∧
-      FsBookStrongTblOK ℓ cntPre Pt ((cP B0 hE).eval ρM).2.2.2.1 ∧
-      ((cP B0 ctE).eval ρM).2.1.1.length ≤ fsRecvByteCap ℓ n) :
-    SessOK w (aEnc ℓ Pt) Ans Wd P₀ (lRE0 (cP B0 (fsTransFindE L (.snd (.snd (getBkE hE sIdxE))) (.pair hdrE ctE))))
-      (fun _ _ => True) (cntPre * 375000000) := by
+private theorem getBk_fit {P₀ : Env (mCtx Γ) → Prop}
+    (hE : fE B0 Γ (hsBookTailTy t1 t2 t3)) (sIdxE : fE B0 Γ .nat)
+    (hProps : ∀ ρM, P₀ ρM → exprFitsW w sEnc (cP B0 hE) ρM ∧ exprFitsW w sEnc (cP B0 sIdxE) ρM) :
+    ∀ ρM, P₀ ρM → exprFitsW w sEnc (cP B0 (getBkE hE sIdxE)) ρM := by
   have h0Fit : Fits w 0 := Nat.two_pow_pos w
-  have hTr : SessOK w (aEnc ℓ Pt) Ans Wd P₀ (lRE0 (cP B0 (.snd (.snd (getBkE hE sIdxE)))))
-      (fun _ l => (List.take L l).length ≤ cntPre ∧ ∀ e ∈ List.take L l, e.2.2.2.1.1.length ≤ 6 * ℓ + 2 ^ 23) 0 :=
-    (sessOK_of_noOp_fs (.snd (.snd (getBkE hE sIdxE))) (by simp [noOpExpr, Expr.v0, hhNo, hsNo]) fun ρM hp => by
-      obtain ⟨fh, fs, _, _, _, _⟩ := hProps ρM hp
-      dsimp only [mapVarAux, Env.get_cons_zero, Env.get_cons_succ, exprWk1, Expr.renameM, getBkE, compilePureAuxExpr, exprFitsW, Expr.v0, Expr.eval]
-      refine ⟨⟨fh, fs⟩, ?_⟩; cases ((cP B0 hE).eval ρM).2.2.2.1 ((cP B0 sIdxE).eval ρM) with
-      | none => exact ⟨trivial, h0Fit, trivial⟩ | some _ => exact trivial).conseq (fun _ h => h)
-      (fun ρM l hp hEq => by
-        subst hEq; obtain ⟨_, _, _, _, hBkTbl, _⟩ := hProps ρM hp
-        dsimp only [mapVarAux, Env.get_cons_zero, Env.get_cons_succ, exprWk1, Expr.renameM, getBkE, compilePureAuxExpr, Expr.v0, Expr.eval]
-        rcases hget : ((cP B0 hE).eval ρM).2.2.2.1 ((cP B0 sIdxE).eval ρM) with _ | b
-        · exact ⟨(List.length_take_le' L []).trans (Nat.zero_le _), fun _ hm => nomatch List.mem_of_mem_take hm⟩
-        · have hb := hBkTbl _ b hget
-          exact ⟨(List.length_take_le' L b.2.2).trans hb.2.1, fun e he => hb.2.2 e (List.mem_of_mem_take he)⟩) le_rfl
-  have hHc : SessOK w (aEnc ℓ Pt) Ans Wd P₀ (lRE0 (cP B0 (.pair hdrE ctE))) (fun _ cval => cval.2.2.1.1.length ≤ fsRecvByteCap ℓ n) 0 :=
+  intro ρM hp; obtain ⟨fh, fs⟩ := hProps ρM hp
+  dsimp only [getBkE, compilePureAuxExpr, exprFitsW, Expr.v0]; fs_eval
+  refine ⟨⟨fh, fs⟩, ?_⟩
+  cases ((cP B0 hE).eval ρM).2.2.2.1 ((cP B0 sIdxE).eval ρM) with
+  | none => exact ⟨trivial, h0Fit, trivial⟩ | some _ => exact trivial
+
+private theorem getBkTr_sessOK {RInv : ℕ → rStD → Prop} (_H : RH RInv) {P₀ : Env (mCtx Γ) → Prop}
+    (hE : fE B0 Γ (hsBookTailTy t1 t2 t3)) (sIdxE : fE B0 Γ .nat)
+    (hhNo : noOpExpr hE = true) (hsNo : noOpExpr sIdxE = true)
+    (hProps : ∀ ρM, P₀ ρM → exprFitsW w sEnc (cP B0 hE) ρM ∧
+      exprFitsW w sEnc (cP B0 sIdxE) ρM ∧ BkOK cntPre Pt ((cP B0 hE).eval ρM).2.2.2.1) :
+    SessOK w sEnc Ans Wd P₀ (lRE0 (cP B0 (.snd (.snd (getBkE hE sIdxE)))))
+      (fun _ l => (List.take L l).length ≤ cntPre ∧
+        ∀ e ∈ List.take L l, e.2.2.2.1.1.length ≤ 6 * ℓ + 2 ^ 23) 0 :=
+  (sessOK_of_noOp_fs (.snd (.snd (getBkE hE sIdxE))) (by simp [noOpExpr, Expr.v0, hhNo, hsNo])
+    (getBk_fit hE sIdxE fun ρM hp => ⟨(hProps ρM hp).1, (hProps ρM hp).2.1⟩)).conseq
+    (fun _ h => h) (fun ρM l hp hEq => by
+      subst hEq; have hBkTbl := (hProps ρM hp).2.2
+      dsimp only [getBkE, Expr.v0]; fs_eval
+      rcases hget : ((cP B0 hE).eval ρM).2.2.2.1 ((cP B0 sIdxE).eval ρM) with _ | b
+      · exact ⟨(List.length_take_le' L []).trans (Nat.zero_le _),
+          fun _ hm => nomatch List.mem_of_mem_take hm⟩
+      · have hb := hBkTbl _ b hget
+        exact ⟨(List.length_take_le' L b.2.2).trans hb.2.1,
+          fun e he => hb.2.2 e (List.mem_of_mem_take he)⟩) le_rfl
+
+private theorem matched_sessOK {RInv : ℕ → rStD → Prop} (H : RH RInv) {P₀ : Env (mCtx Γ) → Prop}
+    (hE : fE B0 Γ (hsBookTailTy t1 t2 t3)) (sIdxE : fE B0 Γ .nat)
+    (hdrE : fE B0 Γ ckaHdrT) (ctE : fE B0 Γ (.base .ct))
+    (hhNo : noOpExpr hE = true) (hsNo : noOpExpr sIdxE = true)
+    (hhdrNo : noOpExpr hdrE = true) (hctNo : noOpExpr ctE = true)
+    (hAux : ∀ ρM, P₀ ρM → ρM.get (auxV Γ) = (idOf .A, idOf .B))
+    (hProps : ∀ ρM, P₀ ρM → exprFitsW w sEnc (cP B0 hE) ρM ∧ exprFitsW w sEnc (cP B0 sIdxE) ρM ∧
+      exprFitsW w sEnc (cP B0 hdrE) ρM ∧ exprFitsW w sEnc (cP B0 ctE) ρM ∧
+      BkOK cntPre Pt ((cP B0 hE).eval ρM).2.2.2.1 ∧
+      ((cP B0 ctE).eval ρM).2.1.1.length ≤ fsRecvByteCap ℓ n) :
+    SessOK w sEnc Ans Wd P₀
+      (lRE0 (cP B0 (fsTransFindE L (.snd (.snd (getBkE hE sIdxE))) (.pair hdrE ctE))))
+      (fun _ _ => True) (cntPre * 375000000) := by
+  have hTr := getBkTr_sessOK H hE sIdxE hhNo hsNo fun ρM hp =>
+    ⟨(hProps ρM hp).1, (hProps ρM hp).2.1, (hProps ρM hp).2.2.2.2.1⟩
+  have hHc : SessOK w sEnc Ans Wd P₀ (lRE0 (cP B0 (.pair hdrE ctE)))
+      (fun _ cval => cval.2.2.1.1.length ≤ fsRecvByteCap ℓ n) 0 :=
     (sessOK_of_noOp_fs (w := w) (.pair hdrE ctE) (by simp [noOpExpr, hhdrNo, hctNo])
-      fun ρM hp => by dsimp only [compilePureAuxExpr, exprFitsW]; exact ⟨(hProps ρM hp).2.2.1, (hProps ρM hp).2.2.2.1⟩).conseq (fun _ h => h)
-      (fun ρM cval hp hEq => by subst hEq; exact (hProps ρM hp).2.2.2.2.2) le_rfl
-  exact (fsTransFindE_sessOK hw64 hℓ hL hOps (.snd (.snd (getBkE hE sIdxE))) (.pair hdrE ctE) hAux hTr hHc).conseq
+      fun ρM hp => by dsimp only [compilePureAuxExpr, exprFitsW]; exact ⟨(hProps ρM hp).2.2.1, (hProps ρM hp).2.2.2.1⟩).conseq
+      (fun _ h => h) (fun ρM cval hp hEq => by subst hEq; exact (hProps ρM hp).2.2.2.2.2) le_rfl
+  exact (fsTransFindE_sessOK H.hw64 H.hℓ H.hL H.hOps
+    (.snd (.snd (getBkE hE sIdxE))) (.pair hdrE ctE) hAux hTr hHc).conseq
     (fun _ h => h) (fun _ _ _ _ => trivial) (Nat.zero_add _).le
 
-private abbrev mkH4Expr (B0 L : ℕ) {t1 t2 t3 : Ty (prngSigAt ℓ Pt)} {Γ : List (Ty (prngSigAt ℓ Pt))}
-    (h0E h1E : Expr (fOps B0) Γ (hsBookTailTy t1 t2 t3)) (sIdxE msgIdxE : Expr (fOps B0) Γ .nat)
-    (hdrE : Expr (fOps B0) Γ ckaHdrT) (ctE : Expr (fOps B0) Γ (.base .ct)) :
-    Expr (fOps B0) Γ (hsBookTailTy t1 t2 t3) :=
-  setBkE h1E sIdxE (.pair (.fst (getBkE h1E sIdxE)) (.pair (.fst (.snd (getBkE h1E sIdxE)))
-    (fsTransFilterE L (.snd (.snd (getBkE h1E sIdxE)))
-      (Expr.caseOpt (fsTransFindE L (.snd (.snd (getBkE h0E sIdxE))) (.pair hdrE ctE)) msgIdxE (.fst .v0)))))
-
-/-- Helper: `SessOK` for `mkH4Expr B0 L h0E h1E sIdxE msgIdxE hdrE ctE` (`cntPre * 375000000` work). -/
-private theorem filterSetBk_sessOK {B0 L n cntPre cntPost pqB addrB : ℕ}
-    (hw64 : 64 ≤ w) (hℓ : ℓ < 10 ^ 6) (hL : Fits w L) (hCntLtL : cntPre < L) (hCnt : cntPre ≤ cntPost)
-    (hOps : fsRCerts B0 pqB addrB n) {t1 t2 t3 : Ty (prngSigAt ℓ Pt)}
-    {HPrefix1 : (mTy t1).denote × (mTy t2).denote × (mTy t3).denote → Prop}
-    {Γ : List (Ty (prngSigAt ℓ Pt))} {P₀ : Env (mCtx Γ) → Prop}
-    (h0E h1E : Expr (fOps B0) Γ (hsBookTailTy t1 t2 t3)) (sIdxE msgIdxE : Expr (fOps B0) Γ .nat)
-    (hdrE : Expr (fOps B0) Γ ckaHdrT) (ctE : Expr (fOps B0) Γ (.base .ct))
-    (hh0No : noOpExpr h0E = true) (hh1No : noOpExpr h1E = true) (hsNo : noOpExpr sIdxE = true)
-    (hmNo : noOpExpr msgIdxE = true) (hhdrNo : noOpExpr hdrE = true) (hctNo : noOpExpr ctE = true)
+private theorem matchedOrFalse_sessOK {RInv : ℕ → rStD → Prop} (H : RH RInv)
+    {P₀ : Env (mCtx Γ) → Prop} (h0E : fE B0 Γ (hsBookTailTy t1 t2 t3))
+    (sIdxE : fE B0 Γ .nat) (hdrE : fE B0 Γ ckaHdrT)
+    (ctE : fE B0 Γ (.base .ct)) (noneE : fE B0 Γ .bool)
+    (hh0No : noOpExpr h0E = true) (hsNo : noOpExpr sIdxE = true)
+    (hhdrNo : noOpExpr hdrE = true) (hctNo : noOpExpr ctE = true) (hNoneNo : noOpExpr noneE = true)
     (hAux : ∀ ρM, P₀ ρM → ρM.get (auxV Γ) = (idOf .A, idOf .B))
-    (hProps : ∀ ρM, P₀ ρM →
-      exprFitsW w (aEnc ℓ Pt) (cP B0 h0E) ρM ∧ exprFitsW w (aEnc ℓ Pt) (cP B0 h1E) ρM ∧
-      exprFitsW w (aEnc ℓ Pt) (cP B0 sIdxE) ρM ∧ exprFitsW w (aEnc ℓ Pt) (cP B0 msgIdxE) ρM ∧
-      exprFitsW w (aEnc ℓ Pt) (cP B0 hdrE) ρM ∧ exprFitsW w (aEnc ℓ Pt) (cP B0 ctE) ρM ∧
-      ValFitsW w (aEnc ℓ Pt) (mTy (hsBookTailTy t1 t2 t3)) ((cP B0 h1E).eval ρM) ∧
-      HPrefix1 (((cP B0 h1E).eval ρM).1, ((cP B0 h1E).eval ρM).2.1, ((cP B0 h1E).eval ρM).2.2.1) ∧
-      FsBookStrongTblOK ℓ cntPre Pt ((cP B0 h0E).eval ρM).2.2.2.1 ∧
-      FsBookStrongTblOK ℓ cntPre Pt ((cP B0 h1E).eval ρM).2.2.2.1 ∧
-      Fits w ((cP B0 sIdxE).eval ρM) ∧ ((cP B0 ctE).eval ρM).2.1.1.length ≤ fsRecvByteCap ℓ n) :
-    SessOK w (aEnc ℓ Pt) Ans Wd P₀ (lRE0 (cP B0 (mkH4Expr B0 L h0E h1E sIdxE msgIdxE hdrE ctE)))
-      (fun _ (h4Val : (mTy (hsBookTailTy t1 t2 t3)).denote) =>
-        ValFitsW w (aEnc ℓ Pt) (mTy (hsBookTailTy t1 t2 t3)) h4Val ∧
-        HPrefix1 (h4Val.1, h4Val.2.1, h4Val.2.2.1) ∧ FsBookStrongTblOK ℓ cntPost Pt h4Val.2.2.2.1)
-      (cntPre * 375000000) := by
-  have h0Fit : Fits w 0 := Nat.two_pow_pos w
-  have hBk1Fit : ∀ ρM, P₀ ρM → exprFitsW w (aEnc ℓ Pt) (cP B0 (getBkE h1E sIdxE)) ρM := by
-    intro ρM hp; obtain ⟨_, fh1, fs, _, _, _, _⟩ := hProps ρM hp
-    dsimp only [mapVarAux, Env.get_cons_zero, Env.get_cons_succ, exprWk1, Expr.renameM, getBkE, compilePureAuxExpr, exprFitsW, Expr.v0, Expr.eval]
-    refine ⟨⟨fh1, fs⟩, ?_⟩; cases ((cP B0 h1E).eval ρM).2.2.2.1 ((cP B0 sIdxE).eval ρM) with
-    | none => exact ⟨trivial, h0Fit, trivial⟩ | some _ => exact trivial
-  have hMatch := matched_sessOK hw64 hℓ hL hOps h0E sIdxE hdrE ctE hh0No hsNo hhdrNo hctNo hAux
-    fun ρM hp => by obtain ⟨fh0, _, fs, _, fhdr, fct, _, _, hBk0, _, _, hctLen⟩ := hProps ρM hp; exact ⟨fh0, fs, fhdr, fct, hBk0, hctLen⟩
-  have hDrop : SessOK w (aEnc ℓ Pt) Ans Wd P₀
-      (lRE0 (cP B0 (Expr.caseOpt (fsTransFindE L (.snd (.snd (getBkE h0E sIdxE))) (.pair hdrE ctE)) msgIdxE (.fst .v0))))
-      (fun _ _ => True) (cntPre * 375000000) :=
-    (liftReE_caseOpt (Qa := fun _ _ => True) (Q := fun _ _ => True) (Bbody := 0) hMatch (fun _ _ _ _ => trivial)
-      ((sessOK_of_noOp_fs (w := w) msgIdxE hmNo fun ρM ⟨hp, _⟩ => (hProps ρM hp).2.2.2.1).conseq (fun _ h => h) (fun _ _ _ _ => trivial) le_rfl)
-      ((sessOK_of_noOp_fs (w := w) (.fst (.v0 : Expr (fOps B0) _ _)) rfl fun _ _ => by dsimp only [compilePureAuxExpr, Expr.v0, exprFitsW]).conseq
-        (fun _ h => h) (fun _ _ _ _ => trivial) le_rfl)).conseq (fun _ h => h) (fun _ _ _ _ => trivial) (Nat.add_zero _).le
-  have hTr1 : SessOK w (aEnc ℓ Pt) Ans Wd P₀ (lRE0 (cP B0 (.snd (.snd (getBkE h1E sIdxE)))))
-      (fun _ l => (List.take L l).length ≤ cntPre ∧ ∀ e ∈ List.take L l, e.2.2.2.1.1.length ≤ 6 * ℓ + 2 ^ 23) 0 :=
-    (sessOK_of_noOp_fs (.snd (.snd (getBkE h1E sIdxE))) (by simp [noOpExpr, Expr.v0, hh1No, hsNo]) hBk1Fit).conseq
-      (fun _ h => h) (fun ρM l hp hEq => by
-        subst hEq; have hBk1 := (hProps ρM hp).2.2.2.2.2.2.2.2.2.1
-        dsimp only [mapVarAux, Env.get_cons_zero, Env.get_cons_succ, exprWk1, Expr.renameM, getBkE, compilePureAuxExpr, Expr.v0, Expr.eval]
-        rcases hget : ((cP B0 h1E).eval ρM).2.2.2.1 ((cP B0 sIdxE).eval ρM) with _ | b
-        · exact ⟨(List.length_take_le' L []).trans (Nat.zero_le _), fun _ hm => nomatch List.mem_of_mem_take hm⟩
-        · have hb := hBk1 _ b hget
-          exact ⟨(List.length_take_le' L b.2.2).trans hb.2.1, fun e he => hb.2.2 e (List.mem_of_mem_take he)⟩) le_rfl
-  have hTrs' := OuterDFFsAdapters.SessOK.withValFitsW (fsTransFilterE_sessOK hL (.snd (.snd (getBkE h1E sIdxE))) _ hTr1 hDrop)
-  have hNewBk := liftReE_some (liftReE_pair (sessOK_of_noOp_fs (.fst (getBkE h1E sIdxE)) (by simp [noOpExpr, Expr.v0, hh1No, hsNo]) hBk1Fit)
-    (liftReE_pair (sessOK_of_noOp_fs (.fst (.snd (getBkE h1E sIdxE))) (by simp [noOpExpr, Expr.v0, hh1No, hsNo]) hBk1Fit) hTrs'))
-  have hTset := liftReE_tset (sessOK_of_noOp_fs (.fst (.snd (.snd (.snd h1E)))) (by simp [noOpExpr, hh1No]) fun ρM hp => (hProps ρM hp).2.1)
-    (sessOK_of_noOp_fs sIdxE hsNo fun ρM hp => (hProps ρM hp).2.2.1) hNewBk
-  exact (OuterDFFsAdapters.SessOK.withValFitsW (liftReE_pair
-    (sessOK_of_noOp_fs (.fst h1E) (by simp [noOpExpr, hh1No]) fun ρM hp => (hProps ρM hp).2.1)
-    (liftReE_pair (sessOK_of_noOp_fs (.fst (.snd h1E)) (by simp [noOpExpr, hh1No]) fun ρM hp => (hProps ρM hp).2.1)
-      (liftReE_pair (sessOK_of_noOp_fs (.fst (.snd (.snd h1E))) (by simp [noOpExpr, hh1No]) fun ρM hp => (hProps ρM hp).2.1)
-        (liftReE_pair hTset (sessOK_of_noOp_fs (.snd (.snd (.snd (.snd h1E)))) (by simp [noOpExpr, hh1No]) fun ρM hp => (hProps ρM hp).2.1)))))).conseq
-    (fun _ h => h) (fun ρM h4Val hp ⟨⟨hEq1, hEq2, hEq3, ⟨t0, s0, bOpt, ht0, _, ⟨⟨scV, cntV, l'⟩, ⟨_, hcntEq, ⟨htkLen, htkMem⟩, _⟩, hbOptEq⟩, hTblEq⟩, _⟩, hh4Vf⟩ => by
-      subst hbOptEq; obtain ⟨_, _, _, _, _, _, hh1Vf, hPref1, _, hBk1, hsFit, _⟩ := hProps ρM hp
-      dsimp only at hcntEq htkLen htkMem
-      have hlLen : l'.length ≤ cntPre := by rw [List.length_take] at htkLen; omega
-      have htkEq : List.take L l' = l' := List.take_of_length_le (by omega)
-      have hcntLe : cntV ≤ cntPre := by
-        rw [hcntEq]; have hBkP := getBookAt_props hh1Vf hBk1 _ hsFit
-        dsimp only [mapVarAux, Env.get_cons_zero, Env.get_cons_succ, exprWk1, Expr.renameM, getBkE, compilePureAuxExpr, Expr.v0, Expr.eval]
-        cases hget : ((cP B0 h1E).eval ρM).2.2.2.1 ((cP B0 sIdxE).eval ρM) with
-        | none => exact Nat.zero_le _ | some b => dsimp only at hBkP; rw [hget] at hBkP; exact hBkP.2.1
-      refine ⟨hh4Vf, by rw [hEq1, hEq2, hEq3]; exact hPref1, ?_⟩
-      rw [hTblEq, ht0]; intro s bk hs; by_cases heq : s = s0
-      · subst heq; rw [Function.update_self] at hs; injection hs with hs'; subst hs'
-        exact ⟨hcntLe.trans hCnt, hlLen.trans hCnt, fun e he => htkMem e (htkEq.symm ▸ he)⟩
-      · rw [Function.update_of_ne heq] at hs; exact (hBk1 s bk hs).mono hCnt) (by omega)
-
-/-- Shared `.ij` / `.dl` router query block after `matched` check (`cntPre * 375000000 + max (qB .dl) (qB .ij)`). -/
-private theorem fsRecvIjDlQuery_substSrcOK {n q uMax : ℕ} {stage la : Bool}
-    {sIdx qep' qR B0 L maxAccCap cntPre u1 pqB addrB : ℕ} {RInv : ℕ → (routerStTy ℓ Pt).denote → Prop}
-    {qB : FSHdrTag → ℕ} (hc : rCert stage la sIdx qR RInv n uMax qB) (hAns : FsChalAnsOK ℓ w n q hw0 Ans)
-    (hOps : fsRCerts B0 pqB addrB n) (hw64 : 64 ≤ w) (hℓ : ℓ < 10 ^ 6) (hL : Fits w L) (hsIdxFit : Fits w sIdx)
-    (huAcc : uMax * (maxForwardJumps + 1) ≤ maxAccCap) (hCapAcc : fsCapNat ≤ maxAccCap)
-    (hAcc192 : maxAccCap < 2 ^ 192) (hu1 : u1 + 1 ≤ uMax) {t1 t2 t3 : Ty (prngSigAt ℓ Pt)}
-    {Γ : List (Ty (prngSigAt ℓ Pt))} {Δ : List (Ty (atomicSig ℓ Pt))}
-    (envMap : ∀ ⦃u⦄, Var (mCtx Γ) u → Expr aOps Δ u) (rExpr : Expr aOps Δ (routerStTy ℓ Pt))
-    (h0E : Expr (fOps B0) Γ (hsBookTailTy t1 t2 t3)) (sIdxE : Expr (fOps B0) Γ .nat)
-    (hdrE : Expr (fOps B0) Γ ckaHdrT) (ctE : Expr (fOps B0) Γ (.base .ct))
-    (sIdxWkE : Expr (fOps B0) (.prod .nat ckaHdrCtT :: Γ) .nat)
-    (hdrWkE : Expr (fOps B0) (.prod .nat ckaHdrCtT :: Γ) ckaHdrT)
-    (ctWkE : Expr (fOps B0) (.prod .nat ckaHdrCtT :: Γ) (.base .ct))
-    {P : Env Δ → Prop} (hwEnv : ∀ ⦃u⦄ v, isWireOnly (envMap (u := u) v) = true) (hrWire : isWireOnly rExpr = true)
-    (hh0No : noOpExpr h0E = true) (hsNo : noOpExpr sIdxE = true) (hhdrNo : noOpExpr hdrE = true) (hctNo : noOpExpr ctE = true)
-    (hsWkNo : noOpExpr sIdxWkE = true) (hhdrWkNo : noOpExpr hdrWkE = true) (hctWkNo : noOpExpr ctWkE = true)
-    (hsWkFit : ∀ x ρM, exprFitsW w (aEnc ℓ Pt) (cP B0 sIdxE) ρM → exprFitsW w (aEnc ℓ Pt) (cP B0 sIdxWkE) (.cons x ρM))
-    (hhdrWkFit : ∀ x ρM, exprFitsW w (aEnc ℓ Pt) (cP B0 hdrE) ρM → exprFitsW w (aEnc ℓ Pt) (cP B0 hdrWkE) (.cons x ρM))
-    (hctWkFit : ∀ x ρM, exprFitsW w (aEnc ℓ Pt) (cP B0 ctE) ρM → exprFitsW w (aEnc ℓ Pt) (cP B0 ctWkE) (.cons x ρM))
-    (hsWkEval : ∀ x ρM, (cP B0 sIdxWkE).eval (.cons x ρM) = (cP B0 sIdxE).eval ρM)
-    (hhdrWkEval : ∀ x ρM, (cP B0 hdrWkE).eval (.cons x ρM) = (cP B0 hdrE).eval ρM)
-    (hctWkEval : ∀ x ρM, (cP B0 ctWkE).eval (.cons x ρM) = (cP B0 ctE).eval ρM)
-    (hAux : ∀ ρ, P ρ → (evalEnvMap envMap ρ).get (auxV Γ) = (idOf .A, idOf .B))
-    {hdr0 : (mTy ckaHdrT).denote} {ct0 : (lctT (ℓ := ℓ) (Pt := Pt)).denote}
-    (hLR0 : LocalRouterIn (ℓ := ℓ) (Pt := Pt) (fsAuthCapK ℓ) (fsAuthCapIn ℓ n) (maxWNat w) .dl (hdr0, ct0))
-    (hctLen0 : ct0.2.1.1.length ≤ fsRecvByteCap ℓ n) (hPre : ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ →
-      let ρM := evalEnvMap envMap ρ
-      exprFitsW w (aEnc ℓ Pt) (cP B0 h0E) ρM ∧ exprFitsW w (aEnc ℓ Pt) (cP B0 sIdxE) ρM ∧
-      exprFitsW w (aEnc ℓ Pt) (cP B0 hdrE) ρM ∧ exprFitsW w (aEnc ℓ Pt) (cP B0 ctE) ρM ∧
-      Fits w ((cP B0 sIdxE).eval ρM) ∧ FsBookStrongTblOK ℓ cntPre Pt ((cP B0 h0E).eval ρM).2.2.2.1 ∧
-      (cP B0 hdrE).eval ρM = hdr0 ∧ (cP B0 ctE).eval ρM = ct0 ∧ RInv u1 (rExpr.eval ρ)) :
-    FSOK stage la sIdx qep' qR B0 envMap rExpr P
-      (.caseOpt (fsTransFindE L (.snd (.snd (getBkE h0E sIdxE))) (.pair hdrE ctE))
-        (.query (I := fsMultiHdrIface ℓ Pt) FSHdrTag.ij (.pair sIdxE (.pair hdrE ctE)))
-        (.query (I := fsMultiHdrIface ℓ Pt) FSHdrTag.dl (.pair sIdxWkE (.pair hdrWkE ctWkE))))
-      (fun _ qres => RInv (u1 + 1) qres.2 ∧
-        ValFitsW w (aEnc ℓ Pt) (.opt (.sum .unit (.prod .nat (.opt (.prod lpubT PlainT))))) qres.1 ∧
-        ∀ idx mo, qres.1 = some (.inr (idx, mo)) → idx ≤ maxAccCap ∧ idx < 2 ^ 192 ∧ ∀ m, mo = some m → FsRecvMsgOK ℓ n Pt m)
-      (cntPre * 375000000 + max (qB .dl) (qB .ij)) := by
-  refine SubstSrcOK.pointwise _ fun ρ₀ hp₀ hρ₀ => ?_
-  obtain ⟨fh0, fs, fhdr, fct, hsFit, hBk0, hhdrEq, hctEq, hR1⟩ := hPre ρ₀ hp₀ hρ₀
-  have hctLen : ((cP B0 ctE).eval (evalEnvMap envMap ρ₀)).2.1.1.length ≤ fsRecvByteCap ℓ n := hctEq ▸ hctLen0
-  have hMatch := matched_sessOK (P₀ := fun ρM => ρM = evalEnvMap envMap ρ₀) hw64 hℓ hL hOps h0E sIdxE hdrE ctE
-    hh0No hsNo hhdrNo hctNo (fun _ hEq => by subst hEq; exact hAux ρ₀ hp₀)
-    (fun _ hEq => by subst hEq; exact ⟨fh0, fs, fhdr, fct, hBk0, hctLen⟩)
-  refine SubstSrcOK.le_work (B := cntPre * 375000000 + max (qB .ij) (qB .dl)) (by omega) ?_
-  refine SubstSrcOK.caseOpt_fsPure hwEnv hMatch (fun _ hEq _ => by subst hEq; rfl) ?_ ?_
-  · refine (SubstSrcOK.withValFitsW (SubstSrcOK.query_router_noOp (qep' := qep') (B0 := B0) (Γ := Γ)
-        (Q := fun _ y => RInv (u1 + 1) y.2 ∧ ∀ idx mo, y.1 = some (Sum.inr (idx, mo)) →
-          idx ≤ maxAccCap ∧ idx < 2 ^ 192 ∧ ∀ m, mo = some m → FsRecvMsgOK ℓ n Pt m)
-        hc .ij u1 envMap rExpr (.pair sIdxE (.pair hdrE ctE)) hwEnv (by simp [noOpExpr, hsNo, hhdrNo, hctNo]) hrWire
-        (fun ρ ⟨hEq, _⟩ => by subst ρ; rw [compilePureAuxExpr_fsMulti_eq_fsPure]; exact ⟨fs, fhdr, fct⟩)
-        (fun ρ ⟨hEq, _⟩ => by
-          subst ρ; rw [compilePureAuxExpr_fsMulti_eq_fsPure]
-          dsimp only [fsMultiPureAuxBundle, fsPureAuxBundle, compilePureAuxExpr, Expr.eval]; erw [hhdrEq, hctEq]
-          exact ⟨⟨hu1, hsIdxFit, hsFit, hLR0⟩, hR1⟩)
-        (fun ρ y ⟨hEq, _⟩ hqp hri => ⟨hri, fun idx mo hy => by
-          subst ρ; rw [compilePureAuxExpr_fsMulti_eq_fsPure] at hqp
-          dsimp only [mapVarAux, Env.get_cons_zero, Env.get_cons_succ, exprWk1, Expr.renameM, toFsMultiDom, toFsMultiCod, compilePureAuxExpr, Expr.eval] at hqp
-          rw [hy] at hqp
-          exact fsRecvOut_of_qPost_ij hAns hCapAcc ((Nat.mul_le_mul_right _ hu1).trans huAcc) hAcc192 _ hctLen idx mo hqp⟩))).conseq
-      (fun _ h => h) (fun _ _ _ ⟨⟨hri, hout⟩, hvf⟩ => ⟨hri, hvf.1, hout⟩) le_rfl
-  · refine (SubstSrcOK.withValFitsW (SubstSrcOK.query_router_noOp (qep' := qep') (B0 := B0) (Γ := .prod .nat ckaHdrCtT :: Γ)
-        (Q := fun _ y => RInv (u1 + 1) y.2 ∧ ∀ idx mo, y.1 = some (Sum.inr (idx, mo)) →
-          idx ≤ maxAccCap ∧ idx < 2 ^ 192 ∧ ∀ m, mo = some m → FsRecvMsgOK ℓ n Pt m)
-        hc .dl u1 (liftEnv1 envMap) (exprWk1 rExpr) (.pair sIdxWkE (.pair hdrWkE ctWkE))
-        (isWireOnly_liftEnv1 hwEnv) (by simp [noOpExpr, hsWkNo, hhdrWkNo, hctWkNo]) ((isWireOnly_renameM _ _).trans hrWire)
-        (by fs_prep; rintro ρ' ⟨hEq, _⟩; rcases ρ' with _ | ⟨x, ρ⟩; dsimp only [envTl_cons] at hEq; subst ρ
-            rw [evalEnvMap_liftEnv1]; exact ⟨hsWkFit x _ fs, hhdrWkFit x _ fhdr, hctWkFit x _ fct⟩)
-        (by fs_prep; rintro ρ' ⟨hEq, _⟩; rcases ρ' with _ | ⟨x, ρ⟩; dsimp only [envTl_cons] at hEq; subst ρ
-            rw [evalEnvMap_liftEnv1, exprWk1_eval]
-            dsimp only [fsMultiPureAuxBundle, fsPureAuxBundle, mapVarAux, Env.get_cons_zero, Env.get_cons_succ, exprWk1, Expr.renameM, compilePureAuxExpr, Expr.eval]
-            erw [hsWkEval, hhdrWkEval, hctWkEval, hhdrEq, hctEq]; exact ⟨⟨hu1, hsIdxFit, hsFit, hLR0⟩, hR1⟩)
-        (fun ρ' y ⟨hEq, _⟩ hqp hri => ⟨hri, fun idx mo hy => by
-          rcases ρ' with _ | ⟨x, ρ⟩; change ρ = ρ₀ at hEq; subst ρ
-          erw [compilePureAuxExpr_fsMulti_eq_fsPure, evalEnvMap_liftEnv1] at hqp
-          dsimp only [mapVarAux, Env.get_cons_zero, Env.get_cons_succ, exprWk1, Expr.renameM, toFsMultiDom, toFsMultiCod, compilePureAuxExpr, Expr.eval] at hqp
-          erw [hsWkEval, hhdrWkEval, hctWkEval, hy] at hqp
-          exact fsRecvOut_of_qPost_dl hAns hCapAcc ((Nat.mul_le_mul_right _ hu1).trans huAcc) hAcc192 _ hctLen idx mo hqp⟩))).conseq
-      (fun _ h => h) (fun _ _ _ ⟨⟨hri, hout⟩, hvf⟩ => ⟨hri, hvf.1, hout⟩) le_rfl
-
-private abbrev fsRecvTupTy (hsTy : Ty (prngSigAt ℓ Pt)) : Ty (prngSigAt ℓ Pt) :=
-  .prod hsTy (.prod (cGsTy (mVpTyAt ℓ Pt)) (.prod .nat (.prod (.sum (.base .rs) .nat) (.prod ckaHdrT
-      (.prod (.base .ct) (.opt cRecTy))))))
-private abbrev fsRecvQResTy : Ty (prngSigAt ℓ Pt) := .opt (.sum .unit (.prod .nat (.opt (.base .msg))))
-private abbrev fsRecvSumTy : Ty (prngSigAt ℓ Pt) := .sum .unit (.prod .nat (.opt (.base .msg)))
-private abbrev fsRecvIdxMoTy : Ty (prngSigAt ℓ Pt) := .prod .nat (.opt (.base .msg))
-private abbrev fsRecvOutOptTy : Ty (prngSigAt ℓ Pt) := .opt (.prod (.sum (.base .rs) .nat) (.prod .nat (.base .msg)))
-
-private theorem fsRecvOkGate_substSrcOK {n q uMax : ℕ} {stage la : Bool}
-    {sIdx qep' qR B0 L Δcka epCap idxCap maxAccCap used tcPre scPre skPre cntPre u0 pqB addrB : ℕ}
-    {t1 t2 t3 : Ty (prngSigAt ℓ Pt)} {RInv : ℕ → (routerStTy ℓ Pt).denote → Prop} {qB : FSHdrTag → ℕ}
-    (hc : rCert stage la sIdx qR RInv n uMax qB) (hOps : fsRCerts B0 pqB addrB n)
-    (hw64 : 64 ≤ w) (hℓ : ℓ < 10 ^ 6) (hL : Fits w L) (hsIdxFit : Fits w sIdx)
-    (hEpDelta : Fits w (epCap + (2 + Δcka))) (hu2 : u0 + 2 ≤ uMax)
-    (hRMono : ∀ ⦃u₁ u₂ : ℕ⦄ ⦃r0 : (routerStTy ℓ Pt).denote⦄, u₁ ≤ u₂ → u₂ ≤ uMax → RInv u₁ r0 → RInv u₂ r0)
-    {HPrefix1 : _ → Prop} {Γ : List (Ty (prngSigAt ℓ Pt))} {Δ : List (Ty (atomicSig ℓ Pt))}
-    (envMap : ∀ ⦃u⦄, Var (mCtx Γ) u → Expr aOps Δ u) (rExpr : Expr aOps Δ (routerStTy ℓ Pt))
-    (hwEnv : ∀ ⦃u⦄ (v : Var (mCtx Γ) u), isWireOnly (envMap v) = true)
-    (ρ₀ : Env Δ) (hAux0 : (evalEnvMap envMap ρ₀).get (auxV Γ) = (idOf .A, idOf .B))
-    (tup0 : (mTy (fsRecvTupTy (hsBookTailTy t1 t2 t3))).denote)
-    (hInv0 : FsHookStepInv (ℓ := ℓ) (w := w) HPrefix1 RInv cntPre u0 tup0.1 (rExpr.eval ρ₀))
-    (hGs0 : GsOK (fSortCKA ℓ Pt) epCap idxCap maxAccCap used (FsVpInv (ℓ := ℓ) (Pt := Pt) tcPre scPre skPre) (FsRecOK ℓ q n Pt) tup0.2.1)
-    (hctLen : tup0.2.2.2.2.2.1.2.1.1.length ≤ fsRecvByteCap ℓ n)
-    (hvVf : ValFitsW w (aEnc ℓ Pt) (mTy (.sum (.base .rs) .nat)) tup0.2.2.2.1)
-    {P2 : Env (mTy .nat :: .prod (mTy (fsRecvTupTy (hsBookTailTy t1 t2 t3))) (routerStTy ℓ Pt) :: Δ) → Prop}
-    (hP2 : ∀ sIdx' tup r0 ρ, P2 (.cons sIdx' (.cons (tup, r0) ρ)) → ρ = ρ₀ ∧ tup = tup0 ∧ r0 = rExpr.eval ρ₀ ∧ tup0.2.2.2.1 = .inr sIdx') :
-    FSOKg stage la sIdx qep' qR B0 (.nat :: fsRecvTupTy (hsBookTailTy t1 t2 t3) :: Γ)
-      (liftEnv1 (a := mTy .nat) (liftEnvFst (a := mTy (fsRecvTupTy (hsBookTailTy t1 t2 t3))) (rStTy := routerStTy ℓ Pt) envMap))
-      (exprWk1 (.snd (.var .zero))) P2
-      (.caseOpt (fsTransFindE L (.snd (.snd (getBkE (.fst .v1) .v0))) (.pair (.fst (.snd (.snd (.snd (.snd .v1))))) (.fst (.snd (.snd (.snd (.snd (.snd .v1))))))))
-        (.ite (.and (.not (healedByE (cGsTL (.fst (.snd .v1))) (2 + Δcka) (.fst (.snd (.snd .v1))))) (.not (.fst (getBkE (.fst .v1) .v0))))
-          (.bind (.query (I := fsMultiHdrIface ℓ Pt) FSHdrTag.cs (.pair .v0 .unit)) (.caseOpt .v0
-              (.ret (.pair (.bool false) (.fst .v2)))
-              (.ret (.pair (.bool true) (setBkE (.fst .v3) .v2 (.pair (.bool true) (.snd (getBkE (.fst .v3) .v2))))))))
-          (.ret (.pair (.bool true) (.fst .v1))))
-        (.ret (.pair (.bool true) (.fst .v2))))
-      (fun _ okh => FsHookStepInv (ℓ := ℓ) (w := w) HPrefix1 RInv cntPre (u0 + 1) okh.1.2 okh.2)
-      (cntPre * 375000000 + max (max (qB .cs + max 0 0) 0) 0) := by
-  have h0Fit : Fits w 0 := Nat.two_pow_pos w; have hΔ : Fits w (2 + Δcka) := fits_mono (by omega) hEpDelta
-  have hMatchGate := matched_sessOK (Γ := .nat :: fsRecvTupTy (hsBookTailTy t1 t2 t3) :: Γ)
-    (P₀ := fun ρM => ρM.get (auxV (.nat :: fsRecvTupTy (hsBookTailTy t1 t2 t3) :: Γ)) = (idOf .A, idOf .B) ∧
-      FsBookStrongTblOK ℓ cntPre Pt (ρM.get (.succ .zero)).1.2.2.2.1 ∧ (ρM.get (.succ .zero)).2.2.2.2.2.1.2.1.1.length ≤ fsRecvByteCap ℓ n)
-    hw64 hℓ hL hOps (.fst .v1) .v0 (.fst (.snd (.snd (.snd (.snd .v1))))) (.fst (.snd (.snd (.snd (.snd (.snd .v1))))))
-    rfl rfl rfl rfl (fun _ h => h.1) (fun _ h => ⟨trivial, trivial, trivial, trivial, h.2.1, h.2.2⟩)
-  refine SubstSrcOK.caseOpt_fsPure (isWireOnly_liftEnv1 (isWireOnly_liftEnvFst hwEnv)) hMatchGate
-    (by intro ρ2 hp2 _; rcases ρ2 with _ | ⟨sIdx', _ | ⟨⟨tup, r0⟩, ρ⟩⟩; obtain ⟨rfl, rfl, _, _⟩ := hP2 _ _ _ _ hp2
-        fs_unlift; exact ⟨hAux0, hInv0.2.2.1, hctLen⟩) ?_ ?_
-  · refine SubstSrcOK.ite_noOp_fs (isWireOnly_liftEnv1 (isWireOnly_liftEnvFst hwEnv)) _ rfl
-      (by rintro ρ2 ⟨hp2, _⟩ _; rcases ρ2 with _ | ⟨sIdx', _ | ⟨⟨tup, r0⟩, ρ⟩⟩; obtain ⟨rfl, rfl, _, _⟩ := hP2 _ _ _ _ hp2
-          fs_unlift; exact ⟨exprFitsW_healedByE (O := aOps) trivial trivial fun x hx => ⟨hΔ, fits_mono (Nat.add_le_add_right (hGs0.tL_le x hx) (2 + Δcka)) hEpDelta⟩,
-            exprFitsW_of_isAutoFitsZero h0Fit (aEnc ℓ Pt) _ (isAutoFitsZero_compilePureAuxExpr _ _ rfl) _⟩) ?_ ?_
-    · refine SubstSrcOK.bind (Qa := fun _ qcs => RInv (u0 + 1) qcs.2)
-        (SubstSrcOK.query_router_noOp (qep' := qep') (B0 := B0) (Γ := .nat :: fsRecvTupTy (hsBookTailTy t1 t2 t3) :: Γ)
-          hc .cs u0 (liftEnv1 (liftEnvFst envMap)) (exprWk1 (.snd (.var .zero))) (.pair .v0 .unit)
-          (isWireOnly_liftEnv1 (isWireOnly_liftEnvFst hwEnv)) rfl rfl (fun _ _ => by fs_prep; exact ⟨trivial, trivial⟩)
-          (by fs_prep; rintro ρ2 ⟨⟨hp2, _⟩, _⟩; rcases ρ2 with _ | ⟨sIdx', _ | ⟨⟨tup, r0⟩, ρ⟩⟩
-              obtain ⟨rfl, rfl, rfl, hInr⟩ := hP2 _ _ _ _ hp2
-              have hsIdxVal : Fits w sIdx' := by have hv := hvVf; rw [hInr] at hv; exact hv
-              rw [evalEnvMap_liftEnv1, evalEnvMap_liftEnvFst]; exact ⟨⟨by omega, hsIdxFit, hsIdxVal, trivial⟩, hInv0.2.2.2⟩)
-          (fun _ _ _ _ hri => hri)) ?_
-      refine SubstSrcOK.caseOpt_noOp_fs (isWireOnly_liftEnvFst (isWireOnly_liftEnv1 (isWireOnly_liftEnvFst hwEnv))) .v0 rfl (fun _ _ _ => trivial) ?_ ?_
-      · exact SubstSrcOK.ret_noOp_fs (isWireOnly_liftEnvFst (isWireOnly_liftEnv1 (isWireOnly_liftEnvFst hwEnv))) rfl _ rfl (fun _ _ _ => ⟨trivial, trivial⟩)
-          (by fs_prep; rintro ρ3 ⟨⟨⟨⟨hp2, _⟩, _⟩, hR1⟩, _⟩ _; rcases ρ3 with _ | ⟨⟨qcs1, r1⟩, _ | ⟨sIdx', _ | ⟨⟨tup, r0⟩, ρ⟩⟩⟩
-              dsimp only [envTl_cons, envHd_cons] at *; obtain ⟨rfl, rfl, _, _⟩ := hP2 _ _ _ _ hp2; fs_unlift
-              dsimp only [mapVarAux, Env.get_cons_zero, Env.get_cons_succ, exprWk1, Expr.renameM, compilePureAuxExpr, Expr.v2, Expr.eval]
-              exact ⟨hInv0.1, hInv0.2.1, hInv0.2.2.1, hR1⟩)
-      · exact SubstSrcOK.ret_noOp_fs (isWireOnly_liftEnv1 (isWireOnly_liftEnvFst (isWireOnly_liftEnv1 (isWireOnly_liftEnvFst hwEnv)))) rfl _ rfl
-          (by fs_prep; rintro ρ4 ⟨⟨⟨⟨hp2, _⟩, _⟩, _⟩, _⟩ _; rcases ρ4 with _ | ⟨ss, _ | ⟨⟨qcs1, r1⟩, _ | ⟨sIdx', _ | ⟨⟨tup, r0⟩, ρ⟩⟩⟩⟩
-              dsimp only [envTl_cons, envHd_cons] at *; obtain ⟨rfl, rfl, _, _⟩ := hP2 _ _ _ _ hp2; fs_unlift
-              exact exprFitsW_of_isAutoFitsZero h0Fit (aEnc ℓ Pt) _ (isAutoFitsZero_compilePureAuxExpr _ _ rfl) _)
-          (by fs_prep; rintro ρ4 ⟨⟨⟨⟨hp2, _⟩, _⟩, hR1⟩, _⟩ hρ4; rcases ρ4 with _ | ⟨ss, _ | ⟨⟨qcs1, r1⟩, _ | ⟨sIdx', _ | ⟨⟨tup, r0⟩, ρ⟩⟩⟩⟩
-              dsimp only [envTl_cons, envHd_cons] at *; obtain ⟨rfl, rfl, _, _⟩ := hP2 _ _ _ _ hp2; fs_unlift
-              dsimp only [setBkE, getBkE, mapVarAux, Env.get_cons_zero, Env.get_cons_succ, exprWk1, Expr.renameM, compilePureAuxExpr, Expr.v0, Expr.v2, Expr.v3, Expr.eval]
-              have hM := hsSetBook_markCorr_stepInv HPrefix1 RInv le_rfl hInv0.1 hInv0.2.1 hInv0.2.2.1 hR1 sIdx' hρ4.2.2.1
-              rcases hget : tup.1.2.2.2.1 sIdx' with _ | b <;> (dsimp only at hM; rw [hget] at hM; exact hM))
-    · exact SubstSrcOK.ret_noOp_fs (isWireOnly_liftEnv1 (isWireOnly_liftEnvFst hwEnv)) rfl _ rfl (fun _ _ _ => ⟨trivial, trivial⟩)
-        (by fs_prep; rintro ρ2 ⟨⟨hp2, _⟩, _⟩ _; rcases ρ2 with _ | ⟨sIdx', _ | ⟨⟨tup, r0⟩, ρ⟩⟩
-            obtain ⟨rfl, rfl, rfl, _⟩ := hP2 _ _ _ _ hp2; fs_unlift
-            dsimp only [mapVarAux, Env.get_cons_zero, Env.get_cons_succ, exprWk1, Expr.renameM, compilePureAuxExpr, Expr.v1, Expr.eval]
-            exact ⟨hInv0.1, hInv0.2.1, hInv0.2.2.1, hRMono (by omega) (by omega) hInv0.2.2.2⟩)
-  · exact SubstSrcOK.ret_noOp_fs (isWireOnly_liftEnv1 (isWireOnly_liftEnv1 (isWireOnly_liftEnvFst hwEnv))) rfl _ rfl (fun _ _ _ => ⟨trivial, trivial⟩)
-      (by fs_prep; rintro ρ3 ⟨hp2, _⟩ _; rcases ρ3 with _ | ⟨mEnt, _ | ⟨sIdx', _ | ⟨⟨tup, r0⟩, ρ⟩⟩⟩
-          dsimp only [envTl_cons, envHd_cons] at *; obtain ⟨rfl, rfl, rfl, _⟩ := hP2 _ _ _ _ hp2; fs_unlift
-          dsimp only [mapVarAux, Env.get_cons_zero, Env.get_cons_succ, exprWk1, Expr.renameM, compilePureAuxExpr, Expr.v2, Expr.eval]
-          exact ⟨hInv0.1, hInv0.2.1, hInv0.2.2.1, hRMono (by omega) (by omega) hInv0.2.2.2⟩)
-
-/-- Unified injection-condition `SessOK` (covers both `mbInjCond` and `laTrueInjCond`). -/
-private theorem injCondCore_sessOK {n B0 L cntPre pqB addrB : ℕ} (hOps : fsRCerts B0 pqB addrB n)
-    (hw64 : 64 ≤ w) (hℓ : ℓ < 10 ^ 6) (hL : Fits w L) {t1 t2 t3 : Ty (prngSigAt ℓ Pt)}
-    {Γ' : List (Ty (prngSigAt ℓ Pt))} {P₀ : Env (mCtx Γ') → Prop}
-    (h0E h1E : Expr (fOps B0) Γ' (hsBookTailTy t1 t2 t3)) (sIdxE msgIdxE : Expr (fOps B0) Γ' .nat)
-    (hdrE : Expr (fOps B0) Γ' ckaHdrT) (ctE : Expr (fOps B0) Γ' (.base .ct))
-    (hh0No : noOpExpr h0E = true) (hh1No : noOpExpr h1E = true) (hsNo : noOpExpr sIdxE = true)
-    (hmNo : noOpExpr msgIdxE = true) (hhdrNo : noOpExpr hdrE = true) (hctNo : noOpExpr ctE = true)
-    (hAuto : isAutoFitsZero (cP B0 (getBkE h1E sIdxE)) = true)
-    (hP₀ : ∀ ρM, P₀ ρM → ρM.get (auxV Γ') = (idOf .A, idOf .B) ∧
-      exprFitsW w (aEnc ℓ Pt) (cP B0 h0E) ρM ∧ exprFitsW w (aEnc ℓ Pt) (cP B0 sIdxE) ρM ∧
-      exprFitsW w (aEnc ℓ Pt) (cP B0 msgIdxE) ρM ∧ exprFitsW w (aEnc ℓ Pt) (cP B0 hdrE) ρM ∧
-      exprFitsW w (aEnc ℓ Pt) (cP B0 ctE) ρM ∧
-      FsBookStrongTblOK ℓ cntPre Pt ((cP B0 h0E).eval ρM).2.2.2.1 ∧
-      ((cP B0 ctE).eval ρM).2.1.1.length ≤ fsRecvByteCap ℓ n) :
-    SessOK w (aEnc ℓ Pt) Ans Wd P₀
+    (hProps : ∀ ρM, P₀ ρM → exprFitsW w sEnc (cP B0 h0E) ρM ∧ exprFitsW w sEnc (cP B0 sIdxE) ρM ∧
+      exprFitsW w sEnc (cP B0 hdrE) ρM ∧ exprFitsW w sEnc (cP B0 ctE) ρM ∧
+      BkOK cntPre Pt ((cP B0 h0E).eval ρM).2.2.2.1 ∧
+      ((cP B0 ctE).eval ρM).2.1.1.length ≤ fsRecvByteCap ℓ n ∧
+      exprFitsW w sEnc (cP B0 noneE) ρM) :
+    SessOK w sEnc Ans Wd P₀
       (lRE0 (cP B0 (.caseOpt (fsTransFindE L (.snd (.snd (getBkE h0E sIdxE))) (.pair hdrE ctE))
-        (.and (.not (.fst (getBkE h1E sIdxE))) (.lt (.fst (.snd (getBkE h1E sIdxE))) msgIdxE)) (.bool false))))
-      (fun _ _ => True) (cntPre * 375000000) := by
-  have h0Fit : Fits w 0 := Nat.two_pow_pos w
-  have hMatch := matched_sessOK (P₀ := P₀) hw64 hℓ hL hOps h0E sIdxE hdrE ctE hh0No hsNo hhdrNo hctNo
-    (fun ρM h => (hP₀ ρM h).1) (fun ρM h => by obtain ⟨_, f0, fs, _, fh, fc, hb, hl⟩ := hP₀ ρM h; exact ⟨f0, fs, fh, fc, hb, hl⟩)
-  have hBkFit : ∀ ρM, exprFitsW w (aEnc ℓ Pt) (cP B0 (getBkE h1E sIdxE)) ρM :=
-    fun _ => exprFitsW_of_isAutoFitsZero h0Fit (aEnc ℓ Pt) _ hAuto _
-  have hNoneArm : SessOK w (aEnc ℓ Pt) Ans Wd (fun ρM => P₀ ρM ∧ True)
-      (lRE0 (cP B0 (.and (.not (.fst (getBkE h1E sIdxE))) (.lt (.fst (.snd (getBkE h1E sIdxE))) msgIdxE))))
+        noneE (.bool false)))) (fun _ _ => True) (cntPre * 375000000) := by
+  have hMatch := matched_sessOK (P₀ := P₀) H h0E sIdxE hdrE ctE hh0No hsNo hhdrNo hctNo hAux
+    fun ρM hp => by obtain ⟨f0, fs, fh, fc, hb, hl, _⟩ := hProps ρM hp; exact ⟨f0, fs, fh, fc, hb, hl⟩
+  have hNone : SessOK w sEnc Ans Wd (fun ρM => P₀ ρM ∧ True) (lRE0 (cP B0 noneE))
       (fun _ _ => True) 0 :=
-    (sessOK_of_noOp_fs (P₀ := fun ρM => P₀ ρM ∧ True)
-      (.and (.not (.fst (getBkE h1E sIdxE))) (.lt (.fst (.snd (getBkE h1E sIdxE))) msgIdxE))
-      (by simp [noOpExpr, Expr.v0, hh1No, hsNo, hmNo])
-      fun ρM ⟨hp, _⟩ => by dsimp only [compilePureAuxExpr, exprFitsW]; exact ⟨hBkFit ρM, hBkFit ρM, (hP₀ ρM hp).2.2.2.1⟩).conseq (fun _ h => h) (fun _ _ _ _ => trivial) le_rfl
-  exact (liftReE_caseOpt (Qa := fun _ _ => True) (Q := fun _ _ => True) (Bbody := 0) hMatch (fun _ _ _ _ => trivial) hNoneArm
+    (sessOK_of_noOp_fs (P₀ := fun ρM => P₀ ρM ∧ True) noneE hNoneNo
+      fun ρM ⟨hp, _⟩ => (hProps ρM hp).2.2.2.2.2.2).conseq (fun _ h => h) (fun _ _ _ _ => trivial) le_rfl
+  exact (liftReE_caseOpt (Qa := fun _ _ => True) (Q := fun _ _ => True) (Bbody := 0) hMatch
+    (fun _ _ _ _ => trivial) hNone
     ((liftReE_bool _ false).conseq (fun _ h => h) (fun _ _ _ _ => trivial) le_rfl)).conseq
     (fun _ h => h) (fun _ _ _ _ => trivial) (Nat.add_zero _).le
 
-private abbrev fsRecvOutExpr6 (B0 : ℕ) (hsTy : Ty (prngSigAt ℓ Pt)) {Γ : List (Ty (prngSigAt ℓ Pt))} :
-    Expr (fOps B0) (fsRecvIdxMoTy :: fsRecvSumTy :: fsRecvQResTy :: .prod .bool hsTy :: .nat :: fsRecvTupTy hsTy :: Γ) (.opt fsRecvOutOptTy) :=
-  .caseOpt (.snd .v0) (.caseOpt (.snd (.snd (.snd (.snd (.snd (.snd .v5)))))) .none
-    (.some (.some (.pair (.inr .v5) (.pair (.fst .v1) (cRecMsg .v0)))))) (.some (.some (.pair (.inr .v5) (.pair (.fst .v1) .v0))))
-
-private abbrev fsRecvOutExpr5 (B0 : ℕ) {Γ : List (Ty (prngSigAt ℓ Pt))} :
-    Expr (fOps B0) (fsRecvIdxMoTy :: fsRecvSumTy :: fsRecvQResTy :: .nat :: fsRecvTupTy (mHsTyAt ℓ Pt) :: Γ) (.opt fsRecvOutOptTy) :=
-  .caseOpt (.snd .v0) (.caseOpt (.snd (.snd (.snd (.snd (.snd (.snd .v4)))))) .none
-    (.some (.some (.pair (.inr .v4) (.pair (.fst .v1) (cRecMsg .v0)))))) (.some (.some (.pair (.inr .v4) (.pair (.fst .v1) .v0))))
-
-/-- Generic `ret (.pair outE (mkH4Expr ...))` certificate shared by `mbAccept`, `laFalseAccept`, and `laTrueAccept`. -/
-private theorem retFilterSetBk_substSrcOK {n : ℕ} {stage la : Bool}
-    {sIdx qep' qR B0 L maxAccCap cntPre cntPost u0 pqB addrB : ℕ} {RInv : ℕ → (routerStTy ℓ Pt).denote → Prop}
-    (hOps : fsRCerts B0 pqB addrB n) (hw64 : 64 ≤ w) (hℓ : ℓ < 10 ^ 6) (hL : Fits w L)
-    (hCntLtL : cntPre < L) (hCnt : cntPre ≤ cntPost)
-    {t1 t2 t3 : Ty (prngSigAt ℓ Pt)} {HPrefix1 : (mTy t1).denote × (mTy t2).denote × (mTy t3).denote → Prop}
-    {Γ' : List (Ty (prngSigAt ℓ Pt))} {Δ' : List (Ty (atomicSig ℓ Pt))}
-    (env' : ∀ ⦃u⦄, Var (mCtx Γ') u → Expr aOps Δ' u) (rExpr' : Expr aOps Δ' (routerStTy ℓ Pt))
-    (hw' : ∀ ⦃u⦄ v, isWireOnly (env' (u := u) v) = true) (hr' : isWireOnly rExpr' = true)
-    (outE : Expr (fOps B0) Γ' (.opt fsRecvOutOptTy))
-    (h0E h1E : Expr (fOps B0) Γ' (hsBookTailTy t1 t2 t3)) (sIdxE msgIdxE : Expr (fOps B0) Γ' .nat)
-    (hdrE : Expr (fOps B0) Γ' ckaHdrT) (ctE : Expr (fOps B0) Γ' (.base .ct))
-    (houtNo : noOpExpr outE = true) (hh0No : noOpExpr h0E = true) (hh1No : noOpExpr h1E = true)
-    (hsNo : noOpExpr sIdxE = true) (hmNo : noOpExpr msgIdxE = true) (hhdrNo : noOpExpr hdrE = true) (hctNo : noOpExpr ctE = true)
-    {P' : Env Δ' → Prop} {P₀ : Env (mCtx Γ') → Prop}
-    (houtFit : ∀ ρM, P₀ ρM → exprFitsW w (aEnc ℓ Pt) (cP B0 outE) ρM)
-    (hP₀Aux : ∀ ρM, P₀ ρM → ρM.get (auxV Γ') = (idOf .A, idOf .B))
-    (hP₀Props : ∀ ρM, P₀ ρM →
-      exprFitsW w (aEnc ℓ Pt) (cP B0 h0E) ρM ∧ exprFitsW w (aEnc ℓ Pt) (cP B0 h1E) ρM ∧
-      exprFitsW w (aEnc ℓ Pt) (cP B0 sIdxE) ρM ∧ exprFitsW w (aEnc ℓ Pt) (cP B0 msgIdxE) ρM ∧
-      exprFitsW w (aEnc ℓ Pt) (cP B0 hdrE) ρM ∧ exprFitsW w (aEnc ℓ Pt) (cP B0 ctE) ρM ∧
-      ValFitsW w (aEnc ℓ Pt) (mTy (hsBookTailTy t1 t2 t3)) ((cP B0 h1E).eval ρM) ∧
-      HPrefix1 (((cP B0 h1E).eval ρM).1, ((cP B0 h1E).eval ρM).2.1, ((cP B0 h1E).eval ρM).2.2.1) ∧
-      FsBookStrongTblOK ℓ cntPre Pt ((cP B0 h0E).eval ρM).2.2.2.1 ∧
-      FsBookStrongTblOK ℓ cntPre Pt ((cP B0 h1E).eval ρM).2.2.2.1 ∧
-      Fits w ((cP B0 sIdxE).eval ρM) ∧ ((cP B0 ctE).eval ρM).2.1.1.length ≤ fsRecvByteCap ℓ n)
-    (hBridge : ∀ ρ, P' ρ → EnvFitsW w (aEnc ℓ Pt) ρ → P₀ (evalEnvMap env' ρ))
-    (hPost : ∀ ρ, P' ρ → EnvFitsW w (aEnc ℓ Pt) ρ → RInv (u0 + 2) (rExpr'.eval ρ) ∧
-      ∀ v' idx mOut, (cP B0 outE).eval (evalEnvMap env' ρ) = some (some (v', idx, mOut)) →
-        idx ≤ maxAccCap ∧ idx < 2 ^ 192 ∧ FsRecvMsgOK ℓ n Pt mOut ∧ (∀ x, v' ≠ .inl x)) :
-    FSOK stage la sIdx qep' qR B0 env' rExpr' P' (.ret (.pair outE (mkH4Expr B0 L h0E h1E sIdxE msgIdxE hdrE ctE)))
-      (fun _ yr => FsHookStepInv (ℓ := ℓ) (w := w) HPrefix1 RInv cntPost (u0 + 2) yr.1.2 yr.2 ∧
-        ∀ v' idx mOut, yr.1.1 = some (some (v', idx, mOut)) →
-          idx ≤ maxAccCap ∧ idx < 2 ^ 192 ∧ FsRecvMsgOK ℓ n Pt mOut ∧ (∀ x, v' ≠ .inl x))
+private theorem filterSetBk_sessOK {RInv : ℕ → rStD → Prop} (H : RH RInv)
+    {HPrefix1 : PrefT t1 t2 t3} {P₀ : Env (mCtx Γ) → Prop}
+    (h0E h1E : fE B0 Γ (hsBookTailTy t1 t2 t3)) (sIdxE msgIdxE : fE B0 Γ .nat)
+    (hdrE : fE B0 Γ ckaHdrT) (ctE : fE B0 Γ (.base .ct)) (hh0No : noOpExpr h0E = true)
+    (hh1No : noOpExpr h1E = true) (hsNo : noOpExpr sIdxE = true) (hmNo : noOpExpr msgIdxE = true)
+    (hhdrNo : noOpExpr hdrE = true) (hctNo : noOpExpr ctE = true)
+    (hAux : ∀ ρM, P₀ ρM → ρM.get (auxV Γ) = (idOf .A, idOf .B))
+    (hProps : ∀ ρM, P₀ ρM →
+      FilterBookProps (w := w) (n := n) (cntPre := cntPre) HPrefix1 h0E h1E sIdxE msgIdxE hdrE ctE ρM) :
+    SessOK w sEnc Ans Wd P₀ (lRE0 (cP B0 (mkH4Expr B0 L h0E h1E sIdxE msgIdxE hdrE ctE)))
+      (fun _ (h4Val : (mTy (hsBookTailTy t1 t2 t3)).denote) =>
+        ValFitsW w sEnc (mTy (hsBookTailTy t1 t2 t3)) h4Val ∧
+        HPrefix1 (h4Val.1, h4Val.2.1, h4Val.2.2.1) ∧ BkOK cntPost Pt h4Val.2.2.2.1)
       (cntPre * 375000000) := by
-  have hH4 := filterSetBk_sessOK (P₀ := P₀) (HPrefix1 := HPrefix1) hw64 hℓ hL hCntLtL hCnt hOps
-    h0E h1E sIdxE msgIdxE hdrE ctE hh0No hh1No hsNo hmNo hhdrNo hctNo hP₀Aux hP₀Props
-  have hFull := (liftReE_pair (sessOK_of_noOp_fs outE houtNo houtFit) hH4).conseq (fun _ h => h) (fun _ _ _ h => h) (Nat.zero_add _).le
-  exact SubstSrcOK.ret_fsPure hw' hr' hFull hBridge fun ρ yr hp hρ ⟨hOutEq, hh4Vf, hPref4, hBk4⟩ =>
-    ⟨⟨hh4Vf, hPref4, hBk4, (hPost ρ hp hρ).1⟩, fun v' idx mOut hYr => (hPost ρ hp hρ).2 v' idx mOut (hOutEq.symm.trans hYr)⟩
+  have hBk1Fit := getBk_fit h1E sIdxE fun ρM hp => ⟨(hProps ρM hp).2.1, (hProps ρM hp).2.2.1⟩
+  have hMatch := matched_sessOK H h0E sIdxE hdrE ctE hh0No hsNo hhdrNo hctNo hAux
+    fun ρM hp => by
+      obtain ⟨fh0, _, fs, _, fhdr, fct, _, _, hBk0, _, _, hctLen⟩ := hProps ρM hp
+      exact ⟨fh0, fs, fhdr, fct, hBk0, hctLen⟩
+  have hDrop : SessOK w sEnc Ans Wd P₀
+      (lRE0 (cP B0 (Expr.caseOpt (fsTransFindE L (.snd (.snd (getBkE h0E sIdxE))) (.pair hdrE ctE))
+        msgIdxE (.fst .v0)))) (fun _ _ => True) (cntPre * 375000000) :=
+    (liftReE_caseOpt (Qa := fun _ _ => True) (Q := fun _ _ => True) (Bbody := 0) hMatch
+      (fun _ _ _ _ => trivial)
+      ((sessOK_of_noOp_fs (w := w) msgIdxE hmNo
+        fun ρM ⟨hp, _⟩ => (hProps ρM hp).2.2.2.1).conseq (fun _ h => h) (fun _ _ _ _ => trivial) le_rfl)
+      ((sessOK_of_noOp_fs (w := w) (.fst (.v0 : Expr (fOps B0) _ _)) rfl
+        fun _ _ => by dsimp only [compilePureAuxExpr, Expr.v0, exprFitsW]).conseq
+        (fun _ h => h) (fun _ _ _ _ => trivial) le_rfl)).conseq
+      (fun _ h => h) (fun _ _ _ _ => trivial) (Nat.add_zero _).le
+  have hTr1 := getBkTr_sessOK H h1E sIdxE hh1No hsNo fun ρM hp =>
+    ⟨(hProps ρM hp).2.1, (hProps ρM hp).2.2.1, (hProps ρM hp).2.2.2.2.2.2.2.2.2.1⟩
+  have hTrs' := OuterDFFsAdapters.SessOK.withValFitsW
+    (fsTransFilterE_sessOK H.hL (.snd (.snd (getBkE h1E sIdxE))) _ hTr1 hDrop)
+  have hNewBk := liftReE_some (liftReE_pair
+    (sessOK_of_noOp_fs (.fst (getBkE h1E sIdxE)) (by simp [noOpExpr, Expr.v0, hh1No, hsNo]) hBk1Fit)
+    (liftReE_pair
+      (sessOK_of_noOp_fs (.fst (.snd (getBkE h1E sIdxE))) (by simp [noOpExpr, Expr.v0, hh1No, hsNo]) hBk1Fit)
+      hTrs'))
+  have hTset := liftReE_tset
+    (sessOK_of_noOp_fs (.fst (.snd (.snd (.snd h1E)))) (by simp [noOpExpr, hh1No])
+      fun ρM hp => (hProps ρM hp).2.1)
+    (sessOK_of_noOp_fs sIdxE hsNo fun ρM hp => (hProps ρM hp).2.2.1) hNewBk
+  exact (OuterDFFsAdapters.SessOK.withValFitsW (liftReE_pair
+    (sessOK_of_noOp_fs (.fst h1E) (by simp [noOpExpr, hh1No]) fun ρM hp => (hProps ρM hp).2.1)
+    (liftReE_pair
+      (sessOK_of_noOp_fs (.fst (.snd h1E)) (by simp [noOpExpr, hh1No]) fun ρM hp => (hProps ρM hp).2.1)
+      (liftReE_pair
+        (sessOK_of_noOp_fs (.fst (.snd (.snd h1E))) (by simp [noOpExpr, hh1No]) fun ρM hp => (hProps ρM hp).2.1)
+        (liftReE_pair hTset
+          (sessOK_of_noOp_fs (.snd (.snd (.snd (.snd h1E)))) (by simp [noOpExpr, hh1No])
+            fun ρM hp => (hProps ρM hp).2.1)))))).conseq
+    (fun _ h => h)
+    (fun ρM h4Val hp ⟨⟨hEq1, hEq2, hEq3,
+        ⟨t0, s0, bOpt, ht0, _, ⟨⟨scV, cntV, l'⟩, ⟨_, hcntEq, ⟨htkLen, htkMem⟩, _⟩, hbOptEq⟩, hTblEq⟩, _⟩,
+        hh4Vf⟩ => by
+      subst hbOptEq; obtain ⟨_, _, _, _, _, _, hh1Vf, hPref1, _, hBk1, hsFit, _⟩ := hProps ρM hp
+      dsimp only at hcntEq htkLen htkMem
+      have hlLen : l'.length ≤ cntPre := by rw [List.length_take] at htkLen; have := H.hCntLtL; omega
+      have htkEq : List.take L l' = l' := List.take_of_length_le (by have := H.hCntLtL; omega)
+      have hcntLe : cntV ≤ cntPre := by
+        rw [hcntEq]; have hBkP := getBookAt_props hh1Vf hBk1 _ hsFit
+        dsimp only [getBkE, Expr.v0]; fs_eval
+        cases hget : ((cP B0 h1E).eval ρM).2.2.2.1 ((cP B0 sIdxE).eval ρM) with
+        | none => exact Nat.zero_le _
+        | some b => dsimp only at hBkP; rw [hget] at hBkP; exact hBkP.2.1
+      refine ⟨hh4Vf, by rw [hEq1, hEq2, hEq3]; exact hPref1, ?_⟩
+      rw [hTblEq, ht0]; intro s bk hs; by_cases heq : s = s0
+      · subst heq; rw [Function.update_self] at hs; injection hs with hs'; subst hs'
+        exact ⟨hcntLe.trans H.hCnt, hlLen.trans H.hCnt, fun e he => htkMem e (htkEq.symm ▸ he)⟩
+      · rw [Function.update_of_ne heq] at hs; exact (hBk1 s bk hs).mono H.hCnt) (by omega)
 
-/-- Shared `caseOpt outE (ret (none, h4None)) (ret (some v0, h4Some))` accept block for `laFalse` and `laTrue`. -/
-private theorem caseOptAccept_substSrcOK {n : ℕ} {stage la : Bool}
-    {sIdx qep' qR B0 L maxAccCap cntPre cntPost u0 pqB addrB : ℕ} {RInv : ℕ → (routerStTy ℓ Pt).denote → Prop}
-    (hOps : fsRCerts B0 pqB addrB n) (hw64 : 64 ≤ w) (hℓ : ℓ < 10 ^ 6) (hL : Fits w L)
-    (hCntLtL : cntPre < L) (hCnt : cntPre ≤ cntPost)
-    {t1 t2 t3 : Ty (prngSigAt ℓ Pt)} {HPrefix1 : (mTy t1).denote × (mTy t2).denote × (mTy t3).denote → Prop}
+/-- Shared `.ij`/`.dl` query + `.caseOpt` + `.caseSum` unpack block parameterized by `(tupV, sIdxV)`. -/
+private theorem fsRecvQueryUnpack_substSrcOK {u1 BIdxMo : ℕ} {RInv : ℕ → rStD → Prop} (H : RH RInv)
+    {HPrefix1 : PrefT t1 t2 t3} (hu12 : u1 + 1 ≤ u0 + 2)
+    (envMap : EMap Γ Δ) (rExpr : Expr aOps Δ rStT)
+    (hwEnv : WEnv Γ envMap) (hrWire : isWireOnly rExpr = true)
+    (tupV : Var Γ (fsRecvTupTy (hsBookTailTy t1 t2 t3))) (sIdxV : Var Γ .nat)
+    (hNoneE : fE B0 (fsRecvQResTy :: Γ) (hsBookTailTy t1 t2 t3))
+    (hInlE : fE B0 (.unit :: fsRecvSumTy :: fsRecvQResTy :: Γ) (hsBookTailTy t1 t2 t3))
+    (cIdxMo : Comp (fOps B0) (fsMultiHdrIface ℓ Pt)
+      (fsRecvIdxMoTy :: fsRecvSumTy :: fsRecvQResTy :: Γ)
+      (.prod (.opt fsRecvOutOptTy) (hsBookTailTy t1 t2 t3)))
+    (hhNoneNo : noOpExpr hNoneE = true) (hhInlNo : noOpExpr hInlE = true) {P : Env Δ → Prop}
+    (hAux : ∀ ρ, P ρ → (evalEnvMap envMap ρ).get (auxV Γ) = (idOf .A, idOf .B))
+    (hPre : ∀ ρ, P ρ → EnvFitsW w sEnc ρ →
+      let ρM := evalEnvMap envMap ρ; let tup := ρM.get (mVar tupV); let sIdx0 := ρM.get (mVar sIdxV)
+      Fits w sIdx0 ∧ BkOK cntPre Pt tup.1.2.2.2.1 ∧
+      tup.2.2.2.2.2.1.2.1.1.length ≤ fsRecvByteCap ℓ n ∧
+      LocalRouterIn (ℓ := ℓ) (Pt := Pt) (fsAuthCapK ℓ) (fsAuthCapIn ℓ n) (maxWNat w) .dl
+        (tup.2.2.2.2.1, tup.2.2.2.2.2.1) ∧ RInv u1 (rExpr.eval ρ) ∧
+      ∃ h1, ValFitsW w sEnc (mTy (hsBookTailTy t1 t2 t3)) h1 ∧
+        HPrefix1 (h1.1, h1.2.1, h1.2.2.1) ∧ BkOK cntPre Pt h1.2.2.2.1 ∧
+        (∀ qr, exprFitsW w sEnc (cP B0 hNoneE) (.cons qr ρM) ∧ (cP B0 hNoneE).eval (.cons qr ρM) = h1) ∧
+        (∀ u s qr, exprFitsW w sEnc (cP B0 hInlE) (.cons u (.cons s (.cons qr ρM))) ∧
+          (cP B0 hInlE).eval (.cons u (.cons s (.cons qr ρM))) = h1))
+    (hIdxMo : ∀ ρ₀, P ρ₀ → EnvFitsW w sEnc ρ₀ →
+      FSOKg stage la sIdx qep' qR B0 (fsRecvIdxMoTy :: fsRecvSumTy :: fsRecvQResTy :: Γ)
+        (lE1 fsRecvIdxMoTy (lE1 fsRecvSumTy (lEF fsRecvQResTy envMap)))
+        (exprWk1 (exprWk1 (.snd (.var .zero))))
+        (fun ρ3 => envTl (envTl (envTl ρ3)) = ρ₀ ∧
+          RInv (u0 + 2) (envHd (envTl (envTl ρ3))).2 ∧
+          (envHd ρ3).1 ≤ maxAccCap ∧ (envHd ρ3).1 < 2 ^ 192 ∧
+          ∀ m, (envHd ρ3).2 = some m → FsRecvMsgOK ℓ n Pt m)
+        cIdxMo (fun _ yr => RInrP RInv HPrefix1 yr) BIdxMo) :
+    let tE : fE B0 Γ _ := .var tupV; let sE : fE B0 Γ .nat := .var sIdxV
+    let tW : fE B0 (.prod .nat ckaHdrCtT :: Γ) _ := .var (.succ tupV)
+    let sW : fE B0 (.prod .nat ckaHdrCtT :: Γ) .nat := .var (.succ sIdxV)
+    FSOKg stage la sIdx qep' qR B0 Γ envMap rExpr P
+      (.bind (.caseOpt (fsTransFindE L (.snd (.snd (getBkE (.fst tE) sE)))
+            (.pair (.fst (.snd (.snd (.snd (.snd tE))))) (.fst (.snd (.snd (.snd (.snd (.snd tE))))))))
+          (.query (I := fsMultiHdrIface ℓ Pt) FSHdrTag.ij (.pair sE
+            (.pair (.fst (.snd (.snd (.snd (.snd tE))))) (.fst (.snd (.snd (.snd (.snd (.snd tE)))))))))
+          (.query (I := fsMultiHdrIface ℓ Pt) FSHdrTag.dl (.pair sW
+            (.pair (.fst (.snd (.snd (.snd (.snd tW))))) (.fst (.snd (.snd (.snd (.snd (.snd tW))))))))))
+        (.caseOpt .v0 (.ret (.pair .none hNoneE))
+          (.caseSum .v0 (.ret (.pair (.some .none) hInlE)) cIdxMo)))
+      (fun _ yr => RInrP RInv HPrefix1 yr)
+      ((cntPre * 375000000 + max (qB .dl) (qB .ij)) + max 0 (max 0 BIdxMo)) := by
+  intro tE sE tW sW
+  refine SubstSrcOK.pointwise _ fun ρ₀ hp₀ hρ₀ => ?_
+  obtain ⟨hsFit, hBk0, hctLen, hLR0, hR1, h1, hh1Vf, hPref1, hBk1, hhNone, hhInl⟩ := hPre ρ₀ hp₀ hρ₀
+  have hu1 : u1 + 1 ≤ uMax := hu12.trans H.hu2
+  have hMatch := matched_sessOK (P₀ := fun ρM => ρM = evalEnvMap envMap ρ₀) H
+    (.fst tE) sE (.fst (.snd (.snd (.snd (.snd tE))))) (.fst (.snd (.snd (.snd (.snd (.snd tE))))))
+    rfl rfl rfl rfl (fun _ hEq => by subst hEq; exact hAux ρ₀ hp₀)
+    (fun _ hEq => by subst hEq; exact ⟨trivial, trivial, trivial, trivial, hBk0, hctLen⟩)
+  refine bindF (Qa := fun _ qres => RInv (u0 + 2) qres.2 ∧
+      ∀ idx mo, qres.1 = some (.inr (idx, mo)) →
+        idx ≤ maxAccCap ∧ idx < 2 ^ 192 ∧ ∀ m, mo = some m → FsRecvMsgOK ℓ n Pt m) ?_ ?_
+  · refine SubstSrcOK.le_work (B := cntPre * 375000000 + max (qB .ij) (qB .dl)) (by omega) ?_
+    refine SubstSrcOK.caseOpt_fsPure hwEnv hMatch (fun _ hEq _ => by subst hEq; rfl) ?_ ?_
+    · exact SubstSrcOK.query_router_noOp (qep' := qep') (B0 := B0) (Γ := Γ) H.hc .ij u1
+        envMap rExpr _ hwEnv rfl hrWire (fun _ _ => by fs_prep; exact ⟨trivial, trivial, trivial⟩)
+        (fun ρ ⟨hEq, _⟩ => by subst ρ; fs_prep; exact ⟨⟨hu1, H.hsIdxFit, hsFit, hLR0⟩, hR1⟩)
+        (fun ρ y ⟨hEq, _⟩ hqp hri => ⟨H.hRMono hu12 H.hu2 hri, fun idx mo hy => by
+          subst ρ; rw [compilePureAuxExpr_fsMulti_eq_fsPure] at hqp
+          dsimp only [toFsMultiDom, toFsMultiCod] at hqp; fs_eval at hqp; rw [hy] at hqp
+          exact fsRecvOut_of_qPost false H.hAns H.hCapAcc
+            ((Nat.mul_le_mul_right _ hu1).trans H.huAcc) H.hAcc192 _ hctLen idx mo hqp⟩)
+    · exact SubstSrcOK.query_router_noOp (qep' := qep') (B0 := B0)
+        (Γ := .prod .nat ckaHdrCtT :: Γ) H.hc .dl u1 (liftEnv1 envMap) (exprWk1 rExpr) _
+        (wL1 hwEnv) rfl (isWireOnly_wk1 hrWire)
+        (fun _ _ => by fs_prep; exact ⟨trivial, trivial, trivial⟩)
+        (by fs_prep; rintro (_ | ⟨x, ρ⟩) ⟨hEq, _⟩; fs_env; subst hEq
+            rw [evalEnvMap_liftEnv1, exprWk1_eval]; exact ⟨⟨hu1, H.hsIdxFit, hsFit, hLR0⟩, hR1⟩)
+        (fun ρ' y ⟨hEq, _⟩ hqp hri => ⟨H.hRMono hu12 H.hu2 hri, fun idx mo hy => by
+          rcases ρ' with _ | ⟨x, ρ⟩; change ρ = ρ₀ at hEq; subst hEq
+          erw [compilePureAuxExpr_fsMulti_eq_fsPure, evalEnvMap_liftEnv1] at hqp
+          dsimp only [toFsMultiDom, toFsMultiCod] at hqp; fs_eval at hqp; rw [hy] at hqp
+          exact fsRecvOut_of_qPost true H.hAns H.hCapAcc
+            ((Nat.mul_le_mul_right _ hu1).trans H.huAcc) H.hAcc192 _ hctLen idx mo hqp⟩)
+  · let env1 := lEF fsRecvQResTy envMap
+    have hw1 : WEnvOf env1 := wLF hwEnv
+    refine optF hw1 .v0 rfl (fun _ _ _ => trivial) ?_ ?_
+    · exact retF hw1 rfl _ (by simp [noOpExpr, hhNoneNo])
+        (by rintro (_ | ⟨⟨qr, _⟩, ρ⟩) ⟨⟨hEq, _⟩, _⟩ _
+            fs_env; subst ρ
+            fs_unlift; exact ⟨trivial, (hhNone qr).1⟩)
+        (by rintro (_ | ⟨⟨qr, r2⟩, ρ⟩) ⟨⟨hEq, hR2, _⟩, _⟩ _
+            fs_env; subst ρ
+            fs_unlift; fs_eval; rw [(hhNone qr).2]
+            exact ⟨⟨hh1Vf, hPref1, fsBookStrongTblOK_mono H.hCnt hBk1, hR2⟩, fun _ _ _ h => nomatch h⟩)
+    · let env2 := lE1 fsRecvSumTy env1
+      have hw2 : WEnvOf env2 := wL1 hw1
+      refine sumF hw2 .v0 rfl (fun _ _ _ => trivial) ?_ ?_
+      · exact retF (wL1 hw2) rfl _ (by simp [noOpExpr, hhInlNo])
+          (by fs_prep; rintro (_ | ⟨u, _ | ⟨s, _ | ⟨⟨qr, _⟩, ρ⟩⟩⟩) ⟨⟨⟨hEq, _⟩, _⟩, _⟩ _
+              fs_env; subst ρ; fs_unlift
+              exact ⟨trivial, (hhInl u s qr).1⟩)
+          (by fs_prep; rintro (_ | ⟨u, _ | ⟨s, _ | ⟨⟨qr, r2⟩, ρ⟩⟩⟩) ⟨⟨⟨hEq, hR2, _⟩, _⟩, _⟩ _
+              fs_env; subst ρ
+              fs_unlift; fs_eval; rw [(hhInl u s qr).2]
+              exact ⟨⟨hh1Vf, hPref1, fsBookStrongTblOK_mono H.hCnt hBk1, hR2⟩, fun _ _ _ h => nomatch h⟩)
+      · exact (hIdxMo ρ₀ hp₀ hρ₀).conseq (by
+          fs_prep; rintro (_ | ⟨⟨msgIdx, mo'⟩, _ | ⟨resSum, _ | ⟨⟨qr, r2⟩, ρ⟩⟩⟩) ⟨⟨⟨hEq, hR2, hQPost⟩, hSomeQ⟩, hInrQ⟩
+          fs_env; subst ρ
+          fs_unlift at hSomeQ; fs_unlift at hInrQ
+          dsimp only [Expr.v0] at hSomeQ hInrQ; fs_eval at hSomeQ; fs_eval at hInrQ
+          have hIM := hQPost msgIdx mo' (hSomeQ.trans (congrArg some hInrQ))
+          exact ⟨rfl, hR2, hIM.1, hIM.2.1, hIM.2.2⟩) (fun _ _ _ h => h) le_rfl
+
+private abbrev fsRecvAcceptComp (laGate : Option (Option Bool)) (wrapCaseOpt : Bool)
+    {B0 L : ℕ} {t1 t2 t3 : Ty (prngSigAt ℓ Pt)} {Γ' : List (Ty (prngSigAt ℓ Pt))}
+    (tupV : Var (fsRecvIdxMoTy :: Γ') (fsRecvTupTy (hsBookTailTy t1 t2 t3)))
+    (sIdxV : Var (fsRecvIdxMoTy :: Γ') .nat)
+    (h1E : fE B0 (fsRecvIdxMoTy :: Γ') (hsBookTailTy t1 t2 t3))
+    (h1E' : fE B0 (fsRecvOutOptTy :: fsRecvIdxMoTy :: Γ') (hsBookTailTy t1 t2 t3)) :
+    Comp (fOps B0) (fsMultiHdrIface ℓ Pt) (fsRecvIdxMoTy :: Γ')
+      (.prod (.opt fsRecvOutOptTy) (hsBookTailTy t1 t2 t3)) :=
+  let tE : fE B0 (fsRecvIdxMoTy :: Γ') _ := .var tupV
+  let tW : fE B0 (fsRecvOutOptTy :: fsRecvIdxMoTy :: Γ') _ := .var (.succ tupV)
+  let sE : fE B0 (fsRecvIdxMoTy :: Γ') .nat := .var sIdxV
+  let outE := fsRecvOutExpr (.var (.succ sIdxV)) (.var (.succ sIdxV))
+    (.snd (.snd (.snd (.snd (.snd (.snd tE))))))
+  let accBody : Comp (fOps B0) (fsMultiHdrIface ℓ Pt) (fsRecvIdxMoTy :: Γ')
+      (.prod (.opt fsRecvOutOptTy) (hsBookTailTy t1 t2 t3)) :=
+    if wrapCaseOpt then
+      .caseOpt outE
+        (.ret (.pair .none (mkH4Expr B0 L (.fst tE) h1E sE (.fst .v0)
+          (.fst (.snd (.snd (.snd (.snd tE))))) (.fst (.snd (.snd (.snd (.snd (.snd tE)))))))))
+        (.ret (.pair (.some .v0) (mkH4Expr B0 L (.fst tW) h1E' (.var (.succ sIdxV)) (.fst .v1)
+          (.fst (.snd (.snd (.snd (.snd tW))))) (.fst (.snd (.snd (.snd (.snd (.snd tW)))))))))
+    else
+      .ret (.pair outE (mkH4Expr B0 L (.fst tE) h1E sE (.fst .v0)
+        (.fst (.snd (.snd (.snd (.snd tE))))) (.fst (.snd (.snd (.snd (.snd (.snd tE))))))))
+  let rawCond : fE B0 (fsRecvIdxMoTy :: Γ') .bool :=
+    .caseOpt (fsTransFindE L (.snd (.snd (getBkE (.fst tE) sE)))
+      (.pair (.fst (.snd (.snd (.snd (.snd tE))))) (.fst (.snd (.snd (.snd (.snd (.snd tE))))))))
+      (.and (.not (.fst (getBkE h1E sE))) (.lt (.fst (.snd (getBkE h1E sE))) (.fst .v0))) (.bool false)
+  match laGate with
+  | none => accBody
+  | some none => .ite rawCond (.ret (.pair .none (setLfWinE h1E))) accBody
+  | some (some laF) => .ite (.and (.bool laF) rawCond) (.ret (.pair .none (setLfWinE h1E))) accBody
+
+/-- Unified accept tail + optional lookahead-window `ite` gate (`laGate = none`: direct accept;
+`some none`: raw gate; `some (some laF)`: `and laF` gate), parameterized by `(tupV, sIdxV, h1E, h1E')`. -/
+private theorem fsRecvAccept_substSrcOK (laGate : Option (Option Bool)) (wrapCaseOpt : Bool)
+    {RInv : ℕ → rStD → Prop} (H : RH RInv) {HPrefix1 : PrefT t1 t2 t3}
     {Γ' : List (Ty (prngSigAt ℓ Pt))} {Δ' : List (Ty (atomicSig ℓ Pt))}
-    (env' : ∀ ⦃u⦄, Var (mCtx Γ') u → Expr aOps Δ' u) (rExpr' : Expr aOps Δ' (routerStTy ℓ Pt))
-    (hw' : ∀ ⦃u⦄ v, isWireOnly (env' (u := u) v) = true) (hr' : isWireOnly rExpr' = true)
-    (outE : Expr (fOps B0) Γ' (.opt fsRecvOutOptTy))
-    (h0E h1E : Expr (fOps B0) Γ' (hsBookTailTy t1 t2 t3)) (sIdxE msgIdxE : Expr (fOps B0) Γ' .nat)
-    (hdrE : Expr (fOps B0) Γ' ckaHdrT) (ctE : Expr (fOps B0) Γ' (.base .ct))
-    (h0E' h1E' : Expr (fOps B0) (fsRecvOutOptTy :: Γ') (hsBookTailTy t1 t2 t3))
-    (sIdxE' msgIdxE' : Expr (fOps B0) (fsRecvOutOptTy :: Γ') .nat)
-    (hdrE' : Expr (fOps B0) (fsRecvOutOptTy :: Γ') ckaHdrT) (ctE' : Expr (fOps B0) (fsRecvOutOptTy :: Γ') (.base .ct))
-    (houtNo : noOpExpr outE = true) (hh0No : noOpExpr h0E = true) (hh1No : noOpExpr h1E = true)
-    (hsNo : noOpExpr sIdxE = true) (hmNo : noOpExpr msgIdxE = true) (hhdrNo : noOpExpr hdrE = true) (hctNo : noOpExpr ctE = true)
-    (hh0No' : noOpExpr h0E' = true) (hh1No' : noOpExpr h1E' = true) (hsNo' : noOpExpr sIdxE' = true)
-    (hmNo' : noOpExpr msgIdxE' = true) (hhdrNo' : noOpExpr hdrE' = true) (hctNo' : noOpExpr ctE' = true)
-    {P' : Env Δ' → Prop} {P₀ : Env (mCtx Γ') → Prop} {P₀' : Env (mCtx (fsRecvOutOptTy :: Γ')) → Prop}
-    (houtFit : ∀ ρ, P' ρ → EnvFitsW w (aEnc ℓ Pt) ρ → exprFitsW w (aEnc ℓ Pt) (cP B0 outE) (evalEnvMap env' ρ))
-    (hP₀Aux : ∀ ρM, P₀ ρM → ρM.get (auxV Γ') = (idOf .A, idOf .B))
-    (hP₀Props : ∀ ρM, P₀ ρM →
-      exprFitsW w (aEnc ℓ Pt) (cP B0 h0E) ρM ∧ exprFitsW w (aEnc ℓ Pt) (cP B0 h1E) ρM ∧
-      exprFitsW w (aEnc ℓ Pt) (cP B0 sIdxE) ρM ∧ exprFitsW w (aEnc ℓ Pt) (cP B0 msgIdxE) ρM ∧
-      exprFitsW w (aEnc ℓ Pt) (cP B0 hdrE) ρM ∧ exprFitsW w (aEnc ℓ Pt) (cP B0 ctE) ρM ∧
-      ValFitsW w (aEnc ℓ Pt) (mTy (hsBookTailTy t1 t2 t3)) ((cP B0 h1E).eval ρM) ∧
-      HPrefix1 (((cP B0 h1E).eval ρM).1, ((cP B0 h1E).eval ρM).2.1, ((cP B0 h1E).eval ρM).2.2.1) ∧
-      FsBookStrongTblOK ℓ cntPre Pt ((cP B0 h0E).eval ρM).2.2.2.1 ∧
-      FsBookStrongTblOK ℓ cntPre Pt ((cP B0 h1E).eval ρM).2.2.2.1 ∧
-      Fits w ((cP B0 sIdxE).eval ρM) ∧ ((cP B0 ctE).eval ρM).2.1.1.length ≤ fsRecvByteCap ℓ n)
-    (hP₀'Aux : ∀ ρM, P₀' ρM → ρM.get (auxV (fsRecvOutOptTy :: Γ')) = (idOf .A, idOf .B))
-    (hP₀'Props : ∀ ρM, P₀' ρM →
-      exprFitsW w (aEnc ℓ Pt) (cP B0 h0E') ρM ∧ exprFitsW w (aEnc ℓ Pt) (cP B0 h1E') ρM ∧
-      exprFitsW w (aEnc ℓ Pt) (cP B0 sIdxE') ρM ∧ exprFitsW w (aEnc ℓ Pt) (cP B0 msgIdxE') ρM ∧
-      exprFitsW w (aEnc ℓ Pt) (cP B0 hdrE') ρM ∧ exprFitsW w (aEnc ℓ Pt) (cP B0 ctE') ρM ∧
-      ValFitsW w (aEnc ℓ Pt) (mTy (hsBookTailTy t1 t2 t3)) ((cP B0 h1E').eval ρM) ∧
-      HPrefix1 (((cP B0 h1E').eval ρM).1, ((cP B0 h1E').eval ρM).2.1, ((cP B0 h1E').eval ρM).2.2.1) ∧
-      FsBookStrongTblOK ℓ cntPre Pt ((cP B0 h0E').eval ρM).2.2.2.1 ∧
-      FsBookStrongTblOK ℓ cntPre Pt ((cP B0 h1E').eval ρM).2.2.2.1 ∧
-      Fits w ((cP B0 sIdxE').eval ρM) ∧ ((cP B0 ctE').eval ρM).2.1.1.length ≤ fsRecvByteCap ℓ n)
-    (hBridge : ∀ ρ, P' ρ → EnvFitsW w (aEnc ℓ Pt) ρ → P₀ (evalEnvMap env' ρ))
-    (hBridge' : ∀ x ρ, P' ρ → EnvFitsW w (aEnc ℓ Pt) (.cons x ρ) → P₀' (.cons x (evalEnvMap env' ρ)))
-    (hPost : ∀ ρ, P' ρ → EnvFitsW w (aEnc ℓ Pt) ρ → RInv (u0 + 2) (rExpr'.eval ρ) ∧
+    (env' : EMap (fsRecvIdxMoTy :: Γ') Δ') (rExpr' : Expr aOps Δ' rStT)
+    (hw' : WEnv (fsRecvIdxMoTy :: Γ') env') (hr' : isWireOnly rExpr' = true)
+    (tupV : Var (fsRecvIdxMoTy :: Γ') (fsRecvTupTy (hsBookTailTy t1 t2 t3)))
+    (sIdxV : Var (fsRecvIdxMoTy :: Γ') .nat)
+    (h1E : fE B0 (fsRecvIdxMoTy :: Γ') (hsBookTailTy t1 t2 t3))
+    (h1E' : fE B0 (fsRecvOutOptTy :: fsRecvIdxMoTy :: Γ') (hsBookTailTy t1 t2 t3))
+    (hh1Auto : isAutoFitsZero h1E = true) (hh1Auto' : isAutoFitsZero h1E' = true)
+    (hh1Wk : ∀ x ρM, (cP B0 h1E').eval (.cons x ρM) = (cP B0 h1E).eval ρM) {P' : Env Δ' → Prop}
+    (hAux : ∀ ρ, P' ρ → (evalEnvMap env' ρ).get (auxV _) = (idOf .A, idOf .B))
+    (hPost : ∀ ρ, P' ρ → EnvFitsW w sEnc ρ →
+      let ρM := evalEnvMap env' ρ; let tup := ρM.get (mVar tupV); let h1 := (cP B0 h1E).eval ρM
+      RInv (u0 + 2) (rExpr'.eval ρ) ∧
+      (ρM.get .zero).1 ≤ maxAccCap ∧ (ρM.get .zero).1 < 2 ^ 192 ∧
+      (∀ m, (ρM.get .zero).2 = some m → FsRecvMsgOK ℓ n Pt m) ∧
+      (∀ r, tup.2.2.2.2.2.2 = some r → FsRecOK ℓ q n Pt r) ∧
+      BkOK cntPre Pt tup.1.2.2.2.1 ∧ tup.2.2.2.2.2.1.2.1.1.length ≤ fsRecvByteCap ℓ n ∧
+      Fits w (ρM.get (mVar sIdxV)) ∧
+      ValFitsW w sEnc (mTy (hsBookTailTy t1 t2 t3)) h1 ∧ HPrefix1 (h1.1, h1.2.1, h1.2.2.1) ∧
+      BkOK cntPre Pt h1.2.2.2.1) :
+    FSOKg stage la sIdx qep' qR B0 (fsRecvIdxMoTy :: Γ') env' rExpr' P'
+      (fsRecvAcceptComp (L := L) laGate wrapCaseOpt tupV sIdxV h1E h1E')
+      (fun _ yr => RInrP RInv HPrefix1 yr) (2 * (cntPre * 375000000)) := by
+  dsimp only [fsRecvAcceptComp]
+  let tE : fE B0 (fsRecvIdxMoTy :: Γ') _ := .var tupV
+  let tW : fE B0 (fsRecvOutOptTy :: fsRecvIdxMoTy :: Γ') _ := .var (.succ tupV)
+  let sE : fE B0 (fsRecvIdxMoTy :: Γ') .nat := .var sIdxV
+  let outE := fsRecvOutExpr (.var (.succ sIdxV)) (.var (.succ sIdxV))
+    (.snd (.snd (.snd (.snd (.snd (.snd tE))))))
+  let accBody : Comp (fOps B0) (fsMultiHdrIface ℓ Pt) (fsRecvIdxMoTy :: Γ')
+      (.prod (.opt fsRecvOutOptTy) (hsBookTailTy t1 t2 t3)) :=
+    if wrapCaseOpt then
+      .caseOpt outE
+        (.ret (.pair .none (mkH4Expr B0 L (.fst tE) h1E sE (.fst .v0)
+          (.fst (.snd (.snd (.snd (.snd tE))))) (.fst (.snd (.snd (.snd (.snd (.snd tE)))))))))
+        (.ret (.pair (.some .v0) (mkH4Expr B0 L (.fst tW) h1E' (.var (.succ sIdxV)) (.fst .v1)
+          (.fst (.snd (.snd (.snd (.snd tW))))) (.fst (.snd (.snd (.snd (.snd (.snd tW)))))))))
+    else
+      .ret (.pair outE (mkH4Expr B0 L (.fst tE) h1E sE (.fst .v0)
+        (.fst (.snd (.snd (.snd (.snd tE))))) (.fst (.snd (.snd (.snd (.snd (.snd tE))))))))
+  let rawCond : fE B0 (fsRecvIdxMoTy :: Γ') .bool :=
+    .caseOpt (fsTransFindE L (.snd (.snd (getBkE (.fst tE) sE)))
+      (.pair (.fst (.snd (.snd (.snd (.snd tE))))) (.fst (.snd (.snd (.snd (.snd (.snd tE))))))))
+      (.and (.not (.fst (getBkE h1E sE))) (.lt (.fst (.snd (getBkE h1E sE))) (.fst .v0))) (.bool false)
+  have hh1No := noOpExpr_of_isAutoFitsZero _ hh1Auto
+  have hh1No' := noOpExpr_of_isAutoFitsZero _ hh1Auto'
+  have hh1Fit : ∀ ρM, exprFitsW w sEnc (cP B0 h1E) ρM := autoFit B0 _ hh1Auto
+  have hh1Fit' : ∀ ρM, exprFitsW w sEnc (cP B0 h1E') ρM := autoFit B0 _ hh1Auto'
+  have hOutAuto : isAutoFitsZero outE = true := by simp [outE, tE, cRecMsg, isAutoFitsZero, Expr.v0, Expr.v1]
+  have hOutFit : ∀ ρM, exprFitsW w sEnc (cP B0 outE) ρM := autoFit B0 _ hOutAuto
+  have hOutPost : ∀ ρ, P' ρ → EnvFitsW w sEnc ρ →
       ∀ v' idx mOut, (cP B0 outE).eval (evalEnvMap env' ρ) = some (some (v', idx, mOut)) →
-        idx ≤ maxAccCap ∧ idx < 2 ^ 192 ∧ FsRecvMsgOK ℓ n Pt mOut ∧ (∀ x, v' ≠ .inl x)) :
-    FSOK stage la sIdx qep' qR B0 env' rExpr' P'
-      (.caseOpt outE
-        (.ret (.pair .none (mkH4Expr B0 L h0E h1E sIdxE msgIdxE hdrE ctE)))
-        (.ret (.pair (.some .v0) (mkH4Expr B0 L h0E' h1E' sIdxE' msgIdxE' hdrE' ctE'))))
-      (fun _ yr => FsHookStepInv (ℓ := ℓ) (w := w) HPrefix1 RInv cntPost (u0 + 2) yr.1.2 yr.2 ∧
-        ∀ v' idx mOut, yr.1.1 = some (some (v', idx, mOut)) →
-          idx ≤ maxAccCap ∧ idx < 2 ^ 192 ∧ FsRecvMsgOK ℓ n Pt mOut ∧ (∀ x, v' ≠ .inl x))
-      (max (cntPre * 375000000) (cntPre * 375000000)) := by
-  refine caseOpt_noOp_fs_cka hw' outE houtNo houtFit ?_ ?_
-  · exact retFilterSetBk_substSrcOK hOps hw64 hℓ hL hCntLtL hCnt env' rExpr' hw' hr' .none
-      h0E h1E sIdxE msgIdxE hdrE ctE rfl hh0No hh1No hsNo hmNo hhdrNo hctNo
-      (fun _ _ => trivial) hP₀Aux hP₀Props (fun ρ ⟨hp, _⟩ hρ => hBridge ρ hp hρ)
-      (fun ρ ⟨hp, _⟩ hρ => ⟨(hPost ρ hp hρ).1, fun _ _ _ h => nomatch h⟩)
-  · exact retFilterSetBk_substSrcOK (Γ' := fsRecvOutOptTy :: Γ') hOps hw64 hℓ hL hCntLtL hCnt
-      (liftEnv1 (a := mTy fsRecvOutOptTy) env') (exprWk1 rExpr') (isWireOnly_liftEnv1 hw')
-      ((isWireOnly_renameM _ _).trans hr') (.some .v0)
-      h0E' h1E' sIdxE' msgIdxE' hdrE' ctE' rfl hh0No' hh1No' hsNo' hmNo' hhdrNo' hctNo'
-      (fun _ _ => trivial) hP₀'Aux hP₀'Props
-      (fun ρ' ⟨hp, _⟩ hρ' => by rcases ρ' with _ | ⟨x, ρ⟩; rw [evalEnvMap_liftEnv1]; exact hBridge' x ρ hp hρ')
-      (fun ρ' ⟨hp, hOut⟩ hρ' => by
-        rcases ρ' with _ | ⟨x, ρ⟩; dsimp only [envTl_cons, envHd_cons] at hp hOut
-        rw [exprWk1_eval]; refine ⟨(hPost ρ hp hρ'.2).1, fun v' idx mOut hYr => ?_⟩
-        rw [evalEnvMap_liftEnv1] at hYr
-        dsimp only [compilePureAuxExpr, Expr.v0, mapVarAux, Expr.eval, Env.get_cons_zero] at hYr
-        exact (hPost ρ hp hρ'.2).2 v' idx mOut (hOut.trans hYr))
+        idx ≤ maxAccCap ∧ idx < 2 ^ 192 ∧ FsRecvMsgOK ℓ n Pt mOut ∧ (∀ x, v' ≠ .inl x) := by
+    intro ρ hp hρ v' idx mOut hYr
+    obtain ⟨_, hIdxAcc, hIdx192, hMoOK, hRec, _⟩ := hPost ρ hp hρ
+    dsimp only [outE, tE, fsRecvOutExpr, cRecMsg, Expr.v0, Expr.v1] at hYr; fs_eval at hYr
+    rcases hmo : ((evalEnvMap env' ρ).get .zero).2 with _ | m
+    · rw [hmo] at hYr
+      cases hrec : ((evalEnvMap env' ρ).get (mVar tupV)).2.2.2.2.2.2 with
+      | none => rw [hrec] at hYr; cases hYr
+      | some r =>
+        rw [hrec] at hYr
+        rcases Prod.mk.inj (Option.some.inj (Option.some.inj hYr)) with ⟨rfl, hRest⟩
+        rcases Prod.mk.inj hRest with ⟨rfl, rfl⟩
+        exact ⟨hIdxAcc, hIdx192, fsRecvMsgOK_of_send (hRec r hrec).1, fun _ h => nomatch h⟩
+    · rw [hmo] at hYr
+      rcases Prod.mk.inj (Option.some.inj (Option.some.inj hYr)) with ⟨rfl, hRest⟩
+      rcases Prod.mk.inj hRest with ⟨rfl, rfl⟩
+      exact ⟨hIdxAcc, hIdx192, hMoOK m hmo, fun _ h => nomatch h⟩
+  let P₀ : Env (mCtx (fsRecvIdxMoTy :: Γ')) → Prop := fun ρM =>
+    ρM.get (auxV _) = (idOf .A, idOf .B) ∧
+    FilterBookProps (w := w) (n := n) (cntPre := cntPre) HPrefix1
+      (.fst tE) h1E sE (.fst .v0) (.fst (.snd (.snd (.snd (.snd tE)))))
+      (.fst (.snd (.snd (.snd (.snd (.snd tE)))))) ρM
+  have hBr : ∀ ρ, P' ρ → EnvFitsW w sEnc ρ → P₀ (evalEnvMap env' ρ) := by
+    intro ρ hp hρ; obtain ⟨_, _, _, _, _, hBk0, hctL, hsF, hh1Vf, hPr1, hBk1⟩ := hPost ρ hp hρ
+    exact ⟨hAux ρ hp, trivial, hh1Fit _, trivial, trivial, trivial, trivial, hh1Vf, hPr1, hBk0, hBk1, hsF, hctL⟩
+  have hAcc : FSOKg stage la sIdx qep' qR B0 (fsRecvIdxMoTy :: Γ') env' rExpr' P' accBody
+      (fun _ yr => RInrP RInv HPrefix1 yr) (cntPre * 375000000) := by
+    have hRet0 : ∀ (oE : fE B0 (fsRecvIdxMoTy :: Γ') (.opt fsRecvOutOptTy))
+        (_ : noOpExpr oE = true) (_ : ∀ ρM, P₀ ρM → exprFitsW w sEnc (cP B0 oE) ρM)
+        {Pk : Env Δ' → Prop} (_ : ∀ ρ, Pk ρ → P' ρ)
+        (_ : ∀ ρ, Pk ρ → EnvFitsW w sEnc ρ → ∀ v' idx mOut,
+          (cP B0 oE).eval (evalEnvMap env' ρ) = some (some (v', idx, mOut)) →
+            idx ≤ maxAccCap ∧ idx < 2 ^ 192 ∧ FsRecvMsgOK ℓ n Pt mOut ∧ (∀ x, v' ≠ .inl x)),
+        FSOKg stage la sIdx qep' qR B0 (fsRecvIdxMoTy :: Γ') env' rExpr' Pk
+          (.ret (.pair oE (mkH4Expr B0 L (.fst tE) h1E sE (.fst .v0)
+            (.fst (.snd (.snd (.snd (.snd tE))))) (.fst (.snd (.snd (.snd (.snd (.snd tE)))))))))
+          (fun _ yr => RInrP RInv HPrefix1 yr) (cntPre * 375000000) := by
+      intro oE hoN hoF Pk hPk hPo
+      have hH4 := filterSetBk_sessOK (Γ := fsRecvIdxMoTy :: Γ') (P₀ := P₀) (HPrefix1 := HPrefix1) H
+        (.fst tE) h1E sE (.fst .v0) (.fst (.snd (.snd (.snd (.snd tE)))))
+        (.fst (.snd (.snd (.snd (.snd (.snd tE)))))) rfl hh1No rfl rfl rfl rfl (fun _ h => h.1) (fun _ h => h.2)
+      have hFull := (liftReE_pair (sessOK_of_noOp_fs oE hoN hoF) hH4).conseq
+        (fun _ h => h) (fun _ _ _ h => h) (Nat.zero_add _).le
+      exact SubstSrcOK.ret_fsPure hw' hr' hFull (fun ρ hp hρ => hBr ρ (hPk ρ hp) hρ)
+        fun ρ yr hp hρ ⟨hOutEq, hh4Vf, hPref4, hBk4⟩ =>
+          ⟨⟨hh4Vf, hPref4, hBk4, (hPost ρ (hPk ρ hp) hρ).1⟩,
+            fun v' idx mOut hYr => hPo ρ hp hρ v' idx mOut (hOutEq.symm.trans hYr)⟩
+    cases wrapCaseOpt
+    · dsimp only [accBody, Bool.false_eq_true, ↓reduceIte]
+      exact hRet0 outE (noOpExpr_of_isAutoFitsZero _ hOutAuto) (fun ρM _ => hOutFit ρM) (fun _ h => h) hOutPost
+    · dsimp only [accBody, ↓reduceIte]
+      refine (optF hw' outE (noOpExpr_of_isAutoFitsZero _ hOutAuto) (fun _ _ _ => hOutFit _) ?_ ?_).conseq
+        (fun _ h => h) (fun _ _ _ h => h) (Nat.max_self _).le
+      · exact hRet0 .none rfl (fun _ _ => trivial) (fun _ h => h.1) (fun _ _ _ _ _ _ h => nomatch h)
+      · have hH4' := filterSetBk_sessOK (Γ := fsRecvOutOptTy :: fsRecvIdxMoTy :: Γ')
+          (P₀ := fun ρM => P₀ (envTl ρM)) (HPrefix1 := HPrefix1) H
+          (.fst tW) h1E' (.var (.succ sIdxV)) (.fst .v1) (.fst (.snd (.snd (.snd (.snd tW)))))
+          (.fst (.snd (.snd (.snd (.snd (.snd tW)))))) rfl hh1No' rfl rfl rfl rfl
+          (fun ρM h => by rcases ρM with _ | ⟨_, _⟩; exact h.1)
+          (fun ρM h => by
+            rcases ρM with _ | ⟨x, ρM'⟩; obtain ⟨_, _, _, _, _, _, hh1Vf, hPr1, hBk0, hBk1, hsF, hctL⟩ := h.2
+            refine ⟨trivial, hh1Fit' _, trivial, trivial, trivial, trivial, ?_, ?_, hBk0, ?_, hsF, hctL⟩ <;>
+              rwa [hh1Wk])
+        have hFull' := (liftReE_pair
+          (sessOK_of_noOp_fs (idOf := idOf) (B0 := B0) (Γ := fsRecvOutOptTy :: fsRecvIdxMoTy :: Γ') (.some .v0)
+            (by simp [noOpExpr, Expr.v0])
+            (fun _ _ => by dsimp only [compilePureAuxExpr, exprFitsW, Expr.v0])) hH4').conseq
+          (fun _ h => h) (fun _ _ _ h => h) (Nat.zero_add _).le
+        exact SubstSrcOK.ret_fsPure (wL1 hw') (isWireOnly_wk1 hr') hFull'
+          (by rintro (_ | ⟨x, ρ⟩) ⟨hp, _⟩ hρ'; erw [evalEnvMap_liftEnv1]; exact hBr ρ hp hρ'.2)
+          (by rintro (_ | ⟨x, ρ⟩) yr ⟨hp, hOut⟩ hρ' ⟨hOutEq, hh4Vf, hPref4, hBk4⟩
+              fs_env; erw [exprWk1_eval]
+              refine ⟨⟨hh4Vf, hPref4, hBk4, (hPost ρ hp hρ'.2).1⟩, fun v' idx mOut hYr => ?_⟩
+              have hYr' := hOutEq.symm.trans hYr; erw [evalEnvMap_liftEnv1] at hYr'
+              dsimp only [Expr.v0] at hYr'; fs_eval at hYr'
+              exact hOutPost ρ hp hρ'.2 v' idx mOut (hOut.trans hYr'))
+  cases laGate with
+  | none => exact SubstSrcOK.le_work (by omega) hAcc
+  | some laOpt =>
+    have hNoneAuto : isAutoFitsZero (.and (.not (.fst (getBkE h1E sE)))
+        (.lt (.fst (.snd (getBkE h1E sE))) (.fst .v0))) = true := by
+      simp [sE, isAutoFitsZero, Expr.v0, hh1Auto]
+    have hRetAuto : isAutoFitsZero (.pair (.none (t := fsRecvOutOptTy)) (setLfWinE h1E)) = true := by
+      simp [isAutoFitsZero, hh1Auto]
+    let Pg : Env (mCtx (fsRecvIdxMoTy :: Γ')) → Prop := fun ρM =>
+      ρM.get (auxV _) = (idOf .A, idOf .B) ∧ BkOK cntPre Pt (ρM.get (mVar tupV)).1.2.2.2.1 ∧
+      (ρM.get (mVar tupV)).2.2.2.2.2.1.2.1.1.length ≤ fsRecvByteCap ℓ n
+    have hRaw := matchedOrFalse_sessOK (P₀ := Pg) H (.fst tE) sE
+      (.fst (.snd (.snd (.snd (.snd tE))))) (.fst (.snd (.snd (.snd (.snd (.snd tE))))))
+      (.and (.not (.fst (getBkE h1E sE))) (.lt (.fst (.snd (getBkE h1E sE))) (.fst .v0)))
+      rfl rfl rfl rfl (noOpExpr_of_isAutoFitsZero _ hNoneAuto) (fun _ h => h.1)
+      fun ρM h => ⟨trivial, trivial, trivial, trivial, h.2.1, h.2.2, autoFit B0 _ hNoneAuto ρM⟩
+    let condE : fE B0 (fsRecvIdxMoTy :: Γ') .bool :=
+      match laOpt with | some laF => .and (.bool laF) rawCond | none => rawCond
+    have hCond : SessOK w sEnc Ans Wd Pg (lRE0 (cP B0 condE)) (fun _ _ => True) (cntPre * 375000000) := by
+      cases laOpt with
+      | none => exact hRaw
+      | some laF =>
+        exact (liftReE_and (liftReE_bool Pg laF) hRaw).conseq (fun _ h => h) (fun _ _ _ _ => trivial)
+          (Nat.zero_add _).le
+    have hIte := SubstSrcOK.ite_fsPure hw' hCond
+      (fun ρ hp hρ => let ⟨_, _, _, _, _, hBk0, hctLen, _⟩ := hPost ρ hp hρ; ⟨hAux ρ hp, hBk0, hctLen⟩)
+      (retF hw' hr' _ (noOpExpr_of_isAutoFitsZero _ hRetAuto) (fun _ _ _ => autoFit B0 _ hRetAuto _)
+        (fun ρ ⟨hp, _⟩ hρ => by
+          obtain ⟨hR2, _, _, _, _, _, _, _, hh1Vf, hPr1, hBk1⟩ := hPost ρ hp hρ
+          dsimp only [FsRecvInrPost, setLfWinE, compilePureAuxExpr, Expr.eval]
+          exact ⟨hsSetLfWin_stepInv HPrefix1 RInv
+            ⟨hh1Vf, hPr1, fsBookStrongTblOK_mono H.hCnt hBk1, hR2⟩, fun _ _ _ h => nomatch h⟩))
+      (hAcc.conseq (fun _ h => h.1) (fun _ _ _ h => h) le_rfl)
+    cases laOpt <;> exact SubstSrcOK.le_work (by omega) hIte
 
-/-- Shared outer `pointwise → bind tup → caseSum v → (.inl rs | .inr sIdx')` wrapper for all 3 `fsRecv` hooks. -/
-private theorem fsRecvBindCaseSum_substSrcOK {n q uMax : ℕ} {stage la : Bool}
-    {sIdx qep' qR B0 epCap idxCap maxAccCap used tcPre scPre skPre cntPre cntPost u0 pqB addrB BInr : ℕ}
-    {RInv : ℕ → (routerStTy ℓ Pt).denote → Prop} {t1 t2 t3 : Ty (prngSigAt ℓ Pt)}
-    {HPrefix1 : (mTy t1).denote × (mTy t2).denote × (mTy t3).denote → Prop}
-    (hOps : fsRCerts B0 pqB addrB n) (hBAcc : B0 ≤ maxAccCap) (hCnt : cntPre ≤ cntPost) (hu2 : u0 + 2 ≤ uMax)
-    (hRMono : ∀ ⦃u₁ u₂ : ℕ⦄ ⦃r0 : (routerStTy ℓ Pt).denote⦄, u₁ ≤ u₂ → u₂ ≤ uMax → RInv u₁ r0 → RInv u₂ r0)
-    {Γ : List (Ty (prngSigAt ℓ Pt))} {Δ : List (Ty (atomicSig ℓ Pt))}
-    (envMap : ∀ ⦃u⦄, Var (mCtx Γ) u → Expr aOps Δ u) (rExpr : Expr aOps Δ (routerStTy ℓ Pt))
-    (hE : Expr (fOps B0) Γ (hsBookTailTy t1 t2 t3)) (ctxE : Expr (fOps B0) Γ (cGsTy (mVpTyAt ℓ Pt)))
-    (pE : Expr (fOps B0) Γ .bool) (tE : Expr (fOps B0) Γ .nat) (vE : Expr (fOps B0) Γ (.sum (.base .rs) .nat))
-    (hdrE : Expr (fOps B0) Γ ckaHdrT) (ctE : Expr (fOps B0) Γ (.base .ct)) (recE : Expr (fOps B0) Γ (.opt cRecTy))
+private theorem fsRecvBindCaseSum_substSrcOK {BInr : ℕ} {RInv : ℕ → rStD → Prop} (H : RH RInv)
+    {HPrefix1 : PrefT t1 t2 t3} (envMap : EMap Γ Δ) (rExpr : Expr aOps Δ rStT)
+    (hE : fE B0 Γ (hsBookTailTy t1 t2 t3)) (ctxE : fE B0 Γ (cGsTy (mVpTyAt ℓ Pt)))
+    (pE : fE B0 Γ .bool) (tE : fE B0 Γ .nat) (vE : fE B0 Γ (.sum (.base .rs) .nat))
+    (hdrE : fE B0 Γ ckaHdrT) (ctE : fE B0 Γ (.base .ct)) (recE : fE B0 Γ (.opt cRecTy))
     (cInr : Comp (fOps B0) (fsMultiHdrIface ℓ Pt) (.nat :: fsRecvTupTy (hsBookTailTy t1 t2 t3) :: Γ)
       (.prod (.opt fsRecvOutOptTy) (hsBookTailTy t1 t2 t3)))
-    {P : Env Δ → Prop} (hwEnv : ∀ ⦃u⦄ (v : Var (mCtx Γ) u), isWireOnly (envMap v) = true) (hrWire : isWireOnly rExpr = true)
-    (hhNo : noOpExpr hE = true) (hctxNo : noOpExpr ctxE = true) (htNo : noOpExpr tE = true) (hvNo : noOpExpr vE = true)
-    (hhdrNo : noOpExpr hdrE = true) (hctNo : noOpExpr ctE = true) (hrecNo : noOpExpr recE = true)
+    {P : Env Δ → Prop} (hwEnv : WEnv Γ envMap) (hrWire : isWireOnly rExpr = true)
+    (hhNo : noOpExpr hE = true) (hctxNo : noOpExpr ctxE = true)
+    (htNo : noOpExpr tE = true) (hvNo : noOpExpr vE = true) (hhdrNo : noOpExpr hdrE = true)
+    (hctNo : noOpExpr ctE = true) (hrecNo : noOpExpr recE = true)
     (hAux : ∀ ρ, P ρ → (evalEnvMap envMap ρ).get (auxV Γ) = (idOf .A, idOf .B))
-    (hPre : ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ →
-      let ρM := evalEnvMap envMap ρ; let hdrVal := (cP B0 hdrE).eval ρM; let ctVal := (cP B0 ctE).eval ρM
-      exprFitsW w (aEnc ℓ Pt) (cP B0 hE) ρM ∧ exprFitsW w (aEnc ℓ Pt) (cP B0 ctxE) ρM ∧
-      exprFitsW w (aEnc ℓ Pt) (cP B0 pE) ρM ∧ exprFitsW w (aEnc ℓ Pt) (cP B0 tE) ρM ∧
-      exprFitsW w (aEnc ℓ Pt) (cP B0 vE) ρM ∧ exprFitsW w (aEnc ℓ Pt) (cP B0 hdrE) ρM ∧
-      exprFitsW w (aEnc ℓ Pt) (cP B0 ctE) ρM ∧ exprFitsW w (aEnc ℓ Pt) (cP B0 recE) ρM ∧
-      FsHookStepInv (ℓ := ℓ) (w := w) HPrefix1 RInv cntPre u0 ((cP B0 hE).eval ρM) (rExpr.eval ρ) ∧
-      GsOK (fSortCKA ℓ Pt) epCap idxCap maxAccCap used (FsVpInv (ℓ := ℓ) (Pt := Pt) tcPre scPre skPre) (FsRecOK ℓ q n Pt) ((cP B0 ctxE).eval ρM) ∧
-      (∀ x, (cP B0 vE).eval ρM = .inl x → x.2.1 < 2 ^ 60 ∧ ∀ p ∈ x.2.2, p.1 < 2 ^ 60) ∧
-      ctVal.2.1.1.length ≤ fsRecvByteCap ℓ n ∧ ctVal.1 < 2 ^ 60 ∧
-      LocalRouterIn (ℓ := ℓ) (Pt := Pt) (fsAuthCapK ℓ) (fsAuthCapIn ℓ n) (maxWNat w) .dl (hdrVal, ctVal) ∧
-      (∀ r, (cP B0 recE).eval ρM = some r → FsRecOK ℓ q n Pt r))
-    (hInrArm : ∀ ρ₀, P ρ₀ → EnvFitsW w (aEnc ℓ Pt) ρ₀ →
+    (hPre : ∀ ρ, P ρ → EnvFitsW w sEnc ρ →
+      RPre RInv HPrefix1 envMap rExpr hE ctxE pE tE vE hdrE ctE recE ρ)
+    (hInrArm : ∀ ρ₀, P ρ₀ → EnvFitsW w sEnc ρ₀ →
       let ρM₀ := evalEnvMap envMap ρ₀
       let tup0 : (mTy (fsRecvTupTy (hsBookTailTy t1 t2 t3))).denote :=
         ((cP B0 hE).eval ρM₀, (cP B0 ctxE).eval ρM₀, (cP B0 tE).eval ρM₀, (cP B0 vE).eval ρM₀,
          (cP B0 hdrE).eval ρM₀, (cP B0 ctE).eval ρM₀, (cP B0 recE).eval ρM₀)
       FSOKg stage la sIdx qep' qR B0 (.nat :: fsRecvTupTy (hsBookTailTy t1 t2 t3) :: Γ)
-        (liftEnv1 (a := mTy .nat) (liftEnvFst (a := mTy (fsRecvTupTy (hsBookTailTy t1 t2 t3))) (rStTy := routerStTy ℓ Pt) envMap))
+        (lE1 .nat (lEF (fsRecvTupTy (hsBookTailTy t1 t2 t3)) envMap))
         (exprWk1 (.snd (.var .zero)))
-        (fun ρ2 : Env (mTy .nat :: .prod (mTy (fsRecvTupTy (hsBookTailTy t1 t2 t3))) (routerStTy ℓ Pt) :: Δ) =>
+        (fun ρ2 : Env (mTy .nat :: .prod (mTy (fsRecvTupTy (hsBookTailTy t1 t2 t3))) rStT :: Δ) =>
           (envTl (envTl ρ2) = ρ₀ ∧ (envHd (envTl ρ2)).1 = tup0 ∧ (envHd (envTl ρ2)).2 = rExpr.eval ρ₀) ∧
-          (cP B0 (.fst (.snd (.snd (.snd .v0))) : Expr (fOps B0) (fsRecvTupTy (hsBookTailTy t1 t2 t3) :: Γ) (.sum (.base .rs) .nat))).eval
-            (evalEnvMap (liftEnvFst (a := mTy (fsRecvTupTy (hsBookTailTy t1 t2 t3))) (rStTy := routerStTy ℓ Pt) envMap) (envTl ρ2)) = .inr (envHd ρ2))
-        cInr
-        (fun _ yr => FsHookStepInv (ℓ := ℓ) (w := w) HPrefix1 RInv cntPost (u0 + 2) yr.1.2 yr.2 ∧
-          ∀ v' idx mOut, yr.1.1 = some (some (v', idx, mOut)) →
-            idx ≤ maxAccCap ∧ idx < 2 ^ 192 ∧ FsRecvMsgOK ℓ n Pt mOut ∧ (∀ x, v' ≠ .inl x))
-        BInr) :
+          (cP B0 (.fst (.snd (.snd (.snd .v0))) :
+            fE B0 (fsRecvTupTy (hsBookTailTy t1 t2 t3) :: Γ) (.sum (.base .rs) .nat))).eval
+            (evalEnvMap (lEF (fsRecvTupTy (hsBookTailTy t1 t2 t3)) envMap) (envTl ρ2)) = .inr (envHd ρ2))
+        cInr (fun _ yr => RInrP RInv HPrefix1 yr) BInr) :
     FSOK stage la sIdx qep' qR B0 envMap rExpr P
       (.bind (.ret (.pair hE (.pair ctxE (.pair tE (.pair vE (.pair hdrE (.pair ctE recE)))))))
         (.caseSum (.fst (.snd (.snd (.snd .v0))))
           (.caseOpt (.op (O := fOps B0) (CKAOp.fsReceive B0)
-              (.pair .v0 (.pair (.fst (.snd (.snd (.snd (.snd .v1))))) (.fst (.snd (.snd (.snd (.snd (.snd .v1)))))))))
+              (.pair .v0 (.pair (.fst (.snd (.snd (.snd (.snd .v1)))))
+                (.fst (.snd (.snd (.snd (.snd (.snd .v1)))))))))
             (.ret (.pair (.some .none) (.fst .v1)))
             (.ret (.pair (.some (.some (.pair (.inl (u := .nat) (.fst .v0)) (.snd .v0)))) (.fst .v2))))
           cInr))
-      (fun ρ yr =>
-        let v0 := (cP B0 vE).eval (evalEnvMap envMap ρ)
-        FsHookStepInv (ℓ := ℓ) (w := w) HPrefix1 RInv cntPost (u0 + 2) yr.1.2 yr.2 ∧
-        ∀ v' idx mOut, yr.1.1 = some (some (v', idx, mOut)) →
-          idx ≤ maxAccCap ∧ idx < 2 ^ 192 ∧ FsRecvMsgOK ℓ n Pt mOut ∧
-          (∀ x, v' = .inl x → x.2.1 < 2 ^ 60 ∧ ∀ p ∈ x.2.2, p.1 < 2 ^ 60) ∧
-          (match v' with | .inl x => x.2.2.length | .inr _ => 0) ≤
-            (match v0 with | .inl x => x.2.2.length | .inr _ => 0) + maxForwardJumps)
+      (RPost RInv HPrefix1 envMap vE)
       (max (shiftedBfsRecvOpCap ℓ w (fsRecvByteCap ℓ n)) BInr) := by
   refine SubstSrcOK.pointwise _ fun ρ₀ hp₀ hρ₀ => ?_
   let ρM₀ := evalEnvMap envMap ρ₀
   obtain ⟨fh, fctx, _, ft, fv, fhdr, fct, frec, hInv0, _, hvInl, hctLen, hct60, _, _⟩ := hPre ρ₀ hp₀ hρ₀
   refine SubstSrcOK.le_work (B := 0 + max (shiftedBfsRecvOpCap ℓ w (fsRecvByteCap ℓ n)) BInr) (by omega) ?_
-  refine bind_fs (Qa := fun _ tup => tup.1 = ((cP B0 hE).eval ρM₀, (cP B0 ctxE).eval ρM₀, (cP B0 tE).eval ρM₀,
-      (cP B0 vE).eval ρM₀, (cP B0 hdrE).eval ρM₀, (cP B0 ctE).eval ρM₀, (cP B0 recE).eval ρM₀) ∧ tup.2 = rExpr.eval ρ₀)
-    (SubstSrcOK.ret_noOp_fs hwEnv hrWire _ (by simp [noOpExpr, hhNo, hctxNo, htNo, hvNo, hhdrNo, hctNo, hrecNo])
-      (fun _ hEq _ => by subst hEq; exact ⟨fh, fctx, ft, fv, fhdr, fct, frec⟩) (fun _ hEq _ => by subst hEq; exact ⟨rfl, rfl⟩)) ?_
-  refine caseSum_noOp_fs_cka (Γ := fsRecvTupTy (hsBookTailTy t1 t2 t3) :: Γ) (isWireOnly_liftEnvFst hwEnv)
-    (.fst (.snd (.snd (.snd .v0)))) rfl (fun _ _ _ => trivial) ?_ ?_
-  · refine (fsRecvInl_substSrcOK (qep' := qep') (HPrefix1 := HPrefix1)
-      (Γ := .base .rs :: fsRecvTupTy (hsBookTailTy t1 t2 t3) :: Γ) hOps hBAcc hCnt hu2 hRMono
-      (liftEnv1 (liftEnvFst envMap)) (exprWk1 (.snd (.var .zero))) .v0 (.fst (.snd (.snd (.snd (.snd .v1)))))
-      (.fst (.snd (.snd (.snd (.snd (.snd .v1)))))) (.fst .v1) (.fst .v2)
-      (isWireOnly_liftEnv1 (isWireOnly_liftEnvFst hwEnv)) rfl rfl rfl rfl rfl rfl
+  refine bindF (Qa := fun _ tup => tup.1 = ((cP B0 hE).eval ρM₀, (cP B0 ctxE).eval ρM₀,
+      (cP B0 tE).eval ρM₀, (cP B0 vE).eval ρM₀, (cP B0 hdrE).eval ρM₀, (cP B0 ctE).eval ρM₀,
+      (cP B0 recE).eval ρM₀) ∧ tup.2 = rExpr.eval ρ₀)
+    (retF hwEnv hrWire _ (by simp [noOpExpr, hhNo, hctxNo, htNo, hvNo, hhdrNo, hctNo, hrecNo])
+      (fun _ hEq _ => by subst hEq; exact ⟨fh, fctx, ft, fv, fhdr, fct, frec⟩)
+      (fun _ hEq _ => by subst hEq; exact ⟨rfl, rfl⟩)) ?_
+  refine sumF (wLF hwEnv) (.fst (.snd (.snd (.snd .v0)))) rfl (fun _ _ _ => trivial) ?_ ?_
+  · refine (fsRecvInl_substSrcOK (HPrefix1 := HPrefix1)
+      (Γ := .base .rs :: fsRecvTupTy (hsBookTailTy t1 t2 t3) :: Γ) H
+      (liftEnv1 (liftEnvFst envMap)) (exprWk1 (.snd (.var .zero))) .v0
+      (.fst (.snd (.snd (.snd (.snd .v1))))) (.fst (.snd (.snd (.snd (.snd (.snd .v1))))))
+      (.fst .v1) (.fst .v2) (wL1 (wLF hwEnv)) rfl rfl rfl rfl rfl rfl
       (fun _ _ _ => by dsimp only [Expr.v2, compilePureAuxExpr, exprFitsW]) (fun _ _ => rfl)
-      (by fs_prep; rintro ρ2 ⟨⟨hEq, _⟩, _⟩; rcases ρ2 with _ | ⟨rs, _ | ⟨⟨tup, r0⟩, ρ⟩⟩
-          dsimp only [envTl_cons, envHd_cons] at *; subst ρ; fs_unlift; exact hAux ρ₀ hp₀)
-      (by fs_prep; rintro ρ2 ⟨⟨hEq, htupEq, hrEq⟩, hInl⟩ _; rcases ρ2 with _ | ⟨rs, _ | ⟨⟨tup, r0⟩, ρ⟩⟩
-          dsimp only [envTl_cons, envHd_cons] at *; subst ρ; subst hrEq
-          (repeat first | rw [evalEnvMap_liftEnv1] at hInl | rw [evalEnvMap_liftEnvFst] at hInl); fs_unlift
-          dsimp only [mapVarAux, exprWk1, Expr.renameM, compilePureAuxExpr, Expr.v0, Expr.v1, Expr.eval, Env.get_cons_zero, Env.get_cons_succ] at hInl ⊢
-          rw [htupEq] at hInl ⊢; obtain ⟨hr1, hr2⟩ := hvInl rs hInl
-          exact ⟨trivial, trivial, trivial, trivial, hr1, hr2, hctLen, hct60, hInv0⟩)).conseq (fun _ h => h)
-      (by fs_prep; rintro ρ2 yr ⟨⟨hEq, htupEq, _⟩, hInl⟩ ⟨hInv2, hOut⟩; rcases ρ2 with _ | ⟨rs, _ | ⟨⟨tup, r0⟩, ρ⟩⟩
-          dsimp only [envTl_cons, envHd_cons] at *; subst ρ
-          (repeat first | rw [evalEnvMap_liftEnv1] at hInl | rw [evalEnvMap_liftEnvFst] at hInl)
-          (repeat first | rw [evalEnvMap_liftEnv1] at hOut | rw [evalEnvMap_liftEnvFst] at hOut)
-          dsimp only [mapVarAux, exprWk1, Expr.renameM, compilePureAuxExpr, Expr.v0, Expr.eval, Env.get_cons_zero, Env.get_cons_succ] at hInl hOut
+      (by rintro (_ | ⟨rs, _ | ⟨⟨tup, r0⟩, ρ⟩⟩) ⟨⟨hEq, _⟩, _⟩
+          fs_env; subst ρ; fs_unlift; exact hAux ρ₀ hp₀)
+      (by rintro (_ | ⟨rs, _ | ⟨⟨tup, r0⟩, ρ⟩⟩) ⟨⟨hEq, htupEq, hrEq⟩, hInl⟩ _
+          fs_env; subst ρ; subst r0
+          fs_unlift at hInl; fs_unlift; dsimp only [Expr.v0, Expr.v1] at hInl ⊢
+          fs_eval at hInl; fs_eval; rw [htupEq] at hInl ⊢; obtain ⟨hr1, hr2⟩ := hvInl rs hInl
+          exact ⟨trivial, trivial, trivial, trivial, hr1, hr2, hctLen, hct60, hInv0⟩)).conseq
+      (fun _ h => h)
+      (by rintro (_ | ⟨rs, _ | ⟨⟨tup, r0⟩, ρ⟩⟩) yr ⟨⟨hEq, htupEq, _⟩, hInl⟩ ⟨hInv2, hOut⟩
+          fs_env; subst ρ; fs_unlift at hInl; fs_unlift at hOut
+          dsimp only [Expr.v0] at hInl hOut; fs_eval at hInl; fs_eval at hOut
           rw [congrArg (fun x => x.2.2.2.1) htupEq] at hInl
-          refine ⟨hInv2, fun v' idx mOut hSome => ?_⟩; obtain ⟨c1, c2, c3, c4, c5⟩ := hOut v' idx mOut hSome
-          exact ⟨c1, c2, c3, c4, by dsimp only [ρM₀] at hInl; rw [hInl]; rcases v' with _ | _ <;> exact c5⟩) le_rfl
-  · exact (hInrArm ρ₀ hp₀ hρ₀).conseq (fun _ h => h) (fun _ _ _ ⟨hInv2, hOut⟩ => ⟨hInv2, fun v' idx mOut hSome => by
-      obtain ⟨c1, c2, c3, hNotInl⟩ := hOut v' idx mOut hSome
-      exact ⟨c1, c2, c3, fun x hx => (hNotInl x hx).elim, by rcases v' with x | _; exact (hNotInl x rfl).elim; exact Nat.zero_le _⟩⟩) le_rfl
+          refine ⟨hInv2, fun v' idx mOut hSome => ?_⟩
+          obtain ⟨c1, c2, c3, c4, c5⟩ := hOut v' idx mOut hSome
+          exact ⟨c1, c2, c3, c4, by dsimp only [ρM₀] at hInl; rw [hInl]; rcases v' with _ | _ <;> exact c5⟩)
+      le_rfl
+  · exact (hInrArm ρ₀ hp₀ hρ₀).conseq (fun _ h => h)
+      (fun _ _ _ ⟨hInv2, hOut⟩ => ⟨hInv2, fun v' idx mOut hSome => by
+        obtain ⟨c1, c2, c3, hNotInl⟩ := hOut v' idx mOut hSome
+        exact ⟨c1, c2, c3, fun x hx => (hNotInl x hx).elim,
+          by rcases v' with x | _; exact (hNotInl x rfl).elim; exact Nat.zero_le _⟩⟩) le_rfl
 
-/-- Shared `.inr sIdx'` body (`fsRecvOkGate → ite ¬ok → fsRecvIjDlQuery → caseOpt → caseSum`) for `mb` and `laFalse`. -/
-private theorem fsRecvOkGateInr_substSrcOK {n q uMax : ℕ} {stage la : Bool}
-    {sIdx qep' qR B0 L Δcka epCap idxCap maxAccCap used tcPre scPre skPre cntPre cntPost u0 pqB addrB BIdxMo : ℕ}
-    {t1 t2 t3 : Ty (prngSigAt ℓ Pt)} {HPrefix1 : (mTy t1).denote × (mTy t2).denote × (mTy t3).denote → Prop}
-    {RInv : ℕ → (routerStTy ℓ Pt).denote → Prop} {qB : FSHdrTag → ℕ}
-    (hc : rCert stage la sIdx qR RInv n uMax qB) (hAns : FsChalAnsOK ℓ w n q hw0 Ans)
-    (hOps : fsRCerts B0 pqB addrB n) (hw64 : 64 ≤ w) (hℓ : ℓ < 10 ^ 6) (hL : Fits w L)
-    (hsIdxFit : Fits w sIdx) (hEpDelta : Fits w (epCap + (2 + Δcka)))
-    (huAcc : uMax * (maxForwardJumps + 1) ≤ maxAccCap) (hCapAcc : fsCapNat ≤ maxAccCap)
-    (hAcc192 : maxAccCap < 2 ^ 192) (hCnt : cntPre ≤ cntPost) (hu2 : u0 + 2 ≤ uMax)
-    (hRMono : ∀ ⦃u₁ u₂ : ℕ⦄ ⦃r0 : (routerStTy ℓ Pt).denote⦄, u₁ ≤ u₂ → u₂ ≤ uMax → RInv u₁ r0 → RInv u₂ r0)
-    {Γ : List (Ty (prngSigAt ℓ Pt))} {Δ : List (Ty (atomicSig ℓ Pt))}
-    (envMap : ∀ ⦃u⦄, Var (mCtx Γ) u → Expr aOps Δ u) (rExpr : Expr aOps Δ (routerStTy ℓ Pt))
-    (hwEnv : ∀ ⦃u⦄ (v : Var (mCtx Γ) u), isWireOnly (envMap v) = true)
-    (ρ₀ : Env Δ) (hAux0 : (evalEnvMap envMap ρ₀).get (auxV Γ) = (idOf .A, idOf .B))
-    (tup0 : (mTy (fsRecvTupTy (hsBookTailTy t1 t2 t3))).denote)
-    (hInv0 : FsHookStepInv (ℓ := ℓ) (w := w) HPrefix1 RInv cntPre u0 tup0.1 (rExpr.eval ρ₀))
-    (hGs0 : GsOK (fSortCKA ℓ Pt) epCap idxCap maxAccCap used (FsVpInv (ℓ := ℓ) (Pt := Pt) tcPre scPre skPre) (FsRecOK ℓ q n Pt) tup0.2.1)
-    (hctLen : tup0.2.2.2.2.2.1.2.1.1.length ≤ fsRecvByteCap ℓ n)
-    (hvVf : ValFitsW w (aEnc ℓ Pt) (mTy (.sum (.base .rs) .nat)) tup0.2.2.2.1)
-    (hLR : LocalRouterIn (ℓ := ℓ) (Pt := Pt) (fsAuthCapK ℓ) (fsAuthCapIn ℓ n) (maxWNat w) .dl (tup0.2.2.2.2.1, tup0.2.2.2.2.2.1))
-    (cIdxMo : Comp (fOps B0) (fsMultiHdrIface ℓ Pt)
-      (fsRecvIdxMoTy :: fsRecvSumTy :: fsRecvQResTy :: .prod .bool (hsBookTailTy t1 t2 t3) :: .nat :: fsRecvTupTy (hsBookTailTy t1 t2 t3) :: Γ)
-      (.prod (.opt fsRecvOutOptTy) (hsBookTailTy t1 t2 t3)))
-    (hIdxMo : ∀ {P6 : Env (mTy fsRecvIdxMoTy :: mTy fsRecvSumTy :: .prod (mTy fsRecvQResTy) (routerStTy ℓ Pt) ::
-        .prod (mTy (.prod .bool (hsBookTailTy t1 t2 t3))) (routerStTy ℓ Pt) :: mTy .nat ::
-        .prod (mTy (fsRecvTupTy (hsBookTailTy t1 t2 t3))) (routerStTy ℓ Pt) :: Δ) → Prop},
-      (∀ msgIdx mo' resSum qres1 r2 okh1 r1 sIdx' tup r0 ρ,
-        P6 (.cons (msgIdx, mo') (.cons resSum (.cons (qres1, r2) (.cons (okh1, r1) (.cons sIdx' (.cons (tup, r0) ρ)))))) →
-        ρ = ρ₀ ∧ tup = tup0 ∧ FsHookStepInv (ℓ := ℓ) (w := w) HPrefix1 RInv cntPre (u0 + 1) okh1.2 r1 ∧
-        RInv (u0 + 2) r2 ∧ msgIdx ≤ maxAccCap ∧ msgIdx < 2 ^ 192 ∧ (∀ m, mo' = some m → FsRecvMsgOK ℓ n Pt m)) →
-      FSOKg stage la sIdx qep' qR B0
-        (fsRecvIdxMoTy :: fsRecvSumTy :: fsRecvQResTy :: .prod .bool (hsBookTailTy t1 t2 t3) :: .nat :: fsRecvTupTy (hsBookTailTy t1 t2 t3) :: Γ)
-        (liftEnv1 (a := mTy fsRecvIdxMoTy) (liftEnv1 (a := mTy fsRecvSumTy)
-          (liftEnvFst (a := mTy fsRecvQResTy) (rStTy := routerStTy ℓ Pt)
-            (liftEnvFst (a := mTy (.prod .bool (hsBookTailTy t1 t2 t3))) (rStTy := routerStTy ℓ Pt)
-              (liftEnv1 (a := mTy .nat) (liftEnvFst (a := mTy (fsRecvTupTy (hsBookTailTy t1 t2 t3))) (rStTy := routerStTy ℓ Pt) envMap))))))
-        (exprWk1 (exprWk1 (.snd (.var .zero)))) P6 cIdxMo
-        (fun _ yr => FsHookStepInv (ℓ := ℓ) (w := w) HPrefix1 RInv cntPost (u0 + 2) yr.1.2 yr.2 ∧
-          ∀ v' idx mOut, yr.1.1 = some (some (v', idx, mOut)) →
-            idx ≤ maxAccCap ∧ idx < 2 ^ 192 ∧ FsRecvMsgOK ℓ n Pt mOut ∧ (∀ x, v' ≠ .inl x))
-        BIdxMo) :
-    FSOKg stage la sIdx qep' qR B0 (.nat :: fsRecvTupTy (hsBookTailTy t1 t2 t3) :: Γ)
-      (liftEnv1 (a := mTy .nat) (liftEnvFst (a := mTy (fsRecvTupTy (hsBookTailTy t1 t2 t3))) (rStTy := routerStTy ℓ Pt) envMap))
-      (exprWk1 (.snd (.var .zero)))
-      (fun ρ2 : Env (mTy .nat :: .prod (mTy (fsRecvTupTy (hsBookTailTy t1 t2 t3))) (routerStTy ℓ Pt) :: Δ) =>
-        (envTl (envTl ρ2) = ρ₀ ∧ (envHd (envTl ρ2)).1 = tup0 ∧ (envHd (envTl ρ2)).2 = rExpr.eval ρ₀) ∧
-        (cP B0 (.fst (.snd (.snd (.snd .v0))) : Expr (fOps B0) (fsRecvTupTy (hsBookTailTy t1 t2 t3) :: Γ) (.sum (.base .rs) .nat))).eval
-          (evalEnvMap (liftEnvFst (a := mTy (fsRecvTupTy (hsBookTailTy t1 t2 t3))) (rStTy := routerStTy ℓ Pt) envMap) (envTl ρ2)) = .inr (envHd ρ2))
-      (.bind (.caseOpt (fsTransFindE L (.snd (.snd (getBkE (.fst .v1) .v0))) (.pair (.fst (.snd (.snd (.snd (.snd .v1))))) (.fst (.snd (.snd (.snd (.snd (.snd .v1))))))))
-          (.ite (.and (.not (healedByE (cGsTL (.fst (.snd .v1))) (2 + Δcka) (.fst (.snd (.snd .v1))))) (.not (.fst (getBkE (.fst .v1) .v0))))
-            (.bind (.query (I := fsMultiHdrIface ℓ Pt) FSHdrTag.cs (.pair .v0 .unit)) (.caseOpt .v0
-                (.ret (.pair (.bool false) (.fst .v2)))
-                (.ret (.pair (.bool true) (setBkE (.fst .v3) .v2 (.pair (.bool true) (.snd (getBkE (.fst .v3) .v2))))))))
-            (.ret (.pair (.bool true) (.fst .v1))))
-          (.ret (.pair (.bool true) (.fst .v2))))
-        (.ite (.not (.fst .v0)) (.ret (.pair .none (.snd .v0)))
-          (.bind (.caseOpt (fsTransFindE L (.snd (.snd (getBkE (.fst .v2) .v1)))
-                (.pair (.fst (.snd (.snd (.snd (.snd .v2))))) (.fst (.snd (.snd (.snd (.snd (.snd .v2))))))))
-              (.query (I := fsMultiHdrIface ℓ Pt) FSHdrTag.ij (.pair .v1 (.pair (.fst (.snd (.snd (.snd (.snd .v2))))) (.fst (.snd (.snd (.snd (.snd (.snd .v2)))))))))
-              (.query (I := fsMultiHdrIface ℓ Pt) FSHdrTag.dl (.pair .v2 (.pair (.fst (.snd (.snd (.snd (.snd .v3))))) (.fst (.snd (.snd (.snd (.snd (.snd .v3))))))))))
-            (.caseOpt .v0 (.ret (.pair .none (.snd .v1)))
-              (.caseSum .v0 (.ret (.pair (.some .none) (.snd .v3))) cIdxMo)))))
-      (fun _ yr => FsHookStepInv (ℓ := ℓ) (w := w) HPrefix1 RInv cntPost (u0 + 2) yr.1.2 yr.2 ∧
-        ∀ v' idx mOut, yr.1.1 = some (some (v', idx, mOut)) →
-          idx ≤ maxAccCap ∧ idx < 2 ^ 192 ∧ FsRecvMsgOK ℓ n Pt mOut ∧ (∀ x, v' ≠ .inl x))
-      ((cntPre * 375000000 + max (max (qB .cs + max 0 0) 0) 0) +
-        max 0 ((cntPre * 375000000 + max (qB .dl) (qB .ij)) + max 0 (max 0 BIdxMo))) := by
-  refine bind_fs (Qa := fun _ okh => FsHookStepInv (ℓ := ℓ) (w := w) HPrefix1 RInv cntPre (u0 + 1) okh.1.2 okh.2)
-    (fsRecvOkGate_substSrcOK (qep' := qep') hc hOps hw64 hℓ hL hsIdxFit hEpDelta hu2 hRMono
-      envMap rExpr hwEnv ρ₀ hAux0 tup0 hInv0 hGs0 hctLen hvVf fun sIdx' tup r0 ρ ⟨⟨hEq, htupEq, hrEq⟩, hInr⟩ => by
-        dsimp only [envTl_cons, envHd_cons] at hEq htupEq hrEq hInr; subst hEq; rw [evalEnvMap_liftEnvFst] at hInr
-        dsimp only [mapVarAux, exprWk1, Expr.renameM, compilePureAuxExpr, Expr.v0, Expr.eval, Env.get_cons_zero] at hInr
-        rw [congrArg (fun x => x.2.2.2.1) htupEq] at hInr; exact ⟨rfl, htupEq, hrEq, hInr⟩) ?_
-  let env3 := liftEnvFst (a := mTy (.prod .bool (hsBookTailTy t1 t2 t3))) (rStTy := routerStTy ℓ Pt)
-    (liftEnv1 (a := mTy .nat) (liftEnvFst (a := mTy (fsRecvTupTy (hsBookTailTy t1 t2 t3))) (rStTy := routerStTy ℓ Pt) envMap))
-  have hw3 : ∀ ⦃u⦄ v, isWireOnly (env3 (u := u) v) = true := isWireOnly_liftEnvFst (isWireOnly_liftEnv1 (isWireOnly_liftEnvFst hwEnv))
-  refine SubstSrcOK.ite_noOp_fs hw3 (.not (.fst .v0)) rfl (fun _ _ _ => trivial) ?_ ?_
-  · exact SubstSrcOK.ret_noOp_fs hw3 rfl _ rfl (fun _ _ _ => ⟨trivial, trivial⟩)
-      (by fs_prep; rintro ρ3 ⟨⟨_, hInv1⟩, _⟩ _; rcases ρ3 with _ | ⟨⟨okh1, r1⟩, _⟩; fs_dunlift
-          exact ⟨fsHookStepInv_hr12 hCnt (Nat.add_le_add_left (by decide : 1 ≤ 2) u0) hu2 hRMono _ _ hInv1, fun _ _ _ h => nomatch h⟩)
-  · refine bind_fs (Qa := fun _ qres => RInv (u0 + 2) qres.2 ∧
-        ValFitsW w (aEnc ℓ Pt) (.opt (.sum .unit (.prod .nat (.opt (.prod lpubT PlainT))))) qres.1 ∧
-        ∀ idx mo, qres.1 = some (.inr (idx, mo)) → idx ≤ maxAccCap ∧ idx < 2 ^ 192 ∧ ∀ m, mo = some m → FsRecvMsgOK ℓ n Pt m)
-      (fsRecvIjDlQuery_substSrcOK (qep' := qep') (Γ := .prod .bool (hsBookTailTy t1 t2 t3) :: .nat :: fsRecvTupTy (hsBookTailTy t1 t2 t3) :: Γ)
-        hc hAns hOps hw64 hℓ hL hsIdxFit huAcc hCapAcc hAcc192 hu2 env3 (.snd (.var .zero))
-        (.fst .v2) .v1 (.fst (.snd (.snd (.snd (.snd .v2))))) (.fst (.snd (.snd (.snd (.snd (.snd .v2))))))
-        .v2 (.fst (.snd (.snd (.snd (.snd .v3))))) (.fst (.snd (.snd (.snd (.snd (.snd .v3)))))) hw3
-        rfl rfl rfl rfl rfl rfl rfl rfl
-        (fun _ _ _ => by dsimp only [Expr.v2, compilePureAuxExpr, exprFitsW])
-        (fun _ _ _ => by dsimp only [Expr.v3, compilePureAuxExpr, exprFitsW])
-        (fun _ _ _ => by dsimp only [Expr.v3, compilePureAuxExpr, exprFitsW]) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl)
-        (by fs_prep; rintro ρ3 ⟨⟨⟨⟨hEq, _⟩, _⟩, _⟩, _⟩; rcases ρ3 with _ | ⟨⟨okh1, r1⟩, _ | ⟨sIdx', _ | ⟨⟨tup, r0⟩, ρ⟩⟩⟩
-            dsimp only [envTl_cons, envHd_cons] at *; subst ρ; fs_unlift; exact hAux0)
-        hLR hctLen
-        (by fs_prep; rintro ρ3 ⟨⟨⟨⟨hEq, htupEq, _⟩, _⟩, hInv1⟩, _⟩ hρ3; rcases ρ3 with _ | ⟨⟨okh1, r1⟩, _ | ⟨sIdx', _ | ⟨⟨tup, r0⟩, ρ⟩⟩⟩
-            dsimp only [envTl_cons, envHd_cons] at *; subst ρ; subst htupEq; fs_unlift
-            exact ⟨trivial, trivial, trivial, trivial, hρ3.2.1, hInv0.2.2.1, rfl, rfl, hInv1.2.2.2⟩)) ?_
-    let env4 := liftEnvFst (a := mTy fsRecvQResTy) (rStTy := routerStTy ℓ Pt) env3
-    have hw4 : ∀ ⦃u⦄ v, isWireOnly (env4 (u := u) v) = true := isWireOnly_liftEnvFst hw3
-    refine caseOpt_noOp_fs_cka hw4 .v0 rfl (fun _ _ _ => trivial) ?_ ?_
-    · exact SubstSrcOK.ret_noOp_fs hw4 rfl _ rfl (fun _ _ _ => ⟨trivial, trivial⟩)
-        (by fs_prep; rintro ρ4 ⟨⟨⟨⟨_, hInv1⟩, _⟩, hR2, _, _⟩, _⟩ _; rcases ρ4 with _ | ⟨⟨qres1, r2⟩, _ | ⟨⟨okh1, r1⟩, _⟩⟩; fs_dunlift
-            exact ⟨⟨hInv1.1, hInv1.2.1, fsBookStrongTblOK_mono hCnt hInv1.2.2.1, hR2⟩, fun _ _ _ h => nomatch h⟩)
-    · let env5 := liftEnv1 (a := mTy fsRecvSumTy) env4
-      have hw5 : ∀ ⦃u⦄ v, isWireOnly (env5 (u := u) v) = true := isWireOnly_liftEnv1 hw4
-      refine caseSum_noOp_fs_cka hw5 .v0 rfl (fun _ _ _ => trivial) ?_ ?_
-      · exact SubstSrcOK.ret_noOp_fs (isWireOnly_liftEnv1 hw5) rfl _ rfl (fun _ _ _ => ⟨trivial, trivial⟩)
-          (by fs_prep; rintro ρ6 ⟨⟨⟨⟨⟨_, hInv1⟩, _⟩, hR2, _, _⟩, _⟩, _⟩ _; rcases ρ6 with _ | ⟨_, _ | ⟨_, _ | ⟨⟨qres1, r2⟩, _ | ⟨⟨okh1, r1⟩, _⟩⟩⟩⟩
-              fs_dunlift; exact ⟨⟨hInv1.1, hInv1.2.1, fsBookStrongTblOK_mono hCnt hInv1.2.2.1, hR2⟩, fun _ _ _ h => nomatch h⟩)
-      · exact hIdxMo fun msgIdx mo' resSum qres1 r2 okh1 r1 sIdx' tup r0 ρ ⟨⟨⟨⟨⟨⟨⟨hEq, htupEq, _⟩, _⟩, hInv1⟩, _⟩, hR2, _, hQPost⟩, hSomeQ⟩, hInrQ⟩ => by
-          dsimp only [fsMultiPureAuxBundle, envTl_cons, envHd_cons] at hEq htupEq hInv1 hR2 hQPost hSomeQ hInrQ; subst hEq
-          (repeat first | rw [evalEnvMap_liftEnv1] at hInrQ | rw [evalEnvMap_liftEnvFst] at hInrQ)
-          (repeat first | rw [evalEnvMap_liftEnv1] at hSomeQ | rw [evalEnvMap_liftEnvFst] at hSomeQ)
-          dsimp only [mapVarAux, exprWk1, Expr.renameM, compilePureAuxExpr, Expr.v0, Expr.eval, Env.get_cons_zero] at hInrQ hSomeQ
-          have hIdxMo := hQPost msgIdx mo' (hSomeQ.trans (congrArg some hInrQ))
-          exact ⟨rfl, htupEq, hInv1, hR2, hIdxMo.1, hIdxMo.2.1, hIdxMo.2.2⟩
-
-private theorem mbAccept_substSrcOK {n q : ℕ} {stage la : Bool}
-    {sIdx qep' qR B0 L maxAccCap cntPre cntPost u0 pqB addrB : ℕ} {RInv : ℕ → (routerStTy ℓ Pt).denote → Prop}
-    (hOps : fsRCerts B0 pqB addrB n) (hw64 : 64 ≤ w) (hℓ : ℓ < 10 ^ 6) (hL : Fits w L)
-    (hCntLtL : cntPre < L) (hCnt : cntPre ≤ cntPost)
-    {HPrefix1 : _ → Prop} {Γ : List (Ty (prngSigAt ℓ Pt))} {Δ : List (Ty (atomicSig ℓ Pt))}
-    (envMap : ∀ ⦃u⦄, Var (mCtx Γ) u → Expr aOps Δ u) (hwEnv : ∀ ⦃u⦄ (v : Var (mCtx Γ) u), isWireOnly (envMap v) = true)
-    (ρ₀ : Env Δ) (hAux0 : (evalEnvMap envMap ρ₀).get (auxV Γ) = (idOf .A, idOf .B))
-    (tup0 : (mTy (fsRecvTupTy (mbHsTyAt ℓ Pt))).denote)
-    (hBk0 : FsBookStrongTblOK ℓ cntPre Pt tup0.1.2.2.2.1)
-    (hctLen : tup0.2.2.2.2.2.1.2.1.1.length ≤ fsRecvByteCap ℓ n)
-    (hRec : ∀ r, tup0.2.2.2.2.2.2 = some r → FsRecOK ℓ q n Pt r)
-    {P6 : Env (mTy fsRecvIdxMoTy :: mTy fsRecvSumTy :: .prod (mTy fsRecvQResTy) (routerStTy ℓ Pt) ::
-      .prod (mTy (.prod .bool (mbHsTyAt ℓ Pt))) (routerStTy ℓ Pt) :: mTy .nat ::
-      .prod (mTy (fsRecvTupTy (mbHsTyAt ℓ Pt))) (routerStTy ℓ Pt) :: Δ) → Prop}
-    (hP6 : ∀ msgIdx mo' resSum qres1 r2 okh1 r1 sIdx' tup r0 ρ,
-      P6 (.cons (msgIdx, mo') (.cons resSum (.cons (qres1, r2) (.cons (okh1, r1) (.cons sIdx' (.cons (tup, r0) ρ)))))) →
-      ρ = ρ₀ ∧ tup = tup0 ∧ FsHookStepInv (ℓ := ℓ) (w := w) HPrefix1 RInv cntPre (u0 + 1) okh1.2 r1 ∧
-      RInv (u0 + 2) r2 ∧ msgIdx ≤ maxAccCap ∧ msgIdx < 2 ^ 192 ∧ (∀ m, mo' = some m → FsRecvMsgOK ℓ n Pt m)) :
-    FSOKg stage la sIdx qep' qR B0
-      (fsRecvIdxMoTy :: fsRecvSumTy :: fsRecvQResTy :: .prod .bool (mbHsTyAt ℓ Pt) :: .nat :: fsRecvTupTy (mbHsTyAt ℓ Pt) :: Γ)
-      (liftEnv1 (a := mTy fsRecvIdxMoTy) (liftEnv1 (a := mTy fsRecvSumTy)
-        (liftEnvFst (a := mTy fsRecvQResTy) (rStTy := routerStTy ℓ Pt)
-          (liftEnvFst (a := mTy (.prod .bool (mbHsTyAt ℓ Pt))) (rStTy := routerStTy ℓ Pt)
-            (liftEnv1 (a := mTy .nat) (liftEnvFst (a := mTy (fsRecvTupTy (mbHsTyAt ℓ Pt))) (rStTy := routerStTy ℓ Pt) envMap))))))
-      (exprWk1 (exprWk1 (.snd (.var .zero)))) P6
-      (.ret (.pair (fsRecvOutExpr6 (idOf := idOf) B0 (mbHsTyAt ℓ Pt))
-        (mkH4Expr B0 L (.fst .v5) (.snd .v3) .v4 (.fst .v0)
-          (.fst (.snd (.snd (.snd (.snd .v5))))) (.fst (.snd (.snd (.snd (.snd (.snd .v5)))))))))
-      (fun _ yr => FsHookStepInv (ℓ := ℓ) (w := w) HPrefix1 RInv cntPost (u0 + 2) yr.1.2 yr.2 ∧
-        ∀ v' idx mOut, yr.1.1 = some (some (v', idx, mOut)) →
-          idx ≤ maxAccCap ∧ idx < 2 ^ 192 ∧ FsRecvMsgOK ℓ n Pt mOut ∧ (∀ x, v' ≠ .inl x))
-      (cntPre * 375000000) := by
-  let env6 := liftEnv1 (a := mTy fsRecvIdxMoTy) (liftEnv1 (a := mTy fsRecvSumTy)
-    (liftEnvFst (a := mTy fsRecvQResTy) (rStTy := routerStTy ℓ Pt)
-      (liftEnvFst (a := mTy (.prod .bool (mbHsTyAt ℓ Pt))) (rStTy := routerStTy ℓ Pt)
-        (liftEnv1 (a := mTy .nat) (liftEnvFst (a := mTy (fsRecvTupTy (mbHsTyAt ℓ Pt))) (rStTy := routerStTy ℓ Pt) envMap)))))
-  have hw6 : ∀ ⦃u⦄ v, isWireOnly (env6 (u := u) v) = true :=
-    isWireOnly_liftEnv1 (isWireOnly_liftEnv1 (isWireOnly_liftEnvFst (isWireOnly_liftEnvFst (isWireOnly_liftEnv1 (isWireOnly_liftEnvFst hwEnv)))))
-  let P₀6 : Env (mCtx (fsRecvIdxMoTy :: fsRecvSumTy :: fsRecvQResTy :: .prod .bool (mbHsTyAt ℓ Pt) :: .nat :: fsRecvTupTy (mbHsTyAt ℓ Pt) :: Γ)) → Prop := fun ρM =>
-    ρM.get (auxV _) = (idOf .A, idOf .B) ∧ FsBookStrongTblOK ℓ cntPre Pt (ρM.get (.succ (.succ (.succ (.succ (.succ .zero)))))).1.2.2.2.1 ∧
-    FsBookStrongTblOK ℓ cntPre Pt (ρM.get (.succ (.succ (.succ .zero)))).2.2.2.2.1 ∧ Fits w (ρM.get (.succ (.succ (.succ (.succ .zero))))) ∧
-    ValFitsW w (aEnc ℓ Pt) (mTy (mbHsTyAt ℓ Pt)) (ρM.get (.succ (.succ (.succ .zero)))).2 ∧
-    HPrefix1 ((ρM.get (.succ (.succ (.succ .zero)))).2.1, (ρM.get (.succ (.succ (.succ .zero)))).2.2.1, (ρM.get (.succ (.succ (.succ .zero)))).2.2.2.1) ∧
-    (ρM.get (.succ (.succ (.succ (.succ (.succ .zero)))))).2.2.2.2.2.1.2.1.1.length ≤ fsRecvByteCap ℓ n
-  exact retFilterSetBk_substSrcOK (Γ' := fsRecvIdxMoTy :: fsRecvSumTy :: fsRecvQResTy :: .prod .bool (mbHsTyAt ℓ Pt) :: .nat :: fsRecvTupTy (mbHsTyAt ℓ Pt) :: Γ)
-    hOps hw64 hℓ hL hCntLtL hCnt env6 (exprWk1 (exprWk1 (.snd (.var .zero)))) hw6 rfl
-    (fsRecvOutExpr6 (idOf := idOf) B0 (mbHsTyAt ℓ Pt)) (.fst .v5) (.snd .v3) .v4 (.fst .v0)
-    (.fst (.snd (.snd (.snd (.snd .v5))))) (.fst (.snd (.snd (.snd (.snd (.snd .v5))))))
-    (by simp [cRecMsg, noOpExpr, Expr.v0, Expr.v1, Expr.v5]) rfl rfl rfl rfl rfl rfl
-    (P₀ := P₀6)
-    (fun ρM _ => by
-      dsimp only [mapVarAux, Env.get_cons_zero, Env.get_cons_succ, exprWk1, Expr.renameM, fsRecvOutExpr6, cRecMsg, compilePureAuxExpr, exprFitsW, Expr.v0, Expr.v1, Expr.v5, Expr.eval]
-      refine ⟨trivial, ?_⟩
-      split
-      · refine ⟨trivial, ?_⟩; split <;> first | exact trivial | exact ⟨trivial, trivial, trivial⟩
-      · exact ⟨trivial, trivial, trivial⟩)
-    (fun _ h => h.1) (fun _ h => ⟨trivial, trivial, trivial, trivial, trivial, trivial, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.2.2⟩)
-    (fun ρ6 hp6 hρ6 => by
-      rcases ρ6 with _ | ⟨⟨msgIdx, mo'⟩, _ | ⟨resSum, _ | ⟨⟨qres1, r2⟩, _ | ⟨⟨okh1, r1⟩, _ | ⟨sIdx', _ | ⟨⟨tup, r0⟩, ρ⟩⟩⟩⟩⟩⟩
-      obtain ⟨hρEq, htupEq, hInv1, _, _, _, _⟩ := hP6 _ _ _ _ _ _ _ _ _ _ _ hp6; subst ρ; subst tup
-      dsimp only [P₀6, env6]; fs_unlift; exact ⟨hAux0, hBk0, hInv1.2.2.1, hρ6.2.2.2.2.1, hInv1.1, hInv1.2.1, hctLen⟩)
-    (fun ρ6 hp6 _ => by
-      rcases ρ6 with _ | ⟨⟨msgIdx, mo'⟩, _ | ⟨resSum, _ | ⟨⟨qres1, r2⟩, _ | ⟨⟨okh1, r1⟩, _ | ⟨sIdx', _ | ⟨⟨tup, r0⟩, ρ⟩⟩⟩⟩⟩⟩
-      obtain ⟨hρEq, htupEq, _, hR2, hIdxAcc, hIdx192, hMoOK⟩ := hP6 _ _ _ _ _ _ _ _ _ _ _ hp6; subst ρ; subst tup
-      refine ⟨hR2, fun v' idx mOut hYr => ?_⟩
-      dsimp only [env6] at hYr; fs_unlift at hYr
-      dsimp only [mapVarAux, exprWk1, Expr.renameM, fsRecvOutExpr6, cRecMsg, compilePureAuxExpr, Expr.v0, Expr.v1, Expr.v5, Expr.eval, Env.get_cons_zero, Env.get_cons_succ] at hYr
-      rcases mo' with _ | m
-      · rcases hrec : tup0.2.2.2.2.2.2 with _ | r <;> rw [hrec] at hYr
-        · cases hYr
-        · rcases Prod.mk.inj (Option.some.inj (Option.some.inj hYr)) with ⟨rfl, hrest⟩; rcases Prod.mk.inj hrest with ⟨rfl, rfl⟩
-          exact ⟨hIdxAcc, hIdx192, fsRecvMsgOK_of_send (hRec r hrec).1, fun _ h => nomatch h⟩
-      · rcases Prod.mk.inj (Option.some.inj (Option.some.inj hYr)) with ⟨rfl, hrest⟩; rcases Prod.mk.inj hrest with ⟨rfl, rfl⟩
-        exact ⟨hIdxAcc, hIdx192, hMoOK m rfl, fun _ h => nomatch h⟩)
-
-private theorem mbInrIdxMo_substSrcOK {n q : ℕ} {stage la laAux : Bool}
-    {sIdx qep' qR B0 L maxAccCap cntPre cntPost u0 pqB addrB : ℕ} {RInv : ℕ → (routerStTy ℓ Pt).denote → Prop}
-    (hOps : fsRCerts B0 pqB addrB n) (hw64 : 64 ≤ w) (hℓ : ℓ < 10 ^ 6) (hL : Fits w L)
-    (hCntLtL : cntPre < L) (hCnt : cntPre ≤ cntPost)
-    {HPrefix1 : _ → Prop} {Γ : List (Ty (prngSigAt ℓ Pt))} {Δ : List (Ty (atomicSig ℓ Pt))}
-    (envMap : ∀ ⦃u⦄, Var (mCtx Γ) u → Expr aOps Δ u) (hwEnv : ∀ ⦃u⦄ (v : Var (mCtx Γ) u), isWireOnly (envMap v) = true)
-    (ρ₀ : Env Δ) (hAux0 : (evalEnvMap envMap ρ₀).get (auxV Γ) = (idOf .A, idOf .B))
-    (tup0 : (mTy (fsRecvTupTy (mbHsTyAt ℓ Pt))).denote)
-    (hBk0 : FsBookStrongTblOK ℓ cntPre Pt tup0.1.2.2.2.1)
-    (hctLen : tup0.2.2.2.2.2.1.2.1.1.length ≤ fsRecvByteCap ℓ n)
-    (hRec : ∀ r, tup0.2.2.2.2.2.2 = some r → FsRecOK ℓ q n Pt r)
-    {P6 : Env (mTy fsRecvIdxMoTy :: mTy fsRecvSumTy :: .prod (mTy fsRecvQResTy) (routerStTy ℓ Pt) ::
-      .prod (mTy (.prod .bool (mbHsTyAt ℓ Pt))) (routerStTy ℓ Pt) :: mTy .nat ::
-      .prod (mTy (fsRecvTupTy (mbHsTyAt ℓ Pt))) (routerStTy ℓ Pt) :: Δ) → Prop}
-    (hP6 : ∀ msgIdx mo' resSum qres1 r2 okh1 r1 sIdx' tup r0 ρ,
-      P6 (.cons (msgIdx, mo') (.cons resSum (.cons (qres1, r2) (.cons (okh1, r1) (.cons sIdx' (.cons (tup, r0) ρ)))))) →
-      ρ = ρ₀ ∧ tup = tup0 ∧ FsHookStepInv (ℓ := ℓ) (w := w) HPrefix1 RInv cntPre (u0 + 1) okh1.2 r1 ∧
-      RInv (u0 + 2) r2 ∧ msgIdx ≤ maxAccCap ∧ msgIdx < 2 ^ 192 ∧ (∀ m, mo' = some m → FsRecvMsgOK ℓ n Pt m)) :
-    FSOKg stage la sIdx qep' qR B0
-      (fsRecvIdxMoTy :: fsRecvSumTy :: fsRecvQResTy :: .prod .bool (mbHsTyAt ℓ Pt) :: .nat :: fsRecvTupTy (mbHsTyAt ℓ Pt) :: Γ)
-      (liftEnv1 (a := mTy fsRecvIdxMoTy) (liftEnv1 (a := mTy fsRecvSumTy)
-        (liftEnvFst (a := mTy fsRecvQResTy) (rStTy := routerStTy ℓ Pt)
-          (liftEnvFst (a := mTy (.prod .bool (mbHsTyAt ℓ Pt))) (rStTy := routerStTy ℓ Pt)
-            (liftEnv1 (a := mTy .nat) (liftEnvFst (a := mTy (fsRecvTupTy (mbHsTyAt ℓ Pt))) (rStTy := routerStTy ℓ Pt) envMap))))))
-      (exprWk1 (exprWk1 (.snd (.var .zero)))) P6
-      (.ite (.and (.bool laAux)
-          (.caseOpt (fsTransFindE L (.snd (.snd (getBkE (.fst .v5) .v4)))
-              (.pair (.fst (.snd (.snd (.snd (.snd .v5))))) (.fst (.snd (.snd (.snd (.snd (.snd .v5))))))))
-            (.and (.not (.fst (getBkE (.snd .v3) .v4)))
-              (.lt (.fst (.snd (getBkE (.snd .v3) .v4))) (.fst .v0)))
-            (.bool false)))
-        (.ret (.pair .none (.pair (.fst (.snd .v3)) (.pair (.fst (.snd (.snd .v3)))
-          (.pair (.fst (.snd (.snd (.snd .v3)))) (.pair (.fst (.snd (.snd (.snd (.snd .v3))))) (.bool true)))))))
-        (.ret (.pair (fsRecvOutExpr6 (idOf := idOf) B0 (mbHsTyAt ℓ Pt))
-          (mkH4Expr B0 L (.fst .v5) (.snd .v3) .v4 (.fst .v0)
-            (.fst (.snd (.snd (.snd (.snd .v5))))) (.fst (.snd (.snd (.snd (.snd (.snd .v5))))))))))
-      (fun _ yr => FsHookStepInv (ℓ := ℓ) (w := w) HPrefix1 RInv cntPost (u0 + 2) yr.1.2 yr.2 ∧
-        ∀ v' idx mOut, yr.1.1 = some (some (v', idx, mOut)) →
-          idx ≤ maxAccCap ∧ idx < 2 ^ 192 ∧ FsRecvMsgOK ℓ n Pt mOut ∧ (∀ x, v' ≠ .inl x))
-      (cntPre * 375000000 + max 0 (cntPre * 375000000)) := by
-  have h0Fit : Fits w 0 := Nat.two_pow_pos w
-  let env6 := liftEnv1 (a := mTy fsRecvIdxMoTy) (liftEnv1 (a := mTy fsRecvSumTy)
-    (liftEnvFst (a := mTy fsRecvQResTy) (rStTy := routerStTy ℓ Pt)
-      (liftEnvFst (a := mTy (.prod .bool (mbHsTyAt ℓ Pt))) (rStTy := routerStTy ℓ Pt)
-        (liftEnv1 (a := mTy .nat) (liftEnvFst (a := mTy (fsRecvTupTy (mbHsTyAt ℓ Pt))) (rStTy := routerStTy ℓ Pt) envMap)))))
-  have hw6 : ∀ ⦃u⦄ v, isWireOnly (env6 (u := u) v) = true :=
-    isWireOnly_liftEnv1 (isWireOnly_liftEnv1 (isWireOnly_liftEnvFst (isWireOnly_liftEnvFst (isWireOnly_liftEnv1 (isWireOnly_liftEnvFst hwEnv)))))
-  let P₀6 : Env (mCtx (fsRecvIdxMoTy :: fsRecvSumTy :: fsRecvQResTy :: .prod .bool (mbHsTyAt ℓ Pt) :: .nat :: fsRecvTupTy (mbHsTyAt ℓ Pt) :: Γ)) → Prop := fun ρM =>
-    ρM.get (auxV _) = (idOf .A, idOf .B) ∧ FsBookStrongTblOK ℓ cntPre Pt (ρM.get (.succ (.succ (.succ (.succ (.succ .zero)))))).1.2.2.2.1 ∧
-    (ρM.get (.succ (.succ (.succ (.succ (.succ .zero)))))).2.2.2.2.2.1.2.1.1.length ≤ fsRecvByteCap ℓ n
-  have hLaCond := (liftReE_and (liftReE_bool P₀6 laAux) (injCondCore_sessOK (P₀ := P₀6) hOps hw64 hℓ hL
-    (.fst .v5) (.snd .v3) .v4 (.fst .v0) (.fst (.snd (.snd (.snd (.snd .v5))))) (.fst (.snd (.snd (.snd (.snd (.snd .v5))))))
-    rfl rfl rfl rfl rfl rfl (isAutoFitsZero_compilePureAuxExpr _ _ rfl)
-    fun _ h => ⟨h.1, trivial, trivial, trivial, trivial, trivial, h.2.1, h.2.2⟩)).conseq (fun _ h => h) (fun _ _ _ _ => trivial) (Nat.zero_add _).le
-  refine SubstSrcOK.ite_fsPure hw6 hLaCond
-    (fun ρ6 hp6 _ => by
-      rcases ρ6 with _ | ⟨⟨msgIdx, mo'⟩, _ | ⟨resSum, _ | ⟨⟨qres1, r2⟩, _ | ⟨⟨okh1, r1⟩, _ | ⟨sIdx', _ | ⟨⟨tup, r0⟩, ρ⟩⟩⟩⟩⟩⟩
-      obtain ⟨hρEq, htupEq, _, _, _, _, _⟩ := hP6 _ _ _ _ _ _ _ _ _ _ _ hp6; subst ρ; subst tup
-      dsimp only [P₀6, env6]; fs_unlift; exact ⟨hAux0, hBk0, hctLen⟩) ?_ ?_
-  · exact SubstSrcOK.ret_noOp_fs hw6 rfl _ rfl
-      (fun _ _ _ => exprFitsW_of_isAutoFitsZero h0Fit (aEnc ℓ Pt) _ (isAutoFitsZero_compilePureAuxExpr _ _ rfl) _)
-      (by fs_prep; rintro ρ6 ⟨hp6, _⟩ _
-          rcases ρ6 with _ | ⟨⟨msgIdx, mo'⟩, _ | ⟨resSum, _ | ⟨⟨qres1, r2⟩, _ | ⟨⟨okh1, r1⟩, _ | ⟨sIdx', _ | ⟨⟨tup, r0⟩, ρ⟩⟩⟩⟩⟩⟩
-          obtain ⟨_, _, hInv1, hR2, _, _, _⟩ := hP6 _ _ _ _ _ _ _ _ _ _ _ hp6; try dsimp only [env6]
-          fs_unlift
-          dsimp only [mapVarAux, exprWk1, Expr.renameM, compilePureAuxExpr, Expr.v3, Expr.eval, Env.get_cons_succ, Env.get_cons_zero]
-          exact ⟨hsSetLfWin_stepInv HPrefix1 RInv ⟨hInv1.1, hInv1.2.1, fsBookStrongTblOK_mono hCnt hInv1.2.2.1, hR2⟩, fun _ _ _ h => nomatch h⟩)
-  · exact mbAccept_substSrcOK hOps hw64 hℓ hL hCntLtL hCnt envMap hwEnv ρ₀ hAux0 tup0 hBk0 hctLen hRec
-      fun msgIdx mo' resSum qres1 r2 okh1 r1 sIdx' tup r0 ρ ⟨hp6, _⟩ => hP6 msgIdx mo' resSum qres1 r2 okh1 r1 sIdx' tup r0 ρ hp6
-
-/-- **`SubstSrcOK` for `fsMultiDFBucketPaperFsRecvC L B0 laAux Δcka`** (`#59`, `mbHsTyAt`, any `laAux : Bool`). -/
-theorem fsMultiDFBucketPaperFsRecvC_substSrcOK {n q uMax : ℕ} {stage la laAux : Bool}
-    {sIdx qep' qR B0 L Δcka epCap idxCap maxAccCap used tcPre scPre skPre cntPre cntPost u0 : ℕ} {pqB addrB : ℕ}
-    {RInv : ℕ → (routerStTy ℓ Pt).denote → Prop} {qB : FSHdrTag → ℕ}
-    (hc : rCert stage la sIdx qR RInv n uMax qB) (hAns : FsChalAnsOK ℓ w n q hw0 Ans)
-    (hOps : fsRCerts B0 pqB addrB n) (hw64 : 64 ≤ w) (hℓ : ℓ < 10 ^ 6) (hL : Fits w L)
-    (hsIdxFit : Fits w sIdx) (hEpDelta : Fits w (epCap + (2 + Δcka))) (hBAcc : B0 ≤ maxAccCap)
-    (huAcc : uMax * (maxForwardJumps + 1) ≤ maxAccCap) (hCapAcc : fsCapNat ≤ maxAccCap)
-    (hAcc192 : maxAccCap < 2 ^ 192) (hCntLtL : cntPre < L) (hCnt : cntPre ≤ cntPost) (hu2 : u0 + 2 ≤ uMax)
-    (hRMono : ∀ ⦃u₁ u₂ : ℕ⦄ ⦃r0 : (routerStTy ℓ Pt).denote⦄, u₁ ≤ u₂ → u₂ ≤ uMax → RInv u₁ r0 → RInv u₂ r0)
-    {HPrefix1 : _ → Prop} {Γ : List (Ty (prngSigAt ℓ Pt))} {Δ : List (Ty (atomicSig ℓ Pt))}
-    (envMap : ∀ ⦃u⦄, Var (mCtx Γ) u → Expr aOps Δ u) (rExpr : Expr aOps Δ (routerStTy ℓ Pt))
-    (hE : Expr (fOps B0) Γ (mbHsTyAt ℓ Pt)) (ctxE : Expr (fOps B0) Γ (cGsTy (mVpTyAt ℓ Pt)))
-    (pE : Expr (fOps B0) Γ .bool) (tE : Expr (fOps B0) Γ .nat) (vE : Expr (fOps B0) Γ (.sum (.base .rs) .nat))
-    (hdrE : Expr (fOps B0) Γ ckaHdrT) (ctE : Expr (fOps B0) Γ (.base .ct)) (recE : Expr (fOps B0) Γ (.opt cRecTy))
-    {P : Env Δ → Prop} (hwEnv : ∀ ⦃u⦄ (v : Var (mCtx Γ) u), isWireOnly (envMap v) = true) (hrWire : isWireOnly rExpr = true)
-    (hhNo : noOpExpr hE = true) (hctxNo : noOpExpr ctxE = true) (_hpNo : noOpExpr pE = true)
+/-- Unified lazy-`.cs` ok-gate + `.ij`/`.dl` query + accept pipeline shared by
+`fsMultiDFBucketPaperFsRecvC` (`some (some laAux), false`) and `fsMultiFsRecvC` `laAux = false` (`none, true`). -/
+private theorem fsRecvOkAccept_substSrcOK (laGate : Option (Option Bool)) (wrapCaseOpt : Bool)
+    {RInv : ℕ → rStD → Prop} (H : RH RInv) {HPrefix1 : PrefT t1 t2 t3}
+    (envMap : EMap Γ Δ) (rExpr : Expr aOps Δ rStT)
+    (hE : fE B0 Γ (hsBookTailTy t1 t2 t3)) (ctxE : fE B0 Γ (cGsTy (mVpTyAt ℓ Pt)))
+    (pE : fE B0 Γ .bool) (tE : fE B0 Γ .nat) (vE : fE B0 Γ (.sum (.base .rs) .nat))
+    (hdrE : fE B0 Γ ckaHdrT) (ctE : fE B0 Γ (.base .ct)) (recE : fE B0 Γ (.opt cRecTy))
+    {P : Env Δ → Prop} (hwEnv : WEnv Γ envMap) (hrWire : isWireOnly rExpr = true)
+    (hhNo : noOpExpr hE = true) (hctxNo : noOpExpr ctxE = true)
     (htNo : noOpExpr tE = true) (hvNo : noOpExpr vE = true) (hhdrNo : noOpExpr hdrE = true)
     (hctNo : noOpExpr ctE = true) (hrecNo : noOpExpr recE = true)
     (hAux : ∀ ρ, P ρ → (evalEnvMap envMap ρ).get (auxV Γ) = (idOf .A, idOf .B))
-    (hPre : ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ →
-      let MP := fsPB B0; let ρM := evalEnvMap envMap ρ; let hdrVal := (compilePureAuxExpr MP hdrE).eval ρM; let ctVal := (compilePureAuxExpr MP ctE).eval ρM
-      exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr MP hE) ρM ∧ exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr MP ctxE) ρM ∧
-      exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr MP pE) ρM ∧ exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr MP tE) ρM ∧
-      exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr MP vE) ρM ∧ exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr MP hdrE) ρM ∧
-      exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr MP ctE) ρM ∧ exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr MP recE) ρM ∧
-      FsHookStepInv (ℓ := ℓ) (w := w) HPrefix1 RInv cntPre u0 ((compilePureAuxExpr MP hE).eval ρM) (rExpr.eval ρ) ∧
-      GsOK (fSortCKA ℓ Pt) epCap idxCap maxAccCap used (FsVpInv (ℓ := ℓ) (Pt := Pt) tcPre scPre skPre) (FsRecOK ℓ q n Pt) ((compilePureAuxExpr MP ctxE).eval ρM) ∧
-      (∀ x, (compilePureAuxExpr MP vE).eval ρM = .inl x → x.2.1 < 2 ^ 60 ∧ ∀ p ∈ x.2.2, p.1 < 2 ^ 60) ∧
-      ctVal.2.1.1.length ≤ fsRecvByteCap ℓ n ∧ ctVal.1 < 2 ^ 60 ∧
-      LocalRouterIn (ℓ := ℓ) (Pt := Pt) (fsAuthCapK ℓ) (fsAuthCapIn ℓ n) (maxWNat w) .dl (hdrVal, ctVal) ∧
-      (∀ r, (compilePureAuxExpr MP recE).eval ρM = some r → FsRecOK ℓ q n Pt r)) :
-    FSOK stage la sIdx qep' qR B0 envMap rExpr P (fsMultiDFBucketPaperFsRecvC L B0 laAux Δcka hE ctxE pE tE vE hdrE ctE recE)
-      (fun ρ yr =>
-        let MP := fsPB B0; let v0 := (compilePureAuxExpr MP vE).eval (evalEnvMap envMap ρ)
-        FsHookStepInv (ℓ := ℓ) (w := w) HPrefix1 RInv cntPost (u0 + 2) yr.1.2 yr.2 ∧
-        ∀ v' idx mOut, yr.1.1 = some (some (v', idx, mOut)) →
-          idx ≤ maxAccCap ∧ idx < 2 ^ 192 ∧ FsRecvMsgOK ℓ n Pt mOut ∧
-          (∀ x, v' = .inl x → x.2.1 < 2 ^ 60 ∧ ∀ p ∈ x.2.2, p.1 < 2 ^ 60) ∧
-          (match v' with | .inl x => x.2.2.length | .inr _ => 0) ≤
-            (match v0 with | .inl x => x.2.2.length | .inr _ => 0) + maxForwardJumps)
-      (max (shiftedBfsRecvOpCap ℓ w (fsRecvByteCap ℓ n)) (4 * (cntPre * 375000000) + qB .cs + max (qB .dl) (qB .ij))) := by
-  dsimp only [fsMultiDFBucketPaperFsRecvC, fsMultiDFBucketHsGetBookAt, fsMultiDFBucketHsSetBookAt, fsMultiDFBucketHsSetLfWin,
-    fsMultiDFBucketHsMk, fsMultiDFBucketHsCache, fsMultiDFBucketHsTableTbl, fsMultiDFBucketHsSessionsTbl, fsMultiDFBucketHsBook, fsMultiDFBucketHsLfWin]
+    (hPre : ∀ ρ, P ρ → EnvFitsW w sEnc ρ →
+      RPre RInv HPrefix1 envMap rExpr hE ctxE pE tE vE hdrE ctE recE ρ) :
+    FSOK stage la sIdx qep' qR B0 envMap rExpr P
+      (.bind (.ret (.pair hE (.pair ctxE (.pair tE (.pair vE (.pair hdrE (.pair ctE recE)))))))
+        (.caseSum (.fst (.snd (.snd (.snd .v0))))
+          (.caseOpt (.op (O := fOps B0) (CKAOp.fsReceive B0)
+              (.pair .v0 (.pair (.fst (.snd (.snd (.snd (.snd .v1)))))
+                (.fst (.snd (.snd (.snd (.snd (.snd .v1)))))))))
+            (.ret (.pair (.some .none) (.fst .v1)))
+            (.ret (.pair (.some (.some (.pair (.inl (u := .nat) (.fst .v0)) (.snd .v0)))) (.fst .v2))))
+          (.bind (.caseOpt (fsTransFindE L (.snd (.snd (getBkE (.fst .v1) .v0)))
+                (.pair (.fst (.snd (.snd (.snd (.snd .v1))))) (.fst (.snd (.snd (.snd (.snd (.snd .v1))))))))
+              (.ite (.and (.not (healedByE (cGsTL (.fst (.snd .v1))) (2 + Δcka) (.fst (.snd (.snd .v1)))))
+                  (.not (.fst (getBkE (.fst .v1) .v0))))
+                (.bind (.query (I := fsMultiHdrIface ℓ Pt) FSHdrTag.cs (.pair .v0 .unit)) (.caseOpt .v0
+                    (.ret (.pair (.bool false) (.fst .v2)))
+                    (.ret (.pair (.bool true)
+                      (setBkE (.fst .v3) .v2 (.pair (.bool true) (.snd (getBkE (.fst .v3) .v2))))))))
+                (.ret (.pair (.bool true) (.fst .v1))))
+              (.ret (.pair (.bool true) (.fst .v2))))
+            (.ite (.not (.fst .v0)) (.ret (.pair .none (.snd .v0)))
+              (.bind (.caseOpt (fsTransFindE L (.snd (.snd (getBkE (.fst .v2) .v1)))
+                    (.pair (.fst (.snd (.snd (.snd (.snd .v2))))) (.fst (.snd (.snd (.snd (.snd (.snd .v2))))))))
+                  (.query (I := fsMultiHdrIface ℓ Pt) FSHdrTag.ij (.pair .v1
+                    (.pair (.fst (.snd (.snd (.snd (.snd .v2))))) (.fst (.snd (.snd (.snd (.snd (.snd .v2)))))))))
+                  (.query (I := fsMultiHdrIface ℓ Pt) FSHdrTag.dl (.pair .v2
+                    (.pair (.fst (.snd (.snd (.snd (.snd .v3))))) (.fst (.snd (.snd (.snd (.snd (.snd .v3))))))))))
+                (.caseOpt .v0 (.ret (.pair .none (.snd .v1)))
+                  (.caseSum .v0 (.ret (.pair (.some .none) (.snd .v3)))
+                    (fsRecvAcceptComp (L := L) laGate wrapCaseOpt
+                      (.succ (.succ (.succ (.succ (.succ .zero)))))
+                      (.succ (.succ (.succ (.succ .zero)))) (.snd .v3) (.snd .v4)))))))))
+      (RPost RInv HPrefix1 envMap vE)
+      (max (shiftedBfsRecvOpCap ℓ w (fsRecvByteCap ℓ n))
+        (4 * (cntPre * 375000000) + qB .cs + max (qB .dl) (qB .ij))) := by
+  have hΔ : Fits w (2 + Δcka) := fits_mono (by omega) H.hEpDelta
   refine SubstSrcOK.le_work (B := max (shiftedBfsRecvOpCap ℓ w (fsRecvByteCap ℓ n))
-      ((cntPre * 375000000 + max (max (qB .cs + max 0 0) 0) 0) + max 0 ((cntPre * 375000000 + max (qB .dl) (qB .ij)) +
-        max 0 (max 0 (cntPre * 375000000 + max 0 (cntPre * 375000000))))))
-    (by simp only [Nat.max_zero, Nat.zero_max, Nat.add_zero]; apply max_le_max le_rfl; generalize max (qB .dl) (qB .ij) = qdlij; omega) ?_
-  refine fsRecvBindCaseSum_substSrcOK hOps hBAcc hCnt hu2 hRMono envMap rExpr hE ctxE pE tE vE hdrE ctE recE _
+      ((cntPre * 375000000 + max (max (qB .cs + max 0 0) 0) 0) +
+        max 0 ((cntPre * 375000000 + max (qB .dl) (qB .ij)) +
+          max 0 (max 0 (2 * (cntPre * 375000000))))))
+    (by simp only [Nat.max_zero, Nat.zero_max, Nat.add_zero]
+        apply max_le_max le_rfl; generalize max (qB .dl) (qB .ij) = qdlij; omega) ?_
+  refine fsRecvBindCaseSum_substSrcOK H envMap rExpr hE ctxE pE tE vE hdrE ctE recE _
     hwEnv hrWire hhNo hctxNo htNo hvNo hhdrNo hctNo hrecNo hAux hPre fun ρ₀ hp₀ hρ₀ => ?_
   obtain ⟨_, _, _, _, fv, _, _, _, hInv0, hGs0, _, hctLen, _, hLR, hRec⟩ := hPre ρ₀ hp₀ hρ₀
   let ρM₀ := evalEnvMap envMap ρ₀
-  let tup0 : (mTy (fsRecvTupTy (mbHsTyAt ℓ Pt))).denote :=
+  let tup0 : (mTy (fsRecvTupTy (hsBookTailTy t1 t2 t3))).denote :=
     ((cP B0 hE).eval ρM₀, (cP B0 ctxE).eval ρM₀, (cP B0 tE).eval ρM₀, (cP B0 vE).eval ρM₀,
      (cP B0 hdrE).eval ρM₀, (cP B0 ctE).eval ρM₀, (cP B0 recE).eval ρM₀)
-  exact fsRecvOkGateInr_substSrcOK hc hAns hOps hw64 hℓ hL hsIdxFit hEpDelta huAcc hCapAcc hAcc192 hCnt hu2 hRMono
-    envMap rExpr hwEnv ρ₀ (hAux ρ₀ hp₀) tup0 hInv0 hGs0 hctLen
-    (exprFitsW_val w (aEnc ℓ Pt) _ _ (envFitsW_evalEnvMap_wire w (aEnc ℓ Pt) envMap hwEnv hρ₀) fv) hLR _
-    fun hP6 => mbInrIdxMo_substSrcOK hOps hw64 hℓ hL hCntLtL hCnt envMap hwEnv ρ₀ (hAux ρ₀ hp₀) tup0 hInv0.2.2.1 hctLen hRec hP6
+  have hvVf := exprFitsW_val w sEnc _ _ (envFitsW_evalEnvMap_wire w sEnc envMap hwEnv hρ₀) fv
+  let env2 := lE1 .nat (lEF (fsRecvTupTy (hsBookTailTy t1 t2 t3)) envMap)
+  have hw2 : WEnvOf env2 := wL1 (wLF hwEnv)
+  have hMatchGate := matched_sessOK (Γ := .nat :: fsRecvTupTy (hsBookTailTy t1 t2 t3) :: Γ)
+    (P₀ := fun ρM => ρM.get (auxV _) = (idOf .A, idOf .B) ∧
+      BkOK cntPre Pt (ρM.get (.succ .zero)).1.2.2.2.1 ∧
+      (ρM.get (.succ .zero)).2.2.2.2.2.1.2.1.1.length ≤ fsRecvByteCap ℓ n) H
+    (.fst .v1) .v0 (.fst (.snd (.snd (.snd (.snd .v1)))))
+    (.fst (.snd (.snd (.snd (.snd (.snd .v1))))))
+    rfl rfl rfl rfl (fun _ h => h.1) (fun _ h => ⟨trivial, trivial, trivial, trivial, h.2.1, h.2.2⟩)
+  refine bindF (Qa := fun _ okh => HkInv HPrefix1 RInv cntPre (u0 + 1) okh.1.2 okh.2) ?_ ?_
+  · refine SubstSrcOK.caseOpt_fsPure hw2 hMatchGate
+      (by rintro (_ | ⟨sIdx', _ | ⟨⟨tup, r0⟩, ρ⟩⟩) ⟨⟨hEq, htupEq, _⟩, _⟩ _
+          fs_env; subst ρ; subst tup; fs_unlift; exact ⟨hAux ρ₀ hp₀, hInv0.2.2.1, hctLen⟩) ?_ ?_
+    · refine iteF hw2 _ rfl
+        (by rintro (_ | ⟨sIdx', _ | ⟨⟨tup, r0⟩, ρ⟩⟩) ⟨⟨⟨hEq, htupEq, _⟩, _⟩, _⟩ _
+            fs_env; subst ρ; subst tup; fs_unlift
+            exact ⟨exprFitsW_healedByE (O := aOps) trivial trivial
+                fun x hx => ⟨hΔ, fits_mono (Nat.add_le_add_right (hGs0.tL_le x hx) (2 + Δcka)) H.hEpDelta⟩,
+              autoFit B0 _ rfl _⟩) ?_ ?_
+      · refine (lazyCsQueryMark_substSrcOK (Γ := fsRecvTupTy (hsBookTailTy t1 t2 t3) :: Γ)
+          (QVal := fun _ _ => True) H.hc H.hsIdxFit le_rfl le_rfl (by have := H.hu2; omega) H.hRMono env2
+          (exprWk1 (.snd (.var .zero))) hw2 rfl (.bool false) (.fst .v2) (.bool true) (.fst .v3) .v2
+          (.snd (getBkE (.fst .v3) .v2)) rfl rfl (fun _ => True) (fun _ _ _ => trivial)
+          (by rintro (_ | ⟨sIdx', _ | ⟨⟨tup, r0⟩, ρ⟩⟩) ⟨⟨⟨⟨hEq, htupEq, hrEq⟩, hInr⟩, _⟩, _⟩ _
+              fs_env; subst ρ; subst tup; subst r0
+              rw [evalEnvMap_liftEnvFst] at hInr; dsimp only [Expr.v0] at hInr; fs_eval at hInr
+              have hs0F : Fits w sIdx' := by have hv := hvVf; rw [hInr] at hv; exact hv
+              dsimp only [env2]; fs_unlift; refine ⟨hs0F, tup0.1, hInv0, ?_, ?_⟩
+              · intro _; dsimp only [Expr.v2]; fs_eval; exact ⟨rfl, trivial⟩
+              · intro _ _; dsimp only [getBkE, Expr.v0, Expr.v2, Expr.v3]; fs_eval
+                refine ⟨rfl, rfl, ?_, trivial⟩; cases tup0.1.2.2.2.1 sIdx' <;> rfl)).conseq
+          (fun _ h => h) (fun _ _ _ h => h.1) le_rfl
+      · exact retF hw2 rfl _ rfl (fun _ _ _ => ⟨trivial, trivial⟩)
+          (by rintro (_ | ⟨sIdx', _ | ⟨⟨tup, r0⟩, ρ⟩⟩) ⟨⟨⟨⟨hEq, htupEq, hrEq⟩, _⟩, _⟩, _⟩ _
+              fs_env; subst ρ; subst tup; subst r0; fs_unlift; dsimp only [Expr.v1]; fs_eval
+              exact ⟨hInv0.1, hInv0.2.1, hInv0.2.2.1,
+                H.hRMono (by omega) (by have := H.hu2; omega) hInv0.2.2.2⟩)
+    · exact retF (wL1 hw2) rfl _ rfl (fun _ _ _ => ⟨trivial, trivial⟩)
+        (by fs_prep; rintro (_ | ⟨mEnt, _ | ⟨sIdx', _ | ⟨⟨tup, r0⟩, ρ⟩⟩⟩) ⟨⟨⟨hEq, htupEq, hrEq⟩, _⟩, _⟩ _
+            fs_env; subst ρ; subst tup; subst r0; fs_unlift; dsimp only [Expr.v2]; fs_eval
+            exact ⟨hInv0.1, hInv0.2.1, hInv0.2.2.1,
+              H.hRMono (by omega) (by have := H.hu2; omega) hInv0.2.2.2⟩)
+  · let env3 := lEF (.prod .bool (hsBookTailTy t1 t2 t3)) env2
+    have hw3 : WEnvOf env3 := wLF hw2
+    refine iteF hw3 (.not (.fst .v0)) rfl (fun _ _ _ => trivial) ?_ ?_
+    · exact retF hw3 rfl _ rfl (fun _ _ _ => ⟨trivial, trivial⟩)
+        (by rintro (_ | ⟨⟨okh1, r1⟩, _⟩) ⟨⟨_, hInv1⟩, _⟩ _; fs_dunlift
+            exact ⟨fsHookStepInv_hr12 H.hCnt (Nat.add_le_add_left (by decide : 1 ≤ 2) u0)
+              H.hu2 H.hRMono _ _ hInv1, fun _ _ _ h => nomatch h⟩)
+    · exact fsRecvQueryUnpack_substSrcOK
+        (Γ := .prod .bool (hsBookTailTy t1 t2 t3) :: .nat :: fsRecvTupTy (hsBookTailTy t1 t2 t3) :: Γ)
+        (u1 := u0 + 1) H le_rfl env3 (.snd (.var .zero)) hw3 rfl (.succ (.succ .zero)) (.succ .zero)
+        (.snd .v1) (.snd .v3) _ rfl rfl
+        (by rintro (_ | ⟨⟨okh1, r1⟩, _ | ⟨sIdx', _ | ⟨⟨tup, r0⟩, ρ⟩⟩⟩) ⟨⟨⟨⟨hEq, _⟩, _⟩, _⟩, _⟩
+            fs_env; subst ρ; dsimp only [env3, env2]; fs_unlift; exact hAux ρ₀ hp₀)
+        (by rintro (_ | ⟨⟨okh1, r1⟩, _ | ⟨sIdx', _ | ⟨⟨tup, r0⟩, ρ⟩⟩⟩) ⟨⟨⟨⟨hEq, htupEq, _⟩, _⟩, hInv1⟩, _⟩ hρ3
+            fs_env; subst ρ; subst tup; dsimp only [env3, env2]; fs_unlift
+            exact ⟨hρ3.2.1, hInv0.2.2.1, hctLen, hLR, hInv1.2.2.2, okh1.2, hInv1.1, hInv1.2.1,
+              hInv1.2.2.1, fun _ => ⟨trivial, rfl⟩, fun _ _ _ => ⟨trivial, rfl⟩⟩)
+        fun ρ3₀ hp3₀ _ => fsRecvAccept_substSrcOK laGate wrapCaseOpt H
+          (Γ' := fsRecvSumTy :: fsRecvQResTy :: .prod .bool (hsBookTailTy t1 t2 t3) ::
+            .nat :: fsRecvTupTy (hsBookTailTy t1 t2 t3) :: Γ)
+          (lE1 fsRecvIdxMoTy (lE1 fsRecvSumTy (lEF fsRecvQResTy env3)))
+          (exprWk1 (exprWk1 (.snd (.var .zero)))) (wL1 (wL1 (wLF hw3))) rfl
+          (.succ (.succ (.succ (.succ (.succ .zero))))) (.succ (.succ (.succ (.succ .zero))))
+          (.snd .v3) (.snd .v4) rfl rfl (fun _ _ => rfl)
+          (by rintro (_ | ⟨⟨msgIdx, mo'⟩, _ | ⟨resSum, _ | ⟨⟨qres1, r2⟩, ρ3⟩⟩⟩) ⟨hEq3, _⟩
+              fs_env; rw [← hEq3] at hp3₀; rcases ρ3 with _ | ⟨⟨okh1, r1⟩, _ | ⟨sIdx', _ | ⟨⟨tup, r0⟩, ρ⟩⟩⟩
+              obtain ⟨⟨⟨⟨hEq, _, _⟩, _⟩, _⟩, _⟩ := hp3₀; fs_env; subst ρ
+              dsimp only [env3, env2]; fs_unlift; exact hAux ρ₀ hp₀)
+          (by rintro (_ | ⟨⟨msgIdx, mo'⟩, _ | ⟨resSum, _ | ⟨⟨qres1, r2⟩, ρ3⟩⟩⟩) ⟨hEq3, hR2, hAcc, h192, hMo⟩ hρ6
+              fs_env; rw [← hEq3] at hp3₀; rcases ρ3 with _ | ⟨⟨okh1, r1⟩, _ | ⟨sIdx', _ | ⟨⟨tup, r0⟩, ρ⟩⟩⟩
+              obtain ⟨⟨⟨⟨hEq, htupEq, _⟩, _⟩, hInv1⟩, _⟩ := hp3₀; fs_env; subst ρ; subst tup
+              dsimp only [env3, env2]; fs_unlift; fs_eval
+              exact ⟨hR2, hAcc, h192, hMo, hRec, hInv0.2.2.1, hctLen, hρ6.2.2.2.2.1,
+                hInv1.1, hInv1.2.1, hInv1.2.2.1⟩)
 
-private theorem laTrueBlocked_sessOK {n q B0 L Δcka epCap idxCap maxAccCap used tcPre scPre skPre cntPre pqB addrB : ℕ}
-    (hOps : fsRCerts B0 pqB addrB n) (hw64 : 64 ≤ w) (hℓ : ℓ < 10 ^ 6) (hL : Fits w L)
-    (hEpDelta : Fits w (epCap + (2 + Δcka))) {Γ : List (Ty (prngSigAt ℓ Pt))}
-    {P₀2 : Env (mCtx (.nat :: fsRecvTupTy (mHsTyAt ℓ Pt) :: Γ)) → Prop}
-    (hP₀2 : ∀ ρM, P₀2 ρM → ρM.get (auxV (.nat :: fsRecvTupTy (mHsTyAt ℓ Pt) :: Γ)) = (idOf .A, idOf .B) ∧
-      FsBookStrongTblOK ℓ cntPre Pt (ρM.get (.succ .zero)).1.2.2.2.1 ∧
-      GsOK (fSortCKA ℓ Pt) epCap idxCap maxAccCap used (FsVpInv (ℓ := ℓ) (Pt := Pt) tcPre scPre skPre) (FsRecOK ℓ q n Pt) (ρM.get (.succ .zero)).2.1 ∧
-      (ρM.get (.succ .zero)).2.2.2.2.2.1.2.1.1.length ≤ fsRecvByteCap ℓ n) :
-    SessOK w (aEnc ℓ Pt) Ans Wd P₀2
-      (lRE0 (cP B0 (.caseOpt (fsTransFindE L (.snd (.snd (getBkE (.fst .v1) .v0)))
-          (.pair (.fst (.snd (.snd (.snd (.snd .v1))))) (.fst (.snd (.snd (.snd (.snd (.snd .v1))))))))
-        (.and (.not (healedByE (cGsTL (.fst (.snd .v1))) (2 + Δcka) (.fst (.snd (.snd .v1))))) (.not (.fst (getBkE (.fst .v1) .v0))))
-        (.bool false))))
-      (fun _ _ => True) (cntPre * 375000000) := by
-  have h0Fit : Fits w 0 := Nat.two_pow_pos w; have hΔ : Fits w (2 + Δcka) := fits_mono (by omega) hEpDelta
-  have hMatch2 := matched_sessOK (P₀ := P₀2) hw64 hℓ hL hOps (.fst .v1) .v0 (.fst (.snd (.snd (.snd (.snd .v1)))))
-    (.fst (.snd (.snd (.snd (.snd (.snd .v1)))))) rfl rfl rfl rfl (fun ρM h => (hP₀2 ρM h).1)
-    (fun ρM h => ⟨trivial, trivial, trivial, trivial, (hP₀2 ρM h).2.1, (hP₀2 ρM h).2.2.2⟩)
-  have hNoneB0 : SessOK w (aEnc ℓ Pt) Ans Wd (fun ρM => P₀2 ρM ∧ True)
-      (lRE0 (cP B0 (.and (.not (healedByE (cGsTL (.fst (.snd .v1))) (2 + Δcka) (.fst (.snd (.snd .v1))))) (.not (.fst (getBkE (.fst .v1) .v0))))))
-      _ 0 :=
-    sessOK_of_noOp_fs (P₀ := fun ρM => P₀2 ρM ∧ True)
-      (.and (.not (healedByE (cGsTL (.fst (.snd .v1))) (2 + Δcka) (.fst (.snd (.snd .v1))))) (.not (.fst (getBkE (.fst .v1) .v0))))
-      (by simp [healedByE, cGsTL, CryptoGames.SM.leN, noOpExpr, Expr.v0, Expr.v1])
-      fun ρM ⟨hp, _⟩ => show exprFitsW w (aEnc ℓ Pt) (cP B0 (healedByE (cGsTL (.fst (.snd .v1))) (2 + Δcka) (.fst (.snd (.snd .v1))))) ρM ∧
-          exprFitsW w (aEnc ℓ Pt) (cP B0 (getBkE (.fst .v1) .v0)) ρM from
-        ⟨exprFitsW_healedByE (O := aOps) trivial trivial fun x hx => ⟨hΔ, fits_mono (Nat.add_le_add_right ((hP₀2 ρM hp).2.2.1.tL_le x hx) (2 + Δcka)) hEpDelta⟩,
-         exprFitsW_of_isAutoFitsZero h0Fit (aEnc ℓ Pt) (cP B0 (getBkE (.fst .v1) .v0)) (isAutoFitsZero_compilePureAuxExpr (fsPB B0) (getBkE (.fst .v1) .v0) rfl) ρM⟩
-  have hNoneB := hNoneB0.conseq (fun _ h => h) (fun _ _ _ _ => trivial) le_rfl
-  exact (liftReE_caseOpt (Qa := fun _ _ => True) (Q := fun _ _ => True) (Bbody := 0) hMatch2 (fun _ _ _ _ => trivial) hNoneB
-    ((liftReE_bool _ false).conseq (fun _ h => h) (fun _ _ _ _ => trivial) le_rfl)).conseq
-    (fun _ h => h) (fun _ _ _ _ => trivial) (Nat.add_zero _).le
+end RecvCore
 
-private theorem laFalseInrIdxMo_substSrcOK {n q : ℕ} {stage la : Bool}
-    {sIdx qep' qR B0 L maxAccCap cntPre cntPost u0 pqB addrB : ℕ} {RInv : ℕ → (routerStTy ℓ Pt).denote → Prop}
-    (hOps : fsRCerts B0 pqB addrB n) (hw64 : 64 ≤ w) (hℓ : ℓ < 10 ^ 6) (hL : Fits w L)
-    (hCntLtL : cntPre < L) (hCnt : cntPre ≤ cntPost)
-    {HPrefix1 : _ → Prop} {Γ : List (Ty (prngSigAt ℓ Pt))} {Δ : List (Ty (atomicSig ℓ Pt))}
-    (envMap : ∀ ⦃u⦄, Var (mCtx Γ) u → Expr aOps Δ u) (hwEnv : ∀ ⦃u⦄ (v : Var (mCtx Γ) u), isWireOnly (envMap v) = true)
-    (ρ₀ : Env Δ) (hAux0 : (evalEnvMap envMap ρ₀).get (auxV Γ) = (idOf .A, idOf .B))
-    (tup0 : (mTy (fsRecvTupTy (mHsTyAt ℓ Pt))).denote)
-    (hBk0 : FsBookStrongTblOK ℓ cntPre Pt tup0.1.2.2.2.1)
-    (hctLen : tup0.2.2.2.2.2.1.2.1.1.length ≤ fsRecvByteCap ℓ n)
-    (hRec : ∀ r, tup0.2.2.2.2.2.2 = some r → FsRecOK ℓ q n Pt r)
-    {P6 : Env (mTy fsRecvIdxMoTy :: mTy fsRecvSumTy :: .prod (mTy fsRecvQResTy) (routerStTy ℓ Pt) ::
-      .prod (mTy (.prod .bool (mHsTyAt ℓ Pt))) (routerStTy ℓ Pt) :: mTy .nat ::
-      .prod (mTy (fsRecvTupTy (mHsTyAt ℓ Pt))) (routerStTy ℓ Pt) :: Δ) → Prop}
-    (hP6 : ∀ msgIdx mo' resSum qres1 r2 okh1 r1 sIdx' tup r0 ρ,
-      P6 (.cons (msgIdx, mo') (.cons resSum (.cons (qres1, r2) (.cons (okh1, r1) (.cons sIdx' (.cons (tup, r0) ρ)))))) →
-      ρ = ρ₀ ∧ tup = tup0 ∧ FsHookStepInv (ℓ := ℓ) (w := w) HPrefix1 RInv cntPre (u0 + 1) okh1.2 r1 ∧
-      RInv (u0 + 2) r2 ∧ msgIdx ≤ maxAccCap ∧ msgIdx < 2 ^ 192 ∧ (∀ m, mo' = some m → FsRecvMsgOK ℓ n Pt m)) :
-    FSOKg stage la sIdx qep' qR B0
-      (fsRecvIdxMoTy :: fsRecvSumTy :: fsRecvQResTy :: .prod .bool (mHsTyAt ℓ Pt) :: .nat :: fsRecvTupTy (mHsTyAt ℓ Pt) :: Γ)
-      (liftEnv1 (a := mTy fsRecvIdxMoTy) (liftEnv1 (a := mTy fsRecvSumTy)
-        (liftEnvFst (a := mTy fsRecvQResTy) (rStTy := routerStTy ℓ Pt)
-          (liftEnvFst (a := mTy (.prod .bool (mHsTyAt ℓ Pt))) (rStTy := routerStTy ℓ Pt)
-            (liftEnv1 (a := mTy .nat) (liftEnvFst (a := mTy (fsRecvTupTy (mHsTyAt ℓ Pt))) (rStTy := routerStTy ℓ Pt) envMap))))))
-      (exprWk1 (exprWk1 (.snd (.var .zero)))) P6
-      (.caseOpt (fsRecvOutExpr6 (idOf := idOf) B0 (mHsTyAt ℓ Pt))
-        (.ret (.pair .none (mkH4Expr B0 L (.fst .v5) (.snd .v3) .v4 (.fst .v0)
-          (.fst (.snd (.snd (.snd (.snd .v5))))) (.fst (.snd (.snd (.snd (.snd (.snd .v5)))))))))
-        (.ret (.pair (.some .v0) (mkH4Expr B0 L (.fst .v6) (.snd .v4) .v5 (.fst .v1)
-          (.fst (.snd (.snd (.snd (.snd .v6))))) (.fst (.snd (.snd (.snd (.snd (.snd .v6))))))))))
-      (fun _ yr => FsHookStepInv (ℓ := ℓ) (w := w) HPrefix1 RInv cntPost (u0 + 2) yr.1.2 yr.2 ∧
-        ∀ v' idx mOut, yr.1.1 = some (some (v', idx, mOut)) →
-          idx ≤ maxAccCap ∧ idx < 2 ^ 192 ∧ FsRecvMsgOK ℓ n Pt mOut ∧ (∀ x, v' ≠ .inl x))
-      (max (cntPre * 375000000) (cntPre * 375000000)) := by
-  let env6 := liftEnv1 (a := mTy fsRecvIdxMoTy) (liftEnv1 (a := mTy fsRecvSumTy)
-    (liftEnvFst (a := mTy fsRecvQResTy) (rStTy := routerStTy ℓ Pt)
-      (liftEnvFst (a := mTy (.prod .bool (mHsTyAt ℓ Pt))) (rStTy := routerStTy ℓ Pt)
-        (liftEnv1 (a := mTy .nat) (liftEnvFst (a := mTy (fsRecvTupTy (mHsTyAt ℓ Pt))) (rStTy := routerStTy ℓ Pt) envMap)))))
-  have hw6 : ∀ ⦃u⦄ v, isWireOnly (env6 (u := u) v) = true :=
-    isWireOnly_liftEnv1 (isWireOnly_liftEnv1 (isWireOnly_liftEnvFst (isWireOnly_liftEnvFst (isWireOnly_liftEnv1 (isWireOnly_liftEnvFst hwEnv)))))
-  exact caseOptAccept_substSrcOK (Γ' := fsRecvIdxMoTy :: fsRecvSumTy :: fsRecvQResTy :: .prod .bool (mHsTyAt ℓ Pt) :: .nat :: fsRecvTupTy (mHsTyAt ℓ Pt) :: Γ)
-    hOps hw64 hℓ hL hCntLtL hCnt env6 (exprWk1 (exprWk1 (.snd (.var .zero)))) hw6 rfl
-    (fsRecvOutExpr6 (idOf := idOf) B0 (mHsTyAt ℓ Pt))
-    (.fst .v5) (.snd .v3) .v4 (.fst .v0) (.fst (.snd (.snd (.snd (.snd .v5))))) (.fst (.snd (.snd (.snd (.snd (.snd .v5))))))
-    (.fst .v6) (.snd .v4) .v5 (.fst .v1) (.fst (.snd (.snd (.snd (.snd .v6))))) (.fst (.snd (.snd (.snd (.snd (.snd .v6))))))
-    (by simp [cRecMsg, noOpExpr, Expr.v0, Expr.v1, Expr.v5]) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
-    (P₀ := fun ρM => ρM.get (auxV _) = (idOf .A, idOf .B) ∧ FsBookStrongTblOK ℓ cntPre Pt (ρM.get (.succ (.succ (.succ (.succ (.succ .zero)))))).1.2.2.2.1 ∧
-      FsBookStrongTblOK ℓ cntPre Pt (ρM.get (.succ (.succ (.succ .zero)))).2.2.2.2.1 ∧ Fits w (ρM.get (.succ (.succ (.succ (.succ .zero))))) ∧
-      ValFitsW w (aEnc ℓ Pt) (mTy (mHsTyAt ℓ Pt)) (ρM.get (.succ (.succ (.succ .zero)))).2 ∧
-      HPrefix1 ((ρM.get (.succ (.succ (.succ .zero)))).2.1, (ρM.get (.succ (.succ (.succ .zero)))).2.2.1, (ρM.get (.succ (.succ (.succ .zero)))).2.2.2.1) ∧
-      (ρM.get (.succ (.succ (.succ (.succ (.succ .zero)))))).2.2.2.2.2.1.2.1.1.length ≤ fsRecvByteCap ℓ n)
-    (P₀' := fun ρM => ρM.get (auxV _) = (idOf .A, idOf .B) ∧ FsBookStrongTblOK ℓ cntPre Pt (ρM.get (.succ (.succ (.succ (.succ (.succ (.succ .zero))))))).1.2.2.2.1 ∧
-      FsBookStrongTblOK ℓ cntPre Pt (ρM.get (.succ (.succ (.succ (.succ .zero))))).2.2.2.2.1 ∧ Fits w (ρM.get (.succ (.succ (.succ (.succ (.succ .zero)))))) ∧
-      ValFitsW w (aEnc ℓ Pt) (mTy (mHsTyAt ℓ Pt)) (ρM.get (.succ (.succ (.succ (.succ .zero))))).2 ∧
-      HPrefix1 ((ρM.get (.succ (.succ (.succ (.succ .zero))))).2.1, (ρM.get (.succ (.succ (.succ (.succ .zero))))).2.2.1, (ρM.get (.succ (.succ (.succ (.succ .zero))))).2.2.2.1) ∧
-      (ρM.get (.succ (.succ (.succ (.succ (.succ (.succ .zero))))))).2.2.2.2.2.1.2.1.1.length ≤ fsRecvByteCap ℓ n)
-    (fun _ _ _ => by
-      dsimp only [mapVarAux, Env.get_cons_zero, Env.get_cons_succ, exprWk1, Expr.renameM, fsRecvOutExpr6, cRecMsg, compilePureAuxExpr, exprFitsW, Expr.v0, Expr.v1, Expr.v5, Expr.eval]
-      refine ⟨trivial, ?_⟩
-      split
-      · refine ⟨trivial, ?_⟩; split <;> first | exact trivial | exact ⟨trivial, trivial, trivial⟩
-      · exact ⟨trivial, trivial, trivial⟩)
-    (fun _ h => h.1) (fun _ h => ⟨trivial, trivial, trivial, trivial, trivial, trivial, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.2.2⟩)
-    (fun _ h => h.1) (fun _ h => ⟨trivial, trivial, trivial, trivial, trivial, trivial, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.2.2⟩)
-    (fun ρ6 hp6 hρ6 => by
-      rcases ρ6 with _ | ⟨⟨msgIdx, mo'⟩, _ | ⟨resSum, _ | ⟨⟨qres1, r2⟩, _ | ⟨⟨okh1, r1⟩, _ | ⟨sIdx', _ | ⟨⟨tup, r0⟩, ρ⟩⟩⟩⟩⟩⟩
-      obtain ⟨hρEq, htupEq, hInv1, _, _, _, _⟩ := hP6 _ _ _ _ _ _ _ _ _ _ _ hp6; subst ρ; subst tup; dsimp only [env6]; fs_unlift
-      exact ⟨hAux0, hBk0, hInv1.2.2.1, hρ6.2.2.2.2.1, hInv1.1, hInv1.2.1, hctLen⟩)
-    (fun x ρ6 hp6 hρ7 => by
-      rcases ρ6 with _ | ⟨⟨msgIdx, mo'⟩, _ | ⟨resSum, _ | ⟨⟨qres1, r2⟩, _ | ⟨⟨okh1, r1⟩, _ | ⟨sIdx', _ | ⟨⟨tup, r0⟩, ρ⟩⟩⟩⟩⟩⟩
-      obtain ⟨hρEq, htupEq, hInv1, _, _, _, _⟩ := hP6 _ _ _ _ _ _ _ _ _ _ _ hp6; subst ρ; subst tup; dsimp only [env6]; fs_unlift
-      exact ⟨hAux0, hBk0, hInv1.2.2.1, hρ7.2.2.2.2.2.1, hInv1.1, hInv1.2.1, hctLen⟩)
-    (fun ρ6 hp6 _ => by
-      rcases ρ6 with _ | ⟨⟨msgIdx, mo'⟩, _ | ⟨resSum, _ | ⟨⟨qres1, r2⟩, _ | ⟨⟨okh1, r1⟩, _ | ⟨sIdx', _ | ⟨⟨tup, r0⟩, ρ⟩⟩⟩⟩⟩⟩
-      obtain ⟨hρEq, htupEq, _, hR2, hIdxAcc, hIdx192, hMoOK⟩ := hP6 _ _ _ _ _ _ _ _ _ _ _ hp6; subst ρ; subst tup
-      refine ⟨hR2, fun v' idx mOut hYr => ?_⟩; dsimp only [env6] at hYr; fs_unlift at hYr
-      dsimp only [mapVarAux, exprWk1, Expr.renameM, fsRecvOutExpr6, cRecMsg, compilePureAuxExpr, Expr.v0, Expr.v1, Expr.v5, Expr.eval, Env.get_cons_zero, Env.get_cons_succ] at hYr
-      rcases mo' with _ | m
-      · rcases hrec : tup0.2.2.2.2.2.2 with _ | r <;> rw [hrec] at hYr
-        · cases hYr
-        · rcases Prod.mk.inj (Option.some.inj (Option.some.inj hYr)) with ⟨rfl, hrest⟩; rcases Prod.mk.inj hrest with ⟨rfl, rfl⟩
-          exact ⟨hIdxAcc, hIdx192, fsRecvMsgOK_of_send (hRec r hrec).1, fun _ h => nomatch h⟩
-      · rcases Prod.mk.inj (Option.some.inj (Option.some.inj hYr)) with ⟨rfl, hrest⟩; rcases Prod.mk.inj hrest with ⟨rfl, rfl⟩
-        exact ⟨hIdxAcc, hIdx192, hMoOK m rfl, fun _ h => nomatch h⟩)
-
-private theorem laTrueAccept_substSrcOK {n q : ℕ} {stage la : Bool}
-    {sIdx qep' qR B0 L maxAccCap cntPre cntPost u0 pqB addrB : ℕ} {RInv : ℕ → (routerStTy ℓ Pt).denote → Prop}
-    (hOps : fsRCerts B0 pqB addrB n) (hw64 : 64 ≤ w) (hℓ : ℓ < 10 ^ 6) (hL : Fits w L)
-    (hCntLtL : cntPre < L) (hCnt : cntPre ≤ cntPost)
-    {HPrefix1 : _ → Prop} {Γ : List (Ty (prngSigAt ℓ Pt))} {Δ : List (Ty (atomicSig ℓ Pt))}
-    (envMap : ∀ ⦃u⦄, Var (mCtx Γ) u → Expr aOps Δ u) (hwEnv : ∀ ⦃u⦄ (v : Var (mCtx Γ) u), isWireOnly (envMap v) = true)
-    (ρ₀ : Env Δ) (hAux0 : (evalEnvMap envMap ρ₀).get (auxV Γ) = (idOf .A, idOf .B))
-    (tup0 : (mTy (fsRecvTupTy (mHsTyAt ℓ Pt))).denote) {r0_unused : (routerStTy ℓ Pt).denote}
-    (hInv0 : FsHookStepInv (ℓ := ℓ) (w := w) HPrefix1 RInv cntPre u0 tup0.1 r0_unused)
-    (hctLen : tup0.2.2.2.2.2.1.2.1.1.length ≤ fsRecvByteCap ℓ n)
-    (hRec : ∀ r, tup0.2.2.2.2.2.2 = some r → FsRecOK ℓ q n Pt r)
-    {P5 : Env (mTy fsRecvIdxMoTy :: mTy fsRecvSumTy :: .prod (mTy fsRecvQResTy) (routerStTy ℓ Pt) ::
-      mTy .nat :: .prod (mTy (fsRecvTupTy (mHsTyAt ℓ Pt))) (routerStTy ℓ Pt) :: Δ) → Prop}
-    (hP5 : ∀ msgIdx mo' resSum qres1 r2 sIdx' tup r0 ρ,
-      P5 (.cons (msgIdx, mo') (.cons resSum (.cons (qres1, r2) (.cons sIdx' (.cons (tup, r0) ρ))))) →
-      ρ = ρ₀ ∧ tup = tup0 ∧ RInv (u0 + 2) r2 ∧ msgIdx ≤ maxAccCap ∧ msgIdx < 2 ^ 192 ∧ (∀ m, mo' = some m → FsRecvMsgOK ℓ n Pt m)) :
-    FSOKg stage la sIdx qep' qR B0
-      (fsRecvIdxMoTy :: fsRecvSumTy :: fsRecvQResTy :: .nat :: fsRecvTupTy (mHsTyAt ℓ Pt) :: Γ)
-      (liftEnv1 (a := mTy fsRecvIdxMoTy) (liftEnv1 (a := mTy fsRecvSumTy)
-        (liftEnvFst (a := mTy fsRecvQResTy) (rStTy := routerStTy ℓ Pt)
-          (liftEnv1 (a := mTy .nat) (liftEnvFst (a := mTy (fsRecvTupTy (mHsTyAt ℓ Pt))) (rStTy := routerStTy ℓ Pt) envMap)))))
-      (exprWk1 (exprWk1 (.snd (.var .zero)))) P5
-      (.caseOpt (fsRecvOutExpr5 (idOf := idOf) B0)
-        (.ret (.pair .none (mkH4Expr B0 L (.fst .v4) (.fst .v4) .v3 (.fst .v0)
-          (.fst (.snd (.snd (.snd (.snd .v4))))) (.fst (.snd (.snd (.snd (.snd (.snd .v4)))))))))
-        (.ret (.pair (.some .v0) (mkH4Expr B0 L (.fst .v5) (.fst .v5) .v4 (.fst .v1)
-          (.fst (.snd (.snd (.snd (.snd .v5))))) (.fst (.snd (.snd (.snd (.snd (.snd .v5))))))))))
-      (fun _ yr => FsHookStepInv (ℓ := ℓ) (w := w) HPrefix1 RInv cntPost (u0 + 2) yr.1.2 yr.2 ∧
-        ∀ v' idx mOut, yr.1.1 = some (some (v', idx, mOut)) →
-          idx ≤ maxAccCap ∧ idx < 2 ^ 192 ∧ FsRecvMsgOK ℓ n Pt mOut ∧ (∀ x, v' ≠ .inl x))
-      (max (cntPre * 375000000) (cntPre * 375000000)) := by
-  let env5 := liftEnv1 (a := mTy fsRecvIdxMoTy) (liftEnv1 (a := mTy fsRecvSumTy)
-    (liftEnvFst (a := mTy fsRecvQResTy) (rStTy := routerStTy ℓ Pt)
-      (liftEnv1 (a := mTy .nat) (liftEnvFst (a := mTy (fsRecvTupTy (mHsTyAt ℓ Pt))) (rStTy := routerStTy ℓ Pt) envMap))))
-  have hw5 : ∀ ⦃u⦄ v, isWireOnly (env5 (u := u) v) = true :=
-    isWireOnly_liftEnv1 (isWireOnly_liftEnv1 (isWireOnly_liftEnvFst (isWireOnly_liftEnv1 (isWireOnly_liftEnvFst hwEnv))))
-  exact caseOptAccept_substSrcOK (Γ' := fsRecvIdxMoTy :: fsRecvSumTy :: fsRecvQResTy :: .nat :: fsRecvTupTy (mHsTyAt ℓ Pt) :: Γ)
-    hOps hw64 hℓ hL hCntLtL hCnt env5 (exprWk1 (exprWk1 (.snd (.var .zero)))) hw5 rfl
-    (fsRecvOutExpr5 (idOf := idOf) B0)
-    (.fst .v4) (.fst .v4) .v3 (.fst .v0) (.fst (.snd (.snd (.snd (.snd .v4))))) (.fst (.snd (.snd (.snd (.snd (.snd .v4))))))
-    (.fst .v5) (.fst .v5) .v4 (.fst .v1) (.fst (.snd (.snd (.snd (.snd .v5))))) (.fst (.snd (.snd (.snd (.snd (.snd .v5))))))
-    (by simp [cRecMsg, noOpExpr, Expr.v0, Expr.v1, Expr.v4]) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
-    (P₀ := fun ρM => ρM.get (auxV _) = (idOf .A, idOf .B) ∧ FsBookStrongTblOK ℓ cntPre Pt (ρM.get (.succ (.succ (.succ (.succ .zero))))).1.2.2.2.1 ∧
-      Fits w (ρM.get (.succ (.succ (.succ .zero)))) ∧ ValFitsW w (aEnc ℓ Pt) (mTy (mHsTyAt ℓ Pt)) (ρM.get (.succ (.succ (.succ (.succ .zero))))).1 ∧
-      HPrefix1 ((ρM.get (.succ (.succ (.succ (.succ .zero))))).1.1, (ρM.get (.succ (.succ (.succ (.succ .zero))))).1.2.1, (ρM.get (.succ (.succ (.succ (.succ .zero))))).1.2.2.1) ∧
-      (ρM.get (.succ (.succ (.succ (.succ .zero))))).2.2.2.2.2.1.2.1.1.length ≤ fsRecvByteCap ℓ n)
-    (P₀' := fun ρM => ρM.get (auxV _) = (idOf .A, idOf .B) ∧ FsBookStrongTblOK ℓ cntPre Pt (ρM.get (.succ (.succ (.succ (.succ (.succ .zero)))))).1.2.2.2.1 ∧
-      Fits w (ρM.get (.succ (.succ (.succ (.succ .zero))))) ∧ ValFitsW w (aEnc ℓ Pt) (mTy (mHsTyAt ℓ Pt)) (ρM.get (.succ (.succ (.succ (.succ (.succ .zero)))))).1 ∧
-      HPrefix1 ((ρM.get (.succ (.succ (.succ (.succ (.succ .zero)))))).1.1, (ρM.get (.succ (.succ (.succ (.succ (.succ .zero)))))).1.2.1, (ρM.get (.succ (.succ (.succ (.succ (.succ .zero)))))).1.2.2.1) ∧
-      (ρM.get (.succ (.succ (.succ (.succ (.succ .zero)))))).2.2.2.2.2.1.2.1.1.length ≤ fsRecvByteCap ℓ n)
-    (fun _ _ _ => by
-      dsimp only [mapVarAux, Env.get_cons_zero, Env.get_cons_succ, exprWk1, Expr.renameM, fsRecvOutExpr5, cRecMsg, compilePureAuxExpr, exprFitsW, Expr.v0, Expr.v1, Expr.v4, Expr.eval]
-      refine ⟨trivial, ?_⟩
-      split
-      · refine ⟨trivial, ?_⟩; split <;> first | exact trivial | exact ⟨trivial, trivial, trivial⟩
-      · exact ⟨trivial, trivial, trivial⟩)
-    (fun _ h => h.1) (fun _ h => ⟨trivial, trivial, trivial, trivial, trivial, trivial, h.2.2.2.1, h.2.2.2.2.1, h.2.1, h.2.1, h.2.2.1, h.2.2.2.2.2⟩)
-    (fun _ h => h.1) (fun _ h => ⟨trivial, trivial, trivial, trivial, trivial, trivial, h.2.2.2.1, h.2.2.2.2.1, h.2.1, h.2.1, h.2.2.1, h.2.2.2.2.2⟩)
-    (fun ρ5 hp5 hρ5 => by
-      rcases ρ5 with _ | ⟨⟨msgIdx, mo'⟩, _ | ⟨resSum, _ | ⟨⟨qres1, r2⟩, _ | ⟨sIdx', _ | ⟨⟨tup, r0⟩, ρ⟩⟩⟩⟩⟩
-      obtain ⟨hρEq, htupEq, _, _, _, _⟩ := hP5 _ _ _ _ _ _ _ _ _ hp5; subst ρ; subst tup; dsimp only [env5]; fs_unlift
-      exact ⟨hAux0, hInv0.2.2.1, hρ5.2.2.2.1, hInv0.1, hInv0.2.1, hctLen⟩)
-    (fun x ρ5 hp5 hρ6 => by
-      rcases ρ5 with _ | ⟨⟨msgIdx, mo'⟩, _ | ⟨resSum, _ | ⟨⟨qres1, r2⟩, _ | ⟨sIdx', _ | ⟨⟨tup, r0⟩, ρ⟩⟩⟩⟩⟩
-      obtain ⟨hρEq, htupEq, _, _, _, _⟩ := hP5 _ _ _ _ _ _ _ _ _ hp5; subst ρ; subst tup; dsimp only [env5]; fs_unlift
-      exact ⟨hAux0, hInv0.2.2.1, hρ6.2.2.2.2.1, hInv0.1, hInv0.2.1, hctLen⟩)
-    (fun ρ5 hp5 _ => by
-      rcases ρ5 with _ | ⟨⟨msgIdx, mo'⟩, _ | ⟨resSum, _ | ⟨⟨qres1, r2⟩, _ | ⟨sIdx', _ | ⟨⟨tup, r0⟩, ρ⟩⟩⟩⟩⟩
-      obtain ⟨hρEq, htupEq, hR2, hIdxAcc, hIdx192, hMoOK⟩ := hP5 _ _ _ _ _ _ _ _ _ hp5; subst ρ; subst tup
-      refine ⟨hR2, fun v' idx mOut hYr => ?_⟩; dsimp only [env5] at hYr; fs_unlift at hYr
-      dsimp only [mapVarAux, exprWk1, Expr.renameM, fsRecvOutExpr5, cRecMsg, compilePureAuxExpr, Expr.v0, Expr.v1, Expr.v4, Expr.eval, Env.get_cons_zero, Env.get_cons_succ] at hYr
-      rcases mo' with _ | m
-      · rcases hrec : tup0.2.2.2.2.2.2 with _ | r <;> rw [hrec] at hYr
-        · cases hYr
-        · rcases Prod.mk.inj (Option.some.inj (Option.some.inj hYr)) with ⟨rfl, hrest⟩; rcases Prod.mk.inj hrest with ⟨rfl, rfl⟩
-          exact ⟨hIdxAcc, hIdx192, fsRecvMsgOK_of_send (hRec r hrec).1, fun _ h => nomatch h⟩
-      · rcases Prod.mk.inj (Option.some.inj (Option.some.inj hYr)) with ⟨rfl, hrest⟩; rcases Prod.mk.inj hrest with ⟨rfl, rfl⟩
-        exact ⟨hIdxAcc, hIdx192, hMoOK m rfl, fun _ h => nomatch h⟩)
-
-/-- **`SubstSrcOK` for `fsMultiFsRecvC L B0 laAux Δcka`** (`#56`, `mHsTyAt`, both `laAux = true` and `laAux = false`). -/
-theorem fsMultiFsRecvC_substSrcOK {n q uMax : ℕ} {stage la laAux : Bool}
-    {sIdx qep' qR B0 L Δcka epCap idxCap maxAccCap used tcPre scPre skPre cntPre cntPost u0 : ℕ} {pqB addrB : ℕ}
-    {RInv : ℕ → (routerStTy ℓ Pt).denote → Prop} {qB : FSHdrTag → ℕ}
+/-- **`SubstSrcOK` for `fsMultiDFBucketPaperFsRecvC L B0 laAux Δcka`** (`#59`, `mbHsTyAt`). -/
+theorem fsMultiDFBucketPaperFsRecvC_substSrcOK {n q uMax : ℕ} {stage la laAux : Bool}
+    {sIdx qep' qR B0 L Δcka epCap idxCap maxAccCap used tcPre scPre skPre cntPre cntPost u0 : ℕ}
+    {pqB addrB : ℕ} {RInv : ℕ → rStD → Prop} {qB : FSHdrTag → ℕ}
     (hc : rCert stage la sIdx qR RInv n uMax qB) (hAns : FsChalAnsOK ℓ w n q hw0 Ans)
     (hOps : fsRCerts B0 pqB addrB n) (hw64 : 64 ≤ w) (hℓ : ℓ < 10 ^ 6) (hL : Fits w L)
     (hsIdxFit : Fits w sIdx) (hEpDelta : Fits w (epCap + (2 + Δcka))) (hBAcc : B0 ≤ maxAccCap)
     (huAcc : uMax * (maxForwardJumps + 1) ≤ maxAccCap) (hCapAcc : fsCapNat ≤ maxAccCap)
-    (hAcc192 : maxAccCap < 2 ^ 192) (hCntLtL : cntPre < L) (hCnt : cntPre ≤ cntPost) (hu2 : u0 + 2 ≤ uMax)
-    (hRMono : ∀ ⦃u₁ u₂ : ℕ⦄ ⦃r0 : (routerStTy ℓ Pt).denote⦄, u₁ ≤ u₂ → u₂ ≤ uMax → RInv u₁ r0 → RInv u₂ r0)
+    (hAcc192 : maxAccCap < 2 ^ 192) (hCntLtL : cntPre < L) (hCnt : cntPre ≤ cntPost)
+    (hu2 : u0 + 2 ≤ uMax) (hRMono : RMonoT RInv uMax)
     {HPrefix1 : _ → Prop} {Γ : List (Ty (prngSigAt ℓ Pt))} {Δ : List (Ty (atomicSig ℓ Pt))}
-    (envMap : ∀ ⦃u⦄, Var (mCtx Γ) u → Expr aOps Δ u) (rExpr : Expr aOps Δ (routerStTy ℓ Pt))
-    (hE : Expr (fOps B0) Γ (mHsTyAt ℓ Pt)) (ctxE : Expr (fOps B0) Γ (cGsTy (mVpTyAt ℓ Pt)))
-    (pE : Expr (fOps B0) Γ .bool) (tE : Expr (fOps B0) Γ .nat) (vE : Expr (fOps B0) Γ (.sum (.base .rs) .nat))
-    (hdrE : Expr (fOps B0) Γ ckaHdrT) (ctE : Expr (fOps B0) Γ (.base .ct)) (recE : Expr (fOps B0) Γ (.opt cRecTy))
-    {P : Env Δ → Prop} (hwEnv : ∀ ⦃u⦄ (v : Var (mCtx Γ) u), isWireOnly (envMap v) = true) (hrWire : isWireOnly rExpr = true)
-    (hhNo : noOpExpr hE = true) (hctxNo : noOpExpr ctxE = true) (_hpNo : noOpExpr pE = true)
-    (htNo : noOpExpr tE = true) (hvNo : noOpExpr vE = true) (hhdrNo : noOpExpr hdrE = true)
-    (hctNo : noOpExpr ctE = true) (hrecNo : noOpExpr recE = true)
+    (envMap : EMap Γ Δ) (rExpr : Expr aOps Δ rStT)
+    (hE : fE B0 Γ (mbHsTyAt ℓ Pt)) (ctxE : fE B0 Γ (cGsTy (mVpTyAt ℓ Pt)))
+    (pE : fE B0 Γ .bool) (tE : fE B0 Γ .nat) (vE : fE B0 Γ (.sum (.base .rs) .nat))
+    (hdrE : fE B0 Γ ckaHdrT) (ctE : fE B0 Γ (.base .ct)) (recE : fE B0 Γ (.opt cRecTy))
+    {P : Env Δ → Prop} (hwEnv : WEnv Γ envMap) (hrWire : isWireOnly rExpr = true)
+    (hhNo : noOpExpr hE = true) (hctxNo : noOpExpr ctxE = true)
+    (_hpNo : noOpExpr pE = true) (htNo : noOpExpr tE = true) (hvNo : noOpExpr vE = true)
+    (hhdrNo : noOpExpr hdrE = true) (hctNo : noOpExpr ctE = true) (hrecNo : noOpExpr recE = true)
     (hAux : ∀ ρ, P ρ → (evalEnvMap envMap ρ).get (auxV Γ) = (idOf .A, idOf .B))
-    (hPre : ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ →
-      let MP := fsPB B0; let ρM := evalEnvMap envMap ρ; let hdrVal := (compilePureAuxExpr MP hdrE).eval ρM; let ctVal := (compilePureAuxExpr MP ctE).eval ρM
-      exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr MP hE) ρM ∧ exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr MP ctxE) ρM ∧
-      exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr MP pE) ρM ∧ exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr MP tE) ρM ∧
-      exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr MP vE) ρM ∧ exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr MP hdrE) ρM ∧
-      exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr MP ctE) ρM ∧ exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr MP recE) ρM ∧
-      FsHookStepInv (ℓ := ℓ) (w := w) HPrefix1 RInv cntPre u0 ((compilePureAuxExpr MP hE).eval ρM) (rExpr.eval ρ) ∧
-      GsOK (fSortCKA ℓ Pt) epCap idxCap maxAccCap used (FsVpInv (ℓ := ℓ) (Pt := Pt) tcPre scPre skPre) (FsRecOK ℓ q n Pt) ((compilePureAuxExpr MP ctxE).eval ρM) ∧
-      (∀ x, (compilePureAuxExpr MP vE).eval ρM = .inl x → x.2.1 < 2 ^ 60 ∧ ∀ p ∈ x.2.2, p.1 < 2 ^ 60) ∧
-      ctVal.2.1.1.length ≤ fsRecvByteCap ℓ n ∧ ctVal.1 < 2 ^ 60 ∧
-      LocalRouterIn (ℓ := ℓ) (Pt := Pt) (fsAuthCapK ℓ) (fsAuthCapIn ℓ n) (maxWNat w) .dl (hdrVal, ctVal) ∧
-      (∀ r, (compilePureAuxExpr MP recE).eval ρM = some r → FsRecOK ℓ q n Pt r)) :
-    FSOK stage la sIdx qep' qR B0 envMap rExpr P (fsMultiFsRecvC L B0 laAux Δcka hE ctxE pE tE vE hdrE ctE recE)
-      (fun ρ yr =>
-        let MP := fsPB B0; let v0 := (compilePureAuxExpr MP vE).eval (evalEnvMap envMap ρ)
-        FsHookStepInv (ℓ := ℓ) (w := w) HPrefix1 RInv cntPost (u0 + 2) yr.1.2 yr.2 ∧
-        ∀ v' idx mOut, yr.1.1 = some (some (v', idx, mOut)) →
-          idx ≤ maxAccCap ∧ idx < 2 ^ 192 ∧ FsRecvMsgOK ℓ n Pt mOut ∧
-          (∀ x, v' = .inl x → x.2.1 < 2 ^ 60 ∧ ∀ p ∈ x.2.2, p.1 < 2 ^ 60) ∧
-          (match v' with | .inl x => x.2.2.length | .inr _ => 0) ≤
-            (match v0 with | .inl x => x.2.2.length | .inr _ => 0) + maxForwardJumps)
-      (max (shiftedBfsRecvOpCap ℓ w (fsRecvByteCap ℓ n)) (4 * (cntPre * 375000000) + qB .cs + max (qB .dl) (qB .ij))) := by
-  have h0Fit : Fits w 0 := Nat.two_pow_pos w
+    (hPre : ∀ ρ, P ρ → EnvFitsW w sEnc ρ →
+      FsRecvPre (w := w) (n := n) (q := q) (epCap := epCap) (idxCap := idxCap)
+        (maxAccCap := maxAccCap) (used := used) (tcPre := tcPre) (scPre := scPre) (skPre := skPre)
+        (cntPre := cntPre) (u0 := u0) (RInv := RInv) HPrefix1 envMap rExpr
+        hE ctxE pE tE vE hdrE ctE recE ρ) :
+    FSOK stage la sIdx qep' qR B0 envMap rExpr P
+      (fsMultiDFBucketPaperFsRecvC L B0 laAux Δcka hE ctxE pE tE vE hdrE ctE recE)
+      (FsRecvPost (w := w) (n := n) (maxAccCap := maxAccCap) (cntPost := cntPost)
+        (u2 := u0 + 2) (RInv := RInv) HPrefix1 envMap vE)
+      (max (shiftedBfsRecvOpCap ℓ w (fsRecvByteCap ℓ n))
+        (4 * (cntPre * 375000000) + qB .cs + max (qB .dl) (qB .ij))) := by
+  dsimp only [fsMultiDFBucketPaperFsRecvC, fsMultiDFBucketHsGetBookAt, fsMultiDFBucketHsSetBookAt,
+    fsMultiDFBucketHsSetLfWin, fsMultiDFBucketHsMk, fsMultiDFBucketHsCache,
+    fsMultiDFBucketHsTableTbl, fsMultiDFBucketHsSessionsTbl, fsMultiDFBucketHsBook,
+    fsMultiDFBucketHsLfWin]
+  exact fsRecvOkAccept_substSrcOK (some (some laAux)) false
+    ⟨hc, hAns, hOps, hw64, hℓ, hL, hsIdxFit, hEpDelta, hBAcc, huAcc, hCapAcc, hAcc192,
+      hCntLtL, hCnt, hu2, hRMono⟩
+    envMap rExpr hE ctxE pE tE vE hdrE ctE recE
+    hwEnv hrWire hhNo hctxNo htNo hvNo hhdrNo hctNo hrecNo hAux hPre
+
+/-- **`SubstSrcOK` for `fsMultiFsRecvC L B0 laAux Δcka`** (`#56`, `mHsTyAt`, both `laAux`). -/
+theorem fsMultiFsRecvC_substSrcOK {n q uMax : ℕ} {stage la laAux : Bool}
+    {sIdx qep' qR B0 L Δcka epCap idxCap maxAccCap used tcPre scPre skPre cntPre cntPost u0 : ℕ}
+    {pqB addrB : ℕ} {RInv : ℕ → rStD → Prop} {qB : FSHdrTag → ℕ}
+    (hc : rCert stage la sIdx qR RInv n uMax qB) (hAns : FsChalAnsOK ℓ w n q hw0 Ans)
+    (hOps : fsRCerts B0 pqB addrB n) (hw64 : 64 ≤ w) (hℓ : ℓ < 10 ^ 6) (hL : Fits w L)
+    (hsIdxFit : Fits w sIdx) (hEpDelta : Fits w (epCap + (2 + Δcka))) (hBAcc : B0 ≤ maxAccCap)
+    (huAcc : uMax * (maxForwardJumps + 1) ≤ maxAccCap) (hCapAcc : fsCapNat ≤ maxAccCap)
+    (hAcc192 : maxAccCap < 2 ^ 192) (hCntLtL : cntPre < L) (hCnt : cntPre ≤ cntPost)
+    (hu2 : u0 + 2 ≤ uMax) (hRMono : RMonoT RInv uMax)
+    {HPrefix1 : _ → Prop} {Γ : List (Ty (prngSigAt ℓ Pt))} {Δ : List (Ty (atomicSig ℓ Pt))}
+    (envMap : EMap Γ Δ) (rExpr : Expr aOps Δ rStT)
+    (hE : fE B0 Γ (mHsTyAt ℓ Pt)) (ctxE : fE B0 Γ (cGsTy (mVpTyAt ℓ Pt)))
+    (pE : fE B0 Γ .bool) (tE : fE B0 Γ .nat) (vE : fE B0 Γ (.sum (.base .rs) .nat))
+    (hdrE : fE B0 Γ ckaHdrT) (ctE : fE B0 Γ (.base .ct)) (recE : fE B0 Γ (.opt cRecTy))
+    {P : Env Δ → Prop} (hwEnv : WEnv Γ envMap) (hrWire : isWireOnly rExpr = true)
+    (hhNo : noOpExpr hE = true) (hctxNo : noOpExpr ctxE = true)
+    (_hpNo : noOpExpr pE = true) (htNo : noOpExpr tE = true) (hvNo : noOpExpr vE = true)
+    (hhdrNo : noOpExpr hdrE = true) (hctNo : noOpExpr ctE = true) (hrecNo : noOpExpr recE = true)
+    (hAux : ∀ ρ, P ρ → (evalEnvMap envMap ρ).get (auxV Γ) = (idOf .A, idOf .B))
+    (hPre : ∀ ρ, P ρ → EnvFitsW w sEnc ρ →
+      FsRecvPre (w := w) (n := n) (q := q) (epCap := epCap) (idxCap := idxCap)
+        (maxAccCap := maxAccCap) (used := used) (tcPre := tcPre) (scPre := scPre) (skPre := skPre)
+        (cntPre := cntPre) (u0 := u0) (RInv := RInv) HPrefix1 envMap rExpr
+        hE ctxE pE tE vE hdrE ctE recE ρ) :
+    FSOK stage la sIdx qep' qR B0 envMap rExpr P
+      (fsMultiFsRecvC L B0 laAux Δcka hE ctxE pE tE vE hdrE ctE recE)
+      (FsRecvPost (w := w) (n := n) (maxAccCap := maxAccCap) (cntPost := cntPost)
+        (u2 := u0 + 2) (RInv := RInv) HPrefix1 envMap vE)
+      (max (shiftedBfsRecvOpCap ℓ w (fsRecvByteCap ℓ n))
+        (4 * (cntPre * 375000000) + qB .cs + max (qB .dl) (qB .ij))) := by
+  have H : RecvHyp n q uMax stage la sIdx qep' qR B0 L Δcka epCap maxAccCap cntPre cntPost u0
+      pqB addrB RInv qB :=
+    ⟨hc, hAns, hOps, hw64, hℓ, hL, hsIdxFit, hEpDelta, hBAcc, huAcc, hCapAcc, hAcc192,
+      hCntLtL, hCnt, hu2, hRMono⟩
   cases laAux
-  · -- `laAux = false`
-    dsimp only [fsMultiFsRecvC, Bool.false_eq_true, ↓reduceIte, fsMultiHsGetBookAt, fsMultiHsSetBookAt,
-      fsMultiHsMk, fsMultiHsCache, fsMultiHsTable, fsMultiHsSessions, fsMultiHsBook, fsMultiHsLfWin]
-    refine SubstSrcOK.le_work (B := max (shiftedBfsRecvOpCap ℓ w (fsRecvByteCap ℓ n))
-        ((cntPre * 375000000 + max (max (qB .cs + max 0 0) 0) 0) + max 0 ((cntPre * 375000000 + max (qB .dl) (qB .ij)) +
-          max 0 (max 0 (max (cntPre * 375000000) (cntPre * 375000000))))))
-      (by simp only [Nat.max_zero, Nat.zero_max, Nat.add_zero, Nat.max_self]; apply max_le_max le_rfl; generalize max (qB .dl) (qB .ij) = qdlij; omega) ?_
-    refine fsRecvBindCaseSum_substSrcOK hOps hBAcc hCnt hu2 hRMono envMap rExpr hE ctxE pE tE vE hdrE ctE recE _
-      hwEnv hrWire hhNo hctxNo htNo hvNo hhdrNo hctNo hrecNo hAux hPre fun ρ₀ hp₀ hρ₀ => ?_
-    obtain ⟨_, _, _, _, fv, _, _, _, hInv0, hGs0, _, hctLen, _, hLR, hRec⟩ := hPre ρ₀ hp₀ hρ₀
-    let ρM₀ := evalEnvMap envMap ρ₀
-    let tup0 : (mTy (fsRecvTupTy (mHsTyAt ℓ Pt))).denote :=
-      ((cP B0 hE).eval ρM₀, (cP B0 ctxE).eval ρM₀, (cP B0 tE).eval ρM₀, (cP B0 vE).eval ρM₀,
-       (cP B0 hdrE).eval ρM₀, (cP B0 ctE).eval ρM₀, (cP B0 recE).eval ρM₀)
-    exact fsRecvOkGateInr_substSrcOK hc hAns hOps hw64 hℓ hL hsIdxFit hEpDelta huAcc hCapAcc hAcc192 hCnt hu2 hRMono
-      envMap rExpr hwEnv ρ₀ (hAux ρ₀ hp₀) tup0 hInv0 hGs0 hctLen
-      (exprFitsW_val w (aEnc ℓ Pt) _ _ (envFitsW_evalEnvMap_wire w (aEnc ℓ Pt) envMap hwEnv hρ₀) fv) hLR _
-      fun hP6 => laFalseInrIdxMo_substSrcOK hOps hw64 hℓ hL hCntLtL hCnt envMap hwEnv ρ₀ (hAux ρ₀ hp₀) tup0 hInv0.2.2.1 hctLen hRec hP6
-  · -- `laAux = true`
-    dsimp only [fsMultiFsRecvC, ↓reduceIte, fsMultiHsGetBookAt, fsMultiHsSetBookAt, fsMultiHsSetLfWin,
-      fsMultiHsMk, fsMultiHsCache, fsMultiHsTable, fsMultiHsSessions, fsMultiHsBook, fsMultiHsLfWin]
+  · dsimp only [fsMultiFsRecvC, Bool.false_eq_true, ↓reduceIte, fsMultiHsGetBookAt,
+      fsMultiHsSetBookAt, fsMultiHsMk, fsMultiHsCache, fsMultiHsTable, fsMultiHsSessions,
+      fsMultiHsBook, fsMultiHsLfWin]
+    exact fsRecvOkAccept_substSrcOK none true H envMap rExpr hE ctxE pE tE vE hdrE ctE recE
+      hwEnv hrWire hhNo hctxNo htNo hvNo hhdrNo hctNo hrecNo hAux hPre
+  · dsimp only [fsMultiFsRecvC, ↓reduceIte, fsMultiHsGetBookAt, fsMultiHsSetBookAt,
+      fsMultiHsSetLfWin, fsMultiHsMk, fsMultiHsCache, fsMultiHsTable, fsMultiHsSessions,
+      fsMultiHsBook, fsMultiHsLfWin]
     refine SubstSrcOK.le_work (B := max (shiftedBfsRecvOpCap ℓ w (fsRecvByteCap ℓ n))
         (cntPre * 375000000 + max 0 ((cntPre * 375000000 + max (qB .dl) (qB .ij)) +
-          max 0 (max 0 (cntPre * 375000000 + max 0 (max (cntPre * 375000000) (cntPre * 375000000)))))))
-      (by simp only [Nat.zero_max, Nat.max_self]; apply max_le_max le_rfl; generalize max (qB .dl) (qB .ij) = qdlij; omega) ?_
-    refine fsRecvBindCaseSum_substSrcOK hOps hBAcc hCnt hu2 hRMono envMap rExpr hE ctxE pE tE vE hdrE ctE recE _
+          max 0 (max 0 (2 * (cntPre * 375000000))))))
+      (by simp only [Nat.zero_max]; apply max_le_max le_rfl
+          generalize max (qB .dl) (qB .ij) = qdlij; omega) ?_
+    refine fsRecvBindCaseSum_substSrcOK H envMap rExpr hE ctxE pE tE vE hdrE ctE recE _
       hwEnv hrWire hhNo hctxNo htNo hvNo hhdrNo hctNo hrecNo hAux hPre fun ρ₀ hp₀ hρ₀ => ?_
     obtain ⟨_, _, _, _, _, _, _, _, hInv0, hGs0, _, hctLen, _, hLR, hRec⟩ := hPre ρ₀ hp₀ hρ₀
-    have hBlockedSess := laTrueBlocked_sessOK (Γ := Γ) (P₀2 := fun ρM => ρM.get (auxV _) = (idOf .A, idOf .B) ∧
-      FsBookStrongTblOK ℓ cntPre Pt (ρM.get (.succ .zero)).1.2.2.2.1 ∧
-      GsOK (fSortCKA ℓ Pt) epCap idxCap maxAccCap used (FsVpInv (ℓ := ℓ) (Pt := Pt) tcPre scPre skPre) (FsRecOK ℓ q n Pt) (ρM.get (.succ .zero)).2.1 ∧
-      (ρM.get (.succ .zero)).2.2.2.2.2.1.2.1.1.length ≤ fsRecvByteCap ℓ n) hOps hw64 hℓ hL hEpDelta fun _ h => h
-    refine SubstSrcOK.ite_fsPure (isWireOnly_liftEnv1 (isWireOnly_liftEnvFst hwEnv)) hBlockedSess
-      (by fs_prep; rintro ρ2 ⟨⟨hEq, htupEq, _⟩, _⟩ _; rcases ρ2 with _ | ⟨sIdx', _ | ⟨⟨tup, r0⟩, ρ⟩⟩
-          dsimp only [envTl_cons, envHd_cons] at *; subst ρ; subst htupEq; fs_unlift; exact ⟨hAux ρ₀ hp₀, hInv0.2.2.1, hGs0, hctLen⟩) ?_ ?_
-    · exact SubstSrcOK.ret_noOp_fs (isWireOnly_liftEnv1 (isWireOnly_liftEnvFst hwEnv)) rfl _ rfl (fun _ _ _ => ⟨trivial, trivial⟩)
-        (by fs_prep; rintro ρ2 ⟨⟨⟨hEq, htupEq, hrEq⟩, _⟩, _⟩ _; rcases ρ2 with _ | ⟨sIdx', _ | ⟨⟨tup, r0⟩, ρ⟩⟩
-            dsimp only [envTl_cons, envHd_cons] at *; subst ρ; subst hrEq; fs_unlift
-            dsimp only [mapVarAux, Env.get_cons_zero, Env.get_cons_succ, exprWk1, Expr.renameM, compilePureAuxExpr, Expr.v1, Expr.eval]
-            rw [congrArg Prod.fst htupEq]; exact ⟨fsHookStepInv_hr12 hCnt (Nat.le_add_right u0 2) hu2 hRMono _ _ hInv0, fun _ _ _ h => nomatch h⟩)
-    · refine bind_fs (Qa := fun _ qres => RInv (u0 + 2) qres.2 ∧
-          ValFitsW w (aEnc ℓ Pt) (.opt (.sum .unit (.prod .nat (.opt (.prod lpubT PlainT))))) qres.1 ∧
-          ∀ idx mo, qres.1 = some (.inr (idx, mo)) → idx ≤ maxAccCap ∧ idx < 2 ^ 192 ∧ ∀ m, mo = some m → FsRecvMsgOK ℓ n Pt m)
-        ((fsRecvIjDlQuery_substSrcOK (qep' := qep') (Γ := .nat :: fsRecvTupTy (mHsTyAt ℓ Pt) :: Γ)
-          hc hAns hOps hw64 hℓ hL hsIdxFit huAcc hCapAcc hAcc192 (by omega : u0 + 1 ≤ uMax)
-          (liftEnv1 (liftEnvFst envMap)) (exprWk1 (.snd (.var .zero)))
-          (.fst .v1) .v0 (.fst (.snd (.snd (.snd (.snd .v1))))) (.fst (.snd (.snd (.snd (.snd (.snd .v1))))))
-          .v1 (.fst (.snd (.snd (.snd (.snd .v2))))) (.fst (.snd (.snd (.snd (.snd (.snd .v2))))))
-          (isWireOnly_liftEnv1 (isWireOnly_liftEnvFst hwEnv)) rfl rfl rfl rfl rfl rfl rfl rfl
-          (fun _ _ _ => by dsimp only [Expr.v1, compilePureAuxExpr, exprFitsW])
-          (fun _ _ _ => by dsimp only [Expr.v2, compilePureAuxExpr, exprFitsW])
-          (fun _ _ _ => by dsimp only [Expr.v2, compilePureAuxExpr, exprFitsW]) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl)
-          (by fs_prep; rintro ρ2 ⟨⟨⟨hEq, _⟩, _⟩, _⟩; rcases ρ2 with _ | ⟨sIdx', _ | ⟨⟨tup, r0⟩, ρ⟩⟩
-              dsimp only [envTl_cons, envHd_cons] at *; subst ρ; fs_unlift; exact hAux ρ₀ hp₀)
-          hLR hctLen
-          (by fs_prep; rintro ρ2 ⟨⟨⟨hEq, htupEq, hrEq⟩, _⟩, _⟩ hρ2; rcases ρ2 with _ | ⟨sIdx', _ | ⟨⟨tup, r0⟩, ρ⟩⟩
-              dsimp only [envTl_cons, envHd_cons] at *; subst ρ; subst hrEq; subst htupEq; fs_unlift
-              exact ⟨trivial, trivial, trivial, trivial, hρ2.1, hInv0.2.2.1, rfl, rfl, hInv0.2.2.2⟩)).conseq
-          (fun _ h => h) (fun _ _ _ ⟨hri, hvf, hout⟩ => ⟨hRMono (by omega) hu2 hri, hvf, hout⟩) le_rfl) ?_
-      refine caseOpt_noOp_fs_cka (isWireOnly_liftEnvFst (isWireOnly_liftEnv1 (isWireOnly_liftEnvFst hwEnv))) .v0 rfl (fun _ _ _ => trivial) ?_ ?_
-      · exact SubstSrcOK.ret_noOp_fs (isWireOnly_liftEnvFst (isWireOnly_liftEnv1 (isWireOnly_liftEnvFst hwEnv))) rfl _ rfl (fun _ _ _ => ⟨trivial, trivial⟩)
-          (by fs_prep; rintro ρ3 ⟨⟨⟨⟨⟨hEq, htupEq, _⟩, _⟩, _⟩, hR2, _, _⟩, _⟩ _; rcases ρ3 with _ | ⟨⟨qres1, r2⟩, _ | ⟨sIdx', _ | ⟨⟨tup, r0⟩, ρ⟩⟩⟩
-              dsimp only [envTl_cons, envHd_cons] at *; subst ρ; fs_unlift
-              dsimp only [mapVarAux, Env.get_cons_zero, Env.get_cons_succ, exprWk1, Expr.renameM, compilePureAuxExpr, Expr.v2, Expr.eval]
-              rw [congrArg Prod.fst htupEq]; exact ⟨⟨hInv0.1, hInv0.2.1, fsBookStrongTblOK_mono hCnt hInv0.2.2.1, hR2⟩, fun _ _ _ h => nomatch h⟩)
-      · refine caseSum_noOp_fs_cka (isWireOnly_liftEnv1 (isWireOnly_liftEnvFst (isWireOnly_liftEnv1 (isWireOnly_liftEnvFst hwEnv)))) .v0 rfl (fun _ _ _ => trivial) ?_ ?_
-        · exact SubstSrcOK.ret_noOp_fs (isWireOnly_liftEnv1 (isWireOnly_liftEnv1 (isWireOnly_liftEnvFst (isWireOnly_liftEnv1 (isWireOnly_liftEnvFst hwEnv))))) rfl _ rfl
-            (fun _ _ _ => ⟨trivial, trivial⟩)
-            (by fs_prep; rintro ρ5 ⟨⟨⟨⟨⟨⟨hEq, htupEq, _⟩, _⟩, _⟩, hR2, _, _⟩, _⟩, _⟩ _; rcases ρ5 with _ | ⟨_, _ | ⟨_, _ | ⟨⟨qres1, r2⟩, _ | ⟨sIdx', _ | ⟨⟨tup, r0⟩, ρ⟩⟩⟩⟩⟩
-                dsimp only [envTl_cons, envHd_cons] at *; subst ρ; fs_unlift
-                dsimp only [mapVarAux, Env.get_cons_zero, Env.get_cons_succ, exprWk1, Expr.renameM, compilePureAuxExpr, Expr.v4, Expr.eval]
-                rw [congrArg Prod.fst htupEq]; exact ⟨⟨hInv0.1, hInv0.2.1, fsBookStrongTblOK_mono hCnt hInv0.2.2.1, hR2⟩, fun _ _ _ h => nomatch h⟩)
-        · let env5 := liftEnv1 (a := mTy fsRecvIdxMoTy) (liftEnv1 (a := mTy fsRecvSumTy)
-            (liftEnvFst (a := mTy fsRecvQResTy) (rStTy := routerStTy ℓ Pt)
-              (liftEnv1 (a := mTy .nat) (liftEnvFst (a := mTy (fsRecvTupTy (mHsTyAt ℓ Pt))) (rStTy := routerStTy ℓ Pt) envMap))))
-          have hw5 : ∀ ⦃u⦄ v, isWireOnly (env5 (u := u) v) = true :=
-            isWireOnly_liftEnv1 (isWireOnly_liftEnv1 (isWireOnly_liftEnvFst (isWireOnly_liftEnv1 (isWireOnly_liftEnvFst hwEnv))))
-          let P₀5 : Env (mCtx (fsRecvIdxMoTy :: fsRecvSumTy :: fsRecvQResTy :: .nat :: fsRecvTupTy (mHsTyAt ℓ Pt) :: Γ)) → Prop := fun ρM =>
-            ρM.get (auxV _) = (idOf .A, idOf .B) ∧ FsBookStrongTblOK ℓ cntPre Pt (ρM.get (.succ (.succ (.succ (.succ .zero))))).1.2.2.2.1 ∧
-            Fits w (ρM.get (.succ (.succ (.succ .zero)))) ∧ ValFitsW w (aEnc ℓ Pt) (mTy (mHsTyAt ℓ Pt)) (ρM.get (.succ (.succ (.succ (.succ .zero))))).1 ∧
-            HPrefix1 ((ρM.get (.succ (.succ (.succ (.succ .zero))))).1.1, (ρM.get (.succ (.succ (.succ (.succ .zero))))).1.2.1, (ρM.get (.succ (.succ (.succ (.succ .zero))))).1.2.2.1) ∧
-            (ρM.get (.succ (.succ (.succ (.succ .zero))))).2.2.2.2.2.1.2.1.1.length ≤ fsRecvByteCap ℓ n
-          have hLaCond5 := injCondCore_sessOK (P₀ := P₀5) hOps hw64 hℓ hL
-            (.fst .v4) (.fst .v4) .v3 (.fst .v0) (.fst (.snd (.snd (.snd (.snd .v4))))) (.fst (.snd (.snd (.snd (.snd (.snd .v4))))))
-            rfl rfl rfl rfl rfl rfl (isAutoFitsZero_compilePureAuxExpr _ _ rfl)
-            fun _ h => ⟨h.1, trivial, trivial, trivial, trivial, trivial, h.2.1, h.2.2.2.2.2⟩
-          refine SubstSrcOK.ite_fsPure hw5 hLaCond5
-            (by rintro ρ5 ⟨⟨⟨⟨⟨⟨hEq, htupEq, _⟩, _⟩, _⟩, _, _, _⟩, _⟩, _⟩ hρ5
-                rcases ρ5 with _ | ⟨idxMo, _ | ⟨resSum, _ | ⟨⟨qres1, r2⟩, _ | ⟨sIdx', _ | ⟨⟨tup, r0⟩, ρ⟩⟩⟩⟩⟩
-                dsimp only [envTl_cons, envHd_cons] at *; subst ρ; subst htupEq; dsimp only [P₀5, env5]; fs_unlift
-                exact ⟨hAux ρ₀ hp₀, hInv0.2.2.1, hρ5.2.2.2.1, hInv0.1, hInv0.2.1, hctLen⟩) ?_ ?_
-          · exact SubstSrcOK.ret_noOp_fs hw5 rfl _ rfl
-              (fun _ _ _ => exprFitsW_of_isAutoFitsZero h0Fit (aEnc ℓ Pt) _ (isAutoFitsZero_compilePureAuxExpr _ _ rfl) _)
-              (by fs_prep; rintro ρ5 ⟨⟨⟨⟨⟨⟨⟨hEq, htupEq, _⟩, _⟩, _⟩, hR2, _, _⟩, _⟩, _⟩, _⟩ _
-                  rcases ρ5 with _ | ⟨idxMo, _ | ⟨resSum, _ | ⟨⟨qres1, r2⟩, _ | ⟨sIdx', _ | ⟨⟨tup, r0⟩, ρ⟩⟩⟩⟩⟩
-                  dsimp only [envTl_cons, envHd_cons] at *; subst ρ; try dsimp only [env5]
-                  fs_unlift
-                  dsimp only [mapVarAux, exprWk1, Expr.renameM, compilePureAuxExpr, Expr.v4, Expr.eval, Env.get_cons_succ, Env.get_cons_zero]
-                  rw [congrArg Prod.fst htupEq]
-                  exact ⟨hsSetLfWin_stepInv HPrefix1 RInv ⟨hInv0.1, hInv0.2.1, fsBookStrongTblOK_mono hCnt hInv0.2.2.1, hR2⟩, fun _ _ _ h => nomatch h⟩)
-          · let ρM₀ := evalEnvMap envMap ρ₀
-            let tup0 : (mTy (fsRecvTupTy (mHsTyAt ℓ Pt))).denote :=
-              ((cP B0 hE).eval ρM₀, (cP B0 ctxE).eval ρM₀, (cP B0 tE).eval ρM₀, (cP B0 vE).eval ρM₀,
-               (cP B0 hdrE).eval ρM₀, (cP B0 ctE).eval ρM₀, (cP B0 recE).eval ρM₀)
-            exact laTrueAccept_substSrcOK hOps hw64 hℓ hL hCntLtL hCnt envMap hwEnv ρ₀ (hAux ρ₀ hp₀) tup0 hInv0 hctLen hRec
-              fun msgIdx mo' resSum qres1 r2 sIdx' tup r0 ρ ⟨⟨⟨⟨⟨⟨⟨hEq, htupEq, _⟩, _⟩, _⟩, hR2, _, hQPost⟩, hSomeQ⟩, hInrQ⟩, _⟩ => by
-                dsimp only [fsMultiPureAuxBundle, envTl_cons, envHd_cons] at hEq htupEq hR2 hQPost hSomeQ hInrQ; subst hEq
-                (repeat first | rw [evalEnvMap_liftEnv1] at hInrQ | rw [evalEnvMap_liftEnvFst] at hInrQ)
-                (repeat first | rw [evalEnvMap_liftEnv1] at hSomeQ | rw [evalEnvMap_liftEnvFst] at hSomeQ)
-                dsimp only [mapVarAux, exprWk1, Expr.renameM, compilePureAuxExpr, Expr.v0, Expr.eval, Env.get_cons_zero] at hInrQ hSomeQ
-                have hIdxMo := hQPost msgIdx mo' (hSomeQ.trans (congrArg some hInrQ))
-                exact ⟨rfl, htupEq, hR2, hIdxMo.1, hIdxMo.2.1, hIdxMo.2.2⟩
+    let env2 := lE1 .nat (lEF (fsRecvTupTy (mHsTyAt ℓ Pt)) envMap)
+    have hw2 : WEnvOf env2 := wL1 (wLF hwEnv)
+    have hΔ : Fits w (2 + Δcka) := fits_mono (by omega) hEpDelta
+    let P₀2 : Env (mCtx (.nat :: fsRecvTupTy (mHsTyAt ℓ Pt) :: Γ)) → Prop := fun ρM =>
+      ρM.get (auxV _) = (idOf .A, idOf .B) ∧ BkOK cntPre Pt (ρM.get (.succ .zero)).1.2.2.2.1 ∧
+      GsOK (fSortCKA ℓ Pt) epCap idxCap maxAccCap used (FsVpInv (ℓ := ℓ) (Pt := Pt) tcPre scPre skPre)
+        (FsRecOK ℓ q n Pt) (ρM.get (.succ .zero)).2.1 ∧
+      (ρM.get (.succ .zero)).2.2.2.2.2.1.2.1.1.length ≤ fsRecvByteCap ℓ n
+    have hBlocked := matchedOrFalse_sessOK (P₀ := P₀2) H (.fst .v1) .v0
+      (.fst (.snd (.snd (.snd (.snd .v1))))) (.fst (.snd (.snd (.snd (.snd (.snd .v1))))))
+      (.and (.not (healedByE (cGsTL (.fst (.snd .v1))) (2 + Δcka) (.fst (.snd (.snd .v1)))))
+        (.not (.fst (getBkE (.fst .v1) .v0))))
+      rfl rfl rfl rfl (by simp [healedByE, cGsTL, CryptoGames.SM.leN, noOpExpr, Expr.v0, Expr.v1])
+      (fun _ h => h.1) fun ρM h => ⟨trivial, trivial, trivial, trivial, h.2.1, h.2.2.2, by
+        dsimp only [compilePureAuxExpr, exprFitsW]
+        exact ⟨exprFitsW_healedByE (O := aOps) trivial trivial fun x hx =>
+            ⟨hΔ, fits_mono (Nat.add_le_add_right (h.2.2.1.tL_le x hx) (2 + Δcka)) hEpDelta⟩,
+          autoFit B0 (.not (.fst (getBkE (.fst .v1) .v0))) rfl ρM⟩⟩
+    refine SubstSrcOK.ite_fsPure hw2 hBlocked
+      (by rintro (_ | ⟨sIdx', _ | ⟨⟨tup, r0⟩, ρ⟩⟩) ⟨⟨hEq, htupEq, _⟩, _⟩ _
+          fs_env; subst ρ; subst tup; fs_unlift; exact ⟨hAux ρ₀ hp₀, hInv0.2.2.1, hGs0, hctLen⟩) ?_ ?_
+    · exact retF hw2 rfl _ rfl (fun _ _ _ => ⟨trivial, trivial⟩)
+        (by rintro (_ | ⟨sIdx', _ | ⟨⟨tup, r0⟩, ρ⟩⟩) ⟨⟨⟨hEq, htupEq, hrEq⟩, _⟩, _⟩ _
+            fs_env; subst ρ; subst r0
+            fs_unlift; dsimp only [Expr.v1]; fs_eval; rw [congrArg Prod.fst htupEq]
+            exact ⟨fsHookStepInv_hr12 hCnt (Nat.le_add_right u0 2) hu2 hRMono _ _ hInv0,
+              fun _ _ _ h => nomatch h⟩)
+    · refine fsRecvQueryUnpack_substSrcOK (Γ := .nat :: fsRecvTupTy (mHsTyAt ℓ Pt) :: Γ)
+        (u1 := u0) H (by omega) env2 (exprWk1 (.snd (.var .zero))) hw2 rfl
+        (.succ .zero) .zero (.fst .v2) (.fst .v4) _ rfl rfl
+        (by rintro (_ | ⟨sIdx', _ | ⟨⟨tup, r0⟩, ρ⟩⟩) ⟨⟨⟨hEq, _⟩, _⟩, _⟩
+            fs_env; subst ρ; fs_unlift; exact hAux ρ₀ hp₀)
+        (by rintro (_ | ⟨sIdx', _ | ⟨⟨tup, r0⟩, ρ⟩⟩) ⟨⟨⟨hEq, htupEq, hrEq⟩, _⟩, _⟩ hρ2
+            fs_env; subst ρ; subst r0; subst tup; fs_unlift
+            exact ⟨hρ2.1, hInv0.2.2.1, hctLen, hLR, hInv0.2.2.2, ((cP B0 hE).eval (evalEnvMap envMap ρ₀)),
+              hInv0.1, hInv0.2.1, hInv0.2.2.1, fun _ => ⟨trivial, rfl⟩, fun _ _ _ => ⟨trivial, rfl⟩⟩)
+        fun ρ2₀ hp2₀ _ => fsRecvAccept_substSrcOK (some none) true H
+          (Γ' := fsRecvSumTy :: fsRecvQResTy :: .nat :: fsRecvTupTy (mHsTyAt ℓ Pt) :: Γ)
+          (lE1 fsRecvIdxMoTy (lE1 fsRecvSumTy (lEF fsRecvQResTy env2)))
+          (exprWk1 (exprWk1 (.snd (.var .zero)))) (wL1 (wL1 (wLF hw2))) rfl
+          (.succ (.succ (.succ (.succ .zero)))) (.succ (.succ (.succ .zero)))
+          (.fst .v4) (.fst .v5) rfl rfl (fun _ _ => rfl)
+          (by rintro (_ | ⟨_, _ | ⟨_, _ | ⟨⟨_, _⟩, ρ2⟩⟩⟩) ⟨hEq2, _⟩
+              fs_env; rw [← hEq2] at hp2₀; rcases ρ2 with _ | ⟨_, _ | ⟨_, ρ⟩⟩
+              obtain ⟨⟨⟨hEq, _, _⟩, _⟩, _⟩ := hp2₀; fs_env; subst ρ
+              dsimp only [env2]; fs_unlift; exact hAux ρ₀ hp₀)
+          (by rintro (_ | ⟨⟨msgIdx, mo'⟩, _ | ⟨_, _ | ⟨⟨_, r2⟩, ρ2⟩⟩⟩) ⟨hEq2, hR2, hAcc, h192, hMo⟩ hρ5
+              fs_env; rw [← hEq2] at hp2₀; rcases ρ2 with _ | ⟨sIdx', _ | ⟨⟨tup, r0⟩, ρ⟩⟩
+              obtain ⟨⟨⟨hEq, htupEq, _⟩, _⟩, _⟩ := hp2₀; fs_env; subst ρ; subst tup
+              dsimp only [env2]; fs_unlift; fs_eval
+              exact ⟨hR2, hAcc, h192, hMo, hRec, hInv0.2.2.1, hctLen, hρ5.2.2.2.1,
+                hInv0.1, hInv0.2.1, hInv0.2.2.1⟩)
 
 /-! ## §5. Polymorphic `reveal` Hook Certificates & `dummyFig8SmDFRed_dfPkgFs` -/
+
+abbrev FsRevealPre {n q B0 epCap idxCap maxAccCap used tcPre scPre skPre cntPre u0 : ℕ}
+    {RInv : ℕ → rStD → Prop} {t1 t2 t3 : Ty (prngSigAt ℓ Pt)} (HPrefix0 : PrefT t1 t2 t3)
+    {Γ : List (Ty (prngSigAt ℓ Pt))} {Δ : List (Ty (atomicSig ℓ Pt))}
+    (envMap : EMap Γ Δ) (rExpr : Expr aOps Δ rStT)
+    (hE : fE B0 Γ (hsBookTailTy t1 t2 t3)) (ctxE : fE B0 Γ (cGsTy (mVpTyAt ℓ Pt)))
+    (pE : fE B0 Γ .bool) (vpE : fE B0 Γ (mVpTyAt ℓ Pt)) (ρ : Env Δ) : Prop :=
+  let MP := fsPB B0; let ρM := evalEnvMap envMap ρ
+  exprFitsW w sEnc (compilePureAuxExpr MP hE) ρM ∧
+  exprFitsW w sEnc (compilePureAuxExpr MP ctxE) ρM ∧
+  exprFitsW w sEnc (compilePureAuxExpr MP pE) ρM ∧
+  exprFitsW w sEnc (compilePureAuxExpr MP vpE) ρM ∧
+  HkInv HPrefix0 RInv cntPre u0 ((compilePureAuxExpr MP hE).eval ρM) (rExpr.eval ρ) ∧
+  GsOK (fSortCKA ℓ Pt) epCap idxCap maxAccCap used
+    (FsVpInv (ℓ := ℓ) (Pt := Pt) tcPre scPre skPre) (FsRecOK ℓ q n Pt)
+    ((compilePureAuxExpr MP ctxE).eval ρM) ∧
+  FsVpInv (ℓ := ℓ) (Pt := Pt) tcPre scPre skPre ((compilePureAuxExpr MP vpE).eval ρM)
+
+abbrev FsRevealPost {n q cntPost u2 : ℕ}
+    {RInv : ℕ → rStD → Prop} {t1 t2 t3 : Ty (prngSigAt ℓ Pt)} (HPrefix1 : PrefT t1 t2 t3)
+    (yr : (Ty.prod (mTy (.prod (.opt ckaPsT) (hsBookTailTy t1 t2 t3))) rStT).denote) : Prop :=
+  HkInv HPrefix1 RInv cntPost u2 yr.1.2 yr.2 ∧
+  Fig8DFROutBound (ℓ := ℓ) (Pt := Pt) w n q (.inr (.inr yr.1.1)) ∧
+  (∀ st, yr.1.1 = some st → ∀ k > st.2.2.2.2.2.2, st.2.2.2.1 k = none)
 
 omit [BitCodec Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt] in
 private theorem encode_vsOpt_none_le_4096 :
@@ -2557,423 +2331,507 @@ private theorem encode_vsOpt_some_local_le_4096 {scPre : ℕ} (hsc60 : scPre < 2
   dsimp only [Option.map]
   have hc60 : (2 : ℕ) ^ 60 ≤ 2 ^ 192 := Nat.pow_le_pow_right (by decide : 0 < 2) (by decide)
   rw [encode_option_some_len, encode_fsSendStOfV_len_eq]
-  have hnat := encode_nat_len_le_of_lt_pow (lt_of_le_of_lt hss (lt_of_lt_of_le hsc60 hc60)); omega
+  have hnat := encode_nat_len_le_of_lt_pow (lt_of_le_of_lt hss (lt_of_lt_of_le hsc60 hc60)); bound_solve
 
-/-- Shared unlift-postcondition helper deduplicating the 3 reveal `unliftMultiDFVRE_eval_props` + `fig8DFROutBound_arm2_fs` blocks. -/
-private theorem revealUnlift_post {n q B0 L tcPre scPre skPre : ℕ}
-    (hPt : ∀ x : Pt, (BitCodec.encode x).length ≤ 512) (htcBound : tcPre ≤ 2 * q + 6)
-    (htc60 : tcPre < 2 ^ 60) (hskBound : skPre ≤ (q + 2) * 50000)
-    {Γ' : List (Ty (prngSigAt ℓ Pt))} (vpE : Expr (fOps B0) Γ' (mVpTyAt ℓ Pt)) (rngE : Expr (fOps B0) Γ' (.list .nat))
-    (ρM : Env (mCtx Γ')) (ssReal : Option (fsSendStT (ℓ := ℓ) (Pt := Pt)).denote)
+private structure RevealHyp (n q uMax : ℕ) (stage la : Bool)
+    (sIdx qep' qR B0 L tcPre scPre skPre cntPre cntPost u0 : ℕ)
+    (RInv : ℕ → rStD → Prop) (qB : FSHdrTag → ℕ) : Prop where
+  hc : rCert stage la sIdx qR RInv n uMax qB
+  hAns : FsChalAnsOK ℓ w n q hw0 Ans
+  hw192 : w ≤ 192
+  hL : Fits w L
+  hsIdxFit : Fits w sIdx
+  hPt : ∀ x : Pt, (BitCodec.encode x).length ≤ 512
+  htcBound : tcPre ≤ 2 * q + 6
+  htc60 : tcPre < 2 ^ 60
+  hsc60 : scPre < 2 ^ 60
+  hskBound : skPre ≤ (q + 2) * 50000
+  hCnt : cntPre ≤ cntPost
+  hu2 : u0 + 2 ≤ uMax
+  hRMono : RMonoT RInv uMax
+
+section RevealCore
+
+variable {n q uMax : ℕ} {stage la : Bool}
+  {sIdx qep' qR B0 L epCap idxCap maxAccCap used tcPre scPre skPre cntPre cntPost u0 : ℕ}
+  {qB : FSHdrTag → ℕ} {t1 t2 t3 : Ty (prngSigAt ℓ Pt)}
+  {Γ : List (Ty (prngSigAt ℓ Pt))} {Δ : List (Ty (atomicSig ℓ Pt))}
+
+local notation:max "RvH" RInv:arg =>
+  RevealHyp (ℓ := ℓ) (w := w) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
+    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (idOf := idOf)
+    (hw0 := hw0) (Ans := Ans) (Wd := Wd) n q uMax stage la sIdx qep' qR B0 L
+    tcPre scPre skPre cntPre cntPost u0 RInv qB
+local notation:max "RvPre" RInv:arg HPref:arg => FsRevealPre (w := w) (n := n) (q := q)
+  (epCap := epCap) (idxCap := idxCap) (maxAccCap := maxAccCap) (used := used) (tcPre := tcPre)
+  (scPre := scPre) (skPre := skPre) (cntPre := cntPre) (u0 := u0) (RInv := RInv) HPref
+local notation:max "RvPost" RInv:arg HPref:arg => FsRevealPost (w := w) (n := n) (q := q)
+  (cntPost := cntPost) (u2 := u0 + 2) (RInv := RInv) HPref
+
+private theorem revealUnlift_post {RInv : ℕ → rStD → Prop} (H : RvH RInv)
+    {Γ' : List (Ty (prngSigAt ℓ Pt))} (vpE : fE B0 Γ' (mVpTyAt ℓ Pt))
+    (rngE : fE B0 Γ' (.list .nat)) (ρM : Env (mCtx Γ'))
+    (ssReal : Option (fsSendStT (ℓ := ℓ) (Pt := Pt)).denote)
     (hvsLen : (BitCodec.encode (ssReal.map fsSendStOfV)).length ≤ 4096)
     (hVp : FsVpInv (ℓ := ℓ) (Pt := Pt) tcPre scPre skPre ((cP B0 vpE).eval ρM)) :
-    let vp0 := (cP B0 vpE).eval ρM
-    let vrTbl0 := (cP B0 (unliftMultiDFVRE L (vpVR vpE) rngE)).eval ρM
-    Fig8DFROutBound (ℓ := ℓ) (Pt := Pt) w n q (.inr (.inr (some (vp0.1, vp0.2.1, ssReal, vrTbl0, vp0.2.2.2.2.1, vp0.2.2.2.2.2.1, vp0.2.2.2.2.2.2)))) ∧
+    let vp0 := (cP B0 vpE).eval ρM; let vrTbl0 := (cP B0 (unliftMultiDFVRE L (vpVR vpE) rngE)).eval ρM
+    Fig8DFROutBound (ℓ := ℓ) (Pt := Pt) w n q (.inr (.inr (some (vp0.1, vp0.2.1, ssReal, vrTbl0,
+      vp0.2.2.2.2.1, vp0.2.2.2.2.2.1, vp0.2.2.2.2.2.2)))) ∧
     ∀ k > vp0.2.2.2.2.2.2, vrTbl0 k = none := by
   intro vp0 vrTbl0
-  have hUnl := unliftMultiDFVRE_eval_props (B0 := B0) (L := L) (tc := vp0.2.2.2.2.2.2) (skipCap := skPre) (vpVR vpE) rngE ρM
-    hVp.2.2.1 hVp.2.2.2.1 ((le_of_eq (congrArg List.sum (List.map_congr_left fun e _ => by
-      dsimp only [vpVR, compilePureAuxExpr, Expr.eval]; rcases vp0.2.2.2.1 e with _ | (_ | _) <;> rfl))).trans hVp.2.2.2.2)
-  exact ⟨fig8DFROutBound_arm2_fs (w := w) (n := n) (q := q) (p := vp0.1) (rk := vp0.2.1) (vrTbl := vrTbl0)
-    (γv := vp0.2.2.2.2.1) (cur? := vp0.2.2.2.2.2.1) hPt hvsLen (hVp.1.trans htcBound) (lt_of_le_of_lt hVp.1 htc60)
-    hUnl.2.1 ((le_of_eq (congrArg List.sum (List.map_congr_left fun k _ => by
-      rcases hvk : vrTbl0 k with _ | ⟨_, _, _⟩ <;> (dsimp only [vrTbl0] at hvk; rw [hvk])))).trans (hUnl.2.2.trans hskBound)),
-    hUnl.1⟩
+  have hUnl := unliftMultiDFVRE_eval_props (B0 := B0) (L := L) (tc := vp0.2.2.2.2.2.2)
+    (skipCap := skPre) (vpVR vpE) rngE ρM hVp.2.2.1 hVp.2.2.2.1
+    ((le_of_eq (congrArg List.sum (List.map_congr_left fun e _ => by
+      dsimp only [vpVR, compilePureAuxExpr, Expr.eval]
+      rcases vp0.2.2.2.1 e with _ | (_ | _) <;> rfl))).trans hVp.2.2.2.2)
+  exact ⟨fig8DFROutBound_arm2_fs (w := w) (n := n) (q := q) (p := vp0.1) (rk := vp0.2.1)
+    (vrTbl := vrTbl0) (γv := vp0.2.2.2.2.1) (cur? := vp0.2.2.2.2.2.1) H.hPt hvsLen
+    (hVp.1.trans H.htcBound) (lt_of_le_of_lt hVp.1 H.htc60) hUnl.2.1
+    ((le_of_eq (congrArg List.sum (List.map_congr_left fun k _ => by
+      rcases hvk : vrTbl0 k with _ | ⟨_, _, _⟩ <;> (dsimp only [vrTbl0] at hvk; rw [hvk])))).trans
+      (hUnl.2.2.trans H.hskBound)), hUnl.1⟩
 
-/-- Shared lazy-`.cs` sender-state unlift block at the start of `fsMultiRevealC` (`la = false`) and `fsMultiDFBucketRevealC` (`qB .cs` work). -/
-private theorem revealLazyCsGate_substSrcOK {n q uMax : ℕ} {stage la : Bool}
-    {sIdx qep' qR B0 tcPre scPre skPre cntPre cntPost u0 : ℕ} {RInv : ℕ → (routerStTy ℓ Pt).denote → Prop}
-    {qB : FSHdrTag → ℕ} (hc : rCert stage la sIdx qR RInv n uMax qB) (hAns : FsChalAnsOK ℓ w n q hw0 Ans)
-    (hw192 : w ≤ 192) (hsIdxFit : Fits w sIdx) (hsc60 : scPre < 2 ^ 60) {t1 t2 t3 : Ty (prngSigAt ℓ Pt)}
-    {HPrefix0 HPrefix1 : (mTy t1).denote × (mTy t2).denote × (mTy t3).denote → Prop}
-    (hPref : ∀ p, HPrefix0 p → HPrefix1 p) (hCnt : cntPre ≤ cntPost) (hu2 : u0 + 2 ≤ uMax)
-    (hRMono : ∀ ⦃u₁ u₂ : ℕ⦄ ⦃r0 : (routerStTy ℓ Pt).denote⦄, u₁ ≤ u₂ → u₂ ≤ uMax → RInv u₁ r0 → RInv u₂ r0)
-    {Γ : List (Ty (prngSigAt ℓ Pt))} {Δ : List (Ty (atomicSig ℓ Pt))}
-    (envMap : ∀ ⦃u⦄, Var (mCtx (.prod (hsBookTailTy t1 t2 t3) (mVpTyAt ℓ Pt) :: Γ)) u → Expr aOps Δ u)
-    (rExpr : Expr aOps Δ (routerStTy ℓ Pt)) {P : Env Δ → Prop}
-    (hwEnv : ∀ ⦃u⦄ v, isWireOnly (envMap (u := u) v) = true) (hrWire : isWireOnly rExpr = true)
-    (hPre : ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ →
+/-- Unified `rangeListC L → (optional anyExtMultiDFVRE guard) → ret (some (realPartyE ...), hE)`
+tail shared by all 3 reveal hook variants. -/
+private theorem revealRangeUnlift_substSrcOK (useDF : Bool)
+    {HPrefix1 : PrefT t1 t2 t3} {RInv : ℕ → rStD → Prop} (H : RvH RInv)
+    {Γ' : List (Ty (prngSigAt ℓ Pt))} {Δ' : List (Ty (atomicSig ℓ Pt))}
+    (env' : EMap (.opt (.base .ss) :: Γ') Δ') (rExpr' : Expr aOps Δ' rStT)
+    (hw' : WEnv (.opt (.base .ss) :: Γ') env') (hr' : isWireOnly rExpr' = true)
+    (vpE : fE B0 (.list .nat :: .opt (.base .ss) :: Γ') (mVpTyAt ℓ Pt))
+    (hE : fE B0 (.list .nat :: .opt (.base .ss) :: Γ') (hsBookTailTy t1 t2 t3))
+    (hvpAuto : isAutoFitsZero vpE = true) (hhAuto : isAutoFitsZero hE = true) {P' : Env Δ' → Prop}
+    (hPre : ∀ ρ, P' ρ → EnvFitsW w sEnc ρ →
+      let ρM := evalEnvMap env' ρ; let ssReal := ρM.get .zero
+      (BitCodec.encode (ssReal.map fsSendStOfV)).length ≤ 4096 ∧
+      ∀ rng, let ρM' := Env.cons rng ρM
+        HkInv HPrefix1 RInv cntPost (u0 + 2) ((cP B0 hE).eval ρM') (rExpr'.eval ρ) ∧
+        FsVpInv (ℓ := ℓ) (Pt := Pt) tcPre scPre skPre ((cP B0 vpE).eval ρM')) :
+    let vrExpr := if useDF then unliftMultiDFVRE L (vpVR vpE) .v0 else unliftMultiVRE L (vpVR vpE) .v0
+    let retSome := Comp.ret (I := fsMultiHdrIface ℓ Pt)
+      (.pair (.some (realPartyE vpE (vpΓ vpE) (vpRoot vpE) .v1 vrExpr)) hE)
+    let kBody : Comp (fOps B0) (fsMultiHdrIface ℓ Pt) (.list .nat :: .opt (.base .ss) :: Γ')
+        (.prod (.opt ckaPsT) (hsBookTailTy t1 t2 t3)) :=
+      if useDF then .ite (anyExtMultiDFVRE L (vpVR vpE) .v0) (.ret (.pair .none hE)) retSome
+      else retSome
+    FSOKg stage la sIdx qep' qR B0 (.opt (.base .ss) :: Γ') env' rExpr' P' (.bind (rangeListC L) kBody)
+      (fun _ yr => RvPost RInv HPrefix1 yr) 0 := by
+  intro vrExpr retSome kBody
+  have hvpNo := noOpExpr_of_isAutoFitsZero _ hvpAuto
+  have hhNo := noOpExpr_of_isAutoFitsZero _ hhAuto
+  have hvpFit : ∀ ρM, exprFitsW w sEnc (cP B0 vpE) ρM := autoFit B0 _ hvpAuto
+  have hhFit : ∀ ρM, exprFitsW w sEnc (cP B0 hE) ρM := autoFit B0 _ hhAuto
+  let env1 := lEF (.list .nat) env'
+  have hw1 : WEnvOf env1 := wLF hw'
+  have hRetSome : ∀ {P1 : Env (.prod (mTy (.list .nat)) rStT :: Δ') → Prop},
+      (∀ rng r1 ρ, P1 (.cons (rng, r1) ρ) → P' ρ ∧ r1 = rExpr'.eval ρ) →
+      FSOKg stage la sIdx qep' qR B0 (.list .nat :: .opt (.base .ss) :: Γ') env1 (.snd (.var .zero))
+        P1 retSome (fun _ yr => RvPost RInv HPrefix1 yr) 0 := by
+    intro P1 hP1
+    exact retF hw1 rfl _
+      (by cases useDF <;> simp [vrExpr, realPartyE, vpMk, vpId, vpΓ, vpRoot, vpTcur, vpTcurNat,
+            unliftMultiDFVRE, unliftMultiVRE, CryptoGames.SM.Construction.unliftMultiDFEntryE,
+            CryptoGames.SM.Construction.unliftMultiEntryE, vpVR, noOpExpr, Expr.v0, Expr.v1, Expr.v2, hvpNo, hhNo])
+      (fun ρ1 _ _ => by
+        have hVr : exprFitsW w sEnc (cP B0 vrExpr) (evalEnvMap env1 ρ1) := by
+          cases useDF
+          · dsimp only [vrExpr, Bool.false_eq_true, ↓reduceIte]; rw [unliftMultiVRE_eq_df]
+            exact exprFitsW_unliftMultiDFVRE H.hL (vpVR vpE) .v0 _ (hvpFit _) trivial
+          · dsimp only [vrExpr, ↓reduceIte]
+            exact exprFitsW_unliftMultiDFVRE H.hL (vpVR vpE) .v0 _ (hvpFit _) trivial
+        exact ⟨⟨⟨hvpFit _, hvpFit _, hvpFit _, trivial, hVr⟩,
+          trivial, trivial, trivial, trivial, trivial, trivial, trivial⟩, hhFit _⟩)
+      (by rintro (_ | ⟨⟨rng, r1⟩, ρ⟩) hp1 hρ1
+          obtain ⟨hp', hrEq⟩ := hP1 rng r1 ρ hp1; subst r1
+          obtain ⟨hvsLen, hRng⟩ := hPre ρ hp' hρ1.2; obtain ⟨hInv2, hVp⟩ := hRng rng
+          dsimp only [FsRevealPost, env1]; fs_unlift
+          have hVrEq : (cP B0 vrExpr).eval (.cons rng (evalEnvMap env' ρ)) =
+              (cP B0 (unliftMultiDFVRE L (vpVR vpE) .v0)).eval (.cons rng (evalEnvMap env' ρ)) := by
+            cases useDF <;> simp only [vrExpr, Bool.false_eq_true, ↓reduceIte, unliftMultiVRE_eq_df]
+          have hPost := revealUnlift_post H vpE .v0 (.cons rng (evalEnvMap env' ρ))
+            ((evalEnvMap env' ρ).get .zero) hvsLen hVp
+          dsimp only [realPartyE, vpMk, vpId, vpΓ, vpRoot, vpTcur, vpTcurNat, Expr.v0, Expr.v1]
+          fs_eval; rw [hVrEq]
+          exact ⟨hInv2, hPost.1, fun st hst => by cases Option.some.inj hst; exact hPost.2⟩)
+  refine SubstSrcOK.le_work (B := 0 + if useDF then max 0 0 else 0) (by cases useDF <;> decide) ?_
+  refine bindF _ (rangeListC_substSrcOK stage la sIdx qep' qR B0 L H.hL env' rExpr' hr') ?_
+  cases useDF
+  · dsimp only [kBody, Bool.false_eq_true, ↓reduceIte]
+    exact hRetSome fun _ _ _ ⟨hp', _, _, hrEq⟩ => ⟨hp', hrEq⟩
+  · simp only [kBody, ↓reduceIte]
+    refine iteF hw1 (anyExtMultiDFVRE L (vpVR vpE) .v0)
+      (by simp [anyExtMultiDFVRE, CryptoGames.SM.Construction.isExtMultiDFEntryE, vpVR,
+            noOpExpr, Expr.v0, Expr.v1, Expr.v2, hvpNo])
+      (fun ρ1 _ _ => exprFitsW_anyExtMultiDFVRE H.hL (vpVR vpE) .v0 (evalEnvMap env1 ρ1) (hvpFit _) trivial) ?_ ?_
+    · exact retF hw1 rfl _ (by simp [noOpExpr, hhNo]) (fun ρ1 _ _ => ⟨trivial, hhFit _⟩)
+        (by rintro (_ | ⟨⟨rng, r1⟩, ρ⟩) ⟨⟨hp', _, _, hrEq⟩, _⟩ hρ1
+            simp only [envTl_cons, envHd_cons] at hp' hrEq; subst hrEq
+            dsimp only [FsRevealPost, env1]; fs_unlift; fs_eval
+            exact ⟨((hPre ρ hp' hρ1.2).2 rng).1, fig8DFROutBound_inr_inr_none w n q, fun _ h => nomatch h⟩)
+    · exact hRetSome fun _ _ _ ⟨⟨hp', _, _, hrEq⟩, _⟩ => ⟨hp', hrEq⟩
+
+private theorem revealLazyCsGate_substSrcOK {HPrefix0 HPrefix1 : PrefT t1 t2 t3}
+    {RInv : ℕ → rStD → Prop} (H : RvH RInv) (hPref : ∀ p, HPrefix0 p → HPrefix1 p)
+    (envMap : EMap (.prod (hsBookTailTy t1 t2 t3) (mVpTyAt ℓ Pt) :: Γ) Δ) (rExpr : Expr aOps Δ rStT)
+    {P : Env Δ → Prop} (hwEnv : WEnv (.prod (hsBookTailTy t1 t2 t3) (mVpTyAt ℓ Pt) :: Γ) envMap) (hrWire : isWireOnly rExpr = true)
+    (hPre : ∀ ρ, P ρ → EnvFitsW w sEnc ρ →
       let tup := (evalEnvMap envMap ρ).get .zero
-      ValFitsW w (aEnc ℓ Pt) (mTy (mVpTyAt ℓ Pt)) tup.2 ∧
-      FsHookStepInv (ℓ := ℓ) (w := w) HPrefix0 RInv cntPre u0 tup.1 (rExpr.eval ρ) ∧
+      ValFitsW w sEnc (mTy (mVpTyAt ℓ Pt)) tup.2 ∧
+      HkInv HPrefix0 RInv cntPre u0 tup.1 (rExpr.eval ρ) ∧
       FsVpInv (ℓ := ℓ) (Pt := Pt) tcPre scPre skPre tup.2) :
     FSOK stage la sIdx qep' qR B0 envMap rExpr P
       (.caseOpt (vpVS (.snd .v0)) (.ret (.pair (.some .none) (.fst .v0)))
         (.caseSum .v0 (.ret (.pair (.some (.some .v0)) (.fst .v2)))
           (.bind (.query (I := fsMultiHdrIface ℓ Pt) FSHdrTag.cs (.pair .v0 .unit)) (.caseOpt .v0
               (.ret (.pair .none (.fst .v3)))
-              (.ret (.pair (.some (.some .v0)) (setBkE (.fst .v4) .v2 (.pair (.bool true) (.snd (getBkE (.fst .v4) .v2))))))))))
-      (fun _ yh => FsHookStepInv (ℓ := ℓ) (w := w) HPrefix1 RInv cntPost (u0 + 2) yh.1.2 yh.2 ∧
+              (.ret (.pair (.some (.some .v0))
+                (setBkE (.fst .v4) .v2 (.pair (.bool true) (.snd (getBkE (.fst .v4) .v2))))))))))
+      (fun _ yh => HkInv HPrefix1 RInv cntPost (u0 + 2) yh.1.2 yh.2 ∧
         ∀ ssReal, yh.1.1 = some ssReal → (BitCodec.encode (ssReal.map fsSendStOfV)).length ≤ 4096)
       (qB .cs) := by
-  have h0Fit : Fits w 0 := Nat.two_pow_pos w
   refine SubstSrcOK.pointwise _ fun ρ₀ hp₀ hρ₀ => ?_
   obtain ⟨hvpVf0, hInv0, hVp0⟩ := hPre ρ₀ hp₀ hρ₀
   have hInv1_0 := fsHookStepInv_hr01 hPref _ _ hInv0
   refine SubstSrcOK.le_work (B := max 0 (max 0 (qB .cs + max 0 0))) (by omega) ?_
-  refine SubstSrcOK.caseOpt_noOp_fs hwEnv (vpVS (.snd .v0)) (by simp [vpVS, noOpExpr, Expr.v0]) (fun _ _ _ => trivial) ?_ ?_
-  · exact SubstSrcOK.ret_noOp_fs hwEnv hrWire _ rfl (fun _ _ _ => ⟨trivial, trivial⟩)
-      (fun ρ ⟨hEq, _⟩ _ => by subst ρ; exact ⟨fsHookStepInv_hr12 hCnt (Nat.le_add_right u0 2) hu2 hRMono _ _ hInv1_0,
-        fun ssReal hSome => by cases Option.some.inj hSome; exact encode_vsOpt_none_le_4096⟩)
-  · refine SubstSrcOK.caseSum_noOp_fs (isWireOnly_liftEnv1 hwEnv) .v0 rfl (fun _ _ _ => trivial) ?_ ?_
-    · exact SubstSrcOK.ret_noOp_fs (Γ := _ :: _ :: _ :: Γ) (isWireOnly_liftEnv1 (isWireOnly_liftEnv1 hwEnv))
-        ((isWireOnly_renameM _ _).trans ((isWireOnly_renameM _ _).trans hrWire)) _ rfl (fun _ _ _ => ⟨trivial, trivial⟩)
-        (by fs_prep; rintro ρ2 ⟨⟨hEq, hSome⟩, hInl⟩ _; rcases ρ2 with _ | ⟨ss, _ | ⟨ssv, ρ⟩⟩
-            dsimp only [envTl_cons, envHd_cons] at *; subst ρ
-            (repeat first | rw [evalEnvMap_liftEnv1] at hInl | rw [evalEnvMap_liftEnvFst] at hInl)
-            dsimp only [mapVarAux, exprWk1, Expr.renameM, vpVS, compilePureAuxExpr, Expr.v0, Expr.eval, Env.get_cons_zero] at hInl hSome
-            have hssLe := hVp0.2.1 ss (hSome.trans (congrArg some hInl)); fs_unlift; erw [exprWk1_eval, exprWk1_eval]
-            dsimp only [exprWk1, Expr.renameM, compilePureAuxExpr, Expr.v0, Expr.v2, Expr.eval, mapVarAux, Env.get_cons_zero, Env.get_cons_succ]
-            exact ⟨fsHookStepInv_hr12 hCnt (Nat.le_add_right u0 2) hu2 hRMono _ _ hInv1_0,
-              fun ssReal hOut => by cases Option.some.inj hOut; exact encode_vsOpt_some_local_le_4096 hsc60 ss hssLe⟩)
-    · refine SubstSrcOK.bind (Qa := fun _ qcs => RInv (u0 + 2) qcs.2 ∧ ValFitsW w (aEnc ℓ Pt) (.opt fsSendStT) qcs.1 ∧
-            ∀ ss, qcs.1 = some ss → (BitCodec.encode (some (fsSendStOfV ss))).length ≤ 4096)
-        ((SubstSrcOK.withValFitsW (SubstSrcOK.query_router_noOp (qep' := qep') (B0 := B0)
-            (Γ := .nat :: .sum (.base .ss) .nat :: .prod (hsBookTailTy t1 t2 t3) (mVpTyAt ℓ Pt) :: Γ)
-            hc .cs u0 (liftEnv1 (liftEnv1 envMap)) (exprWk1 (exprWk1 rExpr)) (.pair .v0 .unit)
-            (isWireOnly_liftEnv1 (isWireOnly_liftEnv1 hwEnv)) rfl ((isWireOnly_renameM _ _).trans ((isWireOnly_renameM _ _).trans hrWire))
-            (Q := fun _ y => RInv (u0 + 2) y.2 ∧ ∀ ss, y.1 = some ss → (BitCodec.encode (some (fsSendStOfV ss))).length ≤ 4096)
-            (fun _ _ => by fs_prep; exact ⟨trivial, trivial⟩)
-            (by fs_prep; rintro ρ2 ⟨⟨hEq, hSome⟩, hInr⟩; rcases ρ2 with _ | ⟨sIdx', _ | ⟨ssv, ρ⟩⟩
-                dsimp only [envTl_cons, envHd_cons] at *; subst ρ; (repeat rw [evalEnvMap_liftEnv1] at hInr)
-                dsimp only [exprWk1, Expr.renameM, vpVS, compilePureAuxExpr, Expr.v0, Expr.eval, mapVarAux, Env.get_cons_zero, Env.get_cons_succ] at hInr hSome
-                have hsIdxVal : Fits w sIdx' := by have hv := hvpVf0.2.2.1; rw [hSome, hInr] at hv; exact hv
-                rw [evalEnvMap_liftEnv1, evalEnvMap_liftEnv1, exprWk1_eval, exprWk1_eval]
-                exact ⟨⟨by omega, hsIdxFit, hsIdxVal, trivial⟩, hInv0.2.2.2⟩)
-            (fun _ y _ hqp hri => ⟨hRMono (by omega) hu2 hri, fun ss hss => vsLen_of_qPost_cs hw192 hAns _ ss (hss ▸ hqp)⟩))).conseq
-          (fun _ h => h) (fun _ _ _ ⟨⟨hri, hlen⟩, hvf⟩ => ⟨hri, hvf.1, hlen⟩) le_rfl) ?_
-      refine SubstSrcOK.caseOpt_noOp_fs (isWireOnly_liftEnvFst (isWireOnly_liftEnv1 (isWireOnly_liftEnv1 hwEnv))) .v0 rfl (fun _ _ _ => trivial) ?_ ?_
-      · exact SubstSrcOK.ret_noOp_fs (isWireOnly_liftEnvFst (isWireOnly_liftEnv1 (isWireOnly_liftEnv1 hwEnv))) rfl _ rfl (fun _ _ _ => ⟨trivial, trivial⟩)
-          (by fs_prep; rintro ρ3 ⟨⟨⟨⟨hEq, _⟩, _⟩, hR2, _, _⟩, _⟩ _; rcases ρ3 with _ | ⟨⟨qcs1, r1⟩, _ | ⟨sIdx', _ | ⟨ssv, ρ⟩⟩⟩
-              dsimp only [envTl_cons, envHd_cons] at *; subst ρ; fs_unlift
-              dsimp only [mapVarAux, exprWk1, Expr.renameM, compilePureAuxExpr, Expr.v3, Expr.eval, Env.get_cons_succ, Env.get_cons_zero]
-              exact ⟨⟨hInv1_0.1, hInv1_0.2.1, fsBookStrongTblOK_mono hCnt hInv1_0.2.2.1, hR2⟩, fun _ h => nomatch h⟩)
-      · exact SubstSrcOK.ret_noOp_fs (isWireOnly_liftEnv1 (isWireOnly_liftEnvFst (isWireOnly_liftEnv1 (isWireOnly_liftEnv1 hwEnv)))) rfl _
-          (by simp [noOpExpr, Expr.v0, Expr.v2, Expr.v4])
-          (by fs_prep; rintro ρ4 _ _; rcases ρ4 with _ | ⟨ss, _ | ⟨⟨qcs1, r1⟩, _ | ⟨sIdx', _ | ⟨ssv, ρ⟩⟩⟩⟩; fs_dunlift
-              exact exprFitsW_of_isAutoFitsZero h0Fit (aEnc ℓ Pt) _ (isAutoFitsZero_compilePureAuxExpr _ _ rfl) _)
-          (by fs_prep; rintro ρ4 ⟨⟨⟨⟨hEq, _⟩, _⟩, hR2, _, hLenPost⟩, hSomeCs⟩ hρ4
-              rcases ρ4 with _ | ⟨ss, _ | ⟨⟨qcs1, r1⟩, _ | ⟨sIdx', _ | ⟨ssv, ρ⟩⟩⟩⟩
-              dsimp only [envTl_cons, envHd_cons] at *; subst ρ; fs_unlift
-              dsimp only [mapVarAux, exprWk1, Expr.renameM, setBkE, getBkE, compilePureAuxExpr, Expr.v0, Expr.v2, Expr.v4, Expr.eval, Env.get_cons_zero, Env.get_cons_succ]
-              refine ⟨?_, fun ssReal hOut => by cases Option.some.inj hOut; exact hLenPost ss hSomeCs⟩
-              have hM := hsSetBook_markCorr_stepInv HPrefix1 RInv hCnt hInv1_0.1 hInv1_0.2.1 hInv1_0.2.2.1 hR2 sIdx' hρ4.2.2.1
-              rcases hget : ((evalEnvMap envMap ρ₀).get .zero).1.2.2.2.1 sIdx' with _ | b <;> (dsimp only at hM; rw [hget] at hM; exact hM))
+  refine optF hwEnv (vpVS (.snd .v0)) (by simp [vpVS, noOpExpr, Expr.v0]) (fun _ _ _ => trivial) ?_ ?_
+  · exact retF hwEnv hrWire _ rfl (fun _ _ _ => ⟨trivial, trivial⟩)
+      (fun ρ ⟨hEq, _⟩ _ => by
+        subst ρ
+        exact ⟨fsHookStepInv_hr12 H.hCnt (Nat.le_add_right u0 2) H.hu2 H.hRMono _ _ hInv1_0,
+          fun ssReal hSome => by cases Option.some.inj hSome; exact encode_vsOpt_none_le_4096⟩)
+  · let env1 := lE1 (.sum (.base CKASort.ss) .nat) envMap
+    have hw1 : WEnvOf env1 := wL1 hwEnv
+    refine sumF hw1 .v0 rfl (fun _ _ _ => trivial) ?_ ?_
+    · exact retF (wL1 hw1) (isWireOnly_wk1 (isWireOnly_wk1 hrWire)) _ rfl
+        (fun _ _ _ => ⟨trivial, trivial⟩)
+        (by fs_prep; rintro (_ | ⟨ss, _ | ⟨ssv, ρ⟩⟩) ⟨⟨hEq, hSome⟩, hInl⟩ _
+            fs_env; subst ρ
+            fs_unlift at hInl; dsimp only [vpVS, Expr.v0] at hInl hSome; fs_eval at hInl; fs_eval at hSome
+            have hssLe := hVp0.2.1 ss (hSome.trans (congrArg some hInl))
+            fs_unlift; erw [exprWk1_eval, exprWk1_eval]; dsimp only [Expr.v0, Expr.v2]; fs_eval
+            exact ⟨fsHookStepInv_hr12 H.hCnt (Nat.le_add_right u0 2) H.hu2 H.hRMono _ _ hInv1_0,
+              fun ssReal hOut => by
+                cases Option.some.inj hOut; exact encode_vsOpt_some_local_le_4096 H.hsc60 ss hssLe⟩)
+    · let env2 := lE1 .nat env1
+      exact lazyCsQueryMark_substSrcOK
+        (Γ := .sum (.base .ss) .nat :: .prod (hsBookTailTy t1 t2 t3) (mVpTyAt ℓ Pt) :: Γ)
+        (u0 := u0) (uOut := u0 + 2)
+        (QVal := fun _ yh => ∀ ssReal, yh = some ssReal → (BitCodec.encode (ssReal.map fsSendStOfV)).length ≤ 4096)
+        H.hc H.hsIdxFit H.hCnt (by omega) H.hu2 H.hRMono
+        env2 (exprWk1 (exprWk1 rExpr)) (wL1 hw1) (isWireOnly_wk1 (isWireOnly_wk1 hrWire))
+        .none (.fst .v3) (.some (.some .v0)) (.fst .v4) .v2 (.snd (getBkE (.fst .v4) .v2))
+        rfl rfl (fun ss => (BitCodec.encode (some (fsSendStOfV ss))).length ≤ 4096)
+        (fun x ss hqp => vsLen_of_qPost_cs H.hw192 H.hAns x ss hqp)
+        (by fs_prep; rintro (_ | ⟨sIdx', _ | ⟨ssv, ρ⟩⟩) ⟨⟨hEq, hSome⟩, hInr⟩ _
+            fs_env; subst ρ; dsimp only [env2, env1] at hInr ⊢
+            fs_unlift at hInr; dsimp only [vpVS, Expr.v0] at hInr hSome; fs_eval at hInr; fs_eval at hSome
+            have hs0F : Fits w sIdx' := by have hv := hvpVf0.2.2.1; rw [hSome, hInr] at hv; exact hv
+            fs_unlift; rw [exprWk1_eval, exprWk1_eval]
+            refine ⟨hs0F, ((evalEnvMap envMap ρ₀).get .zero).1, hInv1_0, ?_, ?_⟩
+            · intro _; dsimp only [Expr.v3]; fs_eval; exact ⟨rfl, fun _ h => nomatch h⟩
+            · intro ss hLen; dsimp only [getBkE, Expr.v0, Expr.v2, Expr.v4]; fs_eval
+              refine ⟨rfl, rfl, ?_, fun ssReal hOut => by cases Option.some.inj hOut; exact hLen⟩
+              cases ((evalEnvMap envMap ρ₀).get .zero).1.2.2.2.1 sIdx' <;> rfl)
 
-/-- **`SubstSrcOK` for `fsMultiDFBucketRevealC L laAux`** (`#59`, `mbHsTyAt`, `qB .cs` work). -/
-theorem fsMultiDFBucketRevealC_substSrcOK {n q uMax : ℕ} {stage la laAux : Bool}
-    {sIdx qep' qR B0 L epCap idxCap maxAccCap used tcPre scPre skPre cntPre cntPost u0 : ℕ}
-    {RInv : ℕ → (routerStTy ℓ Pt).denote → Prop} {qB : FSHdrTag → ℕ}
-    (hc : rCert stage la sIdx qR RInv n uMax qB) (hAns : FsChalAnsOK ℓ w n q hw0 Ans) (hw192 : w ≤ 192)
-    (hL : Fits w L) (hsIdxFit : Fits w sIdx) (hPt : ∀ x : Pt, (BitCodec.encode x).length ≤ 512)
-    (htcBound : tcPre ≤ 2 * q + 6) (htc60 : tcPre < 2 ^ 60) (hsc60 : scPre < 2 ^ 60)
-    (hskBound : skPre ≤ (q + 2) * 50000) {HPrefix0 HPrefix1 : _ → Prop}
-    (hPref : ∀ p, HPrefix0 p → HPrefix1 p) (hCnt : cntPre ≤ cntPost) (hu2 : u0 + 2 ≤ uMax)
-    (hRMono : ∀ ⦃u₁ u₂ : ℕ⦄ ⦃r0 : (routerStTy ℓ Pt).denote⦄, u₁ ≤ u₂ → u₂ ≤ uMax → RInv u₁ r0 → RInv u₂ r0)
-    {Γ : List (Ty (prngSigAt ℓ Pt))} {Δ : List (Ty (atomicSig ℓ Pt))}
-    (envMap : ∀ ⦃u⦄, Var (mCtx Γ) u → Expr aOps Δ u) (rExpr : Expr aOps Δ (routerStTy ℓ Pt))
-    (hE : Expr (fOps B0) Γ (mbHsTyAt ℓ Pt)) (ctxE : Expr (fOps B0) Γ (cGsTy (mVpTyAt ℓ Pt)))
-    (pE : Expr (fOps B0) Γ .bool) (vpE : Expr (fOps B0) Γ (mVpTyAt ℓ Pt)) {P : Env Δ → Prop}
-    (hwEnv : ∀ ⦃u⦄ (v : Var (mCtx Γ) u), isWireOnly (envMap v) = true) (hrWire : isWireOnly rExpr = true)
-    (hhNo : noOpExpr hE = true) (_hctxNo : noOpExpr ctxE = true) (_hpNo : noOpExpr pE = true) (hvpNo : noOpExpr vpE = true)
-    (_hAux : ∀ ρ, P ρ → (evalEnvMap envMap ρ).get (auxV Γ) = (idOf .A, idOf .B))
-    (hPre : ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ →
-      let MP := fsPB B0; let ρM := evalEnvMap envMap ρ
-      exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr MP hE) ρM ∧ exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr MP ctxE) ρM ∧
-      exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr MP pE) ρM ∧ exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr MP vpE) ρM ∧
-      FsHookStepInv (ℓ := ℓ) (w := w) HPrefix0 RInv cntPre u0 ((compilePureAuxExpr MP hE).eval ρM) (rExpr.eval ρ) ∧
-      GsOK (fSortCKA ℓ Pt) epCap idxCap maxAccCap used (FsVpInv (ℓ := ℓ) (Pt := Pt) tcPre scPre skPre) (FsRecOK ℓ q n Pt) ((compilePureAuxExpr MP ctxE).eval ρM) ∧
-      FsVpInv (ℓ := ℓ) (Pt := Pt) tcPre scPre skPre ((compilePureAuxExpr MP vpE).eval ρM)) :
-    FSOK stage la sIdx qep' qR B0 envMap rExpr P (fsMultiDFBucketRevealC L laAux hE ctxE pE vpE)
-      (fun _ yr => FsHookStepInv (ℓ := ℓ) (w := w) HPrefix1 RInv cntPost (u0 + 2) yr.1.2 yr.2 ∧
-        Fig8DFROutBound (ℓ := ℓ) (Pt := Pt) w n q (.inr (.inr yr.1.1)) ∧
-        (∀ st, yr.1.1 = some st → ∀ k > st.2.2.2.2.2.2, st.2.2.2.1 k = none)) (qB .cs) := by
+private abbrev rStarAbortE {B0 : ℕ} {Γ' : List (Ty (prngSigAt ℓ Pt))}
+    (tStar : ℕ) (vpE : fE B0 Γ' (mVpTyAt ℓ Pt)) : fE B0 Γ' .bool :=
+  .caseOpt (.tget (vpVR vpE) (.nat tStar)) (.bool false) (.caseSum .v0 (.bool false) (.bool true))
+
+/-- Unified `ite (rStarAbortE tStar vp0E) (ret (none, h0E)) (rangeListC L >>= ...)` tail shared by
+both `laAux = false` and `laAux = true` branches of `fsMultiRevealC`. -/
+private theorem revealVrGate_substSrcOK (tStar : ℕ)
+    {HPrefix1 : PrefT t1 t2 t3} {RInv : ℕ → rStD → Prop} (H : RvH RInv) (htStarFit : Fits w tStar)
+    {Γ' : List (Ty (prngSigAt ℓ Pt))} {Δ' : List (Ty (atomicSig ℓ Pt))}
+    (env' : EMap (.opt (.base .ss) :: Γ') Δ') (rExpr' : Expr aOps Δ' rStT)
+    (hw' : WEnv (.opt (.base .ss) :: Γ') env') (hr' : isWireOnly rExpr' = true)
+    (vp0E : fE B0 (.opt (.base .ss) :: Γ') (mVpTyAt ℓ Pt))
+    (h0E : fE B0 (.opt (.base .ss) :: Γ') (hsBookTailTy t1 t2 t3))
+    (vp1E : fE B0 (.list .nat :: .opt (.base .ss) :: Γ') (mVpTyAt ℓ Pt))
+    (h1E : fE B0 (.list .nat :: .opt (.base .ss) :: Γ') (hsBookTailTy t1 t2 t3))
+    (hvp0A : isAutoFitsZero vp0E = true) (hh0A : isAutoFitsZero h0E = true)
+    (hvp1A : isAutoFitsZero vp1E = true) (hh1A : isAutoFitsZero h1E = true)
+    (hvpWk : ∀ rng ρM, (cP B0 vp1E).eval (.cons rng ρM) = (cP B0 vp0E).eval ρM)
+    (hhWk : ∀ rng ρM, (cP B0 h1E).eval (.cons rng ρM) = (cP B0 h0E).eval ρM) {P' : Env Δ' → Prop}
+    (hPre : ∀ ρ, P' ρ → EnvFitsW w sEnc ρ →
+      let ρM := evalEnvMap env' ρ; let ssReal := ρM.get .zero
+      (BitCodec.encode (ssReal.map fsSendStOfV)).length ≤ 4096 ∧
+      HkInv HPrefix1 RInv cntPost (u0 + 2) ((cP B0 h0E).eval ρM) (rExpr'.eval ρ) ∧
+      FsVpInv (ℓ := ℓ) (Pt := Pt) tcPre scPre skPre ((cP B0 vp0E).eval ρM)) :
+    FSOKg stage la sIdx qep' qR B0 (.opt (.base .ss) :: Γ') env' rExpr' P'
+      (.ite (rStarAbortE tStar vp0E) (.ret (.pair .none h0E))
+        (.bind (rangeListC L) (.ret (.pair (.some (realPartyE vp1E (vpΓ vp1E) (vpRoot vp1E) .v1
+          (unliftMultiVRE L (vpVR vp1E) .v0))) h1E))))
+      (fun _ yr => RvPost RInv HPrefix1 yr) 0 := by
+  have hvp0No := noOpExpr_of_isAutoFitsZero _ hvp0A
+  have hh0No := noOpExpr_of_isAutoFitsZero _ hh0A
+  refine (iteF hw' (rStarAbortE tStar vp0E) (by simp [vpVR, noOpExpr, Expr.v0, hvp0No])
+    (fun _ _ _ => by
+      dsimp only [rStarAbortE, vpVR, compilePureAuxExpr, exprFitsW, Expr.v0]
+      refine ⟨⟨autoFit B0 _ hvp0A _, htStarFit⟩, ?_⟩
+      split; exact trivial; refine ⟨trivial, ?_⟩; split <;> exact trivial)
+    (retF hw' hr' (.pair .none h0E) (by simp [noOpExpr, hh0No])
+      (fun _ _ _ => autoFit B0 (.pair .none h0E) (by simp [isAutoFitsZero, hh0A]) _)
+      (fun ρ ⟨hp, _⟩ hρ => ⟨(hPre ρ hp hρ).2.1, fig8DFROutBound_inr_inr_none w n q, fun _ h => nomatch h⟩))
+    (revealRangeUnlift_substSrcOK false H env' rExpr' hw' hr' vp1E h1E hvp1A hh1A
+      (fun ρ ⟨hp, _⟩ hρ =>
+        let ⟨hLen, hInv, hVp⟩ := hPre ρ hp hρ
+        ⟨hLen, fun rng => ⟨hhWk rng _ ▸ hInv, hvpWk rng _ ▸ hVp⟩⟩))).conseq
+    (fun _ h => h) (fun _ _ _ h => h) (Nat.max_self 0).le
+
+/-- Unified lazy-`.cs` reveal pipeline shared by `fsMultiDFBucketRevealC` (`useDF = true`) and
+`fsMultiRevealC` `laAux = false` (`useDF = false`). -/
+private theorem revealLazyCsCore_substSrcOK (useDF : Bool) (tStar : ℕ)
+    {HPrefix0 HPrefix1 : PrefT t1 t2 t3} {RInv : ℕ → rStD → Prop}
+    (H : RvH RInv) (hPref : ∀ p, HPrefix0 p → HPrefix1 p) (htStarFit : useDF = false → Fits w tStar)
+    (envMap : EMap Γ Δ) (rExpr : Expr aOps Δ rStT)
+    (hE : fE B0 Γ (hsBookTailTy t1 t2 t3)) (ctxE : fE B0 Γ (cGsTy (mVpTyAt ℓ Pt)))
+    (pE : fE B0 Γ .bool) (vpE : fE B0 Γ (mVpTyAt ℓ Pt)) {P : Env Δ → Prop}
+    (hwEnv : WEnv Γ envMap) (hrWire : isWireOnly rExpr = true)
+    (hhNo : noOpExpr hE = true) (hvpNo : noOpExpr vpE = true)
+    (hPre : ∀ ρ, P ρ → EnvFitsW w sEnc ρ →
+      RvPre RInv HPrefix0 envMap rExpr hE ctxE pE vpE ρ) :
+    let Γ3 := .opt (.base .ss) :: .prod (.opt (.opt (.base .ss))) (hsBookTailTy t1 t2 t3) ::
+      .prod (hsBookTailTy t1 t2 t3) (mVpTyAt ℓ Pt) :: Γ
+    let unliftC : Comp (fOps B0) (fsMultiHdrIface ℓ Pt) Γ3
+        (.prod (.opt ckaPsT) (hsBookTailTy t1 t2 t3)) :=
+      if useDF then
+        .bind (rangeListC L) (.ite (anyExtMultiDFVRE L (vpVR (.snd .v3)) .v0) (.ret (.pair .none (.snd .v2)))
+          (.ret (.pair (.some (realPartyE (.snd .v3) (vpΓ (.snd .v3)) (vpRoot (.snd .v3)) .v1
+            (unliftMultiDFVRE L (vpVR (.snd .v3)) .v0))) (.snd .v2))))
+      else
+        .ite (rStarAbortE tStar (.snd .v2)) (.ret (.pair .none (.snd .v1)))
+          (.bind (rangeListC L) (.ret (.pair (.some (realPartyE (.snd .v3) (vpΓ (.snd .v3))
+            (vpRoot (.snd .v3)) .v1 (unliftMultiVRE L (vpVR (.snd .v3)) .v0))) (.snd .v2))))
+    FSOK stage la sIdx qep' qR B0 envMap rExpr P
+      (.bind (.ret (.pair hE vpE))
+        (.bind (.caseOpt (vpVS (.snd .v0)) (.ret (.pair (.some .none) (.fst .v0)))
+            (.caseSum .v0 (.ret (.pair (.some (.some .v0)) (.fst .v2)))
+              (.bind (.query (I := fsMultiHdrIface ℓ Pt) FSHdrTag.cs (.pair .v0 .unit)) (.caseOpt .v0
+                (.ret (.pair .none (.fst .v3)))
+                (.ret (.pair (.some (.some .v0))
+                  (setBkE (.fst .v4) .v2 (.pair (.bool true) (.snd (getBkE (.fst .v4) .v2))))))))))
+          (.caseOpt (.fst .v0) (.ret (.pair .none (.snd .v0))) unliftC)))
+      (fun _ yr => RvPost RInv HPrefix1 yr) (qB .cs) := by
+  intro Γ3 unliftC
   refine SubstSrcOK.pointwise _ fun ρ₀ hp₀ hρ₀ => ?_
   let ρM₀ := evalEnvMap envMap ρ₀
   obtain ⟨fh, _, _, fvp, hInv0, _, hVp0⟩ := hPre ρ₀ hp₀ hρ₀
-  have hvpVf := exprFitsW_val w (aEnc ℓ Pt) _ ρM₀ (envFitsW_evalEnvMap_wire w (aEnc ℓ Pt) envMap hwEnv hρ₀) fvp
-  dsimp only [fsMultiDFBucketRevealC, fsMultiDFBucketHsGetBookAt, fsMultiDFBucketHsSetBookAt,
-    fsMultiDFBucketHsMk, fsMultiDFBucketHsCache, fsMultiDFBucketHsTableTbl, fsMultiDFBucketHsSessionsTbl, fsMultiDFBucketHsBook, fsMultiDFBucketHsLfWin]
-  refine SubstSrcOK.le_work (B := 0 + (qB .cs + max 0 (0 + max 0 0))) (by omega) ?_
-  refine SubstSrcOK.bind (Qa := fun _ tup => tup.1 = ((cP B0 hE).eval ρM₀, (cP B0 vpE).eval ρM₀) ∧ tup.2 = rExpr.eval ρ₀)
-    (SubstSrcOK.ret_noOp_fs hwEnv hrWire _ (by simp [noOpExpr, hhNo, hvpNo])
+  have hvpVf := exprFitsW_val w sEnc _ ρM₀ (envFitsW_evalEnvMap_wire w sEnc envMap hwEnv hρ₀) fvp
+  refine SubstSrcOK.le_work (B := 0 + (qB .cs + max 0 0)) (by omega) ?_
+  refine bindF (Qa := fun _ tup => tup.1 = ((cP B0 hE).eval ρM₀, (cP B0 vpE).eval ρM₀) ∧ tup.2 = rExpr.eval ρ₀)
+    (retF hwEnv hrWire _ (by simp [noOpExpr, hhNo, hvpNo])
       (fun _ hEq _ => by subst hEq; exact ⟨fh, fvp⟩) (fun _ hEq _ => by subst hEq; exact ⟨rfl, rfl⟩)) ?_
-  refine SubstSrcOK.bind (Qa := fun _ yh => FsHookStepInv (ℓ := ℓ) (w := w) HPrefix1 RInv cntPost (u0 + 2) yh.1.2 yh.2 ∧
+  refine bindF (Qa := fun _ yh => HkInv HPrefix1 RInv cntPost (u0 + 2) yh.1.2 yh.2 ∧
       ∀ ssReal, yh.1.1 = some ssReal → (BitCodec.encode (ssReal.map fsSendStOfV)).length ≤ 4096)
-    (revealLazyCsGate_substSrcOK hc hAns hw192 hsIdxFit hsc60 hPref hCnt hu2 hRMono
-      (liftEnvFst envMap) (.snd (.var .zero)) (isWireOnly_liftEnvFst hwEnv) rfl
-      (by fs_prep; rintro ρ1 ⟨hEq, htupEq, hrEq⟩ _; rcases ρ1 with _ | ⟨⟨tup, r0⟩, ρ⟩
-          dsimp only [envTl_cons, envHd_cons] at *; subst ρ; subst hrEq; fs_unlift
-          dsimp only [mapVarAux, exprWk1, Expr.renameM, Env.get_cons_zero]; rw [htupEq]; exact ⟨hvpVf, hInv0, hVp0⟩)) ?_
-  refine SubstSrcOK.caseOpt_noOp_fs (isWireOnly_liftEnvFst (isWireOnly_liftEnvFst hwEnv)) (.fst .v0) rfl (fun _ _ _ => trivial) ?_ ?_
-  · exact SubstSrcOK.ret_noOp_fs (isWireOnly_liftEnvFst (isWireOnly_liftEnvFst hwEnv)) rfl _ rfl (fun _ _ _ => ⟨trivial, trivial⟩)
-      (by fs_prep; rintro ρ2 ⟨⟨_, hInv2, _⟩, _⟩ _; rcases ρ2 with _ | ⟨⟨yh1, r2⟩, _⟩; fs_dunlift
+    (revealLazyCsGate_substSrcOK H hPref (liftEnvFst envMap) (.snd (.var .zero)) (wLF hwEnv) rfl
+      (by rintro (_ | ⟨⟨tup, r0⟩, ρ⟩) ⟨hEq, htupEq, hrEq⟩ _
+          fs_env; subst hEq; subst hrEq; fs_unlift; fs_eval; rw [htupEq]; exact ⟨hvpVf, hInv0, hVp0⟩)) ?_
+  let env2 := lEF (.prod (.opt (.opt (.base .ss))) (hsBookTailTy t1 t2 t3))
+    (lEF (.prod (hsBookTailTy t1 t2 t3) (mVpTyAt ℓ Pt)) envMap)
+  have hw2 : WEnvOf env2 := wLF (wLF hwEnv)
+  refine optF hw2 (.fst .v0) rfl (fun _ _ _ => trivial) ?_ ?_
+  · exact retF hw2 rfl _ rfl (fun _ _ _ => ⟨trivial, trivial⟩)
+      (by rintro (_ | ⟨⟨yh1, r2⟩, _⟩) ⟨⟨_, hInv2, _⟩, _⟩ _; fs_dunlift
           exact ⟨hInv2, fig8DFROutBound_inr_inr_none w n q, fun _ h => nomatch h⟩)
-  · refine SubstSrcOK.bind _ (rangeListC_substSrcOK stage la sIdx qep' qR B0 L hL
-      (Γ' := .opt (.base .ss) :: .prod (.opt (.opt (.base .ss))) (mbHsTyAt ℓ Pt) :: .prod (mbHsTyAt ℓ Pt) (mVpTyAt ℓ Pt) :: Γ)
-      (liftEnv1 (liftEnvFst (liftEnvFst envMap))) (exprWk1 (.snd (.var .zero))) rfl) ?_
-    let env4 := liftEnvFst (a := mTy (.list .nat)) (rStTy := routerStTy ℓ Pt)
-      (liftEnv1 (a := mTy (.opt (.base CKASort.ss))) (liftEnvFst (a := mTy (.prod (.opt (.opt (.base CKASort.ss))) (mbHsTyAt ℓ Pt))) (rStTy := routerStTy ℓ Pt)
-        (liftEnvFst (a := mTy (.prod (mbHsTyAt ℓ Pt) (mVpTyAt ℓ Pt))) (rStTy := routerStTy ℓ Pt) envMap)))
-    have hw4 : ∀ ⦃u⦄ v, isWireOnly (env4 (u := u) v) = true := isWireOnly_liftEnvFst (isWireOnly_liftEnv1 (isWireOnly_liftEnvFst (isWireOnly_liftEnvFst hwEnv)))
-    refine SubstSrcOK.ite_noOp_fs hw4 (anyExtMultiDFVRE L (vpVR (.snd .v3)) .v0)
-      (by simp [anyExtMultiDFVRE, CryptoGames.SM.Construction.isExtMultiDFEntryE, vpVR, noOpExpr, Expr.v0, Expr.v1, Expr.v2, Expr.v3])
-      (fun _ _ _ => exprFitsW_anyExtMultiDFVRE hL _ _ _ trivial trivial) ?_ ?_
-    · exact SubstSrcOK.ret_noOp_fs hw4 rfl _ rfl (fun _ _ _ => ⟨trivial, trivial⟩)
-        (by fs_prep; rintro ρ4 ⟨⟨⟨⟨_, hInv2, _⟩, _⟩, _, _, hrEq⟩, _⟩ _; rcases ρ4 with _ | ⟨⟨rng, r3⟩, _ | ⟨ssReal, _ | ⟨⟨yh1, r2⟩, _⟩⟩⟩
-            dsimp only [envTl_cons, envHd_cons, mapVarAux, exprWk1, Expr.renameM, Expr.eval, Env.get_cons_succ, Env.get_cons_zero] at *; subst hrEq
-            (try dsimp only [env4]); fs_unlift; exact ⟨hInv2, fig8DFROutBound_inr_inr_none w n q, fun _ h => nomatch h⟩)
-    · exact SubstSrcOK.ret_noOp_fs hw4 rfl _
-        (by simp [realPartyE, vpMk, vpId, vpΓ, vpRoot, vpTcur, vpTcurNat, unliftMultiDFVRE, CryptoGames.SM.Construction.unliftMultiDFEntryE, vpVR, noOpExpr, Expr.v0, Expr.v1, Expr.v2, Expr.v3])
-        (fun ρ4 _ _ => ⟨⟨⟨trivial, trivial, trivial, trivial, exprFitsW_unliftMultiDFVRE hL (vpVR (.snd (.v3 : Expr (fOps B0) _ _))) .v0 (evalEnvMap env4 ρ4) trivial trivial⟩,
-          trivial, trivial, trivial, trivial, trivial, trivial, trivial⟩, trivial⟩)
-        (by fs_prep; rintro ρ4 ⟨⟨⟨⟨⟨hEq, htupEq, _⟩, hInv2, hLenSs⟩, hSomeSs⟩, _, _, hrEq⟩, _⟩ _
-            rcases ρ4 with _ | ⟨⟨rng, r3⟩, _ | ⟨ssReal, _ | ⟨⟨yh1, r2⟩, _ | ⟨⟨tup, r0⟩, ρ⟩⟩⟩⟩
-            dsimp only [envTl_cons, envHd_cons, mapVarAux, exprWk1, Expr.renameM, Expr.eval, Env.get_cons_succ, Env.get_cons_zero] at *
-            subst ρ; subst r3; subst tup
-            (repeat first | rw [evalEnvMap_liftEnv1] at hSomeSs | rw [evalEnvMap_liftEnvFst] at hSomeSs)
-            dsimp only [mapVarAux, exprWk1, Expr.renameM, compilePureAuxExpr, Expr.v0, Expr.eval, Env.get_cons_zero] at hSomeSs
-            have hPost := revealUnlift_post (w := w) (n := n) (q := q) (B0 := B0) (L := L) hPt htcBound htc60 hskBound
-              (.snd (.v3 : Expr (fOps B0) _ _)) .v0 (Env.cons rng (Env.cons ssReal (Env.cons yh1 (Env.cons ((cP B0 hE).eval ρM₀, (cP B0 vpE).eval ρM₀) ρM₀))))
-              ssReal (hLenSs ssReal hSomeSs) hVp0
-            (try dsimp only [env4]); fs_unlift
-            dsimp only [mapVarAux, exprWk1, Expr.renameM, realPartyE, vpMk, vpId, vpΓ, vpRoot, vpTcur, vpTcurNat, compilePureAuxExpr, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.eval, Env.get_cons_zero, Env.get_cons_succ] at hPost ⊢
-            exact ⟨hInv2, hPost.1, fun st hst => by cases Option.some.inj hst; exact hPost.2⟩)
+  · cases useDF
+    · dsimp only [unliftC, Bool.false_eq_true, ↓reduceIte]
+      exact revealVrGate_substSrcOK tStar H (htStarFit rfl)
+        (Γ' := .prod (.opt (.opt (.base .ss))) (hsBookTailTy t1 t2 t3) ::
+          .prod (hsBookTailTy t1 t2 t3) (mVpTyAt ℓ Pt) :: Γ)
+        (lE1 (.opt (.base .ss)) env2) (exprWk1 (.snd (.var .zero))) (wL1 hw2) rfl
+        (.snd .v2) (.snd .v1) (.snd .v3) (.snd .v2) rfl rfl rfl rfl (fun _ _ => rfl) (fun _ _ => rfl)
+        (by rintro (_ | ⟨ssReal, _ | ⟨⟨yh1, r2⟩, _ | ⟨⟨tup, r0⟩, ρ⟩⟩⟩) ⟨⟨⟨hEq, htupEq, _⟩, hInv2, hLen⟩, hSome⟩ _
+            fs_env; subst hEq; subst tup; dsimp only [env2] at hSome ⊢
+            fs_unlift at hSome; dsimp only [Expr.v0] at hSome; fs_eval at hSome
+            fs_unlift; rw [exprWk1_eval]; dsimp only [Expr.v1, Expr.v2]; fs_eval
+            exact ⟨hLen ssReal hSome, hInv2, hVp0⟩)
+    · dsimp only [unliftC, ↓reduceIte]
+      exact revealRangeUnlift_substSrcOK true H
+        (Γ' := .prod (.opt (.opt (.base .ss))) (hsBookTailTy t1 t2 t3) ::
+          .prod (hsBookTailTy t1 t2 t3) (mVpTyAt ℓ Pt) :: Γ)
+        (lE1 (.opt (.base .ss)) env2) (exprWk1 (.snd (.var .zero))) (wL1 hw2) rfl
+        (.snd .v3) (.snd .v2) rfl rfl
+        (by rintro (_ | ⟨ssReal, _ | ⟨⟨yh1, r2⟩, _ | ⟨⟨tup, r0⟩, ρ⟩⟩⟩) ⟨⟨⟨hEq, htupEq, _⟩, hInv2, hLen⟩, hSome⟩ _
+            fs_env; subst hEq; subst tup; dsimp only [env2] at hSome ⊢
+            fs_unlift at hSome; dsimp only [Expr.v0] at hSome; fs_eval at hSome
+            fs_unlift; rw [exprWk1_eval]; exact ⟨hLen ssReal hSome, fun _ => ⟨hInv2, hVp0⟩⟩)
 
-/-- **`SubstSrcOK` for `fsMultiDFBucketForgedHdrRevealC L laAux tL`** (`#59`, `mbHsTyAt`, `qB .cs` work). -/
-theorem fsMultiDFBucketForgedHdrRevealC_substSrcOK {n q uMax : ℕ} {stage la laAux : Bool} {tL : Option ℕ}
-    {sIdx qep' qR B0 L epCap idxCap maxAccCap used tcPre scPre skPre cntPre cntPost u0 : ℕ}
-    {RInv : ℕ → (routerStTy ℓ Pt).denote → Prop} {qB : FSHdrTag → ℕ}
-    (hc : rCert stage la sIdx qR RInv n uMax qB) (hAns : FsChalAnsOK ℓ w n q hw0 Ans) (hw192 : w ≤ 192)
-    (hL : Fits w L) (hsIdxFit : Fits w sIdx) (htHFit : Fits w (healEpoch tL))
-    (hPt : ∀ x : Pt, (BitCodec.encode x).length ≤ 512) (htcBound : tcPre ≤ 2 * q + 6) (htc60 : tcPre < 2 ^ 60)
-    (hsc60 : scPre < 2 ^ 60) (hskBound : skPre ≤ (q + 2) * 50000) {HPrefix0 HPrefix1 : _ → Prop}
-    (hPref : ∀ p, HPrefix0 p → HPrefix1 p) (hCnt : cntPre ≤ cntPost) (hu2 : u0 + 2 ≤ uMax)
-    (hRMono : ∀ ⦃u₁ u₂ : ℕ⦄ ⦃r0 : (routerStTy ℓ Pt).denote⦄, u₁ ≤ u₂ → u₂ ≤ uMax → RInv u₁ r0 → RInv u₂ r0)
-    {Γ : List (Ty (prngSigAt ℓ Pt))} {Δ : List (Ty (atomicSig ℓ Pt))}
-    (envMap : ∀ ⦃u⦄, Var (mCtx Γ) u → Expr aOps Δ u) (rExpr : Expr aOps Δ (routerStTy ℓ Pt))
-    (hE : Expr (fOps B0) Γ (mbHsTyAt ℓ Pt)) (ctxE : Expr (fOps B0) Γ (cGsTy (mVpTyAt ℓ Pt)))
-    (pE : Expr (fOps B0) Γ .bool) (vpE : Expr (fOps B0) Γ (mVpTyAt ℓ Pt)) {P : Env Δ → Prop}
-    (hwEnv : ∀ ⦃u⦄ (v : Var (mCtx Γ) u), isWireOnly (envMap v) = true) (hrWire : isWireOnly rExpr = true)
-    (hhNo : noOpExpr hE = true) (hctxNo : noOpExpr ctxE = true) (hpNo : noOpExpr pE = true) (hvpNo : noOpExpr vpE = true)
-    (hAux : ∀ ρ, P ρ → (evalEnvMap envMap ρ).get (auxV Γ) = (idOf .A, idOf .B))
-    (hPre : ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ →
-      let MP := fsPB B0; let ρM := evalEnvMap envMap ρ
-      exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr MP hE) ρM ∧ exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr MP ctxE) ρM ∧
-      exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr MP pE) ρM ∧ exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr MP vpE) ρM ∧
-      FsHookStepInv (ℓ := ℓ) (w := w) HPrefix0 RInv cntPre u0 ((compilePureAuxExpr MP hE).eval ρM) (rExpr.eval ρ) ∧
-      GsOK (fSortCKA ℓ Pt) epCap idxCap maxAccCap used (FsVpInv (ℓ := ℓ) (Pt := Pt) tcPre scPre skPre) (FsRecOK ℓ q n Pt) ((compilePureAuxExpr MP ctxE).eval ρM) ∧
-      FsVpInv (ℓ := ℓ) (Pt := Pt) tcPre scPre skPre ((compilePureAuxExpr MP vpE).eval ρM)) :
-    FSOK stage la sIdx qep' qR B0 envMap rExpr P (fsMultiDFBucketForgedHdrRevealC L laAux tL hE ctxE pE vpE)
-      (fun _ yr => FsHookStepInv (ℓ := ℓ) (w := w) HPrefix1 RInv cntPost (u0 + 2) yr.1.2 yr.2 ∧
-        Fig8DFROutBound (ℓ := ℓ) (Pt := Pt) w n q (.inr (.inr yr.1.1)) ∧
-        (∀ st, yr.1.1 = some st → ∀ k > st.2.2.2.2.2.2, st.2.2.2.1 k = none)) (qB .cs) := by
+private theorem fsMultiDFBucketRevealC_substSrcOK {laAux : Bool}
+    {HPrefix0 HPrefix1 : _ → Prop} {RInv : ℕ → rStD → Prop}
+    (H : RvH RInv) (hPref : ∀ p, HPrefix0 p → HPrefix1 p)
+    (envMap : EMap Γ Δ) (rExpr : Expr aOps Δ rStT)
+    (hE : fE B0 Γ (mbHsTyAt ℓ Pt)) (ctxE : fE B0 Γ (cGsTy (mVpTyAt ℓ Pt)))
+    (pE : fE B0 Γ .bool) (vpE : fE B0 Γ (mVpTyAt ℓ Pt)) {P : Env Δ → Prop}
+    (hwEnv : WEnv Γ envMap) (hrWire : isWireOnly rExpr = true)
+    (hhNo : noOpExpr hE = true) (hvpNo : noOpExpr vpE = true)
+    (hPre : ∀ ρ, P ρ → EnvFitsW w sEnc ρ → RvPre RInv HPrefix0 envMap rExpr hE ctxE pE vpE ρ) :
+    FSOK stage la sIdx qep' qR B0 envMap rExpr P (fsMultiDFBucketRevealC L laAux hE ctxE pE vpE)
+      (fun _ yr => RvPost RInv HPrefix1 yr) (qB .cs) := by
+  dsimp only [fsMultiDFBucketRevealC, fsMultiDFBucketHsGetBookAt, fsMultiDFBucketHsSetBookAt,
+    fsMultiDFBucketHsMk, fsMultiDFBucketHsCache, fsMultiDFBucketHsTableTbl,
+    fsMultiDFBucketHsSessionsTbl, fsMultiDFBucketHsBook, fsMultiDFBucketHsLfWin]
+  exact revealLazyCsCore_substSrcOK true 0 H hPref (fun h => nomatch h)
+    envMap rExpr hE ctxE pE vpE hwEnv hrWire hhNo hvpNo hPre
+
+private theorem fsMultiDFBucketForgedHdrRevealC_substSrcOK {laAux : Bool} {tL : Option ℕ}
+    {HPrefix0 HPrefix1 : _ → Prop} {RInv : ℕ → rStD → Prop}
+    (H : RvH RInv) (hPref : ∀ p, HPrefix0 p → HPrefix1 p) (htHFit : Fits w (healEpoch tL))
+    (envMap : EMap Γ Δ) (rExpr : Expr aOps Δ rStT)
+    (hE : fE B0 Γ (mbHsTyAt ℓ Pt)) (ctxE : fE B0 Γ (cGsTy (mVpTyAt ℓ Pt)))
+    (pE : fE B0 Γ .bool) (vpE : fE B0 Γ (mVpTyAt ℓ Pt)) {P : Env Δ → Prop}
+    (hwEnv : WEnv Γ envMap) (hrWire : isWireOnly rExpr = true)
+    (hhNo : noOpExpr hE = true) (hctxNo : noOpExpr ctxE = true)
+    (hpNo : noOpExpr pE = true) (hvpNo : noOpExpr vpE = true)
+    (hPre : ∀ ρ, P ρ → EnvFitsW w sEnc ρ → RvPre RInv HPrefix0 envMap rExpr hE ctxE pE vpE ρ) :
+    FSOK stage la sIdx qep' qR B0 envMap rExpr P
+      (fsMultiDFBucketForgedHdrRevealC L laAux tL hE ctxE pE vpE)
+      (fun _ yr => RvPost RInv HPrefix1 yr) (qB .cs) := by
   refine SubstSrcOK.pointwise _ fun ρ₀ hp₀ hρ₀ => ?_
   let ρM₀ := evalEnvMap envMap ρ₀
   obtain ⟨fh, fctx, fp, fvp, hInv0, hGs0, hVp0⟩ := hPre ρ₀ hp₀ hρ₀
   dsimp only [fsMultiDFBucketForgedHdrRevealC]
   refine SubstSrcOK.le_work (B := 0 + max 0 (qB .cs)) (by omega) ?_
-  refine SubstSrcOK.bind (Qa := fun _ tup => tup.1 = ((cP B0 hE).eval ρM₀, (cP B0 ctxE).eval ρM₀, (cP B0 pE).eval ρM₀, (cP B0 vpE).eval ρM₀) ∧ tup.2 = rExpr.eval ρ₀)
-    (SubstSrcOK.ret_noOp_fs hwEnv hrWire _ (by simp [noOpExpr, hhNo, hctxNo, hpNo, hvpNo])
-      (fun _ hEq _ => by subst hEq; exact ⟨fh, fctx, fp, fvp⟩) (fun _ hEq _ => by subst hEq; exact ⟨rfl, rfl⟩)) ?_
-  refine SubstSrcOK.ite_noOp_fs (isWireOnly_liftEnvFst hwEnv) _
+  refine bindF (Qa := fun _ tup => tup.1 = ((cP B0 hE).eval ρM₀, (cP B0 ctxE).eval ρM₀,
+      (cP B0 pE).eval ρM₀, (cP B0 vpE).eval ρM₀) ∧ tup.2 = rExpr.eval ρ₀)
+    (retF hwEnv hrWire _ (by simp [noOpExpr, hhNo, hctxNo, hpNo, hvpNo])
+      (fun _ hEq _ => by subst hEq; exact ⟨fh, fctx, fp, fvp⟩)
+      (fun _ hEq _ => by subst hEq; exact ⟨rfl, rfl⟩)) ?_
+  refine iteF (wLF hwEnv) _
     (by simp [orE, maxN, CryptoGames.SM.leN, vpTcurNat, cGsEpoch, noOpExpr, Expr.v0])
-    (fun _ _ _ => exprFitsW_orE (O := aOps) ⟨trivial, htHFit⟩ ⟨exprFitsW_maxN (O := aOps) trivial trivial, htHFit⟩) ?_ ?_
-  · exact SubstSrcOK.ret_noOp_fs (isWireOnly_liftEnvFst hwEnv) rfl _ rfl (fun _ _ _ => ⟨trivial, trivial⟩)
-      (by fs_prep; rintro ρ1 ⟨⟨hEq, htupEq, hrEq⟩, _⟩ _; rcases ρ1 with _ | ⟨⟨tup, r0⟩, ρ⟩
-          dsimp only [envTl_cons, envHd_cons] at *; subst ρ; subst hrEq; fs_unlift
-          dsimp only [mapVarAux, exprWk1, Expr.renameM, compilePureAuxExpr, Expr.v0, Expr.eval, Env.get_cons_zero]; rw [htupEq]
-          exact ⟨fsHookStepInv_hr12 hCnt (Nat.le_add_right u0 2) hu2 hRMono _ _ (fsHookStepInv_hr01 hPref _ _ hInv0),
-            fig8DFROutBound_inr_inr_none w n q, fun _ h => nomatch h⟩)
-  · exact fsMultiDFBucketRevealC_substSrcOK (laAux := laAux) (Γ := _ :: Γ) hc hAns hw192 hL hsIdxFit hPt htcBound htc60 hsc60
-      hskBound hPref hCnt hu2 hRMono (liftEnvFst envMap) (.snd (.var .zero)) (.fst .v0) (.fst (.snd .v0)) (.fst (.snd (.snd .v0))) (.snd (.snd (.snd .v0)))
-      (isWireOnly_liftEnvFst hwEnv) rfl rfl rfl rfl rfl
-      (by fs_prep; rintro ρ1 ⟨⟨hEq, _⟩, _⟩; rcases ρ1 with _ | ⟨⟨tup, r0⟩, ρ⟩; dsimp only [envTl_cons, envHd_cons] at *; subst ρ; fs_unlift; exact hAux ρ₀ hp₀)
-      (by fs_prep; rintro ρ1 ⟨⟨hEq, htupEq, hrEq⟩, _⟩ _; rcases ρ1 with _ | ⟨⟨tup, r0⟩, ρ⟩
-          dsimp only [envTl_cons, envHd_cons] at *; subst ρ; subst hrEq; fs_unlift
-          dsimp only [mapVarAux, exprWk1, Expr.renameM, compilePureAuxExpr, Expr.v0, Expr.eval, Env.get_cons_zero]; rw [htupEq]
+    (fun _ _ _ => exprFitsW_orE (O := aOps) ⟨trivial, htHFit⟩
+      ⟨exprFitsW_maxN (O := aOps) trivial trivial, htHFit⟩) ?_ ?_
+  · exact retF (wLF hwEnv) rfl _ rfl (fun _ _ _ => ⟨trivial, trivial⟩)
+      (by rintro (_ | ⟨⟨tup, r0⟩, ρ⟩) ⟨⟨hEq, htupEq, hrEq⟩, _⟩ _
+          fs_env; subst hEq; subst hrEq; fs_unlift
+          dsimp only [Expr.v0]; fs_eval; rw [htupEq]
+          exact ⟨fsHookStepInv_hr12 H.hCnt (Nat.le_add_right u0 2) H.hu2 H.hRMono _ _
+            (fsHookStepInv_hr01 hPref _ _ hInv0), fig8DFROutBound_inr_inr_none w n q,
+            fun _ h => nomatch h⟩)
+  · exact fsMultiDFBucketRevealC_substSrcOK (laAux := laAux) (Γ := _ :: Γ) H hPref
+      (liftEnvFst envMap) (.snd (.var .zero)) (.fst .v0) (.fst (.snd .v0))
+      (.fst (.snd (.snd .v0))) (.snd (.snd (.snd .v0))) (wLF hwEnv) rfl rfl rfl
+      (by rintro (_ | ⟨⟨tup, r0⟩, ρ⟩) ⟨⟨hEq, htupEq, hrEq⟩, _⟩ _
+          fs_env; subst hEq; subst hrEq
+          dsimp only [FsRevealPre]; fs_unlift; dsimp only [Expr.v0]; fs_eval; rw [htupEq]
           exact ⟨trivial, trivial, trivial, trivial, hInv0, hGs0, hVp0⟩)
 
-/-- **`SubstSrcOK` for `fsMultiDFBucketModeRevealC L gMain laAux tL`** (`#59`, `mbHsTyAt`, `qB .cs` work). -/
-theorem fsMultiDFBucketModeRevealC_substSrcOK {n q uMax : ℕ} {stage la gMain laAux : Bool} {tL : Option ℕ}
-    {sIdx qep' qR B0 L epCap idxCap maxAccCap used tcPre scPre skPre cntPre cntPost u0 : ℕ}
-    {RInv : ℕ → (routerStTy ℓ Pt).denote → Prop} {qB : FSHdrTag → ℕ}
-    (hc : rCert stage la sIdx qR RInv n uMax qB) (hAns : FsChalAnsOK ℓ w n q hw0 Ans) (hw192 : w ≤ 192)
-    (hL : Fits w L) (hsIdxFit : Fits w sIdx) (htHFit : Fits w (healEpoch tL))
-    (hPt : ∀ x : Pt, (BitCodec.encode x).length ≤ 512) (htcBound : tcPre ≤ 2 * q + 6) (htc60 : tcPre < 2 ^ 60)
-    (hsc60 : scPre < 2 ^ 60) (hskBound : skPre ≤ (q + 2) * 50000) {HPrefix0 HPrefix1 : _ → Prop}
-    (hPref : ∀ p, HPrefix0 p → HPrefix1 p) (hCnt : cntPre ≤ cntPost) (hu2 : u0 + 2 ≤ uMax)
-    (hRMono : ∀ ⦃u₁ u₂ : ℕ⦄ ⦃r0 : (routerStTy ℓ Pt).denote⦄, u₁ ≤ u₂ → u₂ ≤ uMax → RInv u₁ r0 → RInv u₂ r0)
-    {Γ : List (Ty (prngSigAt ℓ Pt))} {Δ : List (Ty (atomicSig ℓ Pt))}
-    (envMap : ∀ ⦃u⦄, Var (mCtx Γ) u → Expr aOps Δ u) (rExpr : Expr aOps Δ (routerStTy ℓ Pt))
-    (hE : Expr (fOps B0) Γ (mbHsTyAt ℓ Pt)) (ctxE : Expr (fOps B0) Γ (cGsTy (mVpTyAt ℓ Pt)))
-    (pE : Expr (fOps B0) Γ .bool) (vpE : Expr (fOps B0) Γ (mVpTyAt ℓ Pt)) {P : Env Δ → Prop}
-    (hwEnv : ∀ ⦃u⦄ (v : Var (mCtx Γ) u), isWireOnly (envMap v) = true) (hrWire : isWireOnly rExpr = true)
-    (hhNo : noOpExpr hE = true) (hctxNo : noOpExpr ctxE = true) (hpNo : noOpExpr pE = true) (hvpNo : noOpExpr vpE = true)
-    (hAux : ∀ ρ, P ρ → (evalEnvMap envMap ρ).get (auxV Γ) = (idOf .A, idOf .B))
-    (hPre : ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ →
-      let MP := fsPB B0; let ρM := evalEnvMap envMap ρ
-      exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr MP hE) ρM ∧ exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr MP ctxE) ρM ∧
-      exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr MP pE) ρM ∧ exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr MP vpE) ρM ∧
-      FsHookStepInv (ℓ := ℓ) (w := w) HPrefix0 RInv cntPre u0 ((compilePureAuxExpr MP hE).eval ρM) (rExpr.eval ρ) ∧
-      GsOK (fSortCKA ℓ Pt) epCap idxCap maxAccCap used (FsVpInv (ℓ := ℓ) (Pt := Pt) tcPre scPre skPre) (FsRecOK ℓ q n Pt) ((compilePureAuxExpr MP ctxE).eval ρM) ∧
-      FsVpInv (ℓ := ℓ) (Pt := Pt) tcPre scPre skPre ((compilePureAuxExpr MP vpE).eval ρM)) :
-    FSOK stage la sIdx qep' qR B0 envMap rExpr P (fsMultiDFBucketModeRevealC L gMain laAux tL hE ctxE pE vpE)
-      (fun _ yr => FsHookStepInv (ℓ := ℓ) (w := w) HPrefix1 RInv cntPost (u0 + 2) yr.1.2 yr.2 ∧
-        Fig8DFROutBound (ℓ := ℓ) (Pt := Pt) w n q (.inr (.inr yr.1.1)) ∧
-        (∀ st, yr.1.1 = some st → ∀ k > st.2.2.2.2.2.2, st.2.2.2.1 k = none)) (qB .cs) := by
-  cases gMain
-  · exact fsMultiDFBucketForgedHdrRevealC_substSrcOK hc hAns hw192 hL hsIdxFit htHFit hPt htcBound htc60 hsc60
-      hskBound hPref hCnt hu2 hRMono envMap rExpr hE ctxE pE vpE hwEnv hrWire hhNo hctxNo hpNo hvpNo hAux hPre
-  · exact fsMultiDFBucketRevealC_substSrcOK (laAux := laAux) hc hAns hw192 hL hsIdxFit hPt htcBound htc60 hsc60
-      hskBound hPref hCnt hu2 hRMono envMap rExpr hE ctxE pE vpE hwEnv hrWire hhNo hctxNo hpNo hvpNo hAux hPre
+end RevealCore
 
-/-- **`SubstSrcOK` for `fsMultiRevealC L mo laAux`** (`#56`, `mHsTyAt`, both `laAux = true` and `laAux = false`, `qB .cs` work). -/
+/-- **`SubstSrcOK` for `fsMultiDFBucketModeRevealC L gMain laAux tL`** (`#59`, `mbHsTyAt`). -/
+theorem fsMultiDFBucketModeRevealC_substSrcOK {n q uMax : ℕ} {stage la gMain laAux : Bool}
+    {tL : Option ℕ} {sIdx qep' qR B0 L epCap idxCap maxAccCap used tcPre scPre skPre cntPre cntPost u0 : ℕ}
+    {RInv : ℕ → rStD → Prop} {qB : FSHdrTag → ℕ}
+    (hc : rCert stage la sIdx qR RInv n uMax qB) (hAns : FsChalAnsOK ℓ w n q hw0 Ans)
+    (hw192 : w ≤ 192) (hL : Fits w L) (hsIdxFit : Fits w sIdx) (htHFit : Fits w (healEpoch tL))
+    (hPt : ∀ x : Pt, (BitCodec.encode x).length ≤ 512) (htcBound : tcPre ≤ 2 * q + 6)
+    (htc60 : tcPre < 2 ^ 60) (hsc60 : scPre < 2 ^ 60) (hskBound : skPre ≤ (q + 2) * 50000)
+    {HPrefix0 HPrefix1 : _ → Prop} (hPref : ∀ p, HPrefix0 p → HPrefix1 p) (hCnt : cntPre ≤ cntPost)
+    (hu2 : u0 + 2 ≤ uMax) (hRMono : RMonoT RInv uMax)
+    {Γ : List (Ty (prngSigAt ℓ Pt))} {Δ : List (Ty (atomicSig ℓ Pt))}
+    (envMap : EMap Γ Δ) (rExpr : Expr aOps Δ rStT)
+    (hE : fE B0 Γ (mbHsTyAt ℓ Pt)) (ctxE : fE B0 Γ (cGsTy (mVpTyAt ℓ Pt)))
+    (pE : fE B0 Γ .bool) (vpE : fE B0 Γ (mVpTyAt ℓ Pt)) {P : Env Δ → Prop}
+    (hwEnv : WEnv Γ envMap) (hrWire : isWireOnly rExpr = true)
+    (hhNo : noOpExpr hE = true) (hctxNo : noOpExpr ctxE = true)
+    (hpNo : noOpExpr pE = true) (hvpNo : noOpExpr vpE = true)
+    (_hAux : ∀ ρ, P ρ → (evalEnvMap envMap ρ).get (auxV Γ) = (idOf .A, idOf .B))
+    (hPre : ∀ ρ, P ρ → EnvFitsW w sEnc ρ →
+      FsRevealPre (w := w) (n := n) (q := q) (epCap := epCap) (idxCap := idxCap)
+        (maxAccCap := maxAccCap) (used := used) (tcPre := tcPre) (scPre := scPre) (skPre := skPre)
+        (cntPre := cntPre) (u0 := u0) (RInv := RInv) HPrefix0 envMap rExpr hE ctxE pE vpE ρ) :
+    FSOK stage la sIdx qep' qR B0 envMap rExpr P
+      (fsMultiDFBucketModeRevealC L gMain laAux tL hE ctxE pE vpE)
+      (fun _ yr => FsRevealPost (w := w) (n := n) (q := q) (cntPost := cntPost) (u2 := u0 + 2)
+        (RInv := RInv) HPrefix1 yr) (qB .cs) := by
+  have H : RevealHyp n q uMax stage la sIdx qep' qR B0 L tcPre scPre skPre cntPre cntPost u0 RInv qB :=
+    ⟨hc, hAns, hw192, hL, hsIdxFit, hPt, htcBound, htc60, hsc60, hskBound, hCnt, hu2, hRMono⟩
+  cases gMain
+  · exact fsMultiDFBucketForgedHdrRevealC_substSrcOK H hPref htHFit envMap rExpr hE ctxE pE vpE
+      hwEnv hrWire hhNo hctxNo hpNo hvpNo hPre
+  · exact fsMultiDFBucketRevealC_substSrcOK (laAux := laAux) H hPref envMap rExpr hE ctxE pE vpE
+      hwEnv hrWire hhNo hvpNo hPre
+
+/-- **`SubstSrcOK` for `fsMultiRevealC L mo laAux`** (`#56`, `mHsTyAt`, both `laAux`). -/
 theorem fsMultiRevealC_substSrcOK {n q uMax : ℕ} {stage la laAux : Bool} {mo : Mode}
     {sIdx qep' qR B0 L epCap idxCap maxAccCap used tcPre scPre skPre cntPre cntPost u0 : ℕ}
-    {RInv : ℕ → (routerStTy ℓ Pt).denote → Prop} {qB : FSHdrTag → ℕ}
-    (hc : rCert stage la sIdx qR RInv n uMax qB) (hAns : FsChalAnsOK ℓ w n q hw0 Ans) (hw192 : w ≤ 192)
-    (hL : Fits w L) (hsIdxFit : Fits w sIdx) (htStarFit : Fits w mo.tStar)
-    (hPt : ∀ x : Pt, (BitCodec.encode x).length ≤ 512) (htcBound : tcPre ≤ 2 * q + 6) (htc60 : tcPre < 2 ^ 60)
-    (hsc60 : scPre < 2 ^ 60) (hskBound : skPre ≤ (q + 2) * 50000) {HPrefix0 HPrefix1 : _ → Prop}
-    (hPref : ∀ p, HPrefix0 p → HPrefix1 p) (hCnt : cntPre ≤ cntPost) (hu2 : u0 + 2 ≤ uMax)
-    (hRMono : ∀ ⦃u₁ u₂ : ℕ⦄ ⦃r0 : (routerStTy ℓ Pt).denote⦄, u₁ ≤ u₂ → u₂ ≤ uMax → RInv u₁ r0 → RInv u₂ r0)
+    {RInv : ℕ → rStD → Prop} {qB : FSHdrTag → ℕ}
+    (hc : rCert stage la sIdx qR RInv n uMax qB) (hAns : FsChalAnsOK ℓ w n q hw0 Ans)
+    (hw192 : w ≤ 192) (hL : Fits w L) (hsIdxFit : Fits w sIdx) (htStarFit : Fits w mo.tStar)
+    (hPt : ∀ x : Pt, (BitCodec.encode x).length ≤ 512) (htcBound : tcPre ≤ 2 * q + 6)
+    (htc60 : tcPre < 2 ^ 60) (hsc60 : scPre < 2 ^ 60) (hskBound : skPre ≤ (q + 2) * 50000)
+    {HPrefix0 HPrefix1 : _ → Prop} (hPref : ∀ p, HPrefix0 p → HPrefix1 p) (hCnt : cntPre ≤ cntPost)
+    (hu2 : u0 + 2 ≤ uMax) (hRMono : RMonoT RInv uMax)
     {Γ : List (Ty (prngSigAt ℓ Pt))} {Δ : List (Ty (atomicSig ℓ Pt))}
-    (envMap : ∀ ⦃u⦄, Var (mCtx Γ) u → Expr aOps Δ u) (rExpr : Expr aOps Δ (routerStTy ℓ Pt))
-    (hE : Expr (fOps B0) Γ (mHsTyAt ℓ Pt)) (ctxE : Expr (fOps B0) Γ (cGsTy (mVpTyAt ℓ Pt)))
-    (pE : Expr (fOps B0) Γ .bool) (vpE : Expr (fOps B0) Γ (mVpTyAt ℓ Pt)) {P : Env Δ → Prop}
-    (hwEnv : ∀ ⦃u⦄ (v : Var (mCtx Γ) u), isWireOnly (envMap v) = true) (hrWire : isWireOnly rExpr = true)
-    (hhNo : noOpExpr hE = true) (_hctxNo : noOpExpr ctxE = true) (_hpNo : noOpExpr pE = true) (hvpNo : noOpExpr vpE = true)
+    (envMap : EMap Γ Δ) (rExpr : Expr aOps Δ rStT)
+    (hE : fE B0 Γ (mHsTyAt ℓ Pt)) (ctxE : fE B0 Γ (cGsTy (mVpTyAt ℓ Pt)))
+    (pE : fE B0 Γ .bool) (vpE : fE B0 Γ (mVpTyAt ℓ Pt)) {P : Env Δ → Prop}
+    (hwEnv : WEnv Γ envMap) (hrWire : isWireOnly rExpr = true)
+    (hhNo : noOpExpr hE = true) (_hctxNo : noOpExpr ctxE = true)
+    (_hpNo : noOpExpr pE = true) (hvpNo : noOpExpr vpE = true)
     (_hAux : ∀ ρ, P ρ → (evalEnvMap envMap ρ).get (auxV Γ) = (idOf .A, idOf .B))
-    (hPre : ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ →
-      let MP := fsPB B0; let ρM := evalEnvMap envMap ρ
-      exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr MP hE) ρM ∧ exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr MP ctxE) ρM ∧
-      exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr MP pE) ρM ∧ exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr MP vpE) ρM ∧
-      FsHookStepInv (ℓ := ℓ) (w := w) HPrefix0 RInv cntPre u0 ((compilePureAuxExpr MP hE).eval ρM) (rExpr.eval ρ) ∧
-      GsOK (fSortCKA ℓ Pt) epCap idxCap maxAccCap used (FsVpInv (ℓ := ℓ) (Pt := Pt) tcPre scPre skPre) (FsRecOK ℓ q n Pt) ((compilePureAuxExpr MP ctxE).eval ρM) ∧
-      FsVpInv (ℓ := ℓ) (Pt := Pt) tcPre scPre skPre ((compilePureAuxExpr MP vpE).eval ρM)) :
+    (hPre : ∀ ρ, P ρ → EnvFitsW w sEnc ρ →
+      FsRevealPre (w := w) (n := n) (q := q) (epCap := epCap) (idxCap := idxCap)
+        (maxAccCap := maxAccCap) (used := used) (tcPre := tcPre) (scPre := scPre) (skPre := skPre)
+        (cntPre := cntPre) (u0 := u0) (RInv := RInv) HPrefix0 envMap rExpr hE ctxE pE vpE ρ) :
     FSOK stage la sIdx qep' qR B0 envMap rExpr P (fsMultiRevealC L mo laAux hE ctxE pE vpE)
-      (fun _ yr => FsHookStepInv (ℓ := ℓ) (w := w) HPrefix1 RInv cntPost (u0 + 2) yr.1.2 yr.2 ∧
-        Fig8DFROutBound (ℓ := ℓ) (Pt := Pt) w n q (.inr (.inr yr.1.1)) ∧
-        (∀ st, yr.1.1 = some st → ∀ k > st.2.2.2.2.2.2, st.2.2.2.1 k = none)) (qB .cs) := by
-  refine SubstSrcOK.pointwise _ fun ρ₀ hp₀ hρ₀ => ?_
-  let ρM₀ := evalEnvMap envMap ρ₀
-  obtain ⟨fh, _, _, fvp, hInv0, _, hVp0⟩ := hPre ρ₀ hp₀ hρ₀
-  have hvpVf := exprFitsW_val w (aEnc ℓ Pt) _ ρM₀ (envFitsW_evalEnvMap_wire w (aEnc ℓ Pt) envMap hwEnv hρ₀) fvp
+      (fun _ yr => FsRevealPost (w := w) (n := n) (q := q) (cntPost := cntPost) (u2 := u0 + 2)
+        (RInv := RInv) HPrefix1 yr) (qB .cs) := by
+  have H : RevealHyp n q uMax stage la sIdx qep' qR B0 L tcPre scPre skPre cntPre cntPost u0 RInv qB :=
+    ⟨hc, hAns, hw192, hL, hsIdxFit, hPt, htcBound, htc60, hsc60, hskBound, hCnt, hu2, hRMono⟩
   cases laAux
-  · dsimp only [fsMultiRevealC, Bool.false_eq_true, ↓reduceIte, fsMultiHsGetBookAt, fsMultiHsSetBookAt,
-      fsMultiHsMk, fsMultiHsCache, fsMultiHsTable, fsMultiHsSessions, fsMultiHsBook, fsMultiHsLfWin]
-    refine SubstSrcOK.le_work (B := 0 + (qB .cs + max 0 (max 0 (0 + 0)))) (by omega) ?_
-    refine SubstSrcOK.bind (Qa := fun _ tup => tup.1 = ((cP B0 hE).eval ρM₀, (cP B0 vpE).eval ρM₀) ∧ tup.2 = rExpr.eval ρ₀)
-      (SubstSrcOK.ret_noOp_fs hwEnv hrWire _ (by simp [noOpExpr, hhNo, hvpNo])
-        (fun _ hEq _ => by subst hEq; exact ⟨fh, fvp⟩) (fun _ hEq _ => by subst hEq; exact ⟨rfl, rfl⟩)) ?_
-    refine SubstSrcOK.bind (Qa := fun _ yh => FsHookStepInv (ℓ := ℓ) (w := w) HPrefix1 RInv cntPost (u0 + 2) yh.1.2 yh.2 ∧
-        ∀ ssReal, yh.1.1 = some ssReal → (BitCodec.encode (ssReal.map fsSendStOfV)).length ≤ 4096)
-      (revealLazyCsGate_substSrcOK hc hAns hw192 hsIdxFit hsc60 hPref hCnt hu2 hRMono
-        (liftEnvFst envMap) (.snd (.var .zero)) (isWireOnly_liftEnvFst hwEnv) rfl
-        (by fs_prep; rintro ρ1 ⟨hEq, htupEq, hrEq⟩ _; rcases ρ1 with _ | ⟨⟨tup, r0⟩, ρ⟩
-            dsimp only [envTl_cons, envHd_cons] at *; subst ρ; subst hrEq; fs_unlift
-            dsimp only [mapVarAux, exprWk1, Expr.renameM, Env.get_cons_zero]; rw [htupEq]; exact ⟨hvpVf, hInv0, hVp0⟩)) ?_
-    refine SubstSrcOK.caseOpt_noOp_fs (isWireOnly_liftEnvFst (isWireOnly_liftEnvFst hwEnv)) (.fst .v0) rfl (fun _ _ _ => trivial) ?_ ?_
-    · exact SubstSrcOK.ret_noOp_fs (isWireOnly_liftEnvFst (isWireOnly_liftEnvFst hwEnv)) rfl _ rfl (fun _ _ _ => ⟨trivial, trivial⟩)
-        (by fs_prep; rintro ρ2 ⟨⟨_, hInv2, _⟩, _⟩ _; rcases ρ2 with _ | ⟨⟨yh1, r2⟩, _⟩; fs_dunlift
-            exact ⟨hInv2, fig8DFROutBound_inr_inr_none w n q, fun _ h => nomatch h⟩)
-    · let env3 := liftEnv1 (a := mTy (.opt (.base CKASort.ss)))
-        (liftEnvFst (a := mTy (.prod (.opt (.opt (.base CKASort.ss))) (mHsTyAt ℓ Pt))) (rStTy := routerStTy ℓ Pt)
-          (liftEnvFst (a := mTy (.prod (mHsTyAt ℓ Pt) (mVpTyAt ℓ Pt))) (rStTy := routerStTy ℓ Pt) envMap))
-      have hw3 : ∀ ⦃u⦄ v, isWireOnly (env3 (u := u) v) = true := isWireOnly_liftEnv1 (isWireOnly_liftEnvFst (isWireOnly_liftEnvFst hwEnv))
-      refine SubstSrcOK.ite_noOp_fs hw3 _ (by simp [vpVR, noOpExpr, Expr.v0, Expr.v2])
-        (fun _ _ _ => by dsimp only [env3, mapVarAux, Env.get_cons_zero, Env.get_cons_succ, exprWk1, Expr.renameM, vpVR, compilePureAuxExpr, exprFitsW, Expr.v0, Expr.v2, Expr.eval]
-                         refine ⟨⟨trivial, htStarFit⟩, ?_⟩; split; exact trivial; refine ⟨trivial, ?_⟩; split <;> exact trivial) ?_ ?_
-      · exact SubstSrcOK.ret_noOp_fs hw3 rfl _ rfl (fun _ _ _ => ⟨trivial, trivial⟩)
-          (by fs_prep; rintro ρ3 ⟨⟨⟨_, hInv2, _⟩, _⟩, _⟩ _; rcases ρ3 with _ | ⟨ssReal, _ | ⟨⟨yh1, r2⟩, _⟩⟩; fs_dunlift
-              exact ⟨hInv2, fig8DFROutBound_inr_inr_none w n q, fun _ h => nomatch h⟩)
-      · refine SubstSrcOK.bind _ (rangeListC_substSrcOK stage la sIdx qep' qR B0 L hL
-          (Γ' := .opt (.base .ss) :: .prod (.opt (.opt (.base .ss))) (mHsTyAt ℓ Pt) :: .prod (mHsTyAt ℓ Pt) (mVpTyAt ℓ Pt) :: Γ)
-          env3 (exprWk1 (.snd (.var .zero))) rfl) ?_
-        let env4 := liftEnvFst (a := mTy (.list .nat)) (rStTy := routerStTy ℓ Pt) env3
-        have hw4 : ∀ ⦃u⦄ v, isWireOnly (env4 (u := u) v) = true := isWireOnly_liftEnvFst hw3
-        exact SubstSrcOK.ret_noOp_fs hw4 rfl _
-          (by simp [realPartyE, vpMk, vpId, vpΓ, vpRoot, vpTcur, vpTcurNat, unliftMultiVRE, CryptoGames.SM.Construction.unliftMultiEntryE, vpVR, noOpExpr, Expr.v0, Expr.v1, Expr.v2, Expr.v3])
-          (fun ρ4 _ _ => by rw [unliftMultiVRE_eq_df]; exact ⟨⟨⟨trivial, trivial, trivial, trivial,
-            exprFitsW_unliftMultiDFVRE hL (vpVR (.snd (.v3 : Expr (fOps B0) _ _))) .v0 (evalEnvMap env4 ρ4) trivial trivial⟩,
-            trivial, trivial, trivial, trivial, trivial, trivial, trivial⟩, trivial⟩)
-          (by fs_prep; rintro ρ4 ⟨⟨⟨⟨⟨hEq, htupEq, _⟩, hInv2, hLenSs⟩, hSomeSs⟩, _⟩, _, _, hrEq⟩ _
-              rcases ρ4 with _ | ⟨⟨rng, r3⟩, _ | ⟨ssReal, _ | ⟨⟨yh1, r2⟩, _ | ⟨⟨tup, r0⟩, ρ⟩⟩⟩⟩
-              dsimp only [envTl_cons, envHd_cons, mapVarAux, exprWk1, Expr.renameM, Expr.eval, Env.get_cons_succ, Env.get_cons_zero] at *
-              subst ρ; subst r3; subst tup
-              (repeat first | rw [evalEnvMap_liftEnv1] at hSomeSs | rw [evalEnvMap_liftEnvFst] at hSomeSs)
-              dsimp only [mapVarAux, exprWk1, Expr.renameM, compilePureAuxExpr, Expr.v0, Expr.eval, Env.get_cons_zero] at hSomeSs
-              rw [unliftMultiVRE_eq_df]
-              have hPost := revealUnlift_post (w := w) (n := n) (q := q) (B0 := B0) (L := L) hPt htcBound htc60 hskBound
-                (.snd (.v3 : Expr (fOps B0) _ _)) .v0 (Env.cons rng (Env.cons ssReal (Env.cons yh1 (Env.cons ((cP B0 hE).eval ρM₀, (cP B0 vpE).eval ρM₀) ρM₀))))
-                ssReal (hLenSs ssReal hSomeSs) hVp0
-              (try dsimp only [env4, env3]); fs_unlift
-              dsimp only [mapVarAux, exprWk1, Expr.renameM, realPartyE, vpMk, vpId, vpΓ, vpRoot, vpTcur, vpTcurNat, compilePureAuxExpr, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.eval, Env.get_cons_zero, Env.get_cons_succ] at hPost ⊢
-              exact ⟨hInv2, hPost.1, fun st hst => by cases Option.some.inj hst; exact hPost.2⟩)
-  · have hInv2_0 := fsHookStepInv_hr12 hCnt (Nat.le_add_right u0 2) hu2 hRMono _ _ (fsHookStepInv_hr01 hPref _ _ hInv0)
+  · dsimp only [fsMultiRevealC, Bool.false_eq_true, ↓reduceIte, fsMultiHsGetBookAt,
+      fsMultiHsSetBookAt, fsMultiHsMk, fsMultiHsCache, fsMultiHsTable, fsMultiHsSessions,
+      fsMultiHsBook, fsMultiHsLfWin]
+    exact revealLazyCsCore_substSrcOK false mo.tStar H hPref (fun _ => htStarFit)
+      envMap rExpr hE ctxE pE vpE hwEnv hrWire hhNo hvpNo hPre
+  · refine SubstSrcOK.pointwise _ fun ρ₀ hp₀ hρ₀ => ?_
+    let ρM₀ := evalEnvMap envMap ρ₀
+    obtain ⟨fh, _, _, fvp, hInv0, _, hVp0⟩ := hPre ρ₀ hp₀ hρ₀
+    have hInv2_0 := fsHookStepInv_hr12 hCnt (Nat.le_add_right u0 2) hu2 hRMono _ _
+      (fsHookStepInv_hr01 hPref _ _ hInv0)
     dsimp only [fsMultiRevealC, ↓reduceIte]
-    refine SubstSrcOK.le_work (B := 0 + max 0 (max 0 (0 + 0))) (by omega) ?_
-    refine SubstSrcOK.bind (Qa := fun _ tup => tup.1 = ((cP B0 hE).eval ρM₀, (cP B0 vpE).eval ρM₀) ∧ tup.2 = rExpr.eval ρ₀)
-      (SubstSrcOK.ret_noOp_fs hwEnv hrWire _ (by simp [noOpExpr, hhNo, hvpNo])
+    refine SubstSrcOK.le_work (B := 0 + max 0 0) (by omega) ?_
+    refine bindF (Qa := fun _ tup => tup.1 = ((cP B0 hE).eval ρM₀, (cP B0 vpE).eval ρM₀) ∧ tup.2 = rExpr.eval ρ₀)
+      (retF hwEnv hrWire _ (by simp [noOpExpr, hhNo, hvpNo])
         (fun _ hEq _ => by subst hEq; exact ⟨fh, fvp⟩) (fun _ hEq _ => by subst hEq; exact ⟨rfl, rfl⟩)) ?_
-    let ssOptOptE : Expr (fOps B0) (.prod (mHsTyAt ℓ Pt) (mVpTyAt ℓ Pt) :: Γ) (.opt (.opt (.base .ss))) :=
+    let ssOptOptE : fE B0 (.prod (mHsTyAt ℓ Pt) (mVpTyAt ℓ Pt) :: Γ) (.opt (.opt (.base .ss))) :=
       .caseOpt (vpVS (.snd .v0)) (.some .none) (.caseSum .v0 (.some (.some .v0)) .none)
-    refine SubstSrcOK.caseOpt_noOp_fs (isWireOnly_liftEnvFst hwEnv) ssOptOptE (by simp [ssOptOptE, vpVS, noOpExpr, Expr.v0])
-      (fun _ _ _ => by dsimp only [mapVarAux, Env.get_cons_zero, Env.get_cons_succ, exprWk1, Expr.renameM, ssOptOptE, vpVS, compilePureAuxExpr, exprFitsW, Expr.v0, Expr.eval]
-                       refine ⟨trivial, ?_⟩; split; exact trivial; refine ⟨trivial, ?_⟩; split <;> exact trivial) ?_ ?_
-    · exact SubstSrcOK.ret_noOp_fs (isWireOnly_liftEnvFst hwEnv) rfl _ rfl (fun _ _ _ => ⟨trivial, trivial⟩)
-        (by fs_prep; rintro ρ1 ⟨⟨hEq, htupEq, hrEq⟩, _⟩ _; rcases ρ1 with _ | ⟨⟨tup, r0⟩, ρ⟩
-            dsimp only [envTl_cons, envHd_cons] at *; subst ρ; subst hrEq; fs_unlift
-            dsimp only [mapVarAux, exprWk1, Expr.renameM, compilePureAuxExpr, Expr.v0, Expr.eval, Env.get_cons_zero]; rw [htupEq]
+    refine optF (wLF hwEnv) ssOptOptE (by simp [ssOptOptE, vpVS, noOpExpr, Expr.v0])
+      (fun _ _ _ => by
+        dsimp only [ssOptOptE, vpVS, compilePureAuxExpr, exprFitsW, Expr.v0]; fs_eval
+        refine ⟨trivial, ?_⟩; split; exact trivial; refine ⟨trivial, ?_⟩; split <;> exact trivial) ?_ ?_
+    · exact retF (wLF hwEnv) rfl _ rfl (fun _ _ _ => ⟨trivial, trivial⟩)
+        (by rintro (_ | ⟨⟨tup, r0⟩, ρ⟩) ⟨⟨hEq, htupEq, hrEq⟩, _⟩ _
+            fs_env; subst hEq; subst hrEq; fs_unlift; dsimp only [Expr.v0]; fs_eval; rw [htupEq]
             exact ⟨hInv2_0, fig8DFROutBound_inr_inr_none w n q, fun _ h => nomatch h⟩)
-    · let env2 := liftEnv1 (a := mTy (.opt (.base CKASort.ss))) (liftEnvFst (a := mTy (.prod (mHsTyAt ℓ Pt) (mVpTyAt ℓ Pt))) (rStTy := routerStTy ℓ Pt) envMap)
-      have hw2 : ∀ ⦃u⦄ v, isWireOnly (env2 (u := u) v) = true := isWireOnly_liftEnv1 (isWireOnly_liftEnvFst hwEnv)
-      refine SubstSrcOK.ite_noOp_fs hw2 _ (by simp [vpVR, noOpExpr, Expr.v0, Expr.v1])
-        (fun _ _ _ => by dsimp only [env2, mapVarAux, Env.get_cons_zero, Env.get_cons_succ, exprWk1, Expr.renameM, vpVR, compilePureAuxExpr, exprFitsW, Expr.v0, Expr.v1, Expr.eval]
-                         refine ⟨⟨trivial, htStarFit⟩, ?_⟩; split; exact trivial; refine ⟨trivial, ?_⟩; split <;> exact trivial) ?_ ?_
-      · exact SubstSrcOK.ret_noOp_fs hw2 rfl _ rfl (fun _ _ _ => ⟨trivial, trivial⟩)
-          (by fs_prep; rintro ρ2 ⟨⟨⟨hEq, htupEq, hrEq⟩, _⟩, _⟩ _; rcases ρ2 with _ | ⟨ssReal, _ | ⟨⟨tup, r0⟩, ρ⟩⟩
-              dsimp only [envTl_cons, envHd_cons] at *; subst ρ; subst hrEq; fs_unlift
-              dsimp only [mapVarAux, exprWk1, Expr.renameM, compilePureAuxExpr, Expr.v1, Expr.eval, Env.get_cons_succ, Env.get_cons_zero]; rw [htupEq]
-              exact ⟨hInv2_0, fig8DFROutBound_inr_inr_none w n q, fun _ h => nomatch h⟩)
-      · refine SubstSrcOK.bind _ (rangeListC_substSrcOK stage la sIdx qep' qR B0 L hL
-          (Γ' := .opt (.base .ss) :: .prod (mHsTyAt ℓ Pt) (mVpTyAt ℓ Pt) :: Γ) env2 (exprWk1 (.snd (.var .zero))) rfl) ?_
-        let env3 := liftEnvFst (a := mTy (.list .nat)) (rStTy := routerStTy ℓ Pt) env2
-        have hw3 : ∀ ⦃u⦄ v, isWireOnly (env3 (u := u) v) = true := isWireOnly_liftEnvFst hw2
-        exact SubstSrcOK.ret_noOp_fs hw3 rfl _
-          (by simp [realPartyE, vpMk, vpId, vpΓ, vpRoot, vpTcur, vpTcurNat, unliftMultiVRE, CryptoGames.SM.Construction.unliftMultiEntryE, vpVR, noOpExpr, Expr.v0, Expr.v1, Expr.v2])
-          (fun ρ3 _ _ => by rw [unliftMultiVRE_eq_df]; exact ⟨⟨⟨trivial, trivial, trivial, trivial,
-            exprFitsW_unliftMultiDFVRE hL (vpVR (.snd (.v2 : Expr (fOps B0) _ _))) .v0 (evalEnvMap env3 ρ3) trivial trivial⟩,
-            trivial, trivial, trivial, trivial, trivial, trivial, trivial⟩, trivial⟩)
-          (by fs_prep; rintro ρ3 ⟨⟨⟨⟨hEq, htupEq, hrEq⟩, hSomeSs⟩, _⟩, _, _, hrEq3⟩ _
-              rcases ρ3 with _ | ⟨⟨rng, r3⟩, _ | ⟨ssReal, _ | ⟨⟨tup, r0⟩, ρ⟩⟩⟩
-              dsimp only [envTl_cons, envHd_cons, mapVarAux, exprWk1, Expr.renameM, Expr.eval, Env.get_cons_succ, Env.get_cons_zero] at *
-              subst ρ; subst r0; subst r3; subst tup
-              (repeat first | rw [evalEnvMap_liftEnv1] at hSomeSs | rw [evalEnvMap_liftEnvFst] at hSomeSs)
-              dsimp only [mapVarAux, exprWk1, Expr.renameM, ssOptOptE, vpVS, compilePureAuxExpr, Expr.v0, Expr.eval, Env.get_cons_zero] at hSomeSs
-              have hvsLen : (BitCodec.encode (ssReal.map fsSendStOfV)).length ≤ 4096 := by
-                cases hvs : ((cP B0 vpE).eval ρM₀).2.2.1 with
-                | none => rw [hvs] at hSomeSs; cases Option.some.inj hSomeSs; exact encode_vsOpt_none_le_4096
-                | some ssv => rw [hvs] at hSomeSs; cases ssv with
-                  | inl ss => dsimp only at hSomeSs; cases Option.some.inj hSomeSs; exact encode_vsOpt_some_local_le_4096 hsc60 ss (hVp0.2.1 ss hvs)
-                  | inr _ => cases hSomeSs
-              rw [unliftMultiVRE_eq_df]
-              have hPost := revealUnlift_post (w := w) (n := n) (q := q) (B0 := B0) (L := L) hPt htcBound htc60 hskBound
-                (.snd (.v2 : Expr (fOps B0) _ _)) .v0 (Env.cons rng (Env.cons ssReal (Env.cons ((cP B0 hE).eval ρM₀, (cP B0 vpE).eval ρM₀) ρM₀)))
-                ssReal hvsLen hVp0
-              (try dsimp only [env3, env2]); fs_unlift
-              dsimp only [mapVarAux, exprWk1, Expr.renameM, realPartyE, vpMk, vpId, vpΓ, vpRoot, vpTcur, vpTcurNat, compilePureAuxExpr, Expr.v0, Expr.v1, Expr.v2, Expr.eval, Env.get_cons_zero, Env.get_cons_succ] at hPost ⊢
-              exact ⟨hInv2_0, hPost.1, fun st hst => by cases Option.some.inj hst; exact hPost.2⟩)
+    · exact revealVrGate_substSrcOK mo.tStar H htStarFit
+        (Γ' := .prod (mHsTyAt ℓ Pt) (mVpTyAt ℓ Pt) :: Γ)
+        (lE1 (.opt (.base .ss)) (lEF (.prod (mHsTyAt ℓ Pt) (mVpTyAt ℓ Pt)) envMap))
+        (exprWk1 (.snd (.var .zero))) (wL1 (wLF hwEnv)) rfl
+        (.snd .v1) (.fst .v1) (.snd .v2) (.fst .v2) rfl rfl rfl rfl (fun _ _ => rfl) (fun _ _ => rfl)
+        (by rintro (_ | ⟨ssReal, _ | ⟨⟨tup, r0⟩, ρ⟩⟩) ⟨⟨hEq, htupEq, hrEq⟩, hSome⟩ _
+            fs_env; subst ρ; subst tup
+            fs_unlift at hSome; dsimp only [ssOptOptE, vpVS, Expr.v0] at hSome; fs_eval at hSome
+            have hvsLen : (BitCodec.encode (ssReal.map fsSendStOfV)).length ≤ 4096 := by
+              cases hvs : ((cP B0 vpE).eval ρM₀).2.2.1 with
+              | none => rw [hvs] at hSome; cases Option.some.inj hSome; exact encode_vsOpt_none_le_4096
+              | some ssv =>
+                rw [hvs] at hSome; cases ssv with
+                | inl ss =>
+                  dsimp only at hSome; cases Option.some.inj hSome
+                  exact encode_vsOpt_some_local_le_4096 hsc60 ss (hVp0.2.1 ss hvs)
+                | inr _ => cases hSome
+            fs_unlift; rw [exprWk1_eval]; dsimp only [Expr.v1]; fs_eval; rw [hrEq]
+            exact ⟨hvsLen, hInv2_0, hVp0⟩)
 
 end HookCerts
 
-/-- Closed `DFPkgFs` for `dummyFig8SmDFRed` (else-branch of `clampDFRed` / `clampDFFsRed` when `qep > q + 4`). -/
+/-- Closed `DFPkgFs` for `dummyFig8SmDFRed` (else-branch of `clampDFRed` / `clampDFFsRed`). -/
 noncomputable def dummyFig8SmDFRed_dfPkgFs
-    {ℓ w n qep q xDI xDS xDF : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    (hWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6) (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
-    (hLaw : LawfulBitCodec Pt) (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
+    {ℓ w n qep q xDI xDS xDF : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
+    [SampleableType Pt] (hWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6)
+    (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n) (hLaw : LawfulBitCodec Pt)
+    (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
     (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt) :
     DFPkgFs ℓ w n hWin C K Dh encPt encT decT lam q xDI xDS xDF
       (dummyFig8SmDFRed ℓ C Dh encPt encT lam (withAtomicSmp (fsaeadHeaderIface ℓ Pt))) := by
@@ -2981,11 +2839,13 @@ noncomputable def dummyFig8SmDFRed_dfPkgFs
   unfold DFPkgFs
   exact (dummyFig8SmDFRed_dfSimPkg hWin.1 hWin.2 C K Dh encPt encT decT lam
     (fsaeadHeaderIface ℓ Pt) n q
-    (fs_gsuppFiniteAll_opCap (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
-      (w := w) (capNat := fsCapNat) (capMax := outerPrimCap ℓ) hLaw (sessOpAnsCap_le_primCap ℓ) (fsAnsCap ℓ q n)
+    (fs_gsuppFiniteAll_opCap (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+      (decT := decT) (lam := lam) (w := w) (capNat := fsCapNat) (capMax := outerPrimCap ℓ)
+      hLaw (sessOpAnsCap_le_primCap ℓ) (fsAnsCap ℓ q n)
       (sessReSampFn ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) w hw0))
-    (fsSessQueryCode_opCap (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT)
-      (lam := lam) w hw0 (sessOpAnsCap ℓ) (fsAnsCap ℓ q n) fsCapNat)
-    (outerDFQinOf Pt ℓ w n) (outerDFQinOf_valFitsW hWin hℓ hW) q).mono_bounds (Nat.zero_le _) (Nat.zero_le _) (Nat.zero_le _)
+    (fsSessQueryCode_opCap (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+      (encT := encT) (decT := decT) (lam := lam) w hw0 (sessOpAnsCap ℓ) (fsAnsCap ℓ q n) fsCapNat)
+    (outerDFQinOf Pt ℓ w n) (outerDFQinOf_valFitsW hWin hℓ hW) q).mono_bounds
+    (Nat.zero_le _) (Nat.zero_le _) (Nat.zero_le _)
 
 end Computational.Proofs.WordRAM.Session.OuterDFFsHooksSOK

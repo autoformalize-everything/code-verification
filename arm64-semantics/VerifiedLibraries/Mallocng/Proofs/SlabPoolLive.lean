@@ -14,6 +14,7 @@ public import VerifiedLibraries.Mallocng.Proofs.Realloc
 public import VerifiedLibraries.Mallocng.Proofs.Calloc
 import VerifiedLibraries.Mallocng.Proofs.CallocClear
 import VerifiedLibraries.Mallocng.Proofs.CallocMmap
+import VerifiedLibraries.Mallocng.Proofs.ShallowHelpers
 
 /-!
 # `.gib2` Zero-Ghost `LiveSlabPool` Allocator Contracts (`SlabPoolLive`)
@@ -36,6 +37,8 @@ set_option autoImplicit false
 public section
 
 namespace VerifiedLibraries.Mallocng
+
+open VerifiedLibraries.Mallocng.ShallowHelpers
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 open VerifiedLibraries.MuslRust
@@ -561,14 +564,7 @@ theorem calloc_liveSlabPool_zeroed_le10908_sym_ok {cfg : Pure.SlabPoolBounds}
   exact pure_sepConj_elim_left fun ⟨h1, _, hlb, hlk⟩ =>
     pure_sepConj_intro_left ⟨h1, hlb, hlk⟩ Entails.rfl
 
-private theorem umulh_one_eq_zero_slab (x0 : BitVec 64) :
-    (((x0.zeroExtend 128 * (1#64 : BitVec 64).zeroExtend 128) >>> 64).truncate 64) = 0#64 := by
-  rw [show (1#64 : BitVec 64).zeroExtend 128 = 1#128 from rfl, BitVec.mul_one]
-  apply BitVec.eq_of_toNat_eq
-  have hx0 : (x0.zeroExtend 128).toNat = x0.toNat := by have := x0.isLt; simp; omega
-  simp [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, hx0]
-  have := x0.isLt; omega
-
+open ProofLib.V4 ProofLib.Arm64.V4 in
 /-- Full-range `calloc(req, 1)` over `LiveSlabPool cfg` (`1 ≤ req`, `s.1 + req ≤ 128 MiB`) returning
     `ptsToUninit ptr req` when linked with strong `malloc_allzeropAtom`. -/
 theorem calloc_liveSlabPool_uninit_sym_ok {cfg : Pure.SlabPoolBounds}
@@ -600,110 +596,149 @@ theorem calloc_liveSlabPool_uninit_sym_ok {cfg : Pure.SlabPoolBounds}
   have hsc_ro : ctx ⊢ RODataAtomLoaded malloc_size_classesAtom pl :=
     Entails.trans hctx_m (by unfold MallocngCodeRodataCtx; sep_frame)
   have hmalloc := malloc_liveSlabPool_sym_ok (cfg := cfg) (γ := γ) hpl_m deps hctx_m s hcfg
-  apply AbiCallOk.of_exact_stack; intro rb0 hsp0
-  dsimp only [slabCallocCustomSpec]
-  let req := rb0.x0.toNat
-  refine Reaches.assert_pure (φ := 4928 ≤ rb0.sp.toNat) (by unfold StackBelow; sep_frame)
-    fun hsp_bound => ?_
-  refine Reaches.assert_pure
-    (φ := rb0.x1.toNat = 1 ∧ 1 ≤ req ∧
-      s.1 + req ≤ LIVE_SLAB_POOL_MAX_BYTES ∧ s.2 + 1 ≤ LIVE_SLAB_POOL_MAX_BLOCKS)
-    (by sep_frame) fun ⟨hx1_nat, hreq1, hlb_ok, hlk_ok⟩ => ?_
-  have hx1_eq : rb0.x1 = 1#64 := BitVec.eq_of_toNat_eq hx1_nat
-  have hsp48 : 48 ≤ rb0.sp.toNat := by omega
-  let sp' := rb0.sp - 0x30#64
-  have hsp'_al : sp'.toNat % 16 = 0 := sp_sub48_aligned16 hsp0 hsp48
-  have hdrop_in :
-      (ctx ∗ regsOwn rb0 ∗ StackBelow rb0.sp 4928 ∗
-        (⌜rb0.x1.toNat = 1 ∧ 1 ≤ req ∧ s.1 + req ≤ LIVE_SLAB_POOL_MAX_BYTES ∧
+  let mAbi : AbiSpec :=
+    mallocCustomSpec 4880
+      (fun req =>
+        ⌜1 ≤ req ∧ s.1 + req ≤ LIVE_SLAB_POOL_MAX_BYTES ∧ s.2 + 1 ≤ LIVE_SLAB_POOL_MAX_BLOCKS⌝ ∗
+        LiveSlabPool cfg γ pl s)
+      (fun req ptr =>
+        ⌜ptr ≠ 0#64 ∧ ptr.toNat % 16 = 0 ∧
+          ptr.toNat + req ≤ USER_VA_LIMIT ∧ ptr.toNat + req ≤ 2 ^ 64⌝ ∗
+        ptsToUninit ptr req ∗
+        SlabPoolBlock γ ptr req ∗
+        LiveSlabPool cfg γ pl (s.1 + req, s.2 + 1))
+  let mSpec : V4CallSpec SepProp := abi1ToV4Spec mAbi
+  have hm_fn : ctx ⊢ AtomSep.ABI.V2.FnSpecAt onExit (pl.symAddr "malloc")
+      (V4CallSpec.toCallSpec (AtomSep.ABI.V2.CallSig.c 1 1 4880 .sysv) mSpec) :=
+    fnSpecAt_abi1ToV4Spec (stackNeed := 4880) (Nat.le_refl _)
+      (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) hmalloc
+  let azCalls : V4CallSpec SepProp → Prop := fun spec =>
+    ∃ (st : Pure.MallocngState) (retiredIds : List Nat) (allocId : Nat)
+      (ptr : BitVec 64) (req pe se : Nat),
+      spec = abi1ToV4Spec (mallocAllzeropOpenSpecAt .gib2 γ pl st retiredIds allocId ptr req pe se)
+  have hLiveDup : LiveSlabPool cfg γ pl s ⊢
+      ∃ₛ tp : BitVec 64, tpidrOwn .discarded tp ∗ LiveSlabPool cfg γ pl s := by
+    rw [LiveSlabPool_eq_exists_heap]
+    refine sepExists_elim fun bb => sepExists_elim fun bk =>
+      pure_sepConj_elim_left fun hbb => ?_
+    unfold MallocngHeapPAt
+    refine sepExists_elim fun st => sepExists_elim fun pe =>
+      sepExists_elim fun se => sepExists_elim fun retiredIds =>
+      pure_sepConj_elim_left fun hmeta => ?_
+    refine Entails.trans
+      (by sep_perm : _ ⊢ ErrnoOwn ∗
+        (ghostNatMapAuth γ st.allocTable ∗
+          sepList (fun aid => ghostNatMapFrag γ aid .full []) retiredIds ∗
+          mallocCtxSep (pl.atomAddr malloc_contextAtom.id) st ∗
+          ptsToU32 (pl.atomAddr malloc_replacedAtom.id) .full 0#32 ∗
+          ptsToU32 (pl.atomAddr malloc_lockAtom.id) .full 0#32 ∗
+          brkOwn st.brkStart st.brkCur ∗
+          protNoneRange st.availMetaAreaBrk (4096 * st.availMetaAreas) ∗
+          sepList (metaAreaSep st.secret) st.metaAreas ∗
+          sepList (freeMetaNodeSep st.freeMetaRing) st.freeMetaRing.zipIdx ∗
+          physMem (0 + pe) ∗ vaSlotsAt .gib2 (0 + se) ∗
+          sepList (groupSepAt .gib2) st.groups)) ?_
+    refine Entails.trans (sepConj_mono_left _ errnoOwn_dup_tpidr) ?_
+    rw [sepExists_sepConj_left]
+    refine sepExists_elim fun tp => Entails.trans ?_ (sepExists_intro _ tp)
+    refine Entails.trans (by rw [sepConj_assoc]; exact Entails.rfl) (sepConj_mono_right _ ?_)
+    refine Entails.trans ?_ (sepExists_intro _ bb)
+    refine Entails.trans ?_ (sepExists_intro _ bk)
+    refine pure_sepConj_intro_left hbb ?_
+    refine Entails.trans ?_ (sepExists_intro _ st)
+    refine Entails.trans ?_ (sepExists_intro _ pe)
+    refine Entails.trans ?_ (sepExists_intro _ se)
+    refine Entails.trans ?_ (sepExists_intro _ retiredIds)
+    exact pure_sepConj_intro_left hmeta (by sep_perm)
+  refine calloc_v4_driver_framed hcode_calloc hpl_m.sym_malloc_replaced hpl_cal.ndef_allzerop
+    hpl_cal.ven_calloc_malloc hpl_cal.ven_calloc_memset1
+    hpl_cal.ven_calloc_allzerop hpl_cal.ven_calloc_memset2
+    _ (Nat.le_refl 4928)
+    (fun rb => by
+      dsimp only [slabCallocCustomSpec]
+      refine pure_sepConj_elim_left fun hp => ?_
+      refine Entails.trans hLiveDup (sepExists_mono fun tp => ?_)
+      exact sepConj_mono_right _ (pure_sepConj_intro_left hp Entails.rfl))
+    (fun rb rb1 rb2 hx => by dsimp only [slabCallocCustomSpec]; rw [hx]; exact Entails.rfl)
+    mSpec hm_fn (fun t => abi1ToV4Spec_post_other mAbi [.int .w64 t])
+    azCalls
+    (fun spec ⟨st, retiredIds, allocId, ptr, req, pe, se, hspec⟩ => by
+      subst hspec
+      refine fnSpecAt_abi1ToV4Spec (stackNeed := 0) (Nat.le_refl _)
+        (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) ?_
+      rw [hpl_cal.sym_allzerop]
+      exact malloc_allzerop_open_atom_ok_at hpl_m hcode_allzerop hsc_ro
+        st retiredIds allocId ptr req pe se)
+    (fun spec => spec = memsetFlexV4Spec)
+    (fun spec hspec => by subst hspec; exact memsetFlexV4Spec_fnSpecAt hmemset)
+    (fun rb0 => ⌜rb0.x1.toNat = 1⌝)
+    (fun rb0 => by
+      dsimp only [slabCallocCustomSpec, mSpec, abi1ToV4Spec, mAbi, mallocCustomSpec]
+      refine pure_sepConj_elim_left fun ⟨hx1, hreq1, hlb, hlk⟩ => ?_
+      have htot_eq : rb0.x0.toNat * rb0.x1.toNat = rb0.x0.toNat := by rw [hx1, Nat.mul_one]
+      have hlt64 : rb0.x0.toNat * rb0.x1.toNat < 2 ^ 64 := by rw [htot_eq]; exact rb0.x0.isLt
+      have htn : (BitVec.ofNat 64 (rb0.x0.toNat * rb0.x1.toNat)).toNat = rb0.x0.toNat := by
+        rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt64, htot_eq]
+      change _ ⊢ ⌜1 ≤ rb0.x0.toNat * rb0.x1.toNat ∧ rb0.x0.toNat * rb0.x1.toNat < 2 ^ 64⌝ ∗
+        (⌜1 ≤ (BitVec.ofNat 64 (rb0.x0.toNat * rb0.x1.toNat)).toNat ∧ _⌝ ∗ _) ∗
+        ⌜rb0.x1.toNat = 1⌝
+      rw [htn]
+      refine pure_sepConj_intro_left ⟨by omega, hlt64⟩ ?_
+      refine Entails.trans ?_ (by sep_perm :
+        (⌜rb0.x1.toNat = 1⌝ ∗
+          ⌜1 ≤ rb0.x0.toNat ∧ s.1 + rb0.x0.toNat ≤ LIVE_SLAB_POOL_MAX_BYTES ∧
             s.2 + 1 ≤ LIVE_SLAB_POOL_MAX_BLOCKS⌝ ∗
-          LiveSlabPool cfg γ pl s)) ⊢
-      (ctx ∗ regsOwn rb0 ∗ StackBelow rb0.sp 4928 ∗ LiveSlabPool cfg γ pl s) := by
-    sep_cancel
-  refine Reaches.mono_pre hdrop_in ?_
-  rw [show pl.atomAddr callocAtom.id = pl.atomAddr callocAtom.id + BitVec.ofNat 64 0 by simp]
-  sym_stack_alloc 0x30
-  refine Reaches.mono_pre
-    (P' := ctx ∗ regsOwn rb0 ∗ ptsToUninit (rb0.sp - 0x30#64) 48 ∗
-      StackBelow (rb0.sp - 0x30#64) 4880 ∗ LiveSlabPool cfg γ pl s)
-    (by sep_frame) ?_
-  rw [stack48_split_calloc (rb0.sp - 0x30#64)]
-  sym_steps 3
-  sym_branch hcbz_x1
-  · exfalso; rw [hx1_eq] at hcbz_x1; simp at hcbz_x1
-  sym_steps 1
-  sym_branch hcbnz_x2
-  · exfalso; rw [hx1_eq, umulh_one_eq_zero_slab] at hcbnz_x2; simp at hcbnz_x2
-  sym_steps 2
-  refine reaches_bind_regs_calloc fun rb_20 hrb_20 => ?_
-  have hf_20 : CallocFrame rb0 rb_20 := by
-    rw [hrb_20]
-    exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-  have hx21_20 : rb_20.x21 = rb0.x21 := by rw [hrb_20]
-  have hx0_20 : rb_20.x0 = rb0.x0 := by rw [hrb_20, hx1_eq, BitVec.one_mul]
-  have hx19_20 : rb_20.x19 = BitVec.ofNat 64 req := by
-    rw [hrb_20, hx1_eq, BitVec.one_mul, BitVec.ofNat_toNat, BitVec.setWidth_eq]
-  have hsp_20_al : rb_20.sp.toNat % 16 = 0 := by rw [hf_20.sp_eq]; exact hsp'_al
-  have hrel20 : relocSiteAt callocAtom.relocs 0x20 =
-      some { offset := 0x20, kind := .call26, target := .sym "malloc" false, addend := 0 } := by
-    decide +kernel
-  have htgt20 : pl.callTarget callocAtom.id 0x20 (.sym "malloc" false) = pl.symAddr "malloc" := by
-    rw [LinkPlacement.callTarget_of_veneerAt_none _ _ _ _ hpl_cal.ven_calloc_malloc]; rfl
-  refine Reaches.mono_pre
-    (P' := ctx ∗ regsOwn rb_20 ∗ StackBelow rb_20.sp 4880 ∗
-      (⌜1 ≤ rb_20.x0.toNat ∧ s.1 + rb_20.x0.toNat ≤ LIVE_SLAB_POOL_MAX_BYTES ∧
-          s.2 + 1 ≤ LIVE_SLAB_POOL_MAX_BLOCKS⌝ ∗ LiveSlabPool cfg γ pl s) ∗
-      (ptsTo sp' .full (leBytes64 rb0.x29 ++ leBytes64 rb0.x30) ∗
-        ptsTo (sp' + 0x10#64) .full (leBytes64 rb0.x19 ++ leBytes64 rb0.x20) ∗
-        ptsToUninit (sp' + 0x20#64) 16))
-    (by
-      rw [hf_20.sp_eq, hx0_20]
-      exact Entails.trans (by sep_frame)
-        (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
-          (sepConj_mono_left _ (pure_sepConj_intro_left ⟨hreq1, hlb_ok, hlk_ok⟩ Entails.rfl)))))) ?_
-  refine step_atom_call26_frameX30 (mallocCustomSpec_frameX30 4880 _ _) hcode_calloc hrel20
-    (by decide) (by decide) rfl (by decide +kernel) (by decide)
-    hsp_20_al (Nat.le_refl 4880) (by rw [htgt20]; exact hmalloc) fun rb_m hcs_m => ?_
-  rw [BitVec.add_assoc, show BitVec.ofNat 64 0x20 + 4#64 = 0x24#64 from rfl]
-  have hf_m : CallocFrame rb0 rb_m := CallocFrame.of_call hf_20 hcs_m
-  have hx21_m : rb_m.x21 = rb0.x21 := hcs_m.x21_eq.trans hx21_20
-  have hx19_m : rb_m.x19 = BitVec.ofNat 64 req := hcs_m.x19_eq.trans hx19_20
-  dsimp only [mallocCustomSpec]
-  rw [hf_20.sp_eq, hx0_20]
-  let ptr := rb_m.x0
+          LiveSlabPool cfg γ pl s) ⊢ _)
+      exact pure_sepConj_intro_left hx1 (pure_sepConj_intro_left ⟨hreq1, hlb, hlk⟩ Entails.rfl))
+    fun tp rb0 ab ptr h1 hlt64 => ?_
+  rw [sepConj_comm]
+  refine pure_sepConj_elim_left fun hx1_nat => ?_
+  let req := rb0.x0.toNat
+  let total := rb0.x0.toNat * rb0.x1.toNat
+  have htot_eq : total = req := by dsimp only [total, req]; rw [hx1_nat, Nat.mul_one]
+  have htn : (BitVec.ofNat 64 (rb0.x0.toNat * rb0.x1.toNat)).toNat = req := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt64]; exact htot_eq
+  dsimp only [mSpec, abi1ToV4Spec, mAbi, mallocCustomSpec]
+  rw [htn]
+  refine pure_sepConj_elim_left fun ⟨hptr_nz, hptr_16, hptr_va, hptr_64⟩ => ?_
+  refine pure_sepConj_intro_left hptr_nz ?_
   let s' := (s.1 + req, s.2 + 1)
-  refine Reaches.assert_pure
-    (φ := ptr ≠ 0#64 ∧ ptr.toNat % 16 = 0 ∧
-      ptr.toNat + req ≤ USER_VA_LIMIT ∧ ptr.toNat + req ≤ 2 ^ 64)
-    (by dsimp only [ptr]; sep_frame)
-    fun ⟨hptr_nz, hptr_16, hptr_va, hptr_64⟩ => ?_
-  conv => arg 3; unfold SlabPoolBlock MallocngBlock; rw [LiveSlabPool_eq_exists_heap]; simp only [sepExists_sepConj_left, sepExists_sepConj_right]
-  refine Reaches.exists_left fun bb => Reaches.exists_left fun bk =>
-    Reaches.exists_left fun allocId => Reaches.exists_left fun info => ?_
-  conv => arg 3; unfold MallocngHeapPAt; simp only [sepExists_sepConj_left, sepExists_sepConj_right]
-  refine Reaches.exists_left fun st => Reaches.exists_left fun pe =>
-    Reaches.exists_left fun se => Reaches.exists_left fun retiredIds => ?_
-  refine Reaches.assert_pure
-    (φ := (1 ≤ req ∧ req ≤ Pure.MAX_MALLOC_REQ) ∧
-      (ptr ≠ 0#64 ∧ ptr.toNat % 16 = 0 ∧ ptr.toNat + req ≤ 2 ^ 64 ∧ info.ptr = ptr ∧ info.reqSize = req) ∧
-      (bb ≤ 280000000 ∧ bk ≤ 106 ∧
-        s'.1 ≤ LIVE_SLAB_POOL_MAX_BYTES ∧ s'.2 ≤ LIVE_SLAB_POOL_MAX_BLOCKS) ∧
-      Pure.MallocngStateInv st ∧
-      4096 * st.metaAreas.length + (st.groups.map Pure.GroupDesc.physBytes).sum +
-        0 + pe ≤ maxHeapPhysInit .gib2 ∧
-      LiveSlabPoolStatePred cfg bb bk s'.1 s'.2 st 0 pe 0 se)
-    (by sep_frame)
-    fun ⟨⟨_, hreq_max⟩, hinfo_ok, hbb_bk, hinv, hcap, hP'⟩ => ?_
-  have hrep_al : (pl.symAddr "__malloc_replaced").toNat % 4 = 0 := by
-    rw [hpl_m.sym_malloc_replaced]; exact hpl_m.replaced_align
-  have hrep_bnd : (pl.symAddr "__malloc_replaced").toNat + 4 ≤ 2 ^ 64 := by
-    have := hpl_m.replaced_bound; unfold USER_VA_LIMIT at this
-    rw [hpl_m.sym_malloc_replaced]; omega
-  let R_frame_az : SepProp :=
-    ptsTo sp' .full (leBytes64 rb0.x29 ++ leBytes64 rb0.x30) ∗
-    ptsTo (sp' + 0x10#64) .full (leBytes64 rb0.x19 ++ leBytes64 rb0.x20) ∗
-    ptsToUninit (sp' + 0x20#64) 16 ∗
-    ptsToUninit ptr req
+  conv => lhs; unfold SlabPoolBlock MallocngBlock; rw [LiveSlabPool_eq_exists_heap]
+          simp only [sepExists_sepConj_left, sepExists_sepConj_right]
+  refine sepExists_elim fun bb => sepExists_elim fun bk =>
+    sepExists_elim fun allocId => sepExists_elim fun info => ?_
+  conv => lhs; unfold MallocngHeapPAt; simp only [sepExists_sepConj_left, sepExists_sepConj_right]
+  refine sepExists_elim fun st => sepExists_elim fun pe =>
+    sepExists_elim fun se => sepExists_elim fun retiredIds => ?_
+  refine Entails.trans
+    (by sep_perm : _ ⊢
+      ⌜1 ≤ req ∧ req ≤ Pure.MAX_MALLOC_REQ⌝ ∗
+      ⌜ptr ≠ 0#64 ∧ ptr.toNat % 16 = 0 ∧ ptr.toNat + req ≤ 2 ^ 64 ∧ info.ptr = ptr ∧ info.reqSize = req⌝ ∗
+      ⌜bb ≤ 280000000 ∧ bk ≤ 106 ∧ s'.1 ≤ LIVE_SLAB_POOL_MAX_BYTES ∧ s'.2 ≤ LIVE_SLAB_POOL_MAX_BLOCKS⌝ ∗
+      ⌜Pure.MallocngStateInv st ∧
+        4096 * st.metaAreas.length + (st.groups.map Pure.GroupDesc.physBytes).sum +
+          0 + pe ≤ maxHeapPhysInit .gib2 ∧
+        LiveSlabPoolStatePred cfg bb bk s'.1 s'.2 st 0 pe 0 se⌝ ∗
+      (ptsToUninit ptr req ∗
+        ghostNatMapFrag γ allocId .full (Pure.encodeBlockInfo info) ∗
+        ghostNatMapAuth γ st.allocTable ∗
+        sepList (fun aid => ghostNatMapFrag γ aid .full []) retiredIds ∗
+        mallocCtxSep (pl.atomAddr malloc_contextAtom.id) st ∗
+        ptsToU32 (pl.atomAddr malloc_replacedAtom.id) .full 0#32 ∗
+        ptsToU32 (pl.atomAddr malloc_lockAtom.id) .full 0#32 ∗
+        brkOwn st.brkStart st.brkCur ∗ ErrnoOwn ∗
+        protNoneRange st.availMetaAreaBrk (4096 * st.availMetaAreas) ∗
+        sepList (metaAreaSep st.secret) st.metaAreas ∗
+        sepList (freeMetaNodeSep st.freeMetaRing) st.freeMetaRing.zipIdx ∗
+        physMem (0 + pe) ∗ vaSlotsAt .gib2 (0 + se) ∗
+        sepList (groupSepAt .gib2) st.groups)) ?_
+  refine pure_sepConj_elim_left fun ⟨hreq1, hreq_max⟩ =>
+    pure_sepConj_elim_left fun hinfo_ok =>
+    pure_sepConj_elim_left fun hbb_bk =>
+    pure_sepConj_elim_left fun ⟨hinv, hcap, hP'⟩ => ?_
+  let azAbi := mallocAllzeropOpenSpecAt .gib2 γ pl st retiredIds allocId ptr req pe se
+  let azSpec := abi1ToV4Spec azAbi
+  have hAzCall : azCalls azSpec := ⟨st, retiredIds, allocId, ptr, req, pe, se, rfl⟩
   let R_mid : SepProp :=
     MallocngBlockWithId γ allocId ptr req ∗
     ghostNatMapAuth γ st.allocTable ∗
@@ -716,232 +751,72 @@ theorem calloc_liveSlabPool_uninit_sym_ok {cfg : Pure.SlabPoolBounds}
     sepList (freeMetaNodeSep st.freeMetaRing) st.freeMetaRing.zipIdx ∗
     physMem pe ∗ vaSlotsAt .gib2 se ∗
     sepList (groupSepAt .gib2) st.groups
+  let R_out : SepProp := SlabPoolBlock γ ptr req ∗ LiveSlabPool cfg γ pl s'
   have hmk_wid : ghostNatMapFrag γ allocId .full (Pure.encodeBlockInfo info) ⊢
       MallocngBlockWithId γ allocId ptr req := by
     unfold MallocngBlockWithId
     refine Entails.trans ?_ (sepExists_intro _ info)
     exact pure_sepConj_intro_left hinfo_ok Entails.rfl
-  refine Reaches.mono_pre
-    (P' := ctx ∗ regsOwn rb_m ∗
-      ptsToU32 (pl.symAddr "__malloc_replaced") .full 0#32 ∗
-      (StackBelow sp' 4880 ∗ R_mid ∗ R_frame_az))
+  refine Entails.trans
+    (Q := ptsToUninit ptr total ∗ ptsToU32 (pl.atomAddr malloc_replacedAtom.id) .full 0#32 ∗ R_mid)
     (by
-      rw [hpl_m.sym_malloc_replaced]
-      try unfold allocMetaStateSepAt
+      rw [htot_eq]
       simp only [Nat.zero_add]
-      dsimp only [sp', ptr, req, s', R_mid, R_frame_az]
+      dsimp only [R_mid]
       refine Entails.trans
-        (stepPull_free (A := ghostNatMapFrag γ allocId .full (Pure.encodeBlockInfo info))
-          (B := emp) (by sep_frame; exact Entails.rfl) (by sep_frame; exact Entails.rfl)) ?_
-      refine Entails.trans (sepConj_mono hmk_wid Entails.rfl) ?_
-      sep_frame) ?_
-  have hrb_m : rb_m = { rb_m with sp := sp', x0 := ptr, x19 := BitVec.ofNat 64 req, x21 := rb0.x21 } := by
-    rw [AtomSep.MachineRegs.eta_eq rb_m, hf_m.sp_eq, hx19_m, hx21_m]
-  rw [hrb_m]
-  sym_steps 1
-  sym_branch hcbz_ptr
-  · exfalso; exact hptr_nz (by simpa using hcbz_ptr)
-  sym_steps 2
-  sym_branch _hcbz_rep
-  refine reaches_bind_regs_calloc fun rb_ac hrb_ac => ?_
-  have hf_ac : CallocFrame rb0 rb_ac :=
-    CallocFrame.of_simd_eq hf_m (by rw [hrb_ac]) (by rw [hrb_ac]; exact hf_m.x22_eq)
-      (by rw [hrb_ac]; exact hf_m.x23_eq) (by rw [hrb_ac]; exact hf_m.x24_eq)
-      (by rw [hrb_ac]; exact hf_m.x25_eq) (by rw [hrb_ac]; exact hf_m.x26_eq)
-      (by rw [hrb_ac]; exact hf_m.x27_eq) (by rw [hrb_ac]; exact hf_m.x28_eq) (by rw [hrb_ac])
-  have hx21_ac : rb_ac.x21 = rb0.x21 := by rw [hrb_ac]
-  have hx19_ac : rb_ac.x19 = BitVec.ofNat 64 req := by rw [hrb_ac]
-  have hx20_ac : rb_ac.x20 = ptr := by rw [hrb_ac]
-  have hx0_ac : rb_ac.x0 = ptr := by rw [hrb_ac]
-  have hsp_ac : rb_ac.sp = sp' := by rw [hrb_ac]
-  have hsp_al_ac : rb_ac.sp.toNat % 16 = 0 := by rw [hsp_ac]; exact hsp'_al
-  let azSpec := mallocAllzeropOpenSpecAt .gib2 γ pl st retiredIds allocId ptr req pe se
-  have haz_ok : AbiCallOk onExit (pl.symAddr "__malloc_allzerop") ctx azSpec := by
-    rw [hpl_cal.sym_allzerop]
-    exact malloc_allzerop_open_atom_ok_at hpl_m hcode_allzerop hsc_ro
-      st retiredIds allocId ptr req pe se
-  have hrel_ac : relocSiteAt callocAtom.relocs 0xac =
-      some { offset := 0xac, kind := .call26, target := .sym "__malloc_allzerop" true, addend := 0 } := by
-    decide +kernel
-  have htgt_ac : pl.callTarget callocAtom.id 0xac (.sym "__malloc_allzerop" true) =
-      pl.symAddr "__malloc_allzerop" := by
-    rw [LinkPlacement.callTarget_of_veneerAt_none _ _ _ _ hpl_cal.ven_calloc_allzerop]; rfl
-  have hpre_ac :
-      (ctx ∗ regsOwn rb_ac ∗
-        (ptsToU32 (pl.symAddr "__malloc_replaced") .full 0#32 ∗
-          (StackBelow sp' 4880 ∗ R_mid ∗ R_frame_az))) ⊢
-      (ctx ∗ regsOwn rb_ac ∗ StackBelow rb_ac.sp 4880 ∗ azSpec.pre rb_ac ∗ R_frame_az) := by
-    rw [hpl_m.sym_malloc_replaced, hsp_ac]
-    dsimp only [azSpec, mallocAllzeropOpenSpecAt, R_mid]
-    unfold mmapOpenHeapSepAt allocMetaStateSepAt
-    have hp_az : rb_ac.x0 = ptr ∧ Pure.MallocngStateInv st := ⟨hx0_ac, hinv⟩
-    sep_frame
-  refine Reaches.mono_pre hpre_ac ?_
-  refine step_atom_call26_frameX30
-    (mallocAllzeropOpenSpecAt_frameX30 .gib2 γ pl st retiredIds allocId ptr req pe se)
-    hcode_calloc hrel_ac (by decide) (by decide) hpl_cal.ndef_allzerop
-    (by decide +kernel) (by decide) hsp_al_ac (Nat.zero_le 4880)
-    (by rw [htgt_ac]; exact haz_ok) fun rb_az hcs_az => ?_
-  rw [BitVec.add_assoc, show BitVec.ofNat 64 0xac + 4#64 = 0xb0#64 from rfl]
-  have hf_az : CallocFrame rb0 rb_az := CallocFrame.of_call hf_ac hcs_az
-  have hx21_az : rb_az.x21 = rb0.x21 := hcs_az.x21_eq.trans hx21_ac
-  have hx19_az : rb_az.x19 = BitVec.ofNat 64 req := hcs_az.x19_eq.trans hx19_ac
-  have hx20_az : rb_az.x20 = ptr := hcs_az.x20_eq.trans hx20_ac
-  let R_out : SepProp := SlabPoolBlock γ ptr req ∗ LiveSlabPool cfg γ pl s'
-  have hfold_az :
-      (ctx ∗ regsOwn rb_az ∗ StackBelow rb_ac.sp 4880 ∗ azSpec.post rb_ac rb_az ∗ R_frame_az) ⊢
-      (⌜rb_az.x0 = 0#64 ∨ rb_az.x0 = 1#64⌝ ∗
-        (ctx ∗ regsOwn rb_az ∗ callocStackFastSep rb0 sp' (4928 - 48) ∗
-          ptsToUninit ptr req ∗ R_out)) := by
-    rw [hsp_ac]
-    dsimp only [azSpec, mallocAllzeropOpenSpecAt, R_frame_az, R_out]
-    unfold callocStackFastSep
-    conv => lhs; simp only [sepExists_sepConj_left, sepExists_sepConj_right]
-    refine sepExists_elim fun gPos => sepExists_elim fun hgPos =>
-      sepExists_elim fun idx => sepExists_elim fun hidx => sepExists_elim fun off => ?_
-    have hheap : mmapOpenHeapSepAt .gib2 γ pl st retiredIds pe se ⊢
-        MallocngHeapPAt .gib2 (LiveSlabPoolStatePred cfg bb bk s'.1 s'.2) γ pl 0 0 := by
-      have hp0 : 0 + pe = pe := Nat.zero_add _
-      have hs0 : 0 + se = se := Nat.zero_add _
-      rw [← hp0, ← hs0]
-      exact mmapOpenHeapSepAt_to_heapPAt hinv hcap hP'
-    have hblk_pack : MallocngBlockWithId γ allocId ptr req ⊢ SlabPoolBlock γ ptr req :=
-      pure_sepConj_intro_left ⟨hreq1, hreq_max⟩ MallocngBlockWithId_to_block
-    have hpool_pack :
-        MallocngHeapPAt .gib2 (LiveSlabPoolStatePred cfg bb bk s'.1 s'.2) γ pl 0 0 ⊢
-          LiveSlabPool cfg γ pl s' := by
-      rw [LiveSlabPool_eq_exists_heap]
-      refine Entails.trans ?_ (sepExists_intro _ bb)
-      refine Entails.trans ?_ (sepExists_intro _ bk)
-      exact pure_sepConj_intro_left hbb_bk Entails.rfl
-    refine Entails.trans
-      (by sep_perm : _ ⊢
-        ⌜(st.groups[gPos]'hgPos).slots[idx]'hidx = .userAlloc allocId req off ∧
-          rb_az.x0 = allzeropGroupResult (st.groups[gPos]'hgPos)⌝ ∗
-          (ctx ∗ regsOwn rb_az ∗
-            (ptsTo sp' .full (leBytes64 rb0.x29 ++ leBytes64 rb0.x30) ∗
-              ptsTo (sp' + 0x10#64) .full (leBytes64 rb0.x19 ++ leBytes64 rb0.x20) ∗
-              ptsToUninit (sp' + 0x20#64) 16 ∗ StackBelow sp' 4880) ∗
-            ptsToUninit ptr req ∗
-            MallocngBlockWithId γ allocId ptr req ∗
-            mmapOpenHeapSepAt .gib2 γ pl st retiredIds pe se)) ?_
-    refine pure_sepConj_elim_left fun ⟨_, hx0_az⟩ => ?_
-    have h01 : rb_az.x0 = 0#64 ∨ rb_az.x0 = 1#64 := by
-      rw [hx0_az]; exact allzeropGroupResult_zero_or_one _
-    refine pure_sepConj_intro_left h01 ?_
-    exact sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
-      (sepConj_mono_right _ (sepConj_mono hblk_pack (Entails.trans hheap hpool_pack)))))
-  refine Reaches.mono_pre hfold_az (Reaches.pure_left fun haz01 => ?_)
-  apply slab_reaches_abi_bupd_post
-  rcases haz01 with hx0_az | hx0_az
-  · have hrb_az : rb_az = { rb_az with x0 := 0#64 } := by
-      rw [AtomSep.MachineRegs.eta_eq rb_az, hx0_az]
-    rw [hrb_az]
-    sym_branch _hcbz_az
-    refine reaches_bind_regs_calloc fun rb_38 hrb_38 => ?_
-    have hf_38 : CallocFrame rb0 rb_38 :=
-      CallocFrame.of_simd_eq hf_az (by rw [hrb_38]; exact hf_az.sp_eq)
-        (by rw [hrb_38]; exact hf_az.x22_eq) (by rw [hrb_38]; exact hf_az.x23_eq)
-        (by rw [hrb_38]; exact hf_az.x24_eq) (by rw [hrb_38]; exact hf_az.x25_eq)
-        (by rw [hrb_38]; exact hf_az.x26_eq) (by rw [hrb_38]; exact hf_az.x27_eq)
-        (by rw [hrb_38]; exact hf_az.x28_eq) (by rw [hrb_38])
-    refine Reaches.mono_post ?_
-      (step_calloc_clear_38 (cap := 4928) (R := R_out)
-        hcode_calloc hpl_cal.ven_calloc_memset1 hpl_cal.ven_calloc_memset2 hmemset
-        hsp0 hsp48 (by decide) hptr_nz hptr_64 hf_38
-        (by rw [hrb_38]; exact hx21_az)
-        (by rw [hrb_38]; exact hx19_az)
-        (by rw [hrb_38]; exact hx20_az))
-    intro _
-    dsimp only [callocClearPost, R_out]
-    refine sepConj_mono_right _ (sepExists_mono fun rb' => sepConj_mono_right _
-      (sepConj_mono_right _ (sepConj_mono_right _ ?_)))
-    refine pure_sepConj_elim_left fun hx0' => ?_
-    rw [hx0']
-    have huninit : ptsTo ptr .full (List.replicate req 0#8) ⊢ |==> ptsToUninit ptr req := by
-      simpa using ptsTo_uninit_of_full ptr (List.replicate req 0#8)
-    refine Entails.trans (sepConj_mono_left _ huninit) ?_
-    refine Entails.trans (bupd_frame_r _ _) (bupd_mono ?_)
-    exact pure_sepConj_intro_left ⟨hptr_nz, hptr_16, hptr_va, hptr_64⟩ Entails.rfl
-  · have hrb_az : rb_az =
-        { rb_az with sp := sp', x0 := 1#64, x19 := BitVec.ofNat 64 req,
-                     x20 := ptr, x21 := rb0.x21 } := by
-      rw [AtomSep.MachineRegs.eta_eq rb_az, hf_az.sp_eq, hx0_az, hx19_az, hx20_az, hx21_az]
-    refine Reaches.mono_pre
-      (P' := ctx ∗ regsOwn rb_az ∗
-        ptsTo sp' .full (leBytes64 rb0.x29 ++ leBytes64 rb0.x30) ∗
-        ptsTo (sp' + 0x10#64) .full (leBytes64 rb0.x19 ++ leBytes64 rb0.x20) ∗
-        ptsToUninit (sp' + 0x20#64) 16 ∗
-        StackBelow sp' 4880 ∗
-        ptsToUninit ptr req ∗ R_out)
-      (by unfold callocStackFastSep; sep_perm) ?_
-    rw [hrb_az]
-    sym_branch _hcbz_one
-    dsimp only [sp']
-    sym_steps 3
-    refine reaches_bind_regs_calloc fun rb_c0 hrb_c0 => ?_
-    have hstack_upd :
-        (ptsTo sp' .full (leBytes64 rb0.x29 ++ leBytes64 rb0.x30) ∗
-          ptsTo (sp' + 0x10#64) .full (leBytes64 rb0.x19 ++ leBytes64 rb0.x20) ∗
-          ptsToUninit (sp' + 0x20#64) 16 ∗
-          StackBelow sp' 4880) ⊢
-        |==> StackBelow rb0.sp 4928 := by
-      have hu0 : ptsTo sp' .full (leBytes64 rb0.x29 ++ leBytes64 rb0.x30) ⊢
-          |==> ptsToUninit sp' 16 := by
-        simpa [List.length_append, AtomSep.Pure.leBytes64_length] using
-          ptsTo_uninit_of_full sp' (leBytes64 rb0.x29 ++ leBytes64 rb0.x30)
-      have hu1 : ptsTo (sp' + 0x10#64) .full (leBytes64 rb0.x19 ++ leBytes64 rb0.x20) ⊢
-          |==> ptsToUninit (sp' + 0x10#64) 16 := by
-        simpa [List.length_append, AtomSep.Pure.leBytes64_length] using
-          ptsTo_uninit_of_full (sp' + 0x10#64) (leBytes64 rb0.x19 ++ leBytes64 rb0.x20)
-      have h48_eq :
-          (StackBelow sp' 4880 ∗
-            (ptsToUninit sp' 16 ∗ ptsToUninit (sp' + 0x10#64) 16 ∗
-              ptsToUninit (sp' + 0x20#64) 16)) =
-          StackBelow rb0.sp 4928 := by
-        rw [← stack48_split_calloc sp']
-        dsimp only [sp']
-        change (StackBelow (rb0.sp - BitVec.ofNat 64 48) (4928 - 48) ∗
-            ptsToUninit (rb0.sp - BitVec.ofNat 64 48) 48) = StackBelow rb0.sp 4928
-        rw [stackBelow_free_uninit hsp48, Nat.sub_add_cancel (by decide : 48 ≤ 4928)]
-      rw [← h48_eq]
-      refine Entails.trans
-        (sepConj_mono hu0 (Entails.trans (sepConj_mono hu1 Entails.rfl) (bupd_frame_r _ _))) ?_
-      exact Entails.trans (bupd_sepConj _ _) (bupd_mono (by sep_perm))
-    refine Reaches.bupd_left
-      (Q := ctx ∗ regsOwn rb_c0 ∗ StackBelow rb0.sp 4928 ∗ ptsToUninit ptr req ∗ R_out)
-      (by
-        dsimp only [sp'] at hstack_upd ⊢
-        refine Entails.trans
-          (by sep_perm : _ ⊢
-            (ptsTo (rb0.sp - 48#64) .full (leBytes64 rb0.x29 ++ leBytes64 rb0.x30) ∗
-              ptsTo (rb0.sp - 48#64 + 16#64) .full (leBytes64 rb0.x19 ++ leBytes64 rb0.x20) ∗
-              ptsToUninit (rb0.sp - 48#64 + 32#64) 16 ∗ StackBelow (rb0.sp - 48#64) 4880) ∗
-            (ctx ∗ regsOwn rb_c0 ∗ ptsToUninit ptr req ∗ R_out)) ?_
-        exact Entails.trans (Entails.trans (sepConj_mono_left _ hstack_upd) (bupd_frame_r _ _))
-          (bupd_mono (by sep_perm))) ?_
-    rw [hrb_c0]
-    sym_steps 1
-    refine reaches_bind_regs_calloc fun rb_ret hrb_ret => ?_
-    have hcs_ret : CalleeSavedPreserved rb0 rb_ret := by
-      rw [hrb_ret]
-      exact ⟨rfl, rfl, rfl, hf_az.x22_eq, hf_az.x23_eq, hf_az.x24_eq, hf_az.x25_eq,
-        hf_az.x26_eq, hf_az.x27_eq, hf_az.x28_eq, rfl, rfl,
-        hf_az.d8_eq, hf_az.d9_eq, hf_az.d10_eq, hf_az.d11_eq,
-        hf_az.d12_eq, hf_az.d13_eq, hf_az.d14_eq, hf_az.d15_eq⟩
-    have hx0_ret : rb_ret.x0 = ptr := by rw [hrb_ret]
-    refine Reaches.mono_pre ?_ (Reaches.refl_post _ _ _)
-    refine pure_sepConj_intro_left rfl ?_
-    refine Entails.trans ?_ (sepExists_intro _ rb_ret)
-    refine pure_sepConj_intro_left hcs_ret ?_
-    rw [hx0_ret]
-    dsimp only [R_out]
-    refine Entails.trans
-      (by sep_cancel : _ ⊢ regsOwn rb_ret ∗ StackBelow rb0.sp 4928 ∗
-        (ptsToUninit ptr req ∗ SlabPoolBlock γ ptr req ∗ LiveSlabPool cfg γ pl s')) ?_
-    exact sepConj_mono_right _ (sepConj_mono_right _
-      (Entails.trans (pure_sepConj_intro_left ⟨hptr_nz, hptr_16, hptr_va, hptr_64⟩ Entails.rfl)
-        (bupd_intro _)))
+        (by sep_perm : _ ⊢ ghostNatMapFrag γ allocId .full (Pure.encodeBlockInfo info) ∗ _) ?_
+      refine Entails.trans (sepConj_mono_left _ hmk_wid) (by sep_perm)) ?_
+  refine calloc_after_malloc_either_v4
+    (azSpec := azSpec) (F_az := emp) (R_out := R_out)
+    rfl
+    (Or.inr (Or.inl ⟨rfl, rfl, hAzCall⟩))
+    (Or.inr (Or.inr ⟨rfl, rfl, rfl⟩))
+    h1 hlt64 hptr_nz (by rw [htot_eq]; exact hptr_64)
+    (by
+      dsimp only [azSpec, abi1ToV4Spec, azAbi, mallocAllzeropOpenSpecAt, R_mid]
+      unfold mmapOpenHeapSepAt allocMetaStateSepAt
+      rw [sepConj_emp]
+      exact pure_sepConj_intro_left ⟨rfl, hinv⟩ (by sep_perm))
+    (fun rv => by
+      rw [sepConj_emp]
+      dsimp only [azSpec, abi1ToV4Spec, azAbi, mallocAllzeropOpenSpecAt, R_out]
+      refine sepExists_elim fun gPos => sepExists_elim fun hgPos =>
+        sepExists_elim fun idx => sepExists_elim fun hidx => sepExists_elim fun off => ?_
+      refine pure_sepConj_elim_left fun ⟨_, hrv⟩ => ?_
+      have h01 : rv = 0#64 ∨ rv = 1#64 := by rw [hrv]; exact allzeropGroupResult_zero_or_one _
+      have hheap : mmapOpenHeapSepAt .gib2 γ pl st retiredIds pe se ⊢
+          MallocngHeapPAt .gib2 (LiveSlabPoolStatePred cfg bb bk s'.1 s'.2) γ pl 0 0 := by
+        have hp0 : 0 + pe = pe := Nat.zero_add _
+        have hs0 : 0 + se = se := Nat.zero_add _
+        rw [← hp0, ← hs0]
+        exact mmapOpenHeapSepAt_to_heapPAt hinv hcap hP'
+      have hblk_pack : MallocngBlockWithId γ allocId ptr req ⊢ SlabPoolBlock γ ptr req :=
+        pure_sepConj_intro_left ⟨hreq1, hreq_max⟩ MallocngBlockWithId_to_block
+      have hpool_pack :
+          MallocngHeapPAt .gib2 (LiveSlabPoolStatePred cfg bb bk s'.1 s'.2) γ pl 0 0 ⊢
+            LiveSlabPool cfg γ pl s' := by
+        rw [LiveSlabPool_eq_exists_heap]
+        refine Entails.trans ?_ (sepExists_intro _ bb)
+        refine Entails.trans ?_ (sepExists_intro _ bk)
+        exact pure_sepConj_intro_left hbb_bk Entails.rfl
+      exact pure_sepConj_intro_left h01
+        (sepConj_mono hblk_pack (Entails.trans hheap hpool_pack)))
+    (abi1ToV4Spec_post_other azAbi [.int .w64 ptr])
+    (by
+      rw [htot_eq, emp_sepConj]
+      dsimp only [slabCallocCustomSpec, R_out, s', req]
+      have huninit : ptsTo ptr .full (List.replicate rb0.x0.toNat 0#8) ⊢
+          |==> ptsToUninit ptr rb0.x0.toNat := by
+        simpa using ptsTo_uninit_of_full ptr (List.replicate rb0.x0.toNat 0#8)
+      refine Entails.trans (sepConj_mono_left _ huninit) ?_
+      refine Entails.trans (bupd_frame_r _ _) (bupd_mono ?_)
+      exact pure_sepConj_intro_left ⟨hptr_nz, hptr_16, hptr_va, hptr_64⟩ Entails.rfl)
+    (by
+      rw [htot_eq, emp_sepConj]
+      dsimp only [slabCallocCustomSpec, R_out, s', req]
+      exact Entails.trans
+        (pure_sepConj_intro_left ⟨hptr_nz, hptr_16, hptr_va, hptr_64⟩ Entails.rfl)
+        (bupd_intro _))
 
 /-! ## 4. `LiveSlabPool` Growth `realloc` & Fixed-Request Wrappers -/
 

@@ -78,14 +78,14 @@ attribute [local simp]
 private theorem mal_len2 {args : List String} (hlen : args.length = 2)
     (hmal : ArgvShapeOk args = false) (h0 : 0 < args.length) :
     args[0] ≠ "send" ∧ args[0] ≠ "recv" := by
-  rcases args with _ | ⟨x0, _ | ⟨x1, _ | ⟨_, _⟩⟩⟩ <;> try (simp at hlen)
+  rcases args with _ | ⟨x0, _ | ⟨x1, _ | ⟨_, _⟩⟩⟩ <;> simp at hlen
   exact ⟨fun h => by subst h; simp [ArgvShapeOk] at hmal,
     fun h => by subst h; simp [ArgvShapeOk] at hmal⟩
 
 private theorem mal_len3 {args : List String} (hlen : args.length = 3)
     (hmal : ArgvShapeOk args = false) (h0 : 0 < args.length) :
     args[0] ≠ "init" ∧ args[0] ≠ "keygen" := by
-  rcases args with _ | ⟨x0, _ | ⟨x1, _ | ⟨x2, _ | ⟨_, _⟩⟩⟩⟩ <;> try (simp at hlen)
+  rcases args with _ | ⟨x0, _ | ⟨x1, _ | ⟨x2, _ | ⟨_, _⟩⟩⟩⟩ <;> simp at hlen
   exact ⟨fun h => by subst h; simp [ArgvShapeOk] at hmal,
     fun h => by subst h; simp [ArgvShapeOk] at hmal⟩
 
@@ -262,7 +262,8 @@ theorem main_parse_malformed_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
         simp only [beq_iff_eq] at hbr_send
         have hw32 : word32OfBytesLE [b0, b1, b2, b3] 0 = 0x646e6573#32 :=
           BitVec.eq_of_toNat_eq (by simpa using congrArg BitVec.toNat hbr_send)
-        exact hnot_send (printableAscii_eq_of_bytesOfString_eq ha0_asc (by decide)
+        exact hnot_send (printableAscii_eq_of_bytesOfString_eq ha0_asc
+          (fun c hc => of_decide_eq_true ((List.all_eq_true (p := fun c : Char => decide (c.toNat < 256))).mp (by decide) c hc))
           (hbs0_eq.symm.trans (hbs4 ▸ four_bytes_eq_of_word32 rfl hw32)))
       · sym_steps 4
         sym_branch hbr_recv
@@ -285,7 +286,8 @@ theorem main_parse_malformed_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
           have hb := bne_eq_false_iff_eq.mp hbr_recv
           have hw32 : word32OfBytesLE [b0, b1, b2, b3] 0 = 0x76636572#32 :=
             BitVec.eq_of_toNat_eq (by simpa using congrArg BitVec.toNat hb)
-          exact hnot_recv (printableAscii_eq_of_bytesOfString_eq ha0_asc (by decide)
+          exact hnot_recv (printableAscii_eq_of_bytesOfString_eq ha0_asc
+            (fun c hc => of_decide_eq_true ((List.all_eq_true (p := fun c : Char => decide (c.toNat < 256))).mp (by decide) c hc))
             (hbs0_eq.symm.trans (hbs4 ▸ four_bytes_eq_of_word32 rfl hw32)))
   · -- `pairs.length ≠ 2`, starts at `mainAtom + 0x1b0`
     simp only [h2, ↓reduceIte]
@@ -381,7 +383,8 @@ theorem main_parse_malformed_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
           have hb := bne_eq_false_iff_eq.mp hbr_init
           have hw32 : word32OfBytesLE [b0, b1, b2, b3] 0 = 0x74696e69#32 :=
             BitVec.eq_of_toNat_eq (by simpa using congrArg BitVec.toNat hb)
-          exact hnot_init (printableAscii_eq_of_bytesOfString_eq ha0_asc (by decide)
+          exact hnot_init (printableAscii_eq_of_bytesOfString_eq ha0_asc
+            (fun c hc => of_decide_eq_true ((List.all_eq_true (p := fun c : Char => decide (c.toNat < 256))).mp (by decide) c hc))
             (hbs0_eq.symm.trans (hbs4 ▸ four_bytes_eq_of_word32 rfl hw32)))
       · sym_steps 1
         sym_branch hbr_ne6
@@ -464,7 +467,8 @@ theorem main_parse_malformed_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
                   simp at h
                   have := (word16OfBytesLE [b4, b5] 0).isLt
                   omega)
-              exact hnot_kg (printableAscii_eq_of_bytesOfString_eq ha0_asc (by decide)
+              exact hnot_kg (printableAscii_eq_of_bytesOfString_eq ha0_asc
+                (fun c hc => of_decide_eq_true ((List.all_eq_true (p := fun c : Char => decide (c.toNat < 256))).mp (by decide) c hc))
                 (hbs0_eq.symm.trans (hbs6 ▸ six_bytes_eq_of_words hw4 hw2)))
             · dsimp only at hbr_kg; exact absurd hbr_kg (by decide)
 

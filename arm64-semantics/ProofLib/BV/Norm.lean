@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib.BV.Flags
+public import ProofLib.BV.FlagsCore
 public import ProofLib.Pure.Align
 public meta import Lean
 
@@ -89,6 +89,232 @@ theorem bv_setWidth_xor {w v : Nat} (x y : BitVec w) :
 theorem bv_toInt_signExtend_of_le {w v : Nat} (x : BitVec w) (h : w ≤ v) :
     (x.signExtend v).toInt = x.toInt :=
   BitVec.toInt_signExtend_of_le h
+
+/-- Widening `x : BitVec w` to `v ≥ w` preserves all bits, so any outer `setWidth u` collapses. -/
+theorem bv_setWidth_setWidth_of_le_left {w v u : Nat} (x : BitVec w) (h : w ≤ v) :
+    (x.setWidth v).setWidth u = x.setWidth u := by
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi
+  simp only [BitVec.getLsbD_setWidth, hi, decide_true, Bool.true_and]
+  by_cases hlt : i < w
+  · simp [show i < v by omega]
+  · simp [BitVec.getLsbD_of_ge x i (by omega)]
+
+/-- Casting `0#w` to any width `v` yields `0#v`. -/
+theorem bv_setWidth_zero {w v : Nat} : (0#w).setWidth v = 0#v :=
+  BitVec.setWidth_zero v w
+
+/-- Sign-extending `x : BitVec w` to the same width `w` is the identity. -/
+theorem bv_signExtend_self {w : Nat} (x : BitVec w) : x.signExtend w = x :=
+  BitVec.signExtend_eq x
+
+/-- Sign-extending `0#w` to any width `v` yields `0#v`. -/
+theorem bv_signExtend_zero {w v : Nat} : (0#w).signExtend v = 0#v := by
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi
+  simp only [BitVec.getLsbD_signExtend, hi, decide_true, Bool.true_and,
+    BitVec.getLsbD_zero, BitVec.msb_zero, ite_self]
+
+/-- Truncating a sign-extension `x.signExtend n` to width `m ≤ n` equals `x.signExtend m`. -/
+theorem bv_setWidth_signExtend_of_le {w m n : Nat} (x : BitVec w) (h : m ≤ n) :
+    (x.signExtend n).setWidth m = x.signExtend m := by
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi
+  simp only [BitVec.getLsbD_setWidth, BitVec.getLsbD_signExtend, hi,
+    Nat.lt_of_lt_of_le hi h, decide_true, Bool.true_and]
+
+/-- Nested sign-extension collapses whenever the inner extension does not narrow (`w₁ ≤ w₂`). -/
+theorem bv_signExtend_signExtend_of_le {w₁ w₂ w₃ : Nat} (x : BitVec w₁) (h : w₁ ≤ w₂) :
+    (x.signExtend w₂).signExtend w₃ = x.signExtend w₃ := by
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi
+  simp only [BitVec.getLsbD_signExtend, hi, decide_true, Bool.true_and]
+  by_cases hi₂ : i < w₂
+  · simp [hi₂]
+  · simp only [hi₂, ↓reduceIte, BitVec.msb_eq_getLsbD_last, BitVec.getLsbD_signExtend]
+    by_cases hw₂ : w₂ = 0
+    · subst hw₂
+      have hw₁ : w₁ = 0 := by omega
+      subst hw₁
+      simp
+    · have hlt : w₂ - 1 < w₂ := by omega
+      by_cases hlt1 : w₂ - 1 < w₁
+      · have heq : w₁ = w₂ := by omega
+        subst heq
+        simp [hlt, hi₂]
+      · have hni : ¬ i < w₁ := by omega
+        simp [hlt, hlt1, hni]
+
+/-- Sign-extending a strictly zero-extended value (`w₁ < w₂`) collapses to `setWidth`. -/
+theorem bv_signExtend_setWidth_of_lt {w₁ w₂ w₃ : Nat} (x : BitVec w₁) (h : w₁ < w₂) :
+    (x.setWidth w₂).signExtend w₃ = x.setWidth w₃ := by
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi
+  simp only [BitVec.getLsbD_signExtend, BitVec.getLsbD_setWidth, hi, decide_true, Bool.true_and]
+  by_cases hi₂ : i < w₂
+  · simp [hi₂]
+  · have hmsb : (x.setWidth w₂).msb = false := by
+      rw [BitVec.msb_eq_getLsbD_last, BitVec.getLsbD_setWidth]
+      simp [BitVec.getLsbD_of_ge x (w₂ - 1) (by omega)]
+    simp [hi₂, hmsb, BitVec.getLsbD_of_ge x i (by omega)]
+
+/-- Sign-extending a strictly zero-extended value (`w₁ < w₂`) collapses to `zeroExtend`. -/
+theorem bv_signExtend_zeroExtend_of_lt {w₁ w₂ w₃ : Nat} (x : BitVec w₁) (h : w₁ < w₂) :
+    (x.zeroExtend w₂).signExtend w₃ = x.setWidth w₃ :=
+  bv_signExtend_setWidth_of_lt x h
+
+/-- Logical right shift commutes with widening `setWidth` (`w ≤ m`). -/
+theorem bv_setWidth_ushiftRight_of_le {w m : Nat} (x : BitVec w) (k : Nat) (h : w ≤ m) :
+    x.setWidth m >>> k = (x >>> k).setWidth m := by
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi
+  simp only [BitVec.getLsbD_ushiftRight, BitVec.getLsbD_setWidth, hi, decide_true, Bool.true_and]
+  by_cases hlt : k + i < w
+  · simp [show k + i < m by omega]
+  · simp [BitVec.getLsbD_of_ge x (k + i) (by omega)]
+
+/-- Distribute narrowing `setWidth` (`v ≤ w`) over bitvector addition. -/
+theorem bv_setWidth_add_of_le {w v : Nat} (x y : BitVec w) (h : v ≤ w) :
+    (x + y).setWidth v = x.setWidth v + y.setWidth v :=
+  BitVec.setWidth_add x y h
+
+/-- Distribute narrowing `setWidth` (`v ≤ w`) over bitvector subtraction. -/
+theorem bv_setWidth_sub_of_le {w v : Nat} (x y : BitVec w) (h : v ≤ w) :
+    (x - y).setWidth v = x.setWidth v - y.setWidth v := by
+  have h1 := congrArg (BitVec.setWidth v) (BitVec.sub_add_cancel x y)
+  rw [BitVec.setWidth_add _ _ h] at h1
+  have h2 := congrArg (· - y.setWidth v) h1
+  simpa [BitVec.add_sub_cancel] using h2
+
+/-- Distribute narrowing `setWidth` (`v ≤ w`) over bitvector multiplication. -/
+theorem bv_setWidth_mul_of_le {w v : Nat} (x y : BitVec w) (h : v ≤ w) :
+    (x * y).setWidth v = x.setWidth v * y.setWidth v :=
+  BitVec.setWidth_mul x y h
+
+/-- Distribute narrowing `setWidth` (`v ≤ w`) over logical left shift. -/
+theorem bv_setWidth_shiftLeft_of_le {w v : Nat} (x : BitVec w) (k : Nat) (h : v ≤ w) :
+    (x <<< k).setWidth v = x.setWidth v <<< k :=
+  BitVec.setWidth_shiftLeft_of_le h
+
+/-- Truncating a zero-extension to width `n ≤ m` collapses to `x.setWidth n`. -/
+theorem bv_truncate_zeroExtend_eq {w m n : Nat} (x : BitVec w) (h : n ≤ m) :
+    (x.zeroExtend m).truncate n = x.setWidth n :=
+  BitVec.setWidth_setWidth_of_le x h
+
+/-- Shifting right by `0` is the identity. -/
+theorem bv_ushiftRight_zero {w : Nat} (x : BitVec w) : x >>> (0 : Nat) = x :=
+  BitVec.ushiftRight_zero x
+
+/-- Shifting left by `0` is the identity. -/
+theorem bv_shiftLeft_zero {w : Nat} (x : BitVec w) : x <<< (0 : Nat) = x :=
+  BitVec.shiftLeft_zero x
+
+/-! ## 1b. Two's-Complement, `ofInt`, & `ofNat` Offset Collapse -/
+
+/-- `BitVec.ofInt w (Int.ofNat n)` equals `BitVec.ofNat w n`. -/
+theorem bv_ofInt_ofNat {w : Nat} (n : Nat) :
+    BitVec.ofInt w (Int.ofNat n) = BitVec.ofNat w n := by
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_ofInt, BitVec.toNat_ofNat]
+  simp only [Int.ofNat_eq_natCast]
+  rw [← Int.natCast_emod, Int.toNat_natCast]
+
+/-- `BitVec.ofInt w 0` equals `0#w`. -/
+theorem bv_ofInt_zero {w : Nat} : BitVec.ofInt w 0 = 0#w :=
+  bv_ofInt_ofNat 0
+
+/-- `BitVec.ofInt w (-Int.ofNat n)` equals `-BitVec.ofNat w n`. -/
+theorem bv_ofInt_neg_ofNat {w : Nat} (n : Nat) :
+    BitVec.ofInt w (-Int.ofNat n) = -BitVec.ofNat w n := by
+  rw [← bv_ofInt_ofNat]
+  apply BitVec.eq_of_toInt_eq
+  rw [BitVec.toInt_ofInt, BitVec.toInt_neg, BitVec.toInt_ofInt, Int.bmod_neg_bmod]
+
+/-- Adding a negated bitvector `x + (-y)` equals subtraction `x - y`. -/
+theorem bv_add_neg_eq_sub {w : Nat} (x y : BitVec w) : x + (-y) = x - y :=
+  (BitVec.sub_eq_add_neg x y).symm
+
+/-- `BitVec.ofNat w 0` equals `0#w`. -/
+theorem bv_ofNat_zero {w : Nat} : BitVec.ofNat w 0 = 0#w := rfl
+
+/-- Right additive identity `x + 0#w = x`. -/
+theorem bv_add_zero {w : Nat} (x : BitVec w) : x + 0#w = x := BitVec.add_zero x
+
+/-- Left additive identity `0#w + x = x`. -/
+theorem bv_zero_add {w : Nat} (x : BitVec w) : 0#w + x = x := BitVec.zero_add x
+
+/-- Subtracting `0#w` is the identity. -/
+theorem bv_sub_zero {w : Nat} (x : BitVec w) : x - 0#w = x := BitVec.sub_zero x
+
+/-- Subtracting a bitvector from itself yields `0#w`. -/
+theorem bv_sub_self {w : Nat} (x : BitVec w) : x - x = 0#w := BitVec.sub_self x
+
+/-- `(x + y) - y = x`. -/
+theorem bv_add_sub_cancel {w : Nat} (x y : BitVec w) : (x + y) - y = x :=
+  BitVec.add_sub_cancel x y
+
+/-- `(x - y) + y = x`. -/
+theorem bv_sub_add_cancel {w : Nat} (x y : BitVec w) : (x - y) + y = x :=
+  BitVec.sub_add_cancel x y
+
+/-- Combine consecutive `BitVec.ofNat` additions: `(x + ofNat w a) + ofNat w b = x + ofNat w (a + b)`. -/
+theorem bv_add_ofNat_assoc {w : Nat} (x : BitVec w) (a b : Nat) :
+    (x + BitVec.ofNat w a) + BitVec.ofNat w b = x + BitVec.ofNat w (a + b) := by
+  rw [BitVec.add_assoc]
+  congr 1
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_add, BitVec.toNat_ofNat, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
+    Nat.mod_add_mod, Nat.add_mod_mod]
+
+/-- Combine subtract-then-add of `BitVec.ofNat` offsets when `a ≤ b`. -/
+theorem bv_sub_add_ofNat {w : Nat} (x : BitVec w) (a b : Nat) (h : a ≤ b) :
+    (x - BitVec.ofNat w a) + BitVec.ofNat w b = x + BitVec.ofNat w (b - a) := by
+  have hba : b = a + (b - a) := by omega
+  have hsplit : BitVec.ofNat w b = BitVec.ofNat w a + BitVec.ofNat w (b - a) := by
+    apply BitVec.eq_of_toNat_eq
+    rw [BitVec.toNat_add, BitVec.toNat_ofNat, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
+      Nat.mod_add_mod, Nat.add_mod_mod, ← hba]
+  rw [hsplit, ← BitVec.add_assoc, BitVec.sub_add_cancel]
+
+/-- Combine add-then-subtract of `BitVec.ofNat` offsets when `b ≤ a`. -/
+theorem bv_add_sub_ofNat {w : Nat} (x : BitVec w) (a b : Nat) (h : b ≤ a) :
+    (x + BitVec.ofNat w a) - BitVec.ofNat w b = x + BitVec.ofNat w (a - b) := by
+  have hab : a = (a - b) + b := by omega
+  have hsplit : BitVec.ofNat w a = BitVec.ofNat w (a - b) + BitVec.ofNat w b := by
+    apply BitVec.eq_of_toNat_eq
+    rw [BitVec.toNat_add, BitVec.toNat_ofNat, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
+      Nat.mod_add_mod, Nat.add_mod_mod, ← hab]
+  rw [hsplit, ← BitVec.add_assoc, BitVec.add_sub_cancel]
+
+/-- Cancel two's-complement wraparound inside `BitVec.ofNat`: `ofNat w (a + k + (2^w - k)) = ofNat w a`. -/
+theorem bv_ofNat_add_sub_mod {w a k : Nat} (hk : k ≤ 2 ^ w) :
+    BitVec.ofNat w (a + k + (2 ^ w - k)) = BitVec.ofNat w a := by
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat]
+  have hsum : a + k + (2 ^ w - k) = a + 2 ^ w := by omega
+  rw [hsum, Nat.add_mod_right]
+
+/-- Cancel two's-complement `BitVec.ofNat` offsets: `(ofNat w a + ofNat w k) + ofNat w (2^w - k) = ofNat w a`. -/
+theorem bv_add_ofNat_two_compl {w a k : Nat} (hk : k ≤ 2 ^ w) :
+    (BitVec.ofNat w a + BitVec.ofNat w k) + BitVec.ofNat w (2 ^ w - k) = BitVec.ofNat w a := by
+  rw [bv_add_ofNat_assoc]
+  have hsum : BitVec.ofNat w (k + (2 ^ w - k)) = 0#w := by
+    apply BitVec.eq_of_toNat_eq
+    rw [BitVec.toNat_ofNat, BitVec.toNat_zero]
+    have hpow : k + (2 ^ w - k) = 2 ^ w := by omega
+    rw [hpow, Nat.mod_self]
+  rw [hsum, BitVec.add_zero]
+
+/-- Cancel `BitVec.ofNat w (a + k + c)` when `(k + c) % 2 ^ w = 0`. -/
+theorem bv_ofNat_add_add_of_mod_zero {w a k c : Nat} (h : (k + c) % 2 ^ w = 0) :
+    BitVec.ofNat w (a + k + c) = BitVec.ofNat w a := by
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.add_assoc, Nat.add_mod, h, Nat.add_zero, Nat.mod_mod]
+
+/-- Cancel `(x + c₁) + c₂` when `c₁ + c₂ = 0#w` (e.g. `+ 8#64 + 0xfffffffffffffff8#64`). -/
+theorem bv_add_add_cancel_of_sum_zero {w : Nat} (x c₁ c₂ : BitVec w) (h : c₁ + c₂ = 0#w) :
+    (x + c₁) + c₂ = x := by
+  rw [BitVec.add_assoc, h, BitVec.add_zero]
 
 /-! ## 2. AArch64 `AddWithCarry` & Flag Reductions -/
 
@@ -526,7 +752,7 @@ theorem toNat_mul_setWidth_double {w : Nat} (x y : BitVec w) :
     (x.setWidth (2 * w) * y.setWidth (2 * w)).toNat = x.toNat * y.toNat :=
   toNat_mul_setWidth_of_le x y (Nat.le_refl _)
 
-/-- High-half unsigned multiply (`UMULH` / widening product shifted right by `w`) equals `x.toNat * y.toNat / 2 ^ w`. -/
+/-- High-half unsigned multiply (`UMULH`/`umulh`, widening `setWidth` product shifted right by `w`; unsigned counterpart of `SMULH`/`smulh`) equals `x.toNat * y.toNat / 2 ^ w`. -/
 theorem toNat_umulh_of_le {w v : Nat} (x y : BitVec w) (h : 2 * w ≤ v) :
     (((x.setWidth v * y.setWidth v) >>> w).setWidth w).toNat = x.toNat * y.toNat / 2 ^ w := by
   rw [BitVec.toNat_setWidth, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow,
@@ -869,6 +1095,53 @@ simproc_decl bvUmulhToNatSimproc (BitVec.toNat _) := fun e => do
   let prf := mkAppN (mkConst ``toNat_umulh_of_le) #[wExpr, vExpr, x, y, hLe]
   let prf ← mkExpectedTypeHint prf (← mkEq e resExpr)
   return .done { expr := resExpr, proof? := some prf }
+
+/-- Match `a + b` on `Nat` (`HAdd.hAdd` or `Nat.add`). -/
+private def matchNatAdd? (e : Expr) : Option (Expr × Expr) :=
+  if e.isAppOfArity ``HAdd.hAdd 6 then some (e.getArg! 4, e.getArg! 5)
+  else if e.isAppOfArity ``Nat.add 2 then some (e.getArg! 0, e.getArg! 1)
+  else none
+
+/-- Simproc: cancel `(x + c₁) + c₂` to `x` when `c₁, c₂` are concrete `BitVec` literals summing
+    to `0#w` (e.g. `a + 8#64 + 0xfffffffffffffff8#64 = a`). -/
+simproc_decl bvTwoComplAddCancelSimproc (_ + _) := fun e => do
+  let some (lhs, c2) := matchBvAdd? e | return .continue
+  let some (x, c1) := matchBvAdd? lhs | return .continue
+  let some ⟨w1, bv1⟩ ← evalConcreteBV? c1 | return .continue
+  let some ⟨w2, bv2⟩ ← evalConcreteBV? c2 | return .continue
+  unless w1 == w2 do return .continue
+  let modulus := 1 <<< w1
+  unless (bv1.toNat + bv2.toNat) % modulus == 0 do return .continue
+  let wExpr := mkNatLit w1
+  let sumExpr ← mkAppM ``HAdd.hAdd #[c1, c2]
+  let zeroExpr ← mkNumeral (mkApp (mkConst ``BitVec) wExpr) 0
+  let hSum ← mkKernelDecideProof (← mkEq sumExpr zeroExpr)
+  let prf := mkAppN (mkConst ``bv_add_add_cancel_of_sum_zero) #[wExpr, x, c1, c2, hSum]
+  let prf ← mkExpectedTypeHint prf (← mkEq e x)
+  return .visit { expr := x, proof? := some prf }
+
+/-- Simproc: cancel `BitVec.ofNat w (a + k + c)` to `BitVec.ofNat w a` when `w, k, c` are concrete
+    `Nat` literals with `(k + c) % 2^w = 0` (e.g. `BitVec.ofNat 64 (a + 8 + 18446744073709551608)`). -/
+simproc_decl bvOfNatTwoComplCancelSimproc (BitVec.ofNat _ _) := fun e => do
+  unless e.isAppOfArity ``BitVec.ofNat 2 do return .continue
+  let wExpr := e.getArg! 0
+  let argExpr := e.getArg! 1
+  let some w ← getNatValue? wExpr | return .continue
+  if w > 128 then return .continue
+  let some (akExpr, cExpr) := matchNatAdd? argExpr | return .continue
+  let some (aExpr, kExpr) := matchNatAdd? akExpr | return .continue
+  let some k ← getNatValue? kExpr | return .continue
+  let some c ← getNatValue? cExpr | return .continue
+  let modulus := 1 <<< w
+  unless (k + c) % modulus == 0 do return .continue
+  let sumNat ← mkAppM ``HAdd.hAdd #[kExpr, cExpr]
+  let powNat ← mkAppM ``HPow.hPow #[mkNatLit 2, wExpr]
+  let modNat ← mkAppM ``HMod.hMod #[sumNat, powNat]
+  let hMod ← mkKernelDecideProof (← mkEq modNat (mkNatLit 0))
+  let resExpr := mkApp2 (mkConst ``BitVec.ofNat) wExpr aExpr
+  let prf := mkAppN (mkConst ``bv_ofNat_add_add_of_mod_zero) #[wExpr, aExpr, kExpr, cExpr, hMod]
+  let prf ← mkExpectedTypeHint prf (← mkEq e resExpr)
+  return .visit { expr := resExpr, proof? := some prf }
 
 end AtomSep.BV
 

@@ -569,24 +569,48 @@ theorem carveAvailMeta_exists {st : MallocngState}
 
 /-! ## 5. Transition 4: `appendMetaArea` (`0x2a0 .. 0x2f4` + `0x26c .. 0x288`) & `SYS_brk` / Shift Helpers -/
 
-/-- When `st.availMetaAreas = 0` under `MallocngStateInv`, `st.metaAllocShift ≤ 23` (so
-    `4096 * (2 <<< st.metaAllocShift) ≤ 2 ^ 36`), because `metaAllocShift = 24` would require
-    `33,554,406` allocated `meta_area` pages (`> 127.99 GiB > MAX_HEAP_PHYS_INIT = 120 GiB`)! -/
-theorem metaAllocShift_le_23_of_avail0 {st : MallocngState}
-    (hinv : MallocngStateInv st) (hav0 : st.availMetaAreas = 0) :
-    st.metaAllocShift ≤ 23 := by
-  rcases hinv with ⟨_, _, _, hsh24, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
-    _, _, _, _, _, _, _, hphys, ⟨hlb, _⟩⟩
-  by_cases hlt : st.metaAllocShift ≤ 23
+private theorem two_pow_ge_linear_add_am {a b : Nat} (hab : a ≤ b) :
+    2 ^ (a + 1) + 2 * (b - a) ≤ 2 ^ (b + 1) := by
+  obtain ⟨d, rfl⟩ : ∃ d, b = a + d := ⟨b - a, by omega⟩
+  rw [Nat.add_sub_cancel_left]
+  induction d with
+  | zero => simp
+  | succ k ih =>
+    have hpow : 2 ^ (a + (k + 1) + 1) = 2 * 2 ^ (a + k + 1) := by
+      rw [show a + (k + 1) + 1 = (a + k + 1) + 1 from by omega, Nat.pow_succ]
+      omega
+    have hge2 : 2 ≤ 2 ^ (a + k + 1) := by
+      have : 2 ^ 1 ≤ 2 ^ (a + k + 1) := Nat.pow_le_pow_right (by decide) (by omega)
+      omega
+    omega
+
+/-- Generic `mprotect`-count bound on `st.metaAllocShift` when `st.availMetaAreas = 0`:
+    whenever `mprotectMetaCount st.metaAreas + 2 * (maxShift + 1) + 2 < 2 ^ (maxShift + 2)`,
+    `st.metaAllocShift ≤ maxShift`. -/
+theorem metaAllocShift_le_of_avail0_mprotect {st : MallocngState} {maxShift : Nat}
+    (hinv : MallocngStateInv st) (hav0 : st.availMetaAreas = 0)
+    (hmprot : mprotectMetaCount st.metaAreas + 2 * (maxShift + 1) + 2 < 2 ^ (maxShift + 2)) :
+    st.metaAllocShift ≤ maxShift := by
+  by_cases hlt : st.metaAllocShift ≤ maxShift
   · exact hlt
   · exfalso
-    have heq24 : st.metaAllocShift = 24 := by omega
-    have hge := hlb (by omega)
-    rw [heq24, hav0] at hge
-    have hm_le := mprotectMetaCount_le_length st.metaAreas
-    have hpow25 : (2 : Nat) ^ 25 - 2 - 2 * 24 = 33554382 := by decide
-    have hmax : MAX_HEAP_PHYS_INIT = 128849018880 := by decide
+    have hge : maxShift + 1 ≤ st.metaAllocShift := by omega
+    have hlb := hinv.shift_area_lb (by omega)
+    rw [hav0, Nat.add_zero] at hlb
+    have hmono := two_pow_ge_linear_add_am hge
+    have hpow_eq : maxShift + 1 + 1 = maxShift + 2 := by omega
+    rw [hpow_eq] at hmono
     omega
+
+/-- When `st.availMetaAreas = 0` under `MallocngStateInv` and `mprotectMetaCount st.metaAreas < 33554382`
+    (e.g., from any `VaGranularity` slot bound `2 * mprotectMetaCount + 2 ≤ vg.numSlots`),
+    `st.metaAllocShift ≤ 23` (so `4096 * (2 <<< st.metaAllocShift) ≤ 2 ^ 36`). -/
+theorem metaAllocShift_le_23_of_avail0 {st : MallocngState}
+    (hinv : MallocngStateInv st) (hav0 : st.availMetaAreas = 0)
+    (hmprot : mprotectMetaCount st.metaAreas < 33554382) :
+    st.metaAllocShift ≤ 23 := by
+  have hpow25 : (2 : Nat) ^ (23 + 2) = 33554432 := by decide
+  exact metaAllocShift_le_of_avail0_mprotect (maxShift := 23) hinv hav0 (by omega)
 
 /-- Bitwise page-up alignment in `__malloc_alloc_meta+0x1b4..0x1c0`:
     `((-x0) &&& 4095#64) + x0 = BitVec.ofNat 64 ((x0.toNat + 4095) / 4096 * 4096)`. -/
@@ -738,7 +762,7 @@ theorem appendMetaArea_post {st : MallocngState} {p : BitVec 64} {fromMmap : Boo
     (hp_min : PURE_MMAP_MIN_ADDR ≤ p.toNat)
     (hp_lim : p.toNat + 4096 + 4096 * newAvailAreas ≤ PURE_USER_VA_LIMIT)
     (hp_fresh : ∀ ma ∈ st.metaAreas, p ≠ ma.base)
-    (hsh_le : newShift ≤ 24)
+    (hsh_le : newShift ≤ 35)
     (hbrk_ge : st.brkStart.toNat ≤ newBrkCur.toNat)
     (hbrk_le : newBrkCur.toNat ≤ st.brkStart.toNat + 8192 + 4096 * (st.metaAreas.length + 1))
     (hctx_nz : newCtxBrk ≠ 0#64)

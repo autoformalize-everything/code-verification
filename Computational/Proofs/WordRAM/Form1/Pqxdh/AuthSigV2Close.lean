@@ -9,24 +9,61 @@ limitations under the License.
 
 module
 
-public import Computational.Proofs.WordRAM.Form1.Pqxdh.CanonAuHeadlineT  -- proof-setup: allow-public-import
+public import Computational.Proofs.WordRAM.Form1.Pqxdh.AuthM5WInterface  -- proof-setup: allow-public-import
+import Computational.Proofs.MainSecurity.BitCodecProofs
+import Computational.Proofs.SignalPqxdh.AtomicLift
 import Computational.Proofs.SignalPqxdh.Delta.KindSplit.Auth1KeyKindSigGdhBoundsH
 import Computational.Proofs.SignalPqxdh.Delta.KindSplit.Auth1KeyKindSigGdhChalBoundsH
-import Computational.Proofs.WordRAM.Compile.AutoAbsIntV2.MasterCert
-import Computational.Proofs.WordRAM.Form1.Pqxdh.AuthGdhCompQFitRestrict
-import Computational.Proofs.WordRAM.Form1.Pqxdh.AuthGdhHonAns
-import Computational.Proofs.WordRAM.Form1.Pqxdh.AuthGdhHonRespLenN
-import Computational.Proofs.WordRAM.Form1.Pqxdh.AuthGdhHonSendRej
-import Computational.Proofs.WordRAM.Form1.Pqxdh.AuthGdhSimMidCaps
-import Computational.Proofs.WordRAM.Form1.Pqxdh.AuthGdhSimMidQFit
-import Computational.Proofs.WordRAM.Form1.Pqxdh.AuthGdhSupportWhereQFit
-import Computational.Proofs.WordRAM.Form1.Pqxdh.AuthM5WBase
-import Computational.Proofs.WordRAM.Form1.Pqxdh.AuthMkIntRes
-import Computational.Proofs.WordRAM.Form1.Pqxdh.AuthSigV2DX
+import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.Auth1KeySig
+import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreK
+import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhK
+import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhKCostOn
+import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhKCostRo
+import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhKH
+import Computational.Proofs.WordRAM.Abstract.ShortAnsWitness
+import Computational.Proofs.WordRAM.Compile.Auto.AbsDomain
+import Computational.Proofs.WordRAM.Compile.CompCompileOn
+import Computational.Proofs.WordRAM.Compile.CompileSim
+import Computational.Proofs.WordRAM.Compile.GsuppFits
+import Computational.Proofs.WordRAM.Compile.Interface
+import Computational.Proofs.WordRAM.Compile.MacroWord.Ser
+import Computational.Proofs.WordRAM.Compile.PqMFNodesAuth1
+import Computational.Proofs.WordRAM.Compile.PqMFTightAuth
+import Computational.Proofs.WordRAM.Compile.PqMFTightLink
+import Computational.Proofs.WordRAM.Compile.PqMFTightRawAuth
+import Computational.Proofs.WordRAM.Compile.ReSamp
+import Computational.Proofs.WordRAM.Compile.Touched.NativePhase
+import Computational.Proofs.WordRAM.Form1.NativeCodecsLawful
+import Computational.Proofs.WordRAM.Form1.Pqxdh.AuthGdhReach2
+import Computational.Proofs.WordRAM.Form1.Pqxdh.AuthM5WPrfCore
 import Computational.Proofs.WordRAM.Form1.Pqxdh.AuthSigV2Reach
+import Computational.Proofs.WordRAM.Form1.Pqxdh.CanonAuFuelsT
+import Computational.Proofs.WordRAM.Form1.Pqxdh.CanonComp
+import Computational.Proofs.WordRAM.Form1.Pqxdh.CanonCompInst
+import Computational.Proofs.WordRAM.Form1.Pqxdh.Desc
+import Computational.Proofs.WordRAM.Form1.Pqxdh.Link
+import Computational.Proofs.WordRAM.Form1.Pqxdh.PqAuthRegimeArms
+import Computational.Proofs.WordRAM.Form1.Pqxdh.PqAuthRegimeComp
+import Computational.Proofs.WordRAM.Form1.Pqxdh.PqAuthRegimeDomain
+import Computational.Proofs.WordRAM.Form1.Pqxdh.PqAuthRegimeExpr
+import Computational.Proofs.WordRAM.Form1.Pqxdh.PqAuthRegimePrim
+import Computational.Proofs.WordRAM.Form1.Pqxdh.PqCanonClampIn
+import Computational.Proofs.WordRAM.Form1.Pqxdh.PqCanonFuels
+import Computational.Proofs.WordRAM.Form1.Pqxdh.PqCanonHeadline
+import Computational.Proofs.WordRAM.Form1.Pqxdh.PqCanonMFOps
+import Computational.Proofs.WordRAM.Form1.Pqxdh.PqCanonRes
+import Computational.Proofs.WordRAM.Form1.Pqxdh.PqCanonSplitCosts
+import Computational.Proofs.WordRAM.Form1.Pqxdh.UnboundedAssembly
+import Computational.Proofs.WordRAM.Native.PqPhaseCodec
+import Computational.Proofs.WordRAM.Native.PqPhaseLaySer
 
 /-!
-# Final `Auth.sig` Phase Closers & Unconditional Headline Theorems (`AuthSigV2Close`)
+# Closed Audit-M5 Word-RAM Certificate for `Auth.sig` (`AuthSigV2Close`)
+
+Untrusted, proofs only (`Computational/Proofs/WordRAM/Form1/Pqxdh/`, `std3` axioms only).
+Instantiates the shared `SigGdhCoreInst` engine (`AuthSigV2Reach`) using the shared relational
+`fgCoreArm_*` certificates (`AuthGdhReach2`) plus `a1sSendCheckLegCH` and `a1s2Kind{Init,Finish}`,
+closing **Audit-M5 Arm 1 / 10 (`sig`)**: `authM5SigCert_closed (S : Setup) : AuthM5SigCert S`.
 -/
 
 public section
@@ -36,868 +73,1025 @@ set_option autoImplicit false
 namespace Computational.Proofs.WordRAM.Form1.Pqxdh.AuthSigV2Close
 
 open OracleComp OracleSpec
-open _root_.MainSecurity (AllGameQueriesFit BitCodec RAMCfg RAMMacros RAMSnapshot ShortAnsAt ramRunPhase ramWireMax stepFuel)
-open _root_.ReductionDsl (Comp Env Expr PB Ty Var pqAtomicOps pqAtomicSig)
-open _root_.SignalPqxdh (AuthAdversary AuthQuery BoundedAdv Bytes QueryBudget Setup)
-open _root_.SignalPqxdh.Costed (authCodec authRT)
+open _root_.MainSecurity (BitCodec WireCodec)
+open _root_.ReductionDsl (Comp Env Expr PB Ty Var bits bundleV pqAtomicOps pqAtomicSig)
+open _root_.SignalPqxdh (AuthQuery Bytes QueryBudget Setup SetupFits32 isDdhChalQuery isPrimQuery
+  isSigChalQuery)
+open _root_.SignalPqxdh.Costed (authCodec pqAuthSigAndDdhIface preKeyMsgV)
 open _root_.SignalPqxdh.Security (authChalIfaceDdhQueryWeight authChalIfacePrimQueryWeight
-  authChalIfaceSigQueryWeight authKindCounts authQueryKind samplerZeroQueryWeight)
+  authChalIfaceSigQueryWeight authGdhQueryBudget authKindCounts authQueryKind gdhPrimQueryBudget
+  samplerZeroQueryWeight)
 open _root_.SignalPqxdh.Security.RAM (authGame sigWire)
-open _root_.SignalPqxdh.Security.ReductionDsl.AuthHs (bindV letV)
-open SignalPqxdh.AtomicLift (compRename_queries mapComp tlAuthSigDdh)
-open SignalPqxdh.Delta.KindSplit.Auth1KeyKindSigGdhBoundsH (a1sArm_roRootQueryH_prim_le a1sArm_sendH_prim_le)
-open SignalPqxdh.Delta.KindSplit.Auth1KeyKindSigGdhChalBoundsH (a1sArm_genSPKH_ddh_le
-  a1sArm_genSPKH_sig_le a1sArm_roRootQueryH_ddh_le a1sArm_roRootQueryH_sig_eq a1sArm_sendH_ddh_le)
-open SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreK (AuthKindFuels authRecvQAtomicTy authSendQAtomicTy dispatchAuthQ wk1)
-open SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhK (a1gWrapCoreArm a1s2KindInit
-  a1sArm_recv a1sCaseAPa2AtomicE a1sDelegateCoreArm a1sPutSimSigBE a1sSigBAtomicE a1sSimAtomicE
-  a1sWrapNonSendArm fgCoreArm_recv fgCoreOutTy liftCs1)
-open SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhKCostOn (a1sArm_corrupt_ddh_le
-  a1sArm_corrupt_prim_le a1sArm_corrupt_sig_le a1sArm_genOPK_ddh_le a1sArm_genOPK_prim_le
-  a1sArm_genOPK_sig_le a1sArm_initPrin_ddh_le a1sArm_initPrin_prim_le a1sArm_initPrin_sig_le
-  a1sArm_recv_ddh_le a1sArm_recv_prim_le a1sArm_recv_sig_le a1sArm_registerKey_ddh_le
-  a1sArm_registerKey_prim_le a1sArm_registerKey_sig_le a1sArm_revealDh_ddh_le
-  a1sArm_revealDh_prim_le a1sArm_revealDh_sig_le)
-open SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhKCostRo (a1sArm_roQuery_ddh_le
-  a1sArm_roQuery_prim_le a1sArm_roQuery_sig_eq)
-open SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhKH (a1s2KindHandleH a1s2KindProgH
-  a1sArm_genSPKH a1sArm_sendH a1sSendCheckLegCH fgCoreArm_genSPKH fgCoreArm_sendH)
-open Compile.GsuppFits (mem_gsupp_bind mem_gsupp_pure)
-open Compile.Interface (AnsPred gsupp numRegs wireEval wireSpec)
-open Compile.MacroWord.Ser (sEnc)
-open Compile.ReSamp (reSampC)
-open Native.PqPhaseCodec (layW_authQ layW_bool layW_pb natHandlePC unitSer_tS_le)
-open Native.PqPhaseCodecAt (NatInv2Kind hp2Kind hp2Kind_step_nonzero hp2Kind_step_zero hp2Kind_zero)
-open Native.PqPhaseLaySer (NoDhSecretsAuth authGame_decR_encode authQLay authQLay_noList authQ_layEnc
-  authQ_layOK authRSer authRSer_bits authRSer_time_le boolLay bool_layEnc bool_layOK pbPairSer
-  pbPairSer_bits pbPqLay pbPq_layEnc pbPq_layOK unitSer)
-open AuthGdhSimCore (pqAuthSigDdh_queries_unit_le unboundedAuthSide_toNoWireMax)
-open AuthGdhSimMidGsupp (auTGdh_compXB_exactX gsupp_mono_ans inOK_pqCanonHB_of_len_le phaseOKG_mono_rel)
-open AuthSigV2Certs (AuComp AuExpr IAu SigEC auTSigAns canonAuTSig_init_nq_le
-  canonAuTSig_phases_le_cap canonAuTSig_redGenOK1HT_cap)
-open AuthSigV2DX (AuSigStShortT auSigStShortT_init_canon auSig_handle_dx k0Lim k1Lim xLim)
-open AuthSigV2Reach (A1G ALow Arm AuQ AuR AuSigReach2 AuSt CoreOK CpgOps EvLevOps FOf QDom17 QLowS S2 SumRS
-  a1s2KindHandleH_eq_dispatch auSigReach2_finish auSigReach2_init auSigReach2_step authNIO_lt_two_pow_w
-  hw0_of mkSigStShp)
-open AuthSigValLev (AuSigShortDom BLen EnvLevShp TyLev ValLev evalExprLev sigInHonest_encode_le_authNIO)
-open AuthSigValLevQN (CheckPostGenQN checkCompPostQN tyLevLeBN)
-open CanonAuFuelsT (canonAuTSigNatRCG canonAuTSigR canonAuTruncC canonAuTruncQuery canonAuTruncR)
-open CanonAuHeadlineT (AuthSigCHT AuthSigQCT canonAuthHeadlineRedsT_of_ge64)
-open CanonComp (mapQueryComp tightWidths)
-open Form1.Pqxdh.Link (KernelSim1 pqBaseSampFn)
-open PqCanonHeadline (canonAuthHeadlineFuels canonAuthSplitNums)
-open PqCanonKeyIndArmLeaves (kiSdJ kiSdWS)
-open PqCanonTouchedAt (pqCanonDeltaOffOn pqCanonFB pqCanonHB pqCanonHm pqCanonHm_add_ts_le
-  pqCanonHm_natWidthAt_of_ramWidthOK pqCanonLayoutOK pqCanonTSMax q_total_le_two_pow_192_of_ramWidthOK wireAnsPred)
-open UnboundedAssembly (SigDdhAnsHonest SigInHonest UnboundedAuthSide authNIO pqChalAnsBudget)
+open _root_.SignalPqxdh.Security.ReductionDsl.AuthHs (a1sDummyPa a1sInit2Dsl a1sMk a1sStTy bindV
+  emptyAuthStE emptySimE fgSimTy letV)
+open Computational.Proofs.MainSecurity.BitCodecProofs (lawfulBitCodec_prod)
+open Computational.Proofs.ReductionDsl.CostAlg.Work (exprWork)
+open Computational.Proofs.SignalPqxdh.AtomicLift (aiAuthSigDdh embedTy mapComp mapExpr mapSamp
+  tlAuthSigDdh)
+open Computational.Proofs.SignalPqxdh.Delta.KindSplit.Auth1KeyKindSigGdhBoundsH
+  (a1s2KindProgH_primBounded_gdhPrimQueryBudget a1sArm_roRootQueryH_prim_le a1sArm_sendH_prim_le)
+open Computational.Proofs.SignalPqxdh.Delta.KindSplit.Auth1KeyKindSigGdhChalBoundsH
+  (a1s2KindProgH_ddhBounded a1s2KindProgH_sigBounded a1sArm_roRootQueryH_ddh_le
+   a1sArm_roRootQueryH_sig_eq a1sArm_sendH_ddh_le)
+open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreK (AuthKindFuels
+  aNoneAtomicE authQueryAtomicTy authRecvQAtomicTy authRespAtomicTy authSendQAtomicTy emptyRoAvlE)
+open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhK (a1s2KindFinish
+  a1s2KindInit a1s2ShadowStTy a1sArm_corrupt a1sArm_genOPK a1sArm_initPrin a1sArm_recv
+  a1sArm_registerKey a1sArm_revealDh a1sArm_roQuery a1sCaseAPa2AtomicE a1sDelegateCoreArm
+  a1sIsFrozenE a1sPutSimSigBE a1sSigBAtomicE a1sSimAtomicE a1sWrapNonSendArm emptyFgAuthShadowAuxE
+  emptyFgRoAvlE emptyFgRootRoAvlE fgAuxMkE fgCoreArm_corrupt fgCoreArm_genOPK fgCoreArm_initPrin
+  fgCoreArm_recv fgCoreArm_registerKey fgCoreArm_roQuery fgCoreOutTy)
+open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.SplitRo.AvlRoTableDefs (avlEmptyE)
+open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhKCostOn
+  (a1sArm_corrupt_ddh_le a1sArm_corrupt_prim_le a1sArm_corrupt_sig_le a1sArm_genOPK_ddh_le
+   a1sArm_genOPK_prim_le a1sArm_genOPK_sig_le a1sArm_initPrin_ddh_le a1sArm_initPrin_prim_le
+   a1sArm_initPrin_sig_le a1sArm_recv_ddh_le a1sArm_recv_prim_le a1sArm_recv_sig_le
+   a1sArm_registerKey_ddh_le a1sArm_registerKey_prim_le a1sArm_registerKey_sig_le
+   a1sArm_revealDh_ddh_le a1sArm_revealDh_prim_le a1sArm_revealDh_sig_le)
+open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhKCostRo
+  (a1sArm_roQuery_ddh_le a1sArm_roQuery_prim_le a1sArm_roQuery_sig_eq)
+open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhKH (a1s2KindHandleH
+  a1s2KindProgH a1sArm_genSPKH a1sArm_roRootQueryH a1sArm_sendH a1sSendCheckLegCH
+  fgCoreArm_genSPKH fgCoreArm_roRootQueryH fgCoreArm_sendH)
+open Computational.Proofs.WordRAM.Abstract.ShortAnsWitness (encode_bytes_len)
+open Computational.Proofs.WordRAM.Compile.Auto.AbsDomain (AbsVal BoolAbs)
+open Computational.Proofs.WordRAM.Compile.CompCompileOn (QueriesIn)
+open Computational.Proofs.WordRAM.Compile.CompFitsVal (compFitsW_val)
+open Computational.Proofs.WordRAM.Compile.CompileSim (GuardedQueriesWithin compQFit)
+open Computational.Proofs.WordRAM.Compile.GsuppFits (mem_gsupp_bind mem_gsupp_pure)
+open Computational.Proofs.WordRAM.Compile.Interface (AnsPred EnvFitsW ValFitsW gsupp wireEval)
+open Computational.Proofs.WordRAM.Compile.MacroWord.Ser (sEnc)
+open Computational.Proofs.WordRAM.Compile.PqMFNodesAuth1 (a1s2H_finish_nb a1s2H_handle_nb
+  a1s2H_init_nb)
+open Computational.Proofs.WordRAM.Compile.PqMFTightAuth (a1s2H_finish_pb a1s2H_handle_pb
+  a1s2H_init_pb authPhaseB_clampPhase1 compNB_clampPhase1)
+open Computational.Proofs.WordRAM.Compile.PqMFTightLink (TightCert1)
+open Computational.Proofs.WordRAM.Compile.PqMFTightRawAuth (auth_sig_rawStats)
+open Computational.Proofs.WordRAM.Compile.ReSamp (reSampC)
+open Computational.Proofs.WordRAM.Compile.Touched.NativePhase (pbPairSer_t)
+open Computational.Proofs.WordRAM.Form1.NativeCodecsLawful (dec_enc lawful_bytes)
+open Computational.Proofs.WordRAM.Form1.Pqxdh.AuthGdhReach2
+  (FgCapPat FgCoreView FgSpecArms FgViewOk SigDdhDomPlus SigGdhCloseCore a1sCaseAPa2AtomicE_ok
+   a1sIsFrozenE_ok absEnvSat_singleton certSD_dom1 certSD_dom2 certSD_hon1 certSD_hon2 certSD_short
+   compOkAt_a1sDelegateCoreArm compOkAt_a1sWrapNonSendArm compOkAt_ite compOkAt_liftCs1
+   dispatchAuthQ_kind1_short envFitsW_cons envFitsW_singleton fgA1sShadowH_leShift
+   fgA1sShadowH_le_W fgA1sShadowH_nNext_noM fgA1sShadowH_noM fgA1sShadowShpH fgA1sShadowShpW
+   fgA1sShadowW_leShift fgA1sShadowW_nNext_noM fgA1sStShpH fgA1sStShpW fgAuxShpW fgCapPatTag
+   fgCapPatVal fgCapsOk_of_patEq fgCoreArm_recv_dom fgCoreArm_recv_hon fgCoreArm_recv_short
+   fgCoreArm_sendH_dom fgCoreArm_sendH_hon fgCoreArm_sendH_neLen_gsupp fgCoreArm_sendH_short
+   fgCoreDispatch_dom fgCoreDispatch_hon fgCoreDispatch_short fgCtx fgHonRecv_unpack
+   fgHonSend_unpack fgN0 fgN0_ge_2p32 fgN0_step fgOffCap fgRespOnMax fgSimH_leNext fgSimShpH
+   fgSimShpW fgTBOn fgTagsSmall_of_pat fg_handle_guardedQ fg_q_fits fg_q_sendNoOpkW_sat
+   fg_q_sendOpkW_sat fg_tB_off_of_wp gsupp_a1sDelegateCoreArm mkSigGdhClosed sat_a1sShadowW_to_fits
+   sat_noM_mono sat_noM_step sat_of_le)
+open Computational.Proofs.WordRAM.Form1.Pqxdh.AuthM5WInterface (AuthM5SigCert authM5_res1_of_raw)
+open Computational.Proofs.WordRAM.Form1.Pqxdh.AuthM5WPrfCore (pos64)
+open Computational.Proofs.WordRAM.Form1.Pqxdh.AuthSigV2Reach
+  (AqTy ArTy AtExpr EfW EwF HonestSigDdhAnsR SatR SdComp SdDomOk SdF SdHonA SdHonOk SdI SdOpX
+   SdPQE SdQEnv SdReS SdShOk SdShReS SdShTr SdT SdTrA SigDdhDomQ VfW canonAuTruncC_queries_unit
+   compFlatUnitQ
+   compOkAt_clampPhase1_pb32 compOkAt_of_checkHon1F compOkAt_of_checkWp1F
+   compQFit_canonAuTruncC_reSamp_short compQFit_of_compTagsAllB compReq_reSamp_canonAuTrunc_le
+   compTagsAllB gdh58InRangeB guardedQueriesWithin_of_compQFit_le isVarSigDdhTagB pb32_valFitsW
+   pbPqLay_ndesSlopeTD_le pqSigDdhHooksDom pqSigDdhHooksDom_sound_plus pqSigDdhHooksHonest
+   pqSigDdhHooksHonest_sound pqSigDdhHooksShort pqSigDdhRawSiteDPlus pqSigDdhShortReSampAns
+   pqSigDdhShortTruncAns pqSigDdhTruncAns pqSigDdhZeroSiteD queriesIn_of_compTagsAllB queries_unit_le_of_flat
+   queries_unit_le_sum queries_zero_of_tagB reSampC_queries_unit sameNats sigDdhDomQ_of_not_var
+   sigInHonest_cIn_len_le sigIn_len_le)
+open Computational.Proofs.WordRAM.Form1.Pqxdh.CanonAuFuelsT (au_sig_fuels_okT authPqMFRedsT
+  authPqMFRedsT_of_ge64 authSigAdv_eq_of_canonKernelSimT canonAuTSigNatRCG canonAuTruncC)
+open Computational.Proofs.WordRAM.Form1.Pqxdh.CanonComp (tightWidths)
+open Computational.Proofs.WordRAM.Form1.Pqxdh.CanonCompInst (a1s2H_inRange)
+open Computational.Proofs.WordRAM.Form1.Pqxdh.Desc (natFieldBits_two_pow_22_le)
+open Computational.Proofs.WordRAM.Form1.Pqxdh.Link (pqBaseSampFn)
+open Computational.Proofs.WordRAM.Form1.Pqxdh.PqAuthRegimeArms
+  (CompOkAt b32 b64 bC checkHon1 checkHon2 checkWp1 checkWp2 compLitsLeBI compOkAt_bind
+   compOkAt_caseSum compOkAt_mono compOkAt_ret n0N nNext o1 recvShH recvShShortH recvShW
+   respOffOutW respOffOutW_noDh_and_len respOnOutW respOnOutW_noDh_and_len sendShH sendShW)
+open Computational.Proofs.WordRAM.Form1.Pqxdh.PqAuthRegimeComp (CompNatLitsOk compLoopCaps
+  evalCompR)
+open Computational.Proofs.WordRAM.Form1.Pqxdh.PqAuthRegimeDomain (RShp pqBaseAbs sat_pbDom)
+open Computational.Proofs.WordRAM.Form1.Pqxdh.PqAuthRegimeExpr (RegimeCtx)
+open Computational.Proofs.WordRAM.Form1.Pqxdh.PqAuthRegimePrim
+  (authQueryOffShpC bMaxM encode_rdec_le_of_respFitR respBaseOutH respBaseOutH_to_respFitR
+   respRecvOutH respRecvShortKemOutH respRecvShortKemOutH_to_respFitR respSendOutH)
+open Computational.Proofs.WordRAM.Form1.Pqxdh.PqCanonClampIn (clampPhase1)
+open Computational.Proofs.WordRAM.Form1.Pqxdh.PqCanonFuels (ArmSplitNums)
+open Computational.Proofs.WordRAM.Form1.Pqxdh.PqCanonHeadline (canonAuthHeadlineFuels
+  canonAuthSplitNums canonAuthSplitOK)
+open Computational.Proofs.WordRAM.Form1.Pqxdh.PqCanonMFOps (a1s2H_pqAuthMFOpB)
+open Computational.Proofs.WordRAM.Form1.Pqxdh.PqCanonRes (pqCanonQKind)
+open Computational.Proofs.WordRAM.Form1.Pqxdh.PqCanonSplitCosts (a1s2KindProgH_splitCert
+  a1s2KindProgH_splitCert_cOff a1s2KindProgH_splitCert_cOn)
+open Computational.Proofs.WordRAM.Form1.Pqxdh.UnboundedAssembly (SigInHonest UnboundedAuthSide
+  sigChalPreds)
+open Computational.Proofs.WordRAM.Native.PqPhaseCodec (layW_pb)
+open Computational.Proofs.WordRAM.Native.PqPhaseLaySer (NoDhSecretsAuth pbPairSer pbPairSer_bits
+  pbPairSer_time_le pbPqLay pbPq_layEnc pbPq_layOK)
 
-private abbrev Ag (S : Setup) := authGame S
-private abbrev Ac (S : Setup) := authCodec S
-private abbrev RS (S : Setup) (b : QueryBudget) {w : ℕ} (hw : 0 < w) := canonAuTSigR S b w hw
-private abbrev J (w : ℕ) (hw : 0 < w) := kiSdJ w hw
-private abbrev WS (w : ℕ) (hw : 0 < w) := kiSdWS w hw
-private abbrev KC := authKindCounts
-private abbrev SDom := AuSigShortDom
-private abbrev zW {S} := samplerZeroQueryWeight (Samp := S)
-private abbrev andIff := @Bool.and_eq_true_iff
-private abbrev SigW (S : Setup) := sigWire (Ag S)
-private abbrev SigWB (S : Setup) (w : ℕ) (hw0 : 0 < w) := (SigW S).withBridge (Session.LiftCompile.wireBridgeT (J w hw0))
-private abbrev SpS (S : Setup) (b : QueryBudget) (n : ℕ) := PqCanonKeyIndExec.canonSpace S b (b.q_ro + b.q_roRoot) (authNIO n)
-private abbrev QFixS (S : Setup) (b : QueryBudget) := PqCanonRes.pqCanonQFix S b (b.q_ro + b.q_roRoot)
-private abbrev QKindS (S : Setup) (b : QueryBudget) := PqCanonRes.pqCanonQKind S b (b.q_ro + b.q_roRoot)
-private abbrev qUnit {Γ t} (c : AuComp Γ t) : ℕ := c.queries (fun _ => 1) (fun _ => 0)
-private abbrev wP {C} := authChalIfacePrimQueryWeight (ChalTag := C)
-private abbrev wS := authChalIfaceSigQueryWeight
-private abbrev wD := authChalIfaceDdhQueryWeight
-private abbrev HonAns (w : ℕ) (hw : 0 < w) := AuthGdhHonTransfer.auTGdhHonAns w hw
-private abbrev RejP := AuthGdhHonRecvRej.auHonRejP
-private abbrev QOut := AuthGdhHonQOut.qOutHon
-private abbrev tD_of (n : ℕ) : ℕ := 70 * (n + 1) + 30000
-private abbrev CanOut (S : Setup) (t : AuthQuery S) (out : List Bool) : Prop := out = BitCodec.encode ((Ag S).decR t out)
-private abbrev RemUpd (rem : Fin 2 → ℕ) (kk : Fin 2) : Fin 2 → ℕ := Function.update rem kk (rem kk - 1)
+/-! ## §1. Syntactic Query & Guarded-Query Bounds -/
 
-private abbrev RCl (S : Setup) (b : QueryBudget) := PqCanonClampIn.clampIn1 (a1s2KindProgH S b)
-private abbrev hDomA {w : ℕ} (hw0 : 0 < w) := AuthGdhSimMidQFit.auTGdh_hPA_shortDom hw0
+private theorem a1s2KindHandleH_gdh58 (S : Setup) (b : QueryBudget) :
+    QueriesIn (fun g => gdh58InRangeB g = true) (a1s2KindHandleH S b) :=
+  queriesIn_of_compTagsAllB gdh58InRangeB _ (by kernel_rfl)
 
-private abbrev A1 := auTSigAns
+private theorem a1sArm_roQuery_noVar (F : AuthKindFuels) :
+    compTagsAllB (fun g => !isVarSigDdhTagB g) (a1sArm_roQuery F) = true := by kernel_rfl
 
-/-! ## §1. Per-Kind `.isRight` Query Bounds -/
+private theorem a1sArm_roRootQueryH_noVar (F : AuthKindFuels) :
+    compTagsAllB (fun g => !isVarSigDdhTagB g) (a1sArm_roRootQueryH F) = true := by kernel_rfl
 
-private theorem qUnitTrunc {Γ t} (c : AuComp Γ t) : qUnit (canonAuTruncC tightWidths c) = qUnit c :=
-  CanonComp.mapQueryComp_queries _ (fun g e => by
-    have h0 := CanonComp.canonAuthSigDdhC_queries (wt := fun _ => 1) (ws := fun _ => 0) tightWidths (fun _ => rfl) (fun _ => rfl) (.query g e)
-    dsimp only [CanonComp.canonAuthSigDdhC, mapQueryComp, Comp.queries] at h0
-    rcases g with (pt | _) | (_ | ⟨⟩) <;> first | rfl | (try cases pt with | isCanonical => rfl | _ => ?_) <;>
-      simp [canonAuTruncQuery, CanonKiTrunc.canonKiTruncQuery, CanonKiTrunc.truncQ, Comp.queries, h0]) c
+private theorem a1sArm_sendH_sigZero (S : Setup) (F : AuthKindFuels) (opk : Bool) :
+    (a1sArm_sendH S F opk).queries authChalIfaceSigQueryWeight samplerZeroQueryWeight = 0 :=
+  queries_zero_of_tagB (fun g => match g with | .inr (.inl _) => false | _ => true) _
+    (fun g hg => by rcases g with _ | (_ | _) <;> [rfl; cases hg; rfl]) _
+    (by cases opk <;> kernel_rfl)
 
-private theorem genSpkPrim (F : AuthKindFuels) : (a1sArm_genSPKH F).queries wP zW ≤ 4 := by
-  dsimp only [a1sArm_genSPKH, a1sWrapNonSendArm, Comp.queries, a1sDelegateCoreArm, a1gWrapCoreArm]
-  rw [compRename_queries, show (fgCoreArm_genSPKH F _ _ _ _ _).queries wP zW =
-      (fgCoreArm_genSPKH F (.fst (.fst (.fst .v1))) (.snd (.fst (.fst .v1))) (.snd (.fst .v1)) (.snd .v1) .v0).queries wP zW by
-    simp only [fgCoreArm_genSPKH, liftCs1, Comp.queries, Nat.zero_add, Nat.add_zero]
-    exact (compRename_queries (I := IAu) wP zW wk1 _).trans (compRename_queries (I := IAu) wP zW wk1 _).symm]
-  have hG := AuthGdhSimCore.a1gArm_genSPKH_prim_le F
-  dsimp only [SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhKH.a1gArm_genSPKH, a1gWrapCoreArm, Comp.queries] at hG
-  rw [compRename_queries] at hG; exact Nat.max_le.mpr ⟨Nat.zero_le _, hG⟩
+private theorem a1sArm_genSPKH_unit_le (F : AuthKindFuels) :
+    (a1sArm_genSPKH F).queries (fun _ => 1) (fun _ => 0) ≤ 6 := by
+  have h : (match compFlatUnitQ (a1sArm_genSPKH F) with
+      | some n => decide (n ≤ 6) | none => false) = true := by kernel_rfl
+  cases hc : compFlatUnitQ (a1sArm_genSPKH F) with
+  | none => simp [hc] at h
+  | some n => simp [hc] at h; exact (queries_unit_le_of_flat _ hc).trans h
 
-private theorem sendSig0 (S : Setup) (F : AuthKindFuels) (opk : Bool) : (a1sArm_sendH S F opk).queries wS zW = 0 :=
-  AuthSigV2DX.queries_zero_of_B (wt := wS) (by cases opk <;> kernel_rfl)
+section A1sGuardedQ
+attribute [local irreducible] a1sArm_initPrin a1sArm_corrupt a1sArm_genSPKH a1sArm_genOPK
+  a1sArm_roQuery a1sArm_roRootQueryH a1sArm_revealDh a1sArm_registerKey a1sArm_sendH a1sArm_recv
 
-private theorem nqDisp {S : Setup} {w : ℕ} (hw : 0 < w) {M0 M1 : ℕ}
-    {a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12} (s : AuSt.denote) (t : AuthQuery S) (kk : Fin 2) (hkk : authQueryKind t = kk.val)
-    (h1 : qUnit a1 ≤ M0) (h2 : qUnit a2 ≤ M0) (h3 : qUnit a3 ≤ M0) (h4 : qUnit a4 ≤ M0)
-    (h5 : qUnit a5 ≤ M0) (h6 : qUnit a6 ≤ M0) (h7 : qUnit a7 ≤ M0) (h8 : qUnit a8 ≤ M0)
-    (h9 : qUnit a9 ≤ M1) (h10 : qUnit a10 ≤ M1) (h11 : qUnit a11 ≤ M0) (h12 : qUnit a12 ≤ M0) :
-    IsQueryBoundP (wireEval (reSampC (pqBaseSampFn w hw) (canonAuTruncC tightWidths
-      (dispatchAuthQ (out := .prod AuR AuSt) .v1 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12))) (.cons s (.cons ((Ac S).qenc t) .nil)))
-      (fun q => q.isRight = true) (if kk.val = 0 then M0 else M1) := by
-  have hEv {Γ rTy} (arm : AuComp Γ rTy) (ρ : Env Γ) {M : ℕ} (hle : qUnit arm ≤ M) :
-      IsQueryBoundP (wireEval (reSampC (pqBaseSampFn w hw) (mapQueryComp (fun {_} g e => canonAuTruncQuery tightWidths g e) arm)) ρ)
-        (fun q => q.isRight = true) M := (Compile.AutoAbsIntV2.MasterCert.wireEval_isQueryBoundP_right _ ρ).mono (by
-    change (reSampC (pqBaseSampFn w hw) (canonAuTruncC tightWidths arm)).queries (fun _ => 1) (fun _ => 0) ≤ _
-    rw [AuthGdhSimCore.reSampC_queries_unit]; exact (qUnitTrunc arm).le.trans hle)
-  have hR {Γ Δ u} {ξ : ∀ {a}, Var Γ a → Var Δ a} {c : AuComp Γ u} {M} (h : qUnit c ≤ M) :=
-    (compRename_queries (I := IAu) (fun _ => 1) (fun _ => 0) ξ c).le.trans h
-  dsimp only [canonAuTruncC]
-  cases t <;> fin_cases kk <;> first | (simp [authQueryKind] at hkk; done) | (
-    dsimp only [dispatchAuthQ, mapQueryComp, Ac, authCodec, _root_.SignalPqxdh.Costed.authQenc, reSampC, wireEval, Expr.eval, Env.get, Expr.v0, Expr.v1]
-    refine hEv _ _ ?_; dsimp only [qUnit]; simp only [↓reduceIte, Nat.one_ne_zero]
-    first | exact h1 | exact hR h2 | exact hR h3 | exact hR h4 | exact hR h5 | exact hR h6 |
-      exact hR h7 | exact hR h8 | exact hR h9 | exact hR h10 | exact hR h11 | exact hR h12)
-
-private theorem hNq (S : Setup) (b : QueryBudget) {w : ℕ} (hw : 0 < w)
-    (s : AuSt.denote) (t : AuthQuery S) (kk : Fin 2) (hkk : authQueryKind t = kk.val) :
-    IsQueryBoundP (wireEval (RS S b hw).handle (.cons s (.cons ((Ac S).qenc t) .nil)))
-      (fun q => q.isRight = true) (QKindS S b kk) := by
-  let F := FOf S b
-  have hKOn := AuthKindFuels.K_on_eq_M_on S b; have hKOnLe1 : F.K_on ≤ b.q_on := hKOn.le.trans (Nat.min_le_left _ _)
-  have hKOnLe2 : F.K_on ≤ b.q_total := AuthKindFuels.K_on_le_q_total S b
-  have hMdh := AuthKindFuels.min_K_on_N_dh S b; have hMinLe : min F.K_on S.N_dh ≤ F.K_on := Nat.min_le_left _ _
-  have hKRo : F.K_ro ≤ min (b.q_ro + b.q_roRoot) b.q_total + min b.q_on b.q_total := Nat.min_le_right _ _
-  have h0 {Γ} (a : AuComp Γ (.prod AuR AuSt)) {P D} (hp : a.queries wP zW ≤ P) (hs : a.queries wS zW ≤ 2)
-      (hd : a.queries wD zW ≤ D) (hPD : P + D ≤ 196 + 32 * min F.K_on S.N_dh + 5 * F.K_ro) : qUnit a ≤ QKindS S b 0 :=
-    (pqAuthSigDdh_queries_unit_le a).trans (by dsimp only [wP, wS, wD, zW] at hp hs hd; dsimp only [QKindS, PqCanonRes.pqCanonQKind, Matrix.cons_val_zero]; omega)
-  have h1 {Γ} (a : AuComp Γ (.prod AuR AuSt)) {P D} (hp : a.queries wP zW ≤ P) (hs : a.queries wS zW = 0)
-      (hd : a.queries wD zW ≤ D) (hPD : P + D ≤ 4 + 4 * F.K_on) : qUnit a ≤ QKindS S b 1 :=
-    (pqAuthSigDdh_queries_unit_le a).trans (by dsimp only [wP, wS, wD, zW] at hp hs hd; dsimp only [QKindS, PqCanonRes.pqCanonQKind, Matrix.cons_val_one, Matrix.cons_val_zero, Matrix.head_cons]; omega)
-  have hEq : (if kk.val = 0 then QKindS S b 0 else QKindS S b 1) = QKindS S b kk := by fin_cases kk <;> rfl
-  change IsQueryBoundP (wireEval (reSampC (pqBaseSampFn w hw) (canonAuTruncC tightWidths (a1s2KindHandleH S b))) _) _ _
-  rw [a1s2KindHandleH_eq_dispatch S b, ← hEq]
-  have hSnd opk := h0 _ (a1sArm_sendH_prim_le S F opk) ((sendSig0 S F opk).le.trans (Nat.zero_le 2)) (a1sArm_sendH_ddh_le S F opk) (by omega)
-  have hRcv opk := h0 _ (a1sArm_recv_prim_le S F opk) (a1sArm_recv_sig_le S F opk) (a1sArm_recv_ddh_le S F opk) (by omega)
-  refine nqDisp hw s t kk hkk
-    (h0 _ (a1sArm_initPrin_prim_le S F) (a1sArm_initPrin_sig_le F) (a1sArm_initPrin_ddh_le F) ?_)
-    (h0 _ (a1sArm_corrupt_prim_le S F) (a1sArm_corrupt_sig_le F) (a1sArm_corrupt_ddh_le F) ?_)
-    (h0 _ (genSpkPrim F) (a1sArm_genSPKH_sig_le F) (a1sArm_genSPKH_ddh_le F) ?_)
-    (h0 _ (a1sArm_genOPK_prim_le S F) (a1sArm_genOPK_sig_le F) (a1sArm_genOPK_ddh_le F) ?_)
+private theorem a1s_handle_guardedQ {S : Setup} {b : QueryBudget} {w : ℕ} (hw : 0 < w)
+    (s : a1s2ShadowStTy.denote) (t : AuthQuery S)
+    (hQ : compQFit (I := PqCanonKeyIndArmLeaves.kiSdJ w hw)
+      (SdShReS w hw) SigDdhDomQ
+      (reSampC (pqBaseSampFn w hw) (canonAuTruncC tightWidths (a1s2KindHandleH S b)))
+      (SdQEnv s t)) :
+    GuardedQueriesWithin (PqCanonKeyIndArmLeaves.kiSdJ w hw)
+      (SdShReS w hw) SigDdhDomQ (fun _ => 1)
+      (pqCanonQKind S b (b.q_ro + b.q_roRoot) (authQueryKind t))
+      (wireEval (reSampC (pqBaseSampFn w hw) (canonAuTruncC tightWidths (a1s2KindHandleH S b)))
+        (SdQEnv s t)) := by
+  let F := SdF S b
+  have hKOn : F.K_on = min b.q_on b.q_total := AuthKindFuels.K_on_eq_M_on S b
+  have hKRo : F.K_ro ≤ min (b.q_ro + b.q_roRoot) b.q_total + min b.q_on b.q_total :=
+    AuthKindFuels.K_ro_le_sum S b
+  have h0 : ∀ {Γ} (a : SdComp Γ (.prod ArTy a1s2ShadowStTy))
+      {P D}, a.queries authChalIfacePrimQueryWeight samplerZeroQueryWeight ≤ P →
+      a.queries authChalIfaceSigQueryWeight samplerZeroQueryWeight ≤ 2 →
+      a.queries authChalIfaceDdhQueryWeight samplerZeroQueryWeight ≤ D →
+      P + D ≤ 196 + 32 * min F.K_on S.N_dh + 5 * F.K_ro →
+      a.queries (fun _ => 1) (fun _ => 0) ≤ pqCanonQKind S b (b.q_ro + b.q_roRoot) 0 :=
+    fun a _ _ hp hs hd hPD => (queries_unit_le_sum a).trans
+      (by dsimp only [pqCanonQKind, Matrix.cons_val_zero]; omega)
+  have h1 : ∀ {Γ} (a : SdComp Γ (.prod ArTy a1s2ShadowStTy))
+      {P D}, a.queries authChalIfacePrimQueryWeight samplerZeroQueryWeight ≤ P →
+      a.queries authChalIfaceSigQueryWeight samplerZeroQueryWeight = 0 →
+      a.queries authChalIfaceDdhQueryWeight samplerZeroQueryWeight ≤ D →
+      P + D ≤ 4 + 4 * F.K_on →
+      a.queries (fun _ => 1) (fun _ => 0) ≤ pqCanonQKind S b (b.q_ro + b.q_roRoot) 1 :=
+    fun a _ _ hp hs hd hPD => (queries_unit_le_sum a).trans
+      (by dsimp only [pqCanonQKind, Matrix.cons_val_one, Matrix.cons_val_zero, Matrix.head_cons]; omega)
+  have hSnd (opk : Bool) := h0 (a1sArm_sendH S F opk) (a1sArm_sendH_prim_le S F opk)
+    ((a1sArm_sendH_sigZero S F opk).le.trans (Nat.zero_le 2)) (a1sArm_sendH_ddh_le S F opk) (by omega)
+  have hRcv (opk : Bool) := h0 (a1sArm_recv S F opk) (a1sArm_recv_prim_le S F opk)
+    (a1sArm_recv_sig_le S F opk) (a1sArm_recv_ddh_le S F opk) (by omega)
+  exact fg_handle_guardedQ hw (a1sArm_initPrin F) (a1sArm_corrupt F) (a1sArm_genSPKH F)
+    (a1sArm_genOPK F) (a1sArm_sendH S F true) (a1sArm_sendH S F false) (a1sArm_recv S F true)
+    (a1sArm_recv S F false) (a1sArm_roQuery F) (a1sArm_roRootQueryH F) (a1sArm_revealDh F)
+    (a1sArm_registerKey F) s t hQ
+    (h0 _ (a1sArm_initPrin_prim_le S F) (a1sArm_initPrin_sig_le F) (a1sArm_initPrin_ddh_le F) (by omega))
+    (h0 _ (a1sArm_corrupt_prim_le S F) (a1sArm_corrupt_sig_le F) (a1sArm_corrupt_ddh_le F) (by omega))
+    ((a1sArm_genSPKH_unit_le F).trans (by dsimp only [pqCanonQKind, Matrix.cons_val_zero]; omega))
+    (h0 _ (a1sArm_genOPK_prim_le S F) (a1sArm_genOPK_sig_le F) (a1sArm_genOPK_ddh_le F) (by omega))
     (hSnd true) (hSnd false) (hRcv true) (hRcv false)
-    (h1 _ (a1sArm_roQuery_prim_le F) (a1sArm_roQuery_sig_eq F) (a1sArm_roQuery_ddh_le F) ?_)
-    (h1 _ (a1sArm_roRootQueryH_prim_le F) (a1sArm_roRootQueryH_sig_eq F) (a1sArm_roRootQueryH_ddh_le F) ?_)
-    (h0 _ (a1sArm_revealDh_prim_le S F) (a1sArm_revealDh_sig_le F) (a1sArm_revealDh_ddh_le F) ?_)
-    (h0 _ (a1sArm_registerKey_prim_le S F) (a1sArm_registerKey_sig_le F) (a1sArm_registerKey_ddh_le F) ?_) <;> omega
+    (h1 _ (a1sArm_roQuery_prim_le F) (a1sArm_roQuery_sig_eq F) (a1sArm_roQuery_ddh_le F) (by omega))
+    (h1 _ (a1sArm_roRootQueryH_prim_le F) (a1sArm_roRootQueryH_sig_eq F) (a1sArm_roRootQueryH_ddh_le F) (by omega))
+    (h0 _ (a1sArm_revealDh_prim_le S F) (a1sArm_revealDh_sig_le F) (a1sArm_revealDh_ddh_le F) (by omega))
+    (h0 _ (a1sArm_registerKey_prim_le S F) (a1sArm_registerKey_sig_le F) (a1sArm_registerKey_ddh_le F) (by omega))
 
-/-! ## §2. Honest-Run `CheckPostGenQN` & `honStep` -/
+end A1sGuardedQ
 
-private def HSt : TyLev AuSt := mkSigStShp AuthGdhHonest.auGdhHonStShp
-private abbrev HR := AuthGdhHonCertsN.auGdhHonRespShpN
-private abbrev HQ := AuthGdhHonQShp.auHonQShp
-private abbrev CcpQN {Γ t} := checkCompPostQN QOut (Γ := Γ) (t := t)
-private abbrev CpgQN {Γ t} := CheckPostGenQN QOut (Γ := Γ) (t := t)
-private def HonSt (q_cap : ℕ) (s : AuSt.denote) : Prop := ValLev 0 0 0 (q_cap / 9) AuSt HSt s
+/-! ## §2. `a1sSendCheckLegCH`, `a1s2KindInit`, & `a1s2KindFinish` Relational Certs -/
 
-private theorem honSt0 :
-    AuthSigValLevQN.tyLevNoL123 AuSt HSt = true ∧ tyLevLeBN _ (AuthSigValLev.tyLevConst (BLen.const 0) _) HR = true ∧ tyLevLeBN AuSt HSt HSt = true :=
-  ⟨by kernel_rfl, by kernel_rfl, by kernel_rfl⟩
-private theorem honInitC (S : Setup) (b : QueryBudget) :
-    CcpQN (.cons (BLen.const 32 : TyLev (PB 32)) .nil) (a1s2KindProgH S b).init ((), HSt) = true := by kernel_rfl
+private def patA1sSendCheck : List FgCapPat := [.minOnNdh, .o1, .o1]
+private abbrev patRoQ : List FgCapPat := [.cK, .cK, .cK, .o1, .cK]
+private abbrev patRoRoot : List FgCapPat := [.cK, .o1, .cK]
 
-private theorem chkSendH (S : Setup) (F : AuthKindFuels) :
-    CpgQN (.cons (HSt.1, HQ.2.2.2.2.1) .nil) (mapComp tlAuthSigDdh (a1sSendCheckLegCH S F)) ((HR, HSt.1), ()) := by
-  dsimp only [a1sSendCheckLegCH, letV, bindV, Comp.letC, Comp.iteC, mapComp]
-  refine .letExpr rfl (.letExpr rfl (.letExpr rfl (.letExpr rfl (.letExpr rfl (.letExpr rfl ?_)))))
-  refine .bind (.leaf (post := (⟨30000, 0, 0, 0, 1⟩, ⟨30000, 0, 0, 0, 1⟩)) (by kernel_rfl))
-    (.ite rfl (.leaf (by exact andIff.mpr ⟨andIff.mpr ⟨honSt0.2.1, (andIff.mp honSt0.2.2).1⟩, rfl⟩)) (.leaf (by kernel_rfl)))
+private theorem legA1sSendCheck_caps (S : Setup) (F : AuthKindFuels) :
+    compLoopCaps SdI (mapComp tlAuthSigDdh (a1sSendCheckLegCH S F)) =
+      patA1sSendCheck.map (fgCapPatVal S F) := by kernel_rfl
 
-private abbrev evHon : EvLevOps where
-  ev := AuthSigValLevQ.evalCompLevQ QOut; hRet _ _ := rfl
-  hBind sh c k := by dsimp only [AuthSigValLevQ.evalCompLevQ]; cases AuthSigValLevQ.evalCompLevQ QOut sh c <;> rfl
-  hRen c ξ shΓ shΔ h := AuthSigValLevQ.evalCompLevQ_rename QOut c ξ shΓ shΔ h
+private theorem legA1sSendCheck_lits (S : Setup) (F : AuthKindFuels) :
+    compLitsLeBI SdI rfl (2 ^ 32)
+      (mapComp tlAuthSigDdh (a1sSendCheckLegCH S F)) = true := by kernel_rfl
 
-private theorem bJoinR (a b c : BLen) (h : AuthSigValLevQN.BLen.leBN (a.join b) c = true) :
-    AuthSigValLevQN.BLen.leBN b c = true := by
-  have hm (x y : ℕ) : AuthSigValLev.natMaxB x y = max x y := by simp only [AuthSigValLev.natMaxB, Nat.ble_eq]; split_ifs <;> omega
-  simp only [AuthSigValLevQN.BLen.leBN, BLen.join, BLen.normL4, BLen.leB, hm, Bool.or_eq_true, Bool.and_eq_true, Nat.ble_eq, Nat.beq_eq] at h ⊢
-  split_ifs at h with hk4 <;> dsimp only at h ⊢
-  · rcases h with h | h <;> [left; right] <;> omega
-  · right; rcases h with h | h <;> omega
+private theorem legA1sSendCheck_dom (S : Setup) (F : AuthKindFuels) :
+    checkWp1 (.any, (respOnOutW, fgA1sStShpW nNext), ()) 90000000 20000000 0 0
+      (evalCompR SdI pqSigDdhHooksDom true [o1, o1, o1]
+        (.cons (fgA1sStShpW n0N, sendShW) .nil)
+        (mapComp tlAuthSigDdh (a1sSendCheckLegCH S F))) = true := by kernel_rfl
 
-private theorem leBNJoinR : ∀ (t : Ty pqAtomicSig) (a b c : TyLev t),
-    tyLevLeBN t (AuthSigValLev.tyLevJoin t a b) c = true → tyLevLeBN t b c = true
-  | .base s, a, b, c, h => by cases s <;> first | exact rfl | exact bJoinR a b c h
-  | .unit, _, _, _, _ | .bool, _, _, _, _ => rfl
-  | .nat, a, b, c, h => by cases a <;> cases b <;> cases c <;> simp [tyLevLeBN, AuthSigValLev.tyLevJoin] at h ⊢
-  | .opt t, a, b, c, h | .list t, a, b, c, h | .tbl t, a, b, c, h => leBNJoinR t a b c h
-  | .prod t u, a, b, c, h | .sum t u, a, b, c, h => by
-      simp only [tyLevLeBN, AuthSigValLev.tyLevJoin, Bool.and_eq_true] at h ⊢
-      exact ⟨leBNJoinR t a.1 b.1 c.1 h.1, leBNJoinR u a.2 b.2 c.2 h.2⟩
+private theorem legA1sSendCheck_short (S : Setup) (F : AuthKindFuels) :
+    PqAuthRegimeArms.checkShort
+      (evalCompR SdI pqSigDdhHooksShort true [o1, o1, o1]
+        (.cons (fgA1sStShpW n0N, sendShW) .nil)
+        (mapComp tlAuthSigDdh (a1sSendCheckLegCH S F))) = true := by kernel_rfl
 
-private theorem wrapQN {F p} {pS : TyLev p} {stG : TyLev A1G} {qS : TyLev AuQ} {rS : TyLev AuR}
-    {core : Arm A1G fgCoreOutTy p}
-    (h : CcpQN (.cons pS (.cons stG (.cons qS .nil))) (a1gWrapCoreArm F .v1 core) (rS, stG) = true) :
-    CoreOK evHon tyLevLeBN pS stG qS rS core := by
-  let shG := EnvLevShp.cons pS (.cons stG (.cons qS .nil))
-  dsimp only [CcpQN, checkCompPostQN, a1gWrapCoreArm, AuthSigValLevQ.evalCompLevQ] at h
-  rw [AuthSigV2Reach.ev_a1gHaltGuard F.K_on shG (.fst (.fst (.fst .v1))) (.snd (.fst (.fst .v1))) rfl rfl] at h
-  dsimp only [AuthSigValLevQ.evalCompLevQ, evalExprLev, Expr.v0, Expr.v1, EnvLevShp.get] at h
-  rw [AuthSigValLevQ.evalCompLevQ_rename QOut core Var.succ shG _ (fun _ => rfl)] at h
-  cases he : AuthSigValLevQ.evalCompLevQ QOut shG core with
-  | none => rw [he] at h; cases h
-  | some sc =>
-      rw [he] at h; dsimp only [evalExprLev, Expr.v0, Expr.v1, EnvLevShp.get] at h
-      obtain ⟨hR, hSt⟩ := andIff.mp (leBNJoinR _ _ _ _ h)
-      obtain ⟨hSt1, hAux⟩ := andIff.mp hSt; obtain ⟨hSt11, hSigB⟩ := andIff.mp hSt1
-      exact ⟨sc, he, hR, (andIff.mp hSt11).2, hSigB, hAux⟩
+private theorem legA1sSendCheck_hon (S : Setup) (F : AuthKindFuels) :
+    checkHon1 (.any, (respBaseOutH S, fgA1sStShpH nNext), ())
+      (evalCompR SdI pqSigDdhHooksHonest true [o1, o1, o1]
+        (.cons (fgA1sStShpH n0N, sendShW) .nil)
+        (mapComp tlAuthSigDdh (a1sSendCheckLegCH S F))) = true := by kernel_rfl
 
-private abbrev cpgHon : CpgOps where
-  toEvLevOps := evHon; Cpg := CpgQN
-  A1gOK pS stG qS rS arm := CcpQN (.cons pS (.cons stG (.cons qS .nil))) arm (rS, stG) = true
-  Cap _ := True; le := tyLevLeBN; le_prod := rfl; hWrap := wrapQN
-  hRetC he hle := .leaf (by dsimp only [checkCompPostQN, AuthSigValLevQ.evalCompLevQ]; rw [he]; exact hle)
-  hBindRetC hc he hle := .leaf (by dsimp only [evHon] at hc; dsimp only [checkCompPostQN, AuthSigValLevQ.evalCompLevQ]; rw [hc]; dsimp only; rw [he]; exact hle)
-  hIte := .ite; hLet := .letExpr; hBindSum _ hm hl hr := .bind hm (.caseSum rfl hl hr)
-  hDisp := AuthSigValLevQN.checkPostGenQN_dispatchAuthQ
+private theorem a1sInit_dom_cert (S : Setup) (b : QueryBudget) :
+    checkWp1 ((), fgA1sShadowShpW n0N) 10000000 0 0 0
+      (evalCompR SdI pqSigDdhHooksDom false []
+        (.cons b32 .nil) (a1s2KindInit S b)) = true := by kernel_rfl
 
-private theorem cpgHonH (S : Setup) (b : QueryBudget) :
-    CpgQN (.cons HSt (.cons HQ .nil)) (RCl S b).handle (HR, HSt) :=
-  AuthSigV2Reach.auSig_cpg_of_a1g cpgHon S b rfl rfl rfl honSt0.2.1 honSt0.2.2 (by kernel_rfl) trivial
-    (.letExpr rfl ((chkSendH S (FOf S b)).rename wk1 _ (fun | .zero => rfl | .succ v => nomatch v)))
-    (AuthGdhHonCertsN.auGdh_certHonN_arm1 S b) (AuthGdhHonCertsN.auGdh_certHonN_arm2 S b) (AuthGdhHonCertsN.auGdh_certHonN_arm3 S b)
-    (AuthGdhHonCertsN.auGdh_certHonN_arm4 S b) (AuthGdhHonCertsN.auGdh_certHonN_arm5 S b) (AuthGdhHonCertsN.auGdh_certHonN_arm6 S b)
-    (AuthGdhHonCertsN.auGdh_certHonN_arm7 S b) (AuthGdhHonCertsN.auGdh_certHonN_arm8 S b) (AuthGdhHonCertsN.auGdh_certHonN_arm9 S b)
-    (AuthGdhHonCertsN.auGdh_certHonN_arm10 S b) (AuthGdhHonCertsN.auGdh_certHonN_arm11 S b) (AuthGdhHonCertsN.auGdh_certHonN_arm12 S b)
+private theorem a1sInit_hon_cert (S : Setup) (b : QueryBudget) :
+    checkHon1 ((), fgA1sShadowShpH n0N)
+      (evalCompR SdI pqSigDdhHooksHonest false []
+        (.cons b32 .nil) (a1s2KindInit S b)) = true := by kernel_rfl
 
-private theorem gsHonRaw {w : ℕ} (hw0 : 0 < w) {Γ t} (c : AuComp Γ t)
-    (hR : Compile.CompCompileOn.QueriesIn (CanonComp.AuthSigDdhTagInRange tightWidths) c) (ρ : Env Γ) {v}
-    (hv : v ∈ gsupp (J w hw0) (HonAns w hw0) (wireEval (reSampC (pqBaseSampFn w hw0) (canonAuTruncC tightWidths c)) ρ)) :
-    v ∈ gsupp IAu RejP (wireEval c ρ) :=
-  AuthGdhHonTransfer.gsupp_canonKiTruncReSamp_hon tightWidths _ (fun g x y => AuthGdhHonQOut.auHonAnsP g x y ∧ AuthGdhHonRecvRej.auKemRejP g x y)
-    (pqBaseSampFn w hw0) (AuthGdhDynXArms.pqBaseSampFn_support_subsetG w hw0)
-    (fun g => (AuthSigValLev.auAuthSigDdhCapG_canon_eq tightWidths PqCanonSimHoles.authAnsCap g).le)
-    (fun g x _ ⟨a, ha, hy⟩ => ⟨hy ▸ AuthGdhHonAns.auHonAnsP_of_sigDdhHonest tightWidths g x a ha, AuthGdhHonRecvRej.auKemRejP_of_honW tightWidths g x _ ⟨a, ha, hy⟩⟩)
-    (fun g x y h => ⟨AuthGdhHonTransfer.auHonAnsP_truncVal g x y h.1, AuthGdhHonRecvRej.auKemRejP_truncVal g x y h.2⟩) c hR ρ hv
+private theorem a1sPut_certW :
+    AuthGdhReach2.checkExprWp (fgA1sStShpW nNext) 100000 0 0 0
+      (PqAuthRegimeExpr.evalExprR true []
+        (.cons (fgA1sStShpW n0N) (.cons (fgSimShpW nNext, n0N) .nil))
+        (a1sPutSimSigBE (Γ := [embedTy a1sStTy,
+          .prod (embedTy fgSimTy) .nat])
+          .v0 .v1)) = true := by kernel_rfl
 
-private theorem supHonSub {w : ℕ} (hw0 : 0 < w) {Γ t} (c : Comp pqAtomicOps (J w hw0) Γ t) (ρ : Env Γ) (hc : QLowS w hw0 c ρ) :
-    let _ := (WS w hw0).domCodec; let _ := (WS w hw0).pairCodec; let e := (WS w hw0).wireIso
-    Form1.RestrictSupport.supportWhere (fun q y => ∃ a, SigDdhAnsHonest (e.toQ q) a ∧ e.ansBack q a = y) (wireEval c ρ) ⊆
-      gsupp (J w hw0) (HonAns w hw0) (wireEval c ρ) := by
-  let _ := (WS w hw0).domCodec; let _ := (WS w hw0).pairCodec; let e := (WS w hw0).wireIso
-  exact (AuthGdhSupportWhereQFit.supportWhere_subset_gsupp_of_qfit (I := J w hw0) (A := ALow w hw0)
-    (A' := fun g x y => HonAns w hw0 g x y ∧ ALow w hw0 g x y) (Q := SDom)
-    (P := fun q y => ∃ a, SigDdhAnsHonest (e.toQ q) a ∧ e.ansBack q a = y)
-    (fun g x y hq ⟨a, ha, hya⟩ => by
-      have hSh : ShortAnsAt _ (pqChalAnsBudget ∘ e.toQ) ⟨g, x⟩ y := by
-        rw [← hya]; exact (PhaseQueriesLe.shortAnsAt_wireIso_iff e pqChalAnsBudget ⟨g, x⟩ a).mp (PqCanonKeyIndExec.sigDdhAnsHonest_shortAnsAt _ a ha)
-      have hPA := hDomA hw0 g x y hq hSh
-      exact ⟨⟨⟨a, ha, hya⟩, hPA⟩, AuthGdhDynXShort.auGdhLowCapG_of_shortAns hw0 g x y hq ⟨hSh, hPA⟩⟩)
-    (fun _ _ _ h => h.2) c ρ hc).trans (gsupp_mono_ans (fun _ _ _ h => h.1) _)
+private theorem a1sPut_certH :
+    AuthGdhReach2.checkExprWp (fgA1sStShpH nNext) 100000 0 0 0
+      (PqAuthRegimeExpr.evalExprR true []
+        (.cons (fgA1sStShpH n0N) (.cons (fgSimShpH nNext, n0N) .nil))
+        (a1sPutSimSigBE (Γ := [embedTy a1sStTy,
+          .prod (embedTy fgSimTy) .nat])
+          .v0 .v1)) = true := by kernel_rfl
 
-attribute [local irreducible] a1s2KindInit
+private theorem a1sInit_noVar (S : Setup) (b : QueryBudget) :
+    compTagsAllB (fun g => !isVarSigDdhTagB g) (clampPhase1 (a1s2KindInit S b)) = true := by
+  kernel_rfl
 
-private theorem honInit (S : Setup) (b : QueryBudget) {w : ℕ} (hw0 : 0 < w) (pk : Bytes) (q_cap : ℕ) :
-    ∀ v ∈ gsupp (J w hw0) (HonAns w hw0) (wireEval (RS S b hw0).init (.cons pk .nil)), HonSt q_cap v.2 := fun v hv => by
-  have hraw := gsHonRaw hw0 _ (PqCanonClampIn.redQueriesIn_clampIn1 _ _ (CanonCompInst.a1s2H_inRange S b)).init (.cons pk .nil) hv
-  change v ∈ gsupp IAu RejP (wireEval (PqCanonClampIn.clampPhase1 (a1s2KindProgH S b).init) (.cons pk .nil)) at hraw
-  rw [AuthGdhInitSplit.wireEval_clampPhase1 (a1s2KindProgH S b).init pk] at hraw
-  exact AuthGdhDynXArms.valLev_mono le_rfl le_rfl le_rfl (Nat.zero_le _) AuSt HSt
-    (AuthSigValLevQN.checkCompPostQN_sound (L1 := 0) (L2 := 0) (L3 := 0) (L4 := 0) (by decide) le_rfl RejP QOut
-      (fun g se sc x y hq hx hy => AuthGdhHonQOut.qOutHon_sound g se sc x y hq hx hy.1.1) _ _ _
-      (.cons (PqCanonClampIn.clampFixedVal (PB 32) pk) .nil) (honInitC S b) ⟨List.length_take_le 32 pk, trivial⟩ v hraw).2
+private theorem a1sFin_noVar :
+    compTagsAllB (fun g => !isVarSigDdhTagB g) a1s2KindFinish = true := by kernel_rfl
 
-section
-attribute [local irreducible] _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.extractHC
-  fgCoreArm_sendH fgCoreArm_recv _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.liftBase a1sCaseAPa2AtomicE a1sPutSimSigBE
+private theorem a1sInit_caps (S : Setup) (b : QueryBudget) :
+    compLoopCaps SdI (a1s2KindInit S b) = [] := by kernel_rfl
 
-private theorem delNone {A : AnsPred IAu} (F : AuthKindFuels) {Γ} (stE : AuExpr Γ AuSt) (core : AuComp Γ fgCoreOutTy) (ρ : Env Γ)
-    (hc : ∀ y ∈ gsupp IAu A (wireEval core ρ), y.1 = Sum.inl ()) :
-    ∀ u ∈ gsupp IAu A (wireEval (a1sDelegateCoreArm F stE core) ρ), u.1 = Sum.inl () := by
-  intro u hu; unfold a1sDelegateCoreArm at hu; dsimp only [wireEval] at hu; split at hu
-  · rw [mem_gsupp_pure hu]; rfl
-  · obtain ⟨_, h1, hu⟩ := mem_gsupp_bind hu; obtain rfl := mem_gsupp_pure h1
-    obtain ⟨x2, hx2, hu⟩ := mem_gsupp_bind hu; rw [mem_gsupp_pure hu]
-    exact hc x2 (cast (congrArg (x2 ∈ gsupp IAu A ·)
-      (Compile.NatRangeCut.wireEval_rename core Var.succ ρ (.cons ((stE.pair .unit).eval ρ) ρ) (fun _ => rfl))) hx2)
+private def a1sRoQCore (F : AuthKindFuels) :
+    SdComp [PB 192, a1s2ShadowStTy, AqTy]
+      fgCoreOutTy :=
+  fgCoreArm_roQuery (Γ := [PB 192, a1s2ShadowStTy, AqTy]) F
+    (a1sSimAtomicE (.fst .v1)) (a1sSigBAtomicE (.fst .v1)) (.snd .v1) .v0
 
-private theorem recvNone (S : Setup) (F : AuthKindFuels) (opk : Bool) (x : authRecvQAtomicTy.denote) (s : AuSt.denote) (q : AuQ.denote) (hl : x.2.2.2.1.2.2.2.2.2.length ≠ 1568) :
-    ∀ u ∈ gsupp IAu RejP (wireEval (a1sArm_recv S F opk) (.cons x (.cons s (.cons q .nil)))), u.1 = Sum.inl () := fun u hu => by
-  unfold a1sArm_recv a1sWrapNonSendArm at hu; dsimp only [wireEval] at hu; split at hu
-  · rw [mem_gsupp_pure hu]; rfl
-  · exact delNone F .v1 _ (.cons x (.cons s (.cons q .nil)))
-      (AuthGdhHonRecvRej.fgCoreArm_recv_aNone S F opk (fun _ _ _ h => h.1.2)
-        (a1sSimAtomicE (.fst .v1)) (a1sSigBAtomicE (.fst .v1)) (.snd .v1) .v0 _ hl) u hu
+private theorem a1sArm_roQuery_eq (F : AuthKindFuels) :
+    a1sArm_roQuery F = a1sWrapNonSendArm F .v1 (a1sRoQCore F) := rfl
 
-private theorem sendNone (S : Setup) (F : AuthKindFuels) (opk : Bool) {x : authSendQAtomicTy.denote} {s : AuSt.denote} {q : AuQ.denote}
-    {u} (hu : u ∈ gsupp IAu RejP (wireEval (a1sArm_sendH S F opk) (.cons x (.cons s (.cons q .nil)))))
-    (hl : x.2.2.2.1.length ≠ x.2.2.2.2.length) : u.1 = Sum.inl () := by
-  unfold a1sArm_sendH at hu; dsimp only [wireEval] at hu; split at hu
-  · rw [mem_gsupp_pure hu]; rfl
-  · obtain ⟨pre, hpre, hu⟩ := mem_gsupp_bind hu; rcases pre with r | u0
-    · dsimp only [Expr.v0, Expr.eval, Env.get, Sum.elim] at hu; rw [mem_gsupp_pure hu]
-      obtain ⟨_, hx, hpre⟩ := mem_gsupp_bind hpre; obtain rfl := mem_gsupp_pure hx
-      let ρ0 := Env.cons (S := pqAtomicSig) x (.cons s (.cons q .nil))
-      let arg := (Expr.pair (.fst .v1) .v0 : AuExpr [authSendQAtomicTy, AuSt, AuQ] _).eval ρ0
-      have hz := cast (congrArg (Sum.inl r ∈ gsupp IAu RejP ·)
-        (Compile.NatRangeCut.wireEval_rename (mapComp tlAuthSigDdh (a1sSendCheckLegCH S F)) wk1 (.cons arg .nil) (.cons arg ρ0)
-          (fun | .zero => by simp [wk1] | .succ v => nomatch v))) hpre
-      unfold a1sSendCheckLegCH letV bindV Comp.letC Comp.iteC at hz; dsimp only [mapComp, wireEval] at hz
-      iterate 6 (obtain ⟨_, h, hz⟩ := mem_gsupp_bind hz; obtain rfl := mem_gsupp_pure h)
-      obtain ⟨_, -, hz⟩ := mem_gsupp_bind hz; split at hz <;> (have hq := mem_gsupp_pure hz; cases hq; try rfl)
-    · dsimp only [Expr.v0, Expr.eval, Env.get, Sum.elim] at hu
-      let ρu : Env [.unit, SumRS, authSendQAtomicTy, AuSt, AuQ] := .cons u0 (.cons (.inr u0) (.cons x (.cons s (.cons q .nil))))
-      exact delNone F .v3 _ ρu (AuthGdhHonSendRej.fgCoreArm_sendH_aNone RejP S F opk _ _ _ _ .v2 ρu hl) u hu
+private abbrev a1sRoRootCore (F : AuthKindFuels) :=
+  fgCoreArm_roRootQueryH (Γ := [.prod (PB 32) (PB 32), a1s2ShadowStTy, AqTy]) F
+    (a1sSimAtomicE (.fst .v1)) (a1sSigBAtomicE (.fst .v1)) (.snd .v1) .v0
 
-section
-attribute [local irreducible] a1s2KindHandleH a1sArm_sendH a1sArm_recv
+private theorem a1sRoQ_caps (S : Setup) (F : AuthKindFuels) :
+    compLoopCaps SdI (a1sRoQCore F) = patRoQ.map (fgCapPatVal S F) := by kernel_rfl
+private theorem a1sRoQ_lits (F : AuthKindFuels) :
+    compLitsLeBI SdI rfl (2 ^ 32) (a1sRoQCore F) = true := by kernel_rfl
+private theorem a1sRoQ_dom (S : Setup) (F : AuthKindFuels) :
+    checkWp2 respOffOutW ((fgSimShpW nNext, n0N), fgAuxShpW nNext) 55000000 800000 0 15000000
+      (evalCompR SdI pqSigDdhHooksDom true (patRoQ.map fgCapPatTag)
+        (.cons bMaxM (.cons (fgA1sShadowShpW n0N) (.cons (authQueryOffShpC S) .nil)))
+        (a1sRoQCore F)) = true := by kernel_rfl
+private theorem a1sRoQ_hon (S : Setup) (F : AuthKindFuels) :
+    checkHon2 (respBaseOutH S) ((fgSimShpH nNext, n0N), fgAuxShpW nNext)
+      (evalCompR SdI pqSigDdhHooksHonest true (patRoQ.map fgCapPatTag)
+        (.cons bMaxM (.cons (fgA1sShadowShpH n0N) (.cons (authQueryOffShpC S) .nil)))
+        (a1sRoQCore F)) = true := by kernel_rfl
 
-private theorem honStep {S : Setup} {b : QueryBudget} {w n : ℕ} (hSide : S2 S b w n)
-    {s : AuSt.denote} {t : AuthQuery S} (ht : ((Ag S).encQ t).length ≤ n) (hs : HonSt n s) :
-    let hw0 := hw0_of hSide
-    ∀ v ∈ gsupp (J w hw0) (HonAns w hw0) (wireEval (RS S b hw0).handle (.cons s (.cons ((Ac S).qenc t) .nil))),
-      (BitCodec.encode ((Ac S).rdec t v.1)).length ≤ n ∧ HonSt n v.2 := fun v hv => by
-  have hw0 := hw0_of hSide; have hn19 : 2 ^ 19 ≤ n := hSide.2.1
-  have hraw := gsHonRaw hw0 _ (PqCanonClampIn.redQueriesIn_clampIn1 _ _ (CanonCompInst.a1s2H_inRange S b)).handle _ hv
-  obtain ⟨hsum, hxV⟩ := AuthGdhHonQShp.auTGdh_qencLevHon S t ht
-  have h192 := (AuthGdhFitsSide.auTGdh_fits_of_side hSide (PqCanonFuels.authNIO_ge_n n) (k := 0) (Nat.zero_le _)).1
-  have H := CheckPostGenQN.sound (L1 := AuthGdhHonQShp.auQL1 t) (L2 := AuthGdhHonQShp.auQL2 t) (L3 := 0) (L4 := n / 9)
-    (by omega) (by omega) RejP (fun g se sc x y hq hx hy => AuthGdhHonQOut.qOutHon_sound g se sc x y hq hx hy.1.1)
-    (cpgHonH S b) (.cons s (.cons ((Ac S).qenc t) .nil))
-    ⟨AuthGdhDynXArms.valLev_mono (Nat.zero_le _) (Nat.zero_le _) (Nat.zero_le _) le_rfl _ _ hs, hxV, trivial⟩ v hraw
-  refine ⟨?_, AuthSigValLevQN.valLev_zero_of_noL123 _ _ honSt0.1 H.2⟩
-  have hNoDh := AuthSigV2Reach.auSig_noDh_handle S b RejP s t hraw
-  have hRdecANone : (BitCodec.encode ((Ac S).rdec t (Sum.inl ()))).length ≤ 16 := by
-    have h := Abstract.ShortAnsWitness.encode_nat_len_le 0; simp at h; exact h.trans (by decide)
-  change v ∈ gsupp IAu RejP (wireEval (a1s2KindHandleH S b) _) at hraw; rw [a1s2KindHandleH_eq_dispatch] at hraw
-  have hW {z} (he : _ = z) := cast (congrArg (v ∈ gsupp IAu RejP ·) he) hraw
-  by_cases heq : AuthGdhHonQShp.AuSendLenEq t
-  · by_cases hkem : AuthGdhHonQShp.auQL2 t = 0 ∨ 1568 ≤ AuthGdhHonQShp.auRecvKemLen t
-    · exact (AuthGdhHonRespLenN.authRdec_encode_le_N v.1 hNoDh H.1).trans (AuthGdhHonRespLenN.auHon_bound_le_n t ht le_rfl hn19 heq hkem)
-    · have hRej : v.1 = Sum.inl () := by
-        cases t with
-        | recvOPK _ _ _ m | recvNoOPK _ _ _ m =>
-            have hm : m.hdr.kemCt.length ≠ 1568 := by dsimp only [AuthGdhHonQShp.auQL2, AuthGdhHonQShp.auRecvKemLen] at hkem; omega
-            first | exact recvNone S _ true _ s _ hm v (hW (AuthGdhHonRecvRej.wireEval_dispatchAuthQ_recvOpk (qE := .v1) rfl))
-                  | exact recvNone S _ false _ s _ hm v (hW (AuthGdhHonRecvRej.wireEval_dispatchAuthQ_recvNoOpk (qE := .v1) rfl))
-        | _ => exact absurd (Or.inl rfl) hkem
-      rw [hRej]; omega
-  · have hRej : v.1 = Sum.inl () := by
-      cases t with
-      | sendOPK _ _ _ _ _ | sendNoOPK _ _ _ _ _ =>
-          first | exact sendNone S _ true (hW (AuthGdhHonRecvRej.wireEval_dispatchAuthQ_sendOpk (qE := .v1) rfl)) heq
-                | exact sendNone S _ false (hW (AuthGdhHonRecvRej.wireEval_dispatchAuthQ_sendNoOpk (qE := .v1) rfl)) heq
-      | _ => exact absurd trivial heq
-    rw [hRej]; omega
-end
-end
+private theorem a1sRoRoot_caps (S : Setup) (F : AuthKindFuels) :
+    compLoopCaps SdI (a1sRoRootCore F) = patRoRoot.map (fgCapPatVal S F) := by
+  kernel_rfl
+private theorem a1sRoRoot_lits (F : AuthKindFuels) :
+    compLitsLeBI SdI rfl (2 ^ 32) (a1sRoRootCore F) = true := by kernel_rfl
+private theorem a1sRoRoot_dom (S : Setup) (F : AuthKindFuels) :
+    checkWp2 respOffOutW ((fgSimShpW nNext, n0N), fgAuxShpW nNext) 55000000 800000 0 15000000
+      (evalCompR SdI pqSigDdhHooksDom true (patRoRoot.map fgCapPatTag)
+        (.cons (bMaxM, bMaxM) (.cons (fgA1sShadowShpW n0N) (.cons (authQueryOffShpC S) .nil)))
+        (a1sRoRootCore F)) = true := by kernel_rfl
+private theorem a1sRoRoot_hon (S : Setup) (F : AuthKindFuels) :
+    checkHon2 (respBaseOutH S) ((fgSimShpH nNext, n0N), fgAuxShpW nNext)
+      (evalCompR SdI pqSigDdhHooksHonest true (patRoRoot.map fgCapPatTag)
+        (.cons (bMaxM, bMaxM) (.cons (fgA1sShadowShpH n0N) (.cons (authQueryOffShpC S) .nil)))
+        (a1sRoRootCore F)) = true := by kernel_rfl
 
-/-! ## §3. 2-Kind Phase Closers -/
+private theorem a1sInit_lits {S : Setup} {b : QueryBudget} {N0 : ℕ}
+    (hS : SetupFits32 S) (hb : b.q_total ≤ N0) (hN : 2 ^ 32 ≤ N0) :
+    CompNatLitsOk SdI N0 (PqAuthRegimePrim.AuthAtomicSmpOk N0) (a1s2KindInit S b) := by
+  have hNid : S.N_id ≤ N0 := hS.1.trans hN
+  have hMin : min b.q_total (min S.N_spk_tot S.N_recv) ≤ N0 := (Nat.min_le_left _ _).trans hb
+  dsimp only [a1s2KindInit, a1sInit2Dsl, CompNatLitsOk, PqAuthRegimeExpr.ExprNatLitsOk,
+    PqAuthRegimePrim.AuthAtomicSmpOk, bindV,
+    letV,
+    a1sMk,
+    a1sDummyPa,
+    emptySimE,
+    emptyAuthStE,
+    emptyFgAuthShadowAuxE,
+    emptyFgRoAvlE,
+    emptyFgRootRoAvlE,
+    fgAuxMkE,
+    emptyRoAvlE,
+    avlEmptyE,
+    mapComp, mapExpr,
+    mapSamp,
+    tlAuthSigDdh,
+    aiAuthSigDdh]
+  repeat (first | exact trivial | exact Nat.zero_le _ | exact hNid | exact hMin | constructor)
 
-private theorem tchLtMax (B0 : ℕ) (snap : RAMSnapshot numRegs) :
-    ∀ a ∈ snap.touched, a < max B0 (snap.touched.sup id + 1) :=
-  fun _ ha => lt_of_lt_of_le (Nat.lt_succ_of_le (Finset.le_sup (f := id) ha)) (Nat.le_max_right _ _)
+private theorem a1sFin_dom_cert :
+    checkWp1 (bC 1569, b64) 10000000 0 0 0
+      (evalCompR SdI pqSigDdhHooksDom true []
+        (.cons (fgA1sShadowShpW n0N) (.cons BoolAbs.top .nil))
+        a1s2KindFinish) = true := by kernel_rfl
 
-attribute [local irreducible] a1s2KindHandleH canonAuthSplitNums
+private theorem a1sFin_caps : compLoopCaps SdI a1s2KindFinish = [] := by kernel_rfl
+private theorem a1sFin_lits :
+    compLitsLeBI SdI rfl (2 ^ 32) a1s2KindFinish = true := by kernel_rfl
 
-private abbrev EMF := Compile.PqAuthMFTable.pqAuthEMF
-private abbrev dInit (S : Setup) (b : QueryBudget) (w : ℕ) (hw0 : 0 < w) (n : ℕ) : ℕ :=
-  tD_of (authNIO n) + (35 * (RS S b hw0).init.cost + 1000000000)
-private abbrev dK (S : Setup) (b : QueryBudget) (n : ℕ) (k : Fin 2) : ℕ :=
-  pqCanonDeltaOffOn 10850 (KC b 0) n 280 100 6800050000 (canonAuthSplitNums S b).sig k
-private abbrev hmS (S : Setup) (b : QueryBudget) (n : ℕ) : ℕ := pqCanonHm S b (b.q_ro + b.q_roRoot) (authNIO n) n
-private abbrev HpS (S : Setup) (b : QueryBudget) (w : ℕ) (hw0 : 0 < w) (n c0 c1 : ℕ) : ℕ :=
-  hp2Kind (pqCanonHB w (authNIO n)) (dInit S b w hw0 n) (dK S b n 0) (dK S b n 1) c0 c1
-private abbrev NatInvS (S : Setup) (b : QueryBudget) (w : ℕ) (hw0 : 0 < w) (n c0 c1 : ℕ) :=
-  NatInv2Kind w sEnc (pqCanonHB w (authNIO n)) (dInit S b w hw0 n) (dK S b n 0) (dK S b n 1) c0 c1 (hmS S b n) AuSt
-private abbrev auTSigRed (S : Setup) (b : QueryBudget) {w : ℕ} (hw64 : 64 ≤ w) (n : ℕ) :=
-  let hw0 : 0 < w := by omega
-  Compile.CompileSim.compileRedB 35 w (EMF w) (SigEC w hw0) (RS S b hw0)
-    (canonAuTSigNatRCG S b hw64 n (canonAuthHeadlineFuels S b n))
-private abbrev hSpace (S : Setup) (b : QueryBudget) {n tS} (h : tS ≤ pqCanonTSMax (authNIO n)) := pqCanonHm_add_ts_le S b (q_off := b.q_ro + b.q_roRoot) (n := n) h
-private abbrev nWOK {S b w n} (hs : S2 S b w n) {tS} (h : tS ≤ pqCanonTSMax (authNIO n)) := pqCanonHm_natWidthAt_of_ramWidthOK (n := n) (hw0_of hs) h hs.2.2.2
-private theorem hpFin {S : Setup} {b : QueryBudget} {w n c0 c1 : ℕ} (hs : S2 S b w n) (hc0 : c0 ≤ KC b 0) (hc1 : c1 ≤ KC b 1) :
-    let hw0 := hw0_of hs
-    HpS S b w hw0 n c0 c1 + (tD_of (authNIO n) + (35 * (RS S b hw0).finish.cost + (canonAuthHeadlineFuels S b n).sigXF)) ≤ hmS S b n :=
-  AuthSigV2Certs.canonAuTSig_hp_le_hm S b (n := n) (hw0_of hs) (q_total_le_two_pow_192_of_ramWidthOK hs.1 hs.2.2.2) hc0 hc1
+private theorem a1s2KindInit_dom {S : Setup} {b : QueryBudget} {w n : ℕ}
+    (hs : UnboundedAuthSide S b w n) {x : Bytes} (hx : x.length ≤ 2 ^ 20) :
+    SdDomOk w
+      (clampPhase1 (a1s2KindInit S b)) (.cons x .nil)
+      (fun v => SatR w 0 (fgN0 b 0) (fgA1sShadowShpW n0N) v.2)
+      50000000 := by
+  have hc := fgCtx hs (M := 0) (Nat.zero_le _) (Nat.zero_le _)
+  have hN := fgN0_ge_2p32 b 0
+  have hqN : b.q_total ≤ fgN0 b 0 := by dsimp only [fgN0]; omega
+  have hTk : AbsVal.Sat pqBaseAbs w (PB 32) (RShp.toAbsVal 0 0 (fgN0 b 0) (PB 32) b32) (x.take 32) :=
+    sat_pbDom (by rw [List.length_take]; exact Nat.min_le_left _ _)
+  have hTkF : VfW w (PB 32) (x.take 32) :=
+    pb32_valFitsW hs.1.1 (by rw [List.length_take]; omega)
+  refine compOkAt_mono (compOkAt_clampPhase1_pb32 hs.1.1 hs.1.2 rfl (a1s2KindInit S b) x hx
+    (compOkAt_of_checkWp1F rfl hc
+      (pqSigDdhHooksDom_sound_plus hs.1.2 (Nat.zero_le _)) (a1sInit_dom_cert S b)
+      (by rw [a1sInit_caps]; trivial) (fgTagsSmall_of_pat []) (a1sInit_lits hs.2.2.2.1 hqN hN)
+      (.cons (x.take 32) .nil) (envFitsW_singleton hTkF) (absEnvSat_singleton hTk)
+      (fun _ h => h.2) (by omega : 10000000 + 0 * _ + 0 * _ + 0 * _ ≤ 10000000)))
+    (fun _ h => h) (by omega)
 
-private abbrev PhOk {w : ℕ} (hw0 : 0 < w) {Γ t} (prog : _root_.MainSecurity.RAMProgram numRegs) (fuel : ℕ)
-    (snap : RAMSnapshot numRegs) (bs : List Bool) (cm : Comp pqAtomicOps (J w hw0) Γ t) (ρ : Env Γ)
-    (Rel : List Bool × RAMSnapshot numRegs → t.denote → Prop) : Prop :=
-  letI := (WS w hw0).domCodec; letI := (WS w hw0).pairCodec
-  Compile.CompileSim.PhaseOKG w RAMMacros.none sEnc (A1 w hw0) prog fuel snap bs cm ρ id Rel
+private theorem a1s2KindInit_hon {S : Setup} {b : QueryBudget} {w n : ℕ}
+    (hs : UnboundedAuthSide S b w n) {x : Bytes} (hx : x.length ≤ 32) :
+    ∀ v ∈ gsupp SdI SdHonA
+      (wireEval (clampPhase1 (a1s2KindInit S b)) (.cons x .nil)),
+      SatR w 0 (fgN0 b 0) (fgA1sShadowShpH n0N) v.2 := by
+  have hc := fgCtx hs (M := 0) (Nat.zero_le _) (Nat.zero_le _)
+  have hN := fgN0_ge_2p32 b 0
+  have hqN : b.q_total ≤ fgN0 b 0 := by dsimp only [fgN0]; omega
+  have hTk : AbsVal.Sat pqBaseAbs w (PB 32) (RShp.toAbsVal 0 0 (fgN0 b 0) (PB 32) b32) (x.take 32) :=
+    sat_pbDom (by rw [List.length_take]; exact Nat.min_le_left _ _)
+  have hTkF : VfW w (PB 32) (x.take 32) :=
+    pb32_valFitsW hs.1.1 (by rw [List.length_take]; omega)
+  obtain ⟨_, hOk⟩ := compOkAt_of_checkHon1F rfl hc pqSigDdhHooksHonest_sound
+    (a1sInit_hon_cert S b) (by rw [a1sInit_caps]; trivial) (fgTagsSmall_of_pat [])
+    (a1sInit_lits hs.2.2.2.1 hqN hN)
+    (.cons (x.take 32) .nil) (envFitsW_singleton hTkF) (absEnvSat_singleton hTk) (fun _ h => h.2)
+  exact (compOkAt_clampPhase1_pb32 hs.1.1 hs.1.2 rfl (a1s2KindInit S b) x
+    (hx.trans (by decide)) hOk).2.1
 
-private abbrev InRun {w : ℕ} (hw0 : 0 < w) (prog : _root_.MainSecurity.RAMProgram numRegs) (fuel : ℕ)
-    (snap : RAMSnapshot numRegs) (bs : List Bool) (out : List Bool) (c_end : RAMCfg numRegs) : Prop :=
-  letI := (WS w hw0).domCodec; letI := (WS w hw0).pairCodec
-  some (out, c_end) ∈ Form1.RestrictSupport.supportWhere (wireAnsPred (A1 w hw0))
-    (ramRunPhase (spec := wireSpec (J w hw0)) w RAMMacros.none prog fuel snap bs)
+private theorem a1s2KindFinish_dom {S : Setup} {b : QueryBudget} {w n k : ℕ}
+    (hs : UnboundedAuthSide S b w n) (hk : k ≤ 2 * b.q_total + 2)
+    {s : a1s2ShadowStTy.denote} (bv : Bool)
+    (hR : SatR w 0 (fgN0 b k) (fgA1sShadowShpW n0N) s) :
+    SdDomOk w
+      a1s2KindFinish (.cons s (.cons bv .nil))
+      (fun o => o.1.length ≤ 1569 ∧ o.2.length ≤ 64) 10000000 := by
+  have hc := fgCtx hs (M := 0) (Nat.zero_le _) hk
+  exact certSD_dom1 hc a1sFin_dom_cert (by rw [a1sFin_caps]; trivial) (fgTagsSmall_of_pat [])
+    a1sFin_lits (fgN0_ge_2p32 b k) (.cons s (.cons bv .nil))
+    ⟨sat_a1sShadowW_to_fits hc hR, trivial, trivial⟩ ⟨hR, trivial, trivial⟩
+    (fun o ho => ⟨ho.1.1, ho.2.1⟩) (by omega)
 
-private abbrev InTouched {w : ℕ} (hw0 : 0 < w) (prog : _root_.MainSecurity.RAMProgram numRegs) (fuel : ℕ)
-    (snap : RAMSnapshot numRegs) (bs : List Bool) (B : ℕ) : Prop :=
-  ∀ {out c_end}, InRun hw0 prog fuel snap bs out c_end → ∀ a ∈ c_end.touched, a < B
+/-! ## §3. Full 12-Arm `a1s2KindHandleH` Certificates -/
 
-private theorem relInRun {w : ℕ} (hw0 : 0 < w) {Γ t} {prog fuel snap bs} {cm : Comp pqAtomicOps (J w hw0) Γ t} {ρ : Env Γ}
-    {Rel : List Bool × RAMSnapshot numRegs → t.denote → Prop} (hPh : PhOk hw0 prog fuel snap bs cm ρ Rel)
-    {out c_end} (ho : InRun hw0 prog fuel snap bs out c_end) :
-    ∃ snap' v, v ∈ gsupp (J w hw0) (A1 w hw0) (wireEval cm ρ) ∧ Rel (out, snap') v := by
-  let _ := (WS w hw0).domCodec; let _ := (WS w hw0).pairCodec
-  obtain ⟨_, _, hsome, -, -, v, -, hvg, hrel⟩ := PhaseQueriesLe.phaseOKG_q_where_halts_queries w RAMMacros.none sEnc (A1 w hw0)
-    (fun _ _ => True) _ _ snap bs cm ρ id _ hPh (PhaseQueriesLe.compQFit_true _ _ _) (wireAnsPred (A1 w hw0))
-    (fun _ _ _ _ hy => hy) (some (out, c_end)) ho
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj hsome); exact ⟨_, v, hvg, hrel⟩
+private abbrev sigOnCap (F : AuthKindFuels) : ℕ :=
+  3800000000 + 320000000 * F.K_on + 2000000 * F.K_ro
 
-private theorem pkLen200k {n : ℕ} (hn : n ≤ ramWireMax) {pk : Bytes} (hpk : (BitCodec.encode pk).length ≤ authNIO n) : pk.length ≤ 200000 := by
-  rw [Abstract.ShortAnsWitness.encode_bytes_len] at hpk; unfold ramWireMax at hn; unfold authNIO at hpk; omega
+private theorem sig_tB_on_of_wp {S : Setup} {b : QueryBudget} {n hCost cAt ex : ℕ}
+    {sp : ArmSplitNums} (hcH : cAt ≤ hCost) (hcSp : cAt ≤ 58 * sp.cOn)
+    (hEx : ex ≤ sigOnCap (SdF S b))
+    (hSpOn : sp.cOn = 1800 * (SdF S b).K_ro +
+      40000 * (SdF S b).K_on +
+      30000 * min (SdF S b).K_on S.N_dh + 200026) :
+    35 * cAt + ex ≤ fgTBOn b n hCost sp := by
+  have hKon := AuthKindFuels.K_on_le_q_total S b
+  have hKro := AuthKindFuels.K_ro_le_q_total S b
+  have hKon0 : (SdF S b).K_on ≤ authKindCounts b 0 := by
+    have := AuthKindFuels.K_on_eq_M_on S b
+    dsimp only [SdF, AuthKindFuels.ofBudget, authKindCounts] at *; omega
+  dsimp only [SdF, fgTBOn, sigOnCap] at *
+  exact le_min (by omega) (by rw [hSpOn] at hcSp ⊢; omega)
 
-private theorem initCore {S : Setup} {b : QueryBudget} {w n : ℕ} (hs : S2 S b w n)
-    (pk : Bytes) (hpk : ((SigW S).cIn.encode pk).length ≤ authNIO n) (hpk200 : pk.length ≤ 200000) :
-    let hw0 := hw0_of hs; let red := auTSigRed S b hs.1.1 n
-    PhOk hw0 red.initP red.tInit (RAMSnapshot.empty numRegs) ((SigW S).cIn.encode pk) (RS S b hw0).init (.cons pk .nil)
-      (fun p z => (SigWB S w hw0).cAIn.decodeOut p.1 = z.1 ∧ NatInvS S b w hw0 n 0 0 p.2 z.2) ∧
-    InTouched hw0 red.initP red.tInit (RAMSnapshot.empty numRegs) ((SigW S).cIn.encode pk) (SpS S b n) := by
-  have hw64 := hs.1.1; have hw192 := hs.1.2; have hw0 := hw0_of hs
-  let _ := (WS w hw0).domCodec; let _ := (WS w hw0).pairCodec; let nIO := authNIO n; let R := RS S b hw0
-  have hgI := (canonAuTSig_redGenOK1HT_cap S b hw64 hw192).init (auTGdh_compXB_exactX w hw0 R.init)
-  obtain ⟨hLayI, _, _⟩ := canonAuTSig_phases_le_cap S b hw64
-  have htSI_max : 10000 ≤ pqCanonTSMax nIO := by unfold pqCanonTSMax; omega
-  have hHm0 : pqCanonHB w nIO + dInit S b w hw0 n ≤ hmS S b n := by
-    have h0 := hpFin hs (Nat.zero_le _) (Nat.zero_le _); dsimp only [HpS] at h0; rw [hp2Kind_zero] at h0; exact Nat.le_of_add_right_le h0
-  have hxFit : Compile.Interface.ValFitsW w sEnc (CanonComp.PBT 32) pk := by
-    show _root_.MainSecurity.Fits w (sEnc (S := pqAtomicSig) (.pbytes 32) pk).length
-    have hpk' : (BitCodec.encode pk).length ≤ authNIO n := hpk
-    rw [AuthGapDhReach.sEnc_pbytes_len]; have := Abstract.ShortAnsWitness.encode_bytes_len pk
-    have := (authNIO_lt_two_pow_w hs).2.1; unfold _root_.MainSecurity.Fits; omega
-  have htDI : Native.DesSlope.ndesSlopeTD (pbPqLay 32) w ((SigW S).cIn.encode pk).length ≤ tD_of nIO := by
-    unfold Native.DesSlope.ndesSlopeTD; rw [show Native.DesSlope.laySlope (pbPqLay 32) = 65 from rfl, show Native.DesSlope.layConst (pbPqLay 32) = 147 from rfl]; nlinarith [hw192, hpk]
-  have hBoth := PqCanonTouchedAt.natInit_phaseOKG_and_touched_at (I := J w hw0) (B := SpS S b n) hw0 _ sEnc _ _ _ _ _ 3 _ _ _ 1000000000 _ (tD_of nIO) 10000 _
-    (hSpace S b htSI_max) (pbPqLay 32) (layW_pb (by omega) 32) rfl (unitSer w []) (Compile.Touched.NativePhase.unitSer_t w []) R.init hgI le_rfl
-    (SigWB S w hw0).cAIn.decodeOut (nWOK hs htSI_max) (pqCanonLayoutOK hLayI.2) le_rfl hHm0 _ (inOK_pqCanonHB_of_len_le hw0 hs.2.2.2 hpk)
-    (pbPq_layEnc 32 pk).symm (pbPq_layOK 32 pk) hxFit htDI (unitSer_tS_le w) (fun _ => rfl)
-    (Nat.add_le_add_left (AuthSigV2Certs.auTSig_xInit S b hw64 hw192 hs.2.2.1 hpk200) _) le_rfl (auSigReach2_init hs pk hpk).2.1
-  exact ⟨phaseOKG_mono_rel hBoth.1 (fun _ _ ⟨hd, hinv⟩ => ⟨hd, by dsimp only [NatInvS, NatInv2Kind]; rw [hp2Kind_zero]; exact hinv⟩), hBoth.2⟩
+private theorem compQFit_a1sDelegate {A : AnsPred SdI}
+    {Q : ∀ g : SdI.Tag, (SdI.dom g).denote → Prop}
+    {F : AuthKindFuels} {Γ} (stE : AtExpr Γ a1s2ShadowStTy)
+    (core : SdComp Γ
+      fgCoreOutTy)
+    (ρ : Env Γ) (hCore : compQFit A Q core ρ) :
+    compQFit A Q (a1sDelegateCoreArm F stE core) ρ := by
+  dsimp only [a1sDelegateCoreArm, compQFit]; split_ifs
+  refine ⟨trivial, fun x hx => ?_⟩
+  cases mem_gsupp_pure hx
+  exact ⟨PqAuthRegimeArms.compQFit_compRename_eq Var.succ
+    (PqAuthRegimeArms.pullEnv_of_get _ _ _ (fun _ _ => rfl)) hCore, fun _ _ => trivial⟩
 
-private theorem finCore {S : Setup} {b : QueryBudget} {w n c0 c1 : ℕ}
-    (hs : S2 S b w n) (hc0 : c0 ≤ KC b 0) (hc1 : c1 ≤ KC b 1) (snap : RAMSnapshot numRegs) (s : AuSt.denote) (bv : Bool)
-    (hInv : NatInvS S b w (hw0_of hs) n c0 c1 snap s) (hR : AuSigReach2 S b n (c0 + c1) s) :
-    let hw0 := hw0_of hs; let red := auTSigRed S b hs.1.1 n
-    PhOk hw0 red.finishP red.tFin snap ((SigW S).cAOut.encode bv) (RS S b hw0).finish (.cons s (.cons bv .nil)) (fun p o => (SigWB S w hw0).cOut.decodeOut p.1 = o) ∧
-    ((∀ a ∈ snap.touched, a < SpS S b n) → InTouched hw0 red.finishP red.tFin snap ((SigW S).cAOut.encode bv) (SpS S b n)) ∧
-    (∀ {out c_end}, InRun hw0 red.finishP red.tFin snap ((SigW S).cAOut.encode bv) out c_end → ∃ o' tail, (SigW S).cOut.decode out = some (o', tail)) := by
-  have hw64 := hs.1.1; have hw192 := hs.1.2; have hw0 := hw0_of hs
-  let _ := (WS w hw0).domCodec; let _ := (WS w hw0).pairCodec
-  let nIO := authNIO n; let R := RS S b hw0; let F := canonAuthHeadlineFuels S b n
-  let tSF := 100 * (nIO + 1) + 40000000; let tB := 35 * R.finish.cost + F.sigXF; let so := pbPairSer w 1569 64 []
-  let encB := (SigW S).cAOut.encode bv; let ρ : Env [AuSt, .bool] := .cons s (.cons bv .nil); let decOut := (SigW S).cOut.decode
-  have hgF := (canonAuTSig_redGenOK1HT_cap S b hw64 hw192).finish (auTGdh_compXB_exactX w hw0 R.finish)
-  obtain ⟨_, _, hLayF⟩ := canonAuTSig_phases_le_cap S b hw64
-  have htSF_max : tSF ≤ pqCanonTSMax nIO := by unfold tSF pqCanonTSMax; omega
-  have hBF := hSpace S b htSF_max
-  have hIn := inOK_pqCanonHB_of_len_le (w := w) (nIO := nIO) hw0 hs.2.2.2
-    ((by change (BitCodec.encode bv).length ≤ 2 ^ 20; cases bv <;> decide : encB.length ≤ 2 ^ 20).trans (Nat.le_max_right _ _))
-  have htBF : 35 * R.finish.cost + Compile.CompXBExact.exactX (A1 w hw0) (EMF w) (SigEC w hw0) R.finish ρ ≤ tB :=
-    Nat.add_le_add_left ((AuthSigV2Certs.auTSig_xFin S b hw64 s bv ⟨Compile.Phase.Repr_valFitsW _ _ _ _ _ _ _ _ hInv.2.2.2, trivial, trivial⟩).trans (Nat.le_add_right 1000000000 _)) _
-  obtain ⟨hPserF, hFitsFin, _, _⟩ := auSigReach2_finish hs s hR bv
-  have hDecB (o : Bytes × Bytes) : decOut (so.bits o) = some (o, []) := by
-    rw [pbPairSer_bits]; change BitCodec.decode _ = _
-    simpa using Form1.NativeCodecsLawful.dec_enc (MainSecurity.BitCodecProofs.lawfulBitCodec_prod Form1.NativeCodecsLawful.lawful_bytes Form1.NativeCodecsLawful.lawful_bytes) o []
-  have hOutDec (o : Bytes × Bytes) : (SigWB S w hw0).cOut.decodeOut (so.bits o) = o := by
-    unfold _root_.MainSecurity.WireCodec.decodeOut; rw [show (SigWB S w hw0).cOut.decode (so.bits o) = some (o, []) from hDecB o]
-  let Bsp := SpS S b n
-  have hRun (B) (hBB : hmS S b n + tSF ≤ B) (hst : ∀ a ∈ snap.touched, a < B) (dec : List Bool → Bytes × Bytes) (hOut : ∀ o, dec (so.bits o) = o) :=
-    PqCanonTouchedAt.natFin_phaseOKG_and_touched_at (I := J w hw0) (B := B) hw0 _ sEnc _ (EMF w) (SigEC w hw0) _ _ 3 _ _ _ F.sigXF tB (tD_of nIO) tSF
-      _ hBB boolLay (layW_bool w) rfl so (Compile.Touched.NativePhase.pbPairSer_t w 1569 64 []) R.finish hgF le_rfl dec _ hPserF
-      (nWOK hs htSF_max) (pqCanonLayoutOK hLayF.2) (hpFin hs hc0 hc1) (AuthSigV2Reach.valLev_finish_tS_le w n) (fun o _ => hOut o)
-      snap hst hInv encB hIn (bool_layEnc bv).symm (bool_layOK bv) trivial (AuthGdhSimMidGsupp.boolLay_ndesSlopeTD_le (nIO := nIO) hw192 bv) htBF le_rfl hFitsFin
-  have hAny dec (h : ∀ o, dec (so.bits o) = o) := (hRun (max Bsp (snap.touched.sup id + 1)) (hBF.trans (Nat.le_max_left _ _)) (tchLtMax Bsp snap) dec h).1
-  refine ⟨hAny _ hOutDec, fun hst => (hRun Bsp hBF hst _ hOutDec).2, fun {out c_end} ho => ?_⟩
-  cases h : decOut out with
-  | some p => exact ⟨p.1, p.2, h⟩
-  | none =>
-      let d (x : Bytes) bs := (decOut bs).elim (x, []) Prod.fst
-      obtain ⟨_, v1, hv1, r1⟩ := relInRun hw0 (hAny (d []) (fun o => by dsimp only [d]; rw [hDecB o]; rfl)) ho
-      obtain ⟨_, v2, hv2, r2⟩ := relInRun hw0 (hAny (d [0]) (fun o => by dsimp only [d]; rw [hDecB o]; rfl)) ho
-      have h12 : d [] out = d [0] out := r1.trans (((mem_gsupp_pure hv1).trans (mem_gsupp_pure hv2).symm).trans r2.symm)
-      dsimp only [d] at h12; rw [h] at h12; cases h12
+private theorem compQFit_a1sWrap {A : AnsPred SdI}
+    {Q : ∀ g : SdI.Tag, (SdI.dom g).denote → Prop}
+    {F : AuthKindFuels} {Γ} (stE : AtExpr Γ a1s2ShadowStTy)
+    (core : SdComp Γ
+      fgCoreOutTy)
+    (ρ : Env Γ) (hCore : compQFit A Q core ρ) :
+    compQFit A Q (a1sWrapNonSendArm F stE core) ρ := by
+  dsimp only [a1sWrapNonSendArm, compQFit]; split_ifs
+  exact compQFit_a1sDelegate stE core ρ hCore
 
-private theorem flArith (on : Bool) (n qtot hCost cK m0 rio : ℕ) :
-    let tS := if on then 725000000 else 150000
-    let tK := if on then 10850 * cK + 4000000000 * (m0 + 1) + 280 * (n + 1) + 6800050000 else 10850 * cK + 160000000 * m0 + 400000000 + 100 * (n + 1) + 400000
-    (tD_of n + 5) + min (35 * hCost + xLim qtot n) (if on then k0Lim cK m0 n else k1Lim cK m0 n) + (7 + (2 + 2 * tS)) + 1 ≤
-    min ((tD_of n + 5) + (35 * hCost + (4000000000 * (qtot + 1) + 150 * (n + 1))) + (7 + (2 + 2 * (26 * (n + 1) + 3400000000))) + 1) (tK + rio) := by
-  intro tS tK; cases on <;> simp only [tS, tK, ↓reduceIte, Bool.false_eq_true] <;>
-    exact le_min ((Nat.add_le_add_right (Nat.add_le_add_right (Nat.add_le_add_left (Nat.min_le_left _ _) _) _) _).trans (by dsimp only [tD_of, xLim]; omega))
-      ((Nat.add_le_add_right (Nat.add_le_add_right (Nat.add_le_add_left (Nat.min_le_right _ _) _) _) _).trans (by dsimp only [tD_of, k0Lim, k1Lim]; omega))
+section A1sHandleCerts
+attribute [local irreducible] a1sArm_roQuery a1sArm_roRootQueryH a1sArm_sendH a1sArm_recv
+  a1sWrapNonSendArm a1sDelegateCoreArm a1sSendCheckLegCH a1sRoQCore
 
-private theorem stepCore {S : Setup} {b : QueryBudget} {w n c0 c1 : ℕ}
-    (hs : S2 S b w n) (hc0 : c0 ≤ KC b 0) (hc1 : c1 ≤ KC b 1) (hsum : c0 + c1 < b.q_total)
-    (snap : RAMSnapshot numRegs) (s : AuSt.denote) (t : AuthQuery S)
-    (hk0 : (Ag S).kind t = 0 → c0 < KC b 0) (hk1 : (Ag S).kind t ≠ 0 → c1 < KC b 1)
-    (hlen : ((Ag S).encQ t).length ≤ n) (hInv : NatInvS S b w (hw0_of hs) n c0 c1 snap s)
-    (hR : AuSigReach2 S b n (c0 + c1) s) (hStepX : AuthSigV2DX.AuTSigStepXOK S b w (hw0_of hs) n s t) :
-    let hw0 := hw0_of hs; let red := auTSigRed S b hs.1.1 n
-    let fl := stepFuel w red.tStep (canonAuthHeadlineFuels S b n).sigKs (Ag S) t
-    PhOk hw0 red.handleP fl snap ((Ag S).encQ t) (RS S b hw0).handle (.cons s (.cons ((Ac S).qenc t) .nil))
-      (fun p v => (Ag S).decR t p.1 = (Ac S).rdec t v.1 ∧ NatInvS S b w hw0 n (c0 + if (Ag S).kind t = 0 then 1 else 0) (c1 + if (Ag S).kind t = 0 then 0 else 1) p.2 v.2) ∧
-    ((∀ a ∈ snap.touched, a < SpS S b n) → InTouched hw0 red.handleP fl snap ((Ag S).encQ t) (SpS S b n)) ∧
-    (∀ {out c_end}, InRun hw0 red.handleP fl snap ((Ag S).encQ t) out c_end → CanOut S t out) := by
-  have hw64 := hs.1.1; have hw192 := hs.1.2; have hw0 := hw0_of hs
-  let _ := (WS w hw0).domCodec; let _ := (WS w hw0).pairCodec
-  let nIO := authNIO n; let R := RS S b hw0; let F := canonAuthHeadlineFuels S b n; let E := EMF w; let EC := SigEC w hw0
-  let sp := (canonAuthSplitNums S b).sig; let m0 := KC b 0; let Bsp := SpS S b n; let red := auTSigRed S b hw64 n
-  let c0' := c0 + if (Ag S).kind t = 0 then 1 else 0; let c1' := c1 + if (Ag S).kind t = 0 then 0 else 1
-  let ρ : Env [R.σ, (Ac S).Q] := .cons s (.cons ((Ac S).qenc t) .nil)
-  have hc0' : c0' ≤ m0 := by dsimp only [c0', m0]; split_ifs with h0; exact Nat.succ_le_of_lt (hk0 h0); exact hc0
-  have hc1' : c1' ≤ KC b 1 := by dsimp only [c1']; split_ifs with h0; exact hc1; exact Nat.succ_le_of_lt (hk1 h0)
-  have hgS := (canonAuTSig_redGenOK1HT_cap S b hw64 hw192).handleAt (auTGdh_compXB_exactX w hw0 R.handle)
-  obtain ⟨_, hLayS, _⟩ := canonAuTSig_phases_le_cap S b hw64; have hStep := auSigReach2_step hs hsum s hR t hlen
-  let tS := if (Ag S).kind t = 0 then 725000000 else 150000
-  let Pser : authRT.denote → Prop := fun r => NoDhSecretsAuth r ∧ (BitCodec.encode ((Ac S).rdec t r)).length ≤ if (Ag S).kind t = 0 then 30000000 else 3000
-  have htS_max : tS ≤ pqCanonTSMax nIO := by dsimp only [tS]; unfold pqCanonTSMax; split_ifs <;> omega
-  have hBS := hSpace S b htS_max
-  let tB := min (35 * R.handle.cost + xLim b.q_total n) (if (Ag S).kind t = 0 then k0Lim sp.cOn m0 n else k1Lim sp.cOff m0 n)
-  have htB_ok : 35 * Form1.GenOKCAt.costAtS R.handle ρ + Compile.CompXBExact.exactX (A1 w hw0) E EC R.handle ρ ≤ tB :=
-    le_min (Nat.add_le_add (Nat.mul_le_mul_left 35 (Form1.GenOKCAt.costAtS_le_cost R.handle _)) hStepX.1) hStepX.2
-  have hΔ_ok : HpS S b w hw0 n c0 c1 + (tD_of n + tB) ≤ HpS S b w hw0 n c0' c1' := by
-    dsimp only [HpS, c0', c1', tB]; by_cases h0 : (Ag S).kind t = 0 <;> simp only [h0, ↓reduceIte, Nat.add_zero] <;>
-      [rw [← hp2Kind_step_zero]; rw [← hp2Kind_step_nonzero]] <;>
-      exact Nat.add_le_add_left ((Nat.add_le_add_left (Nat.min_le_right _ _) _).trans (by dsimp only [dK, pqCanonDeltaOffOn, sp, m0, tD_of, k0Lim, k1Lim]; omega)) _
-  let rs := authRSer w []; let eq := (Ag S).encQ t; let fl := stepFuel w red.tStep F.sigKs (Ag S) t
-  let pc := natHandlePC hw0 (pqCanonFB w nIO) (Compile.CompCompile.compReq E EC R.handle) F.sigXS (Compile.CompCompile.compLen E EC R.handle) (tD_of n) tS authQLay (layW_authQ hw64) rs 3
-  have hfuel_ok : pc.tPre + tB + pc.tSuf + 1 ≤ fl := by
-    have hklt : (Ag S).kind t < 2 := (authQueryKind t).isLt
-    dsimp only [pc, natHandlePC, tB, tS, fl]
-    change (tD_of n + 5) + _ + _ + 1 ≤ stepFuel w ((tD_of n + 5) + (35 * R.handle.cost + (4000000000 * (b.q_total + 1) + 150 * (n + 1))) + (7 + (2 + 2 * (26 * (n + 1) + 3400000000))) + 1) (PqCanonFuels.pqCanonKindListOffOn 10850 m0 n 280 100 6800050000 sp) (Ag S) t
-    dsimp only [stepFuel, PqCanonFuels.pqCanonKindListOffOn]
-    by_cases h0 : (Ag S).kind t = 0
-    · rw [h0]; simp only [↓reduceIte]; exact flArith true n b.q_total R.handle.cost sp.cOn m0 _
-    · rw [show (Ag S).kind t = 1 by omega]; simp only [show ¬(1 = 0) by decide, ↓reduceIte]; exact flArith false n b.q_total R.handle.cost sp.cOff m0 _
-  have hCodeEq : red.handleP = Compile.CompileRed.compilePhase w E EC pc R.handle :=
-    AuthGdhSimMidGsupp.compilePhase_natHandlePC_indep_t hw0 E EC _ _ _ _ _ _ (tD_of n) tS authQLay _ rs 3 R.handle
-  have htS_ok (r) : Pser r → 5 + rs.time r + 5 ≤ tS := fun ⟨hnoDh, hrlen⟩ => by
-    have := authRSer_time_le w (π := []) (by simp) t hnoDh; dsimp only [rs, tS, Ac] at hrlen ⊢; split_ifs with h0 <;> simp only [h0, ↓reduceIte] at hrlen <;> omega
-  have hRun (B) (hBB : hmS S b n + tS ≤ B) (hst : ∀ a ∈ snap.touched, a < B) {β} (outFn : authRT.denote → β) (decFn : List Bool → β)
-      (hOut : ∀ r, Pser r → decFn (rs.bits r) = outFn r) :
-      PhOk hw0 red.handleP fl snap eq R.handle ρ (fun p v => decFn p.1 = outFn v.1 ∧ NatInvS S b w hw0 n c0' c1' p.2 v.2) ∧ InTouched hw0 red.handleP fl snap eq B := by
-    dsimp only [PhOk, InTouched, InRun]; rw [hCodeEq]
-    exact PqCanonTouchedAt.natStep_phaseOKG_and_touched_at (I := J w hw0) (B := B) hw0 _ sEnc _ E EC _ _ 3 _ _ _ _ F.sigXS tB (tD_of n) tS
-      _ hBB authQLay (layW_authQ hw64) authQLay_noList rs (Compile.Touched.NativePhase.authRSer_t w [])
-      R.handle hgS le_rfl outFn decFn Pser (fun v hv => (hStep.1 v hv).2) (nWOK hs htS_max)
-      (pqCanonLayoutOK hLayS.2) hΔ_ok (Nat.le_of_add_right_le (hpFin hs hc0' hc1')) htS_ok hOut snap hst hInv _
-      (inOK_pqCanonHB_of_len_le hw0 hs.2.2.2 (hlen.trans (PqCanonFuels.authNIO_ge_n n))) (authQ_layEnc S t) (authQ_layOK S t)
-      (Native.PqPhaseLaySer.authQ_valFitsW_of_fits hs.2.2.1 hw64 t (lt_of_le_of_lt (hlen.trans (PqCanonFuels.authNIO_ge_n n)) (authNIO_lt_two_pow_w hs).2.1))
-      (AuthGdhSimMidGsupp.authQLay_ndesSlopeTD_le hw192 t hlen) htB_ok hfuel_ok hStep.2.1
-  have hAny {β} outFn decFn hOut := (hRun (max Bsp (snap.touched.sup id + 1)) (hBS.trans (Nat.le_max_left _ _)) (tchLtMax Bsp snap) (β := β) outFn decFn hOut).1
-  have hDecOut (r) : Pser r → (Ag S).decR t (rs.bits r) = (Ac S).rdec t r := fun ⟨hnoDh, _⟩ => by rw [authRSer_bits w [] t hnoDh, authGame_decR_encode]
-  refine ⟨hAny ((Ac S).rdec t) ((Ag S).decR t) hDecOut, fun hst => (hRun Bsp hBS hst ((Ac S).rdec t) ((Ag S).decR t) hDecOut).2, fun {out c_end} ho => ?_⟩
-  obtain ⟨_, v, hvg, hrel⟩ := relInRun hw0 (hAny rs.bits id (fun _ _ => rfl)) ho
-  have h1 : out = rs.bits v.1 := hrel.1; dsimp only [CanOut]; rw [h1, authRSer_bits w [] t (hStep.1 v hvg).2.1, authGame_decR_encode]
+private abbrev a1sView (F : AuthKindFuels) : FgCoreView a1s2ShadowStTy a1s2ShadowStTy where
+  paE := a1sCaseAPa2AtomicE (.fst .v1)
+  simE := a1sSimAtomicE (.fst .v1)
+  sigBE := a1sSigBAtomicE (.fst .v1)
+  auxE := .snd .v1
+  wrap core := a1sWrapNonSendArm F .v1 core
 
-/-! ## §4. Unconditional Headline Closers -/
+private abbrev a1sSpecArms (S : Setup) (F : AuthKindFuels) : FgSpecArms a1s2ShadowStTy where
+  sendT := a1sArm_sendH S F true
+  sendF := a1sArm_sendH S F false
+  recvT := a1sArm_recv S F true
+  recvF := a1sArm_recv S F false
+  roQ := a1sArm_roQuery F
+  roRoot := a1sArm_roRootQueryH F
 
-private theorem kind_add1 (c0 c1 k : ℕ) : (c0 + if k = 0 then 1 else 0) + (c1 + if k = 0 then 0 else 1) = c0 + c1 + 1 := by split_ifs <;> omega
-private abbrev hReAns (w : ℕ) (hw0 : 0 < w) :=
-  CanonAuthLeafOK.nativeAnsAG_reSamp_eq Native.PqAnsBridge.pqAuthSigDdhAnsBridge (pqBaseSampFn w hw0) (PqQuerySerG.auAuthSigDdhCapG PqCanonSimHoles.authAnsCap)
+private abbrev a1sChkOutTy : Ty pqAtomicSig :=
+  .sum (.prod ArTy (embedTy a1sStTy)) .unit
 
-private theorem au_tsig_kernel_ans (S : Setup) (b : QueryBudget) {w n : ℕ} (hs : UnboundedAuthSide S b w n)
-    (A : BoundedAdv (AuthAdversary S) b) (hFit : AllGameQueriesFit n A.1.run) (pk : Bytes) (hpk : SigInHonest pk)
-    (Ans' : AnsPred (J w (by have := hs.1.1; omega)))
-    (hSub : ∀ g x y, Ans' g x y → A1 w (by have := hs.1.1; omega) g x y) :
-    KernelSim1 (CanonComp.pqAuthSigDdhWireSecW tightWidths) (pqBaseSampFn w (by have := hs.1.1; omega))
-      Ans'
-      (canonAuTruncR tightWidths (PqCanonClampIn.clampIn1 (a1s2KindProgH S b))) (sigWire (authGame S))
-      (CanonAuHeadlineT.canonAuthHeadlineRedsT S b w n).sig w b.q_total A.1.run pk := by
-  have hw64 := hs.1.1; have hSide := unboundedAuthSide_toNoWireMax hs; have hw0 := hw0_of hSide
-  have hnMax := hs.2.2.1; have hq192 := q_total_le_two_pow_192_of_ramWidthOK hSide.1 hSide.2.2.2
-  have hpk_le := sigInHonest_encode_le_authNIO S n hpk; rw [canonAuthHeadlineRedsT_of_ge64 S b hw64 n]
-  let _ := (WS w hw0).domCodec; let _ := (WS w hw0).pairCodec
-  let hDx s hSt t ht := auSig_handle_dx S b hw64 hSide.1.2 hw0 hnMax hq192 s hSt t ht
-  obtain ⟨hQ, hQ0, hQ1⟩ := PqCanonAuthChalLeaf.authAdv_kind_bounds A
-  obtain ⟨hRI, _, _, _⟩ := auSigReach2_init hSide pk hpk_le
-  unfold KernelSim1 Form1.Pqxdh.Link.KernelSim1Aux
-  exact AuthM5WBase.kernel_eq_phasesR_reach2 (RS S b hw0) w RAMMacros.none sEnc (A1 w hw0)
-    (fun t => ((Ag S).encQ t).length ≤ n) _ _ _ _ _ _ _ (SigWB S w hw0) (NatInvS S b w hw0 n)
-    (fun c0 c1 s => AuSigReach2 S b n (c0 + c1) s ∧ AuSigStShortT s) pk b.q_total (KC b 0) (KC b 1)
-    (fun v hv => ⟨hRI v hv, auSigStShortT_init_canon S b hw0 pk hv⟩)
-    (fun c0 c1 s t hklt _ _ _ _ ht ⟨hR2, hSt⟩ v hv =>
-      ⟨by change AuSigReach2 S b n _ v.2; rw [kind_add1]; exact ((auSigReach2_step hSide hklt s hR2 t ht).1 v hv).1, (hDx s hSt t ht).2 v hv⟩)
-    (initCore hSide pk hpk_le (pkLen200k hnMax hpk_le)).1
-    (fun c0 c1 t snap s hklt hc0 hc1 hk0 hk1 ht hInv ⟨hR2, hSt⟩ => (stepCore hSide hc0 hc1 hklt snap s t hk0 hk1 ht hInv hR2 (hDx s hSt t ht).1).1)
-    (fun c0 c1 snap s bv hc0 hc1 _ hInv ⟨hR2, _⟩ => (finCore hSide hc0 hc1 snap s bv hInv hR2).1)
-    (fun _ => A.1.run) (fun _ => hQ) (fun _ => hQ0) (fun _ => hQ1) (fun _ => hFit)
-    (Compile.StatefulChal.implA _ Ans')
-    (fun g x y hy => hSub g x y (Compile.StatefulChal.answersIn_implA Ans' g x y hy))
+private theorem sEnvF {w : ℕ} {pTy : SdT} {p : pTy.denote}
+    {st : a1s2ShadowStTy.denote} {q : AqTy.denote}
+    (hst : VfW w a1s2ShadowStTy st) (hq : VfW w AqTy q)
+    (hp : VfW w pTy p) :
+    EfW w (.cons (t := pTy) p (.cons st (.cons q .nil))) :=
+  ⟨hp, hst, hq, trivial⟩
 
-theorem au_tsig_kernel (S : Setup) (b : QueryBudget) {w n : ℕ} (hs : UnboundedAuthSide S b w n)
-    (A : BoundedAdv (AuthAdversary S) b) (hFit : AllGameQueriesFit n A.1.run) (pk : Bytes) (hpk : SigInHonest pk) :
-    KernelSim1 (CanonComp.pqAuthSigDdhWireSecW tightWidths) (pqBaseSampFn w (by have := hs.1.1; omega))
-      (PqQuerySerG.nativeAnsAG Native.PqAnsBridge.pqAuthSigDdhAnsBridge (PqQuerySerG.auAuthSigDdhCapG PqCanonSimHoles.authAnsCap))
-      (canonAuTruncR tightWidths (PqCanonClampIn.clampIn1 (a1s2KindProgH S b))) (sigWire (authGame S))
-      (CanonAuHeadlineT.canonAuthHeadlineRedsT S b w n).sig w b.q_total A.1.run pk := by
-  have hw0 : 0 < w := by have := hs.1.1; omega
-  rw [← hReAns w hw0]
-  exact au_tsig_kernel_ans S b hs A hFit pk hpk (A1 w hw0) (fun _ _ _ h => h)
+private theorem fgA1sShadowW_leNext :
+    RShp.le _ (fgA1sShadowShpW n0N) (fgA1sShadowShpW nNext) = true := by kernel_rfl
+private theorem fgA1sShadowH_leNext :
+    RShp.le _ (fgA1sShadowShpH n0N) (fgA1sShadowShpH nNext) = true := by kernel_rfl
+private theorem fgAuxW_leNext :
+    RShp.le _ (fgAuxShpW n0N) (fgAuxShpW nNext) = true := by kernel_rfl
+private theorem sendShW_noM : RShp.noM _ sendShW = true := by kernel_rfl
 
-private abbrev natAns :=
-  PqQuerySerG.nativeAnsAG Native.PqAnsBridge.pqAuthSigDdhAnsBridge (PqQuerySerG.auAuthSigDdhCapG PqCanonSimHoles.authAnsCap)
+private theorem sWrapW {S : Setup} {b : QueryBudget} {w N0 : ℕ}
+    (rS : RShp ArTy)
+    (hc : RegimeCtx w 0 N0 (SdF S b)) (hN : 2 ^ 32 ≤ N0)
+    {pTy : SdT} {p : pTy.denote} {st : a1s2ShadowStTy.denote}
+    {q : AqTy.denote}
+    (hF : EfW w (.cons (t := pTy) p (.cons st (.cons q .nil))))
+    (hSt : SatR w 0 N0 (fgA1sShadowShpW n0N) st)
+    (hNone : SatR w 0 N0 rS (.inl ())) {wCore : ℕ}
+    (core : SdComp [pTy, a1s2ShadowStTy, AqTy]
+      fgCoreOutTy)
+    (hCore : SdDomOk w
+      core (.cons (t := pTy) p (.cons st (.cons q .nil)))
+      (fun o => SatR w 0 N0 rS o.1 ∧
+        SatR w 0 N0 (fgSimShpW nNext, n0N) o.2.1 ∧
+        SatR w 0 N0 (fgAuxShpW nNext) o.2.2) wCore) :
+    SdDomOk w
+      (a1sWrapNonSendArm (SdF S b) .v1 core)
+      (.cons (t := pTy) p (.cons st (.cons q .nil)))
+      (fun o => SatR w 0 N0 rS o.1 ∧
+        SatR w 0 N0 (fgA1sShadowShpW nNext) o.2)
+      ((310000 + 100000 * (SdF S b).K_on) + wCore) :=
+  compOkAt_a1sWrapNonSendArm hc hN rfl .v1 _ core hF trivial rfl hSt a1sPut_certW hSt.1
+    hNone (sat_of_le fgA1sShadowW_leNext hSt) (fun _ _ h1 h2 => ⟨h1, h2⟩) hCore
 
-private theorem allGameQ {S : Setup} {n : ℕ} {oa : OracleComp (unifSpec + _root_.SignalPqxdh.authSpec S) Bool}
-    (h : AllGameQueriesFit n oa) : Compile.CompileSim.AllGameQueries (fun t => ((Ag S).encQ t).length ≤ n) oa := by
-  induction oa using OracleComp.inductionOn with
-  | pure _ => trivial
-  | query_bind t _ ih => rcases t with _ | _ ; exact fun v => ih v (h v); exact ⟨h.1, fun r => ih r (h.2 r)⟩
+private theorem sWrapH {S : Setup} {b : QueryBudget} {w M N0 : ℕ}
+    (rS : RShp ArTy)
+    (hc : RegimeCtx w M N0 (SdF S b)) (hN : 2 ^ 32 ≤ N0)
+    {pTy : SdT} {p : pTy.denote} {st : a1s2ShadowStTy.denote}
+    {q : AqTy.denote}
+    (hF : EfW w (.cons (t := pTy) p (.cons st (.cons q .nil))))
+    (hSt : SatR w M N0 (fgA1sShadowShpH n0N) st)
+    (hNone : SatR w M N0 rS (.inl ()))
+    (core : SdComp [pTy, a1s2ShadowStTy, AqTy]
+      fgCoreOutTy)
+    (hCore : ∃ cap, CompOkAt SdI w SdHonA (fun _ _ => True)
+      (pqSigDdhZeroSiteD w) core (.cons (t := pTy) p (.cons st (.cons q .nil)))
+      (fun o => SatR w M N0 rS o.1 ∧
+        SatR w M N0 (fgSimShpH nNext, n0N) o.2.1 ∧
+        SatR w M N0 (fgAuxShpW nNext) o.2.2) cap) :
+    ∀ v ∈ gsupp SdI SdHonA
+      (wireEval (a1sWrapNonSendArm (SdF S b) .v1 core)
+        (.cons (t := pTy) p (.cons st (.cons q .nil)))),
+      SatR w M N0 rS v.1 ∧
+        SatR w M N0 (fgA1sShadowShpH nNext) v.2 := by
+  obtain ⟨_, hC⟩ := hCore
+  exact (compOkAt_a1sWrapNonSendArm hc hN rfl .v1 _ core hF trivial rfl
+    (sat_of_le fgA1sShadowH_le_W hSt) a1sPut_certH hSt.1 hNone
+    (sat_of_le fgA1sShadowH_leNext hSt) (fun _ _ h1 h2 => ⟨h1, h2⟩) hC).2.1
 
-private theorem domReSamp {κ : Type} {G : OracleSpec.{0, 0} κ} {Cd : _root_.ReductionDsl.GameCodec pqAtomicSig G} {rIn out : Ty pqAtomicSig}
-    {w : ℕ} (hw0 : 0 < w) (Q : ∀ g : IAu.Tag, (IAu.dom g).denote → Prop)
-    (Rd : _root_.ReductionDsl.CostedReduction pqAtomicOps IAu G Cd rIn .unit .bool out)
-    (Q_in : G.Domain → Prop) (Reach : ℕ → Rd.σ.denote → Prop) (qFuel : ℕ) (oa : OracleComp (unifSpec + G) Bool) (x : rIn.denote) :
-    let Rd' := Compile.ReSamp.reSampR (pqBaseSampFn w hw0) Rd; let A := A1 w hw0
-    IsQueryBoundP oa (fun q => q.isRight = true) qFuel → Compile.CompileSim.AllGameQueries Q_in oa →
-    (∀ v ∈ gsupp (J w hw0) A (wireEval Rd'.init (.cons x .nil)), Reach 0 v.2) →
-    (∀ k s, k < qFuel → Reach k s → ∀ t, Q_in t → ∀ v ∈ gsupp (J w hw0) A (wireEval Rd'.handle (.cons s (.cons (Cd.qenc t) .nil))), Reach (k + 1) v.2) →
-    Compile.CompileSim.compQFit (I := J w hw0) A Q Rd'.init (.cons x .nil) →
-    (∀ k t s, k < qFuel → Q_in t → Reach k s → Compile.CompileSim.compQFit (I := J w hw0) A Q Rd'.handle (.cons s (.cons (Cd.qenc t) .nil))) →
-    (∀ k s (bv : Bool), k ≤ qFuel → Reach k s → Compile.CompileSim.compQFit (I := J w hw0) A Q Rd'.finish (.cons s (.cons bv .nil))) →
-    KernelSimCompile.CanonDom1 (pqBaseSampFn w hw0) natAns Q Rd oa x := by
-  intro Rd' A hQ hG hRi hRs hQi hQs hQf
-  have hRe : (A : AnsPred (J w hw0)) = natAns := hReAns w hw0
-  exact PqCanonAuthChalLeaf.canonDom1_of_reach_qfit (pqBaseSampFn w hw0) natAns Q Rd Q_in Reach qFuel oa x hQ hG
-    (by rw [← hRe]; exact hRi) (fun k s hk hr t ht v hv => by rw [← hRe] at hv; exact hRs k s hk hr t ht v hv)
-    (by rw [← hRe]; exact hQi) (fun k t s hk ht hr => by rw [← hRe]; exact hQs k t s hk ht hr)
-    (fun k s bv hk hr => by rw [← hRe]; exact hQf k s bv hk hr)
+private theorem a1sArm_sendH_dom {S : Setup} {b : QueryBudget} {w N0 : ℕ}
+    (hc : RegimeCtx w 0 N0 (SdF S b)) (hN : 2 ^ 32 ≤ N0) (opk : Bool)
+    {x : authSendQAtomicTy.denote} {st : a1s2ShadowStTy.denote} {q : AqTy.denote}
+    (hF : EfW w (.cons (t := authSendQAtomicTy) x (.cons st (.cons q .nil))))
+    (hx : SatR w 0 N0 sendShW x)
+    (hSt : SatR w 0 N0 (fgA1sShadowShpW n0N) st) :
+    let F := SdF S b
+    SdDomOk w
+      (a1sArm_sendH S F opk) (.cons (t := authSendQAtomicTy) x (.cons st (.cons q .nil)))
+      (fun o => SatR w 0 N0 respOnOutW o.1 ∧
+        SatR w 0 N0 (fgA1sShadowShpW nNext) o.2)
+      (sigOnCap F) := by
+  let F := SdF S b
+  let ρ : Env [authSendQAtomicTy, a1s2ShadowStTy, AqTy] :=
+    .cons (t := authSendQAtomicTy) x (.cons st (.cons q .nil))
+  have hFr := a1sIsFrozenE_ok hc hN (.fst .v1) ρ hF trivial rfl hSt.1
+  have hNone : SatR w 0 N0 respOnOutW (.inl ()) := trivial
+  have hKeep := sat_of_le fgA1sShadowW_leNext hSt
+  have hChk := compOkAt_liftCs1 (wA := 0) (a1sSendCheckLegCH S F) (.pair (.fst .v1) .v0) ρ hF
+    ⟨trivial, trivial⟩
+    (by simp [Expr.v0, Expr.v1, exprWork])
+    (certSD_dom1 hc (legA1sSendCheck_dom S F) (fgCapsOk_of_patEq S b (legA1sSendCheck_caps S F))
+      (fgTagsSmall_of_pat patA1sSendCheck) (legA1sSendCheck_lits S F) hN (.cons (st.1, x) .nil)
+      (envFitsW_singleton ⟨hF.2.1.1, hF.1⟩) (absEnvSat_singleton ⟨hSt.1, hx⟩) (fun _ h => h) le_rfl)
+  let capCase : ℕ := 3700000000 + 299500000 * F.K_on + 2000000 * F.K_ro
+  let capElse : ℕ := (90000000 + 20000000 * F.K_on) + capCase
+  unfold a1sArm_sendH
+  refine compOkAt_mono (compOkAt_ite (we := 10000) (wb := capElse) hFr.1 hFr.2
+    (fun _ => compOkAt_ret (cap := capElse) ⟨trivial, trivial⟩ ⟨hNone, hKeep⟩
+      (by dsimp only [aNoneAtomicE, Expr.v1, exprWork]
+          exact Nat.zero_le _))
+    (fun _ => compOkAt_mono (compOkAt_bind hF hChk fun sv hfv hsv =>
+      compOkAt_caseSum (e := .v0) (we := 0) (wb := capCase) (envFitsW_cons hfv hF) trivial
+        (by simp [Expr.v0, exprWork])
+        (fun a ha _ => by
+          rw [show sv = .inl a from ha] at hsv
+          exact compOkAt_ret (cap := capCase) ⟨trivial, ⟨trivial, trivial⟩⟩
+            ⟨hsv.1, hsv.2, sat_of_le fgAuxW_leNext hSt.2⟩
+            (by dsimp only [Expr.v0, Expr.v3,
+                  exprWork]
+                exact Nat.zero_le _))
+        (fun u hu _ => by
+          let ρ2 := Env.cons (t := .unit) u (.cons (t := a1sChkOutTy) sv ρ)
+          have hF2 : EfW w ρ2 := envFitsW_cons trivial (envFitsW_cons hfv hF)
+          have hPa := a1sCaseAPa2AtomicE_ok hc hN (.fst .v3) ρ2 hF2 trivial rfl hSt.1
+          exact compOkAt_mono (compOkAt_a1sDelegateCoreArm hc hN rfl .v3 ρ2 _ hF2 trivial rfl hSt
+            a1sPut_certW hSt.1 hNone hKeep (fun _ _ h1 h2 => ⟨h1, h2⟩)
+            (fgCoreArm_sendH_dom hc hN opk (a1sCaseAPa2AtomicE (.fst .v3))
+              (a1sSimAtomicE (.fst .v3)) (a1sSigBAtomicE (.fst .v3)) (.snd .v3) .v2 ρ2 hF2 hPa.1
+              hPa.2.2 hPa.2.1 trivial rfl hSt.1.1.1.2 trivial rfl hSt.1.1.2 trivial rfl hSt.2
+              trivial rfl hx))
+            (fun _ h => h) (by dsimp only [capCase, F]; clear * -; omega)))
+      (fun _ h => h) (by dsimp only [capElse, capCase, F]; clear * -; omega)))
+    (fun _ h => h) (by dsimp only [sigOnCap, capElse, capCase, F]; clear * -; omega)
 
-theorem au_tsig_dom (S : Setup) (b : QueryBudget) {w n : ℕ} (hs : UnboundedAuthSide S b w n)
-    (A : BoundedAdv (AuthAdversary S) b) (hFit : AllGameQueriesFit n A.1.run) (pk : Bytes) (hpk : SigInHonest pk) :
-    KernelSimCompile.CanonDom1 (pqBaseSampFn w (by have := hs.1.1; omega))
-      (PqQuerySerG.nativeAnsAG Native.PqAnsBridge.pqAuthSigDdhAnsBridge (PqQuerySerG.auAuthSigDdhCapG PqCanonSimHoles.authAnsCap))
-      (KernelSimCompile.AuthSigDdhDomShort (2 ^ 17) (2 ^ 17) (2 ^ 17))
-      (canonAuTruncR tightWidths (PqCanonClampIn.clampIn1 (a1s2KindProgH S b))) A.1.run pk := by
-  have hSide := unboundedAuthSide_toNoWireMax hs; have hw0 := hw0_of hSide
-  obtain ⟨hRI, _, hQIDom, _⟩ := auSigReach2_init hSide pk (sigInHonest_encode_le_authNIO S n hpk)
-  exact domReSamp hw0 QDom17 (canonAuTruncR tightWidths (RCl S b))
-    (fun t => ((Ag S).encQ t).length ≤ n) (AuSigReach2 S b n) b.q_total A.1.run pk
-    (PqCanonAuthChalLeaf.authAdv_kind_bounds A).1 (allGameQ hFit) hRI
-    (fun _ _ hk hRs _ ht _ hv => ((auSigReach2_step hSide hk _ hRs _ ht).1 _ hv).1)
-    (hQIDom hs.2.2.1) (fun _ _ _ hk ht hRs => (auSigReach2_step hSide hk _ hRs _ ht).2.2.1 hs.2.2.1)
-    (fun _ _ _ _ hRs => (auSigReach2_finish hSide _ hRs _).2.2.1)
+private theorem a1sArm_sendH_short {S : Setup} {b : QueryBudget} {w N0 : ℕ}
+    (hc : RegimeCtx w 0 N0 (SdF S b)) (hN : 2 ^ 32 ≤ N0) (opk : Bool)
+    {x : authSendQAtomicTy.denote} {st : a1s2ShadowStTy.denote} {q : AqTy.denote}
+    (hF : EfW w (.cons (t := authSendQAtomicTy) x (.cons st (.cons q .nil))))
+    (hx : SatR w 0 N0 sendShW x)
+    (hSt : SatR w 0 N0 (fgA1sShadowShpW n0N) st) :
+    compQFit SdShTr SigDdhDomQ
+      (a1sArm_sendH S (SdF S b) opk)
+      (.cons (t := authSendQAtomicTy) x (.cons st (.cons q .nil))) := by
+  let F := SdF S b
+  let ρ : Env [authSendQAtomicTy, a1s2ShadowStTy, AqTy] :=
+    .cons (t := authSendQAtomicTy) x (.cons st (.cons q .nil))
+  obtain ⟨_, hChk⟩ := certSD_short hc (legA1sSendCheck_short S F)
+    (fgCapsOk_of_patEq S b (legA1sSendCheck_caps S F)) (fgTagsSmall_of_pat patA1sSendCheck)
+    (legA1sSendCheck_lits S F) hN (.cons (st.1, x) .nil) (envFitsW_singleton ⟨hF.2.1.1, hF.1⟩)
+    (absEnvSat_singleton ⟨hSt.1, hx⟩)
+  have hQ1 := (compOkAt_liftCs1 (a1sSendCheckLegCH S F) (.pair (.fst .v1) .v0) ρ hF
+    ⟨trivial, trivial⟩ le_rfl hChk).2.2.1
+  unfold a1sArm_sendH; dsimp only [compQFit]; split_ifs
+  refine ⟨hQ1, fun sv _ => ?_⟩
+  cases sv with
+  | inl _ => trivial
+  | inr u =>
+      let ρ2 := Env.cons (t := .unit) u (.cons (t := a1sChkOutTy) (.inr u) ρ)
+      have hF2 : EfW w ρ2 := ⟨trivial, trivial, hF⟩
+      have hPa := a1sCaseAPa2AtomicE_ok hc hN (.fst .v3) ρ2 hF2 trivial rfl hSt.1
+      obtain ⟨_, hCore⟩ := fgCoreArm_sendH_short hc hN opk (a1sCaseAPa2AtomicE (.fst .v3))
+        (a1sSimAtomicE (.fst .v3)) (a1sSigBAtomicE (.fst .v3)) (.snd .v3) .v2 ρ2 hF2 hPa.1 hPa.2.1
+        trivial hSt.1.1.1.2 trivial trivial hSt.2 trivial hx
+      exact compQFit_a1sDelegate .v3 _ ρ2 hCore.2.2.1
 
-private theorem au_tsig_wireRedR_queryCaps (S : Setup) (b : QueryBudget) {w : ℕ} (hw : 0 < w)
-    {oa : OracleComp (unifSpec + _root_.SignalPqxdh.authSpec S) Bool}
-    (hAdvOK : UnboundedAssembly.AuthAdvOK S b oa) (pk : Bytes) (j : Fin 3) :
-    IsQueryBoundP
-      (Compile.Simulation.wireRedR (Compile.ReSamp.reSampR (pqBaseSampFn w hw)
-        (canonAuTruncR tightWidths (RCl S b))) (fun _ => oa) pk)
-      (fun q => AuthC3aRes.wirePred ((CanonComp.pqAuthSigDdhWireSecW tightWidths).reSamp
-        (pqBaseSampFn w hw)) (UnboundedAssembly.sigChalPreds j) q = true)
-      (![2 * min S.N_spk_tot S.N_recv, _root_.SignalPqxdh.Security.authGdhQueryBudget S b,
-        _root_.SignalPqxdh.Security.gdhPrimQueryBudget S b] j) := by
-  have hf : ∀ s z,
-      support ((pqBaseSampFn w hw : Compile.ReSamp.SampFn IAu) s z) =
-        support (IAu.smp.samp s z) :=
-    fun s z => OracleComp.support_eq_of_evalDistEq (Form1.Pqxdh.Link.pqBaseSampFn_deq w hw s z)
-  refine AuthGdhSimCore.isQueryBoundP_of_wireBridge_sigDdh
-    (pqBaseSampFn w hw : Compile.ReSamp.SampFn IAu) (UnboundedAssembly.sigChalPreds j) _ ?_
-  rw [Compile.Simulation.simulateQ_wireRedR]
-  refine (AuthGdhSimCore.isQueryBoundP_eval_reSampR_sigDdh_iff
-    (pqBaseSampFn w hw : Compile.ReSamp.SampFn IAu) hf
-    (canonAuTruncR tightWidths (RCl S b)) (fun _ => oa) pk _
-    (fun _ => by simp [AuthGdhSimCore.assocSigDdhPred]) _).mpr ?_
-  rw [AuthGdhSimMidCaps.canonKiTruncR_eval_eq_simulateQ_trunc]
-  refine AuthGdhSimMidCaps.isQueryBoundP_simulateQ_truncChalImpl
-    (AuthGdhSimCore.assocSigDdhPred (UnboundedAssembly.sigChalPreds j))
-    (fun _ => by fin_cases j <;> rfl) (fun _ _ _ => by fin_cases j <;> rfl) _ ?_
-  rw [CanonComp.canonAuthSigDdhR_eval tightWidths _
-      (PqCanonClampIn.redQueriesIn_clampIn1 _ _ (CanonCompInst.a1s2H_inRange S b)),
-    PqCanonClampIn.clampIn1_eval_eq_clamped]
-  let A : BoundedAdv (AuthAdversary S) b := ⟨⟨oa⟩, hAdvOK⟩
-  let pk' := PqCanonClampIn.clampFixedVal (PB 32) pk
-  have hPrim : IsQueryBoundP ((a1s2KindProgH S b).eval (fun _ => A.1.run) pk')
-      (fun q => _root_.SignalPqxdh.isPrimQuery q = true)
-      (_root_.SignalPqxdh.Security.gdhPrimQueryBudget S b) :=
-    SignalPqxdh.Delta.KindSplit.Auth1KeyKindSigGdhBoundsH.a1s2KindProgH_primBounded_gdhPrimQueryBudget S b A pk'
-  rcases j with ⟨_ | _ | _ | k, hk⟩
-  · refine UnboundedAssembly.isQueryBoundP_mono_pred _ (fun q hq => ?_)
-      (SignalPqxdh.Delta.KindSplit.Auth1KeyKindSigGdhChalBoundsH.a1s2KindProgH_sigBounded S b A pk')
-    rcases q with (_ | _) | (_ | _) <;> exact hq
-  · refine UnboundedAssembly.isQueryBoundP_mono_pred _ (fun q hq => ?_)
-      (SignalPqxdh.Delta.KindSplit.Auth1KeyKindSigGdhChalBoundsH.a1s2KindProgH_ddhBounded S b A pk')
-    rcases q with (_ | _) | (_ | _) <;> exact hq
-  · refine @UnboundedAssembly.isQueryBoundP_mono_pred _ _ _ _ _
-      (fun q => _root_.SignalPqxdh.isPrimQuery q = true) _
-      (fun q => instDecidableEqBool (_root_.SignalPqxdh.isPrimQuery q) true) _
-      (fun q hq => ?_) hPrim
-    rcases q with (_ | _) | (_ | _) <;> exact hq
-  · omega
+private theorem a1sArm_sendH_hon {S : Setup} {b : QueryBudget} {w M N0 : ℕ}
+    (hc : RegimeCtx w M N0 (SdF S b)) (hN : 2 ^ 32 ≤ N0) (opk : Bool)
+    {x : authSendQAtomicTy.denote} {st : a1s2ShadowStTy.denote} {q : AqTy.denote}
+    (hF : EfW w (.cons (t := authSendQAtomicTy) x (.cons st (.cons q .nil))))
+    (hx : SatR w M N0 sendShH x)
+    (hxW : SatR w M N0 sendShW x)
+    (hSt : SatR w M N0 (fgA1sShadowShpH n0N) st) :
+    ∀ o ∈ gsupp SdI SdHonA
+      (wireEval (a1sArm_sendH S (SdF S b) opk)
+        (.cons (t := authSendQAtomicTy) x (.cons st (.cons q .nil)))),
+      (SatR w M N0 (respBaseOutH S) o.1 ∨
+       SatR w M N0 (respSendOutH S) o.1) ∧
+        SatR w M N0 (fgA1sShadowShpH nNext) o.2 := by
+  let F := SdF S b
+  let ρ : Env [authSendQAtomicTy, a1s2ShadowStTy, AqTy] :=
+    .cons (t := authSendQAtomicTy) x (.cons st (.cons q .nil))
+  have hNone : SatR w M N0 (respBaseOutH S) (.inl ()) ∨
+      SatR w M N0 (respSendOutH S) (.inl ()) := Or.inl trivial
+  have hKeep := sat_of_le fgA1sShadowH_leNext hSt
+  obtain ⟨_, hChk0⟩ := certSD_hon1 hc (legA1sSendCheck_hon S F)
+    (fgCapsOk_of_patEq S b (legA1sSendCheck_caps S F)) (fgTagsSmall_of_pat patA1sSendCheck)
+    (legA1sSendCheck_lits S F) hN (.cons (st.1, x) .nil) (envFitsW_singleton ⟨hF.2.1.1, hF.1⟩)
+    (absEnvSat_singleton ⟨hSt.1, hxW⟩) (fun _ h => h)
+  have hChk := compOkAt_liftCs1 (a1sSendCheckLegCH S F) (.pair (.fst .v1) .v0) ρ hF
+    ⟨trivial, trivial⟩ le_rfl hChk0
+  unfold a1sArm_sendH; intro o ho; dsimp only [wireEval] at ho; split_ifs at ho
+  · rw [mem_gsupp_pure ho]; exact ⟨hNone, hKeep⟩
+  · obtain ⟨sv, hsv, ho⟩ := mem_gsupp_bind ho
+    have hsvS := hChk.2.1 sv hsv
+    cases sv with
+    | inl a =>
+        rw [mem_gsupp_pure ho]
+        exact ⟨Or.inl hsvS.1, hsvS.2, sat_of_le fgAuxW_leNext hSt.2⟩
+    | inr u =>
+        let ρ2 := Env.cons (t := .unit) u (.cons (t := a1sChkOutTy) (.inr u) ρ)
+        have hF2 : EfW w ρ2 := ⟨trivial, trivial, hF⟩
+        have hPa := a1sCaseAPa2AtomicE_ok hc hN (.fst .v3) ρ2 hF2 trivial rfl
+          (sat_of_le fgA1sShadowH_le_W hSt).1
+        obtain ⟨_, hCore⟩ := fgCoreArm_sendH_hon hc hN opk (a1sCaseAPa2AtomicE (.fst .v3))
+          (a1sSimAtomicE (.fst .v3)) (a1sSigBAtomicE (.fst .v3)) (.snd .v3) .v2 ρ2 hF2 hPa.1 hPa.2.1
+          trivial hSt.1.1.1.2 trivial hSt.1.1.2 trivial hSt.2 trivial hx
+        exact gsupp_a1sDelegateCoreArm (Pr := fun r =>
+            SatR w M N0 (respBaseOutH S) r ∨
+            SatR w M N0 (respSendOutH S) r)
+          hc hN .v3 ρ2 _ hF2 trivial a1sPut_certH hSt.1 hNone hKeep (fun _ _ h1 h2 => ⟨h1, h2⟩)
+          (fun y hy =>
+            let hcy := hCore.2.1 y hy
+            ⟨Or.inr hcy.1,
+              compFitsW_val w sEnc SdHonA
+                _ ρ2 hF2 hCore.1 y hy, hcy.2.1, hcy.2.2⟩) o ho
 
-private abbrev SSh (w : ℕ) (hw0 : 0 < w) : AnsPred IAu :=
-  fun g x y => AuthGdhDynXArms.auTGdhShortAns w hw0 g x y
+private theorem a1sArm_sendH_neLen {S : Setup} {b : QueryBudget} {w n k : ℕ}
+    (hs : UnboundedAuthSide S b w n) (hk : k ≤ 2 * b.q_total + 1) (opk : Bool)
+    {x : authSendQAtomicTy.denote} {s : a1s2ShadowStTy.denote}
+    (t : AuthQuery S) (hlen : ((authGame S).encQ t).length ≤ n)
+    (hxF : VfW w authSendQAtomicTy x)
+    (hne : x.2.2.2.1.length ≠ x.2.2.2.2.length)
+    (hxw : SatR w 0 (fgN0 b k) sendShW x)
+    (hSt : SatR w 0 (fgN0 b k) (fgA1sShadowShpH n0N) s) :
+    ∀ v ∈ gsupp SdI SdHonA
+      (wireEval (a1sArm_sendH S (SdF S b) opk)
+        (SdPQE x s t)),
+      (BitCodec.encode ((authCodec S).rdec t v.1)).length ≤ n ∧
+        AbsVal.Sat pqBaseAbs w _ (RShp.toAbsVal 0 0 (fgN0 b (k + 1)) _ (fgA1sShadowShpH n0N)) v.2 := by
+  let F := SdF S b
+  have hc0 := fgCtx hs (M := 0) (Nat.zero_le _) (by omega : k ≤ 2 * b.q_total + 2)
+  have hN := fgN0_ge_2p32 b k
+  have hStF := sat_a1sShadowW_to_fits hc0 (sat_of_le fgA1sShadowH_le_W hSt)
+  have hQF := fg_q_fits hs t hlen
+  let ρ : Env [authSendQAtomicTy, a1s2ShadowStTy, AqTy] :=
+    .cons x (SdQEnv s t)
+  have hF : EfW w ρ := ⟨hxF, hStF, hQF, trivial⟩
+  have hNoneLen := encode_rdec_le_of_respFitR hs.2.1 t hlen (.inl ()) trivial
+  have hStNext : AbsVal.Sat pqBaseAbs w _ (RShp.toAbsVal 0 0 (fgN0 b (k + 1)) _ (fgA1sShadowShpH n0N)) s :=
+    sat_noM_step fgA1sShadowH_nNext_noM fgA1sShadowH_leShift (fgN0_step b k)
+      (sat_of_le fgA1sShadowH_leNext hSt)
+  obtain ⟨_, hChk0⟩ := certSD_hon1 hc0 (legA1sSendCheck_hon S F)
+    (fgCapsOk_of_patEq S b (legA1sSendCheck_caps S F)) (fgTagsSmall_of_pat patA1sSendCheck)
+    (legA1sSendCheck_lits S F) hN (.cons (s.1, x) .nil) (envFitsW_singleton ⟨hStF.1, hxF⟩)
+    (absEnvSat_singleton ⟨hSt.1, hxw⟩) (fun _ h => h)
+  have hChk := compOkAt_liftCs1 (a1sSendCheckLegCH S F) (.pair (.fst .v1) .v0) ρ hF
+    ⟨trivial, trivial⟩ le_rfl hChk0
+  unfold a1sArm_sendH; intro v hv; dsimp only [wireEval] at hv; split_ifs at hv
+  · rw [mem_gsupp_pure hv]; exact ⟨hNoneLen, hStNext⟩
+  · obtain ⟨sv, hsv, hv⟩ := mem_gsupp_bind hv
+    have hsvS := hChk.2.1 sv hsv
+    cases sv with
+    | inl a =>
+        rw [mem_gsupp_pure hv]
+        exact ⟨encode_rdec_le_of_respFitR hs.2.1 t hlen a.1 (respBaseOutH_to_respFitR hsvS.1),
+          sat_noM_step fgA1sShadowH_nNext_noM fgA1sShadowH_leShift (fgN0_step b k)
+            ⟨hsvS.2, sat_of_le fgAuxW_leNext hSt.2⟩⟩
+    | inr u =>
+        let ρ2 := Env.cons (t := .unit) u (.cons (t := a1sChkOutTy) (.inr u) ρ)
+        have hF2 : EfW w ρ2 := ⟨trivial, trivial, hF⟩
+        exact gsupp_a1sDelegateCoreArm
+          (Pr := fun r => (BitCodec.encode ((authCodec S).rdec t r)).length ≤ n)
+          hc0 hN .v3 ρ2 _ hF2 trivial a1sPut_certH hSt.1 hNoneLen hStNext
+          (fun _ _ h1 h2 =>
+            sat_noM_step fgA1sShadowH_nNext_noM fgA1sShadowH_leShift (fgN0_step b k) ⟨h1, h2⟩)
+          (fun y hy => by
+            rw [fgCoreArm_sendH_neLen_gsupp (a1sCaseAPa2AtomicE (.fst .v3))
+              (a1sSimAtomicE (.fst .v3)) (a1sSigBAtomicE (.fst .v3)) (.snd .v3) .v2 ρ2 hy hne]
+            exact ⟨hNoneLen, ⟨trivial, ⟨hStF.1.1.1.2, hStF.1.1.2⟩, hStF.2⟩,
+              ⟨sat_of_le fgSimH_leNext hSt.1.1.1.2, hSt.1.1.2⟩, sat_of_le fgAuxW_leNext hSt.2⟩)
+          v hv
 
-private theorem au_tsig_shortAns_hAns {w : ℕ} (hw0 : 0 < w)
-    (g : IAu.Tag) (x' : (IAu.dom g).denote)
-    (a : (_root_.SignalPqxdh.primSpec + _root_.SignalPqxdh.sigAndDdhSpec).Range
-      ((CanonComp.pqAuthSigDdhWireSecW tightWidths).toQ g x'))
-    (hq : SDom g x')
-    (ha : ShortAnsAt (_root_.SignalPqxdh.primSpec + _root_.SignalPqxdh.sigAndDdhSpec) pqChalAnsBudget
-      ((CanonComp.pqAuthSigDdhWireSecW tightWidths).toQ g x') a) :
-    SSh w hw0 g x' ((CanonComp.pqAuthSigDdhWireSecW tightWidths).ansBack g x' a) := by
-  let _ := (WS w hw0).domCodec; let _ := (WS w hw0).pairCodec
-  refine ⟨(PhaseQueriesLe.shortAnsAt_wireIso_iff (WS w hw0).wireIso pqChalAnsBudget ⟨g, x'⟩ a).mp ha, ?_⟩
-  dsimp only [AuthGdhDynXArms.auTGdhAns]
-  rw [CanonAuthLeafOK.nativeAnsAG_reSamp_eq]
-  exact AuthGdhSimMidQFit.auSigDdh_hAns_shortDom g x' a hq ha
+private theorem a1sViewOkW {S : Setup} {b : QueryBudget} {w k : ℕ}
+    (hc : RegimeCtx w 0 (fgN0 b k) (SdF S b)) (hN : 2 ^ 32 ≤ fgN0 b k)
+    {s : a1s2ShadowStTy.denote} {t : AuthQuery S}
+    (hStF : VfW w a1s2ShadowStTy s) (hQF : VfW w AqTy ((authCodec S).qenc t))
+    (hSt : SatR w 0 (fgN0 b k) (fgA1sShadowShpW n0N) s) :
+    FgViewOk (b := b) (w := w) (k := k) (a1sView (SdF S b)) s t (fgSimShpW n0N) 100000 :=
+  ⟨fun _ hpF => let h := a1sCaseAPa2AtomicE_ok hc hN (.fst .v1) _ (sEnvF hStF hQF hpF) trivial rfl hSt.1
+    ⟨h.1, h.2.2, h.2.1⟩,
+   fun _ _ => ⟨trivial, rfl, hSt.1.1.1.2⟩, fun _ _ => ⟨trivial, rfl, hSt.1.1.2⟩, fun _ _ => ⟨trivial, rfl, hSt.2⟩⟩
 
-private theorem domReSamp_short {κ : Type} {G : OracleSpec.{0, 0} κ}
-    {Cd : _root_.ReductionDsl.GameCodec pqAtomicSig G} {rIn out : Ty pqAtomicSig}
-    {w : ℕ} (hw0 : 0 < w) (Q : ∀ g : IAu.Tag, (IAu.dom g).denote → Prop)
-    (Rd : _root_.ReductionDsl.CostedReduction pqAtomicOps IAu G Cd rIn .unit .bool out)
-    (Q_in : G.Domain → Prop) (Reach : ℕ → Rd.σ.denote → Prop) (qFuel : ℕ)
-    (oa : OracleComp (unifSpec + G) Bool) (x : rIn.denote) :
-    let Rd' := Compile.ReSamp.reSampR (pqBaseSampFn w hw0) Rd; let A := AuthGdhDynXArms.auTGdhShortAns w hw0
-    IsQueryBoundP oa (fun q => q.isRight = true) qFuel → Compile.CompileSim.AllGameQueries Q_in oa →
-    (∀ v ∈ gsupp (J w hw0) A (wireEval Rd'.init (.cons x .nil)), Reach 0 v.2) →
-    (∀ k s, k < qFuel → Reach k s → ∀ t, Q_in t →
-      ∀ v ∈ gsupp (J w hw0) A (wireEval Rd'.handle (.cons s (.cons (Cd.qenc t) .nil))), Reach (k + 1) v.2) →
-    Compile.CompileSim.compQFit (I := J w hw0) A Q Rd'.init (.cons x .nil) →
-    (∀ k t s, k < qFuel → Q_in t → Reach k s →
-      Compile.CompileSim.compQFit (I := J w hw0) A Q Rd'.handle (.cons s (.cons (Cd.qenc t) .nil))) →
-    (∀ k s (bv : Bool), k ≤ qFuel → Reach k s →
-      Compile.CompileSim.compQFit (I := J w hw0) A Q Rd'.finish (.cons s (.cons bv .nil))) →
-    KernelSimCompile.CanonDom1 (pqBaseSampFn w hw0) (SSh w hw0) Q Rd oa x := by
-  intro Rd' A hQ hG hRi hRs hQi hQs hQf
-  have hEq : (A : AnsPred (J w hw0)) = SSh w hw0 := rfl
-  exact PqCanonAuthChalLeaf.canonDom1_of_reach_qfit (pqBaseSampFn w hw0) (SSh w hw0) Q Rd Q_in Reach qFuel oa x hQ hG
-    (by rw [← hEq]; exact hRi) (fun k s hk hr t ht v hv => by rw [← hEq] at hv; exact hRs k s hk hr t ht v hv)
-    (by rw [← hEq]; exact hQi) (fun k t s hk ht hr => by rw [← hEq]; exact hQs k t s hk ht hr)
-    (fun k s bv hk hr => by rw [← hEq]; exact hQf k s bv hk hr)
+private theorem a1s2KindHandleH_dom {S : Setup} {b : QueryBudget} {w n k : ℕ}
+    (hs : UnboundedAuthSide S b w n) (hk : k ≤ 2 * b.q_total + 1)
+    {s : a1s2ShadowStTy.denote} (t : AuthQuery S) (hlen : ((authGame S).encQ t).length ≤ n)
+    (hSt : SatR w 0 (fgN0 b k) (fgA1sShadowShpW n0N) s) :
+    let F := SdF S b
+    SdDomOk w (a1s2KindHandleH S b) (SdQEnv s t)
+      (fun v => NoDhSecretsAuth v.1 ∧ SatR w 0 (fgN0 b (k + 1)) (fgA1sShadowShpW n0N) v.2 ∧
+        (BitCodec.encode ((authCodec S).rdec t v.1)).length ≤
+          if (authGame S).kind t = 0 then fgRespOnMax else 3000)
+      (if (authGame S).kind t = 0 then sigOnCap F else fgOffCap F) := by
+  let F := SdF S b
+  have hc := fgCtx hs (M := 0) (Nat.zero_le _) (by omega : k ≤ 2 * b.q_total + 2)
+  have hN := fgN0_ge_2p32 b k; have hStF := sat_a1sShadowW_to_fits hc hSt; have hQF := fg_q_fits hs t hlen
+  have hOnP : ∀ (o : ArTy.denote × a1s2ShadowStTy.denote), (authGame S).kind t = 0 →
+      SatR w 0 (fgN0 b k) respOnOutW o.1 ∧ SatR w 0 (fgN0 b k) (fgA1sShadowShpW nNext) o.2 →
+      NoDhSecretsAuth o.1 ∧ SatR w 0 (fgN0 b (k + 1)) (fgA1sShadowShpW n0N) o.2 ∧
+        (BitCodec.encode ((authCodec S).rdec t o.1)).length ≤
+          if (authGame S).kind t = 0 then fgRespOnMax else 3000 := fun o hk0 ⟨h1, h2⟩ => by
+    obtain ⟨hno, hl⟩ := respOnOutW_noDh_and_len t h1
+    exact ⟨hno, sat_noM_step fgA1sShadowW_nNext_noM fgA1sShadowW_leShift (fgN0_step b k) h2, by simp [hk0, fgRespOnMax, hl]⟩
+  have hOffP : ∀ (o : ArTy.denote × a1s2ShadowStTy.denote), (authGame S).kind t = 1 →
+      SatR w 0 (fgN0 b k) respOffOutW o.1 ∧ SatR w 0 (fgN0 b k) (fgA1sShadowShpW nNext) o.2 →
+      NoDhSecretsAuth o.1 ∧ SatR w 0 (fgN0 b (k + 1)) (fgA1sShadowShpW n0N) o.2 ∧
+        (BitCodec.encode ((authCodec S).rdec t o.1)).length ≤
+          if (authGame S).kind t = 0 then fgRespOnMax else 3000 := fun o hk1 ⟨h1, h2⟩ => by
+    obtain ⟨hno, hl⟩ := respOffOutW_noDh_and_len t h1
+    exact ⟨hno, sat_noM_step fgA1sShadowW_nNext_noM fgA1sShadowW_leShift (fgN0_step b k) h2,
+      by rw [hk1]; simp only [Nat.one_ne_zero, ↓reduceIte]; exact hl.trans (by decide)⟩
+  unfold a1s2KindHandleH
+  exact fgCoreDispatch_dom hs hk (a1sView F) (a1sSpecArms S F) t hlen _ 100000 (sigOnCap F) (fgOffCap F) hStF
+    (a1sViewOkW hc hN hStF hQF hSt)
+    (fun core hk0 hpF hwC hCore => compOkAt_mono
+      (sWrapW respOnOutW hc hN (sEnvF hStF hQF hpF) hSt trivial core hCore)
+      (fun _ h => hOnP _ hk0 h) (by dsimp only [sigOnCap, F] at hwC ⊢; clear * - hwC; omega))
+    (fun opk x hk0 hxF hx => by
+      cases opk <;> exact compOkAt_mono (a1sArm_sendH_dom hc hN _ (sEnvF hStF hQF hxF) hx hSt)
+        (fun _ h => hOnP _ hk0 h) le_rfl)
+    (fun opk x hk0 hxF hx => by
+      cases opk <;>
+        (dsimp only [a1sSpecArms]; unfold a1sArm_recv
+         exact compOkAt_mono (sWrapW respOnOutW hc hN (sEnvF hStF hQF hxF) hSt trivial _
+           (fgCoreArm_recv_dom hc hN _ (a1sSimAtomicE (.fst .v1)) (a1sSigBAtomicE (.fst .v1))
+             (.snd .v1) .v0 _ (sEnvF hStF hQF hxF) trivial rfl hSt.1.1.1.2 trivial rfl hSt.1.1.2
+             trivial rfl hSt.2 trivial rfl hx))
+           (fun _ h => hOnP _ hk0 h) (by dsimp only [sigOnCap, F]; clear * -; omega)))
+    (fun sec ht hsecF hsecS hqS => by
+      subst ht; dsimp only [a1sSpecArms]; rw [a1sArm_roQuery_eq]
+      exact compOkAt_mono (sWrapW respOffOutW hc hN (sEnvF hStF hQF hsecF) hSt trivial (a1sRoQCore F)
+        (certSD_dom2 (cap := 55000000 + 800000 * F.K_on + 15000000 * (2 * bits F.K_cap + 2))
+          hc (a1sRoQ_dom S F) (fgCapsOk_of_patEq S b (a1sRoQ_caps S F)) (fgTagsSmall_of_pat patRoQ)
+          (a1sRoQ_lits F) hN _ (sEnvF hStF hQF hsecF) ⟨hsecS, hSt, hqS, trivial⟩
+          (fun _ h1 h2 => ⟨h1, h2.1, h2.2⟩) (by dsimp only [F]; clear * -; omega)))
+        (fun _ h => hOffP _ rfl h) (by dsimp only [fgOffCap, F]; clear * -; omega))
+    (fun rk dh ht hpF hpS hqS => by
+      subst ht; dsimp only [a1sSpecArms]; unfold a1sArm_roRootQueryH
+      exact compOkAt_mono (sWrapW respOffOutW hc hN (sEnvF hStF hQF hpF) hSt trivial (a1sRoRootCore F)
+        (certSD_dom2 (cap := 55000000 + 800000 * F.K_on + 15000000 * (2 * bits F.K_cap + 2))
+          hc (a1sRoRoot_dom S F) (fgCapsOk_of_patEq S b (a1sRoRoot_caps S F)) (fgTagsSmall_of_pat patRoRoot)
+          (a1sRoRoot_lits F) hN _ (sEnvF hStF hQF hpF) ⟨hpS, hSt, hqS, trivial⟩
+          (fun _ h1 h2 => ⟨h1, h2.1, h2.2⟩) (by dsimp only [F]; clear * -; omega)))
+        (fun _ h => hOffP _ rfl h) (by dsimp only [fgOffCap, F]; clear * -; omega))
 
-private theorem au_tsig_shortAns_dom (S : Setup) (b : QueryBudget) {w n : ℕ}
-    (hs : UnboundedAuthSide S b w n) (A : BoundedAdv (AuthAdversary S) b)
-    (hFit : AllGameQueriesFit n A.1.run) (pk : Bytes) (hpk : SigInHonest pk) :
-    KernelSimCompile.CanonDom1 (pqBaseSampFn w (by have := hs.1.1; omega))
-      (SSh w (by have := hs.1.1; omega)) SDom
-      (canonAuTruncR tightWidths (RCl S b)) A.1.run pk := by
-  have hSide := unboundedAuthSide_toNoWireMax hs; have hw0 := hw0_of hSide
-  have hSub : ∀ g x y, AuthGdhDynXArms.auTGdhShortAns w hw0 g x y → A1 w hw0 g x y := fun _ _ _ h => h.2
-  have hLow : ∀ g x y, SDom g x → AuthGdhDynXArms.auTGdhShortAns w hw0 g x y → ALow w hw0 g x y := fun g x y hq h => by
-    dsimp only [ALow]; rw [CanonAuthLeafOK.nativeAnsAG_reSamp_eq]
-    exact AuthGdhDynXShort.auGdhLowCapG_of_shortAns hw0 g x y hq h
-  obtain ⟨hRI, _, _, hQLI⟩ := auSigReach2_init hSide pk (sigInHonest_encode_le_authNIO S n hpk)
-  exact domReSamp_short hw0 SDom (canonAuTruncR tightWidths (RCl S b))
-    (fun t => ((Ag S).encQ t).length ≤ n) (AuSigReach2 S b n) b.q_total A.1.run pk
-    (PqCanonAuthChalLeaf.authAdv_kind_bounds A).1 (allGameQ hFit)
-    (fun v hv => hRI v (gsupp_mono_ans hSub _ hv))
-    (fun _ _ hk hRs _ ht v hv =>
-      ((auSigReach2_step hSide hk _ hRs _ ht).1 v (gsupp_mono_ans hSub _ hv)).1)
-    (AuthGdhCompQFitRestrict.compQFit_restrict_ans (I := J w hw0) hLow _ _ hQLI)
-    (fun _ _ _ hk ht hRs => AuthGdhCompQFitRestrict.compQFit_restrict_ans (I := J w hw0) hLow _ _
-      ((auSigReach2_step hSide hk _ hRs _ ht).2.2.2 hs.2.2.1))
-    (fun _ s bv _ hRs => AuthGdhCompQFitRestrict.compQFit_restrict_ans (I := J w hw0) hLow _ _
-      (auSigReach2_finish hSide s hRs bv).2.2.2)
+private theorem a1s2KindHandleH_short {S : Setup} {b : QueryBudget} {w n k : ℕ}
+    (hs : UnboundedAuthSide S b w n) (hk : k ≤ 2 * b.q_total + 1)
+    {s : a1s2ShadowStTy.denote} (t : AuthQuery S) (hlen : ((authGame S).encQ t).length ≤ n)
+    (hSt : SatR w 0 (fgN0 b k) (fgA1sShadowShpW n0N) s) :
+    compQFit SdShTr SigDdhDomQ
+      (a1s2KindHandleH S b) (SdQEnv s t) := by
+  let F := SdF S b
+  have hc := fgCtx hs (M := 0) (Nat.zero_le _) (by omega : k ≤ 2 * b.q_total + 2)
+  have hN := fgN0_ge_2p32 b k; have hStF := sat_a1sShadowW_to_fits hc hSt; have hQF := fg_q_fits hs t hlen
+  unfold a1s2KindHandleH
+  exact fgCoreDispatch_short hs hk (a1sView F) (a1sSpecArms S F) t hlen hStF (a1sViewOkW hc hN hStF hQF hSt)
+    (fun _ _ ⟨_, hCore⟩ => compQFit_a1sWrap .v1 _ _ hCore.2.2.1)
+    (fun opk x hxF hx => by cases opk <;> exact a1sArm_sendH_short hc hN _ (sEnvF hStF hQF hxF) hx hSt)
+    (fun opk i x hxF hx => by
+      cases opk <;>
+        (dsimp only [a1sSpecArms]; unfold a1sArm_recv
+         exact compQFit_a1sWrap .v1 _ _ (fgCoreArm_recv_short hc hN _ i (a1sSimAtomicE (.fst .v1))
+           (a1sSigBAtomicE (.fst .v1)) (.snd .v1) .v0 _ (sEnvF hStF hQF hxF) trivial hSt.1.1.1.2
+           trivial trivial hSt.2 trivial hx).choose_spec.2.2.1))
+    (fun _ ht _ _ _ => by subst ht; exact compQFit_of_compTagsAllB _ sigDdhDomQ_of_not_var _ _ (a1sArm_roQuery_noVar _))
+    (fun _ _ ht _ _ _ => by subst ht; exact compQFit_of_compTagsAllB _ sigDdhDomQ_of_not_var _ _ (a1sArm_roRootQueryH_noVar _))
 
-theorem authSigQCT_proved (S : Setup) : AuthSigQCT S where
-  ok b w n hs := ⟨fun pk hpk _ oa hAGB hAdvOK j => by
-    have hw0 : 0 < w := by have := hs.1.1; omega
-    let A : BoundedAdv (AuthAdversary S) b := ⟨⟨oa⟩, hAdvOK⟩
-    exact AuthC3aRes.isQueryBoundP_evalKernel_restrictAnsAt_of_kernelSim1_q
-      (CanonComp.pqAuthSigDdhWireSecW tightWidths) (pqBaseSampFn w hw0)
-      (SSh w hw0) SDom pqChalAnsBudget
-      (UnboundedAssembly.sigChalPreds j) (canonAuTruncR tightWidths (RCl S b))
-      (sigWire (authGame S)) (CanonAuHeadlineT.canonAuthHeadlineRedsT S b w n).sig w b.q_total
-      oa pk (au_tsig_shortAns_hAns hw0)
-      (au_tsig_kernel_ans S b hs A hAGB.2.2 pk hpk (SSh w hw0) (fun _ _ _ h => h.2))
-      (au_tsig_shortAns_dom S b hs A hAGB.2.2 pk hpk)
-      (au_tsig_wireRedR_queryCaps S b hw0 hAdvOK pk j)⟩
+private theorem a1s2KindHandleH_kind1_short {S : Setup} {b : QueryBudget}
+    (s : a1s2ShadowStTy.denote) (t : AuthQuery S) (hk1 : (authGame S).kind t = 1) :
+    compQFit SdShTr SigDdhDomQ
+      (a1s2KindHandleH S b) (SdQEnv s t) :=
+  dispatchAuthQ_kind1_short s t hk1 (a1sArm_roQuery_noVar _) (a1sArm_roRootQueryH_noVar _)
 
-private abbrev RemOK (b : QueryBudget) (k : ℕ) (rem : Fin 2 → ℕ) : Prop :=
-  rem 0 ≤ KC b 0 ∧ rem 1 ≤ KC b 1 ∧ (KC b 0 - rem 0) + (KC b 1 - rem 1) + k ≤ b.q_total
-private def tInv {S : Setup} {b : QueryBudget} {w n : ℕ} (hw0 : 0 < w) (k : ℕ) (rem : Fin 2 → ℕ) (snap : RAMSnapshot numRegs) (s : AuSt.denote) : Prop :=
-  RemOK b k rem ∧ NatInvS S b w hw0 n (KC b 0 - rem 0) (KC b 1 - rem 1) snap s
-private def tReach {S : Setup} {b : QueryBudget} {n : ℕ} (k : ℕ) (rem : Fin 2 → ℕ) (s : AuSt.denote) : Prop :=
-  RemOK b k rem ∧ AuSigReach2 S b n ((KC b 0 - rem 0) + (KC b 1 - rem 1)) s ∧ AuSigStShortT s
+private theorem a1s2KindHandleH_hon {S : Setup} {b : QueryBudget} {w n k : ℕ}
+    (hs : UnboundedAuthSide S b w n) (hk : k ≤ 2 * b.q_total + 1)
+    {s : a1s2ShadowStTy.denote} (t : AuthQuery S) (hlen : ((authGame S).encQ t).length ≤ n)
+    (hSt : SatR w 0 (fgN0 b k) (fgA1sShadowShpH n0N) s) :
+    ∀ v ∈ gsupp SdI SdHonA
+      (wireEval (a1s2KindHandleH S b) (SdQEnv s t)),
+      (BitCodec.encode ((authCodec S).rdec t v.1)).length ≤ n ∧
+        AbsVal.Sat pqBaseAbs w _ (RShp.toAbsVal 0 0 (fgN0 b (k + 1)) _ (fgA1sShadowShpH n0N)) v.2 := by
+  let F := SdF S b
+  have hc0 := fgCtx hs (M := 0) (Nat.zero_le _) (by omega : k ≤ 2 * b.q_total + 2)
+  have hN := fgN0_ge_2p32 b k; have hStF := sat_a1sShadowW_to_fits hc0 (sat_of_le fgA1sShadowH_le_W hSt)
+  have hQF := fg_q_fits hs t hlen; have hS := hs.2.2.2.1
+  have hBaseLen : ∀ r, SatR w 0 (fgN0 b k) (respBaseOutH S) r →
+      (BitCodec.encode ((authCodec S).rdec t r)).length ≤ n := fun r hr =>
+    encode_rdec_le_of_respFitR hs.2.1 t hlen r (respBaseOutH_to_respFitR hr)
+  have hStep {M : ℕ} {Pr : ArTy.denote → Prop} {pTy : SdT}
+      {arm : SdComp [pTy, a1s2ShadowStTy, AqTy]
+        (.prod ArTy a1s2ShadowStTy)} {p : pTy.denote}
+      (hLen : ∀ r, Pr r → (BitCodec.encode ((authCodec S).rdec t r)).length ≤ n)
+      (hG : ∀ v ∈ gsupp SdI SdHonA
+        (wireEval arm (SdPQE p s t)),
+        Pr v.1 ∧ SatR w M (fgN0 b k) (fgA1sShadowShpH nNext) v.2) :
+      ∀ v ∈ gsupp SdI SdHonA
+        (wireEval arm (SdPQE p s t)),
+        (BitCodec.encode ((authCodec S).rdec t v.1)).length ≤ n ∧
+          AbsVal.Sat pqBaseAbs w _ (RShp.toAbsVal 0 0 (fgN0 b (k + 1)) _ (fgA1sShadowShpH n0N)) v.2 :=
+    fun v hv => let ⟨h1, h2⟩ := hG v hv
+      ⟨hLen v.1 h1, sat_noM_step fgA1sShadowH_nNext_noM fgA1sShadowH_leShift (fgN0_step b k) h2⟩
+  have hSendArm : ∀ (opk : Bool) {u bu m0 m1} {iv : ℕ},
+      ((∃ i : Fin S.N_send_opk, t = .sendOPK u i bu m0 m1 ∧ iv = i.val) ∨
+       (∃ i : Fin S.N_send_no_opk, t = .sendNoOPK u i bu m0 m1 ∧ iv = i.val)) →
+      ∀ v ∈ gsupp SdI SdHonA
+        (wireEval (a1sArm_sendH S F opk)
+          (.cons (u.val, (iv, (bundleV bu, (m0, m1))))
+            (SdQEnv s t))),
+        (BitCodec.encode ((authCodec S).rdec t v.1)).length ≤ n ∧
+          AbsVal.Sat pqBaseAbs w _ (RShp.toAbsVal 0 0 (fgN0 b (k + 1)) _ (fgA1sShadowShpH n0N)) v.2 := by
+    intro opk u bu m0 m1 iv ht
+    have hxF : VfW w authSendQAtomicTy (u.val, (iv, (bundleV bu, (m0, m1)))) := by
+      rcases ht with ⟨i, rfl, rfl⟩ | ⟨i, rfl, rfl⟩ <;> exact hQF
+    have hxW0 : SatR w 0 (fgN0 b k) sendShW
+        (u.val, (iv, (bundleV bu, (m0, m1)))) := by
+      rcases ht with ⟨i, rfl, rfl⟩ | ⟨i, rfl, rfl⟩
+      · exact fg_q_sendOpkW_sat (w := w) hS hN hs.2.2.1 hlen
+      · exact fg_q_sendNoOpkW_sat (w := w) hS hN hs.2.2.1 hlen
+    by_cases hEq : m0.length = m1.length
+    · obtain ⟨hM, hq, hRLen⟩ := fgHonSend_unpack (k := k)
+        (x := (u.val, (iv, (bundleV bu, (m0, m1))))) hs hlen
+        (ht.elim (fun ⟨i, h, hi⟩ => Or.inl ⟨i, h, by subst hi; rfl⟩)
+          (fun ⟨i, h, hi⟩ => Or.inr ⟨i, h, by subst hi; rfl⟩)) hEq
+      have hcM := fgCtx hs hM (by omega : k ≤ 2 * b.q_total + 2)
+      have hStM := sat_noM_mono (M2 := m0.length) fgA1sShadowH_noM le_rfl hSt
+      have hqW := sat_noM_mono (M2 := m0.length) sendShW_noM le_rfl hxW0
+      exact hStep (M := m0.length)
+        (fun r (hr : SatR w m0.length (fgN0 b k) (respBaseOutH S) r ∨
+            SatR w m0.length (fgN0 b k) (respSendOutH S) r) =>
+          hr.elim (fun hb => encode_rdec_le_of_respFitR hs.2.1 t hlen r (respBaseOutH_to_respFitR hb)) (hRLen r))
+        (a1sArm_sendH_hon hcM hN opk (sEnvF hStF hQF hxF) hq hqW hStM)
+    · exact a1sArm_sendH_neLen hs hk opk t hlen hxF hEq hxW0 hSt
+  have hRecvArm : ∀ (opk : Bool) {k0 j msg} {x : authRecvQAtomicTy.denote},
+      ((∃ o, t = .recvOPK k0 j o msg ∧ x = (k0.val, (j.val, (o.val, preKeyMsgV msg)))) ∨
+       (∃ l, t = .recvNoOPK k0 j l msg ∧ x = (k0.val, (j.val, (l.val, preKeyMsgV msg))))) →
+      ∀ v ∈ gsupp SdI SdHonA
+        (wireEval (a1sArm_recv S F opk) (SdPQE x s t)),
+        (BitCodec.encode ((authCodec S).rdec t v.1)).length ≤ n ∧
+          AbsVal.Sat pqBaseAbs w _ (RShp.toAbsVal 0 0 (fgN0 b (k + 1)) _ (fgA1sShadowShpH n0N)) v.2 := by
+    intro opk k0 j msg x ht
+    have hxF : VfW w authRecvQAtomicTy x := by rcases ht with ⟨_, rfl, rfl⟩ | ⟨_, rfl, rfl⟩ <;> exact hQF
+    obtain ⟨hLong, hShort⟩ := fgHonRecv_unpack (k := k) hs hlen ht
+    unfold a1sArm_recv
+    by_cases hKem : 165 ≤ msg.hdr.kemCt.length
+    · obtain ⟨hM, hq, hRLen⟩ := hLong hKem
+      have hcM := fgCtx hs hM (by omega : k ≤ 2 * b.q_total + 2)
+      have hStM := sat_noM_mono (M2 := msg.aeadCt.length) fgA1sShadowH_noM le_rfl hSt
+      exact hStep (M := msg.aeadCt.length) hRLen (sWrapH (respRecvOutH S) hcM hN (sEnvF hStF hQF hxF) hStM trivial _
+        (fgCoreArm_recv_hon hcM hN opk false (a1sSimAtomicE (.fst .v1)) (a1sSigBAtomicE (.fst .v1))
+          (.snd .v1) .v0 _ (sEnvF hStF hQF hxF) trivial hStM.1.1.1.2 trivial hStM.1.1.2 trivial hStM.2 trivial hq))
+    · exact hStep (M := 0) (fun r hr => encode_rdec_le_of_respFitR hs.2.1 t hlen r (respRecvShortKemOutH_to_respFitR hr))
+        (sWrapH (respRecvShortKemOutH S) hc0 hN (sEnvF hStF hQF hxF) hSt trivial _
+          (fgCoreArm_recv_hon hc0 hN opk true (a1sSimAtomicE (.fst .v1)) (a1sSigBAtomicE (.fst .v1))
+            (.snd .v1) .v0 _ (sEnvF hStF hQF hxF) trivial hSt.1.1.1.2 trivial hSt.1.1.2 trivial hSt.2 trivial (hShort hKem)))
+  unfold a1s2KindHandleH
+  exact fgCoreDispatch_hon hs hk (a1sView F) (a1sSpecArms S F) t hlen _ (wPa := 100000) hStF
+    ⟨fun _ hpF => by
+        have h := a1sCaseAPa2AtomicE_ok hc0 hN (.fst .v1) _ (sEnvF hStF hQF hpF) trivial rfl
+          (sat_of_le fgA1sShadowH_le_W hSt).1
+        exact ⟨h.1, h.2.2, h.2.1⟩,
+     fun _ _ => ⟨trivial, rfl, hSt.1.1.1.2⟩, fun _ _ => ⟨trivial, rfl, hSt.1.1.2⟩, fun _ _ => ⟨trivial, rfl, hSt.2⟩⟩
+    (fun core hpF hCore => hStep hBaseLen (sWrapH (respBaseOutH S) hc0 hN (sEnvF hStF hQF hpF) hSt trivial core hCore))
+    (fun _ i _ _ _ ht => hSendArm true (Or.inl ⟨i, ht, rfl⟩))
+    (fun _ i _ _ _ ht => hSendArm false (Or.inr ⟨i, ht, rfl⟩))
+    (fun _ _ o _ ht => hRecvArm true (Or.inl ⟨o, ht, rfl⟩))
+    (fun _ _ l _ ht => hRecvArm false (Or.inr ⟨l, ht, rfl⟩))
+    (fun sec ht hsecF hsecS hqS => by
+      subst ht; dsimp only [a1sSpecArms]; rw [a1sArm_roQuery_eq]
+      exact hStep hBaseLen (sWrapH (respBaseOutH S) hc0 hN (sEnvF hStF hQF hsecF) hSt trivial (a1sRoQCore F)
+        (certSD_hon2 hc0 (a1sRoQ_hon S F) (fgCapsOk_of_patEq S b (a1sRoQ_caps S F)) (fgTagsSmall_of_pat patRoQ)
+          (a1sRoQ_lits F) hN _ (sEnvF hStF hQF hsecF) ⟨hsecS, hSt, hqS, trivial⟩ (fun _ h1 h2 => ⟨h1, h2.1, h2.2⟩))))
+    (fun rk dh ht hpF hpS hqS => by
+      subst ht; dsimp only [a1sSpecArms]; unfold a1sArm_roRootQueryH
+      exact hStep hBaseLen (sWrapH (respBaseOutH S) hc0 hN (sEnvF hStF hQF hpF) hSt trivial (a1sRoRootCore F)
+        (certSD_hon2 hc0 (a1sRoRoot_hon S F) (fgCapsOk_of_patEq S b (a1sRoRoot_caps S F)) (fgTagsSmall_of_pat patRoRoot)
+          (a1sRoRoot_lits F) hN _ (sEnvF hStF hQF hpF) ⟨hpS, hSt, hqS, trivial⟩ (fun _ h1 h2 => ⟨h1, h2.1, h2.2⟩))))
 
-private theorem tGq (w : ℕ) (hw0 : 0 < w) {Γ t} (cm : Comp pqAtomicOps (J w hw0) Γ t) (ρ : Env Γ) {M : ℕ}
-    (hQLow : QLowS w hw0 cm ρ) (hM : IsQueryBoundP (wireEval cm ρ) (fun q => q.isRight = true) M) :
-    let _ := (WS w hw0).domCodec; let _ := (WS w hw0).pairCodec
-    Compile.CompileSim.GuardedQueriesWithin (J w hw0) (fun g x y => ShortAnsAt (wireSpec (J w hw0)) (pqChalAnsBudget ∘ (WS w hw0).wireIso.toQ) ⟨g, x⟩ y ∧ A1 w hw0 g x y)
-      SDom (fun _ => 1) M (wireEval cm ρ) := by
-  let _ := (WS w hw0).domCodec; let _ := (WS w hw0).pairCodec
-  exact AuthGdhSimCore.guardedQueriesWithin_one_of_qfit_and_bound (I := J w hw0) _ SDom cm ρ
-    (AuthGdhCompQFitRestrict.compQFit_restrict_ans (I := J w hw0) (fun g x y hq h => by
-      dsimp only [ALow]; rw [CanonAuthLeafOK.nativeAnsAG_reSamp_eq]; exact AuthGdhDynXShort.auGdhLowCapG_of_shortAns hw0 g x y hq h) cm ρ hQLow) hM
+end A1sHandleCerts
 
-theorem authSigCHT_proved (S : Setup) : AuthSigCHT S where
-  ok b w n hs := by
-    rw [canonAuthHeadlineRedsT_of_ge64 S b hs.1.1 n]
-    have hw64 := hs.1.1; have hSide := unboundedAuthSide_toNoWireMax hs; have hw0 := hw0_of hSide
-    have hnMax := hs.2.2.1; have hq192 := q_total_le_two_pow_192_of_ramWidthOK hSide.1 hSide.2.2.2
-    let _ := (WS w hw0).domCodec; let _ := (WS w hw0).pairCodec
-    let R := RS S b hw0; let Rsig := Form1.KindFuel.withKindFuels (auTSigRed S b hw64 n) (canonAuthHeadlineFuels S b n).sigKs; let Bsp := SpS S b n
-    let Inv := tInv (S := S) (b := b) (n := n) hw0; let Reach := tReach (S := S) (b := b) (n := n)
-    have hDx s hSt t hl := auSig_handle_dx S b hw64 hSide.1.2 hw0 hnMax hq192 s hSt t hl
-    have hIR pk hpk := auSigReach2_init hSide pk hpk
-    have hSR {k s t} hlt hR2 hl := auSigReach2_step hSide (k := k) hlt s hR2 t hl
-    have hIC pk hpk := initCore hSide pk hpk (pkLen200k hnMax hpk)
-    have hSup {Γ t} cm ρ hQ := supHonSub hw0 (Γ := Γ) (t := t) cm ρ hQ
-    have hInitOK pk hpk := phaseOKG_mono_rel (hIC pk hpk).1
-      (fun p z h => (⟨h.1, ⟨le_rfl, le_rfl, by simp⟩, by rw [Nat.sub_self, Nat.sub_self]; exact h.2⟩ :
-        (SigWB S w hw0).cAIn.decodeOut p.1 = z.1 ∧ Inv b.q_total (KC b) p.2 z.2))
-    have hInitRc pk hpk {v} (hvg : v ∈ gsupp (J w hw0) (A1 w hw0) (wireEval R.init (.cons pk .nil))) : Reach b.q_total (KC b) v.2 :=
-      ⟨⟨le_rfl, le_rfl, by simp⟩, by simpa only [Nat.sub_self, Nat.add_zero] using (hIR pk hpk).1 _ hvg, auSigStShortT_init_canon S b hw0 pk hvg⟩
-    have hRcStep {k rem s t kk} (hlen : ((Ag S).encQ t).length ≤ n) (hk : (Ag S).kind t = kk.val) (hrem : 0 < rem kk)
-        (hRc : Reach (k + 1) rem s) {v} (hvg : v ∈ gsupp (J w hw0) (A1 w hw0) (wireEval R.handle (.cons s (.cons ((Ac S).qenc t) .nil)))) : Reach k (RemUpd rem kk) v.2 := by
-      obtain ⟨⟨hr0, hr1, hsum⟩, hR2, hSt⟩ := hRc
-      obtain ⟨hlt, _, _, hr0', hr1', hsum', he0, he1⟩ := AuthGdhSimMidQFit.rem_step_counts b hk hrem hr0 hr1 hsum
-      exact ⟨⟨hr0', hr1', hsum'⟩, by rw [he0, he1, kind_add1]; exact ((hSR hlt hR2 hlen).1 v hvg).1, (hDx s hSt t hlen).2 v hvg⟩
-    have hStepPkg k rem snap s (hI : Inv (k + 1) rem snap s) (hRc : Reach (k + 1) rem s) t kk (hk : (Ag S).kind t = kk.val) (hrem : 0 < rem kk) (hlen : ((Ag S).encQ t).length ≤ n) :
-        let fl := stepFuel w Rsig.tStep Rsig.tStepK (Ag S) t
-        PhOk hw0 Rsig.handleP fl snap ((Ag S).encQ t) R.handle (.cons s (.cons ((Ac S).qenc t) .nil))
-          (fun p v => (Ag S).decR t p.1 = (Ac S).rdec t v.1 ∧ Inv k (RemUpd rem kk) p.2 v.2) ∧
-        ((∀ a ∈ snap.touched, a < Bsp) → InTouched hw0 Rsig.handleP fl snap ((Ag S).encQ t) Bsp) ∧
-        (∀ {out c_end}, InRun hw0 Rsig.handleP fl snap ((Ag S).encQ t) out c_end → CanOut S t out) ∧
-        QLowS w hw0 R.handle (.cons s (.cons ((Ac S).qenc t) .nil)) := by
-      obtain ⟨⟨hr0, hr1, hsum⟩, hN⟩ := hI; obtain ⟨_, hR2, hSt⟩ := hRc
-      obtain ⟨hlt, hk0, hk1, hr0', hr1', hsum', he0, he1⟩ := AuthGdhSimMidQFit.rem_step_counts b hk hrem hr0 hr1 hsum
-      obtain ⟨hCS1, hTchS, hCanS⟩ := stepCore hSide (Nat.sub_le _ _) (Nat.sub_le _ _) hlt snap s t hk0 hk1 hlen hN hR2 (hDx s hSt t hlen).1
-      exact ⟨phaseOKG_mono_rel hCS1 (fun _ _ h => ⟨h.1, ⟨hr0', hr1', hsum'⟩, by rw [he0, he1]; exact h.2⟩), hTchS, hCanS, (hSR hlt hR2 hlen).2.2.2 hnMax⟩
-    have hHaltsOut {Γ t prog fuel snap bs cm ρ M Rel OutP Post} hPh hQLow hM hIn hPost :=
-      AuthMkIntRes.ramPhaseHaltsAt_of_phaseOKG_short_wireIso_out (I := J w hw0) (WS w hw0).wireIso w RAMMacros.none sEnc (A1 w hw0) SDom
-        prog fuel M Bsp pqChalAnsBudget snap bs (cm : Comp pqAtomicOps (J w hw0) Γ t) ρ id Rel OutP Post hPh (hDomA hw0) (tGq w hw0 cm ρ hQLow hM) hIn hPost
-    have hHonEv {Γ t prog fuel snap bs cm ρ M Rel OutP Post} hPh hQLow hM hIn hPost :=
-      AuthMkIntRes.evalRAMPhase_honest_of_phaseOKG_short_wireIso (I := J w hw0) (WS w hw0).wireIso w RAMMacros.none sEnc (A1 w hw0) SDom
-        prog fuel M pqChalAnsBudget SigDdhAnsHonest snap bs (cm : Comp pqAtomicOps (J w hw0) Γ t) ρ id Rel OutP Post hPh PqCanonKeyIndExec.sigDdhAnsHonest_shortAnsAt
-        (hDomA hw0) (tGq w hw0 cm ρ hQLow hM) hIn hPost
-    refine ⟨PqCanonExecBridge.handleChainHaltsByKind_of_inv (SigW S) Rsig w RAMMacros.none 2 b.q_total
-        (KC b) (QFixS S b) (QKindS S b) (QFixS S b) n (authNIO n) Bsp pqChalAnsBudget
-        (fun k rem snap => (∀ a ∈ snap.touched, a < Bsp) ∧ PqCanonArmHoles.armGood Inv Reach k rem snap)
-        (fun pk hpk => hHaltsOut (OutP := fun _ => True) (hInitOK pk hpk) (hIR pk hpk).2.2.2 (canonAuTSig_init_nq_le S b hw0 pk)
-          (fun ho => ⟨(hIC pk hpk).2 ho, trivial⟩) (fun out _ v ht _ _ hvg hrel => ⟨ht, ⟨(), out, rfl⟩, ht, v.2, hrel.2, hInitRc pk hpk hvg⟩))
-        (fun k rem snap ⟨hT, s, hI, hRc⟩ bv _ => by
-          obtain ⟨hCF1, hCF2, hCF3⟩ := finCore hSide (Nat.sub_le _ _) (Nat.sub_le _ _) snap s bv hI.2 hRc.2.1
-          exact hHaltsOut (OutP := fun out => ∃ o' tail, (SigW S).cOut.decode out = some (o', tail))
-            hCF1 (auSigReach2_finish hSide s hRc.2.1 bv).2.2.2 (AuthSigV2Certs.canonAuTSig_finish_nq_le S b hw0 s bv) (fun ho => ⟨hCF2 hT ho, hCF3 ho⟩) (fun _ _ _ ht hDec _ _ _ => ⟨ht, hDec⟩))
-        (fun k rem snap ⟨hT, s, hI, hRc⟩ t kk hk hrem hlen => by
-          obtain ⟨hOK_S, hTchS, hCanS, hQSLow⟩ := hStepPkg k rem snap s hI hRc t kk hk hrem hlen
-          exact hHaltsOut (OutP := CanOut S t) hOK_S hQSLow (hNq S b hw0 s t kk hk) (fun ho => ⟨hTchS hT ho, hCanS ho⟩)
-            (fun _ _ v ht hCanon _ hvg hrel => ⟨ht, hCanon, ht, v.2, hrel.2, hRcStep hlen hk hrem hRc hvg⟩)),
-      let HInv k rem sn := ∃ s, Inv k rem sn s ∧ Reach k rem s ∧ HonSt n s
-      PqCanonExecBridge.handleChainHonestResp_of_inv (SigW S) Rsig w RAMMacros.none 2 b.q_total (KC b) n SigInHonest SigDdhAnsHonest HInv
-        (fun pk hpk => by
-          have hpk_le := sigInHonest_encode_le_authNIO S n hpk; have hQILow := (hIR pk hpk_le).2.2.2
-          exact hHonEv (OutP := fun _ => True) (Post := fun _ sn => HInv b.q_total (KC b) sn) (hInitOK pk hpk_le) hQILow
-            (canonAuTSig_init_nq_le S b hw0 pk) (fun _ => trivial)
-            (fun _ _ v _ hvW hvg hrel => ⟨v.2, hrel.2, hInitRc pk hpk_le hvg, honInit S b hw0 pk n v (hSup R.init _ hQILow hvW)⟩))
-        (fun k rem snap ⟨s, hI, hRc, hHonS⟩ t kk hk hrem hlen => by
-          obtain ⟨hOK_S, _, hCanS, hQSLow⟩ := hStepPkg k rem snap s hI hRc t kk hk hrem hlen
-          exact hHonEv (OutP := CanOut S t) (Post := fun out sn => CanOut S t out ∧ out.length ≤ n ∧ HInv k (RemUpd rem kk) sn) hOK_S hQSLow
-            (hNq S b hw0 s t kk hk) (fun ho => hCanS ho)
-            (fun out _ v hCanon hvW hvg hrel => by
-              obtain ⟨hlenV, hHon'⟩ := honStep hSide hlen hHonS v (hSup R.handle _ hQSLow hvW)
-              exact ⟨hCanon, by rw [hCanon, hrel.1]; exact hlenV, v.2, hrel.2, hRcStep hlen hk hrem hRc hvg, hHon'⟩))⟩
+/-! ## §4. `SigGdhCoreInst` Assembly & Closed `authM5SigCert_closed` -/
+
+private theorem a1sInit_unitQ0 (S : Setup) (b : QueryBudget) :
+    (a1s2KindInit S b).queries (fun _ => 1) (fun _ => 0) = 0 :=
+  Nat.eq_zero_of_le_zero (queries_unit_le_of_flat _ (by kernel_rfl))
+
+private theorem a1sFin_unitQ0 :
+    a1s2KindFinish.queries (fun _ => 1) (fun _ => 0) = 0 :=
+  Nat.eq_zero_of_le_zero (queries_unit_le_of_flat _ (by kernel_rfl))
+
+private theorem a1sShadow_sameNats :
+    sameNats a1s2ShadowStTy (fgA1sShadowShpH n0N) (fgA1sShadowShpW n0N) = true := by kernel_rfl
+
+section SigCoreIrred
+attribute [local irreducible] a1s2KindInit a1s2KindHandleH a1s2KindFinish
+  CanonComp.mapQueryComp reSampC clampPhase1
+
+private theorem sigClosedPkg (S : Setup) (b : QueryBudget) {w n : ℕ}
+    (hs : UnboundedAuthSide S b w n) :
+    AuthGdhReach2.SigGdhClosedPkg S b w n hs (a1s2KindProgH S b)
+      (sigWire (authGame S)).cIn (sigWire (authGame S)).cOut SigInHonest
+      (canonAuTSigNatRCG S b hs.1.1 n (canonAuthHeadlineFuels S b n)) (canonAuthSplitNums S b).sig
+      sigChalPreds ![2 * min S.N_spk_tot S.N_recv, authGdhQueryBudget S b, gdhPrimQueryBudget S b] :=
+  mkSigGdhClosed hs (a1s2KindProgH S b) (sigWire (authGame S)).cIn (sigWire (authGame S)).cOut
+    SigInHonest (canonAuTSigNatRCG S b hs.1.1 n (canonAuthHeadlineFuels S b n))
+    (canonAuthSplitNums S b).sig 50000000
+    (1000000000 + 500000000 * (authKindCounts b 0 * (authKindCounts b 0 + 1))) 10000000
+    (sigOnCap (SdF S b)) 0
+    (pbPqLay 32) (layW_pb (by have := hs.1.1; omega) 32) rfl
+    (pbPairSer w 1569 64 []) (pbPairSer_t w 1569 64 [])
+    (fun o => o.1.length ≤ 1569 ∧ o.2.length ≤ 64) (fgA1sShadowShpW n0N) (fgA1sShadowShpH n0N)
+    ⟨a1sShadow_sameNats, a1s2H_pqAuthMFOpB S b, a1s2H_inRange S b,
+      ⟨compReq_reSamp_canonAuTrunc_le hs.1.1 _ (authPhaseB_clampPhase1 (a1s2H_init_pb S b)) (compNB_clampPhase1 (a1s2H_init_nb S b)) (by decide),
+       compReq_reSamp_canonAuTrunc_le hs.1.1 _ (a1s2H_handle_pb S b) (a1s2H_handle_nb S b) (by decide),
+       compReq_reSamp_canonAuTrunc_le hs.1.1 _ (a1s2H_finish_pb S b) (a1s2H_finish_nb S b) (by decide)⟩,
+      (canonAuthSplitOK S b).sig.fix_le, (canonAuthSplitOK S b).sig.split_le,
+      fun k _ hk hR => sat_a1sShadowW_to_fits (fgCtx hs (M := 0) (Nat.zero_le _) (by omega)) hR,
+      fun _ _ t hk hlen hR => a1s2KindHandleH_dom hs hk t hlen hR,
+      a1s2KindHandleH_gdh58 S b, (a1s2KindProgH_splitCert S b).on_le, (a1s2KindProgH_splitCert S b).off_le,
+      a1sInit_unitQ0 S b, a1sInit_noVar S b, a1sFin_noVar,
+      fun _ _ t hk hlen hR => a1s2KindHandleH_short hs hk t hlen hR,
+      fun s t hk1 => a1s2KindHandleH_kind1_short s t hk1,
+      fun s t hQ => a1s_handle_guardedQ (pos64 hs.1.1) s t hQ,
+      fun _ hx => a1s2KindInit_hon hs hx,
+      fun _ _ t hk hlen hSt => a1s2KindHandleH_hon hs hk t hlen hSt⟩
+    rfl (by decide) (by decide) (by omega) (Nat.le_add_right _ _)
+    (fun o ⟨h1, h2⟩ => by
+      have h0 := pbPairSer_time_le w 1569 64 o
+      have he1 := encode_bytes_len o.1; have he2 := encode_bytes_len o.2
+      have hlen : (BitCodec.encode o).length = (BitCodec.encode o.1).length + (BitCodec.encode o.2).length := List.length_append
+      change 5 + (pbPairSer w 1569 64 []).time o + 5 ≤ _; omega)
+    (fun o _ => by
+      have hd : (sigWire (authGame S)).cOut.decode ((pbPairSer w 1569 64 []).bits o) = some (o, []) := by
+        rw [pbPairSer_bits]; change BitCodec.decode _ = _
+        simpa using dec_enc (lawfulBitCodec_prod lawful_bytes lawful_bytes) o []
+      exact ⟨hd, by unfold WireCodec.decodeOut; rw [hd]⟩)
+    (fun _ hx => sigInHonest_cIn_len_le hx)
+    (fun x hx => let hxLen := sigIn_len_le hs hx
+      ⟨(pbPq_layEnc 32 x).symm, pbPq_layOK 32 x, pb32_valFitsW hs.1.1 hxLen, pbPqLay_ndesSlopeTD_le hs.1.2 hx⟩)
+    (fun _ hx => a1s2KindInit_dom hs (sigIn_len_le hs hx))
+    (fun _ _ bv hk hR => a1s2KindFinish_dom hs (by omega) bv hR)
+    (fun {_ _ _} h1 h2 h3 => sig_tB_on_of_wp h1 h2 h3 (a1s2KindProgH_splitCert_cOn S b))
+    (fun hq1 {_ _ _} h1 h2 h3 => fg_tB_off_of_wp hq1 h1 h2 h3 (a1s2KindProgH_splitCert_cOff S b))
+    (fun s bv => guardedQueriesWithin_of_compQFit_le _ _ _ _
+      (by dsimp only [a1s2KindProgH]; rw [reSampC_queries_unit, canonAuTruncC_queries_unit tightWidths, a1sFin_unitQ0]; exact Nat.zero_le _)
+      (compQFit_canonAuTruncC_reSamp_short (pos64 hs.1.1) a1s2KindFinish (a1s2H_inRange S b).finish
+        (compQFit_of_compTagsAllB _ sigDdhDomQ_of_not_var _ _ a1sFin_noVar)))
+    sigChalPreds isSigChalQuery isDdhChalQuery isPrimQuery
+    ![2 * min S.N_spk_tot S.N_recv, authGdhQueryBudget S b, gdhPrimQueryBudget S b]
+    (fun j _ => by fin_cases j <;> rfl) (fun j _ _ _ => by fin_cases j <;> rfl)
+    (fun q hq => by rcases q with (_ | _) | (_ | _) <;> exact hq)
+    (fun q hq => by rcases q with (_ | _) | (_ | _) <;> exact hq)
+    (fun q hq => by rcases q with (_ | _) | (_ | _) <;> exact hq)
+    (a1s2KindProgH_sigBounded S b) (a1s2KindProgH_ddhBounded S b)
+    (a1s2KindProgH_primBounded_gdhPrimQueryBudget S b)
+
+/-- **Closed Audit-M5 Arm 1 (`sig`)**: `a1s2KindProg` Word-RAM certificate (`0` open hypotheses). -/
+def authM5SigCert_closed (S : Setup) : AuthM5SigCert S where
+  red b w n := (authPqMFRedsT S (fun b' _ n' => canonAuthHeadlineFuels S b' n') b w n).sig
+  tight b w n hs := by
+    rw [authPqMFRedsT_of_ge64 S _ b hs.1.1 n]
+    exact TightCert1.of_raw (D_tight := 2 ^ 30) (nfbN₀ := 48) (K_pc := 23)
+      (auth_sig_rawStats hs (canonAuthHeadlineFuels S b n)) natFieldBits_two_pow_22_le
+  res b w n hs := by
+    obtain ⟨h1, h2, h3⟩ := au_sig_fuels_okT S b hs (canonAuthSplitNums S b) (canonAuthSplitOK S b).sig
+    have pkg := sigClosedPkg S b hs
+    rw [authPqMFRedsT_of_ge64 S _ b hs.1.1 n]
+    exact authM5_res1_of_raw (auth_sig_rawStats hs (canonAuthHeadlineFuels S b n))
+      ⟨h1, h2, h3, pkg.hHalts, pkg.hHon, pkg.hQC⟩
+  adv_eq b w n hs A hFit P hP hSpqr := by
+    have pkg := sigClosedPkg S b hs
+    rw [authPqMFRedsT_of_ge64 S _ b hs.1.1 n]
+    exact authSigAdv_eq_of_canonKernelSimT hs.1 (fun pk hpk => (pkg.hKD A hFit pk hpk).1)
+      (fun pk hpk => (pkg.hKD A hFit pk hpk).2) hP hSpqr
+
+end SigCoreIrred
 
 end Computational.Proofs.WordRAM.Form1.Pqxdh.AuthSigV2Close

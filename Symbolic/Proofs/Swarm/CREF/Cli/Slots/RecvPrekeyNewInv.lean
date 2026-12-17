@@ -10,14 +10,6 @@ limitations under the License.
 module
 
 public import Symbolic.Proofs.Swarm.CREF.Cli.DirInvBridge -- proof-setup: allow-public-import
-import Symbolic.Proofs.Swarm.CREF.Cli.Slots.RecvPrekeyNewFs -- shake: keep
-
-/-!
-# PQXDH Directory Invariant Re-Exports for Fresh Pre-Key Receive
-
-Re-exports `DirInvBridge` directory invariants and specializes identity-secret length and
-one-time pre-key usage characterizations at `r.bob`.
--/
 
 public section
 
@@ -27,21 +19,23 @@ namespace Symbolic.Swarm.CREF.Cli.Slots
 
 open DY.Libsignal (HwBytes)
 open DY.Libsignal.Composed.Refinement (ProtocolSetup ProtocolSetupWF secretBytes)
-open DY.Libsignal.Composed.Refinement.Cli
+open DY.Libsignal.Composed.Refinement.Cli (CliTurn)
 open CryptoProofLib.Refinement (ExternInterpretation)
-open CryptoVerification.E2E
-open CryptoVerification.SignalSession
+open CryptoVerification.E2E (PEParams)
+open CryptoVerification.SignalSession (PqParty)
 open Symbolic.Swarm.TRREF.SpqrSemOf (bytesToVec)
 open Symbolic.Swarm.CREF.Cli (PqPartyInv)
 
-theorem rpkNew_secretBytes_0_length {r : ProtocolSetup} (hr : ProtocolSetupWF r) : (secretBytes r 0).length = 32 :=
+theorem rpkNew_secretBytes_0_length {r : ProtocolSetup} (hr : ProtocolSetupWF r) :
+    (secretBytes r 0).length = 32 :=
   Symbolic.Swarm.CREF.Cli.secretBytes_0_length hr
 
-theorem rpkNew_opkUsed_of_pqPartyInv {interp : ExternInterpretation} {P : PEParams} {r : ProtocolSetup}
-    {accepted : List HwBytes} {t : CliTurn} {stB : PqParty}
+theorem rpkNew_opkUsed_of_pqPartyInv {interp : ExternInterpretation} {P : PEParams}
+    {r : ProtocolSetup} {accepted : List HwBytes} {t : CliTurn} {stB : PqParty}
     (hne : r.alice ≠ r.bob) (hB : PqPartyInv interp P r accepted r.bob stB (t.dirs r.bob)) :
     (r.withOpk = false → t.opkUsed r = false) ∧
-    (r.withOpk = true → (t.opkUsed r = false ↔ stB.oneTime = [(r.opkId, some (bytesToVec 32 (secretBytes r 6)))]) ∧
+    (r.withOpk = true →
+      (t.opkUsed r = false ↔ stB.oneTime = [(r.opkId, some (bytesToVec 32 (secretBytes r 6)))]) ∧
       (t.opkUsed r = true ↔ stB.oneTime = [(r.opkId, none)])) :=
   Symbolic.Swarm.CREF.Cli.opkUsed_of_pqPartyInv hne hB
 

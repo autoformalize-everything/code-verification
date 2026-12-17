@@ -23,16 +23,12 @@ public import LibsignalBinary.Proofs.Cli.SpqrSendExtDeps -- proof-setup: allow-p
 public import LibsignalBinary.Proofs.Cli.SpqrSendCutPoints -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.SpqrSendKemHelpers -- proof-setup: allow-public-import
 import LibsignalBinary.Proofs.Protocol.DefsLayout
-import LibsignalBinary.Proofs.Cli.SpqrSendExtSpqrSpecs
-import LibsignalBinary.Proofs.Cli.SpqrSendPureBridge
 
 /-!
-# `States::HeaderReceived` Unpacker, `0x0524..0x05d4` Prefix, & `SampleNTT` Stuckness (`Cli.SpqrSendArmHeaderReceived1`)
+# `States::HeaderReceived` Budgets & Shared `0x0524..0x05d4` Prefix (`Cli.SpqrSendArmHeaderReceived1`)
 
-Proves the pure `HeaderReceived` unpacker (`headerReceived_send_unpack`), the shared
-`0x0524..0x05d4` prefix (`header_received_to_05d4`), and `SampleNTT` divergence propagation
-(`send_arm_header_received_reaches_stuck` -> `SampleNttStuckPost pl`) for
-[LibsignalBinary](../../../README.md).
+Defines `HeaderReceived` arm heap/stack budgets and proves the shared `0x0524..0x05d4` prefix
+(`header_received_to_05d4`) leading into `mlkemEncaps1Sym` for [LibsignalBinary](../../../README.md).
 -/
 
 set_option autoImplicit false
@@ -44,45 +40,33 @@ namespace LibsignalBinary.Proofs.Cli.SpqrSendArmHeaderReceived1
 open Arm64
 open Arm64.Process (ProcessOutcome)
 open AtomSep (AbiCallOk SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved Reaches
-  emp ptsTo ptsToU64 ptsToUninit regsOwn StackBelow ptsTo_append ptsToUninit_add
-  sepConj_assoc sepConj_mono sepExists_intro sepExists_sepConj_left sepExists_sepConj_right
-  sepOr_intro_right pure_sepConj_intro_left)
+  ptsTo ptsToU64 ptsToUninit regsOwn StackBelow ptsTo_append ptsToUninit_add
+  sepConj_assoc sepConj_mono sepExists_sepConj_left)
 open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (mallocPhysCost mallocSlotsCost)
 open VerifiedLibraries.RustStd (callocNonOomSpec rdlAllocZeroedSpec_frameX16
   rdlAllocZeroedSpec_frameX30)
-open CryptoGames.MLKEM (Mlkem768Encaps1Terminates)
 open CryptoGames.LibsignalSession (ShaCompress)
-open CryptoVerification.LibsignalSpqrV1 (PolyEncoder Chunk V1Send V1State
-  PqRatchetState States sckaKeyInfoPrefix u64ToBeBytes expectEncodeBytes spqrPolyApi spqrAuthApi
-  spqrDeps spqrHkdfWith spqrDecodeState pqRatchetStateToPb sendAfterStates send sendPanicsPureB
-  MlKem)
+open CryptoVerification.LibsignalSpqrV1 (spqrPolyApi spqrAuthApi)
 open LibsignalBinary.Proofs.Runtime.Spec (RuntimeLoadedCtx RuntimeSatisfiesModule)
 open LibsignalBinary.Proofs.Protocol.DefsLayout (RustVecU8Own)
 open LibsignalBinary.Proofs.Cli.Coins (CoinsState coinsDraw coinsDraw_fst_length)
-open LibsignalBinary.Proofs.Cli.SpqrSendPlacement (spqrSendCoinsAtom mlkemEncaps1Sym
+open LibsignalBinary.Proofs.Cli.SpqrSendPlacement (spqrSendCoinsAtom
   CliSpqrSendPlacement CliSpqrSendLoadedCtx)
 open LibsignalBinary.Proofs.Cli.SpqrSendDefs (SpqrByteVecOwn AuthenticatorOwn PolyDecoderOwn)
-open LibsignalBinary.Proofs.Cli.SpqrSendOwn (UnchunkedHeaderReceivedOwn StatesOwn
-  SpqrSendSampleNttTerminates)
-open LibsignalBinary.Proofs.Cli.SpqrSendExtSpqrSpecs (coinsTapePad spqrSendTapeAfter
-  spqrSendTapeAfter_eq_drop_of_rem)
-open LibsignalBinary.Proofs.Cli.SpqrSendExtDeps (spqrSendNextPtrAfter CliSpqrSendBudgets)
-open CryptoVerification.SpqrV1Sync.SendTotal (BOkTight)
-open LibsignalBinary.Proofs.Cli.SpqrSendPureBridge (spqrSendNextPtrAfter_of_tape_drop
-  sampleNttTerminates_headerReceived statesSend_ok_of_no_panic encaps1_coinsTapePad_eq
-  expectEncodeBytes_spqrPolyApi_eq_ok spqrPolyApi_next_chunk_eq_ok bokTight_after_statesSend)
+open LibsignalBinary.Proofs.Cli.SpqrSendOwn (UnchunkedHeaderReceivedOwn StatesOwn)
+open LibsignalBinary.Proofs.Cli.SpqrSendExtDeps (CliSpqrSendBudgets)
 open LibsignalBinary.Proofs.Cli.SpqrSendCutPoints (SimdCalleeSaved simdCalleeSaved_of_call)
 open LibsignalBinary.Proofs.Cli.SpqrSendKemHelpers (ctx_send_code ctx_coins_fill_drop_ok
   reaches_forget_ptsTo reaches_materialize_pull leBytes128_word128_exact AuthHdrChunks AuthHeapOwn
-  authenticatorOwn_to_chunks drop_min_eq_drop spqrHkdfWith_length_32 headerReceived_hdr_length)
+  authenticatorOwn_to_chunks)
 
 attribute [local simp] rdlAllocZeroedSpec_frameX16 rdlAllocZeroedSpec_frameX30
 attribute [local irreducible] CliSpqrSendLoadedCtx
 set_option maxRecDepth 100000
 
-/-! ## 1. Arm Heap & Stack Budgets and Pure `HeaderReceived` Unpacker -/
+/-! ## 1. Arm Heap & Stack Budgets -/
 
 /-- Heap physical cost up to `mlkemEncaps1Sym` entry (`0x0524..0x05d4`). -/
 @[expose] def headerReceivedStuckPhys : Nat :=
@@ -110,84 +94,9 @@ set_option maxRecDepth 100000
       (Nat.max B.authUpdateStack (Nat.max B.encodeBytesStack
         (Nat.max B.nextChunkStack m.freeStackNeed)))))))
 
-theorem headerReceived_send_unpack {F : ShaCompress} {K : MlKem}
-    {stateBs tape : List (BitVec 8)} {stPb : PqRatchetState} {v1Pb : V1State}
-    {s : CryptoVerification.LibsignalSpqrV1.Chunked.SendCt.HeaderReceived spqrPolyApi (spqrAuthApi F)}
-    (hterm : SpqrSendSampleNttTerminates F stateBs (coinsTapePad tape))
-    (hdec : spqrDecodeState stateBs = .ok stPb) (hinner : stPb.inner = some (.v1 v1Pb))
-    (hfpb : States.from_pb spqrPolyApi (spqrAuthApi F) v1Pb = .ok (.headerReceived s))
-    (hnp : sendPanicsPureB (spqrDeps F K) (spqrHkdfWith F) stateBs (coinsTapePad tape) = false) :
-    let rand : List.Vector (BitVec 8) 32 := ⟨(coinsDraw tape 32).1, coinsDraw_fst_length tape 32⟩
-    s.uc.hdr.length = 64 ∧
-    Mlkem768Encaps1Terminates s.uc.hdr ∧
-    ∃ (ct1Vec : List.Vector (BitVec 8) 960) (esVec : List.Vector (BitVec 8) 2080)
-      (ssVec : List.Vector (BitVec 8) 32) (enc0 enc1 : PolyEncoder) (chunk : Chunk),
-      K.encaps1 s.uc.hdr rand = some (ct1Vec, esVec, ssVec) ∧
-      let info := sckaKeyInfoPrefix ++ u64ToBeBytes s.uc.epoch
-      let secret := spqrHkdfWith F (List.replicate 32 0#8) ssVec.toList info 32
-      let auth' := s.uc.auth.update F s.uc.epoch secret
-      secret.length = 32 ∧
-      PolyEncoder.encodeBytes ct1Vec.toList = .ok (.ok enc0) ∧
-      PolyEncoder.nextChunk enc0 = .ok (enc1, chunk) ∧
-      spqrSendTapeAfter F K stateBs tape = tape.drop (min tape.length 32) ∧
-      (∀ nextPtr, spqrSendNextPtrAfter F K nextPtr stateBs tape =
-        nextPtr + BitVec.ofNat 64 (min tape.length 32)) ∧
-      let s' : CryptoVerification.LibsignalSpqrV1.Chunked.SendCt.Ct1Sampled
-          spqrPolyApi (spqrAuthApi F) :=
-        { uc := { epoch := s.uc.epoch, auth := auth', hdr := s.uc.hdr,
-                  es := esVec.toList, ct1 := ct1Vec.toList },
-          sending_ct1 := enc1, receiving_ek := s.receiving_ek }
-      let sOut : V1Send spqrPolyApi (spqrAuthApi F) :=
-        { state := .ct1Sampled s', msg := { epoch := s.uc.epoch, payload := .ct1 chunk },
-          key := some { epoch := s.uc.epoch, secret := secret } }
-      (send (spqrDeps F K) (spqrHkdfWith F) stateBs (coinsTapePad tape)).1 =
-        sendAfterStates (spqrDeps F K) (spqrHkdfWith F) (pqRatchetStateToPb stPb)
-          sOut.msg sOut.key sOut.state ∧
-      (BOkTight (.headerReceived s) → BOkTight sOut.state) := by
-  have hhdr_len := headerReceived_hdr_length hfpb
-  have hsterm := sampleNttTerminates_headerReceived hterm hdec hinner hfpb
-  obtain ⟨sOut, tape', hst, hsend⟩ := statesSend_ok_of_no_panic hdec hinner hfpb hnp
-  have hbok_fn : BOkTight (.headerReceived s) → BOkTight sOut.state := fun hb => bokTight_after_statesSend hb hst
-  refine ⟨hhdr_len, hsterm, ?_⟩
-  let rand : List.Vector (BitVec 8) 32 := ⟨(coinsDraw tape 32).1, coinsDraw_fst_length tape 32⟩
-  have henc1 := encaps1_coinsTapePad_eq K s.uc.hdr tape
-  dsimp only [States.send,
-    CryptoVerification.LibsignalSpqrV1.Chunked.SendCt.HeaderReceived.send_ct1_chunk,
-    CryptoVerification.LibsignalSpqrV1.Unchunked.SendCt.HeaderReceived.send_ct1] at hst
-  rw [henc1] at hst
-  dsimp only [spqrAuthApi, CryptoVerification.LibsignalSpqrV1.hkdfToVec,
-    CryptoVerification.LibsignalSpqrV1.liftSpqrPanic, liftM,
-    MonadLiftT.monadLift, MonadLift.monadLift, Except.mapError,
-    Bind.bind, Except.bind, CryptoVerification.LibsignalSpqrV1.StatesResult.ofPanic] at hst
-  cases hkem : K.encaps1 s.uc.hdr rand with
-  | none => rw [hkem] at hst; cases hst
-  | some triple =>
-    rcases triple with ⟨ct1Vec, esVec, ssVec⟩
-    rw [hkem] at hst; dsimp only at hst
-    rw [CryptoVerification.LibsignalSpqrV1.hkdfToSlice_of_le F _ _ _ (by decide)] at hst
-    dsimp only at hst
-    cases henc : expectEncodeBytes spqrPolyApi "v1/chunked/send_ct.rs:131" ct1Vec.toList with
-    | error _ => rw [henc] at hst; cases hst
-    | ok enc0 =>
-      rw [henc] at hst; dsimp only at hst
-      cases hnc : spqrPolyApi.next_chunk enc0 with
-      | error _ => rw [hnc] at hst; cases hst
-      | ok pair =>
-        rcases pair with ⟨enc1, chunk⟩
-        rw [hnc] at hst; dsimp only at hst
-        injection hst with hp; injection hp with hsOut htape'; subst hsOut htape'
-        have hrem : (send (spqrDeps F K) (spqrHkdfWith F) stateBs (coinsTapePad tape)).2 =
-            (coinsTapePad tape).drop 32 := by rw [hsend]
-        have htape_eq := spqrSendTapeAfter_eq_drop_of_rem (by decide : 32 ≤ 64) hrem
-        refine ⟨ct1Vec, esVec, ssVec, enc0, enc1, chunk, rfl,
-          spqrHkdfWith_length_32 F _ _ _,
-          expectEncodeBytes_spqrPolyApi_eq_ok henc, spqrPolyApi_next_chunk_eq_ok hnc,
-          htape_eq.trans (drop_min_eq_drop tape 32).symm,
-          fun nextPtr => spqrSendNextPtrAfter_of_tape_drop htape_eq, by rw [hsend]; rfl, hbok_fn⟩
+/-! ## 2. Shared `0x0524..0x05d4` Prefix -/
 
-/-! ## 2. Shared `0x0524..0x05d4` Prefix & `SampleNTT` Stuckness Excuse Propagation -/
-
-theorem simd_eq {rb0 rb1 rb2 : MachineRegs} (h : SimdCalleeSaved rb0 rb1)
+private theorem simd_eq {rb0 rb1 rb2 : MachineRegs} (h : SimdCalleeSaved rb0 rb1)
     (h8 : rb2.simd.v8 = rb1.simd.v8 := by rfl) (h9 : rb2.simd.v9 = rb1.simd.v9 := by rfl)
     (h10 : rb2.simd.v10 = rb1.simd.v10 := by rfl) (h11 : rb2.simd.v11 = rb1.simd.v11 := by rfl)
     (h12 : rb2.simd.v12 = rb1.simd.v12 := by rfl) (h13 : rb2.simd.v13 = rb1.simd.v13 := by rfl)
@@ -195,7 +104,7 @@ theorem simd_eq {rb0 rb1 rb2 : MachineRegs} (h : SimdCalleeSaved rb0 rb1)
     SimdCalleeSaved rb0 rb2 := by
   unfold SimdCalleeSaved at h ⊢; rw [h8, h9, h10, h11, h12, h13, h14, h15]; exact h
 
-theorem simd_call {rb0 rb1 rb2 rb3 : MachineRegs}
+private theorem simd_call {rb0 rb1 rb2 rb3 : MachineRegs}
     (h : SimdCalleeSaved rb0 rb1) (hcs : CalleeSavedPreserved rb2 rb3)
     (h8 : rb2.simd.v8 = rb1.simd.v8 := by rfl) (h9 : rb2.simd.v9 = rb1.simd.v9 := by rfl)
     (h10 : rb2.simd.v10 = rb1.simd.v10 := by rfl) (h11 : rb2.simd.v11 = rb1.simd.v11 := by rfl)
@@ -204,7 +113,27 @@ theorem simd_call {rb0 rb1 rb2 rb3 : MachineRegs}
     SimdCalleeSaved rb0 rb3 :=
   simdCalleeSaved_of_call (simd_eq h h8 h9 h10 h11 h12 h13 h14 h15) hcs
 
-set_option maxHeartbeats 400000 in
+set_option hygiene false in
+local macro "step_alloc_zeroed_forget" pa:term "," sa:term "," sz:term "," hsIn:ident ","
+    hsOut:ident "," ptrName:ident "," hne:ident "," hbnd:ident : tactic =>
+  `(tactic| (
+    have hcall_az := hrt.rust_alloc_zeroed_ok m.Heap m.Block maxZeroReq $pa $sa callocStack
+      hrt_ctx (hcalloc $pa $sa)
+    sym_call hcall_az; have $hsOut := simd_call $hsIn hcs
+    sym_branch hcbz
+    · simp only [beq_iff_eq] at hcbz
+      simp only [hcbz, ne_eq, not_true_eq_false, false_and]
+      exact Reaches.mono_pre (by sep_frame : _ ⊢ ⌜False⌝ ∗ AtomSep.emp) (Reaches.pure_left False.elim)
+    sym_bind_regs rb_az
+    generalize hptr_eq : rb_az.x0 = $ptrName
+    dsimp only [rb_az] at hptr_eq ⊢; clear rb_az; rw [hptr_eq]
+    refine Reaches.mono_pre (by sep_frame; exact Entails.rfl : _ ⊢
+      ⌜$ptrName ≠ 0#64 ∧ ($ptrName).toNat % 16 = 0 ∧
+        ($ptrName).toNat + $sz ≤ USER_VA_LIMIT ∧ ($ptrName).toNat + $sz ≤ 2 ^ 64⌝ ∗ _) ?_
+    refine Reaches.pure_left fun ⟨$hne, _, _, $hbnd⟩ => ?_
+    refine reaches_forget_ptsTo $ptrName $sz (by sep_cancel; exact Entails.rfl)
+      (by rw [List.length_replicate]; rfl) ?_))
+
 /-- Steps `0x0524..0x05d4` (`coins_fill(32)` + `__rust_alloc_zeroed(2080)` +
 `__rust_alloc_zeroed(32)` + `encapsulate1` argument setup), shared by both the `SampleNTT`
 stuckness path and the terminating `HeaderReceived` path. -/
@@ -217,8 +146,7 @@ theorem header_received_to_05d4 {onExit : ProcessOutcome → Prop} {pl : LinkPla
     (s : CryptoVerification.LibsignalSpqrV1.Chunked.SendCt.HeaderReceived spqrPolyApi (spqrAuthApi F))
     (R_frame : SepProp)
     (hpl : CliSpqrSendPlacement pl) (hctx : ctx ⊢ CliSpqrSendLoadedCtx pl)
-    (hrt_ctx : ctx ⊢ RuntimeLoadedCtx pl)
-    (hrt : RuntimeSatisfiesModule pl)
+    (hrt_ctx : ctx ⊢ RuntimeLoadedCtx pl) (hrt : RuntimeSatisfiesModule pl)
     (hmax_zero : 2080 ≤ maxZeroReq)
     (hcalloc : ∀ pa sa, AbiCallOk onExit (pl.symAddr "calloc") ctx
       (callocNonOomSpec m.Heap m.Block maxZeroReq pa sa callocStack))
@@ -226,8 +154,7 @@ theorem header_received_to_05d4 {onExit : ProcessOutcome → Prop} {pl : LinkPla
     (hsp_cap : 0x1f80 + calleeStack ≤ rb0.sp.toNat) (hsimd0 : SimdCalleeSaved rb0 rb)
     (hx24 : rb.x24 = (rb0.sp - 0x1f80#64) + 0x950#64)
     (hx26 : rb.x26 = (rb0.sp - 0x1f80#64) + 0x1260#64)
-    (hx29 : rb.x29 = rb0.sp - 0x60#64)
-    (hhdr_len : s.uc.hdr.length = 64)
+    (hx29 : rb.x29 = rb0.sp - 0x60#64) (hhdr_len : s.uc.hdr.length = 64)
     (hpa_req : headerReceivedStuckPhys ≤ pa0) (hsa_req : headerReceivedStuckSlots ≤ sa0)
     (hsn_80 : 80 ≤ calleeStack) (hsn_cz : Nat.max 48 callocStack ≤ calleeStack)
     {post : BitVec 64 → SepProp}
@@ -284,11 +211,11 @@ theorem header_received_to_05d4 {onExit : ProcessOutcome → Prop} {pl : LinkPla
   set sp := rb0.sp - 0x1f80#64
   have hcode := ctx_send_code hctx
   have hsp_al16 : sp.toNat % 16 = 0 := by dsimp [sp]; bv_omega
-  have hven_cf := hpl.no_veneers spqrSendCoinsAtom.id 0x0568
-  have hven_na1 := hpl.no_veneers spqrSendCoinsAtom.id 0x056c
-  have hven_az1 := hpl.no_veneers spqrSendCoinsAtom.id 0x0578
-  have hven_na2 := hpl.no_veneers spqrSendCoinsAtom.id 0x0584
-  have hven_az2 := hpl.no_veneers spqrSendCoinsAtom.id 0x0590
+  have _hv1 := hpl.no_veneers spqrSendCoinsAtom.id 0x0568
+  have _hv2 := hpl.no_veneers spqrSendCoinsAtom.id 0x056c
+  have _hv3 := hpl.no_veneers spqrSendCoinsAtom.id 0x0578
+  have _hv4 := hpl.no_veneers spqrSendCoinsAtom.id 0x0584
+  have _hv5 := hpl.no_veneers spqrSendCoinsAtom.id 0x0590
   dsimp only [StatesOwn, UnchunkedHeaderReceivedOwn]
   refine Reaches.mono_pre (by sep_frame; exact Entails.rfl : _ ⊢
     (∃ₛ tail440, ⌜(sp + 0x950#64).toNat + 0x3a0 ≤ 2 ^ 64 ∧ tail440.length = 440⌝ ∗
@@ -301,25 +228,17 @@ theorem header_received_to_05d4 {onExit : ProcessOutcome → Prop} {pl : LinkPla
       ptsTo (sp + 0x950#64 + 0x1e8#64) .full tail440) ∗ _) ?_
   rw [sepExists_sepConj_left]; refine Reaches.exists_left fun tail440 => ?_
   rw [sepConj_assoc]; refine Reaches.pure_left fun ⟨_, htail440⟩ => ?_
-  rw [show sp + 0x950#64 + 8#64 = sp + 0x958#64 by bv_omega,
-      show sp + 0x958#64 + 0x30#64 = sp + 0x988#64 by bv_omega,
-      show sp + 0x958#64 + 0x48#64 = sp + 0x9a0#64 by bv_omega,
-      show sp + 0x950#64 + 0x58#64 = sp + 0x9a8#64 by bv_omega,
-      show sp + 0x950#64 + 0x1e8#64 = sp + 0xb38#64 by bv_omega]
+  simp only [BitVec.add_assoc, BitVec.reduceAdd]
   refine Reaches.mono_pre (Entails.trans (by sep_frame; exact Entails.rfl : _ ⊢
     ⌜(sp + 0x958#64).toNat + 0x50 ≤ 2 ^ 64⌝ ∗
     AuthenticatorOwn m.Block (sp + 0x958#64) .full s.uc.auth ∗ _)
     (sepConj_mono Entails.rfl (sepConj_mono
       (authenticatorOwn_to_chunks m.Block (sp + 0x958#64) s.uc.auth) Entails.rfl))) ?_
   refine Reaches.pure_left fun _ => ?_
-  rw [sepExists_sepConj_left]; refine Reaches.exists_left fun cap0 => ?_
-  rw [sepExists_sepConj_left]; refine Reaches.exists_left fun ptr0 => ?_
-  rw [sepExists_sepConj_left]; refine Reaches.exists_left fun cap1 => ?_
-  rw [sepExists_sepConj_left]; refine Reaches.exists_left fun ptr1 => ?_
-  dsimp only; rw [sepConj_assoc]
+  iterate 4 (rw [sepExists_sepConj_left]; refine Reaches.exists_left fun _ => ?_)
+  rename_i cap0 ptr0 cap1 ptr1; dsimp only; rw [sepConj_assoc]
   refine Reaches.pure_left fun ⟨_, ha0_len, ha1_len, ha2_len⟩ => ?_
-  rw [show sp + 0x958#64 + 16#64 = sp + 0x968#64 by bv_omega,
-      show sp + 0x958#64 + 32#64 = sp + 0x978#64 by bv_omega]
+  simp only [BitVec.add_assoc, BitVec.reduceAdd]
   rw [show SpqrByteVecOwn m.Block (sp + 0x988#64) .full s.uc.hdr =
       RustVecU8Own m.Block (sp + 0x988#64) .full s.uc.hdr from rfl]
   unfold RustVecU8Own; simp only [↓reduceIte]
@@ -330,31 +249,32 @@ theorem header_received_to_05d4 {onExit : ProcessOutcome → Prop} {pl : LinkPla
   refine Reaches.pure_left fun ⟨_, hhdr_le_cap, hhdr_cap_lt, hhdr_ne, hhdr_bnd⟩ => ?_
   have hhdr_cap_ge : 64 ≤ hdrCap := by omega
   have hhdr_cap_ne0 : hdrCap ≠ 0 := by omega
-  simp only [hhdr_cap_ne0, ↓reduceIte, hhdr_len]
-  rw [show sp + 0x988#64 + 8#64 = sp + 0x990#64 by bv_omega,
-      show sp + 0x988#64 + 16#64 = sp + 0x998#64 by bv_omega,
-      show BitVec.ofNat 64 64 = 64#64 from rfl]
+  simp only [hhdr_cap_ne0, ↓reduceIte, hhdr_len, BitVec.add_assoc, BitVec.reduceAdd]
+  rw [show BitVec.ofNat 64 64 = 64#64 from rfl]
   have hcarve_cf0 : ptsToUninit (sp + 0xcf0#64) (0x1f20 - 0xcf0) =
       (ptsToUninit (sp + 0xcf0#64) (0xfd8 - 0xcf0) ∗ ptsToUninit (sp + 0xfd8#64) 8 ∗
-       ptsToUninit (sp + 0xfe0#64) (0x1060 - 0xfe0) ∗ ptsToUninit (sp + 0x1060#64) 48 ∗
+       ptsToUninit (sp + 0xfe0#64) (0x1060 - 0xfe0) ∗ ptsToUninit (sp + 0x1060#64) 16 ∗
+       ptsToUninit (sp + 0x1070#64) 16 ∗ ptsToUninit (sp + 0x1080#64) 16 ∗
        ptsToUninit (sp + 0x1090#64) (0x1260 - 0x1090) ∗ ptsToUninit (sp + 0x1260#64) 961 ∗
-       ptsToUninit (sp + 0x1621#64) (0x1be0 - 0x1621) ∗ ptsToUninit (sp + 0x1be0#64) 32 ∗
-       ptsToUninit (sp + 0x1c00#64) (0x1d70 - 0x1c00) ∗ ptsToUninit (sp + 0x1d70#64) 32 ∗
+       ptsToUninit (sp + 0x1621#64) (0x1be0 - 0x1621) ∗ ptsToUninit (sp + 0x1be0#64) 16 ∗
+       ptsToUninit (sp + 0x1bf0#64) 16 ∗ ptsToUninit (sp + 0x1c00#64) (0x1d70 - 0x1c00) ∗
+       ptsToUninit (sp + 0x1d70#64) 16 ∗ ptsToUninit (sp + 0x1d80#64) 16 ∗
        ptsToUninit (sp + 0x1d90#64) (0x1f20 - 0x1d90)) := by
     conv => lhs; rw [show (0x1f20 - 0xcf0 : Nat) =
-      (0xfd8 - 0xcf0) + (8 + ((0x1060 - 0xfe0) + (48 + ((0x1260 - 0x1090) +
-        (961 + ((0x1be0 - 0x1621) + (32 + ((0x1d70 - 0x1c00) + (32 + (0x1f20 - 0x1d90)))))))))) by decide]
+      (0xfd8 - 0xcf0) + (8 + ((0x1060 - 0xfe0) + (16 + (16 + (16 + ((0x1260 - 0x1090) +
+        (961 + ((0x1be0 - 0x1621) + (16 + (16 + ((0x1d70 - 0x1c00) +
+          (16 + (16 + (0x1f20 - 0x1d90)))))))))))))) by decide]
     repeat rw [ptsToUninit_add (by decide)]
     simp only [BitVec.add_assoc]; rfl
   rw [hcarve_cf0]
   refine reaches_materialize_pull (sp + 0xfd8#64) 8 (by sep_cancel; exact Entails.rfl) fun _ _ => ?_
-  refine reaches_materialize_pull (sp + 0x1060#64) 16 (by rw [ptsToUninit_add (addr := sp + 0x1060#64) (m := 16) (n := 32) (by decide)]; sep_cancel; exact Entails.rfl) fun _ _ => ?_
-  refine reaches_materialize_pull (sp + 0x1070#64) 16 (by rw [show sp + 0x1060#64 + 16#64 = sp + 0x1070#64 by bv_omega, ptsToUninit_add (addr := sp + 0x1070#64) (m := 16) (n := 16) (by decide)]; sep_cancel; exact Entails.rfl) fun _ _ => ?_
-  refine reaches_materialize_pull (sp + 0x1080#64) 16 (by rw [show sp + 0x1070#64 + 16#64 = sp + 0x1080#64 by bv_omega]; sep_cancel; exact Entails.rfl) fun _ _ => ?_
-  refine reaches_materialize_pull (sp + 0x1be0#64) 16 (by rw [ptsToUninit_add (addr := sp + 0x1be0#64) (m := 16) (n := 16) (by decide)]; sep_cancel; exact Entails.rfl) fun _ _ => ?_
-  refine reaches_materialize_pull (sp + 0x1bf0#64) 16 (by rw [show sp + 0x1be0#64 + 16#64 = sp + 0x1bf0#64 by bv_omega]; sep_cancel; exact Entails.rfl) fun _ _ => ?_
-  refine reaches_materialize_pull (sp + 0x1d70#64) 16 (by rw [ptsToUninit_add (addr := sp + 0x1d70#64) (m := 16) (n := 16) (by decide)]; sep_cancel; exact Entails.rfl) fun _ _ => ?_
-  refine reaches_materialize_pull (sp + 0x1d80#64) 16 (by rw [show sp + 0x1d70#64 + 16#64 = sp + 0x1d80#64 by bv_omega]; sep_cancel; exact Entails.rfl) fun _ _ => ?_
+  refine reaches_materialize_pull (sp + 0x1060#64) 16 (by sep_cancel; exact Entails.rfl) fun _ _ => ?_
+  refine reaches_materialize_pull (sp + 0x1070#64) 16 (by sep_cancel; exact Entails.rfl) fun _ _ => ?_
+  refine reaches_materialize_pull (sp + 0x1080#64) 16 (by sep_cancel; exact Entails.rfl) fun _ _ => ?_
+  refine reaches_materialize_pull (sp + 0x1be0#64) 16 (by sep_cancel; exact Entails.rfl) fun _ _ => ?_
+  refine reaches_materialize_pull (sp + 0x1bf0#64) 16 (by sep_cancel; exact Entails.rfl) fun _ _ => ?_
+  refine reaches_materialize_pull (sp + 0x1d70#64) 16 (by sep_cancel; exact Entails.rfl) fun _ _ => ?_
+  refine reaches_materialize_pull (sp + 0x1d80#64) 16 (by sep_cancel; exact Entails.rfl) fun _ _ => ?_
   have hrb_in :
       rb = { rb with sp := sp, x24 := sp + 0x950#64, x26 := sp + 0x1260#64, x29 := rb0.sp - 0x60#64 } := by
     cases rb; dsimp only [sp] at *; subst_vars; rfl
@@ -372,80 +292,53 @@ theorem header_received_to_05d4 {onExit : ProcessOutcome → Prop} {pl : LinkPla
         ptsTo_append (by rw [hz_len]; dsimp [sp]; bv_omega), hz_len,
         show sp + 0x1be0#64 + BitVec.ofNat 64 16 = sp + 0x1bf0#64 by bv_omega]
   sep_rw [Entails.of_eq hz32_join]
-  have h1be0_bnd : (sp + 0x1be0#64).toNat + 32 ≤ 2 ^ 64 := by dsimp [sp]; bv_omega
-  have hcall_cf := ctx_coins_fill_drop_ok (onExit := onExit) dqTape (sp + 0x1be0#64) nextPtr
-    (List.replicate 32 0#8) tape hpl hctx
-  sym_call hcall_cf; have hs1 := simd_call hsimd0 hcs
+  have _ : (sp + 0x1be0#64).toNat + 32 ≤ 2 ^ 64 := by dsimp [sp]; bv_omega
+  sym_call (ctx_coins_fill_drop_ok (onExit := onExit) dqTape (sp + 0x1be0#64) nextPtr
+    (List.replicate 32 0#8) tape hpl hctx)
+  have hs1 := simd_call hsimd0 hcs
   have hcall_na := hrt.rust_no_alloc_shim_ok (onExit := onExit) hrt_ctx
   sym_call hcall_na; have hs2 := simd_call hs1 hcs
   sym_steps
   unfold headerReceivedStuckPhys at hpa_req; unfold headerReceivedStuckSlots at hsa_req
-  have hcall_az1 := hrt.rust_alloc_zeroed_ok m.Heap m.Block maxZeroReq pa0 sa0 callocStack
-    hrt_ctx (hcalloc pa0 sa0)
-  sym_call hcall_az1; have hs3 := simd_call hs2 hcs
-  sym_branch hcbz_es
-  · simp only [beq_iff_eq] at hcbz_es
-    simp only [hcbz_es, ne_eq, not_true_eq_false, false_and]
-    exact Reaches.mono_pre (by sep_frame : _ ⊢ ⌜False⌝ ∗ emp) (Reaches.pure_left False.elim)
-  · sym_bind_regs rb_az1
-    generalize hes_ptr : rb_az1.x0 = esPtr; dsimp only [rb_az1] at hes_ptr ⊢; clear rb_az1; rw [hes_ptr]
-    refine Reaches.mono_pre (by sep_frame; exact Entails.rfl : _ ⊢
-      ⌜esPtr ≠ 0#64 ∧ esPtr.toNat % 16 = 0 ∧
-        esPtr.toNat + 2080 ≤ USER_VA_LIMIT ∧ esPtr.toNat + 2080 ≤ 2 ^ 64⌝ ∗ _) ?_
-    refine Reaches.pure_left fun ⟨hes_ne, _, _, hes_bnd1⟩ => ?_
-    refine reaches_forget_ptsTo esPtr 2080 (by sep_cancel; exact Entails.rfl) (by rw [List.length_replicate]; rfl) ?_
-    sym_steps
-    sym_call hcall_na; have hs4 := simd_call hs3 hcs
-    sym_steps
-    let pa1 := pa0 - mallocPhysCost 2080
-    let sa1 := sa0 - mallocSlotsCost 2080
-    have hcall_az2 := hrt.rust_alloc_zeroed_ok m.Heap m.Block maxZeroReq pa1 sa1 callocStack
-      hrt_ctx (hcalloc pa1 sa1)
-    sym_call hcall_az2; have hs5 := simd_call hs4 hcs
-    sym_branch hcbz_ss
-    · simp only [beq_iff_eq] at hcbz_ss
-      simp only [hcbz_ss, ne_eq, not_true_eq_false, false_and]
-      exact Reaches.mono_pre (by sep_frame : _ ⊢ ⌜False⌝ ∗ emp) (Reaches.pure_left False.elim)
-    · sym_bind_regs rb_az2
-      generalize hss_ptr : rb_az2.x0 = ssPtr; dsimp only [rb_az2] at hss_ptr ⊢; clear rb_az2; rw [hss_ptr]
-      refine Reaches.mono_pre (by sep_frame; exact Entails.rfl : _ ⊢
-        ⌜ssPtr ≠ 0#64 ∧ ssPtr.toNat % 16 = 0 ∧
-          ssPtr.toNat + 32 ≤ USER_VA_LIMIT ∧ ssPtr.toNat + 32 ≤ 2 ^ 64⌝ ∗ _) ?_
-      refine Reaches.pure_left fun ⟨hss_ne, _, _, hss_bnd1⟩ => ?_
-      refine reaches_forget_ptsTo ssPtr 32 (by sep_cancel; exact Entails.rfl) (by rw [List.length_replicate]; rfl) ?_
-      let rand : List.Vector (BitVec 8) 32 := ⟨(coinsDraw tape 32).1, coinsDraw_fst_length tape 32⟩
-      obtain ⟨r0, r1, hr0, hr1, hrand_cat⟩ :
-          ∃ r0 r1 : List (BitVec 8), r0.length = 16 ∧ r1.length = 16 ∧ rand.toList = r0 ++ r1 :=
-        ⟨rand.toList.take 16, rand.toList.drop 16, by simp, by simp,
-          (List.take_append_drop 16 rand.toList).symm⟩
-      have hrand_split : ptsTo (sp + 0x1be0#64) .full (coinsDraw tape 32).1 =
-          (ptsTo (sp + 0x1be0#64) .full r0 ∗ ptsTo (sp + 0x1bf0#64) .full r1) := by
-        change ptsTo (sp + 0x1be0#64) .full rand.toList = _
-        conv => lhs; rw [hrand_cat]
-        rw [ptsTo_append (by rw [hr0, hr1]; dsimp [sp]; bv_omega), hr0,
-            show sp + 0x1be0#64 + BitVec.ofNat 64 16 = sp + 0x1bf0#64 by bv_omega]
-      sep_rw [Entails.of_eq hrand_split]
-      sym_steps
-      rw [leBytes128_word128_exact hr0, leBytes128_word128_exact hr1]
-      refine reaches_forget_ptsTo (sp + 0x1be0#64) 16 (by sep_cancel; exact Entails.rfl) hr0 ?_
-      refine reaches_forget_ptsTo (sp + 0x1bf0#64) 16 (by sep_cancel; exact Entails.rfl) hr1 ?_
-      have hm_1be0 : (ptsToUninit (sp + 0x1be0#64) 16 ∗ ptsToUninit (sp + 0x1bf0#64) 16) =
-          ptsToUninit (sp + 0x1be0#64) 32 := by
-        symm; rw [ptsToUninit_add (m := 16) (n := 16) (by decide),
-          show (sp + 0x1be0#64) + BitVec.ofNat 64 16 = sp + 0x1bf0#64 by bv_omega]
-      sep_rw [Entails.of_eq hm_1be0]
-      have hrand_1d70 : (ptsTo (sp + 0x1d70#64) .full r0 ∗ ptsTo (sp + 0x1d80#64) .full r1) =
-          ptsTo (sp + 0x1d70#64) .full rand.toList := by
-        conv => rhs; rw [hrand_cat]
-        rw [ptsTo_append (by rw [hr0, hr1]; dsimp [sp]; bv_omega), hr0,
-            show sp + 0x1d70#64 + BitVec.ofNat 64 16 = sp + 0x1d80#64 by bv_omega]
-      sep_rw [Entails.of_eq hrand_1d70]
-      sym_bind_regs rb5d4
-      refine Reaches.mono_pre (by sep_perm) (hk rb5d4 esPtr ssPtr hdrPtr hdrCap cap0 ptr0 cap1 ptr1 tail440
-        rfl (by dsimp [rb5d4]; exact simd_eq hs5)
-        rfl rfl rfl rfl rfl rfl rfl rfl
-        rfl rfl rfl rfl rfl rfl rfl rfl rfl
-        ha0_len ha1_len ha2_len htail440 hhdr_cap_ge hhdr_cap_lt hhdr_ne hhdr_bnd
-        hes_ne hes_bnd1 hss_ne hss_bnd1)
+  step_alloc_zeroed_forget pa0, sa0, 2080, hs2, hs3, esPtr, hes_ne, hes_bnd1
+  sym_steps
+  sym_call hcall_na; have hs4 := simd_call hs3 hcs
+  sym_steps
+  step_alloc_zeroed_forget (pa0 - mallocPhysCost 2080), (sa0 - mallocSlotsCost 2080), 32,
+    hs4, hs5, ssPtr, hss_ne, hss_bnd1
+  let rand : List.Vector (BitVec 8) 32 := ⟨(coinsDraw tape 32).1, coinsDraw_fst_length tape 32⟩
+  obtain ⟨r0, r1, hr0, hr1, hrand_cat⟩ :
+      ∃ r0 r1 : List (BitVec 8), r0.length = 16 ∧ r1.length = 16 ∧ rand.toList = r0 ++ r1 :=
+    ⟨rand.toList.take 16, rand.toList.drop 16, by simp, by simp,
+      (List.take_append_drop 16 rand.toList).symm⟩
+  have hrand_split : ptsTo (sp + 0x1be0#64) .full (coinsDraw tape 32).1 =
+      (ptsTo (sp + 0x1be0#64) .full r0 ∗ ptsTo (sp + 0x1bf0#64) .full r1) := by
+    change ptsTo (sp + 0x1be0#64) .full rand.toList = _
+    conv => lhs; rw [hrand_cat]
+    rw [ptsTo_append (by rw [hr0, hr1]; dsimp [sp]; bv_omega), hr0,
+        show sp + 0x1be0#64 + BitVec.ofNat 64 16 = sp + 0x1bf0#64 by bv_omega]
+  sep_rw [Entails.of_eq hrand_split]
+  sym_steps
+  rw [leBytes128_word128_exact hr0, leBytes128_word128_exact hr1]
+  refine reaches_forget_ptsTo (sp + 0x1be0#64) 16 (by sep_cancel; exact Entails.rfl) hr0 ?_
+  refine reaches_forget_ptsTo (sp + 0x1bf0#64) 16 (by sep_cancel; exact Entails.rfl) hr1 ?_
+  have hm_1be0 : (ptsToUninit (sp + 0x1be0#64) 16 ∗ ptsToUninit (sp + 0x1bf0#64) 16) =
+      ptsToUninit (sp + 0x1be0#64) 32 := by
+    symm; rw [ptsToUninit_add (m := 16) (n := 16) (by decide),
+      show (sp + 0x1be0#64) + BitVec.ofNat 64 16 = sp + 0x1bf0#64 by bv_omega]
+  sep_rw [Entails.of_eq hm_1be0]
+  have hrand_1d70 : (ptsTo (sp + 0x1d70#64) .full r0 ∗ ptsTo (sp + 0x1d80#64) .full r1) =
+      ptsTo (sp + 0x1d70#64) .full rand.toList := by
+    conv => rhs; rw [hrand_cat]
+    rw [ptsTo_append (by rw [hr0, hr1]; dsimp [sp]; bv_omega), hr0,
+        show sp + 0x1d70#64 + BitVec.ofNat 64 16 = sp + 0x1d80#64 by bv_omega]
+  sep_rw [Entails.of_eq hrand_1d70]
+  sym_bind_regs rb5d4
+  refine Reaches.mono_pre (by sep_perm) (hk rb5d4 esPtr ssPtr hdrPtr hdrCap cap0 ptr0 cap1 ptr1 tail440
+    rfl (by dsimp [rb5d4]; exact simd_eq hs5)
+    rfl rfl rfl rfl rfl rfl rfl rfl
+    rfl rfl rfl rfl rfl rfl rfl rfl rfl
+    ha0_len ha1_len ha2_len htail440 hhdr_cap_ge hhdr_cap_lt hhdr_ne hhdr_bnd
+    hes_ne hes_bnd1 hss_ne hss_bnd1)
 
 end LibsignalBinary.Proofs.Cli.SpqrSendArmHeaderReceived1

@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib.Logic.Core
+public import ProofLib.Core.Dfrac
 public import ProofLib.Pure.Slice
 
 /-!
@@ -119,6 +119,9 @@ structure VDecWorld where
   ptsToUninit_disjoint_uninit : ∀ {a1 : BitVec 64} {n1 : Nat} {a2 : BitVec 64} {n2 : Nat},
     Entails (sepConj (ptsToUninit a1 n1) (ptsToUninit a2 n2))
       (pure (n1 = 0 ∨ n2 = 0 ∨ a1.toNat + n1 ≤ a2.toNat ∨ a2.toNat + n2 ≤ a1.toNat))
+  ptsTo_agree : ∀ {addr : BitVec 64} {dq1 dq2 : Dfrac} {bs1 bs2 : List (BitVec 8)},
+    bs1.length = bs2.length →
+    Entails (sepConj (ptsTo addr dq1 bs1) (ptsTo addr dq2 bs2)) (pure (bs1 = bs2))
 
 /-! ## Derived BI & Byte-Slice Lemmas for Any `W : VDecWorld` -/
 

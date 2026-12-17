@@ -9,11 +9,13 @@ limitations under the License.
 
 module
 
+meta import LibsignalBinary.Proofs.Common.RflKernel
 public import BugInjection.Proofs.Spec.SyntheticSignalMsgCanonicalMac.Defs -- proof-setup: allow-public-import
 public import BugInjection.Proofs.Spec.SyntheticSignalMsgCanonicalMac.RealHelpers -- proof-setup: allow-public-import
 import BugInjection.Proofs.Spec.SyntheticSignalMsgCanonicalMac.RealEvalKyberDec
 import BugInjection.Proofs.Spec.SyntheticSignalMsgCanonicalMac.RealEvalKyberEnc
 import BugInjection.Proofs.Spec.SyntheticSignalMsgCanonicalMac.RealEvalKyberLits
+import BugInjection.Proofs.Spec.SyntheticRecvCommon.Real7003X25519
 
 /-!
 # Kernel-Checked Real-Primitive X25519, Kyber-1024, & HKDF/AES Evaluations (`SignalMsgCanonicalMacCli`)
@@ -26,6 +28,7 @@ within the 16 GiB budget.
 
 namespace Symbolic.BugInjection.Proofs.SyntheticSignalMsgCanonicalMac.RealEval
 
+open scoped LibsignalBinary.Proofs.Common.RflKernel
 open DY.Libsignal (HwBytes)
 open DY.Libsignal.PQXDH.Refinement (preKeyBundleByteLength)
 open DY.Libsignal.Composed.Refinement (
@@ -33,12 +36,21 @@ open DY.Libsignal.Composed.Refinement (
 )
 open Symbolic.BugInjection.Synthetic.Witnesses.SignalMsgCanonicalMacCli (setup)
 open Symbolic.BugInjection.Proofs.CliExec.CompHooks0RealKeccak (
-  leBytesFast leBytesFast_length withForcedNat_eq
+  forceListBV8_eq leBytesFast leBytesFast_length withForcedNat_eq
 )
-open Symbolic.BugInjection.Proofs.SyntheticRecvCommon.CompI7003 (compPubOfIdx)
+open Symbolic.BugInjection.Proofs.CliExec.CompHooks0RealX25519 (
+  x25519DhFast_eq_ref x25519PubFast_eq_ref
+)
+open Symbolic.BugInjection.Proofs.SyntheticRecvCommon.CompI7003 (
+  compDhByIdx compPubOfIdx compSecretIdx
+)
+open Symbolic.BugInjection.Proofs.SyntheticRecvCommon.Real7003X25519 (
+  compCanonicalPointIdxOfU7003 compDhCertPair7003 compPubOfIdx7003_length
+  x25519DhFast7003 x25519DhFast7003_eq_ref x25519PubFast7003 x25519PubFast7003_eq_ref
+)
 open Symbolic.BugInjection.Proofs.RealPrims.CryptoEval (
-  aesCbcDecryptFast aesCbcEncryptFast hkdfBlock1Fast hkdfBlock2Fast hkdfBlock3Fast hkdfExtractFast
-  hmacSha256Fast x25519DhBytesFast x25519PubBytesFast
+  aesCbcDecryptFast aesCbcEncryptFast clamp_length_of_32 hkdfBlock1Fast hkdfBlock2Fast
+  hkdfBlock3Fast hkdfExtractFast hmacSha256Fast x25519DhBytesFast x25519PubBytesFast
 )
 open Symbolic.BugInjection.Proofs.RealPrims.KyberEval (
   defaultKyberFuel kyber1024DecapsBounded kyber1024EncapsBounded
@@ -63,7 +75,6 @@ open Symbolic.BugInjection.Proofs.SyntheticSignalMsgCanonicalMac.RealEvalKyberLi
 public section
 set_option autoImplicit false
 set_option maxRecDepth 200000
-set_option maxHeartbeats 2000000
 
 /-! ## 1. Fast `leBytes` → `leBytesFast` Bridge & Flat Byte Constants -/
 
@@ -127,7 +138,7 @@ local macro "fast_decide" : tactic =>
       salt1Bytes, salt3Bytes, seedA0Bytes, seedB0Bytes, wire1M2Bytes, wire3M2Bytes
     ]
     simp -failIfUnchanged only [natBytes_eq_leBytesFast, leBytes_eq_leBytesFast]
-    decide +kernel))
+    exact of_decide_eq_true (by rfl_kernel)))
 
 /-! ## 2. Bundle, Coin Slices, & X25519 Public/DH Evaluations -/
 
@@ -165,23 +176,93 @@ theorem coins_slice_props :
     setup.bobId.length = 32 ∧
     setup.spk.length = 32 := by
   dsimp only [setup, coins0Bytes, coins1Bytes, coins2Bytes, coins3M2Bytes, coins4M2Bytes,
+    Symbolic.BugInjection.Proofs.SyntheticRecvCommon.TraceEvents7003.coins3M1Bytes,
     ek0Bytes, ent0Bytes, dhsA0Bytes]
-  simp only [natBytes_eq_leBytesFast, leBytes_eq_leBytesFast, leBytesFast_length]
+  simp only [natBytes_eq_leBytesFast, leBytes_eq_leBytesFast, List.length_append,
+    leBytesFast_length]
   refine ⟨trivial, ?_, ?_, ?_, trivial, trivial, trivial, trivial, trivial, trivial, trivial,
-    trivial, trivial, trivial⟩ <;> decide +kernel
+    trivial, trivial, trivial⟩ <;>
+    exact of_decide_eq_true (by rfl_kernel)
 
-private theorem pub_0 : x25519PubBytesFast setup.aliceId = compPubOfIdx 0 := by fast_decide
-private theorem pub_1 : x25519PubBytesFast setup.bobId = compPubOfIdx 1 := by fast_decide
-private theorem pub_2 : x25519PubBytesFast setup.spk = compPubOfIdx 2 := by fast_decide
-private theorem pub_3 : x25519PubBytesFast ek0Bytes = compPubOfIdx 3 := by fast_decide
-private theorem pub_4 : x25519PubBytesFast dhsA0Bytes = compPubOfIdx 4 := by fast_decide
-private theorem pub_5 : x25519PubBytesFast coins2Bytes = compPubOfIdx 5 := by fast_decide
-private theorem pub_c0 : x25519PubBytesFast (clamp setup.aliceId) = compPubOfIdx 0 := by fast_decide
-private theorem pub_c1 : x25519PubBytesFast (clamp setup.bobId) = compPubOfIdx 1 := by fast_decide
-private theorem pub_c2 : x25519PubBytesFast (clamp setup.spk) = compPubOfIdx 2 := by fast_decide
-private theorem pub_c3 : x25519PubBytesFast (clamp ek0Bytes) = compPubOfIdx 3 := by fast_decide
-private theorem pub_c4 : x25519PubBytesFast (clamp dhsA0Bytes) = compPubOfIdx 4 := by fast_decide
-private theorem pub_c5 : x25519PubBytesFast (clamp coins2Bytes) = compPubOfIdx 5 := by fast_decide
+private theorem clamp_clamp {s : HwBytes} (hs : s.length = 32) : clamp (clamp s) = clamp s := by
+  unfold clamp; simp only [hs, ↓reduceIte, List.length_mapIdx]
+  apply List.ext_getElem (by simp)
+  intro i h1 h2; simp only [List.getElem_mapIdx, DY.Libsignal.Composed.Refinement.clampByte]
+  have hi : i < s.length := by simpa using h2
+  generalize s[i]'hi = b
+  split
+  · revert b; decide
+  · split
+    · revert b; decide
+    · rfl
+
+private theorem x25519Pub_clamp {s : HwBytes} (hs : s.length = 32) :
+    x25519PubBytesFast (clamp s) = x25519PubBytesFast s := by
+  unfold x25519PubBytesFast; rw [clamp_clamp hs]
+
+private theorem x25519Dh_clamp {s p : HwBytes} (hs : s.length = 32) :
+    x25519DhBytesFast (clamp s) p = x25519DhBytesFast s p := by
+  unfold x25519DhBytesFast; rw [clamp_clamp hs]
+
+private theorem x25519PubFast7003_of_some {v : List.Vector (BitVec 8) 32} {i : Fin 6}
+    (h : compSecretIdx v.toList = some i) :
+    (x25519PubFast7003 v).toList = compPubOfIdx i := by
+  unfold x25519PubFast7003
+  rw [h]
+  rfl
+
+private theorem x25519DhFast7003_of_some {vs vp : List.Vector (BitVec 8) 32} {i j : Fin 6}
+    (hs : compSecretIdx vs.toList = some i)
+    (hp : compCanonicalPointIdxOfU7003 (CryptoGames.RFC7748.decodeU255 vp.toList) = some j)
+    (hpair : compDhCertPair7003 i j = true) :
+    (x25519DhFast7003 vs vp).toList = compDhByIdx i j := by
+  unfold x25519DhFast7003
+  rw [hs, hp]
+  dsimp only
+  rw [hpair]
+  rfl
+
+private theorem x25519Pub7003_of_idx {s : HwBytes} {i : Fin 6}
+    (hs : s.length = 32) (hi : compSecretIdx (clamp s) = some i) :
+    x25519PubBytesFast s = compPubOfIdx i := by
+  unfold x25519PubBytesFast; simp only [forceListBV8_eq, id_eq]
+  rw [x25519PubFast_eq_ref, ← x25519PubFast7003_eq_ref]
+  have hv : (DY.Libsignal.Composed.Refinement.Cli.ElfGuard.vec32 (clamp s)).toList = clamp s := by
+    simp [DY.Libsignal.Composed.Refinement.Cli.ElfGuard.vec32, clamp_length_of_32 hs]
+  exact x25519PubFast7003_of_some (hv.symm ▸ hi)
+
+private theorem x25519Dh7003_of_idx {s : HwBytes} {i j : Fin 6}
+    (hs : s.length = 32) (hi : compSecretIdx (clamp s) = some i)
+    (hj : compCanonicalPointIdxOfU7003 (CryptoGames.RFC7748.decodeU255 (compPubOfIdx j)) = some j)
+    (hpair : compDhCertPair7003 i j = true) :
+    x25519DhBytesFast s (compPubOfIdx j) = compDhByIdx i j := by
+  unfold x25519DhBytesFast; simp only [forceListBV8_eq, id_eq]
+  rw [x25519DhFast_eq_ref, ← x25519DhFast7003_eq_ref]
+  have hvs : (DY.Libsignal.Composed.Refinement.Cli.ElfGuard.vec32 (clamp s)).toList = clamp s := by
+    simp [DY.Libsignal.Composed.Refinement.Cli.ElfGuard.vec32, clamp_length_of_32 hs]
+  have hvp : (DY.Libsignal.Composed.Refinement.Cli.ElfGuard.vec32 (compPubOfIdx j)).toList =
+      compPubOfIdx j := by
+    simp [DY.Libsignal.Composed.Refinement.Cli.ElfGuard.vec32, compPubOfIdx7003_length j]
+  exact x25519DhFast7003_of_some (hvs.symm ▸ hi) (hvp.symm ▸ hj) hpair
+
+private theorem sec_idx_0 : compSecretIdx (clamp setup.aliceId) = some 0 := by fast_decide
+private theorem sec_idx_1 : compSecretIdx (clamp setup.bobId) = some 1 := by fast_decide
+private theorem sec_idx_2 : compSecretIdx (clamp setup.spk) = some 2 := by fast_decide
+private theorem sec_idx_3 : compSecretIdx (clamp ek0Bytes) = some 3 := by fast_decide
+private theorem sec_idx_4 : compSecretIdx (clamp dhsA0Bytes) = some 4 := by fast_decide
+private theorem sec_idx_5 : compSecretIdx (clamp coins2Bytes) = some 5 := by fast_decide
+
+private theorem pub_u_idx (j : Fin 6) :
+    compCanonicalPointIdxOfU7003 (CryptoGames.RFC7748.decodeU255 (compPubOfIdx j)) = some j := by
+  revert j; decide +kernel
+
+private theorem compDh_eq_bytes :
+    compDhByIdx 2 0 = dh20Bytes ∧ compDhByIdx 0 2 = dh20Bytes ∧
+    compDhByIdx 1 3 = dh13Bytes ∧ compDhByIdx 3 1 = dh13Bytes ∧
+    compDhByIdx 2 3 = dh23Bytes ∧ compDhByIdx 3 2 = dh23Bytes ∧
+    compDhByIdx 2 4 = dh24Bytes ∧ compDhByIdx 4 2 = dh24Bytes ∧
+    compDhByIdx 4 5 = dh45Bytes ∧ compDhByIdx 5 4 = dh45Bytes := by
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> (unfold compDhByIdx; fast_decide)
 
 theorem x25519_pub_facts :
     x25519PubBytesFast setup.aliceId = compPubOfIdx 0 ∧
@@ -195,36 +276,28 @@ theorem x25519_pub_facts :
     x25519PubBytesFast (clamp setup.spk) = compPubOfIdx 2 ∧
     x25519PubBytesFast (clamp ek0Bytes) = compPubOfIdx 3 ∧
     x25519PubBytesFast (clamp dhsA0Bytes) = compPubOfIdx 4 ∧
-    x25519PubBytesFast (clamp coins2Bytes) = compPubOfIdx 5 :=
-  ⟨pub_0, pub_1, pub_2, pub_3, pub_4, pub_5, pub_c0, pub_c1, pub_c2, pub_c3, pub_c4, pub_c5⟩
+    x25519PubBytesFast (clamp coins2Bytes) = compPubOfIdx 5 := by
+  have hl := coins_slice_props
+  have h0 := x25519Pub7003_of_idx hl.2.2.2.2.2.2.2.2.2.2.2.1 sec_idx_0
+  have h1 := x25519Pub7003_of_idx hl.2.2.2.2.2.2.2.2.2.2.2.2.1 sec_idx_1
+  have h2 := x25519Pub7003_of_idx hl.2.2.2.2.2.2.2.2.2.2.2.2.2 sec_idx_2
+  have h3 := x25519Pub7003_of_idx hl.2.2.2.2.2.2.2.2.1 sec_idx_3
+  have h4 := x25519Pub7003_of_idx hl.2.2.2.2.2.2.2.2.2.2.1 sec_idx_4
+  have h5 := x25519Pub7003_of_idx hl.2.2.2.2.2.1 sec_idx_5
+  exact ⟨h0, h1, h2, h3, h4, h5,
+    (x25519Pub_clamp hl.2.2.2.2.2.2.2.2.2.2.2.1).trans h0,
+    (x25519Pub_clamp hl.2.2.2.2.2.2.2.2.2.2.2.2.1).trans h1,
+    (x25519Pub_clamp hl.2.2.2.2.2.2.2.2.2.2.2.2.2).trans h2,
+    (x25519Pub_clamp hl.2.2.2.2.2.2.2.2.1).trans h3,
+    (x25519Pub_clamp hl.2.2.2.2.2.2.2.2.2.2.1).trans h4,
+    (x25519Pub_clamp hl.2.2.2.2.2.1).trans h5⟩
 
-private theorem dh_20_a : x25519DhBytesFast setup.spk (compPubOfIdx 0) = dh20Bytes := by fast_decide
-private theorem dh_20_b : x25519DhBytesFast setup.aliceId (compPubOfIdx 2) = dh20Bytes := by fast_decide
-private theorem dh_20_c : x25519DhBytesFast (clamp setup.aliceId) (compPubOfIdx 2) = dh20Bytes := by fast_decide
-private theorem dh_20_d : x25519DhBytesFast (clamp setup.spk) (compPubOfIdx 0) = dh20Bytes := by fast_decide
-private theorem dh_13_a : x25519DhBytesFast setup.bobId (compPubOfIdx 3) = dh13Bytes := by fast_decide
-private theorem dh_13_b : x25519DhBytesFast ek0Bytes (compPubOfIdx 1) = dh13Bytes := by fast_decide
-private theorem dh_13_c : x25519DhBytesFast (clamp ek0Bytes) (compPubOfIdx 1) = dh13Bytes := by fast_decide
-private theorem dh_13_d : x25519DhBytesFast (clamp setup.bobId) (compPubOfIdx 3) = dh13Bytes := by fast_decide
-private theorem dh_23_a : x25519DhBytesFast setup.spk (compPubOfIdx 3) = dh23Bytes := by fast_decide
-private theorem dh_23_b : x25519DhBytesFast ek0Bytes (compPubOfIdx 2) = dh23Bytes := by fast_decide
-private theorem dh_23_c : x25519DhBytesFast (clamp ek0Bytes) (compPubOfIdx 2) = dh23Bytes := by fast_decide
-private theorem dh_23_d : x25519DhBytesFast (clamp setup.spk) (compPubOfIdx 3) = dh23Bytes := by fast_decide
-private theorem dh_24_a : x25519DhBytesFast setup.spk (compPubOfIdx 4) = dh24Bytes := by fast_decide
-private theorem dh_24_b : x25519DhBytesFast dhsA0Bytes (compPubOfIdx 2) = dh24Bytes := by fast_decide
-private theorem dh_24_c : x25519DhBytesFast (clamp dhsA0Bytes) (compPubOfIdx 2) = dh24Bytes := by fast_decide
-private theorem dh_24_d : x25519DhBytesFast (clamp setup.spk) (compPubOfIdx 4) = dh24Bytes := by fast_decide
-private theorem dh_45_a : x25519DhBytesFast dhsA0Bytes (compPubOfIdx 5) = dh45Bytes := by fast_decide
-private theorem dh_45_b : x25519DhBytesFast coins2Bytes (compPubOfIdx 4) = dh45Bytes := by fast_decide
-private theorem dh_45_c : x25519DhBytesFast (clamp coins2Bytes) (compPubOfIdx 4) = dh45Bytes := by fast_decide
-private theorem dh_45_d : x25519DhBytesFast (clamp dhsA0Bytes) (compPubOfIdx 5) = dh45Bytes := by fast_decide
 private theorem dh_55_a : x25519DhBytesFast coins2Bytes (compPubOfIdx 5) = dh55Bytes := by fast_decide
-private theorem dh_55_b : x25519DhBytesFast (clamp coins2Bytes) (compPubOfIdx 5) = dh55Bytes := by fast_decide
 private theorem dh_nz :
     dh45Bytes ≠ List.replicate 32 0#8 ∧
     dh24Bytes ≠ List.replicate 32 0#8 ∧
     dh55Bytes ≠ List.replicate 32 0#8 := by
-  refine ⟨?_, ?_, ?_⟩ <;> fast_decide
+  refine ⟨?_, ?_, ?_⟩ <;> decide +kernel
 
 theorem x25519_dh_comm_facts :
     x25519DhBytesFast setup.spk (compPubOfIdx 0) = dh20Bytes ∧
@@ -251,10 +324,30 @@ theorem x25519_dh_comm_facts :
     x25519DhBytesFast (clamp coins2Bytes) (compPubOfIdx 5) = dh55Bytes ∧
     dh45Bytes ≠ List.replicate 32 0#8 ∧
     dh24Bytes ≠ List.replicate 32 0#8 ∧
-    dh55Bytes ≠ List.replicate 32 0#8 :=
-  ⟨dh_20_a, dh_20_b, dh_20_c, dh_20_d, dh_13_a, dh_13_b, dh_13_c, dh_13_d,
-   dh_23_a, dh_23_b, dh_23_c, dh_23_d, dh_24_a, dh_24_b, dh_24_c, dh_24_d,
-   dh_45_a, dh_45_b, dh_45_c, dh_45_d, dh_55_a, dh_55_b, dh_nz.1, dh_nz.2.1, dh_nz.2.2⟩
+    dh55Bytes ≠ List.replicate 32 0#8 := by
+  have hl := coins_slice_props
+  have hd := compDh_eq_bytes
+  have h20a := (x25519Dh7003_of_idx hl.2.2.2.2.2.2.2.2.2.2.2.2.2 sec_idx_2 (pub_u_idx 0) rfl).trans hd.1
+  have h20b := (x25519Dh7003_of_idx hl.2.2.2.2.2.2.2.2.2.2.2.1 sec_idx_0 (pub_u_idx 2) rfl).trans hd.2.1
+  have h13a := (x25519Dh7003_of_idx hl.2.2.2.2.2.2.2.2.2.2.2.2.1 sec_idx_1 (pub_u_idx 3) rfl).trans hd.2.2.1
+  have h13b := (x25519Dh7003_of_idx hl.2.2.2.2.2.2.2.2.1 sec_idx_3 (pub_u_idx 1) rfl).trans hd.2.2.2.1
+  have h23a := (x25519Dh7003_of_idx hl.2.2.2.2.2.2.2.2.2.2.2.2.2 sec_idx_2 (pub_u_idx 3) rfl).trans hd.2.2.2.2.1
+  have h23b := (x25519Dh7003_of_idx hl.2.2.2.2.2.2.2.2.1 sec_idx_3 (pub_u_idx 2) rfl).trans hd.2.2.2.2.2.1
+  have h24a := (x25519Dh7003_of_idx hl.2.2.2.2.2.2.2.2.2.2.2.2.2 sec_idx_2 (pub_u_idx 4) rfl).trans hd.2.2.2.2.2.2.1
+  have h24b := (x25519Dh7003_of_idx hl.2.2.2.2.2.2.2.2.2.2.1 sec_idx_4 (pub_u_idx 2) rfl).trans hd.2.2.2.2.2.2.2.1
+  have h45a := (x25519Dh7003_of_idx hl.2.2.2.2.2.2.2.2.2.2.1 sec_idx_4 (pub_u_idx 5) rfl).trans hd.2.2.2.2.2.2.2.2.1
+  have h45b := (x25519Dh7003_of_idx hl.2.2.2.2.2.1 sec_idx_5 (pub_u_idx 4) rfl).trans hd.2.2.2.2.2.2.2.2.2
+  exact ⟨h20a, h20b, (x25519Dh_clamp hl.2.2.2.2.2.2.2.2.2.2.2.1).trans h20b,
+    (x25519Dh_clamp hl.2.2.2.2.2.2.2.2.2.2.2.2.2).trans h20a,
+    h13a, h13b, (x25519Dh_clamp hl.2.2.2.2.2.2.2.2.1).trans h13b,
+    (x25519Dh_clamp hl.2.2.2.2.2.2.2.2.2.2.2.2.1).trans h13a,
+    h23a, h23b, (x25519Dh_clamp hl.2.2.2.2.2.2.2.2.1).trans h23b,
+    (x25519Dh_clamp hl.2.2.2.2.2.2.2.2.2.2.2.2.2).trans h23a,
+    h24a, h24b, (x25519Dh_clamp hl.2.2.2.2.2.2.2.2.2.2.1).trans h24b,
+    (x25519Dh_clamp hl.2.2.2.2.2.2.2.2.2.2.2.2.2).trans h24a,
+    h45a, h45b, (x25519Dh_clamp hl.2.2.2.2.2.1).trans h45b,
+    (x25519Dh_clamp hl.2.2.2.2.2.2.2.2.2.2.1).trans h45a,
+    dh_55_a, (x25519Dh_clamp hl.2.2.2.2.2.1).trans dh_55_a, dh_nz.1, dh_nz.2.1, dh_nz.2.2⟩
 
 /-! ## 3. Kyber-1024 Roundtrip (`defaultKyberFuel`) -/
 
@@ -265,20 +358,20 @@ theorem kyber_lengths_7003 :
     kyberCt0Bytes.length = 1568 ∧
     kyberSs0Bytes.length = 32 := by
   dsimp only [setup, ent0Bytes, kyberCt0Bytes, kyberSs0Bytes]
-  simp only [natBytes_eq_leBytesFast, leBytes_eq_leBytesFast, List.length_drop, leBytesFast_length]
+  simp -failIfUnchanged only [natBytes_eq_leBytesFast, leBytes_eq_leBytesFast,
+    List.length_drop, leBytesFast_length]
   decide
 
 theorem kyber_encaps_7003 :
     kyber1024EncapsBounded defaultKyberFuel setup.kyberPk ent0Bytes =
       some (kyberCt0Bytes, kyberSs0Bytes) := by
   have hpk : setup.kyberPk = kyber7003Pk := by
-    dsimp only [setup, kyber7003Pk]; rw [natBytes_eq_leBytesFast]
+    dsimp only [setup, kyber7003Pk]; rw [natBytes_eq_leBytesFast]; rfl
   have he0 : ent0Bytes = kyber7003E0 := by
-    dsimp only [ent0Bytes, kyber7003E0]; rw [leBytes_eq_leBytesFast]
-  have hct : kyberCt0Bytes = kyber7003Ct0 := by
-    dsimp only [kyberCt0Bytes, kyber7003Ct0]; rw [leBytes_eq_leBytesFast]
+    dsimp only [ent0Bytes, kyber7003E0]; rw [leBytes_eq_leBytesFast]; rfl
+  have hct : kyberCt0Bytes = kyber7003Ct0 := rfl
   have hss : kyberSs0Bytes = kyber7003Ss0 := by
-    dsimp only [kyberSs0Bytes, kyber7003Ss0]; rw [leBytes_eq_leBytesFast]
+    dsimp only [kyberSs0Bytes, kyber7003Ss0]; rw [leBytes_eq_leBytesFast]; rfl
   rw [hpk, he0, hct, hss]
   exact kyber7003_encaps_eval
 
@@ -286,11 +379,10 @@ theorem kyber_decaps_7003 :
     kyber1024DecapsBounded defaultKyberFuel (setup.kyberSec.drop 1) kyberCt0Bytes =
       some kyberSs0Bytes := by
   have hsk : setup.kyberSec.drop 1 = kyber7003Sk := by
-    dsimp only [setup, kyber7003Sk]; rw [natBytes_eq_leBytesFast]
-  have hct : kyberCt0Bytes = kyber7003Ct0 := by
-    dsimp only [kyberCt0Bytes, kyber7003Ct0]; rw [leBytes_eq_leBytesFast]
+    dsimp only [setup, kyber7003Sk]; rw [natBytes_eq_leBytesFast]; rfl
+  have hct : kyberCt0Bytes = kyber7003Ct0 := rfl
   have hss : kyberSs0Bytes = kyber7003Ss0 := by
-    dsimp only [kyberSs0Bytes, kyber7003Ss0]; rw [leBytes_eq_leBytesFast]
+    dsimp only [kyberSs0Bytes, kyber7003Ss0]; rw [leBytes_eq_leBytesFast]; rfl
   rw [hsk, hct, hss]
   exact kyber7003_decaps_eval
 

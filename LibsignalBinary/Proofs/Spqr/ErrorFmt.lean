@@ -775,6 +775,7 @@ private theorem spqr_error_fmt_2_ok {onExit : ProcessOutcome → Prop} {pl : Lin
       (rb.sp - 80#64 + 16#64) (rb.sp - 80#64 + 48#64) (pl.atomAddr displayRefStrAtom.id) .full s
       (fun fmtPtr0 s0 => display_ref_str_ctx_ok vt deps hsubF (rb.sp - 80#64 + 48#64) sPtr msgBytes fmtPtr0 dataPtr s0
         (Entails.trans hsubF hcode_str) hstrF hpl.ven_ref_str href48_16 hsBd)
+    dsimp only [msgBytes] at hcodeF hfw
     sym_call hfw; sep_rw [Entails.of_eq hsp_bs.symm]; sym_steps; sym_stack_free; sym_ret
     have herr : (ptsTo sPtr .discarded msgBytes ∗ ptsTo rb.x0 dq bs) ⊢ SpqrErrorOwn rb.x0 dq (.invalidParams msg) := by
       dsimp only [SpqrErrorOwn]; refine Entails.trans ?_ (sepExists_intro _ bs); refine pure_sepConj_intro_left (And.intro hself24 hm) ?_

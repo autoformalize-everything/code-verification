@@ -38,7 +38,7 @@ namespace LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsModelsAdd
 
 open Arm64.Process (ProcessOutcome)
 open AtomSep (
-  SepProp SepPersistent Dfrac MachineRegs AbiCallOk CalleeSavedPreserved Entails emp
+  SepProp SepPersistent Dfrac AbiCallOk Entails emp
   ptsTo ptsToUninit ptsToUninit_add sepConj_assoc sepConj_elim_left sepConj_elim_right
 )
 open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
@@ -69,8 +69,15 @@ open LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsModelsMath (
 open LibsignalBinary.Proofs.Crypto.Curve25519.CurveV2Defs (
   fe51Bytes_eq_u64x5 fe51_split_off fe51_join_off fe51_reclaim ab_slot_bnd ptr_off_bnd
   atomVeneersLoaded_of_offsets sret2_readArgs wpOps_call_fe51Mul
-  lit_bias16_0_movk zext64_19 bv64_shl1_eq_add
-  ptsTo_completed51_u64x20 completed51Uninit160_split16
+  zext64_19 ptsTo_completed51_u64x20 completed51Uninit160_split16
+)
+open GeneratedLean.VDec.EdwardsAddProjNielsDecomp (
+  edwardsAddProjNielsMachCFG edwardsAddProjNielsHints edwardsAddProjNielsIR
+  edwardsAddProjNiels_decompiled edwardsAddProjNiels_ir_0 edwardsAddProjNiels_ir_1
+)
+open GeneratedLean.VDec.EdwardsSubProjNielsDecomp (
+  edwardsSubProjNielsMachCFG edwardsSubProjNielsHints edwardsSubProjNielsIR
+  edwardsSubProjNiels_decompiled edwardsSubProjNiels_ir_0 edwardsSubProjNiels_ir_1
 )
 
 /-! ## 1. Shared Call-Site Offset Lists & Helpers -/
@@ -78,35 +85,6 @@ open LibsignalBinary.Proofs.Crypto.Curve25519.CurveV2Defs (
 @[expose] def edProjNielsCallOffsets : List Nat := [0xe0, 0xf0, 0x100, 0x110]
 
 @[expose] def edAffineNielsCallOffsets : List Nat := [0xe0, 0xf0, 0x100]
-
-@[expose] def SimdLow8 (a b : MachineRegs) : Prop :=
-  b.simd.v8.truncate 64 = a.simd.v8.truncate 64 ∧
-  b.simd.v9.truncate 64 = a.simd.v9.truncate 64 ∧
-  b.simd.v10.truncate 64 = a.simd.v10.truncate 64 ∧
-  b.simd.v11.truncate 64 = a.simd.v11.truncate 64 ∧
-  b.simd.v12.truncate 64 = a.simd.v12.truncate 64 ∧
-  b.simd.v13.truncate 64 = a.simd.v13.truncate 64 ∧
-  b.simd.v14.truncate 64 = a.simd.v14.truncate 64 ∧
-  b.simd.v15.truncate 64 = a.simd.v15.truncate 64
-
-theorem csp_iff (a b : MachineRegs) :
-    CalleeSavedPreserved a b ↔
-      (b.x19 = a.x19 ∧ b.x20 = a.x20 ∧ b.x21 = a.x21 ∧ b.x22 = a.x22 ∧
-       b.x23 = a.x23 ∧ b.x24 = a.x24 ∧ b.x25 = a.x25 ∧ b.x26 = a.x26 ∧
-       b.x27 = a.x27 ∧ b.x28 = a.x28 ∧ b.x29 = a.x29 ∧ b.sp = a.sp ∧
-       b.simd.v8.truncate 64 = a.simd.v8.truncate 64 ∧
-       b.simd.v9.truncate 64 = a.simd.v9.truncate 64 ∧
-       b.simd.v10.truncate 64 = a.simd.v10.truncate 64 ∧
-       b.simd.v11.truncate 64 = a.simd.v11.truncate 64 ∧
-       b.simd.v12.truncate 64 = a.simd.v12.truncate 64 ∧
-       b.simd.v13.truncate 64 = a.simd.v13.truncate 64 ∧
-       b.simd.v14.truncate 64 = a.simd.v14.truncate 64 ∧
-       b.simd.v15.truncate 64 = a.simd.v15.truncate 64) := by
-  constructor
-  · rintro ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17, h18, h19, h20⟩
-    exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17, h18, h19, h20⟩
-  · rintro ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17, h18, h19, h20⟩
-    exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17, h18, h19, h20⟩
 
 theorem fe51Add_comm (a b : Fe51) : fe51Add a b = fe51Add b a := by
   dsimp only [fe51Add]; congr 1 <;> exact BitVec.add_comm _ _
@@ -121,6 +99,20 @@ private abbrev addProjAtom :=
 
 private abbrev subProjAtom :=
   rNvXsc_NtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial12curve_modelsRNtNtBb_7edwards12EdwardsPointINtNtNtCs2kXltWtc1W_4core3ops5arith3SubRNtB5_20ProjectiveNielsPointE3subAtom
+
+private def edProjNielsCallSpec (op : EdPoint → EdPoint → EdPoint)
+    (outPtr selfPtr otherPtr : BitVec 64) (dqSelf dqOther : Dfrac)
+    (pt : Ed51Point) (n : ProjNiels51) (P Q : EdPoint) : CallSpec :=
+  CallSpec.sret2 (stackNeed := 576)
+    (pre := fun sret x0 x1 =>
+      ⌜sret = outPtr ∧ x0 = selfPtr ∧ x1 = otherPtr ∧
+        Ed51Valid pt P ∧ ProjNiels51Valid n Q ∧
+        outPtr.toNat + 160 ≤ 2 ^ 64 ∧ selfPtr.toNat + 160 ≤ 2 ^ 64 ∧ otherPtr.toNat + 160 ≤ 2 ^ 64⌝ ∗
+      ptsToUninit outPtr 160 ∗ ptsTo selfPtr dqSelf (ed51Bytes pt) ∗ ptsTo otherPtr dqOther (projNiels51Bytes n))
+    (post := fun _ _ _ =>
+      (AtomSep.sepExists fun out : Completed51Point =>
+        ⌜Completed51Valid out (op P Q)⌝ ∗ ptsTo outPtr .full (completed51Bytes out)) ∗
+      ptsTo selfPtr dqSelf (ed51Bytes pt) ∗ ptsTo otherPtr dqOther (projNiels51Bytes n))
 
 private theorem ed51_split_xy_zt (p : BitVec 64) (dq : Dfrac) (pt : Ed51Point) :
     ptsTo p dq (ed51Bytes pt) =
@@ -155,43 +147,140 @@ private theorem projNiels_alloca_rejoin (p : BitVec 64) :
   iterate 6 (rw [ptsToUninit_add (by decide)])
   simp only [BitVec.add_assoc]; rfl
 
-/-! ## 2. `<&EdwardsPoint as Add<&ProjectiveNielsPoint>>::add` -/
+local macro "proj_mul " dq1:term:max dq2:term:max haddr:ident hchk:ident hmul:ident
+    hw1:term:max hw2:term:max hctx:ident
+    " bnd " hbnd:term " frame " f0:ident f1:ident f2:ident
+    " => " res:ident hres_p:ident : tactic =>
+  `(tactic| (
+    iApply (wpOps_call_fe51Mul $dq1 $dq2 $haddr $hchk $hmul $hw1 $hw2)
+    dsimp only [VDec.IR.envGet, VDec.V2.abiValOfVal, AtomSep.ABI.V2.AbiVal.as64]
+    iSplitL []; · iPureIntro; exact $hbnd
+    iSplitL []; · iExact $hctx
+    iFrame [$f0:ident $f1:ident $f2:ident]
+    iIntros $res:ident %$hres_p $f0:ident $f1:ident $f2:ident))
 
-private def edAddProjNielsCallSpec (outPtr selfPtr otherPtr : BitVec 64) (dqSelf dqOther : Dfrac)
-    (pt : Ed51Point) (n : ProjNiels51) (P Q : EdPoint) : CallSpec :=
-  CallSpec.sret2 (stackNeed := 576)
-    (pre := fun sret x0 x1 =>
-      ⌜sret = outPtr ∧ x0 = selfPtr ∧ x1 = otherPtr ∧
-        Ed51Valid pt P ∧ ProjNiels51Valid n Q ∧
-        outPtr.toNat + 160 ≤ 2 ^ 64 ∧ selfPtr.toNat + 160 ≤ 2 ^ 64 ∧ otherPtr.toNat + 160 ≤ 2 ^ 64⌝ ∗
-      ptsToUninit outPtr 160 ∗ ptsTo selfPtr dqSelf (ed51Bytes pt) ∗ ptsTo otherPtr dqOther (projNiels51Bytes n))
-    (post := fun _ _ _ =>
-      (AtomSep.sepExists fun out : Completed51Point =>
-        ⌜Completed51Valid out (edAdd P Q)⌝ ∗ ptsTo outPtr .full (completed51Bytes out)) ∗
-      ptsTo selfPtr dqSelf (ed51Bytes pt) ∗ ptsTo otherPtr dqOther (projNiels51Bytes n))
+local macro "proj_niels_proof " mcfg:ident hints:ident ir0:ident ir1:ident
+    a0:ident a1:ident a2:ident allocaBase:ident hab:ident
+    hctx:ident hp:ident hout:ident hself:ident hother:ident halloca:ident
+    pl:ident dqSelf:ident dqOther:ident pt:ident n:ident hMulCtx:ident
+    isSub:num validThm:ident : tactic => do
+  let mk (s : String) := Lean.mkIdent (Lean.Name.mkSimple s)
+  let (ha0_0, ha0_1, ha16_0, ha16_1) := (mk "ha0_0", mk "ha0_1", mk "ha16_0", mk "ha16_1")
+  let (ha40_0, ha40_1, ha56_0, ha56_1) := (mk "ha40_0", mk "ha40_1", mk "ha56_0", mk "ha56_1")
+  let (hs0, hs16, hs32, hs48, hs64, hs80, hs96, hs112, hs128, hs144) :=
+    (mk "hs0", mk "hs16", mk "hs32", mk "hs48", mk "hs64",
+     mk "hs80", mk "hs96", mk "hs112", mk "hs128", mk "hs144")
+  let (hs0_0, hs0_1, hs16_0, hs16_1, hs32_0, hs32_1, hs48_0, hs48_1, hs64_0, hs64_1) :=
+    (mk "hs0_0", mk "hs0_1", mk "hs16_0", mk "hs16_1", mk "hs32_0", mk "hs32_1",
+     mk "hs48_0", mk "hs48_1", mk "hs64_0", mk "hs64_1")
+  let (hs80_0, hs80_1, hs96_0, hs96_1, hs112_0, hs112_1, hs128_0, hs128_1, hs144_0, hs144_1) :=
+    (mk "hs80_0", mk "hs80_1", mk "hs96_0", mk "hs96_1", mk "hs112_0", mk "hs112_1",
+     mk "hs128_0", mk "hs128_1", mk "hs144_0", mk "hs144_1")
+  let (ha0, ha16, ha40, ha56) := (mk "ha0", mk "ha16", mk "ha40", mk "ha56")
+  let (hn1, hn2, b1, b2, w1, w2, outZ, outT) ←
+    if isSub.getNat == 0 then
+      pure (mk "hnYpX", mk "hnYmX",
+        ← `(by simpa using ptr_off_bnd hother_bnd (off := 0) (sz := 40)),
+        ← `(ptr_off_bnd hother_bnd (off := 40) (sz := 40)),
+        ← `(EdwardsDefs.Fe51Med.toWide hn.1.1), ← `(EdwardsDefs.Fe51Med.toWide hn.1.2.1),
+        ← `(fe51Add TT2d (fe51Double ZZ)), ← `(fe51Sub (fe51Double ZZ) TT2d))
+    else
+      pure (mk "hnYmX", mk "hnYpX",
+        ← `(ptr_off_bnd hother_bnd (off := 40) (sz := 40)),
+        ← `(by simpa using ptr_off_bnd hother_bnd (off := 0) (sz := 40)),
+        ← `(EdwardsDefs.Fe51Med.toWide hn.1.2.1), ← `(EdwardsDefs.Fe51Med.toWide hn.1.1),
+        ← `(fe51Sub (fe51Double ZZ) TT2d), ← `(fe51Add TT2d (fe51Double ZZ)))
+  let (hnYpX, hnYmX) := (mk "hnYpX", mk "hnYmX")
+  `(tactic| (
+    obtain ⟨ha0_e, ha1_e, ha2_e, hpt, hn, _hout_bnd, hself_bnd, hother_bnd⟩ := $hp
+    subst ha0_e ha1_e ha2_e
+    have hab248 : ($allocaBase 0).toNat + 248 ≤ Arm64.USER_VA_LIMIT := ($hab 0 248 rfl).2
+    have hchkM : (VDec.V2.CallCfg.ofFn $pl $mcfg $hints 224 .sysv).checkCall (some 0) 3 0
+        (CallSig.sret 2 224 .sysv) false
+        ((VDec.V2.CallCfg.ofFn $pl $mcfg $hints 224 .sysv).symSimdSig 0).1 0 = true := by
+      dsimp only [VDec.V2.CallCfg.ofFn, VDec.V2.CallCfg.checkCall, VDec.V2.symSigOfSigs]; rfl
+    have haddrM : (VDec.V2.CallCfg.ofFn $pl $mcfg $hints 224 .sysv).symAddr 0 =
+      ($pl).symAddr fe51MulSym := rfl
+    iDestruct (projNiels_alloca_split ($allocaBase 0)) with [$halloca:ident] as
+      [$ha0:ident [$ha16:ident [ha32 [$ha40:ident [$ha56:ident [ha72 [ha80 [ha120 [ha160 [ha200 ha240]]]]]]]]]]
+    iDestruct (Entails.of_eq (ed51_split_xy_zt $a1 $dqSelf $pt)) with [$hself:ident] as
+      [hx0 [hx1 [hx2 [hx3 [hx4 [hy0 [hy1 [hy2 [hy3 [hy4 [hz ht]]]]]]]]]]]
+    iDestruct (Entails.of_eq (ptsTo_projNiels51Bytes_eq $a2 $dqOther $n)) with [$hother:ident] as
+      [$hnYpX:ident [$hnYmX:ident [hnZ hnT2d]]]
+    v2_enter_blk $ir0
+    v2_steps_flat
+    have hadd_eq := Entails.of_eq (fe51Bytes_eq_u64x5 ($allocaBase 0) .full (fe51Add ($pt).X ($pt).Y)).symm
+    have hsub_ent := fe51_join_off ($allocaBase 0) 40 (fe51Sub ($pt).Y ($pt).X)
+    conv at hadd_eq => lhs; dsimp only [fe51Add]
+    conv at hsub_ent => lhs; dsimp only [fe51Sub, Field51Base.fe51WeakReduce]
+    subst_vars
+    simp only [lit_bias16_k, lit_mask51, zext64_19, bv64_sub_add_eq, bv64_zext32_trunc32_shr51]
+    iDestruct (hadd_eq) with [$ha0_0:ident $ha0_1:ident $ha16_0:ident $ha16_1:ident ha32] as hXpY
+    iDestruct (hsub_ent) with [$ha40_0:ident $ha40_1:ident $ha56_0:ident $ha56_1:ident ha72] as hYmX
+    proj_mul .full $dqOther haddrM hchkM $hMulCtx
+      (fe51Add_wide_of_tight hpt.1.1 hpt.1.2.1).1 $w1 $hctx
+      bnd ⟨ab_slot_bnd hab248 (off := 80) (sz := 40),
+        by simpa using ab_slot_bnd hab248 (off := 0) (sz := 40), $b1⟩
+      frame ha80 hXpY $hn1 => A hA_p
+    v2_steps_flat
+    proj_mul .full $dqOther haddrM hchkM $hMulCtx
+      (fe51Sub_props hpt.1.2.1.toWide hpt.1.1.toWide).1.toWide $w2 $hctx
+      bnd ⟨ab_slot_bnd hab248 (off := 120) (sz := 40), ab_slot_bnd hab248 (off := 40) (sz := 40), $b2⟩
+      frame ha120 hYmX $hn2 => B hB_p
+    v2_steps_flat
+    proj_mul $dqSelf $dqOther haddrM hchkM $hMulCtx hpt.1.2.2.2.toWide hn.1.2.2.2.toWide $hctx
+      bnd ⟨ab_slot_bnd hab248 (off := 160) (sz := 40), ptr_off_bnd hself_bnd (off := 120) (sz := 40),
+        ptr_off_bnd hother_bnd (off := 120) (sz := 40)⟩
+      frame ha160 ht hnT2d => TT2d hTT2d_p
+    v2_steps_flat
+    proj_mul $dqSelf $dqOther haddrM hchkM $hMulCtx hpt.1.2.2.1.toWide hn.1.2.2.1.toWide $hctx
+      bnd ⟨ab_slot_bnd hab248 (off := 200) (sz := 40), ptr_off_bnd hself_bnd (off := 80) (sz := 40),
+        ptr_off_bnd hother_bnd (off := 80) (sz := 40)⟩
+      frame ha200 hz hnZ => ZZ hZZ_p
+    iDestruct (Entails.of_eq (ed51_split_xy_zt $a1 $dqSelf $pt).symm) with
+      [hx0 hx1 hx2 hx3 hx4 hy0 hy1 hy2 hy3 hy4 hz ht] as hSelf
+    iDestruct (Entails.of_eq (ptsTo_projNiels51Bytes_eq $a2 $dqOther $n).symm) with
+      [$hnYpX:ident $hnYmX:ident hnZ hnT2d] as hOther
+    iDestruct (fe51_split_off ($allocaBase 0) 80 A) with [ha80] as [ha_0 [ha_1 [ha_2 [ha_3 ha_4]]]]
+    iDestruct (fe51_split_off ($allocaBase 0) 120 B) with [ha120] as [hb_0 [hb_1 [hb_2 [hb_3 hb_4]]]]
+    iDestruct (fe51_split_off ($allocaBase 0) 160 TT2d) with [ha160] as [htt0 [htt1 [htt2 [htt3 htt4]]]]
+    iDestruct (fe51_split_off ($allocaBase 0) 200 ZZ) with [ha200] as [hzz0 [hzz1 [hzz2 [hzz3 hzz4]]]]
+    iDestruct (completed51Uninit160_split16 $a0) with [$hout:ident] as
+      [$hs0:ident [$hs16:ident [$hs32:ident [$hs48:ident [$hs64:ident
+        [$hs80:ident [$hs96:ident [$hs112:ident [$hs128:ident $hs144:ident]]]]]]]]]
+    v2_steps_flat; v2_jump_fast
+    v2_enter_blk $ir1
+    v2_steps_flat
+    let outC : Completed51Point := ⟨fe51Sub A B, fe51Add B A, $outZ, $outT⟩
+    have hout_ent := Entails.of_eq (ptsTo_completed51_u64x20 $a0 .full outC).symm
+    conv at hout_ent => lhs; dsimp only [outC, fe51Add, fe51Sub, fe51Double, Field51Base.fe51WeakReduce]
+    subst_vars
+    simp only [lit_mask51, zext64_19, zext64_trunc32_19, bv64_sub_add_eq, bv64_zext32_trunc32_shr51]
+    iDestruct (hout_ent) with
+      [$hs0_0:ident $hs0_1:ident $hs16_0:ident $hs16_1:ident $hs32_0:ident $hs32_1:ident
+       $hs48_0:ident $hs48_1:ident $hs64_0:ident $hs64_1:ident $hs80_0:ident $hs80_1:ident
+       $hs96_0:ident $hs96_1:ident $hs112_0:ident $hs112_1:ident $hs128_0:ident $hs128_1:ident
+       $hs144_0:ident $hs144_1:ident] as hOut
+    iDestruct (fe51_join_off ($allocaBase 0) 80 A) with [ha_0 ha_1 ha_2 ha_3 ha_4] as ha80
+    iDestruct (fe51_join_off ($allocaBase 0) 120 B) with [hb_0 hb_1 hb_2 hb_3 hb_4] as ha120
+    iDestruct (fe51_join_off ($allocaBase 0) 160 TT2d) with [htt0 htt1 htt2 htt3 htt4] as ha160
+    iDestruct (fe51_join_off ($allocaBase 0) 200 ZZ) with [hzz0 hzz1 hzz2 hzz3 hzz4] as ha200
+    iMod (fe51_reclaim ($allocaBase 0) (fe51Add ($pt).X ($pt).Y)) with [hXpY] as hu0
+    iMod (fe51_reclaim ($allocaBase 0 + 40#64) (fe51Sub ($pt).Y ($pt).X)) with [hYmX] as hu40
+    iMod (fe51_reclaim ($allocaBase 0 + 80#64) A) with [ha80] as hu80
+    iMod (fe51_reclaim ($allocaBase 0 + 120#64) B) with [ha120] as hu120
+    iMod (fe51_reclaim ($allocaBase 0 + 160#64) TT2d) with [ha160] as hu160
+    iMod (fe51_reclaim ($allocaBase 0 + 200#64) ZZ) with [ha200] as hu200
+    iDestruct (projNiels_alloca_rejoin ($allocaBase 0)) with
+      [hu0 hu40 hu80 hu120 hu160 hu200 ha240] as hAlloca
+    wp_ret
+    iExists outC
+    iSplitL []
+    · iPureIntro; dsimp only [outC]; rw [fe51Add_comm TT2d (fe51Double ZZ)]
+      exact $validThm hpt hn hA_p.1 hB_p.1 hTT2d_p.1 hZZ_p.1 hA_p.2 hB_p.2 hTT2d_p.2 hZZ_p.2
+    iExact hOut))
 
-private theorem addProj_relocs_mem :
-    ∀ r ∈ addProjAtom.relocs,
-      (r.kind = .call26 ∨ r.kind = .jump26) → r.offset ∈ edProjNielsCallOffsets := by
-  decide
-
-private theorem addProj_chkShape :
-    VDec.V2.checkFnCallSpecShape
-      GeneratedLean.VDec.EdwardsAddProjNielsDecomp.edwardsAddProjNielsMachCFG
-      GeneratedLean.VDec.EdwardsAddProjNielsDecomp.edwardsAddProjNielsHints
-      GeneratedLean.VDec.EdwardsAddProjNielsDecomp.edwardsAddProjNielsIR
-      (CallSig.sret 2 576 .sysv).argLocs (CallSig.sret 2 576 .sysv).retLocs = true := by
-  decide
-
-private theorem addProj_chkCall_mul (pl : LinkPlacement) :
-    (VDec.V2.CallCfg.ofFn pl
-      GeneratedLean.VDec.EdwardsAddProjNielsDecomp.edwardsAddProjNielsMachCFG
-      GeneratedLean.VDec.EdwardsAddProjNielsDecomp.edwardsAddProjNielsHints 224 .sysv).checkCall
-      (some 0) 3 0 (CallSig.sret 2 224 .sysv) false
-      ((VDec.V2.CallCfg.ofFn pl
-        GeneratedLean.VDec.EdwardsAddProjNielsDecomp.edwardsAddProjNielsMachCFG
-        GeneratedLean.VDec.EdwardsAddProjNielsDecomp.edwardsAddProjNielsHints 224 .sysv).symSimdSig 0).1 0 = true := by
-  dsimp only [VDec.V2.CallCfg.ofFn, VDec.V2.CallCfg.checkCall, VDec.V2.symSigOfSigs]; rfl
+/-! ## 2. `<&EdwardsPoint as Add/Sub<&ProjectiveNielsPoint>>` -/
 
 theorem ed_add_proj_niels_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     {ctxMul : SepProp} [SepPersistent ctxMul]
@@ -207,208 +296,32 @@ theorem ed_add_proj_niels_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkP
       (pl.atomAddr
         rNvXsb_NtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial12curve_modelsRNtNtBb_7edwards12EdwardsPointINtNtNtCs2kXltWtc1W_4core3ops5arith3AddRNtB5_20ProjectiveNielsPointE3addAtom.id)
       (CodeAtomLoaded
-          rNvXsb_NtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial12curve_modelsRNtNtBb_7edwards12EdwardsPointINtNtNtCs2kXltWtc1W_4core3ops5arith3AddRNtB5_20ProjectiveNielsPointE3addAtom
-          pl ∗
-        ctxMul)
+        rNvXsb_NtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial12curve_modelsRNtNtBb_7edwards12EdwardsPointINtNtNtCs2kXltWtc1W_4core3ops5arith3AddRNtB5_20ProjectiveNielsPointE3addAtom
+        pl ∗ ctxMul)
       (edAddProjNielsSpec outPtr selfPtr otherPtr dqSelf dqOther pt n P Q) := by
   have hvenL : (CodeAtomLoaded addProjAtom pl ∗ ctxMul) ⊢ AtomVeneersLoaded addProjAtom pl :=
-    atomVeneersLoaded_of_offsets edProjNielsCallOffsets addProj_relocs_mem hven
+    atomVeneersLoaded_of_offsets edProjNielsCallOffsets (by decide) hven
   have hMulCtx : ∀ dst pA pB dA dB a b,
       AbiCallOk onExit (pl.symAddr fe51MulSym) (CodeAtomLoaded addProjAtom pl ∗ ctxMul)
         (fe51MulSpec dst pA pB dA dB a b) :=
     fun dst pA pB dA dB a b => AbiCallOk.mono_ctx (sepConj_elim_right _ _) (hMul dst pA pB dA dB a b)
   have hv2 : (CodeAtomLoaded addProjAtom pl ∗ ctxMul) ⊢ FnSpecAt onExit (pl.atomAddr addProjAtom.id)
-      (edAddProjNielsCallSpec outPtr selfPtr otherPtr dqSelf dqOther pt n P Q) := by
-    refine VDec.V2.liftFn_sound_decompiled_withMaxCalleeStack
-      addProjAtom
-      GeneratedLean.VDec.EdwardsAddProjNielsDecomp.edwardsAddProjNielsMachCFG
-      GeneratedLean.VDec.EdwardsAddProjNielsDecomp.edwardsAddProjNielsHints
-      GeneratedLean.VDec.EdwardsAddProjNielsDecomp.edwardsAddProjNielsIR
-      (edAddProjNielsCallSpec outPtr selfPtr otherPtr dqSelf dqOther pt n P Q)
-      224 (sepConj_elim_left _ _) hvenL
-      GeneratedLean.VDec.EdwardsAddProjNielsDecomp.edwardsAddProjNiels_decompiled
-      ?_
-      (hstack := by dsimp only [edAddProjNielsCallSpec, CallSpec.sret2, CallSig.sret,
-        GeneratedLean.VDec.EdwardsAddProjNielsDecomp.edwardsAddProjNielsHints])
-      (hnonnull := by decide)
-      (hchkShape := addProj_chkShape)
-    dsimp only [edAddProjNielsCallSpec]
+      (edProjNielsCallSpec edAdd outPtr selfPtr otherPtr dqSelf dqOther pt n P Q) := by
+    refine VDec.V2.liftFn_sound_decompiled_withMaxCalleeStack addProjAtom
+      edwardsAddProjNielsMachCFG edwardsAddProjNielsHints edwardsAddProjNielsIR
+      (edProjNielsCallSpec edAdd outPtr selfPtr otherPtr dqSelf dqOther pt n P Q)
+      224 (sepConj_elim_left _ _) hvenL edwardsAddProjNiels_decompiled ?_
+      (hstack := by dsimp only [edProjNielsCallSpec, CallSpec.sret2, CallSig.sret, edwardsAddProjNielsHints])
+      (hnonnull := by decide) (hchkShape := by dsimp only [edProjNielsCallSpec, CallSpec.sret2]; decide)
+    dsimp only [edProjNielsCallSpec]
     v2_start as [#hctx [[%hp [hout [hself hother]]] halloca]]
-    rcases hp with ⟨rfl, rfl, rfl, hpt, hn, _hout_bnd, hself_bnd, hother_bnd⟩
-    have hab248 : (allocaBase 0).toNat + 248 ≤ Arm64.USER_VA_LIMIT := (hab 0 248 rfl).2
-    have hchkM := addProj_chkCall_mul pl
-    have haddrM : (VDec.V2.CallCfg.ofFn pl
-        GeneratedLean.VDec.EdwardsAddProjNielsDecomp.edwardsAddProjNielsMachCFG
-        GeneratedLean.VDec.EdwardsAddProjNielsDecomp.edwardsAddProjNielsHints 224 .sysv).symAddr 0 =
-        pl.symAddr fe51MulSym := rfl
-    iDestruct (projNiels_alloca_split (allocaBase 0)) with [halloca] as
-      [ha0 [ha16 [ha32 [ha40 [ha56 [ha72 [ha80 [ha120 [ha160 [ha200 ha240]]]]]]]]]]
-    iDestruct (Entails.of_eq (ed51_split_xy_zt a1 dqSelf pt)) with [hself] as
-      [hx0 [hx1 [hx2 [hx3 [hx4 [hy0 [hy1 [hy2 [hy3 [hy4 [hz ht]]]]]]]]]]]
-    iDestruct (Entails.of_eq (ptsTo_projNiels51Bytes_eq a2 dqOther n)) with [hother] as
-      [hnYpX [hnYmX [hnZ hnT2d]]]
-    v2_enter_blk GeneratedLean.VDec.EdwardsAddProjNielsDecomp.edwardsAddProjNiels_ir_0
-    v2_steps_flat
-    -- Rejoin `fe51Add pt.X pt.Y` at `allocaBase 0` and `fe51Sub pt.Y pt.X` at `allocaBase 0 + 40`
-    have hadd_eq : ptsTo (allocaBase 0) .full (Arm64.leBytes64 (pt.X.l0 + pt.Y.l0)) ∗
-        ptsTo (allocaBase 0 + 8#64) .full (Arm64.leBytes64 (pt.X.l1 + pt.Y.l1)) ∗
-        ptsTo (allocaBase 0 + 16#64) .full (Arm64.leBytes64 (pt.X.l2 + pt.Y.l2)) ∗
-        ptsTo (allocaBase 0 + 24#64) .full (Arm64.leBytes64 (pt.X.l3 + pt.Y.l3)) ∗
-        ptsTo (allocaBase 0 + 32#64) .full (Arm64.leBytes64 (pt.X.l4 + pt.Y.l4)) ⊢
-        ptsTo (allocaBase 0) .full (fe51Bytes (fe51Add pt.X pt.Y)) :=
-      Entails.of_eq (fe51Bytes_eq_u64x5 (allocaBase 0) .full (fe51Add pt.X pt.Y)).symm
-    have hsub_ent : ptsTo (allocaBase 0 + 40#64) .full (Arm64.leBytes64 (fe51Sub pt.Y pt.X).l0) ∗
-        ptsTo (allocaBase 0 + 48#64) .full (Arm64.leBytes64 (fe51Sub pt.Y pt.X).l1) ∗
-        ptsTo (allocaBase 0 + 56#64) .full (Arm64.leBytes64 (fe51Sub pt.Y pt.X).l2) ∗
-        ptsTo (allocaBase 0 + 64#64) .full (Arm64.leBytes64 (fe51Sub pt.Y pt.X).l3) ∗
-        ptsTo (allocaBase 0 + 72#64) .full (Arm64.leBytes64 (fe51Sub pt.Y pt.X).l4) ⊢
-        ptsTo (allocaBase 0 + 40#64) .full (fe51Bytes (fe51Sub pt.Y pt.X)) :=
-      fe51_join_off (allocaBase 0) 40 (fe51Sub pt.Y pt.X)
-    subst_vars
-    simp only [lit_bias16_k, lit_mask51, zext64_19,
-      bv64_sub_add_eq, bv64_zext32_trunc32_shr51]
-    iDestruct (hadd_eq) with [ha0_0 ha0_1 ha16_0 ha16_1 ha32] as hXpY
-    conv at hsub_ent => lhs; dsimp only [fe51Sub, Field51Base.fe51WeakReduce]
-    iDestruct (hsub_ent) with [ha40_0 ha40_1 ha56_0 ha56_1 ha72] as hYmX
-    -- Call 1: PP = (X + Y) * n.Y_plus_X
-    iApply (wpOps_call_fe51Mul .full dqOther haddrM hchkM hMulCtx
-      (fe51Add_wide_of_tight hpt.1.1 hpt.1.2.1).1 (EdwardsDefs.Fe51Med.toWide hn.1.1))
-    dsimp only [VDec.IR.envGet, VDec.V2.abiValOfVal, AtomSep.ABI.V2.AbiVal.as64]
-    iSplitL []; · iPureIntro; exact ⟨ab_slot_bnd hab248 (off := 80) (sz := 40),
-      by simpa using ab_slot_bnd hab248 (off := 0) (sz := 40),
-      by simpa using ptr_off_bnd hother_bnd (off := 0) (sz := 40)⟩
-    iSplitL []; · iExact hctx
-    iFrame [ha80 hXpY hnYpX]
-    iIntros PP %hPP_p hPP hXpY hnYpX
-    v2_steps_flat
-    -- Call 2: MM = (Y - X) * n.Y_minus_X
-    iApply (wpOps_call_fe51Mul .full dqOther haddrM hchkM hMulCtx
-      (fe51Sub_props hpt.1.2.1.toWide hpt.1.1.toWide).1.toWide (EdwardsDefs.Fe51Med.toWide hn.1.2.1))
-    dsimp only [VDec.IR.envGet, VDec.V2.abiValOfVal, AtomSep.ABI.V2.AbiVal.as64]
-    iSplitL []; · iPureIntro; exact ⟨ab_slot_bnd hab248 (off := 120) (sz := 40),
-      ab_slot_bnd hab248 (off := 40) (sz := 40), ptr_off_bnd hother_bnd (off := 40) (sz := 40)⟩
-    iSplitL []; · iExact hctx
-    iFrame [ha120 hYmX hnYmX]
-    iIntros MM %hMM_p hMM hYmX hnYmX
-    v2_steps_flat
-    -- Call 3: TT2d = pt.T * n.T2d
-    iApply (wpOps_call_fe51Mul dqSelf dqOther haddrM hchkM hMulCtx
-      hpt.1.2.2.2.toWide hn.1.2.2.2.toWide)
-    dsimp only [VDec.IR.envGet, VDec.V2.abiValOfVal, AtomSep.ABI.V2.AbiVal.as64]
-    iSplitL []; · iPureIntro; exact ⟨ab_slot_bnd hab248 (off := 160) (sz := 40),
-      ptr_off_bnd hself_bnd (off := 120) (sz := 40), ptr_off_bnd hother_bnd (off := 120) (sz := 40)⟩
-    iSplitL []; · iExact hctx
-    iFrame [ha160 ht hnT2d]
-    iIntros TT2d %hTT2d_p hTT2d ht hnT2d
-    v2_steps_flat
-    -- Call 4: ZZ = pt.Z * n.Z
-    iApply (wpOps_call_fe51Mul dqSelf dqOther haddrM hchkM hMulCtx
-      hpt.1.2.2.1.toWide hn.1.2.2.1.toWide)
-    dsimp only [VDec.IR.envGet, VDec.V2.abiValOfVal, AtomSep.ABI.V2.AbiVal.as64]
-    iSplitL []; · iPureIntro; exact ⟨ab_slot_bnd hab248 (off := 200) (sz := 40),
-      ptr_off_bnd hself_bnd (off := 80) (sz := 40), ptr_off_bnd hother_bnd (off := 80) (sz := 40)⟩
-    iSplitL []; · iExact hctx
-    iFrame [ha200 hz hnZ]
-    iIntros ZZ %hZZ_p hZZ hz hnZ
-    -- Rejoin inputs early to keep Δs small, then split outputs & sret
-    iDestruct (Entails.of_eq (ed51_split_xy_zt a1 dqSelf pt).symm) with
-      [hx0 hx1 hx2 hx3 hx4 hy0 hy1 hy2 hy3 hy4 hz ht] as hSelf
-    iDestruct (Entails.of_eq (ptsTo_projNiels51Bytes_eq a2 dqOther n).symm) with
-      [hnYpX hnYmX hnZ hnT2d] as hOther
-    iDestruct (fe51_split_off (allocaBase 0) 80 PP) with [hPP] as [hpp0 [hpp1 [hpp2 [hpp3 hpp4]]]]
-    iDestruct (fe51_split_off (allocaBase 0) 120 MM) with [hMM] as [hmm0 [hmm1 [hmm2 [hmm3 hmm4]]]]
-    iDestruct (fe51_split_off (allocaBase 0) 160 TT2d) with [hTT2d] as [htt0 [htt1 [htt2 [htt3 htt4]]]]
-    iDestruct (fe51_split_off (allocaBase 0) 200 ZZ) with [hZZ] as [hzz0 [hzz1 [hzz2 [hzz3 hzz4]]]]
-    iDestruct (completed51Uninit160_split16 a0) with [hout] as
-      [hs0 [hs16 [hs32 [hs48 [hs64 [hs80 [hs96 [hs112 [hs128 hs144]]]]]]]]]
-    v2_steps_flat
-    v2_jump_fast
-    v2_enter_blk GeneratedLean.VDec.EdwardsAddProjNielsDecomp.edwardsAddProjNiels_ir_1
-    v2_steps_flat
-    -- Rejoin everything & reclaim stack alloca BEFORE `wp_ret` (which consumes `|==>` & frames)
-    let outC : Completed51Point :=
-      ⟨fe51Sub PP MM, fe51Add MM PP, fe51Add TT2d (fe51Double ZZ), fe51Sub (fe51Double ZZ) TT2d⟩
-    have hout_ent :
-        ptsTo a0 .full (Arm64.leBytes64 outC.X.l0) ∗ ptsTo (a0 + 8#64) .full (Arm64.leBytes64 outC.X.l1) ∗
-        ptsTo (a0 + 16#64) .full (Arm64.leBytes64 outC.X.l2) ∗ ptsTo (a0 + 24#64) .full (Arm64.leBytes64 outC.X.l3) ∗
-        ptsTo (a0 + 32#64) .full (Arm64.leBytes64 outC.X.l4) ∗
-        ptsTo (a0 + 40#64) .full (Arm64.leBytes64 outC.Y.l0) ∗ ptsTo (a0 + 48#64) .full (Arm64.leBytes64 outC.Y.l1) ∗
-        ptsTo (a0 + 56#64) .full (Arm64.leBytes64 outC.Y.l2) ∗ ptsTo (a0 + 64#64) .full (Arm64.leBytes64 outC.Y.l3) ∗
-        ptsTo (a0 + 72#64) .full (Arm64.leBytes64 outC.Y.l4) ∗
-        ptsTo (a0 + 80#64) .full (Arm64.leBytes64 outC.Z.l0) ∗ ptsTo (a0 + 88#64) .full (Arm64.leBytes64 outC.Z.l1) ∗
-        ptsTo (a0 + 96#64) .full (Arm64.leBytes64 outC.Z.l2) ∗ ptsTo (a0 + 104#64) .full (Arm64.leBytes64 outC.Z.l3) ∗
-        ptsTo (a0 + 112#64) .full (Arm64.leBytes64 outC.Z.l4) ∗
-        ptsTo (a0 + 120#64) .full (Arm64.leBytes64 outC.T.l0) ∗ ptsTo (a0 + 128#64) .full (Arm64.leBytes64 outC.T.l1) ∗
-        ptsTo (a0 + 136#64) .full (Arm64.leBytes64 outC.T.l2) ∗ ptsTo (a0 + 144#64) .full (Arm64.leBytes64 outC.T.l3) ∗
-        ptsTo (a0 + 152#64) .full (Arm64.leBytes64 outC.T.l4) ⊢
-        ptsTo a0 .full (completed51Bytes outC) :=
-      Entails.of_eq (ptsTo_completed51_u64x20 a0 .full outC).symm
-    conv at hout_ent => lhs; dsimp only [outC, fe51Add, fe51Sub, fe51Double, Field51Base.fe51WeakReduce]
-    subst_vars
-    simp only [lit_mask51, zext64_19, zext64_trunc32_19,
-      bv64_sub_add_eq, bv64_zext32_trunc32_shr51]
-    iDestruct (hout_ent) with
-      [hs0_0 hs0_1 hs16_0 hs16_1 hs32_0 hs32_1 hs48_0 hs48_1 hs64_0 hs64_1
-       hs80_0 hs80_1 hs96_0 hs96_1 hs112_0 hs112_1 hs128_0 hs128_1 hs144_0 hs144_1] as hOut
-    iDestruct (fe51_join_off (allocaBase 0) 80 PP) with [hpp0 hpp1 hpp2 hpp3 hpp4] as hPP
-    iDestruct (fe51_join_off (allocaBase 0) 120 MM) with [hmm0 hmm1 hmm2 hmm3 hmm4] as hMM
-    iDestruct (fe51_join_off (allocaBase 0) 160 TT2d) with [htt0 htt1 htt2 htt3 htt4] as hTT2d
-    iDestruct (fe51_join_off (allocaBase 0) 200 ZZ) with [hzz0 hzz1 hzz2 hzz3 hzz4] as hZZ
-    iMod (fe51_reclaim (allocaBase 0) (fe51Add pt.X pt.Y)) with [hXpY] as hu0
-    iMod (fe51_reclaim (allocaBase 0 + 40#64) (fe51Sub pt.Y pt.X)) with [hYmX] as hu40
-    iMod (fe51_reclaim (allocaBase 0 + 80#64) PP) with [hPP] as hu80
-    iMod (fe51_reclaim (allocaBase 0 + 120#64) MM) with [hMM] as hu120
-    iMod (fe51_reclaim (allocaBase 0 + 160#64) TT2d) with [hTT2d] as hu160
-    iMod (fe51_reclaim (allocaBase 0 + 200#64) ZZ) with [hZZ] as hu200
-    iDestruct (projNiels_alloca_rejoin (allocaBase 0)) with [hu0 hu40 hu80 hu120 hu160 hu200 ha240] as hAlloca
-    wp_ret
-    have hvalid : Completed51Valid outC (edAdd P Q) := by
-      dsimp only [outC]; rw [fe51Add_comm TT2d (fe51Double ZZ)]
-      exact edAddProjNiels_completed_valid hpt hn hPP_p.1 hMM_p.1 hTT2d_p.1 hZZ_p.1
-        hPP_p.2 hMM_p.2 hTT2d_p.2 hZZ_p.2
-    iExists outC; iSplitL []; · iPureIntro; exact hvalid
-    iExact hOut
+    proj_niels_proof edwardsAddProjNielsMachCFG edwardsAddProjNielsHints
+      edwardsAddProjNiels_ir_0 edwardsAddProjNiels_ir_1
+      a0 a1 a2 allocaBase hab hctx hp hout hself hother halloca
+      pl dqSelf dqOther pt n hMulCtx 0 edAddProjNiels_completed_valid
   refine abiCallOk_of_fnSpecAt_conseq (Nat.le_refl _) (fun rb => ?_) (fun _ _ _ => Entails.rfl) hv2
-  dsimp only [edAddProjNielsSpec, edAddProjNielsCallSpec, CallSpec.sret2]
+  dsimp only [edAddProjNielsSpec, edProjNielsCallSpec, CallSpec.sret2]
   rw [sret2_readArgs]; exact Entails.rfl
-
-/-! ## 3. `<&EdwardsPoint as Sub<&ProjectiveNielsPoint>>::sub` -/
-
-private def edSubProjNielsCallSpec (outPtr selfPtr otherPtr : BitVec 64) (dqSelf dqOther : Dfrac)
-    (pt : Ed51Point) (n : ProjNiels51) (P Q : EdPoint) : CallSpec :=
-  CallSpec.sret2 (stackNeed := 576)
-    (pre := fun sret x0 x1 =>
-      ⌜sret = outPtr ∧ x0 = selfPtr ∧ x1 = otherPtr ∧
-        Ed51Valid pt P ∧ ProjNiels51Valid n Q ∧
-        outPtr.toNat + 160 ≤ 2 ^ 64 ∧ selfPtr.toNat + 160 ≤ 2 ^ 64 ∧ otherPtr.toNat + 160 ≤ 2 ^ 64⌝ ∗
-      ptsToUninit outPtr 160 ∗ ptsTo selfPtr dqSelf (ed51Bytes pt) ∗ ptsTo otherPtr dqOther (projNiels51Bytes n))
-    (post := fun _ _ _ =>
-      (AtomSep.sepExists fun out : Completed51Point =>
-        ⌜Completed51Valid out (edSub P Q)⌝ ∗ ptsTo outPtr .full (completed51Bytes out)) ∗
-      ptsTo selfPtr dqSelf (ed51Bytes pt) ∗ ptsTo otherPtr dqOther (projNiels51Bytes n))
-
-private theorem subProj_relocs_mem :
-    ∀ r ∈ subProjAtom.relocs,
-      (r.kind = .call26 ∨ r.kind = .jump26) → r.offset ∈ edProjNielsCallOffsets := by
-  decide
-
-private theorem subProj_chkShape :
-    VDec.V2.checkFnCallSpecShape
-      GeneratedLean.VDec.EdwardsSubProjNielsDecomp.edwardsSubProjNielsMachCFG
-      GeneratedLean.VDec.EdwardsSubProjNielsDecomp.edwardsSubProjNielsHints
-      GeneratedLean.VDec.EdwardsSubProjNielsDecomp.edwardsSubProjNielsIR
-      (CallSig.sret 2 576 .sysv).argLocs (CallSig.sret 2 576 .sysv).retLocs = true := by
-  decide
-
-private theorem subProj_chkCall_mul (pl : LinkPlacement) :
-    (VDec.V2.CallCfg.ofFn pl
-      GeneratedLean.VDec.EdwardsSubProjNielsDecomp.edwardsSubProjNielsMachCFG
-      GeneratedLean.VDec.EdwardsSubProjNielsDecomp.edwardsSubProjNielsHints 224 .sysv).checkCall
-      (some 0) 3 0 (CallSig.sret 2 224 .sysv) false
-      ((VDec.V2.CallCfg.ofFn pl
-        GeneratedLean.VDec.EdwardsSubProjNielsDecomp.edwardsSubProjNielsMachCFG
-        GeneratedLean.VDec.EdwardsSubProjNielsDecomp.edwardsSubProjNielsHints 224 .sysv).symSimdSig 0).1 0 = true := by
-  dsimp only [VDec.V2.CallCfg.ofFn, VDec.V2.CallCfg.checkCall, VDec.V2.symSigOfSigs]; rfl
 
 theorem ed_sub_proj_niels_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     {ctxMul : SepProp} [SepPersistent ctxMul]
@@ -424,168 +337,31 @@ theorem ed_sub_proj_niels_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkP
       (pl.atomAddr
         rNvXsc_NtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial12curve_modelsRNtNtBb_7edwards12EdwardsPointINtNtNtCs2kXltWtc1W_4core3ops5arith3SubRNtB5_20ProjectiveNielsPointE3subAtom.id)
       (CodeAtomLoaded
-          rNvXsc_NtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial12curve_modelsRNtNtBb_7edwards12EdwardsPointINtNtNtCs2kXltWtc1W_4core3ops5arith3SubRNtB5_20ProjectiveNielsPointE3subAtom
-          pl ∗
-        ctxMul)
+        rNvXsc_NtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial12curve_modelsRNtNtBb_7edwards12EdwardsPointINtNtNtCs2kXltWtc1W_4core3ops5arith3SubRNtB5_20ProjectiveNielsPointE3subAtom
+        pl ∗ ctxMul)
       (edSubProjNielsSpec outPtr selfPtr otherPtr dqSelf dqOther pt n P Q) := by
   have hvenL : (CodeAtomLoaded subProjAtom pl ∗ ctxMul) ⊢ AtomVeneersLoaded subProjAtom pl :=
-    atomVeneersLoaded_of_offsets edProjNielsCallOffsets subProj_relocs_mem hven
+    atomVeneersLoaded_of_offsets edProjNielsCallOffsets (by decide) hven
   have hMulCtx : ∀ dst pA pB dA dB a b,
       AbiCallOk onExit (pl.symAddr fe51MulSym) (CodeAtomLoaded subProjAtom pl ∗ ctxMul)
         (fe51MulSpec dst pA pB dA dB a b) :=
     fun dst pA pB dA dB a b => AbiCallOk.mono_ctx (sepConj_elim_right _ _) (hMul dst pA pB dA dB a b)
   have hv2 : (CodeAtomLoaded subProjAtom pl ∗ ctxMul) ⊢ FnSpecAt onExit (pl.atomAddr subProjAtom.id)
-      (edSubProjNielsCallSpec outPtr selfPtr otherPtr dqSelf dqOther pt n P Q) := by
-    refine VDec.V2.liftFn_sound_decompiled_withMaxCalleeStack
-      subProjAtom
-      GeneratedLean.VDec.EdwardsSubProjNielsDecomp.edwardsSubProjNielsMachCFG
-      GeneratedLean.VDec.EdwardsSubProjNielsDecomp.edwardsSubProjNielsHints
-      GeneratedLean.VDec.EdwardsSubProjNielsDecomp.edwardsSubProjNielsIR
-      (edSubProjNielsCallSpec outPtr selfPtr otherPtr dqSelf dqOther pt n P Q)
-      224 (sepConj_elim_left _ _) hvenL
-      GeneratedLean.VDec.EdwardsSubProjNielsDecomp.edwardsSubProjNiels_decompiled
-      ?_
-      (hstack := by dsimp only [edSubProjNielsCallSpec, CallSpec.sret2, CallSig.sret,
-        GeneratedLean.VDec.EdwardsSubProjNielsDecomp.edwardsSubProjNielsHints])
-      (hnonnull := by decide)
-      (hchkShape := subProj_chkShape)
-    dsimp only [edSubProjNielsCallSpec]
+      (edProjNielsCallSpec edSub outPtr selfPtr otherPtr dqSelf dqOther pt n P Q) := by
+    refine VDec.V2.liftFn_sound_decompiled_withMaxCalleeStack subProjAtom
+      edwardsSubProjNielsMachCFG edwardsSubProjNielsHints edwardsSubProjNielsIR
+      (edProjNielsCallSpec edSub outPtr selfPtr otherPtr dqSelf dqOther pt n P Q)
+      224 (sepConj_elim_left _ _) hvenL edwardsSubProjNiels_decompiled ?_
+      (hstack := by dsimp only [edProjNielsCallSpec, CallSpec.sret2, CallSig.sret, edwardsSubProjNielsHints])
+      (hnonnull := by decide) (hchkShape := by dsimp only [edProjNielsCallSpec, CallSpec.sret2]; decide)
+    dsimp only [edProjNielsCallSpec]
     v2_start as [#hctx [[%hp [hout [hself hother]]] halloca]]
-    rcases hp with ⟨rfl, rfl, rfl, hpt, hn, _hout_bnd, hself_bnd, hother_bnd⟩
-    have hab248 : (allocaBase 0).toNat + 248 ≤ Arm64.USER_VA_LIMIT := (hab 0 248 rfl).2
-    have hchkM := subProj_chkCall_mul pl
-    have haddrM : (VDec.V2.CallCfg.ofFn pl
-        GeneratedLean.VDec.EdwardsSubProjNielsDecomp.edwardsSubProjNielsMachCFG
-        GeneratedLean.VDec.EdwardsSubProjNielsDecomp.edwardsSubProjNielsHints 224 .sysv).symAddr 0 =
-        pl.symAddr fe51MulSym := rfl
-    iDestruct (projNiels_alloca_split (allocaBase 0)) with [halloca] as
-      [ha0 [ha16 [ha32 [ha40 [ha56 [ha72 [ha80 [ha120 [ha160 [ha200 ha240]]]]]]]]]]
-    iDestruct (Entails.of_eq (ed51_split_xy_zt a1 dqSelf pt)) with [hself] as
-      [hx0 [hx1 [hx2 [hx3 [hx4 [hy0 [hy1 [hy2 [hy3 [hy4 [hz ht]]]]]]]]]]]
-    iDestruct (Entails.of_eq (ptsTo_projNiels51Bytes_eq a2 dqOther n)) with [hother] as
-      [hnYpX [hnYmX [hnZ hnT2d]]]
-    v2_enter_blk GeneratedLean.VDec.EdwardsSubProjNielsDecomp.edwardsSubProjNiels_ir_0
-    v2_steps_flat
-    have hadd_eq : ptsTo (allocaBase 0) .full (Arm64.leBytes64 (pt.X.l0 + pt.Y.l0)) ∗
-        ptsTo (allocaBase 0 + 8#64) .full (Arm64.leBytes64 (pt.X.l1 + pt.Y.l1)) ∗
-        ptsTo (allocaBase 0 + 16#64) .full (Arm64.leBytes64 (pt.X.l2 + pt.Y.l2)) ∗
-        ptsTo (allocaBase 0 + 24#64) .full (Arm64.leBytes64 (pt.X.l3 + pt.Y.l3)) ∗
-        ptsTo (allocaBase 0 + 32#64) .full (Arm64.leBytes64 (pt.X.l4 + pt.Y.l4)) ⊢
-        ptsTo (allocaBase 0) .full (fe51Bytes (fe51Add pt.X pt.Y)) :=
-      Entails.of_eq (fe51Bytes_eq_u64x5 (allocaBase 0) .full (fe51Add pt.X pt.Y)).symm
-    have hsub_ent : ptsTo (allocaBase 0 + 40#64) .full (Arm64.leBytes64 (fe51Sub pt.Y pt.X).l0) ∗
-        ptsTo (allocaBase 0 + 48#64) .full (Arm64.leBytes64 (fe51Sub pt.Y pt.X).l1) ∗
-        ptsTo (allocaBase 0 + 56#64) .full (Arm64.leBytes64 (fe51Sub pt.Y pt.X).l2) ∗
-        ptsTo (allocaBase 0 + 64#64) .full (Arm64.leBytes64 (fe51Sub pt.Y pt.X).l3) ∗
-        ptsTo (allocaBase 0 + 72#64) .full (Arm64.leBytes64 (fe51Sub pt.Y pt.X).l4) ⊢
-        ptsTo (allocaBase 0 + 40#64) .full (fe51Bytes (fe51Sub pt.Y pt.X)) :=
-      fe51_join_off (allocaBase 0) 40 (fe51Sub pt.Y pt.X)
-    subst_vars
-    simp only [lit_bias16_k, lit_mask51, zext64_19,
-      bv64_sub_add_eq, bv64_zext32_trunc32_shr51]
-    iDestruct (hadd_eq) with [ha0_0 ha0_1 ha16_0 ha16_1 ha32] as hXpY
-    conv at hsub_ent => lhs; dsimp only [fe51Sub, Field51Base.fe51WeakReduce]
-    iDestruct (hsub_ent) with [ha40_0 ha40_1 ha56_0 ha56_1 ha72] as hYmX
-    -- Call 1: PM = (X + Y) * n.Y_minus_X
-    iApply (wpOps_call_fe51Mul .full dqOther haddrM hchkM hMulCtx
-      (fe51Add_wide_of_tight hpt.1.1 hpt.1.2.1).1 (EdwardsDefs.Fe51Med.toWide hn.1.2.1))
-    dsimp only [VDec.IR.envGet, VDec.V2.abiValOfVal, AtomSep.ABI.V2.AbiVal.as64]
-    iSplitL []; · iPureIntro; exact ⟨ab_slot_bnd hab248 (off := 80) (sz := 40),
-      by simpa using ab_slot_bnd hab248 (off := 0) (sz := 40),
-      ptr_off_bnd hother_bnd (off := 40) (sz := 40)⟩
-    iSplitL []; · iExact hctx
-    iFrame [ha80 hXpY hnYmX]
-    iIntros PM %hPM_p hPM hXpY hnYmX
-    v2_steps_flat
-    -- Call 2: MP = (Y - X) * n.Y_plus_X
-    iApply (wpOps_call_fe51Mul .full dqOther haddrM hchkM hMulCtx
-      (fe51Sub_props hpt.1.2.1.toWide hpt.1.1.toWide).1.toWide (EdwardsDefs.Fe51Med.toWide hn.1.1))
-    dsimp only [VDec.IR.envGet, VDec.V2.abiValOfVal, AtomSep.ABI.V2.AbiVal.as64]
-    iSplitL []; · iPureIntro; exact ⟨ab_slot_bnd hab248 (off := 120) (sz := 40),
-      ab_slot_bnd hab248 (off := 40) (sz := 40),
-      by simpa using ptr_off_bnd hother_bnd (off := 0) (sz := 40)⟩
-    iSplitL []; · iExact hctx
-    iFrame [ha120 hYmX hnYpX]
-    iIntros MP %hMP_p hMP hYmX hnYpX
-    v2_steps_flat
-    -- Call 3: TT2d = pt.T * n.T2d
-    iApply (wpOps_call_fe51Mul dqSelf dqOther haddrM hchkM hMulCtx
-      hpt.1.2.2.2.toWide hn.1.2.2.2.toWide)
-    dsimp only [VDec.IR.envGet, VDec.V2.abiValOfVal, AtomSep.ABI.V2.AbiVal.as64]
-    iSplitL []; · iPureIntro; exact ⟨ab_slot_bnd hab248 (off := 160) (sz := 40),
-      ptr_off_bnd hself_bnd (off := 120) (sz := 40), ptr_off_bnd hother_bnd (off := 120) (sz := 40)⟩
-    iSplitL []; · iExact hctx
-    iFrame [ha160 ht hnT2d]
-    iIntros TT2d %hTT2d_p hTT2d ht hnT2d
-    v2_steps_flat
-    -- Call 4: ZZ = pt.Z * n.Z
-    iApply (wpOps_call_fe51Mul dqSelf dqOther haddrM hchkM hMulCtx
-      hpt.1.2.2.1.toWide hn.1.2.2.1.toWide)
-    dsimp only [VDec.IR.envGet, VDec.V2.abiValOfVal, AtomSep.ABI.V2.AbiVal.as64]
-    iSplitL []; · iPureIntro; exact ⟨ab_slot_bnd hab248 (off := 200) (sz := 40),
-      ptr_off_bnd hself_bnd (off := 80) (sz := 40), ptr_off_bnd hother_bnd (off := 80) (sz := 40)⟩
-    iSplitL []; · iExact hctx
-    iFrame [ha200 hz hnZ]
-    iIntros ZZ %hZZ_p hZZ hz hnZ
-    -- Rejoin inputs early to keep Δs small, then split outputs & sret
-    iDestruct (Entails.of_eq (ed51_split_xy_zt a1 dqSelf pt).symm) with
-      [hx0 hx1 hx2 hx3 hx4 hy0 hy1 hy2 hy3 hy4 hz ht] as hSelf
-    iDestruct (Entails.of_eq (ptsTo_projNiels51Bytes_eq a2 dqOther n).symm) with
-      [hnYpX hnYmX hnZ hnT2d] as hOther
-    iDestruct (fe51_split_off (allocaBase 0) 80 PM) with [hPM] as [hpm0 [hpm1 [hpm2 [hpm3 hpm4]]]]
-    iDestruct (fe51_split_off (allocaBase 0) 120 MP) with [hMP] as [hmp0 [hmp1 [hmp2 [hmp3 hmp4]]]]
-    iDestruct (fe51_split_off (allocaBase 0) 160 TT2d) with [hTT2d] as [htt0 [htt1 [htt2 [htt3 htt4]]]]
-    iDestruct (fe51_split_off (allocaBase 0) 200 ZZ) with [hZZ] as [hzz0 [hzz1 [hzz2 [hzz3 hzz4]]]]
-    iDestruct (completed51Uninit160_split16 a0) with [hout] as
-      [hs0 [hs16 [hs32 [hs48 [hs64 [hs80 [hs96 [hs112 [hs128 hs144]]]]]]]]]
-    v2_steps_flat
-    v2_jump_fast
-    v2_enter_blk GeneratedLean.VDec.EdwardsSubProjNielsDecomp.edwardsSubProjNiels_ir_1
-    v2_steps_flat
-    let outC : Completed51Point :=
-      ⟨fe51Sub PM MP, fe51Add MP PM, fe51Sub (fe51Double ZZ) TT2d, fe51Add TT2d (fe51Double ZZ)⟩
-    have hout_ent :
-        ptsTo a0 .full (Arm64.leBytes64 outC.X.l0) ∗ ptsTo (a0 + 8#64) .full (Arm64.leBytes64 outC.X.l1) ∗
-        ptsTo (a0 + 16#64) .full (Arm64.leBytes64 outC.X.l2) ∗ ptsTo (a0 + 24#64) .full (Arm64.leBytes64 outC.X.l3) ∗
-        ptsTo (a0 + 32#64) .full (Arm64.leBytes64 outC.X.l4) ∗
-        ptsTo (a0 + 40#64) .full (Arm64.leBytes64 outC.Y.l0) ∗ ptsTo (a0 + 48#64) .full (Arm64.leBytes64 outC.Y.l1) ∗
-        ptsTo (a0 + 56#64) .full (Arm64.leBytes64 outC.Y.l2) ∗ ptsTo (a0 + 64#64) .full (Arm64.leBytes64 outC.Y.l3) ∗
-        ptsTo (a0 + 72#64) .full (Arm64.leBytes64 outC.Y.l4) ∗
-        ptsTo (a0 + 80#64) .full (Arm64.leBytes64 outC.Z.l0) ∗ ptsTo (a0 + 88#64) .full (Arm64.leBytes64 outC.Z.l1) ∗
-        ptsTo (a0 + 96#64) .full (Arm64.leBytes64 outC.Z.l2) ∗ ptsTo (a0 + 104#64) .full (Arm64.leBytes64 outC.Z.l3) ∗
-        ptsTo (a0 + 112#64) .full (Arm64.leBytes64 outC.Z.l4) ∗
-        ptsTo (a0 + 120#64) .full (Arm64.leBytes64 outC.T.l0) ∗ ptsTo (a0 + 128#64) .full (Arm64.leBytes64 outC.T.l1) ∗
-        ptsTo (a0 + 136#64) .full (Arm64.leBytes64 outC.T.l2) ∗ ptsTo (a0 + 144#64) .full (Arm64.leBytes64 outC.T.l3) ∗
-        ptsTo (a0 + 152#64) .full (Arm64.leBytes64 outC.T.l4) ⊢
-        ptsTo a0 .full (completed51Bytes outC) :=
-      Entails.of_eq (ptsTo_completed51_u64x20 a0 .full outC).symm
-    conv at hout_ent => lhs; dsimp only [outC, fe51Add, fe51Sub, fe51Double, Field51Base.fe51WeakReduce]
-    subst_vars
-    simp only [lit_mask51, zext64_19, zext64_trunc32_19,
-      bv64_sub_add_eq, bv64_zext32_trunc32_shr51]
-    iDestruct (hout_ent) with
-      [hs0_0 hs0_1 hs16_0 hs16_1 hs32_0 hs32_1 hs48_0 hs48_1 hs64_0 hs64_1
-       hs80_0 hs80_1 hs96_0 hs96_1 hs112_0 hs112_1 hs128_0 hs128_1 hs144_0 hs144_1] as hOut
-    iDestruct (fe51_join_off (allocaBase 0) 80 PM) with [hpm0 hpm1 hpm2 hpm3 hpm4] as hPM
-    iDestruct (fe51_join_off (allocaBase 0) 120 MP) with [hmp0 hmp1 hmp2 hmp3 hmp4] as hMP
-    iDestruct (fe51_join_off (allocaBase 0) 160 TT2d) with [htt0 htt1 htt2 htt3 htt4] as hTT2d
-    iDestruct (fe51_join_off (allocaBase 0) 200 ZZ) with [hzz0 hzz1 hzz2 hzz3 hzz4] as hZZ
-    iMod (fe51_reclaim (allocaBase 0) (fe51Add pt.X pt.Y)) with [hXpY] as hu0
-    iMod (fe51_reclaim (allocaBase 0 + 40#64) (fe51Sub pt.Y pt.X)) with [hYmX] as hu40
-    iMod (fe51_reclaim (allocaBase 0 + 80#64) PM) with [hPM] as hu80
-    iMod (fe51_reclaim (allocaBase 0 + 120#64) MP) with [hMP] as hu120
-    iMod (fe51_reclaim (allocaBase 0 + 160#64) TT2d) with [hTT2d] as hu160
-    iMod (fe51_reclaim (allocaBase 0 + 200#64) ZZ) with [hZZ] as hu200
-    iDestruct (projNiels_alloca_rejoin (allocaBase 0)) with [hu0 hu40 hu80 hu120 hu160 hu200 ha240] as hAlloca
-    wp_ret
-    have hvalid : Completed51Valid outC (edSub P Q) := by
-      dsimp only [outC]; rw [fe51Add_comm TT2d (fe51Double ZZ)]
-      exact edSubProjNiels_completed_valid hpt hn hPM_p.1 hMP_p.1 hTT2d_p.1 hZZ_p.1
-        hPM_p.2 hMP_p.2 hTT2d_p.2 hZZ_p.2
-    iExists outC; iSplitL []; · iPureIntro; exact hvalid
-    iExact hOut
+    proj_niels_proof edwardsSubProjNielsMachCFG edwardsSubProjNielsHints
+      edwardsSubProjNiels_ir_0 edwardsSubProjNiels_ir_1
+      a0 a1 a2 allocaBase hab hctx hp hout hself hother halloca
+      pl dqSelf dqOther pt n hMulCtx 1 edSubProjNiels_completed_valid
   refine abiCallOk_of_fnSpecAt_conseq (Nat.le_refl _) (fun rb => ?_) (fun _ _ _ => Entails.rfl) hv2
-  dsimp only [edSubProjNielsSpec, edSubProjNielsCallSpec, CallSpec.sret2]
+  dsimp only [edSubProjNielsSpec, edProjNielsCallSpec, CallSpec.sret2]
   rw [sret2_readArgs]; exact Entails.rfl
 
 end LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsModelsAdd

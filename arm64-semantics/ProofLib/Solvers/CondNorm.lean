@@ -261,6 +261,24 @@ private def pruneOneBranch (bvToNats : Array Expr) : TacticM Bool := do
           restoreState saved
     return false
 
+/-- Non-failing conditional pruner: reflects `Bool`↔`Prop` via `@[cond_norm_simp]` and prunes
+    hypothesis-decidable `ite`/`dite`/`cond` branches without destructuring unrelated local
+    `∧`/`∃` hypotheses. Used by `supp_norm` so protected user hypotheses stay intact. -/
+def condPruneCore : TacticM Unit := focus do
+  let bvToNats : Array Expr ← withMainContext do
+    let tgt ← instantiateMVars (← getMainTarget)
+    let mut acc := collectBvToNatsCond tgt #[]
+    for decl in (← getLCtx) do
+      if !decl.isImplementationDetail then
+        acc := collectBvToNatsCond (← instantiateMVars decl.type) acc
+    pure acc
+  for _ in [:16] do
+    if (← getGoals).isEmpty then return
+    evalTactic (← `(tactic| try simp only [cond_norm_simp] at *))
+    if (← getGoals).isEmpty then return
+    let pruneProgress ← pruneOneBranch bvToNats
+    if !pruneProgress then break
+
 /-- Non-failing normalizer: reflects `Bool`↔`Prop`, inverts `Option`/`Except`/`Prod`/`∧`/`∃`
     hypotheses, and prunes hypothesis-decidable `ite`/`dite`/`cond` branches (scoped via `focus`). -/
 def condNormCore : TacticM Unit := focus do

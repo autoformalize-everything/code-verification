@@ -11,16 +11,18 @@ module
 
 public import VerifiedLibraries.RustStd.Proofs.Rt.LangStartCleanup
 
+import VerifiedLibraries.RustStd.Proofs.Rt.LangStartV4Wp
+
 /-! # Rust `std::rt::lang_start_internal` End-to-End Proofs (`LangStart`)
 
-Joins `lang_start_init_reaches` (`+0x000 .. +0x390`), the indirect `main` vtable call `blr x8` at
-`+0x390`, and `lang_start_cleanup_{init,uninit}_reaches` (`+0x394 .. +0x3ec`) into full AAPCS64
-`AbiCallOk` contracts for `_RNvNtCsiKaSbYLw9fL_3std2rt19lang_start_internal`.
+Verifies full AAPCS64 `AbiCallOk` contracts for `_RNvNtCsiKaSbYLw9fL_3std2rt19lang_start_internal`
+via ProofLib V4 (`LangStartV4Wp`), covering both initialized-`STDOUT` and uninitialized-`STDOUT`
+cleanup paths at `.gib64`.
 -/
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace VerifiedLibraries.RustStd
 
@@ -29,11 +31,12 @@ open Arm64.Process
 open AtomSep
 open AtomSep.ObjLink
 open VerifiedLibraries.MuslRust
+open VerifiedLibraries.RustStd.RtV4
 
 attribute [local irreducible] altStackInstalled langStartSigActionsPost
 
 /-- Persistent code + GOT context for the full `std::rt::lang_start_internal` execution. -/
-def langStartCodeCtx (pl : LinkPlacement) : SepProp :=
+@[expose] def langStartCodeCtx (pl : LinkPlacement) : SepProp :=
   CodeAtomLoaded makeHandlerAtom pl ∗
   CodeAtomLoaded aarch64_cas8_relaxAtom pl ∗
   langStartCleanupCodeCtx pl
@@ -110,7 +113,7 @@ structure LangStartMuslDeps (onExit : ProcessOutcome → Prop) (pl : LinkPlaceme
 
 /-- AAPCS64 contract for the indirect `&dyn Fn() -> i32` vtable callback invoked via `blr x8` at
     `+0x390` of `lang_start_internal` (`x0 = mainDataPtr`, returning 32-bit `w0 = retCode`). -/
-def langStartMainCallbackSpec (mainDataPtr : BitVec 64) (retCode : BitVec 32)
+@[expose] def langStartMainCallbackSpec (mainDataPtr : BitVec 64) (retCode : BitVec 32)
     (mainStack : Nat) (mainPre mainPost : SepProp) : AbiSpec where
   stackNeed := mainStack
   pre := fun rb => ⌜rb.x0 = mainDataPtr⌝ ∗ mainPre
@@ -119,7 +122,7 @@ def langStartMainCallbackSpec (mainDataPtr : BitVec 64) (retCode : BitVec 32)
 #derive_abi_frames langStartMainCallbackSpec
 
 /-- Initial zero-initialized Unix runtime globals consumed at `lang_start_internal` entry. -/
-def langStartUnixInitGlobals (pl : LinkPlacement) (dqPanic dqRoot dqPoison : Dfrac) : SepProp :=
+@[expose] def langStartUnixInitGlobals (pl : LinkPlacement) (dqPanic dqRoot dqPoison : Dfrac) : SepProp :=
   ptsToU8 (unixGlobalsAddr pl + 4#64) .full 0#8 ∗ ptsToU64 (unixGlobalsAddr pl + 16#64) .full 0#64 ∗
   ptsToU64 (unixGlobalsAddr pl + 24#64) .full 0#64 ∗ ptsToU64 (unixGlobalsAddr pl + 32#64) .full 0#64 ∗
   ptsToU64 (unixGlobalsAddr pl + 80#64) .full 0#64 ∗ ptsToU64 (unixGlobalsAddr pl + 88#64) .full 0#64 ∗
@@ -127,7 +130,7 @@ def langStartUnixInitGlobals (pl : LinkPlacement) (dqPanic dqRoot dqPoison : Dfr
   langStartThreadInfoGlobals pl dqPanic dqRoot dqPoison
 
 /-- Final Unix runtime globals after `lang_start_internal` cleanup and epilogue. -/
-def langStartUnixPostGlobals (pl : LinkPlacement) (tp base argcVal argvVal : BitVec 64)
+@[expose] def langStartUnixPostGlobals (pl : LinkPlacement) (tp base argcVal argvVal : BitVec 64)
     (dqPanic dqRoot dqPoison : Dfrac) : SepProp :=
   ptsToU8 (unixGlobalsAddr pl + 4#64) .full 1#8 ∗ ptsToU64 (unixGlobalsAddr pl + 16#64) .full 1#64 ∗
   ptsToU64 (unixGlobalsAddr pl + 24#64) .full argcVal ∗ ptsToU64 (unixGlobalsAddr pl + 32#64) .full argvVal ∗
@@ -140,7 +143,7 @@ def langStartUnixPostGlobals (pl : LinkPlacement) (tp base argcVal argvVal : Bit
 /-- Linear + fractional runtime environment handed to `main` at `+0x390` (`blr x8`), including
     TLS `current::id::ID = 1#64`, LSE flag, `GLOBAL_PANIC_COUNT = 0#64`, `__libc.page_size`,
     `ErrnoOwn`, standard streams `0/1/2`, and caller payload `P_main`. -/
-def langStartMainEnvPre (pl : LinkPlacement) (tp : BitVec 64)
+@[expose] def langStartMainEnvPre (pl : LinkPlacement) (tp : BitVec 64)
     (dqLse dqPanic dqLibc dq1 dq2 : Dfrac) (lseFlag : BitVec 8)
     (stdinBytes : List (BitVec 8)) (e1 e2 : FdEntry) (P_main : SepProp) : SepProp :=
   tpidrOwn .discarded tp ∗
@@ -151,7 +154,7 @@ def langStartMainEnvPre (pl : LinkPlacement) (tp : BitVec 64)
   ErrnoOwn ∗ stdinStream stdinBytes ∗ fdOwn 1#64 dq1 e1 ∗ fdOwn 2#64 dq2 e2 ∗ P_main
 
 /-- Runtime environment returned by `main` when `main` initialized `STDOUT` (`state = 0#32`). -/
-def langStartMainInitPost (pl : LinkPlacement) (tp : BitVec 64)
+@[expose] def langStartMainInitPost (pl : LinkPlacement) (tp : BitVec 64)
     (dqTidOut dqLse dqOnce dqPanic dqLibc : Dfrac) (lseFlag : BitVec 8)
     (lineWriterPre postMainRest : SepProp) : SepProp :=
   tpidrOwn .discarded tp ∗
@@ -163,7 +166,7 @@ def langStartMainInitPost (pl : LinkPlacement) (tp : BitVec 64)
   ptsToU32 (stdoutGlobalAddr pl + 56#64) dqOnce 0#32 ∗ postMainRest
 
 /-- Runtime environment returned by `main` when `STDOUT` was never initialized (`state = 3#32`). -/
-def langStartMainUninitPost (pl : LinkPlacement) (tp : BitVec 64)
+@[expose] def langStartMainUninitPost (pl : LinkPlacement) (tp : BitVec 64)
     (dqTidOut dqLse dqPanic dqLibc : Dfrac) (lseFlag : BitVec 8)
     (stdoutInitPre postMainRest : SepProp) : SepProp :=
   tpidrOwn .discarded tp ∗
@@ -219,7 +222,7 @@ abbrev langStartExitPostCommon (pl : LinkPlacement) (rb rb' : MachineRegs)
 /-- End-to-end AAPCS64 contract for `std::rt::lang_start_internal` when `main` initializes `STDOUT`
     (e.g. `LineCountCli`'s `print_u64`), flushing/dropping `LineWriter<StdoutRaw>` and tearing down
     the alternate signal stack during `rt::cleanup`. -/
-def langStartInternalSpec (pl : LinkPlacement)
+@[expose] def langStartInternalSpec (pl : LinkPlacement)
     (tp auxvPtr mainDataPtr vtablePtr mainFnAddr : BitVec 64) (retCode : BitVec 32)
     (dqTidOut dqLse dqThr dqLibc dqAuxv dqVt dqCleanupVtab dqOnce dqPanic dqRoot dqPoison dq1 dq2 : Dfrac)
     (lseFlag thrByte : BitVec 8) (auxPairs : List (BitVec 64 × BitVec 64))
@@ -239,7 +242,7 @@ def langStartInternalSpec (pl : LinkPlacement)
 
 /-- End-to-end AAPCS64 contract for `std::rt::lang_start_internal` when `main` never initializes
     `STDOUT` (`ptsToU32 (stdoutGlobalAddr pl + 56#64) .full 3#32`). -/
-def langStartInternalUninitSpec (pl : LinkPlacement)
+@[expose] def langStartInternalUninitSpec (pl : LinkPlacement)
     (tp auxvPtr mainDataPtr vtablePtr mainFnAddr : BitVec 64) (retCode : BitVec 32)
     (dqTidOut dqLse dqThr dqLibc dqAuxv dqVt dqCleanupVtab dqPanic dqRoot dqPoison dq1 dq2 : Dfrac)
     (lseFlag thrByte : BitVec 8) (auxPairs : List (BitVec 64 × BitVec 64))
@@ -256,215 +259,20 @@ def langStartInternalUninitSpec (pl : LinkPlacement)
 
 #derive_abi_frames langStartInternalUninitSpec
 
-private theorem with_regs_front {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
-    {P : SepProp} {rb : MachineRegs} {rest : SepProp} {post : BitVec 64 → SepProp}
-    (hperm : P ⊢ regsOwn rb ∗ rest)
-    (k : ∀ rb' : MachineRegs, rb' = rb → Reaches onExit pc (regsOwn rb' ∗ rest) post) :
-    Reaches onExit pc P post := Reaches.mono_pre hperm (k rb rfl)
-
-/-- Step `+0x390: blr x8` of `lang_start_internal` and execute `mainFnAddr` under
-    `langStartMainCallbackSpec`, landing at `+0x394` with `sp`, `x29`, and `RtSimdCalleeSaved`
-    preserved and `rbM.x0.truncate 32 = retCode`. -/
-theorem step_main_blr (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
-    (calleeCtx : SepProp) [SepPersistent calleeCtx]
-    (rb rbC : MachineRegs) (stackTail mainStack : Nat)
-    (tp mainDataPtr mainFnAddr : BitVec 64) (retCode : BitVec 32)
-    (mainPre mainPost rest : SepProp)
-    (hsp_al : rb.sp.toNat % 16 = 0) (hsp_cap : 256 + stackTail ≤ rb.sp.toNat)
-    (hst_main : mainStack ≤ stackTail)
-    (hmid : langStartMidRegs rb rbC (rb.sp - 256#64) tp)
-    (hx0C : rbC.x0 = mainDataPtr) (hx8C : rbC.x8 = mainFnAddr)
-    (hmain : AbiCallOk onExit mainFnAddr calleeCtx
-      (langStartMainCallbackSpec mainDataPtr retCode mainStack mainPre mainPost)) :
-    let sp0 := rb.sp - 256#64
-    Reaches onExit (pl.atomAddr langStartInternalAtom.id + 0x390#64)
-      (CodeAtomLoaded langStartInternalAtom pl ∗ calleeCtx ∗ regsOwn rbC ∗
-        StackBelow sp0 stackTail ∗ mainPre ∗ rest)
-      (fun pc' => ⌜pc' = pl.atomAddr langStartInternalAtom.id + 0x394#64⌝ ∗
-        ∃ₛ rbM : MachineRegs,
-          ⌜rbM.sp = sp0 ∧ rbM.x29 = sp0 + 160#64 ∧ RtSimdCalleeSaved rb rbM ∧
-            rbM.x0.truncate 32 = retCode⌝ ∗
-          CodeAtomLoaded langStartInternalAtom pl ∗ calleeCtx ∗ regsOwn rbM ∗
-          StackBelow sp0 stackTail ∗ mainPost ∗ rest) := by
-  intro sp0; dsimp only [sp0]
-  have hsp0_al16 : (rb.sp - 256#64).toNat % 16 = 0 := by
-    let M := 2 ^ 64; have _ : rb.sp.toNat < M := rb.sp.isLt
-    rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by change 256 ≤ rb.sp.toNat; omega))]
-    change (rb.sp.toNat - 256) % 16 = 0; omega
-  rcases hmid with ⟨hrbC_sp, hrbC_fp, _, _, _, _, _, hrbC_simd⟩
-  have hrbC_eq : rbC = { rbC with sp := rb.sp - 256#64, x0 := mainDataPtr, x8 := mainFnAddr } := by
-    cases rbC; dsimp only at hrbC_sp hx0C hx8C; subst hrbC_sp hx0C hx8C; rfl
-  conv => arg 3; rw [hrbC_eq]
-  sym_steps 1; norm_regs
-  refine with_regs_front (by sep_frame; exact Entails.rfl) fun rb_blr hrb_blr => ?_
-  have hblr_sp : rb_blr.sp = rb.sp - 256#64 := by subst hrb_blr; rfl
-  have hblr_x0 : rb_blr.x0 = mainDataPtr := by subst hrb_blr; rfl
-  have hblr_x29 : rb_blr.x29 = rbC.x29 := by subst hrb_blr; rfl
-  have hblr_x30 : rb_blr.x30 = pl.atomAddr langStartInternalAtom.id + 0x394#64 := by subst hrb_blr; rfl
-  have hblr_simd : RtSimdCalleeSaved rbC rb_blr := by subst hrb_blr; exact {}
-  have hcall := hmain rb_blr stackTail (by rw [hblr_sp]; exact hsp0_al16) hst_main
-  have hpre_frame :
-      (regsOwn rb_blr ∗ (CodeAtomLoaded langStartInternalAtom pl ∗ calleeCtx ∗
-        StackBelow (rb.sp - 256#64) stackTail ∗ mainPre ∗ rest)) ⊢
-      ((calleeCtx ∗ regsOwn rb_blr ∗ StackBelow rb_blr.sp stackTail ∗
-          (langStartMainCallbackSpec mainDataPtr retCode mainStack mainPre mainPost).pre rb_blr) ∗
-        (CodeAtomLoaded langStartInternalAtom pl ∗ calleeCtx ∗ rest)) := by
-    dsimp only [langStartMainCallbackSpec]; rw [hblr_sp, hblr_x0]; sep_frame
-  refine Reaches.mono_pre hpre_frame ?_
-  refine ReachesAt.to_reaches
-    (ReachesAt.frame (CodeAtomLoaded langStartInternalAtom pl ∗ calleeCtx ∗ rest) hcall) ?_
-  rw [hblr_x30, sepExists_sepConj_left]; refine Reaches.exists_left fun rbM => ?_
-  dsimp only [langStartMainCallbackSpec]
-  apply Reaches.assert_pure (φ := CalleeSavedPreserved rb_blr rbM ∧ rbM.x0.truncate 32 = retCode)
-    (by sep_frame)
-  rintro ⟨hcsM, hretM⟩
-  have hpureM : rbM.sp = rb.sp - 256#64 ∧ rbM.x29 = (rb.sp - 256#64) + 160#64 ∧
-      RtSimdCalleeSaved rb rbM ∧ rbM.x0.truncate 32 = retCode := by
-    refine ⟨hcsM.sp_eq.trans hblr_sp, hcsM.x29_eq.trans (hblr_x29.trans hrbC_fp), ?_, hretM⟩
-    exact RtSimdCalleeSaved.step_cs (hrbC_simd.trans hblr_simd) hcsM {}
-  refine Reaches.mono_pre ?_
-    (Reaches.refl onExit (pl.atomAddr langStartInternalAtom.id + 0x394#64) _)
-  refine Entails.trans ?_ (sepExists_intro _ rbM); rw [hblr_sp]; sep_frame
-
-/-- Shared `+0x000 .. +0x394` prefix (`lang_start_init_reaches` + `step_main_blr`) for any `mainPost`. -/
-private theorem lang_start_init_and_main_reaches (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
-    (calleeCtx : SepProp) [SepPersistent calleeCtx]
-    (rb : MachineRegs) (stackTail mainStack : Nat)
-    (tp auxvPtr mainDataPtr vtablePtr mainFnAddr : BitVec 64) (retCode : BitVec 32)
-    (dqLse dqThr dqLibc dqAuxv dqVt dqCleanupVtab dqPanic dqRoot dqPoison dq1 dq2 : Dfrac)
-    (lseFlag thrByte : BitVec 8) (auxPairs : List (BitVec 64 × BitVec 64))
-    (stdinBytes : List (BitVec 8)) (e1 e2 : FdEntry)
-    (P_main mainPost : SepProp)
-    (hlk : LangStartLinked pl)
-    (hdeps : LangStartMuslDeps onExit pl calleeCtx tp auxvPtr dqThr dqLibc dqAuxv dq1 dq2
-      thrByte auxPairs stdinBytes e1 e2)
-    (hsp_al : rb.sp.toNat % 16 = 0) (hcap_544 : 544 ≤ stackTail) (hst_main : mainStack ≤ stackTail)
-    (hx0 : rb.x0 = mainDataPtr) (hx1 : rb.x1 = vtablePtr) (hw4 : rb.x4.truncate 32 = 0#32)
-    (hvtab_al : (vtablePtr + 40#64).toNat % 8 = 0)
-    (htls_al : (tp + currentThreadIdTlsOff pl).toNat % 8 = 0)
-    (he1 : e1.kind = .stdio ∨ e1.kind = .localFile) (he2 : e2.kind = .stdio ∨ e2.kind = .localFile)
-    (haux_51 : (lookupAuxvFirst auxPairs 51#64).toNat ≤ 2 ^ 35)
-    (haux_nz : ∀ p ∈ auxPairs, p.1 ≠ 0#64)
-    (haux_bnd : auxvPtr.toNat + (auxPairs.length + 1) * 16 ≤ 2 ^ 64)
-    (hmain : AbiCallOk onExit mainFnAddr calleeCtx
-      (langStartMainCallbackSpec mainDataPtr retCode mainStack
-        (langStartMainEnvPre pl tp dqLse dqPanic dqLibc dq1 dq2 lseFlag stdinBytes e1 e2 P_main)
-        mainPost)) :
-    let sp0 := rb.sp - 256#64
-    Reaches onExit (pl.atomAddr langStartInternalAtom.id)
-      (langStartCodeCtx pl ∗ calleeCtx ∗ regsOwn rb ∗ StackBelow rb.sp (256 + stackTail) ∗
-        tpidrOwn .discarded tp ∗ ptsToU64 (tp + currentThreadIdTlsOff pl) .full 0#64 ∗
-        ptsToU8 (pl.symAddr "__aarch64_have_lse_atomics") dqLse lseFlag ∗
-        MuslSigactionGlobals pl ∗ ptsTo (pl.symAddr "__libc" + 1#64) dqThr [thrByte] ∗
-        ptsToU64 (pl.symAddr "__libc" + 8#64) dqLibc auxvPtr ∗
-        ptsToU64 (pl.symAddr "__libc" + 0x30#64) dqLibc 4096#64 ∗
-        ptsTo auxvPtr dqAuxv (encodeAuxvPairs auxPairs) ∗
-        ptsToU64 (vtablePtr + 40#64) dqVt mainFnAddr ∗
-        langStartUnixInitGlobals pl dqPanic dqRoot dqPoison ∗
-        ptsToU32 (cleanupGlobalAddr pl) .full 3#32 ∗
-        ptsToU64 (cleanupVtableAddr pl + 0x20#64) dqCleanupVtab (pl.atomAddr rtCleanupClosureAtom.id) ∗
-        stdinStream stdinBytes ∗ fdOwn 1#64 dq1 e1 ∗ fdOwn 2#64 dq2 e2 ∗
-        ErrnoOwn ∗ sigActionsOwn (fun _ => {}) ∗ sigMaskOwn 0#64 ∗ sigAltStackOwn {} ∗ physMem (altStackTotalPgLen auxPairs) ∗ vaSlots 2 ∗ P_main)
-      (fun pc' => ⌜pc' = pl.atomAddr langStartInternalAtom.id + 0x394#64⌝ ∗
-        ∃ₛ rbM : MachineRegs, ∃ₛ base : BitVec 64,
-          ⌜rbM.sp = sp0 ∧ rbM.x29 = sp0 + 160#64 ∧ RtSimdCalleeSaved rb rbM ∧
-            rbM.x0.truncate 32 = retCode ∧ MMAP_MIN_ADDR ≤ base.toNat ∧
-            base.toNat % PAGE_SIZE = 0 ∧ base.toNat + altStackTotalPgLen auxPairs ≤ USER_VA_LIMIT⌝ ∗
-          langStartCodeCtx pl ∗ calleeCtx ∗ regsOwn rbM ∗ StackBelow sp0 stackTail ∗
-          ptsToUninit sp0 160 ∗ langStartSavedRegs sp0 rb ∗
-          MuslSigactionGlobals pl ∗ ptsTo (pl.symAddr "__libc" + 1#64) dqThr [thrByte] ∗
-          ptsToU64 (pl.symAddr "__libc" + 8#64) dqLibc auxvPtr ∗
-          ptsTo auxvPtr dqAuxv (encodeAuxvPairs auxPairs) ∗
-          ptsToU64 (vtablePtr + 40#64) dqVt mainFnAddr ∗
-          ptsToU8 (unixGlobalsAddr pl + 4#64) .full 1#8 ∗ ptsToU64 (unixGlobalsAddr pl + 16#64) .full 1#64 ∗
-          ptsToU64 (unixGlobalsAddr pl + 24#64) .full rb.x2 ∗ ptsToU64 (unixGlobalsAddr pl + 32#64) .full rb.x3 ∗
-          ptsToU64 (unixGlobalsAddr pl + 80#64) .full (base + 4096#64) ∗
-          ptsToU64 (unixGlobalsAddr pl + 88#64) .full 4096#64 ∗
-          ptsToU64 (unixGlobalsAddr pl + 96#64) .full 1#64 ∗ ptsToU64 (unixGlobalsAddr pl + 104#64) .full 0#64 ∗
-          ptsToU64 (unixGlobalsAddr pl + 40#64) dqRoot 0#64 ∗ ptsToU32 (unixGlobalsAddr pl + 64#64) .full 0#32 ∗
-          ptsToU8 (unixGlobalsAddr pl + 68#64) dqPoison 0#8 ∗ ptsToU64 (unixGlobalsAddr pl + 72#64) .full 0#64 ∗
-          ptsToU32 (cleanupGlobalAddr pl) .full 3#32 ∗
-          ptsToU64 (cleanupVtableAddr pl + 0x20#64) dqCleanupVtab (pl.atomAddr rtCleanupClosureAtom.id) ∗
-          langStartSigActionsPost ∗ sigMaskOwn 0#64 ∗ altStackInstalled base auxPairs ∗ mainPost) := by
-  intro sp0; dsimp only [sp0]
-  apply Reaches.assert_pure (φ := 256 + stackTail ≤ rb.sp.toNat)
-    (by dsimp only [StackBelow]; sep_frame); intro hsp_cap
-  let ctxFull := langStartCodeCtx pl ∗ calleeCtx
-  have hsub : ctxFull ⊢ calleeCtx := by dsimp [ctxFull]; sep_frame
-  have hcas8_relax := AbiCallOk.mono_ctx (ctx' := ctxFull)
-    (by dsimp [ctxFull, langStartCodeCtx]; sep_frame)
-    (aarch64_cas8_relax_sym_ok (onExit := onExit) dqLse lseFlag 0#64 hlk.sym_cas8_relax)
-  have hmake_raw := make_handler_main_ok_of_deps onExit pl calleeCtx (pl.symAddr "__libc") auxvPtr
-    .full .full dqLibc dqAuxv auxPairs
-    hdeps.sigaltstack_query_ok hdeps.getauxval_ok hdeps.mmap_ok hdeps.mprotect_ok hdeps.sigaltstack_set_ok
-    hlk.ven_mk_c8 hlk.ven_mk_dc hlk.ven_mk_110 hlk.ven_mk_128 hlk.ven_mk_148
-  have hmake := AbiCallOk.mono_ctx (ctx' := ctxFull)
-    (by dsimp [ctxFull, langStartCodeCtx]; sep_frame) hmake_raw
-  have hvtab_rb : (rb.x1 + 40#64).toNat % 8 = 0 := by rw [hx1]; exact hvtab_al
-  have hinit := lang_start_init_reaches onExit pl ctxFull rb stackTail tp auxvPtr mainFnAddr
-    dqLse dqThr dqLibc dqAuxv dqVt dq1 dq2 lseFlag thrByte auxPairs stdinBytes e1 e2
-    (ptsToU64 (unixGlobalsAddr pl + 104#64) .full 0#64 ∗
-      langStartThreadInfoGlobals pl dqPanic dqRoot dqPoison ∗
-      ptsToU32 (cleanupGlobalAddr pl) .full 3#32 ∗
-      ptsToU64 (cleanupVtableAddr pl + 0x20#64) dqCleanupVtab (pl.atomAddr rtCleanupClosureAtom.id) ∗
-      P_main)
-    hsp_al hcap_544 hw4 htls_al hlk.unix_align hlk.unix_bound_124 hvtab_rb he1 he2
-    haux_51 haux_nz haux_bnd hcas8_relax
-    (AbiCallOk.mono_ctx hsub hdeps.poll_ok)
-    (fun acts => AbiCallOk.mono_ctx hsub (hdeps.signal_ok acts))
-    (AbiCallOk.mono_ctx hsub hdeps.sysconf_ok)
-    (fun acts => AbiCallOk.mono_ctx hsub (hdeps.sigaction_query_ok acts))
-    (fun acts actBs => AbiCallOk.mono_ctx hsub (hdeps.sigaction_set_ok acts actBs)) hmake
-    hlk.ven_ls_7c hlk.ven_ls_b4 hlk.ven_ls_248 hlk.ven_ls_258 hlk.ven_ls_290
-    hlk.ven_ls_2d8 hlk.ven_ls_308 hlk.ven_ls_318 hlk.ven_ls_374
-  refine Reaches.trans (Reaches.mono_pre ?_ hinit) fun _ => ?_
-  · dsimp only [ctxFull, langStartCodeCtx, langStartCleanupCodeCtx, langStartUnixInitGlobals]
-    rw [hx1]; generalize altStackTotalPgLen auxPairs = pgLen; sep_frame
-  apply Reaches.pure_left; rintro rfl
-  apply Reaches.exists_left; intro rbC; apply Reaches.exists_left; intro base
-  apply Reaches.pure_left; rintro ⟨hmid, hx0C, hx8C, hbase_min, hbase_pg, hbase_lim⟩
-  have hx0C' : rbC.x0 = mainDataPtr := hx0C.trans hx0
-  have hblr := step_main_blr onExit pl ctxFull rb rbC stackTail mainStack
-    tp mainDataPtr mainFnAddr retCode
-    (langStartMainEnvPre pl tp dqLse dqPanic dqLibc dq1 dq2 lseFlag stdinBytes e1 e2 P_main)
-    mainPost
-    (ptsToUninit (rb.sp - 256#64) 160 ∗ langStartSavedRegs (rb.sp - 256#64) rb ∗
-      MuslSigactionGlobals pl ∗ ptsTo (pl.symAddr "__libc" + 1#64) dqThr [thrByte] ∗
-      ptsToU64 (pl.symAddr "__libc" + 8#64) dqLibc auxvPtr ∗
-      ptsTo auxvPtr dqAuxv (encodeAuxvPairs auxPairs) ∗
-      ptsToU64 (vtablePtr + 40#64) dqVt mainFnAddr ∗
-      ptsToU8 (unixGlobalsAddr pl + 4#64) .full 1#8 ∗ ptsToU64 (unixGlobalsAddr pl + 16#64) .full 1#64 ∗
-      ptsToU64 (unixGlobalsAddr pl + 24#64) .full rb.x2 ∗ ptsToU64 (unixGlobalsAddr pl + 32#64) .full rb.x3 ∗
-      ptsToU64 (unixGlobalsAddr pl + 80#64) .full (base + 4096#64) ∗
-      ptsToU64 (unixGlobalsAddr pl + 88#64) .full 4096#64 ∗
-      ptsToU64 (unixGlobalsAddr pl + 96#64) .full 1#64 ∗ ptsToU64 (unixGlobalsAddr pl + 104#64) .full 0#64 ∗
-      ptsToU64 (unixGlobalsAddr pl + 40#64) dqRoot 0#64 ∗ ptsToU32 (unixGlobalsAddr pl + 64#64) .full 0#32 ∗
-      ptsToU8 (unixGlobalsAddr pl + 68#64) dqPoison 0#8 ∗ ptsToU64 (unixGlobalsAddr pl + 72#64) .full 0#64 ∗
-      ptsToU32 (cleanupGlobalAddr pl) .full 3#32 ∗
-      ptsToU64 (cleanupVtableAddr pl + 0x20#64) dqCleanupVtab (pl.atomAddr rtCleanupClosureAtom.id) ∗
-      langStartSigActionsPost ∗ sigMaskOwn 0#64 ∗ altStackInstalled base auxPairs)
-    hsp_al hsp_cap hst_main hmid hx0C' hx8C (AbiCallOk.mono_ctx hsub hmain)
-  refine Reaches.trans (Reaches.mono_pre ?_ hblr) fun _ => ?_
-  · dsimp only [ctxFull, langStartMainEnvPre, langStartThreadInfoGlobals]
-    rw [hx1]; sep_frame
-  apply Reaches.pure_left; rintro rfl
-  apply Reaches.exists_left; intro rbM
-  apply Reaches.pure_left; rintro ⟨hrbM_sp, hrbM_fp, hrbM_simd, hretM⟩
-  have hpure : rbM.sp = rb.sp - 256#64 ∧ rbM.x29 = (rb.sp - 256#64) + 160#64 ∧
-      RtSimdCalleeSaved rb rbM ∧ rbM.x0.truncate 32 = retCode ∧
-      MMAP_MIN_ADDR ≤ base.toNat ∧ base.toNat % PAGE_SIZE = 0 ∧
-      base.toNat + altStackTotalPgLen auxPairs ≤ USER_VA_LIMIT :=
-    ⟨hrbM_sp, hrbM_fp, hrbM_simd, hretM, hbase_min, hbase_pg, hbase_lim⟩
-  refine Reaches.mono_pre ?_
-    (Reaches.refl onExit (pl.atomAddr langStartInternalAtom.id + 0x394#64) _)
-  refine Entails.trans ?_ (sepExists_intro _ rbM)
-  refine Entails.trans ?_ (sepExists_intro _ base)
-  dsimp only [ctxFull]; sep_frame
-
 theorem lang_start_stack_split {m s cap : Nat}
     (h : 256 + Nat.max 544 (Nat.max m (192 + s)) ≤ cap) :
     cap = 256 + (cap - 256) ∧ 544 ≤ cap - 256 ∧ m ≤ cap - 256 ∧ 192 + s ≤ cap - 256 := by
   change 256 + max 544 (max m (192 + s)) ≤ cap at h; omega
+
+private theorem reaches_pull_pure_ls {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
+    {A B C : SepProp} {P : Prop} {R : SepProp} {post : BitVec 64 → SepProp}
+    (h : P → Reaches onExit pc (A ∗ B ∗ C ∗ R) post) :
+    Reaches onExit pc (A ∗ B ∗ C ∗ (⌜P⌝ ∗ R)) post :=
+  Reaches.mono_pre (P' := ⌜P⌝ ∗ (A ∗ B ∗ C ∗ R)) (by sep_perm) (Reaches.pure_left h)
+
+private theorem mmapAnonRwSpecAt_gib64_eq : mmapAnonRwSpecAt .gib64 = mmapAnonRwSpec := by
+  unfold mmapAnonRwSpecAt mmapAnonRwSpec
+  simp only [VaGranularity.slotBytes, vaSlotsAt_gib64]
 
 /-- Atom-level proof of `std::rt::lang_start_internal` when `main` initializes `STDOUT`. -/
 theorem lang_start_internal_ok_of_deps (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
@@ -489,61 +297,141 @@ theorem lang_start_internal_ok_of_deps (onExit : ProcessOutcome → Prop) (pl : 
         dqTidOut dqLse dqThr dqLibc dqAuxv dqVt dqCleanupVtab dqOnce dqPanic dqRoot dqPoison dq1 dq2
         lseFlag thrByte auxPairs stdinBytes e1 e2 mainStack dropGlueStack
         P_main lineWriterPost postMainRest) := by
+  rw [AbiCallOk.def_iff]
   intro rb cap hsp_al hcap
   dsimp only [langStartInternalSpec, langStartEntryPre, langStartExitPostCommon] at hcap ⊢
-  obtain ⟨hcap_eq, hst544, hst_main, hst_cl⟩ := lang_start_stack_split hcap
-  let stackTail := cap - 256; rw [hcap_eq]
-  apply Reaches.assert_pure (φ := 256 + stackTail ≤ rb.sp.toNat)
-    (by dsimp only [StackBelow]; sep_frame); intro hsp_cap
-  apply Reaches.assert_pure (φ := rb.x0 = mainDataPtr ∧ rb.x1 = vtablePtr ∧
-      rb.x4.truncate 32 = 0#32 ∧ (vtablePtr + 40#64).toNat % 8 = 0 ∧
-      (tp + currentThreadIdTlsOff pl).toNat % 8 = 0 ∧
-      (e1.kind = .stdio ∨ e1.kind = .localFile) ∧ (e2.kind = .stdio ∨ e2.kind = .localFile) ∧
-      (lookupAuxvFirst auxPairs 51#64).toNat ≤ 2 ^ 35 ∧
-      (∀ p ∈ auxPairs, p.1 ≠ 0#64) ∧ auxvPtr.toNat + (auxPairs.length + 1) * 16 ≤ 2 ^ 64)
-    (by generalize altStackTotalPgLen auxPairs = pgLen; sep_frame)
-  rintro ⟨hx0, hx1, hw4, hvtab_al, htls_al, he1, he2, haux_51, haux_nz, haux_bnd⟩
-  have hpre1 := lang_start_init_and_main_reaches onExit pl calleeCtx rb stackTail mainStack
-    tp auxvPtr mainDataPtr vtablePtr mainFnAddr retCode
-    dqLse dqThr dqLibc dqAuxv dqVt dqCleanupVtab dqPanic dqRoot dqPoison dq1 dq2
-    lseFlag thrByte auxPairs stdinBytes e1 e2 P_main
-    (langStartMainInitPost pl tp dqTidOut dqLse dqOnce dqPanic dqLibc lseFlag lineWriterPre postMainRest)
-    hlk hdeps hsp_al hst544 hst_main hx0 hx1 hw4 hvtab_al htls_al he1 he2 haux_51 haux_nz haux_bnd hmain
-  refine Reaches.trans (Reaches.mono_pre
-    (by generalize altStackTotalPgLen auxPairs = pgLen; sep_frame) hpre1) fun _ => ?_
-  apply Reaches.pure_left; rintro rfl; apply Reaches.exists_left; intro rbM
-  apply Reaches.exists_left; intro base; apply Reaches.pure_left
-  rintro ⟨hrbM_sp, hrbM_fp, hrbM_simd, hretM, hbase_min, hbase_pg, hbase_lim⟩
-  let ctxSub := CodeAtomLoaded makeHandlerAtom pl ∗ CodeAtomLoaded aarch64_cas8_relaxAtom pl ∗ calleeCtx
-  have hsub : ctxSub ⊢ calleeCtx := by dsimp [ctxSub]; sep_frame
-  have hcl := lang_start_cleanup_init_reaches onExit pl ctxSub rb rbM stackTail dropGlueStack
-    tp 1#64 auxvPtr base
-    dqTidOut dqLse dqCleanupVtab .full dqOnce dqPanic dqRoot dqPoison .full dqLibc dqAuxv
-    lseFlag auxPairs lineWriterPre lineWriterPost
-    (langStartSigActionsPost ∗ sigMaskOwn 0#64 ∗
-      MuslSigactionGlobals pl ∗ ptsTo (pl.symAddr "__libc" + 1#64) dqThr [thrByte] ∗
-      ptsToU64 (pl.symAddr "__libc" + 0x30#64) dqLibc 4096#64 ∗
-      ptsToU64 (vtablePtr + 40#64) dqVt mainFnAddr ∗
-      ptsToU8 (unixGlobalsAddr pl + 4#64) .full 1#8 ∗ ptsToU64 (unixGlobalsAddr pl + 16#64) .full 1#64 ∗
-      ptsToU64 (unixGlobalsAddr pl + 24#64) .full rb.x2 ∗ ptsToU64 (unixGlobalsAddr pl + 32#64) .full rb.x3 ∗
-      ptsToU64 (unixGlobalsAddr pl + 96#64) .full 1#64 ∗ postMainRest)
-    hlk.toLangStartCleanupLinked hsp_al hsp_cap hst_cl (by decide) htls_al
-    hbase_min hbase_pg hbase_lim haux_51 haux_nz haux_bnd hrbM_sp hrbM_fp hrbM_simd
-    (AbiCallOk.mono_ctx hsub hdrop_glue) (AbiCallOk.mono_ctx hsub hdeps.getauxval_ok)
-    (AbiCallOk.mono_ctx hsub (hdeps.sigaltstack_disable_ok base))
-    (AbiCallOk.mono_ctx hsub (hdeps.munmap_ok base)) (AbiCallOk.mono_ctx hsub hdeps.errno_ok)
-  refine Reaches.mono_pre ?_ (Reaches.mono_post ?_ hcl)
-  · dsimp only [ctxSub, langStartCodeCtx, langStartMainInitPost,
-      langStartCleanupPreCommon, langStartThreadInfoGlobals]; sep_frame
-  · intro pc'; refine sepConj_mono_right _ (sepExists_mono fun rb' => ?_)
-    rw [hretM]; dsimp only [ctxSub, langStartCodeCtx, langStartCleanupPostCommon,
-      langStartUnixPostGlobals, langStartThreadInfoGlobals]
-    generalize altStackTotalPgLen auxPairs = pgLen at hbase_lim ⊢
-    have hpureOut : (retCode.signExtend 64 = retCode.signExtend 64) ∧
-        MMAP_MIN_ADDR ≤ base.toNat ∧ base.toNat % PAGE_SIZE = 0 ∧ base.toNat + pgLen ≤ USER_VA_LIMIT :=
-      ⟨rfl, hbase_min, hbase_pg, hbase_lim⟩
-    refine sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ ?_))
-    refine Entails.trans ?_ (sepExists_intro _ base); sep_frame
+  refine reaches_pull_pure_ls fun ⟨hx0, hx1, hw4, _hvtab_al, htls_al, he1, he2, haux_51, haux_nz, haux_bnd⟩ => ?_
+  let ctx := langStartCodeCtx pl ∗ calleeCtx
+  have hsub : ctx ⊢ calleeCtx := by dsimp only [ctx]; sep_cancel
+  have hclCode : ctx ⊢ langStartCleanupCodeCtx pl := by
+    dsimp only [ctx, langStartCodeCtx]; sep_cancel
+  have hcas8_relax := AbiCallOk.mono_ctx (ctx' := ctx)
+    (by dsimp only [ctx, langStartCodeCtx]; sep_cancel)
+    (aarch64_cas8_relax_sym_ok (onExit := onExit) dqLse lseFlag 0#64 hlk.sym_cas8_relax)
+  have hcas8_acq := AbiCallOk.mono_ctx (ctx' := ctx)
+    (by dsimp only [ctx, langStartCodeCtx, langStartCleanupCodeCtx]; sep_cancel)
+    (aarch64_cas8_acq_sym_ok (onExit := onExit) dqLse lseFlag 0#64 hlk.sym_cas8_acq)
+  have hmake_raw := make_handler_main_at_ok_of_deps .gib64 onExit pl calleeCtx (pl.symAddr "__libc") auxvPtr
+    .full .full dqLibc dqAuxv auxPairs
+    hdeps.sigaltstack_query_ok hdeps.getauxval_ok (mmapAnonRwSpecAt_gib64_eq.symm ▸ hdeps.mmap_ok)
+    hdeps.mprotect_ok hdeps.sigaltstack_set_ok
+    hlk.ven_mk_c8 hlk.ven_mk_dc hlk.ven_mk_110 hlk.ven_mk_128 hlk.ven_mk_148
+  have hmake := AbiCallOk.mono_ctx (ctx' := ctx)
+    (by dsimp only [ctx, langStartCodeCtx]; sep_cancel) hmake_raw
+  let cleanupPre : BitVec 64 → SepProp := fun base =>
+    tpidrOwn .discarded tp ∗ ptsToU64 (tp + currentThreadIdTlsOff pl) dqTidOut 1#64 ∗
+    ptsToU64 (unixGlobalsAddr pl + 80#64) .full (base + 4096#64) ∗
+    stdoutReentrantLockUnlocked pl ∗ lineWriterPre ∗
+    ptsToU32 (stdoutGlobalAddr pl + 56#64) dqOnce 0#32 ∗
+    ptsToU64 (unixGlobalsAddr pl + 88#64) .full 4096#64 ∗
+    ptsToU64 (pl.symAddr "__libc" + 8#64) dqLibc auxvPtr ∗
+    ptsTo auxvPtr dqAuxv (encodeAuxvPairs auxPairs) ∗
+    ErrnoOwn ∗ altStackInstalled base auxPairs ∗
+    langStartThreadInfoGlobals pl dqPanic dqRoot dqPoison
+  let cleanupPost : BitVec 64 → SepProp := fun base =>
+    tpidrOwn .discarded tp ∗ ptsToU64 (tp + currentThreadIdTlsOff pl) dqTidOut 1#64 ∗
+    ptsToU64 (unixGlobalsAddr pl + 80#64) .full (base + 4096#64) ∗
+    stdoutReentrantLockUnlocked pl ∗ stdoutLineWriterCleaned pl ∗ lineWriterPost ∗
+    ptsToU32 (stdoutGlobalAddr pl + 56#64) dqOnce 0#32 ∗
+    ptsToU64 (unixGlobalsAddr pl + 88#64) .full 4096#64 ∗
+    ptsToU64 (pl.symAddr "__libc" + 8#64) dqLibc auxvPtr ∗
+    ptsTo auxvPtr dqAuxv (encodeAuxvPairs auxPairs) ∗
+    ErrnoOwn ∗ sigAltStackOwn { sp := 0#64, size := 0#64, ssFlags := SS_DISABLE } ∗
+    physMem (altStackTotalPgLen auxPairs - 4096) ∗
+    langStartThreadInfoGlobals pl dqPanic dqRoot dqPoison
+  let mainFrame : SepProp :=
+    ptsToU64 (unixGlobalsAddr pl + 24#64) .full rb.x2 ∗
+    ptsToU64 (unixGlobalsAddr pl + 32#64) .full rb.x3 ∗
+    ptsToU64 (unixGlobalsAddr pl + 40#64) dqRoot 0#64 ∗
+    ptsToU32 (unixGlobalsAddr pl + 64#64) .full 0#32 ∗
+    ptsToU8 (unixGlobalsAddr pl + 68#64) dqPoison 0#8 ∗
+    ptsToU64 (unixGlobalsAddr pl + 72#64) .full 0#64
+  let postMainFrame : SepProp :=
+    ptsToU64 (pl.symAddr "__libc" + 0x30#64) dqLibc 4096#64 ∗ postMainRest
+  let outPost : BitVec 64 → SepProp := fun base =>
+    ptsToU64 (tp + currentThreadIdTlsOff pl) dqTidOut 1#64 ∗
+    ptsToU8 (pl.symAddr "__aarch64_have_lse_atomics") dqLse lseFlag ∗
+    MuslSigactionGlobals pl ∗ ptsTo (pl.symAddr "__libc" + 1#64) dqThr [thrByte] ∗
+    ptsToU64 (pl.symAddr "__libc" + 8#64) dqLibc auxvPtr ∗
+    ptsToU64 (pl.symAddr "__libc" + 0x30#64) dqLibc 4096#64 ∗
+    ptsTo auxvPtr dqAuxv (encodeAuxvPairs auxPairs) ∗ ptsToU64 (vtablePtr + 40#64) dqVt mainFnAddr ∗
+    langStartUnixPostGlobals pl tp base rb.x2 rb.x3 dqPanic dqRoot dqPoison ∗
+    ptsToU32 (cleanupGlobalAddr pl) .full 0#32 ∗
+    ptsToU64 (cleanupVtableAddr pl + 0x20#64) dqCleanupVtab (pl.atomAddr rtCleanupClosureAtom.id) ∗
+    ErrnoOwn ∗ langStartSigActionsPost ∗ sigMaskOwn 0#64 ∗
+    sigAltStackOwn { sp := 0#64, size := 0#64, ssFlags := SS_DISABLE } ∗
+    physMem (altStackTotalPgLen auxPairs - 4096) ∗
+    (stdoutReentrantLockUnlocked pl ∗ stdoutLineWriterCleaned pl ∗ lineWriterPost ∗
+      ptsToU32 (stdoutGlobalAddr pl + 56#64) dqOnce 0#32 ∗ postMainRest)
+  have hLower := langStart_lower_envCtx (vg := .gib64) (onExit := onExit) (pl := pl) (ctx := ctx)
+    (tp := tp) (auxvPtr := auxvPtr) (mainDataPtr := mainDataPtr) (mainFnAddr := mainFnAddr)
+    (retCode := retCode) (dqLse := dqLse) (dqThr := dqThr) (dqLibc := dqLibc) (dqAuxv := dqAuxv)
+    (dqCleanupVtab := dqCleanupVtab) (dq1 := dq1) (dq2 := dq2) (lseFlag := lseFlag) (thrByte := thrByte)
+    (auxPairs := auxPairs) (stdinBytes := stdinBytes) (e1 := e1) (e2 := e2)
+    mainStack (96 + Nat.max dropGlueStack 304)
+    (mainPre := langStartMainEnvPre pl tp dqLse dqPanic dqLibc dq1 dq2 lseFlag stdinBytes e1 e2 P_main)
+    (mainPost := langStartMainInitPost pl tp dqTidOut dqLse dqOnce dqPanic dqLibc lseFlag lineWriterPre postMainRest)
+    (cleanupPre := cleanupPre) (cleanupPost := cleanupPost)
+    (by dsimp only [ctx, langStartCodeCtx, langStartCleanupCodeCtx]; sep_cancel)
+    hlk.ven_ls_7c hlk.ven_ls_b4 hlk.ven_ls_248 hlk.ven_ls_258 hlk.ven_ls_290 hlk.ven_ls_2d8
+    hlk.ven_ls_308 hlk.ven_ls_318 hlk.ven_ls_374 hlk.ven_ls_560 hlk.ven_ls_3a8 hlk.ven_ls_3c0
+    hcas8_relax (AbiCallOk.mono_ctx hsub hdeps.poll_ok)
+    (AbiCallOk.mono_ctx hsub (hdeps.signal_ok (fun _ => {})))
+    (AbiCallOk.mono_ctx hsub hdeps.sysconf_ok)
+    (fun acts => AbiCallOk.mono_ctx hsub (hdeps.sigaction_query_ok acts))
+    (fun acts bs => AbiCallOk.mono_ctx hsub (hdeps.sigaction_set_ok acts bs))
+    hmake
+    (fun ab0 base hab0 hmin hpg hlim =>
+      lang_start_once_init_ok onExit pl ctx ab0 tp auxvPtr base
+        dqTidOut dqLse dqCleanupVtab dqOnce dqPanic dqRoot dqPoison dqLibc dqAuxv
+        lseFlag auxPairs dropGlueStack lineWriterPre lineWriterPost
+        hlk.toLangStartCleanupLinked hclCode hab0 htls_al hmin hpg hlim haux_51 haux_nz haux_bnd
+        (AbiCallOk.mono_ctx hsub hdrop_glue) (AbiCallOk.mono_ctx hsub hdeps.getauxval_ok)
+        (AbiCallOk.mono_ctx hsub (hdeps.sigaltstack_disable_ok base))
+        (AbiCallOk.mono_ctx hsub (hdeps.munmap_ok base)) (AbiCallOk.mono_ctx hsub hdeps.errno_ok))
+    (AbiCallOk.mono_ctx hsub hdeps.errno_ok)
+    hcas8_acq
+    (AbiCallOk.mono_ctx hsub hmain)
+  have hV4 := langStart_abiCallOk_of_v4_lower (vg := .gib64) (onExit := onExit) (pl := pl) (ctx := ctx)
+    (tp := tp) (auxvPtr := auxvPtr) (mainDataPtr := mainDataPtr) (vtablePtr := vtablePtr)
+    (mainFnAddr := mainFnAddr) (argcVal := rb.x2) (argvVal := rb.x3) (retCode := retCode)
+    (dqLse := dqLse) (dqThr := dqThr) (dqLibc := dqLibc) (dqAuxv := dqAuxv) (dqVt := dqVt)
+    (dqCleanupVtab := dqCleanupVtab) (dq1 := dq1) (dq2 := dq2) (lseFlag := lseFlag) (thrByte := thrByte)
+    (auxPairs := auxPairs) (stdinBytes := stdinBytes) (e1 := e1) (e2 := e2)
+    (mainStack := mainStack) (cleanupBodyStack := 96 + Nat.max dropGlueStack 304)
+    (mainPre := langStartMainEnvPre pl tp dqLse dqPanic dqLibc dq1 dq2 lseFlag stdinBytes e1 e2 P_main)
+    (mainPost := langStartMainInitPost pl tp dqTidOut dqLse dqOnce dqPanic dqLibc lseFlag lineWriterPre postMainRest)
+    (mainFrame := mainFrame) (postMainFrame := postMainFrame)
+    (P_main := P_main ∗ langStartThreadInfoGlobals pl dqPanic dqRoot dqPoison) (finalRest := emp)
+    (cleanupPre := cleanupPre) (cleanupPost := cleanupPost) (outPost := outPost)
+    hlk.unix_align hlk.unix_bound hlk.cleanup_align hLower
+    (by dsimp only [langStartMainEnvPre, langStartThreadInfoGlobals, mainFrame]; sep_perm)
+    (fun base => by dsimp only [langStartMainInitPost, langStartThreadInfoGlobals, mainFrame,
+      cleanupPre, postMainFrame]; sep_perm)
+    (fun base _ _ _ => by dsimp only [cleanupPost, postMainFrame, outPost, langStartUnixPostGlobals]; sep_cancel)
+  have hcap' : 256 + Nat.max 544 (Nat.max mainStack (96 + (96 + Nat.max dropGlueStack 304))) ≤ cap := by
+    change 256 + max 544 (max mainStack (192 + max dropGlueStack 304)) ≤ cap at hcap
+    change 256 + max 544 (max mainStack (96 + (96 + max dropGlueStack 304))) ≤ cap
+    omega
+  have hReach := (AbiCallOk.def_iff.mp hV4) rb cap hsp_al hcap'
+  dsimp only at hReach
+  refine Reaches.conseq ?_ (fun pc' => ?_) hReach
+  · have hp : rb.x0 = mainDataPtr ∧ rb.x1 = vtablePtr ∧ rb.x2 = rb.x2 ∧ rb.x3 = rb.x3 ∧
+        rb.x4.truncate 32 = 0#32 ∧
+        (e1.kind = .stdio ∨ e1.kind = .localFile) ∧ (e2.kind = .stdio ∨ e2.kind = .localFile) ∧
+        (lookupAuxvFirst auxPairs 51#64).toNat ≤ altStackAuxBound .gib64 ∧
+        (∀ p ∈ auxPairs, p.1 ≠ 0#64) ∧ auxvPtr.toNat + (auxPairs.length + 1) * 16 ≤ 2 ^ 64 :=
+      ⟨hx0, hx1, rfl, rfl, hw4, he1, he2, haux_51, haux_nz, haux_bnd⟩
+    dsimp only [ctx, langStartUnixInitGlobals]
+    rw [← vaSlotsAt_gib64]
+    refine Entails.trans (pure_sepConj_intro_left hp Entails.rfl) (by sep_perm)
+  · refine sepConj_mono Entails.rfl (sepExists_mono fun rb' => ?_)
+    refine sepConj_mono Entails.rfl (sepConj_mono Entails.rfl (sepConj_mono Entails.rfl ?_))
+    refine pure_sepConj_elim_left fun hr0 => ?_
+    refine sepExists_mono fun base => ?_
+    refine pure_sepConj_elim_left fun ⟨hmin, hpg, hlim⟩ => ?_
+    dsimp only [outPost]
+    exact pure_sepConj_intro_left ⟨hr0, hmin, hpg, hlim⟩ (by sep_perm)
 
 /-- Symbol-level `@[fn_spec]` contract for `_RNvNtCsiKaSbYLw9fL_3std2rt19lang_start_internal`
     when `main` initializes `STDOUT` (e.g. `LineCountCli`). -/
@@ -601,62 +489,139 @@ theorem lang_start_internal_uninit_ok_of_deps (onExit : ProcessOutcome → Prop)
         dqTidOut dqLse dqThr dqLibc dqAuxv dqVt dqCleanupVtab dqPanic dqRoot dqPoison dq1 dq2
         lseFlag thrByte auxPairs stdinBytes e1 e2 mainStack initStack
         P_main stdoutInitPost postMainRest) := by
+  rw [AbiCallOk.def_iff]
   intro rb cap hsp_al hcap
   dsimp only [langStartInternalUninitSpec, langStartEntryPre, langStartExitPostCommon] at hcap ⊢
-  obtain ⟨hcap_eq, hst544, hst_main, hst_cl⟩ := lang_start_stack_split hcap
-  let stackTail := cap - 256; rw [hcap_eq]
-  apply Reaches.assert_pure (φ := 256 + stackTail ≤ rb.sp.toNat)
-    (by dsimp only [StackBelow]; sep_frame); intro hsp_cap
-  apply Reaches.assert_pure (φ := rb.x0 = mainDataPtr ∧ rb.x1 = vtablePtr ∧
-      rb.x4.truncate 32 = 0#32 ∧ (vtablePtr + 40#64).toNat % 8 = 0 ∧
-      (tp + currentThreadIdTlsOff pl).toNat % 8 = 0 ∧
-      (e1.kind = .stdio ∨ e1.kind = .localFile) ∧ (e2.kind = .stdio ∨ e2.kind = .localFile) ∧
-      (lookupAuxvFirst auxPairs 51#64).toNat ≤ 2 ^ 35 ∧
-      (∀ p ∈ auxPairs, p.1 ≠ 0#64) ∧ auxvPtr.toNat + (auxPairs.length + 1) * 16 ≤ 2 ^ 64)
-    (by generalize altStackTotalPgLen auxPairs = pgLen; sep_frame)
-  rintro ⟨hx0, hx1, hw4, hvtab_al, htls_al, he1, he2, haux_51, haux_nz, haux_bnd⟩
-  have hpre1 := lang_start_init_and_main_reaches onExit pl calleeCtx rb stackTail mainStack
-    tp auxvPtr mainDataPtr vtablePtr mainFnAddr retCode
-    dqLse dqThr dqLibc dqAuxv dqVt dqCleanupVtab dqPanic dqRoot dqPoison dq1 dq2
-    lseFlag thrByte auxPairs stdinBytes e1 e2 P_main
-    (langStartMainUninitPost pl tp dqTidOut dqLse dqPanic dqLibc lseFlag stdoutInitPre postMainRest)
-    hlk hdeps hsp_al hst544 hst_main hx0 hx1 hw4 hvtab_al htls_al he1 he2 haux_51 haux_nz haux_bnd hmain
-  refine Reaches.trans (Reaches.mono_pre
-    (by generalize altStackTotalPgLen auxPairs = pgLen; sep_frame) hpre1) fun _ => ?_
-  apply Reaches.pure_left; rintro rfl; apply Reaches.exists_left; intro rbM
-  apply Reaches.exists_left; intro base; apply Reaches.pure_left
-  rintro ⟨hrbM_sp, hrbM_fp, hrbM_simd, hretM, hbase_min, hbase_pg, hbase_lim⟩
-  let ctxSub := CodeAtomLoaded makeHandlerAtom pl ∗ CodeAtomLoaded aarch64_cas8_relaxAtom pl ∗ calleeCtx
-  have hsub : ctxSub ⊢ calleeCtx := by dsimp [ctxSub]; sep_frame
-  have hcl := lang_start_cleanup_uninit_reaches onExit pl ctxSub rb rbM stackTail initStack
-    tp auxvPtr base
-    dqLse dqCleanupVtab .full dqPanic dqRoot dqPoison .full dqLibc dqAuxv
-    lseFlag auxPairs stdoutInitPre stdoutInitPost
-    (ptsToU64 (tp + currentThreadIdTlsOff pl) dqTidOut 1#64 ∗
-      langStartSigActionsPost ∗ sigMaskOwn 0#64 ∗
-      MuslSigactionGlobals pl ∗ ptsTo (pl.symAddr "__libc" + 1#64) dqThr [thrByte] ∗
-      ptsToU64 (pl.symAddr "__libc" + 0x30#64) dqLibc 4096#64 ∗
-      ptsToU64 (vtablePtr + 40#64) dqVt mainFnAddr ∗
-      ptsToU8 (unixGlobalsAddr pl + 4#64) .full 1#8 ∗ ptsToU64 (unixGlobalsAddr pl + 16#64) .full 1#64 ∗
-      ptsToU64 (unixGlobalsAddr pl + 24#64) .full rb.x2 ∗ ptsToU64 (unixGlobalsAddr pl + 32#64) .full rb.x3 ∗
-      ptsToU64 (unixGlobalsAddr pl + 96#64) .full 1#64 ∗ postMainRest)
-    hlk.toLangStartCleanupLinked hsp_al hsp_cap hst_cl
-    hbase_min hbase_pg hbase_lim haux_51 haux_nz haux_bnd hrbM_sp hrbM_fp hrbM_simd
-    (AbiCallOk.mono_ctx hsub hstdout_init) (AbiCallOk.mono_ctx hsub hdeps.getauxval_ok)
-    (AbiCallOk.mono_ctx hsub (hdeps.sigaltstack_disable_ok base))
-    (AbiCallOk.mono_ctx hsub (hdeps.munmap_ok base)) (AbiCallOk.mono_ctx hsub hdeps.errno_ok)
-  refine Reaches.mono_pre ?_ (Reaches.mono_post ?_ hcl)
-  · dsimp only [ctxSub, langStartCodeCtx, langStartMainUninitPost,
-      langStartCleanupPreCommon, langStartThreadInfoGlobals]; sep_frame
-  · intro pc'; refine sepConj_mono_right _ (sepExists_mono fun rb' => ?_)
-    rw [hretM]; dsimp only [ctxSub, langStartCodeCtx, langStartCleanupPostCommon,
-      langStartUnixPostGlobals, langStartThreadInfoGlobals]
-    generalize altStackTotalPgLen auxPairs = pgLen at hbase_lim ⊢
-    have hpureOut : (retCode.signExtend 64 = retCode.signExtend 64) ∧
-        MMAP_MIN_ADDR ≤ base.toNat ∧ base.toNat % PAGE_SIZE = 0 ∧ base.toNat + pgLen ≤ USER_VA_LIMIT :=
-      ⟨rfl, hbase_min, hbase_pg, hbase_lim⟩
-    refine sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ ?_))
-    refine Entails.trans ?_ (sepExists_intro _ base); sep_frame
+  refine reaches_pull_pure_ls fun ⟨hx0, hx1, hw4, _hvtab_al, _htls_al, he1, he2, haux_51, haux_nz, haux_bnd⟩ => ?_
+  let ctx := langStartCodeCtx pl ∗ calleeCtx
+  have hsub : ctx ⊢ calleeCtx := by dsimp only [ctx]; sep_cancel
+  have hclCode : ctx ⊢ langStartCleanupCodeCtx pl := by
+    dsimp only [ctx, langStartCodeCtx]; sep_cancel
+  have hcas8_relax := AbiCallOk.mono_ctx (ctx' := ctx)
+    (by dsimp only [ctx, langStartCodeCtx]; sep_cancel)
+    (aarch64_cas8_relax_sym_ok (onExit := onExit) dqLse lseFlag 0#64 hlk.sym_cas8_relax)
+  have hcas8_acq := AbiCallOk.mono_ctx (ctx' := ctx)
+    (by dsimp only [ctx, langStartCodeCtx, langStartCleanupCodeCtx]; sep_cancel)
+    (aarch64_cas8_acq_sym_ok (onExit := onExit) dqLse lseFlag 0#64 hlk.sym_cas8_acq)
+  have hmake_raw := make_handler_main_at_ok_of_deps .gib64 onExit pl calleeCtx (pl.symAddr "__libc") auxvPtr
+    .full .full dqLibc dqAuxv auxPairs
+    hdeps.sigaltstack_query_ok hdeps.getauxval_ok (mmapAnonRwSpecAt_gib64_eq.symm ▸ hdeps.mmap_ok)
+    hdeps.mprotect_ok hdeps.sigaltstack_set_ok
+    hlk.ven_mk_c8 hlk.ven_mk_dc hlk.ven_mk_110 hlk.ven_mk_128 hlk.ven_mk_148
+  have hmake := AbiCallOk.mono_ctx (ctx' := ctx)
+    (by dsimp only [ctx, langStartCodeCtx]; sep_cancel) hmake_raw
+  let cleanupPre : BitVec 64 → SepProp := fun base =>
+    ptsToU64 (unixGlobalsAddr pl + 80#64) .full (base + 4096#64) ∗
+    ptsToU32 (stdoutGlobalAddr pl + 56#64) .full 3#32 ∗ stdoutInitPre ∗
+    tpidrOwn .discarded tp ∗
+    ptsToU64 (unixGlobalsAddr pl + 88#64) .full 4096#64 ∗
+    ptsToU64 (pl.symAddr "__libc" + 8#64) dqLibc auxvPtr ∗
+    ptsTo auxvPtr dqAuxv (encodeAuxvPairs auxPairs) ∗
+    ErrnoOwn ∗ altStackInstalled base auxPairs ∗
+    langStartThreadInfoGlobals pl dqPanic dqRoot dqPoison
+  let cleanupPost : BitVec 64 → SepProp := fun base =>
+    ptsToU64 (unixGlobalsAddr pl + 80#64) .full (base + 4096#64) ∗
+    ptsToU32 (stdoutGlobalAddr pl + 56#64) .full 0#32 ∗ stdoutInitPost ∗
+    tpidrOwn .discarded tp ∗
+    ptsToU64 (unixGlobalsAddr pl + 88#64) .full 4096#64 ∗
+    ptsToU64 (pl.symAddr "__libc" + 8#64) dqLibc auxvPtr ∗
+    ptsTo auxvPtr dqAuxv (encodeAuxvPairs auxPairs) ∗
+    ErrnoOwn ∗ sigAltStackOwn { sp := 0#64, size := 0#64, ssFlags := SS_DISABLE } ∗
+    physMem (altStackTotalPgLen auxPairs - 4096) ∗
+    langStartThreadInfoGlobals pl dqPanic dqRoot dqPoison
+  let mainFrame : SepProp :=
+    ptsToU64 (unixGlobalsAddr pl + 24#64) .full rb.x2 ∗
+    ptsToU64 (unixGlobalsAddr pl + 32#64) .full rb.x3 ∗
+    ptsToU64 (unixGlobalsAddr pl + 40#64) dqRoot 0#64 ∗
+    ptsToU32 (unixGlobalsAddr pl + 64#64) .full 0#32 ∗
+    ptsToU8 (unixGlobalsAddr pl + 68#64) dqPoison 0#8 ∗
+    ptsToU64 (unixGlobalsAddr pl + 72#64) .full 0#64
+  let postMainFrame : SepProp :=
+    ptsToU64 (tp + currentThreadIdTlsOff pl) dqTidOut 1#64 ∗
+    ptsToU64 (pl.symAddr "__libc" + 0x30#64) dqLibc 4096#64 ∗ postMainRest
+  let outPost : BitVec 64 → SepProp := fun base =>
+    ptsToU64 (tp + currentThreadIdTlsOff pl) dqTidOut 1#64 ∗
+    ptsToU8 (pl.symAddr "__aarch64_have_lse_atomics") dqLse lseFlag ∗
+    MuslSigactionGlobals pl ∗ ptsTo (pl.symAddr "__libc" + 1#64) dqThr [thrByte] ∗
+    ptsToU64 (pl.symAddr "__libc" + 8#64) dqLibc auxvPtr ∗
+    ptsToU64 (pl.symAddr "__libc" + 0x30#64) dqLibc 4096#64 ∗
+    ptsTo auxvPtr dqAuxv (encodeAuxvPairs auxPairs) ∗ ptsToU64 (vtablePtr + 40#64) dqVt mainFnAddr ∗
+    langStartUnixPostGlobals pl tp base rb.x2 rb.x3 dqPanic dqRoot dqPoison ∗
+    ptsToU32 (cleanupGlobalAddr pl) .full 0#32 ∗
+    ptsToU64 (cleanupVtableAddr pl + 0x20#64) dqCleanupVtab (pl.atomAddr rtCleanupClosureAtom.id) ∗
+    ErrnoOwn ∗ langStartSigActionsPost ∗ sigMaskOwn 0#64 ∗
+    sigAltStackOwn { sp := 0#64, size := 0#64, ssFlags := SS_DISABLE } ∗
+    physMem (altStackTotalPgLen auxPairs - 4096) ∗
+    (ptsToU32 (stdoutGlobalAddr pl + 56#64) .full 0#32 ∗ stdoutInitPost ∗ postMainRest)
+  have hLower := langStart_lower_envCtx (vg := .gib64) (onExit := onExit) (pl := pl) (ctx := ctx)
+    (tp := tp) (auxvPtr := auxvPtr) (mainDataPtr := mainDataPtr) (mainFnAddr := mainFnAddr)
+    (retCode := retCode) (dqLse := dqLse) (dqThr := dqThr) (dqLibc := dqLibc) (dqAuxv := dqAuxv)
+    (dqCleanupVtab := dqCleanupVtab) (dq1 := dq1) (dq2 := dq2) (lseFlag := lseFlag) (thrByte := thrByte)
+    (auxPairs := auxPairs) (stdinBytes := stdinBytes) (e1 := e1) (e2 := e2)
+    mainStack (96 + Nat.max initStack 304)
+    (mainPre := langStartMainEnvPre pl tp dqLse dqPanic dqLibc dq1 dq2 lseFlag stdinBytes e1 e2 P_main)
+    (mainPost := langStartMainUninitPost pl tp dqTidOut dqLse dqPanic dqLibc lseFlag stdoutInitPre postMainRest)
+    (cleanupPre := cleanupPre) (cleanupPost := cleanupPost)
+    (by dsimp only [ctx, langStartCodeCtx, langStartCleanupCodeCtx]; sep_cancel)
+    hlk.ven_ls_7c hlk.ven_ls_b4 hlk.ven_ls_248 hlk.ven_ls_258 hlk.ven_ls_290 hlk.ven_ls_2d8
+    hlk.ven_ls_308 hlk.ven_ls_318 hlk.ven_ls_374 hlk.ven_ls_560 hlk.ven_ls_3a8 hlk.ven_ls_3c0
+    hcas8_relax (AbiCallOk.mono_ctx hsub hdeps.poll_ok)
+    (AbiCallOk.mono_ctx hsub (hdeps.signal_ok (fun _ => {})))
+    (AbiCallOk.mono_ctx hsub hdeps.sysconf_ok)
+    (fun acts => AbiCallOk.mono_ctx hsub (hdeps.sigaction_query_ok acts))
+    (fun acts bs => AbiCallOk.mono_ctx hsub (hdeps.sigaction_set_ok acts bs))
+    hmake
+    (fun ab0 base hab0 hmin hpg hlim =>
+      lang_start_once_uninit_ok onExit pl ctx ab0 tp auxvPtr base
+        dqLse dqCleanupVtab dqPanic dqRoot dqPoison dqLibc dqAuxv
+        lseFlag auxPairs initStack stdoutInitPre stdoutInitPost
+        hlk.toLangStartCleanupLinked hclCode hab0 hmin hpg hlim haux_51 haux_nz haux_bnd
+        (AbiCallOk.mono_ctx hsub hstdout_init) (AbiCallOk.mono_ctx hsub hdeps.getauxval_ok)
+        (AbiCallOk.mono_ctx hsub (hdeps.sigaltstack_disable_ok base))
+        (AbiCallOk.mono_ctx hsub (hdeps.munmap_ok base)) (AbiCallOk.mono_ctx hsub hdeps.errno_ok))
+    (AbiCallOk.mono_ctx hsub hdeps.errno_ok)
+    hcas8_acq
+    (AbiCallOk.mono_ctx hsub hmain)
+  have hV4 := langStart_abiCallOk_of_v4_lower (vg := .gib64) (onExit := onExit) (pl := pl) (ctx := ctx)
+    (tp := tp) (auxvPtr := auxvPtr) (mainDataPtr := mainDataPtr) (vtablePtr := vtablePtr)
+    (mainFnAddr := mainFnAddr) (argcVal := rb.x2) (argvVal := rb.x3) (retCode := retCode)
+    (dqLse := dqLse) (dqThr := dqThr) (dqLibc := dqLibc) (dqAuxv := dqAuxv) (dqVt := dqVt)
+    (dqCleanupVtab := dqCleanupVtab) (dq1 := dq1) (dq2 := dq2) (lseFlag := lseFlag) (thrByte := thrByte)
+    (auxPairs := auxPairs) (stdinBytes := stdinBytes) (e1 := e1) (e2 := e2)
+    (mainStack := mainStack) (cleanupBodyStack := 96 + Nat.max initStack 304)
+    (mainPre := langStartMainEnvPre pl tp dqLse dqPanic dqLibc dq1 dq2 lseFlag stdinBytes e1 e2 P_main)
+    (mainPost := langStartMainUninitPost pl tp dqTidOut dqLse dqPanic dqLibc lseFlag stdoutInitPre postMainRest)
+    (mainFrame := mainFrame) (postMainFrame := postMainFrame)
+    (P_main := P_main ∗ langStartThreadInfoGlobals pl dqPanic dqRoot dqPoison) (finalRest := emp)
+    (cleanupPre := cleanupPre) (cleanupPost := cleanupPost) (outPost := outPost)
+    hlk.unix_align hlk.unix_bound hlk.cleanup_align hLower
+    (by dsimp only [langStartMainEnvPre, langStartThreadInfoGlobals, mainFrame]; sep_perm)
+    (fun base => by dsimp only [langStartMainUninitPost, langStartThreadInfoGlobals, mainFrame,
+      cleanupPre, postMainFrame]; sep_perm)
+    (fun base _ _ _ => by dsimp only [cleanupPost, postMainFrame, outPost, langStartUnixPostGlobals]; sep_cancel)
+  have hcap' : 256 + Nat.max 544 (Nat.max mainStack (96 + (96 + Nat.max initStack 304))) ≤ cap := by
+    change 256 + max 544 (max mainStack (192 + max initStack 304)) ≤ cap at hcap
+    change 256 + max 544 (max mainStack (96 + (96 + max initStack 304))) ≤ cap
+    omega
+  have hReach := (AbiCallOk.def_iff.mp hV4) rb cap hsp_al hcap'
+  dsimp only at hReach
+  refine Reaches.conseq ?_ (fun pc' => ?_) hReach
+  · have hp : rb.x0 = mainDataPtr ∧ rb.x1 = vtablePtr ∧ rb.x2 = rb.x2 ∧ rb.x3 = rb.x3 ∧
+        rb.x4.truncate 32 = 0#32 ∧
+        (e1.kind = .stdio ∨ e1.kind = .localFile) ∧ (e2.kind = .stdio ∨ e2.kind = .localFile) ∧
+        (lookupAuxvFirst auxPairs 51#64).toNat ≤ altStackAuxBound .gib64 ∧
+        (∀ p ∈ auxPairs, p.1 ≠ 0#64) ∧ auxvPtr.toNat + (auxPairs.length + 1) * 16 ≤ 2 ^ 64 :=
+      ⟨hx0, hx1, rfl, rfl, hw4, he1, he2, haux_51, haux_nz, haux_bnd⟩
+    dsimp only [ctx, langStartUnixInitGlobals]
+    rw [← vaSlotsAt_gib64]
+    refine Entails.trans (pure_sepConj_intro_left hp Entails.rfl) (by sep_perm)
+  · refine sepConj_mono Entails.rfl (sepExists_mono fun rb' => ?_)
+    refine sepConj_mono Entails.rfl (sepConj_mono Entails.rfl (sepConj_mono Entails.rfl ?_))
+    refine pure_sepConj_elim_left fun hr0 => ?_
+    refine sepExists_mono fun base => ?_
+    refine pure_sepConj_elim_left fun ⟨hmin, hpg, hlim⟩ => ?_
+    dsimp only [outPost]
+    exact pure_sepConj_intro_left ⟨hr0, hmin, hpg, hlim⟩ (by sep_perm)
 
 /-- Symbol-level `@[fn_spec]` contract for `_RNvNtCsiKaSbYLw9fL_3std2rt19lang_start_internal`
     when `main` never initializes `STDOUT`. -/

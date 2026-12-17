@@ -16,6 +16,7 @@ public import Arm64.Testing.Harness.TestCase
 public import Arm64.Testing.Harness.FpEval
 public import Arm64.Testing.Harness.Compare
 public import Arm64.Testing.Harness.Serve
+public import Arm64.Testing.Harness.SveEvalCli
 public import Arm64.Testing.Harness.SyscallRelCheck
 public import Arm64.Testing.Generators.SyscallTraces
 public import Arm64.Testing.Generators.TrustedSuite
@@ -168,6 +169,12 @@ def main (args : List String) : IO UInt32 := do
   | ["--check-nondet-syscalls", path] =>
     let input ← IO.FS.readFile path
     Arm64.Testing.Harness.runCheckNondetSyscalls input
+  | ["--eval-sve"] =>
+    let input ← (← IO.getStdin).readToEnd
+    Arm64.Testing.Harness.SveEvalCli.runEvalSve input
+  | ["--eval-sve", path] =>
+    let input ← IO.FS.readFile path
+    Arm64.Testing.Harness.SveEvalCli.runEvalSve input
   | ["--demangle-rust-v0"] =>
     let input ← (← IO.getStdin).readToEnd
     for rawLine in input.splitOn "\n" do

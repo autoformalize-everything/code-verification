@@ -11,6 +11,7 @@ module
 
 public import BugInjection.Proofs.Spec.SyntheticKeepOpk.RealSetup
 public import BugInjection.Proofs.Spec.SyntheticKeepOpk.ImplTrace.RealHybrid -- proof-setup: allow-public-import
+public import BugInjection.Proofs.Spec.SyntheticKeepOpk.ImplTrace.X25519Cert -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Swarm.SHARED.SpqrBytesDefs -- proof-setup: allow-public-import
 import DY.Bytes.Basic
 import DY.ALaCarte.Basic

@@ -23,23 +23,9 @@ import Computational.Specifications.Pqxdh.Security.NativeCodecs
 /-!
 # Tight Native Word-RAM Transducer Linkers for Post-Quantum HNDL (`Link1`)
 
-Untrusted, proof-side only (`std3` axioms only). Extends `PqMFTightLink` to decoupled-answer-budget
-HNDL `KeyInd` adversaries (`GameAdvRAMWithinAt` / `GameAdvRAMWithinAns`, where `.dhSecretsResp`
-grows linearly with `min (min b.q_on b.q_total) S.N_dh` up to `nAns = hndlKeyIndAnsBound S b n` and
-`nIO = hndlKeyIndIOBound S b n = nAns + 2 ^ 18`):
-
-1. **Decoupled-`nAns` honest-response & resource certificates (§1):**
-   `HndlRAMHandleLoopHonestResp`, `HndlRAMHandleChainHonestResp`, `HndlRes1`, `HndlRAMRed`, and
-   `HndlLinkGameCtx` (supporting arbitrary `2 ^ 60 ≤ addrBound ≤ 8 * 2 ^ (w - 4)` — covering both
-   `GameAdvRAMWithinAns` at `2 ^ (w - 4)` and `InSecKeyInd1KeyHndl` at `4 * 2 ^ (w - 4)` — with
-   `P_lk.nAns_A := nAns` and no `nIO ≤ 2 ^ 20` cap).
-2. **Unified 1-stage tight linker `hndlLink1_core_tight` (§2):**
-   Links any `HndlRAMRed` + `TightCert1 D_tight R` into a single native macro-free `RAMProgram`
-   running in `pqxdhTimeH S b q_off T_A nIO` steps and `pqxdhDescH D_tight D_A` description bits.
-3. **Concrete HNDL primitive linkers `hndl_kemCca_link_tight` & `hndl_hkdfPrf_link_tight` (§3):**
-   Produce native `KemIndCcaAdv` (`KemIndCcaNativeRAMWithin`) and `HkdfPrfAdv`
-   (`HkdfPrfNativeRAMWithin`) witnesses with exact `KemIndCca` / `HkdfPrf` advantage preservation
-   against `kemCcaAdvOf` / `hkdfPrfAdvOf`.
+Extends `PqMFTightLink` to decoupled-answer-budget HNDL `KeyInd` adversaries (`HndlTightCert1`,
+`HndlRes1`, `HndlLinkGameCtx`, `hndlLink1_core_tight`) and exports concrete tight linkers for
+`KemIndCca`, `HkdfPrf`, `GapSigEufCma`, and `GapDhWithSign`.
 -/
 
 public section
@@ -50,19 +36,17 @@ namespace Computational.Proofs.Hndl.WordRAM.Pqxdh.Link1
 
 open scoped BigOperators ENNReal
 open OracleComp OracleSpec
-open _root_.MainSecurity (BitCodec Fits GameAdvRAMWithinAt GameAdvRAMWithinBudget GameWireCodec
-  LawfulBitCodec OracleRAMTransducer RAMCfg RAMInstr RAMKindBudget RAMMacros RAMPhaseHaltsStepAt
-  RAMProgram RAMSnapshot RAMWidthOK RAMWordWindow ShortAnsAt TargetRAMWithin TransducerWireSpec
-  ansBudgetSum capQ₀ decodeOrDefault eqOnAnsAt evalOracleRAM evalRAMPhase linkOverhead natFieldBits
-  natToBits packBits ramComposeD ramInstrBits ramKindIO ramLinkFactor ramProgramBits ramQueryIOK
-  ramRunHaltsAt ramTime ramTime0 ramTimeK ramWireMax restrictAnsAt routeUnifAssoc runnerIOK
-  specAnsAt stepFuel supportAnsAt wordsFor)
+open _root_.MainSecurity (BitCodec Fits GameAdvRAMWithinAt GameWireCodec LawfulBitCodec
+  OracleRAMTransducer RAMCfg RAMInstr RAMKindBudget RAMMacros RAMProgram RAMSnapshot RAMWidthOK
+  RAMWordWindow ShortAnsAt TargetRAMWithin TransducerWireSpec ansBudgetSum capQ capQ₀
+  decodeOrDefault evalOracleRAM evalRAMPhase linkOverhead natFieldBits packBits ramComposeD
+  ramInstrBits ramKindIO ramLinkFactor ramProgramBits ramRunPhase ramTime ramTime0 ramWireMax
+  restrictAnsAt routeUnifAssoc runnerIOK specAnsAt stepFuel supportAnsAt unpackWords wordsFor)
 open _root_.SignalPqxdh (BoundedAdv Bytes CryptoWellFormedPrimitivesδ DRKey GapDhWithSign
-  GapDhWithSignAdv GapSigEufCma GapSigEufCmaAdv KeyIndAdversary KeyIndResponse Primitives
-  QueryBudget Setup SigQuery gapDhOracleSpec gapDhWithSignExp gapSigEufCmaExp isDdhChalQuery
-  isPrimQuery isSigChalQuery keyIndSpec kyberCtLen kyberPkLen primBaseImpl primImpl primSpec
-  sampleBytes32 sampleDRKey96 sampleKemKeyGen sampleRandom64 sigAndDdhSpec sigOracleSpec
-  word256ToBytes)
+  GapDhWithSignAdv GapSigEufCma GapSigEufCmaAdv KeyIndAdversary Primitives QueryBudget Setup
+  SigQuery gapDhOracleSpec gapDhWithSignExp gapSigEufCmaExp isDdhChalQuery isPrimQuery
+  isSigChalQuery keyIndSpec kyberCtLen kyberPkLen primBaseImpl primImpl primSpec sampleBytes32
+  sampleDRKey96 sampleKemKeyGen sampleRandom64 sigAndDdhSpec sigOracleSpec)
 open _root_.SignalPqxdh.NativeCodecs (enc instBitCodecDRKey instBitCodecKeyIndQuery
   instBitCodecKeyIndResponse instBitCodecPrimQuery)
 open _root_.SignalPqxdh.Security (keyIndKindCounts keyIndQueryKind stepCostBudgetRAM
@@ -73,8 +57,8 @@ open _root_.SignalPqxdh.Security.Abstract (GapDhNativeRAMWithin GapSigNativeRAMW
   SpqrOutBounded instBitCodecKeyIndSigma pqxdhAddrBudget pqxdhDescH pqxdhTimeH primAnsBudget
   ramWireMin sigAndDdhAnsBudget)
 open _root_.SignalPqxdh.Hndl (HkdfPrf HkdfPrfAdv HkdfPrfNativeRAMWithin HkdfPrfQuery
-  KemCcaQuery KemIndCca KemIndCcaAdv KemIndCcaNativeRAMWithin hkdfPrfAnsBudget hkdfPrfExp
-  hkdfPrfSpec hndlKeyIndAnsBound hndlKeyIndAnsBudget hndlKeyIndIOBound instBitCodecHkdfPrfQuery
+  KemIndCca KemIndCcaAdv KemIndCcaNativeRAMWithin hkdfPrfAnsBudget hkdfPrfExp hkdfPrfSpec
+  hndlKeyIndAnsBound hndlKeyIndAnsBudget hndlKeyIndIOBound instBitCodecHkdfPrfQuery
   instBitCodecHkdfPrfSigma instBitCodecKemCcaQuery instBitCodecKemCcaSigma kemCcaAnsBudget
   kemCcaSpec kemIndCcaExp)
 open Computational.Proofs.MainSecurity.BitCodecProofs (lawfulBitCodec_bool lawfulBitCodec_prod)
@@ -83,12 +67,15 @@ open Computational.Proofs.WordRAM.Abstract.ShortAnsWitness (answersFitAt_sum enc
   encode_prod_len hkdfDerive96_byte_lens primImpl_shortAnsAt shortAnsAt_sigmaCodec_iff
   shortAnsAt_sum_inl_iff shortAnsAt_sum_inr_iff sigAndDdh_stateless_shortAnsAt sigSign_byte_len)
 open Computational.Proofs.WordRAM.Compile.Interface (numRegs)
-open Computational.Proofs.WordRAM.Compile.PqMFTightReloc (RawStats1 link1_ramProgramBits_le_tight)
+open Computational.Proofs.WordRAM.Compile.PqMFTightReloc (RawStats1 countMacro
+  link1_ramProgramBits_le_tight)
 open Computational.Proofs.WordRAM.Form1.NativeCodecsLawful (lawful_bytes lawful_keyIndQuery)
+open Computational.Proofs.WordRAM.Form1.Pqxdh.AbstractBridge (pqxdhRAMTimeMin_le_addrBudget
+  pqxdhTimeH_le_addrBudget)
 open Computational.Proofs.WordRAM.Form1.Pqxdh.UnboundedAssembly (AdvGameBounded GdhInHonest
-  KeyIndAdvOK PrimAnsHonest RAMHandleChainHaltsByKind RAMHandleLoopHaltsByKind SigDdhAnsHonest
-  SigInHonest UnitInHonest gdhChalPreds isGameKind isQueryBoundP_mono_pred
-  keyIndBoundedAdv_advGameBounded liftChalPred pqChalAnsBudget sigChalPreds)
+  KeyIndAdvOK RAMHandleChainHaltsByKind RAMHandleLoopHaltsByKind SigDdhAnsHonest SigInHonest
+  UnitInHonest gdhChalPreds isGameKind isQueryBoundP_mono_pred keyIndBoundedAdv_advGameBounded
+  liftChalPred pqChalAnsBudget sigChalPreds)
 open Computational.Proofs.WordRAM.Link.NativePhaseReloc (CapMode ModeSpec RAMDataFits
   ShortAnsNonemptyAt clsPredThreeRightSum clsPredTwoSum linkRegs modeCapTotal modeNumClasses
   modeSpec_threeRightSum modeSpec_twoSum packBits_mem_lt ramInstrBits_ge_six wordsFor_le_self)
@@ -96,13 +83,12 @@ open Computational.Proofs.WordRAM.Link.NativeRelocCap (liftPred)
 open Computational.Proofs.WordRAM.Link.PqxdhLink1Witness (assocDom capQ_simulateQ_routeUnifAssoc
   isQueryBoundP_routeUnifAssoc pqChalAnsBudget_eq_sigAndDdh primBaseImpl_liftTarget_inl_run
   primBaseImpl_liftTarget_inr_mem sampleBytes32_len shortAnsNonemptyAt_primSpec
-  shortAnsNonemptyAt_sigAndDdh shortAnsNonemptyAt_sum
-  sigPkGen_honest_and_fit simulateQ_routeUnifAssoc_split
-  simulateQ_stateful_capQ_eq_of_restrictAnsAt simulateQ_stateful_eq_of_honest
-  unifAssocBridge_toQueryImpl x25519Base_pair_honest_and_fit)
+  shortAnsNonemptyAt_sigAndDdh shortAnsNonemptyAt_sum sigPkGen_honest_and_fit
+  simulateQ_routeUnifAssoc_split simulateQ_stateful_capQ_eq_of_restrictAnsAt
+  simulateQ_stateful_eq_of_honest unifAssocBridge_toQueryImpl x25519Base_pair_honest_and_fit)
 open Computational.Proofs.WordRAM.Link.PqxdhLink2Witness (simulateQ_capQ_eq_of_restrictAnsAt)
 open Computational.Proofs.WordRAM.Link.TransducerLink1 (FallbackSpec Link1Params
-  restrictHonest supportHonest)
+  ramRunHaltsAt_weaken_memOK restrictHonest simulateQ_eq_of_honest supportHonest)
 open Computational.Proofs.Hndl.WordRAM.Pqxdh.Link1At (FallbackSpecAt
   hndlAnsCapFallbackCode hndlAnsCapFallback_spec perQueryLinkStepsAt prog_halts_at
   prog_obs_honest_at)
@@ -240,6 +226,30 @@ structure HndlLinkGameCtx {ιG : Type} (G : OracleSpec ιG) [BitCodec G.Domain]
   hAdvBnd : AdvGameBounded g_game b.q_total counts n oa
   hAdvOK : advOK oa
 
+/-- Generic `HndlLinkGameCtx` constructor for `keyIndSpec S` at arbitrary `maxAns`, `ansA`, `nIO`. -/
+theorem mkKeyIndLinkCtxAt {S : Setup} {P : Primitives}
+    (hP : CryptoWellFormedPrimitivesδ P) (hSpqr : SpqrOutBounded P)
+    {b : QueryBudget} {addrBound w n maxAns nIO T_A D_A : ℕ}
+    {ansA : (keyIndSpec S).Domain → ℕ}
+    (hw : RAMWordWindow w) (hAddrLo : 2 ^ 60 ≤ addrBound) (hAddrHi : addrBound ≤ 8 * 2 ^ (w - 4))
+    (hn : ramWireMin ≤ n) (hnMax : n ≤ ramWireMax)
+    (hnLeAns : n ≤ maxAns) (hnAnsIO : maxAns + 2 ^ 18 ≤ nIO)
+    (hOK : RAMWidthOK w (16 * pqxdhAddrBudget S b T_A nIO) nIO) (hDA : Fits w D_A)
+    (A : BoundedAdv (KeyIndAdversary S) b)
+    (hA : GameAdvRAMWithinAt (keyIndSpec S) addrBound w n ansA T_A b.q_total D_A A.1.run) :
+    HndlLinkGameCtx (keyIndSpec S) S P b addrBound w n maxAns ansA nIO b.q_ro T_A D_A
+      (keyIndKindCounts b) (keyIndGame S) A.1.run (KeyIndAdvOK S b) :=
+  { hP, hSpqr, hLawG := lawful_keyIndQuery S,
+    hEncPos := fun t => by
+      cases t <;>
+        (simp only [BitCodec.encode, enc, List.length_append, List.length_cons, List.length_nil]
+         omega),
+    hSigG := fun _ _ => rfl, hGameEnc := rfl, hGameKindLt := fun t => (keyIndQueryKind t).isLt,
+    hw, hAddrLo, hAddrHi, hnMin := hn, hnMax, hnLeAns, hnAnsIO,
+    hqOff := Nat.le_add_right b.q_ro b.q_roRoot, hOK, hDA,
+    hCountsLe := ⟨Nat.min_le_right _ _, Nat.min_le_right _ _⟩,
+    hAdv := hA, hAdvBnd := keyIndBoundedAdv_advGameBounded A hA.2, hAdvOK := A.2 }
+
 theorem mkHndlKeyIndCtxAt {S : Setup} {P : Primitives}
     (hP : CryptoWellFormedPrimitivesδ P) (hSpqr : SpqrOutBounded P)
     {b : QueryBudget} {addrBound w n T_A D_A : ℕ}
@@ -254,53 +264,20 @@ theorem mkHndlKeyIndCtxAt {S : Setup} {P : Primitives}
     HndlLinkGameCtx (keyIndSpec S) S P b addrBound w n (hndlKeyIndAnsBound S b n)
       (hndlKeyIndAnsBudget S b n) (hndlKeyIndIOBound S b n) b.q_ro T_A D_A (keyIndKindCounts b)
       (keyIndGame S) A.1.run (KeyIndAdvOK S b) :=
-  { hP, hSpqr, hLawG := lawful_keyIndQuery S,
-    hEncPos := fun t => by
-      cases t <;>
-        (simp only [BitCodec.encode, enc, List.length_append, List.length_cons, List.length_nil]
-         omega),
-    hSigG := fun _ _ => rfl,
-    hGameEnc := rfl, hGameKindLt := fun t => (keyIndQueryKind t).isLt,
-    hw, hAddrLo, hAddrHi, hnMin := hn, hnMax,
-    hnLeAns := by unfold hndlKeyIndAnsBound; omega,
-    hnAnsIO := le_rfl, hqOff := Nat.le_add_right b.q_ro b.q_roRoot, hOK, hDA,
-    hCountsLe := ⟨Nat.min_le_right _ _, Nat.min_le_right _ _⟩,
-    hAdv := hA, hAdvBnd := keyIndBoundedAdv_advGameBounded A hA.2, hAdvOK := A.2 }
-
-theorem mkHndlKeyIndCtx {S : Setup} {P : Primitives}
-    (hP : CryptoWellFormedPrimitivesδ P) (hSpqr : SpqrOutBounded P)
-    {b : QueryBudget} {w n T_A D_A : ℕ}
-    (hw : RAMWordWindow w) (hn : ramWireMin ≤ n) (hnMax : n ≤ ramWireMax)
-    (hOK : RAMWidthOK w (16 * pqxdhAddrBudget S b T_A (hndlKeyIndIOBound S b n))
-      (hndlKeyIndIOBound S b n))
-    (hDA : Fits w D_A)
-    (A : BoundedAdv (KeyIndAdversary S) b)
-    (hA : GameAdvRAMWithinBudget (keyIndSpec S) w n (hndlKeyIndAnsBudget S b n)
-      T_A b.q_total D_A A.1.run) :
-    HndlLinkGameCtx (keyIndSpec S) S P b (2 ^ (w - 4)) w n (hndlKeyIndAnsBound S b n)
-      (hndlKeyIndAnsBudget S b n) (hndlKeyIndIOBound S b n) b.q_ro T_A D_A (keyIndKindCounts b)
-      (keyIndGame S) A.1.run (KeyIndAdvOK S b) :=
-  mkHndlKeyIndCtxAt hP hSpqr hw
-    (Nat.pow_le_pow_right (by decide) (by have := hw.1; omega))
-    (by omega) hn hnMax hOK hDA A hA
+  mkKeyIndLinkCtxAt hP hSpqr hw hAddrLo hAddrHi hn hnMax
+    (by unfold hndlKeyIndAnsBound; omega) le_rfl hOK hDA A hA
 
 /-! ## §2. Local Arithmetic & Tight Single-Stage Core (`hndlLink1_core_tight`) -/
 
 private theorem p_length_lt_pow_of_bits_local {r_A w D_A : ℕ} (p_A : RAMProgram r_A)
     (hDA : Fits w D_A) (hBits : ramProgramBits p_A ≤ D_A) : p_A.length < 2 ^ w := by
-  have hSum : ∀ xs : RAMProgram r_A, xs.length ≤ (xs.map ramInstrBits).sum := by
-    intro xs; induction xs with
+  have hSum : ∀ xs : RAMProgram r_A, xs.length ≤ (xs.map ramInstrBits).sum := fun xs => by
+    induction xs with
     | nil => simp
-    | cons hd tl ih =>
-      have := ramInstrBits_ge_six hd
-      simp only [List.length_cons, List.map_cons, List.sum_cons]; omega
+    | cons hd _ ih =>
+        have := ramInstrBits_ge_six hd
+        simp only [List.length_cons, List.map_cons, List.sum_cons]; omega
   have := hSum p_A; unfold Fits at hDA; unfold ramProgramBits at hBits; omega
-
-private theorem max_cInstr_mono {a b c : ℕ} (h : a ≤ b) :
-    max (max 76 (18 + a)) c ≤ max (max 76 (18 + b)) c :=
-  Nat.max_le.2 ⟨Nat.le_trans (Nat.max_le.2 ⟨Nat.le_max_left _ _,
-    Nat.le_trans (Nat.add_le_add_left h 18) (Nat.le_max_right _ _)⟩) (Nat.le_max_left _ _),
-    Nat.le_max_right _ _⟩
 
 private theorem ramWidthOK_mul_lt {w A nIO : ℕ} (hOK : RAMWidthOK w A nIO) :
     (A + nIO + 1) * (w + 1) < 2 ^ w := by
@@ -330,13 +307,26 @@ private theorem hndlLink1_time_le_local
       rw [show qTot * (85 * (nIO + 1)) = 85 * (qTot * (nIO + 1)) by ring]
       exact Nat.mul_le_mul_left 85 (Nat.mul_le_mul_right (nIO + 1) (Nat.le_succ qTot))
   have h1 : nIO + 1 ≤ (qTot + 1) * (nIO + 1) := Nat.le_mul_of_pos_left _ (Nat.succ_pos _)
-  have hIOGe : 2 ^ 18 + 1 ≤ (qTot + 1) * (nIO + 1) := by omega
   split_ifs with hCmp
   · have := Nat.min_le_left T_unif T_split
     have := Nat.mul_le_mul_right tStep hc0; have := Nat.mul_le_mul_right tStep hc1
-    have := Nat.mul_le_mul hc0 (Nat.le_max_left qk0 qk1)
-    have := Nat.mul_le_mul hc1 (Nat.le_max_right qk0 qk1); omega
+    have := Nat.mul_le_mul hc0 (Nat.le_max_left qk0 qk1); have := Nat.mul_le_mul hc1 (Nat.le_max_right qk0 qk1); omega
   · have := Nat.min_le_right T_unif T_split; omega
+
+private def mkLink1Params {Out : Type} [BitCodec Out] {r_A : ℕ}
+    (R : OracleRAMTransducer) (dOut : Out) (w n_in n nAnsMin addrBound bankSz : ℕ)
+    (mode : CapMode) (linkCaps : Fin 4 → ℕ) (p_A : RAMProgram r_A)
+    (fallbackLen fallbackSteps : ℕ)
+    (fallbackCode : ℕ → RAMProgram (linkRegs R.r (r_A + 1))) : Link1Params R.r r_A :=
+  let stageB := addrBound + bankSz
+  let dfltB := stageB + max 1 (wordsFor w n)
+  { w, n_in, n, nAns_A := nAnsMin, n_q := 2 ^ w - 1, mode, caps := linkCaps,
+    addrBound, bankBase := addrBound, bankSize := bankSz, stageBase := stageB,
+    dfltBase := dfltB, dfltWords := 1, abortOutBase := dfltB + 1,
+    abortOutLen := (BitCodec.encode dOut).length,
+    abortWordVal := (packBits w (BitCodec.encode dOut)).headD 0,
+    p_init := R.initP, p_handle := R.handleP, p_fin := R.finishP, p_A,
+    fallbackLen, fallbackSteps, fallbackCode }
 
 private theorem link1_desc_le_tight_R {ιG : Type} {G : OracleSpec ιG}
     [BitCodec G.Domain] [BitCodec (Σ q : G.Domain, G.Range q)] {Out : Type} [BitCodec Out] {r_A : ℕ}
@@ -359,27 +349,23 @@ private theorem link1_desc_le_tight_R {ιG : Type} {G : OracleSpec ιG}
     dsimp only at hRr hPI hPH hPF hRaw; subst hRr; rw [← hPI, ← hPH, ← hPF] at hRaw
     have hABits192 : ramProgramBits P_lk.p_A < 2 ^ 192 :=
       lt_of_le_of_lt hBitsA (lt_of_lt_of_le hDA (Nat.pow_le_pow_right (by decide) hw192))
-    have hL1 := hRaw.len1_le; have hL2 := hRaw.len2_le; have hL3 := hRaw.len3_le
-    have hW := hRaw.wide_le; have hQ := hRaw.qrys_le; have hH := hRaw.hlts_le; have hM := hRaw.macs_le
-    dsimp only at hL1 hL2 hL3 hW hQ hH hM
+    obtain ⟨_, hL1, hL2, hL3, hW, hQ, hH, hM⟩ := hRaw; dsimp only at hL1 hL2 hL3 hW hQ hH hM
     have hProgBits := link1_ramProgramBits_le_tight P_lk (G := G) hFbSpec N₀ K_pc hN₀ hK hw192
       (by omega) hABits192 hConsts (by omega)
-    have hM1 := Nat.mul_le_mul (max_cInstr_mono hnfb (c := 33 + (2 * K_pc + 2)))
+    have hM1 := Nat.mul_le_mul (show max (max 76 (18 + natFieldBits N₀)) (33 + (2 * K_pc + 2)) ≤
+        max (max 76 (18 + nfbN₀)) (33 + (2 * K_pc + 2)) by omega)
       (show P_lk.p_init.length + P_lk.p_handle.length + P_lk.p_fin.length ≤ L1 + L2 + L3 by omega)
     have hM2 := Nat.mul_le_mul
       (show 1500 + 2 * P_lk.w + 15 * (2 * K_pc + 2) ≤ 1500 + 2 * 192 + 15 * (2 * K_pc + 2) by omega) hQ
     have hM3 := Nat.mul_le_mul_left (140 + 2 * (2 * K_pc + 2)) hH
     have hM4 : (60 + natFieldBits N₀) *
-        (Computational.Proofs.WordRAM.Compile.PqMFTightReloc.countMacro P_lk.p_init +
-         Computational.Proofs.WordRAM.Compile.PqMFTightReloc.countMacro P_lk.p_handle +
-         Computational.Proofs.WordRAM.Compile.PqMFTightReloc.countMacro P_lk.p_fin) = 0 := by
+        (countMacro P_lk.p_init + countMacro P_lk.p_handle + countMacro P_lk.p_fin) = 0 := by
       rw [Nat.eq_zero_of_le_zero hM, Nat.mul_zero]
     have hBA : 516 * ramProgramBits P_lk.p_A ≤ ramLinkFactor * D_A := by
       unfold ramLinkFactor; exact Nat.mul_le_mul (by decide) hBitsA
     have hCst : 70000 + (BitCodec.encode dOut).length ≤ ramComposeD := by unfold ramComposeD; omega
     unfold pqxdhDescH; clear hABits192 hConsts hReloc hDA hFbSpec hFbLen hN₀ hnfb hK hw192; omega
 
-set_option maxHeartbeats 400000 in
 /-- **Tight linear unified 1-stage per-query `ansA` HNDL native linker (`hndlLink1_core_tight`).** -/
 theorem hndlLink1_core_tight {ιG ιW ιT : Type} {G : OracleSpec ιG} {W : OracleSpec ιW}
     {T : OracleSpec ιT} {In Out : Type} [BitCodec In] [BitCodec Out]
@@ -437,102 +423,85 @@ theorem hndlLink1_core_tight {ιG ιW ιT : Type} {G : OracleSpec ιG} {W : Orac
   obtain ⟨hRunA_H, hRunA_C, hRunA_Eq⟩ := hRunA0 () (by decide)
   obtain ⟨T_unif, T_split, qInit, qFin, qKind,
     hTu, hTs, _, hTimeUnif, ⟨htStepKLen, hKindSum⟩, hChainH⟩ := hRes.budgetAndChain
-  obtain ⟨hw64, hw192⟩ := ctx.hw
   let bankSz := min T_unif T_split + nIO + 2
-  let stageB := addrBound + bankSz
-  let dfltB := stageB + max 1 (wordsFor w n)
-  let abortB := dfltB + 1
-  let P_lk : Link1Params R.r r_A :=
-    { w := w, n_in := n_in, n := n, nAns_A := nAnsMin, n_q := 2 ^ w - 1, mode := mode, caps := linkCaps,
-      addrBound := addrBound, bankBase := addrBound, bankSize := bankSz, stageBase := stageB,
-      dfltBase := dfltB, dfltWords := 1, abortOutBase := abortB,
-      abortOutLen := (BitCodec.encode dOut).length,
-      abortWordVal := (packBits w (BitCodec.encode dOut)).headD 0,
-      p_init := R.initP, p_handle := R.handleP, p_fin := R.finishP, p_A := p_A,
-      fallbackLen := fallbackLen, fallbackSteps := fallbackSteps, fallbackCode := fallbackCode dfltB }
+  let dfltB := addrBound + bankSz + max 1 (wordsFor w n)
+  let P_lk := mkLink1Params R dOut w n_in n nAnsMin addrBound bankSz mode linkCaps p_A
+    fallbackLen fallbackSteps (fallbackCode dfltB)
   let T_H := pqxdhTimeH S b q_off T_A nIO
-  have hPow64 : 2 ^ 64 ≤ 2 ^ w := Nat.pow_le_pow_right (by decide) hw64
-  have hPowW192 : 2 ^ w ≤ 2 ^ 192 := Nat.pow_le_pow_right (by decide) hw192
+  have hPow64 : 2 ^ 64 ≤ 2 ^ w := Nat.pow_le_pow_right (by decide) ctx.hw.1
+  have hPowW192 : 2 ^ w ≤ 2 ^ 192 := Nat.pow_le_pow_right (by decide) ctx.hw.2
   have hPowSplit : 16 * 2 ^ (w - 4) = 2 ^ w := by
-    have hEq : w = (w - 4) + 4 := by omega
+    have hEq : w = (w - 4) + 4 := by have := ctx.hw.1; omega
     conv_rhs => rw [hEq, Nat.pow_add]
     ring
-  have hPow60 : 2 ^ 60 ≤ 2 ^ (w - 4) := Nat.pow_le_pow_right (by decide) (by omega)
+  have hPow60 : 2 ^ 60 ≤ 2 ^ (w - 4) := Nat.pow_le_pow_right (by decide) (by have := ctx.hw.1; omega)
   have hW_lt := ramWidthOK_mul_lt ctx.hOK
   have hAddrLtBank : pqxdhAddrBudget S b T_A nIO < 2 ^ (w - 4) := by
-    have : 16 * pqxdhAddrBudget S b T_A nIO < 2 ^ w := by nlinarith
+    have : 16 * pqxdhAddrBudget S b T_A nIO < 2 ^ w := by have := ctx.hw.1; nlinarith only [hW_lt, this]
     omega
-  have hnIOLt : 65 * nIO < 2 ^ w := by nlinarith
+  have hnIOLt : 65 * nIO < 2 ^ w := by have := ctx.hw.1; nlinarith only [hW_lt, this]
+  have hMaxAnsLt : maxAns < 2 ^ w := by have := ctx.hnAnsIO; omega
+  have hFbAt : FallbackSpecAt G P_lk.w P_lk.nAns_A maxAns P_lk.stageBase P_lk.dfltBase P_lk.dfltWords
+      P_lk.fallbackLen P_lk.fallbackSteps ansA P_lk.fallbackCode := hFbSpec (addrBound + bankSz) dfltB hMaxAnsLt
+  have hFbEmpty := hFbAt.toEmptyFallbackSpec.{0}
   have hnMinVal : ramWireMin = 2 ^ 16 := rfl; have hnMaxVal : ramWireMax = 2 ^ 20 := rfl
-  have hBankLt : bankSz < 2 ^ (w - 4) := lt_of_le_of_lt (by
-    have hRamMin : min (pqxdhRAMTime S b nIO) (pqxdhRAMTimeSplit S b q_off nIO) ≤
-        pqxdhAddrBudget S b T_A nIO :=
-      Computational.Proofs.WordRAM.Form1.Pqxdh.AbstractBridge.pqxdhRAMTimeMin_le_addrBudget
-        S b ctx.hqOff T_A nIO
-    have hMinT : 2 * min T_unif T_split + 64 ≤
-        min (pqxdhRAMTime S b nIO) (pqxdhRAMTimeSplit S b q_off nIO) := by
-      clear hCert hPowW192 hPow64 hPow60; omega
+  have hBankLt : P_lk.bankSize < 2 ^ (w - 4) := lt_of_le_of_lt (by
+    have hMin := pqxdhRAMTimeMin_le_addrBudget S b ctx.hqOff T_A nIO
     have hIO_le_addr : 1024 * (nIO + 1) ≤ pqxdhAddrBudget S b T_A nIO := by
       unfold pqxdhAddrBudget pqxdhTimeH linkOverhead; dsimp only
       have : nIO + 1 ≤ (b.q_total + 1) * (nIO + 1) := Nat.le_mul_of_pos_left _ (Nat.succ_pos _)
-      clear hCert hPowW192 hPow64 hPow60; omega
-    dsimp only [bankSz]; clear hCert hPowW192 hPow64 hPow60; omega) hAddrLtBank
-  have hTH_fit : T_H ≤ 2 ^ w := le_of_lt <| lt_of_le_of_lt
-    (Computational.Proofs.WordRAM.Form1.Pqxdh.AbstractBridge.pqxdhTimeH_le_addrBudget
-      S b ctx.hqOff T_A nIO)
-    (lt_of_lt_of_le hAddrLtBank (by omega))
-  have hMaxAnsFit : n + maxAns < 2 ^ w := by
-    have := ctx.hnLeAns; have := ctx.hnAnsIO; omega
+      clear * - this; omega
+    have hT1 : min T_unif T_split * 2 ≤ min (pqxdhRAMTime S b nIO) (pqxdhRAMTimeSplit S b q_off nIO) := by omega
+    unfold Computational.Proofs.WordRAM.Form1.Pqxdh.UnboundedAssembly.pqxdhRAMTimeMin at hMin
+    dsimp only [P_lk, mkLink1Params, bankSz]; clear * - hMin hIO_le_addr hT1; omega) hAddrLtBank
+  have hTH_fit : T_H ≤ 2 ^ w :=
+    le_of_lt <| lt_of_le_of_lt (pqxdhTimeH_le_addrBudget S b ctx.hqOff T_A nIO) (lt_of_lt_of_le hAddrLtBank (by omega))
+  have hMaxAnsFit : n + maxAns < 2 ^ w := by have := ctx.hnLeAns; have := ctx.hnAnsIO; omega
   have hWF_nin := wordsFor_le_self w n_in; have hWF_n := wordsFor_le_self w n
+  have hBitsA_le : ramProgramBits p_A ≤ D_A := le_trans (Nat.le_add_right _ _) hBitsA
   have hLay : P_lk.LayoutOK dOut :=
-    { w_ge := Nat.le_trans (by decide) hw64
+    { w_ge := Nat.le_trans (by decide) ctx.hw.1
       n_in_fit := lt_of_le_of_lt hnIn (lt_of_lt_of_le (by rw [hnMinVal]; decide) hPow64)
       n_fit := lt_of_le_of_lt ctx.hnMax (lt_of_lt_of_le (by rw [hnMaxVal]; decide) hPow64)
-      nAns_fit := by dsimp [P_lk]; omega
+      nAns_fit := by dsimp [P_lk, mkLink1Params]; omega
       n_q_fit := Nat.sub_lt (Nat.two_pow_pos w) Nat.one_pos
-      p_A_fit := p_length_lt_pow_of_bits_local p_A ctx.hDA (by omega)
-      bank_ge_two := by dsimp [P_lk, bankSz]; exact Nat.le_add_left 2 _
-      initWords_le_addr := le_trans (show 1 + wordsFor w n_in ≤ 1 + 2 ^ 16 by rw [hnMinVal] at hnIn; omega)
-        (le_trans (by decide) ctx.hAddrLo)
+      p_A_fit := p_length_lt_pow_of_bits_local p_A ctx.hDA hBitsA_le
+      bank_ge_two := by dsimp [P_lk, mkLink1Params, bankSz]; omega
+      initWords_le_addr := by
+        dsimp [P_lk, mkLink1Params, Link1Params.initWords]
+        exact le_trans (show 1 + wordsFor w n_in ≤ 1 + 2 ^ 16 by rw [hnMinVal] at hnIn; omega)
+          (le_trans (by decide) ctx.hAddrLo)
       initWords_le_bank := by
-        dsimp [P_lk, Link1Params.initWords, bankSz]
-        have : 1 + wordsFor w n_in ≤ nIO + 2 := by
-          have h1 := ctx.hnMin; have h2 := ctx.hnLeAns; have h3 := ctx.hnAnsIO
-          rw [hnMinVal] at hnIn h1; omega
-        exact le_trans this (Nat.add_le_add_right (Nat.le_add_left nIO _) 2)
-      qWords_le_bank := le_trans
-        (show 1 + wordsFor w n ≤ nIO + 2 by have := ctx.hnLeAns; have := ctx.hnAnsIO; omega)
-        (Nat.add_le_add_right (Nat.le_add_left nIO _) 2)
-      addr_le_bank := le_rfl, bank_le_stage := le_rfl, stage_le_dflt := le_rfl, dflt_le_abort := le_rfl
+        dsimp [P_lk, mkLink1Params, Link1Params.initWords, bankSz]
+        have := ctx.hnMin; have := ctx.hnLeAns; have := ctx.hnAnsIO; unfold ramWireMin at *; omega
+      qWords_le_bank := by dsimp [P_lk, mkLink1Params, bankSz]; have := ctx.hnLeAns; have := ctx.hnAnsIO; omega
+      addr_le_bank := le_rfl, bank_le_stage := le_rfl
+      stage_le_dflt := by dsimp [P_lk, mkLink1Params]; omega, dflt_le_abort := le_rfl
       total_lt_pow := by
-        dsimp [P_lk, Link1Params.totalAddrBound, abortB, dfltB, stageB]
-        have : max 1 (wordsFor w n) ≤ n + 1 := Nat.max_le.2 ⟨by omega, by omega⟩
-        have : n ≤ 2 ^ 20 := ctx.hnMax
-        have := ctx.hAddrHi
-        clear hCert hPowW192 hPow64 hW_lt; omega
-      dOut_len_le_w := le_trans hdOutLen (le_trans (by decide) hw64)
+        dsimp [P_lk, mkLink1Params, Link1Params.totalAddrBound, bankSz]
+        have hBk : min T_unif T_split + nIO + 2 < 2 ^ (w - 4) := hBankLt
+        have hM : max 1 (wordsFor w n) ≤ n + 1 := Nat.max_le.2 ⟨by omega, by omega⟩
+        have hA := ctx.hAddrHi; have hN : n ≤ 2 ^ 20 := ctx.hnMax
+        clear * - hBk hM hA hN hPow60 hPowSplit; omega
+      dOut_len_le_w := le_trans hdOutLen (le_trans (by decide) ctx.hw.1)
       abortOutLen_eq := rfl, abortWordVal_eq := rfl }
-  have hFbAt : FallbackSpecAt G P_lk.w P_lk.nAns_A maxAns P_lk.stageBase P_lk.dfltBase P_lk.dfltWords
-      P_lk.fallbackLen P_lk.fallbackSteps ansA P_lk.fallbackCode :=
-    hFbSpec stageB dfltB (by omega)
-  have hFbEmpty := hFbAt.toEmptyFallbackSpec.{0}
   have hDL : ramProgramBits P_lk.prog + (BitCodec.encode dOut).length ≤ pqxdhDescH D_tight D_A := by
     have hTot192 : P_lk.totalAddrBound < 2 ^ 192 := lt_of_lt_of_le hLay.total_lt_pow hPowW192
     have hAbWordLt : P_lk.abortWordVal < 2 ^ 192 := by
-      dsimp only [P_lk]; rcases hpk : packBits w (BitCodec.encode dOut) with _ | ⟨v, tl⟩
+      dsimp [P_lk, mkLink1Params]; rcases hpk : packBits w (BitCodec.encode dOut) with _ | ⟨v, tl⟩
       · simp
       · exact lt_of_lt_of_le (packBits_mem_lt (BitCodec.encode dOut) (by rw [hpk]; simp)) hPowW192
     have hT : P_lk.bankBase ≤ P_lk.totalAddrBound ∧ P_lk.bankSize ≤ P_lk.totalAddrBound ∧
         P_lk.stageBase ≤ P_lk.totalAddrBound ∧ P_lk.dfltBase ≤ P_lk.totalAddrBound ∧
         P_lk.abortOutBase ≤ P_lk.totalAddrBound := by
-      dsimp only [P_lk, Link1Params.totalAddrBound, abortB, dfltB, stageB]; omega
-    exact link1_desc_le_tight_R R P_lk dOut rfl rfl rfl hCert (G := Link1At.emptySpec.{0}) hFbEmpty hw192 hFbLen
-      ctx.hDA (le_trans (Nat.le_add_right _ _) hBitsA) hdOutLen
+      dsimp only [P_lk, mkLink1Params, Link1Params.totalAddrBound]; omega
+    exact link1_desc_le_tight_R R P_lk dOut rfl rfl rfl hCert hFbEmpty ctx.hw.2 hFbLen ctx.hDA hBitsA_le hdOutLen
       ⟨lt_of_le_of_lt hT.1 hTot192, lt_of_le_of_lt hT.2.1 hTot192, lt_of_le_of_lt hT.2.2.1 hTot192,
        lt_of_le_of_lt hT.2.2.2.1 hTot192, lt_of_le_of_lt hT.2.2.2.2 hTot192,
-       lt_of_le_of_lt hdOutLen (by decide), hAbWordLt,
-       lt_of_le_of_lt (Nat.add_le_add_left (le_trans hWF_nin hnIn) 1) (by rw [hnMinVal]; decide)⟩
-  clear hCert hPowW192 hPow64 hPow60
+       lt_of_le_of_lt hdOutLen (by decide), hAbWordLt, by
+         dsimp only [P_lk, mkLink1Params, Link1Params.initWords]
+         exact lt_of_le_of_lt (Nat.add_le_add_left (le_trans hWF_nin hnIn) 1) (by rw [hnMinVal]; decide)⟩
+  clear hCert hPow64 hPowW192 hPowSplit hPow60 hW_lt hAddrLtBank hnIOLt hBankLt hWF_n
   let kindOf : G.Domain → Fin 2 := fun gq => ⟨ws.game.kind gq, hGameKindLt gq⟩
   let stepMax : Fin 2 → ℕ :=
     if stepCostBudgetRAM S b ≤ stepCostBudgetSplitRAM S b q_off then fun _ => R.tStep
@@ -546,7 +515,7 @@ theorem hndlLink1_core_tight {ιG ιW ιT : Type} {G : OracleSpec ιG} {W : Orac
       (hAdvBnd.2.1 k)
   have hStepFuel : ∀ gq : G.Domain, (BitCodec.encode gq).length ≤ P_lk.n →
       stepFuel P_lk.w R.tStep R.tStepK ws.game gq ≤ stepMax (kindOf gq) := by
-    intro gq hLen; dsimp only [P_lk, stepMax]; unfold stepFuel
+    intro gq hLen; dsimp only [P_lk, mkLink1Params, stepMax]; unfold stepFuel
     split_ifs
     · rcases R.tStepK with _ | ⟨_, _⟩ <;> [exact le_rfl; exact Nat.min_le_left _ _]
     · rcases hKeq : R.tStepK with _ | ⟨hd, tl⟩
@@ -576,32 +545,30 @@ theorem hndlLink1_core_tight {ιG ιW ιT : Type} {G : OracleSpec ιG} {W : Orac
       split_ifs with hC
       · rw [Nat.min_eq_left hC]; exact Nat.le_add_right _ _
       · rw [Nat.min_eq_right (Nat.le_of_not_le hC)]; exact Nat.le_add_right _ _
-    have hRTU_ge : 1024 ≤ pqxdhRAMTime S b nIO := by
-      clear * -; unfold pqxdhRAMTime ramTime ramTime0; omega
+    have hRTU_ge : 1024 ≤ pqxdhRAMTime S b nIO := by clear * -; unfold pqxdhRAMTime ramTime ramTime0; omega
     have hRTS_ge : 1024 ≤ pqxdhRAMTimeSplit S b q_off nIO := by
       clear * -; unfold pqxdhRAMTimeSplit ramTime ramTime0; omega
-    dsimp only [P_lk, perQueryLinkStepsAt, Link1Params.initWords, bankSz]; rw [hStepSumEq]
-    exact le_trans (hndlLink1_time_le_local hw192 (by have := ctx.hnMin; omega) ctx.hnLeAns ctx.hnAnsIO
+    have hWF_nin := wordsFor_le_self w n_in
+    dsimp only [P_lk, mkLink1Params, perQueryLinkStepsAt, Link1Params.initWords, bankSz]; rw [hStepSumEq]
+    exact le_trans (hndlLink1_time_le_local ctx.hw.2 (by have := ctx.hnMin; omega) ctx.hnLeAns ctx.hnAnsIO
       ctx.hCountsLe.1 ctx.hCountsLe.2 hRTU_ge hRTS_ge hTu hTs hTimeUnif hKindSum
       (stepCostBudgetRAM S b ≤ stepCostBudgetSplitRAM S b q_off)) hTH_ge
   let Inv_loop := RAMHandleLoopHaltsByKind ws R w RAMMacros.none 2 qKind qFin n bankSz ansW_raw
   let Inv_honest := HndlRAMHandleLoopHonestResp ws R w RAMMacros.none 2 n ansA honestW
-  have hInitH : ∀ x : In, (BitCodec.encode x).length ≤ P_lk.n_in →
+  have hInIO : ∀ x : In, (BitCodec.encode x).length ≤ P_lk.n_in → (ws.cIn.encode x).length ≤ nIO := by
+    intro x hx; rw [hWireIn]; dsimp [P_lk, mkLink1Params] at hx
+    have := ctx.hnMin; have := ctx.hnLeAns; have := ctx.hnAnsIO; omega
+  have hInitH : ∀ x, (BitCodec.encode x).length ≤ P_lk.n_in →
       ∀ o ∈ supportAnsAt (spec := W) ansW_raw
-          (MainSecurity.ramRunPhase (spec := W) P_lk.w RAMMacros.none R.initP R.tInit
-            (RAMSnapshot.empty R.r) (ws.cIn.encode x)),
+          (ramRunPhase (spec := W) P_lk.w RAMMacros.none R.initP R.tInit (RAMSnapshot.empty R.r) (ws.cIn.encode x)),
         ∃ out c, o = some (out, c) ∧ c.time ≤ R.tInit ∧ c.queries ≤ qInit ∧
-          (∀ a ∈ c.touched, a < P_lk.bankSize) ∧ Inv_loop b.q_total counts ⟨c.data, c.touched⟩ := by
-    intro x hx o ho
-    obtain ⟨out, c, rfl, ht, hq, _, hTouch, _, hLoop⟩ :=
-      hChainH x (by
-        rw [hWireIn]; dsimp [P_lk] at hx
-        have := ctx.hnMin; have := ctx.hnLeAns; have := ctx.hnAnsIO; omega) o ho
-    exact ⟨out, c, rfl, ht, hq, hTouch, hLoop⟩
-  have hStepH : ∀ (qRem' : ℕ) (rem : Fin 2 → ℕ) (snap : RAMSnapshot R.r) (gq : G.Domain),
+          (∀ a ∈ c.touched, a < P_lk.bankSize) ∧ Inv_loop b.q_total counts ⟨c.data, c.touched⟩ := fun x hx o ho =>
+    let ⟨out, c, hEq, ht, hq, _, hTouch, _, hLoop⟩ := hChainH x (hInIO x hx) o ho
+    ⟨out, c, hEq, ht, hq, hTouch, hLoop⟩
+  have hStepH : ∀ qRem' rem snap gq,
       Inv_loop (qRem' + 1) rem snap → 0 < rem (kindOf gq) → (BitCodec.encode gq).length ≤ P_lk.n →
       ∀ o ∈ supportAnsAt (spec := W) ansW_raw
-          (MainSecurity.ramRunPhase (spec := W) P_lk.w RAMMacros.none R.handleP
+          (ramRunPhase (spec := W) P_lk.w RAMMacros.none R.handleP
             (stepFuel P_lk.w R.tStep R.tStepK ws.game gq) snap (ws.game.encQ gq)),
         ∃ out c, o = some (out, c) ∧ c.time ≤ stepFuel P_lk.w R.tStep R.tStepK ws.game gq ∧
           c.queries ≤ qKind (kindOf gq) ∧ (∀ a ∈ c.touched, a < P_lk.bankSize) ∧
@@ -611,53 +578,18 @@ theorem hndlLink1_core_tight {ιG ιW ιT : Type} {G : OracleSpec ιG} {W : Orac
     obtain ⟨out, c, rfl, ht, hq, _, hTouch, hCanon, hLoop'⟩ :=
       hInv.2 gq (kindOf gq) rfl hRem (by rwa [hGameEnc]) o ho
     exact ⟨out, c, rfl, ht, hq, hTouch, by rw [ctx.hSigG]; exact congrArg _ hCanon, hLoop'⟩
-  have hFinH : ∀ (qRem : ℕ) (rem : Fin 2 → ℕ) (snap : RAMSnapshot R.r) (bOut : Bool),
-      Inv_loop qRem rem snap →
+  have hFinH : ∀ qRem rem snap (bOut : Bool), Inv_loop qRem rem snap →
       ∀ o ∈ supportAnsAt (spec := W) ansW_raw
-          (MainSecurity.ramRunPhase (spec := W) P_lk.w RAMMacros.none R.finishP R.tFin snap
-            (BitCodec.encode bOut)),
+          (ramRunPhase (spec := W) P_lk.w RAMMacros.none R.finishP R.tFin snap (BitCodec.encode bOut)),
         ∃ out c, o = some (out, c) ∧ c.time ≤ R.tFin ∧ c.queries ≤ qFin ∧
           (∀ a ∈ c.touched, a < P_lk.bankSize) ∧ ∃ y tail, BitCodec.decode (α := Out) out = some (y, tail) := by
     intro qRem rem snap bOut hInv o ho
     have hbLen : (ws.cAOut.encode bOut).length ≤ n := by
-      rw [hWireAOut, encode_bool_len]; have := ctx.hnMin; rw [hnMinVal] at this; omega
+      rw [hWireAOut, encode_bool_len]; have := ctx.hnMin; unfold ramWireMin at this; omega
     have hFinPhase := match qRem, hInv with | 0, h => h bOut hbLen | _ + 1, h => h.1 bOut hbLen
     rw [hWireAOut] at hFinPhase
     obtain ⟨out, c, rfl, ht, hq, _, hTouch, y, tail, hDec⟩ := hFinPhase o ho
     rw [hWireOutDec] at hDec; exact ⟨out, c, rfl, ht, hq, hTouch, y, tail, hDec⟩
-  have hInitHonest : ∀ x : In, honestIn x →
-      ∀ p₀ ∈ supportHonest honestW (evalRAMPhase (spec := W) P_lk.w RAMMacros.none R.initP R.tInit
-            (RAMSnapshot.empty R.r) (ws.cIn.encode x)), Inv_honest b.q_total counts p₀.2 :=
-    fun x hHx p₀ hp₀ => hRes.honestResp x hHx p₀ hp₀
-  have hStepHonest : ∀ (qRem' : ℕ) (rem : Fin 2 → ℕ) (snap : RAMSnapshot R.r) (gq : G.Domain),
-      Inv_honest (qRem' + 1) rem snap → 0 < rem (kindOf gq) → (BitCodec.encode gq).length ≤ P_lk.n →
-      ∀ p ∈ supportHonest honestW (evalRAMPhase (spec := W) P_lk.w RAMMacros.none R.handleP
-            (stepFuel P_lk.w R.tStep R.tStepK ws.game gq) snap (ws.game.encQ gq)),
-        BitCodec.encode gq ++ p.1 = BitCodec.encode (⟨gq, ws.game.decR gq p.1⟩ : Σ q', G.Range q') ∧
-        p.1.length ≤ ansA gq ∧
-        Inv_honest qRem' (Function.update rem (kindOf gq) (rem (kindOf gq) - 1)) p.2 := by
-    intro qRem' rem snap gq hInv hRem hLen p hp
-    obtain ⟨hCanon, hLenLe, hNext⟩ := hInv gq (kindOf gq) rfl hRem (by rwa [hGameEnc]) p hp
-    exact ⟨by rw [ctx.hSigG]; exact congrArg _ hCanon, hLenLe, hNext⟩
-  have hQCaps : ∀ x : In, honestIn x → (BitCodec.encode x).length ≤ P_lk.n_in →
-      ∀ j : Fin 4, j.val < modeNumClasses P_lk.mode →
-        IsQueryBoundP (simulateQ (restrictAnsAt (spec := W) ansW_raw)
-            (R.evalKernel P_lk.w RAMMacros.none ws (fun _ => oa) x b.q_total))
-          (fun t => liftPred (clsPred j) t = true) (P_lk.caps j) := by
-    intro x hHx hx j hj; obtain ⟨i, hPredEq, hCapEq⟩ := hCapMap j hj; dsimp only [P_lk]; rw [hCapEq]
-    refine isQueryBoundP_mono_pred _ (fun t ht => ?_)
-      (hRes.queryCaps x hHx (by
-        rw [hWireIn]; dsimp [P_lk] at hx
-        have := ctx.hnMin; have := ctx.hnLeAns; have := ctx.hnAnsIO; omega) oa hAdvBnd ctx.hAdvOK i)
-    rcases t with _ | q; · simp [liftPred] at ht
-    · simp [liftPred, liftChalPred, ← hPredEq q] at ht ⊢; exact ht
-  have hQLenR : ∀ (p_R : RAMProgram R.r) {c_R' : RAMCfg R.r} {ptr len o ol : Fin R.r},
-      (p_R = R.initP ∨ p_R = R.handleP ∨ p_R = R.finishP) → RAMDataFits P_lk.w c_R'.data →
-      p_R[c_R'.pc]? = some (.query ptr len o ol) →
-      (∀ x ∈ Finset.Ico (c_R'.data.regs ptr) (c_R'.data.regs ptr + wordsFor P_lk.w (c_R'.data.regs len)), x < P_lk.bankSize) →
-      (∃ q rem, BitCodec.decode (α := W.Domain) (MainSecurity.unpackWords P_lk.w c_R'.data.mem (c_R'.data.regs ptr) (c_R'.data.regs len)) = some (q, rem)) →
-      c_R'.data.regs len ≤ min P_lk.n_q (2 ^ P_lk.w - 1) := by
-    intro _ _ _ len _ _ _ hFits _ _ _; have := hFits.1 len; dsimp [P_lk] at this ⊢; omega
   have hHalts := prog_halts_at R P_lk ws oa T_A b.q_total Sp_A T_H Q_L kindOf counts
     stepMax qInit qKind qFin Inv_loop ⟨rfl, rfl, rfl⟩ hLay hMaxAnsFit hLawOut ctx.hLawG hNE_W hNotU
     hMode hFbAt hWireIn hGameEnc hRunA_H hRunA_C hRunA_Eq hKindBnd hStepFuel hInitH hStepH hFinH
@@ -665,19 +597,30 @@ theorem hndlLink1_core_tight {ιG ιW ιT : Type} {G : OracleSpec ιG} {W : Orac
   have hObs := fun x hx hHx =>
     prog_obs_honest_at R P_lk ws oa T_A b.q_total Sp_A T_H kindOf counts stepMax
       qInit qKind qFin Inv_loop Inv_honest ⟨rfl, rfl, rfl⟩ hLay hMaxAnsFit ctx.hLawG hNE_W hMode
-      hTH_fit hFbAt hWireIn hWireAOut hWireOut hGameEnc hQLenR hRunA_H hRunA_C hRunA_Eq hFitA
-      hKindBnd hStepFuel x hx (hInitH x hx) hStepH hFinH (hInitHonest x hHx) hStepHonest
-      (hQCaps x hHx hx) hTL
+      hTH_fit hFbAt hWireIn hWireAOut hWireOut hGameEnc
+      (fun _ _ _ len _ _ _ hFits _ _ _ => by
+        have := hFits.1 len; dsimp [P_lk, mkLink1Params] at this ⊢; omega)
+      hRunA_H hRunA_C hRunA_Eq hFitA hKindBnd hStepFuel x hx (hInitH x hx) hStepH hFinH
+      (hRes.honestResp x hHx)
+      (fun _ _ _ gq hInv hRem hLen p hp =>
+        let ⟨hCanon, hLenLe, hNext⟩ := hInv gq (kindOf gq) rfl hRem (by rwa [hGameEnc]) p hp
+        ⟨by rw [ctx.hSigG]; exact congrArg _ hCanon, hLenLe, hNext⟩)
+      (fun j hj => by
+        obtain ⟨i, hPredEq, hCapEq⟩ := hCapMap j hj
+        dsimp only [P_lk, mkLink1Params]; rw [hCapEq]
+        refine isQueryBoundP_mono_pred _ (fun t ht => ?_)
+          (hRes.queryCaps x hHx (hInIO x hx) oa hAdvBnd ctx.hAdvOK i)
+        rcases t with _ | q; · simp [liftPred] at ht
+        · simp [liftPred, liftChalPred, ← hPredEq q] at ht ⊢; exact ht)
+      hTL
   refine ⟨fun x => evalOracleRAM (spec := W) w RAMMacros.none P_lk.prog dOut T_H x,
     ⟨P_lk.totalAddrBound, linkRegs R.r (r_A + 1), P_lk.prog, dOut, hDL, fun x hx => ?_⟩,
     fun x j hj => P_lk.isQueryBoundP_evalOracleRAM T_H hFbEmpty hMode hj dOut x,
-    hObs, fun x impl hx hHx hImpl =>
-      Computational.Proofs.WordRAM.Link.TransducerLink1.simulateQ_eq_of_honest impl hImpl (hObs x hx hHx)⟩
+    hObs, fun x impl hx hHx hImpl => simulateQ_eq_of_honest impl hImpl (hObs x hx hHx)⟩
   obtain ⟨c₀, hLoad₀, hRun₀⟩ := hHalts x hx
-  exact ⟨⟨c₀, hLoad₀,
-    Computational.Proofs.WordRAM.Link.TransducerLink1.ramRunHaltsAt_weaken_memOK (fun _ _ => trivial) hRun₀⟩, rfl⟩
+  exact ⟨⟨c₀, hLoad₀, ramRunHaltsAt_weaken_memOK (fun _ _ => trivial) hRun₀⟩, rfl⟩
 
-/-! ## §3. Concrete HNDL Primitive Linkers (`hndl_kemCca_link_tight` & `hndl_hkdfPrf_link_tight`) -/
+/-! ## §3. Concrete HNDL Primitive Linkers (`kemCca`, `hkdfPrf`, `sig`, `gdh`) -/
 
 /-- Transducer-evaluated `KemIndCcaAdv` wrapper (matching `gdhAdvOf` / `mkAdvOf`). -/
 @[expose] def kemCcaAdvOf {ι : Type} {G : OracleSpec ι} (w : ℕ) (R : OracleRAMTransducer)
@@ -699,54 +642,89 @@ theorem hndlLink1_core_tight {ιG ιW ιT : Type} {G : OracleSpec ιG} {W : Orac
   q_prf := q_prf
   q_prim := q_prim
 
-private theorem kemCcaIn_honest_and_fit {pk ct ss : Bytes}
-    (hPk : pk.length = kyberPkLen) (hCt : ct.length = kyberCtLen) (hSs : ss.length = 32) :
-    KemCcaInHonest (pk, ct, ss) ∧ (BitCodec.encode (pk, ct, ss)).length ≤ ramWireMin := by
-  refine ⟨⟨hPk, hCt, hSs⟩, ?_⟩
-  rw [encode_prod_len, encode_prod_len]
-  dsimp only
-  rw [encode_bytes_len, encode_bytes_len, encode_bytes_len, hPk, hCt, hSs]
-  unfold kyberPkLen kyberCtLen ramWireMin
-  decide
+private theorem qb_route {ιW : Type} {W : OracleSpec ιW} {Out : Type}
+    {c : OracleComp (unifSpec + (primSpec + W)) Out} {p : (primSpec + W).Domain → Bool} {k : ℕ}
+    {p' : ((unifSpec + primSpec) + W).Domain → Bool}
+    (hQB : IsQueryBoundP c (fun t => liftPred p t = true) k)
+    (hImp : ∀ t : (unifSpec + (primSpec + W)).Domain, p' (assocDom t) = true → liftPred p t = true) :
+    IsQueryBoundP (simulateQ (routeUnifAssoc primSpec W) c) (fun q => p' q = true) k := by
+  rw [isQueryBoundP_routeUnifAssoc]; exact isQueryBoundP_mono_pred _ hImp hQB
 
-private theorem sampleKemKeyGen_pk_len {P : Primitives} (hP : CryptoWellFormedPrimitivesδ P)
-    {kp : Bytes × Bytes} (hkp : kp ∈ support (sampleKemKeyGen P)) :
-    kp.1.length = kyberPkLen := by
-  simp only [sampleKemKeyGen, support_bind, Set.mem_iUnion, support_pure, Set.mem_singleton_iff] at hkp
-  obtain ⟨seed, -, rfl⟩ := hkp
-  exact (hP.kemKeyGen_valid seed).1
+private theorem capQ_stateless_eq {ιW₂ : Type} {W₂ : OracleSpec ιW₂} {Out : Type}
+    [BitCodec W₂.Domain] [BitCodec (Σ q : W₂.Domain, W₂.Range q)] [∀ i, Inhabited (W₂.Range i)]
+    {numClasses : ℕ} {ansW : (primSpec + W₂).Domain → ℕ}
+    {honestW : (q : (primSpec + W₂).Domain) → (primSpec + W₂).Range q → Prop}
+    {preds : Fin numClasses → ((unifSpec + primSpec) + W₂).Domain → Bool}
+    {caps : Fin numClasses → ℕ}
+    {oa₁ oa₂ : OracleComp (unifSpec + (primSpec + W₂)) Out}
+    (P : Primitives) (impl₂ : QueryImpl W₂ ProbComp)
+    (hHon : ∀ q a, a ∈ support ((primImpl P + impl₂) q) → honestW q a ∧ ShortAnsAt (primSpec + W₂) ansW q a)
+    (hCaps : ∀ j : Fin numClasses, IsQueryBoundP (simulateQ (restrictAnsAt (spec := primSpec + W₂) ansW) oa₁)
+      (fun t => preds j (assocDom t) = true) (caps j))
+    (hObs : simulateQ (QueryImpl.ofLift unifSpec ProbComp + (primImpl P + impl₂)) oa₂ =
+      simulateQ (QueryImpl.ofLift unifSpec ProbComp + (primImpl P + impl₂)) oa₁) :
+    simulateQ (primBaseImpl P + impl₂) (capQ₀ preds caps (simulateQ (routeUnifAssoc primSpec W₂) oa₁)) =
+      simulateQ (primBaseImpl P + impl₂) (simulateQ (routeUnifAssoc primSpec W₂) oa₂) := by
+  unfold capQ₀
+  rw [capQ_simulateQ_routeUnifAssoc, simulateQ_routeUnifAssoc_split, simulateQ_routeUnifAssoc_split]
+  change simulateQ (QueryImpl.ofLift unifSpec ProbComp + (primImpl P + impl₂)) _ = _
+  rw [simulateQ_capQ_eq_of_restrictAnsAt _ _ _ (fun q a ha => (hHon q a ha).2) _ hCaps]
+  exact hObs.symm
 
-private theorem sampleDRKey96_lens {dk : DRKey} (hdk : dk ∈ support sampleDRKey96) :
-    dk.rootKey.length = 32 ∧ dk.chainKey.length = 32 ∧ dk.pqrKey.length = 32 := by
-  simp only [sampleDRKey96, support_bind, Set.mem_iUnion, support_pure, Set.mem_singleton_iff] at hdk
-  obtain ⟨rk, hrk, ck, hck, pq, hpq, rfl⟩ := hdk
-  exact ⟨sampleBytes32_len hrk, sampleBytes32_len hck, sampleBytes32_len hpq⟩
+private def primStateImpl (P : Primitives) (σ : Type) : QueryImpl primSpec (StateT σ ProbComp) :=
+  fun q₁ => ((primBaseImpl P).liftTarget (StateT σ ProbComp)) (.inr q₁)
 
-private theorem prfCache_step {K V : Type} {P_v : V → Prop}
-    (b : Bool) (real : K → V) (samp : ProbComp V) (pred : K × V → Bool)
-    (hReal : ∀ k, P_v (real k)) (hSamp : ∀ v ∈ support samp, P_v v)
-    (s : List (K × V)) (hs : ∀ e ∈ s, P_v e.2) (k : K) (out : V × List (K × V))
-    (h1 : b = true → out = (real k, s))
-    (h2 : b = false → (∀ k' v, s.find? pred = some (k', v) → out = (v, s)) ∧
-      (s.find? pred = none → ∃ v ∈ support samp, out = (v, (k, v) :: s))) :
-    P_v out.1 ∧ (∀ e ∈ out.2, P_v e.2) := by
-  cases b
-  · rcases hf : s.find? pred with _ | ⟨k', v⟩
-    · obtain ⟨v, hv, rfl⟩ := (h2 rfl).2 hf
-      exact ⟨hSamp v hv, fun e he => by
-        rcases List.mem_cons.mp he with rfl | hr
-        · exact hSamp v hv
-        · exact hs e hr⟩
-    · obtain rfl := (h2 rfl).1 k' v hf
-      exact ⟨hs (k', v) (List.mem_of_find?_eq_some hf), hs⟩
-  · obtain rfl := h1 rfl; exact ⟨hReal k, hs⟩
+private theorem capQ_stateful_eq {ιW₂ : Type} {W₂ : OracleSpec ιW₂} {Out σ : Type}
+    [BitCodec W₂.Domain] [BitCodec (Σ q : W₂.Domain, W₂.Range q)]
+    [BitCodec (Σ q : (primSpec + W₂).Domain, (primSpec + W₂).Range q)]
+    [∀ i, Inhabited (W₂.Range i)]
+    {numClasses : ℕ} {ansW : (primSpec + W₂).Domain → ℕ}
+    {honestW : (q : (primSpec + W₂).Domain) → (primSpec + W₂).Range q → Prop}
+    {Inv : σ → Prop} {preds : Fin numClasses → ((unifSpec + primSpec) + W₂).Domain → Bool}
+    {caps : Fin numClasses → ℕ}
+    {oa₁ oa₂ : OracleComp (unifSpec + (primSpec + W₂)) Out}
+    (P : Primitives) (impl₂ : QueryImpl W₂ (StateT σ ProbComp)) (s₀ : σ) (hs₀ : Inv s₀)
+    (hHon : ∀ s, Inv s → ∀ (q : (primSpec + W₂).Domain) out,
+      out ∈ support (((primStateImpl P σ + impl₂) q).run s) →
+      (honestW q out.1 ∧ ShortAnsAt (primSpec + W₂) ansW q out.1) ∧ Inv out.2)
+    (hCaps : ∀ j : Fin numClasses, IsQueryBoundP (simulateQ (restrictAnsAt (spec := primSpec + W₂) ansW) oa₁)
+      (fun t => preds j (assocDom t) = true) (caps j))
+    (hObs : simulateQ (restrictHonest (fun q a => honestW q a ∧ ShortAnsAt (primSpec + W₂) ansW q a)) oa₂ =
+      simulateQ (restrictHonest (fun q a => honestW q a ∧ ShortAnsAt (primSpec + W₂) ansW q a)) oa₁) :
+    (simulateQ ((primBaseImpl P).liftTarget (StateT σ ProbComp) + impl₂)
+        (capQ₀ preds caps (simulateQ (routeUnifAssoc primSpec W₂) oa₁))).run s₀ =
+      (simulateQ ((primBaseImpl P).liftTarget (StateT σ ProbComp) + impl₂)
+        (simulateQ (routeUnifAssoc primSpec W₂) oa₂)).run s₀ := by
+  unfold capQ₀
+  rw [capQ_simulateQ_routeUnifAssoc, simulateQ_routeUnifAssoc_split, simulateQ_routeUnifAssoc_split]
+  change (simulateQ ((fun u => ((primBaseImpl P).liftTarget _) (.inl u)) + (primStateImpl P σ + impl₂))
+    (capQ (fun j t => preds j (assocDom t)) caps _ oa₁)).run s₀ = _
+  rw [simulateQ_stateful_capQ_eq_of_restrictAnsAt (W := primSpec + W₂) _ _ _ (primBaseImpl_liftTarget_inl_run P)
+    (fun s hs q out hout => ⟨(hHon s hs q out hout).1.2, (hHon s hs q out hout).2⟩) _ hCaps s₀ hs₀]
+  exact simulateQ_stateful_eq_of_honest (W := primSpec + W₂) (primBaseImpl_liftTarget_inl_run P) hHon hObs.symm s₀ hs₀
+
+section Linkers
+
+variable {D_tight : ℕ} {S : Setup} {P : Primitives} {b : QueryBudget}
+  {addrBound w n maxAns nIO q_off T_A D_A : ℕ} {ansA : (keyIndSpec S).Domain → ℕ}
+  {counts : Fin 2 → ℕ} {g_game : GameWireCodec (keyIndSpec S)}
+  {oa : OracleComp (unifSpec + keyIndSpec S) Bool}
+  {advOK : OracleComp (unifSpec + keyIndSpec S) Bool → Prop}
+
+private theorem twoSum_capMap {ιW₂ : Type} {W₂ : OracleSpec ιW₂} {q_c q_p : ℕ}
+    {chalPreds : Fin 2 → (primSpec + W₂).Domain → Bool}
+    (hP0 : ∀ q : (primSpec + W₂).Domain, clsPredTwoSum ⟨0, by decide⟩ q = chalPreds 1 q)
+    (hP1 : ∀ q : (primSpec + W₂).Domain, clsPredTwoSum ⟨1, by decide⟩ q = chalPreds 0 q) :
+    ∀ j : Fin 4, j.val < modeNumClasses .twoSum →
+      ∃ i : Fin 2, (∀ q : (primSpec + W₂).Domain, clsPredTwoSum j q = chalPreds i q) ∧
+        (![q_p, q_c, 0, 0] : Fin 4 → ℕ) j = (![q_c, q_p] : Fin 2 → ℕ) i := by
+  rintro ⟨_ | _ | _, _⟩ hj
+  · exact ⟨1, hP0, rfl⟩
+  · exact ⟨0, hP1, rfl⟩
+  · simp [modeNumClasses] at hj
 
 /-- **Tight native Word-RAM `KemIndCca` linker (`hndl_kemCca_link_tight`).** -/
-theorem hndl_kemCca_link_tight
-    {D_tight : ℕ} {S : Setup} {P : Primitives} {b : QueryBudget}
-    {addrBound w n nIO q_off T_A D_A q_dec q_prim : ℕ} {counts : Fin 2 → ℕ}
-    {g_game : GameWireCodec (keyIndSpec S)} {oa : OracleComp (unifSpec + keyIndSpec S) Bool}
-    {advOK : OracleComp (unifSpec + keyIndSpec S) Bool → Prop}
+theorem hndl_kemCca_link_tight {q_dec q_prim : ℕ}
     (ctx : HndlLinkGameCtx (keyIndSpec S) S P b addrBound w n (hndlKeyIndAnsBound S b n)
       (hndlKeyIndAnsBudget S b n) nIO q_off T_A D_A counts g_game oa advOK)
     {R_cca : OracleRAMTransducer} (hCert : HndlTightCert1 D_tight R_cca)
@@ -758,108 +736,83 @@ theorem hndl_kemCca_link_tight
       KemIndCcaNativeRAMWithin w (pqxdhTimeH S b q_off T_A nIO) (pqxdhDescH D_tight D_A) ccaNat ∧
       KemIndCca P (kemCcaAdvOf w R_cca g_game oa b.q_total q_dec q_prim) =
         KemIndCca P ccaNat := by
-  let linkCaps : Fin 4 → ℕ := ![q_prim, q_dec, 0, 0]
-  have hCapMap : ∀ j : Fin 4, j.val < modeNumClasses .twoSum →
-      ∃ i : Fin 2, (∀ q, clsPredTwoSum j q = kemCcaChalPreds i q) ∧
-        linkCaps j = (![q_dec, q_prim] : Fin 2 → ℕ) i := by
-    rintro ⟨_ | _ | _, hj4⟩ hj
-    · exact ⟨1, fun q => by rcases q with _ | _ <;> rfl, rfl⟩
-    · exact ⟨0, fun q => by rcases q with _ | _ <;> rfl, rfl⟩
-    · simp [modeNumClasses] at hj
   obtain ⟨g, hTarget, hQB, -, hObsP⟩ :=
-    hndlLink1_core_tight (Q_L := q_dec + q_prim) (n_in := ramWireMin) ctx false
-      (hndlKemCcaWire g_game) R_cca hCert le_rfl (by decide) lawfulBitCodec_bool
-      rfl rfl rfl rfl rfl pqChalAnsBudget_eq_kemCca
+    hndlLink1_core_tight (Q_L := q_dec + q_prim) (n_in := ramWireMin)
+      (linkCaps := ![q_prim, q_dec, 0, 0]) ctx false (hndlKemCcaWire g_game) R_cca hCert le_rfl
+      (by decide) lawfulBitCodec_bool rfl rfl rfl rfl rfl pqChalAnsBudget_eq_kemCca
       (shortAnsNonemptyAt_sum shortAnsNonemptyAt_primSpec shortAnsNonemptyAt_kemCcaSpec) (by decide)
-      (modeSpec_twoSum primSpec kemCcaSpec (by have := ctx.hw.1; omega)) hCapMap
-      (by simp [modeCapTotal, linkCaps]; omega)
-      (2 ^ 10) 21 19
+      (modeSpec_twoSum primSpec kemCcaSpec (by have := ctx.hw.1; omega))
+      (twoSum_capMap (fun q => by rcases q with _ | _ <;> rfl) (fun q => by rcases q with _ | _ <;> rfl))
+      (by simp [modeCapTotal]; omega) (2 ^ 10) 21 19
       (fun {r_A} dfltB basePC =>
         hndlAnsCapFallbackCode (r_R := R_cca.r) (r_A := r_A) w dfltB (hndlKeyIndAnsBound S b n) basePC)
       (by unfold hndlKeyIndAnsBound; omega) le_rfl
-      (fun stageB dfltB hMaxFit => hndlAnsCapFallback_spec S b w n stageB dfltB ctx.hw.1 hMaxFit)
-      hRes
+      (fun stageB dfltB hMaxFit => hndlAnsCapFallback_spec S b w n stageB dfltB ctx.hw.1 hMaxFit) hRes
   let ccaNat : KemIndCcaAdv :=
     { run := fun pk ct ss => simulateQ (routeUnifAssoc primSpec kemCcaSpec) (g (pk, ct, ss))
       q_dec := q_dec, q_prim := q_prim }
-  refine ⟨ccaNat, ⟨⟨?_, ?_⟩, le_rfl, le_rfl⟩, ⟨g, hTarget, fun _ _ _ _ => rfl⟩, ?_⟩
-  · intro pk ct ss
-    rw [isQueryBoundP_routeUnifAssoc]
-    refine isQueryBoundP_mono_pred _ (fun t ht => ?_)
-      (hQB (pk, ct, ss) ⟨1, by decide⟩ (by simp [modeNumClasses]))
-    rcases t with _ | (_ | _) <;> exact ht
-  · intro pk ct ss
-    rw [isQueryBoundP_routeUnifAssoc]
-    refine isQueryBoundP_mono_pred _ (fun t ht => ?_)
-      (hQB (pk, ct, ss) ⟨0, by decide⟩ (by simp [modeNumClasses]))
-    rcases t with _ | (_ | _) <;> exact ht
-  · suffices hExp : kemIndCcaExp P (kemCcaAdvOf w R_cca g_game oa b.q_total q_dec q_prim) =
-        kemIndCcaExp P ccaNat by unfold KemIndCca; rw [hExp]
-    unfold kemIndCcaExp
-    refine OracleComp.bind_congr_of_forall_mem_support _ fun bBit _ =>
-      OracleComp.bind_congr_of_forall_mem_support _ fun kp hkp =>
-      OracleComp.bind_congr_of_forall_mem_support _ fun r _ => ?_
-    rcases hEnc : P.kemEncaps kp.1 r with _ | ⟨ss0, ctStar⟩
-    · rfl
-    · dsimp only
-      refine OracleComp.bind_congr_of_forall_mem_support _ fun ss1 hss1 => ?_
-      have hPkLen : kp.1.length = kyberPkLen := sampleKemKeyGen_pk_len ctx.hP hkp
-      have hEncLen := ctx.hP.kemEncaps_len kp.1 r ss0 ctStar hEnc
-      have hSs1Len : ss1.length = 32 := sampleBytes32_len hss1
-      let ssStar := if bBit then ss0 else ss1
-      have hSsLen : ssStar.length = 32 := by
-        dsimp only [ssStar]; cases bBit <;> [exact hSs1Len; exact hEncLen.1]
-      obtain ⟨hHonIn, hFitIn⟩ := kemCcaIn_honest_and_fit hPkLen hEncLen.2 hSsLen
-      let decImpl : QueryImpl kemCcaSpec ProbComp := fun (.decaps ct) =>
-        if ct == ctStar || ct.length != kyberCtLen then pure none else pure (P.kemDecaps kp.2 ct)
-      have hHonImpl : ∀ q a, a ∈ support ((primImpl P + decImpl) q) →
-          KemCcaAnsHonest q a ∧ ShortAnsAt (primSpec + kemCcaSpec)
-            (ansBudgetSum primAnsBudget kemCcaAnsBudget) q a := by
-        intro q a ha
-        rcases q with q₁ | q₂
-        · simp only [QueryImpl.add_apply_inl] at ha
-          exact ⟨⟨P, ctx.hP, ctx.hSpqr, ha⟩,
-            (shortAnsAt_sum_inl_iff ..).2 (primImpl_shortAnsAt ctx.hP ctx.hSpqr q₁ a ha)⟩
-        · rcases q₂ with ⟨ct⟩
-          simp only [QueryImpl.add_apply_inr, decImpl] at ha
-          split_ifs at ha with hRej
-          · simp only [support_pure, Set.mem_singleton_iff] at ha; subst ha
-            refine ⟨trivial, (shortAnsAt_sum_inr_iff ..).2 ?_⟩
-            rw [shortAnsAt_sigmaCodec_iff]
-            change (BitCodec.encode (none : Option Bytes)).length ≤ 2 ^ 17
-            rw [encode_option_none_len]; decide
-          · simp only [support_pure, Set.mem_singleton_iff] at ha; subst ha
-            rcases hDec : P.kemDecaps kp.2 ct with _ | ss
-            · refine ⟨by simp [KemCcaAnsHonest], (shortAnsAt_sum_inr_iff ..).2 ?_⟩
-              rw [shortAnsAt_sigmaCodec_iff]
-              change (BitCodec.encode (none : Option Bytes)).length ≤ 2 ^ 17
-              rw [encode_option_none_len]; decide
-            · have hLenSs := ctx.hP.kemDecaps_len kp.2 ct ss hDec
-              refine ⟨by simp [KemCcaAnsHonest, hLenSs], (shortAnsAt_sum_inr_iff ..).2 ?_⟩
-              rw [shortAnsAt_sigmaCodec_iff]
-              change (BitCodec.encode (some ss)).length ≤ 2 ^ 17
-              rw [encode_option_some_len, encode_bytes_len, hLenSs]; decide
-      refine congrArg (· >>= _) ?_
-      dsimp only [kemCcaAdvOf, ccaNat, hndlKemCcaWire, OracleRAMTransducer.eval]
-      rw [unifAssocBridge_toQueryImpl primSpec kemCcaSpec]; unfold capQ₀
-      rw [capQ_simulateQ_routeUnifAssoc, simulateQ_routeUnifAssoc_split, simulateQ_routeUnifAssoc_split]
-      change simulateQ (QueryImpl.ofLift unifSpec ProbComp + (primImpl P + decImpl)) _ = _
-      rw [simulateQ_capQ_eq_of_restrictAnsAt _ _ _ (fun q a ha => (hHonImpl q a ha).2) _ fun j => by
-        have hInIO : (BitCodec.encode (kp.1, ctStar, ssStar)).length ≤ nIO :=
-          le_trans hFitIn (by have := ctx.hnMin; have := ctx.hnLeAns; have := ctx.hnAnsIO; omega)
-        have hQ0 := hRes.queryCaps (kp.1, ctStar, ssStar) hHonIn hInIO oa ctx.hAdvBnd ctx.hAdvOK j
-        rw [pqChalAnsBudget_eq_kemCca] at hQ0
-        refine isQueryBoundP_mono_pred _ (fun t ht => ?_) hQ0
-        fin_cases j <;> (rcases t with _ | (_ | _) <;>
-          simp [assocDom, isPrimQuery, liftChalPred, kemCcaChalPreds] at ht ⊢)]
-      exact (hObsP (kp.1, ctStar, ssStar) (primImpl P + decImpl) hFitIn hHonIn hHonImpl).symm
+  refine ⟨ccaNat, ⟨⟨
+    fun pk ct ss => qb_route (hQB (pk, ct, ss) ⟨1, by decide⟩ (by simp [modeNumClasses]))
+      (fun t ht => by rcases t with _ | (_ | _) <;> exact ht),
+    fun pk ct ss => qb_route (hQB (pk, ct, ss) ⟨0, by decide⟩ (by simp [modeNumClasses]))
+      (fun t ht => by rcases t with _ | (_ | _) <;> exact ht)⟩, le_rfl, le_rfl⟩,
+    ⟨g, hTarget, fun _ _ _ _ => rfl⟩, ?_⟩
+  suffices hExp : kemIndCcaExp P (kemCcaAdvOf w R_cca g_game oa b.q_total q_dec q_prim) =
+      kemIndCcaExp P ccaNat by unfold KemIndCca; rw [hExp]
+  unfold kemIndCcaExp
+  refine OracleComp.bind_congr_of_forall_mem_support _ fun bBit _ =>
+    OracleComp.bind_congr_of_forall_mem_support _ fun kp hkp =>
+    OracleComp.bind_congr_of_forall_mem_support _ fun r _ => ?_
+  rcases hEnc : P.kemEncaps kp.1 r with _ | ⟨ss0, ctStar⟩
+  · rfl
+  · dsimp only
+    refine OracleComp.bind_congr_of_forall_mem_support _ fun ss1 hss1 => ?_
+    have hEncLen := ctx.hP.kemEncaps_len kp.1 r ss0 ctStar hEnc
+    let ssStar := if bBit then ss0 else ss1
+    have hSsLen : ssStar.length = 32 := by dsimp [ssStar]; cases bBit <;> [exact sampleBytes32_len hss1; exact hEncLen.1]
+    have hPkLen : kp.1.length = kyberPkLen := by
+      simp only [sampleKemKeyGen, support_bind, Set.mem_iUnion, support_pure, Set.mem_singleton_iff] at hkp
+      obtain ⟨seed, -, rfl⟩ := hkp; exact (ctx.hP.kemKeyGen_valid seed).1
+    have hHonIn : KemCcaInHonest (kp.1, ctStar, ssStar) := ⟨hPkLen, hEncLen.2, hSsLen⟩
+    have hFitIn : (BitCodec.encode (kp.1, ctStar, ssStar)).length ≤ ramWireMin := by
+      rw [encode_prod_len, encode_prod_len]; dsimp only
+      rw [encode_bytes_len, encode_bytes_len, encode_bytes_len, hPkLen, hEncLen.2, hSsLen]
+      unfold kyberPkLen ramWireMin; decide
+    let decImpl : QueryImpl kemCcaSpec ProbComp := fun (.decaps ct) =>
+      if ct == ctStar || ct.length != kyberCtLen then pure none else pure (P.kemDecaps kp.2 ct)
+    have hHonImpl : ∀ q a, a ∈ support ((primImpl P + decImpl) q) →
+        KemCcaAnsHonest q a ∧ ShortAnsAt (primSpec + kemCcaSpec) (ansBudgetSum primAnsBudget kemCcaAnsBudget) q a := by
+      intro q a ha; rcases q with q₁ | q₂
+      · simp only [QueryImpl.add_apply_inl] at ha
+        exact ⟨⟨P, ctx.hP, ctx.hSpqr, ha⟩, (shortAnsAt_sum_inl_iff ..).2 (primImpl_shortAnsAt ctx.hP ctx.hSpqr q₁ a ha)⟩
+      · cases q₂ with | decaps ct =>
+        simp only [QueryImpl.add_apply_inr, decImpl] at ha
+        have hNone : ShortAnsAt (primSpec + kemCcaSpec) (ansBudgetSum primAnsBudget kemCcaAnsBudget)
+            (.inr (.decaps ct)) none := (shortAnsAt_sum_inr_iff ..).2 <| by
+          rw [shortAnsAt_sigmaCodec_iff]; change (BitCodec.encode (none : Option Bytes)).length ≤ 2 ^ 17
+          rw [encode_option_none_len]; decide
+        split_ifs at ha <;> (simp only [support_pure, Set.mem_singleton_iff] at ha; subst ha)
+        · exact ⟨trivial, hNone⟩
+        · rcases hDec : P.kemDecaps kp.2 ct with _ | ss
+          · exact ⟨by simp [KemCcaAnsHonest], hNone⟩
+          · have hLenSs := ctx.hP.kemDecaps_len kp.2 ct ss hDec
+            refine ⟨by simp [KemCcaAnsHonest, hLenSs], (shortAnsAt_sum_inr_iff ..).2 ?_⟩
+            rw [shortAnsAt_sigmaCodec_iff]; change (BitCodec.encode (some ss)).length ≤ 2 ^ 17
+            rw [encode_option_some_len, encode_bytes_len, hLenSs]; decide
+    refine congrArg (· >>= _) ?_
+    dsimp only [kemCcaAdvOf, ccaNat, hndlKemCcaWire, OracleRAMTransducer.eval]
+    rw [unifAssocBridge_toQueryImpl primSpec kemCcaSpec]
+    exact capQ_stateless_eq P decImpl hHonImpl (fun j => by
+      have hQ0 := hRes.queryCaps (kp.1, ctStar, ssStar) hHonIn
+        (le_trans hFitIn (by have := ctx.hnMin; have := ctx.hnLeAns; have := ctx.hnAnsIO; omega))
+        oa ctx.hAdvBnd ctx.hAdvOK j
+      rw [pqChalAnsBudget_eq_kemCca] at hQ0
+      refine isQueryBoundP_mono_pred _ (fun t ht => ?_) hQ0
+      fin_cases j <;> (rcases t with _ | (_ | _) <;> simp [assocDom, isPrimQuery, liftChalPred, kemCcaChalPreds] at ht ⊢))
+      (hObsP (kp.1, ctStar, ssStar) (primImpl P + decImpl) hFitIn hHonIn hHonImpl)
 
 /-- **Tight native Word-RAM `HkdfPrf` linker (`hndl_hkdfPrf_link_tight`).** -/
-theorem hndl_hkdfPrf_link_tight
-    {D_tight : ℕ} {S : Setup} {P : Primitives} {b : QueryBudget}
-    {addrBound w n nIO q_off T_A D_A q_prf q_prim : ℕ} {counts : Fin 2 → ℕ}
-    {g_game : GameWireCodec (keyIndSpec S)} {oa : OracleComp (unifSpec + keyIndSpec S) Bool}
-    {advOK : OracleComp (unifSpec + keyIndSpec S) Bool → Prop}
+theorem hndl_hkdfPrf_link_tight {q_prf q_prim : ℕ}
     (ctx : HndlLinkGameCtx (keyIndSpec S) S P b addrBound w n (hndlKeyIndAnsBound S b n)
       (hndlKeyIndAnsBudget S b n) nIO q_off T_A D_A counts g_game oa advOK)
     {R_prf : OracleRAMTransducer} (hCert : HndlTightCert1 D_tight R_prf)
@@ -871,136 +824,94 @@ theorem hndl_hkdfPrf_link_tight
       HkdfPrfNativeRAMWithin w (pqxdhTimeH S b q_off T_A nIO) (pqxdhDescH D_tight D_A) prfNat ∧
       HkdfPrf P (hkdfPrfAdvOf w R_prf g_game oa b.q_total q_prf q_prim) =
         HkdfPrf P prfNat := by
-  let linkCaps : Fin 4 → ℕ := ![q_prim, q_prf, 0, 0]
-  have hCapMap : ∀ j : Fin 4, j.val < modeNumClasses .twoSum →
-      ∃ i : Fin 2, (∀ q, clsPredTwoSum j q = hkdfPrfChalPreds i q) ∧
-        linkCaps j = (![q_prf, q_prim] : Fin 2 → ℕ) i := by
-    rintro ⟨_ | _ | _, hj4⟩ hj
-    · exact ⟨1, fun q => by rcases q with _ | _ <;> rfl, rfl⟩
-    · exact ⟨0, fun q => by rcases q with _ | _ <;> rfl, rfl⟩
-    · simp [modeNumClasses] at hj
   obtain ⟨g, hTarget, hQB, hObsH, -⟩ :=
-    hndlLink1_core_tight (Q_L := q_prf + q_prim) (n_in := 0) ctx false
-      (hndlHkdfPrfWire g_game) R_prf hCert (Nat.zero_le _) (by decide) lawfulBitCodec_bool
+    hndlLink1_core_tight (Q_L := q_prf + q_prim) (n_in := 0) (linkCaps := ![q_prim, q_prf, 0, 0])
+      ctx false (hndlHkdfPrfWire g_game) R_prf hCert (Nat.zero_le _) (by decide) lawfulBitCodec_bool
       rfl rfl rfl rfl rfl pqChalAnsBudget_eq_hkdfPrf
       (shortAnsNonemptyAt_sum shortAnsNonemptyAt_primSpec shortAnsNonemptyAt_hkdfPrfSpec) (by decide)
-      (modeSpec_twoSum primSpec hkdfPrfSpec (by have := ctx.hw.1; omega)) hCapMap
-      (by simp [modeCapTotal, linkCaps]; omega)
-      (2 ^ 10) 21 19
+      (modeSpec_twoSum primSpec hkdfPrfSpec (by have := ctx.hw.1; omega))
+      (twoSum_capMap (fun q => by rcases q with _ | _ <;> rfl) (fun q => by rcases q with _ | _ <;> rfl))
+      (by simp [modeCapTotal]; omega) (2 ^ 10) 21 19
       (fun {r_A} dfltB basePC =>
         hndlAnsCapFallbackCode (r_R := R_prf.r) (r_A := r_A) w dfltB (hndlKeyIndAnsBound S b n) basePC)
       (by unfold hndlKeyIndAnsBound; omega) le_rfl
-      (fun stageB dfltB hMaxFit => hndlAnsCapFallback_spec S b w n stageB dfltB ctx.hw.1 hMaxFit)
-      hRes
+      (fun stageB dfltB hMaxFit => hndlAnsCapFallback_spec S b w n stageB dfltB ctx.hw.1 hMaxFit) hRes
   let prfNat : HkdfPrfAdv :=
     { run := simulateQ (routeUnifAssoc primSpec hkdfPrfSpec) (g ())
       q_prf := q_prf, q_prim := q_prim }
-  refine ⟨prfNat, ⟨⟨?_, ?_⟩, le_rfl, le_rfl⟩, ⟨g, hTarget, rfl⟩, ?_⟩
-  · rw [isQueryBoundP_routeUnifAssoc]
-    refine isQueryBoundP_mono_pred _ (fun t ht => ?_)
-      (hQB () ⟨1, by decide⟩ (by simp [modeNumClasses]))
-    rcases t with _ | (_ | _) <;> exact ht
-  · rw [isQueryBoundP_routeUnifAssoc]
-    refine isQueryBoundP_mono_pred _ (fun t ht => ?_)
-      (hQB () ⟨0, by decide⟩ (by simp [modeNumClasses]))
-    rcases t with _ | (_ | _) <;> exact ht
-  · suffices hExp : hkdfPrfExp P (hkdfPrfAdvOf w R_prf g_game oa b.q_total q_prf q_prim) =
-        hkdfPrfExp P prfNat by unfold HkdfPrf; rw [hExp]
-    unfold hkdfPrfExp
-    let P_dk : DRKey → Prop := fun dk =>
-      dk.rootKey.length = 32 ∧ dk.chainKey.length = 32 ∧ dk.pqrKey.length = 32
-    refine OracleComp.bind_congr_of_forall_mem_support _ fun bBit _ =>
-      OracleComp.bind_congr_of_forall_mem_support _ fun ss _ => ?_
-    let implPrf : QueryImpl hkdfPrfSpec (StateT (List (HkdfPrfQuery × DRKey)) ProbComp) :=
-      fun q => do
-        if bBit then
-          return P.hkdfDerive96 (q.buildIkm ss)
-        else
-          let cache ← get
-          match cache.find? (fun (q', _) => q' == q) with
-          | some (_, dk) => return dk
-          | none =>
-            let dk ← liftM sampleDRKey96
-            set ((q, dk) :: cache)
-            return dk
-    let chalImplS : QueryImpl (primSpec + hkdfPrfSpec)
-        (StateT (List (HkdfPrfQuery × DRKey)) ProbComp) :=
-      (fun q₁ => ((primBaseImpl P).liftTarget (StateT (List (HkdfPrfQuery × DRKey)) ProbComp)) (.inr q₁)) +
-        implPrf
-    have hHonChal : ∀ (s : List (HkdfPrfQuery × DRKey)), (∀ e ∈ s, P_dk e.2) →
-        ∀ (q : (primSpec + hkdfPrfSpec).Domain) out, out ∈ support ((chalImplS q).run s) →
-          (HkdfPrfAnsHonest q out.1 ∧
-            ShortAnsAt (primSpec + hkdfPrfSpec)
-              (ansBudgetSum primAnsBudget hkdfPrfAnsBudget) q out.1) ∧
-          (∀ e ∈ out.2, P_dk e.2) := by
-      intro s hs q out hout
-      rcases q with q₁ | q₂
-      · obtain ⟨ha, hsEq⟩ := primBaseImpl_liftTarget_inr_mem hout; rw [hsEq]
-        exact ⟨⟨⟨P, ctx.hP, ctx.hSpqr, ha⟩,
-          (shortAnsAt_sum_inl_iff ..).2 (primImpl_shortAnsAt ctx.hP ctx.hSpqr q₁ out.1 ha)⟩, hs⟩
-      · change out ∈ support ((implPrf q₂).run s) at hout
-        dsimp only [implPrf] at hout
-        obtain ⟨hV, hs'⟩ := prfCache_step bBit (fun q : HkdfPrfQuery => P.hkdfDerive96 (q.buildIkm ss))
-          sampleDRKey96 (fun x => x.1 == q₂) (fun q => hkdfDerive96_byte_lens ctx.hP (q.buildIkm ss))
-          (fun _ => sampleDRKey96_lens) s hs q₂ out
-          (fun hb => by subst hb; simpa [StateT.run_pure] using hout)
-          (fun hb => by
-            subst hb
-            simp only [Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_get,
-              pure_bind] at hout
-            exact ⟨fun _ _ hf => by rw [hf] at hout; simpa [StateT.run_pure] using hout,
-              fun hf => by
-                rw [hf] at hout
-                simp only [StateT.run_bind, StateT.run_set, StateT.run_pure,
-                  support_bind, Set.mem_iUnion, support_pure, Set.mem_singleton_iff] at hout
-                obtain ⟨⟨v, s'⟩, hv, _, rfl, rfl⟩ := hout
-                change (v, s') ∈ support (sampleDRKey96 >>= fun a => pure (a, s)) at hv
-                simp only [support_bind, Set.mem_iUnion, support_pure, Set.mem_singleton_iff,
-                  Prod.mk.injEq] at hv
-                obtain ⟨v', hv', rfl, -⟩ := hv; exact ⟨v, hv', rfl⟩⟩)
-        refine ⟨⟨hV, (shortAnsAt_sum_inr_iff ..).2 ?_⟩, hs'⟩
-        unfold ShortAnsAt
-        let dk : DRKey := out.1
-        change (BitCodec.encode q₂ ++ BitCodec.encode dk).length ≤
-          (BitCodec.encode q₂).length + 2 ^ 17
-        rw [List.length_append, encode_drKey_len_of_32 hV]
-        exact Nat.add_le_add_left (by decide) _
-    refine congrArg (· >>= _) ?_
-    dsimp only [hkdfPrfAdvOf, prfNat, hndlHkdfPrfWire, OracleRAMTransducer.eval]
-    rw [unifAssocBridge_toQueryImpl primSpec hkdfPrfSpec]; unfold capQ₀
-    rw [capQ_simulateQ_routeUnifAssoc, simulateQ_routeUnifAssoc_split, simulateQ_routeUnifAssoc_split]
-    change (simulateQ ((fun u => ((primBaseImpl P).liftTarget _) (.inl u)) + chalImplS)
-      (MainSecurity.capQ (fun j t => (![fun q => q.isRight, isPrimQuery] : Fin 2 → _) j (assocDom t))
-        ![q_prf, q_prim] _
-        (R_prf.evalKernel w RAMMacros.none (hndlHkdfPrfWire g_game) (fun _ => oa) () b.q_total))).run [] = _
-    rw [simulateQ_stateful_capQ_eq_of_restrictAnsAt _ _ _ (primBaseImpl_liftTarget_inl_run P)
-      (fun s hs q out hout => ⟨(hHonChal s hs q out hout).1.2, (hHonChal s hs q out hout).2⟩) _
-      (fun j => by
-        have hQ0 := hRes.queryCaps () trivial (Nat.zero_le _) oa ctx.hAdvBnd ctx.hAdvOK j
-        rw [pqChalAnsBudget_eq_hkdfPrf] at hQ0
-        refine isQueryBoundP_mono_pred _ (fun t ht => ?_) hQ0
-        fin_cases j <;> rcases t with _ | (q₁ | q₂)
-        · simp [assocDom] at ht
-        · simp [assocDom] at ht
-        · simp [liftChalPred, hkdfPrfChalPreds]
-        · simp [assocDom, isPrimQuery] at ht
-        · simp [liftChalPred, hkdfPrfChalPreds]
-        · simp [assocDom, isPrimQuery] at ht)
-      [] (fun _ h => by simp at h)]
-    exact simulateQ_stateful_eq_of_honest (primBaseImpl_liftTarget_inl_run P) hHonChal
-      (hObsH () (by rfl) trivial).symm [] (fun _ h => by simp at h)
+  refine ⟨prfNat, ⟨⟨
+    qb_route (hQB () ⟨1, by decide⟩ (by simp [modeNumClasses])) (fun t ht => by rcases t with _ | (_ | _) <;> exact ht),
+    qb_route (hQB () ⟨0, by decide⟩ (by simp [modeNumClasses])) (fun t ht => by rcases t with _ | (_ | _) <;> exact ht)⟩,
+    le_rfl, le_rfl⟩, ⟨g, hTarget, rfl⟩, ?_⟩
+  suffices hExp : hkdfPrfExp P (hkdfPrfAdvOf w R_prf g_game oa b.q_total q_prf q_prim) =
+      hkdfPrfExp P prfNat by unfold HkdfPrf; rw [hExp]
+  unfold hkdfPrfExp
+  let P_dk : DRKey → Prop := fun dk => dk.rootKey.length = 32 ∧ dk.chainKey.length = 32 ∧ dk.pqrKey.length = 32
+  refine OracleComp.bind_congr_of_forall_mem_support _ fun bBit _ =>
+    OracleComp.bind_congr_of_forall_mem_support _ fun ss _ => ?_
+  let implPrf : QueryImpl hkdfPrfSpec (StateT (List (HkdfPrfQuery × DRKey)) ProbComp) := fun q => do
+    if bBit then return P.hkdfDerive96 (q.buildIkm ss)
+    else
+      let cache ← get
+      match cache.find? (fun (q', _) => q' == q) with
+      | some (_, dk) => return dk
+      | none => let dk ← liftM sampleDRKey96; set ((q, dk) :: cache); return dk
+  have hHonChal : ∀ (s : List (HkdfPrfQuery × DRKey)), (∀ e ∈ s, P_dk e.2) →
+      ∀ (q : (primSpec + hkdfPrfSpec).Domain) out,
+        out ∈ support (((primStateImpl P (List (HkdfPrfQuery × DRKey)) + implPrf) q).run s) →
+        (HkdfPrfAnsHonest q out.1 ∧ ShortAnsAt (primSpec + hkdfPrfSpec) (ansBudgetSum primAnsBudget hkdfPrfAnsBudget) q out.1) ∧
+        (∀ e ∈ out.2, P_dk e.2) := by
+    intro s hs q out hout; rcases q with q₁ | q₂
+    · obtain ⟨ha, hsEq⟩ := primBaseImpl_liftTarget_inr_mem hout; rw [hsEq]
+      exact ⟨⟨⟨P, ctx.hP, ctx.hSpqr, ha⟩, (shortAnsAt_sum_inl_iff ..).2 (primImpl_shortAnsAt ctx.hP ctx.hSpqr q₁ out.1 ha)⟩, hs⟩
+    · change out ∈ support ((implPrf q₂).run s) at hout; dsimp only [implPrf] at hout
+      have hStep : P_dk out.1 ∧ ∀ e ∈ out.2, P_dk e.2 := by
+        cases bBit
+        · simp only [Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_get, pure_bind] at hout
+          rcases hf : s.find? (fun x => x.1 == q₂) with _ | ⟨k', v⟩
+          · rw [hf] at hout
+            simp only [StateT.run_bind, StateT.run_set, StateT.run_pure, support_bind, Set.mem_iUnion,
+              support_pure, Set.mem_singleton_iff] at hout
+            obtain ⟨⟨v, s'⟩, hv, _, rfl, rfl⟩ := hout
+            change (v, s') ∈ support (sampleDRKey96 >>= fun a => pure (a, s)) at hv
+            simp only [support_bind, Set.mem_iUnion, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hv
+            obtain ⟨_, hv', rfl, -⟩ := hv
+            have hDk : P_dk v := by
+              simp only [sampleDRKey96, support_bind, Set.mem_iUnion, support_pure, Set.mem_singleton_iff] at hv'
+              obtain ⟨_, hrk, _, hck, _, hpq, rfl⟩ := hv'
+              exact ⟨sampleBytes32_len hrk, sampleBytes32_len hck, sampleBytes32_len hpq⟩
+            exact ⟨hDk, fun e he => by rcases List.mem_cons.mp he with rfl | hr; exact hDk; exact hs e hr⟩
+          · rw [hf] at hout; simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hout; subst hout
+            exact ⟨hs (k', v) (List.mem_of_find?_eq_some hf), hs⟩
+        · simp only [↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hout; subst hout
+          exact ⟨hkdfDerive96_byte_lens ctx.hP (q₂.buildIkm ss), hs⟩
+      refine ⟨⟨hStep.1, (shortAnsAt_sum_inr_iff ..).2 ?_⟩, hStep.2⟩
+      unfold ShortAnsAt; let dk : DRKey := out.1
+      change (BitCodec.encode q₂ ++ BitCodec.encode dk).length ≤ (BitCodec.encode q₂).length + 2 ^ 17
+      rw [List.length_append, encode_drKey_len_of_32 hStep.1]; exact Nat.add_le_add_left (by decide) _
+  refine congrArg (· >>= _) ?_
+  dsimp only [hkdfPrfAdvOf, prfNat, hndlHkdfPrfWire, OracleRAMTransducer.eval]
+  rw [unifAssocBridge_toQueryImpl primSpec hkdfPrfSpec]
+  exact capQ_stateful_eq P implPrf [] (fun _ h => by simp at h) hHonChal (fun j => by
+    have hQ0 := hRes.queryCaps () trivial (Nat.zero_le _) oa ctx.hAdvBnd ctx.hAdvOK j
+    rw [pqChalAnsBudget_eq_hkdfPrf] at hQ0
+    refine isQueryBoundP_mono_pred _ (fun t ht => ?_) hQ0
+    fin_cases j <;> (rcases t with _ | (_ | _) <;> simp [assocDom, isPrimQuery, liftChalPred, hkdfPrfChalPreds] at ht ⊢))
+    (hObsH () (by rfl) trivial)
 
-/-- **Tight native Word-RAM `GapSigEufCma` linker at per-query `hndlKeyIndAnsBudget`**
-(for the classical DH leg of `PqxdhHybridKeyIndAbstractδ` / `PqxdhHybridKeyIndSecure`). -/
-theorem hndl_sig_link_tight
-    {D_tight : ℕ} {S : Setup} {P : Primitives} {b : QueryBudget}
-    {addrBound w n nIO q_off T_A D_A q_sig q_ddh q_prim : ℕ} {counts : Fin 2 → ℕ}
-    {g_game : GameWireCodec (keyIndSpec S)} {oa : OracleComp (unifSpec + keyIndSpec S) Bool}
-    {advOK : OracleComp (unifSpec + keyIndSpec S) Bool → Prop}
-    (ctx : HndlLinkGameCtx (keyIndSpec S) S P b addrBound w n (hndlKeyIndAnsBound S b n)
-      (hndlKeyIndAnsBudget S b n) nIO q_off T_A D_A counts g_game oa advOK)
+/-- Parameterized tight native Word-RAM `GapSigEufCma` linker for any per-query budget `ansA` and
+fallback dispatcher `fallbackCode` (instantiated by `hybrid_sig_link_tight`). -/
+theorem hndl_sig_link_tight_gen {q_sig q_ddh q_prim : ℕ}
+    (ctx : HndlLinkGameCtx (keyIndSpec S) S P b addrBound w n maxAns ansA nIO q_off T_A D_A
+      counts g_game oa advOK)
     {R_sig : OracleRAMTransducer} (hCert : HndlTightCert1 D_tight R_sig)
-    (hRes : HndlRes1 S b w n (hndlKeyIndAnsBudget S b n) nIO q_off counts pqChalAnsBudget
+    (nAnsMin fallbackLen fallbackSteps : ℕ)
+    (fallbackCode : ∀ {r_A : ℕ}, ℕ → ℕ → RAMProgram (linkRegs R_sig.r (r_A + 1)))
+    (hMinLe : nAnsMin ≤ maxAns) (hFbLen : fallbackLen ≤ 21)
+    (hFbSpec : ∀ {r_A : ℕ} (stageB dfltB : ℕ), maxAns < 2 ^ w →
+      FallbackSpecAt (r_R := R_sig.r) (r_A := r_A) (keyIndSpec S) w nAnsMin maxAns stageB dfltB 1
+        fallbackLen fallbackSteps ansA (fallbackCode dfltB))
+    (hRes : HndlRes1 S b w n ansA nIO q_off counts pqChalAnsBudget
       SigInHonest SigDdhAnsHonest sigChalPreds ![q_sig, q_ddh, q_prim] (sigWire g_game)
       R_sig advOK) :
     ∃ sigNat : GapSigEufCmaAdv,
@@ -1008,106 +919,82 @@ theorem hndl_sig_link_tight
       GapSigNativeRAMWithin w (pqxdhTimeH S b q_off T_A nIO) (pqxdhDescH D_tight D_A) sigNat ∧
       GapSigEufCma P P.isValidDhTriple (sigAdvOf w R_sig g_game oa b.q_total q_sig q_ddh q_prim) ≤
         GapSigEufCma P P.isValidDhTriple sigNat := by
-  let linkCaps : Fin 4 → ℕ := ![q_prim, q_sig, q_ddh, 0]
-  have hCapMap : ∀ j : Fin 4, j.val < modeNumClasses .threeRightSum →
-      ∃ i : Fin 3, (∀ q, clsPredThreeRightSum j q = sigChalPreds i q) ∧
-        linkCaps j = (![q_sig, q_ddh, q_prim] : Fin 3 → ℕ) i := by
-    rintro ⟨_ | _ | _ | _, hj4⟩ hj
-    · exact ⟨2, fun q => by rcases q with _ | (_ | _) <;> rfl, rfl⟩
-    · exact ⟨0, fun q => by rcases q with _ | (_ | _) <;> rfl, rfl⟩
-    · exact ⟨1, fun q => by rcases q with _ | (_ | _) <;> rfl, rfl⟩
-    · simp [modeNumClasses] at hj; omega
   obtain ⟨g, hTarget, hQB, hObsH, -⟩ :=
-    hndlLink1_core_tight (Q_L := q_sig + q_ddh + q_prim) (n_in := ramWireMin) ctx
-      (([] : Bytes), ([] : Bytes)) (sigWire g_game) R_sig hCert le_rfl (by decide)
-      (lawfulBitCodec_prod lawful_bytes lawful_bytes)
+    hndlLink1_core_tight (Q_L := q_sig + q_ddh + q_prim) (n_in := ramWireMin)
+      (linkCaps := ![q_prim, q_sig, q_ddh, 0]) ctx (([] : Bytes), ([] : Bytes)) (sigWire g_game)
+      R_sig hCert le_rfl (by decide) (lawfulBitCodec_prod lawful_bytes lawful_bytes)
       rfl rfl rfl rfl rfl pqChalAnsBudget_eq_sigAndDdh
       (shortAnsNonemptyAt_sum shortAnsNonemptyAt_primSpec shortAnsNonemptyAt_sigAndDdh) (by decide)
       (modeSpec_threeRightSum primSpec sigOracleSpec gapDhOracleSpec (by have := ctx.hw.1; omega))
-      hCapMap (by simp [modeCapTotal, linkCaps]; omega)
-      (2 ^ 10) 21 19
-      (fun {r_A} dfltB basePC =>
-        hndlAnsCapFallbackCode (r_R := R_sig.r) (r_A := r_A) w dfltB (hndlKeyIndAnsBound S b n) basePC)
-      (by unfold hndlKeyIndAnsBound; omega) le_rfl
-      (fun stageB dfltB hMaxFit => hndlAnsCapFallback_spec S b w n stageB dfltB ctx.hw.1 hMaxFit)
-      hRes
+      (by rintro ⟨_ | _ | _ | _, _⟩ hj
+          · exact ⟨2, fun q => by rcases q with _ | (_ | _) <;> rfl, rfl⟩
+          · exact ⟨0, fun q => by rcases q with _ | (_ | _) <;> rfl, rfl⟩
+          · exact ⟨1, fun q => by rcases q with _ | (_ | _) <;> rfl, rfl⟩
+          · simp [modeNumClasses] at hj; omega)
+      (by simp [modeCapTotal]; omega) nAnsMin fallbackLen fallbackSteps fallbackCode hMinLe hFbLen hFbSpec hRes
   let sigNat : GapSigEufCmaAdv :=
     { run := fun pk => simulateQ (routeUnifAssoc primSpec sigAndDdhSpec) (g pk)
       q_sig := q_sig, q_ddh := q_ddh, q_prim := q_prim }
-  refine ⟨sigNat, ⟨⟨?_, ?_, ?_⟩, le_rfl, le_rfl, le_rfl⟩, ⟨g, hTarget, fun _ _ => rfl⟩, ?_⟩
-  · intro pk; rw [isQueryBoundP_routeUnifAssoc]
-    refine isQueryBoundP_mono_pred _ (fun t ht => ?_) (hQB pk ⟨1, by decide⟩ (by simp [modeNumClasses]))
-    rcases t with _ | (_ | (_ | _)) <;> exact ht
-  · intro pk; rw [isQueryBoundP_routeUnifAssoc]
-    refine isQueryBoundP_mono_pred _ (fun t ht => ?_) (hQB pk ⟨2, by decide⟩ (by simp [modeNumClasses]))
-    rcases t with _ | (_ | (_ | _)) <;> exact ht
-  · intro pk; rw [isQueryBoundP_routeUnifAssoc]
-    refine isQueryBoundP_mono_pred _ (fun t ht => ?_) (hQB pk ⟨0, by decide⟩ (by simp [modeNumClasses]))
-    rcases t with _ | (_ | (_ | _)) <;> exact ht
-  · suffices hExp : gapSigEufCmaExp P P.isValidDhTriple
-        (sigAdvOf w R_sig g_game oa b.q_total q_sig q_ddh q_prim) =
+  refine ⟨sigNat, ⟨⟨
+    fun pk => qb_route (hQB pk ⟨1, by decide⟩ (by simp [modeNumClasses])) (fun t ht => by rcases t with _ | (_ | (_ | _)) <;> exact ht),
+    fun pk => qb_route (hQB pk ⟨2, by decide⟩ (by simp [modeNumClasses])) (fun t ht => by rcases t with _ | (_ | (_ | _)) <;> exact ht),
+    fun pk => qb_route (hQB pk ⟨0, by decide⟩ (by simp [modeNumClasses])) (fun t ht => by rcases t with _ | (_ | (_ | _)) <;> exact ht)⟩,
+    le_rfl, le_rfl, le_rfl⟩, ⟨g, hTarget, fun _ _ => rfl⟩, ?_⟩
+  suffices hExp : gapSigEufCmaExp P P.isValidDhTriple (sigAdvOf w R_sig g_game oa b.q_total q_sig q_ddh q_prim) =
       gapSigEufCmaExp P P.isValidDhTriple sigNat by unfold GapSigEufCma; rw [hExp]
-    unfold gapSigEufCmaExp
-    refine OracleComp.bind_congr_of_forall_mem_support _ fun sk _ => ?_
-    set pk := P.sigPkGen sk; obtain ⟨hHonPk, hFitPk⟩ := sigPkGen_honest_and_fit ctx.hP sk
-    set sigImpl : QueryImpl sigOracleSpec (StateT (List Bytes) ProbComp) := fun (.sign m) => do
-      let r ← liftM sampleRandom64; let sig := P.sigSign sk m r; modify (m :: ·); return sig
-    set ddhImpl : QueryImpl gapDhOracleSpec (StateT (List Bytes) ProbComp) := fun (X, Y, Z) =>
-      pure (P.isValidDhTriple X Y Z)
-    let chalImplS : QueryImpl (primSpec + sigAndDdhSpec) (StateT (List Bytes) ProbComp) :=
-      (fun q₁ => ((primBaseImpl P).liftTarget (StateT (List Bytes) ProbComp)) (.inr q₁)) + (sigImpl + ddhImpl)
-    have hBSig : sigAndDdhAnsBudget =
-        ansBudgetSum (W₁ := sigOracleSpec) (W₂ := gapDhOracleSpec) (fun _ => 2 ^ 17) (fun _ => 2 ^ 17) := by
-      funext x; rcases x with _ | _ <;> rfl
-    have hHonChal : ∀ s : List Bytes, True →
-        ∀ (q : (primSpec + sigAndDdhSpec).Domain) out, out ∈ support ((chalImplS q).run s) →
-          (SigDdhAnsHonest q out.1 ∧ ShortAnsAt (primSpec + sigAndDdhSpec)
-            (ansBudgetSum primAnsBudget sigAndDdhAnsBudget) q out.1) ∧ True := by
-      intro s _ q out hout; refine ⟨?_, trivial⟩
-      rcases q with q₁ | (⟨⟨m⟩⟩ | ⟨X, Y, Z⟩)
-      · obtain ⟨ha, -⟩ := primBaseImpl_liftTarget_inr_mem hout
-        exact ⟨⟨P, ctx.hP, ctx.hSpqr, ha⟩, (shortAnsAt_sum_inl_iff ..).2 (primImpl_shortAnsAt ctx.hP ctx.hSpqr q₁ out.1 ha)⟩
-      · change out ∈ support ((sigImpl (.sign m)).run s) at hout
-        simp only [sigImpl, StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind,
-          support_bind, Set.mem_iUnion, support_pure, Set.mem_singleton_iff] at hout
-        obtain ⟨⟨r, _⟩, -, rfl, -⟩ := hout; have hSL := sigSign_byte_len ctx.hP sk m r
-        refine ⟨hSL, ?_⟩
-        rw [shortAnsAt_sum_inr_iff, hBSig, shortAnsAt_sum_inl_iff]; unfold ShortAnsAt
-        change (BitCodec.encode (SigQuery.sign m) ++ BitCodec.encode (P.sigSign sk m r)).length ≤ _
-        rw [List.length_append, encode_bytes_len, hSL]; exact Nat.add_le_add_left (by dsimp; decide) _
-      · change out ∈ support ((ddhImpl (X, Y, Z)).run s) at hout
-        simp only [ddhImpl, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hout; subst hout
-        refine ⟨trivial, ?_⟩
-        rw [shortAnsAt_sum_inr_iff, hBSig, shortAnsAt_sum_inr_iff]; unfold ShortAnsAt
-        change (BitCodec.encode (X, Y, Z) ++ BitCodec.encode (P.isValidDhTriple X Y Z)).length ≤ _
-        rw [List.length_append, encode_bool_len]; exact Nat.add_le_add_left (by dsimp; decide) _
-    refine congrArg (· >>= _) ?_
-    dsimp only [sigAdvOf, sigNat, sigWire, OracleRAMTransducer.eval]
-    rw [unifAssocBridge_toQueryImpl primSpec sigAndDdhSpec]; unfold capQ₀
-    rw [capQ_simulateQ_routeUnifAssoc, simulateQ_routeUnifAssoc_split, simulateQ_routeUnifAssoc_split]
-    rw [simulateQ_stateful_capQ_eq_of_restrictAnsAt _ _ _ (primBaseImpl_liftTarget_inl_run P)
-      (fun s hs q out hout => ⟨(hHonChal s hs q out hout).1.2, trivial⟩) _ (fun j => by
-        have hQ0 := hRes.queryCaps pk hHonPk
-          (by dsimp [sigWire]; exact le_trans hFitPk (by have := ctx.hnMin; have := ctx.hnLeAns; have := ctx.hnAnsIO; omega))
-          oa ctx.hAdvBnd ctx.hAdvOK j
-        rw [pqChalAnsBudget_eq_sigAndDdh] at hQ0
-        refine isQueryBoundP_mono_pred _ (fun t ht => ?_) hQ0
-        fin_cases j <;> (rcases t with _ | (_ | (_ | _)) <;>
-          simp [assocDom, isSigChalQuery, isDdhChalQuery, isPrimQuery, liftChalPred, sigChalPreds] at ht ⊢)) [] trivial]
-    exact simulateQ_stateful_eq_of_honest (primBaseImpl_liftTarget_inl_run P) hHonChal
-      (hObsH pk hFitPk hHonPk).symm [] trivial
+  unfold gapSigEufCmaExp
+  refine OracleComp.bind_congr_of_forall_mem_support _ fun sk _ => ?_
+  set pk := P.sigPkGen sk; obtain ⟨hHonPk, hFitPk⟩ := sigPkGen_honest_and_fit ctx.hP sk
+  set sigImpl : QueryImpl sigOracleSpec (StateT (List Bytes) ProbComp) := fun (.sign m) => do
+    let r ← liftM sampleRandom64; let sig := P.sigSign sk m r; modify (m :: ·); return sig
+  set ddhImpl : QueryImpl gapDhOracleSpec (StateT (List Bytes) ProbComp) := fun (X, Y, Z) => pure (P.isValidDhTriple X Y Z)
+  have hBSig : sigAndDdhAnsBudget =
+      ansBudgetSum (W₁ := sigOracleSpec) (W₂ := gapDhOracleSpec) (fun _ => 2 ^ 17) (fun _ => 2 ^ 17) := by
+    funext x; rcases x with _ | _ <;> rfl
+  have hHonChal : ∀ s : List Bytes, True → ∀ (q : (primSpec + sigAndDdhSpec).Domain) out,
+      out ∈ support (((primStateImpl P (List Bytes) + (sigImpl + ddhImpl)) q).run s) →
+      (SigDdhAnsHonest q out.1 ∧ ShortAnsAt (primSpec + sigAndDdhSpec) (ansBudgetSum primAnsBudget sigAndDdhAnsBudget) q out.1) ∧ True := by
+    intro s _ q out hout; refine ⟨?_, trivial⟩; rcases q with q₁ | (⟨⟨m⟩⟩ | ⟨X, Y, Z⟩)
+    · obtain ⟨ha, -⟩ := primBaseImpl_liftTarget_inr_mem hout
+      exact ⟨⟨P, ctx.hP, ctx.hSpqr, ha⟩, (shortAnsAt_sum_inl_iff ..).2 (primImpl_shortAnsAt ctx.hP ctx.hSpqr q₁ out.1 ha)⟩
+    · change out ∈ support ((sigImpl (.sign m)).run s) at hout
+      simp only [sigImpl, StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind,
+        support_bind, Set.mem_iUnion, support_pure, Set.mem_singleton_iff] at hout
+      obtain ⟨⟨r, _⟩, -, rfl, -⟩ := hout; have hSL := sigSign_byte_len ctx.hP sk m r
+      refine ⟨hSL, ?_⟩; rw [shortAnsAt_sum_inr_iff, hBSig, shortAnsAt_sum_inl_iff]; unfold ShortAnsAt
+      change (BitCodec.encode (SigQuery.sign m) ++ BitCodec.encode (P.sigSign sk m r)).length ≤ _
+      rw [List.length_append, encode_bytes_len, hSL]; exact Nat.add_le_add_left (by dsimp; decide) _
+    · change out ∈ support ((ddhImpl (X, Y, Z)).run s) at hout
+      simp only [ddhImpl, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hout; subst hout
+      refine ⟨trivial, ?_⟩; rw [shortAnsAt_sum_inr_iff, hBSig, shortAnsAt_sum_inr_iff]; unfold ShortAnsAt
+      change (BitCodec.encode (X, Y, Z) ++ BitCodec.encode (P.isValidDhTriple X Y Z)).length ≤ _
+      rw [List.length_append, encode_bool_len]; exact Nat.add_le_add_left (by dsimp; decide) _
+  refine congrArg (· >>= _) ?_
+  dsimp only [sigAdvOf, sigNat, sigWire, OracleRAMTransducer.eval]
+  rw [unifAssocBridge_toQueryImpl primSpec sigAndDdhSpec]
+  exact capQ_stateful_eq P (sigImpl + ddhImpl) [] trivial hHonChal (fun j => by
+    have hQ0 := hRes.queryCaps pk hHonPk
+      (by dsimp [sigWire]; exact le_trans hFitPk (by have := ctx.hnMin; have := ctx.hnLeAns; have := ctx.hnAnsIO; omega))
+      oa ctx.hAdvBnd ctx.hAdvOK j
+    rw [pqChalAnsBudget_eq_sigAndDdh] at hQ0
+    refine isQueryBoundP_mono_pred _ (fun t ht => ?_) hQ0
+    fin_cases j <;> (rcases t with _ | (_ | (_ | _)) <;>
+      simp [assocDom, isSigChalQuery, isDdhChalQuery, isPrimQuery, liftChalPred, sigChalPreds] at ht ⊢))
+    (hObsH pk hFitPk hHonPk)
 
-/-- **Tight native Word-RAM `GapDhWithSign` linker at per-query `hndlKeyIndAnsBudget`**
-(for the classical DH leg of `PqxdhHybridKeyIndAbstractδ` / `PqxdhHybridKeyIndSecure`). -/
-theorem hndl_gdh_link_tight
-    {D_tight : ℕ} {S : Setup} {P : Primitives} {b : QueryBudget}
-    {addrBound w n nIO q_off T_A D_A q_ddh q_sig q_prim : ℕ} {counts : Fin 2 → ℕ}
-    {g_game : GameWireCodec (keyIndSpec S)} {oa : OracleComp (unifSpec + keyIndSpec S) Bool}
-    {advOK : OracleComp (unifSpec + keyIndSpec S) Bool → Prop}
-    (ctx : HndlLinkGameCtx (keyIndSpec S) S P b addrBound w n (hndlKeyIndAnsBound S b n)
-      (hndlKeyIndAnsBudget S b n) nIO q_off T_A D_A counts g_game oa advOK)
+/-- Parameterized tight native Word-RAM `GapDhWithSign` linker for any per-query budget `ansA` and
+fallback dispatcher `fallbackCode` (instantiated by `hybrid_gdh_link_tight`). -/
+theorem hndl_gdh_link_tight_gen {q_ddh q_sig q_prim : ℕ}
+    (ctx : HndlLinkGameCtx (keyIndSpec S) S P b addrBound w n maxAns ansA nIO q_off T_A D_A
+      counts g_game oa advOK)
     {R_gdh : OracleRAMTransducer} (hCert : HndlTightCert1 D_tight R_gdh)
-    (hRes : HndlRes1 S b w n (hndlKeyIndAnsBudget S b n) nIO q_off counts pqChalAnsBudget
+    (nAnsMin fallbackLen fallbackSteps : ℕ)
+    (fallbackCode : ∀ {r_A : ℕ}, ℕ → ℕ → RAMProgram (linkRegs R_gdh.r (r_A + 1)))
+    (hMinLe : nAnsMin ≤ maxAns) (hFbLen : fallbackLen ≤ 21)
+    (hFbSpec : ∀ {r_A : ℕ} (stageB dfltB : ℕ), maxAns < 2 ^ w →
+      FallbackSpecAt (r_R := R_gdh.r) (r_A := r_A) (keyIndSpec S) w nAnsMin maxAns stageB dfltB 1
+        fallbackLen fallbackSteps ansA (fallbackCode dfltB))
+    (hRes : HndlRes1 S b w n ansA nIO q_off counts pqChalAnsBudget
       GdhInHonest SigDdhAnsHonest gdhChalPreds ![q_ddh, q_sig, q_prim] (gdhWire g_game)
       R_gdh advOK) :
     ∃ gdhNat : GapDhWithSignAdv,
@@ -1115,76 +1002,60 @@ theorem hndl_gdh_link_tight
       GapDhNativeRAMWithin w (pqxdhTimeH S b q_off T_A nIO) (pqxdhDescH D_tight D_A) gdhNat ∧
       GapDhWithSign P P.isValidDhTriple P.pow8 (gdhAdvOf w R_gdh g_game oa b.q_total q_ddh q_sig q_prim) ≤
         GapDhWithSign P P.isValidDhTriple P.pow8 gdhNat := by
-  let linkCaps : Fin 4 → ℕ := ![q_prim, q_sig, q_ddh, 0]
-  have hCapMap : ∀ j : Fin 4, j.val < modeNumClasses .threeRightSum →
-      ∃ i : Fin 3, (∀ q, clsPredThreeRightSum j q = gdhChalPreds i q) ∧
-        linkCaps j = (![q_ddh, q_sig, q_prim] : Fin 3 → ℕ) i := by
-    rintro ⟨_ | _ | _ | _, hj4⟩ hj
-    · exact ⟨2, fun q => by rcases q with _ | (_ | _) <;> rfl, rfl⟩
-    · exact ⟨1, fun q => by rcases q with _ | (_ | _) <;> rfl, rfl⟩
-    · exact ⟨0, fun q => by rcases q with _ | (_ | _) <;> rfl, rfl⟩
-    · simp [modeNumClasses] at hj; omega
   obtain ⟨g, hTarget, hQB, -, hObsP⟩ :=
-    hndlLink1_core_tight (Q_L := q_ddh + q_sig + q_prim) (n_in := ramWireMin) ctx ([] : Bytes)
-      (gdhWire g_game) R_gdh hCert le_rfl (by decide) lawful_bytes rfl rfl rfl rfl rfl
-      pqChalAnsBudget_eq_sigAndDdh
+    hndlLink1_core_tight (Q_L := q_ddh + q_sig + q_prim) (n_in := ramWireMin)
+      (linkCaps := ![q_prim, q_sig, q_ddh, 0]) ctx ([] : Bytes) (gdhWire g_game) R_gdh hCert
+      le_rfl (by decide) lawful_bytes rfl rfl rfl rfl rfl pqChalAnsBudget_eq_sigAndDdh
       (shortAnsNonemptyAt_sum shortAnsNonemptyAt_primSpec shortAnsNonemptyAt_sigAndDdh) (by decide)
       (modeSpec_threeRightSum primSpec sigOracleSpec gapDhOracleSpec (by have := ctx.hw.1; omega))
-      hCapMap (by simp [modeCapTotal, linkCaps]; omega)
-      (2 ^ 10) 21 19
-      (fun {r_A} dfltB basePC =>
-        hndlAnsCapFallbackCode (r_R := R_gdh.r) (r_A := r_A) w dfltB (hndlKeyIndAnsBound S b n) basePC)
-      (by unfold hndlKeyIndAnsBound; omega) le_rfl
-      (fun stageB dfltB hMaxFit => hndlAnsCapFallback_spec S b w n stageB dfltB ctx.hw.1 hMaxFit)
-      hRes
+      (by rintro ⟨_ | _ | _ | _, _⟩ hj
+          · exact ⟨2, fun q => by rcases q with _ | (_ | _) <;> rfl, rfl⟩
+          · exact ⟨1, fun q => by rcases q with _ | (_ | _) <;> rfl, rfl⟩
+          · exact ⟨0, fun q => by rcases q with _ | (_ | _) <;> rfl, rfl⟩
+          · simp [modeNumClasses] at hj; omega)
+      (by simp [modeCapTotal]; omega) nAnsMin fallbackLen fallbackSteps fallbackCode hMinLe hFbLen hFbSpec hRes
   let gdhNat : GapDhWithSignAdv :=
     { run := fun U V => simulateQ (routeUnifAssoc primSpec sigAndDdhSpec) (g (U, V))
       q_ddh := q_ddh, q_sig := q_sig, q_prim := q_prim }
-  refine ⟨gdhNat, ⟨⟨?_, ?_, ?_⟩, le_rfl, le_rfl, le_rfl⟩, ⟨g, hTarget, fun _ _ _ => rfl⟩, ?_⟩
-  · intro U V; rw [isQueryBoundP_routeUnifAssoc]
-    refine isQueryBoundP_mono_pred _ (fun t ht => ?_) (hQB (U, V) ⟨2, by decide⟩ (by simp [modeNumClasses]))
-    rcases t with _ | (_ | (_ | _)) <;> exact ht
-  · intro U V; rw [isQueryBoundP_routeUnifAssoc]
-    refine isQueryBoundP_mono_pred _ (fun t ht => ?_) (hQB (U, V) ⟨1, by decide⟩ (by simp [modeNumClasses]))
-    rcases t with _ | (_ | (_ | _)) <;> exact ht
-  · intro U V; rw [isQueryBoundP_routeUnifAssoc]
-    refine isQueryBoundP_mono_pred _ (fun t ht => ?_) (hQB (U, V) ⟨0, by decide⟩ (by simp [modeNumClasses]))
-    rcases t with _ | (_ | (_ | _)) <;> exact ht
-  · suffices hExp : gapDhWithSignExp P P.isValidDhTriple P.pow8
-        (gdhAdvOf w R_gdh g_game oa b.q_total q_ddh q_sig q_prim) =
+  refine ⟨gdhNat, ⟨⟨
+    fun U V => qb_route (hQB (U, V) ⟨2, by decide⟩ (by simp [modeNumClasses])) (fun t ht => by rcases t with _ | (_ | (_ | _)) <;> exact ht),
+    fun U V => qb_route (hQB (U, V) ⟨1, by decide⟩ (by simp [modeNumClasses])) (fun t ht => by rcases t with _ | (_ | (_ | _)) <;> exact ht),
+    fun U V => qb_route (hQB (U, V) ⟨0, by decide⟩ (by simp [modeNumClasses])) (fun t ht => by rcases t with _ | (_ | (_ | _)) <;> exact ht)⟩,
+    le_rfl, le_rfl, le_rfl⟩, ⟨g, hTarget, fun _ _ _ => rfl⟩, ?_⟩
+  suffices hExp : gapDhWithSignExp P P.isValidDhTriple P.pow8
+      (gdhAdvOf w R_gdh g_game oa b.q_total q_ddh q_sig q_prim) =
       gapDhWithSignExp P P.isValidDhTriple P.pow8 gdhNat by unfold GapDhWithSign; rw [hExp]
-    unfold gapDhWithSignExp
-    refine OracleComp.bind_congr_of_forall_mem_support _ fun u _ =>
-      OracleComp.bind_congr_of_forall_mem_support _ fun v _ => ?_
-    set U := P.x25519Base u; set V := P.x25519Base v
-    obtain ⟨hHonUV, hFitUV⟩ := x25519Base_pair_honest_and_fit ctx.hP u v
-    set sigImpl : QueryImpl sigOracleSpec ProbComp := fun (.sign m) => do
-      let r ← sampleRandom64; return P.sigSign u m r
-    set ddhImpl : QueryImpl gapDhOracleSpec ProbComp := fun (X, Y, Z) => pure (P.isValidDhTriple X Y Z)
-    have hHonImpl : ∀ q a, a ∈ support ((primImpl P + (sigImpl + ddhImpl)) q) →
-        SigDdhAnsHonest q a ∧ ShortAnsAt (primSpec + sigAndDdhSpec)
-          (ansBudgetSum primAnsBudget sigAndDdhAnsBudget) q a := fun q a ha =>
-      ⟨by rcases q with q₁ | (⟨⟨m⟩⟩ | _)
-          · simp only [QueryImpl.add_apply_inl] at ha; exact ⟨P, ctx.hP, ctx.hSpqr, ha⟩
-          · simp only [QueryImpl.add_apply_inr, QueryImpl.add_apply_inl, sigImpl, support_bind,
-              Set.mem_iUnion, support_pure, Set.mem_singleton_iff] at ha
-            obtain ⟨r, -, rfl⟩ := ha; exact sigSign_byte_len ctx.hP u m r
-          · trivial,
-       answersFitAt_sum (primImpl_shortAnsAt ctx.hP ctx.hSpqr)
-         (sigAndDdh_stateless_shortAnsAt ctx.hP u P.isValidDhTriple) q a ha⟩
-    refine congrArg (· >>= _) ?_
-    dsimp only [gdhAdvOf, gdhNat, gdhWire, OracleRAMTransducer.eval]
-    rw [unifAssocBridge_toQueryImpl primSpec sigAndDdhSpec]; unfold capQ₀
-    rw [capQ_simulateQ_routeUnifAssoc, simulateQ_routeUnifAssoc_split, simulateQ_routeUnifAssoc_split]
-    change simulateQ (QueryImpl.ofLift unifSpec ProbComp + (primImpl P + (sigImpl + ddhImpl))) _ = _
-    rw [simulateQ_capQ_eq_of_restrictAnsAt _ _ _ (fun q a ha => (hHonImpl q a ha).2) _ fun j => by
-      have hQ0 := hRes.queryCaps (U, V) hHonUV
-        (by dsimp [gdhWire]; exact le_trans hFitUV (by have := ctx.hnMin; have := ctx.hnLeAns; have := ctx.hnAnsIO; omega))
-        oa ctx.hAdvBnd ctx.hAdvOK j
-      rw [pqChalAnsBudget_eq_sigAndDdh] at hQ0
-      refine isQueryBoundP_mono_pred _ (fun t ht => ?_) hQ0
-      fin_cases j <;> (rcases t with _ | (_ | (_ | _)) <;>
-        simp [assocDom, isSigChalQuery, isDdhChalQuery, isPrimQuery, liftChalPred, gdhChalPreds] at ht ⊢)]
-    exact (hObsP (U, V) _ hFitUV hHonUV hHonImpl).symm
+  unfold gapDhWithSignExp
+  refine OracleComp.bind_congr_of_forall_mem_support _ fun u _ =>
+    OracleComp.bind_congr_of_forall_mem_support _ fun v _ => ?_
+  set U := P.x25519Base u; set V := P.x25519Base v
+  obtain ⟨hHonUV, hFitUV⟩ := x25519Base_pair_honest_and_fit ctx.hP u v
+  set sigImpl : QueryImpl sigOracleSpec ProbComp := fun (.sign m) => do let r ← sampleRandom64; return P.sigSign u m r
+  set ddhImpl : QueryImpl gapDhOracleSpec ProbComp := fun (X, Y, Z) => pure (P.isValidDhTriple X Y Z)
+  have hHonImpl : ∀ q a, a ∈ support ((primImpl P + (sigImpl + ddhImpl)) q) →
+      SigDdhAnsHonest q a ∧ ShortAnsAt (primSpec + sigAndDdhSpec) (ansBudgetSum primAnsBudget sigAndDdhAnsBudget) q a :=
+    fun q a ha =>
+    ⟨by rcases q with q₁ | (⟨⟨m⟩⟩ | _)
+        · simp only [QueryImpl.add_apply_inl] at ha; exact ⟨P, ctx.hP, ctx.hSpqr, ha⟩
+        · simp only [QueryImpl.add_apply_inr, QueryImpl.add_apply_inl, sigImpl, support_bind,
+            Set.mem_iUnion, support_pure, Set.mem_singleton_iff] at ha
+          obtain ⟨r, -, rfl⟩ := ha; exact sigSign_byte_len ctx.hP u m r
+        · trivial,
+     answersFitAt_sum (primImpl_shortAnsAt ctx.hP ctx.hSpqr)
+       (sigAndDdh_stateless_shortAnsAt ctx.hP u P.isValidDhTriple) q a ha⟩
+  refine congrArg (· >>= _) ?_
+  dsimp only [gdhAdvOf, gdhNat, gdhWire, OracleRAMTransducer.eval]
+  rw [unifAssocBridge_toQueryImpl primSpec sigAndDdhSpec]
+  exact capQ_stateless_eq P (sigImpl + ddhImpl) hHonImpl (fun j => by
+    have hQ0 := hRes.queryCaps (U, V) hHonUV
+      (by dsimp [gdhWire]; exact le_trans hFitUV (by have := ctx.hnMin; have := ctx.hnLeAns; have := ctx.hnAnsIO; omega))
+      oa ctx.hAdvBnd ctx.hAdvOK j
+    rw [pqChalAnsBudget_eq_sigAndDdh] at hQ0
+    refine isQueryBoundP_mono_pred _ (fun t ht => ?_) hQ0
+    fin_cases j <;> (rcases t with _ | (_ | (_ | _)) <;>
+      simp [assocDom, isSigChalQuery, isDdhChalQuery, isPrimQuery, liftChalPred, gdhChalPreds] at ht ⊢))
+    (hObsP (U, V) _ hFitUV hHonUV hHonImpl)
+
+end Linkers
 
 end Computational.Proofs.Hndl.WordRAM.Pqxdh.Link1

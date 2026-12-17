@@ -64,10 +64,9 @@ open Symbolic.BugInjection.Proofs.SyntheticRecvCommon.Dag7003Data
   (ckInitId dhsAId dhsBId ekId ikAId ikBId opOf pk0Id pk1Id pk2Id pk4Id pk5Id pqskBId r22Id spkBId
    stA1CksId)
 open Symbolic.BugInjection.Proofs.SyntheticRecvCommon.Dag7003Defs
-  (dagPairwiseOkExcept_eq_of_ai dagShape)
+  (dagPairwiseOkExcept_eq_of_ai dagShape IsU32SmallBytes)
 open Symbolic.BugInjection.Proofs.SyntheticRecvCommon.Dag7003Nodes
   (cB'Pure cB'Pure_chainKey_eq encMsg1Pure encSig1Pure gClean7003 key0Pure o1Pure stA0Pure stA1Pure)
-open Symbolic.BugInjection.Proofs.SyntheticRecvCommon.Memo7003TermAt (IsU32SmallBytes)
 open Symbolic.BugInjection.Proofs.SyntheticDecryptCloneNotPersisted.RealDag7003
   (RealCommonNodes RealNonAiSafeBytes RealSafeEntry RealSafeMemo gamma_of_realTermAt realBytesOf
    realDagPairwiseNoCollide realDagSize realNotAnyAiNodeBytes_ne)

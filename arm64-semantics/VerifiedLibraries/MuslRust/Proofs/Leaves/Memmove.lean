@@ -11,739 +11,438 @@ module
 
 public import VerifiedLibraries.MuslRust.Proofs.Contracts
 public import VerifiedLibraries.MuslRust.Generated.MuslRustAtoms
-import VerifiedLibraries.MuslRust.Proofs.Pure.Mem
-import VerifiedLibraries.MuslRust.Proofs.Leaves.MemcpyBase
-meta import VerifiedLibraries.MuslRust.Proofs.Leaves.MemcpyBase
+import VerifiedLibraries.MuslRust.Proofs.V4.ShallowHelpers
+import VerifiedLibraries.MuslRust.Generated.MemmoveDecomp
 import VerifiedLibraries.MuslRust.Proofs.Leaves.Memcpy
 import VerifiedLibraries.MuslRust.Proofs.Leaves.MemmoveBase
-meta import VerifiedLibraries.MuslRust.Proofs.Leaves.MemmoveBase
-meta import ProofLib.SymExec.Stepper
+import ProofLib.Arm64.V4.Upper
+import ProofLib.Core.V4.Tactics
+import ProofLib.Pure.Bytes
+import ProofLib.Sep.Tactics
+import VerifiedLibraries.MuslRust.Proofs.Pure.Mem
 
 /-!
-# `memmove` (`MuslRust` AArch64 `src/string/memmove.c` Proof)
+# `memmove` (`MuslRust` AArch64 `src/string/memmove.c` ProofLib V4 Shallow Proof)
 
-Proves `memmoveAtom` (`296` bytes, tail-calling `memcpy` at `+0x68` when `(src - n) - dst <=u -2n`,
-and otherwise running forward or backward 8-byte aligned word + byte copy loops) against:
+Proves `memmoveAtom` (`296` bytes, `74` insns, tail-calling `memcpy` at `+0x68` when
+`(src - n) - dst <=u -2n`, and otherwise running forward or backward 8-byte aligned word +
+byte copy loops) via ProofLib V4 Shallow (`memmove_l2`, `memmove_lowerSound` `NoTpidr`) against:
 - `memmoveSpec` (disjoint buffers from `Contracts.lean`, unconditionally for any `dq : Dfrac`),
 - `memmoveUninitNeSpec` / `memmoveUninitSpec` (destination `ptsToUninit`),
-- `memmoveInBufSpec` (overlapping or non-overlapping slices within a single `ptsTo base .full bufBs`,
-  used by `RustStd` `BufReader`, `BufWriter`/`LineWriter`, `Vec`, and `BTreeMap`).
+- `memmoveInBufSpec` (overlapping or non-overlapping slices within a single `ptsTo base .full bufBs`).
 -/
 
 set_option autoImplicit false
 
-@[expose] public section
-
 namespace VerifiedLibraries.MuslRust
 
-open Arm64
-open Arm64.Process
-open AtomSep
-open AtomSep.ObjLink
+open _root_.Arm64 _root_.Arm64.Process AtomSep AtomSep.ObjLink AtomSep.ABI.V2
+open ProofLib.V4 ProofLib.V4.L1 ProofLib.V4.Shallow ProofLib.V4.Tactics
+open ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
 open VerifiedLibraries.MuslRust.Pure
-open VerifiedLibraries.MuslRust.MemcpyTac
-open VerifiedLibraries.MuslRust.MemmoveTac
+open VerifiedLibraries.MuslRust.V4
+open VerifiedLibraries.MuslRust.Generated.MemmoveDecomp
 
-local syntax (name := memmoveStoreInbufToTac)
-  "memmove_store_inbuf_to " num ppSpace term:max ppSpace term:max ppSpace term:max ppSpace term:max : tactic
+/-! ## 1. Pure In-Buffer Step Lemmas & Loop Instantiations -/
 
-@[local tactic memmoveStoreInbufToTac]
-private meta def evalMemmoveStoreInbufTo : Lean.Elab.Tactic.Tactic
-  | `(tactic| memmove_store_inbuf_to $offStx:num $offSliceStx:term $targetStx:term $haddrStx:term $htargetStx:term) =>
-    Lean.Elab.Tactic.withMainContext do
-      let off := offStx.getNat
-      let offSliceExpr ← Lean.Elab.Tactic.elabTermEnsuringType offSliceStx (Lean.mkConst ``Nat)
-      let targetExpr ← Lean.Elab.Tactic.elabTerm targetStx none
-      let g :: restGoals ← Lean.Elab.Tactic.getUnsolvedGoals | Lean.Elab.Tactic.throwNoGoalsToBeSolved
-      let (w, sideGoals, contGoal) ← AtomSep.SymExecImpl.withStepperRecDepth do
-        let (baseExpr, targetPc, hPc0, rb, _) ← parseMemmoveGoal g off
-        let (instExpr, hAlign, hBound, hNone, hDec) ← decodeMemmoveAt off
-        let hSp ← AtomSep.SymExecImpl.proveCheckMemSPAligned instExpr rb
-        let some (_eaNorm, _bsNorm, bsLen, _pcNorm, _rbNorm, hWrite) ←
-            AtomSep.SymExecImpl.evalMemWriteMeta? baseExpr targetPc instExpr rb off
-          | Lean.throwError "memmove_store_inbuf_to: evalMemWrite? failed at {off}"
-        let (sgs, cg) ← applyMemcpyThm g ``step_memmove_store_inbuf
-          #[(`off, Lean.mkNatLit off), (`offSlice, offSliceExpr), (`inst, instExpr),
-            (`targetBs, targetExpr),
-            (`hpc, hPc0), (`hoff_align, hAlign), (`hoff_bound, hBound), (`hnone, hNone),
-            (`hdec, hDec), (`hsp, hSp), (`heval, hWrite)]
-        return (bsLen, sgs, cg)
-      closeMemmoveSideGoals w haddrStx (some htargetStx) sideGoals contGoal restGoals
-  | _ => Lean.Elab.throwUnsupportedSyntax
+private theorem bv64_or_zero_left (x : BitVec 64) : (0#64 ||| x) = x := by
+  apply BitVec.eq_of_toNat_eq; simp
 
-/-! ## 1. In-Buffer Forward & Backward Loop Execution (`+0x38 .. +0x124`) -/
-
-private theorem fwd_writeSlice_len {bufBs : List (BitVec 8)} {dstOff srcOff k n : Nat}
+private theorem fwdBufBs_len {bufBs : List (BitVec 8)} {dstOff srcOff k n : Nat}
     (hdst : dstOff + n ≤ bufBs.length) (hsrc : srcOff + n ≤ bufBs.length) (hk : k ≤ n) :
-    (AtomSep.Pure.writeSlice bufBs dstOff (AtomSep.Pure.readSlice bufBs srcOff k)).length =
-      bufBs.length :=
+    (FwdBufBs bufBs dstOff srcOff k).length = bufBs.length :=
   AtomSep.Pure.writeSlice_length (by rw [AtomSep.Pure.readSlice_length (by omega)]; omega)
 
-private theorem bwd_writeSlice_len {bufBs : List (BitVec 8)} {dstOff srcOff n rem : Nat}
+private theorem bwdBufBs_len {bufBs : List (BitVec 8)} {dstOff srcOff n rem : Nat}
     (hdst : dstOff + n ≤ bufBs.length) (hsrc : srcOff + n ≤ bufBs.length) (hrem : rem ≤ n) :
-    (AtomSep.Pure.writeSlice bufBs (dstOff + rem)
-      (AtomSep.Pure.readSlice bufBs (srcOff + rem) (n - rem))).length = bufBs.length :=
+    (BwdBufBs bufBs dstOff srcOff n rem).length = bufBs.length :=
   AtomSep.Pure.writeSlice_length (by rw [AtomSep.Pure.readSlice_length (by omega)]; omega)
 
-private theorem fwd_store1_target {bufBs : List (BitVec 8)} {dstOff srcOff n : Nat} (k : Nat)
+private theorem fwd_step {bufBs : List (BitVec 8)} {dstOff srcOff n w : Nat} (k : Nat)
     (hle : dstOff ≤ srcOff) (hdst : dstOff + n ≤ bufBs.length)
-    (hsrc : srcOff + n ≤ bufBs.length) (hkw : k + 1 ≤ n) :
+    (hsrc : srcOff + n ≤ bufBs.length) (hkw : k + w ≤ n) :
     AtomSep.Pure.writeSlice (FwdBufBs bufBs dstOff srcOff k) (dstOff + k)
-      [(((AtomSep.Pure.readSlice (FwdBufBs bufBs dstOff srcOff k) (srcOff + k) 1).getD 0 0#8).zeroExtend 64).truncate 8] =
-    FwdBufBs bufBs dstOff srcOff (k + 1) := by
-  have hlen : (FwdBufBs bufBs dstOff srcOff k).length = bufBs.length :=
-    AtomSep.Pure.writeSlice_length (by rw [AtomSep.Pure.readSlice_length (by omega)]; omega)
-  rw [encode_b8_zext (by rw [hlen]; omega)]
+      (AtomSep.Pure.readSlice (FwdBufBs bufBs dstOff srcOff k) (srcOff + k) w) =
+    FwdBufBs bufBs dstOff srcOff (k + w) := by
   unfold FwdBufBs
   rw [fwd_read_eq hle hdst hsrc hkw]
   exact fwd_write_step hdst hsrc hkw
 
-private theorem fwd_store8_target {bufBs : List (BitVec 8)} {dstOff srcOff n : Nat} (k : Nat)
-    (hle : dstOff ≤ srcOff) (hdst : dstOff + n ≤ bufBs.length)
-    (hsrc : srcOff + n ≤ bufBs.length) (hkw : k + 8 ≤ n) :
-    AtomSep.Pure.writeSlice (FwdBufBs bufBs dstOff srcOff k) (dstOff + k)
-      (Arm64.leBytes64 (Arm64.word64OfBytesLE
-        (AtomSep.Pure.readSlice (FwdBufBs bufBs dstOff srcOff k) (srcOff + k) 8) 0)) =
-    FwdBufBs bufBs dstOff srcOff (k + 8) := by
-  have hlen : (FwdBufBs bufBs dstOff srcOff k).length = bufBs.length :=
-    AtomSep.Pure.writeSlice_length (by rw [AtomSep.Pure.readSlice_length (by omega)]; omega)
-  rw [encode_x64_readSlice (by rw [hlen]; omega)]
-  unfold FwdBufBs
-  rw [fwd_read_eq hle hdst hsrc hkw]
-  exact fwd_write_step hdst hsrc hkw
-
-private theorem bwd_store1_target {bufBs : List (BitVec 8)} {dstOff srcOff n : Nat} (rem : Nat)
+private theorem bwd_step {bufBs : List (BitVec 8)} {dstOff srcOff n w : Nat} (r0 r1 : Nat)
     (hle : srcOff ≤ dstOff) (hdst : dstOff + n ≤ bufBs.length)
-    (hsrc : srcOff + n ≤ bufBs.length) (hrem : rem + 1 ≤ n) :
-    AtomSep.Pure.writeSlice (BwdBufBs bufBs dstOff srcOff n (rem + 1)) (dstOff + rem)
-      [(((AtomSep.Pure.readSlice (BwdBufBs bufBs dstOff srcOff n (rem + 1)) (srcOff + rem) 1).getD 0 0#8).zeroExtend 64).truncate 8] =
-    BwdBufBs bufBs dstOff srcOff n rem := by
-  have hlen : (BwdBufBs bufBs dstOff srcOff n (rem + 1)).length = bufBs.length :=
-    AtomSep.Pure.writeSlice_length (by rw [AtomSep.Pure.readSlice_length (by omega)]; omega)
-  rw [encode_b8_zext (by rw [hlen]; omega)]
-  have hrd := bwd_read_eq (w := 1) hle hdst hsrc hrem (by omega)
-  have hwr := bwd_write_step (w := 1) hdst hsrc hrem (by omega)
-  simp only [Nat.add_sub_cancel] at hrd hwr
-  unfold BwdBufBs
-  rw [hrd]
-  exact hwr
-
-private theorem bwd_store8_target {bufBs : List (BitVec 8)} {dstOff srcOff n : Nat} (r0 r1 : Nat)
-    (hle : srcOff ≤ dstOff) (hdst : dstOff + n ≤ bufBs.length)
-    (hsrc : srcOff + n ≤ bufBs.length) (hr1 : r1 ≤ n) (hw : 8 ≤ r1) (hr0 : r1 - 8 = r0) :
+    (hsrc : srcOff + n ≤ bufBs.length) (hr1 : r1 ≤ n) (hsub : r0 + w = r1) :
     AtomSep.Pure.writeSlice (BwdBufBs bufBs dstOff srcOff n r1) (dstOff + r0)
-      (Arm64.leBytes64 (Arm64.word64OfBytesLE
-        (AtomSep.Pure.readSlice (BwdBufBs bufBs dstOff srcOff n r1) (srcOff + r0) 8) 0)) =
+      (AtomSep.Pure.readSlice (BwdBufBs bufBs dstOff srcOff n r1) (srcOff + r0) w) =
     BwdBufBs bufBs dstOff srcOff n r0 := by
+  have hw : w ≤ r1 := by omega
+  have hr0 : r1 - w = r0 := by omega
   subst hr0
-  have hlen : (BwdBufBs bufBs dstOff srcOff n r1).length = bufBs.length :=
-    AtomSep.Pure.writeSlice_length (by rw [AtomSep.Pure.readSlice_length (by omega)]; omega)
-  rw [encode_x64_readSlice (by rw [hlen]; omega)]
   unfold BwdBufBs
-  rw [bwd_read_eq (w := 8) hle hdst hsrc hr1 hw]
-  exact bwd_write_step (w := 8) hdst hsrc hr1 hw
+  rw [bwd_read_eq (w := w) hle hdst hsrc hr1 hw]
+  exact bwd_write_step (w := w) hdst hsrc hr1 hw
 
-private theorem memmove_ret_inbuf {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {base : BitVec 64} {outBs : List (BitVec 8)} {cap : Nat}
-    (rb0 : MachineRegs) {rb : MachineRegs}
-    (hx7 : rb.x7 = rb0.x0) (hx30 : rb.x30 = rb0.x30)
-    (_hcs : CalleeSavedPreserved rb0 rb) :
-    Reaches onExit (pl.atomAddr memmoveAtom.id + BitVec.ofNat 64 0x120)
-      (CodeAtomLoaded memmoveAtom pl ∗ regsOwn rb ∗
-        StackBelow rb0.sp cap ∗ ptsTo base .full outBs)
-      (fun pc' => ⌜pc' = rb0.x30⌝ ∗ ∃ₛ rb', ⌜CalleeSavedPreserved rb0 rb'⌝ ∗
-        regsOwn rb' ∗ StackBelow rb0.sp cap ∗
-        (ptsTo base .full outBs ∗ ⌜rb'.x0 = rb0.x0⌝)) := by
-  sym_steps 1
-  sym_ret
+section InBufLoops
 
-private theorem memmove_fwd_tail_inbuf {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {base : BitVec 64} {bufBs : List (BitVec 8)} {dstOff srcOff n cap : Nat}
-    (tailLeft kBase idx : Nat) (rb0 : MachineRegs) {rb : MachineRegs}
+variable {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
+  {post tailPost : List Val → SepProp}
+  {onExit : ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop}
+
+private theorem memmove_wp_fwd_inbuf {base par : BitVec 64} {bufBs : List (BitVec 8)}
+    {dstOff srcOff n : Nat}
     (hle : dstOff ≤ srcOff)
-    (hdst_bound : dstOff + n ≤ bufBs.length)
-    (hsrc_bound : srcOff + n ≤ bufBs.length)
+    (hdst : dstOff + n ≤ bufBs.length)
+    (hsrc : srcOff + n ≤ bufBs.length)
+    (hbase : base.toNat + bufBs.length ≤ 2 ^ 64)
     (hn_lt : n < 2 ^ 64)
-    (hsum : kBase + idx + tailLeft = n)
-    (hx1 : rb.x1 = BitVec.ofNat 64 idx)
-    (hx2 : rb.x2 = base + BitVec.ofNat 64 (dstOff + kBase))
-    (hx3 : rb.x3 = BitVec.ofNat 64 (idx + tailLeft))
-    (hx4 : rb.x4 = base + BitVec.ofNat 64 (srcOff + kBase))
-    (hx7 : rb.x7 = rb0.x0) (hx30 : rb.x30 = rb0.x30)
-    (hcs : CalleeSavedPreserved rb0 rb) :
-    Reaches onExit (pl.atomAddr memmoveAtom.id + BitVec.ofNat 64 0xa4)
-      (CodeAtomLoaded memmoveAtom pl ∗ regsOwn rb ∗
-        ptsTo base .full (FwdBufBs bufBs dstOff srcOff (kBase + idx)) ∗
-        StackBelow rb0.sp cap)
-      (fun pc' => ⌜pc' = rb0.x30⌝ ∗ ∃ₛ rb', ⌜CalleeSavedPreserved rb0 rb'⌝ ∗
-        regsOwn rb' ∗ StackBelow rb0.sp cap ∗
-        (ptsTo base .full (AtomSep.Pure.writeSlice bufBs dstOff (AtomSep.Pure.readSlice bufBs srcOff n)) ∗
-          ⌜rb'.x0 = rb0.x0⌝)) := by
-  induction tailLeft generalizing idx rb with
-  | zero =>
-    sym_steps 1
-    sym_branch heq
-    · have hk_eq : kBase + idx = n := by omega
-      rw [hk_eq]
-      unfold FwdBufBs
-      refine Reaches.mono_pre
-        (P' := CodeAtomLoaded memmoveAtom pl ∗ regsOwn _ ∗
-          StackBelow rb0.sp cap ∗
-          ptsTo base .full (AtomSep.Pure.writeSlice bufBs dstOff (AtomSep.Pure.readSlice bufBs srcOff n)))
-        (by sep_cancel) ?_
-      apply memmove_ret_inbuf rb0
-      · exact hx7
-      · exact hx30
-      · exact CalleeSavedPreserved.trans hcs ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-    · exfalso
-      have hx31 : rb.x3 = rb.x1 := by rw [hx3, hx1, Nat.add_zero]
-      simp [hx31] at heq
-  | succ tailLeft ih =>
-    sym_steps 1
-    sym_branch heq
-    · exfalso
-      have hne : rb.x3 ≠ rb.x1 := by
-        rw [hx3, hx1]; intro h
-        have ht := congrArg BitVec.toNat h
-        simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (show idx + (tailLeft + 1) < 2 ^ 64 by omega),
-          Nat.mod_eq_of_lt (show idx < 2 ^ 64 by omega)] at ht
-        omega
-      exact hne (by simpa using heq)
-    · have hbuf_len := fwd_writeSlice_len hdst_bound hsrc_bound (k := kBase + idx) (by omega)
-      memmove_load 0xac (srcOff + (kBase + idx)) 1
-        (by rw [hx4, hx1, AtomSep.atomAddr_add_off_add, Nat.add_assoc])
-      memmove_store_inbuf_to 0xb0 (dstOff + (kBase + idx))
-        (FwdBufBs bufBs dstOff srcOff (kBase + idx + 1))
-        (by rw [hx2, hx1, AtomSep.atomAddr_add_off_add, Nat.add_assoc])
-        (fwd_store1_target (kBase + idx) hle hdst_bound hsrc_bound (by omega))
-      sym_steps 2
-      rw [show (kBase + idx) + 1 = kBase + (idx + 1) by omega]
-      apply ih (idx + 1) (by omega)
-      · change rb.x1 + 1#64 = BitVec.ofNat 64 (idx + 1)
-        rw [hx1, ← BitVec.ofNat_add]
-      · exact hx2
-      · rw [hx3, show idx + (tailLeft + 1) = (idx + 1) + tailLeft by omega]
-      · exact hx4
-      · exact hx7
-      · exact hx30
-      · exact CalleeSavedPreserved.trans hcs ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    (hRet : ptsTo base .full (FwdBufBs bufBs dstOff srcOff n) ⊢
+      post [.int .w64 (base + BitVec.ofNat 64 dstOff)]) :
+    ptsTo base .full bufBs ⊢
+      wpBlockTerm arm64V4Arch .erased envCtx cfg memmove_l2 ab post tailPost onExit 3
+        [.int .w64 (base + BitVec.ofNat 64 dstOff),
+         .int .w64 par,
+         .int .w64 (BitVec.ofNat 64 n),
+         .int .w64 (base + BitVec.ofNat 64 dstOff),
+         .int .w64 (BitVec.ofNat 64 n),
+         .int .w64 (base + BitVec.ofNat 64 srcOff),
+         .int .w64 ((base + BitVec.ofNat 64 srcOff) - BitVec.ofNat 64 n)] := by
+  rw [← fwdBufBs_zero bufBs dstOff srcOff]
+  refine memmove_wp_fwd_generic (fun k => ptsTo base .full (FwdBufBs bufBs dstOff srcOff k))
+    hn_lt ?_ ?_ hRet
+  · intro k hkw
+    have hlen : (FwdBufBs bufBs dstOff srcOff k).length = bufBs.length :=
+      fwdBufBs_len hdst hsrc (by omega)
+    have hnw : base.toNat + (FwdBufBs bufBs dstOff srcOff k).length ≤ 2 ^ 64 := by rw [hlen]; exact hbase
+    have hbndS : srcOff + k + 1 ≤ (FwdBufBs bufBs dstOff srcOff k).length := by rw [hlen]; omega
+    have hbndD : dstOff + k + 1 ≤ (FwdBufBs bufBs dstOff srcOff k).length := by rw [hlen]; omega
+    refine ⟨Val.decodeLE .w8 (AtomSep.Pure.readSlice (FwdBufBs bufBs dstOff srcOff k) (srcOff + k) 1), ?_, ?_⟩
+    · intro env rest cont sVar hAddr hCont
+      refine Entails.trans (Entails.of_eq (sepConj_emp _).symm) ?_
+      refine wpOps_load_buf_shallow (w := .w8) (base := base) (off := srcOff + k)
+        hnw (by rw [hAddr, AtomSep.atomAddr_add_off_add]) (by dsimp [MemW.bytes]; exact hbndS) ?_
+      exact Entails.trans (Entails.of_eq (sepConj_emp _)) hCont
+    · intro env rest cont dVar vVar hAddr hVal hCont
+      refine Entails.trans (Entails.of_eq (sepConj_emp _).symm) ?_
+      refine wpOps_store_buf_shallow (w := .w8) (base := base) (off := dstOff + k)
+        (outBs := FwdBufBs bufBs dstOff srcOff (k + 1))
+        hnw (by rw [hAddr, AtomSep.atomAddr_add_off_add]) (by dsimp [MemW.bytes]; exact hbndD)
+        (by
+          rw [hVal, Val.encodeLE_decodeLE .w8 (AtomSep.Pure.readSlice_length hbndS)]
+          exact fwd_step k hle hdst hsrc hkw) ?_
+      exact Entails.trans (Entails.of_eq (sepConj_emp _)) hCont
+  · intro k hkw
+    have hlen : (FwdBufBs bufBs dstOff srcOff k).length = bufBs.length :=
+      fwdBufBs_len hdst hsrc (by omega)
+    have hnw : base.toNat + (FwdBufBs bufBs dstOff srcOff k).length ≤ 2 ^ 64 := by rw [hlen]; exact hbase
+    have hbndS : srcOff + k + 8 ≤ (FwdBufBs bufBs dstOff srcOff k).length := by rw [hlen]; omega
+    have hbndD : dstOff + k + 8 ≤ (FwdBufBs bufBs dstOff srcOff k).length := by rw [hlen]; omega
+    refine ⟨Val.decodeLE .w64 (AtomSep.Pure.readSlice (FwdBufBs bufBs dstOff srcOff k) (srcOff + k) 8), ?_, ?_⟩
+    · intro env rest cont sVar hAddr hCont
+      refine Entails.trans (Entails.of_eq (sepConj_emp _).symm) ?_
+      refine wpOps_load_buf_shallow (w := .w64) (base := base) (off := srcOff + k)
+        hnw (by rw [hAddr, AtomSep.atomAddr_add_off_add]) (by dsimp [MemW.bytes]; exact hbndS) ?_
+      exact Entails.trans (Entails.of_eq (sepConj_emp _)) hCont
+    · intro env rest cont dVar vVar hAddr hVal hCont
+      refine Entails.trans (Entails.of_eq (sepConj_emp _).symm) ?_
+      refine wpOps_store_buf_shallow (w := .w64) (base := base) (off := dstOff + k)
+        (outBs := FwdBufBs bufBs dstOff srcOff (k + 8))
+        hnw (by rw [hAddr, AtomSep.atomAddr_add_off_add]) (by dsimp [MemW.bytes]; exact hbndD)
+        (by
+          rw [hVal, Val.encodeLE_decodeLE .w64 (AtomSep.Pure.readSlice_length hbndS)]
+          exact fwd_step k hle hdst hsrc hkw) ?_
+      exact Entails.trans (Entails.of_eq (sepConj_emp _)) hCont
 
-private theorem memmove_fwd_words_inbuf {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {base : BitVec 64} {bufBs : List (BitVec 8)} {dstOff srcOff n cap : Nat}
-    (wordsLeft k wIdx rem : Nat) (rb0 : MachineRegs) {rb : MachineRegs}
-    (hle : dstOff ≤ srcOff)
-    (hdst_bound : dstOff + n ≤ bufBs.length)
-    (hsrc_bound : srcOff + n ≤ bufBs.length)
+private theorem memmove_wp_bwd_inbuf {base par : BitVec 64} {bufBs : List (BitVec 8)}
+    {dstOff srcOff n : Nat}
+    (hle : srcOff ≤ dstOff)
+    (hdst : dstOff + n ≤ bufBs.length)
+    (hsrc : srcOff + n ≤ bufBs.length)
+    (hbase : base.toNat + bufBs.length ≤ 2 ^ 64)
     (hn_lt : n < 2 ^ 64)
-    (hrem_eq : k + rem = n)
-    (hw_sum : wIdx + wordsLeft = rem / 8)
-    (hx0 : rb.x0 = BitVec.ofNat 64 rem)
-    (hx1 : rb.x1 = base + BitVec.ofNat 64 (dstOff + k))
-    (hx3 : rb.x3 = BitVec.ofNat 64 (rem / 8))
-    (hx4 : rb.x4 = base + BitVec.ofNat 64 (srcOff + k))
-    (hx5 : rb.x5 = BitVec.ofNat 64 (wIdx * 8))
-    (hx6 : rb.x6 = BitVec.ofNat 64 ((rem / 8) * 8))
-    (hx7 : rb.x7 = rb0.x0) (hx30 : rb.x30 = rb0.x30)
-    (hcs : CalleeSavedPreserved rb0 rb) :
-    Reaches onExit (pl.atomAddr memmoveAtom.id + BitVec.ofNat 64 0x84)
-      (CodeAtomLoaded memmoveAtom pl ∗ regsOwn rb ∗
-        ptsTo base .full (FwdBufBs bufBs dstOff srcOff (k + wIdx * 8)) ∗
-        StackBelow rb0.sp cap)
-      (fun pc' => ⌜pc' = rb0.x30⌝ ∗ ∃ₛ rb', ⌜CalleeSavedPreserved rb0 rb'⌝ ∗
-        regsOwn rb' ∗ StackBelow rb0.sp cap ∗
-        (ptsTo base .full (AtomSep.Pure.writeSlice bufBs dstOff (AtomSep.Pure.readSlice bufBs srcOff n)) ∗
-          ⌜rb'.x0 = rb0.x0⌝)) := by
-  induction wordsLeft generalizing wIdx rb with
-  | zero =>
-    sym_steps 1
-    sym_branch hne
-    · exfalso
-      have hx56 : rb.x5 = rb.x6 := by rw [hx5, hx6, show wIdx = rem / 8 by omega]
-      simp [hx56] at hne
-    · sym_steps 5
-      have hw_eq : wIdx = rem / 8 := by omega
-      have hrem_lt : rem < 2 ^ 64 := by omega
-      have hdiv_le : (rem / 8) * 8 ≤ rem := Nat.div_mul_le_self rem 8
-      rw [← Nat.add_zero (k + wIdx * 8)]
-      apply memmove_fwd_tail_inbuf (rem % 8) (k + wIdx * 8) 0 rb0
-        hle hdst_bound hsrc_bound hn_lt (by rw [Nat.add_zero, hw_eq]; omega)
+    (hRet : ptsTo base .full (AtomSep.Pure.writeSlice bufBs dstOff (AtomSep.Pure.readSlice bufBs srcOff n)) ⊢
+      post [.int .w64 (base + BitVec.ofNat 64 dstOff)]) :
+    ptsTo base .full bufBs ⊢
+      wpBlockTerm arm64V4Arch .erased envCtx cfg memmove_l2 ab post tailPost onExit 17
+        [.int .w64 par,
+         .int .w64 (base + BitVec.ofNat 64 dstOff),
+         .int .w64 (BitVec.ofNat 64 n),
+         .int .w64 (base + BitVec.ofNat 64 srcOff)] := by
+  rw [← bwdBufBs_full bufBs dstOff srcOff n]
+  refine memmove_wp_bwd_generic (fun rem => ptsTo base .full (BwdBufBs bufBs dstOff srcOff n rem))
+    hn_lt ?_ ?_ (by rw [bwdBufBs_zero]; exact hRet)
+  · intro r hrem
+    have hlen : (BwdBufBs bufBs dstOff srcOff n (r + 1)).length = bufBs.length :=
+      bwdBufBs_len hdst hsrc hrem
+    have hnw : base.toNat + (BwdBufBs bufBs dstOff srcOff n (r + 1)).length ≤ 2 ^ 64 := by
+      rw [hlen]; exact hbase
+    have hbndS : srcOff + r + 1 ≤ (BwdBufBs bufBs dstOff srcOff n (r + 1)).length := by rw [hlen]; omega
+    have hbndD : dstOff + r + 1 ≤ (BwdBufBs bufBs dstOff srcOff n (r + 1)).length := by rw [hlen]; omega
+    refine ⟨Val.decodeLE .w8 (AtomSep.Pure.readSlice (BwdBufBs bufBs dstOff srcOff n (r + 1)) (srcOff + r) 1),
+      ?_, ?_⟩
+    · intro env rest cont sVar hAddr hCont
+      refine Entails.trans (Entails.of_eq (sepConj_emp _).symm) ?_
+      refine wpOps_load_buf_shallow (w := .w8) (base := base) (off := srcOff + r)
+        hnw (by rw [hAddr, AtomSep.atomAddr_add_off_add]) (by dsimp [MemW.bytes]; exact hbndS) ?_
+      exact Entails.trans (Entails.of_eq (sepConj_emp _)) hCont
+    · intro env rest cont dVar vVar hAddr hVal hCont
+      refine Entails.trans (Entails.of_eq (sepConj_emp _).symm) ?_
+      refine wpOps_store_buf_shallow (w := .w8) (base := base) (off := dstOff + r)
+        (outBs := BwdBufBs bufBs dstOff srcOff n r)
+        hnw (by rw [hAddr, AtomSep.atomAddr_add_off_add]) (by dsimp [MemW.bytes]; exact hbndD)
+        (by
+          rw [hVal, Val.encodeLE_decodeLE .w8 (AtomSep.Pure.readSlice_length hbndS)]
+          exact bwd_step r (r + 1) hle hdst hsrc hrem rfl) ?_
+      exact Entails.trans (Entails.of_eq (sepConj_emp _)) hCont
+  · intro r0 r1 hr1 hsub
+    have hlen : (BwdBufBs bufBs dstOff srcOff n r1).length = bufBs.length :=
+      bwdBufBs_len hdst hsrc hr1
+    have hnw : base.toNat + (BwdBufBs bufBs dstOff srcOff n r1).length ≤ 2 ^ 64 := by
+      rw [hlen]; exact hbase
+    have hbndS : srcOff + r0 + 8 ≤ (BwdBufBs bufBs dstOff srcOff n r1).length := by rw [hlen]; omega
+    have hbndD : dstOff + r0 + 8 ≤ (BwdBufBs bufBs dstOff srcOff n r1).length := by rw [hlen]; omega
+    refine ⟨Val.decodeLE .w64 (AtomSep.Pure.readSlice (BwdBufBs bufBs dstOff srcOff n r1) (srcOff + r0) 8),
+      ?_, ?_⟩
+    · intro env rest cont sVar hAddr hCont
+      refine Entails.trans (Entails.of_eq (sepConj_emp _).symm) ?_
+      refine wpOps_load_buf_shallow (w := .w64) (base := base) (off := srcOff + r0)
+        hnw (by rw [hAddr, AtomSep.atomAddr_add_off_add]) (by dsimp [MemW.bytes]; exact hbndS) ?_
+      exact Entails.trans (Entails.of_eq (sepConj_emp _)) hCont
+    · intro env rest cont dVar vVar hAddr hVal hCont
+      refine Entails.trans (Entails.of_eq (sepConj_emp _).symm) ?_
+      refine wpOps_store_buf_shallow (w := .w64) (base := base) (off := dstOff + r0)
+        (outBs := BwdBufBs bufBs dstOff srcOff n r0)
+        hnw (by rw [hAddr, AtomSep.atomAddr_add_off_add]) (by dsimp [MemW.bytes]; exact hbndD)
+        (by
+          rw [hVal, Val.encodeLE_decodeLE .w64 (AtomSep.Pure.readSlice_length hbndS)]
+          exact bwd_step r0 r1 hle hdst hsrc hr1 hsub) ?_
+      exact Entails.trans (Entails.of_eq (sepConj_emp _)) hCont
+
+end InBufLoops
+
+/-! ## 2. V4 Specifications, Entry Proofs, & Public `AbiCallOk` / `@[fn_spec]` Exports -/
+
+private def memcpyUninitV4Spec (dq : Dfrac) (srcBs : List (BitVec 8)) : V4CallSpec SepProp where
+  cc := 7
+  pre := fun args =>
+    match args with
+    | [.int .w64 dst, .int .w64 src, .int .w64 n] =>
+        ⌜srcBs.length = n.toNat ∧
+          dst.toNat + n.toNat ≤ 2 ^ 64 ∧
+          src.toNat + n.toNat ≤ 2 ^ 64⌝ ∗
+        ptsToUninit dst n.toNat ∗
+        ptsTo src dq srcBs
+    | _ => ⌜False⌝
+  post := fun args rets =>
+    match args, rets with
+    | [.int .w64 dst, .int .w64 src, .int .w64 _], [.int .w64 ret] =>
+        ptsTo dst .full srcBs ∗
+        ptsTo src dq srcBs ∗
+        ⌜ret = dst⌝
+    | _, _ => ⌜False⌝
+
+private def memmoveUninitNeV4Spec (dq : Dfrac) (srcBs : List (BitVec 8)) : V4CallSpec SepProp where
+  cc := 7
+  pre := fun args =>
+    match args with
+    | [.int .w64 dst, .int .w64 src, .int .w64 n] =>
+        ⌜srcBs.length = n.toNat ∧
+          (dst ≠ src ∨ n.toNat = 0) ∧
+          dst.toNat + n.toNat ≤ 2 ^ 64 ∧
+          src.toNat + n.toNat ≤ 2 ^ 64⌝ ∗
+        ptsToUninit dst n.toNat ∗
+        ptsTo src dq srcBs
+    | _ => ⌜False⌝
+  post := fun args rets =>
+    match args, rets with
+    | [.int .w64 dst, .int .w64 src, .int .w64 _], [.int .w64 ret] =>
+        ptsTo dst .full srcBs ∗
+        ptsTo src dq srcBs ∗
+        ⌜ret = dst⌝
+    | _, _ => ⌜False⌝
+
+private def memmoveDisjEnvCtx (dq : Dfrac) (srcBs : List (BitVec 8)) : Arm64EnvCtx where
+  calls := fun sym cc spec => sym = 0 ∧ cc = 1 ∧ spec = memcpyUninitV4Spec dq srcBs
+  callsInd := fun _ _ _ => False
+  symAddr := fun _ => 0#64
+
+private def memmoveOverlapEnvCtx : Arm64EnvCtx where
+  calls := fun _ _ _ => False
+  callsInd := fun _ _ _ => False
+  symAddr := fun _ => 0#64
+
+private theorem readCallConvArgs_cc3_1 (rb : MachineRegs) :
+    readCallConvArgs cc3_1 rb = [.int .w64 rb.x0, .int .w64 rb.x1, .int .w64 rb.x2] := rfl
+
+private theorem readCallConvRets_cc3_1 (rb' : MachineRegs) :
+    readCallConvRets cc3_1 rb' = [.int .w64 rb'.x0] := rfl
+
+private def memmoveInBufOverlapSpec (base : BitVec 64) (bufBs : List (BitVec 8))
+    (dstOff srcOff : Nat) : AbiSpec where
+  stackNeed := 0
+  pre := fun rb =>
+    ⌜rb.x0 = base + BitVec.ofNat 64 dstOff ∧
+      rb.x1 = base + BitVec.ofNat 64 srcOff ∧
+      dstOff + rb.x2.toNat ≤ bufBs.length ∧
+      srcOff + rb.x2.toNat ≤ bufBs.length ∧
+      rb.x2.toNat < 2 ^ 63 ∧
+      base.toNat + bufBs.length ≤ 2 ^ 64 ∧
+      0 < rb.x2.toNat ∧
+      dstOff < srcOff + rb.x2.toNat ∧
+      srcOff < dstOff + rb.x2.toNat⌝ ∗
+    ptsTo base .full bufBs
+  post := fun rb rb' =>
+    ptsTo base .full
+      (AtomSep.Pure.writeSlice bufBs dstOff
+        (AtomSep.Pure.readSlice bufBs srcOff rb.x2.toNat)) ∗
+    ⌜rb'.x0 = rb.x0⌝
+
+private def memmoveInBufOverlapV4Spec (base : BitVec 64) (bufBs : List (BitVec 8))
+    (dstOff srcOff : Nat) : V4CallSpec SepProp where
+  cc := 7
+  pre := fun args =>
+    match args with
+    | [.int .w64 dst, .int .w64 src, .int .w64 n] =>
+        ⌜dst = base + BitVec.ofNat 64 dstOff ∧
+          src = base + BitVec.ofNat 64 srcOff ∧
+          dstOff + n.toNat ≤ bufBs.length ∧
+          srcOff + n.toNat ≤ bufBs.length ∧
+          n.toNat < 2 ^ 63 ∧
+          base.toNat + bufBs.length ≤ 2 ^ 64 ∧
+          0 < n.toNat ∧
+          dstOff < srcOff + n.toNat ∧
+          srcOff < dstOff + n.toNat⌝ ∗
+        ptsTo base .full bufBs
+    | _ => ⌜False⌝
+  post := fun args rets =>
+    match args, rets with
+    | [.int .w64 dst, .int .w64 _, .int .w64 n], [.int .w64 ret] =>
+        ptsTo base .full
+          (AtomSep.Pure.writeSlice bufBs dstOff
+            (AtomSep.Pure.readSlice bufBs srcOff n.toNat)) ∗
+        ⌜ret = dst⌝
+    | _, _ => ⌜False⌝
+
+private theorem memmove_in_buf_overlap_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
+    (base : BitVec 64) (bufBs : List (BitVec 8)) (dstOff srcOff : Nat)
+    (hven_memcpy : pl.veneerAt memmoveAtom.id 0x68 = none) :
+    AbiCallOk onExit (pl.atomAddr memmoveAtom.id)
+      (CodeAtomLoaded memmoveAtom pl)
+      (memmoveInBufOverlapSpec base bufBs dstOff srcOff) := by
+  have hVen : CodeAtomLoaded memmoveAtom pl ⊢ AtomVeneersLoaded memmoveAtom pl :=
+    Entails.trans (affine_elim _) (atomVeneersLoaded_of_relocs fun r hr _ => by
+      have h68 : r.offset = 0x68 := by revert r hr; decide
+      rw [h68]; exact hven_memcpy)
+  have hLower := memmove_lowerSound onExit pl
+    (CodeAtomLoaded memmoveAtom pl) memmoveOverlapEnvCtx (Entails.refl _) hVen
+    (fun _ _ _ _ _ _ _ h => False.elim h)
+  refine abiCallOk_of_v4_noTpidr_noAllocas (cc := cc3_1)
+    (v4Spec := memmoveInBufOverlapV4Spec base bufBs dstOff srcOff) rfl (Nat.le_refl 0)
+    (fun rb => by rw [readCallConvArgs_cc3_1]; exact Entails.refl _)
+    (fun rb rb' => by rw [readCallConvArgs_cc3_1, readCallConvRets_cc3_1]; exact Entails.refl _)
+    hLower ?_
+  intro args ab
+  by_cases hArgs : ∃ dst src n, args = [.int .w64 dst, .int .w64 src, .int .w64 n]
+  · rcases hArgs with ⟨dst, src, n, rfl⟩
+    have hEntry : memmove_l2.entry = 0 := rfl
+    dsimp only [memmoveInBufOverlapV4Spec, wpFnTerm]
+    rw [hEntry]
+    refine pure_sepConj_elim_left ?_
+    rintro ⟨hdst_eq, hsrc_eq, hdst_bound, hsrc_bound, hn_lt63, hbase_bound, hn_pos, hov1, hov2⟩
+    subst hdst_eq hsrc_eq
+    have hn_lt : n.toNat < 2 ^ 64 := by omega
+    have hdst_lt : dstOff < 2 ^ 64 := by omega
+    have hsrc_lt : srcOff < 2 ^ 64 := by omega
+    have hn_bv : n = BitVec.ofNat 64 n.toNat := by
+      rw [BitVec.ofNat_toNat, BitVec.setWidth_eq]
+    have hRet :
+        ptsTo base .full (AtomSep.Pure.writeSlice bufBs dstOff
+          (AtomSep.Pure.readSlice bufBs srcOff n.toNat)) ⊢
+        (ptsTo base .full
+          (AtomSep.Pure.writeSlice bufBs dstOff (AtomSep.Pure.readSlice bufBs srcOff n.toNat)) ∗
+          ⌜base + BitVec.ofNat 64 dstOff = base + BitVec.ofNat 64 dstOff⌝) :=
+      Entails.trans (by sep_perm) (sepConj_mono_right _ (pure_intro rfl))
+    -- Block 0: entry
+    wp_erased_enter_l2
+    wp_erased_pure
+    wp_erased_split hEq
+    · have hx01 : base + BitVec.ofNat 64 dstOff = base + BitVec.ofNat 64 srcOff :=
+        LawfulBEq.eq_of_beq hEq
+      have hoff_eq : dstOff = srcOff := (add_ofNat_eq_iff base hdst_lt hsrc_lt).mp hx01
+      subst hoff_eq
+      rw [bv64_or_zero_left _]
+      refine Entails.trans (Entails.of_eq
+        (congrArg (ptsTo base .full) (Pure.writeSlice_readSlice_self hdst_bound).symm)) ?_
+      exact memmove_wp_ret hRet
+    · rw [bv64_or_zero_left _, bv64_or_zero_left _, bv64_or_zero_left _]
+      wp_erased_enter_l2
+      wp_erased_pure
+      wp_erased_split hUle
+      · exfalso
+        have hle_bv : ((base + BitVec.ofNat 64 srcOff - n) - (base + BitVec.ofNat 64 dstOff)) ≤
+            (0#64 - (n <<< 1)) := by
+          change decide (((base + BitVec.ofNat 64 srcOff - n) - (base + BitVec.ofNat 64 dstOff)) ≤
+            (0#64 - (n <<< 1))) = true at hUle
+          exact of_decide_eq_true hUle
+        rw [hn_bv] at hle_bv
+        exact memmove_overlap_not_ls base hn_lt63 hov1 hov2 hle_bv
+      · wp_erased_enter_l2
+        wp_erased_pure
+        wp_erased_split hUge
+        · have hle_bv : base + BitVec.ofNat 64 srcOff ≤ base + BitVec.ofNat 64 dstOff := by
+            change decide (base + BitVec.ofNat 64 srcOff ≤ base + BitVec.ofNat 64 dstOff) = true at hUge
+            exact of_decide_eq_true hUge
+          have hsrc_le_dst : srcOff ≤ dstOff :=
+            (add_ofNat_le_iff (by omega) (by omega)).mp hle_bv
+          have hArgEq :
+              [Val.int .w64 (((base + BitVec.ofNat 64 srcOff) ^^^ (base + BitVec.ofNat 64 dstOff)) &&& 7#64),
+               Val.int .w64 (base + BitVec.ofNat 64 dstOff),
+               Val.int .w64 n,
+               Val.int .w64 (base + BitVec.ofNat 64 srcOff)] =
+              [Val.int .w64 (((base + BitVec.ofNat 64 srcOff) ^^^ (base + BitVec.ofNat 64 dstOff)) &&& 7#64),
+               Val.int .w64 (base + BitVec.ofNat 64 dstOff),
+               Val.int .w64 (BitVec.ofNat 64 n.toNat),
+               Val.int .w64 (base + BitVec.ofNat 64 srcOff)] := by rw [← hn_bv]
+          rw [hArgEq]
+          exact memmove_wp_bwd_inbuf hsrc_le_dst hdst_bound hsrc_bound hbase_bound hn_lt hRet
+        · have hlt_bv : ¬ (base + BitVec.ofNat 64 srcOff ≤ base + BitVec.ofNat 64 dstOff) := by
+            change decide (base + BitVec.ofNat 64 srcOff ≤ base + BitVec.ofNat 64 dstOff) = false at hUge
+            exact of_decide_eq_false hUge
+          have hdst_le_src : dstOff ≤ srcOff := by
+            have hnot : ¬ (srcOff ≤ dstOff) := fun h =>
+              hlt_bv ((add_ofNat_le_iff (by omega) (by omega)).mpr h)
+            omega
+          have hArgEq :
+              [Val.int .w64 (base + BitVec.ofNat 64 dstOff),
+               Val.int .w64 (((base + BitVec.ofNat 64 srcOff) ^^^ (base + BitVec.ofNat 64 dstOff)) &&& 7#64),
+               Val.int .w64 n,
+               Val.int .w64 (base + BitVec.ofNat 64 dstOff),
+               Val.int .w64 n,
+               Val.int .w64 (base + BitVec.ofNat 64 srcOff),
+               Val.int .w64 ((base + BitVec.ofNat 64 srcOff) - n)] =
+              [Val.int .w64 (base + BitVec.ofNat 64 dstOff),
+               Val.int .w64 (((base + BitVec.ofNat 64 srcOff) ^^^ (base + BitVec.ofNat 64 dstOff)) &&& 7#64),
+               Val.int .w64 (BitVec.ofNat 64 n.toNat),
+               Val.int .w64 (base + BitVec.ofNat 64 dstOff),
+               Val.int .w64 (BitVec.ofNat 64 n.toNat),
+               Val.int .w64 (base + BitVec.ofNat 64 srcOff),
+               Val.int .w64 ((base + BitVec.ofNat 64 srcOff) - BitVec.ofNat 64 n.toNat)] := by rw [← hn_bv]
+          rw [hArgEq]
+          exact memmove_wp_fwd_inbuf hdst_le_src hdst_bound hsrc_bound hbase_bound hn_lt hRet
+  · have hFalse : (memmoveInBufOverlapV4Spec base bufBs dstOff srcOff).pre args = ⌜False⌝ := by
+      dsimp only [memmoveInBufOverlapV4Spec]
+      split
+      · exfalso; exact hArgs ⟨_, _, _, rfl⟩
       · rfl
-      · change rb.x1 + rb.x5 = base + BitVec.ofNat 64 (dstOff + (k + wIdx * 8))
-        rw [hx1, hx5, AtomSep.atomAddr_add_off_add, Nat.add_assoc]
-      · change rb.x0 - (rb.x3 <<< 3) = BitVec.ofNat 64 (0 + rem % 8)
-        rw [hx0, hx3, sub_lsl3_div8_eq hrem_lt, Nat.zero_add]
-      · change rb.x4 + rb.x5 = base + BitVec.ofNat 64 (srcOff + (k + wIdx * 8))
-        rw [hx4, hx5, AtomSep.atomAddr_add_off_add, Nat.add_assoc]
-      · exact hx7
-      · exact hx30
-      · exact CalleeSavedPreserved.trans hcs ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-  | succ wordsLeft ih =>
-    sym_steps 1
-    sym_branch hne
-    · have hdiv_le : (rem / 8) * 8 ≤ rem := Nat.div_mul_le_self rem 8
-      have hbuf_len := fwd_writeSlice_len hdst_bound hsrc_bound (k := k + wIdx * 8) (by omega)
-      memmove_load 0x78 (srcOff + (k + wIdx * 8)) 8
-        (by rw [hx4, hx5, AtomSep.atomAddr_add_off_add, Nat.add_assoc])
-      memmove_store_inbuf_to 0x7c (dstOff + (k + wIdx * 8))
-        (FwdBufBs bufBs dstOff srcOff (k + wIdx * 8 + 8))
-        (by rw [hx1, hx5, AtomSep.atomAddr_add_off_add, Nat.add_assoc])
-        (fwd_store8_target (k + wIdx * 8) hle hdst_bound hsrc_bound (by omega))
-      sym_steps 1
-      rw [show (k + wIdx * 8) + 8 = k + (wIdx + 1) * 8 by omega]
-      apply ih (wIdx + 1) (by omega)
-      · exact hx0
-      · exact hx1
-      · exact hx3
-      · exact hx4
-      · change rb.x5 + 8#64 = BitVec.ofNat 64 ((wIdx + 1) * 8)
-        rw [hx5, ← BitVec.ofNat_add, show wIdx * 8 + 8 = (wIdx + 1) * 8 by omega]
-      · exact hx6
-      · exact hx7
-      · exact hx30
-      · exact CalleeSavedPreserved.trans hcs ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-    · exfalso
-      have hdiv_le : (rem / 8) * 8 ≤ rem := Nat.div_mul_le_self rem 8
-      have hne56 : rb.x5 ≠ rb.x6 := by
-        rw [hx5, hx6]; intro h
-        have ht := congrArg BitVec.toNat h
-        simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (show wIdx * 8 < 2 ^ 64 by omega),
-          Nat.mod_eq_of_lt (show (rem / 8) * 8 < 2 ^ 64 by omega)] at ht
-        omega
-      exact hne56 (by simpa using hne)
+    rw [hFalse]
+    exact pure_elim False.elim
 
-private theorem memmove_fwd_head_inbuf {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {base : BitVec 64} {bufBs : List (BitVec 8)} {dstOff srcOff n cap : Nat}
-    (rem k : Nat) (rb0 : MachineRegs) {rb : MachineRegs}
-    (hle : dstOff ≤ srcOff)
-    (hdst_bound : dstOff + n ≤ bufBs.length)
-    (hsrc_bound : srcOff + n ≤ bufBs.length)
-    (hn_lt : n < 2 ^ 64)
-    (hrem_eq : k + rem = n)
-    (hx1 : rb.x1 = base + BitVec.ofNat 64 (dstOff + k))
-    (hx2 : rb.x2 = base + BitVec.ofNat 64 (srcOff + n))
-    (hx3 : rb.x3 = base + BitVec.ofNat 64 (srcOff + n))
-    (hx4 : rb.x4 = base + BitVec.ofNat 64 (srcOff + k))
-    (hx7 : rb.x7 = rb0.x0) (hx30 : rb.x30 = rb0.x30)
-    (hcs : CalleeSavedPreserved rb0 rb) :
-    Reaches onExit (pl.atomAddr memmoveAtom.id + BitVec.ofNat 64 0x48)
-      (CodeAtomLoaded memmoveAtom pl ∗ regsOwn rb ∗
-        ptsTo base .full (FwdBufBs bufBs dstOff srcOff k) ∗
-        StackBelow rb0.sp cap)
-      (fun pc' => ⌜pc' = rb0.x30⌝ ∗ ∃ₛ rb', ⌜CalleeSavedPreserved rb0 rb'⌝ ∗
-        regsOwn rb' ∗ StackBelow rb0.sp cap ∗
-        (ptsTo base .full (AtomSep.Pure.writeSlice bufBs dstOff (AtomSep.Pure.readSlice bufBs srcOff n)) ∗
-          ⌜rb'.x0 = rb0.x0⌝)) := by
-  induction rem generalizing k rb with
-  | zero =>
-    sym_steps 2
-    sym_branch halign
-    · sym_steps 3
-      have hk_eq : k = n := by omega
-      rw [← Nat.add_zero k]
-      apply memmove_fwd_words_inbuf 0 k 0 0 rb0 hle hdst_bound hsrc_bound hn_lt hrem_eq rfl
-      · change rb.x2 - rb.x4 = 0#64
-        rw [hx2, hx4, hk_eq, BitVec.sub_self]
-      · exact hx1
-      · change (rb.x2 - rb.x4) >>> 3 = 0#64
-        rw [hx2, hx4, hk_eq, BitVec.sub_self]; rfl
-      · exact hx4
-      · exact eq_of_beq halign
-      · change (rb.x2 - rb.x4) &&& 0xfffffffffffffff8#64 = 0#64
-        rw [hx2, hx4, hk_eq, BitVec.sub_self]; rfl
-      · exact hx7
-      · exact hx30
-      · exact CalleeSavedPreserved.trans hcs ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-    · sym_steps 1
-      sym_branch hdone
-      · have hk_eq : k = n := by omega
-        rw [hk_eq]
-        unfold FwdBufBs
-        refine Reaches.mono_pre
-          (P' := CodeAtomLoaded memmoveAtom pl ∗ regsOwn _ ∗
-            StackBelow rb0.sp cap ∗
-            ptsTo base .full (AtomSep.Pure.writeSlice bufBs dstOff (AtomSep.Pure.readSlice bufBs srcOff n)))
-          (by sep_cancel) ?_
-        apply memmove_ret_inbuf rb0
-        · exact hx7
-        · exact hx30
-        · exact CalleeSavedPreserved.trans hcs ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-            rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-      · exfalso
-        have hx43 : rb.x4 = rb.x3 := by rw [hx4, hx3, show k = n by omega]
-        simp [hx43] at hdone
-  | succ rem ih =>
-    sym_steps 2
-    sym_branch halign
-    · sym_steps 3
-      have hrem_lt : rem + 1 < 2 ^ 64 := by omega
-      have hx0_eq : rb.x2 - rb.x4 = BitVec.ofNat 64 (rem + 1) := by
-        rw [hx2, hx4, sub_add_ofNat_eq base (by omega),
-            show (srcOff + n) - (srcOff + k) = rem + 1 by omega]
-      rw [← Nat.add_zero k]
-      apply memmove_fwd_words_inbuf ((rem + 1) / 8) k 0 (rem + 1) rb0
-        hle hdst_bound hsrc_bound hn_lt hrem_eq (Nat.zero_add _)
-      · exact hx0_eq
-      · exact hx1
-      · change (rb.x2 - rb.x4) >>> 3 = BitVec.ofNat 64 ((rem + 1) / 8)
-        rw [hx0_eq, lsr3_ofNat_eq hrem_lt]
-      · exact hx4
-      · exact eq_of_beq halign
-      · change (rb.x2 - rb.x4) &&& 0xfffffffffffffff8#64 = BitVec.ofNat 64 (((rem + 1) / 8) * 8)
-        rw [hx0_eq, and_not7_ofNat_eq hrem_lt]
-      · exact hx7
-      · exact hx30
-      · exact CalleeSavedPreserved.trans hcs ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-    · sym_steps 1
-      sym_branch hdone
-      · exfalso
-        have hne43 : rb.x4 ≠ rb.x3 := by
-          rw [hx4, hx3, ← AtomSep.atomAddr_add_off_add base srcOff k,
-              ← AtomSep.atomAddr_add_off_add base srcOff n]
-          intro h
-          have hk_eq := (add_ofNat_eq_iff (base + BitVec.ofNat 64 srcOff) (by omega) hn_lt).mp h
-          omega
-        exact hne43 (by simpa using hdone)
-      · have hbuf_len := fwd_writeSlice_len hdst_bound hsrc_bound (k := k) (by omega)
-        memmove_load 0x5c (srcOff + k) 1 hx4
-        memmove_store_inbuf_to 0x60 (dstOff + k)
-          (FwdBufBs bufBs dstOff srcOff (k + 1))
-          hx1
-          (fwd_store1_target k hle hdst_bound hsrc_bound (by omega))
-        sym_steps 1
-        apply ih (k + 1) (by omega)
-        · change rb.x1 + 1#64 = base + BitVec.ofNat 64 (dstOff + (k + 1))
-          rw [hx1, AtomSep.atomAddr_add_off_add, Nat.add_assoc]
-        · exact hx2
-        · exact hx3
-        · change rb.x4 + 1#64 = base + BitVec.ofNat 64 (srcOff + (k + 1))
-          rw [hx4, AtomSep.atomAddr_add_off_add, Nat.add_assoc]
-        · exact hx7
-        · exact hx30
-        · exact CalleeSavedPreserved.trans hcs ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-            rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-
-private theorem memmove_fwd_inbuf {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {base : BitVec 64} {bufBs : List (BitVec 8)} {dstOff srcOff n cap : Nat}
-    (rb0 : MachineRegs) {rb : MachineRegs}
-    (hle : dstOff ≤ srcOff)
-    (hdst_bound : dstOff + n ≤ bufBs.length)
-    (hsrc_bound : srcOff + n ≤ bufBs.length)
-    (hn_lt : n < 2 ^ 64)
-    (hx0 : rb.x0 = base + BitVec.ofNat 64 dstOff)
-    (hx2 : rb.x2 = BitVec.ofNat 64 n)
-    (hx3 : rb.x3 = BitVec.ofNat 64 n)
-    (hx4 : rb.x4 = base + BitVec.ofNat 64 srcOff)
-    (hx5 : rb.x5 = (base + BitVec.ofNat 64 srcOff) - BitVec.ofNat 64 n)
-    (hx7 : rb.x7 = rb0.x0) (hx30 : rb.x30 = rb0.x30)
-    (hcs : CalleeSavedPreserved rb0 rb) :
-    Reaches onExit (pl.atomAddr memmoveAtom.id + BitVec.ofNat 64 0x38)
-      (CodeAtomLoaded memmoveAtom pl ∗ regsOwn rb ∗
-        ptsTo base .full bufBs ∗ StackBelow rb0.sp cap)
-      (fun pc' => ⌜pc' = rb0.x30⌝ ∗ ∃ₛ rb', ⌜CalleeSavedPreserved rb0 rb'⌝ ∗
-        regsOwn rb' ∗ StackBelow rb0.sp cap ∗
-        (ptsTo base .full (AtomSep.Pure.writeSlice bufBs dstOff (AtomSep.Pure.readSlice bufBs srcOff n)) ∗
-          ⌜rb'.x0 = rb0.x0⌝)) := by
-  conv => arg 3; rw [← fwdBufBs_zero bufBs dstOff srcOff]
-  sym_branch hmisalign
-  · sym_steps 2
-    apply memmove_fwd_tail_inbuf n 0 0 rb0 hle hdst_bound hsrc_bound hn_lt (Nat.zero_add _)
-    · rfl
-    · change rb.x0 = base + BitVec.ofNat 64 (dstOff + 0); rw [hx0, Nat.add_zero]
-    · change rb.x3 = BitVec.ofNat 64 (0 + n); rw [hx3, Nat.zero_add]
-    · change rb.x4 = base + BitVec.ofNat 64 (srcOff + 0); rw [hx4, Nat.add_zero]
-    · exact hx7
-    · exact hx30
-    · exact CalleeSavedPreserved.trans hcs ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-        rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-  · sym_steps 3
-    apply memmove_fwd_head_inbuf n 0 rb0 hle hdst_bound hsrc_bound hn_lt (Nat.zero_add _)
-    · change rb.x0 = base + BitVec.ofNat 64 (dstOff + 0); rw [hx0, Nat.add_zero]
-    · change rb.x5 + (rb.x2 <<< 1) = base + BitVec.ofNat 64 (srcOff + n)
-      rw [hx5, hx2, memmove_src_end, AtomSep.atomAddr_add_off_add]
-    · change rb.x4 + rb.x3 = base + BitVec.ofNat 64 (srcOff + n)
-      rw [hx4, hx3, AtomSep.atomAddr_add_off_add]
-    · change rb.x4 = base + BitVec.ofNat 64 (srcOff + 0); rw [hx4, Nat.add_zero]
-    · exact hx7
-    · exact hx30
-    · exact CalleeSavedPreserved.trans hcs ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-        rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-
-private theorem memmove_bwd_bytes_inbuf {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {base : BitVec 64} {bufBs : List (BitVec 8)} {dstOff srcOff n cap : Nat}
-    (rem : Nat) (rb0 : MachineRegs) {rb : MachineRegs}
-    (hle : srcOff ≤ dstOff)
-    (hdst_bound : dstOff + n ≤ bufBs.length)
-    (hsrc_bound : srcOff + n ≤ bufBs.length)
-    (hn_lt : n < 2 ^ 64)
-    (hrem_le : rem ≤ n)
-    (hx3 : rb.x3 = BitVec.ofNat 64 rem)
-    (hx4 : rb.x4 = base + BitVec.ofNat 64 srcOff)
-    (hx7 : rb.x7 = base + BitVec.ofNat 64 dstOff)
-    (hx7_0 : rb0.x0 = base + BitVec.ofNat 64 dstOff)
-    (hx30 : rb.x30 = rb0.x30)
-    (hcs : CalleeSavedPreserved rb0 rb) :
-    Reaches onExit (pl.atomAddr memmoveAtom.id + BitVec.ofNat 64 0xc0)
-      (CodeAtomLoaded memmoveAtom pl ∗ regsOwn rb ∗
-        ptsTo base .full (BwdBufBs bufBs dstOff srcOff n rem) ∗
-        StackBelow rb0.sp cap)
-      (fun pc' => ⌜pc' = rb0.x30⌝ ∗ ∃ₛ rb', ⌜CalleeSavedPreserved rb0 rb'⌝ ∗
-        regsOwn rb' ∗ StackBelow rb0.sp cap ∗
-        (ptsTo base .full (AtomSep.Pure.writeSlice bufBs dstOff (AtomSep.Pure.readSlice bufBs srcOff n)) ∗
-          ⌜rb'.x0 = rb0.x0⌝)) := by
-  induction rem generalizing rb with
-  | zero =>
-    sym_branch hzero
-    · rw [bwdBufBs_zero]
-      refine Reaches.mono_pre
-        (P' := CodeAtomLoaded memmoveAtom pl ∗ regsOwn _ ∗
-          StackBelow rb0.sp cap ∗
-          ptsTo base .full (AtomSep.Pure.writeSlice bufBs dstOff (AtomSep.Pure.readSlice bufBs srcOff n)))
-        (by sep_cancel) ?_
-      apply memmove_ret_inbuf rb0
-      · exact hx7.trans hx7_0.symm
-      · exact hx30
-      · exact CalleeSavedPreserved.trans hcs ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-    · exfalso; rw [hx3] at hzero; cases hzero
-  | succ rem ih =>
-    sym_branch hzero
-    · exfalso
-      have h0 : rb.x3 = 0#64 := eq_of_beq hzero
-      have ht := congrArg BitVec.toNat (hx3.symm.trans h0)
-      simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (show rem + 1 < 2 ^ 64 by omega)] at ht
-      omega
-    · sym_steps 1
-      have hx3' : BitVec.ofNat 64 (rem + 1) - 1#64 = BitVec.ofNat 64 rem := by
-        rw [bv64_ofNat_sub (show 1 ≤ rem + 1 by omega), Nat.add_sub_cancel]
-      have hbuf_len := bwd_writeSlice_len hdst_bound hsrc_bound hrem_le
-      memmove_load 0xc8 (srcOff + rem) 1
-        (by rw [hx4, hx3, hx3', AtomSep.atomAddr_add_off_add])
-      memmove_store_inbuf_to 0xcc (dstOff + rem)
-        (BwdBufBs bufBs dstOff srcOff n rem)
-        (by rw [hx7, hx3, hx3', AtomSep.atomAddr_add_off_add])
-        (bwd_store1_target rem hle hdst_bound hsrc_bound hrem_le)
-      sym_steps 1
-      apply ih (by omega)
-      · change rb.x3 - 1#64 = BitVec.ofNat 64 rem; rw [hx3, hx3']
-      · exact hx4
-      · exact hx7
-      · exact hx30
-      · exact CalleeSavedPreserved.trans hcs ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-
-private theorem memmove_bwd_words_inbuf {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {base : BitVec 64} {bufBs : List (BitVec 8)} {dstOff srcOff n cap : Nat}
-    (words remOrig : Nat) (rb0 : MachineRegs) {rb : MachineRegs}
-    (hle : srcOff ≤ dstOff)
-    (hdst_bound : dstOff + n ≤ bufBs.length)
-    (hsrc_bound : srcOff + n ≤ bufBs.length)
-    (hn_lt : n < 2 ^ 64)
-    (hrem_le : remOrig ≤ n)
-    (hw_le : remOrig % 8 + words * 8 ≤ remOrig)
-    (hx1 : rb.x1 = BitVec.ofNat 64 (remOrig % 8 + words * 8))
-    (hx2 : rb.x2 = BitVec.ofNat 64 (remOrig % 8))
-    (hx3 : rb.x3 = BitVec.ofNat 64 remOrig)
-    (hx4 : rb.x4 = base + BitVec.ofNat 64 srcOff)
-    (hx7 : rb.x7 = base + BitVec.ofNat 64 dstOff)
-    (hx7_0 : rb0.x0 = base + BitVec.ofNat 64 dstOff)
-    (hx30 : rb.x30 = rb0.x30)
-    (hcs : CalleeSavedPreserved rb0 rb) :
-    Reaches onExit (pl.atomAddr memmoveAtom.id + BitVec.ofNat 64 0x10c)
-      (CodeAtomLoaded memmoveAtom pl ∗ regsOwn rb ∗
-        ptsTo base .full (BwdBufBs bufBs dstOff srcOff n (remOrig % 8 + words * 8)) ∗
-        StackBelow rb0.sp cap)
-      (fun pc' => ⌜pc' = rb0.x30⌝ ∗ ∃ₛ rb', ⌜CalleeSavedPreserved rb0 rb'⌝ ∗
-        regsOwn rb' ∗ StackBelow rb0.sp cap ∗
-        (ptsTo base .full (AtomSep.Pure.writeSlice bufBs dstOff (AtomSep.Pure.readSlice bufBs srcOff n)) ∗
-          ⌜rb'.x0 = rb0.x0⌝)) := by
-  induction words generalizing rb with
-  | zero =>
-    sym_steps 2
-    sym_branch hne
-    · exfalso
-      have hx12 : rb.x1 = rb.x2 := by rw [hx1, hx2, Nat.zero_mul, Nat.add_zero]
-      simp [hx12] at hne
-    · sym_steps 2
-      rw [Nat.zero_mul, Nat.add_zero]
-      apply memmove_bwd_bytes_inbuf (remOrig % 8) rb0
-        hle hdst_bound hsrc_bound hn_lt (by omega)
-      · change rb.x3 &&& 7#64 = BitVec.ofNat 64 (remOrig % 8)
-        rw [hx3, and_7_ofNat_eq]
-      · exact hx4
-      · exact hx7
-      · exact hx7_0
-      · exact hx30
-      · exact CalleeSavedPreserved.trans hcs ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-  | succ words ih =>
-    sym_steps 2
-    sym_branch hne
-    · have hx1' : BitVec.ofNat 64 (remOrig % 8 + (words + 1) * 8) - 8#64 =
-          BitVec.ofNat 64 (remOrig % 8 + words * 8) := by
-        rw [bv64_ofNat_sub (by omega),
-            show remOrig % 8 + (words + 1) * 8 - 8 = remOrig % 8 + words * 8 by omega]
-      have hbuf_len := bwd_writeSlice_len hdst_bound hsrc_bound
-        (rem := remOrig % 8 + (words + 1) * 8) (by omega)
-      memmove_load 0x104 (srcOff + (remOrig % 8 + words * 8)) 8
-        (by rw [hx4, hx1, hx1', AtomSep.atomAddr_add_off_add])
-      memmove_store_inbuf_to 0x108 (dstOff + (remOrig % 8 + words * 8))
-        (BwdBufBs bufBs dstOff srcOff n (remOrig % 8 + words * 8))
-        (by rw [hx7, hx1, hx1', AtomSep.atomAddr_add_off_add])
-        (bwd_store8_target (remOrig % 8 + words * 8) (remOrig % 8 + (words + 1) * 8)
-          hle hdst_bound hsrc_bound (by omega) (by omega) (by omega))
-      apply ih (by omega)
-      · change rb.x1 - 8#64 = BitVec.ofNat 64 (remOrig % 8 + words * 8)
-        rw [hx1, hx1']
-      · exact hx2
-      · exact hx3
-      · exact hx4
-      · exact hx7
-      · exact hx30
-      · exact CalleeSavedPreserved.trans hcs ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-    · exfalso
-      have hne12 : rb.x1 ≠ rb.x2 := by
-        rw [hx1, hx2]; intro h
-        have ht := congrArg BitVec.toNat h
-        simp only [BitVec.toNat_ofNat,
-          Nat.mod_eq_of_lt (show remOrig % 8 + (words + 1) * 8 < 2 ^ 64 by omega),
-          Nat.mod_eq_of_lt (show remOrig % 8 < 2 ^ 64 by omega)] at ht
-        omega
-      exact hne12 (by simpa using hne)
-
-private theorem memmove_bwd_tail_inbuf {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {base : BitVec 64} {bufBs : List (BitVec 8)} {dstOff srcOff n cap : Nat}
-    (rem : Nat) (rb0 : MachineRegs) {rb : MachineRegs}
-    (hle : srcOff ≤ dstOff)
-    (hdst_bound : dstOff + n ≤ bufBs.length)
-    (hsrc_bound : srcOff + n ≤ bufBs.length)
-    (hn_lt : n < 2 ^ 64)
-    (hrem_le : rem ≤ n)
-    (hx3 : rb.x3 = BitVec.ofNat 64 rem)
-    (hx4 : rb.x4 = base + BitVec.ofNat 64 srcOff)
-    (hx7 : rb.x7 = base + BitVec.ofNat 64 dstOff)
-    (hx7_0 : rb0.x0 = base + BitVec.ofNat 64 dstOff)
-    (hx30 : rb.x30 = rb0.x30)
-    (hcs : CalleeSavedPreserved rb0 rb) :
-    Reaches onExit (pl.atomAddr memmoveAtom.id + BitVec.ofNat 64 0xd4)
-      (CodeAtomLoaded memmoveAtom pl ∗ regsOwn rb ∗
-        ptsTo base .full (BwdBufBs bufBs dstOff srcOff n rem) ∗
-        StackBelow rb0.sp cap)
-      (fun pc' => ⌜pc' = rb0.x30⌝ ∗ ∃ₛ rb', ⌜CalleeSavedPreserved rb0 rb'⌝ ∗
-        regsOwn rb' ∗ StackBelow rb0.sp cap ∗
-        (ptsTo base .full (AtomSep.Pure.writeSlice bufBs dstOff (AtomSep.Pure.readSlice bufBs srcOff n)) ∗
-          ⌜rb'.x0 = rb0.x0⌝)) := by
-  induction rem generalizing rb with
-  | zero =>
-    sym_steps 3
-    sym_branch halign
-    · sym_steps 3
-      apply memmove_bwd_words_inbuf 0 0 rb0 hle hdst_bound hsrc_bound hn_lt hrem_le (by omega)
-      · exact hx3
-      · change rb.x3 &&& 7#64 = 0#64; rw [hx3]; rfl
-      · exact hx3
-      · exact hx4
-      · exact hx7
-      · exact hx7_0
-      · exact hx30
-      · exact CalleeSavedPreserved.trans hcs ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-    · sym_branch hzero
-      · rw [bwdBufBs_zero]
-        refine Reaches.mono_pre
-          (P' := CodeAtomLoaded memmoveAtom pl ∗ regsOwn _ ∗
-            StackBelow rb0.sp cap ∗
-            ptsTo base .full (AtomSep.Pure.writeSlice bufBs dstOff (AtomSep.Pure.readSlice bufBs srcOff n)))
-          (by sep_cancel) ?_
-        apply memmove_ret_inbuf rb0
-        · exact hx7.trans hx7_0.symm
-        · exact hx30
-        · exact CalleeSavedPreserved.trans hcs ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-            rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-      · exfalso; rw [hx3] at hzero; cases hzero
-  | succ rem ih =>
-    sym_steps 3
-    sym_branch halign
-    · sym_steps 3
-      have hdecomp : (rem + 1) % 8 + ((rem + 1) / 8) * 8 = rem + 1 := by omega
-      rw [← hdecomp]
-      apply memmove_bwd_words_inbuf ((rem + 1) / 8) (rem + 1) rb0
-        hle hdst_bound hsrc_bound hn_lt hrem_le (by omega)
-      · change rb.x3 = _; rw [hx3, hdecomp]
-      · change rb.x3 &&& 7#64 = _; rw [hx3, and_7_ofNat_eq]
-      · exact hx3
-      · exact hx4
-      · exact hx7
-      · exact hx7_0
-      · exact hx30
-      · exact CalleeSavedPreserved.trans hcs ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-    · sym_branch hzero
-      · exfalso
-        have h0 : rb.x3 = 0#64 := eq_of_beq hzero
-        have ht := congrArg BitVec.toNat (hx3.symm.trans h0)
-        simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (show rem + 1 < 2 ^ 64 by omega)] at ht
-        omega
-      · have hx2' : BitVec.ofNat 64 (rem + 1) - 1#64 = BitVec.ofNat 64 rem := by
-          rw [bv64_ofNat_sub (show 1 ≤ rem + 1 by omega), Nat.add_sub_cancel]
-        have hbuf_len := bwd_writeSlice_len hdst_bound hsrc_bound hrem_le
-        memmove_load 0xe8 (srcOff + rem) 1
-          (by rw [hx4, hx3, hx2', AtomSep.atomAddr_add_off_add])
-        sym_steps 1
-        memmove_store_inbuf_to 0xf0 (dstOff + rem)
-          (BwdBufBs bufBs dstOff srcOff n rem)
-          (by simp only [hx7, hx3, BitVec.ofNat_add, BitVec.add_sub_cancel, AtomSep.atomAddr_add_off_add])
-          (bwd_store1_target rem hle hdst_bound hsrc_bound hrem_le)
-        sym_steps 1
-        apply ih (by omega)
-        · change rb.x3 - 1#64 = BitVec.ofNat 64 rem; rw [hx3, hx2']
-        · exact hx4
-        · exact hx7
-        · exact hx30
-        · exact CalleeSavedPreserved.trans hcs ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-            rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-
-private theorem memmove_bwd_inbuf {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {base : BitVec 64} {bufBs : List (BitVec 8)} {dstOff srcOff n cap : Nat}
-    (rb0 : MachineRegs) {rb : MachineRegs}
-    (hle : srcOff ≤ dstOff)
-    (hdst_bound : dstOff + n ≤ bufBs.length)
-    (hsrc_bound : srcOff + n ≤ bufBs.length)
-    (hn_lt : n < 2 ^ 64)
-    (hx3 : rb.x3 = BitVec.ofNat 64 n)
-    (hx4 : rb.x4 = base + BitVec.ofNat 64 srcOff)
-    (hx7 : rb.x7 = base + BitVec.ofNat 64 dstOff)
-    (hx7_0 : rb0.x0 = base + BitVec.ofNat 64 dstOff)
-    (hx30 : rb.x30 = rb0.x30)
-    (hcs : CalleeSavedPreserved rb0 rb) :
-    Reaches onExit (pl.atomAddr memmoveAtom.id + BitVec.ofNat 64 0xbc)
-      (CodeAtomLoaded memmoveAtom pl ∗ regsOwn rb ∗
-        ptsTo base .full bufBs ∗ StackBelow rb0.sp cap)
-      (fun pc' => ⌜pc' = rb0.x30⌝ ∗ ∃ₛ rb', ⌜CalleeSavedPreserved rb0 rb'⌝ ∗
-        regsOwn rb' ∗ StackBelow rb0.sp cap ∗
-        (ptsTo base .full (AtomSep.Pure.writeSlice bufBs dstOff (AtomSep.Pure.readSlice bufBs srcOff n)) ∗
-          ⌜rb'.x0 = rb0.x0⌝)) := by
-  conv => arg 3; rw [← bwdBufBs_full bufBs dstOff srcOff n]
-  sym_branch halign
-  · apply memmove_bwd_tail_inbuf n rb0 hle hdst_bound hsrc_bound hn_lt (Nat.le_refl _)
-    · exact hx3
-    · exact hx4
-    · exact hx7
-    · exact hx7_0
-    · exact hx30
-    · exact CalleeSavedPreserved.trans hcs ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-        rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-  · apply memmove_bwd_bytes_inbuf n rb0 hle hdst_bound hsrc_bound hn_lt (Nat.le_refl _)
-    · exact hx3
-    · exact hx4
-    · exact hx7
-    · exact hx7_0
-    · exact hx30
-    · exact CalleeSavedPreserved.trans hcs ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-        rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-
-/-! ## 2. `memmove` Specifications & `@[fn_spec "memmove"]` Theorems -/
+public section
 
 #derive_abi_frames memmoveUninitSpec
 #derive_abi_frames memmoveSpec
 
 /-- Disjoint `memmove(dst, src, n)` into `ptsToUninit dst n` with `dst ≠ src ∨ n = 0`
     (`stackNeed := 0`). -/
-def memmoveUninitNeSpec (dq : Dfrac) (srcBs : List (BitVec 8)) : AbiSpec where
+@[expose] def memmoveUninitNeSpec (dq : Dfrac) (srcBs : List (BitVec 8)) : AbiSpec where
   stackNeed := 0
   pre := fun rb =>
     ⌜srcBs.length = rb.x2.toNat ∧
@@ -761,7 +460,7 @@ def memmoveUninitNeSpec (dq : Dfrac) (srcBs : List (BitVec 8)) : AbiSpec where
 
 /-- Overlapping or non-overlapping `memmove(base + dstOff, base + srcOff, n)` inside a
     single mutable buffer `ptsTo base .full bufBs` (`stackNeed := 0`). -/
-def memmoveInBufSpec (base : BitVec 64) (bufBs : List (BitVec 8))
+@[expose] def memmoveInBufSpec (base : BitVec 64) (bufBs : List (BitVec 8))
     (dstOff srcOff : Nat) : AbiSpec where
   stackNeed := 0
   pre := fun rb =>
@@ -790,69 +489,104 @@ theorem memmove_uninit_ne_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkP
       (CodeAtomLoaded memmoveAtom pl ∗ CodeAtomLoaded memcpyAtom pl)
       (memmoveUninitNeSpec dq srcBs) := by
   have _ := hndef_memcpy
-  intro rb cap hsp hcap
-  dsimp only [memmoveUninitNeSpec]
-  apply Reaches.assert_pure
-    (φ := srcBs.length = rb.x2.toNat ∧
-      (rb.x0 ≠ rb.x1 ∨ rb.x2.toNat = 0) ∧
-      rb.x0.toNat + rb.x2.toNat ≤ 2 ^ 64 ∧
-      rb.x1.toNat + rb.x2.toNat ≤ 2 ^ 64)
-    (by sep_cancel)
-  rintro ⟨hlen, hne_or_z, hdst_bound, hsrc_bound⟩
-  have hn_lt : srcBs.length < 2 ^ 64 := by rw [hlen]; exact rb.x2.isLt
-  have hx2_eq : rb.x2 = BitVec.ofNat 64 srcBs.length := by
-    rw [hlen, BitVec.ofNat_toNat, BitVec.setWidth_eq]
-  sym_steps 4
-  sym_branch heq
-  · have hz : srcBs.length = 0 := by
-      have hx01 : rb.x0 = rb.x1 := by simpa using heq
-      rcases hne_or_z with hne | hz
-      · exact False.elim (hne hx01)
-      · rw [hlen]; exact hz
-    have hnil : srcBs = [] := List.eq_nil_of_length_eq_zero hz
-    subst hnil
-    conv => arg 3; simp only [← hlen, List.length_nil, ptsToUninit_zero]
-    refine Reaches.mono_pre
-      (P' := CodeAtomLoaded memmoveAtom pl ∗ regsOwn _ ∗
-        StackBelow rb.sp cap ∗ ptsTo rb.x0 .full [] ∗ ptsTo rb.x1 dq [])
-      (by simp only [ptsTo_nil]; sep_cancel) ?_
-    apply memmove_ret_disj rb
-    · rfl
-    · rfl
-    · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-        rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-  · sym_steps 4
-    sym_branch hls
-    · sym_call (memcpy_uninit_sym_ok dq srcBs hsym_memcpy)
-    · sym_steps 3
-      sym_branch hhs
-      · rw [← hlen]
-        refine Reaches.mono_pre
-          (P' := CodeAtomLoaded memmoveAtom pl ∗ regsOwn _ ∗
-            ptsToUninit rb.x0 srcBs.length ∗ ptsTo rb.x1 dq srcBs ∗ StackBelow rb.sp cap)
-          (by sep_cancel) ?_
-        apply memmove_bwd_disj rb hn_lt (by rw [hlen]; exact hdst_bound)
-        · exact hx2_eq
-        · rfl
-        · rfl
-        · rfl
-        · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-            rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-      · rw [← hlen]
-        refine Reaches.mono_pre
-          (P' := CodeAtomLoaded memmoveAtom pl ∗ regsOwn _ ∗
-            ptsToUninit rb.x0 srcBs.length ∗ ptsTo rb.x1 dq srcBs ∗ StackBelow rb.sp cap)
-          (by sep_cancel) ?_
-        apply memmove_fwd_disj rb hn_lt (by rw [hlen]; exact hdst_bound)
-        · rfl
-        · exact hx2_eq
-        · exact hx2_eq
-        · rfl
-        · change rb.x1 - rb.x2 = rb.x1 - BitVec.ofNat 64 srcBs.length; rw [← hx2_eq]
-        · rfl
-        · rfl
-        · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-            rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  have hVen : (CodeAtomLoaded memmoveAtom pl ∗ CodeAtomLoaded memcpyAtom pl) ⊢
+      AtomVeneersLoaded memmoveAtom pl :=
+    Entails.trans (affine_elim _) (atomVeneersLoaded_of_relocs fun r hr _ => by
+      have h68 : r.offset = 0x68 := by revert r hr; decide
+      rw [h68]; exact hven_memcpy)
+  have hLower := memmove_lowerSound onExit pl
+    (CodeAtomLoaded memmoveAtom pl ∗ CodeAtomLoaded memcpyAtom pl)
+    (memmoveDisjEnvCtx dq srcBs) (sepConj_elim_left _ _) hVen
+    (by
+      intro desc calleeCc sig spec hMem hCc hSig hCall
+      simp only [memmove_hints, List.mem_cons, List.not_mem_nil, or_false] at hMem
+      subst hMem
+      change some cc3_1 = some calleeCc at hCc; cases hCc
+      rw [callConvToCallSig?_cc3_1] at hSig; cases hSig
+      rcases hCall with ⟨_, _, rfl⟩
+      refine ⟨rfl, ?_⟩
+      simpa only [LinkPlacement.resolveTarget, LinkPlacement.targetBase, BitVec.ofInt_ofNat,
+        BitVec.add_zero] using
+        Entails.trans (sepConj_elim_right _ _) <|
+          VerifiedLibraries.MuslRust.V4.fnSpecAt_of_abiCallOk_v4 (callConvToCallSig?_cc3_1 0) rfl (Nat.le_refl 0)
+            (fun rb => by rw [readCallConvArgs_cc3_1]; exact Entails.refl _)
+            (fun rb rb' => by rw [readCallConvArgs_cc3_1, readCallConvRets_cc3_1]; exact Entails.refl _)
+            (memcpy_uninit_sym_ok dq srcBs hsym_memcpy))
+  refine abiCallOk_of_v4_noTpidr_noAllocas (cc := cc3_1)
+    (v4Spec := memmoveUninitNeV4Spec dq srcBs) rfl (Nat.le_refl 0)
+    (fun rb => by rw [readCallConvArgs_cc3_1]; exact Entails.refl _)
+    (fun rb rb' => by rw [readCallConvArgs_cc3_1, readCallConvRets_cc3_1]; exact Entails.refl _)
+    hLower ?_
+  intro args ab
+  by_cases hArgs : ∃ dst src n, args = [.int .w64 dst, .int .w64 src, .int .w64 n]
+  · rcases hArgs with ⟨dst, src, n, rfl⟩
+    have hEntry : memmove_l2.entry = 0 := rfl
+    dsimp only [memmoveUninitNeV4Spec, wpFnTerm]
+    rw [hEntry]
+    refine pure_sepConj_elim_left ?_
+    rintro ⟨hlen, hne_or_z, hdst_bound, hsrc_bound⟩
+    have hn_lt : srcBs.length < 2 ^ 64 := by rw [hlen]; exact n.isLt
+    have hn_bv : n = BitVec.ofNat 64 srcBs.length := by
+      rw [hlen, BitVec.ofNat_toNat, BitVec.setWidth_eq]
+    have hRet :
+        (ptsTo dst .full srcBs ∗ ptsTo src dq srcBs) ⊢
+        (ptsTo dst .full srcBs ∗ ptsTo src dq srcBs ∗ ⌜dst = dst⌝) :=
+      Entails.trans (by sep_perm) (sepConj_mono_right _ (sepConj_mono_right _ (pure_intro rfl)))
+    -- Block 0: entry
+    wp_erased_enter_l2
+    wp_erased_pure
+    wp_erased_split hEq
+    · have hz : srcBs.length = 0 := by
+        have hx01 : dst = src := LawfulBEq.eq_of_beq hEq
+        rcases hne_or_z with hne | hz
+        · exact False.elim (hne hx01)
+        · rw [hlen]; exact hz
+      have hnil : srcBs = [] := List.eq_nil_of_length_eq_zero hz
+      subst hnil
+      rw [bv64_or_zero_left _, ← hlen, List.length_nil, ptsToUninit_zero, emp_sepConj]
+      have hnil_eq : ptsTo src dq [] = (ptsTo dst .full [] ∗ ptsTo src dq []) := by
+        conv => rhs; rw [ptsTo_nil, emp_sepConj]
+      rw [hnil_eq]
+      exact memmove_wp_ret hRet
+    · rw [bv64_or_zero_left _, bv64_or_zero_left _, bv64_or_zero_left _]
+      wp_erased_enter_l2
+      wp_erased_pure
+      wp_erased_split hUle
+      · -- Block 8: tailCall memcpy(dst, src, n)
+        wp_erased_enter_l2
+        refine wpOps_nil_erased (A := arm64V4Arch)
+          (wpTerm_tailCall_erased (A := arm64V4Arch) (spec := memcpyUninitV4Spec dq srcBs) (F := emp)
+            ⟨rfl, rfl, rfl⟩ ?_ ?_)
+        · dsimp only [memcpyUninitV4Spec, envGetList, List.map, envGet, List.reverse_cons,
+            List.reverse_nil, List.nil_append, List.cons_append, List.getD,
+            List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
+          simp only [arm64V4Arch_logic_sepConj]
+          rw [sepConj_emp]
+          exact pure_sepConj_intro_left ⟨hlen, hdst_bound, hsrc_bound⟩ (Entails.refl _)
+        · intro rets
+          dsimp only [memcpyUninitV4Spec, envGetList, List.map, envGet, List.reverse_cons,
+            List.reverse_nil, List.nil_append, List.cons_append, List.getD,
+            List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
+          simp only [arm64V4Arch_logic_sepConj]
+          rw [sepConj_emp]
+          exact Entails.refl _
+      · -- Block 2: direction dispatch
+        wp_erased_enter_l2
+        wp_erased_pure
+        wp_erased_split hUge
+        · rw [← hlen, hn_bv]
+          exact memmove_wp_bwd_disj hn_lt (by rw [hlen]; exact hdst_bound)
+            (by rw [hlen]; exact hsrc_bound) hRet
+        · rw [← hlen, hn_bv]
+          exact memmove_wp_fwd_disj hn_lt (by rw [hlen]; exact hdst_bound)
+            (by rw [hlen]; exact hsrc_bound) hRet
+  · have hFalse : (memmoveUninitNeV4Spec dq srcBs).pre args = ⌜False⌝ := by
+      dsimp only [memmoveUninitNeV4Spec]
+      split
+      · exfalso; exact hArgs ⟨_, _, _, rfl⟩
+      · rfl
+    rw [hFalse]
+    exact pure_elim False.elim
 
 /-- `memmoveAtom` satisfies `memmoveUninitSpec dq srcBs` whenever non-empty `ptsTo _ dq _`
     is disjoint from `ptsToUninit` at the same address. -/
@@ -1050,11 +784,6 @@ theorem memmove_in_buf_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlac
       intro rb'
       sep_frame
   · have hn_pos : 0 < rb.x2.toNat := Nat.pos_of_ne_zero hn0
-    have hn_lt : rb.x2.toNat < 2 ^ 64 := by omega
-    have hdst_lt : dstOff < 2 ^ 64 := by omega
-    have hsrc_lt : srcOff < 2 ^ 64 := by omega
-    have hx2_eq : rb.x2 = BitVec.ofNat 64 rb.x2.toNat := by
-      rw [BitVec.ofNat_toNat, BitVec.setWidth_eq]
     by_cases hdisj1 : dstOff + rb.x2.toNat ≤ srcOff
     · let dstSlice := AtomSep.Pure.readSlice bufBs dstOff rb.x2.toNat
       let srcSlice := AtomSep.Pure.readSlice bufBs srcOff rb.x2.toNat
@@ -1127,68 +856,12 @@ theorem memmove_in_buf_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlac
           rw [ptsTo_writeSlice_split_gt base bufBs srcSlice hdisj2 hdst_bound hsrc_len (by omega),
               hx0, hx1]
           sep_frame
-      · sym_steps 4
-        sym_branch heq
-        · have hx01 : rb.x0 = rb.x1 := by simpa using heq
-          have hoff_eq : dstOff = srcOff :=
-            (add_ofNat_eq_iff base hdst_lt hsrc_lt).mp (hx0.symm.trans (hx01.trans hx1))
-          subst hoff_eq
-          rw [Pure.writeSlice_readSlice_self hdst_bound]
-          refine Reaches.mono_pre
-            (P' := CodeAtomLoaded memmoveAtom pl ∗ regsOwn _ ∗
-              StackBelow rb.sp cap ∗ ptsTo base .full bufBs)
-            (by sep_cancel) ?_
-          apply memmove_ret_inbuf rb
-          · rfl
-          · rfl
-          · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-              rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-        · sym_steps 4
-          sym_branch hls
-          · exfalso
-            have hle_bv : ((rb.x1 - rb.x2) - rb.x0) ≤ (0#64 - (rb.x2 <<< 1)) := by
-              simpa [BitVec.le_def] using hls
-            rw [hx0, hx1, hx2_eq] at hle_bv
-            exact memmove_overlap_not_ls base hn_lt63 (by omega) (by omega) hle_bv
-          · sym_steps 3
-            sym_branch hhs
-            · have hle_bv : rb.x1 ≤ rb.x0 := by simpa [BitVec.le_def] using hhs
-              rw [hx0, hx1] at hle_bv
-              have hsrc_le_dst : srcOff ≤ dstOff :=
-                (add_ofNat_le_iff (by omega) (by omega)).mp hle_bv
-              refine Reaches.mono_pre
-                (P' := CodeAtomLoaded memmoveAtom pl ∗ regsOwn _ ∗
-                  ptsTo base .full bufBs ∗ StackBelow rb.sp cap)
-                (by sep_cancel) ?_
-              apply memmove_bwd_inbuf rb hsrc_le_dst hdst_bound hsrc_bound hn_lt
-              · exact hx2_eq
-              · exact hx1
-              · exact hx0
-              · exact hx0
-              · rfl
-              · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-                  rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-            · have hlt_bv : ¬ (rb.x1 ≤ rb.x0) := by simpa [BitVec.le_def] using hhs
-              rw [hx0, hx1] at hlt_bv
-              have hdst_le_src : dstOff ≤ srcOff := by
-                have hnot : ¬ (srcOff ≤ dstOff) := fun h =>
-                  hlt_bv ((add_ofNat_le_iff (by omega) (by omega)).mpr h)
-                omega
-              refine Reaches.mono_pre
-                (P' := CodeAtomLoaded memmoveAtom pl ∗ regsOwn _ ∗
-                  ptsTo base .full bufBs ∗ StackBelow rb.sp cap)
-                (by sep_cancel) ?_
-              apply memmove_fwd_inbuf rb hdst_le_src hdst_bound hsrc_bound hn_lt
-              · exact hx0
-              · exact hx2_eq
-              · exact hx2_eq
-              · exact hx1
-              · change rb.x1 - rb.x2 = (base + BitVec.ofNat 64 srcOff) - BitVec.ofNat 64 rb.x2.toNat
-                rw [hx1, ← hx2_eq]
-              · rfl
-              · rfl
-              · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-                  rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+      · have hOv := (memmove_in_buf_overlap_atom_ok onExit pl base bufBs dstOff srcOff hven_memcpy).mono_ctx
+          (sepConj_elim_left (CodeAtomLoaded memmoveAtom pl) (CodeAtomLoaded memcpyAtom pl)) rb cap hsp hcap
+        refine Reaches.mono_pre ?_ hOv
+        dsimp only [memmoveInBufOverlapSpec]
+        sep_frame
+        exact ⟨hx0, hx1, hdst_bound, hsrc_bound, hn_lt63, hbase_bound, hn_pos, by omega, by omega⟩
 
 @[fn_spec "memmove"]
 theorem memmove_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -1245,6 +918,6 @@ theorem memmove_uninit_sym_ok_of_disjoint {onExit : ProcessOutcome → Prop} {pl
   exact memmove_uninit_atom_ok_of_disjoint onExit pl dq srcBs hdisj
     hsym_memcpy hndef_memcpy hven_memcpy
 
-end VerifiedLibraries.MuslRust
+end -- public section
 
-end
+end VerifiedLibraries.MuslRust

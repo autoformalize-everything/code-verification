@@ -13,8 +13,9 @@ meta import LibsignalBinary.Proofs.Common.RflKernel
 public import BugInjection.Framework.KeygenShape
 public import BugInjection.Mutants.Natural.Bug39.Witness
 public import BugInjection.Proofs.Binary.N39SignalMessageVersionLowNibbleMask.Files
-import BugInjection.Proofs.Binary.NodesCommon
 import BugInjection.Proofs.Binary.NodesClean38Common
+import BugInjection.Proofs.Binary.NodesCommon
+import BugInjection.Proofs.Binary.NodesSpecKit
 import BugInjection.Proofs.Binary.N39SignalMessageVersionLowNibbleMask.NodesHelper
 import BugInjection.Proofs.Binary.N39SignalMessageVersionLowNibbleMask.NodesLeakCert
 import BugInjection.Proofs.Spec.Cheval26SmallSubgroupHighBitComp443.CliBridge
@@ -27,19 +28,14 @@ import BugInjection.Proofs.Spec.Common.KeygenSpecBridge.CleanLift
 import BugInjection.Proofs.Spec.Common.KeygenSpecBridge.ForwardProj
 import BugInjection.Proofs.Spec.Common.KeygenSpecBridge.PreKey3Call
 import BugInjection.Proofs.Spec.Common.KeygenSpecBridge.PreKey3CallCerts
-import BugInjection.Proofs.Spec.Common.KeygenSpecBridge.PreKey3CallTrace
 import BugInjection.Proofs.Spec.Common.KeygenSpecBridge.SendLift
 import BugInjection.Proofs.Spec.Common.KeygenSpecBridge.SetupBridge
 import BugInjection.Proofs.Spec.Common.KeygenSpecBridge.ShiftLift
 import BugInjection.Proofs.Spec.Common.KeygenSpecBridge.ShiftLiftCore
 import BugInjection.Proofs.Spec.Common.KeygenSpecBridge.ShiftLiftExplain
 import BugInjection.Proofs.Spec.Common.KeygenSpecBridge.ShiftLiftNoCol
-import BugInjection.Proofs.Spec.Common.KeygenSpecBridge.ShiftLiftNoOrd
 import BugInjection.Proofs.Spec.Common.KeygenSpecBridge.ShiftLiftSafe
-import BugInjection.Proofs.Spec.Common443.CompPrefixInvEnc
-import BugInjection.Proofs.Spec.Common443.CompRNoBSC
 import BugInjection.Proofs.Spec.Common443.CompRPlantWire
-import BugInjection.Proofs.Spec.Common443.CompRTag
 import BugInjection.Proofs.Spec.Common443.CompRX0SS38
 import BugInjection.Proofs.Spec.Natural39SignalMessageVersionLowNibbleMask.Blobs
 import BugInjection.Proofs.Spec.Natural39SignalMessageVersionLowNibbleMask.RealDisproof
@@ -47,23 +43,14 @@ import BugInjection.Proofs.Spec.NaturalRealCommon.Clean5Explain23209Real
 import BugInjection.Proofs.Spec.NaturalRealCommon.Clean5Trace23209Real
 import BugInjection.Proofs.Spec.NaturalRealCommon.RecvNoCollision23209Real
 import BugInjection.Proofs.Spec.NaturalRealCommon.SpqrCert23209Real
-import BugInjection.Proofs.Spec.RealPrims.CryptoEval
-import BugInjection.Proofs.Spec.RealPrims.KyberEval
 import BugInjection.Proofs.Spec.RealPrims.NoCollision
 import BugInjection.Proofs.Spec.RealPrims.PreKey3CallSpec
 import BugInjection.Proofs.Spec.RealPrims.SpqrEval
 import BugInjection.Proofs.Spec.SyntheticRecvCommon.Clean2BobStart7003
-import BugInjection.Proofs.Spec.SyntheticRecvCommon.Clean3BobStart7003
 import BugInjection.Proofs.Spec.SyntheticRecvCommon.Dag7003Nodes
 import BugInjection.Proofs.Spec.SyntheticVerifyMacSkip.RealDisproof
-import DyLeanLemmas.DY.EquationalTheory.Concat
-import Symbolic.Proofs.Tests.CliNonvacuity.HandshakeCollisionsFalse
-import Symbolic.Proofs.Tests.CliNonvacuity.HandshakeSteps
-import Symbolic.Proofs.Tests.CliNonvacuity.SessionDag
-import Symbolic.Proofs.Tests.CliNonvacuity.SessionEval
 import Symbolic.Proofs.Tests.CliNonvacuity.Table.MkTerm
 import Symbolic.Proofs.Tests.Shared.Composed.HonestSession
-import Symbolic.Proofs.Tests.Shared.Composed.PrunedSpecLemmas
 import Symbolic.Proofs.Tests.Shared.Composed.Runs
 
 /-!
@@ -85,163 +72,71 @@ namespace Symbolic.BugInjection.Disproofs.Impl.N39SignalMessageVersionLowNibbleM
 open scoped DY.Libsignal.Composed
 open scoped LibsignalBinary.Proofs.Common.RflKernel
 open Arm64.Process (ElfImage)
-open CryptoProofLib.Refinement (ExternInterpretation)
 open CryptoVerification.SignalSession (filesOf)
 open DY.DiffieHellman (dhPk)
-open DY.Libsignal (HwBytes)
-open DY.Libsignal.HwEvents (EnvEvent RunEvent)
-open DY.Libsignal.PQXDH.Refinement (parsePreKeyWire preKeySpqrIndex wirePrekeyTag)
-open DY.Libsignal.TripleRatchet
-  (TREvent TRSignalMsg messageVersion parseTrSignalMsg trHonestWireMsg)
+open DY.Libsignal.HwEvents (CliEvent EnvEvent RunEvent)
 open DY.Libsignal.TripleRatchet.Refinement (wireWhisperTag)
-open DY.Libsignal.Composed.Refinement
-  (availableStates ecKey gamma kyberKey lastSent plaintextTerms pubBytes randTerm storedRatchetKeys
-   storedStates whisperTrials)
-open DY.Libsignal.Composed.Refinement.Cli (aliceUuid realCliHooks)
-open DY.Libsignal.Composed.Refinement.Keygen
-  (CliEventKg CoinsFreshKeygen activeBobBaseKeyKg keygenIkSec keygenLrKyberSeed nextBobBaseKeyKg
-   realOpaqueSem runTraceN spqrHeadedKg)
+open DY.Libsignal.Composed.Refinement (availableStates lastSent whisperTrials)
+open DY.Libsignal.Composed.Refinement.Cli (realCliHooks)
+open DY.Libsignal.Composed.Refinement.Keygen (CliEventKg CoinsFreshKeygen)
 open Symbolic.BugInjection (KeygenFitsPinned cliCompShapeKeygen)
 open Symbolic.BugInjection.NaturalMutants.Witnesses.N39SignalMessageVersionLowNibbleMaskCli
   (keygenSetup setup trace traceKg)
 open Symbolic.BugInjection.Disproofs.Impl.N39SignalMessageVersionLowNibbleMask.Files
   (n39KgFilesA n39KgFilesB)
-open BugInjection.Proofs.Binary.NodesCommon
-  (checkEventsCompatAt_prefix_noClear pqxdhSerNameBytes_eq storedRatchetKeys_of_noSkippedKeys)
+open BugInjection.Proofs.Binary.NodesCommon (pqxdhSerNameBytes_eq storedRatchetKeys_of_noSkippedKeys)
 open BugInjection.Proofs.Binary.NodesClean38Common
-  (checkHonestRecv38Kg noCandCollisionHsBool_prefix_nil not_nextEventCollidesKeygen_honestRecv38)
+open BugInjection.Proofs.Binary.NodesSpecKit
 open Symbolic.BugInjection.Disproofs.Impl.N39SignalMessageVersionLowNibbleMask.NodesHelper
-  (dhNormalized_tMut3_23209 extraAndDhDisjoint_n39_clean5 macLenOk_msgMut3_23209
-   n39DhKeys n39_dhFlipKeysOk_all n39_shiftTermOk_all no_pqxdh_post_t9Clean
-   parseTrSignalMsg_tMut3_23209 strictShiftSafe_tMut3_23209)
 open Symbolic.BugInjection.Disproofs.Impl.N39SignalMessageVersionLowNibbleMask.NodesLeakCert
-  (leakCk1Fast_eq_cksA1 leakSpqr1Fast_eq_spqrA1)
-open Symbolic.BugInjection.Proofs.Common.RealPrimsImplHalf
-  (CliSetupMatchesRealPinned compRecordsReal)
-open Symbolic.BugInjection.Proofs.Common443.CompPrefixInvEnc (encMac encOut encSalt encWire)
-open Symbolic.BugInjection.Proofs.Common443.CompRNoBSC
-  (encCiphertext encMsgKeys encPqMsg encSalt_iniAliceStartState_eq_spqrChainKey)
-open Symbolic.BugInjection.Proofs.Common443.CompRPlantWire (sentWireFast)
-open Symbolic.BugInjection.Proofs.Common443.CompRX0SS38 (bunBytes_eq)
-open Symbolic.BugInjection.Proofs.Cheval26SmallSubgroupHighBitComp443.CliBridge
-  (evInit evRecv evSend)
+open Symbolic.BugInjection.Proofs.Common.RealPrimsImplHalf (CliSetupMatchesRealPinned)
+open Symbolic.BugInjection.Proofs.Common443.CompRPlantWire (hexDigit)
+open Symbolic.BugInjection.Proofs.Common443.CompRX0SS38 (bunBytes_eq bunChars)
+open Symbolic.BugInjection.Proofs.Cheval26SmallSubgroupHighBitComp443.CliBridge (evInit evRecv evSend)
 open Symbolic.BugInjection.Proofs.Cheval26SmallSubgroupHighBitComp443.ImplTrace
-  (acceptMsg40_eq_ssC2Out cB_eq_ssC1Coins cliCoins0_eq_ssC0Coins ptB_eq_ssC1Pt rngMsg39_eq_ssC2Coins
-   sentWirePlant_eq_ssC1Out)
-open Symbolic.BugInjection.Proofs.Cheval26SmallSubgroupHighBitComp443.RealDisproofCerts
-  (sameSetupAsHB_hb)
+open Symbolic.BugInjection.Proofs.Cheval26SmallSubgroupHighBitComp443.RealDisproofCerts (sameSetupAsHB_hb)
 open Symbolic.BugInjection.Proofs.CliExec.CompHooks0RealKeccak (forceListBV8 forceListBV8_eq)
-open Symbolic.BugInjection.Proofs.CliExec.CompHooks0RealKyberLits
-  (compKyberCt0 compKyberPk compKyberSk)
+open Symbolic.BugInjection.Proofs.CliExec.CompHooks0RealKyberLits (compKyberPk compKyberSk)
 open Symbolic.BugInjection.Proofs.Natural39SignalMessageVersionLowNibbleMask.Blobs
-  (coins3Fast in3Fast leakCk1Fast leakSpqr1Fast n39WitnessTrace out3Fast)
 open Symbolic.BugInjection.Proofs.Natural39SignalMessageVersionLowNibbleMask.RealDisproof
-  (ev0 ev1 ev2 ev3 n39Events n39Events_eq not_explains_n39_real)
 open Symbolic.BugInjection.Proofs.NaturalRealCommon.SpqrCert23209Real
-  (CliSetupMatchesRealPinnedSpec cert_pSent23209_props cksA1_23209 dhsAPub_23209 hbSetup pSent23209
-   spkBPub_23209 spqrA1_23209)
 open Symbolic.BugInjection.Proofs.NaturalRealCommon.Clean5Trace23209Real
-  (gClean23209 gamma_gClean23209_pks gamma_gClean23209_rands ghostAndSemMatchSetup_gClean23209
-   honestSaltsOf_ssClean5 m3Leak m4Leak noSkippedKeys_t9Clean plaintextTerms_visClean5
-   runTrace_ssClean5 sendTerms_visClean5 ssClean5 storedStates_t9Clean t9Clean visClean5)
 open Symbolic.BugInjection.Proofs.NaturalRealCommon.Clean5Explain23209Real
-  (explains_clean2_23209_real explains_clean5_23209_real prefix5Events23209)
 open Symbolic.BugInjection.Proofs.NaturalRealCommon.RecvNoCollision23209Real
-  (body3Fast_n39 msgMut3_23209 not_recvCollisionOn_tMut3_clean5_23209_real
-   tMut3_mem_recvReps_clean5_23209_real)
-open Symbolic.BugInjection.Proofs.RealPrims.CryptoEval (gamma_symEnc_real hmacSha256Fast)
-open Symbolic.BugInjection.Proofs.RealPrims.KyberEval (defaultKyberFuel)
-open Symbolic.BugInjection.Proofs.RealPrims.NoCollision
-  (noCandCollisionHsBool not_kyberMismatchOn_compKyberRow0)
-open Symbolic.BugInjection.Proofs.RealPrims.PreKey3CallSpec
-  (SameSetupAsHB buildDagAndAnchor38Fast_eq canonicalOut canonicalStA cBBytes encCipFast encMacFast
-   encOutFast hbAliceId inDag_core38 pkDhsFast sentWireInnerBytes spqr0Fast spqr0_cB_fuelOk
-   whisperMsgKeysBytes)
-open Symbolic.BugInjection.Proofs.RealPrims.SpqrEval
-  (RealSpqrSemantics gamma'_spqrSendMsg_real spqrSendMsgFast)
+open Symbolic.BugInjection.Proofs.RealPrims.NoCollision (not_kyberMismatchOn_compKyberRow0)
+open Symbolic.BugInjection.Proofs.RealPrims.PreKey3CallSpec (SameSetupAsHB)
+open Symbolic.BugInjection.Proofs.RealPrims.SpqrEval (RealSpqrSemantics)
 open Symbolic.BugInjection.Proofs.SyntheticRecvCommon.Clean2BobStart7003
-  (getMessageSentAt_le lastSent_t5_t6Clean m1Clean m1Clean_props runTrace_ssClean2 ssClean2
-   t5_sent_25_26 t6Clean xClean)
-open Symbolic.BugInjection.Proofs.SyntheticRecvCommon.Clean3BobStart7003 (m2Clean ssClean3)
 open Symbolic.BugInjection.Proofs.SyntheticRecvCommon.Dag7003Nodes
-  (cB'Pure cBPure encMsg1Pure o1Pure stA0Pure stA1Pure stB1Pure)
-open Symbolic.BugInjection.Proofs.SyntheticRecvCommon.TraceState7003 (NoSkippedKeys)
-open Symbolic.Proofs.Tests.CliNonvacuity.HandshakeCollisionsFalse
-  (trunc8Length_eq_8 view_pack_none)
-open Symbolic.Proofs.Tests.CliNonvacuity.HandshakeSteps (m0Of)
+open Symbolic.BugInjection.Proofs.SyntheticVerifyMacSkip.RealDisproof
 open Symbolic.Proofs.Tests.CliNonvacuity.Table.MkTerm (tRnd)
 open Symbolic.Proofs.Tests.Shared.Composed.HonestSession (t5_length)
 open Symbolic.Proofs.Tests.Shared.Composed.Runs (aliceSt encSt ratchetState)
 open BugInjection.Proofs.Spec.Common.KeygenSpecBridge
-  (checkCleanPrefix38EventsKg checkEventsCompat checkKeygenCompatLegacy checkNoCollision38Kg
-   keygenCompatLegacy_of_check)
 open BugInjection.Proofs.Spec.Common.KeygenSpecBridge.SetupBridge
-  (baseLen bridgeSem checkEventsCompatAt cliSetupMatchesRealPinned_of_keygen cmdEq cmdEq_eq_true_iff
-   extraDelta extractBobPub_of_partyPublicMatches patchInterpForKeygen realSpqrMatch_bridgeSem)
 open BugInjection.Proofs.Spec.Common.KeygenSpecBridge.ForwardProj
-  (explainsKeygen_to_legacy not_explainsKeygen_of_legacy)
 open BugInjection.Proofs.Spec.Common.KeygenSpecBridge.SendLift
-  (checkNoExit0SendRecv not_nextEventCollidesKeygen_send_lt32_of_noPriorSendRecv)
 open BugInjection.Proofs.Spec.Common.KeygenSpecBridge.CleanLift
-  (NoBareRand16 extraLeavesDisjointBool extraSetupLeavesKg gamma_swap16_eq
-   noBareRand16_agree_dhPk noBareRand16_computeMac noBareRand16_kdfCk noBareRand16_kdfRk
-   noBareRand16_pqxdhIkm noBareRand16_pqxdhKdf noBareRand16_serializedIk noBareRand16_trMsgKeys
-   pqxdhSerNameBytes realSpqrSemantics_swap16Sem swap16Ghost swap16Sem)
-open BugInjection.Proofs.Spec.Common.KeygenSpecBridge.PreKey3Call
-  (cleanGhost38Kg cleanPrefix38EventsKg_of_check cleanPrefix38Kg_explains
-   not_bobStartCollidesKeygen_clean38_of_encWire realCoins38_swap16_clean38)
-open BugInjection.Proofs.Spec.Common.KeygenSpecBridge.PreKey3CallCerts
-  (encOutVal38 encOutVal38_eq hbAliceId_len32 pk0Val38 pk0Val38_eq pkEkVal38 pkEkVal38_eq
-   ptBytes_lt32 sentWireFast_inner_eq)
-open BugInjection.Proofs.Spec.Common.KeygenSpecBridge.PreKey3CallTrace
-  (attackerKnows_clean38 setupTraceN_length_34 ssClean38 step0Clean38 step1Clean38_ok_and_next
-   visClean38)
+open BugInjection.Proofs.Spec.Common.KeygenSpecBridge.PreKey3Call (cleanPrefix38EventsKg_of_check)
+open BugInjection.Proofs.Spec.Common.KeygenSpecBridge.PreKey3CallCerts (ptBytes_lt32)
 open BugInjection.Proofs.Spec.Common.KeygenSpecBridge.ShiftLift
-  (noCollisionFromKg_env noCollisionFromKg_init noCollisionFromKg_nil noCollisionFromKg_run
-   not_nextEventCollidesKeygen_prekey_start not_nextEventCollidesKeygen_whisper_of_noFullExplains
-   specHalfKeygen_of_noFull_and_noCol)
 open BugInjection.Proofs.Spec.Common.KeygenSpecBridge.ShiftLiftCore
-  (dhNormalized_kemEncap dhNormalized_kemPk dhNormalized_randTerm length_kdfExtract length_trunc8)
 open BugInjection.Proofs.Spec.Common.KeygenSpecBridge.ShiftLiftSafe
-  (StepsNetSafe strictShiftSafe_kemEncap strictShiftSafe_kemPk_16
-   strictShiftSafe_randTerm_of_ge18)
 open BugInjection.Proofs.Spec.Common.KeygenSpecBridge.ShiftLiftExplain
-  (checkBobBaseKeyConsistent explainsKeygen_of_shift recvRep_mem_of_shift)
 open BugInjection.Proofs.Spec.Common.KeygenSpecBridge.ShiftLiftNoCol
-  (not_kyberMismatchOnKeygen_of_shift not_readCollisionKeygen_of_recvSplits
-   not_reselectCollisionOnKeygen_of_shift_rk_inj not_stepReadsCollision_bobStart_of_shift
-   recvSplits shift_context_of_explains stepsClean_of_bool)
-open BugInjection.Proofs.Spec.Common.KeygenSpecBridge.ShiftLiftNoOrd
-  (not_recvCollisionOnKeygen_of_shift_noOrd)
 
-private def dummyRunEvent : RunEvent :=
-  { party := "", cmd := .recv ⟨"", 0⟩, input := [], coins := [], exit := none }
-
-private def dummyEnvEvent : EnvEvent := .leak "" []
-
-private def n39Ev0Kg : RunEvent :=
-  match traceKg with | .run e :: _ => e | _ => dummyRunEvent
-
-private def n39Ev1Kg : RunEvent :=
-  match traceKg with | _ :: .run e :: _ => e | _ => dummyRunEvent
-
-private def n39Ev2Kg : RunEvent :=
-  match traceKg with | _ :: _ :: .run e :: _ => e | _ => dummyRunEvent
-
-private def n39Leak0Kg : EnvEvent :=
-  match traceKg with | _ :: _ :: _ :: .env e :: _ => e | _ => dummyEnvEvent
-
-private def n39Leak1Kg : EnvEvent :=
-  match traceKg with | _ :: _ :: _ :: _ :: .env e :: _ => e | _ => dummyEnvEvent
-
-private def n39Ev3Kg : RunEvent :=
-  match traceKg with | _ :: _ :: _ :: _ :: _ :: .run e :: _ => e | _ => dummyRunEvent
+private def n39Ev0Kg : RunEvent := getRunEv traceKg 0
+private def n39Ev1Kg : RunEvent := getRunEv traceKg 1
+private def n39Ev2Kg : RunEvent := getRunEv traceKg 2
+private def n39Leak0Kg : EnvEvent := match traceKg[3]? with | some (CliEventKg.env e) => e | _ => .leak "" []
+private def n39Leak1Kg : EnvEvent := match traceKg[4]? with | some (CliEventKg.env e) => e | _ => .leak "" []
+private def n39Ev3Kg : RunEvent := getRunEv traceKg 5
 
 private def evs5Kg : List CliEventKg :=
-  [CliEventKg.run n39Ev0Kg, .run n39Ev1Kg, .run n39Ev2Kg, .env n39Leak0Kg, .env n39Leak1Kg]
+  [.run n39Ev0Kg, .run n39Ev1Kg, .run n39Ev2Kg, .env n39Leak0Kg, .env n39Leak1Kg]
 
 private theorem traceKg_eq :
-    traceKg = [CliEventKg.run n39Ev0Kg, .run n39Ev1Kg, .run n39Ev2Kg,
+    traceKg = [.run n39Ev0Kg, .run n39Ev1Kg, .run n39Ev2Kg,
       .env n39Leak0Kg, .env n39Leak1Kg, .run n39Ev3Kg] := rfl
 
 attribute [local irreducible] Symbolic.BugInjection.natBytes in
@@ -254,8 +149,7 @@ private theorem sameSetupAsHB_n39 : SameSetupAsHB setup :=
 set_option maxRecDepth 200000 in
 /-- Dual-list coin freshness for `N39SignalMessageVersionLowNibbleMaskCli.keygenSetup` and
 `traceKg`. -/
-theorem coinsFresh_keygen : CoinsFreshKeygen keygenSetup traceKg := by
-  decide +kernel
+theorem coinsFresh_keygen : CoinsFreshKeygen keygenSetup traceKg := by decide +kernel
 
 private theorem n39_compat :
     checkKeygenCompatLegacy keygenSetup setup (filesOf n39KgFilesA) (filesOf n39KgFilesB) = true := by
@@ -273,34 +167,20 @@ private theorem n39_events_compat_forced :
           setup.regIdA, setup.regIdB, setup.spkId, setup.kpkId, setup.kyberCts,
           setup.torsionShifts, setup.withOpk, setup.opkId, setup.opk⟩
         traceKg
-        [DY.Libsignal.HwEvents.CliEvent.run
-          { party := "alice",
-            cmd := .init ⟨"5d3e2f10-7a8b-4c9d-8e0f-a1b2c3d4e5f6", 1⟩ "bundle",
-            input := Symbolic.BugInjection.hexBytes.go
-              Symbolic.BugInjection.Proofs.Common443.CompRPlantWire.hexDigit
-              Symbolic.BugInjection.Proofs.Common443.CompRX0SS38.bunChars,
-            coins := Symbolic.BugInjection.Proofs.Cheval26SmallSubgroupHighBitComp443.ImplTrace.ssC0Coins,
-            exit := some (0, []) },
-         DY.Libsignal.HwEvents.CliEvent.run
-          { party := "alice",
-            cmd := .send ⟨"5d3e2f10-7a8b-4c9d-8e0f-a1b2c3d4e5f6", 1⟩,
-            input := Symbolic.BugInjection.Proofs.Cheval26SmallSubgroupHighBitComp443.ImplTrace.ssC1Pt,
-            coins := Symbolic.BugInjection.Proofs.Cheval26SmallSubgroupHighBitComp443.ImplTrace.ssC1Coins,
-            exit := some (0, Symbolic.BugInjection.Proofs.Cheval26SmallSubgroupHighBitComp443.ImplTrace.ssC1Out) },
-         DY.Libsignal.HwEvents.CliEvent.run
-          { party := "bob",
-            cmd := .recv ⟨"8a6f1c2e-3b4d-4e5f-9a0b-1c2d3e4f5a6b", 1⟩,
-            input := Symbolic.BugInjection.Proofs.Cheval26SmallSubgroupHighBitComp443.ImplTrace.ssC1Out,
-            coins := Symbolic.BugInjection.Proofs.Cheval26SmallSubgroupHighBitComp443.ImplTrace.ssC2Coins,
-            exit := some (0, Symbolic.BugInjection.Proofs.Cheval26SmallSubgroupHighBitComp443.ImplTrace.ssC2Out) },
-         DY.Libsignal.HwEvents.CliEvent.env (.leak "alice" leakCk1Fast),
-         DY.Libsignal.HwEvents.CliEvent.env (.leak "alice" leakSpqr1Fast),
-         DY.Libsignal.HwEvents.CliEvent.run
-          { party := "bob",
-            cmd := .recv ⟨"8a6f1c2e-3b4d-4e5f-9a0b-1c2d3e4f5a6b", 1⟩,
-            input := in3Fast,
-            coins := coins3Fast,
-            exit := some (0, out3Fast) }]) = true := by
+        [CliEvent.run
+          { party := "alice", cmd := .init ⟨"5d3e2f10-7a8b-4c9d-8e0f-a1b2c3d4e5f6", 1⟩ "bundle",
+            input := Symbolic.BugInjection.hexBytes.go hexDigit bunChars,
+            coins := ssC0Coins, exit := some (0, []) },
+         .run
+          { party := "alice", cmd := .send ⟨"5d3e2f10-7a8b-4c9d-8e0f-a1b2c3d4e5f6", 1⟩,
+            input := ssC1Pt, coins := ssC1Coins, exit := some (0, ssC1Out) },
+         .run
+          { party := "bob", cmd := .recv ⟨"8a6f1c2e-3b4d-4e5f-9a0b-1c2d3e4f5a6b", 1⟩,
+            input := ssC1Out, coins := ssC2Coins, exit := some (0, ssC2Out) },
+         .env (.leak "alice" leakCk1Fast), .env (.leak "alice" leakSpqr1Fast),
+         .run
+          { party := "bob", cmd := .recv ⟨"8a6f1c2e-3b4d-4e5f-9a0b-1c2d3e4f5a6b", 1⟩,
+            input := in3Fast, coins := coins3Fast, exit := some (0, out3Fast) }]) = true := by
   rfl_kernel
 
 private theorem n39_events_compat :
@@ -318,76 +198,38 @@ private theorem n39_prefix5_compat :
     checkEventsCompat keygenSetup setup evs5Kg prefix5Events23209 = true := by
   have h := n39_events_compat
   change checkEventsCompat keygenSetup setup traceKg n39WitnessTrace = true at h
-  rw [traceKg_eq, ← n39Events_eq] at h
-  unfold n39Events at h
-  have h5 := checkEventsCompatAt_prefix_noClear keygenSetup setup evs5Kg [.run n39Ev3Kg]
-    [.run ev0, .run ev1, .run ev2, .env (.leak "alice" leakCk1Fast), .env (.leak "alice" leakSpqr1Fast)]
-    [.run ev3] none none
-    (by intro e he p; simp [evs5Kg] at he; rcases he with rfl | rfl | rfl | rfl | rfl <;> simp) rfl h
+  rw [traceKg_eq, ← n39Events_eq] at h; unfold n39Events at h
   unfold prefix5Events23209
   rw [← leakCk1Fast_eq_cksA1, ← leakSpqr1Fast_eq_spqrA1]
-  exact h5
+  exact checkEventsCompat_prefix_noClear (xs := evs5Kg) (ys := [.run n39Ev3Kg])
+    (ys0 := [.run ev3]) rfl rfl h
 
-private theorem n39_bobBk5 :
-    checkBobBaseKeyConsistent keygenSetup evs5Kg = true := by
-  rfl_kernel
-
+private theorem n39_bobBk5 : checkBobBaseKeyConsistent keygenSetup evs5Kg = true := by rfl_kernel
 private theorem n39_pre_check :
-    checkCleanPrefix38EventsKg keygenSetup setup n39Ev0Kg n39Ev1Kg = true := by
-  rfl_kernel
-
-private theorem n39_recv_check :
-    checkHonestRecv38Kg n39Ev2Kg = true := by
-  rfl_kernel
+    checkCleanPrefix38EventsKg keygenSetup setup n39Ev0Kg n39Ev1Kg = true := by rfl_kernel
+private theorem n39_recv_check : checkHonestRecv38Kg n39Ev2Kg = true := by rfl_kernel
 
 private theorem n39_col_extra :
     (forceListBV8 keygenSetup.coinsA fun cA =>
      forceListBV8 keygenSetup.coinsB fun cB =>
-      extraLeavesDisjointBool
-        ((Symbolic.BugInjection.Proofs.SyntheticVerifyMacSkip.RealDisproof.coreSingleCands38Val ++
-          Symbolic.BugInjection.Proofs.SyntheticVerifyMacSkip.RealDisproof.tailDagCands38Val) ++ [])
-        Symbolic.BugInjection.Proofs.SyntheticVerifyMacSkip.RealDisproof.anchorSfxs38Val
+      extraLeavesDisjointBool ((coreSingleCands38Val ++ tailDagCands38Val) ++ [])
+        anchorSfxs38Val
         (extraSetupLeavesKg
           ⟨keygenSetup.alice, keygenSetup.bob, keygenSetup.aliceAddr, keygenSetup.bobAddr,
             keygenSetup.nA, keygenSetup.nB, cA, cB⟩)) = true := by
-  unfold extraLeavesDisjointBool
-  rw [pqxdhSerNameBytes_eq]
-  rfl_kernel
+  unfold extraLeavesDisjointBool; rw [pqxdhSerNameBytes_eq]; rfl_kernel
 
-private theorem n39_col_check :
-    checkNoCollision38Kg [] keygenSetup = true := by
-  unfold checkNoCollision38Kg
-  rw [buildDagAndAnchor38Fast_eq, Bool.and_eq_true]
-  refine ⟨noCandCollisionHsBool_prefix_nil
-      Symbolic.BugInjection.Proofs.SyntheticVerifyMacSkip.RealDisproof.noCandCollisionHs38_vms, ?_⟩
-  rw [Symbolic.BugInjection.Proofs.SyntheticVerifyMacSkip.RealDisproof.allDagCands38_eq,
-      Symbolic.BugInjection.Proofs.SyntheticVerifyMacSkip.RealDisproof.anchorSfxs38_eq]
-  have h := n39_col_extra
-  rw [forceListBV8_eq, forceListBV8_eq] at h
-  exact h
+private theorem n39_col_check : checkNoCollision38Kg [] keygenSetup = true :=
+  checkNoCollision38Kg_of_forced allDagCands38_eq anchorSfxs38_eq
+    (noCandCollisionHsBool_prefix_nil noCandCollisionHs38_vms) n39_col_extra
 
-private theorem n39Ev3Kg_cmd :
-    n39Ev3Kg.cmd = .recv ⟨"8a6f1c2e-3b4d-4e5f-9a0b-1c2d3e4f5a6b", 1⟩ := rfl
-
-private theorem n39Ev3Kg_input_eq :
-    n39Ev3Kg.input = wireWhisperTag :: body3Fast_n39 :=
+private theorem n39Ev3Kg_input_eq : n39Ev3Kg.input = wireWhisperTag :: body3Fast_n39 :=
   beq_iff_eq.mp (by rfl_kernel)
-
-private theorem parsePreKeyWire_n39Ev3 :
-    parsePreKeyWire (wireWhisperTag :: body3Fast_n39) = none := by
-  have hne : wireWhisperTag ≠ wirePrekeyTag := by decide
-  simp [parsePreKeyWire, hne]
-
-private theorem hbSetup_kyberPk_eq_comp :
-    hbSetup.kyberPk = compKyberPk :=
+private theorem hbSetup_kyberPk_eq_comp : hbSetup.kyberPk = compKyberPk :=
   beq_iff_eq.mp (by rfl_kernel)
-
-private theorem hbSetup_kyberSec_drop1_eq_comp :
-    hbSetup.kyberSec.drop 1 = compKyberSk :=
+private theorem hbSetup_kyberSec_drop1_eq_comp : hbSetup.kyberSec.drop 1 = compKyberSk :=
   beq_iff_eq.mp (by rfl_kernel)
-
-private theorem spkBPub_ne_dhsAPub_23209 :
-    spkBPub_23209 ≠ dhsAPub_23209 :=
+private theorem spkBPub_ne_dhsAPub_23209 : spkBPub_23209 ≠ dhsAPub_23209 :=
   bne_iff_ne.mp (by rfl_kernel)
 
 /-- `N39SignalMessageVersionLowNibbleMaskCli.traceKg` admits no valid symbolic explanation or
@@ -397,262 +239,121 @@ theorem spec_half_keygen (elf : ElfImage) :
     (cliCompShapeKeygen elf).SpecHalf
       (KeygenFitsPinned keygenSetup (filesOf n39KgFilesA) (filesOf n39KgFilesB) elf)
       traceKg := by
-  refine specHalfKeygen_of_noFull_and_noCol (fun _ _ hfit => hfit.1) ?_ ?_
-  · -- Full trace refutation via `ForwardProj.not_explainsKeygen_of_legacy`
-    intro interp r hfit gN ssN visN hexp
-    obtain ⟨_, hks, hdirA, hdirB, hc, hreal⟩ := hfit
-    rcases r with ⟨ks', kb⟩
-    dsimp only at hks hdirA hdirB hexp
-    subst hks
-    have hcompat : BugInjection.Proofs.Spec.Common.KeygenSpecBridge.SetupBridge.KeygenCompatLegacy
-        keygenSetup setup kb.rawDirA kb.rawDirB := by
-      rw [hdirA, hdirB]; exact keygenCompatLegacy_of_check n39_compat
-    refine not_explainsKeygen_of_legacy hc hreal hcompat n39_events_compat ?_ gN ssN visN hexp
-    intro interp' r0 S g0 ss0 vis0 _ _ hexp0
-    exact not_explains_n39_real hexp0
-  · -- `NoCollisionFromKg` over the 6 events
-    intro interp r hfit
-    obtain ⟨hwf, hks, hdirA, hdirB, hc, hreal⟩ := hfit
-    rcases r with ⟨ks', kb⟩
-    dsimp only at hwf hks hdirA hdirB
-    subst hks
-    have hcompat : BugInjection.Proofs.Spec.Common.KeygenSpecBridge.SetupBridge.KeygenCompatLegacy
-        keygenSetup setup kb.rawDirA kb.rawDirB := by
-      rw [hdirA, hdirB]; exact keygenCompatLegacy_of_check n39_compat
-    have hpre := cleanPrefix38EventsKg_of_check n39_pre_check
-    have hA : keygenSetup.alice = "alice" := hcompat.1
-    have hB : keygenSetup.bob = "bob" := hcompat.2.1
-    have hnA : keygenSetup.nA = 0 := hcompat.2.2.2.2.1
-    have hnB : keygenSetup.nB = 0 := by rw [hcompat.2.2.2.2.2.1, sameSetupAsHB_n39.hopk]; rfl
-    have hNoFull : ∀ g' ss' vis', ¬ DY.Libsignal.Composed.Refinement.Keygen.ExplainsKeygen interp
-        CryptoGames.MLKEM.kyber1024KeyPair keygenSetup kb (realOpaqueSem interp) g' ss' vis'
-        traceKg :=
-      not_explainsKeygen_of_legacy hc hreal hcompat n39_events_compat
-        (fun _ _ _ _ _ _ _ _ hexp0 => not_explains_n39_real hexp0)
-    rw [traceKg_eq]
-    -- Call 0: `alice init`
-    refine noCollisionFromKg_init hpre.2.1 ?_
-    simp only [List.nil_append]
-    -- Call 1: `alice send "hello bob"` (`len = 9 < 32`)
-    refine noCollisionFromKg_run (fun _ _ _ hex => ?_) ?_
-    · have hnoSR : checkNoExit0SendRecv [CliEventKg.run n39Ev0Kg] = true := by
-        unfold checkNoExit0SendRecv; rw [hpre.2.1]; rfl
-      have hpt : n39Ev1Kg.input.length < 32 := by
-        rw [hpre.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]; exact ptBytes_lt32
-      exact not_nextEventCollidesKeygen_send_lt32_of_noPriorSendRecv hc hreal hwf hnA (Or.inl hnB)
-        hnoSR hpre.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 hpt hex
-    -- Call 2: `bob recv` (canonical clean PreKey `encOut`, fresh `bobStart`)
-    refine noCollisionFromKg_run (fun _ _ _ hex =>
-      not_nextEventCollidesKeygen_honestRecv38 hc hreal hwf hcompat sameSetupAsHB_n39
-        hpre n39_recv_check n39_col_check hex) ?_
-    -- Leaks 0 and 1 (`.env (.leak "alice" ...)`)
-    refine noCollisionFromKg_env ?_
-    refine noCollisionFromKg_env ?_
-    -- Call 3: `bob recv` forged `0x04` Whisper (`ShiftLift` on `ssClean5 64`)
-    refine noCollisionFromKg_run (fun _ _ _ hex => ?_) ?_
-    · have hevs5_eq :
-          ((([CliEventKg.run n39Ev0Kg] ++ [.run n39Ev1Kg]) ++ [.run n39Ev2Kg]) ++ [.env n39Leak0Kg]) ++
-            [.env n39Leak1Kg] = evs5Kg := rfl
-      rw [hevs5_eq] at hex ⊢
-      let interp' := patchInterpForKeygen interp setup (keygenLrKyberSeed keygenSetup.coinsB)
-      let r0 := compRecordsReal interp' setup
-      let S0 := bridgeSem interp keygenSetup
-      have hf : CliSetupMatchesRealPinned setup (interp', realCliHooks) r0 :=
-        cliSetupMatchesRealPinned_of_keygen hc hreal hcompat
-      have hf_hb : CliSetupMatchesRealPinnedSpec hbSetup (interp', realCliHooks) r0 := by
-        change CliSetupMatchesRealPinned hbSetup (interp', realCliHooks) r0
-        dsimp only [hbSetup]
-        rw [← setup_eq_hb]
-        exact hf
-      have hSpqr : RealSpqrSemantics S0 := realSpqrMatch_bridgeSem interp keygenSetup
-      have hc0 := hf_hb.1.2.1
-      have hReal0 := hf_hb.1.2.2
-      have ha : r0.alice = "alice" := hf_hb.2.2.1
-      have hb : r0.bob = "bob" := hf_hb.2.2.2
-      have hopk : r0.withOpk = false := hf_hb.1.1.2.1
-      obtain ⟨_, hp5⟩ := explainsKeygen_to_legacy hc hreal hcompat n39_prefix5_compat hex
-      have hgs0_proj := hp5.hExp0.1
-      obtain ⟨hgc, hkpk⟩ := ghostAndSemMatchSetup_gClean23209 hf_hb hgs0_proj
-      have hex0_5 := explains_clean5_23209_real hf_hb hSpqr hgs0_proj
-      have hex0_2 := explains_clean2_23209_real hf_hb hSpqr hgs0_proj
-      have hNet5 : StepsNetSafe (ssClean5 64) := by
-        intro s hs msg hm; subst hm
-        simp [ssClean5, ssClean3, m0Of, m1Clean, m2Clean, m3Leak, m4Leak] at hs
-      have hNet2 : StepsNetSafe (ssClean2 64) := by
-        intro s hs msg hm; subst hm
-        simp [ssClean2, m0Of, m1Clean] at hs
-      have hClean5 := stepsClean_of_bool (ss := ssClean5 64) (by decide)
-      have hClean2 := stepsClean_of_bool (ss := ssClean2 64) (by decide)
-      have hexKg5 := explainsKeygen_of_shift hc hreal hwf hex.1 hcompat n39_prefix5_compat
-        n39_bobBk5 hNet5 hex0_5
-      obtain ⟨hr5, hts5, hsalts5, hsalts_ok5, hpref0_5, hprefN_5⟩ :=
-        shift_context_of_explains hcompat hClean5 hNet5 hex0_5
-      obtain ⟨hr2, _, _, _, _, _⟩ :=
-        shift_context_of_explains hcompat hClean2 hNet2 hex0_2
-      have htr0_5 : DY.Libsignal.Composed.Refinement.runTrace r0 (ssClean5 64) = t9Clean 64 :=
-        runTrace_ssClean5 ha hb hopk 64
-      have htr0_2 : DY.Libsignal.Composed.Refinement.runTrace r0 (ssClean2 64) = t6Clean 64 :=
-        runTrace_ssClean2 ha hb hopk 64
-      have hsalts0_5 : DY.Libsignal.Composed.Refinement.honestSaltsOf r0 (ssClean5 64) =
-          [DY.Spqr.zeroKey, Symbolic.BugInjection.Proofs.SyntheticRecvCommon.Dag7003Nodes.key0Pure] :=
-        honestSaltsOf_ssClean5 ha hb hopk 64
-      have hNoRead5 : ¬ DY.Libsignal.Composed.Refinement.Keygen.ReadCollisionKeygen interp
-          CryptoGames.MLKEM.kyber1024KeyPair keygenSetup (realOpaqueSem interp)
-          (BugInjection.Proofs.Spec.Common.KeygenSpecBridge.ShiftLiftCore.shiftGhost keygenSetup
-            (baseLen setup.withOpk) (extraDelta setup.withOpk) gClean23209)
-          ((ssClean5 64).map
-            (BugInjection.Proofs.Spec.Common.KeygenSpecBridge.ShiftLiftTrace.shiftStep
-              (baseLen setup.withOpk) (extraDelta setup.withOpk)))
-          evs5Kg := by
-        refine not_readCollisionKeygen_of_recvSplits (fun p hp evs₁ ev evs₂ vis₁N out hevs hcmd _ _ _ => ?_)
-        have hsp_eq : recvSplits (ssClean5 64) = [(ssClean2 64, m2Clean, [m3Leak, m4Leak])] := rfl
-        rw [hsp_eq, List.mem_singleton] at hp; subst hp
-        dsimp only
-        have hev_eq : ev = n39Ev2Kg := by
-          obtain ⟨peer, hpeer⟩ := hcmd
-          rcases evs₁ with _ | ⟨a, _ | ⟨b, _ | ⟨c, _ | ⟨d, _ | ⟨e, _⟩⟩⟩⟩⟩
-          · simp only [evs5Kg, List.nil_append, List.cons.injEq, CliEventKg.run.injEq] at hevs
-            rw [← hevs.1] at hpeer; cases hpeer
-          · simp only [evs5Kg, List.cons_append, List.nil_append, List.cons.injEq,
-              CliEventKg.run.injEq] at hevs
-            rw [← hevs.2.1] at hpeer; cases hpeer
-          · simp only [evs5Kg, List.cons_append, List.nil_append, List.cons.injEq,
-              CliEventKg.run.injEq] at hevs
-            exact hevs.2.2.1.symm
-          · simp [evs5Kg] at hevs
-          · simp [evs5Kg] at hevs
-          · have hlen := congrArg List.length hevs; simp [evs5Kg] at hlen
-        subst hev_eq
-        have hrecv := n39_recv_check
-        unfold checkHonestRecv38Kg at hrecv
-        simp only [Bool.and_eq_true, cmdEq_eq_true_iff, bne_iff_ne] at hrecv
-        obtain ⟨_, hmatch⟩ := hrecv
-        rcases hpKg : parsePreKeyWire n39Ev2Kg.input with _ | pKg
-        · rw [hpKg] at hmatch; cases hmatch
-        rcases hq₀ : parsePreKeyWire sentWireFast with _ | q₀
-        · rw [hpKg, hq₀] at hmatch; cases hmatch
-        rw [hpKg, hq₀] at hmatch
-        simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hmatch
-        obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨_, _⟩, hkpkId⟩, _⟩, _⟩, _⟩, hkc⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩ := hmatch
-        have hct_eq : pKg.kyberCiphertext = pSent23209.kyberCiphertext :=
-          hkc.trans cert_pSent23209_props.2.2.2.2.1.symm
-        have hs25 : (t6Clean 64).getMessageSentAt 25 = some o1Pure.ek :=
-          getMessageSentAt_le (m1Clean_props 64).2.2.2.2.1 t5_sent_25_26.1
-        have hs26 : (t6Clean 64).getMessageSentAt 26 = some o1Pure.ct :=
-          getMessageSentAt_le (m1Clean_props 64).2.2.2.2.1 t5_sent_25_26.2
-        have hs37 : (t6Clean 64).getMessageSentAt 37 = some (encMsg1Pure 64) := by
-          have hls := lastSent_t5_t6Clean 64
-          unfold lastSent at hls
-          rw [(m1Clean_props 64).2.2.2.1] at hls
-          simp only [show Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t5.length <
-              Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t5.length + 7 by omega,
-            ↓reduceIte] at hls
-          simpa [t5_length] using hls
-        have hr2' : BugInjection.Proofs.Spec.Common.KeygenSpecBridge.ShiftLiftTrace.ShiftTraceRel
-            (baseLen setup.withOpk) (extraDelta setup.withOpk) (t6Clean 64)
-            (runTraceN keygenSetup ((ssClean2 64).map
-              (BugInjection.Proofs.Spec.Common.KeygenSpecBridge.ShiftLiftTrace.shiftStep
-                (baseLen setup.withOpk) (extraDelta setup.withOpk)))) := by
-          dsimp only [r0] at htr0_2
-          rw [← htr0_2]
-          exact hr2
-        have hdh_ct : BugInjection.Proofs.Spec.Common.KeygenSpecBridge.ShiftLiftCore.DhNormalized
-            (xClean 64).ct :=
-          dhNormalized_kemEncap.mpr
-            ⟨dhNormalized_kemPk.mpr (dhNormalized_randTerm 16 64), dhNormalized_randTerm 23 32⟩
-        have hs_ct : BugInjection.Proofs.Spec.Common.KeygenSpecBridge.ShiftLiftSafe.StrictShiftSafe
-            (xClean 64).ct :=
-          strictShiftSafe_kemEncap strictShiftSafe_kemPk_16
-            (strictShiftSafe_randTerm_of_ge18 (by decide))
-        have hNoKyber0 : ¬ DY.Libsignal.Composed.Refinement.KyberMismatchOn interp' r0 S0
-            gClean23209 pSent23209 (xClean 64) := by
-          have hpk : r0.opaqueBytes r0.pqpkPubTerm = compKyberPk :=
-            hf_hb.1.1.2.2.2.2.2.2.2.2.2.2.1.trans hbSetup_kyberPk_eq_comp
-          have hsk : r0.kyberSecB.drop 1 = compKyberSk := by
-            rw [hf_hb.1.1.2.2.2.2.2.2.2.2.2.2.2.2.1]; exact hbSetup_kyberSec_drop1_eq_comp
-          have hr23 := (gamma_gClean23209_rands interp' S0).2.2.2.2.2.1
-          have hct_eq_pq : (xClean 64).ct = (DY.PQKem.kemEncap r0.pqpkPubTerm (tRnd 23 32)).1 := by
-            dsimp only [xClean, o1Pure, DY.Libsignal.PQXDH.aliceAgreement,
-              DY.Libsignal.Composed.Refinement.ProtocolSetup.pqpkPubTerm]
-            rw [Symbolic.Swarm.CREF.b1_setupPublic_6 r0 hf_hb.1.1.1.1]; rfl
-          exact not_kyberMismatchOn_compKyberRow0 hReal0 hct_eq_pq hpk hsk hr23
-        have hNoKyberKg := not_kyberMismatchOnKeygen_of_shift hc hreal hex.1 hcompat hgc
-          hkpkId hct_eq hdh_ct hs_ct hNoKyber0
-        exact not_stepReadsCollision_bobStart_of_shift (x0 := xClean 64) hr2' hpKg hs25 hs26 hs37
-          hNoKyberKg
-      have hRep0 := tMut3_mem_recvReps_clean5_23209_real hc0 hReal0 hSpqr hkpk
-      have hRepKg := recvRep_mem_of_shift hc hgc hr5 strictShiftSafe_tMut3_23209
-        (fun m hm => by
-          rw [parseTrSignalMsg_tMut3_23209] at hm; injection hm with hm; subst hm
-          exact macLenOk_msgMut3_23209)
-        (by rw [htr0_5]; exact hRep0)
-      have ⟨hEx39, hDh39⟩ := extraAndDhDisjoint_n39_clean5 hc hReal0 hc0 hSpqr hkpk ha hb hopk
-      have hNoRecvKg := not_recvCollisionOnKeygen_of_shift_noOrd (dhKeys := n39DhKeys)
-        hc hcompat hgc hpref0_5 hprefN_5 hr5 hts5
-        (by rw [htr0_5]; exact no_pqxdh_post_t9Clean 64)
-        hsalts_ok5 parseTrSignalMsg_tMut3_23209 macLenOk_msgMut3_23209
-        (by
-          rw [htr0_5]
-          have hwt : whisperTrials interp' r0 S0 gClean23209 (t9Clean 64) msgMut3_23209 = [] := rfl
-          rw [hwt, List.flatMap_nil]
-          intro u hu; rw [List.mem_singleton] at hu; subst hu; exact n39_shiftTermOk_all.1)
-        (by
-          rw [htr0_5]
-          have hwt : whisperTrials interp' r0 S0 gClean23209 (t9Clean 64) msgMut3_23209 = [] := rfl
-          rw [hwt, List.flatMap_nil]
-          intro u hu; rw [List.mem_singleton] at hu; subst hu; exact n39_dhFlipKeysOk_all.1)
-        (by rw [sendTerms_visClean5]; exact n39_shiftTermOk_all.2.1)
-        (by rw [sendTerms_visClean5]; exact n39_dhFlipKeysOk_all.2.1)
-        (by rw [htr0_5, storedStates_t9Clean ha hb hopk]; exact n39_shiftTermOk_all.2.2.1)
-        (by rw [htr0_5, storedStates_t9Clean ha hb hopk]; exact n39_dhFlipKeysOk_all.2.2.1)
-        (by
-          rw [plaintextTerms_visClean5]
-          intro u hu; rw [List.mem_singleton] at hu; subst hu; exact n39_shiftTermOk_all.2.2.2)
-        (by
-          rw [plaintextTerms_visClean5]
-          intro u hu; rw [List.mem_singleton] at hu; subst hu; exact n39_dhFlipKeysOk_all.2.2.2)
-        (by rw [htr0_5, hsalts0_5]
-            exact not_recvCollisionOn_tMut3_clean5_23209_real hc0 hReal0 hSpqr hkpk ha hb hopk)
-        (by
-          rw [htr0_5]
-          have hwt : whisperTrials interp' r0 S0 gClean23209 (t9Clean 64) msgMut3_23209 = [] := rfl
-          rw [hwt, List.flatMap_nil]; exact hEx39)
-        (by
-          rw [htr0_5]
-          have hwt : whisperTrials interp' r0 S0 gClean23209 (t9Clean 64) msgMut3_23209 = [] := rfl
-          rw [hwt, List.flatMap_nil]; exact hDh39)
-      have hNoReselKg := not_reselectCollisionOnKeygen_of_shift_rk_inj
-        (visN := (visClean5 64).map
-          (BugInjection.Proofs.Spec.Common.KeygenSpecBridge.ShiftLiftTrace.shiftVisEntry
-            (baseLen setup.withOpk) (extraDelta setup.withOpk)))
-        (saltsN := (DY.Libsignal.Composed.Refinement.honestSaltsOf r0 (ssClean5 64)).map
-          (BugInjection.Proofs.Spec.Common.KeygenSpecBridge.ShiftLiftCore.shiftTerm
-            (baseLen setup.withOpk) (extraDelta setup.withOpk)))
-        hc hcompat hgc hr5 hts5 dhNormalized_tMut3_23209 strictShiftSafe_tMut3_23209
-        parseTrSignalMsg_tMut3_23209 macLenOk_msgMut3_23209
-        (fun rk hrk hgam => by
-          rw [htr0_5, storedRatchetKeys_of_noSkippedKeys (tr := t9Clean 64) (noSkippedKeys_t9Clean 64)] at hrk
-          have hav : availableStates r0 (t9Clean 64) = [stA0Pure, stA1Pure 64, stB1Pure 64] := by
-            unfold availableStates; rw [storedStates_t9Clean ha hb hopk]; rfl
-          rw [hav] at hrk
-          simp only [List.flatMap_cons, List.flatMap_nil, List.cons_append, List.nil_append,
-            List.append_nil, List.map, stA0Pure, stA1Pure, stB1Pure, cB'Pure, encSt,
-            ratchetState, cBPure, aliceSt, o1Pure, List.mem_cons, List.not_mem_nil,
-            or_false] at hrk
-          have hmrk : msgMut3_23209.ratchetKey = dhPk (tRnd 24 32) := rfl
-          obtain ⟨_, _, hspk10, _, hdhs24, _⟩ := gamma_gClean23209_pks S0 hReal0
-          rw [hmrk] at hgam ⊢
-          rcases hrk with rfl | rfl | rfl
-          · rw [hspk10, hdhs24] at hgam; exact absurd hgam spkBPub_ne_dhsAPub_23209
-          · rw [hspk10, hdhs24] at hgam; exact absurd hgam spkBPub_ne_dhsAPub_23209
-          · rfl)
-      have hNoFull5 : ∀ g' ss' vis', ¬ DY.Libsignal.Composed.Refinement.Keygen.ExplainsKeygen
-          interp CryptoGames.MLKEM.kyber1024KeyPair keygenSetup kb (realOpaqueSem interp)
-          g' ss' vis' (evs5Kg ++ [.run n39Ev3Kg]) := by
-        simpa [evs5Kg, traceKg_eq] using hNoFull
-      rw [← hsalts5] at hNoRecvKg hNoReselKg
-      exact not_nextEventCollidesKeygen_whisper_of_noFullExplains n39Ev3Kg_cmd n39Ev3Kg_input_eq
-        parsePreKeyWire_n39Ev3 hexKg5 hNoRead5 hRepKg hNoFull5 hNoRecvKg hNoReselKg
-    exact noCollisionFromKg_nil
+  refine specHalfKeygen_of_compat_and_noCol (keygenCompatLegacy_of_check n39_compat) n39_events_compat
+    (fun _ _ _ _ _ _ _ _ hexp0 => not_explains_n39_real hexp0)
+    fun interp {_} kb hwf hc hreal hcompat hNoFull => ?_
+  have hpre := cleanPrefix38EventsKg_of_check n39_pre_check
+  have hnB : keygenSetup.nB = 0 := by rw [hcompat.2.2.2.2.2.1, sameSetupAsHB_n39.hopk]; rfl
+  rw [traceKg_eq]
+  -- Call 0: `alice init`
+  refine noCollisionFromKg_init hpre.2.1 ?_
+  simp only [List.nil_append]
+  -- Call 1: `alice send "hello bob"` (`len = 9 < 32`)
+  refine noCollisionFromKg_run (fun _ _ _ hex =>
+    not_nextEventCollidesKeygen_send_lt32_of_noPriorSendRecv hc hreal hwf hcompat.2.2.2.2.1
+      (Or.inl hnB) (by unfold checkNoExit0SendRecv; rw [hpre.2.1]; rfl)
+      hpre.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+      (by rw [hpre.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]; exact ptBytes_lt32) hex) ?_
+  -- Call 2: `bob recv` (canonical clean PreKey `encOut`, fresh `bobStart`)
+  refine noCollisionFromKg_run (fun _ _ _ hex =>
+    not_nextEventCollidesKeygen_honestRecv38 hc hreal hwf hcompat sameSetupAsHB_n39
+      hpre n39_recv_check n39_col_check hex) ?_
+  -- Leaks 0 and 1, then Call 3: `bob recv` forged `0x04` Whisper
+  refine noCollisionFromKg_env (noCollisionFromKg_env (noCollisionFromKg_run (fun _ _ _ hex => ?_)
+    noCollisionFromKg_nil))
+  have hevs5_eq :
+      ((([CliEventKg.run n39Ev0Kg] ++ [.run n39Ev1Kg]) ++ [.run n39Ev2Kg]) ++ [.env n39Leak0Kg]) ++
+        [.env n39Leak1Kg] = evs5Kg := rfl
+  rw [hevs5_eq] at hex ⊢
+  let interp' := patchedInterp interp setup keygenSetup
+  let r0 := patchedRec interp setup keygenSetup
+  let S0 := bridgeSem interp keygenSetup
+  have hf := cliSetupMatchesRealPinned_of_keygen hc hreal hcompat
+  have hf_hb : CliSetupMatchesRealPinnedSpec hbSetup (interp', realCliHooks) r0 := by
+    change CliSetupMatchesRealPinned hbSetup (interp', realCliHooks) r0
+    dsimp only [hbSetup]; rw [← setup_eq_hb]; exact hf
+  have hSpqr : RealSpqrSemantics S0 := realSpqrMatch_bridgeSem interp keygenSetup
+  have hc0 := hf_hb.1.2.1; have hReal0 := hf_hb.1.2.2
+  have ha : r0.alice = "alice" := hf_hb.2.2.1
+  have hb : r0.bob = "bob" := hf_hb.2.2.2
+  have hopk : r0.withOpk = false := hf_hb.1.1.2.1
+  obtain ⟨_, hp5⟩ := explainsKeygen_to_legacy hc hreal hcompat n39_prefix5_compat hex
+  obtain ⟨hgc, hkpk⟩ := ghostAndSemMatchSetup_gClean23209 hf_hb hp5.hExp0.1
+  have hex0_5 := explains_clean5_23209_real hf_hb hSpqr hp5.hExp0.1
+  have hex0_2 := explains_clean2_23209_real hf_hb hSpqr hp5.hExp0.1
+  have htr0_5 : DY.Libsignal.Composed.Refinement.runTrace r0 (ssClean5 64) = t9Clean 64 :=
+    runTrace_ssClean5 ha hb hopk 64
+  have htr0_2 : DY.Libsignal.Composed.Refinement.runTrace r0 (ssClean2 64) = t6Clean 64 :=
+    runTrace_ssClean2 ha hb hopk 64
+  have hsalts0_5 : DY.Libsignal.Composed.Refinement.honestSaltsOf r0 (ssClean5 64) =
+      [DY.Spqr.zeroKey, key0Pure] :=
+    honestSaltsOf_ssClean5 ha hb hopk 64
+  obtain ⟨hr2, _, _, _, _, _⟩ := shift_context_of_explains hcompat
+    (stepsClean_of_bool (by decide)) (stepsNetSafe_of_noNetBool rfl) hex0_2
+  have hNoRead5 := not_readCollisionKeygen_of_recvSplit_singleton
+    (ss0 := ssClean5 64) (evsKg := evs5Kg) (target := n39Ev2Kg) rfl rfl fun _ => by
+      obtain ⟨pKg, hpKg, hkpkId, hkc⟩ := checkHonestRecv38Kg_kpk n39_recv_check
+      have hs37 : (t6Clean 64).getMessageSentAt 37 = some (encMsg1Pure 64) := by
+        have hls := lastSent_t5_t6Clean 64; unfold lastSent at hls
+        rw [(m1Clean_props 64).2.2.2.1] at hls
+        simp only [show Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t5.length <
+            Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t5.length + 7 by omega,
+          ↓reduceIte] at hls
+        simpa [t5_length] using hls
+      have hNoKyber0 := not_kyberMismatchOn_compKyberRow0 (p := pSent23209) hReal0
+        (show (xClean 64).ct = (DY.PQKem.kemEncap r0.pqpkPubTerm (tRnd 23 32)).1 by
+          dsimp only [xClean, o1Pure, DY.Libsignal.PQXDH.aliceAgreement,
+            DY.Libsignal.Composed.Refinement.ProtocolSetup.pqpkPubTerm]
+          rw [Symbolic.Swarm.CREF.b1_setupPublic_6 r0 hf_hb.1.1.1.1]; rfl)
+        (hf_hb.1.1.2.2.2.2.2.2.2.2.2.2.1.trans hbSetup_kyberPk_eq_comp)
+        (by rw [hf_hb.1.1.2.2.2.2.2.2.2.2.2.2.2.2.1]; exact hbSetup_kyberSec_drop1_eq_comp)
+        (gamma_gClean23209_rands interp' S0).2.2.2.2.2.1
+      have hNoKyberKg := not_kyberMismatchOnKeygen_of_shift hc hreal hex.1 hcompat hgc
+        hkpkId (hkc.trans cert_pSent23209_props.2.2.2.2.1.symm)
+        (dhNormalized_kemEncap.mpr
+          ⟨dhNormalized_kemPk.mpr (dhNormalized_randTerm 16 64), dhNormalized_randTerm 23 32⟩)
+        (strictShiftSafe_kemEncap strictShiftSafe_kemPk_16
+          (strictShiftSafe_randTerm_of_ge18 (by decide)))
+        hNoKyber0
+      exact not_stepReadsCollision_bobStart_of_shift (x0 := xClean 64)
+        (by dsimp only [r0] at htr0_2; rw [← htr0_2]; exact hr2) hpKg
+        (getMessageSentAt_le (m1Clean_props 64).2.2.2.2.1 t5_sent_25_26.1)
+        (getMessageSentAt_le (m1Clean_props 64).2.2.2.2.1 t5_sent_25_26.2) hs37 hNoKyberKg
+  have hwt : whisperTrials interp' r0 S0 gClean23209 (t9Clean 64) msgMut3_23209 = [] := rfl
+  obtain ⟨hexKg5, hRepKg, hNoRecvKg, hNoReselKg⟩ :=
+    shift_recv_bundle_noOrd (dhKeys := n39DhKeys) hc hreal hwf hex.1 hcompat n39_prefix5_compat
+      n39_bobBk5 (stepsClean_of_bool (by decide)) (stepsNetSafe_of_noNetBool rfl) hex0_5
+      n39_shiftTermOk_all.1 parseTrSignalMsg_tMut3_23209 macLenOk_msgMut3_23209
+      (by rw [htr0_5]; exact tMut3_mem_recvReps_clean5_23209_real hc0 hReal0 hSpqr hkpk)
+      (by rw [htr0_5]; exact no_pqxdh_post_t9Clean 64)
+      (by rw [htr0_5, hwt, List.flatMap_nil]; intro u hu; rw [List.mem_singleton] at hu; subst hu; exact n39_shiftTermOk_all.1)
+      (by rw [htr0_5, hwt, List.flatMap_nil]; intro u hu; rw [List.mem_singleton] at hu; subst hu; exact n39_dhFlipKeysOk_all.1)
+      (by rw [sendTerms_visClean5]; exact n39_shiftTermOk_all.2.1)
+      (by rw [sendTerms_visClean5]; exact n39_dhFlipKeysOk_all.2.1)
+      (by rw [htr0_5, storedStates_t9Clean ha hb hopk]; exact n39_shiftTermOk_all.2.2.1)
+      (by rw [htr0_5, storedStates_t9Clean ha hb hopk]; exact n39_dhFlipKeysOk_all.2.2.1)
+      (by rw [plaintextTerms_visClean5]; intro u hu; rw [List.mem_singleton] at hu; subst hu; exact n39_shiftTermOk_all.2.2.2)
+      (by rw [plaintextTerms_visClean5]; intro u hu; rw [List.mem_singleton] at hu; subst hu; exact n39_dhFlipKeysOk_all.2.2.2)
+      (by rw [htr0_5, hsalts0_5]; exact not_recvCollisionOn_tMut3_clean5_23209_real hc0 hReal0 hSpqr hkpk ha hb hopk)
+      (by rw [htr0_5, hwt, List.flatMap_nil]; exact (extraAndDhDisjoint_n39_clean5 hc hReal0 hc0 hSpqr hkpk ha hb hopk).1)
+      (by rw [htr0_5, hwt, List.flatMap_nil]; exact (extraAndDhDisjoint_n39_clean5 hc hReal0 hc0 hSpqr hkpk ha hb hopk).2)
+      (fun rk hrk hgam => by
+        rw [htr0_5, storedRatchetKeys_of_noSkippedKeys (tr := t9Clean 64) (noSkippedKeys_t9Clean 64)] at hrk
+        have hav : availableStates r0 (t9Clean 64) = [stA0Pure, stA1Pure 64, stB1Pure 64] := by
+          unfold availableStates; rw [storedStates_t9Clean ha hb hopk]; rfl
+        rw [hav] at hrk
+        simp only [List.flatMap_cons, List.flatMap_nil, List.cons_append, List.nil_append,
+          List.append_nil, List.map, stA0Pure, stA1Pure, stB1Pure, cB'Pure, encSt,
+          ratchetState, cBPure, aliceSt, o1Pure, List.mem_cons, List.not_mem_nil, or_false] at hrk
+        have hmrk : msgMut3_23209.ratchetKey = dhPk (tRnd 24 32) := rfl
+        obtain ⟨_, _, hspk10, _, hdhs24, _⟩ := gamma_gClean23209_pks S0 hReal0
+        rw [hmrk] at hgam ⊢
+        rcases hrk with rfl | rfl | rfl
+        · rw [hspk10, hdhs24] at hgam; exact absurd hgam spkBPub_ne_dhsAPub_23209
+        · rw [hspk10, hdhs24] at hgam; exact absurd hgam spkBPub_ne_dhsAPub_23209
+        · rfl)
+  exact not_nextEventCollidesKeygen_whisper_of_noFullExplains rfl n39Ev3Kg_input_eq
+    (parsePreKeyWire_whisper_none body3Fast_n39) hexKg5 hNoRead5 hRepKg
+    (by simpa [evs5Kg, traceKg_eq] using hNoFull) hNoRecvKg hNoReselKg
 
 end Symbolic.BugInjection.Disproofs.Impl.N39SignalMessageVersionLowNibbleMask.Nodes

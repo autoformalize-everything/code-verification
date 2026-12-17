@@ -121,66 +121,39 @@ theorem abiCallOk_frame_conseq {onExit : ProcessOutcome → Prop} {entry : BitVe
   mallocStackNeed_le := m.mallocStackNeed_le
   reallocStackNeed_le := m.reallocStackNeed_le
   freeStackNeed_le := m.freeStackNeed_le
-  malloc_ok := fun pa sa =>
-    abiCallOk_frame_conseq R (m.malloc_ok pa sa) (Nat.le_refl _)
-      (fun _ => Entails.of_eq (by dsimp only [mallocNonOomSpec]; sep_perm))
-      (fun _ _ => Entails.of_eq (by dsimp only [mallocNonOomSpec]; sep_perm))
-  libc_malloc_impl_ok := fun pa sa =>
-    abiCallOk_frame_conseq R (m.libc_malloc_impl_ok pa sa) (Nat.le_refl _)
-      (fun _ => Entails.of_eq (by dsimp only [mallocNonOomSpec]; sep_perm))
-      (fun _ _ => Entails.of_eq (by dsimp only [mallocNonOomSpec]; sep_perm))
-  realloc_null_ok := fun pa sa =>
-    abiCallOk_frame_conseq R (m.realloc_null_ok pa sa) (Nat.le_refl _)
-      (fun _ => Entails.of_eq (by dsimp only [reallocNullNonOomSpec]; sep_perm))
-      (fun _ _ => Entails.of_eq (by dsimp only [reallocNullNonOomSpec]; sep_perm))
-  libc_realloc_null_ok := fun pa sa =>
-    abiCallOk_frame_conseq R (m.libc_realloc_null_ok pa sa) (Nat.le_refl _)
-      (fun _ => Entails.of_eq (by dsimp only [reallocNullNonOomSpec]; sep_perm))
-      (fun _ _ => Entails.of_eq (by dsimp only [reallocNullNonOomSpec]; sep_perm))
-  realloc_ok := fun ptr bs oldReq pa sa =>
-    abiCallOk_frame_conseq R (m.realloc_ok ptr bs oldReq pa sa) (Nat.le_refl _)
-      (fun _ => Entails.of_eq (by dsimp only [reallocGrowSpec]; sep_perm))
-      (fun _ _ => Entails.of_eq (by dsimp only [reallocGrowSpec]; sep_perm))
-  libc_realloc_ok := fun ptr bs oldReq pa sa =>
-    abiCallOk_frame_conseq R (m.libc_realloc_ok ptr bs oldReq pa sa) (Nat.le_refl _)
-      (fun _ => Entails.of_eq (by dsimp only [reallocGrowSpec]; sep_perm))
-      (fun _ _ => Entails.of_eq (by dsimp only [reallocGrowSpec]; sep_perm))
-  free_ok := fun refund pa sa =>
-    abiCallOk_frame_conseq R (m.free_ok refund pa sa) (Nat.le_refl _)
-      (fun _ => Entails.of_eq (by dsimp only [freeBudgetSpec]; sep_perm))
-      (fun _ _ => Entails.rfl)
-  libc_free_ok := fun refund pa sa =>
-    abiCallOk_frame_conseq R (m.libc_free_ok refund pa sa) (Nat.le_refl _)
-      (fun _ => Entails.of_eq (by dsimp only [freeBudgetSpec]; sep_perm))
-      (fun _ _ => Entails.rfl)
+  malloc_ok := fun pa sa => abiCallOk_frame_conseq R (m.malloc_ok pa sa) (Nat.le_refl _)
+    (fun _ => Entails.of_eq (by dsimp only [mallocNonOomSpec]; sep_perm))
+    (fun _ _ => Entails.of_eq (by dsimp only [mallocNonOomSpec]; sep_perm))
+  libc_malloc_impl_ok := fun pa sa => abiCallOk_frame_conseq R (m.libc_malloc_impl_ok pa sa) (Nat.le_refl _)
+    (fun _ => Entails.of_eq (by dsimp only [mallocNonOomSpec]; sep_perm))
+    (fun _ _ => Entails.of_eq (by dsimp only [mallocNonOomSpec]; sep_perm))
+  realloc_null_ok := fun pa sa => abiCallOk_frame_conseq R (m.realloc_null_ok pa sa) (Nat.le_refl _)
+    (fun _ => Entails.of_eq (by dsimp only [reallocNullNonOomSpec]; sep_perm))
+    (fun _ _ => Entails.of_eq (by dsimp only [reallocNullNonOomSpec]; sep_perm))
+  libc_realloc_null_ok := fun pa sa => abiCallOk_frame_conseq R (m.libc_realloc_null_ok pa sa) (Nat.le_refl _)
+    (fun _ => Entails.of_eq (by dsimp only [reallocNullNonOomSpec]; sep_perm))
+    (fun _ _ => Entails.of_eq (by dsimp only [reallocNullNonOomSpec]; sep_perm))
+  realloc_ok := fun ptr bs oldReq pa sa => abiCallOk_frame_conseq R (m.realloc_ok ptr bs oldReq pa sa) (Nat.le_refl _)
+    (fun _ => Entails.of_eq (by dsimp only [reallocGrowSpec]; sep_perm))
+    (fun _ _ => Entails.of_eq (by dsimp only [reallocGrowSpec]; sep_perm))
+  libc_realloc_ok := fun ptr bs oldReq pa sa => abiCallOk_frame_conseq R (m.libc_realloc_ok ptr bs oldReq pa sa) (Nat.le_refl _)
+    (fun _ => Entails.of_eq (by dsimp only [reallocGrowSpec]; sep_perm))
+    (fun _ _ => Entails.of_eq (by dsimp only [reallocGrowSpec]; sep_perm))
+  free_ok := fun refund pa sa => abiCallOk_frame_conseq R (m.free_ok refund pa sa) (Nat.le_refl _)
+    (fun _ => Entails.of_eq (by dsimp only [freeBudgetSpec]; sep_perm)) (fun _ _ => Entails.rfl)
+  libc_free_ok := fun refund pa sa => abiCallOk_frame_conseq R (m.libc_free_ok refund pa sa) (Nat.le_refl _)
+    (fun _ => Entails.of_eq (by dsimp only [freeBudgetSpec]; sep_perm)) (fun _ _ => Entails.rfl)
 
-@[simp] theorem mallocngWithFrame_ctx {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (R : SepProp) :
-    (mallocngWithFrame m R).Ctx = m.Ctx := rfl
-
-@[simp] theorem mallocngWithFrame_heap {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (R : SepProp) (pa sa : Nat) :
-    (mallocngWithFrame m R).Heap pa sa = (m.Heap pa sa ∗ R) := rfl
-
-@[simp] theorem mallocngWithFrame_heapCore {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (R : SepProp) (pa sa : Nat) :
-    (mallocngWithFrame m R).HeapCore pa sa = (m.HeapCore pa sa ∗ R) := rfl
-
-@[simp] theorem mallocngWithFrame_block {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (R : SepProp) :
-    (mallocngWithFrame m R).Block = m.Block := rfl
-
-@[simp] theorem mallocngWithFrame_mallocStackNeed {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (R : SepProp) :
-    (mallocngWithFrame m R).mallocStackNeed = m.mallocStackNeed := rfl
-
-@[simp] theorem mallocngWithFrame_reallocStackNeed {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (R : SepProp) :
-    (mallocngWithFrame m R).reallocStackNeed = m.reallocStackNeed := rfl
-
-@[simp] theorem mallocngWithFrame_freeStackNeed {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (R : SepProp) :
-    (mallocngWithFrame m R).freeStackNeed = m.freeStackNeed := rfl
+section FrameSimp
+variable {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} (m : MallocngIface onExit pl) (R : SepProp)
+@[simp] theorem mallocngWithFrame_ctx : (mallocngWithFrame m R).Ctx = m.Ctx := rfl
+@[simp] theorem mallocngWithFrame_heap (pa sa : Nat) : (mallocngWithFrame m R).Heap pa sa = (m.Heap pa sa ∗ R) := rfl
+@[simp] theorem mallocngWithFrame_heapCore (pa sa : Nat) : (mallocngWithFrame m R).HeapCore pa sa = (m.HeapCore pa sa ∗ R) := rfl
+@[simp] theorem mallocngWithFrame_block : (mallocngWithFrame m R).Block = m.Block := rfl
+@[simp] theorem mallocngWithFrame_mallocStackNeed : (mallocngWithFrame m R).mallocStackNeed = m.mallocStackNeed := rfl
+@[simp] theorem mallocngWithFrame_reallocStackNeed : (mallocngWithFrame m R).reallocStackNeed = m.reallocStackNeed := rfl
+@[simp] theorem mallocngWithFrame_freeStackNeed : (mallocngWithFrame m R).freeStackNeed = m.freeStackNeed := rfl
+end FrameSimp
 
 theorem hmacSha256_frame_left {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} {F : ShaCompress} {shaInv extra : SepProp}
@@ -226,75 +199,77 @@ private theorem hm_to_ratchetPool {onExit : ProcessOutcome → Prop} {pl : LinkP
 
 /-! ## 2. Pooled `advance_chain` Loop via `DoubleRatchet2h` Generic Combinators -/
 
-set_option maxHeartbeats 350000 in
-/-- Core pooled `advance_chain` loop (`+0x360 .. +0x50c`) parameterized by `optionExpectAtSpec`. -/
-theorem pooled_advance_chain_loop_at_360 {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
-    (hplM : MallocngPlacement pl) (muslDeps : MuslAllocVmaDepsIfaceAt .gib2 onExit pl)
-    (auxvPtr : BitVec 64) (pairs : List (BitVec 64 × BitVec 64))
-    (randPtr : BitVec 64) (rand16 : List (BitVec 8)) (secureByte : BitVec 8) (γ : GName)
-    (heapFrame : SepProp) (F : ShaCompress) (abortPre : SepProp)
-    (rb0 rL : MachineRegs) (spF rsPtr theirEkPtr ckPtr : BitVec 64)
-    (dqEk : Dfrac) (rs : RatchetState) (theirEk : PublicKey)
-    (ck : ChainKey) (counter : BitVec 32) (msgType : MessageType)
-    (physAvail slotsAvail panicStack stackRem : Nat) (Frame : SepProp) (post : BitVec 64 → SepProp)
-    (hpl : ProtocolPlacementCore pl) (halloc : ctx ⊢ ProtocolAllocDropCtx pl)
-    (hcode : ctx ⊢ CodeAtomLoaded ratchetConsumeMessageKeyAtom pl)
-    (hrt : ctx ⊢ RuntimeLoadedCtx pl)
-    (hm : ctx ⊢ (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ).Ctx)
-    (hhmac : ∀ sretPtr keyPtr dataPtr dqKey dqData key data,
-      AbiCallOk onExit (pl.atomAddr hmacSha256Atom.id) ctx (hmacSha256Spec F heapFrame sretPtr keyPtr dataPtr dqKey dqData key data))
-    (hfindIdx : ∀ bufPtr dqRs rcs,
-      AbiCallOk onExit (pl.atomAddr findRecvChainIdxAtom.id) ctx
-        (findReceiverChainIndexSpec (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ).Block
-          bufPtr theirEkPtr dqRs dqEk rcs theirEk))
-    (hmemmove : ∀ base bufBs dstOff srcOff,
-      AbiCallOk onExit (pl.symAddr "memmove") ctx (memmoveInBufSpec base bufBs dstOff srcOff))
-    (hexpect : (RatchetState.consumeMessageKey F theirEk ck counter msgType rs).1 = .error .panic →
-      AbiCallOk onExit (pl.symAddr optionExpectFailedSym) ctx
-        (optionExpectAtSpec
-          (mallocngWithFrame (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ) heapFrame).Heap
-          (240 + panicStack) (pl.atomAddr lanon_c518ed943afc4d1f65a73b0e5cb56628_287Atom.id) 47
-          (pl.atomAddr lanon_c518ed943afc4d1f65a73b0e5cb56628_288Atom.id)
-          (physAvail - mallocPhysCost 32) (slotsAvail - mallocSlotsCost 32) abortPre))
-    (hsp_al : spF.toNat % 16 = 0) (hf_bnd : spF.toNat + 384 ≤ 2 ^ 64)
-    (hstack_hmac : 5120 ≤ stackRem)
-    (hstack_grow : 112 + Nat.max 4880 (Nat.max 64 4960) ≤ stackRem)
-    (hstack_free : 1680 ≤ stackRem) (hstack_panic : 240 + panicStack ≤ stackRem)
-    (hlt : ck.index < counter) (hjump_le : (counter - ck.index).toNat ≤ rs.maxForwardJumps)
-    (hmaxJumps : rs.maxForwardJumps ≤ 25000) (hchains : ChainsOk rs)
-    (hpa_pool : 67108864 ≤ physAvail) (hsa_pool : 32768 ≤ slotsAvail)
-    (hregs : StepIterRegs rb0 spF rsPtr theirEkPtr ckPtr ck.index rL)
-    (hcont : ∀ (ci : Nat) (ch0 : ReceiverChain) (r50c : MachineRegs),
-      rs.findReceiverChainIndex theirEk = some ci → rs.receiverChains[ci]? = some ch0 →
-      StepIterRegs rb0 spF rsPtr theirEkPtr ckPtr counter r50c →
-      let m := mallocngWithFrame (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ) heapFrame
-      Reaches onExit (pl.atomAddr ratchetConsumeMessageKeyAtom.id + 0x50c#64)
-        (ctx ∗ regsOwn r50c ∗ StackBelow spF stackRem ∗
+set_option hygiene false in
+local macro "gib2Raw" : term =>
+  `(mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ)
+
+set_option hygiene false in
+local macro "loop_360_thm" name:ident pan:bracketedBinder " := " body:term : command =>
+  `(theorem $name {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+      {ctx : SepProp} [SepPersistent ctx]
+      (hplM : MallocngPlacement pl) (muslDeps : MuslAllocVmaDepsIfaceAt .gib2 onExit pl)
+      (auxvPtr : BitVec 64) (pairs : List (BitVec 64 × BitVec 64))
+      (randPtr : BitVec 64) (rand16 : List (BitVec 8)) (secureByte : BitVec 8) (γ : GName)
+      (heapFrame : SepProp) (F : ShaCompress) (abortPre : SepProp)
+      (rb0 rL : MachineRegs) (spF rsPtr theirEkPtr ckPtr : BitVec 64)
+      (dqEk : Dfrac) (rs : RatchetState) (theirEk : PublicKey)
+      (ck : ChainKey) (counter : BitVec 32) (msgType : MessageType)
+      (physAvail slotsAvail panicStack stackRem : Nat) (Frame : SepProp) (post : BitVec 64 → SepProp)
+      (hpl : ProtocolPlacementCore pl) (halloc : ctx ⊢ ProtocolAllocDropCtx pl)
+      (hcode : ctx ⊢ CodeAtomLoaded ratchetConsumeMessageKeyAtom pl)
+      (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ (gib2Raw).Ctx)
+      (hhmac : ∀ sretPtr keyPtr dataPtr dqKey dqData key data,
+        AbiCallOk onExit (pl.atomAddr hmacSha256Atom.id) ctx
+          (hmacSha256Spec F heapFrame sretPtr keyPtr dataPtr dqKey dqData key data))
+      (hfindIdx : ∀ bufPtr dqRs rcs,
+        AbiCallOk onExit (pl.atomAddr findRecvChainIdxAtom.id) ctx
+          (findReceiverChainIndexSpec (gib2Raw).Block bufPtr theirEkPtr dqRs dqEk rcs theirEk))
+      (hmemmove : ∀ b bs d s, AbiCallOk onExit (pl.symAddr "memmove") ctx (memmoveInBufSpec b bs d s))
+      $pan
+      (hsp_al : spF.toNat % 16 = 0) (hf_bnd : spF.toNat + 384 ≤ 2 ^ 64)
+      (hstack_hmac : 5120 ≤ stackRem)
+      (hstack_grow : 112 + Nat.max 4880 (Nat.max 64 4960) ≤ stackRem)
+      (hstack_free : 1680 ≤ stackRem) (hstack_panic : 240 + panicStack ≤ stackRem)
+      (hlt : ck.index < counter) (hjump_le : (counter - ck.index).toNat ≤ rs.maxForwardJumps)
+      (hmaxJumps : rs.maxForwardJumps ≤ 25000) (hchains : ChainsOk rs)
+      (hpa_pool : 67108864 ≤ physAvail) (hsa_pool : 32768 ≤ slotsAvail)
+      (hregs : StepIterRegs rb0 spF rsPtr theirEkPtr ckPtr ck.index rL)
+      (hcont : ∀ (ci : Nat) (ch0 : ReceiverChain) (r50c : MachineRegs),
+        rs.findReceiverChainIndex theirEk = some ci → rs.receiverChains[ci]? = some ch0 →
+        StepIterRegs rb0 spF rsPtr theirEkPtr ckPtr counter r50c →
+        let m := mallocngWithFrame gib2Raw heapFrame
+        Reaches onExit (pl.atomAddr ratchetConsumeMessageKeyAtom.id + 0x50c#64)
+          (ctx ∗ regsOwn r50c ∗ StackBelow spF stackRem ∗
+            ptsTo (spF + 96#64) .full (leBytes64 0#64 ++ leBytes64 32#64) ∗
+            ptsToU32 (spF + 124#64) .full counter ∗
+            ptsToUninit (spF + 160#64) 32 ∗ ptsToUninit (spF + 256#64) 32 ∗
+            RatchetStateOwn m.Block rsPtr .full
+              { rs with receiverChains := (rs.receiverChains.set ci
+                  { ch0 with messageKeys := (skippedKeys F (counter - ck.index).toNat ck ++ ch0.messageKeys).take maxMessageKeys }) } ∗
+            PublicKeyAt theirEkPtr dqEk theirEk ∗
+            ChainKeyAt ckPtr .full (chainStepN F (counter - ck.index).toNat ck) ∗
+            m.Heap ((physAvail - 67108864) + 2 * mallocPhysCost 32)
+              ((slotsAvail - 32768) + 2 * mallocSlotsCost 32) ∗
+            (if (RatchetState.consumeMessageKey F theirEk ck counter msgType rs).1 = .error .panic then
+               abortPre else emp) ∗ Frame) post) :
+      let m := mallocngWithFrame gib2Raw heapFrame
+      Reaches onExit (pl.atomAddr ratchetConsumeMessageKeyAtom.id + 0x360#64)
+        (ctx ∗ regsOwn rL ∗ StackBelow spF stackRem ∗
           ptsTo (spF + 96#64) .full (leBytes64 0#64 ++ leBytes64 32#64) ∗
           ptsToU32 (spF + 124#64) .full counter ∗
           ptsToUninit (spF + 160#64) 32 ∗ ptsToUninit (spF + 256#64) 32 ∗
-          RatchetStateOwn m.Block rsPtr .full
-            { rs with
-              receiverChains := rs.receiverChains.set ci
-                { ch0 with
-                  messageKeys := (skippedKeys F (counter - ck.index).toNat ck ++ ch0.messageKeys).take maxMessageKeys } } ∗
-          PublicKeyAt theirEkPtr dqEk theirEk ∗
-          ChainKeyAt ckPtr .full (chainStepN F (counter - ck.index).toNat ck) ∗
-          m.Heap ((physAvail - 67108864) + 2 * mallocPhysCost 32)
-            ((slotsAvail - 32768) + 2 * mallocSlotsCost 32) ∗
+          RatchetStateOwn m.Block rsPtr .full rs ∗ PublicKeyAt theirEkPtr dqEk theirEk ∗
+          ChainKeyAt ckPtr .full ck ∗ m.Heap physAvail slotsAvail ∗
           (if (RatchetState.consumeMessageKey F theirEk ck counter msgType rs).1 = .error .panic then
-             abortPre else emp) ∗ Frame) post) :
-    let m := mallocngWithFrame (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ) heapFrame
-    Reaches onExit (pl.atomAddr ratchetConsumeMessageKeyAtom.id + 0x360#64)
-      (ctx ∗ regsOwn rL ∗ StackBelow spF stackRem ∗
-        ptsTo (spF + 96#64) .full (leBytes64 0#64 ++ leBytes64 32#64) ∗
-        ptsToU32 (spF + 124#64) .full counter ∗
-        ptsToUninit (spF + 160#64) 32 ∗ ptsToUninit (spF + 256#64) 32 ∗
-        RatchetStateOwn m.Block rsPtr .full rs ∗ PublicKeyAt theirEkPtr dqEk theirEk ∗
-        ChainKeyAt ckPtr .full ck ∗ m.Heap physAvail slotsAvail ∗
-        (if (RatchetState.consumeMessageKey F theirEk ck counter msgType rs).1 = .error .panic then
-           abortPre else emp) ∗ Frame) post := by
+             abortPre else emp) ∗ Frame) post := $body)
+
+loop_360_thm pooled_advance_chain_loop_at_360
+    (hexpect : (RatchetState.consumeMessageKey F theirEk ck counter msgType rs).1 = .error .panic →
+      AbiCallOk onExit (pl.symAddr optionExpectFailedSym) ctx
+        (optionExpectAtSpec (mallocngWithFrame gib2Raw heapFrame).Heap (240 + panicStack)
+          (pl.atomAddr lanon_c518ed943afc4d1f65a73b0e5cb56628_287Atom.id) 47
+          (pl.atomAddr lanon_c518ed943afc4d1f65a73b0e5cb56628_288Atom.id)
+          (physAvail - mallocPhysCost 32) (slotsAvail - mallocSlotsCost 32) abortPre)) := by
   intro m
   set jump := (counter - ck.index).toNat
   have hle : ck.index ≤ counter := BitVec.le_of_lt hlt
@@ -319,12 +294,11 @@ theorem pooled_advance_chain_loop_at_360 {onExit : ProcessOutcome → Prop}
         (ptsTo (spF + 96#64) .full (leBytes64 0#64 ++ leBytes64 32#64) ∗
           ptsToU32 (spF + 124#64) .full counter ∗ Frame)
         post hpl hcode hrt hm
-        (fun paH saH sretPtr keyPtr dataPtr dqKey dqData key data =>
-          hmacSha256_frame_left (hhmac sretPtr keyPtr dataPtr dqKey dqData key data))
-        hfindIdx hexp hsp_al hf_bnd
-        hstack_hmac hst_m hstack_panic hpa32 hsa32 hci_opt hsp hfp hx19 hx21 hx23 hx26 hx27)
+        (fun _ _ sret k d dqK dqD key data => hmacSha256_frame_left (hhmac sret k d dqK dqD key data))
+        hfindIdx hexp hsp_al hf_bnd hstack_hmac hst_m hstack_panic hpa32 hsa32 hci_opt
+        hsp hfp hx19 hx21 hx23 hx26 hx27)
   | some ci =>
-    let mGib2 := mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ
+    let mGib2 := gib2Raw
     set paFloor := (physAvail - 67108864) + 2 * mallocPhysCost 32
     set saFloor := (slotsAvail - 32768) + 2 * mallocSlotsCost 32
     have hst_alloc : 4880 ≤ stackRem :=
@@ -339,8 +313,7 @@ theorem pooled_advance_chain_loop_at_360 {onExit : ProcessOutcome → Prop}
         (Entails.of_eq (sepExists_sepConj_left _ heapFrame))
     sep_rw [hent]; sym_open_inv as ⟨gid0⟩
     have hjump_eq : (jump - 1) + 1 = jump := Nat.sub_add_cancel hjump_pos
-    have hjump_25k : jump ≤ 25000 := Nat.le_trans hjump_le hmaxJumps
-    sep_rw [ratchetPoolHeap_seed_mono γ pl (remSeeds' := jump) hjump_25k]
+    sep_rw [ratchetPoolHeap_seed_mono γ pl (remSeeds' := jump) (Nat.le_trans hjump_le hmaxJumps)]
     refine Reaches.mono_pre ?_ (advance_chain_loop_some_gen_360 (ctx := ctx) m.Block
       (RatchetPoolHeap γ pl gid0 paFloor saFloor jump 10813440 360 ∗ heapFrame)
       (fun _ _ => m.Heap paFloor saFloor) (fun _ _ => True)
@@ -422,69 +395,9 @@ theorem pooled_advance_chain_loop_at_360 {onExit : ProcessOutcome → Prop}
           (mGib2.Heap_mono (Nat.le_add_right paFloor pa1) (Nat.le_add_right saFloor sa1)))
     sep_rw [hexit]; sep_frame
 
-/-- Full pooled `advance_chain` loop (`+0x360 .. +0x50c`) in `64 MiB / 32,768` slots. -/
-theorem pooled_advance_chain_loop_360 {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
-    (hplM : MallocngPlacement pl) (muslDeps : MuslAllocVmaDepsIfaceAt .gib2 onExit pl)
-    (auxvPtr : BitVec 64) (pairs : List (BitVec 64 × BitVec 64))
-    (randPtr : BitVec 64) (rand16 : List (BitVec 8)) (secureByte : BitVec 8) (γ : GName)
-    (heapFrame : SepProp) (F : ShaCompress) (abortPre : SepProp)
-    (rb0 rL : MachineRegs) (spF rsPtr theirEkPtr ckPtr : BitVec 64)
-    (dqEk : Dfrac) (rs : RatchetState) (theirEk : PublicKey)
-    (ck : ChainKey) (counter : BitVec 32) (msgType : MessageType)
-    (physAvail slotsAvail panicStack stackRem : Nat) (Frame : SepProp) (post : BitVec 64 → SepProp)
-    (hpl : ProtocolPlacementCore pl) (halloc : ctx ⊢ ProtocolAllocDropCtx pl)
-    (hcode : ctx ⊢ CodeAtomLoaded ratchetConsumeMessageKeyAtom pl)
-    (hrt : ctx ⊢ RuntimeLoadedCtx pl)
-    (hm : ctx ⊢ (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ).Ctx)
-    (hhmac : ∀ sretPtr keyPtr dataPtr dqKey dqData key data,
-      AbiCallOk onExit (pl.atomAddr hmacSha256Atom.id) ctx (hmacSha256Spec F heapFrame sretPtr keyPtr dataPtr dqKey dqData key data))
-    (hfindIdx : ∀ bufPtr dqRs rcs,
-      AbiCallOk onExit (pl.atomAddr findRecvChainIdxAtom.id) ctx
-        (findReceiverChainIndexSpec (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ).Block
-          bufPtr theirEkPtr dqRs dqEk rcs theirEk))
-    (hmemmove : ∀ base bufBs dstOff srcOff,
-      AbiCallOk onExit (pl.symAddr "memmove") ctx (memmoveInBufSpec base bufBs dstOff srcOff))
+loop_360_thm pooled_advance_chain_loop_360
     (hpanic : (RatchetState.consumeMessageKey F theirEk ck counter msgType rs).1 = .error .panic →
-      AbiCallOk onExit (pl.symAddr panicWithHookSym) ctx (divergeSpec panicStack abortPre))
-    (hsp_al : spF.toNat % 16 = 0) (hf_bnd : spF.toNat + 384 ≤ 2 ^ 64)
-    (hstack_hmac : 5120 ≤ stackRem)
-    (hstack_grow : 112 + Nat.max 4880 (Nat.max 64 4960) ≤ stackRem)
-    (hstack_free : 1680 ≤ stackRem) (hstack_panic : 240 + panicStack ≤ stackRem)
-    (hlt : ck.index < counter) (hjump_le : (counter - ck.index).toNat ≤ rs.maxForwardJumps)
-    (hmaxJumps : rs.maxForwardJumps ≤ 25000) (hchains : ChainsOk rs)
-    (hpa_pool : 67108864 ≤ physAvail) (hsa_pool : 32768 ≤ slotsAvail)
-    (hregs : StepIterRegs rb0 spF rsPtr theirEkPtr ckPtr ck.index rL)
-    (hcont : ∀ (ci : Nat) (ch0 : ReceiverChain) (r50c : MachineRegs),
-      rs.findReceiverChainIndex theirEk = some ci → rs.receiverChains[ci]? = some ch0 →
-      StepIterRegs rb0 spF rsPtr theirEkPtr ckPtr counter r50c →
-      let m := mallocngWithFrame (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ) heapFrame
-      Reaches onExit (pl.atomAddr ratchetConsumeMessageKeyAtom.id + 0x50c#64)
-        (ctx ∗ regsOwn r50c ∗ StackBelow spF stackRem ∗
-          ptsTo (spF + 96#64) .full (leBytes64 0#64 ++ leBytes64 32#64) ∗
-          ptsToU32 (spF + 124#64) .full counter ∗
-          ptsToUninit (spF + 160#64) 32 ∗ ptsToUninit (spF + 256#64) 32 ∗
-          RatchetStateOwn m.Block rsPtr .full
-            { rs with
-              receiverChains := rs.receiverChains.set ci
-                { ch0 with
-                  messageKeys := (skippedKeys F (counter - ck.index).toNat ck ++ ch0.messageKeys).take maxMessageKeys } } ∗
-          PublicKeyAt theirEkPtr dqEk theirEk ∗
-          ChainKeyAt ckPtr .full (chainStepN F (counter - ck.index).toNat ck) ∗
-          m.Heap ((physAvail - 67108864) + 2 * mallocPhysCost 32)
-            ((slotsAvail - 32768) + 2 * mallocSlotsCost 32) ∗
-          (if (RatchetState.consumeMessageKey F theirEk ck counter msgType rs).1 = .error .panic then
-             abortPre else emp) ∗ Frame) post) :
-    let m := mallocngWithFrame (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ) heapFrame
-    Reaches onExit (pl.atomAddr ratchetConsumeMessageKeyAtom.id + 0x360#64)
-      (ctx ∗ regsOwn rL ∗ StackBelow spF stackRem ∗
-        ptsTo (spF + 96#64) .full (leBytes64 0#64 ++ leBytes64 32#64) ∗
-        ptsToU32 (spF + 124#64) .full counter ∗
-        ptsToUninit (spF + 160#64) 32 ∗ ptsToUninit (spF + 256#64) 32 ∗
-        RatchetStateOwn m.Block rsPtr .full rs ∗ PublicKeyAt theirEkPtr dqEk theirEk ∗
-        ChainKeyAt ckPtr .full ck ∗ m.Heap physAvail slotsAvail ∗
-        (if (RatchetState.consumeMessageKey F theirEk ck counter msgType rs).1 = .error .panic then
-           abortPre else emp) ∗ Frame) post :=
+      AbiCallOk onExit (pl.symAddr panicWithHookSym) ctx (divergeSpec panicStack abortPre)) :=
   pooled_advance_chain_loop_at_360 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ
     heapFrame F abortPre rb0 rL spF rsPtr theirEkPtr ckPtr dqEk rs theirEk ck counter msgType
     physAvail slotsAvail panicStack stackRem Frame post hpl halloc hcode hrt hm hhmac hfindIdx hmemmove

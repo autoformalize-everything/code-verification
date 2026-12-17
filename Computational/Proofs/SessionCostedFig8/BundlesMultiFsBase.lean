@@ -17,14 +17,7 @@ public import Computational.Proofs.E2E.SessionAuthBridge -- proof-setup: allow-p
 import Computational.Proofs.ReductionDsl.FsAtomicBundles
 import Computational.Proofs.ReductionDsl.FsAtomicOps
 import Computational.Proofs.ReductionDsl.FSAEAD.HybridCosted
-import Computational.Proofs.ReductionDsl.FSAEAD.HybridInv
-import Computational.Proofs.ReductionDsl.FSAEAD.HybridRed
-import Computational.Proofs.ReductionDsl.FSAEAD.SaltWire
 import Computational.Proofs.ReductionDsl.FSAEAD.SaltWireCosted
-import Computational.Proofs.E2E.SessionAuthQueries
-import Computational.Proofs.HeadlineV1.Stage2RouterHelpers
-import VCVio.OracleComp.EvalDist.Measure
-import Computational.Proofs.ReductionDsl.AtomicTablesHonest
 import Computational.Proofs.IntermediateSpecs.ReductionDsl.Core
 import Computational.Proofs.GameHop.Rnd
 
@@ -49,52 +42,33 @@ set_option autoImplicit false
 
 open OracleSpec OracleComp
 open ReductionDsl (Sig Ty Var Env Expr Comp Ops Iface GameCodec CostedReduction
-  UniformSamplerTag AtomicUnifBase OTCCATag FSAEADTag bits reductionSizeBudget
-  atomicSig atomicFsOps atomicGroupOps atomicFig8Ops atomicSamplers
+  UniformSamplerTag AtomicUnifBase OTCCATag FSAEADTag bits
+  atomicSig atomicFsOps atomicFig8Ops atomicSamplers
   coinOnlyBaseIface slotOtccaTargetIface fsaeadHeaderIface fig8SmCodec fig8SmCodecDF
-  BV256 IdKey PlainT fig8HdrT fig8PubAdT lpubT wireSaltCtT lctT slotAdT
+  BV256 IdKey PlainT fig8PubAdT lpubT wireSaltCtT lctT
   fsSendStT fsRecvStT fsRrT
-  lpubV lpubOfV lctV lctOfV fsSendStV fsSendStOfV fsRecvStV fsRecvStOfV fsRrEnc fsRrDec
-  iterM findML anyML mapML consumeFirstML foldML
-  liftRen atomicFig8Ops_sizeHonest atomicSamplers_sizeHonest)
+  iterM findML anyML mapML consumeFirstML foldML liftRen)
 open CryptoGames (Party)
 open CryptoGames.CBC (Plain)
 open CryptoGames.CKA (DHFun CKASamp)
-open CryptoGames.PRFPRNG (prngSig prngSMCodec prngSMCodecDF fsaeadHeaderAdIface FSHdrTag)
+open CryptoGames.PRFPRNG (prngSig prngSMCodec prngSMCodecDF FSHdrTag)
 open CryptoGames.FSAEAD (RatchetSenderState RatchetReceiverState)
-open CryptoGames.FSAEAD.Thm5 (hp)
 open CryptoGames.SM.Construction (Header fsaeadMultiHeaderAdIface)
 open CryptoGames.Ratchet.LibsignalInst (LibsignalMsgPublicPart LibsignalCiphertextWithSalt32
-  lPubOf lChainPRG lAeadR lIdeal)
+  lChainPRG lAeadR lIdeal)
 open CryptoGames.Ratchet.LibsignalSim (Fig8St Fig8C)
 open CryptoGames.LibsignalSession (Crypto IdentityKey PublicKey maxForwardJumps)
-open CryptoVerification.LibsignalProtoCodec (protoSignalCodec)
-open CryptoVerification.LibsignalSession (LCt FsAdv pubToAD ratchetCostBudget GRedBounded)
-open CryptoVerification.E2E.Signed.SessionRouter (multiSessSpec)
-open CryptoVerification.E2E.Signed.SessionFS (fsSpec)
-open CryptoVerification.E2E.Signed.SessionFSMix (lSessAdv)
-open CryptoVerification.E2E.Signed.SessionWire (lWireSessAdv)
-open Computational.Proofs.E2E.SessionAuthBridge (authHopCutoff MultiSessFsAdv MultiSessPubFsAdv
-  multiSessPubToAD RouterAdvCompat)
-open Computational.Proofs.ReductionDsl.MacroLift (mapTy toVal guardRed guardRed_pos
-  guardRed_gRedBounded)
-open Computational.Proofs.ReductionDsl.PureAuxMacroLift (PureAuxBundle compCostW
-  coinSimEquiv_liftP compilePureAuxRed compilePureAuxRed_totalCost_le
-  compilePureAuxRed_totalQueries_le compilePureAuxRed_coinSimEquiv)
+open CryptoVerification.LibsignalSession (LCt)
+open Computational.Proofs.E2E.SessionAuthBridge (authHopCutoff)
+open Computational.Proofs.ReductionDsl.MacroLift (mapTy)
+open Computational.Proofs.ReductionDsl.PureAuxMacroLift (PureAuxBundle compilePureAuxRed)
 open Computational.Proofs.ReductionDsl.FsAtomicOps (clampedProtoSignalCodec lPubOfExpr)
-open Computational.Proofs.ReductionDsl.FsAtomicMacros (CoinSimEquiv atomicShortB compilePureExpr
-  compilePureComp)
+open Computational.Proofs.ReductionDsl.FsAtomicMacros (CoinSimEquiv compilePureExpr compilePureComp)
 open Computational.Proofs.ReductionDsl.FsAtomicBundles (hybBaseTy swBaseTy prgZeroMacroBundle
   multiMacroBundle slotSwMacroBundle)
-open Computational.Proofs.ReductionDsl.Fig8ExcessCosts (ckaOpC ckaSampC)
-open Computational.Proofs.ReductionDsl.Fig8WeightedParts (fig8AtomicStepBound)
-open Computational.Proofs.SessionCostedFig8.QuerySubsumes (QuerySubsumes)
-open Computational.Proofs.SessionCostedFig8.BundlesAdapters (fSortCKA toDenCKA
-  ckaToFig8Adapters ckaDFToFig8Adapters fig8SplitIn_eval fig8AdaptQ_eval_cka
-  fig8AdaptR_eval_cka fig8AdaptQDF_eval_cka fig8AdaptRDF_eval_cka)
-open Computational.Proofs.SessionCostedFig8.BundlesCompilers (fig8CkaOpsShallow
-  fsSampMacro ckaOpMacro sampBV256Atomic sampBV256Atomic_evalDistEq ckaOpMacro_eval)
-open Computational.Proofs.SessionCostedFig8.BundlesAuxSize (compSizeW ckaOpS ckaSampS)
+open Computational.Proofs.SessionCostedFig8.BundlesAdapters (fSortCKA
+  ckaToFig8Adapters ckaDFToFig8Adapters)
+open Computational.Proofs.SessionCostedFig8.BundlesCompilers (fig8CkaOpsShallow ckaOpMacro)
 
 namespace Computational.Proofs.SessionCostedFig8.BundlesMultiFsBase
 
@@ -135,33 +109,7 @@ namespace Computational.Proofs.SessionCostedFig8.BundlesMultiFsBase
 @[simp] theorem fsMultiQueryS_apply (qep qR B0 : ℕ) (g : FSHdrTag) :
     fsMultiQueryS qep qR B0 g = 12000 + 16 * bits (qep + qR + B0 + 1) := rfl
 
-/-! ## 2. Per-Session Projection of a Multi-Session Public-Part FS-AEAD Adversary -/
-
-/-- Project a multi-session public-part `MultiSessPubFsAdv Pt ℓ` onto session `j` by answering all
-sessions `s ≠ j` with inert dummy replies (`none`) while forwarding session `j` and uniform coins.
-Used for `QuerySubsumes` transfer of single-session query bounds and well-formedness predicates
-from session `j` of `R.eval` to `(compileFsMulti{,DF}Atomic ... j ... R).eval`. -/
-@[expose] def projSessPubFsAdv {Pt : Type} {ℓ : ℕ} (j : ℕ)
-    (AdvPub : MultiSessPubFsAdv Pt ℓ) : FsAdv Pt ℓ :=
-  let fsS := CryptoGames.FSAEAD.spec
-    (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-    (Header Pt) (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LCt)
-  let impl : QueryImpl (unifSpec + multiSessSpec fsS) (OracleComp (unifSpec + fsS))
-    | .inl n => (query (spec := unifSpec + fsS) (Sum.inl n) : OracleComp (unifSpec + fsS) _)
-    | .inr ⟨s, q⟩ =>
-      if s = j then
-        (query (spec := unifSpec + fsS) (Sum.inr q) : OracleComp (unifSpec + fsS) _)
-      else
-        match q with
-        | .inl (.inl (.inl (.inl (.inl _)))) => pure none
-        | .inl (.inl (.inl (.inl (.inr _)))) => pure none
-        | .inl (.inl (.inl (.inr _))) => pure none
-        | .inl (.inl (.inr _)) => pure none
-        | .inl (.inr _) => pure none
-        | .inr _ => pure none
-  simulateQ impl AdvPub
-
-/-! ## 3. Generic Same-Signature State-Threading Query Substitution (`substQueryRed`) -/
+/-! ## 2. Generic Same-Signature State-Threading Query Substitution (`substQueryRed`) -/
 
 @[expose] def exprWk1 {S : Sig} {O : Ops S} {a t : Ty S} {Γ : List (Ty S)}
     (e : Expr O Γ t) : Expr O (a :: Γ) t :=
@@ -270,12 +218,11 @@ theorem envMap_liftEnv1_cost {S : Sig} {O : Ops S} {a : Ty S} {Γ Δ : List (Ty 
   | _, .zero => by simp [liftEnv1, Expr.cost]
   | _, .succ w => by simp [liftEnv1, exprWk1_cost]; exact h w
 
-theorem envMap_liftEnv2_cost {S : Sig} {O : Ops S} {a b : Ty S} {Γ Δ : List (Ty S)}
+private theorem envMap_liftEnv2_cost {S : Sig} {O : Ops S} {a b : Ty S} {Γ Δ : List (Ty S)}
     {envMap : ∀ ⦃u⦄, Var Γ u → Expr O Δ u}
     (h : ∀ ⦃u⦄ (v : Var Γ u), (envMap v).cost ≤ 2) :
     ∀ ⦃u⦄ (v : Var (a :: b :: Γ) u), (liftEnv2 envMap v).cost ≤ 2
-  | _, .zero => by simp [liftEnv2, Expr.cost]
-  | _, .succ .zero => by simp [liftEnv2, Expr.cost]
+  | _, .zero | _, .succ .zero => by simp [liftEnv2, Expr.cost]
   | _, .succ (.succ w) => by simp [liftEnv2, exprWk1_cost]; exact h w
 
 theorem substExpr_cost_le {S : Sig} {O : Ops S} {Γ Δ : List (Ty S)} {t : Ty S}
@@ -283,88 +230,36 @@ theorem substExpr_cost_le {S : Sig} {O : Ops S} {Γ Δ : List (Ty S)} {t : Ty S}
     (hEnv : ∀ ⦃u⦄ (v : Var Γ u), (envMap v).cost ≤ 2)
     (e : Expr O Γ t) :
     (substExpr envMap e).cost ≤ 2 * e.cost := by
+  have hLoop : ∀ K a b : ℕ, a ≤ 2 * b → K * (a + 1) ≤ 2 * (K * (b + 1)) := fun K a b h => by
+    have := Nat.mul_le_mul_left K (show a + 1 ≤ 2 * (b + 1) by omega); nlinarith
   induction e generalizing Δ with
   | var v => simpa [substExpr, Expr.cost] using hEnv v
-  | caseOpt e n s ihe ihn ihs =>
-    have h1 := ihe envMap hEnv
-    have h2 := ihn envMap hEnv
-    have h3 := ihs (liftEnv1 envMap) (envMap_liftEnv1_cost hEnv)
-    simp only [substExpr, Expr.cost]; omega
-  | caseSum e l r ihe ihl ihr =>
-    have h1 := ihe envMap hEnv
-    have h2 := ihl (liftEnv1 envMap) (envMap_liftEnv1_cost hEnv)
-    have h3 := ihr (liftEnv1 envMap) (envMap_liftEnv1_cost hEnv)
-    simp only [substExpr, Expr.cost]; omega
-  | letE e b ihe ihb =>
-    have h1 := ihe envMap hEnv
-    have h2 := ihb (liftEnv1 envMap) (envMap_liftEnv1_cost hEnv)
-    simp only [substExpr, Expr.cost]; omega
-  | findB K l p ihl ihp =>
-    have h1 := ihl envMap hEnv
-    have h2 := ihp (liftEnv1 envMap) (envMap_liftEnv1_cost hEnv)
-    simp only [substExpr, Expr.cost]
-    calc (substExpr envMap l).cost + K * ((substExpr (liftEnv1 envMap) p).cost + 1) + 1
-        ≤ 2 * l.cost + K * (2 * p.cost + 1) + 1 := by
-          exact Nat.add_le_add_right (Nat.add_le_add h1 (Nat.mul_le_mul_left K (by omega))) 1
-      _ ≤ 2 * l.cost + K * (2 * (p.cost + 1)) + 2 := by
-          have : K * (2 * p.cost + 1) ≤ K * (2 * (p.cost + 1)) := Nat.mul_le_mul_left K (by omega)
-          omega
-      _ = 2 * (l.cost + K * (p.cost + 1) + 1) := by ring
-  | anyB K l p ihl ihp =>
-    have h1 := ihl envMap hEnv
-    have h2 := ihp (liftEnv1 envMap) (envMap_liftEnv1_cost hEnv)
-    simp only [substExpr, Expr.cost]
-    calc (substExpr envMap l).cost + K * ((substExpr (liftEnv1 envMap) p).cost + 1) + 1
-        ≤ 2 * l.cost + K * (2 * p.cost + 1) + 1 := by
-          exact Nat.add_le_add_right (Nat.add_le_add h1 (Nat.mul_le_mul_left K (by omega))) 1
-      _ ≤ 2 * l.cost + K * (2 * (p.cost + 1)) + 2 := by
-          have : K * (2 * p.cost + 1) ≤ K * (2 * (p.cost + 1)) := Nat.mul_le_mul_left K (by omega)
-          omega
-      _ = 2 * (l.cost + K * (p.cost + 1) + 1) := by ring
-  | mapB K l f ihl ihf =>
-    have h1 := ihl envMap hEnv
-    have h2 := ihf (liftEnv1 envMap) (envMap_liftEnv1_cost hEnv)
-    simp only [substExpr, Expr.cost]
-    calc (substExpr envMap l).cost + K * ((substExpr (liftEnv1 envMap) f).cost + 1) + 1
-        ≤ 2 * l.cost + K * (2 * f.cost + 1) + 1 := by
-          exact Nat.add_le_add_right (Nat.add_le_add h1 (Nat.mul_le_mul_left K (by omega))) 1
-      _ ≤ 2 * l.cost + K * (2 * (f.cost + 1)) + 2 := by
-          have : K * (2 * f.cost + 1) ≤ K * (2 * (f.cost + 1)) := Nat.mul_le_mul_left K (by omega)
-          omega
-      _ = 2 * (l.cost + K * (f.cost + 1) + 1) := by ring
-  | foldrB K l z f ihl ihz ihf =>
-    have h1 := ihl envMap hEnv
-    have h2 := ihz envMap hEnv
-    have h3 := ihf (liftEnv2 envMap) (envMap_liftEnv2_cost hEnv)
-    simp only [substExpr, Expr.cost]
-    calc (substExpr envMap l).cost + (substExpr envMap z).cost +
-          K * ((substExpr (liftEnv2 envMap) f).cost + 1) + 1
-        ≤ 2 * l.cost + 2 * z.cost + K * (2 * f.cost + 1) + 1 := by
-          have := Nat.mul_le_mul_left K (show (substExpr (liftEnv2 envMap) f).cost + 1 ≤ 2 * f.cost + 1 by omega)
-          omega
-      _ ≤ 2 * l.cost + 2 * z.cost + K * (2 * (f.cost + 1)) + 2 := by
-          have : K * (2 * f.cost + 1) ≤ K * (2 * (f.cost + 1)) := Nat.mul_le_mul_left K (by omega)
-          omega
-      _ = 2 * (l.cost + z.cost + K * (f.cost + 1) + 1) := by ring
-  | op o a iha =>
-    have h1 := iha envMap hEnv
-    simp only [substExpr, Expr.cost]; omega
-  | unit | bool _ | nat _ | none | nil =>
-    simp only [substExpr, Expr.cost]; omega
+  | unit | bool _ | nat _ | none | nil => simp only [substExpr, Expr.cost]; omega
+  | mulK _ _ ih | divK _ _ ih | modK _ _ ih | not _ ih | fst _ ih | snd _ ih
+  | inl _ ih | inr _ ih | some _ ih | op _ _ ih | len _ ih | tconst _ ih =>
+    have := ih envMap hEnv; simp only [substExpr, Expr.cost]; omega
   | add _ _ ih1 ih2 | sub _ _ ih1 ih2 | lt _ _ ih1 ih2 | eqN _ _ ih1 ih2
   | and _ _ ih1 ih2 | pair _ _ ih1 ih2 | cons _ _ ih1 ih2 | take _ _ ih1 ih2
   | appendL _ _ _ ih1 ih2 | tget _ _ ih1 ih2 =>
-    have h1 := ih1 envMap hEnv
-    have h2 := ih2 envMap hEnv
-    simp only [substExpr, Expr.cost]; omega
-  | mulK _ _ ih | divK _ _ ih | modK _ _ ih | not _ ih | fst _ ih | snd _ ih
-  | inl _ ih | inr _ ih | some _ ih | len _ ih | tconst _ ih =>
-    have h1 := ih envMap hEnv
-    simp only [substExpr, Expr.cost]; omega
+    have := ih1 envMap hEnv; have := ih2 envMap hEnv; simp only [substExpr, Expr.cost]; omega
   | ite _ _ _ ih1 ih2 ih3 | tset _ _ _ ih1 ih2 ih3 =>
-    have h1 := ih1 envMap hEnv
-    have h2 := ih2 envMap hEnv
-    have h3 := ih3 envMap hEnv
+    have := ih1 envMap hEnv; have := ih2 envMap hEnv; have := ih3 envMap hEnv
+    simp only [substExpr, Expr.cost]; omega
+  | letE _ _ ihe ihb =>
+    have := ihe envMap hEnv; have := ihb _ (envMap_liftEnv1_cost hEnv)
+    simp only [substExpr, Expr.cost]; omega
+  | caseOpt _ _ _ ihe ihn ihs =>
+    have := ihe envMap hEnv; have := ihn envMap hEnv
+    have := ihs _ (envMap_liftEnv1_cost hEnv); simp only [substExpr, Expr.cost]; omega
+  | caseSum _ _ _ ihe ihl ihr =>
+    have := ihe envMap hEnv; have := ihl _ (envMap_liftEnv1_cost hEnv)
+    have := ihr _ (envMap_liftEnv1_cost hEnv); simp only [substExpr, Expr.cost]; omega
+  | findB K _ _ ihl ihp | anyB K _ _ ihl ihp | mapB K _ _ ihl ihp =>
+    have := ihl envMap hEnv; have := hLoop K _ _ (ihp _ (envMap_liftEnv1_cost hEnv))
+    simp only [substExpr, Expr.cost]; omega
+  | foldrB K _ _ _ ihl ihz ihf =>
+    have := ihl envMap hEnv; have := ihz envMap hEnv
+    have := hLoop K _ _ (ihf _ (envMap_liftEnv2_cost hEnv))
     simp only [substExpr, Expr.cost]; omega
 
 @[expose] def substNoQueryComp {S : Sig} {O : Ops S}
@@ -685,18 +580,10 @@ theorem expr_renameM_eval {S : Sig} {O : Ops S} {Γ Δ : List (Ty S)}
     cases e.eval _ <;> simp [ihl, ihr, envRen_liftRen]
   | letE e b ihe ihb =>
     simp [Expr.renameM, Expr.eval, ihe, ihb, envRen_liftRen]
-  | findB K l p ihl ihp =>
-    simp only [Expr.renameM, Expr.eval, ihl]
-    congr 1; ext x; simp [ihp, envRen_liftRen]
-  | anyB K l p ihl ihp =>
-    simp only [Expr.renameM, Expr.eval, ihl]
-    congr 1; ext x; simp [ihp, envRen_liftRen]
-  | mapB K l f' ihl ihf =>
-    simp only [Expr.renameM, Expr.eval, ihl]
-    congr 1; ext x; simp [ihf, envRen_liftRen]
-  | foldrB K l z f' ihl ihz ihf =>
-    simp only [Expr.renameM, Expr.eval, ihl, ihz]
-    congr 1; ext x acc; simp [ihf, envRen_liftRen]
+  | findB _ _ _ ihl ihp | anyB _ _ _ ihl ihp | mapB _ _ _ ihl ihp =>
+    simp only [Expr.renameM, Expr.eval, ihl]; congr 1; ext x; simp [ihp, envRen_liftRen]
+  | foldrB _ _ _ _ ihl ihz ihf =>
+    simp only [Expr.renameM, Expr.eval, ihl, ihz]; congr 1; ext x acc; simp [ihf, envRen_liftRen]
 
 theorem envRen_id {S : Sig} :
     ∀ {Γ : List (Ty S)} (ρ : Env Γ), envRen (fun ⦃_⦄ (v : Var Γ _) => v) ρ = ρ
@@ -779,58 +666,32 @@ theorem substExpr_eval {S : Sig} {O : Ops S} {Γ Δ : List (Ty S)}
     cases e.eval _ <;> simp [ihl, ihr, evalEnvMap_liftEnv1]
   | letE e b ihe ihb =>
     simp [substExpr, Expr.eval, ihe, ihb, evalEnvMap_liftEnv1]
-  | findB K l p ihl ihp =>
-    simp only [substExpr, Expr.eval, ihl]
-    congr 1; ext x; simp [ihp, evalEnvMap_liftEnv1]
-  | anyB K l p ihl ihp =>
-    simp only [substExpr, Expr.eval, ihl]
-    congr 1; ext x; simp [ihp, evalEnvMap_liftEnv1]
-  | mapB K l f ihl ihf =>
-    simp only [substExpr, Expr.eval, ihl]
-    congr 1; ext x; simp [ihf, evalEnvMap_liftEnv1]
-  | foldrB K l z f ihl ihz ihf =>
-    simp only [substExpr, Expr.eval, ihl, ihz]
-    congr 1; ext x acc; simp [ihf, evalEnvMap_liftEnv2]
+  | findB _ _ _ ihl ihp | anyB _ _ _ ihl ihp | mapB _ _ _ ihl ihp =>
+    simp only [substExpr, Expr.eval, ihl]; congr 1; ext x; simp [ihp, evalEnvMap_liftEnv1]
+  | foldrB _ _ _ _ ihl ihz ihf =>
+    simp only [substExpr, Expr.eval, ihl, ihz]; congr 1; ext x acc; simp [ihf, evalEnvMap_liftEnv2]
 
 theorem comp_renameM_eval {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
     {I : Iface S T} {Γ Δ : List (Ty S)}
     (f : ∀ ⦃u⦄, Var Γ u → Var Δ u) {t : Ty S} (c : Comp O I Γ t) (ρ : Env Δ) :
     (c.renameM f).eval ρ = c.eval (envRen f ρ) := by
   induction c generalizing Δ with
-  | ret e => simp [Comp.renameM, Comp.eval, expr_renameM_eval]
-  | bind c k ihc ihk =>
-    simp only [Comp.renameM, Comp.eval, ihc]
-    exact bind_congr fun x => by simp [ihk, envRen_liftRen]
-  | ite b c d ihc ihd =>
-    simp [Comp.renameM, Comp.eval, expr_renameM_eval, ihc, ihd]
-  | caseOpt e n s ihn ihs =>
+  | ret _ | sample _ _ => simp [Comp.renameM, Comp.eval, expr_renameM_eval]
+  | query _ _ => dsimp only [Comp.renameM, Comp.eval]; rw [expr_renameM_eval]
+  | bind _ _ ihc ihk =>
+    simp only [Comp.renameM, Comp.eval, ihc]; exact bind_congr fun x => by simp [ihk, envRen_liftRen]
+  | ite _ _ _ ihc ihd => simp [Comp.renameM, Comp.eval, expr_renameM_eval, ihc, ihd]
+  | caseOpt e _ _ ihn ihs =>
+    simp only [Comp.renameM, Comp.eval, expr_renameM_eval]; cases e.eval _ <;> simp [ihn, ihs, envRen_liftRen]
+  | caseSum e _ _ ihl ihr =>
+    simp only [Comp.renameM, Comp.eval, expr_renameM_eval]; cases e.eval _ <;> simp [ihl, ihr, envRen_liftRen]
+  | iter _ _ _ ih | findM _ _ _ ih | anyM _ _ _ ih | mapM _ _ _ ih =>
+    simp only [Comp.renameM, Comp.eval, expr_renameM_eval]; congr 1; funext x; simp [ih, envRen_liftRen]
+  | consumeFirstM _ _ _ _ ih =>
     simp only [Comp.renameM, Comp.eval, expr_renameM_eval]
-    cases e.eval _ <;> simp [ihn, ihs, envRen_liftRen]
-  | caseSum e l r ihl ihr =>
-    simp only [Comp.renameM, Comp.eval, expr_renameM_eval]
-    cases e.eval _ <;> simp [ihl, ihr, envRen_liftRen]
-  | sample s e => simp [Comp.renameM, Comp.eval, expr_renameM_eval]
-  | query g e => dsimp only [Comp.renameM, Comp.eval]; rw [expr_renameM_eval]
-  | iter n e body ih =>
-    simp only [Comp.renameM, Comp.eval, expr_renameM_eval]
-    congr 1; funext a; simp [ih, envRen_liftRen]
-  | findM K l p ih =>
-    simp only [Comp.renameM, Comp.eval, expr_renameM_eval]
-    congr 1; funext x; simp [ih, envRen_liftRen]
-  | anyM K l p ih =>
-    simp only [Comp.renameM, Comp.eval, expr_renameM_eval]
-    congr 1; funext x; simp [ih, envRen_liftRen]
-  | mapM K l f' ih =>
-    simp only [Comp.renameM, Comp.eval, expr_renameM_eval]
-    congr 1; funext x; simp [ih, envRen_liftRen]
-  | consumeFirstM K l p mk ih =>
-    simp only [Comp.renameM, Comp.eval, expr_renameM_eval]
-    congr 2
-    · funext x; simp [ih, envRen_liftRen]
-    · funext x; rw [envRen_liftRen]
-  | foldM K l z f' ih =>
-    simp only [Comp.renameM, Comp.eval, expr_renameM_eval]
-    congr 1; funext x acc; simp [ih, envRen_liftRen]
+    congr 2 <;> (funext x; simp [ih, envRen_liftRen])
+  | foldM _ _ _ _ ih =>
+    simp only [Comp.renameM, Comp.eval, expr_renameM_eval]; congr 1; funext x acc; simp [ih, envRen_liftRen]
 
 theorem callBinaryComp_eval {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
     {I : Iface S T} {a b c : Ty S} {Δ : List (Ty S)}
@@ -1036,122 +897,78 @@ theorem simulateQ_run_consumeFirstML_aux {ι₁ ι₂ : Type}
       rw [hRevEq, reverse_reverseAux, simulateQ_pure, stateT_run_pure, pure_bind]
       simp
 
-theorem simulateQ_run_iterM_const {ι₁ ι₂ : Type} {T₁ : OracleSpec ι₁} {T₂ : OracleSpec ι₂}
+private theorem bind_const_sim {ι₁ ι₂ : Type} {T₁ : OracleSpec ι₁} {T₂ : OracleSpec ι₂}
+    {α β σ : Type} (simImpl : QueryImpl T₁ (StateT σ (OracleComp T₂)))
+    (r : σ) {m' : OracleComp T₂ α} {m : OracleComp T₁ α}
+    (hm : (m' >>= fun x => pure (x, r)) = (simulateQ simImpl m).run r)
+    (k' : α → OracleComp T₂ β) (k : α → OracleComp T₁ β)
+    (hk : ∀ x, (k' x >>= fun y => pure (y, r)) = (simulateQ simImpl (k x)).run r) :
+    ((m' >>= k') >>= fun y => pure (y, r)) = (simulateQ simImpl (m >>= k)).run r := by
+  simp only [bind_assoc, simulateQ_bind, StateT.run_bind]
+  rw [← hm, bind_assoc]
+  exact bind_congr fun x => by simp only [pure_bind]; exact hk x
+
+private theorem simulateQ_run_iterM_const {ι₁ ι₂ : Type} {T₁ : OracleSpec ι₁} {T₂ : OracleSpec ι₂}
     {α σ : Type} (simImpl : QueryImpl T₁ (StateT σ (OracleComp T₂)))
     (f : α → OracleComp T₁ α) (f' : α → OracleComp T₂ α) (r : σ)
     (hf : ∀ a, (f' a >>= fun x => pure (x, r)) = (simulateQ simImpl (f a)).run r) :
     ∀ (n : ℕ) (a : α),
       (iterM f' n a >>= fun x => pure (x, r)) = (simulateQ simImpl (iterM f n a)).run r
-  | 0, a => by dsimp only [iterM]; rw [simulateQ_pure, stateT_run_pure, pure_bind]
-  | n + 1, a => by
-    dsimp only [iterM]
-    simp only [bind_assoc, simulateQ_bind, StateT.run_bind]
-    calc
-      (f' a >>= fun x => iterM f' n x >>= fun y => pure (y, r))
-          = (f' a >>= fun x => (simulateQ simImpl (iterM f n x)).run r) :=
-            bind_congr fun x => simulateQ_run_iterM_const simImpl f f' r hf n x
-      _ = ((f' a >>= fun x => pure (x, r)) >>= fun xr =>
-            (simulateQ simImpl (iterM f n xr.1)).run xr.2) := by
-            simp only [bind_assoc, pure_bind]
-      _ = ((simulateQ simImpl (f a)).run r >>= fun xr =>
-            (simulateQ simImpl (iterM f n xr.1)).run xr.2) := by
-            rw [hf a]
+  | 0, _ => by dsimp only [iterM]; rw [simulateQ_pure, stateT_run_pure, pure_bind]
+  | n + 1, a =>
+    bind_const_sim simImpl r (hf a) (iterM f' n) (iterM f n)
+      (simulateQ_run_iterM_const simImpl f f' r hf n)
 
-theorem simulateQ_run_foldML_const {ι₁ ι₂ : Type} {T₁ : OracleSpec ι₁} {T₂ : OracleSpec ι₂}
+private theorem simulateQ_run_foldML_const {ι₁ ι₂ : Type} {T₁ : OracleSpec ι₁} {T₂ : OracleSpec ι₂}
     {α β σ : Type} (simImpl : QueryImpl T₁ (StateT σ (OracleComp T₂)))
     (f : α → β → OracleComp T₁ β) (f' : α → β → OracleComp T₂ β) (r : σ)
     (hf : ∀ x b, (f' x b >>= fun y => pure (y, r)) = (simulateQ simImpl (f x b)).run r) :
     ∀ (xs : List α) (b : β),
       (foldML f' b xs >>= fun y => pure (y, r)) = (simulateQ simImpl (foldML f b xs)).run r
-  | [], b => by dsimp only [foldML]; rw [simulateQ_pure, stateT_run_pure, pure_bind]
-  | x :: xs, b => by
-    simp only [foldML, bind_assoc, simulateQ_bind, StateT.run_bind]
-    calc
-      (f' x b >>= fun y => foldML f' y xs >>= fun z => pure (z, r))
-          = (f' x b >>= fun y => (simulateQ simImpl (foldML f y xs)).run r) :=
-            bind_congr fun y => simulateQ_run_foldML_const simImpl f f' r hf xs y
-      _ = ((f' x b >>= fun y => pure (y, r)) >>= fun yr =>
-            (simulateQ simImpl (foldML f yr.1 xs)).run yr.2) := by
-            simp only [bind_assoc, pure_bind]
-      _ = ((simulateQ simImpl (f x b)).run r >>= fun yr =>
-            (simulateQ simImpl (foldML f yr.1 xs)).run yr.2) := by
-            rw [hf x b]
+  | [], _ => by dsimp only [foldML]; rw [simulateQ_pure, stateT_run_pure, pure_bind]
+  | x :: xs, b =>
+    bind_const_sim simImpl r (hf x b) (fun y => foldML f' y xs) (fun y => foldML f y xs)
+      (simulateQ_run_foldML_const simImpl f f' r hf xs)
 
-theorem simulateQ_run_findML_const {ι₁ ι₂ : Type} {T₁ : OracleSpec ι₁} {T₂ : OracleSpec ι₂}
+private theorem simulateQ_run_findML_const {ι₁ ι₂ : Type} {T₁ : OracleSpec ι₁} {T₂ : OracleSpec ι₂}
     {α σ : Type} (simImpl : QueryImpl T₁ (StateT σ (OracleComp T₂)))
     (p : α → OracleComp T₁ Bool) (p' : α → OracleComp T₂ Bool) (r : σ)
     (hp : ∀ x, (p' x >>= fun b => pure (b, r)) = (simulateQ simImpl (p x)).run r) :
     ∀ (xs : List α),
       (findML p' xs >>= fun y => pure (y, r)) = (simulateQ simImpl (findML p xs)).run r
   | [] => by dsimp only [findML]; rw [simulateQ_pure, stateT_run_pure, pure_bind]
-  | x :: xs => by
-    simp only [findML, bind_assoc, simulateQ_bind, StateT.run_bind]
-    calc
-      (p' x >>= fun b => (if b then pure (some x) else findML p' xs) >>= fun y => pure (y, r))
-          = (p' x >>= fun b =>
-              (simulateQ simImpl (if b then pure (some x) else findML p xs)).run r) := by
-            refine bind_congr fun b => ?_
-            cases b
-            · simpa using simulateQ_run_findML_const simImpl p p' r hp xs
-            · simp only [↓reduceIte, simulateQ_pure, StateT.run_pure, pure_bind]
-      _ = ((p' x >>= fun b => pure (b, r)) >>= fun br =>
-            (simulateQ simImpl (if br.1 then pure (some x) else findML p xs)).run br.2) := by
-            simp only [bind_assoc, pure_bind]
-      _ = ((simulateQ simImpl (p x)).run r >>= fun br =>
-            (simulateQ simImpl (if br.1 then pure (some x) else findML p xs)).run br.2) := by
-            rw [hp x]
+  | x :: xs =>
+    bind_const_sim simImpl r (hp x) _ _ fun b => by
+      cases b
+      · simpa using simulateQ_run_findML_const simImpl p p' r hp xs
+      · simp only [↓reduceIte, simulateQ_pure, StateT.run_pure, pure_bind]
 
-theorem simulateQ_run_anyML_const {ι₁ ι₂ : Type} {T₁ : OracleSpec ι₁} {T₂ : OracleSpec ι₂}
+private theorem simulateQ_run_anyML_const {ι₁ ι₂ : Type} {T₁ : OracleSpec ι₁} {T₂ : OracleSpec ι₂}
     {α σ : Type} (simImpl : QueryImpl T₁ (StateT σ (OracleComp T₂)))
     (p : α → OracleComp T₁ Bool) (p' : α → OracleComp T₂ Bool) (r : σ)
     (hp : ∀ x, (p' x >>= fun b => pure (b, r)) = (simulateQ simImpl (p x)).run r) :
     ∀ (xs : List α),
       (anyML p' xs >>= fun y => pure (y, r)) = (simulateQ simImpl (anyML p xs)).run r
   | [] => by dsimp only [anyML]; rw [simulateQ_pure, stateT_run_pure, pure_bind]
-  | x :: xs => by
-    simp only [anyML, bind_assoc, simulateQ_bind, StateT.run_bind]
-    calc
-      (p' x >>= fun b => (if b then pure true else anyML p' xs) >>= fun y => pure (y, r))
-          = (p' x >>= fun b =>
-              (simulateQ simImpl (if b then pure true else anyML p xs)).run r) := by
-            refine bind_congr fun b => ?_
-            cases b
-            · simpa using simulateQ_run_anyML_const simImpl p p' r hp xs
-            · simp only [↓reduceIte, simulateQ_pure, StateT.run_pure, pure_bind]
-      _ = ((p' x >>= fun b => pure (b, r)) >>= fun br =>
-            (simulateQ simImpl (if br.1 then pure true else anyML p xs)).run br.2) := by
-            simp only [bind_assoc, pure_bind]
-      _ = ((simulateQ simImpl (p x)).run r >>= fun br =>
-            (simulateQ simImpl (if br.1 then pure true else anyML p xs)).run br.2) := by
-            rw [hp x]
+  | x :: xs =>
+    bind_const_sim simImpl r (hp x) _ _ fun b => by
+      cases b
+      · simpa using simulateQ_run_anyML_const simImpl p p' r hp xs
+      · simp only [↓reduceIte, simulateQ_pure, StateT.run_pure, pure_bind]
 
-theorem simulateQ_run_mapML_const {ι₁ ι₂ : Type} {T₁ : OracleSpec ι₁} {T₂ : OracleSpec ι₂}
+private theorem simulateQ_run_mapML_const {ι₁ ι₂ : Type} {T₁ : OracleSpec ι₁} {T₂ : OracleSpec ι₂}
     {α β σ : Type} (simImpl : QueryImpl T₁ (StateT σ (OracleComp T₂)))
     (f : α → OracleComp T₁ β) (f' : α → OracleComp T₂ β) (r : σ)
     (hf : ∀ x, (f' x >>= fun y => pure (y, r)) = (simulateQ simImpl (f x)).run r) :
     ∀ (xs : List α),
       (mapML f' xs >>= fun ys => pure (ys, r)) = (simulateQ simImpl (mapML f xs)).run r
   | [] => by dsimp only [mapML]; rw [simulateQ_pure, StateT.run_pure, pure_bind]
-  | x :: xs => by
-    dsimp only [mapML]
-    rw [bind_assoc, simulateQ_bind, StateT.run_bind]
-    calc
-      (f' x >>= fun y => (mapML f' xs >>= fun ys => pure (y :: ys)) >>= fun z => pure (z, r))
-          = (f' x >>= fun y =>
-              (simulateQ simImpl (mapML f xs >>= fun ys => pure (y :: ys))).run r) := by
-            refine bind_congr fun y => ?_
-            rw [bind_assoc, simulateQ_bind, StateT.run_bind]
-            simp only [pure_bind, simulateQ_pure, StateT.run_pure]
-            rw [← simulateQ_run_mapML_const simImpl f f' r hf xs]
-            simp only [bind_assoc, pure_bind]
-      _ = ((f' x >>= fun y => pure (y, r)) >>= fun yr =>
-            (simulateQ simImpl (mapML f xs >>= fun ys => pure (yr.1 :: ys))).run yr.2) := by
-            simp only [bind_assoc, pure_bind]
-      _ = ((simulateQ simImpl (f x)).run r >>= fun yr =>
-            (simulateQ simImpl (mapML f xs >>= fun ys => pure (yr.1 :: ys))).run yr.2) := by
-            rw [hf x]
+  | x :: xs =>
+    bind_const_sim simImpl r (hf x) _ _ fun y =>
+      bind_const_sim simImpl r (simulateQ_run_mapML_const simImpl f f' r hf xs) _ _ fun _ => by
+        simp only [simulateQ_pure, StateT.run_pure, pure_bind]
 
-theorem simulateQ_run_consumeFirstML_const {ι₁ ι₂ : Type}
+private theorem simulateQ_run_consumeFirstML_const {ι₁ ι₂ : Type}
     {T₁ : OracleSpec ι₁} {T₂ : OracleSpec ι₂}
     {α σ : Type} (simImpl : QueryImpl T₁ (StateT σ (OracleComp T₂)))
     (p : α → OracleComp T₁ Bool) (p' : α → OracleComp T₂ Bool) (mk : α → α) (r : σ)
@@ -1160,34 +977,14 @@ theorem simulateQ_run_consumeFirstML_const {ι₁ ι₂ : Type}
       (consumeFirstML p' mk xs >>= fun z => pure (z, r)) =
         (simulateQ simImpl (consumeFirstML p mk xs)).run r
   | [] => by dsimp only [consumeFirstML]; rw [simulateQ_pure, stateT_run_pure, pure_bind]
-  | x :: xs => by
-    simp only [consumeFirstML, bind_assoc, simulateQ_bind, StateT.run_bind]
-    calc
-      (p' x >>= fun b =>
-          (if b then pure (true, mk x :: xs)
-           else consumeFirstML p' mk xs >>= fun res => pure (res.1, x :: res.2)) >>= fun z =>
-            pure (z, r))
-          = (p' x >>= fun b =>
-              (simulateQ simImpl
-                (if b then pure (true, mk x :: xs)
-                 else consumeFirstML p mk xs >>= fun res => pure (res.1, x :: res.2))).run r) := by
-            refine bind_congr fun b => ?_
-            cases b
-            · simp only [Bool.false_eq_true, ↓reduceIte, bind_assoc, simulateQ_bind,
-                StateT.run_bind]
-              rw [← simulateQ_run_consumeFirstML_const simImpl p p' mk r hp xs]
-              simp only [bind_assoc, pure_bind, simulateQ_pure, StateT.run_pure]
-            · simp only [↓reduceIte, simulateQ_pure, StateT.run_pure, pure_bind]
-      _ = ((p' x >>= fun b => pure (b, r)) >>= fun br =>
-            (simulateQ simImpl
-              (if br.1 then pure (true, mk x :: xs)
-               else consumeFirstML p mk xs >>= fun res => pure (res.1, x :: res.2))).run br.2) := by
-            simp only [bind_assoc, pure_bind]
-      _ = ((simulateQ simImpl (p x)).run r >>= fun br =>
-            (simulateQ simImpl
-              (if br.1 then pure (true, mk x :: xs)
-               else consumeFirstML p mk xs >>= fun res => pure (res.1, x :: res.2))).run br.2) := by
-            rw [hp x]
+  | x :: xs =>
+    bind_const_sim simImpl r (hp x) _ _ fun b => by
+      cases b
+      · simp only [Bool.false_eq_true, ↓reduceIte]
+        exact bind_const_sim simImpl r
+          (simulateQ_run_consumeFirstML_const simImpl p p' mk r hp xs) _ _ fun _ => by
+          simp only [simulateQ_pure, StateT.run_pure, pure_bind]
+      · simp only [↓reduceIte, simulateQ_pure, StateT.run_pure, pure_bind]
 
 abbrev listElemTy {S : Sig} {O : Ops S} {Γ : List (Ty S)} {u : Ty S}
     (_ : Expr O Γ (.list u)) : Ty S := u
@@ -1195,7 +992,7 @@ abbrev listElemTy {S : Sig} {O : Ops S} {Γ : List (Ty S)} {u : Ty S}
 abbrev compRetTy {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I : Iface S T}
     {Γ : List (Ty S)} {u : Ty S} (_ : Comp O I Γ u) : Ty S := u
 
-theorem substNoQueryComp_eval {S : Sig} {O : Ops S}
+private theorem substNoQueryComp_eval {S : Sig} {O : Ops S}
     {ι₁ : Type} {T₁ : OracleSpec ι₁} {I₁ : Iface S T₁}
     {ι₂ : Type} {T₂ : OracleSpec ι₂} {I₂ : Iface S T₂}
     {rStTy : Ty S}
@@ -1214,37 +1011,25 @@ theorem substNoQueryComp_eval {S : Sig} {O : Ops S}
         (simulateQ simImpl (c.eval (evalEnvMap envMap ρ))).run r := by
   intro Γ Δ t envMap c hc ρ r
   induction c generalizing Δ r with
-  | ret e => simp [substNoQueryComp, Comp.eval, substExpr_eval, simulateQ_pure]
-  | bind c k ihc ihk =>
-    simp only [substNoQueryComp, Comp.eval, bind_assoc, simulateQ_bind, StateT.run_bind]
-    have h1 := ihc envMap (by simp [Comp.queries] at hc; omega) ρ r
-    calc
-      ((substNoQueryComp mapSamp envMap c _).eval ρ >>= fun x =>
-          (substNoQueryComp mapSamp (liftEnv1 envMap) k _).eval (.cons x ρ) >>= fun y => pure (y, r))
-          = ((substNoQueryComp mapSamp envMap c _).eval ρ >>= fun x =>
-              (simulateQ simImpl (k.eval (.cons x (evalEnvMap envMap ρ)))).run r) := by
-            refine bind_congr fun x => ?_
-            simpa [evalEnvMap_liftEnv1] using
-              ihk (liftEnv1 envMap) (by simp [Comp.queries] at hc; omega) (.cons x ρ) r
-      _ = (((substNoQueryComp mapSamp envMap c _).eval ρ >>= fun x => pure (x, r)) >>= fun xr =>
-            (simulateQ simImpl (k.eval (.cons xr.1 (evalEnvMap envMap ρ)))).run xr.2) := by
-            simp only [bind_assoc, pure_bind]
-      _ = ((simulateQ simImpl (c.eval (evalEnvMap envMap ρ))).run r >>= fun xr =>
-            (simulateQ simImpl (k.eval (.cons xr.1 (evalEnvMap envMap ρ)))).run xr.2) := by
-            rw [h1]
-  | ite b c d ihc ihd =>
+  | ret _ => simp [substNoQueryComp, Comp.eval, substExpr_eval, simulateQ_pure]
+  | bind _ _ ihc ihk =>
+    exact bind_const_sim simImpl r (ihc envMap (by simp [Comp.queries] at hc; omega) ρ r) _ _
+      fun x => by
+        simpa [evalEnvMap_liftEnv1] using
+          ihk (liftEnv1 envMap) (by simp [Comp.queries] at hc; omega) (.cons x ρ) r
+  | ite _ _ _ ihc ihd =>
     simp only [substNoQueryComp, Comp.eval, substExpr_eval]
     split
     · exact ihc envMap (by simp [Comp.queries] at hc; omega) ρ r
     · exact ihd envMap (by simp [Comp.queries] at hc; omega) ρ r
-  | caseOpt e n s ihn ihs =>
+  | caseOpt e _ _ ihn ihs =>
     simp only [substNoQueryComp, Comp.eval, substExpr_eval]
     cases e.eval (evalEnvMap envMap ρ) with
     | none => exact ihn envMap (by simp [Comp.queries] at hc; omega) ρ r
     | some v =>
       simpa [evalEnvMap_liftEnv1] using
         ihs (liftEnv1 envMap) (by simp [Comp.queries] at hc; omega) (.cons v ρ) r
-  | caseSum e l r' ihl ihr =>
+  | caseSum e _ _ ihl ihr =>
     simp only [substNoQueryComp, Comp.eval, substExpr_eval]
     cases e.eval (evalEnvMap envMap ρ) with
     | inl v =>
@@ -1256,63 +1041,55 @@ theorem substNoQueryComp_eval {S : Sig} {O : Ops S}
   | sample s e =>
     dsimp only [substNoQueryComp, Comp.eval]
     simpa [substExpr_eval] using hSamp s (substExpr envMap e) ρ r
-  | query _ _ =>
-    exfalso; simp [Comp.queries] at hc
-  | iter n e body ih =>
+  | query _ _ => exfalso; simp [Comp.queries] at hc
+  | iter n _ _ ih =>
     cases n with
     | zero => simp [substNoQueryComp, Comp.eval, iterM, substExpr_eval, simulateQ_pure]
     | succ n =>
-      dsimp only [substNoQueryComp, Comp.eval]
-      rw [substExpr_eval]
+      dsimp only [substNoQueryComp, Comp.eval]; rw [substExpr_eval]
       refine simulateQ_run_iterM_const simImpl _ _ r (fun a => ?_) (n + 1) _
       simpa [evalEnvMap_liftEnv1] using
         ih (liftEnv1 envMap) (by simp [Comp.queries] at hc; omega) (.cons a ρ) r
-  | foldM K l z f ih =>
+  | foldM K _ _ _ ih =>
     cases K with
     | zero => simp [substNoQueryComp, Comp.eval, foldML, substExpr_eval, simulateQ_pure]
     | succ K =>
-      dsimp only [substNoQueryComp, Comp.eval]
-      rw [substExpr_eval, substExpr_eval]
+      dsimp only [substNoQueryComp, Comp.eval]; rw [substExpr_eval, substExpr_eval]
       refine simulateQ_run_foldML_const simImpl _ _ r (fun x b => ?_) _ _
       simpa [evalEnvMap_liftEnv2] using
         ih (liftEnv2 envMap) (by simp [Comp.queries] at hc; omega) (.cons x (.cons b ρ)) r
-  | findM K l p ih =>
+  | findM K _ _ ih =>
     cases K with
     | zero => simp [substNoQueryComp, Comp.eval, findML, substExpr_eval, simulateQ_pure]
     | succ K =>
-      dsimp only [substNoQueryComp, Comp.eval]
-      rw [substExpr_eval]
+      dsimp only [substNoQueryComp, Comp.eval]; rw [substExpr_eval]
       refine simulateQ_run_findML_const simImpl _ _ r (fun x => ?_) _
       simpa [evalEnvMap_liftEnv1] using
         ih (liftEnv1 envMap) (by simp [Comp.queries] at hc; omega) (.cons x ρ) r
-  | anyM K l p ih =>
+  | anyM K _ _ ih =>
     cases K with
     | zero => simp [substNoQueryComp, Comp.eval, anyML, substExpr_eval, simulateQ_pure]
     | succ K =>
-      dsimp only [substNoQueryComp, Comp.eval]
-      rw [substExpr_eval]
+      dsimp only [substNoQueryComp, Comp.eval]; rw [substExpr_eval]
       refine simulateQ_run_anyML_const simImpl _ _ r (fun x => ?_) _
       simpa [evalEnvMap_liftEnv1] using
         ih (liftEnv1 envMap) (by simp [Comp.queries] at hc; omega) (.cons x ρ) r
-  | mapM K l f ih =>
+  | mapM K _ _ ih =>
     cases K with
     | zero => simp [substNoQueryComp, Comp.eval, Expr.eval, mapML, simulateQ_pure]
     | succ K =>
-      dsimp only [substNoQueryComp, Comp.eval]
-      rw [substExpr_eval]
+      dsimp only [substNoQueryComp, Comp.eval]; rw [substExpr_eval]
       refine simulateQ_run_mapML_const simImpl _ _ r (fun x => ?_) _
       simpa [evalEnvMap_liftEnv1] using
         ih (liftEnv1 envMap) (by simp [Comp.queries] at hc; omega) (.cons x ρ) r
-  | consumeFirstM K l p mk ih =>
+  | consumeFirstM K _ _ mk ih =>
     cases K with
-    | zero =>
-      simp [substNoQueryComp, Comp.eval, Expr.eval, consumeFirstML, simulateQ_pure]
+    | zero => simp [substNoQueryComp, Comp.eval, Expr.eval, consumeFirstML, simulateQ_pure]
     | succ K =>
-      dsimp only [substNoQueryComp, Comp.eval]
-      rw [substExpr_eval]
+      dsimp only [substNoQueryComp, Comp.eval]; rw [substExpr_eval]
       have hmk : (fun x => (substExpr (liftEnv1 envMap) mk).eval (.cons x ρ)) =
-          (fun x => mk.eval (.cons x (evalEnvMap envMap ρ))) := by
-        funext x; rw [substExpr_eval, evalEnvMap_liftEnv1]
+          (fun x => mk.eval (.cons x (evalEnvMap envMap ρ))) :=
+        funext fun x => by rw [substExpr_eval, evalEnvMap_liftEnv1]
       rw [hmk]
       refine simulateQ_run_consumeFirstML_const simImpl _ _ _ r (fun x => ?_) _
       simpa [evalEnvMap_liftEnv1] using
@@ -1596,16 +1373,7 @@ theorem substQueryRed_eval {S : Sig} {O : Ops S}
 theorem comp_renameM_cost {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I : Iface S T}
     {Γ Δ : List (Ty S)} {t : Ty S} (ξ : ∀ ⦃u⦄, Var Γ u → Var Δ u) (c : Comp O I Γ t) :
     (c.renameM ξ).cost = c.cost := by
-  induction c generalizing Δ with
-  | ret e => simp [Comp.renameM, Comp.cost]
-  | sample s e => simp [Comp.renameM, Comp.cost]
-  | query g e => simp [Comp.renameM, Comp.cost]
-  | bind _ _ ih1 ih2 => simp [Comp.renameM, Comp.cost, ih1, ih2]
-  | ite _ _ _ ih1 ih2 | caseOpt _ _ _ ih1 ih2 | caseSum _ _ _ ih1 ih2 =>
-    simp [Comp.renameM, Comp.cost, ih1, ih2]
-  | iter _ _ _ ih | findM _ _ _ ih | anyM _ _ _ ih | mapM _ _ _ ih | consumeFirstM _ _ _ _ ih
-  | foldM _ _ _ _ ih =>
-    simp [Comp.renameM, Comp.cost, ih]
+  induction c generalizing Δ <;> simp [Comp.renameM, Comp.cost, *]
 
 theorem comp_renameM_queries {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
     {I : Iface S T} {Γ Δ : List (Ty S)} {t : Ty S} (ξ : ∀ ⦃u⦄, Var Γ u → Var Δ u)
@@ -1667,7 +1435,7 @@ theorem envSwapFst2_cost {S : Sig} {O : Ops S} {a b r : Ty S} :
   | _, .zero => by simp [envSwapFst2, Expr.cost]
   | _, .succ .zero => by simp [envSwapFst2, Expr.cost]
 
-theorem substNoQueryComp_queries {S : Sig} {O : Ops S}
+private theorem substNoQueryComp_queries {S : Sig} {O : Ops S}
     {ι₁ : Type} {T₁ : OracleSpec ι₁} {I₁ : Iface S T₁}
     {ι₂ : Type} {T₂ : OracleSpec ι₂} {I₂ : Iface S T₂}
     (mapSamp : ∀ (s : I₁.smp.Samp) {Δ : List (Ty S)},
@@ -1680,51 +1448,24 @@ theorem substNoQueryComp_queries {S : Sig} {O : Ops S}
     (substNoQueryComp mapSamp envMap c hc).queries wT₂ (fun _ => 0) = 0 := by
   induction c generalizing Δ with
   | ret _ => rfl
-  | bind c k ihc ihk =>
-    simp [substNoQueryComp, Comp.queries,
-      ihc envMap (by simp [Comp.queries] at hc; omega),
-      ihk (liftEnv1 envMap) (by simp [Comp.queries] at hc; omega)]
-  | ite _ c d ihc ihd =>
-    simp [substNoQueryComp, Comp.queries,
-      ihc envMap (by simp [Comp.queries] at hc; omega),
-      ihd envMap (by simp [Comp.queries] at hc; omega)]
-  | caseOpt _ n s ihn ihs =>
-    simp [substNoQueryComp, Comp.queries,
-      ihn envMap (by simp [Comp.queries] at hc; omega),
-      ihs (liftEnv1 envMap) (by simp [Comp.queries] at hc; omega)]
-  | caseSum _ l r ihl ihr =>
-    simp [substNoQueryComp, Comp.queries,
-      ihl (liftEnv1 envMap) (by simp [Comp.queries] at hc; omega),
-      ihr (liftEnv1 envMap) (by simp [Comp.queries] at hc; omega)]
   | sample s e => exact hSamp s (substExpr envMap e)
   | query _ _ => exfalso; simp [Comp.queries] at hc
-  | iter n _ body ih =>
-    cases n with
-    | zero => simp [substNoQueryComp, Comp.queries]
-    | succ n =>
-      simp [substNoQueryComp, Comp.queries,
-        ih (liftEnv1 envMap) (by simp [Comp.queries] at hc; omega)]
-  | foldM K _ _ f ih =>
+  | bind _ _ ih1 ih2 | ite _ _ _ ih1 ih2 | caseOpt _ _ _ ih1 ih2 | caseSum _ _ _ ih1 ih2 =>
+    simp [substNoQueryComp, Comp.queries,
+      ih1 _ (by simp [Comp.queries] at hc; omega), ih2 _ (by simp [Comp.queries] at hc; omega)]
+  | iter K _ _ ih | foldM K _ _ _ ih | findM K _ _ ih | anyM K _ _ ih | mapM K _ _ ih
+  | consumeFirstM K _ _ _ ih =>
     cases K with
     | zero => simp [substNoQueryComp, Comp.queries]
-    | succ K =>
-      simp [substNoQueryComp, Comp.queries,
-        ih (liftEnv2 envMap) (by simp [Comp.queries] at hc; omega)]
-  | findM K _ p ih | anyM K _ p ih | mapM K _ p ih | consumeFirstM K _ p _ ih =>
-    cases K with
-    | zero => simp [substNoQueryComp, Comp.queries]
-    | succ K =>
-      simp [substNoQueryComp, Comp.queries,
-        ih (liftEnv1 envMap) (by simp [Comp.queries] at hc; omega)]
+    | succ K => simp [substNoQueryComp, Comp.queries, ih _ (by simp [Comp.queries] at hc; omega)]
 
 theorem comp_cost_pos {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I : Iface S T}
     {Γ : List (Ty S)} {t : Ty S} (c : Comp O I Γ t) : 1 ≤ c.cost := by
   cases c with
-  | sample _ e => have := expr_cost_pos e; simp only [Comp.cost]; omega
-  | query _ e => have := expr_cost_pos e; simp only [Comp.cost]; omega
+  | sample _ e | query _ e => have := expr_cost_pos e; simp only [Comp.cost]; omega
   | _ => simp only [Comp.cost]; omega
 
-theorem substNoQueryComp_cost_le {S : Sig} {O : Ops S}
+private theorem substNoQueryComp_cost_le {S : Sig} {O : Ops S}
     {ι₁ : Type} {T₁ : OracleSpec ι₁} {I₁ : Iface S T₁}
     {ι₂ : Type} {T₂ : OracleSpec ι₂} {I₂ : Iface S T₂}
     (mapSamp : ∀ (s : I₁.smp.Samp) {Δ : List (Ty S)},
@@ -1739,49 +1480,42 @@ theorem substNoQueryComp_cost_le {S : Sig} {O : Ops S}
     have := Nat.mul_le_mul_left k (show a + 1 ≤ 2 * (b + 1) by omega); nlinarith
   induction c generalizing Δ with
   | ret e => have := substExpr_cost_le envMap hEnv e; simp only [substNoQueryComp, Comp.cost]; omega
-  | bind c k ihc ihk =>
-    have := ihc envMap hEnv (by simp [Comp.queries] at hc; omega)
-    have := ihk (liftEnv1 envMap) (envMap_liftEnv1_cost hEnv) (by simp [Comp.queries] at hc; omega)
-    simp only [substNoQueryComp, Comp.cost]; omega
-  | ite b c d ihc ihd =>
-    have := substExpr_cost_le envMap hEnv b
-    have := ihc envMap hEnv (by simp [Comp.queries] at hc; omega)
-    have := ihd envMap hEnv (by simp [Comp.queries] at hc; omega)
-    simp only [substNoQueryComp, Comp.cost]; omega
-  | caseOpt e n s ihn ihs =>
-    have := substExpr_cost_le envMap hEnv e
-    have := ihn envMap hEnv (by simp [Comp.queries] at hc; omega)
-    have := ihs (liftEnv1 envMap) (envMap_liftEnv1_cost hEnv) (by simp [Comp.queries] at hc; omega)
-    simp only [substNoQueryComp, Comp.cost]; omega
-  | caseSum e l r ihl ihr =>
-    have := substExpr_cost_le envMap hEnv e
-    have := ihl (liftEnv1 envMap) (envMap_liftEnv1_cost hEnv) (by simp [Comp.queries] at hc; omega)
-    have := ihr (liftEnv1 envMap) (envMap_liftEnv1_cost hEnv) (by simp [Comp.queries] at hc; omega)
-    simp only [substNoQueryComp, Comp.cost]; omega
   | sample s e =>
     have := substExpr_cost_le envMap hEnv e; have := hSamp s (substExpr envMap e)
     simp only [substNoQueryComp, Comp.cost]; omega
   | query _ _ => exfalso; simp [Comp.queries] at hc
-  | iter n e body ih =>
+  | bind _ _ ih1 ih2 =>
+    have := ih1 envMap hEnv (by simp [Comp.queries] at hc; omega)
+    have := ih2 _ (envMap_liftEnv1_cost hEnv) (by simp [Comp.queries] at hc; omega)
+    simp only [substNoQueryComp, Comp.cost]; omega
+  | ite b _ _ ih1 ih2 =>
+    have := substExpr_cost_le envMap hEnv b
+    have := ih1 envMap hEnv (by simp [Comp.queries] at hc; omega)
+    have := ih2 envMap hEnv (by simp [Comp.queries] at hc; omega)
+    simp only [substNoQueryComp, Comp.cost]; omega
+  | caseOpt e _ _ ih1 ih2 =>
     have := substExpr_cost_le envMap hEnv e
-    cases n with
-    | zero => simp only [substNoQueryComp, Comp.cost]; omega
-    | succ n =>
-      have := hMul2 (n + 1) _ _ (ih (liftEnv1 envMap) (envMap_liftEnv1_cost hEnv) (by simp [Comp.queries] at hc; omega))
+    have := ih1 envMap hEnv (by simp [Comp.queries] at hc; omega)
+    have := ih2 _ (envMap_liftEnv1_cost hEnv) (by simp [Comp.queries] at hc; omega)
+    simp only [substNoQueryComp, Comp.cost]; omega
+  | caseSum e _ _ ih1 ih2 =>
+    have := substExpr_cost_le envMap hEnv e
+    have := ih1 _ (envMap_liftEnv1_cost hEnv) (by simp [Comp.queries] at hc; omega)
+    have := ih2 _ (envMap_liftEnv1_cost hEnv) (by simp [Comp.queries] at hc; omega)
+    simp only [substNoQueryComp, Comp.cost]; omega
+  | iter K e _ ih | findM K e _ ih | anyM K e _ ih | mapM K e _ ih =>
+    have := substExpr_cost_le envMap hEnv e; have := expr_cost_pos e
+    cases K with
+    | zero => simp only [substNoQueryComp, Comp.cost, Expr.cost]; omega
+    | succ K =>
+      have := hMul2 (K + 1) _ _ (ih _ (envMap_liftEnv1_cost hEnv) (by simp [Comp.queries] at hc; omega))
       simp only [substNoQueryComp, Comp.cost]; omega
-  | foldM K l z f ih =>
+  | foldM K l z _ ih =>
     have := substExpr_cost_le envMap hEnv l; have := substExpr_cost_le envMap hEnv z
     cases K with
     | zero => simp only [substNoQueryComp, Comp.cost]; omega
     | succ K =>
-      have := hMul2 (K + 1) _ _ (ih (liftEnv2 envMap) (envMap_liftEnv2_cost hEnv) (by simp [Comp.queries] at hc; omega))
-      simp only [substNoQueryComp, Comp.cost]; omega
-  | findM K l p ih | anyM K l p ih | mapM K l p ih =>
-    have := substExpr_cost_le envMap hEnv l; have := expr_cost_pos l
-    cases K with
-    | zero => simp only [substNoQueryComp, Comp.cost, Expr.cost]; omega
-    | succ K =>
-      have := hMul2 (K + 1) _ _ (ih (liftEnv1 envMap) (envMap_liftEnv1_cost hEnv) (by simp [Comp.queries] at hc; omega))
+      have := hMul2 (K + 1) _ _ (ih _ (envMap_liftEnv2_cost hEnv) (by simp [Comp.queries] at hc; omega))
       simp only [substNoQueryComp, Comp.cost]; omega
   | consumeFirstM K l p mk ih =>
     have := substExpr_cost_le envMap hEnv l; have := expr_cost_pos l
@@ -1789,11 +1523,10 @@ theorem substNoQueryComp_cost_le {S : Sig} {O : Ops S}
     | zero => simp only [substNoQueryComp, Comp.cost, Expr.cost]; omega
     | succ K =>
       have hmk := substExpr_cost_le (liftEnv1 envMap) (envMap_liftEnv1_cost hEnv) mk
-      have hp := ih (liftEnv1 envMap) (envMap_liftEnv1_cost hEnv) (by simp [Comp.queries] at hc; omega)
+      have hp := ih _ (envMap_liftEnv1_cost hEnv) (by simp [Comp.queries] at hc; omega)
       have := hMul2 (K + 1)
         ((substNoQueryComp mapSamp (liftEnv1 envMap) p (by simp [Comp.queries] at hc; omega)).cost +
-          (substExpr (liftEnv1 envMap) mk).cost)
-        (p.cost + mk.cost) (by omega)
+          (substExpr (liftEnv1 envMap) mk).cost) (p.cost + mk.cost) (by omega)
       simp only [substNoQueryComp, Comp.cost]; omega
 
 theorem substQueryComp_queries_le {S : Sig} {O : Ops S}
@@ -1856,84 +1589,56 @@ private lemma listM_cost_arith (K sl lCost rCost step extra bodyCost qEx q1 node
         96 * (nodes + 1) * ((K + 1) * q1) := by ring
   omega
 
-lemma findM_cost_arith (K sl lCost rCost sq pCost pqEx pq1 pNodes : ℕ)
-    (hl : sl ≤ 2 * lCost) (hl1 : 1 ≤ lCost) (hqpos : 1 ≤ pq1)
-    (hp : 2 * sq ≤ 7 * pCost + 2 * (1 + 1) + 2 * pqEx + 96 * pNodes * pq1) :
-    2 * (sl + (1 + rCost + 1) +
-        (K + 1) *
-          ((1 + 1) +
-            max (sq + (1 + 1 + max (1 + 1) 1 + 1 + (1 + 1) + 1 + 1) + 1) (1 + 1) + 1 + 1) + 1) ≤
-      7 * (lCost + (K + 1) * (pCost + 1) + 1) + 2 * rCost + 2 * ((K + 1) * pqEx) +
-        96 * (pNodes + 1) * ((K + 1) * pq1) := by
-  set M := max (sq + (1 + 1 + max (1 + 1) 1 + 1 + (1 + 1) + 1 + 1) + 1) (1 + 1)
-  have h := listM_cost_arith K sl lCost rCost (M + 4) 6 pCost pqEx pq1 pNodes hl hl1
-    (by have : 96 * (pNodes + 1) * pq1 = 96 * pNodes * pq1 + 96 * pq1 := by { ring }; omega)
-  have h1 : 2 * (sl + (1 + rCost + 1) + (K + 1) * ((1 + 1) + M + 1 + 1) + 1) =
-      2 * sl + 2 * rCost + (K + 1) * (2 * (M + 4)) + 6 := by ring
+private lemma listM_step_arith (step extra sq bodyCost qEx q1 nodes : ℕ)
+    (hqpos : 1 ≤ q1) (hstep : 2 * step + extra ≤ 2 * sq + 96)
+    (hp : 2 * sq ≤ 7 * bodyCost + 4 + 2 * qEx + 96 * nodes * q1) :
+    2 * step + extra ≤ 7 * (bodyCost + 1) + 2 * qEx + 96 * (nodes + 1) * q1 := by
+  have : 96 * (nodes + 1) * q1 = 96 * nodes * q1 + 96 * q1 := by ring
   omega
 
-lemma anyM_cost_arith (K sl lCost rCost sq pCost pqEx pq1 pNodes : ℕ)
-    (hl : sl ≤ 2 * lCost) (hl1 : 1 ≤ lCost) (hqpos : 1 ≤ pq1)
-    (hp : 2 * sq ≤ 7 * pCost + 2 * (1 + 1) + 2 * pqEx + 96 * pNodes * pq1) :
-    2 * (sl + (1 + rCost + 1) +
-        (K + 1) * ((1 + 1) + max (1 + 1) sq + 1 + 1) + 1) ≤
-      7 * (lCost + (K + 1) * (pCost + 1) + 1) + 2 * rCost + 2 * ((K + 1) * pqEx) +
-        96 * (pNodes + 1) * ((K + 1) * pq1) := by
-  set M := max (1 + 1) sq
-  have h := listM_cost_arith K sl lCost rCost (M + 4) 6 pCost pqEx pq1 pNodes hl hl1
-    (by have : 96 * (pNodes + 1) * pq1 = 96 * pNodes * pq1 + 96 * pq1 := by { ring }; omega)
-  have h1 : 2 * (sl + (1 + rCost + 1) + (K + 1) * ((1 + 1) + M + 1 + 1) + 1) =
-      2 * sl + 2 * rCost + (K + 1) * (2 * (M + 4)) + 6 := by ring
+private lemma listM_noQ_cost {S : Sig} {O : Ops S}
+    {ι₁ : Type} {T₁ : OracleSpec ι₁} {I₁ : Iface S T₁}
+    {ι₂ : Type} {T₂ : OracleSpec ι₂} {I₂ : Iface S T₂}
+    {rStTy : Ty S}
+    (mapSamp : ∀ (s : I₁.smp.Samp) {Δ : List (Ty S)},
+      Expr O Δ (I₁.smp.sDom s) → Comp O I₂ Δ (I₁.smp.sTy s))
+    (qEx : I₁.Tag → ℕ)
+    (hSamp : ∀ s {Δ} (e : Expr O Δ _), (mapSamp s e).cost ≤ e.cost + I₁.smp.sCost s)
+    {Γ Δ : List (Ty S)} {t : Ty S}
+    (em : ∀ ⦃u⦄, Var Γ u → Expr O Δ u) (he : ∀ ⦃u⦄ (v : Var Γ u), (em v).cost ≤ 2)
+    (re : Expr O Δ rStTy) (c' : Comp O I₁ Γ t)
+    (hc0 : c'.queries (fun _ => 1) (fun _ => 0) = 0) (hc4 : 4 ≤ c'.cost) :
+    2 * (Comp.bind (substNoQueryComp mapSamp em c' hc0)
+        (.ret (.pair (.var .zero) (exprWk1 re)))).cost ≤
+      7 * c'.cost + 2 * re.cost + 2 * c'.queries qEx (fun _ => 0) +
+        96 * compListMNodes c' * c'.queries (fun _ => 1) (fun _ => 0) := by
+  have hno := substNoQueryComp_cost_le mapSamp hSamp em he c' hc0
+  simp only [Comp.cost, Expr.cost, exprWk1_cost]; omega
+
+private lemma qPos_of_mul_ne_zero {K q : ℕ} (hne : (K + 1) * q ≠ 0) : 1 ≤ q := by
+  rcases Nat.eq_zero_or_pos q with rfl | hpos
+  · exact absurd (Nat.mul_zero _) hne
+  · exact hpos
+
+private lemma substQueryComp_cost_bind_arith {sc sk rc cC kC qEc qEk nc nk q1c q1k : ℕ}
+    (hc : 2 * sc ≤ 7 * cC + 2 * rc + 2 * qEc + 96 * nc * q1c)
+    (hk : 2 * sk ≤ 7 * kC + 2 * (1 + 1) + 2 * qEk + 96 * nk * q1k) :
+    2 * (sc + sk + 1) ≤
+      7 * (cC + kC + 1) + 2 * rc + 2 * (qEc + qEk) + 96 * (nc + nk) * (q1c + q1k) := by
+  have h1 := Nat.mul_le_mul_right q1c (show 96 * nc ≤ 96 * (nc + nk) by omega)
+  have h2 := Nat.mul_le_mul_right q1k (show 96 * nk ≤ 96 * (nc + nk) by omega)
+  have h3 : 96 * (nc + nk) * (q1c + q1k) = 96 * (nc + nk) * q1c + 96 * (nc + nk) * q1k := by ring
   omega
 
-lemma mapM_cost_arith (K sl lCost rCost sq fCost fqEx fq1 fNodes : ℕ)
-    (hl : sl ≤ 2 * lCost) (hl1 : 1 ≤ lCost) (hqpos : 1 ≤ fq1)
-    (hf : 2 * sq ≤ 7 * fCost + 2 * (1 + 1) + 2 * fqEx + 96 * fNodes * fq1) :
-    2 * ((sl + (1 + rCost + 1) +
-          (K + 1) * (sq + (((1 + 1) + (1 + 1) + 1) + (1 + 1) + 1 + 1) + 1 + 1) + 1) +
-        (((1 + 1) + 1 + (K + 1) * ((1 + 1 + 1 + 1) + 1) + 1) +
-          ((1 + (1 + 1) + 1) + 1) + 1) + 1) ≤
-      7 * (lCost + (K + 1) * (fCost + 1) + 1) + 2 * rCost + 2 * ((K + 1) * fqEx) +
-        96 * (fNodes + 1) * ((K + 1) * fq1) := by
-  have h := listM_cost_arith K sl lCost rCost (sq + 16) 28 fCost fqEx fq1 fNodes hl hl1
-    (by have : 96 * (fNodes + 1) * fq1 = 96 * fNodes * fq1 + 96 * fq1 := by { ring }; omega)
-  have h1 : 2 * ((sl + (1 + rCost + 1) +
-          (K + 1) * (sq + (((1 + 1) + (1 + 1) + 1) + (1 + 1) + 1 + 1) + 1 + 1) + 1) +
-        (((1 + 1) + 1 + (K + 1) * ((1 + 1 + 1 + 1) + 1) + 1) +
-          ((1 + (1 + 1) + 1) + 1) + 1) + 1) =
-      2 * sl + 2 * rCost + (K + 1) * (2 * (sq + 16)) + 28 := by ring
+private lemma substQueryComp_cost_loop_arith (n sq b qE nd q1 : ℕ)
+    (h : 2 * sq ≤ 7 * b + 4 + 2 * qE + 96 * nd * q1) :
+    2 * (n * (sq + 1)) ≤ 7 * (n * (b + 1)) + 2 * (n * qE) + 96 * nd * (n * q1) := by
+  have hm := Nat.mul_le_mul_left n (show 2 * (sq + 1) ≤ 7 * (b + 1) + 2 * qE + 96 * nd * q1 by omega)
+  have h1 : n * (2 * (sq + 1)) = 2 * (n * (sq + 1)) := by ring
+  have h2 : n * (7 * (b + 1) + 2 * qE + 96 * nd * q1) =
+      7 * (n * (b + 1)) + 2 * (n * qE) + 96 * nd * (n * q1) := by ring
   omega
 
-lemma consumeFirstM_cost_arith (K sl lCost rCost smk mkCost sq pCost pqEx pq1 pNodes : ℕ)
-    (hl : sl ≤ 2 * lCost) (hl1 : 1 ≤ lCost)
-    (hmk : smk ≤ 2 * mkCost) (_hmk1 : 1 ≤ mkCost) (hqpos : 1 ≤ pq1)
-    (hp : 2 * sq ≤ 7 * pCost + 2 * (1 + 1) + 2 * pqEx + 96 * pNodes * pq1) :
-    2 * ((sl + ((1 + 1 + 1) + rCost + 1) +
-          (K + 1) *
-            ((1 + 1 + 1) +
-              max (((1 + (1 + (1 + 1 + 1) + 1) + 1) + (1 + 1) + 1) + 1)
-                (sq +
-                  ((1 + 1) +
-                    max (((1 + (smk + (1 + 1 + 1) + 1) + 1) + (1 + 1) + 1) + 1)
-                      (((1 + (1 + (1 + 1 + 1) + 1) + 1) + (1 + 1) + 1) + 1) + 1) + 1) + 1 + 1) + 1) +
-        ((((1 + 1 + 1) + 1 + (K + 1) * ((1 + 1 + 1 + 1) + 1) + 1) +
-          ((((1 + 1 + 1) + 1 + 1) + (1 + 1) + 1) + 1) + 1)) + 1) ≤
-      7 * (lCost + (K + 1) * (pCost + mkCost + 1) + 1) + 2 * rCost + 2 * ((K + 1) * pqEx) +
-        96 * (pNodes + 1) * ((K + 1) * pq1) := by
-  set M := max (((1 + (1 + (1 + 1 + 1) + 1) + 1) + (1 + 1) + 1) + 1)
-    (sq + ((1 + 1) +
-      max (((1 + (smk + (1 + 1 + 1) + 1) + 1) + (1 + 1) + 1) + 1)
-        (((1 + (1 + (1 + 1 + 1) + 1) + 1) + (1 + 1) + 1) + 1) + 1) + 1)
-  have h := listM_cost_arith K sl lCost rCost (M + 10) 42 (pCost + mkCost) pqEx pq1 pNodes hl hl1
-    (by have : 96 * (pNodes + 1) * pq1 = 96 * pNodes * pq1 + 96 * pq1 := by { ring }; omega)
-  have h1 : 2 * ((sl + ((1 + 1 + 1) + rCost + 1) +
-          (K + 1) * ((1 + 1 + 1) + M + 1 + 1) + 1) +
-        ((((1 + 1 + 1) + 1 + (K + 1) * ((1 + 1 + 1 + 1) + 1) + 1) +
-          ((((1 + 1 + 1) + 1 + 1) + (1 + 1) + 1) + 1) + 1)) + 1) =
-      2 * sl + 2 * rCost + (K + 1) * (2 * (M + 10)) + 42 := by ring
-  omega
-
-set_option maxHeartbeats 400000 in
 theorem substQueryComp_cost_le {S : Sig} {O : Ops S}
     {ι₁ : Type} {T₁ : OracleSpec ι₁} {I₁ : Iface S T₁}
     {ι₂ : Type} {T₂ : OracleSpec ι₂} {I₂ : Iface S T₂}
@@ -1953,32 +1658,11 @@ theorem substQueryComp_cost_le {S : Sig} {O : Ops S}
     2 * (substQueryComp mapSamp qImpl envMap rExpr c).cost ≤
       7 * c.cost + 2 * rExpr.cost + 2 * c.queries qEx (fun _ => 0) +
         96 * compListMNodes c * c.queries (fun _ => 1) (fun _ => 0) := by
-  have hMaxL : ∀ n₁ n₂ q₁ q₂, 96 * n₁ * q₁ ≤ 96 * (n₁ + n₂) * max q₁ q₂ := fun _ _ _ _ =>
-    Nat.mul_le_mul (Nat.mul_le_mul_left 96 (Nat.le_add_right _ _)) (Nat.le_max_left _ _)
-  have hMaxR : ∀ n₁ n₂ q₁ q₂, 96 * n₂ * q₂ ≤ 96 * (n₁ + n₂) * max q₁ q₂ := fun _ _ _ _ =>
-    Nat.mul_le_mul (Nat.mul_le_mul_left 96 (Nat.le_add_left _ _)) (Nat.le_max_right _ _)
-  have hLoopMul : ∀ n sq b qE nd q1,
-      2 * sq ≤ 7 * b + 2 * (1 + 1) + 2 * qE + 96 * nd * q1 →
-      2 * (n * (sq + 1)) ≤ 7 * (n * (b + 1)) + 2 * (n * qE) + 96 * nd * (n * q1) := by
-    intro n sq b qE nd q1 h
-    have hm := Nat.mul_le_mul_left n (show 2 * (sq + 1) ≤ 7 * (b + 1) + 2 * qE + 96 * nd * q1 by omega)
-    nlinarith
-  have hNoQ : ∀ {Γ' Δ' t'} (em : ∀ ⦃u⦄, Var Γ' u → Expr O Δ' u)
-      (_ : ∀ ⦃u⦄ (v : Var Γ' u), (em v).cost ≤ 2) (re : Expr O Δ' rStTy)
-      (c' : Comp O I₁ Γ' t') (hc0 : c'.queries (fun _ => 1) (fun _ => 0) = 0) (_ : 4 ≤ c'.cost),
-      2 * (Comp.bind (substNoQueryComp mapSamp em c' hc0) (.ret (.pair (.var .zero) (exprWk1 re)))).cost ≤
-        7 * c'.cost + 2 * re.cost + 2 * c'.queries qEx (fun _ => 0) +
-          96 * compListMNodes c' * c'.queries (fun _ => 1) (fun _ => 0) := by
-    intro _ _ _ em he re c' hc0 hc4
-    have hno := substNoQueryComp_cost_le mapSamp hSamp em he c' hc0
-    simp only [Comp.cost, Expr.cost, exprWk1_cost]; omega
-  have hQPos : ∀ {Γ' t'} {K : ℕ} {c' : Comp O I₁ Γ' t'},
-      (K + 1) * c'.queries (fun _ => 1) (fun _ => 0) ≠ 0 →
-      1 ≤ c'.queries (fun _ => 1) (fun _ => 0) := by
-    intro _ _ K c' hne
-    rcases Nat.eq_zero_or_pos (c'.queries (fun _ => 1) (fun _ => 0)) with h0 | hpos
-    · exact absurd (by simp [h0]) hne
-    · exact hpos
+  have hMax : ∀ n₁ n₂ q₁ q₂,
+      96 * n₁ * q₁ ≤ 96 * (n₁ + n₂) * max q₁ q₂ ∧
+      96 * n₂ * q₂ ≤ 96 * (n₁ + n₂) * max q₁ q₂ := fun _ _ _ _ =>
+    ⟨Nat.mul_le_mul (Nat.mul_le_mul_left 96 (Nat.le_add_right _ _)) (Nat.le_max_left _ _),
+     Nat.mul_le_mul (Nat.mul_le_mul_left 96 (Nat.le_add_left _ _)) (Nat.le_max_right _ _)⟩
   induction c generalizing Δ with
   | ret e =>
     have := substExpr_cost_le envMap hEnv e; have := expr_cost_pos e
@@ -1988,29 +1672,27 @@ theorem substQueryComp_cost_le {S : Sig} {O : Ops S}
     have hk := ihk (liftEnvFst envMap) (envMap_liftEnvFst_cost hEnv) (.snd (.var .zero))
     simp only [Expr.cost] at hk
     simp only [substQueryComp, Comp.cost, Comp.queries, compListMNodes]
-    have := Nat.mul_le_mul_right (c.queries (fun _ => 1) (fun _ => 0)) (show 96 * compListMNodes c ≤ 96 * (compListMNodes c + compListMNodes k) by omega)
-    have := Nat.mul_le_mul_right (k.queries (fun _ => 1) (fun _ => 0)) (show 96 * compListMNodes k ≤ 96 * (compListMNodes c + compListMNodes k) by omega)
-    nlinarith
+    exact substQueryComp_cost_bind_arith hc hk
   | ite b c d ihc ihd =>
     have := substExpr_cost_le envMap hEnv b
     have := ihc envMap hEnv rExpr; have := ihd envMap hEnv rExpr
-    have := hMaxL (compListMNodes c) (compListMNodes d) (c.queries (fun _ => 1) (fun _ => 0)) (d.queries (fun _ => 1) (fun _ => 0))
-    have := hMaxR (compListMNodes c) (compListMNodes d) (c.queries (fun _ => 1) (fun _ => 0)) (d.queries (fun _ => 1) (fun _ => 0))
+    have ⟨_, _⟩ := hMax (compListMNodes c) (compListMNodes d)
+      (c.queries (fun _ => 1) (fun _ => 0)) (d.queries (fun _ => 1) (fun _ => 0))
     simp only [substQueryComp, Comp.cost, Comp.queries, compListMNodes]; omega
   | caseOpt e n s ihn ihs =>
-    have := substExpr_cost_le envMap hEnv e
-    have := ihn envMap hEnv rExpr
-    have hs := ihs (liftEnv1 envMap) (envMap_liftEnv1_cost hEnv) (exprWk1 rExpr); rw [exprWk1_cost] at hs
-    have := hMaxL (compListMNodes n) (compListMNodes s) (n.queries (fun _ => 1) (fun _ => 0)) (s.queries (fun _ => 1) (fun _ => 0))
-    have := hMaxR (compListMNodes n) (compListMNodes s) (n.queries (fun _ => 1) (fun _ => 0)) (s.queries (fun _ => 1) (fun _ => 0))
+    have := substExpr_cost_le envMap hEnv e; have := ihn envMap hEnv rExpr
+    have hs := ihs (liftEnv1 envMap) (envMap_liftEnv1_cost hEnv) (exprWk1 rExpr)
+    rw [exprWk1_cost] at hs
+    have ⟨_, _⟩ := hMax (compListMNodes n) (compListMNodes s)
+      (n.queries (fun _ => 1) (fun _ => 0)) (s.queries (fun _ => 1) (fun _ => 0))
     simp only [substQueryComp, Comp.cost, Comp.queries, compListMNodes]; omega
   | caseSum e l r ihl ihr =>
     have := substExpr_cost_le envMap hEnv e
     have hl := ihl (liftEnv1 envMap) (envMap_liftEnv1_cost hEnv) (exprWk1 rExpr)
     have hr := ihr (liftEnv1 envMap) (envMap_liftEnv1_cost hEnv) (exprWk1 rExpr)
     rw [exprWk1_cost] at hl hr
-    have := hMaxL (compListMNodes l) (compListMNodes r) (l.queries (fun _ => 1) (fun _ => 0)) (r.queries (fun _ => 1) (fun _ => 0))
-    have := hMaxR (compListMNodes l) (compListMNodes r) (l.queries (fun _ => 1) (fun _ => 0)) (r.queries (fun _ => 1) (fun _ => 0))
+    have ⟨_, _⟩ := hMax (compListMNodes l) (compListMNodes r)
+      (l.queries (fun _ => 1) (fun _ => 0)) (r.queries (fun _ => 1) (fun _ => 0))
     simp only [substQueryComp, Comp.cost, Comp.queries, compListMNodes]; omega
   | sample s e =>
     have := substExpr_cost_le envMap hEnv e; have := expr_cost_pos e
@@ -2018,19 +1700,20 @@ theorem substQueryComp_cost_le {S : Sig} {O : Ops S}
     simp only [substQueryComp, Comp.cost, Expr.cost, exprWk1_cost, Comp.queries, compListMNodes]; omega
   | query g e =>
     have := substExpr_cost_le envMap hEnv e; have := expr_cost_pos e; have := hQuery g
-    simp only [substQueryComp, Comp.cost, Expr.cost, callBinaryComp_cost, Comp.queries, compListMNodes]; omega
+    simp only [substQueryComp, Comp.cost, Expr.cost, callBinaryComp_cost, Comp.queries, compListMNodes]
+    omega
   | iter n e body ih =>
     have := substExpr_cost_le envMap hEnv e; have := expr_cost_pos e
     have hb := ih (liftEnvFst envMap) (envMap_liftEnvFst_cost hEnv) (.snd (.var .zero))
     simp only [Expr.cost] at hb
-    have := hLoopMul n _ _ _ _ _ hb
+    have := substQueryComp_cost_loop_arith n _ _ _ _ _ (by omega)
     simp only [substQueryComp, Comp.cost, Expr.cost, Comp.queries, compListMNodes]; omega
   | foldM K l z f ih =>
     have := substExpr_cost_le envMap hEnv l; have := expr_cost_pos l
     have := substExpr_cost_le envMap hEnv z; have := expr_cost_pos z
     have hf := ih (liftEnvFold envMap) (envMap_liftEnvFold_cost hEnv) (.snd (.var (.succ .zero)))
     simp only [Expr.cost] at hf
-    have := hLoopMul K _ _ _ _ _ hf
+    have := substQueryComp_cost_loop_arith K _ _ _ _ _ (by omega)
     simp only [substQueryComp, Comp.cost, Expr.cost, Comp.queries, compListMNodes]; omega
   | findM K l p ih =>
     have hl := substExpr_cost_le envMap hEnv l; have hl1 := expr_cost_pos l
@@ -2038,66 +1721,107 @@ theorem substQueryComp_cost_le {S : Sig} {O : Ops S}
     | zero => simp only [substQueryComp, Comp.cost, Expr.cost, Comp.queries, compListMNodes]; omega
     | succ K =>
       dsimp only [substQueryComp]; split_ifs with hc0
-      · exact hNoQ envMap hEnv rExpr _ hc0 (by
+      · exact listM_noQ_cost mapSamp qEx hSamp envMap hEnv rExpr _ hc0 (by
           have := comp_cost_pos p
-          have : 1 * 2 ≤ (K + 1) * (p.cost + 1) := Nat.mul_le_mul (by omega) (by omega)
+          have := Nat.mul_le_mul (show 1 ≤ K + 1 by omega) (show 2 ≤ p.cost + 1 by omega)
           simp only [Comp.cost]; omega)
       · have hp := ih (liftEnvPred2 (x := .prod (.opt (listElemTy l)) rStTy) envMap)
           (envMap_liftEnvPred2_cost hEnv) (.snd (.var (.succ .zero)))
+        have hq1 := qPos_of_mul_ne_zero (K := K) (by simpa [Comp.queries] using hc0)
         simp only [Expr.cost] at hp
         simp only [Comp.cost, Expr.cost, Comp.queries, compListMNodes]
-        exact findM_cost_arith K _ _ _ _ _ _ _ _ hl hl1 (hQPos (K := K) (by simpa [Comp.queries] using hc0)) hp
+        set sq := (substQueryComp mapSamp qImpl (liftEnvPred2 envMap) (.snd (.var (.succ .zero))) p).cost
+        set M := max (sq + (1 + 1 + max (1 + 1) 1 + 1 + (1 + 1) + 1 + 1) + 1) (1 + 1)
+        have h := listM_cost_arith K _ _ rExpr.cost (M + 4) 6 p.cost _ _ _ hl hl1
+          (listM_step_arith (M + 4) 6 sq p.cost _ _ _ hq1 (by omega) (by omega))
+        have h1 : 2 * ((substExpr envMap l).cost + (1 + rExpr.cost + 1) +
+              (K + 1) * ((1 + 1) + M + 1 + 1) + 1) =
+            2 * (substExpr envMap l).cost + 2 * rExpr.cost + (K + 1) * (2 * (M + 4)) + 6 := by ring
+        omega
   | anyM K l p ih =>
     have hl := substExpr_cost_le envMap hEnv l; have hl1 := expr_cost_pos l
     cases K with
     | zero => simp only [substQueryComp, Comp.cost, Expr.cost, Comp.queries, compListMNodes]; omega
     | succ K =>
       dsimp only [substQueryComp]; split_ifs with hc0
-      · exact hNoQ envMap hEnv rExpr _ hc0 (by
+      · exact listM_noQ_cost mapSamp qEx hSamp envMap hEnv rExpr _ hc0 (by
           have := comp_cost_pos p
-          have : 1 * 2 ≤ (K + 1) * (p.cost + 1) := Nat.mul_le_mul (by omega) (by omega)
+          have := Nat.mul_le_mul (show 1 ≤ K + 1 by omega) (show 2 ≤ p.cost + 1 by omega)
           simp only [Comp.cost]; omega)
       · have hp := ih (liftEnvPred2 (x := .prod .bool rStTy) envMap)
           (envMap_liftEnvPred2_cost hEnv) (.snd (.var (.succ .zero)))
+        have hq1 := qPos_of_mul_ne_zero (K := K) (by simpa [Comp.queries] using hc0)
         simp only [Expr.cost] at hp
         simp only [Comp.cost, Expr.cost, Comp.queries, compListMNodes]
-        exact anyM_cost_arith K _ _ _ _ _ _ _ _ hl hl1 (hQPos (K := K) (by simpa [Comp.queries] using hc0)) hp
+        set sq := (substQueryComp mapSamp qImpl (liftEnvPred2 envMap) (.snd (.var (.succ .zero))) p).cost
+        set M := max (1 + 1) sq
+        have h := listM_cost_arith K _ _ rExpr.cost (M + 4) 6 p.cost _ _ _ hl hl1
+          (listM_step_arith (M + 4) 6 sq p.cost _ _ _ hq1 (by omega) (by omega))
+        have h1 : 2 * ((substExpr envMap l).cost + (1 + rExpr.cost + 1) +
+              (K + 1) * ((1 + 1) + M + 1 + 1) + 1) =
+            2 * (substExpr envMap l).cost + 2 * rExpr.cost + (K + 1) * (2 * (M + 4)) + 6 := by ring
+        omega
   | mapM K l f ih =>
     have hl := substExpr_cost_le envMap hEnv l; have hl1 := expr_cost_pos l
     cases K with
     | zero => simp only [substQueryComp, Comp.cost, Expr.cost, Comp.queries, compListMNodes]; omega
     | succ K =>
       dsimp only [substQueryComp]; split_ifs with hc0
-      · exact hNoQ envMap hEnv rExpr _ hc0 (by
+      · exact listM_noQ_cost mapSamp qEx hSamp envMap hEnv rExpr _ hc0 (by
           have := comp_cost_pos f
-          have : 1 * 2 ≤ (K + 1) * (f.cost + 1) := Nat.mul_le_mul (by omega) (by omega)
+          have := Nat.mul_le_mul (show 1 ≤ K + 1 by omega) (show 2 ≤ f.cost + 1 by omega)
           simp only [Comp.cost]; omega)
       · have hf := ih (liftEnvPred2 (x := .prod (.list (compRetTy f)) rStTy) envMap)
           (envMap_liftEnvPred2_cost hEnv) (.snd (.var (.succ .zero)))
+        have hq1 := qPos_of_mul_ne_zero (K := K) (by simpa [Comp.queries] using hc0)
         simp only [Expr.cost] at hf
         simp only [Comp.cost, Expr.cost, Comp.queries, compListMNodes]
-        exact mapM_cost_arith K _ _ _ _ _ _ _ _ hl hl1 (hQPos (K := K) (by simpa [Comp.queries] using hc0)) hf
+        set sq := (substQueryComp mapSamp qImpl (liftEnvPred2 envMap) (.snd (.var (.succ .zero))) f).cost
+        have h := listM_cost_arith K _ _ rExpr.cost (sq + 16) 28 f.cost _ _ _ hl hl1
+          (listM_step_arith (sq + 16) 28 sq f.cost _ _ _ hq1 (by omega) (by omega))
+        have h1 : 2 * (((substExpr envMap l).cost + (1 + rExpr.cost + 1) +
+              (K + 1) * (sq + (((1 + 1) + (1 + 1) + 1) + (1 + 1) + 1 + 1) + 1 + 1) + 1) +
+            (((1 + 1) + 1 + (K + 1) * ((1 + 1 + 1 + 1) + 1) + 1) +
+              ((1 + (1 + 1) + 1) + 1) + 1) + 1) =
+            2 * (substExpr envMap l).cost + 2 * rExpr.cost + (K + 1) * (2 * (sq + 16)) + 28 := by ring
+        omega
   | consumeFirstM K l p mk ih =>
     have hl := substExpr_cost_le envMap hEnv l; have hl1 := expr_cost_pos l
     cases K with
     | zero => simp only [substQueryComp, Comp.cost, Expr.cost, Comp.queries, compListMNodes]; omega
     | succ K =>
       dsimp only [substQueryComp]; split_ifs with hc0
-      · exact hNoQ envMap hEnv rExpr _ hc0 (by
+      · exact listM_noQ_cost mapSamp qEx hSamp envMap hEnv rExpr _ hc0 (by
           have := comp_cost_pos p; have := expr_cost_pos mk
-          have : 1 * 3 ≤ (K + 1) * (p.cost + mk.cost + 1) := Nat.mul_le_mul (by omega) (by omega)
+          have := Nat.mul_le_mul (show 1 ≤ K + 1 by omega) (show 3 ≤ p.cost + mk.cost + 1 by omega)
           simp only [Comp.cost]; omega)
       · have hmk := substExpr_cost_le
           (liftEnvMk3 (y := .prod .bool rStTy)
             (x := .prod (.prod .bool (.list (listElemTy l))) rStTy) envMap)
           (envMap_liftEnvMk3_cost hEnv) mk
-        have hmk1 := expr_cost_pos mk
         have hp := ih (liftEnvPred2 (x := .prod (.prod .bool (.list (listElemTy l))) rStTy) envMap)
           (envMap_liftEnvPred2_cost hEnv) (.snd (.var (.succ .zero)))
+        have hq1 := qPos_of_mul_ne_zero (K := K) (by simpa [Comp.queries] using hc0)
         simp only [Expr.cost] at hp
         simp only [Comp.cost, Expr.cost, Comp.queries, compListMNodes]
-        exact consumeFirstM_cost_arith K _ _ _ _ _ _ _ _ _ _ hl hl1 hmk hmk1
-          (hQPos (K := K) (by simpa [Comp.queries] using hc0)) hp
+        set sq := (substQueryComp mapSamp qImpl (liftEnvPred2 envMap) (.snd (.var (.succ .zero))) p).cost
+        set smk := (substExpr (liftEnvMk3 envMap) mk).cost
+        set M := max (((1 + (1 + (1 + 1 + 1) + 1) + 1) + (1 + 1) + 1) + 1)
+          (sq + ((1 + 1) + max (((1 + (smk + (1 + 1 + 1) + 1) + 1) + (1 + 1) + 1) + 1)
+            (((1 + (1 + (1 + 1 + 1) + 1) + 1) + (1 + 1) + 1) + 1) + 1) + 1)
+        have h := listM_cost_arith K _ _ rExpr.cost (M + 10) 42 (p.cost + mk.cost)
+          (p.queries qEx (fun _ => 0)) (p.queries (fun _ => 1) (fun _ => 0)) (compListMNodes p)
+          hl hl1
+          (by have : 96 * (compListMNodes p + 1) * p.queries (fun _ => 1) (fun _ => 0) =
+                96 * compListMNodes p * p.queries (fun _ => 1) (fun _ => 0) +
+                96 * p.queries (fun _ => 1) (fun _ => 0) := by ring
+              omega)
+        have h1 : 2 * (((substExpr envMap l).cost + ((1 + 1 + 1) + rExpr.cost + 1) +
+              (K + 1) * ((1 + 1 + 1) + M + 1 + 1) + 1) +
+            ((((1 + 1 + 1) + 1 + (K + 1) * ((1 + 1 + 1 + 1) + 1) + 1) +
+              ((((1 + 1 + 1) + 1 + 1) + (1 + 1) + 1) + 1) + 1)) + 1) =
+            2 * (substExpr envMap l).cost + 2 * rExpr.cost + (K + 1) * (2 * (M + 10)) + 42 := by ring
+        omega
 
 theorem substQueryRed_totalQueries_le {S : Sig} {O : Ops S}
     {ι₁ : Type} {T₁ : OracleSpec ι₁} {I₁ : Iface S T₁}
@@ -2461,65 +2185,29 @@ theorem liftFsExpr_eval {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
     (e : Expr (atomicFsOps ℓ Pt C encT) Γ t) (ρ : Env Γ) :
     (liftFsExpr (Dh := Dh) (encPt := encPt) (lam := lam) e).eval ρ = e.eval ρ := by
   induction e with
-  | var v => rfl
-  | unit => rfl
-  | bool b => rfl
-  | nat n => rfl
-  | add a b iha ihb => simp [liftFsExpr, Expr.eval, iha, ihb]
-  | sub a b iha ihb => simp [liftFsExpr, Expr.eval, iha, ihb]
-  | mulK k a iha => simp [liftFsExpr, Expr.eval, iha]
-  | divK k a iha => simp [liftFsExpr, Expr.eval, iha]
-  | modK k a iha => simp [liftFsExpr, Expr.eval, iha]
-  | lt a b iha ihb => simp [liftFsExpr, Expr.eval, iha, ihb]
-  | eqN a b iha ihb => simp [liftFsExpr, Expr.eval, iha, ihb]
-  | not a iha => simp [liftFsExpr, Expr.eval, iha]
-  | and a b iha ihb => simp [liftFsExpr, Expr.eval, iha, ihb]
-  | ite c a b ihc iha ihb =>
-    dsimp only [liftFsExpr, Expr.eval]; rw [ihc ρ, iha ρ, ihb ρ]
-  | pair a b iha ihb => simp [liftFsExpr, Expr.eval, iha, ihb]
-  | fst a iha => simp [liftFsExpr, Expr.eval, iha]
-  | snd a iha => simp [liftFsExpr, Expr.eval, iha]
-  | inl a iha => simp [liftFsExpr, Expr.eval, iha]
-  | inr a iha => simp [liftFsExpr, Expr.eval, iha]
-  | none => rfl
-  | some a iha => simp [liftFsExpr, Expr.eval, iha]
-  | caseOpt e n s ihe ihn ihs =>
+  | var _ | unit | bool _ | nat _ | none | nil => rfl
+  | mulK _ _ ih | divK _ _ ih | modK _ _ ih | not _ ih | fst _ ih | snd _ ih
+  | inl _ ih | inr _ ih | some _ ih | len _ ih => simp [liftFsExpr, Expr.eval, ih]
+  | add _ _ ih1 ih2 | sub _ _ ih1 ih2 | lt _ _ ih1 ih2 | eqN _ _ ih1 ih2
+  | and _ _ ih1 ih2 | pair _ _ ih1 ih2 | cons _ _ ih1 ih2 | take _ _ ih1 ih2
+  | appendL _ _ _ ih1 ih2 | tget _ _ ih1 ih2 => simp [liftFsExpr, Expr.eval, ih1, ih2]
+  | ite _ _ _ ih1 ih2 ih3 | tset _ _ _ ih1 ih2 ih3 =>
+    dsimp only [liftFsExpr, Expr.eval]; rw [ih1 ρ, ih2 ρ, ih3 ρ]
+  | op o _ ih => exact congrArg ((atomicFsOps ℓ Pt C encT).eval o) (ih ρ)
+  | caseOpt e _ _ ihe ihn ihs =>
     dsimp only [liftFsExpr, Expr.eval]; rw [ihe ρ]
-    cases e.eval ρ with
-    | none => exact ihn ρ
-    | some x => exact ihs (.cons x ρ)
-  | caseSum e l r ihe ihl ihr =>
+    cases e.eval ρ with | none => exact ihn ρ | some x => exact ihs (.cons x ρ)
+  | caseSum e _ _ ihe ihl ihr =>
     dsimp only [liftFsExpr, Expr.eval]; rw [ihe ρ]
-    cases e.eval ρ with
-    | inl x => exact ihl (.cons x ρ)
-    | inr y => exact ihr (.cons y ρ)
-  | letE e b ihe ihb =>
+    cases e.eval ρ with | inl x => exact ihl (.cons x ρ) | inr y => exact ihr (.cons y ρ)
+  | letE e _ ihe ihb =>
     dsimp only [liftFsExpr, Expr.eval]; rw [ihe ρ]; exact ihb (.cons (e.eval ρ) ρ)
-  | op o a iha =>
-    exact congrArg ((atomicFsOps ℓ Pt C encT).eval o) (iha ρ)
-  | nil => rfl
-  | cons x l ihx ihl => simp [liftFsExpr, Expr.eval, ihx, ihl]
-  | len l ihl => simp [liftFsExpr, Expr.eval, ihl]
-  | take n l ihn ihl => simp [liftFsExpr, Expr.eval, ihn, ihl]
-  | appendL K a b iha ihb => simp [liftFsExpr, Expr.eval, iha, ihb]
-  | findB K l p ihl ihp =>
-    dsimp only [liftFsExpr, Expr.eval]; rw [ihl ρ]
-    congr 1; funext x; exact ihp (.cons x ρ)
-  | anyB K l p ihl ihp =>
-    dsimp only [liftFsExpr, Expr.eval]; rw [ihl ρ]
-    congr 1; funext x; exact ihp (.cons x ρ)
-  | mapB K l f ihl ihf =>
-    dsimp only [liftFsExpr, Expr.eval]; rw [ihl ρ]
-    congr 1; funext x; exact ihf (.cons x ρ)
-  | foldrB K l z f ihl ihz ihf =>
+  | findB _ _ _ ihl ihp | anyB _ _ _ ihl ihp | mapB _ _ _ ihl ihp =>
+    dsimp only [liftFsExpr, Expr.eval]; rw [ihl ρ]; congr 1; funext x; exact ihp (.cons x ρ)
+  | foldrB _ _ _ _ ihl ihz ihf =>
     dsimp only [liftFsExpr, Expr.eval]; rw [ihl ρ, ihz ρ]
     congr 2; funext x acc; exact ihf (.cons x (.cons acc ρ))
-  | tconst a iha =>
-    dsimp only [liftFsExpr, Expr.eval]; funext i; exact iha ρ
-  | tget m i ihm ihi =>
-    dsimp only [liftFsExpr, Expr.eval]; rw [ihm ρ, ihi ρ]
-  | tset m i a ihm ihi iha =>
-    dsimp only [liftFsExpr, Expr.eval]; rw [ihm ρ, ihi ρ, iha ρ]
+  | tconst _ ih => dsimp only [liftFsExpr, Expr.eval]; funext _; exact ih ρ
 
 theorem coinOnlyBaseIface_liftP {ℓ : ℕ} {Pt : Type} {α : Type} (p : ProbComp α) :
     (coinOnlyBaseIface ℓ Pt).liftP p = p := by
@@ -2621,87 +2309,49 @@ theorem liftFsCoinComp_eval {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt] [
     (liftFsCoinComp (Dh := Dh) (encPt := encPt) (lam := lam) c).eval ρ =
       (fsaeadHeaderIface ℓ Pt).liftP (c.eval ρ) := by
   induction c with
-  | ret e =>
-    dsimp only [liftFsCoinComp, Comp.eval]
-    rw [liftFsExpr_eval]; rfl
-  | bind c k ihc ihk =>
-    dsimp only [liftFsCoinComp, Comp.eval]
-    rw [ihc ρ]
-    simp only [ReductionDsl.Iface.liftP, simulateQ_bind]
-    exact bind_congr fun x => ihk (.cons x ρ)
-  | ite b c d ihc ihd =>
-    dsimp only [liftFsCoinComp, Comp.eval]
-    rw [liftFsExpr_eval]
+  | ret _ => dsimp only [liftFsCoinComp, Comp.eval]; rw [liftFsExpr_eval]; rfl
+  | bind _ _ ihc ihk =>
+    dsimp only [liftFsCoinComp, Comp.eval]; rw [ihc ρ]
+    simp only [ReductionDsl.Iface.liftP, simulateQ_bind]; exact bind_congr fun x => ihk (.cons x ρ)
+  | ite b _ _ ihc ihd =>
+    dsimp only [liftFsCoinComp, Comp.eval]; rw [liftFsExpr_eval]
     cases b.eval ρ <;> [exact ihd ρ; exact ihc ρ]
-  | caseOpt e n s ihn ihs =>
-    dsimp only [liftFsCoinComp, Comp.eval]
-    rw [liftFsExpr_eval]
-    cases e.eval ρ with
-    | none => exact ihn ρ
-    | some x => exact ihs (.cons x ρ)
-  | caseSum e l r ihl ihr =>
-    dsimp only [liftFsCoinComp, Comp.eval]
-    rw [liftFsExpr_eval]
-    cases e.eval ρ with
-    | inl x => exact ihl (.cons x ρ)
-    | inr y => exact ihr (.cons y ρ)
-  | sample s e =>
+  | caseOpt e _ _ ihn ihs =>
+    dsimp only [liftFsCoinComp, Comp.eval]; rw [liftFsExpr_eval]
+    cases e.eval ρ with | none => exact ihn ρ | some x => exact ihs (.cons x ρ)
+  | caseSum e _ _ ihl ihr =>
+    dsimp only [liftFsCoinComp, Comp.eval]; rw [liftFsExpr_eval]
+    cases e.eval ρ with | inl x => exact ihl (.cons x ρ) | inr y => exact ihr (.cons y ρ)
+  | sample _ _ =>
     dsimp only [liftFsCoinComp, Comp.eval]
     rw [liftBaseSamp_eval, liftFsExpr_eval, coinOnlyBaseIface_liftP]
   | query g _ => exact nomatch g
-  | iter n e body ihb =>
-    dsimp only [liftFsCoinComp, Comp.eval]
-    rw [liftFsExpr_eval]
-    have hbody : (fun a => (liftFsCoinComp (Dh := Dh) (encPt := encPt) (lam := lam) body).eval (.cons a ρ)) =
-        (fun a => (fsaeadHeaderIface ℓ Pt).liftP (body.eval (.cons a ρ))) :=
-      funext fun a => ihb (.cons a ρ)
-    rw [hbody]
-    exact iterM_liftP (fsaeadHeaderIface ℓ Pt) (fun a => body.eval (.cons a ρ)) n (e.eval ρ)
-  | findM K l p ihp =>
-    dsimp only [liftFsCoinComp, Comp.eval]
-    rw [liftFsExpr_eval]
-    have hp : (fun x => (liftFsCoinComp (Dh := Dh) (encPt := encPt) (lam := lam) p).eval (.cons x ρ)) =
-        (fun x => (fsaeadHeaderIface ℓ Pt).liftP (p.eval (.cons x ρ))) :=
-      funext fun x => ihp (.cons x ρ)
-    rw [hp]
-    exact findML_liftP (fsaeadHeaderIface ℓ Pt) (fun x => p.eval (.cons x ρ)) ((l.eval ρ).take K)
-  | anyM K l p ihp =>
-    dsimp only [liftFsCoinComp, Comp.eval]
-    rw [liftFsExpr_eval]
-    have hp : (fun x => (liftFsCoinComp (Dh := Dh) (encPt := encPt) (lam := lam) p).eval (.cons x ρ)) =
-        (fun x => (fsaeadHeaderIface ℓ Pt).liftP (p.eval (.cons x ρ))) :=
-      funext fun x => ihp (.cons x ρ)
-    rw [hp]
-    exact anyML_liftP (fsaeadHeaderIface ℓ Pt) (fun x => p.eval (.cons x ρ)) ((l.eval ρ).take K)
-  | mapM K l f ihf =>
-    dsimp only [liftFsCoinComp, Comp.eval]
-    rw [liftFsExpr_eval]
-    have hf : (fun x => (liftFsCoinComp (Dh := Dh) (encPt := encPt) (lam := lam) f).eval (.cons x ρ)) =
-        (fun x => (fsaeadHeaderIface ℓ Pt).liftP (f.eval (.cons x ρ))) :=
-      funext fun x => ihf (.cons x ρ)
-    rw [hf]
-    exact mapML_liftP (fsaeadHeaderIface ℓ Pt) (fun x => f.eval (.cons x ρ)) ((l.eval ρ).take K)
-  | consumeFirstM K l p mk ihp =>
-    dsimp only [liftFsCoinComp, Comp.eval]
-    rw [liftFsExpr_eval]
-    have hp : (fun x => (liftFsCoinComp (Dh := Dh) (encPt := encPt) (lam := lam) p).eval (.cons x ρ)) =
-        (fun x => (fsaeadHeaderIface ℓ Pt).liftP (p.eval (.cons x ρ))) :=
-      funext fun x => ihp (.cons x ρ)
-    have hmk : (fun x => (liftFsExpr (Dh := Dh) (encPt := encPt) (lam := lam) mk).eval (.cons x ρ)) =
-        (fun x => mk.eval (.cons x ρ)) :=
-      funext fun x => liftFsExpr_eval mk (.cons x ρ)
-    rw [hp, hmk]
-    exact consumeFirstML_liftP (fsaeadHeaderIface ℓ Pt) (fun x => p.eval (.cons x ρ))
-      (fun x => mk.eval (.cons x ρ)) ((l.eval ρ).take K)
-  | foldM K l z f ihf =>
-    dsimp only [liftFsCoinComp, Comp.eval]
-    rw [liftFsExpr_eval, liftFsExpr_eval]
-    have hf : (fun x acc => (liftFsCoinComp (Dh := Dh) (encPt := encPt) (lam := lam) f).eval (.cons x (.cons acc ρ))) =
-        (fun x acc => (fsaeadHeaderIface ℓ Pt).liftP (f.eval (.cons x (.cons acc ρ)))) :=
-      funext fun x => funext fun acc => ihf (.cons x (.cons acc ρ))
-    rw [hf]
-    exact foldML_liftP (fsaeadHeaderIface ℓ Pt) (fun x acc => f.eval (.cons x (.cons acc ρ)))
-      ((l.eval ρ).take K) (z.eval ρ)
+  | iter n _ _ ihb =>
+    dsimp only [liftFsCoinComp, Comp.eval]; rw [liftFsExpr_eval]
+    rw [show (fun a => (liftFsCoinComp _).eval (.cons a ρ)) = _ from funext fun a => ihb (.cons a ρ)]
+    exact iterM_liftP (fsaeadHeaderIface ℓ Pt) _ n _
+  | findM _ _ _ ihp =>
+    dsimp only [liftFsCoinComp, Comp.eval]; rw [liftFsExpr_eval]
+    rw [show (fun x => (liftFsCoinComp _).eval (.cons x ρ)) = _ from funext fun x => ihp (.cons x ρ)]
+    exact findML_liftP (fsaeadHeaderIface ℓ Pt) _ _
+  | anyM _ _ _ ihp =>
+    dsimp only [liftFsCoinComp, Comp.eval]; rw [liftFsExpr_eval]
+    rw [show (fun x => (liftFsCoinComp _).eval (.cons x ρ)) = _ from funext fun x => ihp (.cons x ρ)]
+    exact anyML_liftP (fsaeadHeaderIface ℓ Pt) _ _
+  | mapM _ _ _ ihf =>
+    dsimp only [liftFsCoinComp, Comp.eval]; rw [liftFsExpr_eval]
+    rw [show (fun x => (liftFsCoinComp _).eval (.cons x ρ)) = _ from funext fun x => ihf (.cons x ρ)]
+    exact mapML_liftP (fsaeadHeaderIface ℓ Pt) _ _
+  | consumeFirstM _ _ _ mk ihp =>
+    dsimp only [liftFsCoinComp, Comp.eval]; rw [liftFsExpr_eval]
+    rw [show (fun x => (liftFsCoinComp _).eval (.cons x ρ)) = _ from funext fun x => ihp (.cons x ρ),
+      show (fun x => (liftFsExpr mk).eval (.cons x ρ)) = _ from funext fun x => liftFsExpr_eval mk _]
+    exact consumeFirstML_liftP (fsaeadHeaderIface ℓ Pt) _ _ _
+  | foldM _ _ _ _ ihf =>
+    dsimp only [liftFsCoinComp, Comp.eval]; rw [liftFsExpr_eval, liftFsExpr_eval]
+    rw [show (fun x acc => (liftFsCoinComp _).eval (.cons x (.cons acc ρ))) = _ from
+      funext fun x => funext fun acc => ihf (.cons x (.cons acc ρ))]
+    exact foldML_liftP (fsaeadHeaderIface ℓ Pt) _ _ _
 
 
 /-! ### `CoinSimEquiv` + `Iface.liftP` monadic combinators -/
@@ -2711,43 +2361,6 @@ theorem coinSimEquiv_liftP_pure {S : Sig} {ι : Type} {T : OracleSpec.{0, 0} ι}
     CoinSimEquiv I.fwdU (pure a) (I.liftP (pure a)) :=
   CoinSimEquiv.of_eq (by simp [Iface.liftP])
 
-theorem coinSimEquiv_liftP_map {S : Sig} {ι : Type} {T : OracleSpec.{0, 0} ι}
-    (I : Iface S T) {α β : Type} (f : α → β) {oa : OracleComp T α} {q : ProbComp α}
-    (h : CoinSimEquiv I.fwdU oa (I.liftP q)) :
-    CoinSimEquiv I.fwdU (f <$> oa) (I.liftP (f <$> q)) :=
-  (h.map f).trans (CoinSimEquiv.of_eq (by simp [Iface.liftP, simulateQ_map]))
-
-theorem coinSimEquiv_liftP_bind_of_support {S : Sig} {ι : Type} {T : OracleSpec.{0, 0} ι}
-    (I : Iface S T) {α β : Type} {oa : OracleComp T α} {q : ProbComp α}
-    {k₁ : α → OracleComp T β} {k₂ : α → ProbComp β}
-    (hoa : CoinSimEquiv I.fwdU oa (I.liftP q))
-    (hk : ∀ a ∈ support q, CoinSimEquiv I.fwdU (k₁ a) (I.liftP (k₂ a))) :
-    CoinSimEquiv I.fwdU (oa >>= k₁) (I.liftP (q >>= k₂)) := by
-  have hmid : CoinSimEquiv I.fwdU (I.liftP q >>= k₁) (I.liftP q >>= fun a => I.liftP (k₂ a)) := by
-    refine ⟨fun {σ} impl himpl s => ?_⟩
-    rw [simulateQ_bind, StateT.run_bind, simulateQ_bind, StateT.run_bind]
-    have hL : ((simulateQ impl (I.liftP q)).run s >>=
-        fun z => (simulateQ impl (k₁ z.1)).run z.2) =ᵈ
-        (q >>= fun a => (simulateQ impl (k₁ a)).run s) := by
-      refine ((Computational.Proofs.ReductionDsl.FsAtomicMacros.evalDistEq_simulateQ_liftP
-        I impl himpl q s).bind fun _ => EvalDistEq.rfl).trans ?_
-      simp only [bind_assoc, pure_bind]
-      exact EvalDistEq.rfl
-    have hR : ((simulateQ impl (I.liftP q)).run s >>=
-        fun z => (simulateQ impl (I.liftP (k₂ z.1))).run z.2) =ᵈ
-        (q >>= fun a => (simulateQ impl (I.liftP (k₂ a))).run s) := by
-      refine ((Computational.Proofs.ReductionDsl.FsAtomicMacros.evalDistEq_simulateQ_liftP
-        I impl himpl q s).bind fun _ => EvalDistEq.rfl).trans ?_
-      simp only [bind_assoc, pure_bind]
-      exact EvalDistEq.rfl
-    have hM : (q >>= fun a => (simulateQ impl (k₁ a)).run s) =ᵈ
-        (q >>= fun a => (simulateQ impl (I.liftP (k₂ a))).run s) :=
-      Computational.Proofs.GameHop.Rnd.evalDistEq_bind_right_of_mem_support q
-        fun a ha => (hk a ha).run_eq impl himpl s
-    exact hL.trans (hM.trans hR.symm)
-  exact ((hoa.bind fun a => CoinSimEquiv.refl (k₁ a)).trans hmid).trans
-    (CoinSimEquiv.of_eq (by simp [Iface.liftP, simulateQ_bind]))
-
 theorem coinSimEquiv_liftP_map_bind_of_support {S : Sig} {ι : Type} {T : OracleSpec.{0, 0} ι}
     (I : Iface S T) {α α' β : Type} (f : α → α')
     {oa : OracleComp T α'} {q : ProbComp α}
@@ -2755,32 +2368,33 @@ theorem coinSimEquiv_liftP_map_bind_of_support {S : Sig} {ι : Type} {T : Oracle
     (hoa : CoinSimEquiv I.fwdU oa (I.liftP (f <$> q)))
     (hk : ∀ a ∈ support q, CoinSimEquiv I.fwdU (k₁ (f a)) (I.liftP (k₂ a))) :
     CoinSimEquiv I.fwdU (oa >>= k₁) (I.liftP (q >>= k₂)) := by
-  have hmid : CoinSimEquiv I.fwdU (I.liftP (f <$> q) >>= k₁)
-      (I.liftP (q >>= k₂)) := by
-    refine ⟨fun {σ} impl himpl s => ?_⟩
+  have hmid : CoinSimEquiv I.fwdU (I.liftP (f <$> q) >>= k₁) (I.liftP (q >>= k₂)) := ⟨by
+    intro σ impl himpl s
     rw [simulateQ_bind, StateT.run_bind]
     have hL : ((simulateQ impl (I.liftP (f <$> q))).run s >>=
         fun z => (simulateQ impl (k₁ z.1)).run z.2) =ᵈ
-        (q >>= fun a => (simulateQ impl (k₁ (f a))).run s) := by
-      refine ((Computational.Proofs.ReductionDsl.FsAtomicMacros.evalDistEq_simulateQ_liftP
-        I impl himpl (f <$> q) s).bind fun _ => EvalDistEq.rfl).trans ?_
-      simp only [bind_map_left, bind_assoc, pure_bind]
-      exact EvalDistEq.rfl
+        (q >>= fun a => (simulateQ impl (k₁ (f a))).run s) :=
+      ((Computational.Proofs.ReductionDsl.FsAtomicMacros.evalDistEq_simulateQ_liftP
+        I impl himpl (f <$> q) s).bind fun _ => EvalDistEq.rfl).trans
+        (by simp only [bind_map_left, bind_assoc, pure_bind]; exact EvalDistEq.rfl)
     have hR : (simulateQ impl (I.liftP (q >>= k₂))).run s =ᵈ
         (q >>= fun a => (simulateQ impl (I.liftP (k₂ a))).run s) := by
-      have h1 : I.liftP (q >>= k₂) = (I.liftP q >>= fun a => I.liftP (k₂ a)) := by
-        simp [Iface.liftP, simulateQ_bind]
-      rw [h1, simulateQ_bind, StateT.run_bind]
-      refine ((Computational.Proofs.ReductionDsl.FsAtomicMacros.evalDistEq_simulateQ_liftP
-        I impl himpl q s).bind fun _ => EvalDistEq.rfl).trans ?_
-      simp only [bind_assoc, pure_bind]
-      exact EvalDistEq.rfl
-    have hM : (q >>= fun a => (simulateQ impl (k₁ (f a))).run s) =ᵈ
-        (q >>= fun a => (simulateQ impl (I.liftP (k₂ a))).run s) :=
-      Computational.Proofs.GameHop.Rnd.evalDistEq_bind_right_of_mem_support q
-        fun a ha => (hk a ha).run_eq impl himpl s
-    exact hL.trans (hM.trans hR.symm)
+      rw [show I.liftP (q >>= k₂) = (I.liftP q >>= fun a => I.liftP (k₂ a)) by
+        simp [Iface.liftP, simulateQ_bind], simulateQ_bind, StateT.run_bind]
+      exact ((Computational.Proofs.ReductionDsl.FsAtomicMacros.evalDistEq_simulateQ_liftP
+        I impl himpl q s).bind fun _ => EvalDistEq.rfl).trans
+        (by simp only [bind_assoc, pure_bind]; exact EvalDistEq.rfl)
+    exact hL.trans ((Computational.Proofs.GameHop.Rnd.evalDistEq_bind_right_of_mem_support q
+      fun a ha => (hk a ha).run_eq impl himpl s).trans hR.symm)⟩
   exact (hoa.bind fun a' => CoinSimEquiv.refl (k₁ a')).trans hmid
+
+theorem coinSimEquiv_liftP_bind_of_support {S : Sig} {ι : Type} {T : OracleSpec.{0, 0} ι}
+    (I : Iface S T) {α β : Type} {oa : OracleComp T α} {q : ProbComp α}
+    {k₁ : α → OracleComp T β} {k₂ : α → ProbComp β}
+    (hoa : CoinSimEquiv I.fwdU oa (I.liftP q))
+    (hk : ∀ a ∈ support q, CoinSimEquiv I.fwdU (k₁ a) (I.liftP (k₂ a))) :
+    CoinSimEquiv I.fwdU (oa >>= k₁) (I.liftP (q >>= k₂)) :=
+  coinSimEquiv_liftP_map_bind_of_support I id (by simpa [id_map] using hoa) hk
 
 /-! ## 5. One-Stage Real (`fsImpl`) and Slot (`fsSlotImpl`) Session Handlers -/
 
@@ -2793,6 +2407,26 @@ variable (ℓ : ℕ) (Pt : Type) [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
 local notation "SigA" => (atomicSig ℓ Pt)
 local notation "OpsF" => (atomicFig8Ops ℓ Pt C Dh encPt encT lam)
 local notation "IfaceF" => (fsaeadHeaderIface ℓ Pt)
+local notation "FsSigB" =>
+  (CryptoGames.FSAEAD.Costed.fsSig (BitVec 256) (BitVec 256)
+    (Header Pt × LibsignalMsgPublicPart) Unit (Plain ℓ) LCt)
+local notation "PrgI₀" =>
+  (Iface.withSamp (CryptoGames.PRG.Costed.prgIface FsSigB)
+    (CryptoGames.OTCCA.Costed.idealSamplers
+      (Ty.prod Ty.nat (CryptoGames.FSAEAD.Costed.bt CryptoGames.FSAEAD.Costed.FSort.ad))
+      (CryptoGames.FSAEAD.Costed.bt CryptoGames.FSAEAD.Costed.FSort.ct)
+      (lIdeal C clampedProtoSignalCodec ℓ encT) 1))
+local notation "SlotI₀" =>
+  (CryptoGames.OTCCA.Costed.otccaIface (S := FsSigB)
+    (Ty.prod Ty.nat (CryptoGames.FSAEAD.Costed.bt CryptoGames.FSAEAD.Costed.FSort.ad))
+    (CryptoGames.FSAEAD.Costed.bt CryptoGames.FSAEAD.Costed.FSort.msg)
+    (CryptoGames.FSAEAD.Costed.bt CryptoGames.FSAEAD.Costed.FSort.ct)
+    (lIdeal C clampedProtoSignalCodec ℓ encT) 1)
+local notation "MultiAdIfaceB" =>
+  (fsaeadMultiHeaderAdIface (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
+    (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
+    (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
+    (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32))
 
 abbrev hybSessStTy : Ty SigA :=
   mapTy (hybBaseTy (Pt := Pt) (ℓ := ℓ))
@@ -2807,12 +2441,9 @@ abbrev saltSlotStAtomTy : Ty SigA :=
 /-- Initial `hybSessStTy` expression `(initHSE b, .inl ())` from coin `b : .bool` (`v0`). -/
 @[expose] def initHybSessStExpr : Expr OpsF [.bool] (hybSessStTy ℓ Pt) :=
   liftFsExpr
-    (compilePureExpr (prgZeroMacroBundle (Pt := Pt) C ℓ encT idOf)
-      (Γ := [.bool])
-      (.pair
-        (CryptoGames.FSAEAD.Thm5.Costed.initHSE
-          (CK := BitVec 256) (MK := BitVec 256)
-          (AD := Header Pt × LibsignalMsgPublicPart) (M := Plain ℓ) (C := LCt) (.var .zero))
+    (compilePureExpr (prgZeroMacroBundle (Pt := Pt) C ℓ encT idOf) (Γ := [.bool])
+      (.pair (CryptoGames.FSAEAD.Thm5.Costed.initHSE (CK := BitVec 256) (MK := BitVec 256)
+        (AD := Header Pt × LibsignalMsgPublicPart) (M := Plain ℓ) (C := LCt) (.var .zero))
         (.inl .unit)))
 
 /-- Empty `SaltSlotSt Pt` expression `(none, [])` in `atomicSig ℓ Pt`. -/
@@ -2826,72 +2457,43 @@ Note: multi-session FS-AEAD reductions never issue `corruptReceiver` (`hNoCr` bo
 @[expose] def realTrStep (jPos mSlot : ℕ) :
     Comp OpsF IfaceF [.prod fig8PubAdT PlainT, hybSessStTy ℓ Pt]
       (.prod (.opt lctT) (hybSessStTy ℓ Pt)) :=
-  let ae := lAeadR C clampedProtoSignalCodec ℓ encT idOf
-  let G := lChainPRG C.F
-  let ideal := lIdeal C clampedProtoSignalCodec ℓ encT
-  let I₀ := Iface.withSamp
-    (CryptoGames.PRG.Costed.prgIface
-      (CryptoGames.FSAEAD.Costed.fsSig (BitVec 256) (BitVec 256)
-        (Header Pt × LibsignalMsgPublicPart) Unit (Plain ℓ) LCt))
-    (CryptoGames.OTCCA.Costed.idealSamplers
-      (.prod .nat (CryptoGames.FSAEAD.Costed.bt .ad))
-      (CryptoGames.FSAEAD.Costed.bt .ct) ideal 1)
   let sIdeal : ∀ {Δ}, Expr _ Δ _ → Comp _ _ Δ _ := fun a =>
-    Comp.sample (I := I₀.withSamp _) (Sum.inl (Sum.inr ())) a
-  let src : Comp _ (I₀.withSamp _)
+    Comp.sample (I := (PrgI₀).withSamp _) (Sum.inl (Sum.inr ())) a
+  let src : Comp _ ((PrgI₀).withSamp _)
       [.prod (CryptoGames.FSAEAD.Costed.bt .ad) (CryptoGames.FSAEAD.Costed.bt .msg),
        CryptoGames.FSAEAD.Thm5.Costed.stTy]
       (.prod (.opt (.prod .nat (CryptoGames.FSAEAD.Costed.bt .ct)))
         CryptoGames.FSAEAD.Thm5.Costed.stTy) :=
     .bind (.ret (.pair (.var .zero) (.var (.succ .zero))))
-      (CryptoGames.FSAEAD.Thm5.Costed.transmitBody ae G 1 1
-        maxForwardJumps jPos mSlot sIdeal (some (fun x => sIdeal (.fst x))))
+      (CryptoGames.FSAEAD.Thm5.Costed.transmitBody (lAeadR C clampedProtoSignalCodec ℓ encT idOf)
+        (lChainPRG C.F) 1 1 maxForwardJumps jPos mSlot sIdeal (some (fun x => sIdeal (.fst x))))
   liftFsCoinComp (compilePureComp (prgZeroMacroBundle (Pt := Pt) C ℓ encT idOf) src)
 
 @[expose] def realChStep (jPos mSlot : ℕ) :
     Comp OpsF IfaceF [.prod fig8PubAdT (.prod PlainT PlainT), hybSessStTy ℓ Pt]
       (.prod (.opt lctT) (hybSessStTy ℓ Pt)) :=
-  let ae := lAeadR C clampedProtoSignalCodec ℓ encT idOf
-  let G := lChainPRG C.F
-  let ideal := lIdeal C clampedProtoSignalCodec ℓ encT
-  let I₀ := Iface.withSamp
-    (CryptoGames.PRG.Costed.prgIface
-      (CryptoGames.FSAEAD.Costed.fsSig (BitVec 256) (BitVec 256)
-        (Header Pt × LibsignalMsgPublicPart) Unit (Plain ℓ) LCt))
-    (CryptoGames.OTCCA.Costed.idealSamplers
-      (.prod .nat (CryptoGames.FSAEAD.Costed.bt .ad))
-      (CryptoGames.FSAEAD.Costed.bt .ct) ideal 1)
   let sIdeal : ∀ {Δ}, Expr _ Δ _ → Comp _ _ Δ _ := fun a =>
-    Comp.sample (I := I₀.withSamp _) (Sum.inl (Sum.inr ())) a
-  let src : Comp _ (I₀.withSamp _)
+    Comp.sample (I := (PrgI₀).withSamp _) (Sum.inl (Sum.inr ())) a
+  let src : Comp _ ((PrgI₀).withSamp _)
       [.prod (CryptoGames.FSAEAD.Costed.bt .ad)
         (.prod (CryptoGames.FSAEAD.Costed.bt .msg) (CryptoGames.FSAEAD.Costed.bt .msg)),
        CryptoGames.FSAEAD.Thm5.Costed.stTy]
       (.prod (.opt (.prod .nat (CryptoGames.FSAEAD.Costed.bt .ct)))
         CryptoGames.FSAEAD.Thm5.Costed.stTy) :=
     .bind (.ret (.pair (.var .zero) (.var (.succ .zero))))
-      (CryptoGames.FSAEAD.Thm5.Costed.challengeBody ae G 1 1
-        maxForwardJumps jPos mSlot sIdeal (some (fun x => sIdeal (.fst x))))
+      (CryptoGames.FSAEAD.Thm5.Costed.challengeBody (lAeadR C clampedProtoSignalCodec ℓ encT idOf)
+        (lChainPRG C.F) 1 1 maxForwardJumps jPos mSlot sIdeal (some (fun x => sIdeal (.fst x))))
   liftFsCoinComp (compilePureComp (prgZeroMacroBundle (Pt := Pt) C ℓ encT idOf) src)
 
 @[expose] def realCsStep (qSim : ℕ) (la : Bool) :
     Comp OpsF IfaceF [.unit, hybSessStTy ℓ Pt]
       (.prod (.opt fsSendStT) (hybSessStTy ℓ Pt)) :=
-  let ae := lAeadR C clampedProtoSignalCodec ℓ encT idOf
-  let G := lChainPRG C.F
-  let ideal := lIdeal C clampedProtoSignalCodec ℓ encT
-  let I₀ := Iface.withSamp
-    (CryptoGames.PRG.Costed.prgIface
-      (CryptoGames.FSAEAD.Costed.fsSig (BitVec 256) (BitVec 256)
-        (Header Pt × LibsignalMsgPublicPart) Unit (Plain ℓ) LCt))
-    (CryptoGames.OTCCA.Costed.idealSamplers
-      (.prod .nat (CryptoGames.FSAEAD.Costed.bt .ad))
-      (CryptoGames.FSAEAD.Costed.bt .ct) ideal 1)
-  let src : Comp _ (I₀.withSamp _)
+  let src : Comp _ ((PrgI₀).withSamp _)
       [.unit, CryptoGames.FSAEAD.Thm5.Costed.stTy]
       (.prod (.opt CryptoGames.FSAEAD.Costed.rssTy) CryptoGames.FSAEAD.Thm5.Costed.stTy) :=
     .bind (.ret (.var (.succ .zero)))
-      (CryptoGames.FSAEAD.Thm5.Costed.corruptSenderBody (I₀ := I₀) ae G 1 1 qSim la)
+      (CryptoGames.FSAEAD.Thm5.Costed.corruptSenderBody (I₀ := PrgI₀)
+        (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1 qSim la)
   liftFsCoinComp (compilePureComp (prgZeroMacroBundle (Pt := Pt) C ℓ encT idOf) src)
 
 @[expose] def realCrStep :
@@ -2902,48 +2504,28 @@ Note: multi-session FS-AEAD reductions never issue `corruptReceiver` (`hNoCr` bo
 @[expose] def realDlStep (qSim jPos mSlot : ℕ) (la : Bool) :
     Comp OpsF IfaceF [.prod fig8PubAdT lctT, hybSessStTy ℓ Pt]
       (.prod (.opt (fsRrT PlainT)) (hybSessStTy ℓ Pt)) :=
-  let ae := lAeadR C clampedProtoSignalCodec ℓ encT idOf
-  let G := lChainPRG C.F
-  let ideal := lIdeal C clampedProtoSignalCodec ℓ encT
-  let I₀ := Iface.withSamp
-    (CryptoGames.PRG.Costed.prgIface
-      (CryptoGames.FSAEAD.Costed.fsSig (BitVec 256) (BitVec 256)
-        (Header Pt × LibsignalMsgPublicPart) Unit (Plain ℓ) LCt))
-    (CryptoGames.OTCCA.Costed.idealSamplers
-      (.prod .nat (CryptoGames.FSAEAD.Costed.bt .ad))
-      (CryptoGames.FSAEAD.Costed.bt .ct) ideal 1)
-  let src : Comp _ (I₀.withSamp _)
-      [.prod (CryptoGames.FSAEAD.Costed.bt .ad)
-        (.prod .nat (CryptoGames.FSAEAD.Costed.bt .ct)),
+  let src : Comp _ ((PrgI₀).withSamp _)
+      [.prod (CryptoGames.FSAEAD.Costed.bt .ad) (.prod .nat (CryptoGames.FSAEAD.Costed.bt .ct)),
        CryptoGames.FSAEAD.Thm5.Costed.stTy]
       (.prod (.opt (CryptoGames.FSAEAD.Costed.rrTy (CryptoGames.FSAEAD.Costed.bt .msg)))
         CryptoGames.FSAEAD.Thm5.Costed.stTy) :=
     .bind (.ret (.pair (.var .zero) (.var (.succ .zero))))
-      (CryptoGames.FSAEAD.Thm5.Costed.deliverBody (I₀ := I₀) ae G 1 1
+      (CryptoGames.FSAEAD.Thm5.Costed.deliverBody (I₀ := PrgI₀)
+        (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1
         maxForwardJumps qSim jPos mSlot la (some (fun _ => .ret .none)))
   liftFsCoinComp (compilePureComp (prgZeroMacroBundle (Pt := Pt) C ℓ encT idOf) src)
 
 @[expose] def realIjStep (qSim jPos mSlot : ℕ) (la : Bool) :
     Comp OpsF IfaceF [.prod fig8PubAdT lctT, hybSessStTy ℓ Pt]
       (.prod (.opt (fsRrT PlainT)) (hybSessStTy ℓ Pt)) :=
-  let ae := lAeadR C clampedProtoSignalCodec ℓ encT idOf
-  let G := lChainPRG C.F
-  let ideal := lIdeal C clampedProtoSignalCodec ℓ encT
-  let I₀ := Iface.withSamp
-    (CryptoGames.PRG.Costed.prgIface
-      (CryptoGames.FSAEAD.Costed.fsSig (BitVec 256) (BitVec 256)
-        (Header Pt × LibsignalMsgPublicPart) Unit (Plain ℓ) LCt))
-    (CryptoGames.OTCCA.Costed.idealSamplers
-      (.prod .nat (CryptoGames.FSAEAD.Costed.bt .ad))
-      (CryptoGames.FSAEAD.Costed.bt .ct) ideal 1)
-  let src : Comp _ (I₀.withSamp _)
-      [.prod (CryptoGames.FSAEAD.Costed.bt .ad)
-        (.prod .nat (CryptoGames.FSAEAD.Costed.bt .ct)),
+  let src : Comp _ ((PrgI₀).withSamp _)
+      [.prod (CryptoGames.FSAEAD.Costed.bt .ad) (.prod .nat (CryptoGames.FSAEAD.Costed.bt .ct)),
        CryptoGames.FSAEAD.Thm5.Costed.stTy]
       (.prod (.opt (CryptoGames.FSAEAD.Costed.rrTy (CryptoGames.FSAEAD.Costed.bt .msg)))
         CryptoGames.FSAEAD.Thm5.Costed.stTy) :=
     .bind (.ret (.pair (.var .zero) (.var (.succ .zero))))
-      (CryptoGames.FSAEAD.Thm5.Costed.injectBody (I₀ := I₀) ae G 1 1
+      (CryptoGames.FSAEAD.Thm5.Costed.injectBody (I₀ := PrgI₀)
+        (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1
         maxForwardJumps qSim jPos mSlot la (some (fun _ => .ret .none)))
   liftFsCoinComp (compilePureComp (prgZeroMacroBundle (Pt := Pt) C ℓ encT idOf) src)
 
@@ -2955,32 +2537,24 @@ Note: multi-session FS-AEAD reductions never issue `corruptReceiver` (`hNoCr` bo
         (.prod ((slotOtccaTargetIface ℓ Pt).cod g) (.tbl (saltSlotStAtomTy ℓ Pt)))
   | .enc =>
     let encStep := liftNoQuerySlotComp (Pt := Pt) (Dh := Dh) (encPt := encPt) (lam := lam)
-      .none .none
-      (compilePureComp (slotSwMacroBundle (Pt := Pt) C ℓ encT idOf)
+      .none .none (compilePureComp (slotSwMacroBundle (Pt := Pt) C ℓ encT idOf)
         (CryptoGames.Ratchet.LibsignalInst.Costed.slotSaltEncC (Γ := [])
           C clampedProtoSignalCodec ℓ encT idOf 1 1 false qSim))
-    -- v0 : .prod slotAdT PlainT (`((slotIdx, ad), m)`), v1 : .tbl saltSlotStAtomTy
     .bind (.ret (.tget (.var (.succ .zero)) (.fst (.fst (.var .zero)))))
-      (.bind
-        (encStep.renameM renId2)
+      (.bind (encStep.renameM renId2)
         (.ret (.pair (.fst (.var .zero))
           (.tset (.var (.succ (.succ (.succ .zero))))
-            (.fst (.fst (.var (.succ (.succ .zero)))))
-            (.snd (.var .zero))))))
+            (.fst (.fst (.var (.succ (.succ .zero))))) (.snd (.var .zero))))))
   | .dec =>
     let decStep := liftNoQuerySlotComp (Pt := Pt) (Dh := Dh) (encPt := encPt) (lam := lam)
-      .none .none
-      (compilePureComp (slotSwMacroBundle (Pt := Pt) C ℓ encT idOf)
+      .none .none (compilePureComp (slotSwMacroBundle (Pt := Pt) C ℓ encT idOf)
         (CryptoGames.Ratchet.LibsignalInst.Costed.slotSaltDecC (Γ := [])
           C clampedProtoSignalCodec ℓ encT idOf 1 1 nf false qSim))
-    -- v0 : .prod slotAdT wireSaltCtT (`((slotIdx, ad), e)`), v1 : .tbl saltSlotStAtomTy
     .bind (.ret (.tget (.var (.succ .zero)) (.fst (.fst (.var .zero)))))
-      (.bind
-        (decStep.renameM renId2)
+      (.bind (decStep.renameM renId2)
         (.ret (.pair (.fst (.var .zero))
           (.tset (.var (.succ (.succ (.succ .zero))))
-            (.fst (.fst (.var (.succ (.succ .zero)))))
-            (.snd (.var .zero))))))
+            (.fst (.fst (.var (.succ (.succ .zero))))) (.snd (.var .zero))))))
 
 abbrev slotSessStTy : Ty SigA :=
   .prod (hybSessStTy ℓ Pt) (.tbl (saltSlotStAtomTy ℓ Pt))
@@ -2989,78 +2563,56 @@ abbrev slotSessStTy : Ty SigA :=
     (c : Comp (atomicFsOps ℓ Pt C encT) (slotOtccaTargetIface ℓ Pt)
       [qTy, hybSessStTy ℓ Pt] (.prod rTy (hybSessStTy ℓ Pt))) :
     Comp OpsF IfaceF [qTy, slotSessStTy ℓ Pt] (.prod rTy (slotSessStTy ℓ Pt)) :=
-  -- v0 : qTy, v1 : (hybSt, saltTbl)
   .bind
-    (substQueryComp
-      (I₁ := slotOtccaTargetIface ℓ Pt) (I₂ := IfaceF)
+    (substQueryComp (I₁ := slotOtccaTargetIface ℓ Pt) (I₂ := IfaceF)
       (fun s {_} e => liftBaseSamp s e)
       (slotOtccaImpl ℓ Pt C Dh encPt encT (idOf := idOf) (lam := lam) nf qSim)
-      envSwapFst2
-      (.snd (.var (.succ .zero)))
-      (liftFsSlotComp c))
+      envSwapFst2 (.snd (.var (.succ .zero))) (liftFsSlotComp c))
     (.ret (.pair (.fst (.fst (.var .zero)))
       (.pair (.snd (.fst (.var .zero))) (.snd (.var .zero)))))
 
 @[expose] def slotTrStep (nf : Bool) (qSim N : ℕ) :
     Comp OpsF IfaceF [.prod fig8PubAdT PlainT, slotSessStTy ℓ Pt]
       (.prod (.opt lctT) (slotSessStTy ℓ Pt)) :=
-  let ae := lAeadR C clampedProtoSignalCodec ℓ encT idOf
-  let G := lChainPRG C.F
-  let ideal := lIdeal C clampedProtoSignalCodec ℓ encT
-  let I₀ := CryptoGames.OTCCA.Costed.otccaIface
-    (S := CryptoGames.FSAEAD.Costed.fsSig (BitVec 256) (BitVec 256)
-      (Header Pt × LibsignalMsgPublicPart) Unit (Plain ℓ) LCt)
-    (.prod .nat (CryptoGames.FSAEAD.Costed.bt .ad))
-    (CryptoGames.FSAEAD.Costed.bt .msg)
-    (CryptoGames.FSAEAD.Costed.bt .ct) ideal 1
   let sIdeal : ∀ {Δ}, Expr _ Δ _ → Comp _ _ Δ _ := fun a =>
-    Comp.sample (I := I₀.withSamp _) (Sum.inl ()) a
+    Comp.sample (I := (SlotI₀).withSamp _) (Sum.inl ()) a
   let sEnc : ∀ {Δ},
       Expr _ Δ (.prod (.prod .nat (CryptoGames.FSAEAD.Costed.bt .ad))
         (CryptoGames.FSAEAD.Costed.bt .msg)) →
-      Comp _ (I₀.withSamp _) Δ (CryptoGames.FSAEAD.Costed.bt .ct) := fun iam =>
-    .bind (Comp.query (I := I₀.withSamp _) CryptoGames.OTCCA.Costed.OtccaTag.enc iam)
+      Comp _ ((SlotI₀).withSamp _) Δ (CryptoGames.FSAEAD.Costed.bt .ct) := fun iam =>
+    .bind (Comp.query (I := (SlotI₀).withSamp _) CryptoGames.OTCCA.Costed.OtccaTag.enc iam)
       (.caseOpt (.var .zero) (sIdeal (.fst (exprWk1 iam))) (.ret (.var .zero)))
-  let src : Comp _ (I₀.withSamp _)
+  let src : Comp _ ((SlotI₀).withSamp _)
       [.prod (CryptoGames.FSAEAD.Costed.bt .ad) (CryptoGames.FSAEAD.Costed.bt .msg),
        CryptoGames.FSAEAD.Thm5.Costed.stTy]
       (.prod (.opt (.prod .nat (CryptoGames.FSAEAD.Costed.bt .ct)))
         CryptoGames.FSAEAD.Thm5.Costed.stTy) :=
     .bind (.ret (.pair (.var .zero) (.var (.succ .zero))))
-      (CryptoGames.FSAEAD.Thm5.Costed.transmitBody ae G 1 1
-        maxForwardJumps N N sIdeal (some sEnc))
+      (CryptoGames.FSAEAD.Thm5.Costed.transmitBody (lAeadR C clampedProtoSignalCodec ℓ encT idOf)
+        (lChainPRG C.F) 1 1 maxForwardJumps N N sIdeal (some sEnc))
   liftSlotHybStep ℓ Pt C Dh encPt encT (idOf := idOf) (lam := lam) nf qSim
     (compilePureComp (multiMacroBundle (Pt := Pt) C ℓ encT idOf) src)
 
 @[expose] def slotChStep (nf : Bool) (qSim N : ℕ) :
     Comp OpsF IfaceF [.prod fig8PubAdT (.prod PlainT PlainT), slotSessStTy ℓ Pt]
       (.prod (.opt lctT) (slotSessStTy ℓ Pt)) :=
-  let ae := lAeadR C clampedProtoSignalCodec ℓ encT idOf
-  let G := lChainPRG C.F
-  let ideal := lIdeal C clampedProtoSignalCodec ℓ encT
-  let I₀ := CryptoGames.OTCCA.Costed.otccaIface
-    (S := CryptoGames.FSAEAD.Costed.fsSig (BitVec 256) (BitVec 256)
-      (Header Pt × LibsignalMsgPublicPart) Unit (Plain ℓ) LCt)
-    (.prod .nat (CryptoGames.FSAEAD.Costed.bt .ad))
-    (CryptoGames.FSAEAD.Costed.bt .msg)
-    (CryptoGames.FSAEAD.Costed.bt .ct) ideal 1
   let sIdeal : ∀ {Δ}, Expr _ Δ _ → Comp _ _ Δ _ := fun a =>
-    Comp.sample (I := I₀.withSamp _) (Sum.inl ()) a
+    Comp.sample (I := (SlotI₀).withSamp _) (Sum.inl ()) a
   let sEnc : ∀ {Δ},
       Expr _ Δ (.prod (.prod .nat (CryptoGames.FSAEAD.Costed.bt .ad))
         (CryptoGames.FSAEAD.Costed.bt .msg)) →
-      Comp _ (I₀.withSamp _) Δ (CryptoGames.FSAEAD.Costed.bt .ct) := fun iam =>
-    .bind (Comp.query (I := I₀.withSamp _) CryptoGames.OTCCA.Costed.OtccaTag.enc iam)
+      Comp _ ((SlotI₀).withSamp _) Δ (CryptoGames.FSAEAD.Costed.bt .ct) := fun iam =>
+    .bind (Comp.query (I := (SlotI₀).withSamp _) CryptoGames.OTCCA.Costed.OtccaTag.enc iam)
       (.caseOpt (.var .zero) (sIdeal (.fst (exprWk1 iam))) (.ret (.var .zero)))
-  let src : Comp _ (I₀.withSamp _)
+  let src : Comp _ ((SlotI₀).withSamp _)
       [.prod (CryptoGames.FSAEAD.Costed.bt .ad)
         (.prod (CryptoGames.FSAEAD.Costed.bt .msg) (CryptoGames.FSAEAD.Costed.bt .msg)),
        CryptoGames.FSAEAD.Thm5.Costed.stTy]
       (.prod (.opt (.prod .nat (CryptoGames.FSAEAD.Costed.bt .ct)))
         CryptoGames.FSAEAD.Thm5.Costed.stTy) :=
     .bind (.ret (.pair (.var .zero) (.var (.succ .zero))))
-      (CryptoGames.FSAEAD.Thm5.Costed.challengeBody ae G 1 1
-        maxForwardJumps N N sIdeal (some sEnc))
+      (CryptoGames.FSAEAD.Thm5.Costed.challengeBody (lAeadR C clampedProtoSignalCodec ℓ encT idOf)
+        (lChainPRG C.F) 1 1 maxForwardJumps N N sIdeal (some sEnc))
   liftSlotHybStep ℓ Pt C Dh encPt encT (idOf := idOf) (lam := lam) nf qSim
     (compilePureComp (multiMacroBundle (Pt := Pt) C ℓ encT idOf) src)
 
@@ -3081,28 +2633,19 @@ abbrev slotSessStTy : Ty SigA :=
 @[expose] def slotDlStep (nf : Bool) (qSim N : ℕ) (la : Bool) :
     Comp OpsF IfaceF [.prod fig8PubAdT lctT, slotSessStTy ℓ Pt]
       (.prod (.opt (fsRrT PlainT)) (slotSessStTy ℓ Pt)) :=
-  let ae := lAeadR C clampedProtoSignalCodec ℓ encT idOf
-  let G := lChainPRG C.F
-  let ideal := lIdeal C clampedProtoSignalCodec ℓ encT
-  let I₀ := CryptoGames.OTCCA.Costed.otccaIface
-    (S := CryptoGames.FSAEAD.Costed.fsSig (BitVec 256) (BitVec 256)
-      (Header Pt × LibsignalMsgPublicPart) Unit (Plain ℓ) LCt)
-    (.prod .nat (CryptoGames.FSAEAD.Costed.bt .ad))
-    (CryptoGames.FSAEAD.Costed.bt .msg)
-    (CryptoGames.FSAEAD.Costed.bt .ct) ideal 1
   let sDec : ∀ {Δ},
       Expr _ Δ (.prod (.prod .nat (CryptoGames.FSAEAD.Costed.bt .ad))
         (CryptoGames.FSAEAD.Costed.bt .ct)) →
-      Comp _ (I₀.withSamp _) Δ (.opt (CryptoGames.FSAEAD.Costed.bt .msg)) := fun iae =>
-    Comp.query (I := I₀.withSamp _) CryptoGames.OTCCA.Costed.OtccaTag.dec iae
-  let src : Comp _ (I₀.withSamp _)
-      [.prod (CryptoGames.FSAEAD.Costed.bt .ad)
-        (.prod .nat (CryptoGames.FSAEAD.Costed.bt .ct)),
+      Comp _ ((SlotI₀).withSamp _) Δ (.opt (CryptoGames.FSAEAD.Costed.bt .msg)) := fun iae =>
+    Comp.query (I := (SlotI₀).withSamp _) CryptoGames.OTCCA.Costed.OtccaTag.dec iae
+  let src : Comp _ ((SlotI₀).withSamp _)
+      [.prod (CryptoGames.FSAEAD.Costed.bt .ad) (.prod .nat (CryptoGames.FSAEAD.Costed.bt .ct)),
        CryptoGames.FSAEAD.Thm5.Costed.stTy]
       (.prod (.opt (CryptoGames.FSAEAD.Costed.rrTy (CryptoGames.FSAEAD.Costed.bt .msg)))
         CryptoGames.FSAEAD.Thm5.Costed.stTy) :=
     .bind (.ret (.pair (.var .zero) (.var (.succ .zero))))
-      (CryptoGames.FSAEAD.Thm5.Costed.deliverBody (I₀ := I₀) ae G 1 1
+      (CryptoGames.FSAEAD.Thm5.Costed.deliverBody (I₀ := SlotI₀)
+        (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1
         maxForwardJumps qSim N N la (some sDec))
   liftSlotHybStep ℓ Pt C Dh encPt encT (idOf := idOf) (lam := lam) nf qSim
     (compilePureComp (multiMacroBundle (Pt := Pt) C ℓ encT idOf) src)
@@ -3110,28 +2653,19 @@ abbrev slotSessStTy : Ty SigA :=
 @[expose] def slotIjStep (nf : Bool) (qSim N : ℕ) (la : Bool) :
     Comp OpsF IfaceF [.prod fig8PubAdT lctT, slotSessStTy ℓ Pt]
       (.prod (.opt (fsRrT PlainT)) (slotSessStTy ℓ Pt)) :=
-  let ae := lAeadR C clampedProtoSignalCodec ℓ encT idOf
-  let G := lChainPRG C.F
-  let ideal := lIdeal C clampedProtoSignalCodec ℓ encT
-  let I₀ := CryptoGames.OTCCA.Costed.otccaIface
-    (S := CryptoGames.FSAEAD.Costed.fsSig (BitVec 256) (BitVec 256)
-      (Header Pt × LibsignalMsgPublicPart) Unit (Plain ℓ) LCt)
-    (.prod .nat (CryptoGames.FSAEAD.Costed.bt .ad))
-    (CryptoGames.FSAEAD.Costed.bt .msg)
-    (CryptoGames.FSAEAD.Costed.bt .ct) ideal 1
   let sDec : ∀ {Δ},
       Expr _ Δ (.prod (.prod .nat (CryptoGames.FSAEAD.Costed.bt .ad))
         (CryptoGames.FSAEAD.Costed.bt .ct)) →
-      Comp _ (I₀.withSamp _) Δ (.opt (CryptoGames.FSAEAD.Costed.bt .msg)) := fun iae =>
-    Comp.query (I := I₀.withSamp _) CryptoGames.OTCCA.Costed.OtccaTag.dec iae
-  let src : Comp _ (I₀.withSamp _)
-      [.prod (CryptoGames.FSAEAD.Costed.bt .ad)
-        (.prod .nat (CryptoGames.FSAEAD.Costed.bt .ct)),
+      Comp _ ((SlotI₀).withSamp _) Δ (.opt (CryptoGames.FSAEAD.Costed.bt .msg)) := fun iae =>
+    Comp.query (I := (SlotI₀).withSamp _) CryptoGames.OTCCA.Costed.OtccaTag.dec iae
+  let src : Comp _ ((SlotI₀).withSamp _)
+      [.prod (CryptoGames.FSAEAD.Costed.bt .ad) (.prod .nat (CryptoGames.FSAEAD.Costed.bt .ct)),
        CryptoGames.FSAEAD.Thm5.Costed.stTy]
       (.prod (.opt (CryptoGames.FSAEAD.Costed.rrTy (CryptoGames.FSAEAD.Costed.bt .msg)))
         CryptoGames.FSAEAD.Thm5.Costed.stTy) :=
     .bind (.ret (.pair (.var .zero) (.var (.succ .zero))))
-      (CryptoGames.FSAEAD.Thm5.Costed.injectBody (I₀ := I₀) ae G 1 1
+      (CryptoGames.FSAEAD.Thm5.Costed.injectBody (I₀ := SlotI₀)
+        (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1
         maxForwardJumps qSim N N la (some sDec))
   liftSlotHybStep ℓ Pt C Dh encPt encT (idOf := idOf) (lam := lam) nf qSim
     (compilePureComp (multiMacroBundle (Pt := Pt) C ℓ encT idOf) src)
@@ -3403,16 +2937,9 @@ and `rSt = (realTbl, slotTbl)` (`v1`):
         (BitVec 256) (BitVec 256) (BitVec 256)
         (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
         (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32))
-      SigA
-      (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0)
-      OpsF
-      (fsaeadMultiHeaderAdIface (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
-        (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
-        (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-        (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
-        sampBV sampBV sampBV ($ᵗ Pt) sampBV)
-      (fsaeadMultiAtomicIface ℓ Pt qep qR B0)
-      (.prod IdKey IdKey) where
+      SigA (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0) OpsF
+      (MultiAdIfaceB sampBV sampBV sampBV ($ᵗ Pt) sampBV)
+      (fsaeadMultiAtomicIface ℓ Pt qep qR B0) (.prod IdKey IdKey) where
   fSort := fSortCKA ℓ Pt
   opMacro := ckaOpMacro ℓ Pt C Dh encPt encT idOf lam B0
   sampMacro := fsMultiSampMacro ℓ Pt C Dh encPt encT lam qep qR B0 sampBV
@@ -3431,11 +2958,7 @@ single-session `fsaeadHeaderIface ℓ Pt` reduction at router `(stage, la, j)` w
 cutoff parameter `qR`, and ratchet skip budget `B0`. -/
 @[expose] def compileFsMultiAtomic (stage la : Bool) (j qep qR B0 : ℕ)
     (R : CostedReduction (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0)
-      (fsaeadMultiHeaderAdIface (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
-        (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
-        (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-        (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
-        ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ Pt) ($ᵗ (BitVec 256)))
+      (MultiAdIfaceB ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ Pt) ($ᵗ (BitVec 256)))
       (CryptoGames.SM.spec (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt))
       (prngSMCodec (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
         (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
@@ -3446,31 +2969,23 @@ cutoff parameter `qR`, and ratchet skip budget `B0`. -/
       (CryptoGames.SM.spec (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt))
       (fig8SmCodec ℓ Pt) .unit .unit .bool .bool :=
   if ℓ < 10 ^ 6 ∧ j ≤ (qep + 2) * B0 + B0 * B0 ∧ qR ≤ B0 then
-    (substQueryRed
-      (I₁ := fsaeadMultiAtomicIface ℓ Pt qep qR B0)
-      (I₂ := IfaceF)
+    substQueryRed (I₁ := fsaeadMultiAtomicIface ℓ Pt qep qR B0) (I₂ := IfaceF)
       (initRouterStExpr ℓ Pt C Dh encPt encT lam)
       (fun s {_} e => Comp.sample (O := OpsF) (I := IfaceF) s e)
       (routerQueryMacro ℓ Pt C Dh encPt encT (idOf := idOf) (lam := lam) stage la j qR)
       (compilePureAuxRed
         (fsMultiPureAuxBundle ℓ Pt C Dh encPt encT idOf lam qep qR B0 ($ᵗ (BitVec 256)))
-        (ckaToFig8Adapters ℓ Pt C Dh encPt encT idOf lam) R))
+        (ckaToFig8Adapters ℓ Pt C Dh encPt encT idOf lam) R)
   else
-    { σ := .unit
-      init := .ret (.pair .unit .unit)
-      handle := .ret (.pair (.inl .none) .unit)
-      finish := .ret (.bool false) }
+    { σ := .unit, init := .ret (.pair .unit .unit),
+      handle := .ret (.pair (.inl .none) .unit), finish := .ret (.bool false) }
 
 /-- Compile a multi-session `fsaeadMultiHeaderAdIface` 6-oracle `SM.specDF` reduction `R` to an
 atomic single-session `fsaeadHeaderIface ℓ Pt` reduction at router `(stage, la, j)` with epoch bound
 `qep`, cutoff parameter `qR`, and ratchet skip budget `B0`. -/
 @[expose] def compileFsMultiDFAtomic (stage la : Bool) (j qep qR B0 : ℕ)
     (R : CostedReduction (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0)
-      (fsaeadMultiHeaderAdIface (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
-        (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
-        (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-        (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
-        ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ Pt) ($ᵗ (BitVec 256)))
+      (MultiAdIfaceB ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ Pt) ($ᵗ (BitVec 256)))
       (CryptoGames.SM.specDF (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt))
       (prngSMCodecDF (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
         (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
@@ -3481,20 +2996,16 @@ atomic single-session `fsaeadHeaderIface ℓ Pt` reduction at router `(stage, la
       (CryptoGames.SM.specDF (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt))
       (fig8SmCodecDF ℓ Pt) .unit .unit .bool .bool :=
   if ℓ < 10 ^ 6 ∧ j ≤ (qep + 2) * B0 + B0 * B0 ∧ qR ≤ B0 then
-    (substQueryRed
-      (I₁ := fsaeadMultiAtomicIface ℓ Pt qep qR B0)
-      (I₂ := IfaceF)
+    substQueryRed (I₁ := fsaeadMultiAtomicIface ℓ Pt qep qR B0) (I₂ := IfaceF)
       (initRouterStExpr ℓ Pt C Dh encPt encT lam)
       (fun s {_} e => Comp.sample (O := OpsF) (I := IfaceF) s e)
       (routerQueryMacro ℓ Pt C Dh encPt encT (idOf := idOf) (lam := lam) stage la j qR)
       (compilePureAuxRed
         (fsMultiPureAuxBundle ℓ Pt C Dh encPt encT idOf lam qep qR B0 ($ᵗ (BitVec 256)))
-        (ckaDFToFig8Adapters ℓ Pt C Dh encPt encT idOf lam) R))
+        (ckaDFToFig8Adapters ℓ Pt C Dh encPt encT idOf lam) R)
   else
-    { σ := .unit
-      init := .ret (.pair .unit .unit)
-      handle := .ret (.pair (.inl .none) .unit)
-      finish := .ret (.bool false) }
+    { σ := .unit, init := .ret (.pair .unit .unit),
+      handle := .ret (.pair (.inl .none) .unit), finish := .ret (.bool false) }
 
 
 end RouterDSL

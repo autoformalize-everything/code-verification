@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Arm64.Trusted.ISA.Eval
+public import AsmCore.Pure.SimdOps
 
 /-!
 # Pure AdvSIMD / NEON Evaluators & Classification Predicates (`VDec.IR.SimdPure`)
@@ -28,7 +28,7 @@ set_option autoImplicit false
 
 namespace VDec.IR
 
-open Arm64
+open AsmCore
 
 /-! ## 1. Encoding Validity & Read-Modify-Write Predicates -/
 

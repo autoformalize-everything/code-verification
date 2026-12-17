@@ -25,7 +25,7 @@ use crate::llvm_oracle::{OracleIndex, ParamKind};
 use crate::monadic_emit;
 use crate::pure_emit;
 use anyhow::{Context, Result};
-use rust_obj2lean::untrusted_dwarf::DwarfObject;
+use elf2lean::untrusted_dwarf::DwarfObject;
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt::Write as _;
@@ -247,7 +247,7 @@ pub struct CloneCluster {
 }
 
 /// Family of non-identical generic monomorphizations sharing a base generic function stem
-/// (candidates for parametric proof reuse via `ProofLib.VDec.Transfer.MonoReuse`).
+/// (candidates for shared parametric proof templates).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct GenericFamily {
     pub stem: String,
@@ -3001,7 +3001,7 @@ fn strip_text_section_prefix(s: &str) -> &str {
 /// 1. LLVM/MIR compiler oracle (`MirFunction.raw_path`),
 /// 2. Demangled `debug_name` / export names containing `<...>` generic arguments,
 /// 3. Rust v0 (`_RI...`), Rust legacy (`_ZN...17h<hex>E`), or C++ Itanium (`_Z...`) mangled
-///    generic/template symbols demangled via `rust_obj2lean`.
+///    generic/template symbols demangled via `elf2lean`.
 fn extract_generic_stem(
     atom: &ParsedCodeAtom,
     export_names: &[String],
@@ -3055,7 +3055,7 @@ fn extract_generic_stem(
     }
     for sym in mangled_cands {
         if sym.starts_with("_RI") {
-            let demangled = rust_obj2lean::trusted_extractor::demangle_rust_symbol(sym);
+            let demangled = elf2lean::trusted_extractor::demangle_rust_symbol(sym);
             if demangled != sym {
                 let stem = strip_generic_args(&demangled);
                 if !stem.is_empty() {
@@ -3064,7 +3064,7 @@ fn extract_generic_stem(
             }
         }
         if sym.starts_with("_ZN") {
-            let demangled = rust_obj2lean::trusted_extractor::demangle_rust_symbol(sym);
+            let demangled = elf2lean::trusted_extractor::demangle_rust_symbol(sym);
             let is_rust_legacy_hashed = sym.ends_with('E')
                 && sym.len() >= 20
                 && sym[sym.len() - 20..sym.len() - 1].starts_with("17h")
@@ -3079,7 +3079,7 @@ fn extract_generic_stem(
             }
         }
         if let Some(cpp_short) =
-            rust_obj2lean::untrusted_atoms::cxx_demangle::demangle_cpp_short(sym)
+            elf2lean::untrusted_atoms::cxx_demangle::demangle_cpp_short(sym)
         {
             if cpp_short.contains('<') && cpp_short.contains('>') {
                 let stem = strip_generic_args(&cpp_short);
@@ -3094,7 +3094,7 @@ fn extract_generic_stem(
 }
 
 /// Group lifted, non-`clone_of` atoms that share a generic function stem into parametric
-/// [`GenericFamily`] entries (for `ProofLib.VDec.Transfer.MonoReuse` proof sharing).
+/// [`GenericFamily`] entries for shared proof templates.
 pub fn cluster_generic_families(
     nodes: &BTreeMap<String, FnPlanNode>,
     code_atoms: &[ParsedCodeAtom],
@@ -3251,7 +3251,7 @@ pub fn format_plan_markdown(plan: &CratePlan) -> String {
         let extra_insts: usize = plan.generic_families.iter().map(|f| f.members.len()).sum();
         let _ = writeln!(
             out,
-            "| Generic Families | `{}` (`{}` sibling instantiations for `MonoReuse`) |",
+            "| Generic Families | `{}` (`{}` sibling instantiations) |",
             plan.generic_families.len(),
             extra_insts
         );
@@ -3587,7 +3587,7 @@ pub fn emit_planned_decompile_toml(plan: &CratePlan, opts: &TomlPlanOptions<'_>)
         let extra_insts: usize = plan.generic_families.iter().map(|f| f.members.len()).sum();
         let _ = writeln!(
             out,
-            "\n# Parametric generic monomorphization families ({} families, {} sibling instantiations; reuse via ProofLib.VDec.Transfer.MonoReuse)",
+            "\n# Parametric generic monomorphization families ({} families, {} sibling instantiations)",
             plan.generic_families.len(),
             extra_insts
         );
@@ -4355,7 +4355,7 @@ mod tests {
                 emit_high: true,
             },
         );
-        assert!(toml.contains("ProofLib.VDec.Transfer.MonoReuse"));
+        assert!(toml.contains("Parametric generic monomorphization families"));
         assert!(toml.contains("my_crate::Codec::decode"));
 
         // Oracle MIR stem takes precedence over raw v0/legacy names:

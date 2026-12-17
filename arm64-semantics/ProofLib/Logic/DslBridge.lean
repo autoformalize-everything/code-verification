@@ -38,6 +38,8 @@ import ProofLib.Process.ElfInit
      (`abiCallOk_to_subroutine_ok_with`, `abiCallOk_fixedX18_to_subroutine_ok_core`) supporting
      `.sysv`, `.fixedX18`, and `.fixedX18PreserveTpidr` over arbitrary `CpuState OsExt VmExt`
      without Linux `SigStateInv` or `Program.pureMem`.
+  5. Pure-memory non-vacuity witness patching helpers (`patchRw`, `patchRw_in`, `patchRw_other`,
+     `patchRw_self`, `patchRw_userVaMapped`, `patchRw_elfCodeLoaded`).
 -/
 
 set_option autoImplicit false
@@ -1054,10 +1056,15 @@ theorem abiCallOk_to_subroutine_ok {α : Type}
   haveI : ∀ (_pc' : BitVec 64) (rb' : MachineRegs),
       SepNoStop (StackBelow s0.sp cap ∗ abiSpec.post (MachineRegs.ofState s0) rb') :=
     fun _ rb' => @sepNoStop_sepConj _ _ (sepNoStop_stackBelow _ _) (hns_post rb')
+  have hsig_s0 : SigStateInvState s0 :=
+    ⟨hwf.2.1.1, hwf.2.1.2, by
+      have hr := hwf.2.2
+      cases hrl : s0.os.rlimits with
+      | mk a d f => rw [hrl] at hr; rcases hr with ⟨rfl, rfl, rfl⟩; rfl⟩
   have hreach :=
     Reaches.ground_adequacy_stepReaches
       (hrun := haapcs.2.1) (hpc := haapcs.1)
-      (hva := hwf.1) (hsig := hwf.2)
+      (hva := hwf.1) (hsig := hsig_s0)
       (hd := hd_g) (hm := hm_tot_g)
       (hfrozen := hfrozen s0.mem hcode)
       (hctx := hctx s0.mem hcode)
@@ -1141,7 +1148,8 @@ theorem refProcessInputs_valid : refProcessInputs.Valid := by
   · refine ⟨by decide, by decide, ⟨by decide, by decide⟩, by decide,
       ⟨by decide, by simp [refProcessInputs]⟩, by simp [refProcessInputs],
       by decide, by simp [refProcessInputs]⟩
-  · refine ⟨⟨by decide, by decide⟩, ⟨by decide, by decide⟩, by decide, by decide, by decide⟩
+  · refine ⟨⟨⟨by decide, by decide⟩, ⟨by decide, by decide⟩, by decide, by decide, by decide,
+      by decide⟩, ⟨rfl, rfl, rfl⟩⟩
   · refine ⟨⟨by simp [refProcessInputs], by simp [refProcessInputs]⟩,
       by simp [refProcessInputs], by simp [refProcessInputs],
       by simp [refProcessInputs], by simp [refProcessInputs]⟩
@@ -1194,14 +1202,14 @@ private theorem except_bind_ok {ε α β : Type} {m : Except ε α} {f : α → 
 private theorem loadState_extract {img : ElfImage} {inputs : ProcessInputs} {s0 : State}
     (hload : img.loadState inputs = .ok s0) :
     img.WellFormed = true ∧
-    ∃ (sp : BitVec 64) (stackRegion : Snapshot.Region),
+    ∃ (sp : BitVec 64) (stackRegion : Snapshot.Region) (stackBase : BitVec 64) (stackLen : Nat),
       buildInitialStack img inputs = .ok (sp, stackRegion) ∧
       stackRegion.perm = Perm.rw ∧
       s0.mem = Mem.mapZero ⟨Snapshot.loadCellAt (img.segments ++ [stackRegion])⟩
-        (BitVec.ofNat 64 (inputs.init.stackTop.toNat - inputs.init.stackSize))
-        inputs.init.stackSize ∧
+        stackBase stackLen ∧
       s0.sigMask = 0#64 ∧
-      s0.sigPending = 0#64 := by
+      s0.sigPending = 0#64 ∧
+      s0.os.rlimits = inputs.init.rlimits := by
   unfold ElfImage.loadState at hload
   dsimp only at hload
   have h1 := except_ite_err_ok hload
@@ -1212,9 +1220,10 @@ private theorem loadState_extract {img : ElfImage} {inputs : ProcessInputs} {s0 
   have h2 := except_ite_err_ok h1.2
   have h3 := except_ite_err_ok h2.2
   obtain ⟨⟨sp, stackRegion⟩, hst, hs0⟩ := except_bind_ok h3.2
-  simp only [Pure.pure, Except.pure, Except.ok.injEq] at hs0
+  have hs0' := (except_ite_err_ok (except_ite_err_ok hs0).2).2
+  simp only [Pure.pure, Except.pure, Except.ok.injEq] at hs0'
   have hstack_perm : stackRegion.perm = Perm.rw := by
-    unfold buildInitialStack at hst
+    unfold buildInitialStack buildInitialStackFor at hst
     dsimp only [Bind.bind, Pure.pure, Except.pure] at hst
     obtain ⟨_, hst⟩ := by first | exact except_ite_err_ok hst | exact except_bind_ite_err_ok hst
     obtain ⟨_, hst⟩ := by first | exact except_ite_err_ok hst | exact except_bind_ite_err_ok hst
@@ -1225,8 +1234,12 @@ private theorem loadState_extract {img : ElfImage} {inputs : ProcessInputs} {s0 
     obtain ⟨_, hst⟩ := by first | exact except_ite_err_ok hst | exact except_bind_ite_err_ok hst
     obtain ⟨_, hst⟩ := by first | exact except_ite_err_ok hst | exact except_bind_ite_err_ok hst
     obtain ⟨_, hst⟩ := by first | exact except_ite_err_ok hst | exact except_bind_ite_err_ok hst
+    obtain ⟨_, hst⟩ := by first | exact except_ite_err_ok hst | exact except_bind_ite_err_ok hst
+    obtain ⟨_, hst⟩ := by first | exact except_ite_err_ok hst | exact except_bind_ite_err_ok hst
+    obtain ⟨_, hst⟩ := by first | exact except_ite_err_ok hst | exact except_bind_ite_err_ok hst
     exact (congrArg (fun x => x.2.perm) (Except.ok.inj hst)).symm
-  exact ⟨hwf, sp, stackRegion, hst, hstack_perm, by rw [← hs0], by rw [← hs0]; rfl, by rw [← hs0]; rfl⟩
+  exact ⟨hwf, sp, stackRegion, _, _, hst, hstack_perm,
+    by rw [← hs0'], by rw [← hs0']; rfl, by rw [← hs0']; rfl, by rw [← hs0']⟩
 
 /-- Any memory `m` satisfying `Specs.Dsl.ElfCodeLoaded img m` agrees byte-for-byte with any
     loaded state `s_ref` (`img.loadState inputs = .ok s_ref`) on every `Perm.rx` and `Perm.ro`
@@ -1242,7 +1255,7 @@ theorem elfCodeLoaded_agrees_with_loadState {elfBytes : List (BitVec 8)} {img : 
       m.isLazyFree a = false ∧
       m.read8 a = s_ref.mem.read8 a := by
   let _ := hparse
-  obtain ⟨hwf, sp, stackRegion, _, hstack_perm, hmem_eq, _, _⟩ := loadState_extract hload
+  obtain ⟨hwf, sp, stackRegion, stackBase, stackLen, _, hstack_perm, hmem_eq, _, _, _⟩ := loadState_extract hload
   intro a hrxro
   have hcell_base :
       ∃ p v b, Snapshot.loadCellAt (img.segments ++ [stackRegion]) a = some (some (p, v), b) ∧
@@ -1250,8 +1263,7 @@ theorem elfCodeLoaded_agrees_with_loadState {elfBytes : List (BitVec 8)} {img : 
         (p = Perm.rx ∨ p = Perm.ro) := by
     have hc_eq : s_ref.mem.cells a =
         (Mem.mapZero ⟨Snapshot.loadCellAt (img.segments ++ [stackRegion])⟩
-          (BitVec.ofNat 64 (inputs.init.stackTop.toNat - inputs.init.stackSize))
-          inputs.init.stackSize).cells a := by rw [hmem_eq]
+          stackBase stackLen).cells a := by rw [hmem_eq]
     dsimp only [Mem.mapZero] at hc_eq
     cases hc : Snapshot.loadCellAt (img.segments ++ [stackRegion]) a with
     | none =>
@@ -1292,7 +1304,7 @@ theorem elfCodeLoaded_agrees_with_loadState {elfBytes : List (BitVec 8)} {img : 
       rcases hp_rxro with h | h <;> rw [h] at hreg_perm <;> cases hreg_perm
   have hreg_rxro : reg.perm = Perm.rx ∨ reg.perm = Perm.ro := hreg_perm ▸ hp_rxro
   have hreg_bound : reg.start.toNat + reg.bytes.length ≤ 2 ^ 64 := by
-    simp only [ElfImage.WellFormed, Bool.and_eq_true, List.all_eq_true,
+    simp only [ElfImage.WellFormedFor, Bool.and_eq_true, List.all_eq_true,
       decide_eq_true_eq] at hwf
     exact Nat.le_trans (hwf.2 reg hreg_in) (Nat.le_of_lt img.brkStart.isLt)
   have ha_bounds : reg.start.toNat ≤ a.toNat ∧ a.toNat < reg.start.toNat + reg.bytes.length := by
@@ -1396,8 +1408,8 @@ theorem elfCodeLoaded_of_loadState {elfBytes : List (BitVec 8)} {img : ElfImage}
     (hload : img.loadState inputs = .ok s0) :
     Specs.Dsl.ElfCodeLoaded img s0.mem := by
   let _ := hparse
-  obtain ⟨hwf, sp, stackRegion, _, _, hmem_eq, _, _⟩ := loadState_extract hload
-  simp only [ElfImage.WellFormed, Bool.and_eq_true, List.all_eq_true,
+  obtain ⟨hwf, sp, stackRegion, stackBase, stackLen, _, _, hmem_eq, _, _, _⟩ := loadState_extract hload
+  simp only [ElfImage.WellFormedFor, Bool.and_eq_true, List.all_eq_true,
     decide_eq_true_eq] at hwf
   have hdisj : regionsDisjointAndAligned img.segments = true := hwf.1.1.1.2
   intro reg hreg_mem _ i hi
@@ -1430,7 +1442,7 @@ theorem elfCodeLoaded_of_loadState {elfBytes : List (BitVec 8)} {img : ElfImage}
           | nil =>
             exact ⟨fun _ h => (nomatch h), rfl⟩
           | cons q2 qs2 =>
-            unfold regionsDisjointAndAligned at hd
+            unfold regionsDisjointAndAlignedFor at hd
             simp only [Bool.and_eq_true, decide_eq_true_eq] at hd
             have htail : regionsDisjointAndAligned (q2 :: qs2) = true := hd.2
             have hchain : ∀ r ∈ (q2 :: qs2), q2.start.toNat ≤ r.start.toNat := by
@@ -1440,7 +1452,7 @@ theorem elfCodeLoaded_of_loadState {elfBytes : List (BitVec 8)} {img : ElfImage}
                 intro r hr; rw [List.mem_singleton] at hr; subst hr; exact Nat.le_refl _
               | cons q3 qs3 ih2 =>
                 intro r hr
-                unfold regionsDisjointAndAligned at htail
+                unfold regionsDisjointAndAlignedFor at htail
                 simp only [Bool.and_eq_true, decide_eq_true_eq] at htail
                 rcases List.mem_cons.mp hr with rfl | hr'
                 · exact Nat.le_refl _
@@ -1474,8 +1486,7 @@ theorem elfCodeLoaded_of_loadState {elfBytes : List (BitVec 8)} {img : ElfImage}
   rw [hmem_eq]
   have hm_cells :
       (Mem.mapZero ⟨Snapshot.loadCellAt (img.segments ++ [stackRegion])⟩
-        (BitVec.ofNat 64 (inputs.init.stackTop.toNat - inputs.init.stackSize))
-        inputs.init.stackSize).cells a = some (some (reg.perm, v), reg.bytes[i]'hi) := by
+        stackBase stackLen).cells a = some (some (reg.perm, v), reg.bytes[i]'hi) := by
     simp [Mem.mapZero, Mem.perm, hcell]
   refine ⟨?_, ?_, ?_⟩
   · dsimp only [Mem.perm]; rw [hm_cells]
@@ -1483,16 +1494,17 @@ theorem elfCodeLoaded_of_loadState {elfBytes : List (BitVec 8)} {img : ElfImage}
   · dsimp only [Mem.read8]; rw [hm_cells]
 
 /-- Every state produced by `ElfImage.loadState` on valid inputs satisfies
-    `Specs.Dsl.WellFormedEntry s0` (`UserVaMapped ∧ SigStateInv`). -/
+    `Specs.Dsl.WellFormedEntry s0` (`UserVaMapped ∧ SigStateInv ∧ RlimitsValid`). -/
 theorem wellFormedEntry_of_loadState {img : ElfImage} {inputs : ProcessInputs} {s0 : State}
     (hvalid : inputs.Valid)
     (hload : img.loadState inputs = .ok s0) :
     Specs.Dsl.WellFormedEntry s0 := by
-  obtain ⟨_, _, _, _, _, _, hmask, hpend⟩ := loadState_extract hload
-  refine ⟨elf_loadState_userVaMapped hvalid.2.1.2.top_aligned.2 hload, ?_⟩
-  unfold Specs.Dsl.SigStateInv
-  rw [hmask, hpend]
-  exact ⟨BitVec.zero_and, BitVec.zero_and⟩
+  obtain ⟨_, _, _, _, _, _, _, _, hmask, hpend, hrlim⟩ := loadState_extract hload
+  refine ⟨elf_loadState_userVaMapped hvalid.2.1.2.1.top_aligned.2 hload, ?_, ?_⟩
+  · unfold Specs.Dsl.SigStateInv
+    rw [hmask, hpend]
+    exact ⟨BitVec.zero_and, BitVec.zero_and⟩
+  · rw [hrlim]; exact hvalid.2.1.2.2
 
 /-- Typeclass witnessing that a persistent code/rodata assertion `P` can be transported from any
     reference loaded state `s_ref` to any memory `m` satisfying `Specs.Dsl.ElfCodeLoaded img m`. -/
@@ -1616,7 +1628,11 @@ theorem memPool_elfFrozenDom_of_loadState_carve {elfBytes : List (BitVec 8)} {im
   have hagree := elfCodeLoaded_agrees_with_loadState hparse hload hcode
   have hupd_P : memPool s_ref.mem dom_ref ⊢ |==> P :=
     Entails.trans (hcarve s_ref hload) (bupd_mono (sepConj_elim_left P Q))
-  obtain ⟨h_P, _, hP_at⟩ := GroundHoldsAt.of_memPool_bupd hwf_ref.1 hwf_ref.2 hupd_P
+  obtain ⟨h_P, _, hP_at⟩ := GroundHoldsAt.of_memPool_bupd hwf_ref.1
+    ⟨hwf_ref.2.1.1, hwf_ref.2.1.2, by
+      have hr := hwf_ref.2.2
+      cases hrl : s_ref.os.rlimits with
+      | mk a d f => rw [hrl] at hr; rcases hr with ⟨rfl, rfl, rfl⟩; rfl⟩ hupd_P
   exact hcode_p.transport hcode_ref hcode hagree hP_at
 
 /-- Whole-ELF `Specs.Dsl.ElfLib.subroutineOk` convenience wrapper around `abiCallOk_to_subroutine_ok`. -/
@@ -1722,12 +1738,109 @@ theorem abiCallOk_to_elfLib_rustSubroutineOk {σ α : Type} [Specs.Dsl.ToBaseSpe
 theorem dsl_init_of_stateBaseWorldAt_bupd (g : VaGranularity) {s0 : State} {rb : MachineRegs}
     {P : AtomSep.SepProp} [SepNoStop P]
     (hwf : Specs.Dsl.WellFormedEntry s0)
-    (hupd : stateBaseWorldAt g s0 ⊢ |==> (regsOwn rb ∗ P)) :
+    (hupd : stateBaseWorldAt g s0 ⊢ |==> (regsOwn rb ∗ P))
+    (hstd : s0.fs.stdioClosed = 0#3 := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_stdioClosed_of_eq; (with_reducible assumption); rfl)
+      | (apply _root_.AtomSep.fs_stdioClosed_of_initFsState; (with_reducible assumption); rfl))
+    (hfd1 : ∃ d, s0.fs.fds 1#64 = some d ∧ d.kind = .stdio ∧ d.accMode.canWrite = true := by
+      first
+      | exact ⟨stdioOutFd, rfl, rfl, rfl⟩
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_stdioFd1_of_eq; (with_reducible assumption); rfl)
+      | (apply _root_.AtomSep.fs_stdioFd1_of_initFsState; (with_reducible assumption); rfl))
+    (hfd2 : ∃ d, s0.fs.fds 2#64 = some d ∧ d.kind = .stdio ∧ d.accMode.canWrite = true := by
+      first
+      | exact ⟨stdioOutFd, rfl, rfl, rfl⟩
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_stdioFd2_of_eq; (with_reducible assumption); rfl)
+      | (apply _root_.AtomSep.fs_stdioFd2_of_initFsState; (with_reducible assumption); rfl)) :
     rb = MachineRegs.ofState s0 ∧ Specs.Dsl.Satisfies (toDslAt s0 P) s0.mem := by
-  obtain ⟨hrb, h, hm, hp⟩ := GroundHoldsAt.of_stateBaseWorldAt_bupd g hwf.1 hwf.2 hupd
+  obtain ⟨hrb, h, hm, hp⟩ := GroundHoldsAt.of_stateBaseWorldAt_bupd g hwf.1
+    ⟨hwf.2.1.1, hwf.2.1.2, by
+      have hr := hwf.2.2
+      cases hrl : s0.os.rlimits with
+      | mk a d f => rw [hrl] at hr; rcases hr with ⟨rfl, rfl, rfl⟩; rfl⟩ hupd hstd hfd1 hfd2
   refine ⟨hrb, ofGroundHeap h, ?_, (ofGroundHeap_matches_iff h s0.mem).mpr hm⟩
   dsimp only [toDslAt]
   simpa using hp
+
+/-- Pure memory patch setting `[addr, addr + bs.length)` to `Perm.rw` with `bs`. -/
+@[expose] def patchRw (m : Memory) (addr : BitVec 64) (bs : List (BitVec 8)) : Memory where
+  cells := fun a =>
+    if h : (a - addr).toNat < bs.length then some (some (Perm.rw, {}), bs[(a - addr).toNat]'h)
+    else m.cells a
+
+/-- Reading an address inside `[addr, addr + bs.length)` yields the patched `Perm.rw` cell. -/
+theorem patchRw_in {m : Memory} {addr a : BitVec 64} {bs : List (BitVec 8)}
+    (hin : (a - addr).toNat < bs.length) :
+    (patchRw m addr bs).cells a = some (some (Perm.rw, {}), bs[(a - addr).toNat]'hin) := by
+  dsimp only [patchRw]
+  simp only [hin, ↓reduceDIte]
+
+/-- Addresses outside `[addr, addr + bs.length)` are untouched by `patchRw`. -/
+theorem patchRw_other {m : Memory} {addr a : BitVec 64} {bs : List (BitVec 8)}
+    (hout : ¬ ((a - addr).toNat < bs.length)) :
+    (patchRw m addr bs).cells a = m.cells a := by
+  dsimp only [patchRw]
+  simp only [hout, ↓reduceDIte]
+
+/-- Reading at offset `i < bs.length` from `addr` after `patchRw` observes `Perm.rw`,
+    non-lazy-free, and byte `bs[i]`. -/
+theorem patchRw_self {m : Memory} {addr : BitVec 64} {bs : List (BitVec 8)}
+    (hbound : addr.toNat + bs.length ≤ 2 ^ 64) :
+    ∀ i (hi : i < bs.length),
+      (patchRw m addr bs).perm (addr + BitVec.ofNat 64 i) = some Perm.rw ∧
+      (patchRw m addr bs).isLazyFree (addr + BitVec.ofNat 64 i) = false ∧
+      (patchRw m addr bs).read8 (addr + BitVec.ofNat 64 i) = bs[i]'hi := by
+  intro i hi
+  have hsub : ((addr + BitVec.ofNat 64 i) - addr).toNat = i := by
+    rw [BitVec.add_comm addr (BitVec.ofNat 64 i), BitVec.add_sub_cancel, BitVec.toNat_ofNat]
+    exact Nat.mod_eq_of_lt (by omega)
+  have hlt : ((addr + BitVec.ofNat 64 i) - addr).toNat < bs.length := by omega
+  have hcell : (patchRw m addr bs).cells (addr + BitVec.ofNat 64 i) =
+      some (some (Perm.rw, {}), bs[i]'hi) := by
+    rw [patchRw_in hlt]
+    simp [hsub]
+  exact ⟨by simp [Mem.perm, hcell], by simp [Mem.isLazyFree, hcell],
+    by simp [Mem.read8, hcell]⟩
+
+/-- Patching a range within `[0, USER_VA_LIMIT)` preserves `Specs.Dsl.UserVaMapped`. -/
+theorem patchRw_userVaMapped {m : Memory} {addr : BitVec 64} {bs : List (BitVec 8)}
+    (hm : Specs.Dsl.UserVaMapped m)
+    (hva : addr.toNat + bs.length ≤ USER_VA_LIMIT) :
+    Specs.Dsl.UserVaMapped (patchRw m addr bs) := by
+  intro a hmap
+  by_cases hhit : (a - addr).toNat < bs.length
+  · have hlim : USER_VA_LIMIT < 2 ^ 64 := by decide
+    have ha_lt := a.isLt
+    by_cases hle : addr.toNat ≤ a.toNat
+    · rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr hle)] at hhit; omega
+    · rw [BitVec.toNat_sub] at hhit; omega
+  · have hperm : (patchRw m addr bs).perm a = m.perm a := by
+      dsimp only [Mem.perm]
+      rw [patchRw_other hhit]
+    rw [hperm] at hmap
+    exact hm a hmap
+
+/-- Patching a range disjoint from every frozen RX/RO segment preserves
+    `Specs.Dsl.ElfCodeLoaded`. -/
+theorem patchRw_elfCodeLoaded {img : ElfImage} {m : Memory}
+    {addr : BitVec 64} {bs : List (BitVec 8)}
+    (hcode : Specs.Dsl.ElfCodeLoaded img m)
+    (hdisj : ∀ reg ∈ img.segments, (reg.perm = Perm.rx ∨ reg.perm = Perm.ro) →
+      ∀ i, i < reg.bytes.length → ¬ (((reg.start + BitVec.ofNat 64 i) - addr).toNat < bs.length)) :
+    Specs.Dsl.ElfCodeLoaded img (patchRw m addr bs) := by
+  intro reg hreg hrxro i hi
+  have hcell : (patchRw m addr bs).cells (reg.start + BitVec.ofNat 64 i) =
+      m.cells (reg.start + BitVec.ofNat 64 i) :=
+    patchRw_other (hdisj reg hreg hrxro i hi)
+  have hc := hcode reg hreg hrxro i hi
+  exact ⟨by dsimp only [Mem.perm]; rw [hcell]; exact hc.1,
+    by dsimp only [Mem.isLazyFree]; rw [hcell]; exact hc.2.1,
+    by dsimp only [Mem.read8]; rw [hcell]; exact hc.2.2⟩
 
 /-! ## 6. OS- & ABI-Parametric Bridge to `Specs.Dsl.Core` (`subroutine_ok_with`) -/
 
@@ -1766,6 +1879,7 @@ instance : LawfulVmMeta LinuxVmMeta where
     fpsr      := s.fpsr
     dit       := s.dit
     exclFails := s.exclFails
+    sve       := s.sve
     status    := s.status
     os        := {} }
 
@@ -1876,8 +1990,10 @@ theorem userVaMapped_toLinuxMem {V : Type} [VmMeta V] {m : Mem V} (h : UserVaMap
 
 theorem sigStateInv_toLinuxState {OsExt VmExt : Type} [VmMeta VmExt]
     (s : CpuState OsExt VmExt) : SigStateInvState (toLinuxState s) :=
-  show (0#64 : BitVec 64) &&& ~~~0#64 = 0#64 ∧ (0#64 : BitVec 64) &&& ~~~SIGABRT_BIT = 0#64 from
-    ⟨rfl, rfl⟩
+  show (0#64 : BitVec 64) &&& ~~~0#64 = 0#64 ∧
+      (0#64 : BitVec 64) &&& ~~~SIGABRT_BIT = 0#64 ∧
+      ({} : ResourceLimits) = {} from
+    ⟨rfl, rfl, rfl⟩
 
 @[simp] theorem toLinuxMem_write8 {V : Type} [LawfulVmMeta V]
     (m : Mem V) (a : BitVec 64) (val : BitVec 8) :
@@ -2157,6 +2273,8 @@ private theorem noSvcInMem_of_execMemPreserved {V : Type} {m m' : Mem V}
     (s : CpuState OsExt VmExt) (i : BitVec 5) : (toLinuxState s).readVReg64 i = s.readVReg64 i := rfl
 @[simp] private theorem toLinuxState_readVReg32 {OsExt VmExt : Type} [VmMeta VmExt]
     (s : CpuState OsExt VmExt) (i : BitVec 5) : (toLinuxState s).readVReg32 i = s.readVReg32 i := rfl
+@[simp] private theorem toLinuxState_readVReg16 {OsExt VmExt : Type} [VmMeta VmExt]
+    (s : CpuState OsExt VmExt) (i : BitVec 5) : (toLinuxState s).readVReg16 i = s.readVReg16 i := rfl
 @[simp] private theorem toLinuxState_exclWillFail {OsExt VmExt : Type} [VmMeta VmExt]
     (s : CpuState OsExt VmExt) : (toLinuxState s).exclWillFail = s.exclWillFail := rfl
 @[simp] private theorem toLinuxState_checkRegSPAligned {OsExt VmExt : Type} [VmMeta VmExt]
@@ -2196,6 +2314,9 @@ private theorem toLinuxState_writeVReg64 {OsExt VmExt : Type} [VmMeta VmExt]
 private theorem toLinuxState_writeVReg32 {OsExt VmExt : Type} [VmMeta VmExt]
     (s : CpuState OsExt VmExt) (i : BitVec 5) (v : BitVec 32) :
     (toLinuxState s).writeVReg32 i v = toLinuxState (s.writeVReg32 i v) := rfl
+private theorem toLinuxState_writeVReg16 {OsExt VmExt : Type} [VmMeta VmExt]
+    (s : CpuState OsExt VmExt) (i : BitVec 5) (v : BitVec 16) :
+    (toLinuxState s).writeVReg16 i v = toLinuxState (s.writeVReg16 i v) := rfl
 private theorem toLinuxState_advancePC {OsExt VmExt : Type} [VmMeta VmExt] (s : CpuState OsExt VmExt) :
     (toLinuxState s).advancePC = toLinuxState s.advancePC := rfl
 private theorem toLinuxState_setPC {OsExt VmExt : Type} [VmMeta VmExt]
@@ -2306,6 +2427,12 @@ private theorem coreInstRel_writeVReg32 {OsExt VmExt : Type} [VmMeta VmExt] {m0 
     (h : CoreInstRel m0 os0 s s_lin) :
     CoreInstRel m0 os0 (s.writeVReg32 i v) (s_lin.writeVReg32 i v) :=
   ⟨by rw [h.1, toLinuxState_writeVReg32], h.2.1, h.2.2⟩
+
+private theorem coreInstRel_writeVReg16 {OsExt VmExt : Type} [VmMeta VmExt] {m0 : Mem VmExt} {os0 : OsExt}
+    {s : CpuState OsExt VmExt} {s_lin : State} (i : BitVec 5) (v : BitVec 16)
+    (h : CoreInstRel m0 os0 s s_lin) :
+    CoreInstRel m0 os0 (s.writeVReg16 i v) (s_lin.writeVReg16 i v) :=
+  ⟨by rw [h.1, toLinuxState_writeVReg16], h.2.1, h.2.2⟩
 
 private theorem coreInstRel_advancePC {OsExt VmExt : Type} [VmMeta VmExt] {m0 : Mem VmExt} {os0 : OsExt}
     {s : CpuState OsExt VmExt} {s_lin : State} (h : CoreInstRel m0 os0 s s_lin) :
@@ -2882,6 +3009,792 @@ private theorem coreInstRel_execInst_mem_atomics {OsExt VmExt : Type} [LawfulVmM
         | exact hrefl)
   | _ => cases hkind
 
+@[simp] private theorem toLinuxState_sve {OsExt VmExt : Type} [VmMeta VmExt] (s : CpuState OsExt VmExt) :
+    (toLinuxState s).sve = s.sve := rfl
+@[simp] private theorem toLinuxState_readZReg {OsExt VmExt : Type} [VmMeta VmExt]
+    (s : CpuState OsExt VmExt) (i : BitVec 5) : (toLinuxState s).readZReg i = s.readZReg i := rfl
+@[simp] private theorem toLinuxState_readPReg {OsExt VmExt : Type} [VmMeta VmExt]
+    (s : CpuState OsExt VmExt) (i : BitVec 4) : (toLinuxState s).readPReg i = s.readPReg i := rfl
+@[simp] private theorem toLinuxState_readFfr {OsExt VmExt : Type} [VmMeta VmExt]
+    (s : CpuState OsExt VmExt) : (toLinuxState s).readFfr = s.readFfr := rfl
+@[simp] private theorem toLinuxState_spAligned {OsExt VmExt : Type} [VmMeta VmExt]
+    (s : CpuState OsExt VmExt) : (toLinuxState s).spAligned = s.spAligned := rfl
+private theorem toLinuxState_writeZReg {OsExt VmExt : Type} [VmMeta VmExt]
+    (s : CpuState OsExt VmExt) (i : BitVec 5) (v : BitVec 2048) :
+    (toLinuxState s).writeZReg i v = toLinuxState (s.writeZReg i v) := rfl
+private theorem toLinuxState_writePReg {OsExt VmExt : Type} [VmMeta VmExt]
+    (s : CpuState OsExt VmExt) (i : BitVec 4) (v : BitVec 256) :
+    (toLinuxState s).writePReg i v = toLinuxState (s.writePReg i v) := rfl
+private theorem toLinuxState_writeFfr {OsExt VmExt : Type} [VmMeta VmExt]
+    (s : CpuState OsExt VmExt) (v : BitVec 256) :
+    (toLinuxState s).writeFfr v = toLinuxState (s.writeFfr v) := rfl
+
+private theorem coreInstRel_writeZReg {OsExt VmExt : Type} [VmMeta VmExt] {m0 : Mem VmExt} {os0 : OsExt}
+    {s : CpuState OsExt VmExt} {s_lin : State} (i : BitVec 5) (v : BitVec 2048)
+    (h : CoreInstRel m0 os0 s s_lin) :
+    CoreInstRel m0 os0 (s.writeZReg i v) (s_lin.writeZReg i v) :=
+  ⟨by rw [h.1, toLinuxState_writeZReg], h.2.1, h.2.2⟩
+
+private theorem coreInstRel_writePReg {OsExt VmExt : Type} [VmMeta VmExt] {m0 : Mem VmExt} {os0 : OsExt}
+    {s : CpuState OsExt VmExt} {s_lin : State} (i : BitVec 4) (v : BitVec 256)
+    (h : CoreInstRel m0 os0 s s_lin) :
+    CoreInstRel m0 os0 (s.writePReg i v) (s_lin.writePReg i v) :=
+  ⟨by rw [h.1, toLinuxState_writePReg], h.2.1, h.2.2⟩
+
+private theorem coreInstRel_writeFfr {OsExt VmExt : Type} [VmMeta VmExt] {m0 : Mem VmExt} {os0 : OsExt}
+    {s : CpuState OsExt VmExt} {s_lin : State} (v : BitVec 256)
+    (h : CoreInstRel m0 os0 s s_lin) :
+    CoreInstRel m0 os0 (s.writeFfr v) (s_lin.writeFfr v) :=
+  ⟨by rw [h.1, toLinuxState_writeFfr], h.2.1, h.2.2⟩
+
+private def CoreInstRelOpt {OsExt VmExt : Type} [VmMeta VmExt]
+    (m0 : Mem VmExt) (os0 : OsExt) :
+    Option (CpuState OsExt VmExt) → Option State → Prop
+  | none, none => True
+  | some s', some s_lin' => CoreInstRel m0 os0 s' s_lin'
+  | _, _ => False
+
+private theorem coreInstRelOpt_none {OsExt VmExt : Type} [VmMeta VmExt]
+    {m0 : Mem VmExt} {os0 : OsExt} :
+    CoreInstRelOpt m0 os0 none none := trivial
+
+private theorem coreInstRelOpt_some {OsExt VmExt : Type} [VmMeta VmExt]
+    {m0 : Mem VmExt} {os0 : OsExt} {s' : CpuState OsExt VmExt} {s_lin' : State}
+    (h : CoreInstRel m0 os0 s' s_lin') :
+    CoreInstRelOpt m0 os0 (some s') (some s_lin') := h
+
+private theorem coreInstRelOpt_ite {OsExt VmExt : Type} [VmMeta VmExt]
+    {m0 : Mem VmExt} {os0 : OsExt} {c : Prop} [Decidable c]
+    {a b : Option (CpuState OsExt VmExt)} {a' b' : Option State}
+    (ht : c → CoreInstRelOpt m0 os0 a a') (hf : ¬ c → CoreInstRelOpt m0 os0 b b') :
+    CoreInstRelOpt m0 os0 (if c then a else b) (if c then a' else b') := by
+  by_cases hc : c <;> simp only [hc, ↓reduceIte]
+  · exact ht hc
+  · exact hf hc
+
+private def MemOptRel {V : Type} [VmMeta V] (m0 : Mem V) : Option (Mem V) → Option Memory → Prop
+  | none, none => True
+  | some m', some m_lin' => m_lin' = toLinuxMem m' ∧ ExecMemPreserved m0 m'
+  | _, _ => False
+
+private def MemAddrOptRel {V : Type} [VmMeta V] (m0 : Mem V) :
+    Option (Mem V × BitVec 64) → Option (Memory × BitVec 64) → Prop
+  | none, none => True
+  | some (m', a'), some (m_lin', a_lin') =>
+      m_lin' = toLinuxMem m' ∧ a_lin' = a' ∧ ExecMemPreserved m0 m'
+  | _, _ => False
+
+private def MemExcRel {V : Type} [VmMeta V] (m0 : Mem V) :
+    Except String (Mem V) → Except String Memory → Prop
+  | .error e1, .error e2 => e1 = e2
+  | .ok m', .ok m_lin' => m_lin' = toLinuxMem m' ∧ ExecMemPreserved m0 m'
+  | _, _ => False
+
+private theorem memExcRel_ite {V : Type} [VmMeta V] {m0 : Mem V} {c : Prop} [Decidable c]
+    {a b : Except String (Mem V)} {a' b' : Except String Memory}
+    (ht : c → MemExcRel m0 a a') (hf : ¬ c → MemExcRel m0 b b') :
+    MemExcRel m0 (if c then a else b) (if c then a' else b') := by
+  by_cases hc : c
+  · simp only [hc, ↓reduceIte]; exact ht hc
+  · simp only [hc, ↓reduceIte]; exact hf hc
+
+private theorem sve_ite_congr {α : Sort _} {c : Prop} [Decidable c] {a1 a2 b1 b2 : α}
+    (ha : a1 = a2) (hb : b1 = b2) : (if c then a1 else b1) = (if c then a2 else b2) := by
+  split <;> assumption
+
+private theorem canWrite_of_execMemPreserved {V : Type} {m0 m : Mem V} {ea : BitVec 64} {n : Nat}
+    (hm : ExecMemPreserved m0 m) (hcw : m.canWrite ea n = true) :
+    m0.canWrite ea n = true := by
+  unfold Mem.canWrite at hcw ⊢
+  rwa [allPerm_of_perm_eq hm.1 _ n ea] at hcw
+
+@[simp] private theorem toLinuxMem_readMemElem {V : Type} [VmMeta V] (m : Mem V)
+    (msz : SveElemSize) (signed : Bool) (addr : BitVec 64) :
+    Sve.readMemElem (toLinuxMem m) msz signed addr = Sve.readMemElem m msz signed addr := by
+  cases msz <;> simp only [Sve.readMemElem, toLinuxMem_read8, toLinuxMem_read16, toLinuxMem_read32, toLinuxMem_read64]
+
+@[simp] private theorem toLinuxMem_writeMemElem {V : Type} [LawfulVmMeta V] (m : Mem V)
+    (msz : SveElemSize) (addr val : BitVec 64) :
+    toLinuxMem (Sve.writeMemElem m msz addr val) = Sve.writeMemElem (toLinuxMem m) msz addr val := by
+  cases msz <;> simp only [Sve.writeMemElem, toLinuxMem_write8, toLinuxMem_write16, toLinuxMem_write32, toLinuxMem_write64]
+
+private theorem execMemPreserved_writeMemElem {V : Type} [VmMeta V]
+    {m0 m : Mem V} {msz : SveElemSize} {ea val : BitVec 64}
+    (hm : ExecMemPreserved m0 m) (hcw : m.canWrite ea msz.bytes = true) :
+    ExecMemPreserved m0 (Sve.writeMemElem m msz ea val) := by
+  have hcw0 := canWrite_of_execMemPreserved hm hcw
+  cases msz with
+  | B8  => exact execMemPreserved_write8 hm (by simpa using canWrite_not_x_at (k := 0) (by decide) hcw0)
+  | H16 => exact execMemPreserved_write16 hm hcw0
+  | S32 => exact execMemPreserved_write32 hm hcw0
+  | D64 => exact execMemPreserved_write64 hm hcw0
+
+private theorem toLinuxMem_readMemZ_go {V : Type} [VmMeta V] (m : Mem V) :
+    ∀ (rem i : Nat) (curAddr : BitVec 64) (acc : BitVec 2048),
+      Sve.readMemZ.go (toLinuxMem m) rem i curAddr acc = Sve.readMemZ.go m rem i curAddr acc
+  | 0, _, _, _ => rfl
+  | k + 1, i, curAddr, acc => by
+    unfold Sve.readMemZ.go
+    simp only [toLinuxMem_read8]
+    exact toLinuxMem_readMemZ_go m k (i + 1) (curAddr + 1#64) _
+
+@[simp] private theorem toLinuxMem_readMemZ {V : Type} [VmMeta V] (m : Mem V)
+    (addr : BitVec 64) (nBytes : Nat) :
+    Sve.readMemZ (toLinuxMem m) addr nBytes = Sve.readMemZ m addr nBytes :=
+  toLinuxMem_readMemZ_go m nBytes 0 addr 0#2048
+
+private theorem toLinuxMem_writeMemZ_go {V : Type} [LawfulVmMeta V] (zVal : BitVec 2048) :
+    ∀ (rem i : Nat) (curAddr : BitVec 64) (m : Mem V),
+      toLinuxMem (Sve.writeMemZ.go zVal rem i curAddr m) =
+        Sve.writeMemZ.go zVal rem i curAddr (toLinuxMem m)
+  | 0, _, _, _ => rfl
+  | k + 1, i, curAddr, m => by
+    unfold Sve.writeMemZ.go
+    rw [toLinuxMem_writeMemZ_go zVal k (i + 1) (curAddr + 1#64), toLinuxMem_write8]
+
+private theorem toLinuxMem_writeMemZ {V : Type} [LawfulVmMeta V] (m : Mem V)
+    (addr : BitVec 64) (zVal : BitVec 2048) (nBytes : Nat) :
+    toLinuxMem (Sve.writeMemZ m addr zVal nBytes) = Sve.writeMemZ (toLinuxMem m) addr zVal nBytes :=
+  toLinuxMem_writeMemZ_go zVal nBytes 0 addr m
+
+private theorem execMemPreserved_writeMemZ_go {V : Type} [VmMeta V] {m0 : Mem V} (zVal : BitVec 2048) :
+    ∀ (rem i : Nat) (curAddr : BitVec 64) {m : Mem V},
+      ExecMemPreserved m0 m →
+      m0.canWrite curAddr rem = true →
+      ExecMemPreserved m0 (Sve.writeMemZ.go zVal rem i curAddr m)
+  | 0, _, _, _, hm, _ => hm
+  | k + 1, i, curAddr, _, hm, hcw => by
+    unfold Sve.writeMemZ.go
+    simp only [Mem.canWrite, Mem.allPerm, Bool.and_eq_true, Bool.not_eq_true'] at hcw
+    exact execMemPreserved_writeMemZ_go zVal k (i + 1) (curAddr + 1#64)
+      (execMemPreserved_write8 hm hcw.1.2) hcw.2
+
+private theorem execMemPreserved_writeMemZ {V : Type} [VmMeta V] {m0 m : Mem V}
+    (addr : BitVec 64) (zVal : BitVec 2048) (nBytes : Nat)
+    (hm : ExecMemPreserved m0 m) (hcw : m0.canWrite addr nBytes = true) :
+    ExecMemPreserved m0 (Sve.writeMemZ m addr zVal nBytes) :=
+  execMemPreserved_writeMemZ_go zVal nBytes 0 addr hm hcw
+
+private theorem toLinuxMem_readMemP_go {V : Type} [VmMeta V] (m : Mem V) :
+    ∀ (rem i : Nat) (curAddr : BitVec 64) (acc : BitVec 256),
+      Sve.readMemP.go (toLinuxMem m) rem i curAddr acc = Sve.readMemP.go m rem i curAddr acc
+  | 0, _, _, _ => rfl
+  | k + 1, i, curAddr, acc => by
+    unfold Sve.readMemP.go
+    simp only [toLinuxMem_read8]
+    exact toLinuxMem_readMemP_go m k (i + 1) (curAddr + 1#64) _
+
+@[simp] private theorem toLinuxMem_readMemP {V : Type} [VmMeta V] (m : Mem V)
+    (addr : BitVec 64) (nBytes : Nat) :
+    Sve.readMemP (toLinuxMem m) addr nBytes = Sve.readMemP m addr nBytes :=
+  toLinuxMem_readMemP_go m nBytes 0 addr 0#256
+
+private theorem toLinuxMem_writeMemP_go {V : Type} [LawfulVmMeta V] (pVal : BitVec 256) :
+    ∀ (rem i : Nat) (curAddr : BitVec 64) (m : Mem V),
+      toLinuxMem (Sve.writeMemP.go pVal rem i curAddr m) =
+        Sve.writeMemP.go pVal rem i curAddr (toLinuxMem m)
+  | 0, _, _, _ => rfl
+  | k + 1, i, curAddr, m => by
+    unfold Sve.writeMemP.go
+    rw [toLinuxMem_writeMemP_go pVal k (i + 1) (curAddr + 1#64), toLinuxMem_write8]
+
+private theorem toLinuxMem_writeMemP {V : Type} [LawfulVmMeta V] (m : Mem V)
+    (addr : BitVec 64) (pVal : BitVec 256) (nBytes : Nat) :
+    toLinuxMem (Sve.writeMemP m addr pVal nBytes) = Sve.writeMemP (toLinuxMem m) addr pVal nBytes :=
+  toLinuxMem_writeMemP_go pVal nBytes 0 addr m
+
+private theorem execMemPreserved_writeMemP_go {V : Type} [VmMeta V] {m0 : Mem V} (pVal : BitVec 256) :
+    ∀ (rem i : Nat) (curAddr : BitVec 64) {m : Mem V},
+      ExecMemPreserved m0 m →
+      m0.canWrite curAddr rem = true →
+      ExecMemPreserved m0 (Sve.writeMemP.go pVal rem i curAddr m)
+  | 0, _, _, _, hm, _ => hm
+  | k + 1, i, curAddr, _, hm, hcw => by
+    unfold Sve.writeMemP.go
+    simp only [Mem.canWrite, Mem.allPerm, Bool.and_eq_true, Bool.not_eq_true'] at hcw
+    exact execMemPreserved_writeMemP_go pVal k (i + 1) (curAddr + 1#64)
+      (execMemPreserved_write8 hm hcw.1.2) hcw.2
+
+private theorem execMemPreserved_writeMemP {V : Type} [VmMeta V] {m0 m : Mem V}
+    (addr : BitVec 64) (pVal : BitVec 256) (nBytes : Nat)
+    (hm : ExecMemPreserved m0 m) (hcw : m0.canWrite addr nBytes = true) :
+    ExecMemPreserved m0 (Sve.writeMemP m addr pVal nBytes) :=
+  execMemPreserved_writeMemP_go pVal nBytes 0 addr hm hcw
+
+private theorem toLinuxState_execLd1Normal_go {OsExt VmExt : Type} [VmMeta VmExt]
+    (es msz : SveElemSize) (signed : Bool) (s : CpuState OsExt VmExt)
+    (pgVal : BitVec 256) (step : BitVec 64) :
+    ∀ (rem e : Nat) (curAddr : BitVec 64) (acc : BitVec 2048),
+      Sve.execLd1Normal.go es msz signed (toLinuxState s) pgVal step rem e curAddr acc =
+        Sve.execLd1Normal.go es msz signed s pgVal step rem e curAddr acc
+  | 0, _, _, _ => rfl
+  | k + 1, e, curAddr, acc => by
+    unfold Sve.execLd1Normal.go; dsimp only
+    simp only [toLinuxState_mem, toLinuxMem_canRead, toLinuxMem_readMemElem]
+    exact sve_ite_congr (sve_ite_congr rfl (toLinuxState_execLd1Normal_go ..))
+      (toLinuxState_execLd1Normal_go ..)
+
+private theorem coreInstRel_execLd1Normal {OsExt VmExt : Type} [VmMeta VmExt]
+    (es msz : SveElemSize) (signed : Bool) (pg : BitVec 3) (zt : BitVec 5)
+    (addr : BitVec 64) (s : CpuState OsExt VmExt) :
+    CoreInstRel s.mem s.os (Sve.execLd1Normal es msz signed pg zt addr s)
+      (Sve.execLd1Normal es msz signed pg zt addr (toLinuxState s)) := by
+  unfold Sve.execLd1Normal; dsimp only
+  simp only [toLinuxState_sve, toLinuxState_readPReg]
+  rw [toLinuxState_execLd1Normal_go]
+  cases Sve.execLd1Normal.go es msz signed s (s.readPReg (pg.zeroExtend 4))
+      (BitVec.ofNat 64 msz.bytes) (es.lanes s.sve.vlBytes) 0 addr 0#2048 with
+  | none => exact coreInstRel_setStatus _ (coreInstRel_refl s)
+  | some res => exact coreInstRel_advancePC (coreInstRel_writeZReg zt res (coreInstRel_refl s))
+
+private theorem coreInstRel_execLd1 {OsExt VmExt : Type} [VmMeta VmExt]
+    (kind : SveLoadKind) (es msz : SveElemSize) (signed : Bool) (pg : BitVec 3) (zt : BitVec 5)
+    (addr : BitVec 64) (s : CpuState OsExt VmExt) :
+    CoreInstRel s.mem s.os (Sve.execLd1 kind es msz signed pg zt addr s)
+      (Sve.execLd1 kind es msz signed pg zt addr (toLinuxState s)) := by
+  cases kind with
+  | normal | nonTemporal => exact coreInstRel_execLd1Normal es msz signed pg zt addr s
+  | firstFault | nonFault => exact coreInstRel_setStatus _ (coreInstRel_refl s)
+
+private theorem memOptRel_execSt1_go {V : Type} [LawfulVmMeta V] {m0 : Mem V}
+    (es msz : SveElemSize) (pgVal : BitVec 256) (srcVal : BitVec 2048) (step : BitVec 64) :
+    ∀ (rem e : Nat) (curAddr : BitVec 64) (curMem : Mem V),
+      ExecMemPreserved m0 curMem →
+      MemOptRel m0
+        (Sve.execSt1.go es msz pgVal srcVal step rem e curAddr curMem)
+        (Sve.execSt1.go es msz pgVal srcVal step rem e curAddr (toLinuxMem curMem))
+  | 0, _, _, _, hm => ⟨rfl, hm⟩
+  | k + 1, e, curAddr, curMem, hm => by
+    unfold Sve.execSt1.go; dsimp only
+    by_cases hact : Sve.activePredElem pgVal e es.bytes = true
+    · simp only [hact, ↓reduceIte, toLinuxMem_canWrite]
+      by_cases hcw : (!curMem.canWrite curAddr msz.bytes) = true
+      · simp only [hcw, ↓reduceIte]; trivial
+      · simp only [hcw]
+        have hcw' := of_not_not_true hcw
+        rw [← toLinuxMem_writeMemElem]
+        exact memOptRel_execSt1_go es msz pgVal srcVal step k (e + 1) (curAddr + step) _
+          (execMemPreserved_writeMemElem hm hcw')
+    · simp only [hact]
+      exact memOptRel_execSt1_go es msz pgVal srcVal step k (e + 1) (curAddr + step) curMem hm
+
+private theorem coreInstRel_execSt1 {OsExt VmExt : Type} [LawfulVmMeta VmExt]
+    (es msz : SveElemSize) (pg : BitVec 3) (zt : BitVec 5) (addr : BitVec 64)
+    (s : CpuState OsExt VmExt) :
+    CoreInstRel s.mem s.os (Sve.execSt1 es msz pg zt addr s)
+      (Sve.execSt1 es msz pg zt addr (toLinuxState s)) := by
+  unfold Sve.execSt1; dsimp only
+  simp only [toLinuxState_sve, toLinuxState_readPReg, toLinuxState_readZReg, toLinuxState_mem]
+  have hgo := memOptRel_execSt1_go es msz (s.readPReg (pg.zeroExtend 4)) (s.readZReg zt)
+    (BitVec.ofNat 64 msz.bytes) (es.lanes s.sve.vlBytes) 0 addr s.mem (execMemPreserved_refl s.mem)
+  cases h1 : Sve.execSt1.go es msz (s.readPReg (pg.zeroExtend 4)) (s.readZReg zt)
+      (BitVec.ofNat 64 msz.bytes) (es.lanes s.sve.vlBytes) 0 addr s.mem <;>
+    cases h2 : Sve.execSt1.go es msz (s.readPReg (pg.zeroExtend 4)) (s.readZReg zt)
+      (BitVec.ofNat 64 msz.bytes) (es.lanes s.sve.vlBytes) 0 addr (toLinuxMem s.mem) <;>
+    simp only [h1, h2, MemOptRel] at hgo
+  · exact coreInstRel_setStatus _ (coreInstRel_refl s)
+  · exact coreInstRel_advancePC (coreInstRel_setMem (coreInstRel_refl s) hgo.1 hgo.2)
+
+private theorem toLinuxState_execLd1rq_goQuad {OsExt VmExt : Type} [VmMeta VmExt]
+    (es : SveElemSize) (s : CpuState OsExt VmExt) (pgVal : BitVec 256) (step : BitVec 64) :
+    ∀ (rem e : Nat) (curAddr : BitVec 64) (acc : BitVec 128),
+      Sve.execLd1rq.goQuad es (toLinuxState s) pgVal step rem e curAddr acc =
+        Sve.execLd1rq.goQuad es s pgVal step rem e curAddr acc
+  | 0, _, _, _ => rfl
+  | k + 1, e, curAddr, acc => by
+    unfold Sve.execLd1rq.goQuad; dsimp only
+    simp only [toLinuxState_mem, toLinuxMem_canRead, toLinuxMem_readMemElem]
+    exact sve_ite_congr (sve_ite_congr rfl (toLinuxState_execLd1rq_goQuad ..))
+      (toLinuxState_execLd1rq_goQuad ..)
+
+private theorem coreInstRel_execLd1rq {OsExt VmExt : Type} [VmMeta VmExt]
+    (es : SveElemSize) (pg : BitVec 3) (zt : BitVec 5) (addr : BitVec 64)
+    (s : CpuState OsExt VmExt) :
+    CoreInstRel s.mem s.os (Sve.execLd1rq es pg zt addr s)
+      (Sve.execLd1rq es pg zt addr (toLinuxState s)) := by
+  unfold Sve.execLd1rq; dsimp only
+  simp only [toLinuxState_sve, toLinuxState_readPReg]
+  rw [toLinuxState_execLd1rq_goQuad]
+  cases Sve.execLd1rq.goQuad es s (s.readPReg (pg.zeroExtend 4))
+      (BitVec.ofNat 64 es.bytes) (16 / es.bytes) 0 addr 0#128 with
+  | none => exact coreInstRel_setStatus _ (coreInstRel_refl s)
+  | some quad => exact coreInstRel_advancePC (coreInstRel_writeZReg zt _ (coreInstRel_refl s))
+
+private theorem toLinuxState_execLdN_goLane {OsExt VmExt : Type} [VmMeta VmExt]
+    (nreg : Nat) (es : SveElemSize) (addr : BitVec 64) (s : CpuState OsExt VmExt)
+    (pgVal : BitVec 256) (r : Nat) :
+    ∀ (rem e : Nat) (acc : BitVec 2048),
+      Sve.execLdN.goLane nreg es addr (toLinuxState s) pgVal r rem e acc =
+        Sve.execLdN.goLane nreg es addr s pgVal r rem e acc
+  | 0, _, _ => rfl
+  | k + 1, e, acc => by
+    unfold Sve.execLdN.goLane; dsimp only
+    simp only [toLinuxState_mem, toLinuxMem_canRead, toLinuxMem_readMemElem]
+    exact sve_ite_congr (sve_ite_congr rfl (toLinuxState_execLdN_goLane ..))
+      (toLinuxState_execLdN_goLane ..)
+
+private theorem coreInstRelOpt_execLdN_goRegs {OsExt VmExt : Type} [VmMeta VmExt]
+    {m0 : Mem VmExt} {os0 : OsExt} (zt : BitVec 5) (loadOneReg : Nat → Option (BitVec 2048)) :
+    ∀ (rem r : Nat) {cur : CpuState OsExt VmExt} {cur_lin : State},
+      CoreInstRel m0 os0 cur cur_lin →
+      CoreInstRelOpt m0 os0
+        (Sve.execLdN.goRegs zt loadOneReg rem r cur)
+        (Sve.execLdN.goRegs zt loadOneReg rem r cur_lin)
+  | 0, _, _, _, h => h
+  | k + 1, r, _, _, h => by
+    unfold Sve.execLdN.goRegs
+    cases loadOneReg r with
+    | none => trivial
+    | some zVal =>
+      exact coreInstRelOpt_execLdN_goRegs zt loadOneReg k (r + 1) (coreInstRel_writeZReg _ zVal h)
+
+private theorem coreInstRel_execLdN {OsExt VmExt : Type} [VmMeta VmExt]
+    (nreg : Nat) (es : SveElemSize) (pg : BitVec 3) (zt : BitVec 5) (addr : BitVec 64)
+    (s : CpuState OsExt VmExt) :
+    CoreInstRel s.mem s.os (Sve.execLdN nreg es pg zt addr s)
+      (Sve.execLdN nreg es pg zt addr (toLinuxState s)) := by
+  unfold Sve.execLdN; dsimp only
+  simp only [toLinuxState_sve, toLinuxState_readPReg]
+  have hfn : (fun r => Sve.execLdN.goLane nreg es addr (toLinuxState s)
+      (s.readPReg (pg.zeroExtend 4)) r (es.lanes s.sve.vlBytes) 0 0#2048) =
+      (fun r => Sve.execLdN.goLane nreg es addr s
+      (s.readPReg (pg.zeroExtend 4)) r (es.lanes s.sve.vlBytes) 0 0#2048) := by
+    funext r; exact toLinuxState_execLdN_goLane ..
+  rw [hfn]
+  have hgo := coreInstRelOpt_execLdN_goRegs zt
+    (fun r => Sve.execLdN.goLane nreg es addr s (s.readPReg (pg.zeroExtend 4)) r (es.lanes s.sve.vlBytes) 0 0#2048)
+    nreg 0 (coreInstRel_refl s)
+  cases h1 : Sve.execLdN.goRegs zt
+      (fun r => Sve.execLdN.goLane nreg es addr s (s.readPReg (pg.zeroExtend 4)) r (es.lanes s.sve.vlBytes) 0 0#2048)
+      nreg 0 s <;>
+    cases h2 : Sve.execLdN.goRegs zt
+      (fun r => Sve.execLdN.goLane nreg es addr s (s.readPReg (pg.zeroExtend 4)) r (es.lanes s.sve.vlBytes) 0 0#2048)
+      nreg 0 (toLinuxState s) <;>
+    simp only [h1, h2, CoreInstRelOpt] at hgo
+  · exact coreInstRel_setStatus _ (coreInstRel_refl s)
+  · exact coreInstRel_advancePC hgo
+
+private theorem memAddrOptRel_execStN_goReg {OsExt VmExt : Type} [LawfulVmMeta VmExt] {m0 : Mem VmExt}
+    (es : SveElemSize) (zt : BitVec 5) (s : CpuState OsExt VmExt) (pgVal : BitVec 256) (step : BitVec 64) :
+    ∀ (remR r e : Nat) (curAddr : BitVec 64) (curMem : Mem VmExt),
+      ExecMemPreserved m0 curMem →
+      MemAddrOptRel m0
+        (Sve.execStN.goReg es zt s pgVal step remR r e curAddr curMem)
+        (Sve.execStN.goReg es zt (toLinuxState s) pgVal step remR r e curAddr (toLinuxMem curMem))
+  | 0, _, _, _, _, hm => ⟨rfl, rfl, hm⟩
+  | k + 1, r, e, curAddr, curMem, hm => by
+    unfold Sve.execStN.goReg; dsimp only
+    by_cases hact : Sve.activePredElem pgVal e es.bytes = true
+    · simp only [hact, ↓reduceIte, toLinuxMem_canWrite, toLinuxState_readZReg]
+      by_cases hcw : (!curMem.canWrite curAddr es.bytes) = true
+      · simp only [hcw, ↓reduceIte]; trivial
+      · simp only [hcw]
+        have hcw' := of_not_not_true hcw
+        rw [← toLinuxMem_writeMemElem]
+        exact memAddrOptRel_execStN_goReg es zt s pgVal step k (r + 1) e (curAddr + step) _
+          (execMemPreserved_writeMemElem hm hcw')
+    · simp only [hact]
+      exact memAddrOptRel_execStN_goReg es zt s pgVal step k (r + 1) e (curAddr + step) curMem hm
+
+private theorem memOptRel_execStN_goLane {OsExt VmExt : Type} [LawfulVmMeta VmExt] {m0 : Mem VmExt}
+    (nreg : Nat) (es : SveElemSize) (zt : BitVec 5) (s : CpuState OsExt VmExt)
+    (pgVal : BitVec 256) (step : BitVec 64) :
+    ∀ (remE e : Nat) (curAddr : BitVec 64) (curMem : Mem VmExt),
+      ExecMemPreserved m0 curMem →
+      MemOptRel m0
+        (Sve.execStN.goLane nreg es zt s pgVal step remE e curAddr curMem)
+        (Sve.execStN.goLane nreg es zt (toLinuxState s) pgVal step remE e curAddr (toLinuxMem curMem))
+  | 0, _, _, _, hm => ⟨rfl, hm⟩
+  | k + 1, e, curAddr, curMem, hm => by
+    unfold Sve.execStN.goLane
+    have hreg := memAddrOptRel_execStN_goReg es zt s pgVal step nreg 0 e curAddr curMem hm
+    cases h1 : Sve.execStN.goReg es zt s pgVal step nreg 0 e curAddr curMem <;>
+      cases h2 : Sve.execStN.goReg es zt (toLinuxState s) pgVal step nreg 0 e curAddr (toLinuxMem curMem) <;>
+      simp only [h1, h2, MemAddrOptRel] at hreg
+    · trivial
+    · rcases hreg with ⟨hm_eq, ha_eq, hpres⟩
+      dsimp only
+      rw [hm_eq, ha_eq]
+      exact memOptRel_execStN_goLane nreg es zt s pgVal step k (e + 1) _ _ hpres
+
+private theorem coreInstRel_execStN {OsExt VmExt : Type} [LawfulVmMeta VmExt]
+    (nreg : Nat) (es : SveElemSize) (pg : BitVec 3) (zt : BitVec 5) (addr : BitVec 64)
+    (s : CpuState OsExt VmExt) :
+    CoreInstRel s.mem s.os (Sve.execStN nreg es pg zt addr s)
+      (Sve.execStN nreg es pg zt addr (toLinuxState s)) := by
+  unfold Sve.execStN; dsimp only
+  simp only [toLinuxState_sve, toLinuxState_readPReg, toLinuxState_mem]
+  have hgo := memOptRel_execStN_goLane nreg es zt s (s.readPReg (pg.zeroExtend 4))
+    (BitVec.ofNat 64 es.bytes) (es.lanes s.sve.vlBytes) 0 addr s.mem (execMemPreserved_refl s.mem)
+  cases h1 : Sve.execStN.goLane nreg es zt s (s.readPReg (pg.zeroExtend 4))
+      (BitVec.ofNat 64 es.bytes) (es.lanes s.sve.vlBytes) 0 addr s.mem <;>
+    cases h2 : Sve.execStN.goLane nreg es zt (toLinuxState s) (s.readPReg (pg.zeroExtend 4))
+      (BitVec.ofNat 64 es.bytes) (es.lanes s.sve.vlBytes) 0 addr (toLinuxMem s.mem) <;>
+    simp only [h1, h2, MemOptRel] at hgo
+  · exact coreInstRel_setStatus _ (coreInstRel_refl s)
+  · exact coreInstRel_advancePC (coreInstRel_setMem (coreInstRel_refl s) hgo.1 hgo.2)
+
+private theorem toLinuxState_goGatherSV {OsExt VmExt : Type} [VmMeta VmExt]
+    (s : CpuState OsExt VmExt) (msz : SveElemSize) (signed offSigned offIs64 : Bool)
+    (es : SveElemSize) (pgVal : BitVec 256) (base : BitVec 64) (zmVal : BitVec 2048) (scale : Nat) :
+    ∀ (rem e : Nat) (acc : BitVec 2048),
+      Sve.execMemOrCtrl?.goGatherSV (toLinuxState s) msz signed offSigned offIs64 es pgVal base zmVal scale rem e acc =
+        Sve.execMemOrCtrl?.goGatherSV s msz signed offSigned offIs64 es pgVal base zmVal scale rem e acc
+  | 0, _, _ => rfl
+  | k + 1, e, acc => by
+    unfold Sve.execMemOrCtrl?.goGatherSV; dsimp only
+    simp only [toLinuxState_mem, toLinuxMem_canRead, toLinuxMem_readMemElem]
+    exact sve_ite_congr
+      (sve_ite_congr rfl (toLinuxState_goGatherSV ..))
+      (toLinuxState_goGatherSV ..)
+
+private theorem toLinuxState_goGatherVI {OsExt VmExt : Type} [VmMeta VmExt]
+    (s : CpuState OsExt VmExt) (is64 : Bool) (msz : SveElemSize) (signed : Bool)
+    (es : SveElemSize) (pgVal : BitVec 256) (znVal : BitVec 2048) (immOff : BitVec 64) :
+    ∀ (rem e : Nat) (acc : BitVec 2048),
+      Sve.execMemOrCtrl?.goGatherVI (toLinuxState s) is64 msz signed es pgVal znVal immOff rem e acc =
+        Sve.execMemOrCtrl?.goGatherVI s is64 msz signed es pgVal znVal immOff rem e acc
+  | 0, _, _ => rfl
+  | k + 1, e, acc => by
+    unfold Sve.execMemOrCtrl?.goGatherVI; dsimp only
+    simp only [toLinuxState_mem, toLinuxMem_canRead, toLinuxMem_readMemElem]
+    exact sve_ite_congr
+      (sve_ite_congr rfl (toLinuxState_goGatherVI ..))
+      (toLinuxState_goGatherVI ..)
+
+private theorem memExcRel_goScatterSV {V : Type} [LawfulVmMeta V] {m0 : Mem V}
+    (msz : SveElemSize) (offSigned offIs64 : Bool) (es : SveElemSize) (pgVal : BitVec 256)
+    (base : BitVec 64) (zmVal ztVal : BitVec 2048) (scale : Nat) :
+    ∀ (rem e : Nat) (m : Mem V),
+      ExecMemPreserved m0 m →
+      MemExcRel m0
+        (Sve.execMemOrCtrl?.goScatterSV msz offSigned offIs64 es pgVal base zmVal ztVal scale rem e m)
+        (Sve.execMemOrCtrl?.goScatterSV msz offSigned offIs64 es pgVal base zmVal ztVal scale rem e (toLinuxMem m))
+  | 0, _, _, hm => ⟨rfl, hm⟩
+  | k + 1, e, m, hm => by
+    unfold Sve.execMemOrCtrl?.goScatterSV; dsimp only
+    apply memExcRel_ite
+    · intro _
+      simp only [toLinuxMem_canWrite]
+      apply memExcRel_ite
+      · intro _; rfl
+      · intro hcw
+        rw [← toLinuxMem_writeMemElem]
+        exact memExcRel_goScatterSV msz offSigned offIs64 es pgVal base zmVal ztVal scale k (e + 1) _
+          (execMemPreserved_writeMemElem hm (of_not_not_true hcw))
+    · intro _
+      exact memExcRel_goScatterSV msz offSigned offIs64 es pgVal base zmVal ztVal scale k (e + 1) m hm
+
+private theorem memExcRel_goScatterVI {V : Type} [LawfulVmMeta V] {m0 : Mem V}
+    (is64 : Bool) (msz : SveElemSize) (es : SveElemSize) (pgVal : BitVec 256)
+    (znVal ztVal : BitVec 2048) (immOff : BitVec 64) :
+    ∀ (rem e : Nat) (m : Mem V),
+      ExecMemPreserved m0 m →
+      MemExcRel m0
+        (Sve.execMemOrCtrl?.goScatterVI is64 msz es pgVal znVal ztVal immOff rem e m)
+        (Sve.execMemOrCtrl?.goScatterVI is64 msz es pgVal znVal ztVal immOff rem e (toLinuxMem m))
+  | 0, _, _, hm => ⟨rfl, hm⟩
+  | k + 1, e, m, hm => by
+    unfold Sve.execMemOrCtrl?.goScatterVI; dsimp only
+    apply memExcRel_ite
+    · intro _
+      simp only [toLinuxMem_canWrite]
+      apply memExcRel_ite
+      · intro _; rfl
+      · intro hcw
+        rw [← toLinuxMem_writeMemElem]
+        exact memExcRel_goScatterVI is64 msz es pgVal znVal ztVal immOff k (e + 1) _
+          (execMemPreserved_writeMemElem hm (of_not_not_true hcw))
+    · intro _
+      exact memExcRel_goScatterVI is64 msz es pgVal znVal ztVal immOff k (e + 1) m hm
+
+private theorem coreInstRelOpt_execMemOrCtrl? {OsExt VmExt : Type} [LawfulVmMeta VmExt]
+    (op : SveInstr) (s : CpuState OsExt VmExt) :
+    CoreInstRelOpt s.mem s.os
+      (Sve.execMemOrCtrl? op s)
+      (Sve.execMemOrCtrl? op (toLinuxState s)) := by
+  have hrefl := coreInstRel_refl s
+  cases op with
+  | rdvl _ _ | cntElem _ _ _ _ | cntp _ _ _ _ =>
+    dsimp (config := { zeta := false }) only [Sve.execMemOrCtrl?]
+    exact coreInstRelOpt_some (coreInstRel_advancePC (coreInstRel_writeReg64 _ _ hrefl))
+  | addvl _ _ _ | addpl _ _ _ | incDecScalar _ _ _ _ _ _ _ | incDecPScalar _ _ _ _ _ _ =>
+    dsimp (config := { zeta := false }) only [Sve.execMemOrCtrl?]
+    simp only [toLinuxState_readReg64]
+    exact coreInstRelOpt_some (coreInstRel_advancePC (coreInstRel_writeReg64 _ _ hrefl))
+  | incDecVec _ _ _ _ _ _ | incDecPVec _ _ _ _ _ | pfalse _ | ptest _ _ | predSel _ _ _ _
+  | predUnpk _ _ _ | predRev _ _ _ | predPermute _ _ _ _ _ | pfirst _ _ | pnext _ _ _
+  | setffr | wrffr _ | prf _ =>
+    dsimp (config := { zeta := false }) only [Sve.execMemOrCtrl?]
+    exact coreInstRelOpt_some ⟨rfl, execMemPreserved_refl s.mem, rfl⟩
+  | ptrue _ setFlags _ _ =>
+    dsimp (config := { zeta := false }) only [Sve.execMemOrCtrl?]
+    cases setFlags <;> exact coreInstRelOpt_some ⟨rfl, execMemPreserved_refl s.mem, rfl⟩
+  | predLogic _ setFlags _ _ _ _ _ | predBrk _ setFlags _ _ _ _
+  | predBrkp _ setFlags _ _ _ _ | predBrkn setFlags _ _ _ =>
+    dsimp (config := { zeta := false }) only [Sve.execMemOrCtrl?]
+    cases setFlags <;> exact coreInstRelOpt_some ⟨rfl, execMemPreserved_refl s.mem, rfl⟩
+  | rdffr pred setFlags _ =>
+    dsimp (config := { zeta := false }) only [Sve.execMemOrCtrl?]
+    cases pred with
+    | none => exact coreInstRelOpt_some ⟨rfl, execMemPreserved_refl s.mem, rfl⟩
+    | some _ => cases setFlags <;> exact coreInstRelOpt_some ⟨rfl, execMemPreserved_refl s.mem, rfl⟩
+  | whileCmp _ _ _ _ _ _ | cterm _ _ _ _ =>
+    dsimp (config := { zeta := false }) only [Sve.execMemOrCtrl?]
+    simp only [toLinuxState_readReg64]
+    exact coreInstRelOpt_some ⟨rfl, execMemPreserved_refl s.mem, rfl⟩
+  | ldrZ zt rn imm9 =>
+    dsimp (config := { zeta := false }) only [Sve.execMemOrCtrl?]
+    simp only [toLinuxState_spAligned, toLinuxState_readReg64, toLinuxState_mem,
+      toLinuxMem_canRead, toLinuxMem_readMemZ]
+    apply coreInstRelOpt_ite; · intro _; exact coreInstRelOpt_some (coreInstRel_setStatus _ hrefl)
+    intro _; apply coreInstRelOpt_ite; · intro _; exact coreInstRelOpt_some (coreInstRel_setStatus _ hrefl)
+    intro _; exact coreInstRelOpt_some ⟨rfl, execMemPreserved_refl s.mem, rfl⟩
+  | strZ zt rn imm9 =>
+    dsimp (config := { zeta := false }) only [Sve.execMemOrCtrl?]
+    simp only [toLinuxState_spAligned, toLinuxState_readReg64, toLinuxState_mem, toLinuxMem_canWrite]
+    apply coreInstRelOpt_ite; · intro _; exact coreInstRelOpt_some (coreInstRel_setStatus _ hrefl)
+    intro _; apply coreInstRelOpt_ite; · intro _; exact coreInstRelOpt_some (coreInstRel_setStatus _ hrefl)
+    intro hcw
+    exact coreInstRelOpt_some (coreInstRel_advancePC (coreInstRel_setMem hrefl
+      (toLinuxMem_writeMemZ s.mem _ _ _).symm
+      (execMemPreserved_writeMemZ _ _ _ (execMemPreserved_refl s.mem) (of_not_not_true hcw))))
+  | ldrP pt rn imm9 =>
+    dsimp (config := { zeta := false }) only [Sve.execMemOrCtrl?]
+    simp only [toLinuxState_spAligned, toLinuxState_readReg64, toLinuxState_mem,
+      toLinuxMem_canRead, toLinuxMem_readMemP]
+    apply coreInstRelOpt_ite; · intro _; exact coreInstRelOpt_some (coreInstRel_setStatus _ hrefl)
+    intro _; apply coreInstRelOpt_ite; · intro _; exact coreInstRelOpt_some (coreInstRel_setStatus _ hrefl)
+    intro _; exact coreInstRelOpt_some ⟨rfl, execMemPreserved_refl s.mem, rfl⟩
+  | strP pt rn imm9 =>
+    dsimp (config := { zeta := false }) only [Sve.execMemOrCtrl?]
+    simp only [toLinuxState_spAligned, toLinuxState_readReg64, toLinuxState_mem, toLinuxMem_canWrite]
+    apply coreInstRelOpt_ite; · intro _; exact coreInstRelOpt_some (coreInstRel_setStatus _ hrefl)
+    intro _; apply coreInstRelOpt_ite; · intro _; exact coreInstRelOpt_some (coreInstRel_setStatus _ hrefl)
+    intro hcw
+    exact coreInstRelOpt_some (coreInstRel_advancePC (coreInstRel_setMem hrefl
+      (toLinuxMem_writeMemP s.mem _ _ _).symm
+      (execMemPreserved_writeMemP _ _ _ (execMemPreserved_refl s.mem) (of_not_not_true hcw))))
+  | ld1Imm kind es msz signed pg rn zt imm4 =>
+    dsimp (config := { zeta := false }) only [Sve.execMemOrCtrl?]
+    cases kind with
+    | firstFault | nonFault => exact coreInstRelOpt_some (coreInstRel_setStatus _ hrefl)
+    | normal | nonTemporal =>
+      simp only [toLinuxState_spAligned, toLinuxState_readReg64]
+      apply coreInstRelOpt_ite; · intro _; exact coreInstRelOpt_some (coreInstRel_setStatus _ hrefl)
+      intro _; exact coreInstRelOpt_some (coreInstRel_execLd1 _ es msz signed pg zt _ s)
+  | ld1Reg kind es msz signed pg rn rm zt =>
+    dsimp (config := { zeta := false }) only [Sve.execMemOrCtrl?]
+    cases kind with
+    | firstFault | nonFault => exact coreInstRelOpt_some (coreInstRel_setStatus _ hrefl)
+    | normal | nonTemporal =>
+      simp only [toLinuxState_spAligned, toLinuxState_readReg64]
+      apply coreInstRelOpt_ite; · intro _; exact coreInstRelOpt_some (coreInstRel_setStatus _ hrefl)
+      intro _; exact coreInstRelOpt_some (coreInstRel_execLd1 _ es msz signed pg zt _ s)
+  | st1Imm _ es msz pg rn zt imm4 =>
+    dsimp (config := { zeta := false }) only [Sve.execMemOrCtrl?]
+    simp only [toLinuxState_spAligned, toLinuxState_readReg64]
+    apply coreInstRelOpt_ite; · intro _; exact coreInstRelOpt_some (coreInstRel_setStatus _ hrefl)
+    intro _; exact coreInstRelOpt_some (coreInstRel_execSt1 es msz pg zt _ s)
+  | st1Reg _ es msz pg rn rm zt =>
+    dsimp (config := { zeta := false }) only [Sve.execMemOrCtrl?]
+    simp only [toLinuxState_spAligned, toLinuxState_readReg64]
+    apply coreInstRelOpt_ite; · intro _; exact coreInstRelOpt_some (coreInstRel_setStatus _ hrefl)
+    intro _; exact coreInstRelOpt_some (coreInstRel_execSt1 es msz pg zt _ s)
+  | ld1r es msz signed pg rn zt imm6 =>
+    dsimp (config := { zeta := false }) only [Sve.execMemOrCtrl?]
+    simp only [toLinuxState_spAligned, toLinuxState_readReg64, toLinuxState_mem,
+      toLinuxMem_canRead, toLinuxMem_readMemElem]
+    apply coreInstRelOpt_ite; · intro _; exact coreInstRelOpt_some (coreInstRel_setStatus _ hrefl)
+    intro _; apply coreInstRelOpt_ite; · intro _; exact coreInstRelOpt_some ⟨rfl, execMemPreserved_refl s.mem, rfl⟩
+    intro _; apply coreInstRelOpt_ite; · intro _; exact coreInstRelOpt_some (coreInstRel_setStatus _ hrefl)
+    intro _; exact coreInstRelOpt_some ⟨rfl, execMemPreserved_refl s.mem, rfl⟩
+  | ld1rqImm es pg rn zt imm4 =>
+    dsimp (config := { zeta := false }) only [Sve.execMemOrCtrl?]
+    simp only [toLinuxState_spAligned, toLinuxState_readReg64]
+    apply coreInstRelOpt_ite; · intro _; exact coreInstRelOpt_some (coreInstRel_setStatus _ hrefl)
+    intro _; exact coreInstRelOpt_some (coreInstRel_execLd1rq es pg zt _ s)
+  | ld1rqReg es pg rn rm zt =>
+    dsimp (config := { zeta := false }) only [Sve.execMemOrCtrl?]
+    simp only [toLinuxState_spAligned, toLinuxState_readReg64]
+    apply coreInstRelOpt_ite; · intro _; exact coreInstRelOpt_some (coreInstRel_setStatus _ hrefl)
+    intro _; exact coreInstRelOpt_some (coreInstRel_execLd1rq es pg zt _ s)
+  | ldNImm nreg es pg rn zt imm4 =>
+    dsimp (config := { zeta := false }) only [Sve.execMemOrCtrl?]
+    simp only [toLinuxState_spAligned, toLinuxState_readReg64]
+    apply coreInstRelOpt_ite; · intro _; exact coreInstRelOpt_some (coreInstRel_setStatus _ hrefl)
+    intro _; exact coreInstRelOpt_some (coreInstRel_execLdN nreg es pg zt _ s)
+  | ldNReg nreg es pg rn rm zt =>
+    dsimp (config := { zeta := false }) only [Sve.execMemOrCtrl?]
+    simp only [toLinuxState_spAligned, toLinuxState_readReg64]
+    apply coreInstRelOpt_ite; · intro _; exact coreInstRelOpt_some (coreInstRel_setStatus _ hrefl)
+    intro _; exact coreInstRelOpt_some (coreInstRel_execLdN nreg es pg zt _ s)
+  | stNImm nreg es pg rn zt imm4 =>
+    dsimp (config := { zeta := false }) only [Sve.execMemOrCtrl?]
+    simp only [toLinuxState_spAligned, toLinuxState_readReg64]
+    apply coreInstRelOpt_ite; · intro _; exact coreInstRelOpt_some (coreInstRel_setStatus _ hrefl)
+    intro _; exact coreInstRelOpt_some (coreInstRel_execStN nreg es pg zt _ s)
+  | stNReg nreg es pg rn rm zt =>
+    dsimp (config := { zeta := false }) only [Sve.execMemOrCtrl?]
+    simp only [toLinuxState_spAligned, toLinuxState_readReg64]
+    apply coreInstRelOpt_ite; · intro _; exact coreInstRelOpt_some (coreInstRel_setStatus _ hrefl)
+    intro _; exact coreInstRelOpt_some (coreInstRel_execStN nreg es pg zt _ s)
+  | ld1GatherScalarVec is64 msz signed firstFault scaled offSigned offIs64 pg rn zm zt =>
+    dsimp (config := { zeta := false }) only [Sve.execMemOrCtrl?]
+    cases firstFault with
+    | true => exact coreInstRelOpt_some (coreInstRel_setStatus _ hrefl)
+    | false =>
+      simp only [Bool.false_eq_true, ↓reduceIte, toLinuxState_spAligned, toLinuxState_readReg64]
+      apply coreInstRelOpt_ite; · intro _; exact coreInstRelOpt_some (coreInstRel_setStatus _ hrefl)
+      intro _
+      simp only [toLinuxState_sve, toLinuxState_readPReg, toLinuxState_readZReg]
+      rw [toLinuxState_goGatherSV]
+      cases Sve.execMemOrCtrl?.goGatherSV s msz signed offSigned offIs64
+          (if is64 then SveElemSize.D64 else SveElemSize.S32) (s.readPReg (pg.zeroExtend 4))
+          (s.readReg64 (Reg.fromSPBits rn)) (s.readZReg zm) (if scaled then msz.shift else 0)
+          ((if is64 then SveElemSize.D64 else SveElemSize.S32).lanes s.sve.vlBytes) 0 0#2048 with
+      | error msg => exact coreInstRelOpt_some (coreInstRel_setStatus _ hrefl)
+      | ok res => exact coreInstRelOpt_some ⟨rfl, execMemPreserved_refl s.mem, rfl⟩
+  | ld1GatherVecImm is64 msz signed firstFault pg zn zt imm5 =>
+    dsimp (config := { zeta := false }) only [Sve.execMemOrCtrl?]
+    cases firstFault with
+    | true => exact coreInstRelOpt_some (coreInstRel_setStatus _ hrefl)
+    | false =>
+      simp only [Bool.false_eq_true, ↓reduceIte, toLinuxState_sve, toLinuxState_readPReg, toLinuxState_readZReg]
+      rw [toLinuxState_goGatherVI]
+      cases Sve.execMemOrCtrl?.goGatherVI s is64 msz signed
+          (if is64 then SveElemSize.D64 else SveElemSize.S32) (s.readPReg (pg.zeroExtend 4)) (s.readZReg zn)
+          (BitVec.ofNat 64 (imm5.toNat * msz.bytes))
+          ((if is64 then SveElemSize.D64 else SveElemSize.S32).lanes s.sve.vlBytes) 0 0#2048 with
+      | error msg => exact coreInstRelOpt_some (coreInstRel_setStatus _ hrefl)
+      | ok res => exact coreInstRelOpt_some ⟨rfl, execMemPreserved_refl s.mem, rfl⟩
+  | st1ScatterScalarVec is64 msz scaled offSigned offIs64 pg rn zm zt =>
+    dsimp (config := { zeta := false }) only [Sve.execMemOrCtrl?]
+    simp only [toLinuxState_spAligned, toLinuxState_readReg64]
+    apply coreInstRelOpt_ite; · intro _; exact coreInstRelOpt_some (coreInstRel_setStatus _ hrefl)
+    intro _
+    simp only [toLinuxState_sve, toLinuxState_readPReg, toLinuxState_readZReg, toLinuxState_mem]
+    have hgo := memExcRel_goScatterSV msz offSigned offIs64
+      (if is64 then SveElemSize.D64 else SveElemSize.S32)
+      (s.readPReg (pg.zeroExtend 4)) (s.readReg64 (Reg.fromSPBits rn)) (s.readZReg zm)
+      (s.readZReg zt) (if scaled then msz.shift else 0)
+      ((if is64 then SveElemSize.D64 else SveElemSize.S32).lanes s.sve.vlBytes) 0 s.mem (execMemPreserved_refl s.mem)
+    cases h1 : Sve.execMemOrCtrl?.goScatterSV msz offSigned offIs64
+        (if is64 then SveElemSize.D64 else SveElemSize.S32)
+        (s.readPReg (pg.zeroExtend 4)) (s.readReg64 (Reg.fromSPBits rn)) (s.readZReg zm)
+        (s.readZReg zt) (if scaled then msz.shift else 0)
+        ((if is64 then SveElemSize.D64 else SveElemSize.S32).lanes s.sve.vlBytes) 0 s.mem <;>
+      cases h2 : Sve.execMemOrCtrl?.goScatterSV msz offSigned offIs64
+        (if is64 then SveElemSize.D64 else SveElemSize.S32)
+        (s.readPReg (pg.zeroExtend 4)) (s.readReg64 (Reg.fromSPBits rn)) (s.readZReg zm)
+        (s.readZReg zt) (if scaled then msz.shift else 0)
+        ((if is64 then SveElemSize.D64 else SveElemSize.S32).lanes s.sve.vlBytes) 0 (toLinuxMem s.mem) <;>
+      simp only [h1, h2, MemExcRel] at hgo
+    · subst hgo; exact coreInstRelOpt_some (coreInstRel_setStatus _ hrefl)
+    · exact coreInstRelOpt_some (coreInstRel_advancePC (coreInstRel_setMem hrefl hgo.1 hgo.2))
+  | st1ScatterVecImm is64 msz pg zn zt imm5 =>
+    dsimp (config := { zeta := false }) only [Sve.execMemOrCtrl?]
+    simp only [toLinuxState_sve, toLinuxState_readPReg, toLinuxState_readZReg, toLinuxState_mem]
+    have hgo := memExcRel_goScatterVI is64 msz
+      (if is64 then SveElemSize.D64 else SveElemSize.S32)
+      (s.readPReg (pg.zeroExtend 4)) (s.readZReg zn) (s.readZReg zt)
+      (BitVec.ofNat 64 (imm5.toNat * msz.bytes))
+      ((if is64 then SveElemSize.D64 else SveElemSize.S32).lanes s.sve.vlBytes) 0 s.mem (execMemPreserved_refl s.mem)
+    cases h1 : Sve.execMemOrCtrl?.goScatterVI is64 msz
+        (if is64 then SveElemSize.D64 else SveElemSize.S32)
+        (s.readPReg (pg.zeroExtend 4)) (s.readZReg zn) (s.readZReg zt)
+        (BitVec.ofNat 64 (imm5.toNat * msz.bytes))
+        ((if is64 then SveElemSize.D64 else SveElemSize.S32).lanes s.sve.vlBytes) 0 s.mem <;>
+      cases h2 : Sve.execMemOrCtrl?.goScatterVI is64 msz
+        (if is64 then SveElemSize.D64 else SveElemSize.S32)
+        (s.readPReg (pg.zeroExtend 4)) (s.readZReg zn) (s.readZReg zt)
+        (BitVec.ofNat 64 (imm5.toNat * msz.bytes))
+        ((if is64 then SveElemSize.D64 else SveElemSize.S32).lanes s.sve.vlBytes) 0 (toLinuxMem s.mem) <;>
+      simp only [h1, h2, MemExcRel] at hgo
+    · subst hgo; exact coreInstRelOpt_some (coreInstRel_setStatus _ hrefl)
+    · exact coreInstRelOpt_some (coreInstRel_advancePC (coreInstRel_setMem hrefl hgo.1 hgo.2))
+  | _ => exact coreInstRelOpt_none
+
+private theorem coreInstRelOpt_execArith? {OsExt VmExt : Type} [VmMeta VmExt]
+    (op : SveInstr) (s : CpuState OsExt VmExt) :
+    CoreInstRelOpt s.mem s.os
+      (Sve.execArith? op s)
+      (Sve.execArith? op (toLinuxState s)) := by
+  have hrefl := coreInstRel_refl s
+  cases op with
+  | dupGpr _ _ _ | index _ _ _ _ _ _ | cpyGpr _ _ _ _ | insrGpr _ _ _ =>
+    dsimp (config := { zeta := false }) only [Sve.execArith?]
+    simp only [toLinuxState_readReg64]
+    exact coreInstRelOpt_some ⟨rfl, execMemPreserved_refl s.mem, rfl⟩
+  | lastGpr _ _ _ _ _ =>
+    dsimp (config := { zeta := false }) only [Sve.execArith?]
+    exact coreInstRelOpt_some (coreInstRel_advancePC (coreInstRel_writeReg64 _ _ hrefl))
+  | clastGpr _ _ _ _ _ =>
+    dsimp (config := { zeta := false }) only [Sve.execArith?]
+    simp only [toLinuxState_readReg64]
+    exact coreInstRelOpt_some (coreInstRel_advancePC (coreInstRel_writeReg64 _ _ hrefl))
+  | sraImm es accOp _ _ _ =>
+    dsimp (config := { zeta := false }) only [Sve.execArith?]
+    cases accOp <;> cases es <;> exact coreInstRelOpt_some ⟨rfl, execMemPreserved_refl s.mem, rfl⟩
+  | unpkVec es _ _ _ | sve2Adalp es _ _ _ _ | sve2ShiftNarrow es _ _ _ _
+  | sve2AddSubNarrow es _ _ _ _ | sve2ExtractNarrow es _ _ _ =>
+    dsimp (config := { zeta := false }) only [Sve.execArith?]
+    cases es <;> exact coreInstRelOpt_some ⟨rfl, execMemPreserved_refl s.mem, rfl⟩
+  | clastVec es _ pg _ _ =>
+    dsimp (config := { zeta := false }) only [Sve.execArith?]
+    simp only [toLinuxState_sve, toLinuxState_readPReg]
+    cases Sve.Arith.lastActiveLane (s.readPReg (pg.zeroExtend 4)) (es.lanes s.sve.vlBytes) es.bytes <;>
+      exact coreInstRelOpt_some ⟨rfl, execMemPreserved_refl s.mem, rfl⟩
+  | _ =>
+    dsimp (config := { zeta := false }) only [Sve.execArith?]
+    first
+    | exact coreInstRelOpt_none
+    | exact coreInstRelOpt_some ⟨rfl, execMemPreserved_refl s.mem, rfl⟩
+
+private theorem coreInstRelOpt_execFp? {OsExt VmExt : Type} [VmMeta VmExt]
+    (op : SveInstr) (s : CpuState OsExt VmExt) :
+    CoreInstRelOpt s.mem s.os
+      (Sve.execFp? op s)
+      (Sve.execFp? op (toLinuxState s)) := by
+  cases op with
+  | fpUnaryPred es uop _ _ _ =>
+    dsimp (config := { zeta := false }) only [Sve.execFp?]
+    cases uop with
+    | fabs | fneg | fsqrt =>
+      cases es <;> exact coreInstRelOpt_some ⟨rfl, execMemPreserved_refl s.mem, rfl⟩
+    | fcvt srcSz dstSz =>
+      cases srcSz <;> cases dstSz <;> exact coreInstRelOpt_some ⟨rfl, execMemPreserved_refl s.mem, rfl⟩
+    | intToFp _ intSz fpSz =>
+      cases intSz <;> cases fpSz <;> exact coreInstRelOpt_some ⟨rfl, execMemPreserved_refl s.mem, rfl⟩
+    | fpToInt _ fpSz intSz =>
+      cases fpSz <;> cases intSz <;> exact coreInstRelOpt_some ⟨rfl, execMemPreserved_refl s.mem, rfl⟩
+  | fpBinUnpred es _ _ _ _ | fpBinPred es _ _ _ _ | fpBinImmPred es _ _ _ _
+  | fpMlaPred es _ _ _ _ _ | fpMlaIdx es _ _ _ _ _ | fpCmpVec es _ _ _ _ _
+  | fpCmpZero es _ _ _ _ | fpDupImm es _ _ | fpCpyImm es _ _ _ | fpReduce es _ _ _ _ =>
+    dsimp (config := { zeta := false }) only [Sve.execFp?]
+    cases es <;> exact coreInstRelOpt_some ⟨rfl, execMemPreserved_refl s.mem, rfl⟩
+  | _ =>
+    dsimp (config := { zeta := false }) only [Sve.execFp?]
+    exact coreInstRelOpt_none
+
+private theorem coreInstRel_execSveInst {OsExt VmExt : Type} [LawfulVmMeta VmExt]
+    (op : SveInstr) (s : CpuState OsExt VmExt) :
+    CoreInstRel s.mem s.os (execSveInst op s) (execSveInst op (toLinuxState s)) := by
+  unfold execSveInst
+  have hm := coreInstRelOpt_execMemOrCtrl? op s
+  cases h1 : Sve.execMemOrCtrl? op s <;> cases h2 : Sve.execMemOrCtrl? op (toLinuxState s) <;>
+    simp only [h1, h2, CoreInstRelOpt] at hm
+  · have ha := coreInstRelOpt_execArith? op s
+    cases h3 : Sve.execArith? op s <;> cases h4 : Sve.execArith? op (toLinuxState s) <;>
+      simp only [h3, h4, CoreInstRelOpt] at ha
+    · have hf := coreInstRelOpt_execFp? op s
+      cases h5 : Sve.execFp? op s <;> cases h6 : Sve.execFp? op (toLinuxState s) <;>
+        simp only [h5, h6, CoreInstRelOpt] at hf
+      · exact coreInstRel_setStatus _ (coreInstRel_refl s)
+      · exact hf
+    · exact ha
+  · exact hm
+
 private theorem coreInstRel_execInst_noSyscalls {OsExt VmExt : Type} [LawfulVmMeta VmExt]
     (inst : Instr) (s : CpuState OsExt VmExt) :
     CoreInstRel s.mem s.os
@@ -3298,9 +4211,11 @@ private theorem coreInstRel_execInst_noSyscalls {OsExt VmExt : Type} [LawfulVmMe
       | (apply coreInstRel_ite <;> intro _)
       | (apply coreInstRel_advancePC
          try apply coreInstRel_orFpsr
+         try rw [toLinuxState_readVReg16]
          try rw [toLinuxState_readVReg32]
          try rw [toLinuxState_readVReg64]
          first
+         | (with_reducible apply coreInstRel_writeVReg16; exact hrefl)
          | (with_reducible apply coreInstRel_writeVReg32; exact hrefl)
          | (with_reducible apply coreInstRel_writeVReg64; exact hrefl))
       | exact coreInstRel_withStatus _ hrefl)
@@ -3364,6 +4279,7 @@ private theorem coreInstRel_execInst_noSyscalls {OsExt VmExt : Type} [LawfulVmMe
       exact coreInstRel_advancePC (coreInstRel_orFpsr _ (coreInstRel_writeVReg64 _ _ hrefl))
     · intro _; rw [toLinuxState_readVReg64]
       exact coreInstRel_advancePC (coreInstRel_orFpsr _ (coreInstRel_writeVReg32 _ _ hrefl))
+  | sve op => exact coreInstRel_execSveInst op s
   | _ => exact Bool.noConfusion hm
 
 private theorem steps_pureMem_not_running_eq {s1 sf : State}

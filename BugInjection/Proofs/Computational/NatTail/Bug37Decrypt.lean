@@ -58,6 +58,7 @@ namespace BugInjection.Proofs.Computational.NatTail.Bug37Decrypt
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
+open LibsignalBinary.Proofs.Runtime.Defs (openatCap)
 open AtomSep (
   AbiCallOk AbiSpec CalleeSavedPreserved Dfrac Entails MachineRegs Reaches
   SepPersistent SepProp StackBelow emp emp_sepConj fdCredit fsEntries
@@ -248,7 +249,7 @@ structure Bug37DecryptStoreDeps (onExit : ProcessOutcome → Prop) (pl : LinkPla
     CliAddressOwn m.Block remotePtr dqR rName rDev ∗
     CliAddressOwn m.Block localPtr dqL lName lDev ∗
     DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗
-    fdCredit 1 ∗ fsEntries .full entries ∗ m.Heap physAvail slotsAvail ∗ abortEnv
+    openatCap ∗ fsEntries .full entries ∗ m.Heap physAvail slotsAvail ∗ abortEnv
   post := fun _ _ => ⌜False⌝
 
 @[simp] theorem bug37DecryptSignalSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -637,7 +638,7 @@ theorem bug37_decrypt_signal_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
                 SignalMessageOwn m.Block smPtr dqSm sm smAddrs ∗
                 CliAddressOwn m.Block remotePtr dqR rName rDev ∗ CliAddressOwn m.Block localPtr dqL lName lDev ∗
                 DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗
-                fdCredit 1 ∗ fsEntries .full entries ∗ abortEnv)
+                openatCap ∗ fsEntries .full entries ∗ abortEnv)
               _ hspF_al hf_bnd (by dsimp [rem]; omega) hcl_bnd
               (by dsimp [bug37DecPhys] at hpa_in; omega)
               (by dsimp [bug37DecSlots] at hsa_in; omega)

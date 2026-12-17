@@ -42,7 +42,13 @@ open Symbolic.BugInjection (PQXDHSpqrSetup fillFresh)
 open BugInjection.Proofs.Spec.Common.KeygenSpecBridge.SetupBridge
   (bridgeSem patchInterpForKeygen realKemPk_length)
 open BugInjection.Proofs.Spec.Common.KeygenSpecBridge.BytesInd
-  (tagTerm termDepth zeroPad zeroTree)
+  (ComposedHomSpec ComposedPredSpec composedHom composedPred composedRec_concat
+   composedRec_dhPk composedRec_dh_pack composedRec_kdf composedRec_kemEncap composedRec_kemPk
+   composedRec_kemRej composedRec_kemSS composedRec_lit composedRec_rand composedRec_sign
+   composedRec_spqrChainKey composedRec_spqrInit composedRec_spqrRecvKey composedRec_spqrRecvSt
+   composedRec_spqrSendKey composedRec_spqrSendMsg composedRec_spqrSendSt composedRec_sym
+   composedRec_trWire composedRec_trunc composedRec_var composedRec_vk tagTerm termDepth
+   zeroPad zeroTree)
 
 /-! ## 1. Primitive Length Lemmas (`realXeddsaSignSym`, `realKemDecap`) -/
 
@@ -164,8 +170,8 @@ end ProjCfg
 
 open ProjCfg
 
-private def safeRand (cfg : ProjCfg) : DY.Bytes.PartialFunction DY.Random.Random Prop :=
-  fun x _ =>
+private def safeTermSpec (cfg : ProjCfg) : ComposedPredSpec where
+  onRand x _ :=
     x.pack ≠ randTerm 11 64 ∧
     x.pack ≠ randTerm 16 64 ∧
     x.pack ≠ randTerm 17 64 ∧
@@ -174,56 +180,19 @@ private def safeRand (cfg : ProjCfg) : DY.Bytes.PartialFunction DY.Random.Random
     x.pack ≠ randTerm (cfg.baseA + 6) 64 ∧
     x.pack ≠ randTerm (cfg.baseA + 7) 64 ∧
     (cfg.w.withOpk = true → x.pack ≠ randTerm 26 64 ∧ x.pack ≠ randTerm 27 64)
-
-private def safeLit : DY.Bytes.PartialFunction DY.Literal.Literal.SubF Prop :=
-  fun _ _ => True
-
-private def safeConcat : DY.Bytes.PartialFunction DY.Concat.Concat.SubF Prop :=
-  fun x rec => rec x.lhs ∧ rec x.rhs
-
-private def safeDhPk (cfg : ProjCfg) : DY.Bytes.PartialFunction DY.DiffieHellman.DhPk.SubF Prop :=
-  fun x rec => x.sk = randTerm cfg.baseA 32 ∨ rec x.sk
-
-private def safeDh (cfg : ProjCfg) : DY.Bytes.PartialFunction DY.DiffieHellman.Dh.SubF Prop :=
-  fun x rec =>
+  onDhPk x rec := x.sk = randTerm cfg.baseA 32 ∨ rec x.sk
+  onDh x rec :=
     (∀ s, x.pk = DY.DiffieHellman.dhPk s → x.sk ≤ s) ∧
     ((x.sk = randTerm cfg.baseA 32 ∧
         ∃ s, x.pk = DY.DiffieHellman.dhPk s ∧ rec x.pk ∧ s ≠ randTerm cfg.baseA 32) ∨
      (rec x.pk ∧ rec x.sk))
-
-private def safeKdf : DY.Bytes.PartialFunction DY.KdfExtract.KdfExtract.SubF Prop :=
-  fun x rec => rec x.salt ∧ rec x.ikm
-
-private def safeSym : DY.Bytes.PartialFunction DY.SymEnc.Enc.SubF Prop :=
-  fun x rec => rec x.key ∧ rec x.iv ∧ rec x.msg
-
-private def safeTrunc : DY.Bytes.PartialFunction DY.Trunc.Trunc8.SubF Prop :=
-  fun x rec => rec x.input
-
-private def safeVar : DY.Bytes.PartialFunction DY.X25519.Variant.SubF Prop :=
-  fun x rec => rec x.key
-
-private def safeKemPk (cfg : ProjCfg) : DY.Bytes.PartialFunction DY.PQKem.Pk.SubF Prop :=
-  fun x rec =>
+  onKemPk x rec :=
     x.sk = randTerm 16 64 ∨
     x.sk = randTerm (cfg.baseA + 6) 64 ∨
     (cfg.w.withOpk = true ∧ x.sk = randTerm 26 64) ∨
     rec x.sk
-
-private def safeKemEncap : DY.Bytes.PartialFunction DY.PQKem.Encap.SubF Prop :=
-  fun x rec => rec x.pk ∧ rec x.entropy
-
-private def safeKemSS : DY.Bytes.PartialFunction DY.PQKem.SharedSecret.SubF Prop :=
-  fun x rec => rec x.pk ∧ rec x.entropy
-
-private def safeKemRej : DY.Bytes.PartialFunction DY.PQKem.RejKey.SubF Prop :=
-  fun x rec => (x.sk = randTerm 16 64 ∨ rec x.sk) ∧ rec x.cipher
-
-private def safeVk : DY.Bytes.PartialFunction DY.Signature.Vk.SubF Prop :=
-  fun x rec => rec x.sk
-
-private def safeSign (cfg : ProjCfg) : DY.Bytes.PartialFunction DY.Signature.Sign.SubF Prop :=
-  fun x rec =>
+  onKemRej x rec := (x.sk = randTerm 16 64 ∨ rec x.sk) ∧ rec x.cipher
+  onSign x rec :=
     x.pack = cfg.extraSigSpkA ∨
     x.pack = cfg.extraSigPqA ∨
     (cfg.w.withOpk = true ∧ x.pack = extraSigOtB) ∨
@@ -231,210 +200,87 @@ private def safeSign (cfg : ProjCfg) : DY.Bytes.PartialFunction DY.Signature.Sig
     x.pack = bobLrPqSigTerm ∨
     (x.sk ≠ randTerm 5 32 ∧ rec x.sk ∧ rec x.nonce ∧ rec x.msg)
 
-private def safeSpqrInit : DY.Bytes.PartialFunction DY.Spqr.InitState.SubF Prop :=
-  fun x rec => rec x.authKey ∧ rec x.params
-private def safeSpqrSendSt : DY.Bytes.PartialFunction DY.Spqr.SendState.SubF Prop :=
-  fun x rec => rec x.st ∧ rec x.coins
-private def safeSpqrSendKey : DY.Bytes.PartialFunction DY.Spqr.SendKey.SubF Prop :=
-  fun x rec => rec x.st ∧ rec x.coins
-private def safeSpqrSendMsg : DY.Bytes.PartialFunction DY.Spqr.SendMsg.SubF Prop :=
-  fun x rec => rec x.st ∧ rec x.coins
-private def safeSpqrRecvSt : DY.Bytes.PartialFunction DY.Spqr.RecvState.SubF Prop :=
-  fun x rec => rec x.st ∧ rec x.msg
-private def safeSpqrRecvKey : DY.Bytes.PartialFunction DY.Spqr.RecvKey.SubF Prop :=
-  fun x rec => rec x.st ∧ rec x.msg
-private def safeSpqrChainKey : DY.Bytes.PartialFunction DY.Spqr.ChainKey.SubF Prop :=
-  fun x rec => rec x.authKey ∧ rec x.params ∧ rec x.idx
-private def safeTrWire : DY.Bytes.PartialFunction DY.TrWire.TrWireMsg.SubF Prop :=
-  fun x rec => rec x.senderRatchetKey ∧ rec x.ciphertext ∧ rec x.pqRatchet
-
-private abbrev safeLitFuns : (id : Fin 1) → DY.Bytes.PartialFunction (DY.Literal.SubF.internal id) Prop
-  | 0 => safeLit
-private abbrev safeConcatFuns : (id : Fin 1) → DY.Bytes.PartialFunction (DY.Concat.SubF.internal id) Prop
-  | 0 => safeConcat
-private abbrev safeDhFuns (cfg : ProjCfg) : (id : Fin 2) → DY.Bytes.PartialFunction (DY.DiffieHellman.SubF.internal id) Prop
-  | 0 => safeDhPk cfg
-  | 1 => safeDh cfg
-private abbrev safeKdfFuns : (id : Fin 1) → DY.Bytes.PartialFunction (DY.KdfExtract.SubF.internal id) Prop
-  | 0 => safeKdf
-private abbrev safeSymFuns : (id : Fin 1) → DY.Bytes.PartialFunction (DY.SymEnc.SubF.internal id) Prop
-  | 0 => safeSym
-private abbrev safeTruncFuns : (id : Fin 1) → DY.Bytes.PartialFunction (DY.Trunc.SubF.internal id) Prop
-  | 0 => safeTrunc
-private abbrev safeVarFuns : (id : Fin 1) → DY.Bytes.PartialFunction (DY.X25519.SubF.internal id) Prop
-  | 0 => safeVar
-private abbrev safeKemFuns (cfg : ProjCfg) : (id : Fin 4) → DY.Bytes.PartialFunction (DY.PQKem.SubF.internal id) Prop
-  | 0 => safeKemPk cfg
-  | 1 => safeKemEncap
-  | 2 => safeKemSS
-  | 3 => safeKemRej
-private abbrev safeSigFuns (cfg : ProjCfg) : (id : Fin 2) → DY.Bytes.PartialFunction (DY.Signature.SubF.internal id) Prop
-  | 0 => safeVk
-  | 1 => safeSign cfg
-private abbrev safeSpqrFuns : (id : Fin 7) → DY.Bytes.PartialFunction (DY.Spqr.SubF.internal id) Prop
-  | 0 => safeSpqrInit
-  | 1 => safeSpqrSendSt
-  | 2 => safeSpqrSendKey
-  | 3 => safeSpqrSendMsg
-  | 4 => safeSpqrRecvSt
-  | 5 => safeSpqrRecvKey
-  | 6 => safeSpqrChainKey
-private abbrev safeTrWireFuns : (id : Fin 1) → DY.Bytes.PartialFunction (DY.TrWire.SubF.internal id) Prop
-  | 0 => safeTrWire
-
-private abbrev safeAllFuns (cfg : ProjCfg) :
-    (id : Fin 12) → DY.Bytes.PartialFunction (DY.Libsignal.Composed.SubF.internal id) Prop
-  | 0 => safeRand cfg
-  | 1 => DY.Bytes.PartialFunction.combine safeLitFuns
-  | 2 => DY.Bytes.PartialFunction.combine safeConcatFuns
-  | 3 => DY.Bytes.PartialFunction.combine (safeDhFuns cfg)
-  | 4 => DY.Bytes.PartialFunction.combine safeKdfFuns
-  | 5 => DY.Bytes.PartialFunction.combine safeSymFuns
-  | 6 => DY.Bytes.PartialFunction.combine safeTruncFuns
-  | 7 => DY.Bytes.PartialFunction.combine safeVarFuns
-  | 8 => DY.Bytes.PartialFunction.combine (safeKemFuns cfg)
-  | 9 => DY.Bytes.PartialFunction.combine (safeSigFuns cfg)
-  | 10 => DY.Bytes.PartialFunction.combine safeSpqrFuns
-  | 11 => DY.Bytes.PartialFunction.combine safeTrWireFuns
-
-private abbrev safeFn (cfg : ProjCfg) : DY.Bytes.Function Prop :=
-  DY.Bytes.PartialFunction.combine (safeAllFuns cfg)
-
 /-- Trace-independent structural safety invariant on `keygen` terms: normalized `Dh`, Bob's
 `randTerm 11/16/17` and extra setup randoms only in their canonical setup/protocol positions,
 and `RejKey` only with `randTerm 16 64`. -/
-def SafeTerm (cfg : ProjCfg) (t : DY.Bytes) : Prop := t.rec (safeFn cfg)
+def SafeTerm (cfg : ProjCfg) (t : DY.Bytes) : Prop :=
+  composedPred (safeTermSpec cfg) t
 
-section SafeUnfold
-unseal DY.Bytes
+local macro "def_st2 " n:ident "(" ty:term ")" a:ident b:ident cr:ident : command => `(
+  theorem $n (cfg : ProjCfg) (x : $ty) :
+      SafeTerm cfg x.pack ↔ SafeTerm cfg x.$a ∧ SafeTerm cfg x.$b :=
+    iff_of_eq ($cr (safeTermSpec cfg).toComposedRecSpec x))
 
-private theorem rec_eq_safeFn (cfg : ProjCfg) {F : Type → Type} [DY.SubBytesFunctor F]
-    [DY.BytesFunctor.Has F] (pf : DY.Bytes.PartialFunction F Prop) (x : F DY.Bytes)
-    (hsub : DY.Bytes.SubFunction pf (safeFn cfg) := by
-      refine @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => ?_⟩
-      simp -failIfUnchanged only [safeFn, safeAllFuns, safeLitFuns, safeConcatFuns, safeDhFuns,
-        safeKdfFuns, safeSymFuns, safeTruncFuns, safeVarFuns, safeKemFuns, safeSigFuns,
-        safeSpqrFuns, safeTrWireFuns, DY.Bytes.PartialFunction.combine_eq]
-      rfl) :
-    SafeTerm cfg (DY.BytesView.pack x) = pf x (fun y _ => SafeTerm cfg y) := by
-  unfold SafeTerm
-  rw [@DY.Bytes.rec_eq _ F _ _ Prop pf (safeFn cfg) hsub x]
+local macro "def_st3 " n:ident "(" ty:term ")" a:ident b:ident c:ident cr:ident : command => `(
+  theorem $n (cfg : ProjCfg) (x : $ty) :
+      SafeTerm cfg x.pack ↔ SafeTerm cfg x.$a ∧ SafeTerm cfg x.$b ∧ SafeTerm cfg x.$c :=
+    iff_of_eq ($cr (safeTermSpec cfg).toComposedRecSpec x))
 
 theorem safeTerm_rand (cfg : ProjCfg) (x : DY.Random.Random DY.Bytes) :
     SafeTerm cfg x.pack ↔
       x.pack ≠ randTerm 11 64 ∧ x.pack ≠ randTerm 16 64 ∧ x.pack ≠ randTerm 17 64 ∧
       x.pack ≠ randTerm cfg.baseA 32 ∧ x.pack ≠ randTerm (cfg.baseA + 1) 64 ∧
       x.pack ≠ randTerm (cfg.baseA + 6) 64 ∧ x.pack ≠ randTerm (cfg.baseA + 7) 64 ∧
-      (cfg.w.withOpk = true → x.pack ≠ randTerm 26 64 ∧ x.pack ≠ randTerm 27 64) := by
-  rw [rec_eq_safeFn cfg (safeRand cfg) x]; rfl
-
+      (cfg.w.withOpk = true → x.pack ≠ randTerm 26 64 ∧ x.pack ≠ randTerm 27 64) :=
+  iff_of_eq (composedRec_rand (safeTermSpec cfg).toComposedRecSpec x)
 theorem safeTerm_lit (cfg : ProjCfg) (x : DY.Literal.Literal.SubF DY.Bytes) :
-    SafeTerm cfg x.pack ↔ True := by
-  rw [rec_eq_safeFn cfg safeLit x]; rfl
-
+    SafeTerm cfg x.pack ↔ True :=
+  iff_of_eq (composedRec_lit (safeTermSpec cfg).toComposedRecSpec x)
 theorem safeTerm_concat (cfg : ProjCfg) (l r : DY.Bytes) :
-    SafeTerm cfg (DY.Concat.concat l r) ↔ SafeTerm cfg l ∧ SafeTerm cfg r := by
-  change SafeTerm cfg ({ lhs := l, rhs := r } : DY.Concat.Concat.SubF DY.Bytes).pack ↔ _
-  rw [rec_eq_safeFn cfg safeConcat]; rfl
-
+    SafeTerm cfg (DY.Concat.concat l r) ↔ SafeTerm cfg l ∧ SafeTerm cfg r :=
+  iff_of_eq (composedRec_concat (safeTermSpec cfg).toComposedRecSpec l r)
 theorem safeTerm_dhPk (cfg : ProjCfg) (s : DY.Bytes) :
-    SafeTerm cfg (DY.DiffieHellman.dhPk s) ↔ s = randTerm cfg.baseA 32 ∨ SafeTerm cfg s := by
-  change SafeTerm cfg ({ sk := s } : DY.DiffieHellman.DhPk.SubF DY.Bytes).pack ↔ _
-  rw [rec_eq_safeFn cfg (safeDhPk cfg)]; rfl
-
+    SafeTerm cfg (DY.DiffieHellman.dhPk s) ↔ s = randTerm cfg.baseA 32 ∨ SafeTerm cfg s :=
+  iff_of_eq (composedRec_dhPk (safeTermSpec cfg).toComposedRecSpec s)
 theorem safeTerm_dh_pack (cfg : ProjCfg) (x : DY.DiffieHellman.Dh.SubF DY.Bytes) :
     SafeTerm cfg x.pack ↔
       (∀ s, x.pk = DY.DiffieHellman.dhPk s → x.sk ≤ s) ∧
       ((x.sk = randTerm cfg.baseA 32 ∧
           ∃ s, x.pk = DY.DiffieHellman.dhPk s ∧ SafeTerm cfg x.pk ∧ s ≠ randTerm cfg.baseA 32) ∨
-       (SafeTerm cfg x.pk ∧ SafeTerm cfg x.sk)) := by
-  rw [rec_eq_safeFn cfg (safeDh cfg) x]; rfl
-
+       (SafeTerm cfg x.pk ∧ SafeTerm cfg x.sk)) :=
+  iff_of_eq (composedRec_dh_pack (safeTermSpec cfg).toComposedRecSpec x)
 theorem safeTerm_kdf (cfg : ProjCfg) (s i : DY.Bytes) :
-    SafeTerm cfg (DY.KdfExtract.kdfExtract s i) ↔ SafeTerm cfg s ∧ SafeTerm cfg i := by
-  change SafeTerm cfg ({ salt := s, ikm := i } : DY.KdfExtract.KdfExtract.SubF DY.Bytes).pack ↔ _
-  rw [rec_eq_safeFn cfg safeKdf]; rfl
-
+    SafeTerm cfg (DY.KdfExtract.kdfExtract s i) ↔ SafeTerm cfg s ∧ SafeTerm cfg i :=
+  iff_of_eq (composedRec_kdf (safeTermSpec cfg).toComposedRecSpec s i)
 theorem safeTerm_sym (cfg : ProjCfg) (k i m : DY.Bytes) :
-    SafeTerm cfg (DY.SymEnc.symEnc k i m) ↔ SafeTerm cfg k ∧ SafeTerm cfg i ∧ SafeTerm cfg m := by
-  change SafeTerm cfg ({ key := k, iv := i, msg := m } : DY.SymEnc.Enc.SubF DY.Bytes).pack ↔ _
-  rw [rec_eq_safeFn cfg safeSym]; rfl
-
+    SafeTerm cfg (DY.SymEnc.symEnc k i m) ↔ SafeTerm cfg k ∧ SafeTerm cfg i ∧ SafeTerm cfg m :=
+  iff_of_eq (composedRec_sym (safeTermSpec cfg).toComposedRecSpec k i m)
 theorem safeTerm_trunc (cfg : ProjCfg) (a : DY.Bytes) :
-    SafeTerm cfg (DY.Trunc.trunc8 a) ↔ SafeTerm cfg a := by
-  change SafeTerm cfg ({ input := a } : DY.Trunc.Trunc8.SubF DY.Bytes).pack ↔ _
-  rw [rec_eq_safeFn cfg safeTrunc]; rfl
-
+    SafeTerm cfg (DY.Trunc.trunc8 a) ↔ SafeTerm cfg a :=
+  iff_of_eq (composedRec_trunc (safeTermSpec cfg).toComposedRecSpec a)
 theorem safeTerm_var (cfg : ProjCfg) (x : DY.X25519.Variant.SubF DY.Bytes) :
-    SafeTerm cfg x.pack ↔ SafeTerm cfg x.key := by
-  rw [rec_eq_safeFn cfg safeVar x]; rfl
-
+    SafeTerm cfg x.pack ↔ SafeTerm cfg x.key :=
+  iff_of_eq (composedRec_var (safeTermSpec cfg).toComposedRecSpec x)
 theorem safeTerm_kemPk (cfg : ProjCfg) (s : DY.Bytes) :
     SafeTerm cfg (DY.PQKem.kemPk s) ↔
       s = randTerm 16 64 ∨ s = randTerm (cfg.baseA + 6) 64 ∨
-      (cfg.w.withOpk = true ∧ s = randTerm 26 64) ∨ SafeTerm cfg s := by
-  change SafeTerm cfg ({ sk := s } : DY.PQKem.Pk.SubF DY.Bytes).pack ↔ _
-  rw [rec_eq_safeFn cfg (safeKemPk cfg)]; rfl
-
-theorem safeTerm_kemEncap (cfg : ProjCfg) (x : DY.PQKem.Encap.SubF DY.Bytes) :
-    SafeTerm cfg x.pack ↔ SafeTerm cfg x.pk ∧ SafeTerm cfg x.entropy := by
-  rw [rec_eq_safeFn cfg safeKemEncap x]; rfl
-
-theorem safeTerm_kemSS (cfg : ProjCfg) (x : DY.PQKem.SharedSecret.SubF DY.Bytes) :
-    SafeTerm cfg x.pack ↔ SafeTerm cfg x.pk ∧ SafeTerm cfg x.entropy := by
-  rw [rec_eq_safeFn cfg safeKemSS x]; rfl
-
+      (cfg.w.withOpk = true ∧ s = randTerm 26 64) ∨ SafeTerm cfg s :=
+  iff_of_eq (composedRec_kemPk (safeTermSpec cfg).toComposedRecSpec s)
+def_st2 safeTerm_kemEncap (DY.PQKem.Encap.SubF DY.Bytes) pk entropy composedRec_kemEncap
+def_st2 safeTerm_kemSS (DY.PQKem.SharedSecret.SubF DY.Bytes) pk entropy composedRec_kemSS
 theorem safeTerm_kemRej (cfg : ProjCfg) (x : DY.PQKem.RejKey.SubF DY.Bytes) :
-    SafeTerm cfg x.pack ↔ (x.sk = randTerm 16 64 ∨ SafeTerm cfg x.sk) ∧ SafeTerm cfg x.cipher := by
-  rw [rec_eq_safeFn cfg safeKemRej x]; rfl
-
+    SafeTerm cfg x.pack ↔ (x.sk = randTerm 16 64 ∨ SafeTerm cfg x.sk) ∧ SafeTerm cfg x.cipher :=
+  iff_of_eq (composedRec_kemRej (safeTermSpec cfg).toComposedRecSpec x)
 theorem safeTerm_vk (cfg : ProjCfg) (s : DY.Bytes) :
-    SafeTerm cfg (DY.Signature.vk s) ↔ SafeTerm cfg s := by
-  change SafeTerm cfg ({ sk := s } : DY.Signature.Vk.SubF DY.Bytes).pack ↔ _
-  rw [rec_eq_safeFn cfg safeVk]; rfl
-
+    SafeTerm cfg (DY.Signature.vk s) ↔ SafeTerm cfg s :=
+  iff_of_eq (composedRec_vk (safeTermSpec cfg).toComposedRecSpec s)
 theorem safeTerm_sign (cfg : ProjCfg) (x : DY.Signature.Sign.SubF DY.Bytes) :
     SafeTerm cfg x.pack ↔
       x.pack = cfg.extraSigSpkA ∨ x.pack = cfg.extraSigPqA ∨
       (cfg.w.withOpk = true ∧ x.pack = extraSigOtB) ∨
       x.pack = bobSpkSigTerm ∨ x.pack = bobLrPqSigTerm ∨
-      (x.sk ≠ randTerm 5 32 ∧ SafeTerm cfg x.sk ∧ SafeTerm cfg x.nonce ∧ SafeTerm cfg x.msg) := by
-  rw [rec_eq_safeFn cfg (safeSign cfg) x]; rfl
-
-theorem safeTerm_spqrInit (cfg : ProjCfg) (x : DY.Spqr.InitState.SubF DY.Bytes) :
-    SafeTerm cfg x.pack ↔ SafeTerm cfg x.authKey ∧ SafeTerm cfg x.params := by
-  rw [rec_eq_safeFn cfg safeSpqrInit x]; rfl
-
-theorem safeTerm_spqrSendSt (cfg : ProjCfg) (x : DY.Spqr.SendState.SubF DY.Bytes) :
-    SafeTerm cfg x.pack ↔ SafeTerm cfg x.st ∧ SafeTerm cfg x.coins := by
-  rw [rec_eq_safeFn cfg safeSpqrSendSt x]; rfl
-
-theorem safeTerm_spqrSendKey (cfg : ProjCfg) (x : DY.Spqr.SendKey.SubF DY.Bytes) :
-    SafeTerm cfg x.pack ↔ SafeTerm cfg x.st ∧ SafeTerm cfg x.coins := by
-  rw [rec_eq_safeFn cfg safeSpqrSendKey x]; rfl
-
-theorem safeTerm_spqrSendMsg (cfg : ProjCfg) (x : DY.Spqr.SendMsg.SubF DY.Bytes) :
-    SafeTerm cfg x.pack ↔ SafeTerm cfg x.st ∧ SafeTerm cfg x.coins := by
-  rw [rec_eq_safeFn cfg safeSpqrSendMsg x]; rfl
-
-theorem safeTerm_spqrRecvSt (cfg : ProjCfg) (x : DY.Spqr.RecvState.SubF DY.Bytes) :
-    SafeTerm cfg x.pack ↔ SafeTerm cfg x.st ∧ SafeTerm cfg x.msg := by
-  rw [rec_eq_safeFn cfg safeSpqrRecvSt x]; rfl
-
-theorem safeTerm_spqrRecvKey (cfg : ProjCfg) (x : DY.Spqr.RecvKey.SubF DY.Bytes) :
-    SafeTerm cfg x.pack ↔ SafeTerm cfg x.st ∧ SafeTerm cfg x.msg := by
-  rw [rec_eq_safeFn cfg safeSpqrRecvKey x]; rfl
-
-theorem safeTerm_spqrChainKey (cfg : ProjCfg) (x : DY.Spqr.ChainKey.SubF DY.Bytes) :
-    SafeTerm cfg x.pack ↔ SafeTerm cfg x.authKey ∧ SafeTerm cfg x.params ∧ SafeTerm cfg x.idx := by
-  rw [rec_eq_safeFn cfg safeSpqrChainKey x]; rfl
-
-theorem safeTerm_trWire (cfg : ProjCfg) (x : DY.TrWire.TrWireMsg.SubF DY.Bytes) :
-    SafeTerm cfg x.pack ↔
-      SafeTerm cfg x.senderRatchetKey ∧ SafeTerm cfg x.ciphertext ∧ SafeTerm cfg x.pqRatchet := by
-  rw [rec_eq_safeFn cfg safeTrWire x]; rfl
-
-end SafeUnfold
+      (x.sk ≠ randTerm 5 32 ∧ SafeTerm cfg x.sk ∧ SafeTerm cfg x.nonce ∧ SafeTerm cfg x.msg) :=
+  iff_of_eq (composedRec_sign (safeTermSpec cfg).toComposedRecSpec x)
+def_st2 safeTerm_spqrInit (DY.Spqr.InitState.SubF DY.Bytes) authKey params composedRec_spqrInit
+def_st2 safeTerm_spqrSendSt (DY.Spqr.SendState.SubF DY.Bytes) st coins composedRec_spqrSendSt
+def_st2 safeTerm_spqrSendKey (DY.Spqr.SendKey.SubF DY.Bytes) st coins composedRec_spqrSendKey
+def_st2 safeTerm_spqrSendMsg (DY.Spqr.SendMsg.SubF DY.Bytes) st coins composedRec_spqrSendMsg
+def_st2 safeTerm_spqrRecvSt (DY.Spqr.RecvState.SubF DY.Bytes) st msg composedRec_spqrRecvSt
+def_st2 safeTerm_spqrRecvKey (DY.Spqr.RecvKey.SubF DY.Bytes) st msg composedRec_spqrRecvKey
+def_st3 safeTerm_spqrChainKey (DY.Spqr.ChainKey.SubF DY.Bytes)
+  authKey params idx composedRec_spqrChainKey
+def_st3 safeTerm_trWire (DY.TrWire.TrWireMsg.SubF DY.Bytes)
+  senderRatchetKey ciphertext pqRatchet composedRec_trWire
 
 /-! ## 4. Forward Projection `projTerm` -/
 
@@ -455,16 +301,12 @@ end SafeUnfold
   (gamma cfg.interp cfg.SN cfg.gN nonce = fillFresh 11 64 ∨
    gamma cfg.interp cfg.SN cfg.gN nonce = fillFresh 17 64)
 
-private def ptRand : DY.Bytes.PartialFunction DY.Random.Random DY.Bytes := fun x _ => x.pack
-private def ptLit : DY.Bytes.PartialFunction DY.Literal.Literal.SubF DY.Bytes := fun x _ => x.pack
-private def ptConcat : DY.Bytes.PartialFunction DY.Concat.Concat.SubF DY.Bytes :=
-  fun x rec => DY.Concat.concat (rec x.lhs) (rec x.rhs)
-private def ptDhPk (cfg : ProjCfg) : DY.Bytes.PartialFunction DY.DiffieHellman.DhPk.SubF DY.Bytes :=
-  fun x rec =>
+open Classical in
+private noncomputable def projTermSpec (cfg : ProjCfg) : ComposedHomSpec where
+  onDhPk x rec :=
     if x.sk = randTerm cfg.baseA 32 then cfg.tSpkA
     else DY.DiffieHellman.dhPk (rec x.sk)
-private def ptDh (cfg : ProjCfg) : DY.Bytes.PartialFunction DY.DiffieHellman.Dh.SubF DY.Bytes :=
-  fun x rec =>
+  onDh x rec :=
     if x.sk = randTerm cfg.baseA 32 then
       match h : x.pk.view? DY.DiffieHellman.DhPk.SubF with
       | some { sk := s } =>
@@ -477,42 +319,19 @@ private def ptDh (cfg : ProjCfg) : DY.Bytes.PartialFunction DY.DiffieHellman.Dh.
       | none => DY.DiffieHellman.dh (rec x.pk) (rec x.sk)
     else
       DY.DiffieHellman.dh (rec x.pk) (rec x.sk)
-private def ptKdf : DY.Bytes.PartialFunction DY.KdfExtract.KdfExtract.SubF DY.Bytes :=
-  fun x rec => DY.KdfExtract.kdfExtract (rec x.salt) (rec x.ikm)
-private def ptSym : DY.Bytes.PartialFunction DY.SymEnc.Enc.SubF DY.Bytes :=
-  fun x rec => DY.SymEnc.symEnc (rec x.key) (rec x.iv) (rec x.msg)
-private def ptTrunc : DY.Bytes.PartialFunction DY.Trunc.Trunc8.SubF DY.Bytes :=
-  fun x rec => DY.Trunc.trunc8 (rec x.input)
-private def ptVar : DY.Bytes.PartialFunction DY.X25519.Variant.SubF DY.Bytes :=
-  fun x rec => ({ x with key := rec x.key } : DY.X25519.Variant.SubF DY.Bytes).pack
-open Classical in
-private noncomputable def ptKemPk (cfg : ProjCfg) :
-    DY.Bytes.PartialFunction DY.PQKem.Pk.SubF DY.Bytes :=
-  fun x rec =>
+  onKemPk x rec :=
     if x.sk = randTerm (cfg.baseA + 6) 64 then cfg.tPqA
     else if cfg.w.withOpk = true ∧ x.sk = randTerm 26 64 then cfg.tOtB
     else if isFillKemPk cfg x.sk then
       tagTerm cfg.M (fillPayload x.pack) (realKemPk (fillFresh 16 64))
     else DY.PQKem.kemPk (rec x.sk)
-private def ptKemEncap : DY.Bytes.PartialFunction DY.PQKem.Encap.SubF DY.Bytes :=
-  fun x rec => ({ pk := rec x.pk, entropy := rec x.entropy } : DY.PQKem.Encap.SubF DY.Bytes).pack
-private def ptKemSS : DY.Bytes.PartialFunction DY.PQKem.SharedSecret.SubF DY.Bytes :=
-  fun x rec => ({ pk := rec x.pk, entropy := rec x.entropy } : DY.PQKem.SharedSecret.SubF DY.Bytes).pack
-open Classical in
-private noncomputable def ptKemRej (cfg : ProjCfg) :
-    DY.Bytes.PartialFunction DY.PQKem.RejKey.SubF DY.Bytes :=
-  fun x rec =>
+  onKemRej x rec :=
     if isFillKemRej cfg x.sk then
       tagTerm cfg.M (fillPayload x.pack)
         (cfg.SN.kemDecap (gamma cfg.interp cfg.SN cfg.gN x.sk)
           (gamma cfg.interp cfg.SN cfg.gN x.cipher))
     else ({ sk := rec x.sk, cipher := rec x.cipher } : DY.PQKem.RejKey.SubF DY.Bytes).pack
-private def ptVk : DY.Bytes.PartialFunction DY.Signature.Vk.SubF DY.Bytes :=
-  fun x rec => DY.Signature.vk (rec x.sk)
-open Classical in
-private noncomputable def ptSign (cfg : ProjCfg) :
-    DY.Bytes.PartialFunction DY.Signature.Sign.SubF DY.Bytes :=
-  fun x rec =>
+  onSign x rec :=
     if x.pack = cfg.extraSigSpkA then cfg.tSigSpkA
     else if x.pack = cfg.extraSigPqA then cfg.tSigPqA
     else if cfg.w.withOpk = true ∧ x.pack = extraSigOtB then cfg.tSigOtB
@@ -522,113 +341,95 @@ private noncomputable def ptSign (cfg : ProjCfg) :
           (gamma cfg.interp cfg.SN cfg.gN x.nonce)
           (gamma cfg.interp cfg.SN cfg.gN x.msg))
     else DY.Signature.sign (rec x.sk) (rec x.nonce) (rec x.msg)
-private def ptSpqrInit : DY.Bytes.PartialFunction DY.Spqr.InitState.SubF DY.Bytes :=
-  fun x rec => ({ authKey := rec x.authKey, params := rec x.params } : DY.Spqr.InitState.SubF DY.Bytes).pack
-private def ptSpqrSendSt : DY.Bytes.PartialFunction DY.Spqr.SendState.SubF DY.Bytes :=
-  fun x rec => ({ st := rec x.st, coins := rec x.coins } : DY.Spqr.SendState.SubF DY.Bytes).pack
-private def ptSpqrSendKey : DY.Bytes.PartialFunction DY.Spqr.SendKey.SubF DY.Bytes :=
-  fun x rec => ({ st := rec x.st, coins := rec x.coins } : DY.Spqr.SendKey.SubF DY.Bytes).pack
-private def ptSpqrSendMsg : DY.Bytes.PartialFunction DY.Spqr.SendMsg.SubF DY.Bytes :=
-  fun x rec => ({ st := rec x.st, coins := rec x.coins } : DY.Spqr.SendMsg.SubF DY.Bytes).pack
-private def ptSpqrRecvSt : DY.Bytes.PartialFunction DY.Spqr.RecvState.SubF DY.Bytes :=
-  fun x rec => ({ st := rec x.st, msg := rec x.msg } : DY.Spqr.RecvState.SubF DY.Bytes).pack
-private def ptSpqrRecvKey : DY.Bytes.PartialFunction DY.Spqr.RecvKey.SubF DY.Bytes :=
-  fun x rec => ({ st := rec x.st, msg := rec x.msg } : DY.Spqr.RecvKey.SubF DY.Bytes).pack
-private def ptSpqrChainKey : DY.Bytes.PartialFunction DY.Spqr.ChainKey.SubF DY.Bytes :=
-  fun x rec => ({ authKey := rec x.authKey, params := rec x.params, idx := rec x.idx } : DY.Spqr.ChainKey.SubF DY.Bytes).pack
-private def ptTrWire : DY.Bytes.PartialFunction DY.TrWire.TrWireMsg.SubF DY.Bytes :=
-  fun x rec =>
-    ({ x with senderRatchetKey := rec x.senderRatchetKey, ciphertext := rec x.ciphertext,
-              pqRatchet := rec x.pqRatchet } : DY.TrWire.TrWireMsg.SubF DY.Bytes).pack
-
-private abbrev ptLitFuns : (id : Fin 1) → DY.Bytes.PartialFunction (DY.Literal.SubF.internal id) DY.Bytes
-  | 0 => ptLit
-private abbrev ptConcatFuns : (id : Fin 1) → DY.Bytes.PartialFunction (DY.Concat.SubF.internal id) DY.Bytes
-  | 0 => ptConcat
-private abbrev ptDhFuns (cfg : ProjCfg) : (id : Fin 2) → DY.Bytes.PartialFunction (DY.DiffieHellman.SubF.internal id) DY.Bytes
-  | 0 => ptDhPk cfg
-  | 1 => ptDh cfg
-private abbrev ptKdfFuns : (id : Fin 1) → DY.Bytes.PartialFunction (DY.KdfExtract.SubF.internal id) DY.Bytes
-  | 0 => ptKdf
-private abbrev ptSymFuns : (id : Fin 1) → DY.Bytes.PartialFunction (DY.SymEnc.SubF.internal id) DY.Bytes
-  | 0 => ptSym
-private abbrev ptTruncFuns : (id : Fin 1) → DY.Bytes.PartialFunction (DY.Trunc.SubF.internal id) DY.Bytes
-  | 0 => ptTrunc
-private abbrev ptVarFuns : (id : Fin 1) → DY.Bytes.PartialFunction (DY.X25519.SubF.internal id) DY.Bytes
-  | 0 => ptVar
-private noncomputable abbrev ptKemFuns (cfg : ProjCfg) : (id : Fin 4) → DY.Bytes.PartialFunction (DY.PQKem.SubF.internal id) DY.Bytes
-  | 0 => ptKemPk cfg
-  | 1 => ptKemEncap
-  | 2 => ptKemSS
-  | 3 => ptKemRej cfg
-private noncomputable abbrev ptSigFuns (cfg : ProjCfg) : (id : Fin 2) → DY.Bytes.PartialFunction (DY.Signature.SubF.internal id) DY.Bytes
-  | 0 => ptVk
-  | 1 => ptSign cfg
-private abbrev ptSpqrFuns : (id : Fin 7) → DY.Bytes.PartialFunction (DY.Spqr.SubF.internal id) DY.Bytes
-  | 0 => ptSpqrInit
-  | 1 => ptSpqrSendSt
-  | 2 => ptSpqrSendKey
-  | 3 => ptSpqrSendMsg
-  | 4 => ptSpqrRecvSt
-  | 5 => ptSpqrRecvKey
-  | 6 => ptSpqrChainKey
-private abbrev ptTrWireFuns : (id : Fin 1) → DY.Bytes.PartialFunction (DY.TrWire.SubF.internal id) DY.Bytes
-  | 0 => ptTrWire
-
-private noncomputable abbrev ptAllFuns (cfg : ProjCfg) :
-    (id : Fin 12) → DY.Bytes.PartialFunction (DY.Libsignal.Composed.SubF.internal id) DY.Bytes
-  | 0 => ptRand
-  | 1 => DY.Bytes.PartialFunction.combine ptLitFuns
-  | 2 => DY.Bytes.PartialFunction.combine ptConcatFuns
-  | 3 => DY.Bytes.PartialFunction.combine (ptDhFuns cfg)
-  | 4 => DY.Bytes.PartialFunction.combine ptKdfFuns
-  | 5 => DY.Bytes.PartialFunction.combine ptSymFuns
-  | 6 => DY.Bytes.PartialFunction.combine ptTruncFuns
-  | 7 => DY.Bytes.PartialFunction.combine ptVarFuns
-  | 8 => DY.Bytes.PartialFunction.combine (ptKemFuns cfg)
-  | 9 => DY.Bytes.PartialFunction.combine (ptSigFuns cfg)
-  | 10 => DY.Bytes.PartialFunction.combine ptSpqrFuns
-  | 11 => DY.Bytes.PartialFunction.combine ptTrWireFuns
-
-private noncomputable abbrev projTermFn (cfg : ProjCfg) : DY.Bytes.Function DY.Bytes :=
-  DY.Bytes.PartialFunction.combine (ptAllFuns cfg)
 
 /-- Forward projection mapping `keygen` symbolic terms to legacy symbolic terms while preserving
 `gamma`, `Bytes.length`, algebraic operations, and injectivity on safe terms of depth `≤ cfg.M`. -/
 noncomputable def projTerm (cfg : ProjCfg) (t : DY.Bytes) : DY.Bytes :=
-  t.rec (projTermFn cfg)
+  composedHom (projTermSpec cfg) t
 
-section ProjTermUnfold
-unseal DY.Bytes
+local macro "def_hom_std " fn:term "| " sp:term "| "
+    nRand:ident nLit:ident nKdf:ident nSym:ident nTr:ident nVar:ident
+    nKE:ident nKS:ident nVk:ident nSI:ident nSS:ident nSK:ident nSM:ident
+    nRS:ident nRK:ident nSC:ident nTW:ident : command => `(
+  theorem $nRand (x : DY.Random.Random DY.Bytes) : $fn x.pack = x.pack :=
+    composedRec_rand ($sp).toComposedRecSpec x
+  theorem $nLit (x : DY.Literal.Literal.SubF DY.Bytes) : $fn x.pack = x.pack :=
+    composedRec_lit ($sp).toComposedRecSpec x
+  theorem $nKdf (s i : DY.Bytes) :
+      $fn (DY.KdfExtract.kdfExtract s i) = DY.KdfExtract.kdfExtract ($fn s) ($fn i) :=
+    composedRec_kdf ($sp).toComposedRecSpec s i
+  theorem $nSym (k i m : DY.Bytes) :
+      $fn (DY.SymEnc.symEnc k i m) = DY.SymEnc.symEnc ($fn k) ($fn i) ($fn m) :=
+    composedRec_sym ($sp).toComposedRecSpec k i m
+  theorem $nTr (a : DY.Bytes) : $fn (DY.Trunc.trunc8 a) = DY.Trunc.trunc8 ($fn a) :=
+    composedRec_trunc ($sp).toComposedRecSpec a
+  theorem $nVar (x : DY.X25519.Variant.SubF DY.Bytes) :
+      $fn x.pack = ({ x with key := $fn x.key } : DY.X25519.Variant.SubF DY.Bytes).pack :=
+    composedRec_var ($sp).toComposedRecSpec x
+  theorem $nKE (x : DY.PQKem.Encap.SubF DY.Bytes) :
+      $fn x.pack = ({ pk := $fn x.pk, entropy := $fn x.entropy } :
+        DY.PQKem.Encap.SubF DY.Bytes).pack :=
+    composedRec_kemEncap ($sp).toComposedRecSpec x
+  theorem $nKS (x : DY.PQKem.SharedSecret.SubF DY.Bytes) :
+      $fn x.pack = ({ pk := $fn x.pk, entropy := $fn x.entropy } :
+        DY.PQKem.SharedSecret.SubF DY.Bytes).pack :=
+    composedRec_kemSS ($sp).toComposedRecSpec x
+  theorem $nVk (s : DY.Bytes) : $fn (DY.Signature.vk s) = DY.Signature.vk ($fn s) :=
+    composedRec_vk ($sp).toComposedRecSpec s
+  theorem $nSI (x : DY.Spqr.InitState.SubF DY.Bytes) :
+      $fn x.pack = ({ authKey := $fn x.authKey, params := $fn x.params } :
+        DY.Spqr.InitState.SubF DY.Bytes).pack :=
+    composedRec_spqrInit ($sp).toComposedRecSpec x
+  theorem $nSS (x : DY.Spqr.SendState.SubF DY.Bytes) :
+      $fn x.pack = ({ st := $fn x.st, coins := $fn x.coins } :
+        DY.Spqr.SendState.SubF DY.Bytes).pack :=
+    composedRec_spqrSendSt ($sp).toComposedRecSpec x
+  theorem $nSK (x : DY.Spqr.SendKey.SubF DY.Bytes) :
+      $fn x.pack = ({ st := $fn x.st, coins := $fn x.coins } :
+        DY.Spqr.SendKey.SubF DY.Bytes).pack :=
+    composedRec_spqrSendKey ($sp).toComposedRecSpec x
+  theorem $nSM (x : DY.Spqr.SendMsg.SubF DY.Bytes) :
+      $fn x.pack = ({ st := $fn x.st, coins := $fn x.coins } :
+        DY.Spqr.SendMsg.SubF DY.Bytes).pack :=
+    composedRec_spqrSendMsg ($sp).toComposedRecSpec x
+  theorem $nRS (x : DY.Spqr.RecvState.SubF DY.Bytes) :
+      $fn x.pack = ({ st := $fn x.st, msg := $fn x.msg } :
+        DY.Spqr.RecvState.SubF DY.Bytes).pack :=
+    composedRec_spqrRecvSt ($sp).toComposedRecSpec x
+  theorem $nRK (x : DY.Spqr.RecvKey.SubF DY.Bytes) :
+      $fn x.pack = ({ st := $fn x.st, msg := $fn x.msg } :
+        DY.Spqr.RecvKey.SubF DY.Bytes).pack :=
+    composedRec_spqrRecvKey ($sp).toComposedRecSpec x
+  theorem $nSC (x : DY.Spqr.ChainKey.SubF DY.Bytes) :
+      $fn x.pack = ({ authKey := $fn x.authKey, params := $fn x.params, idx := $fn x.idx } :
+        DY.Spqr.ChainKey.SubF DY.Bytes).pack :=
+    composedRec_spqrChainKey ($sp).toComposedRecSpec x
+  theorem $nTW (x : DY.TrWire.TrWireMsg.SubF DY.Bytes) :
+      $fn x.pack = ({ x with
+        senderRatchetKey := $fn x.senderRatchetKey,
+        ciphertext := $fn x.ciphertext,
+        pqRatchet := $fn x.pqRatchet } :
+        DY.TrWire.TrWireMsg.SubF DY.Bytes).pack :=
+    composedRec_trWire ($sp).toComposedRecSpec x)
 
-private theorem rec_eq_projTermFn (cfg : ProjCfg) {F : Type → Type} [DY.SubBytesFunctor F]
-    [DY.BytesFunctor.Has F] (pf : DY.Bytes.PartialFunction F DY.Bytes) (x : F DY.Bytes)
-    (hsub : DY.Bytes.SubFunction pf (projTermFn cfg) := by
-      refine @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => ?_⟩
-      simp -failIfUnchanged only [projTermFn, ptAllFuns, ptLitFuns, ptConcatFuns, ptDhFuns,
-        ptKdfFuns, ptSymFuns, ptTruncFuns, ptVarFuns, ptKemFuns, ptSigFuns, ptSpqrFuns,
-        ptTrWireFuns, DY.Bytes.PartialFunction.combine_eq]
-      rfl) :
-    projTerm cfg (DY.BytesView.pack x) = pf x (fun y _ => projTerm cfg y) :=
-  @DY.Bytes.rec_eq _ F _ _ DY.Bytes pf (projTermFn cfg) hsub x
-
-theorem projTerm_rand (cfg : ProjCfg) (x : DY.Random.Random DY.Bytes) :
-    projTerm cfg x.pack = x.pack :=
-  rec_eq_projTermFn cfg ptRand x
-
-theorem projTerm_lit (cfg : ProjCfg) (x : DY.Literal.Literal.SubF DY.Bytes) :
-    projTerm cfg x.pack = x.pack :=
-  rec_eq_projTermFn cfg ptLit x
+section
+variable (cfg : ProjCfg)
+def_hom_std (projTerm cfg) | (projTermSpec cfg) |
+  projTerm_rand projTerm_lit projTerm_kdf projTerm_sym projTerm_trunc projTerm_var
+  projTerm_kemEncap projTerm_kemSS projTerm_vk projTerm_spqrInit projTerm_spqrSendSt
+  projTerm_spqrSendKey projTerm_spqrSendMsg projTerm_spqrRecvSt projTerm_spqrRecvKey
+  projTerm_spqrChainKey projTerm_trWire
+end
 
 theorem projTerm_concat (cfg : ProjCfg) (l r : DY.Bytes) :
     projTerm cfg (DY.Concat.concat l r) = DY.Concat.concat (projTerm cfg l) (projTerm cfg r) :=
-  rec_eq_projTermFn cfg ptConcat { lhs := l, rhs := r }
+  composedRec_concat (projTermSpec cfg).toComposedRecSpec l r
 
 theorem projTerm_dhPk (cfg : ProjCfg) (s : DY.Bytes) :
     projTerm cfg (DY.DiffieHellman.dhPk s) =
       if s = randTerm cfg.baseA 32 then cfg.tSpkA
       else DY.DiffieHellman.dhPk (projTerm cfg s) :=
-  rec_eq_projTermFn cfg (ptDhPk cfg) { sk := s }
+  composedRec_dhPk (projTermSpec cfg).toComposedRecSpec s
 
 theorem projTerm_dh_pack (cfg : ProjCfg) (x : DY.DiffieHellman.Dh.SubF DY.Bytes) :
     projTerm cfg x.pack =
@@ -637,30 +438,17 @@ theorem projTerm_dh_pack (cfg : ProjCfg) (x : DY.DiffieHellman.Dh.SubF DY.Bytes)
         | some { sk := s } => DY.DiffieHellman.dh cfg.tSpkA (projTerm cfg s)
         | none => DY.DiffieHellman.dh (projTerm cfg x.pk) (projTerm cfg x.sk)
       else DY.DiffieHellman.dh (projTerm cfg x.pk) (projTerm cfg x.sk) := by
-  rw [rec_eq_projTermFn cfg (ptDh cfg) x]
-  dsimp only [ptDh]
+  have h := composedRec_dh_pack (projTermSpec cfg).toComposedRecSpec x
+  change projTerm cfg x.pack = _ at h
+  rw [h]
+  change (if x.sk = randTerm cfg.baseA 32 then
+      match h : x.pk.view? DY.DiffieHellman.DhPk.SubF with
+      | some { sk := s } => DY.DiffieHellman.dh cfg.tSpkA (projTerm cfg s)
+      | none => DY.DiffieHellman.dh (projTerm cfg x.pk) (projTerm cfg x.sk)
+    else DY.DiffieHellman.dh (projTerm cfg x.pk) (projTerm cfg x.sk)) = _
   split
   · split <;> simp [*]
   · rfl
-
-theorem projTerm_kdf (cfg : ProjCfg) (s i : DY.Bytes) :
-    projTerm cfg (DY.KdfExtract.kdfExtract s i) =
-      DY.KdfExtract.kdfExtract (projTerm cfg s) (projTerm cfg i) :=
-  rec_eq_projTermFn cfg ptKdf { salt := s, ikm := i }
-
-theorem projTerm_sym (cfg : ProjCfg) (k i m : DY.Bytes) :
-    projTerm cfg (DY.SymEnc.symEnc k i m) =
-      DY.SymEnc.symEnc (projTerm cfg k) (projTerm cfg i) (projTerm cfg m) :=
-  rec_eq_projTermFn cfg ptSym { key := k, iv := i, msg := m }
-
-theorem projTerm_trunc (cfg : ProjCfg) (a : DY.Bytes) :
-    projTerm cfg (DY.Trunc.trunc8 a) = DY.Trunc.trunc8 (projTerm cfg a) :=
-  rec_eq_projTermFn cfg ptTrunc { input := a }
-
-theorem projTerm_var (cfg : ProjCfg) (x : DY.X25519.Variant.SubF DY.Bytes) :
-    projTerm cfg x.pack =
-      ({ x with key := projTerm cfg x.key } : DY.X25519.Variant.SubF DY.Bytes).pack :=
-  rec_eq_projTermFn cfg ptVar x
 
 open Classical in
 theorem projTerm_kemPk (cfg : ProjCfg) (s : DY.Bytes) :
@@ -670,19 +458,7 @@ theorem projTerm_kemPk (cfg : ProjCfg) (s : DY.Bytes) :
       else if isFillKemPk cfg s then
         tagTerm cfg.M (fillPayload (DY.PQKem.kemPk s)) (realKemPk (fillFresh 16 64))
       else DY.PQKem.kemPk (projTerm cfg s) :=
-  rec_eq_projTermFn cfg (ptKemPk cfg) { sk := s }
-
-theorem projTerm_kemEncap (cfg : ProjCfg) (x : DY.PQKem.Encap.SubF DY.Bytes) :
-    projTerm cfg x.pack =
-      ({ pk := projTerm cfg x.pk, entropy := projTerm cfg x.entropy } :
-        DY.PQKem.Encap.SubF DY.Bytes).pack :=
-  rec_eq_projTermFn cfg ptKemEncap x
-
-theorem projTerm_kemSS (cfg : ProjCfg) (x : DY.PQKem.SharedSecret.SubF DY.Bytes) :
-    projTerm cfg x.pack =
-      ({ pk := projTerm cfg x.pk, entropy := projTerm cfg x.entropy } :
-        DY.PQKem.SharedSecret.SubF DY.Bytes).pack :=
-  rec_eq_projTermFn cfg ptKemSS x
+  composedRec_kemPk (projTermSpec cfg).toComposedRecSpec s
 
 open Classical in
 theorem projTerm_kemRej (cfg : ProjCfg) (x : DY.PQKem.RejKey.SubF DY.Bytes) :
@@ -693,11 +469,7 @@ theorem projTerm_kemRej (cfg : ProjCfg) (x : DY.PQKem.RejKey.SubF DY.Bytes) :
             (gamma cfg.interp cfg.SN cfg.gN x.cipher))
       else ({ sk := projTerm cfg x.sk, cipher := projTerm cfg x.cipher } :
         DY.PQKem.RejKey.SubF DY.Bytes).pack :=
-  rec_eq_projTermFn cfg (ptKemRej cfg) x
-
-theorem projTerm_vk (cfg : ProjCfg) (s : DY.Bytes) :
-    projTerm cfg (DY.Signature.vk s) = DY.Signature.vk (projTerm cfg s) :=
-  rec_eq_projTermFn cfg ptVk { sk := s }
+  composedRec_kemRej (projTermSpec cfg).toComposedRecSpec x
 
 open Classical in
 theorem projTerm_sign (cfg : ProjCfg) (x : DY.Signature.Sign.SubF DY.Bytes) :
@@ -711,59 +483,7 @@ theorem projTerm_sign (cfg : ProjCfg) (x : DY.Signature.Sign.SubF DY.Bytes) :
             (gamma cfg.interp cfg.SN cfg.gN x.nonce)
             (gamma cfg.interp cfg.SN cfg.gN x.msg))
       else DY.Signature.sign (projTerm cfg x.sk) (projTerm cfg x.nonce) (projTerm cfg x.msg) :=
-  rec_eq_projTermFn cfg (ptSign cfg) x
-
-theorem projTerm_spqrInit (cfg : ProjCfg) (x : DY.Spqr.InitState.SubF DY.Bytes) :
-    projTerm cfg x.pack =
-      ({ authKey := projTerm cfg x.authKey, params := projTerm cfg x.params } :
-        DY.Spqr.InitState.SubF DY.Bytes).pack :=
-  rec_eq_projTermFn cfg ptSpqrInit x
-
-theorem projTerm_spqrSendSt (cfg : ProjCfg) (x : DY.Spqr.SendState.SubF DY.Bytes) :
-    projTerm cfg x.pack =
-      ({ st := projTerm cfg x.st, coins := projTerm cfg x.coins } :
-        DY.Spqr.SendState.SubF DY.Bytes).pack :=
-  rec_eq_projTermFn cfg ptSpqrSendSt x
-
-theorem projTerm_spqrSendKey (cfg : ProjCfg) (x : DY.Spqr.SendKey.SubF DY.Bytes) :
-    projTerm cfg x.pack =
-      ({ st := projTerm cfg x.st, coins := projTerm cfg x.coins } :
-        DY.Spqr.SendKey.SubF DY.Bytes).pack :=
-  rec_eq_projTermFn cfg ptSpqrSendKey x
-
-theorem projTerm_spqrSendMsg (cfg : ProjCfg) (x : DY.Spqr.SendMsg.SubF DY.Bytes) :
-    projTerm cfg x.pack =
-      ({ st := projTerm cfg x.st, coins := projTerm cfg x.coins } :
-        DY.Spqr.SendMsg.SubF DY.Bytes).pack :=
-  rec_eq_projTermFn cfg ptSpqrSendMsg x
-
-theorem projTerm_spqrRecvSt (cfg : ProjCfg) (x : DY.Spqr.RecvState.SubF DY.Bytes) :
-    projTerm cfg x.pack =
-      ({ st := projTerm cfg x.st, msg := projTerm cfg x.msg } :
-        DY.Spqr.RecvState.SubF DY.Bytes).pack :=
-  rec_eq_projTermFn cfg ptSpqrRecvSt x
-
-theorem projTerm_spqrRecvKey (cfg : ProjCfg) (x : DY.Spqr.RecvKey.SubF DY.Bytes) :
-    projTerm cfg x.pack =
-      ({ st := projTerm cfg x.st, msg := projTerm cfg x.msg } :
-        DY.Spqr.RecvKey.SubF DY.Bytes).pack :=
-  rec_eq_projTermFn cfg ptSpqrRecvKey x
-
-theorem projTerm_spqrChainKey (cfg : ProjCfg) (x : DY.Spqr.ChainKey.SubF DY.Bytes) :
-    projTerm cfg x.pack =
-      ({ authKey := projTerm cfg x.authKey, params := projTerm cfg x.params,
-         idx := projTerm cfg x.idx } : DY.Spqr.ChainKey.SubF DY.Bytes).pack :=
-  rec_eq_projTermFn cfg ptSpqrChainKey x
-
-theorem projTerm_trWire (cfg : ProjCfg) (x : DY.TrWire.TrWireMsg.SubF DY.Bytes) :
-    projTerm cfg x.pack =
-      ({ x with senderRatchetKey := projTerm cfg x.senderRatchetKey,
-                ciphertext := projTerm cfg x.ciphertext,
-                pqRatchet := projTerm cfg x.pqRatchet } :
-        DY.TrWire.TrWireMsg.SubF DY.Bytes).pack :=
-  rec_eq_projTermFn cfg ptTrWire x
-
-end ProjTermUnfold
+  composedRec_sign (projTermSpec cfg).toComposedRecSpec x
 
 /-! ## 5. Left Inverse `unprojTerm` -/
 
@@ -774,9 +494,9 @@ end ProjTermUnfold
   (u.view? DY.PQKem.RejKey.SubF).isSome
 
 open Classical in
-private noncomputable def unprojConcat (cfg : ProjCfg) (allowFill : DY.Bytes → Prop) :
-    DY.Bytes.PartialFunction DY.Concat.Concat.SubF DY.Bytes :=
-  fun x rec =>
+private noncomputable def unprojTermSpec (cfg : ProjCfg) (allowFill : DY.Bytes → Prop) :
+    ComposedHomSpec where
+  onConcat x rec :=
     if x.pack = cfg.tSpkA then cfg.extraPubSpkA
     else if x.pack = cfg.tSigSpkA then cfg.extraSigSpkA
     else if x.pack = cfg.tPqA then cfg.extraPubPqA
@@ -798,82 +518,20 @@ private noncomputable def unprojConcat (cfg : ProjCfg) (allowFill : DY.Bytes →
         else DY.Concat.concat (rec x.lhs) (rec x.rhs)
       | _, _ => DY.Concat.concat (rec x.lhs) (rec x.rhs)
 
-private def utDhPk : DY.Bytes.PartialFunction DY.DiffieHellman.DhPk.SubF DY.Bytes :=
-  fun x rec => DY.DiffieHellman.dhPk (rec x.sk)
-private def utDh : DY.Bytes.PartialFunction DY.DiffieHellman.Dh.SubF DY.Bytes :=
-  fun x rec => DY.DiffieHellman.dh (rec x.pk) (rec x.sk)
-private def utKemPk : DY.Bytes.PartialFunction DY.PQKem.Pk.SubF DY.Bytes :=
-  fun x rec => DY.PQKem.kemPk (rec x.sk)
-private def utKemRej : DY.Bytes.PartialFunction DY.PQKem.RejKey.SubF DY.Bytes :=
-  fun x rec => ({ sk := rec x.sk, cipher := rec x.cipher } : DY.PQKem.RejKey.SubF DY.Bytes).pack
-private def utSign : DY.Bytes.PartialFunction DY.Signature.Sign.SubF DY.Bytes :=
-  fun x rec => DY.Signature.sign (rec x.sk) (rec x.nonce) (rec x.msg)
-
-private noncomputable abbrev utConcatFuns (cfg : ProjCfg) (allowFill : DY.Bytes → Prop) :
-    (id : Fin 1) → DY.Bytes.PartialFunction (DY.Concat.SubF.internal id) DY.Bytes
-  | 0 => unprojConcat cfg allowFill
-private abbrev utDhFuns :
-    (id : Fin 2) → DY.Bytes.PartialFunction (DY.DiffieHellman.SubF.internal id) DY.Bytes
-  | 0 => utDhPk
-  | 1 => utDh
-private abbrev utKemFuns :
-    (id : Fin 4) → DY.Bytes.PartialFunction (DY.PQKem.SubF.internal id) DY.Bytes
-  | 0 => utKemPk
-  | 1 => ptKemEncap
-  | 2 => ptKemSS
-  | 3 => utKemRej
-private abbrev utSigFuns :
-    (id : Fin 2) → DY.Bytes.PartialFunction (DY.Signature.SubF.internal id) DY.Bytes
-  | 0 => ptVk
-  | 1 => utSign
-
-private noncomputable abbrev utAllFuns (cfg : ProjCfg) (allowFill : DY.Bytes → Prop) :
-    (id : Fin 12) → DY.Bytes.PartialFunction (DY.Libsignal.Composed.SubF.internal id) DY.Bytes
-  | 0 => ptRand
-  | 1 => DY.Bytes.PartialFunction.combine ptLitFuns
-  | 2 => DY.Bytes.PartialFunction.combine (utConcatFuns cfg allowFill)
-  | 3 => DY.Bytes.PartialFunction.combine utDhFuns
-  | 4 => DY.Bytes.PartialFunction.combine ptKdfFuns
-  | 5 => DY.Bytes.PartialFunction.combine ptSymFuns
-  | 6 => DY.Bytes.PartialFunction.combine ptTruncFuns
-  | 7 => DY.Bytes.PartialFunction.combine ptVarFuns
-  | 8 => DY.Bytes.PartialFunction.combine utKemFuns
-  | 9 => DY.Bytes.PartialFunction.combine utSigFuns
-  | 10 => DY.Bytes.PartialFunction.combine ptSpqrFuns
-  | 11 => DY.Bytes.PartialFunction.combine ptTrWireFuns
-
-private noncomputable abbrev unprojTermFn (cfg : ProjCfg) (allowFill : DY.Bytes → Prop) :
-    DY.Bytes.Function DY.Bytes :=
-  DY.Bytes.PartialFunction.combine (utAllFuns cfg allowFill)
-
 /-- Left inverse of `projTerm cfg`, parameterized by `allowFill` (`fun _ => True` for injectivity
 on all depth-bounded safe terms; `fun u => u.AttackerKnows trN` for reverse `AttackerKnows`). -/
 noncomputable def unprojTerm (cfg : ProjCfg) (allowFill : DY.Bytes → Prop) (t : DY.Bytes) :
     DY.Bytes :=
-  t.rec (unprojTermFn cfg allowFill)
+  composedHom (unprojTermSpec cfg allowFill) t
 
-section UnprojTermUnfold
-unseal DY.Bytes
-
-private theorem rec_eq_unprojTermFn (cfg : ProjCfg) (allowFill : DY.Bytes → Prop)
-    {F : Type → Type} [DY.SubBytesFunctor F] [DY.BytesFunctor.Has F]
-    (pf : DY.Bytes.PartialFunction F DY.Bytes) (x : F DY.Bytes)
-    (hsub : DY.Bytes.SubFunction pf (unprojTermFn cfg allowFill) := by
-      refine @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => ?_⟩
-      simp -failIfUnchanged only [unprojTermFn, utAllFuns, ptLitFuns, utConcatFuns, utDhFuns,
-        ptKdfFuns, ptSymFuns, ptTruncFuns, ptVarFuns, utKemFuns, utSigFuns, ptSpqrFuns,
-        ptTrWireFuns, DY.Bytes.PartialFunction.combine_eq]
-      rfl) :
-    unprojTerm cfg allowFill (DY.BytesView.pack x) = pf x (fun y _ => unprojTerm cfg allowFill y) :=
-  @DY.Bytes.rec_eq _ F _ _ DY.Bytes pf (unprojTermFn cfg allowFill) hsub x
-
-theorem unprojTerm_rand (cfg : ProjCfg) (af : DY.Bytes → Prop) (x : DY.Random.Random DY.Bytes) :
-    unprojTerm cfg af x.pack = x.pack :=
-  rec_eq_unprojTermFn cfg af ptRand x
-
-theorem unprojTerm_lit (cfg : ProjCfg) (af : DY.Bytes → Prop) (x : DY.Literal.Literal.SubF DY.Bytes) :
-    unprojTerm cfg af x.pack = x.pack :=
-  rec_eq_unprojTermFn cfg af ptLit x
+section
+variable (cfg : ProjCfg) (af : DY.Bytes → Prop)
+def_hom_std (unprojTerm cfg af) | (unprojTermSpec cfg af) |
+  unprojTerm_rand unprojTerm_lit unprojTerm_kdf unprojTerm_sym unprojTerm_trunc unprojTerm_var
+  unprojTerm_kemEncap unprojTerm_kemSS unprojTerm_vk unprojTerm_spqrInit unprojTerm_spqrSendSt
+  unprojTerm_spqrSendKey unprojTerm_spqrSendMsg unprojTerm_spqrRecvSt unprojTerm_spqrRecvKey
+  unprojTerm_spqrChainKey unprojTerm_trWire
+end
 
 open Classical in
 theorem unprojTerm_concat (cfg : ProjCfg) (af : DY.Bytes → Prop) (l r : DY.Bytes) :
@@ -898,134 +556,36 @@ theorem unprojTerm_concat (cfg : ProjCfg) (af : DY.Bytes → Prop) (l r : DY.Byt
             | none => DY.Concat.concat (unprojTerm cfg af l) (unprojTerm cfg af r)
           else DY.Concat.concat (unprojTerm cfg af l) (unprojTerm cfg af r)
         | _, _ => DY.Concat.concat (unprojTerm cfg af l) (unprojTerm cfg af r) :=
-  rec_eq_unprojTermFn cfg af (unprojConcat cfg af) { lhs := l, rhs := r }
+  composedRec_concat (unprojTermSpec cfg af).toComposedRecSpec l r
 
 theorem unprojTerm_dhPk (cfg : ProjCfg) (af : DY.Bytes → Prop) (s : DY.Bytes) :
     unprojTerm cfg af (DY.DiffieHellman.dhPk s) =
       DY.DiffieHellman.dhPk (unprojTerm cfg af s) :=
-  rec_eq_unprojTermFn cfg af utDhPk { sk := s }
+  composedRec_dhPk (unprojTermSpec cfg af).toComposedRecSpec s
 
 theorem unprojTerm_dh_pack (cfg : ProjCfg) (af : DY.Bytes → Prop)
     (x : DY.DiffieHellman.Dh.SubF DY.Bytes) :
     unprojTerm cfg af x.pack =
       DY.DiffieHellman.dh (unprojTerm cfg af x.pk) (unprojTerm cfg af x.sk) :=
-  rec_eq_unprojTermFn cfg af utDh x
-
-theorem unprojTerm_kdf (cfg : ProjCfg) (af : DY.Bytes → Prop) (s i : DY.Bytes) :
-    unprojTerm cfg af (DY.KdfExtract.kdfExtract s i) =
-      DY.KdfExtract.kdfExtract (unprojTerm cfg af s) (unprojTerm cfg af i) :=
-  rec_eq_unprojTermFn cfg af ptKdf { salt := s, ikm := i }
-
-theorem unprojTerm_sym (cfg : ProjCfg) (af : DY.Bytes → Prop) (k i m : DY.Bytes) :
-    unprojTerm cfg af (DY.SymEnc.symEnc k i m) =
-      DY.SymEnc.symEnc (unprojTerm cfg af k) (unprojTerm cfg af i) (unprojTerm cfg af m) :=
-  rec_eq_unprojTermFn cfg af ptSym { key := k, iv := i, msg := m }
-
-theorem unprojTerm_trunc (cfg : ProjCfg) (af : DY.Bytes → Prop) (a : DY.Bytes) :
-    unprojTerm cfg af (DY.Trunc.trunc8 a) = DY.Trunc.trunc8 (unprojTerm cfg af a) :=
-  rec_eq_unprojTermFn cfg af ptTrunc { input := a }
-
-theorem unprojTerm_var (cfg : ProjCfg) (af : DY.Bytes → Prop)
-    (x : DY.X25519.Variant.SubF DY.Bytes) :
-    unprojTerm cfg af x.pack =
-      ({ x with key := unprojTerm cfg af x.key } : DY.X25519.Variant.SubF DY.Bytes).pack :=
-  rec_eq_unprojTermFn cfg af ptVar x
+  composedRec_dh_pack (unprojTermSpec cfg af).toComposedRecSpec x
 
 theorem unprojTerm_kemPk (cfg : ProjCfg) (af : DY.Bytes → Prop) (s : DY.Bytes) :
     unprojTerm cfg af (DY.PQKem.kemPk s) = DY.PQKem.kemPk (unprojTerm cfg af s) :=
-  rec_eq_unprojTermFn cfg af utKemPk { sk := s }
-
-theorem unprojTerm_kemEncap (cfg : ProjCfg) (af : DY.Bytes → Prop)
-    (x : DY.PQKem.Encap.SubF DY.Bytes) :
-    unprojTerm cfg af x.pack =
-      ({ pk := unprojTerm cfg af x.pk, entropy := unprojTerm cfg af x.entropy } :
-        DY.PQKem.Encap.SubF DY.Bytes).pack :=
-  rec_eq_unprojTermFn cfg af ptKemEncap x
-
-theorem unprojTerm_kemSS (cfg : ProjCfg) (af : DY.Bytes → Prop)
-    (x : DY.PQKem.SharedSecret.SubF DY.Bytes) :
-    unprojTerm cfg af x.pack =
-      ({ pk := unprojTerm cfg af x.pk, entropy := unprojTerm cfg af x.entropy } :
-        DY.PQKem.SharedSecret.SubF DY.Bytes).pack :=
-  rec_eq_unprojTermFn cfg af ptKemSS x
+  composedRec_kemPk (unprojTermSpec cfg af).toComposedRecSpec s
 
 theorem unprojTerm_kemRej (cfg : ProjCfg) (af : DY.Bytes → Prop)
     (x : DY.PQKem.RejKey.SubF DY.Bytes) :
     unprojTerm cfg af x.pack =
       ({ sk := unprojTerm cfg af x.sk, cipher := unprojTerm cfg af x.cipher } :
         DY.PQKem.RejKey.SubF DY.Bytes).pack :=
-  rec_eq_unprojTermFn cfg af utKemRej x
-
-theorem unprojTerm_vk (cfg : ProjCfg) (af : DY.Bytes → Prop) (s : DY.Bytes) :
-    unprojTerm cfg af (DY.Signature.vk s) = DY.Signature.vk (unprojTerm cfg af s) :=
-  rec_eq_unprojTermFn cfg af ptVk { sk := s }
+  composedRec_kemRej (unprojTermSpec cfg af).toComposedRecSpec x
 
 theorem unprojTerm_sign (cfg : ProjCfg) (af : DY.Bytes → Prop)
     (x : DY.Signature.Sign.SubF DY.Bytes) :
     unprojTerm cfg af x.pack =
       DY.Signature.sign (unprojTerm cfg af x.sk) (unprojTerm cfg af x.nonce)
         (unprojTerm cfg af x.msg) :=
-  rec_eq_unprojTermFn cfg af utSign x
-
-theorem unprojTerm_spqrInit (cfg : ProjCfg) (af : DY.Bytes → Prop)
-    (x : DY.Spqr.InitState.SubF DY.Bytes) :
-    unprojTerm cfg af x.pack =
-      ({ authKey := unprojTerm cfg af x.authKey, params := unprojTerm cfg af x.params } :
-        DY.Spqr.InitState.SubF DY.Bytes).pack :=
-  rec_eq_unprojTermFn cfg af ptSpqrInit x
-
-theorem unprojTerm_spqrSendSt (cfg : ProjCfg) (af : DY.Bytes → Prop)
-    (x : DY.Spqr.SendState.SubF DY.Bytes) :
-    unprojTerm cfg af x.pack =
-      ({ st := unprojTerm cfg af x.st, coins := unprojTerm cfg af x.coins } :
-        DY.Spqr.SendState.SubF DY.Bytes).pack :=
-  rec_eq_unprojTermFn cfg af ptSpqrSendSt x
-
-theorem unprojTerm_spqrSendKey (cfg : ProjCfg) (af : DY.Bytes → Prop)
-    (x : DY.Spqr.SendKey.SubF DY.Bytes) :
-    unprojTerm cfg af x.pack =
-      ({ st := unprojTerm cfg af x.st, coins := unprojTerm cfg af x.coins } :
-        DY.Spqr.SendKey.SubF DY.Bytes).pack :=
-  rec_eq_unprojTermFn cfg af ptSpqrSendKey x
-
-theorem unprojTerm_spqrSendMsg (cfg : ProjCfg) (af : DY.Bytes → Prop)
-    (x : DY.Spqr.SendMsg.SubF DY.Bytes) :
-    unprojTerm cfg af x.pack =
-      ({ st := unprojTerm cfg af x.st, coins := unprojTerm cfg af x.coins } :
-        DY.Spqr.SendMsg.SubF DY.Bytes).pack :=
-  rec_eq_unprojTermFn cfg af ptSpqrSendMsg x
-
-theorem unprojTerm_spqrRecvSt (cfg : ProjCfg) (af : DY.Bytes → Prop)
-    (x : DY.Spqr.RecvState.SubF DY.Bytes) :
-    unprojTerm cfg af x.pack =
-      ({ st := unprojTerm cfg af x.st, msg := unprojTerm cfg af x.msg } :
-        DY.Spqr.RecvState.SubF DY.Bytes).pack :=
-  rec_eq_unprojTermFn cfg af ptSpqrRecvSt x
-
-theorem unprojTerm_spqrRecvKey (cfg : ProjCfg) (af : DY.Bytes → Prop)
-    (x : DY.Spqr.RecvKey.SubF DY.Bytes) :
-    unprojTerm cfg af x.pack =
-      ({ st := unprojTerm cfg af x.st, msg := unprojTerm cfg af x.msg } :
-        DY.Spqr.RecvKey.SubF DY.Bytes).pack :=
-  rec_eq_unprojTermFn cfg af ptSpqrRecvKey x
-
-theorem unprojTerm_spqrChainKey (cfg : ProjCfg) (af : DY.Bytes → Prop)
-    (x : DY.Spqr.ChainKey.SubF DY.Bytes) :
-    unprojTerm cfg af x.pack =
-      ({ authKey := unprojTerm cfg af x.authKey, params := unprojTerm cfg af x.params,
-         idx := unprojTerm cfg af x.idx } : DY.Spqr.ChainKey.SubF DY.Bytes).pack :=
-  rec_eq_unprojTermFn cfg af ptSpqrChainKey x
-
-theorem unprojTerm_trWire (cfg : ProjCfg) (af : DY.Bytes → Prop)
-    (x : DY.TrWire.TrWireMsg.SubF DY.Bytes) :
-    unprojTerm cfg af x.pack =
-      ({ x with senderRatchetKey := unprojTerm cfg af x.senderRatchetKey,
-                ciphertext := unprojTerm cfg af x.ciphertext,
-                pqRatchet := unprojTerm cfg af x.pqRatchet } :
-        DY.TrWire.TrWireMsg.SubF DY.Bytes).pack :=
-  rec_eq_unprojTermFn cfg af ptTrWire x
-
-end UnprojTermUnfold
+  composedRec_sign (unprojTermSpec cfg af).toComposedRecSpec x
 
 /-! ## 6. Projected Ghost `projGhost` -/
 

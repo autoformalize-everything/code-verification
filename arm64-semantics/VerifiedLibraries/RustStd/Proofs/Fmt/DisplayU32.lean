@@ -13,15 +13,19 @@ public import ProofLib
 public import VerifiedLibraries.RustStd.Generated.RustStdAtoms
 public import VerifiedLibraries.RustStd.Proofs.Fmt.PadIntegral
 import VerifiedLibraries.RustStd.Proofs.Pure.Decimal
+import ProofLib.Arm64.V4.Upper
+import ProofLib.Core.V4.Tactics
+import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+import VerifiedLibraries.RustStd.Proofs.Fmt.DisplayU32V4
 
 /-!
 # `<u32 as core::fmt::Display>::fmt` (`VerifiedLibraries.RustStd.Proofs.Fmt.DisplayU32`)
 
 Verifies `rNvXs8_NtNtNtCs2kXltWtc1W_4core3fmt3num3impmNtB9_7Display3fmtAtom`
-(`@[fn_spec "_RNvXs8_NtNtNtCs2kXltWtc1W_4core3fmt3num3impmNtB9_7Display3fmt"]`):
-loads `*valPtr : u32`, formats its decimal representation into the 10-byte stack scratch buffer
-`[sp + 6, sp + 16)` using the 200-byte lookup table `lanon_fe0c0691ff623cd80f0c4f27dbaa1bcc_203Atom`,
-and delegates to `core::fmt::Formatter::pad_integral` on the unpadded non-negative fast path.
+(`@[fn_spec "_RNvXs8_NtNtNtCs2kXltWtc1W_4core3fmt3num3impmNtB9_7Display3fmt"]`) via ProofLib V4
+Shallow: loads `*valPtr : u32`, formats its decimal representation into the 10-byte stack scratch
+buffer using the 200-byte lookup table `lanon_fe0c0691ff623cd80f0c4f27dbaa1bcc_203Atom`, and
+delegates to `core::fmt::Formatter::pad_integral` on the unpadded non-negative fast path.
 -/
 
 set_option autoImplicit false
@@ -61,7 +65,10 @@ open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 
 #derive_abi_frames displayU32Spec
 
-/-! ## LUT Extraction & Pure Arithmetic Helpers -/
+/-! ## Shallow LUT Memory & Pure Arithmetic Helpers -/
+
+open ProofLib.V4 ProofLib.V4.Tactics ProofLib.V4.Shallow ProofLib.Arm64.V4
+  ProofLib.Arm64.V4.Bridges
 
 private abbrev dispU32Atom : CodeAtom :=
   rNvXs8_NtNtNtCs2kXltWtc1W_4core3fmt3num3impmNtB9_7Display3fmtAtom
@@ -72,21 +79,26 @@ private abbrev decLutAtom : ObjDataAtom :=
 private theorem lut_atom_bytes_eq : decLutAtom.bytes = Pure.decDigitsLut := by
   decide +kernel
 
-private theorem lut_atom_len : decLutAtom.bytes.length = decLutAtom.size := by
-  rw [lut_atom_bytes_eq, Pure.decDigitsLut_length]; rfl
+private def decLutMem (pl : LinkPlacement) : MemState :=
+  memStateSingleImmut .discarded (pl.atomAddr decLutAtom.id) Pure.decDigitsLut
 
-private theorem lut_extract_pair {pl : LinkPlacement} {k : Nat} (hk : k < 100) :
-    RODataAtomLoaded decLutAtom pl ⊢
-      ptsTo (pl.atomAddr decLutAtom.id + BitVec.ofNat 64 (2 * k)) .discarded
-        (Pure.twoDigitsAscii k) := by
-  have h := roDataAtomLoaded_extract_slice (atom := decLutAtom) (pl := pl)
-    (off := 2 * k) (len := 2) (by change 2 * k + 2 ≤ 200; omega) rfl lut_atom_len
-  rw [lut_atom_bytes_eq, Pure.decDigitsLut_pair hk] at h
-  exact h
+private theorem decLutMem_wellSized (pl : LinkPlacement) : (decLutMem pl).WellSized :=
+  memStateSingleImmut_wellSized .discarded (pl.atomAddr decLutAtom.id) Pure.decDigitsLut
 
-private theorem decDigitsLut_take1_odd {k : Nat} (hk : k < 100) :
-    (Pure.decDigitsLut.drop (2 * k + 1)).take 1 = [Pure.digitAscii (k % 10)] := by
+private theorem decLutMem_loadVal_w16 (pl : LinkPlacement) {k : Nat} (hk : k < 100) :
+    (decLutMem pl).loadVal .w16 ⟨0, 2 * k, 2⟩ = Val.decodeLE .w16 (Pure.twoDigitsAscii k) := by
+  have hslice : (decLutMem pl).readSlice ⟨0, 2 * k, 2⟩ = Pure.twoDigitsAscii k := by
+    simp only [decLutMem, memStateSingleImmut, memStateOfEntries, MemState.readSlice,
+      List.getElem?_cons_zero]
+    exact Pure.decDigitsLut_pair hk
+  simp [MemState.loadVal, hslice]
+
+private theorem decLutMem_loadVal_w8_odd (pl : LinkPlacement) {k : Nat} (hk : k < 100) :
+    (decLutMem pl).loadVal .w8 ⟨0, 2 * k + 1, 1⟩ = .int .w8 (Pure.digitAscii (k % 10)) := by
+  refine loadVal_w8_eq ?_
   have hlen : 2 * k + 1 < Pure.decDigitsLut.length := by rw [Pure.decDigitsLut_length]; omega
+  simp only [decLutMem, memStateSingleImmut, memStateOfEntries, MemState.readSlice,
+    List.getElem?_cons_zero]
   apply List.ext_getElem
   · simp [Pure.decDigitsLut_length]; omega
   · intro i _ h2
@@ -96,14 +108,17 @@ private theorem decDigitsLut_take1_odd {k : Nat} (hk : k < 100) :
     simp only [List.getElem_take, List.getElem_drop, Nat.add_zero, List.getElem_cons_zero]
     simpa [List.getD_eq_getElem?_getD, hlen] using hodd
 
-private theorem lut_extract_odd {pl : LinkPlacement} {k : Nat} (hk : k < 100) :
-    RODataAtomLoaded decLutAtom pl ⊢
-      ptsTo (pl.atomAddr decLutAtom.id + BitVec.ofNat 64 (2 * k + 1)) .discarded
-        [Pure.digitAscii (k % 10)] := by
-  have h := roDataAtomLoaded_extract_slice (atom := decLutAtom) (pl := pl)
-    (off := 2 * k + 1) (len := 1) (by change 2 * k + 1 + 1 ≤ 200; omega) rfl lut_atom_len
-  rw [lut_atom_bytes_eq, decDigitsLut_take1_odd hk] at h
-  exact h
+private theorem wpOps_store_uninit_arm64
+    {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
+    {onExit : ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop}
+    {w : MemW} {addrVar valVar : VarId} {rest : List Op} {env : List Val} {k : List Val → SepProp}
+    {a : BitVec 64} {F : SepProp}
+    (hAddr : (envGet env addrVar).as64 = a)
+    (hCont : (ptsTo a .full (Val.encodeLE w (envGet env valVar)) ∗ F) ⊢
+      wpOps arm64V4Arch .erased envCtx cfg ab onExit rest env k) :
+    (ptsToUninit a w.bytes ∗ F) ⊢
+      wpOps arm64V4Arch .erased envCtx cfg ab onExit (.store w addrVar valVar :: rest) env k :=
+  wpOps_store_uninit_erased (A := arm64V4Arch) hAddr hCont
 
 private theorem truncate32_ofNat64 (n : Nat) :
     BitVec.truncate 32 (BitVec.ofNat 64 n) = BitVec.ofNat 32 n := by
@@ -117,8 +132,6 @@ private theorem zext64_ofNat32 {n : Nat} (hn : n < 2 ^ 32) :
   rw [BitVec.zeroExtend, BitVec.toNat_setWidth, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
     Nat.mod_eq_of_lt hn, Nat.mod_eq_of_lt (by omega)]
 
-/-- 32-bit reciprocal-multiplication identity: `(n * 0xd1b71759) / 2^45 = n / 10000`
-    for every `n < 2^32`. -/
 private theorem div_10000_magic_u32 {n : Nat} (hn : n < 2 ^ 32) :
     (n * 0xd1b71759) / 2 ^ 45 = n / 10000 := by
   have hq : n / 10000 < 429497 := by omega
@@ -139,9 +152,7 @@ private theorem div_10000_magic_u32 {n : Nat} (hn : n < 2 ^ 32) :
     Nat.zero_add]
 
 private theorem umull_lsr45_div10000 {n : Nat} (hn : n < 2 ^ 32) :
-    ((BitVec.ofNat 32 n).zeroExtend 64 * 0xd1b71759#64) >>> 45 =
-      BitVec.ofNat 64 (n / 10000) := by
-  rw [zext64_ofNat32 hn]
+    (BitVec.ofNat 64 n * 0xd1b71759#64) >>> 45 = BitVec.ofNat 64 (n / 10000) := by
   apply BitVec.eq_of_toNat_eq
   have hp64 : (2 ^ 64 : Nat) = 18446744073709551616 := rfl
   have hm : (0xd1b71759#64 : BitVec 64).toNat = 0xd1b71759 := rfl
@@ -154,1052 +165,857 @@ private theorem umull_lsr45_div10000 {n : Nat} (hn : n < 2 ^ 32) :
   exact div_10000_magic_u32 hn
 
 private theorem div100_chain_w32 {r : Nat} (hr : r < 10000) :
-    (((BitVec.ofNat 32 r >>> 2) &&& 0x3fff#32) * 5243#32) >>> 17 = BitVec.ofNat 32 (r / 100) := by
+    (((BitVec.ofNat 32 r >>> 2) &&& 0x3fff#32) * 5243#32) >>> 17 =
+      BitVec.ofNat 32 (r / 100) := by
   have hdiv_toNat : (BitVec.ofNat 32 r >>> 2).toNat = r / 4 := by
     rw [BitVec.toNat_ushiftRight, BitVec.toNat_ofNat,
       show (2 ^ 32 : Nat) = 4294967296 by rfl,
-      Nat.mod_eq_of_lt (show r < 4294967296 by omega), Nat.shiftRight_eq_div_pow]
-  have hsh : ((BitVec.ofNat 32 r >>> 2) &&& 0x3fff#32).toNat = r / 4 := by
-    have heq : (BitVec.ofNat 32 r >>> 2) &&& 0x3fff#32 = BitVec.ofNat 32 r >>> 2 := by
-      apply BitVec.eq_of_getLsbD_eq; intro i hi
-      simp only [BitVec.getLsbD_and]
-      by_cases hi14 : i < 14
-      · have h1 : ∀ j : Fin 14, (0x3fff#32 : BitVec 32).getLsbD j.val = true := by decide
-        simp [h1 ⟨i, hi14⟩]
-      · have h0 : (BitVec.ofNat 32 r >>> 2).getLsbD i = false := by
-          rw [← BitVec.testBit_toNat, hdiv_toNat]
-          exact Nat.testBit_lt_two_pow (by
-            have : 2 ^ 14 ≤ 2 ^ i := Nat.pow_le_pow_right (by omega) (by omega)
-            omega)
-        simp [h0]
-    rw [heq, hdiv_toNat]
+      Nat.mod_eq_of_lt (by omega : r < 4294967296), Nat.shiftRight_eq_div_pow]
+  have hand_eq : (BitVec.ofNat 32 r >>> 2) &&& 0x3fff#32 = BitVec.ofNat 32 (r / 4) := by
+    apply BitVec.eq_of_toNat_eq
+    rw [BitVec.toNat_and, hdiv_toNat,
+      show (0x3fff#32 : BitVec 32).toNat = 2 ^ 14 - 1 by rfl,
+      Nat.and_two_pow_sub_one_eq_mod, Nat.mod_eq_of_lt (by omega : r / 4 < 2 ^ 14),
+      BitVec.toNat_ofNat, show (2 ^ 32 : Nat) = 4294967296 by rfl,
+      Nat.mod_eq_of_lt (by omega : r / 4 < 4294967296)]
+  rw [hand_eq]
   apply BitVec.eq_of_toNat_eq
-  have hp32 : (2 ^ 32 : Nat) = 4294967296 := rfl
-  have h5243 : (5243#32 : BitVec 32).toNat = 5243 := rfl
-  rw [BitVec.toNat_ushiftRight, BitVec.toNat_mul, hsh, h5243, BitVec.toNat_ofNat, hp32,
-    Nat.mod_eq_of_lt (show (r / 4) * 5243 < 4294967296 by omega),
-    Nat.mod_eq_of_lt (show r / 100 < 4294967296 by omega),
+  rw [BitVec.toNat_ushiftRight, BitVec.toNat_mul,
+    show (5243#32 : BitVec 32).toNat = 5243 by rfl,
+    BitVec.toNat_ofNat, BitVec.toNat_ofNat,
+    show (2 ^ 32 : Nat) = 4294967296 by rfl,
+    Nat.mod_eq_of_lt (by omega : r / 4 < 4294967296),
+    Nat.mod_eq_of_lt (by omega : (r / 4) * 5243 < 4294967296),
+    Nat.mod_eq_of_lt (by omega : r / 100 < 4294967296),
     Nat.shiftRight_eq_div_pow]
-  exact Pure.div_100_magic hr
-
-private theorem ubfx_2_14_w32 (w : BitVec 32) :
-    BitVec.truncate 32 (BitVec.zeroExtend 64 w >>> 2 &&& BitVec.ofNat 64 (Nat.shiftLeft 1 14 - 1)) =
-      (w >>> 2) &&& 0x3fff#32 := by
-  have hm : ∀ j : Fin 32,
-      (BitVec.ofNat 64 (Nat.shiftLeft 1 14 - 1)).getLsbD j.val = (0x3fff#32).getLsbD j.val := by
-    decide
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  have hmi := hm ⟨i, hi⟩
-  simp only [BitVec.truncate_eq_setWidth, BitVec.zeroExtend, BitVec.getLsbD_setWidth,
-    BitVec.getLsbD_and, BitVec.getLsbD_ushiftRight, hi, show 2 + i < 64 by omega, decide_true,
-    Bool.true_and, hmi]
-
-private theorem lsr17_w32 (w : BitVec 32) :
-    BitVec.truncate 32 (BitVec.zeroExtend 64 w >>> 17) = w >>> 17 := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  simp only [BitVec.truncate_eq_setWidth, BitVec.zeroExtend, BitVec.getLsbD_setWidth,
-    BitVec.getLsbD_ushiftRight, hi, show 17 + i < 64 by omega, decide_true, Bool.true_and]
+  have h5243 : (r / 4) * 5243 / 131072 = r / 100 := by omega
+  exact h5243
 
 private theorem mod10000_msub_w32 (n : Nat) :
     BitVec.ofNat 32 n - BitVec.ofNat 32 (n / 10000) * 10000#32 = BitVec.ofNat 32 (n % 10000) := by
-  have hcast : BitVec.ofNat 32 n =
-      BitVec.ofNat 32 (n / 10000) * 10000#32 + BitVec.ofNat 32 (n % 10000) := by
-    change BitVec.ofNat 32 n =
-      BitVec.ofNat 32 (n / 10000) * BitVec.ofNat 32 10000 + BitVec.ofNat 32 (n % 10000)
-    rw [← BitVec.ofNat_mul, ← BitVec.ofNat_add, Nat.mul_comm, Nat.div_add_mod]
-  rw [hcast, BitVec.add_comm, BitVec.add_sub_cancel]
+  have h1 : BitVec.ofNat 32 n = BitVec.ofNat 32 (n / 10000) * 10000#32 + BitVec.ofNat 32 (n % 10000) := by
+    rw [show (10000#32 : BitVec 32) = BitVec.ofNat 32 10000 from rfl,
+      ← BitVec.ofNat_mul, ← BitVec.ofNat_add, Nat.mul_comm, Nat.div_add_mod]
+  rw [h1, BitVec.add_comm, BitVec.add_sub_cancel]
 
 private theorem mod100_msub_w32 (r : Nat) :
     BitVec.ofNat 32 r - BitVec.ofNat 32 (r / 100) * 100#32 = BitVec.ofNat 32 (r % 100) := by
-  have hcast : BitVec.ofNat 32 r =
-      BitVec.ofNat 32 (r / 100) * 100#32 + BitVec.ofNat 32 (r % 100) := by
-    change BitVec.ofNat 32 r =
-      BitVec.ofNat 32 (r / 100) * BitVec.ofNat 32 100 + BitVec.ofNat 32 (r % 100)
-    rw [← BitVec.ofNat_mul, ← BitVec.ofNat_add, Nat.mul_comm, Nat.div_add_mod]
-  rw [hcast, BitVec.add_comm, BitVec.add_sub_cancel]
-
-private theorem leBytes16_word16_twoDigits {k : Nat} (_hk : k < 100) :
-    leBytes16 (word16OfBytesLE (Pure.twoDigitsAscii k) 0) = Pure.twoDigitsAscii k := by
-  have h := AtomSep.Pure.leBytes16_word16OfBytesLE (xs := Pure.twoDigitsAscii k) (off := 0)
-    (by simp)
-  rw [List.drop_zero, List.take_of_length_le (by simp)] at h
-  exact h
-
-private theorem truncate16_zext64_16 (w : BitVec 16) :
-    BitVec.truncate 16 (BitVec.zeroExtend 64 w) = w :=
-  BitVec.setWidth_setWidth_of_le w (by decide)
-
-private theorem truncate8_zext64_8 (b : BitVec 8) :
-    BitVec.truncate 8 (BitVec.zeroExtend 64 b) = b :=
-  BitVec.setWidth_setWidth_of_le b (by decide)
-
-private theorem bv64_add_ofNat_step (base : BitVec 64) {a b : Nat} (_hab : a + b < 2 ^ 64) :
-    (base + BitVec.ofNat 64 a) + BitVec.ofNat 64 b = base + BitVec.ofNat 64 (a + b) := by
-  rw [BitVec.add_assoc]; congr 1
-  apply BitVec.eq_of_toNat_eq
-  have hp64 : (2 ^ 64 : Nat) = 18446744073709551616 := rfl
-  simp only [BitVec.toNat_add, BitVec.toNat_ofNat, hp64]; omega
+  have h1 : BitVec.ofNat 32 r = BitVec.ofNat 32 (r / 100) * 100#32 + BitVec.ofNat 32 (r % 100) := by
+    rw [show (100#32 : BitVec 32) = BitVec.ofNat 32 100 from rfl,
+      ← BitVec.ofNat_mul, ← BitVec.ofNat_add, Nat.mul_comm, Nat.div_add_mod]
+  rw [h1, BitVec.add_comm, BitVec.add_sub_cancel]
 
 private theorem bv64_sub_ofNat {a b : Nat} (hle : b ≤ a) (_ha : a < 2 ^ 64) :
     BitVec.ofNat 64 a - BitVec.ofNat 64 b = BitVec.ofNat 64 (a - b) := by
-  have hp64 : (2 ^ 64 : Nat) = 18446744073709551616 := rfl
-  have hle_bv : BitVec.ofNat 64 b ≤ BitVec.ofNat 64 a := by
-    rw [BitVec.le_def]; simp only [BitVec.toNat_ofNat, hp64]; omega
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_sub_of_le hle_bv]; simp only [BitVec.toNat_ofNat, hp64]; omega
+  have h : BitVec.ofNat 64 (a - b) + BitVec.ofNat 64 b = BitVec.ofNat 64 a := by
+    rw [← BitVec.ofNat_add, Nat.sub_add_cancel hle]
+  rw [← h, BitVec.add_sub_cancel]
 
 private theorem bv64_and_ffff_small {k : Nat} (hk : k < 100) :
     BitVec.ofNat 64 k &&& 0xffff#64 = BitVec.ofNat 64 k := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  simp only [BitVec.getLsbD_and]
-  by_cases hi16 : i < 16
-  · have h1 : ∀ j : Fin 16, (0xffff#64 : BitVec 64).getLsbD j.val = true := by decide
-    simp [h1 ⟨i, hi16⟩]
-  · have h0 : (BitVec.ofNat 64 k).getLsbD i = false := by
-      rw [← BitVec.testBit_toNat, BitVec.toNat_ofNat,
-        Nat.mod_eq_of_lt (show k < 2 ^ 64 by omega)]
-      exact Nat.testBit_lt_two_pow (by
-        have : 2 ^ 16 ≤ 2 ^ i := Nat.pow_le_pow_right (by omega) (by omega)
-        omega)
-    simp [h0]
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_and, BitVec.toNat_ofNat,
+    show (0xffff#64 : BitVec 64).toNat = 2 ^ 16 - 1 by rfl,
+    Nat.mod_eq_of_lt (by omega : k < 2 ^ 64),
+    Nat.and_two_pow_sub_one_eq_mod,
+    Nat.mod_eq_of_lt (by omega : k < 2 ^ 16)]
 
 private theorem shl1_ofNat64 {k : Nat} (hk : k < 100) :
     BitVec.ofNat 64 k <<< 1 = BitVec.ofNat 64 (2 * k) := by
   apply BitVec.eq_of_toNat_eq
-  have hp64 : (2 ^ 64 : Nat) = 18446744073709551616 := rfl
-  simp only [BitVec.toNat_shiftLeft, BitVec.toNat_ofNat, hp64,
-    Nat.mod_eq_of_lt (show k < 2 ^ 64 by omega),
-    Nat.mod_eq_of_lt (show 2 * k < 2 ^ 64 by omega)]
+  rw [BitVec.toNat_shiftLeft, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
+    Nat.mod_eq_of_lt (by omega : k < 2 ^ 64),
+    Nat.mod_eq_of_lt (by omega : 2 * k < 2 ^ 64),
+    Nat.shiftLeft_eq]
   omega
 
-private theorem uxtw1_ofNat64 {k : Nat} (hk : k < 100) :
-    BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.ofNat 64 k)) <<< 1 =
-      BitVec.ofNat 64 (2 * k) := by
-  rw [truncate32_ofNat64, zext64_ofNat32 (by omega)]
-  exact shl1_ofNat64 hk
+private theorem digit_mask_shl1 {d : Nat} (hd : d < 10) :
+    BitVec.zeroExtend 64 ((BitVec.ofNat 32 d &&& 0xf#32) <<< 1) =
+      BitVec.ofNat 64 (2 * d) := by
+  have hand : BitVec.ofNat 32 d &&& 0xf#32 = BitVec.ofNat 32 d := by
+    apply BitVec.eq_of_toNat_eq
+    rw [BitVec.toNat_and, BitVec.toNat_ofNat,
+      show (0xf#32 : BitVec 32).toNat = 2 ^ 4 - 1 by rfl,
+      Nat.mod_eq_of_lt (by omega : d < 2 ^ 32),
+      Nat.and_two_pow_sub_one_eq_mod,
+      Nat.mod_eq_of_lt (by omega : d < 2 ^ 4)]
+  rw [hand]
+  have hshl : BitVec.ofNat 32 d <<< 1 = BitVec.ofNat 32 (2 * d) := by
+    apply BitVec.eq_of_toNat_eq
+    rw [BitVec.toNat_shiftLeft, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
+      Nat.mod_eq_of_lt (by omega : d < 2 ^ 32),
+      Nat.mod_eq_of_lt (by omega : 2 * d < 2 ^ 32), Nat.shiftLeft_eq]
+    omega
+  rw [hshl]
+  exact zext64_ofNat32 (by omega)
 
-private theorem ubfiz_w32_digit {q : Nat} (hq : q < 10) :
-    BitVec.zeroExtend 64
-      (BitVec.truncate 32
-        ((BitVec.zeroExtend 64 (BitVec.ofNat 32 q) &&& BitVec.ofNat 64 (Nat.shiftLeft 1 4 - 1)) <<< 1)) =
-      BitVec.ofNat 64 (2 * q) := by
-  have hall : (List.range 10).all (fun d =>
-      BitVec.zeroExtend 64
-        (BitVec.truncate 32
-          ((BitVec.zeroExtend 64 (BitVec.ofNat 32 d) &&& BitVec.ofNat 64 (Nat.shiftLeft 1 4 - 1)) <<< 1)) ==
-        BitVec.ofNat 64 (2 * d)) = true := by decide
-  exact beq_iff_eq.mp (List.all_eq_true.mp hall q (List.mem_range.mpr hq))
+private theorem bv64_add_ofNat_step (base : BitVec 64) {a b : Nat} (_hab : a + b < 2 ^ 64) :
+    (base + BitVec.ofNat 64 a) + BitVec.ofNat 64 b = base + BitVec.ofNat 64 (a + b) := by
+  rw [BitVec.add_assoc, ← BitVec.ofNat_add]
+
+private theorem bv64_loop_slot6 (buf : BitVec 64) {pos : Nat} (h4 : 4 ≤ pos) (h10 : pos ≤ 10) :
+    (buf + (BitVec.ofNat 64 pos - 10#64)) + 6#64 = buf + BitVec.ofNat 64 (pos - 4) := by
+  have h : (BitVec.ofNat 64 pos - 10#64) + 6#64 = BitVec.ofNat 64 (pos - 4) := by
+    have h10' : (10#64 : BitVec 64) = 4#64 + 6#64 := rfl
+    rw [h10', ← BitVec.sub_sub, BitVec.sub_add_cancel]
+    exact bv64_sub_ofNat h4 (by omega)
+  rw [BitVec.add_assoc, h]
+
+private theorem bv64_loop_slot8 (buf : BitVec 64) {pos : Nat} (h4 : 4 ≤ pos) (h10 : pos ≤ 10) :
+    (buf + (BitVec.ofNat 64 pos - 10#64)) + 8#64 = buf + BitVec.ofNat 64 (pos - 2) := by
+  have h : (BitVec.ofNat 64 pos - 10#64) + 8#64 = BitVec.ofNat 64 (pos - 2) := by
+    have h10' : (10#64 : BitVec 64) = 2#64 + 8#64 := rfl
+    rw [h10', ← BitVec.sub_sub, BitVec.sub_add_cancel]
+    exact bv64_sub_ofNat (by omega) (by omega)
+  rw [BitVec.add_assoc, h]
+
+private theorem bv64_sub10_sub4 {pos : Nat} (h4 : 4 ≤ pos) (h10 : pos ≤ 10) :
+    (BitVec.ofNat 64 pos - 10#64) - 4#64 = BitVec.ofNat 64 (pos - 4) - 10#64 := by
+  have h : BitVec.ofNat 64 (pos - 4) = BitVec.ofNat 64 pos - 4#64 :=
+    (bv64_sub_ofNat h4 (by omega)).symm
+  rw [h, BitVec.sub_sub, BitVec.sub_sub, BitVec.add_comm (10#64) (4#64)]
+
+private theorem bv64_sub10_add10 (x : BitVec 64) : (x - 10#64) + 10#64 = x :=
+  BitVec.sub_add_cancel x 10#64
+
+private theorem alloca_tail_bound {base : BitVec 64} {N len : Nat}
+    (hbnd : base.toNat + N ≤ 2 ^ 64) (hlen : len ≤ N) (hpos : 1 ≤ len) :
+    (base + BitVec.ofNat 64 (N - len)).toNat + len ≤ 2 ^ 64 := by
+  rw [BitVec.toNat_add, BitVec.toNat_ofNat,
+    Nat.mod_eq_of_lt (by omega : N - len < 2 ^ 64),
+    Nat.mod_eq_of_lt (by omega : base.toNat + (N - len) < 2 ^ 64)]
+  omega
+
+private theorem formatDecimalNat_twoDigits {n : Nat} (hn : 10 ≤ n) :
+    formatDecimalNat n =
+      (if n / 100 = 0 then [] else formatDecimalNat (n / 100)) ++ Pure.twoDigitsAscii (n % 100) := by
+  have h1 := Pure.formatDecimalNat_ge_10 hn
+  rw [h1]
+  unfold Pure.twoDigitsAscii
+  have hm1 : (n % 100) / 10 = (n / 10) % 10 := by omega
+  have hm2 : (n % 100) % 10 = n % 10 := by omega
+  rw [hm1, hm2]
+  by_cases h100 : n / 100 = 0
+  · simp only [h100, ↓reduceIte, List.nil_append]
+    have hlt10 : n / 10 < 10 := by omega
+    rw [Pure.formatDecimalNat_lt_10 hlt10, Nat.mod_eq_of_lt hlt10]; rfl
+  · simp only [h100, ↓reduceIte]
+    have hge10 : 10 ≤ n / 10 := by omega
+    rw [Pure.formatDecimalNat_ge_10 hge10, show (n / 10) / 10 = n / 100 by omega]
+    simp only [List.append_assoc, List.cons_append, List.nil_append]
+
+private theorem formatDecimalNat_u32_length {n : Nat} (hn : n < 2 ^ 32) :
+    1 ≤ (formatDecimalNat n).length ∧ (formatDecimalNat n).length ≤ 10 := by
+  have hle : ∀ (k m : Nat), m < 10 ^ k → 1 ≤ k → (formatDecimalNat m).length ≤ k := by
+    intro k
+    induction k with
+    | zero => intro _ _ h; omega
+    | succ k ih =>
+      intro m hlt _
+      by_cases h10 : m < 10
+      · rw [Pure.formatDecimalNat_lt_10 h10]; simp
+      · have hge : 10 ≤ m := by omega
+        rw [Pure.formatDecimalNat_ge_10 hge]
+        simp only [List.length_append, List.length_cons, List.length_nil]
+        cases k with
+        | zero => simp at hlt; omega
+        | succ k' =>
+          have hpow : 10 ^ (k' + 2) = 10 ^ (k' + 1) * 10 := Nat.pow_succ 10 (k' + 1)
+          have hq : m / 10 < 10 ^ (k' + 1) := by omega
+          have := ih (m / 10) hq (by omega)
+          omega
+  refine ⟨(Pure.formatDecimalNat_u64_length (by omega : n < 2 ^ 64)).1,
+    hle 10 n (by change n < 10000000000; omega) (by decide)⟩
 
 private theorem ptsTo_merge_suffix (base : BitVec 64) {off : Nat} (bs1 bs2 : List (BitVec 8))
-    (hbnd : off + bs1.length + bs2.length ≤ 10) :
+    (h : bs1.length + bs2.length ≤ 2 ^ 64) :
     (ptsTo (base + BitVec.ofNat 64 off) .full bs1 ∗
       ptsTo (base + BitVec.ofNat 64 (off + bs1.length)) .full bs2) =
-    ptsTo (base + BitVec.ofNat 64 off) .full (bs1 ++ bs2) := by
-  rw [ptsTo_append (by omega), bv64_add_ofNat_step base (by omega)]
+      ptsTo (base + BitVec.ofNat 64 off) .full (bs1 ++ bs2) := by
+  rw [ptsTo_append h, BitVec.add_assoc, ← BitVec.ofNat_add]
 
 private theorem ptsToUninit_split_tail (base : BitVec 64) {pos k : Nat}
     (hk : k ≤ pos) (hpos : pos ≤ 10) :
     ptsToUninit base pos =
       (ptsToUninit base (pos - k) ∗ ptsToUninit (base + BitVec.ofNat 64 (pos - k)) k) := by
-  have h := ptsToUninit_add (addr := base) (m := pos - k) (n := k) (by omega)
-  rwa [show pos - k + k = pos by omega] at h
+  conv => lhs; rw [show pos = (pos - k) + k by omega]
+  exact ptsToUninit_add (by omega)
 
 private theorem ptsToUninit_split_four2 (base : BitVec 64) {pos : Nat}
-    (h4 : 4 ≤ pos) (hpos : pos ≤ 10) :
+    (h4 : 4 ≤ pos) (h10 : pos ≤ 10) :
     ptsToUninit base pos =
       (ptsToUninit base (pos - 4) ∗
-        ptsToUninit (base + BitVec.ofNat 64 (pos - 4)) 2 ∗
-        ptsToUninit (base + BitVec.ofNat 64 (pos - 2)) 2) := by
-  rw [ptsToUninit_split_tail base (k := 2) (by omega) hpos,
-    ptsToUninit_split_tail base (k := 2) (by omega) (by omega),
-    show pos - 2 - 2 = pos - 4 by omega, sepConj_assoc]
+       ptsToUninit (base + BitVec.ofNat 64 (pos - 4)) 2 ∗
+       ptsToUninit (base + BitVec.ofNat 64 (pos - 2)) 2) := by
+  have h1 := ptsToUninit_split_tail base (pos := pos) (k := 2) (by omega) h10
+  have h2 := ptsToUninit_split_tail base (pos := pos - 2) (k := 2) (by omega) (by omega)
+  rw [show pos - 2 - 2 = pos - 4 by omega] at h2
+  rw [h1, h2, sepConj_assoc]
 
-/-! ## Saved-Register & Buffer Frame Invariants -/
+/-! ## Modular Shallow V4 Block WP Proofs (`displayU32_l2`) -/
 
-private structure U32Saved (rb0 rb : MachineRegs) : Prop where
-  sp_eq : rb.sp = rb0.sp - 32#64
-  x19_eq : rb.x19 = rb0.x19
-  x20_eq : rb.x20 = rb0.x20
-  x21_eq : rb.x21 = rb0.x21
-  x22_eq : rb.x22 = rb0.x22
-  x23_eq : rb.x23 = rb0.x23
-  x24_eq : rb.x24 = rb0.x24
-  x25_eq : rb.x25 = rb0.x25
-  x26_eq : rb.x26 = rb0.x26
-  x27_eq : rb.x27 = rb0.x27
-  x28_eq : rb.x28 = rb0.x28
-  v8_eq : rb.simd.v8 = rb0.simd.v8
-  v9_eq : rb.simd.v9 = rb0.simd.v9
-  v10_eq : rb.simd.v10 = rb0.simd.v10
-  v11_eq : rb.simd.v11 = rb0.simd.v11
-  v12_eq : rb.simd.v12 = rb0.simd.v12
-  v13_eq : rb.simd.v13 = rb0.simd.v13
-  v14_eq : rb.simd.v14 = rb0.simd.v14
-  v15_eq : rb.simd.v15 = rb0.simd.v15
+private abbrev padCallV4Spec {onExit : ProcessOutcome → Prop} {ctx : SepProp} {σ : Type}
+    (vt : FmtWriteVtable onExit ctx σ)
+    (fmtPtr dataPtr : BitVec 64) (fdq : Dfrac) (flags : BitVec 32) (prec : BitVec 16)
+    (digitsPtr : BitVec 64) (digits : List (BitVec 8)) (s : σ) : V4CallSpec SepProp where
+  cc := ccId_gpr 6 1
+  pre := fun args =>
+    ⌜args = [.int .w64 fmtPtr, .int .w64 1#64, .int .w64 1#64, .int .w64 0#64,
+        .int .w64 digitsPtr, .int .w64 (BitVec.ofNat 64 digits.length)] ∧
+      fmtPtr.toNat % 8 = 0 ∧ fmtPtr.toNat + 24 ≤ 2 ^ 64 ∧
+      digitsPtr.toNat + digits.length ≤ 2 ^ 64 ∧
+      flags &&& 0x200000#32 = 0#32 ∧ flags &&& 0x800000#32 = 0#32⌝ ∗
+    ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags 0#16 prec) ∗
+    ptsTo digitsPtr .full digits ∗
+    vt.recv dataPtr s false
+  post := fun _ rets =>
+    ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags 0#16 prec) ∗
+    ptsTo digitsPtr .full digits ∗
+    ∃ₛ r0 : BitVec 64, ∃ₛ failed : Bool, ∃ₛ s' : σ,
+      ⌜rets = [.int .w64 r0] ∧
+        vt.onWrite s digits s' failed ∧
+        r0.truncate 32 = (if failed then 1#32 else 0#32)⌝ ∗
+      vt.recv dataPtr s' failed
 
-private abbrev U32Frame {onExit : ProcessOutcome → Prop} {ctx : SepProp} {σ : Type}
+private abbrev dispU32RetPost {onExit : ProcessOutcome → Prop} {ctx : SepProp} {σ : Type}
     (vt : FmtWriteVtable onExit ctx σ)
     (valPtr : BitVec 64) (vdq : Dfrac) (v : BitVec 32)
     (fmtPtr dataPtr : BitVec 64) (fdq : Dfrac) (flags : BitVec 32) (prec : BitVec 16)
-    (s : σ) (rb0 : MachineRegs) (pos : Nat) (suffixBs : List (BitVec 8)) : SepProp :=
-  let sp1 := rb0.sp - 32#64
-  StackBelow sp1 (Nat.max 160 vt.stackNeed) ∗
-  ptsToUninit sp1 6 ∗
-  ptsToUninit (sp1 + 6#64) pos ∗
-  ptsTo ((sp1 + 6#64) + BitVec.ofNat 64 pos) .full suffixBs ∗
-  ptsTo (sp1 + 16#64) .full (leBytes64 rb0.x29 ++ leBytes64 rb0.x30) ∗
-  ptsToU32 valPtr vdq v ∗
-  ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags 0#16 prec) ∗
-  vt.recv dataPtr s false
+    (s : σ) (ab : AllocaId → BitVec 64) : List Val → SepProp :=
+  fun rets =>
+    |==> (allocaRes displayU32_l2.allocas ab ∗
+      (ptsToU32 valPtr vdq v ∗
+       ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags 0#16 prec) ∗
+       ∃ₛ r0 : BitVec 64, ∃ₛ failed : Bool, ∃ₛ s' : σ,
+         ⌜rets = [.int .w64 r0] ∧
+           vt.onWrite s (formatDecimalNat v.toNat) s' failed ∧
+           r0.truncate 32 = (if failed then 1#32 else 0#32)⌝ ∗
+         vt.recv dataPtr s' failed))
 
-private abbrev U32Post {onExit : ProcessOutcome → Prop} {ctx : SepProp} {σ : Type}
+private theorem displayU32_blk10_ok {onExit : ProcessOutcome → Prop} {ctx : SepProp} {σ : Type}
+    {envCtx : Arm64EnvCtx} {ab : AllocaId → BitVec 64}
     (vt : FmtWriteVtable onExit ctx σ)
     (valPtr : BitVec 64) (vdq : Dfrac) (v : BitVec 32)
-    (fmtPtr dataPtr : BitVec 64) (fdq : Dfrac) (flags : BitVec 32) (prec : BitVec 16)
-    (s : σ) (rb0 : MachineRegs) : BitVec 64 → SepProp :=
-  fun pc' => ⌜pc' = rb0.x30⌝ ∗
-    ∃ₛ rb', ⌜CalleeSavedPreserved rb0 rb'⌝ ∗
-      regsOwn rb' ∗
-      StackBelow rb0.sp (32 + Nat.max 160 vt.stackNeed) ∗
-      (displayU32Spec vt valPtr vdq v fmtPtr dataPtr fdq flags prec s).post rb0 rb'
-
-/-! ## Block 1: `pad_integral` Call & Epilogue (`+0xfc .. +0x128`) -/
-
-private theorem display_u32_at_fc {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx] {σ : Type}
-    (vt : FmtWriteVtable onExit ctx σ)
-    (valPtr : BitVec 64) (vdq : Dfrac) (v : BitVec 32)
-    (fmtPtr dataPtr : BitVec 64) (fdq : Dfrac) (flags : BitVec 32) (prec : BitVec 16)
-    (s : σ) (rb0 rb : MachineRegs) (pos : Nat)
-    (hsp : rb0.sp.toNat % 16 = 0) (hsp_bnd : 32 ≤ rb0.sp.toNat)
+    (fmtPtr dataPtr : BitVec 64) (fdq : Dfrac) (flags : BitVec 32) (prec : BitVec 16) (s : σ)
+    (off : Nat) (hoff : off = 10 - (formatDecimalNat v.toNat).length)
+    (hab_bnd : (ab 0).toNat + 10 ≤ 2 ^ 64)
     (hfmt_al : fmtPtr.toNat % 8 = 0) (hfmt_bnd : fmtPtr.toNat + 24 ≤ 2 ^ 64)
-    (hflag21 : flags &&& 0x200000#32 = 0#32) (hflag23 : flags &&& 0x800000#32 = 0#32)
-    (hpos_len : pos + (formatDecimalNat v.toNat).length = 10)
-    (hx1 : rb.x1 = fmtPtr)
-    (hx10 : rb.x10 = BitVec.ofNat 64 pos)
-    (hsaved : U32Saved rb0 rb)
-    (hcode_disp : ctx ⊢ CodeAtomLoaded dispU32Atom pl)
-    (hsym_pad : pl.symAddr "_RNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter12pad_integral" =
-      pl.atomAddr rNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter12pad_integralAtom.id)
-    (hcode_pad : ctx ⊢
-      CodeAtomLoaded rNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter12pad_integralAtom pl)
-    (hcode_wp : ctx ⊢
-      CodeAtomLoaded rNvNvMsa_NtCs2kXltWtc1W_4core3fmtNtB7_9Formatter12pad_integral12write_prefixAtom pl)
-    (hven_pad : pl.veneerAt dispU32Atom.id 0x11c = none)
-    (hven_wp : pl.veneerAt
-      rNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter12pad_integralAtom.id 0x88 = none) :
-    Reaches onExit (pl.atomAddr dispU32Atom.id + 0xfc#64)
-      (ctx ∗ regsOwn rb ∗ U32Frame vt valPtr vdq v fmtPtr dataPtr fdq flags prec s rb0 pos
-        (formatDecimalNat v.toNat))
-      (U32Post vt valPtr vdq v fmtPtr dataPtr fdq flags prec s rb0) := by
-  dsimp only [U32Frame, U32Post, displayU32Spec]
-  have hsp1_bnd : (rb0.sp - 32#64).toNat + 32 ≤ 2 ^ 64 := by
-    have hle : (32#64 : BitVec 64) ≤ rb0.sp := BitVec.le_def.mpr hsp_bnd
-    rw [BitVec.toNat_sub_of_le hle]
-    have := rb0.sp.isLt
-    change rb0.sp.toNat - 32 + 32 ≤ 2 ^ 64; omega
-  have hdig_addr : (rb0.sp - 32#64 + 6#64) + BitVec.ofNat 64 pos =
-      rb0.sp - 32#64 + BitVec.ofNat 64 (6 + pos) :=
-    bv64_add_ofNat_step (rb0.sp - 32#64) (a := 6) (b := pos) (by omega)
-  have hdig_bnd : (rb0.sp - 32#64 + BitVec.ofNat 64 (6 + pos)).toNat +
-      (formatDecimalNat v.toNat).length ≤ 2 ^ 64 := by
-    have hle : (32#64 : BitVec 64) ≤ rb0.sp := BitVec.le_def.mpr hsp_bnd
-    have hsp1_eq : (rb0.sp - 32#64).toNat = rb0.sp.toNat - 32 := by
-      rw [BitVec.toNat_sub_of_le hle]; rfl
-    have hadd : (rb0.sp - 32#64 + BitVec.ofNat 64 (6 + pos)).toNat =
-        (rb0.sp - 32#64).toNat + (6 + pos) := by
-      rw [BitVec.toNat_add, BitVec.toNat_ofNat,
-        Nat.mod_eq_of_lt (show 6 + pos < 2 ^ 64 by omega),
-        Nat.mod_eq_of_lt (by omega)]
-    rw [hadd]; omega
-  apply Reaches.dupl_pers (C := ctx)
-  sep_apply hcode_disp
-  norm_regs
-  conv => arg 3; rw [hsaved.sp_eq, hx1, hx10]
-  sym_steps to 0x11c
-  conv =>
-    arg 3
-    rw [show BitVec.zeroExtend 64 (BitVec.truncate 32 10#64) = 10#64 from rfl,
-      show BitVec.zeroExtend 64 (BitVec.truncate 32 1#64) = 1#64 from rfl,
-      show 10#64 - BitVec.ofNat 64 pos = BitVec.ofNat 64 (formatDecimalNat v.toNat).length by
-        rw [show (10#64 : BitVec 64) = BitVec.ofNat 64 10 from rfl,
-          bv64_sub_ofNat (by omega) (by decide),
-          show 10 - pos = (formatDecimalNat v.toNat).length by omega]]
-  have hpts_dig : ptsTo ((rb0.sp - 32#64 + 6#64) + BitVec.ofNat 64 pos) .full
-      (formatDecimalNat v.toNat) =
-      ptsTo (rb0.sp - 32#64 + BitVec.ofNat 64 (6 + pos)) .full (formatDecimalNat v.toNat) := by
-    rw [hdig_addr]
-  sep_rw [hpts_dig]
-  sym_call (pad_integral_sym_ok onExit pl ctx vt fmtPtr dataPtr fdq flags prec
-    (rb0.sp - 32#64 + BitVec.ofNat 64 (6 + pos)) .full (formatDecimalNat v.toNat) s
-    hsym_pad hcode_pad hcode_wp hven_wp)
-  sep_rw [← hpts_dig]
-  sep_apply (ptsTo_uninit_of_full ((rb0.sp - 32#64 + 6#64) + BitVec.ofNat 64 pos)
-    (formatDecimalNat v.toNat))
-  have hbuf10 : (ptsToUninit (rb0.sp - 32#64 + 6#64) pos ∗
-      ptsToUninit ((rb0.sp - 32#64 + 6#64) + BitVec.ofNat 64 pos)
-        (formatDecimalNat v.toNat).length) =
-      ptsToUninit (rb0.sp - 32#64 + 6#64) 10 := by
-    have h := (ptsToUninit_add (addr := rb0.sp - 32#64 + 6#64) (m := pos)
+    (hf21 : flags &&& 0x200000#32 = 0#32) (hf23 : flags &&& 0x800000#32 = 0#32)
+    (hCallPad : envCtx.calls 0 31
+      (padCallV4Spec vt fmtPtr dataPtr fdq flags prec
+        (ab 0 + BitVec.ofNat 64 off) (formatDecimalNat v.toNat) s)) :
+    (ptsToU32 valPtr vdq v ∗
+     ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags 0#16 prec) ∗
+     vt.recv dataPtr s false ∗
+     ptsToUninit (ab 0) off ∗
+     ptsTo (ab 0 + BitVec.ofNat 64 off) .full (formatDecimalNat v.toNat)) ⊢
+      wpBlockTerm arm64V4Arch .erased envCtx { tlsBase := 0#64 } displayU32_l2 ab
+        (dispU32RetPost vt valPtr vdq v fmtPtr dataPtr fdq flags prec s ab)
+        (dispU32RetPost vt valPtr vdq v fmtPtr dataPtr fdq flags prec s ab)
+        (fun out _ => onExit out) 10
+        [.int .w64 fmtPtr, .int .w64 (BitVec.ofNat 64 off)] := by
+  have hlen := formatDecimalNat_u32_length v.isLt
+  have hoff_le : off ≤ 10 := by omega
+  have h10_sub : 10 - off = (formatDecimalNat v.toNat).length := by omega
+  let world0 : WorldState SepProp :=
+    { mem := memStateEmpty
+      user := ptsToU32 valPtr vdq v ∗
+        ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags 0#16 prec) ∗
+        vt.recv dataPtr s false ∗
+        ptsToUninit (ab 0) off ∗
+        ptsTo (ab 0 + BitVec.ofNat 64 off) .full (formatDecimalNat v.toNat) }
+  refine Entails.trans (Q := Shallow.interpWorld (L := arm64V4Arch.logic) shallowStateOfSep world0 ∗ emp)
+    (by
+      change _ ⊢ (emp ∗ (ptsToU32 valPtr vdq v ∗ _)) ∗ emp
+      sep_perm) ?_
+  wp_erased_steps
+  let spec := padCallV4Spec vt fmtPtr dataPtr fdq flags prec
+    (ab 0 + BitVec.ofNat 64 off) (formatDecimalNat v.toNat) s
+  have hdig_bnd : (ab 0 + BitVec.ofNat 64 off).toNat + (formatDecimalNat v.toNat).length ≤ 2 ^ 64 := by
+    rw [hoff]; exact alloca_tail_bound hab_bnd hlen.2 hlen.1
+  refine wpOps_cons_call_world_sep_erased (stSpec := shallowStateOfSep) (world := world0)
+    (spec := spec) (F' := ptsToU32 valPtr vdq v ∗ ptsToUninit (ab 0) off)
+    hCallPad
+    (by
+      dsimp only [spec, padCallV4Spec]
+      change (emp ∗ (ptsToU32 valPtr vdq v ∗
+        ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags 0#16 prec) ∗
+        vt.recv dataPtr s false ∗ ptsToUninit (ab 0) off ∗
+        ptsTo (ab 0 + BitVec.ofNat 64 off) .full (formatDecimalNat v.toNat))) ∗ emp ⊢ _
+      refine Entails.trans (Q := (ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags 0#16 prec) ∗
+          ptsTo (ab 0 + BitVec.ofNat 64 off) .full (formatDecimalNat v.toNat) ∗
+          vt.recv dataPtr s false) ∗
+          (ptsToU32 valPtr vdq v ∗ ptsToUninit (ab 0) off)) (by sep_perm) ?_
+      exact sepConj_mono_left _ (pure_sepConj_intro_left
+        ⟨by
+          simp only [BitVec.zero_or, bv64_sub_ofNat hoff_le (by decide), h10_sub]
+          rfl,
+         hfmt_al, hfmt_bnd, hdig_bnd, hf21, hf23⟩ (Entails.refl _)))
+    fun retVals => ?_
+  dsimp only [spec, padCallV4Spec]
+  refine Entails.trans (Q := (∃ₛ r0 : BitVec 64, ∃ₛ failed : Bool, ∃ₛ s' : σ,
+        ⌜retVals = [.int .w64 r0] ∧
+          vt.onWrite s (formatDecimalNat v.toNat) s' failed ∧
+          r0.truncate 32 = (if failed then 1#32 else 0#32)⌝ ∗
+        vt.recv dataPtr s' failed) ∗
+      (ptsToU32 valPtr vdq v ∗ ptsToUninit (ab 0) off ∗
+       ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags 0#16 prec) ∗
+       ptsTo (ab 0 + BitVec.ofNat 64 off) .full (formatDecimalNat v.toNat))) (by sep_perm) ?_
+  refine Entails.trans (Entails.of_eq (sepExists_sepConj_left _ _)) (sepExists_elim fun r0 => ?_)
+  refine Entails.trans (Entails.of_eq (sepExists_sepConj_left _ _)) (sepExists_elim fun failed => ?_)
+  refine Entails.trans (Entails.of_eq (sepExists_sepConj_left _ _)) (sepExists_elim fun s' => ?_)
+  refine Entails.trans (Q := ⌜retVals = [.int .w64 r0] ∧
+        vt.onWrite s (formatDecimalNat v.toNat) s' failed ∧
+        r0.truncate 32 = (if failed then 1#32 else 0#32)⌝ ∗
+      (vt.recv dataPtr s' failed ∗ ptsToU32 valPtr vdq v ∗ ptsToUninit (ab 0) off ∗
+       ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags 0#16 prec) ∗
+       ptsTo (ab 0 + BitVec.ofNat 64 off) .full (formatDecimalNat v.toNat))) (by sep_perm) ?_
+  refine pure_sepConj_elim_left fun ⟨hret, hwr, hr0⟩ => ?_
+  subst hret
+  wp_erased_steps
+  dsimp only [dispU32RetPost]
+  have hAll : allocaRes displayU32_l2.allocas ab =
+      (⌜(ab 0).toNat + 10 ≤ 2 ^ 64⌝ ∗ ptsToUninit (ab 0) 10) := by
+    dsimp only [allocaRes, allocaResAux, displayU32_l2]; rw [sepConj_emp]
+  rw [hAll]
+  have hreclaim : (ptsToUninit (ab 0) off ∗
+      ptsTo (ab 0 + BitVec.ofNat 64 off) .full (formatDecimalNat v.toNat)) ⊢
+      |==> ptsToUninit (ab 0) 10 := by
+    refine Entails.trans (sepConj_mono_right _ (stackFrame_ptsTo_to_uninit_len rfl)) ?_
+    refine Entails.trans (bupd_frame_l _ _) (bupd_mono ?_)
+    have hadd := (ptsToUninit_add (addr := ab 0) (m := off)
       (n := (formatDecimalNat v.toNat).length) (by omega)).symm
-    rwa [hpos_len] at h
-  sep_rw [hbuf10]
-  sym_steps to 0x128
-  stack_frame join (rb0.sp - 32#64)
-  sym_stack_free
-  rcases hsaved with ⟨_, h19, h20, h21, h22, h23, h24, h25, h26, h27, h28,
-    hv8, hv9, hv10, hv11, hv12, hv13, hv14, hv15⟩
-  rcases hcs with ⟨c19, c20, c21, c22, c23, c24, c25, c26, c27, c28, _, _,
-    d8, d9, d10, d11, d12, d13, d14, d15⟩
-  have h19' := c19.trans h19
-  have h20' := c20.trans h20
-  have h21' := c21.trans h21
-  have h22' := c22.trans h22
-  have h23' := c23.trans h23
-  have h24' := c24.trans h24
-  have h25' := c25.trans h25
-  have h26' := c26.trans h26
-  have h27' := c27.trans h27
-  have h28' := c28.trans h28
-  rw [hv8] at d8; rw [hv9] at d9; rw [hv10] at d10; rw [hv11] at d11
-  rw [hv12] at d12; rw [hv13] at d13; rw [hv14] at d14; rw [hv15] at d15
-  sym_ret
+    rw [show off + (formatDecimalNat v.toNat).length = 10 by omega] at hadd
+    exact Entails.of_eq hadd
+  refine Entails.trans (Q := (ptsToUninit (ab 0) off ∗
+      ptsTo (ab 0 + BitVec.ofNat 64 off) .full (formatDecimalNat v.toNat)) ∗
+      (ptsToU32 valPtr vdq v ∗
+       ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags 0#16 prec) ∗
+       vt.recv dataPtr s' failed)) (by sep_perm) ?_
+  refine Entails.trans (sepConj_mono_left _ hreclaim) ?_
+  refine Entails.trans (bupd_frame_r _ _) (bupd_mono ?_)
+  rw [sepConj_assoc]
+  refine pure_sepConj_intro_left hab_bnd ?_
+  refine Entails.trans (Q := ptsToUninit (ab 0) 10 ∗
+      (ptsToU32 valPtr vdq v ∗
+       ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags 0#16 prec) ∗
+       vt.recv dataPtr s' failed)) (by sep_perm) ?_
+  refine sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ ?_))
+  refine Entails.trans ?_ (sepExists_intro _ r0)
+  refine Entails.trans ?_ (sepExists_intro _ failed)
+  refine Entails.trans ?_ (sepExists_intro _ s')
+  exact pure_sepConj_intro_left ⟨rfl, hwr, hr0⟩ (Entails.refl _)
 
-/-! ## Block 2: Final Single-Digit Write (`+0xe4 .. +0xfc`) -/
-
-private theorem display_u32_at_e4 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx] {σ : Type}
+private theorem displayU32_blk9_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} {σ : Type} {envCtx : Arm64EnvCtx} {ab : AllocaId → BitVec 64}
     (vt : FmtWriteVtable onExit ctx σ)
     (valPtr : BitVec 64) (vdq : Dfrac) (v : BitVec 32)
-    (fmtPtr dataPtr : BitVec 64) (fdq : Dfrac) (flags : BitVec 32) (prec : BitVec 16)
-    (s : σ) (rb0 rb : MachineRegs) (q pos : Nat) (suffixBs : List (BitVec 8))
-    (hsp : rb0.sp.toNat % 16 = 0) (hsp_bnd : 32 ≤ rb0.sp.toNat)
+    (fmtPtr dataPtr : BitVec 64) (fdq : Dfrac) (flags : BitVec 32) (prec : BitVec 16) (s : σ)
+    (n pos : Nat) (suffixBs : List (BitVec 8))
+    (h1 : 1 ≤ pos) (h10 : pos ≤ 10) (hn : n < 10)
+    (hfmt : Pure.digitAscii n :: suffixBs = formatDecimalNat v.toNat)
+    (hsum : pos + suffixBs.length = 10)
+    (hlut_nw : (pl.atomAddr decLutAtom.id).toNat + 200 ≤ 2 ^ 64)
+    (hab_bnd : (ab 0).toNat + 10 ≤ 2 ^ 64)
     (hfmt_al : fmtPtr.toNat % 8 = 0) (hfmt_bnd : fmtPtr.toNat + 24 ≤ 2 ^ 64)
-    (hflag21 : flags &&& 0x200000#32 = 0#32) (hflag23 : flags &&& 0x800000#32 = 0#32)
-    (hq : q < 10) (hpos_lo : 1 ≤ pos) (hpos_len : pos + suffixBs.length = 10)
-    (hfmt : Pure.digitAscii q :: suffixBs = formatDecimalNat v.toNat)
-    (hx1 : rb.x1 = fmtPtr)
-    (hx8 : rb.x8 = pl.atomAddr decLutAtom.id)
-    (hx10 : rb.x10 = BitVec.ofNat 64 pos)
-    (hx11 : rb.x11 = BitVec.ofNat 64 q)
-    (hsaved : U32Saved rb0 rb)
-    (hcode_disp : ctx ⊢ CodeAtomLoaded dispU32Atom pl)
-    (hlut : ctx ⊢ RODataAtomLoaded decLutAtom pl)
-    (hsym_pad : pl.symAddr "_RNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter12pad_integral" =
-      pl.atomAddr rNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter12pad_integralAtom.id)
-    (hcode_pad : ctx ⊢
-      CodeAtomLoaded rNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter12pad_integralAtom pl)
-    (hcode_wp : ctx ⊢
-      CodeAtomLoaded rNvNvMsa_NtCs2kXltWtc1W_4core3fmtNtB7_9Formatter12pad_integral12write_prefixAtom pl)
-    (hven_pad : pl.veneerAt dispU32Atom.id 0x11c = none)
-    (hven_wp : pl.veneerAt
-      rNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter12pad_integralAtom.id 0x88 = none) :
-    Reaches onExit (pl.atomAddr dispU32Atom.id + 0xe4#64)
-      (ctx ∗ regsOwn rb ∗ U32Frame vt valPtr vdq v fmtPtr dataPtr fdq flags prec s rb0 pos suffixBs)
-      (U32Post vt valPtr vdq v fmtPtr dataPtr fdq flags prec s rb0) := by
-  dsimp only [U32Frame]
-  apply Reaches.dupl_pers (C := ctx)
-  apply Reaches.dupl_pers (C := ctx)
-  sep_apply hcode_disp
-  have hlut_odd : ctx ⊢
-      ptsTo (pl.atomAddr decLutAtom.id + BitVec.ofNat 64 (2 * q + 1)) .discarded
-        [Pure.digitAscii q] := by
-    have h1 := Entails.trans hlut (lut_extract_odd (pl := pl) (k := q) (by omega))
-    rwa [Nat.mod_eq_of_lt hq] at h1
-  sep_apply hlut_odd
-  sep_rw [ptsToUninit_split_tail (rb0.sp - 32#64 + 6#64) (pos := pos) (k := 1) hpos_lo (by omega)]
-  have hslot1 : ptsToUninit ((rb0.sp - 32#64 + 6#64) + BitVec.ofNat 64 (pos - 1)) 1 =
-      ptsToUninit (rb0.sp - 32#64 + BitVec.ofNat 64 (6 + (pos - 1))) 1 := by
-    rw [bv64_add_ofNat_step (rb0.sp - 32#64) (a := 6) (b := pos - 1) (by omega)]
-  sep_rw [hslot1]
-  norm_regs
-  conv => arg 3; rw [hsaved.sp_eq, hx1, hx8, hx10, hx11]
-  sym_steps to 0xf4
-  conv =>
-    arg 3
-    rw [truncate32_ofNat64, ubfiz_w32_digit hq,
-      show BitVec.ofNat 64 pos - 1#64 = BitVec.ofNat 64 (pos - 1) from
-        bv64_sub_ofNat hpos_lo (by omega)]
-  sym_steps to 0xfc
-  conv =>
-    arg 3
-    simp only [truncate8_zext64_8]
-    rw [← bv64_add_ofNat_step (rb0.sp - 32#64) (a := 6) (b := pos - 1) (by omega)]
-  have hmerge : (ptsTo ((rb0.sp - 32#64 + 6#64) + BitVec.ofNat 64 (pos - 1)) .full
-        [Pure.digitAscii q] ∗
-      ptsTo ((rb0.sp - 32#64 + 6#64) + BitVec.ofNat 64 pos) .full suffixBs) =
-      ptsTo ((rb0.sp - 32#64 + 6#64) + BitVec.ofNat 64 (pos - 1)) .full
-        (formatDecimalNat v.toNat) := by
-    have hm := ptsTo_merge_suffix (rb0.sp - 32#64 + 6#64) (off := pos - 1)
-      [Pure.digitAscii q] suffixBs (by simp; omega)
-    simp only [List.length_cons, List.length_nil, Nat.zero_add,
-      show pos - 1 + 1 = pos by omega, List.singleton_append, hfmt] at hm
-    exact hm
-  sep_rw [hmerge]
-  sym_generalize_regs rbNext keeping [sp, x19, x20, x21, x22, x23, x24, x25, x26, x27, x28,
-    v8, v9, v10, v11, v12, v13, v14, v15, x1, x10]
-  refine Reaches.mono_pre (by dsimp only [U32Frame]; sep_perm)
-    (display_u32_at_fc vt valPtr vdq v fmtPtr dataPtr fdq flags prec s rb0 rbNext (pos - 1)
-      hsp hsp_bnd hfmt_al hfmt_bnd hflag21 hflag23
-      (by have : (formatDecimalNat v.toNat).length = suffixBs.length + 1 := by
-            rw [← hfmt]; simp
-          omega)
-      (by assumption) (by assumption)
-      ⟨by assumption,
-       by rw [← hsaved.x19_eq]; assumption, by rw [← hsaved.x20_eq]; assumption,
-       by rw [← hsaved.x21_eq]; assumption, by rw [← hsaved.x22_eq]; assumption,
-       by rw [← hsaved.x23_eq]; assumption, by rw [← hsaved.x24_eq]; assumption,
-       by rw [← hsaved.x25_eq]; assumption, by rw [← hsaved.x26_eq]; assumption,
-       by rw [← hsaved.x27_eq]; assumption, by rw [← hsaved.x28_eq]; assumption,
-       by rw [← hsaved.v8_eq]; assumption, by rw [← hsaved.v9_eq]; assumption,
-       by rw [← hsaved.v10_eq]; assumption, by rw [← hsaved.v11_eq]; assumption,
-       by rw [← hsaved.v12_eq]; assumption, by rw [← hsaved.v13_eq]; assumption,
-       by rw [← hsaved.v14_eq]; assumption, by rw [← hsaved.v15_eq]; assumption⟩
-      hcode_disp hsym_pad hcode_pad hcode_wp hven_pad hven_wp)
+    (hf21 : flags &&& 0x200000#32 = 0#32) (hf23 : flags &&& 0x800000#32 = 0#32)
+    (hCallPad : envCtx.calls 0 31
+      (padCallV4Spec vt fmtPtr dataPtr fdq flags prec
+        (ab 0 + BitVec.ofNat 64 (10 - (formatDecimalNat v.toNat).length))
+        (formatDecimalNat v.toNat) s)) :
+    (ptsTo (pl.atomAddr decLutAtom.id) .discarded Pure.decDigitsLut ∗
+     ptsToU32 valPtr vdq v ∗
+     ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags 0#16 prec) ∗
+     vt.recv dataPtr s false ∗
+     ptsToUninit (ab 0) pos ∗
+     ptsTo (ab 0 + BitVec.ofNat 64 pos) .full suffixBs) ⊢
+      wpBlockTerm arm64V4Arch .erased envCtx { tlsBase := 0#64 } displayU32_l2 ab
+        (dispU32RetPost vt valPtr vdq v fmtPtr dataPtr fdq flags prec s ab)
+        (dispU32RetPost vt valPtr vdq v fmtPtr dataPtr fdq flags prec s ab)
+        (fun out _ => onExit out) 9
+        [.int .w64 fmtPtr, .int .w64 (pl.atomAddr decLutAtom.id),
+         .int .w64 (BitVec.ofNat 64 pos), .int .w64 (BitVec.ofNat 64 n)] := by
+  let world0 : WorldState SepProp :=
+    { mem := decLutMem pl
+      user := ptsToU32 valPtr vdq v ∗
+        ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags 0#16 prec) ∗
+        vt.recv dataPtr s false ∗
+        ptsToUninit (ab 0) pos ∗
+        ptsTo (ab 0 + BitVec.ofNat 64 pos) .full suffixBs }
+  refine Entails.trans (Q := Shallow.interpWorld (L := arm64V4Arch.logic) shallowStateOfSep world0 ∗ emp)
+    (by
+      change _ ⊢ ((ptsTo (pl.atomAddr decLutAtom.id) .discarded Pure.decDigitsLut ∗ emp) ∗
+        (ptsToU32 valPtr vdq v ∗ _)) ∗ emp
+      sep_perm) ?_
+  wp_erased_steps
+  refine wpOps_cons_load_world_off_erased (stSpec := shallowStateOfSep) (world := world0)
+    (oid := 0) (off := 2 * n + 1) rfl hlut_nw (decLutMem_wellSized pl)
+    (by
+      change (pl.atomAddr decLutAtom.id +
+        BitVec.zeroExtend 64 ((BitVec.truncate 32 (BitVec.ofNat 64 n) &&& 15#32) <<< 1)) + 1#64 =
+        pl.atomAddr decLutAtom.id + BitVec.ofNat 64 (2 * n + 1)
+      rw [truncate32_ofNat64, digit_mask_shl1 hn]
+      exact bv64_add_ofNat_step _ (a := 2 * n) (b := 1) (by omega))
+    (by change 2 * n + 1 + 1 ≤ 200; omega) ?_
+  rw [decLutMem_loadVal_w8_odd pl (by omega : n < 100), Nat.mod_eq_of_lt hn]
+  wp_erased_steps
+  have hsplit := ptsToUninit_split_tail (ab 0) (pos := pos) (k := 1) h1 h10
+  refine Entails.trans (Q := ptsToUninit (ab 0 + BitVec.ofNat 64 (pos - 1)) 1 ∗
+      (ptsToU32 valPtr vdq v ∗
+       ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags 0#16 prec) ∗
+       vt.recv dataPtr s false ∗
+       ptsToUninit (ab 0) (pos - 1) ∗
+       ptsTo (ab 0 + BitVec.ofNat 64 pos) .full suffixBs))
+    (by
+      change ((ptsTo (pl.atomAddr decLutAtom.id) .discarded Pure.decDigitsLut ∗ emp) ∗
+        (ptsToU32 valPtr vdq v ∗ _)) ∗ emp ⊢ _
+      rw [hsplit]
+      refine Entails.trans (Q := (ptsToUninit (ab 0 + BitVec.ofNat 64 (pos - 1)) 1 ∗
+        (ptsToU32 valPtr vdq v ∗
+         ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags 0#16 prec) ∗
+         vt.recv dataPtr s false ∗
+         ptsToUninit (ab 0) (pos - 1) ∗
+         ptsTo (ab 0 + BitVec.ofNat 64 pos) .full suffixBs)) ∗
+        ptsTo (pl.atomAddr decLutAtom.id) .discarded Pure.decDigitsLut) (by sep_perm) ?_
+      exact sepConj_elim_left _ _) ?_
+  refine wpOps_store_uninit_arm64 (w := .w8) (a := ab 0 + BitVec.ofNat 64 (pos - 1)) ?_ ?_
+  · change ab 0 + (BitVec.ofNat 64 pos - 1#64) = ab 0 + BitVec.ofNat 64 (pos - 1)
+    rw [bv64_sub_ofNat h1 (by omega)]
+  wp_erased_steps
+  have hmerge := ptsTo_merge_suffix (ab 0) (off := pos - 1) [Pure.digitAscii n] suffixBs (by simp; omega)
+  simp only [List.length_cons, List.length_nil, Nat.zero_add,
+    show pos - 1 + 1 = pos by omega, List.cons_append, List.nil_append] at hmerge
+  have hoff : pos - 1 = 10 - (formatDecimalNat v.toNat).length := by
+    have hlen := congrArg List.length hfmt; simp at hlen; omega
+  rw [bv64_sub_ofNat h1 (by omega)]
+  refine Entails.trans ?_
+    (displayU32_blk10_ok vt valPtr vdq v fmtPtr dataPtr fdq flags prec s (pos - 1) hoff
+      hab_bnd hfmt_al hfmt_bnd hf21 hf23 (by rwa [hoff]))
+  rw [← hfmt, ← hmerge]
+  sep_perm
 
-/-! ## Block 3: Zero / Single-Digit Dispatch (`+0xdc .. +0xe4`) -/
-
-private theorem display_u32_at_dc {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx] {σ : Type}
+private theorem displayU32_blk7_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} {σ : Type} {envCtx : Arm64EnvCtx} {ab : AllocaId → BitVec 64}
     (vt : FmtWriteVtable onExit ctx σ)
     (valPtr : BitVec 64) (vdq : Dfrac) (v : BitVec 32)
-    (fmtPtr dataPtr : BitVec 64) (fdq : Dfrac) (flags : BitVec 32) (prec : BitVec 16)
-    (s : σ) (rb0 rb : MachineRegs) (q pos : Nat) (suffixBs : List (BitVec 8))
-    (hsp : rb0.sp.toNat % 16 = 0) (hsp_bnd : 32 ≤ rb0.sp.toNat)
+    (fmtPtr dataPtr : BitVec 64) (fdq : Dfrac) (flags : BitVec 32) (prec : BitVec 16) (s : σ)
+    (n pos : Nat) (suffixBs : List (BitVec 8))
+    (h10 : pos ≤ 10) (hn : n < 10) (hsum : pos + suffixBs.length = 10)
+    (hcases :
+      (v = 0#32 ∧ n = 0 ∧ pos = 10 ∧ suffixBs = []) ∨
+      (v ≠ 0#32 ∧ n = 0 ∧ suffixBs = formatDecimalNat v.toNat) ∨
+      (v ≠ 0#32 ∧ 1 ≤ n ∧ Pure.digitAscii n :: suffixBs = formatDecimalNat v.toNat))
+    (hlut_nw : (pl.atomAddr decLutAtom.id).toNat + 200 ≤ 2 ^ 64)
+    (hab_bnd : (ab 0).toNat + 10 ≤ 2 ^ 64)
     (hfmt_al : fmtPtr.toNat % 8 = 0) (hfmt_bnd : fmtPtr.toNat + 24 ≤ 2 ^ 64)
-    (hflag21 : flags &&& 0x200000#32 = 0#32) (hflag23 : flags &&& 0x800000#32 = 0#32)
-    (hq : q < 10) (hpos_len : pos + suffixBs.length = 10)
-    (hcases : (v = 0#32 ∧ q = 0 ∧ pos = 10 ∧ suffixBs = []) ∨
-      (v ≠ 0#32 ∧ q = 0 ∧ suffixBs = formatDecimalNat v.toNat) ∨
-      (v ≠ 0#32 ∧ 1 ≤ q ∧ Pure.digitAscii q :: suffixBs = formatDecimalNat v.toNat))
-    (hx1 : rb.x1 = fmtPtr)
-    (hx8 : rb.x8 = pl.atomAddr decLutAtom.id)
-    (hx9 : rb.x9 = v.zeroExtend 64)
-    (hx10 : rb.x10 = BitVec.ofNat 64 pos)
-    (hx11 : rb.x11 = BitVec.ofNat 64 q)
-    (hsaved : U32Saved rb0 rb)
-    (hcode_disp : ctx ⊢ CodeAtomLoaded dispU32Atom pl)
-    (hlut : ctx ⊢ RODataAtomLoaded decLutAtom pl)
-    (hsym_pad : pl.symAddr "_RNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter12pad_integral" =
-      pl.atomAddr rNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter12pad_integralAtom.id)
-    (hcode_pad : ctx ⊢
-      CodeAtomLoaded rNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter12pad_integralAtom pl)
-    (hcode_wp : ctx ⊢
-      CodeAtomLoaded rNvNvMsa_NtCs2kXltWtc1W_4core3fmtNtB7_9Formatter12pad_integral12write_prefixAtom pl)
-    (hven_pad : pl.veneerAt dispU32Atom.id 0x11c = none)
-    (hven_wp : pl.veneerAt
-      rNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter12pad_integralAtom.id 0x88 = none) :
-    Reaches onExit (pl.atomAddr dispU32Atom.id + 0xdc#64)
-      (ctx ∗ regsOwn rb ∗ U32Frame vt valPtr vdq v fmtPtr dataPtr fdq flags prec s rb0 pos suffixBs)
-      (U32Post vt valPtr vdq v fmtPtr dataPtr fdq flags prec s rb0) := by
-  apply Reaches.dupl_pers (C := ctx)
-  sep_apply hcode_disp
-  norm_regs
-  conv => arg 3; rw [hx9]
-  sym_branch hv0
-  · have hv_eq : v = 0#32 := by
-      have := beq_iff_eq.mp hv0
-      simpa [BitVec.truncate_eq_setWidth, BitVec.zeroExtend] using this
-    rcases hcases with ⟨_, hq0, hpos10, hsuf⟩ | ⟨hne, _⟩ | ⟨hne, _⟩
-    · subst hv_eq; subst hq0; subst hpos10; subst hsuf
-      sym_generalize_regs rbNext keeping [sp, x19, x20, x21, x22, x23, x24, x25, x26, x27, x28,
-        v8, v9, v10, v11, v12, v13, v14, v15, x1, x8, x10, x11]
-      refine Reaches.mono_pre (by sep_perm)
-        (display_u32_at_e4 vt valPtr vdq 0#32 fmtPtr dataPtr fdq flags prec s rb0 rbNext 0 10 []
-          hsp hsp_bnd hfmt_al hfmt_bnd hflag21 hflag23 (by decide) (by decide) rfl
-          (Pure.formatDecimalNat_lt_10 (by decide)).symm
-          (by rw [← hx1]; assumption) (by rw [← hx8]; assumption)
-          (by rw [← hx10]; assumption) (by rw [← hx11]; assumption)
-          ⟨by rw [← hsaved.sp_eq]; assumption,
-           by rw [← hsaved.x19_eq]; assumption, by rw [← hsaved.x20_eq]; assumption,
-           by rw [← hsaved.x21_eq]; assumption, by rw [← hsaved.x22_eq]; assumption,
-           by rw [← hsaved.x23_eq]; assumption, by rw [← hsaved.x24_eq]; assumption,
-           by rw [← hsaved.x25_eq]; assumption, by rw [← hsaved.x26_eq]; assumption,
-           by rw [← hsaved.x27_eq]; assumption, by rw [← hsaved.x28_eq]; assumption,
-           by rw [← hsaved.v8_eq]; assumption, by rw [← hsaved.v9_eq]; assumption,
-           by rw [← hsaved.v10_eq]; assumption, by rw [← hsaved.v11_eq]; assumption,
-           by rw [← hsaved.v12_eq]; assumption, by rw [← hsaved.v13_eq]; assumption,
-           by rw [← hsaved.v14_eq]; assumption, by rw [← hsaved.v15_eq]; assumption⟩
-          hcode_disp hlut hsym_pad hcode_pad hcode_wp hven_pad hven_wp)
-    · exact absurd hv_eq hne
-    · exact absurd hv_eq hne
-  · have hv_ne : v ≠ 0#32 := by
-      have := beq_eq_false_iff_ne.mp hv0
-      intro heq; apply this; simp [heq]
-    conv => arg 3; rw [hx11]
-    sym_branch hq0
-    · have hq_eq : q = 0 := by
-        have h32 := beq_iff_eq.mp hq0
-        rw [truncate32_ofNat64] at h32
-        have := congrArg BitVec.toNat h32
-        have hp32 : (2 ^ 32 : Nat) = 4294967296 := rfl
-        simp only [BitVec.toNat_ofNat, hp32,
-          Nat.mod_eq_of_lt (show q < 4294967296 by omega), Nat.zero_mod] at this
-        exact this
-      rcases hcases with ⟨heq, _⟩ | ⟨_, _, hsuf⟩ | ⟨_, hge1, _⟩
-      · exact absurd heq hv_ne
-      · subst hsuf
-        sym_generalize_regs rbNext keeping [sp, x19, x20, x21, x22, x23, x24, x25, x26, x27, x28,
-          v8, v9, v10, v11, v12, v13, v14, v15, x1, x10]
-        refine Reaches.mono_pre (by sep_perm)
-          (display_u32_at_fc vt valPtr vdq v fmtPtr dataPtr fdq flags prec s rb0 rbNext pos
-            hsp hsp_bnd hfmt_al hfmt_bnd hflag21 hflag23 hpos_len
-            (by rw [← hx1]; assumption) (by rw [← hx10]; assumption)
-            ⟨by rw [← hsaved.sp_eq]; assumption,
-             by rw [← hsaved.x19_eq]; assumption, by rw [← hsaved.x20_eq]; assumption,
-             by rw [← hsaved.x21_eq]; assumption, by rw [← hsaved.x22_eq]; assumption,
-             by rw [← hsaved.x23_eq]; assumption, by rw [← hsaved.x24_eq]; assumption,
-             by rw [← hsaved.x25_eq]; assumption, by rw [← hsaved.x26_eq]; assumption,
-             by rw [← hsaved.x27_eq]; assumption, by rw [← hsaved.x28_eq]; assumption,
-             by rw [← hsaved.v8_eq]; assumption, by rw [← hsaved.v9_eq]; assumption,
-             by rw [← hsaved.v10_eq]; assumption, by rw [← hsaved.v11_eq]; assumption,
-             by rw [← hsaved.v12_eq]; assumption, by rw [← hsaved.v13_eq]; assumption,
-             by rw [← hsaved.v14_eq]; assumption, by rw [← hsaved.v15_eq]; assumption⟩
-            hcode_disp hsym_pad hcode_pad hcode_wp hven_pad hven_wp)
-      · omega
-    · have hq_ne : q ≠ 0 := by
-        intro h0; apply beq_eq_false_iff_ne.mp hq0; subst h0; rfl
-      rcases hcases with ⟨heq, _⟩ | ⟨_, h0, _⟩ | ⟨_, _, hfmt⟩
-      · exact absurd heq hv_ne
-      · exact absurd h0 hq_ne
-      · have hpos_lo : 1 ≤ pos := by
-          have hlen10 : (formatDecimalNat v.toNat).length ≤ 10 :=
-            Pure.formatDecimalNat_length_le_pow 10 v.toNat (by decide) (by have := v.isLt; omega)
-          have : (formatDecimalNat v.toNat).length = suffixBs.length + 1 := by
-            rw [← hfmt]; simp
-          omega
-        sym_generalize_regs rbNext keeping [sp, x19, x20, x21, x22, x23, x24, x25, x26, x27, x28,
-          v8, v9, v10, v11, v12, v13, v14, v15, x1, x8, x10, x11]
-        refine Reaches.mono_pre (by sep_perm)
-          (display_u32_at_e4 vt valPtr vdq v fmtPtr dataPtr fdq flags prec s rb0 rbNext q pos
-            suffixBs hsp hsp_bnd hfmt_al hfmt_bnd hflag21 hflag23 hq hpos_lo hpos_len hfmt
-            (by rw [← hx1]; assumption) (by rw [← hx8]; assumption)
-            (by rw [← hx10]; assumption) (by assumption)
-            ⟨by rw [← hsaved.sp_eq]; assumption,
-             by rw [← hsaved.x19_eq]; assumption, by rw [← hsaved.x20_eq]; assumption,
-             by rw [← hsaved.x21_eq]; assumption, by rw [← hsaved.x22_eq]; assumption,
-             by rw [← hsaved.x23_eq]; assumption, by rw [← hsaved.x24_eq]; assumption,
-             by rw [← hsaved.x25_eq]; assumption, by rw [← hsaved.x26_eq]; assumption,
-             by rw [← hsaved.x27_eq]; assumption, by rw [← hsaved.x28_eq]; assumption,
-             by rw [← hsaved.v8_eq]; assumption, by rw [← hsaved.v9_eq]; assumption,
-             by rw [← hsaved.v10_eq]; assumption, by rw [← hsaved.v11_eq]; assumption,
-             by rw [← hsaved.v12_eq]; assumption, by rw [← hsaved.v13_eq]; assumption,
-             by rw [← hsaved.v14_eq]; assumption, by rw [← hsaved.v15_eq]; assumption⟩
-            hcode_disp hlut hsym_pad hcode_pad hcode_wp hven_pad hven_wp)
-
-/-! ## Block 4: Two-Digit Step (`+0xac .. +0xdc`) -/
-
-private theorem display_u32_at_ac {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx] {σ : Type}
-    (vt : FmtWriteVtable onExit ctx σ)
-    (valPtr : BitVec 64) (vdq : Dfrac) (v : BitVec 32)
-    (fmtPtr dataPtr : BitVec 64) (fdq : Dfrac) (flags : BitVec 32) (prec : BitVec 16)
-    (s : σ) (rb0 rb : MachineRegs) (q pos : Nat) (suffixBs : List (BitVec 8))
-    (hsp : rb0.sp.toNat % 16 = 0) (hsp_bnd : 32 ≤ rb0.sp.toNat)
-    (hfmt_al : fmtPtr.toNat % 8 = 0) (hfmt_bnd : fmtPtr.toNat + 24 ≤ 2 ^ 64)
-    (hflag21 : flags &&& 0x200000#32 = 0#32) (hflag23 : flags &&& 0x800000#32 = 0#32)
-    (hq_lo : 10 ≤ q) (hq_hi : q < 1000) (hpos_len : pos + suffixBs.length = 10)
-    (hfmt : formatDecimalNat q ++ suffixBs = formatDecimalNat v.toNat)
-    (hx1 : rb.x1 = fmtPtr)
-    (hx8 : rb.x8 = pl.atomAddr decLutAtom.id)
-    (hx9 : rb.x9 = v.zeroExtend 64)
-    (hx10 : rb.x10 = BitVec.ofNat 64 pos)
-    (hx11 : rb.x11 = BitVec.ofNat 64 q)
-    (hsaved : U32Saved rb0 rb)
-    (hcode_disp : ctx ⊢ CodeAtomLoaded dispU32Atom pl)
-    (hlut : ctx ⊢ RODataAtomLoaded decLutAtom pl)
-    (hsym_pad : pl.symAddr "_RNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter12pad_integral" =
-      pl.atomAddr rNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter12pad_integralAtom.id)
-    (hcode_pad : ctx ⊢
-      CodeAtomLoaded rNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter12pad_integralAtom pl)
-    (hcode_wp : ctx ⊢
-      CodeAtomLoaded rNvNvMsa_NtCs2kXltWtc1W_4core3fmtNtB7_9Formatter12pad_integral12write_prefixAtom pl)
-    (hven_pad : pl.veneerAt dispU32Atom.id 0x11c = none)
-    (hven_wp : pl.veneerAt
-      rNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter12pad_integralAtom.id 0x88 = none) :
-    Reaches onExit (pl.atomAddr dispU32Atom.id + 0xac#64)
-      (ctx ∗ regsOwn rb ∗ U32Frame vt valPtr vdq v fmtPtr dataPtr fdq flags prec s rb0 pos suffixBs)
-      (U32Post vt valPtr vdq v fmtPtr dataPtr fdq flags prec s rb0) := by
-  have hv_ne : v ≠ 0#32 := by
-    intro h0
-    have h1 : formatDecimalNat 0 = [Pure.digitAscii 0] := Pure.formatDecimalNat_lt_10 (by decide)
-    have hq_len : 2 ≤ (formatDecimalNat q).length := by
-      by_cases h100 : q < 100
-      · rw [Pure.formatDecimalNat_10_to_99 hq_lo h100]; simp
-      · rw [Pure.formatDecimalNat_100_to_999 (by omega) hq_hi]; simp
-    have hlen_eq := congrArg List.length hfmt
-    rw [List.length_append, h0, show (0#32 : BitVec 32).toNat = 0 from rfl, h1] at hlen_eq
-    simp at hlen_eq; omega
-  have hpos_lo : 2 ≤ pos := by
-    have hlen10 : (formatDecimalNat v.toNat).length ≤ 10 :=
-      Pure.formatDecimalNat_length_le_pow 10 v.toNat (by decide) (by have := v.isLt; omega)
-    have hq_len : 2 ≤ (formatDecimalNat q).length := by
-      by_cases h100 : q < 100
-      · rw [Pure.formatDecimalNat_10_to_99 hq_lo h100]; simp
-      · rw [Pure.formatDecimalNat_100_to_999 (by omega) hq_hi]; simp
-    have hlen_eq := congrArg List.length hfmt
-    simp only [List.length_append] at hlen_eq
-    omega
-  dsimp only [U32Frame]
-  apply Reaches.dupl_pers (C := ctx)
-  apply Reaches.dupl_pers (C := ctx)
-  sep_apply hcode_disp
-  have hlut_pair : ctx ⊢
-      ptsTo (pl.atomAddr decLutAtom.id + (BitVec.ofNat 64 (q % 100) <<< 1)) .discarded
-        (Pure.twoDigitsAscii (q % 100)) := by
-    rw [shl1_ofNat64 (Nat.mod_lt q (by decide))]
-    exact Entails.trans hlut (lut_extract_pair (pl := pl) (k := q % 100) (Nat.mod_lt q (by decide)))
-  sep_apply hlut_pair
-  sep_rw [ptsToUninit_split_tail (rb0.sp - 32#64 + 6#64) (pos := pos) (k := 2) hpos_lo (by omega)]
-  have hslot2 : ptsToUninit ((rb0.sp - 32#64 + 6#64) + BitVec.ofNat 64 (pos - 2)) 2 =
-      ptsToUninit (rb0.sp - 32#64 + BitVec.ofNat 64 (6 + (pos - 2))) 2 := by
-    rw [bv64_add_ofNat_step (rb0.sp - 32#64) (a := 6) (b := pos - 2) (by omega)]
-  sep_rw [hslot2]
-  norm_regs
-  conv => arg 3; rw [hsaved.sp_eq, hx1, hx8, hx9, hx10, hx11]
-  sym_steps to 0xd0
-  have hq1_eq : BitVec.truncate 32
-      (BitVec.zeroExtend 64
-        (BitVec.truncate 32
-          (BitVec.zeroExtend 64 (BitVec.ofNat 32 q) >>> 2 &&&
-            BitVec.ofNat 64 (Nat.shiftLeft 1 14 - 1)) * 5243#32) >>> 17) =
-      BitVec.ofNat 32 (q / 100) := by
-    rw [ubfx_2_14_w32, lsr17_w32]
-    exact div100_chain_w32 (by omega)
-  have hr_eq : BitVec.zeroExtend 64
-      (BitVec.ofNat 32 q - BitVec.ofNat 32 (q / 100) * 100#32) &&& 0xffff#64 =
-      BitVec.ofNat 64 (q % 100) := by
-    rw [mod100_msub_w32, zext64_ofNat32 (by omega)]
-    exact bv64_and_ffff_small (Nat.mod_lt q (by decide))
-  conv =>
-    arg 3
-    rw [show BitVec.truncate 32 0#64 = 0#32 from rfl, BitVec.zero_add,
-      show BitVec.truncate 32 5243#64 = 5243#32 from rfl,
-      show BitVec.truncate 32 100#64 = 100#32 from rfl,
-      truncate32_ofNat64, hq1_eq, hr_eq,
-      show BitVec.ofNat 64 pos - 2#64 = BitVec.ofNat 64 (pos - 2) from
-        bv64_sub_ofNat hpos_lo (by omega),
-      zext64_ofNat32 (show q / 100 < 2 ^ 32 by omega)]
-  sym_steps to 0xdc
-  conv =>
-    arg 3
-    rw [truncate16_zext64_16, focus_readSlice_zero_exact (Pure.twoDigitsAscii_length _),
-      leBytes16_word16_twoDigits (Nat.mod_lt q (by decide)),
-      ← bv64_add_ofNat_step (rb0.sp - 32#64) (a := 6) (b := pos - 2) (by omega),
-      truncate32_ofNat64 (q / 100), zext64_ofNat32 (show q / 100 < 2 ^ 32 by omega),
-      show BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.truncate 32 0#64) |||
-        BitVec.ofNat 64 (q / 100))) = BitVec.ofNat 64 (q / 100) by
-        rw [show BitVec.zeroExtend 64 (BitVec.truncate 32 0#64) = 0#64 from rfl,
-          BitVec.zero_or, truncate32_ofNat64, zext64_ofNat32 (by omega)]]
-  have hmerge : (ptsTo ((rb0.sp - 32#64 + 6#64) + BitVec.ofNat 64 (pos - 2)) .full
-        (Pure.twoDigitsAscii (q % 100)) ∗
-      ptsTo ((rb0.sp - 32#64 + 6#64) + BitVec.ofNat 64 pos) .full suffixBs) =
-      ptsTo ((rb0.sp - 32#64 + 6#64) + BitVec.ofNat 64 (pos - 2)) .full
-        (Pure.twoDigitsAscii (q % 100) ++ suffixBs) := by
-    have hm := ptsTo_merge_suffix (rb0.sp - 32#64 + 6#64) (off := pos - 2)
-      (Pure.twoDigitsAscii (q % 100)) suffixBs (by simp; omega)
-    simp only [Pure.twoDigitsAscii_length, show pos - 2 + 2 = pos by omega] at hm
-    exact hm
-  sep_rw [hmerge]
-  have hcases_next :
-      (v = 0#32 ∧ q / 100 = 0 ∧ pos - 2 = 10 ∧ Pure.twoDigitsAscii (q % 100) ++ suffixBs = []) ∨
-      (v ≠ 0#32 ∧ q / 100 = 0 ∧ Pure.twoDigitsAscii (q % 100) ++ suffixBs = formatDecimalNat v.toNat) ∨
-      (v ≠ 0#32 ∧ 1 ≤ q / 100 ∧
-        Pure.digitAscii (q / 100) :: (Pure.twoDigitsAscii (q % 100) ++ suffixBs) =
-          formatDecimalNat v.toNat) := by
-    by_cases h100 : q < 100
-    · right; left
-      refine ⟨hv_ne, by omega, ?_⟩
-      rw [Nat.mod_eq_of_lt h100, ← Pure.formatDecimalNat_10_to_99 hq_lo h100]
-      exact hfmt
-    · right; right
-      refine ⟨hv_ne, by omega, ?_⟩
-      rw [← List.cons_append, ← Pure.formatDecimalNat_100_to_999 (by omega) hq_hi]
-      exact hfmt
-  sym_generalize_regs rbNext keeping [sp, x19, x20, x21, x22, x23, x24, x25, x26, x27, x28,
-    v8, v9, v10, v11, v12, v13, v14, v15, x1, x8, x9, x10, x11]
-  refine Reaches.mono_pre (by dsimp only [U32Frame]; sep_perm)
-    (display_u32_at_dc vt valPtr vdq v fmtPtr dataPtr fdq flags prec s rb0 rbNext
-      (q / 100) (pos - 2) (Pure.twoDigitsAscii (q % 100) ++ suffixBs)
-      hsp hsp_bnd hfmt_al hfmt_bnd hflag21 hflag23
-      (by omega) (by simp; omega) hcases_next
-      (by assumption) (by assumption) (by assumption) (by assumption) (by assumption)
-      ⟨by assumption,
-       by rw [← hsaved.x19_eq]; assumption, by rw [← hsaved.x20_eq]; assumption,
-       by rw [← hsaved.x21_eq]; assumption, by rw [← hsaved.x22_eq]; assumption,
-       by rw [← hsaved.x23_eq]; assumption, by rw [← hsaved.x24_eq]; assumption,
-       by rw [← hsaved.x25_eq]; assumption, by rw [← hsaved.x26_eq]; assumption,
-       by rw [← hsaved.x27_eq]; assumption, by rw [← hsaved.x28_eq]; assumption,
-       by rw [← hsaved.v8_eq]; assumption, by rw [← hsaved.v9_eq]; assumption,
-       by rw [← hsaved.v10_eq]; assumption, by rw [← hsaved.v11_eq]; assumption,
-       by rw [← hsaved.v12_eq]; assumption, by rw [← hsaved.v13_eq]; assumption,
-       by rw [← hsaved.v14_eq]; assumption, by rw [← hsaved.v15_eq]; assumption⟩
-      hcode_disp hlut hsym_pad hcode_pad hcode_wp hven_pad hven_wp)
-
-/-! ## Block 5: Four-Digit Loop Exit (`+0x8c .. +0x98`) & Single Iteration (`+0x48 .. +0x88`) -/
-
-private theorem display_u32_at_8c {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx] {σ : Type}
-    (vt : FmtWriteVtable onExit ctx σ)
-    (valPtr : BitVec 64) (vdq : Dfrac) (v : BitVec 32)
-    (fmtPtr dataPtr : BitVec 64) (fdq : Dfrac) (flags : BitVec 32) (prec : BitVec 16)
-    (s : σ) (rb0 rb : MachineRegs) (q pos : Nat) (suffixBs : List (BitVec 8))
-    (hsp : rb0.sp.toNat % 16 = 0) (hsp_bnd : 32 ≤ rb0.sp.toNat)
-    (hfmt_al : fmtPtr.toNat % 8 = 0) (hfmt_bnd : fmtPtr.toNat + 24 ≤ 2 ^ 64)
-    (hflag21 : flags &&& 0x200000#32 = 0#32) (hflag23 : flags &&& 0x800000#32 = 0#32)
-    (hv_ne : v ≠ 0#32) (hq_hi : q < 1000) (hpos_len : pos + suffixBs.length = 10)
-    (hfmt : (if q = 0 then [] else formatDecimalNat q) ++ suffixBs = formatDecimalNat v.toNat)
-    (hx1 : rb.x1 = fmtPtr)
-    (hx8 : rb.x8 = pl.atomAddr decLutAtom.id)
-    (hx9 : rb.x9 = v.zeroExtend 64)
-    (hx10 : rb.x10 = BitVec.ofNat 64 pos - 10#64)
-    (hx11 : rb.x11 = BitVec.ofNat 64 q)
-    (hsaved : U32Saved rb0 rb)
-    (hcode_disp : ctx ⊢ CodeAtomLoaded dispU32Atom pl)
-    (hlut : ctx ⊢ RODataAtomLoaded decLutAtom pl)
-    (hsym_pad : pl.symAddr "_RNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter12pad_integral" =
-      pl.atomAddr rNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter12pad_integralAtom.id)
-    (hcode_pad : ctx ⊢
-      CodeAtomLoaded rNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter12pad_integralAtom pl)
-    (hcode_wp : ctx ⊢
-      CodeAtomLoaded rNvNvMsa_NtCs2kXltWtc1W_4core3fmtNtB7_9Formatter12pad_integral12write_prefixAtom pl)
-    (hven_pad : pl.veneerAt dispU32Atom.id 0x11c = none)
-    (hven_wp : pl.veneerAt
-      rNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter12pad_integralAtom.id 0x88 = none) :
-    Reaches onExit (pl.atomAddr dispU32Atom.id + 0x8c#64)
-      (ctx ∗ regsOwn rb ∗ U32Frame vt valPtr vdq v fmtPtr dataPtr fdq flags prec s rb0 pos suffixBs)
-      (U32Post vt valPtr vdq v fmtPtr dataPtr fdq flags prec s rb0) := by
-  apply Reaches.dupl_pers (C := ctx)
-  sep_apply hcode_disp
-  norm_regs
-  conv => arg 3; rw [hx1, hx8, hx9, hx10, hx11]
-  sym_steps to 0x94
-  sym_branch hhi
-  · have hq_lo : 10 ≤ q := by
-      have hgt : (9#32 : BitVec 32) < BitVec.ofNat 32 q := by
-        rw [← truncate32_ofNat64]
-        exact of_decide_eq_true (by simpa using hhi)
-      rw [BitVec.lt_def, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-        Nat.mod_eq_of_lt (show q < 2 ^ 32 by omega)] at hgt
+    (hf21 : flags &&& 0x200000#32 = 0#32) (hf23 : flags &&& 0x800000#32 = 0#32)
+    (hCallPad : envCtx.calls 0 31
+      (padCallV4Spec vt fmtPtr dataPtr fdq flags prec
+        (ab 0 + BitVec.ofNat 64 (10 - (formatDecimalNat v.toNat).length))
+        (formatDecimalNat v.toNat) s)) :
+    (ptsTo (pl.atomAddr decLutAtom.id) .discarded Pure.decDigitsLut ∗
+     ptsToU32 valPtr vdq v ∗
+     ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags 0#16 prec) ∗
+     vt.recv dataPtr s false ∗
+     ptsToUninit (ab 0) pos ∗
+     ptsTo (ab 0 + BitVec.ofNat 64 pos) .full suffixBs) ⊢
+      wpBlockTerm arm64V4Arch .erased envCtx { tlsBase := 0#64 } displayU32_l2 ab
+        (dispU32RetPost vt valPtr vdq v fmtPtr dataPtr fdq flags prec s ab)
+        (dispU32RetPost vt valPtr vdq v fmtPtr dataPtr fdq flags prec s ab)
+        (fun out _ => onExit out) 7
+        [.int .w64 fmtPtr, .int .w64 (pl.atomAddr decLutAtom.id),
+         .int .w64 (v.zeroExtend 64), .int .w64 (BitVec.ofNat 64 pos),
+         .int .w64 (BitVec.ofNat 64 n)] := by
+  wp_erased_steps
+  have htrv : BitVec.truncate 32 (v.zeroExtend 64) = v := by
+    apply BitVec.eq_of_toNat_eq; simp
+  rw [htrv]
+  rcases hcases with ⟨rfl, rfl, rfl, rfl⟩ | ⟨hv_ne, rfl, hfmt⟩ | ⟨hv_ne, hn1, hfmt⟩
+  · simp only [beq_self_eq_true, ↓reduceIte]
+    exact displayU32_blk9_ok vt valPtr vdq 0#32 fmtPtr dataPtr fdq flags prec s 0 10 []
+      (by omega) (by omega) (by omega) rfl rfl hlut_nw hab_bnd hfmt_al hfmt_bnd hf21 hf23 hCallPad
+  · simp only [beq_false_of_ne hv_ne, Bool.false_eq_true, ↓reduceIte]
+    -- Block 8
+    wp_erased_steps
+    rw [truncate32_ofNat64]
+    simp only [beq_self_eq_true, ↓reduceIte]
+    have hoff : pos = 10 - (formatDecimalNat v.toNat).length := by rw [← hfmt]; omega
+    refine Entails.trans (sepConj_elim_right _ _) ?_
+    rw [hfmt]
+    exact displayU32_blk10_ok vt valPtr vdq v fmtPtr dataPtr fdq flags prec s pos hoff
+      hab_bnd hfmt_al hfmt_bnd hf21 hf23 (by rwa [hoff])
+  · simp only [beq_false_of_ne hv_ne, Bool.false_eq_true, ↓reduceIte]
+    -- Block 8
+    wp_erased_steps
+    rw [truncate32_ofNat64]
+    have hne : (BitVec.ofNat 32 n == 0#32) = false := by
+      rw [beq_eq_false_iff_ne]; intro heq
+      have ht := congrArg BitVec.toNat heq
+      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : n < 2 ^ 32),
+        show (0#32 : BitVec 32).toNat = 0 from rfl] at ht
       omega
-    simp only [show q ≠ 0 by omega, ↓reduceIte] at hfmt
-    sym_generalize_regs rbNext keeping [sp, x19, x20, x21, x22, x23, x24, x25, x26, x27, x28,
-      v8, v9, v10, v11, v12, v13, v14, v15, x1, x8, x9, x10, x11]
-    refine Reaches.mono_pre (by sep_perm)
-      (display_u32_at_ac vt valPtr vdq v fmtPtr dataPtr fdq flags prec s rb0 rbNext q pos suffixBs
-        hsp hsp_bnd hfmt_al hfmt_bnd hflag21 hflag23 hq_lo hq_hi hpos_len hfmt
-        (by assumption) (by assumption) (by assumption) (by assumption) (by assumption)
-        ⟨by rw [← hsaved.sp_eq]; assumption,
-         by rw [← hsaved.x19_eq]; assumption, by rw [← hsaved.x20_eq]; assumption,
-         by rw [← hsaved.x21_eq]; assumption, by rw [← hsaved.x22_eq]; assumption,
-         by rw [← hsaved.x23_eq]; assumption, by rw [← hsaved.x24_eq]; assumption,
-         by rw [← hsaved.x25_eq]; assumption, by rw [← hsaved.x26_eq]; assumption,
-         by rw [← hsaved.x27_eq]; assumption, by rw [← hsaved.x28_eq]; assumption,
-         by rw [← hsaved.v8_eq]; assumption, by rw [← hsaved.v9_eq]; assumption,
-         by rw [← hsaved.v10_eq]; assumption, by rw [← hsaved.v11_eq]; assumption,
-         by rw [← hsaved.v12_eq]; assumption, by rw [← hsaved.v13_eq]; assumption,
-         by rw [← hsaved.v14_eq]; assumption, by rw [← hsaved.v15_eq]; assumption⟩
-        hcode_disp hlut hsym_pad hcode_pad hcode_wp hven_pad hven_wp)
-  · have hq_le9 : q < 10 := by
-      have hn : ¬((9#32 : BitVec 32) < BitVec.ofNat 32 q) := by
-        rw [← truncate32_ofNat64]
-        exact of_decide_eq_false (by simpa using hhi)
-      rw [BitVec.lt_def, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-        Nat.mod_eq_of_lt (show q < 2 ^ 32 by omega)] at hn
-      omega
-    sym_steps to 0xdc
-    have hcases_dc :
-        (v = 0#32 ∧ q = 0 ∧ pos = 10 ∧ suffixBs = []) ∨
-        (v ≠ 0#32 ∧ q = 0 ∧ suffixBs = formatDecimalNat v.toNat) ∨
-        (v ≠ 0#32 ∧ 1 ≤ q ∧ Pure.digitAscii q :: suffixBs = formatDecimalNat v.toNat) := by
-      by_cases hq0 : q = 0
-      · right; left; subst hq0; simpa using ⟨hv_ne, hfmt⟩
-      · right; right
-        refine ⟨hv_ne, by omega, ?_⟩
-        simp only [hq0, ↓reduceIte, Pure.formatDecimalNat_lt_10 hq_le9, List.singleton_append] at hfmt
-        exact hfmt
-    sym_generalize_regs rbNext keeping [sp, x19, x20, x21, x22, x23, x24, x25, x26, x27, x28,
-      v8, v9, v10, v11, v12, v13, v14, v15, x1, x8, x9, x10, x11]
-    refine Reaches.mono_pre (by sep_perm)
-      (display_u32_at_dc vt valPtr vdq v fmtPtr dataPtr fdq flags prec s rb0 rbNext q pos suffixBs
-        hsp hsp_bnd hfmt_al hfmt_bnd hflag21 hflag23 hq_le9 hpos_len hcases_dc
-        (by assumption) (by assumption) (by assumption) (by assumption) (by assumption)
-        ⟨by rw [← hsaved.sp_eq]; assumption,
-         by rw [← hsaved.x19_eq]; assumption, by rw [← hsaved.x20_eq]; assumption,
-         by rw [← hsaved.x21_eq]; assumption, by rw [← hsaved.x22_eq]; assumption,
-         by rw [← hsaved.x23_eq]; assumption, by rw [← hsaved.x24_eq]; assumption,
-         by rw [← hsaved.x25_eq]; assumption, by rw [← hsaved.x26_eq]; assumption,
-         by rw [← hsaved.x27_eq]; assumption, by rw [← hsaved.x28_eq]; assumption,
-         by rw [← hsaved.v8_eq]; assumption, by rw [← hsaved.v9_eq]; assumption,
-         by rw [← hsaved.v10_eq]; assumption, by rw [← hsaved.v11_eq]; assumption,
-         by rw [← hsaved.v12_eq]; assumption, by rw [← hsaved.v13_eq]; assumption,
-         by rw [← hsaved.v14_eq]; assumption, by rw [← hsaved.v15_eq]; assumption⟩
-        hcode_disp hlut hsym_pad hcode_pad hcode_wp hven_pad hven_wp)
+    simp only [hne, Bool.false_eq_true, ↓reduceIte]
+    have h1 : 1 ≤ pos := by
+      have hlen := congrArg List.length hfmt
+      have hle := (formatDecimalNat_u32_length v.isLt).2
+      simp at hlen; omega
+    exact displayU32_blk9_ok vt valPtr vdq v fmtPtr dataPtr fdq flags prec s n pos suffixBs
+      h1 h10 hn hfmt hsum hlut_nw hab_bnd hfmt_al hfmt_bnd hf21 hf23 hCallPad
 
-private theorem bv64_loop_slot6 (buf : BitVec 64) {pos : Nat} (h4 : 4 ≤ pos) (h10 : pos ≤ 10) :
-    (buf + (BitVec.ofNat 64 pos - 10#64)) + 6#64 = buf + BitVec.ofNat 64 (pos - 4) := by
-  rw [BitVec.add_assoc]; congr 1
-  have h1 : BitVec.ofNat 64 pos = BitVec.ofNat 64 (pos - 4) + 4#64 := by
-    apply BitVec.eq_of_toNat_eq
-    have hp64 : (2 ^ 64 : Nat) = 18446744073709551616 := rfl
-    simp only [BitVec.toNat_add, BitVec.toNat_ofNat, show (4#64 : BitVec 64).toNat = 4 from rfl,
-      hp64]; omega
-  rw [h1]
-  bv_omega
-
-private theorem bv64_loop_slot8 (buf : BitVec 64) {pos : Nat} (h4 : 4 ≤ pos) (h10 : pos ≤ 10) :
-    (buf + (BitVec.ofNat 64 pos - 10#64)) + 8#64 = buf + BitVec.ofNat 64 (pos - 2) := by
-  rw [BitVec.add_assoc]; congr 1
-  have h1 : BitVec.ofNat 64 pos = BitVec.ofNat 64 (pos - 2) + 2#64 := by
-    apply BitVec.eq_of_toNat_eq
-    have hp64 : (2 ^ 64 : Nat) = 18446744073709551616 := rfl
-    simp only [BitVec.toNat_add, BitVec.toNat_ofNat, show (2#64 : BitVec 64).toNat = 2 from rfl,
-      hp64]; omega
-  rw [h1]
-  bv_omega
-
-private theorem bv64_sub10_sub4 {pos : Nat} (h4 : 4 ≤ pos) (h10 : pos ≤ 10) :
-    (BitVec.ofNat 64 pos - 10#64) - 4#64 = BitVec.ofNat 64 (pos - 4) - 10#64 := by
-  have h1 : BitVec.ofNat 64 pos = BitVec.ofNat 64 (pos - 4) + 4#64 := by
-    apply BitVec.eq_of_toNat_eq
-    have hp64 : (2 ^ 64 : Nat) = 18446744073709551616 := rfl
-    simp only [BitVec.toNat_add, BitVec.toNat_ofNat, show (4#64 : BitVec 64).toNat = 4 from rfl,
-      hp64]; omega
-  rw [h1]
-  bv_omega
-
-set_option maxHeartbeats 400000 in
-/-- Single iteration of the 4-digit loop (`+0x48 .. +0x88`) parameterized by continuations for
-    the back-edge (`n > 9999999`, i.e. `n / 10000 ≥ 1000`) and loop exit (`n ≤ 9999999`). -/
-private theorem display_u32_loop_iter {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx] {σ : Type}
+private theorem displayU32_blk6_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} {σ : Type} {envCtx : Arm64EnvCtx} {ab : AllocaId → BitVec 64}
     (vt : FmtWriteVtable onExit ctx σ)
     (valPtr : BitVec 64) (vdq : Dfrac) (v : BitVec 32)
-    (fmtPtr dataPtr : BitVec 64) (fdq : Dfrac) (flags : BitVec 32) (prec : BitVec 16)
-    (s : σ) (rb0 rb : MachineRegs) (n pos : Nat) (suffixBs : List (BitVec 8))
-    (hsp : rb0.sp.toNat % 16 = 0) (hsp_bnd : 32 ≤ rb0.sp.toNat)
-    (hfmt_al : fmtPtr.toNat % 8 = 0) (hfmt_bnd : fmtPtr.toNat + 24 ≤ 2 ^ 64)
-    (hflag21 : flags &&& 0x200000#32 = 0#32) (hflag23 : flags &&& 0x800000#32 = 0#32)
-    (hv_ne : v ≠ 0#32) (hn_lo : 1000 ≤ n) (hn_hi : n < 2 ^ 32)
-    (hpos_lo : 4 ≤ pos) (hpos_len : pos + suffixBs.length = 10)
+    (fmtPtr dataPtr : BitVec 64) (fdq : Dfrac) (flags : BitVec 32) (prec : BitVec 16) (s : σ)
+    (n pos : Nat) (suffixBs : List (BitVec 8))
+    (hn_lo : 10 ≤ n) (hn_hi : n < 1000) (h10 : pos ≤ 10)
+    (hsum : pos + suffixBs.length = 10)
     (hfmt : formatDecimalNat n ++ suffixBs = formatDecimalNat v.toNat)
-    (hx1 : rb.x1 = fmtPtr)
-    (hx8 : rb.x8 = pl.atomAddr decLutAtom.id)
-    (hx9 : rb.x9 = v.zeroExtend 64)
-    (hx10 : rb.x10 = BitVec.ofNat 64 pos - 10#64)
-    (hx11 : rb.x11 = BitVec.ofNat 64 n)
-    (hx12 : rb.x12 = 0xd1b71759#64)
-    (hx13 : rb.x13 = 10000#64)
-    (hx14 : rb.x14 = 5243#64)
-    (hx15 : rb.x15 = 100#64)
-    (hx16 : rb.x16 = rb0.sp - 32#64 + 6#64)
-    (hx17 : rb.x17 = 0x0098967f#64)
-    (hsaved : U32Saved rb0 rb)
-    (hcode_disp : ctx ⊢ CodeAtomLoaded dispU32Atom pl)
-    (hlut : ctx ⊢ RODataAtomLoaded decLutAtom pl)
-    (hsym_pad : pl.symAddr "_RNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter12pad_integral" =
-      pl.atomAddr rNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter12pad_integralAtom.id)
-    (hcode_pad : ctx ⊢
-      CodeAtomLoaded rNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter12pad_integralAtom pl)
-    (hcode_wp : ctx ⊢
-      CodeAtomLoaded rNvNvMsa_NtCs2kXltWtc1W_4core3fmtNtB7_9Formatter12pad_integral12write_prefixAtom pl)
-    (hven_pad : pl.veneerAt dispU32Atom.id 0x11c = none)
-    (hven_wp : pl.veneerAt
-      rNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter12pad_integralAtom.id 0x88 = none)
-    (hback : ∀ (rbNext : MachineRegs),
-      9999999 < n →
-      rbNext.x1 = fmtPtr →
-      rbNext.x8 = pl.atomAddr decLutAtom.id →
-      rbNext.x9 = v.zeroExtend 64 →
-      rbNext.x10 = BitVec.ofNat 64 (pos - 4) - 10#64 →
-      rbNext.x11 = BitVec.ofNat 64 (n / 10000) →
-      rbNext.x12 = 0xd1b71759#64 →
-      rbNext.x13 = 10000#64 →
-      rbNext.x14 = 5243#64 →
-      rbNext.x15 = 100#64 →
-      rbNext.x16 = rb0.sp - 32#64 + 6#64 →
-      rbNext.x17 = 0x0098967f#64 →
-      U32Saved rb0 rbNext →
-      Reaches onExit (pl.atomAddr dispU32Atom.id + 0x48#64)
-        (ctx ∗ regsOwn rbNext ∗ U32Frame vt valPtr vdq v fmtPtr dataPtr fdq flags prec s rb0
-          (pos - 4) (Pure.fourDigitsAscii (n % 10000) ++ suffixBs))
-        (U32Post vt valPtr vdq v fmtPtr dataPtr fdq flags prec s rb0)) :
-    Reaches onExit (pl.atomAddr dispU32Atom.id + 0x48#64)
-      (ctx ∗ regsOwn rb ∗ U32Frame vt valPtr vdq v fmtPtr dataPtr fdq flags prec s rb0 pos suffixBs)
-      (U32Post vt valPtr vdq v fmtPtr dataPtr fdq flags prec s rb0) := by
-  let r := n % 10000
-  let r1 := r / 100
-  let r0 := r % 100
-  have hr_lt : r < 10000 := Nat.mod_lt n (by decide)
-  have hr1_lt : r1 < 100 := by dsimp [r1]; omega
-  have hr0_lt : r0 < 100 := Nat.mod_lt r (by decide)
-  dsimp only [U32Frame]
-  apply Reaches.dupl_pers (C := ctx)
-  apply Reaches.dupl_pers (C := ctx)
-  apply Reaches.dupl_pers (C := ctx)
-  sep_apply hcode_disp
-  have hlut_r1 : ctx ⊢
-      ptsTo (pl.atomAddr decLutAtom.id +
-        (BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.ofNat 64 r1)) <<< 1)) .discarded
-        (Pure.twoDigitsAscii r1) := by
-    rw [uxtw1_ofNat64 hr1_lt]
-    exact Entails.trans hlut (lut_extract_pair (pl := pl) (k := r1) hr1_lt)
-  have hlut_r0 : ctx ⊢
-      ptsTo (pl.atomAddr decLutAtom.id + ((BitVec.ofNat 64 r0 &&& 0xffff#64) <<< 1)) .discarded
-        (Pure.twoDigitsAscii r0) := by
-    rw [bv64_and_ffff_small hr0_lt, shl1_ofNat64 hr0_lt]
-    exact Entails.trans hlut (lut_extract_pair (pl := pl) (k := r0) hr0_lt)
-  sep_apply hlut_r1
-  sep_apply hlut_r0
-  sep_rw [ptsToUninit_split_four2 (rb0.sp - 32#64 + 6#64) hpos_lo (by omega)]
-  have hslot6_uninit :
-      ptsToUninit ((rb0.sp - 32#64 + 6#64) + BitVec.ofNat 64 (pos - 4)) 2 =
-      ptsToUninit ((rb0.sp - 32#64 + 6#64 + (BitVec.ofNat 64 pos - 10#64)) + 6#64) 2 := by
-    rw [bv64_loop_slot6 _ hpos_lo (by omega)]
-  have hslot8_uninit :
-      ptsToUninit ((rb0.sp - 32#64 + 6#64) + BitVec.ofNat 64 (pos - 2)) 2 =
-      ptsToUninit ((rb0.sp - 32#64 + 6#64 + (BitVec.ofNat 64 pos - 10#64)) + 8#64) 2 := by
-    rw [bv64_loop_slot8 _ hpos_lo (by omega)]
-  sep_rw [hslot6_uninit]
-  sep_rw [hslot8_uninit]
-  norm_regs
-  conv => arg 3; rw [hsaved.sp_eq, hx1, hx8, hx9, hx10, hx11, hx12, hx13, hx14, hx15, hx16, hx17]
-  sym_steps to 0x74
-  have hq_eq : (BitVec.ofNat 64 n *
-      BitVec.zeroExtend 64 (BitVec.truncate 32 0xd1b71759#64)) >>> 45 =
-      BitVec.ofNat 64 (n / 10000) := by
-    rw [← zext64_ofNat32 hn_hi,
-      show BitVec.zeroExtend 64 (BitVec.truncate 32 0xd1b71759#64) = 0xd1b71759#64 by decide]
-    exact umull_lsr45_div10000 hn_hi
-  have hr_w32 : BitVec.ofNat 32 n - BitVec.ofNat 32 (n / 10000) * 10000#32 = BitVec.ofNat 32 r :=
-    mod10000_msub_w32 n
-  have hr1_eq : BitVec.truncate 32
-      (BitVec.zeroExtend 64
-        (BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.ofNat 32 r) >>> 2 &&&
-          BitVec.ofNat 64 (Nat.shiftLeft 1 14 - 1)) * 5243#32) >>> 17) =
-      BitVec.ofNat 32 r1 := by
-    rw [ubfx_2_14_w32, lsr17_w32]
-    exact div100_chain_w32 hr_lt
-  have hr0_w32 : BitVec.ofNat 32 r - BitVec.ofNat 32 r1 * 100#32 = BitVec.ofNat 32 r0 :=
-    mod100_msub_w32 r
-  have hz_r1 : BitVec.zeroExtend 64 (BitVec.ofNat 32 r1) = BitVec.ofNat 64 r1 :=
+    (hlut_nw : (pl.atomAddr decLutAtom.id).toNat + 200 ≤ 2 ^ 64)
+    (hab_bnd : (ab 0).toNat + 10 ≤ 2 ^ 64)
+    (hfmt_al : fmtPtr.toNat % 8 = 0) (hfmt_bnd : fmtPtr.toNat + 24 ≤ 2 ^ 64)
+    (hf21 : flags &&& 0x200000#32 = 0#32) (hf23 : flags &&& 0x800000#32 = 0#32)
+    (hCallPad : envCtx.calls 0 31
+      (padCallV4Spec vt fmtPtr dataPtr fdq flags prec
+        (ab 0 + BitVec.ofNat 64 (10 - (formatDecimalNat v.toNat).length))
+        (formatDecimalNat v.toNat) s)) :
+    (ptsTo (pl.atomAddr decLutAtom.id) .discarded Pure.decDigitsLut ∗
+     ptsToU32 valPtr vdq v ∗
+     ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags 0#16 prec) ∗
+     vt.recv dataPtr s false ∗
+     ptsToUninit (ab 0) pos ∗
+     ptsTo (ab 0 + BitVec.ofNat 64 pos) .full suffixBs) ⊢
+      wpBlockTerm arm64V4Arch .erased envCtx { tlsBase := 0#64 } displayU32_l2 ab
+        (dispU32RetPost vt valPtr vdq v fmtPtr dataPtr fdq flags prec s ab)
+        (dispU32RetPost vt valPtr vdq v fmtPtr dataPtr fdq flags prec s ab)
+        (fun out _ => onExit out) 6
+        [.int .w64 fmtPtr, .int .w64 (pl.atomAddr decLutAtom.id),
+         .int .w64 (v.zeroExtend 64), .int .w64 (BitVec.ofNat 64 pos),
+         .int .w64 (BitVec.ofNat 64 n)] := by
+  have h2 : 2 ≤ pos := by
+    have hlen := congrArg List.length hfmt
+    have hle := (formatDecimalNat_u32_length v.isLt).2
+    have hfn := formatDecimalNat_twoDigits hn_lo
+    have hge2 : 2 ≤ (formatDecimalNat n).length := by
+      rw [hfn]; simp only [List.length_append, Pure.twoDigitsAscii_length]; omega
+    simp only [List.length_append] at hlen; omega
+  let world0 : WorldState SepProp :=
+    { mem := decLutMem pl
+      user := ptsToU32 valPtr vdq v ∗
+        ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags 0#16 prec) ∗
+        vt.recv dataPtr s false ∗
+        ptsToUninit (ab 0) pos ∗
+        ptsTo (ab 0 + BitVec.ofNat 64 pos) .full suffixBs }
+  refine Entails.trans (Q := Shallow.interpWorld (L := arm64V4Arch.logic) shallowStateOfSep world0 ∗ emp)
+    (by
+      change _ ⊢ ((ptsTo (pl.atomAddr decLutAtom.id) .discarded Pure.decDigitsLut ∗ emp) ∗
+        (ptsToU32 valPtr vdq v ∗ _)) ∗ emp
+      sep_perm) ?_
+  wp_erased_steps
+  have hq32 : (((BitVec.truncate 32 (BitVec.ofNat 64 n) >>> 2) &&& 0x3fff#32) * 5243#32) >>> 17 =
+      BitVec.ofNat 32 (n / 100) := by
+    rw [truncate32_ofNat64]; exact div100_chain_w32 (by omega)
+  have hrem32 : BitVec.truncate 32 (BitVec.ofNat 64 n) - BitVec.ofNat 32 (n / 100) * 100#32 =
+      BitVec.ofNat 32 (n % 100) := by
+    rw [truncate32_ofNat64]; exact mod100_msub_w32 n
+  have hrem64 : BitVec.zeroExtend 64 (BitVec.ofNat 32 (n % 100)) = BitVec.ofNat 64 (n % 100) :=
     zext64_ofNat32 (by omega)
-  have hz_r0 : BitVec.zeroExtend 64 (BitVec.ofNat 32 r0) = BitVec.ofNat 64 r0 :=
-    zext64_ofNat32 (by omega)
-  conv =>
-    arg 3
-    rw [truncate32_ofNat64 n, zext64_ofNat32 hn_hi,
-      show BitVec.zeroExtend 64 (BitVec.truncate 32 0#64) = 0#64 from rfl,
-      show BitVec.truncate 32 0#64 = 0#32 from rfl,
-      BitVec.zero_or, BitVec.zero_add,
-      truncate32_ofNat64 n, hq_eq, truncate32_ofNat64 (n / 10000),
-      show BitVec.truncate 32 10000#64 = 10000#32 from rfl,
-      show BitVec.truncate 32 5243#64 = 5243#32 from rfl,
-      show BitVec.truncate 32 100#64 = 100#32 from rfl,
-      hr_w32, hr1_eq,
-      hr0_w32, hz_r1, hz_r0, bv64_sub10_sub4 hpos_lo (by omega)]
-  sym_steps to 0x88
-  conv =>
-    arg 3
-    rw [truncate16_zext64_16, truncate16_zext64_16,
-      focus_readSlice_zero_exact (Pure.twoDigitsAscii_length r1),
-      focus_readSlice_zero_exact (Pure.twoDigitsAscii_length r0),
-      leBytes16_word16_twoDigits hr1_lt, leBytes16_word16_twoDigits hr0_lt,
-      bv64_loop_slot6 _ hpos_lo (by omega),
-      bv64_loop_slot8 _ hpos_lo (by omega)]
-  have hmerge4 :
-      (ptsTo ((rb0.sp - 32#64 + 6#64) + BitVec.ofNat 64 (pos - 4)) .full (Pure.twoDigitsAscii r1) ∗
-        ptsTo ((rb0.sp - 32#64 + 6#64) + BitVec.ofNat 64 (pos - 2)) .full (Pure.twoDigitsAscii r0) ∗
-        ptsTo ((rb0.sp - 32#64 + 6#64) + BitVec.ofNat 64 pos) .full suffixBs) =
-      ptsTo ((rb0.sp - 32#64 + 6#64) + BitVec.ofNat 64 (pos - 4)) .full
-        (Pure.fourDigitsAscii r ++ suffixBs) := by
-    have hm1 := ptsTo_merge_suffix (rb0.sp - 32#64 + 6#64) (off := pos - 2)
-      (Pure.twoDigitsAscii r0) suffixBs (by simp; omega)
-    simp only [Pure.twoDigitsAscii_length, show pos - 2 + 2 = pos by omega] at hm1
-    have hm2 := ptsTo_merge_suffix (rb0.sp - 32#64 + 6#64) (off := pos - 4)
-      (Pure.twoDigitsAscii r1) (Pure.twoDigitsAscii r0 ++ suffixBs) (by simp; omega)
-    simp only [Pure.twoDigitsAscii_length, show pos - 4 + 2 = pos - 2 by omega] at hm2
-    rw [hm1, hm2, ← List.append_assoc]
-    rfl
-  sep_rw [hmerge4]
-  sym_branch hgt
-  · have hn_gt : 9999999 < n := by
-      have hbv : (0x0098967f#32 : BitVec 32) < BitVec.ofNat 32 n :=
-        of_decide_eq_true (by simpa using hgt)
-      rw [BitVec.lt_def, BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn_hi] at hbv
-      omega
-    sym_generalize_regs rbNext keeping [sp, x19, x20, x21, x22, x23, x24, x25, x26, x27, x28,
-      v8, v9, v10, v11, v12, v13, v14, v15,
-      x1, x8, x9, x10, x11, x12, x13, x14, x15, x16, x17]
-    refine Reaches.mono_pre (by dsimp only [U32Frame]; sep_perm)
-      (hback rbNext hn_gt (by assumption) (by assumption) (by assumption) (by assumption)
-        (by assumption) (by assumption) (by assumption) (by assumption) (by assumption)
-        (by assumption) (by assumption)
-        ⟨by assumption,
-         by rw [← hsaved.x19_eq]; assumption, by rw [← hsaved.x20_eq]; assumption,
-         by rw [← hsaved.x21_eq]; assumption, by rw [← hsaved.x22_eq]; assumption,
-         by rw [← hsaved.x23_eq]; assumption, by rw [← hsaved.x24_eq]; assumption,
-         by rw [← hsaved.x25_eq]; assumption, by rw [← hsaved.x26_eq]; assumption,
-         by rw [← hsaved.x27_eq]; assumption, by rw [← hsaved.x28_eq]; assumption,
-         by rw [← hsaved.v8_eq]; assumption, by rw [← hsaved.v9_eq]; assumption,
-         by rw [← hsaved.v10_eq]; assumption, by rw [← hsaved.v11_eq]; assumption,
-         by rw [← hsaved.v12_eq]; assumption, by rw [← hsaved.v13_eq]; assumption,
-         by rw [← hsaved.v14_eq]; assumption, by rw [← hsaved.v15_eq]; assumption⟩)
-  · have hn_le : n ≤ 9999999 := by
-      have hnbv : ¬((0x0098967f#32 : BitVec 32) < BitVec.ofNat 32 n) :=
-        of_decide_eq_false (by simpa using hgt)
-      rw [BitVec.lt_def, BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn_hi] at hnbv
-      omega
-    have hfmt_next :
-        (if n / 10000 = 0 then [] else formatDecimalNat (n / 10000)) ++
-          (Pure.fourDigitsAscii r ++ suffixBs) = formatDecimalNat v.toNat := by
-      rw [← List.append_assoc, ← Pure.formatDecimalNat_ge_1000 hn_lo]
-      exact hfmt
-    sym_generalize_regs rbNext keeping [sp, x19, x20, x21, x22, x23, x24, x25, x26, x27, x28,
-      v8, v9, v10, v11, v12, v13, v14, v15, x1, x8, x9, x10, x11]
-    refine Reaches.mono_pre (by dsimp only [U32Frame]; sep_perm)
-      (display_u32_at_8c vt valPtr vdq v fmtPtr dataPtr fdq flags prec s rb0 rbNext
-        (n / 10000) (pos - 4) (Pure.fourDigitsAscii r ++ suffixBs)
-        hsp hsp_bnd hfmt_al hfmt_bnd hflag21 hflag23 hv_ne (by omega)
-        (by simp; omega) hfmt_next
-        (by assumption) (by assumption) (by assumption) (by assumption) (by assumption)
-        ⟨by assumption,
-         by rw [← hsaved.x19_eq]; assumption, by rw [← hsaved.x20_eq]; assumption,
-         by rw [← hsaved.x21_eq]; assumption, by rw [← hsaved.x22_eq]; assumption,
-         by rw [← hsaved.x23_eq]; assumption, by rw [← hsaved.x24_eq]; assumption,
-         by rw [← hsaved.x25_eq]; assumption, by rw [← hsaved.x26_eq]; assumption,
-         by rw [← hsaved.x27_eq]; assumption, by rw [← hsaved.x28_eq]; assumption,
-         by rw [← hsaved.v8_eq]; assumption, by rw [← hsaved.v9_eq]; assumption,
-         by rw [← hsaved.v10_eq]; assumption, by rw [← hsaved.v11_eq]; assumption,
-         by rw [← hsaved.v12_eq]; assumption, by rw [← hsaved.v13_eq]; assumption,
-         by rw [← hsaved.v14_eq]; assumption, by rw [← hsaved.v15_eq]; assumption⟩
-        hcode_disp hlut hsym_pad hcode_pad hcode_wp hven_pad hven_wp)
+  have hmod_lt : n % 100 < 100 := Nat.mod_lt n (by decide)
+  rw [hq32, hrem32, hrem64, bv64_and_ffff_small hmod_lt, shl1_ofNat64 hmod_lt,
+      bv64_sub_ofNat h2 (by omega)]
+  refine wpOps_cons_load_world_off_erased (stSpec := shallowStateOfSep) (world := world0)
+    (oid := 0) (off := 2 * (n % 100)) rfl hlut_nw (decLutMem_wellSized pl)
+    (by simp) (by change 2 * (n % 100) + 2 ≤ 200; omega) ?_
+  rw [decLutMem_loadVal_w16 pl hmod_lt]
+  wp_erased_steps
+  have hsplit := ptsToUninit_split_tail (ab 0) (pos := pos) (k := 2) h2 h10
+  refine Entails.trans (Q := ptsToUninit (ab 0 + BitVec.ofNat 64 (pos - 2)) 2 ∗
+      (ptsTo (pl.atomAddr decLutAtom.id) .discarded Pure.decDigitsLut ∗ ptsToU32 valPtr vdq v ∗
+       ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags 0#16 prec) ∗
+       vt.recv dataPtr s false ∗ ptsToUninit (ab 0) (pos - 2) ∗
+       ptsTo (ab 0 + BitVec.ofNat 64 pos) .full suffixBs))
+    (by
+      change ((ptsTo (pl.atomAddr decLutAtom.id) .discarded Pure.decDigitsLut ∗ emp) ∗
+        (ptsToU32 valPtr vdq v ∗ _)) ∗ emp ⊢ _
+      rw [hsplit]; sep_perm) ?_
+  refine wpOps_store_uninit_arm64 (w := .w16) (a := ab 0 + BitVec.ofNat 64 (pos - 2)) ?_ ?_
+  · rfl
+  wp_erased_steps
+  have henc : Val.encodeLE .w16 (Val.decodeLE .w16 (Pure.twoDigitsAscii (n % 100))) =
+      Pure.twoDigitsAscii (n % 100) := Val.encodeLE_decodeLE .w16 (by simp [Pure.twoDigitsAscii])
+  have hmerge := ptsTo_merge_suffix (ab 0) (off := pos - 2) (Pure.twoDigitsAscii (n % 100)) suffixBs
+    (by simp [Pure.twoDigitsAscii_length]; omega)
+  rw [show (pos - 2) + (Pure.twoDigitsAscii (n % 100)).length = pos by
+      simp [Pure.twoDigitsAscii_length]; omega] at hmerge
+  have hv_ne : v ≠ 0#32 := by
+    intro h0; subst h0
+    have hlen := congrArg List.length hfmt
+    have hfn := formatDecimalNat_twoDigits hn_lo
+    rw [hfn, Pure.formatDecimalNat_lt_10 (show (0#32 : BitVec 32).toNat < 10 by decide)] at hlen
+    simp only [List.length_append, Pure.twoDigitsAscii_length, List.length_cons, List.length_nil] at hlen
+    omega
+  have hcases :
+      (v = 0#32 ∧ n / 100 = 0 ∧ pos - 2 = 10 ∧ Pure.twoDigitsAscii (n % 100) ++ suffixBs = []) ∨
+      (v ≠ 0#32 ∧ n / 100 = 0 ∧ Pure.twoDigitsAscii (n % 100) ++ suffixBs = formatDecimalNat v.toNat) ∨
+      (v ≠ 0#32 ∧ 1 ≤ n / 100 ∧
+        Pure.digitAscii (n / 100) :: (Pure.twoDigitsAscii (n % 100) ++ suffixBs) = formatDecimalNat v.toNat) := by
+    by_cases hq0 : n / 100 = 0
+    · right; left; refine ⟨hv_ne, hq0, ?_⟩
+      have hfn := formatDecimalNat_twoDigits hn_lo
+      simp only [hq0, ↓reduceIte, List.nil_append] at hfn; rw [← hfn, hfmt]
+    · right; right; refine ⟨hv_ne, by omega, ?_⟩
+      have hfn := formatDecimalNat_twoDigits hn_lo
+      simp only [hq0, ↓reduceIte, Pure.formatDecimalNat_lt_10 (show n / 100 < 10 by omega)] at hfn
+      rw [← List.singleton_append, ← List.append_assoc, ← hfn, hfmt]
+  rw [henc, zext64_ofNat32 (by omega : n / 100 < 2 ^ 32)]
+  refine Entails.trans ?_
+    (displayU32_blk7_ok vt valPtr vdq v fmtPtr dataPtr fdq flags prec s
+      (n / 100) (pos - 2) (Pure.twoDigitsAscii (n % 100) ++ suffixBs)
+      (by omega) (by omega) (by simp [Pure.twoDigitsAscii_length]; omega) hcases
+      hlut_nw hab_bnd hfmt_al hfmt_bnd hf21 hf23 hCallPad)
+  rw [← hmerge]; sep_perm
 
-/-! ## Top-Level Entry & Exported `@[fn_spec]` -/
+private theorem displayU32_loop_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} {σ : Type} {envCtx : Arm64EnvCtx} {ab : AllocaId → BitVec 64}
+    (vt : FmtWriteVtable onExit ctx σ)
+    (valPtr : BitVec 64) (vdq : Dfrac) (v : BitVec 32)
+    (fmtPtr dataPtr : BitVec 64) (fdq : Dfrac) (flags : BitVec 32) (prec : BitVec 16) (s : σ)
+    (hlut_nw : (pl.atomAddr decLutAtom.id).toNat + 200 ≤ 2 ^ 64)
+    (hab_bnd : (ab 0).toNat + 10 ≤ 2 ^ 64)
+    (hfmt_al : fmtPtr.toNat % 8 = 0) (hfmt_bnd : fmtPtr.toNat + 24 ≤ 2 ^ 64)
+    (hf21 : flags &&& 0x200000#32 = 0#32) (hf23 : flags &&& 0x800000#32 = 0#32)
+    (hCallPad : envCtx.calls 0 31
+      (padCallV4Spec vt fmtPtr dataPtr fdq flags prec
+        (ab 0 + BitVec.ofNat 64 (10 - (formatDecimalNat v.toNat).length))
+        (formatDecimalNat v.toNat) s)) :
+    ∀ (n : Nat), 1000 ≤ n → n < 2 ^ 32 →
+    ∀ (pos : Nat) (suffixBs : List (BitVec 8)),
+      pos ≤ 10 →
+      pos + suffixBs.length = 10 →
+      formatDecimalNat n ++ suffixBs = formatDecimalNat v.toNat →
+      (ptsTo (pl.atomAddr decLutAtom.id) .discarded Pure.decDigitsLut ∗
+       ptsToU32 valPtr vdq v ∗
+       ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags 0#16 prec) ∗
+       vt.recv dataPtr s false ∗
+       ptsToUninit (ab 0) pos ∗
+       ptsTo (ab 0 + BitVec.ofNat 64 pos) .full suffixBs) ⊢
+        wpBlockTerm arm64V4Arch .erased envCtx { tlsBase := 0#64 } displayU32_l2 ab
+          (dispU32RetPost vt valPtr vdq v fmtPtr dataPtr fdq flags prec s ab)
+          (dispU32RetPost vt valPtr vdq v fmtPtr dataPtr fdq flags prec s ab)
+          (fun out _ => onExit out) 2
+          [.int .w64 fmtPtr, .int .w64 (pl.atomAddr decLutAtom.id),
+           .int .w64 (v.zeroExtend 64),
+           .int .w64 (BitVec.ofNat 64 pos - 10#64),
+           .int .w64 (BitVec.ofNat 64 n),
+           .int .w64 0xd1b71759#64, .int .w64 10000#64, .int .w64 5243#64,
+           .int .w64 100#64, .int .w64 (ab 0), .int .w64 9999999#64] := by
+  intro n
+  induction n using Nat.strongRecOn with
+  | ind n ih =>
+    intro hn_lo hn_hi pos suffixBs h10 hsum hfmt
+    have h4 : 4 ≤ pos := by
+      have hlen := congrArg List.length hfmt
+      have hle := (formatDecimalNat_u32_length v.isLt).2
+      have hfn := Pure.formatDecimalNat_ge_1000 hn_lo
+      have hge4 : 4 ≤ (formatDecimalNat n).length := by
+        rw [hfn]; simp only [List.length_append, Pure.fourDigitsAscii_length]; omega
+      simp only [List.length_append] at hlen; omega
+    let rem4 := n % 10000
+    let hi2 := rem4 / 100
+    let lo2 := rem4 % 100
+    have hhi2_lt : hi2 < 100 := by dsimp [hi2, rem4]; omega
+    have hlo2_lt : lo2 < 100 := by dsimp [lo2, rem4]; omega
+    have hsplit4 := ptsToUninit_split_four2 (ab 0) h4 h10
+    let world0 : WorldState SepProp :=
+      { mem := decLutMem pl
+        user := ptsToU32 valPtr vdq v ∗
+          ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags 0#16 prec) ∗
+          vt.recv dataPtr s false ∗
+          ptsToUninit (ab 0) (pos - 4) ∗
+          ptsToUninit (ab 0 + BitVec.ofNat 64 (pos - 4)) 2 ∗
+          ptsToUninit (ab 0 + BitVec.ofNat 64 (pos - 2)) 2 ∗
+          ptsTo (ab 0 + BitVec.ofNat 64 pos) .full suffixBs }
+    refine Entails.trans (Q := Shallow.interpWorld (L := arm64V4Arch.logic) shallowStateOfSep world0 ∗ emp)
+      (by
+        change _ ⊢ ((ptsTo (pl.atomAddr decLutAtom.id) .discarded Pure.decDigitsLut ∗ emp) ∗
+          (ptsToU32 valPtr vdq v ∗ _)) ∗ emp
+        rw [hsplit4]; sep_perm) ?_
+    wp_erased_steps
+    have hq10000 : (BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.ofNat 64 n)) *
+        BitVec.zeroExtend 64 (BitVec.truncate 32 0xd1b71759#64)) >>> 45 =
+        BitVec.ofNat 64 (n / 10000) := by
+      rw [truncate32_ofNat64, zext64_ofNat32 hn_hi]
+      exact umull_lsr45_div10000 hn_hi
+    have hrem4 : BitVec.truncate 32 (BitVec.ofNat 64 n) -
+        BitVec.truncate 32 (BitVec.ofNat 64 (n / 10000)) * BitVec.truncate 32 10000#64 =
+        BitVec.ofNat 32 rem4 := by
+      rw [truncate32_ofNat64, truncate32_ofNat64]
+      exact mod10000_msub_w32 n
+    have hhi32 : (((BitVec.ofNat 32 rem4 >>> 2) &&& 0x3fff#32) * BitVec.truncate 32 5243#64) >>> 17 =
+        BitVec.ofNat 32 hi2 :=
+      div100_chain_w32 (by dsimp [rem4]; omega)
+    have hlo32 : BitVec.ofNat 32 rem4 - BitVec.ofNat 32 hi2 * BitVec.truncate 32 100#64 =
+        BitVec.ofNat 32 lo2 :=
+      mod100_msub_w32 rem4
+    rw [hq10000, hrem4, hhi32, hlo32,
+        zext64_ofNat32 (by dsimp [hi2, rem4]; omega),
+        zext64_ofNat32 (by dsimp [lo2, rem4]; omega),
+        shl1_ofNat64 hhi2_lt,
+        bv64_sub10_sub4 h4 h10]
+    refine wpOps_cons_load_world_off_erased (stSpec := shallowStateOfSep) (world := world0)
+      (oid := 0) (off := 2 * hi2) rfl hlut_nw (decLutMem_wellSized pl)
+      (by simp) (by change 2 * hi2 + 2 ≤ 200; omega) ?_
+    rw [decLutMem_loadVal_w16 pl hhi2_lt]
+    wp_erased_steps
+    refine Entails.trans (Q := ptsToUninit (ab 0 + BitVec.ofNat 64 (pos - 4)) 2 ∗
+        (ptsTo (pl.atomAddr decLutAtom.id) .discarded Pure.decDigitsLut ∗
+         ptsToU32 valPtr vdq v ∗
+         ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags 0#16 prec) ∗
+         vt.recv dataPtr s false ∗
+         ptsToUninit (ab 0) (pos - 4) ∗
+         ptsToUninit (ab 0 + BitVec.ofNat 64 (pos - 2)) 2 ∗
+         ptsTo (ab 0 + BitVec.ofNat 64 pos) .full suffixBs))
+      (by
+        change ((ptsTo (pl.atomAddr decLutAtom.id) .discarded Pure.decDigitsLut ∗ emp) ∗
+          (ptsToU32 valPtr vdq v ∗ _)) ∗ emp ⊢ _
+        sep_perm) ?_
+    refine wpOps_store_uninit_arm64 (w := .w16) (a := ab 0 + BitVec.ofNat 64 (pos - 4)) ?_ ?_
+    · change (ab 0 + (BitVec.ofNat 64 pos - 10#64)) + 6#64 = ab 0 + BitVec.ofNat 64 (pos - 4)
+      exact bv64_loop_slot6 (ab 0) h4 h10
+    wp_erased_steps
+    have henc_hi : Val.encodeLE .w16 (Val.decodeLE .w16 (Pure.twoDigitsAscii hi2)) =
+        Pure.twoDigitsAscii hi2 := Val.encodeLE_decodeLE .w16 (by simp [Pure.twoDigitsAscii])
+    let world1 : WorldState SepProp :=
+      { mem := decLutMem pl
+        user := ptsTo (ab 0 + BitVec.ofNat 64 (pos - 4)) .full (Pure.twoDigitsAscii hi2) ∗
+          ptsToU32 valPtr vdq v ∗
+          ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags 0#16 prec) ∗
+          vt.recv dataPtr s false ∗
+          ptsToUninit (ab 0) (pos - 4) ∗
+          ptsToUninit (ab 0 + BitVec.ofNat 64 (pos - 2)) 2 ∗
+          ptsTo (ab 0 + BitVec.ofNat 64 pos) .full suffixBs }
+    refine Entails.trans (Q := Shallow.interpWorld (L := arm64V4Arch.logic) shallowStateOfSep world1 ∗ emp)
+      (by
+        dsimp only [Shallow.interpWorld, shallowStateOfSep, world1]
+        change (ptsTo (ab 0 + BitVec.ofNat 64 (pos - 4)) .full
+          (Val.encodeLE .w16 (Val.decodeLE .w16 (Pure.twoDigitsAscii hi2))) ∗ _) ⊢
+          ((ptsTo (pl.atomAddr decLutAtom.id) .discarded Pure.decDigitsLut ∗ emp) ∗ _) ∗ emp
+        rw [henc_hi]; sep_perm) ?_
+    rw [bv64_and_ffff_small hlo2_lt, shl1_ofNat64 hlo2_lt]
+    refine wpOps_cons_load_world_off_erased (stSpec := shallowStateOfSep) (world := world1)
+      (oid := 0) (off := 2 * lo2) rfl hlut_nw (decLutMem_wellSized pl)
+      (by simp) (by change 2 * lo2 + 2 ≤ 200; omega) ?_
+    rw [decLutMem_loadVal_w16 pl hlo2_lt]
+    wp_erased_steps
+    refine Entails.trans (Q := ptsToUninit (ab 0 + BitVec.ofNat 64 (pos - 2)) 2 ∗
+        (ptsTo (pl.atomAddr decLutAtom.id) .discarded Pure.decDigitsLut ∗
+         ptsTo (ab 0 + BitVec.ofNat 64 (pos - 4)) .full (Pure.twoDigitsAscii hi2) ∗
+         ptsToU32 valPtr vdq v ∗
+         ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags 0#16 prec) ∗
+         vt.recv dataPtr s false ∗
+         ptsToUninit (ab 0) (pos - 4) ∗
+         ptsTo (ab 0 + BitVec.ofNat 64 pos) .full suffixBs))
+      (by
+        dsimp only [Shallow.interpWorld, shallowStateOfSep, world1]
+        change ((ptsTo (pl.atomAddr decLutAtom.id) .discarded Pure.decDigitsLut ∗ emp) ∗ _) ∗ emp ⊢ _
+        sep_perm) ?_
+    refine wpOps_store_uninit_arm64 (w := .w16) (a := ab 0 + BitVec.ofNat 64 (pos - 2)) ?_ ?_
+    · change (ab 0 + (BitVec.ofNat 64 pos - 10#64)) + 8#64 = ab 0 + BitVec.ofNat 64 (pos - 2)
+      exact bv64_loop_slot8 (ab 0) h4 h10
+    wp_erased_steps
+    have henc_lo : Val.encodeLE .w16 (Val.decodeLE .w16 (Pure.twoDigitsAscii lo2)) =
+        Pure.twoDigitsAscii lo2 := Val.encodeLE_decodeLE .w16 (by simp [Pure.twoDigitsAscii])
+    have hmerge4 :
+        (ptsTo (ab 0 + BitVec.ofNat 64 (pos - 4)) .full (Pure.twoDigitsAscii hi2) ∗
+         ptsTo (ab 0 + BitVec.ofNat 64 (pos - 2)) .full (Pure.twoDigitsAscii lo2) ∗
+         ptsTo (ab 0 + BitVec.ofNat 64 pos) .full suffixBs) =
+        ptsTo (ab 0 + BitVec.ofNat 64 (pos - 4)) .full
+          (Pure.fourDigitsAscii (n % 10000) ++ suffixBs) := by
+      have hm1 := ptsTo_merge_suffix (ab 0) (off := pos - 2) (Pure.twoDigitsAscii lo2) suffixBs
+        (by simp [Pure.twoDigitsAscii_length]; omega)
+      rw [show pos - 2 + (Pure.twoDigitsAscii lo2).length = pos by
+        simp [Pure.twoDigitsAscii_length]; omega] at hm1
+      have hm2 := ptsTo_merge_suffix (ab 0) (off := pos - 4) (Pure.twoDigitsAscii hi2)
+        (Pure.twoDigitsAscii lo2 ++ suffixBs) (by simp [Pure.twoDigitsAscii_length]; omega)
+      rw [show pos - 4 + (Pure.twoDigitsAscii hi2).length = pos - 2 by
+        simp [Pure.twoDigitsAscii_length]; omega] at hm2
+      rw [hm1, hm2, ← List.append_assoc]
+      rfl
+    rw [henc_lo, show BitVec.truncate 32 (9999999#64 : BitVec 64) = 9999999#32 from rfl,
+        truncate32_ofNat64]
+    by_cases hgt : 9999999 < n
+    · have hgt_bv : (9999999#32 : BitVec 32).ult (BitVec.ofNat 32 n) = true := by
+        rw [BitVec.ult, decide_eq_true_iff]
+        simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn_hi]; exact hgt
+      simp only [hgt_bv, ↓reduceIte]
+      have hfn := Pure.formatDecimalNat_ge_1000 hn_lo
+      have hq_ne : n / 10000 ≠ 0 := by omega
+      simp only [hq_ne, ↓reduceIte] at hfn
+      refine Entails.trans ?_
+        (ih (n / 10000) (by omega) (by omega) (by omega) (pos - 4)
+          (Pure.fourDigitsAscii (n % 10000) ++ suffixBs) (by omega)
+          (by simp [Pure.fourDigitsAscii_length]; omega)
+          (by rw [← List.append_assoc, ← hfn, hfmt]))
+      rw [← hmerge4]; sep_perm
+    · have hgt_bv : (9999999#32 : BitVec 32).ult (BitVec.ofNat 32 n) = false := by
+        rw [BitVec.ult, decide_eq_false_iff_not]
+        simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn_hi]; omega
+      simp only [hgt_bv, Bool.false_eq_true, ↓reduceIte]
+      -- Block 3
+      wp_erased_steps
+      rw [bv64_sub10_add10, truncate32_ofNat64]
+      by_cases hq9 : 9 < n / 10000
+      · have hgt9 : (9#32 : BitVec 32).ult (BitVec.ofNat 32 (n / 10000)) = true := by
+          rw [BitVec.ult, decide_eq_true_iff]
+          simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : n / 10000 < 2 ^ 32)]
+          exact hq9
+        simp only [hgt9, ↓reduceIte]
+        have hfn := Pure.formatDecimalNat_ge_1000 hn_lo
+        have hq_ne : n / 10000 ≠ 0 := by omega
+        simp only [hq_ne, ↓reduceIte] at hfn
+        refine Entails.trans ?_
+          (displayU32_blk6_ok vt valPtr vdq v fmtPtr dataPtr fdq flags prec s
+            (n / 10000) (pos - 4) (Pure.fourDigitsAscii (n % 10000) ++ suffixBs)
+            (by omega) (by omega) (by omega) (by simp [Pure.fourDigitsAscii_length]; omega)
+            (by rw [← List.append_assoc, ← hfn, hfmt])
+            hlut_nw hab_bnd hfmt_al hfmt_bnd hf21 hf23 hCallPad)
+        rw [← hmerge4]; sep_perm
+      · have hgt9 : (9#32 : BitVec 32).ult (BitVec.ofNat 32 (n / 10000)) = false := by
+          rw [BitVec.ult, decide_eq_false_iff_not]
+          simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : n / 10000 < 2 ^ 32)]
+          omega
+        simp only [hgt9, Bool.false_eq_true, ↓reduceIte]
+        -- Block 4 -> Block 7
+        wp_erased_steps
+        have hv_ne : v ≠ 0#32 := by
+          intro h0; subst h0
+          have hlen := congrArg List.length hfmt
+          have hfn := Pure.formatDecimalNat_ge_1000 hn_lo
+          rw [hfn, Pure.formatDecimalNat_lt_10 (show (0#32 : BitVec 32).toNat < 10 by decide)] at hlen
+          simp only [List.length_append, Pure.fourDigitsAscii_length, List.length_cons, List.length_nil] at hlen
+          omega
+        have hcases :
+            (v = 0#32 ∧ n / 10000 = 0 ∧ pos - 4 = 10 ∧ Pure.fourDigitsAscii (n % 10000) ++ suffixBs = []) ∨
+            (v ≠ 0#32 ∧ n / 10000 = 0 ∧ Pure.fourDigitsAscii (n % 10000) ++ suffixBs = formatDecimalNat v.toNat) ∨
+            (v ≠ 0#32 ∧ 1 ≤ n / 10000 ∧
+              Pure.digitAscii (n / 10000) :: (Pure.fourDigitsAscii (n % 10000) ++ suffixBs) = formatDecimalNat v.toNat) := by
+          by_cases hq0 : n / 10000 = 0
+          · right; left; refine ⟨hv_ne, hq0, ?_⟩
+            have hfn := Pure.formatDecimalNat_ge_1000 hn_lo
+            simp only [hq0, ↓reduceIte, List.nil_append] at hfn; rw [← hfn, hfmt]
+          · right; right; refine ⟨hv_ne, by omega, ?_⟩
+            have hfn := Pure.formatDecimalNat_ge_1000 hn_lo
+            simp only [hq0, ↓reduceIte, Pure.formatDecimalNat_lt_10 (show n / 10000 < 10 by omega)] at hfn
+            rw [← List.singleton_append, ← List.append_assoc, ← hfn, hfmt]
+        refine Entails.trans ?_
+          (displayU32_blk7_ok vt valPtr vdq v fmtPtr dataPtr fdq flags prec s
+            (n / 10000) (pos - 4) (Pure.fourDigitsAscii (n % 10000) ++ suffixBs)
+            (by omega) (by omega) (by simp [Pure.fourDigitsAscii_length]; omega) hcases
+            hlut_nw hab_bnd hfmt_al hfmt_bnd hf21 hf23 hCallPad)
+        rw [← hmerge4]; sep_perm
 
-private theorem movk_d1b71759 :
-    BitVec.zeroExtend 64
-      (BitVec.truncate 32
-        (BitVec.zeroExtend 64 (BitVec.truncate 32 5977#64) &&& 18446744069414649855#64 |||
-          3518431232#64)) = 0xd1b71759#64 := by
-  decide
+/-! ## Top-Level Atom & Symbol Theorems -/
 
-private theorem movk_0098967f :
-    BitVec.zeroExtend 64
-      (BitVec.truncate 32
-        (BitVec.zeroExtend 64 (BitVec.truncate 32 38527#64) &&& 18446744069414649855#64 |||
-          9961472#64)) = 0x0098967f#64 := by
-  decide
-
-private theorem mov_w_zext32 (v : BitVec 32) :
-    BitVec.zeroExtend 64
-      (BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.truncate 32 0#64) ||| v.zeroExtend 64)) =
-      v.zeroExtend 64 := by
-  rw [show BitVec.zeroExtend 64 (BitVec.truncate 32 0#64) = 0#64 from rfl, BitVec.zero_or]
-  congr 1
-  exact BitVec.setWidth_setWidth_of_le v (by decide)
-
-set_option maxHeartbeats 400000 in
 /-- Atom-level verification of `<u32 as core::fmt::Display>::fmt`. -/
 theorem display_u32_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (ctx : SepProp) [SepPersistent ctx] {σ : Type}
@@ -1223,139 +1039,245 @@ theorem display_u32_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlaceme
       (pl.atomAddr rNvXs8_NtNtNtCs2kXltWtc1W_4core3fmt3num3impmNtB9_7Display3fmtAtom.id)
       ctx
       (displayU32Spec vt valPtr vdq v fmtPtr dataPtr fdq flags prec s) := by
-  apply AbiCallOk.of_exact_stack
-  intro rb0 hsp
-  dsimp only [displayU32Spec]
-  apply Reaches.assert_pure
-    (φ := rb0.x0 = valPtr ∧ rb0.x1 = fmtPtr ∧ valPtr.toNat % 4 = 0 ∧
-      fmtPtr.toNat % 8 = 0 ∧ fmtPtr.toNat + 24 ≤ 2 ^ 64 ∧
-      flags &&& 0x200000#32 = 0#32 ∧ flags &&& 0x800000#32 = 0#32)
-    (by sep_frame)
-  rintro ⟨hx0, hx1, hval_al, hfmt_al, hfmt_bnd, hflag21, hflag23⟩
-  apply Reaches.dupl_pers (C := ctx)
-  sep_apply hcode_disp
-  sym_stack_alloc 32
-  have hsp_bnd : 32 ≤ rb0.sp.toNat := by assumption
-  stack_frame split (rb0.sp - 32#64) [6, 10, 16]
-  norm_regs
-  conv => arg 3; rw [hx0, hx1]
-  sym_steps to 0x1c
-  have hnil : ptsTo ((rb0.sp - 32#64 + 6#64) + BitVec.ofNat 64 10) .full ([] : List (BitVec 8)) =
-      emp := ptsTo_nil _ _
-  have hv_zext : v.zeroExtend 64 = BitVec.ofNat 64 v.toNat := by
-    apply BitVec.eq_of_toNat_eq
-    rw [BitVec.zeroExtend, BitVec.toNat_setWidth, BitVec.toNat_ofNat,
-      Nat.mod_eq_of_lt (by have := v.isLt; omega)]
-  have hsub32 : 32 + Nat.max 160 vt.stackNeed - 32 = Nat.max 160 vt.stackNeed :=
-    Nat.add_sub_cancel_left 32 _
-  sym_branch hlo
-  · -- `v < 1000` (`+0x9c .. +0xa8`)
-    have hv_lt1000 : v.toNat < 1000 := by
-      have hbv : v < 1000#32 := of_decide_eq_true (by simpa using hlo)
-      rw [BitVec.lt_def, show (1000#32 : BitVec 32).toNat = 1000 from rfl] at hbv
-      exact hbv
-    sym_steps to 0xa8
-    conv =>
-      arg 3
-      rw [show BitVec.zeroExtend 64 (BitVec.truncate 32 10#64) = BitVec.ofNat 64 10 from rfl,
-        mov_w_zext32]
-    sym_branch hle9
-    · -- `v ≤ 9` -> `+0xdc`
-      have hv_le9 : v.toNat < 10 := by
-        have hbv : v ≤ 9#32 := of_decide_eq_true (by simpa using hle9)
-        rw [BitVec.le_def, show (9#32 : BitVec 32).toNat = 9 from rfl] at hbv
-        omega
-      have hcases0 :
-          (v = 0#32 ∧ v.toNat = 0 ∧ 10 = 10 ∧ ([] : List (BitVec 8)) = []) ∨
-          (v ≠ 0#32 ∧ v.toNat = 0 ∧ [] = formatDecimalNat v.toNat) ∨
-          (v ≠ 0#32 ∧ 1 ≤ v.toNat ∧ Pure.digitAscii v.toNat :: [] = formatDecimalNat v.toNat) := by
-        by_cases hv0 : v = 0#32
-        · left; subst hv0; exact ⟨rfl, rfl, rfl, rfl⟩
-        · right; right
-          have hpos : 1 ≤ v.toNat := by
-            by_cases hz : v.toNat = 0
-            · exact absurd (BitVec.eq_of_toNat_eq hz) hv0
-            · omega
-          exact ⟨hv0, hpos, (Pure.formatDecimalNat_lt_10 hv_le9).symm⟩
-      sym_generalize_regs rbNext keeping [sp, x19, x20, x21, x22, x23, x24, x25, x26, x27, x28,
-        v8, v9, v10, v11, v12, v13, v14, v15, x1, x8, x9, x10, x11]
-      refine Reaches.mono_pre (by dsimp only [U32Frame]; rw [hnil, hsub32]; sep_perm)
-        (display_u32_at_dc vt valPtr vdq v fmtPtr dataPtr fdq flags prec s rb0 rbNext
-          v.toNat 10 [] hsp hsp_bnd hfmt_al hfmt_bnd hflag21 hflag23 hv_le9 rfl hcases0
-          (by assumption) (by assumption) (by assumption) (by assumption)
-          (by rw [← hv_zext]; assumption)
-          ⟨by assumption, by assumption, by assumption, by assumption, by assumption, by assumption,
-           by assumption, by assumption, by assumption, by assumption, by assumption, by assumption,
-           by assumption, by assumption, by assumption, by assumption, by assumption, by assumption,
-           by assumption⟩
-          hcode_disp hlut hsym_pad hcode_pad hcode_wp hven_pad hven_wp)
-    · -- `10 ≤ v < 1000` -> `+0xac`
-      have hv_ge10 : 10 ≤ v.toNat := by
-        have hnbv : ¬(v ≤ 9#32) := of_decide_eq_false (by simpa using hle9)
-        rw [BitVec.le_def, show (9#32 : BitVec 32).toNat = 9 from rfl] at hnbv
-        omega
-      sym_generalize_regs rbNext keeping [sp, x19, x20, x21, x22, x23, x24, x25, x26, x27, x28,
-        v8, v9, v10, v11, v12, v13, v14, v15, x1, x8, x9, x10, x11]
-      refine Reaches.mono_pre (by dsimp only [U32Frame]; rw [hnil, hsub32]; sep_perm)
-        (display_u32_at_ac vt valPtr vdq v fmtPtr dataPtr fdq flags prec s rb0 rbNext
-          v.toNat 10 [] hsp hsp_bnd hfmt_al hfmt_bnd hflag21 hflag23 hv_ge10 hv_lt1000 rfl
-          (List.append_nil _)
-          (by assumption) (by assumption) (by assumption) (by assumption)
-          (by rw [← hv_zext]; assumption)
-          ⟨by assumption, by assumption, by assumption, by assumption, by assumption, by assumption,
-           by assumption, by assumption, by assumption, by assumption, by assumption, by assumption,
-           by assumption, by assumption, by assumption, by assumption, by assumption, by assumption,
-           by assumption⟩
-          hcode_disp hlut hsym_pad hcode_pad hcode_wp hven_pad hven_wp)
-  · -- `1000 ≤ v < 2^32` (`+0x20 .. +0x48`)
-    have hv_ge1000 : 1000 ≤ v.toNat := by
-      have hnbv : ¬(v < 1000#32) := of_decide_eq_false (by simpa using hlo)
-      rw [BitVec.lt_def, show (1000#32 : BitVec 32).toNat = 1000 from rfl] at hnbv
-      omega
-    have hv_ne : v ≠ 0#32 := by intro h0; subst h0; simp at hv_ge1000
-    sym_steps to 0x48
-    conv =>
-      arg 3
-      rw [mov_w_zext32, movk_d1b71759, movk_0098967f,
-        show BitVec.zeroExtend 64 (BitVec.truncate 32 10000#64) = 10000#64 from rfl,
-        show BitVec.zeroExtend 64 (BitVec.truncate 32 5243#64) = 5243#64 from rfl,
-        show BitVec.zeroExtend 64 (BitVec.truncate 32 100#64) = 100#64 from rfl]
-    sym_generalize_regs rbIter1 keeping [sp, x19, x20, x21, x22, x23, x24, x25, x26, x27, x28,
-      v8, v9, v10, v11, v12, v13, v14, v15,
-      x1, x8, x9, x10, x11, x12, x13, x14, x15, x16, x17]
-    refine Reaches.mono_pre (by dsimp only [U32Frame]; rw [hnil, hsub32]; sep_perm)
-      (display_u32_loop_iter vt valPtr vdq v fmtPtr dataPtr fdq flags prec s rb0 rbIter1
-        v.toNat 10 [] hsp hsp_bnd hfmt_al hfmt_bnd hflag21 hflag23 hv_ne hv_ge1000 v.isLt
-        (by decide) rfl (List.append_nil _)
-        (by assumption) (by assumption) (by assumption)
-        (by rw [show BitVec.ofNat 64 10 - 10#64 = 0#64 from rfl]; assumption)
-        (by rw [← hv_zext]; assumption)
-        (by assumption) (by assumption) (by assumption) (by assumption) (by assumption)
-        (by assumption)
-        ⟨by assumption, by assumption, by assumption, by assumption, by assumption, by assumption,
-         by assumption, by assumption, by assumption, by assumption, by assumption, by assumption,
-         by assumption, by assumption, by assumption, by assumption, by assumption, by assumption,
-         by assumption⟩
-        hcode_disp hlut hsym_pad hcode_pad hcode_wp hven_pad hven_wp
-        (fun rbIter2 hv_gt hx1_2 hx8_2 hx9_2 hx10_2 hx11_2 hx12_2 hx13_2 hx14_2 hx15_2 hx16_2 hx17_2
-            hsaved_2 =>
-          -- Second (and final) iteration: `1000 ≤ v.toNat / 10000 ≤ 429496 ≤ 9999999`
-          have hq_lo : 1000 ≤ v.toNat / 10000 := by omega
-          have hq_lt : v.toNat / 10000 < 2 ^ 32 := by have := v.isLt; omega
-          have hq_le : v.toNat / 10000 ≤ 9999999 := by have := v.isLt; omega
-          have hfmt2 : formatDecimalNat (v.toNat / 10000) ++
-              (Pure.fourDigitsAscii (v.toNat % 10000) ++ []) = formatDecimalNat v.toNat := by
-            rw [List.append_nil]
-            have hstep := Pure.formatDecimalNat_ge_1000 hv_ge1000
-            simp only [show v.toNat / 10000 ≠ 0 by omega, ↓reduceIte] at hstep
-            exact hstep.symm
-          display_u32_loop_iter vt valPtr vdq v fmtPtr dataPtr fdq flags prec s rb0 rbIter2
-            (v.toNat / 10000) 6 (Pure.fourDigitsAscii (v.toNat % 10000) ++ [])
-            hsp hsp_bnd hfmt_al hfmt_bnd hflag21 hflag23 hv_ne hq_lo hq_lt
-            (by decide) (by simp) hfmt2
-            hx1_2 hx8_2 hx9_2 hx10_2 hx11_2 hx12_2 hx13_2 hx14_2 hx15_2 hx16_2 hx17_2 hsaved_2
-            hcode_disp hlut hsym_pad hcode_pad hcode_wp hven_pad hven_wp
-            (fun _ hgt2 => by omega)))
+  let extSpec : AbiSpec := {
+    displayU32Spec vt valPtr vdq v fmtPtr dataPtr fdq flags prec s with
+    pre := fun rb =>
+      RODataAtomLoaded decLutAtom pl ∗
+      (displayU32Spec vt valPtr vdq v fmtPtr dataPtr fdq flags prec s).pre rb
+  }
+  let padStack := Nat.max 160 vt.stackNeed
+  let envCtx : Arm64EnvCtx := {
+    callConvs := rustStdCallConvTable
+    symAddr := fun sid => if sid = 1 then pl.atomAddr decLutAtom.id else 0#64
+    calls := fun idx ccId spec =>
+      idx = 0 ∧ ccId = 31 ∧
+      ∃ digitsPtr : BitVec 64,
+        spec = padCallV4Spec vt fmtPtr dataPtr fdq flags prec digitsPtr (formatDecimalNat v.toNat) s
+    callsInd := fun _ _ _ => False
+  }
+  let v4Spec : V4CallSpec SepProp := {
+    cc := ccId_gpr 2 1
+    pre := fun args =>
+      ⌜args = [.int .w64 valPtr, .int .w64 fmtPtr] ∧
+        valPtr.toNat % 4 = 0 ∧ fmtPtr.toNat % 8 = 0 ∧ fmtPtr.toNat + 24 ≤ 2 ^ 64 ∧
+        flags &&& 0x200000#32 = 0#32 ∧ flags &&& 0x800000#32 = 0#32⌝ ∗
+      RODataAtomLoaded decLutAtom pl ∗
+      ptsToU32 valPtr vdq v ∗
+      ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags 0#16 prec) ∗
+      vt.recv dataPtr s false
+    post := fun _ rets =>
+      ptsToU32 valPtr vdq v ∗
+      ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags 0#16 prec) ∗
+      ∃ₛ r0 : BitVec 64, ∃ₛ failed : Bool, ∃ₛ s' : σ,
+        ⌜rets = [.int .w64 r0] ∧
+          vt.onWrite s (formatDecimalNat v.toNat) s' failed ∧
+          r0.truncate 32 = (if failed then 1#32 else 0#32)⌝ ∗
+        vt.recv dataPtr s' failed
+  }
+  have hVen : ctx ⊢ AtomSep.ABI.V2.AtomVeneersLoaded dispU32Atom pl := by
+    refine Entails.trans (affine_elim ctx) (AtomSep.ABI.V2.atomVeneersLoaded_of_relocs ?_)
+    intro r hr hkind
+    have hr' : r ∈ dispU32Atom.relocs := hr
+    have hcases : r.offset = 0x11c := by
+      revert r hr' hkind
+      decide +kernel
+    rw [hcases]; exact hven_pad
+  have hLower := displayU32_lower_l2 (onExit := onExit) pl ctx envCtx padStack
+    hcode_disp hVen rfl (fun sig spec hSig hCall => by
+      rcases hCall with ⟨_, _, digitsPtr, rfl⟩
+      refine ⟨rfl, ?_⟩
+      have hpad_ok := pad_integral_any_prefix_atom_ok onExit pl ctx vt fmtPtr dataPtr fdq flags prec
+        digitsPtr .full (formatDecimalNat v.toNat) s hcode_pad hcode_wp hven_wp
+      have hres : pl.resolveTarget (.sym "_RNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter12pad_integral" false) 0 =
+          pl.atomAddr rNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter12pad_integralAtom.id := by
+        simp [LinkPlacement.resolveTarget, LinkPlacement.targetBase, hsym_pad]
+      rw [hres]
+      refine fnSpecAt_of_abiCallOk_v4 (cc := cc6_1) (stackNeed := padStack) hSig (Nat.le_refl padStack)
+        (fun rb => ?_) (fun rb rb' => ?_) hpad_ok
+      · dsimp only [padCallV4Spec, padIntegralAnyPrefixSpec]
+        refine pure_sepConj_elim_left fun ⟨hargs, hfa, hfb, hdb, h21, h23⟩ => ?_
+        have hargs' : [Val.int .w64 rb.x0, Val.int .w64 rb.x1, Val.int .w64 rb.x2,
+            Val.int .w64 rb.x3, Val.int .w64 rb.x4, Val.int .w64 rb.x5] =
+            [.int .w64 fmtPtr, .int .w64 1#64, .int .w64 1#64, .int .w64 0#64,
+             .int .w64 digitsPtr, .int .w64 (BitVec.ofNat 64 (formatDecimalNat v.toNat).length)] := hargs
+        have hx0 : rb.x0 = fmtPtr := by injection hargs' with h1; injection h1
+        have hx1 : rb.x1 = 1#64 := by injection hargs' with _ h2; injection h2 with h3; injection h3
+        have hx4 : rb.x4 = digitsPtr := by
+          injection hargs' with _ h2; injection h2 with _ h3; injection h3 with _ h4
+          injection h4 with _ h5; injection h5 with h6; injection h6
+        have hx5 : rb.x5 = BitVec.ofNat 64 (formatDecimalNat v.toNat).length := by
+          injection hargs' with _ h2; injection h2 with _ h3; injection h3 with _ h4
+          injection h4 with _ h5; injection h5 with _ h6; injection h6 with h7; injection h7
+        exact pure_sepConj_intro_left ⟨hx0, by rw [hx1]; rfl, hx4, hx5, hfa, hfb, hdb, h21, h23⟩
+          (Entails.refl _)
+      · dsimp only [padCallV4Spec, padIntegralAnyPrefixSpec]
+        refine sepConj_mono_right _ (sepConj_mono_right _ ?_)
+        refine sepExists_elim fun failed => sepExists_elim fun s' => ?_
+        refine pure_sepConj_elim_left fun ⟨hwr, hr0⟩ => ?_
+        refine Entails.trans ?_ (sepExists_intro _ rb'.x0)
+        refine Entails.trans ?_ (sepExists_intro _ failed)
+        refine Entails.trans ?_ (sepExists_intro _ s')
+        exact pure_sepConj_intro_left ⟨rfl, hwr, hr0⟩ (Entails.refl _))
+  have hOk : AbiCallOk onExit (pl.atomAddr dispU32Atom.id) ctx extSpec := by
+    refine abiCallOk_of_v4_noTpidr (envCtx := envCtx) (cc := cc2_1)
+      (stackNeed := 32 + padStack) (fn := displayU32_l2) (v4Spec := v4Spec)
+      (Nat.le_refl _) (fun rb => ?_) (fun rb rb' => ?_) hLower (fun args ab => ?_)
+    · dsimp only [extSpec, displayU32Spec, v4Spec]
+      refine Entails.trans (Q := ⌜rb.x0 = valPtr ∧ rb.x1 = fmtPtr ∧ valPtr.toNat % 4 = 0 ∧
+          fmtPtr.toNat % 8 = 0 ∧ fmtPtr.toNat + 24 ≤ 2 ^ 64 ∧
+          flags &&& 0x200000#32 = 0#32 ∧ flags &&& 0x800000#32 = 0#32⌝ ∗
+          (RODataAtomLoaded decLutAtom pl ∗ ptsToU32 valPtr vdq v ∗
+           ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags 0#16 prec) ∗
+           vt.recv dataPtr s false)) (by sep_perm) ?_
+      refine pure_sepConj_elim_left fun ⟨hx0, hx1, hva, hfa, hfb, h21, h23⟩ => ?_
+      exact pure_sepConj_intro_left
+        ⟨by change [Val.int .w64 rb.x0, Val.int .w64 rb.x1] = _; rw [hx0, hx1],
+         hva, hfa, hfb, h21, h23⟩ (Entails.refl _)
+    · dsimp only [extSpec, displayU32Spec, v4Spec]
+      refine sepConj_mono_right _ (sepConj_mono_right _ ?_)
+      refine sepExists_elim fun r0 => sepExists_elim fun failed => sepExists_elim fun s' => ?_
+      refine pure_sepConj_elim_left fun ⟨hret, hwr, hr0⟩ => ?_
+      have hr0_eq : rb'.x0 = r0 := by
+        have h : [Val.int .w64 rb'.x0] = [Val.int .w64 r0] := hret
+        injection h with h1; injection h1
+      subst hr0_eq
+      refine Entails.trans ?_ (sepExists_intro _ failed)
+      refine Entails.trans ?_ (sepExists_intro _ s')
+      exact pure_sepConj_intro_left ⟨hwr, hr0⟩ (Entails.refl _)
+    · dsimp only [v4Spec]
+      have hAll : allocaRes displayU32_l2.allocas ab =
+          (⌜(ab 0).toNat + 10 ≤ 2 ^ 64⌝ ∗ ptsToUninit (ab 0) 10) := by
+        dsimp only [allocaRes, allocaResAux, displayU32_l2]; rw [sepConj_emp]
+      rw [hAll]
+      refine Entails.trans (Q := ⌜args = [.int .w64 valPtr, .int .w64 fmtPtr] ∧
+          valPtr.toNat % 4 = 0 ∧ fmtPtr.toNat % 8 = 0 ∧ fmtPtr.toNat + 24 ≤ 2 ^ 64 ∧
+          flags &&& 0x200000#32 = 0#32 ∧ flags &&& 0x800000#32 = 0#32⌝ ∗
+          (⌜(ab 0).toNat + 10 ≤ 2 ^ 64⌝ ∗
+           (RODataAtomLoaded decLutAtom pl ∗ ptsToU32 valPtr vdq v ∗
+            ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags 0#16 prec) ∗
+            vt.recv dataPtr s false ∗ ptsToUninit (ab 0) 10))) (by sep_perm) ?_
+      refine pure_sepConj_elim_left fun ⟨hargs, hva, hfa, hfb, h21, h23⟩ => ?_
+      refine pure_sepConj_elim_left fun hab_bnd => ?_
+      subst hargs
+      have hLutExtract : RODataAtomLoaded decLutAtom pl ⊢
+          ⌜(pl.atomAddr decLutAtom.id).toNat + 200 ≤ 2 ^ 64⌝ ∗
+          ptsTo (pl.atomAddr decLutAtom.id) .discarded Pure.decDigitsLut := by
+        refine Entails.trans (Entails.of_eq (pers_dup _)) ?_
+        refine sepConj_mono (Entails.trans (roDataAtomLoaded_bounds decLutAtom pl) ?_)
+          (by rw [← lut_atom_bytes_eq]; exact roData_ptsTo_discarded decLutAtom pl (hlen := by decide +kernel))
+        exact pure_elim fun ⟨_, hle⟩ => pure_intro (by change (pl.atomAddr decLutAtom.id).toNat + 200 ≤ 2 ^ 48 at hle; omega)
+      refine Entails.trans (Q := ⌜(pl.atomAddr decLutAtom.id).toNat + 200 ≤ 2 ^ 64⌝ ∗
+          (ptsTo (pl.atomAddr decLutAtom.id) .discarded Pure.decDigitsLut ∗
+           ptsToU32 valPtr vdq v ∗
+           ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags 0#16 prec) ∗
+           vt.recv dataPtr s false ∗ ptsToUninit (ab 0) 10))
+        (by
+          refine Entails.trans (sepConj_mono_left _ hLutExtract) ?_
+          sep_perm) ?_
+      refine pure_sepConj_elim_left fun hlut_nw => ?_
+      have hValNw : valPtr.toNat + 4 ≤ 2 ^ 64 := by have := valPtr.isLt; omega
+      let valMem := memStateSingleImmut vdq valPtr (leBytes32 v)
+      have hValWs : valMem.WellSized := memStateSingleImmut_wellSized vdq valPtr (leBytes32 v)
+      have hLoadVal : valMem.loadVal .w32 ⟨0, 0, 4⟩ = .int .w32 v := by
+        refine loadVal_w32_eq ?_
+        simp [valMem, memStateSingleImmut, memStateOfEntries, MemState.readSlice, leBytes32]
+      let world0 : WorldState SepProp :=
+        { mem := valMem
+          user := ptsTo (pl.atomAddr decLutAtom.id) .discarded Pure.decDigitsLut ∗
+            ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags 0#16 prec) ∗
+            vt.recv dataPtr s false ∗ ptsToUninit (ab 0) 10 }
+      refine Entails.trans (Q := Shallow.interpWorld (L := arm64V4Arch.logic) shallowStateOfSep world0 ∗ emp)
+        (by
+          dsimp only [Shallow.interpWorld, shallowStateOfSep, world0, ptsToU32]
+          change _ ⊢ ((ptsTo valPtr vdq (leBytes32 v) ∗ emp) ∗
+            (ptsTo (pl.atomAddr decLutAtom.id) .discarded Pure.decDigitsLut ∗
+              ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags 0#16 prec) ∗
+              vt.recv dataPtr s false ∗ ptsToUninit (ab 0) 10)) ∗ emp
+          sep_perm) ?_
+      wp_erased_steps
+      refine wpOps_cons_load_world_off_erased (stSpec := shallowStateOfSep) (world := world0)
+        (oid := 0) (off := 0) rfl hValNw hValWs (by simp) (by change 0 + 4 ≤ 4; decide) ?_
+      rw [hLoadVal]
+      wp_erased_steps
+      rw [← hAll, show arm64V4Arch.symAddr envCtx 1 = pl.atomAddr decLutAtom.id from rfl]
+      have hCallPad : envCtx.calls 0 31
+          (padCallV4Spec vt fmtPtr dataPtr fdq flags prec
+            (ab 0 + BitVec.ofNat 64 (10 - (formatDecimalNat v.toNat).length))
+            (formatDecimalNat v.toNat) s) :=
+        ⟨rfl, rfl, ab 0 + BitVec.ofNat 64 (10 - (formatDecimalNat v.toNat).length), rfl⟩
+      have hv_zext : v.zeroExtend 64 = BitVec.ofNat 64 v.toNat := by
+        apply BitVec.eq_of_toNat_eq
+        rw [BitVec.zeroExtend, BitVec.toNat_setWidth, BitVec.toNat_ofNat,
+          Nat.mod_eq_of_lt (by have := v.isLt; omega)]
+      have hnil : ptsTo (ab 0 + BitVec.ofNat 64 10) .full ([] : List (BitVec 8)) = emp :=
+        ptsTo_nil _ _
+      by_cases hv1000 : v.toNat < 1000
+      · have hlt : v.ult 1000#32 = true := by
+          rw [BitVec.ult, decide_eq_true_iff]; exact hv1000
+        simp only [hlt, ↓reduceIte]
+        -- Block 5
+        wp_erased_steps
+        have htrv : BitVec.truncate 32 (v.zeroExtend 64) = v := by
+          apply BitVec.eq_of_toNat_eq; simp
+        rw [htrv]
+        by_cases hv9 : v.toNat ≤ 9
+        · have hle9 : v.ule 9#32 = true := by
+            rw [BitVec.ule, decide_eq_true_iff]; exact hv9
+          simp only [hle9, ↓reduceIte]
+          have hcases :
+              (v = 0#32 ∧ v.toNat = 0 ∧ 10 = 10 ∧ ([] : List (BitVec 8)) = []) ∨
+              (v ≠ 0#32 ∧ v.toNat = 0 ∧ ([] : List (BitVec 8)) = formatDecimalNat v.toNat) ∨
+              (v ≠ 0#32 ∧ 1 ≤ v.toNat ∧ Pure.digitAscii v.toNat :: [] = formatDecimalNat v.toNat) := by
+            by_cases hv0 : v = 0#32
+            · left; subst hv0; exact ⟨rfl, rfl, rfl, rfl⟩
+            · right; right; refine ⟨hv0, ?_, (Pure.formatDecimalNat_lt_10 (by omega)).symm⟩
+              exact Nat.pos_of_ne_zero fun hz => hv0 (BitVec.eq_of_toNat_eq hz)
+          have h7 := displayU32_blk7_ok (onExit := onExit) (pl := pl) (envCtx := envCtx) (ab := ab)
+            vt valPtr vdq v fmtPtr dataPtr fdq flags prec s v.toNat 10 []
+            (by omega) (by omega) rfl hcases hlut_nw hab_bnd hfa hfb h21 h23 hCallPad
+          rw [← hv_zext] at h7
+          refine Entails.trans ?_ h7
+          dsimp only [Shallow.interpWorld, shallowStateOfSep, world0, ptsToU32]
+          change ((ptsTo valPtr vdq (leBytes32 v) ∗ emp) ∗ _) ∗ emp ⊢ _
+          rw [hnil]; sep_perm
+        · have hle9 : v.ule 9#32 = false := by
+            rw [BitVec.ule, decide_eq_false_iff_not]; simp only [BitVec.toNat_ofNat]; omega
+          simp only [hle9, Bool.false_eq_true, ↓reduceIte]
+          have h6 := displayU32_blk6_ok (onExit := onExit) (pl := pl) (envCtx := envCtx) (ab := ab)
+            vt valPtr vdq v fmtPtr dataPtr fdq flags prec s v.toNat 10 []
+            (by omega) hv1000 (by omega) rfl (List.append_nil _)
+            hlut_nw hab_bnd hfa hfb h21 h23 hCallPad
+          rw [← hv_zext] at h6
+          refine Entails.trans ?_ h6
+          dsimp only [Shallow.interpWorld, shallowStateOfSep, world0, ptsToU32]
+          change ((ptsTo valPtr vdq (leBytes32 v) ∗ emp) ∗ _) ∗ emp ⊢ _
+          rw [hnil]; sep_perm
+      · have hlt : v.ult 1000#32 = false := by
+          rw [BitVec.ult, decide_eq_false_iff_not]; simp only [BitVec.toNat_ofNat]; omega
+        simp only [hlt, Bool.false_eq_true, ↓reduceIte]
+        -- Block 1
+        wp_erased_steps
+        have htrv : BitVec.truncate 32 (v.zeroExtend 64) = v := by
+          apply BitVec.eq_of_toNat_eq; simp
+        rw [show BitVec.zeroExtend 64 (bvInsertBits 16 16 0x1759#32 0xd1b7#32) = 0xd1b71759#64 from rfl,
+            show BitVec.zeroExtend 64 (bvInsertBits 16 16 0x967f#32 0x98#32) = 9999999#64 from rfl,
+            htrv]
+        have hloop := displayU32_loop_ok (onExit := onExit) (pl := pl) (envCtx := envCtx) (ab := ab)
+          vt valPtr vdq v fmtPtr dataPtr fdq flags prec s
+          hlut_nw hab_bnd hfa hfb h21 h23 hCallPad
+          v.toNat (by omega) v.isLt 10 [] (by omega) rfl (List.append_nil _)
+        rw [← hv_zext, show BitVec.ofNat 64 10 - 10#64 = 0#64 by decide] at hloop
+        refine Entails.trans ?_ hloop
+        dsimp only [Shallow.interpWorld, shallowStateOfSep, world0, ptsToU32]
+        change ((ptsTo valPtr vdq (leBytes32 v) ∗ emp) ∗ _) ∗ emp ⊢ _
+        rw [hnil]; sep_perm
+  rw [AbiCallOk.def_iff] at hOk ⊢
+  intro rb cap hsp hcap
+  refine Reaches.mono_pre ?_ (hOk rb cap hsp hcap)
+  have hdup : ctx ⊢ ctx ∗ RODataAtomLoaded decLutAtom pl :=
+    Entails.trans (Entails.of_eq (pers_dup ctx)) (sepConj_mono_right _ hlut)
+  dsimp only [extSpec]
+  exact Entails.trans (sepConj_mono_left _ hdup) (by sep_perm)
 
 #derive_fn_specs sym "_RNvXs8_NtNtNtCs2kXltWtc1W_4core3fmt3num3impmNtB9_7Display3fmt"
   from display_u32_atom_ok as display_u32_sym_ok

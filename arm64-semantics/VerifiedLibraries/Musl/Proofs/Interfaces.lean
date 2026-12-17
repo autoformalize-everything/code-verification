@@ -84,7 +84,7 @@ def syscallRetOkSpec : AbiSpec where
     returning `r`) and negative-errno (`r ≥ 0xfffffffffffff001#64`, storing `-w0` into `*errno`
     and returning `-1#64`). -/
 def syscallRetSpec : AbiSpec where
-  stackNeed := 16
+  stackNeed := 32
   pre := fun _ => ErrnoOwn
   post := fun rb rb' =>
     ErrnoOwn ∗ ⌜rb'.x0 = if rb.x0 < Pure.syscallErrThreshold then rb.x0 else -1#64⌝

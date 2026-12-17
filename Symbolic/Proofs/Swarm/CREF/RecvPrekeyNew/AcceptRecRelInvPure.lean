@@ -16,8 +16,6 @@ public import Symbolic.Proofs.SR.SendSpecWPure -- proof-setup: allow-public-impo
 public import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.SessionPrimsPure -- proof-setup: allow-public-import
 import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.R3StepExistingPure
 import Symbolic.Proofs.Swarm.CREF.Prelude
-import Symbolic.Proofs.Swarm.CREF.TR.PureCanon
-import Symbolic.Proofs.Swarm.CREF.TR.PureSessionBounds
 import Symbolic.Proofs.Refinement.LemmasPure
 
 /-!
@@ -37,7 +35,6 @@ cref_hide_foreign_instances
 namespace Symbolic.Swarm.CREF.CliPure.AcceptD
 
 cref_open
-
 open CryptoGames CryptoGames.LibsignalSession
 open CryptoVerification CryptoVerification.LibsignalTripleRatchet
 open CryptoProofLib.Refinement
@@ -51,7 +48,8 @@ open Symbolic.Swarm.CREF.CliPure.RpkCli (pureCoinsOf)
 
 theorem rpkI_acceptTieD_ratchet_inv {interpretation : ExternInterpretation} {r : ProtocolSetup}
     {p : PreKeyFields} {d pt : HwBytes} {sm : StateAndMessage}
-    (h : ∃ (st0 st' : SessionState HwBytes) (expected : Option HwBytes), AcceptRecTie r p (p.baseKey.take 33) st' sm ∧
+    (h : ∃ (st0 st' : SessionState HwBytes) (expected : Option HwBytes),
+      AcceptRecTie r p (p.baseKey.take 33) st' sm ∧
       AcceptSt0ModelInvs interpretation r p st0 ∧
       (∀ sc, st0.senderChain = some sc → sc.ratchetKey.privateKey.bytes = List.Vector.ofFn (fun i =>
           (DY.Libsignal.TripleRatchet.Refinement.clamp (secretBytes r 2)).getD i.val 0#8)) ∧
@@ -78,8 +76,7 @@ theorem rpkI_acceptTieD_ratchet_inv {interpretation : ExternInterpretation} {r :
       (Proofs.libsignal.RngG.R3.ratchetStateOf st0).findReceiverChainKey their = .ok none ∧
       Mut.exec (RatchetState.dhRatchetStep C their (pureCoinsOf d))
         (Proofs.libsignal.RngG.R3.ratchetStateOf st0) = (.ok ck, r1) ∧
-      ck.index = 0 ∧
-      ¬ (p.inner.counter < ck.index) ∧
+      ck.index = 0 ∧ ¬ (p.inner.counter < ck.index) ∧
       (p.inner.counter - ck.index).toNat ≤ CryptoGames.LibsignalSession.maxForwardJumps ∧
       Mut.exec (RatchetState.advanceChain F their p.inner.counter
         (p.inner.counter - ck.index).toNat ck) r1 = (.ok ck_adv, r_adv) ∧
@@ -97,43 +94,32 @@ theorem rpkI_acceptTieD_ratchet_inv {interpretation : ExternInterpretation} {r :
         ⟨some { state := st', pendingPreKey := none, pendingKyberPreKey := none,
                 aliceBaseKey := p.baseKey.take 33, remoteRegistrationId := f248,
                 localRegistrationId := r.regIdB }⟩ := by
-  obtain ⟨st0, st', expected, hrt, hinv, hsk, hdec⟩ := h
-  obtain ⟨_, f248, _hscope, _hbin, hstate⟩ := hrt
-  have ⟨_ct_wire, _hver, hrc_empty, _⟩ := hinv
-  obtain ⟨remIk, tr_out, hRem, hTr, hSt2⟩ := Proofs.libsignal.RngG.R3.tryDecryptWithStateW_ok_inv hdec
-  obtain ⟨ck0, r1_0, r2, mkGen, newPqrState, pqrKey, hEnsure, hConsume, hSpqr, hMac, hDec, hTrOut⟩ :=
+  obtain ⟨st0, st', expected, ⟨_, f248, _, _, hstate⟩, hinv, hsk, hdec⟩ := h
+  have ⟨_, _, hrc_empty, _⟩ := hinv
+  obtain ⟨remIk, _, hRem, hTr, hSt2⟩ := Proofs.libsignal.RngG.R3.tryDecryptWithStateW_ok_inv hdec
+  obtain ⟨_, _, r2, _, newPqrState, pqrKey, hEnsure, hConsume, hSpqr, hMac, hDec, hTrOut⟩ :=
     Proofs.libsignal.RngG.R3.tripleRatchet_decryptW_ok_inv hTr
-  have hSt' : st' = { st0 with
-      rootKey := r2.rootKey, previousCounter := r2.previousCounter,
-      senderChain := r2.senderChain, receiverChains := r2.receiverChains,
-      pqRatchetState := newPqrState, pendingPreKey := false } := by
-    rw [hSt2, hTrOut]
-  have hBr := Proofs.libsignal.RngG.R3.decryptOkBranch_of_ensure_consume hEnsure hConsume hMac
-  cases hBr with
-  | skipped ck' hFind _ _ _ =>
-    obtain ⟨ci', rc', _, hrc', _, _⟩ := Proofs.libsignal.RngG.CliPure.R3.findReceiverChainKey_ok_some _ _ _ hFind
+  have hNoFind : ∀ ck', (Proofs.libsignal.RngG.R3.ratchetStateOf st0).findReceiverChainKey
+      p.inner.senderRatchetKey = .ok (some ck') → False := fun ck' hFind => by
+    obtain ⟨_, rc', _, hrc', _, _⟩ := Proofs.libsignal.RngG.CliPure.R3.findReceiverChainKey_ok_some _ _ _ hFind
     have hmem : rc' ∈ st0.receiverChains := List.mem_of_getElem? hrc'
-    rw [hrc_empty] at hmem; cases hmem
-  | existing ck' _ _ _ hFind _ _ _ _ _ _ _ =>
-    obtain ⟨ci', rc', _, hrc', _, _⟩ := Proofs.libsignal.RngG.CliPure.R3.findReceiverChainKey_ok_some _ _ _ hFind
-    have hmem : rc' ∈ st0.receiverChains := List.mem_of_getElem? hrc'
-    rw [hrc_empty] at hmem; cases hmem
+    rw [hrc_empty] at hmem
+    cases hmem
+  cases Proofs.libsignal.RngG.R3.decryptOkBranch_of_ensure_consume hEnsure hConsume hMac with
+  | skipped ck' hFind _ _ _ => exact (hNoFind ck' hFind).elim
+  | existing ck' _ _ _ hFind _ _ _ _ _ _ _ => exact (hNoFind ck' hFind).elim
   | ratchet ck ck_adv ck_next r1 r_adv hFind hDh hNotLt hJump hAdv hNext hSet hMkGen hMac' =>
-    have hIdx0 : ck.index = 0 := Proofs.libsignal.RngG.R3.dhRatchetStep_ok_index_eq_zero hDh
-    obtain ⟨_sc, _newRk, _finalRk, _senderCk, _, _, _, hr1_eq⟩ := Proofs.libsignal.RngG.R3.dhRatchetStep_ok_inv hDh
-    have hJump' : (p.inner.counter - ck.index).toNat ≤ CryptoGames.LibsignalSession.maxForwardJumps := by
-      have hmfj : r1.maxForwardJumps = CryptoGames.LibsignalSession.maxForwardJumps := by
-        rw [hr1_eq]
-      omega
+    obtain ⟨_, _, _, _, _, _, _, hr1_eq⟩ := Proofs.libsignal.RngG.R3.dhRatchetStep_ok_inv hDh
     subst hMkGen
     exact ⟨st0, st', expected, remIk, ck, ck_adv, ck_next, r1, r_adv, r2,
-      newPqrState, pqrKey, f248, hinv, hsk, hRem, hSpqr, hFind, hDh, hIdx0, hNotLt, hJump',
-      hAdv, hNext, hSet, hMac', hDec, hSt', hstate⟩
+      newPqrState, pqrKey, f248, hinv, hsk, hRem, hSpqr, hFind, hDh,
+      Proofs.libsignal.RngG.R3.dhRatchetStep_ok_index_eq_zero hDh, hNotLt,
+      by have : r1.maxForwardJumps = CryptoGames.LibsignalSession.maxForwardJumps := by rw [hr1_eq]
+         omega,
+      hAdv, hNext, hSet, hMac', hDec, by rw [hSt2, hTrOut], hstate⟩
 
 end Symbolic.Swarm.CREF.CliPure.AcceptD
 
 namespace Symbolic.Swarm.CREF.CliPure
-
 export AcceptD (rpkI_acceptTieD_ratchet_inv)
-
 end Symbolic.Swarm.CREF.CliPure

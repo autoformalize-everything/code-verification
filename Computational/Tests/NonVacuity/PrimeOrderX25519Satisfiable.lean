@@ -18,13 +18,12 @@ import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.Correctness.Crypto
 import Computational.Proofs.E2E.ComposedBinaryLinkV1
 import Computational.Proofs.SpecLemmas.Assumptions.KemCorrect
 import Computational.Tests.NonVacuity.KeyInd1KeyRoNonVac
-import LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.Math.Edwards
-import LibsignalBinary.Proofs.HookDischarge.CryptoAes.Aes256Roundtrip
-import LibsignalBinary.Proofs.SignalSession.PqModelRun
-import LibsignalBinary.Proofs.SpecLemmas.LibsignalE2E.PqxdhModelLink
-import LibsignalBinary.Proofs.SpecLemmas.SignalPqxdh.Model
+import LibsignalBinary.UntrustedSpecs.Crypto.EdwardsPoint
+import LibsignalBinary.UntrustedSpecs.Crypto.Aes256
+import LibsignalBinary.UntrustedSpecs.SignalSession.PqSession
+import LibsignalBinary.UntrustedSpecs.E2E.Pqxdh
 import Mathlib.Algebra.Field.ZMod
-import ToMathlib.MeasureTheory.DiscreteInstances
+import ToCslib.MeasureTheory.MeasurableSpace.Instances
 import VCVio.EvalDist.Monad.Basic
 import VCVio.OracleComp.Constructions.SampleableType.Measure
 
@@ -61,18 +60,11 @@ open _root_.SignalPqxdh (word256ToBytes clampScalar25519)
 open VerifiedLibraries.Common (
   edOrderL fpInv recoverXEven EdPoint edZero edBasepoint edOnCurve edNeg edSmul
 )
-open LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.CurveSpecs (montToEdwards)
-open LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.Phase4RefBridge (
-  montLiftEd edSmul_edNeg
-)
-open LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.Math.Edwards (
-  edOnCurve_edBasepoint edOnCurve_edNeg edNatSmul edOnCurve_edNatSmul
-  edNatSmul_edZero edNatSmul_one edNatSmul_mul edSmul_eq_edNatSmul
-  edSmul_edOrderL_edBasepoint edOrderL_lt_two_pow_256
-)
-open LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.Math.Birational (
-  edToMontU edToMontU_lt edToMontU_edBasepoint edBasepoint_ne_edZero
-)
+open LibsignalBinary.UntrustedSpecs.Crypto.EdwardsPoint (montToEdwards)
+open LibsignalBinary.UntrustedSpecs.Crypto.EdwardsPoint (montLiftEd edSmul_edNeg)
+open LibsignalBinary.UntrustedSpecs.Crypto.EdwardsPoint (edOnCurve_edBasepoint edOnCurve_edNeg edNatSmul edOnCurve_edNatSmul edNatSmul_edZero edNatSmul_one edNatSmul_mul edSmul_eq_edNatSmul edSmul_edOrderL_edBasepoint edOrderL_lt_two_pow_256)
+open LibsignalBinary.UntrustedSpecs.Crypto.EdwardsPoint (edToMontU edToMontU_lt edToMontU_edBasepoint edBasepoint_ne_edZero)
+open LibsignalBinary.UntrustedSpecs.SignalSession (cliSpecPq_pqModelRun)
 
 attribute [local irreducible] fpInv recoverXEven montLiftEd montToEdwards edSmul
 
@@ -543,7 +535,7 @@ private theorem word256ToBytes_clamp256_25519 (k : BitVec 256) :
         ← u8Vec_word256ToBytes, u8Vec_clampScalar25519]
   have h2 := congrArg vecU8 h1
   rwa [vecU8_u8Vec_of_length _ (length_word256ToBytes _),
-       vecU8_u8Vec_of_length _ (_root_.SignalPqxdh.clampScalar25519_length _)] at h2
+       vecU8_u8Vec_of_length _ (LibsignalBinary.UntrustedSpecs.E2E.Pqxdh.clampScalar25519_length _)] at h2
 
 theorem libX25519Rel_c25519 : X25519RealizesDh c25519 dh25519 encPt25519 encT25519 := by
   refine ⟨?_, fun _ => rfl⟩
@@ -702,7 +694,7 @@ theorem modelPrims_X25519_cryptoAssumptions : ModelPrimsCryptoAssumptions X25519
     exact modelPrims_X255_cryptoAssumptions.kem_coll_bound targetPk
 
 private theorem c25519_D_E (k : BitVec 256) (x : BitVec 128) : c25519.D k (c25519.E k x) = x :=
-  LibsignalBinary.Proofs.HookDischarge.CryptoAes.Aes256Roundtrip.aes256Dec_aes256Enc k x
+  LibsignalBinary.UntrustedSpecs.Crypto.Aes256.aes256Dec_aes256Enc k x
 
 private theorem encaps1Total_K255 : Encaps1Total K255 :=
   fun _ _ _ => rfl

@@ -72,7 +72,7 @@ import Computational.Proofs.WordRAM.Native.Layout
 import Computational.Proofs.WordRAM.Native.PqPhaseLaySer
 import Computational.Proofs.WordRAM.Native.SerI
 import Computational.Proofs.WordRAM.Native.SessQuerySer
-import Mathlib.Tactic.Ring
+import ProofLib.Solvers
 
 /-!
 # Concrete Relocation-Bit Statistics (`FlatCliModelInstStats`)
@@ -118,6 +118,7 @@ open Computational.Proofs.WordRAM.Compile.CodeSizeDepth (CompOps)
 open Computational.Proofs.WordRAM.Compile.CompCompile (compLen compReq compileComp)
 open Computational.Proofs.WordRAM.Compile.CompileRed (PhaseCode RedCode compilePhase phaseProg)
 open Computational.Proofs.WordRAM.Compile.CompileSim (compileRedB)
+open Computational.Proofs.WordRAM.Compile.CompileSimOn (RedQueriesIn)
 open Computational.Proofs.WordRAM.Compile.ExtAssembleC (concreteExtCodeC)
 open Computational.Proofs.WordRAM.Compile.InlineBlobEq (inlineE)
 open Computational.Proofs.WordRAM.Compile.InlineEncodeSessionRecord (atomicEncodeSessionRecordTbl)
@@ -139,9 +140,9 @@ open Computational.Proofs.WordRAM.Compile.ReSamp (SampFn reSampC reSampI)
 open Computational.Proofs.WordRAM.Form1.Cli.AdapterKinds (adapterBaseMP)
 open Computational.Proofs.WordRAM.Form1.Cli.CliHop1Compile (cliHop1PhaseResidual_of_ramWidthOK
   cliHop1PhaseResidual_of_ramWidthOK_rc_caps27)
-open Computational.Proofs.WordRAM.Form1.Cli.CliHop1Inst (adapterCompileIfaceR adapterSampCodeR
+open Computational.Proofs.WordRAM.Form1.Cli.CliHop1Inst (NoSamples adapterCompileIfaceR adapterSampCodeR
   cliAdapterHop1PureSat cliAdapterHop1PureSat_queriesIn_active cliHop1Transducer
-  e2eBhAdapterCodecSat e2eBhAdapterIfaceR hop1EMF hop1ExtraTbl hop1KFuel0 hop1KFuel1
+  e2eBhAdapterCodecSat e2eBhAdapterIfaceR hop1ActiveTag hop1EMF hop1ExtraTbl hop1KFuel0 hop1KFuel1
   pureAdapterRedOf qStart_and_width_bounds withAdapterCodecSat)
 open Computational.Proofs.WordRAM.Form1.Cli.CliHop1QueryTotal (cliHop1QueryCodeTotal
   cliHop1QueryCodecSpecTotal ctlClampDesCode rrAcceptedArm0 rrCheckBody0 rrChkNat0
@@ -149,7 +150,7 @@ open Computational.Proofs.WordRAM.Form1.Cli.CliHop1QueryTotal (cliHop1QueryCodeT
 open Computational.Proofs.WordRAM.Form1.Cli.CliHop1Tight27
   (cliHop1Transducer_raw_len_and_descBits_le)
 open Computational.Proofs.WordRAM.Form1.Cli.CliHop1TightDesc (cliAdapterHop1Prog_tight_bounds
-  cliAdapterHop1PureSat_tight_eq compLen_hop1_le)
+  cliAdapterHop1PureSat_tight_eq compLen_hop1_le hop1OpLen hop1TagLen tightCompLen)
 open Computational.Proofs.WordRAM.Form1.Cli.CliHop1Touched (cliSessIdxSer)
 open Computational.Proofs.WordRAM.Form1.Cli.Hop1AdapterList (cliAdapterHop1Handle
   cliAdapterHop1Prog cliAdapterKiOrCtlArmHop1 cliAdapterSmDispatch)
@@ -209,30 +210,22 @@ section SiteBridges
 theorem advQuerySitesAux_length_eq_countQuery {r : ℕ} :
     ∀ (pc : ℕ) (p : RAMProgram r), (advQuerySitesAux pc p).length = countQuery p
   | _, [] => rfl
-  | pc, i :: tl => by
-      have ih := advQuerySitesAux_length_eq_countQuery (pc + 1) tl
-      cases i <;> simp [advQuerySitesAux, countQuery, ih]
+  | pc, i :: tl => by cases i <;> simp [advQuerySitesAux, countQuery, advQuerySitesAux_length_eq_countQuery (pc + 1) tl]
 
 theorem advHaltSitesAux_length_eq_countHalt {r : ℕ} :
     ∀ (pc : ℕ) (p : RAMProgram r), (advHaltSitesAux pc p).length = countHalt p
   | _, [] => rfl
-  | pc, i :: tl => by
-      have ih := advHaltSitesAux_length_eq_countHalt (pc + 1) tl
-      cases i <;> simp [advHaltSitesAux, countHalt, ih]
+  | pc, i :: tl => by cases i <;> simp [advHaltSitesAux, countHalt, advHaltSitesAux_length_eq_countHalt (pc + 1) tl]
 
 theorem advQuerySitesAux_length_eq_progQueryCount {r : ℕ} :
     ∀ (pc : ℕ) (p : RAMProgram r), (advQuerySitesAux pc p).length = progQueryCount p
   | _, [] => rfl
-  | pc, i :: tl => by
-      have ih := advQuerySitesAux_length_eq_progQueryCount (pc + 1) tl
-      cases i <;> simp [advQuerySitesAux, progQueryCount, isQueryInstr, List.countP_cons, ih]
+  | pc, i :: tl => by cases i <;> simp [advQuerySitesAux, progQueryCount, isQueryInstr, List.countP_cons, advQuerySitesAux_length_eq_progQueryCount (pc + 1) tl]
 
 theorem advHaltSitesAux_length_eq_progHaltCount {r : ℕ} :
     ∀ (pc : ℕ) (p : RAMProgram r), (advHaltSitesAux pc p).length = progHaltCount p
   | _, [] => rfl
-  | pc, i :: tl => by
-      have ih := advHaltSitesAux_length_eq_progHaltCount (pc + 1) tl
-      cases i <;> simp [advHaltSitesAux, progHaltCount, isHaltInstr, List.countP_cons, ih]
+  | pc, i :: tl => by cases i <;> simp [advHaltSitesAux, progHaltCount, isHaltInstr, List.countP_cons, advHaltSitesAux_length_eq_progHaltCount (pc + 1) tl]
 
 theorem advQH_sum_le_length {r : ℕ} :
     ∀ (pc : ℕ) (p : RAMProgram r),
@@ -251,7 +244,7 @@ theorem relocTransducer1BitsTight_eq (R : OracleRAMTransducer) :
           (advHaltSitesAux 0 R.finishP).length) +
         1518 := by
   unfold relocTransducer1BitsTight relocPhaseBitsTight OracleRAMTransducer.descBits
-  ring
+  nat_ring
 
 theorem relocTransducer2BitsTight_eq (R : TwoStageRAMTransducer) :
     relocTransducer2BitsTight R =
@@ -266,7 +259,7 @@ theorem relocTransducer2BitsTight_eq (R : TwoStageRAMTransducer) :
           (advHaltSitesAux 0 R.handlePostP).length + (advHaltSitesAux 0 R.finishP).length) +
         3036 := by
   unfold relocTransducer2BitsTight relocPhaseBitsTight TwoStageRAMTransducer.descBits
-  ring
+  nat_ring
 
 end SiteBridges
 
@@ -274,39 +267,32 @@ end SiteBridges
 
 section ConcreteRelocStats
 
+private abbrev Reloc1Spec (R : OracleRAMTransducer) (B L Q H d : ℕ) : Prop :=
+  relocTransducer1BitsTight R ≤ B + 443 * L + 4929 * Q + 1409 * H + 1518 ∧
+  R.initP.length + R.handleP.length + R.finishP.length ≤ L ∧
+  (advQuerySitesAux 0 R.initP).length ≤ Q ∧ (advQuerySitesAux 0 R.handleP).length ≤ Q ∧
+  (advQuerySitesAux 0 R.finishP).length ≤ Q ∧
+  advDispFuel (advQuerySitesAux 0 R.initP).length ≤ d ∧
+  advDispFuel (advQuerySitesAux 0 R.handleP).length ≤ d ∧
+  advDispFuel (advQuerySitesAux 0 R.finishP).length ≤ d
+
 private theorem reloc1_of_siteCounts (R : OracleRAMTransducer) {B L Q H d : ℕ}
-    (hDesc : R.descBits ≤ B)
-    (hLen : R.initP.length + R.handleP.length + R.finishP.length ≤ L)
+    (hDesc : R.descBits ≤ B) (hLen : R.initP.length + R.handleP.length + R.finishP.length ≤ L)
     (hQ : (advQuerySitesAux 0 R.initP).length + (advQuerySitesAux 0 R.handleP).length +
       (advQuerySitesAux 0 R.finishP).length ≤ Q)
     (hH : (advHaltSitesAux 0 R.initP).length + (advHaltSitesAux 0 R.handleP).length +
       (advHaltSitesAux 0 R.finishP).length ≤ H)
-    (hd : 1 ≤ d) (hQlt : Q < 2 ^ d) :
-    relocTransducer1BitsTight R ≤ B + 443 * L + 4929 * Q + 1409 * H + 1518 ∧
-    R.initP.length + R.handleP.length + R.finishP.length ≤ L ∧
-    (advQuerySitesAux 0 R.initP).length ≤ Q ∧ (advQuerySitesAux 0 R.handleP).length ≤ Q ∧
-    (advQuerySitesAux 0 R.finishP).length ≤ Q ∧
-    advDispFuel (advQuerySitesAux 0 R.initP).length ≤ d ∧
-    advDispFuel (advQuerySitesAux 0 R.handleP).length ≤ d ∧
-    advDispFuel (advQuerySitesAux 0 R.finishP).length ≤ d := by
+    (hd : 1 ≤ d) (hQlt : Q < 2 ^ d) : Reloc1Spec R B L Q H d := by
   have hRel := relocTransducer1BitsTight_eq R
   exact ⟨by omega, hLen, by omega, by omega, by omega,
     advDispFuel_le_of_lt_pow hd (by omega), advDispFuel_le_of_lt_pow hd (by omega),
     advDispFuel_le_of_lt_pow hd (by omega)⟩
 
 private theorem reloc1_of_counts (R : OracleRAMTransducer) {B L Q H d : ℕ}
-    (hDesc : R.descBits ≤ B)
-    (hLen : R.initP.length + R.handleP.length + R.finishP.length ≤ L)
+    (hDesc : R.descBits ≤ B) (hLen : R.initP.length + R.handleP.length + R.finishP.length ≤ L)
     (hQ : countQuery R.initP + countQuery R.handleP + countQuery R.finishP ≤ Q)
     (hH : countHalt R.initP + countHalt R.handleP + countHalt R.finishP ≤ H)
-    (hd : 1 ≤ d) (hQlt : Q < 2 ^ d) :
-    relocTransducer1BitsTight R ≤ B + 443 * L + 4929 * Q + 1409 * H + 1518 ∧
-    R.initP.length + R.handleP.length + R.finishP.length ≤ L ∧
-    (advQuerySitesAux 0 R.initP).length ≤ Q ∧ (advQuerySitesAux 0 R.handleP).length ≤ Q ∧
-    (advQuerySitesAux 0 R.finishP).length ≤ Q ∧
-    advDispFuel (advQuerySitesAux 0 R.initP).length ≤ d ∧
-    advDispFuel (advQuerySitesAux 0 R.handleP).length ≤ d ∧
-    advDispFuel (advQuerySitesAux 0 R.finishP).length ≤ d := by
+    (hd : 1 ≤ d) (hQlt : Q < 2 ^ d) : Reloc1Spec R B L Q H d := by
   simp only [← advQuerySitesAux_length_eq_countQuery 0] at hQ
   simp only [← advHaltSitesAux_length_eq_countHalt 0] at hH
   exact reloc1_of_siteCounts R hDesc hLen hQ hH hd hQlt
@@ -378,7 +364,7 @@ theorem keyInd_shcr_relocBitsTight_le {S : Setup} {b : QueryBudget} {w n : ℕ}
   have := st.len1_le; have := st.len2_le; have := st.len3_le
   have := st.len4_le; have := st.len5_le; have := st.len6_le
   have mkDf : ∀ {k : ℕ}, k ≤ 172 → advDispFuel k ≤ 8 :=
-    fun hk => advDispFuel_le_of_lt_pow (by decide) (by omega : _ < 2 ^ 8)
+    fun hk => advDispFuel_le_of_lt_pow (by decide) (by bound_solve : _ < 2 ^ 8)
   exact ⟨by omega, by omega, by omega,
     ⟨by omega, by omega, by omega, by omega, by omega, by omega⟩,
     ⟨mkDf (by omega), mkDf (by omega), mkDf (by omega),
@@ -832,28 +818,20 @@ private theorem compQW_hop1_of_prog (S : Setup) (ℓ w : ℕ) (hw0 : 0 < w)
     compQW (@hop1TagQ S ℓ w hw0) P_sat.finish = compQW (fun _ => 1) R_prog.finish := by
   intro R_at P_sat
   let MP₀ := adapterBaseMP ℓ; let I_r := e2eBhAdapterIfaceR S ℓ X25519Pt w hw0
+  let I_a := _root_.CryptoVerification.E2E.e2eBhAdapterIface S ℓ X25519Pt
   let Emb := modelE ℓ X25519Pt (BhG S ℓ); let Tbl := modelAdapterTbl (BhG S ℓ) MP₀
   let Rest := adapterRest ℓ X25519Pt (BhG S ℓ); let qW := @hop1TagQ S ℓ w hw0
-  have hStep : ∀ {Γ t}
-      (cm : Comp (atomicAdapterOps ℓ MP₀.sp.decT MP₀.sp.encT)
-        (_root_.CryptoVerification.E2E.e2eBhAdapterIface S ℓ X25519Pt) Γ t)
+  have hStep : ∀ {Γ t} (cm : Comp (atomicAdapterOps ℓ MP₀.sp.decT MP₀.sp.encT) I_a Γ t)
       (hOp : CompOps IsInlOp (inlR (withOpQ I_r Emb Tbl (noStbl I_r)) Rest
-        (liftC I_r Emb Tbl (noStbl I_r)
-          (reSampC (I := _root_.CryptoVerification.E2E.e2eBhAdapterIface S ℓ X25519Pt)
-            (atomicSampFn ℓ X25519Pt w hw0) cm)))),
-      compQW qW (compUnInl _ hOp) =
-        compQW (I := _root_.CryptoVerification.E2E.e2eBhAdapterIface S ℓ X25519Pt) (fun _ => 1) cm :=
-    fun cm hOp =>
-      (compQW_compUnInl qW _ hOp).trans ((compQW_inlR Rest qW _).trans
-        ((compQW_liftC Emb Tbl (noStbl I_r) (fun g => qW (.inl g)) (fun _ => rfl) (fun _ => rfl) _).trans
-          (compQW_reSampC (I := _root_.CryptoVerification.E2E.e2eBhAdapterIface S ℓ X25519Pt)
-            (atomicSampFn ℓ X25519Pt w hw0) _ cm)))
+        (liftC I_r Emb Tbl (noStbl I_r) (reSampC (I := I_a) (atomicSampFn ℓ X25519Pt w hw0) cm)))),
+      compQW qW (compUnInl _ hOp) = compQW (I := I_a) (fun _ => 1) cm := fun cm hOp =>
+    (compQW_compUnInl qW _ hOp).trans ((compQW_inlR Rest qW _).trans
+      ((compQW_liftC Emb Tbl (noStbl I_r) (fun g => qW (.inl g)) (fun _ => rfl) (fun _ => rfl) _).trans
+        (compQW_reSampC (I := I_a) (atomicSampFn ℓ X25519Pt w hw0) _ cm)))
   have hCast : ∀ {Γ₁ Γ₂ t₁ t₂} (hΓ : Γ₁ = Γ₂) (ht : t₁ = t₂)
-      (cm : Comp (atomicAdapterOps ℓ MP₀.sp.decT MP₀.sp.encT)
-        (_root_.CryptoVerification.E2E.e2eBhAdapterIface S ℓ X25519Pt) Γ₁ t₁),
-      compQW (I := _root_.CryptoVerification.E2E.e2eBhAdapterIface S ℓ X25519Pt) (fun _ => 1)
-        (castCompCtx hΓ ht cm) =
-      compQW (I := _root_.CryptoVerification.E2E.e2eBhAdapterIface S ℓ X25519Pt) (fun _ => 1) cm := by
+      (cm : Comp (atomicAdapterOps ℓ MP₀.sp.decT MP₀.sp.encT) I_a Γ₁ t₁),
+      compQW (I := I_a) (fun _ => 1) (castCompCtx hΓ ht cm) =
+      compQW (I := I_a) (fun _ => 1) cm := by
     rintro _ _ _ _ rfl rfl _; rfl
   refine ⟨(hStep R_at.init _).trans (compQW_mapComp _ _ _ R_prog.init),
     (hStep R_at.handle _).trans ?_, (hStep R_at.finish _).trans ?_⟩
@@ -937,7 +915,27 @@ private theorem abstract_hop1_relocBitsTight_le (S : Setup) (ℓ qep : ℕ) (b :
   change 4929 * progQueryCount R.finishP + 1409 * progHaltCount R.finishP ≤ _ at hPF
   omega
 
-set_option maxHeartbeats 800000 in
+private theorem cliHop1_compLen_triple_le_24 {S : Setup} {ℓ w : ℕ} (hwWin : RAMWordWindow w)
+    (hℓ : ℓ < 10 ^ 6)
+    (P_sat : CostedReduction (atomicPureOps ℓ X25519Pt)
+      (adapterCompileIfaceR S ℓ w (hwPos hwWin))
+      (BhCliG S ℓ) (e2eBhAdapterCodecSat S ℓ X25519Pt w) .unit .unit .bool .bool)
+    (hAct : RedQueriesIn (@hop1ActiveTag S ℓ w (hwPos hwWin)) P_sat)
+    (nsI : NoSamples P_sat.init) (nsH : NoSamples P_sat.handle) (nsF : NoSamples P_sat.finish)
+    (hI : tightCompLen hop1OpLen hop1TagLen P_sat.init ≤ 300)
+    (hH : tightCompLen hop1OpLen hop1TagLen P_sat.handle ≤ 76000)
+    (hF : tightCompLen hop1OpLen hop1TagLen P_sat.finish ≤ 50) :
+    let EC := concreteExtCodeC (O := atomicPureOps ℓ X25519Pt)
+      (adapterSampCodeR S ℓ w (hwPos hwWin)) (cliHop1QueryCodecSpecTotal S ℓ w hwWin hℓ).qc
+    compLen (hop1EMF ℓ w) EC P_sat.init ≤ 2 ^ 24 ∧
+    compLen (hop1EMF ℓ w) EC P_sat.handle ≤ 2 ^ 24 ∧
+    compLen (hop1EMF ℓ w) EC P_sat.finish ≤ 2 ^ 24 := by
+  have hL := fun {Γ t} (cm : Comp _ _ Γ t) hNs hQ =>
+    compLen_hop1_le hwWin hℓ (adapterSampCodeR S ℓ w (hwPos hwWin)) cm hNs hQ
+  exact ⟨((hL _ nsI hAct.init).trans hI).trans (by bound_solve),
+    ((hL _ nsH hAct.handle).trans hH).trans (by bound_solve),
+    ((hL _ nsF hAct.finish).trans hF).trans (by bound_solve)⟩
+
 /-- Tight `relocTransducer1BitsTight` bound (`≤ 126,500,000` bits) for `cliHop1Transducer`. -/
 theorem cliHop1Transducer_relocBitsTight_le_tight (S : Setup) (ℓ qep : ℕ) (b : QueryBudget)
     (qStart : ℕ) (qs : ℕ → ℕ) (w n : ℕ) (hwWin : RAMWordWindow w)
@@ -963,12 +961,12 @@ theorem cliHop1Transducer_relocBitsTight_le_tight (S : Setup) (ℓ qep : ℕ) (b
   obtain ⟨⟨nsI, nsH, nsF⟩, ⟨tlI, tlH, tlF⟩, _, _, _⟩ :=
     cliAdapterHop1PureSat_tight_eq S ℓ b qStart w hw0
   obtain ⟨pLenI, pLenH, pLenF, _, _⟩ := cliAdapterHop1Prog_tight_bounds hS ℓ b hq192
-  have hAct := cliAdapterHop1PureSat_queriesIn_active S ℓ b qStart w hw0
+  obtain ⟨hlI, hlH, hlF⟩ := cliHop1_compLen_triple_le_24 hwWin hℓ
+    (cliAdapterHop1PureSat S ℓ b qStart w hw0)
+    (cliAdapterHop1PureSat_queriesIn_active S ℓ b qStart w hw0)
+    nsI nsH nsF (le_of_eq_of_le tlI pLenI) (le_of_eq_of_le tlH pLenH) (le_of_eq_of_le tlF pLenF)
   obtain ⟨⟨hILenP, _, _, _⟩, ⟨hSLenP, _, _, _⟩, ⟨hFLenP, _, _, _⟩⟩ :=
-    cliHop1PhaseResidual_of_ramWidthOK_rc_caps27 S ℓ qep b qStart qs w n hwWin hS hℓ hW
-      (((compLen_hop1_le hwWin hℓ _ _ nsI hAct.init).trans (le_of_eq_of_le tlI pLenI)).trans (by norm_num))
-      (((compLen_hop1_le hwWin hℓ _ _ nsH hAct.handle).trans (le_of_eq_of_le tlH pLenH)).trans (by norm_num))
-      (((compLen_hop1_le hwWin hℓ _ _ nsF hAct.finish).trans (le_of_eq_of_le tlF pLenF)).trans (by norm_num))
+    cliHop1PhaseResidual_of_ramWidthOK_rc_caps27 S ℓ qep b qStart qs w n hwWin hS hℓ hW hlI hlH hlF
   obtain ⟨hQWI, hQWH, hQWF⟩ := compQW_hop1_tight_le S ℓ b qStart w hw0
   exact ⟨abstract_hop1_relocBitsTight_le S ℓ qep b qStart w n hwWin hℓ
     (cliAdapterHop1PureSat S ℓ b qStart w hw0) H.w0.rc ⟨hLTot, hDesc⟩
@@ -1001,9 +999,9 @@ theorem cliHop1Transducer_relocBitsTight_le (S : Setup) (ℓ qep : ℕ) (b : Que
   have hQLe : ∀ {r} (p : RAMProgram r), (advQuerySitesAux 0 p).length ≤ p.length :=
     fun p => le_trans (Nat.le_add_right _ _) (advQH_sum_le_length 0 p)
   exact ⟨le_trans h1 (by decide), hTot, (hQLe _).trans hI, (hQLe _).trans hH, (hQLe _).trans hF,
-    advDispFuel_le_of_lt_pow (by decide) (by have := (hQLe _).trans hI; omega : _ < 2 ^ 9),
-    advDispFuel_le_of_lt_pow (by decide) (by have := (hQLe _).trans hH; omega : _ < 2 ^ 17),
-    advDispFuel_le_of_lt_pow (by decide) (by have := (hQLe _).trans hF; omega : _ < 2 ^ 7)⟩
+    advDispFuel_le_of_lt_pow (by decide) (by have := (hQLe _).trans hI; bound_solve : _ < 2 ^ 9),
+    advDispFuel_le_of_lt_pow (by decide) (by have := (hQLe _).trans hH; bound_solve : _ < 2 ^ 17),
+    advDispFuel_le_of_lt_pow (by decide) (by have := (hQLe _).trans hF; bound_solve : _ < 2 ^ 7)⟩
 
 end ConcreteRelocStats
 

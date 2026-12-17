@@ -30,13 +30,14 @@ remapping (`codeAtomLoaded_call26_map_eq`):
 3. **Crate-Monomorphized `RawVec` Templates**:
    - `184` B `RawVecInner::finish_grow` (`x8 = sret`, arbitrary `(elemAlign, elemSize)`):
      `crate_finish_grow_atom_ok`,
-   - `128` B `RawVecInner::do_reserve_and_handle` (`u8`): `crate_do_reserve_u8_atom_ok`,
+   - `128` B `RawVecInner::do_reserve_and_handle` (`u8`): `crate_do_reserve_u8_atom_ok` and
+     dangling-pointer-agnostic `crate_do_reserve_u8_dangling_atom_ok`,
    - `104` B `RawVec<T>::grow_one` (`elemAlign = 8, elemSize = 32, minCap = 4`):
-     `crate_grow_one_32_align8_atom_ok` and typed lifting `crate_grow_one_32_align8_typed_atom_ok`.
+     `crate_grow_one_32_align8_atom_ok`, `crate_grow_one_32_align8_typed_atom_ok`, and their
+     dangling-pointer-agnostic variants (`*_dangling_atom_ok`).
 -/
 
 set_option autoImplicit false
-set_option maxHeartbeats 400000
 
 public section
 
@@ -896,6 +897,27 @@ abbrev crateGrowOne32Align8PoolSpec {B : Type} {onExit : ProcessOutcome → Prop
     (maxReq : Nat := Mallocng.Pure.MAX_MALLOC_REQ) : AbiSpec :=
   rawVecGrowOnePoolSpec ops selfPtr oldPtr 8 32 4 oldCap bs b 112 maxReq
 
+private def crateRawVecIn (block : BitVec 64 → Nat → SepProp) (elemSize : Nat)
+    (selfPtr : BitVec 64) (cap : Nat) (ptr : BitVec 64) (bs : List (BitVec 8))
+    (maxReq : Nat) : SepProp :=
+  ⌜selfPtr ≠ 0#64 ∧ selfPtr.toNat % 8 = 0 ∧ selfPtr.toNat + 16 ≤ 2 ^ 64⌝ ∗
+  ptsToU64 selfPtr .full (BitVec.ofNat 64 cap) ∗
+  ptsToU64 (selfPtr + 8#64) .full ptr ∗
+  if 0 < cap then RustVecBufOwn block elemSize cap ptr bs maxReq else ⌜bs = []⌝
+
+private theorem rustRawVecAt_entails_crateRawVecIn (block : BitVec 64 → Nat → SepProp)
+    (elemSize : Nat) (selfPtr : BitVec 64) (cap : Nat) (ptr : BitVec 64)
+    (bs : List (BitVec 8)) (maxReq : Nat) :
+    RustRawVecAt block elemSize selfPtr cap ptr bs maxReq ⊢
+    crateRawVecIn block elemSize selfPtr cap ptr bs maxReq := by
+  unfold RustRawVecAt crateRawVecIn
+  refine sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ ?_))
+  by_cases hpos : 0 < cap
+  · simp only [hpos, ↓reduceIte]; exact Entails.rfl
+  · obtain rfl : cap = 0 := by omega
+    simp only [Nat.lt_irrefl, ↓reduceIte, RustVecBufOwn.zero_eq]
+    exact sepConj_elim_right _ _
+
 private def crateFinishGrowCanonSpec {B : Type} (heap : B → SepProp)
     (block : BitVec 64 → Nat → SepProp)
     (canAlloc : B → Nat → Nat → Prop) (afterAlloc : B → Nat → B)
@@ -913,7 +935,7 @@ private def crateFinishGrowCanonSpec {B : Type} (heap : B → SepProp)
       1 ≤ elemSize ∧ elemAlign ≤ 16 ∧ elemAlign ≤ elemSize ∧
       1 ≤ newCap ∧ oldCap ≤ newCap ∧ newReq ≤ maxReq ∧ newReq ≤ 2 ^ 62 ∧ can⌝ ∗
     ptsToUninit rb.x8 24 ∗
-    RustRawVecAt block elemSize selfPtr oldCap oldPtr bs maxReq ∗
+    crateRawVecIn block elemSize selfPtr oldCap oldPtr bs maxReq ∗
     heap b
   post := fun rb _ =>
     let newReq := elemSize * newCap
@@ -961,7 +983,7 @@ private theorem crate_finish_grow_canon_ok {B : Type} {onExit : ProcessOutcome �
   refine reaches_pure_4th_go fun ⟨hx0, hx1, hx2, hx3, hx8_nz, hx8_al, hx8_bnd, hsz1, hal16,
     hal_le, hnew1, hold_le, hmax, hreq62, hcan⟩ => ?_
   subst hx0
-  unfold RustRawVecAt
+  unfold crateRawVecIn
   refine Reaches.mono_pre
     (by sep_perm :
       ctx ∗ regsOwn rb ∗ StackBelow rb.sp (48 + Nat.max sAlloc sRealloc) ∗
@@ -969,13 +991,15 @@ private theorem crate_finish_grow_canon_ok {B : Type} {onExit : ProcessOutcome �
         (⌜rb.x0 ≠ 0#64 ∧ rb.x0.toNat % 8 = 0 ∧ rb.x0.toNat + 16 ≤ 2 ^ 64⌝ ∗
           ptsToU64 rb.x0 .full (BitVec.ofNat 64 oldCap) ∗
           ptsToU64 (rb.x0 + 8#64) .full oldPtr ∗
-          RustVecBufOwn block elemSize oldCap oldPtr bs maxReq) ∗ heap b ⊢
+          (if 0 < oldCap then RustVecBufOwn block elemSize oldCap oldPtr bs maxReq else ⌜bs = []⌝)) ∗
+        heap b ⊢
       ⌜rb.x0 ≠ 0#64 ∧ rb.x0.toNat % 8 = 0 ∧ rb.x0.toNat + 16 ≤ 2 ^ 64⌝ ∗
         (ctx ∗ regsOwn rb ∗ StackBelow rb.sp (48 + Nat.max sAlloc sRealloc) ∗
           ptsToUninit rb.x8 24 ∗
           ptsToU64 rb.x0 .full (BitVec.ofNat 64 oldCap) ∗
           ptsToU64 (rb.x0 + 8#64) .full oldPtr ∗
-          RustVecBufOwn block elemSize oldCap oldPtr bs maxReq ∗ heap b)) ?_
+          (if 0 < oldCap then RustVecBufOwn block elemSize oldCap oldPtr bs maxReq else ⌜bs = []⌝) ∗
+          heap b)) ?_
   refine Reaches.pure_left fun ⟨hv_nz, hv_al, hv_bnd⟩ => ?_
   let oldReq := elemSize * oldCap
   let newReq := elemSize * newCap
@@ -1054,17 +1078,9 @@ private theorem crate_finish_grow_canon_ok {B : Type} {onExit : ProcessOutcome �
             exact reaches_contradict_false_go (by sep_cancel)
       · obtain rfl : oldCap = 0 := by omega
         simp only [Nat.lt_irrefl, ↓reduceIte] at hcan ⊢
-        rw [RustVecBufOwn.zero_eq]
         refine Reaches.mono_pre (by sep_perm : _ ⊢ ⌜bs = []⌝ ∗ _) ?_
         refine Reaches.pure_left fun hbs => ?_
         subst hbs
-        refine Reaches.mono_pre
-          (by sep_perm : _ ⊢
-            ⌜([] : List (BitVec 8)).length ≤ 0 ∧ 0 ≤ maxReq ∧ oldPtr ≠ 0#64 ∧
-              oldPtr.toNat < 2 ^ 63 ∧
-              (0 < 0 → oldPtr.toNat % 16 = 0 ∧ oldPtr.toNat + 0 ≤ USER_VA_LIMIT ∧
-                oldPtr.toNat + 0 ≤ 2 ^ 64)⌝ ∗ _) ?_
-        refine Reaches.pure_left fun _ => ?_
         sym_steps
         sym_branch hbr_new0
         · exfalso; rw [hmul_new] at hbr_new0; simp only [beq_iff_eq] at hbr_new0
@@ -1095,15 +1111,15 @@ private theorem crate_finish_grow_canon_ok {B : Type} {onExit : ProcessOutcome �
             simp only [hbr_nz, ne_eq, not_true_eq_false, false_and]
             exact reaches_contradict_false_go (by sep_cancel)
 
-private theorem fold_raw_vec_entails (block : BitVec 64 → Nat → SepProp)
+private theorem fold_crate_raw_vec_in_entails (block : BitVec 64 → Nat → SepProp)
     (elemSize : Nat) (selfPtr : BitVec 64) (cap : Nat) (ptr : BitVec 64)
     (bs : List (BitVec 8)) (maxReq : Nat)
     (hself : selfPtr ≠ 0#64 ∧ selfPtr.toNat % 8 = 0 ∧ selfPtr.toNat + 16 ≤ 2 ^ 64) :
     (ptsToU64 selfPtr .full (BitVec.ofNat 64 cap) ∗
       ptsToU64 (selfPtr + 8#64) .full ptr ∗
-      RustVecBufOwn block elemSize cap ptr bs maxReq) ⊢
-    RustRawVecAt block elemSize selfPtr cap ptr bs maxReq := by
-  unfold RustRawVecAt
+      if 0 < cap then RustVecBufOwn block elemSize cap ptr bs maxReq else ⌜bs = []⌝) ⊢
+    crateRawVecIn block elemSize selfPtr cap ptr bs maxReq := by
+  unfold crateRawVecIn
   exact pure_sepConj_intro_left hself Entails.rfl
 
 private theorem crate_do_reserve_u8_canon_ok {B : Type} {onExit : ProcessOutcome → Prop}
@@ -1130,8 +1146,13 @@ private theorem crate_do_reserve_u8_canon_ok {B : Type} {onExit : ProcessOutcome
         pre := fun rb =>
           let newCap := Pure.rawVecGrowCap oldCap (rb.x1.toNat + rb.x2.toNat)
           let can := if 0 < oldCap then canRealloc b oldCap newCap 1 else canAlloc b newCap 1
-          ⌜rb.x0 = selfPtr ∧ newCap ≤ maxReq ∧ newCap ≤ 2 ^ 62 ∧ can⌝ ∗
-          RustRawVecAt block 1 selfPtr oldCap oldPtr bs maxReq ∗ heap b
+          ⌜rb.x0 = selfPtr ∧
+            selfPtr ≠ 0#64 ∧ selfPtr.toNat % 8 = 0 ∧ selfPtr.toNat + 16 ≤ 2 ^ 64 ∧
+            newCap ≤ maxReq ∧ newCap ≤ 2 ^ 62 ∧ can⌝ ∗
+          ptsToU64 selfPtr .full (BitVec.ofNat 64 oldCap) ∗
+          ptsToU64 (selfPtr + 8#64) .full oldPtr ∗
+          (if 0 < oldCap then RustVecBufOwn block 1 oldCap oldPtr bs maxReq else ⌜bs = []⌝) ∗
+          heap b
         post := fun rb _ =>
           let newCap := Pure.rawVecGrowCap oldCap (rb.x1.toNat + rb.x2.toNat)
           let b' := if 0 < oldCap then afterRealloc b oldCap newCap else afterAlloc b newCap
@@ -1140,7 +1161,7 @@ private theorem crate_do_reserve_u8_canon_ok {B : Type} {onExit : ProcessOutcome
   have hven_call := hven_dr 0x48
   apply AbiCallOk.of_exact_stack; intro rb hsp
   dsimp only []
-  refine reaches_pure_4th_go fun ⟨hx0, hmax, hnew62, hcan⟩ => ?_
+  refine reaches_pure_4th_go fun ⟨hx0, hv_nz, hv_al, hv_bnd, hmax, hnew62, hcan⟩ => ?_
   subst hx0
   let newCap := Pure.rawVecGrowCap oldCap (rb.x1.toNat + rb.x2.toNat)
   have hsum_lt64 : rb.x1.toNat + rb.x2.toNat < 2 ^ 64 := by
@@ -1151,8 +1172,6 @@ private theorem crate_do_reserve_u8_canon_ok {B : Type} {onExit : ProcessOutcome
   have hfg := crate_finish_grow_canon_ok heap block canAlloc afterAlloc canRealloc afterRealloc
     sAlloc sRealloc rb.x0 oldPtr 1 1 oldCap newCap bs b maxReq
     hven_fg hshim halloc (by simpa only [Nat.one_mul] using hrealloc) hcode_fg
-  unfold RustRawVecAt
-  refine reaches_pure_4th_nested fun ⟨hv_nz, hv_al, hv_bnd⟩ => ?_
   sym_stack_alloc 64; sym_steps
   sym_branch hbr_ovf
   · exfalso; simp at hbr_ovf; omega
@@ -1178,12 +1197,12 @@ private theorem crate_do_reserve_u8_canon_ok {B : Type} {onExit : ProcessOutcome
       (Entails.trans (by sep_perm : _ ⊢
         (ptsToU64 rb.x0 .full (BitVec.ofNat 64 oldCap) ∗
           ptsToU64 (rb.x0 + 8#64) .full oldPtr ∗
-          RustVecBufOwn block 1 oldCap oldPtr bs maxReq) ∗ _)
-        (sepConj_mono_left _ (fold_raw_vec_entails block 1 rb.x0 oldCap oldPtr bs maxReq
+          if 0 < oldCap then RustVecBufOwn block 1 oldCap oldPtr bs maxReq else ⌜bs = []⌝) ∗ _)
+        (sepConj_mono_left _ (fold_crate_raw_vec_in_entails block 1 rb.x0 oldCap oldPtr bs maxReq
           ⟨hv_nz, hv_al, hv_bnd⟩))) ?_
     sym_call hfg; sym_open_inv as ⟨newPtr⟩
     sym_steps; sym_stack_free; sym_ret
-    simp only [Nat.one_mul]
+    unfold RustRawVecAt; simp only [Nat.one_mul]
     sym_pack_post [newPtr]
 
 private theorem crate_grow_one_32_align8_canon_ok {B : Type} {onExit : ProcessOutcome → Prop}
@@ -1213,8 +1232,13 @@ private theorem crate_grow_one_32_align8_canon_ok {B : Type} {onExit : ProcessOu
     AbiCallOk onExit (pl.atomAddr crateGrowOne32Align8CanonAtom.id) ctx
       { stackNeed := 112 + Nat.max sAlloc sRealloc
         pre := fun rb =>
-          ⌜rb.x0 = selfPtr ∧ 32 * newCap ≤ maxReq ∧ 32 * newCap ≤ 2 ^ 62 ∧ can⌝ ∗
-          RustRawVecAt block 32 selfPtr oldCap oldPtr bs maxReq ∗ heap b
+          ⌜rb.x0 = selfPtr ∧
+            selfPtr ≠ 0#64 ∧ selfPtr.toNat % 8 = 0 ∧ selfPtr.toNat + 16 ≤ 2 ^ 64 ∧
+            32 * newCap ≤ maxReq ∧ 32 * newCap ≤ 2 ^ 62 ∧ can⌝ ∗
+          ptsToU64 selfPtr .full (BitVec.ofNat 64 oldCap) ∗
+          ptsToU64 (selfPtr + 8#64) .full oldPtr ∗
+          (if 0 < oldCap then RustVecBufOwn block 32 oldCap oldPtr bs maxReq else ⌜bs = []⌝) ∗
+          heap b
         post := fun _ _ =>
           ∃ₛ newPtr : BitVec 64,
             RustRawVecAt block 32 selfPtr newCap newPtr bs maxReq ∗ heap b' } := by
@@ -1224,15 +1248,13 @@ private theorem crate_grow_one_32_align8_canon_ok {B : Type} {onExit : ProcessOu
   have hnew_dbl : 2 * oldCap ≤ newCap := Pure.rawVecGrowOneCap_ge_double 4 oldCap
   apply AbiCallOk.of_exact_stack; intro rb hsp
   dsimp only []
-  refine reaches_pure_4th_go fun ⟨hx0, hmax, hreq62, hcan⟩ => ?_
+  refine reaches_pure_4th_go fun ⟨hx0, hv_nz, hv_al, hv_bnd, hmax, hreq62, hcan⟩ => ?_
   subst hx0
   have halign8 : (BitVec.zeroExtend 64 (BitVec.truncate 32 8#64)).toNat = 8 := rfl
   have hsize32 : (BitVec.zeroExtend 64 (BitVec.truncate 32 32#64)).toNat = 32 := rfl
   have hfg := crate_finish_grow_canon_ok heap block canAlloc afterAlloc canRealloc afterRealloc
     sAlloc sRealloc rb.x0 oldPtr 8 32 oldCap newCap bs b maxReq
     hven_fg hshim halloc hrealloc hcode_fg
-  unfold RustRawVecAt
-  refine reaches_pure_4th_nested fun ⟨hv_nz, hv_al, hv_bnd⟩ => ?_
   sym_stack_alloc 64; sym_steps
   have hgrow := grow_one_cap_reg_min4 (oldCap := oldCap) (by omega)
   dsimp only [] at hgrow; rw [hgrow]
@@ -1253,11 +1275,12 @@ private theorem crate_grow_one_32_align8_canon_ok {B : Type} {onExit : ProcessOu
     (Entails.trans (by sep_perm : _ ⊢
       (ptsToU64 rb.x0 .full (BitVec.ofNat 64 oldCap) ∗
         ptsToU64 (rb.x0 + 8#64) .full oldPtr ∗
-        RustVecBufOwn block 32 oldCap oldPtr bs maxReq) ∗ _)
-      (sepConj_mono_left _ (fold_raw_vec_entails block 32 rb.x0 oldCap oldPtr bs maxReq
+        if 0 < oldCap then RustVecBufOwn block 32 oldCap oldPtr bs maxReq else ⌜bs = []⌝) ∗ _)
+      (sepConj_mono_left _ (fold_crate_raw_vec_in_entails block 32 rb.x0 oldCap oldPtr bs maxReq
         ⟨hv_nz, hv_al, hv_bnd⟩))) ?_
   sym_call hfg; sym_open_inv as ⟨newPtr⟩
   sym_steps; sym_stack_free; sym_ret
+  unfold RustRawVecAt
   sym_pack_post [newPtr]
 
 private def crateRawVecCanonPlacement (pl : LinkPlacement) (fgId drId goId : AtomId) :
@@ -1300,7 +1323,7 @@ theorem crate_finish_grow_atom_ok {B : Type} {onExit : ProcessOutcome → Prop}
   let pl' := crateRawVecCanonPlacement pl fgAtom.id fgAtom.id fgAtom.id
   have hcode' : ctx ⊢ CodeAtomLoaded crateFinishGrowCanonAtom pl' := by
     rw [← codeAtomLoaded_crate_fg_eq fgAtom.id fgAtom.id hok hven]; exact hcode
-  exact crate_finish_grow_canon_ok (pl := pl') ops.Heap ops.Block
+  have hcore := crate_finish_grow_canon_ok (pl := pl') ops.Heap ops.Block
     ops.CanAlloc ops.afterAlloc ops.CanRealloc ops.afterRealloc
     ops.allocStackNeed ops.reallocStackNeed selfPtr oldPtr elemAlign elemSize oldCap newCap bs b maxReq
     (fun _ => rfl)
@@ -1308,10 +1331,19 @@ theorem crate_finish_grow_atom_ok {B : Type} {onExit : ProcessOutcome → Prop}
     (AbiCallOk.mono_ctx hops_ctx (ops.rust_alloc_ok b))
     (AbiCallOk.mono_ctx hops_ctx (ops.rust_realloc_ok oldPtr bs (elemSize * oldCap) b))
     hcode'
+  have haddr : pl'.atomAddr crateFinishGrowCanonAtom.id = pl.atomAddr fgAtom.id := rfl
+  rw [haddr] at hcore
+  apply AbiCallOk.of_exact_stack; intro rb hsp
+  refine Reaches.mono_pre ?_ (hcore rb _ hsp (Nat.le_refl _))
+  dsimp only [crateFinishGrowPoolSpec, crateFinishGrowCanonSpec, RawVecPoolOps.CanGrow]
+  refine sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
+    (sepConj_mono_right _ (sepConj_mono_right _
+      (sepConj_mono_left _ (rustRawVecAt_entails_crateRawVecIn ops.Block elemSize selfPtr oldCap oldPtr bs maxReq))))))
 
-/-- Crate-generic pool-polymorphic theorem for any crate's 128-byte `u8`
-    `RawVecInner::do_reserve_and_handle` atom over any `ops : RawVecPoolOps B onExit pl`. -/
-theorem crate_do_reserve_u8_atom_ok {B : Type} {onExit : ProcessOutcome → Prop}
+/-- Dangling-pointer-agnostic variant of `crate_do_reserve_u8_atom_ok`: when `oldCap = 0`, no
+    pointer-range invariant (`oldPtr.toNat < 2 ^ 63`) is required on `oldPtr` because `finish_grow`
+    never inspects `self.ptr` on the fresh-allocation path. -/
+theorem crate_do_reserve_u8_dangling_atom_ok {B : Type} {onExit : ProcessOutcome → Prop}
     {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
     (ops : RawVecPoolOps B onExit pl) (fgAtom drAtom : CodeAtom)
     (hok : CrateDoReserveU8AtomsOk fgAtom drAtom)
@@ -1323,7 +1355,22 @@ theorem crate_do_reserve_u8_atom_ok {B : Type} {onExit : ProcessOutcome → Prop
     (hcode_fg : ctx ⊢ CodeAtomLoaded fgAtom pl)
     (hcode_dr : ctx ⊢ CodeAtomLoaded drAtom pl) :
     AbiCallOk onExit (pl.atomAddr drAtom.id) ctx
-      (crateDoReserveU8PoolSpec ops selfPtr oldPtr oldCap bs b maxReq) := by
+      { stackNeed := 112 + Nat.max ops.allocStackNeed ops.reallocStackNeed
+        pre := fun rb =>
+          let newCap := Pure.rawVecGrowCap oldCap (rb.x1.toNat + rb.x2.toNat)
+          ⌜rb.x0 = selfPtr ∧
+            selfPtr ≠ 0#64 ∧ selfPtr.toNat % 8 = 0 ∧ selfPtr.toNat + 16 ≤ 2 ^ 64 ∧
+            newCap ≤ maxReq ∧ newCap ≤ 2 ^ 62 ∧
+            ops.CanGrow b 1 1 oldCap newCap⌝ ∗
+          ptsToU64 selfPtr .full (BitVec.ofNat 64 oldCap) ∗
+          ptsToU64 (selfPtr + 8#64) .full oldPtr ∗
+          (if 0 < oldCap then RustVecBufOwn ops.Block 1 oldCap oldPtr bs maxReq else ⌜bs = []⌝) ∗
+          ops.Heap b
+        post := fun rb _ =>
+          let newCap := Pure.rawVecGrowCap oldCap (rb.x1.toNat + rb.x2.toNat)
+          ∃ₛ newPtr : BitVec 64,
+            RustRawVecAt ops.Block 1 selfPtr newCap newPtr bs maxReq ∗
+            ops.Heap (ops.afterGrow b 1 oldCap newCap) } := by
   let pl' := crateRawVecCanonPlacement pl fgAtom.id drAtom.id drAtom.id
   have hdr_eq : CodeAtomLoaded drAtom pl = CodeAtomLoaded crateDoReserveU8CanonAtom pl' := by
     refine codeAtomLoaded_call26_map_eq drAtom crateDoReserveU8CanonAtom pl pl'
@@ -1357,12 +1404,49 @@ theorem crate_do_reserve_u8_atom_ok {B : Type} {onExit : ProcessOutcome → Prop
     hcode_dr' hcode_fg'
   have haddr : pl'.atomAddr crateDoReserveU8CanonAtom.id = pl.atomAddr drAtom.id := rfl
   rw [haddr] at hcore
-  simpa [crateDoReserveU8PoolSpec, RawVecPoolOps.CanGrow, RawVecPoolOps.afterGrow,
-    Nat.one_mul] using hcore
+  simpa [RawVecPoolOps.CanGrow, RawVecPoolOps.afterGrow, Nat.one_mul] using hcore
 
-/-- Crate-generic pool-polymorphic theorem for any crate's 104-byte `RawVec<T>::grow_one` atom
-    for 32-byte, 8-byte-aligned element types `T` over any `ops : RawVecPoolOps B onExit pl`. -/
-theorem crate_grow_one_32_align8_atom_ok {B : Type} {onExit : ProcessOutcome → Prop}
+/-- Crate-generic pool-polymorphic theorem for any crate's 128-byte `u8`
+    `RawVecInner::do_reserve_and_handle` atom over any `ops : RawVecPoolOps B onExit pl`. -/
+theorem crate_do_reserve_u8_atom_ok {B : Type} {onExit : ProcessOutcome → Prop}
+    {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
+    (ops : RawVecPoolOps B onExit pl) (fgAtom drAtom : CodeAtom)
+    (hok : CrateDoReserveU8AtomsOk fgAtom drAtom)
+    (hven_fg : ∀ off, pl.veneerAt fgAtom.id off = none)
+    (hven_dr : ∀ off, pl.veneerAt drAtom.id off = none)
+    (selfPtr oldPtr : BitVec 64) (oldCap : Nat) (bs : List (BitVec 8)) (b : B)
+    (maxReq : Nat := Mallocng.Pure.MAX_MALLOC_REQ)
+    (hops_ctx : ctx ⊢ ops.Ctx)
+    (hcode_fg : ctx ⊢ CodeAtomLoaded fgAtom pl)
+    (hcode_dr : ctx ⊢ CodeAtomLoaded drAtom pl) :
+    AbiCallOk onExit (pl.atomAddr drAtom.id) ctx
+      (crateDoReserveU8PoolSpec ops selfPtr oldPtr oldCap bs b maxReq) := by
+  have hbase := crate_do_reserve_u8_dangling_atom_ok ops fgAtom drAtom hok hven_fg hven_dr
+    selfPtr oldPtr oldCap bs b maxReq hops_ctx hcode_fg hcode_dr
+  apply AbiCallOk.of_exact_stack; intro rb hsp
+  dsimp only [crateDoReserveU8PoolSpec]
+  refine reaches_pure_4th_go fun ⟨hx0, hmax, hnew62, hcan⟩ => ?_
+  have hconv := rustRawVecAt_entails_crateRawVecIn ops.Block 1 selfPtr oldCap oldPtr bs maxReq
+  unfold crateRawVecIn at hconv
+  refine Reaches.mono_pre
+    (Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
+      (sepConj_mono_left _ hconv))))
+      (by sep_perm : _ ⊢
+        ⌜selfPtr ≠ 0#64 ∧ selfPtr.toNat % 8 = 0 ∧ selfPtr.toNat + 16 ≤ 2 ^ 64⌝ ∗ _)) ?_
+  refine Reaches.pure_left fun ⟨hs_nz, hs_al, hs_bnd⟩ => ?_
+  refine Reaches.mono_pre ?_ (hbase rb _ hsp (Nat.le_refl _))
+  dsimp only []
+  have hp : rb.x0 = selfPtr ∧
+      selfPtr ≠ 0#64 ∧ selfPtr.toNat % 8 = 0 ∧ selfPtr.toNat + 16 ≤ 2 ^ 64 ∧
+      Pure.rawVecGrowCap oldCap (rb.x1.toNat + rb.x2.toNat) ≤ maxReq ∧
+      Pure.rawVecGrowCap oldCap (rb.x1.toNat + rb.x2.toNat) ≤ 2 ^ 62 ∧
+      ops.CanGrow b 1 1 oldCap (Pure.rawVecGrowCap oldCap (rb.x1.toNat + rb.x2.toNat)) :=
+    ⟨hx0, hs_nz, hs_al, hs_bnd, hmax, hnew62, hcan⟩
+  sep_frame
+
+/-- Dangling-pointer-agnostic variant of `crate_grow_one_32_align8_atom_ok`: when `oldCap = 0`, no
+    pointer-range invariant (`oldPtr.toNat < 2 ^ 63`) is required on `oldPtr`. -/
+theorem crate_grow_one_32_align8_dangling_atom_ok {B : Type} {onExit : ProcessOutcome → Prop}
     {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
     (ops : RawVecPoolOps B onExit pl) (fgAtom goAtom : CodeAtom)
     (hok : CrateGrowOne32Align8AtomsOk fgAtom goAtom)
@@ -1373,8 +1457,22 @@ theorem crate_grow_one_32_align8_atom_ok {B : Type} {onExit : ProcessOutcome →
     (hops_ctx : ctx ⊢ ops.Ctx)
     (hcode_fg : ctx ⊢ CodeAtomLoaded fgAtom pl)
     (hcode_go : ctx ⊢ CodeAtomLoaded goAtom pl) :
+    let newCap := Pure.rawVecGrowOneCap 4 oldCap
     AbiCallOk onExit (pl.atomAddr goAtom.id) ctx
-      (crateGrowOne32Align8PoolSpec ops selfPtr oldPtr oldCap bs b maxReq) := by
+      { stackNeed := 112 + Nat.max ops.allocStackNeed ops.reallocStackNeed
+        pre := fun rb =>
+          ⌜rb.x0 = selfPtr ∧
+            selfPtr ≠ 0#64 ∧ selfPtr.toNat % 8 = 0 ∧ selfPtr.toNat + 16 ≤ 2 ^ 64 ∧
+            32 * newCap ≤ maxReq ∧ 32 * newCap ≤ 2 ^ 62 ∧
+            ops.CanGrow b 8 32 oldCap newCap⌝ ∗
+          ptsToU64 selfPtr .full (BitVec.ofNat 64 oldCap) ∗
+          ptsToU64 (selfPtr + 8#64) .full oldPtr ∗
+          (if 0 < oldCap then RustVecBufOwn ops.Block 32 oldCap oldPtr bs maxReq else ⌜bs = []⌝) ∗
+          ops.Heap b
+        post := fun _ _ =>
+          ∃ₛ newPtr : BitVec 64,
+            RustRawVecAt ops.Block 32 selfPtr newCap newPtr bs maxReq ∗
+            ops.Heap (ops.afterGrow b 32 oldCap newCap) } := by
   let pl' := crateRawVecCanonPlacement pl fgAtom.id goAtom.id goAtom.id
   have hgo_eq : CodeAtomLoaded goAtom pl = CodeAtomLoaded crateGrowOne32Align8CanonAtom pl' := by
     refine codeAtomLoaded_call26_map_eq goAtom crateGrowOne32Align8CanonAtom pl pl'
@@ -1407,14 +1505,52 @@ theorem crate_grow_one_32_align8_atom_ok {B : Type} {onExit : ProcessOutcome →
     hcode_go' hcode_fg'
   have haddr : pl'.atomAddr crateGrowOne32Align8CanonAtom.id = pl.atomAddr goAtom.id := rfl
   rw [haddr] at hcore
-  simpa [crateGrowOne32Align8PoolSpec, rawVecGrowOnePoolSpec, RawVecPoolOps.CanGrow,
-    RawVecPoolOps.afterGrow] using hcore
+  simpa [RawVecPoolOps.CanGrow, RawVecPoolOps.afterGrow] using hcore
 
-/-- Typed `RustTypedRawVecAt` lifting of `crate_grow_one_32_align8_atom_ok` for any 32-byte,
-    8-byte-aligned element type `α` whose per-element ownership materializes to 32 flat bytes
-    (via `hmat`) and restores via `|==>` (via `hrest`). -/
-theorem crate_grow_one_32_align8_typed_atom_ok {α W B : Type} {onExit : ProcessOutcome → Prop}
+/-- Crate-generic pool-polymorphic theorem for any crate's 104-byte `RawVec<T>::grow_one` atom
+    for 32-byte, 8-byte-aligned element types `T` over any `ops : RawVecPoolOps B onExit pl`. -/
+theorem crate_grow_one_32_align8_atom_ok {B : Type} {onExit : ProcessOutcome → Prop}
     {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
+    (ops : RawVecPoolOps B onExit pl) (fgAtom goAtom : CodeAtom)
+    (hok : CrateGrowOne32Align8AtomsOk fgAtom goAtom)
+    (hven_fg : ∀ off, pl.veneerAt fgAtom.id off = none)
+    (hven_go : ∀ off, pl.veneerAt goAtom.id off = none)
+    (selfPtr oldPtr : BitVec 64) (oldCap : Nat) (bs : List (BitVec 8)) (b : B)
+    (maxReq : Nat := Mallocng.Pure.MAX_MALLOC_REQ)
+    (hops_ctx : ctx ⊢ ops.Ctx)
+    (hcode_fg : ctx ⊢ CodeAtomLoaded fgAtom pl)
+    (hcode_go : ctx ⊢ CodeAtomLoaded goAtom pl) :
+    AbiCallOk onExit (pl.atomAddr goAtom.id) ctx
+      (crateGrowOne32Align8PoolSpec ops selfPtr oldPtr oldCap bs b maxReq) := by
+  have hbase := crate_grow_one_32_align8_dangling_atom_ok ops fgAtom goAtom hok hven_fg hven_go
+    selfPtr oldPtr oldCap bs b maxReq hops_ctx hcode_fg hcode_go
+  apply AbiCallOk.of_exact_stack; intro rb hsp
+  dsimp only [crateGrowOne32Align8PoolSpec, rawVecGrowOnePoolSpec]
+  refine reaches_pure_4th_go fun ⟨hx0, hmax, hreq62, hcan⟩ => ?_
+  have hconv := rustRawVecAt_entails_crateRawVecIn ops.Block 32 selfPtr oldCap oldPtr bs maxReq
+  unfold crateRawVecIn at hconv
+  refine Reaches.mono_pre
+    (Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
+      (sepConj_mono_left _ hconv))))
+      (by sep_perm : _ ⊢
+        ⌜selfPtr ≠ 0#64 ∧ selfPtr.toNat % 8 = 0 ∧ selfPtr.toNat + 16 ≤ 2 ^ 64⌝ ∗ _)) ?_
+  refine Reaches.pure_left fun ⟨hs_nz, hs_al, hs_bnd⟩ => ?_
+  refine Reaches.mono_pre ?_ (hbase rb _ hsp (Nat.le_refl _))
+  dsimp only []
+  have hp : rb.x0 = selfPtr ∧
+      selfPtr ≠ 0#64 ∧ selfPtr.toNat % 8 = 0 ∧ selfPtr.toNat + 16 ≤ 2 ^ 64 ∧
+      32 * Pure.rawVecGrowOneCap 4 oldCap ≤ maxReq ∧
+      32 * Pure.rawVecGrowOneCap 4 oldCap ≤ 2 ^ 62 ∧
+      ops.CanGrow b 8 32 oldCap (Pure.rawVecGrowOneCap 4 oldCap) :=
+    ⟨hx0, hs_nz, hs_al, hs_bnd, hmax, hreq62, hcan⟩
+  sep_frame
+
+/-- Dangling-pointer-agnostic typed lifting of `crate_grow_one_32_align8_dangling_atom_ok` for any
+    32-byte, 8-byte-aligned element type `α` whose per-element ownership materializes to 32 flat
+    bytes (via `hmat`) and restores via `|==>` (via `hrest`). When `oldCap = 0`, no pointer-range
+    invariant (`oldPtr.toNat < 2 ^ 63`) is required on `oldPtr`. -/
+theorem crate_grow_one_32_align8_typed_dangling_atom_ok {α W B : Type}
+    {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
     (ops : RawVecPoolOps B onExit pl) (fgAtom goAtom : CodeAtom)
     (hok : CrateGrowOne32Align8AtomsOk fgAtom goAtom)
     (hven_fg : ∀ off, pl.veneerAt fgAtom.id off = none)
@@ -1439,9 +1575,14 @@ theorem crate_grow_one_32_align8_typed_atom_ok {α W B : Type} {onExit : Process
     AbiCallOk onExit (pl.atomAddr goAtom.id) ctx
       { stackNeed := 112 + Nat.max ops.allocStackNeed ops.reallocStackNeed
         pre := fun rb =>
-          ⌜rb.x0 = selfPtr ∧ 32 * newCap ≤ maxReq ∧ 32 * newCap ≤ 2 ^ 62 ∧
+          ⌜rb.x0 = selfPtr ∧
+            selfPtr ≠ 0#64 ∧ selfPtr.toNat % 8 = 0 ∧ selfPtr.toNat + 16 ≤ 2 ^ 64 ∧
+            32 * newCap ≤ maxReq ∧ 32 * newCap ≤ 2 ^ 62 ∧
             ops.CanGrow b 8 32 oldCap newCap⌝ ∗
-          RustTypedRawVecAt ops.Block 32 elemOwn selfPtr oldCap oldPtr xs maxReq ∗
+          ptsToU64 selfPtr .full (BitVec.ofNat 64 oldCap) ∗
+          ptsToU64 (selfPtr + 8#64) .full oldPtr ∗
+          (if 0 < oldCap then RustTypedVecBufOwn ops.Block 32 elemOwn oldCap oldPtr xs maxReq
+           else ⌜xs = []⌝) ∗
           ops.Heap b
         post := fun _ _ =>
           ∃ₛ newPtr : BitVec 64,
@@ -1452,11 +1593,10 @@ theorem crate_grow_one_32_align8_typed_atom_ok {α W B : Type} {onExit : Process
   have hnew_dbl : 2 * oldCap ≤ newCap := Pure.rawVecGrowOneCap_ge_double 4 oldCap
   apply AbiCallOk.of_exact_stack; intro rb hsp
   dsimp only []
-  refine reaches_pure_4th_go fun ⟨hx0, hmax, hreq62, hcan⟩ => ?_
-  unfold RustTypedRawVecAt
-  refine reaches_pure_4th_nested fun ⟨hself_nz, hself_al, hself_bnd⟩ => ?_
+  refine reaches_pure_4th_go fun ⟨hx0, hself_nz, hself_al, hself_bnd, hmax, hreq62, hcan⟩ => ?_
   by_cases hold_pos : 0 < oldCap
-  · rw [RustTypedVecBufOwn.pos_eq hold_pos]
+  · simp only [hold_pos, ↓reduceIte]
+    rw [RustTypedVecBufOwn.pos_eq hold_pos]
     refine Reaches.mono_pre
       (by sep_perm : _ ⊢
         ⌜xs.length ≤ oldCap ∧ 32 * oldCap ≤ maxReq ∧ oldPtr ≠ 0#64 ∧ oldPtr.toNat < 2 ^ 63 ∧
@@ -1560,6 +1700,7 @@ theorem crate_grow_one_32_align8_typed_atom_ok {α W B : Type} {onExit : Process
               ops.Heap (ops.afterGrow b 32 oldCap newCap))) ?_
       refine sepConj_mono_right _ (sepConj_mono_right _ ?_)
       refine Entails.trans ?_ (sepExists_intro _ newPtr)
+      unfold RustTypedRawVecAt
       rw [RustTypedVecBufOwn.pos_eq hnew_pos, show flatBs.length = 32 * xs.length from hflat_len,
           show 32 * newCap - 32 * xs.length = 32 * (newCap - xs.length) by omega]
       refine sepConj_mono_left _ (pure_sepConj_intro_left ⟨hself_nz, hself_al, hself_bnd⟩
@@ -1567,47 +1708,100 @@ theorem crate_grow_one_32_align8_typed_atom_ok {α W B : Type} {onExit : Process
           (pure_sepConj_intro_left
             ⟨hxs_le_new, hmax, hnew_nz, hnew_lt63, hnew_ok⟩ Entails.rfl))))
   · obtain rfl : oldCap = 0 := by omega
-    unfold RustTypedVecBufOwn
-    simp only [Nat.lt_irrefl, ↓reduceIte, Nat.mul_zero]
+    simp only [Nat.lt_irrefl, ↓reduceIte]
     refine Reaches.mono_pre (by sep_perm : _ ⊢ ⌜xs = []⌝ ∗ _) ?_
     refine Reaches.pure_left fun hxs => ?_
     subst hxs
-    refine Reaches.mono_pre
-      (by sep_perm : _ ⊢
-        ⌜([] : List α).length ≤ 0 ∧ 0 ≤ maxReq ∧ oldPtr ≠ 0#64 ∧ oldPtr.toNat < 2 ^ 63 ∧
-          (False → oldPtr.toNat % 16 = 0 ∧ oldPtr.toNat + 0 ≤ USER_VA_LIMIT ∧
-            oldPtr.toNat + 0 ≤ 2 ^ 64)⌝ ∗ _) ?_
-    refine Reaches.pure_left fun ⟨_, _, hold_nz, hold_lt63, _⟩ => ?_
-    have hcall := crate_grow_one_32_align8_atom_ok ops fgAtom goAtom hok hven_fg hven_go
+    have hcall := crate_grow_one_32_align8_dangling_atom_ok ops fgAtom goAtom hok hven_fg hven_go
       selfPtr oldPtr 0 [] b maxReq hops_ctx hcode_fg hcode_go
       rb (112 + Nat.max ops.allocStackNeed ops.reallocStackNeed) hsp (Nat.le_refl _)
     refine Reaches.mono_pre ?_ (Reaches.mono_post ?_ hcall)
-    · dsimp only [crateGrowOne32Align8PoolSpec, rawVecGrowOnePoolSpec]
-      unfold RustRawVecAt
-      rw [RustVecBufOwn.zero_eq]
-      have hp1 : rb.x0 = selfPtr ∧ 32 * newCap ≤ maxReq ∧ 32 * newCap ≤ 2 ^ 62 ∧
-          ops.CanGrow b 8 32 0 newCap := ⟨hx0, hmax, hreq62, hcan⟩
-      have hp2 : selfPtr ≠ 0#64 ∧ selfPtr.toNat % 8 = 0 ∧ selfPtr.toNat + 16 ≤ 2 ^ 64 :=
-        ⟨hself_nz, hself_al, hself_bnd⟩
-      have hp3 : ([] : List (BitVec 8)).length ≤ 0 ∧ 0 ≤ maxReq ∧ oldPtr ≠ 0#64 ∧
-          oldPtr.toNat < 2 ^ 63 ∧
-          (0 < 0 → oldPtr.toNat % 16 = 0 ∧ oldPtr.toNat + 0 ≤ USER_VA_LIMIT ∧
-            oldPtr.toNat + 0 ≤ 2 ^ 64) :=
-        ⟨Nat.le_refl 0, Nat.zero_le maxReq, hold_nz, hold_lt63, fun h => absurd h (Nat.lt_irrefl 0)⟩
-      have hp4 : ([] : List (BitVec 8)) = [] := rfl
+    · simp only [Nat.lt_irrefl, ↓reduceIte]
+      have hp1 : rb.x0 = selfPtr ∧
+          selfPtr ≠ 0#64 ∧ selfPtr.toNat % 8 = 0 ∧ selfPtr.toNat + 16 ≤ 2 ^ 64 ∧
+          32 * newCap ≤ maxReq ∧ 32 * newCap ≤ 2 ^ 62 ∧
+          ops.CanGrow b 8 32 0 newCap :=
+        ⟨hx0, hself_nz, hself_al, hself_bnd, hmax, hreq62, hcan⟩
+      have hp2 : ([] : List (BitVec 8)) = [] := rfl
       sep_frame
     · intro pc'
-      dsimp only [crateGrowOne32Align8PoolSpec, rawVecGrowOnePoolSpec]
       refine sepConj_mono_right _ (sepExists_elim fun rb' => Entails.trans ?_ (sepExists_intro _ rb'))
       refine sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ ?_))
       refine sepExists_elim fun newPtr => ?_
       refine Entails.trans ?_ (sepExists_intro _ newPtr)
-      unfold RustRawVecAt
+      unfold RustRawVecAt RustTypedRawVecAt
       have hnew_pos' : 0 < Pure.rawVecGrowOneCap 4 0 := hnew_pos
-      rw [RustVecBufOwn.pos_eq hnew_pos']
-      simp only [hnew_pos', ↓reduceIte, RustElemArrayOwn, List.length_nil, Nat.mul_zero,
+      rw [RustVecBufOwn.pos_eq hnew_pos', RustTypedVecBufOwn.pos_eq hnew_pos']
+      simp only [RustElemArrayOwn, List.length_nil, Nat.mul_zero,
         Nat.sub_zero, Nat.zero_le, true_and, ptsTo_nil, emp_sepConj, BitVec.add_zero]
       exact Entails.rfl
+
+/-- Typed `RustTypedRawVecAt` lifting of `crate_grow_one_32_align8_atom_ok` for any 32-byte,
+    8-byte-aligned element type `α` whose per-element ownership materializes to 32 flat bytes
+    (via `hmat`) and restores via `|==>` (via `hrest`). -/
+theorem crate_grow_one_32_align8_typed_atom_ok {α W B : Type} {onExit : ProcessOutcome → Prop}
+    {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
+    (ops : RawVecPoolOps B onExit pl) (fgAtom goAtom : CodeAtom)
+    (hok : CrateGrowOne32Align8AtomsOk fgAtom goAtom)
+    (hven_fg : ∀ off, pl.veneerAt fgAtom.id off = none)
+    (hven_go : ∀ off, pl.veneerAt goAtom.id off = none)
+    (elemOwn : BitVec 64 → α → SepProp)
+    (elemBytes : α → W → List (BitVec 8))
+    (elemRest : α → W → SepProp)
+    (wf : W → Prop)
+    (hsize : ∀ x w, wf w → (elemBytes x w).length = 32)
+    (hmat : ∀ (pc p : BitVec 64) (x : α) (R : SepProp) (post : BitVec 64 → SepProp),
+      (∀ w, wf w → Reaches onExit pc (ptsTo p .full (elemBytes x w) ∗ elemRest x w ∗ R) post) →
+      Reaches onExit pc (elemOwn p x ∗ R) post)
+    (hrest : ∀ (p : BitVec 64) (x : α) (w : W),
+      wf w → p ≠ 0#64 → p.toNat % 8 = 0 → p.toNat + 32 ≤ 2 ^ 64 →
+      (ptsTo p .full (elemBytes x w) ∗ elemRest x w) ⊢ |==> elemOwn p x)
+    (selfPtr oldPtr : BitVec 64) (oldCap : Nat) (xs : List α) (b : B)
+    (maxReq : Nat := Mallocng.Pure.MAX_MALLOC_REQ)
+    (hops_ctx : ctx ⊢ ops.Ctx)
+    (hcode_fg : ctx ⊢ CodeAtomLoaded fgAtom pl)
+    (hcode_go : ctx ⊢ CodeAtomLoaded goAtom pl) :
+    let newCap := Pure.rawVecGrowOneCap 4 oldCap
+    AbiCallOk onExit (pl.atomAddr goAtom.id) ctx
+      { stackNeed := 112 + Nat.max ops.allocStackNeed ops.reallocStackNeed
+        pre := fun rb =>
+          ⌜rb.x0 = selfPtr ∧ 32 * newCap ≤ maxReq ∧ 32 * newCap ≤ 2 ^ 62 ∧
+            ops.CanGrow b 8 32 oldCap newCap⌝ ∗
+          RustTypedRawVecAt ops.Block 32 elemOwn selfPtr oldCap oldPtr xs maxReq ∗
+          ops.Heap b
+        post := fun _ _ =>
+          ∃ₛ newPtr : BitVec 64,
+            RustTypedRawVecAt ops.Block 32 elemOwn selfPtr newCap newPtr xs maxReq ∗
+            ops.Heap (ops.afterGrow b 32 oldCap newCap) } := by
+  have hbase := crate_grow_one_32_align8_typed_dangling_atom_ok ops fgAtom goAtom hok hven_fg
+    hven_go elemOwn elemBytes elemRest wf hsize hmat hrest selfPtr oldPtr oldCap xs b maxReq
+    hops_ctx hcode_fg hcode_go
+  apply AbiCallOk.of_exact_stack; intro rb hsp
+  dsimp only []
+  refine reaches_pure_4th_go fun ⟨hx0, hmax, hreq62, hcan⟩ => ?_
+  unfold RustTypedRawVecAt
+  refine reaches_pure_4th_nested fun ⟨hself_nz, hself_al, hself_bnd⟩ => ?_
+  refine Reaches.mono_pre ?_ (hbase rb _ hsp (Nat.le_refl _))
+  dsimp only []
+  have hp : rb.x0 = selfPtr ∧
+      selfPtr ≠ 0#64 ∧ selfPtr.toNat % 8 = 0 ∧ selfPtr.toNat + 16 ≤ 2 ^ 64 ∧
+      32 * Pure.rawVecGrowOneCap 4 oldCap ≤ maxReq ∧
+      32 * Pure.rawVecGrowOneCap 4 oldCap ≤ 2 ^ 62 ∧
+      ops.CanGrow b 8 32 oldCap (Pure.rawVecGrowOneCap 4 oldCap) :=
+    ⟨hx0, hself_nz, hself_al, hself_bnd, hmax, hreq62, hcan⟩
+  by_cases hold_pos : 0 < oldCap
+  · simp only [hold_pos, ↓reduceIte]; sep_frame
+  · obtain rfl : oldCap = 0 := by omega
+    have hzero : RustTypedVecBufOwn ops.Block 32 elemOwn 0 oldPtr xs maxReq ⊢ ⌜xs = []⌝ := by
+      unfold RustTypedVecBufOwn; simp only [Nat.lt_irrefl, ↓reduceIte]; exact sepConj_elim_right _ _
+    simp only [Nat.lt_irrefl, ↓reduceIte]
+    refine Entails.trans (by sep_perm : _ ⊢
+      RustTypedVecBufOwn ops.Block 32 elemOwn 0 oldPtr xs maxReq ∗
+        (ctx ∗ regsOwn rb ∗ StackBelow rb.sp (112 + Nat.max ops.allocStackNeed ops.reallocStackNeed) ∗
+          ptsToU64 selfPtr .full 0#64 ∗ ptsToU64 (selfPtr + 8#64) .full oldPtr ∗ ops.Heap b)) ?_
+    refine Entails.trans (sepConj_mono_left _ hzero) ?_
+    refine pure_sepConj_elim_left fun hxs => ?_
+    sep_frame
 
 end VerifiedLibraries.RustStd
 

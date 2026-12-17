@@ -3,7 +3,8 @@
 `VerifiedLibraries.MuslRust` verifies the static `aarch64-unknown-linux-musl` C runtime shipped in the Rust sysroot (`self-contained/{crt1,crti,crtbegin,crtend,crtn}.o` and non-allocator `libc.a` objects): `ErrnoOwn`, memory/string routines, stdio/`poll`, virtual-memory syscalls (with redeemable `vmaToken` and `VaGranularity`-parametric `.gib2` support), POSIX signals/`abort`, and full `PT_TLS` + `.init_array`/`.fini_array` startup.
 
 - **Leaf / allocator contracts (no generated atoms)**: `public import VerifiedLibraries.MuslRust.Proofs.Contracts` (plus `VmaContracts` for redeemable `vmaToken` specs)
-- **Full runtime linking (98 verified `CodeAtom`s)**: `public import VerifiedLibraries.MuslRust`
+- **Full runtime linking (104 verified `CodeAtom`s)**: `public import VerifiedLibraries.MuslRust`
+- **Proof architecture (ProofLib V4)**: [`Proofs/README.md`](Proofs/README.md)
 - **Build**: `timeout 600 lake -d VerifiedLibraries build --no-ansi VerifiedLibraries.MuslRust`
 
 ---
@@ -14,10 +15,10 @@
 |---|---|---|
 | [`Proofs/Contracts.lean`](Proofs/Contracts.lean) | Core leaf `AbiSpec`s & non-VMA allocator dependency bundles (no atom imports) | `ErrnoOwn`, `LibcPostInitCtx`, memory/stdio/signal/`abort`/VM `AbiSpec`s, `MuslAllocDepsIface{,At}` |
 | [`Proofs/VmaContracts.lean`](Proofs/VmaContracts.lean) | Redeemable-`vmaToken` VM contracts (`.gib64` & `VaGranularity`-parametric) | `mmapAnonRw{,Zero}VmaSpec{,At}`, `munmapVmaSpec{,At}`, `mremapMaymoveVmaSpec{,At}`, `MuslAllocVmaDepsIface{,At}` |
-| `Proofs/Pure/{Auxv,Mem,Tls}.lean` | Pure models for `auxv`, overlapping byte copies, and `PT_TLS` (`copyTlsTp8`) | `Pure.copyTlsTp8`, byte-slice copy lemmas |
+| `Proofs/Pure/{Auxv,Mem,Mycroft,Tls}.lean` | Pure models for `auxv`, overlapping byte copies, Mycroft zero-byte mask, and parameterized `PT_TLS` layout | `Pure.IsTlsAlign`, `Pure.tls{ModuleSize,ModuleOffset,TotalSize}`, `Pure.copyTlsTp{,8}`, `Pure.mycroftZeroMask_eq_zero_iff` |
 | `Proofs/Leaves/AllocDeps.lean`, `AllocDepsAt.lean` | Concrete `MuslAlloc{,Vma}DepsIface{,At}` instantiations for `Mallocng` | `MuslAllocDepsCtx`, `muslAlloc{,Vma}DepsIface{,At}`, `mkMuslAlloc{,Vma}DepsAt` |
-| `Proofs/Leaves/*.lean` | Verified `@[fn_spec]` leaves: `Memcpy`, `Memmove`, `Memset`, `Mmap`, `Mprotect`, `Munmap`, `Mremap`, `VmaSyscalls`, `Read`, `Write`, `Poll`, `Getauxval`, `Sysconf`, `Lock`, `ErrnoLocation`, `SyscallCp`, `SyscallRet`, `Sigaction*`, `Sigaltstack`, `Abort` | Per-symbol `*_atom_ok` / `*_sym_ok`, `pollStdioSpec`, `MuslSigactionGlobals` |
-| [`Proofs/Startup/ExecveBridge.lean`](Proofs/Startup/ExecveBridge.lean) (+ `Proofs/Startup/*.lean`) | End-to-end `_start → __init_libc` (`PT_TLS`) → `.init_array` → `main` → `.fini_array` → `exit` | `MuslRustStartupPlacement`, `MuslRustStartupCtx`, `MuslRustStartupGlobalsInit`, `MuslRustTlsPhdrLayout`, `MuslRustPostInitState`, `MuslRustExecveHooks`, `muslRust_execve_start_reaches{,_of_initLibc}` |
+| `Proofs/Leaves/*.lean` | Verified `@[fn_spec]` leaves: `Memcmp` (`memcmp`/`bcmp`), `Memcpy`, `Memmove`, `Memset`, `Strlen`, `Mmap`, `Mprotect`, `Munmap`, `Mremap`, `VmaSyscalls`, `Read`, `Write`, `Poll`, `Getauxval`, `Sysconf`, `Lock`, `ErrnoLocation`, `SyscallCp`, `SyscallRet`, `Sigaction*`, `Sigaltstack`, `Abort` | Per-symbol `*_atom_ok` / `*_sym_ok`, `bcmpSpec`, `strlenPaddedSpec`, `pollStdioSpec`, `MuslSigactionGlobals` |
+| [`Proofs/Startup/ExecveBridge.lean`](Proofs/Startup/ExecveBridge.lean) (+ `Proofs/Startup/*.lean`) | End-to-end `_start → __init_libc` (`PT_TLS`: `builtin_tls` & `SYS_mmap` slow path) → `.init_array` → `main` → `.fini_array` → `exit` | `MuslRustStartupPlacement`, `MuslRustStartupCtx`, `MuslRustStartupGlobalsInit`, `MuslRustTlsPhdrLayout{,Param}`, `MuslRustTlsTidLayout`, `MuslRustPostInitState{,SmallParam,Mmap}`, `MuslRustExecveHooks`, `muslRust_execve_start_reaches{,_of_initLibc,_small_param,_mmap_bounded,_mmap_oom}` |
 | [`../MuslRust.lean`](../MuslRust.lean) | Umbrella (`#check_fn_specs` on all 98 `CodeAtom`s) + turnkey leaf placement/ctx | `MuslRustLeavesPlacement`, `MuslRustLeavesCtx`, `muslAlloc{,Vma}DepsOfPlacement`, `muslRust_*_ok` |
 
 ---
@@ -57,9 +58,14 @@
   - Turnkey leaf theorems given `hpl : MuslRustLeavesPlacement pl`: `muslRust_read_ok`, `muslRust_write_ok`, `muslRust_memmove_ok`, `muslRust_memset_uninit_ok`, `muslRust_poll_stdio_ok`, `muslRust_sysconf_pagesize_ok`, `muslRust_getauxval_ok`, `muslRust_signal_ok`, `muslRust_sigaction_{query_old_uninit,query_old_own_uninit,set_null}_ok`, and `muslRust_sigaltstack_{query_uoss,set_null,disable_pad}_ok`.
 - **Startup bridge ([`Proofs/Startup/ExecveBridge.lean`](Proofs/Startup/ExecveBridge.lean))**:
   - `MuslRustStartupPlacement pl`, `MuslRustStartupCtx pl fn0 fn1 fn2 fnFini0`, `MuslRustStartupGlobalsInit pl`, and `MuslRustStdioGlobalsInit pl` (`unpack_muslRustStdioGlobalsInit`).
-  - `MuslRustTlsPhdrLayout phdrAddr phnum tdataVaddr tlsIdx phdrBytes tdataBytes` certifies the `48`-byte `.tdata` / `80`-byte `PT_TLS` header (all fields default to `by decide`).
-  - `MuslRustPostInitState` holds the initialized `TPIDR_EL0` (`Pure.copyTlsTp8`), `ErrnoOwn`, copied `.tdata` + zeroed `.tbss`, and post-init `__libc` globals handed into `.init_array`.
-  - `MuslRustExecveHooks` threads three `.init_array` hooks (`fn0..fn2`, `P0 → P1 → P2 → P3`), one `.fini_array` hook (`fnFini0`, `QFini0 → QFini1`), and `stage2StackNeed` into `muslRust_execve_start_reaches` (or `muslRust_execve_start_reaches_of_initLibc` for a custom `__init_libc` proof).
+  - `MuslRustTlsPhdrLayout phdrAddr phnum tdataVaddr tlsIdx phdrBytes tdataBytes` certifies the default `48`-byte `.tdata` / `80`-byte `PT_TLS` header (all fields default to `by decide`), with `MuslRustPostInitState` and `muslRust_execve_start_reaches` (or `muslRust_execve_start_reaches_of_initLibc` for a custom `__init_libc` proof).
+  - For arbitrary single-module `PT_TLS` segments `(filesz, memsz, align)`, `MuslRustTlsPhdrLayoutParam` and `MuslRustTlsTidLayout` (all fields default to `by decide`) drive:
+    - `muslRust_execve_start_reaches_small_param` (`totSize ≤ 336`, `builtin_tls` fast path, yielding `MuslRustPostInitStateSmallParam`),
+    - `muslRust_execve_start_reaches_mmap_bounded vg` (`totSize > 336`, inline `SYS_mmap` slow path consuming `physMem (Arm64.pageAlignUp totSize) ∗ vaSlotsAt vg 2`, yielding `MuslRustPostInitStateMmap`), and
+    - `muslRust_execve_start_reaches_mmap_oom` (`totSize > 336`, inline `SYS_mmap` slow path preserving `oomAllowed ∗ vaSlots 1` untouched).
+  - `MuslRustPostInitState{SmallParam,Mmap}.extract_tls_tid` projects any 8-byte aligned zero-initialized `.tbss` slot `ptsToU64 (tp + tlsTidOff) .full 0#64` (e.g. `std::thread::current::id::ID` at `0x58`, `0x258`, etc.).
+  - **Parameterized `PT_TLS` scope limits**: requires a power-of-2 alignment `p_align ≥ 8` (`Pure.IsTlsAlign`), `filesz ≤ memsz`, `memsz + 3 * align + 0x100 < 2 ^ 64`, and on the `SYS_mmap` slow path `pgLen := Arm64.pageAlignUp totSize ≤ vg.slotBytes` (bounded) or `pgLen ≤ 2 ^ 36` (`.oomAllowed`).
+  - `MuslRustExecveHooks` threads three `.init_array` hooks (`fn0..fn2`, `P0 → P1 → P2 → P3`), one `.fini_array` hook (`fnFini0`, `QFini0 → QFini1`), and `stage2StackNeed` into the entry bridges above.
   - `main` receives `ctx ∗ LibcPostInitCtx (pl.symAddr "__libc") (execveAuxvPtr rb.sp inputs)` as its persistent context.
 
 ```lean

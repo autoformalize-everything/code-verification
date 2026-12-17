@@ -44,7 +44,7 @@ theorem keyInd1KeyAdvG3_eq_keyIndAdvG3_1Key (S : Setup) (P : Primitives)
     unfold runKeyInd1KeyShCrSim runKeyIndShCrSim1Key
     rw [hImpl]
   unfold keyInd1KeyAdvG3 keyIndAdvG3_1Key keyInd1KeyExpG3 keyIndExpG3_1Key
-    finalizeKeyIndG3 keyInd1KeyAllTestedClean
+    finalizeKeyIndG3 isKeyIndG3Abort keyInd1KeyAllTestedClean
   rw [hRun]
 
 /-- Per-query-kind `ReductionDsl` costed reduction family for one-key `KeyInd` at setup `S`. -/

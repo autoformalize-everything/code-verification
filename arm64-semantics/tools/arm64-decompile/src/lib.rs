@@ -16,11 +16,13 @@ pub mod arm_split;
 pub mod atoms;
 pub mod census;
 pub mod cfg;
+pub mod cfg_census;
 pub mod coalesce;
 pub mod config;
 pub mod decode;
+pub use vdec_arm64;
+pub use vdec_core;
 pub mod dwarf;
-pub mod dwarf_enum;
 pub mod dwarf_hints;
 pub mod emit;
 pub mod equiv_emit;
@@ -28,6 +30,7 @@ pub mod fn_lift;
 pub mod high_emit;
 pub mod infer;
 pub mod inv_synth;
+pub mod ir_pretty;
 pub mod lens_emit;
 pub mod lift;
 pub mod llvm_oracle;
@@ -36,8 +39,9 @@ pub mod nat_loops;
 pub mod norm;
 pub mod plan;
 pub mod pure_emit;
-pub mod rodata_inline;
 pub mod skeleton_emit;
+pub mod v4_census;
+pub mod v4_synth;
 
 #[doc(hidden)]
 pub fn test_compile_aarch64_c(
@@ -46,7 +50,7 @@ pub fn test_compile_aarch64_c(
     extra_flags: &[&str],
 ) -> bool {
     let Ok(llvm) =
-        rust_obj2lean::untrusted_driver::resolve_llvm(None, None, "arm64-decompile tests")
+        elf2lean::untrusted_driver::resolve_llvm(None, None, "arm64-decompile tests")
     else {
         return false;
     };

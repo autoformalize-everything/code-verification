@@ -14,221 +14,141 @@ public import Computational.Proofs.WordRAM.Form1.Pqxdh.PqCanonFuels  -- proof-se
 
 /-!
 # Truncating `KeyInd` Static Fuel Closure & `KeyIndCanonExecHypsT` (`CanonKiFuelsT`)
-
-Untrusted, proofs only. Parallel T-arm counterpart of the `KeyInd` fuel theorems and
-`KeyIndCanonExecHyps` bundle in `PqCanonFuels`, discharging all **10 static `KeyInd` fuel
-inequalities** (`tStep_le`, `tPre_le`, `tPost_le`, `total_le`, `kind_le`) on `keyIndPqMFRedsTOf` at
-the shared `PqCanonFuels.canonKeyIndNatFuels` (`mult = 8120`,
-`gdhXF = 1000000000 + 500000000 * (mOn * (mOn + 1)) + 50000000 * mOff`) with zero edits to
-`PqCanonFuels.lean`:
-
-* Per-query dynamic cost multiplier (`CanonKiTrunc.canonKiTruncC_cost_le`,
-  `CanonKiCompInst.K_ki_le_L5`): **`K_ki = 58 ≤ 232 = L5 budget (mult 8120), 4×`**
-  (`35 * 58 = 2030 ≤ 8120 = 35 * 232`, `4×` slack; `35 * 58 = 2030 ≤ 12000`).
-* `KeyInd.sig` (`ki_sig_fuels_okT`) and `KeyInd.gdh` (`ki_gdh_fuels_okT`) invoke L5's public
-  `PqCanonFuels.natRC_all_fuels_ok`; `KeyInd.shcr` (`ki_shcr_fuels_okT`) and all 7 `Auth` arms
-  (`AuthCanonExecHyps`) are reused verbatim from `PqCanonFuels`.
 -/
 
 public section
 
 set_option autoImplicit false
 
-namespace Computational.Proofs.WordRAM.Form1.Pqxdh.CanonKiFuelsT
-
-open OracleSpec
-open _root_.MainSecurity (AllGameQueriesFit RAMKindBudget RAMKindBudget2 RAMMacros
-  RAMTwoStageTotalTime)
-open _root_.ReductionDsl (CostedReduction GameCodec Iface Sig Ops Ty)
-open _root_.SignalPqxdh (BoundedAdv KeyIndAdversary QueryBudget Setup gdhPrimQueryBudget
-  gdhQueryBudget primQueryBudget)
-open _root_.SignalPqxdh.Security (keyIndKindCounts stepCostBudgetRAM stepCostBudgetSplitRAM)
-open _root_.SignalPqxdh.Security.RAM (gdhWire keyIndGame ramWireMin shcrWire sigWire)
-open _root_.SignalPqxdh.Security.Abstract (PqxdhCorrectAndSecureAbstractδ
-  PqxdhCorrectAndSecureAbstractδAt authAdviceBudget keyIndAdviceBudget)
-open Computational.Proofs.SignalPqxdh.Delta.KindSplit.KeyInd1KeyKindProgsH
-  (fgKeyInd1KeyGapDhKindAtomicProgH sigKeyInd1KeyKindAtomicProgH)
+open Computational.Proofs.SignalPqxdh.Delta.KindSplit.KeyInd1KeyKindProgsH (fgKeyInd1KeyGapDhKindAtomicProgH
+  sigKeyInd1KeyKindAtomicProgH)
 open Computational.Proofs.WordRAM.Compile.CompileSimOn (RedQueriesIn)
 open Computational.Proofs.WordRAM.Compile.ReSamp (cost_reSampC reSampR)
-open Computational.Proofs.WordRAM.Form1.PqTagCapSig (gdhH_totalCost_le_RAM sigH_totalCost_le_RAM)
-open Computational.Proofs.WordRAM.Form1.Pqxdh.AbstractBridge (AuthTransducerLinks
-  KeyIndTransducerLinks)
+open Computational.Proofs.WordRAM.Form1.PqTagCapSig (gdhH_totalCost_le_RAM
+  sigH_totalCost_le_RAM)
 open Computational.Proofs.WordRAM.Form1.Pqxdh.CanonComp (AuthSigDdhTagInRange mapQueryRed
   tightWidths)
 open Computational.Proofs.WordRAM.Form1.Pqxdh.CanonCompInst (gdhKH_toAuth_inRange
   sigKH_toAuth_inRange)
-open Computational.Proofs.WordRAM.Form1.Pqxdh.CanonKiCompInst (CanonKeyIndKernelSimHT
-  canonKiTGdhR canonKiTSigR)
-open Computational.Proofs.WordRAM.Form1.Pqxdh.CanonKiResT (KeyIndCanonPhaseHypsT canonKiTGdhNatRCG
-  canonKiTSigNatRCG keyIndPqMFRedsT keyIndPqMFRedsTOf keyIndPqMFRedsT_of_ge64)
-open Computational.Proofs.WordRAM.Form1.Pqxdh.CanonKiTrunc (canonKiTruncC canonKiTruncC_cost_le
-  canonKiTruncR)
-open Computational.Proofs.WordRAM.Form1.Pqxdh.PqCanonClampIn (clampExprCost clampIn1 clampTypeCost
-  cost_clampPhase1_le pqSigDdhToAuthR_clampIn1 redQueriesIn_clampIn1)
-open Computational.Proofs.WordRAM.Form1.Pqxdh.PqCanonFuels (ArmSplit1OK ArmSplit2OK
-  AuthCanonExecHyps CanonArm1ExecOK CanonArm2ExecOK KeyIndSplitNums KeyIndSplitOK
-  canonKeyIndNatFuels gdhKH_handleCost_le_RAM keyIndNIO_ge_n ki_shcr_fuels_ok natRC_all_fuels_ok
+open Computational.Proofs.WordRAM.Form1.Pqxdh.CanonKiCompInst (CanonKeyIndKernelSimHT)
+open Computational.Proofs.WordRAM.Form1.Pqxdh.CanonKiResT (KeyIndCanonPhaseHypsT
+  canonKiTGdhNatRCG canonKiTSigNatRCG keyIndPqMFRedsT keyIndPqMFRedsTOf
+  keyIndPqMFRedsT_of_ge64)
+open Computational.Proofs.WordRAM.Form1.Pqxdh.CanonKiTrunc (canonKiTruncC
+  canonKiTruncC_cost_le canonKiTruncR)
+open Computational.Proofs.WordRAM.Form1.Pqxdh.Link (pqBaseSampFn)
+open Computational.Proofs.WordRAM.Form1.Pqxdh.PqCanonClampIn (clampIn1 clampPhase1
+  clampTypeCost cost_clampPhase1_le pqSigDdhToAuthR_clampIn1 redQueriesIn_clampIn1)
+open Computational.Proofs.WordRAM.Form1.Pqxdh.PqCanonFuels (ArmSplit1OK ArmSplitNums
+  CanonArm1ExecOK CanonArm2ExecOK KeyIndSplitNums KeyIndSplitOK canonKeyIndNatFuels
+  gdhKH_handleCost_le_RAM keyIndNIO_ge_n ki_shcr_fuels_ok natRC_all_fuels_ok
   sigKH_handleCost_le_RAM stepCostBudgetRAM_floor)
 open Computational.Proofs.WordRAM.Form1.Pqxdh.PqCanonRes (KeyIndBudgetClamped clampBudget
   pqCanonTSplit pqCanonTUnif)
 open Computational.Proofs.WordRAM.Form1.Pqxdh.PqCanonSimHoles (keyIndAnsCap)
 open Computational.Proofs.WordRAM.Form1.Pqxdh.UnboundedAssembly (GdhInHonest ShcrIn₁Honest
-  ShcrIn₂Honest SigDdhAnsHonest SigInHonest UnboundedSide gdhChalPreds keyIndNIO pqChalAnsBudget
-  sigChalPreds)
+  ShcrIn₂Honest SigDdhAnsHonest SigInHonest UnboundedSide gdhChalPreds keyIndNIO
+  pqChalAnsBudget sigChalPreds)
 open Computational.Proofs.WordRAM.Form1.Pqxdh.WireIso (pqSigDdhToAuthR)
+open MainSecurity.RAMBound (AllGameQueriesFit RAMKindBudget)
+open Matrix (vecCons vecEmpty)
+open ReductionDsl (CostedReduction GameCodec Iface Ops Sig pqAtomicOps pqAtomicSig
+  pqSigAndDdhIface)
+open SignalPqxdh (BoundedAdv KeyIndAdversary QueryBudget Setup keyIndSpec)
+open SignalPqxdh.Security (gdhPrimQueryBudget gdhQueryBudget keyIndKindCounts
+  primQueryBudget stepCostBudgetRAM stepCostBudgetSplitRAM)
+open SignalPqxdh.Security.RAM (gdhWire keyIndGame ramWireMin shcrWire sigWire)
 
-/-! ## 1. Static Fuel Obligations for `canonKiTSigR`, `canonKiTGdhR`, and `shcr` -/
+namespace Computational.Proofs.WordRAM.Form1.Pqxdh.CanonKiFuelsT
 
-private theorem keyIndKindCounts_le_q_total (b : QueryBudget) :
-    keyIndKindCounts b 0 ≤ b.q_total ∧ keyIndKindCounts b 1 ≤ b.q_total :=
-  ⟨Nat.min_le_right _ _, Nat.min_le_right _ _⟩
+open OracleSpec
+open _root_.MainSecurity (AllGameQueriesFit RAMKindBudget)
+open _root_.ReductionDsl (CostedReduction GameCodec Iface Ops Sig Ty pqAtomicOps pqAtomicSig
+  pqSigAndDdhIface)
+open _root_.SignalPqxdh (BoundedAdv KeyIndAdversary QueryBudget Setup gdhPrimQueryBudget
+  gdhQueryBudget keyIndSpec primQueryBudget)
+open _root_.SignalPqxdh.Security (keyIndKindCounts stepCostBudgetRAM stepCostBudgetSplitRAM)
+open _root_.SignalPqxdh.Security.RAM (gdhWire keyIndGame ramWireMin shcrWire sigWire)
+open SignalPqxdh.Delta.KindSplit.KeyInd1KeyKindProgsH
+  (fgKeyInd1KeyGapDhKindAtomicProgH sigKeyInd1KeyKindAtomicProgH)
+open Form1.Pqxdh.Link (pqBaseSampFn)
 
 private theorem totalCost1_sum_le {Sg : Sig} {O : Ops Sg} {ι : Type} {T : OracleSpec ι}
-    {I : Iface Sg T} {κ : Type} {G : OracleSpec κ} {Cd : GameCodec Sg G}
-    {rIn aIn aOut out : Ty Sg}
+    {I : Iface Sg T} {κ : Type} {G : OracleSpec κ} {Cd : GameCodec Sg G} {rIn aIn aOut out}
     (R : CostedReduction O I G Cd rIn aIn aOut out) (q : ℕ) :
     R.init.cost + q * R.handle.cost + R.finish.cost ≤ R.totalCost q := by
-  unfold CostedReduction.totalCost
-  have h : q * R.handle.cost ≤ q * max I.uCost (R.handle.cost + Cd.codecCost) :=
-    Nat.mul_le_mul_left q (le_trans (Nat.le_add_right _ _) (Nat.le_max_right _ _))
+  unfold ReductionDsl.CostedReduction.totalCost
+  have := Nat.mul_le_mul_left q
+    (le_trans (Nat.le_add_right R.handle.cost Cd.codecCost) (Nat.le_max_right I.uCost _))
   omega
 
-/-- Static fuel obligations (`tStep_le`, `total_le`, `kind_le`) for `keyIndPqMFRedsTOf.sig`
-(`canonKiTSigR`, `K_ki = 58 ≤ 232 = L5 budget (mult 8120), 4×`). -/
-theorem ki_sig_fuels_okT (S : Setup) (b : QueryBudget) {w n : ℕ} (hs : UnboundedSide S b w n)
-    (N : KeyIndSplitNums) (hSp : ArmSplit1OK (sigKeyInd1KeyKindAtomicProgH S b)
+private theorem ki_arm_cost_triples {S : Setup} {b : QueryBudget} {w : ℕ} (hw0 : 0 < w)
+    {rIn out} {Cd : GameCodec pqAtomicSig (keyIndSpec S)}
+    (P0 : CostedReduction pqAtomicOps pqSigAndDdhIface (keyIndSpec S) Cd rIn .unit .bool out)
+    (hT : RedQueriesIn (AuthSigDdhTagInRange tightWidths) (pqSigDdhToAuthR P0))
+    (hClampC : clampTypeCost rIn + 4 ≤ 200) (hHdl0 : P0.handle.cost ≤ stepCostBudgetRAM S b)
+    (hTot0 : P0.totalCost b.q_total ≤ stepCostBudgetRAM S b)
+    (N : ArmSplitNums) (hSp : ArmSplit1OK P0 (keyIndKindCounts b) (stepCostBudgetSplitRAM S b b.q_ro) N) :
+    let R := reSampR (pqBaseSampFn w hw0) (canonKiTruncR tightWidths (pqSigDdhToAuthR (clampIn1 P0)))
+    35 * R.handle.cost ≤ 12000 * stepCostBudgetRAM S b ∧
+    35 * (R.init.cost + b.q_total * R.handle.cost + R.finish.cost) ≤ 12000 * stepCostBudgetRAM S b ∧
+    35 * (R.init.cost + R.finish.cost) ≤ 8120 * N.cFix + 200000000 := by
+  have := stepCostBudgetRAM_floor S b
+  have := totalCost1_sum_le P0 b.q_total
+  have := hSp.fix_le
+  have hClamp : (clampPhase1 P0.init).cost ≤ P0.init.cost + 200 :=
+    (cost_clampPhase1_le _).trans (Nat.add_le_add_left hClampC _)
+  have hTc : RedQueriesIn (AuthSigDdhTagInRange tightWidths) (pqSigDdhToAuthR (clampIn1 P0)) :=
+    (pqSigDdhToAuthR_clampIn1 P0).symm ▸ redQueriesIn_clampIn1 _ _ hT
+  have hi := canonKiTruncC_cost_le _ hTc.init
+  have hh := canonKiTruncC_cost_le _ hT.handle
+  have hf := canonKiTruncC_cost_le _ hT.finish
+  have hm := Nat.mul_le_mul_left b.q_total hh
+  rw [Nat.mul_left_comm] at hm
+  dsimp only [reSampR, canonKiTruncR, mapQueryRed, canonKiTruncC, pqSigDdhToAuthR, clampIn1] at hi hh hf hm ⊢
+  rw [cost_reSampC, cost_reSampC, cost_reSampC]
+  exact ⟨le_trans (Nat.mul_le_mul_left 35 (le_trans hh (Nat.mul_le_mul_left 58 hHdl0))) (by omega),
+    by omega, by omega⟩
+
+attribute [local irreducible] sigKeyInd1KeyKindAtomicProgH fgKeyInd1KeyGapDhKindAtomicProgH
+
+section Fuels
+
+variable (S : Setup) (b : QueryBudget) {w n : ℕ} (hs : UnboundedSide S b w n) (N : KeyIndSplitNums)
+
+theorem ki_sig_fuels_okT (hSp : ArmSplit1OK (sigKeyInd1KeyKindAtomicProgH S b)
       (keyIndKindCounts b) (stepCostBudgetSplitRAM S b b.q_ro) N.sig) :
     let R := (keyIndPqMFRedsTOf S b hs.1.1 n (canonKeyIndNatFuels b n N)).sig
     R.tStep ≤ pqCanonTUnif S b (keyIndNIO n) ∧
     R.tInit + b.q_total * R.tStep + R.tFin ≤ pqCanonTUnif S b (keyIndNIO n) ∧
     RAMKindBudget R w n 2 (keyIndKindCounts b) (pqCanonTSplit S b b.q_ro (keyIndNIO n)) := by
-  have hn512 : 512 ≤ n := le_trans (by unfold ramWireMin; decide) hs.2.1
-  have hn := keyIndNIO_ge_n n
-  obtain ⟨hc0, hc1⟩ := keyIndKindCounts_le_q_total b
-  have hT := sigKH_toAuth_inRange S b
-  have hHdl0 := sigKH_handleCost_le_RAM S b
-  have hTot0 := sigH_totalCost_le_RAM S b
-  have hFl := stepCostBudgetRAM_floor S b
-  have hTc : RedQueriesIn (AuthSigDdhTagInRange tightWidths)
-      (pqSigDdhToAuthR (clampIn1 (sigKeyInd1KeyKindAtomicProgH S b))) := by
-    rw [pqSigDdhToAuthR_clampIn1]
-    exact redQueriesIn_clampIn1 _ _ hT
-  have hi0 := cost_clampPhase1_le (sigKeyInd1KeyKindAtomicProgH S b).init
-  dsimp only [clampTypeCost, clampExprCost,
-    _root_.SignalPqxdh.Costed.PB, _root_.ReductionDsl.PB] at hi0
-  have c32 : ((32 : PNat) : ℕ) = 32 := rfl; rw [c32] at hi0
-  have hHdl : 35 * (canonKiTSigR S b w (by have := hs.1.1; omega)).handle.cost ≤
-      12000 * stepCostBudgetRAM S b := by
-    dsimp only [canonKiTSigR, reSampR]; rw [cost_reSampC]
-    have hc := canonKiTruncC_cost_le _ hT.handle
-    dsimp only [canonKiTruncR, mapQueryRed, canonKiTruncC, pqSigDdhToAuthR, clampIn1] at hc ⊢
-    exact le_trans (Nat.mul_le_mul_left 35 (le_trans hc (Nat.mul_le_mul_left 58 hHdl0))) (by omega)
-  have hTot : 35 * ((canonKiTSigR S b w (by have := hs.1.1; omega)).init.cost +
-      b.q_total * (canonKiTSigR S b w (by have := hs.1.1; omega)).handle.cost +
-      (canonKiTSigR S b w (by have := hs.1.1; omega)).finish.cost) ≤
-      12000 * stepCostBudgetRAM S b := by
-    dsimp only [canonKiTSigR, reSampR]; rw [cost_reSampC, cost_reSampC, cost_reSampC]
-    have hi := canonKiTruncC_cost_le _ hTc.init
-    have hh := canonKiTruncC_cost_le _ hT.handle
-    have hf := canonKiTruncC_cost_le _ hT.finish
-    have hm := Nat.mul_le_mul_left b.q_total hh
-    rw [Nat.mul_left_comm] at hm
-    have hs0 := totalCost1_sum_le (sigKeyInd1KeyKindAtomicProgH S b) b.q_total
-    dsimp only [canonKiTruncR, mapQueryRed, canonKiTruncC, pqSigDdhToAuthR, clampIn1]
-      at hi hh hf hm ⊢
-    omega
-  have hFix : 35 * ((canonKiTSigR S b w (by have := hs.1.1; omega)).init.cost +
-      (canonKiTSigR S b w (by have := hs.1.1; omega)).finish.cost) ≤
-      8120 * N.sig.cFix + 200000000 := by
-    dsimp only [canonKiTSigR, reSampR]; rw [cost_reSampC, cost_reSampC]
-    have hi := canonKiTruncC_cost_le _ hTc.init
-    have hf := canonKiTruncC_cost_le _ hT.finish
-    have hf0 := hSp.fix_le
-    dsimp only [canonKiTruncR, mapQueryRed, canonKiTruncC, pqSigDdhToAuthR, clampIn1] at hi hf ⊢
-    omega
+  obtain ⟨hHdl, hTot, hFix⟩ := ki_arm_cost_triples (w := w) (by have := hs.1.1; omega)
+    (sigKeyInd1KeyKindAtomicProgH S b) (sigKH_toAuth_inRange S b) (by decide)
+    (sigKH_handleCost_le_RAM S b) (sigH_totalCost_le_RAM S b) N.sig hSp
   dsimp only [keyIndPqMFRedsTOf, canonKiTSigNatRCG, canonKeyIndNatFuels]
-  exact natRC_all_fuels_ok S b hs.1.1 hn512 hn (keyIndKindCounts b) rfl rfl hc0 hc1
+  exact natRC_all_fuels_ok S b hs.1.1 (le_trans (by unfold ramWireMin; decide) hs.2.1)
+    (keyIndNIO_ge_n n) (keyIndKindCounts b) rfl rfl (Nat.min_le_right _ _) (Nat.min_le_right _ _)
     (by decide) (by decide) (by decide) (by decide) (Nat.le_add_right _ _)
     N.sig hHdl hTot hFix hSp.split_le
 
-/-- Static fuel obligations (`tStep_le`, `total_le`, `kind_le`) for `keyIndPqMFRedsTOf.gdh`
-(`canonKiTGdhR`, `K_ki = 58 ≤ 232 = L5 budget (mult 8120), 4×`). -/
-theorem ki_gdh_fuels_okT (S : Setup) (b : QueryBudget) {w n : ℕ} (hs : UnboundedSide S b w n)
-    (N : KeyIndSplitNums) (hSp : ArmSplit1OK (fgKeyInd1KeyGapDhKindAtomicProgH S b)
+theorem ki_gdh_fuels_okT (hSp : ArmSplit1OK (fgKeyInd1KeyGapDhKindAtomicProgH S b)
       (keyIndKindCounts b) (stepCostBudgetSplitRAM S b b.q_ro) N.gdh) :
     let R := (keyIndPqMFRedsTOf S b hs.1.1 n (canonKeyIndNatFuels b n N)).gdh
     R.tStep ≤ pqCanonTUnif S b (keyIndNIO n) ∧
     R.tInit + b.q_total * R.tStep + R.tFin ≤ pqCanonTUnif S b (keyIndNIO n) ∧
     RAMKindBudget R w n 2 (keyIndKindCounts b) (pqCanonTSplit S b b.q_ro (keyIndNIO n)) := by
-  have hn512 : 512 ≤ n := le_trans (by unfold ramWireMin; decide) hs.2.1
-  have hn := keyIndNIO_ge_n n
-  obtain ⟨hc0, hc1⟩ := keyIndKindCounts_le_q_total b
-  have hT := gdhKH_toAuth_inRange S b
-  have hHdl0 := gdhKH_handleCost_le_RAM S b
-  have hTot0 := gdhH_totalCost_le_RAM S b
-  have hFl := stepCostBudgetRAM_floor S b
-  have hTc : RedQueriesIn (AuthSigDdhTagInRange tightWidths)
-      (pqSigDdhToAuthR (clampIn1 (fgKeyInd1KeyGapDhKindAtomicProgH S b))) := by
-    rw [pqSigDdhToAuthR_clampIn1]
-    exact redQueriesIn_clampIn1 _ _ hT
-  have hi0 := cost_clampPhase1_le (fgKeyInd1KeyGapDhKindAtomicProgH S b).init
-  dsimp only [clampTypeCost, clampExprCost,
-    _root_.SignalPqxdh.Costed.PB, _root_.ReductionDsl.PB] at hi0
-  have c32 : ((32 : PNat) : ℕ) = 32 := rfl; rw [c32] at hi0
-  have hHdl : 35 * (canonKiTGdhR S b w (by have := hs.1.1; omega)).handle.cost ≤
-      12000 * stepCostBudgetRAM S b := by
-    dsimp only [canonKiTGdhR, reSampR]; rw [cost_reSampC]
-    have hc := canonKiTruncC_cost_le _ hT.handle
-    dsimp only [canonKiTruncR, mapQueryRed, canonKiTruncC, pqSigDdhToAuthR, clampIn1] at hc ⊢
-    exact le_trans (Nat.mul_le_mul_left 35 (le_trans hc (Nat.mul_le_mul_left 58 hHdl0))) (by omega)
-  have hTot : 35 * ((canonKiTGdhR S b w (by have := hs.1.1; omega)).init.cost +
-      b.q_total * (canonKiTGdhR S b w (by have := hs.1.1; omega)).handle.cost +
-      (canonKiTGdhR S b w (by have := hs.1.1; omega)).finish.cost) ≤
-      12000 * stepCostBudgetRAM S b := by
-    dsimp only [canonKiTGdhR, reSampR]; rw [cost_reSampC, cost_reSampC, cost_reSampC]
-    have hi := canonKiTruncC_cost_le _ hTc.init
-    have hh := canonKiTruncC_cost_le _ hT.handle
-    have hf := canonKiTruncC_cost_le _ hT.finish
-    have hm := Nat.mul_le_mul_left b.q_total hh
-    rw [Nat.mul_left_comm] at hm
-    have hs0 := totalCost1_sum_le (fgKeyInd1KeyGapDhKindAtomicProgH S b) b.q_total
-    dsimp only [canonKiTruncR, mapQueryRed, canonKiTruncC, pqSigDdhToAuthR, clampIn1]
-      at hi hh hf hm ⊢
-    omega
-  have hFix : 35 * ((canonKiTGdhR S b w (by have := hs.1.1; omega)).init.cost +
-      (canonKiTGdhR S b w (by have := hs.1.1; omega)).finish.cost) ≤
-      8120 * N.gdh.cFix + 200000000 := by
-    dsimp only [canonKiTGdhR, reSampR]; rw [cost_reSampC, cost_reSampC]
-    have hi := canonKiTruncC_cost_le _ hTc.init
-    have hf := canonKiTruncC_cost_le _ hT.finish
-    have hf0 := hSp.fix_le
-    dsimp only [canonKiTruncR, mapQueryRed, canonKiTruncC, pqSigDdhToAuthR, clampIn1] at hi hf ⊢
-    omega
+  obtain ⟨hHdl, hTot, hFix⟩ := ki_arm_cost_triples (w := w) (by have := hs.1.1; omega)
+    (fgKeyInd1KeyGapDhKindAtomicProgH S b) (gdhKH_toAuth_inRange S b) (by decide)
+    (gdhKH_handleCost_le_RAM S b) (gdhH_totalCost_le_RAM S b) N.gdh hSp
   dsimp only [keyIndPqMFRedsTOf, canonKiTGdhNatRCG, canonKeyIndNatFuels]
-  exact natRC_all_fuels_ok S b hs.1.1 hn512 hn (keyIndKindCounts b) rfl rfl hc0 hc1
+  exact natRC_all_fuels_ok S b hs.1.1 (le_trans (by unfold ramWireMin; decide) hs.2.1)
+    (keyIndNIO_ge_n n) (keyIndKindCounts b) rfl rfl (Nat.min_le_right _ _) (Nat.min_le_right _ _)
     (by decide) (by decide) (by decide) (by decide)
     (Nat.add_le_add_left (Nat.mul_le_mul_right _ (by decide)) _)
     N.gdh hHdl hTot hFix hSp.split_le
 
-/-- Static fuel obligations for `keyIndPqMFRedsTOf.shcr` (reused verbatim from
-`PqCanonFuels.ki_shcr_fuels_ok`). -/
-theorem ki_shcr_fuels_okT (S : Setup) (b : QueryBudget) {w n : ℕ} (hs : UnboundedSide S b w n)
-    (N : KeyIndSplitNums)
-    (hSp : ArmSplit2OK
-      (Computational.Proofs.SignalPqxdh.Delta.KindSplit.KeyInd1KeyKindProgsH.shcrKeyInd1KeyKindAtomicProgH S b)
-      (keyIndKindCounts b) (stepCostBudgetSplitRAM S b b.q_ro) N.shcr) :
-    let R := (keyIndPqMFRedsTOf S b hs.1.1 n (canonKeyIndNatFuels b n N)).shcr
-    R.tPre ≤ pqCanonTUnif S b (keyIndNIO n) ∧
-    R.tPost ≤ pqCanonTUnif S b (keyIndNIO n) ∧
-    RAMTwoStageTotalTime R b.q_total (pqCanonTUnif S b (keyIndNIO n)) ∧
-    RAMKindBudget2 R w n 2 (keyIndKindCounts b) (pqCanonTSplit S b b.q_ro (keyIndNIO n)) :=
-  ki_shcr_fuels_ok S b hs N hSp
+end Fuels
 
-/-! ## 2. `KeyIndCanonExecHypsT` → `KeyIndCanonPhaseHypsT` → `Abstractδ` -/
-
-/-- Parallel T-arm `KeyInd` execution & simulation hypothesis bundle at `canonKeyIndNatFuels`
-(identical shape to `PqCanonFuels.KeyIndCanonExecHyps`, targeting `keyIndPqMFRedsT` and
-`CanonKeyIndKernelSimHT`). -/
 structure KeyIndCanonExecHypsT (S : Setup) where
   splits : QueryBudget → KeyIndSplitNums
   splits_ok : ∀ b, KeyIndSplitOK S b (splits b)
@@ -252,13 +172,10 @@ structure KeyIndCanonExecHypsT (S : Setup) where
       (keyIndPqMFRedsT S (fun b' _ n' => canonKeyIndNatFuels b' n' (splits b')) b w n).shcr
       (fun _ => True) (UnboundedAssembly.KeyIndAdvOK S (clampBudget b))
   kernel_sim : ∀ b w n (hs : UnboundedSide S b w n), KeyIndBudgetClamped b →
-    ∀ (A : BoundedAdv (KeyIndAdversary S) b),
-    AllGameQueriesFit n A.1.run →
+    ∀ (A : BoundedAdv (KeyIndAdversary S) b), AllGameQueriesFit n A.1.run →
     CanonKeyIndKernelSimHT S b w keyIndAnsCap (by have := hs.1.1; omega)
       (keyIndPqMFRedsT S (fun b' _ n' => canonKeyIndNatFuels b' n' (splits b')) b w n) A
 
-/-- Assembles `KeyIndCanonPhaseHypsT S` from `KeyIndCanonExecHypsT S` by discharging all 10 static
-`KeyInd` fuel obligations. -/
 def KeyIndCanonExecHypsT.toPhaseHyps {S : Setup} (H : KeyIndCanonExecHypsT S) :
     KeyIndCanonPhaseHypsT S where
   fuels b _ n := canonKeyIndNatFuels b n (H.splits b)
@@ -273,7 +190,7 @@ def KeyIndCanonExecHypsT.toPhaseHyps {S : Setup} (H : KeyIndCanonExecHypsT S) :
     rw [keyIndPqMFRedsT_of_ge64 _ _ _ hs.1.1] at hE
     exact ⟨h1, h2, h3, hE.chain_halts, hE.honestResp, hE.queryCaps⟩
   shcr_phase b w n hs hb := by
-    obtain ⟨h1, h2, h3, h4⟩ := ki_shcr_fuels_okT S b hs (H.splits b) (H.splits_ok b).shcr
+    obtain ⟨h1, h2, h3, h4⟩ := ki_shcr_fuels_ok S b hs (H.splits b) (H.splits_ok b).shcr
     have hE := H.shcr_exec b w n hs hb
     rw [keyIndPqMFRedsT_of_ge64 _ _ _ hs.1.1] at hE
     exact ⟨h1, h2, h3, h4, hE.chain_halts, hE.honestResp, hE.queryCaps⟩

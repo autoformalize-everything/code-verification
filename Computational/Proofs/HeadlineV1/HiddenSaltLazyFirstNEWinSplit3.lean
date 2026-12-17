@@ -12,7 +12,7 @@ module
 public import Computational.Proofs.HeadlineV1.HiddenSaltLazyFirstNEWinSplit2 -- proof-setup: allow-public-import
 import Computational.Proofs.CryptoGames.Ratchet.LibsignalSessionStatementsShort
 import Computational.Proofs.CryptoGames.SM.Theorem1.Lemma17Aux
-import LibsignalBinary.Proofs.SpqrV1Sync.InSyncEpoch
+import LibsignalBinary.UntrustedSpecs.SpqrV1.SyncChain
 import LibsignalBinary.Specifications.CryptoGames.AEAD.CBCDefs
 import LibsignalBinary.Specifications.CryptoGames.AEAD.HMACDefs
 import LibsignalBinary.Specifications.CryptoGames.Party

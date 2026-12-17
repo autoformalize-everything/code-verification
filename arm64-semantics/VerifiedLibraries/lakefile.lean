@@ -97,30 +97,6 @@ def subLibExports : Array SubLibExport := #[
           "Generated/RustStdAtoms.bin"
         ] }
     ] },
-  { subDir := "FrcCli"
-    stampName := "rustExports_frc_cli"
-    genModPrefix := "VerifiedLibraries.FrcCli.Generated"
-    specs := #[
-      { name := "frc_cli"
-        config := "Implementation/translation.toml"
-        inputs := #[
-          "Implementation/translation.toml",
-          "Implementation/build.sh",
-          "Implementation/frc_cli.c",
-          "Implementation/frc_cli.h",
-          "Implementation/frc_subcmds.c",
-          "Implementation/frc_cmd_helpers.h",
-          "Implementation/frc_cmd_helpers.c",
-          "Implementation/frc_handles.h",
-          "Implementation/frc_handles.c",
-          "Implementation/frc_utf8.h",
-          "Implementation/frc_utf8.c"
-        ]
-        outputs := #[
-          "Generated/FrcCliAtoms.lean",
-          "Generated/FrcCliAtoms.bin"
-        ] }
-    ] },
   { subDir := "CxxAbi"
     stampName := "rustExports_cxx_abi"
     genModPrefix := "VerifiedLibraries.CxxAbi.Generated"
@@ -161,7 +137,8 @@ package «verified-libraries» where
   moreGlobalServerArgs := leanMemoryCapArgs
 
 require arm64 from "../Arm64"
-require prooflib from "../ProofLib"
+require «prooflib-core» from "../ProofLib/Core"
+require «prooflib-arm64» from "../ProofLib/Arm64"
 
 target rustExports pkg : Array FilePath := Job.async do
   setTraceCaption "rustExports"
@@ -193,14 +170,12 @@ lean_lib Generated where
              `VerifiedLibraries.MuslRust.Generated.MuslRustAtoms,
              `VerifiedLibraries.Mallocng.Generated.MallocngAtoms,
              `VerifiedLibraries.RustStd.Generated.RustStdAtoms,
-             `VerifiedLibraries.FrcCli.Generated.FrcCliAtoms,
              `VerifiedLibraries.CxxAbi.Generated.CxxAbiAtoms,
              `VerifiedLibraries.Libcxx.Generated.LibcxxAtoms]
   globs := #[.submodules `VerifiedLibraries.Musl.Generated,
              .submodules `VerifiedLibraries.MuslRust.Generated,
              .submodules `VerifiedLibraries.Mallocng.Generated,
              .submodules `VerifiedLibraries.RustStd.Generated,
-             .submodules `VerifiedLibraries.FrcCli.Generated,
              .submodules `VerifiedLibraries.CxxAbi.Generated,
              .submodules `VerifiedLibraries.Libcxx.Generated]
   leanOptions := #[⟨`autoImplicit, false⟩, ⟨`relaxedAutoImplicit, false⟩]
@@ -227,12 +202,6 @@ lean_lib «VerifiedLibraries.Mallocng» where
 lean_lib «VerifiedLibraries.RustStd» where
   roots := #[`VerifiedLibraries.RustStd]
   globs := #[.one `VerifiedLibraries.RustStd, .submodules `VerifiedLibraries.RustStd.Proofs]
-  leanOptions := #[⟨`autoImplicit, false⟩, ⟨`relaxedAutoImplicit, false⟩]
-
-@[default_target]
-lean_lib «VerifiedLibraries.FrcCli» where
-  roots := #[`VerifiedLibraries.FrcCli]
-  globs := #[.one `VerifiedLibraries.FrcCli, .submodules `VerifiedLibraries.FrcCli.Proofs]
   leanOptions := #[⟨`autoImplicit, false⟩, ⟨`relaxedAutoImplicit, false⟩]
 
 @[default_target]

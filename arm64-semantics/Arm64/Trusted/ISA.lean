@@ -9,12 +9,19 @@ limitations under the License.
 
 module
 
+public import Arm64.Trusted.ISA.SveState
+public import Arm64.Trusted.ISA.SveSyntax
 public import Arm64.Trusted.ISA.Syntax
+public import Arm64.Trusted.ISA.SveDecode
 public import Arm64.Trusted.ISA.Decode
 public import Arm64.Trusted.ISA.Memory
 public import Arm64.Trusted.ISA.State
 public import Arm64.Trusted.ISA.Float
 public import Arm64.Trusted.ISA.SimdFp
+public import Arm64.Trusted.ISA.SveEvalMem
+public import Arm64.Trusted.ISA.SveEvalArith
+public import Arm64.Trusted.ISA.SveEvalFp
+public import Arm64.Trusted.ISA.SveEval
 public import Arm64.Trusted.ISA.Eval
 public import Arm64.Trusted.ISA.Semantics
 

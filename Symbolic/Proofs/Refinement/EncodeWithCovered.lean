@@ -10,8 +10,6 @@ limitations under the License.
 module
 
 public import Symbolic.Proofs.Refinement.EncodeWithSound -- proof-setup: allow-public-import
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
-import VCVio.EvalDist.ProbabilityNotation
 
 /-!
 # Coverage of `encodeWith` for `SignalMessage.tryFrom`
@@ -291,18 +289,32 @@ theorem tryFrom_ok_inv {b : HwBytes} {m : SignalMessage} (h : SignalMessage.tryF
 theorem deserialize_inv {rk : HwBytes} {k : PublicKey} (h : PublicKey.deserialize rk = .ok k) :
     ∃ rest, rk = 0x05#8 :: rest ∧ 32 ≤ rest.length ∧ k.bytes.toList = rest.take 32 := by
   unfold PublicKey.deserialize at h
-  split at h
-  · cases h
-  · next t rest =>
-    split at h
-    · cases h
-    · next ht =>
+  split at h; · cases h
+  next t rest =>
+    split at h; · cases h
+    next ht =>
       split at h
       · next hl =>
-        cases h
-        simp only [ne_eq, Decidable.not_not] at ht
+        cases h; simp only [ne_eq, Decidable.not_not] at ht
         exact ⟨rest, by rw [ht]; rfl, hl, rfl⟩
       · cases h
+
+private theorem raw_last_field {β : Type} {items : List FieldItem} (hraw : ∀ it ∈ items, RawItem it)
+    (proj : ProtoSignalMessage → Option β) (t : ℕ) {p : ProtoSignalMessage}
+    (hp : p = items.foldl (stepItem canonicalVariation ⟨0, [], 0, 0, []⟩) emptyProtoSignalMessage)
+    (hnone : proj emptyProtoSignalMessage = none := by rfl)
+    (hkeep : ∀ m u x, u ≠ t → proj (setField m u x) = proj m := by
+      intro m u x hu; rcases u with _ | _ | _ | _ | _ | _ | _ | u <;> cases x <;> first | omega | rfl)
+    (hset : ∀ m x, WireTypeOk t x → proj (setField m t x) = proj (setField emptyProtoSignalMessage t x) := by
+      intro m x hx; cases x <;> simp only [WireTypeOk] at hx <;> first | omega | rfl) :
+    (lastWithTag t items = none ∧ proj p = none) ∨
+      ∃ x kp vp, lastWithTag t items = some (.extra t x kp vp) ∧ WireTypeOk t x ∧
+        proj p = proj (setField emptyProtoSignalMessage t x) := by
+  have e := raw_proj items hraw proj t hkeep hset canonicalVariation ⟨0, [], 0, 0, []⟩
+  rw [← hp] at e
+  rcases raw_last items hraw t with hn | ⟨x, kp, vp, hl, hf⟩
+  · rw [hn] at e; exact .inl ⟨hn, e.trans hnone⟩
+  · rw [hl] at e; exact .inr ⟨x, kp, vp, hl, hf.wireType, e⟩
 
 /-- Every byte string accepted by `SignalMessage.tryFrom protoSignalCodec` decomposes as
 `encodeWith v f ++ mac` with `mac.length = macLength`, `HonestWF v f`, and decoded fields `f`. -/
@@ -315,66 +327,26 @@ theorem tryFrom_covered (b : HwBytes) (m : SignalMessage) (h : SignalMessage.try
   obtain ⟨items, hraw, hitems⟩ := decodeLoop_inv _ _ _ _ hdec
   have hp := (hitems canonicalVariation ⟨0, [], 0, 0, []⟩).2
   obtain ⟨kp1, vp1, hl1⟩ : ∃ kp vp, lastWithTag 1 items = some (.extra 1 (.bytes rk) kp vp) := by
-    have e := raw_proj items hraw (·.ratchetKey) 1
-      (by intro m u x hu; rcases u with _|_|_|_|_|_|_|u <;> cases x <;> first | omega | rfl)
-      (by intro m x hx; cases x <;> simp only [WireTypeOk] at hx <;> first | omega | rfl)
-      canonicalVariation ⟨0, [], 0, 0, []⟩
-    rw [← hp, hrk] at e
-    rcases raw_last items hraw 1 with hn | ⟨x, kp, vp, hl, hf⟩
-    · rw [hn] at e; cases e
-    · rw [hl] at e
-      have hw := hf.wireType
-      cases x with
-      | bytes y => cases e; exact ⟨kp, vp, hl⟩
-      | varint => simp only [WireTypeOk] at hw; omega
-      | unknown => simp only [WireTypeOk] at hw; omega
+    rcases raw_last_field hraw (·.ratchetKey) 1 hp with ⟨_, he⟩ | ⟨x, kp, vp, hl, hw, he⟩
+    · rw [hrk] at he; cases he
+    · cases x with | bytes y => rw [hrk] at he; cases he; exact ⟨kp, vp, hl⟩ | _ => simp only [WireTypeOk] at hw; omega
   obtain ⟨n2, kp2, vp2, hl2, hc2⟩ : ∃ n kp vp,
       lastWithTag 2 items = some (.extra 2 (.varint n) kp vp) ∧ m.counter = BitVec.ofNat 32 n := by
-    have e := raw_proj items hraw (·.counter) 2
-      (by intro m u x hu; rcases u with _|_|_|_|_|_|_|u <;> cases x <;> first | omega | rfl)
-      (by intro m x hx; cases x <;> simp only [WireTypeOk] at hx <;> first | omega | rfl)
-      canonicalVariation ⟨0, [], 0, 0, []⟩
-    rw [← hp, hctr] at e
-    rcases raw_last items hraw 2 with hn | ⟨x, kp, vp, hl, hf⟩
-    · rw [hn] at e; cases e
-    · rw [hl] at e
-      have hw := hf.wireType
-      cases x with
-      | varint n =>
-        have e' : some m.counter = some (BitVec.ofNat 32 n) := e
-        exact ⟨n, kp, vp, hl, Option.some.inj e'⟩
-      | bytes => simp only [WireTypeOk] at hw; omega
-      | unknown => simp only [WireTypeOk] at hw; omega
+    rcases raw_last_field hraw (·.counter) 2 hp with ⟨_, he⟩ | ⟨x, kp, vp, hl, hw, he⟩
+    · rw [hctr] at he; cases he
+    · cases x with
+      | varint n => rw [hctr] at he; exact ⟨n, kp, vp, hl, Option.some.inj he⟩
+      | _ => simp only [WireTypeOk] at hw; omega
   obtain ⟨n3, h3⟩ : ∃ n, (lastWithTag 3 items = none ∧ n = 0 ∧ p.previousCounter = none) ∨
       ∃ kp vp, lastWithTag 3 items = some (.extra 3 (.varint n) kp vp) ∧
         p.previousCounter = some (BitVec.ofNat 32 n) := by
-    have e := raw_proj items hraw (·.previousCounter) 3
-      (by intro m u x hu; rcases u with _|_|_|_|_|_|_|u <;> cases x <;> first | omega | rfl)
-      (by intro m x hx; cases x <;> simp only [WireTypeOk] at hx <;> first | omega | rfl)
-      canonicalVariation ⟨0, [], 0, 0, []⟩
-    rw [← hp] at e
-    rcases raw_last items hraw 3 with hn | ⟨x, kp, vp, hl, hf⟩
-    · rw [hn] at e; exact ⟨0, Or.inl ⟨hn, rfl, e⟩⟩
-    · rw [hl] at e
-      have hw := hf.wireType
-      cases x with
-      | varint n => exact ⟨n, Or.inr ⟨kp, vp, hl, e⟩⟩
-      | bytes => simp only [WireTypeOk] at hw; omega
-      | unknown => simp only [WireTypeOk] at hw; omega
+    rcases raw_last_field hraw (·.previousCounter) 3 hp with ⟨hn, he⟩ | ⟨x, kp, vp, hl, hw, he⟩
+    · exact ⟨0, .inl ⟨hn, rfl, he⟩⟩
+    · cases x with | varint n => exact ⟨n, .inr ⟨kp, vp, hl, he⟩⟩ | _ => simp only [WireTypeOk] at hw; omega
   obtain ⟨kp4, vp4, hl4⟩ : ∃ kp vp, lastWithTag 4 items = some (.extra 4 (.bytes m.ciphertext) kp vp) := by
-    have e := raw_proj items hraw (·.ciphertext) 4
-      (by intro m u x hu; rcases u with _|_|_|_|_|_|_|u <;> cases x <;> first | omega | rfl)
-      (by intro m x hx; cases x <;> simp only [WireTypeOk] at hx <;> first | omega | rfl)
-      canonicalVariation ⟨0, [], 0, 0, []⟩
-    rw [← hp, hct] at e
-    rcases raw_last items hraw 4 with hn | ⟨x, kp, vp, hl, hf⟩
-    · rw [hn] at e; cases e
-    · rw [hl] at e
-      have hw := hf.wireType
-      cases x with
-      | bytes y => cases e; exact ⟨kp, vp, hl⟩
-      | varint => simp only [WireTypeOk] at hw; omega
-      | unknown => simp only [WireTypeOk] at hw; omega
+    rcases raw_last_field hraw (·.ciphertext) 4 hp with ⟨_, he⟩ | ⟨x, kp, vp, hl, hw, he⟩
+    · rw [hct] at he; cases he
+    · cases x with | bytes y => rw [hct] at he; cases he; exact ⟨kp, vp, hl⟩ | _ => simp only [WireTypeOk] at hw; omega
   obtain ⟨rest0, rfl, hrl, hkb⟩ := deserialize_inv hdes
   obtain ⟨b0, bt, rfl⟩ : ∃ b0 bt, b = b0 :: bt := by
     cases b with
@@ -388,7 +360,7 @@ theorem tryFrom_covered (b : HwBytes) (m : SignalMessage) (h : SignalMessage.try
       counterHigh := n2 / 2 ^ 32, previousCounterHigh := n3 / 2 ^ 32, fields := markLast items }
   have hknown : LastKnown v f items := by
     intro t x kp vp hl h1 h4
-    interval_cases t
+    rcases (show t = 1 ∨ t = 2 ∨ t = 3 ∨ t = 4 by omega) with rfl | rfl | rfl | rfl
     · rw [hl1] at hl; cases hl
       simp [knownValue?, v, f]
     · rw [hl2] at hl; cases hl
@@ -424,21 +396,21 @@ theorem tryFrom_covered (b : HwBytes) (m : SignalMessage) (h : SignalMessage.try
   · exact
     { version := hvl
       ratchetKey := by simp only [f, List.length_take]; omega
-      counter := Nat.mod_lt _ (by norm_num)
-      previousCounter := Nat.mod_lt _ (by norm_num)
+      counter := Nat.mod_lt _ (by decide)
+      previousCounter := Nat.mod_lt _ (by decide)
       items := itemWF_markLast v f items hraw hknown
       lastRatchetKey := ⟨kp1, vp1, by
-        rw [lastWithTag_markLast (by norm_num) (by norm_num), hl1]; rfl⟩
+        rw [lastWithTag_markLast (by decide) (by decide), hl1]; rfl⟩
       lastCounter := ⟨kp2, vp2, by
-        rw [lastWithTag_markLast (by norm_num) (by norm_num), hl2]; rfl⟩
+        rw [lastWithTag_markLast (by decide) (by decide), hl2]; rfl⟩
       lastPreviousCounter := by
         rcases h3 with ⟨hn, rfl, -⟩ | ⟨kp3, vp3, hl3, -⟩
         · right
-          exact ⟨by rw [lastWithTag_markLast (by norm_num) (by norm_num), hn]; rfl, rfl⟩
+          exact ⟨by rw [lastWithTag_markLast (by decide) (by decide), hn]; rfl, rfl⟩
         · left
-          exact ⟨kp3, vp3, by rw [lastWithTag_markLast (by norm_num) (by norm_num), hl3]; rfl⟩
+          exact ⟨kp3, vp3, by rw [lastWithTag_markLast (by decide) (by decide), hl3]; rfl⟩
       lastCiphertext := ⟨kp4, vp4, by
-        rw [lastWithTag_markLast (by norm_num) (by norm_num), hl4]; rfl⟩ }
+        rw [lastWithTag_markLast (by decide) (by decide), hl4]; rfl⟩ }
   · rw [hver]; exact hb0
   · rw [hc2, BitVec.toNat_ofNat]
   · rw [hpc]
@@ -450,8 +422,8 @@ theorem tryFrom_covered (b : HwBytes) (m : SignalMessage) (h : SignalMessage.try
 
 theorem readVarint_paddedVarint (n : ℕ) (rest : HwBytes) :
     readVarint (paddedVarint n 0 ++ rest) = some (n, rest) := by
-  induction n using Nat.strong_induction_on with
-  | _ n ih =>
+  induction n using Nat.strongRecOn with
+  | ind n ih =>
     rw [paddedVarint]
     by_cases hn : n < 128
     · have h8 : (BitVec.ofNat 8 n).toNat = n := by rw [BitVec.toNat_ofNat]; omega
@@ -462,12 +434,5 @@ theorem readVarint_paddedVarint (n : ℕ) (rest : HwBytes) :
         show ¬ n % 128 + 128 < 128 by omega, ih (n / 128) (by omega), Option.map_some,
         Option.some.injEq, Prod.mk.injEq, and_true]
       omega
-
-def u32Bytes (n : ℕ) : HwBytes :=
-  [BitVec.ofNat 8 n, BitVec.ofNat 8 (n / 2 ^ 8), BitVec.ofNat 8 (n / 2 ^ 16), BitVec.ofNat 8 (n / 2 ^ 24)]
-
-theorem leNat_u32Bytes {n : ℕ} (h : n < 2 ^ 32) : decodeLittleEndianNat (u32Bytes n) = n := by
-  simp only [decodeLittleEndianNat, u32Bytes, List.foldr_cons, List.foldr_nil, BitVec.toNat_ofNat]
-  omega
 
 end DY.Libsignal.Refinement

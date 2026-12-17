@@ -10,6 +10,7 @@ limitations under the License.
 module
 
 public import BugInjection.Proofs.Spec.Common.KeygenSpecBridge.TermProjDefs
+import BugInjection.Proofs.Spec.Common.KeygenSpecBridge.BytesAlgKit
 import DyLeanLemmas.DY.Bytes.Basic
 
 /-!
@@ -48,9 +49,16 @@ open BugInjection.Proofs.Spec.Common.KeygenSpecBridge.SetupBridge
   (ExtractedBobPub KeygenCompatLegacy bridgeSem bridgeSem_spqr_eq_realOpaqueSem
    gamma'_patchInterpForKeygen kyber1024SkFromPkFast patchInterpForKeygen
    patchInterpForKeygen_pubBytes realKemPk_length setupRandomsAtN_eq)
+open BugInjection.Proofs.Spec.Common.KeygenSpecBridge.BytesAlgKit (dh_pack_of_ord)
 open BugInjection.Proofs.Spec.Common.KeygenSpecBridge.BytesInd
-  (attackerKnows_concat attackerKnows_litOf composedBytes_ind concat_inj gamma_concat gamma_litOf
-   length_litOf litOf_ne_concat rec_eq_concretizeAll tagTerm tagTerm_attackerKnows tagTerm_gamma
+  (ComposedPredSpec attackerKnows_concat attackerKnows_litOf composedBytes_ind composedPred
+   composedRec_concat composedRec_dhPk composedRec_dh_pack composedRec_kdf composedRec_kemEncap
+   composedRec_kemPk composedRec_kemRej composedRec_kemSS composedRec_lit composedRec_rand
+   composedRec_sign composedRec_spqrChainKey composedRec_spqrInit composedRec_spqrRecvKey
+   composedRec_spqrRecvSt composedRec_spqrSendKey composedRec_spqrSendMsg composedRec_spqrSendSt
+   composedRec_sym composedRec_trWire composedRec_trunc composedRec_var composedRec_vk concat_inj
+   gamma_concat gamma_litOf length_litOf litOf_ne_concat pack_concat pack_dhPk pack_kdf pack_kemPk
+   pack_sym pack_trunc pack_vk rec_eq_concretizeAll tagTerm tagTerm_attackerKnows tagTerm_gamma
    tagTerm_length termDepth termDepth_concat termDepth_dhPk termDepth_dh_pack termDepth_kdf
    termDepth_kemEncap termDepth_kemPk termDepth_kemRej termDepth_kemSS termDepth_lit termDepth_pos
    termDepth_rand termDepth_sign termDepth_spqrChainKey termDepth_spqrInit termDepth_spqrRecvKey
@@ -162,29 +170,12 @@ private theorem tagTerm_ne_concat_zeroPad_succ (M : Nat) (hM : 1 ≤ M) (p q : D
 
 local macro "proj_eq_ne_concat" heq:ident tagLem:term : tactic =>
   `(tactic| (
-    first
-      | rw [projTerm_rand] at $heq:ident
-      | rw [projTerm_lit] at $heq:ident
-      | rw [projTerm_dhPk] at $heq:ident
-      | rw [projTerm_dh_pack] at $heq:ident
-      | rw [projTerm_kdf] at $heq:ident
-      | rw [projTerm_sym] at $heq:ident
-      | rw [projTerm_trunc] at $heq:ident
-      | rw [projTerm_var] at $heq:ident
-      | rw [projTerm_kemPk] at $heq:ident
-      | rw [projTerm_kemEncap] at $heq:ident
-      | rw [projTerm_kemSS] at $heq:ident
-      | rw [projTerm_kemRej] at $heq:ident
-      | rw [projTerm_vk] at $heq:ident
-      | rw [projTerm_sign] at $heq:ident
-      | rw [projTerm_spqrInit] at $heq:ident
-      | rw [projTerm_spqrSendSt] at $heq:ident
-      | rw [projTerm_spqrSendKey] at $heq:ident
-      | rw [projTerm_spqrSendMsg] at $heq:ident
-      | rw [projTerm_spqrRecvSt] at $heq:ident
-      | rw [projTerm_spqrRecvKey] at $heq:ident
-      | rw [projTerm_spqrChainKey] at $heq:ident
-      | rw [projTerm_trWire] at $heq:ident
+    try simp only [pack_dhPk, pack_kdf, pack_sym, pack_trunc, pack_kemPk, pack_vk] at $heq:ident
+    simp only [projTerm_rand, projTerm_lit, projTerm_dhPk, projTerm_dh_pack, projTerm_kdf,
+      projTerm_sym, projTerm_trunc, projTerm_var, projTerm_kemPk, projTerm_kemEncap,
+      projTerm_kemSS, projTerm_kemRej, projTerm_vk, projTerm_sign, projTerm_spqrInit,
+      projTerm_spqrSendSt, projTerm_spqrSendKey, projTerm_spqrSendMsg, projTerm_spqrRecvSt,
+      projTerm_spqrRecvKey, projTerm_spqrChainKey, projTerm_trWire] at $heq:ident
     all_goals try split at $heq:ident
     all_goals try split at $heq:ident
     all_goals try split at $heq:ident
@@ -209,31 +200,20 @@ theorem projTerm_ne_zeroPad (cfg : ProjCfg) (t : DY.Bytes) :
     cases k with
     | zero => exact termDepth_pos _
     | succ j =>
-      change projTerm cfg (DY.Concat.concat x.lhs x.rhs) = zeroPad (j + 1) at heq
-      rw [projTerm_concat] at heq
+      rw [pack_concat, projTerm_concat] at heq
       have hjl := ihl j (by omega) (concat_inj heq).1
-      change j + 1 + 1 ≤ termDepth (DY.Concat.concat x.lhs x.rhs)
-      rw [termDepth_concat]; omega
+      rw [pack_concat, termDepth_concat]; omega
   all_goals
-    intros
-    rename_i k _ heq
+    intros; rename_i k _ heq
     cases k with
     | zero => exact termDepth_pos _
-    | succ j =>
-      try change projTerm cfg (DY.DiffieHellman.dhPk x.sk) = _ at heq
-      try change projTerm cfg (DY.KdfExtract.kdfExtract x.salt x.ikm) = _ at heq
-      try change projTerm cfg (DY.SymEnc.symEnc x.key x.iv x.msg) = _ at heq
-      try change projTerm cfg (DY.Trunc.trunc8 x.input) = _ at heq
-      try change projTerm cfg (DY.PQKem.kemPk x.sk) = _ at heq
-      try change projTerm cfg (DY.Signature.vk x.sk) = _ at heq
-      proj_eq_ne_concat heq (tagTerm_ne_zeroPad_succ cfg.M j _ _)
+    | succ j => proj_eq_ne_concat heq (tagTerm_ne_zeroPad_succ cfg.M j _ _)
 
 /-- No `Concat` term of depth `≤ cfg.M` projects to a `tagTerm cfg.M _ _`. -/
 theorem projTerm_concat_ne_tagTerm (cfg : ProjCfg) (hM : 1 ≤ cfg.M) {l r : DY.Bytes}
     (hd : termDepth (DY.Concat.concat l r) ≤ cfg.M) (pay : DY.Bytes) (v : HwBytes) :
     projTerm cfg (DY.Concat.concat l r) ≠ tagTerm cfg.M pay v := by
-  intro h
-  rw [projTerm_concat] at h
+  intro h; rw [projTerm_concat] at h
   obtain ⟨_, hr⟩ := concat_inj h
   have hdr : termDepth r < cfg.M := by rw [termDepth_concat] at hd; omega
   have hcontra : ∀ t, termDepth t < cfg.M → projTerm cfg t ≠ DY.Concat.concat (zeroPad cfg.M) pay := by
@@ -244,220 +224,107 @@ theorem projTerm_concat_ne_tagTerm (cfg : ProjCfg) (hM : 1 ≤ cfg.M) {l r : DY.
     all_goals intro x
     rotate_left 2
     · intro _ _ hdt heq
-      change projTerm cfg (DY.Concat.concat x.lhs x.rhs) = _ at heq
-      rw [projTerm_concat] at heq
+      rw [pack_concat, projTerm_concat] at heq
       have hge := projTerm_ne_zeroPad cfg x.lhs cfg.M (Nat.le_refl _) (concat_inj heq).1
-      change termDepth (DY.Concat.concat x.lhs x.rhs) < cfg.M at hdt
-      rw [termDepth_concat] at hdt; omega
+      rw [pack_concat, termDepth_concat] at hdt; omega
     all_goals
-      intros
-      intro heq
-      try change projTerm cfg (DY.DiffieHellman.dhPk x.sk) = _ at heq
-      try change projTerm cfg (DY.KdfExtract.kdfExtract x.salt x.ikm) = _ at heq
-      try change projTerm cfg (DY.SymEnc.symEnc x.key x.iv x.msg) = _ at heq
-      try change projTerm cfg (DY.Trunc.trunc8 x.input) = _ at heq
-      try change projTerm cfg (DY.PQKem.kemPk x.sk) = _ at heq
-      try change projTerm cfg (DY.Signature.vk x.sk) = _ at heq
+      intros; intro heq
       proj_eq_ne_concat heq (tagTerm_ne_concat_zeroPad_succ cfg.M hM _ _ _)
   exact hcontra r hdr hr
 
 /-! ## 2. `FillAllowed`, Left Inverse `unprojTerm_projTerm`, and Injectivity `projTerm_inj` -/
 
-private def faRand : DY.Bytes.PartialFunction DY.Random.Random Prop := fun _ _ => True
-private def faLit : DY.Bytes.PartialFunction DY.Literal.Literal.SubF Prop := fun _ _ => True
-private def faConcat : DY.Bytes.PartialFunction DY.Concat.Concat.SubF Prop := fun x r => r x.lhs ∧ r x.rhs
-private def faDhPk : DY.Bytes.PartialFunction DY.DiffieHellman.DhPk.SubF Prop := fun x r => r x.sk
-private def faDh : DY.Bytes.PartialFunction DY.DiffieHellman.Dh.SubF Prop := fun x r => r x.pk ∧ r x.sk
-private def faKdf : DY.Bytes.PartialFunction DY.KdfExtract.KdfExtract.SubF Prop := fun x r => r x.salt ∧ r x.ikm
-private def faSym : DY.Bytes.PartialFunction DY.SymEnc.Enc.SubF Prop := fun x r => r x.key ∧ r x.iv ∧ r x.msg
-private def faTrunc : DY.Bytes.PartialFunction DY.Trunc.Trunc8.SubF Prop := fun x r => r x.input
-private def faVar : DY.Bytes.PartialFunction DY.X25519.Variant.SubF Prop := fun x r => r x.key
-private noncomputable def faKemPk (cfg : ProjCfg) (af : DY.Bytes → Prop) :
-    DY.Bytes.PartialFunction DY.PQKem.Pk.SubF Prop := fun x r => (isFillKemPk cfg x.sk → af x.pack) ∧ r x.sk
-private def faKemEncap : DY.Bytes.PartialFunction DY.PQKem.Encap.SubF Prop := fun x r => r x.pk ∧ r x.entropy
-private def faKemSS : DY.Bytes.PartialFunction DY.PQKem.SharedSecret.SubF Prop := fun x r => r x.pk ∧ r x.entropy
-private noncomputable def faKemRej (cfg : ProjCfg) (af : DY.Bytes → Prop) :
-    DY.Bytes.PartialFunction DY.PQKem.RejKey.SubF Prop :=
-  fun x r => (isFillKemRej cfg x.sk → af x.pack) ∧ r x.sk ∧ r x.cipher
-private def faVk : DY.Bytes.PartialFunction DY.Signature.Vk.SubF Prop := fun x r => r x.sk
-private noncomputable def faSign (cfg : ProjCfg) (af : DY.Bytes → Prop) :
-    DY.Bytes.PartialFunction DY.Signature.Sign.SubF Prop :=
-  fun x r => (isFillSign cfg x.nonce → af x.pack) ∧ r x.sk ∧ r x.nonce ∧ r x.msg
-private def faSpqrInit : DY.Bytes.PartialFunction DY.Spqr.InitState.SubF Prop := fun x r => r x.authKey ∧ r x.params
-private def faSpqrSendSt : DY.Bytes.PartialFunction DY.Spqr.SendState.SubF Prop := fun x r => r x.st ∧ r x.coins
-private def faSpqrSendKey : DY.Bytes.PartialFunction DY.Spqr.SendKey.SubF Prop := fun x r => r x.st ∧ r x.coins
-private def faSpqrSendMsg : DY.Bytes.PartialFunction DY.Spqr.SendMsg.SubF Prop := fun x r => r x.st ∧ r x.coins
-private def faSpqrRecvSt : DY.Bytes.PartialFunction DY.Spqr.RecvState.SubF Prop := fun x r => r x.st ∧ r x.msg
-private def faSpqrRecvKey : DY.Bytes.PartialFunction DY.Spqr.RecvKey.SubF Prop := fun x r => r x.st ∧ r x.msg
-private def faSpqrChainKey : DY.Bytes.PartialFunction DY.Spqr.ChainKey.SubF Prop :=
-  fun x r => r x.authKey ∧ r x.params ∧ r x.idx
-private def faTrWire : DY.Bytes.PartialFunction DY.TrWire.TrWireMsg.SubF Prop :=
-  fun x r => r x.senderRatchetKey ∧ r x.ciphertext ∧ r x.pqRatchet
-
-private abbrev faLitFuns : (id : Fin 1) → DY.Bytes.PartialFunction (DY.Literal.SubF.internal id) Prop | 0 => faLit
-private abbrev faConcatFuns : (id : Fin 1) → DY.Bytes.PartialFunction (DY.Concat.SubF.internal id) Prop | 0 => faConcat
-private abbrev faDhFuns : (id : Fin 2) → DY.Bytes.PartialFunction (DY.DiffieHellman.SubF.internal id) Prop
-  | 0 => faDhPk | 1 => faDh
-private abbrev faKdfFuns : (id : Fin 1) → DY.Bytes.PartialFunction (DY.KdfExtract.SubF.internal id) Prop | 0 => faKdf
-private abbrev faSymFuns : (id : Fin 1) → DY.Bytes.PartialFunction (DY.SymEnc.SubF.internal id) Prop | 0 => faSym
-private abbrev faTruncFuns : (id : Fin 1) → DY.Bytes.PartialFunction (DY.Trunc.SubF.internal id) Prop | 0 => faTrunc
-private abbrev faVarFuns : (id : Fin 1) → DY.Bytes.PartialFunction (DY.X25519.SubF.internal id) Prop | 0 => faVar
-private noncomputable abbrev faKemFuns (cfg : ProjCfg) (af : DY.Bytes → Prop) :
-    (id : Fin 4) → DY.Bytes.PartialFunction (DY.PQKem.SubF.internal id) Prop
-  | 0 => faKemPk cfg af | 1 => faKemEncap | 2 => faKemSS | 3 => faKemRej cfg af
-private noncomputable abbrev faSigFuns (cfg : ProjCfg) (af : DY.Bytes → Prop) :
-    (id : Fin 2) → DY.Bytes.PartialFunction (DY.Signature.SubF.internal id) Prop
-  | 0 => faVk | 1 => faSign cfg af
-private abbrev faSpqrFuns : (id : Fin 7) → DY.Bytes.PartialFunction (DY.Spqr.SubF.internal id) Prop
-  | 0 => faSpqrInit | 1 => faSpqrSendSt | 2 => faSpqrSendKey | 3 => faSpqrSendMsg
-  | 4 => faSpqrRecvSt | 5 => faSpqrRecvKey | 6 => faSpqrChainKey
-private abbrev faTrWireFuns : (id : Fin 1) → DY.Bytes.PartialFunction (DY.TrWire.SubF.internal id) Prop | 0 => faTrWire
-
-private noncomputable abbrev faAllFuns (cfg : ProjCfg) (af : DY.Bytes → Prop) :
-    (id : Fin 12) → DY.Bytes.PartialFunction (DY.Libsignal.Composed.SubF.internal id) Prop
-  | 0 => faRand
-  | 1 => DY.Bytes.PartialFunction.combine faLitFuns
-  | 2 => DY.Bytes.PartialFunction.combine faConcatFuns
-  | 3 => DY.Bytes.PartialFunction.combine faDhFuns
-  | 4 => DY.Bytes.PartialFunction.combine faKdfFuns
-  | 5 => DY.Bytes.PartialFunction.combine faSymFuns
-  | 6 => DY.Bytes.PartialFunction.combine faTruncFuns
-  | 7 => DY.Bytes.PartialFunction.combine faVarFuns
-  | 8 => DY.Bytes.PartialFunction.combine (faKemFuns cfg af)
-  | 9 => DY.Bytes.PartialFunction.combine (faSigFuns cfg af)
-  | 10 => DY.Bytes.PartialFunction.combine faSpqrFuns
-  | 11 => DY.Bytes.PartialFunction.combine faTrWireFuns
-
-private noncomputable abbrev fillAllowedFn (cfg : ProjCfg) (af : DY.Bytes → Prop) :
-    DY.Bytes.Function Prop :=
-  DY.Bytes.PartialFunction.combine (faAllFuns cfg af)
+private noncomputable def fillAllowedSpec (cfg : ProjCfg) (af : DY.Bytes → Prop) :
+    ComposedPredSpec where
+  onKemPk x r := (isFillKemPk cfg x.sk → af x.pack) ∧ r x.sk
+  onKemRej x r := (isFillKemRej cfg x.sk → af x.pack) ∧ r x.sk ∧ r x.cipher
+  onSign x r := (isFillSign cfg x.nonce → af x.pack) ∧ r x.sk ∧ r x.nonce ∧ r x.msg
 
 /-- Every `isFillKemPk` / `isFillSign` subterm of `t` satisfies `af`. -/
 noncomputable def FillAllowed (cfg : ProjCfg) (af : DY.Bytes → Prop) (t : DY.Bytes) : Prop :=
-  t.rec (fillAllowedFn cfg af)
+  composedPred (fillAllowedSpec cfg af) t
 
-section FillAllowedUnfold
-unseal DY.Bytes
+local macro "def_fa0 " n:ident "(" ty:term ")" cr:ident : command => `(
+  theorem $n (cfg : ProjCfg) (af : DY.Bytes → Prop) (x : $ty) :
+      FillAllowed cfg af x.pack ↔ True :=
+    iff_of_eq ($cr (fillAllowedSpec cfg af).toComposedRecSpec x))
+local macro "def_fa2 " n:ident "(" ty:term ")" a:ident b:ident cr:ident : command => `(
+  theorem $n (cfg : ProjCfg) (af : DY.Bytes → Prop) (x : $ty) :
+      FillAllowed cfg af x.pack ↔ FillAllowed cfg af x.$a ∧ FillAllowed cfg af x.$b :=
+    iff_of_eq ($cr (fillAllowedSpec cfg af).toComposedRecSpec x))
+local macro "def_fa3 " n:ident "(" ty:term ")" a:ident b:ident c:ident cr:ident : command => `(
+  theorem $n (cfg : ProjCfg) (af : DY.Bytes → Prop) (x : $ty) :
+      FillAllowed cfg af x.pack ↔
+        FillAllowed cfg af x.$a ∧ FillAllowed cfg af x.$b ∧ FillAllowed cfg af x.$c :=
+    iff_of_eq ($cr (fillAllowedSpec cfg af).toComposedRecSpec x))
 
-private theorem rec_eq_fillAllowedFn (cfg : ProjCfg) (af : DY.Bytes → Prop)
-    {F : Type → Type} [DY.SubBytesFunctor F] [DY.BytesFunctor.Has F]
-    (pf : DY.Bytes.PartialFunction F Prop) (x : F DY.Bytes)
-    (hsub : DY.Bytes.SubFunction pf (fillAllowedFn cfg af) := by
-      refine @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => ?_⟩
-      simp -failIfUnchanged only [fillAllowedFn, faAllFuns, faLitFuns, faConcatFuns, faDhFuns,
-        faKdfFuns, faSymFuns, faTruncFuns, faVarFuns, faKemFuns, faSigFuns, faSpqrFuns,
-        faTrWireFuns, DY.Bytes.PartialFunction.combine_eq]
-      rfl) :
-    FillAllowed cfg af (DY.BytesView.pack x) = pf x (fun y _ => FillAllowed cfg af y) := by
-  unfold FillAllowed
-  rw [@DY.Bytes.rec_eq _ F _ _ Prop pf (fillAllowedFn cfg af) hsub x]
-
-theorem fillAllowed_rand (cfg : ProjCfg) (af : DY.Bytes → Prop) (x : DY.Random.Random DY.Bytes) :
-    FillAllowed cfg af x.pack ↔ True := by rw [rec_eq_fillAllowedFn cfg af faRand]; rfl
-theorem fillAllowed_lit (cfg : ProjCfg) (af : DY.Bytes → Prop) (x : DY.Literal.Literal.SubF DY.Bytes) :
-    FillAllowed cfg af x.pack ↔ True := by rw [rec_eq_fillAllowedFn cfg af faLit]; rfl
-theorem fillAllowed_concat (cfg : ProjCfg) (af : DY.Bytes → Prop) (l r : DY.Bytes) :
-    FillAllowed cfg af (DY.Concat.concat l r) ↔ FillAllowed cfg af l ∧ FillAllowed cfg af r := by
-  change FillAllowed cfg af ({ lhs := l, rhs := r } : DY.Concat.Concat.SubF DY.Bytes).pack ↔ _
-  rw [rec_eq_fillAllowedFn cfg af faConcat]; rfl
-theorem fillAllowed_dhPk (cfg : ProjCfg) (af : DY.Bytes → Prop) (s : DY.Bytes) :
-    FillAllowed cfg af (DY.DiffieHellman.dhPk s) ↔ FillAllowed cfg af s := by
-  change FillAllowed cfg af ({ sk := s } : DY.DiffieHellman.DhPk.SubF DY.Bytes).pack ↔ _
-  rw [rec_eq_fillAllowedFn cfg af faDhPk]; rfl
-theorem fillAllowed_dh_pack (cfg : ProjCfg) (af : DY.Bytes → Prop)
-    (x : DY.DiffieHellman.Dh.SubF DY.Bytes) :
-    FillAllowed cfg af x.pack ↔ FillAllowed cfg af x.pk ∧ FillAllowed cfg af x.sk := by
-  rw [rec_eq_fillAllowedFn cfg af faDh]; rfl
-theorem fillAllowed_kdf (cfg : ProjCfg) (af : DY.Bytes → Prop) (s i : DY.Bytes) :
-    FillAllowed cfg af (DY.KdfExtract.kdfExtract s i) ↔ FillAllowed cfg af s ∧ FillAllowed cfg af i := by
-  change FillAllowed cfg af ({ salt := s, ikm := i } : DY.KdfExtract.KdfExtract.SubF DY.Bytes).pack ↔ _
-  rw [rec_eq_fillAllowedFn cfg af faKdf]; rfl
-theorem fillAllowed_sym (cfg : ProjCfg) (af : DY.Bytes → Prop) (k i m : DY.Bytes) :
+def_fa0 fillAllowed_rand (DY.Random.Random DY.Bytes) composedRec_rand
+def_fa0 fillAllowed_lit (DY.Literal.Literal.SubF DY.Bytes) composedRec_lit
+section
+variable (cfg : ProjCfg) (af : DY.Bytes → Prop)
+theorem fillAllowed_concat (l r : DY.Bytes) :
+    FillAllowed cfg af (DY.Concat.concat l r) ↔ FillAllowed cfg af l ∧ FillAllowed cfg af r :=
+  iff_of_eq (composedRec_concat (fillAllowedSpec cfg af).toComposedRecSpec l r)
+theorem fillAllowed_dhPk (s : DY.Bytes) :
+    FillAllowed cfg af (DY.DiffieHellman.dhPk s) ↔ FillAllowed cfg af s :=
+  iff_of_eq (composedRec_dhPk (fillAllowedSpec cfg af).toComposedRecSpec s)
+theorem fillAllowed_kdf (s i : DY.Bytes) :
+    FillAllowed cfg af (DY.KdfExtract.kdfExtract s i) ↔
+      FillAllowed cfg af s ∧ FillAllowed cfg af i :=
+  iff_of_eq (composedRec_kdf (fillAllowedSpec cfg af).toComposedRecSpec s i)
+theorem fillAllowed_sym (k i m : DY.Bytes) :
     FillAllowed cfg af (DY.SymEnc.symEnc k i m) ↔
-      FillAllowed cfg af k ∧ FillAllowed cfg af i ∧ FillAllowed cfg af m := by
-  change FillAllowed cfg af ({ key := k, iv := i, msg := m } : DY.SymEnc.Enc.SubF DY.Bytes).pack ↔ _
-  rw [rec_eq_fillAllowedFn cfg af faSym]; rfl
-theorem fillAllowed_trunc (cfg : ProjCfg) (af : DY.Bytes → Prop) (a : DY.Bytes) :
-    FillAllowed cfg af (DY.Trunc.trunc8 a) ↔ FillAllowed cfg af a := by
-  change FillAllowed cfg af ({ input := a } : DY.Trunc.Trunc8.SubF DY.Bytes).pack ↔ _
-  rw [rec_eq_fillAllowedFn cfg af faTrunc]; rfl
-theorem fillAllowed_var (cfg : ProjCfg) (af : DY.Bytes → Prop) (x : DY.X25519.Variant.SubF DY.Bytes) :
-    FillAllowed cfg af x.pack ↔ FillAllowed cfg af x.key := by
-  rw [rec_eq_fillAllowedFn cfg af faVar]; rfl
-theorem fillAllowed_kemPk (cfg : ProjCfg) (af : DY.Bytes → Prop) (s : DY.Bytes) :
+      FillAllowed cfg af k ∧ FillAllowed cfg af i ∧ FillAllowed cfg af m :=
+  iff_of_eq (composedRec_sym (fillAllowedSpec cfg af).toComposedRecSpec k i m)
+theorem fillAllowed_trunc (a : DY.Bytes) :
+    FillAllowed cfg af (DY.Trunc.trunc8 a) ↔ FillAllowed cfg af a :=
+  iff_of_eq (composedRec_trunc (fillAllowedSpec cfg af).toComposedRecSpec a)
+theorem fillAllowed_var (x : DY.X25519.Variant.SubF DY.Bytes) :
+    FillAllowed cfg af x.pack ↔ FillAllowed cfg af x.key :=
+  iff_of_eq (composedRec_var (fillAllowedSpec cfg af).toComposedRecSpec x)
+theorem fillAllowed_kemPk (s : DY.Bytes) :
     FillAllowed cfg af (DY.PQKem.kemPk s) ↔
-      (isFillKemPk cfg s → af (DY.PQKem.kemPk s)) ∧ FillAllowed cfg af s := by
-  change FillAllowed cfg af ({ sk := s } : DY.PQKem.Pk.SubF DY.Bytes).pack ↔ _
-  rw [rec_eq_fillAllowedFn cfg af (faKemPk cfg af)]; rfl
-theorem fillAllowed_kemEncap (cfg : ProjCfg) (af : DY.Bytes → Prop) (x : DY.PQKem.Encap.SubF DY.Bytes) :
-    FillAllowed cfg af x.pack ↔ FillAllowed cfg af x.pk ∧ FillAllowed cfg af x.entropy := by
-  rw [rec_eq_fillAllowedFn cfg af faKemEncap]; rfl
-theorem fillAllowed_kemSS (cfg : ProjCfg) (af : DY.Bytes → Prop) (x : DY.PQKem.SharedSecret.SubF DY.Bytes) :
-    FillAllowed cfg af x.pack ↔ FillAllowed cfg af x.pk ∧ FillAllowed cfg af x.entropy := by
-  rw [rec_eq_fillAllowedFn cfg af faKemSS]; rfl
-theorem fillAllowed_kemRej (cfg : ProjCfg) (af : DY.Bytes → Prop) (x : DY.PQKem.RejKey.SubF DY.Bytes) :
+      (isFillKemPk cfg s → af (DY.PQKem.kemPk s)) ∧ FillAllowed cfg af s :=
+  iff_of_eq (composedRec_kemPk (fillAllowedSpec cfg af).toComposedRecSpec s)
+theorem fillAllowed_kemRej (x : DY.PQKem.RejKey.SubF DY.Bytes) :
     FillAllowed cfg af x.pack ↔
-      (isFillKemRej cfg x.sk → af x.pack) ∧ FillAllowed cfg af x.sk ∧ FillAllowed cfg af x.cipher := by
-  rw [rec_eq_fillAllowedFn cfg af (faKemRej cfg af)]; rfl
-theorem fillAllowed_vk (cfg : ProjCfg) (af : DY.Bytes → Prop) (s : DY.Bytes) :
-    FillAllowed cfg af (DY.Signature.vk s) ↔ FillAllowed cfg af s := by
-  change FillAllowed cfg af ({ sk := s } : DY.Signature.Vk.SubF DY.Bytes).pack ↔ _
-  rw [rec_eq_fillAllowedFn cfg af faVk]; rfl
-theorem fillAllowed_sign (cfg : ProjCfg) (af : DY.Bytes → Prop) (x : DY.Signature.Sign.SubF DY.Bytes) :
+      (isFillKemRej cfg x.sk → af x.pack) ∧ FillAllowed cfg af x.sk ∧ FillAllowed cfg af x.cipher :=
+  iff_of_eq (composedRec_kemRej (fillAllowedSpec cfg af).toComposedRecSpec x)
+theorem fillAllowed_vk (s : DY.Bytes) :
+    FillAllowed cfg af (DY.Signature.vk s) ↔ FillAllowed cfg af s :=
+  iff_of_eq (composedRec_vk (fillAllowedSpec cfg af).toComposedRecSpec s)
+theorem fillAllowed_sign (x : DY.Signature.Sign.SubF DY.Bytes) :
     FillAllowed cfg af x.pack ↔
       (isFillSign cfg x.nonce → af x.pack) ∧
-      FillAllowed cfg af x.sk ∧ FillAllowed cfg af x.nonce ∧ FillAllowed cfg af x.msg := by
-  rw [rec_eq_fillAllowedFn cfg af (faSign cfg af)]; rfl
-theorem fillAllowed_spqrInit (cfg : ProjCfg) (af : DY.Bytes → Prop) (x : DY.Spqr.InitState.SubF DY.Bytes) :
-    FillAllowed cfg af x.pack ↔ FillAllowed cfg af x.authKey ∧ FillAllowed cfg af x.params := by
-  rw [rec_eq_fillAllowedFn cfg af faSpqrInit]; rfl
-theorem fillAllowed_spqrSendSt (cfg : ProjCfg) (af : DY.Bytes → Prop) (x : DY.Spqr.SendState.SubF DY.Bytes) :
-    FillAllowed cfg af x.pack ↔ FillAllowed cfg af x.st ∧ FillAllowed cfg af x.coins := by
-  rw [rec_eq_fillAllowedFn cfg af faSpqrSendSt]; rfl
-theorem fillAllowed_spqrSendKey (cfg : ProjCfg) (af : DY.Bytes → Prop) (x : DY.Spqr.SendKey.SubF DY.Bytes) :
-    FillAllowed cfg af x.pack ↔ FillAllowed cfg af x.st ∧ FillAllowed cfg af x.coins := by
-  rw [rec_eq_fillAllowedFn cfg af faSpqrSendKey]; rfl
-theorem fillAllowed_spqrSendMsg (cfg : ProjCfg) (af : DY.Bytes → Prop) (x : DY.Spqr.SendMsg.SubF DY.Bytes) :
-    FillAllowed cfg af x.pack ↔ FillAllowed cfg af x.st ∧ FillAllowed cfg af x.coins := by
-  rw [rec_eq_fillAllowedFn cfg af faSpqrSendMsg]; rfl
-theorem fillAllowed_spqrRecvSt (cfg : ProjCfg) (af : DY.Bytes → Prop) (x : DY.Spqr.RecvState.SubF DY.Bytes) :
-    FillAllowed cfg af x.pack ↔ FillAllowed cfg af x.st ∧ FillAllowed cfg af x.msg := by
-  rw [rec_eq_fillAllowedFn cfg af faSpqrRecvSt]; rfl
-theorem fillAllowed_spqrRecvKey (cfg : ProjCfg) (af : DY.Bytes → Prop) (x : DY.Spqr.RecvKey.SubF DY.Bytes) :
-    FillAllowed cfg af x.pack ↔ FillAllowed cfg af x.st ∧ FillAllowed cfg af x.msg := by
-  rw [rec_eq_fillAllowedFn cfg af faSpqrRecvKey]; rfl
-theorem fillAllowed_spqrChainKey (cfg : ProjCfg) (af : DY.Bytes → Prop) (x : DY.Spqr.ChainKey.SubF DY.Bytes) :
-    FillAllowed cfg af x.pack ↔
-      FillAllowed cfg af x.authKey ∧ FillAllowed cfg af x.params ∧ FillAllowed cfg af x.idx := by
-  rw [rec_eq_fillAllowedFn cfg af faSpqrChainKey]; rfl
-theorem fillAllowed_trWire (cfg : ProjCfg) (af : DY.Bytes → Prop) (x : DY.TrWire.TrWireMsg.SubF DY.Bytes) :
-    FillAllowed cfg af x.pack ↔
-      FillAllowed cfg af x.senderRatchetKey ∧ FillAllowed cfg af x.ciphertext ∧
-      FillAllowed cfg af x.pqRatchet := by
-  rw [rec_eq_fillAllowedFn cfg af faTrWire]; rfl
-
-end FillAllowedUnfold
+      FillAllowed cfg af x.sk ∧ FillAllowed cfg af x.nonce ∧ FillAllowed cfg af x.msg :=
+  iff_of_eq (composedRec_sign (fillAllowedSpec cfg af).toComposedRecSpec x)
+end
+def_fa2 fillAllowed_dh_pack (DY.DiffieHellman.Dh.SubF DY.Bytes) pk sk composedRec_dh_pack
+def_fa2 fillAllowed_kemEncap (DY.PQKem.Encap.SubF DY.Bytes) pk entropy composedRec_kemEncap
+def_fa2 fillAllowed_kemSS (DY.PQKem.SharedSecret.SubF DY.Bytes) pk entropy composedRec_kemSS
+def_fa2 fillAllowed_spqrInit (DY.Spqr.InitState.SubF DY.Bytes) authKey params composedRec_spqrInit
+def_fa2 fillAllowed_spqrSendSt (DY.Spqr.SendState.SubF DY.Bytes) st coins composedRec_spqrSendSt
+def_fa2 fillAllowed_spqrSendKey (DY.Spqr.SendKey.SubF DY.Bytes) st coins composedRec_spqrSendKey
+def_fa2 fillAllowed_spqrSendMsg (DY.Spqr.SendMsg.SubF DY.Bytes) st coins composedRec_spqrSendMsg
+def_fa2 fillAllowed_spqrRecvSt (DY.Spqr.RecvState.SubF DY.Bytes) st msg composedRec_spqrRecvSt
+def_fa2 fillAllowed_spqrRecvKey (DY.Spqr.RecvKey.SubF DY.Bytes) st msg composedRec_spqrRecvKey
+def_fa3 fillAllowed_spqrChainKey (DY.Spqr.ChainKey.SubF DY.Bytes)
+  authKey params idx composedRec_spqrChainKey
+def_fa3 fillAllowed_trWire (DY.TrWire.TrWireMsg.SubF DY.Bytes)
+  senderRatchetKey ciphertext pqRatchet composedRec_trWire
 
 theorem fillAllowed_true (cfg : ProjCfg) (t : DY.Bytes) : FillAllowed cfg (fun _ => True) t := by
   refine composedBytes_ind (P := fun t => FillAllowed cfg (fun _ => True) t)
     ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ t
-  all_goals intro x; intros
   all_goals
-    try change FillAllowed cfg _ (DY.Concat.concat x.lhs x.rhs)
-    try change FillAllowed cfg _ (DY.DiffieHellman.dhPk x.sk)
-    try change FillAllowed cfg _ (DY.KdfExtract.kdfExtract x.salt x.ikm)
-    try change FillAllowed cfg _ (DY.SymEnc.symEnc x.key x.iv x.msg)
-    try change FillAllowed cfg _ (DY.Trunc.trunc8 x.input)
-    try change FillAllowed cfg _ (DY.PQKem.kemPk x.sk)
-    try change FillAllowed cfg _ (DY.Signature.vk x.sk)
-    first | rw [fillAllowed_rand] | rw [fillAllowed_lit] | rw [fillAllowed_concat]
-          | rw [fillAllowed_dhPk] | rw [fillAllowed_dh_pack] | rw [fillAllowed_kdf]
-          | rw [fillAllowed_sym] | rw [fillAllowed_trunc] | rw [fillAllowed_var]
-          | rw [fillAllowed_kemPk] | rw [fillAllowed_kemEncap] | rw [fillAllowed_kemSS]
-          | rw [fillAllowed_kemRej] | rw [fillAllowed_vk] | rw [fillAllowed_sign]
-          | rw [fillAllowed_spqrInit] | rw [fillAllowed_spqrSendSt] | rw [fillAllowed_spqrSendKey]
-          | rw [fillAllowed_spqrSendMsg] | rw [fillAllowed_spqrRecvSt] | rw [fillAllowed_spqrRecvKey]
-          | rw [fillAllowed_spqrChainKey] | rw [fillAllowed_trWire]
+    intros
+    simp only [pack_concat, pack_dhPk, pack_kdf, pack_sym, pack_trunc, pack_kemPk, pack_vk,
+      fillAllowed_rand, fillAllowed_lit, fillAllowed_concat, fillAllowed_dhPk, fillAllowed_dh_pack,
+      fillAllowed_kdf, fillAllowed_sym, fillAllowed_trunc, fillAllowed_var, fillAllowed_kemPk,
+      fillAllowed_kemEncap, fillAllowed_kemSS, fillAllowed_kemRej, fillAllowed_vk, fillAllowed_sign,
+      fillAllowed_spqrInit, fillAllowed_spqrSendSt, fillAllowed_spqrSendKey,
+      fillAllowed_spqrSendMsg, fillAllowed_spqrRecvSt, fillAllowed_spqrRecvKey,
+      fillAllowed_spqrChainKey, fillAllowed_trWire]
     repeat (first | constructor | intro _ | trivial)
 
 theorem projTerm_randTerm (cfg : ProjCfg) (i n : Nat) :
@@ -483,50 +350,29 @@ theorem safeTerm_randTerm (cfg : ProjCfg) (i n : Nat) :
       (cfg.w.withOpk = true → randTerm i n ≠ randTerm 26 64 ∧ randTerm i n ≠ randTerm 27 64) :=
   safeTerm_rand cfg ⟨i, n⟩
 
+private theorem concat_ne_tagTerm_setup (M : Nat) {k₁ k₂ : Nat} (hne : k₁ ≠ k₂) (v₁ v₂ : HwBytes) :
+    DY.Concat.concat (litOf v₁) (DY.Concat.concat (zeroPad M) (setupPayload k₁)) ≠
+      tagTerm M (setupPayload k₂) v₂ :=
+  tagTerm_ne_setup M hne v₁ v₂
+
+local macro "unproj_setup_tag" : tactic => `(tactic| (
+  dsimp only [tSpkA, tSigSpkA, tPqA, tSigPqA, tOtB, tSigOtB, tagTerm]
+  rw [unprojTerm_concat]
+  simp [tSpkA, tSigSpkA, tPqA, tSigPqA, tOtB, tSigOtB, concat_ne_tagTerm_setup, *]
+  exact fun h => absurd rfl h))
+
 theorem unprojTerm_tSpkA (cfg : ProjCfg) (af : DY.Bytes → Prop) :
-    unprojTerm cfg af cfg.tSpkA = cfg.extraPubSpkA := by
-  have heq : DY.Concat.concat (litOf cfg.vSpkA) (DY.Concat.concat (zeroPad cfg.M) (setupPayload 0)) = cfg.tSpkA := rfl
-  rw [← heq, unprojTerm_concat]; simp only [heq, ↓reduceIte]
-
+    unprojTerm cfg af cfg.tSpkA = cfg.extraPubSpkA := by unproj_setup_tag
 theorem unprojTerm_tSigSpkA (cfg : ProjCfg) (af : DY.Bytes → Prop) :
-    unprojTerm cfg af cfg.tSigSpkA = cfg.extraSigSpkA := by
-  have heq : DY.Concat.concat (litOf cfg.vSigSpkA) (DY.Concat.concat (zeroPad cfg.M) (setupPayload 1)) = cfg.tSigSpkA := rfl
-  rw [← heq, unprojTerm_concat]
-  simp only [heq, show cfg.tSigSpkA ≠ cfg.tSpkA from tagTerm_ne_setup cfg.M (by decide) _ _, ↓reduceIte]
-
+    unprojTerm cfg af cfg.tSigSpkA = cfg.extraSigSpkA := by unproj_setup_tag
 theorem unprojTerm_tPqA (cfg : ProjCfg) (af : DY.Bytes → Prop) :
-    unprojTerm cfg af cfg.tPqA = cfg.extraPubPqA := by
-  have heq : DY.Concat.concat (litOf cfg.vPqA) (DY.Concat.concat (zeroPad cfg.M) (setupPayload 2)) = cfg.tPqA := rfl
-  rw [← heq, unprojTerm_concat]
-  simp only [heq, show cfg.tPqA ≠ cfg.tSpkA from tagTerm_ne_setup cfg.M (by decide) _ _,
-    show cfg.tPqA ≠ cfg.tSigSpkA from tagTerm_ne_setup cfg.M (by decide) _ _, ↓reduceIte]
-
+    unprojTerm cfg af cfg.tPqA = cfg.extraPubPqA := by unproj_setup_tag
 theorem unprojTerm_tSigPqA (cfg : ProjCfg) (af : DY.Bytes → Prop) :
-    unprojTerm cfg af cfg.tSigPqA = cfg.extraSigPqA := by
-  have heq : DY.Concat.concat (litOf cfg.vSigPqA) (DY.Concat.concat (zeroPad cfg.M) (setupPayload 3)) = cfg.tSigPqA := rfl
-  rw [← heq, unprojTerm_concat]
-  simp only [heq, show cfg.tSigPqA ≠ cfg.tSpkA from tagTerm_ne_setup cfg.M (by decide) _ _,
-    show cfg.tSigPqA ≠ cfg.tSigSpkA from tagTerm_ne_setup cfg.M (by decide) _ _,
-    show cfg.tSigPqA ≠ cfg.tPqA from tagTerm_ne_setup cfg.M (by decide) _ _, ↓reduceIte]
-
+    unprojTerm cfg af cfg.tSigPqA = cfg.extraSigPqA := by unproj_setup_tag
 theorem unprojTerm_tOtB (cfg : ProjCfg) (af : DY.Bytes → Prop) (hw : cfg.w.withOpk = true) :
-    unprojTerm cfg af cfg.tOtB = extraPubOtB := by
-  have heq : DY.Concat.concat (litOf cfg.vOtB) (DY.Concat.concat (zeroPad cfg.M) (setupPayload 4)) = cfg.tOtB := rfl
-  rw [← heq, unprojTerm_concat]
-  simp only [heq, hw, show cfg.tOtB ≠ cfg.tSpkA from tagTerm_ne_setup cfg.M (by decide) _ _,
-    show cfg.tOtB ≠ cfg.tSigSpkA from tagTerm_ne_setup cfg.M (by decide) _ _,
-    show cfg.tOtB ≠ cfg.tPqA from tagTerm_ne_setup cfg.M (by decide) _ _,
-    show cfg.tOtB ≠ cfg.tSigPqA from tagTerm_ne_setup cfg.M (by decide) _ _, and_self, ↓reduceIte]
-
+    unprojTerm cfg af cfg.tOtB = extraPubOtB := by unproj_setup_tag
 theorem unprojTerm_tSigOtB (cfg : ProjCfg) (af : DY.Bytes → Prop) (hw : cfg.w.withOpk = true) :
-    unprojTerm cfg af cfg.tSigOtB = extraSigOtB := by
-  have heq : DY.Concat.concat (litOf cfg.vSigOtB) (DY.Concat.concat (zeroPad cfg.M) (setupPayload 5)) = cfg.tSigOtB := rfl
-  rw [← heq, unprojTerm_concat]
-  simp only [heq, hw, show cfg.tSigOtB ≠ cfg.tSpkA from tagTerm_ne_setup cfg.M (by decide) _ _,
-    show cfg.tSigOtB ≠ cfg.tSigSpkA from tagTerm_ne_setup cfg.M (by decide) _ _,
-    show cfg.tSigOtB ≠ cfg.tPqA from tagTerm_ne_setup cfg.M (by decide) _ _,
-    show cfg.tSigOtB ≠ cfg.tSigPqA from tagTerm_ne_setup cfg.M (by decide) _ _,
-    show cfg.tSigOtB ≠ cfg.tOtB from tagTerm_ne_setup cfg.M (by decide) _ _, and_false, and_self, ↓reduceIte]
+    unprojTerm cfg af cfg.tSigOtB = extraSigOtB := by unproj_setup_tag
 
 theorem unprojTerm_fillTag (cfg : ProjCfg) (af : DY.Bytes → Prop) (u : DY.Bytes) (v : HwBytes)
     (hft : isFillTerm u) (haf : af u) :
@@ -564,18 +410,6 @@ theorem unprojTerm_dh (cfg : ProjCfg) (af : DY.Bytes → Prop) (a b : DY.Bytes) 
       change DY.DiffieHellman.dh (unprojTerm cfg af (DY.DiffieHellman.dhPk b)) (unprojTerm cfg af s.sk) = _
       rw [unprojTerm_dhPk, DY.DiffieHellman.dh_commutes, ← unprojTerm_dhPk, ← ha_eq]
 
-private theorem dh_pack_of_ord (x : DY.DiffieHellman.Dh.SubF DY.Bytes)
-    (hord : ∀ s, x.pk = DY.DiffieHellman.dhPk s → x.sk ≤ s) :
-    DY.DiffieHellman.dh x.pk x.sk = x.pack := by
-  simp only [DY.DiffieHellman.dh]
-  cases hp : x.pk.view? DY.DiffieHellman.DhPk.SubF with
-  | none => rfl
-  | some s =>
-    have hpk : x.pk = DY.DiffieHellman.dhPk s.sk := by
-      have hv := DY.Bytes.pack_view? DY.DiffieHellman.DhPk.SubF x.pk; rw [hp] at hv; exact hv.symm
-    dsimp only; simp only [hord s.sk hpk, ↓reduceIte]
-    cases x; dsimp only at hpk ⊢; rw [hpk]; rfl
-
 private theorem unprojTerm_concat_nonTag (cfg : ProjCfg) (af : DY.Bytes → Prop) {b : ByteArray}
     (l r : DY.Bytes) (hl : l = DY.Literal.literalToBytes b)
     (hvr : r.view? DY.Concat.Concat.SubF = none)
@@ -603,23 +437,17 @@ theorem unprojTerm_projTerm (cfg : ProjCfg) (af : DY.Bytes → Prop) (hM : 1 ≤
   · intro x _ _ _; rw [projTerm_lit, unprojTerm_lit]
   -- 3: concat
   · intro x ihl ihr hs hd hf
-    change SafeTerm cfg (DY.Concat.concat x.lhs x.rhs) at hs
-    change termDepth (DY.Concat.concat x.lhs x.rhs) ≤ cfg.M at hd
-    change FillAllowed cfg af (DY.Concat.concat x.lhs x.rhs) at hf
-    rw [safeTerm_concat] at hs; rw [fillAllowed_concat] at hf
-    have hdl : termDepth x.lhs ≤ cfg.M := by rw [termDepth_concat] at hd; omega
-    have hdr : termDepth x.rhs ≤ cfg.M := by rw [termDepth_concat] at hd; omega
-    have hne := projTerm_concat_ne_tagTerm cfg hM hd
-    change unprojTerm cfg af (projTerm cfg (DY.Concat.concat x.lhs x.rhs)) = DY.Concat.concat x.lhs x.rhs
+    simp only [pack_concat, safeTerm_concat, fillAllowed_concat, termDepth_concat] at hs hd hf ⊢
+    have hne := projTerm_concat_ne_tagTerm cfg hM (by rw [termDepth_concat]; exact hd)
     rw [projTerm_concat, unprojTerm_concat]
     have hne' : ∀ pay v, DY.Concat.concat (projTerm cfg x.lhs) (projTerm cfg x.rhs) ≠ tagTerm cfg.M pay v :=
       fun pay v => by rw [← projTerm_concat]; exact hne pay v
     simp only [tSpkA, tSigSpkA, tPqA, tSigPqA, tOtB, tSigOtB, hne', and_false, ↓reduceIte]
     cases h1 : (projTerm cfg x.lhs).view? DY.Literal.Literal.SubF with
-    | none => dsimp only; rw [ihl hs.1 hdl hf.1, ihr hs.2 hdr hf.2]
+    | none => dsimp only; rw [ihl hs.1 (by omega) hf.1, ihr hs.2 (by omega) hf.2]
     | some bl =>
       cases h2 : (projTerm cfg x.rhs).view? DY.Concat.Concat.SubF with
-      | none => dsimp only; rw [ihl hs.1 hdl hf.1, ihr hs.2 hdr hf.2]
+      | none => dsimp only; rw [ihl hs.1 (by omega) hf.1, ihr hs.2 (by omega) hf.2]
       | some cr =>
         dsimp only
         by_cases hzp : cr.lhs = zeroPad cfg.M
@@ -634,29 +462,21 @@ theorem unprojTerm_projTerm (cfg : ProjCfg) (af : DY.Bytes → Prop) (hM : 1 ≤
             have hp := DY.Bytes.pack_view? DY.Concat.Concat.SubF (projTerm cfg x.rhs)
             rw [h2] at hp; rw [← hzp]; exact hp.symm
           exact hne cr.rhs (ofByteArray bl.lit) (by rw [projTerm_concat, hl_eq, hr_eq]; rfl)
-        · simp only [hzp, ↓reduceIte]; rw [ihl hs.1 hdl hf.1, ihr hs.2 hdr hf.2]
+        · simp only [hzp, ↓reduceIte]; rw [ihl hs.1 (by omega) hf.1, ihr hs.2 (by omega) hf.2]
   -- 4: dhPk
   · intro x ihs hs hd hf
-    change SafeTerm cfg (DY.DiffieHellman.dhPk x.sk) at hs
-    change termDepth (DY.DiffieHellman.dhPk x.sk) ≤ cfg.M at hd
-    change FillAllowed cfg af (DY.DiffieHellman.dhPk x.sk) at hf
-    rw [safeTerm_dhPk] at hs; rw [fillAllowed_dhPk] at hf
-    change unprojTerm cfg af (projTerm cfg (DY.DiffieHellman.dhPk x.sk)) = DY.DiffieHellman.dhPk x.sk
-    rw [projTerm_dhPk]
+    simp only [pack_dhPk, safeTerm_dhPk, fillAllowed_dhPk, termDepth_dhPk, projTerm_dhPk] at hs hd hf ⊢
     by_cases hbase : x.sk = randTerm cfg.baseA 32
     · simp only [hbase, ↓reduceIte, unprojTerm_tSpkA, extraPubSpkA]
-    · simp only [hbase, ↓reduceIte, unprojTerm_dhPk]
-      rw [ihs (hs.resolve_left hbase) (by rw [termDepth_dhPk] at hd; omega) hf]
+    · simp only [hbase, ↓reduceIte, unprojTerm_dhPk, ihs (hs.resolve_left hbase) (by omega) hf]
   -- 5: dh
   · intro x ihp ihs hs hd hf
-    rw [safeTerm_dh_pack] at hs; rw [fillAllowed_dh_pack] at hf
-    have hdp : termDepth x.pk ≤ cfg.M := by rw [termDepth_dh_pack] at hd; omega
-    have hds : termDepth x.sk ≤ cfg.M := by rw [termDepth_dh_pack] at hd; omega
+    rw [safeTerm_dh_pack] at hs; rw [fillAllowed_dh_pack] at hf; rw [termDepth_dh_pack] at hd
     obtain ⟨hord, hbase | hboth⟩ := hs
     · obtain ⟨hsk, s, hpk, hsp, hsne⟩ := hbase
       have hvp : x.pk.view? DY.DiffieHellman.DhPk.SubF = some { sk := s } := by
         rw [hpk]; exact DY.BytesView.view_pack _
-      have hunp_pk := ihp hsp hdp hf.1
+      have hunp_pk := ihp hsp (by omega) hf.1
       rw [hpk, projTerm_dhPk] at hunp_pk
       simp only [hsne, ↓reduceIte, unprojTerm_dhPk] at hunp_pk
       have hunp_s : unprojTerm cfg af (projTerm cfg s) = s :=
@@ -668,40 +488,11 @@ theorem unprojTerm_projTerm (cfg : ProjCfg) (af : DY.Bytes → Prop) (hM : 1 ≤
     · have hne : x.sk ≠ randTerm cfg.baseA 32 := fun heq => by
         have hsr := hboth.2; rw [heq, safeTerm_randTerm] at hsr; exact hsr.2.2.2.1 rfl
       rw [projTerm_dh_pack]; simp only [hne, ↓reduceIte, unprojTerm_dh]
-      rw [ihp hboth.1 hdp hf.1, ihs hboth.2 hds hf.2]; exact dh_pack_of_ord x hord
-  -- 6-9: kdf, sym, trunc, var
-  · intro x ih1 ih2 hs hd hf
-    change SafeTerm cfg (DY.KdfExtract.kdfExtract x.salt x.ikm) at hs
-    change termDepth (DY.KdfExtract.kdfExtract x.salt x.ikm) ≤ cfg.M at hd
-    change FillAllowed cfg af (DY.KdfExtract.kdfExtract x.salt x.ikm) at hf
-    rw [safeTerm_kdf] at hs; rw [fillAllowed_kdf] at hf; rw [termDepth_kdf] at hd
-    change unprojTerm cfg af (projTerm cfg (DY.KdfExtract.kdfExtract x.salt x.ikm)) = DY.KdfExtract.kdfExtract x.salt x.ikm
-    rw [projTerm_kdf, unprojTerm_kdf, ih1 hs.1 (by omega) hf.1, ih2 hs.2 (by omega) hf.2]
-  · intro x ih1 ih2 ih3 hs hd hf
-    change SafeTerm cfg (DY.SymEnc.symEnc x.key x.iv x.msg) at hs
-    change termDepth (DY.SymEnc.symEnc x.key x.iv x.msg) ≤ cfg.M at hd
-    change FillAllowed cfg af (DY.SymEnc.symEnc x.key x.iv x.msg) at hf
-    rw [safeTerm_sym] at hs; rw [fillAllowed_sym] at hf; rw [termDepth_sym] at hd
-    change unprojTerm cfg af (projTerm cfg (DY.SymEnc.symEnc x.key x.iv x.msg)) = DY.SymEnc.symEnc x.key x.iv x.msg
-    rw [projTerm_sym, unprojTerm_sym, ih1 hs.1 (by omega) hf.1, ih2 hs.2.1 (by omega) hf.2.1, ih3 hs.2.2 (by omega) hf.2.2]
-  · intro x ih1 hs hd hf
-    change SafeTerm cfg (DY.Trunc.trunc8 x.input) at hs
-    change termDepth (DY.Trunc.trunc8 x.input) ≤ cfg.M at hd
-    change FillAllowed cfg af (DY.Trunc.trunc8 x.input) at hf
-    rw [safeTerm_trunc] at hs; rw [fillAllowed_trunc] at hf; rw [termDepth_trunc] at hd
-    change unprojTerm cfg af (projTerm cfg (DY.Trunc.trunc8 x.input)) = DY.Trunc.trunc8 x.input
-    rw [projTerm_trunc, unprojTerm_trunc, ih1 hs (by omega) hf]
-  · intro x ih1 hs hd hf
-    rw [safeTerm_var] at hs; rw [fillAllowed_var] at hf; rw [termDepth_var] at hd
-    rw [projTerm_var, unprojTerm_var, ih1 hs (by omega) hf]
+      rw [ihp hboth.1 (by omega) hf.1, ihs hboth.2 (by omega) hf.2]; exact dh_pack_of_ord x hord
+  rotate_left 4 -- skip kdf, sym, trunc, var
   -- 10: kemPk
   · intro x ih1 hs hd hf
-    change SafeTerm cfg (DY.PQKem.kemPk x.sk) at hs
-    change termDepth (DY.PQKem.kemPk x.sk) ≤ cfg.M at hd
-    change FillAllowed cfg af (DY.PQKem.kemPk x.sk) at hf
-    rw [safeTerm_kemPk] at hs; rw [fillAllowed_kemPk] at hf
-    change unprojTerm cfg af (projTerm cfg (DY.PQKem.kemPk x.sk)) = DY.PQKem.kemPk x.sk
-    rw [projTerm_kemPk]
+    simp only [pack_kemPk, safeTerm_kemPk, fillAllowed_kemPk, termDepth_kemPk, projTerm_kemPk] at hs hd hf ⊢
     by_cases h1 : x.sk = randTerm (cfg.baseA + 6) 64
     · simp only [h1, ↓reduceIte, unprojTerm_tPqA, extraPubPqA]
     · simp only [h1, ↓reduceIte]
@@ -720,14 +511,8 @@ theorem unprojTerm_projTerm (cfg : ProjCfg) (af : DY.Bytes → Prop) (hM : 1 ≤
             · exact absurd h16' h16
             · exact absurd h1' h1
             · exact absurd ⟨hw, h2'⟩ h2
-            · rw [ih1 hss (by rw [termDepth_kemPk] at hd; omega) hf.2]
-  -- 11-12: kemEncap, kemSS
-  · intro x ih1 ih2 hs hd hf
-    rw [safeTerm_kemEncap] at hs; rw [fillAllowed_kemEncap] at hf; rw [termDepth_kemEncap] at hd
-    rw [projTerm_kemEncap, unprojTerm_kemEncap, ih1 hs.1 (by omega) hf.1, ih2 hs.2 (by omega) hf.2]
-  · intro x ih1 ih2 hs hd hf
-    rw [safeTerm_kemSS] at hs; rw [fillAllowed_kemSS] at hf; rw [termDepth_kemSS] at hd
-    rw [projTerm_kemSS, unprojTerm_kemSS, ih1 hs.1 (by omega) hf.1, ih2 hs.2 (by omega) hf.2]
+            · rw [ih1 hss (by omega) hf.2]
+  rotate_left 2 -- skip kemEncap, kemSS
   -- 13: kemRej
   · intro x ih1 ih2 hs hd hf
     rw [safeTerm_kemRej] at hs; rw [fillAllowed_kemRej] at hf; rw [termDepth_kemRej] at hd
@@ -740,14 +525,7 @@ theorem unprojTerm_projTerm (cfg : ProjCfg) (af : DY.Bytes → Prop) (hM : 1 ≤
       rcases hs.1 with h16 | hsk
       · rw [h16, projTerm_randTerm, unprojTerm_randTerm]
       · rw [ih1 hsk (by omega) hf.2.1]
-  -- 14: vk
-  · intro x ih1 hs hd hf
-    change SafeTerm cfg (DY.Signature.vk x.sk) at hs
-    change termDepth (DY.Signature.vk x.sk) ≤ cfg.M at hd
-    change FillAllowed cfg af (DY.Signature.vk x.sk) at hf
-    rw [safeTerm_vk] at hs; rw [fillAllowed_vk] at hf; rw [termDepth_vk] at hd
-    change unprojTerm cfg af (projTerm cfg (DY.Signature.vk x.sk)) = DY.Signature.vk x.sk
-    rw [projTerm_vk, unprojTerm_vk, ih1 hs (by omega) hf]
+  rotate_left 1 -- skip vk
   -- 15: sign
   · intro x ih1 ih2 ih3 hs hd hf
     rw [safeTerm_sign] at hs; rw [fillAllowed_sign] at hf; rw [projTerm_sign]
@@ -809,29 +587,35 @@ theorem unprojTerm_projTerm (cfg : ProjCfg) (af : DY.Bytes → Prop) (hM : 1 ≤
               rw [unprojTerm_literalToBytes, unprojTerm_kemPk, unprojTerm_randTerm]; rfl
             · rw [termDepth_sign] at hd
               rw [ih1 hs1 (by omega) hf.2.1, ih2 hs2 (by omega) hf.2.2.1, ih3 hs3 (by omega) hf.2.2.2]; rfl
-  -- 16-23: spqr*, trWire
+  -- All 15 pure-homomorphism constructors (kdf, sym, trunc, var, kemEncap, kemSS, vk, spqr*, trWire)
   all_goals
+    intro x
+    first | intro ih1 ih2 ih3 hs hd hf | intro ih1 ih2 hs hd hf | intro ih1 hs hd hf
+    simp only [pack_kdf, pack_sym, pack_trunc, pack_vk,
+      safeTerm_kdf, safeTerm_sym, safeTerm_trunc, safeTerm_var, safeTerm_kemEncap, safeTerm_kemSS,
+      safeTerm_vk, safeTerm_spqrInit, safeTerm_spqrSendSt, safeTerm_spqrSendKey,
+      safeTerm_spqrSendMsg, safeTerm_spqrRecvSt, safeTerm_spqrRecvKey, safeTerm_spqrChainKey,
+      safeTerm_trWire,
+      termDepth_kdf, termDepth_sym, termDepth_trunc, termDepth_var, termDepth_kemEncap,
+      termDepth_kemSS, termDepth_vk, termDepth_spqrInit, termDepth_spqrSendSt,
+      termDepth_spqrSendKey, termDepth_spqrSendMsg, termDepth_spqrRecvSt, termDepth_spqrRecvKey,
+      termDepth_spqrChainKey, termDepth_trWire,
+      fillAllowed_kdf, fillAllowed_sym, fillAllowed_trunc, fillAllowed_var, fillAllowed_kemEncap,
+      fillAllowed_kemSS, fillAllowed_vk, fillAllowed_spqrInit, fillAllowed_spqrSendSt,
+      fillAllowed_spqrSendKey, fillAllowed_spqrSendMsg, fillAllowed_spqrRecvSt,
+      fillAllowed_spqrRecvKey, fillAllowed_spqrChainKey, fillAllowed_trWire,
+      projTerm_kdf, projTerm_sym, projTerm_trunc, projTerm_var, projTerm_kemEncap, projTerm_kemSS,
+      projTerm_vk, projTerm_spqrInit, projTerm_spqrSendSt, projTerm_spqrSendKey,
+      projTerm_spqrSendMsg, projTerm_spqrRecvSt, projTerm_spqrRecvKey, projTerm_spqrChainKey,
+      projTerm_trWire,
+      unprojTerm_kdf, unprojTerm_sym, unprojTerm_trunc, unprojTerm_var, unprojTerm_kemEncap,
+      unprojTerm_kemSS, unprojTerm_vk, unprojTerm_spqrInit, unprojTerm_spqrSendSt,
+      unprojTerm_spqrSendKey, unprojTerm_spqrSendMsg, unprojTerm_spqrRecvSt,
+      unprojTerm_spqrRecvKey, unprojTerm_spqrChainKey, unprojTerm_trWire] at hs hd hf ⊢
     first
-    | (intro x ih1 ih2 hs hd hf
-       first | rw [safeTerm_spqrInit, termDepth_spqrInit, fillAllowed_spqrInit] at *
-             | rw [safeTerm_spqrSendSt, termDepth_spqrSendSt, fillAllowed_spqrSendSt] at *
-             | rw [safeTerm_spqrSendKey, termDepth_spqrSendKey, fillAllowed_spqrSendKey] at *
-             | rw [safeTerm_spqrSendMsg, termDepth_spqrSendMsg, fillAllowed_spqrSendMsg] at *
-             | rw [safeTerm_spqrRecvSt, termDepth_spqrRecvSt, fillAllowed_spqrRecvSt] at *
-             | rw [safeTerm_spqrRecvKey, termDepth_spqrRecvKey, fillAllowed_spqrRecvKey] at *
-       first | rw [projTerm_spqrInit, unprojTerm_spqrInit]
-             | rw [projTerm_spqrSendSt, unprojTerm_spqrSendSt]
-             | rw [projTerm_spqrSendKey, unprojTerm_spqrSendKey]
-             | rw [projTerm_spqrSendMsg, unprojTerm_spqrSendMsg]
-             | rw [projTerm_spqrRecvSt, unprojTerm_spqrRecvSt]
-             | rw [projTerm_spqrRecvKey, unprojTerm_spqrRecvKey]
-       rw [ih1 hs.1 (by omega) hf.1, ih2 hs.2 (by omega) hf.2])
-    | (intro x ih1 ih2 ih3 hs hd hf
-       first | rw [safeTerm_spqrChainKey, termDepth_spqrChainKey, fillAllowed_spqrChainKey] at *
-             | rw [safeTerm_trWire, termDepth_trWire, fillAllowed_trWire] at *
-       first | rw [projTerm_spqrChainKey, unprojTerm_spqrChainKey]
-             | rw [projTerm_trWire, unprojTerm_trWire]
-       rw [ih1 hs.1 (by omega) hf.1, ih2 hs.2.1 (by omega) hf.2.1, ih3 hs.2.2 (by omega) hf.2.2])
+    | rw [ih1 hs.1 (by omega) hf.1, ih2 hs.2.1 (by omega) hf.2.1, ih3 hs.2.2 (by omega) hf.2.2]
+    | rw [ih1 hs.1 (by omega) hf.1, ih2 hs.2 (by omega) hf.2]
+    | rw [ih1 hs (by omega) hf]
 
 /-- `projTerm` is globally injective on safe terms of depth `≤ cfg.M`. -/
 theorem projTerm_inj (cfg : ProjCfg) (hM : 1 ≤ cfg.M) {t₁ t₂ : DY.Bytes}
@@ -898,35 +682,27 @@ theorem projHyps_of_compat {cfg : ProjCfg} {rawDirA rawDirB : DY.Libsignal.Compo
 
 section GammaHelpers
 unseal DY.Bytes
+variable (interp : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
 
-private theorem gamma_rand (interp : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    (x : DY.Random.Random DY.Bytes) :
+private theorem gamma_rand (x : DY.Random.Random DY.Bytes) :
     gamma interp S g x.pack = if x.size = 0 then [] else g.σ x.timestamp x.size := by
   unfold gamma gamma'
   rw [rec_eq_concretizeAll (DY.Libsignal.Composed.Refinement.concretizeRandom g) x]
   dsimp only [DY.Libsignal.Composed.Refinement.concretizeRandom]; split <;> rfl
-
-private theorem gamma_lit (interp : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    (x : DY.Literal.Literal.SubF DY.Bytes) : gamma interp S g x.pack = ofByteArray x.lit := by
+private theorem gamma_lit (x : DY.Literal.Literal.SubF DY.Bytes) :
+    gamma interp S g x.pack = ofByteArray x.lit := by
   unfold gamma gamma'; rw [rec_eq_concretizeAll DY.Libsignal.Composed.Refinement.concretizeLit x]; rfl
-
-private theorem gamma_dhPk (interp : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    (s : DY.Bytes) :
+private theorem gamma_dhPk (s : DY.Bytes) :
     gamma interp S g (DY.DiffieHellman.dhPk s) =
       (interp x25519PublicKeySymbol [clamp (gamma interp S g s)]).getD [] := by
-  unfold gamma gamma'
-  change (({ sk := s } : DY.DiffieHellman.DhPk.SubF DY.Bytes).pack.rec
-    (DY.Libsignal.Composed.Refinement.concretizeAll interp S g)).bytes = _
+  unfold gamma gamma'; rw [← pack_dhPk ⟨s⟩]
   rw [rec_eq_concretizeAll (DY.Libsignal.Composed.Refinement.concretizeDhPk interp)]; rfl
-
-private theorem gamma_dh_pack (interp : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    (x : DY.DiffieHellman.Dh.SubF DY.Bytes) :
+private theorem gamma_dh_pack (x : DY.DiffieHellman.Dh.SubF DY.Bytes) :
     gamma interp S g x.pack =
       (interp x25519AgreementSymbol [clamp (gamma interp S g x.sk), gamma interp S g x.pk]).getD [] := by
   unfold gamma gamma'; rw [rec_eq_concretizeAll (DY.Libsignal.Composed.Refinement.concretizeDh interp) x]; rfl
 
-private theorem gamma_dh (interp : ExternInterpretation) (hc : ExternCryptoLawsHold interp)
-    (S : OpaqueSymbolSemantics) (g : Ghost) (a b : DY.Bytes) :
+private theorem gamma_dh (hc : ExternCryptoLawsHold interp) (a b : DY.Bytes) :
     gamma interp S g (DY.DiffieHellman.dh a b) =
       (interp x25519AgreementSymbol [clamp (gamma interp S g b), gamma interp S g a]).getD [] := by
   simp only [DY.DiffieHellman.dh]
@@ -944,47 +720,32 @@ private theorem gamma_dh (interp : ExternInterpretation) (hc : ExternCryptoLawsH
         gamma interp S g (DY.DiffieHellman.dhPk b)]).getD [] = _
       rw [gamma_dhPk, hc.x25519_agreement_commutes, ← gamma_dhPk, ← ha_eq]
 
-private theorem gamma_kdf (interp : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) (s i : DY.Bytes) :
+private theorem gamma_kdf (s i : DY.Bytes) :
     gamma interp S g (DY.KdfExtract.kdfExtract s i) =
       ByteSpecs.hmacWith (DY.Libsignal.Refinement.sha256CompressFunction interp)
         (gamma interp S g s) (gamma interp S g i) := by
-  unfold gamma gamma'
-  change (({ salt := s, ikm := i } : DY.KdfExtract.KdfExtract.SubF DY.Bytes).pack.rec
-    (DY.Libsignal.Composed.Refinement.concretizeAll interp S g)).bytes = _
+  unfold gamma gamma'; rw [← pack_kdf ⟨s, i⟩]
   rw [rec_eq_concretizeAll (DY.Libsignal.Composed.Refinement.concretizeKdf interp)]; rfl
-
-private theorem gamma_sym (interp : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) (k i m : DY.Bytes) :
+private theorem gamma_sym (k i m : DY.Bytes) :
     gamma interp S g (DY.SymEnc.symEnc k i m) =
       (interp DY.Libsignal.Refinement.aesCbcEncryptSymbol
         [gamma interp S g m, gamma interp S g k, (gamma interp S g i).take 16]).getD [] := by
-  unfold gamma gamma'
-  change (({ key := k, iv := i, msg := m } : DY.SymEnc.Enc.SubF DY.Bytes).pack.rec
-    (DY.Libsignal.Composed.Refinement.concretizeAll interp S g)).bytes = _
+  unfold gamma gamma'; rw [← pack_sym ⟨k, i, m⟩]
   rw [rec_eq_concretizeAll (DY.Libsignal.Composed.Refinement.concretizeSym interp)]; rfl
-
-private theorem gamma_trunc (interp : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) (a : DY.Bytes) :
+private theorem gamma_trunc (a : DY.Bytes) :
     gamma interp S g (DY.Trunc.trunc8 a) = (gamma interp S g a).take 8 := by
-  unfold gamma gamma'
-  change (({ input := a } : DY.Trunc.Trunc8.SubF DY.Bytes).pack.rec
-    (DY.Libsignal.Composed.Refinement.concretizeAll interp S g)).bytes = _
+  unfold gamma gamma'; rw [← pack_trunc ⟨a⟩]
   rw [rec_eq_concretizeAll DY.Libsignal.Composed.Refinement.concretizeTrunc]; rfl
-
-private theorem gamma_var (interp : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    (x : DY.X25519.Variant.SubF DY.Bytes) :
+private theorem gamma_var (x : DY.X25519.Variant.SubF DY.Bytes) :
     gamma interp S g x.pack =
       DY.Libsignal.Composed.Refinement.variantBytes
         (DY.Libsignal.Refinement.torsionShift interp (gamma interp S g x.key) x.torsion) x.variation := by
   unfold gamma gamma'; rw [rec_eq_concretizeAll (DY.Libsignal.Composed.Refinement.concretizeVariant interp) x]; rfl
-
-private theorem gamma_kemPk (interp : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) (s : DY.Bytes) :
+private theorem gamma_kemPk (s : DY.Bytes) :
     gamma interp S g (DY.PQKem.kemPk s) = S.kemPk (gamma interp S g s) := by
-  unfold gamma gamma'
-  change (({ sk := s } : DY.PQKem.Pk.SubF DY.Bytes).pack.rec
-    (DY.Libsignal.Composed.Refinement.concretizeAll interp S g)).bytes = _
+  unfold gamma gamma'; rw [← pack_kemPk ⟨s⟩]
   rw [rec_eq_concretizeAll (DY.Libsignal.Composed.Refinement.concretizeKemPk S)]; rfl
-
-private theorem gamma_kemEncap (interp : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    (x : DY.PQKem.Encap.SubF DY.Bytes) :
+private theorem gamma_kemEncap (x : DY.PQKem.Encap.SubF DY.Bytes) :
     gamma interp S g x.pack =
       if (gamma interp S g x.entropy).length = 32 then
         ((interp DY.Libsignal.PQXDH.Refinement.kyberEncapsSymbol
@@ -993,9 +754,7 @@ private theorem gamma_kemEncap (interp : ExternInterpretation) (S : OpaqueSymbol
   unfold gamma gamma'
   rw [rec_eq_concretizeAll (DY.Libsignal.Composed.Refinement.concretizeKemEncap interp) x]
   dsimp only [DY.Libsignal.Composed.Refinement.concretizeKemEncap]; split <;> rfl
-
-private theorem gamma_kemSS (interp : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    (x : DY.PQKem.SharedSecret.SubF DY.Bytes) :
+private theorem gamma_kemSS (x : DY.PQKem.SharedSecret.SubF DY.Bytes) :
     gamma interp S g x.pack =
       if (gamma interp S g x.entropy).length = 32 then
         ((interp DY.Libsignal.PQXDH.Refinement.kyberEncapsSymbol
@@ -1004,66 +763,43 @@ private theorem gamma_kemSS (interp : ExternInterpretation) (S : OpaqueSymbolSem
   unfold gamma gamma'
   rw [rec_eq_concretizeAll (DY.Libsignal.Composed.Refinement.concretizeKemSS interp S) x]
   dsimp only [DY.Libsignal.Composed.Refinement.concretizeKemSS]; split <;> rfl
-
-private theorem gamma_kemRej (interp : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    (x : DY.PQKem.RejKey.SubF DY.Bytes) :
+private theorem gamma_kemRej (x : DY.PQKem.RejKey.SubF DY.Bytes) :
     gamma interp S g x.pack = S.kemDecap (gamma interp S g x.sk) (gamma interp S g x.cipher) := by
   unfold gamma gamma'; rw [rec_eq_concretizeAll (DY.Libsignal.Composed.Refinement.concretizeKemRej S) x]; rfl
-
-private theorem gamma_vk (interp : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) (s : DY.Bytes) :
+private theorem gamma_vk (s : DY.Bytes) :
     gamma interp S g (DY.Signature.vk s) = S.vk (gamma interp S g s) := by
-  unfold gamma gamma'
-  change (({ sk := s } : DY.Signature.Vk.SubF DY.Bytes).pack.rec
-    (DY.Libsignal.Composed.Refinement.concretizeAll interp S g)).bytes = _
+  unfold gamma gamma'; rw [← pack_vk ⟨s⟩]
   rw [rec_eq_concretizeAll (DY.Libsignal.Composed.Refinement.concretizeVk S)]; rfl
-
-private theorem gamma_sign (interp : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    (x : DY.Signature.Sign.SubF DY.Bytes) :
+private theorem gamma_sign (x : DY.Signature.Sign.SubF DY.Bytes) :
     gamma interp S g x.pack =
       S.sign (gamma interp S g x.sk) (gamma interp S g x.nonce) (gamma interp S g x.msg) := by
   unfold gamma gamma'; rw [rec_eq_concretizeAll (DY.Libsignal.Composed.Refinement.concretizeSign S) x]; rfl
-
-private theorem gamma_spqrInit (interp : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    (x : DY.Spqr.InitState.SubF DY.Bytes) :
+private theorem gamma_spqrInit (x : DY.Spqr.InitState.SubF DY.Bytes) :
     gamma interp S g x.pack = S.init (gamma interp S g x.authKey) (gamma interp S g x.params) := by
   unfold gamma gamma'; rw [rec_eq_concretizeAll (DY.Libsignal.Composed.Refinement.concretizeSpqrInit S) x]; rfl
-
-private theorem gamma_spqrSendSt (interp : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    (x : DY.Spqr.SendState.SubF DY.Bytes) :
+private theorem gamma_spqrSendSt (x : DY.Spqr.SendState.SubF DY.Bytes) :
     gamma interp S g x.pack = S.sendState (gamma interp S g x.st) (gamma interp S g x.coins) := by
   unfold gamma gamma'; rw [rec_eq_concretizeAll (DY.Libsignal.Composed.Refinement.concretizeSpqrSendState S) x]; rfl
-
-private theorem gamma_spqrSendKey (interp : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    (x : DY.Spqr.SendKey.SubF DY.Bytes) :
+private theorem gamma_spqrSendKey (x : DY.Spqr.SendKey.SubF DY.Bytes) :
     gamma interp S g x.pack =
       DY.Libsignal.Composed.Refinement.spqrKeyBytes (S.sendKey (gamma interp S g x.st) (gamma interp S g x.coins)) := by
   unfold gamma gamma'; rw [rec_eq_concretizeAll (DY.Libsignal.Composed.Refinement.concretizeSpqrSendKey S) x]; rfl
-
-private theorem gamma_spqrSendMsg (interp : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    (x : DY.Spqr.SendMsg.SubF DY.Bytes) :
+private theorem gamma_spqrSendMsg (x : DY.Spqr.SendMsg.SubF DY.Bytes) :
     gamma interp S g x.pack = S.sendMsg (gamma interp S g x.st) (gamma interp S g x.coins) := by
   unfold gamma gamma'; rw [rec_eq_concretizeAll (DY.Libsignal.Composed.Refinement.concretizeSpqrSendMsg S) x]; rfl
-
-private theorem gamma_spqrRecvSt (interp : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    (x : DY.Spqr.RecvState.SubF DY.Bytes) :
+private theorem gamma_spqrRecvSt (x : DY.Spqr.RecvState.SubF DY.Bytes) :
     gamma interp S g x.pack = S.recvState (gamma interp S g x.st) (gamma interp S g x.msg) := by
   unfold gamma gamma'; rw [rec_eq_concretizeAll (DY.Libsignal.Composed.Refinement.concretizeSpqrRecvState S) x]; rfl
-
-private theorem gamma_spqrRecvKey (interp : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    (x : DY.Spqr.RecvKey.SubF DY.Bytes) :
+private theorem gamma_spqrRecvKey (x : DY.Spqr.RecvKey.SubF DY.Bytes) :
     gamma interp S g x.pack =
       DY.Libsignal.Composed.Refinement.spqrKeyBytes (S.recvKey (gamma interp S g x.st) (gamma interp S g x.msg)) := by
   unfold gamma gamma'; rw [rec_eq_concretizeAll (DY.Libsignal.Composed.Refinement.concretizeSpqrRecvKey S) x]; rfl
-
-private theorem gamma_spqrChainKey (interp : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    (x : DY.Spqr.ChainKey.SubF DY.Bytes) :
+private theorem gamma_spqrChainKey (x : DY.Spqr.ChainKey.SubF DY.Bytes) :
     gamma interp S g x.pack =
       DY.Libsignal.Composed.Refinement.spqrKeyBytes
         (S.chainKey (gamma interp S g x.authKey) (gamma interp S g x.params) (gamma interp S g x.idx)) := by
   unfold gamma gamma'; rw [rec_eq_concretizeAll (DY.Libsignal.Composed.Refinement.concretizeSpqrChainKey S) x]; rfl
-
-private theorem gamma_trWire (interp : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    (x : DY.TrWire.TrWireMsg.SubF DY.Bytes) :
+private theorem gamma_trWire (x : DY.TrWire.TrWireMsg.SubF DY.Bytes) :
     gamma interp S g x.pack =
       DY.Libsignal.Composed.Refinement.trWireBytes (g.addr x.pack) x.encodingVariation
         { version := x.version.toNat, ratchetKey := gamma interp S g x.senderRatchetKey,
@@ -1071,14 +807,11 @@ private theorem gamma_trWire (interp : ExternInterpretation) (S : OpaqueSymbolSe
           ciphertext := gamma interp S g x.ciphertext }
         (gamma interp S g x.pqRatchet) := by
   unfold gamma gamma'; rw [rec_eq_concretizeAll (DY.Libsignal.Composed.Refinement.concretizeTrWire g) x]; rfl
-
-private theorem gamma_randTerm (interp : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) (i n : Nat) :
+private theorem gamma_randTerm (i n : Nat) :
     gamma interp S g (randTerm i n) = if n = 0 then [] else g.σ i n := gamma_rand interp S g ⟨i, n⟩
-
-private theorem gamma_literalToBytes (interp : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) (b : ByteArray) :
+private theorem gamma_literalToBytes (b : ByteArray) :
     gamma interp S g (DY.Literal.literalToBytes b) = ofByteArray b := gamma_lit interp S g ⟨b⟩
-
-private theorem gamma_sign_eq (interp : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) (sk nonce msg : DY.Bytes) :
+private theorem gamma_sign_eq (sk nonce msg : DY.Bytes) :
     gamma interp S g (DY.Signature.sign sk nonce msg) =
       S.sign (gamma interp S g sk) (gamma interp S g nonce) (gamma interp S g msg) :=
   gamma_sign interp S g { sk, nonce, msg }
@@ -1134,27 +867,17 @@ theorem gamma_projTerm (cfg : ProjCfg) (h : ProjHyps cfg) (t : DY.Bytes) :
           rcases x with ⟨a, b⟩; simp only [Prod.mk.injEq] at h'; obtain ⟨rfl, rfl⟩ := h'; exact h rfl
         simp [hne 11 64 hs.1, hne 16 64 hs.2.1, hne 17 64 hs.2.2.1]
     · intro x _ _; rw [projTerm_lit, gamma_lit, gamma_lit]
-    -- 3: concat
-    · intro x ihl ihr hs hd
-      change SafeTerm cfg (DY.Concat.concat x.lhs x.rhs) at hs
-      change termDepth (DY.Concat.concat x.lhs x.rhs) ≤ cfg.M at hd
-      rw [safeTerm_concat] at hs; rw [termDepth_concat] at hd
-      change gamma _ _ _ (projTerm cfg (DY.Concat.concat x.lhs x.rhs)) = gamma _ _ _ (DY.Concat.concat x.lhs x.rhs)
-      rw [projTerm_concat, gamma_concat, gamma_concat, ihl hs.1 (by omega), ihr hs.2 (by omega)]
+    rotate_left 1 -- skip concat
     -- 4: dhPk
     · intro x ihs hs hd
-      change SafeTerm cfg (DY.DiffieHellman.dhPk x.sk) at hs
-      change termDepth (DY.DiffieHellman.dhPk x.sk) ≤ cfg.M at hd
-      rw [safeTerm_dhPk] at hs
-      change gamma _ _ _ (projTerm cfg (DY.DiffieHellman.dhPk x.sk)) = gamma _ _ _ (DY.DiffieHellman.dhPk x.sk)
-      rw [projTerm_dhPk]
+      simp only [pack_dhPk, safeTerm_dhPk, termDepth_dhPk, projTerm_dhPk] at hs hd ⊢
       by_cases hbase : x.sk = randTerm cfg.baseA 32
       · simp only [hbase, ↓reduceIte, tSpkA, tagTerm_gamma _ _ _ _ (setupPayload_gamma _ _ _ _)]
         rw [gamma_dhPk, gamma_randTerm]
         simp only [Nat.reduceEqDiff, ↓reduceIte, hsig.2.2.2.2.2.2.1]
         unfold vSpkA pubBytes keygenSpkSec; rw [clamp_idempotent]
       · simp only [hbase, ↓reduceIte]; rw [gamma_dhPk, gamma_dhPk]
-        rw [ihs (hs.resolve_left hbase) (by rw [termDepth_dhPk] at hd; omega)]
+        rw [ihs (hs.resolve_left hbase) (by omega)]
     -- 5: dh
     · intro x ihp ihs hs hd
       rw [safeTerm_dh_pack] at hs; rw [termDepth_dh_pack] at hd
@@ -1166,43 +889,20 @@ theorem gamma_projTerm (cfg : ProjCfg) (h : ProjHyps cfg) (t : DY.Bytes) :
         rw [hpk, projTerm_dhPk] at ih_pk; simp only [hsne, ↓reduceIte] at ih_pk
         rw [gamma_dhPk, gamma_dhPk] at ih_pk
         rw [projTerm_dh_pack]; simp only [hsk, ↓reduceIte, hvp]
-        rw [gamma_dh cfg.interp h.hc.1, tSpkA, tagTerm_gamma _ _ _ _ (setupPayload_gamma _ _ _ _),
+        rw [gamma_dh cfg.interp cfg.S0 (projGhost cfg) h.hc.1,
+            tSpkA, tagTerm_gamma _ _ _ _ (setupPayload_gamma _ _ _ _),
             vSpkA, pubBytes, h.hc.1.x25519_agreement_commutes, ih_pk,
             gamma_dh_pack, hsk, hpk, gamma_randTerm, gamma_dhPk]
         simp only [Nat.reduceEqDiff, ↓reduceIte, hsig.2.2.2.2.2.2.1]
       · have hne : x.sk ≠ randTerm cfg.baseA 32 := fun heq => by
           have := hboth.2; rw [heq, safeTerm_randTerm] at this; exact this.2.2.2.1 rfl
         rw [projTerm_dh_pack]; simp only [hne, ↓reduceIte]
-        rw [gamma_dh cfg.interp h.hc.1, gamma_dh_pack, ihp hboth.1 (by omega), ihs hboth.2 (by omega)]
-    -- 6-9: kdf, sym, trunc, var
-    · intro x ih1 ih2 hs hd
-      change SafeTerm cfg (DY.KdfExtract.kdfExtract x.salt x.ikm) at hs
-      change termDepth (DY.KdfExtract.kdfExtract x.salt x.ikm) ≤ cfg.M at hd
-      rw [safeTerm_kdf] at hs; rw [termDepth_kdf] at hd
-      change gamma _ _ _ (projTerm cfg (DY.KdfExtract.kdfExtract x.salt x.ikm)) = gamma _ _ _ (DY.KdfExtract.kdfExtract x.salt x.ikm)
-      rw [projTerm_kdf, gamma_kdf, gamma_kdf, ih1 hs.1 (by omega), ih2 hs.2 (by omega)]
-    · intro x ih1 ih2 ih3 hs hd
-      change SafeTerm cfg (DY.SymEnc.symEnc x.key x.iv x.msg) at hs
-      change termDepth (DY.SymEnc.symEnc x.key x.iv x.msg) ≤ cfg.M at hd
-      rw [safeTerm_sym] at hs; rw [termDepth_sym] at hd
-      change gamma _ _ _ (projTerm cfg (DY.SymEnc.symEnc x.key x.iv x.msg)) = gamma _ _ _ (DY.SymEnc.symEnc x.key x.iv x.msg)
-      rw [projTerm_sym, gamma_sym, gamma_sym, ih1 hs.1 (by omega), ih2 hs.2.1 (by omega), ih3 hs.2.2 (by omega)]
-    · intro x ih1 hs hd
-      change SafeTerm cfg (DY.Trunc.trunc8 x.input) at hs
-      change termDepth (DY.Trunc.trunc8 x.input) ≤ cfg.M at hd
-      rw [safeTerm_trunc] at hs; rw [termDepth_trunc] at hd
-      change gamma _ _ _ (projTerm cfg (DY.Trunc.trunc8 x.input)) = gamma _ _ _ (DY.Trunc.trunc8 x.input)
-      rw [projTerm_trunc, gamma_trunc, gamma_trunc, ih1 hs (by omega)]
-    · intro x ih1 hs hd
-      rw [safeTerm_var] at hs; rw [termDepth_var] at hd
-      rw [projTerm_var, gamma_var, gamma_var, ih1 hs (by omega)]
+        rw [gamma_dh cfg.interp cfg.S0 (projGhost cfg) h.hc.1, gamma_dh_pack,
+            ihp hboth.1 (by omega), ihs hboth.2 (by omega)]
+    rotate_left 4 -- skip kdf, sym, trunc, var
     -- 10: kemPk
     · intro x ih1 hs hd
-      change SafeTerm cfg (DY.PQKem.kemPk x.sk) at hs
-      change termDepth (DY.PQKem.kemPk x.sk) ≤ cfg.M at hd
-      rw [safeTerm_kemPk] at hs
-      change gamma _ _ _ (projTerm cfg (DY.PQKem.kemPk x.sk)) = gamma _ _ _ (DY.PQKem.kemPk x.sk)
-      rw [projTerm_kemPk]
+      simp only [pack_kemPk, safeTerm_kemPk, termDepth_kemPk, projTerm_kemPk] at hs hd ⊢
       by_cases h1 : x.sk = randTerm (cfg.baseA + 6) 64
       · simp only [h1, ↓reduceIte, tPqA, tagTerm_gamma _ _ _ _ (setupPayload_gamma _ _ _ _)]
         rw [gamma_kemPk, gamma_randTerm]; dsimp only [SN, realOpaqueSem]
@@ -1225,20 +925,14 @@ theorem gamma_projTerm (cfg : ProjCfg) (h : ProjHyps cfg) (t : DY.Bytes) :
               · exact absurd h16' h16
               · exact absurd h1' h1
               · exact absurd ⟨hw, h2'⟩ h2
-              · rw [ih1 hss (by rw [termDepth_kemPk] at hd; omega)]
+              · rw [ih1 hss (by omega)]
                 by_cases hff : gamma cfg.interp cfg.SN cfg.gN x.sk = fillFresh 16 64
                 · dsimp only [S0, SN, bridgeSem, realOpaqueSem] at hff ⊢; simp only [hff, ↓reduceIte]
                   have heq : realKemPk (fillFresh 16 64) = cfg.w.kyberPk := by
                     by_contra hne; exact h3 ⟨h16, hff, hne⟩
                   rw [heq, h.hbobPub.hkemPk]
                 · dsimp only [S0, SN, bridgeSem, realOpaqueSem] at hff ⊢; simp only [hff, ↓reduceIte]
-    -- 11-12: kemEncap, kemSS
-    · intro x ih1 ih2 hs hd
-      rw [safeTerm_kemEncap] at hs; rw [termDepth_kemEncap] at hd
-      rw [projTerm_kemEncap, gamma_kemEncap, gamma_kemEncap, ih1 hs.1 (by omega), ih2 hs.2 (by omega)]
-    · intro x ih1 ih2 hs hd
-      rw [safeTerm_kemSS] at hs; rw [termDepth_kemSS] at hd
-      rw [projTerm_kemSS, gamma_kemSS, gamma_kemSS, ih1 hs.1 (by omega), ih2 hs.2 (by omega)]
+    rotate_left 2 -- skip kemEncap, kemSS
     -- 13: kemRej
     · intro x ih1 ih2 hs hd
       rw [safeTerm_kemRej] at hs; rw [termDepth_kemRej] at hd; rw [projTerm_kemRej]
@@ -1255,13 +949,7 @@ theorem gamma_projTerm (cfg : ProjCfg) (h : ProjHyps cfg) (t : DY.Bytes) :
             fun hff => hfill ⟨hne16, hff⟩
           rw [ih1 hsk (by omega)]
           dsimp only [S0, SN, bridgeSem, realOpaqueSem] at hneff ⊢; simp only [hneff, ↓reduceIte]
-    -- 14: vk
-    · intro x ih1 hs hd
-      change SafeTerm cfg (DY.Signature.vk x.sk) at hs
-      change termDepth (DY.Signature.vk x.sk) ≤ cfg.M at hd
-      rw [safeTerm_vk] at hs; rw [termDepth_vk] at hd
-      change gamma _ _ _ (projTerm cfg (DY.Signature.vk x.sk)) = gamma _ _ _ (DY.Signature.vk x.sk)
-      rw [projTerm_vk, gamma_vk, gamma_vk, ih1 hs (by omega)]; rfl
+    rotate_left 1 -- skip vk
     -- 15: sign
     · intro x ih1 ih2 ih3 hs hd
       rw [safeTerm_sign] at hs; rw [projTerm_sign]
@@ -1344,13 +1032,7 @@ theorem gamma_projTerm (cfg : ProjCfg) (h : ProjHyps cfg) (t : DY.Bytes) :
                 have hgn17 : gamma cfg.interp cfg.SN cfg.gN x.nonce ≠ fillFresh 17 64 := fun h17 => h4 ⟨hne11, hne17, Or.inr h17⟩
                 dsimp only [S0, SN, bridgeSem, realOpaqueSem] at hgn11 hgn17 ⊢
                 simp only [hgn11, hgn17, ↓reduceIte]
-    -- 16-23: spqr*, trWire
-    rotate_right 2
-    -- 22: spqrChainKey
-    · intro x ih1 ih2 ih3 hs hd
-      rw [safeTerm_spqrChainKey] at hs; rw [termDepth_spqrChainKey] at hd
-      rw [projTerm_spqrChainKey, gamma_spqrChainKey, gamma_spqrChainKey,
-          ih1 hs.1 (by omega), ih2 hs.2.1 (by omega), ih3 hs.2.2 (by omega)]; rfl
+    rotate_left 7 -- skip spqrInit..spqrChainKey
     -- 23: trWire
     · intro x ih1 ih2 ih3 hs hd
       have haddr : (projGhost cfg).addr (projTerm cfg x.pack) = cfg.gN.addr x.pack :=
@@ -1358,21 +1040,30 @@ theorem gamma_projTerm (cfg : ProjCfg) (h : ProjHyps cfg) (t : DY.Bytes) :
       rw [safeTerm_trWire] at hs; rw [termDepth_trWire] at hd
       rw [projTerm_trWire] at haddr ⊢
       rw [gamma_trWire, gamma_trWire, haddr, ih1 hs.1 (by omega), ih2 hs.2.1 (by omega), ih3 hs.2.2 (by omega)]
+    -- All 15 pure-homomorphism constructors (concat, kdf, sym, trunc, var, kemEncap, kemSS, vk, spqr*)
     all_goals
-      intro x ih1 ih2 hs hd
-      first | rw [safeTerm_spqrInit, termDepth_spqrInit] at *
-            | rw [safeTerm_spqrSendSt, termDepth_spqrSendSt] at *
-            | rw [safeTerm_spqrSendKey, termDepth_spqrSendKey] at *
-            | rw [safeTerm_spqrSendMsg, termDepth_spqrSendMsg] at *
-            | rw [safeTerm_spqrRecvSt, termDepth_spqrRecvSt] at *
-            | rw [safeTerm_spqrRecvKey, termDepth_spqrRecvKey] at *
-      first | rw [projTerm_spqrInit, gamma_spqrInit, gamma_spqrInit]
-            | rw [projTerm_spqrSendSt, gamma_spqrSendSt, gamma_spqrSendSt]
-            | rw [projTerm_spqrSendKey, gamma_spqrSendKey, gamma_spqrSendKey]
-            | rw [projTerm_spqrSendMsg, gamma_spqrSendMsg, gamma_spqrSendMsg]
-            | rw [projTerm_spqrRecvSt, gamma_spqrRecvSt, gamma_spqrRecvSt]
-            | rw [projTerm_spqrRecvKey, gamma_spqrRecvKey, gamma_spqrRecvKey]
-      rw [ih1 hs.1 (by omega), ih2 hs.2 (by omega)]; rfl
+      intro x
+      first | intro ih1 ih2 ih3 hs hd | intro ih1 ih2 hs hd | intro ih1 hs hd
+      simp only [pack_concat, pack_kdf, pack_sym, pack_trunc, pack_vk,
+        safeTerm_concat, safeTerm_kdf, safeTerm_sym, safeTerm_trunc, safeTerm_var,
+        safeTerm_kemEncap, safeTerm_kemSS, safeTerm_vk, safeTerm_spqrInit, safeTerm_spqrSendSt,
+        safeTerm_spqrSendKey, safeTerm_spqrSendMsg, safeTerm_spqrRecvSt, safeTerm_spqrRecvKey,
+        safeTerm_spqrChainKey,
+        termDepth_concat, termDepth_kdf, termDepth_sym, termDepth_trunc, termDepth_var,
+        termDepth_kemEncap, termDepth_kemSS, termDepth_vk, termDepth_spqrInit,
+        termDepth_spqrSendSt, termDepth_spqrSendKey, termDepth_spqrSendMsg, termDepth_spqrRecvSt,
+        termDepth_spqrRecvKey, termDepth_spqrChainKey,
+        projTerm_concat, projTerm_kdf, projTerm_sym, projTerm_trunc, projTerm_var,
+        projTerm_kemEncap, projTerm_kemSS, projTerm_vk, projTerm_spqrInit, projTerm_spqrSendSt,
+        projTerm_spqrSendKey, projTerm_spqrSendMsg, projTerm_spqrRecvSt, projTerm_spqrRecvKey,
+        projTerm_spqrChainKey,
+        gamma_concat, gamma_kdf, gamma_sym, gamma_trunc, gamma_var, gamma_kemEncap, gamma_kemSS,
+        gamma_vk, gamma_spqrInit, gamma_spqrSendSt, gamma_spqrSendKey, gamma_spqrSendMsg,
+        gamma_spqrRecvSt, gamma_spqrRecvKey, gamma_spqrChainKey] at hs hd ⊢
+      first
+      | (rw [ih1 hs.1 (by omega), ih2 hs.2.1 (by omega), ih3 hs.2.2 (by omega)]; try rfl)
+      | (rw [ih1 hs.1 (by omega), ih2 hs.2 (by omega)]; try rfl)
+      | (rw [ih1 hs (by omega)]; try rfl)
   intro hs hd
   unfold gamma interp'; rw [gamma'_patchInterpForKeygen]; exact hstep t hs hd
 

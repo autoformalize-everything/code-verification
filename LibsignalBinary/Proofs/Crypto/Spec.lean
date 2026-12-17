@@ -252,23 +252,25 @@ symbols into `SymBst`, and walks `.strtab` in one monotonic cursor pass. -/
     let eShoff := listReadU64LE ehdr 40
     let eShentsize := listReadU16LE ehdr 58
     let eShnum := listReadU16LE ehdr 60
-    if eShnum == 0 || eShentsize != 64 || eShoff < symStart || eShoff + eShnum * 64 > fileSize then
+    if eShoff == 0 || eShnum == 0 || eShentsize != 64 || eShoff < symStart || eShoff + eShnum * 64 > fileSize then
       false
     else
       let shTable := fastTake (eShnum * 64) (fastDropBytes (eShoff - symStart) atSym)
       match findSymtabShdr eShnum shTable with
       | none => false
-      | some (shOffset, shSize, shLink, shInfo, shEntsize) =>
+      | some (shFlags, shOffset, shSize, shLink, shInfo, shEntsize) =>
         let totalEntries := shSize / 24
         let nGlob := totalEntries - shInfo
         let symEnd := symStart + totalEntries * 24
         let strSh := shTable.drop (shLink * 64)
         let strType := listReadU32LE strSh 4
+        let strFlags := listReadU64LE strSh 8
         let strOffset := listReadU64LE strSh 24
         let strSize := listReadU64LE strSh 32
-        if shEntsize != 24 || shSize % 24 != 0 || shInfo > totalEntries ||
+        if (shFlags &&& 0x800) != 0 || shEntsize != 24 || shSize % 24 != 0 || shInfo > totalEntries ||
            shOffset != symStart || symEnd > strOffset ||
-           shLink >= eShnum || strType != 3 || strOffset + strSize > fileSize then
+           shLink >= eShnum || strType != 3 || (strFlags &&& 0x800) != 0 ||
+           strOffset + strSize > fileSize then
           false
         else
           let depth := if strSize ≤ 1048576 then 20 else 32

@@ -42,14 +42,14 @@ class VendoredLibSpec:
 SPECS: tuple[VendoredLibSpec, ...] = (
     VendoredLibSpec(
         name="iris-lean",
-        vendor_rel_dir="third_party/iris-lean-391b22c6",
+        vendor_rel_dir="third_party/iris-lean-675fa39d",
         upstream_url="https://github.com/leanprover-community/iris-lean.git",
-        upstream_sha="391b22c69f63169c3b1c9dbb0ff736ebeef6514f",
+        upstream_sha="675fa39db8f9f829b452742e2ca04518d3abc8df",
         upstream_lean_subdir="Iris",
         verbatim_files=("LICENSE", "NOTICE"),
         required_readme_substrings=(
             "https://github.com/leanprover-community/iris-lean",
-            "391b22c69f63169c3b1c9dbb0ff736ebeef6514f",
+            "675fa39db8f9f829b452742e2ca04518d3abc8df",
             "Apache",
             "https://gitlab.mpi-sws.org/iris/iris/",
         ),

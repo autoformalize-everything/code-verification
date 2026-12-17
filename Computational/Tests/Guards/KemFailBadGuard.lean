@@ -11,7 +11,7 @@ module
 
 public import Computational.Proofs.LegacySpec.Session.StatementSession
 public import Computational.Specifications.Game.StatementPqOomGame
-public import LibsignalBinary.Proofs.SpqrV1.MlKemCorrectFacts
+public import LibsignalBinary.UntrustedSpecs.SpqrV1.Init
 
 /-!
 # Guards for the ML-KEM Failure Event `MlKem.KemFailBad`
@@ -89,7 +89,7 @@ theorem tapePairFails_ideal (t₁ t₂ : List (BitVec 8)) : MlKem.ideal.tapePair
   unfold MlKem.tapePairFails
   split
   · split
-    · exact MlKem.ideal_honestFail _ _
+    · exact LibsignalBinary.UntrustedSpecs.SpqrV1.Init.MlKem.ideal_honestFail _ _
     · rfl
   · rfl
 

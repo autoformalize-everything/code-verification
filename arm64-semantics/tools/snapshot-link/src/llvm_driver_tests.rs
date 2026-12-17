@@ -13,7 +13,7 @@ use crate::std_profile::StdToolchain;
 use crate::{Cli, NativeDriverArg, link, stock, verify};
 use clap::Parser;
 use object::{Architecture, BinaryFormat, Object, ObjectKind, ObjectSymbol};
-use rust_obj2lean::untrusted_driver::{
+use elf2lean::untrusted_driver::{
     self, LlvmToolchain,
     config::{NATIVE_CFLAGS, NATIVE_CXX_EXTRA_FLAGS},
 };

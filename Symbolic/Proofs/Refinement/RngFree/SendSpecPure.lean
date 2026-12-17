@@ -11,7 +11,7 @@ module
 
 import Symbolic.Proofs.SpecLemmas.CliPureBytes
 public import LibsignalBinary.Specifications.LibsignalE2E.SchemeModel
-public import LibsignalBinary.Proofs.TripleRatchetReprGhostDefs
+public import LibsignalBinary.UntrustedSpecs.Wire.TripleRatchetDefs
 
 public section
 

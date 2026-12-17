@@ -545,7 +545,7 @@ theorem SlabPoolStateInv_realloc_mremap
   have hnp_pos : 0 < newPages := Nat.lt_of_lt_of_le hmp0_pos hmp_le
   have hnp_le_pa : newPages * 4096 ≤ pa := by
     rw [hnp_eq]
-    exact Nat.le_trans (mmapAllocPageBytes_le_reallocPhysCost hthr hsf.off_le255) hpa_ge
+    exact Nat.le_trans (mmapAllocPageBytes_le_reallocPhysCost hthr (hsf.off_ok.1 hsc63)) hpa_ge
   have hcap_new : 4096 * st.metaAreas.length +
       ((st.groups.map GroupDesc.physBytes).sum + newPages * 4096 -
         (st.groups[gPos]'hgPos).mapPages * 4096) ≤ MAX_HEAP_PHYS_INIT := by

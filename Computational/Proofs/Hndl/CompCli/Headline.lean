@@ -21,7 +21,7 @@ import Computational.Proofs.Kyber1024Delta.HeadlineProof
 import Computational.Proofs.LibsignalCli.ConcreteX25519Group
 import Computational.Proofs.LibsignalCli.ConcreteX25519Prims
 import Computational.Proofs.LibsignalCli.MlKemHeadlineWitnesses
-import LibsignalBinary.Proofs.HookDischarge.CryptoAes.Aes256Roundtrip
+import LibsignalBinary.UntrustedSpecs.Crypto.Aes256
 
 /-!
 # Post-Quantum HNDL ELF-Direct CLI Security Headlines (`Headline`)
@@ -87,7 +87,7 @@ open Computational.Proofs.LibsignalCli.ConcreteX25519Prims (
   cryptoWellFormedPrimitivesδ_realUnreachedPrims)
 open Computational.Proofs.LibsignalCli.MlKemHeadlineWitnesses (
   encaps1SucceedsOn64ByteHeaderAndSeeds_of_eq_mlkem768Incremental)
-open LibsignalBinary.Proofs.HookDischarge.CryptoAes.Aes256Roundtrip (aes256Dec_aes256Enc)
+open LibsignalBinary.UntrustedSpecs.Crypto.Aes256 (aes256Dec_aes256Enc)
 
 namespace Computational.Proofs.Hndl.CompCli.Headline
 

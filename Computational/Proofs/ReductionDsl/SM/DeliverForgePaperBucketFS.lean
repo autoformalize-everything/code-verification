@@ -13,6 +13,7 @@ public import Computational.Proofs.ReductionDsl.SM.DeliverForgePaperFS -- proof-
 public import Computational.Proofs.CryptoGames.SM.Theorem8.DeliverForgePaperCKA -- proof-setup: allow-public-import
 public import Computational.Proofs.CryptoGames.SM.Theorem8.DeliverForgeBucketPRNGDefs -- proof-setup: allow-public-import
 import Computational.Proofs.ReductionDsl.Notation
+import Computational.Proofs.ReductionDsl.SM.DeliverForgeBucketSimEval
 import VCVio.EvalDist.EvalDistEq
 import VCVio.OracleComp.Constructions.SampleableType.Measure
 import VCVio.OracleComp.SimSemantics.StateT.StateProjection
@@ -175,27 +176,6 @@ theorem redFSAuthDFPaperMultiProg_totalQueries (L B Δcka qep maxSkip : ℕ) (la
       implECDFPaper, implECPaper, transmitEC, challEC, deliverEC, injectEC, corrECPaper,
       deliverForgeEC, vSendC, vSendStep1C, vRecvC, vRecvStep1C, commitEC, hooksFSMultiC,
       fsMultiFsSendC, fsMultiFsRecvC, fsMultiCommitC, fsMultiRevealC, fsHdrDecWt, Comp.queries]
-
-private theorem totalCost_prngDF_eq {α β γ δ : Ty S}
-    (P : CostedReduction OO IIM
-      (SM.specDF (PartyState Γ T RSt SS RS) M CCoins (Header T × E))
-      (prngSMCodecDF KC Γ CCoins T I KR RSt K SS RS M E) α β γ δ) (qAdv : ℕ) :
-    P.totalCost qAdv = P.init.cost + qAdv * (P.handle.cost + 13) + P.finish.cost := by
-  dsimp only [CostedReduction.totalCost]
-  change P.init.cost + qAdv * max 1 (P.handle.cost + 13) + P.finish.cost = _
-  rw [max_eq_right (by omega)]
-
-theorem redFSAuthDFPaperMultiProg_totalCost (L B Δcka qep maxSkip : ℕ) (la : Bool)
-    (tL : Option ℕ) (t qAdv : ℕ) :
-    let P := redFSAuthDFPaperMultiProg (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-      (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
-      (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-      (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-      (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-      (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-      (sampI := sampI) (sampK := sampK) L B Δcka qep maxSkip la tL t
-    P.totalCost qAdv = P.init.cost + qAdv * (P.handle.cost + 13) + P.finish.cost :=
-  totalCost_prngDF_eq _ qAdv
 
 /-! ### `(tL, par)`-Bucket Stage-2 `hooksFSMultiDFBucketPaperC` and `redFSAuthDFPaperMultiBucketProg` -/
 
@@ -580,35 +560,6 @@ theorem redFSAuthDFPaperMultiBucketProg_totalQueries (L B Δcka Δbucket qep max
       L B Δcka Δbucket qep maxSkip la tL par).totalQueries (fun _ => 1) (fun _ => 0) qAdv ≤
       qAdv * 2 :=
   redFSAuthDFPaperMultiBucketProgGen_totalQueries L B Δcka Δbucket qep maxSkip la tL par qAdv
-
-theorem redFSAuthDFPaperMultiBucketProg_totalDecQueries (L B Δcka Δbucket qep maxSkip : ℕ)
-    (la : Bool) (tL : Option ℕ) (par : Bool) (qAdv : ℕ) :
-    (redFSAuthDFPaperMultiBucketProg (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-      (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
-      (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-      (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-      (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-      (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-      (sampI := sampI) (sampK := sampK)
-      L B Δcka Δbucket qep maxSkip la tL par).totalQueries fsHdrDecWt (fun _ => 0) qAdv = qAdv := by
-  cases la <;>
-    simp [redFSAuthDFPaperMultiBucketProg, CostedReduction.totalQueries,
-      redFSAuthDFPaperMultiBucketProgGen, deliverEC, injectEC, deliverForgeEC, vSendC,
-      vSendStep1C, vRecvC, vRecvStep1C, commitEC, hooksFSMultiDFBucketPaperC,
-      fsMultiDFBucketFsSendC, fsMultiDFBucketPaperFsRecvC, fsMultiDFBucketRevealC,
-      fsHdrDecWt, Comp.queries]
-
-theorem redFSAuthDFPaperMultiBucketProg_totalCost (L B Δcka Δbucket qep maxSkip : ℕ)
-    (la : Bool) (tL : Option ℕ) (par : Bool) (qAdv : ℕ) :
-    let P := redFSAuthDFPaperMultiBucketProg (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-      (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
-      (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-      (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-      (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-      (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-      (sampI := sampI) (sampK := sampK) L B Δcka Δbucket qep maxSkip la tL par
-    P.totalCost qAdv = P.init.cost + qAdv * (P.handle.cost + 13) + P.finish.cost :=
-  totalCost_prngDF_eq _ qAdv
 
 end HooksFSMultiCDFPaper
 
@@ -1067,64 +1018,6 @@ private theorem vSend_preserve_generic [Inhabited E]
       · exact ⟨hP, fun _ _ h => by cases h⟩
       · exact ⟨hP, fun st' c hEq => by cases hEq; exact hs₁⟩
 
-private theorem vRecv_preserve_generic
-    {ι : Type} {TSpec : OracleSpec.{0, 0} ι} {γV σV ssV rsV HS : Type}
-    (hk : Hooks TSpec HS Γ T RSt SS RS M E CCoins γV σV ssV rsV)
-    {HPre HMid HPost : HS → Prop}
-    (ctx : Ctx γV T σV ssV rsV M E) (P : Party)
-    (s : VP γV T σV ssV rsV) (c : Header T × E) (rec : Option (Record M (Header T × E)))
-    (h : HS) (hvR : ∀ t, s.tcur < t → s.vR t = none)
-    (hPre : HPre h) (hMid0 : HPre h → HMid h)
-    (hMidPost : ∀ {h1}, HMid h1 → HPost h1)
-    (hStart : ∀ t0 γ0 σ0 Tn res, HPre h →
-      res ∈ support ((hk.startRecv ctx P t0 γ0 σ0 Tn).run h) → HMid res.2)
-    (hFs : ∀ {h1} t1 v hHdr e rec' res, HMid h1 →
-      res ∈ support ((hk.fsRecv ctx P t1 v hHdr e rec').run h1) → HPost res.2) :
-    ∀ res ∈ support ((vRecv hk ctx P s c rec).run h),
-      HPost res.2 ∧
-      (∀ st' t' i' m', res.1 = some (some (st', t', i', m')) →
-        st'.tcur ≤ s.tcur + 1 ∧ (∀ t, st'.tcur < t → st'.vR t = none)) := by
-  intro ⟨vrRes, h'⟩ hmem
-  rw [vRecv_eq_bind] at hmem
-  by_cases h1 : (s.id.sendsIn c.1.1 || decide (s.tcur + 1 < c.1.1)) = true
-  · simp only [h1, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-    rcases hmem with ⟨rfl, rfl⟩; exact ⟨hMidPost (hMid0 hPre), fun _ _ _ _ h => by cases h⟩
-  · simp only [h1, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, mem_support_bind_iff] at hmem
-    have htle : c.1.1 ≤ s.tcur + 1 := by simp only [Bool.or_eq_true, decide_eq_true_eq, not_or] at h1; omega
-    obtain ⟨⟨s₁?, h₁⟩, hmem1, hmem2⟩ := hmem
-    have hStep1 : HMid h₁ ∧ (∀ s₁, s₁? = some (some s₁) →
-        c.1.1 ≤ s₁.tcur ∧ s₁.tcur ≤ s.tcur + 1 ∧ (∀ t, s₁.tcur < t → s₁.vR t = none)) := by
-      unfold vRecvStep1 at hmem1
-      by_cases h2 : c.1.1 = s.tcur + 1
-      · simp only [h2, ↓reduceIte] at hmem1
-        rcases hTn : c.1.2 with _ | Tn
-        · simp only [hTn, StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem1
-          rcases hmem1 with ⟨rfl, rfl⟩; exact ⟨hMid0 hPre, fun _ h => by cases h⟩
-        · simp only [hTn, StateT.run_bind, mem_support_bind_iff] at hmem1
-          obtain ⟨⟨srRes, h₁'⟩, hsr, hmem1⟩ := hmem1
-          have hM := hStart (s.tcur + 1) s.γ s.root Tn (srRes, h₁') hPre hsr
-          rcases srRes with _ | _ | ⟨γ', σ', rs⟩ <;>
-            (simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem1; rcases hmem1 with ⟨rfl, rfl⟩)
-          · exact ⟨hM, fun _ h => by cases h⟩
-          · exact ⟨hM, fun _ h => by cases h⟩
-          · refine ⟨hM, fun s₁ hs₁ => by cases hs₁; exact ⟨by omega, le_rfl, fun t ht => by dsimp only at ht ⊢; rw [Function.update_of_ne (by omega)]; exact hvR t (by omega)⟩⟩
-      · simp only [h2, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem1
-        rcases hmem1 with ⟨rfl, rfl⟩; exact ⟨hMid0 hPre, fun s₁ hs₁ => by cases hs₁; exact ⟨by omega, Nat.le_succ _, hvR⟩⟩
-    rcases s₁? with _ | _ | s₁
-    · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem2; rcases hmem2 with ⟨rfl, rfl⟩; exact ⟨hMidPost hStep1.1, fun _ _ _ _ h => by cases h⟩
-    · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem2; rcases hmem2 with ⟨rfl, rfl⟩; exact ⟨hMidPost hStep1.1, fun _ _ _ _ h => by cases h⟩
-    · have hs₁ := hStep1.2 s₁ rfl
-      rcases hvR1 : s₁.vR c.1.1 with _ | v
-      · simp only [hvR1, StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem2; rcases hmem2 with ⟨rfl, rfl⟩; exact ⟨hMidPost hStep1.1, fun _ _ _ _ h => by cases h⟩
-      · simp only [hvR1, StateT.run_bind, mem_support_bind_iff] at hmem2
-        obtain ⟨⟨frRes, h₂⟩, hfr, hmem2⟩ := hmem2
-        have hP := hFs c.1.1 v c.1 c.2 rec (frRes, h₂) hStep1.1 hfr
-        rcases frRes with _ | _ | ⟨v', i, m⟩ <;>
-          (simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem2; rcases hmem2 with ⟨rfl, rfl⟩)
-        · exact ⟨hP, fun _ _ _ _ h => by cases h⟩
-        · exact ⟨hP, fun _ _ _ _ h => by cases h⟩
-        · exact ⟨hP, fun st' t' i' m' hEq => by cases hEq; exact ⟨hs₁.2.1, fun t ht => by dsimp only at ht ⊢; rw [Function.update_of_ne (by omega)]; exact hs₁.2.2 t ht⟩⟩
-
 private theorem mem_support_run_lift_eq {ι : Type} {TSpec : OracleSpec.{0, 0} ι} {S' α : Type}
     {m : TComp TSpec α} {s s' : S'} {a : α}
     (h : (a, s') ∈ support ((StateT.lift m : HM TSpec S' α).run s)) :
@@ -1132,712 +1025,6 @@ private theorem mem_support_run_lift_eq {ι : Type} {TSpec : OracleSpec.{0, 0} �
   simp only [StateT.run_lift, mem_support_bind_iff, support_pure, Set.mem_singleton_iff,
     Prod.mk.injEq] at h
   obtain ⟨_, hm, rfl, rfl⟩ := h; exact ⟨hm, rfl⟩
-
-private theorem beq_prod_nat_eq {C : Type} [DecidableEq C] {eqE : ℕ × C → ℕ × C → Bool}
-    (h : eqE = (· == ·)) :
-    eqE = fun x1 x2 : ℕ × C => @BEq.beq (ℕ × C) instBEqOfDecidableEq x1 x2 := by
-  cases h; funext ⟨a1, c1⟩ ⟨a2, c2⟩
-  by_cases ha : a1 = a2 <;> by_cases hc : c1 = c2 <;> simp [BEq.beq, ha, hc]
-
-private theorem lookupMultiF_preserve [DecidableEq I] [SampleableType K]
-    (Ik : I) (h : FSMultiState T RSt K I E) :
-    ∀ res ∈ support ((lookupMultiF (SS := SS) (RS := RS) (M := M) Ik).run h),
-      res.2.table.length ≤ h.table.length + 1 ∧ res.2.sessions = h.sessions ∧ res.2.book = h.book := by
-  intro ⟨out, h'⟩ hmem
-  unfold lookupMultiF at hmem; simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
-  rcases hlk : h.table.lookup Ik with _ | k <;> simp only [hlk] at hmem
-  · rw [StateT.run_bind, mem_support_bind_iff] at hmem
-    obtain ⟨⟨_, _⟩, hk, hmem⟩ := hmem; obtain ⟨_, rfl⟩ := mem_support_run_lift_eq hk
-    simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-    rcases hmem with ⟨_, rfl⟩; exact ⟨by simp, rfl, rfl⟩
-  · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-    rcases hmem with ⟨_, rfl⟩; exact ⟨Nat.le_add_right _ _, rfl, rfl⟩
-
-private theorem regSessMulti_preserve [DecidableEq I]
-    (Ik : I) (h : FSMultiState T RSt K I E) :
-    ∀ res ∈ support ((regSessMulti (SS := SS) (RS := RS) (M := M) Ik).run h),
-      res.2.table = h.table ∧ res.2.sessions.length ≤ h.sessions.length + 1 ∧ res.2.book = h.book := by
-  intro ⟨out, h'⟩ hmem
-  unfold regSessMulti at hmem; simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
-  split_ifs at hmem <;>
-    (simp only [StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-     rcases hmem with ⟨_, rfl⟩; exact ⟨rfl, by simp, rfl⟩)
-
-private theorem regSessOptMulti_preserve [DecidableEq I]
-    (sid : Option I) (h : FSMultiState T RSt K I E) :
-    ∀ res ∈ support ((regSessOptMulti (SS := SS) (RS := RS) (M := M) sid).run h),
-      res.2.table = h.table ∧ res.2.sessions.length ≤ h.sessions.length + 1 ∧ res.2.book = h.book := by
-  intro ⟨out, h'⟩ hmem
-  rcases sid with _ | Ik
-  · simp only [regSessOptMulti, StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-    rcases hmem with ⟨_, rfl⟩; exact ⟨rfl, Nat.le_add_right _ _, rfl⟩
-  · rw [regSessOptMulti, StateT.run_map, map_eq_bind_pure_comp, mem_support_bind_iff] at hmem
-    obtain ⟨res0, hmem0, hEq⟩ := hmem
-    simp only [Function.comp_apply, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hEq
-    rcases hEq with ⟨_, rfl⟩; exact regSessMulti_preserve Ik h res0 hmem0
-
-private theorem rootFSMulti_preserve [DecidableEq I] [SampleableType I] [SampleableType K]
-    (prng : PRFPRNG KR RSt I K) (mo : Mode) (t : ℕ) (Ik : I) (σ : RSt)
-    (h : FSMultiState T RSt K I E) :
-    ∀ res ∈ support ((rootFSMulti (SS := SS) (RS := RS) (M := M) prng mo t Ik σ).run h),
-      res.2.table.length ≤ h.table.length + 1 ∧ res.2.sessions = h.sessions ∧ res.2.book = h.book := by
-  intro ⟨out, h'⟩ hmem
-  unfold rootFSMulti at hmem; split_ifs at hmem
-  · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-    rcases hmem with ⟨_, rfl⟩; exact ⟨Nat.le_add_right _ _, rfl, rfl⟩
-  · simp only [StateT.run_bind, StateT.run_lift, StateT.run_pure, bind_assoc, pure_bind, mem_support_bind_iff, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-    obtain ⟨_, _, _, _, _, rfl⟩ := hmem; exact ⟨Nat.le_add_right _ _, rfl, rfl⟩
-  · rw [StateT.run_bind, mem_support_bind_iff] at hmem; obtain ⟨⟨k, _⟩, hlk, hmem⟩ := hmem
-    simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-    rcases hmem with ⟨_, rfl⟩; exact lookupMultiF_preserve Ik h (k, _) hlk
-  · simp only [StateT.run_bind, StateT.run_lift, StateT.run_pure, bind_assoc, pure_bind, mem_support_bind_iff, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-    obtain ⟨_, _, _, rfl⟩ := hmem; exact ⟨Nat.le_add_right _ _, rfl, rfl⟩
-  · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-    rcases hmem with ⟨_, rfl⟩; exact ⟨Nat.le_add_right _ _, rfl, rfl⟩
-
-private theorem hooksFSMulti_startSend_preserve [DecidableEq T] [DecidableEq I] [DecidableEq E]
-    [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka : ℕ) (mo : Mode) (gMain la : Bool)
-    (ctx : Ctx Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ) M E) (P : Party)
-    (t : ℕ) (γ : Γ) (σ : RSt) (r : Option CCoins) (h : FSMultiState T RSt K I E) :
-    ∀ res ∈ support (((hooksFSMulti cka prng fs Δcka mo gMain la).startSend ctx P t γ σ r).run h),
-      res.2.table.length ≤ h.table.length + 1 ∧ res.2.sessions.length ≤ h.sessions.length + 1 ∧
-      res.2.book = h.book := by
-  intro ⟨out, h'⟩ hmem
-  unfold hooksFSMulti at hmem; dsimp only at hmem
-  have ⟨coins, hm⟩ : ∃ coins, (out, h') ∈ support ((do
-      let (σ', k, sid) ← rootFSMulti (SS := SS) (RS := RS) (M := M) prng mo t (cka.send γ coins).2.2 σ
-      let optIdx ← regSessOptMulti sid
-      modify fun (s : FSMultiState T RSt K I E) =>
-        { s with cache := Function.update s.cache t (some ((cka.send γ coins).2.1, σ', k, optIdx)) }
-      return some ((cka.send γ coins).1, (cka.send γ coins).2.1, σ',
-        match optIdx with | none => Sum.inl (fs.initSender k) | some sIdx => Sum.inr sIdx)).run h) := by
-    rcases r with _ | c
-    · dsimp only at hmem; rw [StateT.run_bind, mem_support_bind_iff] at hmem
-      obtain ⟨⟨coins, _⟩, hc, hmem⟩ := hmem; obtain ⟨_, rfl⟩ := mem_support_run_lift_eq hc; exact ⟨coins, hmem⟩
-    · dsimp only at hmem; rw [StateT.run_bind, StateT.run_pure, pure_bind] at hmem; exact ⟨c, hmem⟩
-  rw [StateT.run_bind, mem_support_bind_iff] at hm; obtain ⟨⟨⟨σ', k, sid⟩, h1⟩, hrt, hm⟩ := hm
-  rw [StateT.run_bind, mem_support_bind_iff] at hm; obtain ⟨⟨optIdx, h2⟩, hrs, hm⟩ := hm
-  have hP1 := rootFSMulti_preserve prng mo t (cka.send γ coins).2.2 σ h ((σ', k, sid), h1) hrt
-  have hP2 := regSessOptMulti_preserve sid h1 (optIdx, h2) hrs
-  simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hm
-  rcases hm with ⟨_, rfl⟩
-  exact ⟨by dsimp only at hP1 hP2 ⊢; rw [hP2.1]; exact hP1.1,
-    by dsimp only at hP1 hP2 ⊢; rw [← hP1.2.1]; exact hP2.2.1, by dsimp only at hP1 hP2 ⊢; rw [hP2.2.2, hP1.2.2]⟩
-
-private theorem hooksFSMulti_startRecv_preserve [DecidableEq T] [DecidableEq I] [DecidableEq E]
-    [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka : ℕ) (mo : Mode) (gMain la : Bool)
-    (ctx : Ctx Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ) M E) (P : Party)
-    (t : ℕ) (γ : Γ) (σ : RSt) (Tn : T) (h : FSMultiState T RSt K I E) :
-    ∀ res ∈ support (((hooksFSMulti cka prng fs Δcka mo gMain la).startRecv ctx P t γ σ Tn).run h),
-      res.2.table.length ≤ h.table.length + 1 ∧ res.2.sessions.length ≤ h.sessions.length + 1 ∧
-      res.2.book = h.book := by
-  intro ⟨out, h'⟩ hmem
-  unfold hooksFSMulti at hmem; simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
-  have hPure : ∀ v, (out, h') ∈ support ((pure v : HM (FSMultiSpec SS RS T M E) (FSMultiState T RSt K I E) _).run h) →
-      h'.table.length ≤ h.table.length + 1 ∧ h'.sessions.length ≤ h.sessions.length + 1 ∧ h'.book = h.book := by
-    intro v hm; simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hm
-    rcases hm with ⟨_, rfl⟩; exact ⟨Nat.le_add_right _ _, Nat.le_add_right _ _, rfl⟩
-  have hSlow : (out, h') ∈ support ((do
-      let kLk ← lookupMultiF (cka.receive γ Tn).2
-      let sIdx ← regSessMulti (cka.receive γ Tn).2
-      return some (some ((cka.receive γ Tn).1, (prng.up σ (cka.receive γ Tn).2).1, Sum.inr sIdx)) :
-      HM (FSMultiSpec SS RS T M E) (FSMultiState T RSt K I E) _).run h) →
-      h'.table.length ≤ h.table.length + 1 ∧ h'.sessions.length ≤ h.sessions.length + 1 ∧ h'.book = h.book := by
-    intro hm
-    rw [StateT.run_bind, mem_support_bind_iff] at hm; obtain ⟨⟨kLk, h1⟩, hlk, hm⟩ := hm
-    rw [StateT.run_bind, mem_support_bind_iff] at hm; obtain ⟨⟨sIdx, h2⟩, hrs, hm⟩ := hm
-    have hP1 := lookupMultiF_preserve (cka.receive γ Tn).2 h (kLk, h1) hlk
-    have hP2 := regSessMulti_preserve (cka.receive γ Tn).2 h1 (sIdx, h2) hrs
-    simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hm; rcases hm with ⟨_, rfl⟩
-    exact ⟨by dsimp only at hP1 hP2 ⊢; rw [hP2.1]; exact hP1.1, by dsimp only at hP1 hP2 ⊢; rw [← hP1.2.1]; exact hP2.2.1, by dsimp only at hP1 hP2 ⊢; rw [hP2.2.2, hP1.2.2]⟩
-  cases hc : h.cache t with
-  | none =>
-    simp only [hc] at hmem
-    split_ifs at hmem <;> first | exact hPure _ hmem | exact hSlow hmem
-  | some val =>
-    rcases val with ⟨Tc, σc, k, optIdx⟩
-    by_cases hEq : Tc = Tn
-    · simp only [hc, hEq, ↓reduceIte] at hmem; exact hPure _ hmem
-    · simp only [hc, hEq, ↓reduceIte] at hmem; split_ifs at hmem <;> first | exact hPure _ hmem | exact hSlow hmem
-
-private theorem hooksFSMulti_fsSend_preserve [DecidableEq T] [DecidableEq I] [DecidableEq E]
-    [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka : ℕ) (mo : Mode) (gMain la : Bool)
-    (ctx : Ctx Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ) M E) (P : Party)
-    (t : ℕ) (ssv : SS ⊕ ℕ) (hdr : Header T) (m : M) (pair : Option (M × M))
-    (h : FSMultiState T RSt K I E) :
-    ∀ res ∈ support (((hooksFSMulti cka prng fs Δcka mo gMain la).fsSend
-        ctx P t ssv hdr m pair).run h),
-      res.2.table = h.table ∧ res.2.sessions = h.sessions ∧ fsBookStep 1 h.book res.2.book := by
-  intro ⟨out, h'⟩ hmem
-  unfold hooksFSMulti at hmem; dsimp only at hmem
-  rcases ssv with ss | sIdx
-  · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-    rcases hmem with ⟨_, rfl⟩; exact ⟨rfl, rfl, fsBookStep_refl 1 rfl⟩
-  · simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
-    have hSend : ∀ {h1 : FSMultiState T RSt K I E},
-        h1.table = h.table ∧ h1.sessions = h.sessions ∧ fsBookStep 0 h.book h1.book →
-        (out, h') ∈ support ((do
-            let e? ← match pair with
-              | some (m₀, m₁) => liftFSMulti sIdx (FSAEAD.challengeQuery (SenderState := SS) (ReceiverState := RS) hdr m₀ m₁)
-              | none => liftFSMulti sIdx (FSAEAD.transmitQuery (SenderState := SS) (ReceiverState := RS) hdr m)
-            match e? with
-            | none => return none
-            | some e =>
-              modify fun (s : FSMultiState T RSt K I E) =>
-                let b := (s.book sIdx).getD {}
-                let cnt' := b.fsCount + 1
-                { s with book := Function.update s.book sIdx (some { b with fsCount := cnt', fsTrans := (cnt', hdr, e) :: b.fsTrans }) }
-              return some (Sum.inr sIdx, e) :
-          HM (FSMultiSpec SS RS T M E) (FSMultiState T RSt K I E) _).run h1) →
-        h'.table = h.table ∧ h'.sessions = h.sessions ∧ fsBookStep 1 h.book h'.book := fun {h1} hStep1 hm => by
-      rcases pair with _ | ⟨m₀, m₁⟩ <;>
-        (dsimp only at hm; rw [StateT.run_bind, mem_support_bind_iff] at hm
-         obtain ⟨⟨e?, h2⟩, he, hm⟩ := hm; obtain ⟨_, hh2⟩ := mem_support_run_lift_eq he; rw [hh2] at hm
-         rcases e? with _ | e <;>
-           (simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hm; rcases hm with ⟨_, rfl⟩)
-         · exact ⟨hStep1.1, hStep1.2.1, fsBookStep_mono (Nat.zero_le 1) hStep1.2.2⟩
-         · exact ⟨hStep1.1, hStep1.2.1, by simpa using fsBookStep_trans hStep1.2.2 (fsBookStep_update_cons h1.book sIdx hdr e)⟩)
-    by_cases hc : (!(ctx.safeCh (2 + Δcka) P) && !((h.book sIdx).getD {}).sCorr) = true
-    · simp only [hc, ↓reduceIte] at hmem; cases la
-      · simp only [Bool.false_eq_true, ↓reduceIte, StateT.run_bind, mem_support_bind_iff] at hmem
-        obtain ⟨⟨ans, h0⟩, hans, hmem⟩ := hmem; obtain ⟨_, hh0⟩ := mem_support_run_lift_eq hans; rw [hh0] at hmem
-        rcases ans with _ | _
-        · simp only [StateT.run_pure, Bool.not_false, ↓reduceIte, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-          rcases hmem with ⟨_, rfl⟩; exact ⟨rfl, rfl, fsBookStep_refl 1 rfl⟩
-        · simp only [StateT.run_bind, StateT.run_modify, pure_bind, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hmem
-          exact hSend (h1 := { h with book := Function.update h.book sIdx (some { (h.book sIdx).getD {} with sCorr := true }) }) ⟨rfl, rfl, fsBookStep_update_sCorr h.book sIdx⟩ hmem
-      · simp only [↓reduceIte, StateT.run_pure, Bool.not_false, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-        rcases hmem with ⟨_, rfl⟩; exact ⟨rfl, rfl, fsBookStep_refl 1 rfl⟩
-    · simp only [hc, Bool.false_eq_true, ↓reduceIte, Bool.not_true] at hmem
-      exact hSend ⟨rfl, rfl, fsBookStep_refl 0 rfl⟩ hmem
-
-private theorem hooksFSMulti_fsRecv_preserve [DecidableEq T] [DecidableEq I] [DecidableEq E]
-    [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka : ℕ) (mo : Mode) (gMain la : Bool)
-    (ctx : Ctx Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ) M E) (P : Party)
-    (t : ℕ) (rsv : RS ⊕ ℕ) (hdr : Header T) (e : E) (rec : Option (Record M (Header T × E)))
-    (h : FSMultiState T RSt K I E) :
-    ∀ res ∈ support (((hooksFSMulti cka prng fs Δcka mo gMain la).fsRecv
-        ctx P t rsv hdr e rec).run h),
-      res.2.table = h.table ∧ res.2.sessions = h.sessions ∧ fsBookStep 0 h.book res.2.book := by
-  intro ⟨out, h'⟩ hmem
-  unfold hooksFSMulti at hmem; dsimp only at hmem
-  rcases rsv with rs | sIdx
-  · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-    rcases hmem with ⟨_, rfl⟩; exact ⟨rfl, rfl, fsBookStep_refl 0 rfl⟩
-  · simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
-    let matched := ((h.book sIdx).getD {}).fsTrans.find? (fun x => x.2 == (hdr, e))
-    have hRecv : ∀ {h1 : FSMultiState T RSt K I E},
-        h1.table = h.table ∧ h1.sessions = h.sessions ∧ fsBookStep 0 h.book h1.book →
-        (out, h') ∈ support ((do
-            let qres ← if matched.isSome then
-                liftFSMulti sIdx (FSAEAD.deliverQuery (SenderState := SS) (ReceiverState := RS) hdr e)
-              else liftFSMulti sIdx (FSAEAD.injectQuery (SenderState := SS) (ReceiverState := RS) hdr e)
-            match qres with
-            | none => return none
-            | some .rejected => return some none
-            | some (.accepted i mo') => do
-              let sCur ← (get : HM (FSMultiSpec SS RS T M E) (FSMultiState T RSt K I E) _)
-              let bkCur := (sCur.book sIdx).getD {}
-              if la && matched.isNone && (!bkCur.sCorr) && bkCur.fsCount < i then
-                modify fun s => { s with lfWin := true }; return none
-              else
-                let drop := (matched.map (·.1)).getD i
-                modify fun s =>
-                  let b := (s.book sIdx).getD {}
-                  { s with book := Function.update s.book sIdx (some { b with fsTrans := b.fsTrans.filter (·.1 != drop) }) }
-                match mo', rec with
-                | some m, _ => return some (some (Sum.inr sIdx, i, m))
-                | none, some r => return some (some (Sum.inr sIdx, i, r.msg))
-                | none, none => return none :
-          HM (FSMultiSpec SS RS T M E) (FSMultiState T RSt K I E) _).run h1) →
-        h'.table = h.table ∧ h'.sessions = h.sessions ∧ fsBookStep 0 h.book h'.book := fun {h1} hStep1 hm => by
-      split_ifs at hm <;>
-        (rw [StateT.run_bind, mem_support_bind_iff] at hm; obtain ⟨⟨qres, h2⟩, hq, hm⟩ := hm
-         obtain ⟨_, hh2⟩ := mem_support_run_lift_eq hq; rw [hh2] at hm
-         rcases qres with _ | _ | ⟨i, mo'⟩
-         · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hm; rcases hm with ⟨_, rfl⟩; exact hStep1
-         · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hm; rcases hm with ⟨_, rfl⟩; exact hStep1
-         · simp only [StateT.run_bind, StateT.run_get, pure_bind] at hm; split_ifs at hm
-           · simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hm
-             rcases hm with ⟨_, rfl⟩; exact hStep1
-           · simp only [StateT.run_bind, StateT.run_modify, pure_bind] at hm
-             have hBk := fsBookStep_trans hStep1.2.2 (fsBookStep_update_filter h1.book sIdx (fun x => x.1 != (matched.map (·.1)).getD i))
-             rcases mo' with _ | m <;> rcases rec with _ | r <;>
-               (simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hm
-                rcases hm with ⟨_, rfl⟩; exact ⟨hStep1.1, hStep1.2.1, by simpa using hBk⟩))
-    by_cases hc : (matched.isNone && !(SM.healedBy ctx.tL (2 + Δcka) t) && !((h.book sIdx).getD {}).sCorr) = true
-    · simp only [matched] at hc; simp only [hc, ↓reduceIte] at hmem; cases la
-      · simp only [Bool.false_eq_true, ↓reduceIte, StateT.run_bind, mem_support_bind_iff] at hmem
-        obtain ⟨⟨ans, h0⟩, hans, hmem⟩ := hmem; obtain ⟨_, hh0⟩ := mem_support_run_lift_eq hans; rw [hh0] at hmem
-        rcases ans with _ | _
-        · simp only [StateT.run_pure, Bool.not_false, ↓reduceIte, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-          rcases hmem with ⟨_, rfl⟩; exact ⟨rfl, rfl, fsBookStep_refl 0 rfl⟩
-        · simp only [StateT.run_bind, StateT.run_modify, pure_bind, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hmem
-          exact hRecv (h1 := { h with book := Function.update h.book sIdx (some { (h.book sIdx).getD {} with sCorr := true }) }) ⟨rfl, rfl, fsBookStep_update_sCorr h.book sIdx⟩ hmem
-      · simp only [↓reduceIte, StateT.run_pure, Bool.not_false, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-        rcases hmem with ⟨_, rfl⟩; exact ⟨rfl, rfl, fsBookStep_refl 0 rfl⟩
-    · simp only [matched] at hc; simp only [hc, Bool.false_eq_true, ↓reduceIte, Bool.not_true] at hmem
-      exact hRecv ⟨rfl, rfl, fsBookStep_refl 0 rfl⟩ hmem
-
-private theorem hooksFSMulti_reveal_preserve [DecidableEq T] [DecidableEq I] [DecidableEq E]
-    [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka : ℕ) (mo : Mode) (gMain la : Bool)
-    (ctx : Ctx Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ) M E) (P : Party)
-    (vp : VP Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ)) (h : FSMultiState T RSt K I E) :
-    ∀ res ∈ support (((hooksFSMulti cka prng fs Δcka mo gMain la).reveal ctx P vp).run h),
-      res.2.table = h.table ∧ res.2.sessions = h.sessions ∧ fsBookStep 0 h.book res.2.book := by
-  intro ⟨out, h'⟩ hmem
-  unfold hooksFSMulti at hmem; dsimp only at hmem
-  rcases hvS : vp.vS with _ | (ss | sIdx) <;> simp only [hvS] at hmem
-  · simp only [pure_bind] at hmem; split_ifs at hmem <;> (simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem; rcases hmem with ⟨_, rfl⟩; exact ⟨rfl, rfl, fsBookStep_refl 0 rfl⟩)
-  · simp only [pure_bind] at hmem; split_ifs at hmem <;> (simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem; rcases hmem with ⟨_, rfl⟩; exact ⟨rfl, rfl, fsBookStep_refl 0 rfl⟩)
-  · cases la
-    · simp only [Bool.false_eq_true, ↓reduceIte, StateT.run_bind, mem_support_bind_iff] at hmem
-      obtain ⟨⟨ans, h0⟩, hans, hmem⟩ := hmem; obtain ⟨_, hh0⟩ := mem_support_run_lift_eq hans; rw [hh0] at hmem
-      rcases ans with _ | ss
-      · simp only [StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-        rcases hmem with ⟨_, rfl⟩; exact ⟨rfl, rfl, fsBookStep_refl 0 rfl⟩
-      · simp only [StateT.run_bind, StateT.run_modify, pure_bind] at hmem
-        split_ifs at hmem <;> (simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem; rcases hmem with ⟨_, rfl⟩; exact ⟨rfl, rfl, fsBookStep_update_sCorr h.book sIdx⟩)
-    · simp only [↓reduceIte, StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-      rcases hmem with ⟨_, rfl⟩; exact ⟨rfl, rfl, fsBookStep_refl 0 rfl⟩
-
-private theorem hooksFSMultiL_reveal_eq [DecidableEq T] [DecidableEq I] [DecidableEq E]
-    [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E) (L Δcka : ℕ) (mo : Mode) (gMain la : Bool)
-    (ctx : Ctx Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ) M E) (P : Party)
-    (vp : VP Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ)) (hvR : ∀ t, L ≤ t → vp.vR t = none) :
-    (hooksFSMultiL cka prng fs L Δcka mo gMain la).reveal ctx P vp =
-      (hooksFSMulti cka prng fs Δcka mo gMain la).reveal ctx P vp := by
-  have hVR : (fun t => if t < L then match vp.vR t with | some (.inl rs) => some rs | _ => none else none) =
-      (fun t => match vp.vR t with | some (.inl rs) => some rs | _ => none) := by
-    funext t; by_cases ht : t < L
-    · simp [ht]
-    · simp [ht, hvR t (by omega)]
-  unfold hooksFSMultiL hooksFSMulti; dsimp only
-  rcases vp.vS with _ | (ss | sIdx)
-  · simp only [pure_bind]; split_ifs <;> first | rfl | congr 3
-  · simp only [pure_bind]; split_ifs <;> first | rfl | congr 3
-  · cases la
-    · simp only [Bool.false_eq_true, ↓reduceIte]
-      refine bind_congr fun ans => ?_; rcases ans with _ | ss
-      · rfl
-      · refine bind_congr fun _ => ?_; simp only [pure_bind]; split_ifs <;> first | rfl | congr 3
-    · simp
-
-private theorem implEDFPaper_hooksFSMultiL_eq
-    [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E] [Inhabited E]
-    [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (L Δ qep maxSkip : ℕ) (cfg : Config M) (π : Policy)
-    (Δcka : ℕ) (mo : Mode) (gMain la : Bool)
-    (es : EState (VP Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ)) M (Header T × E) (FSMultiState T RSt K I E))
-    (q : (SM.specDF (PartyState Γ T RSt SS RS) M CCoins (Header T × E)).Domain)
-    (hVR : ∀ P t, L ≤ t → (es.g.st P).vR t = none) :
-    (DeliverForge.implEDFPaper (hooksFSMultiL cka prng fs L Δcka mo gMain la)
-        Δ qep maxSkip cfg π (.inr q)).run es =
-      (DeliverForge.implEDFPaper (hooksFSMulti cka prng fs Δcka mo gMain la)
-        Δ qep maxSkip cfg π (.inr q)).run es := by
-  rcases q with ((((tr | ch) | dl) | ij) | P) | arg
-  · rfl
-  · rfl
-  · rfl
-  · rfl
-  · change (DeliverForge.corrEPaper _ π P).run es = (DeliverForge.corrEPaper _ π P).run es
-    unfold DeliverForge.corrEPaper; simp only [StateT.run_bind, StateT.run_get, pure_bind]
-    split_ifs <;> try rfl
-    simp only [run_liftH_bind, hooksFSMultiL_reveal_eq cka prng fs L Δcka mo gMain la es.g P (es.g.st P) (hVR P)]
-  · rfl
-
-private theorem commitE_fsMulti_eq [DecidableEq T] [DecidableEq I] [DecidableEq E]
-    [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka : ℕ) (mo : Mode) (gMain la : Bool)
-    (es : EState (VP Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ)) M (Header T × E) (FSMultiState T RSt K I E))
-    (s : Ctx Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ) M E) (P : Party)
-    (old new : VP Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ)) (pos : Pos) :
-    (commitE (hooksFSMulti cka prng fs Δcka mo gMain la) s P old new pos).run es =
-      pure (some { s.accept P new pos with st := Function.update (s.accept P new pos).st P new },
-        es) := by
-  unfold commitE
-  simp only [pure_bind, run_liftH_bind, hooksFSMulti, StateT.run_pure]
-
-private theorem implEDFPaper_fsMulti_inv
-    [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E] [Inhabited E]
-    [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    {L B q Δ qep maxSkip : ℕ} (cfg : Config M) (π : Policy)
-    (Δcka : ℕ) (mo : Mode) (gMain la : Bool)
-    (es : EState (VP Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ)) M (Header T × E) (FSMultiState T RSt K I E))
-    (q_df : (SM.specDF (PartyState Γ T RSt SS RS) M CCoins (Header T × E)).Domain)
-    (hInv : FSMultiEngineInv L B (q + 1) es) :
-    ∀ res ∈ support
-      ((DeliverForge.implEDFPaper (hooksFSMulti cka prng fs Δcka mo gMain la)
-        Δ qep maxSkip cfg π (.inr q_df)).run es),
-      FSMultiEngineInv L B q res.2 := by
-  have hInvQ : FSMultiEngineInv L B q es := hInv.mono (Nat.le_succ q)
-  have hq1B : q + 1 ≤ B := by have := hInv.tcur_le .A; omega
-  let HPre : FSMultiState T RSt K I E → Prop := fun h =>
-    h.table.length + (q + 1) ≤ B + 1 ∧ h.sessions.length + (q + 1) ≤ B + 1 ∧
-    ∀ idx bk, h.book idx = some bk → bk.fsTrans.length + (q + 1) ≤ B
-  let HMid : FSMultiState T RSt K I E → Prop := fun h =>
-    h.table.length + q ≤ B + 1 ∧ h.sessions.length + q ≤ B + 1 ∧
-    ∀ idx bk, h.book idx = some bk → bk.fsTrans.length + (q + 1) ≤ B
-  let HPost : FSMultiState T RSt K I E → Prop := fun h =>
-    h.table.length + q ≤ B + 1 ∧ h.sessions.length + q ≤ B + 1 ∧
-    ∀ idx bk, h.book idx = some bk → bk.fsTrans.length + q ≤ B
-  have hPre₀ : HPre es.h := ⟨hInv.table_le, hInv.sessions_le, hInv.fsTrans_le⟩
-  have hMid0 : HPre es.h → HMid es.h := fun hp => ⟨by omega, by omega, hp.2.2⟩
-  have hMidPost : ∀ {h1}, HMid h1 → HPost h1 := fun hm =>
-    ⟨hm.1, hm.2.1, fun idx bk hbk => by have := hm.2.2 idx bk hbk; omega⟩
-  have hvSend : ∀ ctx P s m pair r res,
-      res ∈ support ((vSend (hooksFSMulti cka prng fs Δcka mo gMain la) ctx P s m pair r).run es.h) →
-      HPost res.2 ∧ (∀ st' c, res.1 = some (st', c) →
-        s.tcur ≤ st'.tcur ∧ st'.tcur ≤ s.tcur + 1 ∧ st'.vR = s.vR) := fun ctx P s m pair r res hmem =>
-    vSend_preserve_generic _ ctx P s m pair r es.h hPre₀ hMid0 hMidPost
-      (fun t0 γ0 σ0 r0 res' hp hss =>
-        have hP := hooksFSMulti_startSend_preserve cka prng fs Δcka mo gMain la ctx P t0 γ0 σ0 r0 es.h res' hss
-        ⟨by omega, by omega, by rw [hP.2.2]; exact hp.2.2⟩)
-      (fun {h1} t1 v hHdr m' pair' res' hm hfs =>
-        have hP := hooksFSMulti_fsSend_preserve cka prng fs Δcka mo gMain la ctx P t1 v hHdr m' pair' h1 res' hfs
-        ⟨by rw [hP.1]; exact hm.1, by rw [hP.2.1]; exact hm.2.1, fsBookStep_apply hq1B hm.2.2 hP.2.2⟩) res hmem
-  have hvRecv : ∀ ctx P s c rec res, (∀ t, s.tcur < t → s.vR t = none) →
-      res ∈ support ((vRecv (hooksFSMulti cka prng fs Δcka mo gMain la) ctx P s c rec).run es.h) →
-      HPost res.2 ∧ (∀ st' t' i' m', res.1 = some (some (st', t', i', m')) →
-        st'.tcur ≤ s.tcur + 1 ∧ (∀ t, st'.tcur < t → st'.vR t = none)) := fun ctx P s c rec res hvR hmem =>
-    vRecv_preserve_generic _ ctx P s c rec es.h hvR hPre₀ hMid0 hMidPost
-      (fun t0 γ0 σ0 Tn res' hp hsr =>
-        have hP := hooksFSMulti_startRecv_preserve cka prng fs Δcka mo gMain la ctx P t0 γ0 σ0 Tn es.h res' hsr
-        ⟨by omega, by omega, by rw [hP.2.2]; exact hp.2.2⟩)
-      (fun {h1} t1 v hHdr e rec' res' hm hfr =>
-        have hP := hooksFSMulti_fsRecv_preserve cka prng fs Δcka mo gMain la ctx P t1 v hHdr e rec' h1 res' hfr
-        ⟨by rw [hP.1]; exact hm.1, by rw [hP.2.1]; exact hm.2.1,
-         fsBookStep_apply hq1B hm.2.2 (fsBookStep_mono (Nat.zero_le 1) hP.2.2)⟩) res hmem
-  intro ⟨out, es'⟩ hmem
-  have hSm := implEDFPaper_inv (hooksFSMulti cka prng fs Δcka mo gMain la) cfg π es q_df hInv.sm (out, es') hmem
-  have hMkKeep : ∀ {g' : Ctx Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ) M E} {h' ab'}, SMEngineInv L B q g' → HPost h' → g'.st = es.g.st →
-      FSMultiEngineInv L B q { g := g', h := h', abort := ab' } := fun hg hh hst =>
-    ⟨hg, hh.1, hh.2.1, hh.2.2, fun Q => by dsimp only; rw [hst]; exact hInvQ.tcur_le Q,
-      fun Q t ht => by dsimp only at ht ⊢; rw [hst] at ht ⊢; exact hInvQ.vR_none_of_gt Q t ht⟩
-  have hMkRec : ∀ {P} {s₁ : Ctx Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ) M E} {h' ab' st' rec_ isCh}, s₁.st = es.g.st →
-      SMEngineInv L B q (s₁.record Δ P st' rec_ isCh) → HPost h' →
-      (es.g.st P).tcur ≤ st'.tcur ∧ st'.tcur ≤ (es.g.st P).tcur + 1 ∧ st'.vR = (es.g.st P).vR →
-      FSMultiEngineInv L B q { g := s₁.record Δ P st' rec_ isCh, h := h', abort := ab' } :=
-    fun {P _ _ _ _ _ _} hSt₁ hg hh hst' =>
-      ⟨hg, hh.1, hh.2.1, hh.2.2, fun Q => by
-          dsimp only [SM.GameState.record]; rw [hSt₁]
-          by_cases hQ : Q = P
-          · subst hQ; rw [Function.update_self]; have := hInv.tcur_le Q; omega
-          · rw [Function.update_of_ne hQ]; exact hInvQ.tcur_le Q,
-        fun Q t ht => by
-          dsimp only [SM.GameState.record] at ht ⊢; rw [hSt₁] at ht ⊢
-          by_cases hQ : Q = P
-          · subst hQ; rw [Function.update_self] at ht ⊢; rw [hst'.2.2]
-            exact hInv.vR_none_of_gt Q t (by omega)
-          · rw [Function.update_of_ne hQ] at ht ⊢; exact hInv.vR_none_of_gt Q t ht⟩
-  have hMkAcc : ∀ {P} {g' : Ctx Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ) M E} {h' ab' st'}, SMEngineInv L B q g' → HPost h' →
-      g'.st = Function.update es.g.st P st' →
-      st'.tcur ≤ (es.g.st P).tcur + 1 ∧ (∀ t, st'.tcur < t → st'.vR t = none) →
-      FSMultiEngineInv L B q { g := g', h := h', abort := ab' } :=
-    fun {P _ _ _ _} hg hh hst hst' =>
-      ⟨hg, hh.1, hh.2.1, hh.2.2, fun Q => by
-          dsimp only; rw [hst]
-          by_cases hQ : Q = P
-          · subst hQ; simp only [Function.update_self]; have := hInv.tcur_le Q; omega
-          · simp only [Function.update_of_ne hQ]; exact hInvQ.tcur_le Q,
-        fun Q t ht => by
-          dsimp only at ht ⊢; rw [hst] at ht ⊢
-          by_cases hQ : Q = P
-          · subst hQ; simp only [Function.update_self] at ht ⊢; exact hst'.2 t ht
-          · simp only [Function.update_of_ne hQ] at ht ⊢; exact hInv.vR_none_of_gt Q t ht⟩
-  rcases q_df with ((((⟨P, m, r⟩ | ⟨P, m₀, m₁, r⟩) | ⟨P, c⟩) | ⟨P, c⟩) | P) | ⟨P, c, c'⟩
-  · change (out, es') ∈ support ((transmitE _ Δ qep π (P, m, r)).run es) at hmem
-    unfold transmitE abortE at hmem; simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
-    by_cases hab : (es.abort || es.g.win)
-    · simp only [hab, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem; rcases hmem with ⟨_, rfl⟩; exact hInvQ
-    · simp only [hab, Bool.false_eq_true, ↓reduceIte] at hmem
-      rcases hep : es.g.epMgmt Δ qep P r.isSome with _ | s₁
-      · simp only [hep, StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem; rcases hmem with ⟨_, rfl⟩; exact hInvQ
-      · simp only [hep] at hmem; by_cases hdoom : π.leakDoom es.g s₁
-        · simp only [hdoom, ↓reduceIte, StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-          rcases hmem with ⟨_, rfl⟩; exact hMkKeep hSm (hMidPost (hMid0 hPre₀)) rfl
-        · simp only [hdoom, Bool.false_eq_true, ↓reduceIte, run_liftH_bind, mem_support_bind_iff] at hmem
-          obtain ⟨⟨vsRes, h'⟩, hvs, hmem⟩ := hmem
-          have hPres := hvSend s₁ P (s₁.st P) m none r (vsRes, h') hvs; have hSt₁ : s₁.st = es.g.st := Engine.epMgmt_st_eq hep
-          rcases vsRes with _ | ⟨st', c⟩ <;> (simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem; rcases hmem with ⟨_, rfl⟩)
-          · exact hMkKeep hSm hPres.1 rfl
-          · exact hMkRec hSt₁ hSm hPres.1 (hSt₁ ▸ hPres.2 st' c rfl)
-  · change (out, es') ∈ support ((challE _ Δ qep cfg π (P, m₀, m₁, r)).run es) at hmem
-    unfold challE abortE at hmem; simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
-    by_cases hab : (es.abort || es.g.win)
-    · simp only [hab, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem; rcases hmem with ⟨_, rfl⟩; exact hInvQ
-    · simp only [hab, Bool.false_eq_true, ↓reduceIte] at hmem
-      rcases hep : es.g.epMgmt Δ qep P r.isSome with _ | s₁
-      · simp only [hep, StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem; rcases hmem with ⟨_, rfl⟩; exact hInvQ
-      · simp only [hep] at hmem; by_cases hch : (!(s₁.safeCh Δ P) || !(cfg.challAllowedIn (s₁.epoch P)))
-        · simp only [hch, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem; rcases hmem with ⟨_, rfl⟩; exact hInvQ
-        · simp only [hch, Bool.false_eq_true, ↓reduceIte] at hmem; by_cases hdoom : π.leakDoom es.g s₁
-          · simp only [hdoom, ↓reduceIte, StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-            rcases hmem with ⟨_, rfl⟩; exact hMkKeep hSm (hMidPost (hMid0 hPre₀)) rfl
-          · simp only [hdoom, Bool.false_eq_true, ↓reduceIte, run_liftH_bind, mem_support_bind_iff] at hmem
-            obtain ⟨⟨vsRes, h'⟩, hvs, hmem⟩ := hmem
-            have hPres := hvSend s₁ P (s₁.st P) _ (some (m₀, m₁)) r (vsRes, h') hvs; have hSt₁ : s₁.st = es.g.st := Engine.epMgmt_st_eq hep
-            rcases vsRes with _ | ⟨st', c⟩ <;> (simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem; rcases hmem with ⟨_, rfl⟩)
-            · exact hMkKeep hSm hPres.1 rfl
-            · exact hMkRec hSt₁ hSm hPres.1 (hSt₁ ▸ hPres.2 st' c rfl)
-  · change (out, es') ∈ support ((deliverE _ maxSkip cfg (P, c)).run es) at hmem
-    unfold deliverE abortE at hmem; simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
-    by_cases hab : (es.abort || es.g.win)
-    · simp only [hab, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem; rcases hmem with ⟨_, rfl⟩; exact hInvQ
-    · simp only [hab, Bool.false_eq_true, ↓reduceIte] at hmem
-      rcases htr : es.g.inTransit P.other c with _ | r
-      · simp only [htr, StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem; rcases hmem with ⟨_, rfl⟩; exact hInvQ
-      · simp only [htr, run_liftH_bind, mem_support_bind_iff] at hmem
-        obtain ⟨⟨vrRes, h'⟩, hvr, hmem⟩ := hmem
-        have hPres := hvRecv es.g P (es.g.st P) c (some r) (vrRes, h') (hInv.vR_none_of_gt P) hvr
-        rcases vrRes with _ | _ | ⟨st', t', i', m'⟩
-        · simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem; rcases hmem with ⟨_, rfl⟩; exact hMkKeep hSm hPres.1 rfl
-        · split_ifs at hmem <;> (simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem; rcases hmem with ⟨_, rfl⟩; exact hMkKeep hSm hPres.1 rfl)
-        · dsimp only at hmem; simp only [StateT.run_bind, commitE_fsMulti_eq, pure_bind] at hmem; split_ifs at hmem <;>
-            (simp only [StateT.run_modify, StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem; rcases hmem with ⟨_, rfl⟩)
-          all_goals exact hMkAcc hSm hPres.1 (by funext Q; by_cases hQ : Q = P <;> simp [SM.GameState.accept, SM.GameState.delete, hQ]) (hPres.2 st' t' i' m' rfl)
-  · change (out, es') ∈ support ((injectE _ Δ qep cfg (P, c)).run es) at hmem
-    unfold injectE abortE at hmem; simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
-    by_cases href : (es.abort || es.g.win || (es.g.inTransit P.other c).isSome || !(es.g.safeInj Δ))
-    · simp only [href, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem; rcases hmem with ⟨_, rfl⟩; exact hInvQ
-    · simp only [href, Bool.false_eq_true, ↓reduceIte, run_liftH_bind, mem_support_bind_iff] at hmem
-      obtain ⟨⟨vrRes, h'⟩, hvr, hmem⟩ := hmem
-      have hPres := hvRecv es.g P (es.g.st P) c none (vrRes, h') (hInv.vR_none_of_gt P) hvr
-      rcases vrRes with _ | _ | ⟨st', t', i', m'⟩ <;> (dsimp only at hmem; repeat split_ifs at hmem) <;>
-        (simp only [StateT.run_bind, commitE_fsMulti_eq, StateT.run_modify, StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem; rcases hmem with ⟨_, rfl⟩)
-      all_goals first
-        | exact hMkKeep hSm hPres.1 rfl
-        | exact hMkAcc hSm hPres.1 (by funext Q; by_cases hQ : Q = P <;> simp [SM.GameState.accept, SM.GameState.delete, hQ]) (hPres.2 st' t' i' m' rfl)
-  · change (out, es') ∈ support ((DeliverForge.corrEPaper _ π P).run es) at hmem
-    unfold DeliverForge.corrEPaper abortE at hmem; simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
-    by_cases href : (es.abort || es.g.win || !(es.g.corrAllowedPaper P))
-    · simp only [href, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem; rcases hmem with ⟨_, rfl⟩; exact hInvQ
-    · simp only [href, Bool.false_eq_true, ↓reduceIte] at hmem; by_cases hdoom : (π.leakDoom es.g (es.g.afterCorr P) || π.corrDoom es.g P)
-      · simp only [hdoom, ↓reduceIte, StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-        rcases hmem with ⟨_, rfl⟩; exact hMkKeep hSm (hMidPost (hMid0 hPre₀)) rfl
-      · simp only [hdoom, Bool.false_eq_true, ↓reduceIte, run_liftH_bind, mem_support_bind_iff] at hmem
-        obtain ⟨⟨revRes, h'⟩, hrev, hmem⟩ := hmem
-        have hP := hooksFSMulti_reveal_preserve cka prng fs Δcka mo gMain la es.g P (es.g.st P) es.h (revRes, h') hrev
-        have hHp : HPost h' := ⟨by dsimp only at hP ⊢; rw [hP.1]; exact hInvQ.table_le, by dsimp only at hP ⊢; rw [hP.2.1]; exact hInvQ.sessions_le, fsBookStep_apply hq1B hInv.fsTrans_le (fsBookStep_mono (Nat.zero_le 1) hP.2.2)⟩
-        rcases revRes with _ | st <;> (simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem; rcases hmem with ⟨_, rfl⟩; exact hMkKeep hSm hHp rfl)
-  · change (out, es') ∈ support ((DeliverForge.deliverForgeE _ Δ qep cfg (P, c, c')).run es) at hmem
-    unfold DeliverForge.deliverForgeE abortE at hmem; simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
-    by_cases hab : (es.abort || es.g.win)
-    · simp only [hab, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem; rcases hmem with ⟨_, rfl⟩; exact hInvQ
-    · simp only [hab, Bool.false_eq_true, ↓reduceIte] at hmem
-      rcases htr : es.g.inTransit P.other c with _ | r
-      · simp only [htr, StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem; rcases hmem with ⟨_, rfl⟩; exact hInvQ
-      · simp only [htr] at hmem; by_cases hbad : ((es.g.inTransit P.other c').isSome || es.g.comp.contains r.pos || c.1 != c'.1)
-        · simp only [hbad, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem; rcases hmem with ⟨_, rfl⟩; exact hInvQ
-        · simp only [hbad, Bool.false_eq_true, ↓reduceIte, run_liftH_bind, mem_support_bind_iff] at hmem
-          obtain ⟨⟨vrRes, h'⟩, hvr, hmem⟩ := hmem
-          have hPres := hvRecv es.g P (es.g.st P) c' none (vrRes, h') (hInv.vR_none_of_gt P) hvr
-          rcases vrRes with _ | _ | ⟨st', t', i', m'⟩ <;> (dsimp only at hmem; repeat split_ifs at hmem) <;>
-            (simp only [StateT.run_bind, commitE_fsMulti_eq, StateT.run_modify, StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem; rcases hmem with ⟨_, rfl⟩)
-          all_goals first
-            | exact hMkKeep hSm hPres.1 rfl
-            | exact hMkAcc hSm hPres.1 (by funext Q; by_cases hQ : Q = P <;> simp [SM.GameState.accept, SM.GameState.delete, hQ]) (hPres.2 st' t' i' m' rfl)
-
-section MultiEvalHelpers
-
-variable
-  {ckaInitA : KC → Γ} {ckaInitB : KC → Γ}
-  {ckaSend : Γ → CCoins → Γ × T × I} {ckaReceive : Γ → T → Γ × I}
-  {prngInit : KR → RSt} {prngUp : RSt → I → RSt × K}
-  {fsInitSender : K → SS} {fsInitReceiver : K → RS}
-  {fsSend : SS → Header T → M → SS × E}
-  {fsReceive : RS → Header T → E → Option (RS × ℕ × M)}
-  {eqT : T → T → Bool} {eqI : I → I → Bool} {eqM : M → M → Bool} {eqE : E → E → Bool}
-  {lam : I} {defaultE : E}
-  {sampKR : ProbComp KR} {sampKC : ProbComp KC} {sampCCoins : ProbComp CCoins}
-  {sampI : ProbComp I} {sampK : ProbComp K}
-
-local notation "OO" =>
-  prngOps ckaInitA ckaInitB ckaSend ckaReceive prngInit prngUp
-    fsInitSender fsInitReceiver fsSend fsReceive eqT eqI eqM eqE lam defaultE
-local notation "IIM" =>
-  fsaeadMultiHeaderAdIface KC Γ CCoins T I KR RSt K SS RS M E sampKR sampKC sampCCoins sampI sampK
-
-private theorem simulateQ_df_eval_generic {stT : Ty S} {St : Type}
-    (encSt : St → stT.denote) (Inv : ℕ → St → Prop) (hMono : ∀ {q s}, Inv q s → Inv 0 s)
-    (handleComp : Comp OO IIM [stT, ckaSMQDF KC Γ CCoins T I KR RSt K SS RS M E]
-      (.prod (ckaSMRDF KC Γ CCoins T I KR RSt K SS RS M E) stT))
-    (impl : QueryImpl (unifSpec + SM.specDF (PartyState Γ T RSt SS RS) M CCoins (Header T × E))
-      (StateT St (TComp (FSMultiSpec SS RS T M E))))
-    (hCoinR : ∀ n s, (impl (.inl n)).run s =
-      (fun u => (u, s)) <$> query (spec := unifSpec + FSMultiSpec SS RS T M E) (.inl n))
-    (hStepEval : ∀ m s t, Inv (m + 1) s →
-      ((fun p => ((ckaSMCodecDF KC Γ CCoins T I KR RSt K SS RS M E).rdec t p.1, p.2)) <$>
-        handleComp.eval (.cons (encSt s) (.cons ((ckaSMCodecDF KC Γ CCoins T I KR RSt K SS RS M E).qenc t) .nil))) =
-      Prod.map id encSt <$> (impl (.inr t)).run s)
-    (hStepInv : ∀ m s t u s₁, Inv (m + 1) s → (u, s₁) ∈ support ((impl (.inr t)).run s) → Inv m s₁) :
-    ∀ {α : Type} {oa : OracleComp (unifSpec + SM.specDF (PartyState Γ T RSt SS RS) M CCoins (Header T × E)) α} {qAdv : ℕ},
-      oa.IsQueryBoundP (isGameQuery (G := SM.specDF (PartyState Γ T RSt SS RS) M CCoins (Header T × E))) qAdv →
-      ∀ s, Inv qAdv s →
-        (simulateQ (handlerImpl (C := ckaSMCodecDF KC Γ CCoins T I KR RSt K SS RS M E) handleComp) oa).run (encSt s) =
-          (Prod.map id encSt <$> (simulateQ impl oa).run s) ∧
-        ∀ res ∈ support ((simulateQ impl oa).run s), Inv 0 res.2 := by
-  intro α oa; induction oa using OracleComp.inductionOn with
-  | pure a =>
-    intro qAdv _ s hInv
-    refine ⟨by simp [simulateQ_pure, Prod.map], fun res hmem => ?_⟩
-    simp only [simulateQ_pure, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem; subst hmem; exact hMono hInv
-  | query_bind q mx ih =>
-    intro qAdv hq s hInv
-    rw [isQueryBoundP_query_bind_iff] at hq; rw [run_simulateQ_query_bind, run_simulateQ_query_bind]
-    cases q with
-    | inl n =>
-      have hCoinL : ((handlerImpl (C := ckaSMCodecDF KC Γ CCoins T I KR RSt K SS RS M E) handleComp) (.inl n)).run (encSt s) =
-          (fun u => (u, encSt s)) <$> query (spec := unifSpec + FSMultiSpec SS RS T M E) (.inl n) := by
-        simp [handlerImpl, StateT.run_lift, map_eq_bind_pure_comp]
-      change ((((handlerImpl (C := ckaSMCodecDF KC Γ CCoins T I KR RSt K SS RS M E) handleComp) (.inl n)).run (encSt s)) >>= _) = _ ∧ _
-      rw [hCoinL, hCoinR n s, bind_map_left, bind_map_left, map_bind]
-      refine ⟨bind_congr fun u => (ih u (hq.2 u) s hInv).1, fun res hmem => ?_⟩
-      rw [mem_support_bind_iff] at hmem; obtain ⟨u, _, hmem⟩ := hmem; exact (ih u (hq.2 u) s hInv).2 res hmem
-    | inr t =>
-      have hpos : 0 < qAdv := hq.1.resolve_left (by simp [isGameQuery])
-      obtain ⟨m, rfl⟩ : ∃ m, qAdv = m + 1 := ⟨qAdv - 1, by omega⟩
-      have hqm : ∀ u, (mx u).IsQueryBoundP (isGameQuery (G := SM.specDF (PartyState Γ T RSt SS RS) M CCoins (Header T × E))) m :=
-        fun u => by simpa [isGameQuery] using hq.2 u
-      have hStep : ((handlerImpl (C := ckaSMCodecDF KC Γ CCoins T I KR RSt K SS RS M E) handleComp) (.inr t)).run (encSt s) =
-          Prod.map id encSt <$> (impl (.inr t)).run s := by
-        simpa only [handlerImpl, StateT.run_mk, map_eq_bind_pure_comp, Function.comp_def] using hStepEval m s t hInv
-      change ((((handlerImpl (C := ckaSMCodecDF KC Γ CCoins T I KR RSt K SS RS M E) handleComp) (.inr t)).run (encSt s)) >>= _) = _ ∧ _
-      rw [hStep, bind_map_left, map_bind]
-      refine ⟨OracleComp.bind_congr_of_forall_mem_support _ fun ⟨u, s₁⟩ hmem =>
-        (ih u (hqm u) s₁ (hStepInv m s t u s₁ hInv hmem)).1, fun res hmem => ?_⟩
-      rw [mem_support_bind_iff] at hmem; obtain ⟨⟨u, s₁⟩, hmem₁, hmem₂⟩ := hmem
-      exact (ih u (hqm u) s₁ (hStepInv m s t u s₁ hInv hmem₁)).2 res hmem₂
-
-private theorem simulateQ_implECDFPaper_fsMulti_eq
-    [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E] [Inhabited E]
-    [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (L B B_q Δcka qep : ℕ) (mo : Mode) (gMain la : Bool)
-    (hSend : ckaSend = cka.send) (hRecv : ckaReceive = cka.receive) (hPrngUp : prngUp = prng.up)
-    (hFsInitS : fsInitSender = fs.initSender) (hFsInitR : fsInitReceiver = fs.initReceiver) (hFsSend : fsSend = fs.send)
-    (heqT : eqT = (· == ·)) (heqI : eqI = (· == ·)) (heqM : eqM = (· == ·)) (heqE : eqE = (· == ·))
-    (hDefaultE : defaultE = default) (hSampCCoins : sampCCoins = ($ᵗ CCoins : ProbComp CCoins))
-    (hSampI : sampI = ($ᵗ I : ProbComp I)) (hSampK : sampK = ($ᵗ K : ProbComp K))
-    (hFsRecvB : ∀ rs hdr e, (fsReceive rs hdr e).map (fun (rs', i, m) => (rs', min i B, m)) = fs.receive rs hdr e) :
-    ∀ {α : Type} {oa : OracleComp (unifSpec + SM.specDF (PartyState Γ T RSt SS RS) M CCoins (Header T × E)) α} {qAdv : ℕ},
-      oa.IsQueryBoundP (isGameQuery (G := SM.specDF (PartyState Γ T RSt SS RS) M CCoins (Header T × E))) qAdv →
-      ∀ (es : EState (VP Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ)) M (Header T × E) (FSMultiState T RSt K I E)),
-        FSMultiEngineInv L B_q qAdv es →
-        (simulateQ (handlerImpl (C := prngSMCodecDF KC Γ CCoins T I KR RSt K SS RS M E)
-            (implECDFPaper (hooksFSMultiC (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-                (sampI := sampI) (sampK := sampK) L B Δcka mo gMain la)
-              L (2 + Δcka) qep fs.maxSkip (modeCfgEC OO mo) mo.policy .v0 .v1)) oa).run
-          (esEnc fsMultiVpEnc fsMultiHsEnc es) =
-          (Prod.map id (esEnc fsMultiVpEnc fsMultiHsEnc) <$>
-            (simulateQ (DeliverForge.implEDFPaper (hooksFSMulti cka prng fs Δcka mo gMain la)
-              (2 + Δcka) qep fs.maxSkip mo.cfg mo.policy) oa).run es) ∧
-        ∀ res ∈ support ((simulateQ (DeliverForge.implEDFPaper (hooksFSMulti cka prng fs Δcka mo gMain la)
-            (2 + Δcka) qep fs.maxSkip mo.cfg mo.policy) oa).run es),
-          FSMultiEngineInv L B_q 0 res.2 :=
-  have hHk := hooksFSMultiC_agrees (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-    (sampI := sampI) (sampK := sampK) cka prng fs L B Δcka mo gMain la
-    hSend hRecv hPrngUp hFsInitS hFsInitR hFsSend heqT heqI heqE hSampCCoins hSampI hSampK hFsRecvB
-  simulateQ_df_eval_generic (esEnc fsMultiVpEnc fsMultiHsEnc) (FSMultiEngineInv L B_q)
-    (fun h => h.mono (Nat.zero_le _)) _ _
-    (fun n es => by simp [DeliverForge.implEDFPaper, coinsE, StateT.run_lift, map_eq_bind_pure_comp])
-    (fun m es t_df hInv => by
-      have hStepL := rdecDF_implECDFPaper_eval (γvT := .base .γ) (svT := .base .sig)
-        (ssvT := .sum (.base .ss) .nat) (rsvT := .sum (.base .rs) .nat)
-        hDefaultE fsMultiHsEnc (FSMultiHBounded L) _ (hooksFSMultiL cka prng fs L Δcka mo gMain la) hHk
-        L (2 + Δcka) qep fs.maxSkip (modeCfgEC OO mo) mo.cfg (modeCfgEC_agrees mo) heqT heqM heqE mo.policy .v0 .v1
-        (Env.cons (esEnc fsMultiVpEnc fsMultiHsEnc es) (Env.cons ((ckaSMCodecDF KC Γ CCoins T I KR RSt K SS RS M E).qenc t_df) .nil))
-        es t_df hInv.toFSMultiHBounded hInv.sm.toBoundedEngine (fun _ _ _ _ => trivial) rfl rfl
-      rwa [implEDFPaper_hooksFSMultiL_eq cka prng fs L (2 + Δcka) qep fs.maxSkip mo.cfg mo.policy
-        Δcka mo gMain la es t_df hInv.vR_none_of_le_L] at hStepL)
-    (fun m es t_df u es₁ hInv hmem =>
-      implEDFPaper_fsMulti_inv cka prng fs mo.cfg mo.policy Δcka mo gMain la es t_df hInv (u, es₁) hmem)
-
-end MultiEvalHelpers
-
-/-- Evaluation bridge for `redFSAuthDFPaperMultiProg` on `fsClamp B fs`. -/
-theorem redFSAuthDFPaperMultiProg_eval_clamp
-    {ckaInitA : KC → Γ} {ckaInitB : KC → Γ}
-    {ckaSend : Γ → CCoins → Γ × T × I} {ckaReceive : Γ → T → Γ × I}
-    {prngInit : KR → RSt} {prngUp : RSt → I → RSt × K}
-    {fsInitSender : K → SS} {fsInitReceiver : K → RS}
-    {fsSend : SS → Header T → M → SS × E}
-    {fsReceive : RS → Header T → E → Option (RS × ℕ × M)}
-    {eqT : T → T → Bool} {eqI : I → I → Bool} {eqM : M → M → Bool} {eqE : E → E → Bool}
-    {lam : I} {defaultE : E}
-    {sampKR : ProbComp KR} {sampKC : ProbComp KC} {sampCCoins : ProbComp CCoins}
-    {sampI : ProbComp I} {sampK : ProbComp K}
-    [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E] [Inhabited E]
-    [SampleableType KR] [SampleableType KC] [SampleableType CCoins]
-    [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (L B B_q Δcka qep : ℕ) (la : Bool) (tL : Option ℕ) (t : ℕ)
-    (hInitA : ckaInitA = cka.initA) (hInitB : ckaInitB = cka.initB)
-    (hSend : ckaSend = cka.send) (hRecv : ckaReceive = cka.receive)
-    (hPrngInit : prngInit = prng.init) (hPrngUp : prngUp = prng.up)
-    (hFsInitS : fsInitSender = fs.initSender) (hFsInitR : fsInitReceiver = fs.initReceiver)
-    (hFsSend : fsSend = fs.send) (hFsRecv : fsReceive = fs.receive)
-    (heqT : eqT = (· == ·)) (heqI : eqI = (· == ·))
-    (heqM : eqM = (· == ·)) (heqE : eqE = (· == ·)) (hDefaultE : defaultE = default)
-    (hSampKR : sampKR = ($ᵗ KR : ProbComp KR)) (hSampKC : sampKC = ($ᵗ KC : ProbComp KC))
-    (hSampCCoins : sampCCoins = ($ᵗ CCoins : ProbComp CCoins))
-    (hSampI : sampI = ($ᵗ I : ProbComp I)) (hSampK : sampK = ($ᵗ K : ProbComp K))
-    (hB1 : B_q + 1 ≤ L) (hBB : B_q * B_q ≤ L * L)
-    (A : DeliverForge.SchemeAdversaryDF Γ T RSt SS RS M CCoins E) (qAdv : ℕ)
-    (hA : DeliverForge.MakesAtMostQueriesDF A qAdv) (hqB : qAdv ≤ B_q) :
-    (redFSAuthDFPaperMultiProg (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-        (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
-        (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-        (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-        (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-        (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-        (sampI := sampI) (sampK := sampK)
-        L B Δcka qep fs.maxSkip la tL t).eval (fun _ => A) () =
-      redFSAuthDFPaperMulti cka prng (fsClamp B fs) lam Δcka qep la tL t A := by
-  have hA' : A.IsQueryBoundP (isGameQuery (G := SM.specDF (PartyState Γ T RSt SS RS) M CCoins (Header T × E))) qAdv :=
-    hA.of_imp (fun x hx => by rcases x with _ | _ <;> simp_all [isGameQuery])
-  have hInit := initFSMultiEStateC_eval (ckaSend := ckaSend) (ckaReceive := ckaReceive)
-    (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqM := eqM) (eqE := eqE)
-    (lam := lam) (defaultE := defaultE) (sampCCoins := sampCCoins)
-    cka prng (fsClamp B fs) hInitA hInitB hPrngInit hPrngUp hFsInitS hFsInitR heqI
-    hSampKR hSampKC hSampI hSampK L ⟨true, tL, t⟩ (.bool false) (Env.cons (t := (.unit : Ty S)) () .nil)
-  unfold CostedReduction.eval redFSAuthDFPaperMultiProg CostedReduction.impl redFSAuthDFPaperMulti runFSMultiDFPaper
-  dsimp only; rw [eval_bind, hInit]
-  simp only [bind_map_left, eval_ret, Expr.eval, Expr.v0, Env.get_cons_zero, bind_assoc, pure_bind]
-  refine OracleComp.bind_congr_of_forall_mem_support _ fun es₀ hes₀ => ?_
-  have ⟨hInv₀, _⟩ := initFSMultiRaw_inv cka prng (fsClamp B fs) lam ⟨true, tL, t⟩ false hqB hB1 hBB es₀ hes₀
-  have ⟨hSim, hSimInv⟩ := simulateQ_implECDFPaper_fsMulti_eq
-    (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (prngInit := prngInit) (fsReceive := fsReceive) (lam := lam) (sampKR := sampKR) (sampKC := sampKC)
-    cka prng (fsClamp B fs) L B B_q Δcka qep ⟨true, tL, t⟩ false la
-    hSend hRecv hPrngUp hFsInitS hFsInitR hFsSend heqT heqI heqM heqE hDefaultE hSampCCoins hSampI hSampK
-    (fun rs hdr e => by simp [fsClamp, hFsRecv]) hA' es₀ hInv₀
-  dsimp only [Expr.v0] at hSim; change _ = _ at hSim
-  rw [show (fsClamp B fs).maxSkip = fs.maxSkip from rfl] at hSim
-  rw [hSim, bind_map_left]
-  refine OracleComp.bind_congr_of_forall_mem_support _ fun ⟨b', es'⟩ hmem' => ?_
-  simp only [Prod.map, id_eq]; congr 1
-  exact finishFSMultiE_eval L B_q (2 + Δcka) (⟨true, tL, t⟩ : Mode).policy la .v0
-    (Env.cons (esEnc fsMultiVpEnc fsMultiHsEnc es') (Env.cons (t := .bool) b' .nil))
-    es' (hSimInv (b', es') hmem').sm rfl
 
 private theorem simulateQ_fsClamp_eq_generic {MK C : Type}
     [DecidableEq T] [DecidableEq M] [DecidableEq C] [Inhabited C]
@@ -1884,220 +1071,6 @@ private theorem simulateQ_fsClamp_eq_generic {MK C : Type}
       refine OracleComp.bind_congr_of_forall_mem_support _ fun ⟨u, st'⟩ hmem =>
         let ⟨hInv', hVR'⟩ := hStepInv q' st t_df u st' hInv hVR hmem
         ih u (hmx u) st' hInv' hVR'
-
-private theorem implEDFPaper_fsClamp_multi_eq {MK C : Type}
-    [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq C] [Inhabited C]
-    [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR RSt I K)
-    (ae : AEADScheme MK (ℕ × Header T) M C)
-    (G : ℕ → PRGScheme K (K × MK)) (maxSkip B B_q q Δcka qep : ℕ)
-    (mo : Mode) (gMain la : Bool)
-    (hB : (B_q + 1) * (maxSkip + 1) ≤ B)
-    (es : EState (VP Γ T RSt (FSAEAD.RatchetSenderState K ⊕ ℕ)
-      (FSAEAD.RatchetReceiverState K MK ⊕ ℕ)) M (Header T × (ℕ × C))
-      (FSMultiState T RSt K I (ℕ × C)))
-    (t : (SM.specDF (PartyState Γ T RSt (FSAEAD.RatchetSenderState K)
-      (FSAEAD.RatchetReceiverState K MK)) M CCoins (Header T × (ℕ × C))).Domain)
-    (hVR : SMVRInv (FSVROkMultiStep maxSkip) B_q (q + 1) es.g) :
-    (DeliverForge.implEDFPaper
-        (hooksFSMulti cka prng (fsClamp B (FSAEAD.fromAEADPRG ae G maxSkip)) Δcka mo gMain la)
-        (2 + Δcka) qep maxSkip mo.cfg mo.policy (.inr t)).run es =
-      (DeliverForge.implEDFPaper
-        (hooksFSMulti cka prng (FSAEAD.fromAEADPRG ae G maxSkip) Δcka mo gMain la)
-        (2 + Δcka) qep maxSkip mo.cfg mo.policy (.inr t)).run es := by
-  have hkB : (B_q - (q + 1) + 1) * (maxSkip + 1) ≤ B :=
-    (Nat.mul_le_mul_right _ (Nat.add_le_add_right (Nat.sub_le _ _) 1)).trans hB
-  rcases t with ((((⟨P, m, r⟩ | ⟨P, m₀, m₁, r⟩) | ⟨P, c⟩) | ⟨P, c⟩) | P) | ⟨P, c, c'⟩
-  · change (transmitE _ (2 + Δcka) qep mo.policy (P, m, r)).run es = _; rfl
-  · change (challE _ (2 + Δcka) qep mo.cfg mo.policy (P, m₀, m₁, r)).run es = _; rfl
-  · change (deliverE _ maxSkip mo.cfg (P, c)).run es = (deliverE _ maxSkip mo.cfg (P, c)).run es
-    unfold deliverE; simp only [StateT.run_bind, StateT.run_get, pure_bind]
-    by_cases hab : (es.abort || es.g.win)
-    · simp [hab]
-    · simp only [hab, Bool.false_eq_true, ↓reduceIte]
-      rcases htr : es.g.inTransit P.other c with _ | r
-      · rfl
-      · simp only [run_liftH_bind]
-        rw [vRecv_fsClamp_multi_eq cka prng ae G maxSkip B (B_q - (q + 1)) Δcka mo gMain la hkB
-          es.g P (es.g.st P) c (some r) es.h (hVR P)]; rfl
-  · change (injectE _ (2 + Δcka) qep mo.cfg (P, c)).run es = (injectE _ (2 + Δcka) qep mo.cfg (P, c)).run es
-    unfold injectE; simp only [StateT.run_bind, StateT.run_get, pure_bind]
-    by_cases href : (es.abort || es.g.win || (es.g.inTransit P.other c).isSome || !(es.g.safeInj (2 + Δcka)))
-    · simp [href]
-    · simp only [href, Bool.false_eq_true, ↓reduceIte, run_liftH_bind]
-      rw [vRecv_fsClamp_multi_eq cka prng ae G maxSkip B (B_q - (q + 1)) Δcka mo gMain la hkB
-        es.g P (es.g.st P) c none es.h (hVR P)]; rfl
-  · change (DeliverForge.corrEPaper _ mo.policy P).run es = _; rfl
-  · change (DeliverForge.deliverForgeE _ (2 + Δcka) qep mo.cfg (P, c, c')).run es =
-      (DeliverForge.deliverForgeE _ (2 + Δcka) qep mo.cfg (P, c, c')).run es
-    unfold DeliverForge.deliverForgeE; simp only [StateT.run_bind, StateT.run_get, pure_bind]
-    by_cases hab : (es.abort || es.g.win)
-    · simp only [hab, ↓reduceIte]
-    · simp only [hab, Bool.false_eq_true, ↓reduceIte]
-      rcases htr : es.g.inTransit P.other c with _ | r
-      · rfl
-      · dsimp only
-        by_cases hbad : ((es.g.inTransit P.other c').isSome || es.g.comp.contains r.pos || c.1 != c'.1)
-        · simp only [hbad, ↓reduceIte]
-        · simp only [hbad, Bool.false_eq_true, ↓reduceIte, run_liftH_bind]
-          rw [vRecv_fsClamp_multi_eq cka prng ae G maxSkip B (B_q - (q + 1)) Δcka mo gMain la hkB
-            es.g P (es.g.st P) c' none es.h (hVR P)]; rfl
-
-private theorem simulateQ_implEDFPaper_multi_fsClamp_eq {MK C : Type}
-    [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq C] [Inhabited C]
-    [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR RSt I K)
-    (ae : AEADScheme MK (ℕ × Header T) M C)
-    (G : ℕ → PRGScheme K (K × MK)) (maxSkip L B B_q Δcka qep : ℕ)
-    (mo : Mode) (gMain la : Bool)
-    (hB : (B_q + 1) * (maxSkip + 1) ≤ B)
-    {α : Type} {oa : OracleComp (unifSpec + SM.specDF
-      (PartyState Γ T RSt (FSAEAD.RatchetSenderState K) (FSAEAD.RatchetReceiverState K MK))
-      M CCoins (Header T × (ℕ × C))) α}
-    {q : ℕ}
-    (hoa : oa.IsQueryBoundP
-      (isGameQuery (G := SM.specDF
-        (PartyState Γ T RSt (FSAEAD.RatchetSenderState K) (FSAEAD.RatchetReceiverState K MK))
-        M CCoins (Header T × (ℕ × C)))) q)
-    (es : EState (VP Γ T RSt (FSAEAD.RatchetSenderState K ⊕ ℕ)
-      (FSAEAD.RatchetReceiverState K MK ⊕ ℕ)) M (Header T × (ℕ × C))
-      (FSMultiState T RSt K I (ℕ × C)))
-    (hInv : SMEngineInv L B_q q es.g)
-    (hVR : SMVRInv (FSVROkMultiStep maxSkip) B_q q es.g) :
-    (simulateQ (DeliverForge.implEDFPaper
-        (hooksFSMulti cka prng (fsClamp B (FSAEAD.fromAEADPRG ae G maxSkip)) Δcka mo gMain la)
-        (2 + Δcka) qep maxSkip mo.cfg mo.policy) oa).run es =
-      (simulateQ (DeliverForge.implEDFPaper
-        (hooksFSMulti cka prng (FSAEAD.fromAEADPRG ae G maxSkip) Δcka mo gMain la)
-        (2 + Δcka) qep maxSkip mo.cfg mo.policy) oa).run es :=
-  simulateQ_fsClamp_eq_generic (MK := MK) (C := C) L maxSkip B_q (fun es => es.g) _ _
-    (fun _ _ => by simp [DeliverForge.implEDFPaper, coinsE, StateT.run_lift, map_eq_bind_pure_comp])
-    (fun _ _ => by simp [DeliverForge.implEDFPaper, coinsE, StateT.run_lift, map_eq_bind_pure_comp])
-    (fun q' es t_df hvr => implEDFPaper_fsClamp_multi_eq cka prng ae G maxSkip B B_q q' Δcka qep mo gMain la hB es t_df hvr)
-    (fun _ es t_df u es' hinv hvr hmem =>
-      ⟨implEDFPaper_inv _ mo.cfg mo.policy es t_df hinv (u, es') hmem,
-       implEDFPaper_vrInv _ (hooksFSMulti_vrInv_fromAEADPRG cka prng ae G maxSkip Δcka mo gMain la)
-         mo.cfg mo.policy es t_df hinv hvr (u, es') hmem⟩)
-    hoa es hInv hVR
-
-/-- `fsClamp B` removal for `redFSAuthDFPaperMulti` on `FSAEAD.fromAEADPRG`. -/
-theorem redFSAuthDFPaperMulti_fsClamp_fromAEADPRG {MK C : Type}
-    [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq C] [Inhabited C]
-    [SampleableType KR] [SampleableType KC] [SampleableType CCoins]
-    [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR RSt I K)
-    (ae : AEADScheme MK (ℕ × Header T) M C)
-    (G : ℕ → PRGScheme K (K × MK)) (maxSkip L B B_q Δcka qep : ℕ)
-    (lam : I) (la : Bool) (tL : Option ℕ) (t : ℕ)
-    (hFsB : (B_q + 1) * (maxSkip + 1) ≤ B)
-    (hB1 : B_q + 1 ≤ L) (hBB : B_q * B_q ≤ L * L)
-    (A : DeliverForge.SchemeAdversaryDF Γ T RSt (FSAEAD.RatchetSenderState K)
-      (FSAEAD.RatchetReceiverState K MK) M CCoins (ℕ × C)) (qAdv : ℕ)
-    (hA : DeliverForge.MakesAtMostQueriesDF A qAdv) (hqB : qAdv ≤ B_q) :
-    redFSAuthDFPaperMulti cka prng (fsClamp B (FSAEAD.fromAEADPRG ae G maxSkip))
-        lam Δcka qep la tL t A =
-      redFSAuthDFPaperMulti cka prng (FSAEAD.fromAEADPRG ae G maxSkip)
-        lam Δcka qep la tL t A := by
-  have hA' : A.IsQueryBoundP
-      (isGameQuery (G := SM.specDF
-        (PartyState Γ T RSt (FSAEAD.RatchetSenderState K) (FSAEAD.RatchetReceiverState K MK))
-        M CCoins (Header T × (ℕ × C)))) qAdv := by
-    refine hA.of_imp (fun x hx => ?_)
-    rcases x with _ | _ <;> simp_all [isGameQuery]
-  unfold redFSAuthDFPaperMulti runFSMultiDFPaper
-  have hInitEq :
-      initFSMultiRaw cka prng (fsClamp B (FSAEAD.fromAEADPRG ae G maxSkip)) lam ⟨true, tL, t⟩ false =
-        initFSMultiRaw cka prng (FSAEAD.fromAEADPRG ae G maxSkip) lam ⟨true, tL, t⟩ false := rfl
-  have hms1 : (fsClamp B (FSAEAD.fromAEADPRG ae G maxSkip)).maxSkip = maxSkip := rfl
-  have hms2 : (FSAEAD.fromAEADPRG ae G maxSkip).maxSkip = maxSkip := rfl
-  rw [hInitEq, hms1, hms2, bind_assoc, bind_assoc]
-  refine OracleComp.bind_congr_of_forall_mem_support _ fun es₀ hes₀ => ?_
-  have ⟨hInv₀, hVR₀⟩ :
-      SMEngineInv L B_q qAdv es₀.g ∧ SMVRInv (FSVROkMultiStep maxSkip) B_q qAdv es₀.g := by
-    unfold initFSMultiRaw at hes₀
-    rw [mem_support_bind_iff] at hes₀; obtain ⟨kr, _, hes₀⟩ := hes₀
-    rw [mem_support_bind_iff] at hes₀; obtain ⟨kc, _, hes₀⟩ := hes₀
-    rw [mem_support_bind_iff] at hes₀; obtain ⟨⟨⟨σ, k, sid⟩, h₁⟩, _, hes₀⟩ := hes₀
-    rw [mem_support_bind_iff] at hes₀; obtain ⟨⟨optIdx, h₂⟩, _, hes₀⟩ := hes₀
-    simp only [support_pure, Set.mem_singleton_iff] at hes₀
-    subst hes₀
-    refine ⟨(SMEngineInv.init _ false hB1 hBB).mono hqB, fun P t₀ v hv => ?_⟩
-    cases P <;> simp only [mkParties] at hv
-    · by_cases ht0 : t₀ = 0
-      · simp only [ht0, ↓reduceIte, Option.some.injEq] at hv
-        subst hv
-        rcases optIdx with _ | sIdx
-        · exact (RSReach.init ae G maxSkip k).mono (Nat.zero_le _)
-        · trivial
-      · simp [ht0] at hv
-    · cases hv
-  rw [simulateQ_implEDFPaper_multi_fsClamp_eq cka prng ae G maxSkip L B B_q Δcka qep
-    ⟨true, tL, t⟩ false la hFsB hA' es₀ hInv₀ hVR₀]
-
-/-- Combined evaluation + `fsClamp` removal bridge for `redFSAuthDFPaperMultiProg` on
-`FSAEAD.fromAEADPRG`. -/
-theorem redFSAuthDFPaperMultiProg_eval_fromAEADPRG {MK C : Type}
-    {ckaInitA : KC → Γ} {ckaInitB : KC → Γ}
-    {ckaSend : Γ → CCoins → Γ × T × I} {ckaReceive : Γ → T → Γ × I}
-    {prngInit : KR → RSt} {prngUp : RSt → I → RSt × K}
-    {fsInitSender : K → FSAEAD.RatchetSenderState K}
-    {fsInitReceiver : K → FSAEAD.RatchetReceiverState K MK}
-    {fsSend : FSAEAD.RatchetSenderState K → Header T → M →
-      FSAEAD.RatchetSenderState K × (ℕ × C)}
-    {fsReceive : FSAEAD.RatchetReceiverState K MK → Header T → (ℕ × C) →
-      Option (FSAEAD.RatchetReceiverState K MK × ℕ × M)}
-    {eqT : T → T → Bool} {eqI : I → I → Bool}
-    {eqM : M → M → Bool} {eqE : (ℕ × C) → (ℕ × C) → Bool}
-    {lam : I} {defaultE : ℕ × C}
-    {sampKR : ProbComp KR} {sampKC : ProbComp KC} {sampCCoins : ProbComp CCoins}
-    {sampI : ProbComp I} {sampK : ProbComp K}
-    [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq C] [Inhabited C]
-    [SampleableType KR] [SampleableType KC] [SampleableType CCoins]
-    [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR RSt I K)
-    (ae : AEADScheme MK (ℕ × Header T) M C)
-    (G : ℕ → PRGScheme K (K × MK)) (maxSkip L B B_q Δcka qep : ℕ)
-    (la : Bool) (tL : Option ℕ) (t : ℕ)
-    (hInitA : ckaInitA = cka.initA) (hInitB : ckaInitB = cka.initB)
-    (hSend : ckaSend = cka.send) (hRecv : ckaReceive = cka.receive)
-    (hPrngInit : prngInit = prng.init) (hPrngUp : prngUp = prng.up)
-    (hFsInitS : fsInitSender = (FSAEAD.fromAEADPRG ae G maxSkip).initSender)
-    (hFsInitR : fsInitReceiver = (FSAEAD.fromAEADPRG ae G maxSkip).initReceiver)
-    (hFsSend : fsSend = (FSAEAD.fromAEADPRG ae G maxSkip).send)
-    (hFsRecv : fsReceive = (FSAEAD.fromAEADPRG ae G maxSkip).receive)
-    (heqT : eqT = (· == ·)) (heqI : eqI = (· == ·))
-    (heqM : eqM = (· == ·)) (heqE : eqE = (· == ·)) (hDefaultE : defaultE = default)
-    (hSampKR : sampKR = ($ᵗ KR : ProbComp KR)) (hSampKC : sampKC = ($ᵗ KC : ProbComp KC))
-    (hSampCCoins : sampCCoins = ($ᵗ CCoins : ProbComp CCoins))
-    (hSampI : sampI = ($ᵗ I : ProbComp I)) (hSampK : sampK = ($ᵗ K : ProbComp K))
-    (hFsB : (B_q + 1) * (maxSkip + 1) ≤ B)
-    (hB1 : B_q + 1 ≤ L) (hBB : B_q * B_q ≤ L * L)
-    (A : DeliverForge.SchemeAdversaryDF Γ T RSt (FSAEAD.RatchetSenderState K)
-      (FSAEAD.RatchetReceiverState K MK) M CCoins (ℕ × C)) (qAdv : ℕ)
-    (hA : DeliverForge.MakesAtMostQueriesDF A qAdv) (hqB : qAdv ≤ B_q) :
-    (redFSAuthDFPaperMultiProg (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-        (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
-        (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-        (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-        (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-        (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-        (sampI := sampI) (sampK := sampK)
-        L B Δcka qep maxSkip la tL t).eval (fun _ => A) () =
-      redFSAuthDFPaperMulti cka prng (FSAEAD.fromAEADPRG ae G maxSkip)
-        lam Δcka qep la tL t A := by
-  have heqE' : eqE = fun x1 x2 : ℕ × C => @BEq.beq (ℕ × C) instBEqOfDecidableEq x1 x2 := by
-    cases heqE
-    funext ⟨a1, c1⟩ ⟨a2, c2⟩
-    by_cases ha : a1 = a2 <;> by_cases hc : c1 = c2 <;> simp [BEq.beq, ha, hc]
-  have h1 := redFSAuthDFPaperMultiProg_eval_clamp (lam := lam) cka prng
-    (FSAEAD.fromAEADPRG ae G maxSkip) L B B_q Δcka qep la tL t
-    hInitA hInitB hSend hRecv hPrngInit hPrngUp hFsInitS hFsInitR hFsSend hFsRecv
-    heqT heqI heqM heqE' hDefaultE hSampKR hSampKC hSampCCoins hSampI hSampK
-    hB1 hBB A qAdv hA hqB
-  have hms : (FSAEAD.fromAEADPRG ae G maxSkip).maxSkip = maxSkip := rfl
-  rw [hms] at h1
-  exact h1.trans (redFSAuthDFPaperMulti_fsClamp_fromAEADPRG cka prng ae G maxSkip
-    L B B_q Δcka qep lam la tL t hFsB hB1 hBB A qAdv hA hqB)
 
 /-! #### `(tL, par)`-Bucket Evaluation Bridge (`redFSAuthDFPaperMultiBucketProgGen_eval_clamp`) -/
 
@@ -2305,39 +1278,36 @@ private theorem hooksFSMultiDFBucketPaper_fsSend_preserve
   · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
     rcases hmem with ⟨_, rfl⟩; exact ⟨rfl, rfl, fsBookStep_refl 1 rfl⟩
   · simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
-    have hSend : ∀ {h1 : FSMultiDFBucketState T RSt K I E},
-        h1.fTable = h.fTable ∧ h1.sessions = h.sessions ∧ fsBookStep 0 h.book h1.book →
-        (out, h') ∈ support ((do
-            let e? ← match pair with
-              | some (m₀, m₁) => liftFSMultiDFBucket sIdx (FSAEAD.challengeQuery (SenderState := SS) (ReceiverState := RS) hdr m₀ m₁)
-              | none => liftFSMultiDFBucket sIdx (FSAEAD.transmitQuery (SenderState := SS) (ReceiverState := RS) hdr m)
-            match e? with
-            | none => return none
-            | some e =>
-              modify fun (s : FSMultiDFBucketState T RSt K I E) =>
-                let b := (s.book sIdx).getD {}
-                let cnt' := b.fsCount + 1
-                { s with book := Function.update s.book sIdx (some { b with fsCount := cnt', fsTrans := (cnt', hdr, e) :: b.fsTrans }) }
-              return some (Sum.inr sIdx, e) :
-          HM (FSMultiSpec SS RS T M E) (FSMultiDFBucketState T RSt K I E) _).run h1) →
-        h'.fTable = h.fTable ∧ h'.sessions = h.sessions ∧ fsBookStep 1 h.book h'.book := fun {h1} hStep1 hm => by
-      rcases pair with _ | ⟨m₀, m₁⟩ <;>
-        (dsimp only at hm; rw [StateT.run_bind, mem_support_bind_iff] at hm
-         obtain ⟨⟨e?, h2⟩, he, hm⟩ := hm; obtain ⟨_, hh2⟩ := mem_support_run_lift_eq he; rw [hh2] at hm
-         rcases e? with _ | e <;>
-           (simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hm; rcases hm with ⟨_, rfl⟩)
-         · exact ⟨hStep1.1, hStep1.2.1, fsBookStep_mono (Nat.zero_le 1) hStep1.2.2⟩
-         · exact ⟨hStep1.1, hStep1.2.1, by simpa using fsBookStep_trans hStep1.2.2 (fsBookStep_update_cons h1.book sIdx hdr e)⟩)
     by_cases hc : (!(ctx.safeCh (2 + Δcka) P) && !((h.book sIdx).getD {}).sCorr) = true
     · simp only [hc, ↓reduceIte, StateT.run_bind, mem_support_bind_iff] at hmem
-      obtain ⟨⟨ans, h0⟩, hans, hmem⟩ := hmem; obtain ⟨_, hh0⟩ := mem_support_run_lift_eq hans; rw [hh0] at hmem
+      obtain ⟨⟨ans, h0⟩, hans, hmem⟩ := hmem
+      obtain ⟨_, hh0⟩ := mem_support_run_lift_eq hans; rw [hh0] at hmem
       rcases ans with _ | _
-      · simp only [StateT.run_pure, Bool.not_false, ↓reduceIte, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
+      · simp only [StateT.run_pure, Bool.not_false, ↓reduceIte, support_pure,
+          Set.mem_singleton_iff, Prod.mk.injEq] at hmem
         rcases hmem with ⟨_, rfl⟩; exact ⟨rfl, rfl, fsBookStep_refl 1 rfl⟩
-      · simp only [StateT.run_bind, StateT.run_modify, pure_bind, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hmem
-        exact hSend (h1 := { h with book := Function.update h.book sIdx (some { (h.book sIdx).getD {} with sCorr := true }) }) ⟨rfl, rfl, fsBookStep_update_sCorr h.book sIdx⟩ hmem
+      · simp only [StateT.run_bind, StateT.run_modify, pure_bind,
+          Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hmem
+        let b0 := (h.book sIdx).getD {}
+        have hStep1 : fsBookStep 0 h.book (Function.update h.book sIdx
+            (some { b0 with sCorr := true })) := fsBookStep_update_sCorr h.book sIdx
+        rcases pair with _ | ⟨m₀, m₁⟩ <;>
+          (dsimp only at hmem; rw [StateT.run_bind, mem_support_bind_iff] at hmem
+           obtain ⟨⟨e?, h2⟩, he, hmem⟩ := hmem; obtain ⟨_, hh2⟩ := mem_support_run_lift_eq he; rw [hh2] at hmem
+           rcases e? with _ | e <;>
+             (simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind,
+                support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem; rcases hmem with ⟨_, rfl⟩)
+           · exact ⟨rfl, rfl, fsBookStep_mono (Nat.zero_le 1) hStep1⟩
+           · exact ⟨rfl, rfl, by simpa using fsBookStep_trans hStep1 (fsBookStep_update_cons _ sIdx hdr e)⟩)
     · simp only [hc, Bool.false_eq_true, ↓reduceIte, Bool.not_true] at hmem
-      exact hSend ⟨rfl, rfl, fsBookStep_refl 0 rfl⟩ hmem
+      rcases pair with _ | ⟨m₀, m₁⟩ <;>
+        (dsimp only at hmem; rw [StateT.run_bind, mem_support_bind_iff] at hmem
+         obtain ⟨⟨e?, h2⟩, he, hmem⟩ := hmem; obtain ⟨_, hh2⟩ := mem_support_run_lift_eq he; rw [hh2] at hmem
+         rcases e? with _ | e <;>
+           (simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind,
+              support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem; rcases hmem with ⟨_, rfl⟩)
+         · exact ⟨rfl, rfl, fsBookStep_refl 1 rfl⟩
+         · exact ⟨rfl, rfl, by simpa using fsBookStep_update_cons h.book sIdx hdr e⟩)
 
 private theorem hooksFSMultiDFBucketPaper_fsRecv_preserve
     [DecidableEq T] [DecidableEq I] [DecidableEq E]
@@ -2357,8 +1327,8 @@ private theorem hooksFSMultiDFBucketPaper_fsRecv_preserve
   · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
     rcases hmem with ⟨_, rfl⟩; exact ⟨rfl, rfl, fsBookStep_refl 0 rfl⟩
   · simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
-    let matched := ((h.book sIdx).getD {}).fsTrans.find? (fun x => x.2 == (hdr, e))
-    have hRecv : ∀ {h1 : FSMultiDFBucketState T RSt K I E},
+    set matched := ((h.book sIdx).getD {}).fsTrans.find? (fun x => x.2 == (hdr, e))
+    have hAfterOk : ∀ (h1 : FSMultiDFBucketState T RSt K I E),
         h1.fTable = h.fTable ∧ h1.sessions = h.sessions ∧ fsBookStep 0 h.book h1.book →
         (out, h') ∈ support ((do
             let qres ← if matched.isSome then
@@ -2382,31 +1352,42 @@ private theorem hooksFSMultiDFBucketPaper_fsRecv_preserve
                 | none, some r => return some (some (Sum.inr sIdx, i, r.msg))
                 | none, none => return none :
           HM (FSMultiSpec SS RS T M E) (FSMultiDFBucketState T RSt K I E) _).run h1) →
-        h'.fTable = h.fTable ∧ h'.sessions = h.sessions ∧ fsBookStep 0 h.book h'.book := fun {h1} hStep1 hm => by
+        h'.fTable = h.fTable ∧ h'.sessions = h.sessions ∧ fsBookStep 0 h.book h'.book := fun h1 hStep1 hm => by
       split_ifs at hm <;>
-        (rw [StateT.run_bind, mem_support_bind_iff] at hm; obtain ⟨⟨qres, h2⟩, hq, hm⟩ := hm
-         obtain ⟨_, hh2⟩ := mem_support_run_lift_eq hq; rw [hh2] at hm
-         rcases qres with _ | _ | ⟨i, mo'⟩
-         · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hm; rcases hm with ⟨_, rfl⟩; exact hStep1
-         · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hm; rcases hm with ⟨_, rfl⟩; exact hStep1
-         · simp only [StateT.run_bind, StateT.run_get, pure_bind] at hm; split_ifs at hm
-           · simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hm
-             rcases hm with ⟨_, rfl⟩; exact hStep1
-           · simp only [StateT.run_bind, StateT.run_modify, pure_bind] at hm
-             have hBk := fsBookStep_trans hStep1.2.2 (fsBookStep_update_filter h1.book sIdx (fun x => x.1 != (matched.map (·.1)).getD i))
-             rcases mo' with _ | m <;> rcases rec with _ | r <;>
-               (simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hm
-                rcases hm with ⟨_, rfl⟩; exact ⟨hStep1.1, hStep1.2.1, by simpa using hBk⟩))
+      ( rw [StateT.run_bind, mem_support_bind_iff] at hm
+        obtain ⟨⟨qres, h2⟩, hq, hm⟩ := hm
+        obtain ⟨_, hh2⟩ := mem_support_run_lift_eq hq; rw [hh2] at hm
+        rcases qres with _ | _ | ⟨i, mo'⟩
+        · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hm
+          rcases hm with ⟨_, rfl⟩; exact hStep1
+        · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hm
+          rcases hm with ⟨_, rfl⟩; exact hStep1
+        · simp only [StateT.run_bind, StateT.run_get, pure_bind] at hm; split_ifs at hm
+          · simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind,
+              support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hm
+            rcases hm with ⟨_, rfl⟩; exact hStep1
+          · simp only [StateT.run_bind, StateT.run_modify, pure_bind] at hm
+            have hBk := fsBookStep_trans hStep1.2.2
+              (fsBookStep_update_filter h1.book sIdx (fun x => x.1 != (matched.map (·.1)).getD i))
+            rcases mo' with _ | m <;> rcases rec with _ | r <;>
+              (simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hm
+               rcases hm with ⟨_, rfl⟩; exact ⟨hStep1.1, hStep1.2.1, by simpa using hBk⟩))
     by_cases hc : (matched.isNone && !(SM.healedBy ctx.tL (2 + Δcka) t0) && !((h.book sIdx).getD {}).sCorr) = true
-    · simp only [matched] at hc; simp only [hc, ↓reduceIte, StateT.run_bind, mem_support_bind_iff] at hmem
-      obtain ⟨⟨ans, h0⟩, hans, hmem⟩ := hmem; obtain ⟨_, hh0⟩ := mem_support_run_lift_eq hans; rw [hh0] at hmem
+    · simp only [hc, ↓reduceIte, StateT.run_bind, mem_support_bind_iff] at hmem
+      obtain ⟨⟨ans, h0⟩, hans, hmem⟩ := hmem
+      obtain ⟨_, hh0⟩ := mem_support_run_lift_eq hans; rw [hh0] at hmem
       rcases ans with _ | _
-      · simp only [StateT.run_pure, Bool.not_false, ↓reduceIte, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
+      · simp only [StateT.run_pure, Bool.not_false, ↓reduceIte, support_pure,
+          Set.mem_singleton_iff, Prod.mk.injEq] at hmem
         rcases hmem with ⟨_, rfl⟩; exact ⟨rfl, rfl, fsBookStep_refl 0 rfl⟩
-      · simp only [StateT.run_bind, StateT.run_modify, pure_bind, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hmem
-        exact hRecv (h1 := { h with book := Function.update h.book sIdx (some { (h.book sIdx).getD {} with sCorr := true }) }) ⟨rfl, rfl, fsBookStep_update_sCorr h.book sIdx⟩ hmem
-    · simp only [matched] at hc; simp only [hc, Bool.false_eq_true, ↓reduceIte, Bool.not_true] at hmem
-      exact hRecv ⟨rfl, rfl, fsBookStep_refl 0 rfl⟩ hmem
+      · simp only [StateT.run_bind, StateT.run_modify, pure_bind,
+          Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hmem
+        let b0 := (h.book sIdx).getD {}
+        let h1 : FSMultiDFBucketState T RSt K I E :=
+          { h with book := Function.update h.book sIdx (some { b0 with sCorr := true }) }
+        exact hAfterOk h1 ⟨rfl, rfl, fsBookStep_update_sCorr h.book sIdx⟩ hmem
+    · simp only [hc, Bool.false_eq_true, ↓reduceIte, Bool.not_true] at hmem
+      exact hAfterOk h ⟨rfl, rfl, fsBookStep_refl 0 rfl⟩ hmem
 
 private theorem hooksFSMultiDFBucketPaper_reveal_preserve
     [DecidableEq T] [DecidableEq I] [DecidableEq E]
@@ -2868,59 +1849,10 @@ private theorem fsMultiDFBucketPaperStartRecvC_eval [DecidableEq T] [DecidableEq
   · dsimp only; rw [eval_ret]; simp only [StateT.run_pure]
     cases optIdx <;> simp [ρ₁, hRecv, hFsInitR, Prod.map, Expr.eval, Expr.v0, Expr.v1]
 
-private def liftFSMultiDFBucketRaw (sIdx : ℕ) {α : Type}
-    (x : FSAEAD.AdversaryComp SS RS (Header T) M E α) :
-    TComp (FSMultiSpec SS RS T M E) α :=
-  simulateQ (fun
-    | .inl n => query (spec := unifSpec + FSMultiSpec SS RS T M E) (.inl n)
-    | .inr q => query (spec := unifSpec + FSMultiSpec SS RS T M E) (.inr ⟨sIdx, q⟩)) x
-
 private theorem liftFSMultiDFBucket_eq (sIdx : ℕ) {α : Type}
     (x : FSAEAD.AdversaryComp SS RS (Header T) M E α) :
     liftFSMultiDFBucket (T := T) (Sig := RSt) (K := K) (I := I) sIdx x =
-      StateT.lift (liftFSMultiDFBucketRaw sIdx x) := rfl
-
-private theorem query_fsMultiDFB_tr_eval {Γ'}
-    (arg : Expr OO Γ' (.prod .nat (.prod hdrTy (.base .msg)))) (ρ : Env Γ') :
-    (@Comp.query _ _ _ OO IIM Γ' FSHdrTag.tr arg).eval ρ =
-      liftFSMultiDFBucketRaw (arg.eval ρ).1
-        (FSAEAD.transmitQuery (SenderState := SS) (ReceiverState := RS)
-          (arg.eval ρ).2.1 (arg.eval ρ).2.2) := by
-  simp [Comp.eval, fsaeadMultiHeaderAdIface, liftFSMultiDFBucketRaw, FSAEAD.transmitQuery]
-
-private theorem query_fsMultiDFB_ch_eval {Γ'}
-    (arg : Expr OO Γ' (.prod .nat (.prod hdrTy (.prod (.base .msg) (.base .msg))))) (ρ : Env Γ') :
-    (@Comp.query _ _ _ OO IIM Γ' FSHdrTag.ch arg).eval ρ =
-      liftFSMultiDFBucketRaw (arg.eval ρ).1
-        (FSAEAD.challengeQuery (SenderState := SS) (ReceiverState := RS)
-          (arg.eval ρ).2.1 (arg.eval ρ).2.2.1 (arg.eval ρ).2.2.2) := by
-  simp [Comp.eval, fsaeadMultiHeaderAdIface, liftFSMultiDFBucketRaw, FSAEAD.challengeQuery]
-
-private theorem query_fsMultiDFB_cs_eval {Γ'}
-    (arg : Expr OO Γ' (.prod .nat .unit)) (ρ : Env Γ') :
-    (@Comp.query _ _ _ OO IIM Γ' FSHdrTag.cs arg).eval ρ =
-      liftFSMultiDFBucketRaw (arg.eval ρ).1
-        (FSAEAD.corruptSenderQuery (SenderState := SS) (ReceiverState := RS)
-          (AssocData := Header T) (Message := M) (Ciphertext := E)) := by
-  simp [Comp.eval, fsaeadMultiHeaderAdIface, liftFSMultiDFBucketRaw, FSAEAD.corruptSenderQuery]
-
-private theorem query_fsMultiDFB_dl_eval {Γ'}
-    (arg : Expr OO Γ' (.prod .nat hdrCtTy)) (ρ : Env Γ') :
-    (@Comp.query _ _ _ OO IIM Γ' FSHdrTag.dl arg).eval ρ =
-      Option.map fsHdrRrEnc <$>
-        liftFSMultiDFBucketRaw (arg.eval ρ).1
-          (FSAEAD.deliverQuery (SenderState := SS) (ReceiverState := RS)
-            (arg.eval ρ).2.1 (arg.eval ρ).2.2) := by
-  simp [Comp.eval, fsaeadMultiHeaderAdIface, liftFSMultiDFBucketRaw, FSAEAD.deliverQuery]
-
-private theorem query_fsMultiDFB_ij_eval {Γ'}
-    (arg : Expr OO Γ' (.prod .nat hdrCtTy)) (ρ : Env Γ') :
-    (@Comp.query _ _ _ OO IIM Γ' FSHdrTag.ij arg).eval ρ =
-      Option.map fsHdrRrEnc <$>
-        liftFSMultiDFBucketRaw (arg.eval ρ).1
-          (FSAEAD.injectQuery (SenderState := SS) (ReceiverState := RS)
-            (arg.eval ρ).2.1 (arg.eval ρ).2.2) := by
-  simp [Comp.eval, fsaeadMultiHeaderAdIface, liftFSMultiDFBucketRaw, FSAEAD.injectQuery]
+      StateT.lift (liftFSMultiRaw sIdx x) := rfl
 
 private theorem fsMultiDFBucketFsSendC_eval [DecidableEq T] [DecidableEq I] [DecidableEq E]
     [SampleableType CCoins] [SampleableType I] [SampleableType K]
@@ -3001,8 +1933,8 @@ private theorem fsMultiDFBucketFsSendC_eval [DecidableEq T] [DecidableEq I] [Dec
       have hNotOk : (Expr.not (.fst (Expr.v0 (O := OO)))).eval ρ₃ = false := rfl
       rw [hNotOk]; simp only [Bool.false_eq_true, ↓reduceIte, eval_bind]
       rcases pair with _ | ⟨m₀, m₁⟩ <;>
-      ( first | rw [eval_caseOpt_none rfl, query_fsMultiDFB_tr_eval]
-              | rw [eval_caseOpt_some rfl, query_fsMultiDFB_ch_eval]
+      ( first | rw [eval_caseOpt_none rfl, query_fsMulti_tr_eval]
+              | rw [eval_caseOpt_some rfl, query_fsMulti_ch_eval]
         simp only [liftFSMultiDFBucket_eq, StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind, map_bind]
         refine bind_congr fun e? => ?_
         rcases e? with _ | ct
@@ -3020,7 +1952,7 @@ private theorem fsMultiDFBucketFsSendC_eval [DecidableEq T] [DecidableEq I] [Dec
     rw [eval_bind, eval_ite, hCond]
     by_cases hc : (!(ctx.safeCh (2 + Δcka) P) && !bk.sCorr) = true
     · simp only [hc, ↓reduceIte]
-      rw [eval_bind, query_fsMultiDFB_cs_eval, liftFSMultiDFBucket_eq]
+      rw [eval_bind, query_fsMulti_cs_eval, liftFSMultiDFBucket_eq]
       simp only [StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind, map_bind]
       refine bind_congr fun cs? => ?_
       rcases cs? with _ | ss'
@@ -3065,7 +1997,7 @@ private theorem fsMultiDFBucketFsRecvC_eval [DecidableEq T] [DecidableEq I] [Dec
       (q1 q2 : FSAEAD.AdversaryComp SS RS (Header T) M E α)
       (k : α → HM (FSMultiSpec SS RS T M E) (FSMultiDFBucketState T RSt K I E) β) (s0 : FSMultiDFBucketState T RSt K I E),
       Prod.map id hsMBEnc <$> (if c then do let res ← liftFSMultiDFBucket sIdx q1; k res else do let res ← liftFSMultiDFBucket sIdx q2; k res).run s0 =
-      ((if c then liftFSMultiDFBucketRaw sIdx q1 else liftFSMultiDFBucketRaw sIdx q2) >>= fun res => Prod.map id hsMBEnc <$> (k res).run s0) :=
+      ((if c then liftFSMultiRaw sIdx q1 else liftFSMultiRaw sIdx q2) >>= fun res => Prod.map id hsMBEnc <$> (k res).run s0) :=
     fun _ c _ _ _ _ => by cases c <;> simp [liftFSMultiDFBucket_eq, StateT.run_bind, StateT.run_lift, map_bind]
   unfold fsMultiDFBucketPaperFsRecvC hooksFSMultiDFBucketPaper; dsimp only
   set t0 := tE.eval ρ; set rsv := rsvE.eval ρ; set hdr := hdrE.eval ρ; set e := eE.eval ρ
@@ -3143,11 +2075,11 @@ private theorem fsMultiDFBucketFsRecvC_eval [DecidableEq T] [DecidableEq I] [Dec
           (fsTransFindE L (.snd (.snd (fsMultiDFBucketHsGetBookAt (.fst .v2) .v1))) (.pair (.fst (.snd (.snd (.snd (.snd .v2))))) (.fst (.snd (.snd (.snd (.snd (.snd .v2))))))))
           (@Comp.query _ _ _ OO IIM _ FSHdrTag.ij (.pair .v1 (.pair (.fst (.snd (.snd (.snd (.snd .v2))))) (.fst (.snd (.snd (.snd (.snd (.snd .v2)))))))))
           (@Comp.query _ _ _ OO IIM _ FSHdrTag.dl (.pair .v2 (.pair (.fst (.snd (.snd (.snd (.snd .v3))))) (.fst (.snd (.snd (.snd (.snd (.snd .v3)))))))))).eval ρ₃ =
-          Option.map fsHdrRrEnc <$> (if matched.isSome = true then liftFSMultiDFBucketRaw sIdx (FSAEAD.deliverQuery (SenderState := SS) (ReceiverState := RS) hdr e)
-            else liftFSMultiDFBucketRaw sIdx (FSAEAD.injectQuery (SenderState := SS) (ReceiverState := RS) hdr e)) := by
+          Option.map fsHdrRrEnc <$> (if matched.isSome = true then liftFSMultiRaw sIdx (FSAEAD.deliverQuery (SenderState := SS) (ReceiverState := RS) hdr e)
+            else liftFSMultiRaw sIdx (FSAEAD.injectQuery (SenderState := SS) (ReceiverState := RS) hdr e)) := by
         rcases hM : matched with _ | mrec
-        · rw [eval_caseOpt_none (hFind3.trans hM), query_fsMultiDFB_ij_eval]; rfl
-        · rw [eval_caseOpt_some (hFind3.trans hM), query_fsMultiDFB_dl_eval]; rfl
+        · rw [eval_caseOpt_none (hFind3.trans hM), query_fsMulti_ij_eval]; rfl
+        · rw [eval_caseOpt_some (hFind3.trans hM), query_fsMulti_dl_eval]; rfl
       rw [hQ3, bind_map_left, hRunIfLift]; refine bind_congr fun res => ?_
       rcases res with _ | (_ | ⟨msgIdx, mo'⟩)
       · dsimp only [Option.map]; rw [eval_caseOpt_none rfl, eval_ret, StateT.run_pure, map_pure]; rfl
@@ -3207,7 +2139,7 @@ private theorem fsMultiDFBucketFsRecvC_eval [DecidableEq T] [DecidableEq I] [Dec
     rcases hM : matched with _ | mrec
     · rw [eval_caseOpt_none (hFind0.trans hM), eval_ite, hCond]; simp only [Option.isNone_none, Bool.true_and]
       by_cases hc : (!SM.healedBy ctx.tL (2 + Δcka) t0 && !bk.sCorr) = true
-      · simp only [hc, ↓reduceIte, eval_bind, query_fsMultiDFB_cs_eval, liftFSMultiDFBucket_eq,
+      · simp only [hc, ↓reduceIte, eval_bind, query_fsMulti_cs_eval, liftFSMultiDFBucket_eq,
           StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind, map_bind, Expr.eval, Expr.v0]
         refine bind_congr fun cs? => ?_
         rcases cs? with _ | ss'
@@ -3314,7 +2246,7 @@ private theorem fsMultiDFBucketRevealC_eval [DecidableEq T] [DecidableEq I] [Dec
   rcases hvS' : vp.vS with _ | (ss | sIdx)
   · rw [eval_caseOpt_none (hvS.trans hvS'), eval_ret, pure_bind]; simp only [pure_bind]; exact hStep2 none h
   · rw [eval_caseOpt_some (hvS.trans hvS'), eval_caseSum_inl rfl, eval_ret, pure_bind]; simp only [pure_bind]; exact hStep2 (some ss) h
-  · rw [eval_caseOpt_some (hvS.trans hvS'), eval_caseSum_inr rfl, eval_bind, query_fsMultiDFB_cs_eval]
+  · rw [eval_caseOpt_some (hvS.trans hvS'), eval_caseSum_inr rfl, eval_bind, query_fsMulti_cs_eval]
     simp only [liftFSMultiDFBucket_eq, StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind, map_bind]
     refine bind_congr fun cs? => ?_
     rcases cs? with _ | ss'
@@ -3533,110 +2465,6 @@ private theorem implEDFPaperBucketRaw_stepBounded_of_hooks
           rcases vrRes with _ | _ | ⟨st', t', i', m'⟩ <;> (dsimp only at hmem; repeat split_ifs at hmem) <;>
             (simp only [StateT.run_bind, hCommit, StateT.run_modify, StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem; rcases hmem with ⟨_, rfl⟩; exact hPres)
 
-private theorem implEDFPaperBucketRaw_stepBounded
-    [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E] [Inhabited E]
-    [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (L B_q : ℕ) (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E) {m Δ qep maxSkip : ℕ} (cfg : Config M)
-    (Δcka Δbucket : ℕ) (tL : Option ℕ) (par la : Bool)
-    (es : EState (VP Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ)) M (Header T × E) (FSMultiDFBucketState T RSt K I E))
-    (q_df : (SM.specDF (PartyState Γ T RSt SS RS) M CCoins (Header T × E)).Domain)
-    (hInv : SMEngineInv L B_q (m + 1) es.g) (hPre : FSMultiDFBucketStepBounded B_q (m + 1) es.h) :
-    ∀ res ∈ support ((DeliverForge.implEDFPaperBucketRaw
-      (hooksFSMultiDFBucketPaper L cka prng fs Δcka Δbucket qep tL par la) Δ qep maxSkip cfg (.inr q_df)).run es),
-      FSMultiDFBucketStepBounded B_q m res.2.h :=
-  implEDFPaperBucketRaw_stepBounded_of_hooks (hooksFSMultiDFBucketPaper L cka prng fs Δcka Δbucket qep tL par la)
-    (fun s P o n p es => commitE_fsMultiDFBucket_eq L cka prng fs Δcka Δbucket qep tL par la s P o n p es)
-    (fun ctx P t γ σ r h => hooksFSMultiDFBucketPaper_startSend_preserve L cka prng fs Δcka Δbucket qep tL par la ctx P t γ σ r h)
-    (fun ctx P t ssv hdr m pair h => hooksFSMultiDFBucketPaper_fsSend_preserve L cka prng fs Δcka Δbucket qep tL par la ctx P t ssv hdr m pair h)
-    (fun ctx P t γ σ Tn h => hooksFSMultiDFBucketPaper_startRecv_preserve L cka prng fs Δcka Δbucket qep tL par la ctx P t γ σ Tn h)
-    (fun ctx P t rsv hdr e rec_ h => hooksFSMultiDFBucketPaper_fsRecv_preserve L cka prng fs Δcka Δbucket qep tL par la ctx P t rsv hdr e rec_ h)
-    (fun ctx P vp h => hooksFSMultiDFBucketPaper_reveal_preserve L cka prng fs Δcka Δbucket qep tL par la ctx P vp h) cfg es q_df hInv hPre
-
-private theorem deliverE_win_eq_of_deliverWin_false' {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
-    {γV σV ssV rsV HS : Type} [DecidableEq T] [DecidableEq M] [DecidableEq E]
-    (hk : Hooks TSpec HS Γ T RSt SS RS M E CCoins γV σV ssV rsV)
-    {maxSkip : ℕ} (cfg : Config M) (hCfgWin : cfg.deliverWin = false)
-    (es : EState (VP γV T σV ssV rsV) M (Header T × E) HS) (arg : Party × (Header T × E)) :
-    ∀ res ∈ support ((deliverE hk maxSkip cfg arg).run es), res.2.g.win = es.g.win := by
-  rcases arg with ⟨P, c⟩; intro ⟨out, es'⟩ hmem
-  unfold deliverE abortE at hmem; simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
-  by_cases hab : (es.abort || es.g.win)
-  · simp only [hab, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem; rcases hmem with ⟨_, rfl⟩; rfl
-  · simp only [hab, Bool.false_eq_true, ↓reduceIte] at hmem; rcases hin : es.g.inTransit P.other c with _ | r
-    · simp only [hin, StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem; rcases hmem with ⟨_, rfl⟩; rfl
-    · simp only [hin, run_liftH_bind, mem_support_bind_iff] at hmem; obtain ⟨⟨vrRes, h₁⟩, _, hmem⟩ := hmem
-      rcases vrRes with _ | _ | ⟨st', t', i', m'⟩
-      · simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem; rcases hmem with ⟨_, rfl⟩; rfl
-      · simp only [hCfgWin, Bool.false_and, Bool.false_eq_true, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem; rcases hmem with ⟨_, rfl⟩; rfl
-      · dsimp only at hmem; rw [StateT.run_bind, mem_support_bind_iff] at hmem; obtain ⟨⟨cmRes, es₁⟩, hcm, hmem⟩ := hmem
-        have hcmWin : es₁.g.win = es.g.win ∧ ∀ s₁, cmRes = some s₁ → s₁.win = es.g.win := by
-          unfold commitE abortE at hcm; rw [run_liftH_bind, mem_support_bind_iff] at hcm; obtain ⟨⟨ans, h₂⟩, _, hcm⟩ := hcm
-          rcases ans with _ | new'
-          · simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hcm
-            obtain ⟨hcm1, rfl⟩ := hcm; exact ⟨rfl, fun _ hs => by rw [hcm1] at hs; cases hs⟩
-          · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hcm
-            obtain ⟨hcm1, rfl⟩ := hcm; exact ⟨rfl, fun _ hs => by rw [hcm1] at hs; cases hs; simp [SM.GameState.accept, SM.GameState.delete]⟩
-        rcases cmRes with _ | s₁
-        · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem; rcases hmem with ⟨_, rfl⟩; exact hcmWin.1
-        · simp only [hCfgWin, Bool.false_and, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-          rcases hmem with ⟨_, rfl⟩; exact hcmWin.2 s₁ rfl
-
-private theorem implEDFPaperBucketRaw_inv_sm [DecidableEq T] [DecidableEq M] [DecidableEq E] [Inhabited E]
-    {ι : Type} {TSpec : OracleSpec.{0, 0} ι} {γV σV ssV rsV HS : Type}
-    (hk : Hooks TSpec HS Γ T RSt SS RS M E CCoins γV σV ssV rsV)
-    {L B q Δ qep maxSkip : ℕ} (cfg : Config M) (es : EState (VP γV T σV ssV rsV) M (Header T × E) HS)
-    (t : (SM.specDF (PartyState Γ T RSt SS RS) M CCoins (Header T × E)).Domain) (hInv : SMEngineInv L B (q + 1) es.g) :
-    ∀ res ∈ support ((DeliverForge.implEDFPaperBucketRaw hk Δ qep maxSkip cfg (.inr t)).run es), SMEngineInv L B q res.2.g := by
-  have hInvQ : SMEngineInv L B q es.g := hInv.mono (Nat.le_succ q)
-  rcases t with ((((⟨P, m, r⟩ | ⟨P, m₀, m₁, r⟩) | ⟨P, c⟩) | ⟨P, c⟩) | P) | arg
-  · intro ⟨out, es'⟩ hmem
-    change (out, es') ∈ support ((DeliverForge.transmitEBucket hk Δ qep (P, m, r)).run es) at hmem
-    unfold DeliverForge.transmitEBucket abortE at hmem; simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
-    by_cases hab : (es.abort || es.g.win)
-    · simp only [hab, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem; rcases hmem with ⟨_, rfl⟩; exact hInvQ
-    · simp only [hab, Bool.false_eq_true, ↓reduceIte] at hmem; rcases hep : es.g.epMgmt Δ qep P r.isSome with _ | s₁
-      · simp only [hep, StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem; rcases hmem with ⟨_, rfl⟩; exact hInvQ
-      · simp only [hep, run_liftH_bind, mem_support_bind_iff] at hmem; obtain ⟨⟨vsRes, h'⟩, _, hmem⟩ := hmem
-        rcases vsRes with _ | ⟨st', c⟩ <;>
-          (simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem; rcases hmem with ⟨_, rfl⟩)
-        · exact hInvQ
-        · exact hInv.epMgmt_record hep st' _ false
-  · intro ⟨out, es'⟩ hmem; change (out, es') ∈ support ((DeliverForge.challEBucket (P, m₀, m₁, r)).run es) at hmem
-    simp only [DeliverForge.challEBucket, StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem; rcases hmem with ⟨_, rfl⟩; exact hInvQ
-  · exact deliverE_inv hk cfg es (P, c) hInv
-  · exact injectE_inv hk cfg es (P, c) hInv
-  · intro ⟨out, es'⟩ hmem; change (out, es') ∈ support ((DeliverForge.corrEPaperBucket hk P).run es) at hmem
-    unfold DeliverForge.corrEPaperBucket abortE at hmem; simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
-    by_cases href : (es.abort || es.g.win || !(es.g.corrAllowedPaper P))
-    · simp only [href, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem; rcases hmem with ⟨_, rfl⟩; exact hInvQ
-    · simp only [href, Bool.false_eq_true, ↓reduceIte, run_liftH_bind, mem_support_bind_iff] at hmem; obtain ⟨⟨revRes, h'⟩, _, hmem⟩ := hmem
-      rcases revRes with _ | st <;>
-        (simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem; rcases hmem with ⟨_, rfl⟩)
-      · exact hInvQ
-      · exact hInv.afterCorr P
-  · exact deliverForgeE_inv hk cfg es arg hInv
-
-private theorem eval_caseSum_inl' {S' : Sig} {O' : Ops S'} {ι : Type} {spec : OracleSpec ι} {I' : Iface S' spec}
-    {Γ' : List (Ty S')} {a b c : Ty S'} {e : Expr O' Γ' (.sum a b)} {lb : Comp O' I' (a :: Γ') c}
-    {rb : Comp O' I' (b :: Γ') c} {ρ : Env Γ'} {v : a.denote} (h : e.eval ρ = .inl v) :
-    (Comp.caseSum e lb rb).eval ρ = lb.eval (.cons v ρ) := by simp [Comp.eval, h]
-
-private theorem eval_caseSum_inr' {S' : Sig} {O' : Ops S'} {ι : Type} {spec : OracleSpec ι} {I' : Iface S' spec}
-    {Γ' : List (Ty S')} {a b c : Ty S'} {e : Expr O' Γ' (.sum a b)} {lb : Comp O' I' (a :: Γ') c}
-    {rb : Comp O' I' (b :: Γ') c} {ρ : Env Γ'} {v : b.denote} (h : e.eval ρ = .inr v) :
-    (Comp.caseSum e lb rb).eval ρ = rb.eval (.cons v ρ) := by simp [Comp.eval, h]
-
-private theorem eval_caseOpt_none' {S' : Sig} {O' : Ops S'} {ι : Type} {spec : OracleSpec ι} {I' : Iface S' spec}
-    {Γ' : List (Ty S')} {a c : Ty S'} {e : Expr O' Γ' (.opt a)} {nb : Comp O' I' Γ' c}
-    {sb : Comp O' I' (a :: Γ') c} {ρ : Env Γ'} (h : e.eval ρ = none) :
-    (Comp.caseOpt e nb sb).eval ρ = nb.eval ρ := by simp [Comp.eval, h]
-
-private theorem eval_caseOpt_some' {S' : Sig} {O' : Ops S'} {ι : Type} {spec : OracleSpec ι} {I' : Iface S' spec}
-    {Γ' : List (Ty S')} {a c : Ty S'} {e : Expr O' Γ' (.opt a)} {nb : Comp O' I' Γ' c}
-    {sb : Comp O' I' (a :: Γ') c} {ρ : Env Γ'} {v : a.denote} (h : e.eval ρ = some v) :
-    (Comp.caseOpt e nb sb).eval ρ = sb.eval (.cons v ρ) := by simp [Comp.eval, h]
-
 section BucketEvalHelpers2
 
 variable
@@ -3663,316 +2491,6 @@ local notation "vpMEnc" =>
 local notation "hsBEnc" =>
   fsMultiDFBucketHsEnc (KC := KC) (Γ := Γ) (CCoins := CCoins) (T := T) (I := I)
     (KR := KR) (RSt := RSt) (K := K) (SS := SS) (RS := RS) (M := M) (E := E)
-local notation "smQDF" => ckaSMQDF KC Γ CCoins T I KR RSt K SS RS M E
-local notation "smRDF" => ckaSMRDF KC Γ CCoins T I KR RSt K SS RS M E
-local notation "smCDF" => ckaSMCodecDF KC Γ CCoins T I KR RSt K SS RS M E
-local notation "hooksMB" => hooksFSMultiDFBucketPaperC (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend)
-  (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-  (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI) (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-  (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins) (sampI := sampI) (sampK := sampK)
-local notation "cfgMB" => bucketParPaperAuthCfgEC (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend)
-  (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-  (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI) (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE) (M := M)
-
-private def bucketHandleDFPaperLocalC {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
-    {I' : Iface S (unifSpec + TSpec)} {γvT svT ssvT rsvT hsT : Ty S}
-    (hkC : HooksC OO I' γvT svT ssvT rsvT hsT) (L Δ qep maxSkip : ℕ) (cfgC : ConfigEC OO) {Γ'}
-    (st : Expr OO Γ' (.prod (esTy (@vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT) hsT) (.opt .nat)))
-    (q : Expr OO Γ' smQDF) :
-    Comp OO I' Γ' (.prod smRDF (.prod (esTy (@vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT) hsT) (.opt .nat))) :=
-  rdsl do
-    (es0, winEp0, q0) ← return (st.1, st.2, q)
-    match q0 with
-    | .inl qBase =>
-      match qBase with
-      | .inl (.inl (.inl (.inl x))) =>
-        (p0, m0, r0) ← return x
-        if orE (esAbort es0) (cGsWin (esG es0)) then
-          return (.inl (inl (inl (inl (inl none)))), (es0, winEp0))
-        else
-          match cEpMgmtE (raw Δ) (raw qep) (esG es0) p0 (isSomeE r0) with
-          | none => return (.inl (inl (inl (inl (inl none)))), (es0, winEp0))
-          | some s1 =>
-            (res, h') ← vSendC hkC (esH es0) s1 p0 (pGet (cGsSt s1) p0) m0 none r0
-            match res with
-            | none => return (.inl (inl (inl (inl (inl none)))), (esMk (esG es0) h' true, winEp0))
-            | some (st', ct) =>
-              let recE := ((p0, pGet (cGsEpoch s1) p0, pGet (cGsIdx s1) p0 + 1), m0, ct)
-              return (.inl (inl (inl (inl (inl (some ct))))), (esMk (cRecordE (raw L) (raw Δ) s1 p0 st' recE false) h' (esAbort es0), winEp0))
-      | .inl (.inl (.inl (.inr _))) => return (.inl (inl (inl (inl (inr none)))), (es0, winEp0))
-      | .inl (.inl (.inr x)) =>
-        (out, es') ← deliverEC hkC L maxSkip cfgC es0 x; return (.inl (inl (inl (inr out))), (es', winEp0))
-      | .inl (.inr x) =>
-        let wasWin := cGsWin (esG es0)
-        (out, es') ← injectEC hkC L Δ qep cfgC es0 x
-        return (.inl (inl (inr out)), (es', if !wasWin && cGsWin (esG es') then some x.2.1.1 else winEp0))
-      | .inr p0 =>
-        let s0 := esG es0
-        if orE (esAbort es0) (orE (cGsWin s0) (!(cCorrAllowedPaperE (raw L) s0 p0))) then return (.inl (inr none), (es0, winEp0))
-        else
-          (res, h') ← hkC.reveal (esH es0) s0 p0 (pGet (cGsSt s0) p0)
-          match res with
-          | none => return (.inl (inr none), (esMk s0 h' true, winEp0))
-          | some stOut => return (.inl (inr (some stOut)), (esMk (cAfterCorrE (raw L) s0 p0) h' (esAbort es0), winEp0))
-    | .inr x =>
-      let wasWin := cGsWin (esG es0)
-      (out, es') ← deliverForgeEC hkC L Δ qep cfgC es0 x
-      return (.inr out, (es', if !wasWin && cGsWin (esG es') then some x.2.2.1.1 else winEp0))
-
-private theorem rdecDF_bucketTransmit_branch_eval {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
-    {I' : Iface S (unifSpec + TSpec)} {γvT svT ssvT rsvT hsT : Ty S} {HS : Type}
-    [DecidableEq T] [DecidableEq M] [DecidableEq E] [Inhabited E] (hDefaultE : defaultE = default)
-    (hsEncFn : HS → hsT.denote) (HBounded : HS → Prop) {HBoundedPost : HS → Prop}
-    (hkC : HooksC OO I' γvT svT ssvT rsvT hsT)
-    (hk : Hooks TSpec HS Γ T RSt SS RS M E CCoins γvT.denote svT.denote ssvT.denote rsvT.denote)
-    (hHk : HooksCAgrees hsEncFn HBounded (HBoundedPost := HBoundedPost) (VROk := fun _ => True) hkC hk)
-    (L Δ qep : ℕ) {Γ_t : List (Ty S)} {τ₁ τ₂ τ₃ τ₄ : Ty S}
-    (es : EState (VP γvT.denote T svT.denote ssvT.denote rsvT.denote) M (Header T × E) HS)
-    (winEp : Option ℕ) (P : Party) (m : M) (r : Option CCoins)
-    (hHB : HBounded es.h) (hBound : SMStateBoundedEngine L es.g) (winIfFlip : Option ℕ)
-    (ρ_tr : Env (.prod .bool (.prod (.base CKASort.msg) (.opt (.base CKASort.ccoins))) ::
-      .prod .bool (.prod (.base CKASort.msg) (.opt (.base CKASort.ccoins))) :: τ₁ :: τ₂ :: τ₃ :: τ₄ ::
-      .prod (esTy (@vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT) hsT) (.prod (.opt .nat) smQDF) :: Γ_t))
-    (hP : (Expr.fst (Expr.v0 (O := OO))).eval ρ_tr = partyEnc P)
-    (hM : (Expr.fst (.snd (Expr.v0 (O := OO)))).eval ρ_tr = m)
-    (hR : (Expr.snd (.snd (Expr.v0 (O := OO)))).eval ρ_tr = r)
-    (hEs : (Expr.fst (Expr.v6 (O := OO))).eval ρ_tr = esEnc vpTblEnc hsEncFn es)
-    (hW : (Expr.fst (.snd (Expr.v6 (O := OO)))).eval ρ_tr = winEp) :
-    ((fun p => ((smCDF).rdec (.inl (.inl (.inl (.inl (.inl (P, m, r)))))) p.1, p.2)) <$>
-      (Comp.ite (O := OO) (I := I') (orE (esAbort (.fst .v6)) (cGsWin (esG (.fst .v6))))
-        (.ret (.pair (.inl (.inl (.inl (.inl (.inl .none))))) (.pair (.fst .v6) (.fst (.snd .v6)))))
-        (.caseOpt (cEpMgmtE Δ qep (esG (.fst .v6)) (.fst .v0) (isSomeE (.snd (.snd .v0))))
-          (.ret (.pair (.inl (.inl (.inl (.inl (.inl .none))))) (.pair (.fst .v6) (.fst (.snd .v6)))))
-          (.bind (vSendC hkC (esH (.fst .v7)) .v0 (.fst .v1) (pGet (cGsSt .v0) (.fst .v1)) (.fst (.snd .v1)) .none (.snd (.snd .v1)))
-            (.caseOpt (.fst .v0)
-              (.ret (.pair (.inl (.inl (.inl (.inl (.inl .none)))))
-                (.pair (esMk (esG (.fst (.var (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ .zero))))))))))) (.snd .v0) (.bool true))
-                  (.fst (.snd (.var (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ .zero))))))))))))))
-              (.ret (.pair (.inl (.inl (.inl (.inl (.inl (.some (.snd .v0)))))))
-                (.pair (esMk (cRecordE L Δ .v2 (.fst .v3) (.fst .v0)
-                  (.pair (.pair (.fst .v3) (.pair (pGet (cGsEpoch .v2) (.fst .v3)) (.add (pGet (cGsIdx .v2) (.fst .v3)) (.nat 1))))
-                    (.pair (.fst (.snd .v3)) (.snd .v0))) (.bool false))
-                  (.snd .v1) (esAbort (.fst (.var (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ .zero)))))))))))))
-                  (.fst (.snd (.var (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ .zero))))))))))))))))))).eval ρ_tr) =
-      Prod.map id (Prod.map (esEnc vpTblEnc hsEncFn) id) <$>
-        (do let (r_1, s') ← (DeliverForge.transmitEBucket hk Δ qep (P, m, r)).run es
-            pure (r_1, s', if (!es.g.win && s'.g.win) = true then winIfFlip else winEp)) := by
-  have hSelfNoFlip : (!es.g.win && es.g.win) = false := by cases es.g.win <;> rfl
-  have hAbEval : (esAbort (O' := OO) (.fst .v6)).eval ρ_tr = es.abort := by rw [esAbort, snd_eval, snd_eval, hEs]; rfl
-  have hGEval : (esG (O' := OO) (.fst .v6)).eval ρ_tr = cGsEnc vpTblEnc es.g := by rw [esG, fst_eval, hEs]; rfl
-  have hWinEval : (cGsWin (O' := OO) (esG (.fst .v6))).eval ρ_tr = es.g.win := by unfold cGsWin; simp only [Expr.eval, hGEval]; rfl
-  rw [eval_ite, orE_eval, hAbEval, hWinEval]; unfold DeliverForge.transmitEBucket abortE; rw [StateT.run_bind, StateT.run_get, pure_bind]
-  by_cases hab : (es.abort || es.g.win)
-  · simp only [hab, ↓reduceIte, eval_ret, StateT.run_pure, pure_bind, map_pure, hSelfNoFlip, Bool.false_eq_true, pair_eval, inl_eval, hEs, hW]; rfl
-  · simp only [hab, Bool.false_eq_true, ↓reduceIte]
-    rw [eval_caseOpt, cEpMgmtE_eval vpTblEnc (O' := OO) Δ qep _ _ _ _ es.g P hGEval hP,
-      show (isSomeE (O' := OO) (.snd (.snd .v0))).eval ρ_tr = r.isSome by
-        unfold isSomeE; dsimp only [Expr.eval]; rw [show (Expr.v0.eval ρ_tr).2.2 = r from hR]; cases r <;> rfl]
-    rcases hep : es.g.epMgmt Δ qep P r.isSome with _ | s₁
-    · simp only [Option.map_none, eval_ret, StateT.run_pure, pure_bind, map_pure, hSelfNoFlip, Bool.false_eq_true, ↓reduceIte, pair_eval, inl_eval, hEs, hW]; rfl
-    · simp only [Option.map_some]
-      have hw1 : s₁.win = es.g.win := by
-        unfold SM.GameState.epMgmt at hep; split_ifs at hep <;> cases hep <;> simp [SM.GameState.leak]
-      have hP' : (ρ_tr.get .zero).1 = partyEnc P := hP
-      have hM' : (ρ_tr.get .zero).2.1 = m := hM
-      rw [eval_bind, vSendC_eval hDefaultE hsEncFn HBounded hkC hk hHk
-        (esH (O' := OO) (.fst .v7)) .v0 (.fst .v1) (pGet (cGsSt .v0) (.fst .v1)) (.fst (.snd .v1)) .none (.snd (.snd .v1))
-        (Env.cons (cGsEnc vpTblEnc s₁) ρ_tr) es.h s₁ P (s₁.st P) m none r hHB
-        (by unfold esH; rw [fst_eval, snd_eval]; exact congrArg (fun x => x.2.1) hEs) rfl hP
-        (by simp [pGet, cGsSt, Expr.eval, Expr.v0, Expr.v1, hP', cGsEnc]; cases P <;> rfl) hM rfl hR,
-        bind_map_left, map_bind, run_liftH_bind, bind_assoc, map_bind]
-      refine bind_congr fun ⟨vsRes, h'⟩ => ?_
-      rcases vsRes with _ | ⟨st', ct⟩
-      · dsimp only [Option.map_none, Prod.map_apply, id_eq]; rw [eval_caseOpt_none' rfl]
-        simp only [eval_ret, StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind, map_pure, hSelfNoFlip, Bool.false_eq_true, ↓reduceIte, esMk, pair_eval, inl_eval]
-        have hG8 : (esG (O' := OO) (.fst (.var (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ .zero))))))))))).eval
-            (Env.cons (t := .prod (.opt (.prod (@vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT) hdrCtTy)) hsT)
-              (none, hsEncFn h') (Env.cons (cGsEnc vpTblEnc s₁) ρ_tr)) = cGsEnc vpTblEnc es.g := hGEval
-        have hW8 : (Expr.fst (.snd (Expr.var (O := OO) (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ .zero))))))))))).eval
-            (Env.cons (t := .prod (.opt (.prod (@vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT) hdrCtTy)) hsT)
-              (none, hsEncFn h') (Env.cons (cGsEnc vpTblEnc s₁) ρ_tr)) = winEp := hW
-        rw [hG8, hW8]; rfl
-      · dsimp only [Option.map_some, Prod.map_apply, id_eq]; rw [eval_caseOpt_some' rfl]
-        have hNoFlip : (!es.g.win && (s₁.record Δ P st' ⟨⟨P, s₁.epoch P, s₁.idx P + 1⟩, m, ct⟩ false).win) = false := by simp [SM.GameState.record, hw1]
-        simp only [eval_ret, map_pure, StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind, hNoFlip, Bool.false_eq_true, ↓reduceIte, esMk, pair_eval]
-        set ρ_out := Env.cons (t := .prod (@vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT) hdrCtTy) (vpTblEnc st', ct)
-          (Env.cons (t := .prod (.opt (.prod (@vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT) hdrCtTy)) hsT)
-            (some (vpTblEnc st', ct), hsEncFn h') (Env.cons (cGsEnc vpTblEnc s₁) ρ_tr))
-        rw [cRecordE_eval vpTblEnc (O' := OO) L Δ .v2 (.fst .v3) (.fst .v0) _ (.bool false) ρ_out
-          s₁ P st' ⟨⟨P, s₁.epoch P, s₁.idx P + 1⟩, m, ct⟩ ((epMgmt_lists_eq hep).2.2.1 ▸ hBound.comp_le) rfl hP rfl
-          (by simp [ρ_out, pGet, cGsEpoch, cGsIdx, Expr.eval, Expr.v0, Expr.v2, Expr.v3, hP', hM', cGsEnc]; cases P <;> rfl)]
-        have hA9 : (esAbort (O' := OO) (.fst (.var (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ .zero)))))))))))).eval ρ_out = es.abort := hAbEval
-        have hW9 : (Expr.fst (.snd (Expr.var (O := OO) (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ .zero)))))))))))).eval ρ_out = winEp := hW
-        rw [hA9, hW9]; rfl
-
-private theorem rdecDF_bucketCorr_branch_eval {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
-    {I' : Iface S (unifSpec + TSpec)} {γvT svT ssvT rsvT hsT : Ty S} {HS : Type}
-    [DecidableEq T] [DecidableEq M] [DecidableEq E] [Inhabited E]
-    (hsEncFn : HS → hsT.denote) (HBounded : HS → Prop) {HBoundedPost : HS → Prop}
-    (hkC : HooksC OO I' γvT svT ssvT rsvT hsT)
-    (hk : Hooks TSpec HS Γ T RSt SS RS M E CCoins γvT.denote svT.denote ssvT.denote rsvT.denote)
-    (hHk : HooksCAgrees hsEncFn HBounded (HBoundedPost := HBoundedPost) (VROk := fun _ => True) hkC hk)
-    (L : ℕ) {Γ_t : List (Ty S)} {τ₁ : Ty S}
-    (es : EState (VP γvT.denote T svT.denote ssvT.denote rsvT.denote) M (Header T × E) HS)
-    (winEp : Option ℕ) (P : Party) (hHB : HBounded es.h) (hBound : SMStateBoundedEngine L es.g) (winIfFlip : Option ℕ)
-    (ρ_c : Env (.bool :: τ₁ :: .prod (esTy (@vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT) hsT) (.prod (.opt .nat) smQDF) :: Γ_t))
-    (hP : (Expr.v0 (O := OO)).eval ρ_c = partyEnc P)
-    (hEs : (Expr.fst (Expr.v2 (O := OO))).eval ρ_c = esEnc vpTblEnc hsEncFn es)
-    (hW : (Expr.fst (.snd (Expr.v2 (O := OO)))).eval ρ_c = winEp) :
-    ((fun p => ((smCDF).rdec (.inl (.inr P)) p.1, p.2)) <$>
-      (Comp.ite (O := OO) (I := I') (orE (esAbort (.fst .v2)) (orE (cGsWin (esG (.fst .v2))) (.not (cCorrAllowedPaperE L (esG (.fst .v2)) .v0))))
-        (.ret (.pair (.inl (.inr .none)) (.pair (.fst .v2) (.fst (.snd .v2)))))
-        (.bind (hkC.reveal (esH (.fst .v2)) (esG (.fst .v2)) .v0 (pGet (cGsSt (esG (.fst .v2))) .v0))
-          (.caseOpt (.fst .v0)
-            (.ret (.pair (.inl (.inr .none)) (.pair (esMk (esG (.fst .v3)) (.snd .v0) (.bool true)) (.fst (.snd .v3)))))
-            (.ret (.pair (.inl (.inr (.some .v0))) (.pair (esMk (cAfterCorrE L (esG (.fst .v4)) .v2) (.snd .v1) (esAbort (.fst .v4))) (.fst (.snd .v4)))))))).eval ρ_c) =
-      Prod.map id (Prod.map (esEnc vpTblEnc hsEncFn) id) <$>
-        (do let (r_1, s') ← (DeliverForge.corrEPaperBucket hk P).run es
-            pure (r_1, s', if (!es.g.win && s'.g.win) = true then winIfFlip else winEp)) := by
-  have hSelfNoFlip : (!es.g.win && es.g.win) = false := by cases es.g.win <;> rfl
-  have hAbEval : (esAbort (O' := OO) (.fst .v2)).eval ρ_c = es.abort := by rw [esAbort, snd_eval, snd_eval, hEs]; rfl
-  have hGEval : (esG (O' := OO) (.fst .v2)).eval ρ_c = cGsEnc vpTblEnc es.g := by rw [esG, fst_eval, hEs]; rfl
-  have hWinEval : (cGsWin (O' := OO) (esG (.fst .v2))).eval ρ_c = es.g.win := by unfold cGsWin; simp only [Expr.eval, hGEval]; rfl
-  rw [eval_ite, orE_eval, orE_eval, not_eval, hAbEval, hWinEval,
-    cCorrAllowedPaperE_eval vpTblEnc (O' := OO) L _ _ _ es.g P hBound.chall_le hGEval hP, ← Bool.or_assoc]
-  unfold DeliverForge.corrEPaperBucket abortE; rw [StateT.run_bind, StateT.run_get, pure_bind]
-  by_cases href : (es.abort || es.g.win || !(es.g.corrAllowedPaper P))
-  · simp only [href, ↓reduceIte, eval_ret, StateT.run_pure, pure_bind, map_pure, hSelfNoFlip, Bool.false_eq_true, pair_eval, inl_eval, inr_eval, hEs, hW]; rfl
-  · simp only [href, Bool.false_eq_true, ↓reduceIte, eval_bind]
-    rw [hHk.reveal_eval _ _ _ _ _ es.h es.g P (es.g.st P) hHB (by rw [esH, fst_eval, snd_eval, hEs]; rfl) hGEval hP
-        (by simp [pGet, cGsSt, Expr.eval, hGEval, hP, cGsEnc]; cases P <;> rfl),
-      bind_map_left, map_bind, run_liftH_bind, bind_assoc, map_bind]
-    refine bind_congr fun ⟨revRes, h'⟩ => ?_
-    rcases revRes with _ | stOut
-    · dsimp only [Option.map_none, Prod.map_apply, id_eq]; rw [eval_caseOpt_none' rfl]
-      simp only [eval_ret, StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind, map_pure, hSelfNoFlip, Bool.false_eq_true, ↓reduceIte, esMk, pair_eval, inl_eval, inr_eval]
-      have hG3 : (esG (O' := OO) (.fst .v3)).eval (Env.cons (t := .prod (.opt (ckaPsTy (KC := KC) (Γ := Γ) (CCoins := CCoins) (T := T) (I := I)
-          (KR := KR) (RSt := RSt) (K := K) (SS := SS) (RS := RS) (M := M) (E := E))) hsT) (none, hsEncFn h') ρ_c) = cGsEnc vpTblEnc es.g := hGEval
-      have hW3 : (Expr.fst (.snd (Expr.v3 (O := OO)))).eval (Env.cons (t := .prod (.opt (ckaPsTy (KC := KC) (Γ := Γ) (CCoins := CCoins) (T := T) (I := I)
-          (KR := KR) (RSt := RSt) (K := K) (SS := SS) (RS := RS) (M := M) (E := E))) hsT) (none, hsEncFn h') ρ_c) = winEp := hW
-      rw [hG3, hW3]; rfl
-    · dsimp only [Option.map_some, Prod.map_apply, id_eq]; rw [eval_caseOpt_some' rfl]
-      have hNoFlip : (!es.g.win && (es.g.afterCorr P).win) = false := by simp [SM.GameState.afterCorr, SM.GameState.leak]
-      simp only [eval_ret, map_pure, StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind, hNoFlip, Bool.false_eq_true, ↓reduceIte, esMk, pair_eval]
-      set ρ_out := Env.cons (ckaPsEnc stOut) (Env.cons (t := .prod (.opt (ckaPsTy (KC := KC) (Γ := Γ) (CCoins := CCoins) (T := T) (I := I)
-          (KR := KR) (RSt := RSt) (K := K) (SS := SS) (RS := RS) (M := M) (E := E))) hsT) (some (ckaPsEnc stOut), hsEncFn h') ρ_c)
-      rw [cAfterCorrE_eval vpTblEnc (O' := OO) L (esG (.fst .v4)) .v2 ρ_out es.g P hBound.trans_le hBound.comp_u hGEval hP]
-      have hA4 : (esAbort (O' := OO) (.fst .v4)).eval ρ_out = es.abort := hAbEval
-      have hW4 : (Expr.fst (.snd (Expr.v4 (O := OO)))).eval ρ_out = winEp := hW
-      rw [hA4, hW4]; dsimp only [ρ_out, Expr.eval, Expr.v0, Env.get_cons_zero, Option.map_some]; simp only [ckaPsDec_ckaPsEnc]; rfl
-
-private theorem rdecDF_bucketHandleDFPaperLocalC_eval {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
-    {I' : Iface S (unifSpec + TSpec)} {γvT svT ssvT rsvT hsT : Ty S} {HS : Type}
-    [DecidableEq T] [DecidableEq M] [DecidableEq E] [Inhabited E] (hDefaultE : defaultE = default)
-    (hsEncFn : HS → hsT.denote) (HBounded : HS → Prop) {HBoundedPost : HS → Prop}
-    (hkC : HooksC OO I' γvT svT ssvT rsvT hsT)
-    (hk : Hooks TSpec HS Γ T RSt SS RS M E CCoins γvT.denote svT.denote ssvT.denote rsvT.denote)
-    (hHk : HooksCAgrees hsEncFn HBounded (HBoundedPost := HBoundedPost) (VROk := fun _ => True) hkC hk)
-    (L Δ qep maxSkip : ℕ) (cfgC : ConfigEC OO) (cfg : Config M) (hCfg : ConfigECAgrees cfgC cfg)
-    (hCfgWin : cfg.deliverWin = false) (heqT : eqT = (· == ·)) (heqM : eqM = (· == ·)) (heqE : eqE = (· == ·)) {Γ'}
-    (st : Expr OO Γ' (.prod (esTy (@vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT) hsT) (.opt .nat)))
-    (qE : Expr OO Γ' smQDF) (ρ : Env Γ')
-    (es : EState (VP γvT.denote T svT.denote ssvT.denote rsvT.denote) M (Header T × E) HS) (winEp : Option ℕ)
-    (q : (SM.specDF (PartyState Γ T RSt SS RS) M CCoins (Header T × E)).Domain)
-    (hHB : HBounded es.h) (hBound : SMStateBoundedEngine L es.g)
-    (hst : st.eval ρ = (esEnc vpTblEnc hsEncFn es, winEp)) (hq : qE.eval ρ = (smCDF).qenc q) :
-    ((fun p => ((smCDF).rdec q p.1, p.2)) <$> (bucketHandleDFPaperLocalC hkC L Δ qep maxSkip cfgC st qE).eval ρ) =
-      Prod.map id (Prod.map (esEnc vpTblEnc hsEncFn) id) <$>
-        (DeliverForge.implEDFPaperBucket hk Δ qep maxSkip cfg (.inr q)).run (es, winEp) := by
-  have hSelfNoFlip : (!es.g.win && es.g.win) = false := by cases es.g.win <;> rfl
-  unfold bucketHandleDFPaperLocalC DeliverForge.implEDFPaperBucket DeliverForge.withWinEpDF
-  dsimp only [StateT.run_mk]; rw [eval_bind_ret]
-  rw [show (Expr.pair (.fst st) (.pair (.snd st) qE)).eval ρ = (esEnc vpTblEnc hsEncFn es, winEp, (smCDF).qenc q) by simp [Expr.eval, hst, hq]]
-  rcases q with ((((⟨P, m, r⟩ | ⟨P, m₀, m₁, r⟩) | ⟨P, c⟩) | ⟨P, c⟩) | P) | ⟨P, c, c'⟩
-  · rw [eval_caseSum_inl' rfl, eval_caseSum_inl' rfl, eval_caseSum_inl' rfl, eval_caseSum_inl' rfl, eval_caseSum_inl' rfl, eval_bind_ret]
-    exact rdecDF_bucketTransmit_branch_eval hDefaultE hsEncFn HBounded hkC hk hHk L Δ qep es winEp P m r hHB hBound none _ rfl rfl rfl rfl rfl
-  · rw [eval_caseSum_inl' rfl, eval_caseSum_inl' rfl, eval_caseSum_inl' rfl, eval_caseSum_inl' rfl, eval_caseSum_inr' rfl]
-    unfold DeliverForge.implEDFPaperBucketRaw DeliverForge.challEBucket; rw [eval_ret, map_pure]
-    simp only [QueryImpl.add_apply_inl, QueryImpl.add_apply_inr, StateT.run_pure, pure_bind, map_pure, hSelfNoFlip, Bool.false_eq_true, ↓reduceIte, Expr.eval, Expr.v5, Env.get_cons_zero, Env.get_cons_succ]; rfl
-  · rw [eval_caseSum_inl' rfl, eval_caseSum_inl' rfl, eval_caseSum_inl' rfl, eval_caseSum_inr' rfl, eval_bind,
-      deliverEC_eval hsEncFn HBounded hkC hk hHk L maxSkip cfgC cfg hCfg heqT heqM heqE _ _ _ es P c hHB hBound (fun _ _ _ => trivial) rfl rfl]
-    change _ = Prod.map id (Prod.map (esEnc vpTblEnc hsEncFn) id) <$>
-      (do let (r_1, s') ← (deliverE hk maxSkip cfg (P, c)).run es; pure (r_1, s', if (!es.g.win && s'.g.win) = true then none else winEp))
-    simp only [map_eq_bind_pure_comp, bind_assoc, pure_bind, Function.comp_apply]
-    refine OracleComp.bind_congr_of_forall_mem_support ((deliverE hk maxSkip cfg (P, c)).run es) fun ⟨out, es'⟩ hmem => ?_
-    have hNoFlip : (!es.g.win && es'.g.win) = false := by rw [deliverE_win_eq_of_deliverWin_false' hk cfg hCfgWin es (P, c) (out, es') hmem]; cases es.g.win <;> rfl
-    rcases out with _ | (_ | m') <;> simp only [eval_ret, pure_bind, hNoFlip, Bool.false_eq_true, ↓reduceIte] <;> rfl
-  · rw [eval_caseSum_inl' rfl, eval_caseSum_inl' rfl, eval_caseSum_inr' rfl, eval_bind,
-      injectEC_eval hsEncFn HBounded hkC hk hHk L Δ qep cfgC cfg hCfg heqT heqE _ _ _ es P c hHB hBound (fun _ _ _ => trivial) rfl rfl]
-    change _ = Prod.map id (Prod.map (esEnc vpTblEnc hsEncFn) id) <$>
-      (do let (r_1, s') ← (injectE hk Δ qep cfg (P, c)).run es; pure (r_1, s', if (!es.g.win && s'.g.win) = true then some c.1.1 else winEp))
-    simp only [map_eq_bind_pure_comp, bind_assoc, pure_bind, Function.comp_apply]
-    refine bind_congr fun ⟨out, es'⟩ => ?_; rcases out with _ | (_ | m') <;> (simp only [eval_ret, pure_bind, Function.comp_apply]; rfl)
-  · rw [eval_caseSum_inl' rfl, eval_caseSum_inr' rfl]
-    exact rdecDF_bucketCorr_branch_eval hsEncFn HBounded hkC hk hHk L es winEp P hHB hBound none _ rfl rfl rfl
-  · rw [eval_caseSum_inr' rfl, eval_bind,
-      deliverForgeEC_eval hsEncFn HBounded hkC hk hHk L Δ qep cfgC cfg hCfg heqT heqE _ _ _ es P c c' hHB hBound (fun _ _ _ => trivial) rfl rfl]
-    change _ = Prod.map id (Prod.map (esEnc vpTblEnc hsEncFn) id) <$>
-      (do let (r_1, s') ← (DeliverForge.deliverForgeE hk Δ qep cfg (P, c, c')).run es; pure (r_1, s', if (!es.g.win && s'.g.win) = true then some c'.1.1 else winEp))
-    simp only [map_eq_bind_pure_comp, bind_assoc, pure_bind, Function.comp_apply]
-    refine bind_congr fun ⟨out, es'⟩ => ?_; rcases out with _ | (_ | m') <;> (simp only [eval_ret, pure_bind, Function.comp_apply]; rfl)
-
-private theorem mem_support_withWinEpDF' {ι : Type} {TSpec : OracleSpec.{0, 0} ι} {St Msg Coins C S' : Type}
-    (ctEpoch : C → ℕ) (hasWin : S' → Bool) (impl : QueryImpl (unifSpec + SM.specDF St Msg Coins C) (StateT S' (TComp TSpec)))
-    (q : (unifSpec + SM.specDF St Msg Coins C).Domain) (s : S') (winEp : Option ℕ)
-    (u : (unifSpec + SM.specDF St Msg Coins C).Range q) (s₁ : S') (winEp₁ : Option ℕ)
-    (hmem : (u, (s₁, winEp₁)) ∈ support ((DeliverForge.withWinEpDF ctEpoch hasWin impl q).run (s, winEp))) :
-    (u, s₁) ∈ support ((impl q).run s) := by
-  unfold DeliverForge.withWinEpDF at hmem; dsimp only [StateT.run_mk] at hmem
-  rw [mem_support_bind_iff] at hmem; obtain ⟨⟨r', s'⟩, hr, hp⟩ := hmem
-  simp only [support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hp; rcases hp with ⟨rfl, rfl, _⟩; exact hr
-
-private theorem simulateQ_implEDFPaperBucket_multi_eval
-    [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E] [Inhabited E]
-    [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR RSt I K) (fs : FSAEADScheme K SS RS (Header T) M E)
-    (L B B_q Δcka Δbucket qep : ℕ) (tL : Option ℕ) (par la : Bool) (hB1 : B_q + 1 ≤ L)
-    (hSend : ckaSend = cka.send) (hRecv : ckaReceive = cka.receive) (hPrngUp : prngUp = prng.up)
-    (hFsInitS : fsInitSender = fs.initSender) (hFsInitR : fsInitReceiver = fs.initReceiver) (hFsSend : fsSend = fs.send)
-    (heqT : eqT = (· == ·)) (heqI : eqI = (· == ·)) (heqM : eqM = (· == ·)) (heqE : eqE = (· == ·)) (hDefaultE : defaultE = default)
-    (hSampCCoins : sampCCoins = ($ᵗ CCoins : ProbComp CCoins)) (hSampI : sampI = ($ᵗ I : ProbComp I)) (hSampK : sampK = ($ᵗ K : ProbComp K))
-    (hFsRecvB : ∀ rs hdr e, (fsReceive rs hdr e).map (fun (rs', i, m) => (rs', min i B, m)) = fs.receive rs hdr e) :
-    ∀ {α : Type} {oa : OracleComp (unifSpec + SM.specDF (PartyState Γ T RSt SS RS) M CCoins (Header T × E)) α} {qAdv : ℕ},
-      oa.IsQueryBoundP (isGameQuery (G := SM.specDF (PartyState Γ T RSt SS RS) M CCoins (Header T × E))) qAdv →
-      ∀ (es : EState (VP Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ)) M (Header T × E) (FSMultiDFBucketState T RSt K I E)) (winEp : Option ℕ),
-        FSMultiDFBucketStepBounded B_q qAdv es.h → SMEngineInv L B_q qAdv es.g →
-        (simulateQ (handlerImpl (C := smCDF) (bucketHandleDFPaperLocalC
-            (hooksMB L B Δcka Δbucket qep tL par la)
-            L (2 + Δcka) qep fs.maxSkip (cfgMB Δbucket tL par) .v0 .v1)) oa).run (esEnc vpMEnc hsBEnc es, winEp) =
-          (Prod.map id (Prod.map (esEnc vpMEnc hsBEnc) id) <$>
-            (simulateQ (DeliverForge.implEDFPaperBucket (hooksFSMultiDFBucketPaper L cka prng fs Δcka Δbucket qep tL par la)
-              (2 + Δcka) qep fs.maxSkip (bucketAuthCfgGen Δbucket tL par)) oa).run (es, winEp)) ∧
-        ∀ res ∈ support ((simulateQ (DeliverForge.implEDFPaperBucket
-            (hooksFSMultiDFBucketPaper L cka prng fs Δcka Δbucket qep tL par la)
-            (2 + Δcka) qep fs.maxSkip (bucketAuthCfgGen Δbucket tL par)) oa).run (es, winEp)),
-          SMEngineInv L B_q 0 res.2.1.g := fun {_ _ _} hoa es winEp hHB hInv =>
-  let hHk := hooksFSMultiDFBucketPaperC_agrees (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-    (prngInit := prngInit) (eqM := eqM) (lam := lam) (defaultE := defaultE) (sampKR := sampKR) (sampKC := sampKC)
-    cka prng fs L B Δcka Δbucket qep tL par la hSend hRecv hPrngUp hFsInitS hFsInitR hFsSend
-    heqT heqI heqE hSampCCoins hSampI hSampK hFsRecvB
-  let hCfg := bucketParPaperAuthCfgEC_agrees (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-    (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
-    (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver) (fsSend := fsSend)
-    (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI) (eqM := eqM) (eqE := eqE)
-    (lam := lam) (defaultE := defaultE) (M := M) Δbucket tL par
-  let hGen := simulateQ_df_eval_generic (Prod.map (esEnc vpMEnc hsBEnc) id)
-    (fun m s => FSMultiDFBucketStepBounded B_q m s.1.h ∧ SMEngineInv L B_q m s.1.g)
-    (fun h => ⟨h.1.mono (Nat.zero_le _), h.2.mono (Nat.zero_le _)⟩)
-    (bucketHandleDFPaperLocalC (hooksMB L B Δcka Δbucket qep tL par la)
-      L (2 + Δcka) qep fs.maxSkip (cfgMB Δbucket tL par) .v0 .v1)
-    (DeliverForge.implEDFPaperBucket (hooksFSMultiDFBucketPaper L cka prng fs Δcka Δbucket qep tL par la)
-      (2 + Δcka) qep fs.maxSkip (bucketAuthCfgGen Δbucket tL par))
-    (fun _ _ => by simp [DeliverForge.implEDFPaperBucket, DeliverForge.withWinEpDF,
-      DeliverForge.implEDFPaperBucketRaw, coinsE, StateT.run_mk, StateT.run_lift, map_eq_bind_pure_comp, bind_assoc])
-    (fun _ s t h => rdecDF_bucketHandleDFPaperLocalC_eval hDefaultE _ (FSMultiDFBucketHBounded L) _ _ hHk
-      L (2 + Δcka) qep fs.maxSkip _ _ hCfg rfl heqT heqM heqE .v0 .v1 _ s.1 s.2 t (h.1.toHBounded hB1) h.2.toBoundedEngine rfl rfl)
-    (fun _ s t u s₁ h hmem => by
-      unfold DeliverForge.implEDFPaperBucket at hmem
-      have hRaw := mem_support_withWinEpDF' (fun c : Header T × E => c.1.1) (fun es => es.g.win) _ (.inr t) s.1 s.2 u s₁.1 s₁.2 hmem
-      exact ⟨implEDFPaperBucketRaw_stepBounded L B_q cka prng fs (bucketAuthCfgGen Δbucket tL par) Δcka Δbucket tL par la s.1 t h.2 h.1 (u, s₁.1) hRaw,
-        implEDFPaperBucketRaw_inv_sm _ (bucketAuthCfgGen Δbucket tL par) s.1 t h.2 (u, s₁.1) hRaw⟩)
-    hoa (es, winEp) ⟨hHB, hInv⟩
-  ⟨hGen.1, fun res hm => (hGen.2 res hm).2⟩
 
 private def initFSMultiDFBucketPaperRaw [DecidableEq I] [SampleableType KR] [SampleableType KC] [SampleableType I] [SampleableType K]
     (L : ℕ) (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR RSt I K) (fs : FSAEADScheme K SS RS (Header T) M E)
@@ -3986,23 +2504,6 @@ private def initFSMultiDFBucketPaperRaw [DecidableEq I] [SampleableType KR] [Sam
   let rsv0 : RS ⊕ ℕ := match optIdx with | none => .inl (fs.initReceiver kVal) | some sIdx => .inr sIdx
   let pAB := mkParties (T := T) (cka.initA kc) (cka.initB kc) σ ssv0 rsv0
   return { g := { st := fun | .A => pAB.1 | .B => pAB.2, b := b }, h := h₂, abort := false }
-
-private theorem engRunDFPaperBucket_initFSMultiDFBucketPaper_eq
-    [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E] [Inhabited E]
-    [SampleableType KR] [SampleableType KC] [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (L : ℕ) (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR RSt I K) (fs : FSAEADScheme K SS RS (Header T) M E)
-    (lam : I) (Δcka Δbucket qep : ℕ) (tL : Option ℕ) (par la b : Bool)
-    (A : DeliverForge.SchemeAdversaryDF Γ T RSt SS RS M CCoins E) :
-    DeliverForge.engRunDFPaperBucket (hooksFSMultiDFBucketPaper L cka prng fs Δcka Δbucket qep tL par la)
-      (2 + Δcka) qep fs.maxSkip (bucketAuthCfgGen Δbucket tL par)
-      (initFSMultiDFBucketPaper L cka prng fs lam Δbucket qep tL par) {} b A =
-      (do let es₀ ← initFSMultiDFBucketPaperRaw L cka prng fs lam Δbucket qep tL par b
-          let res ← (simulateQ (DeliverForge.implEDFPaperBucket (hooksFSMultiDFBucketPaper L cka prng fs Δcka Δbucket qep tL par la)
-            (2 + Δcka) qep fs.maxSkip (bucketAuthCfgGen Δbucket tL par)) A).run (es₀, none)
-          return some res) := by
-  unfold DeliverForge.engRunDFPaperBucket initFSMultiDFBucketPaper initFSMultiDFBucketPaperRaw
-  simp only [StateT.run_bind, StateT.run_lift, StateT.run_get, StateT.run_set, StateT.run_pure, bind_assoc, pure_bind]
-  refine bind_congr fun _ => bind_congr fun _ => bind_congr fun ⟨⟨_, _, _⟩, _⟩ => rfl
 
 private theorem initFSMultiDFBucketPaperEStateC_eval
     [DecidableEq I] [SampleableType KR] [SampleableType KC] [SampleableType I] [SampleableType K]
@@ -4106,8 +2607,8 @@ private theorem bucketFinishPaperMultiE_eval {ι : Type} {TSpec : OracleSpec.{0,
   cases la
   · simp only [Expr.eval, Bool.false_eq_true, ↓reduceIte]
     rcases winEp with _ | tWin
-    · rw [eval_caseOpt_none' rfl]; rfl
-    · rw [eval_caseOpt_some' rfl]
+    · rw [eval_caseOpt_none rfl]; rfl
+    · rw [eval_caseOpt_some rfl]
       set ρ₂ := Env.cons (t := .nat) tWin (Env.cons (t := mbRedEsTy) (esEnc vpMEnc hsBEnc es, some tWin) ρ)
       change (Comp.ret _).eval ρ₂ = _; rw [eval_ret]; congr 1
       have hAuth := cAuthOKE_eval (vpEncFn := vpMEnc) (O' := OO) L Δ (optNatLit tL) .v0 (esG (.fst .v1)) ρ₂ es.g hLeaks hCorrs rfl
@@ -4117,79 +2618,6 @@ private theorem bucketFinishPaperMultiE_eval {ι : Type} {TSpec : OracleSpec.{0,
   · simp [Expr.eval, Expr.v0, eval_ret, esH, esEnc, fsMultiDFBucketHsEnc, fsMultiDFBucketHsLfWin]
 
 end BucketEvalHelpers2
-
-/-- Evaluation bridge for `redFSAuthDFPaperMultiBucketProgGen` on `fsClamp B fs`. -/
-theorem redFSAuthDFPaperMultiBucketProgGen_eval_clamp
-    {ckaInitA : KC → Γ} {ckaInitB : KC → Γ}
-    {ckaSend : Γ → CCoins → Γ × T × I} {ckaReceive : Γ → T → Γ × I}
-    {prngInit : KR → RSt} {prngUp : RSt → I → RSt × K}
-    {fsInitSender : K → SS} {fsInitReceiver : K → RS}
-    {fsSend : SS → Header T → M → SS × E}
-    {fsReceive : RS → Header T → E → Option (RS × ℕ × M)}
-    {eqT : T → T → Bool} {eqI : I → I → Bool} {eqM : M → M → Bool} {eqE : E → E → Bool}
-    {lam : I} {defaultE : E}
-    {sampKR : ProbComp KR} {sampKC : ProbComp KC} {sampCCoins : ProbComp CCoins}
-    {sampI : ProbComp I} {sampK : ProbComp K}
-    [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E] [Inhabited E]
-    [SampleableType KR] [SampleableType KC] [SampleableType CCoins]
-    [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (L B B_q Δcka Δbucket qep : ℕ) (la : Bool) (tL : Option ℕ) (par : Bool)
-    (hInitA : ckaInitA = cka.initA) (hInitB : ckaInitB = cka.initB)
-    (hSend : ckaSend = cka.send) (hRecv : ckaReceive = cka.receive)
-    (hPrngInit : prngInit = prng.init) (hPrngUp : prngUp = prng.up)
-    (hFsInitS : fsInitSender = fs.initSender) (hFsInitR : fsInitReceiver = fs.initReceiver)
-    (hFsSend : fsSend = fs.send) (hFsRecv : fsReceive = fs.receive)
-    (heqT : eqT = (· == ·)) (heqI : eqI = (· == ·))
-    (heqM : eqM = (· == ·)) (heqE : eqE = (· == ·)) (hDefaultE : defaultE = default)
-    (hSampKR : sampKR = ($ᵗ KR : ProbComp KR)) (hSampKC : sampKC = ($ᵗ KC : ProbComp KC))
-    (hSampCCoins : sampCCoins = ($ᵗ CCoins : ProbComp CCoins))
-    (hSampI : sampI = ($ᵗ I : ProbComp I)) (hSampK : sampK = ($ᵗ K : ProbComp K))
-    (hB1 : B_q + 1 ≤ L) (hBB : B_q * B_q ≤ L * L)
-    (A : DeliverForge.SchemeAdversaryDF Γ T RSt SS RS M CCoins E) (qAdv : ℕ)
-    (hA : DeliverForge.MakesAtMostQueriesDF A qAdv) (hqB : qAdv ≤ B_q) :
-    (redFSAuthDFPaperMultiBucketProgGen (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-        (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
-        (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-        (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-        (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-        (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-        (sampI := sampI) (sampK := sampK)
-        L B Δcka Δbucket qep fs.maxSkip la tL par).eval (fun _ => A) () =
-      redFSAuthDFPaperMultiBucketGen L cka prng (fsClamp B fs) lam Δcka Δbucket qep la tL par A := by
-  have hA' : A.IsQueryBoundP (isGameQuery (G := SM.specDF (PartyState Γ T RSt SS RS) M CCoins (Header T × E))) qAdv :=
-    hA.of_imp (fun x hx => by rcases x with _ | _ <;> simp_all [isGameQuery])
-  have hInit := initFSMultiDFBucketPaperEStateC_eval (ckaSend := ckaSend) (ckaReceive := ckaReceive)
-    (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE) (sampCCoins := sampCCoins)
-    cka prng (fsClamp B fs) hInitA hInitB hPrngInit hPrngUp hFsInitS hFsInitR heqI
-    hSampKR hSampKC hSampI hSampK L Δbucket qep tL par (.bool false) (Env.cons (t := (.unit : Ty S)) () .nil)
-  unfold CostedReduction.eval redFSAuthDFPaperMultiBucketProgGen CostedReduction.impl redFSAuthDFPaperMultiBucketGen; dsimp only
-  rw [eval_bind, hInit, engRunDFPaperBucket_initFSMultiDFBucketPaper_eq]
-  simp only [bind_map_left, eval_ret, Expr.eval, Expr.v0, Env.get_cons_zero, bind_assoc, pure_bind]
-  refine OracleComp.bind_congr_of_forall_mem_support _ fun es₀ hes₀ => ?_
-  have ⟨hHB₀, hInv₀⟩ := initFSMultiDFBucketPaperRaw_inv L B_q qAdv cka prng (fsClamp B fs) lam Δbucket qep tL par false hqB hB1 hBB es₀ hes₀
-  have ⟨hSim, hSimInv⟩ := simulateQ_implEDFPaperBucket_multi_eval (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (prngInit := prngInit)
-    (fsReceive := fsReceive) (lam := lam) (sampKR := sampKR) (sampKC := sampKC) cka prng (fsClamp B fs) L B B_q Δcka Δbucket qep tL par la hB1
-    hSend hRecv hPrngUp hFsInitS hFsInitR hFsSend heqT heqI heqM heqE hDefaultE hSampCCoins hSampI hSampK
-    (fun rs hdr e => by simp [fsClamp, hFsRecv]) hA' es₀ none hHB₀ hInv₀
-  have hms : (fsClamp B fs).maxSkip = fs.maxSkip := rfl; rw [hms] at hSim
-  let IIM := fsaeadMultiHeaderAdIface KC Γ CCoins T I KR RSt K SS RS M E sampKR sampKC sampCCoins sampI sampK
-  let vpMEnc := fsMultiVpEnc (KC := KC) (Γ := Γ) (CCoins := CCoins) (T := T) (I := I) (KR := KR) (RSt := RSt) (K := K) (SS := SS) (RS := RS) (M := M) (E := E)
-  let hsBEnc := fsMultiDFBucketHsEnc (KC := KC) (Γ := Γ) (CCoins := CCoins) (T := T) (I := I) (KR := KR) (RSt := RSt) (K := K) (SS := SS) (RS := RS) (M := M) (E := E)
-  change ((simulateQ (handlerImpl (C := ckaSMCodecDF KC Γ CCoins T I KR RSt K SS RS M E)
-      (bucketHandleDFPaperLocalC (hooksFSMultiDFBucketPaperC L B Δcka Δbucket qep tL par la) L (2 + Δcka) qep fs.maxSkip (bucketParPaperAuthCfgEC Δbucket tL par) .v0 .v1)) A).run
-      (esEnc vpMEnc hsBEnc es₀, none) >>= fun x =>
-    (bucketFinishPaperMultiE (I' := IIM) L (2 + Δcka) la tL .v0).eval (Env.cons x.2 (Env.cons (t := .bool) x.1 .nil))) = _
-  rw [hSim, bind_map_left]
-  refine OracleComp.bind_congr_of_forall_mem_support _ fun ⟨b', es', winEp'⟩ hes' => ?_
-  have hBnd' := (hSimInv (b', (es', winEp')) hes').toBoundedEngine
-  simpa [Prod.map] using bucketFinishPaperMultiE_eval (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend) (ckaReceive := ckaReceive)
-    (prngInit := prngInit) (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-    (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI) (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-    (I' := IIM) L (2 + Δcka) la tL .v0
-    (Env.cons (t := fsMultiDFBucketRedEsTy KC Γ CCoins T I KR RSt K SS RS M E) (esEnc vpMEnc hsBEnc es', winEp') (Env.cons (t := .bool) b' .nil))
-    es' winEp' hBnd'.leaks_le hBnd'.corrs_le rfl
 
 private theorem hooksFSMultiDFBucketPaper_startRecv_step {MK C : Type}
     [DecidableEq T] [DecidableEq I] [DecidableEq C] [SampleableType CCoins] [SampleableType I] [SampleableType K]
@@ -4404,90 +2832,6 @@ private theorem implEDFPaperBucketRaw_fsClamp_eq_of_hooks {MK C : Type}
         · simp only [hbad, ↓reduceIte]
         · simp only [hbad, Bool.false_eq_true, ↓reduceIte, run_liftH_bind]; rw [hvRecv es.g P (es.g.st P) c' none es.h (hVR P), hCommit]
 
-private theorem implEDFPaperBucketRaw_fsClamp_eq {MK C : Type}
-    [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq C] [Inhabited C]
-    [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (L : ℕ) (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR RSt I K)
-    (ae : AEADScheme MK (ℕ × Header T) M C) (G : ℕ → PRGScheme K (K × MK)) (maxSkip B B_q q Δcka Δbucket qep : ℕ)
-    (tL : Option ℕ) (par la : Bool) (cfg : Config M) (hB : (B_q + 1) * (maxSkip + 1) ≤ B)
-    (es : EState (VP Γ T RSt (FSAEAD.RatchetSenderState K ⊕ ℕ) (FSAEAD.RatchetReceiverState K MK ⊕ ℕ)) M (Header T × (ℕ × C))
-      (FSMultiDFBucketState T RSt K I (ℕ × C)))
-    (t : (SM.specDF (PartyState Γ T RSt (FSAEAD.RatchetSenderState K) (FSAEAD.RatchetReceiverState K MK)) M CCoins (Header T × (ℕ × C))).Domain)
-    (hVR : SMVRInv (FSVROkMultiStep maxSkip) B_q (q + 1) es.g) :
-    (DeliverForge.implEDFPaperBucketRaw (hooksFSMultiDFBucketPaper L cka prng (fsClamp B (FSAEAD.fromAEADPRG ae G maxSkip))
-          Δcka Δbucket qep tL par la) (2 + Δcka) qep maxSkip cfg (.inr t)).run es =
-      (DeliverForge.implEDFPaperBucketRaw (hooksFSMultiDFBucketPaper L cka prng (FSAEAD.fromAEADPRG ae G maxSkip)
-          Δcka Δbucket qep tL par la) (2 + Δcka) qep maxSkip cfg (.inr t)).run es :=
-  let hk₁ := hooksFSMultiDFBucketPaper L cka prng (fsClamp B (FSAEAD.fromAEADPRG ae G maxSkip)) Δcka Δbucket qep tL par la
-  let hk₂ := hooksFSMultiDFBucketPaper L cka prng (FSAEAD.fromAEADPRG ae G maxSkip) Δcka Δbucket qep tL par la
-  implEDFPaperBucketRaw_fsClamp_eq_of_hooks hk₁ hk₂ maxSkip B_q q (2 + Δcka) qep cfg
-    (by unfold vSend; rfl) rfl rfl
-    (vRecv_fsClamp_of_hooks hk₁ hk₂ maxSkip (B_q - (q + 1)) (fun _ _ _ _ => rfl)
-      (hooksFSMultiDFBucketPaper_startRecv_step L cka prng ae G maxSkip Δcka Δbucket qep tL par la)
-      (hooksFSMultiDFBucketPaper_fsRecv_fsClamp_eq L cka prng ae G maxSkip B (B_q - (q + 1)) Δcka Δbucket qep tL par la
-        ((Nat.mul_le_mul_right _ (Nat.add_le_add_right (Nat.sub_le _ _) 1)).trans hB))) es t hVR
-
-private theorem implEDFPaperBucketRaw_vrInv [DecidableEq T] [DecidableEq M] [DecidableEq E] [Inhabited E]
-    {ι : Type} {TSpec : OracleSpec.{0, 0} ι} {γV σV ssV rsV HS : Type} {VROkStep : ℕ → rsV → Prop}
-    (hk : Hooks TSpec HS Γ T RSt SS RS M E CCoins γV σV ssV rsV) (hVRHk : HooksVRInv VROkStep hk)
-    {L B q Δ qep maxSkip : ℕ} (cfg : Config M) (es : EState (VP γV T σV ssV rsV) M (Header T × E) HS)
-    (t : (SM.specDF (PartyState Γ T RSt SS RS) M CCoins (Header T × E)).Domain)
-    (hInv : SMEngineInv L B (q + 1) es.g) (hVR : SMVRInv VROkStep B (q + 1) es.g) :
-    ∀ res ∈ support ((DeliverForge.implEDFPaperBucketRaw hk Δ qep maxSkip cfg (.inr t)).run es),
-      SMVRInv VROkStep B q res.2.g := by
-  have hVRQ : SMVRInv VROkStep B q es.g := SMVRInv.mono (VROkStep := VROkStep) hVRHk.mono (Nat.le_succ q) hVR
-  rcases t with ((((⟨P, m, r⟩ | ⟨P, m₀, m₁, r⟩) | ⟨P, c⟩) | ⟨P, c⟩) | P) | arg
-  · intro ⟨out, es'⟩ hmem; change (out, es') ∈ support ((DeliverForge.transmitEBucket hk Δ qep (P, m, r)).run es) at hmem
-    unfold DeliverForge.transmitEBucket abortE at hmem; simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
-    by_cases hab : (es.abort || es.g.win)
-    · simp only [hab, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem; rcases hmem with ⟨_, rfl⟩; exact hVRQ
-    · simp only [hab, Bool.false_eq_true, ↓reduceIte] at hmem; rcases hep : es.g.epMgmt Δ qep P r.isSome with _ | s₁
-      · simp only [hep, StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem; rcases hmem with ⟨_, rfl⟩; exact hVRQ
-      · simp only [hep, run_liftH_bind, mem_support_bind_iff] at hmem; obtain ⟨⟨vsRes, h'⟩, hvs, hmem⟩ := hmem
-        rcases vsRes with _ | ⟨st', ct⟩ <;>
-          (simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem; rcases hmem with ⟨_, rfl⟩)
-        · exact hVRQ
-        · have hst_eq := Engine.epMgmt_st_eq hep; have hvR_eq := vSend_vR_eq hk s₁ P (s₁.st P) m none r es.h (some (st', ct), h') hvs st' ct rfl
-          intro Q t₀ v₀ hv₀; simp only [SM.GameState.record] at hv₀
-          by_cases hQP : Q = P
-          · subst hQP; simp only [Function.update_self, hvR_eq, hst_eq] at hv₀; exact hVRQ Q t₀ v₀ hv₀
-          · simp only [Function.update_of_ne hQP, hst_eq] at hv₀; exact hVRQ Q t₀ v₀ hv₀
-  · intro ⟨out, es'⟩ hmem; change (out, es') ∈ support ((DeliverForge.challEBucket (P, m₀, m₁, r)).run es) at hmem
-    simp only [DeliverForge.challEBucket, StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem; rcases hmem with ⟨_, rfl⟩; exact hVRQ
-  · exact implE_vrInv hk hVRHk (Δ := Δ) (qep := qep) (maxSkip := maxSkip) cfg (⟨false, none, 0⟩ : Mode).policy es (.inl (.inl (.inr (P, c)))) hInv hVR
-  · exact implE_vrInv hk hVRHk (Δ := Δ) (qep := qep) (maxSkip := maxSkip) cfg (⟨false, none, 0⟩ : Mode).policy es (.inl (.inr (P, c))) hInv hVR
-  · intro ⟨out, es'⟩ hmem; change (out, es') ∈ support ((DeliverForge.corrEPaperBucket hk P).run es) at hmem
-    unfold DeliverForge.corrEPaperBucket abortE at hmem; simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
-    by_cases href : (es.abort || es.g.win || !(es.g.corrAllowedPaper P))
-    · simp only [href, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem; rcases hmem with ⟨_, rfl⟩; exact hVRQ
-    · simp only [href, Bool.false_eq_true, ↓reduceIte, run_liftH_bind, mem_support_bind_iff] at hmem; obtain ⟨⟨revRes, h'⟩, _, hmem⟩ := hmem
-      rcases revRes with _ | st <;>
-        (simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem; rcases hmem with ⟨_, rfl⟩; exact hVRQ)
-  · exact deliverForgeE_vrInv hk hVRHk cfg es arg hInv hVR
-
-private theorem simulateQ_implEDFPaperBucket_multi_fsClamp_eq {MK C : Type}
-    [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq C] [Inhabited C]
-    [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (L : ℕ) (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR RSt I K)
-    (ae : AEADScheme MK (ℕ × Header T) M C) (G : ℕ → PRGScheme K (K × MK)) (maxSkip B B_q Δcka Δbucket qep : ℕ)
-    (tL : Option ℕ) (par la : Bool) (cfg : Config M) (hB : (B_q + 1) * (maxSkip + 1) ≤ B)
-    {α : Type} {oa : OracleComp (unifSpec + SM.specDF (PartyState Γ T RSt (FSAEAD.RatchetSenderState K) (FSAEAD.RatchetReceiverState K MK)) M CCoins (Header T × (ℕ × C))) α}
-    {q : ℕ} (hoa : oa.IsQueryBoundP (isGameQuery (G := SM.specDF (PartyState Γ T RSt (FSAEAD.RatchetSenderState K) (FSAEAD.RatchetReceiverState K MK)) M CCoins (Header T × (ℕ × C)))) q)
-    (st : EState (VP Γ T RSt (FSAEAD.RatchetSenderState K ⊕ ℕ) (FSAEAD.RatchetReceiverState K MK ⊕ ℕ)) M (Header T × (ℕ × C)) (FSMultiDFBucketState T RSt K I (ℕ × C)) × Option ℕ)
-    (hInv : SMEngineInv L B_q q st.1.g) (hVR : SMVRInv (FSVROkMultiStep maxSkip) B_q q st.1.g) :
-    (simulateQ (DeliverForge.implEDFPaperBucket (hooksFSMultiDFBucketPaper L cka prng (fsClamp B (FSAEAD.fromAEADPRG ae G maxSkip)) Δcka Δbucket qep tL par la) (2 + Δcka) qep maxSkip cfg) oa).run st =
-      (simulateQ (DeliverForge.implEDFPaperBucket (hooksFSMultiDFBucketPaper L cka prng (FSAEAD.fromAEADPRG ae G maxSkip) Δcka Δbucket qep tL par la) (2 + Δcka) qep maxSkip cfg) oa).run st :=
-  simulateQ_fsClamp_eq_generic L maxSkip B_q (fun s => s.1.g) _ _
-    (fun _ _ => by simp [DeliverForge.implEDFPaperBucket, DeliverForge.withWinEpDF, DeliverForge.implEDFPaperBucketRaw, coinsE, StateT.run_mk, StateT.run_lift, map_eq_bind_pure_comp, bind_assoc])
-    (fun _ _ => by simp [DeliverForge.implEDFPaperBucket, DeliverForge.withWinEpDF, DeliverForge.implEDFPaperBucketRaw, coinsE, StateT.run_mk, StateT.run_lift, map_eq_bind_pure_comp, bind_assoc])
-    (fun q' s t_df hvr => by simp only [DeliverForge.implEDFPaperBucket, DeliverForge.withWinEpDF, StateT.run_mk]; rw [implEDFPaperBucketRaw_fsClamp_eq L cka prng ae G maxSkip B B_q q' Δcka Δbucket qep tL par la cfg hB s.1 t_df hvr])
-    (fun _ s t_df u s' hinv hvr hmem => by
-      unfold DeliverForge.implEDFPaperBucket at hmem
-      have hmem₁ := mem_support_withWinEpDF' (fun c : Header T × (ℕ × C) => c.1.1) (fun s => s.g.win) _ (.inr t_df) s.1 s.2 u s'.1 s'.2 hmem
-      exact ⟨implEDFPaperBucketRaw_inv_sm _ cfg s.1 t_df hinv (u, s'.1) hmem₁,
-        implEDFPaperBucketRaw_vrInv _ (hooksFSMultiDFBucketPaper_vrInv_fromAEADPRG L cka prng ae G maxSkip Δcka Δbucket qep tL par la) cfg s.1 t_df hinv hvr (u, s'.1) hmem₁⟩)
-    hoa st hInv hVR
-
 private theorem initFSMultiDFBucketPaper_mem_support_inv {MK C : Type}
     [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq C] [Inhabited C]
     [SampleableType KR] [SampleableType KC] [SampleableType CCoins] [SampleableType I] [SampleableType K]
@@ -4521,100 +2865,6 @@ private theorem initFSMultiDFBucketPaper_mem_support_inv {MK C : Type}
       · trivial
     · simp [ht0] at hv
   · cases hv
-
-/-- `fsClamp B` removal for `redFSAuthDFPaperMultiBucketGen` on `FSAEAD.fromAEADPRG`. -/
-theorem redFSAuthDFPaperMultiBucketGen_fsClamp_fromAEADPRG {MK C : Type}
-    [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq C] [Inhabited C]
-    [SampleableType KR] [SampleableType KC] [SampleableType CCoins]
-    [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR RSt I K)
-    (ae : AEADScheme MK (ℕ × Header T) M C)
-    (G : ℕ → PRGScheme K (K × MK)) (maxSkip L B B_q Δcka Δbucket qep : ℕ)
-    (lam : I) (la : Bool) (tL : Option ℕ) (par : Bool)
-    (hFsB : (B_q + 1) * (maxSkip + 1) ≤ B)
-    (hB1 : B_q + 1 ≤ L) (hBB : B_q * B_q ≤ L * L)
-    (A : DeliverForge.SchemeAdversaryDF Γ T RSt (FSAEAD.RatchetSenderState K)
-      (FSAEAD.RatchetReceiverState K MK) M CCoins (ℕ × C)) (qAdv : ℕ)
-    (hA : DeliverForge.MakesAtMostQueriesDF A qAdv) (hqB : qAdv ≤ B_q) :
-    redFSAuthDFPaperMultiBucketGen L cka prng (fsClamp B (FSAEAD.fromAEADPRG ae G maxSkip))
-        lam Δcka Δbucket qep la tL par A =
-      redFSAuthDFPaperMultiBucketGen L cka prng (FSAEAD.fromAEADPRG ae G maxSkip)
-        lam Δcka Δbucket qep la tL par A := by
-  have hA' : A.IsQueryBoundP (isGameQuery (G := SM.specDF
-      (PartyState Γ T RSt (FSAEAD.RatchetSenderState K) (FSAEAD.RatchetReceiverState K MK))
-      M CCoins (Header T × (ℕ × C)))) qAdv :=
-    hA.of_imp (fun x hx => by rcases x with _ | _ <;> simp_all [isGameQuery])
-  unfold redFSAuthDFPaperMultiBucketGen DeliverForge.engRunDFPaperBucket
-  have hm1 : (fsClamp B (FSAEAD.fromAEADPRG ae G maxSkip)).maxSkip = maxSkip := by unfold fsClamp FSAEAD.fromAEADPRG; rfl
-  have hm2 : (FSAEAD.fromAEADPRG ae G maxSkip).maxSkip = maxSkip := by unfold FSAEAD.fromAEADPRG; rfl
-  have hInit : initFSMultiDFBucketPaper L cka prng (fsClamp B (FSAEAD.fromAEADPRG ae G maxSkip)) lam Δbucket qep tL par =
-      initFSMultiDFBucketPaper L cka prng (FSAEAD.fromAEADPRG ae G maxSkip) lam Δbucket qep tL par := by
-    unfold initFSMultiDFBucketPaper fsClamp; rfl
-  simp only [hm1, hm2, hInit]
-  refine congrArg (· >>= _) (OracleComp.bind_congr_of_forall_mem_support _ fun ⟨vs, h₀⟩ hmem₀ => ?_)
-  rcases vs with _ | ⟨vA, vB⟩
-  · rfl
-  · obtain ⟨hInv, hVR⟩ := initFSMultiDFBucketPaper_mem_support_inv cka prng ae G maxSkip L B_q Δbucket qep lam tL par
-      hB1 hBB qAdv hqB hmem₀ (fun P => match P with | .A => vA | .B => vB) rfl rfl
-    exact congrArg (· >>= _) (simulateQ_implEDFPaperBucket_multi_fsClamp_eq L cka prng ae G maxSkip B B_q
-      Δcka Δbucket qep tL par la (bucketAuthCfgGen Δbucket tL par) hFsB hA' ({ g := _, h := h₀ }, none) hInv hVR)
-
-/-- Combined evaluation + `fsClamp` removal bridge for `redFSAuthDFPaperMultiBucketProg` on
-`FSAEAD.fromAEADPRG`. -/
-theorem redFSAuthDFPaperMultiBucketProg_eval_fromAEADPRG {MK C : Type}
-    {ckaInitA : KC → Γ} {ckaInitB : KC → Γ}
-    {ckaSend : Γ → CCoins → Γ × T × I} {ckaReceive : Γ → T → Γ × I}
-    {prngInit : KR → RSt} {prngUp : RSt → I → RSt × K}
-    {fsInitSender : K → FSAEAD.RatchetSenderState K}
-    {fsInitReceiver : K → FSAEAD.RatchetReceiverState K MK}
-    {fsSend : FSAEAD.RatchetSenderState K → Header T → M →
-      FSAEAD.RatchetSenderState K × (ℕ × C)}
-    {fsReceive : FSAEAD.RatchetReceiverState K MK → Header T → (ℕ × C) →
-      Option (FSAEAD.RatchetReceiverState K MK × ℕ × M)}
-    {eqT : T → T → Bool} {eqI : I → I → Bool}
-    {eqM : M → M → Bool} {eqE : (ℕ × C) → (ℕ × C) → Bool}
-    {lam : I} {defaultE : ℕ × C}
-    {sampKR : ProbComp KR} {sampKC : ProbComp KC} {sampCCoins : ProbComp CCoins}
-    {sampI : ProbComp I} {sampK : ProbComp K}
-    [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq C] [Inhabited C]
-    [SampleableType KR] [SampleableType KC] [SampleableType CCoins]
-    [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR RSt I K)
-    (ae : AEADScheme MK (ℕ × Header T) M C)
-    (G : ℕ → PRGScheme K (K × MK)) (maxSkip L B B_q Δcka Δbucket qep : ℕ)
-    (la : Bool) (tL : Option ℕ) (par : Bool)
-    (hInitA : ckaInitA = cka.initA) (hInitB : ckaInitB = cka.initB)
-    (hSend : ckaSend = cka.send) (hRecv : ckaReceive = cka.receive)
-    (hPrngInit : prngInit = prng.init) (hPrngUp : prngUp = prng.up)
-    (hFsInitS : fsInitSender = (FSAEAD.fromAEADPRG ae G maxSkip).initSender)
-    (hFsInitR : fsInitReceiver = (FSAEAD.fromAEADPRG ae G maxSkip).initReceiver)
-    (hFsSend : fsSend = (FSAEAD.fromAEADPRG ae G maxSkip).send)
-    (hFsRecv : fsReceive = (FSAEAD.fromAEADPRG ae G maxSkip).receive)
-    (heqT : eqT = (· == ·)) (heqI : eqI = (· == ·))
-    (heqM : eqM = (· == ·)) (heqE : eqE = (· == ·)) (hDefaultE : defaultE = default)
-    (hSampKR : sampKR = ($ᵗ KR : ProbComp KR)) (hSampKC : sampKC = ($ᵗ KC : ProbComp KC))
-    (hSampCCoins : sampCCoins = ($ᵗ CCoins : ProbComp CCoins))
-    (hSampI : sampI = ($ᵗ I : ProbComp I)) (hSampK : sampK = ($ᵗ K : ProbComp K))
-    (hFsB : (B_q + 1) * (maxSkip + 1) ≤ B)
-    (hB1 : B_q + 1 ≤ L) (hBB : B_q * B_q ≤ L * L)
-    (A : DeliverForge.SchemeAdversaryDF Γ T RSt (FSAEAD.RatchetSenderState K)
-      (FSAEAD.RatchetReceiverState K MK) M CCoins (ℕ × C)) (qAdv : ℕ)
-    (hA : DeliverForge.MakesAtMostQueriesDF A qAdv) (hqB : qAdv ≤ B_q) :
-    (redFSAuthDFPaperMultiBucketProg (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-        (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
-        (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-        (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-        (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-        (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-        (sampI := sampI) (sampK := sampK)
-        L B Δcka Δbucket qep maxSkip la tL par).eval (fun _ => A) () =
-      redFSAuthDFPaperMultiBucket L cka prng (FSAEAD.fromAEADPRG ae G maxSkip)
-        lam Δcka Δbucket qep la tL par A := by
-  have h1 := redFSAuthDFPaperMultiBucketProgGen_eval_clamp (lam := lam) cka prng (FSAEAD.fromAEADPRG ae G maxSkip)
-    L B B_q Δcka Δbucket qep la tL par hInitA hInitB hSend hRecv hPrngInit hPrngUp hFsInitS hFsInitR hFsSend hFsRecv
-    heqT heqI heqM (beq_prod_nat_eq heqE) hDefaultE hSampKR hSampKC hSampCCoins hSampI hSampK hB1 hBB A qAdv hA hqB
-  exact (show _ = _ from h1).trans (redFSAuthDFPaperMultiBucketGen_fsClamp_fromAEADPRG cka prng ae G maxSkip
-    L B B_q Δcka Δbucket qep lam la tL par hFsB hB1 hBB A qAdv hA hqB)
 
 end ShallowFSMultiDFPaper
 
@@ -4868,48 +3118,6 @@ abbrev redFSAuthDFPaperMultiBucketModeProg (L B Δcka Δbucket qep maxSkip : ℕ
       .unit .unit .bool .bool :=
   redFSAuthDFPaperMultiBucketModeProgGen L B Δcka Δbucket qep maxSkip gMain la tL par
 
-/-- Coin-averaged (`gMain ← CKASamp.bit ()` at `init`) Stage-2 `(tL, par)`-bucket program (`B_fs_u`). -/
-@[expose] def redFSAuthDFPaperMultiBucketCoinProgGen (L B Δcka Δbucket qep maxSkip : ℕ)
-    (la : Bool) (tL : Option ℕ) (par : Bool) :
-    CostedReduction OO IIM
-      (SM.specDF (PartyState Γ T RSt SS RS) M CCoins (Header T × E))
-      (prngSMCodecDF KC Γ CCoins T I KR RSt K SS RS M E)
-      .unit .unit .bool .bool where
-  σ := .prod .bool mbRedEsTy
-  init := rdsl [_] do
-    gMain ← sample (O := OO) (I := IIM) CKASamp.bit ()
-    es ← initFSMultiDFBucketPaperEStateC L Δbucket qep tL par false
-    return ((), (gMain, (es, none)))
-  handle := rdsl [st, qArg] do
-    (gMain0, st0, q0) ← return (st.1, st.2, qArg)
-    if gMain0 then
-      (out, st') ← bucketModeHandleDFPaperC L B Δcka Δbucket qep maxSkip (raw true) (raw la)
-        (raw tL) (raw par) st0 q0
-      return (out, (gMain0, st'))
-    else
-      (out, st') ← bucketModeHandleDFPaperC L B Δcka Δbucket qep maxSkip (raw false) (raw la)
-        (raw tL) (raw par) st0 q0
-      return (out, (gMain0, st'))
-  finish := rdsl [st, _] do
-    (es0, winEp0) ← return (st.2.1, st.2.2)
-    if bool la then
-      return (fsMultiDFBucketHsLfWin (esH es0))
-    else
-      match winEp0 with
-      | none => return false
-      | some tWin =>
-        return ((!(esAbort es0) && cGsWin (esG es0)) &&
-          cAuthOKE (raw L) (raw (2 + Δcka)) (optNatLit (raw tL)) tWin (esG es0))
-
-/-- Default coin-averaged (`gMain ← CKASamp.bit ()`) Stage-2 `(tL, par)`-bucket program (`B_fs_u`). -/
-abbrev redFSAuthDFPaperMultiBucketCoinProg (L B Δcka Δbucket qep maxSkip : ℕ)
-    (la : Bool) (tL : Option ℕ) (par : Bool) :
-    CostedReduction OO IIM
-      (SM.specDF (PartyState Γ T RSt SS RS) M CCoins (Header T × E))
-      (prngSMCodecDF KC Γ CCoins T I KR RSt K SS RS M E)
-      .unit .unit .bool .bool :=
-  redFSAuthDFPaperMultiBucketCoinProgGen L B Δcka Δbucket qep maxSkip la tL par
-
 @[simp] theorem fsMultiDFBucketPaperMainStartRecvC_queries (Δbucket qep : ℕ) (tL : Option ℕ)
     (par : Bool) (w : FSHdrTag → ℕ) {Γ'} (hE : Expr OO Γ' mbHsTy)
     (ctxE : Expr OO Γ' (cGsTy mVpTy)) (pE : Expr OO Γ' .bool) (tE : Expr OO Γ' .nat)
@@ -4960,101 +3168,6 @@ theorem redFSAuthDFPaperMultiBucketModeProg_totalQueries (L B Δcka Δbucket qep
       L B Δcka Δbucket qep maxSkip gMain la tL par).totalQueries (fun _ => 1) (fun _ => 0) qAdv ≤
       qAdv * 2 :=
   redFSAuthDFPaperMultiBucketModeProgGen_totalQueries L B Δcka Δbucket qep maxSkip gMain la tL par qAdv
-
-theorem redFSAuthDFPaperMultiBucketModeProg_totalDecQueries (L B Δcka Δbucket qep maxSkip : ℕ)
-    (gMain la : Bool) (tL : Option ℕ) (par : Bool) (qAdv : ℕ) :
-    (redFSAuthDFPaperMultiBucketModeProg (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-      (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
-      (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-      (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-      (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-      (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-      (sampI := sampI) (sampK := sampK)
-      L B Δcka Δbucket qep maxSkip gMain la tL par).totalQueries fsHdrDecWt (fun _ => 0) qAdv =
-      qAdv := by
-  cases gMain <;> cases la <;>
-    simp [redFSAuthDFPaperMultiBucketModeProg, CostedReduction.totalQueries,
-      redFSAuthDFPaperMultiBucketModeProgGen, bucketModeHandleDFPaperC, deliverEC, injectEC,
-      deliverForgeEC, vSendC, vSendStep1C, vRecvC, vRecvStep1C, commitEC,
-      hooksFSMultiDFBucketPaperModeC, fsMultiDFBucketFsSendC, fsMultiDFBucketPaperFsRecvC,
-      fsMultiDFBucketModeRevealC, fsMultiDFBucketForgedHdrRevealC, fsMultiDFBucketRevealC,
-      fsHdrDecWt, Comp.queries]
-
-theorem redFSAuthDFPaperMultiBucketModeProg_totalCost (L B Δcka Δbucket qep maxSkip : ℕ)
-    (gMain la : Bool) (tL : Option ℕ) (par : Bool) (qAdv : ℕ) :
-    let P := redFSAuthDFPaperMultiBucketModeProg (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-      (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
-      (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-      (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-      (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-      (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-      (sampI := sampI) (sampK := sampK) L B Δcka Δbucket qep maxSkip gMain la tL par
-    P.totalCost qAdv = P.init.cost + qAdv * (P.handle.cost + 13) + P.finish.cost :=
-  totalCost_prngDF_eq _ qAdv
-
-theorem redFSAuthDFPaperMultiBucketCoinProgGen_totalQueries (L B Δcka Δbucket qep maxSkip : ℕ)
-    (la : Bool) (tL : Option ℕ) (par : Bool) (qAdv : ℕ) :
-    (redFSAuthDFPaperMultiBucketCoinProgGen (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-      (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
-      (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-      (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-      (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-      (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-      (sampI := sampI) (sampK := sampK)
-      L B Δcka Δbucket qep maxSkip la tL par).totalQueries (fun _ => 1) (fun _ => 0) qAdv ≤
-      qAdv * 2 := by
-  simp only [CostedReduction.totalQueries, redFSAuthDFPaperMultiBucketCoinProgGen,
-    initFSMultiDFBucketPaperEStateC_queries, Comp.queries, zero_add, add_zero]
-  apply Nat.mul_le_mul_left qAdv
-  cases la <;>
-    simp [bucketModeHandleDFPaperC, deliverEC, injectEC, deliverForgeEC, vSendC, vSendStep1C,
-      vRecvC, vRecvStep1C, commitEC, hooksFSMultiDFBucketPaperModeC, fsMultiDFBucketFsSendC,
-      fsMultiDFBucketPaperFsRecvC, fsMultiDFBucketModeRevealC, fsMultiDFBucketForgedHdrRevealC,
-      fsMultiDFBucketRevealC, Comp.queries]
-
-theorem redFSAuthDFPaperMultiBucketCoinProg_totalQueries (L B Δcka Δbucket qep maxSkip : ℕ)
-    (la : Bool) (tL : Option ℕ) (par : Bool) (qAdv : ℕ) :
-    (redFSAuthDFPaperMultiBucketCoinProg (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-      (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
-      (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-      (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-      (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-      (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-      (sampI := sampI) (sampK := sampK)
-      L B Δcka Δbucket qep maxSkip la tL par).totalQueries (fun _ => 1) (fun _ => 0) qAdv ≤
-      qAdv * 2 :=
-  redFSAuthDFPaperMultiBucketCoinProgGen_totalQueries L B Δcka Δbucket qep maxSkip la tL par qAdv
-
-theorem redFSAuthDFPaperMultiBucketCoinProg_totalDecQueries (L B Δcka Δbucket qep maxSkip : ℕ)
-    (la : Bool) (tL : Option ℕ) (par : Bool) (qAdv : ℕ) :
-    (redFSAuthDFPaperMultiBucketCoinProg (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-      (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
-      (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-      (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-      (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-      (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-      (sampI := sampI) (sampK := sampK)
-      L B Δcka Δbucket qep maxSkip la tL par).totalQueries fsHdrDecWt (fun _ => 0) qAdv =
-      qAdv := by
-  cases la <;>
-    simp [redFSAuthDFPaperMultiBucketCoinProg, CostedReduction.totalQueries,
-      redFSAuthDFPaperMultiBucketCoinProgGen, bucketModeHandleDFPaperC, deliverEC, injectEC,
-      deliverForgeEC, vSendC, vSendStep1C, vRecvC, vRecvStep1C, commitEC,
-      hooksFSMultiDFBucketPaperModeC, fsMultiDFBucketFsSendC, fsMultiDFBucketPaperFsRecvC,
-      fsMultiDFBucketModeRevealC, fsMultiDFBucketForgedHdrRevealC, fsMultiDFBucketRevealC,
-      fsHdrDecWt, Comp.queries]
-
-theorem redFSAuthDFPaperMultiBucketCoinProg_totalCost (L B Δcka Δbucket qep maxSkip : ℕ)
-    (la : Bool) (tL : Option ℕ) (par : Bool) (qAdv : ℕ) :
-    let P := redFSAuthDFPaperMultiBucketCoinProg (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-      (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
-      (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-      (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-      (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-      (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-      (sampI := sampI) (sampK := sampK) L B Δcka Δbucket qep maxSkip la tL par
-    P.totalCost qAdv = P.init.cost + qAdv * (P.handle.cost + 13) + P.finish.cost :=
-  totalCost_prngDF_eq _ qAdv
 
 private theorem isHonestHdrMultiDFBucketE_eval [DecidableEq T]
     (heqT : eqT = (· == ·)) {Γ'}
@@ -5156,31 +3269,6 @@ abbrev redFSAuthDFPaperMultiBucketMode
     (A : DeliverForge.SchemeAdversaryDF Γ T RSt SS RS M CCoins E) :
     TComp (FSMultiSpec SS RS T M E) Bool :=
   redFSAuthDFPaperMultiBucketModeGen L cka prng fs lam Δcka Δbucket qep gMain la tL par A
-
-/-- Coin-averaged (`gMain ← sampleT Bool`) shallow Stage-2 `(tL, par)`-bucket reduction (`B_fs_u`). -/
-@[expose] def redFSAuthDFPaperMultiBucketCoinGen
-    [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E] [Inhabited E]
-    [SampleableType KR] [SampleableType KC] [SampleableType CCoins]
-    [SampleableType I] [SampleableType K]
-    (L : ℕ) (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E) (lam : I) (Δcka Δbucket qep : ℕ)
-    (la : Bool) (tL : Option ℕ) (par : Bool)
-    (A : DeliverForge.SchemeAdversaryDF Γ T RSt SS RS M CCoins E) :
-    TComp (FSMultiSpec SS RS T M E) Bool := do
-  let gMain ← sampleT Bool
-  redFSAuthDFPaperMultiBucketModeGen L cka prng fs lam Δcka Δbucket qep gMain la tL par A
-
-/-- Default coin-averaged (`gMain ← sampleT Bool`) shallow Stage-2 `(tL, par)`-bucket reduction. -/
-abbrev redFSAuthDFPaperMultiBucketCoin
-    [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E] [Inhabited E]
-    [SampleableType KR] [SampleableType KC] [SampleableType CCoins]
-    [SampleableType I] [SampleableType K]
-    (L : ℕ) (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E) (lam : I) (Δcka Δbucket qep : ℕ)
-    (la : Bool) (tL : Option ℕ) (par : Bool)
-    (A : DeliverForge.SchemeAdversaryDF Γ T RSt SS RS M CCoins E) :
-    TComp (FSMultiSpec SS RS T M E) Bool :=
-  redFSAuthDFPaperMultiBucketCoinGen L cka prng fs lam Δcka Δbucket qep la tL par A
 
 section ModeEvalHelpers
 
@@ -5374,7 +3462,7 @@ private theorem mem_support_withWinEpDFMode' {ι : Type} {TSpec : OracleSpec.{0,
   cases gMain
   · unfold DeliverForge.withWinEpDFMode at hmem; simp only [Bool.false_eq_true, ↓reduceIte, StateT.run_mk, mem_support_bind_iff] at hmem
     obtain ⟨⟨r', s'⟩, hr, hp⟩ := hmem; simp only [support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hp; rcases hp with ⟨rfl, rfl, _⟩; exact hr
-  · unfold DeliverForge.withWinEpDFMode at hmem; simp only [↓reduceIte] at hmem; exact mem_support_withWinEpDF' _ _ impl q es0 winEp0 u es' winEp' hmem
+  · unfold DeliverForge.withWinEpDFMode at hmem; simp only [↓reduceIte] at hmem; exact mem_support_withWinEpDF _ _ impl q es0 winEp0 u es' winEp' hmem
 
 private theorem rdecDF_bucketModeHandleDFPaperC_eval
     [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E] [Inhabited E]
@@ -5421,20 +3509,20 @@ private theorem rdecDF_bucketModeHandleDFPaperC_eval
   rw [implEDFPaperBucketMode_inr_run]; unfold bucketModeHandleDFPaperC; rw [eval_bind_ret]
   rw [show (Expr.pair (.fst st) (.pair (.snd st) qE)).eval ρ = (esEnc vpMEnc hsMBEnc es, winEp, (ckaSMCodecDF KC Γ CCoins T I KR RSt K SS RS M E).qenc q) by simp [Expr.eval, hst, hq]]
   rcases q with ((((⟨P, m, r⟩ | ⟨P, m₀, m₁, r⟩) | ⟨P, c⟩) | ⟨P, c⟩) | P) | ⟨P, c, c'⟩
-  · rw [eval_caseSum_inl' rfl, eval_caseSum_inl' rfl, eval_caseSum_inl' rfl, eval_caseSum_inl' rfl, eval_caseSum_inl' rfl, eval_bind_ret]
+  · rw [eval_caseSum_inl rfl, eval_caseSum_inl rfl, eval_caseSum_inl rfl, eval_caseSum_inl rfl, eval_caseSum_inl rfl, eval_bind_ret]
     exact rdecDF_bucketTransmit_branch_eval hDefaultE hsMBEnc (FSMultiDFBucketHBounded L) hkC hk hHk L (2 + Δcka) qep es winEp P m r hHB hBound (if gMain = true then none else winEp) _ rfl rfl rfl rfl rfl
-  · rw [eval_caseSum_inl' rfl, eval_caseSum_inl' rfl, eval_caseSum_inl' rfl, eval_caseSum_inl' rfl, eval_caseSum_inr' rfl]
+  · rw [eval_caseSum_inl rfl, eval_caseSum_inl rfl, eval_caseSum_inl rfl, eval_caseSum_inl rfl, eval_caseSum_inr rfl]
     unfold DeliverForge.implEDFPaperBucketRaw DeliverForge.challEBucket; rw [eval_ret, map_pure]
     simp only [QueryImpl.add_apply_inl, QueryImpl.add_apply_inr, StateT.run_pure, pure_bind, map_pure, hSelfNoFlip, Bool.false_eq_true, ↓reduceIte, Expr.eval, Expr.v5, Env.get_cons_zero, Env.get_cons_succ]; rfl
-  · rw [eval_caseSum_inl' rfl, eval_caseSum_inl' rfl, eval_caseSum_inl' rfl, eval_caseSum_inr' rfl, eval_bind,
+  · rw [eval_caseSum_inl rfl, eval_caseSum_inl rfl, eval_caseSum_inl rfl, eval_caseSum_inr rfl, eval_bind,
       deliverEC_eval hsMBEnc (FSMultiDFBucketHBounded L) hkC hk hHk L fs.maxSkip (bucketParPaperAuthCfgEC Δbucket tL par) cfg hCfg heqT heqM heqE _ _ _ es P c hHB hBound (fun _ _ _ => trivial) rfl rfl]
     change _ = Prod.map id (Prod.map (esEnc vpMEnc hsMBEnc) id) <$>
       (do let (r_1, s') ← (deliverE hk fs.maxSkip cfg (P, c)).run es; pure (r_1, s', if (!es.g.win && s'.g.win) = true then (if gMain = true then none else winEp) else winEp))
     simp only [map_eq_bind_pure_comp, bind_assoc, pure_bind, Function.comp_apply]
     refine OracleComp.bind_congr_of_forall_mem_support ((deliverE hk fs.maxSkip cfg (P, c)).run es) fun ⟨out, es'⟩ hmem => ?_
-    have hNoFlip : (!es.g.win && es'.g.win) = false := by rw [deliverE_win_eq_of_deliverWin_false' hk cfg rfl es (P, c) (out, es') hmem]; cases es.g.win <;> rfl
+    have hNoFlip : (!es.g.win && es'.g.win) = false := by rw [deliverE_win_eq_of_deliverWin_false hk cfg rfl es (P, c) (out, es') hmem]; cases es.g.win <;> rfl
     rcases out with _ | (_ | m') <;> simp only [eval_ret, pure_bind, hNoFlip, Bool.false_eq_true, ↓reduceIte] <;> rfl
-  · rw [eval_caseSum_inl' rfl, eval_caseSum_inl' rfl, eval_caseSum_inr' rfl, eval_bind,
+  · rw [eval_caseSum_inl rfl, eval_caseSum_inl rfl, eval_caseSum_inr rfl, eval_bind,
       injectEC_eval hsMBEnc (FSMultiDFBucketHBounded L) hkC hk hHk L (2 + Δcka) qep (bucketParPaperAuthCfgEC Δbucket tL par) cfg hCfg heqT heqE _ _ _ es P c hHB hBound (fun _ _ _ => trivial) rfl rfl]
     change _ = Prod.map id (Prod.map (esEnc vpMEnc hsMBEnc) id) <$>
       (do let (r_1, s') ← (injectE hk (2 + Δcka) qep cfg (P, c)).run es
@@ -5457,9 +3545,13 @@ private theorem rdecDF_bucketModeHandleDFPaperC_eval
           change decide (((Expr.fst (.fst (.snd (Expr.v1 (O := OO))))).eval ρ_i) = (vpTcurNat (pGet (cGsSt (esG (.fst .v4))) (.fst .v1))).eval ρ_i + 1) = _; rw [hTcur]; simp [Expr.eval, hx_i]]
         simp [cGsWin, hg0_i, hg1_i, cGsEnc, Expr.eval]
     rcases out with _ | (_ | m') <;> (simp only [eval_ret, pure_bind, Function.comp_apply, pair_eval, ite_eval]; rw [hWinCond _ rfl rfl rfl rfl, hIfAnd]; rfl)
-  · rw [eval_caseSum_inl' rfl, eval_caseSum_inr' rfl]
-    exact rdecDF_bucketCorr_branch_eval hsMBEnc (FSMultiDFBucketHBounded L) hkC hk hHk L es winEp P hHB hBound (if gMain = true then none else winEp) _ rfl rfl rfl
-  · rw [eval_caseSum_inr' rfl, eval_bind,
+  · rw [eval_caseSum_inl rfl, eval_caseSum_inr rfl]
+    exact rdecDF_bucketCorrByFn_branch_eval L (fun s0 p0 => cCorrAllowedPaperE L s0 p0)
+      hsMBEnc (FSMultiDFBucketHBounded L) hkC hk (DeliverForge.corrEPaperBucket hk)
+      SM.GameState.corrAllowedPaper
+      (fun gE pE ρ g P hB hg hp => cCorrAllowedPaperE_eval vpTblEnc L gE pE ρ g P hB.chall_le hg hp)
+      (fun _ => rfl) hHk es winEp P hHB hBound (if gMain = true then none else winEp) _ rfl rfl rfl
+  · rw [eval_caseSum_inr rfl, eval_bind,
       deliverForgeEC_eval hsMBEnc (FSMultiDFBucketHBounded L) hkC hk hHk L (2 + Δcka) qep (bucketParPaperAuthCfgEC Δbucket tL par) cfg hCfg heqT heqE _ _ _ es P c c' hHB hBound (fun _ _ _ => trivial) rfl rfl]
     change _ = Prod.map id (Prod.map (esEnc vpMEnc hsMBEnc) id) <$>
       (do let (r_1, s') ← (DeliverForge.deliverForgeE hk (2 + Δcka) qep cfg (P, c, c')).run es; pure (r_1, s', if (!es.g.win && s'.g.win) = true then if gMain = true then some c'.1.1 else winEp else winEp))
@@ -5516,7 +3608,9 @@ private theorem simulateQ_implEDFPaperBucketMode_multi_eval
         ∀ res ∈ support ((simulateQ (DeliverForge.implEDFPaperBucketMode (hooksFSMultiDFBucketPaperMode L cka prng fs Δcka Δbucket qep gMain tL par la)
             (2 + Δcka) qep fs.maxSkip (bucketAuthCfgGen Δbucket tL par) gMain isHonestHdrFSMultiDFBucket) oa).run (es, winEp)),
           SMEngineInv L B_q 0 res.2.1.g := fun {_ _ _} hoa es winEp hHB hInv =>
-  let hGen := simulateQ_df_eval_generic (Prod.map (esEnc vpMEnc hsMBEnc) id)
+  let hGen := simulateQ_handlerImpl_eval_generic
+    (C := ckaSMCodecDF KC Γ CCoins T I KR RSt K SS RS M E)
+    (Prod.map (esEnc vpMEnc hsMBEnc) id)
     (fun m s => FSMultiDFBucketStepBounded B_q m s.1.h ∧ SMEngineInv L B_q m s.1.g)
     (fun h => ⟨h.1.mono (Nat.zero_le _), h.2.mono (Nat.zero_le _)⟩)
     (bucketModeHandleDFPaperC (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend)
@@ -5537,7 +3631,7 @@ private theorem simulateQ_implEDFPaperBucketMode_multi_eval
         (DeliverForge.implEDFPaperBucketRaw (hooksFSMultiDFBucketPaperMode L cka prng fs Δcka Δbucket qep gMain tL par la)
           (2 + Δcka) qep fs.maxSkip (bucketAuthCfgGen Δbucket tL par)) (.inr t) s.1 s₁.1 s.2 s₁.2 u hmem
       exact ⟨implEDFPaperBucketRaw_mode_stepBounded L B_q cka prng fs (bucketAuthCfgGen Δbucket tL par) Δcka Δbucket gMain tL par la s.1 t h.2 h.1 (u, s₁.1) hRaw,
-       implEDFPaperBucketRaw_inv_sm _ (bucketAuthCfgGen Δbucket tL par) s.1 t h.2 (u, s₁.1) hRaw⟩)
+       implEDFPaperBucketRaw_inv _ (bucketAuthCfgGen Δbucket tL par) s.1 t h.2 (u, s₁.1) hRaw⟩)
     hoa (es, winEp) ⟨hHB, hInv⟩
   ⟨hGen.1, fun res hm => (hGen.2 res hm).2⟩
 
@@ -5715,7 +3809,7 @@ private theorem simulateQ_implEDFPaperBucketMode_multi_fsClamp_eq {MK C : Type}
       have hmem₁ := mem_support_withWinEpDFMode' gMain isHonestHdrFSMultiDFBucket (fun s => s.tcur)
         (DeliverForge.implEDFPaperBucketRaw (hooksFSMultiDFBucketPaperMode L cka prng (FSAEAD.fromAEADPRG ae G maxSkip) Δcka Δbucket qep gMain tL par la) (2 + Δcka) qep maxSkip cfg)
         (.inr t_df) s.1 s'.1 s.2 s'.2 u hmem
-      exact ⟨implEDFPaperBucketRaw_inv_sm _ cfg s.1 t_df hinv (u, s'.1) hmem₁,
+      exact ⟨implEDFPaperBucketRaw_inv _ cfg s.1 t_df hinv (u, s'.1) hmem₁,
        implEDFPaperBucketRaw_vrInv _ (hooksFSMultiDFBucketPaperMode_vrInv_fromAEADPRG L cka prng ae G maxSkip Δcka Δbucket qep gMain tL par la) cfg s.1 t_df hinv hvr (u, s'.1) hmem₁⟩)
     hoa st hInv hVR
 
@@ -5755,357 +3849,6 @@ theorem redFSAuthDFPaperMultiBucketModeGen_fsClamp_fromAEADPRG {MK C : Type}
       hB1 hBB qAdv hqB hmem₀ (fun P => match P with | .A => vA | .B => vB) rfl rfl
     exact congrArg (· >>= _) (simulateQ_implEDFPaperBucketMode_multi_fsClamp_eq L cka prng ae G maxSkip B B_q
       Δcka Δbucket qep gMain tL par la (bucketAuthCfgGen Δbucket tL par) hFsB hA' ({ g := _, h := h₀ }, none) hInv hVR)
-
-/-- Combined evaluation + `fsClamp` removal bridge for `redFSAuthDFPaperMultiBucketModeProg` on
-`FSAEAD.fromAEADPRG`. -/
-theorem redFSAuthDFPaperMultiBucketModeProg_eval_fromAEADPRG {MK C : Type}
-    {ckaInitA : KC → Γ} {ckaInitB : KC → Γ}
-    {ckaSend : Γ → CCoins → Γ × T × I} {ckaReceive : Γ → T → Γ × I}
-    {prngInit : KR → RSt} {prngUp : RSt → I → RSt × K}
-    {fsInitSender : K → FSAEAD.RatchetSenderState K}
-    {fsInitReceiver : K → FSAEAD.RatchetReceiverState K MK}
-    {fsSend : FSAEAD.RatchetSenderState K → Header T → M →
-      FSAEAD.RatchetSenderState K × (ℕ × C)}
-    {fsReceive : FSAEAD.RatchetReceiverState K MK → Header T → (ℕ × C) →
-      Option (FSAEAD.RatchetReceiverState K MK × ℕ × M)}
-    {eqT : T → T → Bool} {eqI : I → I → Bool}
-    {eqM : M → M → Bool} {eqE : (ℕ × C) → (ℕ × C) → Bool}
-    {lam : I} {defaultE : ℕ × C}
-    {sampKR : ProbComp KR} {sampKC : ProbComp KC} {sampCCoins : ProbComp CCoins}
-    {sampI : ProbComp I} {sampK : ProbComp K}
-    [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq C] [Inhabited C]
-    [SampleableType KR] [SampleableType KC] [SampleableType CCoins]
-    [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR RSt I K)
-    (ae : AEADScheme MK (ℕ × Header T) M C)
-    (G : ℕ → PRGScheme K (K × MK)) (maxSkip L B B_q Δcka Δbucket qep : ℕ)
-    (gMain la : Bool) (tL : Option ℕ) (par : Bool)
-    (hInitA : ckaInitA = cka.initA) (hInitB : ckaInitB = cka.initB)
-    (hSend : ckaSend = cka.send) (hRecv : ckaReceive = cka.receive)
-    (hPrngInit : prngInit = prng.init) (hPrngUp : prngUp = prng.up)
-    (hFsInitS : fsInitSender = (FSAEAD.fromAEADPRG ae G maxSkip).initSender)
-    (hFsInitR : fsInitReceiver = (FSAEAD.fromAEADPRG ae G maxSkip).initReceiver)
-    (hFsSend : fsSend = (FSAEAD.fromAEADPRG ae G maxSkip).send)
-    (hFsRecv : fsReceive = (FSAEAD.fromAEADPRG ae G maxSkip).receive)
-    (heqT : eqT = (· == ·)) (heqI : eqI = (· == ·))
-    (heqM : eqM = (· == ·)) (heqE : eqE = (· == ·)) (hDefaultE : defaultE = default)
-    (hSampKR : sampKR = ($ᵗ KR : ProbComp KR)) (hSampKC : sampKC = ($ᵗ KC : ProbComp KC))
-    (hSampCCoins : sampCCoins = ($ᵗ CCoins : ProbComp CCoins))
-    (hSampI : sampI = ($ᵗ I : ProbComp I)) (hSampK : sampK = ($ᵗ K : ProbComp K))
-    (hFsB : (B_q + 1) * (maxSkip + 1) ≤ B)
-    (hB1 : B_q + 1 ≤ L) (hBB : B_q * B_q ≤ L * L)
-    (A : DeliverForge.SchemeAdversaryDF Γ T RSt (FSAEAD.RatchetSenderState K)
-      (FSAEAD.RatchetReceiverState K MK) M CCoins (ℕ × C)) (qAdv : ℕ)
-    (hA : DeliverForge.MakesAtMostQueriesDF A qAdv) (hqB : qAdv ≤ B_q) :
-    (redFSAuthDFPaperMultiBucketModeProg (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-        (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
-        (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-        (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-        (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-        (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-        (sampI := sampI) (sampK := sampK)
-        L B Δcka Δbucket qep maxSkip gMain la tL par).eval (fun _ => A) () =
-      redFSAuthDFPaperMultiBucketMode L cka prng (FSAEAD.fromAEADPRG ae G maxSkip)
-        lam Δcka Δbucket qep gMain la tL par A := by
-  have h1 := redFSAuthDFPaperMultiBucketModeProgGen_eval_clamp (lam := lam) cka prng (FSAEAD.fromAEADPRG ae G maxSkip)
-    L B B_q Δcka Δbucket qep gMain la tL par hInitA hInitB hSend hRecv hPrngInit hPrngUp hFsInitS hFsInitR hFsSend hFsRecv
-    heqT heqI heqM (beq_prod_nat_eq heqE) hDefaultE hSampKR hSampKC hSampCCoins hSampI hSampK hB1 hBB A qAdv hA hqB
-  exact (show _ = _ from h1).trans (redFSAuthDFPaperMultiBucketModeGen_fsClamp_fromAEADPRG cka prng ae G maxSkip
-    L B B_q Δcka Δbucket qep lam gMain la tL par hFsB hB1 hBB A qAdv hA hqB)
-
-section CoinEvalHelpers
-
-variable
-  {ckaInitA : KC → Γ} {ckaInitB : KC → Γ}
-  {ckaSend : Γ → CCoins → Γ × T × I} {ckaReceive : Γ → T → Γ × I}
-  {prngInit : KR → RSt} {prngUp : RSt → I → RSt × K}
-  {fsInitSender : K → SS} {fsInitReceiver : K → RS}
-  {fsSend : SS → Header T → M → SS × E} {fsReceive : RS → Header T → E → Option (RS × ℕ × M)}
-  {eqT : T → T → Bool} {eqI : I → I → Bool} {eqM : M → M → Bool} {eqE : E → E → Bool}
-  {lam : I} {defaultE : E}
-  {sampKR : ProbComp KR} {sampKC : ProbComp KC} {sampCCoins : ProbComp CCoins}
-  {sampI : ProbComp I} {sampK : ProbComp K}
-
-local notation "OO" =>
-  prngOps ckaInitA ckaInitB ckaSend ckaReceive prngInit prngUp
-    fsInitSender fsInitReceiver fsSend fsReceive eqT eqI eqM eqE lam defaultE
-local notation "IIM" =>
-  fsaeadMultiHeaderAdIface KC Γ CCoins T I KR RSt K SS RS M E sampKR sampKC sampCCoins sampI sampK
-local notation "mbRedEsTy" => fsMultiDFBucketRedEsTy KC Γ CCoins T I KR RSt K SS RS M E
-local notation "smQDF" => ckaSMQDF KC Γ CCoins T I KR RSt K SS RS M E
-local notation "smRDF" => ckaSMRDF KC Γ CCoins T I KR RSt K SS RS M E
-local notation "smCDF" => ckaSMCodecDF KC Γ CCoins T I KR RSt K SS RS M E
-local notation "hooksMB" => hooksFSMultiDFBucketPaperC (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend)
-  (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-  (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI) (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-  (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins) (sampI := sampI) (sampK := sampK)
-local notation "cfgMB" => bucketParPaperAuthCfgEC (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend)
-  (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-  (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI) (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE) (M := M)
-
-private def coinModeHandleDFPaperC (L B Δcka Δbucket qep maxSkip : ℕ) (la : Bool) (tL : Option ℕ) (par : Bool)
-    {Γ'} (st : Expr OO Γ' (.prod .bool mbRedEsTy)) (qArg : Expr OO Γ' smQDF) :
-    Comp OO IIM Γ' (.prod smRDF (.prod .bool mbRedEsTy)) :=
-  rdsl do
-    (gMain0, st0, q0) ← return (st.1, st.2, qArg)
-    if gMain0 then
-      (out, st') ← bucketModeHandleDFPaperC L B Δcka Δbucket qep maxSkip (raw true) (raw la) (raw tL) (raw par) st0 q0
-      return (out, (gMain0, st'))
-    else
-      (out, st') ← bucketModeHandleDFPaperC L B Δcka Δbucket qep maxSkip (raw false) (raw la) (raw tL) (raw par) st0 q0
-      return (out, (gMain0, st'))
-
-private theorem simulateQ_coinHandle_multi_eval
-    [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E] [Inhabited E]
-    [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR RSt I K) (fs : FSAEADScheme K SS RS (Header T) M E)
-    (L B B_q Δcka Δbucket qep : ℕ) (gMain la : Bool) (tL : Option ℕ) (par : Bool) (hB1 : B_q + 1 ≤ L)
-    (hSend : ckaSend = cka.send) (hRecv : ckaReceive = cka.receive) (hPrngUp : prngUp = prng.up)
-    (hFsInitS : fsInitSender = fs.initSender) (hFsInitR : fsInitReceiver = fs.initReceiver) (hFsSend : fsSend = fs.send)
-    (heqT : eqT = (· == ·)) (heqI : eqI = (· == ·)) (heqM : eqM = (· == ·)) (heqE : eqE = (· == ·)) (hDefaultE : defaultE = default)
-    (hSampCCoins : sampCCoins = ($ᵗ CCoins : ProbComp CCoins)) (hSampI : sampI = ($ᵗ I : ProbComp I)) (hSampK : sampK = ($ᵗ K : ProbComp K))
-    (hFsRecvB : ∀ rs hdr e, (fsReceive rs hdr e).map (fun (rs', i, m) => (rs', min i B, m)) = fs.receive rs hdr e) :
-    ∀ {α : Type} {oa : OracleComp (unifSpec + SM.specDF (PartyState Γ T RSt SS RS) M CCoins (Header T × E)) α} {qAdv : ℕ},
-      oa.IsQueryBoundP (isGameQuery (G := SM.specDF (PartyState Γ T RSt SS RS) M CCoins (Header T × E))) qAdv →
-      ∀ (es : EState (VP Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ)) M (Header T × E) (FSMultiDFBucketState T RSt K I E)) (winEp : Option ℕ),
-        FSMultiDFBucketStepBounded B_q qAdv es.h → SMEngineInv L B_q qAdv es.g →
-        ((simulateQ (handlerImpl (C := smCDF) (coinModeHandleDFPaperC (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend)
-            (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp) (fsInitSender := fsInitSender)
-            (fsInitReceiver := fsInitReceiver) (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-            (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE) (sampKR := sampKR) (sampKC := sampKC)
-            (sampCCoins := sampCCoins) (sampI := sampI) (sampK := sampK) L B Δcka Δbucket qep fs.maxSkip la tL par .v0 .v1)) oa).run
-          (gMain, (esEnc fsMultiVpEnc fsMultiDFBucketHsEnc es, winEp)) =
-          (Prod.map id (fun p => (gMain, (esEnc fsMultiVpEnc fsMultiDFBucketHsEnc p.1, p.2))) <$>
-            (simulateQ (DeliverForge.implEDFPaperBucketMode (hooksFSMultiDFBucketPaperMode L cka prng fs Δcka Δbucket qep gMain tL par la)
-              (2 + Δcka) qep fs.maxSkip (bucketAuthCfgGen Δbucket tL par) gMain isHonestHdrFSMultiDFBucket) oa).run (es, winEp))) ∧
-        ∀ res ∈ support ((simulateQ (DeliverForge.implEDFPaperBucketMode (hooksFSMultiDFBucketPaperMode L cka prng fs Δcka Δbucket qep gMain tL par la)
-            (2 + Δcka) qep fs.maxSkip (bucketAuthCfgGen Δbucket tL par) gMain isHonestHdrFSMultiDFBucket) oa).run (es, winEp)),
-          SMEngineInv L B_q 0 res.2.1.g := fun {_ _ _} hoa es winEp hHB hInv =>
-  let hGen := simulateQ_df_eval_generic (stT := .prod .bool mbRedEsTy)
-    (fun p => (gMain, (esEnc fsMultiVpEnc fsMultiDFBucketHsEnc p.1, p.2)))
-    (fun m s => FSMultiDFBucketStepBounded B_q m s.1.h ∧ SMEngineInv L B_q m s.1.g)
-    (fun h => ⟨h.1.mono (Nat.zero_le _), h.2.mono (Nat.zero_le _)⟩)
-    (coinModeHandleDFPaperC (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend)
-      (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp) (fsInitSender := fsInitSender)
-      (fsInitReceiver := fsInitReceiver) (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-      (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE) (sampKR := sampKR) (sampKC := sampKC)
-      (sampCCoins := sampCCoins) (sampI := sampI) (sampK := sampK) L B Δcka Δbucket qep fs.maxSkip la tL par .v0 .v1)
-    (DeliverForge.implEDFPaperBucketMode (hooksFSMultiDFBucketPaperMode L cka prng fs Δcka Δbucket qep gMain tL par la)
-      (2 + Δcka) qep fs.maxSkip (bucketAuthCfgGen Δbucket tL par) gMain isHonestHdrFSMultiDFBucket)
-    (fun _ _ => by cases gMain <;> simp [DeliverForge.implEDFPaperBucketMode, DeliverForge.withWinEpDFMode, DeliverForge.withWinEpDF,
-      DeliverForge.implEDFPaperBucketRaw, coinsE, StateT.run_mk, StateT.run_lift, map_eq_bind_pure_comp, bind_assoc])
-    (fun _ s t h => by
-      let ρ' : Env [.prod .bool (.prod mbRedEsTy smQDF), .prod .bool mbRedEsTy, smQDF] :=
-        .cons (gMain, (esEnc fsMultiVpEnc fsMultiDFBucketHsEnc s.1, s.2), (smCDF).qenc t)
-          (.cons (gMain, (esEnc fsMultiVpEnc fsMultiDFBucketHsEnc s.1, s.2)) (.cons ((smCDF).qenc t) .nil))
-      have hBranch : (coinModeHandleDFPaperC (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend)
-            (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp) (fsInitSender := fsInitSender)
-            (fsInitReceiver := fsInitReceiver) (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-            (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE) (sampKR := sampKR) (sampKC := sampKC)
-            (sampCCoins := sampCCoins) (sampI := sampI) (sampK := sampK)
-            L B Δcka Δbucket qep fs.maxSkip la tL par .v0 .v1).eval
-            (.cons (gMain, (esEnc fsMultiVpEnc fsMultiDFBucketHsEnc s.1, s.2)) (.cons ((smCDF).qenc t) .nil)) =
-          ((fun x => (x.1, (gMain, x.2))) <$>
-            (bucketModeHandleDFPaperC (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend)
-              (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp) (fsInitSender := fsInitSender)
-              (fsInitReceiver := fsInitReceiver) (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-              (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE) (sampKR := sampKR) (sampKC := sampKC)
-              (sampCCoins := sampCCoins) (sampI := sampI) (sampK := sampK)
-              L B Δcka Δbucket qep fs.maxSkip gMain la tL par (.fst (.snd .v0)) (.snd (.snd .v0))).eval ρ') := by
-        dsimp only [coinModeHandleDFPaperC]; rw [eval_bind_ret]; change (Comp.ite _ _ _).eval _ = _; rw [eval_ite]
-        cases gMain <;> simp [ρ', eval_bind, eval_ret, map_eq_bind_pure_comp, Expr.eval, Expr.v0, Expr.v1]
-      rw [hBranch]
-      have hL := congrArg (Functor.map (Prod.map id (fun x => (gMain, x))))
-        (rdecDF_bucketModeHandleDFPaperC_eval (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (prngInit := prngInit) (lam := lam)
-          (sampKR := sampKR) (sampKC := sampKC) cka prng fs L B Δcka Δbucket qep gMain la tL par
-          hSend hRecv hPrngUp hFsInitS hFsInitR hFsSend heqT heqI heqM heqE hDefaultE hSampCCoins hSampI hSampK hFsRecvB
-          (.fst (.snd .v0)) (.snd (.snd .v0)) ρ' s.1 s.2 t (h.1.toHBounded hB1) h.2.toBoundedEngine rfl rfl)
-      simp only [Functor.map_map] at hL ⊢; exact hL)
-    (fun _ s t u s₁ h hmem => by
-      dsimp only [DeliverForge.implEDFPaperBucketMode] at hmem
-      have hRaw := mem_support_withWinEpDFMode' gMain isHonestHdrFSMultiDFBucket (fun vp => vp.tcur)
-        (DeliverForge.implEDFPaperBucketRaw (hooksFSMultiDFBucketPaperMode L cka prng fs Δcka Δbucket qep gMain tL par la)
-          (2 + Δcka) qep fs.maxSkip (bucketAuthCfgGen Δbucket tL par)) (.inr t) s.1 s₁.1 s.2 s₁.2 u hmem
-      exact ⟨implEDFPaperBucketRaw_mode_stepBounded L B_q cka prng fs (bucketAuthCfgGen Δbucket tL par) Δcka Δbucket gMain tL par la s.1 t h.2 h.1 (u, s₁.1) hRaw,
-       implEDFPaperBucketRaw_inv_sm _ (bucketAuthCfgGen Δbucket tL par) s.1 t h.2 (u, s₁.1) hRaw⟩)
-    hoa (es, winEp) ⟨hHB, hInv⟩
-  ⟨hGen.1, fun res hm => (hGen.2 res hm).2⟩
-
-end CoinEvalHelpers
-
-/-- Evaluation bridge for `redFSAuthDFPaperMultiBucketCoinProgGen` on `fsClamp B fs`. -/
-theorem redFSAuthDFPaperMultiBucketCoinProgGen_eval_clamp
-    {ckaInitA : KC → Γ} {ckaInitB : KC → Γ}
-    {ckaSend : Γ → CCoins → Γ × T × I} {ckaReceive : Γ → T → Γ × I}
-    {prngInit : KR → RSt} {prngUp : RSt → I → RSt × K}
-    {fsInitSender : K → SS} {fsInitReceiver : K → RS}
-    {fsSend : SS → Header T → M → SS × E}
-    {fsReceive : RS → Header T → E → Option (RS × ℕ × M)}
-    {eqT : T → T → Bool} {eqI : I → I → Bool} {eqM : M → M → Bool} {eqE : E → E → Bool}
-    {lam : I} {defaultE : E}
-    {sampKR : ProbComp KR} {sampKC : ProbComp KC} {sampCCoins : ProbComp CCoins}
-    {sampI : ProbComp I} {sampK : ProbComp K}
-    [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E] [Inhabited E]
-    [SampleableType KR] [SampleableType KC] [SampleableType CCoins]
-    [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (L B B_q Δcka Δbucket qep : ℕ) (la : Bool) (tL : Option ℕ) (par : Bool)
-    (hInitA : ckaInitA = cka.initA) (hInitB : ckaInitB = cka.initB)
-    (hSend : ckaSend = cka.send) (hRecv : ckaReceive = cka.receive)
-    (hPrngInit : prngInit = prng.init) (hPrngUp : prngUp = prng.up)
-    (hFsInitS : fsInitSender = fs.initSender) (hFsInitR : fsInitReceiver = fs.initReceiver)
-    (hFsSend : fsSend = fs.send) (hFsRecv : fsReceive = fs.receive)
-    (heqT : eqT = (· == ·)) (heqI : eqI = (· == ·))
-    (heqM : eqM = (· == ·)) (heqE : eqE = (· == ·)) (hDefaultE : defaultE = default)
-    (hSampKR : sampKR = ($ᵗ KR : ProbComp KR)) (hSampKC : sampKC = ($ᵗ KC : ProbComp KC))
-    (hSampCCoins : sampCCoins = ($ᵗ CCoins : ProbComp CCoins))
-    (hSampI : sampI = ($ᵗ I : ProbComp I)) (hSampK : sampK = ($ᵗ K : ProbComp K))
-    (hB1 : B_q + 1 ≤ L) (hBB : B_q * B_q ≤ L * L)
-    (A : DeliverForge.SchemeAdversaryDF Γ T RSt SS RS M CCoins E) (qAdv : ℕ)
-    (hA : DeliverForge.MakesAtMostQueriesDF A qAdv) (hqB : qAdv ≤ B_q) :
-    (redFSAuthDFPaperMultiBucketCoinProgGen (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-        (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
-        (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-        (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-        (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-        (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-        (sampI := sampI) (sampK := sampK)
-        L B Δcka Δbucket qep fs.maxSkip la tL par).eval (fun _ => A) () =
-      redFSAuthDFPaperMultiBucketCoinGen L cka prng (fsClamp B fs) lam Δcka Δbucket qep
-        la tL par A := by
-  have hA' : A.IsQueryBoundP (isGameQuery (G := SM.specDF (PartyState Γ T RSt SS RS) M CCoins (Header T × E))) qAdv :=
-    hA.of_imp (fun x hx => by rcases x with _ | _ <;> simp_all [isGameQuery])
-  let OO := prngOps ckaInitA ckaInitB ckaSend ckaReceive prngInit prngUp fsInitSender fsInitReceiver fsSend fsReceive eqT eqI eqM eqE lam defaultE
-  let IIM := fsaeadMultiHeaderAdIface KC Γ CCoins T I KR RSt K SS RS M E sampKR sampKC sampCCoins sampI sampK
-  let vpMEnc := fsMultiVpEnc (KC := KC) (Γ := Γ) (CCoins := CCoins) (T := T) (I := I) (KR := KR) (RSt := RSt) (K := K) (SS := SS) (RS := RS) (M := M) (E := E)
-  let hsBEnc := fsMultiDFBucketHsEnc (KC := KC) (Γ := Γ) (CCoins := CCoins) (T := T) (I := I) (KR := KR) (RSt := RSt) (K := K) (SS := SS) (RS := RS) (M := M) (E := E)
-  let coinProg := redFSAuthDFPaperMultiBucketCoinProgGen (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend) (ckaReceive := ckaReceive)
-    (prngInit := prngInit) (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-    (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI) (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-    (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins) (sampI := sampI) (sampK := sampK) L B Δcka Δbucket qep fs.maxSkip la tL par
-  change coinProg.eval (fun _ => A) () = _; unfold CostedReduction.eval CostedReduction.impl redFSAuthDFPaperMultiBucketCoinGen
-  have hInitEval : coinProg.init.eval (Env.cons (t := (.unit : Ty S)) () .nil) =
-      (do let gMain ← (sampleT Bool : TComp (FSMultiSpec SS RS T M E) Bool)
-          let es₀ ← initFSMultiDFBucketPaperRaw L cka prng (fsClamp B fs) lam Δbucket qep tL par false
-          pure ((), (gMain, (esEnc vpMEnc hsBEnc es₀, none)))) := by
-    dsimp only [coinProg, redFSAuthDFPaperMultiBucketCoinProgGen]
-    rw [eval_bind, show (@Comp.sample _ _ _ OO IIM _ CKASamp.bit .unit).eval (Env.cons (t := (.unit : Ty S)) () .nil) =
-      (sampleT Bool : TComp (FSMultiSpec SS RS T M E) Bool) by
-      simp only [Comp.eval, IIM, fsaeadMultiHeaderAdIface, prngSamplers, ckaSamplers, sampleT]; exact Engine.liftP_eq_liftM IIM (fun _ => rfl) ($ᵗ Bool)]
-    refine bind_congr fun gMain => ?_
-    rw [eval_bind, initFSMultiDFBucketPaperEStateC_eval (ckaSend := ckaSend) (ckaReceive := ckaReceive)
-      (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE) (sampCCoins := sampCCoins)
-      cka prng (fsClamp B fs) hInitA hInitB hPrngInit hPrngUp hFsInitS hFsInitR heqI hSampKR hSampKC hSampI hSampK L Δbucket qep tL par (.bool false)
-      (Env.cons (t := .bool) gMain (Env.cons (t := (.unit : Ty S)) () .nil)), bind_map_left]
-    refine bind_congr fun _ => by rw [eval_ret]; rfl
-  dsimp only; rw [hInitEval]; simp only [bind_assoc, pure_bind]
-  refine bind_congr fun gMain => ?_; unfold redFSAuthDFPaperMultiBucketModeGen; rw [engRunDFPaperBucketMode_initFSMultiDFBucketPaper_eq]
-  simp only [bind_assoc, pure_bind]
-  refine OracleComp.bind_congr_of_forall_mem_support _ fun es₀ hes₀ => ?_
-  have ⟨hHB₀, hInv₀⟩ := initFSMultiDFBucketPaperRaw_inv L B_q qAdv cka prng (fsClamp B fs) lam Δbucket qep tL par false hqB hB1 hBB es₀ hes₀
-  have ⟨hSim, hSimInv⟩ := simulateQ_coinHandle_multi_eval (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (prngInit := prngInit)
-    (fsReceive := fsReceive) (lam := lam) (sampKR := sampKR) (sampKC := sampKC) cka prng (fsClamp B fs) L B B_q Δcka Δbucket qep gMain la tL par hB1
-    hSend hRecv hPrngUp hFsInitS hFsInitR hFsSend heqT heqI heqM heqE hDefaultE hSampCCoins hSampI hSampK
-    (fun rs hdr e => by simp [fsClamp, hFsRecv]) hA' es₀ none hHB₀ hInv₀
-  have hms : (fsClamp B fs).maxSkip = fs.maxSkip := rfl; rw [hms] at hSim; dsimp only [TComp]
-  change ((simulateQ (handlerImpl (C := ckaSMCodecDF KC Γ CCoins T I KR RSt K SS RS M E)
-      (coinModeHandleDFPaperC (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-        (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver) (fsSend := fsSend) (fsReceive := fsReceive)
-        (eqT := eqT) (eqI := eqI) (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-        (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins) (sampI := sampI) (sampK := sampK) L B Δcka Δbucket qep fs.maxSkip la tL par .v0 .v1)) A).run
-      (gMain, (esEnc vpMEnc hsBEnc es₀, none)) >>= fun x =>
-    (bucketFinishPaperMultiE (I' := IIM) L (2 + Δcka) la tL (.snd .v0)).eval (Env.cons x.2 (Env.cons (t := .bool) x.1 .nil))) = _
-  rw [hSim, bind_map_left]
-  refine OracleComp.bind_congr_of_forall_mem_support _ fun ⟨b', es', winEp'⟩ hes' => ?_
-  have hBnd' := (hSimInv (b', (es', winEp')) hes').toBoundedEngine
-  simpa [Prod.map] using bucketFinishPaperMultiE_eval (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend) (ckaReceive := ckaReceive)
-    (prngInit := prngInit) (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-    (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI) (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-    (I' := IIM) L (2 + Δcka) la tL (.snd .v0)
-    (Env.cons (t := .prod .bool (fsMultiDFBucketRedEsTy KC Γ CCoins T I KR RSt K SS RS M E))
-      (gMain, (esEnc vpMEnc hsBEnc es', winEp')) (Env.cons (t := .bool) b' .nil))
-    es' winEp' hBnd'.leaks_le hBnd'.corrs_le rfl
-
-/-- `fsClamp B` removal for `redFSAuthDFPaperMultiBucketCoinGen` on `FSAEAD.fromAEADPRG`. -/
-theorem redFSAuthDFPaperMultiBucketCoinGen_fsClamp_fromAEADPRG {MK C : Type}
-    [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq C] [Inhabited C]
-    [SampleableType KR] [SampleableType KC] [SampleableType CCoins]
-    [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR RSt I K)
-    (ae : AEADScheme MK (ℕ × Header T) M C)
-    (G : ℕ → PRGScheme K (K × MK)) (maxSkip L B B_q Δcka Δbucket qep : ℕ)
-    (lam : I) (la : Bool) (tL : Option ℕ) (par : Bool)
-    (hFsB : (B_q + 1) * (maxSkip + 1) ≤ B)
-    (hB1 : B_q + 1 ≤ L) (hBB : B_q * B_q ≤ L * L)
-    (A : DeliverForge.SchemeAdversaryDF Γ T RSt (FSAEAD.RatchetSenderState K)
-      (FSAEAD.RatchetReceiverState K MK) M CCoins (ℕ × C)) (qAdv : ℕ)
-    (hA : DeliverForge.MakesAtMostQueriesDF A qAdv) (hqB : qAdv ≤ B_q) :
-    redFSAuthDFPaperMultiBucketCoinGen L cka prng (fsClamp B (FSAEAD.fromAEADPRG ae G maxSkip))
-        lam Δcka Δbucket qep la tL par A =
-      redFSAuthDFPaperMultiBucketCoinGen L cka prng (FSAEAD.fromAEADPRG ae G maxSkip)
-        lam Δcka Δbucket qep la tL par A := by
-  unfold redFSAuthDFPaperMultiBucketCoinGen
-  exact bind_congr fun gMain =>
-    redFSAuthDFPaperMultiBucketModeGen_fsClamp_fromAEADPRG cka prng ae G maxSkip
-      L B B_q Δcka Δbucket qep lam gMain la tL par hFsB hB1 hBB A qAdv hA hqB
-
-/-- Combined evaluation + `fsClamp` removal bridge for `redFSAuthDFPaperMultiBucketCoinProg` on
-`FSAEAD.fromAEADPRG`. -/
-theorem redFSAuthDFPaperMultiBucketCoinProg_eval_fromAEADPRG {MK C : Type}
-    {ckaInitA : KC → Γ} {ckaInitB : KC → Γ}
-    {ckaSend : Γ → CCoins → Γ × T × I} {ckaReceive : Γ → T → Γ × I}
-    {prngInit : KR → RSt} {prngUp : RSt → I → RSt × K}
-    {fsInitSender : K → FSAEAD.RatchetSenderState K}
-    {fsInitReceiver : K → FSAEAD.RatchetReceiverState K MK}
-    {fsSend : FSAEAD.RatchetSenderState K → Header T → M →
-      FSAEAD.RatchetSenderState K × (ℕ × C)}
-    {fsReceive : FSAEAD.RatchetReceiverState K MK → Header T → (ℕ × C) →
-      Option (FSAEAD.RatchetReceiverState K MK × ℕ × M)}
-    {eqT : T → T → Bool} {eqI : I → I → Bool}
-    {eqM : M → M → Bool} {eqE : (ℕ × C) → (ℕ × C) → Bool}
-    {lam : I} {defaultE : ℕ × C}
-    {sampKR : ProbComp KR} {sampKC : ProbComp KC} {sampCCoins : ProbComp CCoins}
-    {sampI : ProbComp I} {sampK : ProbComp K}
-    [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq C] [Inhabited C]
-    [SampleableType KR] [SampleableType KC] [SampleableType CCoins]
-    [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR RSt I K)
-    (ae : AEADScheme MK (ℕ × Header T) M C)
-    (G : ℕ → PRGScheme K (K × MK)) (maxSkip L B B_q Δcka Δbucket qep : ℕ)
-    (la : Bool) (tL : Option ℕ) (par : Bool)
-    (hInitA : ckaInitA = cka.initA) (hInitB : ckaInitB = cka.initB)
-    (hSend : ckaSend = cka.send) (hRecv : ckaReceive = cka.receive)
-    (hPrngInit : prngInit = prng.init) (hPrngUp : prngUp = prng.up)
-    (hFsInitS : fsInitSender = (FSAEAD.fromAEADPRG ae G maxSkip).initSender)
-    (hFsInitR : fsInitReceiver = (FSAEAD.fromAEADPRG ae G maxSkip).initReceiver)
-    (hFsSend : fsSend = (FSAEAD.fromAEADPRG ae G maxSkip).send)
-    (hFsRecv : fsReceive = (FSAEAD.fromAEADPRG ae G maxSkip).receive)
-    (heqT : eqT = (· == ·)) (heqI : eqI = (· == ·))
-    (heqM : eqM = (· == ·)) (heqE : eqE = (· == ·)) (hDefaultE : defaultE = default)
-    (hSampKR : sampKR = ($ᵗ KR : ProbComp KR)) (hSampKC : sampKC = ($ᵗ KC : ProbComp KC))
-    (hSampCCoins : sampCCoins = ($ᵗ CCoins : ProbComp CCoins))
-    (hSampI : sampI = ($ᵗ I : ProbComp I)) (hSampK : sampK = ($ᵗ K : ProbComp K))
-    (hFsB : (B_q + 1) * (maxSkip + 1) ≤ B)
-    (hB1 : B_q + 1 ≤ L) (hBB : B_q * B_q ≤ L * L)
-    (A : DeliverForge.SchemeAdversaryDF Γ T RSt (FSAEAD.RatchetSenderState K)
-      (FSAEAD.RatchetReceiverState K MK) M CCoins (ℕ × C)) (qAdv : ℕ)
-    (hA : DeliverForge.MakesAtMostQueriesDF A qAdv) (hqB : qAdv ≤ B_q) :
-    (redFSAuthDFPaperMultiBucketCoinProg (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-        (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
-        (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-        (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-        (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-        (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-        (sampI := sampI) (sampK := sampK)
-        L B Δcka Δbucket qep maxSkip la tL par).eval (fun _ => A) () =
-      redFSAuthDFPaperMultiBucketCoin L cka prng (FSAEAD.fromAEADPRG ae G maxSkip)
-        lam Δcka Δbucket qep la tL par A := by
-  have h1 := redFSAuthDFPaperMultiBucketCoinProgGen_eval_clamp (lam := lam) cka prng (FSAEAD.fromAEADPRG ae G maxSkip)
-    L B B_q Δcka Δbucket qep la tL par hInitA hInitB hSend hRecv hPrngInit hPrngUp hFsInitS hFsInitR hFsSend hFsRecv
-    heqT heqI heqM (beq_prod_nat_eq heqE) hDefaultE hSampKR hSampKC hSampCCoins hSampI hSampK hB1 hBB A qAdv hA hqB
-  exact (show _ = _ from h1).trans (redFSAuthDFPaperMultiBucketCoinGen_fsClamp_fromAEADPRG cka prng ae G maxSkip
-    L B B_q Δcka Δbucket qep lam la tL par hFsB hB1 hBB A qAdv hA hqB)
 
 end ShallowFSMultiDFPaperMode
 

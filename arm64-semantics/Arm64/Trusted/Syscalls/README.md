@@ -54,11 +54,11 @@ CI enforces this invariant via `#trusted_closure` (`ProofLib/TrustedClosure.lean
 
 | Module | Syscall numbers (`__NR_*`) | Key exports & bundles |
 |---|---|---|
-| [`Include/Uapi.lean`](Include/Uapi.lean) | — | Re-exports [`Include/Errno.lean`](Include/Errno.lean); defines `Syscall.SyscallRel`, `Syscall.dispatch`, `withOpenFd` |
-| [`Stdio.lean`](Stdio.lean) | `read` (`63`), `write` (`64`), `readv` (`65`), `writev` (`66`), `exit` (`93`), `exit_group` (`94`) | Re-exports [`Fs/ReadWrite.lean`](Fs/ReadWrite.lean), [`Fs/ReadWritev.lean`](Fs/ReadWritev.lean), and [`Kernel/Exit.lean`](Kernel/Exit.lean); defines `Syscall.stdioWrite`, `Syscall.stdioCli` |
+| [`Include/Uapi.lean`](Include/Uapi.lean) | — | Re-exports [`Include/Errno.lean`](Include/Errno.lean); defines the AArch64 ABI adapters (`arm64Abi`, `arm64Args`, `applySyscallResult`) over `AsmCore.Syscalls.Include.Abi`, `Syscall.SyscallRel`, and `Syscall.dispatch` |
+| [`Stdio.lean`](Stdio.lean) | `read` (`63`), `write` (`64`), `readv` (`65`), `writev` (`66`), `exit` (`93`), `exit_group` (`94`) | Re-exports [`Fs/ReadWrite.lean`](Fs/ReadWrite.lean), [`Fs/ReadWritev.lean`](Fs/ReadWritev.lean), and [`Kernel/Exit.lean`](Kernel/Exit.lean) (8-bit `status &&& 0xff#64` masking, `RLIMIT_FSIZE` clamping and `SIGXFSZ`/`-EFBIG` handling); defines `Syscall.stdioWrite`, `Syscall.stdioCli` |
 | [`FileIo.lean`](FileIo.lean) | `fcntl` (`25`), `ioctl` (`29`), `openat` (`56`), `close` (`57`), `lseek` (`62`), `pread64` (`67`), `fstat` (`80`) | Re-exports `Fs/{ReadWrite,Open,Stat,Fcntl,Ioctl}.lean`; defines `Syscall.fileIo` (`stdioTable ++ fileIoOnlyTable`) |
 | [`Fs/Select.lean`](Fs/Select.lean) | `ppoll` (`73`) | `execPpoll`, `Syscall.pollTable`, `Syscall.poll` |
-| [`Alloc.lean`](Alloc.lean) | `brk` (`214`), `munmap` (`215`), `mremap` (`216`), `mmap` (`222`), `mprotect` (`226`), `madvise` (`233`) | Re-exports `Mm/{Mmap,Mprotect,Mremap,Madvise}.lean`; defines `Syscall.alloc` |
+| [`Alloc.lean`](Alloc.lean) | `brk` (`214`), `munmap` (`215`), `mremap` (`216`), `mmap` (`222`), `mprotect` (`226`), `madvise` (`233`) | Re-exports `Mm/{Mmap,Mprotect,Mremap,Madvise}.lean` (enforcing `RLIMIT_AS` / `RLIMIT_DATA` with `VM_STACK` `isStackByte` exclusion); defines `Syscall.alloc` |
 | [`Kernel/Signal.lean`](Kernel/Signal.lean) | `tkill` (`130`), `tgkill` (`131`), `sigaltstack` (`132`), `rt_sigaction` (`134`), `rt_sigprocmask` (`135`) | Signal handlers plus `Syscall.signalsTable`, `Syscall.signals` |
 | [`Kernel/Time.lean`](Kernel/Time.lean) | `clock_gettime` (`113`) | `execClockGettimeRel`, `Syscall.timeTable`, `Syscall.time` |
 | [`Drivers/Random.lean`](Drivers/Random.lean) | `getrandom` (`278`) | `execGetrandomRel`, `Syscall.randomTable`, `Syscall.random` |

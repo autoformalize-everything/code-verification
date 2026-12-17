@@ -9,7 +9,9 @@ limitations under the License.
 
 module
 
+public import Arm64.Testing.Harness.SveEncode
 public import Arm64.Testing.Harness.Encode
+public import Arm64.Testing.Harness.SveEvalCli
 public import Arm64.Testing.Harness.TestCase
 public import Arm64.Testing.Harness.FpEval
 public import Arm64.Testing.Harness.Compare
@@ -22,13 +24,20 @@ public import Arm64.Testing.Generators.CompiledBinary
 public import Arm64.Testing.Generators.SyscallTraces
 public import Arm64.Testing.Generators.TrustedSuite
 public import Arm64.Testing.Conformance.IsaConformance
+public import Arm64.Testing.Conformance.SveConformance
 public import Arm64.Testing.Regression.SyscallFamilies
 public import Arm64.Testing.Regression.RelationalSyscalls
 public import Arm64.Testing.Regression.StdSyscalls
 public import Arm64.Testing.Regression.MadvFree
 public import Arm64.Testing.Regression.ReadWritev
+public import Arm64.Testing.Regression.LinuxExecveRlimit
 public import Arm64.Testing.Regression.IncludeBytes
+public import Arm64.Testing.Regression.FileBytes
 public import Arm64.Testing.Regression.IsaCoreDecoupling
+public import Arm64.Testing.Regression.SveProcessNondeterminism
+public import Arm64.Testing.Regression.ServerResponsive
+public import Arm64.Testing.Regression.Elf64Hardening
+public import Arm64.Testing.SystemISATest
 public import Arm64.Testing.AsciiTests
 public import Arm64.Testing.Tours.SpecAdequacyTour
 

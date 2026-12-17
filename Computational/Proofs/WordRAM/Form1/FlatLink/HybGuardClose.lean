@@ -2495,7 +2495,7 @@ theorem hybGuardProg_upgrade {ι₀ ι₁ : Type}
         (ramRunWithin (spec := spec₀) w RAMMacros.none p₀ T₀ fuel₀ c)) B_rem →
       HybGoal K fuel₀ c d := by
     intro fuel₀; induction fuel₀ using Nat.strong_induction_on with
-    | h fuel₀ ih =>
+    | ind fuel₀ ih =>
     cases fuel₀ with
     | zero => intro _ _ _ _ _ _ hH _; exact False.elim hH
     | succ fuel₁ =>

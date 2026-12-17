@@ -30,74 +30,81 @@ set_option autoImplicit false
 
 namespace SignalPqxdh.Security.ReductionDsl.AuthPrf
 
-open _root_.ReductionDsl hiding B PTag U32 bundleOfV bundleT bundleV dhSecretsT drKeyOfV drKeyT drKeyV hdrOfV hdrT hdrV keyIndCodec keyIndQT keyIndQenc keyIndRT keyIndRdec keyIndRenc pqPrimIface pqSigAndDdhIface sampleIndex sidT sidV
-open SignalPqxdh
-open SignalPqxdh.LegacyCosted
-open SignalPqxdh.Security
+open _root_.ReductionDsl hiding
+  B PTag U32 bundleOfV bundleT bundleV dhSecretsT drKeyOfV drKeyT drKeyV hdrOfV hdrT hdrV
+  keyIndCodec keyIndQT keyIndQenc keyIndRT keyIndRdec keyIndRenc pqPrimIface pqSigAndDdhIface
+  sampleIndex sidT sidV
+open SignalPqxdh SignalPqxdh.LegacyCosted SignalPqxdh.Security
 open OracleSpec OracleComp
+
+local macro "hc_cost" "[" extra:Lean.Parser.Tactic.simpLemma,* "]" : tactic => `(tactic| (
+  simp only [bindV, letV, caseOptV, findMV, anyMV, eFind, eAny, eCaseOpt,
+    natEq, nat2Eq, nat3Eq, isSomeE, optFst, optSnd,
+    peSecIKA0, peIkAPk, peIkSignPk, peCorrupted, sbSpkSk, sbSpkPk, sbPqspkSk, sbPqspkPk,
+    oeOpkSk, oeOpkPk, oeConsumed, pkbIkB, pkbSpkId, pkbSpkB, pkbOpkB?, pkbPqspkId, pkbPqspkB,
+    hdrIkAPk, hdrEkAPk, hdrSpkId, hdrOpkId?, hdrPqspkId, hdrKemCt, pkmHdr, pkmEphAPk,
+    iasIkAPk, iasEkAPk, iasPeerPqspkPk, iasKemCt, iasEphAPk,
+    asSecb, asHasWonAuth, asPrincipals, asSpkBundles, asOpkEntries, asSessions,
+    asUsedSendSessions, asUsedRecvOPK, asUsedRecvNoOPK, asUsedKyberTriples,
+    asSentOPKEvents, asSentNoOPKEvents, asRecvdOPKEvents, asRecvdNoOPKEvents, asAdvKeys,
+    asRoCache, asRootRoCache, ahsBase, ahsInitKemRecs, ahsRecvKemRecs, ahsIdealSessions,
+    ahsfHybrid, ahsfRecvCount, ahsfMkSaltCache, ahsfSlots, ahsfUpd, ahsfMkSlots,
+    hdMk, pmMk, seMk, iasMk, soMk, snoMk, ikrMk, rkrMk, stMk, stUpd, ahsMk, ahsUpd,
+    aSendFresh, aSendUnfresh,
+    cost_letC, cost_queryPrim, cost_bytesBeq, cost_bytesLen, cost_u32OfNat, cost_u32Beq,
+    cost_boolOr, cost_litB, v, Comp.cost, Expr.cost, Ty.wd, PNat.val_ofNat, bits_32,
+    authMaxMsgLen_val, authMaxWireLen_val, List.length_nil, Bool.false_eq_true, ite_true, ite_false,
+    $extra,*]
+  try simp (discharger := clear *- ; omega) only [Nat.max_eq_right, Nat.max_eq_left]
+  try omega))
+
+local macro "hc_queries" "[" extra:Lean.Parser.Tactic.simpLemma,* "]" : tactic => `(tactic| (
+  simp only [bindV, letV, caseOptV, findMV, anyMV, queries_letC, queryPrim, primW, Comp.queries,
+    Bool.false_eq_true, ite_true, ite_false, $extra,*]
+  try simp (discharger := clear *- ; omega) only [Nat.max_eq_right]
+  try omega))
+
+section HoistCost
+set_option linter.unusedSimpArgs false
 
 @[simp] theorem findHonestHC_cost (S : Setup) (K : Nat) {Γ Δ : List PT}
     (st : Var Γ authStateTy) [Ext Γ Δ] (ik : Expr pqxdhOps Δ (B 32)) :
     (findHonestHC S K st ik).cost = ik.cost + 71 + min K S.N_dh * 139 := by
-  simp only [findHonestHC, bindV, findMV, peIkAPk, asPrincipals,
-    cost_queryPrim, cost_bytesBeq, v, Comp.cost, Expr.cost, Ty.wd, PNat.val_ofNat]
-  omega
+  hc_cost [findHonestHC]
 
 @[simp] theorem isGameSpkHC_cost (S : Setup) (K : Nat) {Γ Δ : List PT}
     (st : Var Γ authStateTy) [Ext Γ Δ] (pk : Expr pqxdhOps Δ (B 32)) :
     (isGameSpkHC S K st pk).cost = pk.cost + 72 + min K S.N_dh * 139 := by
-  simp only [isGameSpkHC, bindV, anyMV, sbSpkPk, asSpkBundles,
-    cost_queryPrim, cost_bytesBeq, v, Comp.cost, Expr.cost, Ty.wd, PNat.val_ofNat]
-  omega
+  hc_cost [isGameSpkHC]
 
 @[simp] theorem isGameOpkHC_cost (S : Setup) (K : Nat) {Γ Δ : List PT}
     (st : Var Γ authStateTy) [Ext Γ Δ] (pk : Expr pqxdhOps Δ (B 32)) :
     (isGameOpkHC S K st pk).cost = pk.cost + 73 + min K S.N_dh * 139 := by
-  simp only [isGameOpkHC, bindV, anyMV, oeOpkPk, asOpkEntries,
-    cost_queryPrim, cost_bytesBeq, v, Comp.cost, Expr.cost, Ty.wd, PNat.val_ofNat]
-  omega
+  hc_cost [isGameOpkHC]
 
 @[simp] theorem koskBundleOkHC_cost (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List PT}
     (st : Var Γ₁ authStateTy) (bu : Var Γ₂ preKeyBundleTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
     (koskBundleOkHC S K st bu : Comp pqxdhOps pqPrimIface Δ .bool).cost =
       514 + min K S.N_dh * 417 + K * 207 := by
-  simp only [koskBundleOkHC, findHonestHC, isAdvRegC, isGameSpkHC, isGameOpkHC, bindV,
-    caseOptV, findMV, anyMV, eAny, isSomeE, pkbIkB, pkbSpkB, pkbOpkB?, sbSpkPk, oeOpkPk, peIkAPk,
-    asPrincipals, asSpkBundles, asOpkEntries, asAdvKeys, cost_queryPrim, cost_bytesBeq,
-    cost_boolOr, v, Comp.cost, Expr.cost, Ty.wd, PNat.val_ofNat]
-  simp (discharger := clear *- ; omega) only [Nat.max_eq_right]
-  omega
+  hc_cost [koskBundleOkHC, findHonestHC, isAdvRegC, isGameSpkHC, isGameOpkHC]
 
 @[simp] theorem resolveSigPkHC_cost (S : Setup) (K : Nat) {Γ Δ : List PT}
     (st : Var Γ authStateTy) [Ext Γ Δ] (ik : Expr pqxdhOps Δ (B 32)) :
     (resolveSigPkHC S K st ik).cost = ik.cost + 84 + min K S.N_dh * 139 := by
-  simp only [resolveSigPkHC, findHonestHC, bindV, letV, findMV, eCaseOpt, peIkAPk, peIkSignPk,
-    asPrincipals, cost_letC, cost_queryPrim, cost_bytesBeq, v, Comp.cost, Expr.cost, Ty.wd,
-    PNat.val_ofNat]
-  omega
+  hc_cost [resolveSigPkHC, findHonestHC]
 
 @[simp] theorem checkBundleProvenanceExactHC_cost (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List PT}
     (st : Var Γ₁ authStateTy) (bu : Var Γ₂ preKeyBundleTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
     (checkBundleProvenanceExactHC S K st bu :
       Comp pqxdhOps pqPrimIface Δ (.prod .bool (.prod .bool .bool))).cost =
       185 + min K S.N_dh * 284 + K * 3239 := by
-  simp only [checkBundleProvenanceExactHC, findHonestHC, bindV, letV, caseOptV,
-    findMV, anyMV, eAny, natEq, asPrincipals, asSpkBundles, asOpkEntries,
-    peIkAPk, sbSpkPk, sbPqspkPk, oeOpkPk, pkbIkB, pkbSpkB, pkbPqspkB, pkbOpkB?,
-    cost_letC, cost_queryPrim, cost_bytesBeq, v, Comp.cost, Expr.cost, Ty.wd, PNat.val_ofNat]
-  simp (discharger := clear *- ; omega) only [Nat.max_eq_right]
-  omega
+  hc_cost [checkBundleProvenanceExactHC, findHonestHC]
 
 @[simp] theorem checkBundleSpkHonIdealHC_cost (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List PT}
     (st : Var Γ₁ authStateTy) (bu : Var Γ₂ preKeyBundleTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
     (checkBundleSpkHonIdealHC S K st bu : Comp pqxdhOps pqPrimIface Δ .bool).cost =
       160 + min K S.N_dh * 364 := by
-  simp only [checkBundleSpkHonIdealHC, findHonestHC, bindV, letV, caseOptV, findMV, anyMV,
-    natEq, peIkAPk, peCorrupted, sbSpkPk, pkbIkB, pkbSpkB, asPrincipals, asSpkBundles,
-    cost_letC, cost_queryPrim, cost_bytesBeq, cost_boolOr, v, Comp.cost, Expr.cost, Ty.wd,
-    PNat.val_ofNat]
-  simp (discharger := clear *- ; omega) only [Nat.max_eq_right]
-  omega
+  hc_cost [checkBundleSpkHonIdealHC, findHonestHC]
 
 @[simp] theorem matchIdealHC_cost {Γ₁ Γ₂ Γ₃ Γ₄ Γ₅ Γ₆ Δ : List PT}
     (ikB : Var Γ₁ (B 32)) (spkB : Var Γ₂ (B 32)) (opkB? : Var Γ₃ (.opt (B 32)))
@@ -106,10 +113,7 @@ open OracleSpec OracleComp
     [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ] [Ext Γ₅ Δ] [Ext Γ₆ Δ] :
     (matchIdealHC ikB spkB opkB? pqspkB hdr s :
       Comp pqxdhOps pqPrimIface Δ .bool).cost = 7139 := by
-  simp only [matchIdealHC, bindV, caseOptV, hdrIkAPk, hdrEkAPk, hdrKemCt,
-    iasIkAPk, iasEkAPk, iasPeerPqspkPk, iasKemCt,
-    cost_queryPrim, cost_bytesBeq, v, Comp.cost, Expr.cost, Ty.wd, PNat.val_ofNat]
-  simp (discharger := clear *- ; omega) only [Nat.max_eq_right]
+  hc_cost [matchIdealHC]
 
 @[simp] theorem prepareAuthHybridRecvHC_true_cost (S : Setup) (K : Nat) {Γ₁ Γ₂ Γ₃ Δ : List PT}
     (hst : Var Γ₁ authHybridStateTy) (x : Var Γ₂ recvQTy) (sh : Var Γ₃ idealShadowTy)
@@ -117,17 +121,8 @@ open OracleSpec OracleComp
     (prepareAuthHybridRecvHC S K true hst x sh :
       Comp pqxdhOps pqPrimIface Δ (.opt preparedAuthRecvTy)).cost =
       6836 + K * 246 + min K S.N_dh * 7552 := by
-  simp only [prepareAuthHybridRecvHC, koskSenderOkC, findHonestC, isAdvRegC,
-    matchIdealHC_cost, bindV, letV, caseOptV, findMV, eFind, eAny, eCaseOpt,
-    natEq, nat2Eq, nat3Eq, optU32Eq_cost, kyberCheckE_cost, buildSecretsE_cost, isSomeE, rkrMk,
-    ahsMk, ahsUpd, peSecIKA0, peIkAPk, peCorrupted, sbSpkSk, sbSpkPk, sbPqspkSk, sbPqspkPk,
-    oeOpkSk, oeOpkPk, oeConsumed, hdrIkAPk, hdrEkAPk, hdrSpkId, hdrOpkId?, hdrPqspkId, hdrKemCt,
-    pkmHdr, pkmEphAPk, iasEphAPk, asHasWonAuth, asPrincipals, asSpkBundles, asOpkEntries,
-    asUsedRecvOPK, asUsedKyberTriples, asAdvKeys, ahsBase, ahsInitKemRecs, ahsRecvKemRecs,
-    ahsIdealSessions, cost_letC, cost_queryPrim, cost_bytesBeq, cost_bytesLen, cost_u32OfNat,
-    cost_u32Beq, cost_boolOr, v, Comp.cost, Expr.cost, Ty.wd, PNat.val_ofNat, bits_32, ite_true]
-  simp (discharger := clear *- ; omega) only [Nat.max_eq_right]
-  omega
+  hc_cost [prepareAuthHybridRecvHC, koskSenderOkC, findHonestC, isAdvRegC,
+    matchIdealHC_cost, optU32Eq_cost, kyberCheckE_cost, buildSecretsE_cost]
 
 @[simp] theorem prepareAuthHybridRecvHC_false_cost (S : Setup) (K : Nat) {Γ₁ Γ₂ Γ₃ Δ : List PT}
     (hst : Var Γ₁ authHybridStateTy) (x : Var Γ₂ recvQTy) (sh : Var Γ₃ idealShadowTy)
@@ -135,35 +130,15 @@ open OracleSpec OracleComp
     (prepareAuthHybridRecvHC S K false hst x sh :
       Comp pqxdhOps pqPrimIface Δ (.opt preparedAuthRecvTy)).cost =
       6706 + K * 221 + min K S.N_dh * 7552 := by
-  simp only [prepareAuthHybridRecvHC, koskSenderOkC, findHonestC, isAdvRegC,
-    matchIdealHC_cost, bindV, letV, caseOptV, findMV, eFind, eAny, eCaseOpt,
-    natEq, nat2Eq, nat3Eq, optU32Eq_cost, kyberCheckE_cost, buildSecretsE_cost, isSomeE, rkrMk,
-    ahsMk, ahsUpd, peSecIKA0, peIkAPk, peCorrupted, sbSpkSk, sbSpkPk, sbPqspkSk, sbPqspkPk,
-    hdrIkAPk, hdrEkAPk, hdrSpkId, hdrOpkId?, hdrPqspkId, hdrKemCt, pkmHdr, pkmEphAPk,
-    iasEphAPk, asHasWonAuth, asPrincipals, asSpkBundles, asUsedRecvNoOPK,
-    asUsedKyberTriples, asAdvKeys, ahsBase, ahsInitKemRecs, ahsRecvKemRecs, ahsIdealSessions,
-    cost_letC, cost_queryPrim, cost_bytesBeq, cost_bytesLen, cost_u32OfNat,
-    cost_u32Beq, cost_boolOr, v, Comp.cost, Expr.cost, Ty.wd, PNat.val_ofNat, bits_32,
-    Bool.false_eq_true, ite_false]
-  simp (discharger := clear *- ; omega) only [Nat.max_eq_right]
-  omega
+  hc_cost [prepareAuthHybridRecvHC, koskSenderOkC, findHonestC, isAdvRegC,
+    matchIdealHC_cost, optU32Eq_cost, kyberCheckE_cost, buildSecretsE_cost]
 
 @[simp] theorem finishAuthHybridSendHC_cost (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List PT}
     (hst : Var Γ₁ authHybridStateTy) (sh : Var Γ₂ idealShadowTy)
     (args : Expr pqxdhOps Δ finishSendArgsTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
     (finishAuthHybridSendHC S K hst sh args).cost =
       args.cost + 9550 + min K S.N_dh * 648 + K * 3239 := by
-  simp only [finishAuthHybridSendHC, checkBundleProvenanceExactHC_cost,
-    checkBundleSpkHonIdealHC_cost, bindV, letV, caseOptV, eCaseOpt, isSomeE,
-    optFst, optSnd, hdMk, pmMk, seMk, iasMk, soMk, snoMk, ikrMk, stMk, stUpd, ahsMk, ahsUpd,
-    aSendFresh, aSendUnfresh, peIkAPk, pkbIkB, pkbSpkId,
-    pkbSpkB, pkbOpkB?, pkbPqspkId, pkbPqspkB, asSecb, asHasWonAuth, asPrincipals, asSpkBundles,
-    asOpkEntries, asSessions, asUsedSendSessions, asUsedRecvOPK, asUsedRecvNoOPK,
-    asUsedKyberTriples, asSentOPKEvents, asSentNoOPKEvents, asRecvdOPKEvents, asRecvdNoOPKEvents,
-    asAdvKeys, ahsBase, ahsInitKemRecs, ahsRecvKemRecs, ahsIdealSessions, cost_letC, cost_queryPrim,
-    cost_bytesBeq, cost_boolOr, v, Comp.cost, Expr.cost, Ty.wd, PNat.val_ofNat, SignalPqxdh.Security.ReductionDsl.AuthPrf.authMaxMsgLen_val, SignalPqxdh.Security.ReductionDsl.AuthPrf.authMaxMsgLen_val]
-  simp (discharger := clear *- ; omega) only [Nat.max_eq_right, Nat.max_eq_left]
-  omega
+  hc_cost [finishAuthHybridSendHC, checkBundleProvenanceExactHC_cost, checkBundleSpkHonIdealHC_cost]
 
 @[simp] theorem finishAuthSendMkHC_cost (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List PT}
     (fhst : Var Γ₁ authHybridStateFixedTy) (sh : Var Γ₂ idealShadowTy)
@@ -172,49 +147,38 @@ open OracleSpec OracleComp
     (bu : Expr pqxdhOps Δ preKeyBundleTy) (m01 : Expr pqxdhOps Δ (.prod (B authMaxMsgLen) (B authMaxMsgLen)))
     (keys6 : Expr pqxdhOps Δ keys6Ty) (drKey : Expr pqxdhOps Δ drKeyTy)
     (rk1 mkSeed ck1_1 : Expr pqxdhOps Δ (B 32)) (spqrSalt? : Expr pqxdhOps Δ (.opt (B 32)))
-    (pqMsg : Expr pqxdhOps Δ (B authMaxWireLen)) (msgPlain : Expr pqxdhOps Δ (B authMaxMsgLen)) (mks : Expr pqxdhOps Δ msgKeysTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
+    (pqMsg : Expr pqxdhOps Δ (B authMaxWireLen)) (msgPlain : Expr pqxdhOps Δ (B authMaxMsgLen))
+      (mks : Expr pqxdhOps Δ msgKeysTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
     (finishAuthSendMkHC S K fhst sh sid uE pp isFresh bu m01 keys6 drKey rk1 mkSeed ck1_1
       spqrSalt? pqMsg msgPlain mks).cost =
       sid.cost + uE.cost + pp.cost + isFresh.cost + bu.cost + m01.cost + keys6.cost +
       drKey.cost + rk1.cost + mkSeed.cost + ck1_1.cost + spqrSalt?.cost + pqMsg.cost +
       msgPlain.cost + mks.cost + 56442 + min K S.N_dh * 648 + K * 3239 := by
-  simp only [finishAuthSendMkHC, bindV, letV, firstMsgADE_cost, finishAuthHybridSendHC_cost,
-    ahsfHybrid, ahsBase, peIkAPk, pkbIkB, asRoCache, asRootRoCache, ahsfUpd, ahsfMkSlots,
-    ahsfRecvCount, ahsfMkSaltCache, ahsfSlots,
-    cost_letC, cost_queryPrim, cost_litB, v, Comp.cost, Expr.cost,
-    Ty.wd, PNat.val_ofNat, SignalPqxdh.Security.ReductionDsl.AuthPrf.authMaxMsgLen_val, SignalPqxdh.Security.ReductionDsl.AuthPrf.authMaxWireLen_val, List.length_nil]
-  omega
+  hc_cost [finishAuthSendMkHC, firstMsgADE_cost, finishAuthHybridSendHC_cost]
 
 @[simp] theorem findHonestHC_queries (S : Setup) (K : Nat) {Γ Δ : List PT}
     (st : Var Γ authStateTy) [Ext Γ Δ] (ik : Expr pqxdhOps Δ (B 32)) :
     (findHonestHC S K st ik).queries primW primWS = 1 + min K S.N_dh := by
-  simp only [findHonestHC, bindV, findMV, queryPrim, primW, Comp.queries]
-  omega
+  hc_queries [findHonestHC]
 
 @[simp] theorem koskBundleOkHC_queries (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List PT}
     (st : Var Γ₁ authStateTy) (bu : Var Γ₂ preKeyBundleTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
     (koskBundleOkHC S K st bu : Comp pqxdhOps pqPrimIface Δ .bool).queries primW primWS =
       6 + min K S.N_dh * 3 := by
-  simp only [koskBundleOkHC, findHonestHC, isAdvRegC, isGameSpkHC, isGameOpkHC,
-    bindV, caseOptV, findMV, anyMV, queryPrim, primW, Comp.queries]
-  omega
+  hc_queries [koskBundleOkHC, findHonestHC, isAdvRegC, isGameSpkHC, isGameOpkHC]
 
 @[simp] theorem checkBundleProvenanceExactHC_queries (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List PT}
     (st : Var Γ₁ authStateTy) (bu : Var Γ₂ preKeyBundleTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
     (checkBundleProvenanceExactHC S K st bu :
       Comp pqxdhOps pqPrimIface Δ (.prod .bool (.prod .bool .bool))).queries primW primWS =
       2 + min K S.N_dh * 2 := by
-  simp only [checkBundleProvenanceExactHC, findHonestHC, bindV, letV, caseOptV, findMV, anyMV,
-    queries_letC, queryPrim, primW, Comp.queries]
-  omega
+  hc_queries [checkBundleProvenanceExactHC, findHonestHC]
 
 @[simp] theorem checkBundleSpkHonIdealHC_queries (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List PT}
     (st : Var Γ₁ authStateTy) (bu : Var Γ₂ preKeyBundleTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
     (checkBundleSpkHonIdealHC S K st bu : Comp pqxdhOps pqPrimIface Δ .bool).queries
       primW primWS = 2 + min K S.N_dh * 2 := by
-  simp only [checkBundleSpkHonIdealHC, findHonestHC, bindV, letV, caseOptV, findMV, anyMV,
-    queries_letC, queryPrim, primW, Comp.queries]
-  omega
+  hc_queries [checkBundleSpkHonIdealHC, findHonestHC]
 
 @[simp] theorem matchIdealHC_queries {Γ₁ Γ₂ Γ₃ Γ₄ Γ₅ Γ₆ Δ : List PT}
     (ikB : Var Γ₁ (B 32)) (spkB : Var Γ₂ (B 32)) (opkB? : Var Γ₃ (.opt (B 32)))
@@ -223,18 +187,13 @@ open OracleSpec OracleComp
     [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ] [Ext Γ₅ Δ] [Ext Γ₆ Δ] :
     (matchIdealHC ikB spkB opkB? pqspkB hdr s :
       Comp pqxdhOps pqPrimIface Δ .bool).queries primW primWS = 7 := by
-  simp only [matchIdealHC, bindV, caseOptV, queryPrim, primW, Comp.queries]
-  simp (discharger := clear *- ; omega) only [Nat.max_eq_right]
+  hc_queries [matchIdealHC]
 
 @[simp] theorem finishAuthHybridSendHC_queries (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List PT}
     (hst : Var Γ₁ authHybridStateTy) (sh : Var Γ₂ idealShadowTy)
     (args : Expr pqxdhOps Δ finishSendArgsTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
     (finishAuthHybridSendHC S K hst sh args).queries primW primWS = 7 + min K S.N_dh * 4 := by
-  simp only [finishAuthHybridSendHC, checkBundleProvenanceExactHC_queries,
-    checkBundleSpkHonIdealHC_queries, bindV, letV, caseOptV, queries_letC, queryPrim, primW,
-    Comp.queries]
-  simp (discharger := clear *- ; omega) only [Nat.max_eq_right]
-  omega
+  hc_queries [finishAuthHybridSendHC, checkBundleProvenanceExactHC_queries, checkBundleSpkHonIdealHC_queries]
 
 @[simp] theorem prepareAuthHybridRecvHC_true_queries (S : Setup) (K : Nat) {Γ₁ Γ₂ Γ₃ Δ : List PT}
     (hst : Var Γ₁ authHybridStateTy) (x : Var Γ₂ recvQTy) (sh : Var Γ₃ idealShadowTy)
@@ -242,10 +201,7 @@ open OracleSpec OracleComp
     (prepareAuthHybridRecvHC S K true hst x sh :
       Comp pqxdhOps pqPrimIface Δ (.opt preparedAuthRecvTy)).queries primW primWS =
       11 + min K S.N_dh * 11 := by
-  simp only [prepareAuthHybridRecvHC, koskSenderOkC_queries, matchIdealHC_queries,
-    findHonestC, bindV, letV, caseOptV, findMV, queries_letC, queryPrim, primW, Comp.queries,
-    ite_true]
-  omega
+  hc_queries [prepareAuthHybridRecvHC, koskSenderOkC_queries, matchIdealHC_queries, findHonestC]
 
 @[simp] theorem prepareAuthHybridRecvHC_false_queries (S : Setup) (K : Nat) {Γ₁ Γ₂ Γ₃ Δ : List PT}
     (hst : Var Γ₁ authHybridStateTy) (x : Var Γ₂ recvQTy) (sh : Var Γ₃ idealShadowTy)
@@ -253,17 +209,20 @@ open OracleSpec OracleComp
     (prepareAuthHybridRecvHC S K false hst x sh :
       Comp pqxdhOps pqPrimIface Δ (.opt preparedAuthRecvTy)).queries primW primWS =
       10 + min K S.N_dh * 11 := by
-  simp only [prepareAuthHybridRecvHC, koskSenderOkC_queries, matchIdealHC_queries,
-    findHonestC, bindV, letV, caseOptV, findMV, queries_letC, queryPrim, primW, Comp.queries,
-    Bool.false_eq_true, ite_false]
-  omega
+  hc_queries [prepareAuthHybridRecvHC, koskSenderOkC_queries, matchIdealHC_queries, findHonestC]
+
+end HoistCost
 
 end SignalPqxdh.Security.ReductionDsl.AuthPrf
 
 namespace SignalPqxdh.Security.ReductionDsl.AuthAead
 
-open _root_.ReductionDsl hiding B PTag U32 bundleOfV bundleT bundleV dhSecretsT drKeyOfV drKeyT drKeyV hdrOfV hdrT hdrV keyIndCodec keyIndQT keyIndQenc keyIndRT keyIndRdec keyIndRenc pqPrimIface pqSigAndDdhIface sampleIndex sidT sidV
-open SignalPqxdh SignalPqxdh.LegacyCosted SignalPqxdh.Security SignalPqxdh.Security.ReductionDsl SignalPqxdh.Security.ReductionDsl.AuthPrf
+open _root_.ReductionDsl hiding
+  B PTag U32 bundleOfV bundleT bundleV dhSecretsT drKeyOfV drKeyT drKeyV hdrOfV hdrT hdrV
+  keyIndCodec keyIndQT keyIndQenc keyIndRT keyIndRdec keyIndRenc pqPrimIface pqSigAndDdhIface
+  sampleIndex sidT sidV
+open SignalPqxdh SignalPqxdh.LegacyCosted SignalPqxdh.Security SignalPqxdh.Security.ReductionDsl
+open SignalPqxdh.Security.ReductionDsl.AuthPrf
 open OracleSpec OracleComp
 
 @[simp] theorem finishCpaHC_cost {Γ₁ Γ₂ Δ : List PT}
@@ -278,13 +237,12 @@ open OracleSpec OracleComp
     ahsBase, ahsInitKemRecs, ahsRecvKemRecs, ahsIdealSessions,
     asSecb, asHasWonAuth, asPrincipals, asSpkBundles, asOpkEntries, asSessions,
     asUsedSendSessions, asUsedRecvOPK, asUsedRecvNoOPK, asUsedKyberTriples,
-    asSentOPKEvents, asSentNoOPKEvents, asRecvdOPKEvents, asRecvdNoOPKEvents,
-    asAdvKeys,
+    asSentOPKEvents, asSentNoOPKEvents, asRecvdOPKEvents, asRecvdNoOPKEvents, asAdvKeys,
     peIkAPk, pkbSpkId, pkbOpkB?, pkbPqspkId, pkbIkB, pkbSpkB, pkbPqspkB,
     optFst, optSnd, isSomeE, aSendFresh, aSendUnfresh, defaultMsgKeysE,
     cost_bytesBeq, cost_litB, defaultMsgKeys_cipherKey_length,
     defaultMsgKeys_macKey_length, defaultMsgKeys_iv_length,
-    v, Comp.cost, Expr.cost, Ty.wd, PNat.val_ofNat, SignalPqxdh.Security.ReductionDsl.AuthPrf.authMaxMsgLen_val, List.length_nil]
+    v, Comp.cost, Expr.cost, Ty.wd, PNat.val_ofNat, authMaxMsgLen_val, List.length_nil]
   simp (discharger := clear *- ; omega) only [Nat.max_eq_right, Nat.max_eq_left]
   omega
 
@@ -312,16 +270,19 @@ open OracleSpec OracleComp
     (spkHonIdealFromPeerHC S K st pp bu : Comp pqxdhOps pqPrimIface Δ .bool).queries
       primW primWS = 1 + min K S.N_dh := by
   simp only [spkHonIdealFromPeerHC, caseOptV, letV, anyMV, bindV,
-    queries_letC, queryPrim, primW, Comp.queries]
-  omega
+    queries_letC, queryPrim, primW, Comp.queries]; omega
 
 end SignalPqxdh.Security.ReductionDsl.AuthAead
 
 namespace SignalPqxdh.Security.ReductionDsl.AuthPrfHmac
 
-open _root_.ReductionDsl hiding B PTag U32 bundleOfV bundleT bundleV dhSecretsT drKeyOfV drKeyT drKeyV hdrOfV hdrT hdrV keyIndCodec keyIndQT keyIndQenc keyIndRT keyIndRdec keyIndRenc pqPrimIface pqSigAndDdhIface sampleIndex sidT sidV
+open _root_.ReductionDsl hiding
+  B PTag U32 bundleOfV bundleT bundleV dhSecretsT drKeyOfV drKeyT drKeyV hdrOfV hdrT hdrV
+  keyIndCodec keyIndQT keyIndQenc keyIndRT keyIndRdec keyIndRenc pqPrimIface pqSigAndDdhIface
+  sampleIndex sidT sidV
 open SignalPqxdh SignalPqxdh.LegacyCosted SignalPqxdh.Security
-open SignalPqxdh.Security.ReductionDsl SignalPqxdh.Security.ReductionDsl.AuthPrf SignalPqxdh.Security.ReductionDsl.AuthAead
+open SignalPqxdh.Security.ReductionDsl SignalPqxdh.Security.ReductionDsl.AuthPrf
+open SignalPqxdh.Security.ReductionDsl.AuthAead
 open OracleSpec OracleComp
 
 @[simp] theorem finishIntHC_cost {Γ₁ Δ : List PT} (sh : Var Γ₁ idealShadowTy) (a : Expr pqxdhOps Δ intFinArgsTy)
@@ -338,7 +299,7 @@ open OracleSpec OracleComp
     ipRks4, ipSalt, ipPqMsg, ipAd, ipProv, ipRoC, ipRootC,
     hdMk, pmMk, seMk, ikrMk, iasMk, aSendFresh, aSendUnfresh,
     peIkAPk, pkbIkB, pkbSpkId, pkbSpkB, pkbOpkB?, pkbPqspkId, pkbPqspkB,
-    cost_letC, cost_queryPrim, cost_bytesBeq, v, Comp.cost, Expr.cost, Ty.wd, PNat.val_ofNat, SignalPqxdh.Security.ReductionDsl.AuthPrf.authMaxMsgLen_val, SignalPqxdh.Security.ReductionDsl.AuthPrf.authMaxMsgLen_val]
+    cost_letC, cost_queryPrim, cost_bytesBeq, v, Comp.cost, Expr.cost, Ty.wd, PNat.val_ofNat, authMaxMsgLen_val]
   simp (discharger := clear *- ; omega) only [Nat.max_eq_right, Nat.max_eq_left]
 
 @[simp] theorem finishIntHC_queries {Γ₁ Δ : List PT} (sh : Var Γ₁ idealShadowTy) (a : Expr pqxdhOps Δ intFinArgsTy)
@@ -352,14 +313,13 @@ open OracleSpec OracleComp
   simp only [hmPostHC, letV, bindV, getDBytes, eCaseOpt,
     encPostC_cost, finishIntHC_cost, defaultMsgKeysE,
     defaultMsgKeys_cipherKey_length, defaultMsgKeys_macKey_length, defaultMsgKeys_iv_length,
-    cost_letC, cost_litB, v, Comp.cost, Expr.cost, PNat.val_ofNat, SignalPqxdh.Security.ReductionDsl.AuthPrf.authMaxWireLen_val, List.length_nil]
+    cost_letC, cost_litB, v, Comp.cost, Expr.cost, PNat.val_ofNat, authMaxWireLen_val, List.length_nil]
   simp (discharger := clear *- ; omega) only [Nat.max_eq_left]
   omega
 
 @[simp] theorem hmPostHC_queries (K : Nat) {Γ₁ Δ : List PT} (sh : Var Γ₁ idealShadowTy)
     (a : Expr pqxdhOps Δ (.prod hmSendContTy (B 32))) [Ext Γ₁ Δ] :
     (hmPostHC K sh a).queries primW primWS = 3 := by
-  simp [hmPostHC, encPostC, finishIntHC, bindV, letV, caseOptV, queryPrim, primW, queries_letC,
-    Comp.queries]
+  simp [hmPostHC, encPostC, finishIntHC, bindV, letV, caseOptV, queryPrim, primW, queries_letC, Comp.queries]
 
 end SignalPqxdh.Security.ReductionDsl.AuthPrfHmac

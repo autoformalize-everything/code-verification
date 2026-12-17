@@ -26,7 +26,7 @@ import Computational.Proofs.SpecLemmas.Session.ACD19.Ratchet.CostedTables
 import Computational.Proofs.IntermediateSpecs.ReductionDsl.AtomicOps
 import Computational.Proofs.IntermediateSpecs.ReductionDsl.Core
 import Computational.Proofs.IntermediateSpecs.ReductionDsl.TargetCodecs
-import LibsignalBinary.Proofs.CryptoGames.AEAD.CBCProof.EtM
+import LibsignalBinary.UntrustedSpecs.Crypto.AeadCbc
 import LibsignalBinary.Specifications.CryptoGames.Ratchet.LibsignalSessionSM
 import LibsignalBinary.Specifications.LibsignalE2E.PqxdhInputs
 import LibsignalBinary.Specifications.LibsignalSpqrV1.Poly

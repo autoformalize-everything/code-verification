@@ -43,7 +43,6 @@ open Computational.Proofs.WordRAM.Compile.MacroWord.Ser (sEnc)
 open Computational.Proofs.WordRAM.Compile.Interface (AnsPred)
 open Computational.Proofs.WordRAM.Compile.NatRangePq (pqOpHooks)
 open Computational.Proofs.WordRAM.Compile.NatRangeHooks (genIfHooks)
-open Computational.Proofs.WordRAM.Compile.AutoCompileMiscArm (arm_stepLe arm_stepEq keyInd_outLe)
 open Computational.Proofs.SignalPqxdh.AtomicLift (embedTy mapComp tlSigDdhKeyInd finSidToNatExpr)
 open Computational.Proofs.SignalPqxdh.Delta.KeyInd1KeyActiveProgs (sig1KeyActiveStTy S1ARS)
 open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndGapDhK
@@ -164,24 +163,5 @@ sig_assembly_arm sig_arm_c14 sig1KeyActiveKindStTy sok_liftNoFg
   (liftSigDdhNoFgArm S (finPairToNatE S.N_id S.N_recv .v0)
     (sigWrapGdh2NoFgLeg fun pa sm bSt x => wrapBase2 pa sm (revealSpkB (keyIndKFuelsOfBudget S b).kOn bSt x)))
   revealSpkSOK
-
-/-- The state shape after `k` handler steps: uniform at `(Bk0 + k * δ, Nk0 + k * δ)`. -/
-abbrev sigσA (cap : pqAtomicSig.Base → Nat → Nat) (Bk0 Nk0 δ : Nat) (k : Nat) :
-    Shp sig1KeyActiveKindStTy :=
-  Shp.unif cap (Bk0 + k * δ) (Nk0 + k * δ) sig1KeyActiveKindStTy
-
-theorem sig_stepLe (k q δ : Nat) (hk : k < q) (B0 : Nat) : B0 + k * δ + δ ≤ B0 + q * δ :=
-  arm_stepLe k q δ hk B0
-
-theorem sig_stepEq (k δ B0 : Nat) : B0 + k * δ + δ ≤ B0 + (k + 1) * δ :=
-  arm_stepEq k δ B0
-
-/-- Output glue: the arm output `unif (Bk + δ)` sits below `(Ur, σA (k + 1))`. -/
-theorem sig_outLe (cap : pqAtomicSig.Base → Nat → Nat) (hm : ∀ x B B', B ≤ B' → cap x B ≤ cap x B')
-    (S : Setup) (Bk0 Nk0 δ qFuel k : Nat) (hk : k < qFuel) :
-    Shp.Le (.prod (pqKeyIndCodec S).R sig1KeyActiveKindStTy)
-      (Shp.unif cap (Bk0 + k * δ + δ) (Nk0 + k * δ + δ) (.prod (pqKeyIndCodec S).R sig1KeyActiveKindStTy))
-      (Shp.unif cap (Bk0 + qFuel * δ) (Nk0 + qFuel * δ) (pqKeyIndCodec S).R, sigσA cap Bk0 Nk0 δ (k + 1)) :=
-  keyInd_outLe cap hm S sig1KeyActiveKindStTy Bk0 Nk0 δ qFuel k hk
 
 end Computational.Proofs.WordRAM.Compile.SigAssembly

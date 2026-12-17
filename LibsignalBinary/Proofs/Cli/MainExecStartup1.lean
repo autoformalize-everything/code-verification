@@ -149,7 +149,7 @@ private theorem stepReachesTrace_mono_local {prog : Program}
 
 private theorem not_running_of_terminated_local {sf : State} {out : ProcessOutcome}
     (h : ProcessTerminatedOutcome sf out) : sf.status ≠ .Running := by
-  rcases h with ⟨_, hs, _⟩ | ⟨_, hs, _⟩ <;> (rw [hs]; intro h'; nomatch h')
+  rcases h with ⟨_, hs, _⟩ | ⟨_, hs, _⟩ <;> (change sf.status = _ at hs; rw [hs]; intro h'; nomatch h')
 
 theorem cliRunsTo_unique {elf : ElfImage} {i : Inputs} {o o' : Outcome}
     (h1 : CliRunsTo elf i o) (h2 : CliRunsTo elf i o') : o' = o := by
@@ -179,15 +179,18 @@ theorem cliRun_eq_some_of_runsTo {elf : ElfImage} {i : Inputs} {o : Outcome}
 theorem outcomeMatchesProcess_exited_of_u8 {code : Nat} {outBytes : List (BitVec 8)}
     {fs : FsState} (hcode : code < 256) :
     OutcomeMatchesProcess (.exited code outBytes (fsView fs))
-      { exitCode := ((BitVec.ofNat 64 code).truncate 32).signExtend 64,
+      { exitCode := ((BitVec.ofNat 64 code).truncate 32).signExtend 64 &&& 255#64,
         signal := none, stdout := outBytes, stderr := [], fs := fs } := by
   have htr : ((BitVec.ofNat 64 code).truncate 32).toNat = code := by
     rw [BitVec.truncate_eq_setWidth, BitVec.toNat_setWidth, BitVec.toNat_ofNat]; omega
   have hmsb : ((BitVec.ofNat 64 code).truncate 32).msb = false := by
     rw [BitVec.msb_eq_false_iff_two_mul_lt, htr]; omega
+  have hse : (((BitVec.ofNat 64 code).truncate 32).signExtend 64).toNat = code := by
+    rw [BitVec.signExtend_eq_setWidth_of_msb_false hmsb,
+      BitVec.toNat_setWidth_of_le (by decide : 32 ≤ 64), htr]
   refine ⟨rfl, ?_, rfl, rfl, rfl⟩
-  rw [BitVec.signExtend_eq_setWidth_of_msb_false hmsb,
-    BitVec.toNat_setWidth_of_le (by decide : 32 ≤ 64), htr, Nat.mod_eq_of_lt hcode]
+  rw [BitVec.toNat_and, hse, show (255#64 : BitVec 64).toNat = 2 ^ 8 - 1 from rfl,
+    Nat.and_two_pow_sub_one_eq_mod, Nat.mod_eq_of_lt hcode, Nat.mod_eq_of_lt hcode]
 
 theorem outcomeMatchesProcess_aborted {errBytes : List (BitVec 8)} {fs : FsState}
     (herr : errBytes ∈ cliAbortStderrBanners) :
@@ -223,7 +226,8 @@ private theorem cliProcessInit_valid :
     ({ stackSize := 8388608, auxv := { hwcap := 0x2319fb#64 } } : ProcessInit).Valid :=
   ⟨⟨by decide, rfl, ⟨rfl, rfl⟩, by decide, ⟨List.Pairwise.nil, by rintro _ ⟨⟩⟩,
     by rintro _ ⟨⟩, by decide, by rintro _ ⟨⟩⟩,
-   ⟨⟨by decide, by decide⟩, ⟨by decide, by decide⟩, by decide, by decide, by decide⟩⟩
+   ⟨⟨by decide, by decide⟩, ⟨by decide, by decide⟩, by decide, by decide, by decide, by decide⟩,
+   ⟨rfl, rfl, rfl⟩⟩
 
 theorem cliInputs0_valid {i : Inputs}
     (hascii : ∀ a ∈ i.argv, PrintableAsciiArg a)
@@ -269,6 +273,13 @@ private theorem files_any_bad_false {files : List (String × List (BitVec 8))}
   rw [List.any_eq_false]; rintro ⟨p, bs⟩ hmem
   obtain ⟨⟨h1, h2⟩, h3⟩ := hf (p, bs) hmem; simp [h1, h2, h3]
 
+private theorem except_ite_err_ok {ε α : Type} {P : Prop} [Decidable P]
+    {msg : ε} {k : Except ε α} {v : α}
+    (h : (if P then Except.error msg else k) = Except.ok v) : ¬ P ∧ k = Except.ok v := by
+  split at h
+  · cases h
+  · rename_i hnp; exact ⟨hnp, h⟩
+
 private theorem loadState_cli_relate {elf : ElfImage} {i : Inputs} {s0 s0_0 : State}
     (hload : elf.loadState (cliProcessInputs i) = .ok s0)
     (hload0 : elf.loadState (cliInputs0 i) = .ok s0_0) :
@@ -276,18 +287,21 @@ private theorem loadState_cli_relate {elf : ElfImage} {i : Inputs} {s0 s0_0 : St
     s0_0.fs = initFsState (cliInputs0 i) := by
   have hbld_eq : buildInitialStack elf (cliProcessInputs i) = buildInitialStack elf (cliInputs0 i) := rfl
   unfold ElfImage.loadState at hload hload0; dsimp only at hload hload0
-  split at hload; · cases hload
-  split at hload; · cases hload
-  split at hload; · cases hload
-  split at hload0; · cases hload0
-  split at hload0; · cases hload0
-  split at hload0; · cases hload0
+  obtain ⟨_, hload⟩ := except_ite_err_ok hload
+  obtain ⟨_, hload⟩ := except_ite_err_ok hload
+  obtain ⟨_, hload⟩ := except_ite_err_ok hload
+  obtain ⟨_, hload0⟩ := except_ite_err_ok hload0
+  obtain ⟨_, hload0⟩ := except_ite_err_ok hload0
+  obtain ⟨_, hload0⟩ := except_ite_err_ok hload0
   rw [hbld_eq] at hload
   cases hb : buildInitialStack elf (cliInputs0 i) with
   | error _ => rw [hb] at hload; cases hload
   | ok pair =>
     rcases pair with ⟨sp, reg⟩; rw [hb] at hload hload0
     dsimp only [Bind.bind, Except.bind, Pure.pure, Except.pure] at hload hload0
+    simp only [show (cliProcessInputs i).init.rlimits = {} from rfl,
+      show (cliInputs0 i).init.rlimits = {} from rfl,
+      Option.isSome_none, Bool.false_eq_true, ↓reduceIte] at hload hload0
     injection hload with hs; injection hload0 with hs0; subst hs hs0
     exact ⟨rfl, rfl⟩
 
@@ -307,7 +321,62 @@ theorem cli_loadState_ok {elf : ElfImage} {i : Inputs}
   simp only [hwf, Bool.not_true, Bool.false_eq_true, ↓reduceIte, hd_false, hf_false, hbld_eq] at hload0 ⊢
   cases hb : buildInitialStack elf (cliInputs0 i) with
   | error _ => rw [hb] at hload0; cases hload0
-  | ok pair => rcases pair with ⟨sp, reg⟩; exact ⟨_, rfl⟩
+  | ok pair =>
+    rcases pair with ⟨sp, reg⟩
+    simp only [Bind.bind, Except.bind, Pure.pure, Except.pure,
+      show (cliProcessInputs i).init.rlimits = {} from rfl,
+      Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
+    exact ⟨_, rfl⟩
+
+private theorem cliInputs0_stack_cap_ge_6287360 {i : Inputs} (hv0 : (cliInputs0 i).Valid) :
+    6287360 ≤ (transparentInitialSp (cliInputs0 i)).toNat - execveStackBaseNat (cliInputs0 i) := by
+  have hb := AtomSep.Process.execve_nat_bounds hv0
+  have htot : argBytes (cliInputs0 i) ≤ argLimit 8388608 := hv0.1.total
+  have hlim : argLimit 8388608 = 2097152 := by decide
+  have htab_pad : AtomSep.Process.execveTablePadLen (cliInputs0 i) < 16 :=
+    ElfInitCore.execveTablePadLenFor_lt16 Arm64.Process.arm64ElfCfg (cliInputs0 i)
+  have hpad_b : ElfInitCore.execveInfoPadBelowFor Arm64.Process.arm64ElfCfg (cliInputs0 i) = 0 := rfl
+  have hpad_a : ElfInitCore.execveInfoPadAboveFor Arm64.Process.arm64ElfCfg (cliInputs0 i) < 16 := by
+    change ((cliInputs0 i).init.stackTop.toNat - AtomSep.Process.execveStrBlockLen (cliInputs0 i)) -
+      (((cliInputs0 i).init.stackTop.toNat - AtomSep.Process.execveStrBlockLen (cliInputs0 i) - 0) / 16) * 16 < 16
+    omega
+  have hfold_eq : ∀ (xs : List (List (BitVec 8))) (acc : Nat),
+      xs.foldl (fun n s => n + s.length + 1) acc = xs.foldl (fun n s => n + (s.length + 1)) acc := by
+    intro xs; induction xs with
+    | nil => intro _; rfl
+    | cons x rest ih =>
+      intro acc; simp only [List.foldl_cons, Nat.add_assoc]
+  have hinfo_le : AtomSep.Process.execveInfoLen (cliInputs0 i) ≤
+      48 + (cliInputs0 i).argv.foldl (fun n s => n + (s.length + 1)) 0 := by
+    have hdef : AtomSep.Process.execveInfoLen (cliInputs0 i) =
+        16 + ElfInitCore.execveInfoPadBelowFor Arm64.Process.arm64ElfCfg (cliInputs0 i) +
+        Arm64.Process.arm64ElfCfg.platformBytes.length +
+        ElfInitCore.execveInfoPadAboveFor Arm64.Process.arm64ElfCfg (cliInputs0 i) +
+        AtomSep.Process.execveStrBlockLen (cliInputs0 i) := rfl
+    have hstr : AtomSep.Process.execveStrBlockLen (cliInputs0 i) =
+        (cliInputs0 i).argv.foldl (fun n s => n + (s.length + 1)) 0 + 9 := by
+      dsimp only [AtomSep.Process.execveStrBlockLen, ElfInitCore.execveStrBlockLen,
+        cliInputs0, cliProcessInputs, processInputs]
+      rw [hfold_eq]; simp
+    have hplat : Arm64.Process.arm64ElfCfg.platformBytes.length = 8 := rfl
+    omega
+  have htab_le : AtomSep.Process.execveTableBytesLen (cliInputs0 i) ≤
+      343 + 8 * (cliInputs0 i).argv.length := by
+    have hdef : AtomSep.Process.execveTableBytesLen (cliInputs0 i) =
+        8 * AtomSep.Process.execveTableWordCount (cliInputs0 i) +
+        AtomSep.Process.execveTablePadLen (cliInputs0 i) := rfl
+    have hwc : AtomSep.Process.execveTableWordCount (cliInputs0 i) =
+        41 + (cliInputs0 i).argv.length := by
+      dsimp only [AtomSep.Process.execveTableWordCount, cliInputs0, cliProcessInputs, processInputs]
+      simp; omega
+    omega
+  have harg_eq : argBytes (cliInputs0 i) =
+      1 + (cliInputs0 i).argv.foldl (fun n s => n + (s.length + 1)) 0 + 8 * (cliInputs0 i).argv.length := by
+    dsimp only [argBytes, cliInputs0, cliProcessInputs, processInputs]; simp
+  have hsz : (cliInputs0 i).init.stackSize = 8388608 := rfl
+  have hsp_nat : (transparentInitialSp (cliInputs0 i)).toNat =
+      AtomSep.Process.execveInitialSpNat (cliInputs0 i) := hb.2.2.2.2.2.2.1
+  omega
 
 theorem cli_loadState_sp_and_cap {elf : ElfImage} {i : Inputs} {s0 : State}
     (hbrk : elf.brkStart.toNat ≤ STACK_BASE_MIN)
@@ -317,15 +386,16 @@ theorem cli_loadState_sp_and_cap {elf : ElfImage} {i : Inputs} {s0 : State}
     s0.sp.toNat % 16 = 0 ∧ 6287360 ≤ s0.sp.toNat - execveStackBaseNat (cliInputs0 i) := by
   have hwf : elf.WellFormed = true := by
     unfold ElfImage.loadState at hload; dsimp only at hload
-    split at hload; · cases hload
-    rename_i h; simpa using h
+    obtain ⟨hnwf, _⟩ := except_ite_err_ok hload
+    simpa using hnwf
   have hv0 := cliInputs0_valid hascii hfit
   obtain ⟨s0_0, hload0⟩ := loadState_ok_of_valid hwf hbrk hv0
   obtain ⟨hs0_eq, _⟩ := loadState_cli_relate hload hload0
   have hsp0 := loadState_transparent_sp hv0 hbrk hload0
   dsimp only at hsp0
   have hp0 := loadState_state_props hv0 hbrk hload0
-  rw [hs0_eq]; exact ⟨hwf, hsp0.2.1, hp0.2.2.2.2.1, hp0.2.2.2.2.2.2.1⟩
+  have hcap := cliInputs0_stack_cap_ge_6287360 hv0
+  rw [hs0_eq]; exact ⟨hwf, hsp0.2.1, hp0.2.2.2.2.1, by rw [hsp0.2.1]; exact hcap⟩
 
 theorem cli_world_init_at (vg : VaGranularity) {elf : ElfImage} {i : Inputs} {s0 : State}
     {LoadedCtx WritableInit : SepProp} {entry phdrVaddr : BitVec 64} {phnum : Nat}
@@ -415,25 +485,13 @@ theorem brk_bounds_of_wellFormed {elf : ElfImage} {entryAddr : BitVec 64}
     (hwf : elf.WellFormed = true) (hentry : elf.entry = entryAddr)
     (hmin : MMAP_MIN_ADDR ≤ entryAddr.toNat) (hbrk : elf.brkStart.toNat ≤ STACK_BASE_MIN) :
     MMAP_MIN_ADDR ≤ elf.brkStart.toNat ∧ elf.brkStart.toNat + 2 ^ 40 ≤ USER_VA_LIMIT := by
-  unfold ElfImage.WellFormed entryInExecRegion at hwf
+  unfold ElfImage.WellFormed ElfImage.WellFormedFor AsmCore.Process.entryInExecRegionFor at hwf
   simp only [Bool.and_eq_true, List.any_eq_true, List.all_eq_true, decide_eq_true_eq] at hwf
   rcases hwf with ⟨⟨⟨⟨⟨_, _⟩, _⟩, ⟨_, ⟨r, hr_mem, hr_props⟩⟩⟩, _⟩, hall⟩
   have hr_brk := hall r hr_mem; rw [hentry] at hr_props
   have hsbm : STACK_BASE_MIN = 2 ^ 38 := rfl
   have hva : USER_VA_LIMIT = 2 ^ 48 := rfl
   exact ⟨by omega, by omega⟩
-
-private theorem cstrAddrsFrom_length (base : BitVec 64) :
-    ∀ (off : Nat) (xs : List (List (BitVec 8))),
-      (cstrAddrsFrom base off xs).length = xs.length
-  | _, [] => rfl
-  | off, s :: ss => by
-    unfold cstrAddrsFrom
-    simp [cstrAddrsFrom_length base (off + (s.length + 1)) ss]
-
-private theorem length_transparentArgvAddrs (inputs : ProcessInputs) :
-    (transparentArgvAddrs inputs).length = inputs.argv.length := by
-  rw [transparent_argvAddrs_eq (inputs := inputs), cstrAddrsFrom_length]
 
 theorem transparentArgvPairs_cliInputs0_length (i : Inputs) :
     (transparentArgvPairs (cliInputs0 i)).length = i.argv.length := by
@@ -446,7 +504,7 @@ theorem transparentArgvPairs_cliInputs0_snd (i : Inputs) (k : Nat)
       bytesOfString (i.argv[k]'((transparentArgvPairs_cliInputs0_length i) ▸ hk)) := by
   have hk_i : k < i.argv.length := (transparentArgvPairs_cliInputs0_length i) ▸ hk
   have h1 : 1 + k < ((transparentArgvAddrs (cliInputs0 i)).zip (cliInputs0 i).argv).length := by
-    simp [length_transparentArgvAddrs, cliInputs0, cliProcessInputs, processInputs]; omega
+    simp [cliInputs0, cliProcessInputs, processInputs]; omega
   have hd : (transparentArgvPairs (cliInputs0 i))[k] =
       ((transparentArgvAddrs (cliInputs0 i)).zip (cliInputs0 i).argv)[1 + k]'h1 := by
     unfold transparentArgvPairs; exact List.getElem_drop
@@ -597,7 +655,7 @@ theorem sampleNttStuckAdequacyDetAt_holds (vg : VaGranularity)
   have hexec' := Entails.trans
     (sepConj_mono_right (fullStateWorldAt vg s0) (stopAllowed_entails_sampleNttExcuseCtx _ pl))
     hexec
-  rcases elf_loadState_adequacy_or_stop_at vg htop hload hexec' with hruns | ⟨u, hsteps, hrun_u, hdiv⟩
+  rcases elf_loadState_adequacy_or_stop_at vg htop rfl hload hexec' with hruns | ⟨u, hsteps, hrun_u, hdiv⟩
   · obtain ⟨_, _, _, hd0⟩ := stepReachesTrace_exists_done hruns
     rcases hd0 with ⟨_, _, ⟨o0, hPo0, _⟩, _⟩ | ⟨_, hfalse⟩
     · have hruns_o : CliRunsTo elf i o0 :=

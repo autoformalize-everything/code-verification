@@ -11,75 +11,89 @@ module
 
 public import Computational.Proofs.ReductionDsl.FsAtomicBundles -- proof-setup: allow-public-import
 public import Computational.Proofs.CryptoGames.FSAEAD.Theorem5Out -- proof-setup: allow-public-import
-import Computational.Proofs.ReductionDsl.FSAEAD.HybridRed
-import Computational.Proofs.ReductionDsl.FSAEAD.HybridRedAuth
-import Computational.Proofs.GameHop.StateSim
 public import Computational.Proofs.CryptoGames.FSAEAD.HybridWithProofDefs
 public import Computational.Proofs.ReductionDsl.Soundness -- proof-setup: allow-public-import
-import Computational.Proofs.CryptoGames.FSAEAD.HybridLazy
-import Computational.Proofs.CryptoGames.FSAEAD.Theorem5On
-import Computational.Proofs.CryptoGames.FSAEAD.Theorem5Start
-import Computational.Proofs.ReductionDsl.AtomicTablesHonest
-import Computational.Proofs.ReductionDsl.FSAEAD.HybridRedBase
-import Computational.Proofs.ReductionDsl.FSAEAD.HybridRedZero
+import Computational.Proofs.ReductionDsl.FSAEAD.HybridRed
 import Computational.Proofs.ReductionDsl.FSAEAD.SaltWire
 import Computational.Proofs.ReductionDsl.FsAtomicMacrosSim
-import Computational.Proofs.ReductionDsl.LibsignalBoundDDHChain
 import Computational.Proofs.ReductionDsl.PubRed
-import Computational.Proofs.SpecLemmas.Session.ACD19.SM.CostedTables
+import Computational.Proofs.GameHop.StateSim
 
 /-!
-# Evaluation and `CoinSimEquiv` Bridges for `fsCostedRedsInst`
+# Evaluation and `CoinSimEquiv` bridges for `fsCostedRedsInst`
 
 Proves exact evaluation equality for `pubRed` and `CoinSimEquiv` soundness with query-count
 preservation at `clampedProtoSignalCodec` for `prgRedZero`, `multiRed`, `slotSaltRed`, `lSaltRed`,
-`slotWireRed`, and `lWireRed`.-/
+`slotWireRed`, and `lWireRed`.
+-/
 
 public section
 
 set_option autoImplicit false
 
-open ReductionDsl (Sig Ty Var Env Expr Comp Samplers Ops Iface GameCodec CostedReduction
-  TwoStageCostedReduction UniformSamplerTag unifSamplers unifSamplers0 isGameQuery AtomicSort
-  atomicSig AtomicBaseUnif atomicBaseSamplers atomicFsOps fitBytesN salt32V salt32OfV
-  wireSignalHdrV wireSignalHdrOfV lpubV lpubOfV wireSaltCtV wireSaltCtOfV lctV lctOfV
-  fig8PubAdV fig8PubAdOfV slotAdV slotAdOfV fsSendStV fsSendStOfV fsRecvStV fsRecvStOfV
-  fsRrEnc fsRrDec OTCCATag FSAEADTag coinOnlyBaseIface saltPrfTargetIface wireOtccaTargetIface
-  slotOtccaTargetIface fsaeadPubTargetIface fsaeadPubCodec fsaeadRatchetCodec slotOtccaCodec)
+open ReductionDsl (Ty Expr Comp Samplers Ops Iface UniformSamplerTag unifSamplers unifSamplers0
+  isGameQuery AtomicSort AtomicBaseUnif atomicBaseSamplers salt32V wireSaltCtOfV lctV
+  fig8PubAdV fig8PubAdOfV slotAdOfV fsSendStOfV fsRecvStOfV fsRrDec
+  coinOnlyBaseIface saltPrfTargetIface wireOtccaTargetIface slotOtccaTargetIface
+  fsaeadPubTargetIface fsaeadPubCodec fsaeadRatchetCodec slotOtccaCodec)
 
 namespace Computational.Proofs.ReductionDsl.FsAtomicSoundness
 
 open OracleSpec OracleComp
-open _root_.CryptoGames (Party AEADScheme MACScheme WireAEAD)
-open _root_.CryptoGames.HKDF (DerivedMessageKeys)
+open _root_.CryptoGames (Party AEADScheme)
 open _root_.CryptoGames.CBC (Plain)
-open _root_.CryptoGames.Ratchet.LibsignalInst (Salt32 LibsignalCiphertextWithSalt32 LibsignalMsgPublicPart
-  lIds lHeader lWire lAeadK lPubOf lChainPRG lAeadR lIdeal lSaltRed lWireRed slotSaltRed slotWireRed)
+open _root_.CryptoGames.Ratchet.LibsignalInst (LibsignalMsgPublicPart
+  lPubOf lChainPRG lAeadK lAeadR lIdeal lSaltRed lWireRed slotSaltRed slotWireRed)
 open _root_.CryptoGames.SM.Construction (Header)
-open _root_.CryptoGames.LibsignalSession (Crypto PublicKey IdentityKey SignalHeader
+open _root_.CryptoGames.LibsignalSession (Crypto PublicKey IdentityKey
   SignalMessageProtoCodec maxForwardJumps)
-open _root_.CryptoGames.FSAEAD (RatchetSenderState RatchetReceiverState ReceiveResult)
+open _root_.CryptoGames.FSAEAD (RatchetSenderState RatchetReceiverState)
 open _root_.CryptoVerification.LibsignalProtoCodec (protoSignalCodec)
 open _root_.CryptoVerification.LibsignalSession (LCt FsAdv evalTwoStage1 pubToAD pubToADCosted
   multiSlotAdv multiSlotAdvCosted multiSlotAdvAuthCosted)
 open Computational.Proofs.ReductionDsl.MacroLift (mapTy toVal guardTwoStageRed guardTwoStageRed_pos)
 open Computational.Proofs.ReductionDsl.FsAtomicMacros (CoinSimEquiv compilePureRed
-  compilePureRed_eval_eq compilePureRed_coinSimEquiv compilePureTwoStageRed
-  compilePureTwoStageRed_coinSimEquiv CostedReduction.eval_coinSimEquiv_congr
-  salt32OfV_salt32V salt32V_salt32OfV wireSignalHdrOfV_wireSignalHdrV wireSignalHdrV_wireSignalHdrOfV
-  lpubOfV_lpubV lpubV_lpubOfV wireSaltCtOfV_wireSaltCtV wireSaltCtV_wireSaltCtOfV
-  lctOfV_lctV lctV_lctOfV fig8PubAdOfV_fig8PubAdV fig8PubAdV_fig8PubAdOfV
-  slotAdOfV_slotAdV slotAdV_slotAdOfV fsSendStOfV_fsSendStV fsSendStV_fsSendStOfV
-  fsRecvStOfV_fsRecvStV fsRecvStV_fsRecvStOfV fsRrDec_fsRrEnc fitBytesN_toList)
+  compilePureTwoStageRed compilePureRed_eval_eq compilePureRed_coinSimEquiv
+  compilePureTwoStageRed_coinSimEquiv
+  salt32OfV_salt32V wireSignalHdrOfV_wireSignalHdrV lpubOfV_lpubV wireSaltCtOfV_wireSaltCtV
+  lctOfV_lctV fig8PubAdOfV_fig8PubAdV fsSendStOfV_fsSendStV fsRecvStOfV_fsRecvStV fitBytesN_toList)
 open Computational.Proofs.CryptoGames.FSAEAD.Theorem5Out (advBit
   cumulativeChainPrgReductionOut multiSlotOtccaReductionOut)
-open Computational.Proofs.ReductionDsl.FsAtomicOps (env_get_zero env_get_succ clampedProtoSignalCodec
+open Computational.Proofs.ReductionDsl.FsAtomicOps (env_get_zero clampedProtoSignalCodec
   lPubOfExpr_eval chainGenExpr_eval lIdsExpr_eval lHeaderExpr_eval eqWireSignalHdrExpr_eval
   fitPlainExpr_eval eqPlainExpr_eval eqSaltExpr_eval saltOfSlotAdExpr_eval
   eqFig8PubAdExpr_eval eqSlotAdExpr_eval eqWireSaltCtExpr_eval
   aeadKEncExpr_eval aeadKDecExpr_eval aeadREncExpr_eval aeadRDecExpr_eval
   sampleMsgKeyComp_coinSimEquiv sampleIdealComp_coinSimEquiv)
 open Computational.Proofs.ReductionDsl.FsAtomicBundles
+open CryptoGames.FSAEAD.Costed (fsSig fsOps fsaeadIface bt rrTy pubCodec pubR rrDec
+  pubRedProg pubRedProg_eval pubRedProg_queries fsStateSampleSort ratchetCodec ratchetR
+  rssTy rrsTy rssDec rrsDec rrDecM)
+open CryptoGames.FSAEAD.Thm5.Costed (prgRedZeroProg_eval prgRedAuthProg_eval
+  multiRedProg_eval multiRedProg_queries multiRedAuthProg_eval multiRedAuthProg_queries)
+open CryptoGames.OTCCA.Costed (otccaOps otccaIface idealSamplers otccaCodec)
+open CryptoGames.PRG.Costed (prgOps prgIface)
+open CryptoGames.PRF.Costed (prfIface)
+open CryptoGames.AEAD.Costed (saltWireSig SaltWireSort saltWireOps wireOps slotAdTy lctTy
+  wireTagTy libsignalAeadKeyIndexedAd slotOtccaIface slotKeySort saltRedIface wireRedIface wireIface)
+open CryptoGames.Ratchet.LibsignalInst.Costed (slotSaltRedProg_eval lSaltRedProg_eval
+  slotWireRedProg_eval slotWireRedProg_queries lWireRedProg_eval)
+
+private lemma slotAdOfV_fig8 {Pt : Type} (ℓ : ℕ) (i : ℕ)
+    (a : Header Pt × LibsignalMsgPublicPart) :
+    slotAdOfV (ℓ := ℓ) (Pt := Pt) (i, fig8PubAdV (ℓ := ℓ) (Pt := Pt) a) = (i, a) := by
+  simp [slotAdOfV, fig8PubAdOfV_fig8PubAdV]
+
+private lemma wireSaltCtOfV_eq {Pt : Type} (ℓ : ℕ) (c : LCt) :
+    wireSaltCtOfV (ℓ := ℓ) (Pt := Pt) ((c.1.1, c.1.2), salt32V c.2) = c := by
+  rcases c with ⟨⟨w, tg⟩, s⟩; simp [wireSaltCtOfV, salt32OfV_salt32V]
+
+local macro "ideal_samp_equiv" I:term : tactic =>
+  `(tactic| (
+    refine (sampleIdealComp_coinSimEquiv _ _ _ _ (I := $I)
+      (fun b => Comp.sample (I := $I) (UniformSamplerTag.base b) .unit)
+      (fun b _ => by cases b <;> rfl) (_, fig8PubAdV _)).trans (.of_eq ?_);
+    rw [slotAdOfV_fig8]))
 
 section PubBridge
 
@@ -92,91 +106,49 @@ theorem fsPubRedAtomic_eval_eq (A : FsAdv Pt ℓ) :
     (fsPubRedAtomic C ℓ encT).eval (fun _ => A) () = pubToAD protoSignalCodec A := by
   have hRed := compilePureRed_eval_eq (fsaeadPubCodec ℓ Pt)
     (pubMacroBundle (Pt := Pt) C ℓ encT)
-    (CryptoGames.FSAEAD.Costed.pubRedProg
-      (SS := RatchetSenderState (BitVec 256))
+    (pubRedProg (SS := RatchetSenderState (BitVec 256))
       (RS := RatchetReceiverState (BitVec 256) (BitVec 256))
-      (AD := Header Pt) (M := Plain ℓ)
-      (fun c : ℕ × LCt => lPubOf protoSignalCodec c.2) 1)
-    rfl rfl
-    (fun _ => rfl)
+      (AD := Header Pt) (M := Plain ℓ) (fun c : ℕ × LCt => lPubOf protoSignalCodec c.2) 1)
+    rfl rfl (fun _ => rfl)
     (fun o x => by
       cases o; rcases x with ⟨i, c⟩
-      dsimp only [pubMacroBundle, pubBaseTy, pubToDen, mapTy, toVal,
-        CryptoGames.FSAEAD.Costed.fsOps, lctV, id]
-      rw [lPubOfExpr_eval]
-      simp only [Expr.eval, env_get_zero, wireSaltCtOfV_wireSaltCtV])
+      dsimp only [pubMacroBundle, pubBaseTy, pubToDen, mapTy, toVal, fsOps, lctV, id]
+      rw [lPubOfExpr_eval]; simp only [Expr.eval, env_get_zero, wireSaltCtOfV_wireSaltCtV])
     (fun s => nomatch s)
     (fun g x => by
       cases g
-      · dsimp only [pubMacroBundle, pubBaseTy, pubToDen, mapTy, toVal, fsaeadPubTargetIface,
-          CryptoGames.FSAEAD.Costed.fsaeadIface, CryptoGames.FSAEAD.Costed.fsSig,
-          CryptoGames.FSAEAD.Costed.bt, Ty.denote, Comp.eval, Expr.eval, fig8PubAdOfV, id] at x ⊢
-        rcases x with ⟨⟨h, p⟩, m⟩
-        simp only [env_get_zero, Functor.map_map]
-        rw [lpubOfV_lpubV]
-      · dsimp only [pubMacroBundle, pubBaseTy, pubToDen, mapTy, toVal, fsaeadPubTargetIface,
-          CryptoGames.FSAEAD.Costed.fsaeadIface, CryptoGames.FSAEAD.Costed.fsSig,
-          CryptoGames.FSAEAD.Costed.bt, Ty.denote, Comp.eval, Expr.eval, fig8PubAdOfV, id] at x ⊢
-        rcases x with ⟨⟨h, p⟩, m0, m1⟩
-        simp only [env_get_zero, Functor.map_map]
-        rw [lpubOfV_lpubV]
-      · dsimp only [pubMacroBundle, pubBaseTy, pubToDen, mapTy, toVal, fsaeadPubTargetIface,
-          CryptoGames.FSAEAD.Costed.fsaeadIface, CryptoGames.FSAEAD.Costed.fsSig,
-          CryptoGames.FSAEAD.Costed.bt, Ty.denote, Comp.eval, Expr.eval, id] at x ⊢
-        cases x
-        simp only [Functor.map_map]
-      · dsimp only [pubMacroBundle, pubBaseTy, pubToDen, mapTy, toVal, fsaeadPubTargetIface,
-          CryptoGames.FSAEAD.Costed.fsaeadIface, CryptoGames.FSAEAD.Costed.fsSig,
-          CryptoGames.FSAEAD.Costed.bt, Ty.denote, Comp.eval, Expr.eval, id] at x ⊢
-        cases x
-        simp only [Functor.map_map]
-      · dsimp only [pubMacroBundle, pubBaseTy, pubToDen, mapTy, toVal, fsaeadPubTargetIface,
-          CryptoGames.FSAEAD.Costed.fsaeadIface, CryptoGames.FSAEAD.Costed.fsSig,
-          CryptoGames.FSAEAD.Costed.bt, CryptoGames.FSAEAD.Costed.rrTy, Ty.denote,
-          Comp.eval, Expr.eval, fig8PubAdOfV, id] at x ⊢
+      all_goals
+        dsimp only [pubMacroBundle, pubBaseTy, pubToDen, mapTy, toVal, fsaeadPubTargetIface,
+          fsaeadIface, fsSig, bt, rrTy, Ty.denote, Comp.eval, Expr.eval, fig8PubAdOfV, id] at x ⊢
+      · rcases x with ⟨⟨h, p⟩, m⟩; simp only [env_get_zero, Functor.map_map]; rw [lpubOfV_lpubV]
+      · rcases x with ⟨⟨h, p⟩, m0, m1⟩
+        simp only [env_get_zero, Functor.map_map]; rw [lpubOfV_lpubV]
+      · cases x; simp only [Functor.map_map]
+      · cases x; simp only [Functor.map_map]
+      all_goals
         rcases x with ⟨⟨h, p⟩, c⟩
-        simp only [env_get_zero, Functor.map_map]
-        rw [lpubOfV_lpubV, lctOfV_lctV]
-        congr 1; funext r
-        cases r with
-        | none => rfl
-        | some rr => cases rr with | rejected => rfl | accepted st optM => cases optM <;> rfl
-      · dsimp only [pubMacroBundle, pubBaseTy, pubToDen, mapTy, toVal, fsaeadPubTargetIface,
-          CryptoGames.FSAEAD.Costed.fsaeadIface, CryptoGames.FSAEAD.Costed.fsSig,
-          CryptoGames.FSAEAD.Costed.bt, CryptoGames.FSAEAD.Costed.rrTy, Ty.denote,
-          Comp.eval, Expr.eval, fig8PubAdOfV, id] at x ⊢
-        rcases x with ⟨⟨h, p⟩, c⟩
-        simp only [env_get_zero, Functor.map_map]
-        rw [lpubOfV_lpubV, lctOfV_lctV]
-        congr 1; funext r
-        cases r with
-        | none => rfl
-        | some rr => cases rr with | rejected => rfl | accepted st optM => cases optM <;> rfl)
+        simp only [env_get_zero, Functor.map_map]; rw [lpubOfV_lpubV, lctOfV_lctV]
+        congr 1; funext r; rcases r with _ | (⟨⟩ | ⟨st, _ | m⟩) <;> rfl)
     (fun t => by
       rcases t with (((((⟨h, p, m⟩ | ⟨h, ⟨p0, m0⟩, ⟨p1, m1⟩⟩) | ⟨⟩) | ⟨⟩) | ⟨h, c⟩) | ⟨h, c⟩) <;> rfl)
     (fun t r₁ => by
-      dsimp only [pubMacroBundle, fsaeadPubCodec, CryptoGames.FSAEAD.Costed.pubCodec,
-        CryptoGames.FSAEAD.Costed.pubR, CryptoGames.FSAEAD.Costed.bt,
-        CryptoGames.FSAEAD.Costed.rrTy, pubBaseTy, mapTy, toVal, pubToDen]
+      dsimp only [pubMacroBundle, fsaeadPubCodec, pubCodec, pubR, bt, rrTy,
+        pubBaseTy, mapTy, toVal, pubToDen]
       rcases t with (((((⟨h, p, m⟩ | ⟨h, ⟨p0, m0⟩, ⟨p1, m1⟩⟩) | ⟨⟩) | ⟨⟩) | ⟨h, c⟩) | ⟨h, c⟩) <;>
         rcases r₁ with (r | (r | (r | r))) <;> try rfl
       · cases r <;> simp [lctOfV_lctV]
       · cases r <;> simp [lctOfV_lctV]
       · cases r <;> simp [fsSendStOfV_fsSendStV]
       · cases r <;> simp [fsSendStOfV_fsSendStV, fsRecvStOfV_fsRecvStV]
-      · rcases r with _ | (⟨⟩ | ⟨st, _ | ⟨pv, m⟩⟩) <;>
-          simp [CryptoGames.FSAEAD.Costed.rrDec, fsRrDec, lpubOfV_lpubV]
-      · rcases r with _ | (⟨⟩ | ⟨st, _ | ⟨pv, m⟩⟩) <;>
-          simp [CryptoGames.FSAEAD.Costed.rrDec, fsRrDec, lpubOfV_lpubV])
+      all_goals
+        rcases r with _ | (⟨⟩ | ⟨st, _ | ⟨pv, m⟩⟩) <;> simp [rrDec, fsRrDec, lpubOfV_lpubV])
     (fun _ => A) ()
-  exact hRed.trans (CryptoGames.FSAEAD.Costed.pubRedProg_eval
-    (fun c : ℕ × LCt => lPubOf protoSignalCodec c.2) 1 A)
+  exact hRed.trans (pubRedProg_eval (fun c : ℕ × LCt => lPubOf protoSignalCodec c.2) 1 A)
 
 theorem pubToADCosted_inst_eq (qR : ℕ) (hℓ : ℓ < 10 ^ 6) (A : FsAdv Pt ℓ) :
     pubToADCosted (fsCostedRedsInst C codec ℓ encT idOf qR) A =
       pubToAD protoSignalCodec A := by
-  unfold pubToADCosted fsCostedRedsInst
-  simp only [hℓ, ↓reduceIte]
+  unfold pubToADCosted fsCostedRedsInst; simp only [hℓ, ↓reduceIte]
   exact fsPubRedAtomic_eval_eq C ℓ encT A
 
 end PubBridge
@@ -187,8 +159,24 @@ variable {Pt : Type} [DecidableEq Pt]
   (C : Crypto) (codec : SignalMessageProtoCodec) (ℓ : ℕ)
   (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
 
+local notation "HSig" =>
+  fsSig (BitVec 256) (BitVec 256) (Header Pt × LibsignalMsgPublicPart) Unit (Plain ℓ) LCt
+set_option quotPrecheck false in
+local notation "PrgI" =>
+  Iface.withSamp
+    (Iface.withSamp (prgIface HSig)
+      (idealSamplers (S := HSig) (.prod .nat (.base .ad)) (.base .ct)
+        (lIdeal C clampedProtoSignalCodec ℓ encT) 1))
+    (unifSamplers (S := HSig) fsStateSampleSort (fun _ => 1))
+set_option quotPrecheck false in
+local notation "MultiI" =>
+  Iface.withSamp
+    (otccaIface (S := HSig) (.prod .nat (.base .ad)) (.base .msg) (.base .ct)
+      (lIdeal C clampedProtoSignalCodec ℓ encT) 1)
+    (unifSamplers (S := HSig) fsStateSampleSort (fun _ => 1))
+
 omit [DecidableEq Pt] in
-lemma isQueryBoundP_pubToAD {A : FsAdv Pt ℓ} {qR : ℕ}
+private lemma isQueryBoundP_pubToAD {A : FsAdv Pt ℓ} {qR : ℕ}
     (hA : CryptoGames.FSAEAD.MakesAtMostQueries A qR) :
     (pubToAD clampedProtoSignalCodec A).IsQueryBoundP
       (isGameQuery (G := CryptoGames.FSAEAD.spec
@@ -202,88 +190,169 @@ lemma isQueryBoundP_pubToAD {A : FsAdv Pt ℓ} {qR : ℕ}
         (Header Pt) (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LCt))) qR :=
     Computational.Proofs.GameHop.StateSim.isQueryBoundP_congr_pred
       (fun x => by cases x <;> simp [isGameQuery]) hA
-  have hq := CryptoGames.FSAEAD.Costed.pubRedProg_queries
-    (fun c : ℕ × LCt => lPubOf clampedProtoSignalCodec c.2) 1 A qR hA'
-  rwa [CryptoGames.FSAEAD.Costed.pubRedProg_eval] at hq
+  have hq := pubRedProg_queries (fun c : ℕ × LCt => lPubOf clampedProtoSignalCodec c.2) 1 A qR hA'
+  rwa [pubRedProg_eval] at hq
 
 private lemma hybOpMacro_eval (hinj : Function.Injective encT) (o) (x) :
     (hybOpMacro (Pt := Pt) C ℓ encT idOf o).eval
       (.cons (toVal hybBaseTy hybToDen _ x) .nil) =
     toVal hybBaseTy hybToDen _
       ((Ops.sum
-        (CryptoGames.PRG.Costed.prgOps
-          (S := CryptoGames.FSAEAD.Costed.fsSig (BitVec 256) (BitVec 256)
-            (Header Pt × LibsignalMsgPublicPart) Unit (Plain ℓ) LCt)
-          (.prod .nat (.base .ss)) (.prod (.base .ss) (.base .rs))
+        (prgOps (S := HSig) (.prod .nat (.base .ss)) (.prod (.base .ss) (.base .rs))
           (fun pw => (lChainPRG C.F pw.1).gen pw.2) 1)
-        (CryptoGames.OTCCA.Costed.otccaOps
-          (S := CryptoGames.FSAEAD.Costed.fsSig (BitVec 256) (BitVec 256)
-            (Header Pt × LibsignalMsgPublicPart) Unit (Plain ℓ) LCt)
-          (.base .rs) (.prod .nat (.base .ad)) (.base .ad) (.base .msg) (.base .ct)
-          (lAeadR C clampedProtoSignalCodec ℓ encT idOf) 1 .unit (fun _ => ()))).eval o x) := by
+        (otccaOps (S := HSig) (.base .rs) (.prod .nat (.base .ad)) (.base .ad) (.base .msg)
+          (.base .ct) (lAeadR C clampedProtoSignalCodec ℓ encT idOf) 1 .unit (fun _ => ()))).eval
+        o x) := by
   rcases o with ⟨⟩ | (_ | _ | _ | _ | _ | _ | _)
-  · rcases x with ⟨p, ck⟩
+  all_goals
     dsimp only [hybOpMacro, hybBaseTy, hybToDen, mapTy, toVal, Ops.sum, Sum.elim,
-      CryptoGames.PRG.Costed.prgOps, CryptoGames.FSAEAD.Costed.bt]
+      prgOps, otccaOps, bt, id]
+  · rcases x with ⟨p, ck⟩
     exact chainGenExpr_eval ℓ Pt C encT (.snd (.var .zero))
       (.cons (t := .prod .nat (ReductionDsl.BV256 (ℓ := ℓ) (Pt := Pt))) (p, ck) .nil) p
   · rcases x with ⟨seed, ⟨i, a⟩, m⟩
-    dsimp only [hybOpMacro, hybBaseTy, hybToDen, mapTy, toVal, Ops.sum, Sum.elim,
-      CryptoGames.OTCCA.Costed.otccaOps, CryptoGames.FSAEAD.Costed.bt, id]
-    rw [aeadREncExpr_eval]
-    simp [slotAdOfV, fig8PubAdOfV_fig8PubAdV]
+    rw [aeadREncExpr_eval]; simp [slotAdOfV_fig8 ℓ]
   · rcases x with ⟨seed, ⟨i, a⟩, e⟩
-    dsimp only [hybOpMacro, hybBaseTy, hybToDen, mapTy, toVal, Ops.sum, Sum.elim,
-      CryptoGames.OTCCA.Costed.otccaOps, CryptoGames.FSAEAD.Costed.bt, id]
     rw [aeadRDecExpr_eval]
-    have hsl : slotAdOfV (ℓ := ℓ) (Pt := Pt) (i, fig8PubAdV (ℓ := ℓ) (Pt := Pt) a) = (i, a) := by
-      simp [slotAdOfV, fig8PubAdOfV_fig8PubAdV]
-    simp only [hsl, wireSaltCtOfV_wireSaltCtV]
+    simp only [slotAdOfV_fig8 ℓ, wireSaltCtOfV_wireSaltCtV]
     cases (lAeadR C clampedProtoSignalCodec ℓ encT idOf).dec seed (i, a) e <;> rfl
-  · rfl
   · rcases x with ⟨a₁, a₂⟩
-    dsimp only [hybOpMacro, hybBaseTy, hybToDen, mapTy, toVal, Ops.sum, Sum.elim,
-      CryptoGames.OTCCA.Costed.otccaOps, CryptoGames.FSAEAD.Costed.bt]
     rw [eqFig8PubAdExpr_eval ℓ Pt C encT hinj]
     simp only [Expr.eval, env_get_zero, fig8PubAdOfV_fig8PubAdV]
     by_cases h : a₁ = a₂ <;> simp [h]
   · rcases x with ⟨m₁, m₂⟩
-    dsimp only [hybOpMacro, hybBaseTy, hybToDen, mapTy, toVal, Ops.sum, Sum.elim,
-      CryptoGames.OTCCA.Costed.otccaOps, CryptoGames.FSAEAD.Costed.bt]
-    rw [eqPlainExpr_eval]
-    simp only [Expr.eval, env_get_zero]
+    rw [eqPlainExpr_eval]; simp only [Expr.eval, env_get_zero]
     by_cases h : m₁ = m₂ <;> simp [h]
   · rcases x with ⟨c₁, c₂⟩
-    dsimp only [hybOpMacro, hybBaseTy, hybToDen, mapTy, toVal, Ops.sum, Sum.elim,
-      CryptoGames.OTCCA.Costed.otccaOps, CryptoGames.FSAEAD.Costed.bt]
-    rw [eqWireSaltCtExpr_eval]
-    simp only [Expr.eval, env_get_zero, wireSaltCtOfV_wireSaltCtV]
+    rw [eqWireSaltCtExpr_eval]; simp only [Expr.eval, env_get_zero, wireSaltCtOfV_wireSaltCtV]
     by_cases h : c₁ = c₂ <;> simp [h]
-  · rcases x with ⟨s₁, s₂⟩; rfl
+  · rcases x with ⟨_, _⟩; rfl
 
 omit [DecidableEq Pt] in
 private lemma hybRdec_eq (t) (r₁) :
     (fsaeadRatchetCodec ℓ Pt).rdec t (toVal hybBaseTy hybToDen _ r₁) =
-      (CryptoGames.FSAEAD.Costed.ratchetCodec
-        (CK := BitVec 256) (MK := BitVec 256)
+      (ratchetCodec (CK := BitVec 256) (MK := BitVec 256)
         (AD := Header Pt × LibsignalMsgPublicPart) (M := Plain ℓ) (C := LCt)).rdec t r₁ := by
-  dsimp only [fsaeadRatchetCodec, CryptoGames.FSAEAD.Costed.ratchetCodec,
-    CryptoGames.FSAEAD.Costed.ratchetR, CryptoGames.FSAEAD.Costed.rssTy,
-    CryptoGames.FSAEAD.Costed.rrsTy, CryptoGames.FSAEAD.Costed.rrTy,
-    CryptoGames.FSAEAD.Costed.bt, hybBaseTy, mapTy, toVal, hybToDen]
+  dsimp only [fsaeadRatchetCodec, ratchetCodec, ratchetR, rssTy, rrsTy, rrTy, bt,
+    hybBaseTy, mapTy, toVal, hybToDen]
   rcases t with (((((⟨a, m⟩ | ⟨a, m0, m1⟩) | ⟨⟩) | ⟨⟩) | ⟨a, c⟩) | ⟨a, c⟩) <;>
     rcases r₁ with (r | (r | (r | r))) <;> try rfl
-  · rcases r with _ | ⟨i, c⟩ <;> simp [lctOfV, wireSaltCtOfV_wireSaltCtV]
-  · rcases r with _ | ⟨i, c⟩ <;> simp [lctOfV, wireSaltCtOfV_wireSaltCtV]
-  · rcases r with _ | ⟨ck, idx⟩ <;> simp [CryptoGames.FSAEAD.Costed.rssDec, fsSendStOfV]
-  · rcases r with _ | ⟨⟨ckA, idxA⟩, ⟨ckB, idxB, skB⟩⟩
-    · rfl
-    · simp [CryptoGames.FSAEAD.Costed.rssDec, CryptoGames.FSAEAD.Costed.rrsDec,
-        fsSendStOfV, fsRecvStOfV]
-  · rcases r with _ | (⟨⟩ | ⟨st, _ | m⟩) <;>
-      simp [CryptoGames.FSAEAD.Costed.rrDecM, fsRrDec]
-  · rcases r with _ | (⟨⟩ | ⟨st, _ | m⟩) <;>
-      simp [CryptoGames.FSAEAD.Costed.rrDecM, fsRrDec]
+  · rcases r with _ | ⟨i, c⟩ <;> simp [ReductionDsl.lctOfV, wireSaltCtOfV_wireSaltCtV]
+  · rcases r with _ | ⟨i, c⟩ <;> simp [ReductionDsl.lctOfV, wireSaltCtOfV_wireSaltCtV]
+  · rcases r with _ | ⟨ck, idx⟩ <;> simp [rssDec, fsSendStOfV]
+  · rcases r with _ | ⟨⟨ckA, idxA⟩, ⟨ckB, idxB, skB⟩⟩ <;>
+      simp [rssDec, rrsDec, fsSendStOfV, fsRecvStOfV]
+  all_goals rcases r with _ | (⟨⟩ | ⟨st, _ | m⟩) <;> simp [rrDecM, fsRrDec]
+
+private lemma prgZeroSamp_coinSimEquiv (s) (x) :
+    CoinSimEquiv (coinOnlyBaseIface ℓ Pt).fwdU
+      (((prgZeroMacroBundle (Pt := Pt) C ℓ encT idOf).sampMacro s).eval
+        (.cons (toVal (hybBaseTy (Pt := Pt) (ℓ := ℓ)) hybToDen ((PrgI).smp.sDom s) x) .nil))
+      (toVal (hybBaseTy (Pt := Pt) (ℓ := ℓ)) hybToDen ((PrgI).smp.sTy s) <$>
+        (PrgI).liftP ((PrgI).smp.samp s x)) := by
+  rcases s with (e | ⟨⟩) | (_ | N | (_ | _))
+  · exact nomatch e
+  · rcases x with ⟨i, a⟩
+    ideal_samp_equiv (coinOnlyBaseIface ℓ Pt)
+    dsimp only [prgZeroMacroBundle, Iface.withSamp, Samplers.sum, prgIface, idealSamplers,
+      coinOnlyBaseIface, Iface.liftP, toVal, hybToDen, hybBaseTy, mapTy, bt]; rfl
+  · exact .of_eq rfl
+  · exact .of_eq (by
+      dsimp only [prgZeroMacroBundle, coinOnlyBaseIface, Iface.withSamp, Samplers.sum, Sum.elim,
+        prgIface, Iface.liftP, unifSamplers, fsStateSampleSort, fsSig, Comp.eval,
+        atomicBaseSamplers, AtomicBaseUnif.sort, AtomicSort.den, toVal, hybToDen, hybBaseTy, mapTy]
+      exact (id_map _).symm)
+  · exact .of_eq rfl
+  · exact .of_eq rfl
+
+private lemma multiSamp_coinSimEquiv (s) (x) :
+    CoinSimEquiv (slotOtccaTargetIface ℓ Pt).fwdU
+      (((multiMacroBundle (Pt := Pt) C ℓ encT idOf).sampMacro s).eval
+        (.cons (toVal (hybBaseTy (Pt := Pt) (ℓ := ℓ)) hybToDen ((MultiI).smp.sDom s) x) .nil))
+      (toVal (hybBaseTy (Pt := Pt) (ℓ := ℓ)) hybToDen ((MultiI).smp.sTy s) <$>
+        (MultiI).liftP ((MultiI).smp.samp s x)) := by
+  rcases s with ⟨⟩ | (_ | N | (_ | _))
+  · rcases x with ⟨i, a⟩
+    ideal_samp_equiv (slotOtccaTargetIface ℓ Pt)
+    dsimp only [multiMacroBundle, Iface.withSamp, Samplers.sum, otccaIface, idealSamplers,
+      slotOtccaTargetIface, Iface.liftP, toVal, hybToDen, hybBaseTy, mapTy, bt]; rfl
+  · exact .of_eq rfl
+  · exact .of_eq (by
+      dsimp only [multiMacroBundle, slotOtccaTargetIface, Iface.withSamp, Samplers.sum, Sum.elim,
+        otccaIface, Iface.liftP, unifSamplers, fsStateSampleSort, fsSig, Comp.eval,
+        atomicBaseSamplers, AtomicBaseUnif.sort, AtomicSort.den, toVal, hybToDen, hybBaseTy, mapTy]
+      exact (id_map _).symm)
+  · exact .of_eq rfl
+  · exact .of_eq rfl
+
+private lemma multiQuery_coinSimEquiv (g) (x) :
+    CoinSimEquiv (slotOtccaTargetIface ℓ Pt).fwdU
+      (((multiMacroBundle (Pt := Pt) C ℓ encT idOf).queryMacro g).eval
+        (.cons (toVal (hybBaseTy (Pt := Pt) (ℓ := ℓ)) hybToDen ((MultiI).dom g) x) .nil))
+      (toVal (hybBaseTy (Pt := Pt) (ℓ := ℓ)) hybToDen ((MultiI).cod g) <$>
+        ((MultiI).dec g x <$>
+          liftM ((unifSpec + AEADScheme.otccaSpec _ _ _).query ((MultiI).enc g x)))) := by
+  cases g
+  all_goals
+    apply CoinSimEquiv.of_eq
+    dsimp only [multiMacroBundle, slotOtccaTargetIface, Iface.withSamp, otccaIface, fsSig, bt,
+      Ty.denote, Comp.eval, Expr.eval, hybBaseTy, mapTy, toVal, hybToDen, slotAdOfV, id] at x ⊢
+  · rcases x with ⟨⟨i, a⟩, m⟩; simp only [env_get_zero, Functor.map_map]; rw [fig8PubAdOfV_fig8PubAdV]
+  · rcases x with ⟨⟨i, a⟩, e⟩
+    simp only [env_get_zero, Functor.map_map]; rw [fig8PubAdOfV_fig8PubAdV, wireSaltCtOfV_wireSaltCtV]
+    congr 1; funext r; cases r <;> rfl
+
+set_option quotPrecheck false in
+local notation "HOps" =>
+  Ops.sum
+    (prgOps (S := HSig) (.prod .nat (.base .ss)) (.prod (.base .ss) (.base .rs))
+      (fun pw => (lChainPRG C.F pw.1).gen pw.2) 1)
+    (otccaOps (S := HSig) (.base .rs) (.prod .nat (.base .ad)) (.base .ad) (.base .msg)
+      (.base .ct) (lAeadR C clampedProtoSignalCodec ℓ encT idOf) 1 .unit (fun _ => ()))
+local notation "RCodec" =>
+  ratchetCodec (CK := BitVec 256) (MK := BitVec 256)
+    (AD := Header Pt × LibsignalMsgPublicPart) (Pub := Unit) (M := Plain ℓ) (C := LCt)
+
+local notation "RSpec" =>
+  CryptoGames.FSAEAD.spec (RatchetSenderState (BitVec 256))
+    (RatchetReceiverState (BitVec 256) (BitVec 256))
+    (Header Pt × LibsignalMsgPublicPart) (Plain ℓ) (ℕ × LCt)
+
+private lemma prgTwoStage_coinSimEquiv (qR : ℕ) (hinj : Function.Injective encT) (A : FsAdv Pt ℓ)
+    (mt : BitVec 256 × BitVec 256)
+    (R : ReductionDsl.TwoStageCostedReduction HOps (PrgI) RSpec RCodec
+      (.prod (.base .ss) (.base .rs)) .unit .bool .unit .unit .bool) :
+    CoinSimEquiv (coinOnlyBaseIface ℓ Pt).fwdU
+      (evalTwoStage1
+        (compilePureTwoStageRed (rIn₁ := .prod (.base .ss) (.base .rs)) (fsaeadRatchetCodec ℓ Pt)
+          (prgZeroMacroBundle (Pt := Pt) C ℓ encT idOf) R rfl rfl)
+        qR false (fun _ => pubToAD clampedProtoSignalCodec A) mt)
+      (evalTwoStage1 (S := HSig) (rIn := .prod (.base .ss) (.base .rs)) R qR false
+        (fun _ => pubToAD clampedProtoSignalCodec A) mt) :=
+  compilePureTwoStageRed_coinSimEquiv (rIn₁ := .prod (.base .ss) (.base .rs))
+    (fsaeadRatchetCodec ℓ Pt) (prgZeroMacroBundle (Pt := Pt) C ℓ encT idOf) R rfl rfl (fun _ => rfl)
+    (hybOpMacro_eval C ℓ encT idOf hinj) (prgZeroSamp_coinSimEquiv C ℓ encT idOf) (fun g => nomatch g)
+    (fun t => by rcases t with (((((⟨a, m⟩ | ⟨a, m0, m1⟩) | ⟨⟩) | ⟨⟩) | ⟨a, c⟩) | ⟨a, c⟩) <;> rfl)
+    (fun t r₁ => hybRdec_eq (Pt := Pt) ℓ t r₁)
+    qR false (fun _ => pubToAD clampedProtoSignalCodec A) mt
+
+private lemma multiTwoStage_coinSimEquiv (qR : ℕ) (hinj : Function.Injective encT) (A : FsAdv Pt ℓ)
+    (R : ReductionDsl.TwoStageCostedReduction HOps (MultiI) RSpec RCodec
+      .unit .unit .bool .unit .unit .bool) :
+    CoinSimEquiv (slotOtccaTargetIface ℓ Pt).fwdU
+      (evalTwoStage1
+        (compilePureTwoStageRed (rIn₁ := .unit) (fsaeadRatchetCodec ℓ Pt)
+          (multiMacroBundle (Pt := Pt) C ℓ encT idOf) R rfl rfl)
+        qR false (fun _ => pubToAD clampedProtoSignalCodec A) ())
+      (evalTwoStage1 (S := HSig) (rIn := .unit) R qR false
+        (fun _ => pubToAD clampedProtoSignalCodec A) ()) :=
+  compilePureTwoStageRed_coinSimEquiv (rIn₁ := .unit) (fsaeadRatchetCodec ℓ Pt)
+    (multiMacroBundle (Pt := Pt) C ℓ encT idOf) R rfl rfl (fun _ => rfl)
+    (hybOpMacro_eval C ℓ encT idOf hinj) (multiSamp_coinSimEquiv C ℓ encT idOf)
+    (multiQuery_coinSimEquiv C ℓ encT idOf)
+    (fun t => by rcases t with (((((⟨a, m⟩ | ⟨a, m0, m1⟩) | ⟨⟩) | ⟨⟩) | ⟨a, c⟩) | ⟨a, c⟩) <;> rfl)
+    (fun t r₁ => hybRdec_eq (Pt := Pt) ℓ t r₁)
+    qR false (fun _ => pubToAD clampedProtoSignalCodec A) ()
 
 theorem prgRedZero_inst_coinSimEquiv (qR j : ℕ)
     (hℓ : ℓ < 10 ^ 6) (hj : j ≤ 2 * (qR + maxForwardJumps + 1))
@@ -300,52 +369,11 @@ theorem prgRedZero_inst_coinSimEquiv (qR j : ℕ)
   change CoinSimEquiv _
     (evalTwoStage1 ((fsCostedRedsInst C codec ℓ encT idOf qR).prgRedZero j) qR false
       (fun _ => pubToAD clampedProtoSignalCodec A) mt) _
-  dsimp only [fsCostedRedsInst, guardTwoStageRed]
+  dsimp only [fsCostedRedsInst, guardTwoStageRed, fsPrgRedZeroAtomic]
   simp only [hℓ, hj, and_self, ↓reduceIte]
-  refine (compilePureTwoStageRed_coinSimEquiv (fsaeadRatchetCodec ℓ Pt)
-    (prgZeroMacroBundle (Pt := Pt) C ℓ encT idOf)
-    (CryptoGames.FSAEAD.Thm5.Costed.prgRedZeroProg
-      (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1
-      (lIdeal C clampedProtoSignalCodec ℓ encT) 1 qR maxForwardJumps j)
-    rfl rfl (fun _ => rfl) (hybOpMacro_eval C ℓ encT idOf hinj)
-    (fun s x => by
-      cases s with
-      | inl s =>
-        cases s with
-        | inl e => exact nomatch e
-        | inr u =>
-          cases u; rcases x with ⟨i, a⟩
-          refine (sampleIdealComp_coinSimEquiv ℓ Pt C encT (I := coinOnlyBaseIface ℓ Pt)
-            (fun b => Comp.sample (I := coinOnlyBaseIface ℓ Pt) (UniformSamplerTag.base b) .unit)
-            (fun b _ => by cases b <;> rfl) (i, fig8PubAdV a)).trans (CoinSimEquiv.of_eq ?_)
-          have hsl : slotAdOfV (ℓ := ℓ) (Pt := Pt) (i, fig8PubAdV (ℓ := ℓ) (Pt := Pt) a) = (i, a) := by
-            simp [slotAdOfV, fig8PubAdOfV_fig8PubAdV]
-          rw [hsl]
-          dsimp only [prgZeroMacroBundle, Iface.withSamp, Samplers.sum,
-            CryptoGames.PRG.Costed.prgIface, CryptoGames.OTCCA.Costed.idealSamplers,
-            coinOnlyBaseIface, Iface.liftP, toVal, hybToDen, hybBaseTy, mapTy,
-            CryptoGames.FSAEAD.Costed.bt]
-          rfl
-      | inr t =>
-        rcases t with _ | N | (_ | _)
-        · exact CoinSimEquiv.of_eq rfl
-        · exact CoinSimEquiv.of_eq (by
-            dsimp only [prgZeroMacroBundle, coinOnlyBaseIface, Iface.withSamp, Samplers.sum,
-              Sum.elim, CryptoGames.PRG.Costed.prgIface, Iface.liftP, unifSamplers,
-              CryptoGames.FSAEAD.Costed.fsStateSampleSort, CryptoGames.FSAEAD.Costed.fsSig,
-              Comp.eval, atomicBaseSamplers, AtomicBaseUnif.sort, AtomicSort.den,
-              toVal, hybToDen, hybBaseTy, mapTy]
-            exact (id_map _).symm)
-        · exact CoinSimEquiv.of_eq rfl
-        · exact CoinSimEquiv.of_eq rfl)
-    (fun g => nomatch g)
-    (fun t => by rcases t with (((((⟨a, m⟩ | ⟨a, m0, m1⟩) | ⟨⟩) | ⟨⟩) | ⟨a, c⟩) | ⟨a, c⟩) <;> rfl)
-    (fun t r₁ => hybRdec_eq (Pt := Pt) ℓ t r₁)
-    qR false (fun _ => pubToAD clampedProtoSignalCodec A) mt).trans (CoinSimEquiv.of_eq ?_)
-  exact CryptoGames.FSAEAD.Thm5.Costed.prgRedZeroProg_eval
-    (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1
-    (lIdeal C clampedProtoSignalCodec ℓ encT) 1 qR maxForwardJumps j
-    (pubToAD clampedProtoSignalCodec A) (isQueryBoundP_pubToAD ℓ hA) mt
+  exact (prgTwoStage_coinSimEquiv C ℓ encT idOf qR hinj A mt _).trans (.of_eq
+    (prgRedZeroProg_eval _ _ 1 1 _ 1 qR maxForwardJumps j
+      (pubToAD clampedProtoSignalCodec A) (isQueryBoundP_pubToAD ℓ hA) mt))
 
 theorem multiSlotAdvCosted_inst_coinSimEquiv (qR : ℕ) (la : Bool)
     (hℓ : ℓ < 10 ^ 6) (hinj : Function.Injective encT) (A : FsAdv Pt ℓ)
@@ -353,74 +381,14 @@ theorem multiSlotAdvCosted_inst_coinSimEquiv (qR : ℕ) (la : Bool)
     CoinSimEquiv (slotOtccaTargetIface ℓ Pt).fwdU
       (multiSlotAdvCosted qR (fsCostedRedsInst C codec ℓ encT idOf qR) la A)
       (multiSlotAdv C clampedProtoSignalCodec ℓ encT idOf qR la A) := by
-  unfold multiSlotAdvCosted
-  rw [pubToADCosted_inst_eq C codec ℓ encT idOf qR hℓ A]
+  unfold multiSlotAdvCosted; rw [pubToADCosted_inst_eq C codec ℓ encT idOf qR hℓ A]
   change CoinSimEquiv _
     (evalTwoStage1 ((fsCostedRedsInst C codec ℓ encT idOf qR).multiRed la) qR false
       (fun _ => pubToAD clampedProtoSignalCodec A) ()) _
-  dsimp only [fsCostedRedsInst]
-  rw [guardTwoStageRed_pos hℓ]
-  refine (compilePureTwoStageRed_coinSimEquiv (fsaeadRatchetCodec ℓ Pt)
-    (multiMacroBundle (Pt := Pt) C ℓ encT idOf)
-    (CryptoGames.FSAEAD.Thm5.Costed.multiRedProg
-      (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1
-      (lIdeal C clampedProtoSignalCodec ℓ encT) 1
-      qR maxForwardJumps (if la then qR + (maxForwardJumps + 1) else qR) la)
-    rfl rfl (fun _ => rfl) (hybOpMacro_eval C ℓ encT idOf hinj)
-    (fun s x => by
-      cases s with
-      | inl u =>
-        cases u; rcases x with ⟨i, a⟩
-        refine (sampleIdealComp_coinSimEquiv ℓ Pt C encT (I := slotOtccaTargetIface ℓ Pt)
-          (fun b => Comp.sample (I := slotOtccaTargetIface ℓ Pt) (UniformSamplerTag.base b) .unit)
-          (fun b _ => by cases b <;> rfl) (i, fig8PubAdV a)).trans (CoinSimEquiv.of_eq ?_)
-        have hsl : slotAdOfV (ℓ := ℓ) (Pt := Pt) (i, fig8PubAdV (ℓ := ℓ) (Pt := Pt) a) = (i, a) := by
-          simp [slotAdOfV, fig8PubAdOfV_fig8PubAdV]
-        rw [hsl]
-        dsimp only [multiMacroBundle, Iface.withSamp, Samplers.sum,
-          CryptoGames.OTCCA.Costed.otccaIface, CryptoGames.OTCCA.Costed.idealSamplers,
-          slotOtccaTargetIface, Iface.liftP, toVal, hybToDen, hybBaseTy, mapTy,
-          CryptoGames.FSAEAD.Costed.bt]
-        rfl
-      | inr t =>
-        rcases t with _ | N | (_ | _)
-        · exact CoinSimEquiv.of_eq rfl
-        · exact CoinSimEquiv.of_eq (by
-            dsimp only [multiMacroBundle, slotOtccaTargetIface, Iface.withSamp, Samplers.sum,
-              Sum.elim, CryptoGames.OTCCA.Costed.otccaIface, Iface.liftP, unifSamplers,
-              CryptoGames.FSAEAD.Costed.fsStateSampleSort, CryptoGames.FSAEAD.Costed.fsSig,
-              Comp.eval, atomicBaseSamplers, AtomicBaseUnif.sort, AtomicSort.den,
-              toVal, hybToDen, hybBaseTy, mapTy]
-            exact (id_map _).symm)
-        · exact CoinSimEquiv.of_eq rfl
-        · exact CoinSimEquiv.of_eq rfl)
-    (fun g x => by
-      cases g
-      · apply CoinSimEquiv.of_eq
-        dsimp only [multiMacroBundle, slotOtccaTargetIface, Iface.withSamp,
-          CryptoGames.OTCCA.Costed.otccaIface, CryptoGames.FSAEAD.Costed.fsSig,
-          CryptoGames.FSAEAD.Costed.bt, Ty.denote,
-          Comp.eval, Expr.eval, hybBaseTy, mapTy, toVal, hybToDen, slotAdOfV, id] at x ⊢
-        rcases x with ⟨⟨i, a⟩, m⟩
-        simp only [env_get_zero, Functor.map_map]
-        rw [fig8PubAdOfV_fig8PubAdV]
-      · apply CoinSimEquiv.of_eq
-        dsimp only [multiMacroBundle, slotOtccaTargetIface, Iface.withSamp,
-          CryptoGames.OTCCA.Costed.otccaIface, CryptoGames.FSAEAD.Costed.fsSig,
-          CryptoGames.FSAEAD.Costed.bt, Ty.denote,
-          Comp.eval, Expr.eval, hybBaseTy, mapTy, toVal, hybToDen, slotAdOfV, id] at x ⊢
-        rcases x with ⟨⟨i, a⟩, e⟩
-        simp only [env_get_zero, Functor.map_map]
-        rw [fig8PubAdOfV_fig8PubAdV, wireSaltCtOfV_wireSaltCtV]
-        congr 1; funext r; cases r <;> rfl)
-    (fun t => by rcases t with (((((⟨a, m⟩ | ⟨a, m0, m1⟩) | ⟨⟩) | ⟨⟩) | ⟨a, c⟩) | ⟨a, c⟩) <;> rfl)
-    (fun t r₁ => hybRdec_eq (Pt := Pt) ℓ t r₁)
-    qR false (fun _ => pubToAD clampedProtoSignalCodec A) ()).trans (CoinSimEquiv.of_eq ?_)
-  exact CryptoGames.FSAEAD.Thm5.Costed.multiRedProg_eval
-    (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1
-    (lIdeal C clampedProtoSignalCodec ℓ encT) 1
-    qR maxForwardJumps (if la then qR + (maxForwardJumps + 1) else qR) la
-    (pubToAD clampedProtoSignalCodec A) (isQueryBoundP_pubToAD ℓ hA)
+  dsimp only [fsCostedRedsInst]; rw [guardTwoStageRed_pos hℓ]; dsimp only [fsMultiRedAtomic]
+  exact (multiTwoStage_coinSimEquiv C ℓ encT idOf qR hinj A _).trans (.of_eq
+    (multiRedProg_eval _ _ 1 1 _ 1 qR maxForwardJumps _ la
+      (pubToAD clampedProtoSignalCodec A) (isQueryBoundP_pubToAD ℓ hA)))
 
 theorem multiSlotAdv_clamped_queries (qR : ℕ) (la : Bool) (A : FsAdv Pt ℓ)
     (hA : CryptoGames.FSAEAD.MakesAtMostQueries A qR) :
@@ -428,15 +396,9 @@ theorem multiSlotAdv_clamped_queries (qR : ℕ) (la : Bool) (A : FsAdv Pt ℓ)
       (isGameQuery (G := AEADScheme.otccaSpec
         (ℕ × (Header Pt × LibsignalMsgPublicPart)) (Plain ℓ) LCt)) qR := by
   unfold multiSlotAdv
-  rw [← CryptoGames.FSAEAD.Thm5.Costed.multiRedProg_eval
-    (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1
-    (lIdeal C clampedProtoSignalCodec ℓ encT) 1
-    qR maxForwardJumps (if la then qR + (maxForwardJumps + 1) else qR) la
+  rw [← multiRedProg_eval _ _ 1 1 _ 1 qR maxForwardJumps _ la
     (pubToAD clampedProtoSignalCodec A) (isQueryBoundP_pubToAD ℓ hA)]
-  exact CryptoGames.FSAEAD.Thm5.Costed.multiRedProg_queries
-    (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1
-    (lIdeal C clampedProtoSignalCodec ℓ encT) 1
-    qR maxForwardJumps (if la then qR + (maxForwardJumps + 1) else qR) la
+  exact multiRedProg_queries _ _ 1 1 _ 1 qR maxForwardJumps _ la
     (pubToAD clampedProtoSignalCodec A) (isQueryBoundP_pubToAD ℓ hA)
 
 /-- Direct-output (`advBit`) uncosted multi-slot OT-CCA reduction matching `multiSlotAdvAuthCosted`. -/
@@ -459,52 +421,11 @@ theorem prgRedAuth_inst_coinSimEquiv (qR j : ℕ)
   change CoinSimEquiv _
     (evalTwoStage1 ((fsCostedRedsInst C codec ℓ encT idOf qR).prgRedAuth j) qR false
       (fun _ => pubToAD clampedProtoSignalCodec A) mt) _
-  dsimp only [fsCostedRedsInst, guardTwoStageRed]
+  dsimp only [fsCostedRedsInst, guardTwoStageRed, fsPrgRedAuthAtomic]
   simp only [hℓ, hj, and_self, ↓reduceIte]
-  refine (compilePureTwoStageRed_coinSimEquiv (fsaeadRatchetCodec ℓ Pt)
-    (prgZeroMacroBundle (Pt := Pt) C ℓ encT idOf)
-    (CryptoGames.FSAEAD.Thm5.Costed.prgRedAuthProg
-      (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1
-      (lIdeal C clampedProtoSignalCodec ℓ encT) 1 qR maxForwardJumps j)
-    rfl rfl (fun _ => rfl) (hybOpMacro_eval C ℓ encT idOf hinj)
-    (fun s x => by
-      cases s with
-      | inl s =>
-        cases s with
-        | inl e => exact nomatch e
-        | inr u =>
-          cases u; rcases x with ⟨i, a⟩
-          refine (sampleIdealComp_coinSimEquiv ℓ Pt C encT (I := coinOnlyBaseIface ℓ Pt)
-            (fun b => Comp.sample (I := coinOnlyBaseIface ℓ Pt) (UniformSamplerTag.base b) .unit)
-            (fun b _ => by cases b <;> rfl) (i, fig8PubAdV a)).trans (CoinSimEquiv.of_eq ?_)
-          have hsl : slotAdOfV (ℓ := ℓ) (Pt := Pt) (i, fig8PubAdV (ℓ := ℓ) (Pt := Pt) a) = (i, a) := by
-            simp [slotAdOfV, fig8PubAdOfV_fig8PubAdV]
-          rw [hsl]
-          dsimp only [prgZeroMacroBundle, Iface.withSamp, Samplers.sum,
-            CryptoGames.PRG.Costed.prgIface, CryptoGames.OTCCA.Costed.idealSamplers,
-            coinOnlyBaseIface, Iface.liftP, toVal, hybToDen, hybBaseTy, mapTy,
-            CryptoGames.FSAEAD.Costed.bt]
-          rfl
-      | inr t =>
-        rcases t with _ | N | (_ | _)
-        · exact CoinSimEquiv.of_eq rfl
-        · exact CoinSimEquiv.of_eq (by
-            dsimp only [prgZeroMacroBundle, coinOnlyBaseIface, Iface.withSamp, Samplers.sum,
-              Sum.elim, CryptoGames.PRG.Costed.prgIface, Iface.liftP, unifSamplers,
-              CryptoGames.FSAEAD.Costed.fsStateSampleSort, CryptoGames.FSAEAD.Costed.fsSig,
-              Comp.eval, atomicBaseSamplers, AtomicBaseUnif.sort, AtomicSort.den,
-              toVal, hybToDen, hybBaseTy, mapTy]
-            exact (id_map _).symm)
-        · exact CoinSimEquiv.of_eq rfl
-        · exact CoinSimEquiv.of_eq rfl)
-    (fun g => nomatch g)
-    (fun t => by rcases t with (((((⟨a, m⟩ | ⟨a, m0, m1⟩) | ⟨⟩) | ⟨⟩) | ⟨a, c⟩) | ⟨a, c⟩) <;> rfl)
-    (fun t r₁ => hybRdec_eq (Pt := Pt) ℓ t r₁)
-    qR false (fun _ => pubToAD clampedProtoSignalCodec A) mt).trans (CoinSimEquiv.of_eq ?_)
-  exact CryptoGames.FSAEAD.Thm5.Costed.prgRedAuthProg_eval
-    (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1
-    (lIdeal C clampedProtoSignalCodec ℓ encT) 1 qR maxForwardJumps j
-    (pubToAD clampedProtoSignalCodec A) (isQueryBoundP_pubToAD ℓ hA) mt
+  exact (prgTwoStage_coinSimEquiv C ℓ encT idOf qR hinj A mt _).trans (.of_eq
+    (prgRedAuthProg_eval _ _ 1 1 _ 1 qR maxForwardJumps j
+      (pubToAD clampedProtoSignalCodec A) (isQueryBoundP_pubToAD ℓ hA) mt))
 
 theorem multiSlotAdvAuthCosted_inst_coinSimEquiv (qR : ℕ) (la : Bool)
     (hℓ : ℓ < 10 ^ 6) (hinj : Function.Injective encT) (A : FsAdv Pt ℓ)
@@ -517,69 +438,10 @@ theorem multiSlotAdvAuthCosted_inst_coinSimEquiv (qR : ℕ) (la : Bool)
   change CoinSimEquiv _
     (evalTwoStage1 ((fsCostedRedsInst C codec ℓ encT idOf qR).multiRedAuth la) qR false
       (fun _ => pubToAD clampedProtoSignalCodec A) ()) _
-  dsimp only [fsCostedRedsInst]
-  rw [guardTwoStageRed_pos hℓ]
-  refine (compilePureTwoStageRed_coinSimEquiv (fsaeadRatchetCodec ℓ Pt)
-    (multiMacroBundle (Pt := Pt) C ℓ encT idOf)
-    (CryptoGames.FSAEAD.Thm5.Costed.multiRedAuthProg
-      (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1
-      (lIdeal C clampedProtoSignalCodec ℓ encT) 1
-      qR maxForwardJumps (if la then qR + (maxForwardJumps + 1) else qR) la)
-    rfl rfl (fun _ => rfl) (hybOpMacro_eval C ℓ encT idOf hinj)
-    (fun s x => by
-      cases s with
-      | inl u =>
-        cases u; rcases x with ⟨i, a⟩
-        refine (sampleIdealComp_coinSimEquiv ℓ Pt C encT (I := slotOtccaTargetIface ℓ Pt)
-          (fun b => Comp.sample (I := slotOtccaTargetIface ℓ Pt) (UniformSamplerTag.base b) .unit)
-          (fun b _ => by cases b <;> rfl) (i, fig8PubAdV a)).trans (CoinSimEquiv.of_eq ?_)
-        have hsl : slotAdOfV (ℓ := ℓ) (Pt := Pt) (i, fig8PubAdV (ℓ := ℓ) (Pt := Pt) a) = (i, a) := by
-          simp [slotAdOfV, fig8PubAdOfV_fig8PubAdV]
-        rw [hsl]
-        dsimp only [multiMacroBundle, Iface.withSamp, Samplers.sum,
-          CryptoGames.OTCCA.Costed.otccaIface, CryptoGames.OTCCA.Costed.idealSamplers,
-          slotOtccaTargetIface, Iface.liftP, toVal, hybToDen, hybBaseTy, mapTy,
-          CryptoGames.FSAEAD.Costed.bt]
-        rfl
-      | inr t =>
-        rcases t with _ | N | (_ | _)
-        · exact CoinSimEquiv.of_eq rfl
-        · exact CoinSimEquiv.of_eq (by
-            dsimp only [multiMacroBundle, slotOtccaTargetIface, Iface.withSamp, Samplers.sum,
-              Sum.elim, CryptoGames.OTCCA.Costed.otccaIface, Iface.liftP, unifSamplers,
-              CryptoGames.FSAEAD.Costed.fsStateSampleSort, CryptoGames.FSAEAD.Costed.fsSig,
-              Comp.eval, atomicBaseSamplers, AtomicBaseUnif.sort, AtomicSort.den,
-              toVal, hybToDen, hybBaseTy, mapTy]
-            exact (id_map _).symm)
-        · exact CoinSimEquiv.of_eq rfl
-        · exact CoinSimEquiv.of_eq rfl)
-    (fun g x => by
-      cases g
-      · apply CoinSimEquiv.of_eq
-        dsimp only [multiMacroBundle, slotOtccaTargetIface, Iface.withSamp,
-          CryptoGames.OTCCA.Costed.otccaIface, CryptoGames.FSAEAD.Costed.fsSig,
-          CryptoGames.FSAEAD.Costed.bt, Ty.denote,
-          Comp.eval, Expr.eval, hybBaseTy, mapTy, toVal, hybToDen, slotAdOfV, id] at x ⊢
-        rcases x with ⟨⟨i, a⟩, m⟩
-        simp only [env_get_zero, Functor.map_map]
-        rw [fig8PubAdOfV_fig8PubAdV]
-      · apply CoinSimEquiv.of_eq
-        dsimp only [multiMacroBundle, slotOtccaTargetIface, Iface.withSamp,
-          CryptoGames.OTCCA.Costed.otccaIface, CryptoGames.FSAEAD.Costed.fsSig,
-          CryptoGames.FSAEAD.Costed.bt, Ty.denote,
-          Comp.eval, Expr.eval, hybBaseTy, mapTy, toVal, hybToDen, slotAdOfV, id] at x ⊢
-        rcases x with ⟨⟨i, a⟩, e⟩
-        simp only [env_get_zero, Functor.map_map]
-        rw [fig8PubAdOfV_fig8PubAdV, wireSaltCtOfV_wireSaltCtV]
-        congr 1; funext r; cases r <;> rfl)
-    (fun t => by rcases t with (((((⟨a, m⟩ | ⟨a, m0, m1⟩) | ⟨⟩) | ⟨⟩) | ⟨a, c⟩) | ⟨a, c⟩) <;> rfl)
-    (fun t r₁ => hybRdec_eq (Pt := Pt) ℓ t r₁)
-    qR false (fun _ => pubToAD clampedProtoSignalCodec A) ()).trans (CoinSimEquiv.of_eq ?_)
-  exact CryptoGames.FSAEAD.Thm5.Costed.multiRedAuthProg_eval
-    (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1
-    (lIdeal C clampedProtoSignalCodec ℓ encT) 1
-    qR maxForwardJumps (if la then qR + (maxForwardJumps + 1) else qR) la
-    (pubToAD clampedProtoSignalCodec A) (isQueryBoundP_pubToAD ℓ hA)
+  dsimp only [fsCostedRedsInst]; rw [guardTwoStageRed_pos hℓ]; dsimp only [fsMultiRedAuthAtomic]
+  exact (multiTwoStage_coinSimEquiv C ℓ encT idOf qR hinj A _).trans (.of_eq
+    (multiRedAuthProg_eval _ _ 1 1 _ 1 qR maxForwardJumps _ la
+      (pubToAD clampedProtoSignalCodec A) (isQueryBoundP_pubToAD ℓ hA)))
 
 theorem multiSlotAdvAuth_clamped_queries (qR : ℕ) (la : Bool) (A : FsAdv Pt ℓ)
     (hA : CryptoGames.FSAEAD.MakesAtMostQueries A qR) :
@@ -587,15 +449,9 @@ theorem multiSlotAdvAuth_clamped_queries (qR : ℕ) (la : Bool) (A : FsAdv Pt �
       (isGameQuery (G := AEADScheme.otccaSpec
         (ℕ × (Header Pt × LibsignalMsgPublicPart)) (Plain ℓ) LCt)) qR := by
   unfold multiSlotAdvAuth
-  rw [← CryptoGames.FSAEAD.Thm5.Costed.multiRedAuthProg_eval
-    (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1
-    (lIdeal C clampedProtoSignalCodec ℓ encT) 1
-    qR maxForwardJumps (if la then qR + (maxForwardJumps + 1) else qR) la
+  rw [← multiRedAuthProg_eval _ _ 1 1 _ 1 qR maxForwardJumps _ la
     (pubToAD clampedProtoSignalCodec A) (isQueryBoundP_pubToAD ℓ hA)]
-  exact CryptoGames.FSAEAD.Thm5.Costed.multiRedAuthProg_queries
-    (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1
-    (lIdeal C clampedProtoSignalCodec ℓ encT) 1
-    qR maxForwardJumps (if la then qR + (maxForwardJumps + 1) else qR) la
+  exact multiRedAuthProg_queries _ _ 1 1 _ 1 qR maxForwardJumps _ la
     (pubToAD clampedProtoSignalCodec A) (isQueryBoundP_pubToAD ℓ hA)
 
 end HybBridges
@@ -606,410 +462,229 @@ variable {Pt : Type} [DecidableEq Pt]
   (C : Crypto) (codec : SignalMessageProtoCodec) (ℓ : ℕ)
   (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
 
+local notation "SlotAdv" =>
+  AEADScheme.OTCCAAdversary (ℕ × (Header Pt × LibsignalMsgPublicPart)) (Plain ℓ) LCt
+local notation "SlotSpec" =>
+  AEADScheme.otccaSpec (ℕ × (Header Pt × LibsignalMsgPublicPart)) (Plain ℓ) LCt
+local notation "SlotI" => slotOtccaIface C clampedProtoSignalCodec ℓ encT 1
+
 private lemma swOpMacro_eval (hinj : Function.Injective encT) (o) (x) :
     (swOpMacro (Pt := Pt) C ℓ encT idOf o).eval (.cons (toVal swBaseTy swToDen _ x) .nil) =
     toVal swBaseTy swToDen _
-      ((CryptoGames.AEAD.Costed.saltWireOps C clampedProtoSignalCodec ℓ encT idOf 1).eval o x) := by
+      ((saltWireOps C clampedProtoSignalCodec ℓ encT idOf 1).eval o x) := by
   rcases o with (_ | _ | _ | _ | _ | _ | _) | ((_ | _ | _ | _ | _ | _ | _) | (_ | _ | _ | _))
-  · rcases x with ⟨mk, ⟨i, a⟩, m⟩
-    dsimp only [swOpMacro, swBaseTy, swToDen, mapTy, toVal, CryptoGames.AEAD.Costed.saltWireOps,
-      CryptoGames.AEAD.Costed.slotAdTy, CryptoGames.AEAD.Costed.lctTy,
-      CryptoGames.AEAD.Costed.wireTagTy, Ops.sum, Sum.elim,
-      CryptoGames.OTCCA.Costed.otccaOps, CryptoGames.AEAD.Costed.libsignalAeadKeyIndexedAd, id]
-    rw [aeadKEncExpr_eval]
-    simp [slotAdOfV, fig8PubAdOfV_fig8PubAdV, wireSaltCtV, salt32V]
-  · rcases x with ⟨mk, ⟨i, a⟩, e⟩
-    dsimp only [swOpMacro, swBaseTy, swToDen, mapTy, toVal, CryptoGames.AEAD.Costed.saltWireOps,
-      CryptoGames.AEAD.Costed.slotAdTy, CryptoGames.AEAD.Costed.lctTy,
-      CryptoGames.AEAD.Costed.wireTagTy, Ops.sum, Sum.elim,
-      CryptoGames.OTCCA.Costed.otccaOps, CryptoGames.AEAD.Costed.libsignalAeadKeyIndexedAd, id]
-    rw [aeadKDecExpr_eval]
-    have hsl : slotAdOfV (ℓ := ℓ) (Pt := Pt) (i, fig8PubAdV (ℓ := ℓ) (Pt := Pt) a) = (i, a) := by
-      simp [slotAdOfV, fig8PubAdOfV_fig8PubAdV]
-    have hct : wireSaltCtOfV (ℓ := ℓ) (Pt := Pt) ((e.1.1, e.1.2), salt32V e.2) = e := by
-      rcases e with ⟨⟨w, tg⟩, s⟩; simp [wireSaltCtOfV, salt32OfV_salt32V]
-    simp only [hsl, hct]
-    cases (lAeadK C clampedProtoSignalCodec ℓ encT idOf).dec mk ((i, a.1), a.2) e <;> rfl
-  · rcases x with ⟨i, a⟩
-    dsimp only [swOpMacro, swBaseTy, swToDen, mapTy, toVal, CryptoGames.AEAD.Costed.saltWireOps,
-      CryptoGames.AEAD.Costed.slotAdTy, Ops.sum, Sum.elim, CryptoGames.OTCCA.Costed.otccaOps, id]
-    rw [saltOfSlotAdExpr_eval]
-    simp [Expr.eval, env_get_zero, slotAdOfV, fig8PubAdOfV_fig8PubAdV, salt32V]
-  · rcases x with ⟨⟨i₁, a₁⟩, ⟨i₂, a₂⟩⟩
-    dsimp only [swOpMacro, swBaseTy, swToDen, mapTy, toVal, CryptoGames.AEAD.Costed.saltWireOps,
-      CryptoGames.AEAD.Costed.slotAdTy, Ops.sum, Sum.elim, CryptoGames.OTCCA.Costed.otccaOps, id]
-    rw [eqSlotAdExpr_eval ℓ Pt C encT hinj]
-    simp only [Expr.eval, env_get_zero, slotAdOfV, fig8PubAdOfV_fig8PubAdV]
-    by_cases h : (i₁, a₁) = (i₂, a₂) <;> simp [h]
-  · rcases x with ⟨m₁, m₂⟩
-    dsimp only [swOpMacro, swBaseTy, swToDen, mapTy, toVal, CryptoGames.AEAD.Costed.saltWireOps,
-      Ops.sum, Sum.elim, CryptoGames.OTCCA.Costed.otccaOps, id]
-    rw [eqPlainExpr_eval]; simp only [Expr.eval, env_get_zero]
-    by_cases h : m₁ = m₂ <;> simp [h]
-  · rcases x with ⟨c₁, c₂⟩
-    dsimp only [swOpMacro, swBaseTy, swToDen, mapTy, toVal, CryptoGames.AEAD.Costed.saltWireOps,
-      CryptoGames.AEAD.Costed.lctTy, CryptoGames.AEAD.Costed.wireTagTy,
-      Ops.sum, Sum.elim, CryptoGames.OTCCA.Costed.otccaOps, id]
-    rw [eqWireSaltCtExpr_eval]
-    have hc₁ : wireSaltCtOfV (ℓ := ℓ) (Pt := Pt) ((c₁.1.1, c₁.1.2), salt32V c₁.2) = c₁ := by
-      rcases c₁ with ⟨⟨w, tg⟩, s⟩; simp [wireSaltCtOfV, salt32OfV_salt32V]
-    have hc₂ : wireSaltCtOfV (ℓ := ℓ) (Pt := Pt) ((c₂.1.1, c₂.1.2), salt32V c₂.2) = c₂ := by
-      rcases c₂ with ⟨⟨w, tg⟩, s⟩; simp [wireSaltCtOfV, salt32OfV_salt32V]
-    simp only [Expr.eval, env_get_zero, hc₁, hc₂]
-    by_cases h : c₁ = c₂ <;> simp [h]
-  · rcases x with ⟨s₁, s₂⟩
-    dsimp only [swOpMacro, swBaseTy, swToDen, mapTy, toVal, CryptoGames.AEAD.Costed.saltWireOps,
-      Ops.sum, Sum.elim, CryptoGames.OTCCA.Costed.otccaOps, id]
-    rw [eqSaltExpr_eval]; simp [Expr.eval, env_get_zero, salt32OfV_salt32V]
-  · rcases x with ⟨seed, ⟨i, a⟩, m⟩
-    dsimp only [swOpMacro, swBaseTy, swToDen, mapTy, toVal, CryptoGames.AEAD.Costed.saltWireOps,
-      CryptoGames.AEAD.Costed.slotAdTy, CryptoGames.AEAD.Costed.lctTy,
-      CryptoGames.AEAD.Costed.wireTagTy, Ops.sum, Sum.elim, CryptoGames.OTCCA.Costed.otccaOps, id]
-    rw [aeadREncExpr_eval]
-    simp [slotAdOfV, fig8PubAdOfV_fig8PubAdV, wireSaltCtV, salt32V]
-  · rcases x with ⟨seed, ⟨i, a⟩, e⟩
-    dsimp only [swOpMacro, swBaseTy, swToDen, mapTy, toVal, CryptoGames.AEAD.Costed.saltWireOps,
-      CryptoGames.AEAD.Costed.slotAdTy, CryptoGames.AEAD.Costed.lctTy,
-      CryptoGames.AEAD.Costed.wireTagTy, Ops.sum, Sum.elim, CryptoGames.OTCCA.Costed.otccaOps, id]
-    rw [aeadRDecExpr_eval]
-    have hsl : slotAdOfV (ℓ := ℓ) (Pt := Pt) (i, fig8PubAdV (ℓ := ℓ) (Pt := Pt) a) = (i, a) := by
-      simp [slotAdOfV, fig8PubAdOfV_fig8PubAdV]
-    have hct : wireSaltCtOfV (ℓ := ℓ) (Pt := Pt) ((e.1.1, e.1.2), salt32V e.2) = e := by
-      rcases e with ⟨⟨w, tg⟩, s⟩; simp [wireSaltCtOfV, salt32OfV_salt32V]
-    simp only [hsl, hct]
-    cases (lAeadR C clampedProtoSignalCodec ℓ encT idOf).dec seed (i, a) e <;> rfl
-  · rcases x with ⟨i, a⟩
-    dsimp only [swOpMacro, swBaseTy, swToDen, mapTy, toVal, CryptoGames.AEAD.Costed.saltWireOps,
-      CryptoGames.AEAD.Costed.slotAdTy, Ops.sum, Sum.elim, CryptoGames.OTCCA.Costed.otccaOps, id]
-    rw [saltOfSlotAdExpr_eval]
-    simp [Expr.eval, env_get_zero, slotAdOfV, fig8PubAdOfV_fig8PubAdV, salt32V]
-  · rcases x with ⟨⟨i₁, a₁⟩, ⟨i₂, a₂⟩⟩
-    dsimp only [swOpMacro, swBaseTy, swToDen, mapTy, toVal, CryptoGames.AEAD.Costed.saltWireOps,
-      CryptoGames.AEAD.Costed.slotAdTy, Ops.sum, Sum.elim, CryptoGames.OTCCA.Costed.otccaOps, id]
-    rw [eqSlotAdExpr_eval ℓ Pt C encT hinj]
-    simp only [Expr.eval, env_get_zero, slotAdOfV, fig8PubAdOfV_fig8PubAdV]
-    by_cases h : (i₁, a₁) = (i₂, a₂) <;> simp [h]
-  · rcases x with ⟨m₁, m₂⟩
-    dsimp only [swOpMacro, swBaseTy, swToDen, mapTy, toVal, CryptoGames.AEAD.Costed.saltWireOps,
-      Ops.sum, Sum.elim, CryptoGames.OTCCA.Costed.otccaOps, id]
-    rw [eqPlainExpr_eval]; simp only [Expr.eval, env_get_zero]
-    by_cases h : m₁ = m₂ <;> simp [h]
-  · rcases x with ⟨c₁, c₂⟩
-    dsimp only [swOpMacro, swBaseTy, swToDen, mapTy, toVal, CryptoGames.AEAD.Costed.saltWireOps,
-      CryptoGames.AEAD.Costed.lctTy, CryptoGames.AEAD.Costed.wireTagTy,
-      Ops.sum, Sum.elim, CryptoGames.OTCCA.Costed.otccaOps, id]
-    rw [eqWireSaltCtExpr_eval]
-    have hc₁ : wireSaltCtOfV (ℓ := ℓ) (Pt := Pt) ((c₁.1.1, c₁.1.2), salt32V c₁.2) = c₁ := by
-      rcases c₁ with ⟨⟨w, tg⟩, s⟩; simp [wireSaltCtOfV, salt32OfV_salt32V]
-    have hc₂ : wireSaltCtOfV (ℓ := ℓ) (Pt := Pt) ((c₂.1.1, c₂.1.2), salt32V c₂.2) = c₂ := by
-      rcases c₂ with ⟨⟨w, tg⟩, s⟩; simp [wireSaltCtOfV, salt32OfV_salt32V]
-    simp only [Expr.eval, env_get_zero, hc₁, hc₂]
-    by_cases h : c₁ = c₂ <;> simp [h]
-  · rcases x with ⟨s₁, s₂⟩
-    dsimp only [swOpMacro, swBaseTy, swToDen, mapTy, toVal, CryptoGames.AEAD.Costed.saltWireOps,
-      Ops.sum, Sum.elim, CryptoGames.OTCCA.Costed.otccaOps, id]
-    rw [eqSaltExpr_eval]; simp [Expr.eval, env_get_zero, salt32OfV_salt32V]
-  · rcases x with ⟨i, ⟨t, T?⟩, pub⟩
-    dsimp only [swOpMacro, swBaseTy, swToDen, mapTy, toVal, CryptoGames.AEAD.Costed.saltWireOps,
-      CryptoGames.AEAD.Costed.slotAdTy, Ops.sum, Sum.elim, CryptoGames.AEAD.Costed.wireOps,
-      fig8PubAdV, id]
-    rw [lIdsExpr_eval]; simp [Expr.eval, env_get_zero]
-  · rcases x with ⟨i, a⟩
-    dsimp only [swOpMacro, swBaseTy, swToDen, mapTy, toVal, CryptoGames.AEAD.Costed.saltWireOps,
-      CryptoGames.AEAD.Costed.slotAdTy, Ops.sum, Sum.elim, CryptoGames.AEAD.Costed.wireOps, id]
-    rw [lHeaderExpr_eval]; simp [Expr.eval, env_get_zero, slotAdOfV, fig8PubAdOfV_fig8PubAdV]
-  · rcases x with ⟨h₁, h₂⟩
-    dsimp only [swOpMacro, swBaseTy, swToDen, mapTy, toVal, CryptoGames.AEAD.Costed.saltWireOps,
-      Ops.sum, Sum.elim, CryptoGames.AEAD.Costed.wireOps, id]
-    rw [eqWireSignalHdrExpr_eval]
-    simp only [Expr.eval, env_get_zero, wireSignalHdrOfV_wireSignalHdrV]
-  · dsimp only [swOpMacro, swBaseTy, swToDen, mapTy, toVal, CryptoGames.AEAD.Costed.saltWireOps,
-      Ops.sum, Sum.elim, CryptoGames.AEAD.Costed.wireOps, id]
-    rw [fitPlainExpr_eval]; rfl
+  all_goals
+    dsimp only [swOpMacro, swBaseTy, swToDen, mapTy, toVal, saltWireOps, slotAdTy, lctTy,
+      wireTagTy, Ops.sum, Sum.elim, otccaOps, wireOps, libsignalAeadKeyIndexedAd, id]
+    first
+    | (rcases x with ⟨mk, ⟨i, a⟩, m⟩; rw [aeadKEncExpr_eval]
+       simp [slotAdOfV_fig8 ℓ, ReductionDsl.wireSaltCtV, salt32V])
+    | (rcases x with ⟨mk, ⟨i, a⟩, e⟩; rw [aeadKDecExpr_eval]
+       simp only [slotAdOfV_fig8 ℓ, wireSaltCtOfV_eq ℓ]
+       cases (lAeadK C clampedProtoSignalCodec ℓ encT idOf).dec mk ((i, a.1), a.2) e <;> rfl)
+    | (rcases x with ⟨seed, ⟨i, a⟩, m⟩; rw [aeadREncExpr_eval]
+       simp [slotAdOfV_fig8 ℓ, ReductionDsl.wireSaltCtV, salt32V])
+    | (rcases x with ⟨seed, ⟨i, a⟩, e⟩; rw [aeadRDecExpr_eval]
+       simp only [slotAdOfV_fig8 ℓ, wireSaltCtOfV_eq ℓ]
+       cases (lAeadR C clampedProtoSignalCodec ℓ encT idOf).dec seed (i, a) e <;> rfl)
+    | (rcases x with ⟨i, a⟩; rw [saltOfSlotAdExpr_eval]
+       simp [Expr.eval, env_get_zero, slotAdOfV_fig8 ℓ, salt32V])
+    | (rcases x with ⟨⟨i₁, a₁⟩, ⟨i₂, a₂⟩⟩; rw [eqSlotAdExpr_eval ℓ Pt C encT hinj]
+       simp only [Expr.eval, env_get_zero, slotAdOfV_fig8 ℓ]
+       by_cases h : (i₁, a₁) = (i₂, a₂) <;> simp [h])
+    | (rcases x with ⟨m₁, m₂⟩; rw [eqPlainExpr_eval]; simp only [Expr.eval, env_get_zero]
+       by_cases h : m₁ = m₂ <;> simp [h])
+    | (rcases x with ⟨c₁, c₂⟩; rw [eqWireSaltCtExpr_eval]
+       simp only [Expr.eval, env_get_zero, wireSaltCtOfV_eq ℓ]
+       by_cases h : c₁ = c₂ <;> simp [h])
+    | (rcases x with ⟨s₁, s₂⟩; rw [eqSaltExpr_eval]
+       simp [Expr.eval, env_get_zero, salt32OfV_salt32V])
+    | (rcases x with ⟨i, ⟨t, T?⟩, pub⟩; dsimp only [fig8PubAdV]
+       rw [lIdsExpr_eval]; simp [Expr.eval, env_get_zero])
+    | (rcases x with ⟨i, a⟩; rw [lHeaderExpr_eval]; simp [Expr.eval, env_get_zero, slotAdOfV_fig8 ℓ])
+    | (rcases x with ⟨h₁, h₂⟩; rw [eqWireSignalHdrExpr_eval]
+       simp only [Expr.eval, env_get_zero, wireSignalHdrOfV_wireSignalHdrV])
+    | (rw [fitPlainExpr_eval]; rfl)
 
 omit [DecidableEq Pt] in
 private lemma swRdec_eq (t) (r₁) :
-    (ReductionDsl.slotOtccaCodec ℓ Pt).rdec t
+    (slotOtccaCodec ℓ Pt).rdec t
       (toVal swBaseTy swToDen (CryptoGames.AEAD.Costed.slotOtccaCodec Pt ℓ).R r₁) =
     (CryptoGames.AEAD.Costed.slotOtccaCodec Pt ℓ).rdec t r₁ := by
   cases t
   · rcases r₁ with (_ | ⟨⟨w, tg⟩, s⟩) | r
     · rfl
-    · simp [CryptoGames.AEAD.Costed.slotOtccaCodec,
-        CryptoGames.AEAD.Costed.lctTy, CryptoGames.AEAD.Costed.wireTagTy,
-        CryptoGames.OTCCA.Costed.otccaCodec, swBaseTy, mapTy, toVal, swToDen,
-        wireSaltCtOfV, salt32OfV_salt32V]
+    · simp [CryptoGames.AEAD.Costed.slotOtccaCodec, lctTy, wireTagTy, otccaCodec, swBaseTy,
+        mapTy, toVal, swToDen, wireSaltCtOfV, salt32OfV_salt32V]
     · rfl
   · rcases r₁ with l | (_ | m) <;> rfl
 
 private lemma slotSwSamp_coinSimEquiv (s) (x) :
     CoinSimEquiv (slotOtccaTargetIface ℓ Pt).fwdU
       (((slotSwMacroBundle (Pt := Pt) C ℓ encT idOf).sampMacro s).eval
-        (.cons (toVal swBaseTy swToDen
-          ((CryptoGames.AEAD.Costed.slotOtccaIface C clampedProtoSignalCodec ℓ encT 1).smp.sDom s) x) .nil))
-      (toVal (swBaseTy (Pt := Pt) (ℓ := ℓ)) swToDen
-          ((CryptoGames.AEAD.Costed.slotOtccaIface C clampedProtoSignalCodec ℓ encT 1).smp.sTy s) <$>
-        (CryptoGames.AEAD.Costed.slotOtccaIface C clampedProtoSignalCodec ℓ encT 1).liftP
-          ((CryptoGames.AEAD.Costed.slotOtccaIface C clampedProtoSignalCodec ℓ encT 1).smp.samp s x)) := by
-  cases s with
-  | inl u =>
-    cases u; rcases x with ⟨i, a⟩
-    refine (sampleIdealComp_coinSimEquiv ℓ Pt C encT (I := slotOtccaTargetIface ℓ Pt)
+        (.cons (toVal swBaseTy swToDen ((SlotI).smp.sDom s) x) .nil))
+      (toVal (swBaseTy (Pt := Pt) (ℓ := ℓ)) swToDen ((SlotI).smp.sTy s) <$>
+        (SlotI).liftP ((SlotI).smp.samp s x)) := by
+  rcases s with ⟨⟩ | (_ | N | (_ | _))
+  · rcases x with ⟨i, a⟩
+    ideal_samp_equiv (slotOtccaTargetIface ℓ Pt)
+    dsimp only [slotSwMacroBundle, slotOtccaIface, Iface.withSamp, Samplers.sum, otccaIface,
+      idealSamplers, slotOtccaTargetIface, Iface.liftP, lctTy, wireTagTy, swBaseTy, mapTy,
+      toVal, swToDen, ReductionDsl.wireSaltCtV, salt32V]; rfl
+  · exact .of_eq (by
+      simp [slotSwMacroBundle, slotOtccaTargetIface, slotOtccaIface, otccaIface, Iface.withSamp,
+        Samplers.sum, Iface.liftP, unifSamplers, Comp.eval, atomicBaseSamplers,
+        AtomicBaseUnif.sort, swBaseTy, mapTy, toVal])
+  · exact .of_eq (by
+      simp [slotSwMacroBundle, slotOtccaTargetIface, slotOtccaIface, otccaIface, Iface.withSamp,
+        Samplers.sum, Iface.liftP, unifSamplers, Comp.eval, atomicBaseSamplers,
+        AtomicBaseUnif.sort, swBaseTy, mapTy, toVal])
+  · refine (sampleMsgKeyComp_coinSimEquiv ℓ Pt C encT (I := slotOtccaTargetIface ℓ Pt)
       (fun b => Comp.sample (I := slotOtccaTargetIface ℓ Pt) (UniformSamplerTag.base b) .unit)
-      (fun b _ => by cases b <;> rfl) (i, fig8PubAdV a)).trans (CoinSimEquiv.of_eq ?_)
-    have hsl : slotAdOfV (ℓ := ℓ) (Pt := Pt) (i, fig8PubAdV (ℓ := ℓ) (Pt := Pt) a) = (i, a) := by
-      simp [slotAdOfV, fig8PubAdOfV_fig8PubAdV]
-    rw [hsl]
-    dsimp only [slotSwMacroBundle, CryptoGames.AEAD.Costed.slotOtccaIface, Iface.withSamp,
-      Samplers.sum, CryptoGames.OTCCA.Costed.otccaIface, CryptoGames.OTCCA.Costed.idealSamplers,
-      slotOtccaTargetIface, Iface.liftP, CryptoGames.AEAD.Costed.lctTy,
-      CryptoGames.AEAD.Costed.wireTagTy, swBaseTy, mapTy, toVal, swToDen, wireSaltCtV, salt32V]
-    rfl
-  | inr t =>
-    rcases t with _ | N | (_ | _)
-    · exact CoinSimEquiv.of_eq (by
-        simp [slotSwMacroBundle, slotOtccaTargetIface, CryptoGames.AEAD.Costed.slotOtccaIface,
-          CryptoGames.OTCCA.Costed.otccaIface, Iface.withSamp, Samplers.sum,
-          Iface.liftP, unifSamplers, Comp.eval, atomicBaseSamplers, AtomicBaseUnif.sort,
-          swBaseTy, mapTy, toVal])
-    · exact CoinSimEquiv.of_eq (by
-        simp [slotSwMacroBundle, slotOtccaTargetIface, CryptoGames.AEAD.Costed.slotOtccaIface,
-          CryptoGames.OTCCA.Costed.otccaIface, Iface.withSamp, Samplers.sum,
-          Iface.liftP, unifSamplers, Comp.eval, atomicBaseSamplers, AtomicBaseUnif.sort,
-          swBaseTy, mapTy, toVal])
-    · refine (sampleMsgKeyComp_coinSimEquiv ℓ Pt C encT (I := slotOtccaTargetIface ℓ Pt)
-        (fun b => Comp.sample (I := slotOtccaTargetIface ℓ Pt) (UniformSamplerTag.base b) .unit)
-        (fun b _ => by cases b <;> rfl) _).trans (CoinSimEquiv.of_eq ?_)
-      dsimp only [slotSwMacroBundle, CryptoGames.AEAD.Costed.slotOtccaIface, Iface.withSamp,
-        Samplers.sum, CryptoGames.OTCCA.Costed.otccaIface, slotOtccaTargetIface, Iface.liftP,
-        unifSamplers, CryptoGames.AEAD.Costed.slotKeySort, swBaseTy, mapTy, toVal, swToDen]
-      rfl
-    · exact CoinSimEquiv.of_eq (by
-        dsimp only [slotSwMacroBundle, slotOtccaTargetIface, CryptoGames.AEAD.Costed.slotOtccaIface,
-          CryptoGames.AEAD.Costed.saltWireSig, CryptoGames.AEAD.Costed.SaltWireSort.den,
-          CryptoGames.OTCCA.Costed.otccaIface, Iface.withSamp, Samplers.sum, Sum.elim,
-          Iface.liftP, unifSamplers, CryptoGames.AEAD.Costed.slotKeySort, Comp.eval,
-          atomicBaseSamplers, AtomicBaseUnif.sort, AtomicSort.den, swBaseTy, mapTy, toVal, swToDen]
-        simp only [id_map]; rfl)
+      (fun b _ => by cases b <;> rfl) _).trans (.of_eq ?_)
+    dsimp only [slotSwMacroBundle, slotOtccaIface, Iface.withSamp, Samplers.sum, otccaIface,
+      slotOtccaTargetIface, Iface.liftP, unifSamplers, slotKeySort, swBaseTy, mapTy, toVal,
+      swToDen]; rfl
+  · exact .of_eq (by
+      dsimp only [slotSwMacroBundle, slotOtccaTargetIface, slotOtccaIface, saltWireSig,
+        SaltWireSort.den, otccaIface, Iface.withSamp, Samplers.sum, Sum.elim, Iface.liftP,
+        unifSamplers, slotKeySort, Comp.eval, atomicBaseSamplers, AtomicBaseUnif.sort,
+        AtomicSort.den, swBaseTy, mapTy, toVal, swToDen]
+      simp only [id_map]; rfl)
 
 private lemma slotSwQuery_coinSimEquiv (g) (x) :
     CoinSimEquiv (slotOtccaTargetIface ℓ Pt).fwdU
       (((slotSwMacroBundle (Pt := Pt) C ℓ encT idOf).queryMacro g).eval
-        (.cons (toVal swBaseTy swToDen
-          ((CryptoGames.AEAD.Costed.slotOtccaIface C clampedProtoSignalCodec ℓ encT 1).dom g) x) .nil))
-      (toVal (swBaseTy (Pt := Pt) (ℓ := ℓ)) swToDen
-          ((CryptoGames.AEAD.Costed.slotOtccaIface C clampedProtoSignalCodec ℓ encT 1).cod g) <$>
-        ((CryptoGames.AEAD.Costed.slotOtccaIface C clampedProtoSignalCodec ℓ encT 1).dec g x <$>
-          liftM ((unifSpec + AEADScheme.otccaSpec _ _ _).query
-            ((CryptoGames.AEAD.Costed.slotOtccaIface C clampedProtoSignalCodec ℓ encT 1).enc g x)))) := by
+        (.cons (toVal swBaseTy swToDen ((SlotI).dom g) x) .nil))
+      (toVal (swBaseTy (Pt := Pt) (ℓ := ℓ)) swToDen ((SlotI).cod g) <$>
+        ((SlotI).dec g x <$> liftM ((unifSpec + SlotSpec).query ((SlotI).enc g x)))) := by
   cases g
-  · apply CoinSimEquiv.of_eq
-    dsimp only [slotSwMacroBundle, slotOtccaTargetIface, CryptoGames.AEAD.Costed.slotOtccaIface,
-      CryptoGames.AEAD.Costed.saltWireSig, CryptoGames.AEAD.Costed.SaltWireSort.den,
-      CryptoGames.AEAD.Costed.slotAdTy, CryptoGames.AEAD.Costed.lctTy,
-      CryptoGames.AEAD.Costed.wireTagTy, Iface.withSamp, CryptoGames.OTCCA.Costed.otccaIface,
-      Ty.denote, Comp.eval, Expr.eval, swBaseTy, mapTy, toVal, swToDen, slotAdOfV, id] at x ⊢
-    rcases x with ⟨⟨i, a⟩, m⟩
-    simp only [env_get_zero, Functor.map_map]
-    rw [fig8PubAdOfV_fig8PubAdV]
-    congr 1
-  · apply CoinSimEquiv.of_eq
-    dsimp only [slotSwMacroBundle, slotOtccaTargetIface, CryptoGames.AEAD.Costed.slotOtccaIface,
-      CryptoGames.AEAD.Costed.saltWireSig, CryptoGames.AEAD.Costed.SaltWireSort.den,
-      CryptoGames.AEAD.Costed.slotAdTy, CryptoGames.AEAD.Costed.lctTy,
-      CryptoGames.AEAD.Costed.wireTagTy, Iface.withSamp, CryptoGames.OTCCA.Costed.otccaIface,
-      Ty.denote, Comp.eval, Expr.eval, swBaseTy, mapTy, toVal, swToDen, slotAdOfV, wireSaltCtOfV,
-      id] at x ⊢
-    rcases x with ⟨⟨i, a⟩, ⟨⟨w, tg⟩, s⟩⟩
-    simp only [env_get_zero, Functor.map_map]
-    rw [fig8PubAdOfV_fig8PubAdV, salt32OfV_salt32V]
-    congr 1; funext r
-    cases r <;> rfl
+  all_goals
+    apply CoinSimEquiv.of_eq
+    dsimp only [slotSwMacroBundle, slotOtccaTargetIface, slotOtccaIface, saltWireSig,
+      SaltWireSort.den, slotAdTy, lctTy, wireTagTy, Iface.withSamp, otccaIface, Ty.denote,
+      Comp.eval, Expr.eval, swBaseTy, mapTy, toVal, swToDen, slotAdOfV, wireSaltCtOfV, id] at x ⊢
+  · rcases x with ⟨⟨i, a⟩, m⟩
+    simp only [env_get_zero, Functor.map_map]; rw [fig8PubAdOfV_fig8PubAdV]; congr 1
+  · rcases x with ⟨⟨i, a⟩, ⟨⟨w, tg⟩, s⟩⟩
+    simp only [env_get_zero, Functor.map_map]; rw [fig8PubAdOfV_fig8PubAdV, salt32OfV_salt32V]
+    congr 1; funext r; cases r <;> rfl
+
+private lemma slotSwRed_coinSimEquiv (hinj : Function.Injective encT) (B : SlotAdv)
+    (R : ReductionDsl.CostedReduction (saltWireOps C clampedProtoSignalCodec ℓ encT idOf 1)
+      (SlotI) SlotSpec (CryptoGames.AEAD.Costed.slotOtccaCodec Pt ℓ) .unit .unit .bool .bool) :
+    CoinSimEquiv (slotOtccaTargetIface ℓ Pt).fwdU
+      ((compilePureRed (rIn₁ := .unit) (slotOtccaCodec ℓ Pt)
+        (slotSwMacroBundle (Pt := Pt) C ℓ encT idOf) R rfl rfl).eval (fun _ => B) ())
+      (R.eval (fun _ => B) ()) :=
+  compilePureRed_coinSimEquiv (rIn₁ := .unit) (slotOtccaCodec ℓ Pt)
+    (slotSwMacroBundle (Pt := Pt) C ℓ encT idOf) R rfl rfl (fun _ => rfl)
+    (swOpMacro_eval C ℓ encT idOf hinj) (slotSwSamp_coinSimEquiv C ℓ encT idOf)
+    (slotSwQuery_coinSimEquiv C ℓ encT idOf)
+    (fun t => by rcases t with ⟨⟨i, a⟩, m⟩ | ⟨⟨i, a⟩, ⟨⟨w, tg⟩, s⟩⟩ <;> rfl)
+    (fun t r₁ => swRdec_eq (Pt := Pt) ℓ t r₁) (fun _ => B) ()
 
 theorem slotSaltRed_inst_coinSimEquiv (qR j : ℕ) (hℓ : ℓ < 10 ^ 6)
     (hj : j ≤ 2 * (qR + maxForwardJumps + 1)) (hinj : Function.Injective encT)
-    (B : AEADScheme.OTCCAAdversary
-      (ℕ × (Header Pt × LibsignalMsgPublicPart)) (Plain ℓ) LCt)
-    (hB : B.IsQueryBoundP
-      (isGameQuery (G := AEADScheme.otccaSpec
-        (ℕ × (Header Pt × LibsignalMsgPublicPart)) (Plain ℓ) LCt)) qR) :
+    (B : SlotAdv) (hB : B.IsQueryBoundP (isGameQuery (G := SlotSpec)) qR) :
     CoinSimEquiv (slotOtccaTargetIface ℓ Pt).fwdU
       (((fsCostedRedsInst C codec ℓ encT idOf qR).slotSaltRed j).eval (fun _ => B) ())
       (slotSaltRed C clampedProtoSignalCodec ℓ encT idOf
         (if CryptoGames.FSAEAD.Thm5.isLookaheadHop j then qR + (maxForwardJumps + 1) else qR)
         (j / 2) B) := by
-  dsimp only [fsCostedRedsInst]
-  simp only [hℓ, hj, and_self, ↓reduceIte]
-  refine (compilePureRed_coinSimEquiv (ReductionDsl.slotOtccaCodec ℓ Pt)
-    (slotSwMacroBundle (Pt := Pt) C ℓ encT idOf)
-    (CryptoGames.Ratchet.LibsignalInst.Costed.slotSaltRedProg
-      C clampedProtoSignalCodec ℓ encT idOf 1 1
-      (if CryptoGames.FSAEAD.Thm5.isLookaheadHop j then qR + (maxForwardJumps + 1) else qR)
-      (j / 2) qR)
-    rfl rfl (fun _ => rfl) (swOpMacro_eval C ℓ encT idOf hinj)
-    (slotSwSamp_coinSimEquiv C ℓ encT idOf) (slotSwQuery_coinSimEquiv C ℓ encT idOf)
-    (fun t => by rcases t with ⟨⟨i, a⟩, m⟩ | ⟨⟨i, a⟩, ⟨⟨w, tg⟩, s⟩⟩ <;> rfl)
-    (fun t r₁ => swRdec_eq (Pt := Pt) ℓ t r₁)
-    (fun _ => B) ()).trans (CoinSimEquiv.of_eq ?_)
-  exact CryptoGames.Ratchet.LibsignalInst.Costed.slotSaltRedProg_eval
-    C clampedProtoSignalCodec ℓ encT idOf 1 1
-    (if CryptoGames.FSAEAD.Thm5.isLookaheadHop j then qR + (maxForwardJumps + 1) else qR)
-    (j / 2) qR B hB
+  dsimp only [fsCostedRedsInst, fsSlotSaltRedAtomic]; simp only [hℓ, hj, and_self, ↓reduceIte]
+  exact (slotSwRed_coinSimEquiv C ℓ encT idOf hinj B _).trans (.of_eq
+    (slotSaltRedProg_eval C clampedProtoSignalCodec ℓ encT idOf 1 1 _ (j / 2) qR B hB))
 
 theorem lSaltRed_inst_coinSimEquiv (qR : ℕ) (hℓ : ℓ < 10 ^ 6) (hinj : Function.Injective encT)
-    (B : AEADScheme.OTCCAAdversary
-      (ℕ × (Header Pt × LibsignalMsgPublicPart)) (Plain ℓ) LCt) :
+    (B : SlotAdv) :
     CoinSimEquiv (saltPrfTargetIface ℓ Pt).fwdU
       ((fsCostedRedsInst C codec ℓ encT idOf qR).lSaltRed.eval (fun _ => B) ())
       (lSaltRed C clampedProtoSignalCodec ℓ encT idOf B) := by
-  dsimp only [fsCostedRedsInst]
-  simp only [hℓ, ↓reduceIte]
-  refine (compilePureRed_coinSimEquiv (ReductionDsl.slotOtccaCodec ℓ Pt)
-    (lSaltMacroBundle (Pt := Pt) C ℓ encT idOf)
-    (CryptoGames.Ratchet.LibsignalInst.Costed.lSaltRedProg C clampedProtoSignalCodec ℓ encT idOf 1 1)
-    rfl rfl (fun _ => rfl) (swOpMacro_eval C ℓ encT idOf hinj)
+  dsimp only [fsCostedRedsInst, fsLSaltRedAtomic]; simp only [hℓ, ↓reduceIte]
+  refine (compilePureRed_coinSimEquiv (rIn₁ := .unit) (slotOtccaCodec ℓ Pt)
+    (lSaltMacroBundle (Pt := Pt) C ℓ encT idOf) _ rfl rfl (fun _ => rfl)
+    (swOpMacro_eval C ℓ encT idOf hinj)
     (fun s x => by
-      cases s with
-      | inl s =>
-        cases s with
-        | inl e => exact nomatch e
-        | inr u =>
-          cases u; rcases x with ⟨i, a⟩
-          refine (sampleIdealComp_coinSimEquiv ℓ Pt C encT (I := saltPrfTargetIface ℓ Pt)
-            (fun b => Comp.sample (I := saltPrfTargetIface ℓ Pt) (UniformSamplerTag.base b) .unit)
-            (fun b _ => by cases b <;> rfl) (i, fig8PubAdV a)).trans (CoinSimEquiv.of_eq ?_)
-          have hsl : slotAdOfV (ℓ := ℓ) (Pt := Pt) (i, fig8PubAdV (ℓ := ℓ) (Pt := Pt) a) = (i, a) := by
-            simp [slotAdOfV, fig8PubAdOfV_fig8PubAdV]
-          rw [hsl]
-          dsimp only [lSaltMacroBundle, CryptoGames.AEAD.Costed.saltRedIface, Iface.withSamp,
-            Samplers.sum, CryptoGames.OTCCA.Costed.idealSamplers, CryptoGames.PRF.Costed.prfIface,
-            saltPrfTargetIface, Iface.liftP, CryptoGames.AEAD.Costed.lctTy,
-            CryptoGames.AEAD.Costed.wireTagTy, swBaseTy, mapTy, toVal, swToDen, wireSaltCtV,
-            salt32V]
-          rfl
-      | inr t =>
-        rcases t with _ | N | e
-        · exact CoinSimEquiv.of_eq (by
-            simp [lSaltMacroBundle, saltPrfTargetIface,
-              CryptoGames.AEAD.Costed.saltRedIface, Iface.withSamp, Samplers.sum,
-              CryptoGames.PRF.Costed.prfIface, Iface.liftP, unifSamplers, unifSamplers0,
-              Comp.eval, atomicBaseSamplers, AtomicBaseUnif.sort, swBaseTy, mapTy, toVal])
-        · exact CoinSimEquiv.of_eq (by
-            simp [lSaltMacroBundle, saltPrfTargetIface,
-              CryptoGames.AEAD.Costed.saltRedIface, Iface.withSamp, Samplers.sum,
-              CryptoGames.PRF.Costed.prfIface, Iface.liftP, unifSamplers, unifSamplers0,
-              Comp.eval, atomicBaseSamplers, AtomicBaseUnif.sort, swBaseTy, mapTy, toVal])
-        · exact nomatch e)
+      rcases s with (e | ⟨⟩) | (_ | N | e)
+      · exact nomatch e
+      · rcases x with ⟨i, a⟩
+        ideal_samp_equiv (saltPrfTargetIface ℓ Pt)
+        dsimp only [lSaltMacroBundle, saltRedIface, Iface.withSamp, Samplers.sum, idealSamplers,
+          prfIface, saltPrfTargetIface, Iface.liftP, lctTy, wireTagTy, swBaseTy, mapTy,
+          toVal, swToDen, ReductionDsl.wireSaltCtV, salt32V]; rfl
+      · exact .of_eq (by
+          simp [lSaltMacroBundle, saltPrfTargetIface, saltRedIface, Iface.withSamp, Samplers.sum,
+            prfIface, Iface.liftP, unifSamplers, unifSamplers0, Comp.eval, atomicBaseSamplers,
+            AtomicBaseUnif.sort, swBaseTy, mapTy, toVal])
+      · exact .of_eq (by
+          simp [lSaltMacroBundle, saltPrfTargetIface, saltRedIface, Iface.withSamp, Samplers.sum,
+            prfIface, Iface.liftP, unifSamplers, unifSamplers0, Comp.eval, atomicBaseSamplers,
+            AtomicBaseUnif.sort, swBaseTy, mapTy, toVal])
+      · exact nomatch e)
     (fun g x => by
-      cases g
-      apply CoinSimEquiv.of_eq
-      dsimp only [lSaltMacroBundle, saltPrfTargetIface, CryptoGames.AEAD.Costed.saltRedIface,
-        CryptoGames.AEAD.Costed.saltWireSig, CryptoGames.AEAD.Costed.SaltWireSort.den,
-        Iface.withSamp, CryptoGames.PRF.Costed.prfIface, Ty.denote, Comp.eval, Expr.eval,
+      cases g; apply CoinSimEquiv.of_eq
+      dsimp only [lSaltMacroBundle, saltPrfTargetIface, saltRedIface, saltWireSig,
+        SaltWireSort.den, Iface.withSamp, prfIface, Ty.denote, Comp.eval, Expr.eval,
         swBaseTy, mapTy, toVal, swToDen, id] at x ⊢
-      simp only [env_get_zero, Functor.map_map]
-      rw [salt32OfV_salt32V])
+      simp only [env_get_zero, Functor.map_map]; rw [salt32OfV_salt32V])
     (fun t => by rcases t with ⟨⟨i, a⟩, m⟩ | ⟨⟨i, a⟩, ⟨⟨w, tg⟩, s⟩⟩ <;> rfl)
-    (fun t r₁ => swRdec_eq (Pt := Pt) ℓ t r₁)
-    (fun _ => B) ()).trans (CoinSimEquiv.of_eq ?_)
-  exact CryptoGames.Ratchet.LibsignalInst.Costed.lSaltRedProg_eval
-    C clampedProtoSignalCodec ℓ encT idOf 1 1 B
+    (fun t r₁ => swRdec_eq (Pt := Pt) ℓ t r₁) (fun _ => B) ()).trans (.of_eq ?_)
+  exact lSaltRedProg_eval C clampedProtoSignalCodec ℓ encT idOf 1 1 B
 
 theorem slotWireRed_inst_coinSimEquiv (qR j : ℕ) (hℓ : ℓ < 10 ^ 6)
     (hj : j ≤ 2 * (qR + maxForwardJumps + 1)) (hinj : Function.Injective encT)
-    (B : AEADScheme.OTCCAAdversary
-      (ℕ × (Header Pt × LibsignalMsgPublicPart)) (Plain ℓ) LCt)
-    (hB : B.IsQueryBoundP
-      (isGameQuery (G := AEADScheme.otccaSpec
-        (ℕ × (Header Pt × LibsignalMsgPublicPart)) (Plain ℓ) LCt)) qR) :
+    (B : SlotAdv) (hB : B.IsQueryBoundP (isGameQuery (G := SlotSpec)) qR) :
     CoinSimEquiv (slotOtccaTargetIface ℓ Pt).fwdU
       (((fsCostedRedsInst C codec ℓ encT idOf qR).slotWireRed j).eval (fun _ => B) ())
       (slotWireRed C clampedProtoSignalCodec ℓ encT idOf (j / 2) B) := by
-  dsimp only [fsCostedRedsInst]
-  simp only [hℓ, hj, and_self, ↓reduceIte]
-  refine (compilePureRed_coinSimEquiv (ReductionDsl.slotOtccaCodec ℓ Pt)
-    (slotSwMacroBundle (Pt := Pt) C ℓ encT idOf)
-    (CryptoGames.Ratchet.LibsignalInst.Costed.slotWireRedProg
-      C clampedProtoSignalCodec ℓ encT idOf 1 1 (j / 2) qR)
-    rfl rfl (fun _ => rfl) (swOpMacro_eval C ℓ encT idOf hinj)
-    (slotSwSamp_coinSimEquiv C ℓ encT idOf) (slotSwQuery_coinSimEquiv C ℓ encT idOf)
-    (fun t => by rcases t with ⟨⟨i, a⟩, m⟩ | ⟨⟨i, a⟩, ⟨⟨w, tg⟩, s⟩⟩ <;> rfl)
-    (fun t r₁ => swRdec_eq (Pt := Pt) ℓ t r₁)
-    (fun _ => B) ()).trans (CoinSimEquiv.of_eq ?_)
-  exact CryptoGames.Ratchet.LibsignalInst.Costed.slotWireRedProg_eval
-    C clampedProtoSignalCodec ℓ encT idOf 1 1 (j / 2) qR B hB
+  dsimp only [fsCostedRedsInst, fsSlotWireRedAtomic]; simp only [hℓ, hj, and_self, ↓reduceIte]
+  exact (slotSwRed_coinSimEquiv C ℓ encT idOf hinj B _).trans (.of_eq
+    (slotWireRedProg_eval C clampedProtoSignalCodec ℓ encT idOf 1 1 (j / 2) qR B hB))
 
-theorem slotWireRed_clamped_queries (qR j : ℕ)
-    (B : AEADScheme.OTCCAAdversary
-      (ℕ × (Header Pt × LibsignalMsgPublicPart)) (Plain ℓ) LCt)
-    (hB : B.IsQueryBoundP
-      (isGameQuery (G := AEADScheme.otccaSpec
-        (ℕ × (Header Pt × LibsignalMsgPublicPart)) (Plain ℓ) LCt)) qR) :
+theorem slotWireRed_clamped_queries (qR j : ℕ) (B : SlotAdv)
+    (hB : B.IsQueryBoundP (isGameQuery (G := SlotSpec)) qR) :
     (slotWireRed C clampedProtoSignalCodec ℓ encT idOf (j / 2) B).IsQueryBoundP
-      (isGameQuery (G := AEADScheme.otccaSpec
-        (ℕ × (Header Pt × LibsignalMsgPublicPart)) (Plain ℓ) LCt)) qR := by
-  rw [← CryptoGames.Ratchet.LibsignalInst.Costed.slotWireRedProg_eval
-    C clampedProtoSignalCodec ℓ encT idOf 1 1 (j / 2) qR B hB]
-  exact CryptoGames.Ratchet.LibsignalInst.Costed.slotWireRedProg_queries
-    C clampedProtoSignalCodec ℓ encT idOf 1 1 (j / 2) qR B hB
+      (isGameQuery (G := SlotSpec)) qR := by
+  rw [← slotWireRedProg_eval C clampedProtoSignalCodec ℓ encT idOf 1 1 (j / 2) qR B hB]
+  exact slotWireRedProg_queries C clampedProtoSignalCodec ℓ encT idOf 1 1 (j / 2) qR B hB
 
 theorem lWireRed_inst_coinSimEquiv (qR : ℕ) (hℓ : ℓ < 10 ^ 6) (hinj : Function.Injective encT)
-    (B : AEADScheme.OTCCAAdversary
-      (ℕ × (Header Pt × LibsignalMsgPublicPart)) (Plain ℓ) LCt)
-    (hB : B.IsQueryBoundP
-      (isGameQuery (G := AEADScheme.otccaSpec
-        (ℕ × (Header Pt × LibsignalMsgPublicPart)) (Plain ℓ) LCt)) qR) :
+    (B : SlotAdv) (hB : B.IsQueryBoundP (isGameQuery (G := SlotSpec)) qR) :
     CoinSimEquiv (wireOtccaTargetIface ℓ Pt).fwdU
       ((fsCostedRedsInst C codec ℓ encT idOf qR).lWireRed.eval (fun _ => B) ())
       (lWireRed C clampedProtoSignalCodec ℓ encT idOf 0 B) := by
-  dsimp only [fsCostedRedsInst]
-  simp only [hℓ, ↓reduceIte]
-  refine (compilePureRed_coinSimEquiv (ReductionDsl.slotOtccaCodec ℓ Pt)
-    (lWireMacroBundle (Pt := Pt) C ℓ encT idOf)
-    (CryptoGames.Ratchet.LibsignalInst.Costed.lWireRedProg
-      C clampedProtoSignalCodec ℓ encT idOf 1 0 qR)
-    rfl rfl (fun _ => rfl) (swOpMacro_eval C ℓ encT idOf hinj)
+  dsimp only [fsCostedRedsInst, fsLWireRedAtomic]; simp only [hℓ, ↓reduceIte]
+  refine (compilePureRed_coinSimEquiv (rIn₁ := .unit) (slotOtccaCodec ℓ Pt)
+    (lWireMacroBundle (Pt := Pt) C ℓ encT idOf) _ rfl rfl (fun _ => rfl)
+    (swOpMacro_eval C ℓ encT idOf hinj)
     (fun s x => by
-      cases s with
-      | inl e => exact nomatch e
-      | inr t =>
-        rcases t with _ | N | e
-        · exact CoinSimEquiv.of_eq (by
-            simp [lWireMacroBundle, wireOtccaTargetIface,
-              CryptoGames.AEAD.Costed.wireRedIface, Iface.withSamp, Samplers.sum,
-              CryptoGames.AEAD.Costed.wireIface, Iface.liftP, unifSamplers, unifSamplers0,
-              Comp.eval, atomicBaseSamplers, AtomicBaseUnif.sort, swBaseTy, mapTy, toVal])
-        · exact CoinSimEquiv.of_eq (by
-            simp [lWireMacroBundle, wireOtccaTargetIface,
-              CryptoGames.AEAD.Costed.wireRedIface, Iface.withSamp, Samplers.sum,
-              CryptoGames.AEAD.Costed.wireIface, Iface.liftP, unifSamplers, unifSamplers0,
-              Comp.eval, atomicBaseSamplers, AtomicBaseUnif.sort, swBaseTy, mapTy, toVal])
-        · exact nomatch e)
+      rcases s with e | (_ | N | e)
+      · exact nomatch e
+      · exact .of_eq (by
+          simp [lWireMacroBundle, wireOtccaTargetIface, wireRedIface, Iface.withSamp, Samplers.sum,
+            wireIface, Iface.liftP, unifSamplers, unifSamplers0, Comp.eval, atomicBaseSamplers,
+            AtomicBaseUnif.sort, swBaseTy, mapTy, toVal])
+      · exact .of_eq (by
+          simp [lWireMacroBundle, wireOtccaTargetIface, wireRedIface, Iface.withSamp, Samplers.sum,
+            wireIface, Iface.liftP, unifSamplers, unifSamplers0, Comp.eval, atomicBaseSamplers,
+            AtomicBaseUnif.sort, swBaseTy, mapTy, toVal])
+      · exact nomatch e)
     (fun g x => by
       cases g
-      · apply CoinSimEquiv.of_eq
-        dsimp only [lWireMacroBundle, wireOtccaTargetIface, CryptoGames.AEAD.Costed.wireRedIface,
-          CryptoGames.AEAD.Costed.saltWireSig, CryptoGames.AEAD.Costed.SaltWireSort.den,
-          Iface.withSamp, CryptoGames.AEAD.Costed.wireIface, Ty.denote, Comp.eval, Expr.eval,
+      all_goals
+        apply CoinSimEquiv.of_eq
+        dsimp only [lWireMacroBundle, wireOtccaTargetIface, wireRedIface, saltWireSig,
+          SaltWireSort.den, Iface.withSamp, wireIface, Ty.denote, Comp.eval, Expr.eval,
           swBaseTy, mapTy, toVal, swToDen, id] at x ⊢
-        rcases x with ⟨ad, h, m⟩
+      · rcases x with ⟨ad, h, m⟩
         simp only [env_get_zero, Functor.map_map]
         rw [fitBytesN_toList, wireSignalHdrOfV_wireSignalHdrV]
-        congr 1; funext r
-        rcases r with _ | ⟨w, tg⟩ <;> rfl
-      · apply CoinSimEquiv.of_eq
-        dsimp only [lWireMacroBundle, wireOtccaTargetIface, CryptoGames.AEAD.Costed.wireRedIface,
-          CryptoGames.AEAD.Costed.saltWireSig, CryptoGames.AEAD.Costed.SaltWireSort.den,
-          Iface.withSamp, CryptoGames.AEAD.Costed.wireIface, Ty.denote, Comp.eval, Expr.eval,
-          swBaseTy, mapTy, toVal, swToDen, id] at x ⊢
-        rcases x with ⟨ad, w, tg⟩
-        simp only [env_get_zero, Functor.map_map]
-        rw [fitBytesN_toList])
+        congr 1; funext r; rcases r with _ | ⟨w, tg⟩ <;> rfl
+      · rcases x with ⟨ad, w, tg⟩; simp only [env_get_zero, Functor.map_map]; rw [fitBytesN_toList])
     (fun t => by rcases t with ⟨⟨i, a⟩, m⟩ | ⟨⟨i, a⟩, ⟨⟨w, tg⟩, s⟩⟩ <;> rfl)
-    (fun t r₁ => swRdec_eq (Pt := Pt) ℓ t r₁)
-    (fun _ => B) ()).trans (CoinSimEquiv.of_eq ?_)
-  exact CryptoGames.Ratchet.LibsignalInst.Costed.lWireRedProg_eval
-    C clampedProtoSignalCodec ℓ encT idOf 1 0 qR B hB
+    (fun t r₁ => swRdec_eq (Pt := Pt) ℓ t r₁) (fun _ => B) ()).trans (.of_eq ?_)
+  exact lWireRedProg_eval C clampedProtoSignalCodec ℓ encT idOf 1 0 qR B hB
 
 end SaltWireBridges
 

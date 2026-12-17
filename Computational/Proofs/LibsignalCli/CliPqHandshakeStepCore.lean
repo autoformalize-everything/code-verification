@@ -17,8 +17,8 @@ import Computational.Proofs.LibsignalCli.Entry.CliPqSessionCap
 import all Init.Data.String.Defs
 import all Init.Data.Repr
 import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.Correctness.Crypto
-import LibsignalBinary.Proofs.ProtoCodecRoundTrip
-import LibsignalBinary.Proofs.SignalSession.SessionCap.PqSessionCap
+import LibsignalBinary.UntrustedSpecs.Wire.ProtoCodec
+import LibsignalBinary.UntrustedSpecs.SignalSession.PqSession
 import Mathlib.Algebra.Order.Ring.Star
 
 public section
@@ -137,7 +137,7 @@ theorem wfPq_cliPqDirA {S : SignalPqxdh.Setup} {l : Nat} (W : PEParams) (bi : Mo
   · rintro _ _ ⟨⟩
   · intro f hf
     have hcap :=
-      LibsignalBinary.Proofs.SignalSession.SessionCap.PqSessionCap.encodeDir_nonBaseKeys_length_le_fileCapBytes
+      LibsignalBinary.UntrustedSpecs.SignalSession.encodeDir_nonBaseKeys_length_le_fileCapBytes
         W (cliPqDirA bi) (by rintro _ _ ⟨⟩) f hf
     refine ⟨?_, hcap⟩
     simp only [cliPqDirA, encodeDir, List.map_nil, List.flatten_nil, List.append_nil,

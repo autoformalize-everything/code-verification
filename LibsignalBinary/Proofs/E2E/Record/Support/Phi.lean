@@ -11,6 +11,7 @@ module
 
 public import LibsignalBinary.Specifications.CryptoGames.Ratchet.LibsignalSessionApi
 public import LibsignalBinary.Specifications.CryptoGames.Ratchet.LibsignalSessionSM
+public import LibsignalBinary.UntrustedSpecs.E2E.RecordPhiDefs
 public import LibsignalBinary.Proofs.ProtoCodecKat
 public import LibsignalBinary.Specifications.CryptoGames.AEAD.CBCDecDefs
 public import LibsignalBinary.Specifications.CryptoGames.AEAD.CBCDefs
@@ -49,20 +50,6 @@ namespace CryptoVerification.E2E.Record
 
 open CryptoGames CryptoGames.LibsignalSession CryptoGames.LibsignalSessionApi
 open CryptoVerification.LibsignalProtoCodec
-abbrev Bytes := List (BitVec 8)
-
-/-- Post-receive `GhostState` bookkeeping (`Params.receive` success branch): returns the updated
-`GhostState`, chain epoch (`epoch + 1` on a new ratchet key), evicted receiver-chain epochs, and
-message index `counter + 1`. -/
-@[expose] def _root_.CryptoGames.LibsignalSession.GhostState.afterRecv {PQ : Type} (g : GhostState PQ)
-    (rk : PublicKey) (counter : BitVec 32) (s : SessionState PQ) (m : Bytes) :
-    GhostState PQ × ℕ × ℕ × Bytes :=
-  let idx := g.session.receiverChains.findIdx? (·.senderRatchetKey == rk)
-  let (t, epochs, cur) := match idx with
-    | some i => (g.chainEpochs.getD i 0, g.chainEpochs, g.epoch)
-    | none => (g.epoch + 1, g.chainEpochs ++ [g.epoch + 1], g.epoch + 1)
-  let epochs := epochs.drop (epochs.length - s.receiverChains.length)
-  ({ g with session := s, epoch := cur, chainEpochs := epochs }, t, counter.toNat + 1, m)
 
 /-- `Params.receive` unfolds to `GhostState.afterRecv` on `SignalMessage.tryFrom` and `SessionState.tryDecryptFromRecord`. -/
 theorem receive_eq_afterRecv {PQ PQC : Type} [Inhabited PQ] (P : Params PQ PQC)

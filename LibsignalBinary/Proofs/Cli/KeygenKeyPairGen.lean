@@ -219,7 +219,7 @@ theorem keypair_generate_coins_atom_ok {onExit : ProcessOutcome → Prop} {pl : 
        ptsToU8 (sp - 96#64 + 32#64 + 31#64) .full b31) := by
     rw [hraw_eq, ptsTo_split_1_30_1 _ b0 mid30 b31 hmid30]
   rw [hraw_pts]
-  sym_block
+  sym_steps to 0x54
   rw [clamp_bfxil_u8 b31, clamp_and_f8_u8 b0]
   have hcl_pts :
       (ptsToU8 (sp - 96#64 + 32#64) .full (b0 &&& 0xf8#8) ∗

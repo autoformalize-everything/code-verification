@@ -9,11 +9,11 @@ limitations under the License.
 
 module
 
-public import Symbolic.Proofs.Swarm.CREF.Cli.PureCRel -- proof-setup: allow-public-import
-public import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.RecvDecStepCommonPureA -- proof-setup: allow-public-import
+public import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.AcceptRecRelPure -- proof-setup: allow-public-import
+public import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.AcceptNewRecTieSeedEqPure -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Swarm.CREF.TR.RecvDec -- proof-setup: allow-public-import
-public import LibsignalBinary.Proofs.TripleRatchetReprGhostDefs
-public import Symbolic.Proofs.Swarm.CREF.RecvWire.AcceptNewRecSkipStepPure -- proof-setup: allow-public-import
+public import LibsignalBinary.UntrustedSpecs.Wire.TripleRatchetDefs
+public import Symbolic.Proofs.Swarm.CREF.RecvWire.AcceptNewRecTieSeedShapePure -- proof-setup: allow-public-import
 
 /-!
 # Skipped-Key Decrypt Step Lemmas at General Traces

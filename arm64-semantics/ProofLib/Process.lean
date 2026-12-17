@@ -12,6 +12,7 @@ module
 public import ProofLib.Logic.Syscalls
 public import ProofLib.Process.ElfInit
 public import ProofLib.Process.FastElf
+public import ProofLib.Process.FastPlacement
 public import ProofLib.Process.StaticCarve
 public import ProofLib.Process.Brk
 public import ProofLib.Process.MmapFixed

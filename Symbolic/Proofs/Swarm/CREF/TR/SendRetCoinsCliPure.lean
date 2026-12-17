@@ -15,12 +15,13 @@ public import Symbolic.Proofs.Swarm.CREF.Sem -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Swarm.CREF.SendWire.Ghosts -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Swarm.CREF.TR.SendRetCoinsCliPureA -- proof-setup: allow-public-import
 import Symbolic.Proofs.Refinement.ExecBridgeSendCtOS
+import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.SendRetCoinsCliPure
 import Symbolic.Proofs.Swarm.CREF.Prelude
 import Symbolic.Proofs.Swarm.CREF.TR.PQGamma
 import Symbolic.Proofs.Swarm.CREF.TR.SendRetCoinsCliPureB
 import Symbolic.Proofs.Swarm.SHARED.HmacLen
 import Symbolic.Proofs.Swarm.SHARED.SpqrBytesOblig
-import Symbolic.Proofs.Swarm.TRREF.MacFormBridge
+import Symbolic.Proofs.Swarm.CREF.RecvPrekeyNew.AcceptRecSizePure
 
 /-!
 # Pure Send-Wire State and Ciphertext Correspondence
@@ -71,21 +72,8 @@ theorem stateRel_sessionToRecordRec_extract_TR
     (∃ sc : SenderChain, s.state.senderChain = some sc ∧
       sc.ratchetKey.publicKey.serialize = serializedKey ((interpretation x25519PublicKeySymbol [sk]).getD []) ∧
       sc.ratchetKey.privateKey.bytes.toList = sk ∧ sc.chainKey.index = st.ns.toBitVec ∧
-      CryptoGames.HMAC.keyToBytes32 sc.chainKey.key = gam st.cks) := by
-  dsimp only; have heq := hrel.2
-  change eraseSkipped (eraseUnmodelled (sessionToSessionRec s)) = sessionOf interpretation (gamma interpretation S g) st at heq
-  rw [eraseSkipped_eraseUnmodelled_sessionToSessionRec_TR] at heq; unfold sessionOf at heq
-  injection heq with h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13
-  refine ⟨h1, h5, h13, h2, ?_, ?_⟩
-  · cases hrem : s.state.remoteIdentity with
-    | none => rw [hrem] at h3; simp [ecKey] at h3
-    | some rem => rw [hrem] at h3; exact ⟨rem, rfl, h3⟩
-  · cases hsc : s.state.senderChain with
-    | none => rw [hsc] at h6; simp at h6
-    | some sc =>
-      rw [hsc] at h6; dsimp only [Option.map_some, senderChainToChainRec] at h6
-      injection h6 with hchain_eq; injection hchain_eq with hpub hpriv hck _
-      injection hck with hpair; injection hpair with hidx hkey; exact ⟨sc, rfl, hpub, hpriv, hidx, hkey⟩
+      CryptoGames.HMAC.keyToBytes32 sc.chainKey.key = gam st.cks) :=
+  SendRetCoins.stateRel_sessionToRecordRec_extract_TR interpretation S g st s hrel
 
 theorem stateRel_sessionToRecordRec_advance_TR
     (interpretation : ExternInterpretation) (S : SpqrSem) (g : Ghost) (st : TRState)
@@ -356,10 +344,9 @@ theorem gamma_computeMac_tr (interpretation : ExternInterpretation) (S : SpqrSem
     (hreceiver : receiver.serialize = gamma interpretation S g peerIk)
     (content : List (BitVec 8)) (hwire : content = gamma interpretation S g wire) :
     CryptoGames.LibsignalSession.computeMac (sha256CompressFunction interpretation) sender receiver macKeyBv content =
-    gamma interpretation S g (DY.Libsignal.TripleRatchet.computeMac macKeyTerm myIk peerIk wire) := by
-  change CryptoGames.HMAC.hmacSha256Trunc8 (sha256CompressFunction interpretation) (keyToBytes32 macKeyBv) ((sender.serialize ++ receiver.serialize) ++ content) =
-    gamma interpretation S g (DY.Trunc.trunc8 (DY.KdfExtract.kdfExtract macKeyTerm (DY.Concat.concat myIk (DY.Concat.concat peerIk wire))))
-  rw [gamma_trunc8_tr, gamma_kdfExtract_tr, gamma_concat_tr, gamma_concat_tr, hkey, hsender, hreceiver, hwire, List.append_assoc]; rfl
+    gamma interpretation S g (DY.Libsignal.TripleRatchet.computeMac macKeyTerm myIk peerIk wire) :=
+  SendRetCoins.gamma_computeMac_tr interpretation S g macKeyTerm myIk peerIk wire
+    sender receiver macKeyBv hkey hsender hreceiver content hwire
 
 theorem ratchetKey_publicKey_bytes_eq_gamma_dhPk_tr (interpretation : ExternInterpretation)
     (_hEq : ExternCryptoLawsHold interpretation) (S : SpqrSem) (g : Ghost) (st : TRState) (sc : SenderChain)
@@ -369,17 +356,8 @@ theorem ratchetKey_publicKey_bytes_eq_gamma_dhPk_tr (interpretation : ExternInte
   unfold PublicKey.serialize serializedKey ecKey at hpub; injection hpub with _ hbytes
   rw [← gamma_dhPk_tr] at hbytes; exact hbytes
 
-private theorem encSession_length_le_encodeRecord (s : Session (List (BitVec 8))) :
-    (encSession s).length ≤ (CryptoVerification.E2E.Record.encodeRecord ⟨some s⟩).length := by
-  unfold CryptoVerification.E2E.Record.encodeRecord CryptoVerification.E2E.Record.msgField CryptoVerification.E2E.Record.lenField
-  simp only [Option.map_some, List.length_append]; omega
-
-private theorem pqRatchetState_length_le_encSession (s : Session (List (BitVec 8))) :
-    s.state.pqRatchetState.length ≤ (encSession s).length := by
-  unfold encSession
-  have : s.state.pqRatchetState.length ≤ (CryptoVerification.E2E.Record.bytesField 15 s.state.pqRatchetState).length := by
-    unfold CryptoVerification.E2E.Record.bytesField CryptoVerification.E2E.Record.lenField; split_ifs with h <;> simp [h]; omega
-  simp only [List.length_append]; omega
+private abbrev encSession_length_le_encodeRecord := SendRetCoins.encSession_length_le_encodeRecord
+private abbrev pqRatchetState_length_le_encSession := SendRetCoins.pqRatchetState_length_le_encSession
 
 theorem pureEvalSendWire_stateRel_and_message_64
     (interpretation : ExternInterpretation) (r₀ : ProtocolSetup) (_hwf : ProtocolSetupWF r₀) (_hik : IkShape interpretation r₀)

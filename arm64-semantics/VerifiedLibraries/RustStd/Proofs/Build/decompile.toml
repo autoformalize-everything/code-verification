@@ -1,20 +1,2436 @@
-# Declarative VDec decompilation configuration for `VerifiedLibraries/RustStd`.
+# Copyright 2026 Google LLC
+#
+# All code is licensed under the Apache License, Version 2.0 (the "Apache 2.0"); you may not use this file except in compliance with the Apache 2.0 license. You may obtain a copy of the License at https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Out-of-source ProofLib V4 certificate synthesis configuration for VerifiedLibraries.RustStd.
+# Generates all V4 Hints, L1, L2, and Cert 1/2 proofs into `.gitignore`d `Generated/`.
 
 base_dir = "../.."
-atoms = "Generated/RustStdAtoms.lean"
 out_dir = "Generated"
+atoms = "Generated/RustStdAtoms.lean"
+v4_mode = "synth"
+v4_cc_table = "rustStdCallConvTable"
+extra_imports = ["VerifiedLibraries.RustStd.Proofs.CcTable"]
+open = ["VerifiedLibraries.RustStd"]
+
+v4_cc_entries = [
+  { id = 0, gpr_args = 0, gpr_rets = 0, lean_expr = "cc0_0" },
+  { id = 1, gpr_args = 0, gpr_rets = 1, lean_expr = "cc0_1" },
+  { id = 2, gpr_args = 0, gpr_rets = 2, lean_expr = "cc0_2" },
+  { id = 3, gpr_args = 0, gpr_rets = 3, lean_expr = "cc0_3" },
+  { id = 4, gpr_args = 0, gpr_rets = 4, lean_expr = "cc0_4" },
+  { id = 5, gpr_args = 1, gpr_rets = 0, lean_expr = "cc1_0" },
+  { id = 6, gpr_args = 1, gpr_rets = 1, lean_expr = "cc1_1" },
+  { id = 7, gpr_args = 1, gpr_rets = 2, lean_expr = "cc1_2" },
+  { id = 8, gpr_args = 1, gpr_rets = 3, lean_expr = "cc1_3" },
+  { id = 9, gpr_args = 1, gpr_rets = 4, lean_expr = "cc1_4" },
+  { id = 10, gpr_args = 2, gpr_rets = 0, lean_expr = "cc2_0" },
+  { id = 11, gpr_args = 2, gpr_rets = 1, lean_expr = "cc2_1" },
+  { id = 12, gpr_args = 2, gpr_rets = 2, lean_expr = "cc2_2" },
+  { id = 13, gpr_args = 2, gpr_rets = 3, lean_expr = "cc2_3" },
+  { id = 14, gpr_args = 2, gpr_rets = 4, lean_expr = "cc2_4" },
+  { id = 15, gpr_args = 3, gpr_rets = 0, lean_expr = "cc3_0" },
+  { id = 16, gpr_args = 3, gpr_rets = 1, lean_expr = "cc3_1" },
+  { id = 17, gpr_args = 3, gpr_rets = 2, lean_expr = "cc3_2" },
+  { id = 18, gpr_args = 3, gpr_rets = 3, lean_expr = "cc3_3" },
+  { id = 19, gpr_args = 3, gpr_rets = 4, lean_expr = "cc3_4" },
+  { id = 20, gpr_args = 4, gpr_rets = 0, lean_expr = "cc4_0" },
+  { id = 21, gpr_args = 4, gpr_rets = 1, lean_expr = "cc4_1" },
+  { id = 22, gpr_args = 4, gpr_rets = 2, lean_expr = "cc4_2" },
+  { id = 23, gpr_args = 4, gpr_rets = 3, lean_expr = "cc4_3" },
+  { id = 24, gpr_args = 4, gpr_rets = 4, lean_expr = "cc4_4" },
+  { id = 25, gpr_args = 5, gpr_rets = 0, lean_expr = "cc5_0" },
+  { id = 26, gpr_args = 5, gpr_rets = 1, lean_expr = "cc5_1" },
+  { id = 27, gpr_args = 5, gpr_rets = 2, lean_expr = "cc5_2" },
+  { id = 28, gpr_args = 5, gpr_rets = 3, lean_expr = "cc5_3" },
+  { id = 29, gpr_args = 5, gpr_rets = 4, lean_expr = "cc5_4" },
+  { id = 30, gpr_args = 6, gpr_rets = 0, lean_expr = "cc6_0" },
+  { id = 31, gpr_args = 6, gpr_rets = 1, lean_expr = "cc6_1" },
+  { id = 32, gpr_args = 6, gpr_rets = 2, lean_expr = "cc6_2" },
+  { id = 33, gpr_args = 6, gpr_rets = 3, lean_expr = "cc6_3" },
+  { id = 34, gpr_args = 6, gpr_rets = 4, lean_expr = "cc6_4" },
+  { id = 35, gpr_args = 7, gpr_rets = 0, lean_expr = "cc7_0" },
+  { id = 36, gpr_args = 7, gpr_rets = 1, lean_expr = "cc7_1" },
+  { id = 37, gpr_args = 7, gpr_rets = 2, lean_expr = "cc7_2" },
+  { id = 38, gpr_args = 7, gpr_rets = 3, lean_expr = "cc7_3" },
+  { id = 39, gpr_args = 7, gpr_rets = 4, lean_expr = "cc7_4" },
+  { id = 40, gpr_args = 8, gpr_rets = 0, lean_expr = "cc8_0" },
+  { id = 41, gpr_args = 8, gpr_rets = 1, lean_expr = "cc8_1" },
+  { id = 42, gpr_args = 8, gpr_rets = 2, lean_expr = "cc8_2" },
+  { id = 43, gpr_args = 8, gpr_rets = 3, lean_expr = "cc8_3" },
+  { id = 44, gpr_args = 8, gpr_rets = 4, lean_expr = "cc8_4" },
+  { id = 50, gpr_args = 0, gpr_rets = 0, sret = true, lean_expr = "ccSret0" },
+  { id = 51, gpr_args = 1, gpr_rets = 0, sret = true, lean_expr = "ccSret1" },
+  { id = 52, gpr_args = 2, gpr_rets = 0, sret = true, lean_expr = "ccSret2" },
+  { id = 53, gpr_args = 3, gpr_rets = 0, sret = true, lean_expr = "ccSret3" },
+  { id = 54, gpr_args = 4, gpr_rets = 0, sret = true, lean_expr = "ccSret4" },
+  { id = 55, gpr_args = 5, gpr_rets = 0, sret = true, lean_expr = "ccSret5" },
+  { id = 56, gpr_args = 6, gpr_rets = 0, sret = true, lean_expr = "ccSret6" },
+  { id = 57, gpr_args = 7, gpr_rets = 0, sret = true, lean_expr = "ccSret7" },
+  { id = 58, gpr_args = 8, gpr_rets = 0, sret = true, lean_expr = "ccSret8" },
+  { id = 60, gpr_args = 0, gpr_rets = 0, v_args = 1, v_rets = 1, lean_expr = "ccF64_1_1" },
+  { id = 61, gpr_args = 0, gpr_rets = 0, v_args = 2, v_rets = 1, lean_expr = "ccF64_2_1" },
+  { id = 62, gpr_args = 0, gpr_rets = 1, v_args = 1, v_rets = 0, lean_expr = "ccF64_1_gpr1" },
+  { id = 63, gpr_args = 1, gpr_rets = 0, v_args = 0, v_rets = 1, lean_expr = "ccF64_gpr1_1" },
+  { id = 64, gpr_args = 2, gpr_rets = 0, v_args = 0, v_rets = 1, lean_expr = "ccF64_gpr2_1" },
+  { id = 65, gpr_args = 2, gpr_rets = 1, v_args = 0, v_rets = 1, lean_expr = "ccF64_gpr2_1v1" },
+  { id = 66, gpr_args = 1, gpr_rets = 1, v_args = 1, v_rets = 0, lean_expr = "ccF64_gpr1v1_1" },
+  { id = 67, gpr_args = 1, gpr_rets = 2, v_args = 1, v_rets = 0, lean_expr = "ccF64_gpr1v1_2" },
+  { id = 68, gpr_args = 2, gpr_rets = 1, v_args = 1, v_rets = 0, lean_expr = "ccF64_gpr2v1_1" },
+  { id = 69, gpr_args = 2, gpr_rets = 2, v_args = 1, v_rets = 0, lean_expr = "ccF64_gpr2v1_2" },
+  { id = 70, gpr_args = 3, gpr_rets = 1, v_args = 1, v_rets = 0, lean_expr = "ccF64_gpr3v1_1" },
+  { id = 71, gpr_args = 1, gpr_rets = 0, v_args = 1, v_rets = 0, sret = true, lean_expr = "ccF64_sret1v1" },
+  { id = 72, gpr_args = 2, gpr_rets = 0, v_args = 1, v_rets = 0, sret = true, lean_expr = "ccF64_sret2v1" },
+  { id = 80, arg_locs = ["x0"], ret_locs = ["x0"], preserved_locs = ["x1", "x2", "x3", "x4", "x5", "x6", "x7", "x8", "x9", "x10", "x11", "x12", "x13", "x14", "x15", "x16", "x17", "x18", "x19", "x20", "x21", "x22", "x23", "x24", "x25", "x26", "x27", "x28", "x29", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27", "v28", "v29", "v30", "v31", "sp"], lean_expr = "ccOutlineAtomic1" },
+  { id = 81, arg_locs = ["x0", "x1"], ret_locs = ["x0"], preserved_locs = ["x2", "x3", "x4", "x5", "x6", "x7", "x8", "x9", "x10", "x11", "x12", "x13", "x14", "x15", "x16", "x17", "x18", "x19", "x20", "x21", "x22", "x23", "x24", "x25", "x26", "x27", "x28", "x29", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27", "v28", "v29", "v30", "v31", "sp"], lean_expr = "ccOutlineAtomic2" },
+  { id = 82, arg_locs = ["x0", "x1", "x2"], ret_locs = ["x0"], preserved_locs = ["x3", "x4", "x5", "x6", "x7", "x8", "x9", "x10", "x11", "x12", "x13", "x14", "x15", "x16", "x17", "x18", "x19", "x20", "x21", "x22", "x23", "x24", "x25", "x26", "x27", "x28", "x29", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27", "v28", "v29", "v30", "v31", "sp"], lean_expr = "ccOutlineAtomic3" },
+  { id = 100, arg_locs = ["x0", "x1", "x2", "x3", "x5", "x6", "x7", "x8", "x9", "x10", "x11", "x12", "x13", "x14", "x15", "x17", "x18"], ret_locs = ["x0", "x1", "x2", "x3", "x4", "x5", "x6", "x7", "x8", "x9", "x10", "x11", "x12", "x13", "x14", "x15", "x17", "x18"], preserved_locs = ["aapcs64"], lean_expr = "ccOutlined72" },
+]
 
 [[fn]]
-atom = "rNvNtNtNtNtCs2kXltWtc1W_4core5slice4sort6stable5drift11sqrt_approx"
-fn_name = "sqrtApprox"
-out = "SqrtApproxDecomp.lean"
+atom = "rNvMs5_NtCshlmZ2E5RoO1_5alloc7raw_vecNtB5_11RawVecInner11finish_growB7Atom"
+fn_name = "finishGrowB7"
+out = "Alloc/DoReserveAllocV4.lean"
+namespace = "VerifiedLibraries.RustStd.AllocV4"
+v4_cc_id = 21
+v4_frame_size = 32
+v4_chunks = ["saved", "saved", "saved", "saved"]
+v4_dead_offsets = [0x34, 0x68, 0x88]
+v4_callees = [
+  { sym_id = 0, cc_id = 21, stack_need = 0, target_kind = "sym", sym = "_RNvCs1njKG4L9aB3_7___rustc14___rust_realloc" },
+  { sym_id = 1, cc_id = 0, stack_need = 0, target_kind = "sym", sym = "_RNvCs1njKG4L9aB3_7___rustc35___rust_no_alloc_shim_is_unstable_v2" },
+  { sym_id = 2, cc_id = 11, stack_need = 0, target_kind = "sym", sym = "_RNvCs1njKG4L9aB3_7___rustc12___rust_alloc" },
+]
 
 [[fn]]
-atom = "rNvXsd_NtNtNtCs2kXltWtc1W_4core3fmt3num3impyNtB9_7Display3fmt"
+atom = "rINvNvMs2_NtCshlmZ2E5RoO1_5alloc7raw_vecINtB8_11RawVecInnerpE7reserve21do_reserve_and_handleNtNtBa_5alloc6GlobalEBaAtom"
+fn_name = "doReserveBa"
+out = "Alloc/DoReserveAllocV4.lean"
+namespace = "VerifiedLibraries.RustStd.AllocV4"
+v4_cc_id = 15
+v4_frame_size = 64
+v4_chunks = ["pad:8", "local:0:24", "saved", "saved", "saved", "saved"]
+v4_dead_offsets = [0x68, 0x70]
+v4_callees = [
+  { sym_id = 0, cc_id = 21, stack_need = 0, target_kind = "atom", atom_name = "alloc:2" },
+]
+
+[[fn]]
+atom = "rINvNvMs2_NtCshlmZ2E5RoO1_5alloc7raw_vecINtB8_11RawVecInnerpE7reserve21do_reserve_and_handleNtNtBa_5alloc6GlobalECsiKaSbYLw9fL_3stdAtom"
+fn_name = "doReserve3std"
+out = "Alloc/DoReserveV4.lean"
+namespace = "VerifiedLibraries.RustStd.AllocV4"
+v4_cc_id = 25
+v4_frame_size = 64
+v4_chunks = ["pad:8", "local:0:24", "saved", "saved", "saved", "saved"]
+v4_dead_offsets = [0x7c, 0x84]
+v4_callees = [
+  { sym_id = 0, cc_id = 31, stack_need = 0, target_kind = "atom", atom_name = "std:43" },
+]
+
+[[fn]]
+atom = "rNvMs5_NtCshlmZ2E5RoO1_5alloc7raw_vecNtB5_11RawVecInner11finish_growCsiKaSbYLw9fL_3stdAtom"
+fn_name = "fg3stdPool"
+out = "Alloc/DoReserveV4.lean"
+namespace = "VerifiedLibraries.RustStd.AllocV4"
+v4_cc_id = 31
+v4_frame_size = 48
+v4_chunks = ["saved", "saved", "saved", "pad:8", "saved", "saved"]
+v4_callees = [
+  { sym_id = 0, cc_id = 21, stack_need = 0, target_kind = "sym", sym = "_RNvCs1njKG4L9aB3_7___rustc14___rust_realloc" },
+  { sym_id = 1, cc_id = 0, stack_need = 0, target_kind = "sym", sym = "_RNvCs1njKG4L9aB3_7___rustc35___rust_no_alloc_shim_is_unstable_v2" },
+  { sym_id = 2, cc_id = 11, stack_need = 0, target_kind = "sym", sym = "_RNvCs1njKG4L9aB3_7___rustc12___rust_alloc" },
+]
+
+[[fn]]
+atom = "rNvMs5_NtCshlmZ2E5RoO1_5alloc7raw_vecNtB5_11RawVecInner11finish_growCsiKaSbYLw9fL_3stdAtom"
+fn_name = "finishGrow3std"
+out = "Alloc/FinishGrowV4.lean"
+namespace = "VerifiedLibraries.RustStd.AllocV4"
+v4_cc_id = 31
+v4_frame_size = 48
+v4_chunks = ["saved", "saved", "saved", "pad:8", "saved", "saved"]
+v4_dead_offsets = [0x7c, 0x88]
+v4_callees = [
+  { sym_id = 0, cc_id = 21, stack_need = 0, target_kind = "sym", sym = "_RNvCs1njKG4L9aB3_7___rustc14___rust_realloc" },
+  { sym_id = 1, cc_id = 0, stack_need = 0, target_kind = "sym", sym = "_RNvCs1njKG4L9aB3_7___rustc35___rust_no_alloc_shim_is_unstable_v2" },
+  { sym_id = 2, cc_id = 11, stack_need = 0, target_kind = "sym", sym = "_RNvCs1njKG4L9aB3_7___rustc12___rust_alloc" },
+]
+
+[[fn]]
+atom = "rNvCs1njKG4L9aB3_7_rustc18_rdl_alloc_zeroedAtom"
+fn_name = "rdlAllocZeroedFast"
+out = "Alloc/RdlAllocZeroedV4.lean"
+namespace = "VerifiedLibraries.RustStd.AllocV4"
+v4_cc_id = 11
+v4_frame_size = 48
+v4_max_callee_stack = 0
+v4_chunks = ["pad:16", "saved", "saved", "saved", "saved"]
+v4_dead_offsets = [0x3c]
+v4_callees = [
+  { sym_id = 0, cc_id = 11, stack_need = 48, target_kind = "sym", sym = "calloc" },
+]
+
+[[fn]]
+atom = "rNvCs1njKG4L9aB3_7_rustc18_rdl_alloc_zeroedAtom"
+fn_name = "rdlAllocZeroedSlow"
+out = "Alloc/RdlAllocZeroedV4.lean"
+namespace = "VerifiedLibraries.RustStd.AllocV4"
+v4_cc_id = 11
+v4_frame_size = 48
+v4_max_callee_stack = 48
+v4_chunks = ["pad:8", "local:0:8", "saved", "saved", "saved", "saved"]
+v4_dead_offsets = [0x24]
+v4_callees = [
+  { sym_id = 0, cc_id = 16, stack_need = 48, target_kind = "sym", sym = "posix_memalign" },
+  { sym_id = 1, cc_id = 16, stack_need = 48, target_kind = "sym", sym = "memset" },
+]
+
+[[fn]]
+atom = "rNvCs1njKG4L9aB3_7_rustc11_rdl_allocAtom"
+fn_name = "rdlAlloc"
+out = "Alloc/RdlShimsV4.lean"
+namespace = "VerifiedLibraries.RustStd.AllocV4"
+v4_cc_id = 11
+v4_dead_offsets = [0x1c]
+v4_callees = [
+  { sym_id = 0, cc_id = 6, stack_need = 0, target_kind = "sym", sym = "malloc" },
+]
+
+[[fn]]
+atom = "rNvCs1njKG4L9aB3_7_rustc13_rdl_deallocAtom"
+fn_name = "rdlDealloc"
+out = "Alloc/RdlShimsV4.lean"
+namespace = "VerifiedLibraries.RustStd.AllocV4"
+v4_cc_id = 5
+v4_callees = [
+  { sym_id = 0, cc_id = 5, stack_need = 0, target_kind = "sym", sym = "free" },
+]
+
+[[fn]]
+atom = "rNvCs1njKG4L9aB3_7_rustc13_rdl_reallocAtom"
+fn_name = "rdlRealloc"
+out = "Alloc/RdlShimsV4.lean"
+namespace = "VerifiedLibraries.RustStd.AllocV4"
+v4_cc_id = 21
+v4_frame_size = 64
+v4_max_callee_stack = 0
+v4_chunks = ["pad:16", "saved", "saved", "saved", "saved", "saved", "saved"]
+v4_dead_offsets = [0x44]
+v4_callees = [
+  { sym_id = 0, cc_id = 11, stack_need = 64, target_kind = "sym", sym = "realloc" },
+]
+
+[[fn]]
+atom = "oUTLINED_FUNCTION_72Atom"
+fn_name = "outlined72"
+out = "Alloc/RdlShimsV4.lean"
+namespace = "VerifiedLibraries.RustStd.AllocV4"
+v4_cc_id = 100
+v4_data_refs = [
+  { sym_id = 0, target_kind = "atom", target_name = "std:98" },
+]
+
+[[fn]]
+atom = "init_cpu_features_constructor_isra_0Atom"
+fn_name = "ctor"
+out = "Builtins/CpuFeaturesCtorV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 10
+v4_frame_size = 64
+v4_chunks = ["saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved"]
+v4_data_refs = [
+  { sym_id = 0, target_kind = "atom", target_name = "cb_aarch64_cpu_features:9" },
+]
+v4_inline_shards = 3
+
+[[fn]]
+atom = "init_cpu_featuresAtom"
+fn_name = "initCpuFeatures"
+out = "Builtins/InitCpuFeaturesV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 0
+v4_frame_size = 48
+v4_max_callee_stack = 64
+v4_chunks = ["saved", "saved", "local:0:32"]
+v4_callees = [
+  { sym_id = 0, cc_id = 6, stack_need = 32, target_kind = "sym", sym = "getauxval" },
+  { sym_id = 1, cc_id = 10, stack_need = 64, target_kind = "atom", atom_name = "cb_aarch64_cpu_features:3" },
+]
+v4_data_refs = [
+  { sym_id = 2, target_kind = "atom", target_name = "cb_aarch64_cpu_features:9" },
+]
+
+[[fn]]
+atom = "init_have_lse_atomicsAtom"
+fn_name = "initHaveLse"
+out = "Builtins/InitHaveLseV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 0
+v4_frame_size = 16
+v4_max_callee_stack = 32
+v4_chunks = ["saved", "pad:8"]
+v4_callees = [
+  { sym_id = 0, cc_id = 6, stack_need = 32, target_kind = "sym", sym = "getauxval" },
+]
+v4_data_refs = [
+  { sym_id = 1, target_kind = "atom", target_name = "aarch64_have_lse_atomicsAtom" },
+]
+
+[[fn]]
+atom = "udivti3Atom"
+fn_name = "udivti3"
+out = "CompilerBuiltins/DivTi3V4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 22
+v4_frame_size = 48
+v4_chunks = ["local:0:32", "saved", "saved"]
+v4_callees = [
+  { sym_id = 0, cc_id = 54, stack_need = 0, target_kind = "sym", sym = "_RNvNtNtCs2CEOJDvxtsK_17compiler_builtins3int19specialized_div_rem12u128_div_rem" },
+]
+
+[[fn]]
+atom = "divti3Atom"
+fn_name = "divti3"
+out = "CompilerBuiltins/DivTi3V4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 22
+v4_frame_size = 64
+v4_chunks = ["local:0:32", "saved", "saved", "saved", "saved"]
+v4_callees = [
+  { sym_id = 0, cc_id = 54, stack_need = 0, target_kind = "sym", sym = "_RNvNtNtCs2CEOJDvxtsK_17compiler_builtins3int19specialized_div_rem12u128_div_rem" },
+]
+
+[[fn]]
+atom = "rNvNtNtCs2CEOJDvxtsK_17compiler_builtins3int19specialized_div_rem12u128_div_remAtom"
+fn_name = "u128DivRem"
+out = "CompilerBuiltins/U128DivRemV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 54
+v4_inline_shards = 2
+
+[[fn]]
+atom = "rNvXNtNtNtCs8QWq7jKUpUa_10std_detect6detect2os7aarch64NtB2_7AtHwcapINtNtCs2kXltWtc1W_4core7convert4FromNtNtB4_6auxvec6AuxVecE4fromAtom"
+fn_name = "atHwcap"
+out = "Detect/AtHwcapV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 1
+v4_l2 = false
+v4_l1_name = "atHwcap_l2"
+v4_cc_table = "arm64DefaultCallConvTable"
+v4_cc = { id = 1, gpr_args = 2, gpr_rets = 0, sret = true, lean_expr = "(aapcs64Sret 2)" }
+v4_data_refs = [
+  { sym_id = 0, target_kind = "atom", target_name = "std_detect:13" },
+  { sym_id = 1, target_kind = "atom", target_name = "std_detect:14" },
+  { sym_id = 2, target_kind = "atom", target_name = "std_detect:15" },
+  { sym_id = 3, target_kind = "atom", target_name = "std_detect:16" },
+  { sym_id = 4, target_kind = "atom", target_name = "std_detect:17" },
+  { sym_id = 5, target_kind = "atom", target_name = "std_detect:18" },
+  { sym_id = 6, target_kind = "atom", target_name = "std_detect:19" },
+  { sym_id = 7, target_kind = "atom", target_name = "std_detect:20" },
+  { sym_id = 8, target_kind = "atom", target_name = "std_detect:21" },
+  { sym_id = 9, target_kind = "atom", target_name = "std_detect:22" },
+  { sym_id = 10, target_kind = "atom", target_name = "std_detect:23" },
+  { sym_id = 11, target_kind = "atom", target_name = "std_detect:24" },
+  { sym_id = 12, target_kind = "atom", target_name = "std_detect:25" },
+  { sym_id = 13, target_kind = "atom", target_name = "std_detect:26" },
+  { sym_id = 14, target_kind = "atom", target_name = "std_detect:27" },
+  { sym_id = 15, target_kind = "atom", target_name = "std_detect:28" },
+  { sym_id = 16, target_kind = "atom", target_name = "std_detect:29" },
+  { sym_id = 17, target_kind = "atom", target_name = "std_detect:30" },
+  { sym_id = 18, target_kind = "atom", target_name = "std_detect:31" },
+  { sym_id = 19, target_kind = "atom", target_name = "std_detect:32" },
+  { sym_id = 20, target_kind = "atom", target_name = "std_detect:33" },
+  { sym_id = 21, target_kind = "atom", target_name = "std_detect:34" },
+  { sym_id = 22, target_kind = "atom", target_name = "std_detect:35" },
+  { sym_id = 23, target_kind = "atom", target_name = "std_detect:36" },
+  { sym_id = 24, target_kind = "atom", target_name = "std_detect:37" },
+  { sym_id = 25, target_kind = "atom", target_name = "std_detect:38" },
+  { sym_id = 26, target_kind = "atom", target_name = "std_detect:39" },
+  { sym_id = 27, target_kind = "atom", target_name = "std_detect:40" },
+  { sym_id = 28, target_kind = "atom", target_name = "std_detect:41" },
+  { sym_id = 29, target_kind = "atom", target_name = "std_detect:42" },
+  { sym_id = 30, target_kind = "atom", target_name = "std_detect:43" },
+  { sym_id = 31, target_kind = "atom", target_name = "std_detect:44" },
+  { sym_id = 32, target_kind = "atom", target_name = "std_detect:45" },
+  { sym_id = 33, target_kind = "atom", target_name = "std_detect:46" },
+]
+
+[[fn]]
+atom = "rNvNtNtCs8QWq7jKUpUa_10std_detect6detect5cache21detect_and_initializeAtom"
+fn_name = "cacheInit"
+out = "Detect/CacheInitV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 0
+v4_frame_size = 272
+v4_max_callee_stack = 32
+v4_chunks = ["local:0:192", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved"]
+v4_dead_offsets = [0xbc]
+v4_callees = [
+  { sym_id = 0, cc_id = 6, stack_need = 32, target_kind = "sym", sym = "getauxval" },
+  { sym_id = 1, cc_id = 52, stack_need = 0, target_kind = "sym", sym = "_RNvXNtNtNtCs8QWq7jKUpUa_10std_detect6detect2os7aarch64NtB2_7AtHwcapINtNtCs2kXltWtc1W_4core7convert4FromNtNtB4_6auxvec6AuxVecE4from" },
+]
+v4_got_pairs = [
+  { sym_id = 2, target_kind = "sym", target_name = "_RNvNtNtCs8QWq7jKUpUa_10std_detect6detect5cache5CACHE" },
+]
+v4_inline_shards = 7
+
+[[fn]]
+atom = "rNvNtCsiKaSbYLw9fL_3std3env7args_osAtom"
+fn_name = "argsOs"
+out = "Env/ArgsOsV4.lean"
+namespace = "VerifiedLibraries.RustStd.EnvV4"
+v4_cc_id = 50
+v4_frame_size = 128
+v4_chunks = ["pad:8", "local:0:24", "saved", "saved", "saved", "pad:8", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved"]
+v4_dead_offsets = [0x58, 0x5c, 0x15c, 0x194]
+v4_callees = [
+  { sym_id = 0, cc_id = 0, stack_need = 0, target_kind = "sym", sym = "_RNvCs1njKG4L9aB3_7___rustc35___rust_no_alloc_shim_is_unstable_v2" },
+  { sym_id = 1, cc_id = 11, stack_need = 0, target_kind = "sym", sym = "_RNvCs1njKG4L9aB3_7___rustc12___rust_alloc" },
+  { sym_id = 2, cc_id = 6, stack_need = 0, target_kind = "sym", sym = "strlen" },
+  { sym_id = 3, cc_id = 16, stack_need = 0, target_kind = "sym", sym = "memcpy" },
+]
+v4_data_refs = [
+  { sym_id = 10, target_kind = "atom", target_name = "std:209", addend = 24 },
+  { sym_id = 11, target_kind = "atom", target_name = "std:209", addend = 32 },
+]
+
+[[fn]]
+atom = "rINvNtNtNtNtCs2kXltWtc1W_4core3num3imp7dec2flt6lemire13compute_floatdEBaAtom"
+fn_name = "computeFloat"
+out = "Float/Dec2FltComputeFloatV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 12
+v4_got_pairs = [
+  { sym_id = 0, target_kind = "sym", target_name = "_RNvNtNtNtNtCs2kXltWtc1W_4core3num3imp7dec2flt5table17POWER_OF_FIVE_128" },
+]
+
+[[fn]]
+atom = "rNvXs2_NtNtCs2kXltWtc1W_4core3num11float_parsedNtNtNtB9_3str6traits7FromStr8from_strAtom"
+fn_name = "f64FromStr"
+out = "Float/Dec2FltFromStrV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 52
+v4_frame_size = 880
+v4_max_callee_stack = 848
+v4_chunks = ["local:0:784", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved"]
+v4_callees = [
+  { sym_id = 0, cc_id = 52, stack_need = 16, target_kind = "sym", sym = "_RNvNtNtNtNtCs2kXltWtc1W_4core3num3imp7dec2flt5parse12parse_number" },
+  { sym_id = 1, cc_id = 12, stack_need = 0, target_kind = "atom", atom_name = "core:2" },
+  { sym_id = 2, cc_id = 52, stack_need = 848, target_kind = "sym", sym = "_RNvNtNtNtNtCs2kXltWtc1W_4core3num3imp7dec2flt11decimal_seq17parse_decimal_seq" },
+  { sym_id = 3, cc_id = 10, stack_need = 16, target_kind = "sym", sym = "_RNvMs_NtNtNtNtCs2kXltWtc1W_4core3num3imp7dec2flt11decimal_seqNtB4_10DecimalSeq11right_shift" },
+  { sym_id = 4, cc_id = 10, stack_need = 16, target_kind = "sym", sym = "_RNvMs_NtNtNtNtCs2kXltWtc1W_4core3num3imp7dec2flt11decimal_seqNtB4_10DecimalSeq10left_shift" },
+  { sym_id = 5, cc_id = 6, stack_need = 0, target_kind = "sym", sym = "_RNvMs_NtNtNtNtCs2kXltWtc1W_4core3num3imp7dec2flt11decimal_seqNtB4_10DecimalSeq5round" },
+]
+v4_data_refs = [
+  { sym_id = 10, target_kind = "atom", target_name = "core:176" },
+  { sym_id = 11, target_kind = "atom", target_name = "core:76" },
+  { sym_id = 12, target_kind = "atom", target_name = "core:185" },
+  { sym_id = 13, target_kind = "atom", target_name = "core:88" },
+]
+v4_inline_shards = 7
+
+[[fn]]
+atom = "rNvMs_NtNtNtNtCs2kXltWtc1W_4core3num3imp7dec2flt11decimal_seqNtB4_10DecimalSeq10left_shiftAtom"
+fn_name = "decSeqLeftShift"
+out = "Float/Dec2FltLeftShiftV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 10
+v4_frame_size = 16
+v4_chunks = ["saved", "saved"]
+v4_dead_offsets = [0x1d0, 0x1e4, 0x1f8]
+v4_data_refs = [
+  { sym_id = 0, target_kind = "atom", target_name = "core:138" },
+  { sym_id = 1, target_kind = "atom", target_name = "core:139" },
+]
+v4_inline_shards = 2
+
+[[fn]]
+atom = "rNvNtNtNtNtCs2kXltWtc1W_4core3num3imp7dec2flt5parse12parse_numberAtom"
+fn_name = "parseNumber"
+out = "Float/Dec2FltParseNumV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 52
+v4_frame_size = 16
+v4_chunks = ["saved", "saved"]
+v4_dead_offsets = [0x450]
+v4_inline_shards = 5
+
+[[fn]]
+atom = "rNvNtNtNtNtCs2kXltWtc1W_4core3num3imp7dec2flt11decimal_seq17parse_decimal_seqAtom"
+fn_name = "parseDecimalSeq"
+out = "Float/Dec2FltParseV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 52
+v4_frame_size = 848
+v4_chunks = ["local:0:784", "saved", "saved", "saved", "pad:8", "saved", "saved", "saved", "saved"]
+v4_dead_offsets = [0x3cc, 0x3e0]
+v4_callees = [
+  { sym_id = 0, cc_id = 16, stack_need = 0, target_kind = "sym", sym = "memset" },
+  { sym_id = 1, cc_id = 16, stack_need = 0, target_kind = "sym", sym = "memcpy" },
+]
+v4_inline_shards = 6
+
+[[fn]]
+atom = "rNvMs_NtNtNtNtCs2kXltWtc1W_4core3num3imp7dec2flt11decimal_seqNtB4_10DecimalSeq11right_shiftAtom"
+fn_name = "decSeqRightShift"
+out = "Float/Dec2FltRightShiftV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 10
+v4_frame_size = 16
+v4_chunks = ["saved", "saved"]
+v4_dead_offsets = [0x178, 0x18c, 0x1a0]
+v4_inline_shards = 2
+
+[[fn]]
+atom = "rNvMs_NtNtNtNtCs2kXltWtc1W_4core3num3imp7dec2flt11decimal_seqNtB4_10DecimalSeq5roundAtom"
+fn_name = "decSeqRound"
+out = "Float/Dec2FltRoundV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 6
+
+[[fn]]
+atom = "rNvMs2_NtNtNtCs2kXltWtc1W_4core3num3imp6bignumNtB5_8Big32x4010mul_digitsAtom"
+fn_name = "bigMulDigits"
+out = "Float/Flt2DecBigMulDigitsV4.lean"
+namespace = "VerifiedLibraries.RustStd.FloatV4"
+v4_cc_id = 16
+v4_frame_size = 176
+v4_chunks = ["local:0:160", "saved", "saved"]
+v4_slice_prefix = 608
+v4_dead_offsets = [0x260, 0x278, 0x28c, 0x2a0, 0x2bc]
+shards = 3
+
+[[fn]]
+atom = "rNvMs2_NtNtNtCs2kXltWtc1W_4core3num3imp6bignumNtB5_8Big32x408mul_pow2Atom"
+fn_name = "bigMulPow2"
+out = "Float/Flt2DecBigMulPow2V4.lean"
+namespace = "VerifiedLibraries.RustStd.FloatV4"
+v4_cc_id = 11
+v4_frame_size = 48
+v4_chunks = ["saved", "saved", "saved", "pad:8", "saved", "saved"]
+v4_slice_prefix = 428
+v4_dead_offsets = [0x1ac, 0x1c4, 0x1cc, 0x1dc]
+v4_callees = [
+  { sym_id = 0, cc_id = 16, stack_need = 0, target_kind = "sym", sym = "memset" },
+]
+shards = 3
+
+[[fn]]
+atom = "rNvNtNtNtNtNtCs2kXltWtc1W_4core3num3imp7flt2dec8strategy6dragon9mul_pow10Atom"
+fn_name = "dragonMulPow10"
+out = "Float/Flt2DecBignumV4.lean"
+namespace = "VerifiedLibraries.RustStd.FloatV4"
+v4_cc_id = 11
+v4_frame_size = 32
+v4_max_callee_stack = 176
+v4_chunks = ["saved", "saved", "saved", "pad:8"]
+v4_slice_prefix = 452
+v4_dead_offsets = [0x1c4, 0x1d8]
+v4_callees = [
+  { sym_id = 0, cc_id = 16, stack_need = 176, target_kind = "sym", sym = "_RNvMs2_NtNtNtCs2kXltWtc1W_4core3num3imp6bignumNtB5_8Big32x4010mul_digits" },
+  { sym_id = 1, cc_id = 11, stack_need = 48, target_kind = "sym", sym = "_RNvMs2_NtNtNtCs2kXltWtc1W_4core3num3imp6bignumNtB5_8Big32x408mul_pow2" },
+]
+v4_data_refs = [
+  { sym_id = 2, target_kind = "atom", target_name = "core:170" },
+  { sym_id = 3, target_kind = "atom", target_name = "core:171" },
+  { sym_id = 4, target_kind = "atom", target_name = "core:172" },
+  { sym_id = 5, target_kind = "atom", target_name = "core:173" },
+  { sym_id = 6, target_kind = "atom", target_name = "core:174" },
+  { sym_id = 7, target_kind = "atom", target_name = "core:175" },
+]
+shards = 3
+
+[[fn]]
+atom = "rNvNtNtNtCs2kXltWtc1W_4core3num3imp7flt2dec17digits_to_dec_strAtom"
+fn_name = "digitsToDecStr"
+out = "Float/Flt2DecDigitsToDecStrV4.lean"
+namespace = "VerifiedLibraries.RustStd.FloatV4"
+v4_cc_id = 32
+v4_frame_size = 16
+v4_chunks = ["saved", "saved"]
+v4_slice_prefix = 284
+v4_dead_offsets = [0x11c, 0x134, 0x14c]
+v4_data_refs = [
+  { sym_id = 0, target_kind = "atom", target_name = "core:119" },
+  { sym_id = 1, target_kind = "atom", target_name = "core:85" },
+]
+
+[[fn]]
+atom = "rNvNtNtNtNtNtCs2kXltWtc1W_4core3num3imp7flt2dec8strategy6dragon15format_shortestAtom"
+fn_name = "dragon"
+out = "Float/Flt2DecDragonV4.lean"
+namespace = "VerifiedLibraries.RustStd.FloatV4"
+v4_cc_id = 53
+v4_frame_size = 1504
+v4_max_callee_stack = 208
+v4_chunks = ["local:0:1408", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved"]
+v4_slice_prefix = 2608
+v4_dead_offsets = [0xa30, 0xa48, 0xa60, 0xa74, 0xa8c, 0xaa4, 0xabc, 0xad4, 0xaec, 0xb04, 0xb1c, 0xb34, 0xb4c, 0xb60, 0xb74, 0xb84]
+v4_callees = [
+  { sym_id = 0, cc_id = 11, stack_need = 48, target_kind = "sym", sym = "_RNvMs2_NtNtNtCs2kXltWtc1W_4core3num3imp6bignumNtB5_8Big32x408mul_pow2" },
+  { sym_id = 1, cc_id = 11, stack_need = 208, target_kind = "sym", sym = "_RNvNtNtNtNtNtCs2kXltWtc1W_4core3num3imp7flt2dec8strategy6dragon9mul_pow10" },
+  { sym_id = 2, cc_id = 16, stack_need = 0, target_kind = "sym", sym = "memset" },
+]
+shards = 13
+
+[[fn]]
+atom = "rINvNtNtCs2kXltWtc1W_4core3fmt5float32float_to_decimal_common_shortestdEB6Atom"
+fn_name = "floatToDecShortest"
+out = "Float/Flt2DecFloatToDecShortestV4.lean"
+namespace = "VerifiedLibraries.RustStd.FloatV4"
+v4_cc_id = 70
+v4_frame_size = 256
+v4_max_callee_stack = 1712
+v4_chunks = ["local:0:192", "saved", "saved", "saved", "pad:8", "saved", "saved", "saved", "saved"]
+v4_callees = [
+  { sym_id = 0, cc_id = 53, stack_need = 112, target_kind = "sym", sym = "_RNvNtNtNtNtNtCs2kXltWtc1W_4core3num3imp7flt2dec8strategy5grisu19format_shortest_opt" },
+  { sym_id = 1, cc_id = 53, stack_need = 1712, target_kind = "sym", sym = "_RNvNtNtNtNtNtCs2kXltWtc1W_4core3num3imp7flt2dec8strategy6dragon15format_shortest" },
+  { sym_id = 2, cc_id = 32, stack_need = 16, target_kind = "sym", sym = "_RNvNtNtNtCs2kXltWtc1W_4core3num3imp7flt2dec17digits_to_dec_str" },
+  { sym_id = 3, cc_id = 11, stack_need = 256, target_kind = "atom", atom_name = "core:21" },
+]
+v4_data_refs = [
+  { sym_id = 4, target_kind = "atom", target_name = "core:80" },
+  { sym_id = 5, target_kind = "atom", target_name = "core:81" },
+  { sym_id = 6, target_kind = "atom", target_name = "core:82" },
+  { sym_id = 7, target_kind = "atom", target_name = "core:83" },
+  { sym_id = 8, target_kind = "atom", target_name = "core:84" },
+  { sym_id = 9, target_kind = "atom", target_name = "core:85" },
+]
+
+[[fn]]
+atom = "rNvNtNtNtNtNtCs2kXltWtc1W_4core3num3imp7flt2dec8strategy5grisu19format_shortest_optAtom"
+fn_name = "grisu"
+out = "Float/Flt2DecGrisuV4.lean"
+namespace = "VerifiedLibraries.RustStd.FloatV4"
+v4_cc_id = 53
+v4_frame_size = 112
+v4_chunks = ["local:0:32", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved"]
+v4_dead_offsets = [0x26c, 0x4c4, 0x4e0, 0x4f8, 0x510, 0x528, 0x540, 0x558, 0x570, 0x588, 0x5a0, 0x5b4]
+v4_got_pairs = [
+  { sym_id = 0, target_kind = "sym", target_name = "_RNvNtNtNtNtNtCs2kXltWtc1W_4core3num3imp7flt2dec8strategy5grisu12CACHED_POW10" },
+]
+shards = 5
+
+[[fn]]
+atom = "rNvXsg_NtCs2kXltWtc1W_4core3fmtbNtB5_7Display3fmtAtom"
+fn_name = "boolDisplay"
+out = "Fmt/BoolDisplayV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 11
+v4_callees = [
+  { sym_id = 0, cc_id = 16, stack_need = 0, target_kind = "sym", sym = "_RNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter3pad" },
+]
+v4_data_refs = [
+  { sym_id = 1, target_kind = "atom", target_name = "core:198" },
+  { sym_id = 2, target_kind = "atom", target_name = "core:178" },
+]
+
+[[fn]]
+atom = "rNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter10debug_listAtom"
+fn_name = "debugList"
+out = "Fmt/DebugListSetV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 51
+v4_frame_size = 32
+v4_chunks = ["saved", "saved", "saved", "saved"]
+v4_data_refs = [
+  { sym_id = 0, target_kind = "atom", target_name = "core:121" },
+]
+v4_ind_callees = [
+  { off = 40, cc_id = 16, stack_need = 0 },
+]
+
+[[fn]]
+atom = "rNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter9debug_setAtom"
+fn_name = "debugSet"
+out = "Fmt/DebugListSetV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 51
+v4_frame_size = 32
+v4_chunks = ["saved", "saved", "saved", "saved"]
+v4_data_refs = [
+  { sym_id = 0, target_kind = "atom", target_name = "core:120" },
+]
+v4_ind_callees = [
+  { off = 40, cc_id = 16, stack_need = 0 },
+]
+
+[[fn]]
+atom = "rNvMs4_NtNtCs2kXltWtc1W_4core3fmt8buildersNtB5_8DebugSet5entryAtom"
+fn_name = "debugSetEntry"
+out = "Fmt/DebugListSetV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 16
+v4_frame_size = 128
+v4_chunks = ["pad:64", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved"]
+v4_dead_offsets = [0x7c]
+v4_data_refs = [
+  { sym_id = 0, target_kind = "atom", target_name = "core:89" },
+]
+v4_ind_callees = [
+  { off = 92, cc_id = 16, stack_need = 0 },
+  { off = 116, cc_id = 11, stack_need = 0 },
+]
+
+[[fn]]
+atom = "rNvMs5_NtNtCs2kXltWtc1W_4core3fmt8buildersNtB5_9DebugList6finishAtom"
+fn_name = "debugListFinish"
+out = "Fmt/DebugListSetV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 6
+v4_frame_size = 32
+v4_chunks = ["saved", "saved", "saved", "pad:8"]
+v4_data_refs = [
+  { sym_id = 0, target_kind = "atom", target_name = "core:99" },
+]
+v4_ind_callees = [
+  { off = 68, cc_id = 16, stack_need = 0 },
+]
+
+[[fn]]
+atom = "rNvMs4_NtNtCs2kXltWtc1W_4core3fmt8buildersNtB5_8DebugSet6finishAtom"
+fn_name = "debugSetFinish"
+out = "Fmt/DebugListSetV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 6
+v4_frame_size = 32
+v4_chunks = ["saved", "saved", "saved", "pad:8"]
+v4_data_refs = [
+  { sym_id = 0, target_kind = "atom", target_name = "core:97" },
+]
+v4_ind_callees = [
+  { off = 68, cc_id = 16, stack_need = 0 },
+]
+
+[[fn]]
+atom = "rNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter9debug_mapAtom"
+fn_name = "debugMap"
+out = "Fmt/DebugMapCoreV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 51
+v4_frame_size = 48
+v4_chunks = ["saved", "saved", "saved", "pad:8", "saved", "saved"]
+v4_data_refs = [
+  { sym_id = 0, target_kind = "atom", target_name = "core:120" },
+]
+v4_ind_callees = [
+  { off = 48, cc_id = 16, stack_need = 0 },
+]
+
+[[fn]]
+atom = "rNvMs6_NtNtCs2kXltWtc1W_4core3fmt8buildersNtB5_8DebugMap5valueAtom"
+fn_name = "debugMapValue"
+out = "Fmt/DebugMapCoreV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 16
+v4_frame_size = 80
+v4_chunks = ["pad:48", "saved", "saved", "saved", "saved"]
+v4_dead_offsets = [0x50, 0xd0]
+v4_ind_callees = [
+  { off = 68, cc_id = 11, stack_need = 0 },
+]
+
+[[fn]]
+atom = "rNvMs6_NtNtCs2kXltWtc1W_4core3fmt8buildersNtB5_8DebugMap6finishAtom"
+fn_name = "debugMapFinish"
+out = "Fmt/DebugMapCoreV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 6
+v4_frame_size = 32
+v4_chunks = ["saved", "saved", "saved", "pad:8"]
+v4_dead_offsets = [0x64]
+v4_data_refs = [
+  { sym_id = 0, target_kind = "atom", target_name = "core:97" },
+]
+v4_ind_callees = [
+  { off = 80, cc_id = 16, stack_need = 0 },
+]
+
+[[fn]]
+atom = "rNvMs6_NtNtCs2kXltWtc1W_4core3fmt8buildersNtB5_8DebugMap3keyAtom"
+fn_name = "debugMapKey"
+out = "Fmt/DebugMapV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 16
+v4_frame_size = 112
+v4_chunks = ["pad:48", "saved", "saved", "saved", "pad:8", "saved", "saved", "saved", "saved"]
+v4_dead_offsets = [0xc8, 0x168]
+v4_data_refs = [
+  { sym_id = 0, target_kind = "atom", target_name = "core:89" },
+  { sym_id = 1, target_kind = "atom", target_name = "core:90" },
+]
+v4_ind_callees = [
+  { off = 132, cc_id = 16, stack_need = 0 },
+  { off = 160, cc_id = 11, stack_need = 0 },
+  { off = 188, cc_id = 16, stack_need = 0 },
+]
+
+[[fn]]
+atom = "rNvMs6_NtNtCs2kXltWtc1W_4core3fmt8buildersNtB5_8DebugMap5entryAtom"
+fn_name = "debugMapEntry"
+out = "Fmt/DebugMapV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 26
+v4_frame_size = 96
+v4_chunks = ["pad:48", "saved", "saved", "saved", "saved", "saved", "saved"]
+v4_dead_offsets = [0x5c, 0xe0]
+v4_callees = [
+  { sym_id = 0, cc_id = 16, stack_need = 0, target_kind = "sym", sym = "_RNvMs6_NtNtCs2kXltWtc1W_4core3fmt8buildersNtB5_8DebugMap3key" },
+]
+v4_ind_callees = [
+  { off = 80, cc_id = 11, stack_need = 0 },
+]
+
+[[fn]]
+atom = "rNvXse_NtNtNtCs2kXltWtc1W_4core3fmt3num3impxNtB9_7Display3fmtAtom"
+fn_name = "displayI64"
+out = "Fmt/DisplaySignedV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 11
+v4_frame_size = 80
+v4_max_callee_stack = 16
+v4_chunks = ["pad:12", "local:0:20", "saved", "saved", "saved", "saved", "saved", "saved"]
+v4_callees = [
+  { sym_id = 0, cc_id = 16, stack_need = 16, target_kind = "atom", atom_name = "core:27" },
+  { sym_id = 1, cc_id = 31, stack_need = 0, target_kind = "sym", sym = "_RNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter12pad_integral" },
+]
+
+[[fn]]
+atom = "rNvXs4_NtNtNtCs2kXltWtc1W_4core3fmt3num3impsNtB9_7Display3fmtAtom"
+fn_name = "displayI16"
+out = "Fmt/DisplaySignedV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 11
+v4_frame_size = 32
+v4_chunks = ["pad:11", "local:0:5", "saved", "saved"]
+v4_callees = [
+  { sym_id = 0, cc_id = 31, stack_need = 0, target_kind = "sym", sym = "_RNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter12pad_integral" },
+]
+v4_data_refs = [
+  { sym_id = 1, target_kind = "atom", target_name = "core:118" },
+]
+
+[[fn]]
+atom = "rNvXs9_NtNtNtCs2kXltWtc1W_4core3fmt3num3implNtB9_7Display3fmtAtom"
+fn_name = "displayI32"
+out = "Fmt/DisplaySignedV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 11
+v4_frame_size = 32
+v4_chunks = ["pad:6", "local:0:10", "saved", "saved"]
+v4_callees = [
+  { sym_id = 0, cc_id = 31, stack_need = 0, target_kind = "sym", sym = "_RNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter12pad_integral" },
+]
+v4_data_refs = [
+  { sym_id = 1, target_kind = "atom", target_name = "core:118" },
+]
+
+[[fn]]
+atom = "rNvXNtNtNtCs2kXltWtc1W_4core3fmt3num3imphNtB6_7Display3fmtAtom"
+fn_name = "displayU8"
+out = "Fmt/DisplaySmallV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 11
+v4_frame_size = 32
+v4_chunks = ["pad:13", "local:0:3", "saved", "saved"]
+v4_callees = [
+  { sym_id = 0, cc_id = 31, stack_need = 0, target_kind = "sym", sym = "_RNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter12pad_integral" },
+]
+v4_data_refs = [
+  { sym_id = 1, target_kind = "atom", target_name = "core:118" },
+]
+
+[[fn]]
+atom = "rNvXs3_NtNtNtCs2kXltWtc1W_4core3fmt3num3imptNtB9_7Display3fmtAtom"
+fn_name = "displayU16"
+out = "Fmt/DisplaySmallV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 11
+v4_frame_size = 32
+v4_chunks = ["pad:11", "local:0:5", "saved", "saved"]
+v4_callees = [
+  { sym_id = 0, cc_id = 31, stack_need = 0, target_kind = "sym", sym = "_RNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter12pad_integral" },
+]
+v4_data_refs = [
+  { sym_id = 1, target_kind = "atom", target_name = "core:118" },
+]
+
+[[fn]]
+atom = "rNvXs8_NtNtNtCs2kXltWtc1W_4core3fmt3num3impmNtB9_7Display3fmtAtom"
+fn_name = "displayU32"
+out = "Fmt/DisplayU32V4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 11
+v4_frame_size = 32
+v4_chunks = ["pad:6", "local:0:10", "saved", "saved"]
+v4_callees = [
+  { sym_id = 0, cc_id = 31, stack_need = 0, target_kind = "sym", sym = "_RNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter12pad_integral" },
+]
+v4_data_refs = [
+  { sym_id = 1, target_kind = "atom", target_name = "core:118" },
+]
+
+[[fn]]
+atom = "rNvXsd_NtNtNtCs2kXltWtc1W_4core3fmt3num3impyNtB9_7Display3fmtAtom"
 fn_name = "displayUsize"
-out = "DisplayUsizeDecomp.lean"
+out = "Fmt/DisplayUsizeV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 11
+v4_frame_size = 80
+v4_max_callee_stack = 16
+v4_chunks = ["pad:12", "local:0:20", "saved", "saved", "saved", "pad:8", "saved", "saved"]
+v4_callees = [
+  { sym_id = 0, cc_id = 16, stack_need = 16, target_kind = "atom", atom_name = "core:27" },
+  { sym_id = 1, cc_id = 31, stack_need = 0, target_kind = "sym", sym = "_RNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter12pad_integral" },
+]
 
 [[fn]]
-atom = "rNvNtNtCs2kXltWtc1W_4core5slice6memchr14memchr_aligned"
+atom = "rNvMsf_NtNtNtCs2kXltWtc1W_4core3fmt3num3impy10_fmt_innerAtom"
+fn_name = "fmtInnerU64"
+out = "Fmt/FmtInnerU64V4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 16
+v4_frame_size = 16
+v4_chunks = ["saved", "saved"]
+v4_dead_offsets = [0x15c, 0x174, 0x190]
+v4_data_refs = [
+  { sym_id = 0, target_kind = "atom", target_name = "core:118" },
+]
+
+[[fn]]
+atom = "rNvNtCs2kXltWtc1W_4core3fmt5writeAtom"
+fn_name = "fmtWrite"
+out = "Fmt/FmtWriteV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 21
+v4_frame_size = 112
+v4_chunks = ["pad:8", "local:0:24", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved"]
+v4_dead_offsets = [0x15c]
+v4_ind_callees = [
+  { off = 92, cc_id = 11, stack_need = 0 },
+  { off = 140, cc_id = 16, stack_need = 0 },
+  { off = 228, cc_id = 16, stack_need = 0 },
+  { off = 320, cc_id = 11, stack_need = 0 },
+]
+v4_inline_shards = 3
+
+[[fn]]
+atom = "rNvNvNtCshlmZ2E5RoO1_5alloc3fmt6format12format_innerAtom"
+fn_name = "formatInner"
+out = "Fmt/FormatInnerV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 52
+v4_frame_size = 96
+v4_chunks = ["pad:8", "local:0:24", "saved", "saved", "saved", "pad:8", "saved", "saved", "saved", "saved"]
+v4_dead_offsets = [0x154, 0x17c, 0x180]
+v4_callees = [
+  { sym_id = 0, cc_id = 0, stack_need = 0, target_kind = "sym", sym = "_RNvCs1njKG4L9aB3_7___rustc35___rust_no_alloc_shim_is_unstable_v2" },
+  { sym_id = 1, cc_id = 11, stack_need = 0, target_kind = "sym", sym = "_RNvCs1njKG4L9aB3_7___rustc12___rust_alloc" },
+  { sym_id = 2, cc_id = 21, stack_need = 0, target_kind = "sym", sym = "_RNvNtCs2kXltWtc1W_4core3fmt5write" },
+]
+v4_data_refs = [
+  { sym_id = 3, target_kind = "atom", target_name = "alloc:10" },
+]
+v4_inline_shards = 2
+
+[[fn]]
+atom = "rNvXs8_NtNtCs2kXltWtc1W_4core3fmt3numjNtB7_8UpperHex3fmtAtom"
+fn_name = "upperHexU64"
+out = "Fmt/HexFmtV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 11
+v4_frame_size = 32
+v4_chunks = ["local:0:16", "saved", "saved"]
+v4_callees = [
+  { sym_id = 0, cc_id = 31, stack_need = 0, target_kind = "sym", sym = "_RNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter12pad_integral" },
+]
+v4_data_refs = [
+  { sym_id = 1, target_kind = "atom", target_name = "core:184" },
+  { sym_id = 2, target_kind = "atom", target_name = "core:177" },
+]
+
+[[fn]]
+atom = "rNvXsw_NtNtCs2kXltWtc1W_4core3fmt3nummNtB7_8UpperHex3fmtAtom"
+fn_name = "upperHexU32"
+out = "Fmt/HexFmtV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 11
+v4_frame_size = 32
+v4_chunks = ["pad:8", "local:0:8", "saved", "saved"]
+v4_callees = [
+  { sym_id = 0, cc_id = 31, stack_need = 0, target_kind = "sym", sym = "_RNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter12pad_integral" },
+]
+v4_data_refs = [
+  { sym_id = 1, target_kind = "atom", target_name = "core:184" },
+  { sym_id = 2, target_kind = "atom", target_name = "core:177" },
+]
+
+[[fn]]
+atom = "rNvXsm_NtNtCs2kXltWtc1W_4core3fmt3numtNtB7_8LowerHex3fmtAtom"
+fn_name = "lowerHexU16"
+out = "Fmt/HexFmtV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 11
+v4_frame_size = 32
+v4_chunks = ["pad:12", "local:0:4", "saved", "saved"]
+v4_callees = [
+  { sym_id = 0, cc_id = 31, stack_need = 0, target_kind = "sym", sym = "_RNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter12pad_integral" },
+]
+v4_data_refs = [
+  { sym_id = 1, target_kind = "atom", target_name = "core:183" },
+  { sym_id = 2, target_kind = "atom", target_name = "core:177" },
+]
+
+[[fn]]
+atom = "rNvXs6_NtNtCs2kXltWtc1W_4core3fmt3numjNtB7_8LowerHex3fmtAtom"
+fn_name = "lowerHexU64"
+out = "Fmt/LowerHexU64V4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 11
+v4_frame_size = 32
+v4_chunks = ["local:0:16", "saved", "saved"]
+v4_callees = [
+  { sym_id = 0, cc_id = 31, stack_need = 0, target_kind = "sym", sym = "_RNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter12pad_integral" },
+]
+v4_data_refs = [
+  { sym_id = 1, target_kind = "atom", target_name = "core:183" },
+  { sym_id = 2, target_kind = "atom", target_name = "core:177" },
+]
+
+[[fn]]
+atom = "rNvNtNtCs2kXltWtc1W_4core5slice6memchr14memchr_alignedAtom"
 fn_name = "memchrAligned"
-out = "MemchrAlignedDecomp.lean"
+out = "Fmt/MemchrAlignedV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 17
+
+[[fn]]
+atom = "rNvNtNtCs2kXltWtc1W_4core5slice6memchr7memrchrAtom"
+fn_name = "memrchr"
+out = "Fmt/MemrchrV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 17
+v4_frame_size = 16
+v4_chunks = ["saved", "saved"]
+v4_dead_offsets = [0x104, 0x118]
+
+[[fn]]
+atom = "rNvNvMsa_NtCs2kXltWtc1W_4core3fmtNtB7_9Formatter12pad_integral12write_prefixAtom"
+fn_name = "writePrefixFull"
+out = "Fmt/PadIntegralV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 26
+v4_frame_size = 48
+v4_max_callee_stack = 0
+v4_chunks = ["saved", "saved", "saved", "saved", "saved", "saved"]
+v4_ind_callees = [
+  { off = 52, cc_id = 11, stack_need = 0 },
+  { off = 112, cc_id = 16, stack_need = 1 },
+]
+
+[[fn]]
+atom = "rNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter12pad_integralAtom"
+fn_name = "padIntegral"
+out = "Fmt/PadIntegralV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 31
+v4_frame_size = 112
+v4_max_callee_stack = 0
+v4_chunks = ["pad:16", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved"]
+v4_dead_offsets = [0xe4, 0xfc, 0x208, 0x234]
+v4_callees = [
+  { sym_id = 0, cc_id = 26, stack_need = 0, target_kind = "atom", atom_name = "core:47" },
+]
+v4_ind_callees = [
+  { off = 188, cc_id = 16, stack_need = 1 },
+]
+
+[[fn]]
+atom = "rNvXsh_NtCs2kXltWtc1W_4core3fmteNtB5_5Debug3fmtAtom"
+fn_name = "strDebug"
+out = "Fmt/StrDebugV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 16
+v4_frame_size = 144
+v4_chunks = ["local:0:48", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved"]
+v4_dead_offsets = [0x2bc, 0x344]
+v4_callees = [
+  { sym_id = 0, cc_id = 15, stack_need = 0, target_kind = "atom", atom_name = "core:6" },
+]
+v4_ind_callees = [
+  { off = 56, cc_id = 11, stack_need = 0 },
+  { off = 464, cc_id = 16, stack_need = 0 },
+  { off = 492, cc_id = 11, stack_need = 0 },
+  { off = 520, cc_id = 16, stack_need = 0 },
+  { off = 748, cc_id = 16, stack_need = 0 },
+  { off = 772, cc_id = 11, stack_need = 0 },
+]
+v4_inline_shards = 5
+
+[[fn]]
+atom = "rNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter9write_strAtom"
+fn_name = "formatterWriteStr"
+out = "Fmt/StrDisplayV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 16
+v4_ind_callees = [
+  { off = 8, cc_id = 16, stack_need = 0 },
+]
+
+[[fn]]
+atom = "rNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter3padAtom"
+fn_name = "formatterPad"
+out = "Fmt/StrDisplayV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 16
+v4_frame_size = 80
+v4_max_callee_stack = 0
+v4_chunks = ["saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved"]
+v4_dead_offsets = [0x2c]
+v4_ind_callees = [
+  { off = 616, cc_id = 16, stack_need = 80 },
+]
+
+[[fn]]
+atom = "rNvXsi_NtCs2kXltWtc1W_4core3fmteNtB5_7Display3fmtAtom"
+fn_name = "strDisplay"
+out = "Fmt/StrDisplayV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 16
+v4_callees = [
+  { sym_id = 0, cc_id = 16, stack_need = 0, target_kind = "sym", sym = "_RNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter3pad" },
+]
+
+[[fn]]
+atom = "rNvXsb_NtCs2kXltWtc1W_4core3fmtNtB5_9FormatterNtB5_5Write10write_charAtom"
+fn_name = "coreFmtWriteChar"
+out = "Fmt/WriteCharV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 11
+v4_ind_callees = [
+  { off = 8, cc_id = 11, stack_need = 0 },
+]
+
+[[fn]]
+atom = "rNvXsk_NtCs2kXltWtc1W_4core3fmtcNtB5_7Display3fmtAtom"
+fn_name = "coreFmtCharDisplay"
+out = "Fmt/WriteCharV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 11
+v4_dead_offsets = [0x14]
+v4_ind_callees = [
+  { off = 84, cc_id = 11, stack_need = 0 },
+]
+
+[[fn]]
+atom = "rNvNvMsa_NtCs2kXltWtc1W_4core3fmtNtB7_9Formatter12pad_integral12write_prefixAtom"
+fn_name = "writePrefix"
+out = "Fmt/WritePrefixV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 26
+v4_frame_size = 48
+v4_chunks = ["saved", "saved", "saved", "saved", "saved", "saved"]
+v4_dead_offsets = [0x28, 0x54]
+
+[[fn]]
+atom = "rINvNtCsiKaSbYLw9fL_3std2io19default_read_to_endNtNtNtNtB4_3sys5stdio4unix5StdinEB4Atom"
+fn_name = "default_read_to_end"
+out = "Io/DefaultReadToEndV4.lean"
+namespace = "VerifiedLibraries.RustStd.Io.DefaultReadToEndV4"
+v4_cc_id = 12
+v4_frame_size = 144
+v4_chunks = ["local:0:48", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved"]
+v4_dead_offsets = [0x38, 0xd4, 0xf8, 0x17c, 0x27c]
+v4_callees = [
+  { sym_id = 0, cc_id = 7, stack_need = 0, target_kind = "atom", atom_name = "std:21" },
+  { sym_id = 1, cc_id = 16, stack_need = 0, target_kind = "sym", sym = "read" },
+  { sym_id = 2, cc_id = 30, stack_need = 0, target_kind = "atom", atom_name = "std:43" },
+]
+v4_data_refs = [
+  { sym_id = 3, target_kind = "atom", target_name = "std:124" },
+]
+v4_inline_shards = 2
+
+[[fn]]
+atom = "rNvNtNtNtNtCsiKaSbYLw9fL_3std3sys2io5error4unix14is_interruptedAtom"
+fn_name = "is_interrupted"
+out = "Io/ErrorV4.lean"
+namespace = "VerifiedLibraries.RustStd.Io.ErrorV4"
+v4_cc_id = 6
+v4_inline_shards = 5
+
+[[fn]]
+atom = "rNvNtNtNtNtCsiKaSbYLw9fL_3std3sys2io5error4unix17decode_error_kindAtom"
+fn_name = "decode_error_kind"
+out = "Io/ErrorV4.lean"
+namespace = "VerifiedLibraries.RustStd.Io.ErrorV4"
+v4_cc_id = 6
+v4_data_refs = [
+  { sym_id = 0, target_kind = "atom", target_name = "std:59" },
+  { sym_id = 1, target_kind = "atom", target_name = "std:58" },
+]
+v4_jump_tables = [
+  { off = 36, self_sym = 1, shift = 2, scrut_loc = "x11", arm_offsets = [40, 44, 48, 52, 56, 60, 64, 68, 72, 76, 80, 84, 88, 92, 96, 100, 104, 108, 112, 116, 120, 124, 128, 132, 136, 140, 144, 148, 152, 156, 160, 164, 168, 172, 176, 180, 184, 188, 192, 196, 200, 204, 208, 212, 216, 220, 224, 228, 232, 236, 240, 244, 248, 252, 256, 260, 264, 268, 272, 276, 280, 284, 288, 292, 296, 300, 304, 308, 312, 316, 320, 324, 328, 332, 336], is_stride = true },
+]
+v4_inline_shards = 5
+
+[[fn]]
+atom = "rNvNtNtCsiKaSbYLw9fL_3std2io5stdio6_printAtom"
+fn_name = "stdio_print_ready"
+out = "Io/PrintV4.lean"
+namespace = "VerifiedLibraries.RustStd.Io.PrintV4"
+v4_cc_id = 10
+v4_frame_size = 96
+v4_chunks = ["local:0:64", "saved", "saved", "saved", "saved"]
+v4_dead_offsets = [0x78, 0x80]
+v4_callees = [
+  { sym_id = 0, cc_id = 11, stack_need = 0, target_kind = "atom", atom_name = "std:50" },
+  { sym_id = 1, cc_id = 16, stack_need = 0, target_kind = "sym", sym = "_RNvXsf_NtNtCsiKaSbYLw9fL_3std2io5stdioRNtB5_6StdoutNtB7_5Write9write_fmt" },
+]
+v4_data_refs = [
+  { sym_id = 3, target_kind = "atom", target_name = "std:170" },
+  { sym_id = 4, target_kind = "atom", target_name = "std:169", addend = 56, sym_addend = 56 },
+  { sym_id = 4, target_kind = "atom", target_name = "std:169" },
+]
+
+[[fn]]
+atom = "rNvNtNtCsiKaSbYLw9fL_3std2io5stdio6_printAtom"
+fn_name = "stdio_print_first"
+out = "Io/PrintV4.lean"
+namespace = "VerifiedLibraries.RustStd.Io.PrintV4"
+v4_cc_id = 10
+v4_frame_size = 96
+v4_chunks = ["local:0:64", "saved", "saved", "saved", "saved"]
+v4_dead_offsets = [0x80]
+v4_callees = [
+  { sym_id = 0, cc_id = 11, stack_need = 0, target_kind = "atom", atom_name = "std:50" },
+  { sym_id = 1, cc_id = 16, stack_need = 0, target_kind = "sym", sym = "_RNvXsf_NtNtCsiKaSbYLw9fL_3std2io5stdioRNtB5_6StdoutNtB7_5Write9write_fmt" },
+  { sym_id = 2, cc_id = 0, stack_need = 0, target_kind = "atom", atom_name = "std:0" },
+]
+v4_data_refs = [
+  { sym_id = 3, target_kind = "atom", target_name = "std:170" },
+  { sym_id = 4, target_kind = "atom", target_name = "std:169", addend = 56, sym_addend = 56 },
+  { sym_id = 4, target_kind = "atom", target_name = "std:169" },
+]
+
+[[fn]]
+atom = "rINvNvNtCsiKaSbYLw9fL_3std2io19default_read_to_end16small_probe_readNtNtNtNtB6_3sys5stdio4unix5StdinEB6Atom"
+fn_name = "small_probe_read_eof"
+out = "Io/ProbeReadV4.lean"
+namespace = "VerifiedLibraries.RustStd.Io.ProbeReadV4"
+v4_cc_id = 7
+v4_frame_size = 144
+v4_chunks = ["local:0:32", "pad:16", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved"]
+v4_dead_offsets = [0x68, 0xb0, 0x128, 0x140]
+v4_callees = [
+  { sym_id = 0, cc_id = 16, stack_need = 0, target_kind = "sym", sym = "read" },
+]
+
+[[fn]]
+atom = "rINvNvNtCsiKaSbYLw9fL_3std2io19default_read_to_end16small_probe_readNtNtNtNtB6_3sys5stdio4unix5StdinEB6Atom"
+fn_name = "small_probe_read"
+out = "Io/ProbeReadV4.lean"
+namespace = "VerifiedLibraries.RustStd.Io.ProbeReadV4"
+v4_cc_id = 7
+v4_frame_size = 144
+v4_chunks = ["local:0:32", "pad:16", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved"]
+v4_dead_offsets = [0xb0, 0x128]
+v4_callees = [
+  { sym_id = 0, cc_id = 16, stack_need = 0, target_kind = "sym", sym = "read" },
+  { sym_id = 1, cc_id = 16, stack_need = 0, target_kind = "sym", sym = "memcpy" },
+  { sym_id = 2, cc_id = 25, stack_need = 0, target_kind = "atom", atom_name = "std:20" },
+]
+
+[[fn]]
+atom = "rNvXs3_NtNtNtCsiKaSbYLw9fL_3std2io8buffered9bufreaderINtB5_9BufReaderNtNtB9_5stdio8StdinRawENtB9_4Read11read_to_endBbAtom"
+fn_name = "bufReaderStdinReadToEnd"
+out = "Io/StdinBufReaderV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 12
+v4_frame_size = 128
+v4_max_callee_stack = 144
+v4_chunks = ["local:0:32", "saved", "saved", "saved", "pad:8", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved"]
+v4_dead_offsets = [0x48, 0xb8]
+v4_callees = [
+  { sym_id = 0, cc_id = 12, stack_need = 144, target_kind = "atom", atom_name = "std:17" },
+]
+
+[[fn]]
+atom = "rNvXs8_NtNtCsiKaSbYLw9fL_3std2io5stdioNtB5_9StdinLockNtB7_7BufRead7consumeAtom"
+fn_name = "stdinConsume"
+out = "Io/StdinCoreV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 10
+
+[[fn]]
+atom = "rNCINvMs0_NtNtCsiKaSbYLw9fL_3std4sync4onceNtB8_4Once15call_once_forceNCINvMNtBa_9once_lockINtB1b_8OnceLockINtNtNtBa_6poison5mutex5MutexINtNtNtNtBc_2io8buffered9bufreader9BufReaderNtNtB2g_5stdio8StdinRawEEE10initializeNCINvB1a_11get_or_initNCNvB2T_5stdin0E0zE0E0BcAtom"
+fn_name = "stdinInitClosure"
+out = "Io/StdinCoreV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 5
+v4_frame_size = 32
+v4_chunks = ["saved", "saved", "saved", "pad:8"]
+v4_dead_offsets = [0x54, 0x60]
+v4_callees = [
+  { sym_id = 0, cc_id = 0, stack_need = 0, target_kind = "sym", sym = "_RNvCs1njKG4L9aB3_7___rustc35___rust_no_alloc_shim_is_unstable_v2" },
+  { sym_id = 1, cc_id = 11, stack_need = 0, target_kind = "sym", sym = "_RNvCs1njKG4L9aB3_7___rustc12___rust_alloc" },
+]
+
+[[fn]]
+atom = "rNSNvYNCINvMs0_NtNtCsiKaSbYLw9fL_3std4sync4onceNtBd_4Once15call_once_forceNCINvMNtBf_9once_lockINtB1g_8OnceLockINtNtNtBf_6poison5mutex5MutexINtNtNtNtBh_2io8buffered9bufreader9BufReaderNtNtB2l_5stdio8StdinRawEEE10initializeNCINvB1f_11get_or_initNCNvB2Y_5stdin0E0zE0E0INtNtNtCs2kXltWtc1W_4core3ops8function6FnOnceTRNtBd_9OnceStateEE9call_once6vtableBhAtom"
+fn_name = "stdinInitVtableShim"
+out = "Io/StdinCoreV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 5
+v4_frame_size = 32
+v4_chunks = ["saved", "saved", "saved", "pad:8"]
+v4_dead_offsets = [0x54, 0x60]
+v4_callees = [
+  { sym_id = 0, cc_id = 0, stack_need = 0, target_kind = "sym", sym = "_RNvCs1njKG4L9aB3_7___rustc35___rust_no_alloc_shim_is_unstable_v2" },
+  { sym_id = 1, cc_id = 11, stack_need = 0, target_kind = "sym", sym = "_RNvCs1njKG4L9aB3_7___rustc12___rust_alloc" },
+]
+
+[[fn]]
+atom = "rNvXs8_NtNtCsiKaSbYLw9fL_3std2io5stdioNtB5_9StdinLockNtB7_7BufRead8fill_bufAtom"
+fn_name = "stdinFillBuf"
+out = "Io/StdinCoreV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 51
+v4_frame_size = 64
+v4_max_callee_stack = 32
+v4_chunks = ["saved", "saved", "saved", "pad:8", "saved", "saved", "saved", "saved"]
+v4_dead_offsets = [0x5c]
+v4_callees = [
+  { sym_id = 0, cc_id = 16, stack_need = 32, target_kind = "sym", sym = "read" },
+]
+
+[[fn]]
+atom = "rNvNtNtCsiKaSbYLw9fL_3std2io5stdio5stdinAtom"
+fn_name = "stdinFast"
+out = "Io/StdinCoreV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 1
+v4_dead_offsets = [0x1c]
+v4_data_refs = [
+  { sym_id = 1, target_kind = "atom", target_name = "std:200", addend = 48, sym_addend = 48 },
+  { sym_id = 1, target_kind = "atom", target_name = "std:200" },
+]
+
+[[fn]]
+atom = "rNvNtNtCsiKaSbYLw9fL_3std2io5stdio5stdinAtom"
+fn_name = "stdin"
+out = "Io/StdinCoreV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 1
+v4_frame_size = 16
+v4_chunks = ["saved", "saved"]
+v4_callees = [
+  { sym_id = 0, cc_id = 0, stack_need = 0, target_kind = "atom", atom_name = "std:2" },
+]
+v4_data_refs = [
+  { sym_id = 1, target_kind = "atom", target_name = "std:200", addend = 48, sym_addend = 48 },
+  { sym_id = 1, target_kind = "atom", target_name = "std:200" },
+]
+
+[[fn]]
+atom = "rINvMNtNtCsiKaSbYLw9fL_3std4sync9once_lockINtB3_8OnceLockINtNtNtB5_6poison5mutex5MutexINtNtNtNtB7_2io8buffered9bufreader9BufReaderNtNtB1t_5stdio8StdinRawEEE10initializeNCINvB2_11get_or_initNCNvB26_5stdin0E0zEB7Atom"
+fn_name = "stdinInitializeFast"
+out = "Io/StdinCoreV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 0
+v4_dead_offsets = [0x14]
+v4_data_refs = [
+  { sym_id = 1, target_kind = "atom", target_name = "std:200", addend = 48, sym_addend = 48 },
+]
+
+[[fn]]
+atom = "rINvNtCsiKaSbYLw9fL_3std2io19default_read_to_endNtNtNtNtB4_3sys5stdio4unix5StdinEB4Atom"
+fn_name = "stdinDefaultReadToEnd"
+out = "Io/StdinDefaultReadToEndV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 17
+v4_frame_size = 144
+v4_max_callee_stack = 144
+v4_chunks = ["local:0:48", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved"]
+v4_dead_offsets = [0xf8, 0x17c, 0x27c]
+v4_callees = [
+  { sym_id = 0, cc_id = 7, stack_need = 144, target_kind = "atom", atom_name = "std:21" },
+  { sym_id = 1, cc_id = 16, stack_need = 32, target_kind = "sym", sym = "read" },
+  { sym_id = 2, cc_id = 30, stack_need = 48, target_kind = "atom", atom_name = "std:43" },
+]
+v4_data_refs = [
+  { sym_id = 3, target_kind = "atom", target_name = "std:124" },
+]
+
+[[fn]]
+atom = "rNvMs1_NtNtCsiKaSbYLw9fL_3std2io5stdioNtB5_5Stdin4lockAtom"
+fn_name = "stdinLock"
+out = "Io/StdinLockV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 7
+v4_frame_size = 32
+v4_chunks = ["saved", "saved", "saved", "pad:8"]
+v4_dead_offsets = [0x54, 0x70]
+v4_callees = [
+  { sym_id = 0, cc_id = 16, stack_need = 0, target_kind = "sym", sym = "__aarch64_cas4_acq" },
+]
+v4_got_pairs = [
+  { sym_id = 1, target_kind = "sym", target_name = "_RNvNtNtCsiKaSbYLw9fL_3std9panicking11panic_count18GLOBAL_PANIC_COUNT" },
+]
+
+[[fn]]
+atom = "rINvNvNtCsiKaSbYLw9fL_3std2io19default_read_to_end16small_probe_readNtNtNtNtB6_3sys5stdio4unix5StdinEB6Atom"
+fn_name = "stdinSmallProbeRead"
+out = "Io/StdinProbeReadV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 7
+v4_frame_size = 144
+v4_max_callee_stack = 64
+v4_chunks = ["local:0:48", "saved", "saved", "saved", "pad:8", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved"]
+v4_dead_offsets = [0xb0, 0x128]
+v4_callees = [
+  { sym_id = 0, cc_id = 16, stack_need = 32, target_kind = "sym", sym = "read" },
+  { sym_id = 1, cc_id = 16, stack_need = 0, target_kind = "sym", sym = "memcpy" },
+  { sym_id = 2, cc_id = 25, stack_need = 64, target_kind = "atom", atom_name = "std:20" },
+]
+
+[[fn]]
+atom = "rNvXs3_NtNtCsiKaSbYLw9fL_3std2io5stdioNtB5_5StdinNtB7_4Read11read_to_endAtom"
+fn_name = "stdinReadToEnd"
+out = "Io/StdinReadToEndV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 12
+v4_frame_size = 64
+v4_max_callee_stack = 272
+v4_chunks = ["saved", "saved", "saved", "pad:8", "saved", "saved", "saved", "saved"]
+v4_dead_offsets = [0xa4, 0xc0, 0xcc, 0xe4]
+v4_callees = [
+  { sym_id = 0, cc_id = 16, stack_need = 0, target_kind = "sym", sym = "__aarch64_cas4_acq" },
+  { sym_id = 1, cc_id = 12, stack_need = 272, target_kind = "atom", atom_name = "std:71" },
+  { sym_id = 2, cc_id = 11, stack_need = 0, target_kind = "sym", sym = "__aarch64_swp4_rel" },
+]
+v4_got_pairs = [
+  { sym_id = 3, target_kind = "sym", target_name = "_RNvNtNtCsiKaSbYLw9fL_3std9panicking11panic_count18GLOBAL_PANIC_COUNT" },
+]
+
+[[fn]]
+atom = "rNvXNvNtCsiKaSbYLw9fL_3std2io17default_write_fmtINtB2_7AdapterNtNtB4_5stdio10StdoutLockENtNtCs2kXltWtc1W_4core3fmt5Write9write_strB6Atom"
+fn_name = "adapterWriteStr"
+out = "Io/StdoutAdapterV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 16
+v4_frame_size = 48
+v4_max_callee_stack = 208
+v4_chunks = ["local:0:16", "saved", "saved", "saved", "saved"]
+v4_dead_offsets = [0x24]
+v4_callees = [
+  { sym_id = 0, cc_id = 16, stack_need = 208, target_kind = "sym", sym = "_RNvXsi_NtNtCsiKaSbYLw9fL_3std2io5stdioNtB5_10StdoutLockNtB7_5Write9write_all" },
+]
+
+[[fn]]
+atom = "rNvYINtNvNtCsiKaSbYLw9fL_3std2io17default_write_fmt7AdapterNtNtB7_5stdio10StdoutLockENtNtCs2kXltWtc1W_4core3fmt5Write10write_charB9Atom"
+fn_name = "adapterWriteChar"
+out = "Io/StdoutAdapterV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 11
+v4_frame_size = 64
+v4_max_callee_stack = 208
+v4_chunks = ["local:0:32", "saved", "saved", "saved", "saved"]
+v4_dead_offsets = [0x40, 0x108]
+v4_callees = [
+  { sym_id = 0, cc_id = 16, stack_need = 208, target_kind = "sym", sym = "_RNvXsi_NtNtCsiKaSbYLw9fL_3std2io5stdioNtB5_10StdoutLockNtB7_5Write9write_all" },
+]
+
+[[fn]]
+atom = "rNvYINtNvNtCsiKaSbYLw9fL_3std2io17default_write_fmt7AdapterNtNtB7_5stdio10StdoutLockENtNtCs2kXltWtc1W_4core3fmt5Write9write_fmtB9Atom"
+fn_name = "adapterWriteFmt"
+out = "Io/StdoutAdapterV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 16
+v4_callees = [
+  { sym_id = 0, cc_id = 21, stack_need = 0, target_kind = "sym", sym = "_RNvNtCs2kXltWtc1W_4core3fmt5write" },
+]
+v4_data_refs = [
+  { sym_id = 1, target_kind = "atom", target_name = "std:114" },
+]
+
+[[fn]]
+atom = "rNvNtNtCsiKaSbYLw9fL_3std2io5stdio6stdoutAtom"
+fn_name = "stdoutFast"
+out = "Io/StdoutBufV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 1
+v4_dead_offsets = [0x1c]
+v4_data_refs = [
+  { sym_id = 0, target_kind = "atom", target_name = "std:169", addend = 56, sym_addend = 56 },
+  { sym_id = 0, target_kind = "atom", target_name = "std:169" },
+]
+
+[[fn]]
+atom = "rNvNtNtCsiKaSbYLw9fL_3std2io5stdio6stdoutAtom"
+fn_name = "stdoutFull"
+out = "Io/StdoutBufV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 1
+v4_frame_size = 16
+v4_max_callee_stack = 176
+v4_chunks = ["saved", "saved"]
+v4_callees = [
+  { sym_id = 1, cc_id = 0, stack_need = 176, target_kind = "atom", atom_name = "std:0" },
+]
+v4_data_refs = [
+  { sym_id = 0, target_kind = "atom", target_name = "std:169", addend = 56, sym_addend = 56 },
+  { sym_id = 0, target_kind = "atom", target_name = "std:169" },
+]
+
+[[fn]]
+atom = "rNvMs_NtNtNtCsiKaSbYLw9fL_3std2io8buffered9bufwriterINtB4_9BufWriterNtNtB8_5stdio9StdoutRawE14write_all_coldBaAtom"
+fn_name = "stdoutWriteAllCold"
+out = "Io/StdoutBufV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 16
+v4_frame_size = 48
+v4_max_callee_stack = 144
+v4_chunks = ["saved", "saved", "saved", "pad:8", "saved", "saved"]
+v4_dead_offsets = [0x5c]
+v4_callees = [
+  { sym_id = 0, cc_id = 6, stack_need = 144, target_kind = "atom", atom_name = "std:45" },
+  { sym_id = 2, cc_id = 11, stack_need = 64, target_kind = "atom", atom_name = "std:92" },
+]
+
+[[fn]]
+atom = "rNvXse_NtNtCsiKaSbYLw9fL_3std2io5stdioNtB5_6StdoutNtB7_5Write9write_allAtom"
+fn_name = "stdoutWriteAll"
+out = "Io/StdoutBufV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 16
+v4_frame_size = 32
+v4_max_callee_stack = 352
+v4_chunks = ["local:0:16", "saved", "saved"]
+v4_callees = [
+  { sym_id = 0, cc_id = 16, stack_need = 352, target_kind = "sym", sym = "_RNvXsf_NtNtCsiKaSbYLw9fL_3std2io5stdioRNtB5_6StdoutNtB7_5Write9write_all" },
+]
+
+[[fn]]
+atom = "rNvXse_NtNtCsiKaSbYLw9fL_3std2io5stdioNtB5_6StdoutNtB7_5Write5flushAtom"
+fn_name = "stdoutFlush"
+out = "Io/StdoutBufV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 6
+v4_frame_size = 32
+v4_max_callee_stack = 288
+v4_chunks = ["local:0:16", "saved", "saved"]
+v4_callees = [
+  { sym_id = 0, cc_id = 6, stack_need = 288, target_kind = "sym", sym = "_RNvXsf_NtNtCsiKaSbYLw9fL_3std2io5stdioRNtB5_6StdoutNtB7_5Write5flush" },
+]
+
+[[fn]]
+atom = "rNCINvMs0_NtNtCsiKaSbYLw9fL_3std4sync4onceNtB8_4Once15call_once_forceNCINvMNtBa_9once_lockINtB1b_8OnceLockINtNtBa_14reentrant_lock13ReentrantLockINtNtCs2kXltWtc1W_4core4cell7RefCellINtNtNtNtBc_2io8buffered10linewriter10LineWriterNtNtB30_5stdio9StdoutRawEEEE10initializeNCINvB1a_11get_or_initNCNvB3H_7cleanup0E0zE0E0BcAtom"
+fn_name = "stdoutCleanupClosure"
+out = "Io/StdoutCleanupV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 5
+v4_dead_offsets = [0x2c]
+
+[[fn]]
+atom = "rNSNvYNCINvMs0_NtNtCsiKaSbYLw9fL_3std4sync4onceNtBd_4Once15call_once_forceNCINvMNtBf_9once_lockINtB1g_8OnceLockINtNtBf_14reentrant_lock13ReentrantLockINtNtCs2kXltWtc1W_4core4cell7RefCellINtNtNtNtBh_2io8buffered10linewriter10LineWriterNtNtB35_5stdio9StdoutRawEEEE10initializeNCINvB1f_11get_or_initNCNvB3M_7cleanup0E0zE0E0INtNtNtB2t_3ops8function6FnOnceTRNtBd_9OnceStateEE9call_once6vtableBhAtom"
+fn_name = "stdoutCleanupVtableShim"
+out = "Io/StdoutCleanupV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 5
+v4_dead_offsets = [0x2c]
+
+[[fn]]
+atom = "rINvMNtNtCsiKaSbYLw9fL_3std4sync9once_lockINtB3_8OnceLockINtNtB5_14reentrant_lock13ReentrantLockINtNtCs2kXltWtc1W_4core4cell7RefCellINtNtNtNtB7_2io8buffered10linewriter10LineWriterNtNtB2d_5stdio9StdoutRawEEEE10initializeNCINvB2_11get_or_initNCNvB2U_7cleanup0E0zEB7Atom"
+fn_name = "stdoutCleanupInitFast"
+out = "Io/StdoutCleanupV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 5
+v4_dead_offsets = [0x14]
+v4_data_refs = [
+  { sym_id = 0, target_kind = "atom", target_name = "std:169", addend = 56, sym_addend = 56 },
+]
+
+[[fn]]
+atom = "rINvNtCs2kXltWtc1W_4core3ptr9drop_glueINtNtNtNtCsiKaSbYLw9fL_3std2io8buffered10linewriter10LineWriterNtNtBH_5stdio9StdoutRawEEBJAtom"
+fn_name = "dropGlueLineWriter"
+out = "Io/StdoutCleanupV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 5
+v4_frame_size = 48
+v4_max_callee_stack = 144
+v4_chunks = ["local:0:16", "saved", "saved", "saved", "saved"]
+v4_dead_offsets = [0x28]
+v4_callees = [
+  { sym_id = 0, cc_id = 6, stack_need = 144, target_kind = "atom", atom_name = "std:45" },
+  { sym_id = 1, cc_id = 15, stack_need = 0, target_kind = "sym", sym = "_RNvCs1njKG4L9aB3_7___rustc14___rust_dealloc" },
+]
+
+[[fn]]
+atom = "rNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter12pad_integralAtom"
+fn_name = "stdoutFmtPadIntegral"
+out = "Io/StdoutFmtPadV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 31
+v4_frame_size = 112
+v4_max_callee_stack = 144
+v4_chunks = ["pad:16", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved"]
+v4_dead_offsets = [0xc0, 0x234, 0x360]
+v4_callees = [
+  { sym_id = 0, cc_id = 26, stack_need = 144, target_kind = "atom", atom_name = "core:47" },
+]
+v4_ind_callees = [
+  { off = 188, cc_id = 16, stack_need = 256 },
+]
+
+[[fn]]
+atom = "rNvXsd_NtNtNtCs2kXltWtc1W_4core3fmt3num3impyNtB9_7Display3fmtAtom"
+fn_name = "displayU64"
+out = "Io/StdoutFmtPadV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 11
+v4_frame_size = 80
+v4_max_callee_stack = 256
+v4_chunks = ["local:0:32", "saved", "saved", "saved", "pad:8", "saved", "saved"]
+v4_callees = [
+  { sym_id = 0, cc_id = 16, stack_need = 64, target_kind = "atom", atom_name = "core:27" },
+  { sym_id = 1, cc_id = 31, stack_need = 256, target_kind = "sym", sym = "_RNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter12pad_integral" },
+]
+
+[[fn]]
+atom = "rNvNtCs2kXltWtc1W_4core3fmt5writeAtom"
+fn_name = "coreFmtWrite"
+out = "Io/StdoutFmtWriteV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 21
+v4_frame_size = 112
+v4_max_callee_stack = 336
+v4_chunks = ["local:0:32", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved"]
+v4_dead_offsets = [0xac, 0xd0, 0x15c, 0x194]
+v4_ind_callees = [
+  { off = 92, cc_id = 11, stack_need = 336 },
+  { off = 140, cc_id = 16, stack_need = 256 },
+]
+
+[[fn]]
+atom = "rNCINvMs0_NtNtCsiKaSbYLw9fL_3std4sync4onceNtB8_4Once15call_once_forceNCINvMNtBa_9once_lockINtB1b_8OnceLockINtNtBa_14reentrant_lock13ReentrantLockINtNtCs2kXltWtc1W_4core4cell7RefCellINtNtNtNtBc_2io8buffered10linewriter10LineWriterNtNtB30_5stdio9StdoutRawEEEE10initializeNCINvB1a_11get_or_initNCNvB3H_6stdout0E0zE0E0BcAtom"
+fn_name = "stdoutInitClosure"
+out = "Io/StdoutInitV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 5
+v4_frame_size = 32
+v4_chunks = ["saved", "saved", "saved", "pad:8"]
+v4_dead_offsets = [0x50, 0x5c]
+v4_callees = [
+  { sym_id = 0, cc_id = 0, stack_need = 0, target_kind = "sym", sym = "_RNvCs1njKG4L9aB3_7___rustc35___rust_no_alloc_shim_is_unstable_v2" },
+  { sym_id = 1, cc_id = 11, stack_need = 0, target_kind = "sym", sym = "_RNvCs1njKG4L9aB3_7___rustc12___rust_alloc" },
+]
+
+[[fn]]
+atom = "rNSNvYNCINvMs0_NtNtCsiKaSbYLw9fL_3std4sync4onceNtBd_4Once15call_once_forceNCINvMNtBf_9once_lockINtB1g_8OnceLockINtNtBf_14reentrant_lock13ReentrantLockINtNtCs2kXltWtc1W_4core4cell7RefCellINtNtNtNtBh_2io8buffered10linewriter10LineWriterNtNtB35_5stdio9StdoutRawEEEE10initializeNCINvB1f_11get_or_initNCNvB3M_6stdout0E0zE0E0INtNtNtB2t_3ops8function6FnOnceTRNtBd_9OnceStateEE9call_once6vtableBhAtom"
+fn_name = "stdoutInitVtableShim"
+out = "Io/StdoutInitV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 5
+v4_frame_size = 32
+v4_chunks = ["saved", "saved", "saved", "pad:8"]
+v4_dead_offsets = [0x50, 0x5c]
+v4_callees = [
+  { sym_id = 0, cc_id = 0, stack_need = 0, target_kind = "sym", sym = "_RNvCs1njKG4L9aB3_7___rustc35___rust_no_alloc_shim_is_unstable_v2" },
+  { sym_id = 1, cc_id = 11, stack_need = 0, target_kind = "sym", sym = "_RNvCs1njKG4L9aB3_7___rustc12___rust_alloc" },
+]
+
+[[fn]]
+atom = "rINvMNtNtCsiKaSbYLw9fL_3std4sync9once_lockINtB3_8OnceLockINtNtB5_14reentrant_lock13ReentrantLockINtNtCs2kXltWtc1W_4core4cell7RefCellINtNtNtNtB7_2io8buffered10linewriter10LineWriterNtNtB2d_5stdio9StdoutRawEEEE10initializeNCINvB2_11get_or_initNCNvB2U_6stdout0E0zEB7Atom"
+fn_name = "stdoutInitializeFast"
+out = "Io/StdoutInitV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 0
+v4_dead_offsets = [0x14]
+v4_data_refs = [
+  { sym_id = 0, target_kind = "atom", target_name = "std:169", addend = 56, sym_addend = 56 },
+]
+
+[[fn]]
+atom = "rNvXsi_NtNtCsiKaSbYLw9fL_3std2io5stdioNtB5_10StdoutLockNtB7_5Write9write_allAtom"
+fn_name = "lockWriteAll"
+out = "Io/StdoutLockWriteAllV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 16
+v4_frame_size = 64
+v4_max_callee_stack = 144
+v4_chunks = ["saved", "saved", "saved", "pad:8", "saved", "saved", "saved", "saved"]
+v4_dead_offsets = [0x16c, 0x18c]
+v4_callees = [
+  { sym_id = 0, cc_id = 17, stack_need = 0, target_kind = "sym", sym = "_RNvNtNtCs2kXltWtc1W_4core5slice6memchr7memrchr" },
+  { sym_id = 1, cc_id = 16, stack_need = 0, target_kind = "sym", sym = "memcpy" },
+  { sym_id = 2, cc_id = 6, stack_need = 144, target_kind = "atom", atom_name = "std:45" },
+  { sym_id = 3, cc_id = 11, stack_need = 64, target_kind = "atom", atom_name = "std:92" },
+  { sym_id = 4, cc_id = 16, stack_need = 144, target_kind = "sym", sym = "_RNvMs_NtNtNtCsiKaSbYLw9fL_3std2io8buffered9bufwriterINtB4_9BufWriterNtNtB8_5stdio9StdoutRawE14write_all_coldBa_" },
+]
+
+[[fn]]
+atom = "rNvXsi_NtNtCsiKaSbYLw9fL_3std2io5stdioNtB5_10StdoutLockNtB7_5Write9write_allAtom"
+fn_name = "lockWriteAllBounded"
+out = "Io/StdoutLockWriteAllV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 16
+v4_frame_size = 64
+v4_max_callee_stack = 144
+v4_chunks = ["saved", "saved", "saved", "pad:8", "saved", "saved", "saved", "saved"]
+v4_dead_offsets = [0xac, 0xb8, 0x16c, 0x178, 0x18c, 0x1a8, 0x1bc]
+v4_callees = [
+  { sym_id = 0, cc_id = 17, stack_need = 0, target_kind = "sym", sym = "_RNvNtNtCs2kXltWtc1W_4core5slice6memchr7memrchr" },
+  { sym_id = 1, cc_id = 16, stack_need = 0, target_kind = "sym", sym = "memcpy" },
+  { sym_id = 2, cc_id = 6, stack_need = 144, target_kind = "atom", atom_name = "std:45" },
+  { sym_id = 3, cc_id = 11, stack_need = 64, target_kind = "atom", atom_name = "std:92" },
+]
+
+[[fn]]
+atom = "rNvXsi_NtNtCsiKaSbYLw9fL_3std2io5stdioNtB5_10StdoutLockNtB7_5Write9write_allAtom"
+fn_name = "lockWriteAllFromEmpty"
+out = "Io/StdoutLockWriteAllV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 16
+v4_frame_size = 64
+v4_max_callee_stack = 144
+v4_chunks = ["saved", "saved", "saved", "pad:8", "saved", "saved", "saved", "saved"]
+v4_dead_offsets = [0x54, 0x64, 0x80, 0x8c, 0x98, 0xac, 0xb8, 0x16c, 0x18c, 0x1a8, 0x1bc]
+v4_callees = [
+  { sym_id = 0, cc_id = 17, stack_need = 0, target_kind = "sym", sym = "_RNvNtNtCs2kXltWtc1W_4core5slice6memchr7memrchr" },
+  { sym_id = 1, cc_id = 16, stack_need = 0, target_kind = "sym", sym = "memcpy" },
+  { sym_id = 3, cc_id = 11, stack_need = 64, target_kind = "atom", atom_name = "std:92" },
+  { sym_id = 4, cc_id = 16, stack_need = 144, target_kind = "sym", sym = "_RNvMs_NtNtNtCsiKaSbYLw9fL_3std2io8buffered9bufwriterINtB4_9BufWriterNtNtB8_5stdio9StdoutRawE14write_all_coldBa_" },
+]
+
+[[fn]]
+atom = "rNvXsf_NtNtCsiKaSbYLw9fL_3std2io5stdioRNtB5_6StdoutNtB7_5Write9write_allAtom"
+fn_name = "stdoutRefWriteAll"
+out = "Io/StdoutRefBufV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 16
+v4_frame_size = 96
+v4_max_callee_stack = 256
+v4_chunks = ["local:0:16", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved"]
+v4_dead_offsets = [0x54, 0x6c, 0x15c, 0x168]
+v4_callees = [
+  { sym_id = 1, cc_id = 82, stack_need = 0, target_kind = "sym", sym = "__aarch64_cas4_acq" },
+  { sym_id = 2, cc_id = 16, stack_need = 256, target_kind = "sym", sym = "_RNvXsi_NtNtCsiKaSbYLw9fL_3std2io5stdioNtB5_10StdoutLockNtB7_5Write9write_all" },
+  { sym_id = 3, cc_id = 81, stack_need = 0, target_kind = "sym", sym = "__aarch64_swp4_rel" },
+]
+v4_tls_desc_refs = [
+  { sym_id = 0, target_kind = "sym", target_name = "_RNvNtNtNtCsiKaSbYLw9fL_3std6thread7current2id2ID" },
+]
+
+[[fn]]
+atom = "rNvXsf_NtNtCsiKaSbYLw9fL_3std2io5stdioRNtB5_6StdoutNtB7_5Write5flushAtom"
+fn_name = "stdoutRefFlush"
+out = "Io/StdoutRefBufV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 6
+v4_frame_size = 64
+v4_max_callee_stack = 144
+v4_chunks = ["saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved"]
+v4_dead_offsets = [0x44, 0x5c, 0x138, 0x168, 0x190]
+v4_callees = [
+  { sym_id = 1, cc_id = 82, stack_need = 0, target_kind = "sym", sym = "__aarch64_cas4_acq" },
+  { sym_id = 2, cc_id = 6, stack_need = 144, target_kind = "atom", atom_name = "std:45" },
+  { sym_id = 3, cc_id = 81, stack_need = 0, target_kind = "sym", sym = "__aarch64_swp4_rel" },
+]
+v4_tls_desc_refs = [
+  { sym_id = 0, target_kind = "sym", target_name = "_RNvNtNtNtCsiKaSbYLw9fL_3std6thread7current2id2ID" },
+]
+
+[[fn]]
+atom = "rNvNtNtCsiKaSbYLw9fL_3std2io5stdio31print_to_buffer_if_capture_usedAtom"
+fn_name = "printToBufferIfCaptureUsed"
+out = "Io/StdoutWriteFmtV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 1
+v4_frame_size = 96
+v4_chunks = ["pad:32", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved"]
+v4_dead_offsets = [0x24]
+v4_data_refs = [
+  { sym_id = 0, target_kind = "atom", target_name = "std:168" },
+]
+
+[[fn]]
+atom = "rNvXsf_NtNtCsiKaSbYLw9fL_3std2io5stdioRNtB5_6StdoutNtB7_5Write9write_fmtAtom"
+fn_name = "stdoutWriteFmt"
+out = "Io/StdoutWriteFmtV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 16
+v4_frame_size = 128
+v4_max_callee_stack = 448
+v4_chunks = ["local:0:48", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved"]
+v4_dead_offsets = [0x54, 0x6c, 0x108, 0x12c, 0x1c8, 0x1d4]
+v4_callees = [
+  { sym_id = 2, cc_id = 82, stack_need = 0, target_kind = "sym", sym = "__aarch64_cas4_acq" },
+  { sym_id = 3, cc_id = 21, stack_need = 448, target_kind = "sym", sym = "_RNvNtCs2kXltWtc1W_4core3fmt5write" },
+  { sym_id = 4, cc_id = 81, stack_need = 0, target_kind = "sym", sym = "__aarch64_swp4_rel" },
+]
+v4_data_refs = [
+  { sym_id = 1, target_kind = "atom", target_name = "std:114" },
+]
+v4_tls_desc_refs = [
+  { sym_id = 0, target_kind = "sym", target_name = "_RNvNtNtNtCsiKaSbYLw9fL_3std6thread7current2id2ID" },
+]
+
+[[fn]]
+atom = "rNvMs_NtNtNtCsiKaSbYLw9fL_3std2io8buffered9bufwriterINtB4_9BufWriterNtNtB8_5stdio9StdoutRawE9flush_bufBaAtom"
+fn_name = "buf_writer_flush_buf"
+out = "Io/UnixStdoutV4.lean"
+namespace = "VerifiedLibraries.RustStd.Io.UnixStdoutV4"
+v4_cc_id = 6
+v4_frame_size = 112
+v4_chunks = ["pad:16", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved"]
+v4_dead_offsets = [0x78, 0x108, 0x14c]
+v4_callees = [
+  { sym_id = 0, cc_id = 16, stack_need = 0, target_kind = "sym", sym = "write" },
+  { sym_id = 1, cc_id = 16, stack_need = 0, target_kind = "sym", sym = "memmove" },
+]
+v4_data_refs = [
+  { sym_id = 2, target_kind = "atom", target_name = "std:124" },
+]
+
+[[fn]]
+atom = "rNvYNtNtNtNtCsiKaSbYLw9fL_3std3sys5stdio4unix6StdoutNtNtBa_2io5Write9write_allBaAtom"
+fn_name = "unix_stdout_write_all"
+out = "Io/UnixStdoutWriteAllV4.lean"
+namespace = "VerifiedLibraries.RustStd.Io.UnixStdoutWriteAllV4"
+v4_cc_id = 11
+v4_frame_size = 112
+v4_chunks = ["local:0:16", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved"]
+v4_dead_offsets = [0x88, 0xf8]
+v4_callees = [
+  { sym_id = 0, cc_id = 16, stack_need = 0, target_kind = "sym", sym = "write" },
+]
+v4_data_refs = [
+  { sym_id = 1, target_kind = "atom", target_name = "std:173" },
+  { sym_id = 2, target_kind = "atom", target_name = "std:124" },
+]
+v4_got_pairs = [
+  { sym_id = 3, target_kind = "sym", target_name = "_RNvNtNtNtCs2kXltWtc1W_4core2io5error12os_functions12OS_FUNCTIONS" },
+]
+
+[[fn]]
+atom = "rNvNtNtNtCsiKaSbYLw9fL_3std3sys6random5linux9getrandomAtom"
+fn_name = "getrandom"
+out = "Random/GetrandomV4.lean"
+namespace = "VerifiedLibraries.RustStd.RandomV4"
+v4_cc_id = 15
+v4_frame_size = 544
+v4_chunks = ["pad:16", "local:0:4", "pad:428", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved"]
+v4_dead_offsets = [0x54, 0x134, 0x1b8, 0x230, 0x2d4, 0x4b4]
+v4_callees = [
+  { sym_id = 0, cc_id = 21, stack_need = 0, target_kind = "sym", sym = "syscall" },
+]
+v4_data_refs = [
+  { sym_id = 1, target_kind = "atom", target_name = "std:208" },
+  { sym_id = 2, target_kind = "atom", target_name = "std:208", addend = 4 },
+]
+v4_got_pairs = [
+  { sym_id = 3, target_kind = "sym", target_name = "getrandom", weak = true },
+]
+
+[[fn]]
+atom = "rNvNtNtNtCsiKaSbYLw9fL_3std3sys6random5linux19hashmap_random_keysAtom"
+fn_name = "hashmapKeys"
+out = "Random/HashmapKeysV4.lean"
+namespace = "VerifiedLibraries.RustStd.RandomV4"
+v4_cc_id = 2
+v4_frame_size = 32
+v4_chunks = ["local:0:16", "saved", "saved"]
+v4_callees = [
+  { sym_id = 0, cc_id = 15, stack_need = 0, target_kind = "atom", atom_name = "std:56" },
+]
+
+[[fn]]
+atom = "rNCINvMs0_NtNtCsiKaSbYLw9fL_3std4sync4onceNtB8_4Once9call_onceNCNvNtBc_2rt7cleanup0E0BcAtom"
+fn_name = "rtCleanupClosureInit"
+out = "Rt/CleanupInitV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 5
+v4_frame_size = 96
+v4_chunks = ["local:0:32", "saved", "saved", "saved", "local:1:8", "saved", "saved", "saved", "saved"]
+v4_dead_offsets = [0x74, 0x8c, 0x1ac, 0x1b8, 0x1cc, 0x1dc]
+v4_callees = [
+  { sym_id = 0, cc_id = 16, stack_need = 0, target_kind = "sym", sym = "__aarch64_cas4_acq" },
+  { sym_id = 1, cc_id = 5, stack_need = 0, target_kind = "atom", atom_name = "std:12" },
+  { sym_id = 2, cc_id = 11, stack_need = 0, target_kind = "sym", sym = "__aarch64_swp4_rel" },
+  { sym_id = 3, cc_id = 5, stack_need = 0, target_kind = "atom", atom_name = "std:61" },
+]
+v4_data_refs = [
+  { sym_id = 0, target_kind = "atom", target_name = "std:169", addend = 56, sym_addend = 56 },
+  { sym_id = 0, target_kind = "atom", target_name = "std:169" },
+  { sym_id = 0, target_kind = "atom", target_name = "std:169", addend = 8, sym_addend = 8 },
+  { sym_id = 0, target_kind = "atom", target_name = "std:169", addend = 12, sym_addend = 12 },
+  { sym_id = 0, target_kind = "atom", target_name = "std:169", addend = 16, sym_addend = 16 },
+  { sym_id = 1, target_kind = "atom", target_name = "std:209", addend = 80, sym_addend = 80 },
+]
+v4_tls_desc_refs = [
+  { sym_id = 2, target_kind = "sym", target_name = "_RNvNtNtNtCsiKaSbYLw9fL_3std6thread7current2id2ID" },
+]
+
+[[fn]]
+atom = "rNSNvYNCINvMs0_NtNtCsiKaSbYLw9fL_3std4sync4onceNtBd_4Once9call_onceNCNvNtBh_2rt7cleanup0E0INtNtNtCs2kXltWtc1W_4core3ops8function6FnOnceTRNtBd_9OnceStateEE9call_once6vtableBhAtom"
+fn_name = "rtCleanupVtableShim"
+out = "Rt/CleanupV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 5
+v4_frame_size = 32
+v4_chunks = ["pad:8", "local:0:8", "saved", "saved"]
+v4_callees = [
+  { sym_id = 0, cc_id = 5, stack_need = 0, target_kind = "atom", atom_name = "rNCINvMs0_NtNtCsiKaSbYLw9fL_3std4sync4onceNtB8_4Once9call_onceNCNvNtBc_2rt7cleanup0E0BcAtomId" },
+]
+
+[[fn]]
+atom = "rNCINvMs0_NtNtCsiKaSbYLw9fL_3std4sync4onceNtB8_4Once9call_onceNCNvNtBc_2rt7cleanup0E0BcAtom"
+fn_name = "rtCleanupClosureUninit"
+out = "Rt/CleanupV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 5
+v4_frame_size = 96
+v4_chunks = ["local:0:32", "saved", "saved", "saved", "local:1:8", "saved", "saved", "saved", "saved"]
+v4_dead_offsets = [0x40, 0x48, 0x1ac]
+v4_callees = [
+  { sym_id = 0, cc_id = 5, stack_need = 0, target_kind = "atom", atom_name = "std:1" },
+  { sym_id = 1, cc_id = 5, stack_need = 0, target_kind = "atom", atom_name = "std:61" },
+]
+v4_data_refs = [
+  { sym_id = 0, target_kind = "atom", target_name = "std:169", addend = 56, sym_addend = 56 },
+  { sym_id = 1, target_kind = "atom", target_name = "std:209", addend = 80, sym_addend = 80 },
+]
+
+[[fn]]
+atom = "rNvNtCsiKaSbYLw9fL_3std2rt19lang_start_internalAtom"
+fn_name = "langStart"
+out = "Rt/LangStartV4.lean"
+namespace = "VerifiedLibraries.RustStd.RtV4"
+v4_cc_id = 26
+v4_frame_size = 256
+v4_max_callee_stack = 544
+v4_chunks = ["local:0:160", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved"]
+v4_dead_offsets = [0xc0, 0x20c, 0x224, 0x29c, 0x330, 0x3f0, 0x430, 0x46c, 0x474]
+v4_callees = [
+  { sym_id = 0, cc_id = 16, stack_need = 0, target_kind = "sym", sym = "__aarch64_cas8_relax" },
+  { sym_id = 1, cc_id = 16, stack_need = 64, target_kind = "sym", sym = "poll" },
+  { sym_id = 2, cc_id = 11, stack_need = 544, target_kind = "sym", sym = "signal" },
+  { sym_id = 3, cc_id = 6, stack_need = 400, target_kind = "sym", sym = "sysconf" },
+  { sym_id = 4, cc_id = 16, stack_need = 224, target_kind = "sym", sym = "sigaction" },
+  { sym_id = 5, cc_id = 6, stack_need = 208, target_kind = "atom", atom_name = "std:62" },
+  { sym_id = 6, cc_id = 25, stack_need = 96, target_kind = "sym", sym = "_RNvMs0_NtNtNtNtCsiKaSbYLw9fL_3std3sys4sync4once5futexNtB5_4Once4call" },
+  { sym_id = 7, cc_id = 1, stack_need = 0, target_kind = "sym", sym = "__errno_location" },
+  { sym_id = 8, cc_id = 16, stack_need = 0, target_kind = "sym", sym = "__aarch64_cas8_acq" },
+]
+v4_data_refs = [
+  { sym_id = 11, target_kind = "atom", target_name = "std:209", addend = 4, sym_addend = 4 },
+  { sym_id = 11, target_kind = "atom", target_name = "std:209", addend = 16, sym_addend = 16 },
+  { sym_id = 11, target_kind = "atom", target_name = "std:209", addend = 24, sym_addend = 24 },
+  { sym_id = 11, target_kind = "atom", target_name = "std:209", addend = 80, sym_addend = 80 },
+  { sym_id = 11, target_kind = "atom", target_name = "std:209", addend = 88, sym_addend = 88 },
+  { sym_id = 11, target_kind = "atom", target_name = "std:209", addend = 96, sym_addend = 96 },
+  { sym_id = 11, target_kind = "atom", target_name = "std:209", addend = 104, sym_addend = 104 },
+  { sym_id = 12, target_kind = "atom", target_name = "std:63" },
+  { sym_id = 13, target_kind = "atom", target_name = "std:199" },
+  { sym_id = 14, target_kind = "atom", target_name = "std:102" },
+  { sym_id = 15, target_kind = "atom", target_name = "std:165" },
+]
+v4_tls_desc_refs = [
+  { sym_id = 10, target_kind = "sym", target_name = "_RNvNtNtNtCsiKaSbYLw9fL_3std6thread7current2id2ID" },
+]
+v4_ind_callees = [
+  { off = 912, cc_id = 6, stack_need = 0 },
+]
+shards = 3
+
+[[fn]]
+atom = "rNvNtNtNtCsiKaSbYLw9fL_3std3sys3pal4unix14abort_internalAtom"
+fn_name = "abortInternal"
+out = "Rt/PanicAbortV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 0
+v4_frame_size = 16
+v4_chunks = ["saved", "saved"]
+v4_dead_offsets = [0xc]
+v4_callees = [
+  { sym_id = 0, target_kind = "sym", sym = "abort", cc_id = 0, stack_need = 0 },
+]
+
+[[fn]]
+atom = "rNvNtCsiKaSbYLw9fL_3std7process5abortAtom"
+fn_name = "stdProcessAbort"
+out = "Rt/PanicAbortV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 0
+v4_frame_size = 16
+v4_chunks = ["saved", "saved"]
+v4_dead_offsets = [0xc]
+v4_callees = [
+  { sym_id = 0, target_kind = "atom", atom_name = "rNvNtNtNtCsiKaSbYLw9fL_3std3sys3pal4unix14abort_internalAtom", cc_id = 0, stack_need = 0 },
+]
+
+[[fn]]
+atom = "rNvCs1njKG4L9aB3_7_rustc12_rust_abortAtom"
+fn_name = "rustAbort"
+out = "Rt/PanicAbortV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 0
+v4_frame_size = 16
+v4_chunks = ["saved", "saved"]
+v4_dead_offsets = [0xc]
+v4_callees = [
+  { sym_id = 0, target_kind = "sym", sym = "_RNvNtCsiKaSbYLw9fL_3std7process5abort", cc_id = 0, stack_need = 0 },
+]
+
+[[fn]]
+atom = "rNvCs1njKG4L9aB3_7_rustc18_rust_start_panicAtom"
+fn_name = "rustStartPanic"
+out = "Rt/PanicAbortV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 0
+v4_frame_size = 16
+v4_chunks = ["saved", "saved"]
+v4_dead_offsets = [0xc]
+v4_callees = [
+  { sym_id = 0, target_kind = "sym", sym = "_RNvCs1njKG4L9aB3_7___rustc12___rust_abort", cc_id = 0, stack_need = 0 },
+]
+
+[[fn]]
+atom = "rNvCs1njKG4L9aB3_7_rustc10rust_panicAtom"
+fn_name = "rustPanic"
+out = "Rt/PanicAbortV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 0
+v4_frame_size = 48
+v4_chunks = ["pad:32", "saved", "saved"]
+v4_dead_offsets = [0x10]
+v4_callees = [
+  { sym_id = 0, target_kind = "sym", sym = "_RNvCs1njKG4L9aB3_7___rustc18___rust_start_panic", cc_id = 0, stack_need = 0 },
+]
+
+[[fn]]
+atom = "rNvNtNtNtNtNtCsiKaSbYLw9fL_3std3sys3pal4unix14stack_overflow3imp12drop_handlerAtom"
+fn_name = "dropHandlerActive"
+out = "Rt/StackOverflowActiveV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 5
+v4_frame_size = 240
+v4_max_callee_stack = 64
+v4_chunks = ["pad:8", "local:0:24", "pad:56", "local:1:24", "pad:48", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved"]
+v4_dead_offsets = [0xd4, 0x114, 0x318, 0x338, 0x344, 0x360]
+v4_callees = [
+  { sym_id = 0, cc_id = 6, stack_need = 0, target_kind = "sym", sym = "getauxval" },
+  { sym_id = 1, cc_id = 11, stack_need = 48, target_kind = "sym", sym = "sigaltstack" },
+  { sym_id = 2, cc_id = 11, stack_need = 64, target_kind = "sym", sym = "munmap" },
+  { sym_id = 3, cc_id = 1, stack_need = 0, target_kind = "sym", sym = "__errno_location" },
+  { sym_id = 4, cc_id = 16, stack_need = 0, target_kind = "sym", sym = "__aarch64_cas4_acq" },
+  { sym_id = 5, cc_id = 16, stack_need = 0, target_kind = "sym", sym = "__aarch64_cas8_acq" },
+  { sym_id = 6, cc_id = 11, stack_need = 0, target_kind = "sym", sym = "__aarch64_swp4_rel" },
+]
+v4_data_refs = [
+  { sym_id = 0, target_kind = "atom", target_name = "std:209", addend = 40, sym_addend = 40 },
+  { sym_id = 0, target_kind = "atom", target_name = "std:209", addend = 64, sym_addend = 64 },
+  { sym_id = 0, target_kind = "atom", target_name = "std:209", addend = 72, sym_addend = 72 },
+  { sym_id = 0, target_kind = "atom", target_name = "std:209", addend = 88, sym_addend = 88 },
+]
+v4_got_pairs = [
+  { sym_id = 1, target_kind = "sym", target_name = "_RNvNtNtCsiKaSbYLw9fL_3std9panicking11panic_count18GLOBAL_PANIC_COUNT" },
+]
+
+[[fn]]
+atom = "rNvNtNtNtNtNtCsiKaSbYLw9fL_3std3sys3pal4unix14stack_overflow3imp12make_handlerAtom"
+fn_name = "makeHandlerMain"
+out = "Rt/StackOverflowMakeV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 6
+v4_frame_size = 144
+v4_max_callee_stack = 64
+v4_chunks = ["local:0:24", "pad:72", "saved", "saved", "saved", "pad:8", "saved", "saved"]
+v4_dead_offsets = [0x28, 0x164, 0x17c, 0x1d8]
+v4_callees = [
+  { sym_id = 0, cc_id = 11, stack_need = 48, target_kind = "sym", sym = "sigaltstack" },
+  { sym_id = 1, cc_id = 6, stack_need = 0, target_kind = "sym", sym = "getauxval" },
+  { sym_id = 2, cc_id = 31, stack_need = 64, target_kind = "sym", sym = "mmap" },
+  { sym_id = 3, cc_id = 16, stack_need = 32, target_kind = "sym", sym = "mprotect" },
+]
+v4_data_refs = [
+  { sym_id = 0, target_kind = "atom", target_name = "std:209", addend = 4, sym_addend = 4 },
+  { sym_id = 0, target_kind = "atom", target_name = "std:209", addend = 88, sym_addend = 88 },
+]
+
+[[fn]]
+atom = "rNvNtNtNtNtNtCsiKaSbYLw9fL_3std3sys3pal4unix14stack_overflow3imp12drop_handlerAtom"
+fn_name = "dropHandlerZero"
+out = "Rt/StackOverflowV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 5
+v4_frame_size = 240
+v4_chunks = ["pad:8", "local:0:24", "pad:128", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved"]
+v4_dead_offsets = [0x20, 0xd4, 0x114, 0x318, 0x338, 0x344, 0x360]
+v4_callees = [
+  { sym_id = 0, cc_id = 1, stack_need = 0, target_kind = "sym", sym = "__errno_location" },
+  { sym_id = 1, cc_id = 16, stack_need = 0, target_kind = "sym", sym = "__aarch64_cas4_acq" },
+  { sym_id = 2, cc_id = 16, stack_need = 0, target_kind = "sym", sym = "__aarch64_cas8_acq" },
+  { sym_id = 3, cc_id = 11, stack_need = 0, target_kind = "sym", sym = "__aarch64_swp4_rel" },
+]
+v4_data_refs = [
+  { sym_id = 0, target_kind = "atom", target_name = "std:209", addend = 40, sym_addend = 40 },
+  { sym_id = 0, target_kind = "atom", target_name = "std:209", addend = 64, sym_addend = 64 },
+  { sym_id = 0, target_kind = "atom", target_name = "std:209", addend = 72, sym_addend = 72 },
+]
+v4_got_pairs = [
+  { sym_id = 1, target_kind = "sym", target_name = "_RNvNtNtCsiKaSbYLw9fL_3std9panicking11panic_count18GLOBAL_PANIC_COUNT" },
+]
+
+[[fn]]
+atom = "rNvNtNtNtNtCs2kXltWtc1W_4core5slice4sort6stable5drift11sqrt_approxAtom"
+fn_name = "sqrtApprox"
+out = "Sort/SqrtApproxV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 6
+
+[[fn]]
+atom = "rNvNtNtCs2kXltWtc1W_4core3str5count23char_count_general_caseAtom"
+fn_name = "charCountGeneral"
+out = "Str/CharCountV4.lean"
+namespace = "VerifiedLibraries.RustStd.StrV4"
+v4_cc_id = 11
+v4_frame_size = 32
+v4_chunks = ["saved", "saved", "saved", "saved"]
+v4_dead_offsets = [0x3c]
+
+[[fn]]
+atom = "rNvNtNtCs2kXltWtc1W_4core3str5count14do_count_charsAtom"
+fn_name = "doCountChars"
+out = "Str/DoCountCharsV4.lean"
+namespace = "VerifiedLibraries.RustStd.StrV4"
+v4_cc_id = 11
+v4_frame_size = 32
+v4_chunks = ["saved", "saved", "saved", "saved"]
+v4_dead_offsets = [0x380]
+v4_inline_shards = 4
+
+[[fn]]
+atom = "rNvNtNtCs2kXltWtc1W_4core3str8converts9from_utf8Atom"
+fn_name = "fromUtf8"
+out = "Str/FromUtf8V4.lean"
+namespace = "VerifiedLibraries.RustStd.Str.FromUtf8V4"
+v4_cc_id = 52
+v4_data_refs = [
+  { sym_id = 0, target_kind = "atom", target_name = "core:122" },
+]
+
+[[fn]]
+atom = "rNvMsu_NtNtCs2kXltWtc1W_4core3str7patternNtB5_11StrSearcher3newAtom"
+fn_name = "strSearcherNew"
+out = "Str/StrSearcherNewV4.lean"
+namespace = "VerifiedLibraries.RustStd.StrV4"
+v4_cc_id = 54
+v4_frame_size = 112
+v4_chunks = ["saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved"]
+v4_dead_offsets = [0x8c, 0xa0, 0xc0, 0x20c, 0x2b8, 0x5c4, 0x5d0, 0x87c, 0x894]
+v4_callees = [
+  { sym_id = 0, cc_id = 16, stack_need = 0, target_kind = "sym", sym = "bcmp" },
+]
+v4_inline_shards = 2
+
+[[fn]]
+atom = "rNvMs0_NtNtNtNtCsiKaSbYLw9fL_3std3sys4sync4once5futexNtB5_4Once4callAtom"
+fn_name = "onceCall"
+out = "Sync/OnceV4.lean"
+namespace = "VerifiedLibraries.RustStd.SyncV4"
+v4_cc_id = 25
+v4_frame_size = 96
+v4_chunks = ["pad:8", "local:0:24", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved"]
+v4_dead_offsets = [0x6c, 0x8c, 0x12c, 0x170, 0x200, 0x218]
+v4_callees = [
+  { sym_id = 0, cc_id = 16, stack_need = 0, target_kind = "sym", sym = "__aarch64_cas4_acq" },
+  { sym_id = 1, cc_id = 11, stack_need = 0, target_kind = "sym", sym = "__aarch64_swp4_rel" },
+]
+v4_ind_callees = [
+  { off = 280, cc_id = 10, stack_need = 0 },
+]
+
+[[fn]]
+atom = "rNvMs0_NtNtNtNtCsiKaSbYLw9fL_3std3sys4sync4once5futexNtB5_4Once4callAtom"
+fn_name = "onceCallComplete"
+out = "Sync/OnceV4.lean"
+namespace = "VerifiedLibraries.RustStd.SyncV4"
+v4_cc_id = 25
+v4_frame_size = 96
+v4_chunks = ["pad:8", "local:0:24", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved"]
+v4_dead_offsets = [0x54, 0x8c, 0x170, 0x1e0]
+
+[[fn]]
+atom = "rNvNtNtNtCs2kXltWtc1W_4core7unicode12unicode_data2cf11lookup_slowAtom"
+fn_name = "cfLookupSlow"
+out = "Unicode/CfLookupSlowV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 6
+v4_data_refs = [
+  { sym_id = 0, target_kind = "atom", target_name = "core:135" },
+  { sym_id = 1, target_kind = "atom", target_name = "core:75" },
+]
+
+[[fn]]
+atom = "rNvNtNtNtCs2kXltWtc1W_4core7unicode12unicode_data13cn_planes_0_311lookup_slowAtom"
+fn_name = "cnLookupSlow"
+out = "Unicode/CnLookupSlowV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 6
+v4_data_refs = [
+  { sym_id = 0, target_kind = "atom", target_name = "core:132" },
+  { sym_id = 1, target_kind = "atom", target_name = "core:72" },
+]
+
+[[fn]]
+atom = "rNvNtNtNtCs2kXltWtc1W_4core7unicode12unicode_data28default_ignorable_code_point11lookup_slowAtom"
+fn_name = "defIgnLookupSlow"
+out = "Unicode/DefIgnLookupSlowV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 6
+v4_data_refs = [
+  { sym_id = 0, target_kind = "atom", target_name = "core:134" },
+  { sym_id = 1, target_kind = "atom", target_name = "core:74" },
+]
+
+[[fn]]
+atom = "rNvNtNtNtCs2kXltWtc1W_4core7unicode12unicode_data15grapheme_extend11lookup_slowAtom"
+fn_name = "graphemeLookupSlow"
+out = "Unicode/GraphemeLookupSlowV4.lean"
+namespace = "VerifiedLibraries.RustStd"
+v4_cc_id = 6
+v4_data_refs = [
+  { sym_id = 0, target_kind = "atom", target_name = "core:133" },
+  { sym_id = 1, target_kind = "atom", target_name = "core:73" },
+]
+
+[[fn]]
+atom = "rNvMs3_NtNtCs2kXltWtc1W_4core3ffi5c_strNtB5_4CStr6to_strAtom"
+fn_name = "cstrToStr"
+out = "Ffi/CStringV4.lean"
+namespace = "VerifiedLibraries.RustStd.FfiV4"
+v4_cc_id = 52
+v4_callees = [
+  { sym_id = 0, cc_id = 52, stack_need = 0, target_kind = "sym", sym = "_RNvNtNtCs2kXltWtc1W_4core3str8converts9from_utf8" },
+]
+
+[[fn]]
+atom = "rNvMs_NtNtCshlmZ2E5RoO1_5alloc3ffi5c_strNtB4_7CString19_from_vec_uncheckedAtom"
+fn_name = "cstringFromVecUnchecked"
+out = "Ffi/CStringV4.lean"
+namespace = "VerifiedLibraries.RustStd.FfiV4"
+v4_cc_id = 7
+v4_frame_size = 80
+v4_chunks = ["pad:8", "local:0:24", "saved", "saved", "saved", "saved", "saved", "saved"]
+v4_dead_offsets = [0x6c, 0xf8, 0x108, 0x114, 0x128]
+v4_callees = [
+  { sym_id = 0, cc_id = 21, stack_need = 0, target_kind = "sym", sym = "_RNvCs1njKG4L9aB3_7___rustc14___rust_realloc" },
+  { sym_id = 1, cc_id = 21, stack_need = 0, target_kind = "atom", atom_name = "alloc_cstring:0" },
+]
+
+[[fn]]
+atom = "rNvXs0_NvMs_NtNtCshlmZ2E5RoO1_5alloc3ffi5c_strNtBa_7CString3newReNtB5_11SpecNewImpl13spec_new_implAtom"
+fn_name = "cstringSpecNewStr"
+out = "Ffi/CStringV4.lean"
+namespace = "VerifiedLibraries.RustStd.FfiV4"
+v4_cc_id = 52
+v4_frame_size = 96
+v4_chunks = ["pad:8", "local:0:24", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved"]
+v4_dead_offsets = [0x104, 0x108, 0x114]
+v4_callees = [
+  { sym_id = 0, cc_id = 0, stack_need = 0, target_kind = "sym", sym = "_RNvCs1njKG4L9aB3_7___rustc35___rust_no_alloc_shim_is_unstable_v2" },
+  { sym_id = 1, cc_id = 11, stack_need = 0, target_kind = "sym", sym = "_RNvCs1njKG4L9aB3_7___rustc12___rust_alloc" },
+  { sym_id = 2, cc_id = 16, stack_need = 0, target_kind = "sym", sym = "memcpy" },
+  { sym_id = 3, cc_id = 17, stack_need = 0, target_kind = "sym", sym = "_RNvNtNtCs2kXltWtc1W_4core5slice6memchr14memchr_aligned" },
+  { sym_id = 4, cc_id = 7, stack_need = 80, target_kind = "sym", sym = "_RNvMs_NtNtCshlmZ2E5RoO1_5alloc3ffi5c_strNtB4_7CString19__from_vec_unchecked" },
+]
+
+# `core::io::error` custom errors & `drop_glue<Result<(), io::Error>>`
+[[fn]]
+atom = "rNvMs0_NtNtNtCs2kXltWtc1W_4core2io5error4reprNtB5_4Repr10new_customAtom"
+fn_name = "reprNewCustom"
+out = "Io/CustomErrorV4.lean"
+namespace = "VerifiedLibraries.RustStd.IoV4"
+v4_cc_id = 6
+
+[[fn]]
+atom = "rNvNtNtNtCs2kXltWtc1W_4core2io5error12os_functions16get_os_functionsAtom"
+fn_name = "getOsFunctions"
+out = "Io/CustomErrorV4.lean"
+namespace = "VerifiedLibraries.RustStd.IoV4"
+v4_cc_id = 1
+v4_got_pairs = [
+  { sym_id = 0, target_kind = "sym", target_name = "_RNvNtNtNtCs2kXltWtc1W_4core2io5error12os_functions12OS_FUNCTIONS" },
+]
+
+[[fn]]
+atom = "rNvXs9_NtNtCs2kXltWtc1W_4core2io5errorNtB5_6CustomNtNtNtB9_3ops4drop4Drop4dropAtom"
+fn_name = "customDrop"
+out = "Io/CustomErrorV4.lean"
+namespace = "VerifiedLibraries.RustStd.IoV4"
+v4_cc_id = 5
+v4_ind_callees = [
+  { off = 12, cc_id = 10, stack_need = 0 },
+]
+
+[[fn]]
+atom = "rNvXsd_NtNtCs2kXltWtc1W_4core2io5errorNtB5_11CustomOwnerNtNtNtB9_3ops4drop4Drop4dropAtom"
+fn_name = "customOwnerDrop"
+out = "Io/CustomErrorV4.lean"
+namespace = "VerifiedLibraries.RustStd.IoV4"
+v4_cc_id = 5
+v4_ind_callees = [
+  { off = 8, cc_id = 5, stack_need = 0 },
+]
+
+[[fn]]
+atom = "rINvNvNtNtCshlmZ2E5RoO1_5alloc2io5error21custom_owner_from_box12drop_box_rawNtNtNtCs2kXltWtc1W_4core2io5error6CustomEB8Atom"
+fn_name = "dropBoxRawCustom"
+out = "Io/CustomErrorV4.lean"
+namespace = "VerifiedLibraries.RustStd.IoV4"
+v4_cc_id = 5
+v4_frame_size = 32
+v4_chunks = ["saved", "saved", "saved", "saved"]
+v4_dead_offsets = [0x2c, 0x3c, 0x44]
+v4_callees = [
+  { sym_id = 0, cc_id = 5, stack_need = 0, target_kind = "sym", sym = "_RNvXs9_NtNtCs2kXltWtc1W_4core2io5errorNtB5_6CustomNtNtNtB9_3ops4drop4Drop4drop" },
+  { sym_id = 1, cc_id = 15, stack_need = 0, target_kind = "sym", sym = "_RNvCs1njKG4L9aB3_7___rustc14___rust_dealloc" },
+]
+
+[[fn]]
+atom = "rINvNvNtNtCshlmZ2E5RoO1_5alloc2io5error21custom_owner_from_box12drop_box_rawDNtNtCs2kXltWtc1W_4core5error5ErrorNtNtB1h_6marker4SendNtB1N_4SyncEL_EB8Atom"
+fn_name = "dropBoxRawDynError"
+out = "Io/CustomErrorV4.lean"
+namespace = "VerifiedLibraries.RustStd.IoV4"
+v4_cc_id = 10
+v4_frame_size = 48
+v4_chunks = ["saved", "saved", "saved", "pad:8", "saved", "saved"]
+v4_dead_offsets = [0x58, 0x6c, 0x74]
+v4_ind_callees = [
+  { off = 36, cc_id = 5, stack_need = 0 },
+]
+v4_callees = [
+  { sym_id = 0, cc_id = 15, stack_need = 0, target_kind = "sym", sym = "_RNvCs1njKG4L9aB3_7___rustc14___rust_dealloc" },
+]
+
+[[fn]]
+atom = "rNvNtNtCshlmZ2E5RoO1_5alloc2io5error21custom_owner_from_boxAtom"
+fn_name = "customOwnerFromBox"
+out = "Io/CustomErrorV4.lean"
+namespace = "VerifiedLibraries.RustStd.IoV4"
+v4_cc_id = 16
+v4_frame_size = 80
+v4_chunks = ["pad:8", "local:0:40", "saved", "saved", "saved", "pad:8"]
+v4_dead_offsets = [0x64, 0x74, 0x88]
+v4_data_refs = [
+  { sym_id = 0, target_kind = "atom", target_name = "alloc_io_error:0" },
+  { sym_id = 1, target_kind = "atom", target_name = "alloc_io_error:1" },
+]
+v4_callees = [
+  { sym_id = 2, cc_id = 0, stack_need = 0, target_kind = "sym", sym = "_RNvCs1njKG4L9aB3_7___rustc35___rust_no_alloc_shim_is_unstable_v2" },
+  { sym_id = 3, cc_id = 11, stack_need = 0, target_kind = "sym", sym = "_RNvCs1njKG4L9aB3_7___rustc12___rust_alloc" },
+]
+
+[[fn]]
+atom = "rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNtNvXsf_NtNtCshlmZ2E5RoO1_5alloc5boxed7convertINtBK_3BoxDNtNtB4_5error5ErrorNtNtB4_6marker4SendNtB1Q_4SyncEL_EINtNtB4_7convert4FromNtNtBM_6string6StringE4from11StringErrorECsiKaSbYLw9fL_3stdAtom"
+fn_name = "dropGlueStringError"
+out = "Io/CustomErrorV4.lean"
+namespace = "VerifiedLibraries.RustStd.IoV4"
+v4_cc_id = 5
+v4_callees = [
+  { sym_id = 0, cc_id = 15, stack_need = 0, target_kind = "sym", sym = "_RNvCs1njKG4L9aB3_7___rustc14___rust_dealloc" },
+]
+
+[[fn]]
+atom = "rINvMNtNtCshlmZ2E5RoO1_5alloc2io5errorNtNtNtCs2kXltWtc1W_4core2io5error5Error3newReECsiKaSbYLw9fL_3stdAtom"
+fn_name = "errorNewStr"
+out = "Io/CustomErrorV4.lean"
+namespace = "VerifiedLibraries.RustStd.IoV4"
+v4_cc_id = 16
+v4_frame_size = 48
+v4_chunks = ["saved", "saved", "saved", "saved", "saved", "saved"]
+v4_dead_offsets = [0x9c, 0xac, 0xb8, 0xd4]
+v4_data_refs = [
+  { sym_id = 0, target_kind = "atom", target_name = "std_io_error:8" },
+]
+v4_callees = [
+  { sym_id = 1, cc_id = 0, stack_need = 0, target_kind = "sym", sym = "_RNvCs1njKG4L9aB3_7___rustc35___rust_no_alloc_shim_is_unstable_v2" },
+  { sym_id = 2, cc_id = 11, stack_need = 0, target_kind = "sym", sym = "_RNvCs1njKG4L9aB3_7___rustc12___rust_alloc" },
+  { sym_id = 3, cc_id = 16, stack_need = 0, target_kind = "sym", sym = "memcpy" },
+  { sym_id = 4, cc_id = 16, stack_need = 80, target_kind = "sym", sym = "_RNvNtNtCshlmZ2E5RoO1_5alloc2io5error21custom_owner_from_box" },
+  { sym_id = 5, cc_id = 6, stack_need = 0, target_kind = "sym", sym = "_RNvMs0_NtNtNtCs2kXltWtc1W_4core2io5error4reprNtB5_4Repr10new_custom" },
+]
+
+[[fn]]
+atom = "rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNtNtNtB4_2io5error5ErrorECsiKaSbYLw9fL_3stdAtom"
+fn_name = "dropGlueIoError"
+out = "Io/CustomErrorV4.lean"
+namespace = "VerifiedLibraries.RustStd.IoV4"
+v4_cc_id = 5
+v4_frame_size = 32
+v4_chunks = ["local:0:16", "saved", "saved"]
+v4_callees = [
+  { sym_id = 0, cc_id = 5, stack_need = 0, target_kind = "sym", sym = "_RNvXsd_NtNtCs2kXltWtc1W_4core2io5errorNtB5_11CustomOwnerNtNtNtB9_3ops4drop4Drop4drop" },
+]
+
+[[fn]]
+atom = "rINvNtCs2kXltWtc1W_4core3ptr9drop_glueINtNtB4_6result6ResultuNtNtNtB4_2io5error5ErrorEECsiKaSbYLw9fL_3stdAtom"
+fn_name = "dropGlueResultIoError"
+out = "Io/CustomErrorV4.lean"
+namespace = "VerifiedLibraries.RustStd.IoV4"
+v4_cc_id = 5
+v4_frame_size = 32
+v4_chunks = ["local:0:16", "saved", "saved"]
+v4_callees = [
+  { sym_id = 0, cc_id = 5, stack_need = 0, target_kind = "sym", sym = "_RNvXsd_NtNtCs2kXltWtc1W_4core2io5errorNtB5_11CustomOwnerNtNtNtB9_3ops4drop4Drop4drop" },
+]
+
+# `core::unicode::white_space::lookup`, `<char>::is_assigned`, `<char>::escape_debug_ext`
+[[fn]]
+atom = "rNvNtNtNtCs2kXltWtc1W_4core7unicode12unicode_data11white_space6lookupAtom"
+fn_name = "whiteSpaceLookup"
+out = "Str/CharEscapeV4.lean"
+namespace = "VerifiedLibraries.RustStd.StrV4"
+v4_cc_id = 6
+v4_got_pairs = [
+  { sym_id = 0, target_kind = "sym", target_name = "_RNvNtNtNtCs2kXltWtc1W_4core7unicode12unicode_data11white_space14WHITESPACE_MAP" },
+]
+
+[[fn]]
+atom = "rNvMNtNtCs2kXltWtc1W_4core4char7methodsc11is_assignedAtom"
+fn_name = "charIsAssigned"
+out = "Str/CharEscapeV4.lean"
+namespace = "VerifiedLibraries.RustStd.StrV4"
+v4_cc_id = 6
+v4_frame_size = 16
+v4_chunks = ["saved", "saved"]
+v4_callees = [
+  { sym_id = 0, cc_id = 6, stack_need = 0, target_kind = "sym", sym = "_RNvNtNtNtCs2kXltWtc1W_4core7unicode12unicode_data13cn_planes_0_311lookup_slow" },
+]
+
+[[fn]]
+atom = "rNvMNtNtCs2kXltWtc1W_4core4char7methodsc16escape_debug_extAtom"
+fn_name = "charEscapeDebugExt"
+out = "Str/CharEscapeV4.lean"
+namespace = "VerifiedLibraries.RustStd.StrV4"
+v4_cc_id = 15
+v4_frame_size = 64
+v4_chunks = ["local:0:16", "saved", "saved", "saved", "pad:8", "saved", "saved"]
+v4_data_refs = [
+  { sym_id = 0, target_kind = "atom", target_name = "core:181" },
+  { sym_id = 1, target_kind = "atom", target_name = "core:182" },
+  { sym_id = 2, target_kind = "atom", target_name = "core:183" },
+]
+v4_callees = [
+  { sym_id = 3, cc_id = 6, stack_need = 16, target_kind = "atom", atom_name = "core:4" },
+  { sym_id = 4, cc_id = 6, stack_need = 0, target_kind = "atom", atom_name = "core:36" },
+  { sym_id = 5, cc_id = 6, stack_need = 0, target_kind = "sym", sym = "_RNvNtNtNtCs2kXltWtc1W_4core7unicode12unicode_data15grapheme_extend11lookup_slow" },
+  { sym_id = 6, cc_id = 6, stack_need = 0, target_kind = "sym", sym = "_RNvNtNtNtCs2kXltWtc1W_4core7unicode12unicode_data28default_ignorable_code_point11lookup_slow" },
+  { sym_id = 7, cc_id = 6, stack_need = 0, target_kind = "sym", sym = "_RNvNtNtNtCs2kXltWtc1W_4core7unicode12unicode_data2cf11lookup_slow" },
+]

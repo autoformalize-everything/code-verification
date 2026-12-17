@@ -12,20 +12,15 @@ module
 public import LibsignalBinary.Specifications.CryptoGames.KEM.MlKem
 public import Symbolic.Proofs.LegacyFromInit.ElfBinding
 public import BugInjection.Proofs.Spec.CliExec.CompHooks0Guard -- proof-setup: allow-public-import
-public import BugInjection.Proofs.Spec.CliExec.CompHooks0RealSha512 -- proof-setup: allow-public-import
 public import BugInjection.Proofs.Spec.CliExec.CompHooks0RealKyber -- proof-setup: allow-public-import
-public import BugInjection.Proofs.Spec.CliExec.CompHooks0RealMlkem -- proof-setup: allow-public-import
 public import BugInjection.Proofs.Spec.SyntheticKeepOpk.DefsI0
-public import BugInjection.Proofs.Spec.SyntheticKeepOpk.ImplTrace.X25519Cert -- proof-setup: allow-public-import
 public import BugInjection.Proofs.Spec.SyntheticKeepOpk.ImplTrace.KyberCertEnc -- proof-setup: allow-public-import
-public import BugInjection.Proofs.Spec.SyntheticKeepOpk.ImplTrace.MlkemCertLits -- proof-setup: allow-public-import
 import BugInjection.Proofs.Spec.CliExec.CompHooks0RealKeccak
 import BugInjection.Proofs.Spec.CliExec.CompHooks0RealKyberDefs
 import BugInjection.Proofs.Spec.CliExec.CompHooks0RealKyberKey
 import BugInjection.Proofs.Spec.CliExec.CompHooks0RealKyberMat01
 import BugInjection.Proofs.Spec.CliExec.CompHooks0RealKyberMat23
 import BugInjection.Proofs.Spec.CliExec.CompHooks0RealKyberSplit
-import BugInjection.Proofs.Spec.CliExec.CompHooks0RealMlkemDefs
 import BugInjection.Proofs.Spec.SyntheticKeepOpk.ImplTrace.Sha256CertDefs
 import BugInjection.Proofs.Spec.SyntheticKeepOpk.ImplTrace.Sha256Cert0
 import BugInjection.Proofs.Spec.SyntheticKeepOpk.ImplTrace.Sha256Cert1
@@ -34,22 +29,17 @@ import BugInjection.Proofs.Spec.SyntheticKeepOpk.ImplTrace.Sha256Cert3
 import BugInjection.Proofs.Spec.SyntheticKeepOpk.ImplTrace.Sha256Cert4
 import BugInjection.Proofs.Spec.SyntheticKeepOpk.ImplTrace.Sha256Cert5
 import BugInjection.Proofs.Spec.SyntheticKeepOpk.ImplTrace.KyberCertDec
-import BugInjection.Proofs.Spec.SyntheticKeepOpk.ImplTrace.MlkemCertMatA
-import BugInjection.Proofs.Spec.SyntheticKeepOpk.ImplTrace.MlkemCertMatB
-import BugInjection.Proofs.Spec.SyntheticKeepOpk.ImplTrace.MlkemCertRow
 
 /-!
-# Certified Real-Crypto Hybrid `PEParams` (`koRealHybrid = realP0`) for `KeepOpkCli`
+# Certified Real-Crypto Hybrid Primitive Tables for `KeepOpkCli`
 
 Combines the parallel `rfl_kernel` certificates across:
 * SHA-256 (`Sha256Cert0..5`, all 193 rows across `keepOpkSha256Bucket 0..63`),
-* X25519 (`X25519Cert` delegating fallback to `CompHooks0RealX25519`),
-* SHA-512 (`CompHooks0RealSha512.sha512CompressTabled`, zero new rows),
 * Kyber-1024 (`KyberCertEnc` / `KyberCertDec` delegating fallback to `CompHooks0RealKyber`),
-* ML-KEM-768 (`MlkemCert{MatA,MatB,Row}` delegating fallback to `CompHooks0RealMlkem`),
 
-and exports `keepOpkP0`, `realP0`, `koRealHybrid`, `realP0_eq_koHybrid : realP0 = koRealHybrid`,
-and the kernel checkers `checkInitEqKoReal`, `checkSendEqKoReal`, `checkRecvPrekeyEqKoReal`.
+and exports `koSha256CompressTabled`, `koSha256CompressTabled_eq_spqr`,
+`koKyberEncapsHybrid`, `koKyberEncapsHybrid_eq`, `koKyberDecapsHybrid`, and
+`koKyberDecapsHybrid_eq`.
 -/
 
 namespace Symbolic.BugInjection.Proofs.SyntheticKeepOpk.ImplTrace.RealHybrid
@@ -89,11 +79,6 @@ open Symbolic.BugInjection.Proofs.CliExec.CompHooks0RealKyberMat23 (kyber_mat_23
 open Symbolic.BugInjection.Proofs.CliExec.CompHooks0RealKyberSplit (
   checkKyberKeyLits checkKyberRow_of_split
 )
-open Symbolic.BugInjection.Proofs.CliExec.CompHooks0RealMlkem (mlkem768Hybrid mlkem768Hybrid_eq)
-open Symbolic.BugInjection.Proofs.CliExec.CompHooks0RealMlkemDefs (mlkemRowGivenMat_sound)
-open Symbolic.BugInjection.Proofs.CliExec.CompHooks0RealSha512 (
-  sha512CompressTabled sha512CompressTabled_eq_ref
-)
 open Symbolic.BugInjection.Proofs.SyntheticKeepOpk.DefsI0 (
   keepOpkHooks0 keepOpkSha256Bucket
 )
@@ -101,12 +86,6 @@ open Symbolic.BugInjection.Proofs.SyntheticKeepOpk.ImplTrace.KyberCertDec (ko_ky
 open Symbolic.BugInjection.Proofs.SyntheticKeepOpk.ImplTrace.KyberCertEnc (
   koKyberCt1 koKyberCt1_length koKyberE1 koKyberSs1 koKyberSs1_length ko_kyber_row1_enc_ok
 )
-open Symbolic.BugInjection.Proofs.SyntheticKeepOpk.ImplTrace.MlkemCertLits (
-  koMlkemDk1 koMlkemDk1_length koMlkemMat1Lit koMlkemRho1Lit koMlkemSeed1 koMlkemSeed1_length
-)
-open Symbolic.BugInjection.Proofs.SyntheticKeepOpk.ImplTrace.MlkemCertMatA (ko_mlkem_mat1_01_ok)
-open Symbolic.BugInjection.Proofs.SyntheticKeepOpk.ImplTrace.MlkemCertMatB (ko_mlkem_mat1_2_ok)
-open Symbolic.BugInjection.Proofs.SyntheticKeepOpk.ImplTrace.MlkemCertRow (ko_mlkem_row1_ok)
 open Symbolic.BugInjection.Proofs.SyntheticKeepOpk.ImplTrace.Sha256CertDefs (
   koShaBucket_ok_of_range koShaRowCertOk
 )
@@ -116,9 +95,6 @@ open Symbolic.BugInjection.Proofs.SyntheticKeepOpk.ImplTrace.Sha256Cert2 (ko_sha
 open Symbolic.BugInjection.Proofs.SyntheticKeepOpk.ImplTrace.Sha256Cert3 (ko_sha256_range3_ok)
 open Symbolic.BugInjection.Proofs.SyntheticKeepOpk.ImplTrace.Sha256Cert4 (ko_sha256_range4_ok)
 open Symbolic.BugInjection.Proofs.SyntheticKeepOpk.ImplTrace.Sha256Cert5 (ko_sha256_range5_ok)
-open Symbolic.BugInjection.Proofs.SyntheticKeepOpk.ImplTrace.X25519Cert (
-  koX25519DhFast koX25519DhFast_eq_ref koX25519PubFast koX25519PubFast_eq_ref
-)
 
 public section
 set_option autoImplicit false
@@ -336,99 +312,6 @@ theorem koKyberDecapsHybrid_eq : koKyberDecapsHybrid = kyber1024DecapsVec := by
   · simp only [Bool.not_eq_true] at h
     simp only [h, Bool.false_eq_true, ↓reduceIte]
     exact congrFun (congrFun kyberDecapsHybrid_eq sk) ct
-
-/-! ## 3. Certified ML-KEM-768 Hybrid (`koMlkem768Hybrid = mlkem768Incremental`) -/
-
-private theorem ko_mlkem_row1_unpacked :
-    (mlkem768Incremental.keyPair ⟨koMlkemSeed1, koMlkemSeed1_length⟩).toList = koMlkemDk1 ∧
-    mlkem768ValidPk ((koMlkemDk1.drop 2304).take 64) ((koMlkemDk1.drop 1152).take 1152) = true :=
-  mlkemRowGivenMat_sound ⟨koMlkemSeed1, koMlkemSeed1_length⟩ koMlkemDk1_length
-    ko_mlkem_mat1_01_ok ko_mlkem_mat1_2_ok ko_mlkem_row1_ok
-
-/-- Table-accelerated ML-KEM-768 covering `koMlkemSeed1` and delegating seed 0 (`mlkemSeed0`)
-to `CompHooks0RealMlkem.mlkem768Hybrid`. -/
-@[expose] noncomputable def koMlkem768Hybrid : MlKem where
-  keyPair seed :=
-    if seed.toList == koMlkemSeed1 then
-      ⟨koMlkemDk1, koMlkemDk1_length⟩
-    else
-      mlkem768Hybrid.keyPair seed
-  encaps1 := mlkem768Hybrid.encaps1
-  encaps2 := mlkem768Hybrid.encaps2
-  decaps := mlkem768Hybrid.decaps
-  validPk hdr ek :=
-    if hdr == (koMlkemDk1.drop 2304).take 64 && ek == (koMlkemDk1.drop 1152).take 1152 then
-      true
-    else
-      mlkem768Hybrid.validPk hdr ek
-
-theorem koMlkem768Hybrid_eq : koMlkem768Hybrid = mlkem768Incremental := by
-  obtain ⟨hkp1, hv1⟩ := ko_mlkem_row1_unpacked
-  have hkp : koMlkem768Hybrid.keyPair = mlkem768Incremental.keyPair := by
-    funext seed
-    unfold koMlkem768Hybrid
-    dsimp only
-    by_cases hs1 : (seed.toList == koMlkemSeed1) = true
-    · simp only [hs1, ↓reduceIte]
-      apply List.Vector.eq
-      have hveq : seed = ⟨koMlkemSeed1, koMlkemSeed1_length⟩ :=
-        List.Vector.eq seed _ (beq_iff_eq.mp hs1)
-      rw [vec_mk_toList, hveq, hkp1]
-    · simp only [Bool.not_eq_true] at hs1
-      simp only [hs1, Bool.false_eq_true, ↓reduceIte]
-      rw [mlkem768Hybrid_eq]
-  have hvp : koMlkem768Hybrid.validPk = mlkem768Incremental.validPk := by
-    funext hdr ek
-    unfold koMlkem768Hybrid
-    dsimp only
-    by_cases h : (hdr == (koMlkemDk1.drop 2304).take 64 &&
-                  ek == (koMlkemDk1.drop 1152).take 1152) = true
-    · simp only [h, ↓reduceIte]
-      have hv_eq : mlkem768Incremental.validPk = mlkem768ValidPk := rfl
-      obtain ⟨hh1, he1⟩ := (Bool.and_eq_true _ _).mp h
-      rw [hv_eq, beq_iff_eq.mp hh1, beq_iff_eq.mp he1, hv1]
-    · simp only [Bool.not_eq_true] at h
-      simp only [h, Bool.false_eq_true, ↓reduceIte]
-      rw [mlkem768Hybrid_eq]
-  have h1 : koMlkem768Hybrid =
-      { keyPair := koMlkem768Hybrid.keyPair
-        encaps1 := mlkem768Hybrid.encaps1
-        encaps2 := mlkem768Hybrid.encaps2
-        decaps := mlkem768Hybrid.decaps
-        validPk := koMlkem768Hybrid.validPk } := rfl
-  rw [h1, hkp, hvp, mlkem768Hybrid_eq]
-
-/-! ## 4. Assembled `keepOpkP0`, `realP0`, `koRealHybrid`, and Kernel Checkers -/
-
-/-- `PEParams` view of `keepOpkHooks0`. -/
-@[expose] def keepOpkP0 : PEParams := ⟨keepOpkHooks0.C, keepOpkHooks0.Q⟩
-
-/-- `PEParams` view of `realCliHooks`. -/
-@[expose] noncomputable def realP0 : PEParams := ⟨realCliHooks.C, realCliHooks.Q⟩
-
-/-- Certified table-accelerated `PEParams` equal to `realP0` for `KeepOpkCli`. -/
-@[expose] noncomputable def koRealHybrid : PEParams :=
-  ⟨{ F := koSha256CompressTabled
-     E := CryptoGames.AES256.aes256Enc
-     D := CryptoGames.AES256.aes256Dec
-     X := koX25519DhFast
-     pubKey := koX25519PubFast },
-   { F512 := sha512CompressTabled
-     encaps := koKyberEncapsHybrid
-     decaps := koKyberDecapsHybrid
-     K := koMlkem768Hybrid }⟩
-
-theorem realP0_eq_koHybrid : realP0 = koRealHybrid := by
-  unfold realP0 koRealHybrid realCliHooks
-  dsimp only
-  rw [koSha256CompressTabled_eq_spqr, koX25519DhFast_eq_ref, koX25519PubFast_eq_ref,
-      sha512CompressTabled_eq_ref, koKyberEncapsHybrid_eq, koKyberDecapsHybrid_eq,
-      koMlkem768Hybrid_eq]
-  rfl
-
-@[expose] noncomputable def checkInitEqKoReal := checkInitEqAt keepOpkP0 koRealHybrid
-@[expose] noncomputable def checkSendEqKoReal := checkSendEqAt keepOpkP0 koRealHybrid
-@[expose] noncomputable def checkRecvPrekeyEqKoReal := checkRecvPrekeyEqAt keepOpkP0 koRealHybrid
 
 end
 

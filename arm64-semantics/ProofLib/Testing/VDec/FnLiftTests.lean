@@ -12,7 +12,6 @@ module
 public import ProofLib.VDec.Lift.FnSound
 public import ProofLib.VDec.Lift.FnCert
 public import ProofLib.VDec.Lift.AbiBridge
-import ProofLib.VDec.Lift.LeafSound
 import ProofLib.VDec.IR.Loop
 import ProofLib.VDec.IR.SimdLib
 import ProofLib.VDec.IR.Tactics
@@ -1288,10 +1287,6 @@ private theorem ldstLo12_mismatchedWidth_rejected :
     (liftFn badCfg ldstLo12Rmw64Hints).isNone = true ∧
     checkFnDecompiled ldstLo12Rmw64Atom badCfg ldstLo12Rmw64Hints ldstLo12Rmw64IR = false := by
   decide +kernel
-
-/-- info: 'VDec.Lift.liftLeafAtom_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in
-#print axioms VDec.Lift.liftLeafAtom_sound
 
 /-! ## Expanded Instruction & Direct Tail-Call (`.jump26`) Regression Tests -/
 

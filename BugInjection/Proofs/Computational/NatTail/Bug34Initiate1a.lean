@@ -57,6 +57,7 @@ namespace BugInjection.Proofs.Computational.NatTail.Bug34Initiate1a
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
+open LibsignalBinary.Proofs.Runtime.Defs (openatCap)
 open AtomSep (
   SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved AbiCallOk
   CodeAtomLoaded RODataAtomLoaded StackBelow Reaches
@@ -924,7 +925,7 @@ private theorem bug34_load_sess_none_1fc_to_3b4 {onExit : ProcessOutcome → Pro
           ptsToUninit ((rb0.sp - 7408#64) + 0x5f0#64) 0x16a0 ∗
           CliAddressOwn m.Block remotePtr dqR rName rDev ∗
           DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗
-          fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa' sa' ∗ Keep) post) :
+          openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa' sa' ∗ Keep) post) :
     let spB := rb0.sp - 7408#64
     Reaches onExit (pl.atomAddr bug34InitiateAtom.id + 0x1fc#64)
       (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - 7392#64) rem ∗
@@ -933,7 +934,7 @@ private theorem bug34_load_sess_none_1fc_to_3b4 {onExit : ProcessOutcome → Pro
         ptsToUninit (spB + 0x5f0#64) 0x16a0 ∗
         CliAddressOwn m.Block remotePtr dqR rName rDev ∗
         DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗
-        fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa sa ∗ Keep) post := by
+        openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa sa ∗ Keep) post := by
   have _ := hctx.initiate
   have _ := hpl.no_veneers bug34InitiateAtom.id 0x2ec
   have _ := hpl.no_veneers bug34InitiateAtom.id 0x318
@@ -1175,7 +1176,7 @@ theorem bug34_prechecks_000_to_3b4 {onExit : ProcessOutcome → Prop} {pl : Link
             (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full chIdPeers ∗
           DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗
           PreKeyBundleOwn m.Block bundlePtr dqB bundle ∗
-          fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa1 sa1 ∗ Keep)
+          openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa1 sa1 ∗ Keep)
         (fun pc' => ⌜pc' = rb0.x30⌝ ∗ ∃ₛ rb',
           ⌜CalleeSavedPreserved rb0 rb'⌝ ∗ regsOwn rb' ∗ StackBelow rb0.sp (rem + 7392) ∗ Out)) :
     Reaches onExit (pl.atomAddr bug34InitiateAtom.id)
@@ -1185,7 +1186,7 @@ theorem bug34_prechecks_000_to_3b4 {onExit : ProcessOutcome → Prop} {pl : Link
           (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full chIdPeers ∗
         DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗
         PreKeyBundleOwn m.Block bundlePtr dqB bundle ∗
-        fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa0 sa0 ∗ Keep)
+        openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa0 sa0 ∗ Keep)
       (fun pc' => ⌜pc' = rb0.x30⌝ ∗ ∃ₛ rb',
         ⌜CalleeSavedPreserved rb0 rb'⌝ ∗ regsOwn rb' ∗ StackBelow rb0.sp (rem + 7392) ∗ Out) := by
   have _ := hctx.initiate
@@ -1414,7 +1415,7 @@ theorem bug34_prechecks_000_to_3b4 {onExit : ProcessOutcome → Prop} {pl : Link
         DirOwn m.Block (idPtr + 40#64)
           (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full chIdPeers ∗
         DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗
-        fdCredit 1 ∗ fsEntries dqFs entries ∗ Keep)
+        openatCap ∗ fsEntries dqFs entries ∗ Keep)
       sretPtr remotePtr localPtr sessPtr idPtr bundlePtr
       hpl hctx hm hproto hs hsp0 hf_le (by omega) hspk_sig hkpk_sig hkpk_len hspk_ok hkpk_ok
       (by omega) (by omega) hrV_sp rfl rfl

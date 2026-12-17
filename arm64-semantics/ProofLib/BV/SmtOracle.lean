@@ -193,11 +193,11 @@ def baseConstName (n : Name) : Name :=
 
 def isPStateName (n : Name) : Bool :=
   let n := baseConstName n
-  n == `Arm64.PState || n == `PState
+  n == `AsmCore.PState || n == `Arm64.PState || n == `PState
 
 def isCondCodeName (n : Name) : Bool :=
   let n := baseConstName n
-  n == `Arm64.CondCode || n == `CondCode
+  n == `AsmCore.CondCode || n == `Arm64.CondCode || n == `CondCode
 
 partial def evalConcreteNat? (e : Expr) (finEnv : Std.HashMap FVarId Nat) : MetaM (Option Nat) := do
   let e := e.consumeMData
@@ -799,9 +799,11 @@ partial def analyzeExpr (e : Expr) (finEnv : Std.HashMap FVarId Nat) (prof : For
       return { p with allArithReducible := false }
     | .const n _ =>
       let n := baseConstName n
-      if n == `AtomSep.AddWithCarry || n == `Arm64.AddWithCarry32 || n == `Arm64.AddWithCarry64 ||
+      if n == `AtomSep.AddWithCarry || n == `AsmCore.AddWithCarry32 || n == `AsmCore.AddWithCarry64 ||
+         n == `Arm64.AddWithCarry32 || n == `Arm64.AddWithCarry64 ||
          n == `AtomSep.subPState || n == `AtomSep.addPState || n == `AtomSep.logicalPState ||
-         n == `AtomSep.adcPState || n == `AtomSep.sbcPState || n == `Arm64.ConditionHolds then
+         n == `AtomSep.adcPState || n == `AtomSep.sbcPState ||
+         n == `AsmCore.ConditionHolds || n == `Arm64.ConditionHolds then
         p := { p with hasBitwiseOp := true, allArithReducible := false }
       for a in args do
         if !(← isType a) && !(← isProof a) then
@@ -1835,8 +1837,9 @@ partial def encodePState (e : Expr) : EncM (String × String × String × String
             match addWithCarryBvSmt w x y c with
             | .prod _ (.pstate fn' fz fc fv) => return (fn', fz, fc, fv)
             | _ => return ("false", "false", "false", "false")
-          else if (iname == `Arm64.AddWithCarry32 || iname == `Arm64.AddWithCarry64) && iargs.size == 3 then
-            let w := if iname == `Arm64.AddWithCarry32 then 32 else 64
+          else if (iname == `AsmCore.AddWithCarry32 || iname == `AsmCore.AddWithCarry64 ||
+                   iname == `Arm64.AddWithCarry32 || iname == `Arm64.AddWithCarry64) && iargs.size == 3 then
+            let w := if iname == `AsmCore.AddWithCarry32 || iname == `Arm64.AddWithCarry32 then 32 else 64
             let x ← encodeBv iargs[0]! w
             let y ← encodeBv iargs[1]! w
             let c ← encodeBool iargs[2]!
@@ -2027,7 +2030,7 @@ partial def encodeBool (e : Expr) : EncM String := do
       else return (← abstractExpr e .bool).asScalar
     | .const n _ =>
       let n := baseConstName n
-      if n == `Arm64.ConditionHolds && args.size == 2 then
+      if (n == `AsmCore.ConditionHolds || n == `Arm64.ConditionHolds) && args.size == 2 then
         let cExpr ← whnf args[0]!
         let (pn, pz, pc, pv) ← encodePState args[1]!
         match cExpr.getAppFn.consumeMData with
@@ -2035,11 +2038,14 @@ partial def encodeBool (e : Expr) : EncM String := do
           if let some res := condHoldsSmt cn pn pz pc pv then return res
           else return (← abstractExpr e .bool).asScalar
         | _ => return (← abstractExpr e .bool).asScalar
-      else if (n == `Arm64.PState.n || n == `Arm64.PState.z || n == `Arm64.PState.c || n == `Arm64.PState.v) && args.size == 1 then
+      else if (n == `AsmCore.PState.n || n == `AsmCore.PState.z || n == `AsmCore.PState.c || n == `AsmCore.PState.v ||
+               n == `Arm64.PState.n || n == `Arm64.PState.z || n == `Arm64.PState.c || n == `Arm64.PState.v) && args.size == 1 then
         let (pn, pz, pc, pv) ← encodePState args[0]!
         return match n with
-          | `Arm64.PState.n => pn | `Arm64.PState.z => pz
-          | `Arm64.PState.c => pc | _ => pv
+          | `AsmCore.PState.n | `Arm64.PState.n => pn
+          | `AsmCore.PState.z | `Arm64.PState.z => pz
+          | `AsmCore.PState.c | `Arm64.PState.c => pc
+          | _ => pv
       else return (← abstractExpr e .bool).asScalar
     | _ => return (← abstractExpr e .bool).asScalar
 
@@ -2351,8 +2357,9 @@ partial def encodeExpr (e : Expr) (sort : SmtSort) : EncM SmtVal := do
           let y ← encodeBv args[2]! w
           let c ← encodeBool args[3]!
           return addWithCarryBvSmt w x y c
-      else if (n == `Arm64.AddWithCarry32 || n == `Arm64.AddWithCarry64) && args.size == 3 then
-        let w := if n == `Arm64.AddWithCarry32 then 32 else 64
+      else if (n == `AsmCore.AddWithCarry32 || n == `AsmCore.AddWithCarry64 ||
+               n == `Arm64.AddWithCarry32 || n == `Arm64.AddWithCarry64) && args.size == 3 then
+        let w := if n == `AsmCore.AddWithCarry32 || n == `Arm64.AddWithCarry32 then 32 else 64
         let x ← encodeBv args[0]! w
         let y ← encodeBv args[1]! w
         let c ← encodeBool args[2]!

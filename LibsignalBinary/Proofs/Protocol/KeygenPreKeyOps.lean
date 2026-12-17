@@ -114,7 +114,7 @@ open LibsignalBinary.Proofs.Protocol.PoolAlloc5d (
   DeserPoolBPred deserPoolPred_pe_se_floor deserPoolPred_alloc_slotted
 )
 open LibsignalBinary.Proofs.Protocol.PoolAlloc5c1 (
-  DeserPoolHeap DeserHeap0 deserHeap0_mono mkDeserPoolIface
+  DeserPoolHeap DeserHeap0 deserHeap0_mono mkDeserPoolIface mkDeserPoolIface_ctx
 )
 open LibsignalBinary.Proofs.Protocol.PoolAlloc5c1a (mallocCost_le_floor_add_pool)
 open LibsignalBinary.Proofs.Protocol.SessionClone0 (memcpy_in_rt)
@@ -730,7 +730,9 @@ private theorem rust_dealloc_deserHeap0_slotted_sym_ok
       (freeDeserSlottedSpec γ pl ptr req gid0 ma0 m0 paFloor saFloor remPhys remSlots6400) := by
   let mD := mkDeserPoolIface hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ
     gid0 ma0 m0 paFloor saFloor 0 0 remPhys remSlots6400
-  have h := rust_dealloc_block_in_runtime_ctx (onExit := onExit) mD ptr req 0 0 hplR hrt hm
+  have hmD : ctx ⊢ mD.Ctx := by
+    dsimp only [mD]; rw [mkDeserPoolIface_ctx]; exact hm
+  have h := rust_dealloc_block_in_runtime_ctx (onExit := onExit) mD ptr req 0 0 hplR hrt hmD
   simpa only [freeBlockBudgetSpec, freeDeserSlottedSpec, mD, mkDeserPoolIface, DeserHeap0,
     href0, Nat.add_zero] using h
 

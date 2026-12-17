@@ -42,15 +42,14 @@ open _root_.ReductionDsl (Ty Var Expr Comp Env)
 open _root_.SignalPqxdh.LegacyCosted (pqSig pqxdhOps pqPrimIface B PTag)
 open _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf (Ext v bindV letV caseOptV findMV
   idealAuthSessionTy handshakeHdrTy queryPrim matchIdealHC matchIdealAuthHandshakeC p8PeerTy
-  idealShadowTy
-  iasIkAPk iasEkAPk iasPeerIkPk iasPeerSpkPk iasPeerOpkPk? iasPeerPqspkPk iasKemCt hdrIkAPk hdrEkAPk
-  hdrKemCt)
+  idealShadowTy iasIkAPk iasEkAPk iasPeerIkPk iasPeerSpkPk iasPeerOpkPk? iasPeerPqspkPk iasKemCt
+  hdrIkAPk hdrEkAPk hdrKemCt)
 open Computational.Proofs.ReductionDsl.QueryEmul (Emul CRel CElim)
 open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndPrimElim (primElim0)
-open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndHoistRefine (
-  simulateQ_findML qPow8_eval_elim)
-open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthHandshakeHoistRefine
-  (pow8Q skipOnly_pow8)
+open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndHoistRefine (simulateQ_findML
+  qPow8_eval_elim)
+open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthHandshakeHoistRefine (pow8Q
+  skipOnly_pow8)
 
 /-! ## Values -/
 
@@ -77,28 +76,23 @@ open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthHandshakeHoistRe
 theorem shElimInv_emulInv (P : Primitives) {sh : idealShadowTy.denote}
     {idealS : (Ty.list idealAuthSessionTy : Ty pqSig).denote} (h : ShElimInv P sh idealS) :
     ShEmulInv sh idealS := by
-  rw [ShElimInv] at h; subst h
+  rw [ShElimInv] at h
+  subst h
   induction idealS with
   | nil => exact .nil
-  | cons e es ih =>
-    refine .cons ⟨rfl, ?_⟩ ih
-    simp [p8e]
+  | cons _ _ ih => exact .cons ⟨rfl, by simp [p8e]⟩ ih
 
 /-! ## `Ext`/`v` evaluation -/
 
-@[simp] theorem v_eval_cons {Γ Δ : List (Ty pqSig)} {σ τ : Ty pqSig} [Ext Γ Δ]
-    (x : Var Γ τ) (a : σ.denote) (env : Env Δ) :
+@[simp] theorem v_eval_cons {Γ Δ : List (Ty pqSig)} {σ τ : Ty pqSig} [Ext Γ Δ] (x : Var Γ τ) (a : σ.denote)
+    (env : Env Δ) :
     (@v Γ (σ :: Δ) τ Ext.step x).eval (.cons a env) = (v x).eval env := rfl
-
 @[simp] theorem v_zero_eval {Γ : List (Ty pqSig)} {τ : Ty pqSig} (a : τ.denote) (env : Env Γ) :
     (@v (τ :: Γ) (τ :: Γ) τ Ext.refl .zero).eval (.cons a env) = a := rfl
-
-theorem get_cons_succ {Γ : List (Ty pqSig)} {σ τ : Ty pqSig} (a : σ.denote) (ρ : Env Γ)
-    (w : Var Γ τ) : (Env.cons a ρ).get (.succ w) = ρ.get w := rfl
-
+theorem get_cons_succ {Γ : List (Ty pqSig)} {σ τ : Ty pqSig} (a : σ.denote) (ρ : Env Γ) (w : Var Γ τ) :
+    (Env.cons a ρ).get (.succ w) = ρ.get w := rfl
 theorem get_cons_zero {Γ : List (Ty pqSig)} {σ : Ty pqSig} (a : σ.denote) (ρ : Env Γ) :
     (Env.cons a ρ).get .zero = a := rfl
-
 theorem ext_refl_wk {Γ : List (Ty pqSig)} {τ : Ty pqSig} (x : Var Γ τ) :
     @Ext.wk Γ Γ _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Ext.refl τ x = x := rfl
 
@@ -108,16 +102,14 @@ theorem mem_support_pow8 {Γ : List (Ty pqSig)} (e : Expr pqxdhOps Γ PTag.pow8.
     (u : (B 32 : Ty pqSig).denote) : u ∈ support ((queryPrim PTag.pow8 e).eval env) := by
   simp [queryPrim, Comp.eval, pqPrimIface, PTag.dec, PTag.enc]
 
-@[simp] theorem pow8_elim (P : Primitives) {Γ : List (Ty pqSig)} (e : Expr pqxdhOps Γ PTag.pow8.dom)
-    (env : Env Γ) :
+@[simp] theorem pow8_elim (P : Primitives) {Γ : List (Ty pqSig)} (e : Expr pqxdhOps Γ PTag.pow8.dom) (env : Env Γ) :
     simulateQ (primElim0 P) ((queryPrim PTag.pow8 e).eval env) = pure (P.pow8 (e.eval env)) := by
   simp [queryPrim, Comp.eval, pqPrimIface, PTag.enc, PTag.dec, primElim0,
     Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndPrimElim.primVal]
 
 /-- Equal evaluations emulate each other. -/
 theorem emul_of_eq {α : Type} {x y : OracleComp _root_.SignalPqxdh.PrimBaseSpec α}
-    (h : x = y) : Emul pow8Q (· = ·) x y :=
-  h ▸ Emul.rfl' x
+    (h : x = y) : Emul pow8Q (· = ·) x y := h ▸ Emul.rfl' x
 
 /-- Bind of equal prefixes. -/
 theorem emul_bind_eq {α β : Type} {x y : OracleComp _root_.SignalPqxdh.PrimBaseSpec α}
@@ -128,18 +120,17 @@ theorem emul_bind_eq {α β : Type} {x y : OracleComp _root_.SignalPqxdh.PrimBas
 /-- `findML` along a mapped list (pointwise-related predicates). -/
 theorem findML_map_hom {m : Type → Type} [Monad m] [LawfulMonad m] {α₁ α₂ : Type}
     (g : α₁ → α₂) (p₁ : α₁ → m Bool) (p₂ : α₂ → m Bool) (hp : ∀ x, p₂ (g x) = p₁ x) :
-    ∀ xs : List α₁, _root_.ReductionDsl.findML p₂ (xs.map g) =
-      Option.map g <$> _root_.ReductionDsl.findML p₁ xs
-  | [] => by simp [_root_.ReductionDsl.findML]
+    ∀ xs : List α₁, _root_.ReductionDsl.findML p₂ (xs.map g) = Option.map g <$> _root_.ReductionDsl.findML p₁ xs
+  | [] => by
+    simp [_root_.ReductionDsl.findML]
   | x :: xs => by
     simp only [List.map_cons, _root_.ReductionDsl.findML, hp x, map_bind]
-    exact bind_congr fun b => by cases b; exact findML_map_hom g p₁ p₂ hp xs; simp
+    exact bind_congr fun b => by
+      cases b
+      exact findML_map_hom g p₁ p₂ hp xs
+      simp
 
-/-! ## `matchIdealHC`
-
-Both matchers are first rewritten (by `rfl`) to their evaluation in a canonical context
-(`semH` / `semO`), a function of the evaluated arguments only. The atoms are then proved on these
-value-level forms, where every `Expr.eval` reduces by `dsimp`. -/
+/-! ## `matchIdealHC` -/
 
 section Match
 
@@ -176,21 +167,18 @@ variable {Γ₁ Γ₂ Γ₃ Γ₄ Γ₅ Γ₆ Δ : List (Ty pqSig)}
 
 theorem matchIdealAuthHandshakeC_eval (ikB : Var Γ₁ (B 32)) (spkB : Var Γ₂ (B 32))
     (opkB? : Var Γ₃ (.opt (B 32))) (pqspkB : Var Γ₄ (B 1568)) (hdr : Var Γ₅ handshakeHdrTy)
-    (s : Var Γ₆ idealAuthSessionTy)
-    [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ] [Ext Γ₅ Δ] [Ext Γ₆ Δ] (env : Env Δ) :
+    (s : Var Γ₆ idealAuthSessionTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ] [Ext Γ₅ Δ] [Ext Γ₆ Δ] (env : Env Δ) :
     (matchIdealAuthHandshakeC ikB spkB opkB? pqspkB hdr s).eval env =
-      semO ((v ikB).eval env) ((v spkB).eval env) ((v opkB?).eval env) ((v pqspkB).eval env)
-        ((v hdr).eval env) ((v s).eval env) :=
-  rfl
+      semO ((v ikB).eval env) ((v spkB).eval env) ((v opkB?).eval env) ((v pqspkB).eval env) ((v hdr).eval env)
+        ((v s).eval env) := rfl
 
 theorem matchIdealHC_eval (ikB : Var Γ₁ (B 32)) (spkB : Var Γ₂ (B 32))
     (opkB? : Var Γ₃ (.opt (B 32))) (pqspkB : Var Γ₄ (B 1568)) (hdr : Var Γ₅ handshakeHdrTy)
-    (s : Var Γ₆ (.prod idealAuthSessionTy p8PeerTy))
-    [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ] [Ext Γ₅ Δ] [Ext Γ₆ Δ] (env : Env Δ) :
+    (s : Var Γ₆ (.prod idealAuthSessionTy p8PeerTy)) [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ] [Ext Γ₅ Δ] [Ext Γ₆ Δ]
+      (env : Env Δ) :
     (matchIdealHC ikB spkB opkB? pqspkB hdr s).eval env =
-      semH ((v ikB).eval env) ((v spkB).eval env) ((v opkB?).eval env) ((v pqspkB).eval env)
-        ((v hdr).eval env) ((v s).eval env) :=
-  rfl
+      semH ((v ikB).eval env) ((v spkB).eval env) ((v opkB?).eval env) ((v pqspkB).eval env) ((v hdr).eval env)
+        ((v s).eval env) := rfl
 
 /-- **Query side.** On a related shadow entry the hoisted matcher emulates the original: the
 original's extra `pow8` queries on the peer slots are answered by the stored images. -/
@@ -199,27 +187,21 @@ theorem semMatch_emul (ik spk : (B 32 : Ty pqSig).denote) (opk : (Ty.opt (B 32) 
     (x : (Ty.prod idealAuthSessionTy p8PeerTy : Ty pqSig).denote) (s : idealAuthSessionTy.denote)
     (h : shEntryRel x s) :
     Emul pow8Q (· = ·) (semH ik spk opk pq hdr x) (semO ik spk opk pq hdr s) := by
-  obtain ⟨s0, t1, t2, t3⟩ := x
+  obtain ⟨⟨_, _, _, _, o, _⟩, t1, t2, t3⟩ := x
   obtain ⟨rfl, hsome⟩ := h
-  obtain ⟨a1, a2, a3, a4, o, rest⟩ := s0
   simp only [semH, semO, matchIdealHC, matchIdealAuthHandshakeC, bindV, caseOptV, Comp.eval]
-  refine emul_bind_eq rfl fun pIk1 => emul_bind_eq rfl fun pIk2 =>
-    emul_bind_eq rfl fun pPeerIk1 => ?_
-  refine Emul.right_bind (skipOnly_pow8 _ _) t1 (mem_support_pow8 _ _ _) ?_
-  refine emul_bind_eq rfl fun pSpk1 => ?_
-  refine Emul.right_bind (skipOnly_pow8 _ _) t2 (mem_support_pow8 _ _ _) ?_
-  refine Emul.bind (r := (· = ·)) ?_ fun a' a (ha : a' = a) => ?_
-  · dsimp only [Expr.eval, v, Env.get, Ext.step, Ext.refl]
-    rcases opk with _ | pk1 <;> rcases t3 with _ | pk2' <;> rcases o with _ | pk2 <;>
-      simp only [Option.isSome_none, Option.isSome_some, Bool.false_eq_true,
-        Bool.true_eq_false] at hsome
-    · exact Emul.pure rfl
-    · exact Emul.pure rfl
-    · exact Emul.pure rfl
-    · exact emul_bind_eq rfl fun q1 =>
-        Emul.right_bind (skipOnly_pow8 _ _) pk2' (mem_support_pow8 _ _ _) (Emul.pure rfl)
-  · subst ha
-    exact emul_bind_eq rfl fun _ => emul_bind_eq rfl fun _ => Emul.pure rfl
+  refine emul_bind_eq rfl fun _ => emul_bind_eq rfl fun _ => emul_bind_eq rfl fun _ =>
+    Emul.right_bind (skipOnly_pow8 _ _) t1 (mem_support_pow8 _ _ _)
+      (emul_bind_eq rfl fun _ => Emul.right_bind (skipOnly_pow8 _ _) t2 (mem_support_pow8 _ _ _)
+        (Emul.bind (r := (· = ·)) ?_ fun _ _ ha => ha ▸ emul_bind_eq rfl fun _ => emul_bind_eq rfl fun _ =>
+          Emul.pure rfl))
+  dsimp only [Expr.eval, v, Env.get, Ext.step, Ext.refl]
+  rcases opk with _ | _ <;> rcases t3 with _ | pk2' <;> rcases o with _ | _ <;>
+    simp only [Option.isSome_none, Option.isSome_some, Bool.false_eq_true, Bool.true_eq_false] at hsome
+  · exact Emul.pure rfl
+  · exact Emul.pure rfl
+  · exact Emul.pure rfl
+  · exact emul_bind_eq rfl fun _ => Emul.right_bind (skipOnly_pow8 _ _) pk2' (mem_support_pow8 _ _ _) (Emul.pure rfl)
 
 set_option linter.unusedSimpArgs false in
 /-- **Advantage side.** On the `p8e P` image of an entry, eliminating `pow8` by `P` makes the two
@@ -229,62 +211,47 @@ theorem semMatch_elim (P : Primitives) (ik spk : (B 32 : Ty pqSig).denote)
     (hdr : handshakeHdrTy.denote) (s : idealAuthSessionTy.denote) :
     simulateQ (primElim0 P) (semH ik spk opk pq hdr (p8e P s)) =
       simulateQ (primElim0 P) (semO ik spk opk pq hdr s) := by
-  obtain ⟨a1, a2, a3, a4, o, rest⟩ := s
-  simp only [semH, semO, matchIdealHC, matchIdealAuthHandshakeC, bindV, caseOptV, Comp.eval,
-    simulateQ_bind]
+  obtain ⟨_, _, _, _, o, _⟩ := s
+  simp only [semH, semO, matchIdealHC, matchIdealAuthHandshakeC, bindV, caseOptV, Comp.eval, simulateQ_bind]
   repeat (first | rw [pow8_elim] | rw [pure_bind])
   dsimp only [v, Expr.eval, Env.get, get_cons_succ, get_cons_zero, ext_refl_wk, Ext.refl, p8e,
-    iasIkAPk, iasEkAPk,
-    iasPeerIkPk, iasPeerSpkPk, iasPeerOpkPk?, iasPeerPqspkPk, iasKemCt, hdrIkAPk, hdrEkAPk,
-    hdrKemCt]
-  rcases opk with _ | pk1 <;> rcases o with _ | pk2
-  all_goals simp only [simulateQ_bind, simulateQ_pure, pure_bind]
-  all_goals repeat (first | rw [pow8_elim] | rw [pure_bind])
-  all_goals try dsimp only [v, Expr.eval, Env.get, get_cons_succ, get_cons_zero, ext_refl_wk,
-    Ext.refl, iasIkAPk, iasEkAPk,
-    iasPeerIkPk, iasPeerSpkPk, iasPeerOpkPk?, iasPeerPqspkPk, iasKemCt, hdrIkAPk, hdrEkAPk,
-    hdrKemCt]
-  all_goals rfl
+    iasIkAPk, iasEkAPk, iasPeerIkPk, iasPeerSpkPk, iasPeerOpkPk?, iasPeerPqspkPk, iasKemCt, hdrIkAPk, hdrEkAPk,
+      hdrKemCt]
+  rcases opk with _ | _ <;> rcases o with _ | _ <;>
+    (simp only [simulateQ_bind, simulateQ_pure, pure_bind]
+     repeat (first | rw [pow8_elim] | rw [pure_bind])
+     try dsimp only [v, Expr.eval, Env.get, get_cons_succ, get_cons_zero, ext_refl_wk, Ext.refl,
+       iasIkAPk, iasEkAPk, iasPeerIkPk, iasPeerSpkPk, iasPeerOpkPk?, iasPeerPqspkPk, iasKemCt, hdrIkAPk, hdrEkAPk,
+         hdrKemCt]
+     rfl)
 
-theorem matchIdeal_emul
-    (ikB : Var Γ₁ (B 32)) (spkB : Var Γ₂ (B 32)) (opkB? : Var Γ₃ (.opt (B 32)))
+theorem matchIdeal_emul (ikB : Var Γ₁ (B 32)) (spkB : Var Γ₂ (B 32)) (opkB? : Var Γ₃ (.opt (B 32)))
     (pqspkB : Var Γ₄ (B 1568)) (hdr : Var Γ₅ handshakeHdrTy) (s : Var Γ₆ idealAuthSessionTy)
     [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ] [Ext Γ₅ Δ] [Ext Γ₆ Δ]
     {Γ₁' Γ₂' Γ₃' Γ₄' Γ₅' Γ₆' Δ' : List (Ty pqSig)}
     (ikB' : Var Γ₁' (B 32)) (spkB' : Var Γ₂' (B 32)) (opkB?' : Var Γ₃' (.opt (B 32)))
-    (pqspkB' : Var Γ₄' (B 1568)) (hdr' : Var Γ₅' handshakeHdrTy)
-    (s' : Var Γ₆' (.prod idealAuthSessionTy p8PeerTy))
-    [Ext Γ₁' Δ'] [Ext Γ₂' Δ'] [Ext Γ₃' Δ'] [Ext Γ₄' Δ'] [Ext Γ₅' Δ'] [Ext Γ₆' Δ']
-    (env : Env Δ) (env' : Env Δ')
+    (pqspkB' : Var Γ₄' (B 1568)) (hdr' : Var Γ₅' handshakeHdrTy) (s' : Var Γ₆' (.prod idealAuthSessionTy p8PeerTy))
+    [Ext Γ₁' Δ'] [Ext Γ₂' Δ'] [Ext Γ₃' Δ'] [Ext Γ₄' Δ'] [Ext Γ₅' Δ'] [Ext Γ₆' Δ'] (env : Env Δ) (env' : Env Δ')
     (hik : (v ikB').eval env' = (v ikB).eval env) (hspk : (v spkB').eval env' = (v spkB).eval env)
-    (hopk : (v opkB?').eval env' = (v opkB?).eval env)
-    (hpq : (v pqspkB').eval env' = (v pqspkB).eval env)
-    (hhdr : (v hdr').eval env' = (v hdr).eval env)
-    (hs : shEntryRel ((v s').eval env') ((v s).eval env)) :
+    (hopk : (v opkB?').eval env' = (v opkB?).eval env) (hpq : (v pqspkB').eval env' = (v pqspkB).eval env)
+    (hhdr : (v hdr').eval env' = (v hdr).eval env) (hs : shEntryRel ((v s').eval env') ((v s).eval env)) :
     Emul pow8Q (· = ·) ((matchIdealHC ikB' spkB' opkB?' pqspkB' hdr' s').eval env')
       ((matchIdealAuthHandshakeC ikB spkB opkB? pqspkB hdr s).eval env) := by
   rw [matchIdealHC_eval, matchIdealAuthHandshakeC_eval, hik, hspk, hopk, hpq, hhdr]
   exact semMatch_emul _ _ _ _ _ _ _ hs
 
-theorem matchIdeal_elim (P : Primitives)
-    (ikB : Var Γ₁ (B 32)) (spkB : Var Γ₂ (B 32)) (opkB? : Var Γ₃ (.opt (B 32)))
+theorem matchIdeal_elim (P : Primitives) (ikB : Var Γ₁ (B 32)) (spkB : Var Γ₂ (B 32)) (opkB? : Var Γ₃ (.opt (B 32)))
     (pqspkB : Var Γ₄ (B 1568)) (hdr : Var Γ₅ handshakeHdrTy) (s : Var Γ₆ idealAuthSessionTy)
     [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ] [Ext Γ₅ Δ] [Ext Γ₆ Δ]
     {Γ₁' Γ₂' Γ₃' Γ₄' Γ₅' Γ₆' Δ' : List (Ty pqSig)}
     (ikB' : Var Γ₁' (B 32)) (spkB' : Var Γ₂' (B 32)) (opkB?' : Var Γ₃' (.opt (B 32)))
-    (pqspkB' : Var Γ₄' (B 1568)) (hdr' : Var Γ₅' handshakeHdrTy)
-    (s' : Var Γ₆' (.prod idealAuthSessionTy p8PeerTy))
-    [Ext Γ₁' Δ'] [Ext Γ₂' Δ'] [Ext Γ₃' Δ'] [Ext Γ₄' Δ'] [Ext Γ₅' Δ'] [Ext Γ₆' Δ']
-    (env : Env Δ) (env' : Env Δ')
+    (pqspkB' : Var Γ₄' (B 1568)) (hdr' : Var Γ₅' handshakeHdrTy) (s' : Var Γ₆' (.prod idealAuthSessionTy p8PeerTy))
+    [Ext Γ₁' Δ'] [Ext Γ₂' Δ'] [Ext Γ₃' Δ'] [Ext Γ₄' Δ'] [Ext Γ₅' Δ'] [Ext Γ₆' Δ'] (env : Env Δ) (env' : Env Δ')
     (hik : (v ikB').eval env' = (v ikB).eval env) (hspk : (v spkB').eval env' = (v spkB).eval env)
-    (hopk : (v opkB?').eval env' = (v opkB?).eval env)
-    (hpq : (v pqspkB').eval env' = (v pqspkB).eval env)
-    (hhdr : (v hdr').eval env' = (v hdr).eval env)
-    (hs : (v s').eval env' = p8e P ((v s).eval env)) :
-    simulateQ (primElim0 P)
-        ((matchIdealHC ikB' spkB' opkB?' pqspkB' hdr' s').eval env') =
-      simulateQ (primElim0 P)
-        ((matchIdealAuthHandshakeC ikB spkB opkB? pqspkB hdr s).eval env) := by
+    (hopk : (v opkB?').eval env' = (v opkB?).eval env) (hpq : (v pqspkB').eval env' = (v pqspkB).eval env)
+    (hhdr : (v hdr').eval env' = (v hdr).eval env) (hs : (v s').eval env' = p8e P ((v s).eval env)) :
+    simulateQ (primElim0 P) ((matchIdealHC ikB' spkB' opkB?' pqspkB' hdr' s').eval env') =
+      simulateQ (primElim0 P) ((matchIdealAuthHandshakeC ikB spkB opkB? pqspkB hdr s).eval env) := by
   rw [matchIdealHC_eval, matchIdealAuthHandshakeC_eval, hik, hspk, hopk, hpq, hhdr, hs]
   exact semMatch_elim P _ _ _ _ _ _
 
@@ -297,8 +264,7 @@ theorem scanHC_eval (n : Nat) (L : Expr pqxdhOps Δ idealShadowTy)
     [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ] [Ext Γ₅ Δ] (env : Env Δ) :
     (findMV n L fun s => matchIdealHC ikB spkB opkB? pqspkB hdr s).eval env =
       _root_.ReductionDsl.findML (semH ((v ikB).eval env) ((v spkB).eval env)
-        ((v opkB?).eval env) ((v pqspkB).eval env) ((v hdr).eval env)) ((L.eval env).take n) :=
-  rfl
+        ((v opkB?).eval env) ((v pqspkB).eval env) ((v hdr).eval env)) ((L.eval env).take n) := rfl
 
 /-- The original ideal-session scan of the recv-prep, as a value-level `findML`. -/
 theorem scanO_eval (n : Nat) (L : Expr pqxdhOps Δ (.list idealAuthSessionTy))
@@ -307,14 +273,12 @@ theorem scanO_eval (n : Nat) (L : Expr pqxdhOps Δ (.list idealAuthSessionTy))
     [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ] [Ext Γ₅ Δ] (env : Env Δ) :
     (findMV n L fun s => matchIdealAuthHandshakeC ikB spkB opkB? pqspkB hdr s).eval env =
       _root_.ReductionDsl.findML (semO ((v ikB).eval env) ((v spkB).eval env)
-        ((v opkB?).eval env) ((v pqspkB).eval env) ((v hdr).eval env)) ((L.eval env).take n) :=
-  rfl
+        ((v opkB?).eval env) ((v pqspkB).eval env) ((v hdr).eval env)) ((L.eval env).take n) := rfl
 
 /-- **Query side, scan.** Under `ShEmulInv`, the shadow scan emulates the ideal-session scan; the
 found entries are related by `shEntryRel` (so `.fst` of the shadow hit is the original hit). -/
-theorem scan_emul (n : Nat) (ik spk : (B 32 : Ty pqSig).denote)
-    (opk : (Ty.opt (B 32) : Ty pqSig).denote) (pq : (B 1568 : Ty pqSig).denote)
-    (hdr : handshakeHdrTy.denote) {sh : idealShadowTy.denote}
+theorem scan_emul (n : Nat) (ik spk : (B 32 : Ty pqSig).denote) (opk : (Ty.opt (B 32) : Ty pqSig).denote)
+    (pq : (B 1568 : Ty pqSig).denote) (hdr : handshakeHdrTy.denote) {sh : idealShadowTy.denote}
     {idealS : (Ty.list idealAuthSessionTy : Ty pqSig).denote} (hl : ShEmulInv sh idealS) :
     Emul pow8Q (Option.Rel shEntryRel)
       (_root_.ReductionDsl.findML (semH ik spk opk pq hdr) (sh.take n))
@@ -328,9 +292,8 @@ theorem scan_elim (P : Primitives) (n : Nat) (ik spk : (B 32 : Ty pqSig).denote)
     (hdr : handshakeHdrTy.denote) {sh : idealShadowTy.denote}
     {idealS : (Ty.list idealAuthSessionTy : Ty pqSig).denote} (hl : ShElimInv P sh idealS) :
     simulateQ (primElim0 P) (_root_.ReductionDsl.findML (semH ik spk opk pq hdr) (sh.take n)) =
-      Option.map (p8e P) <$>
-        simulateQ (primElim0 P) (_root_.ReductionDsl.findML (semO ik spk opk pq hdr)
-          (idealS.take n)) := by
+      Option.map (p8e P) <$> simulateQ (primElim0 P)
+    (_root_.ReductionDsl.findML (semO ik spk opk pq hdr) (idealS.take n)) := by
   rw [ShElimInv] at hl
   subst hl
   rw [← List.map_take, simulateQ_findML, simulateQ_findML]

@@ -527,7 +527,9 @@ theorem groupWf_slot {st : MallocngState} {g : GroupDesc} (hgw : GroupWf st g) :
       match g.slots[idx]'hidx with
       | .free _ => bitSet = true
       | .userAlloc aid req off =>
-          bitSet = false ∧ aid < st.nextAllocId ∧ off ≤ 255 ∧ 16 * off + req + 4 ≤ g.stride ∧
+          bitSet = false ∧ aid < st.nextAllocId ∧
+          ((g.sc = MMAP_SC → off ≤ 255) ∧ (g.sc < 48 → off < sizeClassUnits g.sc)) ∧
+          16 * off + req + 4 ≤ g.stride ∧
           (MMAP_THRESHOLD ≤ req → g.sc = MMAP_SC) ∧
           (g.sc = MMAP_SC → (g.mapPages * 4096) - (16 + 16 * off + req + 4) < 4096)
       | .nestedGroup cgid preq off =>

@@ -1382,6 +1382,8 @@ fn madvise_wipeonfork_and_einval_trace_matches_linux_kernel() {
     const MAP_PRIVATE: i32 = 0x02;
     const MAP_PRIVATE_ANON: i32 = 0x22;
     const MAP_FIXED: i32 = 0x10;
+    const O_CLOEXEC: i32 = 0x80000;
+    const EINTR: i32 = 4;
     const SC_PAGESIZE: i32 = 30;
     const MADV_NORMAL: u64 = 0;
     const MADV_WIPEONFORK: u64 = 18;
@@ -1390,6 +1392,14 @@ fn madvise_wipeonfork_and_einval_trace_matches_linux_kernel() {
     const NR_MADVISE: i64 = 28;
     #[cfg(target_arch = "aarch64")]
     const NR_MADVISE: i64 = 233;
+
+    unsafe extern "C" {
+        fn fork() -> i32;
+        fn pipe2(fds: *mut i32, flags: i32) -> i32;
+        fn close(fd: i32) -> i32;
+        fn waitpid(pid: i32, status: *mut i32, options: i32) -> i32;
+        fn __errno_location() -> *mut i32;
+    }
 
     if unsafe { sysconf(SC_PAGESIZE) } != PAGE as i64 {
         eprintln!(
@@ -1408,80 +1418,175 @@ fn madvise_wipeonfork_and_einval_trace_matches_linux_kernel() {
         .write(true)
         .open(&backing_path)
         .expect("open backing file");
+    let backing_fd = backing_file.as_raw_fd();
+
+    const NUM_RESULTS: usize = 18;
+    const RESULT_BYTES: usize = NUM_RESULTS * size_of::<i128>();
 
     let kernel_vals: Vec<i128> = unsafe {
-        // Reserve 3 contiguous pages:
-        //   [base + 0*PAGE, base + 1*PAGE): MAP_PRIVATE file-backed RW (`isAnon == false`)
-        //   [base + 1*PAGE, base + 2*PAGE): MAP_PRIVATE | MAP_ANONYMOUS RW (`isAnon == true`)
-        //   [base + 2*PAGE, base + 3*PAGE): unmapped (`munmap`ped hole)
-        let base = mmap(null_mut(), 3 * PAGE, PROT_RW, MAP_PRIVATE_ANON, -1, 0);
-        assert_ne!(base as isize, -1, "mmap of 3-page arena failed");
-        let b = base as *mut u8;
-        let file_page = b.cast::<c_void>();
-        let anon_page = b.add(PAGE).cast::<c_void>();
-        let unmap_page = b.add(2 * PAGE).cast::<c_void>();
+        // Isolate the `mmap`/`munmap`/`madvise` sequence in a single-threaded `fork`ed child
+        // process. In the multi-threaded `cargo test` process, sibling tests concurrently invoke
+        // `mmap(NULL, PAGE, ...)`, and Linux's top-down VMA allocator can reuse our `munmap`ped
+        // hole (`unmap_page`) between `munmap` and `madvise(unmap_page, PAGE, MADV_NORMAL)`,
+        // turning the expected `-ENOMEM` (`-12`) into `0`. After `fork`, the child has a private
+        // `mm_struct` with only this thread, so the interior unmapped hole stays unmapped. Only
+        // async-signal-safe raw syscalls and stack data are used in the child.
+        let mut pipe_fds = [-1i32; 2];
+        assert_eq!(pipe2(pipe_fds.as_mut_ptr(), O_CLOEXEC), 0, "pipe2 failed");
+        let pid = fork();
+        if pid < 0 {
+            let err = *__errno_location();
+            close(pipe_fds[0]);
+            close(pipe_fds[1]);
+            panic!("fork failed with errno {err}");
+        }
+        if pid == 0 {
+            close(pipe_fds[0]);
+            // Reserve 4 contiguous pages so `unmap_page` is a strictly interior hole:
+            //   [base + 0*PAGE, base + 1*PAGE): MAP_PRIVATE file-backed RW (`isAnon == false`)
+            //   [base + 1*PAGE, base + 2*PAGE): MAP_PRIVATE | MAP_ANONYMOUS RW (`isAnon == true`)
+            //   [base + 2*PAGE, base + 3*PAGE): unmapped (`munmap`ped interior hole)
+            //   [base + 3*PAGE, base + 4*PAGE): MAP_PRIVATE | MAP_ANONYMOUS RW (upper guard)
+            let base = mmap(null_mut(), 4 * PAGE, PROT_RW, MAP_PRIVATE_ANON, -1, 0);
+            if base as isize == -1 {
+                _exit(10);
+            }
+            let b = base as *mut u8;
+            let file_page = b.cast::<c_void>();
+            let anon_page = b.add(PAGE).cast::<c_void>();
+            let unmap_page = b.add(2 * PAGE).cast::<c_void>();
 
-        let mapped_file = mmap(
-            file_page,
-            PAGE,
-            PROT_RW,
-            MAP_PRIVATE | MAP_FIXED,
-            backing_file.as_raw_fd(),
-            0,
+            let mapped_file = mmap(
+                file_page,
+                PAGE,
+                PROT_RW,
+                MAP_PRIVATE | MAP_FIXED,
+                backing_fd,
+                0,
+            );
+            if mapped_file != file_page {
+                _exit(11);
+            }
+            write_volatile(b.add(PAGE), 0x55);
+            if munmap(unmap_page, PAGE) != 0 {
+                _exit(12);
+            }
+
+            let madv = |addr: *mut c_void, len: usize, x2: u64| -> i128 {
+                let r = syscall(NR_MADVISE, addr, len, x2);
+                if r < 0 { -(*__errno_location() as i128) } else { r as i128 }
+            };
+
+            let neg1 = madv(anon_page, PAGE, u64::MAX);
+            let neg1_upper = madv(anon_page, PAGE, 0x1234_5678_ffff_ffff);
+            let neg1_unalign = madv(b.add(PAGE + 1).cast(), PAGE, u64::MAX);
+            let neg1_len0 = madv(anon_page, 0, u64::MAX);
+            let neg1_unmap = madv(unmap_page, PAGE, u64::MAX);
+            let adv5 = madv(anon_page, PAGE, 5);
+            let adv99 = madv(anon_page, PAGE, 99);
+            let adv104 = madv(anon_page, PAGE, 104);
+
+            let norm_len0 = madv(anon_page, 0, MADV_NORMAL);
+            let norm_unmap = madv(unmap_page, PAGE, MADV_NORMAL);
+
+            let anon_wipe = madv(anon_page, PAGE, MADV_WIPEONFORK);
+            let anon_wipe_w2 = madv(anon_page, PAGE, 0xdead_beef_0000_0012);
+            let anon_keep = madv(anon_page, PAGE, MADV_KEEPONFORK);
+            let anon_byte = read_volatile(b.add(PAGE)) as i128;
+
+            let file_wipe = madv(file_page, PAGE, MADV_WIPEONFORK);
+            let mixed_wipe = madv(file_page, 2 * PAGE, MADV_WIPEONFORK);
+            let file_keep = madv(file_page, PAGE, MADV_KEEPONFORK);
+            let file_byte = read_volatile(b) as i128;
+
+            let _ = munmap(base, 2 * PAGE);
+            let _ = munmap(b.add(3 * PAGE).cast::<c_void>(), PAGE);
+
+            let results: [i128; NUM_RESULTS] = [
+                neg1,
+                neg1_upper,
+                neg1_unalign,
+                neg1_len0,
+                neg1_unmap,
+                adv5,
+                adv99,
+                adv104,
+                norm_len0,
+                norm_unmap,
+                anon_wipe,
+                anon_wipe_w2,
+                anon_keep,
+                anon_byte,
+                file_wipe,
+                mixed_wipe,
+                file_keep,
+                file_byte,
+            ];
+            let mut buf = [0u8; RESULT_BYTES];
+            for (chunk, &val) in buf.chunks_exact_mut(size_of::<i128>()).zip(&results) {
+                chunk.copy_from_slice(&val.to_ne_bytes());
+            }
+            let mut written = 0usize;
+            while written < buf.len() {
+                let n = host_write(
+                    pipe_fds[1],
+                    buf.as_ptr().add(written).cast::<c_void>(),
+                    buf.len() - written,
+                );
+                if n < 0 {
+                    if *__errno_location() == EINTR {
+                        continue;
+                    }
+                    _exit(13);
+                }
+                if n == 0 {
+                    _exit(14);
+                }
+                written += n as usize;
+            }
+            close(pipe_fds[1]);
+            _exit(0);
+        }
+
+        close(pipe_fds[1]);
+        let mut buf = [0u8; RESULT_BYTES];
+        let mut got = 0usize;
+        while got < buf.len() {
+            let n = host_read(
+                pipe_fds[0],
+                buf.as_mut_ptr().add(got).cast::<c_void>(),
+                buf.len() - got,
+            );
+            if n < 0 {
+                if *__errno_location() == EINTR {
+                    continue;
+                }
+                break;
+            }
+            if n == 0 {
+                break;
+            }
+            got += n as usize;
+        }
+        close(pipe_fds[0]);
+
+        let mut status = 0i32;
+        loop {
+            let w = waitpid(pid, &mut status, 0);
+            if w < 0 && *__errno_location() == EINTR {
+                continue;
+            }
+            assert_eq!(w, pid, "waitpid for madvise probe child failed");
+            break;
+        }
+        assert_eq!(
+            status, 0,
+            "madvise probe child exited abnormally (raw wait status = {status:#x})"
         );
-        assert_eq!(mapped_file, file_page, "MAP_FIXED file page failed");
-        write_volatile(b.add(PAGE), 0x55);
-        assert_eq!(munmap(unmap_page, PAGE), 0, "munmap hole page failed");
-
-        let madv = |addr: *mut c_void, len: usize, x2: u64| -> i128 {
-            let r = syscall(NR_MADVISE, addr, len, x2);
-            if r < 0 { -host_errno() } else { r as i128 }
-        };
-
-        let neg1 = madv(anon_page, PAGE, u64::MAX);
-        let neg1_upper = madv(anon_page, PAGE, 0x1234_5678_ffff_ffff);
-        let neg1_unalign = madv(b.add(PAGE + 1).cast(), PAGE, u64::MAX);
-        let neg1_len0 = madv(anon_page, 0, u64::MAX);
-        let neg1_unmap = madv(unmap_page, PAGE, u64::MAX);
-        let adv5 = madv(anon_page, PAGE, 5);
-        let adv99 = madv(anon_page, PAGE, 99);
-        let adv104 = madv(anon_page, PAGE, 104);
-
-        let norm_len0 = madv(anon_page, 0, MADV_NORMAL);
-        let norm_unmap = madv(unmap_page, PAGE, MADV_NORMAL);
-
-        let anon_wipe = madv(anon_page, PAGE, MADV_WIPEONFORK);
-        let anon_wipe_w2 = madv(anon_page, PAGE, 0xdead_beef_0000_0012);
-        let anon_keep = madv(anon_page, PAGE, MADV_KEEPONFORK);
-        let anon_byte = read_volatile(b.add(PAGE)) as i128;
-
-        let file_wipe = madv(file_page, PAGE, MADV_WIPEONFORK);
-        let mixed_wipe = madv(file_page, 2 * PAGE, MADV_WIPEONFORK);
-        let file_keep = madv(file_page, PAGE, MADV_KEEPONFORK);
-        let file_byte = read_volatile(b) as i128;
-
-        let _ = munmap(base, 2 * PAGE);
-
-        vec![
-            neg1,
-            neg1_upper,
-            neg1_unalign,
-            neg1_len0,
-            neg1_unmap,
-            adv5,
-            adv99,
-            adv104,
-            norm_len0,
-            norm_unmap,
-            anon_wipe,
-            anon_wipe_w2,
-            anon_keep,
-            anon_byte,
-            file_wipe,
-            mixed_wipe,
-            file_keep,
-            file_byte,
-        ]
+        assert_eq!(got, buf.len(), "short read from madvise probe child pipe");
+        buf.chunks_exact(size_of::<i128>())
+            .map(|c| i128::from_ne_bytes(c.try_into().expect("16-byte i128 chunk")))
+            .collect()
     };
 
     assert_eq!(

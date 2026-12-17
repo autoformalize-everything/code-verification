@@ -12,7 +12,7 @@ module
 -- proof-setup: allow-public-import (`RAMPhaseHaltsAt`, `ShortAnsAt`, `WireIso`, `WCost` in statements)
 public import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindPhaseHalt
 -- proof-setup: allow-public-import (`RAMPhaseMPrimWordsAt`, `compKindExactBuf` in statements)
-public import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindWordsPerTag
+public import Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindPhaseBase
 -- proof-setup: allow-public-import (`compKindExtCodeC`, `compKindWireShortAns`, `InvKindT` in statements)
 public import Computational.Proofs.WordRAM.Form1.Composition.HaltedTouchedClose
 import Computational.Proofs.WordRAM.Compile.CanonQueries
@@ -87,7 +87,7 @@ open Computational.Proofs.WordRAM.Compile.Interface (AnsPred EnvFitsW FrameDisci
   ValFitsW exprFitsW guardRun gsupp numRegs regFp regHp wireEval wireEvalA wireSpec)
 open Computational.Proofs.WordRAM.Compile.Phase (regC regT regX)
 open Computational.Proofs.WordRAM.Compile.PhaseSim (codeSpec_ramRunWithin_eq_sim haltOut
-  ramLoad_pc ramLoad_time ramRunWithin_halt support_simulateQ_subset)
+  ramLoad_pc ramLoad_time ramRunWithin_halt)
 open Computational.Proofs.WordRAM.Compile.Prims (Safe SafeAll exec execs loadSlot storeSlot)
 open Computational.Proofs.WordRAM.Compile.Compose (FramePre.mono_head Mid disc_repr pre_of_mid
   seq_det straight_det)
@@ -2074,7 +2074,7 @@ private theorem genCClean_consumeFirstM {B : ℕ} {Γ : List (Ty S)} {t : Ty S} 
             pref.length y xs) c := by
       intro n
       induction n using Nat.strong_induction_on with
-      | h n ih =>
+      | ind n ih =>
         intro xs pref y s c hlen hpc hInv hTs
         obtain ⟨_, hm, hs, hfitL, _, hs4, _, hc_cur, -⟩ := id hInv
         obtain ⟨hc₁_pc, hPre_p, hcp_y⟩ := cfm_stepPre (by omega) hpc hInv
@@ -3163,7 +3163,7 @@ theorem phase_clean_haltsAt_core
         simpa [obind] using codeSpec_ramRunWithin_eq_sim (implWhere P) hS (c := c₂) ⟨hpc₂, hPreS⟩
           (by simp) id (fun c₃ => pure (some (haltOut w pc.ptr pc.len c₃, haltCfg w pc.ptr pc.len c₃)))
           fuel 1 (by omega) (fun c₃ hc₃ F₃ hF₃ => by
-            have hc₃_raw := support_simulateQ_subset (implWhere P) _ hc₃
+            have hc₃_raw := Computational.Proofs.WordRAM.Compile.PhaseSim.support_simulateQ_subset (implWhere P) _ hc₃
             simp only [support_pure, Set.mem_singleton_iff, Option.some.injEq] at hc₃_raw; subst hc₃_raw
             have hpS := hS.post c₂ ⟨hpc₂, hPreS⟩ (gS c₂) (by simp)
             obtain ⟨F₃', rfl⟩ : ∃ F₃', F₃ = F₃' + 1 := ⟨F₃ - 1, by omega⟩
@@ -3180,7 +3180,7 @@ theorem phase_clean_haltsAt_core
       (fun _ => obind (runInOrHalt w M Pprog pc.pre.length (pc.pre.length + lB) T_body (gP c0)) tailModel)
       fuel (time ρ + tS + 1) (by omega)
       (fun c₁ hc₁ F₁ hF₁ => by
-        have hc₁_raw := support_simulateQ_subset (implWhere P) _ hc₁
+        have hc₁_raw := Computational.Proofs.WordRAM.Compile.PhaseSim.support_simulateQ_subset (implWhere P) _ hc₁
         simp only [support_pure, Set.mem_singleton_iff, Option.some.injEq] at hc₁_raw
         subst hc₁_raw; exact hBodySim F₁ hF₁) fuel (by omega)
     rw [hrun, hPreSim]; simp [obind]

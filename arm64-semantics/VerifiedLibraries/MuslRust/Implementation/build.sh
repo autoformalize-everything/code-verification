@@ -58,7 +58,19 @@ for c in $crt_objs; do
   cp "$SELF_CONTAINED/$c" "$stage_dir/crt/$c"
 done
 
-musl_members="sysconf.lo __environ.lo __init_tls.lo __libc_start_main.lo __errno_location.lo _Exit.lo exit.lo defsysinfo.lo libc.lo syscall_ret.lo getauxval.lo syscall.lo mmap.lo mprotect.lo mremap.lo munmap.lo poll.lo restore.lo sigaction.lo sigaltstack.lo signal.lo fflush.lo __stdio_exit.lo ofl.lo stderr.lo memcpy.lo memset.lo memmove.lo __lock.lo __syscall_cp.lo __set_thread_area.lo default_attr.lo read.lo write.lo block.lo raise.lo abort.lo abort_lock.lo"
+musl_members="sysconf.lo __environ.lo __init_tls.lo __libc_start_main.lo __errno_location.lo _Exit.lo exit.lo defsysinfo.lo libc.lo syscall_ret.lo getauxval.lo syscall.lo mmap.lo mprotect.lo mremap.lo munmap.lo poll.lo restore.lo sigaction.lo sigaltstack.lo signal.lo fflush.lo __stdio_exit.lo ofl.lo stderr.lo memcpy.lo memset.lo memmove.lo memcmp.lo bcmp.lo strlen.lo __lock.lo __syscall_cp.lo __set_thread_area.lo default_attr.lo read.lo write.lo block.lo raise.lo abort.lo abort_lock.lo"
+# Additional stock Rust 1.98.1 musl members (appended after existing members to preserve AtomId/ident stability):
+# - exit.lo precedes atexit.lo (keeps exit.lo weak __funcs_on_exit as funcs_on_exitAtom)
+# - __lctrans.lo precedes locale_map.lo (keeps weak dummy lctrans_implAtom + strong locale_map_lctrans_implAtom)
+# - fclose.lo precedes ftrylockfile.lo (keeps weak dummy unlist_locked_fileAtom + strong ftrylockfile_unlist_locked_fileAtom)
+# - strtod.lo precedes strtol.lo (keeps strtoxAtom + strtol_strtoxAtom)
+musl_members="$musl_members memchr.lo memrchr.lo strchr.lo strchrnul.lo strcmp.lo strcspn.lo strncmp.lo strnlen.lo strrchr.lo strspn.lo wcslen.lo mbrtoc32.lo mbrtowc.lo wcrtomb.lo wctomb.lo"
+musl_members="$musl_members __ctype_get_mb_cur_max.lo __lctrans.lo __mo_lookup.lo getenv.lo locale_map.lo localeconv.lo setlocale.lo strerror.lo strerror_r.lo"
+musl_members="$musl_members atexit.lo __fdopen.lo __fmodeflags.lo __lockfile.lo __overflow.lo __stdio_read.lo __toread.lo __towrite.lo __uflow.lo clearerr.lo ext.lo ext2.lo fclose.lo feof.lo ferror.lo fileno.lo flockfile.lo fopen.lo fputc.lo fputs.lo fread.lo fseek.lo ftrylockfile.lo funlockfile.lo fwrite.lo getc_unlocked.lo libc_calloc.lo ofl_add.lo procfdname.lo putc_unlocked.lo putchar_unlocked.lo puts.lo setvbuf.lo shgetc.lo"
+musl_members="$musl_members vfprintf.lo fprintf.lo printf.lo snprintf.lo sprintf.lo vsnprintf.lo vsprintf.lo"
+musl_members="$musl_members intscan.lo floatscan.lo strtod.lo strtol.lo"
+musl_members="$musl_members __fpclassifyl.lo __signbitl.lo copysignl.lo fabsl.lo frexpl.lo scalbn.lo scalbnl.lo"
+musl_members="$musl_members close.lo fcntl.lo fstat.lo fstatat.lo isatty.lo lseek.lo open.lo pause.lo readv.lo pthread_self.lo pthread_attr_destroy.lo pthread_attr_get.lo pthread_getattr_np.lo"
 
 (
   cd "$stage_dir/members"

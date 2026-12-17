@@ -9,18 +9,13 @@ limitations under the License.
 
 module
 
-public import Computational.Proofs.WordRAM.Form1.PqTagCapAuth  -- proof-setup: allow-public-import
-public import Computational.Proofs.WordRAM.Form1.PqTagCapSig  -- proof-setup: allow-public-import
-public import Computational.Proofs.WordRAM.Form1.PqTagCapAuth2Cost  -- proof-setup: allow-public-import
-public import Computational.Proofs.WordRAM.Form1.PqTagCap2KeyIndSide  -- proof-setup: allow-public-import
-public import Computational.Proofs.ReductionDsl.CostAlg.RedHonest  -- proof-setup: allow-public-import
+public import Computational.Proofs.WordRAM.Form1.PqTagCapAuth -- proof-setup: allow-public-import
+public import Computational.Proofs.WordRAM.Form1.PqTagCapAuth2Cost -- proof-setup: allow-public-import
+public import Computational.Proofs.WordRAM.Form1.PqTagCap2KeyIndSide -- proof-setup: allow-public-import
+public import Computational.Proofs.WordRAM.Form1.PqTagCapSig -- proof-setup: allow-public-import
+public import Computational.Proofs.ReductionDsl.CostAlg.RedHonest -- proof-setup: allow-public-import
 
-/-!
-# Two-stage handler cost from `totalCost` (`TwoStageFuelsQ0`)
-
-Untrusted, proofs only. Provides `handleCost_le_of_totalCost` and re-exports the hoisted
-`*_totalCost_le_RAM` bounds.
--/
+/-! # Two-stage handler cost from `totalCost` (`TwoStageFuelsQ0`) -/
 
 public section
 

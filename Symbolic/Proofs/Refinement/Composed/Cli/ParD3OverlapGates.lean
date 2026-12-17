@@ -33,11 +33,10 @@ open DY.Libsignal.Composed.Refinement
 open CryptoGames.LibsignalSession (GhostState SessionState SignalMessage)
 open CryptoGames.LibsignalSessionApi
 open CryptoVerification.E2E
-  (PreKeyMessageFields UnreachedPqxdhPrimitives PEParams RecordExtras wireWhisper wirePrekey djbKey pqxdhSpqrSession pqxdhSessionParams)
+  (PreKeyMessageFields UnreachedPqxdhPrimitives PEParams RecordExtras wirePrekey djbKey pqxdhSpqrSession
+   pqxdhSessionParams)
 open CryptoVerification.LibsignalProtoCodec (protoSignalCodec)
-open CryptoVerification.SignalSession
-  (Inputs Outcome Address PqParty filesOf sessionFile pqRecvInputs pqxdhExpectedOutcome pqRecvPrekeyModel
-   PqSessionMatches PqxdhPartyInSpecDomain OutcomeMatchesModelExceptPath partyAddress preKeysNamedBy markKyberUsed removeOpk)
+open CryptoVerification.SignalSession (PqParty pqRecvPrekeyModel PqSessionMatches PqxdhPartyInSpecDomain)
 
 /-! ## Parser inversions -/
 

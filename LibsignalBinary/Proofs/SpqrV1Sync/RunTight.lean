@@ -112,11 +112,6 @@ theorem nextCoins_seed_of_not_hr (F : ShaCompress) (s : Seed) (st : St F)
   | headerReceived hr => exact absurd rfl (hnhr hr)
   | _ => rfl
 
-/-- Predicate characterizing the unique send step that draws encapsulation coins: `c = .seed s`
-and `st` is `.headerReceived`. -/
-@[expose] def DrawsEnc (F : ShaCompress) (c : Coins) (st : St F) (s : Seed) : Prop :=
-  c = .seed s ∧ ∃ hr, st = .headerReceived hr
-
 /-- Party `A` send step requiring `KemOk` only when `DrawsEnc F c stA s` holds. -/
 theorem inSync_sendA_tight (F : ShaCompress) (K : MlKem) (e : Epoch) (auth : Authenticator)
     (c : Coins) (stA stB : St F) (toA toB : List Msg) (h : InSync F K e auth c stA stB toA toB)
@@ -180,48 +175,6 @@ theorem inSync_sendB_tight (F : ShaCompress) (K : MlKem) (e : Epoch) (auth : Aut
           exact ⟨noneMsg e, none, stB, tape, hsend, Or.inl ⟨rfl, rfl⟩, (inSync_of_a hs).mpr hE'⟩
   · exact inSync_sendB_det F K e auth c stA stB toA toB h tape htape
       (fun ha => by rw [hs] at ha; nomatch ha)
-
-/-- Honest two-party braid runs requiring `KemOk` only at `DrawsEnc` steps. -/
-inductive RunT (F : ShaCompress) (K : MlKem) (authKey : Bytes) :
-    Epoch → Authenticator → Coins → St F → St F → List Msg → List Msg → Prop
-  | init (stA stB : St F)
-      (hA : States.init_a spqrPolyApi (spqrAuthApi F) authKey = .ok stA)
-      (hB : States.init_b spqrPolyApi (spqrAuthApi F) authKey = .ok stB) :
-      RunT F K authKey 1#64 (Authenticator.new F authKey 1#64) .init stA stB [] []
-  | sendA {e : Epoch} {auth : Authenticator} {c : Coins} {stA stB : St F} {toA toB : List Msg}
-      (hr : RunT F K authKey e auth c stA stB toA toB) (tape : Bytes) (htape : 64 ≤ tape.length)
-      (hkem : ekSide e = .b → ∀ (s : Seed) (r : EncRand), DrawsEnc F c stA s →
-        r.toList = tape.take 32 → KemOk K s r)
-      (m : Msg) (key : Option EpochSecret) (stA' : St F) (tape' : Bytes)
-      (hsend : stA.send K tape = .ok ({ msg := m, key := key, state := stA' }, tape')) :
-      RunT F K authKey e auth (nextCoins F c stA tape) stA' stB toA (toB ++ [m])
-  | sendB {e : Epoch} {auth : Authenticator} {c : Coins} {stA stB : St F} {toA toB : List Msg}
-      (hr : RunT F K authKey e auth c stA stB toA toB) (tape : Bytes) (htape : 64 ≤ tape.length)
-      (hkem : ekSide e = .a → ∀ (s : Seed) (r : EncRand), DrawsEnc F c stB s →
-        r.toList = tape.take 32 → KemOk K s r)
-      (m : Msg) (key : Option EpochSecret) (stB' : St F) (tape' : Bytes)
-      (hsend : stB.send K tape = .ok ({ msg := m, key := key, state := stB' }, tape')) :
-      RunT F K authKey e auth (nextCoins F c stB tape) stA stB' (toA ++ [m]) toB
-  | recvA {e : Epoch} {auth : Authenticator} {c : Coins} {stA stB : St F} {toA toB : List Msg}
-      (hr : RunT F K authKey e auth c stA stB toA toB) (m : Msg) (hm : m ∈ toA)
-      (hne : m ≠ noneMsg (e + 1#64)) (key : Option EpochSecret) (stA' : St F)
-      (hrecv : stA.recv K m = .ok { key := key, state := stA' }) :
-      RunT F K authKey e auth c stA' stB toA toB
-  | recvB {e : Epoch} {auth : Authenticator} {c : Coins} {stA stB : St F} {toA toB : List Msg}
-      (hr : RunT F K authKey e auth c stA stB toA toB) (m : Msg) (hm : m ∈ toB)
-      (hne : m ≠ noneMsg (e + 1#64)) (key : Option EpochSecret) (stB' : St F)
-      (hrecv : stB.recv K m = .ok { key := key, state := stB' }) :
-      RunT F K authKey e auth c stA stB' toA toB
-  | advanceA {e : Epoch} {auth : Authenticator} {s : Seed} {r : EncRand} {stA stB : St F}
-      {toA toB : List Msg} (hr : RunT F K authKey e auth (.both s r) stA stB toA toB)
-      (hm : noneMsg (e + 1#64) ∈ toA) (hnext : e.toNat + 2 < 2 ^ 64) (stA' : St F)
-      (hrecv : stA.recv K (noneMsg (e + 1#64)) = .ok { key := none, state := stA' }) :
-      RunT F K authKey (e + 1#64) (authNext F K e auth s r) .init stA' stB toA toB
-  | advanceB {e : Epoch} {auth : Authenticator} {s : Seed} {r : EncRand} {stA stB : St F}
-      {toA toB : List Msg} (hr : RunT F K authKey e auth (.both s r) stA stB toA toB)
-      (hm : noneMsg (e + 1#64) ∈ toB) (hnext : e.toNat + 2 < 2 ^ 64) (stB' : St F)
-      (hrecv : stB.recv K (noneMsg (e + 1#64)) = .ok { key := none, state := stB' }) :
-      RunT F K authKey (e + 1#64) (authNext F K e auth s r) .init stA stB' toA toB
 
 private theorem ok_eq_impT {ε α : Type} {a b : α} (h : (Except.ok a : Except ε α) = Except.ok b) :
     a = b := by

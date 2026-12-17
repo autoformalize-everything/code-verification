@@ -11,7 +11,6 @@ module
 
 public import Computational.Proofs.LegacySpec.Session.StatementSpkModel  -- proof-setup: allow-public-import
 public import Computational.Proofs.Game.PromotedCostedReds.SpkTier2Lift -- proof-setup: allow-public-import
-import Computational.Proofs.E2E.Dsl.TablesHonest
 public import Computational.Proofs.ReductionDsl.Size -- proof-setup: allow-public-import
 
 /-!
@@ -41,49 +40,17 @@ namespace Computational.Proofs.Game.PromotedCostedReds.SpkTier2Keys
 @[expose] def spkWireChunks (ℓ : ℕ) : ℕ :=
   4 * (ℓ / 32) + 57
 
-theorem spkMaxWireLen_le_eight_mul_chunks (ℓ : ℕ) :
-    spkMaxWireLen ℓ ≤ 8 * spkWireChunks ℓ := by
-  unfold spkMaxWireLen spkWireChunks; omega
-
-theorem spkMaxWireLen_lt_two_pow_64 {ℓ : ℕ} (hℓ : ℓ < 10 ^ 6) :
-    spkMaxWireLen ℓ < 2 ^ 64 := by
-  unfold spkMaxWireLen; omega
-
 /-! ## Little-endian 64-bit limb packing -/
 
 @[expose] def chunk64Nat (bs : Bytes) (off : ℕ) : ℕ :=
   (bytesToWordLE 64 ((bs.drop off).take 8)).toNat
 
-theorem chunk64Nat_lt (bs : Bytes) (off : ℕ) : chunk64Nat bs off < 2 ^ 64 :=
+private theorem chunk64Nat_lt (bs : Bytes) (off : ℕ) : chunk64Nat bs off < 2 ^ 64 :=
   (bytesToWordLE 64 ((bs.drop off).take 8)).isLt
 
 @[expose] def packChunks (bs : Bytes) : ℕ → ℕ → ℕ
   | 0, _ => 0
   | k + 1, off => chunk64Nat bs off + 2 ^ 64 * packChunks bs k (off + 8)
-
-private theorem extractLsb'_zero_bytesToWordLE64_cons (b : BitVec 8) (acc : BitVec 64) :
-    ((acc <<< 8) ||| b.zeroExtend 64).extractLsb' 0 8 = b := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  simp only [BitVec.getLsbD_extractLsb', Nat.zero_add, hi, decide_true, Bool.true_and,
-    BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft]
-  have h64 : i < 64 := by omega
-  simp [hi, h64]
-
-private theorem extractLsb'_succ_bytesToWordLE64_cons (b : BitVec 8) (acc : BitVec 64) (j : ℕ)
-    (hj : j + 1 < 8) :
-    ((acc <<< 8) ||| b.zeroExtend 64).extractLsb' (8 * (j + 1)) 8 =
-      acc.extractLsb' (8 * j) 8 := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  simp only [BitVec.getLsbD_extractLsb', hi, decide_true, Bool.true_and,
-    BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft]
-  have h1 : ¬ (8 * (j + 1) + i < 8) := by omega
-  have h2 : 8 * (j + 1) + i < 64 := by omega
-  have h3 : 8 * (j + 1) + i - 8 = 8 * j + i := by omega
-  have hb : b.getLsbD (8 * (j + 1) + i) = false := by
-    unfold BitVec.getLsbD
-    exact Nat.testBit_lt_two_pow
-      (lt_of_lt_of_le b.isLt (Nat.pow_le_pow_right (by decide) (by omega)))
-  simp [h1, h2, h3, hb]
 
 private theorem extractLsb'_bytesToWordLE64 (bs : Bytes) (j : ℕ)
     (hj : j < bs.length) (h8 : j < 8) :
@@ -93,14 +60,20 @@ private theorem extractLsb'_bytesToWordLE64 (bs : Bytes) (j : ℕ)
   | cons b rest ih =>
     cases j with
     | zero =>
-      simpa [bytesToWordLE] using
-        extractLsb'_zero_bytesToWordLE64_cons b (bytesToWordLE 64 rest)
+      apply BitVec.eq_of_getLsbD_eq; intro i hi
+      simp [bytesToWordLE, hi, show i < 64 by omega]
     | succ j =>
-      have hcons : bytesToWordLE 64 (b :: rest) =
-          (bytesToWordLE 64 rest <<< 8) ||| b.zeroExtend 64 := rfl
-      rw [hcons, extractLsb'_succ_bytesToWordLE64_cons b (bytesToWordLE 64 rest) j h8,
-        List.getElem_cons_succ]
-      exact ih j (by simpa using hj) (by omega)
+      have hcons : ((bytesToWordLE 64 rest <<< 8) ||| b.zeroExtend 64).extractLsb'
+          (8 * (j + 1)) 8 = (bytesToWordLE 64 rest).extractLsb' (8 * j) 8 := by
+        apply BitVec.eq_of_getLsbD_eq; intro i hi
+        have hb : b.getLsbD (8 * (j + 1) + i) = false :=
+          Nat.testBit_lt_two_pow
+            (lt_of_lt_of_le b.isLt (Nat.pow_le_pow_right (by decide) (by omega)))
+        simp only [BitVec.getLsbD_extractLsb', hi, decide_true, Bool.true_and,
+          BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft]
+        simp [hb, show ¬ (8 * (j + 1) + i < 8) by omega,
+          show 8 * (j + 1) + i < 64 by omega, show 8 * (j + 1) + i - 8 = 8 * j + i by omega]
+      exact hcons.trans (ih j (by simpa using hj) (by omega))
 
 private theorem chunk64Nat_eq_at {bs₁ bs₂ : Bytes} :
     ∀ {k off q : ℕ}, q < k → packChunks bs₁ k off = packChunks bs₂ k off →
@@ -108,39 +81,29 @@ private theorem chunk64Nat_eq_at {bs₁ bs₂ : Bytes} :
   | 0, _, _, hq, _ => absurd hq (Nat.not_lt_zero _)
   | k + 1, off, 0, _, hp => by
     simp only [packChunks] at hp
-    have h1 := chunk64Nat_lt bs₁ off
-    have h2 := chunk64Nat_lt bs₂ off
-    have : off + 8 * 0 = off := by omega
-    rw [this]; omega
+    have := chunk64Nat_lt bs₁ off; have := chunk64Nat_lt bs₂ off
+    simpa [Nat.mul_zero, Nat.add_zero] using (by omega : chunk64Nat bs₁ off = chunk64Nat bs₂ off)
   | k + 1, off, q + 1, hq, hp => by
     simp only [packChunks] at hp
-    have h1 := chunk64Nat_lt bs₁ off
-    have h2 := chunk64Nat_lt bs₂ off
-    have hrest : packChunks bs₁ k (off + 8) = packChunks bs₂ k (off + 8) := by omega
-    have ih := chunk64Nat_eq_at (bs₁ := bs₁) (bs₂ := bs₂) (k := k) (off := off + 8) (q := q)
-      (by omega) hrest
-    have heq : (off + 8) + 8 * q = off + 8 * (q + 1) := by omega
-    rwa [heq] at ih
+    have := chunk64Nat_lt bs₁ off; have := chunk64Nat_lt bs₂ off
+    simpa [show (off + 8) + 8 * q = off + 8 * (q + 1) by omega] using
+      chunk64Nat_eq_at (bs₁ := bs₁) (bs₂ := bs₂) (k := k) (off := off + 8) (q := q)
+        (by omega) (by omega)
 
-theorem eq_of_length_eq_of_packChunks_eq {bs₁ bs₂ : Bytes} {K : ℕ}
+private theorem eq_of_length_eq_of_packChunks_eq {bs₁ bs₂ : Bytes} {K : ℕ}
     (hlen : bs₁.length = bs₂.length) (hK : bs₁.length ≤ 8 * K)
     (hp : packChunks bs₁ K 0 = packChunks bs₂ K 0) : bs₁ = bs₂ := by
   refine List.ext_getElem hlen fun i h1 h2 => ?_
-  have hq : i / 8 < K := by omega
-  have hr : i % 8 < 8 := by omega
-  have hch := chunk64Nat_eq_at (bs₁ := bs₁) (bs₂ := bs₂) (off := 0) hq hp
+  have hch := chunk64Nat_eq_at (bs₁ := bs₁) (bs₂ := bs₂) (off := 0) (q := i / 8) (by omega) hp
   simp only [Nat.zero_add, chunk64Nat] at hch
-  have hbv : bytesToWordLE 64 ((bs₁.drop (8 * (i / 8))).take 8) =
-      bytesToWordLE 64 ((bs₂.drop (8 * (i / 8))).take 8) := BitVec.eq_of_toNat_eq hch
-  have hs1 : i % 8 < ((bs₁.drop (8 * (i / 8))).take 8).length := by simp; omega
-  have hs2 : i % 8 < ((bs₂.drop (8 * (i / 8))).take 8).length := by simp; omega
-  have e1 := extractLsb'_bytesToWordLE64 ((bs₁.drop (8 * (i / 8))).take 8) (i % 8) hs1 hr
-  have e2 := extractLsb'_bytesToWordLE64 ((bs₂.drop (8 * (i / 8))).take 8) (i % 8) hs2 hr
-  rw [hbv] at e1
+  have e1 := extractLsb'_bytesToWordLE64 ((bs₁.drop (8 * (i / 8))).take 8) (i % 8)
+    (by simp; omega) (by omega)
+  have e2 := extractLsb'_bytesToWordLE64 ((bs₂.drop (8 * (i / 8))).take 8) (i % 8)
+    (by simp; omega) (by omega)
+  rw [BitVec.eq_of_toNat_eq hch] at e1
   have hget := e1.symm.trans e2
-  simp only [List.getElem_take, List.getElem_drop] at hget
-  have hidx : 8 * (i / 8) + i % 8 = i := Nat.div_add_mod i 8
-  simpa [hidx] using hget
+  simp only [List.getElem_take, List.getElem_drop, Nat.div_add_mod] at hget
+  exact hget
 
 /-! ## Pure key encoders -/
 
@@ -157,22 +120,9 @@ theorem publicKey_serialize_injective : Function.Injective PublicKey.serialize :
   exact congrArg PublicKey.mk (List.Vector.eq a b h)
 
 theorem ptKeyVal_injective {Pt : Type} {encT : Pt → PublicKey} (hinj : Function.Injective encT) :
-    Function.Injective (ptKeyVal encT) := by
-  intro Q₁ Q₂ h
-  apply hinj
-  apply publicKey_serialize_injective
-  exact eq_of_length_eq_of_packChunks_eq (K := 5)
-    (by simp [publicKey_serialize_length])
-    (by simp [publicKey_serialize_length])
-    h
-
-theorem ptKeyVal_injective_of_dec {Pt : Type} {encT : Pt → PublicKey}
-    {decT : PublicKey → Option Pt} (hdec : ∀ T, decT (encT T) = some T) :
-    Function.Injective (ptKeyVal encT) := by
-  refine ptKeyVal_injective fun Q₁ Q₂ h => ?_
-  have h1 := hdec Q₁
-  rw [h, hdec Q₂] at h1
-  exact Option.some.inj h1.symm
+    Function.Injective (ptKeyVal encT) := fun _ _ h =>
+  hinj (publicKey_serialize_injective (eq_of_length_eq_of_packChunks_eq (K := 5)
+    (by simp [publicKey_serialize_length]) (by simp [publicKey_serialize_length]) h))
 
 /-- Pure bounded-wire key encoding returning `none` when `W < c.length`. -/
 @[expose] def wireKeyVal (W n : ℕ) (c : Bytes) : Option ℕ :=
@@ -184,33 +134,26 @@ theorem wireKeyVal_eq_some_of_le {W n : ℕ} {c : Bytes} (hc : c.length ≤ W) :
 
 theorem wireKeyVal_eq_none_of_gt {W n : ℕ} {c : Bytes} (hc : W < c.length) :
     wireKeyVal W n c = none := by
-  have h : ¬ c.length ≤ W := by omega
-  simp [wireKeyVal, h]
-
-theorem wireKeyVal_injective {W n : ℕ} (hWn : W ≤ 8 * n) (hW64 : W < 2 ^ 64)
-    {c₁ c₂ : Bytes} {k : ℕ}
-    (h1 : wireKeyVal W n c₁ = some k) (h2 : wireKeyVal W n c₂ = some k) :
-    c₁ = c₂ := by
-  unfold wireKeyVal at h1 h2
-  split at h1
-  case isFalse => simp at h1
-  case isTrue hc1 =>
-    split at h2
-    case isFalse => simp at h2
-    case isTrue hc2 =>
-      simp only [Option.some.injEq] at h1 h2
-      have heq : c₁.length + 2 ^ 64 * packChunks c₁ n 0 =
-          c₂.length + 2 ^ 64 * packChunks c₂ n 0 := h1.trans h2.symm
-      have hlen : c₁.length = c₂.length := by omega
-      have hp : packChunks c₁ n 0 = packChunks c₂ n 0 := by omega
-      exact eq_of_length_eq_of_packChunks_eq hlen (by omega) hp
+  simp [wireKeyVal, show ¬ c.length ≤ W by omega]
 
 abbrev spkWireKeyVal (ℓ : ℕ) : Bytes → Option ℕ :=
   wireKeyVal (spkMaxWireLen ℓ) (spkWireChunks ℓ)
 
 theorem spkWireKeyVal_injective {ℓ : ℕ} (hℓ : ℓ < 10 ^ 6) {c₁ c₂ : Bytes} {k : ℕ}
-    (h1 : spkWireKeyVal ℓ c₁ = some k) (h2 : spkWireKeyVal ℓ c₂ = some k) : c₁ = c₂ :=
-  wireKeyVal_injective (spkMaxWireLen_le_eight_mul_chunks ℓ) (spkMaxWireLen_lt_two_pow_64 hℓ) h1 h2
+    (h1 : spkWireKeyVal ℓ c₁ = some k) (h2 : spkWireKeyVal ℓ c₂ = some k) : c₁ = c₂ := by
+  unfold spkWireKeyVal wireKeyVal at h1 h2
+  split_ifs at h1 h2 with hc1 hc2
+  simp only [Option.some.injEq] at h1 h2
+  have hW64 : spkMaxWireLen ℓ < 2 ^ 64 := by unfold spkMaxWireLen; omega
+  have hWn : spkMaxWireLen ℓ ≤ 8 * spkWireChunks ℓ := by unfold spkMaxWireLen spkWireChunks; omega
+  have heq := h1.trans h2.symm
+  exact eq_of_length_eq_of_packChunks_eq (K := spkWireChunks ℓ) (by omega) (by omega) (by omega)
+
+private theorem spk_bits_bounds {ℓ : ℕ} (hℓ : ℓ < 10 ^ 6) :
+    bits (spkMaxWireLen ℓ) ≤ 21 ∧ bits (spkWireChunks ℓ) ≤ 18 ∧ bits (8 * spkWireChunks ℓ) ≤ 21 :=
+  ⟨(ReductionDsl.bits_mono (b := 2 ^ 20) (by unfold spkMaxWireLen; omega)).trans (by decide),
+   (ReductionDsl.bits_mono (b := 2 ^ 17 - 1) (by unfold spkWireChunks; omega)).trans (by decide),
+   (ReductionDsl.bits_mono (b := 2 ^ 20) (by unfold spkWireChunks; omega)).trans (by decide)⟩
 
 /-! ## DSL key-encoder expressions -/
 
@@ -219,140 +162,105 @@ section DslEncoders
 variable {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
   {C : Crypto} {K : CryptoVerification.LibsignalSpqrV1.MlKem} {Dh : DHFun (BitVec 256) Pt}
   {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
+  {Γ : List (Ty (atomicSig ℓ Pt))}
 
 local notation "ASig" => atomicSig ℓ Pt
 local notation "AOps" => atomicSessionOps ℓ Pt C K Dh encPt encT decT lam
 
-@[expose] def chunk64NatE {Γ : List (Ty ASig)} (w : ℕ+) (off : ℕ) (bsE : Expr AOps Γ (B w)) :
-    Expr AOps Γ .nat :=
+@[expose] def chunk64NatE (w : ℕ+) (off : ℕ) (bsE : Expr AOps Γ (B w)) : Expr AOps Γ .nat :=
   tier2PureOp .u64ToNat
     (tier2PureOp .bytesToU64Le
       (tier2PureOp (.bytesTakeK w 8)
         (tier2PureOp (.bytesDrop w) (.pair (.nat off) bsE))))
 
-@[simp] theorem eval_chunk64NatE {Γ : List (Ty ASig)} (w : ℕ+) (off : ℕ)
-    (bsE : Expr AOps Γ (B w)) (ρ : Env Γ) :
-    (chunk64NatE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (decT := decT) (lam := lam) w off bsE).eval ρ = chunk64Nat (bsE.eval ρ) off := rfl
+local notation "mkChunk64" => chunk64NatE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
 
-theorem cost_chunk64NatE {Γ : List (Ty ASig)} (w : ℕ+) (off : ℕ)
-    (bsE : Expr AOps Γ (B w)) :
-    (chunk64NatE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (decT := decT) (lam := lam) w off bsE).cost =
-      bsE.cost + bits off + 2 * (w : ℕ) + 82 := by
+@[simp] theorem eval_chunk64NatE (w : ℕ+) (off : ℕ) (bsE : Expr AOps Γ (B w)) (ρ : Env Γ) :
+    (mkChunk64 w off bsE).eval ρ = chunk64Nat (bsE.eval ρ) off := rfl
+
+private theorem cost_chunk64NatE (w : ℕ+) (off : ℕ) (bsE : Expr AOps Γ (B w)) :
+    (mkChunk64 w off bsE).cost = bsE.cost + bits off + 2 * (w : ℕ) + 82 := by
   dsimp only [chunk64NatE]
   rw [cost_tier2PureOp, cost_tier2PureOp, cost_tier2PureOp, cost_tier2PureOp]
-  simp only [AtomicPureOp.cost, ReductionDsl.Expr.cost, PNat.val_ofNat]
-  omega
+  simp only [AtomicPureOp.cost, Expr.cost, PNat.val_ofNat]; omega
 
-@[expose] def packChunksVar0E {Γ : List (Ty ASig)} (w : ℕ+) : ℕ → ℕ → Expr AOps (B w :: Γ) .nat
+@[expose] def packChunksVar0E (w : ℕ+) : ℕ → ℕ → Expr AOps (B w :: Γ) .nat
   | 0, _ => .nat 0
-  | n + 1, off =>
-    .add (chunk64NatE w off .v0) (.mulK (2 ^ 64) (packChunksVar0E w n (off + 8)))
+  | n + 1, off => .add (chunk64NatE w off .v0) (.mulK (2 ^ 64) (packChunksVar0E w n (off + 8)))
 
-@[simp] theorem eval_packChunksVar0E {Γ : List (Ty ASig)} (w : ℕ+) (bs : Bytes) (ρ : Env Γ) :
-    ∀ (n off : ℕ),
-      (packChunksVar0E (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-        (decT := decT) (lam := lam) w n off).eval (.cons bs ρ) = packChunks bs n off
+local notation "mkPack0" => packChunksVar0E (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Γ)
+
+@[simp] theorem eval_packChunksVar0E (w : ℕ+) (bs : Bytes) (ρ : Env Γ) :
+    ∀ (n off : ℕ), (mkPack0 w n off).eval (.cons bs ρ) = packChunks bs n off
   | 0, _ => rfl
   | n + 1, off => by
-    simp only [packChunksVar0E, ReductionDsl.Expr.eval, eval_chunk64NatE, ReductionDsl.Expr.v0,
-      ReductionDsl.Env.get, eval_packChunksVar0E w bs ρ n (off + 8), packChunks]
+    simp only [packChunksVar0E, Expr.eval, eval_chunk64NatE, Expr.v0, Env.get,
+      eval_packChunksVar0E w bs ρ n (off + 8), packChunks]
 
-theorem cost_packChunksVar0E {Γ : List (Ty ASig)} (w : ℕ+) :
-    ∀ (n off : ℕ),
-      (packChunksVar0E (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-        (decT := decT) (lam := lam) (Γ := Γ) w n off).cost ≤
+private theorem cost_packChunksVar0E (w : ℕ+) :
+    ∀ (n off : ℕ), (mkPack0 w n off).cost ≤
         n * (bits (off + 8 * n) + 2 * (w : ℕ) + 150) + 1
-  | 0, _ => by
-    have h0 : bits 0 = 1 := by decide
-    simp [packChunksVar0E, ReductionDsl.Expr.cost, h0]
+  | 0, _ => by simp [packChunksVar0E, Expr.cost, show bits 0 = 1 by decide]
   | n + 1, off => by
-    have ih := cost_packChunksVar0E (Γ := Γ) w n (off + 8)
+    have ih := cost_packChunksVar0E w n (off + 8)
     have hch := cost_chunk64NatE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam) w off (.v0 : Expr AOps (B w :: Γ) (B w))
-    have hbits_mono : bits off ≤ bits (off + 8 * (n + 1)) :=
-      ReductionDsl.bits_mono (by omega)
-    have h64 : bits (2 ^ 64) ≤ 65 := by decide
-    have heq : (off + 8) + 8 * n = off + 8 * (n + 1) := by omega
-    rw [heq] at ih
-    dsimp only [packChunksVar0E, ReductionDsl.Expr.cost, ReductionDsl.Expr.v0] at hch ⊢
-    calc
-      (chunk64NatE w off (.var .zero)).cost +
-          ((packChunksVar0E w n (off + 8)).cost + bits (2 ^ 64)) + 1
-        ≤ (1 + bits (off + 8 * (n + 1)) + 2 * (w : ℕ) + 82) +
-          ((n * (bits (off + 8 * (n + 1)) + 2 * (w : ℕ) + 150) + 1) + 65) + 1 := by omega
-      _ ≤ (n + 1) * (bits (off + 8 * (n + 1)) + 2 * (w : ℕ) + 150) + 1 := by
-        have : (n + 1) * (bits (off + 8 * (n + 1)) + 2 * (w : ℕ) + 150) + 1 =
-            n * (bits (off + 8 * (n + 1)) + 2 * (w : ℕ) + 150) +
-              (bits (off + 8 * (n + 1)) + 2 * (w : ℕ) + 150) + 1 := by ring
-        omega
+    have := ReductionDsl.bits_mono (show off ≤ off + 8 * (n + 1) by omega)
+    have : bits (2 ^ 64) ≤ 65 := by decide
+    rw [show (off + 8) + 8 * n = off + 8 * (n + 1) by omega] at ih
+    dsimp only [packChunksVar0E, Expr.cost, Expr.v0] at hch ⊢
+    rw [Nat.succ_mul]; omega
 
 /-- DSL expression computing `ptKeyVal encT` over `atomicSessionOps`. -/
-@[expose] def ptKeyE {Γ : List (Ty ASig)} (qE : Expr AOps Γ PtT) : Expr AOps Γ .nat :=
-  .letE (tier2PureOp .pkSerialize (tier2PtEncOp .ptEncPk qE))
-    (packChunksVar0E 33 5 0)
+@[expose] def ptKeyE (qE : Expr AOps Γ PtT) : Expr AOps Γ .nat :=
+  .letE (tier2PureOp .pkSerialize (tier2PtEncOp .ptEncPk qE)) (packChunksVar0E 33 5 0)
 
-@[simp] theorem eval_ptKeyE {Γ : List (Ty ASig)} (qE : Expr AOps Γ PtT) (ρ : Env Γ) :
-    (ptKeyE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (decT := decT) (lam := lam) qE).eval ρ = ptKeyVal encT (qE.eval ρ) := by
-  change (packChunksVar0E 33 5 0).eval (.cons (encT (qE.eval ρ)).serialize ρ) =
-    ptKeyVal encT (qE.eval ρ)
-  exact eval_packChunksVar0E 33 (encT (qE.eval ρ)).serialize ρ 5 0
+local notation "mkPtKey" => ptKeyE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
 
-theorem cost_ptKeyE {Γ : List (Ty ASig)} (qE : Expr AOps Γ PtT) :
-    (ptKeyE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (decT := decT) (lam := lam) qE).cost ≤ qE.cost + 1160 := by
+@[simp] theorem eval_ptKeyE (qE : Expr AOps Γ PtT) (ρ : Env Γ) :
+    (mkPtKey qE).eval ρ = ptKeyVal encT (qE.eval ρ) :=
+  eval_packChunksVar0E 33 (encT (qE.eval ρ)).serialize ρ 5 0
+
+theorem cost_ptKeyE (qE : Expr AOps Γ PtT) :
+    (mkPtKey qE).cost ≤ qE.cost + 1160 := by
   have hp := cost_packChunksVar0E (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
     (decT := decT) (lam := lam) (Γ := Γ) 33 5 0
-  have hb40 : bits (0 + 8 * 5) ≤ 6 := by decide
+  have : bits (0 + 8 * 5) ≤ 6 := by decide
   simp only [PNat.val_ofNat] at hp
-  change qE.cost + 4 + 33 + (packChunksVar0E 33 5 0).cost + 1 ≤ qE.cost + 1160
-  omega
+  change qE.cost + 4 + 33 + (packChunksVar0E 33 5 0).cost + 1 ≤ qE.cost + 1160; omega
 
-@[expose] def unitListPow2E {Γ : List (Ty ASig)} : ℕ → Expr AOps Γ (.list .unit)
+@[expose] def unitListPow2E : ℕ → Expr AOps Γ (.list .unit)
   | 0 => .cons .unit .nil
   | d + 1 => .letE (unitListPow2E d) (.appendL (2 ^ (d + 1)) .v0 .v0)
 
-@[simp] theorem eval_unitListPow2E {Γ : List (Ty ASig)} (ρ : Env Γ) :
-    ∀ d : ℕ,
-      (unitListPow2E (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-        (decT := decT) (lam := lam) d).eval ρ = List.replicate (2 ^ d) ()
+local notation "mkPow2" => unitListPow2E (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Γ)
+
+@[simp] theorem eval_unitListPow2E (ρ : Env Γ) :
+    ∀ d : ℕ, (mkPow2 d).eval ρ = List.replicate (2 ^ d) ()
   | 0 => rfl
   | d + 1 => by
-    simp only [unitListPow2E, ReductionDsl.Expr.eval, eval_unitListPow2E ρ d,
-      ReductionDsl.Expr.v0, ReductionDsl.Env.get, ← List.replicate_add]
-    have hpow : 2 ^ d + 2 ^ d = 2 ^ (d + 1) := by ring
-    rw [hpow, List.take_of_length_le (by simp)]
+    simp only [unitListPow2E, Expr.eval, eval_unitListPow2E ρ d, Expr.v0, Env.get,
+      ← List.replicate_add, show 2 ^ d + 2 ^ d = 2 ^ (d + 1) by ring]
+    exact List.take_of_length_le (by simp)
 
-theorem cost_unitListPow2E {Γ : List (Ty ASig)} :
-    ∀ d : ℕ,
-      (unitListPow2E (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-        (decT := decT) (lam := lam) (Γ := Γ) d).cost ≤ 2 * 2 ^ d + 4 * d + 3
-  | 0 => by simp [unitListPow2E, ReductionDsl.Expr.cost]
+private theorem cost_unitListPow2E :
+    ∀ d : ℕ, (mkPow2 d).cost ≤ 2 * 2 ^ d + 4 * d + 3
+  | 0 => by simp [unitListPow2E, Expr.cost]
   | d + 1 => by
-    have ih := cost_unitListPow2E (Γ := Γ) d
-    dsimp only [unitListPow2E, ReductionDsl.Expr.cost, ReductionDsl.Expr.v0]
-    have hpow : 2 ^ (d + 1) = 2 * 2 ^ d := by ring
-    omega
+    have := cost_unitListPow2E d
+    have : 2 ^ (d + 1) = 2 * 2 ^ d := by ring
+    dsimp only [unitListPow2E, Expr.cost, Expr.v0]; omega
 
-theorem size_unitListPow2E {Γ : List (Ty ASig)} :
-    ∀ d : ℕ,
-      (unitListPow2E (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-        (decT := decT) (lam := lam) (Γ := Γ) d).size ≤ d * (bits (2 ^ d) + 6) + 3
-  | 0 => by simp [unitListPow2E, ReductionDsl.Expr.size]
+private theorem size_unitListPow2E :
+    ∀ d : ℕ, (mkPow2 d).size ≤ d * (bits (2 ^ d) + 6) + 3
+  | 0 => by simp [unitListPow2E, Expr.size]
   | d + 1 => by
-    have ih := size_unitListPow2E (Γ := Γ) d
-    have hb_mono : bits (2 ^ d) ≤ bits (2 ^ (d + 1)) :=
-      ReductionDsl.bits_mono (Nat.pow_le_pow_right (by decide) (Nat.le_succ d))
-    have hmul : d * (bits (2 ^ d) + 6) ≤ d * (bits (2 ^ (d + 1)) + 6) :=
-      Nat.mul_le_mul_left d (by omega)
-    dsimp only [unitListPow2E, ReductionDsl.Expr.size, ReductionDsl.Expr.v0]
-    have hstep : (d + 1) * (bits (2 ^ (d + 1)) + 6) =
-        d * (bits (2 ^ (d + 1)) + 6) + bits (2 ^ (d + 1)) + 6 := by ring
-    omega
+    have := size_unitListPow2E d
+    have := Nat.mul_le_mul_left d (Nat.add_le_add_right
+      (ReductionDsl.bits_mono (Nat.pow_le_pow_right (show 0 < 2 by decide) (show d ≤ d + 1 by omega))) 6)
+    dsimp only [unitListPow2E, Expr.size, Expr.v0]; rw [Nat.succ_mul]; omega
 
-@[expose] def packFoldBodyE {Γ : List (Ty ASig)} :
+@[expose] def packFoldBodyE :
     Expr AOps (.unit :: .prod .nat .nat :: B 32 :: Γ) (.prod .nat .nat) :=
   .letE (.sub (.snd .v1) (.nat 8))
     (.pair
@@ -364,21 +272,17 @@ theorem size_unitListPow2E {Γ : List (Ty ASig)} :
         (.mulK (2 ^ 64) (.fst .v2)))
       .v0)
 
-theorem cost_packFoldBodyE {Γ : List (Ty ASig)} :
-    (packFoldBodyE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (decT := decT) (lam := lam) (Γ := Γ)).cost = 226 := by
-  dsimp only [packFoldBodyE, tier2PureOp, ReductionDsl.Expr.cost, ReductionDsl.Expr.v0,
-    ReductionDsl.Expr.v1, ReductionDsl.Expr.v2, ReductionDsl.Expr.v3,
-    ReductionDsl.atomicSessionOps, ReductionDsl.atomicFig8Ops, ReductionDsl.atomicFsOps,
+local notation "mkFoldBody" => packFoldBodyE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Γ)
+
+private theorem cost_packFoldBodyE : (mkFoldBody).cost = 226 := by
+  dsimp only [packFoldBodyE, tier2PureOp, Expr.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v3,
+    atomicSessionOps, ReductionDsl.atomicFig8Ops, ReductionDsl.atomicFsOps,
     ReductionDsl.atomicPureOps, ReductionDsl.Ops.sum, Sum.elim, AtomicPureOp.cost]
   decide
 
-theorem size_packFoldBodyE {Γ : List (Ty ASig)} :
-    (packFoldBodyE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (decT := decT) (lam := lam) (Γ := Γ)).size ≤ 90 := by
-  dsimp only [packFoldBodyE, tier2PureOp, ReductionDsl.Expr.size, ReductionDsl.Expr.v0,
-    ReductionDsl.Expr.v1, ReductionDsl.Expr.v2, ReductionDsl.Expr.v3,
-    ReductionDsl.atomicSessionOps, ReductionDsl.atomicFig8Ops, ReductionDsl.atomicFsOps,
+private theorem size_packFoldBodyE : (mkFoldBody).size ≤ 90 := by
+  dsimp only [packFoldBodyE, tier2PureOp, Expr.size, Expr.v0, Expr.v1, Expr.v2, Expr.v3,
+    atomicSessionOps, ReductionDsl.atomicFig8Ops, ReductionDsl.atomicFsOps,
     ReductionDsl.atomicPureOps, ReductionDsl.Ops.sum, Sum.elim, AtomicPureOp.opSize]
   decide
 
@@ -387,14 +291,13 @@ private theorem foldr_replicate_packStep (bs : Bytes) :
       (List.replicate m ()).foldr
         (fun _ (p : ℕ × ℕ) => (chunk64Nat bs (p.2 - 8) + 2 ^ 64 * p.1, p.2 - 8))
         (0, off + 8 * m) = (packChunks bs m off, off)
-  | 0, off => by simp [packChunks]
+  | 0, _ => by simp [packChunks]
   | m + 1, off => by
-    have heq : off + 8 * (m + 1) = (off + 8) + 8 * m := by omega
-    rw [List.replicate_succ, List.foldr_cons, heq, foldr_replicate_packStep bs m (off + 8)]
-    have hsub : (off + 8) - 8 = off := by omega
-    simp [hsub, packChunks]
+    rw [List.replicate_succ, List.foldr_cons, show off + 8 * (m + 1) = (off + 8) + 8 * m by omega,
+      foldr_replicate_packStep bs m (off + 8)]
+    simp [show (off + 8) - 8 = off by omega, packChunks]
 
-@[expose] def packChunksFoldVar0E {Γ : List (Ty ASig)} : ℕ → Expr AOps (B 32 :: Γ) .nat
+@[expose] def packChunksFoldVar0E : ℕ → Expr AOps (B 32 :: Γ) .nat
   | 0 => .nat 0
   | m + 1 =>
     .fst (.foldrB (m + 1)
@@ -402,52 +305,37 @@ private theorem foldr_replicate_packStep (bs : Bytes) :
       (.pair (.nat 0) (.nat (8 * (m + 1))))
       packFoldBodyE)
 
-@[simp] theorem eval_packChunksFoldVar0E {Γ : List (Ty ASig)} (bs : Bytes) (ρ : Env Γ) :
-    ∀ n : ℕ,
-      (packChunksFoldVar0E (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-        (decT := decT) (lam := lam) n).eval (.cons bs ρ) = packChunks bs n 0
+local notation "mkPackFold" => packChunksFoldVar0E (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Γ)
+
+@[simp] theorem eval_packChunksFoldVar0E (bs : Bytes) (ρ : Env Γ) :
+    ∀ n : ℕ, (mkPackFold n).eval (.cons bs ρ) = packChunks bs n 0
   | 0 => rfl
   | m + 1 => by
-    have hpow : m + 1 ≤ 2 ^ bits (m + 1) := by
-      unfold bits
-      exact Nat.le_of_lt (Nat.lt_pow_succ_log_self (by decide) (m + 1))
-    simp only [packChunksFoldVar0E, ReductionDsl.Expr.eval, eval_unitListPow2E,
-      List.take_replicate, Nat.min_eq_left hpow, Nat.min_self]
+    have hpow : m + 1 ≤ 2 ^ bits (m + 1) :=
+      Nat.le_of_lt (Nat.lt_pow_succ_log_self (by decide) (m + 1))
     have hbody : ∀ (x : Unit) (acc : ℕ × ℕ),
-        (packFoldBodyE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-          (decT := decT) (lam := lam)).eval (.cons x (.cons acc (.cons bs ρ))) =
+        (mkFoldBody).eval (.cons x (.cons acc (.cons bs ρ))) =
           (chunk64Nat bs (acc.2 - 8) + 2 ^ 64 * acc.1, acc.2 - 8) := fun _ _ => rfl
-    simp only [hbody]
-    have hf := foldr_replicate_packStep bs (m + 1) 0
-    simp only [Nat.zero_add] at hf
-    simp only [hf]
+    simp only [packChunksFoldVar0E, Expr.eval, eval_unitListPow2E, List.take_replicate,
+      Nat.min_eq_left hpow, Nat.min_self, hbody]
+    simpa only [Nat.zero_add] using congrArg Prod.fst (foldr_replicate_packStep bs (m + 1) 0)
 
-theorem cost_packChunksFoldVar0E {Γ : List (Ty ASig)} :
-    ∀ n : ℕ,
-      (packChunksFoldVar0E (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-        (decT := decT) (lam := lam) (Γ := Γ) n).cost ≤
-        231 * n + 5 * bits n + bits (8 * n) + 8
-  | 0 => by
-    have h0 : bits 0 = 1 := by decide
-    simp [packChunksFoldVar0E, ReductionDsl.Expr.cost, h0]
+private theorem cost_packChunksFoldVar0E :
+    ∀ n : ℕ, (mkPackFold n).cost ≤ 231 * n + 5 * bits n + bits (8 * n) + 8
+  | 0 => by simp [packChunksFoldVar0E, Expr.cost, show bits 0 = 1 by decide]
   | m + 1 => by
-    have hul := cost_unitListPow2E (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+    have := cost_unitListPow2E (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam) (Γ := B 32 :: Γ) (bits (m + 1))
-    have hpow : 2 ^ bits (m + 1) ≤ 2 * (m + 1) := by
-      unfold bits
-      rw [Nat.pow_succ]
-      have hlog : 2 ^ Nat.log 2 (m + 1) ≤ m + 1 := Nat.pow_log_le_self 2 (by omega)
-      omega
+    have : 2 ^ bits (m + 1) ≤ 2 * (m + 1) := by
+      unfold bits; rw [Nat.pow_succ]
+      have := Nat.pow_log_le_self 2 (show m + 1 ≠ 0 by omega); omega
     have hb := cost_packFoldBodyE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam) (Γ := Γ)
     have h0 : bits 0 = 1 := by decide
-    dsimp only [packChunksFoldVar0E, ReductionDsl.Expr.cost]
-    rw [hb, h0]
-    omega
+    dsimp only [packChunksFoldVar0E, Expr.cost]; rw [hb, h0]; omega
 
 /-- DSL expression computing `wireKeyVal W n` in logarithmic AST size via `foldrB`. -/
-@[expose] def wireKeyE {Γ : List (Ty ASig)} (W n : ℕ) (cE : Expr AOps Γ (B 32)) :
-    Expr AOps Γ (.opt .nat) :=
+@[expose] def wireKeyE (W n : ℕ) (cE : Expr AOps Γ (B 32)) : Expr AOps Γ (.opt .nat) :=
   .letE cE
     (.letE (tier2PureOp (.bytesLen 32) .v0)
       (.ite (.lt (.nat W) .v0)
@@ -455,108 +343,66 @@ theorem cost_packChunksFoldVar0E {Γ : List (Ty ASig)} :
         (.some (.add .v0 (.mulK (2 ^ 64)
           (.letE (.var (.succ .zero)) (packChunksFoldVar0E n)))))))
 
-@[simp] theorem eval_wireKeyE {Γ : List (Ty ASig)} (W n : ℕ) (cE : Expr AOps Γ (B 32))
-    (ρ : Env Γ) :
-    (wireKeyE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (decT := decT) (lam := lam) W n cE).eval ρ = wireKeyVal W n (cE.eval ρ) := by
-  let ρ1 : Env (B 32 :: Γ) := .cons (cE.eval ρ) ρ
-  let ρ2 : Env (.nat :: B 32 :: Γ) := .cons (cE.eval ρ).length ρ1
-  let ρ3 : Env (B 32 :: .nat :: B 32 :: Γ) := .cons (cE.eval ρ) ρ2
-  change (if decide (W < (cE.eval ρ).length) = true then none
-    else some ((cE.eval ρ).length + 2 ^ 64 * (packChunksFoldVar0E n).eval ρ3)) =
-    wireKeyVal W n (cE.eval ρ)
-  unfold wireKeyVal
-  by_cases hgt : W < (cE.eval ρ).length
-  · have hnle : ¬ (cE.eval ρ).length ≤ W := by omega
-    simp [hgt, hnle]
-  · have hle : (cE.eval ρ).length ≤ W := by omega
-    simp [hgt, hle, ρ3, eval_packChunksFoldVar0E]
+local notation "mkWireKey" => wireKeyE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
 
-theorem cost_wireKeyE {Γ : List (Ty ASig)} (W n : ℕ) (cE : Expr AOps Γ (B 32)) :
-    (wireKeyE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (decT := decT) (lam := lam) W n cE).cost ≤
-      cE.cost + bits W + 231 * n + 5 * bits n + bits (8 * n) + 95 := by
+@[simp] theorem eval_wireKeyE (W n : ℕ) (cE : Expr AOps Γ (B 32)) (ρ : Env Γ) :
+    (mkWireKey W n cE).eval ρ = wireKeyVal W n (cE.eval ρ) := by
+  unfold wireKeyVal
+  change (if decide (W < (cE.eval ρ).length) = true then none
+    else some ((cE.eval ρ).length + 2 ^ 64 * (packChunksFoldVar0E n).eval (.cons (cE.eval ρ) _))) = _
+  rw [eval_packChunksFoldVar0E]; by_cases hgt : W < (cE.eval ρ).length <;> simp [hgt]
+
+private theorem cost_wireKeyE (W n : ℕ) (cE : Expr AOps Γ (B 32)) :
+    (mkWireKey W n cE).cost ≤ cE.cost + bits W + 231 * n + 5 * bits n + bits (8 * n) + 95 := by
   have hp := cost_packChunksFoldVar0E (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
     (decT := decT) (lam := lam) (Γ := .nat :: B 32 :: Γ) n
-  have hb32 : bits (32 : ℕ) ≤ 6 := by decide
-  have hb64 : bits (2 ^ 64) ≤ 65 := by decide
-  have h32 : ((32 : ℕ+) : ℕ) = 32 := rfl
+  have : bits (32 : ℕ) ≤ 6 := by decide
+  have : bits (2 ^ 64) ≤ 65 := by decide
   have hl := cost_tier2PureOp (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
     (decT := decT) (lam := lam) (Γ := B 32 :: Γ) (.bytesLen 32) .v0
-  simp only [AtomicPureOp.cost, h32, ReductionDsl.Expr.cost, Expr.v0] at hl
-  dsimp only [wireKeyE]
-  simp only [ReductionDsl.Expr.cost, Expr.v0] at hp ⊢
-  omega
+  simp only [AtomicPureOp.cost, PNat.val_ofNat, Expr.cost, Expr.v0] at hl
+  dsimp only [wireKeyE]; simp only [Expr.cost, Expr.v0] at hp ⊢; omega
 
-@[expose] def spkWireKeyE {Γ : List (Ty ASig)} (cE : Expr AOps Γ (B 32)) : Expr AOps Γ (.opt .nat) :=
+@[expose] def spkWireKeyE (cE : Expr AOps Γ (B 32)) : Expr AOps Γ (.opt .nat) :=
   wireKeyE (spkMaxWireLen ℓ) (spkWireChunks ℓ) cE
 
-@[simp] theorem eval_spkWireKeyE {Γ : List (Ty ASig)} (cE : Expr AOps Γ (B 32)) (ρ : Env Γ) :
-    (spkWireKeyE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (decT := decT) (lam := lam) cE).eval ρ = spkWireKeyVal ℓ (cE.eval ρ) :=
+local notation "mkSpkWireKey" => spkWireKeyE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
+
+@[simp] theorem eval_spkWireKeyE (cE : Expr AOps Γ (B 32)) (ρ : Env Γ) :
+    (mkSpkWireKey cE).eval ρ = spkWireKeyVal ℓ (cE.eval ρ) :=
   eval_wireKeyE _ _ cE ρ
 
-theorem cost_spkWireKeyE_of_lt {Γ : List (Ty ASig)} (hℓ : ℓ < 10 ^ 6)
-    (cE : Expr AOps Γ (B 32)) :
-    (spkWireKeyE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (decT := decT) (lam := lam) cE).cost ≤ cE.cost + 30 * ℓ + 14000 := by
-  have hc := cost_wireKeyE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+theorem cost_spkWireKeyE_of_lt (hℓ : ℓ < 10 ^ 6) (cE : Expr AOps Γ (B 32)) :
+    (mkSpkWireKey cE).cost ≤ cE.cost + 30 * ℓ + 14000 := by
+  have := cost_wireKeyE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
     (decT := decT) (lam := lam) (spkMaxWireLen ℓ) (spkWireChunks ℓ) cE
-  have hbW : bits (spkMaxWireLen ℓ) ≤ 21 := by
-    refine le_trans (ReductionDsl.bits_mono (b := 2 ^ 20) ?_) (by decide)
-    unfold spkMaxWireLen; omega
-  have hbn : bits (spkWireChunks ℓ) ≤ 21 := by
-    refine le_trans (ReductionDsl.bits_mono (b := 2 ^ 20) ?_) (by decide)
-    unfold spkWireChunks; omega
-  have hb8n : bits (8 * spkWireChunks ℓ) ≤ 21 := by
-    refine le_trans (ReductionDsl.bits_mono (b := 2 ^ 20) ?_) (by decide)
-    unfold spkWireChunks; omega
-  dsimp only [spkWireKeyE]
-  have h231 : 231 * spkWireChunks ℓ = 924 * (ℓ / 32) + 13167 := by
-    unfold spkWireChunks; ring
-  omega
+  obtain ⟨_, _, _⟩ := spk_bits_bounds hℓ
+  have : 231 * spkWireChunks ℓ = 924 * (ℓ / 32) + 13167 := by unfold spkWireChunks; ring
+  dsimp only [spkWireKeyE]; omega
 
-theorem size_spkWireKeyE_of_lt {Γ : List (Ty ASig)} (hℓ : ℓ < 10 ^ 6)
-    (cE : Expr AOps Γ (B 32)) :
-    (spkWireKeyE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (decT := decT) (lam := lam) cE).size ≤ cE.size + 800 := by
-  have hbW : bits (spkMaxWireLen ℓ) ≤ 21 := by
-    refine le_trans (ReductionDsl.bits_mono (b := 2 ^ 20) ?_) (by decide)
-    unfold spkMaxWireLen; omega
-  have hbn : bits (spkWireChunks ℓ) ≤ 18 := by
-    refine le_trans (ReductionDsl.bits_mono (b := 2 ^ 17 - 1) ?_) (by decide)
-    unfold spkWireChunks; omega
-  have hb8n : bits (8 * spkWireChunks ℓ) ≤ 21 := by
-    refine le_trans (ReductionDsl.bits_mono (b := 2 ^ 20) ?_) (by decide)
-    unfold spkWireChunks; omega
-  have hb64 : bits (2 ^ 64) ≤ 65 := by decide
-  have hb0 : bits 0 = 1 := by decide
+theorem size_spkWireKeyE_of_lt (hℓ : ℓ < 10 ^ 6) (cE : Expr AOps Γ (B 32)) :
+    (mkSpkWireKey cE).size ≤ cE.size + 800 := by
+  obtain ⟨_, hbn, _⟩ := spk_bits_bounds hℓ
+  have : bits (2 ^ 64) ≤ 65 := by decide
+  have : bits 0 = 1 := by decide
   dsimp only [spkWireKeyE, wireKeyE]
   cases hn : spkWireChunks ℓ with
-  | zero =>
-    unfold spkWireChunks at hn; omega
+  | zero => unfold spkWireChunks at hn; omega
   | succ m =>
     rw [← hn]
-    have hul := size_unitListPow2E (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+    have := size_unitListPow2E (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam) (Γ := B 32 :: .nat :: B 32 :: Γ) (bits (spkWireChunks ℓ))
-    have hb_pow : bits (2 ^ bits (spkWireChunks ℓ)) ≤ 19 := by
-      refine le_trans (ReductionDsl.bits_mono (b := 2 ^ 18) ?_) (by decide)
-      exact Nat.pow_le_pow_right (by decide) hbn
-    have hmul : bits (spkWireChunks ℓ) * (bits (2 ^ bits (spkWireChunks ℓ)) + 6) ≤ 18 * 25 :=
-      Nat.mul_le_mul hbn (by omega)
-    have hbody := size_packFoldBodyE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+    have : bits (2 ^ bits (spkWireChunks ℓ)) ≤ 19 :=
+      (ReductionDsl.bits_mono (Nat.pow_le_pow_right (by decide) hbn)).trans (by decide)
+    have := Nat.mul_le_mul hbn (show bits (2 ^ bits (spkWireChunks ℓ)) + 6 ≤ 25 by omega)
+    have := size_packFoldBodyE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam) (Γ := .nat :: B 32 :: Γ)
-    have hlen_sz : (tier2PureOp (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-        (decT := decT) (lam := lam) (.bytesLen 32)
-        (.v0 : Expr AOps (B 32 :: Γ) (B 32))).size = 2 := rfl
-    have hp_sz : (packChunksFoldVar0E (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+    have hlen : (tier2PureOp (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+        (decT := decT) (lam := lam) (.bytesLen 32) (.v0 : Expr AOps (B 32 :: Γ) (B 32))).size = 2 := rfl
+    have : (packChunksFoldVar0E (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
         (decT := decT) (lam := lam) (Γ := .nat :: B 32 :: Γ) (spkWireChunks ℓ)).size ≤ 620 := by
-      rw [hn]
-      dsimp only [packChunksFoldVar0E, ReductionDsl.Expr.size]
-      rw [← hn]
-      omega
-    dsimp only [ReductionDsl.Expr.size, ReductionDsl.Expr.v0] at hlen_sz ⊢
-    omega
+      rw [hn]; dsimp only [packChunksFoldVar0E, Expr.size]; rw [← hn]; omega
+    dsimp only [Expr.size, Expr.v0] at hlen ⊢; omega
 
 end DslEncoders
 

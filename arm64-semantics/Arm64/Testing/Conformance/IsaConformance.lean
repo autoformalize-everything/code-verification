@@ -193,15 +193,25 @@ private theorem execBrk_grow_ok_eq (s : State) (m : Memory) (addr : BitVec 64) (
     (hlt : ¬(newPage ≤ oldPage))
     (hlim : decide (newPage + BRK_GUARD_GAP ≤ USER_VA_LIMIT) = true)
     (hcan : m.canMap (BitVec.ofNat 64 oldPage) (newPage - oldPage + BRK_GUARD_GAP) = true)
-    (hphys : decide (newPage - oldPage ≤ s.physMemAvail) = true) :
+    (hphys : decide (newPage - oldPage ≤ s.physMemAvail) = true)
+    (hrlim : s.os.rlimits = {}) :
     execBrk s =
-      ((((s.setBrk addr).setMem (m.mapZero (BitVec.ofNat 64 oldPage) (newPage - oldPage))).setPhysMemAvail
-        (s.physMemAvail - (newPage - oldPage))).writeReg64 Reg.x0 addr).advancePC := by
+      let growBytes := newPage - oldPage
+      let os' := ((s.os.setBrk addr).setPhysMemAvail (s.physMemAvail - growBytes)).setVmAccounting
+        (s.os.totalVm + growBytes) (s.os.dataVm + growBytes)
+      (({ (s.setMem (m.mapZero (BitVec.ofNat 64 oldPage) growBytes)) with os := os' }).writeReg64 Reg.x0 addr).advancePC := by
   have hne : (newPage == oldPage) = false := by simp; omega
   have hnlt : ¬(newPage < oldPage) := by omega
-  unfold execBrk
-  simp only [hm, hx0, h1, Bool.false_eq_true, ↓reduceIte, hold, hnew, hne, hnlt, hlim, hcan,
-    hphys, Bool.not_true, Bool.or_self]
+  dsimp only [CpuState.brkStart, CpuState.brk] at h1 hold
+  have hphys' : newPage - oldPage ≤ s.os.physMemAvail := of_decide_eq_true hphys
+  have hcb : s.os.checkBrkDataRlimit addr = false := by simp [LinuxOsState.checkBrkDataRlimit, hrlim]
+  have has : s.os.rlimitAsExceeded (newPage - oldPage) = false := by simp [LinuxOsState.rlimitAsExceeded, hrlim]
+  have hdt : s.os.rlimitDataExceeded (newPage - oldPage) = false := by simp [LinuxOsState.rlimitDataExceeded, hrlim]
+  unfold execBrk AsmCore.execBrk
+  simp only [hm, hx0, h1, Bool.false_eq_true, ↓reduceIte, hold, hnew, hne, hnlt,
+    show (BitVec.ofNat 64 USER_VA_LIMIT).toNat = USER_VA_LIMIT from rfl, hlim, hcan,
+    hphys', hcb, has, hdt, decide_true, Bool.not_true, Bool.or_self]
+  rfl
 
 private theorem execBrk_grow_oom_eq (s : State) (m : Memory) (addr : BitVec 64) (oldPage newPage : Nat)
     (hm : s.mem = m)
@@ -212,22 +222,36 @@ private theorem execBrk_grow_oom_eq (s : State) (m : Memory) (addr : BitVec 64) 
     (hlt : ¬(newPage ≤ oldPage))
     (hlim : decide (newPage + BRK_GUARD_GAP ≤ USER_VA_LIMIT) = true)
     (hcan : m.canMap (BitVec.ofNat 64 oldPage) (newPage - oldPage + BRK_GUARD_GAP) = true)
-    (hphys : decide (newPage - oldPage ≤ s.physMemAvail) = false) :
+    (hphys : decide (newPage - oldPage ≤ s.physMemAvail) = false)
+    (hrlim : s.os.rlimits = {}) :
     execBrk s = s.setStatus .OutOfMemory := by
+  subst hm
   have hne : (newPage == oldPage) = false := by simp; omega
   have hnlt : ¬(newPage < oldPage) := by omega
-  unfold execBrk
-  simp only [hm, hx0, h1, Bool.false_eq_true, ↓reduceIte, hold, hnew, hne, hnlt, hlim, hcan,
-    hphys, Bool.not_true, Bool.not_false, Bool.or_self]
+  dsimp only [CpuState.brkStart, CpuState.brk] at h1 hold
+  have hphys' : ¬(newPage - oldPage ≤ s.os.physMemAvail) := of_decide_eq_false hphys
+  have hcb : s.os.checkBrkDataRlimit addr = false := by simp [LinuxOsState.checkBrkDataRlimit, hrlim]
+  have has : s.os.rlimitAsExceeded (newPage - oldPage) = false := by simp [LinuxOsState.rlimitAsExceeded, hrlim]
+  have hdt : s.os.rlimitDataExceeded (newPage - oldPage) = false := by simp [LinuxOsState.rlimitDataExceeded, hrlim]
+  unfold execBrk AsmCore.execBrk
+  simp only [hx0, h1, Bool.false_eq_true, ↓reduceIte, hold, hnew, hne, hnlt,
+    show (BitVec.ofNat 64 USER_VA_LIMIT).toNat = USER_VA_LIMIT from rfl, hlim, hcan,
+    hphys', hcb, has, hdt, decide_false, Bool.not_true, Bool.not_false, Bool.or_self]
+  rfl
 
 private theorem execBrk_same_page_eq (s : State) (addr : BitVec 64) (page : Nat)
     (hx0 : s.readReg64 Reg.x0 = addr)
     (h1 : (addr == 0#64 || addr.ult s.brkStart) = false)
     (hold : pageAlignUp s.brk.toNat = page)
-    (hnew : pageAlignUp addr.toNat = page) :
+    (hnew : pageAlignUp addr.toNat = page)
+    (hrlim : s.os.rlimits = {}) :
     execBrk s = ((s.setBrk addr).writeReg64 Reg.x0 addr).advancePC := by
-  unfold execBrk
-  simp only [hx0, h1, Bool.false_eq_true, ↓reduceIte, hold, hnew, beq_self_eq_true]
+  dsimp only [CpuState.brkStart, CpuState.brk] at h1 hold
+  have hcb : s.os.checkBrkDataRlimit addr = false := by simp [LinuxOsState.checkBrkDataRlimit, hrlim]
+  unfold execBrk AsmCore.execBrk
+  simp only [hx0, h1, Bool.false_eq_true, ↓reduceIte, hold, hnew, beq_self_eq_true, hcb,
+    AsmCore.SyscallResult.retVal]
+  rfl
 
 private theorem execBrk_refuse_of_not_canMap (s : State) (m : Memory) (addr : BitVec 64) (oldPage newPage : Nat)
     (hm : s.mem = m)
@@ -238,11 +262,14 @@ private theorem execBrk_refuse_of_not_canMap (s : State) (m : Memory) (addr : Bi
     (hlt : ¬(newPage ≤ oldPage))
     (hcan : m.canMap (BitVec.ofNat 64 oldPage) (newPage - oldPage + BRK_GUARD_GAP) = false) :
     execBrk s = (s.writeReg64 Reg.x0 s.brk).advancePC := by
+  subst hm
   have hne : (newPage == oldPage) = false := by simp; omega
   have hnlt : ¬(newPage < oldPage) := by omega
-  unfold execBrk
-  simp only [hm, hx0, h1, Bool.false_eq_true, ↓reduceIte, hold, hnew, hne, hnlt, hcan,
+  dsimp only [CpuState.brkStart, CpuState.brk] at h1 hold
+  unfold execBrk AsmCore.execBrk
+  simp only [hx0, h1, Bool.false_eq_true, ↓reduceIte, hold, hnew, hne, hnlt, hcan,
     Bool.not_false, Bool.or_true]
+  split <;> rfl
 
 private theorem prop_congr8 {α : Type} (P : α → α → α → α → α → α → α → α → Prop)
     {a1 b1 a2 b2 a3 b3 a4 b4 a5 b5 a6 b6 a7 b7 a8 b8 : α}
@@ -304,8 +331,10 @@ theorem brk_fail_closed_conformance :
   let sQueryVal : State := ((s0.writeReg64 .x0 0#64).writeReg64 .x0 0x40000#64).advancePC
   let sGrowIn : State := sQueryVal.writeReg64 .x0 0x40004#64
   let sGrowVal : State :=
-    ((((sGrowIn.setBrk 0x40004#64).setMem (brkTestMem0.mapZero (BitVec.ofNat 64 0x40000) (0x41000 - 0x40000))).setPhysMemAvail
-      (sGrowIn.physMemAvail - (0x41000 - 0x40000))).writeReg64 Reg.x0 0x40004#64).advancePC
+    let growBytes := 0x41000 - 0x40000
+    let os' := ((sGrowIn.os.setBrk 0x40004#64).setPhysMemAvail (sGrowIn.physMemAvail - growBytes)).setVmAccounting
+      (sGrowIn.os.totalVm + growBytes) (sGrowIn.os.dataVm + growBytes)
+    (({ (sGrowIn.setMem (brkTestMem0.mapZero (BitVec.ofNat 64 0x40000) growBytes)) with os := os' }).writeReg64 Reg.x0 0x40004#64).advancePC
   let sSeedVal : State := sGrowVal.setMem (sGrowVal.mem.write8 0x40000#64 0xab#8)
   let sSubIn : State := sSeedVal.writeReg64 .x0 0x40100#64
   let sSubVal : State := ((sSubIn.setBrk 0x40100#64).writeReg64 Reg.x0 0x40100#64).advancePC
@@ -319,13 +348,13 @@ theorem brk_fail_closed_conformance :
   have hGrow1 := congrArg (fun s => execBrk (s.writeReg64 .x0 0x40004#64)) hQuery
   have hGrow2 := execBrk_grow_ok_eq sGrowIn brkTestMem0 0x40004#64 0x40000 0x41000
     rfl rfl (by decide +kernel) (by decide +kernel) (by decide +kernel)
-    (by decide +kernel) (by decide +kernel) brkTestMem0_canMap_grow (by decide +kernel)
+    (by decide +kernel) (by decide +kernel) brkTestMem0_canMap_grow (by decide +kernel) rfl
   have hGrow : sGrow = sGrowVal := Eq.trans (b := execBrk sGrowIn) hGrow1 hGrow2
   have hSeed1 := congrArg (fun s => s.setMem (s.mem.write8 0x40000#64 0xab#8)) hGrow
   have hSeed : sSeed = sSeedVal := hSeed1
   have hSub1 := congrArg (fun s => execBrk (s.writeReg64 .x0 0x40100#64)) hSeed
   have hSub2 := execBrk_same_page_eq sSubIn 0x40100#64 0x41000
-    rfl (by decide +kernel) (by decide +kernel) (by decide +kernel)
+    rfl (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl
   have hSub : sSub = sSubVal := Eq.trans (b := execBrk sSubIn) hSub1 hSub2
   have hOverlap1 := congrArg (fun s => execBrk (s.writeReg64 .x0 0x41008#64)) hSub
   have hOverlap2 := execBrk_refuse_of_not_canMap sOverlapIn brkTestMem1 0x41008#64 0x41000 0x42000
@@ -341,7 +370,7 @@ theorem brk_fail_closed_conformance :
   have hOom1 :=
     execBrk_grow_oom_eq ((s0.setPhysMemAvail 0).writeReg64 .x0 0x40004#64) brkTestMem0 0x40004#64 0x40000 0x41000
       rfl rfl (by decide +kernel) (by decide +kernel) (by decide +kernel)
-      (by decide +kernel) (by decide +kernel) brkTestMem0_canMap_grow (by decide +kernel)
+      (by decide +kernel) (by decide +kernel) brkTestMem0_canMap_grow (by decide +kernel) rfl
   have hOom : sOom = sOomVal := hOom1
   exact prop_congr8
     (fun sQuery sGrow sSub sOverlap sBelow sAbove sShrink sOom =>
@@ -618,14 +647,14 @@ theorem clock_gettime_rel_conformance :
   intro mem0 ts0 ts1 s0 sIn0 sInEfault sInBadClk
   refine ⟨execClockGettimeWith_rel ts0 sIn0, execClockGettimeWith_rel ts1 sIn0, ?_, ?_⟩
   · intro s' h
-    have hclk : ¬ (sInEfault.readReg32 Reg.x0).toNat > 7 := by decide +kernel
+    have hclk : ¬ ((sInEfault.readReg64 Reg.x0).truncate 32).toNat > 7 := by decide +kernel
     have hcw : (!sInEfault.mem.canWrite (sInEfault.readReg64 Reg.x1) 16) = true := by decide +kernel
-    unfold execClockGettimeRel at h
+    unfold execClockGettimeRel AsmCore.execClockGettimeRel at h
     simp only [hclk, hcw, ↓reduceIte] at h
     exact h
   · intro s' h
-    have hclk : (sInBadClk.readReg32 Reg.x0).toNat > 7 := by decide +kernel
-    unfold execClockGettimeRel at h
+    have hclk : ((sInBadClk.readReg64 Reg.x0).truncate 32).toNat > 7 := by decide +kernel
+    unfold execClockGettimeRel AsmCore.execClockGettimeRel at h
     simp only [hclk, ↓reduceIte] at h
     exact h
 
@@ -1136,6 +1165,103 @@ theorem simdScalar_decode_encode_exec_conformance :
     encode (.simdScalar (.pairwise 0#2 0b01101#5 1#5 0#5)) = none ∧
     -- Scalar `ADD D0, D1, D2` computes 10 + 32 = 42 and zeroes upper 64 bits
     sAdd.readVReg128 0#5 = 0x0000000000000000_000000000000002a#128 := by
+  decide +kernel
+
+/-- Conformance: baseline ARMv8.0-A scalar half-precision `FCVT` (`H↔S`, `H↔D`) bit-exact values
+    and `FPSR` flags across normal, subnormal, `±0.0`, `±Inf`, quiet/signaling NaN payload
+    propagation (`DN=0`, `AHP=0`), overflow (`OFC|IXC`), tininess before rounding and underflow
+    (`UFC|IXC`), half-to-even ties, and direct `D→H` single rounding. -/
+theorem fcvt_half_precision_eval_conformance :
+    -- H → S (`evalFpCvt16To32{,Flags}`)
+    evalFpCvt16To32 0x3e00#16 = 0x3fc00000#32 ∧ evalFpCvt16To32Flags 0x3e00#16 = 0#32 ∧
+    evalFpCvt16To32 0xfbff#16 = 0xc77fe000#32 ∧ evalFpCvt16To32Flags 0xfbff#16 = 0#32 ∧
+    evalFpCvt16To32 0x0001#16 = 0x33800000#32 ∧ evalFpCvt16To32Flags 0x0001#16 = 0#32 ∧
+    evalFpCvt16To32 0x83ff#16 = 0xb87fc000#32 ∧ evalFpCvt16To32Flags 0x83ff#16 = 0#32 ∧
+    evalFpCvt16To32 0x0000#16 = 0x00000000#32 ∧ evalFpCvt16To32Flags 0x0000#16 = 0#32 ∧
+    evalFpCvt16To32 0x8000#16 = 0x80000000#32 ∧ evalFpCvt16To32Flags 0x8000#16 = 0#32 ∧
+    evalFpCvt16To32 0x7c00#16 = 0x7f800000#32 ∧ evalFpCvt16To32Flags 0x7c00#16 = 0#32 ∧
+    evalFpCvt16To32 0xfc00#16 = 0xff800000#32 ∧ evalFpCvt16To32Flags 0xfc00#16 = 0#32 ∧
+    evalFpCvt16To32 0xfeab#16 = 0xffd56000#32 ∧ evalFpCvt16To32Flags 0xfeab#16 = 0#32 ∧
+    evalFpCvt16To32 0x7c01#16 = 0x7fc02000#32 ∧ evalFpCvt16To32Flags 0x7c01#16 = fpsrIOC ∧
+    -- H → D (`evalFpCvt16To64{,Flags}`)
+    evalFpCvt16To64 0x3e00#16 = 0x3ff8000000000000#64 ∧ evalFpCvt16To64Flags 0x3e00#16 = 0#32 ∧
+    evalFpCvt16To64 0x0001#16 = 0x3e70000000000000#64 ∧ evalFpCvt16To64Flags 0x0001#16 = 0#32 ∧
+    evalFpCvt16To64 0x03ff#16 = 0x3f0ff80000000000#64 ∧ evalFpCvt16To64Flags 0x03ff#16 = 0#32 ∧
+    evalFpCvt16To64 0x8000#16 = 0x8000000000000000#64 ∧ evalFpCvt16To64Flags 0x8000#16 = 0#32 ∧
+    evalFpCvt16To64 0xfc00#16 = 0xfff0000000000000#64 ∧ evalFpCvt16To64Flags 0xfc00#16 = 0#32 ∧
+    evalFpCvt16To64 0xfeab#16 = 0xfffaac0000000000#64 ∧ evalFpCvt16To64Flags 0xfeab#16 = 0#32 ∧
+    evalFpCvt16To64 0x7c01#16 = 0x7ff8040000000000#64 ∧ evalFpCvt16To64Flags 0x7c01#16 = fpsrIOC := by
+  decide +kernel
+
+/-- Conformance: baseline ARMv8.0-A scalar `FCVT H←S` and `FCVT H←D` narrowing conversions
+    (exact, ties-to-even, overflow, tininess before rounding, underflow, direct `D→H` single
+    rounding, and quiet/signaling NaN truncation). -/
+theorem fcvt_to_half_precision_eval_conformance :
+    -- S → H (`evalFpCvt32To16{,Flags}`)
+    evalFpCvt32To16 0x3fc00000#32 = 0x3e00#16 ∧ evalFpCvt32To16Flags 0x3fc00000#32 = 0#32 ∧
+    evalFpCvt32To16 0x3f801000#32 = 0x3c00#16 ∧ evalFpCvt32To16Flags 0x3f801000#32 = fpsrIXC ∧
+    evalFpCvt32To16 0x3f803000#32 = 0x3c02#16 ∧ evalFpCvt32To16Flags 0x3f803000#32 = fpsrIXC ∧
+    evalFpCvt32To16 0x477ff000#32 = 0x7c00#16 ∧ evalFpCvt32To16Flags 0x477ff000#32 = (fpsrOFC ||| fpsrIXC) ∧
+    evalFpCvt32To16 0x477fefff#32 = 0x7bff#16 ∧ evalFpCvt32To16Flags 0x477fefff#32 = fpsrIXC ∧
+    evalFpCvt32To16 0x33800000#32 = 0x0001#16 ∧ evalFpCvt32To16Flags 0x33800000#32 = 0#32 ∧
+    evalFpCvt32To16 0x387fe000#32 = 0x0400#16 ∧ evalFpCvt32To16Flags 0x387fe000#32 = (fpsrUFC ||| fpsrIXC) ∧
+    evalFpCvt32To16 0x33000000#32 = 0x0000#16 ∧ evalFpCvt32To16Flags 0x33000000#32 = (fpsrUFC ||| fpsrIXC) ∧
+    evalFpCvt32To16 0x33000001#32 = 0x0001#16 ∧ evalFpCvt32To16Flags 0x33000001#32 = (fpsrUFC ||| fpsrIXC) ∧
+    evalFpCvt32To16 0x8d800000#32 = 0x8000#16 ∧ evalFpCvt32To16Flags 0x8d800000#32 = (fpsrUFC ||| fpsrIXC) ∧
+    evalFpCvt32To16 0x80000000#32 = 0x8000#16 ∧ evalFpCvt32To16Flags 0x80000000#32 = 0#32 ∧
+    evalFpCvt32To16 0xff800000#32 = 0xfc00#16 ∧ evalFpCvt32To16Flags 0xff800000#32 = 0#32 ∧
+    evalFpCvt32To16 0xffd57fff#32 = 0xfeab#16 ∧ evalFpCvt32To16Flags 0xffd57fff#32 = 0#32 ∧
+    evalFpCvt32To16 0x7f800001#32 = 0x7e00#16 ∧ evalFpCvt32To16Flags 0x7f800001#32 = fpsrIOC ∧
+    -- D → H (`evalFpCvt64To16{,Flags}`)
+    evalFpCvt64To16 0xbff8000000000000#64 = 0xbe00#16 ∧ evalFpCvt64To16Flags 0xbff8000000000000#64 = 0#32 ∧
+    evalFpCvt64To16 0x3ff005fffffff000#64 = 0x3c01#16 ∧ evalFpCvt64To16Flags 0x3ff005fffffff000#64 = fpsrIXC ∧
+    evalFpCvt64To16 0x40effe0000000000#64 = 0x7c00#16 ∧ evalFpCvt64To16Flags 0x40effe0000000000#64 = (fpsrOFC ||| fpsrIXC) ∧
+    evalFpCvt64To16 0x3f0ffc0000000000#64 = 0x0400#16 ∧ evalFpCvt64To16Flags 0x3f0ffc0000000000#64 = (fpsrUFC ||| fpsrIXC) ∧
+    evalFpCvt64To16 0x0000000000000001#64 = 0x0000#16 ∧ evalFpCvt64To16Flags 0x0000000000000001#64 = (fpsrUFC ||| fpsrIXC) ∧
+    evalFpCvt64To16 0xfffaafffffffffff#64 = 0xfeab#16 ∧ evalFpCvt64To16Flags 0xfffaafffffffffff#64 = 0#32 ∧
+    evalFpCvt64To16 0x7ff0000000000001#64 = 0x7e00#16 ∧ evalFpCvt64To16Flags 0x7ff0000000000001#64 = fpsrIOC := by
+  decide +kernel
+
+/-- Conformance: baseline ARMv8.0-A scalar `FCVT H↔S/D` decode/encode round-trips, upper-bit
+    zeroing of `V[d]` via `execInstPure`, and rejection of architecturally `UNDEFINED`
+    `(ftype, opcode)` combinations. -/
+theorem fcvt_half_precision_exec_conformance :
+    let iSH : Instr := .fpDataProc1 0b11#2 0b000100#6 0#5 1#5 -- FCVT S1, H0
+    let iDH : Instr := .fpDataProc1 0b11#2 0b000101#6 2#5 3#5 -- FCVT D3, H2
+    let iHS : Instr := .fpDataProc1 0b00#2 0b000111#6 4#5 5#5 -- FCVT H5, S4
+    let iHD : Instr := .fpDataProc1 0b01#2 0b000111#6 6#5 7#5 -- FCVT H7, D6
+    let sDirty : State :=
+      { vregs := ⟨fun i =>
+          if i == 0#5 then 0xdeadbeef_cafebabe_12345678_9abc0001#128
+          else if i == 2#5 then 0xdeadbeef_cafebabe_12345678_9abcfeab#128
+          else if i == 4#5 then 0xdeadbeef_cafebabe_12345678_387fe000#128
+          else if i == 6#5 then 0xdeadbeef_cafebabe_3ff005fffffff000#128
+          else 0xffffffff_ffffffff_ffffffff_ffffffff#128⟩
+        os := {} }
+    let sSH := execInstPure iSH sDirty
+    let sDH := execInstPure iDH sDirty
+    let sHS := execInstPure iHS sDirty
+    let sHD := execInstPure iHD sDirty
+    let sUndefHH := execInstPure (.fpDataProc1 0b11#2 0b000111#6 0#5 0#5) sDirty
+    let sUndefSS := execInstPure (.fpDataProc1 0b00#2 0b000100#6 0#5 0#5) sDirty
+    let sUndefResFtype := execInstPure (.fpDataProc1 0b10#2 0b000100#6 0#5 0#5) sDirty
+    let sUndefResOpc := execInstPure (.fpDataProc1 0b00#2 0b000110#6 0#5 0#5) sDirty
+    decode 0x1ee24000#32 = some (.fpDataProc1 0b11#2 0b000100#6 0#5 0#5) ∧
+    encode (.fpDataProc1 0b11#2 0b000100#6 0#5 0#5) = some 0x1ee24000#32 ∧
+    decode 0x1ee2c043#32 = some iDH ∧
+    encode iDH = some 0x1ee2c043#32 ∧
+    decode 0x1e23c085#32 = some iHS ∧
+    encode iHS = some 0x1e23c085#32 ∧
+    decode 0x1e63c0c7#32 = some iHD ∧
+    encode iHD = some 0x1e63c0c7#32 ∧
+    sSH.readVReg128 1#5 = 0x00000000_00000000_00000000_33800000#128 ∧ sSH.fpsr = 0#32 ∧
+    sDH.readVReg128 3#5 = 0x00000000_00000000_fffaac00_00000000#128 ∧ sDH.fpsr = 0#32 ∧
+    sHS.readVReg128 5#5 = 0x00000000_00000000_00000000_00000400#128 ∧ sHS.fpsr = (fpsrUFC ||| fpsrIXC) ∧
+    sHD.readVReg128 7#5 = 0x00000000_00000000_00000000_00003c01#128 ∧ sHD.fpsr = fpsrIXC ∧
+    (match sUndefHH.status with | .Exception _ => true | _ => false) = true ∧
+    (match sUndefSS.status with | .Exception _ => true | _ => false) = true ∧
+    (match sUndefResFtype.status with | .Exception _ => true | _ => false) = true ∧
+    (match sUndefResOpc.status with | .Exception _ => true | _ => false) = true := by
   decide +kernel
 
 end Testing

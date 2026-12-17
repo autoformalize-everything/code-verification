@@ -1457,6 +1457,7 @@ private structure CachedSimpThms where
   mainModule : Name := .anonymous
   numModules : Nat := 0
   numImported : Nat := 0
+  isExporting : Bool := false
   presentCount : Nat := 0
   auxDeps : Array Name := #[]
   thms? : Option SimpTheorems := none
@@ -1472,69 +1473,87 @@ private def irAbiSimpCfg : Simp.Config := {
   zeta := true, zetaDelta := false, decide := false
 }
 
-/-- Return a cached `SimpTheorems` table built from `unfolds` and `lemmas`, invalidated whenever
-    the module, imported environment, present-declaration count (`checkContains`), or any
-    non-imported declarations / equational / auxiliary `_simp_*` lemmas disappear from the current
-    environment (safe across async branches and `saveState` rollback). -/
+/-- Add a constant simp lemma to `thms` without creating declaration-scoped `_simp_*` auxiliary
+    lemmas on non-`Eq` statements (which cannot be shared across `Elab.async` theorem branches),
+    recording any non-imported constant dependencies in `auxDeps`. -/
+private def addConstNoAux (env0 : Environment) (thms : SimpTheorems)
+    (auxDeps : Array Name) (nm : Name) : MetaM (SimpTheorems × Array Name) := do
+  let cinfo ← getConstVal nm
+  let isEq ← forallTelescopeReducing cinfo.type fun _ result => return result.eq?.isSome
+  let entries ←
+    if isEq then
+      Lean.Meta.mkSimpTheoremFromConst nm (post := true) (inv := false)
+        (prio := eval_prio default)
+    else
+      let us := cinfo.levelParams.map mkLevelParam
+      let proof := mkMData {} (mkConst nm us)
+      Lean.Meta.mkSimpTheoremFromExpr (.decl nm true false) cinfo.levelParams.toArray proof
+        (inv := false) (post := true) (prio := eval_prio default)
+  let mut thms' := thms
+  let mut aux' := auxDeps
+  for st in entries do
+    for c in st.proof.getUsedConstants do
+      if !env0.isImportedConst c && !aux'.contains c then
+        aux' := aux'.push c
+    thms' := thms'.addSimpTheorem st
+  return (thms', aux')
+
+/-- Return a cached `SimpTheorems` table built from `unfolds` and `lemmas`, keyed solely on
+    non-forcing environment metadata (`mainModule`, `moduleNames.size`, `imports.size`,
+    `isExporting`, `presentCount`, and branch-local `auxDeps` checked via `containsOnBranch`) so
+    `Elab.async` theorem branches never block on `env.checked` or sibling branches. -/
 private def getOrBuildCachedSimpThms (ref : IO.Ref CachedSimpThms)
     (unfolds : Array Name) (lemmas : Array Name)
     (checkContains : Bool := false) : MetaM SimpTheorems := do
   let env0 ← getEnv
   let mainMod := env0.header.mainModule
   let numMods := env0.header.moduleNames.size
-  let numImp := env0.constants.map₁.size
+  let numImp := env0.header.imports.size
+  let isExp := env0.isExporting
   let presentCount : Nat :=
     if checkContains then
-      let uCnt := unfolds.foldl (fun acc nm => if env0.contains nm then acc + 1 else acc) 0
-      lemmas.foldl (fun acc nm => if env0.contains nm then acc + 1 else acc) uCnt
+      let uCnt := unfolds.foldl (fun acc nm => if env0.containsOnBranch nm then acc + 1 else acc) 0
+      lemmas.foldl (fun acc nm => if env0.containsOnBranch nm then acc + 1 else acc) uCnt
     else 0
   let cur ← ref.get
   if cur.mainModule == mainMod && cur.numModules == numMods && cur.numImported == numImp &&
-     cur.presentCount == presentCount && cur.auxDeps.all (fun nm => env0.contains nm) then
+     cur.isExporting == isExp && cur.presentCount == presentCount &&
+     cur.auxDeps.all (fun nm => env0.containsOnBranch nm) then
     if let some thms := cur.thms? then
       return thms
   let mut thms : SimpTheorems := {}
   let mut auxDeps : Array Name := #[]
   for decl in unfolds do
-    if !checkContains || env0.contains decl then
-      if !env0.constants.map₁.contains decl && !auxDeps.contains decl then
+    if !checkContains || env0.containsOnBranch decl then
+      if !env0.isImportedConst decl && !auxDeps.contains decl then
         auxDeps := auxDeps.push decl
       let entries ← Lean.Meta.mkSimpEntryOfDeclToUnfold decl
       for entry in entries do
         match entry with
         | .thm st =>
           for c in st.proof.getUsedConstants do
-            if !env0.constants.map₁.contains c && !auxDeps.contains c then
+            if !env0.isImportedConst c && !auxDeps.contains c then
               auxDeps := auxDeps.push c
         | .toUnfold nm =>
-          if !env0.constants.map₁.contains nm && !auxDeps.contains nm then
+          if !env0.isImportedConst nm && !auxDeps.contains nm then
             auxDeps := auxDeps.push nm
         | .toUnfoldThms nm eqns =>
-          if !env0.constants.map₁.contains nm && !auxDeps.contains nm then
+          if !env0.isImportedConst nm && !auxDeps.contains nm then
             auxDeps := auxDeps.push nm
           for eqn in eqns do
-            if !env0.constants.map₁.contains eqn && !auxDeps.contains eqn then
+            if !env0.isImportedConst eqn && !auxDeps.contains eqn then
               auxDeps := auxDeps.push eqn
         thms := thms.addSimpEntry entry
   for lem in lemmas do
-    if !checkContains || env0.contains lem then
-      if !env0.constants.map₁.contains lem && !auxDeps.contains lem then
+    if !checkContains || env0.containsOnBranch lem then
+      if !env0.isImportedConst lem && !auxDeps.contains lem then
         auxDeps := auxDeps.push lem
-      let entries ← Lean.Meta.mkSimpTheoremFromConst lem (post := true) (inv := false)
-        (prio := eval_prio default)
-      for st in entries do
-        for c in st.proof.getUsedConstants do
-          if !env0.constants.map₁.contains c && !auxDeps.contains c then
-            auxDeps := auxDeps.push c
-        thms := thms.addSimpTheorem st
-  let env1 ← getEnv
-  for (nm, _) in env1.constants.map₂ do
-    if !env0.contains nm && !auxDeps.contains nm then
-      auxDeps := auxDeps.push nm
+      (thms, auxDeps) ← addConstNoAux env0 thms auxDeps lem
   ref.set {
     mainModule := mainMod
     numModules := numMods
     numImported := numImp
+    isExporting := isExp
     presentCount := presentCount
     auxDeps := auxDeps
     thms? := some thms

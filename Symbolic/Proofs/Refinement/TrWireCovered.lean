@@ -10,8 +10,6 @@ limitations under the License.
 module -- shake: keep-all
 
 import Symbolic.Proofs.Refinement.TripleRatchet.WireCovered
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
-import VCVio.Prelude.Core
 
 /-!
 # PQXDH wire-coverage re-exports

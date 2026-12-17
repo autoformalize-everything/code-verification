@@ -48,17 +48,31 @@ open Lean Elab Command
 /-- Prefix of all trusted TCB modules in `Arm64`. -/
 def trustedPrefix : Name := `Arm64.Trusted
 
+/-- Prefixes of all trusted TCB modules (`Arm64.Trusted.*` and `AsmCore.*`). -/
+def trustedPrefixes : Array Name := #[`Arm64.Trusted, `AsmCore]
+
+/-- Whether `modName` belongs to a trusted TCB module prefix. -/
+def isTrustedMod (modName : Name) : Bool :=
+  trustedPrefixes.any fun p => modName == p || p.isPrefixOf modName
+
 /-- Module name of the virtual-memory allocator syscall bundle. -/
 def allocModuleName : Name := `Arm64.Trusted.Syscalls.Alloc
 
-/-- Virtual-memory allocator syscall handler constants (`Arm64.Trusted.Syscalls.Mm.*`). -/
+/-- Virtual-memory allocator syscall handler constants (`Arm64.Trusted.Syscalls.Mm.*` and
+    `AsmCore.Syscalls.Mm.*`). -/
 def allocHandlerConsts : Array Name := #[
   `Arm64.execBrk,
   `Arm64.execMunmap,
   `Arm64.execMremapRel,
   `Arm64.execMmapRel,
   `Arm64.execMprotect,
-  `Arm64.execMadvise
+  `Arm64.execMadvise,
+  `AsmCore.execBrk,
+  `AsmCore.execMunmap,
+  `AsmCore.execMremapRel,
+  `AsmCore.execMmapRel,
+  `AsmCore.execMprotect,
+  `AsmCore.execMadvise
 ]
 
 /-- Non-allocator `Program` / `Syscall` bundles (none of these appear inside `Syscall.standardTable`,
@@ -162,7 +176,7 @@ private def mkClosureCtx (env privateEnv : Environment) : ClosureCtx := Id.run d
   for h : idx in [0 : modNames.size] do
     let m := modNames[idx]
     isStd := isStd.push (isStdFoundationMod m)
-    if m == trustedPrefix || trustedPrefix.isPrefixOf m then
+    if isTrustedMod m then
       let bit := (1 : Nat) <<< trustedNames.size
       trustedNames := trustedNames.push m
       trustedBit := trustedBit.push bit
@@ -171,7 +185,7 @@ private def mkClosureCtx (env privateEnv : Environment) : ClosureCtx := Id.run d
     isAlloc := isAlloc.push (m == allocModuleName || allocModuleName.isPrefixOf m)
   let mainMod := env.mainModule
   isStd := isStd.push (isStdFoundationMod mainMod)
-  if mainMod == trustedPrefix || trustedPrefix.isPrefixOf mainMod then
+  if isTrustedMod mainMod then
     let bit := (1 : Nat) <<< trustedNames.size
     trustedNames := trustedNames.push mainMod
     trustedBit := trustedBit.push bit

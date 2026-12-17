@@ -11,7 +11,7 @@ module
 
 public import Symbolic.Proofs.Refinement.Composed.Cli.LeakRecordsCompat -- proof-setup: allow-public-import
 public import LibsignalBinary.Specifications.SignalSession.PqDir
-import LibsignalBinary.Proofs.ProtoCodecRoundTrip
+import LibsignalBinary.UntrustedSpecs.Wire.ProtoCodec
 import Symbolic.Proofs.Refinement.RecordBytesBridge
 
 /-!

@@ -9,48 +9,20 @@ limitations under the License.
 
 module
 
-public import Symbolic.Proofs.Tests.CliNonvacuity.Table.CliTable -- proof-setup: allow-public-import
-public import Symbolic.Proofs.Tests.CliNonvacuity.SessionDag -- proof-setup: allow-public-import
+public import Symbolic.Proofs.Tests.CliNonvacuity.Table.MkTerm -- proof-setup: allow-public-import
 import all DY.Bytes.Basic
 import all DY.ALaCarte.Basic
-import all DY.ALaCarte.DecidableEq
 import all DY.ALaCarte.Ordering
 import all DY.Misc.Instances
-import all Comparse.Basic
-import all Comparse.Formats.Basic
-import all Comparse.Formats.Derived
-import all DY.Comparse
-import all DY.Trace.Basic
-import all DY.Trace.Monad
-import all DY.Trace.Manipulation
-import all DY.Trace.BaseAttackerKnowledge
-import all DY.Actions.Network
-import all DY.Actions.PersistentLocalState
-import all DY.Actions.PersistentGlobalState
-import all DY.Actions.ProtocolEvent
 import all DY.Actions.Random
-import all DY.EquationalTheory.Literal
-import all DY.EquationalTheory.Concat
-import all DY.EquationalTheory.DiffieHellman
-import all DY.EquationalTheory.KdfExtract
-import all DY.EquationalTheory.Sign
-import Symbolic.Specifications.Model.EquationalTheory.SymEnc
-import Symbolic.Specifications.Model.EquationalTheory.Trunc
-import Symbolic.Specifications.Model.EquationalTheory.X25519
-import Symbolic.Specifications.Model.EquationalTheory.Kem
-import Symbolic.Specifications.Model.EquationalTheory.Spqr
-import Symbolic.Specifications.Model.EquationalTheory.TrWireMsg
-import Symbolic.Specifications.Model.PQXDH
-import Symbolic.Specifications.Model.TripleRatchet
-import Symbolic.Specifications.Model.Instance
 import all Init.Data.Array.Attach
-import all Init.Data.Array.DecidableEq
-import all Init.Data.Nat.Bitwise.Basic
-import all Init.Data.Ord.Array
-import all Init.Data.Repr
-import all Init.Data.String.Bootstrap
-import all Init.Data.String.Defs
-public import Symbolic.Proofs.Tests.CliNonvacuity.Table.Nodes01 -- proof-setup: allow-public-import
+
+/-!
+# Ordering Lemmas for Concrete `tRnd` Diffie-Hellman Canonicalization
+
+Isolates the 4 concrete `DY.Bytes` ordering facts used to match `DY.DiffieHellman.dh` terms in
+`Table.Cli` against the canonical `tDh` nodes in `CliDefs`.
+-/
 
 public section
 
@@ -58,19 +30,36 @@ set_option autoImplicit false
 
 namespace Symbolic.Proofs.Tests.CliNonvacuity.Table.Chunk07
 
-set_option maxRecDepth 200000
+open Symbolic.Proofs.Tests.CliNonvacuity.Table.MkTerm (tRnd tDhPk tDh)
 
-open Symbolic.Proofs.Tests.CliNonvacuity.Witness (myInterp)
-open Symbolic.Proofs.Tests.CliNonvacuity.SessionDag (S0Comp myGhostComp)
-open Symbolic.Proofs.Tests.CliNonvacuity.Table.Defs (btMapTerm btMapSkelTerm checkSubBytes)
+private theorem le_0_10 : tRnd 0 32 ≤ tRnd 10 32 := by decide +kernel
+private theorem le_5_22 : tRnd 5 32 ≤ tRnd 22 32 := by decide +kernel
+private theorem le_10_22 : tRnd 10 32 ≤ tRnd 22 32 := by decide +kernel
+private theorem le_10_24 : tRnd 10 32 ≤ tRnd 24 32 := by decide +kernel
 
-theorem chunk07_wire :
-    btMapTerm Nodes01.sub07 =
-      btMapSkelTerm 10 CliTable.cliIdTree Nodes01.sub07 := by rfl
+private theorem dh_of_le {a b : DY.Bytes} (h : b ≤ a) :
+    DY.DiffieHellman.dh (DY.DiffieHellman.dhPk a) b = tDh (tDhPk a) b := by
+  simp only [DY.DiffieHellman.dh, DY.DiffieHellman.dhPk, tDh, tDhPk,
+    DY.BytesView.view_pack, h, ↓reduceIte]
 
-theorem chunk07_bytes :
-    checkSubBytes myInterp S0Comp myGhostComp 10
-      CliTable.cliIdTree Nodes01.sub07 = true := by
-  decide +kernel
+theorem dh_10_0 :
+    DY.DiffieHellman.dh (DY.DiffieHellman.dhPk (tRnd 10 32)) (tRnd 0 32) =
+      tDh (tDhPk (tRnd 10 32)) (tRnd 0 32) :=
+  dh_of_le le_0_10
+
+theorem dh_5_22 :
+    DY.DiffieHellman.dh (DY.DiffieHellman.dhPk (tRnd 5 32)) (tRnd 22 32) =
+      tDh (tDhPk (tRnd 22 32)) (tRnd 5 32) := by
+  rw [DY.DiffieHellman.dh_commutes]; exact dh_of_le le_5_22
+
+theorem dh_10_22 :
+    DY.DiffieHellman.dh (DY.DiffieHellman.dhPk (tRnd 10 32)) (tRnd 22 32) =
+      tDh (tDhPk (tRnd 22 32)) (tRnd 10 32) := by
+  rw [DY.DiffieHellman.dh_commutes]; exact dh_of_le le_10_22
+
+theorem dh_10_24 :
+    DY.DiffieHellman.dh (DY.DiffieHellman.dhPk (tRnd 10 32)) (tRnd 24 32) =
+      tDh (tDhPk (tRnd 24 32)) (tRnd 10 32) := by
+  rw [DY.DiffieHellman.dh_commutes]; exact dh_of_le le_10_24
 
 end Symbolic.Proofs.Tests.CliNonvacuity.Table.Chunk07

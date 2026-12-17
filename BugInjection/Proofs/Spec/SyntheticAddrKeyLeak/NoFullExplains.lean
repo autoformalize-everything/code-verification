@@ -120,7 +120,7 @@ theorem serializeAddresses_alice_bob_eq :
   rw [String.toList_ofList, String.toList_ofList]
   rfl
 
-private theorem expectedAddrFast_ne_nil : expectedAddrFast ≠ [] := by decide
+theorem expectedAddrFast_ne_nil : expectedAddrFast ≠ [] := by decide
 
 /-- Expected 38-byte protobuf field 6 (`addresses`) on an honest `PreKeySignalMessage` send. -/
 def expectedAddrField : HwBytes :=
@@ -131,7 +131,7 @@ def extractPreMacSuffix (n : Nat) (msg : HwBytes) : HwBytes :=
   let pre := msg.take (msg.length - 8)
   pre.drop (pre.length - n)
 
-private theorem extractPreMacSuffix_eq (A B C : HwBytes) (hC : C.length = 8) :
+theorem extractPreMacSuffix_eq (A B C : HwBytes) (hC : C.length = 8) :
     extractPreMacSuffix B.length ((A ++ B) ++ C) = B := by
   dsimp only [extractPreMacSuffix]
   have hlen1 : ((A ++ B) ++ C).length - 8 = (A ++ B).length := by
@@ -142,7 +142,7 @@ private theorem extractPreMacSuffix_eq (A B C : HwBytes) (hC : C.length = 8) :
   rw [hlen2, List.drop_left]
 
 /-- Fast outer-protobuf extraction of `message` from `preKeyWire` via `decodePreKey_encode`. -/
-private theorem decodePreKey_preKeyWire_msg {preKeyId : Option (BitVec 32)}
+theorem decodePreKey_preKeyWire_msg {preKeyId : Option (BitVec 32)}
     {spkId kpkId regId : BitVec 32} {ik ek ct msg b : HwBytes}
     (hb : b = preKeyWire preKeyId spkId kpkId regId ik ek ct msg)
     (hlen : b.length < 2 ^ 63) :
@@ -247,7 +247,7 @@ private theorem encTrGen_lastSent (tr : ExecTrace) (me : Participant) (stH cl : 
     exact at?_append_at _ _ (by simp only [append_len])
   simp [hat]
 
-private theorem lastSent_messageEncrypt_of_ok {me : Participant} {stH cl pqH : Nat}
+theorem lastSent_messageEncrypt_of_ok {me : Participant} {stH cl pqH : Nat}
     {tr : ExecTrace}
     (hlok : (Step.messageEncrypt me stH cl pqH).LocalOk tr)
     (hok : (Step.messageEncrypt me stH cl pqH).ok tr = true) :
@@ -298,7 +298,7 @@ private theorem lastSent_messageEncrypt_of_ok {me : Participant} {stH cl pqH : N
 
 /-! ## 3. Visible-Entry Filtering & `MatchesEventsAt` Peeling -/
 
-private theorem stepsWF_append_right :
+theorem stepsWF_append_right :
     ∀ (pre : List Step) {ss : List Step} {tr : ExecTrace},
       StepsWF (pre ++ ss) tr → StepsWF ss (runSteps pre tr)
   | [], _, _, hwf => hwf
@@ -327,11 +327,11 @@ private theorem matchesEventsAt_run_peel {interp : ExternInterpretation} {r : Pr
       fun w hw => hsub w (List.mem_append_left _ hw),
       fun w hw => hsub w (List.mem_append_right _ hw), hrest⟩
 
-private theorem kind_ne_send_of_mem_encDraws {rs : List (Bytes × Nat)} {v : VisEntry}
+theorem kind_ne_send_of_mem_encDraws {rs : List (Bytes × Nat)} {v : VisEntry}
     (hv : v ∈ encDraws rs) : v.kind ≠ .send := by
   rcases Symbolic.Proofs.Swarm.UA.XlateSteps.encDraws_kind hv with hk | hk <;> rw [hk] <;> decide
 
-private theorem kind_ne_send_of_mem_exposures {tr tr' : ExecTrace} {v : VisEntry}
+theorem kind_ne_send_of_mem_exposures {tr tr' : ExecTrace} {v : VisEntry}
     (hv : v ∈ exposures tr tr') : v.kind ≠ .send := by
   rw [Symbolic.Proofs.Swarm.UA.XlateSteps.exposures_kind hv]; decide
 
@@ -372,7 +372,7 @@ private theorem stepView_send_preKeySend {s : Step} {tr : ExecTrace} {v : VisEnt
 
 /-! ## 4. Parametric Refutation of `Explains` on Any Invalid-`addresses` Call-1 Send -/
 
-private theorem gamma_computeMac_length (interp : ExternInterpretation)
+theorem gamma_computeMac_length (interp : ExternInterpretation)
     (S : OpaqueSymbolSemantics) (g : Ghost) (mk ikS ikR wire : Bytes) :
     (gamma interp S g (computeMac mk ikS ikR wire)).length = 8 := by
   unfold computeMac

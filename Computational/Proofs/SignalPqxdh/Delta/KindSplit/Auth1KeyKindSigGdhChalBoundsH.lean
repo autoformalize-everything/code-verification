@@ -2422,7 +2422,8 @@ private theorem a1sArm_sendH_ddh_post (S : Setup) (F : AuthKindFuels) (opk : Boo
       (And.intro (Nat.le_succ (ρ.get (.vs .vz)).1.1.1.2.2.2.1.length) (Nat.le_succ
           (ρ.get (.vs .vz)).2.2.2.2.1.length)))
   unfold a1sArm_sendH
-  refine stepQPost_ite _ _ _ ρ (stepQPost_ret _ _ hRefl) ?_
+  with_reducible refine stepQPost_ite _ _ _ ρ ?_ ?_
+  · exact stepQPost_ret _ _ hRefl
   have hChk : StepQPost IsDdhQ ((liftCs1 (a1sSendCheckLegCH S F) (.pair (.fst .v1) .v0)).eval ρ) 0
       (fun res => ∀ rL, res = Sum.inl rL → rL.2.1 = (ρ.get (.vs .vz)).1.1) :=
     stepQPost_liftCs1_ddh (a1sSendCheckLegCH S F) (.pair (.fst .v1) .v0) ρ
@@ -2431,13 +2432,37 @@ private theorem a1sArm_sendH_ddh_post (S : Setup) (F : AuthKindFuels) (opk : Boo
           letV, bindV, findMV, Comp.letC, Comp.iteC, Comp.findBoundedM, Comp.queryPrim,
           chalIfaceDdhQueryWeight, Comp.queries])) _, a1sSendCheckLegCH_preserve_st S F _⟩
       (fun _ hOut _ hEq => a1sSendCheckLegCH_embed_hit ρ hOut hEq)
-  refine stepQPost_bind _ _ ρ hChk (fun res hres => stepQPost_caseSum_v0 res _ _ ρ
-    (fun rL hEq => stepQPost_ret _ _ (by
-      change rL.2.1.1.2.2.1.length ≤ _ ∧ _ ∧ rL.2.1.1.2.2.2.1.length ≤ _ ∧ _
-      rw [hres rL hEq]
-      exact hRefl))
-    (fun uR _ => a1sDelegateCoreArm_ddh_post (Post4 := CoreSess4) F .v3 _ (.cons uR (.cons res ρ))
-      (fun _ => hRefl) (fgCoreArm_sendH_ddh_post S F opk _ _ _ _ _ _))) (Nat.zero_add _).le
+  with_reducible refine stepQPost_bind (k1 := 0) _ _ ρ hChk ?_ (Nat.zero_add _).le
+  intro res hres
+  with_reducible refine stepQPost_caseSum_v0 res _ _ ρ ?_ ?_
+  · intro rL hEq
+    refine stepQPost_ret _ _ ?_
+    change rL.2.1.1.2.2.1.length ≤ _ ∧ _ ∧ rL.2.1.1.2.2.2.1.length ≤ _ ∧ _
+    rw [hres rL hEq]
+    exact hRefl
+  · intro uR _
+    have hCore : StepQPost IsDdhQ
+        ((fgCoreArm_sendH S F opk (a1sCaseAPa2AtomicE (.fst .v3)) (a1sSimAtomicE (.fst .v3))
+          (a1sSigBAtomicE (.fst .v3)) (.snd .v3) .v2).eval (.cons uR (.cons res ρ)))
+        (4 * ((Expr.v3 : Expr pqAtomicOps _ a1s2ShadowStTy).eval (.cons uR (.cons res ρ))).1.1.1.2.2.1.length +
+          ((Expr.v3 : Expr pqAtomicOps _ a1s2ShadowStTy).eval (.cons uR (.cons res ρ))).1.1.1.2.2.2.1.length)
+        (CoreSess4 ((Expr.v3 : Expr pqAtomicOps _ a1s2ShadowStTy).eval (.cons uR (.cons res ρ))).1.1.1.2
+          ((Expr.v3 : Expr pqAtomicOps _ a1s2ShadowStTy).eval (.cons uR (.cons res ρ))).2) := by
+      have h := fgCoreArm_sendH_ddh_post S F opk
+        (a1sCaseAPa2AtomicE (.fst .v3)) (a1sSimAtomicE (.fst .v3))
+        (a1sSigBAtomicE (.fst .v3)) (.snd .v3) .v2 (.cons uR (.cons res ρ))
+      generalize ((fgCoreArm_sendH S F opk (a1sCaseAPa2AtomicE (.fst .v3)) (a1sSimAtomicE (.fst .v3))
+        (a1sSigBAtomicE (.fst .v3)) (.snd .v3) .v2).eval (.cons uR (.cons res ρ))) = comp at h ⊢
+      exact h
+    have hDel := a1sDelegateCoreArm_ddh_post (Post4 := CoreSess4) F .v3
+      (fgCoreArm_sendH S F opk (a1sCaseAPa2AtomicE (.fst .v3)) (a1sSimAtomicE (.fst .v3))
+        (a1sSigBAtomicE (.fst .v3)) (.snd .v3) .v2)
+      (.cons uR (.cons res ρ))
+      (fun _ => hRefl) hCore
+    generalize ((a1sDelegateCoreArm F .v3
+      (fgCoreArm_sendH S F opk (a1sCaseAPa2AtomicE (.fst .v3)) (a1sSimAtomicE (.fst .v3))
+        (a1sSigBAtomicE (.fst .v3)) (.snd .v3) .v2)).eval (.cons uR (.cons res ρ))) = comp at hDel ⊢
+    exact hDel
 
 private theorem a1s2KindHandleH_eval_qenc (S : Setup) (b : QueryBudget) (s : a1s2ShadowStTy.denote) (t : AuthQuery
     S) :

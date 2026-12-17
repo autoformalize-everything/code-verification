@@ -10,6 +10,7 @@ limitations under the License.
 module
 
 public import LibsignalBinary.Specifications.SignalSession.CliProcess
+public import LibsignalBinary.UntrustedSpecs.SignalSession.FilesExtParityDefs
 public import LibsignalBinary.Proofs.SpecLemmas.FsFold -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.SpecLemmas.SignalSession.RunProofDefs
 import LibsignalBinary.Proofs.SpecLemmas.SignalSession.Run
@@ -22,16 +23,9 @@ namespace LibsignalBinary.Proofs.SignalSession.Cli.Parity
 open Arm64 Arm64.Process
 open CryptoVerification.SignalSession
 
-@[expose] def FilesVisibleRaw (files : List (String × List (BitVec 8))) : Prop :=
-  ∀ f ∈ files, Arm64.normalizePath f.1 ≠ [] ∧
-    Arm64.normalizePath f.1 ∉ stdioPaths.map Arm64.normalizePath
-
-@[expose] def InputsEquivRaw (i i' : Inputs) : Prop :=
-  i.argv = i'.argv ∧ i.dirs = i'.dirs ∧ i.stdin = i'.stdin ∧
-    ∀ p, filesOf i.files p = filesOf i'.files p
-
-@[expose] def LoadableFile (f : String × List (BitVec 8)) : Prop :=
-  LoadablePath f.1 ∧ f.2.length ≤ MAX_LFS_FILESIZE
+export LibsignalBinary.UntrustedSpecs.SignalSession (
+  FilesVisibleRaw InputsEquivRaw LoadableFile
+)
 
 theorem loadState_error_of_not_loadable_files {elf : ElfImage} {i : Inputs}
     (hbad : ¬ ∀ f ∈ i.files, LoadableFile f) :
@@ -65,15 +59,15 @@ private def CanonPath (q : FsPath) : Prop :=
 
 set_option linter.auxLemma false in
 private theorem splitSlash_go_cons_ne_feb4b3 {c : Char} (cur rest : List Char) (hc : c ≠ '/') :
-    splitSlash.go cur (c :: rest) = splitSlash.go (c :: cur) rest := by
-  delta splitSlash.go splitSlash.go._f splitSlash.go.match_1
+    AsmCore.splitSlash.go cur (c :: rest) = AsmCore.splitSlash.go (c :: cur) rest := by
+  delta AsmCore.splitSlash.go AsmCore.splitSlash.go._f AsmCore.splitSlash.go.match_1
   dsimp only [List.brecOn, List.brecOn.go, List.casesOn]
   split_ifs with h
   · exact absurd h hc
   · rfl
 
 private theorem splitSlash_go_no_slash :
-    ∀ (cs cur : List Char), '/' ∉ cur → ∀ seg ∈ splitSlash.go cur cs, '/' ∉ seg.toList
+    ∀ (cs cur : List Char), '/' ∉ cur → ∀ seg ∈ AsmCore.splitSlash.go cur cs, '/' ∉ seg.toList
   | [], cur, hcur, seg, hseg => by
     change seg ∈ [String.ofList cur.reverse] at hseg
     rw [List.mem_singleton] at hseg
@@ -81,7 +75,7 @@ private theorem splitSlash_go_no_slash :
   | c :: cs, cur, hcur, seg, hseg => by
     by_cases hc : c = '/'
     · subst hc
-      change seg ∈ String.ofList cur.reverse :: splitSlash.go [] cs at hseg
+      change seg ∈ String.ofList cur.reverse :: AsmCore.splitSlash.go [] cs at hseg
       rcases List.mem_cons.mp hseg with rfl | hrest
       · rw [String.toList_ofList, List.mem_reverse]; exact hcur
       · exact splitSlash_go_no_slash cs [] (by simp) seg hrest
@@ -98,7 +92,7 @@ private theorem canonPath_normalizePath (p : String) : CanonPath (normalizePath 
 
 private theorem splitSlash_go_append_nil :
     ∀ (cs cur : List Char), '/' ∉ cs →
-      splitSlash.go cur cs = [String.ofList (cur.reverse ++ cs)]
+      AsmCore.splitSlash.go cur cs = [String.ofList (cur.reverse ++ cs)]
   | [], cur, _ => by rw [List.append_nil]; rfl
   | c :: cs, cur, hcs => by
     have hc : c ≠ '/' := fun h => hcs (h ▸ List.mem_cons_self ..)
@@ -108,8 +102,8 @@ private theorem splitSlash_go_append_nil :
 
 theorem splitSlash_go_append_slash :
     ∀ (cs cur rest : List Char), '/' ∉ cs →
-      splitSlash.go cur (cs ++ '/' :: rest) =
-        String.ofList (cur.reverse ++ cs) :: splitSlash.go [] rest
+      AsmCore.splitSlash.go cur (cs ++ '/' :: rest) =
+        String.ofList (cur.reverse ++ cs) :: AsmCore.splitSlash.go [] rest
   | [], cur, rest, _ => by rw [List.nil_append, List.append_nil]; rfl
   | c :: cs, cur, rest, hcs => by
     have hc : c ≠ '/' := fun h => hcs (h ▸ List.mem_cons_self ..)
@@ -120,7 +114,7 @@ theorem splitSlash_go_append_slash :
 
 private theorem splitSlash_go_joinSlashChars :
     ∀ (q : FsPath), q ≠ [] → CanonPath q →
-      splitSlash.go [] (joinSlashChars (q.map String.toList)) = q
+      AsmCore.splitSlash.go [] (joinSlashChars (q.map String.toList)) = q
   | [], hne, _ => absurd rfl hne
   | [seg], _, hcan => by
     have hseg := hcan seg (List.mem_singleton.mpr rfl); unfold CanonSeg at hseg
@@ -135,7 +129,7 @@ private theorem splitSlash_go_joinSlashChars :
     simp only [List.map_cons, joinSlashChars]
     rw [splitSlash_go_append_slash seg.toList [] _ hns, List.reverse_nil, List.nil_append,
         String.ofList_toList]
-    change seg :: splitSlash.go [] (joinSlashChars ((seg2 :: rest).map String.toList)) =
+    change seg :: AsmCore.splitSlash.go [] (joinSlashChars ((seg2 :: rest).map String.toList)) =
       seg :: seg2 :: rest
     rw [splitSlash_go_joinSlashChars (seg2 :: rest) (by simp) hcan']
 
@@ -364,22 +358,31 @@ private theorem foldInv_filesFold (dirs : List String) (files : List (String × 
     have hvis' : FilesVisibleRaw fs_tl := fun x hx => hvis x (List.mem_cons_of_mem _ hx)
     exact ih hvis' _ (foldInv_step h hp_ne hp_nstd)
 
-private theorem filesFold_stdin_fds (files : List (String × List (BitVec 8))) (a : FsState) :
-    (filesFold files a).stdin = a.stdin ∧ (filesFold files a).fds = a.fds := by
+private theorem filesFold_eq_with_entries (files : List (String × List (BitVec 8))) (a : FsState) :
+    filesFold files a = { a with entries := (filesFold files a).entries } := by
   induction files generalizing a with
-  | nil => exact ⟨rfl, rfl⟩
+  | nil => cases a; rfl
   | cons f fs ih =>
-    let step := (((FsPath.nonEmptyPrefixes (normalizePath f.1)).dropLast).foldl
-      (fun acc pref => acc.setEntry pref (some .dir)) a).setFile f.1 (some (.file f.2))
     have hdir : ∀ (l : List FsPath) (b : FsState),
-        (l.foldl (fun acc pref => acc.setEntry pref (some .dir)) b).stdin = b.stdin ∧
-        (l.foldl (fun acc pref => acc.setEntry pref (some .dir)) b).fds = b.fds := by
+        l.foldl (fun acc pref => acc.setEntry pref (some .dir)) b =
+          { b with entries := (l.foldl (fun acc pref => acc.setEntry pref (some .dir)) b).entries } := by
       intro l; induction l with
-      | nil => intro _; exact ⟨rfl, rfl⟩
-      | cons _ xs ih2 => intro b; exact ih2 (b.setEntry _ _)
-    obtain ⟨hs, hfds⟩ := hdir ((FsPath.nonEmptyPrefixes (normalizePath f.1)).dropLast) a
-    obtain ⟨hs', hfds'⟩ := ih step
-    exact ⟨hs'.trans hs, hfds'.trans hfds⟩
+      | nil => intro b; cases b; rfl
+      | cons pref xs ih2 =>
+        intro b
+        have h := ih2 (b.setEntry pref (some .dir))
+        cases b; exact h
+    let withAnc := ((FsPath.nonEmptyPrefixes (normalizePath f.1)).dropLast).foldl
+      (fun acc pref => acc.setEntry pref (some .dir)) a
+    let step := withAnc.setFile f.1 (some (.file f.2))
+    have hstep : step = { a with entries := step.entries } := by
+      have ha : withAnc = { a with entries := withAnc.entries } :=
+        hdir ((FsPath.nonEmptyPrefixes (normalizePath f.1)).dropLast) a
+      dsimp only [step, FsState.setFile, FsState.setEntry]
+      conv_lhs => rw [ha]
+    have htail := ih step
+    show filesFold fs step = { a with entries := (filesFold fs step).entries }
+    rw [htail, hstep]
 
 private theorem fileOfEntry_filesFold_eq_filesOf (dirs : List String)
     (files : List (String × List (BitVec 8))) {q : FsPath}
@@ -428,13 +431,9 @@ private theorem filesFold_eq_of_filesOf_eq (dirs : List String) {f₁ f₂ : Lis
       rcases h2 : fs₂.entries q with _ | (_ | bs₂) <;>
       simp [h1, h2, fileOfEntry] at hf hs ⊢
     exact hf
-  have hst : fs₁.stdin = fs₂.stdin :=
-    (filesFold_stdin_fds f₁ a).1.trans (filesFold_stdin_fds f₂ a).1.symm
-  have hfd : fs₁.fds = fs₂.fds :=
-    (filesFold_stdin_fds f₁ a).2.trans (filesFold_stdin_fds f₂ a).2.symm
-  rcases h1 : fs₁ with ⟨e1, s1, f1⟩; rcases h2 : fs₂ with ⟨e2, s2, f2⟩
-  simp only [h1, h2] at hent_eq hst hfd
-  change fs₁ = fs₂; rw [h1, h2, hent_eq, hst, hfd]
+  show filesFold f₁ a = filesFold f₂ a
+  rw [filesFold_eq_with_entries f₁ a, filesFold_eq_with_entries f₂ a]
+  exact congrArg (fun e => { a with entries := e }) hent_eq
 
 /-- Under `InputsEquivRaw i i'`, `FilesVisibleRaw i.files`, and `FilesVisibleRaw i'.files`, `initFsState` produces identical file-system states. -/
 theorem initFsState_eq_of_inputsEquiv_of_visible {i i' : Inputs}
@@ -447,9 +446,21 @@ theorem initFsState_eq_of_inputsEquiv_of_visible {i i' : Inputs}
   simp only [← hdirs, hstdin]
   exact congrArg (fun w : FsState =>
     let w' := ((w.setFd 0#64 (some { path := "", accMode := .rdonly, append := false, offset := 0, kind := .stdio })).setFd
-      1#64 (some { path := "", accMode := .wronly, append := true, offset := 0, kind := .stdio })).setFd
-      2#64 (some { path := "", accMode := .wronly, append := true, offset := 0, kind := .stdio })
-    { w' with stdin := i'.stdin }) hfs_eq
+      1#64 (some { path := "", accMode := .wronly, append := false, offset := 0, kind := .stdio })).setFd
+      2#64 (some { path := "", accMode := .wronly, append := false, offset := 0, kind := .stdio })
+    { w' with
+      stdin := i'.stdin
+      stdinQueue := []
+      stdinPos := 0
+      stdinKind := .pipe
+      stdoutKind := .pipe
+      stderrKind := .pipe
+      ttyWinsize := {}
+      ttyTermios := {}
+      stdinFlags := none
+      stdoutFlags := none
+      stderrFlags := none
+      stdioClosed := 0#3 }) hfs_eq
 
 /-! ## `loadState` and `cliRunAbortOnPanic` Extensionality -/
 
@@ -472,10 +483,18 @@ theorem loadState_eq_of_inputsEquiv_of_visible_of_loadable (elf : ElfImage) {i i
   have hany := files_any_bad_false_of_loadable (files := (cliProcessInputs i).files) hload
   have hany' := files_any_bad_false_of_loadable (files := (cliProcessInputs i').files) hload'
   have hstack : buildInitialStack elf (cliProcessInputs i) = buildInitialStack elf (cliProcessInputs i') := by
-    unfold buildInitialStack cliProcessInputs processInputs; simp only [hargv]
+    unfold buildInitialStack AsmCore.Process.buildInitialStackFor cliProcessInputs processInputs; simp only [hargv]
   have hdirs_eq : (cliProcessInputs i).dirs = (cliProcessInputs i').dirs := hdirs
+  have hinit : (cliProcessInputs i).init = (cliProcessInputs i').init := rfl
+  have hims : ∀ s, AsmCore.Process.initialMappedStackBytes (cliProcessInputs i) s =
+      AsmCore.Process.initialMappedStackBytes (cliProcessInputs i') s := by
+    have hargv' : (cliProcessInputs i).argv = (cliProcessInputs i').argv := by
+      simp only [cliProcessInputs, processInputs, hargv]
+    have henvp : (cliProcessInputs i).envp = (cliProcessInputs i').envp := rfl
+    have hexecfn : (cliProcessInputs i).execfn = (cliProcessInputs i').execfn := rfl
+    intro s; unfold AsmCore.Process.initialMappedStackBytes; rw [hargv', henvp, hexecfn, hinit]
   unfold ElfImage.loadState
-  rw [hany, hany', hdirs_eq, hstack, hfs]; rfl
+  simp only [hany, hany', hdirs_eq, hstack, hfs, hinit, hims]
 
 /-- Visibility- and loadability-guarded file-extensionality predicate. -/
 @[expose] def FilesExtVisibleRaw (run : CliRun) : Prop :=
@@ -485,7 +504,7 @@ theorem loadState_eq_of_inputsEquiv_of_visible_of_loadable (elf : ElfImage) {i i
 theorem normalizePath_head_slash (dir rest : String)
     (hno : '/' ∉ dir.toList) (hne : (!dir.isEmpty && dir != ".") = true) :
     (normalizePath ((dir ++ "/") ++ rest)).head? = some dir := by
-  have hsplit : splitSlash ((dir ++ "/") ++ rest) = dir :: splitSlash.go [] rest.toList := by
+  have hsplit : splitSlash ((dir ++ "/") ++ rest) = dir :: AsmCore.splitSlash.go [] rest.toList := by
     unfold splitSlash
     simpa [String.toList_append] using splitSlash_go_append_slash dir.toList [] rest.toList hno
   simp [normalizePath, hsplit, hne]

@@ -16,6 +16,10 @@ public import VerifiedLibraries.MuslRust.Proofs.Pure.Auxv
 public import VerifiedLibraries.MuslRust.Proofs.Pure.Tls
 public import VerifiedLibraries.MuslRust.Proofs.Startup.InitDummy
 public import VerifiedLibraries.MuslRust.Proofs.Startup.StaticInitTls
+import VerifiedLibraries.MuslRust.Proofs.V4.InitLibcV4
+import ProofLib.Arm64.V4.Upper
+import ProofLib.Core.V4.Tactics
+import VerifiedLibraries.MuslRust.Proofs.V4.ShallowHelpers
 
 set_option autoImplicit false
 
@@ -24,12 +28,11 @@ set_option autoImplicit false
 
 Defines the placement bundle `MuslRustInitLibcPlacement`, persistent context `initLibcRustCtx`,
 and AAPCS64 contract `initLibcRustSpec` for GCC-compiled `init_libcAtom` (`__init_libc`) in
-`libmusl_rust_runtime.a`, together with `LibcPostInitCtx` freezing and the second half of
-`__init_libc` (`+0xa0 .. +0x1d4`: `page_size`, `__progname` basename loop, `__init_tls`,
-`__init_ssp`, non-SUID checks, and epilogue).
+`libmusl_rust_runtime.a`, together with `LibcPostInitCtx` freezing and the ProofLib V4 tail of
+`__init_libc` (`+0x108 .. +0x1d4`: `__init_tls`, `__init_ssp`, non-SUID checks, and epilogue).
 -/
 
-@[expose] public section
+public section
 
 namespace VerifiedLibraries.MuslRust
 
@@ -38,12 +41,18 @@ open Arm64.Process
 open AtomSep
 open AtomSep.ObjLink
 open AtomSep.Process
+open ProofLib.V4
+open ProofLib.V4.Shallow
+open ProofLib.V4.Tactics
+open ProofLib.Arm64.V4
+open ProofLib.Arm64.V4.Bridges
+open VerifiedLibraries.MuslRust.V4
 
 /-! ## 1. Context, Placement, & Contract (`initLibcRustCtx`, `MuslRustInitLibcPlacement`, `initLibcRustSpec`) -/
 
 /-- Persistent code-atom and GOT context required by `init_libcAtom` and its startup callees
     (`__init_tls` → `__copy_tls` + `__init_tp` → `__set_thread_area`, `__init_ssp`). -/
-def initLibcRustCtx (pl : LinkPlacement) : SepProp :=
+@[expose] def initLibcRustCtx (pl : LinkPlacement) : SepProp :=
   CodeAtomLoaded init_libcAtom pl ∗
   CodeAtomLoaded init_tlsAtom pl ∗
   CodeAtomLoaded copy_tlsAtom pl ∗
@@ -93,7 +102,7 @@ structure MuslRustInitLibcPlacement (pl : LinkPlacement) : Prop where
     (pl.atomAddr builtin_tlsAtom.id).toNat + Pure.builtinTlsBytes ≤ 2 ^ 64 := by decide
 
 /-- Initial writable `.data` and zero-initialized `.bss` globals consumed by `__init_libc`. -/
-def initLibcRustGlobalsInit (pl : LinkPlacement) : SepProp :=
+@[expose] def initLibcRustGlobalsInit (pl : LinkPlacement) : SepProp :=
   RWDataAtomInit default_stacksizeAtom pl ∗
   BssDataAtomInit environAtom pl ∗
   BssDataAtomInit hwcapAtom pl ∗
@@ -106,7 +115,7 @@ def initLibcRustGlobalsInit (pl : LinkPlacement) : SepProp :=
 
 /-- Mutable global-variable ownership retained after `__init_libc` (alongside frozen
     `LibcPostInitCtx` and initialized TLS). -/
-def initLibcRustGlobalsPost (pl : LinkPlacement) (sp0 : BitVec 64) (inputs : ProcessInputs) : SepProp :=
+@[expose] def initLibcRustGlobalsPost (pl : LinkPlacement) (sp0 : BitVec 64) (inputs : ProcessInputs) : SepProp :=
   (∃ₛ stackSzOut, ⌜stackSzOut.length = default_stacksizeAtom.size⌝ ∗
     ptsTo (pl.symAddr "__default_stacksize") .full stackSzOut) ∗
   ptsToU64 (pl.symAddr "__environ") .full (execveEnvpPtr sp0 inputs) ∗
@@ -122,7 +131,7 @@ def initLibcRustGlobalsPost (pl : LinkPlacement) (sp0 : BitVec 64) (inputs : Pro
 
 /-- AAPCS64 contract for GCC `__init_libc(envp, pn)` (`stackNeed = 496 = 400 + 96`) on a static
     Musl+Rust binary with a single `PT_TLS` program header (`filesz = 48`, `memsz = 80`, `align = 8`). -/
-def initLibcRustSpec (pl : LinkPlacement) (sp0 : BitVec 64) (inputs : ProcessInputs)
+@[expose] def initLibcRustSpec (pl : LinkPlacement) (sp0 : BitVec 64) (inputs : ProcessInputs)
     (phdrAddr : BitVec 64) (phnum : Nat) (entryAddr tdataVaddr : BitVec 64) (tlsIdx : Nat)
     (phdrBytes tdataBytes : List (BitVec 8)) (oldTp : BitVec 64) : AbiSpec where
   stackNeed := 496
@@ -479,11 +488,142 @@ theorem zext64_beq_zero_ne_true {b : BitVec 8} (hb : b ≠ 0#8) :
   simp only [BitVec.toNat_setWidth, BitVec.toNat_ofNat] at hnat ⊢
   have hlt : b.toNat < 256 := b.isLt; omega
 
-/-! ## 3. Tail (`+0x104 .. +0x1d4`): `__init_tls`, `__init_ssp`, Non-SUID Check, & Epilogue -/
+/-! ## 3. V4 Tail (`+0x108 .. +0x1d4`): `__init_tls`, `__init_ssp`, Non-SUID Check, & Epilogue -/
 
-theorem init_libc_tail_at_0x104
+private theorem init_libc_post_tls_wp {onExit : ProcessOutcome → Prop}
+    (envCtx : ProofLib.Arm64.V4.Arm64EnvCtx) (tp : BitVec 64)
+    (ab0 : ProofLib.V4.AllocaId → BitVec 64)
+    (tblFinal : List (BitVec 64)) (R post : SepProp)
+    (sspV4Spec : ProofLib.V4.V4CallSpec SepProp)
+    (hSspPre : ∀ args, sspV4Spec.pre args = emp)
+    (hSspPost : ∀ args rets, sspV4Spec.post args rets = ⌜rets = []⌝)
+    (hSspCall : envCtx.calls 3 2 sspV4Spec)
+    (htbl_len : tblFinal.length = Pure.auxCnt)
+    (htbl_uid : tblFinal[11]'(by rw [htbl_len]; decide) = tblFinal[12]'(by rw [htbl_len]; decide))
+    (htbl_gid : tblFinal[13]'(by rw [htbl_len]; decide) = tblFinal[14]'(by rw [htbl_len]; decide))
+    (htbl_sec : tblFinal[23]'(by rw [htbl_len]; decide) = 0#64)
+    (hFinish : (ptsTo (ab0 0) .full (tblFinal.flatMap leBytes64) ∗ R) ⊢
+      |==> (ptsToUninit (ab0 0) 304 ∗ post)) :
+    (ptsTo (ab0 0) .full (tblFinal.flatMap leBytes64) ∗ R) ⊢
+      ProofLib.V4.wpBlockTerm ProofLib.Arm64.V4.arm64V4Arch .erased envCtx { tlsBase := tp }
+        V4.init_libc_post_tls_l2 ab0
+        (fun vs => ⌜vs = []⌝ ∗ |==> (ptsToUninit (ab0 0) 304 ∗ post))
+        (fun _ => ⌜False⌝) (fun out _ => onExit out) 0 [] := by
+  let auxBs := tblFinal.flatMap leBytes64
+  have haux_len : auxBs.length = 304 := by
+    dsimp only [auxBs]; rw [flatMap_leBytes64_length, htbl_len]; rfl
+  -- Extract `NoWrap` for `aux[38]` and pack it into a 1-origin `Shallow` `MemState`.
+  refine Entails.trans
+    (Q := (⌜(ab0 0).toNat + auxBs.length ≤ 2 ^ 64⌝ ∗ ptsTo (ab0 0) .full auxBs) ∗ R)
+    (sepConj_mono_left R (shallow_ptsTo_noWrap (ab0 0) .full auxBs)) ?_
+  refine Entails.trans
+    (Q := ⌜(ab0 0).toNat + auxBs.length ≤ 2 ^ 64⌝ ∗ ((ptsTo (ab0 0) .full auxBs ∗ emp) ∗ R))
+    (by sep_perm) ?_
+  refine pure_sepConj_elim_left fun hAuxNw => ?_
+  let oAux : Origin := ⟨.mut, ⟨ab0 0, auxBs.length⟩⟩
+  let st0 : MemState := memStateSingleMut (ab0 0) auxBs
+  have hWs0 : st0.WellSized := memStateSingleMut_wellSized (ab0 0) auxBs
+  have hLoadSlot : ∀ (k : Nat) (hk : k < tblFinal.length),
+      st0.loadVal .w64 ⟨0, 8 * k, 8⟩ = .int .w64 (tblFinal[k]'hk) := fun k hk => by
+    change Val.decodeLE .w64 (AtomSep.Pure.readSlice (tblFinal.flatMap leBytes64) (8 * k) 8) = _
+    rw [readSlice_flatMap_leBytes64 tblFinal k hk, val_decodeLE_w64]
+  change (Shallow.interp (L := arm64V4Arch.logic) st0 ∗ R) ⊢ _
+  -- Block 0 (`+0x10c .. +0x11c`): load `aux[25]`, call `__init_ssp`, check `aux[11] == aux[12]`
+  wp_erased_enter
+  wp_erased_pure
+  refine wpOps_cons_load_shallow_off_erased (oid := 0) (o := oAux) (off := 200)
+    rfl hAuxNw hWs0
+    (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD_some, Val.as64, oAux])
+    (by dsimp only [oAux, MemW.bytes]; omega) ?_
+  rw [show (200 : Nat) = 8 * 25 from rfl, hLoadSlot 25 (by rw [htbl_len]; decide)]
+  refine wpOps_call_void_erased (A := arm64V4Arch) (spec := sspV4Spec) (postBody := emp)
+    (F := Shallow.interp (L := arm64V4Arch.logic) st0 ∗ R) hSspCall
+    (by rw [hSspPre]; change (_ ⊢ emp ∗ _); sep_perm)
+    (by rw [hSspPost]; exact pure_elim (fun _ => Entails.refl _))
+    (by intro r rs; rw [hSspPost]; exact pure_elim (fun hc => by cases hc)) ?_
+  refine Entails.trans (by sep_perm :
+    (emp ∗ Shallow.interp (L := arm64V4Arch.logic) st0 ∗ R) ⊢
+      (Shallow.interp (L := arm64V4Arch.logic) st0 ∗ R)) ?_
+  wp_erased_pure
+  refine wpOps_cons_load_shallow_off_erased (oid := 0) (o := oAux) (off := 88)
+    rfl hAuxNw hWs0
+    (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD_some, Val.as64, oAux])
+    (by dsimp only [oAux, MemW.bytes]; omega) ?_
+  rw [show (88 : Nat) = 8 * 11 from rfl, hLoadSlot 11 (by rw [htbl_len]; decide)]
+  wp_erased_pure
+  refine wpOps_cons_load_shallow_off_erased (oid := 0) (o := oAux) (off := 96)
+    rfl hAuxNw hWs0
+    (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD_some, Val.as64, oAux,
+      BitVec.add_assoc]; rfl)
+    (by dsimp only [oAux, MemW.bytes]; omega) ?_
+  rw [show (96 : Nat) = 8 * 12 from rfl, hLoadSlot 12 (by rw [htbl_len]; decide)]
+  wp_erased_pure
+  wp_erased_split hUid
+  rotate_left
+  · exfalso; rw [htbl_uid] at hUid; simp at hUid
+  -- Block 2 (`+0x16c .. +0x174`): check `aux[13] ≠ aux[14]` (false → block 3)
+  wp_erased_enter
+  wp_erased_pure
+  refine wpOps_cons_load_shallow_off_erased (oid := 0) (o := oAux) (off := 104)
+    rfl hAuxNw hWs0
+    (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD_some, Val.as64, oAux])
+    (by dsimp only [oAux, MemW.bytes]; omega) ?_
+  rw [show (104 : Nat) = 8 * 13 from rfl, hLoadSlot 13 (by rw [htbl_len]; decide)]
+  wp_erased_pure
+  refine wpOps_cons_load_shallow_off_erased (oid := 0) (o := oAux) (off := 112)
+    rfl hAuxNw hWs0
+    (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD_some, Val.as64, oAux,
+      BitVec.add_assoc]; rfl)
+    (by dsimp only [oAux, MemW.bytes]; omega) ?_
+  rw [show (112 : Nat) = 8 * 14 from rfl, hLoadSlot 14 (by rw [htbl_len]; decide)]
+  wp_erased_pure
+  wp_erased_split hGid
+  · exfalso; rw [htbl_gid] at hGid; simp at hGid
+  -- Block 3 (`+0x178 .. +0x17c`): check `aux[23] ≠ 0` (false → block 4)
+  wp_erased_enter
+  wp_erased_pure
+  refine wpOps_cons_load_shallow_off_erased (oid := 0) (o := oAux) (off := 184)
+    rfl hAuxNw hWs0
+    (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD_some, Val.as64, oAux])
+    (by dsimp only [oAux, MemW.bytes]; omega) ?_
+  rw [show (184 : Nat) = 8 * 23 from rfl, hLoadSlot 23 (by rw [htbl_len]; decide)]
+  wp_erased_pure
+  wp_erased_split hSec
+  · exfalso; rw [htbl_sec] at hSec; simp at hSec
+  -- Block 4 → Block 5 (`+0x180 .. +0x1d4`): `br 5` → `ret []`
+  wp_erased_enter
+  refine wpOps_nil_erased (A := arm64V4Arch) ?_
+  refine wpTerm_br_erased (A := arm64V4Arch) ?_
+  wp_erased_enter
+  refine wpOps_nil_erased (A := arm64V4Arch) ?_
+  refine wpTerm_ret_erased (A := arm64V4Arch) ?_
+  rw [memStateSingleMut_interp_eq]
+  exact pure_sepConj_intro_left rfl hFinish
+
+private theorem initLibcSavedSlots_eq_sub (rb0 : MachineRegs) :
+    let sp' := rb0.sp - 0x190#64
+    (ptsTo sp' .full (leBytes64 rb0.x29) ∗
+     ptsTo (sp' + 8#64) .full (leBytes64 rb0.x30) ∗
+     ptsTo (sp' + 0x10#64) .full (leBytes64 rb0.x19) ∗
+     ptsTo (sp' + 0x18#64) .full (leBytes64 rb0.x20) ∗
+     ptsTo (sp' + 0x20#64) .full (leBytes64 rb0.x21)) = V4.initLibcSavedSlots rb0 := by
+  intro sp'
+  dsimp only [V4.initLibcSavedSlots]
+  have hs0 : sp' = rb0.sp + ProofLib.V4.L1.intToBv64 (-400) := by
+    dsimp only [sp', ProofLib.V4.L1.intToBv64]; bv_omega
+  have hs1 : sp' + 8#64 = rb0.sp + ProofLib.V4.L1.intToBv64 (-392) := by
+    dsimp only [sp', ProofLib.V4.L1.intToBv64]; bv_omega
+  have hs2 : sp' + 0x10#64 = rb0.sp + ProofLib.V4.L1.intToBv64 (-384) := by
+    dsimp only [sp', ProofLib.V4.L1.intToBv64]; bv_omega
+  have hs3 : sp' + 0x18#64 = rb0.sp + ProofLib.V4.L1.intToBv64 (-376) := by
+    dsimp only [sp', ProofLib.V4.L1.intToBv64]; bv_omega
+  have hs4 : sp' + 0x20#64 = rb0.sp + ProofLib.V4.L1.intToBv64 (-368) := by
+    dsimp only [sp', ProofLib.V4.L1.intToBv64]; bv_omega
+  rw [hs4, hs3, hs2, hs1, hs0]
+
+theorem init_libc_tail_at_0x108_v4
     (onExit : ProcessOutcome → Prop) (pl : LinkPlacement) (calleeCtx : SepProp)
-    [SepPersistent calleeCtx] (rb0 rb : MachineRegs) (sp0 : BitVec 64) (inputs : ProcessInputs)
+    [SepPersistent calleeCtx] (rb0 rb1 : MachineRegs) (sp0 : BitVec 64) (inputs : ProcessInputs)
     (phdrAddr : BitVec 64) (phnum : Nat) (entryAddr tdataVaddr : BitVec 64) (tlsIdx : Nat)
     (phdrBytes tdataBytes : List (BitVec 8)) (oldTp : BitVec 64) (tblFinal : List (BitVec 64))
     (stackSzBs hwcapBs sysinfoBs progFullBs progBs libcBs : List (BitVec 8))
@@ -495,8 +635,10 @@ theorem init_libc_tail_at_0x104
     (hssp : AbiCallOk onExit (pl.symAddr "__init_ssp") (CodeAtomLoaded init_libcAtom pl ∗ calleeCtx)
       dummyNoopSpec)
     (hsp0 : rb0.sp.toNat % 16 = 0) (hsp_bound : 400 ≤ rb0.sp.toNat)
-    (hf : InitLibcFramePreserved rb0 rb)
-    (hx4 : rb.x4 = (rb0.sp - 0x190#64) + 0x60#64)
+    (hcs1 : CalleeSavedPreserved
+      { rb0 with sp := rb0.sp - 0x190#64, x19 := rb1.x19, x20 := rb1.x20, x21 := rb1.x21, x29 := rb1.x29 }
+      rb1)
+    (hx0 : rb1.x0 = (rb0.sp - 0x190#64) + 0x60#64)
     (hphnum_lt : phnum < 2 ^ 64)
     (hphdr_pos : 0 < phdrAddr.toNat)
     (hphdr_len : phdrBytes.length = 56 * phnum)
@@ -529,10 +671,12 @@ theorem init_libc_tail_at_0x104
     (hlibc8 : AtomSep.Pure.readSlice libcBs 8 8 = leBytes64 (execveAuxvPtr sp0 inputs))
     (hlibc30 : AtomSep.Pure.readSlice libcBs 0x30 8 = leBytes64 4096#64) :
     let sp' := rb0.sp - 0x190#64
-    Reaches onExit (pl.atomAddr init_libcAtom.id + 0x104#64)
-      ((CodeAtomLoaded init_libcAtom pl ∗ calleeCtx) ∗ regsOwn rb ∗ StackBelow sp' 96 ∗
-        ptsTo sp' .full (leBytes64 rb0.x29 ++ leBytes64 rb0.x30) ∗
-        ptsTo (sp' + 0x10#64) .full (leBytes64 rb0.x19 ++ leBytes64 rb0.x20) ∗
+    Reaches onExit (pl.atomAddr init_libcAtom.id + 0x108#64)
+      ((CodeAtomLoaded init_libcAtom pl ∗ calleeCtx) ∗ regsOwn rb1 ∗ StackBelow sp' 96 ∗
+        ptsTo sp' .full (leBytes64 rb0.x29) ∗
+        ptsTo (sp' + 8#64) .full (leBytes64 rb0.x30) ∗
+        ptsTo (sp' + 0x10#64) .full (leBytes64 rb0.x19) ∗
+        ptsTo (sp' + 0x18#64) .full (leBytes64 rb0.x20) ∗
         ptsTo (sp' + 0x20#64) .full (leBytes64 rb0.x21) ∗
         ptsToUninit (sp' + 0x28#64) 56 ∗
         ptsTo (sp' + 0x60#64) .full (tblFinal.flatMap leBytes64) ∗
@@ -561,9 +705,11 @@ theorem init_libc_tail_at_0x104
         ptsTo phdrAddr .discarded phdrBytes ∗
         ptsTo tdataVaddr .discarded tdataBytes ∗
         initLibcRustGlobalsPost pl sp0 inputs) := by
-  intro sp'; unfold InitLibcFramePreserved at hf
-  have hsp_al : sp'.toNat % 16 = 0 := sp_frame_aligned16 hsp0 hsp_bound
-  have hsp_eq : rb.sp = sp' := hf.sp_eq
+  intro sp'
+  let ctx := CodeAtomLoaded init_libcAtom pl ∗ calleeCtx
+  let ab0 : ProofLib.V4.AllocaId → BitVec 64 := fun _ => rb0.sp + ProofLib.V4.L1.intToBv64 (-304)
+  have hAb0Eq : ab0 0 = sp' + 0x60#64 := by
+    dsimp only [ab0, sp', ProofLib.V4.L1.intToBv64]; bv_omega
   have haux_len : (tblFinal.flatMap leBytes64).length = 304 := by
     rw [flatMap_leBytes64_length, htbl_len]; rfl
   have haux_bnd : (sp' + 0x60#64).toNat + (tblFinal.flatMap leBytes64).length ≤ 2 ^ 64 := by
@@ -578,13 +724,42 @@ theorem init_libc_tail_at_0x104
   have hw40 : word64OfBytesLE (tblFinal.flatMap leBytes64) 0x28 = BitVec.ofNat 64 phnum := by
     change word64OfBytesLE (tblFinal.flatMap leBytes64) (8 * 5) = BitVec.ofNat 64 phnum
     rw [word64OfBytesLE_flatMap_leBytes64 tblFinal 5 (by rw [htbl_len]; decide), htbl5]
-  have htdata_le : tdataVaddr.toNat ≤ 2 ^ 64 - 48 := by omega
-  have hven_tls : pl.veneerAt init_libcAtom.id 0x108 = none := hpl.ven_init_tls
-  have hndef_ssp : pl.undefWeak "__init_ssp" = false := hpl.ndef_init_ssp
-  have hven_ssp : pl.veneerAt init_libcAtom.id 0x110 = none := hpl.ven_init_ssp
-  have hx4' : rb.x4 = sp' + 0x60#64 := hx4
-  sym_step
-  rw [hsp_eq, hx4']
+  let sspV4Spec : ProofLib.V4.V4CallSpec SepProp :=
+    { cc := 2, pre := fun _ => emp, post := fun _ rets => ⌜rets = []⌝ }
+  let envCtx : ProofLib.Arm64.V4.Arm64EnvCtx :=
+    { symAddr := fun _ => 0#64
+      calls := fun sym ccId spec => sym = 3 ∧ ccId = 2 ∧ spec = sspV4Spec
+      callsInd := fun _ _ _ => False }
+  have hCallSsp : ∀ (spec : ProofLib.V4.V4CallSpec SepProp), envCtx.calls 3 2 spec →
+      AbiCallOk onExit (pl.symAddr "__init_ssp") ctx
+        (ProofLib.Arm64.V4.V4CallSpec.toAbiSpec V4.cc1_0 0 spec) .sysv := by
+    intro spec ⟨_, _, hEq⟩; subst hEq
+    refine AbiCallOk.conseq (spec := dummyNoopSpec) (Nat.le_refl 0) (fun _ => Entails.refl _)
+      (fun _ _ => by
+        dsimp only [ProofLib.Arm64.V4.V4CallSpec.toAbiSpec, sspV4Spec, dummyNoopSpec,
+          ProofLib.Arm64.V4.readCallConvRets, V4.cc1_0, ProofLib.Arm64.V4.aapcs64CallConv,
+          ProofLib.Arm64.V4.mkArm64CallConv]
+        exact pure_intro rfl) hssp
+  let tlsSpec := staticInitTlsRustSpec pl oldTp phdrAddr (BitVec.ofNat 64 phnum) tdataVaddr tlsIdx
+    .full (tblFinal.flatMap leBytes64) .discarded phdrBytes .discarded tdataBytes
+    stackSzBs libcBs .full sysinfoBs
+  let Rtail : SepProp :=
+    ExecveStackLayout sp0 inputs phdrAddr 56 phnum entryAddr ∗
+    ptsTo (pl.symAddr "__environ") .full (leBytes64 (execveEnvpPtr sp0 inputs)) ∗
+    ptsTo (pl.symAddr "__hwcap") .full hwcapBs ∗
+    ptsTo (pl.symAddr "__progname_full") .full progFullBs ∗
+    ptsTo (pl.symAddr "__progname") .full progBs
+  let postTail : SepProp :=
+    ⌜(Pure.copyTlsTp8 (pl.atomAddr builtin_tlsAtom.id)).toNat % 8 = 0⌝ ∗
+    tpidrOwn .discarded (Pure.copyTlsTp8 (pl.atomAddr builtin_tlsAtom.id)) ∗
+    ErrnoOwn ∗
+    ptsTo (Pure.copyTlsTp8 (pl.atomAddr builtin_tlsAtom.id) + 0x10#64) .full
+      (tdataBytes ++ List.replicate 32 0#8) ∗
+    LibcPostInitCtx (pl.symAddr "__libc") (execveAuxvPtr sp0 inputs) ∗
+    ExecveStackLayout sp0 inputs phdrAddr 56 phnum entryAddr ∗
+    ptsTo phdrAddr .discarded phdrBytes ∗
+    ptsTo tdataVaddr .discarded tdataBytes ∗
+    initLibcRustGlobalsPost pl sp0 inputs
   have htls_pre :
       48 ≤ (tblFinal.flatMap leBytes64).length ∧
       (sp' + 0x60#64).toNat + (tblFinal.flatMap leBytes64).length ≤ 2 ^ 64 ∧
@@ -603,7 +778,7 @@ theorem init_libc_tail_at_0x104
       word64OfBytesLE phdrBytes (56 * tlsIdx + 0x28) = 0x50#64 ∧
       word64OfBytesLE phdrBytes (56 * tlsIdx + 0x30) = 8#64 ∧
       tdataVaddr.toNat % 8 = 0 ∧
-      tdataVaddr.toNat ≤ 2 ^ 64 - 48 ∧
+      tdataVaddr.toNat + 48 ≤ 2 ^ 64 ∧
       tdataBytes.length = 48 ∧
       pl.symAddr "_DYNAMIC" = 0#64 ∧
       pl.atomAddr main_tlsAtom.id ≠ 0#64 ∧
@@ -614,69 +789,370 @@ theorem init_libc_tail_at_0x104
     rw [hphnum_toNat]
     exact ⟨by omega, haux_bnd, hw24, hw32, hw40, hphdr_pos, hphdr_len, hphdr_bound,
       htls_lt, hphdr6, htls_iff, htls_vaddr, htls_filesz, htls_memsz, htls_align,
-      htdata_align, htdata_le, htdata_len, hpl.dynamic_sym, hpl.main_tls_ne_zero,
+      htdata_align, htdata_bound, htdata_len, hpl.dynamic_sym, hpl.main_tls_ne_zero,
       hpl.builtin_tls_bound, hstack_len, hlibc_len, hsys_len⟩
-  sym_call htls
-  sym_step
-  sym_call hssp
-  sym_steps 2
-  rw [show AtomSep.Pure.readSlice (tblFinal.flatMap leBytes64) 88 16 =
-      leBytes64 (tblFinal[11]'(by rw [htbl_len]; decide)) ++
-        leBytes64 (tblFinal[12]'(by rw [htbl_len]; decide)) from
-      readSlice16_flatMap_leBytes64 tblFinal 11 (by rw [htbl_len]; decide),
-    word64OfBytesLE_append_leBytes64_zero, word64OfBytesLE_append_leBytes64_eight,
-    word64OfBytesLE_leBytes64, htbl_uid]
-  sym_steps 3
-  rw [show AtomSep.Pure.readSlice (tblFinal.flatMap leBytes64) 104 16 =
-      leBytes64 (tblFinal[13]'(by rw [htbl_len]; decide)) ++
-        leBytes64 (tblFinal[14]'(by rw [htbl_len]; decide)) from
-      readSlice16_flatMap_leBytes64 tblFinal 13 (by rw [htbl_len]; decide),
-    word64OfBytesLE_append_leBytes64_zero, word64OfBytesLE_append_leBytes64_eight,
-    word64OfBytesLE_leBytes64, htbl_gid]
-  sym_steps 2
-  rw [show AtomSep.Pure.readSlice (tblFinal.flatMap leBytes64) 184 8 =
-      leBytes64 (tblFinal[23]'(by rw [htbl_len]; decide)) from
-      readSlice_flatMap_leBytes64 tblFinal 23 (by rw [htbl_len]; decide),
-    word64OfBytesLE_leBytes64, htbl_sec]
-  -- `0x17c: cbnz x0, 0x120` (not taken), `0x180: b 0x1c8`,
-  -- `0x1c8: ldp x19, x20, [sp, #0x10]`, `0x1cc: ldr x21, [sp, #0x20]`, `0x1d0: ldp x29, x30, [sp], #0x190`
-  sym_steps 5
-  dsimp only [sp']
-  sym_stack_free
-  rw [BitVec.sub_add_cancel]
-  let libcOut := staticInitTlsLibcOut (pl.atomAddr main_tlsAtom.id) libcBs
-  have hlibc_out_len : libcOut.length = 104 := staticInitTlsLibcOut_length _ hlibc_len
-  obtain ⟨hs_out2, hs_out8, hs_out30⟩ :=
-    staticInitTlsLibcOut_disjoint_slices (pl.atomAddr main_tlsAtom.id) hlibc_len
-  rw [hlibc2] at hs_out2
-  rw [hlibc8] at hs_out8
-  rw [hlibc30] at hs_out30
-  sym_ret
-  have hpost_upd :
-      (ptsTo (pl.symAddr "__libc") .full libcOut ∗
-        ((∃ₛ stackSzOut, ⌜stackSzOut.length = default_stacksizeAtom.size⌝ ∗
+  have hReach := V4.init_libc_tail_reaches_v4 (onExit := onExit) pl ctx envCtx rb0 rb1 496
+    tlsSpec Rtail postTail
+    (sepConj_elim_left _ _) hpl.ven_init_tls hpl.ven_init_ssp hpl.ndef_init_ssp
+    hsp0 hsp_bound (Nat.le_refl 496) (Nat.le_refl 96)
+    hcs1 htls hCallSsp
+    (fun rv => by
+      let tp := Pure.copyTlsTp8 (pl.atomAddr builtin_tlsAtom.id)
+      let libcOut := staticInitTlsLibcOut (pl.atomAddr main_tlsAtom.id) libcBs
+      have hlibc_out_len : libcOut.length = 104 := staticInitTlsLibcOut_length _ hlibc_len
+      obtain ⟨hs_out2, hs_out8, hs_out30⟩ :=
+        staticInitTlsLibcOut_disjoint_slices (pl.atomAddr main_tlsAtom.id) hlibc_len
+      rw [hlibc2] at hs_out2; rw [hlibc8] at hs_out8; rw [hlibc30] at hs_out30
+      -- Unpack `tlsSpec.post` (`x0 = sp' + 0x60 = ab0 0`), duplicate `tpidrOwn .discarded tp`, and prove V4 WP on `init_libc_post_tls_l2`
+      dsimp only [tlsSpec, staticInitTlsRustSpec, Rtail]
+      rw [hx0, ← hAb0Eq]
+      refine Entails.trans ?_ (sepExists_intro (fun tp0 =>
+        tpidrOwn .discarded tp0 ∗
+        ProofLib.V4.wpBlockTerm ProofLib.Arm64.V4.arm64V4Arch .erased envCtx { tlsBase := tp0 }
+          V4.init_libc_post_tls_l2 ab0
+          (fun vs => ⌜vs = []⌝ ∗ |==> (ptsToUninit (ab0 0) 304 ∗ postTail))
+          (fun _ => ⌜False⌝) (fun out _ => onExit out) 0 []) tp)
+      let Rrest : SepProp :=
+        ⌜tp.toNat % 8 = 0⌝ ∗ tpidrOwn .discarded tp ∗ ErrnoOwn ∗
+        ptsTo (tp + 0x10#64) .full (tdataBytes ++ List.replicate 32 0#8) ∗
+        ptsTo phdrAddr .discarded phdrBytes ∗
+        ptsTo tdataVaddr .discarded tdataBytes ∗
+        (∃ₛ stackSzOut, ⌜stackSzOut.length = default_stacksizeAtom.size⌝ ∗
+          ptsTo (pl.symAddr "__default_stacksize") .full stackSzOut) ∗
+        ptsTo (pl.symAddr "__libc") .full libcOut ∗
+        ptsTo (pl.symAddr "__sysinfo") .full sysinfoBs ∗
+        ExecveStackLayout sp0 inputs phdrAddr 56 phnum entryAddr ∗
+        ptsTo (pl.symAddr "__environ") .full (leBytes64 (execveEnvpPtr sp0 inputs)) ∗
+        ptsTo (pl.symAddr "__hwcap") .full hwcapBs ∗
+        ptsTo (pl.symAddr "__progname_full") .full progFullBs ∗
+        ptsTo (pl.symAddr "__progname") .full progBs
+      have hDupTp : tpidrOwn .discarded tp ⊢ tpidrOwn .discarded tp ∗ tpidrOwn .discarded tp :=
+        Entails.of_eq (pers_dup _)
+      refine Entails.trans (by sep_perm : _ ⊢
+        tpidrOwn .discarded tp ∗
+        (ptsTo (ab0 0) .full (tblFinal.flatMap leBytes64) ∗
+          ⌜tp.toNat % 8 = 0⌝ ∗ ErrnoOwn ∗
+          ptsTo (tp + 0x10#64) .full (tdataBytes ++ List.replicate 32 0#8) ∗
+          ptsTo phdrAddr .discarded phdrBytes ∗
+          ptsTo tdataVaddr .discarded tdataBytes ∗
+          (∃ₛ stackSzOut, ⌜stackSzOut.length = default_stacksizeAtom.size⌝ ∗
             ptsTo (pl.symAddr "__default_stacksize") .full stackSzOut) ∗
+          ptsTo (pl.symAddr "__libc") .full libcOut ∗
+          ptsTo (pl.symAddr "__sysinfo") .full sysinfoBs ∗
+          ExecveStackLayout sp0 inputs phdrAddr 56 phnum entryAddr ∗
           ptsTo (pl.symAddr "__environ") .full (leBytes64 (execveEnvpPtr sp0 inputs)) ∗
           ptsTo (pl.symAddr "__hwcap") .full hwcapBs ∗
-          ptsTo (pl.symAddr "__sysinfo") .full sysinfoBs ∗
           ptsTo (pl.symAddr "__progname_full") .full progFullBs ∗
-          ptsTo (pl.symAddr "__progname") .full progBs)) ⊢
-      |==> (LibcPostInitCtx (pl.symAddr "__libc") (execveAuxvPtr sp0 inputs) ∗
-        initLibcRustGlobalsPost pl sp0 inputs) := by
-    refine Entails.trans
-      (sepConj_mono_left _
-        (freeze_libcPostInitCtx_and_threaded (pl.symAddr "__libc") (execveAuxvPtr sp0 inputs)
-          libcOut hlibc_out_len hs_out2 hs_out8 hs_out30)) ?_
-    refine Entails.trans ?_
-      (Entails.trans
-        (sepConj_mono Entails.rfl
+          ptsTo (pl.symAddr "__progname") .full progBs)) ?_
+      refine Entails.trans (sepConj_mono_left _ hDupTp) ?_
+      refine Entails.trans (by dsimp only [Rrest]; sep_perm : _ ⊢
+        tpidrOwn .discarded tp ∗ (ptsTo (ab0 0) .full (tblFinal.flatMap leBytes64) ∗ Rrest)) ?_
+      refine sepConj_mono_right _ ?_
+      refine init_libc_post_tls_wp envCtx tp ab0 tblFinal Rrest postTail sspV4Spec
+        (fun _ => rfl) (fun _ _ => rfl) ⟨rfl, rfl, rfl⟩ htbl_len htbl_uid htbl_gid htbl_sec ?_
+      -- Release `aux[38]` → `ptsToUninit (ab0 0) 304`, freeze `LibcPostInitCtx`, and pack `initLibcRustGlobalsPost`
+      have hAuxUninit : ptsTo (ab0 0) .full (tblFinal.flatMap leBytes64) ⊢
+          |==> ptsToUninit (ab0 0) 304 := by
+        rw [← haux_len]; exact ptsTo_uninit_of_full _ _
+      have hpost_upd :
+          (ptsTo (pl.symAddr "__libc") .full libcOut ∗
+            ((∃ₛ stackSzOut, ⌜stackSzOut.length = default_stacksizeAtom.size⌝ ∗
+                ptsTo (pl.symAddr "__default_stacksize") .full stackSzOut) ∗
+              ptsTo (pl.symAddr "__environ") .full (leBytes64 (execveEnvpPtr sp0 inputs)) ∗
+              ptsTo (pl.symAddr "__hwcap") .full hwcapBs ∗
+              ptsTo (pl.symAddr "__sysinfo") .full sysinfoBs ∗
+              ptsTo (pl.symAddr "__progname_full") .full progFullBs ∗
+              ptsTo (pl.symAddr "__progname") .full progBs)) ⊢
+          |==> (LibcPostInitCtx (pl.symAddr "__libc") (execveAuxvPtr sp0 inputs) ∗
+            initLibcRustGlobalsPost pl sp0 inputs) := by
+        refine Entails.trans
+          (sepConj_mono_left _
+            (freeze_libcPostInitCtx_and_threaded (pl.symAddr "__libc") (execveAuxvPtr sp0 inputs)
+              libcOut hlibc_out_len hs_out2 hs_out8 hs_out30)) ?_
+        refine Entails.trans ?_
           (Entails.trans
-            (pack_initLibcRustGlobalsPost pl sp0 inputs hhw_len hsys_len hpf_len hp_len)
-            (bupd_intro _)))
-        (bupd_sepConj _ _))
-    sep_perm
-  refine Entails.trans ?_ hpost_upd
-  sep_cancel
+            (sepConj_mono Entails.rfl
+              (Entails.trans
+                (pack_initLibcRustGlobalsPost pl sp0 inputs hhw_len hsys_len hpf_len hp_len)
+                (bupd_intro _)))
+            (bupd_sepConj _ _))
+        sep_perm
+      refine Entails.trans (by dsimp only [Rrest]; sep_perm : _ ⊢
+        (ptsTo (ab0 0) .full (tblFinal.flatMap leBytes64) ∗
+          (ptsTo (pl.symAddr "__libc") .full libcOut ∗
+            ((∃ₛ stackSzOut, ⌜stackSzOut.length = default_stacksizeAtom.size⌝ ∗
+                ptsTo (pl.symAddr "__default_stacksize") .full stackSzOut) ∗
+              ptsTo (pl.symAddr "__environ") .full (leBytes64 (execveEnvpPtr sp0 inputs)) ∗
+              ptsTo (pl.symAddr "__hwcap") .full hwcapBs ∗
+              ptsTo (pl.symAddr "__sysinfo") .full sysinfoBs ∗
+              ptsTo (pl.symAddr "__progname_full") .full progFullBs ∗
+              ptsTo (pl.symAddr "__progname") .full progBs))) ∗
+        (⌜tp.toNat % 8 = 0⌝ ∗ tpidrOwn .discarded tp ∗ ErrnoOwn ∗
+          ptsTo (tp + 0x10#64) .full (tdataBytes ++ List.replicate 32 0#8) ∗
+          ExecveStackLayout sp0 inputs phdrAddr 56 phnum entryAddr ∗
+          ptsTo phdrAddr .discarded phdrBytes ∗ ptsTo tdataVaddr .discarded tdataBytes)) ?_
+      refine Entails.trans (sepConj_mono_left _ (Entails.trans (sepConj_mono hAuxUninit hpost_upd) (bupd_sepConj _ _))) ?_
+      refine Entails.trans (bupd_frame_r _ _) (bupd_mono ?_)
+      dsimp only [postTail, tp]; sep_perm)
+  refine Reaches.mono_pre ?_ (Reaches.mono_post ?_ hReach)
+  · dsimp only [ctx, tlsSpec, staticInitTlsRustSpec, Rtail]
+    rw [hx0]
+    refine sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ ?_))
+    have hGroup5 : ∀ A B C D E F : SepProp, (A ∗ B ∗ C ∗ D ∗ E ∗ F) = ((A ∗ B ∗ C ∗ D ∗ E) ∗ F) := by
+      intro A B C D E F; simp only [sepConj_assoc]
+    rw [hGroup5, initLibcSavedSlots_eq_sub rb0]
+    refine sepConj_mono_right _ (sepConj_mono_right _ ?_)
+    refine Entails.trans (by sep_perm :
+        (ptsTo (sp' + 0x60#64) .full (tblFinal.flatMap leBytes64) ∗
+         ExecveStackLayout sp0 inputs phdrAddr 56 phnum entryAddr ∗
+         ptsTo phdrAddr .discarded phdrBytes ∗
+         ptsTo tdataVaddr .discarded tdataBytes ∗
+         ptsTo (pl.symAddr "__default_stacksize") .full stackSzBs ∗
+         ptsTo (pl.symAddr "__environ") .full (leBytes64 (execveEnvpPtr sp0 inputs)) ∗
+         ptsTo (pl.symAddr "__hwcap") .full hwcapBs ∗
+         ptsTo (pl.symAddr "__sysinfo") .full sysinfoBs ∗
+         ptsTo (pl.symAddr "__progname_full") .full progFullBs ∗
+         ptsTo (pl.symAddr "__progname") .full progBs ∗
+         ptsTo (pl.symAddr "__libc") .full libcBs ∗
+         BssDataAtomInit main_tlsAtom pl ∗
+         BssDataAtomInit builtin_tlsAtom pl ∗
+         tpidrOwn .full oldTp) ⊢
+        ((emp ∗ ptsTo (sp' + 0x60#64) .full (tblFinal.flatMap leBytes64) ∗
+          ptsTo phdrAddr .discarded phdrBytes ∗ ptsTo tdataVaddr .discarded tdataBytes ∗
+          ptsTo (pl.symAddr "__default_stacksize") .full stackSzBs ∗
+          ptsTo (pl.symAddr "__libc") .full libcBs ∗
+          ptsTo (pl.symAddr "__sysinfo") .full sysinfoBs ∗
+          BssDataAtomInit main_tlsAtom pl ∗ BssDataAtomInit builtin_tlsAtom pl ∗
+          tpidrOwn .full oldTp) ∗
+         (ExecveStackLayout sp0 inputs phdrAddr 56 phnum entryAddr ∗
+          ptsTo (pl.symAddr "__environ") .full (leBytes64 (execveEnvpPtr sp0 inputs)) ∗
+          ptsTo (pl.symAddr "__hwcap") .full hwcapBs ∗
+          ptsTo (pl.symAddr "__progname_full") .full progFullBs ∗
+          ptsTo (pl.symAddr "__progname") .full progBs))) ?_
+    exact sepConj_mono_left _ (sepConj_mono_left _ (pure_intro htls_pre))
+  · intro pc'
+    refine sepConj_mono_right _ (sepExists_mono fun rb' => ?_)
+    refine pure_sepConj_elim_left fun ⟨_, hCs⟩ => ?_
+    exact pure_sepConj_intro_left hCs (Entails.refl _)
+
+/-- Generic tail of `__init_libc` from `+0x108` (`bl __init_tls`, `bl __init_ssp`, epilogue)
+    parameterized by any `__init_tls` contract `tlsSpec` (`stackNeed = 96`), extra precondition
+    resources `tlsPreRes`, post-TLS resource payload `tlsPostRes`, and resulting `__libc` image
+    `libcOut` preserving fields `+2..+4`, `+8..+16`, and `+0x30..+0x38`. -/
+theorem init_libc_tail_at_0x108_generic_v4 (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
+    (calleeCtx : SepProp) [SepPersistent calleeCtx]
+    (rb0 rb1 : MachineRegs) (sp0 : BitVec 64) (inputs : ProcessInputs)
+    (phdrAddr : BitVec 64) (phnum : Nat) (entryAddr tdataVaddr : BitVec 64)
+    (phdrBytes tdataBytes : List (BitVec 8)) (oldTp : BitVec 64)
+    (tblFinal : List (BitVec 64))
+    (stackSzBs hwcapBs sysinfoBs progFullBs progBs libcBs libcOut : List (BitVec 8))
+    (tlsSpec : AbiSpec) (tlsPreRes tlsPostRes : SepProp)
+    (hpl : MuslRustInitLibcPlacement pl)
+    (htls_need : tlsSpec.stackNeed = 96)
+    (htls : AbiCallOk onExit (pl.symAddr "__init_tls") (CodeAtomLoaded init_libcAtom pl ∗ calleeCtx) tlsSpec)
+    (hssp : AbiCallOk onExit (pl.symAddr "__init_ssp") (CodeAtomLoaded init_libcAtom pl ∗ calleeCtx) dummyNoopSpec)
+    (hsp0 : rb0.sp.toNat % 16 = 0)
+    (hsp_bound : 400 ≤ rb0.sp.toNat)
+    (hcs1 : InitLibcFramePreserved rb0 rb1)
+    (htbl_len : tblFinal.length = Pure.auxCnt)
+    (htbl_uid : tblFinal[11]'(by rw [htbl_len]; decide) = tblFinal[12]'(by rw [htbl_len]; decide))
+    (htbl_gid : tblFinal[13]'(by rw [htbl_len]; decide) = tblFinal[14]'(by rw [htbl_len]; decide))
+    (htbl_sec : tblFinal[23]'(by rw [htbl_len]; decide) = 0#64)
+    (hhw_len : hwcapBs.length = hwcapAtom.size)
+    (hsys_len : sysinfoBs.length = sysinfoAtom.size)
+    (hpf_len : progFullBs.length = progname_fullAtom.size)
+    (hp_len : progBs.length = prognameAtom.size)
+    (hlibc_out_len : libcOut.length = libcAtom.size)
+    (hlibc_out2 : AtomSep.Pure.readSlice libcOut 2 2 = [0#8, 0#8])
+    (hlibc_out8 : AtomSep.Pure.readSlice libcOut 8 8 = leBytes64 (execveAuxvPtr sp0 inputs))
+    (hlibc_out30 : AtomSep.Pure.readSlice libcOut 0x30 8 = leBytes64 4096#64)
+    (hPreEnt :
+      let sp' := rb0.sp - 0x190#64
+      (ptsTo (sp' + 0x60#64) .full (tblFinal.flatMap leBytes64) ∗
+        ptsTo phdrAddr .discarded phdrBytes ∗
+        ptsTo tdataVaddr .discarded tdataBytes ∗
+        ptsTo (pl.symAddr "__default_stacksize") .full stackSzBs ∗
+        ptsTo (pl.symAddr "__sysinfo") .full sysinfoBs ∗
+        ptsTo (pl.symAddr "__libc") .full libcBs ∗
+        BssDataAtomInit main_tlsAtom pl ∗
+        BssDataAtomInit builtin_tlsAtom pl ∗
+        tpidrOwn .full oldTp ∗
+        tlsPreRes) ⊢ tlsSpec.pre { rb1 with x30 := pl.atomAddr init_libcAtom.id + 0x10c#64 })
+    (hPostEnt :
+      let sp' := rb0.sp - 0x190#64
+      ∀ rv : MachineRegs,
+        tlsSpec.post { rb1 with x30 := pl.atomAddr init_libcAtom.id + 0x10c#64 } rv ⊢
+          ∃ₛ tp : BitVec 64,
+            tpidrOwn .discarded tp ∗
+            ptsTo (sp' + 0x60#64) .full (tblFinal.flatMap leBytes64) ∗
+            ptsTo (pl.symAddr "__libc") .full libcOut ∗
+            (∃ₛ stackSzOut, ⌜stackSzOut.length = default_stacksizeAtom.size⌝ ∗
+              ptsTo (pl.symAddr "__default_stacksize") .full stackSzOut) ∗
+            ptsTo (pl.symAddr "__sysinfo") .full sysinfoBs ∗
+            tlsPostRes) :
+    let sp' := rb0.sp - 0x190#64
+    Reaches onExit (pl.atomAddr init_libcAtom.id + 0x108#64)
+      ((CodeAtomLoaded init_libcAtom pl ∗ calleeCtx) ∗ regsOwn rb1 ∗ StackBelow sp' 96 ∗
+        ptsTo sp' .full (leBytes64 rb0.x29) ∗
+        ptsTo (sp' + 8#64) .full (leBytes64 rb0.x30) ∗
+        ptsTo (sp' + 0x10#64) .full (leBytes64 rb0.x19) ∗
+        ptsTo (sp' + 0x18#64) .full (leBytes64 rb0.x20) ∗
+        ptsTo (sp' + 0x20#64) .full (leBytes64 rb0.x21) ∗
+        ptsToUninit (sp' + 0x28#64) 56 ∗
+        ptsTo (sp' + 0x60#64) .full (tblFinal.flatMap leBytes64) ∗
+        ExecveStackLayout sp0 inputs phdrAddr 56 phnum entryAddr ∗
+        ptsTo phdrAddr .discarded phdrBytes ∗
+        ptsTo tdataVaddr .discarded tdataBytes ∗
+        ptsTo (pl.symAddr "__default_stacksize") .full stackSzBs ∗
+        ptsTo (pl.symAddr "__environ") .full (leBytes64 (execveEnvpPtr sp0 inputs)) ∗
+        ptsTo (pl.symAddr "__hwcap") .full hwcapBs ∗
+        ptsTo (pl.symAddr "__sysinfo") .full sysinfoBs ∗
+        ptsTo (pl.symAddr "__progname_full") .full progFullBs ∗
+        ptsTo (pl.symAddr "__progname") .full progBs ∗
+        ptsTo (pl.symAddr "__libc") .full libcBs ∗
+        BssDataAtomInit main_tlsAtom pl ∗
+        BssDataAtomInit builtin_tlsAtom pl ∗
+        tpidrOwn .full oldTp ∗
+        tlsPreRes)
+      (fun pc' => ⌜pc' = rb0.x30⌝ ∗ ∃ₛ rb', ⌜CalleeSavedPreserved rb0 rb'⌝ ∗
+        regsOwn rb' ∗ StackBelow rb0.sp 496 ∗
+        tlsPostRes ∗
+        LibcPostInitCtx (pl.symAddr "__libc") (execveAuxvPtr sp0 inputs) ∗
+        ExecveStackLayout sp0 inputs phdrAddr 56 phnum entryAddr ∗
+        initLibcRustGlobalsPost pl sp0 inputs) := by
+  intro sp'
+  let ctx := CodeAtomLoaded init_libcAtom pl ∗ calleeCtx
+  let ab0 : ProofLib.V4.AllocaId → BitVec 64 := fun _ => rb0.sp + ProofLib.V4.L1.intToBv64 (-304)
+  have hAb0Eq : ab0 0 = sp' + 0x60#64 := by
+    dsimp only [ab0, sp', ProofLib.V4.L1.intToBv64]; bv_omega
+  have haux_len : (tblFinal.flatMap leBytes64).length = 304 := by
+    rw [flatMap_leBytes64_length, htbl_len]; rfl
+  let sspV4Spec : ProofLib.V4.V4CallSpec SepProp :=
+    { cc := 2, pre := fun _ => emp, post := fun _ rets => ⌜rets = []⌝ }
+  let envCtx : ProofLib.Arm64.V4.Arm64EnvCtx :=
+    { symAddr := fun _ => 0#64
+      calls := fun sym ccId spec => sym = 3 ∧ ccId = 2 ∧ spec = sspV4Spec
+      callsInd := fun _ _ _ => False }
+  have hCallSsp : ∀ (spec : ProofLib.V4.V4CallSpec SepProp), envCtx.calls 3 2 spec →
+      AbiCallOk onExit (pl.symAddr "__init_ssp") ctx
+        (ProofLib.Arm64.V4.V4CallSpec.toAbiSpec V4.cc1_0 0 spec) .sysv := by
+    intro spec ⟨_, _, hEq⟩; subst hEq
+    refine AbiCallOk.conseq (spec := dummyNoopSpec) (Nat.le_refl 0) (fun _ => Entails.refl _)
+      (fun _ _ => by
+        dsimp only [ProofLib.Arm64.V4.V4CallSpec.toAbiSpec, sspV4Spec, dummyNoopSpec,
+          ProofLib.Arm64.V4.readCallConvRets, V4.cc1_0, ProofLib.Arm64.V4.aapcs64CallConv,
+          ProofLib.Arm64.V4.mkArm64CallConv]
+        exact pure_intro rfl) hssp
+  let Rtail : SepProp :=
+    ExecveStackLayout sp0 inputs phdrAddr 56 phnum entryAddr ∗
+    ptsTo (pl.symAddr "__environ") .full (leBytes64 (execveEnvpPtr sp0 inputs)) ∗
+    ptsTo (pl.symAddr "__hwcap") .full hwcapBs ∗
+    ptsTo (pl.symAddr "__progname_full") .full progFullBs ∗
+    ptsTo (pl.symAddr "__progname") .full progBs
+  let postTail : SepProp :=
+    tlsPostRes ∗
+    LibcPostInitCtx (pl.symAddr "__libc") (execveAuxvPtr sp0 inputs) ∗
+    ExecveStackLayout sp0 inputs phdrAddr 56 phnum entryAddr ∗
+    initLibcRustGlobalsPost pl sp0 inputs
+  have hReach := V4.init_libc_tail_reaches_v4 (onExit := onExit) pl ctx envCtx rb0 rb1 496
+    tlsSpec Rtail postTail
+    (sepConj_elim_left _ _) hpl.ven_init_tls hpl.ven_init_ssp hpl.ndef_init_ssp
+    hsp0 hsp_bound (Nat.le_refl 496) (by omega)
+    hcs1 htls hCallSsp
+    (fun rv => by
+      refine Entails.trans (sepConj_mono_left Rtail (hPostEnt rv)) ?_
+      rw [sepExists_sepConj_left]
+      refine sepExists_elim fun tp => ?_
+      refine Entails.trans ?_ (sepExists_intro (fun tp0 =>
+        tpidrOwn .discarded tp0 ∗
+        ProofLib.V4.wpBlockTerm ProofLib.Arm64.V4.arm64V4Arch .erased envCtx { tlsBase := tp0 }
+          V4.init_libc_post_tls_l2 ab0
+          (fun vs => ⌜vs = []⌝ ∗ |==> (ptsToUninit (ab0 0) 304 ∗ postTail))
+          (fun _ => ⌜False⌝) (fun out _ => onExit out) 0 []) tp)
+      let Rrest : SepProp :=
+        tlsPostRes ∗
+        (∃ₛ stackSzOut, ⌜stackSzOut.length = default_stacksizeAtom.size⌝ ∗
+          ptsTo (pl.symAddr "__default_stacksize") .full stackSzOut) ∗
+        ptsTo (pl.symAddr "__libc") .full libcOut ∗
+        ptsTo (pl.symAddr "__sysinfo") .full sysinfoBs ∗
+        ExecveStackLayout sp0 inputs phdrAddr 56 phnum entryAddr ∗
+        ptsTo (pl.symAddr "__environ") .full (leBytes64 (execveEnvpPtr sp0 inputs)) ∗
+        ptsTo (pl.symAddr "__hwcap") .full hwcapBs ∗
+        ptsTo (pl.symAddr "__progname_full") .full progFullBs ∗
+        ptsTo (pl.symAddr "__progname") .full progBs
+      refine Entails.trans (by rw [← hAb0Eq]; dsimp only [Rtail, Rrest]; sep_perm : _ ⊢
+        tpidrOwn .discarded tp ∗ (ptsTo (ab0 0) .full (tblFinal.flatMap leBytes64) ∗ Rrest)) ?_
+      refine sepConj_mono_right _ ?_
+      refine init_libc_post_tls_wp envCtx tp ab0 tblFinal Rrest postTail sspV4Spec
+        (fun _ => rfl) (fun _ _ => rfl) ⟨rfl, rfl, rfl⟩ htbl_len htbl_uid htbl_gid htbl_sec ?_
+      have hAuxUninit : ptsTo (ab0 0) .full (tblFinal.flatMap leBytes64) ⊢
+          |==> ptsToUninit (ab0 0) 304 := by
+        rw [← haux_len]; exact ptsTo_uninit_of_full _ _
+      have hpost_upd :
+          (ptsTo (pl.symAddr "__libc") .full libcOut ∗
+            ((∃ₛ stackSzOut, ⌜stackSzOut.length = default_stacksizeAtom.size⌝ ∗
+                ptsTo (pl.symAddr "__default_stacksize") .full stackSzOut) ∗
+              ptsTo (pl.symAddr "__environ") .full (leBytes64 (execveEnvpPtr sp0 inputs)) ∗
+              ptsTo (pl.symAddr "__hwcap") .full hwcapBs ∗
+              ptsTo (pl.symAddr "__sysinfo") .full sysinfoBs ∗
+              ptsTo (pl.symAddr "__progname_full") .full progFullBs ∗
+              ptsTo (pl.symAddr "__progname") .full progBs)) ⊢
+          |==> (LibcPostInitCtx (pl.symAddr "__libc") (execveAuxvPtr sp0 inputs) ∗
+            initLibcRustGlobalsPost pl sp0 inputs) := by
+        refine Entails.trans
+          (sepConj_mono_left _
+            (freeze_libcPostInitCtx_and_threaded (pl.symAddr "__libc") (execveAuxvPtr sp0 inputs)
+              libcOut hlibc_out_len hlibc_out2 hlibc_out8 hlibc_out30)) ?_
+        refine Entails.trans ?_
+          (Entails.trans
+            (sepConj_mono Entails.rfl
+              (Entails.trans
+                (pack_initLibcRustGlobalsPost pl sp0 inputs hhw_len hsys_len hpf_len hp_len)
+                (bupd_intro _)))
+            (bupd_sepConj _ _))
+        sep_perm
+      refine Entails.trans (by dsimp only [Rrest]; sep_perm : _ ⊢
+        (ptsTo (ab0 0) .full (tblFinal.flatMap leBytes64) ∗
+          (ptsTo (pl.symAddr "__libc") .full libcOut ∗
+            ((∃ₛ stackSzOut, ⌜stackSzOut.length = default_stacksizeAtom.size⌝ ∗
+                ptsTo (pl.symAddr "__default_stacksize") .full stackSzOut) ∗
+              ptsTo (pl.symAddr "__environ") .full (leBytes64 (execveEnvpPtr sp0 inputs)) ∗
+              ptsTo (pl.symAddr "__hwcap") .full hwcapBs ∗
+              ptsTo (pl.symAddr "__sysinfo") .full sysinfoBs ∗
+              ptsTo (pl.symAddr "__progname_full") .full progFullBs ∗
+              ptsTo (pl.symAddr "__progname") .full progBs))) ∗
+        (tlsPostRes ∗ ExecveStackLayout sp0 inputs phdrAddr 56 phnum entryAddr)) ?_
+      refine Entails.trans (sepConj_mono_left _ (Entails.trans (sepConj_mono hAuxUninit hpost_upd) (bupd_sepConj _ _))) ?_
+      refine Entails.trans (bupd_frame_r _ _) (bupd_mono ?_)
+      dsimp only [postTail]; sep_perm)
+  refine Reaches.mono_pre ?_ (Reaches.mono_post ?_ hReach)
+  · dsimp only [ctx, Rtail]
+    refine sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ ?_))
+    have hGroup5 : ∀ A B C D E F : SepProp, (A ∗ B ∗ C ∗ D ∗ E ∗ F) = ((A ∗ B ∗ C ∗ D ∗ E) ∗ F) := by
+      intro A B C D E F; simp only [sepConj_assoc]
+    rw [hGroup5, initLibcSavedSlots_eq_sub rb0]
+    refine sepConj_mono_right _ (sepConj_mono_right _ ?_)
+    refine Entails.trans (by sep_perm : _ ⊢
+        ((ptsTo (sp' + 0x60#64) .full (tblFinal.flatMap leBytes64) ∗
+          ptsTo phdrAddr .discarded phdrBytes ∗
+          ptsTo tdataVaddr .discarded tdataBytes ∗
+          ptsTo (pl.symAddr "__default_stacksize") .full stackSzBs ∗
+          ptsTo (pl.symAddr "__sysinfo") .full sysinfoBs ∗
+          ptsTo (pl.symAddr "__libc") .full libcBs ∗
+          BssDataAtomInit main_tlsAtom pl ∗
+          BssDataAtomInit builtin_tlsAtom pl ∗
+          tpidrOwn .full oldTp ∗
+          tlsPreRes) ∗
+         (ExecveStackLayout sp0 inputs phdrAddr 56 phnum entryAddr ∗
+          ptsTo (pl.symAddr "__environ") .full (leBytes64 (execveEnvpPtr sp0 inputs)) ∗
+          ptsTo (pl.symAddr "__hwcap") .full hwcapBs ∗
+          ptsTo (pl.symAddr "__progname_full") .full progFullBs ∗
+          ptsTo (pl.symAddr "__progname") .full progBs))) ?_
+    exact sepConj_mono_left _ hPreEnt
+  · intro pc'
+    refine sepConj_mono_right _ (sepExists_mono fun rb' => ?_)
+    refine pure_sepConj_elim_left fun ⟨_, hCs⟩ => ?_
+    exact pure_sepConj_intro_left hCs (Entails.refl _)
 
 end InitLibcInternal
 

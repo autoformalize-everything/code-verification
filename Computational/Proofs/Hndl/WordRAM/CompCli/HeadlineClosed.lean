@@ -33,7 +33,7 @@ import Computational.Proofs.LibsignalCli.MainHaltedPrefixCore
 import Computational.Proofs.LibsignalCli.MlKemHeadlineWitnesses
 import Computational.Proofs.SpecLemmas.Session.KemFailTrackBridge
 import Computational.Proofs.WordRAM.Form1.Cli.Hop1AdapterList
-import LibsignalBinary.Proofs.HookDischarge.CryptoAes.Aes256Roundtrip
+import LibsignalBinary.UntrustedSpecs.Crypto.Aes256
 
 /-!
 # Closed Seam-2 End-to-End Word-RAM-Lifted HNDL ELF-Direct CLI Security Headlines (`HeadlineClosed`)
@@ -139,7 +139,7 @@ open Computational.Proofs.LibsignalCli.MlKemHeadlineWitnesses (
   encaps1SucceedsOn64ByteHeaderAndSeeds_of_eq_mlkem768Incremental)
 open Computational.Proofs.WordRAM.Form1.Cli.Hop1AdapterList (cliDslBA_hop1
   cliDslBA_hop1_perInstanceQueryBounds)
-open LibsignalBinary.Proofs.HookDischarge.CryptoAes.Aes256Roundtrip (aes256Dec_aes256Enc)
+open LibsignalBinary.UntrustedSpecs.Crypto.Aes256 (aes256Dec_aes256Enc)
 
 /-! ## §1. Local `gameRSessionTracked ↔ gameRTrackHalted` & Query-Bound Bridge Helpers -/
 

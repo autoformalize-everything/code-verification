@@ -34,8 +34,12 @@ set_option autoImplicit false
 
 namespace SignalPqxdh.Security.ReductionDsl.AuthAead
 
-open _root_.ReductionDsl hiding B PTag U32 bundleOfV bundleT bundleV dhSecretsT drKeyOfV drKeyT drKeyV hdrOfV hdrT hdrV keyIndCodec keyIndQT keyIndQenc keyIndRT keyIndRdec keyIndRenc pqPrimIface pqSigAndDdhIface sampleIndex sidT sidV
-open SignalPqxdh SignalPqxdh.LegacyCosted SignalPqxdh.Security SignalPqxdh.Security.ReductionDsl SignalPqxdh.Security.ReductionDsl.AuthPrf
+open _root_.ReductionDsl hiding
+  B PTag U32 bundleOfV bundleT bundleV dhSecretsT drKeyOfV drKeyT drKeyV hdrOfV hdrT hdrV
+  keyIndCodec keyIndQT keyIndQenc keyIndRT keyIndRdec keyIndRenc pqPrimIface pqSigAndDdhIface
+  sampleIndex sidT sidV
+open SignalPqxdh SignalPqxdh.LegacyCosted SignalPqxdh.Security SignalPqxdh.Security.ReductionDsl
+open SignalPqxdh.Security.ReductionDsl.AuthPrf
 open OracleSpec OracleComp RoKem
 
 theorem cpaInit_slot_eval (S : Setup) (K : Nat) :
@@ -54,38 +58,33 @@ theorem cpaPostStep_slot_eq (S : Setup) (K n idx : Nat) (q : AuthQuery S)
       return ((authCodec S).rdec q p.1, p.2) :
       OracleComp PrimBaseSpec ((authSpec S).Range q × cpaStTy.denote)) =
       Prod.map id (cpaSlotStToVal idx) <$> cpaStepCutoffSlotPrim idx S q shst := by
-  have hr : ∀ x, valToAuthResp (authRespToVal x) = x := valToAuthResp_authRespToVal
   dsimp only [aeadCpaRedProg, authCodec, cpaPostC]
   rw [bindV_eval]
   erw [cpaStepC_slot_eval S K false idx n q shst hI hn, stepCpaSlotGen_false]
   simp only [map_eq_bind_pure_comp, bind_assoc, Function.comp_apply, pure_bind]
   refine bind_congr fun x => ?_
   show (pure (valToAuthResp (authRespToVal x.1), cpaSlotStToVal idx x.2) :
-      OracleComp PrimBaseSpec ((authSpec S).Range q × cpaStTy.denote)) =
-    pure (x.1, cpaSlotStToVal idx x.2)
-  rw [hr]
+    OracleComp PrimBaseSpec ((authSpec S).Range q × cpaStTy.denote)) = pure (x.1, cpaSlotStToVal idx x.2)
+  rw [valToAuthResp_authRespToVal]
 
 theorem cpaResume_slot_eval (S : Setup) (K idx : Nat) (c? : Option Bytes)
     (p : AuthCpaPausePayload S) (shst : CpaSlotSt S) :
     (aeadCpaRedProg S K).resume.eval
         (.cons (cpaSlotStToVal idx shst) (.cons (cpaPayloadToVal p) (.cons c? .nil))) =
       pure (authRespToVal (finishAuthCpaSendFixedPure true true p (c?.getD []) shst.2).1,
-        cpaSlotStToVal idx
-          (idx + 1, (finishAuthCpaSendFixedPure true true p (c?.getD []) shst.2).2)) := by
+        cpaSlotStToVal idx (idx + 1, (finishAuthCpaSendFixedPure true true p (c?.getD []) shst.2).2)) := by
   dsimp only [aeadCpaRedProg, authCodec]
   simp only [cpaResumeC, letV_eval, bindV_eval]
   rw [finishCpaC_eval S _ _ _ _ _ _ shst.2 p rfl rfl]
-  rcases c? with _ | c <;> rfl
+  rcases c? with _ | _ <;> rfl
 
 theorem cpaFinish_slot_eval (S : Setup) (K idx : Nat) (c? : Option Bytes) (b' : Bool)
     (shst : CpaSlotSt S) (hB : AuthListsBounded K shst.2) :
-    (aeadCpaRedProg S K).finish.eval
-        (.cons (cpaSlotStToVal idx shst) (.cons b' (.cons c? .nil))) =
+    (aeadCpaRedProg S K).finish.eval (.cons (cpaSlotStToVal idx shst) (.cons b' (.cons c? .nil))) =
       AuthSubHops1to3.finalizeAuthFixedPrim S true b' shst.2.toAuthHybridState := by
   dsimp only [aeadCpaRedProg, authCodec]
   simp only [cpaFinishC, letV_eval]
-  exact finalizeAuthFixedDsl_eval S K true b' shst.2.toAuthHybridState _
-    hB.toAuthHybridListsBounded
+  exact finalizeAuthFixedDsl_eval S K true b' shst.2.toAuthHybridState _ hB.toAuthHybridListsBounded
 
 /-- The `AeadIndCpa` adversary obtained by running `aeadCpaRedProg` with capacity and fuel
     `b.q_total`. -/
@@ -125,38 +124,32 @@ abbrev CpaSlotMid (S : Setup) :=
 theorem aeadCpaDslAdv_aeadIndCpaExp_slot_eq_core (P : Primitives) (S : Setup) (b : QueryBudget)
     (A : AuthAdversary S)
     (hA : IsQueryBoundP A.run (fun q : ℕ ⊕ AuthQuery S => q.isRight = true) b.q_total) :
-    aeadIndCpaExp P (aeadCpaDslAdv S b A) =
-      aeadIndCpaExp P (cpaReductionAuthSlot S b A) := by
-  have hr : ∀ x, valToAuthResp (authRespToVal x) = x := valToAuthResp_authRespToVal
-  have hMono : ∀ {n m : Nat} {st : CpaSlotSt S}, n ≤ m → CpaSlotInv n st → CpaSlotInv m st :=
-    fun hnm hI => hI.mono hnm
-  have hL : ∀ idx : Nat,
-      HoldsOnLeaves (Stage1InvP (fun n sh => CpaSlotInv n sh) (CpaSlotPI S idx) b.q_total)
-        (stepUntilPauseFuel false (stepMidCpaSlot S idx) A.run b.q_total
-          (0, AuthHybridStateFixed.empty S true)) :=
-    fun idx =>
-      (stepUntilPauseFuel_map_boundedP false id id (fun n sh => CpaSlotInv n sh) (CpaSlotPI S idx)
-        hMono (stepMidCpaSlot S idx) (stepMidCpaSlot S idx) b.q_total (fun _ _ _ _ _ => by simp)
-        (fun n q st hI => stepMidCpaSlot_leaves S idx n q st hI) A.run b.q_total hA b.q_total 0
-        (0, AuthHybridStateFixed.empty S true) (cpaSlotInv_empty S) (by omega)).1
+    aeadIndCpaExp P (aeadCpaDslAdv S b A) = aeadIndCpaExp P (cpaReductionAuthSlot S b A) := by
+  have hMono : ∀ {n m : Nat} {st : CpaSlotSt S}, n ≤ m → CpaSlotInv n st → CpaSlotInv m st := fun hnm hI =>
+    hI.mono hnm
+  have hL : ∀ idx : Nat, HoldsOnLeaves (Stage1InvP (fun n sh => CpaSlotInv n sh) (CpaSlotPI S idx) b.q_total)
+      (stepUntilPauseFuel false (stepMidCpaSlot S idx) A.run b.q_total (0, AuthHybridStateFixed.empty S true)) :=
+        fun idx =>
+    (stepUntilPauseFuel_map_boundedP false id id (fun n sh => CpaSlotInv n sh) (CpaSlotPI S idx)
+      hMono (stepMidCpaSlot S idx) (stepMidCpaSlot S idx) b.q_total (fun _ _ _ _ _ => by simp)
+      (fun n q st hI => stepMidCpaSlot_leaves S idx n q st hI) A.run b.q_total hA b.q_total 0
+      (0, AuthHybridStateFixed.empty S true) (cpaSlotInv_empty S) (by omega)).1
   let m : OracleComp PrimBaseSpec (CpaSlotMid S) := do
     let idx ← embedUnif (sampleIndexRange (min b.q_total S.N_send_tot))
-    let r ← stepUntilPauseFuel false (stepMidCpaSlot S idx) A.run b.q_total
-      (0, AuthHybridStateFixed.empty S true)
+    let r ← stepUntilPauseFuel false (stepMidCpaSlot S idx) A.run b.q_total (0, AuthHybridStateFixed.empty S true)
     pure (idx, r)
   refine aeadIndCpaExp_congr P (cpaReductionAuthSlot S b A) (aeadCpaDslAdv S b A) m
-    (fun x => Stage1InvP (fun n sh => CpaSlotInv n sh) (CpaSlotPI S x.1) b.q_total x.2) ?_ FcpaSlotA
-    (FcpaSlotB S b A) ?_ ?_ ?_ ?_
-  · refine HoldsOnLeaves.bind_const _ fun idx => ?_
-    exact HoldsOnLeaves.bind (hL idx) fun x hx => HoldsOnLeaves.pure hx
+    (fun x => Stage1InvP (fun n sh => CpaSlotInv n sh) (CpaSlotPI S x.1) b.q_total x.2)
+    (HoldsOnLeaves.bind_const _ fun idx => HoldsOnLeaves.bind (hL idx) fun _ hx => HoldsOnLeaves.pure hx)
+    FcpaSlotA (FcpaSlotB S b A) ?_ ?_ ?_ ?_
   · dsimp only [cpaReductionAuthSlot, cpaReductionAuthSlotChoose, cpaReductionAuthSlotAtChoose, m]
     simp only [map_eq_bind_pure_comp, bind_assoc, Function.comp_def, pure_bind]
     refine bind_congr fun idx => ?_
     rw [stepUntilCpaSlot_eq]
     simp only [map_eq_bind_pure_comp, bind_assoc, Function.comp_def, pure_bind]
     refine bind_congr fun r => ?_
-    rcases r with ⟨_ | c, ⟨a, sh⟩ | ⟨q, p, sh, k⟩⟩ <;>
-      simp only [GcpaSlot, FcpaSlotA, cpaSlotOutA] <;> (try split) <;> rfl
+    rcases r with ⟨_ | _, ⟨_, _⟩ | ⟨_, _, _, _⟩⟩ <;> simp only [GcpaSlot, FcpaSlotA,
+      cpaSlotOutA] <;> (try split) <;> rfl
   · show (do
         let r ← (aeadCpaRedProg S b.q_total).eval1 (fun _ => A.run) () b.q_total false
         pure (r.1.1, r.1.2.1, r.1.2.2, r.2)) = _
@@ -169,86 +162,66 @@ theorem aeadCpaDslAdv_aeadIndCpaExp_slot_eq_core (P : Primitives) (S : Setup) (b
     refine (congrArg (fun x => x >>= _)
       (stepUntilPauseFuel_map_boundedP false cpaPayloadToVal (cpaSlotStToVal idx)
         (fun n sh => CpaSlotInv n sh) (CpaSlotPI S idx) hMono (stepMidCpaSlot S idx) _ b.q_total
-        ?hstep (fun n q st hI => stepMidCpaSlot_leaves S idx n q st hI) A.run b.q_total hA
-        b.q_total 0 (0, AuthHybridStateFixed.empty S true) (cpaSlotInv_empty S)
-        (by omega)).2).trans ?_
-    case hstep =>
-      intro n q st hn hI
-      dsimp only [aeadCpaRedProg, authCodec, cpaPreC]
+        (fun n q st hn hI => ?_) (fun n q st hI => stepMidCpaSlot_leaves S idx n q st hI) A.run b.q_total hA
+        b.q_total 0 (0, AuthHybridStateFixed.empty S true) (cpaSlotInv_empty S) (by omega)).2).trans ?_
+    · dsimp only [aeadCpaRedProg, authCodec, cpaPreC]
       erw [cpaStepC_slot_eval S _ true idx n q st hI hn, stepCpaSlotGen_true]
       refine (bind_map_left _ _ _).trans ?_
       rw [map_eq_bind_pure_comp]
       refine bind_congr fun x => ?_
-      rcases x with ⟨r, sh'⟩ | ⟨c, p, sh'⟩
+      rcases x with ⟨r, sh'⟩ | ⟨_, _, _⟩
       · show (pure (Sum.inl (valToAuthResp (authRespToVal r), cpaSlotStToVal idx sh')) :
-            OracleComp PrimBaseSpec (((authSpec S).Range q × cpaStTy.denote) ⊕
-              ((Bytes × Bytes × Bytes) × (cpaPayloadTy.denote × cpaStTy.denote)))) =
-          pure (Sum.inl (r, cpaSlotStToVal idx sh'))
-        rw [hr]
+          OracleComp PrimBaseSpec (((authSpec S).Range q × cpaStTy.denote) ⊕
+            ((Bytes × Bytes × Bytes) × (cpaPayloadTy.denote × cpaStTy.denote)))) =
+              pure (Sum.inl (r, cpaSlotStToVal idx sh'))
+        rw [valToAuthResp_authRespToVal]
       · rfl
-    · refine (bind_map_left _ _ _).trans ?_
-      refine (hL idx).bind_congr _ _ fun x hx => ?_
-      rcases x with ⟨c, ⟨a, sh⟩ | ⟨q, p, sh, k⟩⟩
+    · refine (bind_map_left _ _ _).trans ((hL idx).bind_congr _ _ fun x hx => ?_)
+      rcases x with ⟨_, ⟨_, _⟩ | ⟨_, _, _, _⟩⟩
       · obtain ⟨rfl, -⟩ := hx
         rfl
-      · obtain ⟨c', n, rr, rfl, -⟩ := hx
+      · obtain ⟨_, _, _, rfl, -⟩ := hx
         rfl
-  · rintro ⟨idx, c, r⟩ hx
-    rcases r with ⟨a, sh⟩ | ⟨q, p, sh, k⟩
+  · rintro ⟨_, _, ⟨_, _⟩ | ⟨_, p, _, _⟩⟩ hx
     · obtain ⟨rfl, -⟩ := hx
       exact ⟨rfl, rfl, rfl⟩
-    · obtain ⟨⟨c1, c2, c3⟩, n, rr, rfl, hP, -, -⟩ := hx
-      have h1 : c1 = p.ad := hP.pause.ad_eq
-      have h2 : c2 = p.m0 := hP.pause.m0_eq
-      have h3 : c3 = p.m1 := hP.pause.m1_eq
+    · obtain ⟨⟨c1, c2, c3⟩, _, _, rfl, hP, -, -⟩ := hx
+      have hm0 := hP.pause.m0_eq
+      have hm1 := hP.pause.m1_eq
+      dsimp only at hm0 hm1
       have hl : (c2.length == c3.length) = true := by
-        rw [h2, h3, hP.pause.len_eq]; exact beq_self_eq_true _
+        rw [hm0, hm1, hP.pause.len_eq]
+        exact beq_self_eq_true _
       simp only [FcpaSlotB, FcpaSlotA, GcpaSlot, cpaSlotOutA, hl, ite_true, Option.getD_some]
       exact ⟨trivial, trivial, trivial⟩
-  · rintro ⟨idx, c, r⟩ hx c?
-    rcases r with ⟨a, sh⟩ | ⟨q, p, sh, k⟩
+  · rintro ⟨idx, _, ⟨a, sh⟩ | ⟨q, p, sh, k⟩⟩ hx c?
     · obtain ⟨rfl, hI⟩ := hx
-      simp only [aeadCpaDslAdv, cpaReductionAuthSlot, FcpaSlotA, FcpaSlotB, GcpaSlot,
-        cpaReductionAuthSlotDist]
-      simp only [TwoStageCostedReduction.eval2, midOfStepUntilPause, RedProg2State.mapSt,
-        cpaResumeAfterChallengeSlotPrim, pure_bind]
-      erw [cpaFinish_slot_eval S _ idx c? a sh hI.inv.bnd,
-        finalizeAuthFixedPrim_true_eq S a _ hI.inv.won]
-    · obtain ⟨⟨c1, c2, c3⟩, n, rr, rfl, hP, hb, hc⟩ := hx
-      simp only [aeadCpaDslAdv, cpaReductionAuthSlot, FcpaSlotA, FcpaSlotB, GcpaSlot,
-        cpaReductionAuthSlotDist]
-      simp only [TwoStageCostedReduction.eval2, midOfStepUntilPause, RedProg2State.mapSt,
-        cpaResumeAfterChallengeSlotPrim]
+      simp only [aeadCpaDslAdv, cpaReductionAuthSlot, FcpaSlotA, FcpaSlotB, GcpaSlot, cpaReductionAuthSlotDist,
+        TwoStageCostedReduction.eval2, midOfStepUntilPause, RedProg2State.mapSt, cpaResumeAfterChallengeSlotPrim,
+          pure_bind]
+      erw [cpaFinish_slot_eval S _ idx c? a sh hI.inv.bnd, finalizeAuthFixedPrim_true_eq S a _ hI.inv.won]
+    · obtain ⟨⟨_, _, _⟩, n, rr, rfl, hP, _, hc⟩ := hx
+      simp only [aeadCpaDslAdv, cpaReductionAuthSlot, FcpaSlotA, FcpaSlotB, GcpaSlot, cpaReductionAuthSlotDist,
+        TwoStageCostedReduction.eval2, midOfStepUntilPause, RedProg2State.mapSt, cpaResumeAfterChallengeSlotPrim]
       erw [cpaResume_slot_eval]
-      have hIdxLe : idx + 1 ≤ n + 1 := by
-        have hEq : sh.1 = idx := hP.slot_eq
-        have hLe : sh.1 ≤ n := hP.slot_le
-        omega
       have hI' := finishAuthCpaSendFixedPure_slot_inv S n (idx + 1) true true p (c?.getD []) sh.2
-        hP.pause.inv hP.ideal_le hIdxLe hP.pause.ro_le hP.pause.root_le
+        hP.pause.inv hP.ideal_le (by have := hP.slot_eq; have := hP.slot_le; omega) hP.pause.ro_le hP.pause.root_le
       rcases hfin : finishAuthCpaSendFixedPure true true p (c?.getD []) sh.2 with ⟨resp, h'⟩
       rw [hfin] at hI'
       refine (pure_bind _ _).trans ?_
       erw [runFuel_pqPrimIface_eq_runWithFuelPrim,
-        show (authCodec S).rdec q (authRespToVal resp) = resp from hr resp]
+        show (authCodec S).rdec q (authRespToVal resp) = resp from valToAuthResp_authRespToVal resp]
       rw [runWithPrimStepFuelSlot_eq]
       refine (congrArg (fun x => x >>= _)
         (runWithFuelPrim_map_boundedP false (cpaSlotStToVal idx) (fun n sh => CpaSlotInv n sh)
-          hMono (cpaStepCutoffSlotPrim idx S) _ b.q_total ?hstep
+          hMono (cpaStepCutoffSlotPrim idx S) _ b.q_total
+          (fun n q st hn hI => cpaPostStep_slot_eq S b.q_total n idx q st hI hn)
           (fun n q st hI => (cpaStepCutoffSlotPrim_leaves S idx n q st hI).toHoldsOnLeaves)
           (k resp) rr (hc resp) b.q_total (n + 1) (idx + 1, h') hI' (by omega)).2).trans ?_
-      case hstep =>
-        intro n q st hn hI
-        exact cpaPostStep_slot_eq S b.q_total n idx q st hI hn
-      · refine (bind_map_left _ _ _).trans ?_
-        refine (runWithFuelPrim_map_boundedP false id (fun n sh => CpaSlotInv n sh) hMono
-          (cpaStepCutoffSlotPrim idx S) (cpaStepCutoffSlotPrim idx S) b.q_total
-          (fun _ _ _ _ _ => by simp)
-          (fun n q st hI => (cpaStepCutoffSlotPrim_leaves S idx n q st hI).toHoldsOnLeaves)
-          (k resp) rr (hc resp) b.q_total (n + 1) (idx + 1, h') hI' (by omega)).1.bind_congr _ _
-          fun y hy => ?_
-        obtain ⟨b', fs⟩ := y
-        erw [cpaFinish_slot_eval S _ idx c? b' fs hy.inv.bnd,
-          finalizeAuthFixedPrim_true_eq S b' _ hy.inv.won]
+      refine (bind_map_left _ _ _).trans ((runWithFuelPrim_map_boundedP false id (fun n sh => CpaSlotInv n sh) hMono
+        (cpaStepCutoffSlotPrim idx S) (cpaStepCutoffSlotPrim idx S) b.q_total (fun _ _ _ _ _ => by simp)
+        (fun n q st hI => (cpaStepCutoffSlotPrim_leaves S idx n q st hI).toHoldsOnLeaves)
+        (k resp) rr (hc resp) b.q_total (n + 1) (idx + 1, h') hI' (by omega)).1.bind_congr _ _ fun ⟨b', fs⟩ hy => ?_)
+      erw [cpaFinish_slot_eval S _ idx c? b' fs hy.inv.bnd, finalizeAuthFixedPrim_true_eq S b' _ hy.inv.won]
 
 end SignalPqxdh.Security.ReductionDsl.AuthAead

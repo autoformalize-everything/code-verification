@@ -56,6 +56,7 @@ namespace LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
+open LibsignalBinary.Proofs.Runtime.Defs (openatCap)
 open AtomSep (SepProp SepPersistent Dfrac Entails AbiCallOk emp ptsTo ptsToU8 ptsToU32 ptsToU64
   ptsToUninit fdCredit fsEntries emp_sepConj sepConj_emp sepExists_intro pure_sepConj_elim_left
   pure_sepConj_intro_left Reaches)
@@ -287,7 +288,7 @@ theorem message_decrypt_prekey_closure_of_try_ok {onExit : ProcessOutcome → Pr
         DirOwn m.Block (kpkPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_49Atom.id) 26 .full chKpkLr ∗
         DirOwn m.Block opkPtr (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_47Atom.id) 17 .full chOpk ∗
         DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗
-        CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ fdCredit 1 ∗ fsEntries dqFs entries
+        CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ openatCap ∗ fsEntries dqFs entries
       let spF := rb0.sp - 0xcf0#64
       let LoopFrame : SepProp :=
         ptsToUninit a.pollSretPtr 48 ∗ ptsToUninit a.futPtr 0x70 ∗

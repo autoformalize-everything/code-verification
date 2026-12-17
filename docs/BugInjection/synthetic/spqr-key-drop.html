@@ -200,7 +200,7 @@
         </p>
 
         <div class="diagram-card">
-          <svg viewBox="0 0 820 242" role="img" aria-label="Diagram showing spqr-key-drop passing None instead of pqr_key into HKDF, caught immediately on Call 1 by Computational Lemma 4 CliSpecPqxdh and Main Theorem libsignal_cli_pq_secure_elf_binary as well as Symbolic via closed realOpaqueSem">
+          <svg viewBox="0 0 820 242" role="img" aria-label="Diagram showing spqr-key-drop passing None instead of pqr_key into HKDF, caught immediately on Call 1 by Computational Lemma 4 CliSpecPqxdh and libsignal_cli_pq_binary_correct as well as Symbolic via closed realOpaqueSem">
             <title>Architectural Division of Labor Catching spqr-key-drop</title>
             <defs>
               <marker id="skd-green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
@@ -228,7 +228,7 @@
             <!-- Top Right: Computational Lemma 4 -->
             <rect x="326" y="24" width="470" height="88" rx="8" fill="#ecfdf5" stroke="#a7f3d0" stroke-width="1.6"/>
             <text x="561" y="46" text-anchor="middle" font-family="sans-serif" font-size="11.5" font-weight="700" fill="#065f46">Caught by Computational Lemma 4 &amp; Main Theorem</text>
-            <text x="561" y="65" text-anchor="middle" font-family="monospace" font-size="9.5" fill="#065f46">libsignal_cli_pq_binary_correct / libsignal_cli_pq_secure_elf_binary</text>
+            <text x="561" y="65" text-anchor="middle" font-family="monospace" font-size="9.5" fill="#065f46">libsignal_cli_pq_binary_correct (CliPqxdhBinaryCorrect)</text>
             <text x="561" y="83" text-anchor="middle" font-family="sans-serif" font-size="10.1" fill="#065f46">Pins concrete <tspan font-family="monospace">LibsignalSpqrV1</tspan> (<tspan font-family="monospace">spqrV1Session</tspan>): non-empty 32B <tspan font-family="monospace">pqr_key</tspan> on send #1</text>
             <text x="561" y="99" text-anchor="middle" font-family="monospace" font-size="9.5" font-weight="700" fill="#047857">HKDF(seed, pqr_key) &ne; HKDF(seed, 0^32) &rarr; FALSIFIES CliSpecPqxdh on Call 1!</text>
 
@@ -250,7 +250,7 @@
               <span class="tag tag-verified">Computational/Theorems/Main.lean</span>
             </div>
             <p>
-              Our headline computational theorem on the compiled ELF (<code>libsignal_cli_pq_secure_elf_binary</code>) is a conjunction of multi-session game security and <strong>Lemma 4 (<code>libsignal_cli_pq_binary_correct</code> / <code>CliSpecPqxdh</code>)</strong>. Lemma 4 specifies the exact byte-level behavior of <code>LibsignalSpqrV1</code>—including its ML-KEM-768 encapsulation braids, <code>GF(2<sup>16</sup>)</code> Reed&ndash;Solomon systematic erasure coding, and 32-byte <code>pqr_key</code> HKDF salt mixing. On Alice&rsquo;s first <code>send</code>, concrete SPQR V1 produces a 32-byte <code>pqr_key</code>, so calling <code>derive_keys(&amp;seed, None, 0)</code> produces wrong ciphertext and MAC bytes and immediately falsifies Lemma 4 and the Main Theorem.
+              Our binary refinement theorem on the compiled ELF (<strong>Lemma 4, <code>libsignal_cli_pq_binary_correct</code> / <code>CliSpecPqxdh</code></strong>, alongside the game-security theorems <code>libsignal_cli_pq_secure_standard_model</code> and <code>libsignal_cli_pq_secure_random_oracle_hkdf</code>) specifies the exact byte-level behavior of <code>LibsignalSpqrV1</code>—including its ML-KEM-768 encapsulation braids, <code>GF(2<sup>16</sup>)</code> Reed&ndash;Solomon systematic erasure coding, and 32-byte <code>pqr_key</code> HKDF salt mixing. On Alice&rsquo;s first <code>send</code>, concrete SPQR V1 produces a 32-byte <code>pqr_key</code>, so calling <code>derive_keys(&amp;seed, None, 0)</code> produces wrong ciphertext and MAC bytes and immediately falsifies Lemma 4.
             </p>
           </div>
 
@@ -280,7 +280,7 @@
           <summary>Lean Specification &amp; Disproof References (<code>spqr-key-drop</code>)</summary>
           <div class="tech-details-body">
             <ul>
-              <li><strong>Concrete SPQR V1 binary theorems:</strong> <code>libsignal_cli_pq_binary_correct</code> and <code>libsignal_cli_pq_secure_elf_binary</code> in <code>Computational/Theorems/Main.lean</code>; SPQR V1 specification in <code>LibsignalBinary/Specifications/LibsignalSpqrV1/</code>.</li>
+              <li><strong>Concrete SPQR V1 binary theorems:</strong> <code>libsignal_cli_pq_binary_correct</code>, <code>libsignal_cli_pq_secure_standard_model</code>, and <code>libsignal_cli_pq_secure_random_oracle_hkdf</code> in <code>Computational/Theorems/Main.lean</code>; SPQR V1 specification in <code>LibsignalBinary/Specifications/LibsignalSpqrV1/</code>.</li>
               <li><strong>Symbolic SPQR interface:</strong> <code>OpaqueSymbolSemantics</code> in <code>Symbolic/Specifications/Refinement/Concretization.lean</code> and closed 11-field <code>realOpaqueSem</code> in <code>Symbolic/Specifications/Refinement/ElfBinding.lean</code>.</li>
               <li><strong>Repository scope note:</strong> <code>SignalSessionSecure</code> fixes <code>S := realOpaqueSem interp</code> (pinning all seven SPQR V1 operations to <code>CryptoVerification.LibsignalSpqrV1</code> with zero existential <code>SetupSymbolSemantics</code>), and SPQR V1 key-drop is also caught by <code>Computational</code> Lemma 4 (<code>CliSpecPqxdh</code>).</li>
             </ul>

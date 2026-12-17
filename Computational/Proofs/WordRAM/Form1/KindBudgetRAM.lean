@@ -13,20 +13,6 @@ public import Computational.Proofs.WordRAM.Form1.KindFuel  -- proof-setup: allow
 
 /-!
 # Form-1 per-kind budgets within `ramTime` (`KindBudgetRAM`)
-
-Untrusted arithmetic for the trusted per-kind budgets `RAMKindBudget` / `RAMKindBudget2` at
-`ramTime cS q n` (the headline's `pqxdhRAMTimeSplit S b q_off n`, with `cS =
-stepCostBudgetSplitRAM S b q_off`).
-
-Each phase / per-kind fuel is split into a cost part `M · c` (`M ≤ ramTimeK`) and an extra part `X`.
-* The cost parts sum to at most `M · cS` when the DSL per-kind costs do (`hcost`).
-* The extra parts, together with the per-query `ramKindIO w n`, go into the trusted I/O term
-  `ramQueryIOK (q + 1)(n + 1) + ramTime0` (`hio`).
-
-`hio_of_scaled` discharges `hio` when every extra part scales at most linearly with `n + 1`, each
-per-kind count is at most `q`, `64 ≤ w` and `512 ≤ n`. The two counts may add up to `2 q`; each
-query's `ramKindIO w n ≤ 18 (n + 1)` and its extra part `≤ k (n + 1)` are paid from the
-`1024 (q + 1)(n + 1)` I/O term.
 -/
 
 public section
@@ -35,40 +21,9 @@ set_option autoImplicit false
 
 namespace Computational.Proofs.WordRAM.Form1.KindBudgetRAM
 
-open _root_.MainSecurity (OracleRAMTransducer TwoStageRAMTransducer)
-open _root_.MainSecurity.RAMBound (ramTime ramKindIO RAMKindBudget RAMKindBudget2)
-open Computational.Proofs.WordRAM.Form1.KindFuel (withKindFuels withKindFuels2 ramKindBudget_two
-  ramKindBudget2_two)
-
-private theorem cost_sum_le {M cF ca cb c0 c1 cS : Nat} (hM : M ≤ 65536)
-    (hcost : cF + c0 * ca + c1 * cb ≤ cS) :
-    M * cF + c0 * (M * ca) + c1 * (M * cb) ≤ 65536 * cS := by
-  have e : M * cF + c0 * (M * ca) + c1 * (M * cb) = M * (cF + c0 * ca + c1 * cb) := by ring
-  rw [e]
-  exact Nat.mul_le_mul hM hcost
-
-/-- **`RAMKindBudget2` at `K = 2` within `ramTime cS q n`.** -/
-theorem ramKindBudget2_two_ramTime (P : TwoStageRAMTransducer) (a₁ b₁ a₂ b₂ w n q cS : Nat)
-    (counts : Fin 2 → Nat) {M cF ca cb XF Xa Xb : Nat} (hM : M ≤ 65536)
-    (hfix : P.tInit + P.tCD + P.tRes + P.tFin ≤ M * cF + XF)
-    (ha : max a₁ a₂ ≤ M * ca + Xa) (hb : max b₁ b₂ ≤ M * cb + Xb)
-    (hcost : cF + counts 0 * ca + counts 1 * cb ≤ cS)
-    (hio : XF + counts 0 * (Xa + ramKindIO w n) + counts 1 * (Xb + ramKindIO w n) ≤
-      1024 * ((q + 1) * (n + 1)) + 1024) :
-    RAMKindBudget2 (withKindFuels2 P [a₁, b₁] [a₂, b₂]) w n 2 counts (ramTime cS q n) := by
-  refine ramKindBudget2_two P a₁ b₁ a₂ b₂ w n counts _ ?_
-  have h0 := Nat.mul_le_mul_left (counts 0) (Nat.add_le_add_right ha (ramKindIO w n))
-  have h1 := Nat.mul_le_mul_left (counts 1) (Nat.add_le_add_right hb (ramKindIO w n))
-  have hc := cost_sum_le (c0 := counts 0) (c1 := counts 1) hM hcost
-  have e0 : counts 0 * (M * ca + Xa + ramKindIO w n) =
-      counts 0 * (M * ca) + counts 0 * (Xa + ramKindIO w n) := by ring
-  have e1 : counts 1 * (M * cb + Xb + ramKindIO w n) =
-      counts 1 * (M * cb) + counts 1 * (Xb + ramKindIO w n) := by ring
-  have e2 : ramTime cS q n = 65536 * cS + 1024 * ((q + 1) * (n + 1)) + 1024 := by
-    simp only [ramTime, MainSecurity.RAMBound.ramTimeK, MainSecurity.RAMBound.ramQueryIOK,
-      MainSecurity.RAMBound.ramTime0]
-  rw [e2]
-  omega
+open _root_.MainSecurity (OracleRAMTransducer)
+open _root_.MainSecurity.RAMBound (ramTime ramKindIO RAMKindBudget)
+open Computational.Proofs.WordRAM.Form1.KindFuel (withKindFuels ramKindBudget_two)
 
 /-- **`RAMKindBudget` at `K = 2` within `ramTime cS q n`** (one-stage). -/
 theorem ramKindBudget_two_ramTime (P : OracleRAMTransducer) (a b w n q cS : Nat)
@@ -82,23 +37,22 @@ theorem ramKindBudget_two_ramTime (P : OracleRAMTransducer) (a b w n q cS : Nat)
   refine ramKindBudget_two P a b w n counts _ ?_
   have h0 := Nat.mul_le_mul_left (counts 0) (Nat.add_le_add_right ha (ramKindIO w n))
   have h1 := Nat.mul_le_mul_left (counts 1) (Nat.add_le_add_right hb (ramKindIO w n))
-  have hc := cost_sum_le (c0 := counts 0) (c1 := counts 1) hM hcost
+  have hc : M * cF + counts 0 * (M * ca) + counts 1 * (M * cb) ≤ 65536 * cS := by
+    rw [show M * cF + counts 0 * (M * ca) + counts 1 * (M * cb) =
+      M * (cF + counts 0 * ca + counts 1 * cb) by ring]
+    exact Nat.mul_le_mul hM hcost
   have e0 : counts 0 * (M * ca + Xa + ramKindIO w n) =
       counts 0 * (M * ca) + counts 0 * (Xa + ramKindIO w n) := by ring
   have e1 : counts 1 * (M * cb + Xb + ramKindIO w n) =
       counts 1 * (M * cb) + counts 1 * (Xb + ramKindIO w n) := by ring
-  have e2 : ramTime cS q n = 65536 * cS + 1024 * ((q + 1) * (n + 1)) + 1024 := by
-    simp only [ramTime, MainSecurity.RAMBound.ramTimeK, MainSecurity.RAMBound.ramQueryIOK,
-      MainSecurity.RAMBound.ramTime0]
-  rw [e2]
-  omega
+  have e2 : ramTime cS q n = 65536 * cS + 1024 * ((q + 1) * (n + 1)) + 1024 := rfl
+  rw [e2]; omega
 
 /-- `ramKindIO w n ≤ 18 (n + 1)` for `64 ≤ w`, `512 ≤ n`. -/
 theorem ramKindIO_le (w n : Nat) (hw : 64 ≤ w) (hn : 512 ≤ n) : ramKindIO w n ≤ 18 * (n + 1) := by
   have h1 : n / w ≤ n / 64 := Nat.div_le_div_left hw (by norm_num)
   have h2 : 64 * (n / 64) ≤ n := Nat.mul_div_le n 64
-  simp only [ramKindIO, MainSecurity.runnerIOK]
-  omega
+  simp only [ramKindIO, MainSecurity.runnerIOK]; omega
 
 /-- **The I/O side condition `hio` for linearly `n`-scaled extra fuels.** -/
 theorem hio_of_scaled (w n q : Nat) (counts : Fin 2 → Nat) {XF Xa Xb kF kF0 kA kB : Nat}
@@ -114,12 +68,10 @@ theorem hio_of_scaled (w n q : Nat) (counts : Fin 2 → Nat) {XF Xa Xb kF kF0 kA
     Nat.mul_le_mul hc1 (by rw [Nat.add_mul]; omega)
   have hq : q * ((kA + 18) * (n + 1)) + q * ((kB + 18) * (n + 1)) ≤
       (kA + kB + 36) * ((q + 1) * (n + 1)) := by
-    have e : q * ((kA + 18) * (n + 1)) + q * ((kB + 18) * (n + 1)) =
-        (kA + kB + 36) * (q * (n + 1)) := by ring
-    rw [e]
+    rw [show q * ((kA + 18) * (n + 1)) + q * ((kB + 18) * (n + 1)) =
+      (kA + kB + 36) * (q * (n + 1)) by ring]
     exact Nat.mul_le_mul_left _ (Nat.mul_le_mul_right _ (Nat.le_succ q))
-  have hK : (kF + kA + kB + 36) * ((q + 1) * (n + 1)) ≤ 1024 * ((q + 1) * (n + 1)) :=
-    Nat.mul_le_mul_right _ hk
+  have hK := Nat.mul_le_mul_right ((q + 1) * (n + 1)) hk
   have e3 : kF * ((q + 1) * (n + 1)) + (kA + kB + 36) * ((q + 1) * (n + 1)) =
       (kF + kA + kB + 36) * ((q + 1) * (n + 1)) := by ring
   omega

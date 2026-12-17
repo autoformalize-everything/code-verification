@@ -12,7 +12,7 @@ module
 public import Computational.Proofs.SignalPqxdh.Security.AuthPrfHmacD -- proof-setup: allow-public-import
 public import Computational.Specifications.Assumptions.KemCorrect
 import Computational.Proofs.SignalPqxdh.Security.SigHopA
-import LibsignalBinary.Proofs.SpecLemmas.SignalPqxdh.Model
+import LibsignalBinary.UntrustedSpecs.E2E.Pqxdh
 import VCVio.EvalDist.Monad.Basic
 import VCVio.OracleComp.EvalDist.Measure
 
@@ -32,6 +32,7 @@ namespace SignalPqxdh.Security
 
 open SignalPqxdh
 open RoKem
+open LibsignalBinary.UntrustedSpecs.E2E.Pqxdh (hmacSha256Ref_length)
 
 /-! ## `ProbComp` transliteration of `gStep` -/
 

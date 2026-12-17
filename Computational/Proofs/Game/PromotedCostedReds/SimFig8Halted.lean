@@ -579,27 +579,25 @@ private theorem comp_renameM_size {S : Sig} {O' : Ops S} {ι : Type} {T : Oracle
   induction c generalizing Γ₂ <;> simp [Comp.renameM, Comp.size, *]
 
 private theorem callSub1C_size {S : Sig} {O' : Ops S} {ι : Type} {T : OracleSpec ι}
-    {I' : Iface S T} {Γ : List (Ty S)} {a t : Ty S}
-    (c : Comp O' I' [a] t) (argE : Expr O' Γ a) :
+    {I' : Iface S T} {Γ : List (Ty S)} {a t : Ty S} (c : Comp O' I' [a] t) (argE : Expr O' Γ a) :
     (callSub1C c argE).size = argE.size + c.size + 2 := by
   simp only [callSub1C, wkTop1Comp, Comp.size, comp_renameM_size]; omega
 
 private theorem callSub2C_queries {S : Sig} {O' : Ops S} {ι : Type} {T : OracleSpec ι}
-    {I' : Iface S T} {Γ : List (Ty S)} {A B_ty R : Ty S}
-    (c : Comp O' I' [A, B_ty] R) (aE : Expr O' Γ A) (bE : Expr O' Γ B_ty)
-    (w : I'.Tag → ℕ) (ws : I'.smp.Samp → ℕ) :
+    {I' : Iface S T} {Γ : List (Ty S)} {A B_ty R : Ty S} (c : Comp O' I' [A, B_ty] R)
+    (aE : Expr O' Γ A) (bE : Expr O' Γ B_ty) (w : I'.Tag → ℕ) (ws : I'.smp.Samp → ℕ) :
     (callSub2C c aE bE).queries w ws = c.queries w ws := by
   simp [callSub2C, Comp.wkTop2, Comp.queries, Comp.renameM_queries]
 
 private theorem callSub2C_cost {S : Sig} {O' : Ops S} {ι : Type} {T : OracleSpec ι}
-    {I' : Iface S T} {Γ : List (Ty S)} {A B_ty R : Ty S}
-    (c : Comp O' I' [A, B_ty] R) (aE : Expr O' Γ A) (bE : Expr O' Γ B_ty) :
+    {I' : Iface S T} {Γ : List (Ty S)} {A B_ty R : Ty S} (c : Comp O' I' [A, B_ty] R)
+    (aE : Expr O' Γ A) (bE : Expr O' Γ B_ty) :
     (callSub2C c aE bE).cost = bE.cost + aE.cost + c.cost + 4 := by
   simp only [callSub2C, Comp.wkTop2, Comp.cost, Comp.renameM_cost, Expr.renameM_cost]; omega
 
 private theorem callSub2C_size {S : Sig} {O' : Ops S} {ι : Type} {T : OracleSpec ι}
-    {I' : Iface S T} {Γ : List (Ty S)} {A B_ty R : Ty S}
-    (c : Comp O' I' [A, B_ty] R) (aE : Expr O' Γ A) (bE : Expr O' Γ B_ty) :
+    {I' : Iface S T} {Γ : List (Ty S)} {A B_ty R : Ty S} (c : Comp O' I' [A, B_ty] R)
+    (aE : Expr O' Γ A) (bE : Expr O' Γ B_ty) :
     (callSub2C c aE bE).size = bE.size + aE.size + c.size + 4 := by
   simp only [callSub2C, Comp.wkTop2, Comp.size, comp_renameM_size, expr_renameM_size]; omega
 
@@ -612,8 +610,7 @@ private theorem liftCoinToFig8C_queries {O' : Ops ASig} {Γ : List (Ty ASig)} {�
 omit [DecidableEq Pt] [Zero Pt] in
 private theorem liftCoinToFig8C_cost {O' : Ops ASig} {Γ : List (Ty ASig)} {τ : Ty ASig}
     (c : Comp O' (coinOnlyIface ℓ Pt) Γ τ) : (liftCoinToFig8C c).cost = c.cost := by
-  induction c with
-  | query g _ => nomatch g | sample _ _ => rfl | _ => simp [liftCoinToFig8C, Comp.cost, *]
+  induction c with | query g _ => nomatch g | sample _ _ => rfl | _ => simp [liftCoinToFig8C, Comp.cost, *]
 
 omit [DecidableEq Pt] [Zero Pt] in
 private theorem liftCoinToFig8C_size {O' : Ops ASig} {Γ : List (Ty ASig)} {τ : Ty ASig}
@@ -621,8 +618,7 @@ private theorem liftCoinToFig8C_size {O' : Ops ASig} {Γ : List (Ty ASig)} {τ :
   induction c with | query g _ => nomatch g | _ => simp [liftCoinToFig8C, Comp.size, *]
 
 private theorem simFig8HaltedInitC_queries :
-    (simFig8HaltedInitC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT lam).queries
-      (fun _ => 1) (fun _ => 0) = 0 := rfl
+    (simFig8HaltedInitC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT lam).queries (fun _ => 1) (fun _ => 0) = 0 := rfl
 
 private theorem simFig8HaltedInitC_cost_le :
     (simFig8HaltedInitC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT lam).cost ≤ 4100 := by
@@ -641,40 +637,15 @@ private theorem simFig8HaltedInitC_size_le :
     KemFailRedInit.initV1BraidStAtomicE, SimFig8LoopAndCost.initSimCE,
     SimFig8LoopAndCost.initSimMirE, SimFig8LoopAndCost.keptUnknownE,
     AtomicSessionBridge.sessPureOp, AtomicSessionBridge.sessSpqrKemOp,
-    eLet, Expr.v0, Comp.size, Expr.size,
-    atomicSessionOps, _root_.ReductionDsl.atomicFig8Ops, _root_.ReductionDsl.atomicFsOps,
-    _root_.ReductionDsl.atomicPureOps, _root_.ReductionDsl.atomicSpqrKemOps,
-    Ops.sum, Sum.elim, _root_.ReductionDsl.AtomicPureOp.opSize, List.length_cons, List.length_nil]
+    eLet, Expr.v0, Comp.size, Expr.size, atomicSessionOps, _root_.ReductionDsl.atomicFig8Ops,
+    _root_.ReductionDsl.atomicFsOps, _root_.ReductionDsl.atomicPureOps,
+    _root_.ReductionDsl.atomicSpqrKemOps, Ops.sum, Sum.elim,
+    _root_.ReductionDsl.AtomicPureOp.opSize, List.length_cons, List.length_nil]
   omega
-
-private theorem simFig8HaltedFinishC_queries :
-    (simFig8HaltedFinishC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT lam).queries
-      (fun _ => 1) (fun _ => 0) = 0 := rfl
-
-private theorem simFig8HaltedFinishC_cost_le :
-    (simFig8HaltedFinishC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT lam).cost ≤ 4 := by
-  dsimp only [simFig8HaltedFinishC, Comp.cost, Expr.cost]; omega
-
-private theorem simFig8HaltedFinishC_size_le :
-    (simFig8HaltedFinishC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT lam).size ≤ 10 := by
-  dsimp only [simFig8HaltedFinishC, Comp.size, Expr.size]; omega
-
-private theorem stepKemFailSendFig8C_queries (q : ℕ) {Γ : List (Ty ASig)}
-    (trE : Expr AOps Γ (kemTrackT ℓ Pt)) (qBE : Expr AOps Γ .bool) (rqE : Expr AOps Γ BV512) :
-    (stepKemFailSendFig8C q trE qBE rqE).queries (fun _ => 1) (fun _ => 0) = 0 :=
-  liftCoinToFig8C_queries _ _
-
-private theorem stepKemFailSendFig8C_cost (q : ℕ) {Γ : List (Ty ASig)}
-    (trE : Expr AOps Γ (kemTrackT ℓ Pt)) (qBE : Expr AOps Γ .bool) (rqE : Expr AOps Γ BV512) :
-    (stepKemFailSendFig8C q trE qBE rqE).cost ≤
-      trE.cost + qBE.cost + rqE.cost + 4 * q + 15180000 := by
-  unfold stepKemFailSendFig8C; rw [liftCoinToFig8C_cost]
-  exact stepKemFailSendAtomicC_cost q trE qBE rqE
 
 private theorem stepKemFailSendFig8C_size_le (q : ℕ) {Γ : List (Ty ASig)}
     (trE : Expr AOps Γ (kemTrackT ℓ Pt)) (qBE : Expr AOps Γ .bool) (rqE : Expr AOps Γ BV512) :
-    (stepKemFailSendFig8C q trE qBE rqE).size ≤
-      trE.size + qBE.size + rqE.size + bits (q + 1) + 1000 := by
+    (stepKemFailSendFig8C q trE qBE rqE).size ≤ trE.size + qBE.size + rqE.size + bits (q + 1) + 1000 := by
   unfold stepKemFailSendFig8C; rw [liftCoinToFig8C_size]
   have hb1 : bits 1 = 1 := rfl; have hb2 : bits 2 = 2 := rfl
   have hb256 : bits 256 = 9 := rfl; have hb1024 : bits 1024 = 11 := rfl
@@ -699,243 +670,156 @@ private theorem stepKemFailSendFig8C_size_le (q : ℕ) {Γ : List (Ty ASig)}
 
 private theorem simFig8HaltedSendHookC_queries (idA idB : IdentityKey) (qep q : ℕ)
     {Γ : List (Ty ASig)} (stE : Expr AOps Γ (simHaltedT ℓ Pt)) (qBE : Expr AOps Γ .bool)
-    (m0E : Expr AOps Γ PlainT) (chalE : Expr AOps Γ (.opt PlainT))
-    (rE : Expr AOps Γ (.opt BV512)) :
-    (simFig8HaltedSendHookC idA idB qep q stE qBE m0E chalE rE).queries
-      (fun _ => 1) (fun _ => 0) ≤ 1 := by
-  dsimp only [simFig8HaltedSendHookC, _root_.ReductionDsl.AtomicUnifBase.sort]
-  simp only [Comp.queries, stepKemFailSendFig8C_queries, mkPubAtomicC_queries,
-    simSendQueryC_queries]
-  omega
+    (m0E : Expr AOps Γ PlainT) (chalE : Expr AOps Γ (.opt PlainT)) (rE : Expr AOps Γ (.opt BV512)) :
+    (simFig8HaltedSendHookC idA idB qep q stE qBE m0E chalE rE).queries (fun _ => 1) (fun _ => 0) ≤ 1 := by
+  dsimp only [simFig8HaltedSendHookC, stepKemFailSendFig8C, _root_.ReductionDsl.AtomicUnifBase.sort]
+  simp only [Comp.queries, liftCoinToFig8C_queries, mkPubAtomicC_queries, simSendQueryC_queries]; omega
 
 private theorem simFig8HaltedSendHookC_cost (idA idB : IdentityKey) (qep q : ℕ)
     {Γ : List (Ty ASig)} (stE : Expr AOps Γ (simHaltedT ℓ Pt)) (qBE : Expr AOps Γ .bool)
-    (m0E : Expr AOps Γ PlainT) (chalE : Expr AOps Γ (.opt PlainT))
-    (rE : Expr AOps Γ (.opt BV512)) :
+    (m0E : Expr AOps Γ PlainT) (chalE : Expr AOps Γ (.opt PlainT)) (rE : Expr AOps Γ (.opt BV512)) :
     (simFig8HaltedSendHookC idA idB qep q stE qBE m0E chalE rE).cost ≤
       stE.cost + qBE.cost + m0E.cost + chalE.cost + rE.cost +
         16 * (ℓ / 32) + 4 * q + 2 * bits qep + 18000000 := by
+  have hsk : ∀ {Γ} (trE : Expr AOps Γ (kemTrackT ℓ Pt)) (qBE : Expr AOps Γ .bool) (rqE : Expr AOps Γ BV512),
+      (stepKemFailSendFig8C q trE qBE rqE).cost ≤ trE.cost + qBE.cost + rqE.cost + 4 * q + 15180000 :=
+    fun trE qBE rqE => by
+      unfold stepKemFailSendFig8C; rw [liftCoinToFig8C_cost]; exact stepKemFailSendAtomicC_cost q trE qBE rqE
   dsimp only [simFig8HaltedSendHookC, _root_.ReductionDsl.AtomicUnifBase.sort]
   have hs512 : (fig8SmIface ℓ Pt).smp.sCost (.base (.bv512)) = 2 := rfl
   have hs256 : (fig8SmIface ℓ Pt).smp.sCost (.base (.bv256)) = 1 := rfl
-  rdsl_ub [trE_cand, orE, isSomeE, pGet, scBase, ssMir,
-      ssStopped, ssPn, mWin, mEpoch, mIdx, AtomicPureOp.cost]
-    using [cost_mNoBobEpoch0E, cost_mEpMgmtE, cost_mSafeChE, stepKemFailSendFig8C_cost,
-      mkPubAtomicC_cost, simSendQueryC_cost, scPostSendAtomicE_cost, cost_eLet, cost_sOpPure,
-      hs512, hs256]
+  rdsl_ub [trE_cand, orE, isSomeE, pGet, scBase, ssMir, ssStopped, ssPn, mWin, mEpoch, mIdx,
+      AtomicPureOp.cost]
+    using [cost_mNoBobEpoch0E, cost_mEpMgmtE, cost_mSafeChE, hsk, mkPubAtomicC_cost,
+      simSendQueryC_cost, scPostSendAtomicE_cost, cost_eLet, cost_sOpPure, hs512, hs256]
 
 private theorem simFig8HaltedSendHookC_size_le (idA idB : IdentityKey) (qep q : ℕ)
     {Γ : List (Ty ASig)} (stE : Expr AOps Γ (simHaltedT ℓ Pt)) (qBE : Expr AOps Γ .bool)
-    (m0E : Expr AOps Γ PlainT) (chalE : Expr AOps Γ (.opt PlainT))
-    (rE : Expr AOps Γ (.opt BV512)) :
+    (m0E : Expr AOps Γ PlainT) (chalE : Expr AOps Γ (.opt PlainT)) (rE : Expr AOps Γ (.opt BV512)) :
     (simFig8HaltedSendHookC idA idB qep q stE qBE m0E chalE rE).size ≤
-      stE.size + qBE.size + m0E.size + chalE.size + rE.size +
-        4 * bits qep + bits (q + 1) + 90000 := by
-  have hnb : ∀ {Γ} (sE : Expr AOps Γ (simMirT ℓ Pt)) (pE : Expr AOps Γ .bool),
-      (mNoBobEpoch0E (O' := AOps) sE pE).size ≤
-        atomicExprDescBits ADesc sE + atomicExprDescBits ADesc pE + 150 := fun sE pE =>
+      stE.size + qBE.size + m0E.size + chalE.size + rE.size + 4 * bits qep + bits (q + 1) + 90000 := by
+  have hnb := fun {Γ} (sE : Expr AOps Γ (simMirT ℓ Pt)) pE =>
     (expr_size_le_atomicExprDescBits ADesc _).trans (mNoBobEpoch0E_descBits_le ADesc sE pE)
-  have hep : ∀ {Γ} (sE : Expr AOps Γ (simMirT ℓ Pt)) (pE bE : Expr AOps Γ .bool),
-      (mEpMgmtE (O' := AOps) qep sE pE bE).size ≤
-        atomicExprDescBits ADesc sE + atomicExprDescBits ADesc pE +
-          atomicExprDescBits ADesc bE + 4 * bits qep + 4500 := fun sE pE bE =>
+  have hep := fun {Γ} (sE : Expr AOps Γ (simMirT ℓ Pt)) pE bE =>
     (expr_size_le_atomicExprDescBits ADesc _).trans (mEpMgmtE_descBits_le ADesc qep sE pE bE)
-  have hsf : ∀ {Γ} (sE : Expr AOps Γ (simMirT ℓ Pt)) (pE : Expr AOps Γ .bool),
-      (mSafeChE (O' := AOps) sE pE).size ≤
-        2 * atomicExprDescBits ADesc sE + atomicExprDescBits ADesc pE + 350 := fun sE pE =>
+  have hsf := fun {Γ} (sE : Expr AOps Γ (simMirT ℓ Pt)) pE =>
     (expr_size_le_atomicExprDescBits ADesc _).trans (mSafeChE_descBits_le ADesc sE pE)
-  have hmk : ∀ {Γ} (bE : Expr AOps Γ (SimFig8LoopAndCost.simBaseT ℓ Pt))
-      (qE : Expr AOps Γ .bool) (cE : Expr AOps Γ BV512) (pnE : Expr AOps Γ U32),
-      (mkPubAtomicC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT)
-        (lam := lam) (fig8SmIface ℓ Pt) idA idB bE qE cE pnE).size ≤
-        atomicExprDescBits ADesc bE + atomicExprDescBits ADesc qE +
-          atomicExprDescBits ADesc cE + atomicExprDescBits ADesc pnE + 26600 := fun bE qE cE pnE =>
+  have hmk := fun {Γ} bE qE cE pnE =>
     (comp_size_le_atomicCompDescBits ADesc (fun _ => 8) (fun _ => 8) _).trans
-      (mkPubAtomicC_descBits_le (fig8SmIface ℓ Pt) idA idB (fun _ => 8) (fun _ => 8) bE qE cE pnE)
-  have hsq : ∀ {Γ} (qE : Expr AOps Γ .bool) (lpE : Expr AOps Γ (lpubT (ℓ := ℓ) (Pt := Pt)))
-      (mE : Expr AOps Γ PlainT) (chE : Expr AOps Γ (.opt PlainT)) (cE : Expr AOps Γ (.opt BV256)),
-      (simSendQueryC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT)
-        (lam := lam) qE lpE mE chE cE).size ≤
-        atomicExprDescBits ADesc qE + atomicExprDescBits ADesc lpE +
-          atomicExprDescBits ADesc mE + atomicExprDescBits ADesc chE +
-          atomicExprDescBits ADesc cE + 500 := fun qE lpE mE chE cE =>
+      (mkPubAtomicC_descBits_le (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+        (decT := decT) (lam := lam) (fig8SmIface ℓ Pt) idA idB (fun _ => 8) (fun _ => 8)
+        (Γ := Γ) bE qE cE pnE)
+  have hsq := fun {Γ} qE lpE mE chE cE =>
     (comp_size_le_atomicCompDescBits ADesc (fun _ => 8) (fun _ => 8) _).trans
-      (simSendQueryC_descBits_le qE lpE mE chE cE)
-  have hps : ∀ {Γ} (fE : Expr AOps Γ (simFullT ℓ Pt)) (mE : Expr AOps Γ (simMirT ℓ Pt))
-      (qE : Expr AOps Γ .bool) (pE : Expr AOps Γ PlainT) (cE : Expr AOps Γ .bool)
-      (bE : Expr AOps Γ (B 32)) (uE : Expr AOps Γ U32) (ctE : Expr AOps Γ (fig8CtT (ℓ := ℓ) (Pt := Pt))),
-      (scPostSendAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT)
-        (lam := lam) idA idB fE mE qE pE cE bE uE ctE).size ≤
-        atomicExprDescBits ADesc fE + atomicExprDescBits ADesc mE + atomicExprDescBits ADesc qE +
-          atomicExprDescBits ADesc pE + atomicExprDescBits ADesc cE + atomicExprDescBits ADesc bE +
-          atomicExprDescBits ADesc uE + atomicExprDescBits ADesc ctE + 40000 :=
-    fun fE mE qE pE cE bE uE ctE =>
-      (expr_size_le_atomicExprDescBits ADesc _).trans
-        (scPostSendAtomicE_descBits_le idA idB fE mE qE pE cE bE uE ctE)
-  dsimp only [simFig8HaltedSendHookC, _root_.ReductionDsl.AtomicUnifBase.sort]
+      (simSendQueryC_descBits_le (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+        (decT := decT) (lam := lam) (Γ := Γ) qE lpE mE chE cE)
+  have hps := fun {Γ} fE mE qE pE cE bE uE ctE =>
+    (expr_size_le_atomicExprDescBits ADesc _).trans
+      (scPostSendAtomicE_descBits_le (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+        (decT := decT) (lam := lam) idA idB (Γ := Γ) fE mE qE pE cE bE uE ctE)
   have hop : ∀ (o : _root_.ReductionDsl.AtomicPureOp),
       (AOps).opSize (.inl (.inl (.inl (.inl o)))) = o.opSize := fun _ => rfl
-  rdsl_ub [eLet, sOpPure, AtomicSessionBridge.sessPureOp,
-      trE_cand, orE, isSomeE, pGet, scBase, ssMir, ssStopped, ssPn, mWin, mEpoch, mIdx,
-      _root_.ReductionDsl.AtomicPureOp.opSize]
+  dsimp only [simFig8HaltedSendHookC, _root_.ReductionDsl.AtomicUnifBase.sort]
+  rdsl_ub [eLet, sOpPure, AtomicSessionBridge.sessPureOp, trE_cand, orE, isSomeE, pGet, scBase,
+      ssMir, ssStopped, ssPn, mWin, mEpoch, mIdx, _root_.ReductionDsl.AtomicPureOp.opSize]
     using [hnb, hep, hsf, stepKemFailSendFig8C_size_le, hmk, hsq, hps, hop]
 
-omit [SampleableType Pt] in
-private theorem simHaltedStepDispatchC_queries {ι : Type} {T : OracleSpec ι} {I' : Iface ASig T}
-    (q : ℕ)
-    (cSend : Comp AOps I' [simHaltedT ℓ Pt, smQT (ℓ := ℓ) (Pt := Pt)]
+private theorem simHaltedStepDispatchC_bounds (q : ℕ)
+    (cSend : Comp AOps (fig8SmIface ℓ Pt)
+      [simHaltedT ℓ Pt, smQT (ℓ := ℓ) (Pt := Pt)]
       (.prod (smRT (ℓ := ℓ) (Pt := Pt) GhostStT) (simHaltedT ℓ Pt)))
-    (cCorr : Comp AOps I' [simFullT ℓ Pt, smQT (ℓ := ℓ) (Pt := Pt)]
+    (cCorr : Comp AOps (fig8SmIface ℓ Pt)
+      [simFullT ℓ Pt, smQT (ℓ := ℓ) (Pt := Pt)]
       (.prod (smRT (ℓ := ℓ) (Pt := Pt) GhostStT) (simFullT ℓ Pt)))
-    (cRecv : Comp AOps I' [recvHookInpT ℓ Pt] (recvOutT ℓ Pt))
-    (w : I'.Tag → ℕ) (ws : I'.smp.Samp → ℕ) :
-    (simHaltedStepDispatchC q cSend cCorr cRecv).queries w ws ≤
-      max (max (cSend.queries w ws) (cCorr.queries w ws)) (cRecv.queries w ws) := by
-  simp only [simHaltedStepDispatchC, callSub1C, wkTop1Comp, callSub2C_queries,
-    Comp.queries, Comp.renameM_queries]; omega
-
-private theorem simHaltedStepDispatchC_cost {ι : Type} {T : OracleSpec ι} {I' : Iface ASig T}
-    (q : ℕ)
-    (cSend : Comp AOps I' [simHaltedT ℓ Pt, smQT (ℓ := ℓ) (Pt := Pt)]
-      (.prod (smRT (ℓ := ℓ) (Pt := Pt) GhostStT) (simHaltedT ℓ Pt)))
-    (cCorr : Comp AOps I' [simFullT ℓ Pt, smQT (ℓ := ℓ) (Pt := Pt)]
-      (.prod (smRT (ℓ := ℓ) (Pt := Pt) GhostStT) (simFullT ℓ Pt)))
-    (cRecv : Comp AOps I' [recvHookInpT ℓ Pt] (recvOutT ℓ Pt)) :
-    (simHaltedStepDispatchC q cSend cCorr cRecv).cost ≤
-      max (max cSend.cost cCorr.cost) cRecv.cost + 152 * q + 8400 := by
-  rdsl_ub [simHaltedStepDispatchC, extractHaltedRecvOptE, isHaltedSendOrChallE, callSub1C,
+    (cRecv : Comp AOps (fig8SmIface ℓ Pt) [recvHookInpT ℓ Pt] (recvOutT ℓ Pt)) :
+    let d := simHaltedStepDispatchC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+      (decT := decT) (lam := lam) q cSend cCorr cRecv
+    d.queries (fun _ => 1) (fun _ => 0) ≤
+      max (max (cSend.queries (fun _ => 1) (fun _ => 0)) (cCorr.queries (fun _ => 1) (fun _ => 0)))
+        (cRecv.queries (fun _ => 1) (fun _ => 0)) ∧
+    d.cost ≤ max (max cSend.cost cCorr.cost) cRecv.cost + 152 * q + 8400 ∧
+    d.size ≤ cSend.size + cCorr.size + cRecv.size + 16 * bits q + 15000 := by
+  refine ⟨?_, ?_, ?_⟩
+  · simp only [simHaltedStepDispatchC, callSub1C, wkTop1Comp, callSub2C_queries,
+      Comp.queries, Comp.renameM_queries]; omega
+  · rdsl_ub [simHaltedStepDispatchC, extractHaltedRecvOptE, isHaltedSendOrChallE, callSub1C,
       wkTop1Comp, scBase, ssHonest]
-    using [findRevHonestIdxE_cost, kemOnDeliverPostAtomicE_cost, callSub2C_cost, Comp.renameM_cost]
+      using [findRevHonestIdxE_cost, kemOnDeliverPostAtomicE_cost, callSub2C_cost, Comp.renameM_cost]
+  · have hf := fun {Γ} hsE pE cE => (expr_size_le_atomicExprDescBits ADesc _).trans
+      (findRevHonestIdxE_descBits_le (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+        (encT := encT) (decT := decT) (lam := lam) (Γ := Γ) q hsE pE cE)
+    have hk := fun {Γ} pE jE rE trE => (expr_size_le_atomicExprDescBits ADesc _).trans
+      (kemOnDeliverPostAtomicE_descBits_le (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+        (encT := encT) (decT := decT) (lam := lam) (Γ := Γ) q pE jE rE trE)
+    rdsl_ub [simHaltedStepDispatchC, extractHaltedRecvOptE, isHaltedSendOrChallE, scBase, ssHonest]
+      using [hf, hk, callSub1C_size, callSub2C_size]
 
-private theorem simHaltedStepDispatchC_size_le {ι : Type} {T : OracleSpec ι} {I' : Iface ASig T}
-    (q : ℕ)
-    (cSend : Comp AOps I' [simHaltedT ℓ Pt, smQT (ℓ := ℓ) (Pt := Pt)]
-      (.prod (smRT (ℓ := ℓ) (Pt := Pt) GhostStT) (simHaltedT ℓ Pt)))
-    (cCorr : Comp AOps I' [simFullT ℓ Pt, smQT (ℓ := ℓ) (Pt := Pt)]
-      (.prod (smRT (ℓ := ℓ) (Pt := Pt) GhostStT) (simFullT ℓ Pt)))
-    (cRecv : Comp AOps I' [recvHookInpT ℓ Pt] (recvOutT ℓ Pt)) :
-    (simHaltedStepDispatchC q cSend cCorr cRecv).size ≤
-      cSend.size + cCorr.size + cRecv.size + 16 * bits q + 15000 := by
-  have hf : ∀ {Γ} (hsE : Expr AOps Γ (.list (.prod (B 32) (fig8CtT (ℓ := ℓ) (Pt := Pt)))))
-      (pE : Expr AOps Γ .bool) (cE : Expr AOps Γ (B 32)),
-      (findRevHonestIdxE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-        (decT := decT) (lam := lam) q hsE pE cE).size ≤
-        atomicExprDescBits ADesc hsE + atomicExprDescBits ADesc pE +
-          atomicExprDescBits ADesc cE + 8 * bits q + 2000 := fun hsE pE cE =>
-    (expr_size_le_atomicExprDescBits ADesc _).trans (findRevHonestIdxE_descBits_le q hsE pE cE)
-  have hk : ∀ {Γ} (pE : Expr AOps Γ .bool) (jE : Expr AOps Γ (.opt .nat))
-      (rE : Expr AOps Γ (.opt (_root_.ReductionDsl.recvResultT (ℓ := ℓ) (Pt := Pt))))
-      (trE : Expr AOps Γ (kemTrackT ℓ Pt)),
-      (kemOnDeliverPostAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-        (decT := decT) (lam := lam) q pE jE rE trE).size ≤
-        atomicExprDescBits ADesc pE + atomicExprDescBits ADesc jE +
-          atomicExprDescBits ADesc rE + atomicExprDescBits ADesc trE + 8 * bits q + 10000 :=
-    fun pE jE rE trE =>
-      (expr_size_le_atomicExprDescBits ADesc _).trans (kemOnDeliverPostAtomicE_descBits_le q pE jE rE trE)
-  rdsl_ub [simHaltedStepDispatchC, extractHaltedRecvOptE, isHaltedSendOrChallE, scBase, ssHonest]
-    using [hf, hk, callSub1C_size, callSub2C_size]
-
-private theorem simFig8HaltedStepSendC_queries (idA idB : IdentityKey) (qep q : ℕ) :
-    (simFig8HaltedStepSendC (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-      (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB qep q).queries
-      (fun _ => 1) (fun _ => 0) ≤ 1 := by
-  dsimp only [simFig8HaltedStepSendC, Comp.queries]
-  exact Nat.max_le.mpr ⟨Nat.zero_le 1, simFig8HaltedSendHookC_queries idA idB qep q _ _ _ _ _⟩
-
-private theorem simFig8HaltedStepSendC_cost (idA idB : IdentityKey) (qep q : ℕ) :
-    (simFig8HaltedStepSendC (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-      (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB qep q).cost ≤
-      16 * (ℓ / 32) + 4 * q + 2 * bits qep + 18000100 := by
-  rdsl_ub [simFig8HaltedStepSendC, unpackSendQE] using [simFig8HaltedSendHookC_cost]
-
-private theorem simFig8HaltedStepSendC_size_le (idA idB : IdentityKey) (qep q : ℕ) :
-    (simFig8HaltedStepSendC (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-      (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB qep q).size ≤
-      4 * bits qep + bits (q + 1) + 90100 := by
-  rdsl_ub [simFig8HaltedStepSendC, unpackSendQE] using [simFig8HaltedSendHookC_size_le]
-
-private theorem halted_step_queries_arith {qTot qS qC qR qN qSm : ℕ}
-    (h0 : qTot ≤ max (max qS qC) qR) (hS : qS ≤ 1) (hC : qC ≤ 1)
-    (hR : qR = max qN qSm) (hN : qN ≤ 1) (hSm : qSm ≤ 1) : qTot ≤ 1 := by omega
-
-private theorem halted_step_cost_arith {ℓ q qep cTot cS cC cR cN cSm : ℕ} (hℓ : ℓ < 10 ^ 6)
-    (h0 : cTot ≤ max (max cS cC) cR + 152 * q + 8400)
-    (hS : cS ≤ 16 * (ℓ / 32) + 4 * q + 2 * bits qep + 18000100)
-    (hC : cC ≤ 2000100 + 25100000 * q)
-    (hR : cR ≤ max cN cSm + 2 * (ℓ / 32) + 500 * q + 131220000)
-    (hN : cN ≤ 24010005 + 20000000 * q + 128 * bits (qep + 1))
-    (hSm : cSm ≤ 25000005 + 20000000 * q + 128 * bits (qep + 1)) :
-    cTot ≤ 199000000 + 100000000 * q + 4096 * bits (qep + 1) := by
-  have hbqep : bits qep ≤ bits (qep + 1) := bits_mono (by omega); omega
-
-private theorem halted_step_size_arith {q qep sTot sS sC sR dN dSm : ℕ}
-    (h0 : sTot ≤ sS + sC + sR + 16 * bits q + 15000)
-    (hS : sS ≤ 4 * bits qep + bits (q + 1) + 90100)
-    (hC : sC ≤ 132000 + 128 * bits (q + 1))
-    (hR : sR ≤ dN + dSm + 8 * bits q + 130000)
-    (hN : dN ≤ 275010 + 256 * bits (ratchetCostBudget q (qep + 1) + (qep + 1)))
-    (hSm : dSm ≤ 260010 + 256 * bits (ratchetCostBudget q (qep + 1) + (qep + 1))) :
-    sTot ≤ 2 ^ 20 + 2 ^ 10 * bits (ratchetCostBudget q (qep + 1) + (qep + 1)) := by
-  have hb2 := bits_two_mul_add_two_le_ratchetCostBudget q (qep + 1)
-  have hbq : bits q ≤ bits (2 * q + 2) := bits_mono (by omega)
-  have hbq1 : bits (q + 1) ≤ bits (2 * q + 2) := bits_mono (by omega)
-  have hbqep : bits qep ≤ bits (ratchetCostBudget q (qep + 1) + (qep + 1)) := bits_mono (by omega)
-  omega
-
-private theorem simFig8HaltedRawStepC_queries (idA idB : IdentityKey) (qep q : ℕ) :
-    (simFig8HaltedRawStepC (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep q).queries
-      (fun _ => 1) (fun _ => 0) ≤ 1 := by
-  unfold simFig8HaltedRawStepC
+private theorem simFig8HaltedRawStepC_bounds (idA idB : IdentityKey) (qep q : ℕ) (hℓ : ℓ < 10 ^ 6) :
+    let step := simFig8HaltedRawStepC (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep q
+    step.queries (fun _ => 1) (fun _ => 0) ≤ 1 ∧
+      step.cost ≤ 199000000 + 100000000 * q + 4096 * bits (qep + 1) ∧
+      step.size ≤ 2 ^ 20 + 2 ^ 10 * bits (ratchetCostBudget q (qep + 1) + (qep + 1)) := by
+  intro step; unfold step simFig8HaltedRawStepC
   let fwdSpec := simFig8FwdHookSpec (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep q
   let sameSpec := simFig8RecvSameSpec (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep q
   let newSpec := simFig8RecvNewSpec_of_fwd C K Dh encPt encT decT lam
     idA idB qep q fwdSpec.comp fwdSpec.hq fwdSpec.hcost fwdSpec.hdesc fwdSpec.heval
-  exact halted_step_queries_arith
-    (simHaltedStepDispatchC_queries q _ _ _ (fun _ => 1) (fun _ => 0))
-    (simFig8HaltedStepSendC_queries idA idB qep q)
-    (simFig8StepCorrC_queries idA idB q)
-    (recvHookOfBranchesC_queries C K Dh encPt encT decT lam idA idB q
-      sameSpec.comp newSpec.comp (fun _ => 1) (fun _ => 0))
-    newSpec.hq sameSpec.hq
-
-private theorem simFig8HaltedRawStepC_cost (idA idB : IdentityKey) (qep q : ℕ) (hℓ : ℓ < 10 ^ 6) :
-    (simFig8HaltedRawStepC (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep q).cost ≤
-      199000000 + 100000000 * q + 4096 * bits (qep + 1) := by
-  unfold simFig8HaltedRawStepC
-  let fwdSpec := simFig8FwdHookSpec (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep q
-  let sameSpec := simFig8RecvSameSpec (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep q
-  let newSpec := simFig8RecvNewSpec_of_fwd C K Dh encPt encT decT lam
-    idA idB qep q fwdSpec.comp fwdSpec.hq fwdSpec.hcost fwdSpec.hdesc fwdSpec.heval
-  exact halted_step_cost_arith hℓ
-    (simHaltedStepDispatchC_cost q _ _ _)
-    (simFig8HaltedStepSendC_cost idA idB qep q)
-    (simFig8StepCorrC_cost idA idB q hℓ)
-    (recvHookOfBranchesC_cost C K Dh encPt encT decT lam idA idB q sameSpec.comp newSpec.comp)
-    (newSpec.hcost hℓ) (sameSpec.hcost hℓ)
-
-private theorem simFig8HaltedRawStepC_size_le (idA idB : IdentityKey) (qep q : ℕ)
-    (hℓ : ℓ < 10 ^ 6) :
-    (simFig8HaltedRawStepC (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep q).size ≤
-      2 ^ 20 + 2 ^ 10 * bits (ratchetCostBudget q (qep + 1) + (qep + 1)) := by
-  unfold simFig8HaltedRawStepC
-  let fwdSpec := simFig8FwdHookSpec (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep q
-  let sameSpec := simFig8RecvSameSpec (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep q
-  let newSpec := simFig8RecvNewSpec_of_fwd C K Dh encPt encT decT lam
-    idA idB qep q fwdSpec.comp fwdSpec.hq fwdSpec.hcost fwdSpec.hdesc fwdSpec.heval
-  exact halted_step_size_arith
-    (simHaltedStepDispatchC_size_le q _ _ _)
-    (simFig8HaltedStepSendC_size_le idA idB qep q)
-    ((comp_size_le_atomicCompDescBits ADesc (fun _ => 8) (fun _ => 8) _).trans
-      (simFig8StepCorrC_descBits_le idA idB q hℓ))
-    ((comp_size_le_atomicCompDescBits ADesc (fun _ => 8) (fun _ => 8) _).trans
-      (recvHookOfBranchesC_descBits_le C K Dh encPt encT decT lam idA idB q
-        sameSpec.comp newSpec.comp (fun _ => 8) (fun _ => 8)))
-    (newSpec.hdesc hℓ) (sameSpec.hdesc hℓ)
+  obtain ⟨h0q, h0c, h0s⟩ := simHaltedStepDispatchC_bounds (ℓ := ℓ) (Pt := Pt) (C := C) (K := K)
+    (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) q
+    (simFig8HaltedStepSendC idA idB qep q) (simFig8StepCorrC idA idB q)
+    (recvHookOfBranchesC C K Dh encPt encT decT lam idA idB q sameSpec.comp newSpec.comp)
+  refine ⟨?_, ?_, ?_⟩
+  · have hA : ∀ {qTot qS qC qR qN qSm : ℕ},
+        qTot ≤ max (max qS qC) qR → qS ≤ 1 → qC ≤ 1 → qR = max qN qSm → qN ≤ 1 → qSm ≤ 1 →
+        qTot ≤ 1 := fun _ _ _ _ _ _ => by omega
+    exact hA h0q
+      (by dsimp only [simFig8HaltedStepSendC, Comp.queries]
+          exact Nat.max_le.mpr ⟨Nat.zero_le 1, simFig8HaltedSendHookC_queries idA idB qep q _ _ _ _ _⟩)
+      (simFig8StepCorrC_queries (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
+        (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB q)
+      (recvHookOfBranchesC_queries C K Dh encPt encT decT lam idA idB q
+        sameSpec.comp newSpec.comp (fun _ => 1) (fun _ => 0))
+      newSpec.hq sameSpec.hq
+  · have hA : ∀ {cTot cS cC cR cN cSm : ℕ},
+        cTot ≤ max (max cS cC) cR + 152 * q + 8400 →
+        cS ≤ 16 * (ℓ / 32) + 4 * q + 2 * bits qep + 18000100 →
+        cC ≤ 2000100 + 25100000 * q →
+        cR ≤ max cN cSm + 2 * (ℓ / 32) + 500 * q + 131220000 →
+        cN ≤ 24010005 + 20000000 * q + 128 * bits (qep + 1) →
+        cSm ≤ 25000005 + 20000000 * q + 128 * bits (qep + 1) →
+        cTot ≤ 199000000 + 100000000 * q + 4096 * bits (qep + 1) := fun _ _ _ _ _ _ => by
+      have hbqep : bits qep ≤ bits (qep + 1) := bits_mono (by omega); omega
+    exact hA h0c
+      (by rdsl_ub [simFig8HaltedStepSendC, unpackSendQE] using [simFig8HaltedSendHookC_cost])
+      (simFig8StepCorrC_cost (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
+        (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB q hℓ)
+      (recvHookOfBranchesC_cost C K Dh encPt encT decT lam idA idB q sameSpec.comp newSpec.comp)
+      (newSpec.hcost hℓ) (sameSpec.hcost hℓ)
+  · have hA : ∀ {sTot sS sC sR dN dSm : ℕ},
+        sTot ≤ sS + sC + sR + 16 * bits q + 15000 →
+        sS ≤ 4 * bits qep + bits (q + 1) + 90100 →
+        sC ≤ 132000 + 128 * bits (q + 1) →
+        sR ≤ dN + dSm + 8 * bits q + 130000 →
+        dN ≤ 275010 + 256 * bits (ratchetCostBudget q (qep + 1) + (qep + 1)) →
+        dSm ≤ 260010 + 256 * bits (ratchetCostBudget q (qep + 1) + (qep + 1)) →
+        sTot ≤ 2 ^ 20 + 2 ^ 10 * bits (ratchetCostBudget q (qep + 1) + (qep + 1)) := fun _ _ _ _ _ _ => by
+      have hb2 := bits_two_mul_add_two_le_ratchetCostBudget q (qep + 1)
+      have hbq : bits q ≤ bits (2 * q + 2) := bits_mono (by omega)
+      have hbq1 : bits (q + 1) ≤ bits (2 * q + 2) := bits_mono (by omega)
+      have hbqep : bits qep ≤ bits (ratchetCostBudget q (qep + 1) + (qep + 1)) := bits_mono (by omega)
+      omega
+    exact hA h0s
+      (by rdsl_ub [simFig8HaltedStepSendC, unpackSendQE] using [simFig8HaltedSendHookC_size_le])
+      ((comp_size_le_atomicCompDescBits ADesc (fun _ => 8) (fun _ => 8) _).trans
+        (simFig8StepCorrC_descBits_le idA idB q hℓ))
+      ((comp_size_le_atomicCompDescBits ADesc (fun _ => 8) (fun _ => 8) _).trans
+        (recvHookOfBranchesC_descBits_le C K Dh encPt encT decT lam idA idB q
+          sameSpec.comp newSpec.comp (fun _ => 8) (fun _ => 8)))
+      (newSpec.hdesc hℓ) (sameSpec.hdesc hℓ)
 
 private theorem ratchetCostBudget_mono_qep {q qep₁ qep₂ : ℕ} (h : qep₁ ≤ qep₂) :
-    ratchetCostBudget q qep₁ ≤ ratchetCostBudget q qep₂ := by
-  unfold ratchetCostBudget
-  exact Nat.mul_le_mul_left _ (Nat.add_le_add_left (bits_mono h) _)
+    ratchetCostBudget q qep₁ ≤ ratchetCostBudget q qep₂ :=
+  Nat.mul_le_mul_left _ (Nat.add_le_add_left (bits_mono h) _)
 
 end CostAndSize
 
@@ -946,58 +830,53 @@ variable {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
 theorem simFig8RedProgHalted_gRedBounded_of_le (ℓ : ℕ) (C : Crypto) (K : MlKem)
     (idA idB : IdentityKey) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
     (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (lam : Pt) (qep q qep' : ℕ)
-    (hqep : qep ≤ q + 10) (hbud : qep + 1 ≤ qep') :
+    (lam : Pt) (qep q qep' : ℕ) (hqep : qep ≤ q + 10) (hbud : qep + 1 ≤ qep') :
     GRedBounded (simFig8RedProgHalted (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep q)
       (fun _ => 1) (fun _ => 0) q q (ratchetCostBudget q qep') := by
   apply gRedBounded_of_bounds _ (fun _ => 1) (fun _ => 0) q q (ratchetCostBudget q qep')
-  · unfold simFig8RedProgHalted
-    split_ifs with hℓ
+  · unfold simFig8RedProgHalted; split_ifs with hℓ
     · have hi := simFig8HaltedInitC_cost_le (ℓ := ℓ) (Pt := Pt) (C := C) (K := K)
         (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
-      have hf := simFig8HaltedFinishC_cost_le (ℓ := ℓ) (Pt := Pt) (C := C) (K := K)
-        (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
-      have hs := simFig8HaltedRawStepC_cost (ℓ := ℓ) (Pt := Pt) (C := C) (K := K)
-        (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB qep q hℓ
+      have hf : (simFig8HaltedFinishC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT lam).cost ≤ 4 := by
+        dsimp only [simFig8HaltedFinishC, Comp.cost, Expr.cost]; omega
+      have hs := (simFig8HaltedRawStepC_bounds (ℓ := ℓ) (Pt := Pt) (C := C) (K := K)
+        (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB qep q hℓ).2.1
       have hmax : max 1 ((simFig8HaltedRawStepC (Pt := Pt) ℓ C K idA idB Dh encPt encT decT
-          lam qep q).cost + 16) ≤
-          199000020 + 100000000 * q + 4096 * bits (qep + 1) := by omega
-      have htot : (simFig8RedProgHaltedReal (Pt := Pt) ℓ C K idA idB Dh encPt encT decT
-          lam qep q).totalCost q ≤
+          lam qep q).cost + 16) ≤ 199000020 + 100000000 * q + 4096 * bits (qep + 1) := by omega
+      have htot : (simFig8RedProgHaltedReal (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep q).totalCost q ≤
           4100 + q * (199000020 + 100000000 * q + 4096 * bits (qep + 1)) + 4 := by
         dsimp only [simFig8RedProgHaltedReal, CostedReduction.totalCost]
-        have hmul := Nat.mul_le_mul_left q hmax
-        omega
-      exact (htot.trans (session_cost_le_ratchetCostBudget q (qep + 1)
-        4100 4 199000020 100000000 4096
-        (by omega) (by omega) (by omega) (by omega) (by omega))).trans
-        (ratchetCostBudget_mono_qep hbud)
+        have hmul := Nat.mul_le_mul_left q hmax; omega
+      exact (htot.trans (session_cost_le_ratchetCostBudget q (qep + 1) 4100 4 199000020 100000000 4096
+        (by omega) (by omega) (by omega) (by omega) (by omega))).trans (ratchetCostBudget_mono_qep hbud)
     · exact dummyBoolSessionRed_totalCost_le (fig8SmIface ℓ Pt) rfl .unit q qep'
-  · unfold simFig8RedProgHalted
-    split_ifs with hℓ
+  · unfold simFig8RedProgHalted; split_ifs with hℓ
     · have hi := simFig8HaltedInitC_size_le (ℓ := ℓ) (Pt := Pt) (C := C) (K := K)
         (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
-      have hf := simFig8HaltedFinishC_size_le (ℓ := ℓ) (Pt := Pt) (C := C) (K := K)
-        (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
-      have hs := simFig8HaltedRawStepC_size_le (ℓ := ℓ) (Pt := Pt) (C := C) (K := K)
-        (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB qep q hℓ
+      have hf : (simFig8HaltedFinishC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT lam).size ≤ 10 := by
+        dsimp only [simFig8HaltedFinishC, Comp.size, Expr.size]; omega
+      have hs := (simFig8HaltedRawStepC_bounds (ℓ := ℓ) (Pt := Pt) (C := C) (K := K)
+        (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB qep q hℓ).2.2
       set B := ratchetCostBudget q qep'
       have hBpos : 16777216 * (q + 1) ≤ B := ratchetCostBudget_pos q qep'
       have hBmono : ratchetCostBudget q (qep + 1) ≤ B := ratchetCostBudget_mono_qep hbud
-      have hsum : ratchetCostBudget q (qep + 1) + (qep + 1) ≤ 4 * B := by omega
-      have hbits : bits (ratchetCostBudget q (qep + 1) + (qep + 1)) ≤ 3 + bits B := by
-        have hm1 := bits_mono hsum; have hm2 := bits_mul_le 4 B; have hb4 : bits 4 = 3 := rfl; omega
+      have hm1 := bits_mono (show ratchetCostBudget q (qep + 1) + (qep + 1) ≤ 4 * B by omega)
+      have hm2 := bits_mul_le 4 B; have hb4 : bits 4 = 3 := rfl
       have hred : reductionSizeBudget = 2 ^ 24 := rfl
       dsimp only [simFig8RedProgHaltedReal, CostedReduction.size]; omega
     · have hd : (dummyBoolSessionRed (O := atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
           (fig8SmIface ℓ Pt) .unit).size = 14 := rfl
       have hred : reductionSizeBudget = 2 ^ 24 := rfl; omega
   · unfold simFig8RedProgHalted; split_ifs with hℓ
-    · simp only [simFig8RedProgHaltedReal, CostedReduction.totalQueries,
-        simFig8HaltedInitC_queries, simFig8HaltedFinishC_queries, zero_add, add_zero]
-      have hs := simFig8HaltedRawStepC_queries (ℓ := ℓ) (Pt := Pt) (C := C) (K := K)
-        (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB qep q
-      exact (Nat.mul_le_mul_left q hs).trans (Nat.mul_one q).le
+    · have hi : (simFig8HaltedInitC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT lam).queries
+          (fun _ => 1) (fun _ => 0) = 0 := by
+        simp only [simFig8HaltedInitC, Comp.queries]
+      have hf : (simFig8HaltedFinishC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT lam).queries
+          (fun _ => 1) (fun _ => 0) = 0 := rfl
+      have hs := (simFig8HaltedRawStepC_bounds (ℓ := ℓ) (Pt := Pt) (C := C) (K := K)
+        (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB qep q hℓ).1
+      dsimp only [simFig8RedProgHaltedReal, CostedReduction.totalQueries]
+      rw [hi, hf]; exact (Nat.add_le_add_right (Nat.add_le_add_left (Nat.mul_le_mul_left q hs) 0) 0).trans (by omega)
     · rw [dummyBoolSessionRed_totalQueries]; exact Nat.zero_le q
   · exact atomicSessionOps_sizeHonest ℓ Pt C K Dh encPt encT decT lam
   · exact atomicSamplers_sizeHonest ℓ Pt

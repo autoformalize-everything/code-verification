@@ -9,11 +9,11 @@ limitations under the License.
 
 module
 
-public import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.PinCoinsPure -- proof-setup: allow-public-import
+public import LibsignalBinary.Specifications.CryptoGames.AEAD.HKDFDefs
 public import Symbolic.Proofs.Swarm.TRREF.SpqrSemOf -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Swarm.SHARED.HookAuthPure -- proof-setup: allow-public-import
 public import Symbolic.Specifications.Concrete.MachineEvents
-public import LibsignalBinary.Proofs.TripleRatchetReprGhostDefs
+public import LibsignalBinary.UntrustedSpecs.Wire.TripleRatchetDefs
 
 /-!
 # Machine-Free Session and SPQR Primitives
@@ -33,6 +33,19 @@ open DY.Libsignal (HwBytes)
 open DY.Libsignal.Refinement (sha256CompressFunction)
 open CryptoGames CryptoGames.HKDF
 open CryptoGames.LibsignalSession
+
+namespace RpkCli
+
+/-- Extracts a 256-bit key from the first 32 bytes of `rest`, zero-padding if shorter. -/
+@[expose] def pureCoinsOf (rest : List (BitVec 8)) : BitVec 256 :=
+  CryptoGames.HKDF.bytesToKey32 ((rest ++ List.replicate 32 0#8).take 32)
+
+/-- Maps `none` to `0#256` and `some bs` to `pureCoinsOf bs`. -/
+@[expose] def pinCoins : Option (List (BitVec 8)) → BitVec 256
+  | none => 0#256
+  | some bs => pureCoinsOf bs
+
+end RpkCli
 open CryptoVerification.LibsignalSpqrV1
 open CryptoProofLib.Refinement (ExternInterpretation)
 

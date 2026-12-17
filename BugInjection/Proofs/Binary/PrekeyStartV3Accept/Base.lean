@@ -8,35 +8,31 @@ limitations under the License.
 -/
 
 module
+
 public import GeneratedLean.BugInjectionMutantImage
 public import BugInjection.Proofs.Spec.CliExec.ElfFullSpecDirect
+public import BugInjection.Proofs.Binary.MutantParse
 public import BugInjection.Proofs.Binary.PrekeyStartV3Accept.BaseFull
-public import BugInjection.Proofs.Binary.PrekeyStartV3Accept.BaseScalarsHooks
-public import BugInjection.Proofs.Binary.PrekeyStartV3Accept.BaseTail
-public import BugInjection.Proofs.Binary.PrekeyStartV3Accept.BaseCheck0
-public import BugInjection.Proofs.Binary.PrekeyStartV3Accept.BaseCheck1
-public import BugInjection.Proofs.Binary.PrekeyStartV3Accept.BaseCheck2
-public import BugInjection.Proofs.Binary.PrekeyStartV3Accept.BaseCheck3
-public import BugInjection.Proofs.Binary.PrekeyStartV3Accept.BaseCheck4
-public import BugInjection.Proofs.Binary.PrekeyStartV3Accept.BaseCheck5
-public import BugInjection.Proofs.Binary.PrekeyStartV3Accept.BaseCheck6
-public import BugInjection.Proofs.Binary.PrekeyStartV3Accept.BaseCheck7
-public import BugInjection.Proofs.Binary.PrekeyStartV3Accept.BaseCheck8
-public import BugInjection.Proofs.Binary.PrekeyStartV3Accept.BaseCheck9
-public import BugInjection.Proofs.Binary.PrekeyStartV3Accept.BaseCheck10
-public import BugInjection.Proofs.Binary.PrekeyStartV3Accept.BaseCheck11
-public import BugInjection.Proofs.Binary.PrekeyStartV3Accept.BaseCheck12
-public import BugInjection.Proofs.Binary.PrekeyStartV3Accept.BaseCheck13
-public import BugInjection.Proofs.Binary.PrekeyStartV3Accept.BaseCheck14
-public import BugInjection.Proofs.Binary.PrekeyStartV3Accept.BaseCheck15
-@[expose] public section
-set_option autoImplicit false
+
+/-! Direct-ELF descriptor validity (`v3Spec_valid`) for `Symbolic.BugInjection.Disproofs.Impl.PrekeyStartV3Accept`. -/
+
 namespace Symbolic.BugInjection.Disproofs.Impl.PrekeyStartV3Accept.Base
+
+public section
+
+set_option autoImplicit false
+
 open CryptoVerification.BugInjection (mutantCliElfAddrs mutantCliElfImage)
-open Symbolic.BugInjection.Proofs.CliExec.ElfFullSpecDirect (ElfFullValidElf elfFullValidElf_of_depth4)
+open Symbolic.BugInjection.Proofs.CliExec.ElfFullSpecDirect (
+  ElfFullValidElf elfFullValidElf_of_desc_ok
+)
+open Symbolic.BugInjection.Disproofs.Impl.MutantParse (
+  mutantCliElfDesc_ok mutantCliElf_parse
+)
+
 theorem v3Spec_valid : ElfFullValidElf mutantCliElfAddrs mutantCliElfImage BaseFull.v3Spec :=
-  elfFullValidElf_of_depth4 BaseScalarsHooks.base_scalars BaseScalarsHooks.base_hooks BaseTail.base_depth4
-    BaseCheck0.base_sub0 BaseCheck1.base_sub1 BaseCheck2.base_sub2 BaseCheck3.base_sub3 BaseCheck4.base_sub4
-    BaseCheck5.base_sub5 BaseCheck6.base_sub6 BaseCheck7.base_sub7 BaseCheck8.base_sub8 BaseCheck9.base_sub9 BaseCheck10.base_sub10
-    BaseCheck11.base_sub11 BaseCheck12.base_sub12 BaseCheck13.base_sub13 BaseCheck14.base_sub14 BaseCheck15.base_sub15 rfl
+  elfFullValidElf_of_desc_ok mutantCliElf_parse mutantCliElfDesc_ok
+
+end
+
 end Symbolic.BugInjection.Disproofs.Impl.PrekeyStartV3Accept.Base

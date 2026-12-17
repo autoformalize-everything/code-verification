@@ -11,7 +11,6 @@ module
 
 public import Symbolic.Proofs.LegacyFromInit.CliSetup
 public import Symbolic.Specifications.Concrete.SessionRecord
-public import Symbolic.Specifications.Refinement.Concretization
 
 /-!
 # Trace Explanation and Collision Excuses
@@ -36,9 +35,9 @@ open CryptoGames.LibsignalSession.SignalMessage (tryFrom)
 
 export DY.Libsignal.Rust (bytesField u32Field msgField chainBytes recordBytes KeyInRecord EligibleForSessionPromotion)
 open CryptoVerification.LibsignalProtoCodec (protoSignalCodec)
-open DY.Libsignal.Refinement (le32 slice x25519PublicKeySymbol ExternCryptoLawsHold encodeField)
+open DY.Libsignal.Refinement (le32 slice x25519PublicKeySymbol)
 export DY.Libsignal.Refinement (le32 slice)
-open DY.Libsignal.PQXDH (PQXDHEvent HandshakeKeys pqxdhKdf pqxdhIkm agree errToOption serializedIk)
+open DY.Libsignal.PQXDH (PQXDHEvent pqxdhKdf pqxdhIkm agree errToOption serializedIk)
 open DY.Libsignal.PQXDH.Refinement
 export DY.Libsignal.PQXDH.Refinement (emptyPreKeyMsg mergePreKeyField decodePreKeyLoop decodePreKey
   ecKeyParses PreKeyFields parsePreKey parsePreKeyWire preKeyWire preKeySpqrIndex decodeLe32)

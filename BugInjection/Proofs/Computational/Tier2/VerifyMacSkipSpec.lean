@@ -61,26 +61,19 @@ ratchet key. -/
 theorem forgedRatchetKey_eq_x25519BaseKey : forgedRatchetKey = x25519BaseKey := by
   have hbytes : (9#8 :: List.replicate 31 0#8) = CryptoGames.RFC7748.x25519Basepoint := by
     unfold CryptoGames.RFC7748.x25519Basepoint VerifiedLibraries.Common.natToLeBytes
-    apply List.ext_getElem
-    · simp
-    · intro i hi1 hi2
-      simp only [List.getElem_map, List.getElem_range]
-      cases i with
-      | zero => rfl
-      | succ k =>
-          have hpow : 9 < 256 ^ (k + 1) :=
-            lt_of_lt_of_le (by decide : 9 < 256 ^ 1) (Nat.pow_le_pow_right (by decide) (by omega))
-          rw [Nat.div_eq_of_lt hpow]
-          simp only [List.getElem_cons_succ, List.getElem_replicate, Nat.zero_mod]
-  cases h : x25519BaseKey with
-  | mk v =>
-      cases v with
-      | mk bs hbs =>
-          have hEq : bs = CryptoGames.RFC7748.x25519Basepoint := by
-            have := congrArg (fun k : PublicKey => k.bytes.toList) h
-            simpa [x25519BaseKey] using this.symm
-          subst hEq
-          exact congrArg PublicKey.mk (Subtype.ext hbytes)
+    refine List.ext_getElem (by simp) fun i hi1 _ => ?_
+    simp only [List.getElem_map, List.getElem_range]
+    cases i with
+    | zero => rfl
+    | succ k =>
+        have hpow : 9 < 256 ^ (k + 1) :=
+          lt_of_lt_of_le (by decide : 9 < 256 ^ 1) (Nat.pow_le_pow_right (by decide) (by omega))
+        rw [Nat.div_eq_of_lt hpow]
+        simp only [List.getElem_cons_succ, List.getElem_replicate, Nat.zero_mod]
+  cases h : x25519BaseKey with | mk v => cases v with | mk bs hbs =>
+    have hEq : bs = CryptoGames.RFC7748.x25519Basepoint := by
+      simpa [x25519BaseKey] using (congrArg (fun k : PublicKey => k.bytes.toList) h).symm
+    subst hEq; exact congrArg PublicKey.mk (Subtype.ext hbytes)
 
 /-- 3-byte SPQR preamble `[version=2, epoch=1, index=0]` hitting the `msg.version > currentVersion`
 branch of `spqr::recv` without touching ML-KEM-768 and returning empty key (`salt = none`). -/
@@ -168,151 +161,94 @@ private theorem decodeVarint_small {b : BitVec 8} (hb : b.toNat ≤ 0x7F) (rest 
 private theorem decodeKey_small {b : BitVec 8} (hb : b.toNat ≤ 0x7F)
     (tag : ℕ) (wt : CryptoVerification.LibsignalProtoCodec.WireType)
     (hval : ((b &&& 0x7F#8).zeroExtend 64).toNat = tag * 8 + wt.toNat)
-    (htag : 1 ≤ tag) (hwt : CryptoVerification.LibsignalProtoCodec.WireType.ofNat?
-      ((tag * 8 + wt.toNat) % 8) = some wt)
-    (hdiv : (tag * 8 + wt.toNat) / 8 = tag)
-    (hlt : tag * 8 + wt.toNat < 2 ^ 32) (rest : Bytes) :
+    (htag : 1 ≤ tag) (hwt : CryptoVerification.LibsignalProtoCodec.WireType.ofNat? ((tag * 8 + wt.toNat) % 8) = some wt)
+    (hdiv : (tag * 8 + wt.toNat) / 8 = tag) (hlt : tag * 8 + wt.toNat < 2 ^ 32) (rest : Bytes) :
     CryptoVerification.LibsignalProtoCodec.decodeKey (b :: rest) = some ((tag, wt), rest) := by
   unfold CryptoVerification.LibsignalProtoCodec.decodeKey
-  rw [decodeVarint_small hb rest]
+  rw [decodeVarint_small hb rest]; dsimp only; rw [hval]
+  simp only [Nat.not_le.mpr hlt, ↓reduceIte, hwt, hdiv, Nat.not_lt.mpr htag]
+
+private theorem decodeLoop_step {fuel : ℕ} (kb : BitVec 8)
+    (tag : ℕ) (wt : CryptoVerification.LibsignalProtoCodec.WireType)
+    {rest : Bytes} {acc : ProtoSignalMessage}
+    (hkb : kb.toNat ≤ 0x7F)
+    (hkv : ((kb &&& 0x7F#8).zeroExtend 64).toNat = tag * 8 + wt.toNat)
+    (htag : 1 ≤ tag)
+    (hwt : CryptoVerification.LibsignalProtoCodec.WireType.ofNat? ((tag * 8 + wt.toNat) % 8) = some wt)
+    (hdiv : (tag * 8 + wt.toNat) / 8 = tag) (hlt : tag * 8 + wt.toNat < 2 ^ 32) :
+    CryptoVerification.LibsignalProtoCodec.decodeLoop (fuel + 1) acc (kb :: rest) =
+      (CryptoVerification.LibsignalProtoCodec.mergeField acc tag wt rest).bind
+        fun (acc', rem) => CryptoVerification.LibsignalProtoCodec.decodeLoop fuel acc' rem := by
+  conv_lhs => unfold CryptoVerification.LibsignalProtoCodec.decodeLoop
+  rw [decodeKey_small hkb tag wt hkv htag hwt hdiv hlt]
   dsimp only
-  rw [hval]
-  have hge : ¬ (2 ^ 32 ≤ tag * 8 + wt.toNat) := Nat.not_le.mpr hlt
-  have hlt1 : ¬ (tag < 1) := Nat.not_lt.mpr htag
-  simp only [hge, ↓reduceIte, hwt, hdiv, hlt1]
+  cases CryptoVerification.LibsignalProtoCodec.mergeField acc tag wt rest <;> rfl
+
+private theorem mergeBytes_exact (lb : BitVec 8) (payload : Bytes) {rest : Bytes}
+    (hlb : lb.toNat ≤ 0x7F) (hlv : ((lb &&& 0x7F#8).zeroExtend 64).toNat = payload.length) :
+    CryptoVerification.LibsignalProtoCodec.mergeBytes .lengthDelimited (lb :: (payload ++ rest)) =
+      some (payload, rest) := by
+  unfold CryptoVerification.LibsignalProtoCodec.mergeBytes
+  simp only [ne_eq, not_true_eq_false, ↓reduceIte, decodeVarint_small hlb, hlv,
+    show ¬ (payload ++ rest).length < payload.length by simp]
+  simp
+
+private theorem mergeUint32_zero (rest : Bytes) :
+    CryptoVerification.LibsignalProtoCodec.mergeUint32 .varint (0x00#8 :: rest) = some (0#32, rest) := by
+  unfold CryptoVerification.LibsignalProtoCodec.mergeUint32
+  simp only [ne_eq, not_true_eq_false, ↓reduceIte, decodeVarint_small (b := 0x00#8) (by decide)]; rfl
 
 theorem forgedWhisperBody_tryFrom (b : BitVec 8) :
     SignalMessage.tryFrom protoSignalCodec (forgedWhisperBody b) =
       .ok (forgedSignalMessage b) := by
   have hlen := forgedWhisperBody_length b
-  have hbody : ((forgedWhisperBody b).take ((forgedWhisperBody b).length - macLength)).drop 1 =
-      [0x0a#8, 0x21#8, 0x05#8, 9#8] ++ List.replicate 31 0#8 ++
-      [0x10#8, 0x00#8, 0x18#8, 0x00#8, 0x22#8, 0x20#8] ++ List.replicate 15 0#8 ++ [b] ++
-      List.replicate 16 0#8 ++ [0x2a#8, 0x03#8, 0x02#8, 0x01#8, 0x00#8] := by
-    rw [hlen]
-    unfold forgedWhisperBody forgedWhisperPrefix forgedWhisperSuffix macLength
-    simp only [show 87 - 8 = 79 from rfl, List.append_assoc, List.cons_append, List.nil_append]
-    have hpre : (0x44#8 :: 0x0a#8 :: 0x21#8 :: 0x05#8 :: 9#8 ::
-        (List.replicate 31 0#8 ++ (0x10#8 :: 0x00#8 :: 0x18#8 :: 0x00#8 :: 0x22#8 :: 0x20#8 ::
-        (List.replicate 15 0#8 ++ (b :: (List.replicate 16 0#8 ++
-        [0x2a#8, 0x03#8, 0x02#8, 0x01#8, 0x00#8])))))).length = 79 := by simp
-    have hsplit : 0x44#8 :: 0x0a#8 :: 0x21#8 :: 0x05#8 :: 9#8 ::
-        (List.replicate 31 0#8 ++ (0x10#8 :: 0x00#8 :: 0x18#8 :: 0x00#8 :: 0x22#8 :: 0x20#8 ::
-        (List.replicate 15 0#8 ++ (b :: (List.replicate 16 0#8 ++
-        (0x2a#8 :: 0x03#8 :: 0x02#8 :: 0x01#8 :: 0x00#8 :: List.replicate 8 0#8)))))) =
-        (0x44#8 :: 0x0a#8 :: 0x21#8 :: 0x05#8 :: 9#8 ::
-          (List.replicate 31 0#8 ++ (0x10#8 :: 0x00#8 :: 0x18#8 :: 0x00#8 :: 0x22#8 :: 0x20#8 ::
-          (List.replicate 15 0#8 ++ (b :: (List.replicate 16 0#8 ++
-          [0x2a#8, 0x03#8, 0x02#8, 0x01#8, 0x00#8])))))) ++ List.replicate 8 0#8 := by
-      simp
-    rw [hsplit, List.take_append_of_le_length (by rw [hpre]),
-      List.take_of_length_le (by rw [hpre])]
-    simp
+  let rkBytes : Bytes := 0x05#8 :: 9#8 :: List.replicate 31 0#8
+  let body78 : Bytes :=
+    0x0a#8 :: 0x21#8 :: (rkBytes ++
+      (0x10#8 :: 0x00#8 :: 0x18#8 :: 0x00#8 :: 0x22#8 :: 0x20#8 ::
+        (forgedCiphertext b ++ (0x2a#8 :: 0x03#8 :: (forgedPqRatchet ++ [])))))
+  have hbody : ((forgedWhisperBody b).take ((forgedWhisperBody b).length - macLength)).drop 1 = body78 := by
+    rw [hlen]; unfold forgedWhisperBody forgedWhisperPrefix forgedWhisperSuffix macLength
+    have hsplit : [0x44#8, 0x0a#8, 0x21#8, 0x05#8, 9#8] ++ List.replicate 31 0#8 ++
+        [0x10#8, 0x00#8, 0x18#8, 0x00#8, 0x22#8, 0x20#8] ++ List.replicate 15 0#8 ++ [b] ++
+        (List.replicate 16 0#8 ++ [0x2a#8, 0x03#8, 0x02#8, 0x01#8, 0x00#8] ++ List.replicate 8 0#8) =
+        (0x44#8 :: body78) ++ List.replicate 8 0#8 := by
+      simp [body78, rkBytes, forgedCiphertext, forgedPqRatchet]
+    have h79 : (0x44#8 :: body78).length = 79 := by simp [body78, rkBytes, forgedCiphertext, forgedPqRatchet]
+    rw [hsplit, show 87 - 8 = 79 from rfl, List.take_append_of_le_length (by omega),
+      List.take_of_length_le (by omega)]; rfl
   have hdec : protoSignalCodec.decode
       (((forgedWhisperBody b).take ((forgedWhisperBody b).length - macLength)).drop 1) =
-      some { ratchetKey := some forgedRatchetKey.serialize
-             counter := some 0#32
-             previousCounter := some 0#32
-             ciphertext := some (forgedCiphertext b)
-             pqRatchet := some forgedPqRatchet
-             addresses := none } := by
-    rw [hbody]
-    unfold protoSignalCodec CryptoVerification.LibsignalProtoCodec.decode
-    dsimp only
-    have hblen : ([0x0a#8, 0x21#8, 0x05#8, 9#8] ++ List.replicate 31 0#8 ++
-        [0x10#8, 0x00#8, 0x18#8, 0x00#8, 0x22#8, 0x20#8] ++ List.replicate 15 0#8 ++ [b] ++
-        List.replicate 16 0#8 ++ [0x2a#8, 0x03#8, 0x02#8, 0x01#8, 0x00#8]).length = 78 := by simp
-    rw [hblen]
-    simp only [List.append_assoc, List.cons_append, List.nil_append]
-    -- Field 1: ratchetKey (tag 1, lengthDelimited, 33 bytes)
-    unfold CryptoVerification.LibsignalProtoCodec.decodeLoop
-    rw [decodeKey_small (by decide) 1 .lengthDelimited (by decide) (by omega) rfl rfl
-      (by simp [CryptoVerification.LibsignalProtoCodec.WireType.toNat])]
+      some { ratchetKey := some forgedRatchetKey.serialize, counter := some 0#32,
+             previousCounter := some 0#32, ciphertext := some (forgedCiphertext b),
+             pqRatchet := some forgedPqRatchet, addresses := none } := by
+    rw [hbody]; unfold protoSignalCodec CryptoVerification.LibsignalProtoCodec.decode; dsimp only
+    rw [show body78.length = 78 by simp [body78, rkBytes, forgedCiphertext, forgedPqRatchet]]
+    dsimp only [body78]
+    rw [decodeLoop_step 0x0a#8 1 .lengthDelimited (by decide) (by decide) (by omega) rfl rfl (by decide)]
     simp only [CryptoVerification.LibsignalProtoCodec.mergeField,
-      CryptoVerification.LibsignalProtoCodec.mergeBytes, ne_eq, not_true_eq_false, ↓reduceIte,
-      decodeVarint_small (b := 0x21#8) (by decide),
-      show ((0x21#8 &&& 0x7F#8).zeroExtend 64).toNat = 33 from by decide]
-    have h1len : (0x05#8 :: 9#8 :: List.replicate 31 0#8).length = 33 := by simp
-    have h1s : 0x05#8 :: 9#8 :: (List.replicate 31 0#8 ++
-        (0x10#8 :: 0x00#8 :: 0x18#8 :: 0x00#8 :: 0x22#8 :: 0x20#8 ::
-        (List.replicate 15 0#8 ++ (b :: (List.replicate 16 0#8 ++
-        [0x2a#8, 0x03#8, 0x02#8, 0x01#8, 0x00#8]))))) =
-        (0x05#8 :: 9#8 :: List.replicate 31 0#8) ++
-        (0x10#8 :: 0x00#8 :: 0x18#8 :: 0x00#8 :: 0x22#8 :: 0x20#8 ::
-        (List.replicate 15 0#8 ++ (b :: (List.replicate 16 0#8 ++
-        [0x2a#8, 0x03#8, 0x02#8, 0x01#8, 0x00#8])))) := by simp
-    rw [h1s]
-    have h1ge : ¬ (((0x05#8 :: 9#8 :: List.replicate 31 0#8) ++
-        (0x10#8 :: 0x00#8 :: 0x18#8 :: 0x00#8 :: 0x22#8 :: 0x20#8 ::
-        (List.replicate 15 0#8 ++ (b :: (List.replicate 16 0#8 ++
-        [0x2a#8, 0x03#8, 0x02#8, 0x01#8, 0x00#8]))))).length < 33) := by
-      simp
-    simp only [h1ge, ↓reduceIte, Option.map_some]
-    rw [List.take_append_of_le_length (by rw [h1len]), List.take_of_length_le (by rw [h1len]),
-      List.drop_append, List.drop_eq_nil_of_le (le_of_eq h1len), h1len, Nat.sub_self,
-      List.drop_zero, List.nil_append]
-    -- Field 2: counter = 0 (tag 2, varint)
-    unfold CryptoVerification.LibsignalProtoCodec.decodeLoop
-    rw [decodeKey_small (by decide) 2 .varint (by decide) (by omega) rfl rfl
-      (by simp [CryptoVerification.LibsignalProtoCodec.WireType.toNat])]
+      mergeBytes_exact 0x21#8 rkBytes (by decide) (by simp [rkBytes]), Option.map_some, Option.bind_some]
+    rw [decodeLoop_step 0x10#8 2 .varint (by decide) (by decide) (by omega) rfl rfl (by decide)]
+    simp only [CryptoVerification.LibsignalProtoCodec.mergeField, mergeUint32_zero, Option.map_some, Option.bind_some]
+    rw [decodeLoop_step 0x18#8 3 .varint (by decide) (by decide) (by omega) rfl rfl (by decide)]
+    simp only [CryptoVerification.LibsignalProtoCodec.mergeField, mergeUint32_zero, Option.map_some, Option.bind_some]
+    rw [decodeLoop_step 0x22#8 4 .lengthDelimited (by decide) (by decide) (by omega) rfl rfl (by decide)]
     simp only [CryptoVerification.LibsignalProtoCodec.mergeField,
-      CryptoVerification.LibsignalProtoCodec.mergeUint32, ne_eq, not_true_eq_false, ↓reduceIte,
-      decodeVarint_small (b := 0x00#8) (by decide), Option.map_some]
-    -- Field 3: previousCounter = 0 (tag 3, varint)
-    unfold CryptoVerification.LibsignalProtoCodec.decodeLoop
-    rw [decodeKey_small (by decide) 3 .varint (by decide) (by omega) rfl rfl
-      (by simp [CryptoVerification.LibsignalProtoCodec.WireType.toNat])]
+      mergeBytes_exact 0x20#8 (forgedCiphertext b) (by decide) (by simp [forgedCiphertext_length]),
+      Option.map_some, Option.bind_some]
+    rw [decodeLoop_step 0x2a#8 5 .lengthDelimited (by decide) (by decide) (by omega) rfl rfl (by decide)]
     simp only [CryptoVerification.LibsignalProtoCodec.mergeField,
-      CryptoVerification.LibsignalProtoCodec.mergeUint32, ne_eq, not_true_eq_false, ↓reduceIte,
-      decodeVarint_small (b := 0x00#8) (by decide), Option.map_some]
-    -- Field 4: ciphertext = forgedCiphertext b (tag 4, lengthDelimited, 32 bytes)
-    unfold CryptoVerification.LibsignalProtoCodec.decodeLoop
-    rw [decodeKey_small (by decide) 4 .lengthDelimited (by decide) (by omega) rfl rfl
-      (by simp [CryptoVerification.LibsignalProtoCodec.WireType.toNat])]
-    simp only [CryptoVerification.LibsignalProtoCodec.mergeField,
-      CryptoVerification.LibsignalProtoCodec.mergeBytes, ne_eq, not_true_eq_false, ↓reduceIte,
-      decodeVarint_small (b := 0x20#8) (by decide),
-      show ((0x20#8 &&& 0x7F#8).zeroExtend 64).toNat = 32 from by decide]
-    have h4s : List.replicate 15 0#8 ++ (b :: (List.replicate 16 0#8 ++
-        [0x2a#8, 0x03#8, 0x02#8, 0x01#8, 0x00#8])) =
-        forgedCiphertext b ++ [0x2a#8, 0x03#8, 0x02#8, 0x01#8, 0x00#8] := by
-      simp [forgedCiphertext]
-    rw [h4s]
-    have h4ge : ¬ ((forgedCiphertext b ++ [0x2a#8, 0x03#8, 0x02#8, 0x01#8, 0x00#8]).length < 32) := by
-      simp [forgedCiphertext_length]
-    simp only [h4ge, ↓reduceIte, Option.map_some]
-    rw [List.take_append_of_le_length (by rw [forgedCiphertext_length]),
-      List.take_of_length_le (by rw [forgedCiphertext_length]),
-      List.drop_append, List.drop_eq_nil_of_le (le_of_eq (forgedCiphertext_length b)),
-      forgedCiphertext_length, Nat.sub_self, List.drop_zero, List.nil_append]
-    -- Field 5: pqRatchet = [2, 1, 0] (tag 5, lengthDelimited, 3 bytes)
-    unfold CryptoVerification.LibsignalProtoCodec.decodeLoop
-    rw [decodeKey_small (by decide) 5 .lengthDelimited (by decide) (by omega) rfl rfl
-      (by simp [CryptoVerification.LibsignalProtoCodec.WireType.toNat])]
-    simp only [CryptoVerification.LibsignalProtoCodec.mergeField,
-      CryptoVerification.LibsignalProtoCodec.mergeBytes, ne_eq, not_true_eq_false, ↓reduceIte,
-      decodeVarint_small (b := 0x03#8) (by decide),
-      show ((0x03#8 &&& 0x7F#8).zeroExtend 64).toNat = 3 from by decide]
-    have h5ge : ¬ (([0x02#8, 0x01#8, 0x00#8] : Bytes).length < 3) := by decide
-    simp only [h5ge, ↓reduceIte, Option.map_some, List.take_of_length_le (by decide : ([0x02#8, 0x01#8, 0x00#8] : Bytes).length ≤ 3),
-      List.drop_eq_nil_of_le (by decide : ([0x02#8, 0x01#8, 0x00#8] : Bytes).length ≤ 3)]
-    unfold CryptoVerification.LibsignalProtoCodec.decodeLoop
-    rfl
-  unfold SignalMessage.tryFrom
-  rw [hlen]
-  have h1 : ¬ (87 < macLength + 1) := by decide
-  have hhead : (forgedWhisperBody b).headD 0 = 0x44#8 := rfl
-  simp only [h1, ↓reduceIte, hhead]
-  have hv : (0x44#8 >>> 4 : BitVec 8) = currentVersion := rfl
-  rw [hv]
-  have h2 : ¬ (currentVersion < CryptoGames.LibsignalSession.preKyberVersion) := by decide
-  have h3 : ¬ (currentVersion < currentVersion) := by decide
-  simp only [h2, h3, ↓reduceIte, ← hlen, hdec]
+      mergeBytes_exact 0x03#8 forgedPqRatchet (by decide) (by decide), Option.map_some, Option.bind_some]
+    unfold CryptoVerification.LibsignalProtoCodec.decodeLoop; rfl
+  unfold SignalMessage.tryFrom; rw [hlen]
+  simp only [↓reduceIte,
+    show (forgedWhisperBody b).headD 0 = 0x44#8 from rfl,
+    show (0x44#8 >>> 4 : BitVec 8) = currentVersion from rfl,
+    show ¬ (currentVersion < CryptoGames.LibsignalSession.preKyberVersion) by decide,
+    show ¬ (currentVersion < currentVersion) by decide, ← hlen, hdec]
   have hdeser : PublicKey.deserialize forgedRatchetKey.serialize = .ok forgedRatchetKey := by
-    unfold PublicKey.deserialize PublicKey.serialize forgedRatchetKey
-    simp [djbType]
-  simp only [hdeser, Bind.bind, Except.bind, Pure.pure, Except.pure, Option.getD_some]
-  rfl
+    unfold PublicKey.deserialize PublicKey.serialize forgedRatchetKey; simp [djbType]
+  simp only [hdeser, Bind.bind, Except.bind, Pure.pure, Except.pure, Option.getD_some]; rfl
 
 theorem bhDecodePreKeyMsgE_forgedWhisper (b : BitVec 8) :
     bhDecodePreKeyMsgE (forgedWhisper b) = none := by
@@ -442,69 +378,44 @@ private theorem chunks16_forgedCiphertext (b : BitVec 8) :
 
 private theorem bytesToBlock_last_eq (b : BitVec 8) :
     bytesToBlock (List.replicate 15 0#8 ++ [b]) = b.zeroExtend 128 <<< 120 := by
-  have h0 : ∀ x : BitVec 128, (x <<< 8) ||| (0#8).zeroExtend 128 = x <<< 8 := fun x => by
-    simp
   have hsh : ∀ (x : BitVec 128) (m n : ℕ), (x <<< m) <<< n = x <<< (m + n) := fun x m n => by
-    apply BitVec.eq_of_getLsbD_eq
-    intro i hi
+    apply BitVec.eq_of_getLsbD_eq; intro i hi
     simp only [BitVec.getLsbD_shiftLeft, hi, decide_true, Bool.true_and]
     by_cases h1 : i < m + n
     · by_cases h2 : i < n
       · simp [h1, h2]
-      · have h3 : i - n < m := by omega
-        simp [h1, h2, h3]
-    · have h2 : ¬ i < n := by omega
-      have h3 : ¬ i - n < m := by omega
-      have h4 : i - n < 128 := by omega
-      simp [h1, h2, h3, h4, Nat.sub_sub, Nat.add_comm]
-  have hstep : ∀ k : ℕ, bytesToBlock (List.replicate k 0#8 ++ [b]) =
-      b.zeroExtend 128 <<< (8 * k) := by
-    intro k
+      · simp [h1, h2, show i - n < m by omega]
+    · simp [h1, show ¬ i < n by omega, show ¬ i - n < m by omega, show i - n < 128 by omega, Nat.sub_sub, Nat.add_comm]
+  have hstep : ∀ k : ℕ, bytesToBlock (List.replicate k 0#8 ++ [b]) = b.zeroExtend 128 <<< (8 * k) := fun k => by
     induction k with
-    | zero =>
-        simp [bytesToBlock]
+    | zero => simp [bytesToBlock]
     | succ k ih =>
         rw [List.replicate_succ, List.cons_append]
         change (bytesToBlock (List.replicate k 0#8 ++ [b]) <<< 8) ||| (0#8).zeroExtend 128 = _
-        rw [ih, h0, hsh, Nat.mul_succ]
+        rw [ih, show ∀ x : BitVec 128, (x <<< 8) ||| (0#8).zeroExtend 128 = x <<< 8 from fun _ => by simp, hsh, Nat.mul_succ]
   exact hstep 15
 
 private theorem extractLsb'_120_bytesToBlock_last (b : BitVec 8) :
     (bytesToBlock (List.replicate 15 0#8 ++ [b])).extractLsb' 120 8 = b := by
   rw [bytesToBlock_last_eq]
-  apply BitVec.eq_of_getLsbD_eq
-  intro i hi
-  simp only [BitVec.getLsbD_extractLsb', BitVec.getLsbD_shiftLeft]
-  have h1 : 120 + i < 128 := by omega
-  have h2 : ¬ 120 + i < 120 := by omega
-  have h3 : 120 + i - 120 = i := by omega
-  have h4 : i < 128 := by omega
-  simp [hi, h1, h2, h3, h4]
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  simp [hi, show 120 + i < 128 by omega, show ¬ 120 + i < 120 by omega,
+    show 120 + i - 120 = i by omega]
 
 private theorem getLast?_blockToBytesLE_two (p0 p1 : Block) :
     (blockToBytesLE p0 ++ blockToBytesLE p1).getLast? = some (p1.extractLsb' 120 8) := by
-  have hlen1 : (blockToBytesLE p0).length = 16 := by simp [blockToBytesLE]
   have hlen2 : (blockToBytesLE p1).length = 16 := by simp [blockToBytesLE]
-  rw [List.getLast?_append_of_ne_nil _ (by intro h; rw [h] at hlen2; simp at hlen2)]
-  rw [List.getLast?_eq_getElem?]
-  rw [hlen2]
+  rw [List.getLast?_append_of_ne_nil _ (fun h => by simp [h] at hlen2), List.getLast?_eq_getElem?, hlen2]
   simp [blockToBytesLE]
 
 private theorem drop_31_blockToBytesLE_two (p0 p1 : Block) :
     (blockToBytesLE p0 ++ blockToBytesLE p1).drop 31 = [p1.extractLsb' 120 8] := by
   have hlen1 : (blockToBytesLE p0).length = 16 := by simp [blockToBytesLE]
   have hlen2 : (blockToBytesLE p1).length = 16 := by simp [blockToBytesLE]
-  rw [List.drop_append, hlen1]
-  have h1 : (blockToBytesLE p0).drop 31 = [] := List.drop_eq_nil_of_le (by omega)
-  rw [h1, List.nil_append]
-  have hsub : 31 - 16 = 15 := rfl
-  rw [hsub]
-  apply List.ext_getElem
-  · simp [hlen2]
-  · intro i hi1 hi2
-    have hi0 : i = 0 := by simp at hi2; omega
-    subst hi0
-    simp [blockToBytesLE]
+  rw [List.drop_append, hlen1, List.drop_eq_nil_of_le (by omega), List.nil_append]
+  refine List.ext_getElem (by simp [hlen2]) fun i _ hi2 => ?_
+  have : i = 0 := by simp at hi2; omega
+  subst this; simp [blockToBytesLE]
 
 /-- For EVERY block-cipher inverse `D`, key `k`, and IV `iv`, `forgedCiphertext
 (winningPaddingByte D k)` passes CBC decryption with strict PKCS#7 unpadding. -/
@@ -512,35 +423,20 @@ theorem aesCbcDecrypt_forgedCiphertext_winning (D : AesKey → Block → Block)
     (k : AesKey) (iv : Block) :
     (aesCbcDecrypt D k iv (forgedCiphertext (winningPaddingByte D k))).isSome = true := by
   unfold aesCbcDecrypt cbcDecRaw
-  have hne : forgedCiphertext (winningPaddingByte D k) ≠ [] := by
-    intro h; have := congrArg List.length h; rw [forgedCiphertext_length] at this; simp at this
-  have hmod : (forgedCiphertext (winningPaddingByte D k)).length % 16 = 0 := by
-    rw [forgedCiphertext_length]
-  simp only [hne, hmod, ne_eq, not_true_eq_false, or_self, ↓reduceIte]
-  rw [chunks16_forgedCiphertext]
-  simp only [cbcDecryptBlocks, List.flatMap_cons, List.flatMap_nil, List.append_nil]
-  unfold pkcs7Unpad
-  rw [getLast?_blockToBytesLE_two]
-  dsimp only
-  have hlast :
-      ((D k 0#128 ^^^ bytesToBlock (List.replicate 15 0#8 ++ [winningPaddingByte D k])).extractLsb'
-          120 8) = 1#8 := by
-    rw [BitVec.extractLsb'_xor, extractLsb'_120_bytesToBlock_last]
-    exact xor_xor_cancel_bv8 _ 1#8
+  have hne : forgedCiphertext (winningPaddingByte D k) ≠ [] := fun h => by
+    have := congrArg List.length h; rw [forgedCiphertext_length] at this; cases this
+  simp only [hne, forgedCiphertext_length, ne_eq, not_true_eq_false, or_self, ↓reduceIte,
+    chunks16_forgedCiphertext, cbcDecryptBlocks, List.flatMap_cons, List.flatMap_nil, List.append_nil]
+  unfold pkcs7Unpad; rw [getLast?_blockToBytesLE_two]; dsimp only
+  have hlast : ((D k 0#128 ^^^ bytesToBlock (List.replicate 15 0#8 ++ [winningPaddingByte D k])).extractLsb' 120 8) = 1#8 := by
+    rw [BitVec.extractLsb'_xor, extractLsb'_120_bytesToBlock_last]; exact xor_xor_cancel_bv8 _ 1#8
   rw [hlast]
-  have hlen : (blockToBytesLE (D k (bytesToBlock (List.replicate 15 0#8 ++
-      [winningPaddingByte D k])) ^^^ iv) ++
-      blockToBytesLE (D k 0#128 ^^^
-        bytesToBlock (List.replicate 15 0#8 ++ [winningPaddingByte D k]))).length = 32 := by
+  have hlen : (blockToBytesLE (D k (bytesToBlock (List.replicate 15 0#8 ++ [winningPaddingByte D k])) ^^^ iv) ++
+      blockToBytesLE (D k 0#128 ^^^ bytesToBlock (List.replicate 15 0#8 ++ [winningPaddingByte D k]))).length = 32 := by
     simp [blockToBytesLE]
-  rw [hlen]
-  have h1nat : (1#8 : BitVec 8).toNat = 1 := rfl
-  rw [h1nat]
-  have hcond : ¬ (1 = 0 ∨ 16 < 1 ∨ 32 < 1) := by omega
-  simp only [hcond, ↓reduceIte]
-  have hsub : 32 - 1 = 31 := rfl
-  rw [hsub, drop_31_blockToBytesLE_two, hlast]
-  rfl
+  rw [hlen, show (1#8 : BitVec 8).toNat = 1 from rfl]
+  simp only [show ¬ (1 = 0 ∨ 16 < 1 ∨ 32 < 1) by omega, ↓reduceIte,
+    show 32 - 1 = 31 from rfl, drop_31_blockToBytesLE_two, hlast]; rfl
 
 /-! ## 3. Deterministic Winning Byte for an Initiator `SessionState` -/
 

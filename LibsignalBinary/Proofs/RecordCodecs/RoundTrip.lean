@@ -9,6 +9,7 @@ limitations under the License.
 
 module
 
+public import LibsignalBinary.UntrustedSpecs.Wire.RecordCodecsDefs
 public import LibsignalBinary.Proofs.RecordCodecs.RecordCodecs -- proof-setup: allow-public-import
 import LibsignalBinary.Proofs.ProtoCodecRoundTrip
 public import LibsignalBinary.Specifications.CryptoGames.AEAD.CBCDecDefs
@@ -58,10 +59,6 @@ open CryptoGames CryptoGames.LibsignalSession CryptoVerification.LibsignalProtoC
 section Loop
 
 variable {M : Type} (mf : M → ℕ → WireType → List (BitVec 8) → Option (M × List (BitVec 8)))
-
-/-- `decodeFieldsLoop mf` reaches `r` from `m` on `bs` with any fuel that covers the input. -/
-@[expose] def LoopsTo (m : M) (bs : List (BitVec 8)) (r : M) : Prop :=
-  ∀ n, bs.length ≤ n → decodeFieldsLoop mf n m bs = some r
 
 theorem loopsTo_nil (m : M) : LoopsTo mf m [] m := by
   intro n _

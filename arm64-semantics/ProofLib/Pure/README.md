@@ -29,7 +29,7 @@
   - `writeSlice (bs : List (BitVec 8)) (off : Nat) (patch : List (BitVec 8)) := bs.take off ++ patch ++ bs.drop (off + patch.length)`
   - Core laws: `readSlice_length`, `writeSlice_length`, `readSlice_writeSlice_same`, `readSlice_writeSlice_disjoint`, `writeSlice_writeSlice_same`, `writeSlice_singleton_eq_set`, `split_slice_three`
   - `++`-spine decomposition: `readSlice_append_left`, `readSlice_append_right`, `readSlice_append_span`, `readSlice_zero_exact`, `readSlice_zero_append_two`, `writeSlice_append_left`, `writeSlice_append_right`, `writeSlice_zero_append_two`
-- **128-bit / paired 64-bit bridge (`LDP`/`STP` ↔ `LDR Q`/`STR Q`)**: `leBytes128_eq_append_leBytes64`, `leBytes128_append64` (and `leBytes128_append`), `word128OfBytesLE_leBytes64_pair` (`_exact`, `_assoc`), `word64OfBytesLE_leBytes128_{lo,hi}` (`_append_lo`, `_append_hi`).
+- **128-bit / paired 64-bit bridge (`LDP`/`STP` ↔ `LDR Q`/`STR Q`)**: `leBytes128_eq_append_leBytes64`, `leBytes128_append64` (`@[simp]` alias `leBytes128_append_64`, plus `leBytes128_append`), `word128OfBytesLE_leBytes64_pair` (`_exact`, `_assoc`), `word64OfBytesLE_leBytes128_{lo,hi}` (`_append_lo`, `_append_hi`).
 - **ELF header prefix invariance**: `listGetByte_take`, `listReadU16LE_take`, `listReadU32LE_take`, `listReadU64LE_take`.
 
 ---
@@ -91,7 +91,7 @@ Lives in `namespace AtomSep.Pure.Protobuf` (paired with separation-logic cursor 
 
 ## 7. Scalar Bit-Operations, Width Casts, Big-Endian Codecs, & Constant-Time Primitives ([`BitOps.lean`](BitOps.lean))
 
-- **8/16/32/64-bit width casts & `ofNat` offset arithmetic ([`BitOps/Arith.lean`](BitOps/Arith.lean))**: `@[simp]` round-trips `trunc8_zext64`, `trunc16_zext64`, `trunc8_zext32`, plus `trunc32_zext64`, `trunc32_ofNat64`, `mov_w_orr_wzr_eq` (AArch64 `MOV Wd, Wm` / `ORR Wd, WZR, Wm` collapse), `bv64_add_ofNat` (`(a + BitVec.ofNat 64 m) + BitVec.ofNat 64 n = a + BitVec.ofNat 64 (m + n)`), `bv64_sub_ofNat` / `bv64_ofNat_sub` (`b ≤ a → BitVec.ofNat 64 a - BitVec.ofNat 64 b = BitVec.ofNat 64 (a - b)`).
+- **8/16/32/64-bit width casts & `ofNat` offset arithmetic ([`BitOps/Arith.lean`](BitOps/Arith.lean))**: `@[simp]` round-trips `trunc8_zext64`, `trunc16_zext64`, `trunc8_zext32`, plus non-`@[simp]` `trunc32_zext64`, `trunc32_ofNat64`, `mov_w_orr_wzr_eq` (AArch64 `MOV Wd, Wm` / `ORR Wd, WZR, Wm` collapse), and non-`@[simp]` offset folding `bv64_add_ofNat` (`(a + BitVec.ofNat 64 m) + BitVec.ofNat 64 n = a + BitVec.ofNat 64 (m + n)`), `bv64_sub_ofNat` / `bv64_ofNat_sub` (`b ≤ a → BitVec.ofNat 64 a - BitVec.ofNat 64 b = BitVec.ofNat 64 (a - b)`).
 - **Big-endian codecs ([`BitOps/Endian.lean`](BitOps/Endian.lean))**: `beBytes{16,32,64,128}`, `word{16,32,64,128}OfBytesBE`, length `@[simp]` lemmas, `beBytes*_eq_reverse_leBytes*` bridges, forward/reverse round-trips, and `beBytes{64,128}_append`.
 - **Byte-swaps (`bswap{16,32,64}`, [`BitOps/Endian.lean`](BitOps/Endian.lean))**: involutions, `leBytes*_bswap*` / `beBytes*_bswap*` endianness bridges, `bswap64_eq_reverse_bytes`, and bitwise homomorphisms (`xor`/`and`/`or`/`not`).
 - **Rotations & bit-reversal ([`BitOps/Rotate.lean`](BitOps/Rotate.lean))**: `BitVec.rotateLeft`/`rotateRight` group laws, shift-OR/shift-ADD/`EXTR` idioms (`ushr_or_shl_eq_rotateRight*`, `shl_or_ushr_eq_rotateLeft*`, `extr_self_eq_rotateRight`), `BitVec.reverse` algebra, and `swarBitRev{8,32,64}_eq_reverse`.

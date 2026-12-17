@@ -17,7 +17,6 @@ use std::path::PathBuf;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 enum Mode {
-    Leaf,
     Fn,
 }
 
@@ -56,7 +55,7 @@ struct Cli {
     /// Filter `--config` targets by `atom`, `fn_name`, or output stem (repeatable).
     #[arg(long)]
     only: Vec<String>,
-    /// Lifting mode: `fn` (default: stack frames, spills, allocas, calls, SIMD) or `leaf` (frameless zero-reloc).
+    /// Lifting mode: `fn` (stack frames, spills, allocas, calls, SIMD).
     #[arg(long, value_enum, default_value_t = Mode::Fn)]
     mode: Mode,
     /// Path to generated `*Atoms.lean` file.
@@ -137,6 +136,56 @@ struct Cli {
     /// proof skeletons (`--emit-skeleton`), and emit V2 `wpBlock` arm splits (`--split-arms`).
     #[arg(long, default_value_t = false)]
     v2: bool,
+    /// Enable ProofLib V4 mode (unified `vdec-core` + `vdec-arm64` pipeline): emits frozen-contract
+    /// Cert 1 (`L0+L1`, optionally sharded via `--shards`) and Cert 2 (`L2` composed + origin hints).
+    #[arg(long, default_value_t = false)]
+    v4: bool,
+    /// Leakage / effect-channel model for `--v4`: `erased` (default, 0 CT overhead) or `traced`.
+    #[arg(long = "v4-leak-model", default_value = "erased")]
+    v4_leak_model: String,
+    /// Optional explicit output path for `--v4` Cert 2 (`L2` composed module). Defaults to
+    /// `<Stem>Cert2.lean` alongside `--out` (or stdout if `--out` is omitted).
+    #[arg(long = "v4-cert2-out")]
+    v4_cert2_out: Option<PathBuf>,
+    /// Optional straight-line basic-block cap for `--v4` (`0` disables synthetic block splitting;
+    /// defaults to `64` under `--v4-atom-bridge` and `0` otherwise when omitted).
+    #[arg(long = "v4-max-block-insns")]
+    v4_max_block_insns: Option<usize>,
+    /// When `--v4` is sharded (`--shards N > 1`), derive `<fn>_l1_wf` in O(1) from shard proofs.
+    #[arg(long = "v4-wf-from-shards", default_value_t = false)]
+    v4_wf_from_shards: bool,
+    /// Emit placement-generic `ProofLib.Arm64.V4.Arm64AtomBridge` certificate (`checkArm64Atom` +
+    /// `arm64AtomBridge_abiLowerSoundTermTpidr[_syms]` + optional L2 `raiseFn`; implies `--v4`).
+    #[arg(long = "v4-atom-bridge", default_value_t = false)]
+    v4_atom_bridge: bool,
+    /// Disable L2 `raiseFn` emission under `--v4-atom-bridge` (emits L1 `<fn>_lowerSound` only).
+    #[arg(long = "v4-no-l2", default_value_t = false)]
+    v4_no_l2: bool,
+    /// Materialize L2 `V4Block` literals and kernel-checked `L2.checkRaise` certificates under
+    /// `--v4-atom-bridge`.
+    #[arg(long = "v4-l2-materialize", default_value_t = false)]
+    v4_l2_materialize: bool,
+    /// Disable `StoreCoalesce` in `L2Hints` under `--v4-atom-bridge`.
+    #[arg(long = "v4-no-l2-store-coalesce", default_value_t = false)]
+    v4_no_l2_store_coalesce: bool,
+    /// Emit `checkAtomNoTpidr` / `Arm64AbiLowerSoundTermNoTpidr` under `--v4-atom-bridge`
+    /// (zero `tpidrOwn` obligations for `MRS TPIDR_EL0`-free and `SVC #0`-free atoms).
+    #[arg(long = "v4-no-tpidr", default_value_t = false)]
+    v4_no_tpidr: bool,
+    /// Also emit `<fn>_lowerSoundWith` (`Arm64AbiLowerSoundTerm{Tpidr,NoTpidr}With`, exposing
+    /// `FrameChunksAbLayout` and polymorphic callee stack bounds) under `--v4-atom-bridge`.
+    #[arg(long = "v4-emit-with", default_value_t = false)]
+    v4_emit_with: bool,
+    /// Minimum `maxCalleeStack` budget (bytes, 16-byte aligned) for `--v4-atom-bridge`.
+    #[arg(long = "v4-max-callee-stack")]
+    v4_max_callee_stack: Option<u64>,
+    /// Per-callee `stackNeed` override for `--v4-atom-bridge` (`SYM:STACK`, repeatable).
+    #[arg(long = "v4-callee-stack", value_name = "SYM:STACK")]
+    v4_callee_stacks: Vec<String>,
+    /// Byte offset (decimal or `0x` hex) of a cold unreachable block (`dead := true`) for
+    /// `--v4-atom-bridge` (repeatable).
+    #[arg(long = "v4-dead-offset", value_name = "OFF")]
+    v4_dead_offsets: Vec<String>,
     /// Read-only listing of atoms in `--atoms <file>` (or configured targets in `--config <toml>`)
     /// with instruction count and quick ABI summary.
     #[arg(long, default_value_t = false)]
@@ -145,6 +194,10 @@ struct Cli {
     /// prints frame/alloca/ABI/callee/unreachable-block diagnostics and a ready-to-paste `[[fn]]` stanza.
     #[arg(long, default_value_t = false)]
     inspect: bool,
+    /// With `--inspect`, print the universal human-readable LowIR CFG/loop/pseudocode view to stdout
+    /// without writing any files.
+    #[arg(long, default_value_t = false)]
+    ir: bool,
     /// Require emitting a shallow Lean 4 `VDec.Extract` view (`<fn>Pure*`/`<fn>PureFuel*`);
     /// errors if the function is ineligible (`--mode fn`). By default, pure/state extraction is
     /// emitted automatically whenever the function is eligible.
@@ -243,6 +296,36 @@ struct Cli {
     /// Emit detailed Gate G2 atom list and full pure/RO/RW caller list in `--census` mode.
     #[arg(long, default_value_t = false)]
     census_detail: bool,
+    /// Run 5-metric instruction-weighted CFG corpus census (M1–M5) + float-branch prevalence.
+    #[arg(long, default_value_t = false)]
+    cfg_census: bool,
+    /// Repository root directory to recursively discover active `Generated/*Atoms.lean` suites
+    /// in `--cfg-census` mode (repeatable).
+    #[arg(long = "cfg-census-dir")]
+    cfg_census_dirs: Vec<PathBuf>,
+    /// Explicit `COHORT=PATH` `*Atoms.lean` suite entry in `--cfg-census` mode (repeatable).
+    #[arg(long = "cfg-census-cohort-atoms")]
+    cfg_census_cohort_atoms: Vec<String>,
+    /// Repository root directory to scan for manual join/cutpoint hints (`wpBlock`, `stopAt`,
+    /// `joins`) in `--cfg-census` mode (repeatable; optionally `LABEL=PATH`).
+    #[arg(long = "cfg-census-proof-root")]
+    cfg_census_proof_roots: Vec<String>,
+    /// Extra directory containing generated `*Decomp*.lean` IR files for resolving manual join
+    /// hints in `--cfg-census` mode (repeatable).
+    #[arg(long = "cfg-census-decomp-dir")]
+    cfg_census_decomp_dirs: Vec<PathBuf>,
+    /// Write machine-readable JSON output for `--cfg-census` to `<PATH>`.
+    #[arg(long = "cfg-census-json")]
+    cfg_census_json: Option<PathBuf>,
+    /// Run ProofLib V4 Gate 3 instruction-weighted liftability census across real ARM64 ELF binaries.
+    #[arg(long, default_value_t = false)]
+    v4_census: bool,
+    /// Named ELF binary `LABEL=PATH` (or `PATH`) to analyze in `--v4-census` mode (repeatable).
+    #[arg(long = "v4-census-elf")]
+    v4_census_elfs: Vec<String>,
+    /// Write machine-readable JSON output for `--v4-census` to `<PATH>`.
+    #[arg(long = "v4-census-json")]
+    v4_census_json: Option<PathBuf>,
     /// Run automated cross-optimization / source-to-binary equivalence analysis and emit a
     /// zero-TCB Lean 4 transfer certificate (`*Equiv.lean`) via `ProofLib.VDec.Transfer.AutoEquiv`.
     #[arg(long, default_value_t = false)]
@@ -578,6 +661,7 @@ struct BatchCache {
         (
             Vec<atoms::ParsedCodeAtom>,
             BTreeMap<String, String>,
+            BTreeMap<String, (String, u64)>,
             atoms::RodataStore,
         ),
     >,
@@ -592,6 +676,7 @@ impl BatchCache {
     ) -> Result<&(
         Vec<atoms::ParsedCodeAtom>,
         BTreeMap<String, String>,
+        BTreeMap<String, (String, u64)>,
         atoms::RodataStore,
     )> {
         let key = config::normalize_path(atoms_path);
@@ -607,7 +692,7 @@ impl BatchCache {
                 .unwrap_or_else(|| std::path::Path::new("."));
             let rodata = atoms::RodataStore::from_parsed(&data_atoms, &export_offsets, lean_dir);
             self.atoms
-                .insert(key.clone(), (parsed, export_map, rodata));
+                .insert(key.clone(), (parsed, export_map, export_offsets, rodata));
         }
         Ok(self.atoms.get(&key).unwrap())
     }
@@ -690,6 +775,12 @@ fn target_to_cli(
     oracle_paths: &[PathBuf],
     cli_noreturn_syms: &[String],
     cli_v2: bool,
+    cli_v4: bool,
+    cli_v4_atom_bridge: bool,
+    cli_v4_max_block_insns: Option<usize>,
+    cli_v4_no_tpidr: bool,
+    cli_v4_emit_with: bool,
+    cli_ir: bool,
     quiet: bool,
 ) -> Cli {
     let mut noreturn_syms = t.noreturn_syms;
@@ -726,7 +817,6 @@ fn target_to_cli(
         out_manifest: None,
         only: Vec::new(),
         mode: match t.mode {
-            config::ConfigMode::Leaf => Mode::Leaf,
             config::ConfigMode::Fn => Mode::Fn,
         },
         atoms: Some(t.atoms),
@@ -751,8 +841,27 @@ fn target_to_cli(
         allocas: t.allocas,
         max_block_insns: t.max_block_insns,
         v2: t.v2 || cli_v2,
+        v4: t.v4 || cli_v4 || t.v4_atom_bridge || cli_v4_atom_bridge,
+        v4_leak_model: t.v4_leak_model,
+        v4_cert2_out: t.v4_cert2_out,
+        v4_max_block_insns: cli_v4_max_block_insns.or(t.v4_max_block_insns_explicit),
+        v4_wf_from_shards: t.v4_wf_from_shards,
+        v4_atom_bridge: t.v4_atom_bridge || cli_v4_atom_bridge,
+        v4_no_l2: !t.v4_l2,
+        v4_l2_materialize: t.v4_l2_materialize,
+        v4_no_l2_store_coalesce: !t.v4_l2_store_coalesce,
+        v4_no_tpidr: t.v4_no_tpidr || cli_v4_no_tpidr,
+        v4_emit_with: t.v4_emit_with || cli_v4_emit_with,
+        v4_max_callee_stack: t.v4_max_callee_stack,
+        v4_callee_stacks: t.v4_callee_stacks,
+        v4_dead_offsets: t
+            .v4_dead_offsets
+            .into_iter()
+            .map(|o| format!("0x{o:x}"))
+            .collect(),
         list: false,
         inspect: false,
+        ir: cli_ir,
         emit_pure: t.pure_policy == config::PurePolicy::Require,
         no_pure: t.pure_policy == config::PurePolicy::Disable,
         emit_monadic: t.emit_monadic,
@@ -779,6 +888,15 @@ fn target_to_cli(
         census_atoms: Vec::new(),
         census_default: false,
         census_detail: false,
+        cfg_census: false,
+        cfg_census_dirs: Vec::new(),
+        cfg_census_cohort_atoms: Vec::new(),
+        cfg_census_proof_roots: Vec::new(),
+        cfg_census_decomp_dirs: Vec::new(),
+        cfg_census_json: None,
+        v4_census: false,
+        v4_census_elfs: Vec::new(),
+        v4_census_json: None,
         prove_equiv: false,
         src_atoms: None,
         src_atom: None,
@@ -857,8 +975,23 @@ fn equiv_target_to_cli(
         allocas: String::new(),
         max_block_insns: e.max_block_insns,
         v2: false,
+        v4: false,
+        v4_leak_model: "erased".to_string(),
+        v4_cert2_out: None,
+        v4_max_block_insns: None,
+        v4_wf_from_shards: false,
+        v4_atom_bridge: false,
+        v4_no_l2: false,
+        v4_l2_materialize: false,
+        v4_no_l2_store_coalesce: false,
+        v4_no_tpidr: false,
+        v4_emit_with: false,
+        v4_max_callee_stack: None,
+        v4_callee_stacks: Vec::new(),
+        v4_dead_offsets: Vec::new(),
         list: false,
         inspect: false,
+        ir: false,
         emit_pure: false,
         no_pure: false,
         emit_monadic: false,
@@ -885,6 +1018,15 @@ fn equiv_target_to_cli(
         census_atoms: Vec::new(),
         census_default: false,
         census_detail: false,
+        cfg_census: false,
+        cfg_census_dirs: Vec::new(),
+        cfg_census_cohort_atoms: Vec::new(),
+        cfg_census_proof_roots: Vec::new(),
+        cfg_census_decomp_dirs: Vec::new(),
+        cfg_census_json: None,
+        v4_census: false,
+        v4_census_elfs: Vec::new(),
+        v4_census_json: None,
         prove_equiv: true,
         src_atoms: Some(e.src_atoms),
         src_atom: Some(e.src_atom),
@@ -1115,11 +1257,16 @@ fn run_config_batch(cli: &Cli, cfg_path: &std::path::Path) -> Result<()> {
     }
 
     let shared_lenses_ref = batch.shared_lenses.as_ref();
+    let mut synth_targets: Vec<config::ResolvedTarget> = Vec::new();
     for target in batch.targets {
         if !target_matches_only(&target, &cli.only) {
             continue;
         }
         matched += 1;
+        if target.v4_synth.mode.is_synth_pipeline() {
+            synth_targets.push(target);
+            continue;
+        }
         let atom_label = target.atom.clone();
         let sub_cli = target_to_cli(
             target,
@@ -1127,15 +1274,36 @@ fn run_config_batch(cli: &Cli, cfg_path: &std::path::Path) -> Result<()> {
             &cli.oracle_paths,
             &cli.noreturn_syms,
             cli.v2,
+            cli.v4,
+            cli.v4_atom_bridge,
+            cli.v4_max_block_insns,
+            cli.v4_no_tpidr,
+            cli.v4_emit_with,
+            false,
             cli.quiet,
         );
-        let outs = run_single(&sub_cli, &mut cache).with_context(|| {
+        let outs = if sub_cli.v4 || sub_cli.v4_atom_bridge {
+            run_v4_outputs(&sub_cli)
+        } else {
+            run_single(&sub_cli, &mut cache)
+        }
+        .with_context(|| {
             format!(
                 "failed to decompile target `{}` from `{}`",
                 atom_label,
                 cfg_path.display()
             )
         })?;
+        all_outputs.extend(outs);
+    }
+    if !synth_targets.is_empty() {
+        let outs = v4_synth::driver::run_v4_synth_batch(&synth_targets, &batch.base_dir, cli.quiet)
+            .with_context(|| {
+                format!(
+                    "failed to synthesize V4 targets from `{}`",
+                    cfg_path.display()
+                )
+            })?;
         all_outputs.extend(outs);
     }
     for equiv_target in batch.equiv_targets {
@@ -1418,33 +1586,19 @@ fn quick_abi_summary(
     bytes: &[u8],
     all_atoms: &[atoms::ParsedCodeAtom],
     export_map: &BTreeMap<String, String>,
+    export_offsets: &BTreeMap<String, (String, u64)>,
     rodata: &atoms::RodataStore,
     lean_dir: &std::path::Path,
     dwarf_idx: &dwarf::DwarfIndex,
     oracle_idx: &llvm_oracle::OracleIndex,
+    entry_offset: usize,
 ) -> String {
-    if !atom.has_relocs {
-        if let Ok((args, _, rets, _, _, _)) = infer::infer_leaf_abi_with_oracle(
-            atom,
-            bytes,
-            export_map,
-            dwarf_idx,
-            oracle_idx,
-            None,
-            None,
-        ) {
-            return format!(
-                "leaf | args: {} -> ret: {}",
-                infer::fmt_reg_list(&args, "(none)"),
-                infer::fmt_reg_list(&rets, "(void)")
-            );
-        }
-    }
-    match infer::infer_fn_abi_with_vregs(
+    match infer::infer_fn_abi_with_vregs_and_offsets(
         atom,
         bytes,
         all_atoms,
         export_map,
+        export_offsets,
         rodata,
         lean_dir,
         dwarf_idx,
@@ -1457,7 +1611,7 @@ fn quick_abi_summary(
         &fn_lift::IndirectSigs::default(),
         64,
         &[],
-        0,
+        entry_offset,
         &std::collections::BTreeSet::new(),
     ) {
         Ok(abi) => format!(
@@ -1483,9 +1637,11 @@ fn run_list(cli: &Cli) -> Result<()> {
                 continue;
             }
             matched += 1;
-            let (atoms_ref, export_map_ref, rodata_ref) = cache.load_atoms(&t.atoms)?;
+            let (atoms_ref, export_map_ref, export_offsets_ref, rodata_ref) =
+                cache.load_atoms(&t.atoms)?;
             let atoms = atoms_ref.clone();
             let export_map = export_map_ref.clone();
+            let export_offsets = export_offsets_ref.clone();
             let rodata = rodata_ref.clone();
             let dwarf_idx = cache
                 .load_dwarf(&t.atoms, &t.dwarf_paths, t.no_dwarf)?
@@ -1495,22 +1651,33 @@ fn run_list(cli: &Cli) -> Result<()> {
             if let Ok(atom) = atoms::find_atom_with_exports(&atoms, &export_map, &t.atom) {
                 let bytes = atom.load_bytes(lean_dir)?;
                 let insns = bytes.len() / 4;
+                let entry_offset = if t.entry_offset != 0 {
+                    t.entry_offset
+                } else {
+                    atoms::resolve_export_entry_offset(&export_offsets, &atom.ident, &t.atom)
+                };
                 let abi_str = quick_abi_summary(
                     atom,
                     &bytes,
                     &atoms,
                     &export_map,
+                    &export_offsets,
                     &rodata,
                     lean_dir,
                     &dwarf_idx,
                     &oracle_idx,
+                    entry_offset,
                 );
                 let _ = writeln!(
                     out,
                     "  {:<32} {:>5} insns  [{}]  {}  -> {}",
                     atom.ident,
                     insns,
-                    if t.v2 { "v2" } else { "v1" },
+                    if t.v2 {
+                        "v2"
+                    } else {
+                        "v1"
+                    },
                     abi_str,
                     t.out.display()
                 );
@@ -1526,9 +1693,11 @@ fn run_list(cli: &Cli) -> Result<()> {
             );
         }
     } else if let Some(atoms_path) = cli.atoms.as_deref() {
-        let (atoms_ref, export_map_ref, rodata_ref) = cache.load_atoms(atoms_path)?;
+        let (atoms_ref, export_map_ref, export_offsets_ref, rodata_ref) =
+            cache.load_atoms(atoms_path)?;
         let atoms = atoms_ref.clone();
         let export_map = export_map_ref.clone();
+        let export_offsets = export_offsets_ref.clone();
         let rodata = rodata_ref.clone();
         let dwarf_idx = cache
             .load_dwarf(atoms_path, &cli.dwarf_paths, cli.no_dwarf)?
@@ -1546,15 +1715,19 @@ fn run_list(cli: &Cli) -> Result<()> {
         for atom in &atoms {
             let bytes = atom.load_bytes(lean_dir)?;
             let insns = bytes.len() / 4;
+            let entry_offset =
+                atoms::resolve_export_entry_offset(&export_offsets, &atom.ident, &atom.ident);
             let abi_str = quick_abi_summary(
                 atom,
                 &bytes,
                 &atoms,
                 &export_map,
+                &export_offsets,
                 &rodata,
                 lean_dir,
                 &dwarf_idx,
                 &oracle_idx,
+                entry_offset,
             );
             let _ = writeln!(
                 out,
@@ -1580,11 +1753,18 @@ fn inspect_one_atom(cli: &Cli, cache: &mut BatchCache) -> Result<String> {
         .as_deref()
         .ok_or_else(|| anyhow::anyhow!("--inspect requires `--atom <sym>` (or `--config <toml>`)"))?;
 
-    let (atoms_ref, export_map_ref, rodata_ref) = cache.load_atoms(atoms_path)?;
+    let (atoms_ref, export_map_ref, export_offsets_ref, rodata_ref) =
+        cache.load_atoms(atoms_path)?;
     let atoms = atoms_ref.clone();
     let export_map = export_map_ref.clone();
+    let export_offsets = export_offsets_ref.clone();
     let rodata = rodata_ref.clone();
     let atom = atoms::find_atom_with_exports(&atoms, &export_map, atom_query)?;
+    let entry_offset = if cli.entry_offset != 0 {
+        cli.entry_offset
+    } else {
+        atoms::resolve_export_entry_offset(&export_offsets, &atom.ident, atom_query)
+    };
     let lean_dir = atoms_path
         .parent()
         .unwrap_or_else(|| std::path::Path::new("."));
@@ -1624,11 +1804,12 @@ fn inspect_one_atom(cli: &Cli, cache: &mut BatchCache) -> Result<String> {
     let unreachable_blocks: std::collections::BTreeSet<usize> =
         cli.unreachable_blocks.iter().copied().collect();
 
-    let abi = infer::infer_fn_abi_with_vregs(
+    let abi = infer::infer_fn_abi_with_vregs_and_offsets(
         atom,
         &bytes,
         &atoms,
         &export_map,
+        &export_offsets,
         &rodata,
         lean_dir,
         &dwarf_idx,
@@ -1641,13 +1822,13 @@ fn inspect_one_atom(cli: &Cli, cache: &mut BatchCache) -> Result<String> {
         &explicit_indirect_sigs,
         cli.max_block_insns,
         &cli.noreturn_syms,
-        cli.entry_offset,
+        entry_offset,
         &unreachable_blocks,
     )?;
 
     let self_target = atoms::TargetRef::Atom {
         id_expr: format!("{}AtomId", atom.ident),
-        sec_off: cli.entry_offset as u64,
+        sec_off: entry_offset as u64,
     };
     let self_sig = abi
         .call_sigs
@@ -1688,7 +1869,7 @@ fn inspect_one_atom(cli: &Cli, cache: &mut BatchCache) -> Result<String> {
         &abi.override_returning,
         &rodata,
         Some(&self_sig),
-        cli.entry_offset,
+        entry_offset,
         &unreachable_blocks,
     )?;
     let dwarf_locals = abi
@@ -1702,14 +1883,64 @@ fn inspect_one_atom(cli: &Cli, cache: &mut BatchCache) -> Result<String> {
         &user_allocas,
         dwarf_locals,
     )?;
-    let hints_res = fn_lift::compute_fn_hints_with_masks_and_vregs(
+    let ssa_loc_order = if cli.ir {
+        fn_lift::SsaLocOrder::CanonicalReg
+    } else {
+        fn_lift::SsaLocOrder::FirstUse
+    };
+    let hints_res = fn_lift::compute_fn_hints_with_masks_vregs_and_order(
         &mut mach,
         layout.clone(),
         &abi.entry_args,
         &abi.entry_vargs,
         &abi.ret_regs,
         &abi.ret_vregs,
+        ssa_loc_order,
     );
+    if cli.ir {
+        let hints = hints_res?;
+        let ir = fn_lift::lift_fn(&mach, &hints)?;
+        let fn_name = cli.fn_name.as_deref().unwrap_or(&atom.ident);
+        let auto_dwarf = if cli.no_dwarf {
+            Vec::new()
+        } else {
+            dwarf::discover_dwarf_sources(atoms_path)
+        };
+        let mut cands: Vec<&str> = vec![&atom.debug_name, &atom.ident, fn_name];
+        for (exp_sym, exp_ident) in &export_map {
+            if exp_ident == &atom.ident && !cands.contains(&exp_sym.as_str()) {
+                cands.push(exp_sym.as_str());
+            }
+        }
+        let dwarf_hints_opt = if !cli.dwarf_paths.is_empty()
+            || !auto_dwarf.is_empty()
+            || cli.names.is_some()
+        {
+            dwarf_hints::resolve_hints_with_warnings(&dwarf_hints::HintInputs {
+                dwarf_path: None,
+                dwarf_paths: &cli.dwarf_paths,
+                auto_dwarf_paths: &auto_dwarf,
+                dwarf_fn: cli.dwarf_fn.as_deref(),
+                fn_candidates: cands,
+                names_override: cli.names.as_deref(),
+                layout_json_path: cli.layout_json.as_deref(),
+                struct_specs: &cli.struct_specs,
+                param_structs: &cli.param_structs,
+            })
+            .ok()
+            .map(|(h, _)| h)
+        } else {
+            None
+        };
+        return Ok(ir_pretty::format_ir_summary_with_dwarf(
+            fn_name,
+            &mach,
+            &hints,
+            &ir,
+            dwarf_hints_opt.as_ref(),
+            abi.matched_dwarf.as_ref(),
+        ));
+    }
     let lift_status = match &hints_res {
         Ok(h) => match fn_lift::lift_fn(&mach, h) {
             Ok(ir) => format!("ok ({} blocks, {} allocas)", ir.blocks.len(), ir.allocas.len()),
@@ -1895,6 +2126,12 @@ fn run_inspect(cli: &Cli) -> Result<()> {
                 &cli.oracle_paths,
                 &cli.noreturn_syms,
                 cli.v2,
+                cli.v4,
+                cli.v4_atom_bridge,
+                cli.v4_max_block_insns,
+                cli.v4_no_tpidr,
+                cli.v4_emit_with,
+                cli.ir,
                 true,
             );
             let report = inspect_one_atom(&sub_cli, &mut cache)?;
@@ -1915,22 +2152,576 @@ fn run_inspect(cli: &Cli) -> Result<()> {
     }
 }
 
+fn run_v4(cli: &Cli) -> Result<()> {
+    let _ = run_v4_outputs(cli)?;
+    Ok(())
+}
+
+fn run_v4_outputs(cli: &Cli) -> Result<Vec<PathBuf>> {
+    let atoms_path = cli
+        .atoms
+        .as_deref()
+        .ok_or_else(|| anyhow::anyhow!("--v4 requires --atoms <path>"))?;
+    let atom_query = cli
+        .atom
+        .as_deref()
+        .ok_or_else(|| anyhow::anyhow!("--v4 requires --atom <name>"))?;
+    let leak_model = vdec_core::leak::LeakModel::parse_str(&cli.v4_leak_model).ok_or_else(|| {
+        anyhow::anyhow!(
+            "invalid --v4-leak-model `{}` (expected `erased` or `traced`)",
+            cli.v4_leak_model
+        )
+    })?;
+
+    let src = fs::read_to_string(atoms_path)
+        .with_context(|| format!("reading atoms file {}", atoms_path.display()))?;
+    let parsed = atoms::parse_atoms_str(&src)
+        .with_context(|| format!("parsing atoms file {}", atoms_path.display()))?;
+    let data_atoms = atoms::parse_data_atoms_str(&src).unwrap_or_default();
+    let export_offsets = atoms::parse_export_offsets(&src);
+    let export_map = atoms::parse_export_sym_map(&src);
+    let atom = atoms::find_atom_with_exports(&parsed, &export_map, atom_query)
+        .with_context(|| format!("finding atom `{atom_query}` in {}", atoms_path.display()))?;
+    let entry_offset = if cli.entry_offset != 0 {
+        cli.entry_offset
+    } else {
+        atoms::resolve_export_entry_offset(&export_offsets, &atom.ident, atom_query)
+    };
+    let lean_dir = atoms_path
+        .parent()
+        .unwrap_or_else(|| std::path::Path::new("."));
+    let rodata = atoms::RodataStore::from_parsed(&data_atoms, &export_offsets, lean_dir);
+    let bytes = atom.load_bytes(lean_dir)?;
+
+    let reloc_map: BTreeMap<usize, &atoms::ParsedReloc> =
+        atom.relocs.iter().map(|r| (r.offset, r)).collect();
+    let jump_tables =
+        fn_lift::recover_v4_jump_tables_at(&bytes, entry_offset, &reloc_map, &rodata);
+
+    let relocs: Vec<vdec_core::isa::RelocInfo> = atom
+        .relocs
+        .iter()
+        .filter_map(|r| {
+            let (sym_name, is_local_atom) = match r.target.as_ref()? {
+                atoms::TargetRef::Sym { name, .. } => (name.clone(), false),
+                atoms::TargetRef::Atom { id_expr, .. } => (id_expr.clone(), true),
+            };
+            let kind = match r.kind {
+                atoms::RelocKind::Call26 | atoms::RelocKind::Jump26 => {
+                    vdec_core::isa::RelocKind::CallOrJump
+                }
+                atoms::RelocKind::AdrpHi21 => vdec_core::isa::RelocKind::PageHi,
+                atoms::RelocKind::AddLo12 => vdec_core::isa::RelocKind::PageLoAdd,
+                atoms::RelocKind::Ldst8Lo12
+                | atoms::RelocKind::Ldst16Lo12
+                | atoms::RelocKind::Ldst32Lo12
+                | atoms::RelocKind::Ldst64Lo12 => vdec_core::isa::RelocKind::PageLoMem,
+                atoms::RelocKind::AdrGotPage => vdec_core::isa::RelocKind::GotPage,
+                atoms::RelocKind::Ld64GotLo12Nc => vdec_core::isa::RelocKind::GotLoLoad,
+                atoms::RelocKind::Ldst128Lo12 | atoms::RelocKind::Other(_) => {
+                    vdec_core::isa::RelocKind::Generic
+                }
+            };
+            Some(vdec_core::isa::RelocInfo {
+                offset: r.offset as u64,
+                sym_name,
+                addend: r.addend,
+                is_local_atom,
+                kind,
+            })
+        })
+        .collect();
+
+    let fn_name = cli
+        .fn_name
+        .clone()
+        .unwrap_or_else(|| atom.ident.trim_end_matches("Atom").to_string());
+    let namespace = cli
+        .namespace
+        .clone()
+        .or_else(|| {
+            cli.out
+                .as_deref()
+                .and_then(|p| infer::infer_lean_module(p).ok())
+        })
+        .unwrap_or_else(|| "VDec.V4.Generated".to_string());
+
+    let lift_cfg = vdec_core::isa::V4LiftConfig {
+        leak_model,
+        ..vdec_core::isa::V4LiftConfig::default()
+    };
+    let mut cc_registry = vdec_core::call_conv::CallConvRegistry::new();
+    let explicit_call_sigs = parse_call_sigs(&cli.call_sigs)?;
+    let explicit_indirect_sigs = parse_indirect_sigs(&cli.indirect_sigs)?;
+
+    // Auto-infer entry ABI + sibling callee conventions when possible, honoring explicit CLI overrides.
+    let inferred_abi = infer::infer_fn_abi_with_vregs_and_offsets(
+        atom,
+        &bytes,
+        &parsed,
+        &export_map,
+        &export_offsets,
+        &rodata,
+        lean_dir,
+        &dwarf::DwarfIndex::default(),
+        &llvm_oracle::OracleIndex::default(),
+        None,
+        None,
+        None,
+        None,
+        &explicit_call_sigs,
+        &explicit_indirect_sigs,
+        cli.max_block_insns,
+        &cli.noreturn_syms,
+        entry_offset,
+        &std::collections::BTreeSet::new(),
+    )
+    .ok();
+
+    let mut noreturn_keys: std::collections::BTreeSet<String> =
+        cli.noreturn_syms.iter().cloned().collect();
+    if let Some(abi) = &inferred_abi {
+        for nr_target in &abi.extra_noreturn {
+            match nr_target {
+                atoms::TargetRef::Sym { name, .. } => {
+                    noreturn_keys.insert(name.clone());
+                }
+                atoms::TargetRef::Atom { id_expr, .. } => {
+                    noreturn_keys.insert(id_expr.clone());
+                }
+            }
+        }
+        for cs in &abi.call_sigs {
+            let sym_key = match &cs.target {
+                atoms::TargetRef::Sym { name, .. } => name.clone(),
+                atoms::TargetRef::Atom { id_expr, .. } => id_expr.clone(),
+            };
+            let cc = vdec_arm64::aapcs64_call_conv(
+                format!(
+                    "aapcs64_{}_{}_{}_{}{}",
+                    cs.arg_count,
+                    cs.ret_count,
+                    cs.varg_count,
+                    cs.vret_count,
+                    if cs.uses_sret { "_sret" } else { "" }
+                ),
+                cs.arg_count,
+                cs.ret_count,
+                cs.varg_count,
+                cs.vret_count,
+                cs.uses_sret,
+            );
+            let is_noreturn = noreturn_keys.contains(&sym_key)
+                || vdec_core::call_conv::lookup_builtin_libc_arity(&sym_key)
+                    .is_some_and(|(_, _, nr)| nr);
+            cc_registry.register(
+                sym_key,
+                vdec_core::call_conv::InferredCallConv {
+                    cc,
+                    source: vdec_core::call_conv::CallConvSource::SameModule,
+                    is_noreturn,
+                },
+            );
+        }
+    }
+    // Explicit `--call-sig` entries always register directly (even when ABI inference fails
+    // or for tail-call `.jump26` targets).
+    for cs in &explicit_call_sigs {
+        let sym_key = match &cs.target {
+            atoms::TargetRef::Sym { name, .. } => name.clone(),
+            atoms::TargetRef::Atom { id_expr, .. } => id_expr.clone(),
+        };
+        let cc = vdec_arm64::aapcs64_call_conv(
+            format!(
+                "aapcs64_{}_{}_{}_{}{}",
+                cs.arg_count,
+                cs.ret_count,
+                cs.varg_count,
+                cs.vret_count,
+                if cs.uses_sret { "_sret" } else { "" }
+            ),
+            cs.arg_count,
+            cs.ret_count,
+            cs.varg_count,
+            cs.vret_count,
+            cs.uses_sret,
+        );
+        let is_noreturn = noreturn_keys.contains(&sym_key)
+            || vdec_core::call_conv::lookup_builtin_libc_arity(&sym_key)
+                .is_some_and(|(_, _, nr)| nr);
+        cc_registry.register(
+            sym_key,
+            vdec_core::call_conv::InferredCallConv {
+                cc,
+                source: vdec_core::call_conv::CallConvSource::Explicit,
+                is_noreturn,
+            },
+        );
+    }
+    for sym_key in &noreturn_keys {
+        if cc_registry.get(sym_key).is_none() {
+            let source = if cli.noreturn_syms.iter().any(|s| s == sym_key) {
+                vdec_core::call_conv::CallConvSource::Explicit
+            } else {
+                vdec_core::call_conv::CallConvSource::SameModule
+            };
+            cc_registry.register(
+                sym_key.clone(),
+                vdec_core::call_conv::InferredCallConv {
+                    cc: vdec_arm64::aapcs64_call_conv("aapcs64_0_0", 0, 0, 0, 0, false),
+                    source,
+                    is_noreturn: true,
+                },
+            );
+        }
+    }
+
+    let entry_cc = {
+        let cli_args = cli
+            .args
+            .as_deref()
+            .map(parse_reg_list)
+            .transpose()?;
+        let cli_rets = cli
+            .ret
+            .as_deref()
+            .map(parse_reg_list)
+            .transpose()?;
+        let to_locs = |gprs: &[u8], vregs: &[u8]| -> Vec<vdec_arm64::Arm64Loc> {
+            let mut locs = Vec::with_capacity(gprs.len() + vregs.len());
+            for &g in gprs {
+                if g < 31 {
+                    locs.push(vdec_arm64::Arm64Loc::X(g));
+                }
+            }
+            for &v in vregs {
+                if v < 32 {
+                    locs.push(vdec_arm64::Arm64Loc::V(v));
+                }
+            }
+            locs
+        };
+        match (&cli_args, &cli_rets, &inferred_abi) {
+            (Some(a), Some(r), _) => Some(vdec_arm64::aapcs64_from_locs(
+                format!("{fn_name}_entry_cc"),
+                to_locs(&a.gprs, &a.vregs),
+                to_locs(&r.gprs, &r.vregs),
+            )),
+            (Some(a), None, Some(abi)) => Some(vdec_arm64::aapcs64_from_locs(
+                format!("{fn_name}_entry_cc"),
+                to_locs(&a.gprs, &a.vregs),
+                to_locs(&abi.ret_regs, &abi.ret_vregs),
+            )),
+            (None, Some(r), Some(abi)) => Some(vdec_arm64::aapcs64_from_locs(
+                format!("{fn_name}_entry_cc"),
+                to_locs(&abi.entry_args, &abi.entry_vargs),
+                to_locs(&r.gprs, &r.vregs),
+            )),
+            (Some(a), None, None) => Some(vdec_arm64::aapcs64_from_locs(
+                format!("{fn_name}_entry_cc"),
+                to_locs(&a.gprs, &a.vregs),
+                vec![vdec_arm64::Arm64Loc::X(0)],
+            )),
+            (None, Some(r), None) => Some(vdec_arm64::aapcs64_from_locs(
+                format!("{fn_name}_entry_cc"),
+                vec![vdec_arm64::Arm64Loc::X(0), vdec_arm64::Arm64Loc::X(1)],
+                to_locs(&r.gprs, &r.vregs),
+            )),
+            (None, None, Some(abi)) => Some(vdec_arm64::aapcs64_from_locs(
+                format!("{fn_name}_entry_cc"),
+                to_locs(&abi.entry_args, &abi.entry_vargs),
+                to_locs(&abi.ret_regs, &abi.ret_vregs),
+            )),
+            (None, None, None) => None,
+        }
+    };
+
+    let effective_v4_max_block_insns = cli.v4_max_block_insns.unwrap_or(if cli.v4_atom_bridge {
+        config::DEFAULT_V4_ATOM_BRIDGE_MAX_BLOCK_INSNS
+    } else {
+        0
+    });
+
+    if cli.v4_atom_bridge {
+        let mut dead_offsets = std::collections::BTreeSet::new();
+        for raw_off in &cli.v4_dead_offsets {
+            let off = parse_u64_or_hex(raw_off)
+                .with_context(|| format!("invalid --v4-dead-offset `{raw_off}`"))?;
+            if off % 4 != 0 {
+                bail!("--v4-dead-offset 0x{off:x} must be 4-byte aligned");
+            }
+            dead_offsets.insert(off);
+        }
+        let mut callee_stacks = BTreeMap::new();
+        for raw_cs in &cli.v4_callee_stacks {
+            let (raw_key, raw_stack) = raw_cs.rsplit_once(':').ok_or_else(|| {
+                anyhow::anyhow!(
+                    "invalid --v4-callee-stack `{raw_cs}` (expected `SYM:STACK` or `atom:ID:STACK`)"
+                )
+            })?;
+            let stack = parse_u64_or_hex(raw_stack.trim())
+                .with_context(|| format!("invalid stack size in --v4-callee-stack `{raw_cs}`"))?;
+            let key = raw_key
+                .trim()
+                .strip_prefix("atom:")
+                .unwrap_or(raw_key.trim())
+                .to_string();
+            callee_stacks.insert(key, stack);
+        }
+        let max_callee_stack = cli
+            .v4_max_callee_stack
+            .unwrap_or(cli.max_callee_stack as u64);
+        if max_callee_stack % 16 != 0 {
+            bail!(
+                "--v4-max-callee-stack {} must be 16-byte aligned",
+                max_callee_stack
+            );
+        }
+
+        let target_ref_by_off: BTreeMap<u64, String> = atom
+            .relocs
+            .iter()
+            .filter_map(|r| Some((r.offset as u64, r.target.as_ref()?.to_lean())))
+            .collect();
+        let atom_import = match cli.atom_import.clone() {
+            Some(imp) => imp,
+            None => infer::infer_lean_module(atoms_path)
+                .unwrap_or_else(|_| "Generated.Atoms".to_string()),
+        };
+        let default_expr = format!("{}Atom", atom.ident);
+        let atom_expr = cli
+            .atom_expr
+            .clone()
+            .unwrap_or(default_expr);
+        let mut extra_opens = cli.extra_opens.clone();
+        if let Some(atom_ns) = &atom.namespace
+            && atom_ns != &namespace
+            && !extra_opens.iter().any(|o| o == atom_ns)
+        {
+            extra_opens.push(atom_ns.clone());
+        }
+
+        let eff_indirect_sigs = inferred_abi
+            .as_ref()
+            .map(|abi| &abi.indirect_sigs)
+            .unwrap_or(&explicit_indirect_sigs);
+        let arm64_indirect_sigs = vdec_arm64::Arm64IndirectSigs {
+            blr_by_off: eff_indirect_sigs
+                .blr_by_off
+                .iter()
+                .map(|(&off, &sig)| (off as u64, sig))
+                .collect(),
+            blr_default: eff_indirect_sigs.blr_default,
+            tail_br_by_off: eff_indirect_sigs
+                .tail_br_by_off
+                .iter()
+                .map(|(&off, &args)| (off as u64, args))
+                .collect(),
+            tail_br_default: eff_indirect_sigs.tail_br_default,
+        };
+
+        let lifted = vdec_arm64::lift_arm64_v4_atom_bridge_with_indirect_sigs(
+            &fn_name,
+            &bytes,
+            entry_offset as u64,
+            &relocs,
+            entry_cc,
+            &cc_registry,
+            None,
+            jump_tables,
+            effective_v4_max_block_insns,
+            dead_offsets,
+            arm64_indirect_sigs,
+            &lift_cfg,
+        )?;
+
+        let module_prefix = match cli.out.as_deref() {
+            Some(out_path) => infer::infer_lean_module(out_path).unwrap_or_else(|_| {
+                let stem = out_path
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("V4");
+                format!("{namespace}.{stem}")
+            }),
+            None => format!("{namespace}.{fn_name}V4"),
+        };
+        let materialized_l2_blocks = if !cli.v4_no_l2 && cli.v4_l2_materialize {
+            Some(v4_synth::l2_raise::materialize_vdec_l2_blocks(
+                &lifted.l1_fn,
+                !cli.v4_no_l2_store_coalesce,
+            )?)
+        } else {
+            None
+        };
+        let ab_cfg = vdec_core::emit_v4::AtomBridgeEmitConfig {
+            namespace: namespace.clone(),
+            fn_ident: fn_name.clone(),
+            atom_import,
+            atom_expr,
+            extra_imports: cli.extra_imports.clone(),
+            extra_opens,
+            shards: cli.shards.max(1),
+            module_prefix,
+            emit_l2: !cli.v4_no_l2,
+            l2_store_coalesce: !cli.v4_no_l2_store_coalesce,
+            materialized_l2_blocks,
+            no_tpidr: cli.v4_no_tpidr,
+            emit_with: cli.v4_emit_with,
+            has_jump26_reloc: atom
+                .relocs
+                .iter()
+                .any(|r| r.kind == atoms::RelocKind::Jump26),
+            max_callee_stack,
+            callee_stacks,
+            target_ref_by_off,
+        };
+        let emitted = vdec_arm64::emit_arm64_v4_atom_bridge(&lifted, &ab_cfg);
+
+        let mut outputs = Vec::new();
+        if let Some(out_path) = cli.out.as_deref() {
+            if let Some(single) = &emitted.single {
+                config::write_if_changed(out_path, single)?;
+                config::cleanup_stale_shards(out_path, None)?;
+                outputs.push(out_path.to_path_buf());
+            } else if let Some(sharded) = &emitted.sharded {
+                let stem = out_path
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("V4");
+                let shard_dir = out_path
+                    .parent()
+                    .unwrap_or_else(|| std::path::Path::new("."))
+                    .join(stem);
+                let meta_path = shard_dir.join("Meta.lean");
+                config::write_if_changed(&meta_path, &sharded.meta)?;
+                outputs.push(meta_path);
+                for (si, body) in sharded.shards.iter().enumerate() {
+                    let shard_path = shard_dir.join(format!("Shard{si}.lean"));
+                    config::write_if_changed(&shard_path, body)?;
+                    outputs.push(shard_path);
+                }
+                config::cleanup_stale_shards(out_path, Some(sharded.shards.len()))?;
+                config::write_if_changed(out_path, &sharded.top)?;
+                outputs.push(out_path.to_path_buf());
+            }
+        } else if let Some(single) = &emitted.single {
+            println!("{single}");
+        } else if let Some(sharded) = &emitted.sharded {
+            println!("{}", sharded.top);
+        }
+        return Ok(outputs);
+    }
+
+    let lifted = vdec_arm64::lift_arm64_v4_with_options(
+        &fn_name,
+        &bytes,
+        entry_offset as u64,
+        &relocs,
+        entry_cc,
+        &cc_registry,
+        None,
+        jump_tables,
+        effective_v4_max_block_insns,
+        &lift_cfg,
+    )?;
+
+    let cert1_prefix = match cli.out.as_deref() {
+        Some(out_path) => infer::infer_lean_module(out_path).unwrap_or_else(|_| {
+            let stem = out_path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("Cert1");
+            format!("{namespace}.{stem}")
+        }),
+        None => format!("{namespace}.{fn_name}Cert1"),
+    };
+    let mut emit_cfg = vdec_arm64::arm64_v4_emit_config(
+        namespace.clone(),
+        fn_name.clone(),
+        leak_model,
+        cli.shards.max(1),
+        cert1_prefix,
+    );
+    emit_cfg.wf_from_shards = cli.v4_wf_from_shards;
+    let emitted = vdec_arm64::emit_arm64_v4_certs(&lifted, &emit_cfg);
+
+    let mut outputs = Vec::new();
+    if let Some(out_path) = cli.out.as_deref() {
+        if let Some(single) = &emitted.cert1_single {
+            config::write_if_changed(out_path, single)?;
+            config::cleanup_stale_shards(out_path, None)?;
+            outputs.push(out_path.to_path_buf());
+        } else if let Some(sharded) = &emitted.cert1_sharded {
+            let stem = out_path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("Cert1");
+            let shard_dir = out_path
+                .parent()
+                .unwrap_or_else(|| std::path::Path::new("."))
+                .join(stem);
+            let meta_path = shard_dir.join("Meta.lean");
+            config::write_if_changed(&meta_path, &sharded.meta)?;
+            outputs.push(meta_path);
+            for (si, body) in sharded.shards.iter().enumerate() {
+                let shard_path = shard_dir.join(format!("Shard{si}.lean"));
+                config::write_if_changed(&shard_path, body)?;
+                outputs.push(shard_path);
+            }
+            config::cleanup_stale_shards(out_path, Some(sharded.shards.len()))?;
+            config::write_if_changed(out_path, &sharded.top)?;
+            outputs.push(out_path.to_path_buf());
+        }
+        let cert2_path = cli
+            .v4_cert2_out
+            .clone()
+            .unwrap_or_else(|| config::v4_cert2_path_for(out_path));
+        config::write_if_changed(&cert2_path, &emitted.cert2)?;
+        outputs.push(cert2_path);
+    } else {
+        if let Some(single) = &emitted.cert1_single {
+            println!("{single}");
+        } else if let Some(sharded) = &emitted.cert1_sharded {
+            println!("{}", sharded.top);
+        }
+        println!("-- === CERT 2 ===");
+        println!("{}", emitted.cert2);
+    }
+
+    Ok(outputs)
+}
+
 fn run(cli: Cli) -> Result<()> {
     if cli.list {
-        if cli.inspect || cli.census || cli.prove_equiv || cli.plan || cli.emit_shared_lenses {
-            bail!("--list cannot be combined with --inspect, --census, --prove-equiv, --plan, or --emit-shared-lenses");
+        if cli.inspect
+            || cli.census
+            || cli.cfg_census
+            || cli.prove_equiv
+            || cli.plan
+            || cli.emit_shared_lenses
+        {
+            bail!(
+                "--list cannot be combined with --inspect, --census, --cfg-census, --prove-equiv, --plan, or --emit-shared-lenses"
+            );
         }
         return run_list(&cli);
     }
     if cli.inspect {
-        if cli.census || cli.prove_equiv || cli.plan || cli.emit_shared_lenses {
-            bail!("--inspect cannot be combined with --census, --prove-equiv, --plan, or --emit-shared-lenses");
+        if cli.census
+            || cli.cfg_census
+            || cli.prove_equiv
+            || cli.plan
+            || cli.emit_shared_lenses
+        {
+            bail!(
+                "--inspect cannot be combined with --census, --cfg-census, --prove-equiv, --plan, or --emit-shared-lenses"
+            );
         }
         return run_inspect(&cli);
     }
     if let Some(cfg_path) = cli.config.as_deref() {
-        if cli.census {
-            bail!("--config cannot be combined with --census");
+        if cli.census || cli.cfg_census {
+            bail!("--config cannot be combined with --census or --cfg-census");
         }
         if cli.prove_equiv {
             bail!("--config cannot be combined with --prove-equiv");
@@ -1948,6 +2739,10 @@ fn run(cli: Cli) -> Result<()> {
             bail!("--out-manifest cannot be combined with --only");
         }
         return run_config_batch(&cli, cfg_path);
+    }
+
+    if cli.v4 || cli.v4_atom_bridge {
+        return run_v4(&cli);
     }
 
     if cli.base_dir.is_some() || cli.out_manifest.is_some() || !cli.only.is_empty() {
@@ -1978,11 +2773,122 @@ fn run(cli: Cli) -> Result<()> {
     }
 
     if cli.prove_equiv {
-        if cli.census {
-            bail!("--prove-equiv cannot be combined with --census");
+        if cli.census || cli.cfg_census {
+            bail!("--prove-equiv cannot be combined with --census or --cfg-census");
         }
         let mut cache = BatchCache::default();
         let _ = run_prove_equiv(&cli, &mut cache)?;
+        return Ok(());
+    }
+
+    if cli.v4_census {
+        let leak_model =
+            vdec_core::leak::LeakModel::parse_str(&cli.v4_leak_model).ok_or_else(|| {
+                anyhow::anyhow!(
+                    "invalid --v4-leak-model `{}` (expected `erased` or `traced`)",
+                    cli.v4_leak_model
+                )
+            })?;
+        let mut entries = Vec::with_capacity(cli.v4_census_elfs.len());
+        for spec in &cli.v4_census_elfs {
+            entries.push(v4_census::parse_labeled_elf_spec(spec)?);
+        }
+        if entries.is_empty() {
+            bail!("--v4-census requires at least one --v4-census-elf LABEL=PATH");
+        }
+        let report = v4_census::run_multi_elf_v4_census(&entries, leak_model)?;
+        if let Some(json_path) = &cli.v4_census_json {
+            let json = serde_json::to_string_pretty(&report)?;
+            fs::write(json_path, json)?;
+        }
+        let md = v4_census::format_v4_census_markdown(&report);
+        if let Some(out_path) = &cli.out {
+            fs::write(out_path, &md)?;
+        } else {
+            print!("{md}");
+        }
+        return Ok(());
+    }
+
+    if cli.cfg_census {
+        if cli.census {
+            bail!("--cfg-census cannot be combined with --census");
+        }
+        let mut entries: Vec<(String, String, PathBuf)> = Vec::new();
+        for dir in &cli.cfg_census_dirs {
+            entries.extend(census::discover_atoms_in_dir(dir));
+        }
+        for spec in &cli.cfg_census_cohort_atoms {
+            let (cohort, path_str) = spec
+                .split_once('=')
+                .ok_or_else(|| anyhow::anyhow!("--cfg-census-cohort-atoms expects COHORT=PATH, got `{spec}`"))?;
+            let path = PathBuf::from(path_str);
+            let suite = path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .map(|s| s.strip_suffix("Atoms").unwrap_or(s).to_string())
+                .unwrap_or_else(|| path_str.to_string());
+            entries.push((cohort.to_string(), suite, path));
+        }
+        for p in &cli.census_atoms {
+            let suite = p
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .map(|s| s.strip_suffix("Atoms").unwrap_or(s).to_string())
+                .unwrap_or_else(|| p.to_string_lossy().to_string());
+            entries.push(("explicit".to_string(), suite, p.clone()));
+        }
+        if let Some(p) = cli.atoms {
+            let suite = p
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .map(|s| s.strip_suffix("Atoms").unwrap_or(s).to_string())
+                .unwrap_or_else(|| p.to_string_lossy().to_string());
+            entries.push(("explicit".to_string(), suite, p));
+        }
+        if cli.census_default {
+            for (label, rel) in census::DEFAULT_CENSUS_SUITES {
+                entries.push(("default".to_string(), (*label).to_string(), PathBuf::from(rel)));
+            }
+        }
+        if entries.is_empty() {
+            bail!(
+                "--cfg-census requires --cfg-census-dir <DIR>, --cfg-census-cohort-atoms COHORT=PATH, --census-atoms <PATH>, --atoms <PATH>, or --census-default"
+            );
+        }
+        let proof_roots: Vec<(String, PathBuf)> = cli
+            .cfg_census_proof_roots
+            .iter()
+            .map(|s| {
+                if let Some((lbl, p)) = s.split_once('=') {
+                    (lbl.to_string(), PathBuf::from(p))
+                } else {
+                    let p = PathBuf::from(s);
+                    let lbl = p
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .unwrap_or("repo")
+                        .to_string();
+                    (lbl, p)
+                }
+            })
+            .collect();
+        let (md, report) =
+            census::run_cfg_census(&entries, &proof_roots, &cli.cfg_census_decomp_dirs)?;
+        if let Some(json_path) = cli.cfg_census_json {
+            if let Some(parent) = json_path.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            fs::write(&json_path, serde_json::to_string_pretty(&report)?)?;
+        }
+        if let Some(out_path) = cli.out {
+            if let Some(parent) = out_path.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            fs::write(&out_path, md)?;
+        } else {
+            print!("{}", md);
+        }
         return Ok(());
     }
 
@@ -2038,11 +2944,18 @@ fn run_single(cli: &Cli, cache: &mut BatchCache) -> Result<Vec<PathBuf>> {
         },
     };
 
-    let (atoms_ref, export_map_ref, rodata_ref) = cache.load_atoms(atoms_path)?;
+    let (atoms_ref, export_map_ref, export_offsets_ref, rodata_ref) =
+        cache.load_atoms(atoms_path)?;
     let atoms = atoms_ref.clone();
     let export_map = export_map_ref.clone();
+    let export_offsets = export_offsets_ref.clone();
     let rodata = rodata_ref.clone();
     let atom = atoms::find_atom_with_exports(&atoms, &export_map, atom_query)?;
+    let entry_offset = if cli.entry_offset != 0 {
+        cli.entry_offset
+    } else {
+        atoms::resolve_export_entry_offset(&export_offsets, &atom.ident, atom_query)
+    };
     let lean_dir = atoms_path
         .parent()
         .unwrap_or_else(|| std::path::Path::new("."));
@@ -2100,76 +3013,6 @@ fn run_single(cli: &Cli, cache: &mut BatchCache) -> Result<Vec<PathBuf>> {
     }
 
     let lean_src = match cli.mode {
-        Mode::Leaf => {
-            if cli.emit_pure
-                || cli.emit_monadic
-                || cli.emit_high
-                || cli.typed_calls
-                || cli.emit_lenses
-                || cli.emit_skeleton
-                || cli.skeleton_out.is_some()
-                || cli.bv_oracle
-                || cli.synth_invariants
-                || cli.synth_json.is_some()
-            {
-                bail!("--emit-pure/--emit-monadic/--emit-high/--typed-calls/--emit-lenses/--emit-skeleton/--bv-oracle/--synth-invariants are only supported with --mode fn");
-            }
-            if atom.has_relocs {
-                bail!(
-                    "atom `{}` has relocations (omit `--mode leaf` or pass `--mode fn` for functions with calls/frames)",
-                    atom.ident
-                );
-            }
-            let (entry_args, args_src, ret_regs, ret_src, matched_dwarf, matched_oracle) =
-                infer::infer_leaf_abi_with_oracle(
-                    atom,
-                    &bytes,
-                    &export_map,
-                    &dwarf_idx,
-                    &oracle_idx,
-                    explicit_args,
-                    explicit_ret,
-                )?;
-            let emit_cfg = emit::EmitConfig {
-                namespace: &namespace,
-                fn_name,
-                atom_import: &atom_import,
-                atom_expr,
-                debug_name: &atom.debug_name,
-                extra_imports: &cli.extra_imports,
-                extra_opens: &extra_opens,
-            };
-            let mach = cfg::build_mach_cfg(&bytes)?;
-            let hints = cfg::compute_leaf_hints(&mach, &entry_args, &ret_regs)?;
-            let ir = lift::lift_leaf(&mach, &hints)?;
-            if !cli.quiet {
-                eprintln!(
-                    "arm64-decompile: `{}Atom` ({}{} -> {}{})",
-                    atom.ident,
-                    atom_import,
-                    if atom_import_inferred { " [auto]" } else { "" },
-                    namespace,
-                    if namespace_inferred { " [auto]" } else { "" },
-                );
-                if let Some(ll) = &matched_oracle {
-                    eprintln!("  oracle: matched LLVM `{}`", ll.name);
-                }
-                if let Some(dw) = &matched_dwarf {
-                    eprintln!("  dwarf: {} (matched `{}`)", dw.source, dw.display_name);
-                }
-                eprintln!(
-                    "  args:  {} ({})",
-                    infer::fmt_reg_list(&entry_args, "(none)"),
-                    args_src
-                );
-                eprintln!(
-                    "  ret:   {} ({})",
-                    infer::fmt_reg_list(&ret_regs, "(void)"),
-                    ret_src
-                );
-            }
-            emit::emit_lean_module(&emit_cfg, &mach, &hints, &ir)
-        }
         Mode::Fn => {
             if cli.max_callee_stack % 16 != 0 {
                 bail!(
@@ -2183,11 +3026,12 @@ fn run_single(cli: &Cli, cache: &mut BatchCache) -> Result<Vec<PathBuf>> {
             let unreachable_blocks: std::collections::BTreeSet<usize> =
                 cli.unreachable_blocks.iter().copied().collect();
 
-            let abi = infer::infer_fn_abi_with_vregs(
+            let abi = infer::infer_fn_abi_with_vregs_and_offsets(
                 atom,
                 &bytes,
                 &atoms,
                 &export_map,
+                &export_offsets,
                 &rodata,
                 lean_dir,
                 &dwarf_idx,
@@ -2200,13 +3044,13 @@ fn run_single(cli: &Cli, cache: &mut BatchCache) -> Result<Vec<PathBuf>> {
                 &explicit_indirect_sigs,
                 cli.max_block_insns,
                 &cli.noreturn_syms,
-                cli.entry_offset,
+                entry_offset,
                 &unreachable_blocks,
             )?;
 
             let self_target = atoms::TargetRef::Atom {
                 id_expr: format!("{}AtomId", atom.ident),
-                sec_off: cli.entry_offset as u64,
+                sec_off: entry_offset as u64,
             };
             let self_sig = abi
                 .call_sigs
@@ -2247,7 +3091,7 @@ fn run_single(cli: &Cli, cache: &mut BatchCache) -> Result<Vec<PathBuf>> {
                 &abi.override_returning,
                 &rodata,
                 Some(&self_sig),
-                cli.entry_offset,
+                entry_offset,
                 &unreachable_blocks,
             )?;
             let dwarf_locals = abi
@@ -2261,13 +3105,15 @@ fn run_single(cli: &Cli, cache: &mut BatchCache) -> Result<Vec<PathBuf>> {
                 &user_allocas,
                 dwarf_locals,
             )?;
-            let hints = fn_lift::compute_fn_hints_with_masks_and_vregs(
+            let effective_v2 = cli.v2;
+            let hints = fn_lift::compute_fn_hints_with_masks_vregs_and_order(
                 &mut mach,
                 layout,
                 &abi.entry_args,
                 &abi.entry_vargs,
                 &abi.ret_regs,
                 &abi.ret_vregs,
+                fn_lift::SsaLocOrder::FirstUse,
             )
                 .with_context(|| {
                     format!(
@@ -2294,7 +3140,7 @@ fn run_single(cli: &Cli, cache: &mut BatchCache) -> Result<Vec<PathBuf>> {
                 (false, "disabled (--no-pure)".to_string())
             } else if cli.emit_pure {
                 (true, "required (--emit-pure)".to_string())
-            } else if cli.v2 {
+            } else if effective_v2 {
                 (false, "disabled (--v2)".to_string())
             } else {
                 match pure_emit::emit_pure_section(fn_name, &ir) {
@@ -2622,7 +3468,6 @@ fn run_single(cli: &Cli, cache: &mut BatchCache) -> Result<Vec<PathBuf>> {
             let high_opts = high_emit::HighEmitOptions {
                 hints: effective_hints,
                 emit_lenses: cli.emit_lenses || use_shared_lenses,
-                rodata: Some((&rodata, &mach.sym_sigs)),
                 typed_calls: cli.typed_calls,
             };
 
@@ -2758,7 +3603,6 @@ fn run_single(cli: &Cli, cache: &mut BatchCache) -> Result<Vec<PathBuf>> {
                 emit_high: emit_pure_high && !append_pure_high,
                 emit_lenses: cli.emit_lenses,
                 dwarf_hints: resolved_hints.as_ref(),
-                rodata: Some(&rodata),
                 atom_relocs: Some(&atom.relocs),
                 atom_namespace: atom.namespace.as_deref(),
             };
@@ -2804,7 +3648,7 @@ fn run_single(cli: &Cli, cache: &mut BatchCache) -> Result<Vec<PathBuf>> {
                     extra_opens: &extra_opens,
                     use_bv_oracle: cli.bv_oracle,
                 };
-                if cli.v2 {
+                if effective_v2 {
                     skeleton_emit::emit_v2_proof_skeleton(
                         &skel_cfg,
                         &mach,
@@ -2850,7 +3694,7 @@ fn run_single(cli: &Cli, cache: &mut BatchCache) -> Result<Vec<PathBuf>> {
                     pure_emitted: emit_pure,
                     monadic_emitted: emit_monadic,
                     high_emitted: emit_pure_high || emit_monadic_high,
-                    v2: cli.v2,
+                    v2: effective_v2,
                 };
                 let emitted = arm_split::emit_arm_split_modules(&ir, &split_cfg, cli.max_arms);
                 let mut split_outs = Vec::with_capacity(emitted.arm_files.len() + 2);
@@ -2875,6 +3719,7 @@ fn run_single(cli: &Cli, cache: &mut BatchCache) -> Result<Vec<PathBuf>> {
                 let out_path = cli.out.as_ref().ok_or_else(|| {
                     anyhow::anyhow!("--shards {} requires --out <path>", cli.shards)
                 })?;
+
                 let shard_mod_prefix =
                     infer_shard_mod_prefix(out_path, cli.namespace.as_deref())?;
                 let sharded = emit::emit_fn_lean_sharded_with_module(
@@ -2954,6 +3799,7 @@ fn run_single(cli: &Cli, cache: &mut BatchCache) -> Result<Vec<PathBuf>> {
                     .unwrap_or_else(&infer_decomp_import);
                 arm_split_outs = emit_arm_split_if_requested(&decomp_imp)?;
             }
+
             emitted
         }
     };
@@ -3236,11 +4082,18 @@ fn lift_atom_for_equiv(
     cli: &Cli,
     cache: &mut BatchCache,
 ) -> Result<LiftedEquivSide> {
-    let (atoms_ref, export_map_ref, rodata_ref) = cache.load_atoms(atoms_path)?;
+    let (atoms_ref, export_map_ref, export_offsets_ref, rodata_ref) =
+        cache.load_atoms(atoms_path)?;
     let atoms = atoms_ref.clone();
     let export_map = export_map_ref.clone();
+    let export_offsets = export_offsets_ref.clone();
     let rodata = rodata_ref.clone();
     let atom = atoms::find_atom_with_exports(&atoms, &export_map, atom_query)?;
+    let entry_offset = if cli.entry_offset != 0 {
+        cli.entry_offset
+    } else {
+        atoms::resolve_export_entry_offset(&export_offsets, &atom.ident, atom_query)
+    };
     let lean_dir = atoms_path
         .parent()
         .unwrap_or_else(|| std::path::Path::new("."));
@@ -3280,11 +4133,12 @@ fn lift_atom_for_equiv(
     let unreachable_blocks: std::collections::BTreeSet<usize> =
         cli.unreachable_blocks.iter().copied().collect();
 
-    let abi = infer::infer_fn_abi_with_vregs(
+    let abi = infer::infer_fn_abi_with_vregs_and_offsets(
         atom,
         &bytes,
         &atoms,
         &export_map,
+        &export_offsets,
         &rodata,
         lean_dir,
         &dwarf_idx,
@@ -3297,13 +4151,13 @@ fn lift_atom_for_equiv(
         &explicit_indirect_sigs,
         cli.max_block_insns,
         &cli.noreturn_syms,
-        cli.entry_offset,
+        entry_offset,
         &unreachable_blocks,
     )?;
 
     let self_target = atoms::TargetRef::Atom {
         id_expr: format!("{}AtomId", atom.ident),
-        sec_off: cli.entry_offset as u64,
+        sec_off: entry_offset as u64,
     };
     let self_sig = abi
         .call_sigs
@@ -3344,7 +4198,7 @@ fn lift_atom_for_equiv(
         &abi.override_returning,
         &rodata,
         Some(&self_sig),
-        cli.entry_offset,
+        entry_offset,
         &unreachable_blocks,
     )?;
     let dwarf_locals = abi
@@ -3629,75 +4483,6 @@ mod tests {
             .map(|b| format!("0x{:02x}#8", b))
             .collect::<Vec<_>>()
             .join(", ")
-    }
-
-    #[test]
-    fn decompiles_leaf_byte_scan_loop() {
-        // Synthetic frameless byte-scanning loop (`scan_byte(ptr: x0, len: x1) -> count: x0`):
-        //   mov x8, xzr; cbz x1, +24
-        //   loop: ldrb w9, [x0], #1; cmp w9, #10; cinc x8, x8, eq; subs x1, x1, #1; b.ne loop
-        //   exit: mov x0, x8; ret
-        let words = [
-            0xaa1f03e8u32, // mov x8, xzr
-            0xb40000c1,    // cbz x1, #24
-            0x38401409,    // ldrb w9, [x0], #1
-            0x7100293f,    // cmp w9, #10
-            0x9a881508,    // cinc x8, x8, eq
-            0xf1000421,    // subs x1, x1, #1
-            0x54ffff81,    // b.ne #-16
-            0xaa0803e0,    // mov x0, x8
-            0xd65f03c0,    // ret
-        ];
-        let bs = words_to_bytes(&words);
-        let mach = cfg::build_mach_cfg(&bs).unwrap();
-        assert_eq!(mach.blocks.len(), 3);
-        let hints = cfg::compute_leaf_hints(&mach, &[0, 1], &[0]).unwrap();
-        let ir = lift::lift_leaf(&mach, &hints).unwrap();
-        assert_eq!(ir.blocks.len(), 3);
-        assert_eq!(ir.params.len(), 2);
-        assert_eq!(ir.ret_tys.len(), 1);
-
-        let emit_cfg = emit::EmitConfig {
-            namespace: "VDec.Decompiled",
-            fn_name: "scan_byte",
-            atom_import: "MyLib.Generated.MyLibAtoms",
-            atom_expr: "MyLib.scan_byteAtom",
-            debug_name: ".text.scan_byte",
-            extra_imports: &[],
-            extra_opens: &[],
-        };
-        let emitted = emit::emit_lean_module(&emit_cfg, &mach, &hints, &ir);
-        assert!(emitted.contains("public import ProofLib.VDec.Lift.LeafSound"));
-        assert!(emitted.contains("public import MyLib.Generated.MyLibAtoms"));
-        assert!(emitted.contains("open Arm64 AtomSep AtomSep.ObjLink VDec.IR VDec.Lift"));
-        assert!(emitted.contains("checkLeafDecompiled MyLib.scan_byteAtom"));
-    }
-
-    #[test]
-    fn decompiles_leaf_inplace_transform() {
-        // Synthetic void-returning 5-block leaf loop (`transform_bytes(ptr: x0, len: x1)`).
-        let words = [
-            0xb50000a1u32, // cbnz x1, #20
-            0xd65f03c0,    // ret
-            0xf1000421,    // subs x1, x1, #1
-            0x91000400,    // add x0, x0, #1
-            0x54ffffa0,    // b.eq #-12
-            0x39400008,    // ldrb w8, [x0]
-            0x51018509,    // sub w9, w8, #97
-            0x7100653f,    // cmp w9, #25
-            0x54ffff48,    // b.hi #-24
-            0x51008108,    // sub w8, w8, #32
-            0x39000008,    // strb w8, [x0]
-            0x17fffff7,    // b #-36
-        ];
-        let bs = words_to_bytes(&words);
-        let mach = cfg::build_mach_cfg(&bs).unwrap();
-        assert_eq!(mach.blocks.len(), 5);
-        let hints = cfg::compute_leaf_hints(&mach, &[0, 1], &[]).unwrap();
-        let ir = lift::lift_leaf(&mach, &hints).unwrap();
-        assert_eq!(ir.blocks.len(), 5);
-        assert_eq!(ir.params.len(), 2);
-        assert_eq!(ir.ret_tys.len(), 0);
     }
 
     #[test]
@@ -5471,7 +6256,6 @@ namespace MyLib
                 emit_high: false,
                 emit_lenses: false,
                 dwarf_hints: None,
-                rodata: None,
                 atom_relocs: None,
                 ..Default::default()
             },
@@ -5500,7 +6284,6 @@ namespace MyLib
                 emit_high: true,
                 emit_lenses: true,
                 dwarf_hints: Some(&resolved),
-                rodata: None,
                 atom_relocs: None,
                 ..Default::default()
             },
@@ -5539,7 +6322,6 @@ namespace MyLib
                 emit_high: false,
                 emit_lenses: false,
                 dwarf_hints: Some(&resolved),
-                rodata: None,
                 atom_relocs: None,
                 ..Default::default()
             },
@@ -6181,7 +6963,6 @@ namespace MyLib
         let high_opts = high_emit::HighEmitOptions {
             hints: &empty_hints,
             emit_lenses: false,
-            rodata: None,
             typed_calls: false,
         };
         let high_out = high_emit::emit_high_section("w73_alu_mem", &ir, &high_opts).unwrap();
@@ -6354,7 +7135,6 @@ namespace MyLib
         let high_opts = high_emit::HighEmitOptions {
             hints: &empty_hints,
             emit_lenses: false,
-            rodata: None,
             typed_calls: false,
         };
         let high_out =
@@ -6556,11 +7336,11 @@ uint64_t vm_step(const uint8_t *code, uint64_t len, uint64_t acc) {
         }
 
         let elf_bytes = fs::read(&o_path).unwrap();
-        let obj = rust_obj2lean::trusted_extractor::parse_c_object("switch_demo.o", elf_bytes)
+        let obj = elf2lean::trusted_extractor::parse_c_object("switch_demo.o", elf_bytes)
             .expect("parse_c_object");
-        let bundle = rust_obj2lean::untrusted_atoms::extract::extract_atoms_from_objects(
+        let bundle = elf2lean::untrusted_atoms::extract::extract_atoms_from_objects(
             &[obj],
-            &rust_obj2lean::untrusted_atoms::extract::ExtractOptions::default(),
+            &elf2lean::untrusted_atoms::extract::ExtractOptions::default(),
         )
         .expect("extract_atoms_from_objects");
 
@@ -6571,7 +7351,7 @@ uint64_t vm_step(const uint8_t *code, uint64_t len, uint64_t acc) {
             } else {
                 "SwitchInlineAtoms.lean"
             });
-            let mut emit_opts = rust_obj2lean::untrusted_atoms::emit::EmitAtomsOptions {
+            let mut emit_opts = elf2lean::untrusted_atoms::emit::EmitAtomsOptions {
                 namespace: Some("CaseStudies.SwitchDemo.Generated".to_string()),
                 ..Default::default()
             };
@@ -6579,7 +7359,7 @@ uint64_t vm_step(const uint8_t *code, uint64_t len, uint64_t acc) {
                 emit_opts.bin_file_name = Some("SwitchBinAtoms.bin".to_string());
                 emit_opts.inline_bytes_threshold = 4;
             }
-            let emitted = rust_obj2lean::untrusted_atoms::emit::emit_atoms_module(&emit_opts, &bundle);
+            let emitted = elf2lean::untrusted_atoms::emit::emit_atoms_module(&emit_opts, &bundle);
             fs::write(&atoms_path, &emitted.lean_src).unwrap();
             if let Some(bin) = emitted.bin_bytes {
                 fs::write(gen_dir.join("SwitchBinAtoms.bin"), bin).unwrap();
@@ -6867,7 +7647,6 @@ uint64_t vm_step(const uint8_t *code, uint64_t len, uint64_t acc) {
             &high_emit::HighEmitOptions {
                 hints: &default_hints,
                 emit_lenses: false,
-                rodata: None,
                 typed_calls: false,
             },
         )
@@ -6938,7 +7717,6 @@ uint64_t vm_step(const uint8_t *code, uint64_t len, uint64_t acc) {
                 emit_high: false,
                 emit_lenses: false,
                 dwarf_hints: None,
-                rodata: None,
                 atom_relocs: None,
                 ..Default::default()
             },
@@ -6951,7 +7729,6 @@ uint64_t vm_step(const uint8_t *code, uint64_t len, uint64_t acc) {
             &high_emit::HighEmitOptions {
                 hints: &default_hints,
                 emit_lenses: false,
-                rodata: None,
                 typed_calls: false,
             },
         )
@@ -7622,20 +8399,20 @@ uint64_t dead_cold_helper_2(uint64_t x, uint64_t y) {
         }
 
         let elf_bytes = fs::read(&o_path).unwrap();
-        let obj = rust_obj2lean::trusted_extractor::parse_c_object("w82_crate.o", elf_bytes)
+        let obj = elf2lean::trusted_extractor::parse_c_object("w82_crate.o", elf_bytes)
             .expect("parse_c_object");
-        let bundle = rust_obj2lean::untrusted_atoms::extract::extract_atoms_from_objects(
+        let bundle = elf2lean::untrusted_atoms::extract::extract_atoms_from_objects(
             &[obj],
-            &rust_obj2lean::untrusted_atoms::extract::ExtractOptions::default(),
+            &elf2lean::untrusted_atoms::extract::ExtractOptions::default(),
         )
         .expect("extract_atoms_from_objects");
 
         let atoms_path = gen_dir.join("W82CrateAtoms.lean");
-        let emit_opts = rust_obj2lean::untrusted_atoms::emit::EmitAtomsOptions {
+        let emit_opts = elf2lean::untrusted_atoms::emit::EmitAtomsOptions {
             namespace: Some("W82CrateAtoms".to_string()),
             ..Default::default()
         };
-        let emitted = rust_obj2lean::untrusted_atoms::emit::emit_atoms_module(&emit_opts, &bundle);
+        let emitted = elf2lean::untrusted_atoms::emit::emit_atoms_module(&emit_opts, &bundle);
         fs::write(&atoms_path, &emitted.lean_src).unwrap();
 
         // 1. Run `--plan --roots crate_entry --plan-json ... --emit-toml ...`
@@ -8028,20 +8805,20 @@ void accum_counter(struct Counter *ctr, const uint64_t *arr, uint64_t n) {
             .is_ok_and(|s| s.success());
 
         let elf_bytes = fs::read(&o_path).unwrap();
-        let obj = rust_obj2lean::trusted_extractor::parse_c_object("w91_loops.o", elf_bytes)
+        let obj = elf2lean::trusted_extractor::parse_c_object("w91_loops.o", elf_bytes)
             .expect("parse_c_object");
-        let bundle = rust_obj2lean::untrusted_atoms::extract::extract_atoms_from_objects(
+        let bundle = elf2lean::untrusted_atoms::extract::extract_atoms_from_objects(
             &[obj],
-            &rust_obj2lean::untrusted_atoms::extract::ExtractOptions::default(),
+            &elf2lean::untrusted_atoms::extract::ExtractOptions::default(),
         )
         .expect("extract_atoms_from_objects");
 
         let atoms_path = gen_dir.join("W91LoopsAtoms.lean");
-        let emit_opts = rust_obj2lean::untrusted_atoms::emit::EmitAtomsOptions {
+        let emit_opts = elf2lean::untrusted_atoms::emit::EmitAtomsOptions {
             namespace: Some("W91LoopsAtoms".to_string()),
             ..Default::default()
         };
-        let emitted = rust_obj2lean::untrusted_atoms::emit::emit_atoms_module(&emit_opts, &bundle);
+        let emitted = elf2lean::untrusted_atoms::emit::emit_atoms_module(&emit_opts, &bundle);
         fs::write(&atoms_path, &emitted.lean_src).unwrap();
 
         for (fn_sym, stem) in [
@@ -8313,24 +9090,6 @@ void accum_counter(struct Counter *ctr, const uint64_t *arr, uint64_t n) {
         .unwrap();
         let err = run(cli_no_skel).unwrap_err();
         assert!(format!("{err:#}").contains("--bv-oracle requires --emit-skeleton or --skeleton-out"));
-
-        // `--bv-oracle` in `--mode leaf` must fail fast.
-        let cli_leaf = Cli::try_parse_from([
-            "arm64-decompile",
-            "--mode",
-            "leaf",
-            "--atoms",
-            atoms_path.to_str().unwrap(),
-            "--atom",
-            "add_two",
-            "--bv-oracle",
-            "--out",
-            decomp_oracle.to_str().unwrap(),
-            "--quiet",
-        ])
-        .unwrap();
-        let err_leaf = run(cli_leaf).unwrap_err();
-        assert!(format!("{err_leaf:#}").contains("--mode fn"));
 
         let _ = fs::remove_dir_all(&scratch);
     }
@@ -9398,7 +10157,6 @@ entry:
         let high_opts = high_emit::HighEmitOptions {
             hints: &empty_hints,
             emit_lenses: false,
-            rodata: None,
             typed_calls: false,
         };
         let high_out = high_emit::emit_high_section("simdQual", &ir, &high_opts).unwrap();
@@ -11554,6 +12312,302 @@ end GeneratedLean.WidgetAtoms
             "Meta.lean without .atom refs must omit atom import/open:\n{}",
             plain_meta
         );
+
+        let _ = fs::remove_dir_all(&scratch);
+    }
+
+    #[test]
+    fn canonical_reg_order_and_inspect_ir() {
+        // Function with a loop whose non-entry block uses x2 before x0:
+        //   0x00: mov x3, #0          (0xd2800003)
+        //   0x04: b +0x04 -> 0x08     (0x14000001)
+        //   0x08 (B1 loop header):
+        //         add x3, x3, x2      (0x8b020063)  -- uses x2 first!
+        //         add x0, x0, #1      (0x91000400)  -- uses x0 second!
+        //         cmp x0, x1          (0xeb01001f)  -- uses x1 third!
+        //         b.cc -0x0c -> 0x08  (0x54ffffa3)
+        //   0x18 (B2 exit):
+        //         mov x0, x3          (0xaa0303e0)
+        //         ret                 (0xd65f03c0)
+        let words: [u32; 8] = [
+            0xd2800003,
+            0x14000001,
+            0x8b020063,
+            0x91000400,
+            0xeb01001f,
+            0x54ffffa3,
+            0xaa0303e0,
+            0xd65f03c0,
+        ];
+        let mut bytes = Vec::new();
+        for w in words {
+            bytes.extend_from_slice(&w.to_le_bytes());
+        }
+
+        // 1. Verify SsaLocOrder::CanonicalReg sorts non-entry B1 by Gpr(0) < Gpr(1) < Gpr(2) < Gpr(3),
+        //    whereas SsaLocOrder::FirstUse puts Gpr(2) / Gpr(3) ahead of Gpr(0) / Gpr(1).
+        let mach = fn_lift::build_fn_mach_cfg(
+            &bytes,
+            &[],
+            &[],
+            &fn_lift::IndirectSigs::default(),
+        )
+        .unwrap();
+        let lay = fn_lift::infer_frame_layout(&mach, 0, &[]).unwrap();
+        let hints_first = fn_lift::compute_fn_hints_with_order(
+            &mach,
+            lay.clone(),
+            &[0, 1, 2],
+            &[0],
+            fn_lift::SsaLocOrder::FirstUse,
+        )
+        .unwrap();
+        let hints_canon = fn_lift::compute_fn_hints_with_order(
+            &mach,
+            lay,
+            &[0, 1, 2],
+            &[0],
+            fn_lift::SsaLocOrder::CanonicalReg,
+        )
+        .unwrap();
+        assert_eq!(hints_canon.block_ins[0].ssa_locs, hints_first.block_ins[0].ssa_locs);
+        let canon_b1_locs: Vec<fn_lift::Loc> = hints_canon.block_ins[1]
+            .ssa_locs
+            .iter()
+            .map(|&(loc, _)| loc)
+            .collect();
+        assert_eq!(
+            canon_b1_locs,
+            vec![
+                fn_lift::Loc::Gpr(0),
+                fn_lift::Loc::Gpr(1),
+                fn_lift::Loc::Gpr(2),
+                fn_lift::Loc::Gpr(3),
+            ]
+        );
+        let first_b1_locs: Vec<fn_lift::Loc> = hints_first.block_ins[1]
+            .ssa_locs
+            .iter()
+            .map(|&(loc, _)| loc)
+            .collect();
+        assert_ne!(first_b1_locs, canon_b1_locs);
+
+        // 2. Verify `--inspect --ir` formats cleanly without modifying files.
+        let scratch = std::env::temp_dir().join(format!(
+            "arm64_decompile_inspect_ir_e2e_{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&scratch);
+        let gen_dir = scratch.join("Generated");
+        fs::create_dir_all(&gen_dir).unwrap();
+        let inline_bytes = fmt_inline_bytes(&words);
+        let atoms_path = gen_dir.join("WidgetAtoms.lean");
+        let atoms_src = format!(
+            r#"namespace Generated.WidgetAtoms
+@[expose] def sum_loopAtomId : AtomSep.ObjLink.AtomId := {{ unit := "widget.o", idx := 0 }}
+@[expose] def sum_loopAtom : AtomSep.ObjLink.CodeAtom :=
+  {{ id := sum_loopAtomId,
+    debugName := "sum_loop",
+    bytes := [{inline_bytes}],
+    relocs := []
+  }}
+end Generated.WidgetAtoms
+"#
+        );
+        fs::write(&atoms_path, atoms_src).unwrap();
+
+        let cli_inspect = Cli::try_parse_from([
+            "arm64-decompile",
+            "--inspect",
+            "--ir",
+            "--atoms",
+            atoms_path.to_str().unwrap(),
+            "--atom",
+            "sum_loop",
+            "--args",
+            "x0,x1,x2",
+            "--ret",
+            "x0",
+            "--no-dwarf",
+        ])
+        .unwrap();
+        let mut cache = BatchCache::default();
+        let ir_out = inspect_one_atom(&cli_inspect, &mut cache).unwrap();
+        assert!(ir_out.contains("fn sum_loop(x0, x1, x2) -> x0"), "{}", ir_out);
+        assert!(ir_out.contains("inv=[x1, x2], state=[x0, x3]"), "{}", ir_out);
+        assert!(ir_out.contains("... +2 inv"), "{}", ir_out);
+
+        let _ = fs::remove_dir_all(&scratch);
+    }
+
+    #[test]
+    fn toml_config_batch_v4_emits_cert1_cert2_shards_and_manifest() {
+        let scratch = std::env::temp_dir().join(format!(
+            "arm64_decompile_v4_config_batch_{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&scratch);
+        let gen_dir = scratch.join("Generated");
+        fs::create_dir_all(&gen_dir).unwrap();
+
+        // 4-block diamond (`cmp x0, x1; b.lt; add; b; sub; add #1; ret`).
+        let words: [u32; 7] = [
+            0xeb01_001f,
+            0x5400_006b,
+            0x8b01_0000,
+            0x1400_0002,
+            0xcb00_0020,
+            0x9100_0400,
+            0xd65f_03c0,
+        ];
+        fs::write(scratch.join("lakefile.lean"), "-- fake root\n").unwrap();
+        fs::create_dir_all(scratch.join(".git")).unwrap();
+        let inline_bytes = fmt_inline_bytes(&words);
+        let atoms_src = format!(
+            r#"namespace Generated.WidgetAtoms
+@[expose] def diamondAtomId : AtomSep.ObjLink.AtomId := {{ unit := "widget.o", idx := 0 }}
+@[expose] def diamondAtom : AtomSep.ObjLink.CodeAtom :=
+  {{ id := diamondAtomId,
+    debugName := "diamond",
+    bytes := [{inline_bytes}],
+    relocs := []
+  }}
+end Generated.WidgetAtoms
+"#
+        );
+        let atoms_path = gen_dir.join("WidgetAtoms.lean");
+        fs::write(&atoms_path, &atoms_src).unwrap();
+
+        let toml_path = scratch.join("decompile.toml");
+        let toml_src = r#"
+atoms = "Generated/WidgetAtoms.lean"
+out_dir = "Generated"
+no_dwarf = true
+v4 = true
+v4_leak_model = "traced"
+
+[[fn]]
+atom = "diamond"
+fn_name = "diamondSingle"
+args = ["x0", "x1"]
+ret = ["x0"]
+namespace = "Generated.DiamondSingle"
+out = "DiamondSingle.lean"
+
+[[fn]]
+atom = "diamond"
+fn_name = "diamondSharded"
+args = ["x0", "x1"]
+ret = ["x0"]
+shards = 2
+v4_cert2_out = "DiamondShardedCustomCert2.lean"
+namespace = "Generated.DiamondSharded"
+out = "DiamondSharded.lean"
+"#;
+        fs::write(&toml_path, toml_src).unwrap();
+        let manifest_path = scratch.join("out.manifest");
+
+        let cli = Cli::try_parse_from([
+            "arm64-decompile",
+            "--config",
+            toml_path.to_str().unwrap(),
+            "--out-manifest",
+            manifest_path.to_str().unwrap(),
+            "-q",
+        ])
+        .unwrap();
+        run(cli).unwrap();
+
+        let single_c1 = gen_dir.join("DiamondSingle.lean");
+        let single_c2 = gen_dir.join("DiamondSingleCert2.lean");
+        let sharded_top = gen_dir.join("DiamondSharded.lean");
+        let sharded_meta = gen_dir.join("DiamondSharded/Meta.lean");
+        let sharded_s0 = gen_dir.join("DiamondSharded/Shard0.lean");
+        let sharded_s1 = gen_dir.join("DiamondSharded/Shard1.lean");
+        let sharded_c2 = gen_dir.join("DiamondShardedCustomCert2.lean");
+        for p in [
+            &single_c1,
+            &single_c2,
+            &sharded_top,
+            &sharded_meta,
+            &sharded_s0,
+            &sharded_s1,
+            &sharded_c2,
+        ] {
+            assert!(p.is_file(), "expected output `{}`", p.display());
+        }
+
+        let single_src = fs::read_to_string(&single_c1).unwrap();
+        assert!(single_src.contains("diamondSingle_l0_instrs"), "{}", single_src);
+        assert!(single_src.contains("diamondSingle_hints"), "{}", single_src);
+        assert!(single_src.contains("diamondSingle_arm64Check"), "{}", single_src);
+        assert!(single_src.contains("diamondSingle_cert1_arm64_ok"), "{}", single_src);
+
+        let top_src = fs::read_to_string(&sharded_top).unwrap();
+        assert!(top_src.contains("diamondSharded_cert1_arm64_shards_ok"), "{}", top_src);
+
+        let manifest_src = fs::read_to_string(&manifest_path).unwrap();
+        for expected in [
+            "Generated/DiamondSingle.lean",
+            "Generated/DiamondSingleCert2.lean",
+            "Generated/DiamondSharded.lean",
+            "Generated/DiamondSharded/Meta.lean",
+            "Generated/DiamondSharded/Shard0.lean",
+            "Generated/DiamondSharded/Shard1.lean",
+            "Generated/DiamondShardedCustomCert2.lean",
+        ] {
+            assert!(manifest_src.contains(expected), "missing `{expected}` in:\n{manifest_src}");
+        }
+
+        let _ = fs::remove_dir_all(&scratch);
+    }
+
+    #[test]
+    fn inspect_resolves_nonzero_kcfi_export_entry_offset() {
+        let scratch = std::env::temp_dir().join(format!(
+            "arm64_decompile_kcfi_inspect_test_{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&scratch);
+        fs::create_dir_all(&scratch).unwrap();
+
+        // Word at +0 is 0x00000000 (invalid AArch64 instruction, modeling a KCFI hash word).
+        // Function entry at +4 is `add x0, x0, #1; ret`.
+        let inline_bytes = fmt_inline_bytes(&[0x0000_0000, 0x9100_0400, 0xd65f_03c0]);
+        let atoms_src = format!(
+            r#"namespace KcfiInspectTest
+@[expose] def kcfiEntryAtomId : AtomSep.ObjLink.AtomId := {{ unit := "kcfi.o", idx := 0 }}
+@[expose] def kcfiEntryAtom : AtomSep.ObjLink.CodeAtom :=
+  {{ id := kcfiEntryAtomId,
+    debugName := "kcfi_entry",
+    bytes := [{inline_bytes}],
+    relocs := []
+  }}
+def kcfiExports : List ExportDef := [
+  {{ name := "_kcfi_entry", atom := kcfiEntryAtomId, offset := 4, size := 8 }}
+]
+end KcfiInspectTest
+"#
+        );
+        let atoms_path = scratch.join("KcfiInspectAtoms.lean");
+        fs::write(&atoms_path, atoms_src).unwrap();
+
+        let cli = Cli::try_parse_from([
+            "arm64-decompile",
+            "--inspect",
+            "--atoms",
+            atoms_path.to_str().unwrap(),
+            "--atom",
+            "_kcfi_entry",
+            "--no-dwarf",
+        ])
+        .unwrap();
+        let mut cache = BatchCache::default();
+        let report = inspect_one_atom(&cli, &mut cache)
+            .expect("inspect should resolve ExportDef.offset = 4 and skip +0 hash word");
+        assert!(report.contains("entry args: x0"), "expected x0 arg in:\n{report}");
+        assert!(report.contains("ret regs:   x0"), "expected x0 ret in:\n{report}");
+        assert!(report.contains("lift:       ok"), "expected ok lift in:\n{report}");
 
         let _ = fs::remove_dir_all(&scratch);
     }

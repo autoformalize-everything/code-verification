@@ -36,6 +36,7 @@ namespace LibsignalBinary.Proofs.Cli.StoresKyber2
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
+open LibsignalBinary.Proofs.Runtime.Defs (openatCap)
 open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open AtomSep (AbiSpec AbiCallOk Dfrac MachineRegs CalleeSavedPreserved StackBelow SepProp SepPersistent Entails Reaches ReachesAt regsOwn emp fdCredit fsEntries ptsTo ptsToU32 ptsToU64 ptsToU128 ptsToUninit ptsTo_append sepExists_intro pure_sepConj_intro_left)
 open CryptoVerification.RecordCodecs (SignedPreKeyRecordStructure KyberPreKeyRecord)
@@ -193,14 +194,14 @@ private theorem pack_spk_err (block : BitVec 64 → Nat → SepProp) (p : BitVec
     DirOwn m.Block selfPtr pathPtr0 dirBytes0.length dqOt ch0 ∗
     DirOwn m.Block (selfPtr + 40#64) pathPtr1 dirBytes1.length dqLr ch1 ∗
     ptsTo pathPtr0 dqPath0 dirBytes0 ∗ ptsTo pathPtr1 dqPath1 dirBytes1 ∗
-    fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap physAvail slotsAvail
+    openatCap ∗ fsEntries dqFs entries ∗ m.Heap physAvail slotsAvail
   post := fun _ _ =>
     PollReadySignedPreKeyResultOwn m.Block sretPtr (getKyberPreKeyOpt entries dirBytes0 dirBytes1 ch0 ch1 id) ∗
     BoxedFuture16IdOwn m.Block pinBoxPtr selfPtr id 1#8 ∗
     DirOwn m.Block selfPtr pathPtr0 dirBytes0.length dqOt ch0 ∗
     DirOwn m.Block (selfPtr + 40#64) pathPtr1 dirBytes1.length dqLr ch1 ∗
     ptsTo pathPtr0 dqPath0 dirBytes0 ∗ ptsTo pathPtr1 dqPath1 dirBytes1 ∗
-    fdCredit 1 ∗ fsEntries dqFs entries ∗
+    openatCap ∗ fsEntries dqFs entries ∗
     m.Heap (physAvail - (2 * DECIMAL_PHYS + 2 * DIR_GET_PHYS + DECODE_SPK_PHYS))
       (slotsAvail - (2 * DECIMAL_SLOTS + 2 * DIR_GET_SLOTS + DECODE_SPK_SLOTS))
 
@@ -246,7 +247,7 @@ private theorem reaches_get_028_to_058 {onExit : ProcessOutcome → Prop} {pl : 
     ReachesAt onExit (pl.atomAddr getKyberPreKeyPollAtom.id + 0x028#64) (pl.atomAddr getKyberPreKeyPollAtom.id + 0x058#64)
       (ctx ∗ regsOwn rb0 ∗ StackBelow spF stackCap ∗ ptsToU64 pinBoxPtr .full selfPtr ∗ ptsToU32 (pinBoxPtr + 8#64) .full id ∗
         ptsToUninit (spF + 8#64) 152 ∗ ptsToUninit (spF + 168#64) 24 ∗ ptsToUninit (spF + 192#64) 48 ∗ ptsToUninit (spF + 240#64) 88 ∗
-        DirOwn m.Block selfPtr pathPtr0 dirBytes0.length dqOt ch0 ∗ ptsTo pathPtr0 dqPath0 dirBytes0 ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa0 sa0)
+        DirOwn m.Block selfPtr pathPtr0 dirBytes0.length dqOt ch0 ∗ ptsTo pathPtr0 dqPath0 dirBytes0 ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa0 sa0)
       (∃ₛ (r : MachineRegs) (capD : Nat) (bufD v8 : BitVec 64) (q1 q2 q3 q4 q5 q6 q7 q8 q9 q10 q11 q12 : BitVec 128),
         ⌜(r.x19 = pinBoxPtr ∧ r.x20 = sretPtr ∧ r.x21 = bufD ∧ r.x24 = selfPtr ∧ r.x25 = BitVec.zeroExtend 64 id ∧ r.x29 = spF + 336#64 ∧ r.sp = spF) ∧
           SimdCsEq rb0 r ∧ capD ≠ 0 ∧ nm.length ≤ capD ∧ capD < 2 ^ 63 ∧ bufD ≠ 0#64 ∧ bufD.toNat + capD ≤ 2 ^ 64⌝ ∗
@@ -258,7 +259,7 @@ private theorem reaches_get_028_to_058 {onExit : ProcessOutcome → Prop} {pl : 
         ptsToU64 (spF + 184#64) .full (BitVec.ofNat 64 nm.length) ∗ ptsTo bufD .full nm ∗ ptsToUninit (bufD + BitVec.ofNat 64 nm.length) (capD - nm.length) ∗
         m.Block bufD capD ∗ ResultNeg2AnyErrOwn m.Block 24 (RustVecU8Own m.Block) (spF + 240#64) .full (dirGetOpt entries dirBytes0 ch0 nm) ∗
         ptsToUninit (spF + 288#64) 40 ∗ DirOwn m.Block selfPtr pathPtr0 dirBytes0.length dqOt ch0 ∗ ptsTo pathPtr0 dqPath0 dirBytes0 ∗
-        fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap (pa0 - DECIMAL_PHYS - DIR_GET_PHYS) (sa0 - DECIMAL_SLOTS - DIR_GET_SLOTS)) := by
+        openatCap ∗ fsEntries dqFs entries ∗ m.Heap (pa0 - DECIMAL_PHYS - DIR_GET_PHYS) (sa0 - DECIMAL_SLOTS - DIR_GET_SLOTS)) := by
   have hcode : ctx ⊢ CodeAtomLoaded getKyberPreKeyPollAtom pl := hctx.trans (by unfold CliStoresLoadedCtx CliStoresCodeCtxPart3; sep_cancel)
   have hv40 := hpl.no_veneers getKyberPreKeyPollAtom.id 0x40; have hv54 := hpl.no_veneers getKyberPreKeyPollAtom.id 0x54
   have hr0 : rb0 = { rb0 with x0 := pinBoxPtr, x8 := sretPtr, x29 := spF + 336#64, sp := spF } := by
@@ -497,7 +498,7 @@ private theorem reaches_lr_0fc_to_140 {onExit : ProcessOutcome → Prop} {pl : L
         ptsTo bufD .full nm ∗ ptsToUninit (bufD + BitVec.ofNat 64 nm.length) (capD - nm.length) ∗ m.Block bufD capD ∗
         ptsToU64 (spF + 240#64) .full resultOkNeg2Word ∗ ptsToU64 (spF + 248#64) .full (BitVec.ofNat 64 capB0) ∗
         ptsToU64 (spF + 256#64) .full bufB0 ∗ ptsToU64 (spF + 264#64) .full 0#64 ∗ ptsTo ((spF + 240#64) + 32#64) .full pad16_0 ∗ ptsToUninit (spF + 288#64) 40 ∗
-        DirOwn m.Block (selfPtr + 40#64) pathPtr1 dirBytes1.length dqLr ch1 ∗ ptsTo pathPtr1 dqPath1 dirBytes1 ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap p2 s2)
+        DirOwn m.Block (selfPtr + 40#64) pathPtr1 dirBytes1.length dqLr ch1 ∗ ptsTo pathPtr1 dqPath1 dirBytes1 ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap p2 s2)
       (∃ₛ (r : MachineRegs) (capD1 : Nat) (bufD1 : BitVec 64),
         ⌜(r.x19 = rbPre.x19 ∧ r.x20 = rbPre.x20 ∧ r.x21 = bufD1 ∧ r.x29 = spF + 336#64 ∧ r.sp = spF) ∧ SimdCsEq rbPre r ∧
           capD1 ≠ 0 ∧ nm.length ≤ capD1 ∧ capD1 < 2 ^ 63 ∧ bufD1 ≠ 0#64 ∧ bufD1.toNat + capD1 ≤ 2 ^ 64⌝ ∗
@@ -505,7 +506,7 @@ private theorem reaches_lr_0fc_to_140 {onExit : ProcessOutcome → Prop} {pl : L
         ptsToU64 (spF + 184#64) .full (BitVec.ofNat 64 nm.length) ∗ ptsTo bufD1 .full nm ∗ ptsToUninit (bufD1 + BitVec.ofNat 64 nm.length) (capD1 - nm.length) ∗
         m.Block bufD1 capD1 ∗ ResultNeg2AnyErrOwn m.Block 24 (RustVecU8Own m.Block) (spF + 240#64) .full (dirGetOpt entries dirBytes1 ch1 nm) ∗
         ptsToUninit (spF + 288#64) 40 ∗ DirOwn m.Block (selfPtr + 40#64) pathPtr1 dirBytes1.length dqLr ch1 ∗ ptsTo pathPtr1 dqPath1 dirBytes1 ∗
-        fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap (p2 - DECIMAL_PHYS - DIR_GET_PHYS) (s2 - DECIMAL_SLOTS - DIR_GET_SLOTS)) := by
+        openatCap ∗ fsEntries dqFs entries ∗ m.Heap (p2 - DECIMAL_PHYS - DIR_GET_PHYS) (s2 - DECIMAL_SLOTS - DIR_GET_SLOTS)) := by
   have hcode : ctx ⊢ CodeAtomLoaded getKyberPreKeyPollAtom pl :=
     hctx.trans (by unfold CliStoresLoadedCtx CliStoresCodeCtxPart3; sep_cancel)
   have hv108 := hpl.no_veneers getKyberPreKeyPollAtom.id 0x108; have hv11c := hpl.no_veneers getKyberPreKeyPollAtom.id 0x11c

@@ -63,7 +63,7 @@ patch = "third_party/libsignal/bug-injection/patches/natural/05-kem-ciphertext-p
 patch_sha256 = "8608ccf688f524127ef9c9aa44357360c8d3ad0e06ca4608966954d395b9f8c5"
 scope = "in_scope"
 scope_category = "symbolic_caught"
-computational_verdict = "escapes_prekey_canonical"
+computational_verdict = "caught_correct"
 summary = "In `kem::Ciphertext::deserialize`, this mutant checks `value.len() < ct_len + 1` and slices `&value[1..=ct_len]`, silently ignoring trailing bytes. When an active attacker appends an extra byte (`0x42`) to `kyber_ciphertext`, the mutant Bob decapsulates the 1,568-byte prefix and accepts (`exit = 0`), while clean `libsignal v0.105.4` rejects (`exit = 1`)."
 
 [[bug]]
@@ -101,7 +101,7 @@ patch = "third_party/libsignal/bug-injection/patches/natural/08-prekey-version-l
 patch_sha256 = "43f3b36af8fc14084b6a92b9f14a1c4f7508b2ce9c1ae9bd759cd291c5cf25bf"
 scope = "in_scope"
 scope_category = "symbolic_caught"
-computational_verdict = "escapes_prekey_canonical"
+computational_verdict = "caught_correct"
 summary = "In `process_prekey_impl`, this mutant checks `message_version() < 3` instead of `== 3`, letting version-3 (`0x33`) outer `PreKeySignalMessage` frames pass through. When an attacker downgrades byte 1 of Alice's `PreKeySignalMessage` from `0x44` to `0x33`, the mutant Bob accepts (`exit = 0`), while clean `libsignal v0.105.4` rejects (`exit = 1`)."
 
 [[bug]]
@@ -290,7 +290,7 @@ patch_sha256 = "7837db6c6fbea53ba70eb65e747be6b88c9624981ec27a70b92a84988cd7948e
 scope = "out_of_scope"
 scope_category = "timing_side_channel"
 computational_verdict = "escapes_timing"
-scope_justification = "signal_crypto::aes_256_cbc_decrypt never panics and libsignal-cli (cli/src/lib.rs:93-99) collapses both BadCiphertext padding errors and MAC verification failures into identical exit 1 outcomes with empty stdout and unmutated stores. Pre-MAC padding timing differences lie outside the process I/O models of both SignalSessionSecure and libsignal_cli_pq_secure_elf_binary."
+scope_justification = "signal_crypto::aes_256_cbc_decrypt never panics and libsignal-cli (cli/src/lib.rs:93-99) collapses both BadCiphertext padding errors and MAC verification failures into identical exit 1 outcomes with empty stdout and unmutated stores. Pre-MAC padding timing differences lie outside the process I/O models of both SignalSessionSecure and libsignal_cli_pq_secure_standard_model / libsignal_cli_pq_secure_random_oracle_hkdf."
 
 [[bug]]
 id = "natural-24-signal-message-mac-non-constant-time-eq"

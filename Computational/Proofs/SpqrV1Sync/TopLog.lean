@@ -9,11 +9,9 @@ limitations under the License.
 
 module
 
-public import LibsignalBinary.Proofs.SpqrV1Sync.RunTight -- proof-setup: allow-public-import
-public import LibsignalBinary.Proofs.SpqrV1Sync.TopInSync -- proof-setup: allow-public-import
+public import LibsignalBinary.UntrustedSpecs.SpqrV1.SyncChain
+import LibsignalBinary.UntrustedSpecs.SpqrV1.SyncCodec
 public import Computational.Proofs.CryptoGames.Ratchet.LibsignalSpqrWindowHonest -- proof-setup: allow-public-import
-import LibsignalBinary.Proofs.SpqrV1Sync.Codec.Varint
-import LibsignalBinary.Proofs.SpqrV1Sync.TopSize
 
 /-!
 # SPQR V1 Ghost-Log Agreement, Good Runs, and Honest FIFO Acceptance
@@ -31,6 +29,9 @@ namespace CryptoVerification.SpqrV1Sync.TopLog
 open CryptoVerification.LibsignalSpqrV1
 open CryptoVerification.SpqrV1Sync.ChainSync
 open CryptoGames.LibsignalSession (ShaCompress SpqrLog spqrPos spqrWindowOk)
+open LibsignalBinary.UntrustedSpecs.SpqrV1.SyncChain (inSync_of_a inSync_of_b inSync_recvA_stay
+  inSync_recvB_stay inSync_advanceA inSync_advanceB inSync_codec genAt_congr inSync_sendA_tight
+  inSync_sendB_tight runT_inSync length_keyAt)
 
 /-! ## Ghost-log agreement and receiver window -/
 
@@ -52,7 +53,7 @@ theorem spqrPos_serialize {P : PolyApi} (m : Message P) (idx : BitVec 32) (hE : 
     have hidx : (idx.zeroExtend 64).setWidth 32 = idx := by
       simp only [BitVec.zeroExtend, BitVec.setWidth_setWidth_of_le _ (by omega : 32 ≤ 64), BitVec.setWidth_eq]
     rw [hser]
-    simp only [msg_preamble, Codec.decode_varint_encode_varint, hE, h32, hidx, bind, Except.bind, ↓reduceIte]
+    simp only [msg_preamble, LibsignalBinary.UntrustedSpecs.SpqrV1.SyncCodec.decode_varint_encode_varint, hE, h32, hidx, bind, Except.bind, ↓reduceIte]
   rw [msg_preamble_eq_msgPreamble?] at hpre
   unfold spqrPos
   cases hp : CryptoVerification.LibsignalSpqr.msgPreamble? (m.serialize idx) with
@@ -461,8 +462,8 @@ private theorem partyTop_length_lt_of_runT (F : ShaCompress) (K : MlKem) (k : Bi
     bytes.length < 2 ^ 64 := by
   have hcur_both :=
     inSync_chainCur F K e auth c (st .A) (st .B) toA toB (runT_inSync F K (authOf k) hrun) (runT_epoch_pos hrun)
-  have hraw := TopSync.runT_rawV1State_le F K (authOf k) hrun
-  exact TopSync.partyTop_length_lt F K (authOf k) (partyDir P) secret (st P) sE sC R bytes hpt
+  have hraw := LibsignalBinary.UntrustedSpecs.SpqrV1.SyncChain.runT_rawV1State_le F K (authOf k) hrun
+  exact LibsignalBinary.UntrustedSpecs.SpqrV1.SyncChain.partyTop_length_lt F K (authOf k) (partyDir P) secret (st P) sE sC R bytes hpt
     (by simp [authOf, CryptoGames.HMAC.keyToBytes32])
     (by cases P <;> [rcases hcur_both.1 with h1 | ⟨h1, -⟩; rcases hcur_both.2 with h1 | ⟨h1, -⟩] <;> omega)
     hrecv (by cases P <;> [exact hraw.1; exact hraw.2])
@@ -474,7 +475,7 @@ theorem topInv_init (F : ShaCompress) (K : MlKem) (k : BitVec 256) (stA stB : St
       (initGhost F k stA stB) := by
   have hpt : ∀ P, PartyTop F K (authOf k) (partyDir P) (fun _ => []) ((initGhost F k stA stB).st P) 0
       (fun _ => 0) (fun _ => ∅) (((spqrV1SessionUniformCoins F K).withLog.init (spqrDir P) k).1) := fun P =>
-    TopSync.top_init F K (spqrDir P) k (fun _ => []) _ (by cases P <;> assumption)
+    LibsignalBinary.UntrustedSpecs.SpqrV1.SyncChain.top_init F K (spqrDir P) k (fun _ => []) _ (by cases P <;> assumption)
   have hrun := RunT.init (K := K) stA stB hA hB
   exact ⟨hrun, fun P => ⟨0, hpt P, logAgree_init⟩,
     fun P => partyTop_length_lt_of_runT F K k _ _ _ (initGhost F k stA stB).st [] [] hrun
@@ -573,9 +574,9 @@ theorem topInv_send (F : ShaCompress) (K : MlKem) (k : BitVec 256) (q : ℕ)
       TopInv F K k (spqrSendStep (spqrV1SessionUniformCoins F K) s P r).2 (ghostSend F K g P r) := by
   have hsentLen := h.hsentLen
   obtain ⟨sE, hpt, hla⟩ := h.hparty P
-  have hep_pos : 1 ≤ (g.st P).epoch.toNat := TopSync.partyTop_epoch_pos hpt
+  have hep_pos : 1 ≤ (g.st P).epoch.toNat := LibsignalBinary.UntrustedSpecs.SpqrV1.SyncChain.partyTop_epoch_pos hpt
   obtain ⟨m, key, st', tape', hsendB, hcs, hcodec, hrun'⟩ := fts_send_runT F K k g h.hrun P r hkem
-  obtain ⟨hm_ep, _, hpay, -⟩ := TopSync.send_facts F K (g.st P) st' (coinBytes r) tape' m key hsendB
+  obtain ⟨hm_ep, _, hpay, -⟩ := LibsignalBinary.UntrustedSpecs.SpqrV1.SyncChain.send_facts F K (g.st P) st' (coinBytes r) tape' m key hsendB
   have hE1 : 1 ≤ m.epoch.toNat := hm_ep ▸ hep_pos
   have he_ne : m.epoch ≠ 0#64 := fun h0 => by have : m.epoch.toNat = 0 := congrArg BitVec.toNat h0; omega
   obtain ⟨hsec_eq, hsec_key, hsecret'⟩ := fts_secret_facts F K k g h.hrun h.hsecret P r hkem m key st' tape' hsendB hcs
@@ -583,8 +584,8 @@ theorem topInv_send (F : ShaCompress) (K : MlKem) (k : BitVec 256) (q : ℕ)
   have hctr_le := sendCtr_le_length hla (g.st P).epoch.toNat hep_pos
   have hlogP := h.hlogSent P
   have hctr : g.sendCtr P ((g.st P).epoch.toNat - 1) + 1 < 2 ^ 32 := by omega
-  obtain ⟨bytes', htop_send, hpt'⟩ := TopSync.top_send F K (authOf k) (partyDir P) secret' (g.st P) st' sE
-    (g.sendCtr P) (g.recvSet P) (s.st P).1 (TopSync.partyTop_congr secret' hpt (hsec_eq P)) (h.hsize P) hcodec
+  obtain ⟨bytes', htop_send, hpt'⟩ := LibsignalBinary.UntrustedSpecs.SpqrV1.SyncChain.top_send F K (authOf k) (partyDir P) secret' (g.st P) st' sE
+    (g.sendCtr P) (g.recvSet P) (s.st P).1 (LibsignalBinary.UntrustedSpecs.SpqrV1.SyncChain.partyTop_congr secret' hpt (hsec_eq P)) (h.hsize P) hcodec
       (coinBytes r) tape' m key hsendB hsec_key hctr
   rw [← hm_ep] at htop_send hpt' hctr
   let eP :=
@@ -623,7 +624,7 @@ theorem topInv_send (F : ShaCompress) (K : MlKem) (k : BitVec 256) (q : ℕ)
       exact ⟨eP, hpt', logAgree_send hla msg₀ m.epoch.toNat hE1 hmono hpos⟩
     · obtain ⟨sEQ, hptQ, hlaQ⟩ :=
         h.hparty Q; simp only [PartyOk, Function.update_of_ne hQP]; exact
-          ⟨sEQ, TopSync.partyTop_congr secret' hptQ (hsec_eq Q), hlaQ⟩
+          ⟨sEQ, LibsignalBinary.UntrustedSpecs.SpqrV1.SyncChain.partyTop_congr secret' hptQ (hsec_eq Q), hlaQ⟩
   · by_cases hQP : Q = P
     · subst Q
       simp only [Function.update_self, stP']
@@ -811,11 +812,11 @@ theorem deliver_inWindow (F : ShaCompress) (K : MlKem) (k : BitVec 256) (q : ℕ
     cases P <;> [exact hc.1; exact hc.2]
   have hEcur : m.epoch.toNat ≤ chainCur (g.st P) + 1 := by
     cases P
-    · exact TopSync.inSync_toA_chainCur F K g.e g.auth g.c (g.st .A) (g.st .B) (g.toP .A) (g.toP .B) hsync m hm_toP
-    · exact TopSync.inSync_toB_chainCur F K g.e g.auth g.c (g.st .A) (g.st .B) (g.toP .A) (g.toP .B) hsync m hm_toP
+    · exact LibsignalBinary.UntrustedSpecs.SpqrV1.SyncChain.inSync_toA_chainCur F K g.e g.auth g.c (g.st .A) (g.st .B) (g.toP .A) (g.toP .B) hsync m hm_toP
+    · exact LibsignalBinary.UntrustedSpecs.SpqrV1.SyncChain.inSync_toB_chainCur F K g.e g.auth g.c (g.st .A) (g.st .B) (g.toP .A) (g.toP .B) hsync m hm_toP
   obtain ⟨key, stP', hrecvB, hsec, hg_st, hg_sec, hg_toP, hg_sentB, hg_sC, hg_rS, hrun', hsecret', hepochSent'⟩ :=
     fiw_ghostDeliver_facts F K k q hq s g h hlen P j m i hjB hm_toP
-  obtain ⟨bytes', htop_recv, hpt'⟩ := TopSync.top_recv F K (authOf k) (partyDir P) g.secret (g.st P) stP' sE
+  obtain ⟨bytes', htop_recv, hpt'⟩ := LibsignalBinary.UntrustedSpecs.SpqrV1.SyncChain.top_recv F K (authOf k) (partyDir P) g.secret (g.st P) stP' sE
     (g.sendCtr P) (g.recvSet P) (s.st P).1 hpt (h.hsize P) hcodec m key hrecvB hsec hpay hE1 hEcur
       (by omega) i.toNat hi1 hnew hjump htrim (by omega) (by omega)
   simp only [BitVec.ofNat_toNat, BitVec.setWidth_eq, ← hmsg, ← partyDir_other P, ← hsalt] at htop_recv
@@ -994,7 +995,7 @@ theorem ghostDeliver_sendCtr (F : ShaCompress) (K : MlKem) (g : Ghost F) (P : Cr
 theorem recv_epoch_causal (F : ShaCompress) (K : MlKem) (st st' : St F) (m : Msg)
     (key : Option EpochSecret) (h : st.recv K m = .ok { key := key, state := st' }) :
     st'.epoch.toNat ≤ max st.epoch.toNat (m.epoch.toNat + 1) :=
-  TopSync.rec_recv_epoch_causal F K st st' m key h
+  LibsignalBinary.UntrustedSpecs.SpqrV1.SyncChain.rec_recv_epoch_causal F K st st' m key h
 
 theorem ghostDeliver_epoch_le (F : ShaCompress) (K : MlKem) (g : Ghost F) (P : CryptoGames.Party)
     (j : ℕ) (m : Msg) (i : BitVec 32) (hj : g.sentB[j]? = some (m, i)) :
@@ -1159,7 +1160,7 @@ theorem send_step_shape (F : ShaCompress) (K : MlKem) (k : BitVec 256) (q : ℕ)
   | error _ => have := hinv'.hsentLen; have := h.hsentLen; simp only [ghostSend, hbraid] at *; omega
   | ok val =>
     rcases val with ⟨⟨m, key, st'⟩, tape'⟩
-    obtain ⟨hm_ep, hst'_ep, -, -⟩ := TopSync.send_facts F K (g.st P) st' (coinBytes r) tape' m key hbraid
+    obtain ⟨hm_ep, hst'_ep, -, -⟩ := LibsignalBinary.UntrustedSpecs.SpqrV1.SyncChain.send_facts F K (g.st P) st' (coinBytes r) tape' m key hbraid
     obtain ⟨m', i', hget_sentB, hmsg, -, hE1, -, -, -, -⟩ := hinv'.hsent s.sent.length P msg salt (by rw [hstep]; simp)
     have hget_sentB' : (ghostSend F K g P r).sentB[s.sent.length]? =
       some (m, BitVec.ofNat 32 (g.sendCtr P ((g.st P).epoch.toNat - 1) + 1)) := by
@@ -1222,7 +1223,7 @@ theorem fifoAll_send (F : ShaCompress) (K : MlKem) (k : BitVec 256) (q : ℕ)
   have hne := CryptoGames.Party.other_ne P
   have hQo : ∀ Q, Q ≠ P → Q.other = P := fun Q hQ => by cases P <;> cases Q <;> first | rfl | exact absurd rfl hQ
   obtain ⟨_, hpt, hla⟩ := h.htop.hparty P
-  have hE1 := TopSync.partyTop_epoch_pos hpt
+  have hE1 := LibsignalBinary.UntrustedSpecs.SpqrV1.SyncChain.partyTop_epoch_pos hpt
   have hn := le_trans (sendCtr_le_length hla _ hE1) (h.htop.hlogSent P)
   have hMle := (h.htop.hparty P).maxSendEpoch_le
   have hposH :=

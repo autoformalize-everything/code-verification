@@ -12,7 +12,6 @@ module
 public import LibsignalBinary.Specifications.SignalSession.CliBinaryPq
 public import BugInjection.Mutants.Synthetic.Bug15.Witness
 public import BugInjection.Proofs.Spec.Common.KeygenImplHalf
-public import BugInjection.Proofs.Spec.CliExec.ElfFullSpecPlacedCore
 public import BugInjection.Proofs.Spec.CliExec.ElfFullSpecDirect
 public import GeneratedLean.BugInjectionMutant
 public import GeneratedLean.BugInjectionMutantImage
@@ -41,8 +40,7 @@ open Symbolic.BugInjection.Synthetic.Witnesses.SkippedKeyReplayCli (keygenSetup 
 open Symbolic.BugInjection.Proofs.Common.KeygenImplHalf (
   TraceStepKg bundleFromPublicList cliEventKgListEq_eq impl_half_keygen_of_steps
 )
-open Symbolic.BugInjection.Proofs.CliExec.ElfFullSpecPlacedCore (ElfFullSpecPlaced)
-open Symbolic.BugInjection.Proofs.CliExec.ElfFullSpecDirect (ElfFullValidElf)
+open Symbolic.BugInjection.Proofs.CliExec.ElfFullSpecDirect (ElfFullSpecPlaced ElfFullValidElf)
 open Symbolic.BugInjection.Disproofs.Impl.SkippedKeyReplay.Files (
   skrFastKgInpA skrKgFilesA skrFastKgInpB skrKgFilesB
   skrFastInp0 skrFiles0 skrFastInp1 skrFiles1 skrFastOut1

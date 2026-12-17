@@ -24,7 +24,8 @@ public section
 set_option autoImplicit false
 set_option linter.unusedSectionVars false
 
-open Computational.Proofs.Game.PromotedCostedReds.SanOracleCore (semHandleHookDedupS semHandleHookDedupS_preserves_sC_inv)
+open Computational.Proofs.Game.PromotedCostedReds.SanOracleCore
+  (semHandleHookDedupS semHandleHookDedupS_preserves_sC_inv)
 
 namespace Computational.Proofs.Game.PromotedCostedReds.SimFig8SanOracle
 
@@ -35,8 +36,7 @@ open CryptoGames (Party)
 open CryptoGames.CBC (Plain)
 open CryptoGames.CKA (DHFun)
 open CryptoGames.Ratchet.LibsignalInst (LibsignalMsgPublicPart)
-open CryptoGames.Ratchet.LibsignalSim (Fig8St Fig8C Fig8Comp SimCStateBounded SimCStateInv
-  makesAtMostQueriesDF_iff_isGameQuery)
+open CryptoGames.Ratchet.LibsignalSim (Fig8St Fig8C Fig8Comp SimCStateBounded SimCStateInv)
 open CryptoGames.Ratchet.LibsignalSimC (LibsignalToModularSchemeSimState initSimC)
 open CryptoGames.LibsignalSession (Crypto IdentityKey PublicKey GhostState Params)
 open CryptoVerification.LibsignalSpqrV1 (MlKem)
@@ -105,7 +105,6 @@ theorem simFig8ProgOfStep_eval_san {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zer
     (q : ℕ) (hq : CryptoGames.SM.MakesAtMostQueries A q) (hqL : q ≤ L) :
     (simFig8ProgOfStep C K Dh encPt encT decT lam step).eval (fun _ => A) () =
       simFig8ClampSan (paramsV1 C K idA idB) ℓ Dh encPt encT decT lam qep B T Kc Bsk A := by
-  have hq' := (CryptoGames.Ratchet.LibsignalSim.makesAtMostQueries_iff_isGameQuery A q).mp hq
   let P := paramsV1 C K idA idB
   unfold simFig8ProgOfStep
   simp only [hℓ, ↓reduceDIte]
@@ -113,58 +112,39 @@ theorem simFig8ProgOfStep_eval_san {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zer
       (fig8SmIface ℓ Pt)
       (CryptoGames.SM.spec (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes)
       (e2eSessionCodec ℓ Pt) .unit .unit .bool .bool :=
-    { σ := simFullT ℓ Pt
-      init := simFig8InitC C K Dh encPt encT decT lam
-      handle := step
-      finish := simFig8FinishC C K Dh encPt encT decT lam }
+    { σ := simFullT ℓ Pt, init := simFig8InitC C K Dh encPt encT decT lam
+      handle := step, finish := simFig8FinishC C K Dh encPt encT decT lam }
   have hinit_eval :
-      (Prod.map id (simFullDec (ℓ := ℓ) (Pt := Pt)) <$>
-        prog.init.eval (.cons () .nil)) =
+      (Prod.map id (simFullDec (ℓ := ℓ) (Pt := Pt)) <$> prog.init.eval (.cons () .nil)) =
       (do
         let pqrKey ← (liftM ($ᵗ (BitVec 256) : ProbComp (BitVec 256)) : Fig8Comp Pt ℓ (BitVec 256))
         return ((), initSimC (P.spqr.init .a2b pqrKey) (P.spqr.init .b2a pqrKey))) := by
     dsimp only [prog]
-    rw [simFig8InitC_eval, Functor.map_map]
-    unfold simFig8InitImpl
-    rw [map_bind]
-    refine bind_congr fun pqrKey => ?_
-    rw [map_pure]
-    simp only [Prod.map, id_eq, simFullDec_simFullEnc]
-    rfl
-  have hinit_inv :
-      ∀ r ∈ support (prog.init.eval (.cons () .nil)),
-        SimCStateInv L q (simFullDec (ℓ := ℓ) (Pt := Pt) r.2) ∧
-          Extra (simFullDec (ℓ := ℓ) (Pt := Pt) r.2) := by
-    rintro ⟨u₀, s_raw⟩ hr
-    dsimp only [prog] at hr
-    rw [simFig8InitC_eval, support_map, Set.mem_image] at hr
-    obtain ⟨⟨_, sC₀⟩, hs, hEq₀⟩ := hr
-    dsimp only [Prod.map, id_eq] at hEq₀
-    injection hEq₀ with _ hs_raw
-    rw [← hs_raw, simFullDec_simFullEnc]
-    unfold simFig8InitImpl at hs
-    rw [mem_support_bind_iff] at hs
-    obtain ⟨pqrKey, -, hs⟩ := hs
-    rw [support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hs
-    rcases hs with ⟨_, rfl⟩
-    exact ⟨simCStateInv_initSimC hqL _ _, hExtra_init pqrKey⟩
-  have habs := prog.eval_eq_simulateQ_of_abs
-    (simFullDec (ℓ := ℓ) (Pt := Pt))
+    rw [simFig8InitC_eval, Functor.map_map, simFig8InitImpl, map_bind]
+    exact bind_congr fun _ => by
+      simp only [map_pure, Prod.map_apply, id_eq, simFullDec_simFullEnc]; rfl
+  have habs := prog.eval_eq_simulateQ_of_abs (simFullDec (ℓ := ℓ) (Pt := Pt))
     (fun m s_raw => SimCStateInv L m (simFullDec (ℓ := ℓ) (Pt := Pt) s_raw) ∧
       Extra (simFullDec (ℓ := ℓ) (Pt := Pt) s_raw))
     (fun _ => do
       let pqrKey ← (liftM ($ᵗ (BitVec 256) : ProbComp (BitVec 256)) : Fig8Comp Pt ℓ (BitVec 256))
       return ((), initSimC (P.spqr.init .a2b pqrKey) (P.spqr.init .b2a pqrKey)))
     (simFig8OracleSan P Dh encPt encT decT lam qep B T Kc Bsk)
-    (fun _ b => pure b)
-    q ()
-    hinit_eval
-    hinit_inv
+    (fun _ b => pure b) q () hinit_eval
+    (fun ⟨u₀, s_raw⟩ hr => by
+      dsimp only [prog] at hr
+      rw [simFig8InitC_eval, support_map, Set.mem_image] at hr
+      obtain ⟨⟨_, sC₀⟩, hs, hEq₀⟩ := hr
+      injection hEq₀ with _ hs_raw
+      rw [← hs_raw, simFullDec_simFullEnc]
+      simp only [simFig8InitImpl, mem_support_bind_iff, support_pure, Set.mem_singleton_iff,
+        Prod.mk.injEq] at hs
+      obtain ⟨pqrKey, -, _, rfl⟩ := hs
+      exact ⟨simCStateInv_initSimC hqL _ _, hExtra_init pqrKey⟩)
     (fun _ _ => rfl)
     (fun m t s_raw hInv => by
       have heq := hstep t s_raw hInv.1.toBounded hInv.2
-      refine ⟨heq, ?_⟩
-      rintro ⟨rr, s_raw'⟩ hmem
+      refine ⟨heq, fun ⟨rr, s_raw'⟩ hmem => ?_⟩
       have hmem' : (rr, simFullDec s_raw') ∈
           support ((simFig8OracleSan P Dh encPt encT decT lam qep B T Kc Bsk (.inr t)).run
             (simFullDec s_raw)) := by
@@ -174,21 +154,20 @@ theorem simFig8ProgOfStep_eval_san {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zer
       dsimp only [simFig8OracleSan, StateT.run, StateT.mk] at hmem'
       rw [support_map, Set.mem_image] at hmem'
       obtain ⟨⟨rr₀, sC', u'⟩, hsem, hEq⟩ := hmem'
-      dsimp only [Prod.map, id_eq] at hEq
       injection hEq with _ hsC'
       change SimCStateInv L m (simFullDec s_raw')
       rw [← hsC']
       exact semHandleHookDedupS_preserves_sC_inv P Dh encPt encT decT lam T Kc Bsk
-          (fig8IdSemHook (PQC := BitVec 512) none) L m qep B t
-          (simFullDec s_raw) () hInv.1 (rr₀, sC', u') hsem)
+        (fig8IdSemHook (PQC := BitVec 512) none) L m qep B t
+        (simFullDec s_raw) () hInv.1 (rr₀, sC', u') hsem)
     (fun _ _ _ => rfl)
     (fun _ hle hInv => ⟨hInv.1.mono hle, hInv.2⟩)
     (fun _ => A)
-    (fun _ => hq')
+    (fun _ => (CryptoGames.Ratchet.LibsignalSim.makesAtMostQueries_iff_isGameQuery A q).mp hq)
   rw [habs]
   dsimp only [simFig8ClampSan, P]
   simp only [bind_assoc, pure_bind]
-  refine bind_congr fun pqrKey => ?_
+  refine bind_congr fun _ => ?_
   rw [StateT.run'_eq, map_eq_bind_pure_comp, Function.comp_def]
 
 end Computational.Proofs.Game.PromotedCostedReds.SimFig8SanOracle

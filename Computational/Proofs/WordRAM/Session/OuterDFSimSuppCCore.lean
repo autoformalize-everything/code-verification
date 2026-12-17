@@ -14,8 +14,8 @@ public import Computational.Proofs.ReductionDsl.OpQuery -- proof-setup: allow-pu
 /-!
 # `SuppE`/`SuppC` core (`OuterDFSimSuppCCore`, #22)
 
-Untrusted, proofs only. The structural over-approximations `SuppE`/`SuppC` with their
-tabled-op-free evaluation and renaming lemmas; the `gsupp` bridge lives in `OuterDFSimSuppC`.
+Untrusted, proofs only. Structural over-approximations `SuppE`/`SuppC` with tabled-op-free
+evaluation and renaming lemmas; the `gsupp` bridge lives in `OuterDFSimSuppC`.
 -/
 
 public section
@@ -30,17 +30,17 @@ namespace Computational.Proofs.WordRAM.Session.OuterDFSimSuppCCore
 
 section SuppEngine
 
+variable {S₀ : Sig} {O : Ops S₀} {ι ι' : Type} {T : OracleSpec ι} {T' : OracleSpec ι'}
+
 /-- Post-op output relation for a tabled or untabled operation `o` under `tbl`. -/
-@[expose] def OpPostVal {S₀ : Sig} {O : Ops S₀} {ι' : Type} {T' : OracleSpec ι'}
-    (tbl : OpQTbl O T') (o : O.Op) (v : (O.cod o).denote) : Prop :=
+@[expose] def OpPostVal (tbl : OpQTbl O T') (o : O.Op) (v : (O.cod o).denote) : Prop :=
   if h : (tbl o).isSome then
     ∃ (x : (O.dom o).denote) (r : ((tbl o).get h).raw.denote),
       v = ((tbl o).get h).post.eval (.cons r (.cons x .nil))
-  else
-    True
+  else True
 
 /-- Structural relational over-approximation of `gsupp _ _ (wireEval (liftE _ _ tbl _ e) ρ)`. -/
-@[expose] def SuppE {S₀ : Sig} {O : Ops S₀} {ι' : Type} {T' : OracleSpec ι'} (tbl : OpQTbl O T') :
+@[expose] def SuppE (tbl : OpQTbl O T') :
     {Γ : List (Ty S₀)} → {t : Ty S₀} → Expr O Γ t → Env Γ → t.denote → Prop
   | _, _, .var x, ρ, v => v = ρ.get x
   | _, _, .pair a b, ρ, v => ∃ va vb, SuppE tbl a ρ va ∧ SuppE tbl b ρ vb ∧ v = (va, vb)
@@ -54,268 +54,155 @@ section SuppEngine
   | _, _, .ite c a b, ρ, v =>
       ∃ vc, SuppE tbl c ρ vc ∧ (if vc then SuppE tbl a ρ v else SuppE tbl b ρ v)
   | _, _, .caseOpt e n s, ρ, v =>
-      ∃ ve, SuppE tbl e ρ ve ∧ match ve with
-        | none => SuppE tbl n ρ v
-        | some x => SuppE tbl s (.cons x ρ) v
+      ∃ ve, SuppE tbl e ρ ve ∧
+        match ve with | none => SuppE tbl n ρ v | some x => SuppE tbl s (.cons x ρ) v
   | _, _, .caseSum e l r, ρ, v =>
-      ∃ ve, SuppE tbl e ρ ve ∧ match ve with
-        | .inl x => SuppE tbl l (.cons x ρ) v
-        | .inr y => SuppE tbl r (.cons y ρ) v
+      ∃ ve, SuppE tbl e ρ ve ∧
+        match ve with | .inl x => SuppE tbl l (.cons x ρ) v | .inr y => SuppE tbl r (.cons y ρ) v
   | _, _, .appendL K a b, ρ, v =>
       ∃ va vb, SuppE tbl a ρ va ∧ SuppE tbl b ρ vb ∧ v = (va ++ vb).take K
   | _, _, .op o a, ρ, v =>
       if qFree tbl (.op o a) then v = (Expr.op o a).eval ρ else OpPostVal tbl o v
-  | _, _, e, ρ, v =>
-      if qFree tbl e then v = e.eval ρ else True
+  | _, _, e, ρ, v => if qFree tbl e then v = e.eval ρ else True
 
 /-- Structural relational over-approximation of `gsupp _ _ (wireEval (liftC _ _ tbl _ c) ρ)`. -/
-@[expose] def SuppC {S₀ : Sig} {O : Ops S₀} {ι ι' : Type} {T : OracleSpec ι} {T' : OracleSpec ι'}
-    {I : Iface S₀ T} (tbl : OpQTbl O T') :
+@[expose] def SuppC {I : Iface S₀ T} (tbl : OpQTbl O T') :
     {Γ : List (Ty S₀)} → {t : Ty S₀} → Comp O I Γ t → Env Γ → t.denote → Prop
   | _, _, .ret e, ρ, v => SuppE tbl e ρ v
   | _, _, .bind c k, ρ, v => ∃ vc, SuppC tbl c ρ vc ∧ SuppC tbl k (.cons vc ρ) v
   | _, _, .ite b c d, ρ, v =>
       ∃ vb, SuppE tbl b ρ vb ∧ (if vb then SuppC tbl c ρ v else SuppC tbl d ρ v)
   | _, _, .caseOpt e n s, ρ, v =>
-      ∃ ve, SuppE tbl e ρ ve ∧ match ve with
-        | none => SuppC tbl n ρ v
-        | some x => SuppC tbl s (.cons x ρ) v
+      ∃ ve, SuppE tbl e ρ ve ∧
+        match ve with | none => SuppC tbl n ρ v | some x => SuppC tbl s (.cons x ρ) v
   | _, _, .caseSum e l r, ρ, v =>
-      ∃ ve, SuppE tbl e ρ ve ∧ match ve with
-        | .inl x => SuppC tbl l (.cons x ρ) v
-        | .inr y => SuppC tbl r (.cons y ρ) v
+      ∃ ve, SuppE tbl e ρ ve ∧
+        match ve with | .inl x => SuppC tbl l (.cons x ρ) v | .inr y => SuppC tbl r (.cons y ρ) v
   | _, _, _, _, _ => True
 
-theorem liftE_of_qFree' {S₀ : Sig} {O : Ops S₀} {ι ι' : Type} {T : OracleSpec ι} {T' : OracleSpec ι'}
-    (I : Iface S₀ T) (E : TEmbed T T') (tbl : OpQTbl O T') (stbl : SampQTbl I T')
-    {Γ : List (Ty S₀)} {t : Ty S₀} (e : Expr O Γ t) (h : qFree tbl e = true) :
+theorem liftE_of_qFree' (I : Iface S₀ T) (E : TEmbed T T') (tbl : OpQTbl O T')
+    (stbl : SampQTbl I T') {Γ t} (e : Expr O Γ t) (h : qFree tbl e = true) :
     liftE I E tbl stbl e = .ret e := by
   cases e with
-  | op o a =>
+  | op o _ =>
       have ho : (tbl o).isSome = false := by
-        dsimp only [qFree] at h
-        cases h0 : (tbl o).isSome
-        · rfl
-        · simp [h0] at h
+        dsimp only [qFree] at h; cases h0 : (tbl o).isSome <;> simp_all
       simp [liftE, ho, guardQ, h]
   | var _ | unit | bool _ | nat _ | none | nil => rfl
   | _ => simp [liftE, guardQ, h]
 
-theorem suppE_eval_of_qFree {S₀ : Sig} {O : Ops S₀} {ι' : Type} {T' : OracleSpec ι'} (tbl : OpQTbl O T') :
-    ∀ {Γ : List (Ty S₀)} {t : Ty S₀} (e : Expr O Γ t) (ρ : Env Γ),
-      qFree tbl e = true → SuppE tbl e ρ (e.eval ρ)
-  | _, _, .var _, _, _ | _, _, .none, _, _ => rfl
-  | _, _, .pair a b, ρ, h | _, _, .appendL _ a b, ρ, h => by
-      obtain ⟨ha, hb⟩ := Bool.and_eq_true_iff.1 h
-      exact ⟨a.eval ρ, b.eval ρ, suppE_eval_of_qFree tbl a ρ ha, suppE_eval_of_qFree tbl b ρ hb, rfl⟩
-  | _, _, .fst a, ρ, h | _, _, .snd a, ρ, h | _, _, .inl a, ρ, h | _, _, .inr a, ρ, h
-  | _, _, .some a, ρ, h => ⟨a.eval ρ, suppE_eval_of_qFree tbl a ρ h, rfl⟩
-  | _, _, .letE a b, ρ, h => by
-      obtain ⟨ha, hb⟩ := Bool.and_eq_true_iff.1 h
-      exact ⟨a.eval ρ, suppE_eval_of_qFree tbl a ρ ha, suppE_eval_of_qFree tbl b _ hb⟩
-  | _, _, .ite c a b, ρ, h => by
-      obtain ⟨hca, hb⟩ := Bool.and_eq_true_iff.1 h
-      obtain ⟨hc, ha⟩ := Bool.and_eq_true_iff.1 hca
-      refine ⟨c.eval ρ, suppE_eval_of_qFree tbl c ρ hc, ?_⟩
-      dsimp only [Expr.eval]
-      split_ifs <;> [exact suppE_eval_of_qFree tbl a ρ ha; exact suppE_eval_of_qFree tbl b ρ hb]
-  | _, _, .caseOpt e n s, ρ, h => by
-      obtain ⟨he0, hs⟩ := Bool.and_eq_true_iff.1 h
-      obtain ⟨he, hn⟩ := Bool.and_eq_true_iff.1 he0
-      refine ⟨e.eval ρ, suppE_eval_of_qFree tbl e ρ he, ?_⟩
-      dsimp only [Expr.eval]
-      cases e.eval ρ with
-      | none => exact suppE_eval_of_qFree tbl n ρ hn
-      | some x => exact suppE_eval_of_qFree tbl s (.cons x ρ) hs
-  | _, _, .caseSum e l r, ρ, h => by
-      obtain ⟨he0, hr⟩ := Bool.and_eq_true_iff.1 h
-      obtain ⟨he, hl⟩ := Bool.and_eq_true_iff.1 he0
-      refine ⟨e.eval ρ, suppE_eval_of_qFree tbl e ρ he, ?_⟩
-      dsimp only [Expr.eval]
-      cases e.eval ρ with
-      | inl x => exact suppE_eval_of_qFree tbl l (.cons x ρ) hl
-      | inr y => exact suppE_eval_of_qFree tbl r (.cons y ρ) hr
-  | _, _, .op _ _, _, h | _, _, .unit, _, h | _, _, .bool _, _, h | _, _, .nat _, _, h
-  | _, _, .nil, _, h | _, _, .add _ _, _, h | _, _, .sub _ _, _, h | _, _, .mulK _ _, _, h
-  | _, _, .divK _ _, _, h | _, _, .modK _ _, _, h | _, _, .lt _ _, _, h | _, _, .eqN _ _, _, h
-  | _, _, .not _, _, h | _, _, .and _ _, _, h | _, _, .cons _ _, _, h | _, _, .len _, _, h
-  | _, _, .take _ _, _, h | _, _, .findB _ _ _, _, h | _, _, .anyB _ _ _, _, h
-  | _, _, .mapB _ _ _, _, h | _, _, .foldrB _ _ _ _, _, h | _, _, .tconst _, _, h
-  | _, _, .tget _ _, _, h | _, _, .tset _ _ _, _, h => by simp [SuppE, h]
+theorem suppE_eval_of_qFree (tbl : OpQTbl O T') {Γ t} (e : Expr O Γ t) (ρ : Env Γ)
+    (h : qFree tbl e = true) : SuppE tbl e ρ (e.eval ρ) := by
+  induction e with
+  | var _ | none => rfl
+  | pair a b i1 i2 | appendL _ a b i1 i2 =>
+      simp only [qFree, Bool.and_eq_true] at h; exact ⟨_, _, i1 ρ h.1, i2 ρ h.2, rfl⟩
+  | fst _ ih | snd _ ih | inl _ ih | inr _ ih | some _ ih => exact ⟨_, ih ρ h, rfl⟩
+  | letE _ _ i1 i2 =>
+      simp only [qFree, Bool.and_eq_true] at h; exact ⟨_, i1 ρ h.1, i2 _ h.2⟩
+  | ite c _ _ i1 i2 i3 =>
+      simp only [qFree, Bool.and_eq_true] at h; refine ⟨c.eval ρ, i1 ρ h.1.1, ?_⟩
+      dsimp only [Expr.eval]; split_ifs <;> [exact i2 ρ h.1.2; exact i3 ρ h.2]
+  | caseOpt e _ _ i1 i2 i3 =>
+      simp only [qFree, Bool.and_eq_true] at h; refine ⟨e.eval ρ, i1 ρ h.1.1, ?_⟩
+      dsimp only [Expr.eval]; cases e.eval ρ <;> [exact i2 ρ h.1.2; exact i3 _ h.2]
+  | caseSum e _ _ i1 i2 i3 =>
+      simp only [qFree, Bool.and_eq_true] at h; refine ⟨e.eval ρ, i1 ρ h.1.1, ?_⟩
+      dsimp only [Expr.eval]; cases e.eval ρ <;> [exact i2 _ h.1.2; exact i3 _ h.2]
+  | _ => simp [SuppE, h]
 
 /-- On a tabled-op-free expression `SuppE` is exact. -/
-theorem suppE_eq_eval_of_qFree {S₀ : Sig} {O : Ops S₀} {ι' : Type} {T' : OracleSpec ι'} (tbl : OpQTbl O T') :
-    ∀ {Γ : List (Ty S₀)} {t : Ty S₀} (e : Expr O Γ t) (ρ : Env Γ) {v : t.denote},
-      qFree tbl e = true → SuppE tbl e ρ v → v = e.eval ρ := by
-  intro Γ t e
+theorem suppE_eq_eval_of_qFree (tbl : OpQTbl O T') {Γ t} (e : Expr O Γ t) (ρ : Env Γ)
+    {v : t.denote} (h : qFree tbl e = true) (hv : SuppE tbl e ρ v) : v = e.eval ρ := by
   induction e with
-  | var _ | none => intro _ _ _ hv; exact hv
-  | unit => intro _ _ _ _; rfl
-  | pair a b iha ihb | appendL _ a b iha ihb =>
-      intro ρ _ h hv
-      obtain ⟨va, vb, hva, hvb, rfl⟩ := hv
-      obtain ⟨ha, hb⟩ := Bool.and_eq_true_iff.1 h
-      rw [iha ρ ha hva, ihb ρ hb hvb]; rfl
-  | fst a iha | snd a iha | inl a iha | inr a iha | some a iha =>
-      intro ρ _ h hv
-      obtain ⟨va, hva, rfl⟩ := hv
-      rw [iha ρ h hva]; rfl
-  | letE a b iha ihb =>
-      intro ρ _ h hv
-      obtain ⟨va, hva, hvb⟩ := hv
-      obtain ⟨ha, hb⟩ := Bool.and_eq_true_iff.1 h
-      rw [iha ρ ha hva] at hvb
-      exact ihb _ hb hvb
-  | ite c a b ihc iha ihb =>
-      intro ρ _ h hv
-      obtain ⟨vc, hvc, hbr⟩ := hv
-      obtain ⟨hca, hb⟩ := Bool.and_eq_true_iff.1 h
-      obtain ⟨hc, ha⟩ := Bool.and_eq_true_iff.1 hca
-      rw [ihc ρ hc hvc] at hbr
-      dsimp only [Expr.eval]
-      split_ifs at hbr ⊢ <;> [exact iha ρ ha hbr; exact ihb ρ hb hbr]
-  | caseOpt e n s ihe ihn ihs =>
-      intro ρ _ h hv
-      obtain ⟨ve, hve, hbr⟩ := hv
-      obtain ⟨he0, hs⟩ := Bool.and_eq_true_iff.1 h
-      obtain ⟨he, hn⟩ := Bool.and_eq_true_iff.1 he0
-      rw [ihe ρ he hve] at hbr
-      dsimp only [Expr.eval]
-      cases hOpt : e.eval ρ with
-      | none => rw [hOpt] at hbr; exact ihn ρ hn hbr
-      | some x => rw [hOpt] at hbr; exact ihs (.cons x ρ) hs hbr
-  | caseSum e l r ihe ihl ihr =>
-      intro ρ _ h hv
-      obtain ⟨ve, hve, hbr⟩ := hv
-      obtain ⟨he0, hr⟩ := Bool.and_eq_true_iff.1 h
-      obtain ⟨he, hl⟩ := Bool.and_eq_true_iff.1 he0
-      rw [ihe ρ he hve] at hbr
-      dsimp only [Expr.eval]
-      cases hSum : e.eval ρ with
-      | inl x => rw [hSum] at hbr; exact ihl (.cons x ρ) hl hbr
-      | inr y => rw [hSum] at hbr; exact ihr (.cons y ρ) hr hbr
-  | op _ _ _ | bool _ | nat _ | nil | add _ _ | sub _ _ | mulK _ _ | divK _ _ | modK _ _
-  | lt _ _ | eqN _ _ | not _ | and _ _ | cons _ _ | len _ | take _ _ | findB _ _ _ | anyB _ _ _
-  | mapB _ _ _ | foldrB _ _ _ _ | tconst _ | tget _ _ | tset _ _ _ =>
-      intro _ _ h hv; simp only [SuppE, h, ↓reduceIte] at hv; exact hv
+  | var _ | none => exact hv
+  | unit => rfl
+  | pair _ _ i1 i2 | appendL _ _ _ i1 i2 =>
+      obtain ⟨_, _, h1, h2, rfl⟩ := hv; simp only [qFree, Bool.and_eq_true] at h
+      rw [i1 ρ h.1 h1, i2 ρ h.2 h2]; rfl
+  | fst _ ih | snd _ ih | inl _ ih | inr _ ih | some _ ih =>
+      obtain ⟨_, h1, rfl⟩ := hv; rw [ih ρ h h1]; rfl
+  | letE _ _ i1 i2 =>
+      obtain ⟨_, h1, h2⟩ := hv; simp only [qFree, Bool.and_eq_true] at h
+      rw [i1 ρ h.1 h1] at h2; exact i2 _ h.2 h2
+  | ite _ _ _ i1 i2 i3 =>
+      obtain ⟨_, h1, hbr⟩ := hv; simp only [qFree, Bool.and_eq_true] at h
+      rw [i1 ρ h.1.1 h1] at hbr; dsimp only [Expr.eval]
+      split_ifs at hbr ⊢ <;> [exact i2 ρ h.1.2 hbr; exact i3 ρ h.2 hbr]
+  | caseOpt e _ _ i1 i2 i3 =>
+      obtain ⟨_, h1, hbr⟩ := hv; simp only [qFree, Bool.and_eq_true] at h
+      rw [i1 ρ h.1.1 h1] at hbr; dsimp only [Expr.eval]
+      cases hOpt : e.eval ρ <;> rw [hOpt] at hbr <;> [exact i2 ρ h.1.2 hbr; exact i3 _ h.2 hbr]
+  | caseSum e _ _ i1 i2 i3 =>
+      obtain ⟨_, h1, hbr⟩ := hv; simp only [qFree, Bool.and_eq_true] at h
+      rw [i1 ρ h.1.1 h1] at hbr; dsimp only [Expr.eval]
+      cases hSum : e.eval ρ <;> rw [hSum] at hbr <;> [exact i2 _ h.1.2 hbr; exact i3 _ h.2 hbr]
+  | _ => simp only [SuppE, h, ↓reduceIte] at hv; exact hv
 
-end SuppEngine
+theorem qFree_renameM' (tbl : OpQTbl O T') {Γ Δ t} (e : Expr O Γ t)
+    (ξ : ∀ ⦃u⦄, Var Γ u → Var Δ u) : qFree tbl (e.renameM ξ) = qFree tbl e := by
+  induction e generalizing Δ <;> simp_all [Expr.renameM, qFree]
 
-section Rename
-
-theorem qFree_renameM' {S₀ : Sig} {O : Ops S₀} {ι' : Type} {T' : OracleSpec ι'} (tbl : OpQTbl O T') :
-    ∀ {Γ Δ : List (Ty S₀)} {t : Ty S₀} (e : Expr O Γ t) (ξ : ∀ ⦃u⦄, Var Γ u → Var Δ u),
-      qFree tbl (e.renameM ξ) = qFree tbl e := by
-  intro Γ Δ t e
-  induction e generalizing Δ with
-  | var _ | unit | bool _ | nat _ | none | nil => intro _; rfl
-  | op _ _ iha => intro ξ; dsimp only [Expr.renameM, qFree]; rw [iha ξ]
-  | mulK _ _ iha | divK _ _ iha | modK _ _ iha | not _ iha | fst _ iha | snd _ iha
-  | inl _ iha | inr _ iha | some _ iha | len _ iha | tconst _ iha => intro ξ; exact iha ξ
-  | add _ _ iha ihb | sub _ _ iha ihb | lt _ _ iha ihb | eqN _ _ iha ihb | and _ _ iha ihb
-  | pair _ _ iha ihb | cons _ _ iha ihb | take _ _ iha ihb | appendL _ _ _ iha ihb
-  | tget _ _ iha ihb => intro ξ; dsimp only [Expr.renameM, qFree]; rw [iha ξ, ihb ξ]
-  | letE _ _ iha ihb | findB _ _ _ iha ihb | anyB _ _ _ iha ihb | mapB _ _ _ iha ihb =>
-      intro ξ; dsimp only [Expr.renameM, qFree]; rw [iha ξ, ihb (liftRen ξ)]
-  | ite _ _ _ iha ihb ihc | tset _ _ _ iha ihb ihc =>
-      intro ξ; dsimp only [Expr.renameM, qFree]; rw [iha ξ, ihb ξ, ihc ξ]
-  | caseOpt _ _ _ iha ihb ihc =>
-      intro ξ; dsimp only [Expr.renameM, qFree]; rw [iha ξ, ihb ξ, ihc (liftRen ξ)]
-  | caseSum _ _ _ iha ihb ihc =>
-      intro ξ; dsimp only [Expr.renameM, qFree]; rw [iha ξ, ihb (liftRen ξ), ihc (liftRen ξ)]
-  | foldrB _ _ _ _ iha ihb ihc =>
-      intro ξ; dsimp only [Expr.renameM, qFree]; rw [iha ξ, ihb ξ, ihc (liftRen (liftRen ξ))]
-
-private theorem suppE_catchall_renameM {S₀ : Sig} {O : Ops S₀} {ι' : Type}
-    {T' : OracleSpec ι'} (tbl : OpQTbl O T') {Γ Δ : List (Ty S₀)} {t : Ty S₀}
-    (e : Expr O Γ t) (ξ : ∀ ⦃u⦄, Var Γ u → Var Δ u) {ρ : Env Γ} {ρ' : Env Δ}
+private theorem suppE_default_renameM (tbl : OpQTbl O T') {Γ Δ t} (e : Expr O Γ t)
+    (ξ : ∀ ⦃u⦄, Var Γ u → Var Δ u) (ρ : Env Γ) (ρ' : Env Δ)
     (hξ : ∀ ⦃u⦄ (v : Var Γ u), ρ'.get (ξ v) = ρ.get v) {v : t.denote}
-    (h : if qFree tbl (e.renameM ξ) then v = (e.renameM ξ).eval ρ' else True) :
+    (hv : if qFree tbl (e.renameM ξ) then v = (e.renameM ξ).eval ρ' else True) :
     if qFree tbl e then v = e.eval ρ else True := by
-  rwa [qFree_renameM' tbl e ξ, Expr.renameM_eval e hξ] at h
+  rwa [qFree_renameM', Expr.renameM_eval e hξ] at hv
 
 /-- `SuppE` transports backwards along a variable renaming. -/
-theorem suppE_of_renameM {S₀ : Sig} {O : Ops S₀} {ι' : Type} {T' : OracleSpec ι'} (tbl : OpQTbl O T') :
-    ∀ {Γ Δ : List (Ty S₀)} {t : Ty S₀} (e : Expr O Γ t) (ξ : ∀ ⦃u⦄, Var Γ u → Var Δ u)
-      (ρ : Env Γ) (ρ' : Env Δ), (∀ ⦃u⦄ (v : Var Γ u), ρ'.get (ξ v) = ρ.get v) →
-      ∀ {v : t.denote}, SuppE tbl (e.renameM ξ) ρ' v → SuppE tbl e ρ v := by
-  intro Γ Δ t e
+theorem suppE_of_renameM (tbl : OpQTbl O T') {Γ Δ t} (e : Expr O Γ t)
+    (ξ : ∀ ⦃u⦄, Var Γ u → Var Δ u) (ρ : Env Γ) (ρ' : Env Δ)
+    (hξ : ∀ ⦃u⦄ (v : Var Γ u), ρ'.get (ξ v) = ρ.get v) {v : t.denote}
+    (hv : SuppE tbl (e.renameM ξ) ρ' v) : SuppE tbl e ρ v := by
   induction e generalizing Δ with
-  | var _ => intro ξ ρ ρ' hξ v hv; simp only [Expr.renameM, SuppE] at hv ⊢; rw [hv, hξ]
-  | none => intro _ _ _ _ _ hv; exact hv
-  | pair _ _ iha ihb | appendL _ _ _ iha ihb =>
-      intro ξ ρ ρ' hξ v hv; obtain ⟨va, vb, ha, hb, rfl⟩ := hv
-      exact ⟨va, vb, iha ξ ρ ρ' hξ ha, ihb ξ ρ ρ' hξ hb, rfl⟩
-  | fst _ iha | snd _ iha | inl _ iha | inr _ iha | some _ iha =>
-      intro ξ ρ ρ' hξ v hv; obtain ⟨va, ha, rfl⟩ := hv; exact ⟨va, iha ξ ρ ρ' hξ ha, rfl⟩
-  | letE _ _ iha ihb =>
-      intro ξ ρ ρ' hξ v hv; obtain ⟨va, ha, hb⟩ := hv
-      exact ⟨va, iha ξ ρ ρ' hξ ha, ihb (liftRen ξ) _ _ (get_liftRen hξ va) hb⟩
-  | ite _ _ _ ihc iha ihb =>
-      intro ξ ρ ρ' hξ v hv; obtain ⟨vc, hc, hab⟩ := hv
-      refine ⟨vc, ihc ξ ρ ρ' hξ hc, ?_⟩
-      cases vc
-      · exact ihb ξ ρ ρ' hξ hab
-      · exact iha ξ ρ ρ' hξ hab
-  | caseOpt _ _ _ ihe ihn ihs =>
-      intro ξ ρ ρ' hξ v hv; obtain ⟨ve, he, hns⟩ := hv
-      refine ⟨ve, ihe ξ ρ ρ' hξ he, ?_⟩
-      cases ve with
-      | none => exact ihn ξ ρ ρ' hξ hns
-      | some x => exact ihs (liftRen ξ) _ _ (get_liftRen hξ x) hns
-  | caseSum _ _ _ ihe ihl ihr =>
-      intro ξ ρ ρ' hξ v hv; obtain ⟨ve, he, hlr⟩ := hv
-      refine ⟨ve, ihe ξ ρ ρ' hξ he, ?_⟩
-      cases ve with
-      | inl x => exact ihl (liftRen ξ) _ _ (get_liftRen hξ x) hlr
-      | inr y => exact ihr (liftRen ξ) _ _ (get_liftRen hξ y) hlr
+  | var _ => simp only [Expr.renameM, SuppE] at hv ⊢; rw [hv, hξ]
+  | none => exact hv
+  | pair _ _ i1 i2 | appendL _ _ _ i1 i2 =>
+      obtain ⟨_, _, h1, h2, rfl⟩ := hv; exact ⟨_, _, i1 ξ ρ ρ' hξ h1, i2 ξ ρ ρ' hξ h2, rfl⟩
+  | fst _ ih | snd _ ih | inl _ ih | inr _ ih | some _ ih =>
+      obtain ⟨_, h1, rfl⟩ := hv; exact ⟨_, ih ξ ρ ρ' hξ h1, rfl⟩
+  | letE _ _ i1 i2 =>
+      obtain ⟨_, h1, h2⟩ := hv
+      exact ⟨_, i1 ξ ρ ρ' hξ h1, i2 (liftRen ξ) _ _ (get_liftRen hξ _) h2⟩
+  | ite _ _ _ i1 i2 i3 =>
+      obtain ⟨vc, h1, h2⟩ := hv; refine ⟨vc, i1 ξ ρ ρ' hξ h1, ?_⟩
+      cases vc <;> [exact i3 ξ ρ ρ' hξ h2; exact i2 ξ ρ ρ' hξ h2]
+  | caseOpt _ _ _ i1 i2 i3 =>
+      obtain ⟨ve, h1, h2⟩ := hv; refine ⟨ve, i1 ξ ρ ρ' hξ h1, ?_⟩
+      cases ve <;> [exact i2 ξ ρ ρ' hξ h2; exact i3 (liftRen ξ) _ _ (get_liftRen hξ _) h2]
+  | caseSum _ _ _ i1 i2 i3 =>
+      obtain ⟨ve, h1, h2⟩ := hv; refine ⟨ve, i1 ξ ρ ρ' hξ h1, ?_⟩
+      cases ve <;> [exact i2 (liftRen ξ) _ _ (get_liftRen hξ _) h2;
+                    exact i3 (liftRen ξ) _ _ (get_liftRen hξ _) h2]
   | op o a _ =>
-      intro ξ ρ ρ' hξ v hv
-      have hq := qFree_renameM' tbl (Expr.op o a) ξ
-      have he := Expr.renameM_eval (Expr.op o a) hξ
-      dsimp only [Expr.renameM] at hq he
-      simp only [Expr.renameM, SuppE] at hv ⊢
+      have hq := qFree_renameM' tbl (.op o a) ξ; have he := Expr.renameM_eval (.op o a) hξ
+      dsimp only [Expr.renameM] at hq he; simp only [Expr.renameM, SuppE] at hv ⊢
       rwa [hq, he] at hv
-  | unit | bool _ | nat _ | nil | add _ _ | sub _ _ | mulK _ _ | divK _ _ | modK _ _ | lt _ _
-  | eqN _ _ | not _ | and _ _ | cons _ _ | len _ | take _ _ | findB _ _ _ | anyB _ _ _
-  | mapB _ _ _ | foldrB _ _ _ _ | tconst _ | tget _ _ | tset _ _ _ =>
-      intro ξ ρ ρ' hξ v hv; exact suppE_catchall_renameM tbl _ ξ hξ hv
+  | _ => exact suppE_default_renameM tbl _ ξ ρ ρ' hξ hv
 
 /-- `SuppC` transports backwards along a variable renaming. -/
-theorem suppC_of_renameM {S₀ : Sig} {O : Ops S₀} {ι ι' : Type} {T : OracleSpec ι}
-    {T' : OracleSpec ι'} {I : Iface S₀ T} (tbl : OpQTbl O T') :
-    ∀ {Γ Δ : List (Ty S₀)} {t : Ty S₀} (c : Comp O I Γ t) (ξ : ∀ ⦃u⦄, Var Γ u → Var Δ u)
-      (ρ : Env Γ) (ρ' : Env Δ), (∀ ⦃u⦄ (v : Var Γ u), ρ'.get (ξ v) = ρ.get v) →
-      ∀ {v : t.denote}, SuppC tbl (c.renameM ξ) ρ' v → SuppC tbl c ρ v
-  | _, _, _, .ret e, ξ, ρ, ρ', hξ, _, hv => suppE_of_renameM tbl e ξ ρ ρ' hξ hv
-  | _, _, _, .bind c k, ξ, ρ, ρ', hξ, _, hv => by
-      obtain ⟨vc, hc, hk⟩ := hv
-      exact ⟨vc, suppC_of_renameM tbl c ξ ρ ρ' hξ hc,
-        suppC_of_renameM tbl k (liftRen ξ) _ _ (get_liftRen hξ vc) hk⟩
-  | _, _, _, .ite b c d, ξ, ρ, ρ', hξ, _, hv => by
-      obtain ⟨vb, hb, hcd⟩ := hv
-      refine ⟨vb, suppE_of_renameM tbl b ξ ρ ρ' hξ hb, ?_⟩
-      cases vb
-      · exact suppC_of_renameM tbl d ξ ρ ρ' hξ hcd
-      · exact suppC_of_renameM tbl c ξ ρ ρ' hξ hcd
-  | _, _, _, .caseOpt e n s, ξ, ρ, ρ', hξ, _, hv => by
-      obtain ⟨ve, he, hns⟩ := hv
-      refine ⟨ve, suppE_of_renameM tbl e ξ ρ ρ' hξ he, ?_⟩
-      cases ve with
-      | none => exact suppC_of_renameM tbl n ξ ρ ρ' hξ hns
-      | some x => exact suppC_of_renameM tbl s (liftRen ξ) _ _ (get_liftRen hξ x) hns
-  | _, _, _, .caseSum e l r, ξ, ρ, ρ', hξ, _, hv => by
-      obtain ⟨ve, he, hlr⟩ := hv
-      refine ⟨ve, suppE_of_renameM tbl e ξ ρ ρ' hξ he, ?_⟩
-      cases ve with
-      | inl x => exact suppC_of_renameM tbl l (liftRen ξ) _ _ (get_liftRen hξ x) hlr
-      | inr y => exact suppC_of_renameM tbl r (liftRen ξ) _ _ (get_liftRen hξ y) hlr
-  | _, _, _, .sample _ _, _, _, _, _, _, _ | _, _, _, .query _ _, _, _, _, _, _, _
-  | _, _, _, .iter _ _ _, _, _, _, _, _, _ | _, _, _, .findM _ _ _, _, _, _, _, _, _
-  | _, _, _, .anyM _ _ _, _, _, _, _, _, _ | _, _, _, .mapM _ _ _, _, _, _, _, _, _
-  | _, _, _, .consumeFirstM _ _ _ _, _, _, _, _, _, _
-  | _, _, _, .foldM _ _ _ _, _, _, _, _, _, _ => trivial
+theorem suppC_of_renameM {I : Iface S₀ T} (tbl : OpQTbl O T') {Γ Δ t} (c : Comp O I Γ t)
+    (ξ : ∀ ⦃u⦄, Var Γ u → Var Δ u) (ρ : Env Γ) (ρ' : Env Δ)
+    (hξ : ∀ ⦃u⦄ (v : Var Γ u), ρ'.get (ξ v) = ρ.get v) {v : t.denote}
+    (hv : SuppC tbl (c.renameM ξ) ρ' v) : SuppC tbl c ρ v := by
+  induction c generalizing Δ with
+  | ret _ => exact suppE_of_renameM tbl _ ξ ρ ρ' hξ hv
+  | bind _ _ i1 i2 =>
+      obtain ⟨_, h1, h2⟩ := hv
+      exact ⟨_, i1 ξ ρ ρ' hξ h1, i2 (liftRen ξ) _ _ (get_liftRen hξ _) h2⟩
+  | ite _ _ _ i1 i2 =>
+      obtain ⟨vb, h1, h2⟩ := hv; refine ⟨vb, suppE_of_renameM tbl _ ξ ρ ρ' hξ h1, ?_⟩
+      cases vb <;> [exact i2 ξ ρ ρ' hξ h2; exact i1 ξ ρ ρ' hξ h2]
+  | caseOpt _ _ _ i1 i2 =>
+      obtain ⟨ve, h1, h2⟩ := hv; refine ⟨ve, suppE_of_renameM tbl _ ξ ρ ρ' hξ h1, ?_⟩
+      cases ve <;> [exact i1 ξ ρ ρ' hξ h2; exact i2 (liftRen ξ) _ _ (get_liftRen hξ _) h2]
+  | caseSum _ _ _ i1 i2 =>
+      obtain ⟨ve, h1, h2⟩ := hv; refine ⟨ve, suppE_of_renameM tbl _ ξ ρ ρ' hξ h1, ?_⟩
+      cases ve <;> [exact i1 (liftRen ξ) _ _ (get_liftRen hξ _) h2;
+                    exact i2 (liftRen ξ) _ _ (get_liftRen hξ _) h2]
+  | _ => trivial
 
-end Rename
+end SuppEngine
 
 end Computational.Proofs.WordRAM.Session.OuterDFSimSuppCCore

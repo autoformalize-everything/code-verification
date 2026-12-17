@@ -2,7 +2,7 @@
 
 Copy-pasteable recipes for proving compiled AArch64 functions with the canonical **ProofLib V2** workflow: `arm64-decompile --v2` + `ProofLib.VDec.V2` (WP-direct verified decompilation) + `ProofLib.ABI.V2` (`CallSpec` / `FnSpecAt`) + `ProofLib.IPM` (deterministic Iris Proof Mode). Every recipe is zero-TCB (`Role::Proof`) and produces standard `FnSpecAt` / `AtomSep.AbiCallOk` theorems over strict `[propext, Classical.choice, Quot.sound]` axioms.
 
-**Related references:** [`VDec/V2/README.md`](README.md) · [`VDec/V2/AGENT_MEMORY.md`](AGENT_MEMORY.md) · [`IPM/README.md`](../../IPM/README.md) · [`ABI/README.md`](../../ABI/README.md) · [`tools/arm64-decompile/README.md`](../../../tools/arm64-decompile/README.md)
+**Related references:** [`VDec/V2/README.md`](README.md) · `VDec/V2/AGENT_MEMORY.md` · [`IPM/README.md`](../../IPM/README.md) · [`ABI/README.md`](../../ABI/README.md) · [`tools/arm64-decompile/README.md`](../../../tools/arm64-decompile/README.md)
 
 | If your function has... | Jump to |
 | :--- | :--- |
@@ -115,10 +115,10 @@ theorem widget_process_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
     (widgetProcessSpec dq srcBs) hcode hven widgetProcess_decompiled ?_
   v2_start as [#hctx [%hlen [hdst hsrc]]]
   -- Pull the V2 callee spec into the persistent IPM context `Δp`:
-  iDestruct (hHelperV2) with [#hctx] as #hcall
+  ipm have pers hcall borrowing hctx by hHelperV2
   wp_steps
   wp_call (CallSpec.ofAbiSpec (.c 2 1 (myHelperSpec dq srcBs).stackNeed .sysv) (myHelperSpec dq srcBs))
-  iFrame!
+  ipm frame!
   wp_steps
   wp_ret
 
@@ -140,54 +140,54 @@ end MyPkg.Proofs
 
 ## Recipe 2: Byte Slicing, `.rodata`, & Uninit Buffers
 
-### Focused Read-Write & Read-Only Byte Slices (`iFocus`, `iFocusRo`)
+### Focused Read-Write & Read-Only Byte Slices (`ptsTo_slice`, `ptsTo_slice_ro`)
 
 ```lean
--- RW sub-slice [off, off + len) out of `hbuf : ptsTo base .full bs`:
-iFocus hbuf at off, len as [hsub hback]
--- `off = 0` emits clean `bs.take len` and `bs' ++ bs.drop len` (no `+ 0#64` or `drop 0`).
+-- RW sub-slice [off, off + len) out of `hbuf : ptsTo base .full bs` (`ProofLib/IPM/Memory.lean`):
+ipm have [hsub, hback] consuming hbuf by ptsTo_slice off len
+-- (`ptsTo_slice0 len` emits clean `bs.take len` and `bs' ++ bs.drop len` with no `+ 0#64`.)
 -- After updating `hsub` to `ptsTo (base + off) .full bsNew` with `hlenNew : bsNew.length = len`:
-iSpecialize hback with bsNew %hlenNew hsub
--- `hback` is now `ptsTo base .full (writeSlice bs off bsNew)`!
+ipm have hbuf from hyp hback with [val bsNew, proof hlenNew, hyp hsub]
+-- (`proof _` auto-discharges simple length equalities via `omega`/`bv_omega`/`rfl`!)
 
 -- Spatial RO / polymorphic `Dfrac` slice (returns plain restoration wand):
-iFocusRo hbuf at off, len as [hsub hback]
+ipm have [hsub, hback] consuming hbuf by ptsTo_slice_ro off len
 wp_step
-iApplyWand hback hsub as hbuf
+ipm have hbuf from hyp hback with [hyp hsub]
 
 -- Persistent `.rodata` projection directly into `Δp` (zero restoration wand!):
-iFocusRo #hro at 16, 8 as #hEntry
+ipm have pers hEntry borrowing hro by ptsTo_slice_ro_pers 16 8
 ```
 
 ### Realizing `.rodata` Tables Into `Δp`
 
-Extract a persistent `.rodata` atom once at the start of the proof (or project sub-slices via `iFocusRo #hro`):
+Extract a persistent `.rodata` atom once at the start of the proof (or project sub-slices via `ptsTo_slice_ro_pers`):
 
 ```lean
 -- When `hroAtom : ctx ⊢ RODataAtomLoaded tableAtom pl`:
 have hroBytes : ctx ⊢ ptsTo (pl.atomAddr tableAtom.id) .discarded
     (realizeRODataBytes tableAtom pl) :=
   Entails.trans hroAtom (roDataAtomLoaded_realizes_bytes (by decide))
-iDestruct (hroBytes) with [#hctx] as #hro
--- Now `iFocusRo #hro at off, 8 as #hWord` projects any 8-byte entry into `Δp` with zero wand.
+ipm have pers hro borrowing hctx by hroBytes
+-- Now `ipm have pers hWord borrowing hro by ptsTo_slice_ro_pers off 8` projects any 8-byte entry into `Δp` with zero wand.
 ```
 
-### Uninitialized Buffer Carving, Reclamation, & Merging (`iFocus`, `iMod`, `iDestruct`)
+### Uninitialized Buffer Carving, Materialization, Reclamation, & Merging (`ProofLib/IPM/Memory.lean`)
 
 ```lean
--- 1. Carve [off, off + len) out of `hu : ptsToUninit base total`:
-iFocus hu at 0, 16 as [hHead hBack]
+-- 1. Carve [0, 16) out of `hu : ptsToUninit base total` (or interior `[off, off + len)` via `ptsToUninit_slice off len`):
+ipm have [hHead, hTail] consuming hu by ptsToUninit_slice0 16
+-- (To materialize an uninitialized slice into initialized bytes, use `ElimModal`:
+--  `ipm update exists bs, [pure hlen, hbuf] from hyp hHead`.)
 wp_steps                                     -- stores into `hHead`, producing `hHead : ptsTo base .full bs16`
 
 -- 2. Reclaim initialized exclusive memory (`ptsTo`/`ptsToU8`..`ptsToU128`) back to `ptsToUninit`
---    via `iMod` (works under any `ElimBupd` goal: `wpOps`, `wpBlock`, `wpTerm`, `|==> Q`, `Reaches`):
-iMod (ptsTo_uninit_of_full base bs16) with [hHead] as huHead
--- (or `EnvsEntails.ptsToU64_uninit_of_full` / `ptsToU32_uninit_of_full` / etc.)
+--    via `ipm update` (works under any `ElimBupd` goal: `wpOps`, `wpBlock`, `wpTerm`, `|==> Q`, `Reaches`):
+ipm update huHead consuming hHead by ptsTo_reclaim_len 16
+-- (or `ptsTo_reclaim` / `ptsTo_to_uninit` / `ptsToU64_to_uninit` / `ptsToU32_to_uninit` / etc.)
 
--- 3. Restore via the focus wand (or merge two adjacent `ptsToUninit`s via `iDestruct`):
-iApplyWand hBack huHead as huAll
--- Or for two separate adjacent uninit slices `hu1`, `hu2`:
-iDestruct (EnvsEntails.ptsToUninit_merge_entails rfl rfl) with [hu1 hu2] as huAll
+-- 3. Merge adjacent `ptsToUninit` (or `ptsTo`) slices automatically via open `CombineSepAs`:
+ipm have huAll := combine [huHead, hTail]
 ```
 
 ### Aliasing-Safe Single-Buffer Load + Store
@@ -196,13 +196,13 @@ When a function reads from `src` and writes to `dst` inside one shared `hbuf : p
 
 ```lean
 wp_steps                                      -- stops at the load on `src`
-iFocusRo hbuf at srcOff, 8 as [hSrc hBackSrc]
+ipm have [hSrc, hBackSrc] consuming hbuf by ptsTo_slice_ro srcOff 8
 wp_step                                       -- executes load
-iApplyWand hBackSrc hSrc as hbuf              -- restore full buffer before writing
+ipm have hbuf from hyp hBackSrc with [hyp hSrc] -- restore full buffer before writing
 wp_steps                                      -- stops at the store on `dst`
-iFocus hbuf at dstOff, 8 as [hDst hBackDst]
+ipm have [hDst, hBackDst] consuming hbuf by ptsTo_slice dstOff 8
 wp_step                                       -- executes store
-iSpecialize hBackDst with newBytes %hlenNew hDst
+ipm have hbuf from hyp hBackDst with [val newBytes, proof hlenNew, hyp hDst]
 ```
 
 ---
@@ -226,40 +226,40 @@ wp_switch
 
 ### Loops in IPM Mode (`wp_nat_loop`, `wp_loop`, & CPS Decomposition)
 
-Both `wp_nat_loop` and `wp_loop` operate directly inside IPM mode (`EnvsEntails`) — never `iStop; refine Entails.trans ...`, which collapses `Δs` into an opaque tree leaf:
+Both `wp_nat_loop` and `wp_loop` operate directly inside IPM mode (`EnvsEntails`) — never `ipm exit; refine Entails.trans ...`, which collapses `Δs` into an opaque tree leaf:
 
 ```lean
 -- 1. Counted / Nat-measured loop in IPM mode (`wp_nat_loop`):
 wp_nat_loop (fun (st : Nat × BitVec 64) =>
     ∃ₛ acc, ⌜st.1 ≤ n⌝ ∗ loopInv ptr n st.1 acc) with (fun st => n - st.1)
 · -- Entry obligation: establish invariant for initial state
-  iExists 0#64; iFrame!
+  ipm goal exists 0#64; ipm frame!
 · -- Step obligation: `ih` gives the loop invariant at strictly smaller measure
   intro ⟨i, cur⟩ ih
-  iIntros ⟨%acc, %hle, hinv⟩
+  ipm intro exists acc, [pure hle, hinv]
   wp_steps
   wp_branch hdone
   · wp_steps; wp_ret
   · wp_steps
-    iApply (ih (i + 1, cur + 8#64) (by omega))
-    iExists (acc + elem); iFrame!
+    ipm goal apply by ih (i + 1, cur + 8#64) (by omega)
+    ipm goal exists (acc + elem); ipm frame!
 
 -- 2. General well-founded loop in IPM mode (`wp_loop R hwf Inv`):
 wp_loop (· < ·) Nat.lt_wfRel.wf (fun rem => loopInv rem)
 ```
 
-For **nested or large loops** (`> 150` lines), factor each inner loop into a standalone `private theorem my_loop` parameterized over `{cfg allocaBase post tailPost}` proved by structural recursion or `Nat.strongRecOn` (avoid `termination_by` WF recursion on IPM goals) with a CPS wand continuation (`ptsTo ... -∗ post ...`), then invoke it via `iApply (my_loop ...)`.
+For **nested or large loops** (`> 150` lines), factor each inner loop into a standalone `private theorem my_loop` parameterized over `{cfg allocaBase post tailPost}` proved by structural recursion or `Nat.strongRecOn` (avoid `termination_by` WF recursion on IPM goals) with a CPS wand continuation (`ptsTo ... -∗ post ...`), then invoke it via `ipm goal apply by my_loop ...`.
 
 ### Tail Calls, Noreturn, & Dead/Cold Panic Blocks
 
 ```lean
 -- Tail call (`Term.tailCall` / `Term.tailCallIndirect`):
 wp_tail_call helperSpec
-iFrame!
+ipm frame!
 
 -- Noreturn call (`abort`, `panic`, `exit`):
 wp_call_noret abortSpec
-iFrame!
+ipm frame!
 
 -- Dead/cold block pruned via `unreachable_blocks = [7, 8]` in `decompile.toml`
 -- (use `liftFn_abiCallOk_decompiled_deadBlocks` at theorem entry):
@@ -318,7 +318,7 @@ In Lean, use the FP/SIMD `CallSpec` constructors (`fn_v1`, `fn_v2`, `fn_x1_v1`, 
 
 ### Hybrid `IPM` + `ABI.V2` + `sym_*` (When Skipping VDec)
 
-When a function executes `SVC #0` syscalls, is a tiny hand-written assembly wrapper (`< 20` insns), or uses an instruction not yet lifted by `arm64-decompile`, combine `CallSpec` / `FnSpecAt` + `sym_*` stepping + `iStart` / `iFrame!` for spatial postconditions:
+When a function executes `SVC #0` syscalls, is a tiny hand-written assembly wrapper (`< 20` insns), or uses an instruction not yet lifted by `arm64-decompile`, combine `CallSpec` / `FnSpecAt` + `sym_*` stepping + `ipm enter` / `ipm frame!` for spatial postconditions:
 
 ```lean
 theorem tiny_syscall_wrapper_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -331,8 +331,8 @@ theorem tiny_syscall_wrapper_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
   sym_steps
   -- Switch to IPM for any spatial entailment side goal (`P ⊢ Q` or `P ⊢ |==> Q`):
   sym_ret
-  iStart as [h1 h2]
-  iFrame!
+  ipm enter as [h1, h2]
+  ipm frame!
 ```
 
 ---
@@ -346,10 +346,10 @@ When migrating an existing V1 proof (`AbiSpec` + `sym_*`, `IRFnOk`, `MProgOk`, o
 | `@[expose] def mySpec : AbiSpec` + `#derive_abi_frames mySpec` (`FrameX16`/`FrameX30`) | `CallSpec.fn0`..`fn8`, `fn*_void`, `fn*_pair`, `sret0`..`sret4`, `fn_v*` (`FrameX16`/`FrameX30`/`FrameX18` hold universally by type) |
 | Parallel `CallSpec` copy + `fnSpecAt_of_abiCallOk_conseq` to call V1 libraries | One-line `fnSpecAt_of_abiCallOk_c nArgs nRets hok` / `fnSpecAt_of_abiCallOk_sret nArgs hok` / `fnSpecAt_of_abiCallOk_ofAbiSpec sig hok` |
 | `CalleeEnv` + `calleeEnvOfList` + `CalleeAbiEnv` + per-offset `veneerAt` `match`es | `AtomVeneersLoaded atom pl` (`atomVeneersLoaded_of_relocs`) + `FnSpecAt` in `Δp` + `wp_call spec` |
-| `sep_perm` / `sep_frame` / manual `sepConj_mono_*` / `reframe_wand_ac` | `iStart as pat`, `iFrame`, `iFrame!`, `iApplyWand [#]hw [#]ha as [#]ho`, `iCombine h1 h2 ... hn as hOut` |
-| Custom `ptsToUninit` split / merge / `bupd` reclaim helpers | `iFocus h at off, len as [hSub hBack]` (works on `ptsToUninit` too), `iMod (ptsTo_uninit_of_full ...) with [h] as hu`, `iDestruct (EnvsEntails.ptsToUninit_merge_entails ...) with [h1 h2] as h` |
-| Manual `∀ₛ` + `⌜φ⌝ -∗` + spatial wand specialization chains | Multi-arg `iSpecialize h with t1 %hp #hPers hSpat`, `∀ₛ`-instantiating `iApply h`, persistent `iApplyWand` |
-| Splitting `□ P ∗ Q` or `Q ∗ □ P` via `iSplitL []` workarounds | Direct `iSplit` (handles persistent-left `□ P ∗ Q` and persistent-right `Q ∗ □ P` natively) |
-| `iDestruct` / `iMod` on lemmas consuming persistent + spatial inputs | `iDestruct (lem) with [#hp hs] as pat` and `iMod (lem) with [#hp hs] as pat` |
+| `sep_perm` / `sep_frame` / manual `sepConj_mono_*` / `reframe_wand_ac` | `ipm enter as pat`, `ipm frame`, `ipm frame!`, `ipm have hOut from hyp hw with [hyp ha]`, `ipm have hOut := combine [h1, h2]` |
+| Custom `ptsToUninit` split / merge / `bupd` reclaim helpers | `ptsToUninit_slice*` via `ipm have`, `ipm update exists bs, [pure hlen, hbuf] from hyp hu` (`ElimModal`), `ipm update hu consuming h by ptsTo_reclaim_len n`, `ipm have h := combine [h1, h2]` (`CombineSepAs`) |
+| Manual `∀ₛ` + `⌜φ⌝ -∗` + spatial wand specialization chains | Multi-arg `ipm have pat from hyp hw with [val t1, proof _, pers hPers, hyp hSpat]` and `ipm goal apply hyp h` |
+| Splitting `□ P ∗ Q` or `Q ∗ □ P` via manual partition workarounds | Direct `ipm goal split` (handles `∧ₛ`, pure `∗`, persistent-left `□ P ∗ Q`, and persistent-right `Q ∗ □ P` natively) |
+| Consuming persistent + spatial inputs in forward lemmas or view-shifts | `ipm have pat consuming [h1, ...] by lem`, `ipm have pat borrowing h by lem`, and `ipm update pat consuming [h1, ...] by lem` |
 | Manual `CalleeSavedPreserved` / `AbiLoopPreserved` / `rb.x30` threading across loops | Eliminated by `FnCert` + `wpBlock`; use `wp_nat_loop` or `wp_loop` directly in IPM mode |
 | Generating unused `*Pure`/`*Monadic`/`*High` boilerplate in `*Decomp.lean` | Set `v2 = true` in `decompile.toml` (or `--v2` on CLI) |

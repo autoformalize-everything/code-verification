@@ -57,4 +57,10 @@ macro "cref_open" : command => `(
   open DY.Libsignal.Composed DY.Libsignal.Composed.Refinement
   open DY.Libsignal.HwEvents DY.Libsignal.Rust)
 
+set_option hygiene false in
+/-- Opens core Double Ratchet and Triple Ratchet identifiers unqualified. -/
+macro "cref_open_tr" : command => `(
+  open DY.Libsignal.TripleRatchet (TRState TREvent isCurrentSnapshot skippedKeyUsedB)
+  open DY.Libsignal.TripleRatchet (DRState KeyComponent SessionInfo RecvChain))
+
 end Symbolic.Swarm.CREF

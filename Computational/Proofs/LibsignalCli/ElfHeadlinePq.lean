@@ -30,7 +30,7 @@ public import Computational.Proofs.Hndl.Glue.GameEquivBase
 public import Computational.Proofs.LibsignalCli.MainHaltedDefs
 public import LibsignalBinary.Specifications.SignalSession.CliBinaryPq
 public import LibsignalBinary.Specifications.SignalSession.CliElf
-import LibsignalBinary.Proofs.CliElfProof
+import LibsignalBinary.UntrustedSpecs.CliElf
 import Computational.Proofs.Kyber1024Delta.HeadlineProof
 import Computational.Proofs.LibsignalCli.MainOfLemmas
 import Computational.Proofs.SignalPqxdh.Delta.Statements
@@ -53,8 +53,8 @@ set_option autoImplicit false
 
 **Checked by Lean.**
 
-Composes the whole-process binary correctness theorem (`libsignal_cli_pq_binary_correct_proof`
-from `LibsignalBinary.Proofs.CliElfProof`) with `main_of_lemmas` and the pure cryptographic
+Composes the whole-process binary correctness theorem (`libsignal_cli_pq_binary_correct`
+from `LibsignalBinary.UntrustedSpecs.CliElf`) with `main_of_lemmas` and the pure cryptographic
 reductions (`headlineδ_proof`, `session_secure_proof`, `model_secure_costed_proof`,
 `cliHaltedBoundProp_holds`, `kyber1024_kem_delta_correct_proof`) to prove
 `CliPqxdhBinaryCorrectAndSecureAnyKem cliElfBytes` and `CliPqxdhBinaryCorrectAndSecure cliElfBytes`.
@@ -74,10 +74,10 @@ handshake and zero-DDH multi-session CLI reductions unconditionally live in
 
 namespace CryptoVerification.SignalSession
 
-/-- Whole-process binary correctness of `cliElfBytes`, instantiated via `CliElfProof`. -/
+/-- Whole-process binary correctness of `cliElfBytes`, instantiated via `UntrustedSpecs.CliElf`. -/
 theorem libsignal_cli_pq_binary_correct_proof :
     CliPqxdhBinaryCorrect cliElfBytes :=
-  LibsignalBinary.Proofs.CliElfProof.libsignal_cli_pq_binary_correct_proof
+  LibsignalBinary.UntrustedSpecs.CliElf.libsignal_cli_pq_binary_correct
 
 end CryptoVerification.SignalSession
 

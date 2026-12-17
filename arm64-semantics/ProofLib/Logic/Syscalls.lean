@@ -10,6 +10,8 @@ limitations under the License.
 module
 
 public import ProofLib.Logic.Hoare
+import ProofLib.IPM.Arm64
+import ProofLib.Logic.SyscallsCore
 
 /-!
 # Persistent-Code-Context Linux AArch64 Syscall Rules (`ProofLib.Logic.Syscalls`)
@@ -31,30 +33,45 @@ namespace AtomSep
 open Arm64
 open Arm64.Process
 
-namespace Reaches
-
 /-! ## Generic Disjunctive & Persistent-Code-Context Combinators -/
 
 /-- Eliminate a separating disjunction `P1 ∨ₛ P2` on the left of `Reaches`. -/
-theorem or_left {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
+theorem Reaches.or_left {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {P1 P2 : SepProp} {post : BitVec 64 → SepProp}
     (h1 : Reaches onExit pc P1 post)
     (h2 : Reaches onExit pc P2 post) :
     Reaches onExit pc (P1 ∨ₛ P2) post := by
-  rw [iff_execAt] at h1 h2 ⊢
+  rw [Reaches.iff_execAt] at h1 h2 ⊢
   exact Entails.trans (Entails.of_eq (sepOr_sepConj_left P1 P2 _)) (sepOr_elim h1 h2)
+
+/-- `SyscallArch` instance for AArch64 `AtomSep.SepProp`, enabling shared persistent-code-context
+    syscall combinators from `ProofLib.Logic.SyscallsCore`. -/
+private instance instSyscallArchAtomSepLocal : SyscallArch SepProp where
+  Cfg := ProcessOutcome → Prop
+  Regs := MachineRegs
+  reaches := Reaches
+  codeAt := codeAt
+  regsOwn := regsOwn
+  syscallBytes := leBytes32 svc0InstrWord
+  syscallInsnLen := 4#64
+  afterRet := fun rb _ ret => { rb with x0 := ret }
+  reaches_frame := fun {_ _ _ F _} h => Reaches.frame F h
+  reaches_trans := Reaches.trans
+  reaches_mono_pre := Reaches.mono_pre
+  reaches_mono_post := Reaches.mono_post
+  reaches_pure_left := Reaches.pure_left
+  reaches_exists_left := Reaches.exists_left
+  reaches_or_left := Reaches.or_left
+
+namespace Reaches
 
 /-- Eliminate a separating disjunction inside a framed context `ctx ∗ (P1 ∨ₛ P2) ∗ R`. -/
 theorem or_in_ctx {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {ctx P1 P2 R : SepProp} {post : BitVec 64 → SepProp}
     (h1 : Reaches onExit pc (ctx ∗ P1 ∗ R) post)
     (h2 : Reaches onExit pc (ctx ∗ P2 ∗ R) post) :
-    Reaches onExit pc (ctx ∗ (P1 ∨ₛ P2) ∗ R) post := by
-  have heq : (ctx ∗ (P1 ∨ₛ P2) ∗ R) = (((P1 ∨ₛ P2) ∗ (ctx ∗ R))) := by ac_rfl
-  rw [heq, sepOr_sepConj_left]
-  refine or_left ?_ ?_
-  · rw [show (P1 ∗ (ctx ∗ R)) = (ctx ∗ P1 ∗ R) by ac_rfl]; exact h1
-  · rw [show (P2 ∗ (ctx ∗ R)) = (ctx ∗ P2 ∗ R) by ac_rfl]; exact h2
+    Reaches onExit pc (ctx ∗ (P1 ∨ₛ P2) ∗ R) post :=
+  SyscallArch.or_in_ctx h1 h2
 
 /-- Eliminate a separating existential inside `ctx ∗ (∃ₛ x, Φ x) ∗ R`. -/
 theorem exists_in_ctx {α : Sort _} {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
@@ -71,10 +88,8 @@ theorem exists_in_ctx {α : Sort _} {onExit : ProcessOutcome → Prop} {pc : Bit
 theorem pure_in_ctx {φ : Prop} {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {ctx P R : SepProp} {post : BitVec 64 → SepProp}
     (h : φ → Reaches onExit pc (ctx ∗ P ∗ R) post) :
-    Reaches onExit pc (ctx ∗ (⌜φ⌝ ∗ P) ∗ R) post := by
-  have heq : (ctx ∗ (⌜φ⌝ ∗ P) ∗ R) = (⌜φ⌝ ∗ (ctx ∗ P ∗ R)) := by ac_rfl
-  rw [heq]
-  exact pure_left h
+    Reaches onExit pc (ctx ∗ (⌜φ⌝ ∗ P) ∗ R) post :=
+  SyscallArch.pure_in_ctx h
 
 /-- Generic persistent-code-context sequencing combinator for any single-exit `Reaches` step. -/
 theorem step_code_in_ctx {onExit : ProcessOutcome → Prop} {pc nextPc : BitVec 64}
@@ -83,15 +98,8 @@ theorem step_code_in_ctx {onExit : ProcessOutcome → Prop} {pc nextPc : BitVec 
     (hcode : ctx ⊢ codeAt pc (leBytes32 word))
     (hstep : Reaches onExit pc (codeAt pc (leBytes32 word) ∗ P) (fun pc' => ⌜pc' = nextPc⌝ ∗ Q))
     (hcont : Reaches onExit nextPc (ctx ∗ Q ∗ R) post) :
-    Reaches onExit pc (ctx ∗ P ∗ R) post := by
-  have hpre : (ctx ∗ P ∗ R) = ((codeAt pc (leBytes32 word) ∗ P) ∗ (ctx ∗ R)) := by
-    conv => lhs; rw [extract_pers_eq hcode]
-    ac_rfl
-  rw [hpre]
-  refine trans (frame (ctx ∗ R) hstep) fun pc' => ?_
-  have hpost : ((⌜pc' = nextPc⌝ ∗ Q) ∗ (ctx ∗ R)) = (⌜pc' = nextPc⌝ ∗ (ctx ∗ Q ∗ R)) := by ac_rfl
-  rw [hpost]
-  exact pure_left fun heq => heq ▸ hcont
+    Reaches onExit pc (ctx ∗ P ∗ R) post :=
+  SyscallArch.step_code_in_ctx (Prop_ := SepProp) ‹SepPersistent ctx› hcode hstep hcont
 
 /-! ## 1. `SYS_ppoll` (`73`) -/
 
@@ -546,6 +554,46 @@ theorem step_sys_mmap_anon_protNone_in_ctx {onExit : ProcessOutcome → Prop} {p
     Reaches onExit pc (ctx ∗ regsOwn rb ∗ vaSlots 2 ∗ R) post := by
   simpa only [vaSlotsAt_gib64] using
     step_sys_mmap_anon_protNone_at_in_ctx .gib64 hcode halign hnr hlen_pos hsize36 hprot hflags hoff0 hcont
+
+/-- Unlimited-size OOM-mode anonymous `SYS_mmap` (`222`) with `PROT_NONE` in context: preserves
+    `oomAllowed ∗ vaSlots 1` (zero physical memory, zero VA slot consumption, no upper bound on
+    `rb.x1.toNat`), yielding `protNoneRange base size ∗ anonRange base size` on success or stopping
+    with `.OutOfMemory` on virtual-address exhaustion. -/
+theorem step_sys_mmap_anon_protNone_oom_in_ctx {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
+    {ctx R : SepProp} [SepPersistent ctx]
+    {rb : MachineRegs} {post : BitVec 64 → SepProp}
+    (hcode : ctx ⊢ codeAt pc (leBytes32 svc0InstrWord))
+    (halign : pc.toNat % 4 = 0)
+    (hnr : rb.x8 = SYS_MMAP)
+    (hlen_pos : 0 < rb.x1.toNat)
+    (hprot : rb.x2 = MMAP_PROT_NONE)
+    (hflags : rb.x3 = MMAP_FLAGS_PRIVATE_ANON ∨ rb.x3 = MMAP_FLAGS_PRIVATE_ANON_STACK)
+    (hoff0 : rb.x5 = 0#64)
+    (hcont : ∀ base : BitVec 64,
+      MMAP_MIN_ADDR ≤ base.toNat →
+      base.toNat % PAGE_SIZE = 0 →
+      base.toNat + Arm64.pageAlignUp rb.x1.toNat ≤ USER_VA_LIMIT →
+      Reaches onExit (pc + 4#64)
+        (ctx ∗ regsOwn { rb with x0 := base } ∗
+         oomAllowed ∗ vaSlots 1 ∗
+         protNoneRange base (Arm64.pageAlignUp rb.x1.toNat) ∗
+         anonRange base (Arm64.pageAlignUp rb.x1.toNat) ∗ R) post) :
+    Reaches onExit pc (ctx ∗ regsOwn rb ∗ oomAllowed ∗ vaSlots 1 ∗ R) post := by
+  rw [show (ctx ∗ regsOwn rb ∗ oomAllowed ∗ vaSlots 1 ∗ R) =
+      (ctx ∗ (regsOwn rb ∗ oomAllowed ∗ vaSlots 1) ∗ R) by ac_rfl]
+  refine step_code_in_ctx hcode
+    (step_sys_mmap_anon_protNone_oom halign hnr hlen_pos hprot hflags hoff0) ?_
+  refine exists_in_ctx fun base => ?_
+  refine pure_in_ctx fun ⟨hmin, hpg, hlim⟩ => ?_
+  rw [show (ctx ∗ (regsOwn { rb with x0 := base } ∗
+        oomAllowed ∗ vaSlots 1 ∗
+        protNoneRange base (Arm64.pageAlignUp rb.x1.toNat) ∗
+        anonRange base (Arm64.pageAlignUp rb.x1.toNat)) ∗ R) =
+      (ctx ∗ regsOwn { rb with x0 := base } ∗
+        oomAllowed ∗ vaSlots 1 ∗
+        protNoneRange base (Arm64.pageAlignUp rb.x1.toNat) ∗
+        anonRange base (Arm64.pageAlignUp rb.x1.toNat) ∗ R) by ac_rfl]
+  exact hcont base hmin hpg hlim
 
 theorem step_sys_mmap_anon_rw_at_in_ctx (g : VaGranularity) {onExit : ProcessOutcome → Prop}
     {pc : BitVec 64} {ctx R : SepProp} [SepPersistent ctx]

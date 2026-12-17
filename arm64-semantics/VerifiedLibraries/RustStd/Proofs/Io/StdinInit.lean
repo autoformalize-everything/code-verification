@@ -19,6 +19,11 @@ public import VerifiedLibraries.RustStd.Proofs.Builtins.Cas4Acq
 public import VerifiedLibraries.RustStd.Proofs.Builtins.Swp4Rel
 public import VerifiedLibraries.RustStd.Proofs.Sync.Once
 public import VerifiedLibraries.RustStd.Proofs.Io.StdinClosure
+import ProofLib.Arm64.V4.Upper
+import ProofLib.Core.V4.Tactics
+import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+import VerifiedLibraries.RustStd.Proofs.Io.StdinCoreV4
+import VerifiedLibraries.RustStd.Proofs.Io.StdinCoreWpV4
 
 /-!
 # `std::io::stdio::stdin` & `OnceLock<Stdin>::initialize` (`VerifiedLibraries.RustStd.Proofs.Io.StdinInit`)
@@ -41,6 +46,7 @@ namespace VerifiedLibraries.RustStd
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 open VerifiedLibraries.Mallocng
+open ProofLib.V4 ProofLib.V4.Shallow ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
 
 attribute [local simp]
   rustNoAllocShimSpec_frameX16 rustNoAllocShimSpec_frameX30
@@ -65,44 +71,77 @@ theorem stdin_initialize_complete_atom_ok {onExit : ProcessOutcome → Prop} {pl
     (hcode : ctx ⊢ CodeAtomLoaded stdinInitializeAtom pl) :
     AbiCallOk onExit (pl.atomAddr stdinInitializeAtom.id) ctx
       (stdinInitializeCompleteSpec pl m) := by
-  apply AbiCallOk.of_exact_stack; intro rb _hsp
-  dsimp only [stdinInitializeCompleteSpec]
-  conv =>
-    arg 3
-    dsimp only [StdinInstanceReady, StdinPayloadReady]
-    simp only [sepExists_sepConj_left, sepExists_sepConj_right]
-  refine Reaches.exists_left fun bufPtr => ?_
-  refine Reaches.mono_pre (P' :=
-      ⌜stdinInstanceAddr pl ≠ 0#64 ∧ (stdinInstanceAddr pl).toNat % 8 = 0 ∧
-        (stdinInstanceAddr pl).toNat + 56 ≤ 2 ^ 48 ∧ bufPtr ≠ 0#64 ∧
-        bufPtr.toNat % 16 = 0 ∧ bufPtr.toNat + Pure.STDIN_BUF_CAP ≤ USER_VA_LIMIT ∧
-        bufPtr.toNat + Pure.STDIN_BUF_CAP ≤ 2 ^ 64⌝ ∗
-      (ctx ∗ regsOwn rb ∗ StackBelow rb.sp 0 ∗
-        ptsToU32 (stdinInstanceAddr pl) .full 0#32 ∗
-        ptsToU8 (stdinInstanceAddr pl + 4#64) .full 0#8 ∗
-        ptsTo (stdinInstanceAddr pl + 5#64) .full [0#8, 0#8, 0#8] ∗
-        ptsToU64 (stdinInstanceAddr pl + 8#64) .full bufPtr ∗
-        ptsToU64 (stdinInstanceAddr pl + 16#64) .full 8192#64 ∗
-        ptsToU64 (stdinInstanceAddr pl + 24#64) .full 0#64 ∗
-        ptsToU64 (stdinInstanceAddr pl + 32#64) .full 0#64 ∗
-        ptsToU8 (stdinInstanceAddr pl + 40#64) .full 0#8 ∗
-        ptsTo (stdinInstanceAddr pl + 41#64) .full (List.replicate 7 0#8) ∗
-        ptsToUninit bufPtr Pure.STDIN_BUF_CAP ∗
-        m.Block bufPtr Pure.STDIN_BUF_CAP ∗
-        ptsToU32 (stdinInstanceAddr pl + 48#64) .full Pure.ONCE_COMPLETE ∗
-        ptsTo (stdinInstanceAddr pl + 52#64) .full (List.replicate 4 0#8)))
-    (by sep_cancel) ?_
-  refine Reaches.pure_left fun ⟨hbase_ne, hbase_al, hbase_bnd, hbuf_ne, hbuf_al, hbuf_va, hbuf_64⟩ => ?_
-  have honce_al := stdinInstance_once_align hbase_al hbase_bnd
-  sym_steps 1
-  rw [resolve_stdinInstance48 pl]
-  sym_steps
-  sym_ret
-  unfold StdinInstanceReady StdinPayloadReady
-  dsimp only
-  simp only [sepExists_sepConj_left]
-  refine Entails.trans ?_ (bupd_mono (sepExists_intro _ bufPtr))
-  sep_cancel
+  let envCtx : Arm64EnvCtx := {
+    symAddr := fun s => if s == 1 then stdinInstanceAddr pl else 0#64
+    calls := fun _ _ _ => False
+    callsInd := fun _ _ _ => False
+  }
+  have hLower := stdinInitializeFast_lower_l2 (onExit := onExit) (envCtx := envCtx) hcode
+    (by simp [envCtx, stdinInstanceAddr, stdinInstanceAtom,
+      rNvNvNtNtCsiKaSbYLw9fL_3std2io5stdio5stdin8INSTANCEAtom])
+  let v4Spec : V4CallSpec SepProp := {
+    cc := ccId_gpr 0 0
+    pre := fun args => ⌜args = []⌝ ∗ StdinInstanceReady pl m
+    post := fun _ _ => StdinInstanceReady pl m
+  }
+  refine abiCallOk_of_abiLowerSoundTermNoTpidr_conseq
+    (v4Spec := v4Spec) (Nat.le_refl _)
+    (fun _ => pure_sepConj_intro_left rfl Entails.rfl)
+    (fun _ _ => Entails.rfl) hLower
+    (fun args ab => by
+      change ((⌜args = []⌝ ∗ StdinInstanceReady pl m) ∗ emp) ⊢
+        wpFnTerm arm64V4Arch .erased envCtx { tlsBase := 0#64 } stdinInitializeFast_l2 ab
+          (fun _ => |==> (emp ∗ StdinInstanceReady pl m)) _ _ args
+      refine Entails.trans (by sep_cancel :
+        ((⌜args = []⌝ ∗ StdinInstanceReady pl m) ∗ emp) ⊢ ⌜args = []⌝ ∗ StdinInstanceReady pl m) ?_
+      refine pure_sepConj_elim_left fun hargs => ?_
+      subst hargs
+      dsimp only [StdinInstanceReady, StdinPayloadReady]
+      simp only [sepExists_sepConj_left]
+      refine sepExists_elim fun bufPtr => ?_
+      refine Entails.trans (by sep_cancel :
+        ((⌜stdinInstanceAddr pl ≠ 0#64 ∧ (stdinInstanceAddr pl).toNat % 8 = 0 ∧
+            (stdinInstanceAddr pl).toNat + 56 ≤ 2 ^ 48 ∧ bufPtr ≠ 0#64 ∧
+            bufPtr.toNat % 16 = 0 ∧ bufPtr.toNat + Pure.STDIN_BUF_CAP ≤ USER_VA_LIMIT ∧
+            bufPtr.toNat + Pure.STDIN_BUF_CAP ≤ 2 ^ 64⌝ ∗
+           ptsToU32 (stdinInstanceAddr pl) .full 0#32 ∗
+           ptsToU8 (stdinInstanceAddr pl + 4#64) .full 0#8 ∗
+           ptsTo (stdinInstanceAddr pl + 5#64) .full [0#8, 0#8, 0#8] ∗
+           ptsToU64 (stdinInstanceAddr pl + 8#64) .full bufPtr ∗
+           ptsToU64 (stdinInstanceAddr pl + 16#64) .full 8192#64 ∗
+           ptsToU64 (stdinInstanceAddr pl + 24#64) .full 0#64 ∗
+           ptsToU64 (stdinInstanceAddr pl + 32#64) .full 0#64 ∗
+           ptsToU8 (stdinInstanceAddr pl + 40#64) .full 0#8 ∗
+           ptsTo (stdinInstanceAddr pl + 41#64) .full (List.replicate 7 0#8) ∗
+           ptsToUninit bufPtr Pure.STDIN_BUF_CAP ∗
+           m.Block bufPtr Pure.STDIN_BUF_CAP) ∗
+          ptsToU32 (stdinInstanceAddr pl + 48#64) .full Pure.ONCE_COMPLETE ∗
+          ptsTo (stdinInstanceAddr pl + 52#64) .full (List.replicate 4 0#8)) ⊢
+        ⌜stdinInstanceAddr pl ≠ 0#64 ∧ (stdinInstanceAddr pl).toNat % 8 = 0 ∧
+          (stdinInstanceAddr pl).toNat + 56 ≤ 2 ^ 48 ∧ bufPtr ≠ 0#64 ∧
+          bufPtr.toNat % 16 = 0 ∧ bufPtr.toNat + Pure.STDIN_BUF_CAP ≤ USER_VA_LIMIT ∧
+          bufPtr.toNat + Pure.STDIN_BUF_CAP ≤ 2 ^ 64⌝ ∗
+        (ptsToU32 (stdinInstanceAddr pl + 48#64) .full Pure.ONCE_COMPLETE ∗
+          (ptsToU32 (stdinInstanceAddr pl) .full 0#32 ∗
+           ptsToU8 (stdinInstanceAddr pl + 4#64) .full 0#8 ∗
+           ptsTo (stdinInstanceAddr pl + 5#64) .full [0#8, 0#8, 0#8] ∗
+           ptsToU64 (stdinInstanceAddr pl + 8#64) .full bufPtr ∗
+           ptsToU64 (stdinInstanceAddr pl + 16#64) .full 8192#64 ∗
+           ptsToU64 (stdinInstanceAddr pl + 24#64) .full 0#64 ∗
+           ptsToU64 (stdinInstanceAddr pl + 32#64) .full 0#64 ∗
+           ptsToU8 (stdinInstanceAddr pl + 40#64) .full 0#8 ∗
+           ptsTo (stdinInstanceAddr pl + 41#64) .full (List.replicate 7 0#8) ∗
+           ptsToUninit bufPtr Pure.STDIN_BUF_CAP ∗
+           m.Block bufPtr Pure.STDIN_BUF_CAP ∗
+           ptsTo (stdinInstanceAddr pl + 52#64) .full (List.replicate 4 0#8)))) ?_
+      refine pure_sepConj_elim_left
+        fun ⟨hbase_ne, hbase_al, hbase_bnd, hbuf_ne, hbuf_al, hbuf_va, hbuf_64⟩ => ?_
+      exact stdinInitializeFast_wp envCtx { tlsBase := 0#64 } ab _ (stdinInstanceAddr pl) .full _ _ _
+        rfl (stdinInstance_once_align hbase_al hbase_bnd) (by
+          refine Entails.trans ?_ (bupd_intro _)
+          simp only [sepExists_sepConj_right]
+          refine Entails.trans ?_ (sepExists_intro _ bufPtr)
+          sep_cancel))
 
 private def StdinVtabSlot (pl : LinkPlacement) : SepProp :=
   ptsToU64 (pl.atomAddr stdinInitVtableDataAtom.id + 0x20#64) .discarded
@@ -335,44 +374,87 @@ theorem stdin_ready_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
     (m : MallocngIface onExit pl)
     (hcode : ctx ⊢ CodeAtomLoaded stdinAtom pl) :
     AbiCallOk onExit (pl.atomAddr stdinAtom.id) ctx (stdinReadySpec pl m) := by
-  apply AbiCallOk.of_exact_stack; intro rb _hsp
-  dsimp only [stdinReadySpec]
-  conv =>
-    arg 3
-    dsimp only [StdinInstanceReady, StdinPayloadReady]
-    simp only [sepExists_sepConj_left, sepExists_sepConj_right]
-  refine Reaches.exists_left fun bufPtr => ?_
-  refine Reaches.mono_pre (P' :=
-      ⌜stdinInstanceAddr pl ≠ 0#64 ∧ (stdinInstanceAddr pl).toNat % 8 = 0 ∧
-        (stdinInstanceAddr pl).toNat + 56 ≤ 2 ^ 48 ∧ bufPtr ≠ 0#64 ∧
-        bufPtr.toNat % 16 = 0 ∧ bufPtr.toNat + Pure.STDIN_BUF_CAP ≤ USER_VA_LIMIT ∧
-        bufPtr.toNat + Pure.STDIN_BUF_CAP ≤ 2 ^ 64⌝ ∗
-      (ctx ∗ regsOwn rb ∗ StackBelow rb.sp 0 ∗
-        ptsToU32 (stdinInstanceAddr pl) .full 0#32 ∗
-        ptsToU8 (stdinInstanceAddr pl + 4#64) .full 0#8 ∗
-        ptsTo (stdinInstanceAddr pl + 5#64) .full [0#8, 0#8, 0#8] ∗
-        ptsToU64 (stdinInstanceAddr pl + 8#64) .full bufPtr ∗
-        ptsToU64 (stdinInstanceAddr pl + 16#64) .full 8192#64 ∗
-        ptsToU64 (stdinInstanceAddr pl + 24#64) .full 0#64 ∗
-        ptsToU64 (stdinInstanceAddr pl + 32#64) .full 0#64 ∗
-        ptsToU8 (stdinInstanceAddr pl + 40#64) .full 0#8 ∗
-        ptsTo (stdinInstanceAddr pl + 41#64) .full (List.replicate 7 0#8) ∗
-        ptsToUninit bufPtr Pure.STDIN_BUF_CAP ∗
-        m.Block bufPtr Pure.STDIN_BUF_CAP ∗
-        ptsToU32 (stdinInstanceAddr pl + 48#64) .full Pure.ONCE_COMPLETE ∗
-        ptsTo (stdinInstanceAddr pl + 52#64) .full (List.replicate 4 0#8)))
-    (by sep_cancel) ?_
-  refine Reaches.pure_left fun ⟨hbase_ne, hbase_al, hbase_bnd, hbuf_ne, hbuf_al, hbuf_va, hbuf_64⟩ => ?_
-  have honce_al := stdinInstance_once_align hbase_al hbase_bnd
-  sym_steps 1
-  rw [resolve_stdinInstance48 pl]
-  sym_steps
-  sym_ret
-  unfold StdinInstanceReady StdinPayloadReady
-  dsimp only
-  simp only [sepExists_sepConj_left]
-  refine Entails.trans ?_ (bupd_mono (sepExists_intro _ bufPtr))
-  sep_cancel
+  let envCtx : Arm64EnvCtx := {
+    symAddr := fun s => if s == 1 then stdinInstanceAddr pl else 0#64
+    calls := fun _ _ _ => False
+    callsInd := fun _ _ _ => False
+  }
+  have hLower := stdinFast_lower_l2 (onExit := onExit) (envCtx := envCtx) hcode
+    (by simp [envCtx, stdinInstanceAddr, stdinInstanceAtom,
+      rNvNvNtNtCsiKaSbYLw9fL_3std2io5stdio5stdin8INSTANCEAtom])
+  let v4Spec : V4CallSpec SepProp := {
+    cc := ccId_gpr 0 1
+    pre := fun args => ⌜args = []⌝ ∗ StdinInstanceReady pl m
+    post := fun _ rets => ⌜rets = [.int .w64 (stdinInstanceAddr pl)]⌝ ∗ StdinInstanceReady pl m
+  }
+  refine abiCallOk_of_abiLowerSoundTermNoTpidr_conseq
+    (v4Spec := v4Spec) (Nat.le_refl _)
+    (fun _ => pure_sepConj_intro_left rfl Entails.rfl)
+    (fun _ rb' => by
+      change (⌜([.int .w64 rb'.x0] : List Val) = [.int .w64 (stdinInstanceAddr pl)]⌝ ∗
+        StdinInstanceReady pl m) ⊢ (stdinReadySpec pl m).post _ rb'
+      refine pure_sepConj_elim_left fun hr => ?_
+      have hx0 : rb'.x0 = stdinInstanceAddr pl := by
+        have h := congrArg (fun l => l[0]?) hr
+        simpa using h
+      dsimp only [stdinReadySpec]
+      exact pure_sepConj_intro_left hx0 Entails.rfl)
+    hLower
+    (fun args ab => by
+      change ((⌜args = []⌝ ∗ StdinInstanceReady pl m) ∗ emp) ⊢
+        wpFnTerm arm64V4Arch .erased envCtx { tlsBase := 0#64 } stdinFast_l2 ab
+          (fun rets => |==> (emp ∗
+            (⌜rets = [.int .w64 (stdinInstanceAddr pl)]⌝ ∗ StdinInstanceReady pl m))) _ _ args
+      refine Entails.trans (by sep_cancel :
+        ((⌜args = []⌝ ∗ StdinInstanceReady pl m) ∗ emp) ⊢ ⌜args = []⌝ ∗ StdinInstanceReady pl m) ?_
+      refine pure_sepConj_elim_left fun hargs => ?_
+      subst hargs
+      dsimp only [StdinInstanceReady, StdinPayloadReady]
+      simp only [sepExists_sepConj_left]
+      refine sepExists_elim fun bufPtr => ?_
+      refine Entails.trans (by sep_cancel :
+        ((⌜stdinInstanceAddr pl ≠ 0#64 ∧ (stdinInstanceAddr pl).toNat % 8 = 0 ∧
+            (stdinInstanceAddr pl).toNat + 56 ≤ 2 ^ 48 ∧ bufPtr ≠ 0#64 ∧
+            bufPtr.toNat % 16 = 0 ∧ bufPtr.toNat + Pure.STDIN_BUF_CAP ≤ USER_VA_LIMIT ∧
+            bufPtr.toNat + Pure.STDIN_BUF_CAP ≤ 2 ^ 64⌝ ∗
+           ptsToU32 (stdinInstanceAddr pl) .full 0#32 ∗
+           ptsToU8 (stdinInstanceAddr pl + 4#64) .full 0#8 ∗
+           ptsTo (stdinInstanceAddr pl + 5#64) .full [0#8, 0#8, 0#8] ∗
+           ptsToU64 (stdinInstanceAddr pl + 8#64) .full bufPtr ∗
+           ptsToU64 (stdinInstanceAddr pl + 16#64) .full 8192#64 ∗
+           ptsToU64 (stdinInstanceAddr pl + 24#64) .full 0#64 ∗
+           ptsToU64 (stdinInstanceAddr pl + 32#64) .full 0#64 ∗
+           ptsToU8 (stdinInstanceAddr pl + 40#64) .full 0#8 ∗
+           ptsTo (stdinInstanceAddr pl + 41#64) .full (List.replicate 7 0#8) ∗
+           ptsToUninit bufPtr Pure.STDIN_BUF_CAP ∗
+           m.Block bufPtr Pure.STDIN_BUF_CAP) ∗
+          ptsToU32 (stdinInstanceAddr pl + 48#64) .full Pure.ONCE_COMPLETE ∗
+          ptsTo (stdinInstanceAddr pl + 52#64) .full (List.replicate 4 0#8)) ⊢
+        ⌜stdinInstanceAddr pl ≠ 0#64 ∧ (stdinInstanceAddr pl).toNat % 8 = 0 ∧
+          (stdinInstanceAddr pl).toNat + 56 ≤ 2 ^ 48 ∧ bufPtr ≠ 0#64 ∧
+          bufPtr.toNat % 16 = 0 ∧ bufPtr.toNat + Pure.STDIN_BUF_CAP ≤ USER_VA_LIMIT ∧
+          bufPtr.toNat + Pure.STDIN_BUF_CAP ≤ 2 ^ 64⌝ ∗
+        (ptsToU32 (stdinInstanceAddr pl + 48#64) .full Pure.ONCE_COMPLETE ∗
+          (ptsToU32 (stdinInstanceAddr pl) .full 0#32 ∗
+           ptsToU8 (stdinInstanceAddr pl + 4#64) .full 0#8 ∗
+           ptsTo (stdinInstanceAddr pl + 5#64) .full [0#8, 0#8, 0#8] ∗
+           ptsToU64 (stdinInstanceAddr pl + 8#64) .full bufPtr ∗
+           ptsToU64 (stdinInstanceAddr pl + 16#64) .full 8192#64 ∗
+           ptsToU64 (stdinInstanceAddr pl + 24#64) .full 0#64 ∗
+           ptsToU64 (stdinInstanceAddr pl + 32#64) .full 0#64 ∗
+           ptsToU8 (stdinInstanceAddr pl + 40#64) .full 0#8 ∗
+           ptsTo (stdinInstanceAddr pl + 41#64) .full (List.replicate 7 0#8) ∗
+           ptsToUninit bufPtr Pure.STDIN_BUF_CAP ∗
+           m.Block bufPtr Pure.STDIN_BUF_CAP ∗
+           ptsTo (stdinInstanceAddr pl + 52#64) .full (List.replicate 4 0#8)))) ?_
+      refine pure_sepConj_elim_left
+        fun ⟨hbase_ne, hbase_al, hbase_bnd, hbuf_ne, hbuf_al, hbuf_va, hbuf_64⟩ => ?_
+      exact stdinFast_wp envCtx { tlsBase := 0#64 } ab _ (stdinInstanceAddr pl) .full _ _ _
+        rfl (stdinInstance_once_align hbase_al hbase_bnd) (by
+          refine Entails.trans ?_ (bupd_intro _)
+          simp only [sepExists_sepConj_right]
+          refine Entails.trans ?_ (sepExists_intro _ bufPtr)
+          sep_cancel))
 
 @[fn_spec "_RNvNtNtCsiKaSbYLw9fL_3std2io5stdio5stdin"]
 theorem stdin_ready_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -413,62 +495,110 @@ theorem stdin_first_init_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPl
       (stdinInitializeIncompleteSpec pl m dqLse lseFlag physAvail slotsAvail allocStackNeed)) :
     AbiCallOk onExit (pl.atomAddr stdinAtom.id) ctx
       (stdinFirstInitSpec pl m dqLse lseFlag physAvail slotsAvail allocStackNeed) := by
-  have hinit_x16 := stdinInitializeIncompleteSpec_frameX16 pl m dqLse lseFlag physAvail slotsAvail allocStackNeed
-  have hinit_x30 := stdinInitializeIncompleteSpec_frameX30 pl m dqLse lseFlag physAvail slotsAvail allocStackNeed
-  apply AbiCallOk.of_exact_stack; intro rb hsp
-  dsimp only [stdinFirstInitSpec]
-  refine Reaches.mono_pre (P' :=
-      ⌜stdinInstanceAddr pl ≠ 0#64 ∧
-        Mallocng.Pure.mallocPhysCost Pure.STDIN_BUF_CAP ≤ physAvail ∧
-        Mallocng.Pure.mallocSlotsCost Pure.STDIN_BUF_CAP ≤ slotsAvail⌝ ∗
-      ⌜(stdinInstanceAddr pl).toNat % 8 = 0 ∧ (stdinInstanceAddr pl).toNat + 56 ≤ 2 ^ 48⌝ ∗
-      (ctx ∗ regsOwn rb ∗ StackBelow rb.sp (192 + allocStackNeed) ∗
-        ptsToU8 (pl.symAddr "__aarch64_have_lse_atomics") dqLse lseFlag ∗
-        StdinPayloadZero pl ∗
-        ptsToU32 (stdinInstanceAddr pl + 48#64) .full Pure.ONCE_INCOMPLETE ∗
-        ptsTo (stdinInstanceAddr pl + 52#64) .full (List.replicate 4 0#8) ∗
-        m.Heap physAvail slotsAvail))
-    (by
+  let initAbi := stdinInitializeIncompleteSpec pl m dqLse lseFlag physAvail slotsAvail allocStackNeed
+  let initV4 : V4CallSpec SepProp := {
+    cc := ccId_gpr 0 0
+    pre := fun _ => initAbi.pre default
+    post := fun _ rv => ⌜rv = []⌝ ∗ initAbi.post default default
+  }
+  let envCtx : Arm64EnvCtx := {
+    symAddr := fun s => if s == 1 then stdinInstanceAddr pl else 0#64
+    calls := fun sym cc spec => sym = 0 ∧ cc = ccId_gpr 0 0 ∧ spec = initV4
+    callsInd := fun _ _ _ => False
+  }
+  have hLower := stdin_lower_l2 (envCtx := envCtx) (176 + allocStackNeed) hcode hven_init
+    (by simp [envCtx, stdinInstanceAddr, stdinInstanceAtom,
+      rNvNvNtNtCsiKaSbYLw9fL_3std2io5stdio5stdin8INSTANCEAtom])
+    (fun spec ⟨_, _, hsp⟩ => by
+      subst hsp
+      refine ⟨rfl, fnSpecAt_of_abiCallOk_v4 (cc := cc0_0) (stackNeed := 176 + allocStackNeed)
+        (flavor := .sysv) rfl (Nat.le_refl _) (fun _ => Entails.rfl)
+        (fun _ _ => by
+          change initAbi.post _ _ ⊢ ⌜([] : List Val) = []⌝ ∗ initAbi.post default default
+          dsimp only [initAbi, stdinInitializeIncompleteSpec]; sep_cancel) hinit⟩)
+  let v4Spec : V4CallSpec SepProp := {
+    cc := ccId_gpr 0 1
+    pre := fun args =>
+      ⌜args = []⌝ ∗
+      (stdinFirstInitSpec pl m dqLse lseFlag physAvail slotsAvail allocStackNeed).pre default
+    post := fun _ rets =>
+      ⌜rets = [.int .w64 (stdinInstanceAddr pl)]⌝ ∗
+      ptsToU8 (pl.symAddr "__aarch64_have_lse_atomics") dqLse lseFlag ∗
+      StdinInstanceReady pl m ∗
+      m.Heap (physAvail - Mallocng.Pure.mallocPhysCost Pure.STDIN_BUF_CAP)
+        (slotsAvail - Mallocng.Pure.mallocSlotsCost Pure.STDIN_BUF_CAP)
+  }
+  refine abiCallOk_of_abiLowerSoundTermNoTpidr_conseq
+    (v4Spec := v4Spec)
+    (show 16 + (176 + allocStackNeed) ≤ 192 + allocStackNeed by omega)
+    (fun _ => pure_sepConj_intro_left rfl Entails.rfl)
+    (fun _ rb' => by
+      change (⌜([.int .w64 rb'.x0] : List Val) = [.int .w64 (stdinInstanceAddr pl)]⌝ ∗ _) ⊢ _
+      refine pure_sepConj_elim_left fun hr => ?_
+      have hx0 : rb'.x0 = stdinInstanceAddr pl := by
+        have h := congrArg (fun l => l[0]?) hr
+        simpa using h
+      dsimp only [stdinFirstInitSpec]
+      refine pure_sepConj_intro_left hx0 Entails.rfl)
+    hLower
+    (fun args ab => by
+      change ((⌜args = []⌝ ∗
+          (stdinFirstInitSpec pl m dqLse lseFlag physAvail slotsAvail allocStackNeed).pre default) ∗ emp) ⊢
+        wpFnTerm arm64V4Arch .erased envCtx { tlsBase := 0#64 } stdin_l2 ab
+          (fun rets => |==> (emp ∗
+            (⌜rets = [.int .w64 (stdinInstanceAddr pl)]⌝ ∗
+             ptsToU8 (pl.symAddr "__aarch64_have_lse_atomics") dqLse lseFlag ∗
+             StdinInstanceReady pl m ∗
+             m.Heap (physAvail - Mallocng.Pure.mallocPhysCost Pure.STDIN_BUF_CAP)
+               (slotsAvail - Mallocng.Pure.mallocSlotsCost Pure.STDIN_BUF_CAP))))
+          _ _ args
+      refine Entails.trans (by sep_cancel :
+        ((⌜args = []⌝ ∗
+          (stdinFirstInitSpec pl m dqLse lseFlag physAvail slotsAvail allocStackNeed).pre default) ∗ emp) ⊢
+        ⌜args = []⌝ ∗
+        (stdinFirstInitSpec pl m dqLse lseFlag physAvail slotsAvail allocStackNeed).pre default) ?_
+      refine pure_sepConj_elim_left fun hargs => ?_
+      subst hargs
+      dsimp only [stdinFirstInitSpec]
       have hsplit := stdinInstance_rwInit_split pl
       dsimp only at hsplit
       let R_rest : SepProp :=
-        ctx ∗ regsOwn rb ∗ StackBelow rb.sp (192 + allocStackNeed) ∗
         ⌜stdinInstanceAddr pl ≠ 0#64 ∧
           Mallocng.Pure.mallocPhysCost Pure.STDIN_BUF_CAP ≤ physAvail ∧
           Mallocng.Pure.mallocSlotsCost Pure.STDIN_BUF_CAP ≤ slotsAvail⌝ ∗
         ptsToU8 (pl.symAddr "__aarch64_have_lse_atomics") dqLse lseFlag ∗
         m.Heap physAvail slotsAvail
-      have hperm : (ctx ∗ regsOwn rb ∗ StackBelow rb.sp (192 + allocStackNeed) ∗
-          (⌜stdinInstanceAddr pl ≠ 0#64 ∧
-            Mallocng.Pure.mallocPhysCost Pure.STDIN_BUF_CAP ≤ physAvail ∧
-            Mallocng.Pure.mallocSlotsCost Pure.STDIN_BUF_CAP ≤ slotsAvail⌝ ∗
-          ptsToU8 (pl.symAddr "__aarch64_have_lse_atomics") dqLse lseFlag ∗
-          RWDataAtomInit stdinInstanceAtom pl ∗
-          m.Heap physAvail slotsAvail)) =
-          (RWDataAtomInit stdinInstanceAtom pl ∗ R_rest) := by
-        dsimp only [R_rest]; ac_rfl
-      rw [hperm]
-      refine Entails.trans (sepConj_mono_left R_rest hsplit) ?_
-      dsimp only [R_rest]; sep_cancel) ?_
-  refine Reaches.pure_left fun ⟨hbase_ne, hphys, hslots⟩ =>
-    Reaches.pure_left fun ⟨hbase_al, hbase_bnd⟩ => ?_
-  have honce_al := stdinInstance_once_align hbase_al hbase_bnd
-  have hbase_bnd' : (stdinInstanceAddr pl).toNat ≤ 281474976710600 := by
-    have : (2 : Nat) ^ 48 = 281474976710656 := rfl; omega
-  sym_stack_alloc 16
-  rw [show 192 + allocStackNeed - 16 = 176 + allocStackNeed by omega]
-  sym_steps 1
-  rw [resolve_stdinInstance48 pl]
-  sym_steps
-  sym_call hinit
-  have hcs_init := ‹CalleeSavedPreserved _ rb_ret›
-  have hrb_init : rb_ret = { rb_ret with sp := rb.sp - 16#64 } := by
-    cases rb_ret; cases hcs_init; subst_vars; rfl
-  conv => arg 3; rw [hrb_init]
-  sym_steps
-  sym_stack_free
-  rw [show 176 + allocStackNeed + 16 = 192 + allocStackNeed by omega]
-  sym_ret
+      refine Entails.trans (by dsimp only [R_rest]; sep_cancel)
+        (Entails.trans (sepConj_mono_left R_rest hsplit) ?_)
+      refine Entails.trans (by dsimp only [R_rest]; sep_cancel :
+        ((⌜(stdinInstanceAddr pl).toNat % 8 = 0 ∧ (stdinInstanceAddr pl).toNat + 56 ≤ 2 ^ 48⌝ ∗
+          StdinPayloadZero pl ∗
+          ptsToU32 (stdinInstanceAddr pl + 48#64) .full Pure.ONCE_INCOMPLETE ∗
+          ptsTo (stdinInstanceAddr pl + 52#64) .full (List.replicate 4 0#8)) ∗ R_rest) ⊢
+        ⌜(stdinInstanceAddr pl).toNat % 8 = 0 ∧ (stdinInstanceAddr pl).toNat + 56 ≤ 2 ^ 48⌝ ∗
+        ⌜stdinInstanceAddr pl ≠ 0#64 ∧
+          Mallocng.Pure.mallocPhysCost Pure.STDIN_BUF_CAP ≤ physAvail ∧
+          Mallocng.Pure.mallocSlotsCost Pure.STDIN_BUF_CAP ≤ slotsAvail⌝ ∗
+        (ptsToU32 (stdinInstanceAddr pl + 48#64) .full Pure.ONCE_INCOMPLETE ∗
+          (ptsToU8 (pl.symAddr "__aarch64_have_lse_atomics") dqLse lseFlag ∗
+           StdinPayloadZero pl ∗
+           ptsTo (stdinInstanceAddr pl + 52#64) .full (List.replicate 4 0#8) ∗
+           m.Heap physAvail slotsAvail))) ?_
+      refine pure_sepConj_elim_left fun ⟨hbase_al, hbase_bnd⟩ =>
+        pure_sepConj_elim_left fun ⟨hbase_ne, hphys, hslots⟩ => ?_
+      exact stdin_wp envCtx { tlsBase := 0#64 } ab _ (stdinInstanceAddr pl)
+        initV4 _ (initAbi.post default default) _ _ rfl
+        (stdinInstance_once_align hbase_al hbase_bnd)
+        ⟨rfl, rfl, rfl⟩
+        (by
+          dsimp only [initV4, initAbi, stdinInitializeIncompleteSpec]
+          refine pure_sepConj_intro_left ⟨hbase_ne, hbase_al, hbase_bnd, hphys, hslots⟩ ?_
+          sep_cancel)
+        (fun _ => Entails.rfl)
+        (by
+          refine Entails.trans ?_ (bupd_intro _)
+          dsimp only [initAbi, stdinInitializeIncompleteSpec]
+          sep_cancel))
 
 @[fn_spec "_RNvNtNtCsiKaSbYLw9fL_3std2io5stdio5stdin"]
 theorem stdin_first_init_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}

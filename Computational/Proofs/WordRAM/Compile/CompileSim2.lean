@@ -80,8 +80,7 @@ open Computational.Proofs.WordRAM.Compile.TwoStage (PreRel wireEval1 wireEval2
   runRAMStage1Loop_inr_zero mkTwoStage)
 open Computational.Proofs.WordRAM.Compile.CompileRed2 (RedCode2)
 open Computational.Proofs.WordRAM.Compile.CompileCodec2 (cdPC resPC fin2PC prePC
-  desSerOK_cdV desSerOK_resV desSerOK_fin2V desSerOK_preV desSerOKG_of_V codecRC2
-  Inv1N Inv2N InvPN)
+  desSerOKG_of_V codecRC2 Inv1N Inv2N InvPN)
 open OracleComp OracleSpec
 
 /-! ## 1. Guarded (`OptionT`) 2-stage simulation and target-guard elimination -/
@@ -144,12 +143,6 @@ theorem runRAMHandleLoop_zero_tStep {ιG ιW : Type} {G' : OracleSpec ιG} {W : 
     runRAMHandleLoop (W_chal := W) w M handleP tStep game cAOut oa 0 snap =
       runRAMHandleLoop (W_chal := W) w M handleP tStep' game cAOut oa 0 snap :=
   CompileSim.runRAMHandleLoop_zero_tStep w M handleP tStep tStep' game cAOut oa snap
-
-abbrev ramDesc (s τ w : Nat) : Nat := CompileSim.ramDesc s τ w
-
-theorem ramDesc_eq_ramDescH (s τ w : Nat) :
-    ramDesc s τ w = Computational.Proofs.WordRAM.Compile.CodeSizeReq.ramDescH s τ w :=
-  CompileSim.ramDesc_eq_ramDescH s τ w
 
 theorem allGameQueries_true {κ : Type} {G : OracleSpec κ} {α : Type}
     (oa : OracleComp (unifSpec + G) α) :
@@ -394,13 +387,6 @@ theorem compileRed2B_tFin (B w : Nat) (E : ExtCode O) (EC : ExtCodeC O I)
     (compileRed2B B w E EC R rc).tFin =
       rc.fin.tPre + (B * R.finish.cost + rc.fin.xMax) + rc.fin.tSuf + 1 := rfl
 
-abbrev compiledFuels2B (B w : Nat) (E : ExtCode O) (EC : ExtCodeC O I)
-    (R : TwoStageCostedReduction O I G Cd rIn aIn aOut ch rIn2 out) (rc : RedCode2) (q : Nat) :
-    RAMFuels2 :=
-  compiledFuels2 (compileRed2B B w E EC R rc) q
-
-/-- Reachability of DSL states under game-query guard `Q_in : G.Domain → Prop` and Stage-2 input
-guard `YOK : rIn2.denote → Prop`. -/
 structure ReachOK2QY (R : TwoStageCostedReduction O I G Cd rIn aIn aOut ch rIn2 out)
     (Ans : AnsPred I) (Q_in : G.Domain → Prop) (YOK : rIn2.denote → Prop)
     (Reach1 Reach2 : Nat → R.σ.denote → Prop) (ReachP : R.π.denote → R.σ.denote → Prop)
@@ -525,188 +511,6 @@ structure RedHoles2NYB (B w : Nat) (M : RAMMacros) (enc : (b : S.Base) → S.den
     compFitsW w enc A R.finish (.cons s (.cons b (.cons y .nil)))
   reach : ReachOK2QY R A Q_in YOK Reach1 Reach2 ReachP q₁ q₂ x
 
-/-- **`B`-parametric concrete-codec holes (`CodecHoles2NYB`)** with game-query guard `Q_in`
-(guarding `xPre`, `xPost`, `desPre`, `desPost`, `serPre`, `serRes`, `serPost`, `fitsPre`,
-`fitsPost`, and `reach`) and Stage-2 input guard `YOK`. -/
-structure CodecHoles2NYB (B w : Nat) (M : RAMMacros) (enc : (b : S.Base) → S.den b → List Bool)
-    (A : AnsPred I) (Q_in : G.Domain → Prop) (YOK : rIn2.denote → Prop)
-    (E : ExtCode O) (EC : ExtCodeC O I)
-    (R : TwoStageCostedReduction O I G Cd rIn aIn aOut ch rIn2 out) (cc : CodecCode S)
-    (FB HB dst xI xP xC xR xO xF Δ : Nat)
-    (ws : TwoStageWireSpec G (wireSpec I) (wireSpec I) T rIn.denote ch.denote rIn2.denote
-      aIn.denote aOut.denote out.denote)
-    (Reach1 Reach2 : Nat → R.σ.denote → Prop) (ReachP : R.π.denote → R.σ.denote → Prop)
-    (q₁ q₂ : Nat) (x : rIn.denote) : Prop where
-  extOK : ExtOKOn (fun _ => False) w M enc B E
-  gen : 28 ≤ B → 23 * w + 30 ≤ 128 * B → RedGenOK B w M enc A E EC R
-  xInit : ∃ X, CompXB A E EC R.init X ∧ X (.cons x .nil) ≤ xI
-  xPre : ∃ X, CompXB A E EC R.handlePre X ∧ ∀ n t snap s, Q_in t → n < q₁ →
-    Inv1N w enc HB Δ q₁ q₂ R.σ (n + 1) snap s → Reach1 (n + 1) s →
-    X (.cons s (.cons (Cd.qenc t) .nil)) ≤ xP
-  xCD : ∃ X, CompXB A E EC R.chDone X ∧ ∀ n snap s b, n ≤ q₁ →
-    Inv1N w enc HB Δ q₁ q₂ R.σ n snap s → Reach1 n s → X (.cons s (.cons b .nil)) ≤ xC
-  xRes : ∃ X, CompXB A E EC R.resume X ∧ ∀ snap pv s y, YOK y →
-    InvPN w enc HB Δ q₁ q₂ R.π R.σ snap pv s → ReachP pv s →
-    X (.cons s (.cons pv (.cons y .nil))) ≤ xR
-  xPost : ∃ X, CompXB A E EC R.handlePost X ∧ ∀ n t snap s, Q_in t → n < q₂ →
-    Inv2N w enc HB Δ q₁ q₂ R.σ (n + 1) snap s → Reach2 (n + 1) s →
-    X (.cons s (.cons (Cd.qenc t) .nil)) ≤ xO
-  xFin : ∃ X, CompXB A E EC R.finish X ∧ ∀ n snap s b y, YOK y → n ≤ q₂ →
-    Inv2N w enc HB Δ q₁ q₂ R.σ n snap s → Reach2 n s →
-    X (.cons s (.cons b (.cons y .nil))) ≤ xF
-  layInit : LayoutOK FB HB dst (compReq E EC R.init)
-  layPre : LayoutOK FB HB dst (compReq E EC R.handlePre)
-  layCD : LayoutOK FB HB dst (compReq E EC R.chDone)
-  layRes : LayoutOK FB HB dst (compReq E EC R.resume)
-  layPost : LayoutOK FB HB dst (compReq E EC R.handlePost)
-  layFin : LayoutOK FB HB dst (compReq E EC R.finish)
-  hdst : 2 < dst
-  width : WidthOK w HB Δ (q₁ + q₂ + 1) cc.tS
-  ΔInit : cc.tD + (B * R.init.cost + xI) ≤ Δ
-  ΔPre : cc.tD + (B * R.handlePre.cost + xP) + 2 ≤ Δ
-  ΔCD : cc.tD + (B * R.chDone.cost + xC) ≤ Δ
-  ΔRes : cc.tD + (B * R.resume.cost + xR) ≤ Δ
-  ΔPost : cc.tD + (B * R.handlePost.cost + xO) ≤ Δ
-  ΔFin : cc.tD + (B * R.finish.cost + xF) ≤ Δ
-  desInit : ∃ InD : List Bool → rIn.denote → Prop,
-    DesOK (spec := wireSpec I) w M enc
-      (compilePhase w E EC
-        (codecRC2 w E EC R cc FB HB dst xI xP xC xR xO xF).init R.init) 1
-      (cc.desLen rIn) HB cc.tD rIn InD ∧
-    InD (ws.cIn₁.encode x) x ∧ InOK w HB (ws.cIn₁.encode x)
-  desPre : ∃ InD : List Bool → Cd.Q.denote → Prop,
-    DesOK (spec := wireSpec I) w M enc
-      (compilePhase w E EC
-        (codecRC2 w E EC R cc FB HB dst xI xP xC xR xO xF).pre R.handlePre) 0
-      (cc.desLen Cd.Q) HB cc.tD Cd.Q InD ∧
-    ∀ t, Q_in t → InD (ws.game.encQ t) (Cd.qenc t) ∧ InOK w HB (ws.game.encQ t)
-  desCD : ∃ InD : List Bool → aOut.denote → Prop,
-    DesOK (spec := wireSpec I) w M enc
-      (compilePhase w E EC
-        (codecRC2 w E EC R cc FB HB dst xI xP xC xR xO xF).cd R.chDone) 0
-      (cc.desLen aOut) HB cc.tD aOut InD ∧
-    ∀ b, InD (ws.cAOut.encode b) b ∧ InOK w HB (ws.cAOut.encode b)
-  desRes : ∃ InD : List Bool → rIn2.denote → Prop,
-    DesOK (spec := wireSpec I) w M enc
-      (compilePhase w E EC
-        (codecRC2 w E EC R cc FB HB dst xI xP xC xR xO xF).res R.resume) 0
-      (cc.desLen rIn2) HB cc.tD rIn2 InD ∧
-    ∀ y, YOK y → InD (ws.cIn₂.encode y) y ∧ InOK w HB (ws.cIn₂.encode y)
-  desPost : ∃ InD : List Bool → Cd.Q.denote → Prop,
-    DesOK (spec := wireSpec I) w M enc
-      (compilePhase w E EC
-        (codecRC2 w E EC R cc FB HB dst xI xP xC xR xO xF).post R.handlePost) 0
-      (cc.desLen Cd.Q) HB cc.tD Cd.Q InD ∧
-    ∀ t, Q_in t → InD (ws.game.encQ t) (Cd.qenc t) ∧ InOK w HB (ws.game.encQ t)
-  desFin : ∃ InD : List Bool → (Ty.prod aOut rIn2).denote → Prop,
-    DesOK (spec := wireSpec I) w M enc
-      (compilePhase w E EC
-        (codecRC2 w E EC R cc FB HB dst xI xP xC xR xO xF).fin R.finish) 0
-      (cc.desLen (.prod aOut rIn2)) HB cc.tD (.prod aOut rIn2) InD ∧
-    ∀ b y, YOK y → InD (ws.cAOut.encode b ++ ws.cIn₂.encode y) (b, y) ∧
-      InOK w HB (ws.cAOut.encode b ++ ws.cIn₂.encode y)
-  serInit : ∃ Out : List Bool → aIn.denote → Prop,
-    SerOK (spec := wireSpec I) w M enc
-      (compilePhase w E EC
-        (codecRC2 w E EC R cc FB HB dst xI xP xC xR xO xF).init R.init)
-      (1 + cc.desLen rIn + 5 + compLen E EC R.init + 7 + 2) (cc.serLen aIn) HB
-      (Hmax HB Δ (q₁ + q₂ + 1)) cc.tS aIn Out ∧
-    ∀ bs r, Out bs r → ws.cAIn.decodeOut bs = r
-  /-- `gsupp`-guarded serialize obligation of `handlePre` (`SerOKP` on a `P_out` covering the
-  reachable outputs; avoids `qFuel`-quadratic unguarded `SerOK`). -/
-  serPre : ∀ n t s, Q_in t → n < q₁ → Reach1 (n + 1) s →
-    ∃ (P_out : (Ty.sum Cd.R ch).denote → Prop) (Out : List Bool → (Ty.sum Cd.R ch).denote → Prop),
-      (∀ r s', Sum.inl (r, s') ∈ gsupp I A (wireEval R.handlePre (.cons s (.cons (Cd.qenc t) .nil)))
-        → P_out (.inl r)) ∧
-      (∀ c pv s', Sum.inr (c, pv, s') ∈
-          gsupp I A (wireEval R.handlePre (.cons s (.cons (Cd.qenc t) .nil))) → P_out (.inr c)) ∧
-      SerOKP (spec := wireSpec I) w M enc
-        (compilePhase w E EC
-          (codecRC2 w E EC R cc FB HB dst xI xP xC xR xO xF).pre R.handlePre)
-        (cc.desLen Cd.Q + 5 + compLen E EC R.handlePre + 15 + 2) (cc.serLen (.sum Cd.R ch)) HB
-        (Hmax HB Δ (q₁ + q₂ + 1)) cc.tS (.sum Cd.R ch) P_out Out ∧
-      (∀ bs r s', Sum.inl (r, s') ∈
-          gsupp I A (wireEval R.handlePre (.cons s (.cons (Cd.qenc t) .nil))) →
-        Out bs (.inl r) →
-        ∃ resp, bs = wordBits w 0 ++ resp ∧
-          ws.game.decR t (resp ++ List.replicate (w - 1) false) = Cd.rdec t r) ∧
-      (∀ bs c pv s', Sum.inr (c, pv, s') ∈
-          gsupp I A (wireEval R.handlePre (.cons s (.cons (Cd.qenc t) .nil))) →
-        Out bs (.inr c) →
-        ∃ chBits, bs = wordBits w 1 ++ chBits ∧
-          ws.cCh.decodeOut (chBits ++ List.replicate (w - 1) false) = c)
-  /-- `gsupp`-guarded serialize obligation of `chDone`. -/
-  serCD : ∀ n s b, n ≤ q₁ → Reach1 n s →
-    ∃ (P_out : ch.denote → Prop) (Out : List Bool → ch.denote → Prop),
-      (∀ v ∈ gsupp I A (wireEval R.chDone (.cons s (.cons b .nil))), P_out v) ∧
-      SerOKP (spec := wireSpec I) w M enc
-        (compilePhase w E EC
-          (codecRC2 w E EC R cc FB HB dst xI xP xC xR xO xF).cd R.chDone)
-        (cc.desLen aOut + 5 + compLen E EC R.chDone + 4 + 2) (cc.serLen ch) HB
-        (Hmax HB Δ (q₁ + q₂ + 1)) cc.tS ch P_out Out ∧
-      ∀ bs v, v ∈ gsupp I A (wireEval R.chDone (.cons s (.cons b .nil))) →
-        Out bs v → ws.cCh.decodeOut bs = v
-  /-- `gsupp`-guarded serialize obligation of `resume`. -/
-  serRes : ∀ pv s t y, Q_in t → YOK y → ReachP pv s →
-    ∃ (P_out : Cd.R.denote → Prop) (Out : List Bool → Cd.R.denote → Prop),
-      (∀ v ∈ gsupp I A (wireEval R.resume (.cons s (.cons pv (.cons y .nil)))), P_out v.1) ∧
-      SerOKP (spec := wireSpec I) w M enc
-        (compilePhase w E EC
-          (codecRC2 w E EC R cc FB HB dst xI xP xC xR xO xF).res R.resume)
-        (cc.desLen rIn2 + 11 + compLen E EC R.resume + 7 + 2) (cc.serLen Cd.R) HB
-        (Hmax HB Δ (q₁ + q₂ + 1)) cc.tS Cd.R P_out Out ∧
-      ∀ bs v, v ∈ gsupp I A (wireEval R.resume (.cons s (.cons pv (.cons y .nil)))) →
-        Out bs v.1 → ws.game.decR t bs = Cd.rdec t v.1
-  /-- `gsupp`-guarded serialize obligation of `handlePost`. -/
-  serPost : ∀ n t s, Q_in t → n < q₂ → Reach2 (n + 1) s →
-    ∃ (P_out : Cd.R.denote → Prop) (Out : List Bool → Cd.R.denote → Prop),
-      (∀ v ∈ gsupp I A (wireEval R.handlePost (.cons s (.cons (Cd.qenc t) .nil))), P_out v.1) ∧
-      SerOKP (spec := wireSpec I) w M enc
-        (compilePhase w E EC
-          (codecRC2 w E EC R cc FB HB dst xI xP xC xR xO xF).post R.handlePost)
-        (cc.desLen Cd.Q + 5 + compLen E EC R.handlePost + 7 + 2) (cc.serLen Cd.R) HB
-        (Hmax HB Δ (q₁ + q₂ + 1)) cc.tS Cd.R P_out Out ∧
-      ∀ bs v, v ∈ gsupp I A (wireEval R.handlePost (.cons s (.cons (Cd.qenc t) .nil))) →
-        Out bs v.1 → ws.game.decR t bs = Cd.rdec t v.1
-  /-- `gsupp`-guarded serialize obligation of `finish`. -/
-  serFin : ∀ n s b y, YOK y → n ≤ q₂ → Reach2 n s →
-    ∃ (P_out : out.denote → Prop) (Out : List Bool → out.denote → Prop),
-      (∀ v ∈ gsupp I A (wireEval R.finish (.cons s (.cons b (.cons y .nil)))), P_out v) ∧
-      SerOKP (spec := wireSpec I) w M enc
-        (compilePhase w E EC
-          (codecRC2 w E EC R cc FB HB dst xI xP xC xR xO xF).fin R.finish)
-        (cc.desLen (.prod aOut rIn2) + 11 + compLen E EC R.finish + 3 + 2) (cc.serLen out) HB
-        (Hmax HB Δ (q₁ + q₂ + 1)) cc.tS out P_out Out ∧
-      ∀ bs v, v ∈ gsupp I A (wireEval R.finish (.cons s (.cons b (.cons y .nil)))) →
-        Out bs v → ws.cOut.decodeOut bs = v
-  fitsInit : compFitsW w enc A R.init (.cons x .nil)
-  fitsPre : ∀ n t snap s, Q_in t → n < q₁ → Inv1N w enc HB Δ q₁ q₂ R.σ (n + 1) snap s →
-    Reach1 (n + 1) s → compFitsW w enc A R.handlePre (.cons s (.cons (Cd.qenc t) .nil))
-  fitsCD : ∀ n snap s b, n ≤ q₁ → Inv1N w enc HB Δ q₁ q₂ R.σ n snap s → Reach1 n s →
-    compFitsW w enc A R.chDone (.cons s (.cons b .nil))
-  fitsRes : ∀ snap pv s y, YOK y → InvPN w enc HB Δ q₁ q₂ R.π R.σ snap pv s → ReachP pv s →
-    compFitsW w enc A R.resume (.cons s (.cons pv (.cons y .nil)))
-  fitsPost : ∀ n t snap s, Q_in t → n < q₂ → Inv2N w enc HB Δ q₁ q₂ R.σ (n + 1) snap s →
-    Reach2 (n + 1) s → compFitsW w enc A R.handlePost (.cons s (.cons (Cd.qenc t) .nil))
-  fitsFin : ∀ n snap s b y, YOK y → n ≤ q₂ → Inv2N w enc HB Δ q₁ q₂ R.σ n snap s → Reach2 n s →
-    compFitsW w enc A R.finish (.cons s (.cons b (.cons y .nil)))
-  reach : ReachOK2QY R A Q_in YOK Reach1 Reach2 ReachP q₁ q₂ x
-
-/-- **`B = 35` concrete-codec holes (`CodecHoles2NY35`).** -/
-abbrev CodecHoles2NY35 (w : Nat) (M : RAMMacros) (enc : (b : S.Base) → S.den b → List Bool)
-    (A : AnsPred I) (Q_in : G.Domain → Prop) (YOK : rIn2.denote → Prop)
-    (E : ExtCode O) (EC : ExtCodeC O I)
-    (R : TwoStageCostedReduction O I G Cd rIn aIn aOut ch rIn2 out) (cc : CodecCode S)
-    (FB HB dst xI xP xC xR xO xF Δ : Nat)
-    (ws : TwoStageWireSpec G (wireSpec I) (wireSpec I) T rIn.denote ch.denote rIn2.denote
-      aIn.denote aOut.denote out.denote)
-    (Reach1 Reach2 : Nat → R.σ.denote → Prop) (ReachP : R.π.denote → R.σ.denote → Prop)
-    (q₁ q₂ : Nat) (x : rIn.denote) : Prop :=
-  CodecHoles2NYB 35 w M enc A Q_in YOK E EC R cc FB HB dst xI xP xC xR xO xF Δ ws
-    Reach1 Reach2 ReachP q₁ q₂ x
-
-/-- Stage-1 suspension relation carrying `Q_in t` on the paused query and `AllGameQueries Q_in` on
-every continuation branch. -/
 @[expose] def MidRelQ {r : Nat} (R : TwoStageCostedReduction O I G Cd rIn aIn aOut ch rIn2 out)
     (Q_in : G.Domain → Prop)
     (Inv2 : RAMSnapshot r → R.σ.denote → Prop)
@@ -930,34 +734,6 @@ theorem compileRed2B_eval1Kernel_coup_optNQ {B w : Nat} {M : RAMMacros}
     (fun snap pv s => InvP snap pv s ∧ ReachP pv s) q₁ hpre hcd (Adv q.1) (hAdv q.1) q₁ p.2 q.2
     le_rfl hpq.2
 
-private theorem compileRed2B_eval1_coup_optNQ {B w : Nat} {M : RAMMacros}
-    {enc : (b : S.Base) → S.den b → List Bool} {A : AnsPred I} {Q_in : G.Domain → Prop}
-    {YOK : rIn2.denote → Prop} {E : ExtCode O} {EC : ExtCodeC O I}
-    (R : TwoStageCostedReduction O I G Cd rIn aIn aOut ch rIn2 out) (rc : RedCode2)
-    (ws : TwoStageWireSpec G (wireSpec I) (wireSpec I) T rIn.denote ch.denote rIn2.denote
-      aIn.denote aOut.denote out.denote)
-    (Inv1 Inv2 : Nat → RAMSnapshot numRegs → R.σ.denote → Prop)
-    (InvP : RAMSnapshot numRegs → R.π.denote → R.σ.denote → Prop)
-    (Reach1 Reach2 : Nat → R.σ.denote → Prop) (ReachP : R.π.denote → R.σ.denote → Prop)
-    (q₁ q₂ : Nat) (x : rIn.denote)
-    (h : RedHoles2NYB B w M enc A Q_in YOK E EC R rc ws Inv1 Inv2 InvP Reach1 Reach2 ReachP q₁ q₂ x)
-    (hB : 28 ≤ B) (hw : 23 * w + 30 ≤ 128 * B)
-    (hbr₁ : ws.bridge₁.toQueryImpl = wireBridge I)
-    {ι' : Type} {spec' : OracleSpec ι'}
-    (gchal₁ : QueryImpl T (OptionT (OracleComp spec')))
-    (hA₁ : AnswersInOpt (gchal₁ ∘ₛ wireBridge I) A)
-    (Adv : aIn.denote → OracleComp (unifSpec + G) aOut.denote)
-    (hAdv : ∀ a, AllGameQueries Q_in (Adv a)) :
-    Coup (Stage1RelQ R Q_in (fun snap s => Inv2 q₂ snap s ∧ Reach2 q₂ s)
-        (fun snap pv s => InvP snap pv s ∧ ReachP pv s))
-      (simulateQ gchal₁ ((compileRed2B B w E EC R rc).eval1 w M ws Adv x q₁))
-      (simulateQ gchal₁ (R.eval1 Adv x q₁ ws.cAOut.defaultVal)) := by
-  change Coup _ (simulateQ gchal₁ (simulateQ ws.bridge₁.toQueryImpl
-    ((compileRed2B B w E EC R rc).eval1Kernel w M ws Adv x q₁))) _
-  rw [hbr₁, ← simulateQ_wireEval1, ← QueryImpl.simulateQ_compose, ← QueryImpl.simulateQ_compose]
-  exact compileRed2B_eval1Kernel_coup_optNQ R rc ws Inv1 Inv2 InvP Reach1 Reach2 ReachP q₁ q₂ x
-    h hB hw (gchal₁ ∘ₛ wireBridge I) hA₁ Adv hAdv
-
 theorem compileRed2B_eval2_eq_atQY {B w : Nat} {M : RAMMacros}
     {enc : (b : S.Base) → S.den b → List Bool} {A : AnsPred I} {Q_in : G.Domain → Prop}
     {YOK : rIn2.denote → Prop} {E : ExtCode O} {EC : ExtCodeC O I}
@@ -1048,60 +824,6 @@ theorem compileRed2B_eval2_eq_atQY {B w : Nat} {M : RAMMacros}
     have := (hfin m' p'.2 q'.2 q'.1 hm' hI').bind fun p'' o h'' => Coup.pure (R := (· = ·)) h''
     rwa [bind_pure] at this
 
-/-- **Stateful Stage-2 simulation for `compileRed2B`** with game-query guard `Q_in` and Stage-2
-input predicate `YOK`. -/
-theorem compileRed2B_eval_eq_statefulNY {B w : Nat} {M : RAMMacros}
-    {enc : (b : S.Base) → S.den b → List Bool} {A : AnsPred I} {Q_in : G.Domain → Prop}
-    {YOK : rIn2.denote → Prop} {E : ExtCode O} {EC : ExtCodeC O I}
-    (R : TwoStageCostedReduction O I G Cd rIn aIn aOut ch rIn2 out) (rc : RedCode2)
-    (ws : TwoStageWireSpec G (wireSpec I) (wireSpec I) T rIn.denote ch.denote rIn2.denote
-      aIn.denote aOut.denote out.denote)
-    (Inv1 Inv2 : Nat → RAMSnapshot numRegs → R.σ.denote → Prop)
-    (InvP : RAMSnapshot numRegs → R.π.denote → R.σ.denote → Prop)
-    (Reach1 Reach2 : Nat → R.σ.denote → Prop) (ReachP : R.π.denote → R.σ.denote → Prop)
-    (q₁ q₂ : Nat) (x : rIn.denote)
-    (h : RedHoles2NYB B w M enc A Q_in YOK E EC R rc ws Inv1 Inv2 InvP Reach1 Reach2 ReachP q₁ q₂ x)
-    (hB : 28 ≤ B) (hw : 23 * w + 30 ≤ 128 * B)
-    (hbr₁ : ws.bridge₁.toQueryImpl = wireBridge I) (hbr₂ : ws.bridge₂.toQueryImpl = wireBridge I)
-    {ι₁ : Type} {spec₁ : OracleSpec ι₁} (chal₁ : QueryImpl T (OracleComp spec₁))
-    (hA₁ : AnswersIn (chal₁ ∘ₛ wireBridge I) A)
-    {ι' : Type} {spec' : OracleSpec ι'} {σ : Type}
-    (chal₂ : QueryImpl T (StateT σ (OracleComp spec'))) (Inv : σ → Prop)
-    (hA₂ : AnswersInSInv (chal₂ ∘ₛ wireBridge I) A Inv)
-    (Adv : aIn.denote → OracleComp (unifSpec + G) aOut.denote)
-    (hAdv : ∀ a, AllGameQueries Q_in (Adv a)) {β : Type}
-    (Φ : ch.denote → (rIn2.denote → OracleComp T out.denote) → OracleComp spec₁ β)
-    (hΦ : ∀ c f g,
-      (∀ y, YOK y → ∀ s, Inv s → (simulateQ chal₂ (f y)).run s = (simulateQ chal₂ (g y)).run s) →
-      Φ c f = Φ c g) :
-    (simulateQ chal₁ ((compileRed2B B w E EC R rc).eval1 w M ws Adv x q₁) >>= fun o =>
-        Φ o.1 fun y => (compileRed2B B w E EC R rc).eval2 w M ws o.2 y q₂) =
-      (simulateQ chal₁ (R.eval1 Adv x q₁ ws.cAOut.defaultVal) >>= fun o =>
-        Φ o.1 fun y => R.eval2 o.2 y q₂ ws.cAOut.defaultVal) := by
-  have hcomp : liftImpl chal₁ ∘ₛ wireBridge I = liftImpl (chal₁ ∘ₛ wireBridge I) := by
-    funext u; simp [QueryImpl.apply_compose, liftImpl, simulateQ_liftImpl]
-  have h1C := compileRed2B_eval1_coup_optNQ R rc ws Inv1 Inv2 InvP Reach1 Reach2 ReachP q₁ q₂ x h
-    hB hw hbr₁ (liftImpl chal₁) (by rw [hcomp]; exact answersInOpt_liftImpl _ A hA₁) Adv hAdv
-  change (simulateQ chal₁
-      ((compileRed2B B w E EC R rc).eval1 w M ws Adv x q₁ :
-        OracleComp T (ch.denote × RAMTransducerMid G aOut.denote numRegs)) >>= fun o =>
-      Φ o.1 fun y => (compileRed2B B w E EC R rc).eval2 w M ws o.2 y q₂) = _
-  apply optionT_lift_inj'
-  rw [optionT_lift_bind, optionT_lift_bind, ← simulateQ_liftImpl, ← simulateQ_liftImpl]
-  refine (h1C.bind fun p q hpq => ?_).eq
-  rw [hpq.1, hΦ q.1 _ _ fun y hy s hs => ?_]
-  · exact Coup.refl _
-  · have hK0 := (compileRed2B_eval2_eq_atQY R rc ws Inv1 Inv2 InvP Reach1 Reach2 ReachP q₁ q₂ x h
-      hB hw hbr₂ (liftImpl (implA I A)) (answersInOpt_liftImpl _ A (answersIn_implA A)) p.2 q.2
-      hpq.2 y hy).eq
-    rw [simulateQ_liftImpl, simulateQ_liftImpl] at hK0
-    have hK := optionT_lift_inj' hK0
-    have hRun := run_eq_of_implA A (chal₂ ∘ₛ wireBridge I) Inv hA₂ ws.cOut.defaultVal hK s hs
-    rw [QueryImpl.simulateQ_compose, QueryImpl.simulateQ_compose, simulateQ_wireEval2] at hRun
-    change (simulateQ chal₂ (simulateQ ws.bridge₂.toQueryImpl
-      ((compileRed2B B w E EC R rc).eval2Kernel w M ws p.2 y q₂))).run s = _
-    rwa [hbr₂]
-
 end HolesB35
 
 /-- Upper bound on the `GRed2RAMBounded` §3.2 `max`-combined 2-stage time cap at body
@@ -1129,64 +851,6 @@ section SimB35
 
 variable [BitCodec (Σ g : I.Tag, (I.dom g).denote)]
   [BitCodec (Σ q : (Σ g : I.Tag, (I.dom g).denote), (wireSpec I).Range q)]
-
-/-- **Full 2-stage simulation agreement under game-query guard `Q_in : G.Domain → Prop` and Stage-2
-input predicate `YOK : rIn2.denote → Prop`** (`AllGameQueries Q_in (Adv a)` is `rfl` to
-`WordRAM.Phase4.AllGameQueriesWireFit w n Cd (Adv a)` at `Q_in := WireFits w n Cd.Q ∘ Cd.qenc`). -/
-structure SimAgrees2QY (w : Nat) (M : RAMMacros) (A : AnsPred I) (Q_in : G.Domain → Prop)
-    (YOK : rIn2.denote → Prop)
-    (R : TwoStageCostedReduction O I G Cd rIn aIn aOut ch rIn2 out)
-    (ws : TwoStageWireSpec G (wireSpec I) (wireSpec I) T rIn.denote ch.denote rIn2.denote
-      aIn.denote aOut.denote out.denote)
-    (P : TwoStageRAMTransducer) (x : rIn.denote) (q : Nat) : Prop where
-  optBind : ∀ {ι' : Type} {spec' : OracleSpec.{0, 0} ι'}
-    (gchal : QueryImpl T (OptionT (OracleComp spec'))),
-    AnswersInOpt (gchal ∘ₛ wireBridge I) A →
-    ∀ (Adv : aIn.denote → OracleComp (unifSpec + G) aOut.denote),
-      (∀ a, AllGameQueries Q_in (Adv a)) →
-      ∀ (k : ch.denote → OracleComp T rIn2.denote),
-        (∀ c, ∀ y ∈ support (k c), YOK y) →
-        simulateQ gchal (do
-            let o ← P.eval1 w M ws Adv x q
-            let y ← k o.1
-            P.eval2 w M ws o.2 y q) =
-          simulateQ gchal (do
-            let o ← R.eval1 Adv x q ws.cAOut.defaultVal
-            let y ← k o.1
-            R.eval2 o.2 y q ws.cAOut.defaultVal)
-  statelessBind : ∀ {ι' : Type} {spec' : OracleSpec.{0, 0} ι'}
-    (chal : QueryImpl T (OracleComp spec')),
-    AnswersIn (chal ∘ₛ wireBridge I) A →
-    ∀ (Adv : aIn.denote → OracleComp (unifSpec + G) aOut.denote),
-      (∀ a, AllGameQueries Q_in (Adv a)) →
-      ∀ (k : ch.denote → OracleComp T rIn2.denote),
-        (∀ c, ∀ y ∈ support (k c), YOK y) →
-        simulateQ chal (do
-            let o ← P.eval1 w M ws Adv x q
-            let y ← k o.1
-            P.eval2 w M ws o.2 y q) =
-          simulateQ chal (do
-            let o ← R.eval1 Adv x q ws.cAOut.defaultVal
-            let y ← k o.1
-            R.eval2 o.2 y q ws.cAOut.defaultVal)
-  stateful : ∀ {ι₁ : Type} {spec₁ : OracleSpec.{0, 0} ι₁}
-    (chal₁ : QueryImpl T (OracleComp spec₁)),
-    AnswersIn (chal₁ ∘ₛ wireBridge I) A →
-    ∀ {ι' : Type} {spec' : OracleSpec.{0, 0} ι'} {σ : Type}
-      (chal₂ : QueryImpl T (StateT σ (OracleComp spec'))) (Inv : σ → Prop),
-      AnswersInSInv (chal₂ ∘ₛ wireBridge I) A Inv →
-      ∀ (Adv : aIn.denote → OracleComp (unifSpec + G) aOut.denote),
-        (∀ a, AllGameQueries Q_in (Adv a)) →
-        ∀ {β : Type}
-          (Φ : ch.denote → (rIn2.denote → OracleComp T out.denote) → OracleComp spec₁ β),
-          (∀ c f g,
-            (∀ y, YOK y → ∀ s, Inv s →
-              (simulateQ chal₂ (f y)).run s = (simulateQ chal₂ (g y)).run s) →
-            Φ c f = Φ c g) →
-          (simulateQ chal₁ (P.eval1 w M ws Adv x q) >>= fun o =>
-              Φ o.1 fun y => P.eval2 w M ws o.2 y q) =
-            (simulateQ chal₁ (R.eval1 Adv x q ws.cAOut.defaultVal) >>= fun o =>
-              Φ o.1 fun y => R.eval2 o.2 y q ws.cAOut.defaultVal)
 
 end SimB35
 

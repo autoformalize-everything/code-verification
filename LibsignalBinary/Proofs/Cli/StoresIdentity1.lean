@@ -42,6 +42,7 @@ namespace LibsignalBinary.Proofs.Cli.StoresIdentity1
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
+open LibsignalBinary.Proofs.Runtime.Defs (openatCap)
 open AtomSep (
   AbiSpec AbiCallOk Dfrac MachineRegs CalleeSavedPreserved SepProp SepPersistent
   Entails Reaches ReachesAt regsOwn StackBelow emp emp_sepConj fdCredit fsEntries
@@ -494,14 +495,14 @@ theorem dirValidRead_iff (entries : FsPath → Option FsEntry) (db : List (BitVe
     DirOwn m.Block selfPtr 1#64 0 dqOwn chOwn ∗
     ptsTo 1#64 dqPath [] ∗
     ptsTo (pl.atomAddr idKeyPairFileAtom.id) dqFn idKeyPairFileBytes ∗
-    fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap physAvail slotsAvail
+    openatCap ∗ fsEntries dqFs entries ∗ m.Heap physAvail slotsAvail
   post := fun _ _ =>
     PollReadyIdentityKeyPairResultOwn m.Block sretPtr (evalGetIdentityKeyPair entries chOwn) ∗
     BoxedFuture16SelfOwn m.Block futPtr selfPtr 1#8 ∗
     DirOwn m.Block selfPtr 1#64 0 dqOwn chOwn ∗
     ptsTo 1#64 dqPath [] ∗
     ptsTo (pl.atomAddr idKeyPairFileAtom.id) dqFn idKeyPairFileBytes ∗
-    fdCredit 1 ∗ fsEntries dqFs entries ∗
+    openatCap ∗ fsEntries dqFs entries ∗
     m.Heap (physAvail - (DIR_GET_PHYS + codecPhys)) (slotsAvail - (DIR_GET_SLOTS + codecSlots))
 
 set_option maxHeartbeats 400000 in

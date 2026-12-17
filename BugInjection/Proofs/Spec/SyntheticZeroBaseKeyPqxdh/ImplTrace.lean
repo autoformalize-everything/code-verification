@@ -17,6 +17,7 @@ import BugInjection.Proofs.Spec.Cheval26SmallSubgroupHighBitComp443.ImplTraceElf
 import BugInjection.Proofs.Spec.Cheval26SmallSubgroupHighBitComp443.PartyStates
 import BugInjection.Proofs.Spec.Cheval26SmallSubgroupHighBitComp443.ShaGuard
 import BugInjection.Proofs.Spec.Common.CompHooks0Eq
+import BugInjection.Proofs.Spec.Common.ImplTraceRealKit
 import BugInjection.Proofs.Spec.CliExec.CompHooks0Guard
 import BugInjection.Proofs.Spec.CliExec.CompHooks0RealGuard
 
@@ -31,9 +32,7 @@ on any `H : Arm64.Process.ElfImage` to three `cliRunElf H addrs` call outcomes (
 namespace Symbolic.BugInjection.Proofs.SyntheticZeroBaseKeyPqxdh.ImplTrace
 
 open CryptoGames.HKDF (bytesToKey32)
-open CryptoGames.LibsignalSession (SignalMessage)
 open CryptoVerification.E2E (PreKeyMessageFields wirePrekey)
-open CryptoVerification.LibsignalProtoCodec (protoSignalCodec)
 open CryptoVerification.SignalSession (CliElfAddrs Inputs Outcome cliRunElf pqRecvInputs)
 open DY.Libsignal (HwBytes)
 open DY.Libsignal.Composed.Refinement (PqFromHonest parsePreKeyWire sentBody)
@@ -43,11 +42,12 @@ open scoped LibsignalBinary.Proofs.Common.RflKernel
 open Symbolic.BugInjection (cliCompShapeElf)
 open Symbolic.BugInjection.Proofs.Common.CompFitsSatisfiable (CliSetupMatchesPinned compHooks0)
 open Symbolic.BugInjection.Proofs.Common.CompHooks0Eq (compHooks0_eq)
-open Symbolic.BugInjection.Proofs.Common443.CompSmallSubgroupTrace
-  (bundleFast sentWireBytes sentWireBytes_eq sentWireFast)
+open Symbolic.BugInjection.Proofs.Common.ImplTraceRealKit
+  (inputsEquiv_of_eq pqFromHonest_of_pqRatchetMatches pqRatchetMatches)
+open Symbolic.BugInjection.Proofs.Common443.CompSmallSubgroupTrace (bundleFast sentWireBytes)
 open Symbolic.BugInjection.Proofs.Cheval26SmallSubgroupHighBitComp443.ImplTrace
-  (ValidCall0Files ValidCall1Files hbInp0 rngMsg39_eq_ssC2Coins ssBundle
-   ssC2Coins ssCall2 ssInp0 ssInp1 ssInp2 ssOut0 ssOut1 ssOut2)
+  (ValidCall0Files ValidCall1Files hbInp0 rngMsg39_eq_ssC2Coins ssBundle ssC2Coins ssCall2
+   ssInp0 ssInp1 ssInp2 ssOut0 ssOut1 ssOut2)
 open Symbolic.BugInjection.Proofs.Cheval26SmallSubgroupHighBitComp443.ImplTraceElf
   (ss_impl_half_pinned_of_three_calls_elf)
 open Symbolic.BugInjection.Proofs.Cheval26SmallSubgroupHighBitComp443.PartyStates (hbBob0)
@@ -84,56 +84,10 @@ theorem zbkBundle_blob_eq :
       bundleFast := by
   decide +kernel
 
-private def zbkPqRatchetMatches : Bool :=
-  match sentBody sentWireFast, parsePreKeyWire zbkC2Msg with
-  | some b0, some q =>
-    match SignalMessage.tryFrom protoSignalCodec b0,
-          SignalMessage.tryFrom protoSignalCodec q.message with
-    | .ok m0, .ok m1 => decide (m0.pqRatchet = m1.pqRatchet)
-    | _, _ => false
-  | _, _ => false
-
-private theorem zbkPqRatchetMatches_ok : zbkPqRatchetMatches = true := by
-  decide +kernel
-
 theorem zbk_pqFromHonest :
     ∀ q, parsePreKeyWire zbkC2Msg = some q →
-      PqFromHonest (sentBody sentWireBytes).toList q.message := by
-  intro q hq
-  have hok := zbkPqRatchetMatches_ok
-  unfold zbkPqRatchetMatches at hok
-  rw [hq] at hok
-  cases hsb : sentBody sentWireFast with
-  | none => rw [hsb] at hok; nomatch hok
-  | some b0 =>
-    rw [hsb] at hok
-    dsimp only at hok
-    cases hm0 : SignalMessage.tryFrom protoSignalCodec b0 with
-    | error _ => rw [hm0] at hok; nomatch hok
-    | ok m0 =>
-      rw [hm0] at hok
-      cases hm1 : SignalMessage.tryFrom protoSignalCodec q.message with
-      | error _ => rw [hm1] at hok; nomatch hok
-      | ok m1 =>
-        rw [hm1] at hok
-        have hpq : m0.pqRatchet = m1.pqRatchet := of_decide_eq_true hok
-        intro m hm
-        rw [hm1] at hm
-        injection hm with hm_eq
-        subst hm_eq
-        refine ⟨b0, ?_, m0, hm0, hpq⟩
-        rw [sentWireBytes_eq]
-        change b0 ∈ (sentBody sentWireFast).toList
-        rw [hsb]
-        exact List.mem_singleton_self b0
-
-private theorem inputsEquiv_of_eq {i j j' : Inputs}
-    (hj : j = j') (h : InputsEquiv i j') : InputsEquiv i j :=
-  ⟨h.1.trans (congrArg Inputs.argv hj.symm),
-   h.2.1.trans (congrArg Inputs.dirs hj.symm),
-   h.2.2.1.trans (congrArg Inputs.stdin hj.symm),
-   fun p => (h.2.2.2 p).trans
-     (congrArg (fun x => CryptoVerification.SignalSession.filesOf x.files p) hj.symm)⟩
+      PqFromHonest (sentBody sentWireBytes).toList q.message :=
+  pqFromHonest_of_pqRatchetMatches (by decide +kernel)
 
 private def zbkBody2 : HwBytes := zbkC2Msg.drop 1
 
@@ -148,7 +102,6 @@ private def zbkDummyMsg : PreKeyMessageFields where
   inner := []
 
 private def zbkMsg2 : PreKeyMessageFields := (preKeyOfBody? zbkBody2).getD zbkDummyMsg
-
 private def zbkRc2 : BitVec 256 := bytesToKey32 ssC2Coins
 
 theorem realHooksAgreeOnInput_zbkInp2 : RealHooksAgreeOnInput compHooks0 zbkInp2 := by
@@ -167,8 +120,7 @@ attribute [local irreducible] Symbolic.BugInjection.hexBytes in
 theorem zbk_ev2_eq :
     runEventOf (ssCall2 zbkC2Msg ssC2Coins) (some (0, zbkC2Out)) = evRecvZbk := by
   unfold runEventOf runInput ssCall2 evRecvZbk zbkC2Msg zbkC2Out
-  rw [← msg38_zbk_eq_fast, rngMsg39_eq_ssC2Coins]
-  rfl
+  rw [← msg38_zbk_eq_fast, rngMsg39_eq_ssC2Coins]; rfl
 
 private theorem zbk_ssInp0_eq_hbInp0 :
     ssInp0 Symbolic.BugInjection.Synthetic.Witnesses.ZeroBaseKeyPqxdhCli.setup = hbInp0 := by

@@ -13,15 +13,12 @@ public import BugInjection.Framework.ComputationalDisproof
 public import LibsignalBinary.Specifications.SignalSession.CliBinaryPq
 public import BugInjection.Proofs.Computational.NatTail.SharedInitWitness
 public import BugInjection.Proofs.Computational.NatTail.Bug35Witness
+public import BugInjection.Proofs.Computational.Tier1b.WitnessCommon
 import Computational.Proofs.SignalWireRoundTrip
 import Computational.Proofs.E2E.Pqxdh.FirstMessageRoundtrip
 import LibsignalBinary.Proofs.ProtoCodecRoundTrip
 import LibsignalBinary.Proofs.HookDischarge.CryptoAes.Aes256Roundtrip
-import LibsignalBinary.Proofs.HookDischarge.CryptoX25519.Shared51.Math.PointCodec
-import LibsignalBinary.Proofs.HookDischarge.CryptoX25519.Shared51.Math.Edwards
-import LibsignalBinary.Proofs.HookDischarge.CryptoX25519.Shared51.Math.Birational
-import LibsignalBinary.Proofs.HookDischarge.CryptoX25519.MontgomeryLadder
-import LibsignalBinary.Proofs.HookDischarge.CryptoX25519.X25519Ref
+import BugInjection.Proofs.Computational.NatTail.SharedInitCarrier
 import LibsignalBinary.Proofs.SpqrV1.Top.StateSizeBase
 import LibsignalBinary.Proofs.SpqrV1Sync.Codec.PbState
 import LibsignalBinary.Proofs.Cli.AddressParamDefs
@@ -91,6 +88,12 @@ open CryptoVerification.LibsignalSession (
 open BugInjection.Proofs.Computational.NatTail.Bug35Witness (
   nat35Plaintext nat35PqMsg
 )
+open BugInjection.Proofs.Computational.Tier1b.WitnessCommon (
+  computeMac_length_8 encodeBytesField_length_le encodeUint32Field_length_le
+  mut_exec_bind mut_exec_fromSessionState mut_exec_get mut_exec_liftE
+  mut_exec_modify mut_exec_onRatchet mut_exec_pure mut_exec_set
+  pqParty_in_domain_of_reachable
+)
 
 attribute [local irreducible] CryptoGames.MLKEM.kyber1024KeyPair
   CryptoGames.MLKEM.kyber1024KemKeyGen
@@ -116,154 +119,17 @@ holds unconditionally. -/
 theorem binaryRefinementRefuted_of_recv_whisper_aborted {bytes : List (BitVec 8)}
     {elf : ElfImage} (hParse : ElfImage.parse bytes = .ok elf)
     (st : PqParty) (hDom : PqxdhPartyInSpecDomain realPEParams st)
-    (c : List (BitVec 8)) (hcLen : c.length < 2 ^ 32)
+    (c : List (BitVec 8)) (_hcLen : c.length < 2 ^ 32)
     (hcCap : (wireWhisper :: c).length ≤ stdinCapBytes) (rc : BitVec 256)
     (hRun : cliRun elf (pqRecvInputs realPEParams st (wireWhisper :: c) rc) = some .aborted)
     (hNe : Outcome.aborted ≠ pqxdhExpectedOutcome realPEParams
       (pqRecvInputs realPEParams st (wireWhisper :: c) rc)
       (pqRecvWhisperModel realPEParams st c rc)) :
-    BinaryRefinementRefuted bytes := by
-  refine binaryRefinementRefuted_of_not_correct hParse ?_
-  intro hCorr
-  let dummyX : UnreachedPqxdhPrimitives :=
-    { sigPkGen := fun _ => [], sigSign := fun _ _ _ => [], scalarMul := fun _ _ => [],
-      scalarAdd := fun _ _ => [], kemKeyGen := fun _ => ([], []), pow8 := fun _ => [],
-      isValidDhTriple := fun _ _ _ => false }
-  have hSpec := (hCorr dummyX).1
-  have hRecv := (hSpec st hDom).2.2.1 c rc hcLen
-  rcases hRecv with ⟨o, hSome, hEq⟩ | ⟨hNone, _⟩
-  · have ho : o = .aborted := Option.some.inj (hSome.symm.trans hRun)
-    subst ho
-    have hNotCap : ¬ (wireWhisper :: c).length > stdinCapBytes := Nat.not_lt.mpr hcCap
-    simp only [hNotCap, ↓reduceIte] at hEq
-    exact hNe hEq
-  · rw [hRun] at hNone; cases hNone
+    BinaryRefinementRefuted bytes :=
+  BugInjection.Proofs.Computational.Tier1b.WitnessCommon.binaryRefinementRefuted_of_recv_whisper_ne
+    hParse st hDom c hcCap rc hRun hNe
 
 /-! ## 2. Six Pairwise-Distinct Valid X25519 Ratchet Keys (`ek0 .. ek5`) -/
-
-private def foldHalf21 (r : Nat) : Nat :=
-  if r ≤ (VerifiedLibraries.Common.edOrderL - 1) / 2 then r
-  else VerifiedLibraries.Common.edOrderL - r
-
-private theorem foldHalf21_le {r : Nat} (hr : r < VerifiedLibraries.Common.edOrderL) :
-    foldHalf21 r ≤ (VerifiedLibraries.Common.edOrderL - 1) / 2 := by
-  have hhalf : 2 * ((VerifiedLibraries.Common.edOrderL - 1) / 2) =
-      VerifiedLibraries.Common.edOrderL - 1 := by
-    unfold VerifiedLibraries.Common.edOrderL; decide +kernel
-  unfold foldHalf21
-  split <;> omega
-
-private theorem edNatSmul_mod_ord21 {Q : VerifiedLibraries.Common.EdPoint}
-    (hQ : VerifiedLibraries.Common.edOnCurve Q = true)
-    (hord : LibsignalBinary.Proofs.HookDischarge.CryptoX25519.Shared51.Math.Edwards.edNatSmul
-      VerifiedLibraries.Common.edOrderL Q = VerifiedLibraries.Common.edZero) (n : Nat) :
-    LibsignalBinary.Proofs.HookDischarge.CryptoX25519.Shared51.Math.Edwards.edNatSmul n Q =
-      LibsignalBinary.Proofs.HookDischarge.CryptoX25519.Shared51.Math.Edwards.edNatSmul
-        (n % VerifiedLibraries.Common.edOrderL) Q := by
-  open LibsignalBinary.Proofs.HookDischarge.CryptoX25519.Shared51.Math.Edwards in
-  have hmul : edNatSmul (VerifiedLibraries.Common.edOrderL *
-      (n / VerifiedLibraries.Common.edOrderL)) Q = VerifiedLibraries.Common.edZero := by
-    rw [Nat.mul_comm, edNatSmul_mul (n / VerifiedLibraries.Common.edOrderL)
-      VerifiedLibraries.Common.edOrderL hQ, hord, edNatSmul_edZero]
-  have hdiv : n = n % VerifiedLibraries.Common.edOrderL +
-      VerifiedLibraries.Common.edOrderL * (n / VerifiedLibraries.Common.edOrderL) := by
-    have := Nat.div_add_mod n VerifiedLibraries.Common.edOrderL
-    omega
-  conv => lhs; rw [hdiv]
-  rw [LibsignalBinary.Proofs.HookDischarge.CryptoX25519.Shared51.Math.Edwards.edNatSmul_add
-        (n % VerifiedLibraries.Common.edOrderL)
-        (VerifiedLibraries.Common.edOrderL * (n / VerifiedLibraries.Common.edOrderL)) hQ,
-      hmul,
-      LibsignalBinary.Proofs.HookDischarge.CryptoX25519.Shared51.Math.Edwards.edAdd_edZero
-        (LibsignalBinary.Proofs.HookDischarge.CryptoX25519.Shared51.Math.Edwards.edOnCurve_edNatSmul
-          _ hQ)]
-
-private theorem edToMontU_edNatSmul_foldHalf21 {Q : VerifiedLibraries.Common.EdPoint}
-    (hQ : VerifiedLibraries.Common.edOnCurve Q = true)
-    (hord : LibsignalBinary.Proofs.HookDischarge.CryptoX25519.Shared51.Math.Edwards.edNatSmul
-      VerifiedLibraries.Common.edOrderL Q = VerifiedLibraries.Common.edZero)
-    {r : Nat} (hr : r < VerifiedLibraries.Common.edOrderL) :
-    LibsignalBinary.Proofs.HookDischarge.CryptoX25519.Shared51.Math.Birational.edToMontU
-      (LibsignalBinary.Proofs.HookDischarge.CryptoX25519.Shared51.Math.Edwards.edNatSmul r Q) =
-      LibsignalBinary.Proofs.HookDischarge.CryptoX25519.Shared51.Math.Birational.edToMontU
-        (LibsignalBinary.Proofs.HookDischarge.CryptoX25519.Shared51.Math.Edwards.edNatSmul
-          (foldHalf21 r) Q) := by
-  open LibsignalBinary.Proofs.HookDischarge.CryptoX25519.Shared51.Math.Edwards in
-  unfold foldHalf21
-  split
-  · rfl
-  · have hsum : VerifiedLibraries.Common.edAdd (edNatSmul r Q)
-        (edNatSmul (VerifiedLibraries.Common.edOrderL - r) Q) = VerifiedLibraries.Common.edZero := by
-      rw [← edNatSmul_add r (VerifiedLibraries.Common.edOrderL - r) hQ,
-        show r + (VerifiedLibraries.Common.edOrderL - r) = VerifiedLibraries.Common.edOrderL by omega,
-        hord]
-    have hr_on := edOnCurve_edNatSmul r hQ
-    have hsub_on := edOnCurve_edNatSmul (VerifiedLibraries.Common.edOrderL - r) hQ
-    have hneg_on := edOnCurve_edNeg hsub_on
-    have heq_neg : edNatSmul r Q =
-        VerifiedLibraries.Common.edNeg (edNatSmul (VerifiedLibraries.Common.edOrderL - r) Q) := by
-      have h1 := congrArg (fun X => VerifiedLibraries.Common.edAdd X
-        (VerifiedLibraries.Common.edNeg (edNatSmul (VerifiedLibraries.Common.edOrderL - r) Q))) hsum
-      rw [edAdd_assoc hr_on hsub_on hneg_on, edAdd_edNeg_self hsub_on, edAdd_edZero hr_on,
-        edZero_edAdd hneg_on] at h1
-      exact h1
-    rw [heq_neg,
-      LibsignalBinary.Proofs.HookDischarge.CryptoX25519.MontgomeryLadder.edToMontU_edNeg_of_onCurve
-        hsub_on]
-
-private theorem foldHalf21_eq_of_pubKey_eq {a1 a2 : List.Vector (BitVec 8) 32}
-    (heq : realPEParams.C.pubKey (clampScalar a1) = realPEParams.C.pubKey (clampScalar a2)) :
-    foldHalf21 (VerifiedLibraries.Common.clampScalar a1.toList % VerifiedLibraries.Common.edOrderL) =
-      foldHalf21 (VerifiedLibraries.Common.clampScalar a2.toList % VerifiedLibraries.Common.edOrderL) := by
-  open LibsignalBinary.Proofs.HookDischarge.CryptoX25519.Shared51.Math.Edwards in
-  open LibsignalBinary.Proofs.HookDischarge.CryptoX25519.Shared51.Math.Birational in
-  open LibsignalBinary.Proofs.HookDischarge.CryptoX25519.Shared51.Math.PointCodec in
-  open LibsignalBinary.Proofs.HookDischarge.CryptoX25519.MontgomeryLadder in
-  have hpk : CryptoGames.RFC7748.x25519Pubkey a1.toList =
-      CryptoGames.RFC7748.x25519Pubkey a2.toList := by
-    have h1 : CryptoGames.RFC7748.x25519PubFromSecretRef (clampScalar a1) =
-        CryptoGames.RFC7748.x25519PubFromSecretRef (clampScalar a2) := heq
-    rw [LibsignalBinary.Proofs.HookDischarge.CryptoX25519.X25519Ref.x25519PubFromSecretRef_clampScalar_eq,
-        LibsignalBinary.Proofs.HookDischarge.CryptoX25519.X25519Ref.x25519PubFromSecretRef_clampScalar_eq] at h1
-    rw [← LibsignalBinary.Proofs.HookDischarge.CryptoX25519.X25519Ref.x25519PubFromSecretRef_toList,
-        ← LibsignalBinary.Proofs.HookDischarge.CryptoX25519.X25519Ref.x25519PubFromSecretRef_toList]
-    exact congrArg List.Vector.toList h1
-  have hordB : edNatSmul VerifiedLibraries.Common.edOrderL VerifiedLibraries.Common.edBasepoint =
-      VerifiedLibraries.Common.edZero := by
-    rw [← edNatSmul_mod_edOrderL_edBasepoint VerifiedLibraries.Common.edOrderL,
-      Nat.mod_self, edNatSmul_zero]
-  have hu_eq : edToMontU (edNatSmul (VerifiedLibraries.Common.clampScalar a1.toList)
-        VerifiedLibraries.Common.edBasepoint) =
-      edToMontU (edNatSmul (VerifiedLibraries.Common.clampScalar a2.toList)
-        VerifiedLibraries.Common.edBasepoint) := by
-    rw [x25519Pubkey_eq_edNatSmul a1.toList, x25519Pubkey_eq_edNatSmul a2.toList] at hpk
-    have hp_lt : VerifiedLibraries.Common.p25519 < 256 ^ 32 := by
-      unfold VerifiedLibraries.Common.p25519; decide +kernel
-    have h1_lt := Nat.lt_trans
-      (edToMontU_lt (edNatSmul (VerifiedLibraries.Common.clampScalar a1.toList)
-        VerifiedLibraries.Common.edBasepoint)) hp_lt
-    have h2_lt := Nat.lt_trans
-      (edToMontU_lt (edNatSmul (VerifiedLibraries.Common.clampScalar a2.toList)
-        VerifiedLibraries.Common.edBasepoint)) hp_lt
-    have hinj := congrArg VerifiedLibraries.Common.leBytesToNat hpk
-    rwa [leBytesToNat_natToLeBytes_of_lt h1_lt, leBytesToNat_natToLeBytes_of_lt h2_lt] at hinj
-  have hr1_lt := Nat.mod_lt (VerifiedLibraries.Common.clampScalar a1.toList) edOrderL_pos
-  have hr2_lt := Nat.mod_lt (VerifiedLibraries.Common.clampScalar a2.toList) edOrderL_pos
-  have hf1_le := foldHalf21_le hr1_lt
-  have hf2_le := foldHalf21_le hr2_lt
-  have hf1_lt256 : foldHalf21 (VerifiedLibraries.Common.clampScalar a1.toList %
-      VerifiedLibraries.Common.edOrderL) < 2 ^ 256 :=
-    Nat.lt_trans (Nat.lt_of_le_of_lt hf1_le (by have := edOrderL_pos; omega)) edOrderL_lt_two_pow_256
-  have hf2_lt256 : foldHalf21 (VerifiedLibraries.Common.clampScalar a2.toList %
-      VerifiedLibraries.Common.edOrderL) < 2 ^ 256 :=
-    Nat.lt_trans (Nat.lt_of_le_of_lt hf2_le (by have := edOrderL_pos; omega)) edOrderL_lt_two_pow_256
-  rw [edNatSmul_mod_ord21 edOnCurve_edBasepoint hordB (VerifiedLibraries.Common.clampScalar a1.toList),
-      edNatSmul_mod_ord21 edOnCurve_edBasepoint hordB (VerifiedLibraries.Common.clampScalar a2.toList),
-      edToMontU_edNatSmul_foldHalf21 edOnCurve_edBasepoint hordB hr1_lt,
-      edToMontU_edNatSmul_foldHalf21 edOnCurve_edBasepoint hordB hr2_lt,
-      ← edSmul_eq_edNatSmul hf1_lt256 edOnCurve_edBasepoint,
-      ← edSmul_eq_edNatSmul hf2_lt256 edOnCurve_edBasepoint] at hu_eq
-  exact (edToMontU_edSmul_edBasepoint_eq_iff hf1_le hf2_le).mp hu_eq
 
 /-- Concrete 32-byte raw secret seed for peer DH-ratchet key `k` (`k ∈ {1..5}`). -/
 @[expose] def nat21Sk (k : Nat) : List.Vector (BitVec 8) 32 :=
@@ -274,19 +140,18 @@ private theorem foldHalf21_eq_of_pubKey_eq {a1 a2 : List.Vector (BitVec 8) 32}
   ⟨realPEParams.C.pubKey (clampScalar (nat21Sk k))⟩
 
 private theorem nat21Ek_ne_of_fold {a1 a2 : List.Vector (BitVec 8) 32}
-    (hne : foldHalf21 (VerifiedLibraries.Common.clampScalar a1.toList %
+    (hne : SharedInitCarrier.foldHalf (VerifiedLibraries.Common.clampScalar a1.toList %
         VerifiedLibraries.Common.edOrderL) ≠
-      foldHalf21 (VerifiedLibraries.Common.clampScalar a2.toList %
+      SharedInitCarrier.foldHalf (VerifiedLibraries.Common.clampScalar a2.toList %
         VerifiedLibraries.Common.edOrderL)) :
     (⟨realPEParams.C.pubKey (clampScalar a1)⟩ : PublicKey) ≠
-      ⟨realPEParams.C.pubKey (clampScalar a2)⟩ := by
-  intro h
-  exact hne (foldHalf21_eq_of_pubKey_eq (congrArg PublicKey.bytes h))
+      ⟨realPEParams.C.pubKey (clampScalar a2)⟩ := fun h =>
+  hne (SharedInitCarrier.foldHalf_eq_of_pubKey_eq (congrArg PublicKey.bytes h))
 
 private def nat21FoldNeB (i j : Nat) : Bool :=
-  foldHalf21 (VerifiedLibraries.Common.clampScalar (nat21Sk i).toList %
+  SharedInitCarrier.foldHalf (VerifiedLibraries.Common.clampScalar (nat21Sk i).toList %
     VerifiedLibraries.Common.edOrderL) !=
-  foldHalf21 (VerifiedLibraries.Common.clampScalar (nat21Sk j).toList %
+  SharedInitCarrier.foldHalf (VerifiedLibraries.Common.clampScalar (nat21Sk j).toList %
     VerifiedLibraries.Common.edOrderL)
 
 private theorem nat21FoldNeB_all :
@@ -301,25 +166,17 @@ theorem nat21Ek_ne {i j : Nat} (hi1 : 1 ≤ i) (hij : i < j) (hj6 : j ≤ 6) :
   have hall := nat21FoldNeB_all
   simp only [Bool.and_eq_true] at hall
   have hneB : nat21FoldNeB i j = true := by
-    have hi : i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 ∨ i = 5 := by omega
-    rcases hi with rfl | rfl | rfl | rfl | rfl
-    · have hj : j = 2 ∨ j = 3 ∨ j = 4 ∨ j = 5 ∨ j = 6 := by omega
-      rcases hj with rfl | rfl | rfl | rfl | rfl <;> tauto
-    · have hj : j = 3 ∨ j = 4 ∨ j = 5 ∨ j = 6 := by omega
-      rcases hj with rfl | rfl | rfl | rfl <;> tauto
-    · have hj : j = 4 ∨ j = 5 ∨ j = 6 := by omega
-      rcases hj with rfl | rfl | rfl <;> tauto
-    · have hj : j = 5 ∨ j = 6 := by omega
-      rcases hj with rfl | rfl <;> tauto
-    · have hj : j = 6 := by omega
-      subst hj; tauto
+    have : i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 ∨ i = 5 := by omega
+    rcases this with rfl | rfl | rfl | rfl | rfl <;> (
+      have : j = 2 ∨ j = 3 ∨ j = 4 ∨ j = 5 ∨ j = 6 := by omega
+      rcases this with rfl | rfl | rfl | rfl | rfl <;> first | omega | tauto)
   exact nat21Ek_ne_of_fold (bne_iff_ne.mp hneB)
 
 private theorem nat21Ek_ne_of_ne {i j : Nat} (hi : 1 ≤ i ∧ i ≤ 6) (hj : 1 ≤ j ∧ j ≤ 6)
-    (hne : i ≠ j) : nat21Ek i ≠ nat21Ek j := by
-  rcases Nat.lt_or_gt_of_ne hne with hlt | hgt
-  · exact nat21Ek_ne hi.1 hlt hj.2
-  · exact (nat21Ek_ne hj.1 hgt hi.2).symm
+    (hne : i ≠ j) : nat21Ek i ≠ nat21Ek j :=
+  match Nat.lt_or_gt_of_ne hne with
+  | .inl hlt => nat21Ek_ne hi.1 hlt hj.2
+  | .inr hgt => (nat21Ek_ne hj.1 hgt hi.2).symm
 
 /-- Five concrete indices `k1 < k2 < k3 < k4 < k5 ∈ {1..6}` whose public keys are pairwise
 distinct and all distinct from `⟨natBundleB.spkPub⟩`. -/
@@ -332,21 +189,28 @@ theorem nat21_pick5_indices :
       (⟨natBundleB.spkPub⟩ : PublicKey) ≠ nat21Ek k4 ∧
       (⟨natBundleB.spkPub⟩ : PublicKey) ≠ nat21Ek k5 := by
   let spk : PublicKey := ⟨natBundleB.spkPub⟩
+  have hskip (m : Nat) (hm : 1 ≤ m ∧ m ≤ 6) (heq : spk = nat21Ek m)
+      (a b c d e : Nat) (hord : 1 ≤ a ∧ a < b ∧ b < c ∧ c < d ∧ d < e ∧ e ≤ 6)
+      (hne : a ≠ m ∧ b ≠ m ∧ c ≠ m ∧ d ≠ m ∧ e ≠ m) :
+      ∃ k1 k2 k3 k4 k5 : Nat,
+        1 ≤ k1 ∧ k1 < k2 ∧ k2 < k3 ∧ k3 < k4 ∧ k4 < k5 ∧ k5 ≤ 6 ∧
+        spk ≠ nat21Ek k1 ∧ spk ≠ nat21Ek k2 ∧ spk ≠ nat21Ek k3 ∧ spk ≠ nat21Ek k4 ∧ spk ≠ nat21Ek k5 :=
+    ⟨a, b, c, d, e, hord.1, hord.2.1, hord.2.2.1, hord.2.2.2.1, hord.2.2.2.2.1, hord.2.2.2.2.2,
+      heq ▸ nat21Ek_ne_of_ne hm ⟨by omega, by omega⟩ hne.1.symm,
+      heq ▸ nat21Ek_ne_of_ne hm ⟨by omega, by omega⟩ hne.2.1.symm,
+      heq ▸ nat21Ek_ne_of_ne hm ⟨by omega, by omega⟩ hne.2.2.1.symm,
+      heq ▸ nat21Ek_ne_of_ne hm ⟨by omega, by omega⟩ hne.2.2.2.1.symm,
+      heq ▸ nat21Ek_ne_of_ne hm ⟨by omega, by omega⟩ hne.2.2.2.2.symm⟩
   by_cases h1 : spk = nat21Ek 1
-  · refine ⟨2, 3, 4, 5, 6, by omega, by omega, by omega, by omega, by omega, by omega, ?_, ?_, ?_, ?_, ?_⟩ <;>
-      (change spk ≠ _; rw [h1]; exact nat21Ek_ne (by omega) (by omega) (by omega))
+  · exact hskip 1 (by omega) h1 2 3 4 5 6 (by omega) (by omega)
   · by_cases h2 : spk = nat21Ek 2
-    · refine ⟨1, 3, 4, 5, 6, by omega, by omega, by omega, by omega, by omega, by omega, ?_, ?_, ?_, ?_, ?_⟩ <;>
-        (change spk ≠ _; rw [h2]; exact nat21Ek_ne_of_ne ⟨by omega, by omega⟩ ⟨by omega, by omega⟩ (by omega))
+    · exact hskip 2 (by omega) h2 1 3 4 5 6 (by omega) (by omega)
     · by_cases h3 : spk = nat21Ek 3
-      · refine ⟨1, 2, 4, 5, 6, by omega, by omega, by omega, by omega, by omega, by omega, ?_, ?_, ?_, ?_, ?_⟩ <;>
-          (change spk ≠ _; rw [h3]; exact nat21Ek_ne_of_ne ⟨by omega, by omega⟩ ⟨by omega, by omega⟩ (by omega))
+      · exact hskip 3 (by omega) h3 1 2 4 5 6 (by omega) (by omega)
       · by_cases h4 : spk = nat21Ek 4
-        · refine ⟨1, 2, 3, 5, 6, by omega, by omega, by omega, by omega, by omega, by omega, ?_, ?_, ?_, ?_, ?_⟩ <;>
-            (change spk ≠ _; rw [h4]; exact nat21Ek_ne_of_ne ⟨by omega, by omega⟩ ⟨by omega, by omega⟩ (by omega))
+        · exact hskip 4 (by omega) h4 1 2 3 5 6 (by omega) (by omega)
         · by_cases h5 : spk = nat21Ek 5
-          · refine ⟨1, 2, 3, 4, 6, by omega, by omega, by omega, by omega, by omega, by omega, ?_, ?_, ?_, ?_, ?_⟩ <;>
-              (change spk ≠ _; rw [h5]; exact nat21Ek_ne_of_ne ⟨by omega, by omega⟩ ⟨by omega, by omega⟩ (by omega))
+          · exact hskip 5 (by omega) h5 1 2 3 4 6 (by omega) (by omega)
           · exact ⟨1, 2, 3, 4, 5, by omega, by omega, by omega, by omega, by omega, by omega,
               h1, h2, h3, h4, h5⟩
 
@@ -368,42 +232,6 @@ theorem nat21Idx_spec :
     (Classical.choose_spec nat21_pick5_indices))))
 
 /-! ## 3. SPQR `nat35PqMsg` Fixed-Point Post-Receive State -/
-
-private theorem hmacWith_len_32 (F : CryptoGames.LibsignalSession.ShaCompress)
-    (key msg : Bytes) :
-    (CryptoGames.HMAC.hmacWith F key msg).length = 32 := by
-  unfold CryptoGames.HMAC.hmacWith CryptoGames.HMAC.sha256With
-  have hmap : ∀ l : List (BitVec 32),
-      (l.flatMap (CryptoGames.HMAC.toBEBytes 4)).length = 4 * l.length := by
-    intro l; induction l with
-    | nil => rfl
-    | cons x xs ih =>
-      simp only [List.flatMap_cons, List.length_append, List.length_cons, ih]
-      have h4 : (CryptoGames.HMAC.toBEBytes 4 x).length = 4 := by
-        simp [CryptoGames.HMAC.toBEBytes]
-      omega
-  rw [hmap, List.Vector.toList_length]
-
-private theorem hkdfExpand_len (F : CryptoGames.LibsignalSession.ShaCompress)
-    (prk info : Bytes) (n : Nat) :
-    (CryptoGames.HKDF.hkdfExpand F prk info n).length = n := by
-  have hblk : ∀ (k : Nat),
-      (CryptoGames.HKDF.hkdfBlocks F prk info k).flatten.length = 32 * k := by
-    intro k; induction k with
-    | zero => rfl
-    | succ k ih =>
-      simp only [CryptoGames.HKDF.hkdfBlocks, List.flatten_append, List.flatten_cons,
-        List.flatten_nil, List.append_nil, List.length_append, ih, hmacWith_len_32]
-      omega
-  unfold CryptoGames.HKDF.hkdfExpand
-  rw [List.length_take, hblk]
-  omega
-
-private theorem spqrHkdfWith_len (F : CryptoGames.LibsignalSession.ShaCompress)
-    (salt ikm info : Bytes) (n : Nat) :
-    (CryptoVerification.LibsignalSpqrV1.spqrHkdfWith F salt ikm info n).length = n := by
-  unfold CryptoVerification.LibsignalSpqrV1.spqrHkdfWith
-  exact hkdfExpand_len F _ _ n
 
 private theorem nat21_spqr_step1_and_fixed_aux
     (F : CryptoGames.LibsignalSession.ShaCompress)
@@ -436,7 +264,8 @@ private theorem nat21_spqr_step1_and_fixed_aux
     { uc := { epoch := 1#64, auth := Authenticator.fromPb { rootKey := rk, macKey := mk } } }
   let genr8r : CryptoVerification.LibsignalSpqrV1.Bytes :=
     spqrHkdfWith F (List.replicate 32 0#8) ak chainStartInfo 96
-  have hgen96 : genr8r.length = 96 := spqrHkdfWith_len F _ _ _ 96
+  have hgen96 : genr8r.length = 96 := by
+    dsimp only [genr8r]; unfold spqrHkdfWith; exact length_hkdfExpand F _ _ 96
   let ch0 : Chain :=
     { dir := .a2b
       currentEpoch := 0#64
@@ -530,15 +359,11 @@ private theorem nat21_spqr_step1_and_fixed_aux
       show ((0#8 : BitVec 8) == 0#8) = true from rfl,
       Bool.false_and, Bool.false_eq_true, Bool.and_self, ↓reduceIte, List.isEmpty_nil]
     rfl
-  refine ⟨st1, ?_, ?_, ?_, ?_⟩
-  · dsimp only [spqrV1Session, CryptoVerification.LibsignalTripleRatchet.SpqrModel.spqrWith]
-    rw [spqrV1_eq]; dsimp only [toSpqrModel, recvPanicsSaltB, recvPanicsB]; rw [hrecv0]
-  · dsimp only [spqrV1Session, CryptoVerification.LibsignalTripleRatchet.SpqrModel.spqrWith]
-    rw [spqrV1_eq]; dsimp only [toSpqrModel]; rw [hrecv0]; rfl
-  · dsimp only [spqrV1Session, CryptoVerification.LibsignalTripleRatchet.SpqrModel.spqrWith]
-    rw [spqrV1_eq]; dsimp only [toSpqrModel, recvPanicsSaltB, recvPanicsB]; rw [hrecv1]
-  · dsimp only [spqrV1Session, CryptoVerification.LibsignalTripleRatchet.SpqrModel.spqrWith]
-    rw [spqrV1_eq]; dsimp only [toSpqrModel]; rw [hrecv1]; rfl
+  refine ⟨st1, ?_, ?_, ?_, ?_⟩ <;> (
+    dsimp only [spqrV1Session, CryptoVerification.LibsignalTripleRatchet.SpqrModel.spqrWith]
+    rw [spqrV1_eq]; dsimp only [toSpqrModel, recvPanicsSaltB, recvPanicsB, recvKeyToSalt?,
+      messageKeyToSalt?]
+    (first | rw [hrecv0] | rw [hrecv1]); try simp)
 
 /-- Step-1 SPQR receive on `init .a2b pqr0` produces a fixed-point state `st1` that accepts
 `nat35PqMsg` arbitrarily many times without panicking and returns `(st1, none)`. -/
@@ -560,8 +385,8 @@ theorem nat21_spqr_step1_and_fixed (pqr0 : BitVec 256) :
       CryptoVerification.LibsignalSpqrV1.Authenticator.update,
       CryptoVerification.LibsignalSpqrV1.hkdfToVecUnchecked,
       CryptoVerification.LibsignalSpqrV1.hkdfToSliceUnchecked]
-    exact ⟨by rw [List.length_take, hkdfExpand_len]; decide,
-      by rw [List.length_drop, hkdfExpand_len]⟩
+    exact ⟨by rw [List.length_take, CryptoVerification.LibsignalSpqrV1.length_hkdfExpand]; decide,
+      by rw [List.length_drop, CryptoVerification.LibsignalSpqrV1.length_hkdfExpand]⟩
   dsimp only [pqxdhSpqrSession] at hdec ⊢
   generalize (CryptoVerification.LibsignalSpqrV1.spqrV1Session realPEParams.C.F
     realPEParams.Q.K).init .a2b pqr0 = stBytes at hdec ⊢
@@ -618,40 +443,8 @@ theorem nat21_spqr_step1_and_fixed (pqr0 : BitVec 256) :
   (msgBytes, sm, rk1, ck0)
 
 private theorem nat21_mac_len (key : BitVec 256) (content : List (BitVec 8)) :
-    (computeMac realPEParams.C.F nat21IdB nat21IdA key content).length = 8 := by
-  unfold computeMac CryptoGames.HMAC.hmacSha256Trunc8
-  have hfull : (CryptoGames.HMAC.hmacWith realPEParams.C.F (CryptoGames.HMAC.keyToBytes32 key)
-      ((CryptoGames.LibsignalSession.macIds nat21IdB nat21IdA).toList ++ content)).length = 32 := by
-    unfold CryptoGames.HMAC.hmacWith CryptoGames.HMAC.sha256With
-    have hmap : ∀ l : List (BitVec 32),
-        (l.flatMap (CryptoGames.HMAC.toBEBytes 4)).length = 4 * l.length := by
-      intro l; induction l with
-      | nil => rfl
-      | cons x xs ih =>
-        simp only [List.flatMap_cons, List.length_append, List.length_cons, ih]
-        have h4 : (CryptoGames.HMAC.toBEBytes 4 x).length = 4 := by
-          simp [CryptoGames.HMAC.toBEBytes]
-        omega
-    rw [hmap, List.Vector.toList_length]
-  rw [List.length_take, hfull]; decide
-
-private theorem nat21_encodeBytesField_le (tag : Nat) (bs : List (BitVec 8)) :
-    (CryptoVerification.LibsignalProtoCodec.encodeBytesField tag (some bs)).length ≤ bs.length + 20 := by
-  unfold CryptoVerification.LibsignalProtoCodec.encodeBytesField
-    CryptoVerification.LibsignalProtoCodec.encodeKey
-    CryptoVerification.LibsignalProtoCodec.WireType.toNat
-  have h1 := CryptoVerification.E2E.encodeVarint_length_le (BitVec.ofNat 64 (tag * 8 + 2))
-  have h2 := CryptoVerification.E2E.encodeVarint_length_le (BitVec.ofNat 64 bs.length)
-  simp only [List.length_append]; omega
-
-private theorem nat21_encodeUint32Field_le (tag : Nat) (v : BitVec 32) :
-    (CryptoVerification.LibsignalProtoCodec.encodeUint32Field tag (some v)).length ≤ 20 := by
-  unfold CryptoVerification.LibsignalProtoCodec.encodeUint32Field
-    CryptoVerification.LibsignalProtoCodec.encodeKey
-    CryptoVerification.LibsignalProtoCodec.WireType.toNat
-  have h1 := CryptoVerification.E2E.encodeVarint_length_le (BitVec.ofNat 64 (tag * 8))
-  have h2 := CryptoVerification.E2E.encodeVarint_length_le (v.zeroExtend 64)
-  simp only [List.length_append, Nat.add_zero]; omega
+    (computeMac realPEParams.C.F nat21IdB nat21IdA key content).length = 8 :=
+  computeMac_length_8 _ _ _ _ _
 
 private theorem nat21MkWhisper_props (rk : CryptoGames.Ratchet.RootKey)
     (ourPriv : PrivateKey) (k : Nat) :
@@ -680,14 +473,14 @@ private theorem nat21MkWhisper_props (rk : CryptoGames.Ratchet.RootKey)
     have hp_le : (CryptoVerification.LibsignalProtoCodec.protoSignalCodec.encode proto).length ≤ 256 := by
       dsimp only [CryptoVerification.LibsignalProtoCodec.protoSignalCodec,
         CryptoVerification.LibsignalProtoCodec.encode, proto]
-      have h1 := nat21_encodeBytesField_le 1 ek.serialize
-      have h2 := nat21_encodeUint32Field_le 2 0#32
-      have h3 := nat21_encodeUint32Field_le 3 0#32
-      have h4 := nat21_encodeBytesField_le 4 ct
-      have h5 := nat21_encodeBytesField_le 5 nat35PqMsg
-      have h6 : (CryptoVerification.LibsignalProtoCodec.encodeBytesField 6 none).length = 0 := rfl
-      have hrk : ek.serialize.length = 33 := publicKey_serialize_length _
-      have hpq : nat35PqMsg.length = 4 := rfl
+      have := encodeBytesField_length_le 1 ek.serialize
+      have := encodeUint32Field_length_le 2 0#32
+      have := encodeUint32Field_length_le 3 0#32
+      have := encodeBytesField_length_le 4 ct
+      have := encodeBytesField_length_le 5 nat35PqMsg
+      have : (CryptoVerification.LibsignalProtoCodec.encodeBytesField 6 none).length = 0 := rfl
+      have := publicKey_serialize_length ek
+      have : nat35PqMsg.length = 4 := rfl
       simp only [List.length_append]; omega
     simp only [content, List.length_append, List.length_cons, hmac_len]; omega
   refine ⟨hge9, hle300, ?_⟩
@@ -715,27 +508,23 @@ private theorem nat21MkWhisper_props (rk : CryptoGames.Ratchet.RootKey)
   simp only [hlen, hhead, h34, h44, hdec, proto, publicKey_deserialize_serialize,
     ↓reduceIte, Bind.bind, Except.bind, Pure.pure, Except.pure, Option.getD_some]
 
-private theorem findIdx?_eq_none_of_forall {α : Type} (p : α → Bool) :
-    ∀ l : List α, (∀ x ∈ l, p x = false) → l.findIdx? p = none := by
-  intro l h
-  rw [List.findIdx?_eq_none_iff]
-  intro x hx; exact h x hx
+private def Nat21SessInv (s : SessionState Bytes) (sc : SenderChain) (pqr : Bytes) : Prop :=
+  s.version = currentVersion.zeroExtend 32 ∧ s.localIdentity = nat21IdA ∧
+  s.remoteIdentity = some nat21IdB ∧ s.senderChain = some sc ∧ s.pqRatchetState = pqr
+
+private def Nat21GhostInv (g : GhostState Bytes) (sc : SenderChain) (pqr : Bytes) : Prop :=
+  ReachablePqxdhSession realPEParams natMeA natXA g ∧ g.party = .A ∧
+  Nat21SessInv g.session sc pqr
 
 private theorem nat21_dh_step_core (C : CryptoGames.LibsignalSession.Crypto)
     (spqr : CryptoGames.LibsignalSession.Spqr Bytes Bytes) (addrs : Option Bytes)
     (s : SessionState Bytes) (sc : SenderChain)
     (ek : PublicKey) (sm : SignalMessage) (rk1 : BitVec 256) (ck0 : ChainKey)
     (rk2 ckS0 : BitVec 256) (pqr' : Bytes)
-    (hver : s.version = currentVersion.zeroExtend 32)
-    (hloc : s.localIdentity = nat21IdA)
-    (hrem : s.remoteIdentity = some nat21IdB)
-    (hsc : s.senderChain = some sc)
+    (hinv : Nat21SessInv s sc s.pqRatchetState)
     (hmiss : ∀ rc ∈ s.receiverChains, rc.senderRatchetKey ≠ ek)
-    (hsm_ver : sm.messageVersion = currentVersion)
-    (hsm_ek : sm.senderRatchetKey = ek)
-    (hsm_ctr : sm.counter = 0#32)
-    (hsm_pqr : sm.pqRatchet = nat35PqMsg)
-    (hck0_idx : ck0.index = 0#32)
+    (hsm_ver : sm.messageVersion = currentVersion) (hsm_ek : sm.senderRatchetKey = ek)
+    (hsm_ctr : sm.counter = 0#32) (hsm_pqr : sm.pqRatchet = nat35PqMsg) (hck0_idx : ck0.index = 0#32)
     (hcc1 : CryptoGames.LibsignalSession.rootCreateChain C s.rootKey ek
         sc.ratchetKey.privateKey = .ok (rk1, ck0))
     (hcc2 : CryptoGames.LibsignalSession.rootCreateChain C rk1 ek
@@ -749,90 +538,46 @@ private theorem nat21_dh_step_core (C : CryptoGames.LibsignalSession.Crypto)
         ((ck0.messageKeys C.F).generateKeys C.F none).iv
         sm.ciphertext = some nat35Plaintext) :
     ∃ (s' : SessionState Bytes) (ck1Key : BitVec 256) (sc' : SenderChain),
-      SessionState.tryDecryptFromRecord C spqr addrs
-        sm .whisper 0#256 s = (.ok nat35Plaintext, s') ∧
-      s'.version = currentVersion.zeroExtend 32 ∧
-      s'.localIdentity = nat21IdA ∧
-      s'.remoteIdentity = some nat21IdB ∧
-      s'.senderChain = some sc' ∧
-      s'.pqRatchetState = pqr' ∧
+      SessionState.tryDecryptFromRecord C spqr addrs sm .whisper 0#256 s = (.ok nat35Plaintext, s') ∧
+      Nat21SessInv s' sc' pqr' ∧
       s'.receiverChains =
         let appended := s.receiverChains ++
-          [{ senderRatchetKey := ek
-             chainKey := some { key := ck1Key, index := 1#32 }
-             messageKeys := [] }]
+          [{ senderRatchetKey := ek, chainKey := some { key := ck1Key, index := 1#32 }, messageKeys := [] }]
         appended.drop (appended.length - CryptoGames.LibsignalSession.maxReceiverChains) := by
+  obtain ⟨hver, hloc, hrem, hsc, _⟩ := hinv
   let newKp : KeyPair := KeyPair.generate C 0#256
-  have hfind_none : s.receiverChains.findIdx? (fun c => c.senderRatchetKey == ek) = none := by
-    refine findIdx?_eq_none_of_forall _ s.receiverChains fun rc hmem => ?_
-    exact beq_false_of_ne (hmiss rc hmem)
-  let app0 := s.receiverChains ++
-    [{ senderRatchetKey := ek, chainKey := some ck0, messageKeys := [] }]
+  have hfind_none : s.receiverChains.findIdx? (fun c => c.senderRatchetKey == ek) = none :=
+    List.findIdx?_eq_none_iff.mpr fun rc hmem => beq_false_of_ne (hmiss rc hmem)
+  let app0 := s.receiverChains ++ [{ senderRatchetKey := ek, chainKey := some ck0, messageKeys := [] }]
   let trimmed0 := app0.drop (app0.length - CryptoGames.LibsignalSession.maxReceiverChains)
   have htrim_len : 0 < trimmed0.length := by
-    dsimp only [trimmed0, app0, CryptoGames.LibsignalSession.maxReceiverChains]
-    simp only [List.length_drop, List.length_append, List.length_singleton]; omega
-  have htrim_not_before : ∀ i, i < trimmed0.length - 1 →
-      (trimmed0[i]?.map (fun c => c.senderRatchetKey == ek)) = some false := by
-    intro i hi
-    have hlt : i < trimmed0.length := by omega
-    rw [List.getElem?_eq_getElem hlt]
-    dsimp only [Option.map]
-    have hidx_lt_app0 : app0.length - 5 + i < app0.length := by
-      dsimp only [trimmed0, app0, CryptoGames.LibsignalSession.maxReceiverChains] at hlt ⊢
-      simp only [List.length_drop, List.length_append, List.length_singleton] at hlt ⊢; omega
-    have hget : trimmed0[i]'hlt = app0[app0.length - 5 + i]'hidx_lt_app0 := by
-      simp [trimmed0, CryptoGames.LibsignalSession.maxReceiverChains]
-    rw [hget]
-    have hlt_orig : app0.length - 5 + i < s.receiverChains.length := by
-      dsimp only [trimmed0, app0, CryptoGames.LibsignalSession.maxReceiverChains] at hi ⊢
-      simp only [List.length_drop, List.length_append, List.length_singleton] at hi ⊢; omega
-    have hmem : app0[app0.length - 5 + i]'hidx_lt_app0 ∈ s.receiverChains := by
-      dsimp only [app0]; rw [List.getElem_append_left hlt_orig]; exact List.getElem_mem hlt_orig
-    exact congrArg some (beq_false_of_ne (hmiss _ hmem))
+    simp only [trimmed0, app0, CryptoGames.LibsignalSession.maxReceiverChains,
+      List.length_drop, List.length_append, List.length_singleton]; omega
+  have hlast_idx : app0.length - 5 + (trimmed0.length - 1) = s.receiverChains.length := by
+    simp only [trimmed0, app0, CryptoGames.LibsignalSession.maxReceiverChains,
+      List.length_drop, List.length_append, List.length_singleton]; omega
   have htrim_last : trimmed0[trimmed0.length - 1]? =
       some { senderRatchetKey := ek, chainKey := some ck0, messageKeys := [] } := by
-    have hlt : trimmed0.length - 1 < trimmed0.length := by omega
-    rw [List.getElem?_eq_getElem hlt]
-    have hidx_eq : app0.length - 5 + (trimmed0.length - 1) = s.receiverChains.length := by
-      dsimp only [trimmed0, app0, CryptoGames.LibsignalSession.maxReceiverChains]
-      simp only [List.length_drop, List.length_append, List.length_singleton]; omega
-    have hget : trimmed0[trimmed0.length - 1]'hlt = app0[s.receiverChains.length]'(by
-        dsimp only [app0]; simp) := by
-      simp [trimmed0, CryptoGames.LibsignalSession.maxReceiverChains]; congr 1
-      simp only [trimmed0, List.length_drop, CryptoGames.LibsignalSession.maxReceiverChains] at hidx_eq
-      exact hidx_eq
-    rw [hget]; dsimp only [app0]; rw [List.getElem_append_right (Nat.le_refl _)]
-    simp
+    rw [List.getElem?_eq_getElem (by omega : trimmed0.length - 1 < trimmed0.length)]
+    simp only [trimmed0, CryptoGames.LibsignalSession.maxReceiverChains, List.getElem_drop,
+      Option.some.injEq]
+    have hidx : app0.length - 5 + (trimmed0.length - 1) = s.receiverChains.length := hlast_idx
+    simp only [trimmed0, app0, List.length_drop, List.length_append, List.length_singleton,
+      CryptoGames.LibsignalSession.maxReceiverChains] at hidx ⊢
+    rw [List.getElem_append_right (by omega)]; simp
   have hfind_last : trimmed0.findIdx? (fun c => c.senderRatchetKey == ek) =
       some (trimmed0.length - 1) := by
-    have hgo : ∀ (n : Nat) (l : List ReceiverChain),
-        0 < l.length →
-        (∀ i, i < l.length - 1 → l[i]?.map (fun c => c.senderRatchetKey == ek) = some false) →
-        (l[l.length - 1]?.map (fun c => c.senderRatchetKey == ek) = some true) →
-        List.findIdx?.go (fun c => c.senderRatchetKey == ek) l n = some (n + (l.length - 1)) := by
-      intro n l; induction l generalizing n with
-      | nil => intro h; cases h
-      | cons x xs ih =>
-        intro _ hbef hlst
-        cases xs with
-        | nil =>
-          simp only [List.length_singleton, Nat.sub_self, List.getElem?_cons_zero, Option.map_some,
-            Option.some.injEq] at hlst
-          simp [List.findIdx?.go, hlst]
-        | cons y ys =>
-          have hx : (x.senderRatchetKey == ek) = false := by
-            have := hbef 0 (by simp)
-            simpa using this
-          unfold List.findIdx?.go
-          rw [hx]
-          have hih := ih (n + 1) (by simp)
-            (fun i hi => by simpa using hbef (i + 1) (by simp at hi ⊢; omega))
-            (by simpa [List.length_cons] using hlst)
-          rw [hih]; congr 1; simp [List.length_cons]; omega
-    unfold List.findIdx?
-    have h1 := hgo 0 trimmed0 htrim_len htrim_not_before (by rw [htrim_last]; simp)
-    simpa using h1
+    rw [List.findIdx?_eq_some_iff_getElem]
+    refine ⟨by omega, ?_, fun j hj => ?_⟩
+    · have h := List.getElem?_eq_some_iff.mp htrim_last; rw [h.2]; simp
+    · have hj_lt : j < trimmed0.length := by omega
+      have hidx_orig : app0.length - 5 + j < s.receiverChains.length := by
+        simp only [trimmed0, app0, CryptoGames.LibsignalSession.maxReceiverChains,
+          List.length_drop, List.length_append, List.length_singleton] at hj ⊢; omega
+      have hmem : trimmed0[j]'hj_lt ∈ s.receiverChains := by
+        simp only [trimmed0, CryptoGames.LibsignalSession.maxReceiverChains, List.getElem_drop, app0]
+        rw [List.getElem_append_left hidx_orig]; exact List.getElem_mem hidx_orig
+      rw [beq_false_of_ne (hmiss _ hmem)]; decide
   let ck1Key := CryptoGames.HKDF.bytesToKey32
     (CryptoGames.Ratchet.chainHmac C.F ck0.key CryptoGames.Ratchet.chainKeySeed)
   let newRc1 : ReceiverChain :=
@@ -841,79 +586,39 @@ private theorem nat21_dh_step_core (C : CryptoGames.LibsignalSession.Crypto)
       (s.receiverChains ++ [newRc1]).drop
         ((s.receiverChains ++ [newRc1]).length - CryptoGames.LibsignalSession.maxReceiverChains) := by
     apply List.ext_getElem
-    · simp only [trimmed0, app0, List.length_set, List.length_drop, List.length_append,
-        List.length_singleton]
+    · simp only [trimmed0, app0, List.length_set, List.length_drop, List.length_append, List.length_singleton]
     · intro i hi1 hi2
       rw [List.getElem_set]
       by_cases hlast : i = trimmed0.length - 1
-      · subst hlast
-        simp only [↓reduceIte]
-        have hidx_eq : (s.receiverChains.length + 1) - 5 + (trimmed0.length - 1) =
-            s.receiverChains.length := by
-          dsimp only [trimmed0, app0, CryptoGames.LibsignalSession.maxReceiverChains]
-          simp only [List.length_drop, List.length_append, List.length_singleton]; omega
-        rw [List.getElem_drop]
-        simp only [CryptoGames.LibsignalSession.maxReceiverChains, List.length_append,
-          List.length_singleton, hidx_eq, List.getElem_append_right (Nat.le_refl _),
-          Nat.sub_self, List.getElem_cons_zero]
+      · subst hlast; simp only [↓reduceIte, List.getElem_drop,
+          CryptoGames.LibsignalSession.maxReceiverChains, List.length_append, List.length_singleton]
+        have hge : s.receiverChains.length ≤ s.receiverChains.length + 1 - 5 + (trimmed0.length - 1) := by
+          have := hlast_idx; simp only [app0, List.length_append, List.length_singleton] at this; omega
+        rw [List.getElem_append_right hge]; simp
       · rw [ite_eq_right (fun h => hlast h.symm)]
         have hlt_orig : (s.receiverChains.length + 1) - 5 + i < s.receiverChains.length := by
-          dsimp only [trimmed0, app0, CryptoGames.LibsignalSession.maxReceiverChains] at hi1 hlast
-          simp only [List.length_set, List.length_drop, List.length_append,
-            List.length_singleton] at hi1 hlast; omega
+          simp only [trimmed0, app0, CryptoGames.LibsignalSession.maxReceiverChains,
+            List.length_set, List.length_drop, List.length_append, List.length_singleton] at hi1 hlast; omega
         simp only [trimmed0, app0, CryptoGames.LibsignalSession.maxReceiverChains,
           List.getElem_drop, List.length_append, List.length_singleton]
         rw [List.getElem_append_left hlt_orig, List.getElem_append_left hlt_orig]
   have hva : s.version.toNat = sm.messageVersion.toNat := by
-    rw [hver, hsm_ver]
-    change (BitVec.zeroExtend 32 currentVersion).toNat = currentVersion.toNat; decide
-  have hstep_bind : ∀ {σ α β : Type} (m : Mut σ α) (f : α → Mut σ β) (st : σ),
-      Mut.exec (m >>= f) st =
-        match Mut.exec m st with
-        | (.ok a, st') => Mut.exec (f a) st'
-        | (.error e, st') => (.error e, st') := by
-    intro σ α β m f st
-    unfold Mut.exec
-    simp only [Bind.bind, ExceptT.bind, ExceptT.mk]
-    unfold ExceptT.run StateT.run StateT.bind ExceptT.bindCont
-    rcases m st with ⟨r, st'⟩; cases r <;> rfl
-  have hstep_get : ∀ {σ : Type} (st : σ),
-      Mut.exec (get : Mut σ σ) st = (.ok st, st) := fun _ => rfl
-  have hstep_set : ∀ {σ : Type} (st' st : σ),
-      Mut.exec (set st' : Mut σ Unit) st = (.ok (), st') := fun _ _ => rfl
-  have hstep_pure : ∀ {σ α : Type} (a : α) (st : σ),
-      Mut.exec (pure a : Mut σ α) st = (.ok a, st) := fun _ _ => rfl
-  have hstep_liftE : ∀ {σ α : Type} (r : Except CryptoGames.LibsignalSession.SignalProtocolError α) (st : σ),
-      Mut.exec (CryptoGames.LibsignalSession.liftE r : Mut σ α) st = (r, st) := by
-    intro σ α r st; cases r <;> rfl
+    rw [hver, hsm_ver]; decide
   let rs0 : RatchetState :=
     ⟨s.rootKey, s.senderChain, s.receiverChains, s.previousCounter,
       CryptoGames.LibsignalSession.maxForwardJumps⟩
   let rs1 : RatchetState :=
     { rs0 with
-      rootKey := rk2
-      senderChain := some ⟨newKp, ⟨ckS0, 0#32⟩⟩
-      receiverChains := trimmed0
+      rootKey := rk2, senderChain := some ⟨newKp, ⟨ckS0, 0#32⟩⟩, receiverChains := trimmed0,
       previousCounter := if sc.chainKey.index = 0 then 0 else sc.chainKey.index - 1 }
-  have hstep_ens : Mut.exec (RatchetState.ensureReceiverChain C ek 0#256) rs0 =
-      (.ok ck0, rs1) := by
-    have hstep_mod : ∀ {σ : Type} (f : σ → σ) (st : σ),
-        Mut.exec (modify f : Mut σ Unit) st = (.ok (), f st) := fun _ _ => rfl
-    have hstep_modGet : ∀ {σ α : Type} (f : σ → α × σ) (st : σ),
-        Mut.exec (modifyGet f : Mut σ α) st = (.ok (f st).1, (f st).2) := fun _ _ => rfl
+  have hstep_ens : Mut.exec (RatchetState.ensureReceiverChain C ek 0#256) rs0 = (.ok ck0, rs1) := by
     unfold RatchetState.ensureReceiverChain RatchetState.findReceiverChainKey
       RatchetState.findReceiverChainIndex RatchetState.dhRatchetStep
       RatchetState.takeRootKey RatchetState.evictReceiverChains
-    rw [hstep_bind, hstep_get]; dsimp only [rs0]
-    rw [hfind_none]; dsimp only
-    rw [hstep_bind, hstep_liftE]; dsimp only
-    rw [hstep_bind, hstep_get]; dsimp only
-    rw [hsc]; dsimp only
-    rw [hstep_bind, hstep_modGet]; dsimp only
-    rw [hstep_bind, hstep_liftE, hcc1]; dsimp only
-    rw [hstep_bind, hstep_liftE, hcc2]; dsimp only
-    rw [hstep_bind, hstep_mod]; dsimp only
-    rw [hstep_pure]
+    simp only [rs0, mut_exec_bind, mut_exec_get, mut_exec_liftE, mut_exec_modify, mut_exec_pure,
+      show ∀ (f : RatchetState → BitVec 256 × RatchetState) (st : RatchetState),
+        Mut.exec (modifyGet f) st = (.ok (f st).1, (f st).2) from fun _ _ => rfl,
+      hfind_none, hsc, hcc1, hcc2]; rfl
   let rcs2 : List ReceiverChain :=
     (s.receiverChains ++ [newRc1]).drop
       ((s.receiverChains ++ [newRc1]).length - CryptoGames.LibsignalSession.maxReceiverChains)
@@ -921,90 +626,37 @@ private theorem nat21_dh_step_core (C : CryptoGames.LibsignalSession.Crypto)
   have hstep_cmk : Mut.exec (RatchetState.consumeMessageKey C.F ek ck0 0#32 .whisper) rs1 =
       (.ok (ck0.messageKeys C.F), rs2) := by
     unfold RatchetState.consumeMessageKey RatchetState.advanceChain
-      RatchetState.setReceiverChainKey RatchetState.findReceiverChainIndex
-      ChainKey.nextChainKey
-    rw [hck0_idx]
-    have h0lt : ¬ ((0#32 : BitVec 32) < 0#32) := by decide
-    have h0j : ¬ (CryptoGames.LibsignalSession.maxForwardJumps < (0#32 - 0#32 : BitVec 32).toNat) := by
-      decide
-    have h0max : ¬ ((0#32 : BitVec 32) = BitVec.allOnes 32) := by decide
-    rw [ite_eq_right (fun h => absurd h h0lt)]
-    rw [hstep_bind, hstep_get]; dsimp only [rs1]
-    rw [ite_eq_right (fun h => absurd h h0j)]
-    rw [hstep_bind, show (0#32 - 0#32 : BitVec 32).toNat = 0 from rfl]
-    dsimp only [RatchetState.advanceChain]
-    rw [hstep_pure]; dsimp only
-    rw [hstep_bind, hstep_liftE, hck0_idx, ite_eq_right (fun h => absurd h h0max)]; dsimp only
-    rw [hstep_bind, hstep_bind, hstep_get]; dsimp only
-    rw [hfind_last]; dsimp only
-    rw [htrim_last]; dsimp only
-    rw [hstep_set]; dsimp only
-    rw [hstep_pure, show (0#32 : BitVec 32) + 1 = 1#32 from rfl, hset_last]
+      RatchetState.setReceiverChainKey RatchetState.findReceiverChainIndex ChainKey.nextChainKey
+    simp only [rs1, rs0, hck0_idx,
+      show ¬ ((0#32 : BitVec 32) < 0#32) by decide,
+      show ¬ ((0#32 : BitVec 32) = BitVec.allOnes 32) by decide,
+      show (0#32 - 0#32 : BitVec 32).toNat = 0 from rfl,
+      show (0#32 : BitVec 32) + 1 = 1#32 from rfl, Nat.not_lt_zero, ↓reduceIte,
+      mut_exec_bind, mut_exec_get, mut_exec_liftE, mut_exec_set, mut_exec_pure,
+      hfind_last, htrim_last]
+    dsimp only [rs2, rcs2]; rw [← hset_last]
   let tr0 : TripleRatchet Bytes :=
     { ratchet := rs0, pqrState := s.pqRatchetState,
       localIdentityKey := nat21IdA, remoteIdentityKey := nat21IdB }
-  have hstep_zoom : ∀ {α : Type} (m : Mut RatchetState α) (tr : TripleRatchet Bytes),
-      Mut.exec (TripleRatchet.onRatchet m) tr =
-        let (r, r') := Mut.exec m tr.ratchet
-        (r, { tr with ratchet := r' }) := by
-    intro α m tr
-    unfold TripleRatchet.onRatchet CryptoGames.LibsignalSession.zoom
-    rw [hstep_bind, hstep_get]; dsimp only
-    rcases hm : Mut.exec m tr.ratchet with ⟨r, t⟩
-    rw [hstep_bind, hstep_set]; dsimp only
-    rw [hstep_liftE]
   have hstep_tr : Mut.exec (TripleRatchet.decrypt C spqr addrs sm .whisper 0#256) tr0 =
       (.ok nat35Plaintext, { tr0 with ratchet := rs2, pqrState := pqr' }) := by
     unfold TripleRatchet.decrypt
-    rw [hstep_bind, hstep_zoom]
-    dsimp only [tr0]
-    rw [hsm_ek, hstep_ens]; dsimp only
-    rw [hstep_bind, hstep_zoom]; dsimp only
-    rw [hsm_ctr, hstep_cmk]; dsimp only
-    rw [hstep_bind, hstep_get]; dsimp only
-    rw [hsm_pqr, hpan]; simp only [Bool.false_eq_true, ↓reduceIte]
-    rw [hspqr]; dsimp only
-    rw [hstep_bind, hstep_pure]; dsimp only
-    rw [hmac]; simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-    rw [hdec_ct]; dsimp only
-    have hstep_mod : ∀ {σ : Type} (f : σ → σ) (st : σ),
-        Mut.exec (modify f : Mut σ Unit) st = (.ok (), f st) := fun _ _ => rfl
-    rw [hstep_bind, hstep_mod]; exact hstep_pure _ _
+    simp only [tr0, mut_exec_bind, mut_exec_onRatchet, mut_exec_get, mut_exec_modify, mut_exec_pure,
+      hsm_ek, hstep_ens, hsm_ctr, hstep_cmk, hsm_pqr, hpan, hspqr, hmac, hdec_ct,
+      Bool.false_eq_true, Bool.not_true, ↓reduceIte]
   let s_mid : SessionState Bytes := { s with receiverChains := [], pqRatchetState := default }
   let s_after : SessionState Bytes :=
     (TripleRatchet.applyToSessionState { tr0 with ratchet := rs2, pqrState := pqr' } s_mid).clearUnacknowledgedPreKeyMessage
-  have htry_state : Mut.exec (SessionState.tryDecryptWithState C spqr addrs
-      sm .whisper 0#256) s = (.ok nat35Plaintext, s_after) := by
-    unfold SessionState.tryDecryptWithState
-    rw [hstep_bind]
-    have hfrom : Mut.exec (TripleRatchet.fromSessionState : Mut (SessionState Bytes) (TripleRatchet Bytes)) s =
-        (.ok tr0, s_mid) := by
-      unfold TripleRatchet.fromSessionState SessionState.takeRatchetState
-        SessionState.takePqRatchetState
-      have hmg : ∀ {σ α : Type} (f : σ → α × σ) (st : σ),
-          Mut.exec (modifyGet f : Mut σ α) st = (.ok (f st).1, (f st).2) := fun _ _ => rfl
-      rw [hstep_bind, hmg]; dsimp only
-      rw [hstep_bind, hmg]; dsimp only
-      rw [hstep_bind, hstep_get]; dsimp only
-      rw [hrem]; dsimp only
-      rw [hstep_pure]; dsimp only [tr0, s_mid]; rw [hloc, hrem]
-    rw [hfrom]; dsimp only
-    rw [hstep_tr]
-    rfl
   have htry_rec : SessionState.tryDecryptFromRecord C spqr addrs sm .whisper 0#256 s =
       (.ok nat35Plaintext, s_after) := by
-    unfold SessionState.tryDecryptFromRecord
-    rw [hva]; simp only [ne_eq, not_true_eq_false, ↓reduceIte]; rw [htry_state]
-  refine ⟨s_after, ck1Key, ⟨newKp, ⟨ckS0, 0#32⟩⟩, htry_rec, ?_, ?_, ?_, rfl, rfl, rfl⟩
-  · dsimp only [s_after, s_mid, SessionState.version, TripleRatchet.applyToSessionState,
-      SessionState.clearUnacknowledgedPreKeyMessage] at hver ⊢
-    exact hver
-  · dsimp only [s_after, s_mid, TripleRatchet.applyToSessionState,
-      SessionState.clearUnacknowledgedPreKeyMessage]
-    exact hloc
-  · dsimp only [s_after, s_mid, TripleRatchet.applyToSessionState,
-      SessionState.clearUnacknowledgedPreKeyMessage]
-    exact hrem
+    unfold SessionState.tryDecryptFromRecord SessionState.tryDecryptWithState
+    rw [hva]; simp only [ne_eq, not_true_eq_false, ↓reduceIte]
+    rw [mut_exec_bind, mut_exec_fromSessionState, hrem]; dsimp only
+    rw [show (⟨⟨s.rootKey, s.senderChain, s.receiverChains, s.previousCounter,
+        CryptoGames.LibsignalSession.maxForwardJumps⟩, s.pqRatchetState,
+        s.localIdentity, nat21IdB⟩ : TripleRatchet Bytes) = tr0 by dsimp only [tr0, rs0]; rw [hloc],
+      hstep_tr, ← hrem]; rfl
+  exact ⟨s_after, ck1Key, ⟨newKp, ⟨ckS0, 0#32⟩⟩, htry_rec, ⟨hver, hloc, hrem, rfl, rfl⟩, rfl⟩
 
 private theorem nat21_verifyMac_mk (ek : PublicKey) (ct content : List (BitVec 8))
     (macKey : BitVec 256) :
@@ -1015,30 +667,18 @@ private theorem nat21_verifyMac_mk (ek : PublicKey) (ct content : List (BitVec 8
         addresses := none, serialized := content ++ mac }
     sm.verifyMacWithAddresses realPEParams.C.F
       ((pqxdhSessionParams realPEParams).expectedAddrs .A) nat21IdB nat21IdA macKey = true := by
-  dsimp only
-  unfold SignalMessage.verifyMacWithAddresses SignalMessage.verifyMac
-  have haddr : CryptoGames.LibsignalAead.addressCheckPasses none
-      ((pqxdhSessionParams realPEParams).expectedAddrs .A) = true := rfl
+  dsimp only; unfold SignalMessage.verifyMacWithAddresses SignalMessage.verifyMac
   have hmac_len := nat21_mac_len macKey content
   have hsplit : (content ++ computeMac realPEParams.C.F nat21IdB nat21IdA macKey content).take
-        ((content ++ computeMac realPEParams.C.F nat21IdB nat21IdA macKey content).length - macLength) =
-      content ∧
+        ((content ++ computeMac realPEParams.C.F nat21IdB nat21IdA macKey content).length - macLength) = content ∧
       (content ++ computeMac realPEParams.C.F nat21IdB nat21IdA macKey content).drop
         ((content ++ computeMac realPEParams.C.F nat21IdB nat21IdA macKey content).length - macLength) =
       computeMac realPEParams.C.F nat21IdB nat21IdA macKey content := by
-    dsimp only [macLength]
-    rw [List.length_append, hmac_len, Nat.add_sub_cancel]
+    dsimp only [macLength]; rw [List.length_append, hmac_len, Nat.add_sub_cancel]
     exact ⟨List.take_left, List.drop_left⟩
-  rw [haddr, hsplit.1, hsplit.2, beq_self_eq_true]; rfl
-
-private theorem nat21_realPE_D : realPEParams.C.D = CryptoGames.AES256.aes256Dec := rfl
-private theorem nat21_realPE_E : realPEParams.C.E = CryptoGames.AES256.aes256Enc := rfl
-
-private theorem nat21_dec_ct (ck : BitVec 256) (iv : BitVec 128) :
-    aesCbcDecrypt realPEParams.C.D ck iv (aesCbcEncrypt realPEParams.C.E ck iv nat35Plaintext) =
-      some nat35Plaintext := by
-  rw [nat21_realPE_D, nat21_realPE_E]
-  exact CryptoVerification.E2E.aesCbcDecrypt_aesCbcEncrypt' aes256Dec_aes256Enc ck iv nat35Plaintext
+  rw [show CryptoGames.LibsignalAead.addressCheckPasses none
+    ((pqxdhSessionParams realPEParams).expectedAddrs .A) = true from rfl,
+    hsplit.1, hsplit.2, beq_self_eq_true]; rfl
 
 private theorem nat21_rootCreateChain_of_ne (C : CryptoGames.LibsignalSession.Crypto)
     (rk : CryptoGames.Ratchet.RootKey) (ek : PublicKey) (sk : PrivateKey)
@@ -1048,132 +688,83 @@ private theorem nat21_rootCreateChain_of_ne (C : CryptoGames.LibsignalSession.Cr
            ⟨(CryptoGames.Ratchet.rootKdf C.F rk (C.X (clampScalar sk.bytes) ek.bytes).toList).2, 0#32⟩) := by
   unfold CryptoGames.LibsignalSession.rootCreateChain CryptoGames.Ratchet.createChain
   rw [ite_eq_right (fun h => absurd h hne)]
-  cases CryptoGames.Ratchet.rootKdf C.F rk (C.X (clampScalar sk.bytes) ek.bytes).toList
-  rfl
+  cases CryptoGames.Ratchet.rootKdf C.F rk (C.X (clampScalar sk.bytes) ek.bytes).toList; rfl
 
 /-- Single-step DH-ratchet receive on any Alice session `s` whose receiver chains do not
 contain `nat21Ek k`. Appends `nat21Ek k` (trimming oldest if `length + 1 > 5`) and succeeds
 with plaintext `nat35Plaintext`. -/
-private theorem nat21_dh_step_ok (s : SessionState Bytes) (sc : SenderChain)
-    (pqr' : Bytes) (k : Nat)
-    (hver : s.version = currentVersion.zeroExtend 32)
-    (hloc : s.localIdentity = nat21IdA)
-    (hrem : s.remoteIdentity = some nat21IdB)
-    (hsc : s.senderChain = some sc)
+private theorem nat21_dh_step_ok (s : SessionState Bytes) (sc : SenderChain) (pqr' : Bytes) (k : Nat)
+    (hinv : Nat21SessInv s sc s.pqRatchetState)
     (hmiss : ∀ rc ∈ s.receiverChains, rc.senderRatchetKey ≠ nat21Ek k)
     (hpan : (pqxdhSpqrSession realPEParams).recvPanics s.pqRatchetState nat35PqMsg = false)
     (hspqr : (pqxdhSpqrSession realPEParams).recv s.pqRatchetState nat35PqMsg = .ok (pqr', none)) :
     let (_msgBytes, sm, _, _) := nat21MkWhisper s.rootKey sc.ratchetKey.privateKey k
     ∃ (s' : SessionState Bytes) (ck1Key : BitVec 256) (sc' : SenderChain),
       SessionState.tryDecryptFromRecord realPEParams.C (pqxdhSpqrSession realPEParams)
-        ((pqxdhSessionParams realPEParams).expectedAddrs .A)
-        sm .whisper 0#256 s = (.ok nat35Plaintext, s') ∧
-      s'.version = currentVersion.zeroExtend 32 ∧
-      s'.localIdentity = nat21IdA ∧
-      s'.remoteIdentity = some nat21IdB ∧
-      s'.senderChain = some sc' ∧
-      s'.pqRatchetState = pqr' ∧
+        ((pqxdhSessionParams realPEParams).expectedAddrs .A) sm .whisper 0#256 s = (.ok nat35Plaintext, s') ∧
+      Nat21SessInv s' sc' pqr' ∧
       s'.receiverChains =
         let appended := s.receiverChains ++
-          [{ senderRatchetKey := nat21Ek k
-             chainKey := some { key := ck1Key, index := 1#32 }
-             messageKeys := [] }]
+          [{ senderRatchetKey := nat21Ek k, chainKey := some { key := ck1Key, index := 1#32 }, messageKeys := [] }]
         appended.drop (appended.length - CryptoGames.LibsignalSession.maxReceiverChains) := by
   dsimp only [nat21MkWhisper]
   let ek := nat21Ek k
-  let dh1 := realPEParams.C.X (clampScalar sc.ratchetKey.privateKey.bytes) ek.bytes
-  let pair1 := CryptoGames.Ratchet.rootKdf realPEParams.C.F s.rootKey dh1.toList
-  let rk1 := pair1.1
+  let pair1 := CryptoGames.Ratchet.rootKdf realPEParams.C.F s.rootKey
+    (realPEParams.C.X (clampScalar sc.ratchetKey.privateKey.bytes) ek.bytes).toList
   let ck0 : ChainKey := ⟨pair1.2, 0#32⟩
   let mk := (ck0.messageKeys realPEParams.C.F).generateKeys realPEParams.C.F none
-  let ct := aesCbcEncrypt realPEParams.C.E mk.cipherKey mk.iv nat35Plaintext
-  let proto : ProtoSignalMessage :=
-    { ratchetKey := some ek.serialize, counter := some 0#32, previousCounter := some 0#32,
-      ciphertext := some ct, pqRatchet := some nat35PqMsg, addresses := none }
-  let content := 0x44#8 :: CryptoVerification.LibsignalProtoCodec.protoSignalCodec.encode proto
-  let mac := computeMac realPEParams.C.F nat21IdB nat21IdA mk.macKey content
-  let msgBytes := content ++ mac
-  let sm : SignalMessage :=
-    { messageVersion := currentVersion, senderRatchetKey := ek, counter := 0#32,
-      previousCounter := 0#32, ciphertext := ct, pqRatchet := nat35PqMsg,
-      addresses := none, serialized := msgBytes }
-  have hdh1_ne : dh1.toList ≠ List.replicate 32 0#8 := by
-    intro h0
-    exact realCrypto_x25519_ne_zero sc.ratchetKey.privateKey.bytes (nat21Sk k)
-      (List.Vector.eq _ _ h0)
   let newKp : KeyPair := KeyPair.generate realPEParams.C 0#256
-  have hdh2_ne : (realPEParams.C.X (clampScalar newKp.privateKey.bytes) ek.bytes).toList ≠
-      List.replicate 32 0#8 := by
-    intro h0
-    exact realCrypto_x25519_ne_zero newKp.privateKey.bytes (nat21Sk k)
-      (List.Vector.eq _ _ h0)
-  let pair2 := CryptoGames.Ratchet.rootKdf realPEParams.C.F rk1
+  let pair2 := CryptoGames.Ratchet.rootKdf realPEParams.C.F pair1.1
     (realPEParams.C.X (clampScalar newKp.privateKey.bytes) ek.bytes).toList
-  have hcc1 : CryptoGames.LibsignalSession.rootCreateChain realPEParams.C s.rootKey ek
-      sc.ratchetKey.privateKey = .ok (rk1, ck0) :=
-    nat21_rootCreateChain_of_ne realPEParams.C s.rootKey ek sc.ratchetKey.privateKey hdh1_ne
-  have hcc2 : CryptoGames.LibsignalSession.rootCreateChain realPEParams.C rk1 ek
-      newKp.privateKey = .ok (pair2.1, ⟨pair2.2, 0#32⟩) :=
-    nat21_rootCreateChain_of_ne realPEParams.C rk1 ek newKp.privateKey hdh2_ne
+  have hcc (rk : CryptoGames.Ratchet.RootKey) (sk : PrivateKey) :
+      CryptoGames.LibsignalSession.rootCreateChain realPEParams.C rk ek sk =
+        .ok ((CryptoGames.Ratchet.rootKdf realPEParams.C.F rk
+          (realPEParams.C.X (clampScalar sk.bytes) ek.bytes).toList).1,
+             ⟨(CryptoGames.Ratchet.rootKdf realPEParams.C.F rk
+          (realPEParams.C.X (clampScalar sk.bytes) ek.bytes).toList).2, 0#32⟩) :=
+    nat21_rootCreateChain_of_ne realPEParams.C rk ek sk fun h0 =>
+      realCrypto_x25519_ne_zero sk.bytes (nat21Sk k) (List.Vector.eq _ _ h0)
   exact nat21_dh_step_core realPEParams.C (pqxdhSpqrSession realPEParams)
     ((pqxdhSessionParams realPEParams).expectedAddrs .A)
-    s sc ek sm rk1 ck0 pair2.1 pair2.2 pqr'
-    hver hloc hrem hsc hmiss rfl rfl rfl rfl rfl hcc1 hcc2 hpan hspqr
-    (nat21_verifyMac_mk ek ct content mk.macKey)
-    (nat21_dec_ct mk.cipherKey mk.iv)
+    s sc ek _ pair1.1 ck0 pair2.1 pair2.2 pqr' hinv hmiss rfl rfl rfl rfl rfl
+    (hcc s.rootKey sc.ratchetKey.privateKey) (hcc pair1.1 newKp.privateKey) hpan hspqr
+    (nat21_verifyMac_mk ek _ _ mk.macKey)
+    (CryptoVerification.E2E.aesCbcDecrypt_aesCbcEncrypt' aes256Dec_aes256Enc mk.cipherKey mk.iv nat35Plaintext)
 
 /-! ## 5. Four-Step Reachable Alice State (`nat21GA5` / `nat21StA5`, 5 Receiver Chains) -/
 
-private theorem nat21_step_ghost (g : GhostState Bytes) (sc : SenderChain)
-    (pqr' : Bytes) (k : Nat)
-    (hparty : g.party = .A)
-    (hreach : ReachablePqxdhSession realPEParams natMeA natXA g)
-    (hver : g.session.version = currentVersion.zeroExtend 32)
-    (hloc : g.session.localIdentity = nat21IdA)
-    (hrem : g.session.remoteIdentity = some nat21IdB)
-    (hsc : g.session.senderChain = some sc)
+private theorem nat21_step_ghost (g : GhostState Bytes) (sc : SenderChain) (pqr' : Bytes) (k : Nat)
+    (hinv : Nat21GhostInv g sc g.session.pqRatchetState)
     (hmiss : ∀ rc ∈ g.session.receiverChains, rc.senderRatchetKey ≠ nat21Ek k)
     (hpan : (pqxdhSpqrSession realPEParams).recvPanics g.session.pqRatchetState nat35PqMsg = false)
     (hspqr : (pqxdhSpqrSession realPEParams).recv g.session.pqRatchetState nat35PqMsg = .ok (pqr', none)) :
     ∃ (g' : GhostState Bytes) (ck1Key : BitVec 256) (sc' : SenderChain),
-      ReachablePqxdhSession realPEParams natMeA natXA g' ∧
-      g'.party = .A ∧
-      g'.session.version = currentVersion.zeroExtend 32 ∧
-      g'.session.localIdentity = nat21IdA ∧
-      g'.session.remoteIdentity = some nat21IdB ∧
-      g'.session.senderChain = some sc' ∧
-      g'.session.pqRatchetState = pqr' ∧
+      Nat21GhostInv g' sc' pqr' ∧
       g'.session.receiverChains =
         let appended := g.session.receiverChains ++
-          [{ senderRatchetKey := nat21Ek k
-             chainKey := some { key := ck1Key, index := 1#32 }
-             messageKeys := [] }]
+          [{ senderRatchetKey := nat21Ek k, chainKey := some { key := ck1Key, index := 1#32 }, messageKeys := [] }]
         appended.drop (appended.length - CryptoGames.LibsignalSession.maxReceiverChains) := by
+  obtain ⟨hreach, hparty, hs_inv⟩ := hinv
   let tup := nat21MkWhisper g.session.rootKey sc.ratchetKey.privateKey k
-  have hprops := nat21MkWhisper_props g.session.rootKey sc.ratchetKey.privateKey k
-  obtain ⟨_, _, htf⟩ := hprops
-  obtain ⟨s', ck1Key, sc', htry, hv', hl', hrm', hs', hpq', hrc'⟩ :=
-    nat21_dh_step_ok g.session sc pqr' k hver hloc hrem hsc hmiss hpan hspqr
+  obtain ⟨_, _, htf⟩ := nat21MkWhisper_props g.session.rootKey sc.ratchetKey.privateKey k
+  obtain ⟨s', ck1Key, sc', htry, hs_inv', hrc'⟩ :=
+    nat21_dh_step_ok g.session sc pqr' k hs_inv hmiss hpan hspqr
   have hrec : ∃ g' r, (pqxdhSessionParams realPEParams).receive g tup.1 0#256 = some (g', r) ∧
       g'.party = g.party ∧ g'.session = s' := by
     unfold CryptoGames.LibsignalSession.Params.receive
-    dsimp only [tup]
-    change ∃ g' r, (match SignalMessage.tryFrom CryptoVerification.LibsignalProtoCodec.protoSignalCodec
-        (nat21MkWhisper g.session.rootKey sc.ratchetKey.privateKey k).1 with
-        | .error _ => none | .ok msg => _) = some (g', r) ∧ _
-    dsimp only [nat21MkWhisper] at htf ⊢
-    rw [htf]; dsimp only
+    dsimp only [tup, nat21MkWhisper] at htf ⊢
+    rw [show (pqxdhSessionParams realPEParams).codec =
+      CryptoVerification.LibsignalProtoCodec.protoSignalCodec from rfl, htf]; dsimp only
     rw [show (pqxdhSessionParams realPEParams).C = realPEParams.C from rfl,
         show (pqxdhSessionParams realPEParams).spqr = pqxdhSpqrSession realPEParams from rfl,
         hparty, htry]
     exact ⟨_, _, rfl, rfl, rfl⟩
-  obtain ⟨g', r, hrec_eq, hgp, hgs⟩ := hrec
-  have hreachFor := reachablePqxdhSessionFor_partyAddress_iff.mpr hreach
-  have hle_enc := reachPqFor_encodeRecord_le_1209331_of_eq hreachFor rfl
-  have hlen_lt : (CryptoVerification.E2E.encodeRecordUnderExtras (fun _ => natXA) g).length < 2 ^ 31 := by
-    omega
-  refine ⟨g', ck1Key, sc', ReachablePqxdhSession.recv hreach hlen_lt hrec_eq,
-    hgp.trans hparty, hgs ▸ hv', hgs ▸ hl', hgs ▸ hrm', hgs ▸ hs', hgs ▸ hpq', hgs ▸ hrc'⟩
+  obtain ⟨g', _, hrec_eq, hgp, hgs⟩ := hrec
+  have hle_enc := reachPqFor_encodeRecord_le_1209331_of_eq
+    (reachablePqxdhSessionFor_partyAddress_iff.mpr hreach) rfl
+  exact ⟨g', ck1Key, sc',
+    ⟨ReachablePqxdhSession.recv hreach (by omega) hrec_eq, hgp.trans hparty, hgs ▸ hs_inv'⟩,
+    hgs ▸ hrc'⟩
 
 theorem nat21_build_5chains :
     ∃ (g5 : GhostState Bytes) (ck0 ck1 ck2 ck3 ck4 : BitVec 256) (sc5 : SenderChain)
@@ -1195,73 +786,62 @@ theorem nat21_build_5chains :
          { senderRatchetKey := nat21Ek nat21Idx4, chainKey := some ⟨ck4, 1#32⟩, messageKeys := [] }] := by
   obtain ⟨hi1, h12, h23, h34, h45, hi5, hspk1, hspk2, hspk3, hspk4, _⟩ := nat21Idx_spec
   obtain ⟨pA, ck0, pqr0, ephA, hinit, hparty0, _, hsess0⟩ := nat_init_spec
-  have hreach0 : ReachablePqxdhSession realPEParams natMeA natXA natGA :=
-    ReachablePqxdhSession.initiate _ .A natMeA natBundleB _ natXA natGA hinit
   obtain ⟨pqr1, hpan0, hspqr0, hpan1, hspqr1⟩ := nat21_spqr_step1_and_fixed pqr0
-  have hrc0_len : ¬ (CryptoGames.LibsignalSession.maxReceiverChains = 0) := by decide
-  have hver0 : natGA.session.version = currentVersion.zeroExtend 32 := by
-    rw [hsess0]
-    dsimp only [SessionState.version, SessionState.new, SessionState.addReceiverChain,
-      SessionState.setSenderChain, SessionState.setUnacknowledgedPreKeyMessage]
-    change (if BitVec.ofNat 32 currentVersion.toNat = 0 then 2 else BitVec.ofNat 32 currentVersion.toNat) =
-      currentVersion.zeroExtend 32
-    decide
-  have hloc0 : natGA.session.localIdentity = nat21IdA := by rw [hsess0]; rfl
-  have hrem0 : natGA.session.remoteIdentity = some nat21IdB := by rw [hsess0]; rfl
-  have hsc0 : natGA.session.senderChain = some ⟨ephA, ⟨pA.2, 0#32⟩⟩ := by rw [hsess0]; rfl
-  have hpq0 : natGA.session.pqRatchetState = (pqxdhSpqrSession realPEParams).init .a2b pqr0 := by
-    rw [hsess0]; rfl
+  have hinv0 : Nat21GhostInv natGA ⟨ephA, ⟨pA.2, 0#32⟩⟩
+      ((pqxdhSpqrSession realPEParams).init .a2b pqr0) :=
+    ⟨ReachablePqxdhSession.initiate _ .A natMeA natBundleB _ natXA natGA hinit, hparty0,
+      by rw [hsess0]; rfl, by rw [hsess0]; rfl, by rw [hsess0]; rfl,
+      by rw [hsess0]; rfl, by rw [hsess0]; rfl⟩
   have hrcs0 : natGA.session.receiverChains =
       [{ senderRatchetKey := ⟨natBundleB.spkPub⟩, chainKey := some ⟨ck0, 0#32⟩, messageKeys := [] }] := by
     rw [hsess0]
     simp [SessionState.new, SessionState.addReceiverChain, SessionState.setSenderChain,
-      SessionState.setUnacknowledgedPreKeyMessage, hrc0_len]
-  -- Step 1: add `nat21Ek nat21Idx1` → 2 chains
-  obtain ⟨g1, ck1, sc1, hr1, hp1, hv1, hl1, hrm1, hsc1, hpq1, hrcs1⟩ :=
-    nat21_step_ghost natGA ⟨ephA, ⟨pA.2, 0#32⟩⟩ pqr1 nat21Idx1 hparty0 hreach0 hver0 hloc0 hrem0 hsc0
-      (by rw [hrcs0]; intro rc h; simp only [List.mem_singleton] at h; subst h; exact hspk1)
-      (by rw [hpq0]; exact hpan0) (by rw [hpq0]; exact hspqr0)
-  rw [hrcs0] at hrcs1
-  simp only [List.cons_append, List.nil_append, List.length_cons, List.length_nil,
-    CryptoGames.LibsignalSession.maxReceiverChains, Nat.reduceAdd, Nat.reduceSub, List.drop_zero] at hrcs1
-  -- Step 2: add `nat21Ek nat21Idx2` → 3 chains
-  obtain ⟨g2, ck2, sc2, hr2, hp2, hv2, hl2, hrm2, hsc2, hpq2, hrcs2⟩ :=
-    nat21_step_ghost g1 sc1 pqr1 nat21Idx2 hp1 hr1 hv1 hl1 hrm1 hsc1
-      (by rw [hrcs1]; intro rc h; simp only [List.mem_cons, List.not_mem_nil, or_false] at h
-          rcases h with rfl | rfl
-          · exact hspk2
-          · exact nat21Ek_ne (by omega) (by omega) (by omega))
-      (by rw [hpq1]; exact hpan1) (by rw [hpq1]; exact hspqr1)
-  rw [hrcs1] at hrcs2
-  simp only [List.cons_append, List.nil_append, List.length_cons, List.length_nil,
-    CryptoGames.LibsignalSession.maxReceiverChains, Nat.reduceAdd, Nat.reduceSub, List.drop_zero] at hrcs2
-  -- Step 3: add `nat21Ek nat21Idx3` → 4 chains
-  obtain ⟨g3, ck3, sc3, hr3, hp3, hv3, hl3, hrm3, hsc3, hpq3, hrcs3⟩ :=
-    nat21_step_ghost g2 sc2 pqr1 nat21Idx3 hp2 hr2 hv2 hl2 hrm2 hsc2
-      (by rw [hrcs2]; intro rc h; simp only [List.mem_cons, List.not_mem_nil, or_false] at h
-          rcases h with rfl | rfl | rfl
+      SessionState.setUnacknowledgedPreKeyMessage, show ¬ (CryptoGames.LibsignalSession.maxReceiverChains = 0) by decide]
+  have hpush (g : GhostState Bytes) (sc : SenderChain) (pqr : Bytes) (rcs : List ReceiverChain) (k : Nat)
+      (hinv : Nat21GhostInv g sc pqr) (hrcs : g.session.receiverChains = rcs) (hlen : rcs.length < 5)
+      (hmiss : ∀ rc ∈ rcs, rc.senderRatchetKey ≠ nat21Ek k)
+      (hpan : (pqxdhSpqrSession realPEParams).recvPanics pqr nat35PqMsg = false)
+      (hspqr : (pqxdhSpqrSession realPEParams).recv pqr nat35PqMsg = .ok (pqr1, none)) :
+      ∃ (g' : GhostState Bytes) (ck : BitVec 256) (sc' : SenderChain),
+        Nat21GhostInv g' sc' pqr1 ∧
+        g'.session.receiverChains =
+          rcs ++ [{ senderRatchetKey := nat21Ek k, chainKey := some ⟨ck, 1#32⟩, messageKeys := [] }] := by
+    have hpq : g.session.pqRatchetState = pqr := hinv.2.2.2.2.2.2
+    obtain ⟨g', ck, sc', hinv', hrcs'⟩ :=
+      nat21_step_ghost g sc pqr1 k (hpq ▸ hinv) (hrcs ▸ hmiss) (hpq ▸ hpan) (hpq ▸ hspqr)
+    rw [hrcs] at hrcs'
+    have hsub : (rcs ++ ([⟨nat21Ek k, some ⟨ck, 1#32⟩, []⟩] : List ReceiverChain)).length -
+        CryptoGames.LibsignalSession.maxReceiverChains = 0 := by
+      simp only [List.length_append, List.length_singleton, CryptoGames.LibsignalSession.maxReceiverChains]; omega
+    dsimp only at hrcs'
+    rw [hsub, List.drop_zero] at hrcs'; exact ⟨g', ck, sc', hinv', hrcs'⟩
+  obtain ⟨g1, ck1, sc1, hinv1, hrcs1⟩ :=
+    hpush natGA _ _ _ nat21Idx1 hinv0 hrcs0 (by simp)
+      (by intro rc h; simp only [List.mem_singleton] at h; subst h; exact hspk1) hpan0 hspqr0
+  obtain ⟨g2, ck2, sc2, hinv2, hrcs2⟩ :=
+    hpush g1 sc1 _ _ nat21Idx2 hinv1 hrcs1 (by simp)
+      (by intro rc h; simp only [List.mem_append, List.mem_singleton] at h
+          rcases h with rfl | rfl; exact hspk2; exact nat21Ek_ne (by omega) (by omega) (by omega))
+      hpan1 hspqr1
+  obtain ⟨g3, ck3, sc3, hinv3, hrcs3⟩ :=
+    hpush g2 sc2 _ _ nat21Idx3 hinv2 hrcs2 (by simp)
+      (by intro rc h; simp only [List.mem_append, List.mem_singleton] at h
+          rcases h with (rfl | rfl) | rfl
           · exact hspk3
           · exact nat21Ek_ne (by omega) (by omega) (by omega)
           · exact nat21Ek_ne (by omega) (by omega) (by omega))
-      (by rw [hpq2]; exact hpan1) (by rw [hpq2]; exact hspqr1)
-  rw [hrcs2] at hrcs3
-  simp only [List.cons_append, List.nil_append, List.length_cons, List.length_nil,
-    CryptoGames.LibsignalSession.maxReceiverChains, Nat.reduceAdd, Nat.reduceSub, List.drop_zero] at hrcs3
-  -- Step 4: add `nat21Ek nat21Idx4` → 5 chains
-  obtain ⟨g4, ck4, sc4, hr4, hp4, hv4, hl4, hrm4, hsc4, hpq4, hrcs4⟩ :=
-    nat21_step_ghost g3 sc3 pqr1 nat21Idx4 hp3 hr3 hv3 hl3 hrm3 hsc3
-      (by rw [hrcs3]; intro rc h; simp only [List.mem_cons, List.not_mem_nil, or_false] at h
-          rcases h with rfl | rfl | rfl | rfl
+      hpan1 hspqr1
+  obtain ⟨g4, ck4, sc4, ⟨hr4, hp4, hv4, hl4, hrm4, hsc4, hpq4⟩, hrcs4⟩ :=
+    hpush g3 sc3 _ _ nat21Idx4 hinv3 hrcs3 (by simp)
+      (by intro rc h; simp only [List.mem_append, List.mem_singleton] at h
+          rcases h with ((rfl | rfl) | rfl) | rfl
           · exact hspk4
           · exact nat21Ek_ne (by omega) (by omega) (by omega)
           · exact nat21Ek_ne (by omega) (by omega) (by omega)
           · exact nat21Ek_ne (by omega) (by omega) (by omega))
-      (by rw [hpq3]; exact hpan1) (by rw [hpq3]; exact hspqr1)
-  rw [hrcs3] at hrcs4
-  simp only [List.cons_append, List.nil_append, List.length_cons, List.length_nil,
-    CryptoGames.LibsignalSession.maxReceiverChains, Nat.reduceAdd, Nat.reduceSub, List.drop_zero] at hrcs4
-  exact ⟨g4, ck0, ck1, ck2, ck3, ck4, sc4, pqr1, hr4, hp4, hv4, hl4, hrm4, hsc4, hpq4,
-    hpan1, hspqr1, hrcs4⟩
+      hpan1 hspqr1
+  exact ⟨g4, ck0, ck1, ck2, ck3, ck4, sc4, pqr1, hr4, hp4, hv4, hl4, hrm4, hsc4, hpq4, hpan1, hspqr1,
+    by simpa using hrcs4⟩
 
 /-- Reachable Alice ghost state with 5 distinct receiver chains `[ek0, ek1, ek2, ek3, ek4]`. -/
 @[expose] noncomputable def nat21GA5 : GhostState Bytes :=
@@ -1310,33 +890,9 @@ theorem nat21_reach : ReachablePqxdhSession realPEParams natMeA natXA nat21GA5 :
 
 /-- `nat21StA5` lies in `PqxdhPartyInSpecDomain realPEParams`. -/
 theorem nat21_stA5_in_domain : PqxdhPartyInSpecDomain realPEParams nat21StA5 := by
-  obtain ⟨_, hfiles1, hn1, hn2, hn3, hn4⟩ := nat_stA1_in_domain
   obtain ⟨_, _, _, _, _, _, _, hparty, _⟩ := nat21GA5_spec
-  have hreachFor := reachablePqxdhSessionFor_partyAddress_iff.mpr nat21_reach
-  have hle := reachPqFor_encodeRecord_le_1209331_of_eq hreachFor rfl
-  refine ⟨?_, ?_, hn1, hn2, hn3, hn4⟩
-  · intro x g hEq
-    dsimp only [nat21StA5] at hEq
-    injection hEq with hpair
-    rcases Prod.mk.inj hpair with ⟨rfl, rfl⟩
-    refine ⟨⟨nat21GA5, nat21_reach, rfl, rfl⟩, hparty, ?_⟩
-    omega
-  · intro f hf
-    simp only [encodeDir, nat21StA5, natStA1, List.map_nil, List.flatten_nil, List.append_nil,
-      List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hf
-    rcases hf with ((rfl | rfl | rfl) | rfl) | rfl
-    · exact hfiles1 _ (by simp only [encodeDir, natStA1, List.map_nil, List.flatten_nil,
-        List.append_nil, List.mem_append, List.mem_cons]; tauto)
-    · exact hfiles1 _ (by simp only [encodeDir, natStA1, List.map_nil, List.flatten_nil,
-        List.append_nil, List.mem_append, List.mem_cons]; tauto)
-    · exact hfiles1 _ (by simp only [encodeDir, natStA1, List.map_nil, List.flatten_nil,
-        List.append_nil, List.mem_append, List.mem_cons]; tauto)
-    · exact hfiles1 _ (by simp only [encodeDir, natStA1, List.map_nil, List.flatten_nil,
-        List.append_nil, List.mem_append, List.mem_cons]; tauto)
-    · dsimp only
-      have hcap : CryptoVerification.SignalSession.fileCapBytes = 2097152 := rfl
-      rw [hcap]
-      exact ⟨by omega, fun _ => by omega⟩
+  exact pqParty_in_domain_of_reachable .A natMeA ⟨⟨natBundleB.idPub⟩⟩ natXA nat21GA5
+    nat21_reach hparty
 
 /-! ## 6. Sixth Whisper Message (`nat21Msg6`, `nat21Ek 5`) & Clean-Model Separation -/
 
@@ -1391,8 +947,8 @@ theorem nat21_expected_ne_aborted :
       (pqRecvWhisperModel realPEParams nat21StA5 nat21Msg6 0#256) := by
   obtain ⟨_, _, _, _, _, pqr1, _, hparty, hver, hloc, hrem, hsc, hpq, hpan, hspqr, _⟩ :=
     nat21GA5_spec
-  obtain ⟨s6, _, _, htry, _, _, _, _, _, _⟩ :=
-    nat21_dh_step_ok nat21GA5.session nat21Sc5 pqr1 nat21Idx5 hver hloc hrem hsc
+  obtain ⟨s6, _, _, htry, _, _⟩ :=
+    nat21_dh_step_ok nat21GA5.session nat21Sc5 pqr1 nat21Idx5 ⟨hver, hloc, hrem, hsc, rfl⟩
       nat21_ek5_not_in_chains (by rw [hpq]; exact hpan) (by rw [hpq]; exact hspqr)
   have hmod : ∃ oOpt, pqRecvWhisperModel realPEParams nat21StA5 nat21Msg6 0#256 = some oOpt := by
     unfold pqRecvWhisperModel

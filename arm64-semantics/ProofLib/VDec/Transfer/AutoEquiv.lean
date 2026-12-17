@@ -9,6 +9,7 @@ limitations under the License.
 
 module
 
+public import ProofLib.VDec.Transfer.AutoEquivCore
 public import ProofLib.VDec.Transfer.Sim
 public import ProofLib.VDec.Extract.Bridge
 public import ProofLib.VDec.High.Fuse
@@ -18,11 +19,9 @@ import ProofLib.Sep.Tactics
 # Automated Cross-Opt & Source-to-Binary Equivalence Prover (`VDec.Transfer.AutoEquiv`)
 
 - **Layer / Role**: Untrusted verification infrastructure (`Role::Proof`, `0` TCB edits).
-- **Purpose**: Provides automated equivalence tactics (`vdec_tv_pure`, `vdec_tv_pure_with`,
-  `vdec_tv_mprog`), monadic normalization and atomic/memory congruence combinators, structured
-  loop / fuel-monotonicity / `k`-way unrolling / read-only LICM / callee-inlining auto-combinators,
-  and one-line `CodeAtom → AtomSep.AbiCallOk` transfer theorems for pure, state-passing, and
-  general monadic functions.
+- **Purpose**: Re-exports `VDec.Transfer.AutoEquivCore` together with ARM64 `MProgRefines` /
+  `MProgSim` specializations, extends `vdec_tv_mprog` for ARM64 `MProgRefines` / `MProgSim`,
+  and provides one-line `CodeAtom → AtomSep.AbiCallOk` transfer theorems.
 -/
 
 public section
@@ -397,252 +396,63 @@ theorem sim_callNoRet_congr {α : Type} {callees : CalleeEnv} {ro : List SepRegi
   subst hargs
   exact MProgRefines.refl callees ro _
 
-/-! ### `MProgPureRefines` Combinators -/
 
-/-- Reflexivity of `MProgPureRefines` with an empty alloca prefix. -/
-theorem MProgPureRefines.refl {α : Type} (ro : List ReadRegion) (p : MProg α) :
-    MProgPureRefines ro [] p p :=
-  fun _ _ rwOut h => ⟨rwOut, h, rfl⟩
 
-/-- Lift an exact program equality into `MProgPureRefines` with an empty alloca prefix. -/
-theorem MProgPureRefines.of_eq {α : Type} {ro : List ReadRegion}
-    {pSrc pBin : MProg α} (h : pSrc = pBin) :
-    MProgPureRefines ro [] pSrc pBin :=
-  h ▸ MProgPureRefines.refl ro pSrc
+/-! ## ARM64 `vdec_tv_mprog_arch_step` Hook -/
 
-/-- Rewrite the source program of an `MProgPureRefines` goal along an equality. -/
-theorem MProgPureRefines.of_eq_left {α : Type} {ro : List ReadRegion} {rwPrefix : List RWRegion}
-    {pSrc₁ pSrc₂ pBin : MProg α} (h : pSrc₁ = pSrc₂)
-    (href : MProgPureRefines ro rwPrefix pSrc₂ pBin) :
-    MProgPureRefines ro rwPrefix pSrc₁ pBin :=
-  h ▸ href
-
-/-- Rewrite the target program of an `MProgPureRefines` goal along an equality. -/
-theorem MProgPureRefines.of_eq_right {α : Type} {ro : List ReadRegion} {rwPrefix : List RWRegion}
-    {pSrc pBin₁ pBin₂ : MProg α} (h : pBin₁ = pBin₂)
-    (href : MProgPureRefines ro rwPrefix pSrc pBin₁) :
-    MProgPureRefines ro rwPrefix pSrc pBin₂ :=
-  h ▸ href
-
-/-- Lift pointwise `evalMProgPure` equality into `MProgPureRefines` with an empty prefix. -/
-theorem MProgPureRefines.of_eval_eq {α : Type} {ro : List ReadRegion}
-    {pSrc pBin : MProg α}
-    (heq : ∀ rwIn, evalMProgPure ro pSrc rwIn = evalMProgPure ro pBin rwIn) :
-    MProgPureRefines ro [] pSrc pBin :=
-  fun rwIn _ rwOut h => ⟨rwOut, by simp only [List.nil_append]; rw [← heq rwIn]; exact h, rfl⟩
-
-/-- Sequential `bind` congruence for `MProgPureRefines` with an empty alloca prefix. -/
-theorem MProgPureRefines.of_bind_eq {α β : Type} {ro : List ReadRegion}
-    {pSrc pBin : MProg α} {fSrc fBin : α → MProg β}
-    (hp : MProgPureRefines ro [] pSrc pBin)
-    (hf : ∀ a, MProgPureRefines ro [] (fSrc a) (fBin a)) :
-    MProgPureRefines ro [] (pSrc.bind fSrc) (pBin.bind fBin) := by
-  intro rwIn b rwOut h
-  rw [evalMProgPure_bind] at h
-  cases h1 : evalMProgPure ro pSrc rwIn with
-  | none => simp [h1] at h
-  | some st =>
-      rcases st with ⟨a, rwMid⟩
-      simp only [h1, Option.bind_some] at h
-      rcases hp rwIn a rwMid h1 with ⟨rwMid', hpBin, hdrop1⟩
-      simp only [List.length_nil, List.drop_zero] at hdrop1
-      subst hdrop1
-      rcases hf a rwMid' b rwOut h with ⟨rwOut', hfBin, hdrop2⟩
-      simp only [List.length_nil, List.drop_zero] at hdrop2
-      subst hdrop2
-      refine ⟨rwOut', ?_, rfl⟩
-      rw [evalMProgPure_bind]
-      simp only [List.nil_append] at hpBin hfBin ⊢
-      rw [hpBin]
-      exact hfBin
-
-/-- Transitivity of `MProgPureRefines` when the first step has an empty alloca prefix. -/
-theorem MProgPureRefines.trans {α : Type} {ro : List ReadRegion} {rwPrefix : List RWRegion}
-    {p1 p2 p3 : MProg α}
-    (h12 : MProgPureRefines ro [] p1 p2)
-    (h23 : MProgPureRefines ro rwPrefix p2 p3) :
-    MProgPureRefines ro rwPrefix p1 p3 := by
-  intro rwIn a rwOut h1
-  rcases h12 rwIn a rwOut h1 with ⟨rwMid, h2, hdrop⟩
-  simp only [List.length_nil, List.drop_zero] at hdrop
-  subst hdrop
-  exact h23 rwIn a rwMid h2
-
-/-! ## 2. Automated Equivalence Tactics (`vdec_tv_pure`, `vdec_tv_pure_with`, `vdec_tv_mprog`) -/
-
-/-- Close a leaf pure equivalence goal (after unwrapping `Option.some`, `List.cons`, `Prod.mk`,
-    `Val.*`, `LoopStep.*`, and splitting conjunctions / `Iff`) using fast kernel tiers first and
-    full `vdec_bv_solve` (with `exfalso` contradiction pruning and single-arg `congrArg`) as
-    fallback. -/
-macro "vdec_tv_pure_leaf" : tactic =>
-  `(tactic| (
-    try simp only [Option.some.injEq, List.cons.injEq, Prod.mk.injEq,
-      VDec.IR.Val.i64.injEq, VDec.IR.Val.i32.injEq, VDec.IR.Val.v128.injEq,
-      VDec.High.LoopStep.cont.injEq, VDec.High.LoopStep.done.injEq,
-      and_true, true_and]
-    all_goals (try repeat' constructor)
-    all_goals (first
-      | rfl
-      | assumption
-      | contradiction
-      | omega
-      | vdec_bv_solve_fast
-      | (exfalso; vdec_bv_solve_fast)
-      | (apply congrArg
-         try simp only [Option.some.injEq, List.cons.injEq, Prod.mk.injEq,
-           VDec.IR.Val.i64.injEq, VDec.IR.Val.i32.injEq, VDec.IR.Val.v128.injEq,
-           VDec.High.LoopStep.cont.injEq, VDec.High.LoopStep.done.injEq,
-           and_true, true_and]
-         all_goals (try repeat' constructor)
-         all_goals (first | rfl | vdec_bv_solve_fast | vdec_bv_solve))
-      | (exfalso; vdec_bv_solve)
-      | vdec_bv_solve)))
-
-/-- Fast early closer / contradictory-branch pruner run after each `if`/`match` split inside
-    `vdec_tv_pure` (never invokes Tier-5 `bv_kernel`). -/
-macro "vdec_tv_pure_try_fast" : tactic =>
-  `(tactic| (
-    focus (
-      try vdec_fuse at *
-      try simp only [ite_true, ite_false, Bool.true_eq_false, Bool.false_eq_true,
-        Option.some.injEq, List.cons.injEq, Prod.mk.injEq,
-        VDec.IR.Val.i64.injEq, VDec.IR.Val.i32.injEq, VDec.IR.Val.v128.injEq,
-        VDec.High.LoopStep.cont.injEq, VDec.High.LoopStep.done.injEq,
-        and_true, true_and] at *
+macro_rules
+  | `(tactic| vdec_tv_mprog_arch_step) =>
+    `(tactic| (
       first
-        | rfl
-        | assumption
-        | contradiction
-        | omega
-        | (exfalso; vdec_bv_solve_fast)
-        | (all_goals (try repeat' constructor)
-           all_goals (first
-             | rfl
-             | assumption
-             | contradiction
-             | omega
-             | vdec_bv_solve_fast
-             | (apply congrArg
-                try simp only [Option.some.injEq, List.cons.injEq, Prod.mk.injEq,
-                  VDec.IR.Val.i64.injEq, VDec.IR.Val.i32.injEq, VDec.IR.Val.v128.injEq,
-                  VDec.High.LoopStep.cont.injEq, VDec.High.LoopStep.done.injEq,
-                  and_true, true_and]
-                all_goals (try repeat' constructor)
-                all_goals (first | rfl | vdec_bv_solve_fast)))))))
+        | exact MProgRefines.refl _ _ _
+        | exact MProgRefines.fail_left _ _ _
+        | exact MProgSim.refl _ _ _
+        | (apply MProgRefines.of_pure_ret; vdec_tv_pure)
+        | (apply MProgSim.ret_refl; assumption)
+        | (refine MProgSim.of_pure_ret ?_ ?_; focus assumption; focus vdec_tv_pure)
+        | (refine sim_undef64_congr (fun _ => ?_))
+        | (refine sim_readMem_congr ?_ (fun _ => ?_); focus vdec_tv_pure)
+        | (refine sim_readMem16_congr ?_ (fun _ => ?_); focus vdec_tv_pure)
+        | (refine sim_readMem32_congr ?_ (fun _ => ?_); focus vdec_tv_pure)
+        | (refine sim_writeMem_congr ?_ ?_ ?_; focus vdec_tv_pure; focus vdec_tv_pure)
+        | (refine sim_readAtomic_congr ?_ (fun _ => ?_); focus vdec_tv_pure)
+        | (refine sim_writeAtomic_congr ?_ ?_ ?_; focus vdec_tv_pure; focus vdec_tv_pure)
+        | (refine sim_atomicRmwOp_congr ?_ ?_ (fun _ => ?_); focus vdec_tv_pure; focus vdec_tv_pure)
+        | (refine sim_casOp_congr ?_ ?_ ?_ (fun _ => ?_);
+             focus vdec_tv_pure; focus vdec_tv_pure; focus vdec_tv_pure)
+        | (refine sim_stxrOp_congr ?_ ?_ (fun _ => ?_); focus vdec_tv_pure; focus vdec_tv_pure)
+        | (refine sim_call_congr (fun _ => ?_))
+        | (refine sim_call_args_congr ?_ (fun _ => ?_); focus vdec_tv_pure)
+        | (refine sim_callIndirect_congr (fun _ => ?_))
+        | (refine sim_callIndirect_args_congr ?_ ?_ (fun _ => ?_);
+             focus vdec_tv_pure; focus vdec_tv_pure)
+        | (refine sim_callIndirectSret_congr (fun _ => ?_))
+        | (refine sim_callIndirectSret_args_congr ?_ ?_ (fun _ => ?_);
+             focus vdec_tv_pure; focus vdec_tv_pure)
+        | (refine sim_tailCall_congr ?_; focus vdec_tv_pure)
+        | (refine sim_tailCallIndirect_congr ?_ ?_; focus vdec_tv_pure; focus vdec_tv_pure)
+        | (refine sim_callNoRet_congr ?_; focus vdec_tv_pure)
+        | (refine MProgRefines.ite ?_ ?_)
+        | (refine MProgRefines.ite_prop ?_ ?_)
+        | (refine MProgRefines.ite_congr ?_ ?_ ?_; focus vdec_tv_pure_try_fast)
+        | (refine MProgRefines.ite_prop_congr ?_ ?_ ?_; focus vdec_tv_pure_try_fast)
+        | (simp only [MProg.load, MProg.load16, MProg.load32, MProg.store,
+             MProg.loadAtomic, MProg.storeAtomic, MProg.atomicRmw, MProg.cas, MProg.stxr,
+             MProg.doCall, MProg.doCallIndirect, MProg.doCallIndirectSret, MProg.undef64M,
+             MProg.undef64_bind, MProg.readMem_bind, MProg.readMem16_bind, MProg.readMem32_bind,
+             MProg.writeMem_bind, MProg.readAtomic_bind, MProg.writeAtomic_bind,
+             MProg.atomicRmwOp_bind, MProg.casOp_bind, MProg.stxrOp_bind,
+             MProg.call_bind, MProg.callIndirect_bind, MProg.callIndirectSret_bind, MProg.tailCall_bind,
+             MProg.tailCallIndirect_bind, MProg.callNoRet_bind, MProg.ret_bind])
+        | (refine MProgRefines.bind ?_ (fun _ => ?_))
+        | (refine MProgSim.ite ?_ ?_)
+        | (refine MProgSim.ite_prop ?_ ?_)
+        | (refine MProgSim.ite_congr ?_ ?_ ?_; focus vdec_tv_pure_try_fast)
+        | (refine MProgSim.ite_prop_congr ?_ ?_ ?_; focus vdec_tv_pure_try_fast)
+        | (refine MProgSim.bind ?_ (fun _ => ?_))
+        | (apply MProgRefines.of_eq; vdec_tv_pure)
+        | (apply MProgSim.of_eq; vdec_tv_pure)))
 
-/-- Single bounded split-and-prune step for `vdec_tv_pure`. -/
-macro "vdec_tv_pure_step" : tactic =>
-  `(tactic| (
-    first
-      | vdec_tv_pure_try_fast
-      | (split <;> try vdec_tv_pure_try_fast)))
-
-/-- Automated pure bitvector + branch equivalence prover (strictly kernel-checked).
-    Introduces binders, fuses ARM64 flags (`vdec_fuse`), unwraps `Option`/`List Val`/`Prod`/
-    `LoopStep` containers, performs up to 8 levels of bounded `if`/`match` splitting with early
-    contradictory branch pruning, and closes remaining leaves via `rfl` / `omega` /
-    `vdec_bv_solve_fast` / `vdec_bv_solve`. -/
-macro "vdec_tv_pure" : tactic =>
-  `(tactic| (
-    try intros
-    try vdec_fuse at *
-    try simp only [Option.some.injEq, List.cons.injEq, Prod.mk.injEq,
-      VDec.IR.Val.i64.injEq, VDec.IR.Val.i32.injEq, VDec.IR.Val.v128.injEq,
-      VDec.High.LoopStep.cont.injEq, VDec.High.LoopStep.done.injEq,
-      and_true, true_and]
-    all_goals (try repeat' constructor)
-    all_goals (
-      try (vdec_tv_pure_step <;>
-        try (vdec_tv_pure_step <;>
-          try (vdec_tv_pure_step <;>
-            try (vdec_tv_pure_step <;>
-              try (vdec_tv_pure_step <;>
-                try (vdec_tv_pure_step <;>
-                  try (vdec_tv_pure_step <;>
-                    try vdec_tv_pure_step)))))))
-      all_goals vdec_tv_pure_leaf)))
-
-/-- Unfold the given definitions (`dsimp only [...]`) and discharge the resulting pure equivalence
-    goal via `vdec_tv_pure`. -/
-macro "vdec_tv_pure_with" "[" ids:Lean.Parser.Tactic.simpLemma,* "]" : tactic =>
-  `(tactic| (
-    try intros
-    try dsimp only [$ids,*]
-    vdec_tv_pure))
-
-/-- Normalize monad laws and flags on `MProgRefines` / `MProgSim` goals without unfolding smart
-    constructors prematurely. -/
-macro "vdec_tv_mprog_norm" : tactic =>
-  `(tactic| (
-    try intros
-    try vdec_fuse at *
-    try simp only [MProg.ret_bind, MProg.fail_bind, MProg.bind_ret, MProg.bind_assoc,
-      MProg.map, ite_true, ite_false]))
-
-/-- Single structural progress step for `vdec_tv_mprog`. -/
-macro "vdec_tv_mprog_step" : tactic =>
-  `(tactic| (
-    vdec_tv_mprog_norm
-    first
-      | assumption
-      | contradiction
-      | exact MProgRefines.refl _ _ _
-      | exact MProgRefines.fail_left _ _ _
-      | exact MProgSim.refl _ _ _
-      | (apply MProgRefines.of_pure_ret; vdec_tv_pure)
-      | (apply MProgSim.ret_refl; assumption)
-      | (refine MProgSim.of_pure_ret ?_ ?_; focus assumption; focus vdec_tv_pure)
-      | (refine sim_undef64_congr (fun _ => ?_))
-      | (refine sim_readMem_congr ?_ (fun _ => ?_); focus vdec_tv_pure)
-      | (refine sim_readMem16_congr ?_ (fun _ => ?_); focus vdec_tv_pure)
-      | (refine sim_readMem32_congr ?_ (fun _ => ?_); focus vdec_tv_pure)
-      | (refine sim_writeMem_congr ?_ ?_ ?_; focus vdec_tv_pure; focus vdec_tv_pure)
-      | (refine sim_readAtomic_congr ?_ (fun _ => ?_); focus vdec_tv_pure)
-      | (refine sim_writeAtomic_congr ?_ ?_ ?_; focus vdec_tv_pure; focus vdec_tv_pure)
-      | (refine sim_atomicRmwOp_congr ?_ ?_ (fun _ => ?_); focus vdec_tv_pure; focus vdec_tv_pure)
-      | (refine sim_casOp_congr ?_ ?_ ?_ (fun _ => ?_);
-           focus vdec_tv_pure; focus vdec_tv_pure; focus vdec_tv_pure)
-      | (refine sim_stxrOp_congr ?_ ?_ (fun _ => ?_); focus vdec_tv_pure; focus vdec_tv_pure)
-      | (refine sim_call_congr (fun _ => ?_))
-      | (refine sim_call_args_congr ?_ (fun _ => ?_); focus vdec_tv_pure)
-      | (refine sim_callIndirect_congr (fun _ => ?_))
-      | (refine sim_callIndirect_args_congr ?_ ?_ (fun _ => ?_);
-           focus vdec_tv_pure; focus vdec_tv_pure)
-      | (refine sim_callIndirectSret_congr (fun _ => ?_))
-      | (refine sim_callIndirectSret_args_congr ?_ ?_ (fun _ => ?_);
-           focus vdec_tv_pure; focus vdec_tv_pure)
-      | (refine sim_tailCall_congr ?_; focus vdec_tv_pure)
-      | (refine sim_tailCallIndirect_congr ?_ ?_; focus vdec_tv_pure; focus vdec_tv_pure)
-      | (refine sim_callNoRet_congr ?_; focus vdec_tv_pure)
-      | (refine MProgRefines.ite ?_ ?_)
-      | (refine MProgRefines.ite_prop ?_ ?_)
-      | (refine MProgRefines.ite_congr ?_ ?_ ?_; focus vdec_tv_pure_try_fast)
-      | (refine MProgRefines.ite_prop_congr ?_ ?_ ?_; focus vdec_tv_pure_try_fast)
-      | (simp only [MProg.load, MProg.load16, MProg.load32, MProg.store,
-           MProg.loadAtomic, MProg.storeAtomic, MProg.atomicRmw, MProg.cas, MProg.stxr,
-           MProg.doCall, MProg.doCallIndirect, MProg.doCallIndirectSret, MProg.undef64M,
-           MProg.undef64_bind, MProg.readMem_bind, MProg.readMem16_bind, MProg.readMem32_bind,
-           MProg.writeMem_bind, MProg.readAtomic_bind, MProg.writeAtomic_bind,
-           MProg.atomicRmwOp_bind, MProg.casOp_bind, MProg.stxrOp_bind,
-           MProg.call_bind, MProg.callIndirect_bind, MProg.callIndirectSret_bind, MProg.tailCall_bind,
-           MProg.tailCallIndirect_bind, MProg.callNoRet_bind, MProg.ret_bind])
-      | (refine MProgRefines.bind ?_ (fun _ => ?_))
-      | (refine MProgSim.ite ?_ ?_)
-      | (refine MProgSim.ite_prop ?_ ?_)
-      | (refine MProgSim.ite_congr ?_ ?_ ?_; focus vdec_tv_pure_try_fast)
-      | (refine MProgSim.ite_prop_congr ?_ ?_ ?_; focus vdec_tv_pure_try_fast)
-      | (refine MProgSim.bind ?_ (fun _ => ?_))
-      | (exfalso; vdec_tv_pure_try_fast)
-      | split
-      | (apply MProgRefines.of_eq; vdec_tv_pure)
-      | (apply MProgSim.of_eq; vdec_tv_pure)))
-
-/-- Structural `MProgRefines` / `MProgSim` automation tactic: normalizes monad laws and flags,
-    applies reflexivity, `of_eq`, `bind`, `ite` / `ite_congr`, memory/call/atomic congruence
-    lemmas, and discharges pure side obligations via `vdec_tv_pure`. -/
-macro "vdec_tv_mprog" : tactic =>
-  `(tactic| (
-    repeat (any_goals vdec_tv_mprog_step)))
 
 /-! ## 3. Structured Loop, Fuel-Monotonicity, Unrolling, LICM, & Inlining Auto-Combinators -/
 

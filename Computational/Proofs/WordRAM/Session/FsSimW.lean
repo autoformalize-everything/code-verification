@@ -17,6 +17,7 @@ import Computational.Proofs.WordRAM.Form1.AdvTransfer
 import Computational.Proofs.WordRAM.Form1.QueryCapTransfer
 import Computational.Proofs.WordRAM.Session.FsQueryCaps
 import Computational.Proofs.WordRAM.Session.WireTransport
+import ProofLib.Solvers
 
 /-!
 # `WFit` & reachable-query (`Q` / `QT`) FS simulation and `MapsCongr.FsAgreeW` (`FsSimW`, SC2)
@@ -79,8 +80,8 @@ open Computational.Proofs.ReductionDsl.OpQuery (OpQTbl TEmbed WireBij inlRed2_ev
 open Computational.Proofs.ReductionDsl.OpQueryPad (coinEmb coinWireBij fsCov padCoinIface padIface
   padRestC padRestL sessDomIn)
 open Computational.Proofs.ReductionDsl.OpQuerySess (noStbl)
-open Computational.Proofs.WordRAM.Compile.CompileRed (DesSerOK RedCode compilePhase
-  phaseOK_of_genOKC)
+open Computational.Proofs.WordRAM.Compile.CompileRed (DesSerOK PhaseCode RedCode compilePhase
+  phaseFuel phaseOK_of_genOKC)
 open Computational.Proofs.WordRAM.Compile.CompileRed2 (RedCode2)
 open Computational.Proofs.WordRAM.Compile.CompileSim (AllGameQueries AnswersInSInvQ DesSerOKG
   RedGenOK1 RedHolesRB answersInSInvQ_comp_wireBridge compQFit compileRedB kernel_eq_phasesR_qIn
@@ -150,11 +151,7 @@ private theorem of_mem_support_tGuard {ι : Type} {T : OracleSpec ι}
     (hu : some u ∈ support (tGuard T AT i).run) : AT i u := by
   simp [tGuard, OptionT.run_bind, Option.elimM, OptionT.run_lift] at hu
   obtain ⟨u', hu'⟩ := hu
-  split_ifs at hu' with h
-  · simp at hu'
-    subst hu'
-    exact h
-  · simp at hu'
+  split_ifs at hu' with h <;> simp_all
 
 /-- `tGuard T (encAnsPred J A)` satisfies `AnswersInOpt` on `wireBridge J` unconditionally. -/
 theorem answersInOpt_tGuard_encAnsPred {S : Sig} {ι : Type} {T : OracleSpec ι} (J : Iface S T)
@@ -594,6 +591,31 @@ theorem runRAMStage1Loop_coupNQT {r : Nat} (w : Nat) (M : RAMMacros) (game : Gam
           simp only [simulateQ_pure, pure_bind, wireChDone]
           exact Coup.pure ⟨hc, rfl, HEq.rfl, hI, hq.1, hq.2⟩
 
+private theorem phaseOKG_coup_opt {B w : Nat} {M : RAMMacros}
+    {enc : (b : S.Base) → S.den b → List Bool} {A : AnsPred I}
+    {E : ExtCode O} {EC : ExtCodeC O I} {Γ : List (Ty S)} {t : Ty S} {β : Type}
+    {c : Comp O I Γ t} {pc : PhaseCode} {X : Env Γ → Nat}
+    {Rel Rel' : (List Bool × RAMSnapshot numRegs) → β → Prop} {Pred : β → Prop}
+    (gC : GenOKC w M enc A B (compileComp w E EC c) (compLen E EC c) (compReq E EC c) X c)
+    (hreq : compReq E EC c ≤ pc.room) (ρ : Env Γ) (hb : X ρ ≤ pc.xMax)
+    (snap : RAMSnapshot numRegs) (inB : List Bool) (f : t.denote → β)
+    (hds : DesSerOKG I w M enc A pc (compilePhase w E EC pc c) (compLen E EC c)
+      (B * c.cost + pc.xMax) snap inB c ρ f Rel)
+    (hfit : compFitsW w enc A c ρ)
+    (hPred : ∀ v ∈ gsupp I A (wireEval c ρ), Pred (f v))
+    {ι' : Type} {spec' : OracleSpec ι'}
+    (gd : QueryImpl (unifSpec + wireSpec I) (OptionT (OracleComp spec')))
+    (hA : AnswersInOpt gd A)
+    (hMono : ∀ p b, Rel p b ∧ Pred b → Rel' p b) :
+    Coup Rel'
+      (simulateQ gd (evalRAMPhase (spec := wireSpec I) w M (compilePhase w E EC pc c)
+        (phaseFuel B pc c) snap inB))
+      (simulateQ gd (f <$> wireEval c ρ)) := by
+  have hP := phaseOKG_of_genOKC gC pc hreq _ _ _ hb _ _ hds hfit
+  have hC := phaseOKG_coup w M enc A _ _ _ _ _ _ _ _ hP (implA I A) (answersIn_implA A)
+  have hC' := coup_restrict_map (implA I A) A (answersIn_implA A) _ _ _ Pred hPred hC
+  exact coup_opt_of_implA A gd hA (hC'.mono hMono)
+
 theorem compileRed2B_eval1_coup_optNQT {B w : Nat} {M : RAMMacros}
     {enc : (b : S.Base) → S.den b → List Bool} {A : AnsPred I} {Q_in : G.Domain → Prop}
     {YOK : rIn2.denote → Prop} {E : ExtCode O} {EC : ExtCodeC O I}
@@ -644,20 +666,18 @@ theorem compileRed2B_eval1_coup_optNQT {B w : Nat} {M : RAMMacros}
           (ws.game.encQ t)))
         (simulateQ gd (wireEval R.handlePre (.cons s (.cons (Cd.qenc t) .nil)))) := by
     intro n t snap s ht hn hs
-    have hP0 := phaseOKG_of_genOKC gP rc.pre h.reqPre _ _ _ (bXP n t snap s ht hn hs.1 hs.2) _ _
+    have hC := phaseOKG_coup_opt gP h.reqPre _ (bXP n t snap s ht hn hs.1 hs.2) _ _ id
       (h.dsPre n t snap s ht hn hs.1 hs.2) (h.fitsPre n t snap s ht hn hs.1 hs.2)
-    have hC0 := phaseOKG_coup w M enc A _ _ _ _ _ _ _ _ hP0 (implA I A) (answersIn_implA A)
-    have hC1 := coup_restrict_map (implA I A) A (answersIn_implA A) _ _ _
-      (Sum.elim (fun u : Cd.R.denote × R.σ.denote => Reach1 n u.2)
+      (Pred := Sum.elim (fun u : Cd.R.denote × R.σ.denote => Reach1 n u.2)
         (fun u : ch.denote × R.π.denote × R.σ.denote => ReachP t u.2.1 u.2.2))
-      (fun v hv => h.reach.rPre n s hn hs.2 t ht v hv) hC0
-    have hm : (fun v : (Cd.R.denote × R.σ.denote) ⊕ (ch.denote × R.π.denote × R.σ.denote) => v) =
-      id := rfl
-    rw [hm, id_map] at hC1
-    refine coup_opt_of_implA A gd hA₁ (hC1.mono fun p o ho => ?_)
-    rcases o with ⟨v, s'⟩ | ⟨c, pv, s'⟩
-    · obtain ⟨⟨resp, hp, hdec, hI⟩, hr⟩ := ho; exact ⟨resp, hp, hdec, hI, hr⟩
-    · obtain ⟨⟨chBits, hp, hc, hI⟩, hr⟩ := ho; exact ⟨chBits, hp, hc, hI, hr⟩
+      (fun v hv => h.reach.rPre n s hn hs.2 t ht v hv) gd hA₁
+      (Rel' := PreRel R t ws.game ws.cCh (fun sn s' => Inv1 n sn s' ∧ Reach1 n s')
+        (fun sn pv s' => InvP t sn pv s' ∧ ReachP t pv s'))
+      fun p o ho => by
+        rcases o with ⟨v, s'⟩ | ⟨c, pv, s'⟩
+        · obtain ⟨⟨resp, hp, hdec, hI⟩, hr⟩ := ho; exact ⟨resp, hp, hdec, hI, hr⟩
+        · obtain ⟨⟨chBits, hp, hc, hI⟩, hr⟩ := ho; exact ⟨chBits, hp, hc, hI, hr⟩
+    rwa [id_map] at hC
   have hcd : ∀ n snap s b, n ≤ q₁ → (Inv1 n snap s ∧ Reach1 n s) →
       Coup (fun (p : List Bool × RAMSnapshot numRegs) (c : ch.denote) =>
           ws.cCh.decodeOut p.1 = c ∧ (Inv2 q₂ p.2 s ∧ Reach2 q₂ s))
@@ -666,11 +686,12 @@ theorem compileRed2B_eval1_coup_optNQT {B w : Nat} {M : RAMMacros}
           (ws.cAOut.encode b)))
         (simulateQ gd (wireEval R.chDone (.cons s (.cons b .nil)))) := by
     intro n snap s b hn hs
-    have hCD0 := phaseOKG_of_genOKC gC rc.cd h.reqCD _ _ _ (bXC n snap s b hn hs.1 hs.2) _ _
+    have hC := phaseOKG_coup_opt gC h.reqCD _ (bXC n snap s b hn hs.1 hs.2) _ _ id
       (h.dsCD n snap s b hn hs.1 hs.2) (h.fitsCD n snap s b hn hs.1 hs.2)
-    have hC0 := phaseOKG_coup w M enc A _ _ _ _ _ _ _ _ hCD0 (implA I A) (answersIn_implA A)
-    rw [id_map] at hC0
-    exact coup_opt_of_implA A gd hA₁ (hC0.mono fun _ _ hq => ⟨hq.1, hq.2, h.reach.rCD n s hn hs.2⟩)
+      (Pred := fun _ => True) (fun _ _ => trivial) gd hA₁
+      (Rel' := fun p c => ws.cCh.decodeOut p.1 = c ∧ (Inv2 q₂ p.2 s ∧ Reach2 q₂ s))
+      fun _ _ hq => ⟨hq.1.1, hq.1.2, h.reach.rCD n s hn hs.2⟩
+    rwa [id_map] at hC
   change Coup (Stage1RelQT R Q_in (fun snap s => Inv2 q₂ snap s ∧ Reach2 q₂ s)
         (fun t snap pv s => InvP t snap pv s ∧ ReachP t pv s))
       (simulateQ gchal₁ (simulateQ ws.bridge₁.toQueryImpl
@@ -732,15 +753,14 @@ theorem compileRed2B_eval2_eq_atQYT {B w : Nat} {M : RAMMacros}
           (compileRed2B B w E EC R rc).handlePostP (compileRed2B B w E EC R rc).tPost snap
           (ws.game.encQ t)))
         (simulateQ gd ((fun p => (Cd.rdec t p.1, p.2)) <$>
-          wireEval R.handlePost (.cons s (.cons (Cd.qenc t) .nil)))) := by
-    intro n t snap s ht hn hs
-    have hPO := phaseOKG_of_genOKC gO rc.post h.reqPost _ _ _ (bXO n t snap s ht hn hs.1 hs.2) _ _
+          wireEval R.handlePost (.cons s (.cons (Cd.qenc t) .nil)))) :=
+    fun n t snap s ht hn hs => phaseOKG_coup_opt gO h.reqPost _ (bXO n t snap s ht hn hs.1 hs.2)
+      _ _ (fun p => (Cd.rdec t p.1, p.2))
       (h.dsPost n t snap s ht hn hs.1 hs.2) (h.fitsPost n t snap s ht hn hs.1 hs.2)
-    have hC := phaseOKG_coup w M enc A _ _ _ _ _ _ _ _ hPO (implA I A) (answersIn_implA A)
-    have hC' := coup_restrict_map (implA I A) A (answersIn_implA A) _ _ _
-      (fun q : G.Range t × R.σ.denote => Reach2 n q.2)
-      (fun v hv => h.reach.rPost n s hn hs.2 t ht v hv) hC
-    exact coup_opt_of_implA A gd hA (hC'.mono fun _ _ hq => ⟨hq.1.1, hq.1.2, hq.2⟩)
+      (Pred := fun q : G.Range t × R.σ.denote => Reach2 n q.2)
+      (fun v hv => h.reach.rPost n s hn hs.2 t ht v hv) gd hA
+      (Rel' := fun p q => ws.game.decR t p.1 = q.1 ∧ (Inv2 n p.2 q.2 ∧ Reach2 n q.2))
+      fun _ _ hq => ⟨hq.1.1, hq.1.2, hq.2⟩
   have hfin : ∀ n snap s b, n ≤ q₂ → (Inv2 n snap s ∧ Reach2 n s) →
       Coup (fun (p : List Bool × RAMSnapshot numRegs) (o : out.denote) => ws.cOut.decodeOut p.1 = o)
         (simulateQ gd (evalRAMPhase (spec := wireSpec I) w M
@@ -748,11 +768,11 @@ theorem compileRed2B_eval2_eq_atQYT {B w : Nat} {M : RAMMacros}
           (ws.cAOut.encode b ++ ws.cIn₂.encode y)))
         (simulateQ gd (wireEval R.finish (.cons s (.cons b (.cons y .nil))))) := by
     intro n snap s b hn hs
-    have hPF := phaseOKG_of_genOKC gF rc.fin h.reqFin _ _ _ (bXF n snap s b y hy hn hs.1 hs.2) _ _
+    have hC := phaseOKG_coup_opt gF h.reqFin _ (bXF n snap s b y hy hn hs.1 hs.2) _ _ id
       (h.dsFin n snap s b y hy hn hs.1 hs.2) (h.fitsFin n snap s b y hy hn hs.1 hs.2)
-    have hC := phaseOKG_coup w M enc A _ _ _ _ _ _ _ _ hPF (implA I A) (answersIn_implA A)
-    rw [id_map] at hC
-    exact coup_opt_of_implA A gd hA hC
+      (Pred := fun _ => True) (fun _ _ => trivial) gd hA
+      (Rel' := fun p o => ws.cOut.decodeOut p.1 = o) fun _ _ hq => hq.1
+    rwa [id_map] at hC
   rcases mid with ⟨b, snap⟩ | ⟨t, snap, k⟩ <;> rcases m with ⟨b', s⟩ | ⟨t', c, pv, s, k'⟩ <;>
     simp only [MidRelQT] at hm
   · obtain ⟨rfl, hI⟩ := hm
@@ -762,17 +782,13 @@ theorem compileRed2B_eval2_eq_atQYT {B w : Nat} {M : RAMMacros}
     rwa [bind_pure] at this
   · obtain ⟨rfl, hk, hI, ht, hkQ⟩ := hm
     obtain rfl := eq_of_heq hk
-    have hPR := phaseOKG_of_genOKC gR rc.res h.reqRes _ _ _ (bXR t snap pv s y ht hy hI.1 hI.2) _ _
+    have hres := phaseOKG_coup_opt gR h.reqRes _ (bXR t snap pv s y ht hy hI.1 hI.2) _ _
+      (fun p => (Cd.rdec t p.1, p.2))
       (h.dsRes snap pv s t y ht hy hI.1 hI.2) (h.fitsRes t snap pv s y ht hy hI.1 hI.2)
-    have hCR0 := phaseOKG_coup w M enc A _ _ _ _ _ _ _ _ hPR (implA I A) (answersIn_implA A)
-    have hCR1 := coup_restrict_map (implA I A) A (answersIn_implA A) _ _ _
-      (fun q : G.Range t × R.σ.denote => Reach2 q₂ q.2)
-      (fun v hv => h.reach.rRes t pv s ht hI.2 y hy v hv) hCR0
-    have hCR2 : Coup
-        (fun (p : List Bool × RAMSnapshot numRegs) (q : G.Range t × R.σ.denote) =>
-          ws.game.decR t p.1 = q.1 ∧ Inv2 q₂ p.2 q.2 ∧ Reach2 q₂ q.2) _ _ :=
-      hCR1.mono fun _ _ hq => ⟨hq.1.1, hq.1.2, hq.2⟩
-    have hres := coup_opt_of_implA A gd hA hCR2
+      (Pred := fun q : G.Range t × R.σ.denote => Reach2 q₂ q.2)
+      (fun v hv => h.reach.rRes t pv s ht hI.2 y hy v hv) gd hA
+      (Rel' := fun p q => ws.game.decR t p.1 = q.1 ∧ Inv2 q₂ p.2 q.2 ∧ Reach2 q₂ q.2)
+      fun _ _ hq => ⟨hq.1.1, hq.1.2, hq.2⟩
     simp only [TwoStageRAMTransducer.eval2Kernel, wireEval2, simulateQ_bind]
     refine hres.bind fun p q hpq => ?_
     rw [hpq.1]
@@ -968,16 +984,44 @@ private theorem answersInSInvQ_fsCapChalS (P : SessPrimArgs ℓ Pt) {ιW : Type}
       · have hpq : J.enc (.inr r) x' = .inr (.inl ⟨r.1, sessDomIn ℓ Pt r.1 x'⟩) := rfl
         exact simAdv_prim_fit P hFit hpq (hPrimRest r x' hqx) hbs hq
 
-/-- **1-stage `WFit` + reachable-query (`Q`) simulation obligations** for a re-sampled FS
-assumption-target reduction (`pubRed`, `slotSaltRed`, `lSaltRed`, `slotWireRed`, `lWireRed`).
+/-- Shared existential body for `FsAdv1SimW` and `FsInstAdv1SimRW`. -/
+@[expose] def FsAdv1SimBody (P : SessPrimArgs ℓ Pt) {ιW κ : Type} {W : OracleSpec ιW}
+    [BitCodec W.Domain] [BitCodec (Σ t : W.Domain, W.Range t)] [∀ t, Inhabited (W t)]
+    (WFit : ∀ t : W.Domain, W.Range t → Prop)
+    {I : Iface (atomicSig ℓ Pt) (unifSpec + W)} (hI : WireSurj W I)
+    {G : OracleSpec κ} (g : GameWireCodec G) {Cd : GameCodec (atomicSig ℓ Pt) G}
+    (w qF : Nat) (cd : FsAdv1Code ℓ Pt P.C P.encT W I)
+    (R : CostedReduction (atomicFsOps ℓ Pt P.C P.encT) I G Cd .unit .unit .bool .bool)
+    (mkK : (G.Domain → Prop) → Prop) : Prop :=
+  let J := fsPadIface ℓ Pt P.C P.encT W I
+  let RL := fsLiftRest1 ℓ Pt P.C P.encT W I R
+  ∃ (enc : (b : (atomicSig ℓ Pt).Base) → (atomicSig ℓ Pt).den b → List Bool)
+    (A : AnsPred J) (Q_in : G.Domain → Prop)
+    (Q : ∀ g' : J.Tag, (J.dom g').denote → Prop)
+    (InvN : Nat → RAMSnapshot numRegs → R.σ.denote → Prop)
+    (Reach : Nat → R.σ.denote → Prop),
+    @RedHolesRBG _ _ _ _ J _ G Cd .unit .unit .bool .bool
+      (fsPadSurj ℓ Pt P.C P.encT W I hI).domCodec (fsPadSurj ℓ Pt P.C P.encT W I hI).pairCodec
+      cd.B w RAMMacros.none enc A Q_in cd.E cd.EC RL cd.rc
+      ((advWire ℓ Pt W g () ()).withBridge (wireBridgeT J)) InvN Reach () qF ∧
+    compQFit A Q RL.init (.cons () .nil) ∧
+    (∀ n t s, n < qF → Q_in t → Reach (n + 1) s →
+      compQFit A Q RL.handle (.cons s (.cons (Cd.qenc t) .nil))) ∧
+    (∀ n s b, n ≤ qF → Reach n s → compQFit A Q RL.finish (.cons s (.cons b .nil))) ∧
+    (∀ g' x', Q g' x' → A g' x' (J.dec g' x' (advDflt ℓ Pt W (J.enc g' x')))) ∧
+    (∀ o x', Q (.inl (.inl o)) x' →
+      ∀ u ∈ support (P.simAdv W (J.enc (.inl (.inl o)) x')),
+        A (.inl (.inl o)) x' (J.dec (.inl (.inl o)) x' u)) ∧
+    (∀ r x', Q (.inr r) x' →
+      ∀ u ∈ support (P.simAdv W (J.enc (.inr r) x')),
+        A (.inr r) x' (J.dec (.inr r) x' u)) ∧
+    (∀ g₀ x', Q (.inl (.inr (.inr g₀))) x' →
+      ∀ y : W.Range (hI.toQ g₀ x'), WFit (hI.toQ g₀ x') y →
+        A (.inl (.inr (.inr g₀))) x' (hI.ansBack g₀ x' y)) ∧
+    mkK Q_in
 
-**Satisfiability at `w = 64`**:
-* `enc = sEnc` (`DslWordCodecProofs`), `A = fun g x y => ValFitsW w ((fsPadIface …).cod g) y`.
-* `Q` restricts primitive & challenger queries to reachable call arguments along `Reach` (in
-  particular `Q (.inr _) _ = False`, excluding all uncovered `padRest` ops such as `.spqr .chain`,
-  and bounding `.signalMsgEncode` outputs under `RAMWidthOK w n (qF + 1)`).
-* Challenger replies on `.inl (.inr (.inr g₀))` only need `A` when `WFit (hI.toQ g₀ x') y` holds,
-  avoiding `2 ^ 64` counter overflow on `FsPubG` and unbounded byte-list replies on `WireG`. -/
+/-- **1-stage `WFit` + reachable-query (`Q`) simulation obligations** for a re-sampled FS
+assumption-target reduction (`pubRed`, `slotSaltRed`, `lSaltRed`, `slotWireRed`, `lWireRed`). -/
 structure FsAdv1SimW (P : SessPrimArgs ℓ Pt) {ιW κ : Type} {W : OracleSpec ιW}
     [BitCodec W.Domain] [BitCodec (Σ t : W.Domain, W.Range t)] [∀ t, Inhabited (W t)]
     (WFit : ∀ t : W.Domain, W.Range t → Prop)
@@ -988,43 +1032,12 @@ structure FsAdv1SimW (P : SessPrimArgs ℓ Pt) {ιW κ : Type} {W : OracleSpec �
     (R : CostedReduction (atomicFsOps ℓ Pt P.C P.encT) I G Cd .unit .unit .bool .bool) : Prop where
   hB : 28 ≤ cd.B
   hwB : 23 * w + 30 ≤ 128 * cd.B
-  sim : ∃ (enc : (b : (atomicSig ℓ Pt).Base) → (atomicSig ℓ Pt).den b → List Bool)
-      (A : AnsPred (fsPadIface ℓ Pt P.C P.encT W I))
-      (Q_in : G.Domain → Prop)
-      (Q : ∀ g' : (fsPadIface ℓ Pt P.C P.encT W I).Tag,
-        ((fsPadIface ℓ Pt P.C P.encT W I).dom g').denote → Prop)
-      (InvN : Nat → RAMSnapshot numRegs → R.σ.denote → Prop)
-      (Reach : Nat → R.σ.denote → Prop),
-    @RedHolesRBG _ _ _ _ (fsPadIface ℓ Pt P.C P.encT W I) _ G Cd .unit .unit
-      .bool .bool (fsPadSurj ℓ Pt P.C P.encT W I hI).domCodec
-      (fsPadSurj ℓ Pt P.C P.encT W I hI).pairCodec
-      cd.B w RAMMacros.none enc A Q_in cd.E cd.EC (fsLiftRest1 ℓ Pt P.C P.encT W I R)
-      cd.rc ((advWire ℓ Pt W g () ()).withBridge
-        (wireBridgeT (fsPadIface ℓ Pt P.C P.encT W I)))
-      InvN Reach () qF ∧
-    compQFit A Q (fsLiftRest1 ℓ Pt P.C P.encT W I R).init (.cons () .nil) ∧
-    (∀ n t s, n < qF → Q_in t → Reach (n + 1) s →
-      compQFit A Q (fsLiftRest1 ℓ Pt P.C P.encT W I R).handle
-        (.cons s (.cons (Cd.qenc t) .nil))) ∧
-    (∀ n s b, n ≤ qF → Reach n s →
-      compQFit A Q (fsLiftRest1 ℓ Pt P.C P.encT W I R).finish (.cons s (.cons b .nil))) ∧
-    (∀ g' x', Q g' x' →
-      A g' x' ((fsPadIface ℓ Pt P.C P.encT W I).dec g' x'
-        (advDflt ℓ Pt W ((fsPadIface ℓ Pt P.C P.encT W I).enc g' x')))) ∧
-    (∀ o x', Q (.inl (.inl o)) x' →
-      ∀ u ∈ support (P.simAdv W ((fsPadIface ℓ Pt P.C P.encT W I).enc (.inl (.inl o)) x')),
-        A (.inl (.inl o)) x' ((fsPadIface ℓ Pt P.C P.encT W I).dec (.inl (.inl o)) x' u)) ∧
-    (∀ r x', Q (.inr r) x' →
-      ∀ u ∈ support (P.simAdv W ((fsPadIface ℓ Pt P.C P.encT W I).enc (.inr r) x')),
-        A (.inr r) x' ((fsPadIface ℓ Pt P.C P.encT W I).dec (.inr r) x' u)) ∧
-    (∀ g₀ x', Q (.inl (.inr (.inr g₀))) x' →
-      ∀ y : W.Range (hI.toQ g₀ x'), WFit (hI.toQ g₀ x') y →
-        A (.inl (.inr (.inr g₀))) x' (hI.ansBack g₀ x' y)) ∧
-    (∀ X, K_in X → IsQueryBoundP X (fun q => q.isRight = true) qF ∧ AllGameQueries Q_in X ∧
+  sim : FsAdv1SimBody P WFit hI g w qF cd R fun Q_in =>
+    ∀ X, K_in X → IsQueryBoundP X (fun q => q.isRight = true) qF ∧ AllGameQueries Q_in X ∧
       ∀ j, IsQueryBoundP
         ((liftRed I (TEmbed.mid (sessPrimSpec ℓ Pt) W) (fsTblAdv ℓ Pt P.C P.encT W) (noStbl I)
             R).eval (fun _ => X) ())
-        (fun i => advCls ℓ Pt ιW j i = true) (![qOut, cc] j))
+        (fun i => advCls ℓ Pt ιW j i = true) (![qOut, cc] j)
 
 theorem FsAdv1SimW.advEqW {P : SessPrimArgs ℓ Pt} {ιW κ : Type} {W : OracleSpec ιW}
     [BitCodec W.Domain] [BitCodec (Σ t : W.Domain, W.Range t)] [∀ t, Inhabited (W t)]
@@ -1178,14 +1191,42 @@ private theorem targetAnswersInSInvQ_fsAdv2 (P : SessPrimArgs ℓ Pt) {ιW : Typ
             (unifSpec + (sessPrimSpec ℓ Pt + W)).Domain) = .inr (.inr t) at he
         cases he
 
-/-- **2-stage `WFit` + reachable-target-query (`QT`) simulation obligations** for a re-sampled FS
-assumption-target reduction (`multiRed`, `multiRedAuth`).
+/-- Shared existential body for `FsAdv2SimW` and `FsInstAdv2SimRW`. -/
+@[expose] def FsAdv2SimBody (P : SessPrimArgs ℓ Pt) {ιW κ : Type} {W : OracleSpec ιW}
+    [BitCodec W.Domain] [BitCodec (Σ t : W.Domain, W.Range t)] [∀ t, Inhabited (W t)]
+    (WFit : ∀ t : W.Domain, W.Range t → Prop)
+    {I : Iface (atomicSig ℓ Pt) (unifSpec + W)} (hI : WireSurj W I)
+    {G : OracleSpec κ} (g : GameWireCodec G) {Cd : GameCodec (atomicSig ℓ Pt) G}
+    (w qF : Nat) (cd : FsAdv2Code ℓ Pt P.C P.encT W I)
+    (R : TwoStageCostedReduction (atomicFsOps ℓ Pt P.C P.encT) I G Cd .unit .unit .bool .unit .unit
+      .bool)
+    (mkK : (G.Domain → Prop) → ((unifSpec + (sessPrimSpec ℓ Pt + W)).Domain → Prop) → Prop) :
+    Prop :=
+  let J := fsPadIface ℓ Pt P.C P.encT W I
+  let RL := fsLiftRest2 ℓ Pt P.C P.encT W I R
+  ∃ (enc : (b : (atomicSig ℓ Pt).Base) → (atomicSig ℓ Pt).den b → List Bool)
+    (A : AnsPred J) (Q_in : G.Domain → Prop) (YOK : Unit → Prop)
+    (QT : (unifSpec + (sessPrimSpec ℓ Pt + W)).Domain → Prop)
+    (Inv1 Inv2 : Nat → RAMSnapshot numRegs → RL.σ.denote → Prop)
+    (InvP : G.Domain → RAMSnapshot numRegs → RL.π.denote → RL.σ.denote → Prop)
+    (Reach1 Reach2 : Nat → RL.σ.denote → Prop)
+    (ReachP : G.Domain → RL.π.denote → RL.σ.denote → Prop),
+    YOK () ∧
+    @RedHoles2NYBT _ _ _ _ J _ G Cd .unit .unit .bool .unit .unit .bool
+      (fsPadSurj ℓ Pt P.C P.encT W I hI).domCodec (fsPadSurj ℓ Pt P.C P.encT W I hI).pairCodec
+      cd.B w RAMMacros.none enc A Q_in YOK cd.E cd.EC RL cd.rc
+      ((advWire2 ℓ Pt W g () ()).withBridges (wireBridgeT J) (wireBridgeT J))
+      Inv1 Inv2 InvP Reach1 Reach2 ReachP qF qF () ∧
+    (∀ g' x', QT (J.enc g' x') → A g' x' (J.dec g' x' (advDflt ℓ Pt W (J.enc g' x')))) ∧
+    (∀ g' x', QT (J.enc g' x') → (∃ pq, J.enc g' x' = .inr (.inl pq)) →
+      ∀ u ∈ support (P.simAdv W (J.enc g' x')), A g' x' (J.dec g' x' u)) ∧
+    (∀ g₀ x', QT (.inr (.inr (hI.toQ g₀ x'))) →
+      ∀ y : W.Range (hI.toQ g₀ x'), WFit (hI.toQ g₀ x') y →
+        A (.inl (.inr (.inr g₀))) x' (hI.ansBack g₀ x' y)) ∧
+    mkK Q_in QT
 
-**Satisfiability at `w = 64`**:
-* `enc = sEnc`, `A = fun g x y => ValFitsW w ((fsPadIface …).cod g) y`, `YOK = fun _ => True`.
-* `QT` restricts target queries along the DSL 2-stage run to reachable `fsTbl` calls and `SlotG`
-  queries, excluding all uncovered `padRest` ops (`.spqr .chain`) and oversized `.signalMsgEncode`
-  calls; `SlotG` challenger replies only need `A` under `WFit` (`WF.slot`). -/
+/-- **2-stage `WFit` + reachable-target-query (`QT`) simulation obligations** for a re-sampled FS
+assumption-target reduction (`multiRed`, `multiRedAuth`). -/
 structure FsAdv2SimW (P : SessPrimArgs ℓ Pt) {ιW κ : Type} {W : OracleSpec ιW}
     [BitCodec W.Domain] [BitCodec (Σ t : W.Domain, W.Range t)] [∀ t, Inhabited (W t)]
     (WFit : ∀ t : W.Domain, W.Range t → Prop)
@@ -1197,44 +1238,15 @@ structure FsAdv2SimW (P : SessPrimArgs ℓ Pt) {ιW κ : Type} {W : OracleSpec �
       .bool) : Prop where
   hB : 28 ≤ cd.B
   hwB : 23 * w + 30 ≤ 128 * cd.B
-  sim : ∃ (enc : (b : (atomicSig ℓ Pt).Base) → (atomicSig ℓ Pt).den b → List Bool)
-      (A : AnsPred (fsPadIface ℓ Pt P.C P.encT W I))
-      (Q_in : G.Domain → Prop) (YOK : Unit → Prop)
-      (QT : (unifSpec + (sessPrimSpec ℓ Pt + W)).Domain → Prop)
-      (Inv1 Inv2 : Nat → RAMSnapshot numRegs →
-        (fsLiftRest2 ℓ Pt P.C P.encT W I R).σ.denote → Prop)
-      (InvP : G.Domain → RAMSnapshot numRegs → (fsLiftRest2 ℓ Pt P.C P.encT W I R).π.denote →
-        (fsLiftRest2 ℓ Pt P.C P.encT W I R).σ.denote → Prop)
-      (Reach1 Reach2 : Nat → (fsLiftRest2 ℓ Pt P.C P.encT W I R).σ.denote → Prop)
-      (ReachP : G.Domain → (fsLiftRest2 ℓ Pt P.C P.encT W I R).π.denote →
-        (fsLiftRest2 ℓ Pt P.C P.encT W I R).σ.denote → Prop),
-    YOK () ∧
-    @RedHoles2NYBT _ _ _ _ (fsPadIface ℓ Pt P.C P.encT W I) _ G Cd .unit .unit .bool
-      .unit .unit .bool (fsPadSurj ℓ Pt P.C P.encT W I hI).domCodec
-      (fsPadSurj ℓ Pt P.C P.encT W I hI).pairCodec
-      cd.B w RAMMacros.none enc A Q_in YOK cd.E cd.EC (fsLiftRest2 ℓ Pt P.C P.encT W I R)
-      cd.rc ((advWire2 ℓ Pt W g () ()).withBridges
-        (wireBridgeT (fsPadIface ℓ Pt P.C P.encT W I))
-        (wireBridgeT (fsPadIface ℓ Pt P.C P.encT W I)))
-      Inv1 Inv2 InvP Reach1 Reach2 ReachP qF qF () ∧
-    (∀ g' x', QT ((fsPadIface ℓ Pt P.C P.encT W I).enc g' x') →
-      A g' x' ((fsPadIface ℓ Pt P.C P.encT W I).dec g' x'
-        (advDflt ℓ Pt W ((fsPadIface ℓ Pt P.C P.encT W I).enc g' x')))) ∧
-    (∀ g' x', QT ((fsPadIface ℓ Pt P.C P.encT W I).enc g' x') →
-      (∃ pq, (fsPadIface ℓ Pt P.C P.encT W I).enc g' x' = .inr (.inl pq)) →
-      ∀ u ∈ support (P.simAdv W ((fsPadIface ℓ Pt P.C P.encT W I).enc g' x')),
-        A g' x' ((fsPadIface ℓ Pt P.C P.encT W I).dec g' x' u)) ∧
-    (∀ g₀ x', QT (.inr (.inr (hI.toQ g₀ x'))) →
-      ∀ y : W.Range (hI.toQ g₀ x'), WFit (hI.toQ g₀ x') y →
-        A (.inl (.inr (.inr g₀))) x' (hI.ansBack g₀ x' y)) ∧
-    (∀ X, K_in X → AllGameQueries Q_in X ∧
+  sim : FsAdv2SimBody P WFit hI g w qF cd R fun Q_in QT =>
+    ∀ X, K_in X → AllGameQueries Q_in X ∧
       AllTargetQueries QT
         ((fsLiftRest2 ℓ Pt P.C P.encT W I R).eval1 (fun _ => X) () qF false >>= fun o =>
           (fsLiftRest2 ℓ Pt P.C P.encT W I R).eval2 o.2 () qF false) ∧
       ∀ j, IsQueryBoundP
         ((fsLiftRest2 ℓ Pt P.C P.encT W I R).eval1 (fun _ => X) () qF false >>= fun o =>
           (fsLiftRest2 ℓ Pt P.C P.encT W I R).eval2 o.2 () qF false)
-        (fun i => advCls ℓ Pt ιW j i = true) (![qOut, cc] j))
+        (fun i => advCls ℓ Pt ιW j i = true) (![qOut, cc] j)
 
 theorem FsAdv2SimW.advEqW {P : SessPrimArgs ℓ Pt} {ιW κ : Type} {W : OracleSpec ιW}
     [BitCodec W.Domain] [BitCodec (Σ t : W.Domain, W.Range t)] [∀ t, Inhabited (W t)]
@@ -1354,24 +1366,43 @@ private theorem targetAnswersInSInvQ_fsCoin2 (P : SessPrimArgs ℓ Pt) {w : ℕ}
       pure (coinDflt ℓ Pt i, b)
     else (fun u => (u, capDec (coinCls ℓ Pt) i b)) <$> P.simCoin i) at hp
   split_ifs at hp with hblk
-  · simp only [support_pure, Set.mem_singleton_iff] at hp
-    subst hp
-    refine ⟨fun g' x' he => ?_, trivial⟩
-    subst he
-    exact hdflt g' x' hqi
+  · supp_norm [support_pure, Set.mem_singleton_iff]
+    exact fun g' x' he => by subst he; exact hdflt g' x' hqi
   · rw [support_map] at hp
     obtain ⟨u, hu, rfl⟩ := hp
-    refine ⟨fun g' x' he => ?_, trivial⟩
-    subst he
-    exact himpl g' x' hqi u hu
+    exact ⟨fun g' x' he => by subst he; exact himpl g' x' hqi u hu, trivial⟩
+
+/-- Shared existential body for `FsCoin2SimRW` and `FsInstCoin2SimRW`. -/
+@[expose] def FsCoin2SimBody (P : SessPrimArgs ℓ Pt) {κ : Type}
+    {G : OracleSpec κ} (g : GameWireCodec G) {Cd : GameCodec (atomicSig ℓ Pt) G}
+    (w : ℕ) (hw : 0 < w) (qF : ℕ) (cd : FsCoin2CodeR ℓ Pt P.C P.encT w hw)
+    (R : TwoStageCostedReduction (atomicFsOps ℓ Pt P.C P.encT) (coinOnlyBaseIfaceR ℓ Pt w hw) G Cd
+      (.prod BV256 BV256) .unit .bool .unit .unit .bool)
+    (mkK : BitVec 256 × BitVec 256 → (G.Domain → Prop) →
+      ((unifSpec + sessPrimSpec ℓ Pt).Domain → Prop) → Prop) : Prop :=
+  let Jc := fsCoinPadIfaceR ℓ Pt P.C P.encT w hw
+  let RL := fsLiftCoin2R ℓ Pt P.C P.encT w hw R
+  ∀ rc : BitVec 256 × BitVec 256,
+    ∃ (enc : (b : (atomicSig ℓ Pt).Base) → (atomicSig ℓ Pt).den b → List Bool)
+      (A : AnsPred Jc) (Q_in : G.Domain → Prop) (YOK : Unit → Prop)
+      (QT : (unifSpec + sessPrimSpec ℓ Pt).Domain → Prop)
+      (Inv1 Inv2 : Nat → RAMSnapshot numRegs → RL.σ.denote → Prop)
+      (InvP : G.Domain → RAMSnapshot numRegs → RL.π.denote → RL.σ.denote → Prop)
+      (Reach1 Reach2 : Nat → RL.σ.denote → Prop)
+      (ReachP : G.Domain → RL.π.denote → RL.σ.denote → Prop),
+    YOK () ∧
+    @RedHoles2NYBT _ _ _ _ Jc _ G Cd (.prod BV256 BV256) .unit .bool .unit .unit .bool
+      (fsCoinBijR ℓ Pt P.C P.encT w hw).domCodec (fsCoinBijR ℓ Pt P.C P.encT w hw).pairCodec
+      cd.B w RAMMacros.none enc A Q_in YOK cd.E cd.EC RL cd.rc
+      ((coinWire2 ℓ Pt g rc ()).withBridges (wireBridgeT Jc) (wireBridgeT Jc))
+      Inv1 Inv2 InvP Reach1 Reach2 ReachP qF qF rc ∧
+    (∀ g' x', QT (Jc.enc g' x') → A g' x' (Jc.dec g' x' (coinDflt ℓ Pt (Jc.enc g' x')))) ∧
+    (∀ g' x', QT (Jc.enc g' x') →
+      ∀ u ∈ support (P.simCoin (Jc.enc g' x')), A g' x' (Jc.dec g' x' u)) ∧
+    mkK rc Q_in QT
 
 /-- **2-stage reachable-target-query (`QT`) simulation obligations** for a re-sampled FS
-coin-target reduction (`prgRedZero`, `prgRedAuth`).
-
-**Satisfiability at `w = 64`**:
-* `enc = sEnc`, `A = fun g x y => ValFitsW w ((fsCoinPadIfaceR …).cod g) y`, `YOK = fun _ => True`.
-* `QT` restricts target queries along the DSL 2-stage run to reachable `fsTblCoin` calls, excluding
-  uncovered `padRestC` ops (`.spqr .chain`) and oversized `.signalMsgEncode` calls. -/
+coin-target reduction (`prgRedZero`, `prgRedAuth`). -/
 structure FsCoin2SimRW (P : SessPrimArgs ℓ Pt) {κ : Type}
     {G : OracleSpec κ} (g : GameWireCodec G) {Cd : GameCodec (atomicSig ℓ Pt) G}
     (K_in : OracleComp (unifSpec + G) Bool → Prop)
@@ -1380,34 +1411,8 @@ structure FsCoin2SimRW (P : SessPrimArgs ℓ Pt) {κ : Type}
       (.prod BV256 BV256) .unit .bool .unit .unit .bool) : Prop where
   hB : 28 ≤ cd.B
   hwB : 23 * w + 30 ≤ 128 * cd.B
-  sim : ∀ rc : BitVec 256 × BitVec 256,
-    ∃ (enc : (b : (atomicSig ℓ Pt).Base) → (atomicSig ℓ Pt).den b → List Bool)
-      (A : AnsPred (fsCoinPadIfaceR ℓ Pt P.C P.encT w hw))
-      (Q_in : G.Domain → Prop) (YOK : Unit → Prop)
-      (QT : (unifSpec + sessPrimSpec ℓ Pt).Domain → Prop)
-      (Inv1 Inv2 : Nat → RAMSnapshot numRegs →
-        (fsLiftCoin2R ℓ Pt P.C P.encT w hw R).σ.denote → Prop)
-      (InvP : G.Domain → RAMSnapshot numRegs → (fsLiftCoin2R ℓ Pt P.C P.encT w hw R).π.denote →
-        (fsLiftCoin2R ℓ Pt P.C P.encT w hw R).σ.denote → Prop)
-      (Reach1 Reach2 : Nat → (fsLiftCoin2R ℓ Pt P.C P.encT w hw R).σ.denote → Prop)
-      (ReachP : G.Domain → (fsLiftCoin2R ℓ Pt P.C P.encT w hw R).π.denote →
-        (fsLiftCoin2R ℓ Pt P.C P.encT w hw R).σ.denote → Prop),
-    YOK () ∧
-    @RedHoles2NYBT _ _ _ _ (fsCoinPadIfaceR ℓ Pt P.C P.encT w hw) _ G Cd (.prod BV256 BV256) .unit
-      .bool .unit .unit .bool
-      (fsCoinBijR ℓ Pt P.C P.encT w hw).domCodec (fsCoinBijR ℓ Pt P.C P.encT w hw).pairCodec
-      cd.B w RAMMacros.none enc A Q_in YOK cd.E cd.EC (fsLiftCoin2R ℓ Pt P.C P.encT w hw R) cd.rc
-      ((coinWire2 ℓ Pt g rc ()).withBridges
-        (wireBridgeT (fsCoinPadIfaceR ℓ Pt P.C P.encT w hw))
-        (wireBridgeT (fsCoinPadIfaceR ℓ Pt P.C P.encT w hw)))
-      Inv1 Inv2 InvP Reach1 Reach2 ReachP qF qF rc ∧
-    (∀ g' x', QT ((fsCoinPadIfaceR ℓ Pt P.C P.encT w hw).enc g' x') →
-      A g' x' ((fsCoinPadIfaceR ℓ Pt P.C P.encT w hw).dec g' x'
-        (coinDflt ℓ Pt ((fsCoinPadIfaceR ℓ Pt P.C P.encT w hw).enc g' x')))) ∧
-    (∀ g' x', QT ((fsCoinPadIfaceR ℓ Pt P.C P.encT w hw).enc g' x') →
-      ∀ u ∈ support (P.simCoin ((fsCoinPadIfaceR ℓ Pt P.C P.encT w hw).enc g' x')),
-        A g' x' ((fsCoinPadIfaceR ℓ Pt P.C P.encT w hw).dec g' x' u)) ∧
-    (∀ X, K_in X → AllGameQueries Q_in X ∧
+  sim : FsCoin2SimBody P g w hw qF cd R fun rc Q_in QT =>
+    ∀ X, K_in X → AllGameQueries Q_in X ∧
       AllTargetQueries QT
         ((fsLiftCoin2R ℓ Pt P.C P.encT w hw R).eval1 (fun _ => X) rc qF false >>= fun o =>
           (fsLiftCoin2R ℓ Pt P.C P.encT w hw R).eval2 o.2 () qF false) ∧
@@ -1416,7 +1421,7 @@ structure FsCoin2SimRW (P : SessPrimArgs ℓ Pt) {κ : Type}
           (liftRed2 (coinOnlyBaseIfaceR ℓ Pt w hw) (coinEmb (sessPrimSpec ℓ Pt))
             (fsTblCoin ℓ Pt P.C P.encT) (noStbl (coinOnlyBaseIfaceR ℓ Pt w hw)) R)
           qF false (fun _ => X) rc)
-        (fun i => coinCls ℓ Pt j i = true) (![cc] j))
+        (fun i => coinCls ℓ Pt j i = true) (![cc] j)
 
 theorem FsCoin2SimRW.prgEq {P : SessPrimArgs ℓ Pt} {κ : Type}
     {G : OracleSpec κ} {g : GameWireCodec G} {Cd : GameCodec (atomicSig ℓ Pt) G}
@@ -1606,39 +1611,8 @@ structure FsInstAdv1SimRW (P : SessPrimArgs ℓ Pt) {ιW κ : Type} {W : OracleS
     (R : CostedReduction (atomicFsOps ℓ Pt P.C P.encT) I G Cd .unit .unit .bool .bool) : Prop where
   hB : 28 ≤ cd.B
   hwB : 23 * w + 30 ≤ 128 * cd.B
-  sim : ∃ (enc : (b : (atomicSig ℓ Pt).Base) → (atomicSig ℓ Pt).den b → List Bool)
-      (A : AnsPred (fsPadIface ℓ Pt P.C P.encT W I))
-      (Q_in : G.Domain → Prop)
-      (Q : ∀ g' : (fsPadIface ℓ Pt P.C P.encT W I).Tag,
-        ((fsPadIface ℓ Pt P.C P.encT W I).dom g').denote → Prop)
-      (InvN : Nat → RAMSnapshot numRegs → R.σ.denote → Prop)
-      (Reach : Nat → R.σ.denote → Prop),
-    @RedHolesRBG _ _ _ _ (fsPadIface ℓ Pt P.C P.encT W I) _ G Cd .unit .unit
-      .bool .bool (fsPadSurj ℓ Pt P.C P.encT W I hI).domCodec
-      (fsPadSurj ℓ Pt P.C P.encT W I hI).pairCodec
-      cd.B w RAMMacros.none enc A Q_in cd.E cd.EC (fsLiftRest1 ℓ Pt P.C P.encT W I R)
-      cd.rc ((advWire ℓ Pt W g () ()).withBridge
-        (wireBridgeT (fsPadIface ℓ Pt P.C P.encT W I)))
-      InvN Reach () qF ∧
-    compQFit A Q (fsLiftRest1 ℓ Pt P.C P.encT W I R).init (.cons () .nil) ∧
-    (∀ n t s, n < qF → Q_in t → Reach (n + 1) s →
-      compQFit A Q (fsLiftRest1 ℓ Pt P.C P.encT W I R).handle
-        (.cons s (.cons (Cd.qenc t) .nil))) ∧
-    (∀ n s b, n ≤ qF → Reach n s →
-      compQFit A Q (fsLiftRest1 ℓ Pt P.C P.encT W I R).finish (.cons s (.cons b .nil))) ∧
-    (∀ g' x', Q g' x' →
-      A g' x' ((fsPadIface ℓ Pt P.C P.encT W I).dec g' x'
-        (advDflt ℓ Pt W ((fsPadIface ℓ Pt P.C P.encT W I).enc g' x')))) ∧
-    (∀ o x', Q (.inl (.inl o)) x' →
-      ∀ u ∈ support (P.simAdv W ((fsPadIface ℓ Pt P.C P.encT W I).enc (.inl (.inl o)) x')),
-        A (.inl (.inl o)) x' ((fsPadIface ℓ Pt P.C P.encT W I).dec (.inl (.inl o)) x' u)) ∧
-    (∀ r x', Q (.inr r) x' →
-      ∀ u ∈ support (P.simAdv W ((fsPadIface ℓ Pt P.C P.encT W I).enc (.inr r) x')),
-        A (.inr r) x' ((fsPadIface ℓ Pt P.C P.encT W I).dec (.inr r) x' u)) ∧
-    (∀ g₀ x', Q (.inl (.inr (.inr g₀))) x' →
-      ∀ y : W.Range (hI.toQ g₀ x'), WFit (hI.toQ g₀ x') y →
-        A (.inl (.inr (.inr g₀))) x' (hI.ansBack g₀ x' y)) ∧
-    (∀ X, K_in X → IsQueryBoundP X (fun q => q.isRight = true) qF ∧ AllGameQueries Q_in X)
+  sim : FsAdv1SimBody P WFit hI g w qF cd R fun Q_in =>
+    ∀ X, K_in X → IsQueryBoundP X (fun q => q.isRight = true) qF ∧ AllGameQueries Q_in X
 
 /-- `FsAdv2SimW` with `hY` omitted (discharged unconditionally via `FsQueryCaps` + `ReSamp`). -/
 structure FsInstAdv2SimRW (P : SessPrimArgs ℓ Pt) {ιW κ : Type} {W : OracleSpec ιW}
@@ -1652,40 +1626,11 @@ structure FsInstAdv2SimRW (P : SessPrimArgs ℓ Pt) {ιW κ : Type} {W : OracleS
       .bool) : Prop where
   hB : 28 ≤ cd.B
   hwB : 23 * w + 30 ≤ 128 * cd.B
-  sim : ∃ (enc : (b : (atomicSig ℓ Pt).Base) → (atomicSig ℓ Pt).den b → List Bool)
-      (A : AnsPred (fsPadIface ℓ Pt P.C P.encT W I))
-      (Q_in : G.Domain → Prop) (YOK : Unit → Prop)
-      (QT : (unifSpec + (sessPrimSpec ℓ Pt + W)).Domain → Prop)
-      (Inv1 Inv2 : Nat → RAMSnapshot numRegs →
-        (fsLiftRest2 ℓ Pt P.C P.encT W I R).σ.denote → Prop)
-      (InvP : G.Domain → RAMSnapshot numRegs → (fsLiftRest2 ℓ Pt P.C P.encT W I R).π.denote →
-        (fsLiftRest2 ℓ Pt P.C P.encT W I R).σ.denote → Prop)
-      (Reach1 Reach2 : Nat → (fsLiftRest2 ℓ Pt P.C P.encT W I R).σ.denote → Prop)
-      (ReachP : G.Domain → (fsLiftRest2 ℓ Pt P.C P.encT W I R).π.denote →
-        (fsLiftRest2 ℓ Pt P.C P.encT W I R).σ.denote → Prop),
-    YOK () ∧
-    @RedHoles2NYBT _ _ _ _ (fsPadIface ℓ Pt P.C P.encT W I) _ G Cd .unit .unit .bool
-      .unit .unit .bool (fsPadSurj ℓ Pt P.C P.encT W I hI).domCodec
-      (fsPadSurj ℓ Pt P.C P.encT W I hI).pairCodec
-      cd.B w RAMMacros.none enc A Q_in YOK cd.E cd.EC (fsLiftRest2 ℓ Pt P.C P.encT W I R)
-      cd.rc ((advWire2 ℓ Pt W g () ()).withBridges
-        (wireBridgeT (fsPadIface ℓ Pt P.C P.encT W I))
-        (wireBridgeT (fsPadIface ℓ Pt P.C P.encT W I)))
-      Inv1 Inv2 InvP Reach1 Reach2 ReachP qF qF () ∧
-    (∀ g' x', QT ((fsPadIface ℓ Pt P.C P.encT W I).enc g' x') →
-      A g' x' ((fsPadIface ℓ Pt P.C P.encT W I).dec g' x'
-        (advDflt ℓ Pt W ((fsPadIface ℓ Pt P.C P.encT W I).enc g' x')))) ∧
-    (∀ g' x', QT ((fsPadIface ℓ Pt P.C P.encT W I).enc g' x') →
-      (∃ pq, (fsPadIface ℓ Pt P.C P.encT W I).enc g' x' = .inr (.inl pq)) →
-      ∀ u ∈ support (P.simAdv W ((fsPadIface ℓ Pt P.C P.encT W I).enc g' x')),
-        A g' x' ((fsPadIface ℓ Pt P.C P.encT W I).dec g' x' u)) ∧
-    (∀ g₀ x', QT (.inr (.inr (hI.toQ g₀ x'))) →
-      ∀ y : W.Range (hI.toQ g₀ x'), WFit (hI.toQ g₀ x') y →
-        A (.inl (.inr (.inr g₀))) x' (hI.ansBack g₀ x' y)) ∧
-    (∀ X, K_in X → AllGameQueries Q_in X ∧
+  sim : FsAdv2SimBody P WFit hI g w qF cd R fun Q_in QT =>
+    ∀ X, K_in X → AllGameQueries Q_in X ∧
       AllTargetQueries QT
         ((fsLiftRest2 ℓ Pt P.C P.encT W I R).eval1 (fun _ => X) () qF false >>= fun o =>
-          (fsLiftRest2 ℓ Pt P.C P.encT W I R).eval2 o.2 () qF false))
+          (fsLiftRest2 ℓ Pt P.C P.encT W I R).eval2 o.2 () qF false)
 
 /-- `FsCoin2SimRW` with `hY` omitted (discharged unconditionally via `FsQueryCaps` + `ReSamp`). -/
 structure FsInstCoin2SimRW (P : SessPrimArgs ℓ Pt) {κ : Type}
@@ -1696,37 +1641,11 @@ structure FsInstCoin2SimRW (P : SessPrimArgs ℓ Pt) {κ : Type}
       (.prod BV256 BV256) .unit .bool .unit .unit .bool) : Prop where
   hB : 28 ≤ cd.B
   hwB : 23 * w + 30 ≤ 128 * cd.B
-  sim : ∀ rc : BitVec 256 × BitVec 256,
-    ∃ (enc : (b : (atomicSig ℓ Pt).Base) → (atomicSig ℓ Pt).den b → List Bool)
-      (A : AnsPred (fsCoinPadIfaceR ℓ Pt P.C P.encT w hw))
-      (Q_in : G.Domain → Prop) (YOK : Unit → Prop)
-      (QT : (unifSpec + sessPrimSpec ℓ Pt).Domain → Prop)
-      (Inv1 Inv2 : Nat → RAMSnapshot numRegs →
-        (fsLiftCoin2R ℓ Pt P.C P.encT w hw R).σ.denote → Prop)
-      (InvP : G.Domain → RAMSnapshot numRegs → (fsLiftCoin2R ℓ Pt P.C P.encT w hw R).π.denote →
-        (fsLiftCoin2R ℓ Pt P.C P.encT w hw R).σ.denote → Prop)
-      (Reach1 Reach2 : Nat → (fsLiftCoin2R ℓ Pt P.C P.encT w hw R).σ.denote → Prop)
-      (ReachP : G.Domain → (fsLiftCoin2R ℓ Pt P.C P.encT w hw R).π.denote →
-        (fsLiftCoin2R ℓ Pt P.C P.encT w hw R).σ.denote → Prop),
-    YOK () ∧
-    @RedHoles2NYBT _ _ _ _ (fsCoinPadIfaceR ℓ Pt P.C P.encT w hw) _ G Cd (.prod BV256 BV256) .unit
-      .bool .unit .unit .bool
-      (fsCoinBijR ℓ Pt P.C P.encT w hw).domCodec (fsCoinBijR ℓ Pt P.C P.encT w hw).pairCodec
-      cd.B w RAMMacros.none enc A Q_in YOK cd.E cd.EC (fsLiftCoin2R ℓ Pt P.C P.encT w hw R) cd.rc
-      ((coinWire2 ℓ Pt g rc ()).withBridges
-        (wireBridgeT (fsCoinPadIfaceR ℓ Pt P.C P.encT w hw))
-        (wireBridgeT (fsCoinPadIfaceR ℓ Pt P.C P.encT w hw)))
-      Inv1 Inv2 InvP Reach1 Reach2 ReachP qF qF rc ∧
-    (∀ g' x', QT ((fsCoinPadIfaceR ℓ Pt P.C P.encT w hw).enc g' x') →
-      A g' x' ((fsCoinPadIfaceR ℓ Pt P.C P.encT w hw).dec g' x'
-        (coinDflt ℓ Pt ((fsCoinPadIfaceR ℓ Pt P.C P.encT w hw).enc g' x')))) ∧
-    (∀ g' x', QT ((fsCoinPadIfaceR ℓ Pt P.C P.encT w hw).enc g' x') →
-      ∀ u ∈ support (P.simCoin ((fsCoinPadIfaceR ℓ Pt P.C P.encT w hw).enc g' x')),
-        A g' x' ((fsCoinPadIfaceR ℓ Pt P.C P.encT w hw).dec g' x' u)) ∧
-    (∀ X, K_in X → AllGameQueries Q_in X ∧
+  sim : FsCoin2SimBody P g w hw qF cd R fun rc Q_in QT =>
+    ∀ X, K_in X → AllGameQueries Q_in X ∧
       AllTargetQueries QT
         ((fsLiftCoin2R ℓ Pt P.C P.encT w hw R).eval1 (fun _ => X) rc qF false >>= fun o =>
-          (fsLiftCoin2R ℓ Pt P.C P.encT w hw R).eval2 o.2 () qF false))
+          (fsLiftCoin2R ℓ Pt P.C P.encT w hw R).eval2 o.2 () qF false)
 
 /-- **Reduced `FsCompileSimRW` bundle for `fsCostedRedsInst`**: wire surjections, `hIU`, `AnsOK`,
 AND all nine output query-cap (`hY`) obligations are discharged!
@@ -1792,8 +1711,7 @@ structure FsInstSimRW {idOf : Party → IdentityKey} (P : SessPrimArgs ℓ Pt)
 private theorem reSampR2_guard_chDone_zero {Pr : Prop} [Decidable Pr]
     {S : Sig} {O : Ops S} {ι ι' κ : Type} {T : OracleSpec ι} {T' : OracleSpec ι'}
     {I : Iface S T} {f : SampFn I} {E : TEmbed T T'} {tbl : OpQTbl O T'}
-    {G : OracleSpec κ} {Cd : GameCodec S G}
-    {rIn aIn aOut ch rIn2 out : Ty S}
+    {G : OracleSpec κ} {Cd : GameCodec S G} {rIn aIn aOut ch rIn2 out : Ty S}
     (R : TwoStageCostedReduction O I G Cd rIn aIn aOut ch rIn2 out)
     (dAIn : ReductionDsl.Expr O [] aIn) (dR : ReductionDsl.Expr O [] Cd.R)
     (dCh : ReductionDsl.Expr O [] ch) (dOut : ReductionDsl.Expr O [] out)
@@ -1801,8 +1719,7 @@ private theorem reSampR2_guard_chDone_zero {Pr : Prop} [Decidable Pr]
     (h1 : (liftC (reSampI I f) E tbl (noStbl (reSampI I f)) (reSampC f R.chDone)).queries wt
       (fun _ => 0) = 0)
     (h2 : (liftC (reSampI I f) E tbl (noStbl (reSampI I f))
-      (reSampC f (dummyTwoStageRed
-        (I := I) (C := Cd) (rIn := rIn) (aOut := aOut) (rIn2 := rIn2)
+      (reSampC f (dummyTwoStageRed (I := I) (C := Cd) (rIn := rIn) (aOut := aOut) (rIn2 := rIn2)
         dAIn dR dCh dOut).chDone)).queries wt (fun _ => 0) = 0) :
     (liftC (reSampI I f) E tbl (noStbl (reSampI I f))
       (reSampR2 f (guardTwoStageRed Pr R dAIn dR dCh dOut)).chDone).queries wt (fun _ => 0) = 0 := by
@@ -1814,8 +1731,7 @@ private theorem reSampR2_guard_chDone_zero {Pr : Prop} [Decidable Pr]
 private theorem reSampR2_guard_handlePost_zero {Pr : Prop} [Decidable Pr]
     {S : Sig} {O : Ops S} {ι ι' κ : Type} {T : OracleSpec ι} {T' : OracleSpec ι'}
     {I : Iface S T} {f : SampFn I} {E : TEmbed T T'} {tbl : OpQTbl O T'}
-    {G : OracleSpec κ} {Cd : GameCodec S G}
-    {rIn aIn aOut ch rIn2 out : Ty S}
+    {G : OracleSpec κ} {Cd : GameCodec S G} {rIn aIn aOut ch rIn2 out : Ty S}
     (R : TwoStageCostedReduction O I G Cd rIn aIn aOut ch rIn2 out)
     (dAIn : ReductionDsl.Expr O [] aIn) (dR : ReductionDsl.Expr O [] Cd.R)
     (dCh : ReductionDsl.Expr O [] ch) (dOut : ReductionDsl.Expr O [] out)
@@ -1823,8 +1739,7 @@ private theorem reSampR2_guard_handlePost_zero {Pr : Prop} [Decidable Pr]
     (h1 : (liftC (reSampI I f) E tbl (noStbl (reSampI I f)) (reSampC f R.handlePost)).queries wt
       (fun _ => 0) = 0)
     (h2 : (liftC (reSampI I f) E tbl (noStbl (reSampI I f))
-      (reSampC f (dummyTwoStageRed
-        (I := I) (C := Cd) (rIn := rIn) (aOut := aOut) (rIn2 := rIn2)
+      (reSampC f (dummyTwoStageRed (I := I) (C := Cd) (rIn := rIn) (aOut := aOut) (rIn2 := rIn2)
         dAIn dR dCh dOut).handlePost)).queries wt (fun _ => 0) = 0) :
     (liftC (reSampI I f) E tbl (noStbl (reSampI I f))
       (reSampR2 f (guardTwoStageRed Pr R dAIn dR dCh dOut)).handlePost).queries wt
@@ -1834,35 +1749,6 @@ private theorem reSampR2_guard_handlePost_zero {Pr : Prop} [Decidable Pr]
   · rw [show guardTwoStageRed Pr R dAIn dR dCh dOut =
       dummyTwoStageRed dAIn dR dCh dOut by simp [guardTwoStageRed, hP]]; exact h2
 
-private theorem reSampR_totalQueries_le {S : Sig} {O : Ops S} {ι κ : Type}
-    {T : OracleSpec ι} (I : Iface S T) (f : SampFn I) {G : OracleSpec κ} {Cd : GameCodec S G}
-    {rIn aIn aOut out : Ty S} (R : CostedReduction O I G Cd rIn aIn aOut out) {q B : Nat}
-    (h : R.totalQueries (fun _ => 1) (fun _ => 0) q ≤ B) :
-    (reSampR f R).totalQueries (fun _ => 1) (fun _ => 0) q ≤ B :=
-  (totalQueries_reSampR f R (fun _ => 1) (fun _ => 0) q).trans_le h
-
-private theorem reSampR_totalCost_le {S : Sig} {O : Ops S} {ι κ : Type}
-    {T : OracleSpec ι} (I : Iface S T) (f : SampFn I) {G : OracleSpec κ} {Cd : GameCodec S G}
-    {rIn aIn aOut out : Ty S} (R : CostedReduction O I G Cd rIn aIn aOut out) {q B : Nat}
-    (h : R.totalCost q ≤ B) :
-    (reSampR f R).totalCost q ≤ B :=
-  (totalCost_reSampR f R q).trans_le h
-
-private theorem reSampR2_totalQueries_le {S : Sig} {O : Ops S} {ι κ : Type}
-    {T : OracleSpec ι} (I : Iface S T) (f : SampFn I) {G : OracleSpec κ} {Cd : GameCodec S G}
-    {rIn aIn aOut ch rIn2 out : Ty S} (R : TwoStageCostedReduction O I G Cd rIn aIn aOut ch rIn2 out)
-    {q B : Nat}
-    (h : R.totalQueries (fun _ => 1) (fun _ => 0) q ≤ B) :
-    (reSampR2 f R).totalQueries (fun _ => 1) (fun _ => 0) q ≤ B :=
-  (totalQueries_reSampR2 f R (fun _ => 1) (fun _ => 0) q).trans_le h
-
-private theorem reSampR2_totalCost_le {S : Sig} {O : Ops S} {ι κ : Type}
-    {T : OracleSpec ι} (I : Iface S T) (f : SampFn I) {G : OracleSpec κ} {Cd : GameCodec S G}
-    {rIn aIn aOut ch rIn2 out : Ty S} (R : TwoStageCostedReduction O I G Cd rIn aIn aOut ch rIn2 out)
-    {q B : Nat} (h : R.totalCost q ≤ B) :
-    (reSampR2 f R).totalCost q ≤ B :=
-  (totalCost_reSampR2 f R q).trans_le h
-
 omit [Inhabited Pt] [Zero Pt] [SampleableType Pt] in
 theorem prgRedZeroR_handlePost_zero {P : SessPrimArgs ℓ Pt} {idOf : Party → IdentityKey}
     {w : ℕ} {hw : 0 < w} (qR m : ℕ) (wt) :
@@ -1871,8 +1757,7 @@ theorem prgRedZeroR_handlePost_zero {P : SessPrimArgs ℓ Pt} {idOf : Party → 
       (reSampR2 (fsSampFn ℓ Pt w hw)
         ((fsCostedRedsInst (Pt := Pt) P.C protoSignalCodec ℓ P.encT idOf qR).prgRedZero m)).handlePost).queries
       wt (fun _ => 0) = 0 := by
-  dsimp only [fsCostedRedsInst]
-  exact reSampR2_guard_handlePost_zero _ _ _ _ _ wt rfl rfl
+  dsimp only [fsCostedRedsInst]; exact reSampR2_guard_handlePost_zero _ _ _ _ _ wt rfl rfl
 
 omit [Inhabited Pt] [Zero Pt] [SampleableType Pt] in
 theorem prgRedAuthR_handlePost_zero {P : SessPrimArgs ℓ Pt} {idOf : Party → IdentityKey}
@@ -1882,8 +1767,7 @@ theorem prgRedAuthR_handlePost_zero {P : SessPrimArgs ℓ Pt} {idOf : Party → 
       (reSampR2 (fsSampFn ℓ Pt w hw)
         ((fsCostedRedsInst (Pt := Pt) P.C protoSignalCodec ℓ P.encT idOf qR).prgRedAuth m)).handlePost).queries
       wt (fun _ => 0) = 0 := by
-  dsimp only [fsCostedRedsInst]
-  exact reSampR2_guard_handlePost_zero _ _ _ _ _ wt rfl rfl
+  dsimp only [fsCostedRedsInst]; exact reSampR2_guard_handlePost_zero _ _ _ _ _ wt rfl rfl
 
 omit [Inhabited Pt] [Zero Pt] [SampleableType Pt] in
 theorem multiRedR_handlePost_zero {P : SessPrimArgs ℓ Pt} {idOf : Party → IdentityKey}
@@ -1893,8 +1777,7 @@ theorem multiRedR_handlePost_zero {P : SessPrimArgs ℓ Pt} {idOf : Party → Id
       (reSampR2 (fsSampFn ℓ Pt w hw)
         ((fsCostedRedsInst (Pt := Pt) P.C protoSignalCodec ℓ P.encT idOf qR).multiRed la)).handlePost).queries
       wt (fun _ => 0) = 0 := by
-  dsimp only [fsCostedRedsInst]
-  exact reSampR2_guard_handlePost_zero _ _ _ _ _ wt rfl rfl
+  dsimp only [fsCostedRedsInst]; exact reSampR2_guard_handlePost_zero _ _ _ _ _ wt rfl rfl
 
 omit [Inhabited Pt] [Zero Pt] [SampleableType Pt] in
 theorem multiRedAuthR_handlePost_zero {P : SessPrimArgs ℓ Pt} {idOf : Party → IdentityKey}
@@ -1904,8 +1787,7 @@ theorem multiRedAuthR_handlePost_zero {P : SessPrimArgs ℓ Pt} {idOf : Party �
       (reSampR2 (fsSampFn ℓ Pt w hw)
         ((fsCostedRedsInst (Pt := Pt) P.C protoSignalCodec ℓ P.encT idOf qR).multiRedAuth la)).handlePost).queries
       wt (fun _ => 0) = 0 := by
-  dsimp only [fsCostedRedsInst]
-  exact reSampR2_guard_handlePost_zero _ _ _ _ _ wt rfl rfl
+  dsimp only [fsCostedRedsInst]; exact reSampR2_guard_handlePost_zero _ _ _ _ _ wt rfl rfl
 
 omit [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt] in
 private theorem liftRestRed2_advCls_bound {ιW κ : Type} {W : OracleSpec ιW}
@@ -1949,8 +1831,8 @@ private theorem fsInstAdv1SimRW_to_simW {P : SessPrimArgs ℓ Pt} {ιW κ : Type
   obtain ⟨hQ', hG⟩ := hK X hX
   exact ⟨hQ', hG, liftRed_advCls_queryBound (I := reSampI I f) _
     (fsTblAdv_one_le_cost P.C P.encT _) (fsTblAdv_advCls0_false P.C P.encT _) hIU
-    (reSampR f R) (reSampR_totalQueries_le I f R hQ) (reSampR_totalCost_le I f R hC)
-    (fun _ => X) () (fun _ => hQ')⟩
+    (reSampR f R) ((totalQueries_reSampR f R _ _ qF).trans_le hQ)
+    ((totalCost_reSampR f R qF).trans_le hC) (fun _ => X) () (fun _ => hQ')⟩
 
 private theorem fsInstCoin2SimRW_to_simRW {P : SessPrimArgs ℓ Pt} {κ : Type}
     {G : OracleSpec κ} {g : GameWireCodec G} {Cd : GameCodec (atomicSig ℓ Pt) G}
@@ -1979,7 +1861,7 @@ private theorem fsInstCoin2SimRW_to_simRW {P : SessPrimArgs ℓ Pt} {κ : Type}
   exact ⟨hG, hQT, liftRed2_coinCls_queryBound (I := coinOnlyBaseIfaceR ℓ Pt w hw)
     Empty.elim _ (fsTblCoin_one_le_cost P.C P.encT) (coinOnlyBaseIface_fwdU ℓ Pt)
     (reSampR2 (fsSampFn ℓ Pt w hw) R) hChDone hPost
-    (reSampR2_totalCost_le (coinOnlyBaseIface ℓ Pt) (fsSampFn ℓ Pt w hw) R hC) (fun _ => X) rc⟩
+    ((totalCost_reSampR2 (fsSampFn ℓ Pt w hw) R qF).trans_le hC) (fun _ => X) rc⟩
 
 private theorem fsInstAdv2SimRW_to_simW {P : SessPrimArgs ℓ Pt} {ιW κ : Type} {W : OracleSpec ιW}
     [BitCodec W.Domain] [BitCodec (Σ t : W.Domain, W.Range t)] [∀ t, Inhabited (W t)]
@@ -2014,7 +1896,8 @@ private theorem fsInstAdv2SimRW_to_simW {P : SessPrimArgs ℓ Pt} {ιW κ : Type
     (liftRed2_advCls_queryBound (I := reSampI I f) _
       (fsTblAdv_one_le_cost P.C P.encT _) (fsTblAdv_advCls0_false P.C P.encT _) hIU
       (reSampR2 f R) hChDone hPost
-      (reSampR2_totalQueries_le I f R hQ) (reSampR2_totalCost_le I f R hC) (fun _ => X) ())⟩
+      ((totalQueries_reSampR2 f R _ _ qF).trans_le hQ)
+      ((totalCost_reSampR2 f R qF).trans_le hC) (fun _ => X) ())⟩
 
 theorem FsInstSimRW.toFsCompileSimRW {idOf : Party → IdentityKey} {P : SessPrimArgs ℓ Pt}
     {WF : WFits Pt ℓ} {w : ℕ} {hw : 0 < w} {qR : ℕ} (qep : ℕ)

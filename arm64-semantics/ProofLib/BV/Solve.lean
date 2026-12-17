@@ -24,7 +24,8 @@ public meta import ProofLib.BV.Addr
 
 - **Layer / Role**: Untrusted bitvector proof automation (`ProofLib:Proof`, zero extra axioms).
 - **Purpose**: Exports `bv_norm`, `bv_arith`, `bv_solve_fast`, and the tiered kernel solver `bv_solve`:
-  - **Tier 0**: closed ground (`rfl` / `decide +kernel`).
+  - **Tier 0**: `BitVec`-safe `rfl` (`tryFastRfl?`) / closed ground `decide +kernel`.
+  - **Tier 0b**: `< 1 ms` zero-`LCtx` reflective affine `BitVec w` equality (`tryCloseBvAffineEq?`).
   - **Tier 1**: domain normalization (`bv_norm` with `@[bv_norm]` + concrete-mask simprocs).
   - **Tier 2**: width-independent bitwise extensionality (`bv_bits`).
   - **Tier 3**: modular arithmetic & E-graph (`grind` / `bv_omega`).
@@ -36,11 +37,64 @@ public meta import ProofLib.BV.Addr
 
 set_option autoImplicit false
 
+public section
+
+namespace AtomSep.BV
+
+/-- Normalize `(BitVec.ofNat w (2 ^ k - 1) &&& x).toNat` to `x.toNat % 2 ^ k` (`k ≤ w`). -/
+theorem toNat_two_pow_sub_one_and {w k : Nat} (x : BitVec w) (hk : k ≤ w) :
+    (BitVec.ofNat w (2 ^ k - 1) &&& x).toNat = x.toNat % 2 ^ k := by
+  rw [BitVec.and_comm]
+  exact toNat_and_two_pow_sub_one x hk
+
+attribute [bv_norm]
+  BitVec.shiftLeft_eq'
+  BitVec.ushiftRight_eq'
+  AtomSep.BV.toNat_and_two_pow_sub_one
+  AtomSep.BV.toNat_two_pow_sub_one_and
+
+end AtomSep.BV
+
+end
+
 public meta section
 
 namespace AtomSep.BV
 
 open Lean Meta Elab Tactic
+
+/-- Simproc: rewrite `BitVec.setWidth v m` for any concrete `BitVec` literal `m` and concrete
+    target width `v` directly to `BitVec.ofNat v (m.toNat % 2 ^ v)`. -/
+simproc_decl bvSetWidthLitSimproc (BitVec.setWidth _ _) := fun e => do
+  unless e.isAppOfArity ``BitVec.setWidth 3 do return .continue
+  let vExpr := e.getArg! 1
+  let mExpr := e.getArg! 2
+  let some v ← getNatValue? vExpr | return .continue
+  if v > 256 then return .continue
+  let some ⟨_, bv⟩ ← evalConcreteBV? mExpr | return .continue
+  let resVal := bv.toNat % (1 <<< v)
+  let res := mkApp2 (mkConst ``BitVec.ofNat) vExpr (mkNatLit resVal)
+  let prf ← mkKernelDecideProof (← mkEq e res)
+  return .done { expr := res, proof? := some prf }
+
+/-- Simproc: rewrite `(BitVec.setWidth v x).toNat` to `x.toNat` whenever `w ≤ v` is concrete,
+    before the general `BitVec.toNat_setWidth` fallback leaves `% 2 ^ v`. -/
+simproc_decl bvSetWidthToNatSimproc (BitVec.toNat _) := fun e => do
+  unless e.isAppOfArity ``BitVec.toNat 2 do return .continue
+  let arg := e.appArg!
+  unless arg.isAppOfArity ``BitVec.setWidth 3 do return .continue
+  let wExpr := arg.getArg! 0
+  let vExpr := arg.getArg! 1
+  let x := arg.getArg! 2
+  let some w ← getNatValue? wExpr | return .continue
+  let some v ← getNatValue? vExpr | return .continue
+  unless w ≤ v do return .continue
+  let hle ← mkKernelDecideProof (← mkAppM ``LE.le #[wExpr, vExpr])
+  let prf := mkAppN (mkConst ``BitVec.toNat_setWidth_of_le) #[wExpr, vExpr, x, hle]
+  let res := mkApp2 (mkConst ``BitVec.toNat) wExpr x
+  return .visit { expr := res, proof? := some prf }
+
+attribute [bv_norm] bvSetWidthLitSimproc bvSetWidthToNatSimproc
 
 /-- When `true`, `bv_solve` logs which tier closed the goal and its elapsed wall time. -/
 register_option proofLib.bv.trace : Bool := {
@@ -67,7 +121,14 @@ register_option proofLib.bv.useSmt : Bool := {
 /-- Normalize `BitVec` width casts, AArch64 `AddWithCarry` flags, Hacker's Delight identities,
     widening multiplies, and concrete power-of-two masks across target and hypotheses. -/
 def bvNormCore : TacticM Unit := do
-  evalTactic (← `(tactic| try simp only [bv_norm] at *))
+  evalTactic (← `(tactic|
+    try simp only [bv_norm] at *))
+  if (← getGoals).isEmpty then return
+  evalTactic (← `(tactic|
+    try simp (discharger := assumption) only [
+      AtomSep.BV.toNat_and_two_pow_sub_one,
+      AtomSep.BV.toNat_two_pow_sub_one_and,
+      AtomSep.BV.bv_toNat_setWidth_of_le] at *))
 
 elab "bv_norm" : tactic => bvNormCore
 
@@ -279,11 +340,139 @@ private def saturatePowAndMulBounds : TacticM Unit := do
       restoreState s
   replaceMainGoal [mvar]
 
-/-! ## 3. `bv_arith` Tactic -/
+/-! ## 3. Heartbeat Caps, Goal Predicates, & `bv_arith` Tactic -/
+
+/-- Default tight heartbeat cap (in Lean `maxHeartbeats` units) for `grind` calls inside
+    `bv_solve` Tiers 3b–4b so failing `grind` searches fall through promptly to `bv_kernel`. -/
+private def bvSolveGrindMaxHB : Nat := 15000
+
+/-- Heartbeat cap for `grind` on goals containing non-linear bitwise operations (`&&&`, `|||`,
+    `^^^`, etc.): large enough for congruence and wrapper-projection reduction (e.g. `match`/
+    `List.getElem?` around `0#64 ||| x`) while still failing over promptly to `bv_kernel`. -/
+private def bvSolveBitwiseGrindMaxHB : Nat := 15000
+
+/-- Return `true` if `e` contains non-linear bitwise operations (`&&&`, `|||`, `^^^`,
+    `extractLsb'`, `sshiftRight`, `rotateLeft`, `rotateRight`) where linear solvers are unproductive. -/
+private partial def hasNonLinearBitwiseOp (e : Expr) : Bool :=
+  let rec go (cur : Expr) : Bool :=
+    if cur.isAppOf ``HAnd.hAnd || cur.isAppOf ``BitVec.and ||
+       cur.isAppOf ``HOr.hOr || cur.isAppOf ``BitVec.or ||
+       cur.isAppOf ``HXor.hXor || cur.isAppOf ``BitVec.xor ||
+       cur.isAppOf ``BitVec.extractLsb' || cur.isAppOf ``BitVec.sshiftRight ||
+       cur.isAppOf ``BitVec.rotateLeft || cur.isAppOf ``BitVec.rotateRight then
+      true
+    else
+      match cur with
+      | .app f x => go f || go x
+      | .lam _ d b _ => go d || go b
+      | .forallE _ d b _ => go d || go b
+      | .letE _ t v b _ => go t || go v || go b
+      | .mdata _ inner => go inner
+      | .proj _ _ inner => go inner
+      | _ => false
+  go e
+
+/-- Return `true` if `e` contains bitwise OR (`|||` / `BitVec.or`). -/
+private partial def hasOrOp (e : Expr) : Bool :=
+  let rec go (cur : Expr) : Bool :=
+    if cur.isAppOf ``HOr.hOr || cur.isAppOf ``BitVec.or then
+      true
+    else
+      match cur with
+      | .app f x => go f || go x
+      | .lam _ d b _ => go d || go b
+      | .forallE _ d b _ => go d || go b
+      | .letE _ t v b _ => go t || go v || go b
+      | .mdata _ inner => go inner
+      | .proj _ _ inner => go inner
+      | _ => false
+  go e
+
+/-- Run `tac` with a dedicated heartbeat cap (in Lean `maxHeartbeats` units).
+    Catches both ordinary tactic errors and local `maxHeartbeat` runtime exceptions,
+    restores tactic state and message log, and returns `true` iff `tac` closes all goals
+    cleanly with no new error messages. -/
+private def tryWithHeartbeats (maxHB : Nat) (tac : TacticM Unit) : TacticM Bool := do
+  let s ← saveState
+  let msgs ← Core.getMessageLog
+  let prevErrCount : Nat := msgs.toList.foldl (fun acc m => if m.severity == .error then acc + 1 else acc) 0
+  let curr ← IO.getNumHeartbeats
+  let ctx0 ← readThe Core.Context
+  let outerMax := ctx0.toCold.maxHeartbeats
+  let outerInit := ctx0.toCold.initHeartbeats
+  if outerMax > 0 && curr - outerInit ≥ outerMax then
+    return false
+  let localLim := maxHB * 1000
+  let rem := if outerMax == 0 then localLim else outerMax - (curr - outerInit)
+  let cappedLocally := outerMax == 0 || localLim < rem
+  let cap := Nat.min rem localLim
+  if cap == 0 then
+    return false
+  let ok ←
+    MonadRuntimeException.tryCatchRuntimeEx
+      (do
+        withOptions (fun opts => maxHeartbeats.set opts (cap / 1000)) do
+          withTheReader Core.Context
+            (fun ctx => { ctx with toCold := { ctx.toCold with initHeartbeats := curr, maxHeartbeats := cap } }) do
+            try
+              withoutRecover tac
+              let curMsgs ← Core.getMessageLog
+              let curErrCount : Nat := curMsgs.toList.foldl (fun acc m => if m.severity == .error then acc + 1 else acc) 0
+              if curErrCount > prevErrCount then
+                return false
+              return (← getGoals).isEmpty
+            catch _ =>
+              return false)
+      (fun ex => do
+        restoreState s
+        Core.setMessageLog msgs
+        if ex.isInterrupt then
+          throw ex
+        if ex.isMaxHeartbeat && !cappedLocally then
+          throw ex
+        return false)
+  if ok then
+    return true
+  else
+    restoreState s
+    Core.setMessageLog msgs
+    return false
+
+/-- Run `grind` under a tight local heartbeat cap so failing searches fall through quickly. -/
+private def tryGrindCapped (maxHB : Nat := bvSolveGrindMaxHB) : TacticM Bool := do
+  tryWithHeartbeats maxHB (evalTactic (← `(tactic| grind)))
+
+/-- Snapshot the main goal's `(mvarId, target, non-impl hypothesis types)` to detect no-op passes. -/
+private def snapshotMainGoal : TacticM (MVarId × Expr × Array Expr) := do
+  let g ← getMainGoal
+  g.withContext do
+    let tgt ← instantiateMVars (← g.getType)
+    let mut hyps : Array Expr := #[]
+    for ldecl in ← getLCtx do
+      if ldecl.isImplementationDetail then continue
+      hyps := hyps.push (← instantiateMVars ldecl.type)
+    return (g, tgt, hyps)
+
+/-- Return `true` iff the goal list or the single main goal's target/hypotheses changed since `snap`. -/
+private def mainGoalChangedFrom (snap : MVarId × Expr × Array Expr) : TacticM Bool := do
+  let gs ← getGoals
+  if gs.length != 1 then return true
+  let (g0, tgt0, hyps0) := snap
+  let g1 := gs.head!
+  if g1 == g0 then return false
+  g1.withContext do
+    let tgt1 ← instantiateMVars (← g1.getType)
+    if tgt1 != tgt0 then return true
+    let mut hyps1 : Array Expr := #[]
+    for ldecl in ← getLCtx do
+      if ldecl.isImplementationDetail then continue
+      hyps1 := hyps1.push (← instantiateMVars ldecl.type)
+    return hyps1 != hyps0
 
 /-- Lower `BitVec` equalities, signed/unsigned comparisons, shifts, and concrete masks to
-    `Nat`/`Int` linear arithmetic and close via `omega` / `grind`. -/
-def bvArithCore : TacticM Unit := do
+    `Nat`/`Int` linear arithmetic and close via `omega` / `grind`. When `grindCap?` is set,
+    each internal `grind` call runs under that heartbeat cap. -/
+def bvArithCore (grindCap? : Option Nat := none) : TacticM Unit := do
   evalTactic (← `(tactic| intros))
   evalTactic (← `(tactic| try simp only [bv_norm] at *))
   if (← getGoals).isEmpty then return
@@ -295,9 +484,24 @@ def bvArithCore : TacticM Unit := do
   evalTactic (← `(tactic|
     try simp only [
       BitVec.slt_eq_decide, BitVec.sle_eq_decide, BitVec.le_def, BitVec.lt_def,
+      BitVec.saddOverflow_eq, BitVec.msb_eq_toInt,
       decide_eq_true_iff, decide_eq_false_iff_not,
       bv_norm] at *))
   if (← getGoals).isEmpty then return
+  let closeOneArith : TacticM Unit := do
+    let s ← saveState
+    try
+      evalTactic (← `(tactic| omega))
+      if (← getGoals).isEmpty then return
+      restoreState s
+    catch _ =>
+      restoreState s
+    match grindCap? with
+    | some cap =>
+      unless ← tryGrindCapped cap do
+        throwError "bv_arith: capped grind failed"
+    | none =>
+      evalTactic (← `(tactic| grind))
   -- Helper: finish after lowering `.toNat` / `.toInt`.
   let finishArith : TacticM Unit := do
     evalTactic (← `(tactic|
@@ -309,11 +513,42 @@ def bvArithCore : TacticM Unit := do
         Nat.shiftRight_eq_div_pow, Nat.shiftLeft_eq,
         AtomSep.BV.nat_div_mod_eq_mod_div] at *))
     if (← getGoals).isEmpty then return
-    evalTactic (← `(tactic|
-      first
-      | omega
-      | grind
-      | ((repeat (first | split at * | split)); all_goals (first | omega | grind))))
+    -- 1. Try cheap `omega` before splitting or invoking `grind`.
+    let sOm ← saveState
+    try
+      evalTactic (← `(tactic| omega))
+      if (← getGoals).isEmpty then return
+      restoreState sOm
+    catch _ =>
+      restoreState sOm
+    -- 2. If `split` applies (e.g. `BitVec.toInt_eq_toNat_cond` `if`s), split all subgoals and
+    --    try `omega` first on each branch before falling back to `grind`.
+    let sSplit ← saveState
+    let didSplit ←
+      try
+        evalTactic (← `(tactic| (first | split at * | split)))
+        evalTactic (← `(tactic| repeat (any_goals (first | split at * | split))))
+        pure true
+      catch _ =>
+        restoreState sSplit
+        pure false
+    if didSplit then
+      let gs ← getGoals
+      let mut rem : List MVarId := []
+      for g in gs do
+        setGoals [g]
+        closeOneArith
+        rem := rem ++ (← getGoals)
+      setGoals rem
+      if (← getGoals).isEmpty then return
+      restoreState sSplit
+    -- 3. No `split` applied (or split failed): run `grind` at most once (never twice).
+    match grindCap? with
+    | some cap =>
+      unless ← tryGrindCapped cap do
+        throwError "bv_arith: capped grind failed"
+    | none =>
+      evalTactic (← `(tactic| grind))
   -- If goal is `a = b` on `BitVec w`, try `BitVec.eq_of_toNat_eq` first, then `BitVec.eq_of_toInt_eq`.
   let mvar ← getMainGoal
   let target ← mvar.withContext do whnf (← mvar.getType)
@@ -342,15 +577,10 @@ elab "bv_arith" : tactic => bvArithCore
 
 /-! ## 4. Tiered Kernel Solver (`bv_solve`) -/
 
-/-- Return `true` if `e` contains non-linear bitwise operations (`&&&`, `|||`, `^^^`,
-    `extractLsb'`, `sshiftRight`, `rotateLeft`, `rotateRight`) where `bv_omega` is unproductive. -/
-private partial def hasNonLinearBitwiseOp (e : Expr) : Bool :=
+/-- Return `true` if `e` contains `Arm64.evalBitfield` or `Arm64.ConditionHolds`. -/
+private partial def hasEvalBitfieldOrFlags (e : Expr) : Bool :=
   let rec go (cur : Expr) : Bool :=
-    if cur.isAppOf ``HAnd.hAnd || cur.isAppOf ``BitVec.and ||
-       cur.isAppOf ``HOr.hOr || cur.isAppOf ``BitVec.or ||
-       cur.isAppOf ``HXor.hXor || cur.isAppOf ``BitVec.xor ||
-       cur.isAppOf ``BitVec.extractLsb' || cur.isAppOf ``BitVec.sshiftRight ||
-       cur.isAppOf ``BitVec.rotateLeft || cur.isAppOf ``BitVec.rotateRight then
+    if cur.isConstOf ``Arm64.evalBitfield || cur.isConstOf ``Arm64.ConditionHolds then
       true
     else
       match cur with
@@ -363,60 +593,250 @@ private partial def hasNonLinearBitwiseOp (e : Expr) : Bool :=
       | _ => false
   go e
 
-/-- Run `tac` with a dedicated heartbeat cap (in Lean `maxHeartbeats` units).
-    Catches both ordinary tactic errors and local `maxHeartbeat` runtime exceptions,
-    restores tactic state and message log, and returns `false` if `tac` fails or leaves open goals. -/
+/-- Return `true` if the main goal's target or any local hypothesis contains
+    `Arm64.evalBitfield` or `Arm64.ConditionHolds`. -/
+private def goalHasEvalBitfieldOrFlags : TacticM Bool := do
+  let mvar ← getMainGoal
+  mvar.withContext do
+    if hasEvalBitfieldOrFlags (← instantiateMVars (← mvar.getType)) then
+      return true
+    for ldecl in ← getLCtx do
+      if ldecl.isImplementationDetail then continue
+      if hasEvalBitfieldOrFlags (← instantiateMVars ldecl.type) then
+        return true
+    return false
+
+/-- Run `tac` with a dedicated heartbeat cap (in Lean `maxHeartbeats` units), optionally
+    logging the winning tier and elapsed wall time when `proofLib.bv.trace` is enabled. -/
 private def tryTier (tierName : String) (maxHB : Nat) (tac : TacticM Unit) : TacticM Bool := do
-  let s ← saveState
-  let msgs ← Core.getMessageLog
-  let prevErrCount : Nat := msgs.toList.foldl (fun acc m => if m.severity == .error then acc + 1 else acc) 0
-  let curr ← IO.getNumHeartbeats
-  let ctx0 ← readThe Core.Context
-  let outerMax := ctx0.toCold.maxHeartbeats
-  let outerInit := ctx0.toCold.initHeartbeats
-  if outerMax > 0 && curr - outerInit ≥ outerMax then
-    return false
-  let localLim := maxHB * 1000
-  let rem := if outerMax == 0 then localLim else outerMax - (curr - outerInit)
-  let cappedLocally := outerMax == 0 || localLim < rem
-  let cap := Nat.min rem localLim
-  if cap == 0 then
-    return false
   let startNs ← IO.monoNanosNow
-  let ok ←
-    MonadRuntimeException.tryCatchRuntimeEx
-      (do
-        withOptions (fun opts => maxHeartbeats.set opts (cap / 1000)) do
-          withTheReader Core.Context
-            (fun ctx => { ctx with toCold := { ctx.toCold with initHeartbeats := curr, maxHeartbeats := cap } }) do
-            try
-              withoutRecover tac
-              let curMsgs ← Core.getMessageLog
-              let curErrCount : Nat := curMsgs.toList.foldl (fun acc m => if m.severity == .error then acc + 1 else acc) 0
-              if curErrCount > prevErrCount then
-                return false
-              return (← getGoals).isEmpty
-            catch _ =>
-              return false)
-      (fun ex => do
-        restoreState s
-        Core.setMessageLog msgs
-        if ex.isInterrupt then
-          throw ex
-        if ex.isMaxHeartbeat && !cappedLocally then
-          throw ex
-        return false)
-  if ok then
+  if ← tryWithHeartbeats maxHB tac then
     if proofLib.bv.trace.get (← getOptions) then
       let elapsedMs := (← IO.monoNanosNow) - startNs
       let ms := elapsedMs / 1000000
       let tenths := (elapsedMs % 1000000) / 100000
       logInfo m!"[bv_solve] closed by {tierName} in {ms}.{tenths} ms"
     return true
-  else
+  return false
+
+/-- Collect all free variable IDs occurring in `e`. -/
+private def collectExprFVars (e : Expr) : Array FVarId :=
+  (Lean.collectFVars {} e).fvarIds
+
+/-- Introduce leading universal binders, `let` bindings, and non-negation implications without
+    unpacking `¬P` into `P ⊢ False`. -/
+private partial def introSafeForBv8Decide : TacticM Unit := do
+  let mvar ← getMainGoal
+  let tgt ← mvar.withContext do instantiateMVars (← mvar.getType)
+  if tgt.isLet ||
+      (tgt.isForall && !(tgt.isArrow && tgt.bindingBody!.isConstOf ``False) && !tgt.isAppOf ``Not) then
+    let (_, mvar') ← mvar.intro1
+    replaceMainGoal [mvar']
+    introSafeForBv8Decide
+
+/-- Zeta-unfold `let`-bound local declarations whose types are NOT `BitVec w` (`w ≤ 8`), leaving
+    small-width `let`-bound `BitVec w` FVars abstracted. -/
+private def zetaNonSmallBitVecLets (lctx : LocalContext) (e : Expr) : MetaM Expr := do
+  let mut cur := e
+  for _ in [:4] do
+    let fvs := collectExprFVars cur
+    let mut changed := false
+    for fv in fvs do
+      let some ldecl := lctx.find? fv | continue
+      let some val := ldecl.value? | continue
+      let isSmallBv ← match ← isConcreteBitVecType? ldecl.type with
+        | some w => pure (decide (w ≤ 8))
+        | none => pure false
+      if !isSmallBv then
+        let next := cur.replaceFVarId fv val
+        if next != cur then
+          cur := next
+          changed := true
+    if !changed then break
+  return cur
+
+/-- Replace a target small-`BitVec` FVar (if present) and/or its defining expression (if present)
+    with `freshB`. -/
+private def abstractBv8Target (e : Expr) (bFVar? : Option FVarId) (bVal? : Option Expr)
+    (freshB : Expr) : Expr :=
+  let e1 := match bFVar? with
+    | some fv => e.replaceFVarId fv freshB
+    | none => e
+  match bVal? with
+  | some val =>
+    if val.isFVar then e1
+    else e1.replace fun sub => if sub == val then some freshB else none
+  | none => e1
+
+/-- True if `nm` is an algebraic/bitwise `BitVec` operator rather than a leaf byte-producing term
+    (such as `GetElem.getElem`, `List.getD`, or a user function). -/
+private def isPureBvOpHead (nm : Name) : Bool :=
+  nm == ``HAdd.hAdd || nm == ``HSub.hSub || nm == ``HMul.hMul || nm == ``HDiv.hDiv ||
+  nm == ``HMod.hMod || nm == ``HAnd.hAnd || nm == ``HOr.hOr || nm == ``HXor.hXor ||
+  nm == ``HShiftLeft.hShiftLeft || nm == ``HShiftRight.hShiftRight ||
+  nm == ``Complement.complement || nm == ``Neg.neg ||
+  nm == ``BitVec.add || nm == ``BitVec.sub || nm == ``BitVec.mul || nm == ``BitVec.udiv ||
+  nm == ``BitVec.umod || nm == ``BitVec.and || nm == ``BitVec.or || nm == ``BitVec.xor ||
+  nm == ``BitVec.not || nm == ``BitVec.neg || nm == ``BitVec.ofNat || nm == ``BitVec.ofInt ||
+  nm == ``OfNat.ofNat || nm == ``BitVec.setWidth || nm == ``BitVec.zeroExtend ||
+  nm == ``BitVec.signExtend || nm == ``BitVec.truncate || nm == ``BitVec.extractLsb'
+
+/-- Collect candidate non-FVar small-`BitVec` (`w ≤ 8`) leaf subterms containing FVars (e.g.
+    `inBytes[h0.pos + 1]`) so `tryBv8DecideCore` can abstract a single byte expression directly. -/
+private partial def findBv8SubtermCandidates (e : Expr) : MetaM (Array (Expr × Expr)) := do
+  let mut out : Array (Expr × Expr) := #[]
+  let rec go (cur : Expr) (acc : Array (Expr × Expr)) : MetaM (Array (Expr × Expr)) := do
+    if acc.size ≥ 4 then return acc
+    let c := cur.cleanupAnnotations
+    if !c.hasFVar || c.hasLooseBVars then return acc
+    if !c.isFVar then
+      let headPure := match c.getAppFn.constName? with
+        | some nm => isPureBvOpHead nm
+        | none => false
+      if !headPure then
+        try
+          let ty ← inferType c
+          if let some w ← isConcreteBitVecType? ty then
+            if w ≤ 8 then
+              if acc.any (fun (prev, _) => prev == c) then
+                return acc
+              return acc.push (c, ty)
+        catch _ => Pure.pure ()
+    match c with
+    | .app f a =>
+      let acc ← go f acc
+      go a acc
+    | .proj _ _ b => go b acc
+    | _ => return acc
+  go e out
+
+/-- Attempt to close `mvar` (with target `tgt` and zeta-expanded target `tgtZ`) by abstracting
+    `(bExpr, bTy, bFVar?, bVal?)` into a fresh `BitVec w` (`w ≤ 8`) variable in an empty local
+    context and running `decide +kernel`. -/
+private def tryCloseSingleBv8Candidate (mvar : MVarId) (tgt tgtZ : Expr)
+    (bExpr bTy : Expr) (bFVar? : Option FVarId) (bVal? : Option Expr) : TacticM Bool := do
+  let lctx ← getLCtx
+  let closedAndHyps? ← withLocalDeclD `b bTy fun freshB => do
+    let tgtA := abstractBv8Target tgtZ bFVar? bVal? freshB
+    let tgtAFVs := collectExprFVars tgtA
+    if tgtAFVs.any (· != freshB.fvarId!) then
+      return none
+    if (← synthInstance? (← mkAppM ``Decidable #[tgtA])).isNone then
+      return none
+    let mut hypFVars : Array FVarId := #[]
+    let mut hypTypesA : Array Expr := #[]
+    for ldecl in lctx do
+      if ldecl.isImplementationDetail || ldecl.isLet then continue
+      if bFVar? == some ldecl.fvarId then continue
+      if hypFVars.size ≥ 16 then break
+      let hty ← instantiateMVars ldecl.type
+      if hty.hasMVar then continue
+      if !(← Meta.isProp hty) then continue
+      let htyZ ← zetaNonSmallBitVecLets lctx hty
+      let htyA := abstractBv8Target htyZ bFVar? bVal? freshB
+      let hfvs := collectExprFVars htyA
+      if !hfvs.isEmpty && hfvs.all (· == freshB.fvarId!) then
+        if (← synthInstance? (← mkAppM ``Decidable #[htyA])).isSome then
+          hypFVars := hypFVars.push ldecl.fvarId
+          hypTypesA := hypTypesA.push htyA
+    let mut body := tgtA
+    for i in [0:hypTypesA.size] do
+      let idx := hypTypesA.size - 1 - i
+      body := mkForall `_ .default hypTypesA[idx]! body
+    let closedProp ← mkForallFVars #[freshB] body
+    if closedProp.hasFVar || closedProp.hasMVar then
+      return none
+    return some (closedProp, hypFVars)
+  let some (closedProp, hypFVars) := closedAndHyps? | return false
+  let s ← saveState
+  try
+    let auxPrf ← Meta.withLCtx {} {} do
+      let auxMv ← mkFreshExprSyntheticOpaqueMVar closedProp
+      let rem ← Tactic.run auxMv.mvarId! do
+        evalTactic (← `(tactic| simp only [AtomSep.BV.forall_bitVec_iff_fin]))
+        evalTactic (← `(tactic| decide +kernel))
+      unless rem.isEmpty do throwError "bv8_decide: decide +kernel failed"
+      instantiateMVars auxMv
+    let prf := mkAppN auxPrf (#[bExpr] ++ hypFVars.map mkFVar)
+    unless ← isDefEq (← inferType prf) tgt do
+      restoreState s
+      return false
+    mvar.assign prf
+    return true
+  catch _ =>
     restoreState s
-    Core.setMessageLog msgs
     return false
+
+/-- Fast 1-variable `BitVec w` (`w ≤ 8`, ≤ 256 states) exhaustive `decide +kernel` closer.
+    Works inside arbitrary crowded proof contexts (including spatial hypotheses and `let`-bound
+    `BitVec w` declarations such as `let b := bs[i]`, or direct byte-indexing subterms) by
+    proving `∀ b : BitVec w, H₁ b → ... → target b` in an empty local context over ONLY the
+    decidable pure hypotheses whose free variables reduce to `{b}`. -/
+private def tryBv8DecideCore : TacticM Unit := do
+  introSafeForBv8Decide
+  if (← getGoals).isEmpty then return
+  let mvar ← getMainGoal
+  let closed ← mvar.withContext do
+    let lctx ← getLCtx
+    let tgt ← instantiateMVars (← mvar.getType)
+    if tgt.hasMVar then throwError "bv8_decide: target has metavariables"
+    let tgtZ ← zetaNonSmallBitVecLets lctx tgt
+    let tgtFVars := collectExprFVars tgtZ
+    let mut bvVar? : Option (FVarId × Expr × Option Expr) := none
+    let mut hasOtherVar := false
+    for fv in tgtFVars do
+      let some ldecl := lctx.find? fv | hasOtherVar := true; break
+      if ← Meta.isProp ldecl.type then
+        hasOtherVar := true; break
+      if let some w ← isConcreteBitVecType? ldecl.type then
+        if w ≤ 8 then
+          match bvVar? with
+          | none => bvVar? := some (fv, ldecl.type, ldecl.value?)
+          | some _ => hasOtherVar := true; break
+        else
+          hasOtherVar := true; break
+      else
+        hasOtherVar := true; break
+    -- Path 1: single `BitVec w` (`w ≤ 8`) FVar (plain or `let`-bound) in target.
+    if !hasOtherVar then
+      if let some (bFVar, bTy, bVal?) := bvVar? then
+        if ← tryCloseSingleBv8Candidate mvar tgt tgtZ (mkFVar bFVar) bTy (some bFVar) bVal? then
+          return true
+        throwError "bv8_decide: decide +kernel failed"
+      else
+        -- Zero-FVar target (e.g. `False`): try small `BitVec` variables (including `let`s) in `lctx`.
+        let mut cands : Array (FVarId × Expr × Option Expr) := #[]
+        for ldecl in lctx do
+          if ldecl.isImplementationDetail then continue
+          if let some w ← isConcreteBitVecType? ldecl.type then
+            if w ≤ 8 then cands := cands.push (ldecl.fvarId, ldecl.type, ldecl.value?)
+        for (bFVar, bTy, bVal?) in cands.reverse.extract 0 4 do
+          if ← tryCloseSingleBv8Candidate mvar tgt tgtZ (mkFVar bFVar) bTy (some bFVar) bVal? then
+            return true
+        throwError "bv8_decide: no small BitVec variable closed target"
+    -- Path 2: target mentions the RHS of a `let`-bound `BitVec w` (`w ≤ 8`) decl, or directly
+    -- mentions a unique byte-valued subterm (e.g. `bs[i]`).
+    let mut triedExprs : Array Expr := #[]
+    for ldecl in lctx do
+      if ldecl.isImplementationDetail then continue
+      let some val := ldecl.value? | continue
+      if val.isFVar then continue
+      if let some w ← isConcreteBitVecType? ldecl.type then
+        if w ≤ 8 then
+          if (tgtZ.find? (· == val)).isSome then
+            triedExprs := triedExprs.push val
+            if ← tryCloseSingleBv8Candidate mvar tgt tgtZ (mkFVar ldecl.fvarId) ldecl.type
+                (some ldecl.fvarId) (some val) then
+              return true
+    let subCands ← findBv8SubtermCandidates tgtZ
+    for (subExpr, subTy) in subCands do
+      if triedExprs.any (· == subExpr) then continue
+      if ← tryCloseSingleBv8Candidate mvar tgt tgtZ subExpr subTy none (some subExpr) then
+        return true
+    return false
+  unless closed do
+    throwError "bv8_decide: could not abstract target to a single small BitVec variable"
+  setGoals []
 
 /-- Prune the main goal's local context to FVars reachable from the goal and relevant compact
     non-spatial `Prop` hypotheses, recording whether any `Prop` hypothesis was dropped. -/
@@ -429,8 +849,37 @@ private def pruneMainGoalForBvSolve (didPruneRef : IO.Ref Bool) (maxHyps : Nat :
   if g' != g then
     replaceMainGoal [g']
 
+/-- Strip spatial/program/VDec hypotheses from the main goal while keeping ALL pure `Prop`
+    hypotheses (no 32-hyp cap), used by the full-context fallback tiers. -/
+private def pruneSpatialOnlyMainGoal : TacticM Unit := do
+  let g ← getMainGoal
+  let g' ← Addr.pruneSpatialOnlyContext g
+  if g' != g then
+    replaceMainGoal [g']
+
+/-- Fast `BitVec`-safe replacement for `first | rfl | trivial | assumption`:
+    checks `tryFastRflGoal?`, `tryCloseBvAffineEq?`, `True.intro`, and `with_reducible assumption`
+    without ever invoking default-transparency `rfl` (directly or through `trivial`). -/
+private def tryFastTrivialMain? : TacticM Bool := do
+  if (← getGoals).isEmpty then return true
+  if ← Addr.tryFastRflGoal? then return true
+  let g ← getMainGoal
+  if ← Addr.tryCloseBvAffineEq? g then
+    replaceMainGoal []
+    return true
+  let s ← saveState
+  try
+    evalTactic (← `(tactic| first | apply True.intro | (with_reducible assumption)))
+    if (← getGoals).isEmpty then return true
+    restoreState s
+  catch _ =>
+    restoreState s
+  return false
+
 /-- Tiered purely-kernel `BitVec` solver (`[propext, Classical.choice, Quot.sound]` only):
-    - **Tier 0** (10k hb): closed ground (`rfl` / `decide +kernel`).
+    - **Tier 0** (10k hb): `BitVec`-safe `rfl` (`tryFastRfl?`) / closed ground `decide +kernel`.
+    - **Tier 0b** (10k hb): `< 1 ms` zero-`LCtx` reflective affine `BitVec w` equality
+      (`Addr.tryCloseBvAffineEq?`).
     - **Tier 1** (30k hb): domain normalizer (`bv_norm`) on pruned context.
     - **Tier 2** (80k hb): width-independent bitwise extensionality (`bv_bits`, skips arithmetic).
     - **Tier 3a** (20k hb): context-pruned `bv_addr` (skipping raw bitwise goals; isolated so
@@ -439,17 +888,39 @@ private def pruneMainGoalForBvSolve (didPruneRef : IO.Ref Bool) (maxHyps : Nat :
       bitwise goals), with full-context fallback only when pruning dropped hypotheses.
     - **Tier 4** (80k hb): context-pruned hybrid `bv_norm` + `bv_disjoint_or` + `bv_arith` /
       `bv_normalize` / `grind`, with full-context fallback only when pruning dropped hypotheses.
+      When `useSat := true` and `proofLib.bv.useKernelSat := true`, non-linear bitwise goals
+      defer `bv_arith` / `grind` / `bv_bits` past Tier 5 (`bv_kernel`) and Tier 6 (`bv_smt`).
     - **Tier 5** (250k hb, when `useSat := true` and `proofLib.bv.useKernelSat := true`):
-      direct proof-term AIG + trimmed-LRAT kernel reconstructor (`bv_kernel`). -/
+      direct proof-term AIG + trimmed-LRAT kernel reconstructor (`bv_kernel`).
+    - **Tier 6** (250k hb, when `useSat := true` and `proofLib.bv.useSmt := true`):
+      proof-producing `QF_UFBVLIA` SMT solver + zero-TCB importer (`bv_smt`).
+    - **Post-Tier-6 fallback**: entered only when Tier 4 deferred a bitwise goal to `bv_kernel`
+      and both Tier 5 and Tier 6 failed; runs the deferred Tier 4 `bv_arith | grind | bv_bits`
+      passes (pruned, then full-pure if pruning dropped hypotheses). -/
 def bvSolveCore (useSat : Bool := true) : TacticM Unit := do
-  -- Tier 0: truly closed ground (`rfl`, or `decide +kernel` only when no quantifiers/fvars)
+  -- Tier 0: `BitVec`-safe `rfl`, or `decide +kernel` only when truly closed ground
   if ← tryTier "Tier 0 (ground)" 10000 (do
+      if ← Addr.tryFastRflGoal? then return
       let mvar ← getMainGoal
       let tgt ← mvar.withContext do instantiateMVars (← mvar.getType)
       if !tgt.isForall && !tgt.hasFVar then
-        evalTactic (← `(tactic| first | rfl | decide +kernel))
+        evalTactic (← `(tactic| decide +kernel))
       else
-        evalTactic (← `(tactic| rfl))) then
+        throwError "not ground/rfl") then
+    return
+  -- Tier 0b: `< 1 ms` zero-`LCtx` reflective affine `BitVec w` equality (`b + c1 + c2 = b + c3`)
+  if ← tryTier "Tier 0b (bv_affine)" 10000 (do
+      let mvar ← getMainGoal
+      let tgt ← mvar.withContext do instantiateMVars (← mvar.getType)
+      if tgt.isForall then
+        evalTactic (← `(tactic| intros))
+        if (← getGoals).isEmpty then return
+        if ← Addr.tryFastRflGoal? then return
+      let g ← getMainGoal
+      if ← Addr.tryCloseBvAffineEq? g then
+        setGoals []
+      else
+        throwError "not affine") then
     return
   let didPruneRef ← IO.mkRef false
   -- Tier 1: curated domain normalization on context-pruned goal
@@ -457,9 +928,45 @@ def bvSolveCore (useSat : Bool := true) : TacticM Unit := do
       evalTactic (← `(tactic| intros))
       if (← getGoals).isEmpty then return
       pruneMainGoalForBvSolve didPruneRef
-      evalTactic (← `(tactic| simp only [bv_norm] at *))
+      bvNormCore
       if (← getGoals).isEmpty then return
-      evalTactic (← `(tactic| first | rfl | trivial | assumption))) then
+      if ← tryFastTrivialMain? then return
+      throwError "Tier 1 did not close goal") then
+    return
+  -- Tier 1b: fast 1-variable `BitVec w` (`w ≤ 8`, ≤ 256 states) exhaustive `decide +kernel`
+  if ← tryTier "Tier 1b (bv8 decide)" 30000 tryBv8DecideCore then
+    return
+  -- Tier 1c: fast disjoint-OR (`|||` → `+` via `omega`-only probe) + `with_reducible bv_omega`
+  -- before `bv_bits` / `grind`, so shifted-tag goals never burn time in failing `grind`.
+  if ← tryTier "Tier 1c (disjoint-OR bv_omega)" 20000 (do
+      evalTactic (← `(tactic| intros))
+      if (← getGoals).isEmpty then return
+      pruneMainGoalForBvSolve didPruneRef
+      let tgt ← (← getMainGoal).withContext do instantiateMVars (← (← getMainGoal).getType)
+      unless hasOrOp tgt do
+        throwError "no bitwise OR"
+      let disjChanged ← bvDisjointOrCore (fastOnly := true)
+      unless disjChanged do
+        throwError "no fast disjoint OR"
+      evalTactic (← `(tactic| try simp only [bv_norm] at *))
+      if (← getGoals).isEmpty then return
+      if ← Addr.tryFastRflGoal? then return
+      let tgtAfter ← (← getMainGoal).withContext do instantiateMVars (← (← getMainGoal).getType)
+      if !hasNonLinearBitwiseOp tgtAfter then
+        evalTactic (← `(tactic| with_reducible bv_omega))
+      else
+        evalTactic (← `(tactic| try apply BitVec.eq_of_toNat_eq))
+        evalTactic (← `(tactic|
+          try simp only [
+            bv_norm, BitVec.lt_def, BitVec.le_def,
+            BitVec.toNat_add, BitVec.toNat_sub, BitVec.toNat_mul, BitVec.toNat_ofNat,
+            BitVec.toNat_setWidth, BitVec.toNat_ushiftRight, BitVec.toNat_shiftLeft,
+            Nat.shiftRight_eq_div_pow, Nat.shiftLeft_eq] at *))
+        if (← getGoals).isEmpty then return
+        let tgtLowered ← (← getMainGoal).withContext do instantiateMVars (← (← getMainGoal).getType)
+        if hasNonLinearBitwiseOp tgtLowered then
+          throwError "still bitwise after concrete-mask toNat lowering"
+        evalTactic (← `(tactic| omega))) then
     return
   -- Tier 2: width-independent bitwise extensionality & small-width kernel decide
   if ← tryTier "Tier 2 (bv_bits)" 80000 bvBitsCore then
@@ -467,89 +974,254 @@ def bvSolveCore (useSat : Bool := true) : TacticM Unit := do
   -- Tier 3a: context-pruned `bv_addr` (isolated cap so local cap hit falls through to Tier 3b)
   if ← tryTier "Tier 3a (bv_addr)" 20000 (do
       evalTactic (← `(tactic| intros))
+      if (← getGoals).isEmpty then return
+      if ← goalHasEvalBitfieldOrFlags then
+        evalTactic (← `(tactic| try simp only [AtomSep.BV.bvEvalBitfieldSimproc, bv_norm] at *))
+        if (← getGoals).isEmpty then return
       let tgt ← (← getMainGoal).withContext do instantiateMVars (← (← getMainGoal).getType)
       if hasNonLinearBitwiseOp tgt then
         throwError "skip bv_addr on bitwise goal"
       else
         evalTactic (← `(tactic| bv_addr))) then
     return
-  -- Tier 3b (pruned): fast `bv_omega` / `grind` over context-pruned goal
+  let canUseKernelSat := useSat && proofLib.bv.useKernelSat.get (← getOptions)
+  let tier4DeferredRef ← IO.mkRef false
+  -- Tier 3b (pruned): fast `bv_omega` / tightly-capped `grind` over pruned goal
+  -- (disjoint-OR + `bv_omega` already ran in Tier 1c with `fastOnly := true`).
   if ← tryTier "Tier 3b (pruned bv_omega/grind)" 60000 (do
       evalTactic (← `(tactic| intros))
       if (← getGoals).isEmpty then return
       pruneMainGoalForBvSolve didPruneRef
+      if ← goalHasEvalBitfieldOrFlags then
+        evalTactic (← `(tactic| try simp only [AtomSep.BV.bvEvalBitfieldSimproc, bv_norm] at *))
+        if (← getGoals).isEmpty then return
       let tgt ← (← getMainGoal).withContext do instantiateMVars (← (← getMainGoal).getType)
       if hasNonLinearBitwiseOp tgt then
-        evalTactic (← `(tactic| grind))
+        unless ← tryGrindCapped bvSolveBitwiseGrindMaxHB do
+          throwError "Tier 3b capped grind failed"
       else
-        evalTactic (← `(tactic| first | bv_omega | grind))) then
+        let sOm ← saveState
+        try
+          evalTactic (← `(tactic| bv_omega))
+          if (← getGoals).isEmpty then return
+          restoreState sOm
+        catch _ =>
+          restoreState sOm
+        unless ← tryGrindCapped do
+          throwError "Tier 3b capped grind failed") then
     return
-  -- Tier 4a (pruned): hybrid normalization + disjoint-OR + bv_arith / grind / bv_bits
+  -- Tier 4a (pruned): hybrid normalization + disjoint-OR + bv_arith / capped grind / bv_bits
   if ← tryTier "Tier 4 (pruned hybrid)" 80000 (do
       evalTactic (← `(tactic| intros))
       if (← getGoals).isEmpty then return
       pruneMainGoalForBvSolve didPruneRef
+      let snap0 ← snapshotMainGoal
       evalTactic (← `(tactic| try simp only [bv_norm] at *))
       if (← getGoals).isEmpty then return
-      let disjChanged ← bvDisjointOrCore
+      let disjChanged ← bvDisjointOrCore (fastOnly := canUseKernelSat)
       evalTactic (← `(tactic| try simp only [bv_norm] at *))
       if (← getGoals).isEmpty then return
-      if disjChanged then
-        evalTactic (← `(tactic| first | rfl | (with_reducible bv_omega) | bv_arith | grind | bv_bits))
+      if ← Addr.tryFastRflGoal? then return
+      let changed ← mainGoalChangedFrom snap0
+      let tgt ← (← getMainGoal).withContext do instantiateMVars (← (← getMainGoal).getType)
+      let isBitwise := hasNonLinearBitwiseOp tgt
+      if isBitwise && canUseKernelSat then
+        tier4DeferredRef.set true
+      if disjChanged && !isBitwise then
+        if ← tryWithHeartbeats 25000 (evalTactic (← `(tactic| with_reducible bv_omega))) then
+          return
+      if !isBitwise then
+        if ← tryWithHeartbeats 50000 (bvArithCore (grindCap? := some bvSolveGrindMaxHB)) then
+          return
+      if changed && (!isBitwise || !canUseKernelSat) then
+        if ← tryGrindCapped (if isBitwise then bvSolveBitwiseGrindMaxHB else bvSolveGrindMaxHB) then
+          return
+      if changed then
+        unless ← tryWithHeartbeats 5000 bvBitsCore do
+          throwError "Tier 4a bv_bits failed"
       else
-        evalTactic (← `(tactic| first | rfl | bv_arith | grind | bv_bits))) then
+        throwError "Tier 4a did not close goal") then
     return
   -- Tier 4b (pruned): fallback with built-in `bv_normalize` pre-pass (purely kernel, zero `ofReduceBool`)
   if ← tryTier "Tier 4b (pruned bv_normalize+hybrid)" 40000 (do
       evalTactic (← `(tactic| intros))
       if (← getGoals).isEmpty then return
       pruneMainGoalForBvSolve didPruneRef
+      let snap0 ← snapshotMainGoal
       evalTactic (← `(tactic| try bv_normalize))
       if (← getGoals).isEmpty then return
-      evalTactic (← `(tactic| first | rfl | bv_arith | grind | bv_bits))) then
+      if ← Addr.tryFastRflGoal? then return
+      unless ← mainGoalChangedFrom snap0 do
+        throwError "Tier 4b bv_normalize no-op"
+      let tgt ← (← getMainGoal).withContext do instantiateMVars (← (← getMainGoal).getType)
+      let isBitwise := hasNonLinearBitwiseOp tgt
+      if isBitwise && canUseKernelSat then
+        tier4DeferredRef.set true
+      if !isBitwise then
+        if ← tryWithHeartbeats 25000 (bvArithCore (grindCap? := some bvSolveGrindMaxHB)) then
+          return
+      if !isBitwise || !canUseKernelSat then
+        if ← tryGrindCapped (if isBitwise then bvSolveBitwiseGrindMaxHB else bvSolveGrindMaxHB) then
+          return
+        unless ← tryWithHeartbeats 5000 bvBitsCore do
+          throwError "Tier 4b bv_bits failed"
+      else
+        throwError "Tier 4b deferred bitwise goal to bv_kernel") then
     return
-  -- Full-context fallbacks when pruning dropped at least one `Prop` hypothesis
+  -- Full-pure-context fallbacks when pruning dropped at least one non-spatial `Prop` hypothesis
+  -- (still strips spatial/program/VDec hypotheses so `bv_omega` and `grind` never walk them).
   if ← didPruneRef.get then
-    if ← tryTier "Tier 3b (full grind/bv_omega)" 60000 (do
+    if ← tryTier "Tier 3b (full pure grind/bv_omega)" 60000 (do
         evalTactic (← `(tactic| intros))
+        if (← getGoals).isEmpty then return
+        pruneSpatialOnlyMainGoal
+        if ← goalHasEvalBitfieldOrFlags then
+          evalTactic (← `(tactic| try simp only [AtomSep.BV.bvEvalBitfieldSimproc, bv_norm] at *))
+          if (← getGoals).isEmpty then return
         let tgt ← (← getMainGoal).withContext do instantiateMVars (← (← getMainGoal).getType)
+        if hasOrOp tgt then
+          let sDisj ← saveState
+          let disjChanged ← bvDisjointOrCore (fastOnly := true)
+          if disjChanged then
+            evalTactic (← `(tactic| try simp only [bv_norm] at *))
+            if (← getGoals).isEmpty then return
+            if ← Addr.tryFastRflGoal? then return
+            let tgtAfter ← (← getMainGoal).withContext do instantiateMVars (← (← getMainGoal).getType)
+            if !hasNonLinearBitwiseOp tgtAfter then
+              if ← tryWithHeartbeats 25000 (evalTactic (← `(tactic| with_reducible bv_omega))) then
+                return
+          restoreState sDisj
         if hasNonLinearBitwiseOp tgt then
-          evalTactic (← `(tactic| grind))
+          unless ← tryGrindCapped bvSolveBitwiseGrindMaxHB do
+            throwError "Tier 3b full-pure capped grind failed"
         else
-          evalTactic (← `(tactic| first | grind | bv_omega))) then
+          if ← tryGrindCapped then
+            return
+          evalTactic (← `(tactic| bv_omega))) then
       return
-    if ← tryTier "Tier 4 (full hybrid)" 80000 (do
+    if ← tryTier "Tier 4 (full pure hybrid)" 80000 (do
         evalTactic (← `(tactic| intros))
+        if (← getGoals).isEmpty then return
+        pruneSpatialOnlyMainGoal
+        let snap0 ← snapshotMainGoal
         evalTactic (← `(tactic| try simp only [bv_norm] at *))
         if (← getGoals).isEmpty then return
-        let disjChanged ← bvDisjointOrCore
+        let disjChanged ← bvDisjointOrCore (fastOnly := canUseKernelSat)
         evalTactic (← `(tactic| try simp only [bv_norm] at *))
         if (← getGoals).isEmpty then return
-        if disjChanged then
-          evalTactic (← `(tactic| first | rfl | trivial | assumption | (with_reducible bv_omega) | bv_arith | grind | bv_bits))
+        if ← tryFastTrivialMain? then return
+        let changed ← mainGoalChangedFrom snap0
+        let tgt ← (← getMainGoal).withContext do instantiateMVars (← (← getMainGoal).getType)
+        let isBitwise := hasNonLinearBitwiseOp tgt
+        if isBitwise && canUseKernelSat then
+          tier4DeferredRef.set true
+        if disjChanged && !isBitwise then
+          if ← tryWithHeartbeats 25000 (evalTactic (← `(tactic| with_reducible bv_omega))) then
+            return
+        if !isBitwise then
+          if ← tryWithHeartbeats 50000 (bvArithCore (grindCap? := some bvSolveGrindMaxHB)) then
+            return
+        if changed && (!isBitwise || !canUseKernelSat) then
+          if ← tryGrindCapped (if isBitwise then bvSolveBitwiseGrindMaxHB else bvSolveGrindMaxHB) then
+            return
+        if changed then
+          unless ← tryWithHeartbeats 5000 bvBitsCore do
+            throwError "Tier 4a full-pure bv_bits failed"
         else
-          evalTactic (← `(tactic| first | rfl | trivial | assumption | bv_arith | grind | bv_bits))) then
+          throwError "Tier 4a full-pure did not close goal") then
       return
-    if ← tryTier "Tier 4b (full bv_normalize+hybrid)" 40000 (do
+    if ← tryTier "Tier 4b (full pure bv_normalize+hybrid)" 40000 (do
         evalTactic (← `(tactic| intros))
+        if (← getGoals).isEmpty then return
+        pruneSpatialOnlyMainGoal
+        let snap0 ← snapshotMainGoal
         evalTactic (← `(tactic| try bv_normalize))
         if (← getGoals).isEmpty then return
-        evalTactic (← `(tactic| first | rfl | bv_arith | grind | bv_bits))) then
+        if ← Addr.tryFastRflGoal? then return
+        unless ← mainGoalChangedFrom snap0 do
+          throwError "Tier 4b full-pure bv_normalize no-op"
+        let tgt ← (← getMainGoal).withContext do instantiateMVars (← (← getMainGoal).getType)
+        let isBitwise := hasNonLinearBitwiseOp tgt
+        if isBitwise && canUseKernelSat then
+          tier4DeferredRef.set true
+        if !isBitwise then
+          if ← tryWithHeartbeats 25000 (bvArithCore (grindCap? := some bvSolveGrindMaxHB)) then
+            return
+        if !isBitwise || !canUseKernelSat then
+          if ← tryGrindCapped (if isBitwise then bvSolveBitwiseGrindMaxHB else bvSolveGrindMaxHB) then
+            return
+          unless ← tryWithHeartbeats 5000 bvBitsCore do
+            throwError "Tier 4b full-pure bv_bits failed"
+        else
+          throwError "Tier 4b full-pure deferred bitwise goal to bv_kernel") then
       return
   -- Tier 5: direct proof-term AIG + trimmed-LRAT kernel reconstructor (`bv_kernel`)
-  if useSat && proofLib.bv.useKernelSat.get (← getOptions) then
+  if canUseKernelSat then
     if ← tryTier "Tier 5 (bv_kernel)" 250000 (do
         let g ← getMainGoal
         ProofLib.BV.KernelSat.Meta.bvKernelGoal g (useNormalize := true)
         setGoals []) then
       return
   -- Tier 6: proof-producing custom BV+LIA+EUF SMT solver + zero-TCB importer (`bv_smt`)
-  if useSat && proofLib.bv.useSmt.get (← getOptions) then
+  let useSmtOpt := useSat && proofLib.bv.useSmt.get (← getOptions)
+  if useSmtOpt then
     if ← tryTier "Tier 6 (bv_smt)" 250000 (do
         let g ← getMainGoal
         ProofLib.BV.BvSmt.bvSmtGoal g (timeoutMsOverride? := some 2000)
         setGoals []) then
       return
+  -- Post-Tier-6 fallback: entered only when Tier 4a/4b deferred a bitwise goal to `bv_kernel`
+  -- (`isBitwise && canUseKernelSat`) and both Tier 5 (`bv_kernel`) and Tier 6 (`bv_smt`)
+  -- failed (e.g. mixed `Nat`/`BitVec`/`ConditionHolds`/non-bitblastable goals).
+  if ← tier4DeferredRef.get then
+    let runDeferredTier4 (fullPure : Bool) : TacticM Bool := do
+      let mode := if fullPure then "full pure" else "pruned"
+      let prepContext : TacticM Unit :=
+        if fullPure then pruneSpatialOnlyMainGoal else pruneMainGoalForBvSolve didPruneRef
+      if ← tryTier s!"Tier 4 (post-SAT {mode} hybrid)" 120000 (do
+          evalTactic (← `(tactic| intros))
+          if (← getGoals).isEmpty then return
+          prepContext
+          evalTactic (← `(tactic| try simp only [bv_norm] at *))
+          if (← getGoals).isEmpty then return
+          let disjChanged ← bvDisjointOrCore
+          evalTactic (← `(tactic| try simp only [bv_norm] at *))
+          if (← getGoals).isEmpty then return
+          if ← tryFastTrivialMain? then return
+          if disjChanged then
+            if ← tryWithHeartbeats 25000 (evalTactic (← `(tactic| with_reducible bv_omega))) then
+              return
+          if ← tryWithHeartbeats 45000 (bvArithCore (grindCap? := some 30000)) then
+            return
+          if ← tryWithHeartbeats 50000 (evalTactic (← `(tactic| grind))) then
+            return
+          unless ← tryWithHeartbeats 15000 bvBitsCore do
+            throwError "Tier 4a post-SAT deferred hybrid failed") then
+        return true
+      if ← tryTier s!"Tier 4b (post-SAT {mode} bv_normalize+hybrid)" 90000 (do
+          evalTactic (← `(tactic| intros))
+          if (← getGoals).isEmpty then return
+          prepContext
+          let snap0 ← snapshotMainGoal
+          evalTactic (← `(tactic| try bv_normalize))
+          if (← getGoals).isEmpty then return
+          if ← Addr.tryFastRflGoal? then return
+          unless ← mainGoalChangedFrom snap0 do
+            throwError "Tier 4b post-SAT bv_normalize no-op"
+          if ← tryWithHeartbeats 30000 (bvArithCore (grindCap? := some 20000)) then
+            return
+          if ← tryWithHeartbeats 40000 (evalTactic (← `(tactic| grind))) then
+            return
+          unless ← tryWithHeartbeats 15000 bvBitsCore do
+            throwError "Tier 4b post-SAT deferred hybrid failed") then
+        return true
+      return false
+    if ← runDeferredTier4 (fullPure := false) then
+      return
+    if ← didPruneRef.get then
+      if ← runDeferredTier4 (fullPure := true) then
+        return
+  if useSmtOpt then
     throwError "bv_solve: all kernel tiers (0–6) failed to close the goal"
   throwError "bv_solve: all kernel tiers (0–5) failed to close the goal"
 

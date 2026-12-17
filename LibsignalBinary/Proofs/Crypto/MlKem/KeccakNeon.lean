@@ -13,8 +13,7 @@ public import ProofLib
 public import LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeonDefs -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeonSpec -- proof-setup: allow-public-import
 import LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeon72
-import LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeon136_06
-import LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeon136_1f
+import LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeon136
 
 /-!
 # Dual-Lane NEON `libcrux_sha3` Bundled Contract Proof (`KeccakNeon`)
@@ -33,10 +32,8 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeon
 open AtomSep.ObjLink (LinkPlacement)
 open LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeonDefs (KeccakNeonPlacement)
 open LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeonSpec (KeccakNeonContracts)
-open LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeon136_06 (
+open LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeon136 (
   keccak2_136_06_atom_ok keccak2_136_06_single_atom_ok
-)
-open LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeon136_1f (
   keccak2_136_1f_atom_ok keccak2_136_1f_single_atom_ok
 )
 open LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeon72 (

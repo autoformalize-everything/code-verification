@@ -10,6 +10,7 @@ limitations under the License.
 module
 
 public import BugInjection.Proofs.Spec.Common.KeygenSpecBridge.ShiftLiftGamma
+import BugInjection.Proofs.Spec.Common.KeygenSpecBridge.BytesAlgKit
 import BugInjection.Proofs.Spec.Common.KeygenSpecBridge.TermProjAlg
 import Symbolic.Proofs.Swarm.COMPOSED.CompPresPQXDH
 import Symbolic.Proofs.Swarm.CREF.TR.PQModelRunNil
@@ -75,10 +76,13 @@ open Symbolic.Swarm.COMPOSED.CompPresPQXDH
    baseAttackerKnows_append_st baseAttackerKnows_append_trEv baseAttackerKnows_append_trSt proj_inj)
 open Symbolic.Swarm.CREF.TR (EvE NetE RndE StE at?_append_eq_of_proj setupTr4 setupTr5)
 open BugInjection.Proofs.Spec.Common.KeygenSpecBridge.SetupBridge
-  (appendGenPq appendGenSpk baseLen extraDelta setupTraceNExplicit
-   setupTraceN_at?_lt setupTraceN_eq_explicit setupTraceN_length_eq setupTrace_eq_explicit
-   setupTrace_length_eq)
+  (appendGenPq appendGenPq_at?_lt appendGenSpk appendGenSpk_at?_lt baseLen extraDelta
+   setupTraceNExplicit setupTraceN_at?_lt setupTraceN_eq_explicit setupTraceN_length_eq
+   setupTrace_eq_explicit setupTrace_length_eq)
 open BugInjection.Proofs.Spec.Common.KeygenSpecBridge.BytesInd (attackerKnows_concat)
+open BugInjection.Proofs.Spec.Common.KeygenSpecBridge.BytesAlgKit
+  (AlgHomCore AlgPredCore pred_normalizeX25519Key pred_parseTrSignalMsg pred_spqrRecv pred_spqrSend
+   pred_x25519TorsionVariant)
 open BugInjection.Proofs.Spec.Common.KeygenSpecBridge.TermProjAlg
   (composed_attackerKnows_ind kemDecap_eq_some_iff)
 open BugInjection.Proofs.Spec.Common.KeygenSpecBridge.ShiftLiftCore
@@ -254,164 +258,106 @@ theorem shiftTRState_sessionInfo (L₀ Δ : Nat) (st : TRState) (me : Participan
 
 /-! ## 2. `DhNormalized` Closure for Protocol Operations and `AttackerKnows` -/
 
+private theorem dhNormalized_algCore : AlgPredCore DhNormalized where
+  lit := dhNormalized_lit
+  concat hl hr := dhNormalized_concat.mpr ⟨hl, hr⟩
+  kdf ha hb := dhNormalized_kdf.mpr ⟨ha, hb⟩
+  trunc ha := dhNormalized_trunc.mpr ha
+
 theorem dhNormalized_normalizeX25519Key {t : DY.Bytes} (ht : DhNormalized t) :
-    DhNormalized (DY.X25519.normalizeX25519Key t) := by
-  unfold DY.X25519.normalizeX25519Key
-  cases hv : t.view? DY.X25519.Variant.SubF with
-  | none => exact ht
-  | some x =>
-    have hp := DY.Bytes.pack_view? DY.X25519.Variant.SubF t
-    rw [hv] at hp; rw [← hp, dhNormalized_var] at ht; exact ht
+    DhNormalized (DY.X25519.normalizeX25519Key t) :=
+  pred_normalizeX25519Key (fun h => dhNormalized_var.mp h) ht
 
 theorem dhNormalized_agree {a b : DY.Bytes} (ha : DhNormalized a) (hb : DhNormalized b) :
     DhNormalized (agree a b) :=
   dhNormalized_dh (dhNormalized_normalizeX25519Key ha) hb
 
-theorem dhNormalized_encodeEC {k : DY.Bytes} (hk : DhNormalized k) :
-    DhNormalized (encodeEC k) :=
-  dhNormalized_concat.mpr ⟨dhNormalized_lit _, hk⟩
+theorem dhNormalized_encodeEC {k : DY.Bytes} (hk : DhNormalized k) : DhNormalized (encodeEC k) :=
+  dhNormalized_algCore.encodeEC_ok hk
 
-theorem dhNormalized_encodeKEM {k : DY.Bytes} (hk : DhNormalized k) :
-    DhNormalized (encodeKEM k) :=
-  dhNormalized_concat.mpr ⟨dhNormalized_lit _, hk⟩
+theorem dhNormalized_encodeKEM {k : DY.Bytes} (hk : DhNormalized k) : DhNormalized (encodeKEM k) :=
+  dhNormalized_algCore.encodeKEM_ok hk
 
 theorem dhNormalized_serializedIk {k : DY.Bytes} (hk : DhNormalized k) :
-    DhNormalized (serializedIk k) :=
-  dhNormalized_concat.mpr ⟨dhNormalized_lit _, hk⟩
+    DhNormalized (serializedIk k) := dhNormalized_algCore.serializedIk_ok hk
 
 theorem dhNormalized_pqxdhIkm {d1 d2 d3 : DY.Bytes} {d4 : Option DY.Bytes} {ss : DY.Bytes}
     (h1 : DhNormalized d1) (h2 : DhNormalized d2) (h3 : DhNormalized d3)
     (h4 : ∀ x, d4 = some x → DhNormalized x) (hss : DhNormalized ss) :
-    DhNormalized (pqxdhIkm d1 d2 d3 d4 ss) := by
-  cases d4 with
-  | none =>
-    simp [pqxdhIkm, DY.Libsignal.PQXDH.discontinuity, dhNormalized_concat, dhNormalized_lit,
-      h1, h2, h3, hss]
-  | some x =>
-    simp [pqxdhIkm, DY.Libsignal.PQXDH.discontinuity, dhNormalized_concat, dhNormalized_lit,
-      h1, h2, h3, h4 x rfl, hss]
+    DhNormalized (pqxdhIkm d1 d2 d3 d4 ss) :=
+  dhNormalized_algCore.pqxdhIkm_ok h1 h2 h3 h4 hss
 
 theorem dhNormalized_hkdfBlock1 {prk info : DY.Bytes} (hp : DhNormalized prk) (hi : DhNormalized info) :
-    DhNormalized (DY.Libsignal.TripleRatchet.hkdfBlock1 prk info) := by
-  simp [DY.Libsignal.TripleRatchet.hkdfBlock1, DY.Libsignal.TripleRatchet.hmac,
-    DY.Libsignal.TripleRatchet.litByte, dhNormalized_kdf, dhNormalized_concat, dhNormalized_lit, hp, hi]
+    DhNormalized (DY.Libsignal.TripleRatchet.hkdfBlock1 prk info) :=
+  dhNormalized_algCore.hkdfBlock1_ok hp hi
 
 theorem dhNormalized_hkdfBlock2 {prk info : DY.Bytes} (hp : DhNormalized prk) (hi : DhNormalized info) :
-    DhNormalized (DY.Libsignal.TripleRatchet.hkdfBlock2 prk info) := by
-  simp [DY.Libsignal.TripleRatchet.hkdfBlock2, DY.Libsignal.TripleRatchet.hmac,
-    DY.Libsignal.TripleRatchet.litByte, dhNormalized_kdf, dhNormalized_concat, dhNormalized_lit,
-    dhNormalized_hkdfBlock1 hp hi, hp, hi]
+    DhNormalized (DY.Libsignal.TripleRatchet.hkdfBlock2 prk info) :=
+  dhNormalized_algCore.hkdfBlock2_ok hp hi
 
 theorem dhNormalized_hkdfBlock3 {prk info : DY.Bytes} (hp : DhNormalized prk) (hi : DhNormalized info) :
-    DhNormalized (DY.Libsignal.TripleRatchet.hkdfBlock3 prk info) := by
-  simp [DY.Libsignal.TripleRatchet.hkdfBlock3, DY.Libsignal.TripleRatchet.hmac,
-    DY.Libsignal.TripleRatchet.litByte, dhNormalized_kdf, dhNormalized_concat, dhNormalized_lit,
-    dhNormalized_hkdfBlock2 hp hi, hp, hi]
+    DhNormalized (DY.Libsignal.TripleRatchet.hkdfBlock3 prk info) :=
+  dhNormalized_algCore.hkdfBlock3_ok hp hi
 
 theorem dhNormalized_pqxdhKdf {ikm : DY.Bytes} (h : DhNormalized ikm) :
-    DhNormalized (pqxdhKdf ikm).rk ∧ DhNormalized (pqxdhKdf ikm).ck ∧ DhNormalized (pqxdhKdf ikm).pqr := by
-  have hprk : DhNormalized (DY.Libsignal.TripleRatchet.hmac DY.Libsignal.TripleRatchet.zeroSalt ikm) :=
-    dhNormalized_kdf.mpr ⟨dhNormalized_lit _, h⟩
-  have hinfo : DhNormalized DY.Libsignal.PQXDH.pqxdhLabel := dhNormalized_lit _
-  exact ⟨dhNormalized_hkdfBlock1 hprk hinfo, dhNormalized_hkdfBlock2 hprk hinfo,
-         dhNormalized_hkdfBlock3 hprk hinfo⟩
+    DhNormalized (pqxdhKdf ikm).rk ∧ DhNormalized (pqxdhKdf ikm).ck ∧ DhNormalized (pqxdhKdf ikm).pqr :=
+  dhNormalized_algCore.pqxdhKdf_ok h
 
 theorem dhNormalized_createChain {rk theirPk ourSk : DY.Bytes}
     (hrk : DhNormalized rk) (hpk : DhNormalized theirPk) (hsk : DhNormalized ourSk) :
-    DhNormalized (createChain rk theirPk ourSk).1 ∧ DhNormalized (createChain rk theirPk ourSk).2 := by
-  have hprk : DhNormalized (DY.Libsignal.TripleRatchet.hmac rk (agree theirPk ourSk)) :=
-    dhNormalized_kdf.mpr ⟨hrk, dhNormalized_agree hpk hsk⟩
-  exact ⟨dhNormalized_hkdfBlock1 hprk (dhNormalized_lit _),
-         dhNormalized_hkdfBlock2 hprk (dhNormalized_lit _)⟩
+    DhNormalized (createChain rk theirPk ourSk).1 ∧ DhNormalized (createChain rk theirPk ourSk).2 :=
+  dhNormalized_algCore.kdfRk_ok hrk (dhNormalized_agree hpk hsk)
 
 theorem dhNormalized_kdfCk {ck : DY.Bytes} (h : DhNormalized ck) :
     DhNormalized (kdfCk ck).1 ∧ DhNormalized (kdfCk ck).2 :=
-  ⟨dhNormalized_kdf.mpr ⟨h, dhNormalized_lit _⟩, dhNormalized_kdf.mpr ⟨h, dhNormalized_lit _⟩⟩
+  dhNormalized_algCore.kdfCk_ok h
 
 theorem dhNormalized_chainKeyAt {ck : DY.Bytes} (h : DhNormalized ck) :
-    ∀ n, DhNormalized (chainKeyAt ck n)
-  | 0 => h
-  | n + 1 => dhNormalized_chainKeyAt (dhNormalized_kdfCk h).1 n
+    ∀ n, DhNormalized (chainKeyAt ck n) :=
+  dhNormalized_algCore.chainKeyAt_ok h
 
 theorem dhNormalized_trMsgKeys {pqSalt seed : DY.Bytes}
     (hpq : DhNormalized pqSalt) (hs : DhNormalized seed) :
     DhNormalized (trMsgKeys pqSalt seed).cipherKey ∧
     DhNormalized (trMsgKeys pqSalt seed).macKey ∧
-    DhNormalized (trMsgKeys pqSalt seed).iv := by
-  have hprk : DhNormalized (DY.Libsignal.TripleRatchet.hmac pqSalt seed) :=
-    dhNormalized_kdf.mpr ⟨hpq, hs⟩
-  exact ⟨dhNormalized_hkdfBlock1 hprk (dhNormalized_lit _),
-         dhNormalized_hkdfBlock2 hprk (dhNormalized_lit _),
-         dhNormalized_hkdfBlock3 hprk (dhNormalized_lit _)⟩
+    DhNormalized (trMsgKeys pqSalt seed).iv :=
+  dhNormalized_algCore.trMsgKeys_ok hpq hs
 
 theorem dhNormalized_computeMac {mk sIk rIk w : DY.Bytes}
     (h1 : DhNormalized mk) (h2 : DhNormalized sIk) (h3 : DhNormalized rIk) (h4 : DhNormalized w) :
-    DhNormalized (computeMac mk sIk rIk w) := by
-  simp [computeMac, DY.Libsignal.TripleRatchet.hmac, dhNormalized_trunc, dhNormalized_kdf,
-    dhNormalized_concat, h1, h2, h3, h4]
+    DhNormalized (computeMac mk sIk rIk w) :=
+  dhNormalized_algCore.computeMac_ok h1 h2 h3 h4
 
 theorem dhNormalized_spqrSend {st coins : DY.Bytes} (h1 : DhNormalized st) (h2 : DhNormalized coins) :
     DhNormalized (DY.Spqr.spqrSend st coins).1 ∧
     DhNormalized (DY.Spqr.spqrSend st coins).2.1 ∧
-    DhNormalized (DY.Spqr.spqrSend st coins).2.2 := by
-  simp only [DY.Spqr.spqrSend]
-  refine ⟨dhNormalized_spqrSendSt.mpr ⟨h1, h2⟩, ?_, dhNormalized_spqrSendMsg.mpr ⟨h1, h2⟩⟩
-  cases hv : st.view? DY.Spqr.InitState.SubF with
-  | none => exact dhNormalized_spqrSendKey.mpr ⟨h1, h2⟩
-  | some x =>
-    have hp := DY.Bytes.pack_view? DY.Spqr.InitState.SubF st
-    rw [hv] at hp; rw [← hp, dhNormalized_spqrInit] at h1
-    exact dhNormalized_spqrChainKey.mpr ⟨h1.1, h1.2, dhNormalized_lit _⟩
+    DhNormalized (DY.Spqr.spqrSend st coins).2.2 :=
+  pred_spqrSend dhNormalized_lit (fun h => dhNormalized_spqrInit.mp h)
+    (fun h1 h2 => dhNormalized_spqrSendSt.mpr ⟨h1, h2⟩)
+    (fun h1 h2 => dhNormalized_spqrSendKey.mpr ⟨h1, h2⟩)
+    (fun h1 h2 => dhNormalized_spqrSendMsg.mpr ⟨h1, h2⟩)
+    (fun h1 h2 h3 => dhNormalized_spqrChainKey.mpr ⟨h1, h2, h3⟩) h1 h2
 
 theorem dhNormalized_spqrRecv {st msg : DY.Bytes} {idx : UInt32} {r : DY.Bytes × DY.Bytes}
     (h1 : DhNormalized st) (h2 : DhNormalized msg) (hr : DY.Spqr.spqrRecv st msg idx = some r) :
-    DhNormalized r.1 ∧ DhNormalized r.2 := by
-  unfold DY.Spqr.spqrRecv at hr
-  split at hr
-  · cases hr
-  · cases hv : st.view? DY.Spqr.InitState.SubF with
-    | none =>
-      rw [hv] at hr; injection hr with hr; subst hr
-      exact ⟨dhNormalized_spqrRecvSt.mpr ⟨h1, h2⟩, dhNormalized_spqrRecvKey.mpr ⟨h1, h2⟩⟩
-    | some x =>
-      rw [hv] at hr; dsimp only at hr
-      have h1x : DhNormalized x.authKey ∧ DhNormalized x.params := by
-        have hp := DY.Bytes.pack_view? DY.Spqr.InitState.SubF st
-        rw [hv] at hp; have h1' := h1; rw [← hp, dhNormalized_spqrInit] at h1'; exact h1'
-      cases hd : DY.Spqr.spqrParamsDir? x.params with
-      | none => rw [hd] at hr; cases hr
-      | some dir =>
-        rw [hd] at hr; dsimp only at hr; split at hr
-        · injection hr with hr; subst hr
-          exact ⟨dhNormalized_spqrRecvSt.mpr ⟨h1, h2⟩, dhNormalized_lit _⟩
-        · injection hr with hr; subst hr
-          exact ⟨dhNormalized_spqrRecvSt.mpr ⟨h1, h2⟩,
-                 dhNormalized_spqrChainKey.mpr ⟨h1x.1, dhNormalized_lit _, dhNormalized_lit _⟩⟩
+    DhNormalized r.1 ∧ DhNormalized r.2 :=
+  pred_spqrRecv dhNormalized_lit (fun h => dhNormalized_spqrInit.mp h)
+    (fun h1 h2 => dhNormalized_spqrRecvSt.mpr ⟨h1, h2⟩)
+    (fun h1 h2 => dhNormalized_spqrRecvKey.mpr ⟨h1, h2⟩)
+    (fun h1 h2 h3 => dhNormalized_spqrChainKey.mpr ⟨h1, h2, h3⟩) h1 h2 hr
 
 theorem dhNormalized_parseTrSignalMsg {t : DY.Bytes} {msg : TRSignalMsg}
     (ht : DhNormalized t) (hp : parseTrSignalMsg t = some msg) :
     DhNormalized msg.wire ∧ DhNormalized msg.mac ∧ DhNormalized msg.ratchetKey ∧
-    DhNormalized msg.ciphertext ∧ DhNormalized msg.pqRatchet := by
-  unfold parseTrSignalMsg at hp
-  rcases hsp : DY.Concat.split t (t.length - DY.Trunc.trunc8Length) with _ | ⟨wire, mac⟩
-  · rw [hsp] at hp; cases hp
-  · rw [hsp] at hp; dsimp only [bind, Option.bind] at hp
-    rcases hwf : DY.TrWire.trWireMsgFields? wire with _ | x
-    · rw [hwf] at hp; cases hp
-    · rw [hwf] at hp; injection hp with hmsg; subst hmsg
-      have hcat := DY.Concat.concat_split t (t.length - DY.Trunc.trunc8Length) wire mac hsp
-      rw [← hcat, dhNormalized_concat] at ht
-      have hwp := DY.Bytes.pack_view? DY.TrWire.TrWireMsg.SubF wire
-      unfold DY.TrWire.trWireMsgFields? at hwf; rw [hwf] at hwp
-      have hwx := ht.1; rw [← hwp, dhNormalized_trWire] at hwx
-      exact ⟨ht.1, ht.2, hwx.1, hwx.2.1, hwx.2.2⟩
+    DhNormalized msg.ciphertext ∧ DhNormalized msg.pqRatchet :=
+  pred_parseTrSignalMsg (P := DhNormalized)
+    (fun h => dhNormalized_concat.mp h) (fun h => dhNormalized_trWire.mp h) hp ht
 
 theorem dhNormalized_of_attackerKnows {tr : ExecTrace}
     (hbase : ∀ b, tr.BaseAttackerKnows b → DhNormalized b)
-    {b : DY.Bytes} (hk : b.AttackerKnows tr) : DhNormalized b := by
-  refine composed_attackerKnows_ind (tr := tr) (P := DhNormalized)
-    hbase
-    (fun bs => dhNormalized_lit bs)
+    {b : DY.Bytes} (hk : b.AttackerKnows tr) : DhNormalized b :=
+  composed_attackerKnows_ind (tr := tr) (P := DhNormalized)
+    hbase dhNormalized_lit
     (fun _ _ h1 h2 => dhNormalized_concat.mpr ⟨h1, h2⟩)
     (fun _ _ h => (dhNormalized_concat.mp h).1)
     (fun _ _ h => (dhNormalized_concat.mp h).2)
@@ -421,21 +367,17 @@ theorem dhNormalized_of_attackerKnows {tr : ExecTrace}
     (fun _ _ _ h1 h2 h3 => dhNormalized_sym.mpr ⟨h1, h2, h3⟩)
     (fun _ _ _ _ _ h => (dhNormalized_sym.mp h).2.2)
     (fun _ h => dhNormalized_trunc.mpr h)
-    (fun _ _ _ h => by
-      unfold DY.X25519.x25519TorsionVariant
-      split
-      · exact dhNormalized_normalizeX25519Key h
-      · exact dhNormalized_var.mpr (dhNormalized_normalizeX25519Key h))
+    (fun _ v t h => pred_x25519TorsionVariant (fun x => dhNormalized_var.mp x) (fun x => dhNormalized_var.mpr x) v t h)
     (fun _ h => dhNormalized_var.mp h)
     (fun _ h => dhNormalized_kemPk.mpr h)
-    (fun _ _ h1 h2 => by dsimp only [DY.PQKem.kemEncap]; exact dhNormalized_kemEncap.mpr ⟨h1, h2⟩)
-    (fun _ _ h1 h2 => by dsimp only [DY.PQKem.kemEncap]; exact dhNormalized_kemSS.mpr ⟨h1, h2⟩)
-    (fun _ _ h1 h2 => by dsimp only [DY.PQKem.kemEncap]; exact dhNormalized_kemSS.mpr ⟨dhNormalized_kemPk.mpr h1, (dhNormalized_kemEncap.mp h2).2⟩)
-    (fun _ _ h1 h2 => by dsimp only [DY.PQKem.kemRejKey]; exact dhNormalized_kemRej.mpr ⟨h1, h2⟩)
+    (fun _ _ h1 h2 => dhNormalized_kemEncap.mpr ⟨h1, h2⟩)
+    (fun _ _ h1 h2 => dhNormalized_kemSS.mpr ⟨h1, h2⟩)
+    (fun _ _ h1 h2 => dhNormalized_kemSS.mpr ⟨dhNormalized_kemPk.mpr h1, (dhNormalized_kemEncap.mp h2).2⟩)
+    (fun _ _ h1 h2 => dhNormalized_kemRej.mpr ⟨h1, h2⟩)
     (fun _ h => dhNormalized_vk.mpr h)
-    (fun _ _ _ h1 h2 h3 => by dsimp only [DY.Signature.sign]; exact dhNormalized_sign.mpr ⟨h1, h2, h3⟩)
-    (fun _ _ h1 h2 => by dsimp only [DY.Spqr.spqrInit]; exact dhNormalized_spqrInit.mpr ⟨h1, h2⟩)
-    (fun _ _ _ h1 h2 h3 => by dsimp only [DY.Spqr.spqrChainKey]; exact dhNormalized_spqrChainKey.mpr ⟨h1, h2, h3⟩)
+    (fun _ _ _ h1 h2 h3 => dhNormalized_sign.mpr ⟨h1, h2, h3⟩)
+    (fun _ _ h1 h2 => dhNormalized_spqrInit.mpr ⟨h1, h2⟩)
+    (fun _ _ _ h1 h2 h3 => dhNormalized_spqrChainKey.mpr ⟨h1, h2, h3⟩)
     (fun _ _ h1 h2 => (dhNormalized_spqrSend h1 h2).1)
     (fun _ _ h1 h2 => (dhNormalized_spqrSend h1 h2).2.1)
     (fun _ _ h1 h2 => (dhNormalized_spqrSend h1 h2).2.2)
@@ -445,8 +387,7 @@ theorem dhNormalized_of_attackerKnows {tr : ExecTrace}
     (fun _ h => dhNormalized_spqrSendSt.mp h)
     (fun _ h => dhNormalized_spqrRecvSt.mp h)
     (fun _ h1 h2 h3 => dhNormalized_trWire.mpr ⟨h1, h2, h3⟩)
-    (fun _ h => dhNormalized_trWire.mp h)
-    hk
+    (fun _ h => dhNormalized_trWire.mp h) hk
 
 @[expose] def RecvChainDhNorm (c : RecvChain) : Prop :=
   DhNormalized c.ratchetKey ∧ DhNormalized c.chainKey
@@ -593,24 +534,9 @@ theorem shiftTerm_recvHalfStep (L₀ Δ : Nat) (st : DRState) (pk : DY.Bytes) :
 
 theorem shiftTerm_consumeMessageKey (L₀ Δ : Nat) (c : RecvChain) (counter : UInt32) :
     (consumeMessageKey c counter).map (fun r => (shiftTerm L₀ Δ r.1, shiftRecvChain L₀ Δ r.2)) =
-      consumeMessageKey (shiftRecvChain L₀ Δ c) counter := by
-  unfold consumeMessageKey
-  dsimp only [shiftRecvChain]
-  by_cases h1 : counter < c.index
-  · simp only [h1, ↓reduceIte, Option.map_none]
-  · simp only [h1, ↓reduceIte]
-    by_cases h2 : counter.toNat - c.index.toNat > DY.Libsignal.TripleRatchet.maxForwardJumps
-    · simp only [h2, ↓reduceIte, Option.map_none]
-    · simp only [h2, ↓reduceIte]
-      by_cases h3 : counter = DY.Libsignal.TripleRatchet.u32Max
-      · simp only [h3, ↓reduceIte, Option.map_none]
-      · simp only [h3, ↓reduceIte, Option.map_some]
-        have hck := mapRandIdx_chainKeyAt (shiftIdx L₀ Δ) c.chainKey (counter.toNat - c.index.toNat)
-        have hstep := mapRandIdx_kdfCk (shiftIdx L₀ Δ) (chainKeyAt c.chainKey (counter.toNat - c.index.toNat))
-        have hs1 := congrArg Prod.fst hstep; have hs2 := congrArg Prod.snd hstep
-        dsimp only at hs1 hs2
-        unfold shiftTerm
-        rw [hs1, hs2, hck]
+      consumeMessageKey (shiftRecvChain L₀ Δ c) counter :=
+  (AlgHomCore.mk (mapRandIdx_literalToBytes _) (mapRandIdx_concat _)
+    (mapRandIdx_kdf _) (mapRandIdx_trunc _)).consumeMessageKey_eq c counter
 
 theorem shiftTerm_skippedSeeds (L₀ Δ : Nat) (c : RecvChain) (counter : UInt32) :
     (skippedSeeds c counter).map (shiftTerm L₀ Δ) =
@@ -818,6 +744,37 @@ private theorem base_knows_append_of_other {E : Type} [ExecTraceTypes.Has E]
   have hlt : i < tr0.length := by by_contra hge; rw [getMessageSentAt_eq_map, at?_ge_len tr0 (by omega)] at hi; cases hi
   exact ⟨i, by rw [getMessageSentAt_eq_map, at?_append_of_lt tr0 _ hlt]; simp only [getMessageSentAt_eq_map] at hi; exact hi⟩
 
+private theorem base_knows_append_net {tr0 : ExecTrace} {m : DY.Bytes}
+    (hprev : ∀ b, tr0.BaseAttackerKnows b → ∃ i, tr0.getMessageSentAt i = some b)
+    (b : DY.Bytes) (hb : (tr0.append (NetE m)).BaseAttackerKnows b) :
+    ∃ i, (tr0.append (NetE m)).getMessageSentAt i = some b := by
+  rcases (baseAttackerKnows_append_net tr0 m b).mp hb with rfl | hb0
+  · exact ⟨tr0.length, by
+      rw [getMessageSentAt_eq_map,
+        at?_append_eq_of_proj tr0 (NetE b) rfl (some (NetE b)) (by simp [NetE, proj_inj])]; rfl⟩
+  · obtain ⟨i, hi⟩ := hprev b hb0
+    rw [getMessageSentAt_eq_map] at hi
+    rcases Option.map_eq_some_iff.mp hi with ⟨x, hx, hxm⟩
+    have hlt : i < tr0.length :=
+      Nat.lt_of_not_le fun h => by rw [at?_ge_len tr0 h] at hx; cases hx
+    exact ⟨i, by rw [getMessageSentAt_eq_map, at?_append_of_lt _ _ hlt, hx, Option.map_some, hxm]⟩
+
+private theorem map_at?_append_pred {E₁ E₂ β : Type} [ExecTraceTypes.Has E₁] [ExecTraceTypes.Has E₂]
+    {tr0 : ExecTrace} {e0 : E₁} {ext : E₂ → β} {P : β → Prop}
+    (hprev : ∀ i y, (tr0.at? i : Option E₂).map ext = some y → P y)
+    (hnew : ∀ x : E₂, (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e0 : ExecTrace.Entry) :
+        Option E₂) = some x → P (ext x))
+    (i : Nat) (y : β) (hy : ((tr0.append e0).at? i : Option E₂).map ext = some y) : P y := by
+  rcases Option.map_eq_some_iff.mp hy with ⟨x, hx, rfl⟩
+  rcases at?_append_cases hx with ⟨_, hx0⟩ | ⟨_, hxq⟩
+  · exact hprev i (ext x) (by rw [hx0]; rfl)
+  · exact hnew x hxq
+
+private theorem proj_inj_imp {E : Type} [ExecTraceTypes.Has E] {e : E} {P : E → Prop} (h : P e) :
+    ∀ x : E, (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) : Option E) =
+      some x → P x := fun x hx => by
+  rw [proj_inj] at hx; injection hx with hx; subst hx; exact h
+
 /-- Generic lockstep append lemma parameterized by a single matching entry pair `(e0, eN)`. -/
 private theorem shiftTraceRel_append_gen {E : Type} [ExecTraceTypes.Has E]
     {L₀ Δ : Nat} {tr0 trN : ExecTrace} (hr : ShiftTraceRel L₀ Δ tr0 trN) (e0 eN : E)
@@ -871,95 +828,84 @@ private theorem shiftTraceRel_append_gen {E : Type} [ExecTraceTypes.Has E]
   lenN_eq := by rw [append_len, append_len, hr.lenN_eq]; omega
   net_eq i := by
     simp only [getMessageSentAt_eq_map]
-    exact map_at?_append_shift hr.len0_ge hr.lenN_eq e0 eN (fun x : DY.Network.ExecEntryT => x.msg) (shiftTerm L₀ Δ) (fun x => { msg := shiftTerm L₀ Δ x.msg })
-      (fun a b h => by cases a; cases b; dsimp only at h; subst h; rfl) (fun _ => rfl)
-      (fun k => by have hk := hr.net_eq k; simp only [getMessageSentAt_eq_map] at hk; exact hk) hnet i
-  net_dh i m' hm' := by
-    simp only [getMessageSentAt_eq_map] at hm'; rcases Option.map_eq_some_iff.mp hm' with ⟨x, hx, rfl⟩
-    rcases at?_append_cases hx with ⟨_, hx0⟩ | ⟨_, hxq⟩
-    · exact hr.net_dh i x.msg (by simp only [getMessageSentAt_eq_map, hx0]; rfl)
-    · exact hnet_dh x hxq
+    exact map_at?_append_shift hr.len0_ge hr.lenN_eq e0 eN (fun x : DY.Network.ExecEntryT => x.msg)
+      (shiftTerm L₀ Δ) (fun x => { msg := shiftTerm L₀ Δ x.msg })
+      (fun a b h => by cases a; cases b; cases h; rfl) (fun _ => rfl)
+      (fun k => by simpa only [getMessageSentAt_eq_map] using hr.net_eq k) hnet i
+  net_dh i m' hm' :=
+    map_at?_append_pred (fun k m hm => hr.net_dh k m (by simpa only [getMessageSentAt_eq_map]))
+      hnet_dh i m' (by simpa only [getMessageSentAt_eq_map] using hm')
   base_knows := hbase
-  rnd_eq i := by simpa using at?_append_shift hr.len0_ge hr.lenN_eq e0 eN (id : DY.Random.ExecEntryT → _) (fun k => by simp [hr.rnd_eq k]) (by simpa using hrnd) i
-  pqSt_eq i := by
-    unfold DY.ExecTrace.getLocalStateAt
-    exact map_at?_append_shift hr.len0_ge hr.lenN_eq e0 eN (fun x : DY.PersistentGlobalState.State.ExecEntryT (DY.PersistentLocalState.LocalState PQXDHState) => x.st)
+  rnd_eq i := by
+    simpa using at?_append_shift hr.len0_ge hr.lenN_eq e0 eN (id : DY.Random.ExecEntryT → _)
+      (fun k => by simp [hr.rnd_eq k]) (by simpa using hrnd) i
+  pqSt_eq i :=
+    map_at?_append_shift hr.len0_ge hr.lenN_eq e0 eN
+      (fun x : DY.PersistentGlobalState.State.ExecEntryT (DY.PersistentLocalState.LocalState PQXDHState) => x.st)
       (shiftLocalPQXDH L₀ Δ) (fun x => { st := shiftLocalPQXDH L₀ Δ x.st })
-      (fun a b h => by cases a; cases b; dsimp only at h; subst h; rfl) (fun _ => rfl) hr.pqSt_eq hpqSt i
-  pqSt_dh i ls hls := by
-    unfold DY.ExecTrace.getLocalStateAt at hls; rcases Option.map_eq_some_iff.mp hls with ⟨x, hx, rfl⟩
-    rcases at?_append_cases hx with ⟨_, hx0⟩ | ⟨_, hxq⟩
-    · exact hr.pqSt_dh i x.st (by simp [DY.ExecTrace.getLocalStateAt, hx0])
-    · exact hpqSt_dh x hxq
-  trSt_eq i := by
-    unfold DY.ExecTrace.getLocalStateAt
-    exact map_at?_append_shift hr.len0_ge hr.lenN_eq e0 eN (fun x : DY.PersistentGlobalState.State.ExecEntryT (DY.PersistentLocalState.LocalState TRState) => x.st)
+      (fun a b h => by cases a; cases b; cases h; rfl) (fun _ => rfl) hr.pqSt_eq hpqSt i
+  pqSt_dh := map_at?_append_pred hr.pqSt_dh hpqSt_dh
+  trSt_eq i :=
+    map_at?_append_shift hr.len0_ge hr.lenN_eq e0 eN
+      (fun x : DY.PersistentGlobalState.State.ExecEntryT (DY.PersistentLocalState.LocalState TRState) => x.st)
       (shiftLocalTR L₀ Δ) (fun x => { st := shiftLocalTR L₀ Δ x.st })
-      (fun a b h => by cases a; cases b; dsimp only at h; subst h; rfl) (fun _ => rfl) hr.trSt_eq htrSt i
-  trSt_dh i ls hls := by
-    unfold DY.ExecTrace.getLocalStateAt at hls; rcases Option.map_eq_some_iff.mp hls with ⟨x, hx, rfl⟩
-    rcases at?_append_cases hx with ⟨_, hx0⟩ | ⟨_, hxq⟩
-    · exact hr.trSt_dh i x.st (by simp [DY.ExecTrace.getLocalStateAt, hx0])
-    · exact htrSt_dh x hxq
+      (fun a b h => by cases a; cases b; cases h; rfl) (fun _ => rfl) hr.trSt_eq htrSt i
+  trSt_dh := map_at?_append_pred hr.trSt_dh htrSt_dh
   trSt_mid j h1 h2 := by
-    unfold DY.ExecTrace.getLocalStateAt; rw [at?_append_of_lt trN _ (by have := hr.len0_ge; have := hr.lenN_eq; omega)]; exact hr.trSt_mid j h1 h2
+    unfold DY.ExecTrace.getLocalStateAt
+    rw [at?_append_of_lt trN _ (by have := hr.len0_ge; have := hr.lenN_eq; omega)]
+    exact hr.trSt_mid j h1 h2
   trEv_eq i := by
     simp only [getEventAt_eq_map]
-    exact map_at?_append_shift hr.len0_ge hr.lenN_eq e0 eN (fun x : DY.ProtocolEvent.ExecEntryT TREvent => x.ev) (shiftTREvent L₀ Δ) (fun x => { ev := shiftTREvent L₀ Δ x.ev })
-      (fun a b h => by cases a; cases b; dsimp only at h; subst h; rfl) (fun _ => rfl)
-      (fun k => by have hk := hr.trEv_eq k; simp only [getEventAt_eq_map] at hk; exact hk) htrEv i
-  trEv_dh i ev hev := by
-    simp only [getEventAt_eq_map] at hev; rcases Option.map_eq_some_iff.mp hev with ⟨x, hx, rfl⟩
-    rcases at?_append_cases hx with ⟨_, hx0⟩ | ⟨_, hxq⟩
-    · exact hr.trEv_dh i x.ev (by simp only [getEventAt_eq_map, hx0]; rfl)
-    · exact htrEv_dh x hxq
+    exact map_at?_append_shift hr.len0_ge hr.lenN_eq e0 eN (fun x : DY.ProtocolEvent.ExecEntryT TREvent => x.ev)
+      (shiftTREvent L₀ Δ) (fun x => { ev := shiftTREvent L₀ Δ x.ev })
+      (fun a b h => by cases a; cases b; cases h; rfl) (fun _ => rfl)
+      (fun k => by simpa only [getEventAt_eq_map] using hr.trEv_eq k) htrEv i
+  trEv_dh i ev hev :=
+    map_at?_append_pred (fun k e he => hr.trEv_dh k e (by simpa only [getEventAt_eq_map]))
+      htrEv_dh i ev (by simpa only [getEventAt_eq_map] using hev)
   trEv_mid j h1 h2 := by
-    simp only [getEventAt_eq_map]; rw [at?_append_of_lt trN _ (by have := hr.len0_ge; have := hr.lenN_eq; omega), ← getEventAt_eq_map]; exact hr.trEv_mid j h1 h2
+    simp only [getEventAt_eq_map]
+    rw [at?_append_of_lt trN _ (by have := hr.len0_ge; have := hr.lenN_eq; omega), ← getEventAt_eq_map]
+    exact hr.trEv_mid j h1 h2
   pqEv_eq i := by
     simp only [getEventAt_eq_map]
-    exact map_at?_append_shift hr.len0_ge hr.lenN_eq e0 eN (fun x : DY.ProtocolEvent.ExecEntryT PQXDHEvent => x.ev) (shiftPQXDHEvent L₀ Δ) (fun x => { ev := shiftPQXDHEvent L₀ Δ x.ev })
-      (fun a b h => by cases a; cases b; dsimp only at h; subst h; rfl) (fun _ => rfl)
-      (fun k => by have hk := hr.pqEv_eq k; simp only [getEventAt_eq_map] at hk; exact hk) hpqEv i
-  pqEv_dh i ev hev := by
-    simp only [getEventAt_eq_map] at hev; rcases Option.map_eq_some_iff.mp hev with ⟨x, hx, rfl⟩
-    rcases at?_append_cases hx with ⟨_, hx0⟩ | ⟨_, hxq⟩
-    · exact hr.pqEv_dh i x.ev (by simp only [getEventAt_eq_map, hx0]; rfl)
-    · exact hpqEv_dh x hxq
+    exact map_at?_append_shift hr.len0_ge hr.lenN_eq e0 eN (fun x : DY.ProtocolEvent.ExecEntryT PQXDHEvent => x.ev)
+      (shiftPQXDHEvent L₀ Δ) (fun x => { ev := shiftPQXDHEvent L₀ Δ x.ev })
+      (fun a b h => by cases a; cases b; cases h; rfl) (fun _ => rfl)
+      (fun k => by simpa only [getEventAt_eq_map] using hr.pqEv_eq k) hpqEv i
+  pqEv_dh i ev hev :=
+    map_at?_append_pred (fun k e he => hr.pqEv_dh k e (by simpa only [getEventAt_eq_map]))
+      hpqEv_dh i ev (by simpa only [getEventAt_eq_map] using hev)
   pqEv_mid j ev h1 h2 hev := by
-    simp only [getEventAt_eq_map] at hev; rw [at?_append_of_lt trN _ (by have := hr.len0_ge; have := hr.lenN_eq; omega), ← getEventAt_eq_map] at hev; exact hr.pqEv_mid j ev h1 h2 hev
+    simp only [getEventAt_eq_map] at hev
+    rw [at?_append_of_lt trN _ (by have := hr.len0_ge; have := hr.lenN_eq; omega), ← getEventAt_eq_map] at hev
+    exact hr.pqEv_mid j ev h1 h2 hev
   cEv_eq i := by
     simp only [getEventAt_eq_map]
-    exact map_at?_append_shift hr.len0_ge hr.lenN_eq e0 eN (fun x : DY.ProtocolEvent.ExecEntryT ComposedEvent => x.ev) (shiftComposedEvent L₀ Δ) (fun x => { ev := shiftComposedEvent L₀ Δ x.ev })
-      (fun a b h => by cases a; cases b; dsimp only at h; subst h; rfl) (fun _ => rfl)
-      (fun k => by have hk := hr.cEv_eq k; simp only [getEventAt_eq_map] at hk; exact hk) hcEv i
-  cEv_dh i ev hev := by
-    simp only [getEventAt_eq_map] at hev; rcases Option.map_eq_some_iff.mp hev with ⟨x, hx, rfl⟩
-    rcases at?_append_cases hx with ⟨_, hx0⟩ | ⟨_, hxq⟩
-    · exact hr.cEv_dh i x.ev (by simp only [getEventAt_eq_map, hx0]; rfl)
-    · exact hcEv_dh x hxq
+    exact map_at?_append_shift hr.len0_ge hr.lenN_eq e0 eN (fun x : DY.ProtocolEvent.ExecEntryT ComposedEvent => x.ev)
+      (shiftComposedEvent L₀ Δ) (fun x => { ev := shiftComposedEvent L₀ Δ x.ev })
+      (fun a b h => by cases a; cases b; cases h; rfl) (fun _ => rfl)
+      (fun k => by simpa only [getEventAt_eq_map] using hr.cEv_eq k) hcEv i
+  cEv_dh i ev hev :=
+    map_at?_append_pred (fun k e he => hr.cEv_dh k e (by simpa only [getEventAt_eq_map]))
+      hcEv_dh i ev (by simpa only [getEventAt_eq_map] using hev)
   cEv_mid j h1 h2 := by
-    simp only [getEventAt_eq_map]; rw [at?_append_of_lt trN _ (by have := hr.len0_ge; have := hr.lenN_eq; omega), ← getEventAt_eq_map]; exact hr.cEv_mid j h1 h2
+    simp only [getEventAt_eq_map]
+    rw [at?_append_of_lt trN _ (by have := hr.len0_ge; have := hr.lenN_eq; omega), ← getEventAt_eq_map]
+    exact hr.cEv_mid j h1 h2
 
 theorem shiftTraceRel_append_net {L₀ Δ : Nat} {tr0 trN : ExecTrace}
     (hr : ShiftTraceRel L₀ Δ tr0 trN) {m : DY.Bytes} (hm : DhNormalized m) :
     ShiftTraceRel L₀ Δ (tr0.append (NetE m)) (trN.append (NetE (shiftTerm L₀ Δ m))) :=
   shiftTraceRel_append_gen hr (NetE m) (NetE (shiftTerm L₀ Δ m))
-    (fun b hb => by
-      rcases (baseAttackerKnows_append_net tr0 m b).mp hb with rfl | hb0
-      · exact ⟨tr0.length, by rw [getMessageSentAt_eq_map, at?_append_eq_of_proj tr0 (NetE b) rfl (some (NetE b)) (by simp [NetE, proj_inj])]; rfl⟩
-      · obtain ⟨i, hi⟩ := hr.base_knows b hb0
-        have hi' : (tr0.at? i : Option DY.Network.ExecEntryT).map (·.msg) = some b := by rwa [← getMessageSentAt_eq_map]
-        rcases Option.map_eq_some_iff.mp hi' with ⟨x, hx, hxm⟩
-        have hlt : i < tr0.length := Nat.lt_of_not_le fun h => by rw [at?_ge_len tr0 h] at hx; cases hx
-        exact ⟨i, by rw [getMessageSentAt_eq_map, at?_append_of_lt _ _ hlt, hx, Option.map_some, hxm]⟩)
-    (hnet := by simp [NetE, proj_inj])
-    (hnet_dh := fun x hx => by rw [proj_inj] at hx; injection hx with hx; subst hx; exact hm)
+    (base_knows_append_net hr.base_knows) (hnet := by simp [NetE, proj_inj]) (hnet_dh := proj_inj_imp hm)
 
 theorem shiftTraceRel_append_rnd {L₀ Δ : Nat} {tr0 trN : ExecTrace}
     (hr : ShiftTraceRel L₀ Δ tr0 trN) (len : Nat) :
     ShiftTraceRel L₀ Δ (tr0.append (RndE len)) (trN.append (RndE len)) :=
   shiftTraceRel_append_gen hr (RndE len) (RndE len)
-    (base_knows_append_of_other hr.base_knows (fun b hb => (baseAttackerKnows_append_rnd tr0 len b).mp hb))
+    (base_knows_append_of_other hr.base_knows fun b hb => (baseAttackerKnows_append_rnd tr0 len b).mp hb)
 
 theorem shiftTraceRel_append_trEv {L₀ Δ : Nat} {tr0 trN : ExecTrace}
     (hr : ShiftTraceRel L₀ Δ tr0 trN) {ev : TREvent} (hev : TREventDhNorm ev) :
@@ -967,17 +913,15 @@ theorem shiftTraceRel_append_trEv {L₀ Δ : Nat} {tr0 trN : ExecTrace}
       (trN.append ({ ev := shiftTREvent L₀ Δ ev } : DY.ProtocolEvent.ExecEntryT TREvent)) :=
   shiftTraceRel_append_gen hr ({ ev := ev } : DY.ProtocolEvent.ExecEntryT TREvent)
     ({ ev := shiftTREvent L₀ Δ ev } : DY.ProtocolEvent.ExecEntryT TREvent)
-    (base_knows_append_of_other hr.base_knows (fun b hb => (baseAttackerKnows_append_trEv tr0 ev b).mp hb))
-    (htrEv := by simp [proj_inj])
-    (htrEv_dh := fun x hx => by rw [proj_inj] at hx; injection hx with hx; subst hx; exact hev)
+    (base_knows_append_of_other hr.base_knows fun b hb => (baseAttackerKnows_append_trEv tr0 ev b).mp hb)
+    (htrEv := by simp [proj_inj]) (htrEv_dh := proj_inj_imp hev)
 
 theorem shiftTraceRel_append_pqEv {L₀ Δ : Nat} {tr0 trN : ExecTrace}
     (hr : ShiftTraceRel L₀ Δ tr0 trN) {ev : PQXDHEvent} (hev : PQXDHEventDhNorm ev) :
     ShiftTraceRel L₀ Δ (tr0.append (EvE ev)) (trN.append (EvE (shiftPQXDHEvent L₀ Δ ev))) :=
   shiftTraceRel_append_gen hr (EvE ev) (EvE (shiftPQXDHEvent L₀ Δ ev))
-    (base_knows_append_of_other hr.base_knows (fun b hb => (baseAttackerKnows_append_ev tr0 ev b).mp hb))
-    (hpqEv := by simp [EvE, proj_inj])
-    (hpqEv_dh := fun x hx => by rw [proj_inj] at hx; injection hx with hx; subst hx; exact hev)
+    (base_knows_append_of_other hr.base_knows fun b hb => (baseAttackerKnows_append_ev tr0 ev b).mp hb)
+    (hpqEv := by simp [EvE, proj_inj]) (hpqEv_dh := proj_inj_imp hev)
 
 theorem shiftTraceRel_append_cEv {L₀ Δ : Nat} {tr0 trN : ExecTrace}
     (hr : ShiftTraceRel L₀ Δ tr0 trN) {ev : ComposedEvent} (hev : ComposedEventDhNorm ev) :
@@ -985,9 +929,8 @@ theorem shiftTraceRel_append_cEv {L₀ Δ : Nat} {tr0 trN : ExecTrace}
       (trN.append ({ ev := shiftComposedEvent L₀ Δ ev } : DY.ProtocolEvent.ExecEntryT ComposedEvent)) :=
   shiftTraceRel_append_gen hr ({ ev := ev } : DY.ProtocolEvent.ExecEntryT ComposedEvent)
     ({ ev := shiftComposedEvent L₀ Δ ev } : DY.ProtocolEvent.ExecEntryT ComposedEvent)
-    (base_knows_append_of_other hr.base_knows (fun b hb => (baseAttackerKnows_append_cEv tr0 ev b).mp hb))
-    (hcEv := by simp [proj_inj])
-    (hcEv_dh := fun x hx => by rw [proj_inj] at hx; injection hx with hx; subst hx; exact hev)
+    (base_knows_append_of_other hr.base_knows fun b hb => (baseAttackerKnows_append_cEv tr0 ev b).mp hb)
+    (hcEv := by simp [proj_inj]) (hcEv_dh := proj_inj_imp hev)
 
 theorem shiftTraceRel_append_trSt {L₀ Δ : Nat} {tr0 trN : ExecTrace}
     (hr : ShiftTraceRel L₀ Δ tr0 trN) {ls : DY.PersistentLocalState.LocalState TRState} (hls : TRStateDhNorm ls.state) :
@@ -995,9 +938,8 @@ theorem shiftTraceRel_append_trSt {L₀ Δ : Nat} {tr0 trN : ExecTrace}
       (trN.append ({ st := shiftLocalTR L₀ Δ ls } : DY.PersistentGlobalState.State.ExecEntryT (DY.PersistentLocalState.LocalState TRState))) :=
   shiftTraceRel_append_gen hr ({ st := ls } : DY.PersistentGlobalState.State.ExecEntryT (DY.PersistentLocalState.LocalState TRState))
     ({ st := shiftLocalTR L₀ Δ ls } : DY.PersistentGlobalState.State.ExecEntryT (DY.PersistentLocalState.LocalState TRState))
-    (base_knows_append_of_other hr.base_knows (fun b hb => (baseAttackerKnows_append_trSt tr0 ls.participant ls.state b).mp hb))
-    (htrSt := by simp [proj_inj])
-    (htrSt_dh := fun x hx => by rw [proj_inj] at hx; injection hx with hx; subst hx; exact hls)
+    (base_knows_append_of_other hr.base_knows fun b hb => (baseAttackerKnows_append_trSt tr0 ls.participant ls.state b).mp hb)
+    (htrSt := by simp [proj_inj]) (htrSt_dh := proj_inj_imp hls)
 
 /-! ## 4. Initial `shiftTraceRel_setup` -/
 
@@ -1068,11 +1010,13 @@ private theorem setupTr_props_L0 (a b : Participant) (withOpk : Bool) :
     (∀ i, tr.getEventAt ComposedEvent i = none) ∧
     (∀ i ev, tr.getEventAt PQXDHEvent i = some ev → PQXDHEventDhNorm ev ∧ ∀ Δ, shiftPQXDHEvent L₀ Δ ev = ev) := by
   let L₀ := baseLen withOpk
-  have hstep : ∀ {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e : E),
-      ((∀ i m, tr.getMessageSentAt i = some m → DhNormalized m ∧ ∀ Δ, shiftTerm L₀ Δ m = m) ∧
-       (∀ i ls, tr.getLocalStateAt PQXDHState i = some ls → DhNormalized ls.state.sk ∧ ∀ Δ, shiftLocalPQXDH L₀ Δ ls = ls) ∧
-       (∀ i, tr.getLocalStateAt TRState i = none) ∧ (∀ i, tr.getEventAt TREvent i = none) ∧ (∀ i, tr.getEventAt ComposedEvent i = none) ∧
-       (∀ i ev, tr.getEventAt PQXDHEvent i = some ev → PQXDHEventDhNorm ev ∧ ∀ Δ, shiftPQXDHEvent L₀ Δ ev = ev)) →
+  let Inv (tr : ExecTrace) : Prop :=
+    (∀ i m, tr.getMessageSentAt i = some m → DhNormalized m ∧ ∀ Δ, shiftTerm L₀ Δ m = m) ∧
+    (∀ i ls, tr.getLocalStateAt PQXDHState i = some ls → DhNormalized ls.state.sk ∧ ∀ Δ, shiftLocalPQXDH L₀ Δ ls = ls) ∧
+    (∀ i, tr.getLocalStateAt TRState i = none) ∧ (∀ i, tr.getEventAt TREvent i = none) ∧
+    (∀ i, tr.getEventAt ComposedEvent i = none) ∧
+    (∀ i ev, tr.getEventAt PQXDHEvent i = some ev → PQXDHEventDhNorm ev ∧ ∀ Δ, shiftPQXDHEvent L₀ Δ ev = ev)
+  have hstep : ∀ {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e : E), Inv tr →
       (∀ x : DY.Network.ExecEntryT, (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) : Option DY.Network.ExecEntryT) = some x → DhNormalized x.msg ∧ ∀ Δ, shiftTerm L₀ Δ x.msg = x.msg) →
       (∀ x : DY.PersistentGlobalState.State.ExecEntryT (DY.PersistentLocalState.LocalState PQXDHState),
         (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) : Option (DY.PersistentGlobalState.State.ExecEntryT (DY.PersistentLocalState.LocalState PQXDHState))) = some x →
@@ -1081,34 +1025,15 @@ private theorem setupTr_props_L0 (a b : Participant) (withOpk : Bool) :
       (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) : Option (DY.ProtocolEvent.ExecEntryT TREvent)) = none →
       (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) : Option (DY.ProtocolEvent.ExecEntryT ComposedEvent)) = none →
       (∀ x : DY.ProtocolEvent.ExecEntryT PQXDHEvent, (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) : Option (DY.ProtocolEvent.ExecEntryT PQXDHEvent)) = some x →
-        PQXDHEventDhNorm x.ev ∧ ∀ Δ, shiftPQXDHEvent L₀ Δ x.ev = x.ev) →
-      ((∀ i m, (tr.append e).getMessageSentAt i = some m → DhNormalized m ∧ ∀ Δ, shiftTerm L₀ Δ m = m) ∧
-       (∀ i ls, DY.ExecTrace.getLocalStateAt PQXDHState (tr.append e) i = some ls → DhNormalized ls.state.sk ∧ ∀ Δ, shiftLocalPQXDH L₀ Δ ls = ls) ∧
-       (∀ i, DY.ExecTrace.getLocalStateAt TRState (tr.append e) i = none) ∧
-       (∀ i, (tr.append e).getEventAt TREvent i = none) ∧ (∀ i, (tr.append e).getEventAt ComposedEvent i = none) ∧
-       (∀ i ev, (tr.append e).getEventAt PQXDHEvent i = some ev → PQXDHEventDhNorm ev ∧ ∀ Δ, shiftPQXDHEvent L₀ Δ ev = ev)) := by
-    intro E _ tr e ih h1 h2 h3 h4 h5 h6
-    refine ⟨?_, ?_,
-      fun i => by unfold DY.ExecTrace.getLocalStateAt; rw [at?_append_none_all tr e (fun k => by have := ih.2.2.1 k; unfold DY.ExecTrace.getLocalStateAt at this; exact Option.map_eq_none_iff.mp this) h3 i]; rfl,
-      fun i => by rw [getEventAt_eq_map, at?_append_none_all tr e (fun k => by have := ih.2.2.2.1 k; rw [getEventAt_eq_map] at this; exact Option.map_eq_none_iff.mp this) h4 i]; rfl,
-      fun i => by rw [getEventAt_eq_map, at?_append_none_all tr e (fun k => by have := ih.2.2.2.2.1 k; rw [getEventAt_eq_map] at this; exact Option.map_eq_none_iff.mp this) h5 i]; rfl, ?_⟩
-    · intro i m hm; simp only [getMessageSentAt_eq_map] at hm; rcases Option.map_eq_some_iff.mp hm with ⟨x, hx, rfl⟩
-      rcases at?_append_cases hx with ⟨_, hx0⟩ | ⟨_, hxq⟩
-      · exact ih.1 i x.msg (by simp only [getMessageSentAt_eq_map, hx0]; rfl)
-      · exact h1 x hxq
-    · intro i ls hls; unfold DY.ExecTrace.getLocalStateAt at hls; rcases Option.map_eq_some_iff.mp hls with ⟨x, hx, rfl⟩
-      rcases at?_append_cases hx with ⟨_, hx0⟩ | ⟨_, hxq⟩
-      · exact ih.2.1 i x.st (by simp [DY.ExecTrace.getLocalStateAt, hx0])
-      · exact h2 x hxq
-    · intro i ev hev; simp only [getEventAt_eq_map] at hev; rcases Option.map_eq_some_iff.mp hev with ⟨x, hx, rfl⟩
-      rcases at?_append_cases hx with ⟨_, hx0⟩ | ⟨_, hxq⟩
-      · exact ih.2.2.2.2.2 i x.ev (by simp only [getEventAt_eq_map, hx0]; rfl)
-      · exact h6 x hxq
-  refine setupTr_props_ind (L₀ := L₀) (P := fun tr =>
-      (∀ i m, tr.getMessageSentAt i = some m → DhNormalized m ∧ ∀ Δ, shiftTerm L₀ Δ m = m) ∧
-      (∀ i ls, tr.getLocalStateAt PQXDHState i = some ls → DhNormalized ls.state.sk ∧ ∀ Δ, shiftLocalPQXDH L₀ Δ ls = ls) ∧
-      (∀ i, tr.getLocalStateAt TRState i = none) ∧ (∀ i, tr.getEventAt TREvent i = none) ∧ (∀ i, tr.getEventAt ComposedEvent i = none) ∧
-      (∀ i ev, tr.getEventAt PQXDHEvent i = some ev → PQXDHEventDhNorm ev ∧ ∀ Δ, shiftPQXDHEvent L₀ Δ ev = ev))
+        PQXDHEventDhNorm x.ev ∧ ∀ Δ, shiftPQXDHEvent L₀ Δ x.ev = x.ev) → Inv (tr.append e) :=
+    fun tr e ih h1 h2 h3 h4 h5 h6 =>
+    ⟨fun i m hm => map_at?_append_pred (fun k x hx => ih.1 k x (by simpa only [getMessageSentAt_eq_map])) h1 i m (by simpa only [getMessageSentAt_eq_map] using hm),
+     map_at?_append_pred ih.2.1 h2,
+     fun i => by unfold DY.ExecTrace.getLocalStateAt; rw [at?_append_none_all tr e (fun k => Option.map_eq_none_iff.mp (ih.2.2.1 k)) h3 i]; rfl,
+     fun i => by rw [getEventAt_eq_map, at?_append_none_all tr e (fun k => Option.map_eq_none_iff.mp (by rw [← getEventAt_eq_map]; exact ih.2.2.2.1 k)) h4 i]; rfl,
+     fun i => by rw [getEventAt_eq_map, at?_append_none_all tr e (fun k => Option.map_eq_none_iff.mp (by rw [← getEventAt_eq_map]; exact ih.2.2.2.2.1 k)) h5 i]; rfl,
+     fun i ev hev => map_at?_append_pred (fun k x hx => ih.2.2.2.2.2 k x (by simpa only [getEventAt_eq_map])) h6 i ev (by simpa only [getEventAt_eq_map] using hev)⟩
+  refine setupTr_props_ind (L₀ := L₀) (P := Inv)
     ⟨fun i _ h => (by simp only [getMessageSentAt_eq_map, at?_nil i] at h; cases h),
      fun i _ h => (by simp [DY.ExecTrace.getLocalStateAt, at?_nil i] at h),
      fun i => (by simp [DY.ExecTrace.getLocalStateAt, at?_nil i]),
@@ -1116,20 +1041,11 @@ private theorem setupTr_props_L0 (a b : Participant) (withOpk : Bool) :
      fun i => (by simp only [getEventAt_eq_map, at?_nil i]; rfl),
      fun i _ h => (by simp only [getEventAt_eq_map, at?_nil i] at h; cases h)⟩
     (fun tr n ih => hstep tr (RndE n) ih (fun _ h => by cases h) (fun _ h => by cases h) rfl rfl rfl (fun _ h => by cases h))
-    (fun tr m ih hd hsh => hstep tr (NetE m) ih (fun x hx => by rw [proj_inj] at hx; injection hx with hx; subst hx; exact ⟨hd, hsh⟩) (fun _ h => by cases h) rfl rfl rfl (fun _ h => by cases h))
-    (fun tr p st ih hd hsh => hstep tr (StE p st) ih (fun _ h => by cases h) (fun x hx => by rw [proj_inj] at hx; injection hx with hx; subst hx; exact ⟨hd, fun Δ => by unfold shiftLocalPQXDH; dsimp only; rw [hsh Δ]⟩) rfl rfl rfl (fun _ h => by cases h))
-    (fun tr ev ih hd hsh => hstep tr (EvE ev) ih (fun _ h => by cases h) (fun _ h => by cases h) rfl rfl rfl (fun x hx => by rw [proj_inj] at hx; injection hx with hx; subst hx; exact ⟨hd, hsh⟩))
+    (fun tr m ih hd hsh => hstep tr (NetE m) ih (proj_inj_imp ⟨hd, hsh⟩) (fun _ h => by cases h) rfl rfl rfl (fun _ h => by cases h))
+    (fun tr p st ih hd hsh => hstep tr (StE p st) ih (fun _ h => by cases h)
+      (proj_inj_imp ⟨hd, fun Δ => by unfold shiftLocalPQXDH; dsimp only; rw [hsh Δ]⟩) rfl rfl rfl (fun _ h => by cases h))
+    (fun tr ev ih hd hsh => hstep tr (EvE ev) ih (fun _ h => by cases h) (fun _ h => by cases h) rfl rfl rfl (proj_inj_imp ⟨hd, hsh⟩))
     a b withOpk (by cases withOpk <;> simp [L₀, baseLen])
-
-private theorem appendGenSpk_at?_lt {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (p : Participant) (ik : DY.Bytes) {j : Nat} (hj : j < tr.length) :
-    ((appendGenSpk tr p ik).at? j : Option E) = (tr.at? j : Option E) := by
-  unfold appendGenSpk; dsimp only; iterate 5 rw [at?_append_of_lt (E2 := E) _ _ (by simp only [append_len]; omega)]
-  rw [at?_append_of_lt (E2 := E) _ _ hj]
-
-private theorem appendGenPq_at?_lt {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (p : Participant) (ik : DY.Bytes) {j : Nat} (hj : j < tr.length) :
-    ((appendGenPq tr p ik).at? j : Option E) = (tr.at? j : Option E) := by
-  unfold appendGenPq; dsimp only; iterate 5 rw [at?_append_of_lt (E2 := E) _ _ (by simp only [append_len]; omega)]
-  rw [at?_append_of_lt (E2 := E) _ _ hj]
 
 private theorem appendGen6_mid_props (tr : ExecTrace) (n1 n2 : Nat) (ev : PQXDHEvent)
     (p : Participant) (st : PQXDHState) (m1 m2 : DY.Bytes)
@@ -1239,14 +1155,7 @@ theorem shiftTraceRel_setup (ks : KeygenSetup) (r0 : ProtocolSetup)
         exact setupTr_props_ind (L₀ := 26) (P := fun tr => ∀ x, tr.BaseAttackerKnows x → ∃ i, tr.getMessageSentAt i = some x)
           (fun _ hx => by simp [DY.Trace.BaseAttackerKnows_eq_1] at hx)
           (fun tr n ih => base_knows_append_of_other ih (fun x hx => (baseAttackerKnows_append_rnd tr n x).mp hx))
-          (fun tr m ih _ _ x hx => (baseAttackerKnows_append_net tr m x).mp hx |>.elim
-            (fun hxm => by subst hxm; exact ⟨tr.length, by rw [getMessageSentAt_eq_map, at?_append_eq_of_proj tr (NetE x) rfl (some (NetE x)) (by simp [NetE, proj_inj])]; rfl⟩)
-            (fun hx0 => by
-              obtain ⟨i, hi⟩ := ih x hx0
-              have hi' : (tr.at? i : Option DY.Network.ExecEntryT).map (·.msg) = some x := by rwa [← getMessageSentAt_eq_map]
-              rcases Option.map_eq_some_iff.mp hi' with ⟨e, he, hem⟩
-              have hlt : i < tr.length := Nat.lt_of_not_le fun h => by rw [at?_ge_len tr h] at he; cases he
-              exact ⟨i, by rw [getMessageSentAt_eq_map, at?_append_of_lt _ _ hlt, he, Option.map_some, hem]⟩))
+          (fun tr m ih _ _ => base_knows_append_net ih)
           (fun tr p st ih _ _ => base_knows_append_of_other ih (fun x hx => (baseAttackerKnows_append_st tr p st x).mp hx))
           (fun tr ev ih _ _ => base_knows_append_of_other ih (fun x hx => (baseAttackerKnows_append_ev tr ev x).mp hx))
           r0.alice r0.bob r0.withOpk (by cases r0.withOpk <;> simp),
@@ -1378,6 +1287,35 @@ theorem range_filterMap_shift {α β : Type} {L₀ Δ n : Nat} (hge : L₀ ≤ n
     exact heq i (by omega)
   rw [h1, h2, List.append_nil, h3]
 
+private theorem option_map_shift_cases {E β : Type} {f : E → β} {g : β → β}
+    {o0 oN : Option E} (heq : oN.map f = (o0.map f).map g) :
+    (o0 = none ∧ oN = none) ∨ ∃ e0 eN, o0 = some e0 ∧ oN = some eN ∧ f eN = g (f e0) := by
+  cases o0 <;> cases oN <;> simp only [Option.map_none, Option.map_some] at heq
+  · exact Or.inl ⟨rfl, rfl⟩
+  · cases heq
+  · cases heq
+  · exact Or.inr ⟨_, _, rfl, rfl, Option.some.inj heq⟩
+
+private theorem anyEvent_shift {Ev : Type} [ExecTraceTypes.Has (DY.ProtocolEvent.ExecEntryT Ev)]
+    {L₀ Δ : Nat} {tr0 trN : ExecTrace} (hr : ShiftTraceRel L₀ Δ tr0 trN)
+    {sh : Ev → Ev} {p0 pN : Ev → Bool}
+    (heq : ∀ i, trN.getEventAt Ev (shiftIdx L₀ Δ i) = (tr0.getEventAt Ev i).map sh)
+    (hmid : ∀ j ev, L₀ ≤ j → j < L₀ + Δ → trN.getEventAt Ev j = some ev → pN ev = false)
+    (hmatch : ∀ i ev, tr0.getEventAt Ev i = some ev → pN (sh ev) = p0 ev) :
+    DY.Libsignal.TripleRatchet.anyEventOnTrace Ev trN pN =
+    DY.Libsignal.TripleRatchet.anyEventOnTrace Ev tr0 p0 := by
+  rw [DY.Libsignal.TripleRatchet.anyEventOnTrace_eq_at?,
+      DY.Libsignal.TripleRatchet.anyEventOnTrace_eq_at?, hr.lenN_eq]
+  refine range_any_shift hr.len0_ge _ _ (fun j hj1 hj2 => ?_) (fun i _ => ?_)
+  · cases hev : (trN.at? j : Option (DY.ProtocolEvent.ExecEntryT Ev)) with
+    | none => rfl
+    | some e => exact hmid j e.ev hj1 hj2 (by simp only [getEventAt_eq_map, hev]; rfl)
+  · rcases option_map_shift_cases (f := fun e : DY.ProtocolEvent.ExecEntryT Ev => e.ev) (g := sh)
+        (by simpa only [getEventAt_eq_map] using heq i) with ⟨h0, hN⟩ | ⟨e0, eN, h0, hN, hfe⟩
+    · rw [h0, hN]
+    · rw [h0, hN]; dsimp only; rw [hfe]
+      exact hmatch i e0.ev (by simp only [getEventAt_eq_map, h0]; rfl)
+
 theorem shiftTraceRel_isCurrentSnapshot {L₀ Δ : Nat} {tr0 trN : ExecTrace}
     (hr : ShiftTraceRel L₀ Δ tr0 trN) (stateIdx : Nat) :
     isCurrentSnapshot trN (shiftIdx L₀ Δ stateIdx) = isCurrentSnapshot tr0 stateIdx := by
@@ -1396,41 +1334,38 @@ theorem shiftTraceRel_isCurrentSnapshot {L₀ Δ : Nat} {tr0 trN : ExecTrace}
     by_cases hlt : stateIdx < L₀
     · rw [shiftIdx_of_lt hlt]
       have hlen0 := hr.len0_ge
-      have hs1 : tr0.length + Δ - (stateIdx + 1) = (L₀ - (stateIdx + 1)) + (Δ + (tr0.length - L₀)) := by omega
-      have hs0 : tr0.length - (stateIdx + 1) = (L₀ - (stateIdx + 1)) + (tr0.length - L₀) := by omega
-      rw [hs1, hs0, ← List.range'_append, ← List.range'_append, ← List.range'_append]
+      rw [show tr0.length + Δ - (stateIdx + 1) = (L₀ - (stateIdx + 1)) + (Δ + (tr0.length - L₀)) by omega,
+          show tr0.length - (stateIdx + 1) = (L₀ - (stateIdx + 1)) + (tr0.length - L₀) by omega,
+          ← List.range'_append, ← List.range'_append, ← List.range'_append]
       simp only [Nat.one_mul, show stateIdx + 1 + (L₀ - (stateIdx + 1)) = L₀ by omega]
       rw [range'_add_eq Δ L₀ (tr0.length - L₀)]
       simp only [List.all_append, List.all_map]
       congr 1
-      · apply list_all_congr; intro i hi; rw [List.mem_range'_1] at hi
-        have hsi := shiftIdx_of_lt (Δ := Δ) (show i < L₀ by omega)
-        conv_lhs => rw [← hsi]
-        rw [hget i]
-        cases (tr0.at? i : Option (DY.PersistentGlobalState.State.ExecEntryT
+      · exact list_all_congr fun i hi => by
+          rw [List.mem_range'_1] at hi
+          have hsi := shiftIdx_of_lt (Δ := Δ) (show i < L₀ by omega)
+          conv_lhs => rw [← hsi]
+          rw [hget i]; cases (tr0.at? i : Option (DY.PersistentGlobalState.State.ExecEntryT
             (DY.PersistentLocalState.LocalState TRState))).map (·.st) <;> rfl
       · rw [List.all_eq_true.mpr (fun j hj => by
-          rw [List.mem_range'_1] at hj
-          have hnone := hr.trSt_mid j hj.1 hj.2
-          unfold DY.ExecTrace.getLocalStateAt at hnone
-          rw [hnone]), Bool.true_and]
-        apply list_all_congr; intro i hi; rw [List.mem_range'_1] at hi
-        dsimp only [Function.comp]
-        have hsi := shiftIdx_of_ge (Δ := Δ) hi.1
-        conv_lhs => rw [← hsi]
-        rw [hget i]
-        cases (tr0.at? i : Option (DY.PersistentGlobalState.State.ExecEntryT
+            rw [List.mem_range'_1] at hj
+            have hnone := hr.trSt_mid j hj.1 hj.2
+            unfold DY.ExecTrace.getLocalStateAt at hnone; rw [hnone]), Bool.true_and]
+        exact list_all_congr fun i hi => by
+          rw [List.mem_range'_1] at hi; dsimp only [Function.comp]
+          have hsi := shiftIdx_of_ge (Δ := Δ) hi.1
+          conv_lhs => rw [← hsi]
+          rw [hget i]; cases (tr0.at? i : Option (DY.PersistentGlobalState.State.ExecEntryT
             (DY.PersistentLocalState.LocalState TRState))).map (·.st) <;> rfl
-    · rw [shiftIdx_of_ge (by omega : L₀ ≤ stateIdx)]
-      have hs : tr0.length + Δ - (stateIdx + Δ + 1) = tr0.length - (stateIdx + 1) := by omega
-      have hstart : stateIdx + Δ + 1 = (stateIdx + 1) + Δ := by omega
-      rw [hs, hstart, range'_add_eq Δ (stateIdx + 1) (tr0.length - (stateIdx + 1)), List.all_map]
-      apply list_all_congr; intro i hi; rw [List.mem_range'_1] at hi
-      dsimp only [Function.comp]
-      have hsi := shiftIdx_of_ge (Δ := Δ) (show L₀ ≤ i by omega)
-      conv_lhs => rw [← hsi]
-      rw [hget i]
-      cases (tr0.at? i : Option (DY.PersistentGlobalState.State.ExecEntryT
+    · rw [shiftIdx_of_ge (by omega : L₀ ≤ stateIdx),
+          show tr0.length + Δ - (stateIdx + Δ + 1) = tr0.length - (stateIdx + 1) by omega,
+          show stateIdx + Δ + 1 = (stateIdx + 1) + Δ by omega,
+          range'_add_eq Δ (stateIdx + 1) (tr0.length - (stateIdx + 1)), List.all_map]
+      exact list_all_congr fun i hi => by
+        rw [List.mem_range'_1] at hi; dsimp only [Function.comp]
+        have hsi := shiftIdx_of_ge (Δ := Δ) (show L₀ ≤ i by omega)
+        conv_lhs => rw [← hsi]
+        rw [hget i]; cases (tr0.at? i : Option (DY.PersistentGlobalState.State.ExecEntryT
           (DY.PersistentLocalState.LocalState TRState))).map (·.st) <;> rfl
 
 theorem shiftTraceRel_isSkippedChainCurrent {L₀ Δ : Nat} {tr0 trN : ExecTrace}
@@ -1445,152 +1380,75 @@ theorem shiftTraceRel_isSkippedChainCurrent {L₀ Δ : Nat} {tr0 trN : ExecTrace
     cases ev with
     | SkippedKeyStored s pk n seed rIdx srcIdx =>
       simp only [Option.map_some, shiftTREvent]
-      refine range_any_shift hr.len0_ge _ _ (fun j hj1 hj2 => ?_) (fun i hi => ?_)
+      refine range_any_shift hr.len0_ge _ _ (fun j hj1 hj2 => ?_) (fun i _ => ?_)
       · have hnone := hr.trSt_mid j hj1 hj2; unfold DY.ExecTrace.getLocalStateAt at hnone
         cases hat : (trN.at? j : Option (DY.PersistentGlobalState.State.ExecEntryT
             (DY.PersistentLocalState.LocalState TRState))) with
-        | none => simp
-        | some e => rw [hat] at hnone; cases hnone
-      · rw [shiftTraceRel_isCurrentSnapshot hr i]
-        have hst := hr.trSt_eq i; unfold DY.ExecTrace.getLocalStateAt at hst
-        cases hat0 : (tr0.at? i : Option (DY.PersistentGlobalState.State.ExecEntryT
-            (DY.PersistentLocalState.LocalState TRState))) with
-        | none =>
-          rw [hat0, Option.map_none] at hst
-          cases hatN : (trN.at? (shiftIdx L₀ Δ i) : Option (DY.PersistentGlobalState.State.ExecEntryT
-              (DY.PersistentLocalState.LocalState TRState))) with
-          | none => rfl
-          | some e => rw [hatN] at hst; cases hst
-        | some e0 =>
-          have hdh0 := hr.trSt_dh i e0.st (by simp [DY.ExecTrace.getLocalStateAt, hat0])
-          rw [hat0, Option.map_some, Option.map_some] at hst
-          cases hatN : (trN.at? (shiftIdx L₀ Δ i) : Option (DY.PersistentGlobalState.State.ExecEntryT
-              (DY.PersistentLocalState.LocalState TRState))) with
-          | none => rw [hatN] at hst; cases hst
-          | some eN =>
-            rw [hatN, Option.map_some, Option.some.injEq] at hst
-            simp only [hst, shiftLocalTR]
-            congr 1; congr 1
-            · apply Bool.eq_iff_iff.mpr; simp only [decide_eq_true_eq]
-              refine and_congr_right fun _ => ?_
-              rw [shiftTRState_sessionInfo]
-              exact ⟨shiftSessionInfo_inj L₀ Δ hdh0.2.2.2.2.2.1 hevdh.1,
-                     congrArg (shiftSessionInfo L₀ Δ)⟩
-            · dsimp only [shiftTRState, shiftDRState]
-              rw [← shiftTerm_findRecvChain L₀ Δ (fun c hc => (hdh0.2.2.2.2.2.2.2 c hc).1) hevdh.2.1]
-              cases findRecvChain e0.st.state.toDRState.recv pk <;> rfl
+        | none => simp | some _ => rw [hat] at hnone; cases hnone
+      · rw [shiftTraceRel_isCurrentSnapshot hr i]; congr 1
+        rcases option_map_shift_cases
+            (f := fun e : DY.PersistentGlobalState.State.ExecEntryT (DY.PersistentLocalState.LocalState TRState) => e.st)
+            (g := shiftLocalTR L₀ Δ) (hr.trSt_eq i) with ⟨h0, hN⟩ | ⟨e0, eN, h0, hN, hfe⟩
+        · rw [h0, hN]
+        · rw [h0, hN]; dsimp only
+          have hdh0 := hr.trSt_dh i e0.st (by simp [DY.ExecTrace.getLocalStateAt, h0])
+          simp only [hfe, shiftLocalTR]
+          congr 1
+          · apply Bool.eq_iff_iff.mpr; simp only [decide_eq_true_eq]
+            refine and_congr_right fun _ => ?_
+            rw [shiftTRState_sessionInfo]
+            exact ⟨shiftSessionInfo_inj L₀ Δ hdh0.2.2.2.2.2.1 hevdh.1,
+                   congrArg (shiftSessionInfo L₀ Δ)⟩
+          · dsimp only [shiftTRState, shiftDRState]
+            rw [← shiftTerm_findRecvChain L₀ Δ (fun c hc => (hdh0.2.2.2.2.2.2.2 c hc).1) hevdh.2.1]
+            cases findRecvChain e0.st.state.toDRState.recv pk <;> rfl
     | _ => simp [shiftTREvent]
 
 theorem shiftTraceRel_opkUsedB {L₀ Δ : Nat} {tr0 trN : ExecTrace}
     (hr : ShiftTraceRel L₀ Δ tr0 trN) (b : Participant) {opk : DY.Bytes} (hopk : DhNormalized opk) :
-    DY.Libsignal.PQXDH.opkUsedB trN b (shiftTerm L₀ Δ opk) = DY.Libsignal.PQXDH.opkUsedB tr0 b opk := by
-  unfold DY.Libsignal.PQXDH.opkUsedB
-  rw [DY.Libsignal.TripleRatchet.anyEventOnTrace_eq_at?,
-      DY.Libsignal.TripleRatchet.anyEventOnTrace_eq_at?, hr.lenN_eq]
-  refine range_any_shift hr.len0_ge _ _ (fun j hj1 hj2 => ?_) (fun i hi => ?_)
-  · cases hev : (trN.at? j : Option (DY.ProtocolEvent.ExecEntryT PQXDHEvent)) with
-    | none => rfl
-    | some e =>
-      dsimp only
-      have hm := hr.pqEv_mid j e.ev hj1 hj2 (by simp only [getEventAt_eq_map, hev]; rfl)
-      rcases hm with ⟨_, _, h⟩ | ⟨_, _, h⟩ <;> rw [h]
-  · have heq := hr.pqEv_eq i; simp only [getEventAt_eq_map] at heq
-    cases h0 : (tr0.at? i : Option (DY.ProtocolEvent.ExecEntryT PQXDHEvent)) with
-    | none =>
-      rw [h0, Option.map_none] at heq
-      cases hN : (trN.at? (shiftIdx L₀ Δ i) : Option (DY.ProtocolEvent.ExecEntryT PQXDHEvent)) with
-      | none => rfl
-      | some e => rw [hN] at heq; cases heq
-    | some e0 =>
-      have hdh := hr.pqEv_dh i e0.ev (by simp only [getEventAt_eq_map, h0]; rfl)
-      rw [h0, Option.map_some, Option.map_some] at heq
-      cases hN : (trN.at? (shiftIdx L₀ Δ i) : Option (DY.ProtocolEvent.ExecEntryT PQXDHEvent)) with
-      | none => rw [hN] at heq; cases heq
-      | some eN =>
-        rw [hN, Option.map_some, Option.some.injEq] at heq
-        simp only [heq]
-        cases hEv : e0.ev with
-        | OPKUsed b' opk' =>
-          rw [hEv] at hdh; simp only [shiftPQXDHEvent]
-          apply Bool.eq_iff_iff.mpr; simp only [Bool.and_eq_true, beq_iff_eq]
-          exact and_congr_right fun _ =>
-            ⟨shiftTerm_inj_of_dhNormalized L₀ Δ hdh hopk, congrArg (shiftTerm L₀ Δ)⟩
-        | _ => simp [shiftPQXDHEvent]
+    DY.Libsignal.PQXDH.opkUsedB trN b (shiftTerm L₀ Δ opk) = DY.Libsignal.PQXDH.opkUsedB tr0 b opk :=
+  anyEvent_shift hr hr.pqEv_eq
+    (fun j ev hj1 hj2 hev => by rcases hr.pqEv_mid j ev hj1 hj2 hev with ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ <;> rfl)
+    (fun i ev hev => by
+      have hdh := hr.pqEv_dh i ev hev
+      cases ev with
+      | OPKUsed b' opk' =>
+        simp only [shiftPQXDHEvent]; apply Bool.eq_iff_iff.mpr
+        simp only [Bool.and_eq_true, beq_iff_eq]
+        exact and_congr_right fun _ => ⟨shiftTerm_inj_of_dhNormalized L₀ Δ hdh hopk, congrArg _⟩
+      | _ => simp [shiftPQXDHEvent])
 
 theorem shiftTraceRel_skippedKeyUsedB {L₀ Δ : Nat} {tr0 trN : ExecTrace}
     (hr : ShiftTraceRel L₀ Δ tr0 trN) (skIdx : Nat) :
-    skippedKeyUsedB trN (shiftIdx L₀ Δ skIdx) = skippedKeyUsedB tr0 skIdx := by
-  unfold skippedKeyUsedB
-  rw [DY.Libsignal.TripleRatchet.anyEventOnTrace_eq_at?,
-      DY.Libsignal.TripleRatchet.anyEventOnTrace_eq_at?, hr.lenN_eq]
-  refine range_any_shift hr.len0_ge _ _ (fun j hj1 hj2 => ?_) (fun i hi => ?_)
-  · have hnone := hr.trEv_mid j hj1 hj2
-    simp only [getEventAt_eq_map] at hnone
-    cases hat : (trN.at? j : Option (DY.ProtocolEvent.ExecEntryT TREvent)) with
-    | none => rfl
-    | some e => rw [hat] at hnone; cases hnone
-  · have heq := hr.trEv_eq i; simp only [getEventAt_eq_map] at heq
-    cases h0 : (tr0.at? i : Option (DY.ProtocolEvent.ExecEntryT TREvent)) with
-    | none =>
-      rw [h0, Option.map_none] at heq
-      cases hN : (trN.at? (shiftIdx L₀ Δ i) : Option (DY.ProtocolEvent.ExecEntryT TREvent)) with
-      | none => rfl
-      | some e => rw [hN] at heq; cases heq
-    | some e0 =>
-      rw [h0, Option.map_some, Option.map_some] at heq
-      cases hN : (trN.at? (shiftIdx L₀ Δ i) : Option (DY.ProtocolEvent.ExecEntryT TREvent)) with
-      | none => rw [hN] at heq; cases heq
-      | some eN =>
-        rw [hN, Option.map_some, Option.some.injEq] at heq
-        simp only [heq]
-        cases e0.ev with
-        | SkippedKeyUsed _ idx' =>
-          simp only [shiftTREvent]
-          apply Bool.eq_iff_iff.mpr; simp only [beq_iff_eq]
-          exact ⟨fun h => shiftIdx_inj h, congrArg (shiftIdx L₀ Δ)⟩
-        | _ => simp [shiftTREvent]
+    skippedKeyUsedB trN (shiftIdx L₀ Δ skIdx) = skippedKeyUsedB tr0 skIdx :=
+  anyEvent_shift hr hr.trEv_eq
+    (fun j _ hj1 hj2 hev => by rw [hr.trEv_mid j hj1 hj2] at hev; cases hev)
+    (fun _ ev _ => by
+      cases ev with
+      | SkippedKeyUsed _ idx' =>
+        simp only [shiftTREvent]; apply Bool.eq_iff_iff.mpr; simp only [beq_iff_eq]
+        exact ⟨shiftIdx_inj, congrArg _⟩
+      | _ => simp [shiftTREvent])
 
 theorem shiftTraceRel_receiverKeyUsedB {L₀ Δ : Nat} {tr0 trN : ExecTrace}
     (hr : ShiftTraceRel L₀ Δ tr0 trN) {s : SessionInfo} {seed : DY.Bytes}
     (hs : DhNormalized s.sid) (hseed : DhNormalized seed) (n : UInt32) (rIdx : Nat) :
     DY.Libsignal.TripleRatchet.receiverKeyUsedB trN (shiftSessionInfo L₀ Δ s)
         (shiftTerm L₀ Δ seed) n rIdx =
-      DY.Libsignal.TripleRatchet.receiverKeyUsedB tr0 s seed n rIdx := by
-  unfold DY.Libsignal.TripleRatchet.receiverKeyUsedB
-  rw [DY.Libsignal.TripleRatchet.anyEventOnTrace_eq_at?,
-      DY.Libsignal.TripleRatchet.anyEventOnTrace_eq_at?, hr.lenN_eq]
-  refine range_any_shift hr.len0_ge _ _ (fun j hj1 hj2 => ?_) (fun i hi => ?_)
-  · have hnone := hr.trEv_mid j hj1 hj2
-    simp only [getEventAt_eq_map] at hnone
-    cases hat : (trN.at? j : Option (DY.ProtocolEvent.ExecEntryT TREvent)) with
-    | none => rfl
-    | some e => rw [hat] at hnone; cases hnone
-  · have heq := hr.trEv_eq i; simp only [getEventAt_eq_map] at heq
-    cases h0 : (tr0.at? i : Option (DY.ProtocolEvent.ExecEntryT TREvent)) with
-    | none =>
-      rw [h0, Option.map_none] at heq
-      cases hN : (trN.at? (shiftIdx L₀ Δ i) : Option (DY.ProtocolEvent.ExecEntryT TREvent)) with
-      | none => rfl
-      | some e => rw [hN] at heq; cases heq
-    | some e0 =>
-      have hdh := hr.trEv_dh i e0.ev (by simp only [getEventAt_eq_map, h0]; rfl)
-      rw [h0, Option.map_some, Option.map_some] at heq
-      cases hN : (trN.at? (shiftIdx L₀ Δ i) : Option (DY.ProtocolEvent.ExecEntryT TREvent)) with
-      | none => rw [hN] at heq; cases heq
-      | some eN =>
-        rw [hN, Option.map_some, Option.some.injEq] at heq
-        simp only [heq]
-        cases hEv : e0.ev with
-        | MessageKey s' dir seed' pqSalt' n' rIdx' parentIdx' =>
-          cases dir with
-          | sender => simp [shiftTREvent]
-          | receiver =>
-            rw [hEv] at hdh; simp only [shiftTREvent]
-            apply Bool.eq_iff_iff.mpr; simp only [decide_eq_true_eq]
-            refine and_congr ?_ (and_congr ?_ Iff.rfl)
-            · exact ⟨shiftSessionInfo_inj L₀ Δ hdh.1 hs, congrArg (shiftSessionInfo L₀ Δ)⟩
-            · exact ⟨shiftTerm_inj_of_dhNormalized L₀ Δ hdh.2.1 hseed, congrArg (shiftTerm L₀ Δ)⟩
-        | _ => simp [shiftTREvent]
+      DY.Libsignal.TripleRatchet.receiverKeyUsedB tr0 s seed n rIdx :=
+  anyEvent_shift hr hr.trEv_eq
+    (fun j _ hj1 hj2 hev => by rw [hr.trEv_mid j hj1 hj2] at hev; cases hev)
+    (fun i ev hev => by
+      have hdh := hr.trEv_dh i ev hev
+      cases ev with
+      | MessageKey s' dir seed' _ _ _ _ =>
+        cases dir with
+        | sender => rfl
+        | receiver =>
+          simp only [shiftTREvent]; apply Bool.eq_iff_iff.mpr; simp only [decide_eq_true_eq]
+          exact and_congr ⟨shiftSessionInfo_inj L₀ Δ hdh.1 hs, congrArg _⟩
+            (and_congr ⟨shiftTerm_inj_of_dhNormalized L₀ Δ hdh.2.1 hseed, congrArg _⟩ Iff.rfl)
+      | _ => simp [shiftTREvent])
 
 theorem shiftTraceRel_sessionHasDecrypted {L₀ Δ : Nat} {tr0 trN : ExecTrace}
     (hr : ShiftTraceRel L₀ Δ tr0 trN) {s : SessionInfo} (hs : DhNormalized s.sid)
@@ -1598,43 +1456,37 @@ theorem shiftTraceRel_sessionHasDecrypted {L₀ Δ : Nat} {tr0 trN : ExecTrace}
     sessionHasDecrypted trN (shiftSessionInfo L₀ Δ s) (shiftIdx L₀ Δ stateIdx) =
       sessionHasDecrypted tr0 s stateIdx := by
   unfold sessionHasDecrypted
-  by_cases hlt : stateIdx < L₀
-  · rw [shiftIdx_of_lt hlt]
-    apply list_any_congr; intro j hj; rw [List.mem_range] at hj
-    have hjlt : j < L₀ := by omega
-    have hsj := shiftIdx_of_lt (Δ := Δ) hjlt
-    conv_lhs => rw [← hsj]
-    rw [hr.trEv_eq j]
-    cases hev : tr0.getEventAt TREvent j with
+  have hpt : ∀ i,
+      (match trN.getEventAt TREvent (shiftIdx L₀ Δ i) with
+        | some (.MessageKey s' .receiver _ _ _ _ _) => decide (s' = shiftSessionInfo L₀ Δ s)
+        | _ => false) =
+      (match tr0.getEventAt TREvent i with
+        | some (.MessageKey s' .receiver _ _ _ _ _) => decide (s' = s)
+        | _ => false) := fun i => by
+    rw [hr.trEv_eq i]
+    cases hev : tr0.getEventAt TREvent i with
     | none => rfl
     | some ev =>
-      have hdh := hr.trEv_dh j ev hev
+      have hdh := hr.trEv_dh i ev hev
       cases ev with
       | MessageKey s' dir _ _ _ _ _ =>
         cases dir with
         | sender => rfl
         | receiver =>
-          simp only [Option.map_some, shiftTREvent]
-          apply Bool.eq_iff_iff.mpr; simp only [decide_eq_true_eq]
-          exact ⟨shiftSessionInfo_inj L₀ Δ hdh.1 hs, congrArg (shiftSessionInfo L₀ Δ)⟩
+          simp only [Option.map_some, shiftTREvent]; apply Bool.eq_iff_iff.mpr
+          simp only [decide_eq_true_eq]
+          exact ⟨shiftSessionInfo_inj L₀ Δ hdh.1 hs, congrArg _⟩
       | _ => rfl
+  by_cases hlt : stateIdx < L₀
+  · rw [shiftIdx_of_lt hlt]
+    exact list_any_congr fun j hj => by
+      rw [List.mem_range] at hj
+      have hsj := shiftIdx_of_lt (Δ := Δ) (show j < L₀ by omega)
+      conv_lhs => rw [← hsj]
+      exact hpt j
   · rw [shiftIdx_of_ge (by omega : L₀ ≤ stateIdx)]
-    refine range_any_shift (by omega : L₀ ≤ stateIdx) _ _ (fun j hj1 hj2 => ?_) (fun i hi => ?_)
-    · rw [hr.trEv_mid j hj1 hj2]
-    · rw [hr.trEv_eq i]
-      cases hev : tr0.getEventAt TREvent i with
-      | none => rfl
-      | some ev =>
-        have hdh := hr.trEv_dh i ev hev
-        cases ev with
-        | MessageKey s' dir _ _ _ _ _ =>
-          cases dir with
-          | sender => rfl
-          | receiver =>
-            simp only [Option.map_some, shiftTREvent]
-            apply Bool.eq_iff_iff.mpr; simp only [decide_eq_true_eq]
-            exact ⟨shiftSessionInfo_inj L₀ Δ hdh.1 hs, congrArg (shiftSessionInfo L₀ Δ)⟩
-        | _ => rfl
+    exact range_any_shift (by omega : L₀ ≤ stateIdx) _ _
+      (fun j hj1 hj2 => by rw [hr.trEv_mid j hj1 hj2]) (fun i _ => hpt i)
 
 theorem shiftTraceRel_sessionHandshakeEvents {L₀ Δ : Nat} {tr0 trN : ExecTrace}
     (hr : ShiftTraceRel L₀ Δ tr0 trN) {s : SessionInfo} (hs : DhNormalized s.sid) :
@@ -1789,50 +1641,17 @@ theorem shiftTraceRel_bobOpkPk {L₀ Δ : Nat} {tr0 trN : ExecTrace}
         ((DY.Libsignal.PQXDH.getKey b k .oneTimePrekey).run tr).1 =
         match tr.getLocalStateAt PQXDHState k with
         | some ls => if ls.participant = b ∧ ls.state.kind = .oneTimePrekey then some ls.state.sk else none
-        | none => none := by
-      intro tr k
-      unfold DY.Libsignal.PQXDH.getKey DY.ExecTrace.getLocalStateAt
-      have hge : ((DY.PersistentGlobalState.getGlobalState k :
-          Traceful (DY.PersistentLocalState.LocalState PQXDHState)).run tr).1 =
-            (tr.at? k : Option (DY.PersistentGlobalState.State.ExecEntryT
-              (DY.PersistentLocalState.LocalState PQXDHState))).map (·.st) ∧
-          ((DY.PersistentGlobalState.getGlobalState k :
-            Traceful (DY.PersistentLocalState.LocalState PQXDHState)).run tr).2.val = tr := by
-        simp only [DY.PersistentGlobalState.getGlobalState_eq_1, DY.Traceful.run_bind,
-          DY.getEntry_eq_1, DY.Traceful.run_mk]
-        cases (tr.at? k : Option (DY.PersistentGlobalState.State.ExecEntryT
-            (DY.PersistentLocalState.LocalState PQXDHState))) with
-        | none => exact ⟨rfl, rfl⟩
-        | some e => simp [DY.Traceful.run_pure, DY.Traceful.run_mk]
-      have hloc : ((DY.PersistentLocalState.getLocalState b k : Traceful PQXDHState).run tr).1 =
-          (match (tr.at? k : Option (DY.PersistentGlobalState.State.ExecEntryT
-              (DY.PersistentLocalState.LocalState PQXDHState))).map (·.st) with
-          | some ls => if ls.participant = b then some ls.state else none
-          | none => none) ∧
-          ((DY.PersistentLocalState.getLocalState b k : Traceful PQXDHState).run tr).2.val = tr := by
-        simp only [DY.PersistentLocalState.getLocalState_eq_1, DY.Traceful.run_bind, hge.1]
-        cases (tr.at? k : Option (DY.PersistentGlobalState.State.ExecEntryT
-            (DY.PersistentLocalState.LocalState PQXDHState))) with
-        | none => exact ⟨rfl, hge.2⟩
-        | some e =>
-          simp only [Option.map_some, _root_.guard]
-          by_cases hp : e.st.participant = b
-          · simp [hp, DY.Traceful.run_pure, hge.2]
-          · simp [hp, DY.Traceful.run_failure, hge.2]
-      rw [DY.Traceful.run_bind]
-      rcases hres : (DY.PersistentLocalState.getLocalState b k : Traceful PQXDHState).run tr with ⟨opt, tr'⟩
-      rw [hres] at hloc; dsimp only at hloc ⊢; rw [hloc.1]
+        | none => none := fun tr k => by
+      simp only [DY.Libsignal.PQXDH.getKey, DY.ExecTrace.getLocalStateAt,
+        DY.PersistentLocalState.getLocalState_eq_1, DY.PersistentGlobalState.getGlobalState_eq_1,
+        DY.Traceful.run_bind, DY.getEntry_eq_1, DY.Traceful.run_mk, _root_.guard]
       cases (tr.at? k : Option (DY.PersistentGlobalState.State.ExecEntryT
           (DY.PersistentLocalState.LocalState PQXDHState))) with
       | none => rfl
       | some e =>
-        simp only [Option.map_some]
-        by_cases hp : e.st.participant = b
-        · simp only [hp, true_and, ↓reduceIte, DY.Traceful.run_bind, _root_.guard]
-          by_cases hk : e.st.state.kind = .oneTimePrekey
-          · simp [hk, DY.Traceful.run_pure]
-          · simp [hk, DY.Traceful.run_failure]
-        · simp [hp]
+        simp only [Option.map_some, DY.Traceful.run_pure, DY.Traceful.run_mk]
+        by_cases hp : e.st.participant = b <;> by_cases hk : e.st.state.kind = .oneTimePrekey <;>
+          simp [hp, hk, DY.Traceful.run_pure, DY.Traceful.run_failure, DY.Traceful.run_bind]
     rw [hget trN (shiftIdx L₀ Δ i), hget tr0 i, hr.pqSt_eq i]
     cases tr0.getLocalStateAt PQXDHState i with
     | none => rfl
@@ -1845,31 +1664,20 @@ theorem shiftTraceRel_bobOpkPk {L₀ Δ : Nat} {tr0 trN : ExecTrace}
 theorem shiftTraceRel_exposures {L₀ Δ : Nat} {tr0 tr0' trN trN' : ExecTrace}
     (hr : ShiftTraceRel L₀ Δ tr0 trN) (hr' : ShiftTraceRel L₀ Δ tr0' trN') :
     exposures trN trN' = (exposures tr0 tr0').map (shiftVisEntry L₀ Δ) := by
+  have hj1 : ∀ j ∈ newIndices tr0 tr0', shiftIdx L₀ Δ j + 1 = shiftIdx L₀ Δ (j + 1) := fun j hj => by
+    simp only [newIndices, List.mem_range'_1] at hj; have := hr.len0_ge
+    rw [shiftIdx_of_ge (by omega), shiftIdx_of_ge (by omega)]; omega
   unfold exposures
   rw [shiftTraceRel_newIndices hr hr', List.map_append]
-  congr 1
-  · rw [List.filterMap_map, map_filterMap_eq]
-    apply List.filterMap_congr; intro j hj; dsimp only [Function.comp]
-    have hjge : L₀ ≤ j := by simp only [newIndices, List.mem_range'_1] at hj; have := hr.len0_ge; omega
-    have hj1 : shiftIdx L₀ Δ j + 1 = shiftIdx L₀ Δ (j + 1) := by
-      rw [shiftIdx_of_ge hjge, shiftIdx_of_ge (by omega)]; omega
-    unfold pqExposureAt
-    rw [hj1, hr'.pqEv_eq j, hr'.net_eq (j + 1)]
+  congr 1 <;> (rw [List.filterMap_map, map_filterMap_eq]; apply List.filterMap_congr; intro j hj; dsimp only [Function.comp])
+  · unfold pqExposureAt; rw [hj1 j hj, hr'.pqEv_eq j, hr'.net_eq (j + 1)]
     cases tr0'.getEventAt PQXDHEvent j with
-    | none => rfl
-    | some ev => cases ev <;> try rfl
-                 all_goals cases tr0'.getMessageSentAt (j + 1) <;> rfl
-  · rw [List.filterMap_map, map_filterMap_eq]
-    apply List.filterMap_congr; intro j hj; dsimp only [Function.comp]
-    have hjge : L₀ ≤ j := by simp only [newIndices, List.mem_range'_1] at hj; have := hr.len0_ge; omega
-    have hj1 : shiftIdx L₀ Δ j + 1 = shiftIdx L₀ Δ (j + 1) := by
-      rw [shiftIdx_of_ge hjge, shiftIdx_of_ge (by omega)]; omega
-    unfold trExposureAt
-    rw [hj1, hr'.trEv_eq j, hr'.net_eq (j + 1)]
+    | none => rfl | some ev => cases ev <;> try rfl
+                               all_goals cases tr0'.getMessageSentAt (j + 1) <;> rfl
+  · unfold trExposureAt; rw [hj1 j hj, hr'.trEv_eq j, hr'.net_eq (j + 1)]
     cases tr0'.getEventAt TREvent j with
-    | none => rfl
-    | some ev => cases ev <;> try rfl
-                 all_goals cases tr0'.getMessageSentAt (j + 1) <;> rfl
+    | none => rfl | some ev => cases ev <;> try rfl
+                               all_goals cases tr0'.getMessageSentAt (j + 1) <;> rfl
 
 theorem shiftTraceRel_storedStates (ks : KeygenSetup) (r0 : ProtocolSetup)
     {tr0 trN : ExecTrace}
@@ -2008,15 +1816,8 @@ theorem stepView_shiftStep {L₀ Δ : Nat} {tr0 trN : ExecTrace} {s : Step} (wra
   | messageEncryptAbort me stateIdx =>
     dsimp only [shiftStep] at hrnd ⊢
     rw [hrnd, hmap_encDraws]
-  | messageDecrypt me stateIdx msgIdx pqIdx spqrMsgIdx =>
-    dsimp only [shiftStep] at hrnd hrecPt ⊢
-    dsimp only [decVis]
-    rw [hr.net_eq msgIdx, shiftTraceRel_sessionBaseKeys hr stateIdx, hrnd, hrecPt]
-    simp only [List.map_append, List.map_map]
-    congr 1; congr 1
-    · cases tr0.getMessageSentAt msgIdx <;> cases wrapped <;> rfl
-    · cases receivedPlaintext tr0 _ <;> rfl
-  | messageDecryptSkipped me stateIdx msgIdx skIdx pqIdx spqrMsgIdx =>
+  | messageDecrypt me stateIdx msgIdx pqIdx spqrMsgIdx
+  | messageDecryptSkipped me stateIdx msgIdx _ pqIdx spqrMsgIdx =>
     dsimp only [shiftStep] at hrnd hrecPt ⊢
     dsimp only [decVis]
     rw [hr.net_eq msgIdx, shiftTraceRel_sessionBaseKeys hr stateIdx, hrnd, hrecPt]

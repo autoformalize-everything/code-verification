@@ -11,7 +11,7 @@ module
 
 public import Computational.Specifications.Assumptions.KeyInd1KeyReal
 public import Computational.Specifications.Assumptions.KeyInd1KeyRo
-public import LibsignalBinary.Proofs.SpecLemmas.SignalPqxdh.ModelProofDefs
+public import LibsignalBinary.UntrustedSpecs.E2E.Pqxdh
 import Computational.Proofs.SignalPqxdh.Security.AuthSubHops1to3F
 import Computational.Proofs.GameHop.Advantage
 import Computational.Proofs.SignalPqxdh.CwfPrimitives
@@ -464,7 +464,7 @@ private theorem branch_bound (useRo : Bool) (S : Setup) (P : Primitives)
   case hfb => simp [KeyIndState.empty]
   case hacc =>
     have hz : ∀ a b, P.x25519 a (P.x25519Base b) ≠ List.replicate 32 0 :=
-      hP.x25519_base_ne_zero_any
+      LibsignalBinary.UntrustedSpecs.E2E.Pqxdh.WellFormedPrimitives.x25519_base_ne_zero_any P hP
     unfold Model.acceptKeys
     generalize List.replicate 32 (0 : UInt8) = zz at hz ⊢
     simp [forgedHdr, bundleEntry, prinEntry, hP.x25519Base_len, hP.canon_base, hz, hencOut, hct,

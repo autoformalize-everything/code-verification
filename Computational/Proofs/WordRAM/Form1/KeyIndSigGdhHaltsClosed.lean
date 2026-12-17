@@ -156,40 +156,28 @@ theorem baseFits_of_fits (W : Nat) :
 
 /-! ## 2. Plain `SOK` at `pqOpHooks cap` for `gdh1KeyKindInitC` and `gdh1KeyKindFinishCH` -/
 
-/-- Stationary specialization of `sok_foldM` (`sh := fun _ => U`). -/
-theorem sok_foldM_const {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
+private theorem sok_foldM_const {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
     {w : Nat} {A : AnsPred I} (H : OpHooks pqAtomicOps) (hH : H.Sound sEnc)
     {Γ : List (Ty pqAtomicSig)} {t u : Ty pqAtomicSig} {ε : AEnv Γ} {Kf : Nat}
     {l : Expr pqAtomicOps Γ (.list t)} {z : Expr pqAtomicOps Γ u}
     {f : Comp pqAtomicOps I (t :: u :: Γ) u} (U : Shp u)
-    (hK : MainSecurity.Fits w Kf)
-    (hl : (aExpr w H ε l).2)
-    (hz : (aExpr w H ε z).2)
+    (hK : MainSecurity.Fits w Kf) (hl : (aExpr w H ε l).2) (hz : (aExpr w H ε z).2)
     (h0 : Shp.Le u (aExpr w H ε z).1 U)
     (hb : SOK w sEnc A (.cons (show Shp t from (aExpr w H ε l).1.2) (.cons U ε)) f U)
     (hcap : Caps w u U) :
     SOK w sEnc A ε (.foldM Kf l z f) U :=
-  sok_foldM H hH (fun _ => U) hK hl hz h0 (fun _ _ => hb) (fun _ _ => hcap)
-    (fun _ _ => le_refl u U)
+  sok_foldM H hH (fun _ => U) hK hl hz h0 (fun _ _ => hb) (fun _ _ => hcap) (fun _ _ => le_refl u U)
 
 section PlainInit
 
-private theorem bits_double_le {a m : Nat} (ha : 1 ≤ a) (hm : 2 * a ≤ m) :
-    bits a + 1 ≤ bits m := by
-  unfold bits
-  have hpow : 2 ^ (Nat.log 2 a + 1) ≤ m := by
-    have h1 : 2 ^ Nat.log 2 a ≤ a := Nat.pow_log_le_self 2 (by omega)
-    rw [Nat.pow_succ]; omega
-  have hlog : Nat.log 2 a + 1 ≤ Nat.log 2 m := Nat.le_log_of_pow_le (by decide) hpow
-  omega
-
 private theorem two_pow_bits_double_le {a m : Nat} (ha : 1 ≤ a) (hm : 2 * a ≤ m) :
     2 ^ (bits a + 1) + 2 ^ (bits a + 1) ≤ 2 ^ (bits m + 1) := by
-  have hb : bits a + 2 ≤ bits m + 1 := by have := bits_double_le ha hm; omega
-  have h1 : 2 ^ (bits a + 2) ≤ 2 ^ (bits m + 1) := Nat.pow_le_pow_right (by decide) hb
-  have h2 : 2 ^ (bits a + 1) + 2 ^ (bits a + 1) = 2 ^ (bits a + 2) := by
-    rw [show bits a + 2 = (bits a + 1) + 1 by omega, Nat.pow_succ]; omega
-  omega
+  have hpow : 2 ^ (Nat.log 2 a + 1) ≤ m := by
+    have := Nat.pow_log_le_self 2 (by omega : a ≠ 0); rw [Nat.pow_succ]; omega
+  have hb : bits a + 2 ≤ bits m + 1 := by
+    unfold bits; have := Nat.le_log_of_pow_le (by decide) hpow; omega
+  have h1 := Nat.pow_le_pow_right (n := 2) (by decide) hb
+  rw [show bits a + 2 = (bits a + 1) + 1 by omega, Nat.pow_succ] at h1; omega
 
 private theorem two_pow_bits_le_of_le {a b Nin : Nat} (hab : a ≤ b)
     (hb : 2 ^ (bits b + 1) ≤ Nin) : 2 ^ (bits a + 1) ≤ Nin :=
@@ -206,12 +194,12 @@ private theorem sIndex_sok {w B_A Nm : Nat} {cap : pqAtomicSig.Base → Nat → 
     (hH : (pqOpHooks cap).Sound sEnc)
     (hS : (genIfHooks pqSigAndDdhIface cap B_A).SmpSound sEnc)
     (hA : (genIfHooks pqSigAndDdhIface cap B_A).AnsSound sEnc A)
-    (hNmW : Nm < 2 ^ w)
-    {Δ : List PT} (ε : AEnv (embedCtx Δ)) (N U : Nat)
+    (hNmW : Nm < 2 ^ w) {Δ : List PT} (ε : AEnv (embedCtx Δ)) (N U : Nat)
     (hU : 2 ^ (bits N + 1) ≤ U) (hUNm : U ≤ Nm) :
     SOK w sEnc A ε (mapComp tlSigDdhKeyInd (liftGdhComp (gPrim (sIndex N (Γ := Δ))))) U := by
   refine sok_of_aok (pqOpHooks cap) (genIfHooks pqSigAndDdhIface cap B_A) hH hS hA ?_ ?_
-  · dsimp only [liftGdhComp, gPrim, _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.liftBase,
+  all_goals
+    dsimp only [liftGdhComp, gPrim, _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.liftBase,
       sIndex, mapComp]
     simp only [Computational.Proofs.WordRAM.Compile.NatRangeKeyInd.mapSampCast_sigDdh]
     dsimp only [Computational.Proofs.SignalPqxdh.AtomicLift.mapSamp,
@@ -219,21 +207,11 @@ private theorem sIndex_sok {w B_A Nm : Nat} {cap : pqAtomicSig.Base → Nat → 
       Computational.Proofs.WordRAM.Compile.NatRange.aComp, aExpr,
       Computational.Proofs.WordRAM.Compile.NatRangeHooks.genIfHooks_smpShp,
       Computational.Proofs.WordRAM.Compile.NatRangeHooks.ofB,
-      Computational.Proofs.WordRAM.Compile.NatRangeHooks.fitB, Caps, MainSecurity.Fits]
-    rw [Nat.zero_add]
-    exact ⟨trivial, by omega⟩
-  · dsimp only [liftGdhComp, gPrim, _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.liftBase,
-      sIndex, mapComp]
-    simp only [Computational.Proofs.WordRAM.Compile.NatRangeKeyInd.mapSampCast_sigDdh]
-    dsimp only [Computational.Proofs.SignalPqxdh.AtomicLift.mapSamp,
-      Computational.Proofs.SignalPqxdh.AtomicLift.aiSigDdh,
-      Computational.Proofs.WordRAM.Compile.NatRange.aComp, aExpr,
-      Computational.Proofs.WordRAM.Compile.NatRangeHooks.genIfHooks_smpShp,
-      Computational.Proofs.WordRAM.Compile.NatRangeHooks.ofB,
-      Computational.Proofs.WordRAM.Compile.NatRangeHooks.fitB,
+      Computational.Proofs.WordRAM.Compile.NatRangeHooks.fitB, Caps, MainSecurity.Fits,
       Computational.Proofs.WordRAM.Compile.NatRange.Shp.Le]
     rw [Nat.zero_add]
-    exact hU
+  · exact ⟨trivial, by omega⟩
+  · exact hU
 
 private theorem bernoulliRatioGdhC_sok {w B_A Nm Nin : Nat} {cap : pqAtomicSig.Base → Nat → Nat}
     {A : AnsPred pqSigAndDdhIface}
@@ -245,43 +223,34 @@ private theorem bernoulliRatioGdhC_sok {w B_A Nm Nin : Nat} {cap : pqAtomicSig.B
     (hAB : 2 ^ (bits (A0 + B0) + 1) ≤ Nin) :
     SOK w sEnc A ε (mapComp tlSigDdhKeyInd (liftGdhComp (bernoulliRatioGdhC (Δ := Δ) A0 B0))) () := by
   unfold bernoulliRatioGdhC
+  have hStep : ∀ (m : Nat) (neg : Bool), 1 ≤ m → 2 * m ≤ A0 + B0 →
+      SOK w sEnc A ε (mapComp tlSigDdhKeyInd (liftGdhComp
+        (bindV (gPrim (sIndex (A0 + B0))) fun x =>
+         bindV (gPrim (sIndex m)) fun y1 =>
+         bindV (gPrim (sIndex m)) fun y2 =>
+         .ret (if neg then .not (.lt (v x) (.add (.add (v y1) (v y2)) (.nat 1)))
+               else .lt (v x) (.add (.add (v y1) (v y2)) (.nat 1)))))) () := by
+    intro m neg hm1 h2m
+    have hDbl := (two_pow_bits_double_le hm1 h2m).trans hAB
+    set uy := 2 ^ (bits m + 1)
+    have huyNin : uy ≤ Nin := by omega
+    refine sok_bind Nin (sIndex_sok hH hS hA hNmW ε (A0 + B0) Nin hAB (by omega))
+      (show Nin < 2 ^ w by omega) ?_
+    refine sok_bind uy
+      (sIndex_sok (Δ := .nat :: Δ) hH hS hA hNmW (.cons Nin ε) m uy (Nat.le_refl _) (by omega))
+      (show uy < 2 ^ w by omega) ?_
+    refine sok_bind uy
+      (sIndex_sok (Δ := .nat :: .nat :: Δ) hH hS hA hNmW (.cons uy (.cons Nin ε)) m uy
+        (Nat.le_refl _) (by omega))
+      (show uy < 2 ^ w by omega) ?_
+    cases neg <;> exact sok_ret (pqOpHooks cap) hH
+      ⟨trivial, ⟨trivial, trivial, show uy + uy < 2 ^ w by omega⟩,
+        show 1 < 2 ^ w by omega, show uy + uy + 1 < 2 ^ w by omega⟩ trivial
   split_ifs with hA0 hB0 hle
   · exact sok_ret (pqOpHooks cap) hH trivial trivial
   · exact sok_ret (pqOpHooks cap) hH trivial trivial
-  · have hA1 : 1 ≤ A0 := by omega
-    have h2A : 2 * A0 ≤ A0 + B0 := by omega
-    have hDbl := (two_pow_bits_double_le hA1 h2A).trans hAB
-    set uy := 2 ^ (bits A0 + 1)
-    have huyNin : uy ≤ Nin := by omega
-    refine sok_bind Nin (sIndex_sok hH hS hA hNmW ε (A0 + B0) Nin hAB (by omega))
-      (show Nin < 2 ^ w by omega) ?_
-    refine sok_bind uy
-      (sIndex_sok (Δ := .nat :: Δ) hH hS hA hNmW (.cons Nin ε) A0 uy (Nat.le_refl _) (by omega))
-      (show uy < 2 ^ w by omega) ?_
-    refine sok_bind uy
-      (sIndex_sok (Δ := .nat :: .nat :: Δ) hH hS hA hNmW (.cons uy (.cons Nin ε)) A0 uy
-        (Nat.le_refl _) (by omega))
-      (show uy < 2 ^ w by omega) ?_
-    refine sok_ret (pqOpHooks cap) hH ?_ trivial
-    exact ⟨trivial, ⟨trivial, trivial, show uy + uy < 2 ^ w by omega⟩,
-      show 1 < 2 ^ w by omega, show uy + uy + 1 < 2 ^ w by omega⟩
-  · have hB1 : 1 ≤ B0 := by omega
-    have h2B : 2 * B0 ≤ A0 + B0 := by omega
-    have hDbl := (two_pow_bits_double_le hB1 h2B).trans hAB
-    set uy := 2 ^ (bits B0 + 1)
-    have huyNin : uy ≤ Nin := by omega
-    refine sok_bind Nin (sIndex_sok hH hS hA hNmW ε (A0 + B0) Nin hAB (by omega))
-      (show Nin < 2 ^ w by omega) ?_
-    refine sok_bind uy
-      (sIndex_sok (Δ := .nat :: Δ) hH hS hA hNmW (.cons Nin ε) B0 uy (Nat.le_refl _) (by omega))
-      (show uy < 2 ^ w by omega) ?_
-    refine sok_bind uy
-      (sIndex_sok (Δ := .nat :: .nat :: Δ) hH hS hA hNmW (.cons uy (.cons Nin ε)) B0 uy
-        (Nat.le_refl _) (by omega))
-      (show uy < 2 ^ w by omega) ?_
-    refine sok_ret (pqOpHooks cap) hH ?_ trivial
-    exact ⟨trivial, ⟨trivial, trivial, show uy + uy < 2 ^ w by omega⟩,
-      show 1 < 2 ^ w by omega, show uy + uy + 1 < 2 ^ w by omega⟩
+  · exact hStep A0 false (by omega) (by omega)
+  · exact hStep B0 true (by omega) (by omega)
 
 private theorem chooseArm2C_sok {w B_A Nm Nin : Nat} {cap : pqAtomicSig.Base → Nat → Nat}
     {A : AnsPred pqSigAndDdhIface}
@@ -348,10 +317,10 @@ private theorem paRet_unif_sok {w B_A : Nat} {cap : pqAtomicSig.Base → Nat →
     SOK w sEnc A (unifCtxPlain cap Bin Nin Δ)
       (mapComp tlSigDdhKeyInd (liftGdhComp
         (.ret (paMk
-          (if swapUV then .snd (v (.zero : Var [.prod (B 32) (B 32), .prod (B 32) (B 32)] _))
-           else .fst (v (.zero : Var [.prod (B 32) (B 32), .prod (B 32) (B 32)] _)))
-          (if swapUV then .fst (v (.zero : Var [.prod (B 32) (B 32), .prod (B 32) (B 32)] _))
-           else .snd (v (.zero : Var [.prod (B 32) (B 32), .prod (B 32) (B 32)] _)))
+          (cond swapUV (.snd (v (.zero : Var [.prod (B 32) (B 32), .prod (B 32) (B 32)] _)))
+            (.fst (v (.zero : Var [.prod (B 32) (B 32), .prod (B 32) (B 32)] _))))
+          (cond swapUV (.fst (v (.zero : Var [.prod (B 32) (B 32), .prod (B 32) (B 32)] _)))
+            (.snd (v (.zero : Var [.prod (B 32) (B 32), .prod (B 32) (B 32)] _))))
           (.fst (v (.zero : Var [.prod (B 32) (B 32), .prod (B 32) (B 32)] _)))
           (.bool b1) e1 (.bool b2) e2 e3 (.bool b3) e4 (.nat mode)))))
       (Shp.unif cap Bin (Nin + 4) (embedTy paramsTy)) := by
@@ -454,189 +423,62 @@ private theorem initParams1KeyKindC_sok (w : Nat) (cap : pqAtomicSig.Base → Na
   let nD := n_send_opk * n_opk
   let tot := fgActiveTotalIndexCount S b.q_on
   have hTotEq : (nA + nC) + (nB + nD) = tot := by
-    dsimp only [nA, nC, nB, nD, tot, fgActiveTotalIndexCount, n_id, n_spk, n_opk, n_send,
-      n_send_opk]
+    dsimp only [nA, nC, nB, nD, tot, fgActiveTotalIndexCount, n_id, n_spk, n_opk, n_send, n_send_opk]
     omega
-  have hLeafA : ∀ (Δ : List PT) [Ext [.prod (B 32) (B 32), .prod (B 32) (B 32)] Δ],
+  have hBind2 : ∀ {Δ : List PT} [Ext [.prod (B 32) (B 32), .prod (B 32) (B 32)] Δ]
+      {x y : Nat} (hxy : x * y ≠ 0) (hle : x * y ≤ tot)
+      {k : Var (.nat :: Δ) .nat → Var (.nat :: .nat :: Δ) .nat →
+        Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqGapDhIface (.nat :: .nat :: Δ) paramsTy},
+      SOK w sEnc A (unifCtxPlain cap Bin Nin (.nat :: .nat :: Δ))
+        (mapComp tlSigDdhKeyInd (liftGdhComp (k .zero .zero)))
+        (Shp.unif cap Bin (Nin + 4) (embedTy paramsTy)) →
       SOK w sEnc A (unifCtxPlain cap Bin Nin Δ)
-        (mapComp tlSigDdhKeyInd (liftGdhComp (Γ := Δ)
-          (if nA = 0 then
-            .ret (paMk (.fst (v (.zero : Var [.prod (B 32) (B 32), .prod (B 32) (B 32)] _)))
-              (.snd (v (.zero : Var [.prod (B 32) (B 32), .prod (B 32) (B 32)] _)))
-              (.fst (v (.zero : Var [.prod (B 32) (B 32), .prod (B 32) (B 32)] _)))
-              (.bool true) (.nat 0) (.bool true) (.nat (keyIndSentinel S b)) (.nat 0)
-              (.bool false) (.nat (keyIndSentinel S b)) (.nat 0))
-          else
-            bindV (gPrim (sIndex n_id)) fun pOrd =>
-            bindV (gPrim (sIndex n_spk)) fun spkOrd =>
-            .ret (paMk (.fst (v (.zero : Var [.prod (B 32) (B 32), .prod (B 32) (B 32)] _)))
-              (.snd (v (.zero : Var [.prod (B 32) (B 32), .prod (B 32) (B 32)] _)))
-              (.fst (v (.zero : Var [.prod (B 32) (B 32), .prod (B 32) (B 32)] _)))
-              (.bool true) (v pOrd) (.bool true) (.nat (keyIndSentinel S b)) (v spkOrd)
-              (.bool false) (.nat (keyIndSentinel S b)) (.nat 0)))))
+        (mapComp tlSigDdhKeyInd (liftGdhComp
+          (bindV (gPrim (sIndex x)) fun a => bindV (gPrim (sIndex y)) fun b => k a b)))
         (Shp.unif cap Bin (Nin + 4) (embedTy paramsTy)) := by
-    intro Δ _
-    by_cases hnA : nA = 0
-    · simp only [hnA, ↓reduceIte]
-      exact paRet_unif_sok hH hE (by omega) _ _ _ _ true true false 0 (by omega)
-        (natLit_aExprPlain hNmW hNinNm 0 (by omega))
-        (natLit_aExprPlain hNmW hNinNm _ hSent)
-        (natLit_aExprPlain hNmW hNinNm 0 (by omega))
-        (natLit_aExprPlain hNmW hNinNm _ hSent) false
-    · simp only [hnA, ↓reduceIte]
-      obtain ⟨h1, h2⟩ := mul_factors_le hnA (by omega : n_id * n_spk ≤ tot)
-      refine sok_bind Nin
-        (sIndex_sok (Δ := Δ) hH hS hA hNmW _ n_id Nin (two_pow_bits_le_of_le h1 hTot) hNinNm)
-        hNinW ?_
-      refine sok_bind Nin
-        (sIndex_sok (Δ := .nat :: Δ) hH hS hA hNmW _ n_spk Nin
-          (two_pow_bits_le_of_le h2 hTot) hNinNm) hNinW ?_
-      exact paRet_unif_sok (Δ := .nat :: .nat :: Δ) hH hE (by omega) _ _ _ _
-        true true false 0 (by omega)
-        var1_aExprPlain (natLit_aExprPlain hNmW hNinNm _ hSent) var0_aExprPlain
-        (natLit_aExprPlain hNmW hNinNm _ hSent) false
-  have hLeafC : ∀ (Δ : List PT) [Ext [.prod (B 32) (B 32), .prod (B 32) (B 32)] Δ],
-      SOK w sEnc A (unifCtxPlain cap Bin Nin Δ)
-        (mapComp tlSigDdhKeyInd (liftGdhComp (Γ := Δ)
-          (if nC = 0 then
-            .ret (paMk (.fst (v (.zero : Var [.prod (B 32) (B 32), .prod (B 32) (B 32)] _)))
-              (.snd (v (.zero : Var [.prod (B 32) (B 32), .prod (B 32) (B 32)] _)))
-              (.fst (v (.zero : Var [.prod (B 32) (B 32), .prod (B 32) (B 32)] _)))
-              (.bool false) (.nat (keyIndSentinel S b)) (.bool false) (.nat 0) (.nat 0)
-              (.bool false) (.nat (keyIndSentinel S b)) (.nat 1))
-          else
-            bindV (gPrim (sIndex n_send)) fun ephOrd =>
-            bindV (gPrim (sIndex n_spk)) fun spkOrd =>
-            .ret (paMk (.fst (v (.zero : Var [.prod (B 32) (B 32), .prod (B 32) (B 32)] _)))
-              (.snd (v (.zero : Var [.prod (B 32) (B 32), .prod (B 32) (B 32)] _)))
-              (.fst (v (.zero : Var [.prod (B 32) (B 32), .prod (B 32) (B 32)] _)))
-              (.bool false) (.nat (keyIndSentinel S b)) (.bool false) (v ephOrd) (v spkOrd)
-              (.bool false) (.nat (keyIndSentinel S b)) (.nat 1)))))
-        (Shp.unif cap Bin (Nin + 4) (embedTy paramsTy)) := by
-    intro Δ _
-    by_cases hnC : nC = 0
-    · simp only [hnC, ↓reduceIte]
-      exact paRet_unif_sok hH hE (by omega) _ _ _ _ false false false 1 (by omega)
-        (natLit_aExprPlain hNmW hNinNm _ hSent)
-        (natLit_aExprPlain hNmW hNinNm 0 (by omega))
-        (natLit_aExprPlain hNmW hNinNm 0 (by omega))
-        (natLit_aExprPlain hNmW hNinNm _ hSent) false
-    · simp only [hnC, ↓reduceIte]
-      obtain ⟨h1, h2⟩ := mul_factors_le hnC (by omega : n_send * n_spk ≤ tot)
-      refine sok_bind Nin
-        (sIndex_sok (Δ := Δ) hH hS hA hNmW _ n_send Nin (two_pow_bits_le_of_le h1 hTot) hNinNm)
-        hNinW ?_
-      refine sok_bind Nin
-        (sIndex_sok (Δ := .nat :: Δ) hH hS hA hNmW _ n_spk Nin
-          (two_pow_bits_le_of_le h2 hTot) hNinNm) hNinW ?_
-      exact paRet_unif_sok (Δ := .nat :: .nat :: Δ) hH hE (by omega) _ _ _ _
-        false false false 1 (by omega)
-        (natLit_aExprPlain hNmW hNinNm _ hSent) var1_aExprPlain var0_aExprPlain
-        (natLit_aExprPlain hNmW hNinNm _ hSent) false
-  have hLeafB : ∀ (Δ : List PT) [Ext [.prod (B 32) (B 32), .prod (B 32) (B 32)] Δ],
-      SOK w sEnc A (unifCtxPlain cap Bin Nin Δ)
-        (mapComp tlSigDdhKeyInd (liftGdhComp (Γ := Δ)
-          (if nB = 0 then
-            .ret (paMk (.snd (v (.zero : Var [.prod (B 32) (B 32), .prod (B 32) (B 32)] _)))
-              (.fst (v (.zero : Var [.prod (B 32) (B 32), .prod (B 32) (B 32)] _)))
-              (.fst (v (.zero : Var [.prod (B 32) (B 32), .prod (B 32) (B 32)] _)))
-              (.bool true) (.nat 0) (.bool false) (.nat 0) (.nat (keyIndSentinel S b))
-              (.bool false) (.nat (keyIndSentinel S b)) (.nat 2))
-          else
-            bindV (gPrim (sIndex n_send)) fun ephOrd =>
-            bindV (gPrim (sIndex n_id)) fun pOrd =>
-            .ret (paMk (.snd (v (.zero : Var [.prod (B 32) (B 32), .prod (B 32) (B 32)] _)))
-              (.fst (v (.zero : Var [.prod (B 32) (B 32), .prod (B 32) (B 32)] _)))
-              (.fst (v (.zero : Var [.prod (B 32) (B 32), .prod (B 32) (B 32)] _)))
-              (.bool true) (v pOrd) (.bool false) (v ephOrd) (.nat (keyIndSentinel S b))
-              (.bool false) (.nat (keyIndSentinel S b)) (.nat 2)))))
-        (Shp.unif cap Bin (Nin + 4) (embedTy paramsTy)) := by
-    intro Δ _
-    by_cases hnB : nB = 0
-    · simp only [hnB, ↓reduceIte]
-      exact paRet_unif_sok hH hE (by omega) _ _ _ _ true false false 2 (by omega)
-        (natLit_aExprPlain hNmW hNinNm 0 (by omega))
-        (natLit_aExprPlain hNmW hNinNm 0 (by omega))
-        (natLit_aExprPlain hNmW hNinNm _ hSent)
-        (natLit_aExprPlain hNmW hNinNm _ hSent) true
-    · simp only [hnB, ↓reduceIte]
-      obtain ⟨h1, h2⟩ := mul_factors_le hnB (by omega : n_send * n_id ≤ tot)
-      refine sok_bind Nin
-        (sIndex_sok (Δ := Δ) hH hS hA hNmW _ n_send Nin (two_pow_bits_le_of_le h1 hTot) hNinNm)
-        hNinW ?_
-      refine sok_bind Nin
-        (sIndex_sok (Δ := .nat :: Δ) hH hS hA hNmW _ n_id Nin
-          (two_pow_bits_le_of_le h2 hTot) hNinNm) hNinW ?_
-      exact paRet_unif_sok (Δ := .nat :: .nat :: Δ) hH hE (by omega) _ _ _ _
-        true false false 2 (by omega)
-        var0_aExprPlain var1_aExprPlain (natLit_aExprPlain hNmW hNinNm _ hSent)
-        (natLit_aExprPlain hNmW hNinNm _ hSent) true
-  have hLeafD : ∀ (Δ : List PT) [Ext [.prod (B 32) (B 32), .prod (B 32) (B 32)] Δ],
-      SOK w sEnc A (unifCtxPlain cap Bin Nin Δ)
-        (mapComp tlSigDdhKeyInd (liftGdhComp (Γ := Δ)
-          (if nD = 0 then
-            .ret (paMk (.fst (v (.zero : Var [.prod (B 32) (B 32), .prod (B 32) (B 32)] _)))
-              (.snd (v (.zero : Var [.prod (B 32) (B 32), .prod (B 32) (B 32)] _)))
-              (.fst (v (.zero : Var [.prod (B 32) (B 32), .prod (B 32) (B 32)] _)))
-              (.bool false) (.nat (keyIndSentinel S b)) (.bool false) (.nat 0)
-              (.nat (keyIndSentinel S b)) (.bool true) (.nat 0) (.nat 3))
-          else
-            bindV (gPrim (sIndex n_send_opk)) fun ephOrd =>
-            bindV (gPrim (sIndex n_opk)) fun opkOrd =>
-            .ret (paMk (.fst (v (.zero : Var [.prod (B 32) (B 32), .prod (B 32) (B 32)] _)))
-              (.snd (v (.zero : Var [.prod (B 32) (B 32), .prod (B 32) (B 32)] _)))
-              (.fst (v (.zero : Var [.prod (B 32) (B 32), .prod (B 32) (B 32)] _)))
-              (.bool false) (.nat (keyIndSentinel S b)) (.bool false) (v ephOrd)
-              (.nat (keyIndSentinel S b)) (.bool true) (v opkOrd) (.nat 3)))))
-        (Shp.unif cap Bin (Nin + 4) (embedTy paramsTy)) := by
-    intro Δ _
-    by_cases hnD : nD = 0
-    · simp only [hnD, ↓reduceIte]
-      exact paRet_unif_sok hH hE (by omega) _ _ _ _ false false true 3 (by omega)
-        (natLit_aExprPlain hNmW hNinNm _ hSent)
-        (natLit_aExprPlain hNmW hNinNm 0 (by omega))
-        (natLit_aExprPlain hNmW hNinNm _ hSent)
-        (natLit_aExprPlain hNmW hNinNm 0 (by omega)) false
-    · simp only [hnD, ↓reduceIte]
-      obtain ⟨h1, h2⟩ := mul_factors_le hnD (by omega : n_send_opk * n_opk ≤ tot)
-      refine sok_bind Nin
-        (sIndex_sok (Δ := Δ) hH hS hA hNmW _ n_send_opk Nin
-          (two_pow_bits_le_of_le h1 hTot) hNinNm) hNinW ?_
-      refine sok_bind Nin
-        (sIndex_sok (Δ := .nat :: Δ) hH hS hA hNmW _ n_opk Nin
-          (two_pow_bits_le_of_le h2 hTot) hNinNm) hNinW ?_
-      exact paRet_unif_sok (Δ := .nat :: .nat :: Δ) hH hE (by omega) _ _ _ _
-        false false true 3 (by omega)
-        (natLit_aExprPlain hNmW hNinNm _ hSent) var1_aExprPlain
-        (natLit_aExprPlain hNmW hNinNm _ hSent) var0_aExprPlain false
-  unfold initParams1KeyKindC
-  dsimp only
+    intro Δ _ x y hxy hle k hk
+    obtain ⟨h1, h2⟩ := mul_factors_le hxy hle
+    exact sok_bind Nin (sIndex_sok (Δ := Δ) hH hS hA hNmW _ x Nin
+        (two_pow_bits_le_of_le h1 hTot) hNinNm) hNinW
+      (sok_bind Nin (sIndex_sok (Δ := .nat :: Δ) hH hS hA hNmW _ y Nin
+        (two_pow_bits_le_of_le h2 hTot) hNinNm) hNinW hk)
+  have hLit0 := fun {Δ : List PT} => natLit_aExprPlain (cap := cap) (Bin := Bin) hNmW hNinNm (Δ := Δ) 0 (by omega)
+  have hLitS := fun {Δ : List PT} => natLit_aExprPlain (cap := cap) (Bin := Bin) hNmW hNinNm (Δ := Δ) _ hSent
+  unfold initParams1KeyKindC; dsimp only
   by_cases htot0 : fgActiveTotalIndexCount S b.q_on = 0
   · simp only [htot0, ↓reduceIte]
-    exact paRet_unif_sok hH hE (by omega) _ _ _ _ false true false 0 (by omega)
-      (natLit_aExprPlain hNmW hNinNm _ hSent)
-      (natLit_aExprPlain hNmW hNinNm _ hSent)
-      (natLit_aExprPlain hNmW hNinNm _ hSent)
-      (natLit_aExprPlain hNmW hNinNm _ hSent) false
+    exact paRet_unif_sok hH hE (by omega) _ _ _ _ false true false 0 (by omega) hLitS hLitS hLitS hLitS false
   · simp only [htot0, ↓reduceIte]
     have hwTop : 2 ^ (bits ((nA + nC) + (nB + nD)) + 1) ≤ Nin := by rw [hTotEq]; exact hTot
-    have hwAC : 2 ^ (bits (nA + nC) + 1) ≤ Nin :=
-      two_pow_bits_le_of_le (by omega : nA + nC ≤ tot) hTot
-    have hwBD : 2 ^ (bits (nB + nD) + 1) ≤ Nin :=
-      two_pow_bits_le_of_le (by omega : nB + nD ≤ tot) hTot
+    have hwAC : 2 ^ (bits (nA + nC) + 1) ≤ Nin := two_pow_bits_le_of_le (by omega : nA + nC ≤ tot) hTot
+    have hwBD : 2 ^ (bits (nB + nD) + 1) ≤ Nin := two_pow_bits_le_of_le (by omega : nB + nD ≤ tot) hTot
     let Δ0 : List PT := [.prod (B 32) (B 32), .prod (B 32) (B 32)]
     let Δ1 : List PT := .bool :: Δ0
     let Δ2 : List PT := .bool :: Δ1
-    exact chooseArm2C_sok hH hS hA hNinNm2 hNmW (unifCtxPlain cap Bin Nin Δ0) (nA + nC) (nB + nD)
+    refine chooseArm2C_sok hH hS hA hNinNm2 hNmW (unifCtxPlain cap Bin Nin Δ0) (nA + nC) (nB + nD)
       _ _ hwTop
-      (chooseArm2C_sok hH hS hA hNinNm2 hNmW (unifCtxPlain cap Bin Nin Δ0) nA nC _ _ hwAC
-        (hLeafA Δ0) (hLeafC Δ0) (hLeafA Δ1) (hLeafC Δ1))
-      (chooseArm2C_sok hH hS hA hNinNm2 hNmW (unifCtxPlain cap Bin Nin Δ0) nB nD _ _ hwBD
-        (hLeafB Δ0) (hLeafD Δ0) (hLeafB Δ1) (hLeafD Δ1))
-      (chooseArm2C_sok hH hS hA hNinNm2 hNmW (unifCtxPlain cap Bin Nin Δ1) nA nC _ _ hwAC
-        (hLeafA Δ1) (hLeafC Δ1) (hLeafA Δ2) (hLeafC Δ2))
-      (chooseArm2C_sok hH hS hA hNinNm2 hNmW (unifCtxPlain cap Bin Nin Δ1) nB nD _ _ hwBD
-        (hLeafB Δ1) (hLeafD Δ1) (hLeafB Δ2) (hLeafD Δ2))
+      (chooseArm2C_sok hH hS hA hNinNm2 hNmW (unifCtxPlain cap Bin Nin Δ0) nA nC _ _ hwAC ?_ ?_ ?_ ?_)
+      (chooseArm2C_sok hH hS hA hNinNm2 hNmW (unifCtxPlain cap Bin Nin Δ0) nB nD _ _ hwBD ?_ ?_ ?_ ?_)
+      (chooseArm2C_sok hH hS hA hNinNm2 hNmW (unifCtxPlain cap Bin Nin Δ1) nA nC _ _ hwAC ?_ ?_ ?_ ?_)
+      (chooseArm2C_sok hH hS hA hNinNm2 hNmW (unifCtxPlain cap Bin Nin Δ1) nB nD _ _ hwBD ?_ ?_ ?_ ?_)
+    all_goals {
+      first
+      | change SOK _ _ _ (unifCtxPlain cap Bin Nin Δ0) _ _
+      | change SOK _ _ _ (unifCtxPlain cap Bin Nin Δ1) _ _
+      | change SOK _ _ _ (unifCtxPlain cap Bin Nin Δ2) _ _
+      split_ifs with hz
+      · first
+        | refine paRet_unif_sok (Nin := Nin) hH hE (by omega) _ _ _ _ _ _ _ _ ?_ ?_ ?_ ?_ ?_ false
+        | refine paRet_unif_sok (Nin := Nin) hH hE (by omega) _ _ _ _ _ _ _ _ ?_ ?_ ?_ ?_ ?_ true
+        · omega
+        all_goals first | exact hLit0 | exact hLitS
+      · refine hBind2 hz ?_ ?_
+        · dsimp only [nA, nC, nB, nD, n_id, n_spk, n_opk, n_send, n_send_opk] at hTotEq ⊢; omega
+        · first
+          | refine paRet_unif_sok (Nin := Nin) hH hE (by omega) _ _ _ _ _ _ _ _ ?_ ?_ ?_ ?_ ?_ false
+          | refine paRet_unif_sok (Nin := Nin) hH hE (by omega) _ _ _ _ _ _ _ _ ?_ ?_ ?_ ?_ ?_ true
+          · omega
+          all_goals first | exact var0_aExprPlain | exact var1_aExprPlain | exact hLitS }
 
 set_option linter.unreachableTactic false in
 sok_split gdhInitTail1SOK (w : Nat) (cap : pqAtomicSig.Base → Nat → Nat) (B_A : Nat) (S : Setup)
@@ -1043,16 +885,7 @@ theorem gdhFin_sok (w : Nat) (cap : pqAtomicSig.Base → Nat → Nat)
 
 end PlainFinish
 
-/-! ## 3. Concrete `KeyInd` parameters, `GdhWidthHeadroom`, and `gdhH_pqResid1W_trusted` -/
-
-/-- Step shift `67108864 = 2 ^ 26` (`= 65536 * 1024`). -/
-@[expose] def keyIndδ : Nat := 67108864
-
-@[expose] def keyIndBp (n : Nat) : Nat := n
-
-@[expose] def keyIndNp (n : Nat) : Nat := n + 4294967296
-
-@[expose] def keyIndBk0 (n : Nat) : Nat := n + 65536
+/-! ## 3. Concrete `KeyInd` parameters -/
 
 @[expose] def sigNk0 (S : Setup) (b : QueryBudget) (n : Nat) : Nat :=
   n + 25769803776 + 8 * b.q_total + S.N_id + S.N_recv + S.N_opk + S.N_no_opk +

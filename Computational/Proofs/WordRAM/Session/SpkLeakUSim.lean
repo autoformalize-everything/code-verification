@@ -275,75 +275,29 @@ theorem sessRest_ptPrf_pair_split (ℓ : ℕ) (Pt : Type) [BitCodec Pt] [Decidab
         (sLayPt ℓ Pt (J_rs.cod g')
           (adm_noTbl (J_rs.cod g') (sessRest_ptPrf_adm ℓ Pt C K Dh encPt encT decT lam w hw0 g'))) y
   rw [sLayPt_layEnc_eq_sLay]
-  rcases g' with ((⟨(((p | encOp | o) | o) | (decOp | (_ | _))) | o, h⟩ | ⟨_, h⟩ | u) | r)
+  rcases g' with ((⟨(((p | ⟨⟩ | o) | o) | (⟨⟩ | (_ | _))) | o, h⟩ | ⟨_, h⟩ | ⟨⟩) | ⟨⟩)
   · exact nomatch h
-  · cases encOp
-    let y' : (PK (ℓ := ℓ) (Pt := Pt)).denote := y
-    change BitCodec.encode (⟨.inl ⟨.ptEnc, x⟩, y'⟩ :
-        Σ q : (sessPrimSpec ℓ Pt + PtPrfG Pt).Domain, (sessPrimSpec ℓ Pt + PtPrfG Pt).Range q) =
-      BitCodec.encode (.inl ⟨.ptEnc, x⟩ : (sessPrimSpec ℓ Pt + PtPrfG Pt).Domain) ++
-        layEnc (aEnc ℓ Pt) (sLay ℓ Pt (PK (ℓ := ℓ) (Pt := Pt)) trivial) y'
-    rw [sessPrimAdd_encode_inl (W := PtPrfG Pt) ⟨.ptEnc, x⟩ y',
-      sLay_layEnc (PK (ℓ := ℓ) (Pt := Pt)) trivial y']
-  · change BitCodec.encode (⟨.inl ⟨.sym o, symIn ℓ Pt o x⟩, symOutInv ℓ Pt o y⟩ :
-        Σ q : (sessPrimSpec ℓ Pt + PtPrfG Pt).Domain, (sessPrimSpec ℓ Pt + PtPrfG Pt).Range q) =
-      BitCodec.encode (.inl ⟨.sym o, symIn ℓ Pt o x⟩ : (sessPrimSpec ℓ Pt + PtPrfG Pt).Domain) ++
-        layEnc (aEnc ℓ Pt) (sLay ℓ Pt (AtomicSymOp.cod ℓ Pt o) (adm_noTbl _ (symCod_adm o))) y
-    rw [sessPrimAdd_encode_inl (W := PtPrfG Pt) ⟨.sym o, symIn ℓ Pt o x⟩ (symOutInv ℓ Pt o y),
-      symCod_layEnc o _ y]
-  · change BitCodec.encode (⟨.inl ⟨.grp o, grpIn ℓ Pt o x⟩, grpOutInv ℓ Pt o y⟩ :
-        Σ q : (sessPrimSpec ℓ Pt + PtPrfG Pt).Domain, (sessPrimSpec ℓ Pt + PtPrfG Pt).Range q) =
-      BitCodec.encode (.inl ⟨.grp o, grpIn ℓ Pt o x⟩ : (sessPrimSpec ℓ Pt + PtPrfG Pt).Domain) ++
-        layEnc (aEnc ℓ Pt) (sLay ℓ Pt (AtomicGroupOp.cod ℓ Pt o) (adm_noTbl _ (grpCod_adm o))) y
-    rw [sessPrimAdd_encode_inl (W := PtPrfG Pt) ⟨.grp o, grpIn ℓ Pt o x⟩ (grpOutInv ℓ Pt o y),
-      grpCod_layEnc o _ y]
-  · cases decOp
-    let y' : (Ty.opt (PtT (ℓ := ℓ) (Pt := Pt))).denote := y
-    change BitCodec.encode (⟨.inl ⟨.ptDec, x⟩, y'⟩ :
-        Σ q : (sessPrimSpec ℓ Pt + PtPrfG Pt).Domain, (sessPrimSpec ℓ Pt + PtPrfG Pt).Range q) =
-      BitCodec.encode (.inl ⟨.ptDec, x⟩ : (sessPrimSpec ℓ Pt + PtPrfG Pt).Domain) ++
-        layEnc (aEnc ℓ Pt) (sLay ℓ Pt (.opt (PtT (ℓ := ℓ) (Pt := Pt))) trivial) y'
-    rw [sessPrimAdd_encode_inl (W := PtPrfG Pt) ⟨.ptDec, x⟩ y',
-      sLay_layEnc (.opt (PtT (ℓ := ℓ) (Pt := Pt))) trivial y']
-  · let y' : (Ty.bool (S := atomicSig ℓ Pt)).denote := y
-    change BitCodec.encode (⟨.inl ⟨.curve .decEncCheck, x⟩, y'⟩ :
-        Σ q : (sessPrimSpec ℓ Pt + PtPrfG Pt).Domain, (sessPrimSpec ℓ Pt + PtPrfG Pt).Range q) =
-      BitCodec.encode (.inl ⟨.curve .decEncCheck, x⟩ : (sessPrimSpec ℓ Pt + PtPrfG Pt).Domain) ++
-        layEnc (aEnc ℓ Pt) (sLay ℓ Pt .bool trivial) y'
-    rw [sessPrimAdd_encode_inl (W := PtPrfG Pt) ⟨.curve .decEncCheck, x⟩ y',
-      sLay_layEnc .bool trivial y']
-  · let y' : (Ty.bool (S := atomicSig ℓ Pt)).denote := y
-    change BitCodec.encode (⟨.inl ⟨.curve .checkRatchetKeyOnCurve, x⟩, y'⟩ :
-        Σ q : (sessPrimSpec ℓ Pt + PtPrfG Pt).Domain, (sessPrimSpec ℓ Pt + PtPrfG Pt).Range q) =
-      BitCodec.encode (.inl ⟨.curve .checkRatchetKeyOnCurve, x⟩ :
-          (sessPrimSpec ℓ Pt + PtPrfG Pt).Domain) ++
-        layEnc (aEnc ℓ Pt) (sLay ℓ Pt .bool trivial) y'
-    rw [sessPrimAdd_encode_inl (W := PtPrfG Pt) ⟨.curve .checkRatchetKeyOnCurve, x⟩ y',
-      sLay_layEnc .bool trivial y']
-  · change BitCodec.encode (⟨.inl ⟨.spqr o, spqrIn ℓ Pt o x⟩, spqrOutInv ℓ Pt o y⟩ :
-        Σ q : (sessPrimSpec ℓ Pt + PtPrfG Pt).Domain, (sessPrimSpec ℓ Pt + PtPrfG Pt).Range q) =
-      BitCodec.encode (.inl ⟨.spqr o, spqrIn ℓ Pt o x⟩ : (sessPrimSpec ℓ Pt + PtPrfG Pt).Domain) ++
-        layEnc (aEnc ℓ Pt) (sLay ℓ Pt (AtomicSpqrKemOp.cod ℓ Pt o) (adm_noTbl _ (spqrCod_adm o))) y
-    rw [sessPrimAdd_encode_inl (W := PtPrfG Pt) ⟨.spqr o, spqrIn ℓ Pt o x⟩ (spqrOutInv ℓ Pt o y),
-      spqrCod_layEnc o _ y]
+  · exact (sessPrimAdd_encode_inl (W := PtPrfG Pt) ⟨.ptEnc, x⟩ y).trans
+      (congrArg _ (sLay_layEnc (PK (ℓ := ℓ) (Pt := Pt)) trivial y).symm)
+  · exact (sessPrimAdd_encode_inl (W := PtPrfG Pt) ⟨.sym o, symIn ℓ Pt o x⟩
+      (symOutInv ℓ Pt o y)).trans (congrArg _ (symCod_layEnc o _ y).symm)
+  · exact (sessPrimAdd_encode_inl (W := PtPrfG Pt) ⟨.grp o, grpIn ℓ Pt o x⟩
+      (grpOutInv ℓ Pt o y)).trans (congrArg _ (grpCod_layEnc o _ y).symm)
+  · exact (sessPrimAdd_encode_inl (W := PtPrfG Pt) ⟨.ptDec, x⟩ y).trans
+      (congrArg _ (sLay_layEnc (.opt (PtT (ℓ := ℓ) (Pt := Pt))) trivial y).symm)
+  · exact (sessPrimAdd_encode_inl (W := PtPrfG Pt) ⟨.curve .decEncCheck, x⟩ y).trans
+      (congrArg _ (sLay_layEnc .bool trivial y).symm)
+  · exact (sessPrimAdd_encode_inl (W := PtPrfG Pt) ⟨.curve .checkRatchetKeyOnCurve, x⟩ y).trans
+      (congrArg _ (sLay_layEnc .bool trivial y).symm)
+  · exact (sessPrimAdd_encode_inl (W := PtPrfG Pt) ⟨.spqr o, spqrIn ℓ Pt o x⟩
+      (spqrOutInv ℓ Pt o y)).trans (congrArg _ (spqrCod_layEnc o _ y).symm)
   · exact nomatch h
-  · cases u
-    let y' : (BV256 (ℓ := ℓ) (Pt := Pt)).denote := y
-    change BitCodec.encode (⟨.inr x, y'⟩ :
-        Σ q : (sessPrimSpec ℓ Pt + PtPrfG Pt).Domain, (sessPrimSpec ℓ Pt + PtPrfG Pt).Range q) =
-      BitCodec.encode (.inr x : (sessPrimSpec ℓ Pt + PtPrfG Pt).Domain) ++
-        layEnc (aEnc ℓ Pt) (sLay ℓ Pt (BV256 (ℓ := ℓ) (Pt := Pt)) trivial) y'
-    rw [sessPrimAdd_encode_inr (W := PtPrfG Pt) x y' (BitCodec.encode y')
-      (singleOracleSigma_encode_split x y'),
-      sLay_layEnc (BV256 (ℓ := ℓ) (Pt := Pt)) trivial y']
-  · cases r
-    let y' : (PtT (ℓ := ℓ) (Pt := Pt)).denote := y
-    change BitCodec.encode (⟨.inl ⟨.samplePt, ()⟩, y'⟩ :
-        Σ q : (sessPrimSpec ℓ Pt + PtPrfG Pt).Domain, (sessPrimSpec ℓ Pt + PtPrfG Pt).Range q) =
-      BitCodec.encode (.inl ⟨.samplePt, ()⟩ : (sessPrimSpec ℓ Pt + PtPrfG Pt).Domain) ++
-        layEnc (aEnc ℓ Pt) (sLay ℓ Pt (PtT (ℓ := ℓ) (Pt := Pt)) trivial) y'
-    rw [sessPrimAdd_encode_inl (W := PtPrfG Pt) ⟨.samplePt, ()⟩ y',
-      sLay_layEnc (PtT (ℓ := ℓ) (Pt := Pt)) trivial y']
+  · let y' : (BV256 (ℓ := ℓ) (Pt := Pt)).denote := y
+    exact (sessPrimAdd_encode_inr (W := PtPrfG Pt) x y' (BitCodec.encode y')
+      (singleOracleSigma_encode_split x y')).trans
+      (congrArg _ (sLay_layEnc (BV256 (ℓ := ℓ) (Pt := Pt)) trivial y').symm)
+  · exact (sessPrimAdd_encode_inl (W := PtPrfG Pt) ⟨.samplePt, ()⟩ y).trans
+      (congrArg _ (sLay_layEnc (PtT (ℓ := ℓ) (Pt := Pt)) trivial y).symm)
 
 /-- `QueryCode` for `spkLeakRedU` on `sessIface … (withBaseSmp (extractPtPrfBaseIface ℓ Pt))`:
 compiles the `.inl (.inr (.inr ()))` `PtPrfG Pt` challenger tag via `codeQueryN` at answer guard
@@ -861,124 +815,86 @@ private theorem spkLeakRedU_natHoles {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [Inha
     rw [hencInr, hLayK]
     rw [hFlatC] at hSerTime
     omega
-  · refine ⟨fun bs v => bs = [] ∧ v = (), ?_, ⟨rfl, rfl⟩, ?_⟩
-    · refine flatPtCodecCode_desOK_of_fits hw0 hPtEq .unit rfl rfl RAMMacros.none _ 1 2048 _
-        (fun bs v ⟨hbs, hv⟩ => ?_) (by change 3 ≤ 2 ^ 26 + sl; omega)
-        (blockAt_initN_des w E EC_asm R_rs cc 512 2048 2 (2 ^ 32 + sl) (2 ^ 34 + sl)
-          (2 ^ 32 + sl))
-      subst hbs; subst hv
-      refine ⟨rfl, by rw [List.length_nil]; exact Nat.two_pow_pos w, ?_⟩
-      dsimp [ndesTD, sLayPt, layK]
-      omega
-    · have hpk := packBits_length_le hw0 (BitCodec.encode ())
-      rw [encode_unit_length] at hpk
-      refine ⟨?_, ?_⟩
-      · unfold Fits
-        simp only [advWire, nativeWire, MainSecurity.TransducerWireSpec.withBridge,
-          encode_unit_length]
-        omega
-      · simp only [advWire, nativeWire, MainSecurity.TransducerWireSpec.withBridge]
-        omega
-  · refine ⟨fun bs v => bs = BitCodec.encode v, ?_, fun p _ => ⟨rfl, ?_⟩⟩
-    · refine flatPtCodecCode_desOK_of_fits hw0 hPtEq (PtT (ℓ := ℓ) (Pt := Pt)) rfl rfl
-        RAMMacros.none _ 0 2048 _
-        (fun bs v hbs => ?_) (by change 3 ≤ 2 ^ 26 + sl; omega)
-        (blockAt_stepN_des w E EC_asm R_rs cc 512 2048 2 (2 ^ 32 + sl) (2 ^ 34 + sl)
-          (2 ^ 32 + sl))
-      subst hbs
-      have hvLen : (BitCodec.encode v).length ≤ 512 := (hPtEq v).le.trans hPtLe
-      refine ⟨rfl, by unfold Fits; omega, ?_⟩
-      have hLayK : layK (sLayPt ℓ Pt (PtT (ℓ := ℓ) (Pt := Pt)) trivial) = 147 := rfl
-      dsimp only [ndesTD]
-      rw [hLayK]
-      omega
-    · have hpLen : (BitCodec.encode p).length ≤ 512 := (hPtEq p).le.trans hPtLe
-      have hpk := packBits_length_le hw0 (BitCodec.encode p)
-      refine ⟨?_, ?_⟩
-      · unfold Fits
-        simp only [advWire, gameOf, nativeGameCodecR, nativeGameCodec,
-          MainSecurity.TransducerWireSpec.withBridge]
-        omega
-      · simp only [advWire, gameOf, nativeGameCodecR, nativeGameCodec,
-          MainSecurity.TransducerWireSpec.withBridge]
-        omega
-  · refine ⟨fun bs v => bs = BitCodec.encode v, ?_, fun b => ⟨rfl, ?_⟩⟩
-    · refine flatPtCodecCode_desOK_of_fits hw0 hPtEq .bool rfl rfl RAMMacros.none _ 0 2048 _
-        (fun bs v hbs => ?_) (by change 3 ≤ 2 ^ 26 + sl; omega)
-        (blockAt_finN_des w E EC_asm R_rs cc 512 2048 2 (2 ^ 32 + sl) (2 ^ 34 + sl)
-          (2 ^ 32 + sl))
-      subst hbs
-      refine ⟨rfl, by unfold Fits; rw [encode_bool_length]; omega, ?_⟩
-      rw [encode_bool_length]
-      dsimp [ndesTD, sLayPt, layK]
-      omega
-    · have hpk := packBits_length_le hw0 (BitCodec.encode b)
-      rw [encode_bool_length] at hpk
-      refine ⟨?_, ?_⟩
-      · unfold Fits
-        simp only [advWire, nativeWire, MainSecurity.TransducerWireSpec.withBridge,
-          encode_bool_length]
-        omega
-      · simp only [advWire, nativeWire, MainSecurity.TransducerWireSpec.withBridge]
-        omega
-  · refine ⟨fun bs r => bs = BitCodec.encode r, ?_, fun bs r hbs => ?_⟩
-    · refine flatPtCodecCode_serNatOKP hw0 (BV256 (ℓ := ℓ) (Pt := Pt)) rfl RAMMacros.none _ _
-        2048 (Hmax 2048 (2 ^ 35 + 4 * sl) (q + 1)) (fun _ => True) (fun _ => True)
-        (fun v _ => ?_)
-        (blockAt_initN_ser w E EC_asm R_rs cc 512 2048 2 (2 ^ 32 + sl) (2 ^ 34 + sl)
-          (2 ^ 32 + sl) ((hGen.init hXI).1 [1] 2 (1 + cc.desLen .unit + 5)))
-      have hFlatC : flatTimeConst (BV256 (ℓ := ℓ) (Pt := Pt)) [] = 18 := rfl
-      have hLen : ((BV256 (ℓ := ℓ) (Pt := Pt)).bitCodec trivial).encode v =
-          BitCodec.encode v := rfl
-      rw [hFlatC, hLen, encode_bitVec_length]
-      omega
-    · subst hbs
-      exact nativeWire_decodeOut (lawfulBitCodec_bitVec 256) (0 : BitVec 256) r
+  · refine ⟨fun bs v => bs = [] ∧ v = (),
+      flatPtCodecCode_desOK_of_fits hw0 hPtEq .unit rfl rfl RAMMacros.none _ 1 2048 _
+        (fun bs v ⟨hbs, hv⟩ => by
+          subst hbs; subst hv
+          refine ⟨rfl, by rw [List.length_nil]; exact Nat.two_pow_pos w, ?_⟩
+          dsimp [ndesTD, sLayPt, layK]; omega)
+        (by change 3 ≤ 2 ^ 26 + sl; omega)
+        (blockAt_initN_des w E EC_asm R_rs cc 512 2048 2 (2 ^ 32 + sl) (2 ^ 34 + sl) (2 ^ 32 + sl)),
+      ⟨rfl, rfl⟩, ?_⟩
+    have hpk := packBits_length_le hw0 (BitCodec.encode ())
+    rw [encode_unit_length] at hpk
+    exact ⟨by unfold Fits; simp only [advWire, nativeWire, MainSecurity.TransducerWireSpec.withBridge,
+        encode_unit_length]; omega,
+      by simp only [advWire, nativeWire, MainSecurity.TransducerWireSpec.withBridge]; omega⟩
+  · refine ⟨fun bs v => bs = BitCodec.encode v,
+      flatPtCodecCode_desOK_of_fits hw0 hPtEq (PtT (ℓ := ℓ) (Pt := Pt)) rfl rfl RAMMacros.none _ 0
+        2048 _
+        (fun bs v hbs => by
+          subst hbs; have hvLen : (BitCodec.encode v).length ≤ 512 := (hPtEq v).le.trans hPtLe
+          have hLayK : layK (sLayPt ℓ Pt (PtT (ℓ := ℓ) (Pt := Pt)) trivial) = 147 := rfl
+          refine ⟨rfl, by unfold Fits; omega, ?_⟩; dsimp only [ndesTD]; rw [hLayK]; omega)
+        (by change 3 ≤ 2 ^ 26 + sl; omega)
+        (blockAt_stepN_des w E EC_asm R_rs cc 512 2048 2 (2 ^ 32 + sl) (2 ^ 34 + sl) (2 ^ 32 + sl)),
+      fun p _ => ⟨rfl, ?_⟩⟩
+    have hpLen : (BitCodec.encode p).length ≤ 512 := (hPtEq p).le.trans hPtLe
+    have hpk := packBits_length_le hw0 (BitCodec.encode p)
+    exact ⟨by unfold Fits; simp only [advWire, gameOf, nativeGameCodecR, nativeGameCodec,
+        MainSecurity.TransducerWireSpec.withBridge]; omega,
+      by simp only [advWire, gameOf, nativeGameCodecR, nativeGameCodec,
+        MainSecurity.TransducerWireSpec.withBridge]; omega⟩
+  · refine ⟨fun bs v => bs = BitCodec.encode v,
+      flatPtCodecCode_desOK_of_fits hw0 hPtEq .bool rfl rfl RAMMacros.none _ 0 2048 _
+        (fun bs v hbs => by
+          subst hbs
+          refine ⟨rfl, by unfold Fits; rw [encode_bool_length]; omega, ?_⟩
+          rw [encode_bool_length]; dsimp [ndesTD, sLayPt, layK]; omega)
+        (by change 3 ≤ 2 ^ 26 + sl; omega)
+        (blockAt_finN_des w E EC_asm R_rs cc 512 2048 2 (2 ^ 32 + sl) (2 ^ 34 + sl) (2 ^ 32 + sl)),
+      fun b => ⟨rfl, ?_⟩⟩
+    have hpk := packBits_length_le hw0 (BitCodec.encode b)
+    rw [encode_bool_length] at hpk
+    exact ⟨by unfold Fits; simp only [advWire, nativeWire, MainSecurity.TransducerWireSpec.withBridge,
+        encode_bool_length]; omega,
+      by simp only [advWire, nativeWire, MainSecurity.TransducerWireSpec.withBridge]; omega⟩
+  · refine ⟨fun bs r => bs = BitCodec.encode r,
+      flatPtCodecCode_serNatOKP hw0 (BV256 (ℓ := ℓ) (Pt := Pt)) rfl RAMMacros.none _ _ 2048
+        (Hmax 2048 (2 ^ 35 + 4 * sl) (q + 1)) (fun _ => True) (fun _ => True)
+        (fun v _ => by
+          change 2 * (5 + (48 * (BitCodec.encode v).length + 18) + 5) ≤ 2 ^ 26 + sl
+          rw [encode_bitVec_length]; omega)
+        (blockAt_initN_ser w E EC_asm R_rs cc 512 2048 2 (2 ^ 32 + sl) (2 ^ 34 + sl) (2 ^ 32 + sl)
+          ((hGen.init hXI).1 [1] 2 (1 + cc.desLen .unit + 5))),
+      fun bs r hbs => hbs ▸ nativeWire_decodeOut (lawfulBitCodec_bitVec 256) (0 : BitVec 256) r⟩
   · intro _ p _ _ _ _
-    refine ⟨fun _ => True, fun bs r => bs = BitCodec.encode r, fun _ _ => trivial, ?_,
-      fun bs v _ hbs => ?_⟩
-    · refine flatPtCodecCode_serNatOKP hw0 (BV256 (ℓ := ℓ) (Pt := Pt)) rfl RAMMacros.none _ _
-        2048 (Hmax 2048 (2 ^ 35 + 4 * sl) (q + 1)) (fun _ => True) _
-        (fun v _ => ?_)
-        (blockAt_stepN_ser w E EC_asm R_rs cc 512 2048 2 (2 ^ 32 + sl) (2 ^ 34 + sl)
-          (2 ^ 32 + sl) ((hGen.handle hXS).1 [0, 1] 2 (cc.desLen (extractPtPrfCodec ℓ Pt).Q + 5)))
-      have hFlatC : flatTimeConst (BV256 (ℓ := ℓ) (Pt := Pt)) [] = 18 := rfl
-      have hLen : ((BV256 (ℓ := ℓ) (Pt := Pt)).bitCodec trivial).encode v =
-          BitCodec.encode v := rfl
-      rw [hFlatC, hLen, encode_bitVec_length]
-      omega
-    · subst hbs
-      exact nativeWire_decodeOut (lawfulBitCodec_bitVec 256) (0 : BitVec 256) v.1
+    exact ⟨fun _ => True, fun bs r => bs = BitCodec.encode r, fun _ _ => trivial,
+      flatPtCodecCode_serNatOKP hw0 (BV256 (ℓ := ℓ) (Pt := Pt)) rfl RAMMacros.none _ _ 2048
+        (Hmax 2048 (2 ^ 35 + 4 * sl) (q + 1)) (fun _ => True) _
+        (fun v _ => by
+          change 2 * (5 + (48 * (BitCodec.encode v).length + 18) + 5) ≤ 2 ^ 26 + sl
+          rw [encode_bitVec_length]; omega)
+        (blockAt_stepN_ser w E EC_asm R_rs cc 512 2048 2 (2 ^ 32 + sl) (2 ^ 34 + sl) (2 ^ 32 + sl)
+          ((hGen.handle hXS).1 [0, 1] 2 (cc.desLen (extractPtPrfCodec ℓ Pt).Q + 5))),
+      fun bs v _ hbs => hbs ▸ nativeWire_decodeOut (lawfulBitCodec_bitVec 256) (0 : BitVec 256) v.1⟩
   · intro _ _ _ _ _
-    refine ⟨fun _ => True, fun bs v => bs = BitCodec.encode v, fun _ _ => trivial, ?_,
-      fun bs v _ hbs => ?_⟩
-    · refine flatPtCodecCode_serNatOKP hw0 .bool rfl RAMMacros.none _ _
-        2048 (Hmax 2048 (2 ^ 35 + 4 * sl) (q + 1)) (fun _ => True) (fun _ => True)
-        (fun v _ => ?_)
-        (blockAt_finN_ser w E EC_asm R_rs cc 512 2048 2 (2 ^ 32 + sl) (2 ^ 34 + sl)
-          (2 ^ 32 + sl) ((hGen.finish hXF).1 [0, 1] 2 (cc.desLen .bool + 5)))
-      have hFlatC : flatTimeConst (S := atomicSig ℓ Pt) .bool [] = 13 := rfl
-      have hLen : ((Ty.bool (S := atomicSig ℓ Pt)).bitCodec trivial).encode v =
-          BitCodec.encode v := rfl
-      rw [hFlatC, hLen, encode_bool_length]
-      omega
-    · subst hbs
-      exact nativeWire_decodeOut lawfulBitCodec_bool false v
-  · refine ⟨⟨trivial, fun v _ => ?_⟩, fun v _ => ⟨?_, trivial, trivial⟩⟩
-    · let v' : BitVec 256 := v
-      change Fits w (BitCodec.encode v').length
+    exact ⟨fun _ => True, fun bs v => bs = BitCodec.encode v, fun _ _ => trivial,
+      flatPtCodecCode_serNatOKP hw0 .bool rfl RAMMacros.none _ _ 2048
+        (Hmax 2048 (2 ^ 35 + 4 * sl) (q + 1)) (fun _ => True) (fun _ => True)
+        (fun v _ => by
+          change 2 * (5 + (48 * (BitCodec.encode v).length + 13) + 5) ≤ 2 ^ 26 + sl
+          rw [encode_bool_length]; omega)
+        (blockAt_finN_ser w E EC_asm R_rs cc 512 2048 2 (2 ^ 32 + sl) (2 ^ 34 + sl) (2 ^ 32 + sl)
+          ((hGen.finish hXF).1 [0, 1] 2 (cc.desLen .bool + 5))),
+      fun bs v _ hbs => hbs ▸ nativeWire_decodeOut lawfulBitCodec_bool false v⟩
+  · have hF : ∀ v : BitVec 256, Fits w (BitCodec.encode v).length := fun v => by
       rw [encode_bitVec_length]; exact hFit256
-    · let v' : BitVec 256 := v
-      change Fits w (BitCodec.encode v').length
-      rw [encode_bitVec_length]; exact hFit256
+    exact ⟨⟨trivial, fun v _ => hF v⟩, fun v _ => ⟨hF v, trivial, trivial⟩⟩
   · intro _ _ _ _ _ _ _ _
-    refine ⟨⟨trivial, fun y _ => ?_⟩, fun y _ => ⟨?_, trivial, trivial⟩⟩
-    · let y' : BitVec 256 := y
-      change Fits w (BitCodec.encode y').length
+    have hF : ∀ v : BitVec 256, Fits w (BitCodec.encode v).length := fun v => by
       rw [encode_bitVec_length]; exact hFit256
-    · let y' : BitVec 256 := y
-      change Fits w (BitCodec.encode y').length
-      rw [encode_bitVec_length]; exact hFit256
+    exact ⟨⟨trivial, fun y _ => hF y⟩, fun y _ => ⟨hF y, trivial, trivial⟩⟩
 
 /-- `PureRestAdvSimHoles` witness directly on `spkLeakRedUAtomicProg ℓ` (pre-clamp). -/
 theorem spkLeakRedUAtomic_simHoles {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt]

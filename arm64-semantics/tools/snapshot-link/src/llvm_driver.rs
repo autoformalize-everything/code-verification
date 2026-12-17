@@ -40,10 +40,10 @@ use crate::std_profile::{SELF_CONTAINED_CHECKSUMS, StdToolchain};
 use crate::stock_std::InputNotes;
 use crate::{Cli, NativeDriverArg};
 use anyhow::{Context, Result, ensure};
-use rust_obj2lean::untrusted_driver::config::{
+use elf2lean::untrusted_driver::config::{
     ExportConfig, NATIVE_CFLAGS, NATIVE_CXX_EXTRA_FLAGS, NativeDriver, resolve_path_from,
 };
-use rust_obj2lean::untrusted_driver::{self, LlvmToolchain};
+use elf2lean::untrusted_driver::{self, LlvmToolchain};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;

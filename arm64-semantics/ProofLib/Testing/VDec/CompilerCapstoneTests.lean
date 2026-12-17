@@ -982,7 +982,8 @@ theorem bump_atomic_metric_abiCallOk {onExit : ProcessOutcome → Prop} {pl : Li
     have hrmwEq : encodeAtomicRmwBytes .ADD .X64 (Arm64.leBytes64 v) (.i64 rb.x1) =
         Arm64.leBytes64 (v + rb.x1) := by
       simp [encodeAtomicRmwBytes, decodeUnsigned64, Arm64.evalAtomicOp, encodeStoreVal, Val.as64,
-        AtomSep.Pure.word64OfBytesLE_leBytes64]
+        AtomSep.Pure.word64OfBytesLE_leBytes64,
+        show ∀ x : BitVec 64, x &&& 0xffffffffffffffff#64 = x from fun _ => BitVec.and_allOnes]
     refine .pure_left fun hal => .atomicRmwOp hal (readRW1_hit rb.x0 v)
       (by rw [hrmwEq]; exact writeRW1_some rb.x0 v (v + rb.x1)) (.ret ?_)
     rw [AtomSep.Pure.word64OfBytesLE_leBytes64]

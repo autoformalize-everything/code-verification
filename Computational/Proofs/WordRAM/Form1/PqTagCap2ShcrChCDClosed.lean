@@ -15,25 +15,5 @@ public import Computational.Proofs.WordRAM.Form1.PqTagCap2AuthCaps
 public import Computational.Proofs.WordRAM.Form1.PqTagCapLeavesClosed
 
 /-!
-# `gsupp` postcondition predicate (`GPost`) (`PqTagCap2ShcrChCDClosed`)
-
-Untrusted, proof-side only. Re-exports `PqTagCap2AuthCaps` / `PqTagCapLeavesClosed` and defines
-`GPost`.
+# Import facade for `PqTagCap2AuthCaps` / `PqTagCapLeavesClosed` (`PqTagCap2ShcrChCDClosed`)
 -/
-
-public section
-
-set_option autoImplicit false
-
-namespace Computational.Proofs.WordRAM.Form1.PqTagCap2ShcrChCDClosed
-
-open OracleSpec
-open _root_.ReductionDsl (Ty Env Comp Iface pqAtomicSig pqAtomicOps)
-open Computational.Proofs.WordRAM.Compile.Interface (wireEval gsupp AnsPred)
-
-@[expose] def GPost {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
-    (A : AnsPred I) {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig}
-    (c : Comp pqAtomicOps I Γ t) (ρ : Env Γ) (P : t.denote → Prop) : Prop :=
-  ∀ v ∈ gsupp I A (wireEval c ρ), P v
-
-end Computational.Proofs.WordRAM.Form1.PqTagCap2ShcrChCDClosed

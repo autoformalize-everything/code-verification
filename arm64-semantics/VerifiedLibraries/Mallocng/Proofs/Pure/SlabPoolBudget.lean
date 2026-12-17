@@ -519,7 +519,8 @@ theorem mmap63_phys_and_count_le_live {st : MallocngState}
       have hlt48 := hslot_wf.2.1
       unfold MMAP_SC at h63; omega
     | userAlloc aid req off =>
-      obtain ⟨_, _, hoff255, hfit, _, hslack⟩ := hslot_wf
+      obtain ⟨_, _, hoff_ok, hfit, _, hslack⟩ := hslot_wf
+      have hoff255 : off ≤ 255 := hoff_ok.1 h63
       have hslack4096 := hslack h63
       have hreq_mem : req ∈ groupUserAllocReqs g := by
         simp [groupUserAllocReqs, hsl_eq, slotUserAllocReq]

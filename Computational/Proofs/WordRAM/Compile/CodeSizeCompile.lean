@@ -12,28 +12,7 @@ module
 public import Computational.Proofs.WordRAM.Compile.CodeSize  -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Compile.ExprCompile  -- proof-setup: allow-public-import
 
-/-!
-# `compileExpr` code size → `ramProgramBits`
-
-Untrusted. This file wires `CodeSize` to H5's expression compiler `ExprCompile.compileExpr`.
-
-* `SmallF N i` / `SmallP N p`: every non-register field (constant, jump target, macro id) is
-  `≤ N`. Registers are `< numRegs = 16`, so for `15 ≤ N` this is `InstrFieldsLe N`
-  (`instrFieldsLe_of_smallF`), and `wideSum N p = 0` (`wideSum_of_smallP`).
-* `GenW N g len req L`: for every frame with slots `≤ N`, result slot `dst` with
-  `dst + req ≤ N` and offset `o` with `o + len ≤ N`, the code `g offs dst o` has length `len` and
-  wide-field bits `wideSum N ≤ L`.
-* `compileExpr_genW`: `GenW N (compileExpr w E e) (exprLen E e) (exprReq E e) (exprLitW e)`
-  holds for every `e`, given `15 ≤ N`, `w ≤ N` and the hole hypotheses `ExtW N E`. Only DSL
-  literals (`nat n`, `mulK/divK/modK k`) carry wide constants. Each is emitted exactly once, at
-  cost `≤ 2 * bits k + 2`.
-* `exprLen_le_nodes`: `exprLen E e ≤ C * exprNodes e` for `C ≥ 52` (the largest per-node
-  overhead is `tset`'s finisher, 52; next is `caseSum`'s `7 + 15 + 2 + 15 = 39`), given that holes
-  add `≤ C`.
-* `ramProgramBits_compileExpr`: the closed form
-  `ramProgramBits (compileExpr w E e offs dst o) ≤ 28 (C s + 2) bits (C s + 16 + N) + 10 s`
-  with `s = exprSize e`.
--/
+/-! # `compileExpr` code size → `ramProgramBits` (untrusted) -/
 
 public section
 
@@ -43,32 +22,21 @@ namespace Computational.Proofs.WordRAM.Compile.CodeSizeCompile
 
 open _root_.MainSecurity (natFieldBits RAMInstr RAMCond RAMProgram ramInstrBits ramProgramBits)
 open _root_.ReductionDsl (Sig Ty Var Ops Expr bits)
-open Computational.Proofs.WordRAM.Compile.DescBits (InstrFieldsLe natFieldBits_le_bits
-  bits_mono)
+open Computational.Proofs.WordRAM.Compile.DescBits (InstrFieldsLe natFieldBits_le_bits bits_mono)
 open Computational.Proofs.WordRAM.Compile.CodeSize (fmax wideBits wideSum wideSum_append
-  wideSum_cons wideBits_eq_zero exprLitW exprNodes exprLitW_le exprNodes_le
-  ramProgramBits_le_wide)
+  wideSum_cons wideBits_eq_zero exprLitW exprNodes exprLitW_le exprNodes_le ramProgramBits_le_wide)
 open Computational.Proofs.WordRAM.Compile.Interface (numRegs Slots exprSize)
 open Computational.Proofs.WordRAM.Compile.ExprCompile (Gen ExtCode compileExpr exprLen exprReq
   codeBin codeTern codeUn codeIte codeLet codeCaseOpt codeCaseSum)
 
 /-! ## 1. Small non-register fields -/
 
-/-- Every non-register field of `i` is `≤ N`. -/
 @[expose] def SmallF (N : Nat) : RAMInstr numRegs → Prop
   | .const _ v => v ≤ N
-  | .copy _ _ => True
-  | .bin _ _ _ _ => True
-  | .load _ _ => True
-  | .store _ _ => True
-  | .jump t => t ≤ N
-  | .branch _ t => t ≤ N
-  | .rand _ _ => True
-  | .query _ _ _ _ => True
+  | .jump t | .branch _ t => t ≤ N
   | .macro m _ _ _ _ => m ≤ N
-  | .halt _ _ => True
+  | _ => True
 
-/-- Every instruction of `p` is `SmallF N`. -/
 @[expose] def SmallP (N : Nat) : List (RAMInstr numRegs) → Prop
   | [] => True
   | i :: p => SmallF N i ∧ SmallP N p
@@ -77,50 +45,38 @@ theorem smallP_append {N : Nat} {p q : List (RAMInstr numRegs)} :
     SmallP N (p ++ q) ↔ SmallP N p ∧ SmallP N q := by
   induction p with
   | nil => simp [SmallP]
-  | cons i p ih => simp only [List.cons_append, SmallP, ih, and_assoc]
+  | cons _ _ ih => simp only [List.cons_append, SmallP, ih, and_assoc]
 
 theorem fin_le {N : Nat} (hN : 15 ≤ N) (x : Fin numRegs) : x.val ≤ N := by
-  have := x.isLt
-  simp only [numRegs] at this
-  omega
+  have := x.isLt; simp only [numRegs] at this; omega
 
 theorem instrFieldsLe_of_smallF {N : Nat} (hN : 15 ≤ N) {i : RAMInstr numRegs}
     (h : SmallF N i) : InstrFieldsLe N i := by
   rcases i with ⟨d, v⟩ | ⟨d, s⟩ | ⟨_, d, i, j⟩ | ⟨d, a⟩ | ⟨a, s⟩ | t | ⟨⟨i, j⟩ | ⟨i, j⟩, t⟩ |
       ⟨d, s⟩ | ⟨p, l, o, n⟩ | ⟨m, p, l, o, n⟩ | ⟨p, l⟩ <;>
-    simp only [SmallF] at h <;>
-    simp only [InstrFieldsLe, fin_le hN, and_true, h]
+    simp only [SmallF] at h <;> simp only [InstrFieldsLe, fin_le hN, and_true, h]
 
 theorem wideSum_of_smallP {N : Nat} (hN : 15 ≤ N) {p : List (RAMInstr numRegs)}
     (h : SmallP N p) : wideSum N p = 0 := by
   induction p with
   | nil => rfl
-  | cons i p ih =>
+  | cons _ _ ih =>
     simp only [SmallP] at h
     rw [wideSum_cons, wideBits_eq_zero (instrFieldsLe_of_smallF hN h.1), ih h.2]
 
-/-- A literal `const d v` costs at most `2 * bits v + 2` wide bits. -/
 theorem wideBits_const {N : Nat} (hN : 15 ≤ N) (d : Fin numRegs) (v : Nat) :
     wideBits N (.const d v : RAMInstr numRegs) ≤ 2 * bits v + 2 := by
-  have hd := fin_le hN d
-  unfold wideBits
-  split
+  have hd := fin_le hN d; unfold wideBits; split
   · omega
-  · rename_i h
-    simp only [fmax] at h ⊢
-    have : max d.val v = v := by omega
-    rw [this]
-    exact natFieldBits_le_bits v
+  · rename_i h; simp only [fmax] at h ⊢
+    rw [show max d.val v = v by omega]; exact natFieldBits_le_bits v
 
-/-- `a ++ [const d v, i] ++ b` with `a`, `i`, `b` small: wide bits `≤ 2 * bits v + 2`. -/
 theorem wideSum_lit {N : Nat} (hN : 15 ≤ N) {a b : List (RAMInstr numRegs)} {i : RAMInstr numRegs}
     (d : Fin numRegs) (v : Nat) (ha : SmallP N a) (hi : SmallF N i) (hb : SmallP N b) :
     wideSum N (a ++ [.const d v, i] ++ b) ≤ 2 * bits v + 2 := by
   rw [wideSum_append, wideSum_append, wideSum_of_smallP hN ha, wideSum_of_smallP hN hb,
     wideSum_cons, wideSum_cons, wideBits_eq_zero (instrFieldsLe_of_smallF hN hi)]
-  have := wideBits_const hN d v
-  simp only [wideSum, List.map_nil, List.sum_nil]
-  omega
+  have := wideBits_const hN d v; simp only [wideSum, List.map_nil, List.sum_nil]; omega
 
 /-! ## 2. Template pieces are small -/
 
@@ -128,8 +84,12 @@ section Pieces
 
 open Computational.Proofs.WordRAM.Compile.Templates.Scalar (binFin unFin constFin boxFin box2
   Src projFin copyFin addOp subOp ltOp eqOp notOp andOp mulKOp divKOp modKOp)
-open Computational.Proofs.WordRAM.Compile.Prims (loadSlot storeSlot loadOff storeOff alloc
-  constR)
+open Computational.Proofs.WordRAM.Compile.Templates.Lists (lenTail nilCode takeTail consTail)
+open Computational.Proofs.WordRAM.Compile.Templates.Tables (tconstTail tgetTail tgetSetup
+  tgetBody tgetFin tsetTail tsetSetup tsetBody tsetFin)
+open Computational.Proofs.WordRAM.Compile.Templates.Loop (loopCode)
+open Computational.Proofs.WordRAM.Compile.Templates.Branch (iteHead sumHead payloadCopy)
+open Computational.Proofs.WordRAM.Compile.Prims (loadSlot storeSlot loadOff storeOff alloc constR)
 
 macro "sp_tac" : tactic =>
   `(tactic| (simp only [SmallP, SmallF, List.cons_append, List.nil_append, List.append_assoc,
@@ -139,22 +99,11 @@ theorem sp_binAdd {w N dst : Nat} (h : dst + 2 ≤ N) : SmallP N (binFin (addOp 
   simp only [binFin, addOp]; sp_tac
 theorem sp_binSub {w N dst : Nat} (h : dst + 2 ≤ N) : SmallP N (binFin (subOp w) dst) := by
   simp only [binFin, subOp]; sp_tac
-theorem sp_binAnd {w N dst : Nat} (h : dst + 2 ≤ N) : SmallP N (binFin (andOp w) dst) := by
-  simp only [binFin, andOp]; sp_tac
-theorem sp_binLt {w N dst : Nat} (h : dst + 2 ≤ N) : SmallP N (binFin (ltOp w) dst) := by
-  simp only [binFin, ltOp]; sp_tac
-theorem sp_binEq {w N dst : Nat} (h : dst + 2 ≤ N) (h1 : 1 ≤ N) :
-    SmallP N (binFin (eqOp w) dst) := by
-  simp only [binFin, eqOp]; sp_tac
-theorem sp_unNot {w N dst : Nat} (h : dst + 1 ≤ N) (h1 : 1 ≤ N) :
-    SmallP N (unFin (notOp w) dst) := by
-  simp only [unFin, notOp]; sp_tac
 theorem sp_constFin {N k dst : Nat} (h : dst ≤ N) (hk : k ≤ N) : SmallP N (constFin k dst) := by
   simp only [constFin]; sp_tac
 theorem sp_copyFin {N k dst : Nat} (h : dst ≤ N) (hk : k ≤ N) : SmallP N (copyFin k dst) := by
   simp only [copyFin]; sp_tac
-theorem sp_projFin {N i dst : Nat} (h : dst + 1 ≤ N) (hi : i ≤ 1) :
-    SmallP N (projFin i dst) := by
+theorem sp_projFin {N i dst : Nat} (h : dst + 1 ≤ N) (hi : i ≤ 1) : SmallP N (projFin i dst) := by
   simp only [projFin]; sp_tac
 theorem sp_boxSS {N dst : Nat} (h : dst + 2 ≤ N) :
     SmallP N (boxFin (.slot (dst + 1)) (.slot (dst + 2)) dst) := by
@@ -166,43 +115,14 @@ theorem sp_boxSC {N dst : Nat} (h : dst + 2 ≤ N) :
     SmallP N (boxFin (.slot (dst + 1)) (.const 0) dst) := by
   simp only [boxFin, box2, Src.code]; sp_tac
 
-/-- `unFin (mulKOp w k) dst` splits as `loadSlot ++ [const r3 k, bin] ++ storeSlot`. -/
-theorem wideSum_mulK {w N k dst : Nat} (hN : 15 ≤ N) (h : dst + 1 ≤ N) :
-    wideSum N (unFin (mulKOp w k) dst) ≤ 2 * bits k + 2 := by
-  simp only [unFin, mulKOp]
-  exact wideSum_lit hN _ k (by sp_tac) trivial (by sp_tac)
-theorem wideSum_divK {w N k dst : Nat} (hN : 15 ≤ N) (h : dst + 1 ≤ N) :
-    wideSum N (unFin (divKOp w k) dst) ≤ 2 * bits k + 2 := by
-  simp only [unFin, divKOp]
-  exact wideSum_lit hN _ k (by sp_tac) trivial (by sp_tac)
-theorem wideSum_modK {w N k dst : Nat} (hN : 15 ≤ N) (h : dst + 1 ≤ N) :
-    wideSum N (unFin (modKOp w k) dst) ≤ 2 * bits k + 2 := by
-  simp only [unFin, modKOp]
-  exact wideSum_lit hN _ k (by sp_tac) trivial (by sp_tac)
-/-- `constFin n dst = [const r2 n] ++ storeSlot`. -/
 theorem wideSum_natLit {N n dst : Nat} (hN : 15 ≤ N) (h : dst ≤ N) :
     wideSum N (constFin n dst) ≤ 2 * bits n + 2 := by
-  simp only [constFin, constR, storeSlot, List.cons_append, List.nil_append]
-  rw [wideSum_cons]
-  have h1 := wideBits_const hN Templates.Scalar.r2 n
-  have h2 : wideSum N [RAMInstr.const Templates.Scalar.r4 dst,
-      .bin .add Templates.Scalar.r4 Interface.regFp Templates.Scalar.r4,
-      .store Templates.Scalar.r4 Templates.Scalar.r2] = 0 :=
-    wideSum_of_smallP hN (by sp_tac)
+  simp only [constFin, constR, storeSlot, List.cons_append, List.nil_append]; rw [wideSum_cons]
+  have := wideBits_const hN Templates.Scalar.r2 n
+  have := wideSum_of_smallP hN (p := [RAMInstr.const Templates.Scalar.r4 dst,
+    .bin .add Templates.Scalar.r4 Interface.regFp Templates.Scalar.r4,
+    .store Templates.Scalar.r4 Templates.Scalar.r2]) (by sp_tac)
   omega
-
-end Pieces
-
-section ListPieces
-
-open Computational.Proofs.WordRAM.Compile.Templates.Lists (lenTail nilCode takeTail consTail)
-open Computational.Proofs.WordRAM.Compile.Templates.Tables (tconstTail tgetTail tgetSetup
-  tgetBody tgetFin tsetTail tsetSetup tsetBody tsetFin)
-open Computational.Proofs.WordRAM.Compile.Templates.Loop (loopCode)
-open Computational.Proofs.WordRAM.Compile.Templates.Branch (iteHead sumHead payloadCopy
-  iteHead_length sumHead_length payloadCopy_length)
-open Computational.Proofs.WordRAM.Compile.Prims (loadSlot storeSlot loadOff storeOff alloc
-  constR)
 
 theorem sp_lenTail {N dst : Nat} (h : dst ≤ N) : SmallP N (lenTail dst) := by
   simp only [lenTail]; sp_tac
@@ -210,19 +130,11 @@ theorem sp_nilCode {N dst : Nat} (h : dst ≤ N) (h2 : 2 ≤ N) : SmallP N (nilC
   simp only [nilCode]; sp_tac
 theorem sp_takeTail {N dst : Nat} (h : dst ≤ N) (h2 : 2 ≤ N) : SmallP N (takeTail dst) := by
   simp only [takeTail]; sp_tac
-theorem sp_consTail {N dst : Nat} (h : dst ≤ N) (h2 : 4 ≤ N) : SmallP N (consTail dst) := by
-  simp only [consTail]; sp_tac
 theorem sp_tconstTail {N dst : Nat} (h : dst ≤ N) (h2 : 2 ≤ N) : SmallP N (tconstTail dst) := by
   simp only [tconstTail]; sp_tac
-theorem sp_tgetTail {N w dst o : Nat} (h : dst ≤ N) (hw : w ≤ N) (ho : o + 26 ≤ N) :
-    SmallP N (tgetTail w dst o) := by
-  simp only [tgetTail, tgetSetup, loopCode, tgetBody, tgetFin, List.length_cons,
-    List.length_nil]
-  sp_tac
 theorem sp_tsetTail {N w dst o : Nat} (h : dst ≤ N) (hw : w ≤ N) (h15 : 15 ≤ N)
     (ho : o + 52 ≤ N) : SmallP N (tsetTail w dst o) := by
-  simp only [tsetTail, tsetSetup, loopCode, tsetBody, tsetFin, List.length_cons,
-    List.length_nil]
+  simp only [tsetTail, tsetSetup, loopCode, tsetBody, tsetFin, List.length_cons, List.length_nil]
   sp_tac
 theorem sp_iteHead {N dst : Nat} (h : dst + 1 ≤ N) : SmallP N (iteHead dst) := by
   simp only [iteHead]; sp_tac
@@ -232,32 +144,9 @@ theorem sp_payloadCopy {N dst i k : Nat} (h : dst + 1 ≤ N) (hk : dst + k ≤ N
     SmallP N (payloadCopy dst i k) := by
   simp only [payloadCopy]; sp_tac
 
-open Computational.Proofs.WordRAM.Compile.Templates.ListAppend (appendLTail appSetup appBody
-  appFin r2 r3 r4 r5 r6 r7 r8 r9 r10 r11 r12 r13 r14 r15)
-open Computational.Proofs.WordRAM.Compile.Interface (regFp regHp)
+end Pieces
 
-/-- `appendLTail K dst o`: its only wide field is the loop bound `K` (`const r8 K`). -/
-theorem wideSum_appendLTail {N K dst o : Nat} (hN : 15 ≤ N) (h : dst ≤ N)
-    (ho : o + 37 ≤ N) : wideSum N (appendLTail K dst o) ≤ 2 * bits K + 2 := by
-  have e : appendLTail K dst o =
-      [.const r2 dst, .bin .add r2 regFp r2, .const r6 1, .const r11 2,
-        .bin .add r3 r2 r6, .load r3 r3, .bin .add r4 r2 r11, .load r4 r4,
-        .load r5 r3, .load r7 r4, .bin .add r15 r3 r6, .load r15 r15] ++
-      [RAMInstr.const r8 K, .bin .sub r9 r8 r5] ++
-      ([.bin .sub r9 r8 r9,
-        .bin .sub r13 r8 r9, .bin .sub r13 r13 r7, .bin .sub r13 r8 r13,
-        .copy r12 regHp, .store r12 r13, .bin .add r14 r12 r6, .bin .add regHp regHp r11,
-        .const r10 0] ++ loopCode r9 r10 (o + 23) appBody ++ appFin) := by
-    simp [appendLTail, appSetup]
-  rw [e]
-  refine wideSum_lit hN _ K (by sp_tac) trivial ?_
-  simp only [loopCode, appBody, appFin, List.length_cons, List.length_nil]
-  sp_tac
-
-end ListPieces
-
-theorem sp_branch {N t : Nat} (c : RAMCond numRegs) (h : t ≤ N) :
-    SmallP N [.branch c t] := ⟨h, trivial⟩
+theorem sp_branch {N t : Nat} (c : RAMCond numRegs) (h : t ≤ N) : SmallP N [.branch c t] := ⟨h, trivial⟩
 theorem sp_jump {N t : Nat} (h : t ≤ N) : SmallP N [.jump t] := ⟨h, trivial⟩
 
 theorem wideSum_branch {N t : Nat} (hN : 15 ≤ N) (c : RAMCond numRegs) (h : t ≤ N) :
@@ -276,44 +165,40 @@ open Computational.Proofs.WordRAM.Compile.Templates.Scalar (binFin unFin constFi
   copyFin_length)
 open Computational.Proofs.WordRAM.Compile.Templates.Lists (lenTail nilCode takeTail consTail
   takeTail_length)
-open Computational.Proofs.WordRAM.Compile.Templates.ListAppend (appendLTail appendLTail_length)
+open Computational.Proofs.WordRAM.Compile.Templates.ListAppend (appendLTail appendLTail_length
+  appSetup appBody appFin r4 r5 r6 r7 r8 r9 r10 r11 r12 r13 r14 r15)
 open Computational.Proofs.WordRAM.Compile.Templates.Tables (tconstTail tgetTail tgetTail_length
-  tsetTail tsetTail_length)
+  tgetSetup tgetBody tgetFin tsetTail tsetTail_length)
+open Computational.Proofs.WordRAM.Compile.Templates.Loop (loopCode)
 open Computational.Proofs.WordRAM.Compile.Templates.Branch (iteHead sumHead payloadCopy
   iteHead_length sumHead_length payloadCopy_length)
+open Computational.Proofs.WordRAM.Compile.Prims (loadSlot storeSlot loadOff storeOff alloc constR)
+open Computational.Proofs.WordRAM.Compile.Interface (regFp regHp)
 
-/-- `g` emits exactly `len` instructions with `wideSum N ≤ L`, for every frame of slots `≤ N`,
-result slot with `dst + req ≤ N`, and offset with `o + len ≤ N`. -/
 @[expose] def GenW (N : Nat) (g : Gen) (len req L : Nat) : Prop :=
   ∀ (offs : Slots) (dst o : Nat), (∀ k ∈ offs, k ≤ N) → dst + req ≤ N → o + len ≤ N →
     (g offs dst o).length = len ∧ wideSum N (g offs dst o) ≤ L
 
-/-- A finisher: length `len`, wide bits `≤ L` when `dst + req ≤ N` and `o + len ≤ N`. -/
 @[expose] def FinW (N : Nat) (fin : Slots → Nat → Nat → List (RAMInstr numRegs)) (len req L : Nat) :
     Prop :=
   ∀ (offs : Slots) (dst o : Nat), dst + req ≤ N → o + len ≤ N →
     (fin offs dst o).length = len ∧ wideSum N (fin offs dst o) ≤ L
 
 theorem offs_cons {N d : Nat} {offs : Slots} (hd : d ≤ N) (h : ∀ k ∈ offs, k ≤ N) :
-    ∀ k ∈ d :: offs, k ≤ N := by
-  intro k hk
-  rcases List.mem_cons.mp hk with rfl | hk
-  · exact hd
-  · exact h k hk
+    ∀ k ∈ d :: offs, k ≤ N := fun k hk =>
+  (List.mem_cons.mp hk).elim (fun e => e ▸ hd) (h k)
 
 theorem varSlot_le {N : Nat} :
     ∀ {Γ : List (Ty S)} {t : Ty S} (offs : Slots) (v : Var Γ t), (∀ k ∈ offs, k ≤ N) →
       varSlot offs v ≤ N
   | _, _, [], v, _ => by cases v <;> simp only [varSlot] <;> omega
-  | _, _, k :: _, .zero, h => by simp only [varSlot]; exact h k (by simp)
-  | _, _, _ :: offs, .succ v, h => by
-      simp only [varSlot]; exact varSlot_le offs v (fun k hk => h k (by simp [hk]))
+  | _, _, k :: _, .zero, h => h k (by simp)
+  | _, _, _ :: offs, .succ v, h => varSlot_le offs v (fun k hk => h k (by simp [hk]))
 
 theorem genW_leaf {N len : Nat} (fin : Slots → Nat → List (RAMInstr numRegs)) (Lf : Nat)
     (hF : ∀ (offs : Slots) dst, (∀ k ∈ offs, k ≤ N) → dst + 1 ≤ N →
       (fin offs dst).length = len ∧ wideSum N (fin offs dst) ≤ Lf) :
-    GenW N (fun offs dst _ => fin offs dst) len 1 Lf :=
-  fun offs dst _ ho hd _ => hF offs dst ho hd
+    GenW N (fun offs dst _ => fin offs dst) len 1 Lf := fun offs dst _ ho hd _ => hF offs dst ho hd
 
 theorem genW_bin {N : Nat} {ga gb : Gen} {la lb ra rb La Lb : Nat}
     {fin : Slots → Nat → Nat → List (RAMInstr numRegs)} {lf rf Lf L : Nat}
@@ -324,8 +209,7 @@ theorem genW_bin {N : Nat} {ga gb : Gen} {la lb ra rb La Lb : Nat}
   obtain ⟨h1, h2⟩ := hA offs (dst + 1) o ho (by omega) (by omega)
   obtain ⟨h3, h4⟩ := hB offs (dst + 2) (o + la) ho (by omega) (by omega)
   obtain ⟨h5, h6⟩ := hF offs dst (o + la + lb) (by omega) (by omega)
-  simp only [codeBin, List.length_append, wideSum_append]
-  exact ⟨by omega, by omega⟩
+  simp only [codeBin, List.length_append, wideSum_append]; exact ⟨by omega, by omega⟩
 
 theorem genW_tern {N : Nat} {ga gb gc : Gen} {la lb lc ra rb rc La Lb Lc : Nat}
     {fin : Slots → Nat → Nat → List (RAMInstr numRegs)} {lf rf Lf L : Nat}
@@ -338,8 +222,7 @@ theorem genW_tern {N : Nat} {ga gb gc : Gen} {la lb lc ra rb rc La Lb Lc : Nat}
   obtain ⟨h3, h4⟩ := hB offs (dst + 2) (o + la) ho (by omega) (by omega)
   obtain ⟨h7, h8⟩ := hC offs (dst + 3) (o + la + lb) ho (by omega) (by omega)
   obtain ⟨h5, h6⟩ := hF offs dst (o + la + lb + lc) (by omega) (by omega)
-  simp only [codeTern, List.length_append, wideSum_append]
-  exact ⟨by omega, by omega⟩
+  simp only [codeTern, List.length_append, wideSum_append]; exact ⟨by omega, by omega⟩
 
 theorem genW_un {N : Nat} {ga : Gen} {la ra La : Nat}
     {fin : Slots → Nat → Nat → List (RAMInstr numRegs)} {lf rf Lf L : Nat}
@@ -348,8 +231,7 @@ theorem genW_un {N : Nat} {ga : Gen} {la ra La : Nat}
   intro offs dst o ho hd hl
   obtain ⟨h1, h2⟩ := hA offs (dst + 1) o ho (by omega) (by omega)
   obtain ⟨h5, h6⟩ := hF offs dst (o + la) (by omega) (by omega)
-  simp only [codeUn, List.length_append, wideSum_append]
-  exact ⟨by omega, by omega⟩
+  simp only [codeUn, List.length_append, wideSum_append]; exact ⟨by omega, by omega⟩
 
 theorem genW_ite {N : Nat} (hN : 15 ≤ N) {gc ga gb : Gen} {lc la lb rc ra rb Lc La Lb : Nat}
     (hC : GenW N gc lc rc Lc) (hA : GenW N ga la ra La) (hB : GenW N gb lb rb Lb) :
@@ -371,10 +253,8 @@ theorem genW_let {N : Nat} (hN : 15 ≤ N) {gx gb : Gen} {lx lb rx rb Lx Lb : Na
     GenW N (codeLet gx gb lx lb) (lx + lb + 6) (max 3 (max (rx + 1) (rb + 2))) (Lx + Lb) := by
   intro offs dst o ho hd hl
   obtain ⟨h1, h2⟩ := hX offs (dst + 1) o ho (by omega) (by omega)
-  obtain ⟨h3, h4⟩ := hB ((dst + 1) :: offs) (dst + 2) (o + lx) (offs_cons (by omega) ho)
-    (by omega) (by omega)
-  have e1 := wideSum_of_smallP hN (sp_copyFin (N := N) (k := dst + 2) (dst := dst) (by omega)
-    (by omega))
+  obtain ⟨h3, h4⟩ := hB ((dst + 1) :: offs) (dst + 2) (o + lx) (offs_cons (by omega) ho) (by omega) (by omega)
+  have e1 := wideSum_of_smallP hN (sp_copyFin (N := N) (k := dst + 2) (dst := dst) (by omega) (by omega))
   simp only [codeLet, List.length_append, wideSum_append, e1, copyFin_length]
   exact ⟨by omega, by omega⟩
 
@@ -391,10 +271,8 @@ theorem genW_caseOpt {N : Nat} (hN : 15 ≤ N) {ge gn gs : Gen}
   have e1 := wideSum_of_smallP hN (sp_iteHead (N := N) (dst := dst) (by omega))
   have e2 := wideSum_branch hN (.lt r3 r2) (t := o + (le + 4) + ln + 2) (by omega)
   have e3 := wideSum_jump hN (t := o + (le + 4) + (ln + 2 + (9 + ls + 6))) (by omega)
-  have e4 := wideSum_of_smallP hN (sp_payloadCopy (N := N) (dst := dst) (i := 0) (k := 2)
-    (by omega) (by omega) (by omega))
-  have e5 := wideSum_of_smallP hN (sp_copyFin (N := N) (k := dst + 3) (dst := dst) (by omega)
-    (by omega))
+  have e4 := wideSum_of_smallP hN (sp_payloadCopy (N := N) (dst := dst) (i := 0) (k := 2) (by omega) (by omega) (by omega))
+  have e5 := wideSum_of_smallP hN (sp_copyFin (N := N) (k := dst + 3) (dst := dst) (by omega) (by omega))
   simp only [codeCaseOpt, List.length_append, wideSum_append, e1, e2, e3, e4, e5,
     iteHead_length, payloadCopy_length, copyFin_length, List.length_cons, List.length_nil]
   exact ⟨by omega, by omega⟩
@@ -413,10 +291,8 @@ theorem genW_caseSum {N : Nat} (hN : 15 ≤ N) {ge gl gr : Gen}
   have e1 := wideSum_of_smallP hN (sp_sumHead (N := N) (dst := dst) (by omega))
   have e2 := wideSum_branch hN (.lt r3 r2) (t := o + (le + 7) + (9 + ll + 6) + 2) (by omega)
   have e3 := wideSum_jump hN (t := o + (le + 7) + ((9 + ll + 6) + 2 + (9 + lr + 6))) (by omega)
-  have e4 := wideSum_of_smallP hN (sp_payloadCopy (N := N) (dst := dst) (i := 1) (k := 2)
-    (by omega) (by omega) (by omega))
-  have e5 := wideSum_of_smallP hN (sp_copyFin (N := N) (k := dst + 3) (dst := dst) (by omega)
-    (by omega))
+  have e4 := wideSum_of_smallP hN (sp_payloadCopy (N := N) (dst := dst) (i := 1) (k := 2) (by omega) (by omega) (by omega))
+  have e5 := wideSum_of_smallP hN (sp_copyFin (N := N) (k := dst + 3) (dst := dst) (by omega) (by omega))
   simp only [codeCaseSum, List.length_append, wideSum_append, e1, e2, e3, e4, e5,
     sumHead_length, payloadCopy_length, copyFin_length, List.length_cons, List.length_nil]
   exact ⟨by omega, by omega⟩
@@ -440,8 +316,6 @@ theorem genW_take {N : Nat} (hN : 15 ≤ N) {gn gl : Gen} {ln ll rn rl Ln Ll : N
   simp only [List.length_append, wideSum_append, e1, takeTail_length]
   exact ⟨by omega, by omega⟩
 
-/-! ### Finishers -/
-
 section Fin
 variable {N w : Nat} (hN : 15 ≤ N)
 include hN
@@ -451,22 +325,22 @@ theorem finW_add : FinW N (fun _ dst _ => binFin (addOp w) dst) 10 3 0 := fun _ 
 theorem finW_sub : FinW N (fun _ dst _ => binFin (subOp w) dst) 10 3 0 := fun _ _ _ hd _ =>
   ⟨rfl, (wideSum_of_smallP hN (sp_binSub (by omega))).le⟩
 theorem finW_and : FinW N (fun _ dst _ => binFin (andOp w) dst) 10 3 0 := fun _ _ _ hd _ =>
-  ⟨rfl, (wideSum_of_smallP hN (sp_binAnd (by omega))).le⟩
+  ⟨rfl, (wideSum_of_smallP hN (by simp only [binFin, andOp]; sp_tac)).le⟩
 theorem finW_lt : FinW N (fun _ dst _ => binFin (ltOp w) dst) 11 3 0 := fun _ _ _ hd _ =>
-  ⟨rfl, (wideSum_of_smallP hN (sp_binLt (by omega))).le⟩
+  ⟨rfl, (wideSum_of_smallP hN (by simp only [binFin, ltOp]; sp_tac)).le⟩
 theorem finW_eq : FinW N (fun _ dst _ => binFin (eqOp w) dst) 15 3 0 := fun _ _ _ hd _ =>
-  ⟨rfl, (wideSum_of_smallP hN (sp_binEq (by omega) (by omega))).le⟩
+  ⟨rfl, (wideSum_of_smallP hN (by simp only [binFin, eqOp]; sp_tac)).le⟩
 theorem finW_not : FinW N (fun _ dst _ => unFin (notOp w) dst) 8 2 0 := fun _ _ _ hd _ =>
-  ⟨rfl, (wideSum_of_smallP hN (sp_unNot (by omega) (by omega))).le⟩
+  ⟨rfl, (wideSum_of_smallP hN (by simp only [unFin, notOp]; sp_tac)).le⟩
 theorem finW_mulK (k : Nat) :
     FinW N (fun _ dst _ => unFin (mulKOp w k) dst) 8 2 (2 * bits k + 2) := fun _ _ _ hd _ =>
-  ⟨rfl, wideSum_mulK hN (by omega)⟩
+  ⟨rfl, by simp only [unFin, mulKOp]; exact wideSum_lit hN _ k (by sp_tac) trivial (by sp_tac)⟩
 theorem finW_divK (k : Nat) :
     FinW N (fun _ dst _ => unFin (divKOp w k) dst) 8 2 (2 * bits k + 2) := fun _ _ _ hd _ =>
-  ⟨rfl, wideSum_divK hN (by omega)⟩
+  ⟨rfl, by simp only [unFin, divKOp]; exact wideSum_lit hN _ k (by sp_tac) trivial (by sp_tac)⟩
 theorem finW_modK (k : Nat) :
     FinW N (fun _ dst _ => unFin (modKOp w k) dst) 8 2 (2 * bits k + 2) := fun _ _ _ hd _ =>
-  ⟨rfl, wideSum_modK hN (by omega)⟩
+  ⟨rfl, by simp only [unFin, modKOp]; exact wideSum_lit hN _ k (by sp_tac) trivial (by sp_tac)⟩
 theorem finW_pair :
     FinW N (fun _ dst _ => boxFin (.slot (dst + 1)) (.slot (dst + 2)) dst) 18 3 0 :=
   fun _ _ _ hd _ => ⟨rfl, (wideSum_of_smallP hN (sp_boxSS (by omega))).le⟩
@@ -478,25 +352,34 @@ theorem finW_boxCS {v : Nat} (hv : v ≤ 1) :
 theorem finW_some : FinW N (fun _ dst _ => boxFin (.slot (dst + 1)) (.const 0) dst) 16 2 0 :=
   fun _ _ _ hd _ => ⟨rfl, (wideSum_of_smallP hN (sp_boxSC (by omega))).le⟩
 theorem finW_cons : FinW N (fun _ dst _ => consTail dst) 28 3 0 := fun _ _ _ hd _ =>
-  ⟨rfl, (wideSum_of_smallP hN (sp_consTail (by omega) (by omega))).le⟩
+  ⟨rfl, (wideSum_of_smallP hN (by simp only [consTail]; sp_tac)).le⟩
 theorem finW_tconst : FinW N (fun _ dst _ => tconstTail dst) 13 2 0 := fun _ _ _ hd _ =>
   ⟨rfl, (wideSum_of_smallP hN (sp_tconstTail (by omega) (by omega))).le⟩
 theorem finW_tget (hw : w ≤ N) : FinW N (fun _ dst o => tgetTail w dst o) 26 3 0 :=
   fun _ _ _ hd ho => ⟨tgetTail_length _ _ _,
-    (wideSum_of_smallP hN (sp_tgetTail (by omega) hw (by omega))).le⟩
+    (wideSum_of_smallP hN (by
+      simp only [tgetTail, tgetSetup, loopCode, tgetBody, tgetFin, List.length_cons, List.length_nil]
+      sp_tac)).le⟩
 theorem finW_appendL (K : Nat) :
-    FinW N (fun _ dst o => appendLTail K dst o) 37 3 (2 * bits K + 2) :=
-  fun _ _ _ hd ho => ⟨appendLTail_length _ _ _, wideSum_appendLTail hN (by omega) ho⟩
+    FinW N (fun _ dst o => appendLTail K dst o) 37 3 (2 * bits K + 2) := fun _ dst o hd ho =>
+  ⟨appendLTail_length _ _ _, by
+    have e : appendLTail K dst o =
+        [.const r2 dst, .bin .add r2 regFp r2, .const r6 1, .const r11 2,
+          .bin .add r3 r2 r6, .load r3 r3, .bin .add r4 r2 r11, .load r4 r4,
+          .load r5 r3, .load r7 r4, .bin .add r15 r3 r6, .load r15 r15] ++
+        [RAMInstr.const r8 K, .bin .sub r9 r8 r5] ++
+        ([.bin .sub r9 r8 r9, .bin .sub r13 r8 r9, .bin .sub r13 r13 r7, .bin .sub r13 r8 r13,
+          .copy r12 regHp, .store r12 r13, .bin .add r14 r12 r6, .bin .add regHp regHp r11,
+          .const r10 0] ++ loopCode r9 r10 (o + 23) appBody ++ appFin) := by
+      simp [appendLTail, appSetup, r2, r3, Templates.ListAppend.r2, Templates.ListAppend.r3]
+    dsimp only; rw [e]; refine wideSum_lit hN _ K (by sp_tac) trivial ?_
+    simp only [loopCode, appBody, appFin, List.length_cons, List.length_nil]; sp_tac⟩
 theorem finW_tset (hw : w ≤ N) : FinW N (fun _ dst o => tsetTail w dst o) 52 4 0 :=
   fun _ _ _ hd ho => ⟨tsetTail_length _ _ _,
     (wideSum_of_smallP hN (sp_tsetTail (by omega) hw hN (by omega))).le⟩
 
 end Fin
 
-/-! ### Holes and the main theorem -/
-
-/-- Size hypotheses on the hole templates: from bounded children, each hole is bounded, with
-the loop bound `K` (if any) charged once at `2 * bits K + 2` and no other wide constant. -/
 structure ExtW (N : Nat) (E : ExtCode O) : Prop where
   findB : ∀ (K : Nat) (ga : Gen) (la ra La : Nat) (gb : Gen) (lb rb Lb : Nat),
     GenW N ga la ra La → GenW N gb lb rb Lb →
@@ -517,88 +400,55 @@ structure ExtW (N : Nat) (E : ExtCode O) : Prop where
   op : ∀ (o : O.Op) (ga : Gen) (la ra La : Nat), GenW N ga la ra La →
     GenW N (E.op o ga la) (E.opLen o la) (E.opReq o ra) La
 
-/-- **Code-size invariant of the expression compiler.** -/
 theorem compileExpr_genW {N w : Nat} (E : ExtCode O) (hN : 15 ≤ N) (hw : w ≤ N)
     (hE : ExtW N E) : ∀ {Γ : List (Ty S)} {t : Ty S} (e : Expr O Γ t),
-      GenW N (compileExpr w E e) (exprLen E e) (exprReq E e) (exprLitW e)
-  | _, _, .var v => genW_leaf (fun offs dst => copyFin (varSlot offs v) dst) 0
-      (fun offs _ ho hd => ⟨rfl, (wideSum_of_smallP hN
-        (sp_copyFin (by omega) (varSlot_le offs v ho))).le⟩)
-  | _, _, .unit => genW_leaf (fun _ dst => constFin 0 dst) 0
+      GenW N (compileExpr w E e) (exprLen E e) (exprReq E e) (exprLitW e) := by
+  intro Γ t e; induction e with
+  | var v =>
+    exact genW_leaf (fun offs dst => copyFin (varSlot offs v) dst) 0
+      (fun offs _ ho hd => ⟨rfl, (wideSum_of_smallP hN (sp_copyFin (by omega) (varSlot_le offs v ho))).le⟩)
+  | unit | none =>
+    exact genW_leaf (fun _ dst => constFin 0 dst) 0
       (fun _ _ _ hd => ⟨rfl, (wideSum_of_smallP hN (sp_constFin (by omega) (by omega))).le⟩)
-  | _, _, .bool b => genW_leaf (fun _ dst => constFin (if b then 1 else 0) dst) 0
-      (fun _ _ _ hd => ⟨rfl, (wideSum_of_smallP hN
-        (sp_constFin (by omega) (by split <;> omega))).le⟩)
-  | _, _, .nat n => genW_leaf (fun _ dst => constFin n dst) (2 * bits n + 2)
+  | bool b =>
+    exact genW_leaf (fun _ dst => constFin (if b then 1 else 0) dst) 0
+      (fun _ _ _ hd => ⟨rfl, (wideSum_of_smallP hN (sp_constFin (by omega) (by split <;> omega))).le⟩)
+  | nat n =>
+    exact genW_leaf (fun _ dst => constFin n dst) (2 * bits n + 2)
       (fun _ _ _ hd => ⟨rfl, wideSum_natLit hN (by omega)⟩)
-  | _, _, .none => genW_leaf (fun _ dst => constFin 0 dst) 0
-      (fun _ _ _ hd => ⟨rfl, (wideSum_of_smallP hN (sp_constFin (by omega) (by omega))).le⟩)
-  | _, _, .nil => genW_leaf (fun _ dst => nilCode dst) 0
+  | nil =>
+    exact genW_leaf (fun _ dst => nilCode dst) 0
       (fun _ _ _ hd => ⟨rfl, (wideSum_of_smallP hN (sp_nilCode (by omega) (by omega))).le⟩)
-  | _, _, .add a b => genW_bin (compileExpr_genW E hN hw hE a) (compileExpr_genW E hN hw hE b)
-      (finW_add hN) (by simp only [exprLitW]; omega)
-  | _, _, .sub a b => genW_bin (compileExpr_genW E hN hw hE a) (compileExpr_genW E hN hw hE b)
-      (finW_sub hN) (by simp only [exprLitW]; omega)
-  | _, _, .and a b => genW_bin (compileExpr_genW E hN hw hE a) (compileExpr_genW E hN hw hE b)
-      (finW_and hN) (by simp only [exprLitW]; omega)
-  | _, _, .lt a b => genW_bin (compileExpr_genW E hN hw hE a) (compileExpr_genW E hN hw hE b)
-      (finW_lt hN) (by simp only [exprLitW]; omega)
-  | _, _, .eqN a b => genW_bin (compileExpr_genW E hN hw hE a) (compileExpr_genW E hN hw hE b)
-      (finW_eq hN) (by simp only [exprLitW]; omega)
-  | _, _, .pair a b => genW_bin (compileExpr_genW E hN hw hE a) (compileExpr_genW E hN hw hE b)
-      (finW_pair hN) (by simp only [exprLitW]; omega)
-  | _, _, .cons a b => genW_bin (compileExpr_genW E hN hw hE a) (compileExpr_genW E hN hw hE b)
-      (finW_cons hN) (by simp only [exprLitW]; omega)
-  | _, _, .tget a b => genW_bin (compileExpr_genW E hN hw hE a) (compileExpr_genW E hN hw hE b)
-      (finW_tget hN hw) (by simp only [exprLitW]; omega)
-  | _, _, .not a => genW_un (compileExpr_genW E hN hw hE a) (finW_not hN)
-      (by simp only [exprLitW]; omega)
-  | _, _, .mulK k a => genW_un (compileExpr_genW E hN hw hE a) (finW_mulK hN k)
-      (by simp only [exprLitW]; omega)
-  | _, _, .divK k a => genW_un (compileExpr_genW E hN hw hE a) (finW_divK hN k)
-      (by simp only [exprLitW]; omega)
-  | _, _, .modK k a => genW_un (compileExpr_genW E hN hw hE a) (finW_modK hN k)
-      (by simp only [exprLitW]; omega)
-  | _, _, .fst a => genW_un (compileExpr_genW E hN hw hE a) (finW_proj hN (by omega))
-      (by simp only [exprLitW]; omega)
-  | _, _, .snd a => genW_un (compileExpr_genW E hN hw hE a) (finW_proj hN (by omega))
-      (by simp only [exprLitW]; omega)
-  | _, _, .inl a => genW_un (compileExpr_genW E hN hw hE a) (finW_boxCS hN (by omega))
-      (by simp only [exprLitW]; omega)
-  | _, _, .inr a => genW_un (compileExpr_genW E hN hw hE a) (finW_boxCS hN (by omega))
-      (by simp only [exprLitW]; omega)
-  | _, _, .some a => genW_un (compileExpr_genW E hN hw hE a) (finW_some hN)
-      (by simp only [exprLitW]; omega)
-  | _, _, .tconst a => genW_un (compileExpr_genW E hN hw hE a) (finW_tconst hN)
-      (by simp only [exprLitW]; omega)
-  | _, _, .ite c a b => genW_ite hN (compileExpr_genW E hN hw hE c)
-      (compileExpr_genW E hN hw hE a) (compileExpr_genW E hN hw hE b)
-  | _, _, .letE x b => genW_let hN (compileExpr_genW E hN hw hE x) (compileExpr_genW E hN hw hE b)
-  | _, _, .caseOpt e n s => genW_caseOpt hN (compileExpr_genW E hN hw hE e)
-      (compileExpr_genW E hN hw hE n) (compileExpr_genW E hN hw hE s)
-  | _, _, .caseSum e l r => genW_caseSum hN (compileExpr_genW E hN hw hE e)
-      (compileExpr_genW E hN hw hE l) (compileExpr_genW E hN hw hE r)
-  | _, _, .len l => genW_len hN (compileExpr_genW E hN hw hE l)
-  | _, _, .take n l => genW_take hN (compileExpr_genW E hN hw hE n)
-      (compileExpr_genW E hN hw hE l)
-  | _, _, .op o a => hE.op o _ _ _ _ (compileExpr_genW E hN hw hE a)
-  | _, _, .appendL K a b => genW_bin (compileExpr_genW E hN hw hE a)
-      (compileExpr_genW E hN hw hE b) (finW_appendL hN K) (by simp only [exprLitW]; omega)
-  | _, _, .findB K l q => hE.findB K _ _ _ _ _ _ _ _ (compileExpr_genW E hN hw hE l)
-      (compileExpr_genW E hN hw hE q)
-  | _, _, .anyB K l q => hE.anyB K _ _ _ _ _ _ _ _ (compileExpr_genW E hN hw hE l)
-      (compileExpr_genW E hN hw hE q)
-  | _, _, .mapB K l f => hE.mapB K _ _ _ _ _ _ _ _ (compileExpr_genW E hN hw hE l)
-      (compileExpr_genW E hN hw hE f)
-  | _, _, .foldrB K l z f => hE.foldrB K _ _ _ _ _ _ _ _ _ _ _ _ (compileExpr_genW E hN hw hE l)
-      (compileExpr_genW E hN hw hE z) (compileExpr_genW E hN hw hE f)
-  | _, _, .tset m i a => genW_tern (compileExpr_genW E hN hw hE m)
-      (compileExpr_genW E hN hw hE i) (compileExpr_genW E hN hw hE a) (finW_tset hN hw)
-      (by simp only [exprLitW]; omega)
+  | add _ _ ha hb => exact genW_bin ha hb (finW_add hN) (by simp only [exprLitW]; omega)
+  | sub _ _ ha hb => exact genW_bin ha hb (finW_sub hN) (by simp only [exprLitW]; omega)
+  | and _ _ ha hb => exact genW_bin ha hb (finW_and hN) (by simp only [exprLitW]; omega)
+  | lt _ _ ha hb => exact genW_bin ha hb (finW_lt hN) (by simp only [exprLitW]; omega)
+  | eqN _ _ ha hb => exact genW_bin ha hb (finW_eq hN) (by simp only [exprLitW]; omega)
+  | pair _ _ ha hb => exact genW_bin ha hb (finW_pair hN) (by simp only [exprLitW]; omega)
+  | cons _ _ ha hb => exact genW_bin ha hb (finW_cons hN) (by simp only [exprLitW]; omega)
+  | tget _ _ ha hb => exact genW_bin ha hb (finW_tget hN hw) (by simp only [exprLitW]; omega)
+  | appendL K _ _ ha hb => exact genW_bin ha hb (finW_appendL hN K) (by simp only [exprLitW]; omega)
+  | not _ ha => exact genW_un ha (finW_not hN) (by simp only [exprLitW]; omega)
+  | mulK k _ ha => exact genW_un ha (finW_mulK hN k) (by simp only [exprLitW]; omega)
+  | divK k _ ha => exact genW_un ha (finW_divK hN k) (by simp only [exprLitW]; omega)
+  | modK k _ ha => exact genW_un ha (finW_modK hN k) (by simp only [exprLitW]; omega)
+  | fst _ ha | snd _ ha => exact genW_un ha (finW_proj hN (by omega)) (by simp only [exprLitW]; omega)
+  | inl _ ha | inr _ ha => exact genW_un ha (finW_boxCS hN (by omega)) (by simp only [exprLitW]; omega)
+  | some _ ha => exact genW_un ha (finW_some hN) (by simp only [exprLitW]; omega)
+  | tconst _ ha => exact genW_un ha (finW_tconst hN) (by simp only [exprLitW]; omega)
+  | ite _ _ _ hc ha hb => exact genW_ite hN hc ha hb
+  | letE _ _ hx hb => exact genW_let hN hx hb
+  | caseOpt _ _ _ he hn hs => exact genW_caseOpt hN he hn hs
+  | caseSum _ _ _ he hl hr => exact genW_caseSum hN he hl hr
+  | len _ hl => exact genW_len hN hl
+  | take _ _ hn hl => exact genW_take hN hn hl
+  | op o _ ha => exact hE.op o _ _ _ _ ha
+  | findB K _ _ hl hq => exact hE.findB K _ _ _ _ _ _ _ _ hl hq
+  | anyB K _ _ hl hq => exact hE.anyB K _ _ _ _ _ _ _ _ hl hq
+  | mapB K _ _ hl hf => exact hE.mapB K _ _ _ _ _ _ _ _ hl hf
+  | foldrB K _ _ _ hl hz hf => exact hE.foldrB K _ _ _ _ _ _ _ _ _ _ _ _ hl hz hf
+  | tset _ _ _ hm hi ha => exact genW_tern hm hi ha (finW_tset hN hw) (by simp only [exprLitW]; omega)
 
-/-! ## 4. Length ≤ C · nodes and the closed form -/
-
-/-- Hole lengths add at most `C` to their children's lengths. -/
 structure ExtL (C : Nat) (E : ExtCode O) : Prop where
   findB : ∀ K la lb, E.findBLen K la lb ≤ la + lb + C
   anyB : ∀ K la lb, E.anyBLen K la lb ≤ la + lb + C
@@ -606,54 +456,15 @@ structure ExtL (C : Nat) (E : ExtCode O) : Prop where
   foldrB : ∀ K la lb lc, E.foldrBLen K la lb lc ≤ la + lb + lc + C
   op : ∀ o la, E.opLen o la ≤ la + C
 
-/-- `exprLen E e ≤ C * exprNodes e` for `C ≥ 52` (the largest built-in per-node overhead, that
-of `tset`'s 52-instruction finisher; `caseSum` is 39). -/
 theorem exprLen_le_nodes {C : Nat} (E : ExtCode O) (hC : 52 ≤ C) (hL : ExtL C E) :
     ∀ {Γ : List (Ty S)} {t : Ty S} (e : Expr O Γ t), exprLen E e ≤ C * exprNodes e := by
-  intro Γ t e
-  induction e with
-  | appendL K a b iha ihb =>
-    simp only [exprLen, exprNodes, Nat.mul_add, Nat.mul_one]; omega
-  | findB K a b iha ihb =>
-    have := hL.findB K (exprLen E a) (exprLen E b)
-    simp only [exprLen, exprNodes, Nat.mul_add, Nat.mul_one]; omega
-  | anyB K a b iha ihb =>
-    have := hL.anyB K (exprLen E a) (exprLen E b)
-    simp only [exprLen, exprNodes, Nat.mul_add, Nat.mul_one]; omega
-  | mapB K a b iha ihb =>
-    have := hL.mapB K (exprLen E a) (exprLen E b)
-    simp only [exprLen, exprNodes, Nat.mul_add, Nat.mul_one]; omega
-  | foldrB K a b c iha ihb ihc =>
-    have := hL.foldrB K (exprLen E a) (exprLen E b) (exprLen E c)
-    simp only [exprLen, exprNodes, Nat.mul_add, Nat.mul_one]; omega
-  | op o a iha =>
-    have := hL.op o (exprLen E a)
-    simp only [exprLen, exprNodes, Nat.mul_add, Nat.mul_one]; omega
+  intro Γ t e; induction e with
+  | findB K a b _ _ => have := hL.findB K (exprLen E a) (exprLen E b); simp only [exprLen, exprNodes, Nat.mul_add, Nat.mul_one]; omega
+  | anyB K a b _ _ => have := hL.anyB K (exprLen E a) (exprLen E b); simp only [exprLen, exprNodes, Nat.mul_add, Nat.mul_one]; omega
+  | mapB K a b _ _ => have := hL.mapB K (exprLen E a) (exprLen E b); simp only [exprLen, exprNodes, Nat.mul_add, Nat.mul_one]; omega
+  | foldrB K a b c _ _ _ => have := hL.foldrB K (exprLen E a) (exprLen E b) (exprLen E c); simp only [exprLen, exprNodes, Nat.mul_add, Nat.mul_one]; omega
+  | op o a _ => have := hL.op o (exprLen E a); simp only [exprLen, exprNodes, Nat.mul_add, Nat.mul_one]; omega
   | _ => simp only [exprLen, exprNodes, Nat.mul_add, Nat.mul_one]; omega
-
-/-- **Closed-form description bound for compiled expressions.** For any frame, result slot and
-offset bounded by `N` (with `N ≥ o + exprLen E e`, `N ≥ dst + exprReq E e`, `N ≥` every slot,
-`N ≥ w`, `N ≥ 15`), with `s = exprSize e`:
-`ramProgramBits (compileExpr w E e offs dst o) ≤ 28 (C s + 2) bits (C s + 16 + N) + 10 s`. -/
-theorem ramProgramBits_compileExpr {N w C : Nat} (E : ExtCode O) (hN : 15 ≤ N) (hw : w ≤ N)
-    (hC : 52 ≤ C) (hEW : ExtW N E) (hEL : ExtL C E) {Γ : List (Ty S)} {t : Ty S}
-    (e : Expr O Γ t) (offs : Slots) (dst o : Nat) (ho : ∀ k ∈ offs, k ≤ N)
-    (hd : dst + exprReq E e ≤ N) (hl : o + exprLen E e ≤ N) :
-    ramProgramBits (compileExpr w E e offs dst o) ≤
-      28 * (C * exprSize e + 2) * bits (C * exprSize e + 16 + N) + 10 * exprSize e := by
-  obtain ⟨h1, h2⟩ := compileExpr_genW E hN hw hEW e offs dst o ho hd hl
-  have h3 := ramProgramBits_le_wide N (compileExpr w E e offs dst o)
-  have h4 := exprLen_le_nodes E hC hEL e
-  have h5 := exprNodes_le e
-  have h6 := exprLitW_le e
-  have h7 : C * exprNodes e ≤ C * exprSize e := Nat.mul_le_mul_left C h5
-  rw [h1] at h3
-  have hb : bits (exprLen E e + numRegs + N) ≤ bits (C * exprSize e + 16 + N) :=
-    bits_mono (by simp only [numRegs]; omega)
-  have hm : 28 * (exprLen E e + 2) * bits (exprLen E e + numRegs + N) ≤
-      28 * (C * exprSize e + 2) * bits (C * exprSize e + 16 + N) :=
-    Nat.mul_le_mul (Nat.mul_le_mul_left _ (by omega)) hb
-  omega
 
 end GenWSec
 

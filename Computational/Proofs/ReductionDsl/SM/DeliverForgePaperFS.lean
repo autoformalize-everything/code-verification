@@ -138,39 +138,23 @@ theorem corrEPaper_fs_inv [DecidableEq T] [DecidableEq I] [DecidableEq E]
   have hSm := corrEPaper_inv (hooksFS cka prng fs Δcka mo j) π es P hInv.sm (out, es') hmem
   unfold DeliverForge.corrEPaper abortE at hmem
   simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
-  by_cases href : (es.abort || es.g.win || !(es.g.corrAllowedPaper P))
-  · simp only [href, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff,
-      Prod.mk.injEq] at hmem
+  split_ifs at hmem
+  · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
     rcases hmem with ⟨_, rfl⟩; exact hInvQ
-  · simp only [href, Bool.false_eq_true, ↓reduceIte] at hmem
-    by_cases hdoom : (π.leakDoom es.g (es.g.afterCorr P) || π.corrDoom es.g P)
-    · simp only [hdoom, ↓reduceIte, StateT.run_bind, StateT.run_modify, StateT.run_pure,
-        pure_bind, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-      rcases hmem with ⟨_, rfl⟩
-      exact ⟨hSm, hInvQ.table_le, hInvQ.sessions_le, hInvQ.fsTrans_le,
-        hInvQ.tcur_le, hInvQ.vR_none_of_gt⟩
-    · simp only [hdoom, Bool.false_eq_true, ↓reduceIte] at hmem
-      rw [run_liftH_bind, mem_support_bind_iff] at hmem
-      obtain ⟨⟨revRes, h'⟩, hrev, hmem⟩ := hmem
-      have hPres := fsReveal_preserve cka prng fs Δcka mo j es.h es.g P (es.g.st P)
-        (revRes, h') hrev
-      rcases revRes with _ | st
-      · simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind,
+  · simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind,
+      support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
+    rcases hmem with ⟨_, rfl⟩
+    exact hInv.step_same_st hSm (Nat.le_succ _) (Nat.le_succ _) (Nat.le_succ _) rfl
+  · rw [run_liftH_bind, mem_support_bind_iff] at hmem
+    obtain ⟨⟨revRes, h'⟩, hrev, hmem⟩ := hmem
+    have hPres := fsReveal_preserve cka prng fs Δcka mo j es.h es.g P (es.g.st P) (revRes, h') hrev
+    dsimp only at hPres
+    rcases revRes with _ | st <;>
+      (simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind,
           support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-        rcases hmem with ⟨_, rfl⟩
-        exact ⟨hSm,
-          by dsimp only; rw [hPres.1]; exact hInvQ.table_le,
-          by dsimp only; rw [hPres.2.1]; exact hInvQ.sessions_le,
-          by dsimp only; rw [hPres.2.2]; exact hInvQ.fsTrans_le,
-          hInvQ.tcur_le, hInvQ.vR_none_of_gt⟩
-      · simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind,
-          support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-        rcases hmem with ⟨_, rfl⟩
-        exact ⟨hSm,
-          by dsimp only; rw [hPres.1]; exact hInvQ.table_le,
-          by dsimp only; rw [hPres.2.1]; exact hInvQ.sessions_le,
-          by dsimp only; rw [hPres.2.2]; exact hInvQ.fsTrans_le,
-          hInvQ.tcur_le, hInvQ.vR_none_of_gt⟩
+       rcases hmem with ⟨_, rfl⟩
+       exact hInv.step_same_st hSm (by rw [hPres.1]; exact Nat.le_succ _)
+         (by rw [hPres.2.1]; exact Nat.le_succ _) (by rw [hPres.2.2]; exact Nat.le_succ _) rfl)
 
 theorem implEDFPaper_fs_inv [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E]
     [Inhabited E] [SampleableType CCoins] [SampleableType I] [SampleableType K]
@@ -236,98 +220,37 @@ theorem simulateQ_implECDFPaper_fs_eq
               (2 + Δcka) qep fs.maxSkip mo.cfg mo.policy) oa).run es) ∧
         ∀ res ∈ support ((simulateQ (DeliverForge.implEDFPaper (hooksFS cka prng fs Δcka mo j)
             (2 + Δcka) qep fs.maxSkip mo.cfg mo.policy) oa).run es),
-          FSEngineInv L B_q 0 res.2 ∧ res.2.g.b = es.g.b := by
+          FSEngineInv L B_q 0 res.2 ∧ res.2.g.b = es.g.b := fun {_ _ _} hoa es₀ hInv₀ => by
   have hHk := hooksFSC_agrees (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
     (prngInit := prngInit) (eqM := eqM) (lam := lam) (defaultE := defaultE)
     (sampKR := sampKR) (sampKC := sampKC)
     cka prng fs L B Δcka mo j hSend hRecv hPrngUp hFsInitS hFsInitR hFsSend
     heqT heqI heqE hSampCCoins hSampI hSampK hFsRecvB
-  let vpE := vpTblEnc (KC := KC) (Γ := Γ) (CCoins := CCoins) (T := T) (I := I)
-    (KR := KR) (RSt := RSt) (K := K) (SS := SS) (RS := RS) (M := M) (E := E)
-    (γvT := .base .γ) (svT := .base .sig)
-    (ssvT := .opt (.base .ss)) (rsvT := .opt (.base .rs))
-  have hVp : vpEnc = vpE := rfl
-  intro α oa
-  induction oa using OracleComp.inductionOn with
-  | pure a =>
-    intro qAdv _ es hInv
-    refine ⟨by simp [simulateQ_pure, Prod.map], ?_⟩
-    intro res hmem
-    simp only [simulateQ_pure, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-    subst hmem
-    exact ⟨hInv.mono (Nat.zero_le qAdv), rfl⟩
-  | query_bind q mx ih =>
-    intro qAdv hq es hInv
-    rw [isQueryBoundP_query_bind_iff] at hq
-    rw [run_simulateQ_query_bind, run_simulateQ_query_bind]
-    cases q with
-    | inl n =>
-      have hCoinL :
-          ((handlerImpl (C := prngSMCodecDF KC Γ CCoins T I KR RSt K SS RS M E)
-            (implECDFPaper (hooksFSC (sampKR := sampKR) (sampKC := sampKC)
-                (sampCCoins := sampCCoins) (sampI := sampI) (sampK := sampK) L B Δcka mo j)
-              L (2 + Δcka) qep fs.maxSkip (modeCfgEC OO mo) mo.policy .v0 .v1)) (.inl n)).run
-            (esEnc vpEnc hsEnc es) =
-          (fun u => (u, esEnc vpEnc hsEnc es)) <$>
-            query (spec := unifSpec + FSAEAD.spec SS RS (Header T) M E) (.inl n) := by
-        simp [handlerImpl, StateT.run_lift, map_eq_bind_pure_comp]
-      have hCoinR :
-          (DeliverForge.implEDFPaper (hooksFS cka prng fs Δcka mo j) (2 + Δcka) qep fs.maxSkip
-            mo.cfg mo.policy (.inl n)).run es =
-          (fun u => (u, es)) <$>
-            query (spec := unifSpec + FSAEAD.spec SS RS (Header T) M E) (.inl n) := by
-        simp [DeliverForge.implEDFPaper, coinsE, StateT.run_lift, map_eq_bind_pure_comp]
-      rw [hCoinL, hCoinR, bind_map_left, bind_map_left, map_bind]
-      refine ⟨bind_congr fun u => (ih u (hq.2 u) es hInv).1, ?_⟩
-      intro res hmem
-      rw [mem_support_bind_iff] at hmem
-      obtain ⟨u, _, hmem⟩ := hmem
-      exact (ih u (hq.2 u) es hInv).2 res hmem
-    | inr t =>
-      have hpos : 0 < qAdv := hq.1.resolve_left (by simp [isGameQuery])
-      obtain ⟨m, rfl⟩ : ∃ m, qAdv = m + 1 := ⟨qAdv - 1, by omega⟩
-      have hqm : ∀ u, (mx u).IsQueryBoundP
-          (isGameQuery (G := SM.specDF (PartyState Γ T RSt SS RS) M CCoins (Header T × E))) m := by
-        intro u; simpa [isGameQuery] using hq.2 u
-      have hHB : FSHBounded L es.h := hInv.toFSHBounded
+  exact simulateQ_handlerImpl_eval_generic (C := prngSMCodecDF KC Γ CCoins T I KR RSt K SS RS M E)
+    (esEnc vpEnc hsEnc) (fun q s => FSEngineInv L B_q q s ∧ s.g.b = es₀.g.b)
+    (fun h => ⟨h.1.mono (Nat.zero_le _), h.2⟩)
+    (implECDFPaper (hooksFSC (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
+        (sampI := sampI) (sampK := sampK) L B Δcka mo j)
+      L (2 + Δcka) qep fs.maxSkip (modeCfgEC OO mo) mo.policy .v0 .v1)
+    (DeliverForge.implEDFPaper (hooksFS cka prng fs Δcka mo j)
+      (2 + Δcka) qep fs.maxSkip mo.cfg mo.policy)
+    (fun _ _ => by simp [DeliverForge.implEDFPaper, coinsE, StateT.run_lift, map_eq_bind_pure_comp])
+    (fun _ s t h => by
       have hStepL := rdecDF_implECDFPaper_eval hDefaultE hsEnc (FSHBounded L)
         (hooksFSC (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
           (sampI := sampI) (sampK := sampK) L B Δcka mo j)
         (hooksFSL cka prng fs L Δcka mo j) hHk
         L (2 + Δcka) qep fs.maxSkip (modeCfgEC OO mo) mo.cfg (modeCfgEC_agrees mo)
         heqT heqM heqE mo.policy .v0 .v1
-        (.cons (esEnc vpE hsEnc es)
+        (.cons (esEnc vpEnc hsEnc s)
           (.cons ((ckaSMCodecDF KC Γ CCoins T I KR RSt K SS RS M E).qenc t) .nil))
-        es t hHB hInv.sm.toBoundedEngine (fun _ _ _ _ => trivial) rfl rfl
-      rw [implEDFPaper_hooksFSL_eq cka prng fs L (2 + Δcka) qep fs.maxSkip mo.cfg mo.policy
-        Δcka mo j es t hInv.vR_none_of_le_L] at hStepL
-      have hStep :
-          ((handlerImpl (C := prngSMCodecDF KC Γ CCoins T I KR RSt K SS RS M E)
-            (implECDFPaper (hooksFSC (sampKR := sampKR) (sampKC := sampKC)
-                (sampCCoins := sampCCoins) (sampI := sampI) (sampK := sampK) L B Δcka mo j)
-              L (2 + Δcka) qep fs.maxSkip (modeCfgEC OO mo) mo.policy .v0 .v1)) (.inr t)).run
-            (esEnc vpEnc hsEnc es) =
-          Prod.map id (esEnc vpEnc hsEnc) <$>
-            (DeliverForge.implEDFPaper (hooksFS cka prng fs Δcka mo j) (2 + Δcka) qep fs.maxSkip
-              mo.cfg mo.policy (.inr t)).run es := by
-        rw [hVp]
-        dsimp only [vpE] at hStepL ⊢
-        simp only [handlerImpl, StateT.run_mk, prngSMCodecDF, ← hStepL,
-          map_eq_bind_pure_comp, Function.comp_def]
-      rw [hStep, bind_map_left, map_bind]
-      refine ⟨OracleComp.bind_congr_of_forall_mem_support _ fun ⟨u, es₁⟩ hmem => ?_, ?_⟩
-      · have hInv₁ := implEDFPaper_fs_inv cka prng fs mo.cfg mo.policy Δcka mo j es t
-          hInv (u, es₁) hmem
-        exact (ih u (hqm u) es₁ hInv₁).1
-      · intro res hmem
-        rw [mem_support_bind_iff] at hmem
-        obtain ⟨⟨u, es₁⟩, hmem₁, hmem₂⟩ := hmem
-        have hInv₁ := implEDFPaper_fs_inv cka prng fs mo.cfg mo.policy Δcka mo j es t
-          hInv (u, es₁) hmem₁
-        have hb₁ := implEDFPaper_b_eq (hooksFS cka prng fs Δcka mo j) mo.cfg mo.policy es t
-          (u, es₁) hmem₁
-        obtain ⟨hInv₂, hb₂⟩ := (ih u (hqm u) es₁ hInv₁).2 res hmem₂
-        exact ⟨hInv₂, hb₂.trans hb₁⟩
+        s t h.1.toFSHBounded h.1.sm.toBoundedEngine (fun _ _ _ _ => trivial) rfl rfl
+      rwa [implEDFPaper_hooksFSL_eq cka prng fs L (2 + Δcka) qep fs.maxSkip mo.cfg mo.policy
+        Δcka mo j s t h.1.vR_none_of_le_L] at hStepL)
+    (fun _ s t u s₁ h hmem =>
+      ⟨implEDFPaper_fs_inv cka prng fs mo.cfg mo.policy Δcka mo j s t h.1 (u, s₁) hmem,
+       (implEDFPaper_b_eq (hooksFS cka prng fs Δcka mo j) mo.cfg mo.policy s t (u, s₁) hmem).trans h.2⟩)
+    hoa es₀ ⟨hInv₀, rfl⟩
 
 @[expose] def runFSDFPaper [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E] [Inhabited E]
     [SampleableType KR] [SampleableType KC] [SampleableType CCoins]
@@ -422,15 +345,8 @@ theorem redFSAuthDFPaperProg_eval_clamp
         L B Δcka qep fs.maxSkip j tL t).eval (fun _ => A) () =
       DeliverForge.redFSAuthDFPaper cka prng (fsClamp B fs) lam Δcka qep j tL t A := by
   have hA' : A.IsQueryBoundP
-      (isGameQuery (G := SM.specDF (PartyState Γ T RSt SS RS) M CCoins (Header T × E))) qAdv := by
-    refine hA.of_imp (fun x hx => ?_)
-    rcases x with _ | _ <;> simp_all [isGameQuery]
-  have hBit : ∀ {Γ'} (ρ' : Env Γ'),
-      (@Comp.sample _ _ _ OO II _ CKASamp.bit .unit).eval ρ' =
-        (sampleT Bool : TComp (FSAEAD.spec SS RS (Header T) M E) Bool) := by
-    intro Γ' ρ'
-    simp only [Comp.eval, fsaeadHeaderAdIface, prngSamplers, ckaSamplers, sampleT]
-    exact Engine.liftP_eq_liftM II (fun _ => rfl) ($ᵗ Bool)
+      (isGameQuery (G := SM.specDF (PartyState Γ T RSt SS RS) M CCoins (Header T × E))) qAdv :=
+    hA.of_imp fun x hx => by rcases x with _ | _ <;> simp_all [isGameQuery]
   have hInit := initFSEStateC_eval (ckaSend := ckaSend) (ckaReceive := ckaReceive)
     (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqM := eqM) (eqE := eqE)
     (lam := lam) (defaultE := defaultE) (sampCCoins := sampCCoins)
@@ -440,12 +356,10 @@ theorem redFSAuthDFPaperProg_eval_clamp
   unfold CostedReduction.eval redFSAuthDFPaperProg CostedReduction.impl
     DeliverForge.redFSAuthDFPaper
   dsimp only
-  change _ =
-    (runFSDFPaper cka prng (fsClamp B fs) lam Δcka qep ⟨true, tL, t⟩ j false A >>=
-      fun _ => sampleT Bool)
+  change _ = (runFSDFPaper cka prng (fsClamp B fs) lam Δcka qep ⟨true, tL, t⟩ j false A >>=
+    fun _ => sampleT Bool)
   rw [runFSDFPaper_eq_bind_initFSRaw, eval_bind, hInit]
-  simp only [bind_map_left, eval_ret, Expr.eval, Expr.v0, Env.get_cons_zero,
-    bind_assoc, pure_bind]
+  simp only [bind_map_left, eval_ret, Expr.eval, Expr.v0, Env.get_cons_zero, bind_assoc, pure_bind]
   refine OracleComp.bind_congr_of_forall_mem_support
     (initFSRaw cka prng (fsClamp B fs) lam ⟨true, tL, t⟩ j false) fun es₀ hes₀ => ?_
   have ⟨hInv₀, _⟩ := initFSRaw_inv cka prng (fsClamp B fs) lam ⟨true, tL, t⟩ j false
@@ -458,11 +372,9 @@ theorem redFSAuthDFPaperProg_eval_clamp
     heqT heqI heqM heqE hDefaultE hSampCCoins hSampI hSampK
     (fun rs hdr e => by simp [fsClamp, hFsRecv]) hA' es₀ hInv₀
   have hms : (fsClamp B fs).maxSkip = fs.maxSkip := rfl
-  dsimp only [Expr.v0] at hSim
-  rw [hms] at hSim
+  dsimp only [Expr.v0] at hSim; rw [hms] at hSim
   rw [hSim, bind_map_left]
-  refine bind_congr fun ⟨b', es'⟩ => ?_
-  exact hBit _
+  exact bind_congr fun _ => sampleBit_eval _
 
 @[simp] theorem redFSAuthDFPaperProg_totalQueries (L B Δcka qep maxSkip : ℕ) (j : ℕ)
     (tL : Option ℕ) (t q : ℕ) :
@@ -500,10 +412,6 @@ theorem redFSAuthDFPaperProg_queries (L B Δcka qep maxSkip : ℕ) (j : ℕ) (tL
         (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
         (sampI := sampI) (sampK := sampK)
         L B Δcka qep maxSkip j tL t).eval (fun _ => A) ()) (2 * q) := by
-  have hA' : A.IsQueryBoundP
-      (isGameQuery (G := SM.specDF (PartyState Γ T RSt SS RS) M CCoins (Header T × E))) q := by
-    refine hA.of_imp (fun x hx => ?_)
-    rcases x with _ | _ <;> simp_all [isGameQuery]
   have h := CostedReduction.queryBound_eval
     (redFSAuthDFPaperProg (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend)
       (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
@@ -511,16 +419,12 @@ theorem redFSAuthDFPaperProg_queries (L B Δcka qep maxSkip : ℕ) (j : ℕ) (tL
       (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
       (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
       (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-      (sampI := sampI) (sampK := sampK)
-      L B Δcka qep maxSkip j tL t)
-    (isGameQuery (G := FSAEAD.spec SS RS (Header T) M E))
-    (fun _ => 1) (fun _ => 0)
-    (fun _ _ _ => le_rfl)
-    (fun n => by simp [isGameQuery, isQueryBoundP_query_iff])
-    (fun _ => A) q (fun _ => hA') ()
+      (sampI := sampI) (sampK := sampK) L B Δcka qep maxSkip j tL t)
+    (isGameQuery (G := FSAEAD.spec SS RS (Header T) M E)) (fun _ => 1) (fun _ => 0)
+    (fun _ _ _ => le_rfl) (fun n => by simp [isGameQuery, isQueryBoundP_query_iff])
+    (fun _ => A) q (fun _ => hA.of_imp fun x hx => by rcases x with _ | _ <;> simp_all [isGameQuery]) ()
   rw [redFSAuthDFPaperProg_totalQueries, Nat.mul_comm] at h
-  refine h.of_imp (fun x hx => ?_)
-  rcases x with _ | _ <;> simp_all [isGameQuery]
+  exact h.of_imp fun x hx => by rcases x with _ | _ <;> simp_all [isGameQuery]
 
 theorem redFSAuthDFPaperProg_decQueries (L B Δcka qep maxSkip : ℕ) (j : ℕ) (tL : Option ℕ) (t : ℕ)
     (A : DeliverForge.SchemeAdversaryDF Γ T RSt SS RS M CCoins E) (q : ℕ)
@@ -534,10 +438,6 @@ theorem redFSAuthDFPaperProg_decQueries (L B Δcka qep maxSkip : ℕ) (j : ℕ) 
         (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
         (sampI := sampI) (sampK := sampK)
         L B Δcka qep maxSkip j tL t).eval (fun _ => A) ()) q := by
-  have hA' : A.IsQueryBoundP
-      (isGameQuery (G := SM.specDF (PartyState Γ T RSt SS RS) M CCoins (Header T × E))) q := by
-    refine hA.of_imp (fun x hx => ?_)
-    rcases x with _ | _ <;> simp_all [isGameQuery]
   have h := CostedReduction.queryBound_eval
     (redFSAuthDFPaperProg (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend)
       (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
@@ -545,14 +445,13 @@ theorem redFSAuthDFPaperProg_decQueries (L B Δcka qep maxSkip : ℕ) (j : ℕ) 
       (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
       (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
       (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-      (sampI := sampI) (sampK := sampK)
-      L B Δcka qep maxSkip j tL t)
+      (sampI := sampI) (sampK := sampK) L B Δcka qep maxSkip j tL t)
     (fun t => FSAEAD.isDecQuery (SS := SS) (RS := RS) (AD := Header T) (Msg := M) (C := E) t = true)
     fsHdrDecWt (fun _ => 0)
     (fun g x hg => by cases g <;> simp_all [FSAEAD.isDecQuery, fsHdrDecWt])
     (fun n => (isQueryBoundP_query_iff
       (spec := unifSpec + FSAEAD.spec SS RS (Header T) M E) _ (.inl n) 0).2 (fun h => by cases h))
-    (fun _ => A) q (fun _ => hA') ()
+    (fun _ => A) q (fun _ => hA.of_imp fun x hx => by rcases x with _ | _ <;> simp_all [isGameQuery]) ()
   rwa [redFSAuthDFPaperProg_totalDecQueries] at h
 
 end HooksFSCDFPaper
@@ -625,24 +524,20 @@ theorem corrEPaper_ext_snd_fromAEADPRG [DecidableEq T] [DecidableEq I] [Decidabl
   intro z hz
   unfold DeliverForge.corrEPaper abortE at hz
   simp only [StateT.run_bind, StateT.run_get, pure_bind] at hz
-  by_cases href : (es.abort || es.g.win || !(es.g.corrAllowedPaper P))
-  · simp only [href, ↓reduceIte, StateT.run_pure, simulateQ_pure, support_pure,
-      Set.mem_singleton_iff] at hz
+  split_ifs at hz
+  · simp only [StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hz
     subst hz; exact hExt
-  · simp only [href, Bool.false_eq_true, ↓reduceIte] at hz
-    by_cases hdoom : (mo.policy.leakDoom es.g (es.g.afterCorr P) || mo.policy.corrDoom es.g P)
-    · simp only [hdoom, ↓reduceIte, StateT.run_bind, StateT.run_modify, StateT.run_pure,
-        pure_bind, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hz
-      subst hz; exact hExt
-    · simp only [hdoom, Bool.false_eq_true, ↓reduceIte, run_liftH_bind] at hz
-      simp only [simulateQ_bind, StateT.run_bind, mem_support_bind_iff] at hz
-      obtain ⟨⟨⟨revRes, h'⟩, st'⟩, hrev, hz⟩ := hz
-      have hExt' := fsReveal_ext_snd_fromAEADPRG cka prng ae G maxSkip k Δcka mo j
-        es.g P (es.g.st P) es.h st hExt hSt ((revRes, h'), st') hrev
-      rcases revRes with _ | stP <;>
-        (simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind,
-           simulateQ_pure, support_pure, Set.mem_singleton_iff] at hz;
-         subst hz; exact hExt')
+  · simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind,
+      simulateQ_pure, support_pure, Set.mem_singleton_iff] at hz
+    subst hz; exact hExt
+  · rw [run_liftH_bind, simulateQ_bind, StateT.run_bind, mem_support_bind_iff] at hz
+    obtain ⟨⟨⟨revRes, h'⟩, st'⟩, hrev, hz⟩ := hz
+    have hExt' := fsReveal_ext_snd_fromAEADPRG cka prng ae G maxSkip k Δcka mo j
+      es.g P (es.g.st P) es.h st hExt hSt ((revRes, h'), st') hrev
+    rcases revRes with _ | stP <;>
+      (simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind,
+         simulateQ_pure, support_pure, Set.mem_singleton_iff] at hz
+       subst hz; exact hExt')
 
 theorem implEDFPaper_ext_snd_fromAEADPRG [DecidableEq T] [DecidableEq I] [DecidableEq M]
     [DecidableEq C] [Inhabited C] [SampleableType CCoins] [SampleableType I] [SampleableType K]
@@ -725,182 +620,6 @@ theorem qb_implEDFPaper_inr_one
   · exact ReductionsQueries.qb_mono (qb_corrEPaper_zero hQcs hQcr cka prng fs Δcka mo j P)
       (by omega)
   · exact qb_deliverForgeE_one hQu cka prng fs Δcka qep mo j arg
-
-theorem simulateQ_implEDFPaper_fsClamp_fromAEADPRG_eq
-    [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq C] [Inhabited C]
-    [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (ae : AEADScheme MK (ℕ × Header T) M C)
-    (G : ℕ → PRGScheme K (K × MK))
-    (fs₀ : FSAEADScheme K (FSAEAD.RatchetSenderState K) (FSAEAD.RatchetReceiverState K MK)
-      (Header T) M (ℕ × C))
-    (L B B_q Δcka qep maxSkip : ℕ)
-    (mo : Mode) (j : ℕ)
-    (hfs₀ : fs₀ = FSAEAD.fromAEADPRG ae G maxSkip)
-    (hB : (B_q + 1) * (maxSkip + 1) ≤ B)
-    {α : Type} {oa : OracleComp (unifSpec + SM.specDF
-      (PartyState Γ T RSt (FSAEAD.RatchetSenderState K) (FSAEAD.RatchetReceiverState K MK))
-      M CCoins (Header T × (ℕ × C))) α}
-    {q : ℕ}
-    (hoa : oa.IsQueryBoundP
-      (isGameQuery (G := SM.specDF
-        (PartyState Γ T RSt (FSAEAD.RatchetSenderState K) (FSAEAD.RatchetReceiverState K MK))
-        M CCoins (Header T × (ℕ × C)))) q)
-    (es : EState (VP Γ T RSt (Option (FSAEAD.RatchetSenderState K))
-      (Option (FSAEAD.RatchetReceiverState K MK))) M (Header T × (ℕ × C))
-      (FSState T RSt K I (FSAEAD.RatchetSenderState K)
-        (FSAEAD.RatchetReceiverState K MK) (ℕ × C)))
-    (st : FSAEAD.State (FSAEAD.RatchetSenderState K) (FSAEAD.RatchetReceiverState K MK)
-      (Header T) M (ℕ × C))
-    (hInv : SMEngineInv L B_q q es.g)
-    (hVR : SMVRInv (FSVROkStep maxSkip) B_q q es.g)
-    (hExt : FSVROkStep maxSkip (B_q - q) (es.h.ext.map Prod.snd))
-    (hSt : RSReach maxSkip (B_q - q) st.receiverState) :
-    (simulateQ (fsFullImpl fs₀)
-      ((simulateQ (DeliverForge.implEDFPaper (hooksFS cka prng (fsClamp B fs₀) Δcka mo j)
-        (2 + Δcka) qep maxSkip mo.cfg mo.policy) oa).run es)).run st =
-    (simulateQ (fsFullImpl fs₀)
-      ((simulateQ (DeliverForge.implEDFPaper (hooksFS cka prng fs₀ Δcka mo j)
-        (2 + Δcka) qep maxSkip mo.cfg mo.policy) oa).run es)).run st := by
-  subst hfs₀
-  induction oa using OracleComp.inductionOn generalizing q es st with
-  | pure x => simp only [simulateQ_pure, StateT.run_pure]
-  | query_bind qy mx ih =>
-    rw [isQueryBoundP_query_bind_iff] at hoa
-    rcases hoa with ⟨hq0, hmx⟩
-    rw [simulateQ_query_bind, simulateQ_query_bind, StateT.run_bind, StateT.run_bind,
-      simulateQ_bind, simulateQ_bind, StateT.run_bind, StateT.run_bind]
-    have hLift : ∀ {M' : Type → Type} [Monad M'] {σ' α' : Type} (m : StateT σ' M' α') (s : σ'),
-        (liftM m : StateT σ' M' α').run s = m.run s := fun _ _ => rfl
-    rw [hLift, hLift]
-    simp only [OracleQuery.input_query, OracleQuery.cont_query]
-    rcases qy with n | t_sm
-    · simp only [isGameQuery, ↓reduceIte] at hmx
-      have hInl1 :
-          (DeliverForge.implEDFPaper
-              (hooksFS cka prng (fsClamp B (FSAEAD.fromAEADPRG ae G maxSkip)) Δcka mo j)
-              (2 + Δcka) qep maxSkip mo.cfg mo.policy (.inl n)).run es =
-            (coinsE n).run es := rfl
-      have hInl2 :
-          (DeliverForge.implEDFPaper
-              (hooksFS cka prng (FSAEAD.fromAEADPRG ae G maxSkip) Δcka mo j)
-              (2 + Δcka) qep maxSkip mo.cfg mo.policy (.inl n)).run es =
-            (coinsE n).run es := rfl
-      rw [hInl1, hInl2]
-      refine OracleComp.bind_congr_of_forall_mem_support _ fun ⟨⟨u, es'⟩, st'⟩ hmem => ?_
-      have hmem1 : (u, es') ∈ support ((coinsE n).run es) :=
-        fst_mem_support_of_mem_support_simulateQ_run _ _ st hmem
-      simp only [coinsE, StateT.run_lift, mem_support_bind_iff, support_pure,
-        Set.mem_singleton_iff, Prod.mk.injEq] at hmem1
-      obtain ⟨_, _, _, rfl⟩ := hmem1
-      have hQbCoins : ((coinsE n).run es').IsQueryBoundP
-          (ReductionsQueries.QFSDec (FSAEAD.RatchetSenderState K)
-            (FSAEAD.RatchetReceiverState K MK) T M (ℕ × C)) 0 :=
-        ReductionsQueries.qb_coinsE (ReductionsQueries.hQu_QFSDec _ _ T M (ℕ × C)) n es'
-      have hSt' : RSReach maxSkip (B_q - q) st'.receiverState := by
-        simpa using receiverState_reach_of_isDecQuery_bound ae G maxSkip hQbCoins st hSt
-          ((u, es'), st') hmem
-      exact ih u (hmx u) es' st' hInv hVR hExt hSt'
-    · simp only [isGameQuery, ↓reduceIte] at hq0 hmx
-      have hqp : 0 < q := hq0.resolve_left (by decide)
-      obtain ⟨q', rfl⟩ : ∃ q', q = q' + 1 := ⟨q - 1, by omega⟩
-      have hStep :
-          (DeliverForge.implEDFPaper
-              (hooksFS cka prng (fsClamp B (FSAEAD.fromAEADPRG ae G maxSkip)) Δcka mo j)
-              (2 + Δcka) qep maxSkip mo.cfg mo.policy (.inr t_sm)).run es =
-            (DeliverForge.implEDFPaper
-              (hooksFS cka prng (FSAEAD.fromAEADPRG ae G maxSkip) Δcka mo j)
-              (2 + Δcka) qep maxSkip mo.cfg mo.policy (.inr t_sm)).run es :=
-        implEDFPaper_fsClamp_eq cka prng ae G maxSkip B B_q q' Δcka qep mo j hB es t_sm hVR hExt
-      rw [hStep]
-      refine OracleComp.bind_congr_of_forall_mem_support _ fun ⟨⟨u, es'⟩, st'⟩ hmem => ?_
-      have hmem1 := fst_mem_support_of_mem_support_simulateQ_run _ _ st hmem
-      have hInv' := implEDFPaper_inv
-        (hooksFS cka prng (FSAEAD.fromAEADPRG ae G maxSkip) Δcka mo j)
-        mo.cfg mo.policy es t_sm hInv (u, es') hmem1
-      have hVR' : SMVRInv (FSVROkStep maxSkip) B_q q' es'.g :=
-        implEDFPaper_vrInv
-          (hooksFS cka prng (FSAEAD.fromAEADPRG ae G maxSkip) Δcka mo j)
-          (hooksFS_vrInv_fromAEADPRG cka prng ae G maxSkip Δcka mo j)
-          mo.cfg mo.policy es t_sm hInv hVR (u, es') hmem1
-      have hBq : B_q - (q' + 1) + 1 ≤ B_q - q' := by have := hInv.1; omega
-      have hExt' : FSVROkStep maxSkip (B_q - q') (es'.h.ext.map Prod.snd) :=
-        (implEDFPaper_ext_snd_fromAEADPRG cka prng ae G maxSkip (B_q - (q' + 1)) Δcka qep mo j
-          es t_sm st (fun P _ _ hv => hVR P _ _ hv) hExt hSt ((u, es'), st') hmem).mono hBq
-      have hSt' : RSReach maxSkip (B_q - q') st'.receiverState := by
-        have hQbStep :
-            ((DeliverForge.implEDFPaper
-              (hooksFS cka prng (FSAEAD.fromAEADPRG ae G maxSkip) Δcka mo j)
-              (2 + Δcka) qep (FSAEAD.fromAEADPRG ae G maxSkip).maxSkip
-              mo.cfg mo.policy (.inr t_sm)).run es).IsQueryBoundP
-              (ReductionsQueries.QFSDec (FSAEAD.RatchetSenderState K)
-                (FSAEAD.RatchetReceiverState K MK) T M (ℕ × C)) 1 :=
-          qb_implEDFPaper_inr_one
-            (ReductionsQueries.hQu_QFSDec _ _ T M (ℕ × C))
-            (ReductionsQueries.hQt_QFSDec _ _ T M (ℕ × C))
-            (ReductionsQueries.hQch_QFSDec _ _ T M (ℕ × C))
-            (ReductionsQueries.hQcs_QFSDec _ _ T M (ℕ × C))
-            (ReductionsQueries.hQcr_QFSDec _ _ T M (ℕ × C))
-            cka prng (FSAEAD.fromAEADPRG ae G maxSkip) Δcka qep mo j t_sm es
-        exact (receiverState_reach_of_isDecQuery_bound ae G maxSkip hQbStep st hSt
-          ((u, es'), st') hmem).mono hBq
-      exact ih u (by simpa using hmx u) es' st' hInv' hVR' hExt' hSt'
-
-theorem simulateQ_runFSDFPaper_fsClamp_fromAEADPRG
-    [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq C] [Inhabited C]
-    [SampleableType KR] [SampleableType KC] [SampleableType CCoins]
-    [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (ae : AEADScheme MK (ℕ × Header T) M C)
-    (G : ℕ → PRGScheme K (K × MK)) (maxSkip L B B_q Δcka qep : ℕ)
-    (lam : I) (mo : Mode) (j : ℕ) (b : Bool)
-    (hFsB : (B_q + 1) * (maxSkip + 1) ≤ B)
-    (hB1 : B_q + 1 ≤ L) (hBB : B_q * B_q ≤ L * L)
-    (A : DeliverForge.SchemeAdversaryDF Γ T RSt (FSAEAD.RatchetSenderState K)
-      (FSAEAD.RatchetReceiverState K MK) M CCoins (ℕ × C)) (qAdv : ℕ)
-    (hA : DeliverForge.MakesAtMostQueriesDF A qAdv) (hqB : qAdv ≤ B_q)
-    (st₀ : FSAEAD.State (FSAEAD.RatchetSenderState K) (FSAEAD.RatchetReceiverState K MK)
-      (Header T) M (ℕ × C))
-    (hSt₀ : RSReach maxSkip 0 st₀.receiverState) :
-    (simulateQ (fsFullImpl (FSAEAD.fromAEADPRG ae G maxSkip))
-      (runFSDFPaper cka prng (fsClamp B (FSAEAD.fromAEADPRG ae G maxSkip))
-        lam Δcka qep mo j b A)).run st₀ =
-    (simulateQ (fsFullImpl (FSAEAD.fromAEADPRG ae G maxSkip))
-      (runFSDFPaper cka prng (FSAEAD.fromAEADPRG ae G maxSkip)
-        lam Δcka qep mo j b A)).run st₀ := by
-  have hA' : A.IsQueryBoundP
-      (isGameQuery (G := SM.specDF
-        (PartyState Γ T RSt (FSAEAD.RatchetSenderState K) (FSAEAD.RatchetReceiverState K MK))
-        M CCoins (Header T × (ℕ × C)))) qAdv := by
-    refine hA.of_imp (fun x hx => ?_)
-    rcases x with _ | _ <;> simp_all [isGameQuery]
-  rw [runFSDFPaper_eq_bind_initFSRaw, runFSDFPaper_eq_bind_initFSRaw]
-  have hInitEq :
-      initFSRaw cka prng (fsClamp B (FSAEAD.fromAEADPRG ae G maxSkip)) lam mo j b =
-        initFSRaw cka prng (FSAEAD.fromAEADPRG ae G maxSkip) lam mo j b := rfl
-  rw [hInitEq, simulateQ_bind, simulateQ_bind, StateT.run_bind, StateT.run_bind]
-  refine OracleComp.bind_congr_of_forall_mem_support _ fun ⟨es₀, st₁⟩ hmem₀ => ?_
-  have hes₀ : es₀ ∈ support (initFSRaw cka prng (FSAEAD.fromAEADPRG ae G maxSkip) lam mo j b) :=
-    fst_mem_support_of_mem_support_simulateQ_run _ _ st₀ hmem₀
-  have ⟨hInv₀, _⟩ := initFSRaw_inv cka prng (FSAEAD.fromAEADPRG ae G maxSkip) lam mo j b
-    hqB hB1 hBB es₀ hes₀
-  have ⟨hVR₀, hext₀⟩ := initFSRaw_vrInv_fromAEADPRG cka prng ae G maxSkip lam mo j b
-    B_q qAdv es₀ hes₀
-  have hExt₀ : FSVROkStep maxSkip (B_q - qAdv) (es₀.h.ext.map Prod.snd) := by
-    simp [hext₀, FSVROkStep]
-  have hSt₁ : RSReach maxSkip (B_q - qAdv) st₁.receiverState :=
-    (receiverState_reach_of_isDecQuery_bound ae G maxSkip
-      (isQueryBoundP_initFSRaw_dec cka prng (FSAEAD.fromAEADPRG ae G maxSkip) lam mo j b)
-      st₀ hSt₀ (es₀, st₁) hmem₀).mono (Nat.zero_le _)
-  rw [simulateQ_bind, simulateQ_bind, StateT.run_bind, StateT.run_bind]
-  have hSim := simulateQ_implEDFPaper_fsClamp_fromAEADPRG_eq cka prng ae G
-    (FSAEAD.fromAEADPRG ae G maxSkip) L B B_q Δcka qep maxSkip
-    mo j rfl hFsB hA' es₀ st₁ hInv₀.sm hVR₀ hExt₀ hSt₁
-  have hms1 : (fsClamp B (FSAEAD.fromAEADPRG ae G maxSkip)).maxSkip = maxSkip := rfl
-  have hms2 : (FSAEAD.fromAEADPRG ae G maxSkip).maxSkip = maxSkip := rfl
-  rw [hms1, hms2, hSim]
 
 end FromAEADPRGDFPaper
 

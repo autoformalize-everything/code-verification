@@ -6,14 +6,20 @@
 # Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the specific language governing permissions and
 # limitations under the License.
 
-# Deterministically stage the stock Zig 0.16.0 musl 1.2.5 + compiler_rt AArch64 runtime objects
+# Deterministically stage the stock Zig 0.17.1 musl 1.2.5 + compiler_rt AArch64 runtime objects
 # (`crt1.o`, startup/TLS/syscall/exit `libc.a` members, and `memset`/`memcpy` from `libcompiler_rt.a`)
 # into `build/libmusl_runtime.a` using the exact `snapshot-link --stock` staging recipe.
 
 set -eu
 export LC_ALL=C
 
-ZIG_BIN="${ZIG:-zig}"
+if [ -n "${ZIG:-}" ]; then
+  ZIG_BIN="$ZIG"
+elif [ -x "$HOME/.local/opt/zig-0.17.1/zig" ]; then
+  ZIG_BIN="$HOME/.local/opt/zig-0.17.1/zig"
+else
+  ZIG_BIN="zig"
+fi
 RUSTC_BIN="${RUSTC:-rustc}"
 OBJCOPY_BIN="${OBJCOPY:-llvm-objcopy}"
 LLVM_AR_BIN="${LLVM_AR:-llvm-ar}"
@@ -91,18 +97,18 @@ musl_members="__libc_start_main.o __init_tls.o exit.o _Exit.o __set_thread_area.
 mkdir -p "$stage_dir/rt"
 (
   cd "$stage_dir/rt"
-  "$LLVM_AR_BIN" x "$stage_dir/libcompiler_rt.a" libcompiler_rt_zcu.o
+  "$LLVM_AR_BIN" x "$stage_dir/libcompiler_rt.a" compiler_rt_zcu.o
 )
 "$OBJCOPY_BIN" \
-  --only-section=.text.compiler_rt.memset \
-  --only-section=.rela.text.compiler_rt.memset \
+  --only-section=.text.compiler_rt.fastMemset \
+  --only-section=.rela.text.compiler_rt.fastMemset \
   --only-section=.text.compiler_rt.memcpy.memcpyFast \
   --only-section=.rela.text.compiler_rt.memcpy.memcpyFast \
   --only-section=.symtab \
   --only-section=.strtab \
   --only-section=.shstrtab \
   --strip-unneeded \
-  "$stage_dir/rt/libcompiler_rt_zcu.o" \
+  "$stage_dir/rt/compiler_rt_zcu.o" \
   "$stage_dir/compiler_rt_memops.o"
 
 mkdir -p build

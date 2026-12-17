@@ -10,6 +10,7 @@ limitations under the License.
 module
 
 public import Symbolic.Proofs.SpecLemmas.ModelProofDefs
+public import Symbolic.Specifications.Refinement.ModelTraces
 import DY.Trace.Manipulation
 import DY.Actions.Network
 import DY.Actions.PersistentLocalState
@@ -18,15 +19,8 @@ import DY.Actions.Random
 import DY.Trace.Basic
 import DY.Trace.Monad
 import DY.Actions.PersistentGlobalState
-public import Symbolic.Specifications.Refinement.ModelTraces
-import DyLeanLemmas.DY.Trace.Manipulation
-import DyLeanLemmas.DY.Actions.Network
-import DyLeanLemmas.DY.Actions.PersistentLocalState
-import DyLeanLemmas.DY.Actions.ProtocolEvent
-import DyLeanLemmas.DY.Actions.Random
 import DyLeanLemmas.DY.Trace.Basic
 import DyLeanLemmas.DY.Trace.Monad
-import DyLeanLemmas.DY.Actions.PersistentGlobalState
 import Symbolic.Proofs.Swarm.CREF.TR.PQModelRunNil
 
 /-!
@@ -42,48 +36,28 @@ set_option autoImplicit false
 
 namespace Symbolic.Swarm.CREF.CliPure
 
-open DY DY.Comparse
-open DY.Libsignal
-
+open DY DY.Comparse DY.Libsignal
 open DY.Libsignal.PQXDH (guardTrace registerIdentity)
-
-private def Runs {α : Type} [DY.ExecTraceTypes] (x : DY.Traceful α) (tr : DY.ExecTrace) (a : α)
-    (tr' : DY.ExecTrace) : Prop :=
-  (x.run tr).1 = some a ∧ (x.run tr).2.val = tr'
+open DY.Libsignal.Composed.Refinement (randTerm)
 
 private def Fails {α : Type} [DY.ExecTraceTypes] (x : DY.Traceful α) (tr tr' : DY.ExecTrace) :
     Prop :=
   (x.run tr).1 = none ∧ (x.run tr).2.val = tr'
 
-private theorem Runs.bind {α β : Type} [DY.ExecTraceTypes] {x : DY.Traceful α}
-    {f : α → DY.Traceful β} {tr tr1 tr2 : DY.ExecTrace} {a : α} {b : β}
-    (h1 : Runs x tr a tr1) (h2 : Runs (f a) tr1 b tr2) :
-    Runs (x >>= f) tr b tr2 := by
-  obtain ⟨h1a, h1b⟩ := h1
-  obtain ⟨h2a, h2b⟩ := h2
-  rcases hx : x.run tr with ⟨o, t, ht⟩
-  rw [hx] at h1a h1b; cases h1a; cases h1b
-  rcases hf : (f a).run t with ⟨o', t', ht'⟩
-  rw [hf] at h2a h2b; cases h2a; cases h2b
-  refine ⟨?_, ?_⟩ <;> rw [DY.Traceful.run_bind, hx] <;> dsimp only <;> rw [hf]
-
 private theorem Fails.bind_left {α β : Type} [DY.ExecTraceTypes] {x : DY.Traceful α}
     (f : α → DY.Traceful β) {tr tr1 : DY.ExecTrace} (h1 : Fails x tr tr1) :
     Fails (x >>= f) tr tr1 := by
-  obtain ⟨h1a, h1b⟩ := h1
-  rcases hx : x.run tr with ⟨o, t, ht⟩
+  obtain ⟨h1a, h1b⟩ := h1; rcases hx : x.run tr with ⟨o, t, ht⟩
   rw [hx] at h1a h1b; cases h1a; cases h1b
   refine ⟨?_, ?_⟩ <;> rw [DY.Traceful.run_bind, hx]
 
 private theorem Fails.bind_right {α β : Type} [DY.ExecTraceTypes] {x : DY.Traceful α}
-    {f : α → DY.Traceful β} {tr tr1 tr2 : DY.ExecTrace} {a : α} (h1 : Runs x tr a tr1) (h2 : Fails (f a) tr1 tr2) :
+    {f : α → DY.Traceful β} {tr tr1 tr2 : DY.ExecTrace} {a : α}
+    (h1 : (x.run tr).1 = some a ∧ (x.run tr).2.val = tr1) (h2 : Fails (f a) tr1 tr2) :
     Fails (x >>= f) tr tr2 := by
-  obtain ⟨h1a, h1b⟩ := h1
-  obtain ⟨h2a, h2b⟩ := h2
-  rcases hx : x.run tr with ⟨o, t, ht⟩
-  rw [hx] at h1a h1b; cases h1a; cases h1b
-  rcases hf : (f a).run t with ⟨o', t', ht'⟩
-  rw [hf] at h2a h2b; cases h2a; cases h2b
+  obtain ⟨h1a, h1b⟩ := h1; obtain ⟨h2a, h2b⟩ := h2
+  rcases hx : x.run tr with ⟨o, t, ht⟩; rw [hx] at h1a h1b; cases h1a; cases h1b
+  rcases hf : (f a).run t with ⟨o', t', ht'⟩; rw [hf] at h2a h2b; cases h2a; cases h2b
   refine ⟨?_, ?_⟩ <;> rw [DY.Traceful.run_bind, hx] <;> dsimp only <;> rw [hf]
 
 section SetupStepping
@@ -97,94 +71,54 @@ attribute [local instance 2000]
 
 attribute [local irreducible] Bind.bind
 
- abbrev EvE (ev : DY.Libsignal.PQXDH.PQXDHEvent) : DY.ProtocolEvent.ExecEntryT DY.Libsignal.PQXDH.PQXDHEvent :=
+abbrev EvE (ev : DY.Libsignal.PQXDH.PQXDHEvent) :
+    DY.ProtocolEvent.ExecEntryT DY.Libsignal.PQXDH.PQXDHEvent :=
   DY.ProtocolEvent.ExecEntryT.mk ev
 
- abbrev NetE (b : DY.Bytes) : DY.Network.ExecEntryT := DY.Network.ExecEntryT.mk b
+abbrev NetE (b : DY.Bytes) : DY.Network.ExecEntryT := DY.Network.ExecEntryT.mk b
 
- abbrev StE (me : DY.Participant) (st : DY.Libsignal.PQXDH.PQXDHState) :=
+abbrev StE (me : DY.Participant) (st : DY.Libsignal.PQXDH.PQXDHState) :=
   DY.PersistentGlobalState.State.ExecEntryT.mk
-    ({ participant := me, state := st } : DY.PersistentLocalState.LocalState DY.Libsignal.PQXDH.PQXDHState)
+    ({ participant := me, state := st } :
+      DY.PersistentLocalState.LocalState DY.Libsignal.PQXDH.PQXDHState)
 
- abbrev RndE (n : Nat) : DY.Random.ExecEntryT := DY.Random.ExecEntryT.mk n
-
-private theorem Runs.requireTracePredicate {p : DY.ExecTrace → Bool} {tr : DY.ExecTrace} (h : p tr = true) :
-    Runs (guardTrace p) tr () tr := by
-  unfold Runs guardTrace
-  simp only [DY.Traceful.run_mk, h, ↓reduceIte]
-  exact ⟨trivial, trivial⟩
-
-private theorem Fails.requireTracePredicate {p : DY.ExecTrace → Bool} {tr : DY.ExecTrace} (h : p tr = false) :
-    Fails (guardTrace p) tr tr := by
-  unfold Fails guardTrace
-  simp only [DY.Traceful.run_mk, h]
-  exact ⟨rfl, trivial⟩
-
-open DY.Libsignal.Composed.Refinement (randTerm)
+abbrev RndE (n : Nat) : DY.Random.ExecEntryT := DY.Random.ExecEntryT.mk n
 
 @[expose] def setupTr1 (a : DY.Participant) : DY.ExecTrace :=
-  ((((Trace.nil.append (RndE 32)).append (EvE (.IdentityRegistered a (DY.DiffieHellman.dhPk (randTerm 0 32))
+  ((((Trace.nil.append (RndE 32)).append
+    (EvE (.IdentityRegistered a (DY.DiffieHellman.dhPk (randTerm 0 32))
       (DY.Signature.vk (randTerm 0 32)) true))).append
     (NetE (DY.DiffieHellman.dhPk (randTerm 0 32)))).append
     (NetE (DY.Signature.vk (randTerm 0 32)))).append
     (StE a { kind := .identity, sk := randTerm 0 32 })
 
 def setupTr2 (a b : DY.Participant) : DY.ExecTrace :=
-  (((((setupTr1 a).append (RndE 32)).append (EvE (.IdentityRegistered b (DY.DiffieHellman.dhPk (randTerm 5 32))
-      (DY.Signature.vk (randTerm 5 32)) true))).append
-    (NetE (DY.DiffieHellman.dhPk (randTerm 5 32)))).append
-    (NetE (DY.Signature.vk (randTerm 5 32)))).append
-    (StE b { kind := .identity, sk := randTerm 5 32 })
+  _root_.Symbolic.Swarm.CREF.TR.setupTr2 a b
 
 def setupTr3 (a b : DY.Participant) : DY.ExecTrace :=
-  ((((((setupTr2 a b).append (RndE 32)).append (RndE 64)).append
-    (EvE (.SignedPrekeyPublished b (DY.DiffieHellman.dhPk (randTerm 10 32))))).append
-    (StE b { kind := .signedPrekey, sk := randTerm 10 32 })).append
-    (NetE (DY.DiffieHellman.dhPk (randTerm 10 32)))).append
-    (NetE (DY.Signature.sign (randTerm 5 32) (randTerm 11 64)
-      (DY.Libsignal.PQXDH.encodeEC (DY.DiffieHellman.dhPk (randTerm 10 32)))))
+  _root_.Symbolic.Swarm.CREF.TR.setupTr3 a b
 
 def setupTr4 (a b : DY.Participant) : DY.ExecTrace :=
-  ((((((setupTr3 a b).append (RndE 64)).append (RndE 64)).append
-    (EvE (.PQPrekeyPublished b (DY.PQKem.kemPk (randTerm 16 64))))).append
-    (StE b { kind := .pqPrekey, sk := randTerm 16 64 })).append
-    (NetE (DY.PQKem.kemPk (randTerm 16 64)))).append
-    (NetE (DY.Signature.sign (randTerm 5 32) (randTerm 17 64)
-      (DY.Libsignal.PQXDH.encodeKEM (DY.PQKem.kemPk (randTerm 16 64)))))
+  _root_.Symbolic.Swarm.CREF.TR.setupTr4 a b
 
 def setupTr5 (a b : DY.Participant) : DY.ExecTrace :=
-  ((((setupTr4 a b).append (RndE 32)).append
-    (EvE (.OneTimePrekeyPublished b (DY.DiffieHellman.dhPk (randTerm 22 32))))).append
-    (StE b { kind := .oneTimePrekey, sk := randTerm 22 32 })).append
-    (NetE (DY.DiffieHellman.dhPk (randTerm 22 32)))
-
-private theorem runs_registerIdentity_a (a : DY.Participant) : Runs (registerIdentity a) Trace.nil 4 (setupTr1 a) :=
-  _root_.Symbolic.Swarm.CREF.TR.runs_registerIdentity_a a
-
-private theorem not_isRegisteredB_setupTr1_self (a : DY.Participant) :
-    (!DY.Libsignal.PQXDH.isRegisteredB (setupTr1 a) a) = false := by
-  unfold DY.Libsignal.PQXDH.isRegisteredB setupTr1; rw [DY.Libsignal.TripleRatchet.anyEventOnTrace_eq_at?]
-  simp [List.range_succ, Trace.at?, DY.Trace.append_eq_1, DY.Trace.length_eq_1, DY.Trace.length_eq_2,
-    DY.Trace.at_eq_2]
-  intro _ h _ _
-  exfalso
-  revert h
-  change (a == a) = false → False
-  simp
-
-private theorem fails_registerIdentity_self (a : DY.Participant) :
-    Fails (registerIdentity a) (setupTr1 a) (setupTr1 a) := by
-  unfold registerIdentity
-  exact Fails.bind_left _ (Fails.requireTracePredicate (not_isRegisteredB_setupTr1_self a))
+  _root_.Symbolic.Swarm.CREF.TR.setupTr5 a b
 
 theorem setupTrace_eq_self (r : Composed.Refinement.ProtocolSetup) (hEq : r.alice = r.bob) :
     Composed.Refinement.setupTrace r = setupTr1 r.alice := by
-  unfold Composed.Refinement.setupTrace
+  have hnot : (!DY.Libsignal.PQXDH.isRegisteredB (setupTr1 r.alice) r.alice) = false := by
+    unfold DY.Libsignal.PQXDH.isRegisteredB setupTr1
+    rw [DY.Libsignal.TripleRatchet.anyEventOnTrace_eq_at?]
+    simp [List.range_succ, Trace.at?, DY.Trace.append_eq_1, DY.Trace.length_eq_1,
+      DY.Trace.length_eq_2, DY.Trace.at_eq_2]
+    intro _ h _ _; exact absurd h (by change (r.alice == r.alice) ≠ false; simp)
+  have hf_guard : Fails (guardTrace fun tr => !DY.Libsignal.PQXDH.isRegisteredB tr r.alice)
+      (setupTr1 r.alice) (setupTr1 r.alice) := by
+    unfold Fails guardTrace; simp only [DY.Traceful.run_mk, hnot]; exact ⟨rfl, trivial⟩
   have h : Fails (Composed.Refinement.setupAct r.alice r.bob r.withOpk) Trace.nil (setupTr1 r.alice) := by
-    unfold Composed.Refinement.setupAct
-    rw [← hEq]
-    refine Fails.bind_right (runs_registerIdentity_a r.alice) ?_
-    exact Fails.bind_left _ (fails_registerIdentity_self r.alice)
+    unfold Composed.Refinement.setupAct; rw [← hEq]
+    exact Fails.bind_right (_root_.Symbolic.Swarm.CREF.TR.runs_registerIdentity_a r.alice)
+      (Fails.bind_left _ (by unfold registerIdentity; exact Fails.bind_left _ hf_guard))
   exact h.2
 
 end SetupStepping

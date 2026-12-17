@@ -35,6 +35,7 @@ namespace LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyOuter
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
+open LibsignalBinary.Proofs.Runtime.Defs (openatCap)
 open AtomSep (SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved AbiSpec AbiCallOk
   CodeAtomLoaded StackBelow stackBelow_free_uninit Reaches regsOwn emp ptsTo ptsToU8 ptsToU64 ptsToU128
   ptsToUninit fdCredit fsEntries emp_sepConj sepConj_emp sepConj_comm sepConj_assoc sepConj_mono_left
@@ -120,7 +121,7 @@ prepared at `[sp .. sp + 0x7d8)` by `handshakeDecryptPrekeyAtom` (`+0x000..+0x05
   DirOwn m.Block (kpkPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_49Atom.id) 26 .full c5 ∗
   DirOwn m.Block opkPtr (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_47Atom.id) 17 .full c6 ∗
   DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full c7 ∗
-  CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa sa
+  CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa sa
 
 /-- Post-poll spatial bundle shared by the `.err` and `.ok` arms of `messageDecryptPrekeyClosureSpec`. -/
 @[expose] def MdpClosureReadyPost {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}

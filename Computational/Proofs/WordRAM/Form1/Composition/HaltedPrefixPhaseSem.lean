@@ -13,14 +13,13 @@ public import Computational.Proofs.WordRAM.Form1.Composition.AbstractBridge  -- 
 public import Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixGuardedInit  -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixGuardedSat  -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixGuardedSim  -- proof-setup: allow-public-import
-public import Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixPostClosed  -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixPreClosed  -- proof-setup: allow-public-import
 import Computational.Proofs.WordRAM.Compile.Interface
 import Computational.Proofs.WordRAM.Form1.Cli.AdapterKinds
 import Computational.Proofs.WordRAM.Form1.Composition.CompQuerySer
 import Computational.Proofs.WordRAM.Form1.Composition.HaltedInst
 import Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixAnsOK
-import Computational.Proofs.WordRAM.Form1.Composition.AutoCompHaltedPrefixSuppBase
+import Computational.Proofs.WordRAM.Form1.Composition.CompRegimePrefixSupp
 import Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixReachSplit
 import Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixSOKD
 import Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixSmSem
@@ -33,7 +32,7 @@ import LibsignalBinary.Specifications.CryptoGames.DH.X25519Group
 
 Untrusted, proofs only (`Computational/Proofs/`, standard Lean kernel foundations `std3`, zero
 option raises). Connects `HaltedPrefixPreClosed` (Stage-1 `init`, `resume`, `handlePre`),
-`HaltedPrefixPostClosed` (Stage-2 `handlePost`), and `HaltedPrefixGuardedPhaseSem` (`chDone`,
+`HaltedPrefixPreClosed` (Stage-1/Stage-2 `handlePre`/`handlePost`), and `HaltedPrefixGuardedPhaseSem` (`chDone`,
 `PrefixStdInv`, `guardedPrefixReachOK_and_ex_of_shp_and_sem`, and
 `prefixAnsOKWithInv_and_ex_of_pre_and_postBhAns`) on `Rp' := haltedPurePrefixRed2Guarded` with
 **zero** open arm hypotheses:
@@ -84,11 +83,10 @@ open Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixGuardedInit (Drv
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixGuardedSat (GuardedPostBhAns
   GuardedPostOnlySem GuardedPreAns GuardedPreOnlySem PrefixAnsOKWithInv PrefixAnsOKWithInvEx
   PrefixReach1Inv PrefixReach2Inv prefixAnsOKWithInv_and_ex_of_pre_and_postBhAns)
-open Computational.Proofs.WordRAM.Form1.Composition.AutoCompHaltedPrefixSuppBase (PrefixKiRespLenInv)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixPostClosed
-  (handlePost_closed_honest_ans handlePost_closed_reach2Sem)
+open Computational.Proofs.WordRAM.Form1.Composition.CompRegimePrefixSupp (PrefixKiRespLenInv)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixPreClosed
-  (handlePre_closed_sem_and_ansPost qStart_le_two_pow_32_add_prefixQTot_succ)
+  (handlePost_closed_honest_ans handlePost_closed_reach2Sem handlePre_closed_sem_and_ansPost
+    qStart_le_two_pow_32_add_prefixQTot_succ)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixSOKD (PrefixExecSigmaTy)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixSmSem (MPrimGuardOn
   PrefixSessHonestAns mprimGuardOn_prefixHonestAnsPred prefixHonestAnsPred

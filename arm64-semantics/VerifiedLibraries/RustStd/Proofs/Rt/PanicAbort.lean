@@ -13,6 +13,8 @@ public import ProofLib
 public import VerifiedLibraries.RustStd.Generated.RustStdAtoms
 public import VerifiedLibraries.MuslRust.Proofs.Leaves.Abort
 
+import VerifiedLibraries.RustStd.Proofs.Rt.PanicAbortV4
+
 /-!
 # Rust `libpanic_abort` & `std::process::abort` Termination Chain (`PanicAbort`)
 
@@ -30,8 +32,6 @@ composed with `MuslRust`'s `abort()` / `raise(SIGABRT)` chain.
 
 set_option autoImplicit false
 
-@[expose] public section
-
 namespace VerifiedLibraries.RustStd
 
 open Arm64
@@ -39,6 +39,34 @@ open Arm64.Process
 open AtomSep
 open AtomSep.ObjLink
 open VerifiedLibraries.MuslRust
+
+private def divergeV4Spec (P : SepProp) : ProofLib.V4.V4CallSpec SepProp where
+  cc := ccId_gpr 0 0
+  pre := fun _ => P
+  post := fun _ _ => ⌜False⌝
+
+private def divergeEnvCtx (P : SepProp) : ProofLib.Arm64.V4.Arm64EnvCtx where
+  symAddr := fun _ => 0#64
+  calls := fun sym cc spec => sym = 0 ∧ cc = ccId_gpr 0 0 ∧ spec = divergeV4Spec P
+  callsInd := fun _ _ _ => False
+
+private theorem diverge_envCall_of_abiCallOk {onExit : ProcessOutcome → Prop} {target : BitVec 64}
+    {atomCtx calleeCtx : SepProp} [SepPersistent atomCtx] [SepPersistent calleeCtx]
+    {s : Nat} {P : SepProp}
+    (hcal : AbiCallOk onExit target calleeCtx { stackNeed := s, pre := fun _ => P, post := fun _ _ => ⌜False⌝ }) :
+    ∀ spec : ProofLib.V4.V4CallSpec SepProp,
+      (divergeEnvCtx P).calls 0 (ccId_gpr 0 0) spec →
+      (atomCtx ∗ calleeCtx) ⊢
+        AtomSep.ABI.V2.FnSpecAt onExit target
+          (ProofLib.Arm64.V4.V4CallSpec.toCallSpec (AtomSep.ABI.V2.CallSig.c 0 0 s .sysv) spec) := by
+  intro spec ⟨_, _, hEq⟩
+  subst hEq
+  exact ProofLib.Arm64.V4.Bridges.fnSpecAt_of_abiCallOk_v4
+    (callConvToCallSig?_cc0_0 s .sysv)
+    (Nat.le_refl s) (fun _ => Entails.rfl) (fun _ _ => Entails.rfl)
+    (AbiCallOk.mono_ctx (sepConj_elim_right _ _) hcal)
+
+public section
 
 abbrev abortInternalAtom : CodeAtom :=
   rNvNtNtNtCsiKaSbYLw9fL_3std3sys3pal4unix14abort_internalAtom
@@ -56,7 +84,7 @@ abbrev rustPanicAtom : CodeAtom :=
   rNvCs1njKG4L9aB3_7_rustc10rust_panicAtom
 
 /-- Non-returning `AbiSpec` (`post := fun _ _ => ⌜False⌝`) with register-independent precondition `P`. -/
-def divergeSpec (stackNeed : Nat) (P : SepProp) : AbiSpec where
+@[expose] def divergeSpec (stackNeed : Nat) (P : SepProp) : AbiSpec where
   stackNeed := stackNeed
   pre := fun _ => P
   post := fun _ _ => ⌜False⌝
@@ -64,7 +92,7 @@ def divergeSpec (stackNeed : Nat) (P : SepProp) : AbiSpec where
 #derive_abi_frames divergeSpec
 
 /-- Spatial + pure precondition shared by `abortSpec` and the `RustStd` abort/panic chain. -/
-def sigabrtAbortPre (onExit : ProcessOutcome → Prop)
+@[expose] def sigabrtAbortPre (onExit : ProcessOutcome → Prop)
     (tp : BitVec 64) (dqTid dqFs : Dfrac)
     (acts : BitVec 32 → SigAction) (mask : BitVec 64)
     (outBytes errBytes : List (BitVec 8)) (entries : FsPath → Option FsEntry) : SepProp :=
@@ -90,35 +118,35 @@ theorem abortSpec_eq_divergeSpec (onExit : ProcessOutcome → Prop)
   rfl
 
 /-- AAPCS64 contract for `std::sys::pal::unix::abort_internal` (`stackNeed := 272`). -/
-def abortInternalSpec (onExit : ProcessOutcome → Prop)
+@[expose] def abortInternalSpec (onExit : ProcessOutcome → Prop)
     (tp : BitVec 64) (dqTid dqFs : Dfrac)
     (acts : BitVec 32 → SigAction) (mask : BitVec 64)
     (outBytes errBytes : List (BitVec 8)) (entries : FsPath → Option FsEntry) : AbiSpec :=
   divergeSpec 272 (sigabrtAbortPre onExit tp dqTid dqFs acts mask outBytes errBytes entries)
 
 /-- AAPCS64 contract for `std::process::abort` (`stackNeed := 288`). -/
-def stdProcessAbortSpec (onExit : ProcessOutcome → Prop)
+@[expose] def stdProcessAbortSpec (onExit : ProcessOutcome → Prop)
     (tp : BitVec 64) (dqTid dqFs : Dfrac)
     (acts : BitVec 32 → SigAction) (mask : BitVec 64)
     (outBytes errBytes : List (BitVec 8)) (entries : FsPath → Option FsEntry) : AbiSpec :=
   divergeSpec 288 (sigabrtAbortPre onExit tp dqTid dqFs acts mask outBytes errBytes entries)
 
 /-- AAPCS64 contract for `__rustc::__rust_abort` (`stackNeed := 304`). -/
-def rustAbortSpec (onExit : ProcessOutcome → Prop)
+@[expose] def rustAbortSpec (onExit : ProcessOutcome → Prop)
     (tp : BitVec 64) (dqTid dqFs : Dfrac)
     (acts : BitVec 32 → SigAction) (mask : BitVec 64)
     (outBytes errBytes : List (BitVec 8)) (entries : FsPath → Option FsEntry) : AbiSpec :=
   divergeSpec 304 (sigabrtAbortPre onExit tp dqTid dqFs acts mask outBytes errBytes entries)
 
 /-- AAPCS64 contract for `__rustc::__rust_start_panic` (`libpanic_abort`, `stackNeed := 320`). -/
-def rustStartPanicSpec (onExit : ProcessOutcome → Prop)
+@[expose] def rustStartPanicSpec (onExit : ProcessOutcome → Prop)
     (tp : BitVec 64) (dqTid dqFs : Dfrac)
     (acts : BitVec 32 → SigAction) (mask : BitVec 64)
     (outBytes errBytes : List (BitVec 8)) (entries : FsPath → Option FsEntry) : AbiSpec :=
   divergeSpec 320 (sigabrtAbortPre onExit tp dqTid dqFs acts mask outBytes errBytes entries)
 
 /-- AAPCS64 contract for `__rustc::rust_panic` (`stackNeed := 368`). -/
-def rustPanicSpec (onExit : ProcessOutcome → Prop)
+@[expose] def rustPanicSpec (onExit : ProcessOutcome → Prop)
     (tp : BitVec 64) (dqTid dqFs : Dfrac)
     (acts : BitVec 32 → SigAction) (mask : BitVec 64)
     (outBytes errBytes : List (BitVec 8)) (entries : FsPath → Option FsEntry) : AbiSpec :=
@@ -133,19 +161,11 @@ theorem abort_internal_ok_of_abort (onExit : ProcessOutcome → Prop) (pl : Link
     (habort : AbiCallOk onExit (pl.symAddr "abort") calleeCtx (divergeSpec s P)) :
     AbiCallOk onExit (pl.atomAddr abortInternalAtom.id)
       (CodeAtomLoaded abortInternalAtom pl ∗ calleeCtx)
-      (divergeSpec (16 + s) P) := by
-  apply AbiCallOk.of_exact_stack
-  intro rb hsp
-  dsimp only [divergeSpec]
-  sym_stack_alloc 16
-  sym_steps 2
-  norm_regs
-  have hcall : AbiCallOk onExit (pl.symAddr "abort")
-      (CodeAtomLoaded abortInternalAtom pl ∗ calleeCtx) (divergeSpec s P) :=
-    AbiCallOk.mono_ctx (sepConj_elim_right _ _) habort
-  sym_call hcall
-  apply Reaches.assert_pure (φ := False) (by sep_frame)
-  exact False.elim
+      (divergeSpec (16 + s) P) :=
+  ProofLib.Arm64.V4.abiCallOk_of_abiLowerSoundTermNoTpidr (spec := divergeV4Spec P)
+    (abortInternal_lower_l2 (envCtx := divergeEnvCtx P) s (sepConj_elim_left _ _) hven
+      (diverge_envCall_of_abiCallOk habort))
+    (fun _ _ => abortWrapper_wpFn (envCtx := divergeEnvCtx P) (P := P) ⟨rfl, rfl, rfl⟩)
 
 theorem std_process_abort_ok_of_internal (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (calleeCtx : SepProp) [SepPersistent calleeCtx]
@@ -154,23 +174,11 @@ theorem std_process_abort_ok_of_internal (onExit : ProcessOutcome → Prop) (pl 
     (hint : AbiCallOk onExit (pl.atomAddr abortInternalAtom.id) calleeCtx (divergeSpec s P)) :
     AbiCallOk onExit (pl.atomAddr stdProcessAbortAtom.id)
       (CodeAtomLoaded stdProcessAbortAtom pl ∗ calleeCtx)
-      (divergeSpec (16 + s) P) := by
-  apply AbiCallOk.of_exact_stack
-  intro rb hsp
-  dsimp only [divergeSpec]
-  sym_stack_alloc 16
-  sym_steps 2
-  norm_regs
-  have hcall : AbiCallOk onExit
-      (pl.callTarget stdProcessAbortAtom.id 0x08 (.atom abortInternalAtom.id 0))
-      (CodeAtomLoaded stdProcessAbortAtom pl ∗ calleeCtx) (divergeSpec s P) := by
-    rw [show pl.callTarget stdProcessAbortAtom.id 0x08 (.atom abortInternalAtom.id 0) =
-        pl.atomAddr abortInternalAtom.id by
-      simp [LinkPlacement.callTarget, LinkPlacement.targetBase, hven]]
-    exact AbiCallOk.mono_ctx (sepConj_elim_right _ _) hint
-  sym_call hcall
-  apply Reaches.assert_pure (φ := False) (by sep_frame)
-  exact False.elim
+      (divergeSpec (16 + s) P) :=
+  ProofLib.Arm64.V4.abiCallOk_of_abiLowerSoundTermNoTpidr (spec := divergeV4Spec P)
+    (stdProcessAbort_lower_l2 (envCtx := divergeEnvCtx P) s (sepConj_elim_left _ _) hven
+      (diverge_envCall_of_abiCallOk hint))
+    (fun _ _ => abortWrapper_wpFn (envCtx := divergeEnvCtx P) (P := P) ⟨rfl, rfl, rfl⟩)
 
 theorem rust_abort_ok_of_process_abort (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (calleeCtx : SepProp) [SepPersistent calleeCtx]
@@ -180,19 +188,11 @@ theorem rust_abort_ok_of_process_abort (onExit : ProcessOutcome → Prop) (pl : 
       calleeCtx (divergeSpec s P)) :
     AbiCallOk onExit (pl.atomAddr rustAbortAtom.id)
       (CodeAtomLoaded rustAbortAtom pl ∗ calleeCtx)
-      (divergeSpec (16 + s) P) := by
-  apply AbiCallOk.of_exact_stack
-  intro rb hsp
-  dsimp only [divergeSpec]
-  sym_stack_alloc 16
-  sym_steps 2
-  norm_regs
-  have hcall : AbiCallOk onExit (pl.symAddr "_RNvNtCsiKaSbYLw9fL_3std7process5abort")
-      (CodeAtomLoaded rustAbortAtom pl ∗ calleeCtx) (divergeSpec s P) :=
-    AbiCallOk.mono_ctx (sepConj_elim_right _ _) hproc
-  sym_call hcall
-  apply Reaches.assert_pure (φ := False) (by sep_frame)
-  exact False.elim
+      (divergeSpec (16 + s) P) :=
+  ProofLib.Arm64.V4.abiCallOk_of_abiLowerSoundTermNoTpidr (spec := divergeV4Spec P)
+    (rustAbort_lower_l2 (envCtx := divergeEnvCtx P) s (sepConj_elim_left _ _) hven
+      (diverge_envCall_of_abiCallOk hproc))
+    (fun _ _ => abortWrapper_wpFn (envCtx := divergeEnvCtx P) (P := P) ⟨rfl, rfl, rfl⟩)
 
 theorem rust_start_panic_ok_of_rust_abort (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (calleeCtx : SepProp) [SepPersistent calleeCtx]
@@ -202,19 +202,11 @@ theorem rust_start_panic_ok_of_rust_abort (onExit : ProcessOutcome → Prop) (pl
       calleeCtx (divergeSpec s P)) :
     AbiCallOk onExit (pl.atomAddr rustStartPanicAtom.id)
       (CodeAtomLoaded rustStartPanicAtom pl ∗ calleeCtx)
-      (divergeSpec (16 + s) P) := by
-  apply AbiCallOk.of_exact_stack
-  intro rb hsp
-  dsimp only [divergeSpec]
-  sym_stack_alloc 16
-  sym_steps 2
-  norm_regs
-  have hcall : AbiCallOk onExit (pl.symAddr "_RNvCs1njKG4L9aB3_7___rustc12___rust_abort")
-      (CodeAtomLoaded rustStartPanicAtom pl ∗ calleeCtx) (divergeSpec s P) :=
-    AbiCallOk.mono_ctx (sepConj_elim_right _ _) hrust
-  sym_call hcall
-  apply Reaches.assert_pure (φ := False) (by sep_frame)
-  exact False.elim
+      (divergeSpec (16 + s) P) :=
+  ProofLib.Arm64.V4.abiCallOk_of_abiLowerSoundTermNoTpidr (spec := divergeV4Spec P)
+    (rustStartPanic_lower_l2 (envCtx := divergeEnvCtx P) s (sepConj_elim_left _ _) hven
+      (diverge_envCall_of_abiCallOk hrust))
+    (fun _ _ => abortWrapper_wpFn (envCtx := divergeEnvCtx P) (P := P) ⟨rfl, rfl, rfl⟩)
 
 theorem rust_panic_ok_of_start_panic (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (calleeCtx : SepProp) [SepPersistent calleeCtx]
@@ -224,19 +216,11 @@ theorem rust_panic_ok_of_start_panic (onExit : ProcessOutcome → Prop) (pl : Li
       calleeCtx (divergeSpec s P)) :
     AbiCallOk onExit (pl.atomAddr rustPanicAtom.id)
       (CodeAtomLoaded rustPanicAtom pl ∗ calleeCtx)
-      (divergeSpec (48 + s) P) := by
-  apply AbiCallOk.of_exact_stack
-  intro rb hsp
-  dsimp only [divergeSpec]
-  sym_stack_alloc 48
-  sym_steps 3
-  norm_regs
-  have hcall : AbiCallOk onExit (pl.symAddr "_RNvCs1njKG4L9aB3_7___rustc18___rust_start_panic")
-      (CodeAtomLoaded rustPanicAtom pl ∗ calleeCtx) (divergeSpec s P) :=
-    AbiCallOk.mono_ctx (sepConj_elim_right _ _) hstart
-  sym_call hcall
-  apply Reaches.assert_pure (φ := False) (by sep_frame)
-  exact False.elim
+      (divergeSpec (48 + s) P) :=
+  ProofLib.Arm64.V4.abiCallOk_of_abiLowerSoundTermNoTpidr (spec := divergeV4Spec P)
+    (rustPanic_lower_l2 (envCtx := divergeEnvCtx P) s (sepConj_elim_left _ _) hven
+      (diverge_envCall_of_abiCallOk hstart))
+    (fun _ _ => rustPanic_wpFn (envCtx := divergeEnvCtx P) (P := P) ⟨rfl, rfl, rfl⟩)
 
 /-! ## 2. Additive Placement & Context Bundles (`MuslRust` + `RustStd` `.Signaled 6#7` Chain) -/
 
@@ -398,5 +382,6 @@ theorem std_process_abort_ok_of_ctx {onExit : ProcessOutcome → Prop} {pl : Lin
   AbiCallOk.mono_ctx hctx
     (std_process_abort_sym_ok hlk tp dqTid dqFs acts mask outBytes errBytes entries)
 
-end VerifiedLibraries.RustStd
 end
+
+end VerifiedLibraries.RustStd

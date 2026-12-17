@@ -63,6 +63,7 @@ namespace BugInjection.Proofs.Computational.NatTail.Bug21Decrypt
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
+open LibsignalBinary.Proofs.Runtime.Defs (openatCap)
 open AtomSep (
   AbiCallOk CalleeSavedPreserved Dfrac Entails MachineRegs Reaches
   SepPersistent SepProp StackBelow emp emp_sepConj fdCredit fsEntries
@@ -634,7 +635,7 @@ theorem bug21_decrypt_signal_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
                 DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full chIdPeers ∗
                 DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗
                 CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗
-                fdCredit 1 ∗ fsEntries .full entries ∗ abortEnv)
+                openatCap ∗ fsEntries .full entries ∗ abortEnv)
               _ hspF_al hf_bnd hrem_m hcl_bnd
               (by dsimp [bug21DecPhys] at hpa_dec; omega)
               (by dsimp [bug21DecSlots] at hsa_dec; omega)

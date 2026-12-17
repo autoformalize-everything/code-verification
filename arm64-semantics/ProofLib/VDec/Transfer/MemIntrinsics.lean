@@ -9,6 +9,7 @@ limitations under the License.
 
 module
 
+public import ProofLib.VDec.Transfer.MemIntrinsicsCore
 public import ProofLib.VDec.Extract.MonadicRefines
 public import ProofLib.VDec.Lift.AbiBridge
 import ProofLib.Sep.Tactics
@@ -86,92 +87,6 @@ private instance : Trans Entails Eq Entails := ⟨fun h1 h2 => h2 ▸ h1⟩
     ⌜rb'.x0.truncate 32 = 0#32 ↔ bs1 = bs2⌝ ∗
     ptsTo rb.x0 dq1 bs1 ∗
     ptsTo rb.x1 dq2 bs2
-
-/-- First-class `memset` intrinsic in `MProg` returning `dst`. -/
-@[expose] def fillRegionM (sym : SymId) (dst c n : BitVec 64) : MProg (BitVec 64) :=
-  doCall1 sym [.i64 dst, .i64 c, .i64 n]
-
-/-- First-class `memcpy` intrinsic in `MProg` returning `dst`. -/
-@[expose] def copyRegionM (sym : SymId) (dst src n : BitVec 64) : MProg (BitVec 64) :=
-  doCall1 sym [.i64 dst, .i64 src, .i64 n]
-
-/-- First-class `memcmp`/`bcmp` intrinsic in `MProg` returning `x0` (`w0 == 0 ↔ bs1 = bs2`). -/
-@[expose] def cmpRegionM (sym : SymId) (p1 p2 n : BitVec 64) : MProg (BitVec 64) :=
-  doCall1 sym [.i64 p1, .i64 p2, .i64 n]
-
-/-! ## Arbitrary-Length Region Slice Lookup & Non-Overlapping Copy Model -/
-
-/-- Arbitrary-length byte-slice lookup in read-only regions. -/
-@[expose] def readSliceRO (ro : List ReadRegion) (addr : BitVec 64) (len : Nat) :
-    Option (List (BitVec 8)) :=
-  match ro with
-  | [] => none
-  | (base, bs) :: rest =>
-      let off := (addr - base).toNat
-      if decide (off + len ≤ bs.length) then
-        some ((bs.drop off).take len)
-      else
-        readSliceRO rest addr len
-
-/-- Arbitrary-length byte-slice lookup in read-write regions. -/
-@[expose] def readSliceRW (rw : List RWRegion) (addr : BitVec 64) (len : Nat) : ReadRWResult :=
-  match rw with
-  | [] => .miss
-  | (base, obs) :: rest =>
-      let off := (addr - base).toNat
-      if decide (off + len ≤ obs.length) then
-        match readOptBytes (readOptSlice obs off len) with
-        | some bs => .hit bs
-        | none => .uninit
-      else
-        readSliceRW rest addr len
-
-/-- Arbitrary-length byte-slice lookup across `(ro, rw)` (`rw` first, falling back to `ro`). -/
-@[expose] def readSliceState (ro : List ReadRegion) (rw : List RWRegion)
-    (addr : BitVec 64) (len : Nat) : Option (List (BitVec 8)) :=
-  match readSliceRW rw addr len with
-  | .hit bs => some bs
-  | .uninit => none
-  | .miss => readSliceRO ro addr len
-
-/-- Find the first `RWRegion` index containing `[addr, addr + len)`. -/
-@[expose] def findRWRegionIdx (rw : List RWRegion) (addr : BitVec 64) (len : Nat) : Option Nat :=
-  match rw with
-  | [] => none
-  | (base, obs) :: rest =>
-      let off := (addr - base).toNat
-      if decide (off + len ≤ obs.length) then some 0
-      else (findRWRegionIdx rest addr len).map (· + 1)
-
-/-- Non-overlapping region-level `memcpy` update on `(ro, rw)`:
-    returns `some (srcBs, rw')` when `src` is readable of length `n`, `dst` is writable of length
-    `n` in `rw`, and either `src` is in `ro`, `src` and `dst` lie in distinct `rw` regions, or
-    they lie at non-overlapping offsets within the same `rw` region. -/
-@[expose] def copyRegionNonOverlapRW (ro : List ReadRegion) (rw : List RWRegion)
-    (dst src : BitVec 64) (n : Nat) : Option (List (BitVec 8) × List RWRegion) :=
-  match readSliceRW rw src n with
-  | .uninit => none
-  | .miss =>
-      match readSliceRO ro src n with
-      | none => none
-      | some srcBs =>
-          (writeRWRegions rw dst srcBs).map fun rw' => (srcBs, rw')
-  | .hit srcBs =>
-      match findRWRegionIdx rw src n, findRWRegionIdx rw dst n with
-      | some si, some di =>
-          let nonOverlap :=
-            if si != di then true
-            else
-              match rw[si]? with
-              | some (base, _) =>
-                  let sOff := (src - base).toNat
-                  let dOff := (dst - base).toNat
-                  decide (dOff + n ≤ sOff ∨ sOff + n ≤ dOff)
-              | none => false
-          if nonOverlap then
-            (writeRWRegions rw dst srcBs).map fun rw' => (srcBs, rw')
-          else none
-      | _, _ => none
 
 /-! ## Private Focusing, Half-Fraction, & VA-Bound Lemmas -/
 
@@ -1284,19 +1199,9 @@ private theorem copyRegionNonOverlapRW_sound {ro : List SepRegion} {rw rw' : Lis
           | some di =>
               rw [hsi, hdi] at hcopy
               dsimp only at hcopy
-              cases hnoCond : (if (si != di) = true then true
-                else match rw[si]? with
-                | some (base, _) =>
-                    decide ((dst - base).toNat + n ≤ (src - base).toNat ∨
-                            (src - base).toNat + n ≤ (dst - base).toNat)
-                | none => false) with
-              | false => rw [hnoCond] at hcopy; cases hcopy
-              | true =>
-                  rw [hnoCond] at hcopy
-                  simp only [↓reduceIte, Option.map_eq_some_iff] at hcopy
-                  rcases hcopy with ⟨rw1, hw, hpair⟩
+              ·   simp only [Option.ite_none_right_eq_some, Option.map_eq_some_iff] at hcopy
+                  rcases hcopy with ⟨hno, rw1, hw, hpair⟩
                   cases hpair
-                  have hno := hnoCond
                   rcases readSliceRW_idx_sound hsi hsr with ⟨hsiLt, hsBnd, hsOpt, hlen⟩
                   have hdi' : findRWRegionIdx rw dst srcBs.length = some di := by rwa [hlen]
                   rcases writeRWRegions_idx_sound hdi' hw with ⟨hdiLt, hrwEq⟩

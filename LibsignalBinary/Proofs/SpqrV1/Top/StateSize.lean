@@ -308,13 +308,6 @@ theorem ucCt2Sent_from_pb_raw_eq {F : ShaCompress} {pb : V1State.Unchunked.Ct2Se
 
 /-! ### Chunked `States` invariant and `from_pb` / `init` / `send` / `recv` bounds -/
 
-/-- Well-formedness bound on `receiving_ct1.ptsNeeded` in `States.headerSent` (checked by
-`Chunked.SendEk.HeaderSent.from_pb` at `src/v1/chunked/send_ek/serialize.rs:53–57` and established by
-`KeysSampled.recv_ct1_chunk` at `src/v1/chunked/send_ek.rs:88`). -/
-@[expose] def StatesPtsNeededBound {F : ShaCompress} : States spqrPolyApi (spqrAuthApi F) → Prop
-  | .headerSent s => s.receiving_ct1.ptsNeeded ≤ 480
-  | _ => True
-
 set_option maxHeartbeats 400000 in
 theorem States.from_pb_raw_le {F : ShaCompress} {pb : V1State}
     {st : States spqrPolyApi (spqrAuthApi F)}

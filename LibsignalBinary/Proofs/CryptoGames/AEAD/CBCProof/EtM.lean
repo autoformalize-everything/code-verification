@@ -10,6 +10,7 @@ limitations under the License.
 module
 
 public import LibsignalBinary.Specifications.CryptoGames.AEAD.EtMDefs
+public import LibsignalBinary.UntrustedSpecs.Crypto.AeadCbcDefs
 import VCVio.EvalDist.Monad.Bool
 import VCVio.OracleComp.Constructions.SampleableType.Measure
 
@@ -69,10 +70,6 @@ theorem uniform_prod (α β : Type) [SampleableType α] [SampleableType β] :
     bind_assoc, pure_bind, Function.comp_apply]
   rfl
 
-/-- Adversary coins in any `StateT σ ProbComp`. -/
-abbrev coin {σ : Type} (n : ℕ) : StateT σ ProbComp (Fin (n + 1)) :=
-  (QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT σ ProbComp) n
-
 theorem mem_support_coin {σ : Type} {n : ℕ} {s : σ} {z : Fin (n + 1) × σ}
     (hz : z ∈ support ((coin n : StateT σ ProbComp _).run s)) : z.2 = s := by
   simp only [coin, QueryImpl.liftTarget_apply, QueryImpl.ofLift_apply, StateT.run_monadLift,
@@ -81,13 +78,6 @@ theorem mem_support_coin {σ : Type} {n : ℕ} {s : σ} {z : Fin (n + 1) × σ}
   rfl
 
 variable [DecidableEq AD] [DecidableEq C] [DecidableEq T]
-
-/-- Oracle implementation of `cipher.branch`. -/
-@[expose] def cImpl [SampleableType C] (cipher : CipherScheme KE M C) :
-    QueryImpl (unifSpec + CipherScheme.indcpaSpec M C)
-      (StateT (CipherScheme.INDCPAState KE) ProbComp) :=
-  (QueryImpl.ofLift unifSpec ProbComp).liftTarget
-    (StateT (CipherScheme.INDCPAState KE) ProbComp) + CipherScheme.indcpaEncrypt cipher
 
 omit [DecidableEq C] in
 theorem cipher_branch_eq [SampleableType KE] [SampleableType C]

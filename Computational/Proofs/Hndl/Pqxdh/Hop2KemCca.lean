@@ -14,6 +14,7 @@ public import Computational.Proofs.Hndl.Pqxdh.SamplingBase
 public import Computational.Proofs.Hndl.Pqxdh.HybridsDefs
 public import Computational.Proofs.Hndl.Pqxdh.PrimSimBase
 import Computational.Proofs.GameHop.Rnd
+import ProofLib.Solvers
 
 /-!
 # Hop 2: KEM IND-CCA2 + δ-Correctness Hybrid (`H_0` → `H_M`)
@@ -21,13 +22,6 @@ import Computational.Proofs.GameHop.Rnd
 Reduces the distinguishing distance between KEM hybrid `H_0` (real encapsulated shared secrets on all
 honest PQSPK bundles) and `H_M` (`M = S.N_spk_tot * S.N_send_tot`, independent uniform 32-byte
 shared secrets on all honest PQSPK bundles) to `M * (KemIndCca P (hndlKemCcaRed S b A) + δ)`.
-
-The reduction `hndlKemCcaRed S b A` is straight-line and non-rewinding: it generates all X25519
-identity, signed pre-key, one-time pre-key, and initiator ephemeral scalars itself so
-`.revealDhSecrets` is answered faithfully, embeds the single KEM IND-CCA2 challenge
-`(pkStar, ctStar, ssStar)` at a uniformly chosen pair index `k = (bStar, sStar) : Fin M`, and
-routes dishonest responder decapsulations under `bStar` (for `ct ≠ ctStar`) through the IND-CCA2
-decapsulation oracle.
 -/
 
 public section
@@ -38,59 +32,54 @@ namespace Computational.Proofs.Hndl.Pqxdh.Hop2KemCca
 
 open scoped ENNReal
 open OracleComp OracleSpec
+open SignalPqxdh (AcceptKeysInput BoundedAdv Bytes DRKey HandshakeHdr KemDeltaCorrect
+  KeyIndAdversary KeyIndQuery KeyIndResponse KeyIndState PreKeyBundleInput PrimBaseSpec
+  Primitives PrincipalEntry QueryBudget SessionId Setup SpkBundleEntry WellFormedKemδ
+  buildSecrets checkAndMarkKyberBaseKeySeen encodeEC encodeKEM findHonestPrincipal
+  kemHonestExchangeFails koskBundleOk koskSenderOk kyberCtLen primBaseImpl recordKeyIndResp
+  resolveSigPk sampleBytes32 sampleCoins32 sampleKemKeyGen sampleRandom64 sampleScalar32)
 open MeasureTheory (Measure lintegral_congr lintegral_mono lintegral_add_right measure_ne_top)
 open OracleComp.ProgramLogic (wp_add wp_mono_of_support)
-open SignalPqxdh (Bytes DRKey Setup Primitives WellFormedKemδ KemDeltaCorrect
-  kemHonestExchangeFails PreKeyBundleInput HandshakeHdr AcceptKeysInput
-  SessionId PrincipalEntry SpkBundleEntry OpkEntry KeyIndInitiatorEntry KeyIndRespEntry
-  KeyIndState KeyIndQuery KeyIndResponse keyIndSpec KeyIndAdversary QueryBudget BoundedAdv
-  isGameQuery sampleScalar32 sampleRandom64 sampleCoins32 sampleBytes32 sampleDRKey96
-  sampleKemKeyGen encodeEC encodeKEM kyberPkLen kyberCtLen buildSecrets
-  findHonestPrincipal resolveSigPk isHonestUncorruptedPeer koskSenderOk koskBundleOk
-  checkBundleProvenance checkAndMarkKyberBaseKeySeen keyIndPartner keyIndPartnerRandKey?
-  recordKeyIndResp isKeyIndSessionTestable registerAdvKey pqxdhKeyIndImpl pqxdhKeyIndImpl1KeyReal
-  PrimQuery PrimBaseSpec primBaseImpl isPrimQuery)
 open Computational.Proofs.GameHop.Rnd (evalDistEq_bind_right_of_mem_support)
-open Computational.Proofs.Hndl.Pqxdh.Defs (allTestedCleanHndl KemCcaQuery kemCcaSpec
-  KemIndCcaAdv kemIndCcaExp KemIndCca spkFlatIdx spkFlatIdx_inj sendOpkFlatIdx sendNoOpkFlatIdx
-  sendSlotIdx pairFlatIdx pairFlatIdx_inj hndlRedPrimBudget)
-open Computational.Proofs.Hndl.Pqxdh.SamplingBase (embedUnifTo primChalQ chalQ
-  simulateQ_embedUnifTo evalDist_bind_true_eq_wp evalDist_pure_true_eq_ite
-  boolBias_bind_uniformBool_beq_eq_boolDist sampleFin boolDist_uniformAvg_telescope
-  sampleFinVec sampleFinVec_support evalDist_sampleFinVec_split_at
-  length_of_mem_support_sampleCoins32)
-open Computational.Proofs.Hndl.Pqxdh.HybridsDefs (pairUnflat pairFlatIdx_pairUnflat
-  pairUnflat_pairFlatIdx HndlTables sampleHndlTables kemEncAt kemCtAt
-  hasPkCollision hasEkCollision hasCtCollision badHndlTable badHndlTable_eq_false_iff
-  acceptKeysPreChecks findHonestBundleIdx findHonestCtSlotBelow
+open Computational.Proofs.Hndl.Pqxdh.Defs (KemIndCca KemIndCcaAdv allTestedCleanHndl
+  hndlRedPrimBudget kemCcaSpec kemIndCcaExp pairFlatIdx sendNoOpkFlatIdx sendOpkFlatIdx
+  sendSlotIdx spkFlatIdx)
+open Computational.Proofs.Hndl.Pqxdh.SamplingBase (boolBias_bind_uniformBool_beq_eq_boolDist
+  boolDist_uniformAvg_telescope chalQ embedUnifTo evalDist_bind_true_eq_wp
+  evalDist_pure_true_eq_ite evalDist_sampleFinVec_split_at
+  length_of_mem_support_sampleCoins32 primChalQ sampleFin sampleFinVec
+  simulateQ_embedUnifTo)
+open Computational.Proofs.Hndl.Pqxdh.HybridsDefs (HndlTables acceptKeysPreChecks
+  badHndlTable badHndlTable_eq_false_iff findHonestBundleIdx findHonestCtSlotBelow
   findHonestCtSlotBelow_eq_some_imp findHonestCtSlotBelow_lt_of_kemCtAt
-  findHonestCtSlotBelow_succ_of_kemCtAt findHonestCtSlotBelow_succ_of_ne_ct
-  findHonestCtSlotBelow_succ_of_ne_bundle
-  hndlKemHybridInitiate hndlKemHybridImpl hndlKemHybridExpCoreAt hndlKemHybridExpAt
-  hndlKemHybridExp)
-open Computational.Proofs.Hndl.Pqxdh.PrimSimBase (evalPrim IsPrimRightBounded SimPure SimProb
-  simulateQ_chalQ mapFinPrim mapFinPrim_bounded mapFinPrim_simPure mapFinPrim_simProb_const
-  sampleKemKeyGenPrim sampleKemKeyGenPrim_bounded sampleKemKeyGenPrim_simProb
-  findHonestPrincipalPrim findHonestPrincipalPrim_bounded findHonestPrincipalPrim_simPure
-  resolveSigPkPrim resolveSigPkPrim_bounded resolveSigPkPrim_simPure
-  koskSenderOkPrim koskSenderOkPrim_bounded koskSenderOkPrim_simPure
-  koskBundleOkPrim koskBundleOkPrim_bounded koskBundleOkPrim_simPure
-  recordKeyIndRespPrim recordKeyIndRespPrim_bounded recordKeyIndRespPrim_simProb
-  acceptKeysPreChecksPrim acceptKeysPreChecksPrim_bounded acceptKeysPreChecksPrim_simPure
-  allTestedCleanHndlPrim allTestedCleanHndlPrim_bounded allTestedCleanHndlPrim_simPure
-  hasBadPrecompTable StateLenInv stateLenInv_empty StateLenInv.mono
-  hndlStepPrimBudget commonStepPrim commonStepPrim_bounded
-  finishInitiatePrim finishInitiatePrim_bounded finishInitiateProb finishInitiatePrim_simProb
-  dummyUnitImpl stateLenInv_commonStep stateLenInv_finishInitiateProb
-  stateLenInv_acceptOPK_tail stateLenInv_acceptNoOPK_tail
-  runWithFuel runWithFuel_pure runWithFuel_query_inl_bind runWithFuel_query_inr_bind
-  runWithFuel_bounded)
+  findHonestCtSlotBelow_succ_of_kemCtAt findHonestCtSlotBelow_succ_of_ne_bundle
+  findHonestCtSlotBelow_succ_of_ne_ct hasCtCollision hndlKemHybridExp hndlKemHybridExpAt
+  hndlKemHybridExpCoreAt hndlKemHybridImpl hndlKemHybridInitiate kemCtAt kemEncAt
+  pairFlatIdx_pairUnflat pairUnflat pairUnflat_pairFlatIdx sampleHndlTables)
+open Computational.Proofs.Hndl.Pqxdh.PrimSimBase (EkVecFn IsPrimRightBounded KemKeysFn
+  PairVecFn SimPure SpkTableInv StateLenInv acceptKeysPreChecksPrim
+  acceptKeysPreChecksPrim_bounded acceptKeysPreChecksPrim_simPure allTestedCleanHndlPrim
+  allTestedCleanHndlPrim_simPure commonStepPrim commonStepPrim_bounded
+  commonStepPrim_sim_hndlKemHybrid_mask commonStep_preserves_invs evalDistEq_bind_bind_swap
+  evalDistEq_of_eq evalDistEq_simulateQ_runWithFuel_rel evalPrim findHonestPrincipalPrim
+  findHonestPrincipalPrim_bounded findHonestPrincipalPrim_simPure finishInitiatePrim
+  finishInitiatePrim_bounded finishInitiatePrim_simProb finishInitiateProb
+  finishInitiateProb_eq_stateT_match finishInitiateProb_maskPqspkSk
+  finishInitiateProb_state_props hasBadPrecompTable hasBadPrecompTable_eq_of_pk_ct
+  hndlRedShell_bounded hndlStepPrimBudget koskBundleOkPrim koskBundleOkPrim_bounded
+  koskBundleOkPrim_simPure koskSenderOkPrim koskSenderOkPrim_bounded
+  koskSenderOkPrim_simPure mapFinPrim maskPqspkSk maskPqspkSk_pred_eq
+  maskPqspkSk_stateLenInv maskSpkEntry maskSpkEntry_pqspkSk_of_ne maskSpkEntry_proj
+  pqspkB_eq_tbl_of_findHonestBundleIdx recordKeyIndRespPrim recordKeyIndRespPrim_bounded
+  recordKeyIndRespPrim_simProb recordKeyIndResp_maskPqspkSk
+  recordKeyIndResp_preserves_spkBundles resolveSigPkPrim resolveSigPkPrim_bounded
+  resolveSigPkPrim_simPure runWithFuel sampleKemKeyGenPrim simulateQ_chalQ
+  simulateQ_hndlPrecomp_bind stateLenInv_acceptNoOPK_tail stateLenInv_acceptOPK_tail
+  stateLenInv_empty stateLenInv_finishInitiateProb support_simulateQ_of_inv_mono)
 
 /-! ## 1. Coupling helpers, precomputed lookups, and PQSPK secret masking -/
 
-/-- If `f₁ a =ᵈ f₂ a` on all `a ∈ support mx` with `bad a = false`, then `boolDist` between
-`mx >>= f₁` and `mx >>= f₂` is at most `Pr[bad = true]`. -/
-theorem boolDist_bind_le_of_eq_outside_bad {α : Type} (mx : ProbComp α)
+private theorem boolDist_bind_le_of_eq_outside_bad {α : Type} (mx : ProbComp α)
     (f₁ f₂ : α → ProbComp Bool) (bad : α → Bool)
     (hEq : ∀ a ∈ support mx, bad a = false → f₁ a =ᵈ f₂ a) :
     𝒟[mx >>= f₁].boolDist 𝒟[mx >>= f₂] ≤ 𝒟[mx >>= fun a => pure (bad a)] {true} := by
@@ -105,18 +94,6 @@ theorem boolDist_bind_le_of_eq_outside_bad {α : Type} (mx : ProbComp α)
       exact (MeasureTheory.measure_le_one 𝒟[g₁ a] {true}).trans le_add_self
   exact ENNReal.absDiff_le_iff.mpr ⟨hDir f₁ f₂ hEq, hDir f₂ f₁ fun a ha hb => (hEq a ha hb).symm⟩
 
-theorem hasBadPrecompTable_eq_of_pk_ct {S : Setup} (P : Primitives) (tbl : HndlTables S)
-    (kemKeys : Fin S.N_spk_tot → Bytes × Bytes)
-    (ekPks : Fin S.N_send_tot → Bytes)
-    (kemEncs : Fin (S.N_spk_tot * S.N_send_tot) → Option (Bytes × Bytes))
-    (hPk : ∀ b, (kemKeys b).1 = (tbl.kemKeys b).1)
-    (hEk : ∀ s, ekPks s = P.x25519Base (tbl.ekSks s))
-    (hCt : ∀ b s, (kemEncs (pairFlatIdx S b s)).map Prod.snd = kemCtAt P tbl b s) :
-    hasBadPrecompTable S kemKeys ekPks kemEncs = badHndlTable P tbl := by
-  unfold hasBadPrecompTable badHndlTable hasPkCollision hasEkCollision hasCtCollision
-  simp_rw [hPk, hEk, hCt]
-  rfl
-
 /-- Precomputed version of `findHonestCtSlotBelow` reading ciphertexts directly from `kemEncs`. -/
 @[expose] def findHonestCtSlotBelowPrecomp (S : Setup)
     (kemEncs : Fin (S.N_spk_tot * S.N_send_tot) → Option (Bytes × Bytes))
@@ -125,166 +102,15 @@ theorem hasBadPrecompTable_eq_of_pk_ct {S : Setup} (P : Primitives) (tbl : HndlT
     decide ((pairFlatIdx S b s).val < k) &&
       ((kemEncs (pairFlatIdx S b s)).map Prod.snd == some ct)
 
-theorem findHonestCtSlotBelowPrecomp_eq {S : Setup} (P : Primitives) (tbl : HndlTables S)
+private theorem findHonestCtSlotBelowPrecomp_eq {S : Setup} (P : Primitives) (tbl : HndlTables S)
     (kemEncs : Fin (S.N_spk_tot * S.N_send_tot) → Option (Bytes × Bytes))
     (hCt : ∀ b s, (kemEncs (pairFlatIdx S b s)).map Prod.snd = kemCtAt P tbl b s)
     (k : Nat) (b : Fin S.N_spk_tot) (ct : Bytes) :
     findHonestCtSlotBelowPrecomp S kemEncs k b ct = findHonestCtSlotBelow S P tbl k b ct := by
   unfold findHonestCtSlotBelowPrecomp findHonestCtSlotBelow
-  congr 1
-  funext s
-  rw [hCt b s]
+  congr 1; funext s; rw [hCt b s]
 
-/-- Masks `pqspkSk` to `[]` for bundle `bStar` in a `KeyIndState S` (all other fields are
-untouched). Used to relate the KEM IND-CCA reduction state (which never holds `skStar`) to the
-hybrid game state. -/
-@[expose] def maskSpkEntry (S : Setup) (bStar : Fin S.N_spk_tot)
-    (e : (Nat × Nat) × SpkBundleEntry) : (Nat × Nat) × SpkBundleEntry :=
-  if h : e.1.1 < S.N_id ∧ e.1.2 < S.N_recv then
-    if spkFlatIdx S ⟨e.1.1, h.1⟩ ⟨e.1.2, h.2⟩ == bStar then
-      (e.1, { e.2 with pqspkSk := [] })
-    else e
-  else e
-
-@[expose] def maskPqspkSk (S : Setup) (bStar : Fin S.N_spk_tot) (st : KeyIndState S) :
-    KeyIndState S :=
-  { st with spkBundles := st.spkBundles.map (maskSpkEntry S bStar) }
-
-theorem maskSpkEntry_fst (S : Setup) (bStar : Fin S.N_spk_tot) (e : (Nat × Nat) × SpkBundleEntry) :
-    (maskSpkEntry S bStar e).1 = e.1 := by
-  unfold maskSpkEntry
-  split_ifs <;> rfl
-
-theorem maskSpkEntry_spkSk (S : Setup) (bStar : Fin S.N_spk_tot) (e : (Nat × Nat) × SpkBundleEntry) :
-    (maskSpkEntry S bStar e).2.spkSk = e.2.spkSk := by
-  unfold maskSpkEntry
-  split_ifs <;> rfl
-
-theorem maskSpkEntry_spkPk (S : Setup) (bStar : Fin S.N_spk_tot) (e : (Nat × Nat) × SpkBundleEntry) :
-    (maskSpkEntry S bStar e).2.spkPk = e.2.spkPk := by
-  unfold maskSpkEntry
-  split_ifs <;> rfl
-
-theorem maskSpkEntry_pqspkPk (S : Setup) (bStar : Fin S.N_spk_tot)
-    (e : (Nat × Nat) × SpkBundleEntry) :
-    (maskSpkEntry S bStar e).2.pqspkPk = e.2.pqspkPk := by
-  unfold maskSpkEntry
-  split_ifs <;> rfl
-
-theorem maskSpkEntry_pqspkSk_of_ne (S : Setup) (bStar : Fin S.N_spk_tot)
-    (u : Fin S.N_id) (j : Fin S.N_recv) (b : SpkBundleEntry)
-    (hne : spkFlatIdx S u j ≠ bStar) :
-    (maskSpkEntry S bStar ((u.val, j.val), b)).2.pqspkSk = b.pqspkSk := by
-  unfold maskSpkEntry
-  have hlt : u.val < S.N_id ∧ j.val < S.N_recv := ⟨u.isLt, j.isLt⟩
-  have hbeq : (spkFlatIdx S u j == bStar) = false := beq_false_of_ne hne
-  simp [hlt, hbeq]
-
-theorem maskPqspkSk_empty (S : Setup) (bStar : Fin S.N_spk_tot) (secb : Bool) :
-    maskPqspkSk S bStar (KeyIndState.empty S secb) = KeyIndState.empty S secb := rfl
-
-theorem maskPqspkSk_stateLenInv {S : Setup} {q : ℕ} {st : KeyIndState S}
-    (bStar : Fin S.N_spk_tot) (hInv : StateLenInv S q st) :
-    StateLenInv S q (maskPqspkSk S bStar st) := by
-  have hMapFst : (st.spkBundles.map (maskSpkEntry S bStar)).map Prod.fst =
-      st.spkBundles.map Prod.fst := by
-    rw [List.map_map]
-    exact List.map_congr_left fun e _ => maskSpkEntry_fst S bStar e
-  refine { hInv with
-    spks_lt := fun x hx => by
-      rcases List.mem_map.mp hx with ⟨e, he, rfl⟩
-      rw [maskSpkEntry_fst]
-      exact hInv.spks_lt e he
-    spks_nd := hMapFst ▸ hInv.spks_nd }
-
-theorem koskBundleOk_maskPqspkSk {S : Setup} (P : Primitives) (bStar : Fin S.N_spk_tot)
-    (st : KeyIndState S) (bundle : PreKeyBundleInput) :
-    koskBundleOk P (maskPqspkSk S bStar st).principals (maskPqspkSk S bStar st).spkBundles
-      (maskPqspkSk S bStar st).opkEntries (maskPqspkSk S bStar st).advKeys bundle =
-    koskBundleOk P st.principals st.spkBundles st.opkEntries st.advKeys bundle := by
-  unfold koskBundleOk SignalPqxdh.isGameSpk maskPqspkSk
-  simp only [List.any_map, Function.comp_def, maskSpkEntry_spkPk]
-
-private theorem find?_map_maskSpk {S : Setup} (bStar : Fin S.N_spk_tot)
-    (p : (Nat × Nat) × SpkBundleEntry → Bool) (hp : ∀ e, p (maskSpkEntry S bStar e) = p e)
-    (L : List ((Nat × Nat) × SpkBundleEntry)) :
-    (L.map (maskSpkEntry S bStar)).find? p = (L.find? p).map (maskSpkEntry S bStar) := by
-  induction L with
-  | nil => rfl
-  | cons e es ih =>
-    simp only [List.map_cons, List.find?_cons, hp]
-    cases p e <;> simp [ih]
-
-theorem checkBundleProvenance_maskPqspkSk {S : Setup} (P : Primitives) (bStar : Fin S.N_spk_tot)
-    (st : KeyIndState S) (bundle : PreKeyBundleInput) :
-    checkBundleProvenance P (maskPqspkSk S bStar st).principals (maskPqspkSk S bStar st).spkBundles
-      (maskPqspkSk S bStar st).opkEntries bundle =
-    checkBundleProvenance P st.principals st.spkBundles st.opkEntries bundle := by
-  unfold checkBundleProvenance maskPqspkSk
-  cases findHonestPrincipal P st.principals bundle.ikB with
-  | none => rfl
-  | some p =>
-    dsimp only
-    rw [List.any_map, List.any_map]
-    congr 1
-    · congr 1
-      funext e
-      simp [maskSpkEntry_fst, maskSpkEntry_spkPk]
-    · congr 1
-      congr 1
-      funext e
-      simp [maskSpkEntry_fst, maskSpkEntry_pqspkPk]
-
-theorem findHonestBundleIdx_maskPqspkSk {S : Setup} (bStar : Fin S.N_spk_tot)
-    (spkBundles : List ((Nat × Nat) × SpkBundleEntry)) (pk : Bytes) :
-    findHonestBundleIdx S (spkBundles.map (maskSpkEntry S bStar)) pk =
-    findHonestBundleIdx S spkBundles pk := by
-  unfold findHonestBundleIdx
-  rw [find?_map_maskSpk bStar _ (fun e => by simp [maskSpkEntry_pqspkPk])]
-  cases spkBundles.find? (fun (_, b) => b.pqspkPk == pk) with
-  | none => rfl
-  | some e =>
-    dsimp only [Option.map_some]
-    simp [maskSpkEntry_fst]
-
-theorem find_spkBundles_maskPqspkSk {S : Setup} (bStar : Fin S.N_spk_tot)
-    (spkBundles : List ((Nat × Nat) × SpkBundleEntry)) (key : Nat × Nat) :
-    (spkBundles.map (maskSpkEntry S bStar)).find? (fun (idx, _) => idx == key) =
-      (spkBundles.find? (fun (idx, _) => idx == key)).map (maskSpkEntry S bStar) :=
-  find?_map_maskSpk bStar _ (fun e => by simp [maskSpkEntry_fst]) spkBundles
-
-theorem any_spkBundles_maskPqspkSk {S : Setup} (bStar : Fin S.N_spk_tot)
-    (spkBundles : List ((Nat × Nat) × SpkBundleEntry)) (key : Nat × Nat) :
-    (spkBundles.map (maskSpkEntry S bStar)).any (fun (idx, _) => idx == key) =
-      spkBundles.any (fun (idx, _) => idx == key) := by
-  rw [List.any_map]
-  exact List.any_congr rfl fun e => by simp [maskSpkEntry_fst]
-
-theorem acceptKeysPreChecks_indep_pqspkSk (P : Primitives) (inp : AcceptKeysInput) (sk' : Bytes) :
-    acceptKeysPreChecks P { inp with pqspkBSk := sk' } = acceptKeysPreChecks P inp := rfl
-
-theorem allTestedCleanHndl_maskPqspkSk {S : Setup} (P : Primitives) (bStar : Fin S.N_spk_tot)
-    (st : KeyIndState S) :
-    allTestedCleanHndl P (maskPqspkSk S bStar st) = allTestedCleanHndl P st := by
-  unfold allTestedCleanHndl SignalPqxdh.isKeyIndInitStillFresh SignalPqxdh.isKeyIndRespStillFresh
-    SignalPqxdh.keyIndInitCorruptionClause maskPqspkSk
-  rfl
-
-/-- Invariant asserting that every honest `spkBundles` entry in `st` carries the pre-sampled KEM
-keypair from `tbl.kemKeys`. -/
-@[expose] def SpkTableInv (S : Setup) (tbl : HndlTables S) (st : KeyIndState S) : Prop :=
-  ∀ x ∈ st.spkBundles,
-    ∃ (hu : x.1.1 < S.N_id) (hj : x.1.2 < S.N_recv),
-      x.2.pqspkPk = (tbl.kemKeys (spkFlatIdx S ⟨x.1.1, hu⟩ ⟨x.1.2, hj⟩)).1 ∧
-      x.2.pqspkSk = (tbl.kemKeys (spkFlatIdx S ⟨x.1.1, hu⟩ ⟨x.1.2, hj⟩)).2
-
-theorem SpkTableInv.empty (S : Setup) (tbl : HndlTables S) (secb : Bool) :
-    SpkTableInv S tbl (KeyIndState.empty S secb) := by
-  intro x hx
-  simp [KeyIndState.empty] at hx
-
-/-- Combined step invariant for `hndlKemHybridImpl`. -/
-@[expose] def KemHybInv (S : Setup) (tbl : HndlTables S) (used : ℕ) (st : KeyIndState S) : Prop :=
+private abbrev KemHybInv (S : Setup) (tbl : HndlTables S) (used : ℕ) (st : KeyIndState S) : Prop :=
   StateLenInv S used st ∧ SpkTableInv S tbl st
 
 /-! ## 2. Straight-line KEM IND-CCA2 reduction (`hndlKemCcaRed`) -/
@@ -297,8 +123,7 @@ theorem SpkTableInv.empty (S : Setup) (tbl : HndlTables S) (secb : Bool) :
     (sid : SessionId S) (u : Fin S.N_id) (sSlot : Fin S.N_send_tot)
     (bundle : PreKeyBundleInput) (st : KeyIndState S) :
     OracleComp (PrimBaseSpec + kemCcaSpec) (KeyIndResponse × KeyIndState S) :=
-  if st.sessions.any (fun e => e.sid == sid) then
-    pure (.noneResp, st)
+  if st.sessions.any (fun e => e.sid == sid) then pure (.noneResp, st)
   else
     match st.principals.find? (fun (idx, _) => idx == u.val) with
     | none => pure (.noneResp, st)
@@ -335,132 +160,52 @@ theorem SpkTableInv.empty (S : Setup) (tbl : HndlTables S) (secb : Bool) :
             primChalQ (.hkdfDerive96 (buildSecrets dh1 dh2 dh3 dh4? ss)) >>= fun drKeyReal =>
             finishInitiatePrim S sid uEntry bundle ekASk ekAPk kemCt drKeyReal st
 
-/-- Responder `acceptOPK` handler for `hndlKemCcaRed`. -/
-@[expose] def kemCcaAcceptOpkStepPrim (S : Setup) (b : QueryBudget)
+/-- Shared responder core (`acceptOPK` / `acceptNoOPK`) for `hndlKemCcaRed`. -/
+@[expose] def kemCcaAcceptCorePrim (S : Setup)
     (kemEncs : Fin (S.N_spk_tot * S.N_send_tot) → Option (Bytes × Bytes))
     (randSs : Fin (S.N_spk_tot * S.N_send_tot) → Bytes)
     (kVal : Nat) (bStar : Fin S.N_spk_tot) (ctStar ssStar : Bytes)
-    (kB : Fin S.N_id) (j : Fin S.N_recv) (o : Fin S.N_opk) (hdr : HandshakeHdr)
-    (st : KeyIndState S) :
+    (sid : SessionId S) (kB : Fin S.N_id) (j : Fin S.N_recv)
+    (kEntry : PrincipalEntry) (bEntry : SpkBundleEntry)
+    (opkPair? : Option (Bytes × Bytes)) (hdr : HandshakeHdr)
+    (st : KeyIndState S) (mkSt1 : List (Nat × UInt32 × UInt32 × Bytes) → KeyIndState S) :
     OracleComp (PrimBaseSpec + kemCcaSpec) (KeyIndResponse × KeyIndState S) :=
-  if !(hdr.spkId == UInt32.ofNat j.val &&
-       hdr.pqspkId == UInt32.ofNat j.val &&
-       hdr.opkId? == some (UInt32.ofNat o.val) &&
-       hdr.ikAPk.length == 32 &&
-       hdr.ekAPk.length == 32) then
-    pure (.noneResp, st)
-  else if st.usedRecvOPK.contains (kB.val, j.val, o.val) then
-    pure (.noneResp, st)
+  let (replayOk, usedTriples') :=
+    checkAndMarkKyberBaseKeySeen st.seenKyberBaseKeys kB.val hdr.pqspkId hdr.spkId hdr.ekAPk
+  let accInp : AcceptKeysInput := {
+    ikBSk := kEntry.secIKA0, ikBPk := kEntry.ikAPk,
+    spkBSk := bEntry.spkSk, spkBPk := bEntry.spkPk,
+    opkBSk? := opkPair?.map Prod.fst, pqspkBSk := bEntry.pqspkSk, pqspkBPk := bEntry.pqspkPk,
+    trustedPeer := true, replayOk := replayOk, hdr := hdr }
+  acceptKeysPreChecksPrim accInp >>= fun okPre =>
+  if !okPre then pure (.noneResp, st)
   else
-    koskSenderOkPrim (st.principals.take S.N_id) (st.advKeys.take b.q_total) hdr.ikAPk >>= fun okS =>
-    if !okS then pure (.noneResp, st)
-    else
-      match st.principals.find? (fun (idx, _) => idx == kB.val),
-            st.spkBundles.find? (fun (idx, _) => idx == (kB.val, j.val)),
-            st.opkEntries.find? (fun (idx, _) => idx == (kB.val, j.val, o.val)) with
-      | some (_, kEntry), some (_, bEntry), some (_, oEntry) =>
-        if oEntry.consumed then pure (.noneResp, st)
-        else
-          let (replayOk, usedTriples') :=
-            checkAndMarkKyberBaseKeySeen st.seenKyberBaseKeys kB.val hdr.pqspkId hdr.spkId hdr.ekAPk
-          let accInp : AcceptKeysInput := {
-            ikBSk := kEntry.secIKA0, ikBPk := kEntry.ikAPk,
-            spkBSk := bEntry.spkSk, spkBPk := bEntry.spkPk,
-            opkBSk? := some oEntry.opkSk, pqspkBSk := bEntry.pqspkSk, pqspkBPk := bEntry.pqspkPk,
-            trustedPeer := true, replayOk := replayOk, hdr := hdr }
-          acceptKeysPreChecksPrim accInp >>= fun okPre =>
-          if !okPre then pure (.noneResp, st)
-          else
-            let bIdx := spkFlatIdx S kB j
-            (match findHonestCtSlotBelowPrecomp S kemEncs kVal bIdx hdr.kemCt with
-             | some s => pure (some (randSs (pairFlatIdx S bIdx s)))
-             | none =>
-               if bIdx == bStar && hdr.kemCt == ctStar then pure (some ssStar)
-               else if bIdx == bStar then chalQ (C := kemCcaSpec) (.decaps hdr.kemCt)
-               else primChalQ (.kemDecaps bEntry.pqspkSk hdr.kemCt)) >>= fun ss? =>
-            match ss? with
-            | none => pure (.noneResp, st)
-            | some ss =>
-              primChalQ (.x25519 bEntry.spkSk hdr.ikAPk) >>= fun dh1 =>
-              primChalQ (.x25519 kEntry.secIKA0 hdr.ekAPk) >>= fun dh2 =>
-              primChalQ (.x25519 bEntry.spkSk hdr.ekAPk) >>= fun dh3 =>
-              primChalQ (.x25519 oEntry.opkSk hdr.ekAPk) >>= fun dh4 =>
-              primChalQ (.hkdfDerive96 (buildSecrets dh1 dh2 dh3 (some dh4) ss)) >>= fun drKey =>
-              let opkEntries' := st.opkEntries.map (fun (idx, e) =>
-                if idx == (kB.val, j.val, o.val) then (idx, { e with consumed := true }) else (idx, e))
-              let st1 := { st with
-                opkEntries := opkEntries',
-                usedRecvOPK := (kB.val, j.val, o.val) :: st.usedRecvOPK,
-                seenKyberBaseKeys := usedTriples' }
-              findHonestPrincipalPrim (st.principals.take S.N_id) hdr.ikAPk >>= fun hp =>
-              recordKeyIndRespPrim {
-                sid := .recvOPK kB j o, respIkPk := kEntry.ikAPk, spkPk := bEntry.spkPk,
-                opkPk? := some oEntry.opkPk, pqspkPk := bEntry.pqspkPk, hdr := hdr,
-                senderHonest := hp.isSome, drKeyReal := drKey, drKeyRand := drKey } st1 >>= fun st2 =>
-              match hp with
-              | some _ => pure (.acceptFreshResp, st2)
-              | none   => pure (.drKeyResp drKey, st2)
-      | _, _, _ => pure (.noneResp, st)
-
-/-- Responder `acceptNoOPK` handler for `hndlKemCcaRed`. -/
-@[expose] def kemCcaAcceptNoOpkStepPrim (S : Setup) (b : QueryBudget)
-    (kemEncs : Fin (S.N_spk_tot * S.N_send_tot) → Option (Bytes × Bytes))
-    (randSs : Fin (S.N_spk_tot * S.N_send_tot) → Bytes)
-    (kVal : Nat) (bStar : Fin S.N_spk_tot) (ctStar ssStar : Bytes)
-    (kB : Fin S.N_id) (j : Fin S.N_recv) (l : Fin S.N_no_opk) (hdr : HandshakeHdr)
-    (st : KeyIndState S) :
-    OracleComp (PrimBaseSpec + kemCcaSpec) (KeyIndResponse × KeyIndState S) :=
-  if !(hdr.spkId == UInt32.ofNat j.val &&
-       hdr.pqspkId == UInt32.ofNat j.val &&
-       hdr.opkId? == none &&
-       hdr.ikAPk.length == 32 &&
-       hdr.ekAPk.length == 32) then
-    pure (.noneResp, st)
-  else if st.usedRecvNoOPK.contains (kB.val, j.val, l.val) then
-    pure (.noneResp, st)
-  else
-    koskSenderOkPrim (st.principals.take S.N_id) (st.advKeys.take b.q_total) hdr.ikAPk >>= fun okS =>
-    if !okS then pure (.noneResp, st)
-    else
-      match st.principals.find? (fun (idx, _) => idx == kB.val),
-            st.spkBundles.find? (fun (idx, _) => idx == (kB.val, j.val)) with
-      | some (_, kEntry), some (_, bEntry) =>
-        let (replayOk, usedTriples') :=
-          checkAndMarkKyberBaseKeySeen st.seenKyberBaseKeys kB.val hdr.pqspkId hdr.spkId hdr.ekAPk
-        let accInp : AcceptKeysInput := {
-          ikBSk := kEntry.secIKA0, ikBPk := kEntry.ikAPk,
-          spkBSk := bEntry.spkSk, spkBPk := bEntry.spkPk,
-          opkBSk? := none, pqspkBSk := bEntry.pqspkSk, pqspkBPk := bEntry.pqspkPk,
-          trustedPeer := true, replayOk := replayOk, hdr := hdr }
-        acceptKeysPreChecksPrim accInp >>= fun okPre =>
-        if !okPre then pure (.noneResp, st)
-        else
-          let bIdx := spkFlatIdx S kB j
-          (match findHonestCtSlotBelowPrecomp S kemEncs kVal bIdx hdr.kemCt with
-           | some s => pure (some (randSs (pairFlatIdx S bIdx s)))
-           | none =>
-             if bIdx == bStar && hdr.kemCt == ctStar then pure (some ssStar)
-             else if bIdx == bStar then chalQ (C := kemCcaSpec) (.decaps hdr.kemCt)
-             else primChalQ (.kemDecaps bEntry.pqspkSk hdr.kemCt)) >>= fun ss? =>
-          match ss? with
-          | none => pure (.noneResp, st)
-          | some ss =>
-            primChalQ (.x25519 bEntry.spkSk hdr.ikAPk) >>= fun dh1 =>
-            primChalQ (.x25519 kEntry.secIKA0 hdr.ekAPk) >>= fun dh2 =>
-            primChalQ (.x25519 bEntry.spkSk hdr.ekAPk) >>= fun dh3 =>
-            primChalQ (.hkdfDerive96 (buildSecrets dh1 dh2 dh3 none ss)) >>= fun drKey =>
-            let st1 := { st with
-              usedRecvNoOPK := (kB.val, j.val, l.val) :: st.usedRecvNoOPK,
-              seenKyberBaseKeys := usedTriples' }
-            findHonestPrincipalPrim (st.principals.take S.N_id) hdr.ikAPk >>= fun hp =>
-            recordKeyIndRespPrim {
-              sid := .recvNoOPK kB j l, respIkPk := kEntry.ikAPk, spkPk := bEntry.spkPk,
-              opkPk? := none, pqspkPk := bEntry.pqspkPk, hdr := hdr,
-              senderHonest := hp.isSome, drKeyReal := drKey, drKeyRand := drKey } st1 >>= fun st2 =>
-            match hp with
-            | some _ => pure (.acceptFreshResp, st2)
-            | none   => pure (.drKeyResp drKey, st2)
-      | _, _ => pure (.noneResp, st)
+    let bIdx := spkFlatIdx S kB j
+    (match findHonestCtSlotBelowPrecomp S kemEncs kVal bIdx hdr.kemCt with
+     | some s => pure (some (randSs (pairFlatIdx S bIdx s)))
+     | none =>
+       if bIdx == bStar && hdr.kemCt == ctStar then pure (some ssStar)
+       else if bIdx == bStar then chalQ (C := kemCcaSpec) (.decaps hdr.kemCt)
+       else primChalQ (.kemDecaps bEntry.pqspkSk hdr.kemCt)) >>= fun ss? =>
+    match ss? with
+    | none => pure (.noneResp, st)
+    | some ss =>
+      primChalQ (.x25519 bEntry.spkSk hdr.ikAPk) >>= fun dh1 =>
+      primChalQ (.x25519 kEntry.secIKA0 hdr.ekAPk) >>= fun dh2 =>
+      primChalQ (.x25519 bEntry.spkSk hdr.ekAPk) >>= fun dh3 =>
+      (match opkPair? with
+       | none => pure none
+       | some (opkSk, _) => primChalQ (.x25519 opkSk hdr.ekAPk) >>= fun dh4 => pure (some dh4)) >>= fun dh4? =>
+      primChalQ (.hkdfDerive96 (buildSecrets dh1 dh2 dh3 dh4? ss)) >>= fun drKey =>
+      let st1 := mkSt1 usedTriples'
+      findHonestPrincipalPrim (st.principals.take S.N_id) hdr.ikAPk >>= fun hp =>
+      recordKeyIndRespPrim {
+        sid := sid, respIkPk := kEntry.ikAPk, spkPk := bEntry.spkPk,
+        opkPk? := opkPair?.map Prod.snd, pqspkPk := bEntry.pqspkPk, hdr := hdr,
+        senderHonest := hp.isSome, drKeyReal := drKey, drKeyRand := drKey } st1 >>= fun st2 =>
+      match hp with
+      | some _ => pure (.acceptFreshResp, st2)
+      | none   => pure (.drKeyResp drKey, st2)
 
 /-- Per-query dispatch step for `hndlKemCcaRed`. -/
 @[expose] def kemCcaStepPrim (S : Setup) (b : QueryBudget)
@@ -481,9 +226,46 @@ theorem SpkTableInv.empty (S : Setup) (tbl : HndlTables S) (secb : Bool) :
     else kemCcaInitStepPrim S b ekSks ekPks kemEncs randSs kVal (.sendNoOPK u i) u
       (sendNoOpkFlatIdx S u i) bundle st
   | .acceptOPK kB j o hdr =>
-    kemCcaAcceptOpkStepPrim S b kemEncs randSs kVal bStar ctStar ssStar kB j o hdr st
+    if !(hdr.spkId == UInt32.ofNat j.val && hdr.pqspkId == UInt32.ofNat j.val &&
+         hdr.opkId? == some (UInt32.ofNat o.val) &&
+         hdr.ikAPk.length == 32 && hdr.ekAPk.length == 32) then pure (.noneResp, st)
+    else if st.usedRecvOPK.contains (kB.val, j.val, o.val) then pure (.noneResp, st)
+    else
+      koskSenderOkPrim (st.principals.take S.N_id) (st.advKeys.take b.q_total) hdr.ikAPk >>= fun okS =>
+      if !okS then pure (.noneResp, st)
+      else
+        match st.principals.find? (fun (idx, _) => idx == kB.val),
+              st.spkBundles.find? (fun (idx, _) => idx == (kB.val, j.val)),
+              st.opkEntries.find? (fun (idx, _) => idx == (kB.val, j.val, o.val)) with
+        | some (_, kEntry), some (_, bEntry), some (_, oEntry) =>
+          if oEntry.consumed then pure (.noneResp, st)
+          else
+            kemCcaAcceptCorePrim S kemEncs randSs kVal bStar ctStar ssStar (.recvOPK kB j o)
+              kB j kEntry bEntry (some (oEntry.opkSk, oEntry.opkPk)) hdr st fun ut =>
+                { st with
+                  opkEntries := st.opkEntries.map (fun (idx, e) =>
+                    if idx == (kB.val, j.val, o.val) then (idx, { e with consumed := true }) else (idx, e)),
+                  usedRecvOPK := (kB.val, j.val, o.val) :: st.usedRecvOPK,
+                  seenKyberBaseKeys := ut }
+        | _, _, _ => pure (.noneResp, st)
   | .acceptNoOPK kB j l hdr =>
-    kemCcaAcceptNoOpkStepPrim S b kemEncs randSs kVal bStar ctStar ssStar kB j l hdr st
+    if !(hdr.spkId == UInt32.ofNat j.val && hdr.pqspkId == UInt32.ofNat j.val &&
+         hdr.opkId? == none &&
+         hdr.ikAPk.length == 32 && hdr.ekAPk.length == 32) then pure (.noneResp, st)
+    else if st.usedRecvNoOPK.contains (kB.val, j.val, l.val) then pure (.noneResp, st)
+    else
+      koskSenderOkPrim (st.principals.take S.N_id) (st.advKeys.take b.q_total) hdr.ikAPk >>= fun okS =>
+      if !okS then pure (.noneResp, st)
+      else
+        match st.principals.find? (fun (idx, _) => idx == kB.val),
+              st.spkBundles.find? (fun (idx, _) => idx == (kB.val, j.val)) with
+        | some (_, kEntry), some (_, bEntry) =>
+          kemCcaAcceptCorePrim S kemEncs randSs kVal bStar ctStar ssStar (.recvNoOPK kB j l)
+            kB j kEntry bEntry none hdr st fun ut =>
+              { st with
+                usedRecvNoOPK := (kB.val, j.val, l.val) :: st.usedRecvNoOPK,
+                seenKyberBaseKeys := ut }
+        | _, _ => pure (.noneResp, st)
   | q => commonStepPrim S kemKeys q st
 
 /-- Body of `hndlKemCcaRed` for a fixed pair index `k : Fin (S.N_spk_tot * S.N_send_tot)`. -/
@@ -502,22 +284,19 @@ theorem SpkTableInv.empty (S : Setup) (tbl : HndlTables S) (secb : Bool) :
       let p := pairUnflat S idx
       primChalQ (.kemEncaps (kemKeys p.1).1 (kemCoins idx))) >>= fun kemEncs =>
   embedUnifTo (sampleFinVec (S.N_spk_tot * S.N_send_tot) sampleBytes32) >>= fun randSs =>
-  if hasBadPrecompTable S kemKeys ekPks kemEncs then
-    embedUnifTo ($ᵗ Bool)
+  if hasBadPrecompTable S kemKeys ekPks kemEncs then embedUnifTo ($ᵗ Bool)
   else
     embedUnifTo ($ᵗ Bool) >>= fun secb =>
     runWithFuel (kemCcaStepPrim S b kemKeys ekSks ekPks kemEncs randSs k.val bStar ctStar ssStar)
       A.run (KeyIndState.empty S secb) b.q_total >>= fun (b', finalSt) =>
     allTestedCleanHndlPrim finalSt >>= fun clean =>
-    if !clean then embedUnifTo ($ᵗ Bool)
-    else pure (b' == secb)
+    if !clean then embedUnifTo ($ᵗ Bool) else pure (b' == secb)
 
 /-- Straight-line, non-rewinding KEM IND-CCA2 reduction for Hop 2. -/
 @[expose] def hndlKemCcaRed (S : Setup) (b : QueryBudget)
     (A : BoundedAdv (KeyIndAdversary S) b) : KemIndCcaAdv where
   run pkStar ctStar ssStar :=
-    if hM : S.N_spk_tot * S.N_send_tot = 0 then
-      embedUnifTo ($ᵗ Bool)
+    if hM : S.N_spk_tot * S.N_send_tot = 0 then embedUnifTo ($ᵗ Bool)
     else
       haveI : NeZero (S.N_spk_tot * S.N_send_tot) := ⟨hM⟩
       embedUnifTo (sampleFin (S.N_spk_tot * S.N_send_tot)) >>= fun k =>
@@ -527,195 +306,151 @@ theorem SpkTableInv.empty (S : Setup) (tbl : HndlTables S) (secb : Bool) :
 
 /-! ## 3. Query-budget compliance of `hndlKemCcaRed` -/
 
-private theorem pure_bounded {ι : Type} {C : OracleSpec.{0, 0} ι} {α : Type} (a : α) {p r : ℕ} :
-    IsPrimRightBounded (C := C) (pure a) p r :=
-  (IsPrimRightBounded.pure a).mono (Nat.zero_le _) (Nat.zero_le _)
-
-theorem kemCcaInitStepPrim_bounded (S : Setup) (b : QueryBudget)
-    (ekSks ekPks : Fin S.N_send_tot → Bytes)
-    (kemEncs : Fin (S.N_spk_tot * S.N_send_tot) → Option (Bytes × Bytes))
-    (randSs : Fin (S.N_spk_tot * S.N_send_tot) → Bytes) (kVal : Nat)
-    (sid : SessionId S) (u : Fin S.N_id) (sSlot : Fin S.N_send_tot)
-    (bundle : PreKeyBundleInput) (st : KeyIndState S) :
+private theorem kemCcaInitStepPrim_bounded (S : Setup) (b : QueryBudget)
+    (ekSks ekPks : EkVecFn S) (kemEncs : PairVecFn S (Option (Bytes × Bytes)))
+    (randSs : PairVecFn S Bytes) (kVal : Nat) (sid : SessionId S) (u : Fin S.N_id)
+    (sSlot : Fin S.N_send_tot) (bundle : PreKeyBundleInput) (st : KeyIndState S) :
     IsPrimRightBounded
       (kemCcaInitStepPrim S b ekSks ekPks kemEncs randSs kVal sid u sSlot bundle st)
       (hndlStepPrimBudget S b) 0 := by
   unfold kemCcaInitStepPrim
-  refine IsPrimRightBounded.ite _ (fun _ => pure_bounded _) fun _ => ?_
+  refine IsPrimRightBounded.ite _ (fun _ => .pure0 _) fun _ => ?_
   cases st.principals.find? (fun (idx, _) => idx == u.val) with
-  | none => exact pure_bounded _
+  | none => exact .pure0 _
   | some p =>
-    have hP := List.length_take_le S.N_id st.principals; have hS := List.length_take_le S.N_spk_tot st.spkBundles
-    have hO := List.length_take_le S.N_opk_tot st.opkEntries
-    have hA := List.length_take_le b.q_total st.advKeys
+    have hP : (st.principals.take S.N_id).length ≤ S.N_id := by list_solve
+    have hS : (st.spkBundles.take S.N_spk_tot).length ≤ S.N_spk_tot := by list_solve
+    have hO : (st.opkEntries.take S.N_opk_tot).length ≤ S.N_opk_tot := by list_solve
+    have hA : (st.advKeys.take b.q_total).length ≤ b.q_total := by list_solve
     refine ((koskBundleOkPrim_bounded (st.principals.take S.N_id) (st.spkBundles.take S.N_spk_tot)
-      (st.opkEntries.take S.N_opk_tot) (st.advKeys.take b.q_total) bundle).bind
+        (st.opkEntries.take S.N_opk_tot) (st.advKeys.take b.q_total) bundle).bind
       (p₂ := 4 * S.N_id + S.N_spk_tot + S.N_opk_tot + 8 * S.N_recv_tot + 14) (r₂ := 0) fun _ =>
-      IsPrimRightBounded.ite _ (fun _ => pure_bounded _) fun _ => ?_).mono
-      (by unfold hndlStepPrimBudget Setup.N_dh Setup.N_sess_tot; omega) le_rfl
-    have hDh4 : IsPrimRightBounded
-        (match bundle.opkB? with
-         | none => pure (none : Option Bytes)
-         | some (_, opkPk) =>
-           primChalQ (C := kemCcaSpec) (.x25519 (ekSks sSlot) opkPk) >>= fun dh4 => pure (some dh4)) 1 0 := by
-      cases bundle.opkB? with
-      | none => exact pure_bounded _
-      | some _ =>
-        exact ((IsPrimRightBounded.primQ _).bind (p₂ := 0) (r₂ := 0) fun _ => IsPrimRightBounded.pure _).mono
-          (by omega) le_rfl
+      IsPrimRightBounded.ite _ (fun _ => .pure0 _) fun _ => ?_).mono
+      (by bound_solve [hndlStepPrimBudget, Setup.N_dh, Setup.N_sess_tot]) le_rfl
     refine ((resolveSigPkPrim_bounded (st.principals.take S.N_id) bundle.ikB).bind
       (p₂ := 3 * S.N_id + S.N_spk_tot + S.N_opk_tot + 8 * S.N_recv_tot + 13) (r₂ := 0) fun _ =>
-      ((IsPrimRightBounded.primQ _).bind
-        (p₂ := 3 * S.N_id + S.N_spk_tot + S.N_opk_tot + 8 * S.N_recv_tot + 12) (r₂ := 0) fun _ =>
-        ((IsPrimRightBounded.primQ _).bind
-          (p₂ := 3 * S.N_id + S.N_spk_tot + S.N_opk_tot + 8 * S.N_recv_tot + 11) (r₂ := 0) fun _ =>
-          IsPrimRightBounded.ite _ (fun _ => pure_bounded _) fun _ =>
-          (IsPrimRightBounded.bind (p₁ := 1) (r₁ := 0)
-            (p₂ := 3 * S.N_id + S.N_spk_tot + S.N_opk_tot + 8 * S.N_recv_tot + 10) (r₂ := 0) ?_ fun kemRes => ?_).mono
-            (by omega) le_rfl).mono (by omega) le_rfl).mono (by omega) le_rfl).mono (by omega) le_rfl
+      ((IsPrimRightBounded.primQ _).bind fun _ => (IsPrimRightBounded.primQ _).bind fun _ =>
+      IsPrimRightBounded.ite (p := 3 * S.N_id + S.N_spk_tot + S.N_opk_tot + 8 * S.N_recv_tot + 11) _
+        (fun _ => .pure0 _) fun _ =>
+      (IsPrimRightBounded.bind (p₁ := 1) (r₁ := 0)
+        (p₂ := 3 * S.N_id + S.N_spk_tot + S.N_opk_tot + 8 * S.N_recv_tot + 10) (r₂ := 0) ?_ fun kemRes => ?_).mono
+        (by omega) le_rfl).mono (by omega) le_rfl).mono (by omega) le_rfl
     · cases findHonestBundleIdx S st.spkBundles bundle.pqspkB with
-      | some bIdx =>
-        dsimp only
-        cases kemEncs (pairFlatIdx S bIdx sSlot) <;> exact pure_bounded _
-      | none => exact ((IsPrimRightBounded.embedUnif (C := kemCcaSpec) sampleCoins32).bind
-          (p₂ := 1) (r₂ := 0) fun kemCoins =>
-            IsPrimRightBounded.primQ (C := kemCcaSpec) (.kemEncaps bundle.pqspkB kemCoins)).mono (by omega) le_rfl
+      | some bIdx => dsimp only; cases kemEncs (pairFlatIdx S bIdx sSlot) <;> exact .pure0 _
+      | none =>
+        exact ((IsPrimRightBounded.embedUnif sampleCoins32).bind (p₂ := 1) (r₂ := 0)
+          fun kemCoins => IsPrimRightBounded.primQ (.kemEncaps bundle.pqspkB kemCoins)).mono (by omega) le_rfl
     · cases kemRes with
-      | none => exact pure_bounded _
+      | none => exact .pure0 _
       | some res =>
-        exact ((IsPrimRightBounded.primQ _).bind fun _ => (IsPrimRightBounded.primQ _).bind fun _ =>
-          (IsPrimRightBounded.primQ _).bind fun _ => hDh4.bind fun _ => (IsPrimRightBounded.primQ _).bind fun _ =>
-          finishInitiatePrim_bounded S sid p.2 bundle (ekSks sSlot) (ekPks sSlot) res.2 _ st).mono (by omega) le_rfl
+        have hDh4 : IsPrimRightBounded (match bundle.opkB? with
+            | none => pure none
+            | some (_, opkPk) => primChalQ (C := kemCcaSpec) (.x25519 (ekSks sSlot) opkPk) >>= fun dh4 => pure (some dh4)) 1 0 := by
+          cases bundle.opkB? with
+          | none => exact .pure0 _
+          | some _ => exact (IsPrimRightBounded.primQ _).bind (p₂ := 0) (r₂ := 0) fun _ => IsPrimRightBounded.pure _
+        refine ((IsPrimRightBounded.primQ _).bind fun _ => (IsPrimRightBounded.primQ _).bind fun _ =>
+          (IsPrimRightBounded.primQ _).bind fun _ => hDh4.bind fun _ =>
+          (IsPrimRightBounded.primQ _).bind fun _ =>
+          finishInitiatePrim_bounded S sid p.2 bundle (ekSks sSlot) (ekPks sSlot) res.2 _ st).mono ?_ le_rfl
+        omega
 
-private theorem kemCcaAcceptSs_bounded (S : Setup)
-    (kemEncs : Fin (S.N_spk_tot * S.N_send_tot) → Option (Bytes × Bytes))
-    (randSs : Fin (S.N_spk_tot * S.N_send_tot) → Bytes) (kVal : Nat)
-    (bIdx bStar : Fin S.N_spk_tot) (pqspkSk kemCt ctStar ssStar : Bytes) :
+private theorem kemCcaAcceptCorePrim_bounded (S : Setup)
+    (kemEncs : PairVecFn S (Option (Bytes × Bytes))) (randSs : PairVecFn S Bytes)
+    (kVal : Nat) (bStar : Fin S.N_spk_tot) (ctStar ssStar : Bytes)
+    (sid : SessionId S) (kB : Fin S.N_id) (j : Fin S.N_recv)
+    (kEntry : PrincipalEntry) (bEntry : SpkBundleEntry) (opkPair? : Option (Bytes × Bytes))
+    (hdr : HandshakeHdr) (st : KeyIndState S) (mkSt1 : List (Nat × UInt32 × UInt32 × Bytes) → KeyIndState S) :
     IsPrimRightBounded
-      (match findHonestCtSlotBelowPrecomp S kemEncs kVal bIdx kemCt with
-       | some s => pure (some (randSs (pairFlatIdx S bIdx s)))
+      (kemCcaAcceptCorePrim S kemEncs randSs kVal bStar ctStar ssStar sid kB j
+        kEntry bEntry opkPair? hdr st mkSt1)
+      (S.N_id + 8 * S.N_send_tot + 12) 1 := by
+  unfold kemCcaAcceptCorePrim
+  have hP : (st.principals.take S.N_id).length ≤ S.N_id := by list_solve
+  have hSs : IsPrimRightBounded
+      (match findHonestCtSlotBelowPrecomp S kemEncs kVal (spkFlatIdx S kB j) hdr.kemCt with
+       | some s => pure (some (randSs (pairFlatIdx S (spkFlatIdx S kB j) s)))
        | none =>
-         if bIdx == bStar && kemCt == ctStar then pure (some ssStar)
-         else if bIdx == bStar then chalQ (C := kemCcaSpec) (.decaps kemCt)
-         else primChalQ (.kemDecaps pqspkSk kemCt)) 1 1 := by
-  cases findHonestCtSlotBelowPrecomp S kemEncs kVal bIdx kemCt with
-  | some _ => exact pure_bounded _
-  | none =>
-    exact IsPrimRightBounded.ite _ (fun _ => pure_bounded _) fun _ =>
-      IsPrimRightBounded.ite _ (fun _ => (IsPrimRightBounded.chalQ _).mono (Nat.zero_le _) le_rfl)
-        (fun _ => (IsPrimRightBounded.primQ _).mono le_rfl (Nat.zero_le _))
-
-private theorem kemCcaAcceptAfterDrKey_bounded {S : Setup} (sid : SessionId S)
-    (kEntry : PrincipalEntry) (bEntry : SpkBundleEntry) (opkPk? : Option Bytes)
-    (hdr : HandshakeHdr) (drKey : DRKey) (st st1 : KeyIndState S) :
-    IsPrimRightBounded (C := kemCcaSpec)
-      (findHonestPrincipalPrim (st.principals.take S.N_id) hdr.ikAPk >>= fun hp =>
-       recordKeyIndRespPrim {
-         sid := sid, respIkPk := kEntry.ikAPk, spkPk := bEntry.spkPk,
-         opkPk? := opkPk?, pqspkPk := bEntry.pqspkPk, hdr := hdr,
-         senderHonest := hp.isSome, drKeyReal := drKey, drKeyRand := drKey } st1 >>= fun st2 =>
-       match hp with
-         | some _ => pure (KeyIndResponse.acceptFreshResp, st2) | none => pure (KeyIndResponse.drKeyResp drKey, st2))
-      (S.N_id + 8 * S.N_send_tot + 1) 0 := by
-  have hP := List.length_take_le S.N_id st.principals
-  exact ((findHonestPrincipalPrim_bounded (st.principals.take S.N_id) hdr.ikAPk).bind
-    (p₂ := 8 * S.N_send_tot) (r₂ := 0) fun hp =>
-    ((recordKeyIndRespPrim_bounded _ _).bind (p₂ := 0) (r₂ := 0) fun _ => by
-      cases hp <;> exact IsPrimRightBounded.pure _).mono (by omega) le_rfl).mono (by omega) le_rfl
-
-theorem kemCcaAcceptOpkStepPrim_bounded (S : Setup) (b : QueryBudget)
-    (kemEncs : Fin (S.N_spk_tot * S.N_send_tot) → Option (Bytes × Bytes))
-    (randSs : Fin (S.N_spk_tot * S.N_send_tot) → Bytes)
-    (kVal : Nat) (bStar : Fin S.N_spk_tot) (ctStar ssStar : Bytes)
-    (kB : Fin S.N_id) (j : Fin S.N_recv) (o : Fin S.N_opk) (hdr : HandshakeHdr)
-    (st : KeyIndState S) :
-    IsPrimRightBounded
-      (kemCcaAcceptOpkStepPrim S b kemEncs randSs kVal bStar ctStar ssStar kB j o hdr st)
-      (hndlStepPrimBudget S b) 1 := by
-  unfold kemCcaAcceptOpkStepPrim
-  refine IsPrimRightBounded.ite _ (fun _ => pure_bounded _) fun _ =>
-    IsPrimRightBounded.ite _ (fun _ => pure_bounded _) fun _ => ?_
-  have hP := List.length_take_le S.N_id st.principals
-  have hA := List.length_take_le b.q_total st.advKeys
-  refine ((koskSenderOkPrim_bounded (st.principals.take S.N_id) (st.advKeys.take b.q_total) hdr.ikAPk).bind
-    (p₂ := S.N_id + 8 * S.N_send_tot + 12) (r₂ := 1) fun _ =>
-    IsPrimRightBounded.ite _ (fun _ => pure_bounded _) fun _ => ?_).mono
-      (by unfold hndlStepPrimBudget Setup.N_dh Setup.N_sess_tot; omega) (by omega)
-  cases st.principals.find? (fun (idx, _) => idx == kB.val) with | none => exact pure_bounded _ | some kP =>
-  cases st.spkBundles.find? (fun (idx, _) => idx == (kB.val, j.val)) with | none => exact pure_bounded _ | some bP =>
-  cases st.opkEntries.find?
-    (fun (idx, _) => idx == (kB.val, j.val, o.val)) with | none => exact pure_bounded _ | some oP =>
-  refine IsPrimRightBounded.ite _ (fun _ => pure_bounded _) fun _ =>
-    ((acceptKeysPreChecksPrim_bounded _).bind (p₂ := S.N_id + 8 * S.N_send_tot + 7) (r₂ := 1) fun _ =>
-      IsPrimRightBounded.ite _ (fun _ => pure_bounded _) fun _ =>
-        ((kemCcaAcceptSs_bounded S kemEncs randSs kVal
-          (spkFlatIdx S kB j) bStar bP.2.pqspkSk hdr.kemCt ctStar ssStar).bind
-          (p₂ := S.N_id + 8 * S.N_send_tot + 6) (r₂ := 0) fun ss? => by
-          cases ss? with
-          | none => exact pure_bounded _
-          | some _ =>
-            exact ((IsPrimRightBounded.primQ _).bind fun _ => (IsPrimRightBounded.primQ _).bind fun _ =>
-              (IsPrimRightBounded.primQ _).bind fun _ => (IsPrimRightBounded.primQ _).bind fun _ =>
-              (IsPrimRightBounded.primQ _).bind fun _ =>
-              kemCcaAcceptAfterDrKey_bounded (.recvOPK kB j o) kP.2 bP.2 (some oP.2.opkPk) hdr _ st _).mono
-              (by omega) le_rfl).mono (by omega) (by omega)).mono (by omega) (by omega)
-
-theorem kemCcaAcceptNoOpkStepPrim_bounded (S : Setup) (b : QueryBudget)
-    (kemEncs : Fin (S.N_spk_tot * S.N_send_tot) → Option (Bytes × Bytes))
-    (randSs : Fin (S.N_spk_tot * S.N_send_tot) → Bytes)
-    (kVal : Nat) (bStar : Fin S.N_spk_tot) (ctStar ssStar : Bytes)
-    (kB : Fin S.N_id) (j : Fin S.N_recv) (l : Fin S.N_no_opk) (hdr : HandshakeHdr)
-    (st : KeyIndState S) :
-    IsPrimRightBounded
-      (kemCcaAcceptNoOpkStepPrim S b kemEncs randSs kVal bStar ctStar ssStar kB j l hdr st)
-      (hndlStepPrimBudget S b) 1 := by
-  unfold kemCcaAcceptNoOpkStepPrim
-  refine IsPrimRightBounded.ite _ (fun _ => pure_bounded _) fun _ =>
-    IsPrimRightBounded.ite _ (fun _ => pure_bounded _) fun _ => ?_
-  have hP := List.length_take_le S.N_id st.principals
-  have hA := List.length_take_le b.q_total st.advKeys
-  refine ((koskSenderOkPrim_bounded (st.principals.take S.N_id) (st.advKeys.take b.q_total) hdr.ikAPk).bind
-    (p₂ := S.N_id + 8 * S.N_send_tot + 11) (r₂ := 1) fun _ =>
-    IsPrimRightBounded.ite _ (fun _ => pure_bounded _) fun _ => ?_).mono
-      (by unfold hndlStepPrimBudget Setup.N_dh Setup.N_sess_tot; omega) (by omega)
-  cases st.principals.find? (fun (idx, _) => idx == kB.val) with | none => exact pure_bounded _ | some kP =>
-  cases st.spkBundles.find? (fun (idx, _) => idx == (kB.val, j.val)) with | none => exact pure_bounded _ | some bP =>
-  exact ((acceptKeysPreChecksPrim_bounded _).bind (p₂ := S.N_id + 8 * S.N_send_tot + 6) (r₂ := 1) fun _ =>
-    IsPrimRightBounded.ite _ (fun _ => pure_bounded _) fun _ =>
-      ((kemCcaAcceptSs_bounded S kemEncs randSs kVal
-        (spkFlatIdx S kB j) bStar bP.2.pqspkSk hdr.kemCt ctStar ssStar).bind
-        (p₂ := S.N_id + 8 * S.N_send_tot + 5) (r₂ := 0) fun ss? => by
-        cases ss? with
-        | none => exact pure_bounded _
-        | some _ =>
-          exact ((IsPrimRightBounded.primQ _).bind fun _ => (IsPrimRightBounded.primQ _).bind fun _ =>
-            (IsPrimRightBounded.primQ _).bind fun _ => (IsPrimRightBounded.primQ _).bind fun _ =>
-            kemCcaAcceptAfterDrKey_bounded (.recvNoOPK kB j l) kP.2 bP.2 none hdr _ st _).mono
-            (by omega) le_rfl).mono (by omega) (by omega)).mono (by omega) (by omega)
+         if spkFlatIdx S kB j == bStar && hdr.kemCt == ctStar then pure (some ssStar)
+         else if spkFlatIdx S kB j == bStar then chalQ (C := kemCcaSpec) (.decaps hdr.kemCt)
+         else primChalQ (.kemDecaps bEntry.pqspkSk hdr.kemCt)) 1 1 := by
+    cases findHonestCtSlotBelowPrecomp S kemEncs kVal (spkFlatIdx S kB j) hdr.kemCt with
+    | some _ => exact .pure0 _
+    | none => exact IsPrimRightBounded.ite _ (fun _ => .pure0 _) fun _ =>
+        (IsPrimRightBounded.ite _ (fun _ => (IsPrimRightBounded.chalQ _).mono (Nat.zero_le _) le_rfl)
+          (fun _ => (IsPrimRightBounded.primQ _).mono le_rfl (Nat.zero_le _)))
+  refine ((acceptKeysPreChecksPrim_bounded _).bind (p₂ := S.N_id + 8 * S.N_send_tot + 7) (r₂ := 1) fun _ =>
+    IsPrimRightBounded.ite _ (fun _ => .pure0 _) fun _ =>
+    (hSs.bind (p₂ := S.N_id + 8 * S.N_send_tot + 6) (r₂ := 0) fun ss? => by
+      cases ss? with
+      | none => exact .pure0 _
+      | some ss =>
+        dsimp only
+        have hDh4 : IsPrimRightBounded (match opkPair? with
+            | none => pure none
+            | some (opkSk, _) => primChalQ (C := kemCcaSpec) (.x25519 opkSk hdr.ekAPk) >>= fun dh4 => pure (some dh4)) 1 0 := by
+          cases opkPair? with
+          | none => exact .pure0 _
+          | some _ => exact (IsPrimRightBounded.primQ _).bind (p₂ := 0) (r₂ := 0) fun _ => IsPrimRightBounded.pure _
+        refine ((IsPrimRightBounded.primQ (C := kemCcaSpec) (.x25519 bEntry.spkSk hdr.ikAPk)).bind fun dh1 =>
+          (IsPrimRightBounded.primQ (.x25519 kEntry.secIKA0 hdr.ekAPk)).bind fun dh2 =>
+          (IsPrimRightBounded.primQ (.x25519 bEntry.spkSk hdr.ekAPk)).bind fun dh3 =>
+          hDh4.bind fun dh4? =>
+          (IsPrimRightBounded.primQ (.hkdfDerive96 (buildSecrets dh1 dh2 dh3 dh4? ss))).bind fun drKey =>
+          (findHonestPrincipalPrim_bounded (st.principals.take S.N_id) hdr.ikAPk).bind
+            (p₂ := 8 * S.N_send_tot) (r₂ := 0) fun hp =>
+            ((recordKeyIndRespPrim_bounded (C := kemCcaSpec) (S := S) _ _).bind (p₂ := 0) (r₂ := 0) fun st2 =>
+              by cases hp <;> exact IsPrimRightBounded.pure (C := kemCcaSpec) _).mono (by omega) le_rfl).mono ?_ le_rfl
+        omega
+    ).mono (by omega) (by omega)).mono ?_ ?_
+  · omega
+  · omega
 
 theorem kemCcaStepPrim_bounded (S : Setup) (b : QueryBudget)
-    (kemKeys : Fin S.N_spk_tot → Bytes × Bytes)
-    (ekSks ekPks : Fin S.N_send_tot → Bytes)
-    (kemEncs : Fin (S.N_spk_tot * S.N_send_tot) → Option (Bytes × Bytes))
-    (randSs : Fin (S.N_spk_tot * S.N_send_tot) → Bytes)
+    (kemKeys : KemKeysFn S) (ekSks ekPks : EkVecFn S)
+    (kemEncs : PairVecFn S (Option (Bytes × Bytes))) (randSs : PairVecFn S Bytes)
     (kVal : Nat) (bStar : Fin S.N_spk_tot) (ctStar ssStar : Bytes)
     (q : KeyIndQuery S) (st : KeyIndState S) :
     IsPrimRightBounded
       (kemCcaStepPrim S b kemKeys ekSks ekPks kemEncs randSs kVal bStar ctStar ssStar q st)
       (hndlStepPrimBudget S b) 1 := by
+  have hP : (st.principals.take S.N_id).length ≤ S.N_id := by list_solve
+  have hA : (st.advKeys.take b.q_total).length ≤ b.q_total := by list_solve
+  have hAccWrap : ∀ (c₁ c₂ : Bool) (ikAPk : Bytes)
+      (body : OracleComp (PrimBaseSpec + kemCcaSpec) (KeyIndResponse × KeyIndState S)),
+      IsPrimRightBounded body (S.N_id + 8 * S.N_send_tot + 12) 1 →
+      IsPrimRightBounded (if c₁ then pure (.noneResp, st) else if c₂ then pure (.noneResp, st) else
+        koskSenderOkPrim (st.principals.take S.N_id) (st.advKeys.take b.q_total) ikAPk >>= fun okS =>
+        if !okS then pure (.noneResp, st) else body) (hndlStepPrimBudget S b) 1 := fun _ _ _ _ hB =>
+    IsPrimRightBounded.ite _ (fun _ => .pure0 _) fun _ =>
+    IsPrimRightBounded.ite _ (fun _ => .pure0 _) fun _ =>
+    ((koskSenderOkPrim_bounded (st.principals.take S.N_id) (st.advKeys.take b.q_total) _).bind
+      (p₂ := S.N_id + 8 * S.N_send_tot + 12) (r₂ := 1) fun _ =>
+      IsPrimRightBounded.ite _ (fun _ => .pure0 _) fun _ => hB).mono
+      (by bound_solve [hndlStepPrimBudget, Setup.N_dh, Setup.N_sess_tot]) (by omega)
   cases q with
   | initiateOPK u i bundle | initiateNoOPK u i bundle =>
     dsimp only [kemCcaStepPrim]
-    exact IsPrimRightBounded.ite _ (fun _ => pure_bounded _) fun _ =>
+    exact IsPrimRightBounded.ite _ (fun _ => .pure0 _) fun _ =>
       (kemCcaInitStepPrim_bounded S b ekSks ekPks kemEncs randSs kVal _ u _ bundle st).mono le_rfl (Nat.zero_le _)
   | acceptOPK kB j o hdr =>
-    exact kemCcaAcceptOpkStepPrim_bounded S b kemEncs randSs kVal bStar ctStar ssStar kB j o hdr st
+    refine hAccWrap _ _ _ _ ?_
+    cases st.principals.find? (fun (idx, _) => idx == kB.val) with | none => exact .pure0 _ | some kP =>
+    cases st.spkBundles.find? (fun (idx, _) => idx == (kB.val, j.val)) with | none => exact .pure0 _ | some bP =>
+    cases st.opkEntries.find? (fun (idx, _) => idx == (kB.val, j.val, o.val)) with | none => exact .pure0 _ | some oP =>
+    exact IsPrimRightBounded.ite _ (fun _ => .pure0 _) fun _ =>
+      kemCcaAcceptCorePrim_bounded S kemEncs randSs kVal bStar ctStar ssStar (.recvOPK kB j o)
+        kB j kP.2 bP.2 (some (oP.2.opkSk, oP.2.opkPk)) hdr st _
   | acceptNoOPK kB j l hdr =>
-    exact kemCcaAcceptNoOpkStepPrim_bounded S b kemEncs randSs kVal bStar ctStar ssStar kB j l hdr st
+    refine hAccWrap _ _ _ _ ?_
+    cases st.principals.find? (fun (idx, _) => idx == kB.val) with | none => exact .pure0 _ | some kP =>
+    cases st.spkBundles.find? (fun (idx, _) => idx == (kB.val, j.val)) with | none => exact .pure0 _ | some bP =>
+    exact kemCcaAcceptCorePrim_bounded S kemEncs randSs kVal bStar ctStar ssStar (.recvNoOPK kB j l)
+      kB j kP.2 bP.2 none hdr st _
   | initPrin _ | corruptIK _ | genSPK _ _ | genOPK _ _ _ | testSession _ | roQuery _
   | revealDhSecrets | revealSessionKey _ | registerKey _ | revealSpkSk _ _ =>
     dsimp only [kemCcaStepPrim]
-    exact (commonStepPrim_bounded S kemKeys _ st).mono (by unfold hndlStepPrimBudget; omega) (Nat.zero_le _)
+    exact (commonStepPrim_bounded S kemKeys _ st).mono (by bound_solve [hndlStepPrimBudget]) (Nat.zero_le _)
 
 theorem hndlKemCcaRed_bounded (S : Setup) (b : QueryBudget)
     (A : BoundedAdv (KeyIndAdversary S) b) :
@@ -730,353 +465,23 @@ theorem hndlKemCcaRed_bounded (S : Setup) (b : QueryBudget)
     split_ifs with hM
     · exact (IsPrimRightBounded.embedUnif ($ᵗ Bool)).mono (Nat.zero_le _) (Nat.zero_le _)
     · have : NeZero (S.N_spk_tot * S.N_send_tot) := ⟨hM⟩
-      refine ((IsPrimRightBounded.embedUnif (sampleFin (S.N_spk_tot * S.N_send_tot))).bind
-        (p₂ := hndlRedPrimBudget S b) (r₂ := b.q_total) fun k => ?_).mono (by omega) (by omega)
-      unfold hndlKemCcaRedBody
-      refine ((mapFinPrim_bounded S.N_spk_tot (fun _ => sampleKemKeyGenPrim (C := kemCcaSpec)) 1 0
-        (fun _ => sampleKemKeyGenPrim_bounded)).bind
-        (p₂ := S.N_send_tot + S.N_spk_tot * S.N_send_tot + (b.q_total + 1) * hndlStepPrimBudget S b)
-        (r₂ := b.q_total) fun kemKeysBase => ?_).mono (by unfold hndlRedPrimBudget hndlStepPrimBudget; omega) (by omega)
-      refine ((IsPrimRightBounded.embedUnif _).bind
-        (p₂ := S.N_send_tot + S.N_spk_tot * S.N_send_tot + (b.q_total + 1) * hndlStepPrimBudget S b)
-        (r₂ := b.q_total) fun ekSks => ?_).mono (by omega) (by omega)
-      refine ((mapFinPrim_bounded S.N_send_tot (fun s => primChalQ (C := kemCcaSpec) (.x25519Base (ekSks s))) 1 0
-        (fun _ => IsPrimRightBounded.primQ _)).bind
-        (p₂ := S.N_spk_tot * S.N_send_tot + (b.q_total + 1) * hndlStepPrimBudget S b)
-        (r₂ := b.q_total) fun ekPks => ?_).mono (by omega) (by omega)
-      refine ((IsPrimRightBounded.embedUnif _).bind
-        (p₂ := S.N_spk_tot * S.N_send_tot + (b.q_total + 1) * hndlStepPrimBudget S b)
-        (r₂ := b.q_total) fun kemCoins => ?_).mono (by omega) (by omega)
-      have hEncB : IsPrimRightBounded
-          (mapFinPrim (S.N_spk_tot * S.N_send_tot) fun idx =>
-            if idx == k then pure (some (ssStar, ctStar))
-            else primChalQ (C := kemCcaSpec)
-              (.kemEncaps (Function.update kemKeysBase (pairUnflat S k).1 (pkStar, []) (pairUnflat S idx).1).1
-                (kemCoins idx)))
-          (S.N_spk_tot * S.N_send_tot) 0 := by
-        simpa using mapFinPrim_bounded (S.N_spk_tot * S.N_send_tot)
-          (fun idx => if idx == k then pure (some (ssStar, ctStar))
-            else primChalQ (C := kemCcaSpec)
-              (.kemEncaps (Function.update kemKeysBase (pairUnflat S k).1 (pkStar, []) (pairUnflat S idx).1).1
-                (kemCoins idx)))
-          1 0 (fun idx => IsPrimRightBounded.ite _ (fun _ => pure_bounded _) (fun _ => IsPrimRightBounded.primQ _))
-      refine (hEncB.bind (p₂ := (b.q_total + 1) * hndlStepPrimBudget S b) (r₂ := b.q_total) fun kemEncs => ?_).mono
-        (by omega) (by omega)
-      refine ((IsPrimRightBounded.embedUnif _).bind
-        (p₂ := (b.q_total + 1) * hndlStepPrimBudget S b) (r₂ := b.q_total) fun randSs => ?_).mono (by omega) (by omega)
-      refine IsPrimRightBounded.ite _
-        (fun _ => (IsPrimRightBounded.embedUnif ($ᵗ Bool)).mono (Nat.zero_le _) (Nat.zero_le _)) fun _ =>
-        ((IsPrimRightBounded.embedUnif ($ᵗ Bool)).bind (p₂ := (b.q_total + 1) * hndlStepPrimBudget S b)
-          (r₂ := b.q_total) fun secb => ?_).mono (by omega) (by omega)
-      refine ((runWithFuel_bounded _ (hndlStepPrimBudget S b) 1
-        (kemCcaStepPrim_bounded S b _ ekSks ekPks kemEncs randSs k.val (pairUnflat S k).1 ctStar ssStar)
-        A.1.run (KeyIndState.empty S secb) b.q_total).bind (p₂ := 4 * S.N_sess_tot) (r₂ := 0) fun res =>
-        ((allTestedCleanHndlPrim_bounded res.2).bind (p₂ := 0) (r₂ := 0) fun _ =>
-          IsPrimRightBounded.ite _ (fun _ => IsPrimRightBounded.embedUnif ($ᵗ Bool))
-            (fun _ => IsPrimRightBounded.pure _)).mono (by omega) (by omega)).mono ?_ (by rw [Nat.mul_one]; omega)
-      have : 4 * S.N_sess_tot ≤ hndlStepPrimBudget S b := by
-        unfold hndlStepPrimBudget
-        omega
-      have := Nat.add_one_mul b.q_total (hndlStepPrimBudget S b)
-      omega
+      refine ((IsPrimRightBounded.embedUnif (sampleFin (S.N_spk_tot * S.N_send_tot))).bind fun k =>
+        hndlRedShell_bounded (C := kemCcaSpec) S b A.1
+          (fun kk => Function.update kk (pairUnflat S k).1 (pkStar, ([] : Bytes)))
+          (fun kk kc idx => if idx == k then pure (some (ssStar, ctStar))
+            else primChalQ (.kemEncaps (kk (pairUnflat S idx).1).1 (kc idx)))
+          (fun _ _ _ => IsPrimRightBounded.ite _ (fun _ => .pure0 _) (fun _ => IsPrimRightBounded.primQ _))
+          (fun kk ek ep ke rs => kemCcaStepPrim S b kk ek ep ke rs k.val (pairUnflat S k).1 ctStar ssStar)
+          (fun kk ek ep ke rs => kemCcaStepPrim_bounded S b kk ek ep ke rs k.val (pairUnflat S k).1 ctStar ssStar)
+          (KeyIndState.empty S) id).mono (by omega) (by omega)
   exact ⟨⟨fun pk ct ss => (hRun pk ct ss).2, fun pk ct ss => (hRun pk ct ss).1⟩, le_rfl, le_rfl⟩
 
 /-! ## 4. Relational simulation soundness and exact step-by-step matching -/
 
-/-- Relational stateless simulation soundness of `runWithFuel` up to a state projection
-`proj : σ₂ → σ₁`. -/
-theorem evalDistEq_simulateQ_runWithFuel_rel {ι ιC : Type} {C : OracleSpec.{0, 0} ιC}
-    {spec : OracleSpec.{0, 0} ι} {σ₁ σ₂ : Type}
-    (P : Primitives) (cImpl : QueryImpl C ProbComp)
-    (proj : σ₂ → σ₁)
-    (step : (q : ι) → σ₁ → OracleComp (PrimBaseSpec + C) (spec.Range q × σ₁))
-    (target : QueryImpl spec (StateT σ₂ ProbComp))
-    (Inv : ℕ → σ₂ → Prop) (limit : ℕ)
-    (hStep : ∀ used q s₂, used < limit → Inv used s₂ →
-      simulateQ (primBaseImpl P + cImpl) (step q (proj s₂)) =ᵈ
-        (fun p => (p.1, proj p.2)) <$> (target q).run s₂)
-    (hPres : ∀ used q s₂, Inv used s₂ →
-      ∀ p ∈ support ((target q).run s₂), Inv (used + 1) p.2)
-    (oa : OracleComp (unifSpec + spec) Bool) (used fuel : ℕ)
-    (hSum : used + fuel ≤ limit)
-    (hQb : oa.IsQueryBoundP (fun q => isGameQuery q = true) fuel)
-    (s₀ : σ₂) (hInv₀ : Inv used s₀) :
-    simulateQ (primBaseImpl P + cImpl) (runWithFuel step oa (proj s₀) fuel) =ᵈ
-      (fun p => (p.1, proj p.2)) <$>
-        (simulateQ ((QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT σ₂ ProbComp) + target)
-          oa).run s₀ := by
-  induction oa using OracleComp.inductionOn generalizing used fuel s₀ with
-  | pure b =>
-    simp [runWithFuel_pure]
-  | query_bind q k ih =>
-    rw [isQueryBoundP_query_bind_iff] at hQb
-    rcases q with uq | gq
-    · rw [runWithFuel_query_inl_bind, simulateQ_bind, simulateQ_embedUnifTo]
-      simp only [simulateQ_query_bind, StateT.run_bind, monadLift_self]
-      change (liftM (OracleSpec.query (spec := unifSpec) uq) >>= fun u =>
-          simulateQ (primBaseImpl P + cImpl) (runWithFuel step (k u) (proj s₀) fuel)) =ᵈ
-        (liftM (OracleSpec.query (spec := unifSpec) uq) >>= fun u =>
-          (fun p => (p.1, proj p.2)) <$>
-            (simulateQ ((QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT σ₂ ProbComp) + target)
-              (k u)).run s₀)
-      refine evalDistEq_bind_right_of_mem_support _ fun u _ => ?_
-      have hF : isGameQuery (ι := ι) (.inl uq) = false := rfl
-      have hQb' : (k u).IsQueryBoundP (fun q => isGameQuery q = true) fuel := by
-        simpa only [hF, Bool.false_eq_true, ↓reduceIte] using hQb.2 u
-      exact ih u used fuel hSum hQb' s₀ hInv₀
-    · rcases hQb with ⟨hFl | hPos, hK⟩
-      · simp [isGameQuery] at hFl
-      · obtain ⟨f, rfl⟩ := Nat.exists_eq_succ_of_ne_zero (by omega : fuel ≠ 0)
-        rw [runWithFuel_query_inr_bind, simulateQ_bind]
-        simp only [simulateQ_query_bind, StateT.run_bind, map_bind]
-        change (simulateQ (primBaseImpl P + cImpl) (step gq (proj s₀)) >>= fun p =>
-            simulateQ (primBaseImpl P + cImpl) (runWithFuel step (k p.1) p.2 f)) =ᵈ
-          ((target gq).run s₀ >>= fun p =>
-            (fun r => (r.1, proj r.2)) <$>
-              (simulateQ ((QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT σ₂ ProbComp) + target)
-                (k p.1)).run p.2)
-        refine ((hStep used gq s₀ (by omega) hInv₀).bind_left _).trans ?_
-        rw [bind_map_left]
-        refine evalDistEq_bind_right_of_mem_support _ fun p hp => ?_
-        have hT : isGameQuery (ι := ι) (.inr gq) = true := rfl
-        have hQb' : (k p.1).IsQueryBoundP (fun q => isGameQuery q = true) f := by
-          simpa only [hT, ↓reduceIte, Nat.succ_sub_one] using hK p.1
-        exact ih p.1 (used + 1) f (by omega) hQb' p.2 (hPres used gq s₀ hInv₀ p hp)
-
-private theorem maskPqspkSk_revealSpkSk_comm {S : Setup} (bStar : Fin S.N_spk_tot)
-    (u : Fin S.N_id) (j : Fin S.N_recv) (spkBundles : List ((Nat × Nat) × SpkBundleEntry)) :
-    (spkBundles.map (maskSpkEntry S bStar)).map (fun (idx, b) =>
-      if idx == (u.val, j.val) then (idx, { b with revealed := true }) else (idx, b)) =
-    (spkBundles.map (fun (idx, b) =>
-      if idx == (u.val, j.val) then (idx, { b with revealed := true }) else (idx, b))).map
-      (maskSpkEntry S bStar) := by
-  rw [List.map_map, List.map_map]
-  refine List.map_congr_left fun x _ => ?_
-  dsimp only [Function.comp_def]
-  rw [maskSpkEntry_fst]
-  unfold maskSpkEntry
-  by_cases hlt : x.1.1 < S.N_id ∧ x.1.2 < S.N_recv <;> by_cases hidx : x.1 == (u.val, j.val) <;>
-    simp [hlt, hidx] <;> split_ifs <;> rfl
-
-/-- Exact simulation of `commonStepPrim` against `hndlKemHybridImpl` up to `maskPqspkSk`. -/
-theorem commonStepPrim_sim_hndlKemHybrid_mask {ι : Type} {C : OracleSpec.{0, 0} ι}
-    {S : Setup} (P : Primitives) (cImpl : QueryImpl C ProbComp)
-    (kVal : Nat) (tbl : HndlTables S) (bStar : Fin S.N_spk_tot)
-    (kemKeys : Fin S.N_spk_tot → Bytes × Bytes)
-    (hPk : ∀ b, (kemKeys b).1 = (tbl.kemKeys b).1)
-    (hSkNe : ∀ b, b ≠ bStar → (kemKeys b).2 = (tbl.kemKeys b).2)
-    (hSkStar : (kemKeys bStar).2 = [])
-    (q : KeyIndQuery S) (st : KeyIndState S)
-    (hNonInitAcc : ∀ u i b, q ≠ .initiateOPK u i b)
-    (hNonInitNo : ∀ u i b, q ≠ .initiateNoOPK u i b)
-    (hNonAcc : ∀ k j o h, q ≠ .acceptOPK k j o h)
-    (hNonAccNo : ∀ k j l h, q ≠ .acceptNoOPK k j l h) :
-    simulateQ (primBaseImpl P + cImpl) (commonStepPrim S kemKeys q (maskPqspkSk S bStar st)) =
-      (fun p => (p.1, maskPqspkSk S bStar p.2)) <$>
-        (hndlKemHybridImpl S P kVal tbl q).run st := by
-  cases q with
-  | initPrin u =>
-    dsimp only [commonStepPrim, hndlKemHybridImpl, pqxdhKeyIndImpl1KeyReal, maskPqspkSk]
-    simp only [StateT.run_bind, StateT.run_get, pure_bind]
-    cases st.principals.any (fun (idx, _) => idx == u.val)
-    swap
-    · simp
-    simp only [Bool.false_eq_true, ↓reduceIte, simulateQ_bind, simulateQ_embedUnifTo,
-      StateT.run_bind, StateT.run_monadLift, monadLift_self, StateT.run_set, StateT.run_pure,
-      map_bind, bind_assoc, pure_bind, map_pure]
-    refine bind_congr fun sec => ?_
-    rw [(SimPure.primQ (C := C) P (.x25519Base sec)).1 cImpl, pure_bind, simulateQ_pure]
-    rfl
-  | corruptIK u =>
-    dsimp only [commonStepPrim, hndlKemHybridImpl, pqxdhKeyIndImpl, maskPqspkSk]
-    simp only [StateT.run_bind, StateT.run_get, pure_bind]
-    cases st.principals.find? (fun (idx, _) => idx == u.val) <;> simp [StateT.run_set, StateT.run_pure]
-  | genSPK u j =>
-    dsimp only [commonStepPrim, hndlKemHybridImpl, maskPqspkSk]; simp only [StateT.run_bind, StateT.run_get, pure_bind]
-    rw [any_spkBundles_maskPqspkSk]
-    cases st.spkBundles.any (fun (idx, _) => idx == (u.val, j.val))
-    swap
-    · simp
-    simp only [Bool.false_eq_true, ↓reduceIte]
-    cases st.principals.find? (fun (idx, _) => idx == u.val) with
-    | none => simp
-    | some pr =>
-      simp only [simulateQ_bind, simulateQ_embedUnifTo, StateT.run_bind, StateT.run_monadLift,
-        monadLift_self, StateT.run_set, StateT.run_pure, map_bind, bind_assoc, pure_bind, map_pure]
-      refine bind_congr fun spkSk => ?_
-      rw [(SimPure.primQ (C := C) P (.x25519Base spkSk)).1 cImpl, pure_bind]
-      refine bind_congr fun rSpk => ?_
-      rw [(SimPure.primQ (C := C) P _).1 cImpl, pure_bind]
-      refine bind_congr fun rPq => ?_
-      rw [(SimPure.primQ (C := C) P _).1 cImpl, pure_bind, simulateQ_pure]
-      have hPkEq := hPk (spkFlatIdx S u j)
-      have hHead : ((u.val, j.val), {
-            spkSk := spkSk, spkPk := P.x25519Base spkSk,
-            spkSig := P.sigSign pr.2.secIKAsign (encodeEC (P.x25519Base spkSk)) rSpk,
-            pqspkSk := (kemKeys (spkFlatIdx S u j)).2, pqspkPk := (kemKeys (spkFlatIdx S u j)).1,
-            pqspkSig := P.sigSign pr.2.secIKAsign (encodeKEM (kemKeys (spkFlatIdx S u j)).1) rPq }) =
-          maskSpkEntry S bStar ((u.val, j.val), {
-            spkSk := spkSk, spkPk := P.x25519Base spkSk,
-            spkSig := P.sigSign pr.2.secIKAsign (encodeEC (P.x25519Base spkSk)) rSpk,
-            pqspkSk := (tbl.kemKeys (spkFlatIdx S u j)).2, pqspkPk := (tbl.kemKeys (spkFlatIdx S u j)).1,
-            pqspkSig := P.sigSign pr.2.secIKAsign (encodeKEM (tbl.kemKeys (spkFlatIdx S u j)).1) rPq }) := by
-        unfold maskSpkEntry
-        simp only [show u.val < S.N_id ∧ j.val < S.N_recv from ⟨u.isLt, j.isLt⟩]
-        by_cases hb : spkFlatIdx S u j = bStar
-        · subst hb
-          simp [hPkEq, hSkStar]
-        · simp [beq_false_of_ne hb, hPkEq, hSkNe _ hb]
-      dsimp only [PrimSimBase.evalPrim]
-      simp only [List.map_cons, hPkEq, ← hHead]
-  | genOPK u j o =>
-    dsimp only [commonStepPrim, hndlKemHybridImpl, pqxdhKeyIndImpl, maskPqspkSk]
-    simp only [StateT.run_bind, StateT.run_get, pure_bind]
-    cases st.opkEntries.any (fun (idx, _) => idx == (u.val, j.val, o.val))
-    swap
-    · simp
-    simp only [Bool.false_eq_true, ↓reduceIte, simulateQ_bind, simulateQ_embedUnifTo,
-      StateT.run_bind, StateT.run_monadLift, monadLift_self, StateT.run_set, StateT.run_pure,
-      map_bind, bind_assoc, pure_bind, map_pure]
-    refine bind_congr fun opkSk => ?_
-    rw [(SimPure.primQ (C := C) P (.x25519Base opkSk)).1 cImpl, pure_bind, simulateQ_pure]
-    rfl
-  | testSession sid =>
-    dsimp only [commonStepPrim, hndlKemHybridImpl, pqxdhKeyIndImpl]
-    simp only [StateT.run_bind, StateT.run_get, pure_bind]
-    have hTest : isKeyIndSessionTestable (maskPqspkSk S bStar st) sid = isKeyIndSessionTestable st sid := rfl
-    rw [hTest]
-    cases isKeyIndSessionTestable st sid
-    · simp [maskPqspkSk]
-    · simp only [maskPqspkSk, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-      cases st.sessions.find? (fun e => e.sid == sid) with
-      | some _ =>
-        simp [StateT.run_set]
-        rfl
-      | none => cases st.respSessions.find? (fun r => r.sid == sid) <;> (simp [StateT.run_set]; try rfl)
-  | roQuery _ => simp [commonStepPrim, hndlKemHybridImpl, pqxdhKeyIndImpl, maskPqspkSk]
-  | revealDhSecrets =>
-    have hSpkMap : (st.spkBundles.map (maskSpkEntry S bStar)).map (fun (_, b) => b.spkSk) =
-        st.spkBundles.map (fun (_, b) => b.spkSk) := by
-      rw [List.map_map]
-      exact List.map_congr_left fun x _ => maskSpkEntry_spkSk S bStar x
-    simp [commonStepPrim, hndlKemHybridImpl, pqxdhKeyIndImpl, maskPqspkSk, hSpkMap]
-  | revealSessionKey sid =>
-    dsimp only [commonStepPrim, hndlKemHybridImpl, pqxdhKeyIndImpl, maskPqspkSk]
-    simp only [StateT.run_bind, StateT.run_get, pure_bind]
-    cases st.sessions.find? (fun e => e.sid == sid) with
-    | some e => cases hT : e.tested <;> simp [hT, StateT.run_set, StateT.run_pure]
-    | none => cases st.respSessions.find? (fun r => r.sid == sid) with
-      | none => simp | some r => cases hT : r.tested <;> simp [hT, StateT.run_set, StateT.run_pure]
-  | registerKey sk =>
-    dsimp only [commonStepPrim, hndlKemHybridImpl, pqxdhKeyIndImpl, registerAdvKey, maskPqspkSk]
-    simp only [StateT.run_bind, StateT.run_get, pure_bind]
-    cases (sk.length != 32)
-    swap
-    · simp
-    simp only [Bool.false_eq_true, ↓reduceIte, simulateQ_bind]
-    rw [(SimPure.primQ (C := C) P (.x25519Base sk)).1 cImpl, pure_bind, simulateQ_pure]
-    simp only [StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind, map_pure]
-    rfl
-  | revealSpkSk u j =>
-    dsimp only [commonStepPrim, hndlKemHybridImpl, pqxdhKeyIndImpl, maskPqspkSk]
-    simp only [StateT.run_bind, StateT.run_get, pure_bind]
-    rw [find_spkBundles_maskPqspkSk]
-    cases st.spkBundles.find? (fun (idx, _) => idx == (u.val, j.val)) with
-    | none => simp
-    | some _ =>
-      simp only [Option.map_some, simulateQ_pure, StateT.run_bind, StateT.run_set, StateT.run_pure,
-        pure_bind, map_pure, maskSpkEntry_spkSk]
-      congr 2
-      congr 1
-      exact maskPqspkSk_revealSpkSk_comm bStar u j st.spkBundles
-  | initiateOPK u i b => exact absurd rfl (hNonInitAcc u i b)
-  | initiateNoOPK u i b => exact absurd rfl (hNonInitNo u i b)
-  | acceptOPK k j o h => exact absurd rfl (hNonAcc k j o h)
-  | acceptNoOPK k j l h => exact absurd rfl (hNonAccNo k j l h)
-
-/-- `finishInitiateProb` commutes with `maskPqspkSk`. -/
-theorem finishInitiateProb_maskPqspkSk {S : Setup} (P : Primitives) (bStar : Fin S.N_spk_tot)
-    (sid : SessionId S) (uEntry : PrincipalEntry) (bundle : PreKeyBundleInput)
-    (ekASk kemCt : Bytes) (drKeyReal : DRKey) (st : KeyIndState S) :
-    finishInitiateProb S P sid uEntry bundle ekASk kemCt drKeyReal (maskPqspkSk S bStar st) =
-      (fun p => (p.1, maskPqspkSk S bStar p.2)) <$>
-        finishInitiateProb S P sid uEntry bundle ekASk kemCt drKeyReal st := by
-  unfold finishInitiateProb
-  have hProv := checkBundleProvenance_maskPqspkSk P bStar st bundle
-  simp only [maskPqspkSk] at hProv ⊢
-  rw [hProv]
-  simp only [map_bind]
-  refine bind_congr fun drKeyRand => ?_
-  cases findHonestPrincipal P st.principals bundle.ikB <;> simp
-
-/-- `recordKeyIndResp` commutes with `maskPqspkSk`. -/
-theorem recordKeyIndResp_maskPqspkSk {S : Setup} (P : Primitives) (bStar : Fin S.N_spk_tot)
-    (r : KeyIndRespEntry S) (st : KeyIndState S) :
-    Prod.snd <$> (recordKeyIndResp S P r).run (maskPqspkSk S bStar st) =
-      maskPqspkSk S bStar <$> (Prod.snd <$> (recordKeyIndResp S P r).run st) := by
-  unfold recordKeyIndResp maskPqspkSk
-  simp only [StateT.run_bind, StateT.run_get, pure_bind]
-  cases st.sessions.find? (fun s => keyIndPartner P s r) <;>
-    simp [StateT.run_monadLift, monadLift_self, StateT.run_set]
-
-private theorem finishInitiateProb_eq_stateT_match {S : Setup} (P : Primitives)
-    (sid : SessionId S) (uEntry : PrincipalEntry) (bundle : PreKeyBundleInput)
-    (ekASk kemCt : Bytes) (drKeyReal : DRKey) (st : KeyIndState S) :
-    finishInitiateProb S P sid uEntry bundle ekASk kemCt drKeyReal st =
-      (let ekAPk := P.x25519Base ekASk
-       let hdr : HandshakeHdr := {
-         ikAPk := uEntry.ikAPk, ekAPk := ekAPk, spkId := bundle.spkId,
-         opkId? := bundle.opkB?.map Prod.fst, pqspkId := bundle.pqspkId, kemCt := kemCt }
-       let honestPeer := isHonestUncorruptedPeer P st.principals bundle.ikB
-       let (spkHon, opkHon, pqspkHon) :=
-         checkBundleProvenance P st.principals st.spkBundles st.opkEntries bundle
-       let sessEntry : KeyIndInitiatorEntry S := {
-         sid := sid, honestPeer := honestPeer, peerIkPk := bundle.ikB,
-         peerSpkPk := bundle.spkB, peerOpkPk? := bundle.opkB?.map Prod.snd,
-         peerPqspkPk := bundle.pqspkB, spkHonest := spkHon, opkHonest := opkHon,
-         pqspkHonest := pqspkHon, ekASk := ekASk, fresh := honestPeer.isSome,
-         drKeyReal := drKeyReal, drKeyRand := drKeyReal, hdr := hdr, tested := false }
-       (do
-         let drKeyRand ← match keyIndPartnerRandKey? P st.respSessions sessEntry with
-           | some k => pure k
-           | none   => liftM sampleDRKey96
-         set { st with sessions := { sessEntry with drKeyRand := drKeyRand } :: st.sessions }
-         match findHonestPrincipal P st.principals bundle.ikB with
-         | some _ => return KeyIndResponse.hdrResp hdr
-         | none   => return KeyIndResponse.initUnfreshResp drKeyReal hdr :
-         StateT (KeyIndState S) ProbComp KeyIndResponse).run st) := by
-  unfold finishInitiateProb
-  dsimp only
-  cases keyIndPartnerRandKey? P st.respSessions _ with
-  | some _ =>
-    simp only [StateT.run_bind, StateT.run_set, pure_bind]
-    cases findHonestPrincipal P st.principals bundle.ikB <;> rfl
-  | none =>
-    simp only [StateT.run_bind, StateT.run_monadLift, monadLift_self, StateT.run_set, bind_assoc, pure_bind]
-    refine bind_congr fun _ => ?_
-    cases findHonestPrincipal P st.principals bundle.ikB <;> rfl
-
-private theorem recordKeyIndResp_preserves_spkBundles {S : Setup} (P : Primitives)
-    (r : KeyIndRespEntry S) (st : KeyIndState S) {p : PUnit × KeyIndState S}
-    (hp : p ∈ support ((recordKeyIndResp S P r).run st)) :
-    p.2.spkBundles = st.spkBundles := by
-  unfold recordKeyIndResp at hp
-  simp only [StateT.run_bind, StateT.run_get, pure_bind] at hp
-  cases hfr : st.sessions.find? (fun s => keyIndPartner P s r) with
-  | some _ =>
-    simp only [hfr, StateT.run_set, mem_support_pure_iff] at hp
-    rw [hp]
-  | none =>
-    simp only [hfr, StateT.run_bind, StateT.run_monadLift, monadLift_self, StateT.run_set,
-      mem_support_bind_iff, mem_support_pure_iff] at hp
-    rcases hp with ⟨_, _, hEq⟩; rw [hEq]
-
-private theorem kemHybAcceptTail_preserves_inv {S : Setup} (P : Primitives) (kVal : Nat)
-    (tbl : HndlTables S) (used : ℕ) (kB : Fin S.N_id) (j : Fin S.N_recv)
-    (sid : SessionId S) (kP : PrincipalEntry) (bP : SpkBundleEntry)
-    (opkPk? dh4? : Option Bytes) (hdr : HandshakeHdr) (st st1 : KeyIndState S)
-    (hSpk : SpkTableInv S tbl st) (hSpk1 : st1.spkBundles = st.spkBundles)
-    (hMono : KemHybInv S tbl (used + 1) st)
+private theorem kemHybAcceptRec_preserves_inv {S : Setup} (P : Primitives)
+    (tbl : HndlTables S) (used : ℕ) (sid : SessionId S) (kP : PrincipalEntry)
+    (bP : SpkBundleEntry) (opkPk? : Option Bytes) (hdr : HandshakeHdr)
+    (st st1 : KeyIndState S) (hSpk : SpkTableInv S tbl st) (hSpk1 : st1.spkBundles = st.spkBundles)
     (hLenRec : ∀ (drKey : DRKey) (st2 : KeyIndState S),
       ((), st2) ∈ support ((recordKeyIndResp S P {
         sid := sid, respIkPk := kP.ikAPk, spkPk := bP.spkPk, opkPk? := opkPk?,
@@ -1084,92 +489,35 @@ private theorem kemHybAcceptTail_preserves_inv {S : Setup} (P : Primitives) (kVa
         senderHonest := (findHonestPrincipal P st.principals hdr.ikAPk).isSome,
         drKeyReal := drKey, drKeyRand := drKey }).run st1) →
       StateLenInv S (used + 1) st2)
-    {p : KeyIndResponse × KeyIndState S}
-    (hp : p ∈ support ((match findHonestCtSlotBelow S P tbl kVal (spkFlatIdx S kB j) hdr.kemCt with
-      | some s =>
-        let ss := tbl.randSs (pairFlatIdx S (spkFlatIdx S kB j) s)
-        let drKey := P.hkdfDerive96 (buildSecrets (P.x25519 bP.spkSk hdr.ikAPk)
-          (P.x25519 kP.secIKA0 hdr.ekAPk) (P.x25519 bP.spkSk hdr.ekAPk) dh4? ss)
-        do
-          set st1
-          recordKeyIndResp S P {
-            sid := sid, respIkPk := kP.ikAPk, spkPk := bP.spkPk, opkPk? := opkPk?,
-            pqspkPk := bP.pqspkPk, hdr := hdr,
-            senderHonest := (findHonestPrincipal P st.principals hdr.ikAPk).isSome,
-            drKeyReal := drKey, drKeyRand := drKey }
-          match findHonestPrincipal P st.principals hdr.ikAPk with
-          | some _ => return KeyIndResponse.acceptFreshResp
-          | none => return KeyIndResponse.drKeyResp drKey
-      | none =>
-        match P.kemDecaps bP.pqspkSk hdr.kemCt with
-        | some ss =>
-          let drKey := P.hkdfDerive96 (buildSecrets (P.x25519 bP.spkSk hdr.ikAPk)
-            (P.x25519 kP.secIKA0 hdr.ekAPk) (P.x25519 bP.spkSk hdr.ekAPk) dh4? ss)
-          do
-            set st1
-            recordKeyIndResp S P {
-              sid := sid, respIkPk := kP.ikAPk, spkPk := bP.spkPk, opkPk? := opkPk?,
-              pqspkPk := bP.pqspkPk, hdr := hdr,
-              senderHonest := (findHonestPrincipal P st.principals hdr.ikAPk).isSome,
-              drKeyReal := drKey, drKeyRand := drKey }
-            match findHonestPrincipal P st.principals hdr.ikAPk with
-            | some _ => return KeyIndResponse.acceptFreshResp
-            | none => return KeyIndResponse.drKeyResp drKey
-        | none => return KeyIndResponse.noneResp :
+    (drKey : DRKey) {p : KeyIndResponse × KeyIndState S}
+    (hp : p ∈ support ((do
+      set st1
+      recordKeyIndResp S P {
+        sid := sid, respIkPk := kP.ikAPk, spkPk := bP.spkPk, opkPk? := opkPk?,
+        pqspkPk := bP.pqspkPk, hdr := hdr,
+        senderHonest := (findHonestPrincipal P st.principals hdr.ikAPk).isSome,
+        drKeyReal := drKey, drKeyRand := drKey }
+      match findHonestPrincipal P st.principals hdr.ikAPk with
+      | some _ => return KeyIndResponse.acceptFreshResp
+      | none => return KeyIndResponse.drKeyResp drKey :
       StateT (KeyIndState S) ProbComp KeyIndResponse).run st)) :
     KemHybInv S tbl (used + 1) p.2 := by
-  have hTail : ∀ ss,
-      p ∈ support ((do
-        let drKey := P.hkdfDerive96 (buildSecrets (P.x25519 bP.spkSk hdr.ikAPk)
-          (P.x25519 kP.secIKA0 hdr.ekAPk) (P.x25519 bP.spkSk hdr.ekAPk) dh4? ss)
-        set st1
-        recordKeyIndResp S P {
-          sid := sid, respIkPk := kP.ikAPk, spkPk := bP.spkPk, opkPk? := opkPk?,
-          pqspkPk := bP.pqspkPk, hdr := hdr,
-          senderHonest := (findHonestPrincipal P st.principals hdr.ikAPk).isSome,
-          drKeyReal := drKey, drKeyRand := drKey }
-        match findHonestPrincipal P st.principals hdr.ikAPk with
-        | some _ => return KeyIndResponse.acceptFreshResp
-        | none => return KeyIndResponse.drKeyResp drKey :
-        StateT (KeyIndState S) ProbComp KeyIndResponse).run st) →
-      KemHybInv S tbl (used + 1) p.2 := by
-    intro ss hp'
-    simp only [StateT.run_bind, StateT.run_set, pure_bind, mem_support_bind_iff] at hp'
-    rcases hp' with ⟨⟨_, st2⟩, hRec, hp'⟩
-    have hSpk2 := (recordKeyIndResp_preserves_spkBundles P _ _ hRec).trans hSpk1
-    cases hFp : findHonestPrincipal P st.principals hdr.ikAPk <;>
-      (simp only [hFp, StateT.run_pure, mem_support_pure_iff] at hp'; subst hp';
-       exact ⟨hLenRec _ st2 hRec, fun x hx => hSpk x (hSpk2 ▸ hx)⟩)
-  cases hSlot : findHonestCtSlotBelow S P tbl kVal (spkFlatIdx S kB j) hdr.kemCt with
-  | some _ =>
-    simp only [hSlot] at hp
-    exact hTail _ hp
-  | none =>
-    simp only [hSlot] at hp
-    cases hDec : P.kemDecaps bP.pqspkSk hdr.kemCt with
-    | none =>
-      simp only [hDec, StateT.run_pure, mem_support_pure_iff] at hp
-      subst hp
-      exact hMono
-    | some ss =>
-      simp only [hDec] at hp
-      exact hTail ss hp
+  simp only [StateT.run_bind, StateT.run_set, pure_bind, mem_support_bind_iff] at hp
+  rcases hp with ⟨⟨_, st2⟩, hR, hp⟩
+  have hSpk2 := (recordKeyIndResp_preserves_spkBundles P _ _ hR).trans hSpk1
+  cases hFp : findHonestPrincipal P st.principals hdr.ikAPk <;>
+    (simp only [hFp, StateT.run_pure, mem_support_pure_iff] at hp; subst hp;
+     exact ⟨hLenRec _ st2 hR, fun x hx => hSpk x (hSpk2 ▸ hx)⟩)
 
 /-- Step invariant preservation for `hndlKemHybridImpl`. -/
-theorem hndlKemHybridImpl_preserves_inv {S : Setup} (P : Primitives) (kVal : Nat)
+private theorem hndlKemHybridImpl_preserves_inv {S : Setup} (P : Primitives) (kVal : Nat)
     (tbl : HndlTables S) (used : ℕ) (q : KeyIndQuery S) (st : KeyIndState S)
     (hInv : KemHybInv S tbl used st) :
-    ∀ p ∈ support ((hndlKemHybridImpl S P kVal tbl q).run st),
-      KemHybInv S tbl (used + 1) p.2 := by
+    ∀ p ∈ support ((hndlKemHybridImpl S P kVal tbl q).run st), KemHybInv S tbl (used + 1) p.2 := by
   rcases hInv with ⟨hLen, hSpk⟩
   have hMono : KemHybInv S tbl (used + 1) st := ⟨hLen.mono (Nat.le_succ used), hSpk⟩
-  have hPure : ∀ r : KeyIndResponse, ∀ p : KeyIndResponse × KeyIndState S,
-      p ∈ support (pure (f := ProbComp) (r, st)) → KemHybInv S tbl (used + 1) p.2 := fun _ _ h => by
-    simp only [mem_support_pure_iff] at h
-    rw [h]
-    exact hMono
   have hInit : ∀ (sid : SessionId S) (u : Fin S.N_id) (sSlot : Fin S.N_send_tot)
-      (bundle : PreKeyBundleInput) (hSlot : (sendSlotIdx sid).isSome = true),
+      (bundle : PreKeyBundleInput), (sendSlotIdx sid).isSome = true →
       ∀ p ∈ support ((hndlKemHybridInitiate S P kVal tbl sid u sSlot bundle).run st),
         KemHybInv S tbl (used + 1) p.2 := by
     intro sid u sSlot bundle hSlot p hp
@@ -1178,926 +526,583 @@ theorem hndlKemHybridImpl_preserves_inv {S : Setup} (P : Primitives) (kVal : Nat
     cases hAny : st.sessions.any (fun e => e.sid == sid)
     · simp only [hAny, Bool.false_eq_true, ↓reduceIte] at hp
       cases hPrin : st.principals.find? (fun (idx, _) => idx == u.val) with
-      | none =>
-        simp only [hPrin, StateT.run_pure] at hp
-        exact hPure _ _ hp
+      | none => supp_solve [hPrin, mem_support_pure_iff]
       | some uP =>
         simp only [hPrin] at hp
-        cases hKosk : koskBundleOk P st.principals st.spkBundles st.opkEntries st.advKeys bundle
-        · simp only [hKosk, Bool.not_false, ↓reduceIte, StateT.run_pure] at hp
-          exact hPure _ _ hp
-        · simp only [hKosk, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hp
-          cases hSig : (P.sigVerify (resolveSigPk P st.principals bundle.ikB) (encodeEC bundle.spkB) bundle.spkSig &&
-              P.sigVerify (resolveSigPk P st.principals bundle.ikB) (encodeKEM bundle.pqspkB) bundle.pqspkSig)
-          · simp only [hSig, Bool.not_false, ↓reduceIte, StateT.run_pure] at hp
-            exact hPure _ _ hp
-          · simp only [hSig, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hp
-            have hFin : ∀ ss kemCt,
+        cases hK : koskBundleOk P st.principals st.spkBundles st.opkEntries st.advKeys bundle
+        · supp_solve [hK, mem_support_pure_iff]
+        · simp only [hK, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hp
+          split_ifs at hp with hSig
+          · supp_solve [mem_support_pure_iff]
+          · have hFin : ∀ ss kemCt,
                 p ∈ support (finishInitiateProb S P sid uP.2 bundle (tbl.ekSks sSlot) kemCt
                   (P.hkdfDerive96 (buildSecrets (P.x25519 uP.2.secIKA0 bundle.spkB)
                     (P.x25519 (tbl.ekSks sSlot) bundle.ikB) (P.x25519 (tbl.ekSks sSlot) bundle.spkB)
                     (bundle.opkB?.map fun (_, opkPk) => P.x25519 (tbl.ekSks sSlot) opkPk) ss)) st) →
-                KemHybInv S tbl (used + 1) p.2 := fun ss kemCt hp' => by
-              refine ⟨stateLenInv_finishInitiateProb hLen hSlot hAny hp', ?_⟩
-              unfold finishInitiateProb at hp'
-              simp only [mem_support_bind_iff] at hp'
-              rcases hp' with ⟨_, _, hp'⟩
-              cases hFp : findHonestPrincipal P st.principals bundle.ikB <;>
-                (simp only [hFp, mem_support_pure_iff] at hp'; subst hp'; exact hSpk)
-            have hFinSt : ∀ ss kemCt,
-                p ∈ support (((do
-                  let drKeyReal := P.hkdfDerive96 (buildSecrets (P.x25519 uP.2.secIKA0 bundle.spkB)
-                    (P.x25519 (tbl.ekSks sSlot) bundle.ikB) (P.x25519 (tbl.ekSks sSlot) bundle.spkB)
-                    (bundle.opkB?.map fun (_, opkPk) => P.x25519 (tbl.ekSks sSlot) opkPk) ss)
-                  let hdr : HandshakeHdr := {
-                    ikAPk := uP.2.ikAPk, ekAPk := P.x25519Base (tbl.ekSks sSlot), spkId := bundle.spkId,
-                    opkId? := bundle.opkB?.map Prod.fst, pqspkId := bundle.pqspkId, kemCt := kemCt }
-                  let honestPeer := isHonestUncorruptedPeer P st.principals bundle.ikB
-                  let (spkHon, opkHon, pqspkHon) :=
-                    checkBundleProvenance P st.principals st.spkBundles st.opkEntries bundle
-                  let sessEntry : KeyIndInitiatorEntry S := {
-                    sid := sid, honestPeer := honestPeer, peerIkPk := bundle.ikB,
-                    peerSpkPk := bundle.spkB, peerOpkPk? := bundle.opkB?.map Prod.snd,
-                    peerPqspkPk := bundle.pqspkB, spkHonest := spkHon, opkHonest := opkHon,
-                    pqspkHonest := pqspkHon, ekASk := tbl.ekSks sSlot, fresh := honestPeer.isSome,
-                    drKeyReal := drKeyReal, drKeyRand := drKeyReal, hdr := hdr, tested := false }
-                  let drKeyRand ← match keyIndPartnerRandKey? P st.respSessions sessEntry with
-                    | some k => pure k | none => liftM sampleDRKey96
-                  set { st with sessions := { sessEntry with drKeyRand := drKeyRand } :: st.sessions }
-                  match findHonestPrincipal P st.principals bundle.ikB with
-                  | some _ => return KeyIndResponse.hdrResp hdr
-                  | none => return KeyIndResponse.initUnfreshResp drKeyReal hdr :
-                  StateT (KeyIndState S) ProbComp KeyIndResponse).run st)) →
-                KemHybInv S tbl (used + 1) p.2 := fun ss kemCt hp' =>
-              hFin ss kemCt (by rwa [finishInitiateProb_eq_stateT_match])
+                KemHybInv S tbl (used + 1) p.2 := fun _ _ hp' =>
+              ⟨stateLenInv_finishInitiateProb hLen hSlot hAny hp',
+                fun x hx => hSpk x ((finishInitiateProb_state_props hp').1 ▸ hx)⟩
             cases hHon : findHonestBundleIdx S st.spkBundles bundle.pqspkB with
             | some bIdx =>
               simp only [hHon] at hp
               cases hEnc : P.kemEncaps bundle.pqspkB (tbl.kemCoins (pairFlatIdx S bIdx sSlot)) with
-              | none =>
-                simp only [hEnc, StateT.run_pure] at hp
-                exact hPure _ _ hp
-              | some res =>
-                simp only [hEnc] at hp
-                exact hFinSt _ _ hp
+              | none => supp_solve [hEnc, mem_support_pure_iff]
+              | some _ => simp only [hEnc] at hp; exact hFin _ _ (by rwa [finishInitiateProb_eq_stateT_match])
             | none =>
               simp only [hHon, StateT.run_bind, StateT.run_monadLift, monadLift_self,
                 bind_assoc, pure_bind, mem_support_bind_iff] at hp
               rcases hp with ⟨coins, _, hp⟩
               cases hEnc : P.kemEncaps bundle.pqspkB coins with
-              | none =>
-                simp only [hEnc, StateT.run_pure] at hp
-                exact hPure _ _ hp
-              | some res =>
-                simp only [hEnc] at hp
-                exact hFinSt _ _ hp
-    · simp only [hAny, ↓reduceIte, StateT.run_pure] at hp
-      exact hPure _ _ hp
+              | none => supp_solve [hEnc, mem_support_pure_iff]
+              | some _ => simp only [hEnc] at hp; exact hFin _ _ (by rwa [finishInitiateProb_eq_stateT_match])
+    · supp_solve [hAny, mem_support_pure_iff]
   cases q with
   | initiateOPK u i bundle | initiateNoOPK u i bundle =>
     intro p hp; dsimp only [hndlKemHybridImpl] at hp; simp only [StateT.run_bind, StateT.run_get, pure_bind] at hp
     split_ifs at hp
-    · simp only [StateT.run_pure] at hp
-      exact hPure _ _ hp
+    · supp_solve [mem_support_pure_iff]
     · exact hInit _ u _ bundle (by simp [sendSlotIdx]) p hp
   | acceptOPK kB j o hdr =>
     intro p hp; dsimp only [hndlKemHybridImpl] at hp; simp only [StateT.run_bind, StateT.run_get, pure_bind] at hp
-    split_ifs at hp with hHdr hUsed hKosk <;> try (simp only [StateT.run_pure] at hp; exact hPure _ _ hp)
+    split_ifs at hp with hHdr hUsed hKosk <;> try supp_solve [mem_support_pure_iff]
     cases hP : st.principals.find? (fun (idx, _) => idx == kB.val) with
+    | none => supp_solve [hP, mem_support_pure_iff] | some kP =>
+    simp only [hP] at hp
+    cases hB : st.spkBundles.find? (fun (idx, _) => idx == (kB.val, j.val)) with
+    | none => supp_solve [hB, mem_support_pure_iff] | some bP =>
+    simp only [hB] at hp
+    cases hO : st.opkEntries.find? (fun (idx, _) => idx == (kB.val, j.val, o.val)) with
+    | none => supp_solve [hO, mem_support_pure_iff] | some oP =>
+    simp only [hO] at hp
+    split_ifs at hp with hCons hPre <;> try supp_solve [mem_support_pure_iff]
+    let usedTriples' := (checkAndMarkKyberBaseKeySeen st.seenKyberBaseKeys kB.val hdr.pqspkId hdr.spkId hdr.ekAPk).2
+    let st1 : KeyIndState S := { st with
+      opkEntries := st.opkEntries.map (fun (idx, e) =>
+        if idx == (kB.val, j.val, o.val) then (idx, { e with consumed := true }) else (idx, e)),
+      usedRecvOPK := (kB.val, j.val, o.val) :: st.usedRecvOPK, seenKyberBaseKeys := usedTriples' }
+    have hLenR : ∀ (drKey : DRKey) (st2 : KeyIndState S),
+        ((), st2) ∈ support ((recordKeyIndResp S P {
+          sid := .recvOPK kB j o, respIkPk := kP.2.ikAPk, spkPk := bP.2.spkPk,
+          opkPk? := some oP.2.opkPk, pqspkPk := bP.2.pqspkPk, hdr := hdr,
+          senderHonest := (findHonestPrincipal P st.principals hdr.ikAPk).isSome,
+          drKeyReal := drKey, drKeyRand := drKey }).run st1) → StateLenInv S (used + 1) st2 := fun _ _ hR =>
+      stateLenInv_acceptOPK_tail kB j o usedTriples' _ rfl hLen (Bool.eq_false_iff.mpr hUsed) hR
+    cases hSlot : findHonestCtSlotBelow S P tbl kVal (spkFlatIdx S kB j) hdr.kemCt with
+    | some _ => simp only [hSlot] at hp; exact kemHybAcceptRec_preserves_inv P tbl used (.recvOPK kB j o) kP.2 bP.2 (some oP.2.opkPk) hdr st st1 hSpk rfl hLenR _ hp
     | none =>
-      simp only [hP, StateT.run_pure] at hp
-      exact hPure _ _ hp
-    | some kP =>
-      simp only [hP] at hp
-      cases hB : st.spkBundles.find? (fun (idx, _) => idx == (kB.val, j.val)) with
-      | none =>
-        simp only [hB, StateT.run_pure] at hp
-        exact hPure _ _ hp
-      | some bP =>
-        simp only [hB] at hp
-        cases hO : st.opkEntries.find? (fun (idx, _) => idx == (kB.val, j.val, o.val)) with
-        | none =>
-          simp only [hO, StateT.run_pure] at hp
-          exact hPure _ _ hp
-        | some oP =>
-          simp only [hO] at hp
-          split_ifs at hp with hCons hPre <;> try (simp only [StateT.run_pure] at hp; exact hPure _ _ hp)
-          let st1 : KeyIndState S := { st with
-            opkEntries := st.opkEntries.map (fun (idx, e) =>
-              if idx == (kB.val, j.val, o.val) then (idx, { e with consumed := true }) else (idx, e)),
-            usedRecvOPK := (kB.val, j.val, o.val) :: st.usedRecvOPK,
-            seenKyberBaseKeys :=
-              (checkAndMarkKyberBaseKeySeen st.seenKyberBaseKeys kB.val hdr.pqspkId hdr.spkId hdr.ekAPk).2 }
-          exact kemHybAcceptTail_preserves_inv P kVal tbl used kB j (.recvOPK kB j o) kP.2 bP.2
-            (some oP.2.opkPk) (some (P.x25519 oP.2.opkSk hdr.ekAPk)) hdr st st1 hSpk rfl hMono
-            (fun _ st2 hRec => stateLenInv_acceptOPK_tail kB j o _ _ rfl hLen (Bool.eq_false_iff.mpr hUsed)
-              (st' := st2) (by rw [map_eq_bind_pure_comp, mem_support_bind_iff]; exact ⟨((), st2), hRec, by simp⟩)) hp
+      simp only [hSlot] at hp
+      cases hDec : P.kemDecaps bP.2.pqspkSk hdr.kemCt with
+      | none => supp_solve [hDec, mem_support_pure_iff]
+      | some _ => simp only [hDec] at hp; exact kemHybAcceptRec_preserves_inv P tbl used (.recvOPK kB j o) kP.2 bP.2 (some oP.2.opkPk) hdr st st1 hSpk rfl hLenR _ hp
   | acceptNoOPK kB j l hdr =>
     intro p hp; dsimp only [hndlKemHybridImpl] at hp; simp only [StateT.run_bind, StateT.run_get, pure_bind] at hp
-    split_ifs at hp with hHdr hUsed hKosk <;> try (simp only [StateT.run_pure] at hp; exact hPure _ _ hp)
+    split_ifs at hp with hHdr hUsed hKosk <;> try supp_solve [mem_support_pure_iff]
     cases hP : st.principals.find? (fun (idx, _) => idx == kB.val) with
+    | none => supp_solve [hP, mem_support_pure_iff] | some kP =>
+    simp only [hP] at hp
+    cases hB : st.spkBundles.find? (fun (idx, _) => idx == (kB.val, j.val)) with
+    | none => supp_solve [hB, mem_support_pure_iff] | some bP =>
+    simp only [hB] at hp
+    cases hChk : checkAndMarkKyberBaseKeySeen st.seenKyberBaseKeys kB.val hdr.pqspkId hdr.spkId hdr.ekAPk with
+    | mk replayOk usedTriples' =>
+    simp only [hChk] at hp; split_ifs at hp with hPre; · supp_solve [mem_support_pure_iff]
+    let st1 : KeyIndState S := { st with
+      usedRecvNoOPK := (kB.val, j.val, l.val) :: st.usedRecvNoOPK, seenKyberBaseKeys := usedTriples' }
+    have hLenR : ∀ (drKey : DRKey) (st2 : KeyIndState S),
+        ((), st2) ∈ support ((recordKeyIndResp S P {
+          sid := .recvNoOPK kB j l, respIkPk := kP.2.ikAPk, spkPk := bP.2.spkPk,
+          opkPk? := none, pqspkPk := bP.2.pqspkPk, hdr := hdr,
+          senderHonest := (findHonestPrincipal P st.principals hdr.ikAPk).isSome,
+          drKeyReal := drKey, drKeyRand := drKey }).run st1) → StateLenInv S (used + 1) st2 := fun _ _ hR =>
+      stateLenInv_acceptNoOPK_tail kB j l usedTriples' _ rfl hLen (Bool.eq_false_iff.mpr hUsed) hR
+    cases hSlot : findHonestCtSlotBelow S P tbl kVal (spkFlatIdx S kB j) hdr.kemCt with
+    | some _ => simp only [hSlot] at hp; exact kemHybAcceptRec_preserves_inv P tbl used (.recvNoOPK kB j l) kP.2 bP.2 none hdr st st1 hSpk rfl hLenR _ hp
     | none =>
-      simp only [hP, StateT.run_pure] at hp
-      exact hPure _ _ hp
-    | some kP =>
-      simp only [hP] at hp
-      cases hB : st.spkBundles.find? (fun (idx, _) => idx == (kB.val, j.val)) with
-      | none =>
-        simp only [hB, StateT.run_pure] at hp
-        exact hPure _ _ hp
-      | some bP =>
-        simp only [hB] at hp
-        split_ifs at hp with hPre; · simp only [StateT.run_pure] at hp; exact hPure _ _ hp
-        let st1 : KeyIndState S := { st with
-          usedRecvNoOPK := (kB.val, j.val, l.val) :: st.usedRecvNoOPK,
-          seenKyberBaseKeys :=
-            (checkAndMarkKyberBaseKeySeen st.seenKyberBaseKeys kB.val hdr.pqspkId hdr.spkId hdr.ekAPk).2 }
-        exact kemHybAcceptTail_preserves_inv P kVal tbl used kB j (.recvNoOPK kB j l) kP.2 bP.2
-          none none hdr st st1 hSpk rfl hMono
-          (fun _ st2 hRec => stateLenInv_acceptNoOPK_tail kB j l _ _ rfl hLen (Bool.eq_false_iff.mpr hUsed)
-            (st' := st2) (by rw [map_eq_bind_pure_comp, mem_support_bind_iff]; exact ⟨((), st2), hRec, by simp⟩)) hp
-  | genSPK u j =>
-    intro p hp; dsimp only [hndlKemHybridImpl] at hp; simp only [StateT.run_bind, StateT.run_get, pure_bind] at hp
-    cases hAny : st.spkBundles.any (fun (idx, _) => idx == (u.val, j.val))
-    · simp only [hAny, Bool.false_eq_true, ↓reduceIte] at hp
-      cases hFind : st.principals.find? (fun (idx, _) => idx == u.val) with
-      | none =>
-        simp only [hFind, StateT.run_pure] at hp
-        exact hPure _ _ hp
-      | some _ =>
-        simp only [hFind, StateT.run_bind, StateT.run_monadLift, monadLift_self,
-          StateT.run_set, StateT.run_pure, pure_bind, mem_support_bind_iff, mem_support_pure_iff] at hp
-        rcases hp with ⟨_, _, _, _, _, _, rfl⟩
-        refine ⟨{ hLen.mono (Nat.le_succ used) with
-          spks_lt := fun x hx => (List.mem_cons.mp hx).elim (by rintro rfl; exact ⟨u.isLt, j.isLt⟩) (hLen.spks_lt x)
-          spks_nd := List.nodup_cons.mpr ⟨fun hMem => by
-            rcases List.mem_map.mp hMem with ⟨e, he, heEq⟩
-            exact Bool.false_ne_true (hAny ▸ List.any_eq_true.mpr ⟨e, he, by simp [heEq]⟩), hLen.spks_nd⟩ },
-          fun x hx => (List.mem_cons.mp hx).elim (by rintro rfl; exact ⟨u.isLt, j.isLt, rfl, rfl⟩) (hSpk x)⟩
-    · simp only [hAny, ↓reduceIte, StateT.run_pure] at hp
-      exact hPure _ _ hp
-  | revealSpkSk u j =>
-    intro p hp; dsimp only [hndlKemHybridImpl, pqxdhKeyIndImpl] at hp; simp only [StateT.run_bind,
-      StateT.run_get, pure_bind] at hp
-    cases hf : st.spkBundles.find? (fun (idx, _) => idx == (u.val, j.val)) with
-    | none =>
-      simp only [hf, StateT.run_pure] at hp
-      exact hPure _ _ hp
-    | some _ =>
-      simp only [hf, StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind, mem_support_pure_iff] at hp; subst hp
-      have hFst : (st.spkBundles.map (fun (idx, b) =>
-          if idx == (u.val, j.val) then (idx, { b with revealed := true }) else (idx, b))).map Prod.fst =
-          st.spkBundles.map Prod.fst := by
-        rw [List.map_map]; exact List.map_congr_left fun x _ => by dsimp only [Function.comp_def]; split_ifs <;> rfl
-      exact ⟨{ hLen.mono (Nat.le_succ used) with
-          spks_lt := fun x hx => by rcases List.mem_map.mp hx with ⟨y, hy, rfl⟩; split_ifs <;> exact hLen.spks_lt y hy
-          spks_nd := hFst ▸ hLen.spks_nd },
-        fun x hx => by rcases List.mem_map.mp hx with ⟨y, hy, rfl⟩; split_ifs <;> exact hSpk y hy⟩
-  | roQuery _ | revealDhSecrets =>
-    intro p hp; simp only [hndlKemHybridImpl, pqxdhKeyIndImpl, StateT.run_bind, StateT.run_get,
-      Bool.not_false, Bool.false_eq_true, ↓reduceIte, StateT.run_pure, pure_bind] at hp; exact hPure _ _ hp
-  | initPrin u =>
-    intro p hp; dsimp only [hndlKemHybridImpl, pqxdhKeyIndImpl1KeyReal] at hp; simp only [StateT.run_bind,
-      StateT.run_get, pure_bind] at hp
-    cases hA : st.principals.any (fun (idx, _) => idx == u.val)
-    · simp only [hA, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_monadLift, monadLift_self,
-        StateT.run_set, StateT.run_pure, bind_assoc, pure_bind, mem_support_bind_iff, mem_support_pure_iff] at hp
-      rcases hp with ⟨_, _, rfl⟩
-      exact ⟨{ hLen.mono (Nat.le_succ used) with
-        prins_lt := fun x hx => (List.mem_cons.mp hx).elim (by rintro rfl; exact u.isLt) (hLen.prins_lt x)
-        prins_nd := List.nodup_cons.mpr ⟨fun hMem => by
-          rcases List.mem_map.mp hMem with ⟨e, he, hEq⟩
-          exact Bool.false_ne_true (hA ▸ List.any_eq_true.mpr ⟨e, he, by simp [hEq]⟩), hLen.prins_nd⟩ }, hSpk⟩
-    · simp only [hA, ↓reduceIte, StateT.run_pure] at hp
-      exact hPure _ _ hp
-  | corruptIK u =>
-    intro p hp; dsimp only [hndlKemHybridImpl, pqxdhKeyIndImpl] at hp; simp only [StateT.run_bind,
-      StateT.run_get, pure_bind] at hp
-    cases hf : st.principals.find? (fun (idx, _) => idx == u.val) with
-    | none =>
-      simp only [hf, StateT.run_pure] at hp
-      exact hPure _ _ hp
-    | some _ =>
-      simp only [hf, StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind, mem_support_pure_iff] at hp; subst hp
-      exact ⟨{ hLen.mono (Nat.le_succ used) with
-        prins_lt := fun x hx => by rcases List.mem_map.mp hx with ⟨y, hy, rfl⟩; split_ifs <;> exact hLen.prins_lt y hy
-        prins_nd := by
-          rw [List.map_map]
-          convert hLen.prins_nd using 1
-          exact List.map_congr_left fun x _ =>
-            by dsimp; split_ifs <;> rfl }, hSpk⟩
-  | genOPK u j o =>
-    intro p hp; dsimp only [hndlKemHybridImpl, pqxdhKeyIndImpl] at hp; simp only [StateT.run_bind,
-      StateT.run_get, pure_bind] at hp
-    cases hA : st.opkEntries.any (fun (idx, _) => idx == (u.val, j.val, o.val))
-    · simp only [hA, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_monadLift, monadLift_self,
-        StateT.run_set, StateT.run_pure, bind_assoc, pure_bind, mem_support_bind_iff, mem_support_pure_iff] at hp
-      rcases hp with ⟨_, _, rfl⟩
-      exact ⟨{ hLen.mono (Nat.le_succ used) with
-        opks_lt :=
-          fun x hx => (List.mem_cons.mp hx).elim (by rintro rfl; exact ⟨u.isLt, j.isLt, o.isLt⟩) (hLen.opks_lt x)
-        opks_nd := List.nodup_cons.mpr ⟨fun hMem => by
-          rcases List.mem_map.mp hMem with ⟨e, he, hEq⟩
-          exact Bool.false_ne_true (hA ▸ List.any_eq_true.mpr ⟨e, he, by simp [hEq]⟩), hLen.opks_nd⟩ }, hSpk⟩
-    · simp only [hA, ↓reduceIte, StateT.run_pure] at hp
-      exact hPure _ _ hp
-  | testSession sid =>
-    intro p hp; dsimp only [hndlKemHybridImpl, pqxdhKeyIndImpl] at hp; simp only [StateT.run_bind,
-      StateT.run_get, pure_bind] at hp
-    cases hT : isKeyIndSessionTestable st sid
-    · simp only [hT, Bool.not_false, ↓reduceIte, StateT.run_pure] at hp
-      exact hPure _ _ hp
-    · simp only [hT, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hp
-      cases hf1 : st.sessions.find? (fun e => e.sid == sid) with
-      | some _ =>
-        simp only [hf1, StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind,
-          mem_support_pure_iff] at hp; subst hp
-        exact ⟨{ hLen.mono (Nat.le_succ used) with
-          sess_slot :=
-            fun s hs => by rcases List.mem_map.mp hs with ⟨y, hy, rfl⟩; split_ifs <;> exact hLen.sess_slot y hy
-          sess_nd := by
-            rw [List.map_map]
-            convert hLen.sess_nd using 1
-            exact List.map_congr_left fun x _ =>
-              by dsimp; split_ifs <;> rfl }, hSpk⟩
-      | none =>
-        simp only [hf1] at hp
-        cases hf2 : st.respSessions.find? (fun r => r.sid == sid) with
-        | none =>
-          simp only [hf2, StateT.run_pure] at hp
-          exact hPure _ _ hp
-        | some _ =>
-          simp only [hf2, StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind,
-            mem_support_pure_iff] at hp; subst hp
-          exact ⟨{ hLen.mono (Nat.le_succ used) with
-            resp_slot :=
-              fun r hr => by rcases List.mem_map.mp hr with ⟨y, hy, rfl⟩; split_ifs <;> exact hLen.resp_slot y hy
-            resp_nd := by
-              rw [List.map_map]
-              convert hLen.resp_nd using 1
-              exact List.map_congr_left fun x _ =>
-                by dsimp; split_ifs <;> rfl
-            resp_used :=
-              fun r hr =>
-                by rcases List.mem_map.mp hr with ⟨y, hy, rfl⟩; split_ifs <;> exact hLen.resp_used y hy }, hSpk⟩
-  | revealSessionKey sid =>
-    intro p hp; dsimp only [hndlKemHybridImpl, pqxdhKeyIndImpl] at hp; simp only [StateT.run_bind,
-      StateT.run_get, pure_bind] at hp
-    cases hf1 : st.sessions.find? (fun e => e.sid == sid) with
-    | some e =>
-      simp only [hf1] at hp; cases ht : e.tested
-      · simp only [ht, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_set, StateT.run_pure,
-          pure_bind, mem_support_pure_iff] at hp
-        subst hp
-        exact ⟨{ hLen.mono (Nat.le_succ used) with
-          sess_slot :=
-            fun s hs => by rcases List.mem_map.mp hs with ⟨y, hy, rfl⟩; split_ifs <;> exact hLen.sess_slot y hy
-          sess_nd := by
-            rw [List.map_map]
-            convert hLen.sess_nd using 1
-            exact List.map_congr_left fun x _ =>
-              by dsimp; split_ifs <;> rfl }, hSpk⟩
-      · simp only [ht, ↓reduceIte, StateT.run_pure] at hp
-        exact hPure _ _ hp
-    | none =>
-      simp only [hf1] at hp
-      cases hf2 : st.respSessions.find? (fun r => r.sid == sid) with
-      | none =>
-        simp only [hf2, StateT.run_pure] at hp
-        exact hPure _ _ hp
-      | some r =>
-        simp only [hf2] at hp; cases ht : r.tested
-        · simp only [ht, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_set,
-            StateT.run_pure, pure_bind, mem_support_pure_iff] at hp
-          subst hp
-          exact ⟨{ hLen.mono (Nat.le_succ used) with
-            resp_slot :=
-              fun r hr => by rcases List.mem_map.mp hr with ⟨y, hy, rfl⟩; split_ifs <;> exact hLen.resp_slot y hy
-            resp_nd := by
-              rw [List.map_map]
-              convert hLen.resp_nd using 1
-              exact List.map_congr_left fun x _ =>
-                by dsimp; split_ifs <;> rfl
-            resp_used :=
-              fun r hr =>
-                by rcases List.mem_map.mp hr with ⟨y, hy, rfl⟩; split_ifs <;> exact hLen.resp_used y hy }, hSpk⟩
-        · simp only [ht, ↓reduceIte, StateT.run_pure] at hp
-          exact hPure _ _ hp
-  | registerKey sk =>
-    intro p hp; dsimp only [hndlKemHybridImpl, pqxdhKeyIndImpl,
-      registerAdvKey] at hp; simp only [StateT.run_bind, StateT.run_get, pure_bind] at hp
-    cases hL : (sk.length != 32)
-    · simp only [hL, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_set, StateT.run_pure,
-        pure_bind, mem_support_pure_iff] at hp
-      subst hp
-      exact ⟨{ hLen.mono (Nat.le_succ used) with adv_len := by simp; have := hLen.adv_len; omega }, hSpk⟩
-    · simp only [hL, ↓reduceIte, StateT.run_pure] at hp
-      exact hPure _ _ hp
+      simp only [hSlot] at hp
+      cases hDec : P.kemDecaps bP.2.pqspkSk hdr.kemCt with
+      | none => supp_solve [hDec, mem_support_pure_iff]
+      | some _ => simp only [hDec] at hp; exact kemHybAcceptRec_preserves_inv P tbl used (.recvNoOPK kB j l) kP.2 bP.2 none hdr st st1 hSpk rfl hLenR _ hp
+  | initPrin _ | corruptIK _ | genSPK _ _ | genOPK _ _ _ | testSession _ | roQuery _
+  | revealDhSecrets | revealSessionKey _ | registerKey _ | revealSpkSk _ _ =>
+    exact fun _ hp => commonStep_preserves_invs P kVal tbl _ st hLen hSpk trivial hp
 
-set_option maxHeartbeats 600000 in
-/-- Step simulation of `kemCcaInitStepPrim` against `hndlKemHybridInitiate` (parametrized by
-`bChal : Bool`, targeting hybrid `k.val` when `bChal = true` and `k.val + 1` when `bChal = false`). -/
-private theorem kemCcaInitStepPrim_sim_mask {S : Setup} (P : Primitives)
-    (b : QueryBudget) (tbl : HndlTables S) (k : Fin (S.N_spk_tot * S.N_send_tot))
-    (bChal : Bool) (ss0 ctStar : Bytes)
-    (hEncStar : kemEncAt P tbl (pairUnflat S k).1 (pairUnflat S k).2 = some (ss0, ctStar))
-    (ekPks : Fin S.N_send_tot → Bytes)
-    (kemEncs : Fin (S.N_spk_tot * S.N_send_tot) → Option (Bytes × Bytes))
-    (hEk : ∀ s, ekPks s = P.x25519Base (tbl.ekSks s))
-    (hEncNe : ∀ idx : Fin (S.N_spk_tot * S.N_send_tot), idx ≠ k →
-      kemEncs idx = kemEncAt P tbl (pairUnflat S idx).1 (pairUnflat S idx).2)
-    (hEncEq : kemEncs k = some (if bChal then ss0 else tbl.randSs k, ctStar))
-    (decImpl : QueryImpl kemCcaSpec ProbComp)
-    (sid : SessionId S) (u : Fin S.N_id) (sSlot : Fin S.N_send_tot) (bundle : PreKeyBundleInput)
-    (used : ℕ) (hUsed : used ≤ b.q_total) (st : KeyIndState S) (hInv : KemHybInv S tbl used st) :
+private structure CcaCtx (S : Setup) where
+  P        : Primitives
+  b        : QueryBudget
+  tbl      : HndlTables S
+  k        : Fin (S.N_spk_tot * S.N_send_tot)
+  bChal    : Bool
+  ss0      : Bytes
+  ctStar   : Bytes
+  kemKeys  : KemKeysFn S
+  ekPks    : EkVecFn S
+  kemEncs  : PairVecFn S (Option (Bytes × Bytes))
+  hNoBad   : badHndlTable P tbl = false
+  hEncStar : kemEncAt P tbl (pairUnflat S k).1 (pairUnflat S k).2 = some (ss0, ctStar)
+  hDecStar : bChal = true → P.kemDecaps (tbl.kemKeys (pairUnflat S k).1).2 ctStar = some ss0
+  hPk      : ∀ bIdx, (kemKeys bIdx).1 = (tbl.kemKeys bIdx).1
+  hSkNe    : ∀ bIdx, bIdx ≠ (pairUnflat S k).1 → (kemKeys bIdx).2 = (tbl.kemKeys bIdx).2
+  hSkStar  : (kemKeys (pairUnflat S k).1).2 = []
+  hEk      : ∀ s, ekPks s = P.x25519Base (tbl.ekSks s)
+  hEncNe   : ∀ idx, idx ≠ k → kemEncs idx = kemEncAt P tbl (pairUnflat S idx).1 (pairUnflat S idx).2
+  hEncEq   : kemEncs k = some (if bChal then ss0 else tbl.randSs k, ctStar)
+  hCt      : ∀ bIdx sSlot, (kemEncs (pairFlatIdx S bIdx sSlot)).map Prod.snd = kemCtAt P tbl bIdx sSlot
+
+private abbrev CcaCtx.bStar {S : Setup} (c : CcaCtx S) : Fin S.N_spk_tot := (pairUnflat S c.k).1
+private abbrev CcaCtx.ssStar {S : Setup} (c : CcaCtx S) : Bytes := if c.bChal then c.ss0 else c.tbl.randSs c.k
+private abbrev CcaCtx.kTarget {S : Setup} (c : CcaCtx S) : ℕ := if c.bChal then c.k.val else c.k.val + 1
+private abbrev CcaCtx.decImpl {S : Setup} (c : CcaCtx S) : QueryImpl kemCcaSpec ProbComp :=
+  fun (.decaps ct) => if ct == c.ctStar || ct.length != kyberCtLen then pure none
+    else pure (c.P.kemDecaps (c.tbl.kemKeys c.bStar).2 ct)
+private theorem CcaCtx.hNoCt {S : Setup} (c : CcaCtx S) : hasCtCollision c.P c.tbl = false :=
+  ((badHndlTable_eq_false_iff c.P c.tbl).mp c.hNoBad).2.2
+
+private theorem kemCcaInit_dhTail_sim_mask {S : Setup} (P : Primitives)
+    (bStar : Fin S.N_spk_tot) (decImpl : QueryImpl kemCcaSpec ProbComp)
+    (sid : SessionId S) (uEntry : PrincipalEntry) (bundle : PreKeyBundleInput)
+    (ekASk ekAPk : Bytes) (hEk : ekAPk = P.x25519Base ekASk) (ss kemCt : Bytes)
+    (st : KeyIndState S) {used : ℕ} (hLenM : StateLenInv S used (maskPqspkSk S bStar st)) :
     simulateQ (primBaseImpl P + decImpl)
-      (kemCcaInitStepPrim S b tbl.ekSks ekPks kemEncs tbl.randSs k.val sid u sSlot bundle
-        (maskPqspkSk S (pairUnflat S k).1 st)) =
-      (fun p => (p.1, maskPqspkSk S (pairUnflat S k).1 p.2)) <$>
-        (hndlKemHybridInitiate S P (if bChal then k.val else k.val + 1) tbl sid u sSlot bundle).run st := by
-  let bStar := (pairUnflat S k).1
-  have hLenM : StateLenInv S used (maskPqspkSk S bStar st) := maskPqspkSk_stateLenInv bStar hInv.1
-  have hLenA : (maskPqspkSk S bStar st).advKeys.length ≤ b.q_total :=
-    hLenM.adv_len.trans hUsed
+      (primChalQ (C := kemCcaSpec) (.x25519 uEntry.secIKA0 bundle.spkB) >>= fun dh1 =>
+       primChalQ (.x25519 ekASk bundle.ikB) >>= fun dh2 =>
+       primChalQ (.x25519 ekASk bundle.spkB) >>= fun dh3 =>
+       (match bundle.opkB? with
+        | none => pure none
+        | some (_, opkPk) => primChalQ (.x25519 ekASk opkPk) >>= fun dh4 => pure (some dh4)) >>= fun dh4? =>
+       primChalQ (.hkdfDerive96 (buildSecrets dh1 dh2 dh3 dh4? ss)) >>= fun drKeyReal =>
+       finishInitiatePrim S sid uEntry bundle ekASk ekAPk kemCt drKeyReal (maskPqspkSk S bStar st)) =
+    (fun p => (p.1, maskPqspkSk S bStar p.2)) <$>
+      finishInitiateProb S P sid uEntry bundle ekASk kemCt
+        (P.hkdfDerive96 (buildSecrets (P.x25519 uEntry.secIKA0 bundle.spkB)
+          (P.x25519 ekASk bundle.ikB) (P.x25519 ekASk bundle.spkB)
+          (bundle.opkB?.map fun (_, opkPk) => P.x25519 ekASk opkPk) ss)) st := by
+  rw [simulateQ_bind, (SimPure.primQ P _).1 decImpl, pure_bind,
+    simulateQ_bind, (SimPure.primQ P _).1 decImpl, pure_bind,
+    simulateQ_bind, (SimPure.primQ P _).1 decImpl, pure_bind, simulateQ_bind,
+    show simulateQ (primBaseImpl P + decImpl) (match bundle.opkB? with
+      | none => pure (none : Option Bytes)
+      | some (_, opkPk) => primChalQ (C := kemCcaSpec) (.x25519 ekASk opkPk) >>= fun dh4 => pure (some dh4)) =
+      pure (bundle.opkB?.map fun (_, opkPk) => P.x25519 ekASk opkPk) by
+      cases bundle.opkB? <;> [simp; (rw [simulateQ_bind, (SimPure.primQ P _).1 decImpl, pure_bind, simulateQ_pure]; rfl)],
+    pure_bind, simulateQ_bind, (SimPure.primQ P _).1 decImpl, pure_bind,
+    (finishInitiatePrim_simProb P sid uEntry bundle ekASk ekAPk kemCt hEk _ (maskPqspkSk S bStar st) hLenM).1 decImpl]
+  exact finishInitiateProb_maskPqspkSk P bStar sid uEntry bundle ekASk kemCt _ st
+
+/-- Step simulation of `kemCcaInitStepPrim` against `hndlKemHybridInitiate`. -/
+private theorem kemCcaInitStepPrim_sim_mask {S : Setup} (c : CcaCtx S)
+    (sid : SessionId S) (u : Fin S.N_id) (sSlot : Fin S.N_send_tot) (bundle : PreKeyBundleInput)
+    (used : ℕ) (hUsed : used ≤ c.b.q_total) (st : KeyIndState S) (hInv : KemHybInv S c.tbl used st) :
+    simulateQ (primBaseImpl c.P + c.decImpl)
+      (kemCcaInitStepPrim S c.b c.tbl.ekSks c.ekPks c.kemEncs c.tbl.randSs c.k.val sid u sSlot bundle
+        (maskPqspkSk S c.bStar st)) =
+      (fun p => (p.1, maskPqspkSk S c.bStar p.2)) <$>
+        (hndlKemHybridInitiate S c.P c.kTarget c.tbl sid u sSlot bundle).run st := by
+  have hLenM : StateLenInv S used (maskPqspkSk S c.bStar st) := maskPqspkSk_stateLenInv c.bStar hInv.1
   unfold kemCcaInitStepPrim hndlKemHybridInitiate
-  simp only [StateT.run_bind, StateT.run_get, pure_bind]
-  change simulateQ (primBaseImpl P + decImpl)
-      (if st.sessions.any (fun e => e.sid == sid) then
-        pure (KeyIndResponse.noneResp, maskPqspkSk S bStar st) else _) = _
-  cases hAny : st.sessions.any (fun e => e.sid == sid)
-  · simp only [Bool.false_eq_true, ↓reduceIte]
-    dsimp only [maskPqspkSk]
-    cases hPrin : st.principals.find? (fun (idx, _) => idx == u.val) with
+  simp only [StateT.run_bind, StateT.run_get, pure_bind]; dsimp only [maskPqspkSk]
+  by_cases hAny : st.sessions.any (fun e => e.sid == sid) = true
+  · simp only [hAny, ↓reduceIte, simulateQ_pure, StateT.run_pure, map_pure]
+  · simp only [Bool.eq_false_iff.mpr hAny, Bool.false_eq_true, ↓reduceIte]
+    cases st.principals.find? (fun (idx, _) => idx == u.val) with
     | none => simp
     | some uP =>
       simp only [simulateQ_bind]
-      have hSpkTake : (st.spkBundles.map (maskSpkEntry S bStar)).length ≤ S.N_spk_tot := by
+      have hSpkTake : (st.spkBundles.map (maskSpkEntry S c.bStar)).length ≤ S.N_spk_tot := by
         simpa [maskPqspkSk] using hLenM.spks_len
       rw [List.take_of_length_le hInv.1.prins_len, List.take_of_length_le hSpkTake,
-        List.take_of_length_le hInv.1.opks_len, List.take_of_length_le (hInv.1.adv_len.trans hUsed)]
-      rw [(koskBundleOkPrim_simPure P _ _ _ _ bundle).1 decImpl, pure_bind]
-      have hKoskEq : koskBundleOk P st.principals (st.spkBundles.map (maskSpkEntry S bStar))
-          st.opkEntries st.advKeys bundle =
-          koskBundleOk P st.principals st.spkBundles st.opkEntries st.advKeys bundle :=
-        koskBundleOk_maskPqspkSk P bStar st bundle
-      rw [hKoskEq]
-      cases hKosk : koskBundleOk P st.principals st.spkBundles st.opkEntries st.advKeys bundle
-      · simp
-      · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, simulateQ_bind]
-        rw [(resolveSigPkPrim_simPure P _ bundle.ikB).1 decImpl, pure_bind,
-          (SimPure.primQ P _).1 decImpl, pure_bind,
-          (SimPure.primQ P _).1 decImpl, pure_bind]
-        dsimp only [evalPrim]
-        by_cases hSig : (P.sigVerify (resolveSigPk P st.principals bundle.ikB)
-            (encodeEC bundle.spkB) bundle.spkSig &&
-            P.sigVerify (resolveSigPk P st.principals bundle.ikB)
-              (encodeKEM bundle.pqspkB) bundle.pqspkSig) = false
-        · simp [hSig]
-        · have hSigT : (P.sigVerify (resolveSigPk P st.principals bundle.ikB)
-              (encodeEC bundle.spkB) bundle.spkSig &&
-              P.sigVerify (resolveSigPk P st.principals bundle.ikB)
-                (encodeKEM bundle.pqspkB) bundle.pqspkSig) = true :=
-            Bool.eq_true_of_not_eq_false hSig
-          simp only [hSigT, Bool.not_true, Bool.false_eq_true, ↓reduceIte, simulateQ_bind]
-          rw [findHonestBundleIdx_maskPqspkSk]
-          have hTailSim : ∀ ss kemCt,
-              simulateQ (primBaseImpl P + decImpl)
-                (primChalQ (C := kemCcaSpec) (.x25519 uP.2.secIKA0 bundle.spkB) >>= fun dh1 =>
-                 primChalQ (.x25519 (tbl.ekSks sSlot) bundle.ikB) >>= fun dh2 =>
-                 primChalQ (.x25519 (tbl.ekSks sSlot) bundle.spkB) >>= fun dh3 =>
-                 (match bundle.opkB? with
-                  | none => pure none
-                  | some (_, opkPk) =>
-                    primChalQ (.x25519 (tbl.ekSks sSlot) opkPk) >>= fun dh4 => pure (some dh4)) >>= fun dh4? =>
-                 primChalQ (.hkdfDerive96 (buildSecrets dh1 dh2 dh3 dh4? ss)) >>= fun drKeyReal =>
-                 finishInitiatePrim S sid uP.2 bundle (tbl.ekSks sSlot) (ekPks sSlot) kemCt drKeyReal
-                   (maskPqspkSk S bStar st)) =
-              (fun p => (p.1, maskPqspkSk S bStar p.2)) <$>
-                finishInitiateProb S P sid uP.2 bundle (tbl.ekSks sSlot) kemCt
-                  (P.hkdfDerive96 (buildSecrets (P.x25519 uP.2.secIKA0 bundle.spkB)
-                    (P.x25519 (tbl.ekSks sSlot) bundle.ikB) (P.x25519 (tbl.ekSks sSlot) bundle.spkB)
-                    (bundle.opkB?.map fun (_, opkPk) => P.x25519 (tbl.ekSks sSlot) opkPk) ss)) st := by
-            intro ss kemCt
-            rw [simulateQ_bind, (SimPure.primQ P _).1 decImpl, pure_bind,
-              simulateQ_bind, (SimPure.primQ P _).1 decImpl, pure_bind,
-              simulateQ_bind, (SimPure.primQ P _).1 decImpl, pure_bind]
-            have hDh4 : simulateQ (primBaseImpl P + decImpl)
-                (match bundle.opkB? with
-                 | none => pure (none : Option Bytes)
-                 | some (_, opkPk) => primChalQ (C := kemCcaSpec) (.x25519 (tbl.ekSks sSlot) opkPk) >>=
-                   fun dh4 => pure (some dh4)) =
-                pure (bundle.opkB?.map fun (_, opkPk) => P.x25519 (tbl.ekSks sSlot) opkPk) := by
-              cases bundle.opkB? with
-              | none => simp
-              | some p =>
-                rw [simulateQ_bind, (SimPure.primQ P _).1 decImpl, pure_bind, simulateQ_pure]
-                rfl
-            rw [simulateQ_bind, hDh4, pure_bind,
-              simulateQ_bind, (SimPure.primQ P _).1 decImpl, pure_bind]
-            rw [(finishInitiatePrim_simProb P sid uP.2 bundle (tbl.ekSks sSlot) (ekPks sSlot)
-              kemCt (hEk sSlot) _ (maskPqspkSk S bStar st) hLenM).1 decImpl]
-            exact finishInitiateProb_maskPqspkSk P bStar sid uP.2 bundle (tbl.ekSks sSlot) kemCt _ st
-          cases hHon : findHonestBundleIdx S st.spkBundles bundle.pqspkB with
-          | none =>
-            dsimp only
-            simp only [simulateQ_bind, simulateQ_embedUnifTo, StateT.run_bind,
-              StateT.run_monadLift, monadLift_self, map_bind, bind_assoc]
-            refine bind_congr fun coins => ?_
-            rw [(SimPure.primQ (C := kemCcaSpec) P (.kemEncaps bundle.pqspkB coins)).1 decImpl,
-              pure_bind]
-            dsimp only [evalPrim]
-            cases hEnc : P.kemEncaps bundle.pqspkB coins with
-            | none => simp [hEnc]
+        List.take_of_length_le hInv.1.opks_len, List.take_of_length_le (hInv.1.adv_len.trans hUsed),
+        (koskBundleOkPrim_simPure c.P _ _ _ _ bundle).1 c.decImpl, pure_bind]
+      have hPred := maskPqspkSk_pred_eq c.P c.bStar st bundle bundle.pqspkB (0, 0)
+      rw [show koskBundleOk c.P st.principals (st.spkBundles.map (maskSpkEntry S c.bStar))
+            st.opkEntries st.advKeys bundle = _ from hPred.1]
+      cases koskBundleOk c.P st.principals st.spkBundles st.opkEntries st.advKeys bundle; · simp
+      simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, simulateQ_bind]
+      rw [(resolveSigPkPrim_simPure c.P _ bundle.ikB).1 c.decImpl, pure_bind,
+        (SimPure.primQ c.P _).1 c.decImpl, pure_bind, (SimPure.primQ c.P _).1 c.decImpl, pure_bind]
+      dsimp only [evalPrim]
+      by_cases hSig : (c.P.sigVerify (resolveSigPk c.P st.principals bundle.ikB) (encodeEC bundle.spkB) bundle.spkSig &&
+          c.P.sigVerify (resolveSigPk c.P st.principals bundle.ikB) (encodeKEM bundle.pqspkB) bundle.pqspkSig) = true
+      swap
+      · simp only [Bool.eq_false_iff.mpr hSig, Bool.not_false, ↓reduceIte, simulateQ_pure, StateT.run_pure, map_pure]
+      · simp only [hSig, Bool.not_true, Bool.false_eq_true, ↓reduceIte, simulateQ_bind]; rw [hPred.2.2.1]
+        have hDone : ∀ ss kemCt, _ := fun ss kemCt =>
+          (kemCcaInit_dhTail_sim_mask c.P c.bStar c.decImpl sid uP.2 bundle (c.tbl.ekSks sSlot) (c.ekPks sSlot)
+            (c.hEk sSlot) ss kemCt st hLenM).trans
+            (congrArg _ (finishInitiateProb_eq_stateT_match c.P sid uP.2 bundle (c.tbl.ekSks sSlot) kemCt _ st))
+        cases hHon : findHonestBundleIdx S st.spkBundles bundle.pqspkB with
+        | none =>
+          dsimp only; simp only [simulateQ_bind, simulateQ_embedUnifTo, StateT.run_bind,
+            StateT.run_monadLift, monadLift_self, map_bind, bind_assoc, pure_bind]
+          refine bind_congr fun coins => ?_
+          rw [(SimPure.primQ (C := kemCcaSpec) c.P (.kemEncaps bundle.pqspkB coins)).1 c.decImpl, pure_bind]
+          dsimp only [evalPrim]
+          cases c.P.kemEncaps bundle.pqspkB coins with | none => simp | some res => exact hDone res.1 res.2
+        | some bIdx =>
+          dsimp only; let idx := pairFlatIdx S bIdx sSlot
+          rw [show c.P.kemEncaps bundle.pqspkB (c.tbl.kemCoins idx) = kemEncAt c.P c.tbl bIdx sSlot by
+            unfold kemEncAt; rw [pqspkB_eq_tbl_of_findHonestBundleIdx hInv.2 hHon]]
+          by_cases hIdx : idx = c.k
+          · have hPair : bIdx = c.bStar ∧ sSlot = (pairUnflat S c.k).2 := by
+              have h1 := congrArg (pairUnflat S) hIdx; rw [pairUnflat_pairFlatIdx] at h1; exact Prod.ext_iff.mp h1
+            have hAt : kemEncAt c.P c.tbl bIdx sSlot = some (c.ss0, c.ctStar) := by
+              rw [hPair.1, hPair.2]; exact c.hEncStar
+            rw [show c.kemEncs idx = some (c.ssStar, c.ctStar) from hIdx ▸ c.hEncEq, hAt]
+            have hNotLt : ¬ (pairFlatIdx S bIdx sSlot).val < c.k.val := by rw [← hIdx]; omega
+            cases hcB : c.bChal
+            · have hLt1 : (pairFlatIdx S bIdx sSlot).val < c.k.val + 1 := by rw [← hIdx]; omega
+              simp only [CcaCtx.ssStar, CcaCtx.kTarget, hcB, Bool.false_eq_true, ↓reduceIte, simulateQ_pure,
+                pure_bind, hNotLt, hLt1, show c.tbl.randSs (pairFlatIdx S bIdx sSlot) = c.tbl.randSs c.k from congrArg c.tbl.randSs hIdx]
+              exact hDone (c.tbl.randSs c.k) c.ctStar
+            · simp only [CcaCtx.ssStar, CcaCtx.kTarget, hcB, ↓reduceIte, simulateQ_pure, pure_bind, hNotLt]
+              exact hDone c.ss0 c.ctStar
+          · have hRedEnc : c.kemEncs idx = kemEncAt c.P c.tbl bIdx sSlot := by
+              have h1 := c.hEncNe idx hIdx; dsimp only [idx] at h1 ⊢; rwa [pairUnflat_pairFlatIdx] at h1
+            rw [hRedEnc]
+            cases kemEncAt c.P c.tbl bIdx sSlot with
+            | none => simp
             | some res =>
-              rcases res with ⟨ss0, ct⟩
-              simp only [hEnc, pure_bind]
-              exact (hTailSim ss0 ct).trans
-                (congrArg _ (finishInitiateProb_eq_stateT_match P sid uP.2 bundle (tbl.ekSks sSlot) ct _ st))
-          | some bIdx =>
-            dsimp only
-            have hBundlePk : bundle.pqspkB = (tbl.kemKeys bIdx).1 := by
-              unfold findHonestBundleIdx at hHon
-              cases hFindB : st.spkBundles.find? (fun (_, b) => b.pqspkPk == bundle.pqspkB) with
-              | none => simp [hFindB] at hHon
-              | some x =>
-                simp only [hFindB] at hHon
-                have hMem := List.mem_of_find?_eq_some hFindB
-                have hPred := List.find?_some hFindB
-                have hPkEq : x.2.pqspkPk = bundle.pqspkB := beq_iff_eq.mp hPred
-                obtain ⟨hu, hj, hTablePk, _⟩ := hInv.2 x hMem
-                have hlt : x.1.1 < S.N_id ∧ x.1.2 < S.N_recv := ⟨hu, hj⟩
-                split_ifs at hHon with h
-                · injection hHon with hHon
-                  rw [← hPkEq, hTablePk, hHon]
-                · exact absurd hlt h
-            let idx := pairFlatIdx S bIdx sSlot
-            have hEncReal : P.kemEncaps bundle.pqspkB (tbl.kemCoins idx) =
-                kemEncAt P tbl bIdx sSlot := by
-              unfold kemEncAt
-              rw [hBundlePk]
-            rw [hEncReal]
-            by_cases hIdx : idx = k
-            · have hPair : bIdx = (pairUnflat S k).1 ∧ sSlot = (pairUnflat S k).2 := by
-                have h1 : pairUnflat S idx = pairUnflat S k := congrArg (pairUnflat S) hIdx
-                rw [pairUnflat_pairFlatIdx] at h1
-                exact Prod.ext_iff.mp h1
-              have hAt : kemEncAt P tbl bIdx sSlot = some (ss0, ctStar) := by
-                rw [hPair.1, hPair.2]
-                exact hEncStar
-              have hRedEnc : kemEncs idx = some (if bChal then ss0 else tbl.randSs k, ctStar) := by
-                rw [hIdx]
-                exact hEncEq
-              rw [hRedEnc, hAt]
-              have hLtFalse : ¬ (pairFlatIdx S bIdx sSlot).val < k.val := by
-                change ¬ idx.val < k.val
-                rw [hIdx]
-                omega
-              cases bChal
-              · have hLtTrue : (pairFlatIdx S bIdx sSlot).val < k.val + 1 := by
-                  change idx.val < k.val + 1
-                  rw [hIdx]
-                  omega
-                simp only [Bool.false_eq_true, ↓reduceIte, simulateQ_pure, pure_bind,
-                  hLtFalse, hLtTrue]
-                have hRandEq : tbl.randSs (pairFlatIdx S bIdx sSlot) = tbl.randSs k :=
-                  congrArg tbl.randSs hIdx
-                rw [hRandEq]
-                exact (hTailSim (tbl.randSs k) ctStar).trans
-                  (congrArg _ (finishInitiateProb_eq_stateT_match P sid uP.2 bundle (tbl.ekSks sSlot) ctStar _ st))
-              · simp only [↓reduceIte, simulateQ_pure, pure_bind, hLtFalse]
-                exact (hTailSim ss0 ctStar).trans
-                  (congrArg _ (finishInitiateProb_eq_stateT_match P sid uP.2 bundle (tbl.ekSks sSlot) ctStar _ st))
-            · have hRedEnc : kemEncs idx = kemEncAt P tbl bIdx sSlot := by
-                have h1 := hEncNe idx hIdx
-                rwa [pairUnflat_pairFlatIdx] at h1
-              rw [hRedEnc]
-              cases hAt : kemEncAt P tbl bIdx sSlot with
-              | none => simp
-              | some res =>
-                simp only [simulateQ_pure, pure_bind]
-                have hNeVal : idx.val ≠ k.val := fun hv => hIdx (Fin.ext hv)
-                have hIff : (idx.val < (if bChal then k.val else k.val + 1)) ↔ (idx.val < k.val) := by
-                  cases bChal
-                  · simp
-                    omega
-                  · simp
-                have hSsEq : (if idx.val < k.val then tbl.randSs idx else res.1) =
-                    (if idx.val < (if bChal then k.val else k.val + 1) then tbl.randSs idx else res.1) := by
-                  by_cases hlt : idx.val < k.val
-                  · simp [hlt, hIff.mpr hlt]
-                  · simp [hlt, mt hIff.mp hlt]
-                rw [hSsEq]
-                exact (hTailSim _ res.2).trans
-                  (congrArg _ (finishInitiateProb_eq_stateT_match P sid uP.2 bundle (tbl.ekSks sSlot) res.2 _ st))
-  · simp [StateT.run_pure]
-    rfl
+              simp only [simulateQ_pure, pure_bind]
+              have hNeVal : idx.val ≠ c.k.val := fun hv => hIdx (Fin.ext hv)
+              rw [show (if idx.val < c.k.val then c.tbl.randSs idx else res.1) =
+                  (if idx.val < c.kTarget then c.tbl.randSs idx else res.1) by
+                cases hcB : c.bChal
+                · simp only [CcaCtx.kTarget, hcB, Bool.false_eq_true, ↓reduceIte,
+                    show (idx.val < c.k.val + 1) ↔ idx.val < c.k.val by omega]
+                · simp only [CcaCtx.kTarget, hcB, ↓reduceIte]]
+              exact hDone _ res.2
 
 /-- Shared decapsulation-branch match for `acceptOPK` / `acceptNoOPK` in `hndlKemCcaRed`. -/
-private theorem kemCcaAccept_ss_match {S : Setup} (P : Primitives) (tbl : HndlTables S)
-    (k : Fin (S.N_spk_tot * S.N_send_tot)) (bChal : Bool)
-    (ss0 ctStar : Bytes)
-    (hNoCt : hasCtCollision P tbl = false)
-    (hEncStar : kemEncAt P tbl (pairUnflat S k).1 (pairUnflat S k).2 = some (ss0, ctStar))
-    (hDecStar : bChal = true → P.kemDecaps (tbl.kemKeys (pairUnflat S k).1).2 ctStar = some ss0)
-    (kemEncs : Fin (S.N_spk_tot * S.N_send_tot) → Option (Bytes × Bytes))
-    (hCt : ∀ b s, (kemEncs (pairFlatIdx S b s)).map Prod.snd = kemCtAt P tbl b s)
+private theorem kemCcaAccept_ss_match {S : Setup} (c : CcaCtx S)
     (kB : Fin S.N_id) (j : Fin S.N_recv) (bEntry : SpkBundleEntry)
-    (hBEntrySk : bEntry.pqspkSk = (tbl.kemKeys (spkFlatIdx S kB j)).2)
+    (hBEntrySk : bEntry.pqspkSk = (c.tbl.kemKeys (spkFlatIdx S kB j)).2)
     (hdr : HandshakeHdr) (hCtLen : hdr.kemCt.length = kyberCtLen) :
-    let bStar := (pairUnflat S k).1
-    let skStar := (tbl.kemKeys bStar).2
-    let ssStar := if bChal then ss0 else tbl.randSs k
-    let decImpl : QueryImpl kemCcaSpec ProbComp := fun (.decaps ct) =>
-      if ct == ctStar || ct.length != kyberCtLen then pure none else pure (P.kemDecaps skStar ct)
-    let bEntryRed := (maskSpkEntry S bStar ((kB.val, j.val), bEntry)).2
-    simulateQ (primBaseImpl P + decImpl)
-      (match findHonestCtSlotBelowPrecomp S kemEncs k.val (spkFlatIdx S kB j) hdr.kemCt with
-       | some s => pure (some (tbl.randSs (pairFlatIdx S (spkFlatIdx S kB j) s)))
+    simulateQ (primBaseImpl c.P + c.decImpl)
+      (match findHonestCtSlotBelowPrecomp S c.kemEncs c.k.val (spkFlatIdx S kB j) hdr.kemCt with
+       | some s => pure (some (c.tbl.randSs (pairFlatIdx S (spkFlatIdx S kB j) s)))
        | none =>
-         if spkFlatIdx S kB j == bStar && hdr.kemCt == ctStar then pure (some ssStar)
-         else if spkFlatIdx S kB j == bStar then chalQ (C := kemCcaSpec) (.decaps hdr.kemCt)
-         else primChalQ (.kemDecaps bEntryRed.pqspkSk hdr.kemCt)) =
-    pure (match findHonestCtSlotBelow S P tbl (if bChal then k.val else k.val + 1)
-            (spkFlatIdx S kB j) hdr.kemCt with
-          | some s => some (tbl.randSs (pairFlatIdx S (spkFlatIdx S kB j) s))
-          | none   => P.kemDecaps bEntry.pqspkSk hdr.kemCt) := by
-  intro bStar skStar ssStar decImpl bEntryRed
-  rw [findHonestCtSlotBelowPrecomp_eq P tbl kemEncs hCt]
-  have hCtStarAt : kemCtAt P tbl bStar (pairUnflat S k).2 = some ctStar := by
-    unfold kemCtAt
-    rw [hEncStar]
-    rfl
-  have hkVal : (pairFlatIdx S bStar (pairUnflat S k).2).val = k.val :=
-    congrArg Fin.val (pairFlatIdx_pairUnflat S k)
-  by_cases hb : spkFlatIdx S kB j = bStar
-  · by_cases hct : hdr.kemCt = ctStar
-    · have hLtNone : findHonestCtSlotBelow S P tbl k.val (spkFlatIdx S kB j) hdr.kemCt = none := by
-        rw [hb, hct, ← hkVal]
-        exact findHonestCtSlotBelow_lt_of_kemCtAt hNoCt hCtStarAt
-      rw [hLtNone]
-      have hBeq : (spkFlatIdx S kB j == bStar && hdr.kemCt == ctStar) = true := by
-        simp [hb, hct]
-      simp only [hBeq, ↓reduceIte, simulateQ_pure]
-      cases bChal
-      · simp only [Bool.false_eq_true, ↓reduceIte]
-        have hSuccSome : findHonestCtSlotBelow S P tbl (k.val + 1) (spkFlatIdx S kB j) hdr.kemCt =
-            some (pairUnflat S k).2 := by
-          rw [hb, hct, ← hkVal]
-          exact findHonestCtSlotBelow_succ_of_kemCtAt hNoCt hCtStarAt
-        rw [hSuccSome]
-        dsimp only [ssStar]
-        simp only [Bool.false_eq_true, ↓reduceIte, hb]
-        rw [pairFlatIdx_pairUnflat]
-      · simp only [↓reduceIte, hLtNone]
-        have hDec := hDecStar rfl
-        rw [hBEntrySk, hb, hct, hDec]
-        rfl
-    · have hSlotEq : findHonestCtSlotBelow S P tbl (if bChal then k.val else k.val + 1)
-          (spkFlatIdx S kB j) hdr.kemCt =
-          findHonestCtSlotBelow S P tbl k.val (spkFlatIdx S kB j) hdr.kemCt := by
-        cases bChal
-        · simp only [Bool.false_eq_true, ↓reduceIte, hb, ← hkVal]
-          exact findHonestCtSlotBelow_succ_of_ne_ct hCtStarAt hct
+         if spkFlatIdx S kB j == c.bStar && hdr.kemCt == c.ctStar then pure (some c.ssStar)
+         else if spkFlatIdx S kB j == c.bStar then chalQ (C := kemCcaSpec) (.decaps hdr.kemCt)
+         else primChalQ (.kemDecaps (maskSpkEntry S c.bStar ((kB.val, j.val), bEntry)).2.pqspkSk hdr.kemCt)) =
+    pure (match findHonestCtSlotBelow S c.P c.tbl c.kTarget (spkFlatIdx S kB j) hdr.kemCt with
+          | some s => some (c.tbl.randSs (pairFlatIdx S (spkFlatIdx S kB j) s))
+          | none   => c.P.kemDecaps bEntry.pqspkSk hdr.kemCt) := by
+  rw [findHonestCtSlotBelowPrecomp_eq c.P c.tbl c.kemEncs c.hCt]
+  have hCtStarAt : kemCtAt c.P c.tbl c.bStar (pairUnflat S c.k).2 = some c.ctStar := by
+    unfold kemCtAt; rw [c.hEncStar]; rfl
+  have hkVal : (pairFlatIdx S c.bStar (pairUnflat S c.k).2).val = c.k.val :=
+    congrArg Fin.val (pairFlatIdx_pairUnflat S c.k)
+  by_cases hb : spkFlatIdx S kB j = c.bStar
+  · by_cases hct : hdr.kemCt = c.ctStar
+    · have hLtNone : findHonestCtSlotBelow S c.P c.tbl c.k.val (spkFlatIdx S kB j) hdr.kemCt = none := by
+        rw [hb, hct, ← hkVal]; exact findHonestCtSlotBelow_lt_of_kemCtAt c.hNoCt hCtStarAt
+      rw [hLtNone]; simp only [hb, hct, beq_self_eq_true, Bool.and_self, ↓reduceIte, simulateQ_pure]
+      cases hcB : c.bChal
+      · have hSuccSome : findHonestCtSlotBelow S c.P c.tbl (c.k.val + 1) c.bStar c.ctStar = some (pairUnflat S c.k).2 := by
+          rw [← hkVal]; exact findHonestCtSlotBelow_succ_of_kemCtAt c.hNoCt hCtStarAt
+        simp only [CcaCtx.kTarget, CcaCtx.ssStar, hcB, Bool.false_eq_true, ↓reduceIte]
+        rw [hSuccSome]; dsimp only; rw [pairFlatIdx_pairUnflat]
+      · rw [hb, hct] at hLtNone
+        simp only [CcaCtx.kTarget, CcaCtx.ssStar, hcB, ↓reduceIte]
+        rw [hLtNone, hBEntrySk, hb, c.hDecStar hcB]
+    · have hSlotEq : findHonestCtSlotBelow S c.P c.tbl c.kTarget (spkFlatIdx S kB j) hdr.kemCt =
+          findHonestCtSlotBelow S c.P c.tbl c.k.val (spkFlatIdx S kB j) hdr.kemCt := by
+        dsimp only [CcaCtx.kTarget]; cases c.bChal
+        · simp only [Bool.false_eq_true, ↓reduceIte, hb, ← hkVal]; exact findHonestCtSlotBelow_succ_of_ne_ct hCtStarAt hct
         · rfl
       rw [hSlotEq]
-      cases findHonestCtSlotBelow S P tbl k.val (spkFlatIdx S kB j) hdr.kemCt with
-      | some s => simp
+      cases findHonestCtSlotBelow S c.P c.tbl c.k.val (spkFlatIdx S kB j) hdr.kemCt with
+      | some _ => simp
       | none =>
-        have hBeq1 : (spkFlatIdx S kB j == bStar && hdr.kemCt == ctStar) = false := by
-          simp [hb, beq_false_of_ne hct]
-        have hBeq2 : (spkFlatIdx S kB j == bStar) = true := by simp [hb]
-        dsimp only
-        simp only [hBeq1, Bool.false_eq_true, ↓reduceIte]
-        simp only [hBeq2, ↓reduceIte]
-        rw [simulateQ_chalQ P decImpl (.decaps hdr.kemCt)]
-        dsimp only [decImpl]
-        have hCond : (hdr.kemCt == ctStar || hdr.kemCt.length != kyberCtLen) = false := by
-          simp [beq_false_of_ne hct, hCtLen]
-        simp only [hCond, Bool.false_eq_true, ↓reduceIte]
-        rw [hBEntrySk, hb]
-  · have hSlotEq : findHonestCtSlotBelow S P tbl (if bChal then k.val else k.val + 1)
-        (spkFlatIdx S kB j) hdr.kemCt =
-        findHonestCtSlotBelow S P tbl k.val (spkFlatIdx S kB j) hdr.kemCt := by
-      cases bChal
-      · simp only [Bool.false_eq_true, ↓reduceIte, ← hkVal]
-        exact findHonestCtSlotBelow_succ_of_ne_bundle hb
+        simp only [hb, beq_self_eq_true, beq_false_of_ne hct, Bool.true_and, Bool.false_eq_true, ↓reduceIte]
+        rw [simulateQ_chalQ c.P c.decImpl (.decaps hdr.kemCt)]
+        simp [CcaCtx.decImpl, beq_false_of_ne hct, hCtLen, hBEntrySk, hb]
+  · have hSlotEq : findHonestCtSlotBelow S c.P c.tbl c.kTarget (spkFlatIdx S kB j) hdr.kemCt =
+        findHonestCtSlotBelow S c.P c.tbl c.k.val (spkFlatIdx S kB j) hdr.kemCt := by
+      dsimp only [CcaCtx.kTarget]; cases c.bChal
+      · simp only [Bool.false_eq_true, ↓reduceIte, ← hkVal]; exact findHonestCtSlotBelow_succ_of_ne_bundle hb
       · rfl
     rw [hSlotEq]
-    cases findHonestCtSlotBelow S P tbl k.val (spkFlatIdx S kB j) hdr.kemCt with
-    | some s => simp
+    cases findHonestCtSlotBelow S c.P c.tbl c.k.val (spkFlatIdx S kB j) hdr.kemCt with
+    | some _ => simp
     | none =>
-      have hBeq2 : (spkFlatIdx S kB j == bStar) = false := beq_false_of_ne hb
-      simp only [hBeq2, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
-      rw [(SimPure.primQ P _).1 decImpl]
-      have hSkRed : bEntryRed.pqspkSk = bEntry.pqspkSk :=
-        maskSpkEntry_pqspkSk_of_ne S bStar kB j bEntry hb
-      rw [hSkRed]
-      rfl
+      simp only [beq_false_of_ne hb, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+      rw [(SimPure.primQ c.P _).1 c.decImpl, maskSpkEntry_pqspkSk_of_ne S c.bStar kB j bEntry hb]; rfl
 
 private theorem kemCcaAcceptTail_sim_mask {S : Setup} (P : Primitives)
     (bStar : Fin S.N_spk_tot) (decImpl : QueryImpl kemCcaSpec ProbComp)
-    (sid : SessionId S) (kP : PrincipalEntry) (bP : (Nat × Nat) × SpkBundleEntry)
-    (opkPk? : Option Bytes) (hdr : HandshakeHdr) (st st1Unmasked : KeyIndState S)
-    (hSessLen1 : (maskPqspkSk S bStar st1Unmasked).sessions.length ≤ S.N_send_tot)
-    (drKey : DRKey) :
+    (sid : SessionId S) (kEntry : PrincipalEntry) (bEntry : SpkBundleEntry)
+    (spkSkM : Bytes) (hSpkSk : spkSkM = bEntry.spkSk)
+    (opkPair? : Option (Bytes × Bytes)) (hdr : HandshakeHdr)
+    (st st1 : KeyIndState S) (hPrin : st.principals.length ≤ S.N_id)
+    (hSess1 : st1.sessions.length ≤ S.N_send_tot) (ss : Bytes) :
     simulateQ (primBaseImpl P + decImpl)
-      (findHonestPrincipalPrim st.principals hdr.ikAPk >>= fun hp =>
+      (primChalQ (C := kemCcaSpec) (.x25519 spkSkM hdr.ikAPk) >>= fun dh1 =>
+       primChalQ (.x25519 kEntry.secIKA0 hdr.ekAPk) >>= fun dh2 =>
+       primChalQ (.x25519 spkSkM hdr.ekAPk) >>= fun dh3 =>
+       (match opkPair? with
+        | none => pure none
+        | some (opkSk, _) => primChalQ (.x25519 opkSk hdr.ekAPk) >>= fun dh4 => pure (some dh4)) >>= fun dh4? =>
+       primChalQ (.hkdfDerive96 (buildSecrets dh1 dh2 dh3 dh4? ss)) >>= fun drKey =>
+       findHonestPrincipalPrim (st.principals.take S.N_id) hdr.ikAPk >>= fun hp =>
        recordKeyIndRespPrim {
-         sid := sid, respIkPk := kP.ikAPk,
-         spkPk := bP.2.spkPk,
-         opkPk? := opkPk?, pqspkPk := bP.2.pqspkPk,
-         hdr := hdr, senderHonest := hp.isSome, drKeyReal := drKey, drKeyRand := drKey }
-         (maskPqspkSk S bStar st1Unmasked) >>= fun st2 =>
+         sid := sid, respIkPk := kEntry.ikAPk, spkPk := bEntry.spkPk,
+         opkPk? := opkPair?.map Prod.snd, pqspkPk := bEntry.pqspkPk, hdr := hdr,
+         senderHonest := hp.isSome, drKeyReal := drKey, drKeyRand := drKey }
+         (maskPqspkSk S bStar st1) >>= fun st2 =>
        match hp with
-       | some _ => pure (.acceptFreshResp, st2)
-       | none   => pure (.drKeyResp drKey, st2)) =
+       | some _ => pure (KeyIndResponse.acceptFreshResp, st2)
+       | none => pure (KeyIndResponse.drKeyResp drKey, st2)) =
     (fun p => (p.1, maskPqspkSk S bStar p.2)) <$>
-      ((do
-        set st1Unmasked
-        recordKeyIndResp S P {
-          sid := sid, respIkPk := kP.ikAPk, spkPk := bP.2.spkPk,
-          opkPk? := opkPk?, pqspkPk := bP.2.pqspkPk, hdr := hdr,
-          senderHonest := (findHonestPrincipal P st.principals hdr.ikAPk).isSome,
-          drKeyReal := drKey, drKeyRand := drKey }
-        match findHonestPrincipal P st.principals hdr.ikAPk with
-        | some _ => return KeyIndResponse.acceptFreshResp
-        | none   => return KeyIndResponse.drKeyResp drKey :
-        StateT (KeyIndState S) ProbComp KeyIndResponse).run st) := by
-  rw [simulateQ_bind, (findHonestPrincipalPrim_simPure P _ hdr.ikAPk).1 decImpl, pure_bind, simulateQ_bind]
-  rw [(recordKeyIndRespPrim_simProb P _ (maskPqspkSk S bStar st1Unmasked) hSessLen1).1 decImpl,
+      (let drKey := P.hkdfDerive96 (buildSecrets (P.x25519 bEntry.spkSk hdr.ikAPk)
+         (P.x25519 kEntry.secIKA0 hdr.ekAPk) (P.x25519 bEntry.spkSk hdr.ekAPk)
+         (opkPair?.map fun (opkSk, _) => P.x25519 opkSk hdr.ekAPk) ss)
+       (recordKeyIndResp S P {
+         sid := sid, respIkPk := kEntry.ikAPk, spkPk := bEntry.spkPk,
+         opkPk? := opkPair?.map Prod.snd, pqspkPk := bEntry.pqspkPk, hdr := hdr,
+         senderHonest := (findHonestPrincipal P st.principals hdr.ikAPk).isSome,
+         drKeyReal := drKey, drKeyRand := drKey }).run st1 >>= fun (_, st2) =>
+       match findHonestPrincipal P st.principals hdr.ikAPk with
+       | some _ => pure (KeyIndResponse.acceptFreshResp, st2)
+       | none => pure (KeyIndResponse.drKeyResp drKey, st2)) := by
+  subst hSpkSk
+  rw [simulateQ_bind, (SimPure.primQ P _).1 decImpl, pure_bind,
+    simulateQ_bind, (SimPure.primQ P _).1 decImpl, pure_bind,
+    simulateQ_bind, (SimPure.primQ P _).1 decImpl, pure_bind, simulateQ_bind,
+    show simulateQ (primBaseImpl P + decImpl) (match opkPair? with
+      | none => pure (none : Option Bytes)
+      | some (opkSk, _) => primChalQ (C := kemCcaSpec) (.x25519 opkSk hdr.ekAPk) >>= fun dh4 => pure (some dh4)) =
+      pure (opkPair?.map fun (opkSk, _) => P.x25519 opkSk hdr.ekAPk) by
+      cases opkPair? <;> [simp; (rw [simulateQ_bind, (SimPure.primQ P _).1 decImpl, pure_bind, simulateQ_pure]; rfl)],
+    pure_bind, simulateQ_bind, (SimPure.primQ P _).1 decImpl, pure_bind, List.take_of_length_le hPrin,
+    simulateQ_bind, (findHonestPrincipalPrim_simPure P _ hdr.ikAPk).1 decImpl, pure_bind, simulateQ_bind,
+    (recordKeyIndRespPrim_simProb P _ (maskPqspkSk S bStar st1) (by simpa [maskPqspkSk] using hSess1)).1 decImpl,
     recordKeyIndResp_maskPqspkSk P bStar]
-  simp only [StateT.run_bind, StateT.run_set, pure_bind, map_bind, bind_map_left]
-  cases findHonestPrincipal P st.principals hdr.ikAPk <;> simp [StateT.run_pure, map_eq_bind_pure_comp]
+  dsimp only [evalPrim]; simp only [map_bind, bind_map_left]
+  cases findHonestPrincipal P st.principals hdr.ikAPk <;>
+    simp only [simulateQ_pure, pure_bind, map_eq_bind_pure_comp, Function.comp_def]
 
-set_option maxHeartbeats 800000 in
+private theorem kemCcaAcceptCorePrim_sim_mask {S : Setup} (c : CcaCtx S)
+    (sid : SessionId S) (kB : Fin S.N_id) (j : Fin S.N_recv)
+    (kEntry : PrincipalEntry) (bP : (Nat × Nat) × SpkBundleEntry)
+    (opkPair? : Option (Bytes × Bytes)) (hdr : HandshakeHdr)
+    (used : ℕ) (st : KeyIndState S) (hInv : KemHybInv S c.tbl used st)
+    (hB : st.spkBundles.find? (fun (idx, _) => idx == (kB.val, j.val)) = some bP)
+    (mkSt1 : List (Nat × UInt32 × UInt32 × Bytes) → KeyIndState S)
+    (hSess1 : ∀ ut, (mkSt1 ut).sessions.length ≤ S.N_send_tot) :
+    simulateQ (primBaseImpl c.P + c.decImpl)
+      (kemCcaAcceptCorePrim S c.kemEncs c.tbl.randSs c.k.val c.bStar c.ctStar c.ssStar sid kB j
+        kEntry (maskSpkEntry S c.bStar bP).2 opkPair? hdr
+        (maskPqspkSk S c.bStar st) (fun ut => maskPqspkSk S c.bStar (mkSt1 ut))) =
+    (fun p => (p.1, maskPqspkSk S c.bStar p.2)) <$>
+      ((do
+        let (replayOk, usedTriples') :=
+          checkAndMarkKyberBaseKeySeen st.seenKyberBaseKeys kB.val hdr.pqspkId hdr.spkId hdr.ekAPk
+        let accInp : AcceptKeysInput := {
+          ikBSk := kEntry.secIKA0, ikBPk := kEntry.ikAPk, spkBSk := bP.2.spkSk, spkBPk := bP.2.spkPk,
+          opkBSk? := opkPair?.map Prod.fst, pqspkBSk := bP.2.pqspkSk, pqspkBPk := bP.2.pqspkPk,
+          trustedPeer := true, replayOk := replayOk, hdr := hdr }
+        if !acceptKeysPreChecks c.P accInp then return KeyIndResponse.noneResp
+        let ss ← match findHonestCtSlotBelow S c.P c.tbl c.kTarget (spkFlatIdx S kB j) hdr.kemCt with
+          | some s => pure (c.tbl.randSs (pairFlatIdx S (spkFlatIdx S kB j) s))
+          | none => match c.P.kemDecaps bP.2.pqspkSk hdr.kemCt with
+            | some ss => pure ss | none => return KeyIndResponse.noneResp
+        let drKey := c.P.hkdfDerive96 (buildSecrets (c.P.x25519 bP.2.spkSk hdr.ikAPk)
+          (c.P.x25519 kEntry.secIKA0 hdr.ekAPk) (c.P.x25519 bP.2.spkSk hdr.ekAPk)
+          (opkPair?.map fun (opkSk, _) => c.P.x25519 opkSk hdr.ekAPk) ss)
+        set (mkSt1 usedTriples')
+        recordKeyIndResp S c.P {
+          sid := sid, respIkPk := kEntry.ikAPk, spkPk := bP.2.spkPk, opkPk? := opkPair?.map Prod.snd,
+          pqspkPk := bP.2.pqspkPk, hdr := hdr,
+          senderHonest := (findHonestPrincipal c.P st.principals hdr.ikAPk).isSome,
+          drKeyReal := drKey, drKeyRand := drKey }
+        match findHonestPrincipal c.P st.principals hdr.ikAPk with
+        | some _ => return KeyIndResponse.acceptFreshResp | none => return KeyIndResponse.drKeyResp drKey :
+        StateT (KeyIndState S) ProbComp KeyIndResponse).run st) := by
+  have hKeyEq : bP.1 = (kB.val, j.val) := by simpa using List.find?_some hB
+  obtain ⟨hu, hj, _, hsk⟩ := hInv.2 bP (List.mem_of_find?_eq_some hB)
+  have hBEntrySk : bP.2.pqspkSk = (c.tbl.kemKeys (spkFlatIdx S kB j)).2 := by
+    rw [hsk, show (⟨bP.1.1, hu⟩ : Fin S.N_id) = kB from Fin.ext (congrArg Prod.fst hKeyEq),
+      show (⟨bP.1.2, hj⟩ : Fin S.N_recv) = j from Fin.ext (congrArg Prod.snd hKeyEq)]
+  have hMaskEq : (maskSpkEntry S c.bStar bP).2.pqspkSk =
+      (maskSpkEntry S c.bStar ((kB.val, j.val), bP.2)).2.pqspkSk := by
+    cases bP; dsimp only at hKeyEq; rw [hKeyEq]
+  have hProj := maskSpkEntry_proj S c.bStar bP
+  unfold kemCcaAcceptCorePrim
+  rw [show (maskPqspkSk S c.bStar st).seenKyberBaseKeys = st.seenKyberBaseKeys from rfl,
+      show (maskPqspkSk S c.bStar st).principals = st.principals from rfl]
+  cases hChk : checkAndMarkKyberBaseKeySeen st.seenKyberBaseKeys kB.val hdr.pqspkId hdr.spkId hdr.ekAPk with
+  | mk replayOk usedTriples' =>
+  simp only [simulateQ_bind, hProj.2.1, hProj.2.2.1, hProj.2.2.2]
+  rw [(acceptKeysPreChecksPrim_simPure c.P _).1 c.decImpl, pure_bind]
+  rw [show acceptKeysPreChecks c.P
+      { ikBSk := kEntry.secIKA0, ikBPk := kEntry.ikAPk, spkBSk := bP.2.spkSk, spkBPk := bP.2.spkPk,
+        opkBSk? := opkPair?.map Prod.fst, pqspkBSk := (maskSpkEntry S c.bStar bP).2.pqspkSk,
+        pqspkBPk := bP.2.pqspkPk, trustedPeer := true, replayOk := replayOk, hdr := hdr } =
+      acceptKeysPreChecks c.P
+      { ikBSk := kEntry.secIKA0, ikBPk := kEntry.ikAPk, spkBSk := bP.2.spkSk, spkBPk := bP.2.spkPk,
+        opkBSk? := opkPair?.map Prod.fst, pqspkBSk := bP.2.pqspkSk,
+        pqspkBPk := bP.2.pqspkPk, trustedPeer := true, replayOk := replayOk, hdr := hdr } from rfl]
+  cases hPre : acceptKeysPreChecks c.P _; · simp
+  simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, simulateQ_bind]
+  have hCtLen : hdr.kemCt.length = kyberCtLen := by
+    unfold acceptKeysPreChecks at hPre; simp only [Bool.and_eq_true, beq_iff_eq] at hPre; exact hPre.2
+  rw [hMaskEq, kemCcaAccept_ss_match c kB j bP.2 hBEntrySk hdr hCtLen, pure_bind]
+  cases findHonestCtSlotBelow S c.P c.tbl c.kTarget (spkFlatIdx S kB j) hdr.kemCt with
+  | some s =>
+    refine (kemCcaAcceptTail_sim_mask c.P c.bStar c.decImpl sid kEntry bP.2 _ hProj.2.1 opkPair? hdr st
+      (mkSt1 usedTriples') hInv.1.prins_len (hSess1 usedTriples') _).trans (congrArg _ ?_)
+    simp only [StateT.run_bind, StateT.run_set, pure_bind]
+    refine bind_congr fun _ => ?_; cases findHonestPrincipal c.P st.principals hdr.ikAPk <;> simp only [StateT.run_pure]
+  | none =>
+    cases c.P.kemDecaps bP.2.pqspkSk hdr.kemCt with
+    | none => simp
+    | some ss =>
+      refine (kemCcaAcceptTail_sim_mask c.P c.bStar c.decImpl sid kEntry bP.2 _ hProj.2.1 opkPair? hdr st
+        (mkSt1 usedTriples') hInv.1.prins_len (hSess1 usedTriples') ss).trans (congrArg _ ?_)
+      simp only [StateT.run_bind, StateT.run_set, pure_bind]
+      refine bind_congr fun _ => ?_; cases findHonestPrincipal c.P st.principals hdr.ikAPk <;> simp only [StateT.run_pure]
+
 /-- Full per-query step simulation for `kemCcaStepPrim` against `hndlKemHybridImpl`. -/
-private theorem kemCcaStepPrim_sim_mask {S : Setup} (P : Primitives) (b : QueryBudget)
-    (tbl : HndlTables S) (k : Fin (S.N_spk_tot * S.N_send_tot)) (bChal : Bool)
-    (ss0 ctStar : Bytes)
-    (hNoBad : badHndlTable P tbl = false)
-    (hEncStar : kemEncAt P tbl (pairUnflat S k).1 (pairUnflat S k).2 = some (ss0, ctStar))
-    (hDecStar : bChal = true → P.kemDecaps (tbl.kemKeys (pairUnflat S k).1).2 ctStar = some ss0)
-    (kemKeys : Fin S.N_spk_tot → Bytes × Bytes)
-    (ekPks : Fin S.N_send_tot → Bytes)
-    (kemEncs : Fin (S.N_spk_tot * S.N_send_tot) → Option (Bytes × Bytes))
-    (hPk : ∀ bIdx, (kemKeys bIdx).1 = (tbl.kemKeys bIdx).1)
-    (hSkNe : ∀ bIdx, bIdx ≠ (pairUnflat S k).1 → (kemKeys bIdx).2 = (tbl.kemKeys bIdx).2)
-    (hSkStar : (kemKeys (pairUnflat S k).1).2 = [])
-    (hEk : ∀ s, ekPks s = P.x25519Base (tbl.ekSks s))
-    (hEncNe : ∀ idx : Fin (S.N_spk_tot * S.N_send_tot), idx ≠ k →
-      kemEncs idx = kemEncAt P tbl (pairUnflat S idx).1 (pairUnflat S idx).2)
-    (hEncEq : kemEncs k = some (if bChal then ss0 else tbl.randSs k, ctStar))
-    (used : ℕ) (hUsed : used ≤ b.q_total) (q : KeyIndQuery S) (st : KeyIndState S)
-    (hInv : KemHybInv S tbl used st) :
-    let bStar := (pairUnflat S k).1
-    let skStar := (tbl.kemKeys bStar).2
-    let ssStar := if bChal then ss0 else tbl.randSs k
-    let decImpl : QueryImpl kemCcaSpec ProbComp := fun (.decaps ct) =>
-      if ct == ctStar || ct.length != kyberCtLen then pure none else pure (P.kemDecaps skStar ct)
-    simulateQ (primBaseImpl P + decImpl)
-      (kemCcaStepPrim S b kemKeys tbl.ekSks ekPks kemEncs tbl.randSs k.val bStar ctStar ssStar q
-        (maskPqspkSk S bStar st)) =
-      (fun p => (p.1, maskPqspkSk S bStar p.2)) <$>
-        (hndlKemHybridImpl S P (if bChal then k.val else k.val + 1) tbl q).run st := by
-  intro bStar skStar ssStar decImpl
-  have hNoCt : hasCtCollision P tbl = false := ((badHndlTable_eq_false_iff P tbl).mp hNoBad).2.2
-  have hCt : ∀ bIdx sSlot, (kemEncs (pairFlatIdx S bIdx sSlot)).map Prod.snd = kemCtAt P tbl bIdx sSlot := by
-    intro bIdx sSlot
-    by_cases hIdx : pairFlatIdx S bIdx sSlot = k
-    · rw [hIdx, hEncEq]
-      have hPair : bIdx = (pairUnflat S k).1 ∧ sSlot = (pairUnflat S k).2 := by
-        have h1 := congrArg (pairUnflat S) hIdx
-        rw [pairUnflat_pairFlatIdx] at h1
-        exact Prod.ext_iff.mp h1
-      unfold kemCtAt
-      rw [hPair.1, hPair.2, hEncStar]
-      rfl
-    · have h1 := hEncNe (pairFlatIdx S bIdx sSlot) hIdx
-      rw [pairUnflat_pairFlatIdx] at h1
-      unfold kemCtAt
-      rw [h1]
-  have hLenM : StateLenInv S used (maskPqspkSk S bStar st) := maskPqspkSk_stateLenInv bStar hInv.1
-  have hLenA : (maskPqspkSk S bStar st).advKeys.length ≤ b.q_total := hLenM.adv_len.trans hUsed
-  have hBEntry : ∀ (kB : Fin S.N_id) (j : Fin S.N_recv) (bP : (Nat × Nat) × SpkBundleEntry),
-      st.spkBundles.find? (fun (idx, _) => idx == (kB.val, j.val)) = some bP →
-      bP.2.pqspkSk = (tbl.kemKeys (spkFlatIdx S kB j)).2 ∧
-      (maskSpkEntry S bStar bP).2.pqspkSk = (maskSpkEntry S bStar ((kB.val, j.val), bP.2)).2.pqspkSk := by
-    intro kB j bP hB
-    have hKeyEq : bP.1 = (kB.val, j.val) := by simpa using List.find?_some hB
-    obtain ⟨hu, hj, _, hsk⟩ := hInv.2 bP (List.mem_of_find?_eq_some hB)
-    exact ⟨by rw [hsk, show (⟨bP.1.1, hu⟩ : Fin S.N_id) = kB from Fin.ext (congrArg Prod.fst hKeyEq),
-               show (⟨bP.1.2, hj⟩ : Fin S.N_recv) = j from Fin.ext (congrArg Prod.snd hKeyEq)],
-           by cases bP; dsimp only at hKeyEq; rw [hKeyEq]⟩
+private theorem kemCcaStepPrim_sim_mask {S : Setup} (c : CcaCtx S)
+    (used : ℕ) (hUsed : used ≤ c.b.q_total) (q : KeyIndQuery S) (st : KeyIndState S)
+    (hInv : KemHybInv S c.tbl used st) :
+    simulateQ (primBaseImpl c.P + c.decImpl)
+      (kemCcaStepPrim S c.b c.kemKeys c.tbl.ekSks c.ekPks c.kemEncs c.tbl.randSs c.k.val c.bStar
+        c.ctStar c.ssStar q (maskPqspkSk S c.bStar st)) =
+      (fun p => (p.1, maskPqspkSk S c.bStar p.2)) <$>
+        (hndlKemHybridImpl S c.P c.kTarget c.tbl q).run st := by
   cases q with
   | initiateOPK u i bundle =>
     dsimp only [kemCcaStepPrim, hndlKemHybridImpl]; simp only [StateT.run_bind, StateT.run_get, pure_bind]
     cases bundle.opkB?.isNone
-    · simp only [Bool.false_eq_true, ↓reduceIte]
-      exact kemCcaInitStepPrim_sim_mask P b tbl k bChal ss0 ctStar hEncStar ekPks kemEncs
-        hEk hEncNe hEncEq decImpl _ u _ bundle used hUsed st hInv
+    · simp only [Bool.false_eq_true, ↓reduceIte]; exact kemCcaInitStepPrim_sim_mask c _ u _ bundle used hUsed st hInv
     · simp
   | initiateNoOPK u i bundle =>
     dsimp only [kemCcaStepPrim, hndlKemHybridImpl]; simp only [StateT.run_bind, StateT.run_get, pure_bind]
     cases bundle.opkB?.isSome
-    · simp only [Bool.false_eq_true, ↓reduceIte]
-      exact kemCcaInitStepPrim_sim_mask P b tbl k bChal ss0 ctStar hEncStar ekPks kemEncs
-        hEk hEncNe hEncEq decImpl _ u _ bundle used hUsed st hInv
+    · simp only [Bool.false_eq_true, ↓reduceIte]; exact kemCcaInitStepPrim_sim_mask c _ u _ bundle used hUsed st hInv
     · simp
   | acceptOPK kB j o hdr =>
-    dsimp only [kemCcaStepPrim, kemCcaAcceptOpkStepPrim, hndlKemHybridImpl]
-    simp only [StateT.run_bind, StateT.run_get, pure_bind]
+    dsimp only [kemCcaStepPrim, hndlKemHybridImpl]; simp only [StateT.run_bind, StateT.run_get, pure_bind]
     by_cases hHdr : (!(hdr.spkId == UInt32.ofNat j.val && hdr.pqspkId == UInt32.ofNat j.val &&
       hdr.opkId? == some (UInt32.ofNat o.val) && hdr.ikAPk.length == 32 && hdr.ekAPk.length == 32)) = true
     · simp only [hHdr, ↓reduceIte, simulateQ_pure, StateT.run_pure, map_pure]
     simp only [hHdr, Bool.false_eq_true, ↓reduceIte]
     by_cases hUsedO : st.usedRecvOPK.contains (kB.val, j.val, o.val) = true
-    · simp only [hUsedO, ↓reduceIte, maskPqspkSk, simulateQ_pure, StateT.run_pure, map_pure]
-    simp only [hUsedO, Bool.false_eq_true, ↓reduceIte, maskPqspkSk, simulateQ_bind]
-    rw [List.take_of_length_le hInv.1.prins_len, List.take_of_length_le (le_trans hInv.1.adv_len hUsed),
-      (koskSenderOkPrim_simPure P _ _ hdr.ikAPk).1 decImpl, pure_bind]
-    cases koskSenderOk P st.principals st.advKeys hdr.ikAPk
-    · simp
+    · simp only [maskPqspkSk, hUsedO, ↓reduceIte, simulateQ_pure, StateT.run_pure, map_pure]
+    simp only [maskPqspkSk, hUsedO, Bool.false_eq_true, ↓reduceIte, simulateQ_bind]
+    rw [List.take_of_length_le hInv.1.prins_len, List.take_of_length_le (hInv.1.adv_len.trans hUsed),
+      (koskSenderOkPrim_simPure c.P _ _ hdr.ikAPk).1 c.decImpl, pure_bind]
+    cases koskSenderOk c.P st.principals st.advKeys hdr.ikAPk; · simp
     simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-    rw [find_spkBundles_maskPqspkSk]
+    rw [(maskPqspkSk_pred_eq c.P c.bStar st default [] (kB.val, j.val)).2.2.2.1]
     cases st.principals.find? (fun (idx, _) => idx == kB.val) with | none => simp | some kP =>
     cases hB : st.spkBundles.find? (fun (idx, _) => idx == (kB.val, j.val)) with | none => simp | some bP =>
     cases st.opkEntries.find? (fun (idx, _) => idx == (kB.val, j.val, o.val)) with | none => simp | some oP =>
     simp only [Option.map_some]
-    cases oP.2.consumed
-    swap
-    · simp
-    simp only [Bool.false_eq_true, ↓reduceIte, simulateQ_bind]
-    rw [(acceptKeysPreChecksPrim_simPure P _).1 decImpl, pure_bind]
-    obtain ⟨hBEntrySk, hMaskEq⟩ := hBEntry kB j bP hB
-    simp only [maskSpkEntry_spkSk, maskSpkEntry_spkPk, maskSpkEntry_pqspkPk]
-    rw [← acceptKeysPreChecks_indep_pqspkSk P _ bP.2.pqspkSk]
-    cases hPre : acceptKeysPreChecks P _
-    · simp
-    simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, simulateQ_bind]
-    have hCtLen : hdr.kemCt.length = kyberCtLen := by
-      unfold acceptKeysPreChecks at hPre
-      simp only [Bool.and_eq_true, beq_iff_eq] at hPre
-      exact hPre.2
-    rw [hMaskEq, kemCcaAccept_ss_match P tbl k bChal ss0 ctStar hNoCt hEncStar hDecStar
-      kemEncs hCt kB j bP.2 hBEntrySk hdr hCtLen, pure_bind]
-    let stMid : KeyIndState S := { st with
-      opkEntries := st.opkEntries.map (fun (idx, e) =>
-        if idx == (kB.val, j.val, o.val) then (idx, { e with consumed := true }) else (idx, e)),
-      usedRecvOPK := (kB.val, j.val, o.val) :: st.usedRecvOPK,
-      seenKyberBaseKeys :=
-        (checkAndMarkKyberBaseKeySeen st.seenKyberBaseKeys kB.val hdr.pqspkId hdr.spkId hdr.ekAPk).2 }
-    have hTail : ∀ ss,
-        simulateQ (primBaseImpl P + decImpl)
-          (primChalQ (.x25519 (maskSpkEntry S bStar bP).2.spkSk hdr.ikAPk) >>= fun dh1 =>
-           primChalQ (.x25519 kP.2.secIKA0 hdr.ekAPk) >>= fun dh2 =>
-           primChalQ (.x25519 (maskSpkEntry S bStar bP).2.spkSk hdr.ekAPk) >>= fun dh3 =>
-           primChalQ (.x25519 oP.2.opkSk hdr.ekAPk) >>= fun dh4 =>
-           primChalQ (.hkdfDerive96 (buildSecrets dh1 dh2 dh3 (some dh4) ss)) >>= fun drKey =>
-           findHonestPrincipalPrim st.principals hdr.ikAPk >>= fun hp =>
-           recordKeyIndRespPrim {
-             sid := .recvOPK kB j o, respIkPk := kP.2.ikAPk, spkPk := bP.2.spkPk,
-             opkPk? := some oP.2.opkPk, pqspkPk := bP.2.pqspkPk, hdr := hdr, senderHonest := hp.isSome,
-             drKeyReal := drKey, drKeyRand := drKey } (maskPqspkSk S bStar stMid) >>= fun st2 =>
-           match hp with
-             | some _ => pure (KeyIndResponse.acceptFreshResp, st2)
-               | none => pure (KeyIndResponse.drKeyResp drKey, st2)) =
-        (fun p => (p.1, maskPqspkSk S bStar p.2)) <$>
-          ((do
-            let drKey := P.hkdfDerive96 (buildSecrets (P.x25519 bP.2.spkSk hdr.ikAPk)
-              (P.x25519 kP.2.secIKA0 hdr.ekAPk) (P.x25519 bP.2.spkSk hdr.ekAPk)
-                (some (P.x25519 oP.2.opkSk hdr.ekAPk)) ss)
-            set stMid
-            recordKeyIndResp S P {
-              sid := .recvOPK kB j o, respIkPk := kP.2.ikAPk, spkPk := bP.2.spkPk,
-              opkPk? := some oP.2.opkPk, pqspkPk := bP.2.pqspkPk, hdr := hdr,
-              senderHonest := (findHonestPrincipal P st.principals hdr.ikAPk).isSome, drKeyReal :=
-                drKey, drKeyRand := drKey }
-            match findHonestPrincipal P st.principals hdr.ikAPk with
-            | some _ => return KeyIndResponse.acceptFreshResp | none => return KeyIndResponse.drKeyResp drKey :
-            StateT (KeyIndState S) ProbComp KeyIndResponse).run st) := fun ss => by
-      rw [simulateQ_bind, (SimPure.primQ P _).1 decImpl, pure_bind, simulateQ_bind,
-        (SimPure.primQ P _).1 decImpl, pure_bind,
-        simulateQ_bind, (SimPure.primQ P _).1 decImpl, pure_bind, simulateQ_bind,
-          (SimPure.primQ P _).1 decImpl, pure_bind,
-        simulateQ_bind, (SimPure.primQ P _).1 decImpl, pure_bind]
-      dsimp only [evalPrim]
-      simp only [maskSpkEntry_spkSk]
-      exact kemCcaAcceptTail_sim_mask P bStar decImpl (.recvOPK kB j o) kP.2 bP
-        (some oP.2.opkPk) hdr st stMid hLenM.sess_len _
-    cases findHonestCtSlotBelow S P tbl (if bChal then k.val else k.val + 1) (spkFlatIdx S kB j) hdr.kemCt with
-    | some _ => exact hTail _
-    | none => cases P.kemDecaps bP.2.pqspkSk hdr.kemCt with | none => simp | some _ => exact hTail _
+    cases oP.2.consumed; swap; · simp only [↓reduceIte, simulateQ_pure, StateT.run_pure, map_pure]
+    simp only [Bool.false_eq_true, ↓reduceIte]
+    exact kemCcaAcceptCorePrim_sim_mask c (.recvOPK kB j o) kB j kP.2 bP (some (oP.2.opkSk, oP.2.opkPk)) hdr
+      used st hInv hB (fun ut => { st with
+        opkEntries := st.opkEntries.map (fun (idx, e) =>
+          if idx == (kB.val, j.val, o.val) then (idx, { e with consumed := true }) else (idx, e)),
+        usedRecvOPK := (kB.val, j.val, o.val) :: st.usedRecvOPK, seenKyberBaseKeys := ut }) (fun _ => hInv.1.sess_len)
   | acceptNoOPK kB j l hdr =>
-    dsimp only [kemCcaStepPrim, kemCcaAcceptNoOpkStepPrim, hndlKemHybridImpl]
-    simp only [StateT.run_bind, StateT.run_get, pure_bind]
+    dsimp only [kemCcaStepPrim, hndlKemHybridImpl]; simp only [StateT.run_bind, StateT.run_get, pure_bind]
     by_cases hHdr : (!(hdr.spkId == UInt32.ofNat j.val && hdr.pqspkId == UInt32.ofNat j.val &&
       hdr.opkId? == none && hdr.ikAPk.length == 32 && hdr.ekAPk.length == 32)) = true
     · simp only [hHdr, ↓reduceIte, simulateQ_pure, StateT.run_pure, map_pure]
     simp only [hHdr, Bool.false_eq_true, ↓reduceIte]
     by_cases hUsedL : st.usedRecvNoOPK.contains (kB.val, j.val, l.val) = true
-    · simp only [hUsedL, ↓reduceIte, maskPqspkSk, simulateQ_pure, StateT.run_pure, map_pure]
-    simp only [hUsedL, Bool.false_eq_true, ↓reduceIte, maskPqspkSk, simulateQ_bind]
-    rw [List.take_of_length_le hInv.1.prins_len, List.take_of_length_le (le_trans hInv.1.adv_len hUsed),
-      (koskSenderOkPrim_simPure P _ _ hdr.ikAPk).1 decImpl, pure_bind]
-    cases koskSenderOk P st.principals st.advKeys hdr.ikAPk
-    · simp
+    · simp only [maskPqspkSk, hUsedL, ↓reduceIte, simulateQ_pure, StateT.run_pure, map_pure]
+    simp only [maskPqspkSk, hUsedL, Bool.false_eq_true, ↓reduceIte, simulateQ_bind]
+    rw [List.take_of_length_le hInv.1.prins_len, List.take_of_length_le (hInv.1.adv_len.trans hUsed),
+      (koskSenderOkPrim_simPure c.P _ _ hdr.ikAPk).1 c.decImpl, pure_bind]
+    cases koskSenderOk c.P st.principals st.advKeys hdr.ikAPk; · simp
     simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-    rw [find_spkBundles_maskPqspkSk]
+    rw [(maskPqspkSk_pred_eq c.P c.bStar st default [] (kB.val, j.val)).2.2.2.1]
     cases st.principals.find? (fun (idx, _) => idx == kB.val) with | none => simp | some kP =>
     cases hB : st.spkBundles.find? (fun (idx, _) => idx == (kB.val, j.val)) with | none => simp | some bP =>
-    simp only [Option.map_some, simulateQ_bind]
-    rw [(acceptKeysPreChecksPrim_simPure P _).1 decImpl, pure_bind]
-    obtain ⟨hBEntrySk, hMaskEq⟩ := hBEntry kB j bP hB
-    simp only [maskSpkEntry_spkSk, maskSpkEntry_spkPk, maskSpkEntry_pqspkPk]
-    rw [← acceptKeysPreChecks_indep_pqspkSk P _ bP.2.pqspkSk]
-    cases hPre : acceptKeysPreChecks P _
-    · simp
-    simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, simulateQ_bind]
-    have hCtLen : hdr.kemCt.length = kyberCtLen := by
-      unfold acceptKeysPreChecks at hPre
-      simp only [Bool.and_eq_true, beq_iff_eq] at hPre
-      exact hPre.2
-    rw [hMaskEq, kemCcaAccept_ss_match P tbl k bChal ss0 ctStar hNoCt hEncStar hDecStar
-      kemEncs hCt kB j bP.2 hBEntrySk hdr hCtLen, pure_bind]
-    let stMid : KeyIndState S := { st with
-      usedRecvNoOPK := (kB.val, j.val, l.val) :: st.usedRecvNoOPK,
-      seenKyberBaseKeys :=
-        (checkAndMarkKyberBaseKeySeen st.seenKyberBaseKeys kB.val hdr.pqspkId hdr.spkId hdr.ekAPk).2 }
-    have hTail : ∀ ss,
-        simulateQ (primBaseImpl P + decImpl)
-          (primChalQ (.x25519 (maskSpkEntry S bStar bP).2.spkSk hdr.ikAPk) >>= fun dh1 =>
-           primChalQ (.x25519 kP.2.secIKA0 hdr.ekAPk) >>= fun dh2 =>
-           primChalQ (.x25519 (maskSpkEntry S bStar bP).2.spkSk hdr.ekAPk) >>= fun dh3 =>
-           primChalQ (.hkdfDerive96 (buildSecrets dh1 dh2 dh3 none ss)) >>= fun drKey =>
-           findHonestPrincipalPrim st.principals hdr.ikAPk >>= fun hp =>
-           recordKeyIndRespPrim {
-             sid := .recvNoOPK kB j l, respIkPk := kP.2.ikAPk, spkPk := bP.2.spkPk,
-             opkPk? := none, pqspkPk := bP.2.pqspkPk, hdr := hdr, senderHonest := hp.isSome,
-             drKeyReal := drKey, drKeyRand := drKey } (maskPqspkSk S bStar stMid) >>= fun st2 =>
-           match hp with
-             | some _ => pure (KeyIndResponse.acceptFreshResp, st2)
-               | none => pure (KeyIndResponse.drKeyResp drKey, st2)) =
-        (fun p => (p.1, maskPqspkSk S bStar p.2)) <$>
-          ((do
-            let drKey := P.hkdfDerive96 (buildSecrets (P.x25519 bP.2.spkSk hdr.ikAPk)
-              (P.x25519 kP.2.secIKA0 hdr.ekAPk) (P.x25519 bP.2.spkSk hdr.ekAPk) none ss)
-            set stMid
-            recordKeyIndResp S P {
-              sid := .recvNoOPK kB j l, respIkPk := kP.2.ikAPk, spkPk := bP.2.spkPk,
-              opkPk? := none, pqspkPk := bP.2.pqspkPk, hdr := hdr,
-              senderHonest := (findHonestPrincipal P st.principals hdr.ikAPk).isSome, drKeyReal :=
-                drKey, drKeyRand := drKey }
-            match findHonestPrincipal P st.principals hdr.ikAPk with
-            | some _ => return KeyIndResponse.acceptFreshResp | none => return KeyIndResponse.drKeyResp drKey :
-            StateT (KeyIndState S) ProbComp KeyIndResponse).run st) := fun ss => by
-      rw [simulateQ_bind, (SimPure.primQ P _).1 decImpl, pure_bind, simulateQ_bind,
-        (SimPure.primQ P _).1 decImpl, pure_bind,
-        simulateQ_bind, (SimPure.primQ P _).1 decImpl, pure_bind, simulateQ_bind,
-          (SimPure.primQ P _).1 decImpl, pure_bind]
-      dsimp only [evalPrim]
-      simp only [maskSpkEntry_spkSk]
-      exact kemCcaAcceptTail_sim_mask P bStar decImpl (.recvNoOPK kB j l) kP.2 bP none hdr st stMid hLenM.sess_len _
-    cases findHonestCtSlotBelow S P tbl (if bChal then k.val else k.val + 1) (spkFlatIdx S kB j) hdr.kemCt with
-    | some _ => exact hTail _
-    | none => cases P.kemDecaps bP.2.pqspkSk hdr.kemCt with | none => simp | some _ => exact hTail _
+    simp only [Option.map_some]
+    exact kemCcaAcceptCorePrim_sim_mask c (.recvNoOPK kB j l) kB j kP.2 bP none hdr used st hInv hB
+      (fun ut => { st with usedRecvNoOPK := (kB.val, j.val, l.val) :: st.usedRecvNoOPK, seenKyberBaseKeys := ut })
+      (fun _ => hInv.1.sess_len)
   | initPrin _ | corruptIK _ | genSPK _ _ | genOPK _ _ _ | testSession _ | roQuery _
   | revealDhSecrets | revealSessionKey _ | registerKey _ | revealSpkSk _ _ =>
     dsimp only [kemCcaStepPrim]
-    exact commonStepPrim_sim_hndlKemHybrid_mask P decImpl (if bChal then k.val else k.val + 1)
-      tbl bStar kemKeys hPk hSkNe hSkStar _ st
-      (fun _ _ _ => by simp) (fun _ _ _ => by simp)
-      (fun _ _ _ _ => by simp) (fun _ _ _ _ => by simp)
+    exact (commonStepPrim_sim_hndlKemHybrid_mask (C := kemCcaSpec) c.P c.kTarget c.tbl (some c.bStar) c.kemKeys c.hPk
+      (fun bIdx => by
+        by_cases h : bIdx = c.bStar
+        · simp [h, c.hSkStar]
+        · simp [c.hSkNe _ h, Ne.symm h])
+      _ st trivial).1 c.decImpl
 
 /-! ## 5. Full Hop 2 theorem (`hop2_kemCca_bound`) -/
 
-private theorem evalDistEq_bind_bind_swap {α β γ : Type}
-    (mx : ProbComp α) (my : ProbComp β) (f : α → β → ProbComp γ) :
-    (mx >>= fun a => my >>= fun b => f a b) =ᵈ (my >>= fun b => mx >>= fun a => f a b) := by
-  let : MeasurableSpace γ := ⊤
-  let : DiscreteMeasurableSpace γ := ⟨fun _ => trivial⟩
-  exact EvalDistEq.of_evalDist_eq (OracleComp.evalDist_bind_bind_swap mx my f)
+private theorem kemCcaStepPrim_congr_randSs {S : Setup} (b : QueryBudget) (P : Primitives)
+    (tbl : HndlTables S) (kemKeys : KemKeysFn S) (ekSks ekPks : EkVecFn S)
+    (kemEncs : PairVecFn S (Option (Bytes × Bytes)))
+    (hCt : ∀ bIdx sSlot, (kemEncs (pairFlatIdx S bIdx sSlot)).map Prod.snd = kemCtAt P tbl bIdx sSlot)
+    (randSs₁ randSs₂ : PairVecFn S Bytes) (k : Fin (S.N_spk_tot * S.N_send_tot))
+    (hSub : ∀ idx, idx.val < k.val → randSs₁ idx = randSs₂ idx)
+    (bStar : Fin S.N_spk_tot) (ctStar ssStar : Bytes) (q : KeyIndQuery S) (st : KeyIndState S) :
+    kemCcaStepPrim S b kemKeys ekSks ekPks kemEncs randSs₁ k.val bStar ctStar ssStar q st =
+    kemCcaStepPrim S b kemKeys ekSks ekPks kemEncs randSs₂ k.val bStar ctStar ssStar q st := by
+  have hCore : ∀ sid kB j kE bE opkPair? hdr mkSt1,
+      kemCcaAcceptCorePrim S kemEncs randSs₁ k.val bStar ctStar ssStar sid kB j kE bE opkPair? hdr st mkSt1 =
+      kemCcaAcceptCorePrim S kemEncs randSs₂ k.val bStar ctStar ssStar sid kB j kE bE opkPair? hdr st mkSt1 := by
+    intro sid kB j kE bE opkPair? hdr mkSt1; unfold kemCcaAcceptCorePrim
+    refine bind_congr fun okPre => ?_; cases okPre; · rfl
+    simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+    cases hf : findHonestCtSlotBelowPrecomp S kemEncs k.val (spkFlatIdx S kB j) hdr.kemCt with
+    | none => rfl
+    | some s => dsimp only; rw [findHonestCtSlotBelowPrecomp_eq P tbl kemEncs hCt] at hf
+                rw [hSub _ (findHonestCtSlotBelow_eq_some_imp hf).1]
+  cases q with
+  | initiateOPK u i bundle | initiateNoOPK u i bundle =>
+    dsimp only [kemCcaStepPrim]; split_ifs; · rfl
+    unfold kemCcaInitStepPrim; split_ifs; · rfl
+    cases st.principals.find? (fun (idx, _) => idx == u.val) with | none => rfl | some _ =>
+    refine bind_congr fun _ => ?_; split_ifs; · rfl
+    refine bind_congr fun _ => bind_congr fun _ => bind_congr fun _ => ?_; split_ifs; · rfl
+    refine congrArg (fun x => x >>= _) ?_
+    cases findHonestBundleIdx S st.spkBundles bundle.pqspkB with | none => rfl | some bIdx =>
+    dsimp only; cases kemEncs (pairFlatIdx S bIdx _) with | none => rfl | some _ =>
+    split_ifs with hlt <;> [rw [hSub _ hlt]; rfl]
+  | acceptOPK kB j o hdr =>
+    dsimp only [kemCcaStepPrim]; split_ifs <;> try rfl
+    refine bind_congr fun _ => ?_; split_ifs; · rfl
+    cases st.principals.find? (fun (idx, _) => idx == kB.val) with | none => rfl | some _ =>
+    cases st.spkBundles.find? (fun (idx, _) => idx == (kB.val, j.val)) with | none => rfl | some _ =>
+    cases st.opkEntries.find? (fun (idx, _) => idx == (kB.val, j.val, o.val)) with | none => rfl | some oP =>
+    dsimp only; cases oP.2.consumed; swap; · rfl
+    simp only [Bool.false_eq_true, ↓reduceIte]; exact hCore _ kB j _ _ _ hdr _
+  | acceptNoOPK kB j l hdr =>
+    dsimp only [kemCcaStepPrim]; split_ifs <;> try rfl
+    refine bind_congr fun _ => ?_; split_ifs; · rfl
+    cases st.principals.find? (fun (idx, _) => idx == kB.val) with | none => rfl | some _ =>
+    cases st.spkBundles.find? (fun (idx, _) => idx == (kB.val, j.val)) with | none => rfl | some _ =>
+    exact hCore _ kB j _ _ _ hdr _
+  | initPrin _ | corruptIK _ | genSPK _ _ | genOPK _ _ _ | testSession _ | roQuery _
+  | revealDhSecrets | revealSessionKey _ | registerKey _ | revealSpkSk _ _ => rfl
 
 /-- Fixed-table simulation of `hndlKemCcaRedBody` against `hndlKemHybridExpAt`. -/
 private theorem evalDistEq_hndlKemCcaRedBody_at_tbl {S : Setup} (P : Primitives) (b : QueryBudget)
     (A : BoundedAdv (KeyIndAdversary S) b) (k : Fin (S.N_spk_tot * S.N_send_tot))
     (bChal : Bool) (ss0 ctStar : Bytes)
-    (kemKeysBase : Fin S.N_spk_tot → Bytes × Bytes)
-    (ekSks : Fin S.N_send_tot → Bytes)
-    (kemCoinsBase : Fin (S.N_spk_tot * S.N_send_tot) → Bytes)
-    (randSsBase : Fin (S.N_spk_tot * S.N_send_tot) → Bytes)
+    (kemKeysBase : KemKeysFn S) (ekSks : EkVecFn S)
+    (kemCoinsBase randSsBase : PairVecFn S Bytes)
     (pkStar skStar rStar ss1 : Bytes)
     (hEncStar0 : P.kemEncaps pkStar rStar = some (ss0, ctStar))
     (hDecStar : bChal = true → P.kemDecaps skStar ctStar = some ss0) :
     let bStar := (pairUnflat S k).1
     let tbl : HndlTables S := {
-      kemKeys  := Function.update kemKeysBase bStar (pkStar, skStar)
-      ekSks    := ekSks
-      kemCoins := Function.update kemCoinsBase k rStar
-      randSs   := Function.update randSsBase k ss1 }
+      kemKeys  := Function.update kemKeysBase bStar (pkStar, skStar), ekSks := ekSks,
+      kemCoins := Function.update kemCoinsBase k rStar, randSs := Function.update randSsBase k ss1 }
     let kemKeys := Function.update kemKeysBase bStar (pkStar, ([] : Bytes))
     let ekPks := fun s => P.x25519Base (ekSks s)
     let ssStar := if bChal then ss0 else ss1
-    let kemEncs : Fin (S.N_spk_tot * S.N_send_tot) → Option (Bytes × Bytes) := fun idx =>
+    let kemEncs : PairVecFn S (Option (Bytes × Bytes)) := fun idx =>
       if idx == k then some (ssStar, ctStar)
       else let p := pairUnflat S idx; P.kemEncaps (kemKeys p.1).1 (kemCoinsBase idx)
     let decImpl : QueryImpl kemCcaSpec ProbComp := fun (.decaps ct) =>
@@ -2112,285 +1117,99 @@ private theorem evalDistEq_hndlKemCcaRedBody_at_tbl {S : Setup} (P : Primitives)
          if !clean then embedUnifTo ($ᵗ Bool) else pure (b' == secb)) =ᵈ
     hndlKemHybridExpAt S P (if bChal then k.val else k.val + 1) A.1 tbl := by
   intro bStar tbl kemKeys ekPks ssStar kemEncs decImpl
-  have hPk : ∀ bIdx, (kemKeys bIdx).1 = (tbl.kemKeys bIdx).1 := by
-    intro bIdx
-    dsimp only [kemKeys, tbl]
-    by_cases h : bIdx = bStar
-    · subst h
-      simp
-    · simp [Function.update, h]
-  have hSkNe : ∀ bIdx, bIdx ≠ bStar → (kemKeys bIdx).2 = (tbl.kemKeys bIdx).2 := by
-    intro bIdx hne
-    dsimp only [kemKeys, tbl]
-    simp [Function.update, hne]
-  have hSkStar : (kemKeys bStar).2 = [] := by
-    dsimp only [kemKeys]
-    simp
-  have hSkTblStar : (tbl.kemKeys bStar).2 = skStar := by
-    dsimp only [tbl]
-    simp
+  have hPk : ∀ bIdx, (kemKeys bIdx).1 = (tbl.kemKeys bIdx).1 := fun bIdx => by
+    by_cases h : bIdx = bStar <;> simp [kemKeys, tbl, Function.update, h]
+  have hSkNe : ∀ bIdx, bIdx ≠ bStar → (kemKeys bIdx).2 = (tbl.kemKeys bIdx).2 := fun bIdx hne => by
+    simp [kemKeys, tbl, Function.update, hne]
+  have hSkStar : (kemKeys bStar).2 = [] := by simp [kemKeys]
+  have hSkTblStar : (tbl.kemKeys bStar).2 = skStar := by simp [tbl]
   have hEncStar : kemEncAt P tbl bStar (pairUnflat S k).2 = some (ss0, ctStar) := by
-    unfold kemEncAt
-    dsimp only [tbl]
-    rw [Function.update_self, pairFlatIdx_pairUnflat, Function.update_self]
-    exact hEncStar0
-  have hEncNe : ∀ idx : Fin (S.N_spk_tot * S.N_send_tot), idx ≠ k →
-      kemEncs idx = kemEncAt P tbl (pairUnflat S idx).1 (pairUnflat S idx).2 := by
-    intro idx hne
+    unfold kemEncAt; dsimp only [tbl]; rw [Function.update_self, pairFlatIdx_pairUnflat, Function.update_self]; exact hEncStar0
+  have hEncNe : ∀ idx, idx ≠ k → kemEncs idx = kemEncAt P tbl (pairUnflat S idx).1 (pairUnflat S idx).2 := fun idx hne => by
     dsimp only [kemEncs, kemEncAt, tbl]
-    have hbeq : (idx == k) = false := beq_false_of_ne hne
-    simp only [hbeq, Bool.false_eq_true, ↓reduceIte, pairFlatIdx_pairUnflat]
+    simp only [beq_false_of_ne hne, Bool.false_eq_true, ↓reduceIte, pairFlatIdx_pairUnflat]
     rw [hPk (pairUnflat S idx).1, Function.update_of_ne hne]
-  have hEncEq : kemEncs k = some (if bChal then ss0 else tbl.randSs k, ctStar) := by
-    dsimp only [kemEncs, ssStar, tbl]
-    simp
-  have hCt : ∀ bIdx sSlot, (kemEncs (pairFlatIdx S bIdx sSlot)).map Prod.snd =
-      kemCtAt P tbl bIdx sSlot := by
-    intro bIdx sSlot
-    by_cases hIdx : pairFlatIdx S bIdx sSlot = k
+  have hEncEq : kemEncs k = some (if bChal then ss0 else tbl.randSs k, ctStar) := by simp [kemEncs, ssStar, tbl]
+  have hCt : ∀ bIdx sSlot, (kemEncs (pairFlatIdx S bIdx sSlot)).map Prod.snd = kemCtAt P tbl bIdx sSlot := by
+    intro bIdx sSlot; by_cases hIdx : pairFlatIdx S bIdx sSlot = k
     · rw [hIdx, hEncEq]
       have hPair : bIdx = bStar ∧ sSlot = (pairUnflat S k).2 := by
-        have h1 : pairUnflat S (pairFlatIdx S bIdx sSlot) = pairUnflat S k :=
-          congrArg (pairUnflat S) hIdx
-        rw [pairUnflat_pairFlatIdx] at h1
-        exact Prod.ext_iff.mp h1
-      unfold kemCtAt
-      rw [hPair.1, hPair.2, hEncStar]
-      rfl
-    · have h1 := hEncNe (pairFlatIdx S bIdx sSlot) hIdx
-      rw [pairUnflat_pairFlatIdx] at h1
-      unfold kemCtAt
-      rw [h1]
-  have hBadEq : hasBadPrecompTable S kemKeys ekPks kemEncs = badHndlTable P tbl :=
-    hasBadPrecompTable_eq_of_pk_ct P tbl kemKeys ekPks kemEncs hPk (fun _ => rfl) hCt
-  have hRandEq : ∀ q st,
-      kemCcaStepPrim S b kemKeys ekSks ekPks kemEncs randSsBase k.val bStar ctStar ssStar q st =
-      kemCcaStepPrim S b kemKeys ekSks ekPks kemEncs tbl.randSs k.val bStar ctStar ssStar q st := by
-    intro q st
-    have hSub : ∀ idx : Fin (S.N_spk_tot * S.N_send_tot), idx.val < k.val → randSsBase idx = tbl.randSs idx :=
-      fun idx hlt => by have hne : idx ≠ k := fun h => by rw [h] at hlt; exact Nat.lt_irrefl _ hlt
-                        dsimp only [tbl]
-                        rw [Function.update_of_ne hne]
-    cases q with
-    | initiateOPK u i bundle | initiateNoOPK u i bundle =>
-      dsimp only [kemCcaStepPrim]; split_ifs; · rfl
-      unfold kemCcaInitStepPrim
-      split_ifs
-      · rfl
-      cases st.principals.find? (fun (idx, _) => idx == u.val) with | none => rfl | some _ =>
-      refine bind_congr fun _ => ?_; split_ifs; · rfl
-      refine bind_congr fun _ => bind_congr fun _ => bind_congr fun _ => ?_
-      split_ifs
-      · rfl
-      refine congrArg (fun x => x >>= _) ?_
-      cases findHonestBundleIdx S st.spkBundles bundle.pqspkB with | none => rfl | some bIdx =>
-      dsimp only; cases kemEncs (pairFlatIdx S bIdx _) with | none => rfl | some _ =>
-      split_ifs with hlt
-      · rw [hSub _ hlt]
-      · rfl
-    | acceptOPK kB j o hdr =>
-      dsimp only [kemCcaStepPrim, kemCcaAcceptOpkStepPrim]; split_ifs <;> try rfl
-      all_goals
-        refine bind_congr fun _ => ?_
-        split_ifs
-        · rfl
-        cases st.principals.find? (fun (idx, _) => idx == kB.val) with | none => rfl | some _ =>
-        cases st.spkBundles.find? (fun (idx, _) => idx == (kB.val, j.val)) with | none => rfl | some _ =>
-        cases st.opkEntries.find? (fun (idx, _) => idx == (kB.val, j.val, o.val)) with | none => rfl | some oP =>
-        dsimp only; cases oP.2.consumed; swap; · rfl
-        simp only [Bool.false_eq_true, ↓reduceIte]
-        refine bind_congr fun okPre => ?_
-        cases okPre
-        · rfl
-        simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-        cases hf : findHonestCtSlotBelowPrecomp S kemEncs k.val (spkFlatIdx S kB j) hdr.kemCt with
-        | none => rfl
-        | some s =>
-          dsimp only
-          rw [findHonestCtSlotBelowPrecomp_eq P tbl kemEncs hCt] at hf
-          rw [hSub _ (findHonestCtSlotBelow_eq_some_imp hf).1]
-    | acceptNoOPK kB j l hdr =>
-      dsimp only [kemCcaStepPrim, kemCcaAcceptNoOpkStepPrim]; split_ifs <;> try rfl
-      all_goals
-        refine bind_congr fun _ => ?_
-        split_ifs
-        · rfl
-        cases st.principals.find? (fun (idx, _) => idx == kB.val) with | none => rfl | some _ =>
-        cases st.spkBundles.find? (fun (idx, _) => idx == (kB.val, j.val)) with | none => rfl | some _ =>
-        dsimp only; refine bind_congr fun okPre => ?_; cases okPre; · rfl
-        simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-        cases hf : findHonestCtSlotBelowPrecomp S kemEncs k.val (spkFlatIdx S kB j) hdr.kemCt with
-        | none => rfl
-        | some s =>
-          dsimp only
-          rw [findHonestCtSlotBelowPrecomp_eq P tbl kemEncs hCt] at hf
-          rw [hSub _ (findHonestCtSlotBelow_eq_some_imp hf).1]
-    | initPrin _ | corruptIK _ | genSPK _ _ | genOPK _ _ _ | testSession _ | roQuery _
-    | revealDhSecrets | revealSessionKey _ | registerKey _ | revealSpkSk _ _ => rfl
+        have h1 := congrArg (pairUnflat S) hIdx; rw [pairUnflat_pairFlatIdx] at h1; exact Prod.ext_iff.mp h1
+      unfold kemCtAt; rw [hPair.1, hPair.2, hEncStar]; rfl
+    · have h1 := hEncNe (pairFlatIdx S bIdx sSlot) hIdx; rw [pairUnflat_pairFlatIdx] at h1; unfold kemCtAt; rw [h1]
   unfold hndlKemHybridExpAt hndlKemHybridExpCoreAt
-  rw [hBadEq]
+  rw [hasBadPrecompTable_eq_of_pk_ct P tbl kemKeys ekPks kemEncs hPk (fun _ => rfl) hCt]
   cases hBad : badHndlTable P tbl
   · simp only [Bool.false_eq_true, ↓reduceIte, simulateQ_bind, simulateQ_embedUnifTo]
     refine evalDistEq_bind_right_of_mem_support _ fun secb _ => ?_
-    have hStepFun :
-        kemCcaStepPrim S b kemKeys ekSks ekPks kemEncs randSsBase k.val bStar ctStar ssStar =
-        kemCcaStepPrim S b kemKeys ekSks ekPks kemEncs tbl.randSs k.val bStar ctStar ssStar := by
-      funext q st
-      exact hRandEq q st
+    let ctx : CcaCtx S := ⟨P, b, tbl, k, bChal, ss0, ctStar, kemKeys, ekPks, kemEncs,
+      hBad, hEncStar, hSkTblStar.symm ▸ hDecStar, hPk, hSkNe, hSkStar, fun _ => rfl, hEncNe, hEncEq, hCt⟩
+    have hStepFun : kemCcaStepPrim S b kemKeys ekSks ekPks kemEncs randSsBase k.val bStar ctStar ssStar =
+        kemCcaStepPrim S b kemKeys ekSks ekPks kemEncs tbl.randSs k.val bStar ctStar ssStar :=
+      funext fun q => funext fun st => kemCcaStepPrim_congr_randSs b P tbl kemKeys ekSks ekPks kemEncs hCt
+        randSsBase tbl.randSs k (fun idx hlt => by dsimp only [tbl]; rw [Function.update_of_ne (fun h => by rw [h] at hlt; omega)])
+        bStar ctStar ssStar q st
     rw [hStepFun]
-    have hDecStar' : bChal = true → P.kemDecaps (tbl.kemKeys bStar).2 ctStar = some ss0 := by
-      rw [hSkTblStar]
-      exact hDecStar
+    have hDecEq : ctx.decImpl = decImpl := by
+      funext ⟨ct⟩
+      simp only [ctx, CcaCtx.decImpl, CcaCtx.bStar, decImpl, show (tbl.kemKeys (pairUnflat S k).1).2 = skStar from hSkTblStar]
     have hFuel := evalDistEq_simulateQ_runWithFuel_rel P decImpl (maskPqspkSk S bStar)
       (kemCcaStepPrim S b kemKeys tbl.ekSks ekPks kemEncs tbl.randSs k.val bStar ctStar ssStar)
-      (hndlKemHybridImpl S P (if bChal then k.val else k.val + 1) tbl)
-      (KemHybInv S tbl) b.q_total
+      (hndlKemHybridImpl S P (if bChal then k.val else k.val + 1) tbl) (KemHybInv S tbl) b.q_total
       (fun used q st hLt hI => by
-        have hStep := kemCcaStepPrim_sim_mask P b tbl k bChal ss0 ctStar hBad hEncStar hDecStar'
-          kemKeys ekPks kemEncs hPk hSkNe hSkStar (fun _ => rfl) hEncNe hEncEq
-          used (Nat.le_of_lt hLt) q st hI
-        have hStep' :
-            simulateQ (primBaseImpl P + decImpl)
-              (kemCcaStepPrim S b kemKeys tbl.ekSks ekPks kemEncs tbl.randSs k.val bStar ctStar ssStar q
-                (maskPqspkSk S bStar st)) =
-            (fun p => (p.1, maskPqspkSk S bStar p.2)) <$>
-              (hndlKemHybridImpl S P (if bChal then k.val else k.val + 1) tbl q).run st := by
-          simpa only [hSkTblStar, ssStar, tbl, bStar, decImpl, Function.update_self] using hStep
-        rw [hStep'])
-      (fun used q st hI p hp =>
-        hndlKemHybridImpl_preserves_inv P (if bChal then k.val else k.val + 1) tbl used q st hI p hp)
+        have hS := kemCcaStepPrim_sim_mask ctx used (Nat.le_of_lt hLt) q st hI
+        rw [hDecEq] at hS
+        exact evalDistEq_of_eq (by simpa only [ctx, CcaCtx.bStar, CcaCtx.ssStar, CcaCtx.kTarget, ssStar, tbl, bStar, Function.update_self] using hS))
+      (fun used q st hI p hp => hndlKemHybridImpl_preserves_inv P _ tbl used q st hI p hp)
       A.1.run 0 b.q_total (by omega) A.2.2.2.2.1 (KeyIndState.empty S secb)
       ⟨stateLenInv_empty S secb 0, SpkTableInv.empty S tbl secb⟩
-    rw [maskPqspkSk_empty] at hFuel
-    refine (hFuel.bind_left _).trans ?_
-    rw [bind_map_left]
+    refine (hFuel.bind_left _).trans ?_; rw [bind_map_left]
     refine evalDistEq_bind_right_of_mem_support _ fun res hRes => ?_
     have hFinalInv : KemHybInv S tbl b.q_total res.2 := by
-      have hSup := PrimSimBase.support_simulateQ_of_inv_mono
-        (hndlKemHybridImpl S P (if bChal then k.val else k.val + 1) tbl)
-        (KemHybInv S tbl)
-        (fun hle ⟨hL, hS⟩ => ⟨hL.mono hle, hS⟩)
-        (fun used q st hI p hp =>
-          hndlKemHybridImpl_preserves_inv P (if bChal then k.val else k.val + 1) tbl used q st hI p hp)
+      simpa only [Nat.zero_add] using support_simulateQ_of_inv_mono
+        (hndlKemHybridImpl S P _ tbl) (KemHybInv S tbl) (fun hle ⟨hL, hS⟩ => ⟨hL.mono hle, hS⟩)
+        (fun used q st hI p hp => hndlKemHybridImpl_preserves_inv P _ tbl used q st hI p hp)
         A.1.run 0 b.q_total A.2.2.2.2.1 (KeyIndState.empty S secb)
-        ⟨stateLenInv_empty S secb 0, SpkTableInv.empty S tbl secb⟩
-        res hRes
-      simpa only [Nat.zero_add] using hSup
+        ⟨stateLenInv_empty S secb 0, SpkTableInv.empty S tbl secb⟩ res hRes
     have hLenM := maskPqspkSk_stateLenInv bStar hFinalInv.1
     dsimp only
-    rw [(allTestedCleanHndlPrim_simPure P (maskPqspkSk S bStar res.2) hLenM.sess_len hLenM.resp_len).1 decImpl,
-      pure_bind, allTestedCleanHndl_maskPqspkSk]
-    cases allTestedCleanHndl P res.2
-    · simp [simulateQ_embedUnifTo]
-    · simp
+    rw [(allTestedCleanHndlPrim_simPure P (maskPqspkSk S bStar res.2) hLenM.sess_len hLenM.resp_len).1 decImpl, pure_bind]
+    have hCleanEq : allTestedCleanHndl P (maskPqspkSk S bStar res.2) = allTestedCleanHndl P res.2 := rfl
+    rw [hCleanEq]; cases allTestedCleanHndl P res.2 <;> simp [simulateQ_embedUnifTo]
   · simp [simulateQ_embedUnifTo]
 
-/-- Expands `simulateQ` of `hndlKemCcaRedBody` for fixed `(k, pkStar, skStar, rStar, ss0, ctStar, ss1)`
-into pure table draws followed by the `if hasBadPrecompTable ...` body. -/
-private theorem simulateQ_hndlKemCcaRedBody {S : Setup} (P : Primitives) (b : QueryBudget)
-    (A : KeyIndAdversary S) (k : Fin (S.N_spk_tot * S.N_send_tot))
-    (pkStar skStar ctStar ssStar : Bytes) :
-    let bStar := (pairUnflat S k).1
-    let decImpl : QueryImpl kemCcaSpec ProbComp := fun (.decaps ct) =>
-      if ct == ctStar || ct.length != kyberCtLen then pure none else pure (P.kemDecaps skStar ct)
-    simulateQ (primBaseImpl P + decImpl) (hndlKemCcaRedBody S b A k pkStar ctStar ssStar) =
-    (sampleFinVec S.N_spk_tot (sampleKemKeyGen P) >>= fun kemKeysBase =>
-     let kemKeys := Function.update kemKeysBase bStar (pkStar, ([] : Bytes))
-     sampleFinVec S.N_send_tot sampleScalar32 >>= fun ekSks =>
-     let ekPks := fun s => P.x25519Base (ekSks s)
-     sampleFinVec (S.N_spk_tot * S.N_send_tot) sampleCoins32 >>= fun kemCoins =>
-     let kemEncs : Fin (S.N_spk_tot * S.N_send_tot) → Option (Bytes × Bytes) := fun idx =>
-       if idx == k then some (ssStar, ctStar)
-       else let p := pairUnflat S idx; P.kemEncaps (kemKeys p.1).1 (kemCoins idx)
-     sampleFinVec (S.N_spk_tot * S.N_send_tot) sampleBytes32 >>= fun randSs =>
-     simulateQ (primBaseImpl P + decImpl)
-       (if hasBadPrecompTable S kemKeys ekPks kemEncs then embedUnifTo ($ᵗ Bool)
-        else
-          embedUnifTo ($ᵗ Bool) >>= fun secb =>
-          runWithFuel (kemCcaStepPrim S b kemKeys ekSks ekPks kemEncs randSs k.val bStar ctStar ssStar)
-            A.run (KeyIndState.empty S secb) b.q_total >>= fun (b', finalSt) =>
-          allTestedCleanHndlPrim finalSt >>= fun clean =>
-          if !clean then embedUnifTo ($ᵗ Bool) else pure (b' == secb))) := by
-  intro bStar decImpl
-  unfold hndlKemCcaRedBody
-  rw [simulateQ_bind,
-    (mapFinPrim_simProb_const P S.N_spk_tot sampleKemKeyGenPrim (sampleKemKeyGen P)
-      (sampleKemKeyGenPrim_simProb P)).1 decImpl]
-  refine bind_congr fun kemKeysBase => ?_
-  rw [simulateQ_bind, simulateQ_embedUnifTo]
-  refine bind_congr fun ekSks => ?_
-  rw [simulateQ_bind,
-    (mapFinPrim_simPure P S.N_send_tot _ (fun s => P.x25519Base (ekSks s))
-      (fun s => SimPure.primQ P _)).1 decImpl, pure_bind,
-    simulateQ_bind, simulateQ_embedUnifTo]
-  refine bind_congr fun kemCoins => ?_
-  have hEncSim : SimPure (C := kemCcaSpec) P
-      (mapFinPrim (S.N_spk_tot * S.N_send_tot) (fun idx =>
-        if idx == k then pure (some (ssStar, ctStar))
-        else
-          let p := pairUnflat S idx
-          primChalQ (.kemEncaps (Function.update kemKeysBase bStar (pkStar, []) p.1).1 (kemCoins idx))))
-      (fun idx =>
-        if idx == k then some (ssStar, ctStar)
-        else
-          let p := pairUnflat S idx
-          P.kemEncaps (Function.update kemKeysBase bStar (pkStar, []) p.1).1 (kemCoins idx)) :=
-    mapFinPrim_simPure P _ _ _ fun idx => by
-      by_cases h : idx == k
-      · simp only [h, ↓reduceIte]
-        exact SimPure.pure P _
-      · simp only [h, Bool.false_eq_true, ↓reduceIte]
-        exact SimPure.primQ P _
-  rw [simulateQ_bind, hEncSim.1 decImpl, pure_bind, simulateQ_bind, simulateQ_embedUnifTo]
-
-/-- Repackages `(seedStar, rStar, ss1)` plus i.i.d. remaining table draws as `sampleHndlTables S P`
-via `evalDist_sampleFinVec_split_at`. -/
 private theorem evalDistEq_split_sampleHndlTables {S : Setup} (P : Primitives)
     (k : Fin (S.N_spk_tot * S.N_send_tot)) (f : HndlTables S → ProbComp Bool) :
     (sampleKemKeyGen P >>= fun (pkStar, skStar) =>
-     sampleCoins32 >>= fun rStar =>
-     sampleBytes32 >>= fun ss1 =>
+     sampleCoins32 >>= fun rStar => sampleBytes32 >>= fun ss1 =>
      sampleFinVec S.N_spk_tot (sampleKemKeyGen P) >>= fun kemKeysBase =>
      sampleFinVec S.N_send_tot sampleScalar32 >>= fun ekSks =>
      sampleFinVec (S.N_spk_tot * S.N_send_tot) sampleCoins32 >>= fun kemCoinsBase =>
      sampleFinVec (S.N_spk_tot * S.N_send_tot) sampleBytes32 >>= fun randSsBase =>
-     f { kemKeys  := Function.update kemKeysBase (pairUnflat S k).1 (pkStar, skStar)
-         ekSks    := ekSks
-         kemCoins := Function.update kemCoinsBase k rStar
-         randSs   := Function.update randSsBase k ss1 }) =ᵈ
+     f { kemKeys := Function.update kemKeysBase (pairUnflat S k).1 (pkStar, skStar), ekSks := ekSks,
+         kemCoins := Function.update kemCoinsBase k rStar, randSs := Function.update randSsBase k ss1 }) =ᵈ
     (sampleHndlTables S P >>= f) := by
-  let bStar := (pairUnflat S k).1
-  have hS1 := (evalDist_sampleFinVec_split_at (n := S.N_spk_tot) (sampleKemKeyGen P) bStar).symm.bind_left
-    (fun kemKeys =>
-      sampleCoins32 >>= fun rStar =>
-      sampleBytes32 >>= fun ss1 =>
+  have hS1 := (evalDist_sampleFinVec_split_at (n := S.N_spk_tot) (sampleKemKeyGen P) (pairUnflat S k).1).symm.bind_left
+    (fun kemKeys => sampleCoins32 >>= fun rStar => sampleBytes32 >>= fun ss1 =>
       sampleFinVec S.N_send_tot sampleScalar32 >>= fun ekSks =>
       sampleFinVec (S.N_spk_tot * S.N_send_tot) sampleCoins32 >>= fun kemCoinsBase =>
       sampleFinVec (S.N_spk_tot * S.N_send_tot) sampleBytes32 >>= fun randSsBase =>
       f { kemKeys := kemKeys, ekSks := ekSks,
-          kemCoins := Function.update kemCoinsBase k rStar,
-          randSs := Function.update randSsBase k ss1 })
+          kemCoins := Function.update kemCoinsBase k rStar, randSs := Function.update randSsBase k ss1 })
   simp only [bind_assoc, pure_bind] at hS1
-  refine (evalDistEq_bind_right_of_mem_support _ fun kp _ =>
-    (evalDistEq_bind_right_of_mem_support _ fun _ _ =>
-      evalDistEq_bind_bind_swap sampleBytes32 (sampleFinVec S.N_spk_tot (sampleKemKeyGen P)) _).trans
-    (evalDistEq_bind_bind_swap sampleCoins32 (sampleFinVec S.N_spk_tot (sampleKemKeyGen P)) _)).trans ?_
-  refine hS1.trans ?_
-  unfold sampleHndlTables
-  simp only [bind_assoc, pure_bind]
-  refine evalDistEq_bind_right_of_mem_support _ fun kemKeys _ => ?_
   refine (evalDistEq_bind_right_of_mem_support _ fun _ _ =>
-      evalDistEq_bind_bind_swap sampleBytes32 (sampleFinVec S.N_send_tot sampleScalar32) _).trans ?_
-  refine (evalDistEq_bind_bind_swap sampleCoins32 (sampleFinVec S.N_send_tot sampleScalar32) _).trans ?_
-  refine evalDistEq_bind_right_of_mem_support _ fun ekSks _ => ?_
-  refine (evalDistEq_bind_right_of_mem_support _ fun _ _ =>
-      evalDistEq_bind_bind_swap sampleBytes32 (sampleFinVec (S.N_spk_tot * S.N_send_tot) sampleCoins32) _).trans ?_
+    (evalDistEq_bind_right_of_mem_support _ fun _ _ => evalDistEq_bind_bind_swap sampleBytes32 _ _).trans
+      (evalDistEq_bind_bind_swap sampleCoins32 _ _)).trans <| hS1.trans ?_
+  unfold sampleHndlTables; simp only [bind_assoc, pure_bind]
+  refine evalDistEq_bind_right_of_mem_support _ fun kemKeys _ =>
+    ((evalDistEq_bind_right_of_mem_support _ fun _ _ => evalDistEq_bind_bind_swap sampleBytes32 _ _).trans
+      (evalDistEq_bind_bind_swap sampleCoins32 _ _)).trans
+      (evalDistEq_bind_right_of_mem_support _ fun ekSks _ =>
+        (evalDistEq_bind_right_of_mem_support _ fun _ _ => evalDistEq_bind_bind_swap sampleBytes32 _ _).trans ?_)
   have hS2 := (evalDist_sampleFinVec_split_at (n := S.N_spk_tot * S.N_send_tot) sampleCoins32 k).symm.bind_left
-    (fun kemCoins =>
-      sampleBytes32 >>= fun ss1 =>
+    (fun kemCoins => sampleBytes32 >>= fun ss1 =>
       sampleFinVec (S.N_spk_tot * S.N_send_tot) sampleBytes32 >>= fun randSsBase =>
-      f { kemKeys := kemKeys, ekSks := ekSks, kemCoins := kemCoins,
-          randSs := Function.update randSsBase k ss1 })
+      f { kemKeys := kemKeys, ekSks := ekSks, kemCoins := kemCoins, randSs := Function.update randSsBase k ss1 })
   simp only [bind_assoc, pure_bind] at hS2
   refine hS2.trans (evalDistEq_bind_right_of_mem_support _ fun kemCoins _ => ?_)
   simpa only [bind_assoc, pure_bind] using
@@ -2409,208 +1228,140 @@ theorem hop2_kemCca_bound (S : Setup) (P : Primitives) (δ : ℝ≥0∞)
       ((S.N_spk_tot * S.N_send_tot : ℕ) : ℝ≥0∞) *
         (KemIndCca P (hndlKemCcaRed S b A) + δ) := by
   by_cases hM : S.N_spk_tot * S.N_send_tot = 0
-  · rw [hM]
-    simp
+  · rw [hM]; simp
   · have : NeZero (S.N_spk_tot * S.N_send_tot) := ⟨hM⟩
     let M := S.N_spk_tot * S.N_send_tot
-    -- Challenge-branch experiments conditioned on uniform index `k : Fin M`.
-    let R : Bool → Fin M → ProbComp Bool := fun bChal k =>
-      sampleRandom64 >>= fun seedStar =>
+    let decOf (skStar ctStar : Bytes) : QueryImpl kemCcaSpec ProbComp := fun (.decaps ct) =>
+      if ct == ctStar || ct.length != kyberCtLen then pure none else pure (P.kemDecaps skStar ct)
+    let redAt (bChal : Bool) (k : Fin M) (seedStar rStar : Bytes) : ProbComp Bool :=
       let (pkStar, skStar) := P.kemKeyGen seedStar
-      sampleCoins32 >>= fun rStar =>
       match P.kemEncaps pkStar rStar with
       | none => $ᵗ Bool
       | some (ss0, ctStar) =>
         sampleBytes32 >>= fun ss1 =>
-        let ssStar := if bChal then ss0 else ss1
-        let decImpl : QueryImpl kemCcaSpec ProbComp := fun (.decaps ct) =>
-          if ct == ctStar || ct.length != kyberCtLen then pure none else pure (P.kemDecaps skStar ct)
-        simulateQ (primBaseImpl P + decImpl) (hndlKemCcaRedBody S b A.1 k pkStar ctStar ssStar)
-    -- Step 1: Identify `KemIndCca P (hndlKemCcaRed S b A)` with
-    -- `𝒟[sampleFin M >>= R true].boolDist 𝒟[sampleFin M >>= R false]`.
+        simulateQ (primBaseImpl P + decOf skStar ctStar)
+          (hndlKemCcaRedBody S b A.1 k pkStar ctStar (if bChal then ss0 else ss1))
+    let hybAt (j : ℕ) (k : Fin M) (seedStar rStar : Bytes) : ProbComp Bool :=
+      sampleBytes32 >>= fun ss1 =>
+      sampleFinVec S.N_spk_tot (sampleKemKeyGen P) >>= fun kemKeysBase =>
+      sampleFinVec S.N_send_tot sampleScalar32 >>= fun ekSks =>
+      sampleFinVec M sampleCoins32 >>= fun kemCoinsBase =>
+      sampleFinVec M sampleBytes32 >>= fun randSsBase =>
+      hndlKemHybridExpAt S P j A.1
+        { kemKeys := Function.update kemKeysBase (pairUnflat S k).1 (P.kemKeyGen seedStar),
+          ekSks := ekSks, kemCoins := Function.update kemCoinsBase k rStar,
+          randSs := Function.update randSsBase k ss1 }
+    let R : Bool → Fin M → ProbComp Bool := fun bChal k =>
+      sampleRandom64 >>= fun seedStar => sampleCoins32 >>= fun rStar => redAt bChal k seedStar rStar
     have hExpEq : kemIndCcaExp P (hndlKemCcaRed S b A) =ᵈ
-        (do
-          let bChal ← ($ᵗ Bool : ProbComp Bool)
-          let z ← if bChal then (sampleFin (S.N_spk_tot * S.N_send_tot) >>= R true)
-                  else (sampleFin (S.N_spk_tot * S.N_send_tot) >>= R false)
-          pure (z == bChal)) := by
-      unfold kemIndCcaExp hndlKemCcaRed
-      simp only [hM, ↓reduceDIte]
+        (do let bChal ← ($ᵗ Bool : ProbComp Bool)
+            let z ← if bChal then (sampleFin M >>= R true) else (sampleFin M >>= R false)
+            pure (z == bChal)) := by
+      unfold kemIndCcaExp hndlKemCcaRed; simp only [hM, ↓reduceDIte]
       refine evalDistEq_bind_right_of_mem_support _ fun bChal _ => ?_
       have hBranch :
-          (sampleKemKeyGen P >>= fun (pk, sk) =>
-           sampleCoins32 >>= fun r =>
+          (sampleKemKeyGen P >>= fun (pk, sk) => sampleCoins32 >>= fun r =>
            match P.kemEncaps pk r with
            | some (ss0, ctStar) =>
              sampleBytes32 >>= fun ss1 =>
-             let ssStar := if bChal then ss0 else ss1
-             let decImpl : QueryImpl kemCcaSpec ProbComp := fun (.decaps ct) =>
-               if ct == ctStar || ct.length != kyberCtLen then pure none else pure (P.kemDecaps sk ct)
-             simulateQ (primBaseImpl P + decImpl)
-               (embedUnifTo (sampleFin (S.N_spk_tot * S.N_send_tot)) >>= fun k =>
-                hndlKemCcaRedBody S b A.1 k pk ctStar ssStar) >>= fun b' =>
+             simulateQ (primBaseImpl P + decOf sk ctStar)
+               (embedUnifTo (sampleFin M) >>= fun k =>
+                hndlKemCcaRedBody S b A.1 k pk ctStar (if bChal then ss0 else ss1)) >>= fun b' =>
              pure (b' == bChal)
            | _ => ($ᵗ Bool : ProbComp Bool)) =ᵈ
-          ((sampleFin (S.N_spk_tot * S.N_send_tot) >>= R bChal) >>= fun z => pure (z == bChal)) := by
-        unfold sampleKemKeyGen
-        simp only [bind_assoc, pure_bind]
-        have hInner : ∀ seedStar ∈ support sampleRandom64, ∀ rStar ∈ support sampleCoins32,
-            (match P.kemEncaps (P.kemKeyGen seedStar).1 rStar with
+          ((sampleFin M >>= R bChal) >>= fun z => pure (z == bChal)) := by
+        unfold sampleKemKeyGen; simp only [bind_assoc, pure_bind]
+        have hStep1 :
+            (sampleRandom64 >>= fun seedStar => sampleCoins32 >>= fun r =>
+             match P.kemEncaps (P.kemKeyGen seedStar).1 r with
              | some (ss0, ctStar) =>
                sampleBytes32 >>= fun ss1 =>
-               let ssStar := if bChal then ss0 else ss1
-               let decImpl : QueryImpl kemCcaSpec ProbComp := fun (.decaps ct) =>
-                 if ct == ctStar || ct.length != kyberCtLen then pure none
-                 else pure (P.kemDecaps (P.kemKeyGen seedStar).2 ct)
-               simulateQ (primBaseImpl P + decImpl)
-                 (embedUnifTo (sampleFin (S.N_spk_tot * S.N_send_tot)) >>= fun k =>
-                  hndlKemCcaRedBody S b A.1 k (P.kemKeyGen seedStar).1 ctStar ssStar) >>= fun b' =>
+               simulateQ (primBaseImpl P + decOf (P.kemKeyGen seedStar).2 ctStar)
+                 (embedUnifTo (sampleFin M) >>= fun k =>
+                  hndlKemCcaRedBody S b A.1 k (P.kemKeyGen seedStar).1 ctStar (if bChal then ss0 else ss1)) >>= fun b' =>
                pure (b' == bChal)
              | _ => ($ᵗ Bool : ProbComp Bool)) =ᵈ
-            (sampleFin (S.N_spk_tot * S.N_send_tot) >>= fun k =>
-             match P.kemEncaps (P.kemKeyGen seedStar).1 rStar with
-             | none => ($ᵗ Bool : ProbComp Bool) >>= fun z => pure (z == bChal)
-             | some (ss0, ctStar) =>
-               sampleBytes32 >>= fun ss1 =>
-               let ssStar := if bChal then ss0 else ss1
-               let decImpl : QueryImpl kemCcaSpec ProbComp := fun (.decaps ct) =>
-                 if ct == ctStar || ct.length != kyberCtLen then pure none
-                 else pure (P.kemDecaps (P.kemKeyGen seedStar).2 ct)
-               simulateQ (primBaseImpl P + decImpl)
-                 (hndlKemCcaRedBody S b A.1 k (P.kemKeyGen seedStar).1 ctStar ssStar) >>= fun z =>
-               pure (z == bChal)) := by
-          intro seedStar _ rStar hrStar
-          have hPkLen : (P.kemKeyGen seedStar).1.length = 1568 :=
-            (hWf.kemKeyGen_valid seedStar).1
-          have hRLen : rStar.length = 32 := length_of_mem_support_sampleCoins32 hrStar
-          have hSome := hWf.kemEncaps_isSome _ _ hPkLen hRLen
+            (sampleRandom64 >>= fun seedStar => sampleCoins32 >>= fun r => sampleFin M >>= fun k =>
+             redAt bChal k seedStar r >>= fun b' => pure (b' == bChal)) := by
+          refine evalDistEq_bind_right_of_mem_support _ fun seedStar _ =>
+            evalDistEq_bind_right_of_mem_support _ fun rStar hrStar => ?_
+          have hSome := hWf.kemEncaps_isSome _ _ (hWf.kemKeyGen_valid seedStar).1 (length_of_mem_support_sampleCoins32 hrStar)
           cases hEnc : P.kemEncaps (P.kemKeyGen seedStar).1 rStar with
           | none => simp [hEnc] at hSome
-          | some res =>
+          | some _ =>
             simp only [simulateQ_bind, simulateQ_embedUnifTo, bind_assoc]
-            exact evalDistEq_bind_bind_swap sampleBytes32 (sampleFin M) _
-        refine (evalDistEq_bind_right_of_mem_support _ fun seedStar hSeed =>
-          evalDistEq_bind_right_of_mem_support _ fun rStar hR => hInner seedStar hSeed rStar hR).trans ?_
-        refine (evalDistEq_bind_right_of_mem_support _ fun seedStar _ =>
-          evalDistEq_bind_bind_swap sampleCoins32 (sampleFin M) _).trans ?_
-        refine (evalDistEq_bind_bind_swap sampleRandom64 (sampleFin M) _).trans ?_
-        refine evalDistEq_bind_right_of_mem_support _ fun k _ => ?_
-        dsimp only [R]
-        simp only [bind_assoc]
-        refine evalDistEq_bind_right_of_mem_support _ fun seedStar _ => ?_
-        refine evalDistEq_bind_right_of_mem_support _ fun rStar _ => ?_
-        cases P.kemEncaps (P.kemKeyGen seedStar).1 rStar with
-        | none => rfl
-        | some res =>
-          simp only [bind_assoc]
-          rfl
-      cases bChal
-      · simp only [Bool.false_eq_true, ↓reduceIte] at hBranch ⊢
-        exact hBranch
-      · simp only [↓reduceIte] at hBranch ⊢
-        exact hBranch
+            exact (evalDistEq_bind_bind_swap sampleBytes32 (sampleFin M) _).trans
+              (evalDistEq_bind_right_of_mem_support _ fun k _ => by simp only [redAt, hEnc, bind_assoc]; rfl)
+        exact hStep1.trans <|
+          (evalDistEq_bind_right_of_mem_support _ fun _ _ => evalDistEq_bind_bind_swap sampleCoins32 (sampleFin M) _).trans <|
+          (evalDistEq_bind_bind_swap sampleRandom64 (sampleFin M) _).trans
+            (by simp only [R, bind_assoc]; rfl)
+      cases bChal <;> (simp only [Bool.false_eq_true, ↓reduceIte] at hBranch ⊢; exact hBranch)
     have hCcaEq : KemIndCca P (hndlKemCcaRed S b A) =
         𝒟[sampleFin M >>= R true].boolDist 𝒟[sampleFin M >>= R false] := by
-      unfold KemIndCca
-      rw [hExpEq.evalDist_eq]
+      unfold KemIndCca; rw [hExpEq.evalDist_eq]
       exact boolBias_bind_uniformBool_beq_eq_boolDist (sampleFin M >>= R true) (sampleFin M >>= R false)
-    have hAtSeed : ∀ (k : Fin M) (bChal : Bool) (seedStar rStar : Bytes) (ss0 ctStar : Bytes),
+    have hAtSeed : ∀ (k : Fin M) (bChal : Bool) (seedStar rStar ss0 ctStar : Bytes),
         P.kemEncaps (P.kemKeyGen seedStar).1 rStar = some (ss0, ctStar) →
         (bChal = true → P.kemDecaps (P.kemKeyGen seedStar).2 ctStar = some ss0) →
-        (sampleBytes32 >>= fun ss1 =>
-          let decImpl : QueryImpl kemCcaSpec ProbComp := fun (.decaps ct) =>
-            if ct == ctStar || ct.length != kyberCtLen then pure none
-            else pure (P.kemDecaps (P.kemKeyGen seedStar).2 ct)
-          simulateQ (primBaseImpl P + decImpl)
-            (hndlKemCcaRedBody S b A.1 k (P.kemKeyGen seedStar).1 ctStar (if bChal then ss0 else ss1))) =ᵈ
-        (sampleBytes32 >>= fun ss1 =>
-          sampleFinVec S.N_spk_tot (sampleKemKeyGen P) >>= fun kemKeysBase =>
-          sampleFinVec S.N_send_tot sampleScalar32 >>= fun ekSks =>
-          sampleFinVec M sampleCoins32 >>= fun kemCoinsBase =>
-          sampleFinVec M sampleBytes32 >>= fun randSsBase =>
-          hndlKemHybridExpAt S P (if bChal then k.val else k.val + 1) A.1
-            { kemKeys  := Function.update kemKeysBase (pairUnflat S k).1 (P.kemKeyGen seedStar)
-              ekSks    := ekSks
-              kemCoins := Function.update kemCoinsBase k rStar
-              randSs   := Function.update randSsBase k ss1 }) := fun k bChal seedStar rStar ss0 ctStar hEnc hDec => by
+        redAt bChal k seedStar rStar =ᵈ hybAt (if bChal then k.val else k.val + 1) k seedStar rStar := by
+      intro k bChal seedStar rStar ss0 ctStar hEnc hDec
+      dsimp only [redAt, hybAt]; rw [hEnc]
       refine evalDistEq_bind_right_of_mem_support _ fun ss1 _ => ?_
-      rw [simulateQ_hndlKemCcaRedBody]
-      refine evalDistEq_bind_right_of_mem_support _ fun kemKeysBase _ =>
+      have hPre := simulateQ_hndlPrecomp_bind (C := kemCcaSpec) S P (decOf (P.kemKeyGen seedStar).2 ctStar)
+        (fun kk => Function.update kk (pairUnflat S k).1 ((P.kemKeyGen seedStar).1, ([] : Bytes)))
+        (fun kk kc idx => if idx == k then pure (some (if bChal then ss0 else ss1, ctStar))
+          else primChalQ (.kemEncaps (kk (pairUnflat S idx).1).1 (kc idx)))
+        (fun kk kc idx => if idx == k then some (if bChal then ss0 else ss1, ctStar)
+          else P.kemEncaps (kk (pairUnflat S idx).1).1 (kc idx))
+        (fun _ _ idx => by by_cases h : idx == k <;> simp only [h, Bool.false_eq_true, ↓reduceIte] <;>
+          [exact SimPure.pure P _; exact SimPure.primQ P _])
+        (fun kemKeys ekSks ekPks kemEncs randSs =>
+          if hasBadPrecompTable S kemKeys ekPks kemEncs then embedUnifTo ($ᵗ Bool)
+          else embedUnifTo ($ᵗ Bool) >>= fun secb =>
+            runWithFuel (kemCcaStepPrim S b kemKeys ekSks ekPks kemEncs randSs k.val (pairUnflat S k).1 ctStar
+              (if bChal then ss0 else ss1)) A.1.run (KeyIndState.empty S secb) b.q_total >>= fun (b', finalSt) =>
+            allTestedCleanHndlPrim finalSt >>= fun clean => if !clean then embedUnifTo ($ᵗ Bool) else pure (b' == secb))
+      rw [show simulateQ (primBaseImpl P + decOf (P.kemKeyGen seedStar).2 ctStar)
+          (hndlKemCcaRedBody S b A.1 k (P.kemKeyGen seedStar).1 ctStar (if bChal then ss0 else ss1)) = _ from hPre]
+      exact evalDistEq_bind_right_of_mem_support _ fun kemKeysBase _ =>
         evalDistEq_bind_right_of_mem_support _ fun ekSks _ =>
         evalDistEq_bind_right_of_mem_support _ fun kemCoinsBase _ =>
-        evalDistEq_bind_right_of_mem_support _ fun randSsBase _ => ?_
-      exact evalDistEq_hndlKemCcaRedBody_at_tbl P b A k bChal ss0 ctStar
-        kemKeysBase ekSks kemCoinsBase randSsBase (P.kemKeyGen seedStar).1 (P.kemKeyGen seedStar).2 rStar ss1 hEnc hDec
+        evalDistEq_bind_right_of_mem_support _ fun randSsBase _ =>
+        evalDistEq_hndlKemCcaRedBody_at_tbl P b A k bChal ss0 ctStar kemKeysBase ekSks kemCoinsBase randSsBase
+          (P.kemKeyGen seedStar).1 (P.kemKeyGen seedStar).2 rStar ss1 hEnc hDec
     have hFalse : ∀ k : Fin M, 𝒟[R false k] = 𝒟[hndlKemHybridExp S P (k.val + 1) A.1] := fun k => by
-      apply EvalDistEq.evalDist_eq
-      dsimp only [R]
+      apply EvalDistEq.evalDist_eq; dsimp only [R]
       refine EvalDistEq.trans ?_ (evalDistEq_split_sampleHndlTables P k (hndlKemHybridExpAt S P (k.val + 1) A.1))
-      unfold sampleKemKeyGen
-      simp only [bind_assoc, pure_bind]
+      unfold sampleKemKeyGen; simp only [bind_assoc, pure_bind]
       refine evalDistEq_bind_right_of_mem_support _ fun seedStar _ =>
         evalDistEq_bind_right_of_mem_support _ fun rStar hrStar => ?_
-      have hSome :=
-        hWf.kemEncaps_isSome _ _ (hWf.kemKeyGen_valid seedStar).1 (length_of_mem_support_sampleCoins32 hrStar)
+      have hSome := hWf.kemEncaps_isSome _ _ (hWf.kemKeyGen_valid seedStar).1 (length_of_mem_support_sampleCoins32 hrStar)
       cases hEnc : P.kemEncaps (P.kemKeyGen seedStar).1 rStar with
       | none => simp [hEnc] at hSome
       | some res => exact hAtSeed k false seedStar rStar res.1 res.2 hEnc (fun h => by cases h)
     have hTrue : ∀ k : Fin M, 𝒟[hndlKemHybridExp S P k.val A.1].boolDist 𝒟[R true k] ≤ δ := fun k => by
       let sampPair : ProbComp (Bytes × Bytes) :=
         sampleRandom64 >>= fun seedStar => sampleCoins32 >>= fun rStar => pure (seedStar, rStar)
-      let fHyb : Bytes × Bytes → ProbComp Bool := fun (seedStar, rStar) =>
-        sampleBytes32 >>= fun ss1 =>
-        sampleFinVec S.N_spk_tot (sampleKemKeyGen P) >>= fun kemKeysBase =>
-        sampleFinVec S.N_send_tot sampleScalar32 >>= fun ekSks =>
-        sampleFinVec M sampleCoins32 >>= fun kemCoinsBase =>
-        sampleFinVec M sampleBytes32 >>= fun randSsBase =>
-        hndlKemHybridExpAt S P k.val A.1
-          { kemKeys := Function.update kemKeysBase (pairUnflat S k).1 (P.kemKeyGen seedStar),
-            ekSks := ekSks, kemCoins := Function.update kemCoinsBase k rStar, randSs :=
-              Function.update randSsBase k ss1 }
-      let fRed : Bytes × Bytes → ProbComp Bool := fun (seedStar, rStar) =>
-        match P.kemEncaps (P.kemKeyGen seedStar).1 rStar with
-        | none => $ᵗ Bool
-        | some (ss0, ctStar) =>
-          sampleBytes32 >>= fun ss1 =>
-          let decImpl : QueryImpl kemCcaSpec ProbComp := fun (.decaps ct) =>
-            if ct == ctStar || ct.length != kyberCtLen then pure none else
-              pure (P.kemDecaps (P.kemKeyGen seedStar).2 ct)
-          simulateQ (primBaseImpl P + decImpl) (hndlKemCcaRedBody S b A.1 k (P.kemKeyGen seedStar).1 ctStar ss0)
-      have hEqHyb : hndlKemHybridExp S P k.val A.1 =ᵈ (sampPair >>= fHyb) := by
+      have hEqHyb : hndlKemHybridExp S P k.val A.1 =ᵈ (sampPair >>= fun p => hybAt k.val k p.1 p.2) := by
         refine (evalDistEq_split_sampleHndlTables P k (hndlKemHybridExpAt S P k.val A.1)).symm.trans ?_
-        unfold sampleKemKeyGen
-        simp only [sampPair, fHyb, bind_assoc, pure_bind]
-        rfl
-      have hEqRed : R true k =ᵈ (sampPair >>= fRed) := by
-        simp only [R, sampPair, fRed, bind_assoc, pure_bind, ↓reduceIte]
-        rfl
+        unfold sampleKemKeyGen; simp only [sampPair, hybAt, bind_assoc, pure_bind]; rfl
+      have hEqRed : R true k =ᵈ (sampPair >>= fun p => redAt true k p.1 p.2) := by
+        simp only [R, sampPair, bind_assoc, pure_bind]; rfl
       rw [hEqHyb.evalDist_eq, hEqRed.evalDist_eq]
-      refine (boolDist_bind_le_of_eq_outside_bad sampPair fHyb fRed
-        (fun p => kemHonestExchangeFails P p.1 p.2) fun p hp hOk => by
+      refine (boolDist_bind_le_of_eq_outside_bad sampPair (fun p => hybAt k.val k p.1 p.2)
+        (fun p => redAt true k p.1 p.2) (fun p => kemHonestExchangeFails P p.1 p.2) fun p hp hOk => by
         simp only [sampPair, mem_support_bind_iff, mem_support_pure_iff] at hp
         rcases hp with ⟨seedStar, _, rStar, hrStar, rfl⟩
-        have hSome :=
-          hWf.kemEncaps_isSome _ _ (hWf.kemKeyGen_valid seedStar).1 (length_of_mem_support_sampleCoins32 hrStar)
-        dsimp only [fHyb, fRed]
+        have hSome := hWf.kemEncaps_isSome _ _ (hWf.kemKeyGen_valid seedStar).1 (length_of_mem_support_sampleCoins32 hrStar)
         cases hEnc : P.kemEncaps (P.kemKeyGen seedStar).1 rStar with
         | none => simp [hEnc] at hSome
         | some res =>
           have hDec : P.kemDecaps (P.kemKeyGen seedStar).2 res.2 = some res.1 := by
-            unfold kemHonestExchangeFails at hOk
-            rw [hEnc] at hOk
-            simpa [decide_eq_false_iff_not] using hOk
+            unfold kemHonestExchangeFails at hOk; rw [hEnc] at hOk; simpa [decide_eq_false_iff_not] using hOk
           exact (hAtSeed k true seedStar rStar res.1 res.2 hEnc fun _ => hDec).symm).trans ?_
-      have hPrEq : (sampPair >>= fun p => pure (kemHonestExchangeFails P p.1 p.2)) =
-          (do let seed ← sampleRandom64; let r ← sampleCoins32; pure (kemHonestExchangeFails P seed r)) := by
-        simp [sampPair]
-      rw [hPrEq]
-      exact hCorr
-    -- Step 4: Apply uniform-index hybrid telescope.
-    have hTele := boolDist_uniformAvg_telescope M (fun i => hndlKemHybridExp S P i A.1)
-      (R true) (R false) δ hTrue hFalse
+      unfold KemDeltaCorrect at hCorr; simpa only [sampPair, bind_assoc, pure_bind] using hCorr
+    have hTele := boolDist_uniformAvg_telescope M (fun i => hndlKemHybridExp S P i A.1) (R true) (R false) δ hTrue hFalse
     rwa [← hCcaEq] at hTele
 
 end Computational.Proofs.Hndl.Pqxdh.Hop2KemCca
-
-
-

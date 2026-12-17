@@ -19,7 +19,7 @@ import Computational.Proofs.LibsignalCli.MlKemHeadlineWitnesses
 import Computational.Proofs.SpecLemmas.Pqxdh.Security.HeadlineDelta
 import Computational.Proofs.LibsignalCli.Oom.PatchRun
 import Computational.Proofs.LibsignalCli.Oom.Transfer
-import LibsignalBinary.Proofs.HookDischarge.CryptoAes.Aes256Roundtrip
+import LibsignalBinary.UntrustedSpecs.Crypto.Aes256
 import VCVio.EvalDist.Monad.Basic
 
 /-!
@@ -217,7 +217,7 @@ private theorem libsignalCliPqElfSecure_of_halted
     Computational.Proofs.LibsignalCli.MlKemHeadlineWitnesses.encaps1SucceedsOn64ByteHeaderAndSeeds_of_eq_mlkem768Incremental
       rfl
   have hD : ∀ k x, Wp.C.D k (Wp.C.E k x) = x :=
-    LibsignalBinary.Proofs.HookDischarge.CryptoAes.Aes256Roundtrip.aes256Dec_aes256Enc
+    LibsignalBinary.UntrustedSpecs.Crypto.Aes256.aes256Dec_aes256Enc
   obtain ⟨hK, hQueries, ⟨exp_H, δ_extra, hPtwise, hBiasH⟩⟩ :=
     hMainH run₀ X Wp hCli₀ hK_tot hP δ_kem hKemBin Dh encPt encT decT qep hℓ hDh hX hdec
       hdum hz hD hkerAll b qStart qs hq32 δ hδ A hA

@@ -103,11 +103,23 @@ private theorem liftCs1_eval {a out : Ty pqSig} {Γ : List (Ty pqAtomicSig)}
     | succ v' => nomatch v'
   · exact mapComp_eval tlAuthSigDdh c (comp_queries_zero_of_zero (fun _ => rfl) c) _
 
+private theorem mem_support_liftCs1 {a out : Ty pqSig} {Γ : List (Ty pqAtomicSig)}
+    (c : Comp pqxdhOps pqSigAndDdhIface [a] out)
+    (argE : Expr pqAtomicOps Γ (embedTy a)) (ρ : Env Γ)
+    {y : (embedTy out).denote}
+    (hy : y ∈ support ((liftCs1 c argE).eval ρ)) :
+    ∃ x ∈ support (c.eval (.cons (projVal a (argE.eval ρ)) .nil)), embedVal out x = y := by
+  have hy' : y ∈ support (embedVal out <$> c.eval (.cons (projVal a (argE.eval ρ)) .nil)) := by
+    rw [liftCs1_eval] at hy
+    exact hy
+  rwa [support_map, Set.mem_image] at hy'
+
 private theorem liftBase_eq_liftChal {C : _root_.SignalPqxdh.LegacyCosted.ChallengerOracle}
     {Γ : List (Ty pqSig)} {t : Ty pqSig}
     (c : Comp pqxdhOps pqPrimIface Γ t) :
     liftBase (C := C) c = Comp.liftChal (C := C) c := by
-  induction c <;> (simp only [liftBase, Comp.liftChal, *] <;> rfl)
+  induction c <;> simp only [liftBase, Comp.liftChal, *]
+  all_goals rfl
 
 private theorem queryPrim_eval_congr {Γ₁ Γ₂ : List (Ty pqSig)}
     (tag : _root_.SignalPqxdh.LegacyCosted.PTag)
@@ -665,6 +677,23 @@ private theorem map_eq_and_inv_bindV_joint {Γ₁ Γ₂ : List (Ty pqSig)} {a₁
       ∀ b ∈ support ((bindV m₁ k₁).eval ρ₁), P b :=
   map_eq_and_inv_bindV projA projB P m₁ k₁ ρ₁ m₂ k₂ ρ₂ hm.1 fun val hval => hk val (hm.2 val hval)
 
+private theorem a1sSendCheckLegC_eval_eq (S : Setup) (b : QueryBudget)
+    (s_l : a1sStTy.denote) (x_l : sendQTy.denote)
+    (hBaseVal : AuthBaseValOnlineBounded (AuthKindFuels.ofBudget S b).M_on s_l.1.1.2.1) :
+    (a1sSendCheckLegC S (AuthKindFuels.ofBudget S b)).eval (.cons (s_l, x_l) .nil) =
+      (a1sSendCheckC (Δ := [a1sStTy, sendQTy]) S b.q_total
+        (.zero : Var [a1sStTy, sendQTy] a1sStTy)
+        (.succ .zero : Var [a1sStTy, sendQTy] sendQTy)).eval
+        (.cons s_l (.cons x_l .nil)) := by
+  simp only [a1sSendCheckLegC, a1sSendCheckC, extractKC, letV, bindV, Comp.iteC,
+    Comp.eval_letC, Comp.eval, Expr.eval, v, Ext.step_wk, Ext.refl_wk, Env.get,
+    a1sTp, a1sTpk, a1sBase, fsBase, a1sG]
+  simp only [liftBase_eq_liftChal, Comp.eval_liftChal]
+  refine bind_congr_eq ?_ fun fg _ => by cases fg <;> rfl
+  apply congrArg _root_.SignalPqxdh.Security.embedPrim
+  exact extractB5C_kon_eq S b _ _ _ _ _ _ _ _ _ _ rfl rfl rfl rfl
+    hBaseVal.principals_le hBaseVal.spkBundles_le
+
 theorem sigSendCheckK_sim (S : Setup) (b : QueryBudget) : SigSendCheckSim S b := by
   intro opk c s' u i bu m0 m1 t xVal hbound hroom hInv _hfg
   let F := AuthKindFuels.ofBudget S b
@@ -685,20 +714,7 @@ theorem sigSendCheckK_sim (S : Setup) (b : QueryBudget) : SigSendCheckSim S b :=
         (a1sSendCheckLegC S F).eval (.cons (s_l, x_l) .nil) := by
     rw [liftCs1_eval]
     rfl
-  have hLegEq :
-      (a1sSendCheckLegC S F).eval (.cons (s_l, x_l) .nil) =
-        (a1sSendCheckC (Δ := [a1sStTy, sendQTy]) S b.q_total
-          (.zero : Var [a1sStTy, sendQTy] a1sStTy)
-          (.succ .zero : Var [a1sStTy, sendQTy] sendQTy)).eval
-          (.cons s_l (.cons x_l .nil)) := by
-    simp only [a1sSendCheckLegC, a1sSendCheckC, extractKC, letV, bindV, Comp.iteC,
-      Comp.eval_letC, Comp.eval, Expr.eval, v, Ext.step_wk, Ext.refl_wk, Env.get,
-      a1sTp, a1sTpk, a1sBase, fsBase, a1sG]
-    simp only [liftBase_eq_liftChal, Comp.eval_liftChal]
-    refine bind_congr_eq ?_ fun fg _ => by cases fg <;> rfl
-    apply congrArg _root_.SignalPqxdh.Security.embedPrim
-    exact extractB5C_kon_eq S b _ _ _ _ _ _ _ _ _ _ rfl rfl rfl rfl
-      hBaseVal.principals_le hBaseVal.spkBundles_le
+  have hLegEq := a1sSendCheckLegC_eval_eq S b s_l x_l hBaseVal
   refine ⟨?_, ?_⟩
   · rw [hLHS, hLegEq]
     have hEnvR : Env.cons s'.1 (.cons xVal .nil) = embedEnv (.cons s_l (.cons x_l .nil)) := by
@@ -707,13 +723,7 @@ theorem sigSendCheckK_sim (S : Setup) (b : QueryBudget) : SigSendCheckSim S b :=
       rw [hs_emb, embedVal_projVal sendQTy xVal]
     rw [hEnvR, mapComp_eval tlAuthSigDdh _ (comp_queries_zero_of_zero (fun _ => rfl) _)]
   · intro r hr
-    rw [hLHS] at hr
-    have hr' : Sum.inl r ∈ embedVal (.sum a1sRS .unit) ''
-        support ((a1sSendCheckLegC S F).eval (.cons (s_l, x_l) .nil)) :=
-      Eq.mp (congrArg (Sum.inl r ∈ ·)
-        (support_map (embedVal (.sum a1sRS .unit))
-          ((a1sSendCheckLegC S F).eval (.cons (s_l, x_l) .nil)))) hr
-    rcases hr' with ⟨y, hy, hyEq⟩
+    rcases mem_support_liftCs1 _ _ _ hr with ⟨y, hy, hyEq⟩
     simp only [a1sSendCheckLegC, letV, bindV, Comp.iteC, Comp.eval_letC, Comp.eval,
       Expr.eval, v, Ext.step_wk, Ext.refl_wk, Env.get,
       support_bind, Set.mem_iUnion] at hy

@@ -44,6 +44,7 @@ namespace LibsignalBinary.Proofs.Cli.MainRun1a
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
+open LibsignalBinary.Proofs.Runtime.Defs (openatCap)
 open AtomSep (SepProp SepPersistent CalleeSavedPreserved Dfrac Qp Entails Reaches MachineRegs regsOwn StackBelow emp ptsTo ptsToU8 ptsToU16 ptsToU32 ptsToU64 ptsToU128 ptsToUninit ptsTo_append ptsToUninit_add fdCredit fsEntries sepExists_intro emp_sepConj sepConj_mono sepConj_mono_left pure_sepConj_intro_left)
 open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
@@ -346,7 +347,7 @@ abbrev StageCInitPre {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
   DirOwn m.Block (storesPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full st.identityPeers ∗
   DirOwn m.Block (storesPtr + 240#64) (pl.atomAddr cst8Atom.id) 8 .full st.sessions ∗
   PreKeyBundleOwn m.Block (spF + 0x4d0#64) (.own Qp.half) b ∗
-  CoinsState pl dqTape nextPtr tape ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa7 sa7 ∗ (if pan then abortEnv else emp) ∗
+  CoinsState pl dqTape nextPtr tape ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa7 sa7 ∗ (if pan then abortEnv else emp) ∗
   CliAddrHalfWitness m.Block (spF + 0x320#64) lCap lPtr lName lDev padMe7 ∗
   PreKeyBundleHalfWitness m.Block (spF + 0x4d0#64) spkSigPtr kpkSigPtr kpkBoxPtr b opkIdWord opkPkBytes padSpk4 padKpk4 padEnd2 ∗
   StoresRest5 pl m.Block storesPtr st ∗
@@ -435,7 +436,7 @@ private theorem run_init_27bc_to_1b0_at {onExit : ProcessOutcome → Prop} {pl :
         ptsTo kpkBoxPtr .full b.kyberPreKeyPublicRaw ∗ m.Block kpkBoxPtr b.kyberPreKeyPublicRaw.length ∗
         ptsTo lPtr .full lName ∗ VecU8Tail m.Block lCap lPtr .full lName ∗ RawHeapBuf m.Block bCap bPtr ∗
         ptsToUninit sretPtr 344 ∗ StoresOwn pl m.Block storesPtr .full st ∗ ptsToUninit callPtr 56 ∗ ptsTo inputPtr dqIn input ∗
-        CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa7 sa7 ∗ (if pan then abortEnv else emp)) post := by
+        CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa7 sa7 ∗ (if pan then abortEnv else emp)) post := by
   rcases sp_off_props 0x320 32 hsp_nz hsp_al hsp_bnd (by decide) (by decide) (by decide) with ⟨_, _, h320_bnd⟩
   rcases sp_off_props 0x4d0 192 hsp_nz hsp_al hsp_bnd (by decide) (by decide) (by decide) with ⟨_, _, h4d0_bnd⟩
   have hvt34 : (shiftAtomPl pl cliRunAtom.id cliRunSub2740Atom.id 0x2740).atomAddr sessionStoreVtAtom.id = pl.atomAddr sessionStoreVtAtom.id :=

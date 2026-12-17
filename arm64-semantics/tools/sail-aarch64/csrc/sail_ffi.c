@@ -38,6 +38,81 @@ extern bool z__BranchTaken;
 extern uint64_t zBTypeNext;
 extern bool have_exception;
 
+#define SAIL_TRACE_MAX_EVENTS 256
+
+typedef struct {
+  uint64_t addr;
+  uint64_t size;
+  uint8_t is_write;
+  uint8_t is_exclusive;
+} sail_trace_mem_event_t;
+
+static bool g_trace_active = false;
+static sail_trace_mem_event_t g_trace_mem[SAIL_TRACE_MAX_EVENTS];
+static size_t g_trace_mem_len = 0;
+static bool g_trace_mem_overflow = false;
+static uint64_t g_trace_prefetches[SAIL_TRACE_MAX_EVENTS];
+static size_t g_trace_prefetch_len = 0;
+static bool g_trace_prefetch_overflow = false;
+static uint64_t g_trace_last_pc = 0;
+static bool g_trace_last_has_pc = false;
+static bool g_trace_last_branch_taken = false;
+
+static void record_mem_event(uint64_t addr, uint64_t size, uint8_t is_write, uint8_t is_exclusive) {
+  if (!g_trace_active) {
+    return;
+  }
+  if (g_trace_mem_len < SAIL_TRACE_MAX_EVENTS) {
+    g_trace_mem[g_trace_mem_len].addr = addr;
+    g_trace_mem[g_trace_mem_len].size = size;
+    g_trace_mem[g_trace_mem_len].is_write = is_write;
+    g_trace_mem[g_trace_mem_len].is_exclusive = is_exclusive;
+    g_trace_mem_len++;
+  } else {
+    g_trace_mem_overflow = true;
+  }
+}
+
+void emulator_read_mem(lbits *data, const uint64_t addr_size, const sbits addr, const mpz_t n) {
+  record_mem_event(addr.bits, (uint64_t)mpz_get_ui(n), 0, 0);
+  platform_read_mem(data, 0, addr_size, addr, n);
+}
+
+void emulator_read_mem_exclusive(lbits *data, const uint64_t addr_size, const sbits addr,
+                                 const mpz_t n) {
+  record_mem_event(addr.bits, (uint64_t)mpz_get_ui(n), 0, 1);
+  platform_read_mem(data, 0, addr_size, addr, n);
+}
+
+bool emulator_write_mem(const uint64_t addr_size, const sbits addr, const mpz_t n,
+                        const lbits data) {
+  record_mem_event(addr.bits, (uint64_t)mpz_get_ui(n), 1, 0);
+  return platform_write_mem(0, addr_size, addr, n, data);
+}
+
+bool emulator_write_mem_exclusive(const uint64_t addr_size, const sbits addr, const mpz_t n,
+                                  const lbits data) {
+  bool ok = platform_write_mem(0, addr_size, addr, n, data);
+  if (ok) {
+    record_mem_event(addr.bits, (uint64_t)mpz_get_ui(n), 1, 1);
+  }
+  return ok;
+}
+
+unit zHint_Prefetch(uint64_t zaddress, int zhint, sail_int ztarget, bool zstream) {
+  (void)zhint;
+  (void)ztarget;
+  (void)zstream;
+  if (g_trace_active) {
+    if (g_trace_prefetch_len < SAIL_TRACE_MAX_EVENTS) {
+      g_trace_prefetches[g_trace_prefetch_len++] = zaddress;
+    } else {
+      g_trace_prefetch_overflow = true;
+    }
+  }
+  return UNIT;
+}
+
 unit sail_assert(bool b, const_sail_string msg) {
   if (b) {
     return UNIT;
@@ -243,6 +318,14 @@ void sail_harness_reset(const uint64_t regs[31], const uint64_t vregs_lo[32],
   zBTypeNext = 0;
   z__BranchTaken = false;
   have_exception = false;
+  g_trace_active = false;
+  g_trace_mem_len = 0;
+  g_trace_mem_overflow = false;
+  g_trace_prefetch_len = 0;
+  g_trace_prefetch_overflow = false;
+  g_trace_last_pc = 0;
+  g_trace_last_has_pc = false;
+  g_trace_last_branch_taken = false;
 
   for (size_t i = 0; i < z_Z.len; i++) {
     if (i < 32 && vregs_lo != NULL && vregs_hi != NULL) {
@@ -281,7 +364,16 @@ int sail_harness_step_until(uint64_t exit_pc, size_t max_steps, size_t *out_step
   size_t step = 0;
   for (; step < max_steps && z_PC != exit_pc; step++) {
     uint64_t insn_pc = z_PC;
+    g_trace_last_pc = insn_pc;
+    g_trace_last_has_pc = true;
+    g_trace_mem_len = 0;
+    g_trace_mem_overflow = false;
+    g_trace_prefetch_len = 0;
+    g_trace_prefetch_overflow = false;
+    g_trace_active = true;
     zstep_model(UNIT);
+    g_trace_active = false;
+    g_trace_last_branch_taken = z__BranchTaken;
     if (have_exception) {
       have_exception = false;
       if (out_steps != NULL) {
@@ -347,4 +439,41 @@ void sail_harness_set_fpcr(uint64_t fpcr) { zFPCR.zbits = fpcr; }
 uint64_t sail_harness_read_tpidr_el0(void) { return zTPIDR_EL0; }
 
 void sail_harness_set_tpidr_el0(uint64_t tpidr) { zTPIDR_EL0 = tpidr; }
+
+int sail_harness_read_last_step_trace(uint64_t *out_pc, uint8_t *out_has_pc,
+                                      uint8_t *out_branch_taken, uint64_t *out_mem_addrs,
+                                      uint64_t *out_mem_sizes, uint8_t *out_mem_is_write,
+                                      size_t max_mem, size_t *out_mem_len,
+                                      uint64_t *out_prefetches, size_t max_prefetches,
+                                      size_t *out_prefetch_len) {
+  if (out_pc != NULL) {
+    *out_pc = g_trace_last_pc;
+  }
+  if (out_has_pc != NULL) {
+    *out_has_pc = g_trace_last_has_pc ? 1 : 0;
+  }
+  if (out_branch_taken != NULL) {
+    *out_branch_taken = g_trace_last_branch_taken ? 1 : 0;
+  }
+  size_t mem_copy = g_trace_mem_len < max_mem ? g_trace_mem_len : max_mem;
+  for (size_t i = 0; i < mem_copy; i++) {
+    out_mem_addrs[i] = g_trace_mem[i].addr;
+    out_mem_sizes[i] = g_trace_mem[i].size;
+    out_mem_is_write[i] = g_trace_mem[i].is_write;
+  }
+  if (out_mem_len != NULL) {
+    *out_mem_len = mem_copy;
+  }
+  size_t pf_copy = g_trace_prefetch_len < max_prefetches ? g_trace_prefetch_len : max_prefetches;
+  for (size_t i = 0; i < pf_copy; i++) {
+    out_prefetches[i] = g_trace_prefetches[i];
+  }
+  if (out_prefetch_len != NULL) {
+    *out_prefetch_len = pf_copy;
+  }
+  return (g_trace_mem_overflow || g_trace_prefetch_overflow || g_trace_mem_len > max_mem ||
+          g_trace_prefetch_len > max_prefetches)
+             ? -1
+             : 0;
+}
 

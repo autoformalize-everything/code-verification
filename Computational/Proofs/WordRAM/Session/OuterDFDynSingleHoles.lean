@@ -13,7 +13,6 @@ public import Computational.Proofs.LibsignalCli.HeadlineSession  -- proof-setup:
 public import Computational.Proofs.ReductionDsl.OpQuery  -- proof-setup: allow-public-import TEmbed and liftRed appear in public signatures
 public import Computational.Proofs.ReductionDsl.OpQuerySessBij  -- proof-setup: allow-public-import sessTblL appears in public signatures
 public import Computational.Proofs.ReductionDsl.OpQueryWire  -- proof-setup: allow-public-import WireBij appears in public signatures
-public import Computational.Proofs.SessionCostedFig8.Bundles  -- proof-setup: allow-public-import compileCkaDFAtomic, compilePrngDFAtomic, and fig8CkaOpsShallow appear in public signatures
 public import Computational.Proofs.WordRAM.Compile.CompCompile  -- proof-setup: allow-public-import CompXB and compReq appear in public signatures
 public import Computational.Proofs.WordRAM.Compile.CompileSim  -- proof-setup: allow-public-import RedGenOK1 appears in public signatures
 public import Computational.Proofs.WordRAM.Compile.ExtAssembleC  -- proof-setup: allow-public-import QueryCode appears in public signatures
@@ -27,7 +26,7 @@ public import Computational.Proofs.WordRAM.Native.PqLay  -- proof-setup: allow-p
 public import Computational.Proofs.WordRAM.Native.SessLayPt  -- proof-setup: allow-public-import ptBitsOf appears in public signatures
 public import Computational.Proofs.WordRAM.Session.DslMaps  -- proof-setup: allow-public-import dslMaps appears in public congruence and agreement signatures
 public import Computational.Proofs.WordRAM.Session.DynIdBase
-public import Computational.Proofs.WordRAM.Session.DynIdsCompile  -- proof-setup: allow-public-import castOpsComp, dynFig8SingleRed, and dynChallSimDF/dynBCka/dynBPrng/dynBCkaU/dynBPrngU appear in public signatures
+public import Computational.Proofs.WordRAM.Session.DynIdsCompile  -- proof-setup: allow-public-import dynFig8SingleRed, and dynChallSimDF/dynBCka/dynBPrng/dynBCkaU/dynBPrngU appear in public signatures
 public import Computational.Proofs.WordRAM.Session.DynIdsTransducers  -- proof-setup: allow-public-import dynFig8SmDFCodecCode, dynFig8XS, dynSessionRAMReds, and mkDynOuterDFRedParams appear in public signatures
 public import Computational.Proofs.WordRAM.Session.DynSessionBounded  -- proof-setup: allow-public-import dynSessionMapsAt appears in public signatures
 public import Computational.Proofs.WordRAM.Session.DynSessionSlices  -- proof-setup: allow-public-import DynSinglePair, DynSessAdvSimHolesAt, and dynCanonicalWFits appear in public signatures
@@ -43,10 +42,12 @@ public import Computational.Proofs.WordRAM.Session.LinkInst  -- proof-setup: all
 public import Computational.Proofs.WordRAM.Session.LinkSlices  -- proof-setup: allow-public-import fig8DFAnsCap, sessQueryMaxF8, sessionClassesAbs, and sharedWF_df appear in public signatures
 public import Computational.Proofs.WordRAM.Session.MapsCongr  -- proof-setup: allow-public-import AdvEq and AdvEqW appear in public signatures
 public import Computational.Proofs.WordRAM.Session.NatFieldsFit  -- proof-setup: allow-public-import natFieldsFit appears in public signatures
-public import Computational.Proofs.WordRAM.Session.OuterDFDeliverForgeLift  -- proof-setup: allow-public-import DFSimPkg, dfStepTD, and dfStepTS appear in public signatures
+public import Computational.Proofs.WordRAM.Session.OuterDFCongrW  -- proof-setup: allow-public-import DslRedWFit appears in shared dynOuterDF_congr_and_agree_of_nat signature
+public import Computational.Proofs.WordRAM.Session.OuterDFDeliverForgeLift  -- proof-setup: allow-public-import DFSimPkg, Fig8DFROutBound, dfStepTD, and dfStepTS appear in public signatures
+public import Computational.Proofs.WordRAM.Session.OuterDFReachWFCodec  -- proof-setup: allow-public-import dfQueryFit appears in shared dynOuterDF_congr_and_agree_of_nat signature
 public import Computational.Proofs.WordRAM.Session.OuterDFSimResidualInst  -- proof-setup: allow-public-import outerDFQinOf appears in public signatures
 public import Computational.Proofs.WordRAM.Session.OuterDFSliceInst  -- proof-setup: allow-public-import outerDFDelta, outerDFTD, outerDFTS, outerDFXF, outerDFXI, outerDFXS, outerDst, outerFB, and outerHB appear in public signatures
-public import Computational.Proofs.WordRAM.Session.SessOpAnsCap  -- proof-setup: allow-public-import ckaChalAnsA_opCap, ckaPrngAnsCap, ckaSessQueryCode_opCap, dfChalAnsA_opCap, dfSessQueryCode_opCap, prngChalAnsA_opCap, prngSessQueryCode_opCap, and sessOpAnsCap appear in public signatures
+public import Computational.Proofs.WordRAM.Session.SessOpAnsCap  -- proof-setup: allow-public-import ckaChalAnsA_opCap, ckaPrngAnsCap, ckaSessQueryCode_opCap, dfChalAnsA_opCap, dfSessQueryCode_opCap, prngChalAnsA_opCap, prngSessQueryCode_opCap, sessAnsPred_opCap, sessOpAnsCap, and sessOpOfBaseTag appear in public signatures
 public import Computational.Proofs.WordRAM.Session.SpkCompile  -- proof-setup: allow-public-import SessBaseRedParams and SessCoinBaseRedParams appear in public default parameters
 public import Computational.Proofs.WordRAM.Session.SpkExtCode  -- proof-setup: allow-public-import NatCodecHolesRB appears in public signatures
 public import Computational.Proofs.WordRAM.Session.SpkOuterCoinSim  -- proof-setup: allow-public-import mkSpkSessBaseParamsSpqr and mkSpkSessCoinParamsSpqr appear in public default parameters
@@ -59,15 +60,14 @@ import Computational.Proofs.ReductionDsl.PureAuxMacroLift
 import Computational.Proofs.ReductionDsl.SM.DeliverForgePaperCKA
 import Computational.Proofs.ReductionDsl.SM.DeliverForgePaperPRNG
 import Computational.Proofs.SessionCostedDF
+import Computational.Proofs.SessionCostedFig8.Bundles
 import Computational.Proofs.SessionCostedFig8.DFProgBoundsPaper
 import Computational.Proofs.SessionCostedFig8.DFProgBucketBounds
 import Computational.Proofs.SessionCostedHalt
 import Computational.Proofs.WordRAM.Abstract.ShortAnsWitness
-import Computational.Proofs.WordRAM.Compile.AutoAbsInt.SessionEngine
 import Computational.Proofs.WordRAM.Compile.CodeSize
 import Computational.Proofs.WordRAM.Compile.CompMFTable
 import Computational.Proofs.WordRAM.Compile.CompileRed
-import Computational.Proofs.WordRAM.Compile.ExprCompile
 import Computational.Proofs.WordRAM.Compile.InlineKeySerOps
 import Computational.Proofs.WordRAM.DslWordCodecProofs
 import Computational.Proofs.WordRAM.Session.ChallSimDFInst
@@ -77,26 +77,23 @@ import Computational.Proofs.WordRAM.Session.Fig8LiftNodes
 import Computational.Proofs.WordRAM.Session.Fig8RedNodes
 import Computational.Proofs.WordRAM.Session.Fig8RedParamsInst
 import Computational.Proofs.WordRAM.Session.Fig8TightCodecs
-import Computational.Proofs.WordRAM.Session.LiftReC
 import Computational.Proofs.WordRAM.Session.OuterDFChalAt
 import Computational.Proofs.WordRAM.Session.OuterDFCkaPkg
 import Computational.Proofs.WordRAM.Session.OuterDFCkaUPkg
-import Computational.Proofs.WordRAM.Session.OuterDFCongrW
 import Computational.Proofs.WordRAM.Session.OuterDFPrngBucketPkg
 import Computational.Proofs.WordRAM.Session.OuterDFPrngPkg
-import Computational.Proofs.WordRAM.Session.OuterDFReachWFCodec
 import Computational.Proofs.WordRAM.Session.OuterDFReachWFSem
 import Computational.Proofs.WordRAM.Session.OuterDFRedNodes
 import Computational.Proofs.WordRAM.Session.OuterDFSimHCost
 import Computational.Proofs.WordRAM.Session.SpkSessQuery
 
 /-!
-# Dynamic Single-Reduction `OuterDF` (`s4`, `Fig8DFG`) Closers (`Session/OuterDFDynSingleHoles`)
+# Dynamic Single-Reduction `OuterDF` (`s4`, `Fig8DFG`) Closers
 
-**Not trusted.** Discharges the per-reduction dynamic `DynSinglePair` witnesses, query and `wOpSamp`
-bounds, standalone `LayoutOK` + `Δ` bounds, `NatCodecHolesRB` + `outMatch` + `InvN`-free step/finish
-6-tuples, `DynSessAdvSimHolesAt` instances, and `AdvEq` congruence + agreement on `dynSessionMapsAt`
-for all 5 `dynFig8SingleRed` dynamic `s4` (`Fig8DFG`) reductions (`#53–#55, #57–#58`).
+**Not trusted.** Discharges `DynSinglePair`, query / `wOpSamp` bounds,
+standalone `LayoutOK` + `Δ` bounds, `NatCodecHolesRB` + `outMatch` 6-tuples,
+shared abstract `NatCodecHolesRB` / `AdvEqW` assembly helpers, and
+`dynSessionMapsAt` congruence + agreement for `#53–#55, #57–#58`.
 -/
 
 public section
@@ -105,71 +102,70 @@ set_option autoImplicit false
 
 open OracleComp OracleSpec
 open CryptoGames (FSAEADScheme Party)
-open CryptoGames.CBC (Plain)
-open CryptoGames.CKA (CKAOp DHFun ckaHdrCtTy ckaIface ckaOps ckaSMCodecDF ckaSchemeOps ckaSig)
-open CryptoGames.CKA.DDH (State)
-open CryptoGames.FSAEAD (RatchetReceiverState RatchetSenderState)
+open CryptoGames.CKA (CKAOp DHFun ckaIface ckaOps ckaSchemeOps ckaSig)
 open CryptoGames.LibsignalSession (Crypto IdentityKey PublicKey maxForwardJumps)
-open CryptoGames.PRFPRNG (prngIface prngSMCodecDF)
-open CryptoGames.Ratchet.LibsignalInst (LibsignalCiphertextWithSalt32 LibsignalMsgPublicPart)
-open CryptoGames.SM (admissibleLastLeakGuesses boolEq isSomeE orE otherE pGet posEpoch posIdx posTy sendsInE)
-open CryptoGames.SM.Construction (Header Mode bucketParPaperAuthCfgEC ckaRevealC fsEsTy healEpoch
+open CryptoGames.PRFPRNG (prngIface)
+open CryptoGames.SM (admissibleLastLeakGuesses boolEq healedByE isSomeE leN ltOptE maxAccGet
+  maxAccSet maxN maxOptE minN optNatEqE orE otherE pGet pSet posEpoch posEq posIdx posSender
+  receiverOfE sendsInE validGuessE)
+open CryptoGames.SM.Construction (Header Mode bucketParPaperAuthCfgEC ckaRevealC healEpoch
   hooksCKABucketParPaperC hooksCKAC hooksCKAShiftedC hooksPRNGBucketSplitPaperC hooksPRNGC
-  initPRNGBucketHybridEStateC isHonestHdrPRNGBucketE privValidUniE prngBucketHsLc prngBucketRevealSplitC
-  prngBucketStartRecvSplitC prngBucketStartSendC redCKAAuthDFPaperBucketProgGen
-  redCKAAuthDFPaperProg redCKAAuthDFShiftedPaperGenProg redPRNGAuthDFPaperBucketSplitProgGen
-  redPRNGAuthDFPaperProg redPRNGAuthDFShiftedPaperGenProg)
-open CryptoGames.SM.Engine (ConfigEC HooksC Policy authOutE cAcceptE cAfterCorrE cAfterCorrShiftedE
-  cAuthOKE cChallContainsE cCompContainsE cCorrAllowedE cCorrAllowedPaperE cEpMgmtE cGsB cGsEpoch
-  cGsIdx cGsSetStP cGsSetWin cGsSt cGsTy cGsWin cInTransitE cMustBeCorrectE cRecMsg cRecPos cRecTy
-  cRecordE cSafeChE cSafeInjE cTrivialB1E cTrivialE challEC commitEC corrDoomE corrECPaper
-  corrECShiftedPaper deliverEC deliverForgeEC deliverForgeECB1 deliverForgeECGen esAbort esG esH
-  esMk esSetAbort esSetG esSetH esTy hdrEqE implECDFPaper implECDFShiftedPaperGen implECPaper
-  implECShiftedPaperGen injectEC injectECB1 injectECGen leakDoomE modeCfgEC optNatLit privValidE
-  transmitEC vRecvC vRecvStep1C vSendC vSendStep1C vpId vpMk vpRoot vpSetVR vpSetVS vpTcur
-  vpTcurNat vpTy vpVR vpVS vpΓ)
-open CryptoVerification.E2E (Bytes Fig8AdvDF idsOf ratchetCostBudgetN v1SessionRedsHaltedClamped
-  v1SessionRedsHaltedClamped_bounded v1SessionRedsHaltedClamped_eq v1SessionRedsHaltedRaw_eq)
-open CryptoVerification.E2E.RAM (CkaG Fig8DFG PrngG SessPrimArgs advWire gameOf runAdv
-  sessionRAMTimeMax)
+  initPRNGBucketHybridEStateC isHonestHdrPRNGBucketE privValidUniE prngBucketHsCache
+  prngBucketHsLc prngBucketRevealSplitC redCKAAuthDFPaperBucketProgGen redCKAAuthDFPaperProg
+  redCKAAuthDFShiftedPaperGenProg redPRNGAuthDFPaperBucketSplitProgGen redPRNGAuthDFPaperProg
+  redPRNGAuthDFShiftedPaperGenProg)
+open CryptoGames.SM.Engine (ConfigEC HooksC Policy authOutE cAcceptE cAfterCorrE
+  cAfterCorrShiftedE cAuthOKE cCanonE cChallContainsE cCompContainsE cCompDeleteE cCompInsertE
+  cCompSetE cCorrAllowedE cCorrAllowedPaperE cDeleteE cEpMgmtE cGsB cGsChall cGsComp cGsCorrs
+  cGsEpoch cGsIdx cGsLeaks cGsMaxAcc cGsMk cGsSetStP cGsSetWin cGsSt cGsTL cGsTrans cGsTy cGsWin
+  cInTransitE cLeakE cMustBeCorrectE cRecCt cRecMsg cRecPos cRecordE cSafeChE cSafeInjE
+  cTrivialB1E cTrivialE challEC commitEC corrDoomE corrECPaper corrECShiftedPaper deliverEC
+  deliverForgeEC deliverForgeECB1 deliverForgeECGen esAbort esG esH esMk esSetAbort esSetG esSetH
+  esTy hdrCtEqE hdrEqE implECDFPaper implECDFShiftedPaperGen implECPaper implECShiftedPaperGen
+  injectEC injectECB1 injectECGen leakDoomE modeCfgEC optNatLit optTEqE privValidE transmitEC
+  vRecvC vRecvStep1C vSendC vSendStep1C vpId vpMk vpRoot vpSetVR vpSetVS vpTcur vpTcurNat
+  vpVR vpVS vpΓ)
+open CryptoVerification.E2E (Bytes Fig8AdvDF idsOf ratchetCostBudgetN
+  v1SessionRedsHaltedClamped v1SessionRedsHaltedClamped_bounded
+  v1SessionRedsHaltedClamped_eq v1SessionRedsHaltedRaw_eq)
+open CryptoVerification.E2E.RAM (CkaG Fig8DFG PrngG SessPrimArgs advWire gameOf
+  runAdv sessionRAMTimeMax)
 open CryptoVerification.LibsignalSpqrV1 (MlKem)
-open MainSecurity (BitCodec Fits LawfulBitCodec OracleRangeCodec RAMMacros RAMWidthOK
-  RAMWordWindow TransducerWireSpec nativeGameCodecR)
+open MainSecurity (BitCodec Fits LawfulBitCodec OracleRangeCodec RAMMacros
+  RAMWidthOK RAMWordWindow TransducerWireSpec nativeGameCodecR)
 open MainSecurity.RAMBound (nativeGameCodec nativeWire)
-open ReductionDsl (Comp CostedReduction Env Expr GameCodec IdKey Iface Ops Sig Ty Var
-  atomicFig8Ops atomicSessionOps atomicSig ckaTargetIface fig8SmCodecDF fig8SmIfaceDF liftRen
-  prngTargetIface)
+open ReductionDsl (Comp CostedReduction Expr GameCodec Iface Ops Sig
+  Ty Var atomicFig8Ops atomicSessionOps atomicSig ckaTargetIface fig8SmCodecDF
+  fig8SmIfaceDF prngTargetIface)
 open SessionPrim (SessOp sessPrimSpec)
-open Computational.Proofs.MainSecurity.BitCodecProofs (encode_bool_length encode_unit_length
-  lawfulBitCodec_bool)
-open Computational.Proofs.ReductionDsl.Fig8Atomic (fsAtomicB idKeyLitExpr idKeyLitExpr_cost
-  idKeyLitExpr_eval)
+open Computational.Proofs.MainSecurity.BitCodecProofs (encode_bool_length
+  encode_unit_length lawfulBitCodec_bool)
+open Computational.Proofs.ReductionDsl.Fig8Atomic (fsAtomicB)
 open Computational.Proofs.ReductionDsl.MacroLift (guardRed mapTy)
 open Computational.Proofs.ReductionDsl.OpQuery (TEmbed WireBij liftRed)
 open Computational.Proofs.ReductionDsl.OpQuerySess (sessTblL)
-open Computational.Proofs.ReductionDsl.PureAuxMacroLift (PureAuxBundle compilePureAuxComp
-  compilePureAuxExpr compilePureAuxRed)
-open Computational.Proofs.SessionCostedFig8.Bundles (ckaOpMacro ckaPureAuxBundle
-  compileCkaDFAtomic compilePrngDFAtomic fig8CkaOpsShallow prngPureAuxBundle)
-open Computational.Proofs.SessionCostedFig8.DFProgBoundsPaper (redCKAAuthDFCasePaperAtomicProg
-  redPRNGAuthDFCasePaperAtomicProg)
-open Computational.Proofs.SessionCostedFig8.DFProgBucketBounds (dummyPrngDFShallowProg
-  dummyPrngStage2AtomicProg redCKAAuthDFPaperBucketAtomicProg
-  redPRNGAuthDFPaperBucketHybridAtomicProg)
-open Computational.Proofs.SessionCostedHalt (clampDFRed clampSessionCostedReductionFamily
-  clampSessionCostedReductions)
+open Computational.Proofs.ReductionDsl.PureAuxMacroLift (PureAuxBundle
+  compilePureAuxComp compilePureAuxExpr compilePureAuxRed)
+open Computational.Proofs.SessionCostedFig8.Bundles (ckaDFToFig8Adapters ckaOpMacro
+  ckaPureAuxBundle compileCkaDFAtomic compilePrngDFAtomic fSortCKA fig8CkaOpsShallow
+  prngPureAuxBundle)
+open Computational.Proofs.SessionCostedFig8.DFProgBoundsPaper
+  (redCKAAuthDFCasePaperAtomicProg redPRNGAuthDFCasePaperAtomicProg)
+open Computational.Proofs.SessionCostedFig8.DFProgBucketBounds
+  (dummyPrngDFShallowProg dummyPrngStage2AtomicProg
+  redCKAAuthDFPaperBucketAtomicProg redPRNGAuthDFPaperBucketHybridAtomicProg)
+open Computational.Proofs.SessionCostedHalt (clampDFRed
+  clampSessionCostedReductionFamily clampSessionCostedReductions)
 open Computational.Proofs.WordRAM.Abstract.ShortAnsWitness (encode_prod_len)
-open Computational.Proofs.WordRAM.Compile.AutoAbsInt.SessionEngine (compFitsW_renameM
-  wireEval_renameM)
-open Computational.Proofs.WordRAM.Compile.CodeSize (compNodes exprNodes)
-open Computational.Proofs.WordRAM.Compile.CompCompile (CompXB ExtCodeC compReq)
+open Computational.Proofs.WordRAM.Compile.CodeSize (compNodes)
+open Computational.Proofs.WordRAM.Compile.CompCompile (CompXB compReq)
 open Computational.Proofs.WordRAM.Compile.CompMFTable (compMFTbl)
 open Computational.Proofs.WordRAM.Compile.CompileRed (compilePhase)
-open Computational.Proofs.WordRAM.Compile.CompileSim (AllGameQueries RedGenOK1)
-open Computational.Proofs.WordRAM.Compile.ExprCompile (ExtCode exprExtra)
+open Computational.Proofs.WordRAM.Compile.CompileSim (RedGenOK1)
 open Computational.Proofs.WordRAM.Compile.ExtAssembleC (QueryCode QueryR)
 open Computational.Proofs.WordRAM.Compile.InlineKeySerOps (encode_idKey_length)
-open Computational.Proofs.WordRAM.Compile.Interface (AnsPred ValFitsW gsupp wireEval wireSpec)
+open Computational.Proofs.WordRAM.Compile.Interface (AnsPred gsupp
+  wireEval wireSpec)
 open Computational.Proofs.WordRAM.Compile.Phase (Hmax InvN LayoutOK)
 open Computational.Proofs.WordRAM.Compile.ReSamp (reSampI reSampR)
 open Computational.Proofs.WordRAM.Compile.Spec (compFitsW)
@@ -179,112 +175,142 @@ open Computational.Proofs.WordRAM.Native.SessLayPt (ptBitsOf ptBitsOf_spec)
 open Computational.Proofs.WordRAM.Session.ChallSimDFInst (outerDFBudgetOK_ruled)
 open Computational.Proofs.WordRAM.Session.ClassesInst (qbClasses)
 open Computational.Proofs.WordRAM.Session.DslMaps (dslMaps)
-open Computational.Proofs.WordRAM.Session.DynIdBase (IdsT defaultIdKey dynInTy)
-open Computational.Proofs.WordRAM.Session.DynIdsCompile (auxTailRen castOpsComp castOpsExpr
-  dynBCka dynBCka_eval dynBCkaU dynBCkaU_eval dynBPrng dynBPrng_eval dynBPrngU dynBPrngU_eval
-  dynChallSimDF dynFig8SingleRed dynPureAuxBind dynPureAuxInit mkInitOnlyDynRed valFitsW_idsT)
-open Computational.Proofs.WordRAM.Session.DynIdsTransducers (dynBCka_gen_session
-  dynBCkaU_gen_session dynBPrng_gen_session dynBPrngU_gen_session dynFig8SmDFCodecCode
-  dynSessionRAMReds mkDynOuterDFRedParams phaseDesCode_dynInUnit_desOK)
+open Computational.Proofs.WordRAM.Session.DynIdBase (defaultIdKey dynInTy)
+open Computational.Proofs.WordRAM.Session.DynIdsCompile (castOpsComp castOpsExpr
+  dynBCka dynBCka_eval dynBCkaU dynBCkaU_eval dynBPrng dynBPrng_eval dynBPrngU
+  dynBPrngU_eval dynChallSimDF dynFig8SingleRed dynPureAuxBind dynPureAuxInit
+  mkInitOnlyDynRed)
+open Computational.Proofs.WordRAM.Session.DynIdsTransducers
+  (dynBCka_gen_session dynBCkaU_gen_session dynBPrng_gen_session
+  dynBPrngU_gen_session dynFig8SmDFCodecCode dynSessionRAMReds
+  mkDynOuterDFRedParams phaseDesCode_dynInUnit_desOK)
 open Computational.Proofs.WordRAM.Session.DynSessionBounded (dynSessionMapsAt)
-open Computational.Proofs.WordRAM.Session.DynSessionSlices (DynSessAdvSimHolesAt DynSinglePair
-  compileDynFig8Adv_congrW_at compileDynFig8Adv_runAdv_wOpSamp dynCanonicalWFits
-  dynSessAdvSimHolesAt_of_redHolesRB_opCap dynSinglePair_challSimDF)
+open Computational.Proofs.WordRAM.Session.DynSessionSlices (DynSessAdvSimHolesAt
+  DynSinglePair compNodes_dynPureAuxInit_le compileDynFig8Adv_congrW_at
+  compileDynFig8Adv_runAdv_wOpSamp dynCanonicalWFits dynPureAuxInit_lifted_cost_le
+  dynSessAdvSimHolesAt_of_redHolesRB_opCap dynSinglePair_challSimDF
+  dynSinglePair_init_transfer)
 open Computational.Proofs.WordRAM.Session.Fig8ChallCodecs (fig8CapNat)
-open Computational.Proofs.WordRAM.Session.Fig8Compile (compileFig8Adv fig8ToSessOps
-  fig8ToSessOps_eval inlOpsE inlOpsE_cost inlOpsE_eval inlOpsRed liftSessBaseRed ptStbl reSampEC
+open Computational.Proofs.WordRAM.Session.Fig8Compile (compileFig8Adv
+  fig8ToSessOps fig8ToSessOps_eval inlOpsRed liftSessBaseRed ptStbl reSampEC
   sessBaseIface sessReSampFn sessReSampWireBij withAtomicSmp)
-open Computational.Proofs.WordRAM.Session.Fig8ExtCode (mkSessRedParams reSampQC sessBaseExtCodeC
-  sessPureExtCode sessWireAnsA)
-open Computational.Proofs.WordRAM.Session.Fig8LiftCosts (outerDFQOutBounds_clamped
-  outerDFQOutBounds_of_bounded)
+open Computational.Proofs.WordRAM.Session.Fig8ExtCode (mkSessRedParams reSampQC
+  sessBaseExtCodeC sessPureExtCode sessWireAnsA)
+open Computational.Proofs.WordRAM.Session.Fig8LiftCosts
+  (outerDFQOutBounds_clamped outerDFQOutBounds_of_bounded)
 open Computational.Proofs.WordRAM.Session.Fig8LiftCostsClamped (wOpSamp)
 open Computational.Proofs.WordRAM.Session.Fig8LiftNodes (fig8_lifted_compNodes_le)
-open Computational.Proofs.WordRAM.Session.Fig8PhaseCodecs (Fig8DFRMatch fig8SmDFR_decR_eq_rdec
-  fig8SmRTSer fig8SmSer_bool_serNatOKP fig8SmSer_unit_serNatOKP nativeWire_decodeOut_eq
-  phaseDesCode_bool_desOK)
-open Computational.Proofs.WordRAM.Session.Fig8RedNodes (compNodes_phases_le_fig8SrcNodes_of_le
-  fig8SrcNodes)
+open Computational.Proofs.WordRAM.Session.Fig8PhaseCodecs (Fig8DFRMatch
+  fig8SmDFR_decR_eq_rdec fig8SmRTSer fig8SmSer_bool_serNatOKP
+  fig8SmSer_unit_serNatOKP nativeWire_decodeOut_eq phaseDesCode_bool_desOK)
+open Computational.Proofs.WordRAM.Session.Fig8RedNodes
+  (compNodes_phases_le_fig8SrcNodes_of_le fig8SrcNodes)
 open Computational.Proofs.WordRAM.Session.Fig8RedParamsInst (fig8_hQMaxFit)
 open Computational.Proofs.WordRAM.Session.Fig8SimBridge (Fig8ROutBound)
-open Computational.Proofs.WordRAM.Session.Fig8TightCodecs (fig8SmDFCodecCode_step_desOK_tight)
-open Computational.Proofs.WordRAM.Session.Fig8WireBij (ckaTarget_fwdU ckaWireBij fig8SmDFWireBij
-  prngTarget_fwdU prngWireBij)
+open Computational.Proofs.WordRAM.Session.Fig8TightCodecs
+  (fig8SmDFCodecCode_step_desOK_tight)
+open Computational.Proofs.WordRAM.Session.Fig8WireBij (ckaTarget_fwdU
+  ckaWireBij fig8SmDFWireBij prngTarget_fwdU prngWireBij)
 open Computational.Proofs.WordRAM.Session.LiftCompile (wireBridgeT)
-open Computational.Proofs.WordRAM.Session.LiftReC (liftReC liftReC_renameM)
 open Computational.Proofs.WordRAM.Session.LinkInst (pos_of_ramWordWindow)
-open Computational.Proofs.WordRAM.Session.LinkSlices (fig8DFAnsCap sessQueryMaxF8 sessionClassesAbs
-  sharedWF_df)
-open Computational.Proofs.WordRAM.Session.MapsCongr (AdvEq AdvEqW advEqW_true_iff)
+open Computational.Proofs.WordRAM.Session.LinkSlices (fig8DFAnsCap
+  sessQueryMaxF8 sessionClassesAbs sharedWF_df)
+open Computational.Proofs.WordRAM.Session.MapsCongr (AdvEq AdvEqW
+  advEqW_true_iff)
 open Computational.Proofs.WordRAM.Session.NatFieldsFit (natFieldsFit)
-open Computational.Proofs.WordRAM.Session.OuterDFChalAt (dfChalQC_at dfChalQC_at_rQ_le)
-open Computational.Proofs.WordRAM.Session.OuterDFCkaPkg (dfPkg_B_cka2 dfPkg_B_cka3)
+open Computational.Proofs.WordRAM.Session.OuterDFChalAt (dfChalQC_at
+  dfChalQC_at_rQ_le)
+open Computational.Proofs.WordRAM.Session.OuterDFCkaPkg (dfPkg_B_cka2
+  dfPkg_B_cka3)
 open Computational.Proofs.WordRAM.Session.OuterDFCkaUPkg (B_cka_u_pkg_ruled)
-open Computational.Proofs.WordRAM.Session.OuterDFDeliverForgeLift (DFSimPkg Fig8DFROutBound
-  dfStepTD dfStepTS fig8SmRSerCode_serNatOKP_outBound)
+open Computational.Proofs.WordRAM.Session.OuterDFCongrW (DslRedWFit)
+open Computational.Proofs.WordRAM.Session.OuterDFDeliverForgeLift (DFSimPkg
+  Fig8DFROutBound dfStepTD dfStepTS fig8SmRSerCode_serNatOKP_outBound)
 open Computational.Proofs.WordRAM.Session.OuterDFPrngBucketPkg (dfPkg_B_prng_u)
-open Computational.Proofs.WordRAM.Session.OuterDFPrngPkg (dfPkg_B_prng2 dfPkg_B_prng3)
-open Computational.Proofs.WordRAM.Session.OuterDFReachWFCodec (
-  allGameQueries_dfQueryFit_of_sessionClassesAbs dfQueryFit)
-open Computational.Proofs.WordRAM.Session.OuterDFReachWFSem (
-  v1SessionRedsHaltedClamped_B_cka_dslRedWFit v1SessionRedsHaltedClamped_B_cka_u_dslRedWFit
-  v1SessionRedsHaltedClamped_B_prng_dslRedWFit v1SessionRedsHaltedClamped_B_prng_u_dslRedWFit)
-open Computational.Proofs.WordRAM.Session.OuterDFRedNodes (ckaOpCap_queryR outerHLay_of_nodes
-  prngOpCap_queryR)
-open Computational.Proofs.WordRAM.Session.OuterDFSimHCost (outerDFHCost_B_cka2 outerDFHCost_B_cka3
-  outerDFHCost_B_cka_u outerDFHCost_B_prng2 outerDFHCost_B_prng3 outerDFHCost_B_prng_u
-  outerDFHCost_challSimDF)
-open Computational.Proofs.WordRAM.Session.OuterDFSimResidualInst (OuterDFHCost outerDFClass_hAdv
-  outerDFQinOf outerDFQinOf_hQin)
-open Computational.Proofs.WordRAM.Session.OuterDFSliceInst (outerDFDelta outerDFTD outerDFTS
-  outerDFXF outerDFXI outerDFXS outerDst outerFB outerHB outerPhaseCostCap)
-open Computational.Proofs.WordRAM.Session.SessOpAnsCap (ckaChalAnsA_opCap ckaPrngAnsCap
-  ckaSessQueryCode_opCap cka_chalAns_opCap dfChalQC_tight dfSessQueryCode_opCap
-  mkSessQueryCodeOfChal_opCap_queryR prngChalAnsA_opCap prngSessQueryCode_opCap prng_chalAns_opCap
-  sessAnsPred_opCap sessOpAnsCap sessOpOfBaseTag)
-open Computational.Proofs.WordRAM.Session.SpkExtCode (NatCodecHolesRB blockAt_finN_des
-  blockAt_finN_ser blockAt_initN_des blockAt_initN_ser blockAt_stepN_des blockAt_stepN_ser
-  nativeRC sessInlineExtCode_extOKOn_false)
+open Computational.Proofs.WordRAM.Session.OuterDFPrngPkg (dfPkg_B_prng2
+  dfPkg_B_prng3)
+open Computational.Proofs.WordRAM.Session.OuterDFReachWFCodec
+  (allGameQueries_dfQueryFit_of_sessionClassesAbs dfQueryFit)
+open Computational.Proofs.WordRAM.Session.OuterDFReachWFSem
+  (v1SessionRedsHaltedClamped_B_cka_dslRedWFit
+  v1SessionRedsHaltedClamped_B_cka_u_dslRedWFit
+  v1SessionRedsHaltedClamped_B_prng_dslRedWFit
+  v1SessionRedsHaltedClamped_B_prng_u_dslRedWFit)
+open Computational.Proofs.WordRAM.Session.OuterDFRedNodes (ckaOpCap_queryR
+  outerHLay_of_nodes prngOpCap_queryR)
+open Computational.Proofs.WordRAM.Session.OuterDFSimHCost (outerDFHCost_B_cka2
+  outerDFHCost_B_cka3 outerDFHCost_B_cka_u outerDFHCost_B_prng2
+  outerDFHCost_B_prng3 outerDFHCost_B_prng_u outerDFHCost_challSimDF)
+open Computational.Proofs.WordRAM.Session.OuterDFSimResidualInst (OuterDFHCost
+  outerDFClass_hAdv outerDFQinOf outerDFQinOf_hQin)
+open Computational.Proofs.WordRAM.Session.OuterDFSliceInst (outerDFDelta
+  outerDFTD outerDFTS outerDFXF outerDFXI outerDFXS outerDst outerFB outerHB
+  outerPhaseCostCap)
+open Computational.Proofs.WordRAM.Session.SessOpAnsCap (ckaChalAnsA_opCap
+  ckaPrngAnsCap ckaSessQueryCode_opCap cka_chalAns_opCap dfChalQC_tight
+  dfSessQueryCode_opCap mkSessQueryCodeOfChal_opCap_queryR prngChalAnsA_opCap
+  prngSessQueryCode_opCap prng_chalAns_opCap sessAnsPred_opCap sessOpAnsCap
+  sessOpOfBaseTag)
+open Computational.Proofs.WordRAM.Session.SpkExtCode (NatCodecHolesRB
+  blockAt_finN_des blockAt_finN_ser blockAt_initN_des blockAt_initN_ser
+  blockAt_stepN_des blockAt_stepN_ser nativeRC
+  sessInlineExtCode_extOKOn_false)
 open Computational.Proofs.WordRAM.Session.SpkSessQuery (nativeRC_reSampR_eq)
 
 namespace Computational.Proofs.WordRAM.Session.OuterDFDynSingleHoles
-open Computational.Proofs.WordRAM.Session.OuterDFCongrW (DslRedWFit)
 
 /-! ## §1. `DynSinglePair` for `compile{CkaDF,PrngDF}Atomic` and `#54, #55, #57, #58` -/
 
 section CastPureAux
 
-private theorem compilePureAuxExpr_castOpsExpr {S₁ S₂ : Sig} {Op : Type} {dom cod : Op → Ty S₁}
-    {ev₁ ev₂ : (o : Op) → (dom o).denote → (cod o).denote} {cost₁ cost₂ : Op → ℕ} {sz₁ sz₂ : Op → ℕ}
-    {O₂ : Ops S₂} {ι : Type} {T : OracleSpec ι} {I₁ : Iface S₁ T} {I₂ : Iface S₂ T} {auxT : Ty S₂}
-    (fS : S₁.Base → Ty S₂) (opM₁ opM₂ : (o : Op) → Expr O₂ [mapTy fS (dom o), auxT] (mapTy fS (cod o)))
-    (sM : (s : I₁.smp.Samp) → Comp O₂ I₂ [mapTy fS (I₁.smp.sDom s), auxT] (mapTy fS (I₁.smp.sTy s)))
-    (qM : (g : I₁.Tag) → Comp O₂ I₂ [mapTy fS (I₁.dom g), auxT] (mapTy fS (I₁.cod g))) (hop : ∀ o, opM₁ o = opM₂ o)
-    {Γ : List (Ty S₁)} {t : Ty S₁} (e : Expr ⟨Op, dom, cod, ev₁, cost₁, sz₁⟩ Γ t) : compilePureAuxExpr
+private theorem compilePureAuxExpr_castOpsExpr {S₁ S₂ : Sig} {Op : Type}
+    {dom cod : Op → Ty S₁}
+    {ev₁ ev₂ : (o : Op) → (dom o).denote → (cod o).denote}
+    {cost₁ cost₂ : Op → ℕ} {sz₁ sz₂ : Op → ℕ} {O₂ : Ops S₂} {ι : Type}
+    {T : OracleSpec ι} {I₁ : Iface S₁ T} {I₂ : Iface S₂ T} {auxT : Ty S₂}
+    (fS : S₁.Base → Ty S₂)
+    (opM₁ opM₂ : (o : Op) → Expr O₂ [mapTy fS (dom o), auxT] (mapTy fS (cod o)))
+    (sM : (s : I₁.smp.Samp) →
+      Comp O₂ I₂ [mapTy fS (I₁.smp.sDom s), auxT] (mapTy fS (I₁.smp.sTy s)))
+    (qM : (g : I₁.Tag) →
+      Comp O₂ I₂ [mapTy fS (I₁.dom g), auxT] (mapTy fS (I₁.cod g)))
+    (hop : ∀ o, opM₁ o = opM₂ o) {Γ : List (Ty S₁)} {t : Ty S₁}
+    (e : Expr ⟨Op, dom, cod, ev₁, cost₁, sz₁⟩ Γ t) :
+    compilePureAuxExpr
       (PureAuxBundle.mk (O₁ := ⟨Op, dom, cod, ev₁, cost₁, sz₁⟩) fS opM₁ sM qM) e =
-      compilePureAuxExpr (PureAuxBundle.mk (O₁ := ⟨Op, dom, cod, ev₂, cost₂, sz₂⟩) fS opM₂ sM qM)
+      compilePureAuxExpr
+        (PureAuxBundle.mk (O₁ := ⟨Op, dom, cod, ev₂, cost₂, sz₂⟩) fS opM₂ sM qM)
         (castOpsExpr (ev₂ := ev₂) (cost₂ := cost₂) (sz₂ := sz₂) e) := by
   cases funext hop
   induction e <;> simp only [castOpsExpr, compilePureAuxExpr, *]
 
-private theorem compilePureAuxComp_castOpsComp {S₁ S₂ : Sig} {Op : Type} {dom cod : Op → Ty S₁}
-    {ev₁ ev₂ : (o : Op) → (dom o).denote → (cod o).denote} {cost₁ cost₂ : Op → ℕ} {sz₁ sz₂ : Op → ℕ}
-    {O₂ : Ops S₂} {ι : Type} {T : OracleSpec ι} {I₁ : Iface S₁ T} {I₂ : Iface S₂ T} {auxT : Ty S₂}
-    (fS : S₁.Base → Ty S₂) (opM₁ opM₂ : (o : Op) → Expr O₂ [mapTy fS (dom o), auxT] (mapTy fS (cod o)))
-    (sM : (s : I₁.smp.Samp) → Comp O₂ I₂ [mapTy fS (I₁.smp.sDom s), auxT] (mapTy fS (I₁.smp.sTy s)))
-    (qM : (g : I₁.Tag) → Comp O₂ I₂ [mapTy fS (I₁.dom g), auxT] (mapTy fS (I₁.cod g))) (hop : ∀ o, opM₁ o = opM₂ o)
-    {Γ : List (Ty S₁)} {t : Ty S₁} (c : Comp ⟨Op, dom, cod, ev₁, cost₁, sz₁⟩ I₁ Γ t) : compilePureAuxComp
+private theorem compilePureAuxComp_castOpsComp {S₁ S₂ : Sig} {Op : Type}
+    {dom cod : Op → Ty S₁}
+    {ev₁ ev₂ : (o : Op) → (dom o).denote → (cod o).denote}
+    {cost₁ cost₂ : Op → ℕ} {sz₁ sz₂ : Op → ℕ} {O₂ : Ops S₂} {ι : Type}
+    {T : OracleSpec ι} {I₁ : Iface S₁ T} {I₂ : Iface S₂ T} {auxT : Ty S₂}
+    (fS : S₁.Base → Ty S₂)
+    (opM₁ opM₂ : (o : Op) → Expr O₂ [mapTy fS (dom o), auxT] (mapTy fS (cod o)))
+    (sM : (s : I₁.smp.Samp) →
+      Comp O₂ I₂ [mapTy fS (I₁.smp.sDom s), auxT] (mapTy fS (I₁.smp.sTy s)))
+    (qM : (g : I₁.Tag) →
+      Comp O₂ I₂ [mapTy fS (I₁.dom g), auxT] (mapTy fS (I₁.cod g)))
+    (hop : ∀ o, opM₁ o = opM₂ o) {Γ : List (Ty S₁)} {t : Ty S₁}
+    (c : Comp ⟨Op, dom, cod, ev₁, cost₁, sz₁⟩ I₁ Γ t) :
+    compilePureAuxComp
       (PureAuxBundle.mk (O₁ := ⟨Op, dom, cod, ev₁, cost₁, sz₁⟩) fS opM₁ sM qM) c =
-      compilePureAuxComp (PureAuxBundle.mk (O₁ := ⟨Op, dom, cod, ev₂, cost₂, sz₂⟩) fS opM₂ sM qM)
+      compilePureAuxComp
+        (PureAuxBundle.mk (O₁ := ⟨Op, dom, cod, ev₂, cost₂, sz₂⟩) fS opM₂ sM qM)
         (castOpsComp (ev₂ := ev₂) (cost₂ := cost₂) (sz₂ := sz₂) c) := by
   induction c <;>
     simp only [castOpsComp, compilePureAuxComp,
       compilePureAuxExpr_castOpsExpr (ev₂ := ev₂) (cost₂ := cost₂) (sz₂ := sz₂)
         fS opM₁ opM₂ sM qM hop, *]
 
-private theorem ckaOpMacro_idOf_eq {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
-    (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes) (encT : Pt → PublicKey)
-    (idOf₁ idOf₂ : Party → IdentityKey) (lam : Pt) (B0 : ℕ) (o : CKAOp) :
+private theorem ckaOpMacro_idOf_eq {ℓ : ℕ} {Pt : Type} [DecidableEq Pt]
+    [Zero Pt] (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
+    (encT : Pt → PublicKey) (idOf₁ idOf₂ : Party → IdentityKey) (lam : Pt)
+    (B0 : ℕ) (o : CKAOp) :
     ckaOpMacro ℓ Pt C Dh encPt encT idOf₁ lam B0 o =
       ckaOpMacro ℓ Pt C Dh encPt encT idOf₂ lam B0 o := by
   cases o <;> rfl
@@ -331,468 +357,405 @@ private structure CastRedEqData
   hFin : castOpsComp fin₁ = fin₂
 
 section CastSplit
+set_option linter.unusedSimpArgs false
 
-private def castE {Γ' : List (Ty S₀)} {t : Ty S₀} (e : Expr OO₁ Γ' t) : Expr OO₂ Γ' t := castOpsExpr e
-private def castC {ι : Type} {TSpec : OracleSpec.{0, 0} ι} {I' : Iface S₀ TSpec}
-    {Γ' : List (Ty S₀)} {t : Ty S₀} (c : Comp OO₁ I' Γ' t) : Comp OO₂ I' Γ' t := castOpsComp c
+local notation "CE" => castOpsExpr
+local notation "CC" => castOpsComp
 
-private theorem castE_var {Γ' : List (Ty S₀)} {t : Ty S₀} (v : Var Γ' t) : castE fs₁ fs₂ (Expr.var (O := OO₁) v) = Expr.var (O := OO₂) v := rfl
-private theorem castE_unit {Γ'} : castE fs₁ fs₂ (.unit : Expr OO₁ Γ' .unit) = .unit := rfl
-private theorem castE_bool {Γ'} (b : Bool) : castE fs₁ fs₂ (.bool b : Expr OO₁ Γ' .bool) = .bool b := rfl
-private theorem castE_nat {Γ'} (n : ℕ) : castE fs₁ fs₂ (.nat n : Expr OO₁ Γ' .nat) = .nat n := rfl
-private theorem castE_add {Γ'} (a b : Expr OO₁ Γ' .nat) : castE fs₁ fs₂ (.add a b) = .add (castE fs₁ fs₂ a) (castE fs₁ fs₂ b) := rfl
-private theorem castE_sub {Γ'} (a b : Expr OO₁ Γ' .nat) : castE fs₁ fs₂ (.sub a b) = .sub (castE fs₁ fs₂ a) (castE fs₁ fs₂ b) := rfl
-private theorem castE_lt {Γ'} (a b : Expr OO₁ Γ' .nat) : castE fs₁ fs₂ (.lt a b) = .lt (castE fs₁ fs₂ a) (castE fs₁ fs₂ b) := rfl
-private theorem castE_eqN {Γ'} (a b : Expr OO₁ Γ' .nat) : castE fs₁ fs₂ (.eqN a b) = .eqN (castE fs₁ fs₂ a) (castE fs₁ fs₂ b) := rfl
-private theorem castE_not {Γ'} (a : Expr OO₁ Γ' .bool) : castE fs₁ fs₂ (.not a) = .not (castE fs₁ fs₂ a) := rfl
-private theorem castE_and {Γ'} (a b : Expr OO₁ Γ' .bool) : castE fs₁ fs₂ (.and a b) = .and (castE fs₁ fs₂ a) (castE fs₁ fs₂ b) := rfl
-private theorem castE_ite {Γ' t} (c : Expr OO₁ Γ' .bool) (a b : Expr OO₁ Γ' t) : castE fs₁ fs₂ (.ite c a b) = .ite (castE fs₁ fs₂ c) (castE fs₁ fs₂ a) (castE fs₁ fs₂ b) := rfl
-private theorem castE_pair {Γ' a b} (x : Expr OO₁ Γ' a) (y : Expr OO₁ Γ' b) : castE fs₁ fs₂ (.pair x y) = .pair (castE fs₁ fs₂ x) (castE fs₁ fs₂ y) := rfl
-private theorem castE_fst {Γ' a b} (x : Expr OO₁ Γ' (.prod a b)) : castE fs₁ fs₂ (.fst x) = .fst (castE fs₁ fs₂ x) := rfl
-private theorem castE_snd {Γ' a b} (x : Expr OO₁ Γ' (.prod a b)) : castE fs₁ fs₂ (.snd x) = .snd (castE fs₁ fs₂ x) := rfl
-private theorem castE_inl {Γ' a b} (x : Expr OO₁ Γ' a) : castE fs₁ fs₂ (.inl x : Expr OO₁ Γ' (.sum a b)) = .inl (castE fs₁ fs₂ x) := rfl
-private theorem castE_inr {Γ' a b} (x : Expr OO₁ Γ' b) : castE fs₁ fs₂ (.inr x : Expr OO₁ Γ' (.sum a b)) = .inr (castE fs₁ fs₂ x) := rfl
-private theorem castE_none {Γ' a} : castE fs₁ fs₂ (.none : Expr OO₁ Γ' (.opt a)) = .none := rfl
-private theorem castE_some {Γ' a} (x : Expr OO₁ Γ' a) : castE fs₁ fs₂ (.some x) = .some (castE fs₁ fs₂ x) := rfl
-private theorem castE_caseOpt {Γ' a b} (e : Expr OO₁ Γ' (.opt a)) (n : Expr OO₁ Γ' b) (s : Expr OO₁ (a :: Γ') b) : castE fs₁ fs₂ (.caseOpt e n s) = .caseOpt (castE fs₁ fs₂ e) (castE fs₁ fs₂ n) (castE fs₁ fs₂ s) := rfl
-private theorem castE_letE {Γ' a b} (e : Expr OO₁ Γ' a) (k : Expr OO₁ (a :: Γ') b) : castE fs₁ fs₂ (.letE e k) = .letE (castE fs₁ fs₂ e) (castE fs₁ fs₂ k) := rfl
-private theorem castE_op {Γ' : List (Ty S₀)} (o : CKAOp) (a : Expr OO₁ Γ' ((OO₁).dom o)) : castE fs₁ fs₂ (Expr.op (O := OO₁) o a) = Expr.op (O := OO₂) o (castE fs₁ fs₂ a) := rfl
-private theorem castE_tconst {Γ' a} (x : Expr OO₁ Γ' a) : castE fs₁ fs₂ (.tconst x) = .tconst (castE fs₁ fs₂ x) := rfl
-private theorem castE_tget {Γ' a} (m : Expr OO₁ Γ' (.tbl a)) (i : Expr OO₁ Γ' .nat) : castE fs₁ fs₂ (.tget m i) = .tget (castE fs₁ fs₂ m) (castE fs₁ fs₂ i) := rfl
-private theorem castE_tset {Γ' a} (m : Expr OO₁ Γ' (.tbl a)) (i : Expr OO₁ Γ' .nat) (x : Expr OO₁ Γ' a) : castE fs₁ fs₂ (.tset m i x) = .tset (castE fs₁ fs₂ m) (castE fs₁ fs₂ i) (castE fs₁ fs₂ x) := rfl
-private theorem castC_ret {ι : Type} {TSpec : OracleSpec.{0, 0} ι} {I' : Iface S₀ TSpec} {Γ' t} (e : Expr OO₁ Γ' t) : castC fs₁ fs₂ (.ret e : Comp OO₁ I' Γ' t) = .ret (castE fs₁ fs₂ e) := rfl
-private theorem castC_bind {ι : Type} {TSpec : OracleSpec.{0, 0} ι} {I' : Iface S₀ TSpec} {Γ' a b} (c : Comp OO₁ I' Γ' a) (k : Comp OO₁ I' (a :: Γ') b) : castC fs₁ fs₂ (.bind c k) = .bind (castC fs₁ fs₂ c) (castC fs₁ fs₂ k) := rfl
-private theorem castC_ite {ι : Type} {TSpec : OracleSpec.{0, 0} ι} {I' : Iface S₀ TSpec} {Γ' t} (b : Expr OO₁ Γ' .bool) (c d : Comp OO₁ I' Γ' t) : castC fs₁ fs₂ (.ite b c d) = .ite (castE fs₁ fs₂ b) (castC fs₁ fs₂ c) (castC fs₁ fs₂ d) := rfl
-private theorem castC_caseOpt {ι : Type} {TSpec : OracleSpec.{0, 0} ι} {I' : Iface S₀ TSpec} {Γ' a b} (e : Expr OO₁ Γ' (.opt a)) (n : Comp OO₁ I' Γ' b) (s : Comp OO₁ I' (a :: Γ') b) : castC fs₁ fs₂ (.caseOpt e n s) = .caseOpt (castE fs₁ fs₂ e) (castC fs₁ fs₂ n) (castC fs₁ fs₂ s) := rfl
-private theorem castC_caseSum {ι : Type} {TSpec : OracleSpec.{0, 0} ι} {I' : Iface S₀ TSpec} {Γ' a b c} (e : Expr OO₁ Γ' (.sum a b)) (l : Comp OO₁ I' (a :: Γ') c) (r : Comp OO₁ I' (b :: Γ') c) : castC fs₁ fs₂ (.caseSum e l r) = .caseSum (castE fs₁ fs₂ e) (castC fs₁ fs₂ l) (castC fs₁ fs₂ r) := rfl
-private theorem castC_sample {ι : Type} {TSpec : OracleSpec.{0, 0} ι} {I' : Iface S₀ TSpec} {Γ'} (s : I'.smp.Samp) (e : Expr OO₁ Γ' (I'.smp.sDom s)) : castC fs₁ fs₂ (.sample s e : Comp OO₁ I' Γ' _) = .sample s (castE fs₁ fs₂ e) := rfl
-private theorem castC_query {ι : Type} {TSpec : OracleSpec.{0, 0} ι} {I' : Iface S₀ TSpec} {Γ'} (g : I'.Tag) (e : Expr OO₁ Γ' (I'.dom g)) : castC fs₁ fs₂ (.query g e : Comp OO₁ I' Γ' _) = .query g (castE fs₁ fs₂ e) := rfl
-private theorem castE_v0 {a Γ'} : castE fs₁ fs₂ (Expr.v0 (O := OO₁) : Expr OO₁ (a :: Γ') a) = Expr.v0 := rfl
-private theorem castE_v1 {a b Γ'} : castE fs₁ fs₂ (Expr.v1 (O := OO₁) : Expr OO₁ (a :: b :: Γ') b) = Expr.v1 := rfl
-private theorem castE_v2 {a b c Γ'} : castE fs₁ fs₂ (Expr.v2 (O := OO₁) : Expr OO₁ (a :: b :: c :: Γ') c) = Expr.v2 := rfl
-private theorem castE_v3 {a b c d Γ'} : castE fs₁ fs₂ (Expr.v3 (O := OO₁) : Expr OO₁ (a :: b :: c :: d :: Γ') d) = Expr.v3 := rfl
-private theorem castE_v4 {a b c d e Γ'} : castE fs₁ fs₂ (Expr.v4 (O := OO₁) : Expr OO₁ (a :: b :: c :: d :: e :: Γ') e) = Expr.v4 := rfl
-private theorem castE_v5 {a b c d e f Γ'} : castE fs₁ fs₂ (Expr.v5 (O := OO₁) : Expr OO₁ (a :: b :: c :: d :: e :: f :: Γ') f) = Expr.v5 := rfl
-private theorem castE_v6 {a b c d e f g Γ'} : castE fs₁ fs₂ (Expr.v6 (O := OO₁) : Expr OO₁ (a :: b :: c :: d :: e :: f :: g :: Γ') g) = Expr.v6 := rfl
-private theorem castE_v7 {a b c d e f g h Γ'} : castE fs₁ fs₂ (Expr.v7 (O := OO₁) : Expr OO₁ (a :: b :: c :: d :: e :: f :: g :: h :: Γ') h) = Expr.v7 := rfl
-private theorem castE_orE {Γ'} (a b : Expr OO₁ Γ' .bool) : castE fs₁ fs₂ (orE a b) = orE (castE fs₁ fs₂ a) (castE fs₁ fs₂ b) := rfl
-private theorem castE_otherE {Γ'} (a : Expr OO₁ Γ' .bool) : castE fs₁ fs₂ (otherE a) = otherE (castE fs₁ fs₂ a) := rfl
-private theorem castE_isSomeE {t : Ty S₀} {Γ'} (a : Expr OO₁ Γ' (.opt t)) : castE fs₁ fs₂ (isSomeE a) = isSomeE (castE fs₁ fs₂ a) := rfl
-private theorem castE_boolEq {Γ'} (a b : Expr OO₁ Γ' .bool) : castE fs₁ fs₂ (boolEq a b) = boolEq (castE fs₁ fs₂ a) (castE fs₁ fs₂ b) := rfl
-private theorem castE_pGet {t : Ty S₀} {Γ'} (a : Expr OO₁ Γ' (.prod t t)) (p : Expr OO₁ Γ' .bool) : castE fs₁ fs₂ (pGet a p) = pGet (castE fs₁ fs₂ a) (castE fs₁ fs₂ p) := rfl
-private theorem castE_sendsInE {Γ'} (p : Expr OO₁ Γ' .bool) (t : Expr OO₁ Γ' .nat) : castE fs₁ fs₂ (sendsInE p t) = sendsInE (castE fs₁ fs₂ p) (castE fs₁ fs₂ t) := rfl
-private theorem castE_posEpoch {Γ'} (pos : Expr OO₁ Γ' posTy) : castE fs₁ fs₂ (posEpoch pos) = posEpoch (castE fs₁ fs₂ pos) := rfl
-private theorem castE_posIdx {Γ'} (pos : Expr OO₁ Γ' posTy) : castE fs₁ fs₂ (posIdx pos) = posIdx (castE fs₁ fs₂ pos) := rfl
-private theorem castE_optNatLit {Γ'} (o : Option ℕ) : castE fs₁ fs₂ (optNatLit (O' := OO₁) (Γ' := Γ') o) = optNatLit (O' := OO₂) (Γ' := Γ') o := by cases o <;> rfl
-private theorem castE_cEpMgmtE {vpT : Ty S₀} {Γ'} (Δ qep : ℕ) (g : Expr OO₁ Γ' (cGsTy vpT)) (p bad : Expr OO₁ Γ' .bool) : castE fs₁ fs₂ (cEpMgmtE Δ qep g p bad) = cEpMgmtE Δ qep (castE fs₁ fs₂ g) (castE fs₁ fs₂ p) (castE fs₁ fs₂ bad) := rfl
-private theorem castE_leakDoomE {vpT : Ty S₀} {Γ'} (L : ℕ) (π : Policy) (g g' : Expr OO₁ Γ' (cGsTy vpT)) : castE fs₁ fs₂ (leakDoomE L π g g') = leakDoomE L π (castE fs₁ fs₂ g) (castE fs₁ fs₂ g') := by rcases π with ⟨a, tL, tS⟩; cases a <;> cases tL <;> rfl
-private theorem castE_corrDoomE {vpT : Ty S₀} {Γ'} (π : Policy) (g : Expr OO₁ Γ' (cGsTy vpT)) (p : Expr OO₁ Γ' .bool) : castE fs₁ fs₂ (corrDoomE π g p) = corrDoomE π (castE fs₁ fs₂ g) (castE fs₁ fs₂ p) := by rcases π with ⟨a, tL, tS⟩; cases a <;> cases tL <;> rfl
-private theorem castE_cRecordE {vpT : Ty S₀} {Γ'} (L Δ : ℕ) (g : Expr OO₁ Γ' (cGsTy vpT)) (p : Expr OO₁ Γ' .bool) (st : Expr OO₁ Γ' vpT) (recE : Expr OO₁ Γ' cRecTy) (isCh : Expr OO₁ Γ' .bool) : castE fs₁ fs₂ (cRecordE L Δ g p st recE isCh) = cRecordE L Δ (castE fs₁ fs₂ g) (castE fs₁ fs₂ p) (castE fs₁ fs₂ st) (castE fs₁ fs₂ recE) (castE fs₁ fs₂ isCh) := rfl
-private theorem castE_cSafeChE {vpT : Ty S₀} {Γ'} (Δ : ℕ) (g : Expr OO₁ Γ' (cGsTy vpT)) (p : Expr OO₁ Γ' .bool) : castE fs₁ fs₂ (cSafeChE Δ g p) = cSafeChE Δ (castE fs₁ fs₂ g) (castE fs₁ fs₂ p) := rfl
-private theorem castE_cSafeInjE {vpT : Ty S₀} {Γ'} (Δ : ℕ) (g : Expr OO₁ Γ' (cGsTy vpT)) : castE fs₁ fs₂ (cSafeInjE Δ g) = cSafeInjE Δ (castE fs₁ fs₂ g) := rfl
-private theorem castE_cInTransitE {vpT : Ty S₀} {Γ'} (L : ℕ) (g : Expr OO₁ Γ' (cGsTy vpT)) (p : Expr OO₁ Γ' .bool) (c : Expr OO₁ Γ' (ckaHdrCtTy KC Γ CCoins T I KR RSt K SS RS M E)) : castE fs₁ fs₂ (cInTransitE L g p c) = cInTransitE L (castE fs₁ fs₂ g) (castE fs₁ fs₂ p) (castE fs₁ fs₂ c) := rfl
-private theorem castE_cMustBeCorrectE {vpT : Ty S₀} {Γ'} (L maxSkip : ℕ) (g : Expr OO₁ Γ' (cGsTy vpT)) (p : Expr OO₁ Γ' .bool) (r : Expr OO₁ Γ' cRecTy) : castE fs₁ fs₂ (cMustBeCorrectE L maxSkip g p r) = cMustBeCorrectE L maxSkip (castE fs₁ fs₂ g) (castE fs₁ fs₂ p) (castE fs₁ fs₂ r) := rfl
-private theorem castE_cChallContainsE {vpT : Ty S₀} {Γ'} (L : ℕ) (g : Expr OO₁ Γ' (cGsTy vpT)) (pos : Expr OO₁ Γ' posTy) : castE fs₁ fs₂ (cChallContainsE L g pos) = cChallContainsE L (castE fs₁ fs₂ g) (castE fs₁ fs₂ pos) := rfl
-private theorem castE_cCompContainsE {vpT : Ty S₀} {Γ'} (L : ℕ) (g : Expr OO₁ Γ' (cGsTy vpT)) (pos : Expr OO₁ Γ' posTy) : castE fs₁ fs₂ (cCompContainsE L g pos) = cCompContainsE L (castE fs₁ fs₂ g) (castE fs₁ fs₂ pos) := rfl
-private theorem castE_cTrivialE {vpT : Ty S₀} {Γ'} (L Δ : ℕ) (g : Expr OO₁ Γ' (cGsTy vpT)) (pos : Expr OO₁ Γ' posTy) : castE fs₁ fs₂ (cTrivialE L Δ g pos) = cTrivialE L Δ (castE fs₁ fs₂ g) (castE fs₁ fs₂ pos) := rfl
-private theorem castE_cTrivialB1E {vpT : Ty S₀} {Γ'} (L tStar : ℕ) (g : Expr OO₁ Γ' (cGsTy vpT)) (pos : Expr OO₁ Γ' posTy) : castE fs₁ fs₂ (cTrivialB1E L tStar g pos) = cTrivialB1E L tStar (castE fs₁ fs₂ g) (castE fs₁ fs₂ pos) := rfl
-private theorem castE_hdrEqE {Γ'} (a b : Expr OO₁ Γ' (ckaHdrCtTy KC Γ CCoins T I KR RSt K SS RS M E)) : castE fs₁ fs₂ (hdrEqE a b) = hdrEqE (castE fs₁ fs₂ a) (castE fs₁ fs₂ b) := rfl
-private theorem castE_cAcceptE {vpT : Ty S₀} {Γ'} (L : ℕ) (s : Expr OO₁ Γ' (cGsTy vpT)) (p : Expr OO₁ Γ' .bool) (new : Expr OO₁ Γ' vpT) (pos : Expr OO₁ Γ' posTy) : castE fs₁ fs₂ (cAcceptE L s p new pos) = cAcceptE L (castE fs₁ fs₂ s) (castE fs₁ fs₂ p) (castE fs₁ fs₂ new) (castE fs₁ fs₂ pos) := rfl
-private theorem castE_cCorrAllowedE {vpT : Ty S₀} {Γ'} (L : ℕ) (g : Expr OO₁ Γ' (cGsTy vpT)) (p : Expr OO₁ Γ' .bool) : castE fs₁ fs₂ (cCorrAllowedE L g p) = cCorrAllowedE L (castE fs₁ fs₂ g) (castE fs₁ fs₂ p) := rfl
-private theorem castE_cCorrAllowedPaperE {vpT : Ty S₀} {Γ'} (L : ℕ) (g : Expr OO₁ Γ' (cGsTy vpT)) (p : Expr OO₁ Γ' .bool) : castE fs₁ fs₂ (cCorrAllowedPaperE L g p) = cCorrAllowedPaperE L (castE fs₁ fs₂ g) (castE fs₁ fs₂ p) := rfl
-private theorem castE_cAfterCorrE {vpT : Ty S₀} {Γ'} (L : ℕ) (g : Expr OO₁ Γ' (cGsTy vpT)) (p : Expr OO₁ Γ' .bool) : castE fs₁ fs₂ (cAfterCorrE L g p) = cAfterCorrE L (castE fs₁ fs₂ g) (castE fs₁ fs₂ p) := rfl
-private theorem castE_cAfterCorrShiftedE {vpT : Ty S₀} {Γ'} (L l : ℕ) (g : Expr OO₁ Γ' (cGsTy vpT)) (p : Expr OO₁ Γ' .bool) : castE fs₁ fs₂ (cAfterCorrShiftedE L l g p) = cAfterCorrShiftedE L l (castE fs₁ fs₂ g) (castE fs₁ fs₂ p) := rfl
-private theorem castE_cAuthOKE {vpT : Ty S₀} {Γ'} (L Δ : ℕ) (tL : Expr OO₁ Γ' (.opt .nat)) (tS : Expr OO₁ Γ' .nat) (g : Expr OO₁ Γ' (cGsTy vpT)) : castE fs₁ fs₂ (cAuthOKE L Δ tL tS g) = cAuthOKE L Δ (castE fs₁ fs₂ tL) (castE fs₁ fs₂ tS) (castE fs₁ fs₂ g) := rfl
-private theorem castE_authOutE {vpT hsT : Ty S₀} {Γ'} (L Δ : ℕ) (π : Policy) (es : Expr OO₁ Γ' (esTy vpT hsT)) : castE fs₁ fs₂ (authOutE L Δ π es) = authOutE L Δ π (castE fs₁ fs₂ es) := by rcases π with ⟨a, tL, tS⟩; cases a <;> cases tL <;> rfl
-private theorem castE_privValidE {vpT hsT : Ty S₀} {Γ'} (L Δ : ℕ) (π : Policy) (es : Expr OO₁ Γ' (esTy vpT hsT)) : castE fs₁ fs₂ (privValidE L Δ π es) = privValidE L Δ π (castE fs₁ fs₂ es) := by rcases π with ⟨a, tL, tS⟩; cases a <;> cases tL <;> rfl
-private theorem castE_privValidUniE {Γ'} (L Δ t : ℕ) (es : Expr OO₁ Γ' (fsEsTy KC Γ CCoins T I KR RSt K SS RS M E)) : castE fs₁ fs₂ (privValidUniE L Δ t es) = privValidUniE L Δ t (castE fs₁ fs₂ es) := rfl
-private theorem castE_esAbort {vpT hsT : Ty S₀} {Γ'} (e : Expr OO₁ Γ' (esTy vpT hsT)) : castE fs₁ fs₂ (esAbort e) = esAbort (castE fs₁ fs₂ e) := rfl
-private theorem castE_esG {vpT hsT : Ty S₀} {Γ'} (e : Expr OO₁ Γ' (esTy vpT hsT)) : castE fs₁ fs₂ (esG e) = esG (castE fs₁ fs₂ e) := rfl
-private theorem castE_esH {vpT hsT : Ty S₀} {Γ'} (e : Expr OO₁ Γ' (esTy vpT hsT)) : castE fs₁ fs₂ (esH e) = esH (castE fs₁ fs₂ e) := rfl
-private theorem castE_esMk {vpT hsT : Ty S₀} {Γ'} (g : Expr OO₁ Γ' (cGsTy vpT)) (h : Expr OO₁ Γ' hsT) (ab : Expr OO₁ Γ' .bool) : castE fs₁ fs₂ (esMk g h ab) = esMk (castE fs₁ fs₂ g) (castE fs₁ fs₂ h) (castE fs₁ fs₂ ab) := rfl
-private theorem castE_esSetAbort {vpT hsT : Ty S₀} {Γ'} (e : Expr OO₁ Γ' (esTy vpT hsT)) (ab : Expr OO₁ Γ' .bool) : castE fs₁ fs₂ (esSetAbort e ab) = esSetAbort (castE fs₁ fs₂ e) (castE fs₁ fs₂ ab) := rfl
-private theorem castE_esSetG {vpT hsT : Ty S₀} {Γ'} (e : Expr OO₁ Γ' (esTy vpT hsT)) (g : Expr OO₁ Γ' (cGsTy vpT)) : castE fs₁ fs₂ (esSetG e g) = esSetG (castE fs₁ fs₂ e) (castE fs₁ fs₂ g) := rfl
-private theorem castE_esSetH {vpT hsT : Ty S₀} {Γ'} (e : Expr OO₁ Γ' (esTy vpT hsT)) (h : Expr OO₁ Γ' hsT) : castE fs₁ fs₂ (esSetH e h) = esSetH (castE fs₁ fs₂ e) (castE fs₁ fs₂ h) := rfl
-private theorem castE_cGsWin {vpT : Ty S₀} {Γ'} (g : Expr OO₁ Γ' (cGsTy vpT)) : castE fs₁ fs₂ (cGsWin g) = cGsWin (castE fs₁ fs₂ g) := rfl
-private theorem castE_cGsB {vpT : Ty S₀} {Γ'} (g : Expr OO₁ Γ' (cGsTy vpT)) : castE fs₁ fs₂ (cGsB g) = cGsB (castE fs₁ fs₂ g) := rfl
-private theorem castE_cGsSt {vpT : Ty S₀} {Γ'} (g : Expr OO₁ Γ' (cGsTy vpT)) : castE fs₁ fs₂ (cGsSt g) = cGsSt (castE fs₁ fs₂ g) := rfl
-private theorem castE_cGsEpoch {vpT : Ty S₀} {Γ'} (g : Expr OO₁ Γ' (cGsTy vpT)) : castE fs₁ fs₂ (cGsEpoch g) = cGsEpoch (castE fs₁ fs₂ g) := rfl
-private theorem castE_cGsIdx {vpT : Ty S₀} {Γ'} (g : Expr OO₁ Γ' (cGsTy vpT)) : castE fs₁ fs₂ (cGsIdx g) = cGsIdx (castE fs₁ fs₂ g) := rfl
-private theorem castE_cGsSetWin {vpT : Ty S₀} {Γ'} (g : Expr OO₁ Γ' (cGsTy vpT)) (w : Expr OO₁ Γ' .bool) : castE fs₁ fs₂ (cGsSetWin g w) = cGsSetWin (castE fs₁ fs₂ g) (castE fs₁ fs₂ w) := rfl
-private theorem castE_cGsSetStP {vpT : Ty S₀} {Γ'} (g : Expr OO₁ Γ' (cGsTy vpT)) (p : Expr OO₁ Γ' .bool) (st : Expr OO₁ Γ' vpT) : castE fs₁ fs₂ (cGsSetStP g p st) = cGsSetStP (castE fs₁ fs₂ g) (castE fs₁ fs₂ p) (castE fs₁ fs₂ st) := rfl
-private theorem castE_cRecPos {Γ'} (r : Expr OO₁ Γ' cRecTy) : castE fs₁ fs₂ (cRecPos r) = cRecPos (castE fs₁ fs₂ r) := rfl
-private theorem castE_cRecMsg {Γ'} (r : Expr OO₁ Γ' cRecTy) : castE fs₁ fs₂ (cRecMsg r) = cRecMsg (castE fs₁ fs₂ r) := rfl
-private theorem castE_vpId {γvT svT ssvT vrT : Ty S₀} {Γ'} (s : Expr OO₁ Γ' (@vpTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT vrT)) : castE fs₁ fs₂ (vpId s) = vpId (castE fs₁ fs₂ s) := rfl
-private theorem castE_vpTcurNat {γvT svT ssvT vrT : Ty S₀} {Γ'} (s : Expr OO₁ Γ' (@vpTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT vrT)) : castE fs₁ fs₂ (vpTcurNat s) = vpTcurNat (castE fs₁ fs₂ s) := rfl
-private theorem castE_vpTcur {γvT svT ssvT vrT : Ty S₀} {Γ'} (s : Expr OO₁ Γ' (@vpTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT vrT)) : castE fs₁ fs₂ (vpTcur s) = vpTcur (castE fs₁ fs₂ s) := rfl
-private theorem castE_vpΓ {γvT svT ssvT vrT : Ty S₀} {Γ'} (s : Expr OO₁ Γ' (@vpTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT vrT)) : castE fs₁ fs₂ (vpΓ s) = vpΓ (castE fs₁ fs₂ s) := rfl
-private theorem castE_vpRoot {γvT svT ssvT vrT : Ty S₀} {Γ'} (s : Expr OO₁ Γ' (@vpTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT vrT)) : castE fs₁ fs₂ (vpRoot s) = vpRoot (castE fs₁ fs₂ s) := rfl
-private theorem castE_vpVS {γvT svT ssvT vrT : Ty S₀} {Γ'} (s : Expr OO₁ Γ' (@vpTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT vrT)) : castE fs₁ fs₂ (vpVS s) = vpVS (castE fs₁ fs₂ s) := rfl
-private theorem castE_vpVR {γvT svT ssvT vrT : Ty S₀} {Γ'} (s : Expr OO₁ Γ' (@vpTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT vrT)) : castE fs₁ fs₂ (vpVR s) = vpVR (castE fs₁ fs₂ s) := rfl
-private theorem castE_vpMk {γvT svT ssvT vrT : Ty S₀} {Γ'} (idE : Expr OO₁ Γ' .bool) (σE : Expr OO₁ Γ' svT) (vsE : Expr OO₁ Γ' (.opt ssvT)) (vrE : Expr OO₁ Γ' vrT) (γE : Expr OO₁ Γ' γvT) (tcE : Expr OO₁ Γ' (.opt (.base .t))) (tcnE : Expr OO₁ Γ' .nat) :
-    castE fs₁ fs₂ (vpMk idE σE vsE vrE γE tcE tcnE) = vpMk (castE fs₁ fs₂ idE) (castE fs₁ fs₂ σE) (castE fs₁ fs₂ vsE) (castE fs₁ fs₂ vrE) (castE fs₁ fs₂ γE) (castE fs₁ fs₂ tcE) (castE fs₁ fs₂ tcnE) := rfl
-private theorem castE_vpSetVS {γvT svT ssvT vrT : Ty S₀} {Γ'} (s : Expr OO₁ Γ' (@vpTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT vrT)) (vsE : Expr OO₁ Γ' (.opt ssvT)) : castE fs₁ fs₂ (vpSetVS s vsE) = vpSetVS (castE fs₁ fs₂ s) (castE fs₁ fs₂ vsE) := rfl
-private theorem castE_vpSetVR {γvT svT ssvT vrT : Ty S₀} {Γ'} (s : Expr OO₁ Γ' (@vpTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT vrT)) (vrE : Expr OO₁ Γ' vrT) : castE fs₁ fs₂ (vpSetVR s vrE) = vpSetVR (castE fs₁ fs₂ s) (castE fs₁ fs₂ vrE) := rfl
+private theorem castE_optNatLit {Γ'} (o : Option ℕ) :
+    (CE (optNatLit (O' := OO₁) (Γ' := Γ') o) : Expr OO₂ Γ' _) = optNatLit o := by
+  cases o <;> rfl
+private theorem castE_leakDoomE {vpT : Ty S₀} {Γ'} (L : ℕ) (π : Policy)
+    (g g' : Expr OO₁ Γ' (cGsTy vpT)) :
+    (CE (leakDoomE L π g g') : Expr OO₂ Γ' _) = leakDoomE L π (CE g) (CE g') := by
+  rcases π with ⟨a, tL, tS⟩; cases a <;> cases tL <;> rfl
+private theorem castE_corrDoomE {vpT : Ty S₀} {Γ'} (π : Policy)
+    (g : Expr OO₁ Γ' (cGsTy vpT)) (p : Expr OO₁ Γ' .bool) :
+    (CE (corrDoomE π g p) : Expr OO₂ Γ' _) = corrDoomE π (CE g) (CE p) := by
+  rcases π with ⟨a, tL, tS⟩; cases a <;> cases tL <;> rfl
+private theorem castE_authOutE {vpT hsT : Ty S₀} {Γ'} (L Δ : ℕ) (π : Policy)
+    (es : Expr OO₁ Γ' (esTy vpT hsT)) :
+    (CE (authOutE L Δ π es) : Expr OO₂ Γ' _) = authOutE L Δ π (CE es) := by
+  rcases π with ⟨a, tL, tS⟩; cases a <;> cases tL <;> rfl
+private theorem castE_privValidE {vpT hsT : Ty S₀} {Γ'} (L Δ : ℕ) (π : Policy)
+    (es : Expr OO₁ Γ' (esTy vpT hsT)) :
+    (CE (privValidE L Δ π es) : Expr OO₂ Γ' _) = privValidE L Δ π (CE es) := by
+  rcases π with ⟨a, tL, tS⟩; cases a <;> cases tL <;> rfl
+private theorem castE_cEpMgmtE {vpT : Ty S₀} {Γ'} (Δ qep : ℕ) (g p b) :
+    (CE (cEpMgmtE (O' := OO₁) (vpT := vpT) (Γ' := Γ') Δ qep g p b) : Expr OO₂ Γ' _) =
+      cEpMgmtE Δ qep (CE g) (CE p) (CE b) := rfl
+private theorem castE_cRecordE {vpT : Ty S₀} {Γ'} (L Δ : ℕ) (g p s r ch) :
+    (CE (cRecordE (O' := OO₁) (vpT := vpT) (Γ' := Γ') L Δ g p s r ch) : Expr OO₂ Γ' _) =
+      cRecordE L Δ (CE g) (CE p) (CE s) (CE r) (CE ch) := rfl
+private theorem castE_cCorrAllowedPaperE {vpT : Ty S₀} {Γ'} (L : ℕ) (g p) :
+    (CE (cCorrAllowedPaperE (O' := OO₁) (vpT := vpT) (Γ' := Γ') L g p) : Expr OO₂ Γ' _) =
+      cCorrAllowedPaperE L (CE g) (CE p) := rfl
+private theorem castE_cAfterCorrE {vpT : Ty S₀} {Γ'} (L : ℕ) (g p) :
+    (CE (cAfterCorrE (O' := OO₁) (vpT := vpT) (Γ' := Γ') L g p) : Expr OO₂ Γ' _) =
+      cAfterCorrE L (CE g) (CE p) := rfl
+private theorem castE_cAfterCorrShiftedE {vpT : Ty S₀} {Γ'} (L l : ℕ) (g p) :
+    (CE (cAfterCorrShiftedE (O' := OO₁) (vpT := vpT) (Γ' := Γ') L l g p) : Expr OO₂ Γ' _) =
+      cAfterCorrShiftedE L l (CE g) (CE p) := rfl
+private theorem castE_cAcceptE {vpT : Ty S₀} {Γ'} (L : ℕ) (g s p r) :
+    (CE (cAcceptE (O' := OO₁) (vpT := vpT) (Γ' := Γ') L g s p r) : Expr OO₂ Γ' _) =
+      cAcceptE L (CE g) (CE s) (CE p) (CE r) := rfl
 
-local macro "simp_cast" : tactic => `(tactic| simp only [
-  castC_ret, castC_bind, castC_ite, castC_caseOpt, castC_caseSum, castC_sample, castC_query,
-  castE_var, castE_unit, castE_bool, castE_nat, castE_add, castE_sub, castE_lt, castE_eqN,
-  castE_not, castE_and, castE_ite, castE_pair, castE_fst, castE_snd, castE_inl, castE_inr,
-  castE_none, castE_some, castE_caseOpt, castE_letE, castE_op, castE_tconst, castE_tget, castE_tset,
-  castE_v0, castE_v1, castE_v2, castE_v3, castE_v4, castE_v5, castE_v6, castE_v7,
-  castE_orE, castE_otherE, castE_isSomeE, castE_boolEq, castE_pGet, castE_sendsInE,
-  castE_posEpoch, castE_posIdx, castE_optNatLit,
-  castE_cEpMgmtE, castE_leakDoomE, castE_corrDoomE, castE_cRecordE, castE_cSafeChE, castE_cSafeInjE,
-  castE_cInTransitE, castE_cMustBeCorrectE, castE_cChallContainsE, castE_cCompContainsE,
-  castE_cTrivialE, castE_cTrivialB1E, castE_hdrEqE, castE_cAcceptE,
-  castE_cCorrAllowedE, castE_cCorrAllowedPaperE, castE_cAfterCorrE, castE_cAfterCorrShiftedE,
-  castE_cAuthOKE, castE_authOutE, castE_privValidE, castE_privValidUniE,
-  castE_esAbort, castE_esG, castE_esH, castE_esMk, castE_esSetAbort, castE_esSetG, castE_esSetH,
-  castE_cGsWin, castE_cGsB, castE_cGsSt, castE_cGsEpoch, castE_cGsIdx, castE_cGsSetWin,
-  castE_cGsSetStP, castE_cRecPos, castE_cRecMsg,
-  castE_vpId, castE_vpTcurNat, castE_vpTcur, castE_vpΓ, castE_vpRoot, castE_vpVS, castE_vpVR,
-  castE_vpMk, castE_vpSetVS, castE_vpSetVR])
+local macro "cast_eng" : tactic =>
+  `(tactic| (
+    simp only [ckaOps, castOpsComp, castOpsExpr, castE_optNatLit, castE_leakDoomE,
+      castE_corrDoomE, castE_authOutE, castE_privValidE, castE_cEpMgmtE, castE_cRecordE,
+      castE_cCorrAllowedPaperE, castE_cAfterCorrE, castE_cAfterCorrShiftedE, castE_cAcceptE,
+      Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v6, Expr.v7,
+      orE, otherE, isSomeE, boolEq, pGet, pSet, sendsInE, posEpoch, posIdx, posEq, posSender,
+      healedByE, leN, maxN, maxOptE, minN, maxAccGet, maxAccSet, validGuessE, optNatEqE, ltOptE,
+      receiverOfE, cSafeChE, cSafeInjE, cInTransitE, cMustBeCorrectE, cDeleteE, cCanonE,
+      cChallContainsE, cCompContainsE, cCompDeleteE, cCompInsertE, cCompSetE, cLeakE, cTrivialE,
+      cTrivialB1E, hdrEqE, hdrCtEqE, optTEqE, cCorrAllowedE, cAuthOKE, privValidUniE,
+      prngBucketHsCache, esAbort, esG, esH, esMk, esSetAbort, esSetG, esSetH, cGsWin, cGsB,
+      cGsSt, cGsEpoch, cGsIdx, cGsSetWin, cGsSetStP, cGsLeaks, cGsCorrs, cGsChall, cGsComp,
+      cGsMaxAcc, cGsMk, cGsTL, cGsTrans, cRecPos, cRecMsg, cRecCt,
+      vpId, vpTcurNat, vpTcur, vpΓ, vpRoot, vpVS, vpVR, vpMk, vpSetVS, vpSetVR]))
 
 variable {fs₁ fs₂}
 
 private def castHooksC {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
     {I' : Iface S₀ (unifSpec + TSpec)} {γvT svT ssvT rsvT hsT : Ty S₀}
     (hk₁ : HooksC OO₁ I' γvT svT ssvT rsvT hsT) (hk₂ : HooksC OO₂ I' γvT svT ssvT rsvT hsT) : Prop :=
-  (∀ {Γ'} e1 e2 e3 e4 e5 e6 e7, castC fs₁ fs₂ (hk₁.startSend (Γ' := Γ') e1 e2 e3 e4 e5 e6 e7) =
-      hk₂.startSend (castE fs₁ fs₂ e1) (castE fs₁ fs₂ e2) (castE fs₁ fs₂ e3) (castE fs₁ fs₂ e4) (castE fs₁ fs₂ e5) (castE fs₁ fs₂ e6) (castE fs₁ fs₂ e7)) ∧
-  (∀ {Γ'} e1 e2 e3 e4 e5 e6 e7, castC fs₁ fs₂ (hk₁.startRecv (Γ' := Γ') e1 e2 e3 e4 e5 e6 e7) =
-      hk₂.startRecv (castE fs₁ fs₂ e1) (castE fs₁ fs₂ e2) (castE fs₁ fs₂ e3) (castE fs₁ fs₂ e4) (castE fs₁ fs₂ e5) (castE fs₁ fs₂ e6) (castE fs₁ fs₂ e7)) ∧
-  (∀ {Γ'} e1 e2 e3 e4 e5 e6 e7 e8, castC fs₁ fs₂ (hk₁.fsSend (Γ' := Γ') e1 e2 e3 e4 e5 e6 e7 e8) =
-      hk₂.fsSend (castE fs₁ fs₂ e1) (castE fs₁ fs₂ e2) (castE fs₁ fs₂ e3) (castE fs₁ fs₂ e4) (castE fs₁ fs₂ e5) (castE fs₁ fs₂ e6) (castE fs₁ fs₂ e7) (castE fs₁ fs₂ e8)) ∧
-  (∀ {Γ'} e1 e2 e3 e4 e5 e6 e7 e8, castC fs₁ fs₂ (hk₁.fsRecv (Γ' := Γ') e1 e2 e3 e4 e5 e6 e7 e8) =
-      hk₂.fsRecv (castE fs₁ fs₂ e1) (castE fs₁ fs₂ e2) (castE fs₁ fs₂ e3) (castE fs₁ fs₂ e4) (castE fs₁ fs₂ e5) (castE fs₁ fs₂ e6) (castE fs₁ fs₂ e7) (castE fs₁ fs₂ e8)) ∧
-  (∀ {Γ'} e1 e2 e3 e4 e5, castC fs₁ fs₂ (hk₁.commit (Γ' := Γ') e1 e2 e3 e4 e5) =
-      hk₂.commit (castE fs₁ fs₂ e1) (castE fs₁ fs₂ e2) (castE fs₁ fs₂ e3) (castE fs₁ fs₂ e4) (castE fs₁ fs₂ e5)) ∧
-  (∀ {Γ'} e1 e2 e3 e4, castC fs₁ fs₂ (hk₁.reveal (Γ' := Γ') e1 e2 e3 e4) =
-      hk₂.reveal (castE fs₁ fs₂ e1) (castE fs₁ fs₂ e2) (castE fs₁ fs₂ e3) (castE fs₁ fs₂ e4))
+  (∀ {Γ'} e1 e2 e3 e4 e5 e6 e7,
+      CC (hk₁.startSend (Γ' := Γ') e1 e2 e3 e4 e5 e6 e7) =
+        hk₂.startSend (CE e1) (CE e2) (CE e3) (CE e4) (CE e5) (CE e6) (CE e7)) ∧
+  (∀ {Γ'} e1 e2 e3 e4 e5 e6 e7,
+      CC (hk₁.startRecv (Γ' := Γ') e1 e2 e3 e4 e5 e6 e7) =
+        hk₂.startRecv (CE e1) (CE e2) (CE e3) (CE e4) (CE e5) (CE e6) (CE e7)) ∧
+  (∀ {Γ'} e1 e2 e3 e4 e5 e6 e7 e8,
+      CC (hk₁.fsSend (Γ' := Γ') e1 e2 e3 e4 e5 e6 e7 e8) =
+        hk₂.fsSend (CE e1) (CE e2) (CE e3) (CE e4) (CE e5) (CE e6) (CE e7) (CE e8)) ∧
+  (∀ {Γ'} e1 e2 e3 e4 e5 e6 e7 e8,
+      CC (hk₁.fsRecv (Γ' := Γ') e1 e2 e3 e4 e5 e6 e7 e8) =
+        hk₂.fsRecv (CE e1) (CE e2) (CE e3) (CE e4) (CE e5) (CE e6) (CE e7) (CE e8)) ∧
+  (∀ {Γ'} e1 e2 e3 e4 e5,
+      CC (hk₁.commit (Γ' := Γ') e1 e2 e3 e4 e5) =
+        hk₂.commit (CE e1) (CE e2) (CE e3) (CE e4) (CE e5)) ∧
+  (∀ {Γ'} e1 e2 e3 e4,
+      CC (hk₁.reveal (Γ' := Γ') e1 e2 e3 e4) = hk₂.reveal (CE e1) (CE e2) (CE e3) (CE e4))
 
 private def castConfigEC (cfg₁ : ConfigEC OO₁) (cfg₂ : ConfigEC OO₂) : Prop :=
   cfg₁.deliverWin = cfg₂.deliverWin ∧
-  (∀ {Γ'} e, castE fs₁ fs₂ (cfg₁.injectFullE (Γ' := Γ') e) = cfg₂.injectFullE (castE fs₁ fs₂ e)) ∧
-  (∀ {Γ'} e, castE fs₁ fs₂ (cfg₁.challOKE (Γ' := Γ') e) = cfg₂.challOKE (castE fs₁ fs₂ e)) ∧
-  (∀ {Γ'} e1 e2 e3 e4, castE fs₁ fs₂ (cfg₁.challMsgE (Γ' := Γ') e1 e2 e3 e4) =
-      cfg₂.challMsgE (castE fs₁ fs₂ e1) (castE fs₁ fs₂ e2) (castE fs₁ fs₂ e3) (castE fs₁ fs₂ e4))
+  (∀ {Γ'} e, CE (cfg₁.injectFullE (Γ' := Γ') e) = cfg₂.injectFullE (CE e)) ∧
+  (∀ {Γ'} e, CE (cfg₁.challOKE (Γ' := Γ') e) = cfg₂.challOKE (CE e)) ∧
+  (∀ {Γ'} e1 e2 e3 e4,
+      CE (cfg₁.challMsgE (Γ' := Γ') e1 e2 e3 e4) =
+        cfg₂.challMsgE (CE e1) (CE e2) (CE e3) (CE e4))
 
-private theorem castC_vSendStep1C {ι : Type} {TSpec : OracleSpec.{0, 0} ι} {I' : Iface S₀ (unifSpec + TSpec)}
-    {γvT svT ssvT rsvT hsT : Ty S₀} {hk₁ : HooksC OO₁ I' γvT svT ssvT rsvT hsT} {hk₂ : HooksC OO₂ I' γvT svT ssvT rsvT hsT}
-    (hhk : castHooksC (fs₁ := fs₁) (fs₂ := fs₂) hk₁ hk₂) {Γ'} (h ctx p s r) :
-    castC fs₁ fs₂ (vSendStep1C hk₁ (Γ' := Γ') h ctx p s r) = vSendStep1C hk₂ (castE fs₁ fs₂ h) (castE fs₁ fs₂ ctx) (castE fs₁ fs₂ p) (castE fs₁ fs₂ s) (castE fs₁ fs₂ r) := by
-  dsimp only [vSendStep1C]; simp_cast; rw [hhk.1]; simp_cast
-private theorem castC_vSendC {ι : Type} {TSpec : OracleSpec.{0, 0} ι} {I' : Iface S₀ (unifSpec + TSpec)}
-    {γvT svT ssvT rsvT hsT : Ty S₀} {hk₁ : HooksC OO₁ I' γvT svT ssvT rsvT hsT} {hk₂ : HooksC OO₂ I' γvT svT ssvT rsvT hsT}
-    (hhk : castHooksC (fs₁ := fs₁) (fs₂ := fs₂) hk₁ hk₂) {Γ'} (h ctx p s m pair r) :
-    castC fs₁ fs₂ (vSendC hk₁ (Γ' := Γ') h ctx p s m pair r) = vSendC hk₂ (castE fs₁ fs₂ h) (castE fs₁ fs₂ ctx) (castE fs₁ fs₂ p) (castE fs₁ fs₂ s) (castE fs₁ fs₂ m) (castE fs₁ fs₂ pair) (castE fs₁ fs₂ r) := by
-  dsimp only [vSendC]; simp_cast; rw [castC_vSendStep1C hhk]; simp_cast; rw [hhk.2.2.1]; simp_cast
-private theorem castC_vRecvStep1C {ι : Type} {TSpec : OracleSpec.{0, 0} ι} {I' : Iface S₀ (unifSpec + TSpec)}
-    {γvT svT ssvT rsvT hsT : Ty S₀} {hk₁ : HooksC OO₁ I' γvT svT ssvT rsvT hsT} {hk₂ : HooksC OO₂ I' γvT svT ssvT rsvT hsT}
-    (hhk : castHooksC (fs₁ := fs₁) (fs₂ := fs₂) hk₁ hk₂) {Γ'} (h ctx p s c) :
-    castC fs₁ fs₂ (vRecvStep1C hk₁ (Γ' := Γ') h ctx p s c) = vRecvStep1C hk₂ (castE fs₁ fs₂ h) (castE fs₁ fs₂ ctx) (castE fs₁ fs₂ p) (castE fs₁ fs₂ s) (castE fs₁ fs₂ c) := by
-  dsimp only [vRecvStep1C]; simp_cast; rw [hhk.2.1]; simp_cast
-private theorem castC_vRecvC {ι : Type} {TSpec : OracleSpec.{0, 0} ι} {I' : Iface S₀ (unifSpec + TSpec)}
-    {γvT svT ssvT rsvT hsT : Ty S₀} {hk₁ : HooksC OO₁ I' γvT svT ssvT rsvT hsT} {hk₂ : HooksC OO₂ I' γvT svT ssvT rsvT hsT}
-    (hhk : castHooksC (fs₁ := fs₁) (fs₂ := fs₂) hk₁ hk₂) {Γ'} (h ctx p s c rec_) :
-    castC fs₁ fs₂ (vRecvC hk₁ (Γ' := Γ') h ctx p s c rec_) = vRecvC hk₂ (castE fs₁ fs₂ h) (castE fs₁ fs₂ ctx) (castE fs₁ fs₂ p) (castE fs₁ fs₂ s) (castE fs₁ fs₂ c) (castE fs₁ fs₂ rec_) := by
-  dsimp only [vRecvC]; simp_cast; rw [castC_vRecvStep1C hhk]; simp_cast; rw [hhk.2.2.2.1]; simp_cast
-private theorem castC_commitEC {ι : Type} {TSpec : OracleSpec.{0, 0} ι} {I' : Iface S₀ (unifSpec + TSpec)}
-    {γvT svT ssvT rsvT hsT : Ty S₀} {hk₁ : HooksC OO₁ I' γvT svT ssvT rsvT hsT} {hk₂ : HooksC OO₂ I' γvT svT ssvT rsvT hsT}
-    (hhk : castHooksC (fs₁ := fs₁) (fs₂ := fs₂) hk₁ hk₂) (L : ℕ) {Γ'} (es s p old new pos) :
-    castC fs₁ fs₂ (commitEC hk₁ L (Γ' := Γ') es s p old new pos) = commitEC hk₂ L (castE fs₁ fs₂ es) (castE fs₁ fs₂ s) (castE fs₁ fs₂ p) (castE fs₁ fs₂ old) (castE fs₁ fs₂ new) (castE fs₁ fs₂ pos) := by
-  dsimp only [commitEC]; simp_cast; rw [hhk.2.2.2.2.1]; simp_cast
-private theorem castC_transmitEC {ι : Type} {TSpec : OracleSpec.{0, 0} ι} {I' : Iface S₀ (unifSpec + TSpec)}
-    {γvT svT ssvT rsvT hsT : Ty S₀} {hk₁ : HooksC OO₁ I' γvT svT ssvT rsvT hsT} {hk₂ : HooksC OO₂ I' γvT svT ssvT rsvT hsT}
-    (hhk : castHooksC (fs₁ := fs₁) (fs₂ := fs₂) hk₁ hk₂) (L Δ qep : ℕ) (π : Policy) {Γ'} (es arg) :
-    castC fs₁ fs₂ (transmitEC hk₁ L Δ qep π (Γ' := Γ') es arg) = transmitEC hk₂ L Δ qep π (castE fs₁ fs₂ es) (castE fs₁ fs₂ arg) := by
-  dsimp only [transmitEC]; simp_cast; simp only [castC_vSendC hhk]; simp_cast
-private theorem castC_challEC {ι : Type} {TSpec : OracleSpec.{0, 0} ι} {I' : Iface S₀ (unifSpec + TSpec)}
-    {γvT svT ssvT rsvT hsT : Ty S₀} {hk₁ : HooksC OO₁ I' γvT svT ssvT rsvT hsT} {hk₂ : HooksC OO₂ I' γvT svT ssvT rsvT hsT}
-    {cfg₁ : ConfigEC OO₁} {cfg₂ : ConfigEC OO₂}
-    (hhk : castHooksC (fs₁ := fs₁) (fs₂ := fs₂) hk₁ hk₂) (hcfg : castConfigEC (fs₁ := fs₁) (fs₂ := fs₂) cfg₁ cfg₂)
+section Comps
+variable {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
+  {I' : Iface (ckaSig KC Γ CCoins T I KR RSt K SS RS M E) (unifSpec + TSpec)}
+  {γvT svT ssvT rsvT hsT : Ty (ckaSig KC Γ CCoins T I KR RSt K SS RS M E)}
+  {hk₁ : HooksC (ckaOps ckaInitA ckaInitB ckaSend ckaReceive prngInit prngUp
+    fs₁.initSender fs₁.initReceiver fs₁.send fs₁.receive eqT eqI eqM eqE lam defaultE)
+    I' γvT svT ssvT rsvT hsT}
+  {hk₂ : HooksC (ckaOps ckaInitA ckaInitB ckaSend ckaReceive prngInit prngUp
+    fs₂.initSender fs₂.initReceiver fs₂.send fs₂.receive eqT eqI eqM eqE lam defaultE)
+    I' γvT svT ssvT rsvT hsT}
+  {cfg₁ : ConfigEC (ckaOps ckaInitA ckaInitB ckaSend ckaReceive prngInit prngUp
+    fs₁.initSender fs₁.initReceiver fs₁.send fs₁.receive eqT eqI eqM eqE lam defaultE)}
+  {cfg₂ : ConfigEC (ckaOps ckaInitA ckaInitB ckaSend ckaReceive prngInit prngUp
+    fs₂.initSender fs₂.initReceiver fs₂.send fs₂.receive eqT eqI eqM eqE lam defaultE)}
+
+private theorem castC_vSendC (hhk : castHooksC (fs₁ := fs₁) (fs₂ := fs₂) hk₁ hk₂)
+    {Γ'} (h ctx p s m pair r) :
+    CC (vSendC hk₁ (Γ' := Γ') h ctx p s m pair r) =
+      vSendC hk₂ (CE h) (CE ctx) (CE p) (CE s) (CE m) (CE pair) (CE r) := by
+  dsimp only [vSendC, vSendStep1C]; simp only [ckaOps, castOpsComp, hhk.1, hhk.2.2.1]; cast_eng
+private theorem castC_vRecvC (hhk : castHooksC (fs₁ := fs₁) (fs₂ := fs₂) hk₁ hk₂)
+    {Γ'} (h ctx p s c rec_) :
+    CC (vRecvC hk₁ (Γ' := Γ') h ctx p s c rec_) =
+      vRecvC hk₂ (CE h) (CE ctx) (CE p) (CE s) (CE c) (CE rec_) := by
+  dsimp only [vRecvC, vRecvStep1C]; simp only [ckaOps, castOpsComp, hhk.2.1, hhk.2.2.2.1]; cast_eng
+private theorem castC_commitEC (hhk : castHooksC (fs₁ := fs₁) (fs₂ := fs₂) hk₁ hk₂)
+    (L : ℕ) {Γ'} (es s p old new pos) :
+    CC (commitEC hk₁ L (Γ' := Γ') es s p old new pos) =
+      commitEC hk₂ L (CE es) (CE s) (CE p) (CE old) (CE new) (CE pos) := by
+  dsimp only [commitEC]; simp only [ckaOps, castOpsComp, hhk.2.2.2.2.1]; cast_eng
+private theorem castC_deliverEC (hhk : castHooksC (fs₁ := fs₁) (fs₂ := fs₂) hk₁ hk₂)
+    (hcfg : castConfigEC (fs₁ := fs₁) (fs₂ := fs₂) cfg₁ cfg₂) (L maxSkip : ℕ) {Γ'} (es arg) :
+    CC (deliverEC hk₁ L maxSkip cfg₁ (Γ' := Γ') es arg) =
+      deliverEC hk₂ L maxSkip cfg₂ (CE es) (CE arg) := by
+  dsimp only [deliverEC]
+  simp only [ckaOps, castOpsComp, castC_vRecvC hhk, castC_commitEC hhk, hcfg.1]; cast_eng
+private theorem castC_injectEC (hhk : castHooksC (fs₁ := fs₁) (fs₂ := fs₂) hk₁ hk₂)
+    (hcfg : castConfigEC (fs₁ := fs₁) (fs₂ := fs₂) cfg₁ cfg₂) (L Δ qep : ℕ) {Γ'} (es arg) :
+    CC (injectEC hk₁ L Δ qep cfg₁ (Γ' := Γ') es arg) =
+      injectEC hk₂ L Δ qep cfg₂ (CE es) (CE arg) := by
+  dsimp only [injectEC]; simp only [ckaOps, castOpsComp, castC_vRecvC hhk, castC_commitEC hhk]
+  cast_eng; simp only [hcfg.2.1]; cast_eng
+private theorem castC_deliverForgeEC (hhk : castHooksC (fs₁ := fs₁) (fs₂ := fs₂) hk₁ hk₂)
+    (hcfg : castConfigEC (fs₁ := fs₁) (fs₂ := fs₂) cfg₁ cfg₂) (L Δ qep : ℕ) {Γ'} (es arg) :
+    CC (deliverForgeEC hk₁ L Δ qep cfg₁ (Γ' := Γ') es arg) =
+      deliverForgeEC hk₂ L Δ qep cfg₂ (CE es) (CE arg) := by
+  dsimp only [deliverForgeEC]; simp only [ckaOps, castOpsComp, castC_vRecvC hhk, castC_commitEC hhk]
+  cast_eng; simp only [hcfg.2.1]; cast_eng
+private theorem castC_injectECB1 (hhk : castHooksC (fs₁ := fs₁) (fs₂ := fs₂) hk₁ hk₂)
+    (hcfg : castConfigEC (fs₁ := fs₁) (fs₂ := fs₂) cfg₁ cfg₂) (L qep tStar : ℕ) {Γ'} (es arg) :
+    CC (injectECB1 hk₁ L qep tStar cfg₁ (Γ' := Γ') es arg) =
+      injectECB1 hk₂ L qep tStar cfg₂ (CE es) (CE arg) := by
+  dsimp only [injectECB1]; simp only [ckaOps, castOpsComp, castC_vRecvC hhk, castC_commitEC hhk]
+  cast_eng; simp only [hcfg.2.1]; cast_eng
+private theorem castC_deliverForgeECB1 (hhk : castHooksC (fs₁ := fs₁) (fs₂ := fs₂) hk₁ hk₂)
+    (hcfg : castConfigEC (fs₁ := fs₁) (fs₂ := fs₂) cfg₁ cfg₂) (L qep tStar : ℕ) {Γ'} (es arg) :
+    CC (deliverForgeECB1 hk₁ L qep tStar cfg₁ (Γ' := Γ') es arg) =
+      deliverForgeECB1 hk₂ L qep tStar cfg₂ (CE es) (CE arg) := by
+  dsimp only [deliverForgeECB1]
+  simp only [ckaOps, castOpsComp, castC_vRecvC hhk, castC_commitEC hhk]
+  cast_eng; simp only [hcfg.2.1]; cast_eng
+private theorem castC_transmitEC (hhk : castHooksC (fs₁ := fs₁) (fs₂ := fs₂) hk₁ hk₂)
     (L Δ qep : ℕ) (π : Policy) {Γ'} (es arg) :
-    castC fs₁ fs₂ (challEC hk₁ L Δ qep cfg₁ π (Γ' := Γ') es arg) = challEC hk₂ L Δ qep cfg₂ π (castE fs₁ fs₂ es) (castE fs₁ fs₂ arg) := by
-  dsimp only [challEC]; simp_cast; simp only [hcfg.2.2.1, hcfg.2.2.2, castC_vSendC hhk]; simp_cast
-private theorem castC_deliverEC {ι : Type} {TSpec : OracleSpec.{0, 0} ι} {I' : Iface S₀ (unifSpec + TSpec)}
-    {γvT svT ssvT rsvT hsT : Ty S₀} {hk₁ : HooksC OO₁ I' γvT svT ssvT rsvT hsT} {hk₂ : HooksC OO₂ I' γvT svT ssvT rsvT hsT}
-    {cfg₁ : ConfigEC OO₁} {cfg₂ : ConfigEC OO₂}
-    (hhk : castHooksC (fs₁ := fs₁) (fs₂ := fs₂) hk₁ hk₂) (hcfg : castConfigEC (fs₁ := fs₁) (fs₂ := fs₂) cfg₁ cfg₂)
-    (L maxSkip : ℕ) {Γ'} (es arg) :
-    castC fs₁ fs₂ (deliverEC hk₁ L maxSkip cfg₁ (Γ' := Γ') es arg) = deliverEC hk₂ L maxSkip cfg₂ (castE fs₁ fs₂ es) (castE fs₁ fs₂ arg) := by
-  dsimp only [deliverEC]; simp_cast; simp only [castC_vRecvC hhk, castC_commitEC hhk, hcfg.1]; simp_cast
-private theorem castC_injectEC {ι : Type} {TSpec : OracleSpec.{0, 0} ι} {I' : Iface S₀ (unifSpec + TSpec)}
-    {γvT svT ssvT rsvT hsT : Ty S₀} {hk₁ : HooksC OO₁ I' γvT svT ssvT rsvT hsT} {hk₂ : HooksC OO₂ I' γvT svT ssvT rsvT hsT}
-    {cfg₁ : ConfigEC OO₁} {cfg₂ : ConfigEC OO₂}
-    (hhk : castHooksC (fs₁ := fs₁) (fs₂ := fs₂) hk₁ hk₂) (hcfg : castConfigEC (fs₁ := fs₁) (fs₂ := fs₂) cfg₁ cfg₂)
-    (L Δ qep : ℕ) {Γ'} (es arg) :
-    castC fs₁ fs₂ (injectEC hk₁ L Δ qep cfg₁ (Γ' := Γ') es arg) = injectEC hk₂ L Δ qep cfg₂ (castE fs₁ fs₂ es) (castE fs₁ fs₂ arg) := by
-  dsimp only [injectEC]; simp_cast; simp only [castC_vRecvC hhk, castC_commitEC hhk, hcfg.2.1]; simp_cast
-private theorem castC_injectECB1 {ι : Type} {TSpec : OracleSpec.{0, 0} ι} {I' : Iface S₀ (unifSpec + TSpec)}
-    {γvT svT ssvT rsvT hsT : Ty S₀} {hk₁ : HooksC OO₁ I' γvT svT ssvT rsvT hsT} {hk₂ : HooksC OO₂ I' γvT svT ssvT rsvT hsT}
-    {cfg₁ : ConfigEC OO₁} {cfg₂ : ConfigEC OO₂}
-    (hhk : castHooksC (fs₁ := fs₁) (fs₂ := fs₂) hk₁ hk₂) (hcfg : castConfigEC (fs₁ := fs₁) (fs₂ := fs₂) cfg₁ cfg₂)
-    (L qep tStar : ℕ) {Γ'} (es arg) :
-    castC fs₁ fs₂ (injectECB1 hk₁ L qep tStar cfg₁ (Γ' := Γ') es arg) = injectECB1 hk₂ L qep tStar cfg₂ (castE fs₁ fs₂ es) (castE fs₁ fs₂ arg) := by
-  dsimp only [injectECB1]; simp_cast; simp only [castC_vRecvC hhk, castC_commitEC hhk, hcfg.2.1]; simp_cast
-private theorem castC_corrECPaper {ι : Type} {TSpec : OracleSpec.{0, 0} ι} {I' : Iface S₀ (unifSpec + TSpec)}
-    {γvT svT ssvT rsvT hsT : Ty S₀} {hk₁ : HooksC OO₁ I' γvT svT ssvT rsvT hsT} {hk₂ : HooksC OO₂ I' γvT svT ssvT rsvT hsT}
-    (hhk : castHooksC (fs₁ := fs₁) (fs₂ := fs₂) hk₁ hk₂) (L : ℕ) (π : Policy) {Γ'} (es p) :
-    castC fs₁ fs₂ (corrECPaper hk₁ L π (Γ' := Γ') es p) = corrECPaper hk₂ L π (castE fs₁ fs₂ es) (castE fs₁ fs₂ p) := by
-  dsimp only [corrECPaper]; simp_cast; simp only [hhk.2.2.2.2.2]; simp_cast
-private theorem castC_corrECShiftedPaper {ι : Type} {TSpec : OracleSpec.{0, 0} ι} {I' : Iface S₀ (unifSpec + TSpec)}
-    {γvT svT ssvT rsvT hsT : Ty S₀} {hk₁ : HooksC OO₁ I' γvT svT ssvT rsvT hsT} {hk₂ : HooksC OO₂ I' γvT svT ssvT rsvT hsT}
-    (hhk : castHooksC (fs₁ := fs₁) (fs₂ := fs₂) hk₁ hk₂) (L l : ℕ) (π : Policy) {Γ'} (es p) :
-    castC fs₁ fs₂ (corrECShiftedPaper hk₁ L l π (Γ' := Γ') es p) = corrECShiftedPaper hk₂ L l π (castE fs₁ fs₂ es) (castE fs₁ fs₂ p) := by
-  dsimp only [corrECShiftedPaper]; simp_cast; simp only [hhk.2.2.2.2.2]; simp_cast
-private theorem castC_deliverForgeEC {ι : Type} {TSpec : OracleSpec.{0, 0} ι} {I' : Iface S₀ (unifSpec + TSpec)}
-    {γvT svT ssvT rsvT hsT : Ty S₀} {hk₁ : HooksC OO₁ I' γvT svT ssvT rsvT hsT} {hk₂ : HooksC OO₂ I' γvT svT ssvT rsvT hsT}
-    {cfg₁ : ConfigEC OO₁} {cfg₂ : ConfigEC OO₂}
-    (hhk : castHooksC (fs₁ := fs₁) (fs₂ := fs₂) hk₁ hk₂) (hcfg : castConfigEC (fs₁ := fs₁) (fs₂ := fs₂) cfg₁ cfg₂)
-    (L Δ qep : ℕ) {Γ'} (es arg) :
-    castC fs₁ fs₂ (deliverForgeEC hk₁ L Δ qep cfg₁ (Γ' := Γ') es arg) = deliverForgeEC hk₂ L Δ qep cfg₂ (castE fs₁ fs₂ es) (castE fs₁ fs₂ arg) := by
-  dsimp only [deliverForgeEC]; simp_cast; simp only [castC_vRecvC hhk, castC_commitEC hhk, hcfg.2.1]; simp_cast
-private theorem castC_deliverForgeECB1 {ι : Type} {TSpec : OracleSpec.{0, 0} ι} {I' : Iface S₀ (unifSpec + TSpec)}
-    {γvT svT ssvT rsvT hsT : Ty S₀} {hk₁ : HooksC OO₁ I' γvT svT ssvT rsvT hsT} {hk₂ : HooksC OO₂ I' γvT svT ssvT rsvT hsT}
-    {cfg₁ : ConfigEC OO₁} {cfg₂ : ConfigEC OO₂}
-    (hhk : castHooksC (fs₁ := fs₁) (fs₂ := fs₂) hk₁ hk₂) (hcfg : castConfigEC (fs₁ := fs₁) (fs₂ := fs₂) cfg₁ cfg₂)
-    (L qep tStar : ℕ) {Γ'} (es arg) :
-    castC fs₁ fs₂ (deliverForgeECB1 hk₁ L qep tStar cfg₁ (Γ' := Γ') es arg) = deliverForgeECB1 hk₂ L qep tStar cfg₂ (castE fs₁ fs₂ es) (castE fs₁ fs₂ arg) := by
-  dsimp only [deliverForgeECB1]; simp_cast; simp only [castC_vRecvC hhk, castC_commitEC hhk, hcfg.2.1]; simp_cast
-private theorem castC_implECDFPaper {ι : Type} {TSpec : OracleSpec.{0, 0} ι} {I' : Iface S₀ (unifSpec + TSpec)}
-    {γvT svT ssvT rsvT hsT : Ty S₀} {hk₁ : HooksC OO₁ I' γvT svT ssvT rsvT hsT} {hk₂ : HooksC OO₂ I' γvT svT ssvT rsvT hsT}
-    {cfg₁ : ConfigEC OO₁} {cfg₂ : ConfigEC OO₂}
-    (hhk : castHooksC (fs₁ := fs₁) (fs₂ := fs₂) hk₁ hk₂) (hcfg : castConfigEC (fs₁ := fs₁) (fs₂ := fs₂) cfg₁ cfg₂)
+    CC (transmitEC hk₁ L Δ qep π (Γ' := Γ') es arg) =
+      transmitEC hk₂ L Δ qep π (CE es) (CE arg) := by
+  dsimp only [transmitEC]; simp only [ckaOps, castOpsComp, castC_vSendC hhk]; cast_eng
+private theorem castC_challEC (hhk : castHooksC (fs₁ := fs₁) (fs₂ := fs₂) hk₁ hk₂)
+    (hcfg : castConfigEC (fs₁ := fs₁) (fs₂ := fs₂) cfg₁ cfg₂)
+    (L Δ qep : ℕ) (π : Policy) {Γ'} (es arg) :
+    CC (challEC hk₁ L Δ qep cfg₁ π (Γ' := Γ') es arg) =
+      challEC hk₂ L Δ qep cfg₂ π (CE es) (CE arg) := by
+  dsimp only [challEC]; simp only [ckaOps, castOpsComp, castC_vSendC hhk]
+  cast_eng; simp only [hcfg.2.2.1, hcfg.2.2.2]; cast_eng
+private theorem castC_corrECShiftedPaper (hhk : castHooksC (fs₁ := fs₁) (fs₂ := fs₂) hk₁ hk₂)
+    (L l : ℕ) (π : Policy) {Γ'} (es p) :
+    CC (corrECShiftedPaper hk₁ L l π (Γ' := Γ') es p) =
+      corrECShiftedPaper hk₂ L l π (CE es) (CE p) := by
+  dsimp only [corrECShiftedPaper]; simp only [ckaOps, castOpsComp, hhk.2.2.2.2.2]; cast_eng
+private theorem castC_implECDFPaper (hhk : castHooksC (fs₁ := fs₁) (fs₂ := fs₂) hk₁ hk₂)
+    (hcfg : castConfigEC (fs₁ := fs₁) (fs₂ := fs₂) cfg₁ cfg₂)
     (L Δ qep maxSkip : ℕ) (π : Policy) {Γ'} (es q) :
-    castC fs₁ fs₂ (implECDFPaper hk₁ L Δ qep maxSkip cfg₁ π (Γ' := Γ') es q) =
-      implECDFPaper hk₂ L Δ qep maxSkip cfg₂ π (castE fs₁ fs₂ es) (castE fs₁ fs₂ q) := by
-  dsimp only [implECDFPaper, implECPaper]; simp_cast
-  simp only [castC_transmitEC hhk, castC_challEC hhk hcfg, castC_deliverEC hhk hcfg,
-    castC_injectEC hhk hcfg, castC_corrECPaper hhk, castC_deliverForgeEC hhk hcfg]; simp_cast
-private theorem castC_implECDFShiftedPaperGen {ι : Type} {TSpec : OracleSpec.{0, 0} ι} {I' : Iface S₀ (unifSpec + TSpec)}
-    {γvT svT ssvT rsvT hsT : Ty S₀} {hk₁ : HooksC OO₁ I' γvT svT ssvT rsvT hsT} {hk₂ : HooksC OO₂ I' γvT svT ssvT rsvT hsT}
-    {cfg₁ : ConfigEC OO₁} {cfg₂ : ConfigEC OO₂} (b1 : Bool)
-    (hhk : castHooksC (fs₁ := fs₁) (fs₂ := fs₂) hk₁ hk₂) (hcfg : castConfigEC (fs₁ := fs₁) (fs₂ := fs₂) cfg₁ cfg₂)
+    CC (implECDFPaper hk₁ L Δ qep maxSkip cfg₁ π (Γ' := Γ') es q) =
+      implECDFPaper hk₂ L Δ qep maxSkip cfg₂ π (CE es) (CE q) := by
+  dsimp only [implECDFPaper, implECPaper, corrECPaper]
+  simp only [ckaOps, castOpsComp, castC_transmitEC hhk, castC_challEC hhk hcfg,
+    castC_deliverEC hhk hcfg, castC_injectEC hhk hcfg, castC_deliverForgeEC hhk hcfg,
+    hhk.2.2.2.2.2]
+  cast_eng
+private theorem castC_implECDFShiftedPaperGen (hhk : castHooksC (fs₁ := fs₁) (fs₂ := fs₂) hk₁ hk₂)
+    (hcfg : castConfigEC (fs₁ := fs₁) (fs₂ := fs₂) cfg₁ cfg₂) (b1 : Bool)
     (L l Δ qep maxSkip tStar : ℕ) (π : Policy) {Γ'} (es q) :
-    castC fs₁ fs₂ (implECDFShiftedPaperGen b1 hk₁ L l Δ qep maxSkip tStar cfg₁ π (Γ' := Γ') es q) =
-      implECDFShiftedPaperGen b1 hk₂ L l Δ qep maxSkip tStar cfg₂ π (castE fs₁ fs₂ es) (castE fs₁ fs₂ q) := by
+    CC (implECDFShiftedPaperGen b1 hk₁ L l Δ qep maxSkip tStar cfg₁ π (Γ' := Γ') es q) =
+      implECDFShiftedPaperGen b1 hk₂ L l Δ qep maxSkip tStar cfg₂ π (CE es) (CE q) := by
   cases b1 <;> (
     dsimp only [implECDFShiftedPaperGen, implECShiftedPaperGen, injectECGen, deliverForgeECGen]
-    simp only [Bool.false_eq_true, ↓reduceIte]; simp_cast
-    simp only [castC_transmitEC hhk, castC_challEC hhk hcfg, castC_deliverEC hhk hcfg,
-      castC_injectEC hhk hcfg, castC_injectECB1 hhk hcfg, castC_corrECShiftedPaper hhk,
-      castC_deliverForgeEC hhk hcfg, castC_deliverForgeECB1 hhk hcfg]; simp_cast)
+    simp only [Bool.false_eq_true, ↓reduceIte, ckaOps, castOpsComp, castC_transmitEC hhk,
+      castC_challEC hhk hcfg, castC_deliverEC hhk hcfg, castC_injectEC hhk hcfg,
+      castC_injectECB1 hhk hcfg, castC_corrECShiftedPaper hhk, castC_deliverForgeEC hhk hcfg,
+      castC_deliverForgeECB1 hhk hcfg]
+    cast_eng)
 
-private theorem castConfigEC_modeCfgEC (mo : Mode) : castConfigEC (fs₁ := fs₁) (fs₂ := fs₂) (modeCfgEC OO₁ mo) (modeCfgEC OO₂ mo) := by
-  rcases mo with ⟨a, _, _⟩; cases a <;> exact ⟨rfl, fun _ => rfl, fun _ => rfl, fun _ _ _ _ => rfl⟩
-private theorem castConfigEC_bucketParPaperAuthCfgEC (Δb : ℕ) (tL : Option ℕ) (par : Bool) :
-    castConfigEC (fs₁ := fs₁) (fs₂ := fs₂) (bucketParPaperAuthCfgEC Δb tL par : ConfigEC OO₁) (bucketParPaperAuthCfgEC Δb tL par : ConfigEC OO₂) := by
-  cases tL <;> exact ⟨rfl, fun _ => rfl, fun _ => rfl, fun _ _ _ _ => rfl⟩
-private theorem castHooksC_hooksCKAC (B Δcka : ℕ) (mo : Mode) :
-    castHooksC (fs₁ := fs₁) (fs₂ := fs₂) (hooksCKAC B Δcka mo : HooksC OO₁ II_cka _ _ _ _ _) (hooksCKAC B Δcka mo : HooksC OO₂ II_cka _ _ _ _ _) :=
-  ⟨fun _ _ _ _ _ _ _ => rfl, fun _ _ _ _ _ _ _ => rfl, fun _ _ _ _ _ _ _ _ => rfl, fun _ _ _ _ _ _ _ _ => rfl, fun _ _ _ _ _ => rfl, fun _ _ _ _ => rfl⟩
-private theorem castHooksC_hooksPRNGC (B : ℕ) (mo : Mode) :
-    castHooksC (fs₁ := fs₁) (fs₂ := fs₂) (hooksPRNGC B mo : HooksC OO₁ II_prng _ _ _ _ _) (hooksPRNGC B mo : HooksC OO₂ II_prng _ _ _ _ _) :=
-  ⟨fun _ _ _ _ _ _ _ => rfl, fun _ _ _ _ _ _ _ => rfl, fun _ _ _ _ _ _ _ _ => rfl, fun _ _ _ _ _ _ _ _ => rfl, fun _ _ _ _ _ => rfl, fun _ _ _ _ => rfl⟩
-private theorem castHooksC_hooksCKAShiftedC (B l tStar : ℕ) :
-    castHooksC (fs₁ := fs₁) (fs₂ := fs₂) (hooksCKAShiftedC B l tStar : HooksC OO₁ II_cka _ _ _ _ _) (hooksCKAShiftedC B l tStar : HooksC OO₂ II_cka _ _ _ _ _) :=
-  ⟨fun _ _ _ _ _ _ _ => rfl, fun _ _ _ _ _ _ _ => rfl, fun _ _ _ _ _ _ _ _ => rfl, fun _ _ _ _ _ _ _ _ => rfl, fun _ _ _ _ _ => rfl, fun _ _ _ _ => rfl⟩
-private theorem castHooksC_hooksCKABucketParPaperC (B Δcka Δb : ℕ) (tL : Option ℕ) (par : Bool) :
-    castHooksC (fs₁ := fs₁) (fs₂ := fs₂) (hooksCKABucketParPaperC B Δcka Δb tL par : HooksC OO₁ II_cka _ _ _ _ _) (hooksCKABucketParPaperC B Δcka Δb tL par : HooksC OO₂ II_cka _ _ _ _ _) := by
-  cases tL <;> exact ⟨fun _ _ _ _ _ _ _ => rfl, fun _ _ _ _ _ _ _ => rfl, fun _ _ _ _ _ _ _ _ => rfl, fun _ _ _ _ _ _ _ _ => rfl, fun _ _ _ _ _ => rfl, fun _ _ _ _ => rfl⟩
-private theorem castC_prngBucketRevealSplitC (tL : Option ℕ) (par gMain : Bool) {Γ'} (hE ctxE pE vpE) :
-    castC fs₁ fs₂ (prngBucketRevealSplitC tL par gMain (Γ' := Γ') hE ctxE pE vpE : Comp OO₁ II_prng _ _) =
-      (prngBucketRevealSplitC tL par gMain (castE fs₁ fs₂ hE) (castE fs₁ fs₂ ctxE) (castE fs₁ fs₂ pE) (castE fs₁ fs₂ vpE) : Comp OO₂ II_prng _ _) := by
-  cases gMain <;> cases tL <;> rfl
-private theorem castHooksC_hooksPRNGBucketSplitPaperC (L B Δb qep : ℕ) (tL : Option ℕ) (par gMain : Bool) (t0 : ℕ) :
-    castHooksC (fs₁ := fs₁) (fs₂ := fs₂) (hooksPRNGBucketSplitPaperC L B Δb qep tL par gMain t0 : HooksC OO₁ II_prng _ _ _ _ _)
-      (hooksPRNGBucketSplitPaperC L B Δb qep tL par gMain t0 : HooksC OO₂ II_prng _ _ _ _ _) :=
-  ⟨fun _ _ _ _ _ _ _ => by cases tL <;> rfl, fun _ _ _ _ _ _ _ => by cases gMain <;> cases tL <;> rfl,
-   fun _ _ _ _ _ _ _ _ => rfl, fun _ _ _ _ _ _ _ _ => rfl, fun _ _ _ _ _ => rfl,
-   fun a1 a2 a3 a4 => castC_prngBucketRevealSplitC tL par gMain a1 a2 a3 a4⟩
-private theorem castC_initPRNGBucketHybridEStateC (L Δb : ℕ) (tL : Option ℕ) (par : Bool) (t : ℕ) {Γ'} (bE) :
-    castC fs₁ fs₂ (initPRNGBucketHybridEStateC L Δb tL par t (Γ' := Γ') bE : Comp OO₁ II_prng _ _) =
-      (initPRNGBucketHybridEStateC L Δb tL par t (castE fs₁ fs₂ bE) : Comp OO₂ II_prng _ _) := by
-  cases par <;> cases tL <;> rfl
-private theorem castC_ckaRevealC {Γ'} (hE ctxE pE vpE) :
-    castC fs₁ fs₂ (ckaRevealC (Γ' := Γ') hE ctxE pE vpE : Comp OO₁ II_cka _ _) =
-      (ckaRevealC (castE fs₁ fs₂ hE) (castE fs₁ fs₂ ctxE) (castE fs₁ fs₂ pE) (castE fs₁ fs₂ vpE) : Comp OO₂ II_cka _ _) := rfl
-private theorem castE_isHonestHdrPRNGBucketE_df {Γ'} (hE hdrE) :
-    castE fs₁ fs₂ (isHonestHdrPRNGBucketE (Γ' := Γ') hE hdrE : Expr OO₁ Γ' .bool) =
-      (isHonestHdrPRNGBucketE (castE fs₁ fs₂ hE) (castE fs₁ fs₂ hdrE) : Expr OO₂ Γ' .bool) := rfl
-private theorem castE_prngBucketHsLc {Γ'} (hE) : castE fs₁ fs₂ (prngBucketHsLc (O := OO₁) (Γ' := Γ') hE) =
-    prngBucketHsLc (O := OO₂) (castE fs₁ fs₂ hE) := rfl
+end Comps
+
+local macro "hooks_rfl" : tactic =>
+  `(tactic| exact ⟨fun _ _ _ _ _ _ _ => rfl, fun _ _ _ _ _ _ _ => rfl,
+    fun _ _ _ _ _ _ _ _ => rfl, fun _ _ _ _ _ _ _ _ => rfl,
+    fun _ _ _ _ _ => rfl, fun _ _ _ _ => rfl⟩)
 
 variable (fs₁ fs₂)
 
+private theorem castConfigEC_modeCfgEC (mo : Mode) :
+    castConfigEC (modeCfgEC OO₁ mo) (modeCfgEC OO₂ mo) := by
+  rcases mo with ⟨a, _, _⟩
+  cases a <;> exact ⟨rfl, fun _ => rfl, fun _ => rfl, fun _ _ _ _ => rfl⟩
+private theorem castConfigEC_bucketParPaperAuthCfgEC (Δb : ℕ) (tL : Option ℕ) (par : Bool) :
+    castConfigEC (bucketParPaperAuthCfgEC Δb tL par : ConfigEC OO₁)
+      (bucketParPaperAuthCfgEC Δb tL par : ConfigEC OO₂) := by
+  cases tL <;> exact ⟨rfl, fun _ => rfl, fun _ => rfl, fun _ _ _ _ => rfl⟩
+private theorem castHooksC_hooksCKAC (B Δcka : ℕ) (mo : Mode) :
+    castHooksC (hooksCKAC B Δcka mo : HooksC OO₁ II_cka _ _ _ _ _)
+      (hooksCKAC B Δcka mo : HooksC OO₂ II_cka _ _ _ _ _) := by hooks_rfl
+private theorem castHooksC_hooksPRNGC (B : ℕ) (mo : Mode) :
+    castHooksC (hooksPRNGC B mo : HooksC OO₁ II_prng _ _ _ _ _)
+      (hooksPRNGC B mo : HooksC OO₂ II_prng _ _ _ _ _) := by hooks_rfl
+private theorem castHooksC_hooksCKAShiftedC (B l tStar : ℕ) :
+    castHooksC (hooksCKAShiftedC B l tStar : HooksC OO₁ II_cka _ _ _ _ _)
+      (hooksCKAShiftedC B l tStar : HooksC OO₂ II_cka _ _ _ _ _) := by hooks_rfl
+private theorem castHooksC_hooksCKABucketParPaperC (B Δcka Δb : ℕ) (tL : Option ℕ) (par : Bool) :
+    castHooksC (hooksCKABucketParPaperC B Δcka Δb tL par : HooksC OO₁ II_cka _ _ _ _ _)
+      (hooksCKABucketParPaperC B Δcka Δb tL par : HooksC OO₂ II_cka _ _ _ _ _) := by
+  cases tL <;> hooks_rfl
+private theorem castC_prngBucketRevealSplitC (tL : Option ℕ) (par gMain : Bool)
+    {Γ'} (hE ctxE pE vpE) :
+    CC (prngBucketRevealSplitC tL par gMain (Γ' := Γ') hE ctxE pE vpE : Comp OO₁ II_prng _ _) =
+      (prngBucketRevealSplitC tL par gMain (CE hE) (CE ctxE) (CE pE) (CE vpE) :
+        Comp OO₂ II_prng _ _) := by
+  cases gMain <;> cases tL <;> rfl
+private theorem castHooksC_hooksPRNGBucketSplitPaperC (L B Δb qep : ℕ)
+    (tL : Option ℕ) (par gMain : Bool) (t0 : ℕ) :
+    castHooksC
+      (hooksPRNGBucketSplitPaperC L B Δb qep tL par gMain t0 : HooksC OO₁ II_prng _ _ _ _ _)
+      (hooksPRNGBucketSplitPaperC L B Δb qep tL par gMain t0 : HooksC OO₂ II_prng _ _ _ _ _) :=
+  ⟨fun _ _ _ _ _ _ _ => by cases tL <;> rfl,
+   fun _ _ _ _ _ _ _ => by cases gMain <;> cases tL <;> rfl,
+   fun _ _ _ _ _ _ _ _ => rfl, fun _ _ _ _ _ _ _ _ => rfl, fun _ _ _ _ _ => rfl,
+   fun a1 a2 a3 a4 => castC_prngBucketRevealSplitC fs₁ fs₂ tL par gMain a1 a2 a3 a4⟩
+private theorem castC_initPRNGBucketHybridEStateC (L Δb : ℕ) (tL : Option ℕ) (par : Bool) (t : ℕ)
+    {Γ'} (bE) :
+    CC (initPRNGBucketHybridEStateC L Δb tL par t (Γ' := Γ') bE : Comp OO₁ II_prng _ _) =
+      (initPRNGBucketHybridEStateC L Δb tL par t (CE bE) : Comp OO₂ II_prng _ _) := by
+  cases par <;> cases tL <;> rfl
+private theorem castC_ckaRevealC {Γ'} (hE ctxE pE vpE) :
+    CC (ckaRevealC (Γ' := Γ') hE ctxE pE vpE : Comp OO₁ II_cka _ _) =
+      (ckaRevealC (CE hE) (CE ctxE) (CE pE) (CE vpE) : Comp OO₂ II_cka _ _) := rfl
+private theorem castE_isHonestHdrPRNGBucketE {Γ'} (hE hdrE) :
+    (CE (isHonestHdrPRNGBucketE (Γ' := Γ') hE hdrE : Expr OO₁ Γ' .bool) : Expr OO₂ Γ' .bool) =
+      isHonestHdrPRNGBucketE (CE hE) (CE hdrE) := rfl
+private theorem castE_prngBucketHsLc {Γ'} (hE) :
+    (CE (prngBucketHsLc (O := OO₁) (Γ' := Γ') hE) : Expr OO₂ Γ' _) =
+      prngBucketHsLc (O := OO₂) (CE hE) := rfl
+
+private def mkCastRed {ι κ : Type} {TSpec : OracleSpec.{0, 0} ι} {I' : Iface S₀ TSpec}
+    {G : OracleSpec.{0, 0} κ} {Cd : GameCodec S₀ G} {σ : Ty S₀}
+    {i₁ : Comp OO₁ I' [.unit] (.prod .unit σ)} {h₁ : Comp OO₁ I' [σ, Cd.Q] (.prod Cd.R σ)}
+    {f₁ : Comp OO₁ I' [σ, .bool] .bool} {i₂ : Comp OO₂ I' [.unit] (.prod .unit σ)}
+    {h₂ : Comp OO₂ I' [σ, Cd.Q] (.prod Cd.R σ)} {f₂ : Comp OO₂ I' [σ, .bool] .bool}
+    (hI : CC i₁ = i₂) (hH : CC h₁ = h₂) (hF : CC f₁ = f₂) :
+    CastRedEqData fs₁ fs₂ ⟨σ, i₁, h₁, f₁⟩ ⟨σ, i₂, h₂, f₂⟩ :=
+  ⟨_, _, _, _, _, _, _, rfl, rfl, hI, hH, hF⟩
+
+local notation "CR1" I':max => CostedReduction OO₁ I' _ _ _ _ _ _
+local notation "CR2" I':max => CostedReduction OO₂ I' _ _ _ _ _ _
+
 private def cast_redCKAAuthDFPaperProg (L B Δcka qep maxSkip : ℕ) (tL : Option ℕ) (t : ℕ) :
-    CastRedEqData fs₁ fs₂ (redCKAAuthDFPaperProg L B Δcka qep maxSkip tL t : CostedReduction OO₁ II_cka _ _ _ _ _ _)
-      (redCKAAuthDFPaperProg L B Δcka qep maxSkip tL t : CostedReduction OO₂ II_cka _ _ _ _ _ _) :=
-  ⟨_, _, _, _, _, _, _, rfl, rfl, rfl,
-    by change castC fs₁ fs₂ _ = _; rw [castC_implECDFPaper (castHooksC_hooksCKAC B Δcka _) (castConfigEC_modeCfgEC _)]; rfl,
-    by change castC fs₁ fs₂ _ = _; simp_cast⟩
+    CastRedEqData fs₁ fs₂ (redCKAAuthDFPaperProg L B Δcka qep maxSkip tL t : CR1 II_cka)
+      (redCKAAuthDFPaperProg L B Δcka qep maxSkip tL t : CR2 II_cka) :=
+  mkCastRed fs₁ fs₂ rfl (by rw [castC_implECDFPaper (castHooksC_hooksCKAC fs₁ fs₂ B Δcka _)
+    (castConfigEC_modeCfgEC fs₁ fs₂ _)]; rfl) (by cast_eng)
 
 private def cast_redCKAAuthDFShiftedPaperGenProg (L B Δcka qep maxSkip l tStarH tStar : ℕ) :
-    CastRedEqData fs₁ fs₂ (redCKAAuthDFShiftedPaperGenProg L B Δcka qep maxSkip l tStarH tStar : CostedReduction OO₁ II_cka _ _ _ _ _ _)
-      (redCKAAuthDFShiftedPaperGenProg L B Δcka qep maxSkip l tStarH tStar : CostedReduction OO₂ II_cka _ _ _ _ _ _) :=
-  ⟨_, _, _, _, _, _, _, rfl, rfl, rfl,
-    by change castC fs₁ fs₂ _ = _; rw [castC_implECDFShiftedPaperGen _ (castHooksC_hooksCKAShiftedC B l tStarH) (castConfigEC_modeCfgEC _)]; rfl,
-    by change castC fs₁ fs₂ _ = _; simp_cast⟩
+    CastRedEqData fs₁ fs₂
+      (redCKAAuthDFShiftedPaperGenProg L B Δcka qep maxSkip l tStarH tStar : CR1 II_cka)
+      (redCKAAuthDFShiftedPaperGenProg L B Δcka qep maxSkip l tStarH tStar : CR2 II_cka) :=
+  mkCastRed fs₁ fs₂ rfl (by rw [castC_implECDFShiftedPaperGen
+    (castHooksC_hooksCKAShiftedC fs₁ fs₂ B l tStarH)
+    (castConfigEC_modeCfgEC fs₁ fs₂ _)]; rfl) (by cast_eng)
 
 private def cast_redPRNGAuthDFPaperProg (L B Δcka qep maxSkip : ℕ) (tL : Option ℕ) (t : ℕ) :
-    CastRedEqData fs₁ fs₂ (redPRNGAuthDFPaperProg L B Δcka qep maxSkip tL t : CostedReduction OO₁ II_prng _ _ _ _ _ _)
-      (redPRNGAuthDFPaperProg L B Δcka qep maxSkip tL t : CostedReduction OO₂ II_prng _ _ _ _ _ _) :=
-  ⟨_, _, _, _, _, _, _, rfl, rfl, rfl,
-    by change castC fs₁ fs₂ _ = _; rw [castC_implECDFPaper (castHooksC_hooksPRNGC B _) (castConfigEC_modeCfgEC _)]; rfl,
-    by change castC fs₁ fs₂ _ = _; simp_cast⟩
+    CastRedEqData fs₁ fs₂ (redPRNGAuthDFPaperProg L B Δcka qep maxSkip tL t : CR1 II_prng)
+      (redPRNGAuthDFPaperProg L B Δcka qep maxSkip tL t : CR2 II_prng) :=
+  mkCastRed fs₁ fs₂ rfl (by rw [castC_implECDFPaper (castHooksC_hooksPRNGC fs₁ fs₂ B _)
+    (castConfigEC_modeCfgEC fs₁ fs₂ _)]; rfl) (by cast_eng)
 
-private def cast_redPRNGAuthDFShiftedPaperGenProg (L B Δcka qep maxSkip l tStar : ℕ) (authH : Bool) :
-    CastRedEqData fs₁ fs₂ (redPRNGAuthDFShiftedPaperGenProg L B Δcka qep maxSkip l tStar authH : CostedReduction OO₁ II_prng _ _ _ _ _ _)
-      (redPRNGAuthDFShiftedPaperGenProg L B Δcka qep maxSkip l tStar authH : CostedReduction OO₂ II_prng _ _ _ _ _ _) :=
-  ⟨_, _, _, _, _, _, _, rfl, rfl, rfl,
-    by change castC fs₁ fs₂ _ = _; rw [castC_implECDFShiftedPaperGen _ (castHooksC_hooksPRNGC B _) (castConfigEC_modeCfgEC _)]; rfl,
-    by change castC fs₁ fs₂ _ = _; simp_cast⟩
+private def cast_redPRNGAuthDFShiftedPaperGenProg (L B Δcka qep maxSkip l tStar : ℕ)
+    (authH : Bool) : CastRedEqData fs₁ fs₂
+      (redPRNGAuthDFShiftedPaperGenProg L B Δcka qep maxSkip l tStar authH : CR1 II_prng)
+      (redPRNGAuthDFShiftedPaperGenProg L B Δcka qep maxSkip l tStar authH : CR2 II_prng) :=
+  mkCastRed fs₁ fs₂ rfl (by rw [castC_implECDFShiftedPaperGen
+    (castHooksC_hooksPRNGC fs₁ fs₂ B _) (castConfigEC_modeCfgEC fs₁ fs₂ _)]; rfl) (by cast_eng)
 
-private def cast_redCKAAuthDFPaperBucketProgGen (L B Δcka Δbucket qep maxSkip : ℕ) (tL : Option ℕ) (par : Bool) :
-    CastRedEqData fs₁ fs₂ (redCKAAuthDFPaperBucketProgGen L B Δcka Δbucket qep maxSkip tL par : CostedReduction OO₁ II_cka _ _ _ _ _ _)
-      (redCKAAuthDFPaperBucketProgGen L B Δcka Δbucket qep maxSkip tL par : CostedReduction OO₂ II_cka _ _ _ _ _ _) :=
-  ⟨_, _, _, _, _, _, _, rfl, rfl, rfl,
-    by
-      change castC fs₁ fs₂ _ = _
-      have hhk : castHooksC (fs₁ := fs₁) (fs₂ := fs₂)
-          (hooksCKABucketParPaperC B Δcka Δbucket tL par : HooksC OO₁ II_cka _ _ _ _ _)
-          (hooksCKABucketParPaperC B Δcka Δbucket tL par : HooksC OO₂ II_cka _ _ _ _ _) :=
-        castHooksC_hooksCKABucketParPaperC B Δcka Δbucket tL par
-      have hcfg : castConfigEC (fs₁ := fs₁) (fs₂ := fs₂)
-          (bucketParPaperAuthCfgEC Δbucket tL par : ConfigEC OO₁)
-          (bucketParPaperAuthCfgEC Δbucket tL par : ConfigEC OO₂) :=
-        castConfigEC_bucketParPaperAuthCfgEC Δbucket tL par
-      simp_cast; simp only [castC_vSendC hhk, castC_deliverEC hhk hcfg, castC_injectEC hhk hcfg, castC_deliverForgeEC hhk hcfg, castC_ckaRevealC]; simp_cast,
-    by change castC fs₁ fs₂ _ = _; simp_cast⟩
+private def cast_redCKAAuthDFPaperBucketProgGen (L B Δcka Δbucket qep maxSkip : ℕ)
+    (tL : Option ℕ) (par : Bool) : CastRedEqData fs₁ fs₂
+      (redCKAAuthDFPaperBucketProgGen L B Δcka Δbucket qep maxSkip tL par : CR1 II_cka)
+      (redCKAAuthDFPaperBucketProgGen L B Δcka Δbucket qep maxSkip tL par : CR2 II_cka) :=
+  mkCastRed fs₁ fs₂ rfl (by
+    have hhk : castHooksC
+        (hooksCKABucketParPaperC B Δcka Δbucket tL par : HooksC OO₁ II_cka _ _ _ _ _)
+        (hooksCKABucketParPaperC B Δcka Δbucket tL par : HooksC OO₂ II_cka _ _ _ _ _) :=
+      castHooksC_hooksCKABucketParPaperC fs₁ fs₂ B Δcka Δbucket tL par
+    have hcfg : castConfigEC (bucketParPaperAuthCfgEC Δbucket tL par : ConfigEC OO₁)
+        (bucketParPaperAuthCfgEC Δbucket tL par : ConfigEC OO₂) :=
+      castConfigEC_bucketParPaperAuthCfgEC fs₁ fs₂ Δbucket tL par
+    simp only [ckaOps, castOpsComp, castC_vSendC hhk, castC_deliverEC hhk hcfg,
+      castC_injectEC hhk hcfg, castC_deliverForgeEC hhk hcfg, castC_ckaRevealC fs₁ fs₂]; cast_eng)
+    (by cast_eng)
 
-private def cast_redPRNGAuthDFPaperBucketSplitProgGen (L B Δcka Δbucket qep maxSkip : ℕ) (tL : Option ℕ) (par gMain : Bool) (t0 : ℕ) :
-    CastRedEqData fs₁ fs₂ (redPRNGAuthDFPaperBucketSplitProgGen L B Δcka Δbucket qep maxSkip tL par gMain t0 : CostedReduction OO₁ II_prng _ _ _ _ _ _)
-      (redPRNGAuthDFPaperBucketSplitProgGen L B Δcka Δbucket qep maxSkip tL par gMain t0 : CostedReduction OO₂ II_prng _ _ _ _ _ _) :=
-  ⟨_, _, _, _, _, _, _, rfl, rfl,
-    by change castC fs₁ fs₂ _ = _; simp_cast; rw [castC_initPRNGBucketHybridEStateC]; simp_cast,
-    by
-      change castC fs₁ fs₂ _ = _
-      have hhk : castHooksC (fs₁ := fs₁) (fs₂ := fs₂)
+private def cast_redPRNGAuthDFPaperBucketSplitProgGen (L B Δcka Δbucket qep maxSkip : ℕ)
+    (tL : Option ℕ) (par gMain : Bool) (t0 : ℕ) : CastRedEqData fs₁ fs₂
+      (redPRNGAuthDFPaperBucketSplitProgGen L B Δcka Δbucket qep maxSkip tL par gMain t0 : CR1 II_prng)
+      (redPRNGAuthDFPaperBucketSplitProgGen L B Δcka Δbucket qep maxSkip tL par gMain t0 : CR2 II_prng) :=
+  mkCastRed fs₁ fs₂
+    (by simp only [ckaOps, castOpsComp, castC_initPRNGBucketHybridEStateC fs₁ fs₂]; cast_eng)
+    (by
+      have hhk : castHooksC
           (hooksPRNGBucketSplitPaperC L B Δbucket qep tL par gMain t0 : HooksC OO₁ II_prng _ _ _ _ _)
           (hooksPRNGBucketSplitPaperC L B Δbucket qep tL par gMain t0 : HooksC OO₂ II_prng _ _ _ _ _) :=
-        castHooksC_hooksPRNGBucketSplitPaperC L B Δbucket qep tL par gMain t0
-      have hcfg : castConfigEC (fs₁ := fs₁) (fs₂ := fs₂)
-          (bucketParPaperAuthCfgEC Δbucket tL par : ConfigEC OO₁)
+        castHooksC_hooksPRNGBucketSplitPaperC fs₁ fs₂ L B Δbucket qep tL par gMain t0
+      have hcfg : castConfigEC (bucketParPaperAuthCfgEC Δbucket tL par : ConfigEC OO₁)
           (bucketParPaperAuthCfgEC Δbucket tL par : ConfigEC OO₂) :=
-        castConfigEC_bucketParPaperAuthCfgEC Δbucket tL par
-      simp_cast; simp only [castC_vSendC hhk, castC_deliverEC hhk hcfg, castC_injectEC hhk hcfg, castC_deliverForgeEC hhk hcfg, castC_prngBucketRevealSplitC, castE_isHonestHdrPRNGBucketE_df]; simp_cast,
-    by change castC fs₁ fs₂ _ = _; simp_cast; simp only [castE_prngBucketHsLc]; simp_cast⟩
+        castConfigEC_bucketParPaperAuthCfgEC fs₁ fs₂ Δbucket tL par
+      simp only [ckaOps, castOpsComp, castC_vSendC hhk, castC_deliverEC hhk hcfg,
+        castC_injectEC hhk hcfg, castC_deliverForgeEC hhk hcfg,
+        castC_prngBucketRevealSplitC fs₁ fs₂]; cast_eng
+      simp only [castE_isHonestHdrPRNGBucketE fs₁ fs₂]; cast_eng)
+    (by cast_eng; simp only [castE_prngBucketHsLc fs₁ fs₂]; cast_eng)
 
 private def cast_dummyPrngDFShallowProg {Pt : Type} [DecidableEq Pt] [SampleableType Pt]
     (ℓ : ℕ) (C : Crypto) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (idA idB : IdentityKey) (lam : Pt) : CastRedEqData
-      (fsAtomicB C ℓ encT (idsOf idA idB) 0) (fsAtomicB C ℓ encT (idsOf defaultIdKey defaultIdKey) 0)
+    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (idA idB : IdentityKey) (lam : Pt) :
+    CastRedEqData (fsAtomicB C ℓ encT (idsOf idA idB) 0)
+      (fsAtomicB C ℓ encT (idsOf defaultIdKey defaultIdKey) 0)
       (dummyPrngDFShallowProg Dh encPt C ℓ encT (idsOf idA idB) lam)
       (dummyPrngDFShallowProg Dh encPt C ℓ encT (idsOf defaultIdKey defaultIdKey) lam) :=
-  ⟨_, _, _, _, _, _, _, rfl, rfl, rfl, rfl, rfl⟩
+  mkCastRed _ _ rfl rfl rfl
 
 end CastSplit
 end EngineCast
 
 section SinglePairs
 
-local notation "CkaIf" ℓ:max Pt:max =>
-  ckaIface (BitVec 256) (State (BitVec 256) Pt) (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
-    (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-    (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
-    ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ Pt) ($ᵗ (BitVec 256))
-local notation "CkaCd" ℓ:max Pt:max =>
-  ckaSMCodecDF (BitVec 256) (State (BitVec 256) Pt) (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
-    (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-    (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
-local notation "PrngIf" ℓ:max Pt:max =>
-  prngIface (BitVec 256) (State (BitVec 256) Pt) (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
-    (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-    (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
-    ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ Pt) ($ᵗ (BitVec 256))
-local notation "PrngCd" ℓ:max Pt:max =>
-  prngSMCodecDF (BitVec 256) (State (BitVec 256) Pt) (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
-    (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-    (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
+variable {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+  (C : Crypto) (K : MlKem) (idA idB : IdentityKey) (Dh : DHFun (BitVec 256) Pt)
+  (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
+  (lam : Pt) (qep q : ℕ)
 
-/-- `DynSinglePair` for `compileCkaDFAtomic` (`B_cka`, `B_cka_u`). -/
-def dynSinglePair_compileCkaDFAtomic {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
-    [SampleableType Pt] (C : Crypto) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (lam : Pt) (B0 : ℕ) (idA idB : IdentityKey)
-    (R₀ : CostedReduction (fig8CkaOpsShallow ℓ Pt C Dh encPt encT (idsOf defaultIdKey defaultIdKey) lam B0)
-      (CkaIf ℓ Pt) (Fig8DFG Pt ℓ) (CkaCd ℓ Pt) .unit .unit .bool .bool)
-    (R_id : CostedReduction (fig8CkaOpsShallow ℓ Pt C Dh encPt encT (idsOf idA idB) lam B0)
-      (CkaIf ℓ Pt) (Fig8DFG Pt ℓ) (CkaCd ℓ Pt) .unit .unit .bool .bool)
-    (hσ : R_id.σ = R₀.σ) (hInit : castOpsComp R_id.init = hσ ▸ R₀.init)
-    (hHdl : castOpsComp R_id.handle = hσ ▸ R₀.handle) (hFin : castOpsComp R_id.finish = hσ ▸ R₀.finish) :
-    DynSinglePair (W := CkaG Pt) (I := ckaTargetIface ℓ Pt) (G := Fig8DFG Pt ℓ) (Cd := fig8SmCodecDF ℓ Pt) idA idB
-      (compileCkaDFAtomic ℓ Pt C Dh encPt encT (idsOf defaultIdKey defaultIdKey) lam B0 R₀)
-      (compileCkaDFAtomic ℓ Pt C Dh encPt encT (idsOf idA idB) lam B0 R_id) := by
-  rcases R₀ with ⟨σ₀, init₀, hdl₀, fin₀⟩; rcases R_id with ⟨σ₁, init₁, hdl₁, fin₁⟩
-  dsimp only at hσ; subst hσ; dsimp only at hInit hHdl hFin
-  have hop := ckaOpMacro_idOf_eq (ℓ := ℓ) C Dh encPt encT (idsOf idA idB) (idsOf defaultIdKey defaultIdKey) lam B0
-  have hc : ∀ {Γ t} (c₁ : Comp _ _ Γ t) (c₀ : Comp _ _ Γ t), castOpsComp c₁ = c₀ →
-      compilePureAuxComp (ckaPureAuxBundle ℓ Pt C Dh encPt encT (idsOf idA idB) lam B0 ($ᵗ (BitVec 256))) c₁ =
-      compilePureAuxComp (ckaPureAuxBundle ℓ Pt C Dh encPt encT (idsOf defaultIdKey defaultIdKey) lam B0 ($ᵗ (BitVec 256))) c₀ := by
-    intro _ _ c₁ c₀ h; rw [← h]; dsimp only [ckaPureAuxBundle, fig8CkaOpsShallow, ckaSchemeOps, ckaOps]
-    exact compilePureAuxComp_castOpsComp _ _ _ _ _ hop c₁
-  unfold compileCkaDFAtomic guardRed; split_ifs with hℓ
-  · dsimp only [compilePureAuxRed]; rw [hc _ _ hInit, hc _ _ hHdl, hc _ _ hFin]; exact DynSinglePair.splitTail _ _ _ _
-  · exact DynSinglePair.dummyRet _ _ (by simp [Comp.cost, Expr.cost, Expr.wkClosed]) (by simp [Comp.cost, Expr.cost, Expr.wkClosed])
+local notation "DSP" W_:max I_:max R1:max R2:max =>
+  DynSinglePair (W := W_) (I := I_) (G := Fig8DFG Pt ℓ) (Cd := fig8SmCodecDF ℓ Pt) idA idB R1 R2
+local notation "v1Cl" a:max b:max =>
+  v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K a b Dh encPt encT decT lam qep q
 
-/-- `DynSinglePair` for `compilePrngDFAtomic` (`B_prng`, `B_prng_u`). -/
-def dynSinglePair_compilePrngDFAtomic {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
-    [SampleableType Pt] (C : Crypto) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (lam : Pt) (B0 : ℕ) (idA idB : IdentityKey)
-    (R₀ : CostedReduction (fig8CkaOpsShallow ℓ Pt C Dh encPt encT (idsOf defaultIdKey defaultIdKey) lam B0)
-      (PrngIf ℓ Pt) (Fig8DFG Pt ℓ) (PrngCd ℓ Pt) .unit .unit .bool .bool)
-    (R_id : CostedReduction (fig8CkaOpsShallow ℓ Pt C Dh encPt encT (idsOf idA idB) lam B0)
-      (PrngIf ℓ Pt) (Fig8DFG Pt ℓ) (PrngCd ℓ Pt) .unit .unit .bool .bool)
-    (hσ : R_id.σ = R₀.σ) (hInit : castOpsComp R_id.init = hσ ▸ R₀.init)
-    (hHdl : castOpsComp R_id.handle = hσ ▸ R₀.handle) (hFin : castOpsComp R_id.finish = hσ ▸ R₀.finish) :
-    DynSinglePair (W := PrngG Pt) (I := prngTargetIface ℓ Pt) (G := Fig8DFG Pt ℓ) (Cd := fig8SmCodecDF ℓ Pt) idA idB
-      (compilePrngDFAtomic ℓ Pt C Dh encPt encT (idsOf defaultIdKey defaultIdKey) lam B0 R₀)
-      (compilePrngDFAtomic ℓ Pt C Dh encPt encT (idsOf idA idB) lam B0 R_id) := by
-  rcases R₀ with ⟨σ₀, init₀, hdl₀, fin₀⟩; rcases R_id with ⟨σ₁, init₁, hdl₁, fin₁⟩
-  dsimp only at hσ; subst hσ; dsimp only at hInit hHdl hFin
-  have hop := ckaOpMacro_idOf_eq (ℓ := ℓ) C Dh encPt encT (idsOf idA idB) (idsOf defaultIdKey defaultIdKey) lam B0
-  have hc : ∀ {Γ t} (c₁ : Comp _ _ Γ t) (c₀ : Comp _ _ Γ t), castOpsComp c₁ = c₀ →
-      compilePureAuxComp (prngPureAuxBundle ℓ Pt C Dh encPt encT (idsOf idA idB) lam B0 ($ᵗ (BitVec 256))) c₁ =
-      compilePureAuxComp (prngPureAuxBundle ℓ Pt C Dh encPt encT (idsOf defaultIdKey defaultIdKey) lam B0 ($ᵗ (BitVec 256))) c₀ := by
-    intro _ _ c₁ c₀ h; rw [← h]; dsimp only [prngPureAuxBundle, fig8CkaOpsShallow, ckaSchemeOps, ckaOps]
-    exact compilePureAuxComp_castOpsComp _ _ _ _ _ hop c₁
-  unfold compilePrngDFAtomic guardRed; split_ifs with hℓ
-  · dsimp only [compilePureAuxRed]; rw [hc _ _ hInit, hc _ _ hHdl, hc _ _ hFin]; exact DynSinglePair.splitTail _ _ _ _
-  · exact DynSinglePair.dummyRet _ _ (by simp [Comp.cost, Expr.cost, Expr.wkClosed]) (by simp [Comp.cost, Expr.cost, Expr.wkClosed])
-
-private def pair_ckaDF_of_castData {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes) (encT : Pt → PublicKey) (lam : Pt) (B0 : ℕ)
-    (idA idB : IdentityKey) {R₀ R_id}
-    (hc : CastRedEqData (fsAtomicB C ℓ encT (idsOf idA idB) B0) (fsAtomicB C ℓ encT (idsOf defaultIdKey defaultIdKey) B0) R_id R₀) :
-    DynSinglePair (W := CkaG Pt) (I := ckaTargetIface ℓ Pt) (G := Fig8DFG Pt ℓ) (Cd := fig8SmCodecDF ℓ Pt) idA idB
-      (compileCkaDFAtomic ℓ Pt C Dh encPt encT (idsOf defaultIdKey defaultIdKey) lam B0 R₀)
-      (compileCkaDFAtomic ℓ Pt C Dh encPt encT (idsOf idA idB) lam B0 R_id) := by
+omit K decT qep q in
+private def pair_pureAux_of_castData {ι : Type} {W : OracleSpec ι}
+    {I_tgt : Iface (atomicSig ℓ Pt) (unifSpec + W)}
+    {I_s : Iface (ckaSig _ _ _ _ _ _ _ _ _ _ _ _) (unifSpec + W)}
+    (B0 : ℕ) {sM qM} {R₀ R_id}
+    (hc : CastRedEqData (fsAtomicB C ℓ encT (idsOf idA idB) B0)
+      (fsAtomicB C ℓ encT (idsOf defaultIdKey defaultIdKey) B0) R_id R₀) :
+    DSP W I_tgt
+      (guardRed (ℓ < 10 ^ 6)
+        (compilePureAuxRed (C₂ := fig8SmCodecDF ℓ Pt)
+          (PureAuxBundle.mk (O₁ := fig8CkaOpsShallow ℓ Pt C Dh encPt encT
+            (idsOf defaultIdKey defaultIdKey) lam B0) (I₁ := I_s) (I₂ := withAtomicSmp I_tgt)
+            (fSortCKA ℓ Pt) (ckaOpMacro ℓ Pt C Dh encPt encT (idsOf defaultIdKey defaultIdKey) lam B0)
+            sM qM)
+          (ckaDFToFig8Adapters ℓ Pt C Dh encPt encT (idsOf defaultIdKey defaultIdKey) lam) R₀)
+        .unit (.inl .none) (.bool false))
+      (guardRed (ℓ < 10 ^ 6)
+        (compilePureAuxRed (C₂ := fig8SmCodecDF ℓ Pt)
+          (PureAuxBundle.mk (O₁ := fig8CkaOpsShallow ℓ Pt C Dh encPt encT
+            (idsOf idA idB) lam B0) (I₁ := I_s) (I₂ := withAtomicSmp I_tgt)
+            (fSortCKA ℓ Pt) (ckaOpMacro ℓ Pt C Dh encPt encT (idsOf idA idB) lam B0)
+            sM qM)
+          (ckaDFToFig8Adapters ℓ Pt C Dh encPt encT (idsOf idA idB) lam) R_id)
+        .unit (.inl .none) (.bool false)) := by
   rcases hc with ⟨_, _, _, _, _, _, _, rfl, rfl, hI, hH, hF⟩
-  exact dynSinglePair_compileCkaDFAtomic C Dh encPt encT lam B0 idA idB _ _ rfl hI hH hF
-
-private def pair_prngDF_of_castData {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes) (encT : Pt → PublicKey) (lam : Pt) (B0 : ℕ)
-    (idA idB : IdentityKey) {R₀ R_id}
-    (hc : CastRedEqData (fsAtomicB C ℓ encT (idsOf idA idB) B0) (fsAtomicB C ℓ encT (idsOf defaultIdKey defaultIdKey) B0) R_id R₀) :
-    DynSinglePair (W := PrngG Pt) (I := prngTargetIface ℓ Pt) (G := Fig8DFG Pt ℓ) (Cd := fig8SmCodecDF ℓ Pt) idA idB
-      (compilePrngDFAtomic ℓ Pt C Dh encPt encT (idsOf defaultIdKey defaultIdKey) lam B0 R₀)
-      (compilePrngDFAtomic ℓ Pt C Dh encPt encT (idsOf idA idB) lam B0 R_id) := by
-  rcases hc with ⟨_, _, _, _, _, _, _, rfl, rfl, hI, hH, hF⟩
-  exact dynSinglePair_compilePrngDFAtomic C Dh encPt encT lam B0 idA idB _ _ rfl hI hH hF
+  have hop := ckaOpMacro_idOf_eq (ℓ := ℓ) C Dh encPt encT (idsOf idA idB)
+    (idsOf defaultIdKey defaultIdKey) lam B0
+  have hEq : ∀ {Γ t}
+      (c₁ : Comp (fig8CkaOpsShallow ℓ Pt C Dh encPt encT (idsOf idA idB) lam B0) I_s Γ t)
+      (c₀ : Comp (fig8CkaOpsShallow ℓ Pt C Dh encPt encT
+        (idsOf defaultIdKey defaultIdKey) lam B0) I_s Γ t),
+      castOpsComp c₁ = c₀ →
+      compilePureAuxComp (PureAuxBundle.mk (O₁ := fig8CkaOpsShallow ℓ Pt C Dh encPt encT
+        (idsOf idA idB) lam B0) (I₁ := I_s) (I₂ := withAtomicSmp I_tgt)
+        (fSortCKA ℓ Pt) (ckaOpMacro ℓ Pt C Dh encPt encT (idsOf idA idB) lam B0) sM qM) c₁ =
+      compilePureAuxComp (PureAuxBundle.mk (O₁ := fig8CkaOpsShallow ℓ Pt C Dh encPt encT
+        (idsOf defaultIdKey defaultIdKey) lam B0) (I₁ := I_s) (I₂ := withAtomicSmp I_tgt)
+        (fSortCKA ℓ Pt) (ckaOpMacro ℓ Pt C Dh encPt encT (idsOf defaultIdKey defaultIdKey) lam B0)
+        sM qM) c₀ := fun c₁ c₀ h => by
+    rw [← h]; dsimp only [fig8CkaOpsShallow, ckaSchemeOps, ckaOps]
+    exact compilePureAuxComp_castOpsComp _ _ _ _ _ hop c₁
+  unfold guardRed; split_ifs
+  · dsimp only [compilePureAuxRed]; rw [hEq _ _ hI, hEq _ _ hH, hEq _ _ hF]; exact .splitTail _ _ _ _
+  · exact .dummyRet _ _ (by simp [Comp.cost, Expr.cost, Expr.wkClosed])
+      (by simp [Comp.cost, Expr.cost, Expr.wkClosed])
 
 local macro "clamped_pair_finish " hRaw:ident qep:ident q:ident : tactic => `(tactic|
-  (rw [v1SessionRedsHaltedClamped_eq]; unfold clampSessionCostedReductionFamily; split_ifs
+  (rw [v1SessionRedsHaltedClamped_eq]; unfold clampSessionCostedReductionFamily
+   split_ifs
    · rw [v1SessionRedsHaltedRaw_eq, v1SessionRedsHaltedRaw_eq]; exact $hRaw ($qep + 1)
    · rw [v1SessionRedsHaltedRaw_eq, v1SessionRedsHaltedRaw_eq]
      dsimp only [clampSessionCostedReductions, clampDFRed]; split_ifs
@@ -800,793 +763,575 @@ local macro "clamped_pair_finish " hRaw:ident qep:ident q:ident : tactic => `(ta
      · exact DynSinglePair.dummyRet _ _ (by simp [Comp.cost, Expr.cost]) (by simp [Comp.cost, Expr.cost])))
 
 /-- `DynSinglePair` for `v1SessionRedsHaltedClamped.B_cka tL t` (`#54`). -/
-def dynSinglePair_B_cka {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    (C : Crypto) (K : MlKem) (idA idB : IdentityKey) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (lam : Pt) (qep q : ℕ) (tL : Option ℕ) (t : ℕ) :
-    DynSinglePair (W := CkaG Pt) (I := ckaTargetIface ℓ Pt) (G := Fig8DFG Pt ℓ) (Cd := fig8SmCodecDF ℓ Pt) idA idB
-      ((v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K defaultIdKey defaultIdKey Dh encPt encT decT lam qep q).B_cka tL t)
-      ((v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep q).B_cka tL t) := by
+def dynSinglePair_B_cka (tL : Option ℕ) (t : ℕ) :
+    DSP (CkaG Pt) (ckaTargetIface ℓ Pt) ((v1Cl defaultIdKey defaultIdKey).B_cka tL t)
+      ((v1Cl idA idB).B_cka tL t) := by
   let B0 := (q + 1) * (maxForwardJumps + 1)
-  have hRaw : ∀ qep', DynSinglePair (W := CkaG Pt) (I := ckaTargetIface ℓ Pt) (G := Fig8DFG Pt ℓ) (Cd := fig8SmCodecDF ℓ Pt) idA idB
+  have hRaw : ∀ qep', DSP (CkaG Pt) (ckaTargetIface ℓ Pt)
       (redCKAAuthDFCasePaperAtomicProg (Pt := Pt) Dh encPt C ℓ encT (idsOf defaultIdKey defaultIdKey) lam qep' q tL t)
       (redCKAAuthDFCasePaperAtomicProg (Pt := Pt) Dh encPt C ℓ encT (idsOf idA idB) lam qep' q tL t) := fun qep' => by
     unfold redCKAAuthDFCasePaperAtomicProg; dsimp only []; split_ifs
-    · exact pair_ckaDF_of_castData C Dh encPt encT lam B0 idA idB (cast_redCKAAuthDFShiftedPaperGenProg _ _ (q + 1) B0 0 qep' maxForwardJumps (t - 1) 0 t)
-    · exact pair_ckaDF_of_castData C Dh encPt encT lam B0 idA idB (cast_redCKAAuthDFShiftedPaperGenProg _ _ (q + 1) B0 1 qep' maxForwardJumps (t - 2) t t)
-    · exact pair_ckaDF_of_castData C Dh encPt encT lam B0 idA idB (cast_redCKAAuthDFPaperProg _ _ (q + 1) B0 1 qep' maxForwardJumps tL t)
+    · exact pair_pureAux_of_castData C idA idB Dh encPt encT lam B0
+        (cast_redCKAAuthDFShiftedPaperGenProg _ _ (q + 1) B0 0 qep' maxForwardJumps (t - 1) 0 t)
+    · exact pair_pureAux_of_castData C idA idB Dh encPt encT lam B0
+        (cast_redCKAAuthDFShiftedPaperGenProg _ _ (q + 1) B0 1 qep' maxForwardJumps (t - 2) t t)
+    · exact pair_pureAux_of_castData C idA idB Dh encPt encT lam B0
+        (cast_redCKAAuthDFPaperProg _ _ (q + 1) B0 1 qep' maxForwardJumps tL t)
   clamped_pair_finish hRaw qep q
 
 /-- `DynSinglePair` for `v1SessionRedsHaltedClamped.B_prng tL t` (`#55`). -/
-def dynSinglePair_B_prng {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    (C : Crypto) (K : MlKem) (idA idB : IdentityKey) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (lam : Pt) (qep q : ℕ) (tL : Option ℕ) (t : ℕ) :
-    DynSinglePair (W := PrngG Pt) (I := prngTargetIface ℓ Pt) (G := Fig8DFG Pt ℓ) (Cd := fig8SmCodecDF ℓ Pt) idA idB
-      ((v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K defaultIdKey defaultIdKey Dh encPt encT decT lam qep q).B_prng tL t)
-      ((v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep q).B_prng tL t) := by
+def dynSinglePair_B_prng (tL : Option ℕ) (t : ℕ) :
+    DSP (PrngG Pt) (prngTargetIface ℓ Pt) ((v1Cl defaultIdKey defaultIdKey).B_prng tL t)
+      ((v1Cl idA idB).B_prng tL t) := by
   let B0 := (q + 1) * (maxForwardJumps + 1)
-  have hRaw : ∀ qep', DynSinglePair (W := PrngG Pt) (I := prngTargetIface ℓ Pt) (G := Fig8DFG Pt ℓ) (Cd := fig8SmCodecDF ℓ Pt) idA idB
+  have hRaw : ∀ qep', DSP (PrngG Pt) (prngTargetIface ℓ Pt)
       (redPRNGAuthDFCasePaperAtomicProg (Pt := Pt) Dh encPt C ℓ encT (idsOf defaultIdKey defaultIdKey) lam qep' q tL t)
       (redPRNGAuthDFCasePaperAtomicProg (Pt := Pt) Dh encPt C ℓ encT (idsOf idA idB) lam qep' q tL t) := fun qep' => by
     unfold redPRNGAuthDFCasePaperAtomicProg; dsimp only []; split_ifs
-    · exact pair_prngDF_of_castData C Dh encPt encT lam B0 idA idB (cast_redPRNGAuthDFShiftedPaperGenProg _ _ (q + 1) B0 0 qep' maxForwardJumps (t - 1) t false)
-    · exact pair_prngDF_of_castData C Dh encPt encT lam B0 idA idB (cast_redPRNGAuthDFShiftedPaperGenProg _ _ (q + 1) B0 1 qep' maxForwardJumps (t - 2) t true)
-    · exact pair_prngDF_of_castData C Dh encPt encT lam B0 idA idB (cast_redPRNGAuthDFPaperProg _ _ (q + 1) B0 1 qep' maxForwardJumps tL t)
+    · exact pair_pureAux_of_castData C idA idB Dh encPt encT lam B0
+        (cast_redPRNGAuthDFShiftedPaperGenProg _ _ (q + 1) B0 0 qep' maxForwardJumps (t - 1) t false)
+    · exact pair_pureAux_of_castData C idA idB Dh encPt encT lam B0
+        (cast_redPRNGAuthDFShiftedPaperGenProg _ _ (q + 1) B0 1 qep' maxForwardJumps (t - 2) t true)
+    · exact pair_pureAux_of_castData C idA idB Dh encPt encT lam B0
+        (cast_redPRNGAuthDFPaperProg _ _ (q + 1) B0 1 qep' maxForwardJumps tL t)
   clamped_pair_finish hRaw qep q
 
 /-- `DynSinglePair` for `v1SessionRedsHaltedClamped.B_cka_u tL par` (`#57`). -/
-def dynSinglePair_B_cka_u {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    (C : Crypto) (K : MlKem) (idA idB : IdentityKey) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (lam : Pt) (qep q : ℕ) (tL : Option ℕ) (par : Bool) :
-    DynSinglePair (W := CkaG Pt) (I := ckaTargetIface ℓ Pt) (G := Fig8DFG Pt ℓ) (Cd := fig8SmCodecDF ℓ Pt) idA idB
-      ((v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K defaultIdKey defaultIdKey Dh encPt encT decT lam qep q).B_cka_u tL par)
-      ((v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep q).B_cka_u tL par) := by
+def dynSinglePair_B_cka_u (tL : Option ℕ) (par : Bool) :
+    DSP (CkaG Pt) (ckaTargetIface ℓ Pt) ((v1Cl defaultIdKey defaultIdKey).B_cka_u tL par)
+      ((v1Cl idA idB).B_cka_u tL par) := by
   let B0 := (q + 1) * (maxForwardJumps + 1)
-  have hRaw : ∀ qep', DynSinglePair (W := CkaG Pt) (I := ckaTargetIface ℓ Pt) (G := Fig8DFG Pt ℓ) (Cd := fig8SmCodecDF ℓ Pt) idA idB
+  have hRaw : ∀ qep', DSP (CkaG Pt) (ckaTargetIface ℓ Pt)
       (redCKAAuthDFPaperBucketAtomicProg (Pt := Pt) Dh encPt C ℓ encT (idsOf defaultIdKey defaultIdKey) lam qep' q tL par)
-      (redCKAAuthDFPaperBucketAtomicProg (Pt := Pt) Dh encPt C ℓ encT (idsOf idA idB) lam qep' q tL par) := fun qep' => by
-    unfold redCKAAuthDFPaperBucketAtomicProg
-    exact pair_ckaDF_of_castData C Dh encPt encT lam B0 idA idB (cast_redCKAAuthDFPaperBucketProgGen _ _ (q + 1) B0 1 (3 + 1) qep' maxForwardJumps tL par)
+      (redCKAAuthDFPaperBucketAtomicProg (Pt := Pt) Dh encPt C ℓ encT (idsOf idA idB) lam qep' q tL par) := fun qep' =>
+    pair_pureAux_of_castData C idA idB Dh encPt encT lam B0
+      (cast_redCKAAuthDFPaperBucketProgGen _ _ (q + 1) B0 1 (3 + 1) qep' maxForwardJumps tL par)
   clamped_pair_finish hRaw qep q
 
 /-- `DynSinglePair` for `v1SessionRedsHaltedClamped.B_prng_u tL par t` (`#58`). -/
-def dynSinglePair_B_prng_u {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    (C : Crypto) (K : MlKem) (idA idB : IdentityKey) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (lam : Pt) (qep q : ℕ) (tL : Option ℕ) (par : Bool) (t : ℕ) :
-    DynSinglePair (W := PrngG Pt) (I := prngTargetIface ℓ Pt) (G := Fig8DFG Pt ℓ) (Cd := fig8SmCodecDF ℓ Pt) idA idB
-      ((v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K defaultIdKey defaultIdKey Dh encPt encT decT lam qep q).B_prng_u tL par t)
-      ((v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep q).B_prng_u tL par t) := by
+def dynSinglePair_B_prng_u (tL : Option ℕ) (par : Bool) (t : ℕ) :
+    DSP (PrngG Pt) (prngTargetIface ℓ Pt) ((v1Cl defaultIdKey defaultIdKey).B_prng_u tL par t)
+      ((v1Cl idA idB).B_prng_u tL par t) := by
   let B0 := (q + 1) * (maxForwardJumps + 1)
-  have hRaw : ∀ qep', DynSinglePair (W := PrngG Pt) (I := prngTargetIface ℓ Pt) (G := Fig8DFG Pt ℓ) (Cd := fig8SmCodecDF ℓ Pt) idA idB
+  have hRaw : ∀ qep', DSP (PrngG Pt) (prngTargetIface ℓ Pt)
       (redPRNGAuthDFPaperBucketHybridAtomicProg (Pt := Pt) Dh encPt C ℓ encT (idsOf defaultIdKey defaultIdKey) lam qep' q tL par t)
       (redPRNGAuthDFPaperBucketHybridAtomicProg (Pt := Pt) Dh encPt C ℓ encT (idsOf idA idB) lam qep' q tL par t) := fun qep' => by
     unfold redPRNGAuthDFPaperBucketHybridAtomicProg; dsimp only []; split_ifs
-    · exact pair_prngDF_of_castData C Dh encPt encT lam B0 idA idB (cast_redPRNGAuthDFPaperBucketSplitProgGen _ _ (q + 1) B0 1 (3 + 1) qep' maxForwardJumps tL par false t)
-    · exact pair_prngDF_of_castData C Dh encPt encT lam B0 idA idB (cast_redPRNGAuthDFPaperBucketSplitProgGen _ _ (q + 1) B0 1 (3 + 1) qep' maxForwardJumps tL par true (t - 1))
-    · unfold dummyPrngStage2AtomicProg; exact pair_prngDF_of_castData C Dh encPt encT lam 0 idA idB (cast_dummyPrngDFShallowProg ℓ C Dh encPt encT idA idB lam)
+    · exact pair_pureAux_of_castData C idA idB Dh encPt encT lam B0
+        (cast_redPRNGAuthDFPaperBucketSplitProgGen _ _ (q + 1) B0 1 (3 + 1) qep' maxForwardJumps tL par false t)
+    · exact pair_pureAux_of_castData C idA idB Dh encPt encT lam B0
+        (cast_redPRNGAuthDFPaperBucketSplitProgGen _ _ (q + 1) B0 1 (3 + 1) qep' maxForwardJumps tL par true (t - 1))
+    · unfold dummyPrngStage2AtomicProg
+      exact pair_pureAux_of_castData C idA idB Dh encPt encT lam 0
+        (cast_dummyPrngDFShallowProg ℓ C Dh encPt encT idA idB lam)
   clamped_pair_finish hRaw qep q
 
 end SinglePairs
 
-/-! ## §2. Syntactic `totalQueries`, Semantic `.eval` `qOut`, and Lifted `wOpSamp` Bounds -/
+/-! ## §2. Syntactic `totalQueries`, Semantic `.eval` `qOut`, & Lifted `wOpSamp` -/
 
-section QueryAndWOpSampBounds
-
-private theorem comp_queries_renameM {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
+theorem comp_queries_renameM {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
     {I : Iface S T} (wTag : I.Tag → ℕ) (wSamp : I.smp.Samp → ℕ) :
-    ∀ {Γ Δ : List (Ty S)} (ξ : ∀ ⦃u⦄, Var Γ u → Var Δ u) {t : Ty S} (cm : Comp O I Γ t),
+    ∀ {Γ Δ : List (Ty S)} (ξ : ∀ ⦃u⦄, Var Γ u → Var Δ u) {t : Ty S}
+      (cm : Comp O I Γ t),
       (cm.renameM ξ).queries wTag wSamp = cm.queries wTag wSamp := by
-  intro Γ Δ ξ t cm; induction cm generalizing Δ <;> simp only [Comp.renameM, Comp.queries, *]
-
-private theorem dynPureAuxInit_queries_eq {ℓ : ℕ} {Pt : Type}
-    {O : Ops (atomicSig ℓ Pt)} {ι : Type} {T : OracleSpec ι} {I : Iface (atomicSig ℓ Pt) T}
-    (wTag : I.Tag → ℕ) (wSamp : I.smp.Samp → ℕ) {t : Ty (atomicSig ℓ Pt)} (c : Comp O I [.unit] t) :
-    (dynPureAuxInit c).queries wTag wSamp = c.queries wTag wSamp := by
-  cases c with
-  | bind c₁ tail =>
-    cases c₁ with
-    | ret e₁ => dsimp only [dynPureAuxInit]; unfold dynPureAuxBind; split <;> simp only [Comp.queries, comp_queries_renameM, Nat.zero_add]
-    | _ => simp only [dynPureAuxInit, Comp.queries, comp_queries_renameM, Nat.zero_add]
-  | _ => simp only [dynPureAuxInit, Comp.queries, comp_queries_renameM, Nat.zero_add]
+  intro Γ Δ ξ t cm
+  induction cm generalizing Δ <;> simp only [Comp.renameM, Comp.queries, *]
 
 theorem dynFig8SingleRed_totalQueries_eq {ℓ : ℕ} {Pt : Type}
-    {O : Ops (atomicSig ℓ Pt)} {ι κ : Type} {T : OracleSpec ι} {I : Iface (atomicSig ℓ Pt) T}
-    {G : OracleSpec κ} {Cd : GameCodec (atomicSig ℓ Pt) G} {aIn aOut out : Ty (atomicSig ℓ Pt)}
-    (R₀ : CostedReduction O I G Cd .unit aIn aOut out) (wTag : I.Tag → ℕ) (wSamp : I.smp.Samp → ℕ) (qF : ℕ) :
-    (dynFig8SingleRed R₀).totalQueries wTag wSamp qF = R₀.totalQueries wTag wSamp qF := by
-  dsimp only [dynFig8SingleRed, mkInitOnlyDynRed, CostedReduction.totalQueries]; rw [dynPureAuxInit_queries_eq]
+    {O : Ops (atomicSig ℓ Pt)} {ι κ : Type} {T : OracleSpec ι}
+    {I : Iface (atomicSig ℓ Pt) T} {G : OracleSpec κ}
+    {Cd : GameCodec (atomicSig ℓ Pt) G} {aIn aOut out : Ty (atomicSig ℓ Pt)}
+    (R₀ : CostedReduction O I G Cd .unit aIn aOut out) (wTag : I.Tag → ℕ)
+    (wSamp : I.smp.Samp → ℕ) (qF : ℕ) :
+    (dynFig8SingleRed R₀).totalQueries wTag wSamp qF =
+      R₀.totalQueries wTag wSamp qF := by
+  have hq : ∀ {t : Ty (atomicSig ℓ Pt)} (c : Comp O I [.unit] t),
+      (dynPureAuxInit c).queries wTag wSamp = c.queries wTag wSamp := by
+    intro t c; cases c with
+    | bind c₁ _ =>
+      cases c₁ with
+      | ret _ =>
+          dsimp only [dynPureAuxInit]; unfold dynPureAuxBind
+          split <;> simp only [Comp.queries, comp_queries_renameM, Nat.zero_add]
+      | _ => simp only [dynPureAuxInit, Comp.queries, comp_queries_renameM, Nat.zero_add]
+    | _ => simp only [dynPureAuxInit, Comp.queries, comp_queries_renameM, Nat.zero_add]
+  dsimp only [dynFig8SingleRed, mkInitOnlyDynRed, CostedReduction.totalQueries]
+  rw [hq]
 
-private theorem ratchetCostBudgetN_ge_linear (q qep : ℕ) : 10 * q + 20 ≤ ratchetCostBudgetN q qep := by
+private theorem ratchetCostBudgetN_ge_linear (q qep : ℕ) :
+    10 * q + 20 ≤ ratchetCostBudgetN q qep := by
   unfold ratchetCostBudgetN
   have h1 : q + 1 ≤ (q + 1) ^ 2 := Nat.le_self_pow (by decide) _
   have h2 : 1 ≤ maxForwardJumps + (Nat.log 2 qep + 1) := by omega
   have h3 := Nat.mul_le_mul (Nat.mul_le_mul_left (2 ^ 12) h1) h2; omega
 
-theorem dynChallSimDF_totalQueries_game_le {ℓ qep q : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
-    [SampleableType Pt] (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt) :
-    (dynChallSimDF (Pt := Pt) ℓ C K Dh encPt encT decT lam qep q).totalQueries (fun _ => 1) (fun _ => 0) q ≤ q := by
-  rw [dynChallSimDF, dynFig8SingleRed_totalQueries_eq]
-  exact (v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C K defaultIdKey defaultIdKey Dh encPt encT decT lam qep q).2.2.2.2.2.2.2.1.2.2.1
-
-theorem dynBCka2_totalQueries_game_le {ℓ qep q : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
-    [SampleableType Pt] (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt)
-    (t : ℕ) (ht : t ∈ Finset.Ico 2 (qep + 1 + 2)) :
-    (dynBCka (Pt := Pt) ℓ C K Dh encPt encT decT lam qep q (some (t - 2)) t).totalQueries (fun _ => 1) (fun _ => 0) q ≤ 2 + 2 * q := by
-  rw [dynBCka, dynFig8SingleRed_totalQueries_eq]
-  exact ((v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C K defaultIdKey defaultIdKey Dh encPt encT decT lam qep q).2.2.2.2.2.2.2.2.1 t ht).1.2.2.1
-
-theorem dynBCka3_totalQueries_game_le {ℓ qep q : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
-    [SampleableType Pt] (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt)
-    (t : ℕ) (ht : t ∈ Finset.Ico 3 (qep + 1 + 2)) :
-    (dynBCka (Pt := Pt) ℓ C K Dh encPt encT decT lam qep q (some (t - 3)) t).totalQueries (fun _ => 1) (fun _ => 0) q ≤ 2 + 2 * q := by
-  rw [dynBCka, dynFig8SingleRed_totalQueries_eq]
-  exact ((v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C K defaultIdKey defaultIdKey Dh encPt encT decT lam qep q).2.2.2.2.2.2.2.2.2.1 t ht).1.2.2.1
-
-theorem dynBCkaU_totalQueries_game_le {ℓ qep q : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
-    [SampleableType Pt] (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt)
-    (tL : Option ℕ) (htL : tL ∈ admissibleLastLeakGuesses 4 (qep + 1 + 1)) (par : Bool) :
-    (dynBCkaU (Pt := Pt) ℓ C K Dh encPt encT decT lam qep q tL par).totalQueries (fun _ => 1) (fun _ => 0) q ≤ 2 + 2 * q := by
-  rw [dynBCkaU, dynFig8SingleRed_totalQueries_eq]
-  exact ((v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C K defaultIdKey defaultIdKey Dh encPt encT decT lam qep q).2.2.2.2.2.2.2.2.2.2.1 tL htL par).1.2.2.1
-
-private theorem df0_of_isQueryBoundP {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    {ℓ q : ℕ} {Z : Fig8AdvDF Pt ℓ} (hZ : IsQueryBoundP Z (fun qy => qy.isRight = true) q) :
+private theorem df0_of_isQueryBoundP {Pt : Type} [DecidableEq Pt] [Zero Pt]
+    [SampleableType Pt] {ℓ q : ℕ} {Z : Fig8AdvDF Pt ℓ}
+    (hZ : IsQueryBoundP Z (fun qy => qy.isRight = true) q) :
     (qbClasses Pt ℓ 0 q).df Z :=
   hZ.of_imp fun qy hqy => by rcases qy with _ | _ <;> simp at hqy ⊢
 
-theorem dynBPrng2_eval_qOut {ℓ qep q : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
-    [SampleableType Pt] (C : Crypto) (K : MlKem) (idA idB : IdentityKey)
-    (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes) (encT : Pt → PublicKey)
-    (decT : PublicKey → Option Pt) (lam : Pt) (t : ℕ) (ht : t ∈ Finset.Ico 2 (qep + 1 + 2)) (X : Fig8AdvDF Pt ℓ)
-    (hX : IsQueryBoundP X (fun qy => qy.isRight = true) q) : IsQueryBoundP
-      ((dynBPrng (Pt := Pt) ℓ C K Dh encPt encT decT lam qep q (some (t - 2)) t).eval (fun _ => X) ((idA, idB), ()))
-      (fun qy => qy.isRight = true) (min (2 + 2 * q) (q + 3)) := by
-  rw [dynBPrng_eval ℓ C K idA idB Dh encPt encT decT lam qep q (some (t - 2)) t (fun _ => X)]
-  have h0 := (outerDFQOutBounds_clamped (Pt := Pt) ℓ 0 C K idA idB Dh encPt encT decT lam qep q).B_prng2 t ht X (df0_of_isQueryBoundP hX)
-  rwa [fig8ToSessOps_eval] at h0
+section QueryAndWOpSampBounds
 
-theorem dynBPrng3_eval_qOut {ℓ qep q : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
-    [SampleableType Pt] (C : Crypto) (K : MlKem) (idA idB : IdentityKey)
-    (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes) (encT : Pt → PublicKey)
-    (decT : PublicKey → Option Pt) (lam : Pt) (t : ℕ) (ht : t ∈ Finset.Ico 3 (qep + 1 + 2)) (X : Fig8AdvDF Pt ℓ)
-    (hX : IsQueryBoundP X (fun qy => qy.isRight = true) q) : IsQueryBoundP
-      ((dynBPrng (Pt := Pt) ℓ C K Dh encPt encT decT lam qep q (some (t - 3)) t).eval (fun _ => X) ((idA, idB), ()))
-      (fun qy => qy.isRight = true) (min (2 + 2 * q) (q + 3)) := by
-  rw [dynBPrng_eval ℓ C K idA idB Dh encPt encT decT lam qep q (some (t - 3)) t (fun _ => X)]
-  have h0 := (outerDFQOutBounds_clamped (Pt := Pt) ℓ 0 C K idA idB Dh encPt encT decT lam qep q).B_prng3 t ht X (df0_of_isQueryBoundP hX)
-  rwa [fig8ToSessOps_eval] at h0
+variable {ℓ qep q : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+  (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
+  (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt)
 
-theorem dynBPrngU_eval_qOut {ℓ qep q : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
-    [SampleableType Pt] (C : Crypto) (K : MlKem) (idA idB : IdentityKey)
-    (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes) (encT : Pt → PublicKey)
-    (decT : PublicKey → Option Pt) (lam : Pt)
-    (tL : Option ℕ) (htL : tL ∈ admissibleLastLeakGuesses 4 (qep + 1 + 1)) (par : Bool)
-    (t : ℕ) (ht : t ∈ Finset.Ico (healEpoch tL) (qep + 1 + 2))
-    (X : Fig8AdvDF Pt ℓ) (hX : IsQueryBoundP X (fun qy => qy.isRight = true) q) : IsQueryBoundP
-      ((dynBPrngU (Pt := Pt) ℓ C K Dh encPt encT decT lam qep q tL par t).eval (fun _ => X) ((idA, idB), ()))
-      (fun qy => qy.isRight = true) (min (2 + 2 * q) (q + 3)) := by
-  rw [dynBPrngU_eval ℓ C K idA idB Dh encPt encT decT lam qep q tL par t (fun _ => X)]
-  have h0 := (outerDFQOutBounds_clamped (Pt := Pt) ℓ 0 C K idA idB Dh encPt encT decT lam qep q).B_prng_u tL htL par t ht X (df0_of_isQueryBoundP hX)
-  rwa [fig8ToSessOps_eval] at h0
-
-local notation "WOpLe" W:max I:max ℓ:max Pt:max C:max K:max Dh:max encPt:max encT:max decT:max lam:max qep:max q:max R:max =>
-  CostedReduction.totalQueries (liftRed (withAtomicSmp I) (TEmbed.mid (sessPrimSpec ℓ Pt) W)
-    (sessTblL ℓ Pt W C K Dh encPt encT decT lam) (ptStbl ℓ Pt W I) (fig8ToSessOps K decT R))
+local notation "v1Bnd" =>
+  v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C K defaultIdKey defaultIdKey Dh encPt encT
+    decT lam qep q
+local notation "WOpLe" W:max I:max R:max =>
+  CostedReduction.totalQueries (liftRed (withAtomicSmp I)
+    (TEmbed.mid (sessPrimSpec ℓ Pt) W)
+    (sessTblL ℓ Pt W C K Dh encPt encT decT lam) (ptStbl ℓ Pt W I)
+    (fig8ToSessOps K decT R))
       (wOpSamp (withAtomicSmp I) (TEmbed.mid (sessPrimSpec ℓ Pt) W)
         (sessTblL ℓ Pt W C K Dh encPt encT decT lam) (ptStbl ℓ Pt W I))
       (fun _ => 0) q ≤ ratchetCostBudgetN q (qep + 1)
 
-theorem dynChallSimDF_wOpSamp_le {ℓ qep q : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
-    [SampleableType Pt] (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt) :
-    WOpLe (Fig8DFG Pt ℓ) (fig8SmIfaceDF ℓ Pt) ℓ Pt C K Dh encPt encT decT lam qep q
+theorem dynChallSimDF_totalQueries_game_le :
+    (dynChallSimDF (Pt := Pt) ℓ C K Dh encPt encT decT lam qep q).totalQueries
+      (fun _ => 1) (fun _ => 0) q ≤ q := by
+  rw [dynChallSimDF, dynFig8SingleRed_totalQueries_eq]; exact v1Bnd.2.2.2.2.2.2.2.1.2.2.1
+
+theorem dynBCka2_totalQueries_game_le (t : ℕ) (ht : t ∈ Finset.Ico 2 (qep + 1 + 2)) :
+    (dynBCka (Pt := Pt) ℓ C K Dh encPt encT decT lam qep q (some (t - 2)) t).totalQueries
+      (fun _ => 1) (fun _ => 0) q ≤ 2 + 2 * q := by
+  rw [dynBCka, dynFig8SingleRed_totalQueries_eq]; exact (v1Bnd.2.2.2.2.2.2.2.2.1 t ht).1.2.2.1
+
+theorem dynBCka3_totalQueries_game_le (t : ℕ) (ht : t ∈ Finset.Ico 3 (qep + 1 + 2)) :
+    (dynBCka (Pt := Pt) ℓ C K Dh encPt encT decT lam qep q (some (t - 3)) t).totalQueries
+      (fun _ => 1) (fun _ => 0) q ≤ 2 + 2 * q := by
+  rw [dynBCka, dynFig8SingleRed_totalQueries_eq]; exact (v1Bnd.2.2.2.2.2.2.2.2.2.1 t ht).1.2.2.1
+
+theorem dynBCkaU_totalQueries_game_le (tL : Option ℕ)
+    (htL : tL ∈ admissibleLastLeakGuesses 4 (qep + 1 + 1)) (par : Bool) :
+    (dynBCkaU (Pt := Pt) ℓ C K Dh encPt encT decT lam qep q tL par).totalQueries
+      (fun _ => 1) (fun _ => 0) q ≤ 2 + 2 * q := by
+  rw [dynBCkaU, dynFig8SingleRed_totalQueries_eq]
+  exact (v1Bnd.2.2.2.2.2.2.2.2.2.2.1 tL htL par).1.2.2.1
+
+private theorem wOpSamp_of_pair {ι : Type} {W : OracleSpec ι}
+    {I : Iface (atomicSig ℓ Pt) (unifSpec + W)} {R₀}
+    (hp : DynSinglePair (W := W) (I := I) (G := Fig8DFG Pt ℓ) (Cd := fig8SmCodecDF ℓ Pt)
+      defaultIdKey defaultIdKey R₀ R₀)
+    (hc : R₀.totalCost q ≤ CryptoVerification.LibsignalSession.ratchetCostBudget q (qep + 1)) :
+    WOpLe W I (dynFig8SingleRed R₀) :=
+  hp.wOpSamp_le K decT hc (ratchetCostBudgetN_ge_linear q (qep + 1))
+
+theorem dynChallSimDF_wOpSamp_le :
+    WOpLe (Fig8DFG Pt ℓ) (fig8SmIfaceDF ℓ Pt)
       (dynChallSimDF (Pt := Pt) ℓ C K Dh encPt encT decT lam qep q) :=
-  (dynSinglePair_challSimDF (Pt := Pt) (ℓ := ℓ) C K defaultIdKey defaultIdKey Dh encPt encT decT lam qep q).wOpSamp_le K decT
-    (v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C K defaultIdKey defaultIdKey Dh encPt encT decT lam qep q).2.2.2.2.2.2.2.1.1
-    (ratchetCostBudgetN_ge_linear q (qep + 1))
+  wOpSamp_of_pair C K Dh encPt encT decT lam
+    (dynSinglePair_challSimDF C K defaultIdKey defaultIdKey Dh encPt encT decT lam qep q)
+    v1Bnd.2.2.2.2.2.2.2.1.1
 
-theorem dynBCka2_wOpSamp_le {ℓ qep q : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
-    [SampleableType Pt] (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt)
-    (t : ℕ) (ht : t ∈ Finset.Ico 2 (qep + 1 + 2)) :
-    WOpLe (CkaG Pt) (ckaTargetIface ℓ Pt) ℓ Pt C K Dh encPt encT decT lam qep q
+theorem dynBCka2_wOpSamp_le (t : ℕ) (ht : t ∈ Finset.Ico 2 (qep + 1 + 2)) :
+    WOpLe (CkaG Pt) (ckaTargetIface ℓ Pt)
       (dynBCka (Pt := Pt) ℓ C K Dh encPt encT decT lam qep q (some (t - 2)) t) :=
-  (dynSinglePair_B_cka (Pt := Pt) (ℓ := ℓ) C K defaultIdKey defaultIdKey Dh encPt encT decT lam qep q (some (t - 2)) t).wOpSamp_le K decT
-    ((v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C K defaultIdKey defaultIdKey Dh encPt encT decT lam qep q).2.2.2.2.2.2.2.2.1 t ht).1.1
-    (ratchetCostBudgetN_ge_linear q (qep + 1))
+  wOpSamp_of_pair C K Dh encPt encT decT lam
+    (dynSinglePair_B_cka C K defaultIdKey defaultIdKey Dh encPt encT decT lam qep q (some (t - 2)) t)
+    (v1Bnd.2.2.2.2.2.2.2.2.1 t ht).1.1
 
-theorem dynBCka3_wOpSamp_le {ℓ qep q : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
-    [SampleableType Pt] (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt)
-    (t : ℕ) (ht : t ∈ Finset.Ico 3 (qep + 1 + 2)) :
-    WOpLe (CkaG Pt) (ckaTargetIface ℓ Pt) ℓ Pt C K Dh encPt encT decT lam qep q
+theorem dynBCka3_wOpSamp_le (t : ℕ) (ht : t ∈ Finset.Ico 3 (qep + 1 + 2)) :
+    WOpLe (CkaG Pt) (ckaTargetIface ℓ Pt)
       (dynBCka (Pt := Pt) ℓ C K Dh encPt encT decT lam qep q (some (t - 3)) t) :=
-  (dynSinglePair_B_cka (Pt := Pt) (ℓ := ℓ) C K defaultIdKey defaultIdKey Dh encPt encT decT lam qep q (some (t - 3)) t).wOpSamp_le K decT
-    ((v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C K defaultIdKey defaultIdKey Dh encPt encT decT lam qep q).2.2.2.2.2.2.2.2.2.1 t ht).1.1
-    (ratchetCostBudgetN_ge_linear q (qep + 1))
+  wOpSamp_of_pair C K Dh encPt encT decT lam
+    (dynSinglePair_B_cka C K defaultIdKey defaultIdKey Dh encPt encT decT lam qep q (some (t - 3)) t)
+    (v1Bnd.2.2.2.2.2.2.2.2.2.1 t ht).1.1
 
-theorem dynBPrng2_wOpSamp_le {ℓ qep q : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
-    [SampleableType Pt] (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt)
-    (t : ℕ) (ht : t ∈ Finset.Ico 2 (qep + 1 + 2)) :
-    WOpLe (PrngG Pt) (prngTargetIface ℓ Pt) ℓ Pt C K Dh encPt encT decT lam qep q
+theorem dynBPrng2_wOpSamp_le (t : ℕ) (ht : t ∈ Finset.Ico 2 (qep + 1 + 2)) :
+    WOpLe (PrngG Pt) (prngTargetIface ℓ Pt)
       (dynBPrng (Pt := Pt) ℓ C K Dh encPt encT decT lam qep q (some (t - 2)) t) :=
-  (dynSinglePair_B_prng (Pt := Pt) (ℓ := ℓ) C K defaultIdKey defaultIdKey Dh encPt encT decT lam qep q (some (t - 2)) t).wOpSamp_le K decT
-    ((v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C K defaultIdKey defaultIdKey Dh encPt encT decT lam qep q).2.2.2.2.2.2.2.2.1 t ht).2.1.1
-    (ratchetCostBudgetN_ge_linear q (qep + 1))
+  wOpSamp_of_pair C K Dh encPt encT decT lam
+    (dynSinglePair_B_prng C K defaultIdKey defaultIdKey Dh encPt encT decT lam qep q (some (t - 2)) t)
+    (v1Bnd.2.2.2.2.2.2.2.2.1 t ht).2.1.1
 
-theorem dynBPrng3_wOpSamp_le {ℓ qep q : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
-    [SampleableType Pt] (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt)
-    (t : ℕ) (ht : t ∈ Finset.Ico 3 (qep + 1 + 2)) :
-    WOpLe (PrngG Pt) (prngTargetIface ℓ Pt) ℓ Pt C K Dh encPt encT decT lam qep q
+theorem dynBPrng3_wOpSamp_le (t : ℕ) (ht : t ∈ Finset.Ico 3 (qep + 1 + 2)) :
+    WOpLe (PrngG Pt) (prngTargetIface ℓ Pt)
       (dynBPrng (Pt := Pt) ℓ C K Dh encPt encT decT lam qep q (some (t - 3)) t) :=
-  (dynSinglePair_B_prng (Pt := Pt) (ℓ := ℓ) C K defaultIdKey defaultIdKey Dh encPt encT decT lam qep q (some (t - 3)) t).wOpSamp_le K decT
-    ((v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C K defaultIdKey defaultIdKey Dh encPt encT decT lam qep q).2.2.2.2.2.2.2.2.2.1 t ht).2.1.1
-    (ratchetCostBudgetN_ge_linear q (qep + 1))
+  wOpSamp_of_pair C K Dh encPt encT decT lam
+    (dynSinglePair_B_prng C K defaultIdKey defaultIdKey Dh encPt encT decT lam qep q (some (t - 3)) t)
+    (v1Bnd.2.2.2.2.2.2.2.2.2.1 t ht).2.1.1
 
-theorem dynBCkaU_wOpSamp_le {ℓ qep q : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
-    [SampleableType Pt] (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt)
-    (tL : Option ℕ) (htL : tL ∈ admissibleLastLeakGuesses 4 (qep + 1 + 1)) (par : Bool) :
-    WOpLe (CkaG Pt) (ckaTargetIface ℓ Pt) ℓ Pt C K Dh encPt encT decT lam qep q
+theorem dynBCkaU_wOpSamp_le (tL : Option ℕ)
+    (htL : tL ∈ admissibleLastLeakGuesses 4 (qep + 1 + 1)) (par : Bool) :
+    WOpLe (CkaG Pt) (ckaTargetIface ℓ Pt)
       (dynBCkaU (Pt := Pt) ℓ C K Dh encPt encT decT lam qep q tL par) :=
-  (dynSinglePair_B_cka_u (Pt := Pt) (ℓ := ℓ) C K defaultIdKey defaultIdKey Dh encPt encT decT lam qep q tL par).wOpSamp_le K decT
-    ((v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C K defaultIdKey defaultIdKey Dh encPt encT decT lam qep q).2.2.2.2.2.2.2.2.2.2.1 tL htL par).1.1
-    (ratchetCostBudgetN_ge_linear q (qep + 1))
+  wOpSamp_of_pair C K Dh encPt encT decT lam
+    (dynSinglePair_B_cka_u C K defaultIdKey defaultIdKey Dh encPt encT decT lam qep q tL par)
+    (v1Bnd.2.2.2.2.2.2.2.2.2.2.1 tL htL par).1.1
 
-theorem dynBPrngU_wOpSamp_le {ℓ qep q : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
-    [SampleableType Pt] (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt)
-    (tL : Option ℕ) (htL : tL ∈ admissibleLastLeakGuesses 4 (qep + 1 + 1)) (par : Bool)
+theorem dynBPrngU_wOpSamp_le (tL : Option ℕ)
+    (htL : tL ∈ admissibleLastLeakGuesses 4 (qep + 1 + 1)) (par : Bool)
     (t : ℕ) (ht : t ∈ Finset.Ico (healEpoch tL) (qep + 1 + 2)) :
-    WOpLe (PrngG Pt) (prngTargetIface ℓ Pt) ℓ Pt C K Dh encPt encT decT lam qep q
+    WOpLe (PrngG Pt) (prngTargetIface ℓ Pt)
       (dynBPrngU (Pt := Pt) ℓ C K Dh encPt encT decT lam qep q tL par t) :=
-  (dynSinglePair_B_prng_u (Pt := Pt) (ℓ := ℓ) C K defaultIdKey defaultIdKey Dh encPt encT decT lam qep q tL par t).wOpSamp_le K decT
-    (((v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C K defaultIdKey defaultIdKey Dh encPt encT decT lam qep q).2.2.2.2.2.2.2.2.2.2.1 tL htL par).2 t ht).1.1
-    (ratchetCostBudgetN_ge_linear q (qep + 1))
+  wOpSamp_of_pair C K Dh encPt encT decT lam
+    (dynSinglePair_B_prng_u C K defaultIdKey defaultIdKey Dh encPt encT decT lam qep q tL par t)
+    ((v1Bnd.2.2.2.2.2.2.2.2.2.2.1 tL htL par).2 t ht).1.1
 
 end QueryAndWOpSampBounds
 
-/-! ## §3. Standalone `LayoutOK` + `Δ` Lemmas AND 6-Tuple `NatCodecHolesRB` Closers -/
+section PrngEvalQOut
 
-section DynInitTransferHelpers
+variable {ℓ qep q : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+  (C : Crypto) (K : MlKem) (idA idB : IdentityKey) (Dh : DHFun (BitVec 256) Pt)
+  (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
+  (lam : Pt)
 
-private theorem env_lift1 {S : Sig} {Γ Δ : List (Ty S)} {a : Ty S} {ξ : ∀ ⦃u⦄, Var Γ u → Var Δ u}
-    {ρ₁ : Env Γ} {ρ₂ : Env Δ} (hρ : ∀ ⦃u⦄ (v : Var Γ u), ρ₂.get (ξ v) = ρ₁.get v) (x : a.denote) :
-    ∀ ⦃u⦄ (v : Var (a :: Γ) u), (Env.cons x ρ₂).get (liftRen ξ v) = (Env.cons x ρ₁).get v
-  | _, .zero => rfl | _, .succ v => hρ v
+set_option quotPrecheck false in
+local notation "PrngQOut" R:max X:max =>
+  IsQueryBoundP (CostedReduction.eval R (fun _ => X) ((idA, idB), ()))
+    (fun qy => qy.isRight = true) (min (2 + 2 * q) (q + 3))
 
-private theorem exprExtra_renameM {S : Sig} {O : Ops S} (E : ExtCode O)
-    {Γ Δ : List (Ty S)} (ξ : ∀ ⦃u⦄, Var Γ u → Var Δ u) {t : Ty S} (e : Expr O Γ t) (ρ₁ : Env Γ) (ρ₂ : Env Δ)
-    (hρ : ∀ ⦃u⦄ (v : Var Γ u), ρ₂.get (ξ v) = ρ₁.get v) : exprExtra E (e.renameM ξ) ρ₂ = exprExtra E e ρ₁ := by
-  induction e generalizing Δ with
-  | op _ a iha => simp only [Expr.renameM, exprExtra, iha ξ ρ₁ ρ₂ hρ, Expr.renameM_eval a hρ]
-  | letE a b iha ihb =>
-      simp only [Expr.renameM, exprExtra, iha ξ ρ₁ ρ₂ hρ, Expr.renameM_eval a hρ,
-        ihb (liftRen ξ) (.cons (a.eval ρ₁) ρ₁) (.cons (a.eval ρ₁) ρ₂) (env_lift1 hρ _)]
-  | caseOpt a n s iha ihn ihs =>
-      simp only [Expr.renameM, exprExtra, iha ξ ρ₁ ρ₂ hρ, Expr.renameM_eval a hρ]
-      cases a.eval ρ₁ with
-      | none => exact congrArg (_ + ·) (ihn ξ ρ₁ ρ₂ hρ)
-      | some x => exact congrArg (_ + ·) (ihs (liftRen ξ) (.cons x ρ₁) (.cons x ρ₂) (env_lift1 hρ x))
-  | caseSum a l r iha ihl ihr =>
-      simp only [Expr.renameM, exprExtra, iha ξ ρ₁ ρ₂ hρ, Expr.renameM_eval a hρ]
-      cases a.eval ρ₁ with
-      | inl x => exact congrArg (_ + ·) (ihl (liftRen ξ) (.cons x ρ₁) (.cons x ρ₂) (env_lift1 hρ x))
-      | inr y => exact congrArg (_ + ·) (ihr (liftRen ξ) (.cons y ρ₁) (.cons y ρ₂) (env_lift1 hρ y))
-  | findB _ l q ihl ihq | anyB _ l q ihl ihq | mapB _ l q ihl ihq =>
-      have hfn : (fun x => exprExtra E (q.renameM (liftRen ξ)) (.cons x ρ₂)) = (fun x => exprExtra E q (.cons x ρ₁)) :=
-        funext fun x => ihq (liftRen ξ) (.cons x ρ₁) (.cons x ρ₂) (env_lift1 hρ x)
-      simp only [Expr.renameM, exprExtra, ihl ξ ρ₁ ρ₂ hρ, Expr.renameM_eval l hρ, hfn]
-  | foldrB _ l z f ihl ihz ihf =>
-      have hfe : (fun x acc => (f.renameM (liftRen (liftRen ξ))).eval (.cons x (.cons acc ρ₂))) =
-          (fun x acc => f.eval (.cons x (.cons acc ρ₁))) :=
-        funext fun x => funext fun acc => Expr.renameM_eval f (env_lift1 (env_lift1 hρ acc) x)
-      have hfx : (fun x acc => exprExtra E (f.renameM (liftRen (liftRen ξ))) (.cons x (.cons acc ρ₂))) =
-          (fun x acc => exprExtra E f (.cons x (.cons acc ρ₁))) :=
-        funext fun x => funext fun acc => ihf (liftRen (liftRen ξ)) _ _ (env_lift1 (env_lift1 hρ acc) x)
-      simp only [Expr.renameM, exprExtra, ihl ξ ρ₁ ρ₂ hρ, ihz ξ ρ₁ ρ₂ hρ, Expr.renameM_eval l hρ, Expr.renameM_eval z hρ, hfe, hfx]
-  | ite c a b ihc iha ihb =>
-      simp only [Expr.renameM, exprExtra, ihc ξ ρ₁ ρ₂ hρ, iha ξ ρ₁ ρ₂ hρ, ihb ξ ρ₁ ρ₂ hρ]
-  | tset a b c iha ihb ihc =>
-      simp only [Expr.renameM, exprExtra, iha ξ ρ₁ ρ₂ hρ, ihb ξ ρ₁ ρ₂ hρ, ihc ξ ρ₁ ρ₂ hρ]
-  | add a b iha ihb | sub a b iha ihb | lt a b iha ihb | eqN a b iha ihb | and a b iha ihb
-  | pair a b iha ihb | cons a b iha ihb | take a b iha ihb | tget a b iha ihb | appendL _ a b iha ihb =>
-      simp only [Expr.renameM, exprExtra, iha ξ ρ₁ ρ₂ hρ, ihb ξ ρ₁ ρ₂ hρ]
-  | not a iha | fst a iha | snd a iha | inl a iha | inr a iha | some a iha | len a iha
-  | tconst a iha | mulK _ a iha | divK _ a iha | modK _ a iha =>
-      simp only [Expr.renameM, exprExtra, iha ξ ρ₁ ρ₂ hρ]
-  | var _ | unit | bool _ | nat _ | none | nil => rfl
+private theorem prng_eval_qOut_of
+    {R_dyn : CostedReduction (atomicFig8Ops ℓ Pt C Dh encPt encT lam)
+      (withAtomicSmp (prngTargetIface ℓ Pt)) (Fig8DFG Pt ℓ) (fig8SmCodecDF ℓ Pt)
+      (dynInTy .unit) .unit .bool .bool}
+    {R_cl : CostedReduction (atomicFig8Ops ℓ Pt C Dh encPt encT lam)
+      (withAtomicSmp (prngTargetIface ℓ Pt)) (Fig8DFG Pt ℓ) (fig8SmCodecDF ℓ Pt)
+      .unit .unit .bool .bool} {X : Fig8AdvDF Pt ℓ}
+    (hEv : R_dyn.eval (fun _ => X) ((idA, idB), ()) = R_cl.eval (fun _ => X) ())
+    (hQb : IsQueryBoundP ((fig8ToSessOps K decT R_cl).eval (fun _ => X) ())
+      (fun qy => qy.isRight = true) (min (2 + 2 * q) (q + 3))) : PrngQOut R_dyn X := by
+  rw [hEv]; rwa [fig8ToSessOps_eval] at hQb
 
-private theorem compXB_renameM {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I : Iface S T}
-    (A : AnsPred I) (E : ExtCode O) (EC : ExtCodeC O I)
-    {Γ : List (Ty S)} {t : Ty S} {c : Comp O I Γ t} {X : Env Γ → ℕ}
-    (h : CompXB A E EC c X) {Δ : List (Ty S)} (ξ : ∀ ⦃u⦄, Var Γ u → Var Δ u)
-    (pull : Env Δ → Env Γ) (hp : ∀ ρ₂ ⦃u⦄ (v : Var Γ u), ρ₂.get (ξ v) = (pull ρ₂).get v) :
-    CompXB A E EC (c.renameM ξ) (fun ρ₂ => X (pull ρ₂)) := by
-  induction h generalizing Δ with
-  | ret e X hle => exact .ret _ _ fun ρ₂ => by rw [exprExtra_renameM E ξ e _ _ (hp ρ₂)]; exact hle (pull ρ₂)
-  | bind c k X₁ X₂ X _ _ hle ihc ihk =>
-      refine .bind _ _ _ _ _ (ihc ξ pull hp) (ihk (liftRen ξ) (fun | .cons a ρ₂ => .cons a (pull ρ₂))
-        (fun | .cons a ρ₂ => env_lift1 (hp ρ₂) a)) fun ρ₂ => ⟨(hle (pull ρ₂)).1, fun x hx => ?_⟩
-      rw [wireEval_renameM c ξ (pull ρ₂) ρ₂ (hp ρ₂)] at hx; exact (hle (pull ρ₂)).2 x hx
-  | ite b c d X₁ X₂ X _ _ hle ihc ihd =>
-      exact .ite _ _ _ _ _ _ (ihc ξ pull hp) (ihd ξ pull hp) fun ρ₂ => by
-        rw [exprExtra_renameM E ξ b _ _ (hp ρ₂), Expr.renameM_eval b (hp ρ₂)]; exact hle (pull ρ₂)
-  | caseOpt e n s X₁ X₂ X _ _ hle ihn ihs =>
-      exact .caseOpt _ _ _ _ _ _ (ihn ξ pull hp)
-        (ihs (liftRen ξ) (fun | .cons a ρ₂ => .cons a (pull ρ₂)) (fun | .cons a ρ₂ => env_lift1 (hp ρ₂) a)) fun ρ₂ => by
-          rw [exprExtra_renameM E ξ e _ _ (hp ρ₂), Expr.renameM_eval e (hp ρ₂)]; simpa using hle (pull ρ₂)
-  | caseSum e l r X₁ X₂ X _ _ hle ihl ihr =>
-      exact .caseSum _ _ _ _ _ _
-        (ihl (liftRen ξ) (fun | .cons a ρ₂ => .cons a (pull ρ₂)) (fun | .cons a ρ₂ => env_lift1 (hp ρ₂) a))
-        (ihr (liftRen ξ) (fun | .cons a ρ₂ => .cons a (pull ρ₂)) (fun | .cons a ρ₂ => env_lift1 (hp ρ₂) a)) fun ρ₂ => by
-          rw [exprExtra_renameM E ξ e _ _ (hp ρ₂), Expr.renameM_eval e (hp ρ₂)]; simpa using hle (pull ρ₂)
-  | sample s e X hle =>
-      exact .sample s _ _ fun ρ₂ => by rw [exprExtra_renameM E ξ e _ _ (hp ρ₂), Expr.renameM_eval e (hp ρ₂)]; exact hle (pull ρ₂)
-  | query g e X hle =>
-      exact .query g _ _ fun ρ₂ => by rw [exprExtra_renameM E ξ e _ _ (hp ρ₂), Expr.renameM_eval e (hp ρ₂)]; exact hle (pull ρ₂)
-  | iter n e body Xb Mi X _ hMi hle ihb =>
-      refine .iter n _ _ _ (fun ρ₂ => Mi (pull ρ₂)) _
-        (ihb (liftRen ξ) (fun | .cons a ρ₂ => .cons a (pull ρ₂)) (fun | .cons a ρ₂ => env_lift1 (hp ρ₂) a))
-        (fun ρ₂ k hk a ha => ?_) (fun ρ₂ => by rw [exprExtra_renameM E ξ e _ _ (hp ρ₂)]; exact hle (pull ρ₂))
-      have hfn : (fun a => wireEval (body.renameM (liftRen ξ)) (.cons a ρ₂)) = (fun a => wireEval body (.cons a (pull ρ₂))) :=
-        funext fun a => wireEval_renameM body (liftRen ξ) _ _ (env_lift1 (hp ρ₂) a)
-      rw [Expr.renameM_eval e (hp ρ₂), hfn] at ha; exact hMi (pull ρ₂) k hk a ha
-  | findM K l p Xp X _ hle ihp =>
-      exact .findM K _ _ _ _ (ihp (liftRen ξ) (fun | .cons a ρ₂ => .cons a (pull ρ₂)) (fun | .cons a ρ₂ => env_lift1 (hp ρ₂) a))
-        fun ρ₂ => by rw [exprExtra_renameM E ξ l _ _ (hp ρ₂), Expr.renameM_eval l (hp ρ₂)]; exact hle (pull ρ₂)
-  | anyM K l p Xp X _ hle ihp =>
-      exact .anyM K _ _ _ _ (ihp (liftRen ξ) (fun | .cons a ρ₂ => .cons a (pull ρ₂)) (fun | .cons a ρ₂ => env_lift1 (hp ρ₂) a))
-        fun ρ₂ => by rw [exprExtra_renameM E ξ l _ _ (hp ρ₂), Expr.renameM_eval l (hp ρ₂)]; exact hle (pull ρ₂)
-  | mapM K l f Xf X _ hle ihf =>
-      exact .mapM K _ _ _ _ (ihf (liftRen ξ) (fun | .cons a ρ₂ => .cons a (pull ρ₂)) (fun | .cons a ρ₂ => env_lift1 (hp ρ₂) a))
-        fun ρ₂ => by rw [exprExtra_renameM E ξ l _ _ (hp ρ₂), Expr.renameM_eval l (hp ρ₂)]; exact hle (pull ρ₂)
-  | consumeFirstM K l p mk Xp X _ hle ihp =>
-      refine .consumeFirstM K _ _ (mk.renameM (liftRen ξ)) _ _
-        (ihp (liftRen ξ) (fun | .cons a r => .cons a (pull r)) (fun | .cons a r => env_lift1 (hp r) a)) fun ρ₂ => ?_
-      have hlEq : (fun x => Xp (.cons x (pull ρ₂)) + exprExtra E (mk.renameM (liftRen ξ)) (.cons x ρ₂)) =
-          (fun x => Xp (.cons x (pull ρ₂)) + exprExtra E mk (.cons x (pull ρ₂))) :=
-        funext fun x => congrArg (_ + ·) (exprExtra_renameM E (liftRen ξ) mk _ _ (env_lift1 (hp ρ₂) x))
-      simpa only [exprExtra_renameM E ξ l _ _ (hp ρ₂), Expr.renameM_eval l (hp ρ₂), hlEq] using hle (pull ρ₂)
-  | foldM K l z f Xf Mf X _ hMf hle ihf =>
-      refine .foldM K _ _ _ _ (fun ρ₂ => Mf (pull ρ₂)) _
-        (ihf (liftRen (liftRen ξ)) (fun | .cons x (.cons acc ρ₂) => .cons x (.cons acc (pull ρ₂)))
-          (fun | .cons x (.cons acc ρ₂) => env_lift1 (env_lift1 (hp ρ₂) acc) x))
-        (fun ρ₂ k hk x hx acc ha => ?_) (fun ρ₂ => by rw [exprExtra_renameM E ξ l _ _ (hp ρ₂), exprExtra_renameM E ξ z _ _ (hp ρ₂)]; exact hle (pull ρ₂))
-      have hfn : (fun x acc => wireEval (f.renameM (liftRen (liftRen ξ))) (.cons x (.cons acc ρ₂))) =
-          (fun x acc => wireEval f (.cons x (.cons acc (pull ρ₂)))) :=
-        funext fun x => funext fun acc => wireEval_renameM f (liftRen (liftRen ξ)) _ _ (env_lift1 (env_lift1 (hp ρ₂) acc) x)
-      rw [Expr.renameM_eval l (hp ρ₂)] at hx ha; rw [Expr.renameM_eval z (hp ρ₂), hfn] at ha; exact hMf (pull ρ₂) k hk x hx acc ha
+theorem dynBPrng2_eval_qOut (t : ℕ) (ht : t ∈ Finset.Ico 2 (qep + 1 + 2))
+    (X : Fig8AdvDF Pt ℓ) (hX : IsQueryBoundP X (fun qy => qy.isRight = true) q) :
+    PrngQOut (dynBPrng (Pt := Pt) ℓ C K Dh encPt encT decT lam qep q (some (t - 2)) t) X :=
+  prng_eval_qOut_of C K idA idB Dh encPt encT decT lam
+    (dynBPrng_eval ℓ C K idA idB Dh encPt encT decT lam qep q (some (t - 2)) t (fun _ => X))
+    ((outerDFQOutBounds_clamped (Pt := Pt) ℓ 0 C K idA idB Dh encPt encT decT lam qep q).B_prng2
+      t ht X (df0_of_isQueryBoundP hX))
 
-private def sessIdKeyLitExpr (ℓ : ℕ) {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt) (idK : IdentityKey) :
-    Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) [.unit] IdKey :=
-  inlOpsE (inlOpsE (idKeyLitExpr ℓ Pt C Dh encPt encT lam (Γ := [.unit]) idK))
+theorem dynBPrng3_eval_qOut (t : ℕ) (ht : t ∈ Finset.Ico 3 (qep + 1 + 2))
+    (X : Fig8AdvDF Pt ℓ) (hX : IsQueryBoundP X (fun qy => qy.isRight = true) q) :
+    PrngQOut (dynBPrng (Pt := Pt) ℓ C K Dh encPt encT decT lam qep q (some (t - 3)) t) X :=
+  prng_eval_qOut_of C K idA idB Dh encPt encT decT lam
+    (dynBPrng_eval ℓ C K idA idB Dh encPt encT decT lam qep q (some (t - 3)) t (fun _ => X))
+    ((outerDFQOutBounds_clamped (Pt := Pt) ℓ 0 C K idA idB Dh encPt encT decT lam qep q).B_prng3
+      t ht X (df0_of_isQueryBoundP hX))
 
-private theorem sessIdKeyLitExpr_cost (ℓ : ℕ) {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes) (encT : Pt → PublicKey)
-    (decT : PublicKey → Option Pt) (lam : Pt) (idK : IdentityKey) :
-    (sessIdKeyLitExpr ℓ (Pt := Pt) C K Dh encPt encT decT lam idK).cost = 98 := by
-  dsimp only [sessIdKeyLitExpr]; rw [inlOpsE_cost, inlOpsE_cost, idKeyLitExpr_cost]
+theorem dynBPrngU_eval_qOut (tL : Option ℕ)
+    (htL : tL ∈ admissibleLastLeakGuesses 4 (qep + 1 + 1)) (par : Bool)
+    (t : ℕ) (ht : t ∈ Finset.Ico (healEpoch tL) (qep + 1 + 2))
+    (X : Fig8AdvDF Pt ℓ) (hX : IsQueryBoundP X (fun qy => qy.isRight = true) q) :
+    PrngQOut (dynBPrngU (Pt := Pt) ℓ C K Dh encPt encT decT lam qep q tL par t) X :=
+  prng_eval_qOut_of C K idA idB Dh encPt encT decT lam
+    (dynBPrngU_eval ℓ C K idA idB Dh encPt encT decT lam qep q tL par t (fun _ => X))
+    ((outerDFQOutBounds_clamped (Pt := Pt) ℓ 0 C K idA idB Dh encPt encT decT lam qep q).B_prng_u
+      tL htL par t ht X (df0_of_isQueryBoundP hX))
 
-private theorem sessIdKeyLitExpr_eval (ℓ : ℕ) {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes) (encT : Pt → PublicKey)
-    (decT : PublicKey → Option Pt) (lam : Pt) (idK : IdentityKey) (ρ : Env [.unit]) :
-    (sessIdKeyLitExpr ℓ (Pt := Pt) C K Dh encPt encT decT lam idK).eval ρ = idK := by
-  dsimp only [sessIdKeyLitExpr]; rw [inlOpsE_eval, inlOpsE_eval, idKeyLitExpr_eval]
+end PrngEvalQOut
 
-private theorem reSampR_fig8_hdl_fin_eq {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt]
-    [Zero Pt] [SampleableType Pt] (hw0 : 0 < w) {ιW : Type} {W : OracleSpec ιW}
-    (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
-    (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt) (I : Iface (atomicSig ℓ Pt) (unifSpec + W))
-    {κ : Type} {G : OracleSpec κ} {Cd : GameCodec (atomicSig ℓ Pt) G} {σ : Ty (atomicSig ℓ Pt)}
-    (c_init₁ : Comp (atomicFig8Ops ℓ Pt C Dh encPt encT lam) (withAtomicSmp I) [dynInTy .unit] (.prod .unit σ))
-    (c_init₂ : Comp (atomicFig8Ops ℓ Pt C Dh encPt encT lam) (withAtomicSmp I) [.unit] (.prod .unit σ))
-    (hdl : Comp (atomicFig8Ops ℓ Pt C Dh encPt encT lam) (withAtomicSmp I) [σ, Cd.Q] (.prod Cd.R σ))
-    (fin : Comp (atomicFig8Ops ℓ Pt C Dh encPt encT lam) (withAtomicSmp I) [σ, .bool] .bool) :
-    let f := sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0
-    (reSampR f (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I (fig8ToSessOps K decT (⟨σ, c_init₁, hdl, fin⟩ :
-          CostedReduction (atomicFig8Ops ℓ Pt C Dh encPt encT lam) (withAtomicSmp I) G Cd (dynInTy .unit) .unit .bool .bool)))).handle =
-    (reSampR f (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I (fig8ToSessOps K decT (⟨σ, c_init₂, hdl, fin⟩ :
-          CostedReduction (atomicFig8Ops ℓ Pt C Dh encPt encT lam) (withAtomicSmp I) G Cd .unit .unit .bool .bool)))).handle ∧
-    (reSampR f (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I (fig8ToSessOps K decT (⟨σ, c_init₁, hdl, fin⟩ :
-          CostedReduction (atomicFig8Ops ℓ Pt C Dh encPt encT lam) (withAtomicSmp I) G Cd (dynInTy .unit) .unit .bool .bool)))).finish =
-    (reSampR f (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I (fig8ToSessOps K decT (⟨σ, c_init₂, hdl, fin⟩ :
-          CostedReduction (atomicFig8Ops ℓ Pt C Dh encPt encT lam) (withAtomicSmp I) G Cd .unit .unit .bool .bool)))).finish := ⟨rfl, rfl⟩
+/-! ## §3. Shared Abstract `NatCodecHolesRB`, `DynSinglePair` Init Transfer, & 6-Tuples -/
 
-private theorem dynPureAuxInit_lifted_cost_le {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt]
-    [Zero Pt] [SampleableType Pt] (hw0 : 0 < w) {ιW : Type} {W : OracleSpec ιW}
-    {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt} {encPt : Pt → Bytes}
-    {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt} {I : Iface (atomicSig ℓ Pt) (unifSpec + W)}
-    {κ : Type} {G : OracleSpec κ} {Cd : GameCodec (atomicSig ℓ Pt) G} {idA idB : IdentityKey}
-    {R_def R_id : CostedReduction (atomicFig8Ops ℓ Pt C Dh encPt encT lam) (withAtomicSmp I) G Cd .unit .unit .bool .bool}
-    (hp : DynSinglePair idA idB R_def R_id) {cap : ℕ} (hCap : 8 ≤ cap) (hCost :
-      let f := sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0
-      let R_re := reSampR f (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I (fig8ToSessOps K decT R_id))
-      R_re.init.cost ≤ cap ∧ R_re.handle.cost ≤ cap ∧ R_re.finish.cost ≤ cap) :
-    let f := sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0
-    let R_dyn_re := reSampR f (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I (fig8ToSessOps K decT (dynFig8SingleRed R_def)))
-    R_dyn_re.init.cost ≤ cap ∧ R_dyn_re.handle.cost ≤ cap ∧ R_dyn_re.finish.cost ≤ cap := by
-  intro f R_dyn_re
-  cases hp with
-  | splitTail σ tail hdl fin =>
-      have hHF := reSampR_fig8_hdl_fin_eq hw0 C K Dh encPt encT decT lam I
-        (dynPureAuxInit (.bind (.ret (.pair .unit (.pair (idKeyLitExpr ℓ Pt C Dh encPt encT lam defaultIdKey)
-          (idKeyLitExpr ℓ Pt C Dh encPt encT lam defaultIdKey)))) tail))
-        (.bind (.ret (.pair .unit (.pair (idKeyLitExpr ℓ Pt C Dh encPt encT lam idA)
-          (idKeyLitExpr ℓ Pt C Dh encPt encT lam idB)))) tail) hdl fin
-      refine ⟨?_,
-        by dsimp only [R_dyn_re, dynFig8SingleRed, mkInitOnlyDynRed]; rw [hHF.1]; exact hCost.2.1,
-        by dsimp only [R_dyn_re, dynFig8SingleRed, mkInitOnlyDynRed]; rw [hHF.2]; exact hCost.2.2⟩
-      let tail_re := liftReC C K Dh encPt encT decT lam I hw0 tail
-      have hRenEq := liftReC_renameM C K Dh encPt encT decT lam I hw0 (auxTailRen (c := dynInTy .unit)) tail
-      have hIdInit : (Comp.bind (.ret (.pair .unit (.pair (sessIdKeyLitExpr ℓ C K Dh encPt encT decT lam idA)
-          (sessIdKeyLitExpr ℓ C K Dh encPt encT decT lam idB)))) tail_re).cost ≤ cap := hCost.1
-      change (Comp.bind (.ret (.pair .unit (.fst .v0))) (.bind (.ret .unit)
-        (liftReC C K Dh encPt encT decT lam I hw0 (tail.renameM (auxTailRen (c := dynInTy .unit)))))).cost ≤ cap
-      rw [hRenEq]; have hca := sessIdKeyLitExpr_cost ℓ (Pt := Pt) C K Dh encPt encT decT lam idA
-      have hcb := sessIdKeyLitExpr_cost ℓ (Pt := Pt) C K Dh encPt encT decT lam idB
-      simp only [tail_re, Comp.cost, Expr.cost, Expr.v0, Comp.renameM_cost, hca, hcb] at hIdInit ⊢; omega
-  | dummyRet hdl fin _ _ =>
-      have hHF := reSampR_fig8_hdl_fin_eq hw0 C K Dh encPt encT decT lam I
-        (dynPureAuxInit (.ret (.pair .unit .unit))) (.ret (.pair .unit .unit)) hdl fin
-      refine ⟨?_,
-        by dsimp only [R_dyn_re, dynFig8SingleRed, mkInitOnlyDynRed]; rw [hHF.1]; exact hCost.2.1,
-        by dsimp only [R_dyn_re, dynFig8SingleRed, mkInitOnlyDynRed]; rw [hHF.2]; exact hCost.2.2⟩
-      change (Comp.bind (.ret (.snd .v0)) (.ret (.pair .unit .unit)) : Comp (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) _ _ _).cost ≤ cap
-      dsimp only [Comp.cost, Expr.cost, Expr.v0]; omega
-
-private theorem compNodes_dynPureAuxInit_le {ℓ : ℕ} {Pt : Type}
-    {O : Ops (atomicSig ℓ Pt)} {ι : Type} {T : OracleSpec ι} {I : Iface (atomicSig ℓ Pt) T}
-    {t : Ty (atomicSig ℓ Pt)} (c : Comp O I [.unit] t) : compNodes (dynPureAuxInit c) ≤ compNodes c + 9 := by
-  have hERen : ∀ {Γ Δ : List (Ty (atomicSig ℓ Pt))} (ξ : ∀ ⦃u⦄, Var Γ u → Var Δ u) {t'} (e : Expr O Γ t'), exprNodes (e.renameM ξ) = exprNodes e := by
-    intro _ Δ _ _ e; induction e generalizing Δ <;> simp only [Expr.renameM, exprNodes, *]
-  have hRen : ∀ {Γ Δ : List (Ty (atomicSig ℓ Pt))} (ξ : ∀ ⦃u⦄, Var Γ u → Var Δ u) {t'} (cm : Comp O I Γ t'), compNodes (cm.renameM ξ) = compNodes cm := by
-    intro _ Δ _ _ cm; induction cm generalizing Δ <;> (dsimp only [Comp.renameM, compNodes]; repeat rw [hERen]) <;> simp only [*]
-  cases c with
-  | bind c₁ tail =>
-    cases c₁ with
-    | ret _ => dsimp only [dynPureAuxInit]; unfold dynPureAuxBind; split <;> (simp only [compNodes, exprNodes, Expr.v0, hRen]; omega)
-    | _ => simp only [dynPureAuxInit, compNodes, exprNodes, Expr.v0, hRen]; omega
-  | _ => simp only [dynPureAuxInit, compNodes, exprNodes, Expr.v0, hRen]; omega
-
-private theorem compXB_inv_bind {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
-    {I : Iface S T} {A : AnsPred I} {E : ExtCode O} {EC : ExtCodeC O I}
-    {Γ : List (Ty S)} {a b : Ty S} {c : Comp O I Γ a} {k : Comp O I (a :: Γ) b}
-    {X : Env Γ → ℕ} (h : CompXB A E EC (.bind c k) X) :
-    ∃ (X₁ : Env Γ → ℕ) (X₂ : Env (a :: Γ) → ℕ), CompXB A E EC k X₂ ∧
-      ∀ ρ, X₁ ρ ≤ X ρ ∧ ∀ x ∈ gsupp I A (wireEval c ρ), X₁ ρ + X₂ (.cons x ρ) ≤ X ρ := by
-  cases h with | bind _ _ X₁ X₂ _ _ hk hle => exact ⟨X₁, X₂, hk, hle⟩
-
-private def auxPull {S : Sig} {a b c : Ty S} (ρ : Env [b, a, c]) : Env [a, b] :=
-  .cons (ρ.get (.succ .zero)) (.cons (ρ.get .zero) .nil)
-
-private theorem auxPull_get {ℓ : ℕ} {Pt : Type} {a b c : Ty (atomicSig ℓ Pt)} (ρ : Env [b, a, c])
-    ⦃u : Ty (atomicSig ℓ Pt)⦄ (v : Var [a, b] u) : ρ.get (auxTailRen (c := c) v) = (auxPull ρ).get v := by
-  cases v with | zero => rfl | succ v => cases v with | zero => rfl | succ w => nomatch w
-
-section AutoVars
-
-variable {ℓ : ℕ} {w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-  {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt} {encPt : Pt → Bytes} {encT : Pt → PublicKey}
-  {decT : PublicKey → Option Pt} {lam : Pt} {ιW : Type} {W : OracleSpec ιW}
-  {I : Iface (atomicSig ℓ Pt) (unifSpec + W)}
-
-local notation "sBaseI" => sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I
-local notation "sReFn" => sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w
-local notation "lRC" => liftReC C K Dh encPt encT decT lam
-local notation "aSessOps" => atomicSessionOps ℓ Pt C K Dh encPt encT decT lam
-local notation "aFig8Ops" => atomicFig8Ops ℓ Pt C Dh encPt encT lam
-local notation "sSig" => atomicSig ℓ Pt
-local notation "sEnc" => aEnc ℓ Pt
-
-private theorem dynDummyRet_init_transfer
-    (hw0 : 0 < w) {κ : Type} {G : OracleSpec κ} {Cd : GameCodec (sSig) G}
-    {Ans : AnsPred (reSampI (sBaseI) (sReFn hw0))} {qc : QueryCode (sBaseI)} (idA idB : IdentityKey)
-    (hdl : Comp (aFig8Ops) (withAtomicSmp I) [.unit, Cd.Q] (.prod Cd.R .unit))
-    (fin : Comp (aFig8Ops) (withAtomicSmp I) [.unit, .bool] .bool) (xI : ℕ) :
-    let f := sReFn hw0
-    let E_sess := sessPureExtCode ℓ Pt C K Dh encPt encT decT lam w
-    let EC_re := reSampEC f (sessBaseExtCodeC w hw0 qc)
-    let R₀ : CostedReduction (aFig8Ops) (withAtomicSmp I) G Cd .unit .unit .bool .bool := ⟨.unit, .ret (.pair .unit .unit), hdl, fin⟩
-    let R_dyn_re := reSampR f (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I (fig8ToSessOps K decT (dynFig8SingleRed R₀)))
-    let R_id_re := reSampR f (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I (fig8ToSessOps K decT R₀))
-    ∃ hσ : (dynFig8SingleRed R₀).σ = R₀.σ,
-      (dynFig8SingleRed R₀).handle = hσ ▸ R₀.handle ∧ (dynFig8SingleRed R₀).finish = hσ ▸ R₀.finish ∧
-      HEq (wireEval R_dyn_re.init (.cons ((idA, idB), ()) .nil)) (wireEval R_id_re.init (.cons () .nil)) ∧
-      compFitsW w (sEnc) Ans R_dyn_re.init (.cons ((idA, idB), ()) .nil) ∧
-      (∃ X', CompXB Ans E_sess EC_re R_dyn_re.init X' ∧ X' (.cons ((idA, idB), ()) .nil) ≤ xI) := by
-  intro f E_sess EC_re R₀ R_dyn_re R_id_re
-  let c_dyn_re : Comp aSessOps (reSampI sBaseI f) [dynInTy .unit] (.prod .unit .unit) := .bind (.ret (.snd .v0)) (.ret (.pair .unit .unit))
-  let c_id_re : Comp aSessOps (reSampI sBaseI f) [.unit] (.prod .unit .unit) := .ret (.pair .unit .unit)
-  refine ⟨rfl, rfl, rfl, ?_, ?_, ?_⟩
-  · apply heq_of_eq; change wireEval c_dyn_re _ = wireEval c_id_re _; dsimp only [c_dyn_re, c_id_re, wireEval, Expr.eval, Expr.v0]; rw [pure_bind]
-  · change compFitsW w sEnc Ans c_dyn_re _; exact ⟨trivial, fun x _ => by cases x; exact ⟨trivial, trivial, trivial⟩⟩
-  · change ∃ X', CompXB Ans E_sess EC_re c_dyn_re X' ∧ _
-    exact ⟨fun _ => 0, .bind _ _ (fun _ => 0) (fun _ => 0) (fun _ => 0) (.ret (.snd .v0) _ fun _ => le_rfl)
-      (.ret (.pair .unit .unit) _ fun _ => le_rfl) (fun _ => ⟨le_rfl, fun _ _ => le_rfl⟩), Nat.zero_le xI⟩
-
-private theorem dynSinglePair_init_transfer
-    (hw0 : 0 < w) (hw64 : 64 ≤ w) {κ : Type} {G : OracleSpec κ} {Cd : GameCodec (sSig) G}
-    {Ans : AnsPred (reSampI (sBaseI) (sReFn hw0))} {qc : QueryCode (sBaseI)} {idA idB : IdentityKey}
-    {R_def R_id : CostedReduction (aFig8Ops) (withAtomicSmp I) G Cd .unit .unit .bool .bool}
-    (hp : DynSinglePair idA idB R_def R_id) {xI : ℕ}
-    (hFitsId : compFitsW w (sEnc) Ans (reSampR (sReFn hw0) (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I (fig8ToSessOps K decT R_id))).init (.cons () .nil))
-    (hXId : ∃ X, CompXB Ans (sessPureExtCode ℓ Pt C K Dh encPt encT decT lam w) (reSampEC (sReFn hw0) (sessBaseExtCodeC w hw0 qc))
-      (reSampR (sReFn hw0) (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I (fig8ToSessOps K decT R_id))).init X ∧ X (.cons () .nil) ≤ xI) :
-    let f := sReFn hw0
-    let E_sess := sessPureExtCode ℓ Pt C K Dh encPt encT decT lam w
-    let EC_re := reSampEC f (sessBaseExtCodeC w hw0 qc)
-    let R_dyn_re := reSampR f (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I (fig8ToSessOps K decT (dynFig8SingleRed R_def)))
-    let R_id_re := reSampR f (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I (fig8ToSessOps K decT R_id))
-    ∃ hσ : (dynFig8SingleRed R_def).σ = R_id.σ,
-      (dynFig8SingleRed R_def).handle = hσ ▸ R_id.handle ∧ (dynFig8SingleRed R_def).finish = hσ ▸ R_id.finish ∧
-      HEq (wireEval R_dyn_re.init (.cons ((idA, idB), ()) .nil)) (wireEval R_id_re.init (.cons () .nil)) ∧
-      compFitsW w (sEnc) Ans R_dyn_re.init (.cons ((idA, idB), ()) .nil) ∧
-      (∃ X', CompXB Ans E_sess EC_re R_dyn_re.init X' ∧ X' (.cons ((idA, idB), ()) .nil) ≤ xI) := by
-  intro f E_sess EC_re R_dyn_re R_id_re
-  cases hp with
-  | splitTail σ tail hdl fin =>
-      let tail_re := lRC I hw0 tail
-      have hRenEq := liftReC_renameM C K Dh encPt encT decT lam I hw0 (auxTailRen (c := dynInTy .unit)) tail
-      let c_id_re : Comp aSessOps (reSampI sBaseI f) [.unit] (.prod .unit σ) :=
-        .bind (.ret (.pair .unit (.pair (sessIdKeyLitExpr ℓ C K Dh encPt encT decT lam idA) (sessIdKeyLitExpr ℓ C K Dh encPt encT decT lam idB)))) tail_re
-      let c_dyn_re0 : Comp aSessOps (reSampI sBaseI f) [dynInTy .unit] (.prod .unit σ) :=
-        .bind (.ret (.pair .unit (.fst .v0))) (.bind (.ret .unit) (lRC I hw0 (tail.renameM (auxTailRen (c := dynInTy .unit)))))
-      let c_dyn_re : Comp aSessOps (reSampI sBaseI f) [dynInTy .unit] (.prod .unit σ) :=
-        .bind (.ret (.pair .unit (.fst .v0))) (.bind (.ret .unit) (tail_re.renameM (auxTailRen (c := dynInTy .unit))))
-      have hcDynEq : c_dyn_re0 = c_dyn_re := congrArg (fun k => Comp.bind (.ret (.pair .unit (.fst .v0))) (.bind (.ret .unit) k)) hRenEq
-      have heA := sessIdKeyLitExpr_eval ℓ (Pt := Pt) C K Dh encPt encT decT lam idA (.cons () .nil)
-      have heB := sessIdKeyLitExpr_eval ℓ (Pt := Pt) C K Dh encPt encT decT lam idB (.cons () .nil)
-      have hMem : (((), (idA, idB)) : (Ty.prod .unit (IdsT ℓ Pt)).denote) ∈ gsupp _ Ans (wireEval (.ret (.pair .unit
-            (.pair (sessIdKeyLitExpr ℓ C K Dh encPt encT decT lam idA) (sessIdKeyLitExpr ℓ C K Dh encPt encT decT lam idB)))) (.cons () .nil)) := by
-        simp [wireEval, Expr.eval, heA, heB, gsupp]
-      refine ⟨rfl, rfl, rfl, ?_, ?_, ?_⟩
-      · apply heq_of_eq; change wireEval c_dyn_re0 _ = wireEval c_id_re _; rw [hcDynEq]
-        dsimp only [c_dyn_re, c_id_re]; simp only [wireEval, Expr.eval, Expr.v0, heA, heB, pure_bind]
-        exact wireEval_renameM tail_re (auxTailRen (c := dynInTy .unit)) _ _ (auxPull_get _)
-      · have hFitsId' : compFitsW w sEnc Ans c_id_re (.cons () .nil) := hFitsId
-        change compFitsW w sEnc Ans c_dyn_re0 _; rw [hcDynEq]
-        have hTailFits : compFitsW w sEnc Ans tail_re (.cons ((), (idA, idB)) (.cons () .nil)) := (hFitsId'.2 _ hMem).2
-        refine ⟨⟨trivial, trivial⟩, fun x hx => ?_⟩
-        have hxEq : x = ((), (idA, idB)) := by simpa [wireEval, Expr.eval, Expr.v0, gsupp] using hx
-        subst hxEq; refine ⟨⟨trivial, valFitsW_idsT (by omega) idA idB⟩, trivial, fun y _ => ?_⟩
-        cases y; exact ⟨trivial, (compFitsW_renameM w sEnc Ans tail_re (auxTailRen (c := dynInTy .unit)) _ _ (auxPull_get _)).mpr hTailFits⟩
-      · obtain ⟨X, hX0, hb⟩ := hXId
-        have hX : CompXB Ans E_sess EC_re (.bind (.ret (.pair .unit
-            (.pair (sessIdKeyLitExpr ℓ C K Dh encPt encT decT lam idA)
-              (sessIdKeyLitExpr ℓ C K Dh encPt encT decT lam idB)))) tail_re) X := hX0
-        obtain ⟨X₁, X₂, hk, hle⟩ := compXB_inv_bind hX
-        have hSumLe : X₁ (.cons () .nil) + X₂ (.cons ((), (idA, idB)) (.cons () .nil)) ≤ xI := ((hle (.cons () .nil)).2 _ hMem).trans hb
-        have hkRen := compXB_renameM Ans E_sess EC_re hk (auxTailRen (c := dynInTy .unit)) auxPull auxPull_get
-        let auxIn : Env [.prod .unit (IdsT ℓ Pt), dynInTy .unit] → ℕ := fun ρ => X₂ (.cons (ρ.get .zero) (.cons () .nil))
-        let auxOut : Env [dynInTy .unit] → ℕ := fun ρ => X₂ (.cons ((), (ρ.get .zero).1) (.cons () .nil))
-        have hcIn : CompXB Ans E_sess EC_re (.bind (.ret .unit) (tail_re.renameM (auxTailRen (c := dynInTy .unit)))) auxIn :=
-          .bind _ _ (fun _ => 0) _ _ (.ret .unit _ fun _ => le_rfl) hkRen (fun _ => ⟨Nat.zero_le _, fun y _ => by cases y; exact (Nat.zero_add _).le⟩)
-        change ∃ X', CompXB Ans E_sess EC_re c_dyn_re0 X' ∧ _; rw [hcDynEq]
-        exact ⟨auxOut, .bind _ _ (fun _ => 0) _ _ (.ret (.pair .unit (.fst .v0)) _ fun _ => le_rfl) hcIn
-          (fun ρ => ⟨Nat.zero_le _, fun x hx => by
-            have hxEq : x = ((), (ρ.get .zero).1) := by simpa [wireEval, Expr.eval, Expr.v0, gsupp] using hx
-            subst hxEq; exact (Nat.zero_add _).le⟩),
-          by change X₂ (.cons ((), (idA, idB)) (.cons () .nil)) ≤ xI; omega⟩
-  | dummyRet hdl fin _ _ => exact dynDummyRet_init_transfer hw0 idA idB hdl fin xI
-
-end AutoVars
-
-end DynInitTransferHelpers
-
-/-- `Fig8DFROutBound` and `Fig8ROutBound` coincide identically on `(fig8SmCodecDF ℓ Pt).R.denote`. -/
-theorem fig8DFROutBound_iff_fig8ROutBound {ℓ : ℕ} {Pt : Type} [BitCodec Pt] {w n q : ℕ}
-    (r : (fig8SmCodecDF ℓ Pt).R.denote) : Fig8DFROutBound (ℓ := ℓ) (Pt := Pt) w n q r ↔
+/-- `Fig8DFROutBound` and `Fig8ROutBound` coincide identically. -/
+theorem fig8DFROutBound_iff_fig8ROutBound {ℓ : ℕ} {Pt : Type} [BitCodec Pt]
+    {w n q : ℕ} (r : (fig8SmCodecDF ℓ Pt).R.denote) :
+    Fig8DFROutBound (ℓ := ℓ) (Pt := Pt) w n q r ↔
       Fig8ROutBound (ℓ := ℓ) (Pt := Pt) w n q r := by
   rcases r with ct? | (rr? | st?) <;> exact Iff.rfl
 
-/-- **Zero-walk `DFSimPkg → NatCodecHolesRB + outMatch + InvN-free step/fin` assembly for
-`dynFig8SingleRed R_def`**. -/
-theorem dynDFSimPkg_to_natCodecHolesRB_with_outMatch {ℓ w : ℕ} {Pt : Type} [BitCodec Pt]
-    [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt] (hw64 : 64 ≤ w) (hw192 : w ≤ 192)
+section AbstractNatCodec
+
+variable {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+  {ιW : Type} {W : OracleSpec ιW}
+  {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
+  {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
+  {I : Iface (atomicSig ℓ Pt) (unifSpec + W)}
+
+local notation "sBase" => sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I
+local notation "sReFn" hw0:max => sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0
+local notation "J_re" hw0:max => reSampI sBase (sReFn hw0)
+local notation "E_s" => sessPureExtCode ℓ Pt C K Dh encPt encT decT lam w
+local notation "EC_re" hw0:max qc:max => reSampEC (sReFn hw0) (sessBaseExtCodeC w hw0 qc)
+set_option quotPrecheck false in
+local notation "qDF" => (fig8SmCodecDF ℓ Pt).qenc
+
+/-- **Shared `NatCodecHolesRB` + 6-tuple assembly from an abstract `R_re`**, reused by
+both `OuterDFDynSingleHoles` and `OuterDFDynFsHoles`. -/
+theorem natCodecHolesRB_df_of_abstract_R_re [BitCodec W.Domain]
+    [BitCodec (Σ t : W.Domain, W.Range t)] (hWin : RAMWordWindow w)
     (hLawfulPt : LawfulBitCodec Pt) (hPt : ∀ p : Pt, (BitCodec.encode p).length = ptBitsOf Pt)
-    {ιW : Type} {W : OracleSpec ιW} [BitCodec W.Domain] [BitCodec (Σ t : W.Domain, W.Range t)] [OracleRangeCodec W]
-    {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
-    {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
-    {I : Iface (atomicSig ℓ Pt) (unifSpec + W)} (hI : WireBij W I) {n q tD tS FB HB dst xI xS xF Δ qFuel : ℕ}
-    {Ans : AnsPred (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
-      (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w (by omega)))}
-    {qc : QueryCode (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)} {Q_in : (Fig8DFG Pt ℓ).Domain → Prop}
-    (idA idB : IdentityKey)
-    (R_def R_id : CostedReduction (atomicFig8Ops ℓ Pt C Dh encPt encT lam) (withAtomicSmp I)
-      (Fig8DFG Pt ℓ) (fig8SmCodecDF ℓ Pt) .unit .unit .bool .bool)
-    (hpPair : DynSinglePair idA idB R_def R_id)
-    (pkg : DFSimPkg C K Dh encPt encT decT lam I w (by omega) n q Ans qc Q_in qFuel xI xS xF R_id) (_hxI3 : 3 ≤ xI)
-    (hGen :
-      let hw0 : 0 < w := by omega
-      let f := sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0
-      let J_re := reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I) f
+    (hI : WireBij W I) {n q tD tS FB HB dst xI xS xF Δ qFuel : ℕ}
+    {Ans : AnsPred (J_re (pos_of_ramWordWindow hWin))} (qc : QueryCode sBase)
+    {Q_in : (Fig8DFG Pt ℓ).Domain → Prop} (idA idB : IdentityKey)
+    (R_re : CostedReduction (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
+      (J_re (pos_of_ramWordWindow hWin)) (Fig8DFG Pt ℓ) (fig8SmCodecDF ℓ Pt)
+      (dynInTy .unit) .unit .bool .bool)
+    (Reach_dyn : ℕ → R_re.σ.denote → Prop)
+    (hGen : let hw0 := pos_of_ramWordWindow hWin
       let BR := sessReSampWireBij ℓ Pt W C K Dh encPt encT decT lam I w hw0 hI
-      @RedGenOK1 _ (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) _ _ J_re _ _ _ _ _ _ _
-        BR.domCodec BR.pairCodec 35 w RAMMacros.none (aEnc ℓ Pt) Ans
-        (sessPureExtCode ℓ Pt C K Dh encPt encT decT lam w)
-        (reSampEC f (sessBaseExtCodeC w hw0 qc))
-        (reSampR f (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I (fig8ToSessOps K decT (dynFig8SingleRed R_def)))))
-    (hQin : ∀ t, Q_in t → natFieldsFit w (fig8SmCodecDF ℓ Pt).Q (fig8SmCodecDF ℓ Pt).qenc t ∧ (BitCodec.encode t).length ≤ sessQueryMaxF8 ℓ n)
-    (hQMaxFit : Fits w (sessQueryMaxF8 ℓ n)) (htD : dfStepTD ℓ w n ≤ tD) (htS_min : 142 ≤ tS)
-    (htS : 0 < qFuel → dfStepTS ℓ w n q ≤ tS) (hLay :
-      let hw0 : 0 < w := by omega
-      let f := sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0
-      let E_sess := sessPureExtCode ℓ Pt C K Dh encPt encT decT lam w
-      let EC_re := reSampEC f (sessBaseExtCodeC w hw0 qc)
-      let R_re := reSampR f (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I (fig8ToSessOps K decT (dynFig8SingleRed R_def)))
-      LayoutOK FB HB dst (compReq E_sess EC_re R_re.init) ∧
-      LayoutOK FB HB dst (compReq E_sess EC_re R_re.handle) ∧
-      LayoutOK FB HB dst (compReq E_sess EC_re R_re.finish) ∧ sessQueryMaxF8 ℓ n + 4 ≤ HB)
-    (hWidth : Fits w (Hmax HB Δ qFuel + tS)) (hΔ :
-      let hw0 : 0 < w := by omega
-      let f := sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0
-      let R_re := reSampR f (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I (fig8ToSessOps K decT (dynFig8SingleRed R_def)))
-      tD + (35 * R_re.init.cost + xI) ≤ Δ ∧ tD + (35 * R_re.handle.cost + xS) ≤ Δ ∧ tD + (35 * R_re.finish.cost + xF) ≤ Δ) :
-    let hw0 : 0 < w := by omega
-    let J := sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I
-    let f := sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0
-    let J_re := reSampI J f
+      @RedGenOK1 _ _ _ _ (J_re hw0) _ _ _ _ _ _ _ BR.domCodec BR.pairCodec 35 w
+        RAMMacros.none (aEnc ℓ Pt) Ans E_s (EC_re hw0 qc) R_re)
+    (hQin : ∀ t, Q_in t → natFieldsFit w (fig8SmCodecDF ℓ Pt).Q qDF t ∧
+      (BitCodec.encode t).length ≤ sessQueryMaxF8 ℓ n)
+    (hQMaxFit : Fits w (sessQueryMaxF8 ℓ n)) (htD : dfStepTD ℓ w n ≤ tD)
+    (htS_min : 142 ≤ tS) (htS : 0 < qFuel → dfStepTS ℓ w n q ≤ tS)
+    (hLayI : LayoutOK FB HB dst (compReq E_s (EC_re (pos_of_ramWordWindow hWin) qc) R_re.init))
+    (hLayS : LayoutOK FB HB dst (compReq E_s (EC_re (pos_of_ramWordWindow hWin) qc) R_re.handle))
+    (hLayF : LayoutOK FB HB dst (compReq E_s (EC_re (pos_of_ramWordWindow hWin) qc) R_re.finish))
+    (hHBq : sessQueryMaxF8 ℓ n + 4 ≤ HB)
+    (hWidth : Fits w (Hmax HB Δ qFuel + tS))
+    (hΔI : tD + (35 * R_re.init.cost + xI) ≤ Δ)
+    (hΔS : tD + (35 * R_re.handle.cost + xS) ≤ Δ)
+    (hΔF : tD + (35 * R_re.finish.cost + xF) ≤ Δ)
+    (hXInit : ∃ XI, CompXB Ans E_s (EC_re (pos_of_ramWordWindow hWin) qc) R_re.init XI ∧
+      XI (.cons ((idA, idB), ()) .nil) ≤ xI)
+    (hXStep : ∃ XS, CompXB Ans E_s (EC_re (pos_of_ramWordWindow hWin) qc) R_re.handle XS ∧
+      ∀ k tq s, k < qFuel → Q_in tq → Reach_dyn (k + 1) s →
+        XS (.cons s (.cons (qDF tq) .nil)) ≤ xS)
+    (hXFin : ∃ XF, CompXB Ans E_s (EC_re (pos_of_ramWordWindow hWin) qc) R_re.finish XF ∧
+      ∀ k s b, k ≤ qFuel → Reach_dyn k s → XF (.cons s (.cons b .nil)) ≤ xF)
+    (hFitsInit : compFitsW w (aEnc ℓ Pt) Ans R_re.init (.cons ((idA, idB), ()) .nil))
+    (hFitsStepFree : ∀ k tq s, k < qFuel → Q_in tq → Reach_dyn (k + 1) s →
+      compFitsW w (aEnc ℓ Pt) Ans R_re.handle (.cons s (.cons (qDF tq) .nil)))
+    (hFitsFinFree : ∀ k s b, k ≤ qFuel → Reach_dyn k s →
+      compFitsW w (aEnc ℓ Pt) Ans R_re.finish (.cons s (.cons b .nil)))
+    (hOutDF : ∀ k tq s, k < qFuel → Q_in tq → Reach_dyn (k + 1) s →
+      ∀ v ∈ gsupp _ Ans (wireEval R_re.handle (.cons s (.cons (qDF tq) .nil))),
+        Fig8DFRMatch tq v.1 ∧ Fig8DFROutBound (ℓ := ℓ) (Pt := Pt) w n q v.1)
+    (hReachInit : ∀ v ∈ gsupp _ Ans
+      (wireEval R_re.init (.cons ((idA, idB), ()) .nil)), Reach_dyn qFuel v.2)
+    (hReachStep : ∀ k s, k < qFuel → Reach_dyn (k + 1) s → ∀ tq, Q_in tq →
+      ∀ v ∈ gsupp _ Ans (wireEval R_re.handle (.cons s (.cons (qDF tq) .nil))),
+        Reach_dyn k v.2) :
+    let hw0 := pos_of_ramWordWindow hWin
     let BR := sessReSampWireBij ℓ Pt W C K Dh encPt encT decT lam I w hw0 hI
-    let E_sess := sessPureExtCode ℓ Pt C K Dh encPt encT decT lam w
-    let EC_re := reSampEC f (sessBaseExtCodeC w hw0 qc)
-    let R_re := reSampR f (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I (fig8ToSessOps K decT (dynFig8SingleRed R_def)))
     let cc := dynFig8SmDFCodecCode (ℓ := ℓ) (Pt := Pt) w hw0 tD tS
-    ∃ Reach_dyn : ℕ → (dynFig8SingleRed R_def).σ.denote → Prop,
-      @NatCodecHolesRB _ _ _ _ J_re _ _ _ _ _ _ _ BR.domCodec BR.pairCodec
-        35 w RAMMacros.none (aEnc ℓ Pt) Ans Q_in E_sess EC_re R_re cc FB HB dst xI xS xF Δ
-        ((advWire ℓ Pt W (gameOf (Fig8DFG Pt ℓ)) ((defaultIdKey, defaultIdKey), ()) ()).withBridge (wireBridgeT J_re))
-        Reach_dyn ((idA, idB), ()) qFuel ∧
-      (∀ k t s, k < qFuel → Q_in t → Reach_dyn (k + 1) s → ∀ v ∈ gsupp J_re Ans
-          (wireEval R_re.handle (.cons s (.cons ((fig8SmCodecDF ℓ Pt).qenc t) .nil))),
-          Fig8DFRMatch t v.1 ∧ Fig8ROutBound (ℓ := ℓ) (Pt := Pt) w n q v.1) ∧
-      (∃ XS, CompXB Ans E_sess EC_re R_re.handle XS ∧ ∀ k t s, k < qFuel → Q_in t → Reach_dyn (k + 1) s →
-          XS (.cons s (.cons ((fig8SmCodecDF ℓ Pt).qenc t) .nil)) ≤ xS) ∧
-      (∃ XF, CompXB Ans E_sess EC_re R_re.finish XF ∧
-        ∀ k s b, k ≤ qFuel → Reach_dyn k s → XF (.cons s (.cons b .nil)) ≤ xF) ∧
-      (∀ k t s, k < qFuel → Q_in t → Reach_dyn (k + 1) s → compFitsW w (aEnc ℓ Pt) Ans R_re.handle
-          (.cons s (.cons ((fig8SmCodecDF ℓ Pt).qenc t) .nil))) ∧
-      (∀ k s b, k ≤ qFuel → Reach_dyn k s → compFitsW w (aEnc ℓ Pt) Ans R_re.finish (.cons s (.cons b .nil))) := by
-  intro hw0 J f J_re BR E_sess EC_re R_re cc; let _ := BR.domCodec; let _ := BR.pairCodec
-  obtain ⟨hσ, hHdl, hFin, hWireInit, hFitsInit, XI, hXI, hbI⟩ :=
-    dynSinglePair_init_transfer hw0 hw64 (K := K) (decT := decT) (Ans := Ans) (qc := qc) hpPair pkg.fitsInit pkg.xInit
-  rcases R_id with ⟨σ_id, init_id, hdl_id, fin_id⟩; dsimp only at hσ hHdl hFin
-  let R_dyn := dynFig8SingleRed R_def; cases hσ; dsimp only at hHdl hFin hWireInit
-  have hWireInit' : wireEval R_re.init (.cons ((idA, idB), ()) .nil) =
-      wireEval (reSampR f (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I (fig8ToSessOps K decT ⟨R_dyn.σ, init_id, hdl_id, fin_id⟩))).init (.cons () .nil) :=
-    eq_of_heq hWireInit
-  have hHdlRe : R_re.handle = (reSampR f (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I (fig8ToSessOps K decT ⟨R_dyn.σ, init_id, hdl_id, fin_id⟩))).handle := by
-    change (reSampR f (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I (fig8ToSessOps K decT R_dyn))).handle = _
-    dsimp only [reSampR, liftSessBaseRed, liftRed, fig8ToSessOps, inlOpsRed]; rw [hHdl]
-  have hFinRe : R_re.finish = (reSampR f (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I (fig8ToSessOps K decT ⟨R_dyn.σ, init_id, hdl_id, fin_id⟩))).finish := by
-    change (reSampR f (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I (fig8ToSessOps K decT R_dyn))).finish = _
-    dsimp only [reSampR, liftSessBaseRed, liftRed, fig8ToSessOps, inlOpsRed]; rw [hFin]
-  obtain ⟨XS, hXS0, hbS⟩ := pkg.xStep; obtain ⟨XF, hXF0, hbF⟩ := pkg.xFin
-  have hXS : CompXB Ans E_sess EC_re R_re.handle XS := by rwa [hHdlRe]
-  have hXF : CompXB Ans E_sess EC_re R_re.finish XF := by rwa [hFinRe]
-  obtain ⟨hLayI, hLayS, hLayF, hHBq⟩ := hLay; obtain ⟨hΔI, hΔS, hΔF⟩ := hΔ
+    @NatCodecHolesRB _ _ _ _ (J_re hw0) _ _ _ _ _ _ _ BR.domCodec BR.pairCodec
+      35 w RAMMacros.none (aEnc ℓ Pt) Ans Q_in E_s (EC_re hw0 qc) R_re cc FB HB dst xI xS xF Δ
+      ((advWire ℓ Pt W (gameOf (Fig8DFG Pt ℓ))
+        ((defaultIdKey, defaultIdKey), ()) ()).withBridge (wireBridgeT (J_re hw0)))
+      Reach_dyn ((idA, idB), ()) qFuel := by
+  intro hw0 BR cc; let _ := BR.domCodec; let _ := BR.pairCodec
+  obtain ⟨XI, hXI, hbI⟩ := hXInit; obtain ⟨XS, hXS, hbS⟩ := hXStep
+  obtain ⟨XF, hXF, hbF⟩ := hXFin
   have htD_ge : w + 2 ^ 19 ≤ tD := by dsimp only [dfStepTD, sessQueryMaxF8] at htD; omega
-  have hOutDF : ∀ k t s, k < qFuel → Q_in t → pkg.Reach (k + 1) s → ∀ v ∈ gsupp J_re Ans
-      (wireEval R_re.handle (.cons s (.cons ((fig8SmCodecDF ℓ Pt).qenc t) .nil))),
-      Fig8DFRMatch t v.1 ∧ Fig8DFROutBound (ℓ := ℓ) (Pt := Pt) w n q v.1 := fun k t s hk ht hR v hv => by
-    rw [hHdlRe] at hv; have h0 := pkg.outMatch k t s hk ht hR (pkg.reachVal (k + 1) s (by omega) hR) (pkg.qinVal t ht) v hv; exact ⟨h0.1, h0.2.1⟩
-  have hFitsStepFree : ∀ k t s, k < qFuel → Q_in t → pkg.Reach (k + 1) s →
-      compFitsW w (aEnc ℓ Pt) Ans R_re.handle (.cons s (.cons ((fig8SmCodecDF ℓ Pt).qenc t) .nil)) := fun k t s hk ht hR => by
-    rw [hHdlRe]; exact pkg.fitsStep k t s hk ht hR (pkg.reachVal (k + 1) s (by omega) hR) (pkg.qinVal t ht)
-  have hFitsFinFree : ∀ k s b, k ≤ qFuel → pkg.Reach k s → compFitsW w (aEnc ℓ Pt) Ans R_re.finish (.cons s (.cons b .nil)) := fun k s b hk hR => by
-    rw [hFinRe]; exact pkg.fitsFin k s b hk hR (pkg.reachVal k s hk hR)
-  refine ⟨pkg.Reach, ?_, fun k t s hk ht hR v hv => let ⟨h1, h2⟩ := hOutDF k t s hk ht hR v hv; ⟨h1, (fig8DFROutBound_iff_fig8ROutBound v.1).mp h2⟩,
-    ⟨XS, hXS, fun k t s hk ht hR => hbS k t s hk ht hR (pkg.reachVal (k + 1) s (by omega) hR) (pkg.qinVal t ht)⟩,
-    ⟨XF, hXF, fun k s b hk hR => hbF k s b hk hR (pkg.reachVal k s hk hR)⟩, hFitsStepFree, hFitsFinFree⟩
-  refine {
-    hw0 := hw0, extOK := sessInlineExtCode_extOKOn_false (compMFTbl ℓ Pt w) (by decide), gen := fun _ _ => hGen,
-    xInit := ⟨XI, hXI, hbI⟩, xStep := ⟨XS, hXS, fun k t _ s hk ht _ hR => hbS k t s hk ht hR (pkg.reachVal (k + 1) s (by omega) hR) (pkg.qinVal t ht)⟩,
-    xFin := ⟨XF, hXF, fun k _ s b hk _ hR => hbF k s b hk hR (pkg.reachVal k s hk hR)⟩,
-    layInit := hLayI, layStep := hLayS, layFin := hLayF, width := hWidth, ΔInit := hΔI, ΔStep := hΔS, ΔFin := hΔF,
-    desInit := ?_, desStep := ?_, desFin := ?_, serInit := ?_, serStep := ?_, serFin := ?_,
-    fitsInit := hFitsInit, fitsStep := fun k t _ s hk ht _ hR => hFitsStepFree k t s hk ht hR,
-    fitsFin := fun k _ s b hk _ hR => hFitsFinFree k s b hk hR,
-    reachInit := fun v hv => by rw [hWireInit'] at hv; exact pkg.reachInit v hv,
-    reachStep := fun k s hk hR t ht v hv => by rw [hHdlRe] at hv; exact pkg.reachStep k s hk hR t ht v hv }
-  · refine ⟨fun bs v => bs = BitCodec.encode v, phaseDesCode_dynInUnit_desOK (spec := wireSpec J_re) hw0 hw64 hPt RAMMacros.none
-      (compilePhase w E_sess EC_re (nativeRC E_sess EC_re R_re cc FB HB dst xI xS xF).init R_re.init) 1 HB tD htD_ge
-      (blockAt_initN_des w E_sess EC_re R_re cc FB HB dst xI xS xF), rfl, ?_⟩
-    have hlen : (BitCodec.encode ((idA, idB), ())).length = 512 := by rw [encode_prod_len, encode_prod_len, encode_idKey_length, encode_idKey_length, encode_unit_length]
+  have hHB20 : 2 ^ 20 ≤ HB := by dsimp only [sessQueryMaxF8] at hHBq; omega
+  refine
+    { hw0 := hw0, extOK := sessInlineExtCode_extOKOn_false (compMFTbl ℓ Pt w) (by decide),
+      gen := fun _ _ => hGen, xInit := ⟨XI, hXI, hbI⟩,
+      xStep := ⟨XS, hXS, fun k tq _ s hk htq _ hR => hbS k tq s hk htq hR⟩,
+      xFin := ⟨XF, hXF, fun k _ s b hk _ hR => hbF k s b hk hR⟩,
+      layInit := hLayI, layStep := hLayS, layFin := hLayF, width := hWidth,
+      ΔInit := hΔI, ΔStep := hΔS, ΔFin := hΔF, fitsInit := hFitsInit,
+      fitsStep := fun k tq _ s hk htq _ hR => hFitsStepFree k tq s hk htq hR,
+      fitsFin := fun k _ s b hk _ hR => hFitsFinFree k s b hk hR,
+      reachInit := hReachInit, reachStep := hReachStep,
+      desInit := ?_, desStep := ?_, desFin := ?_, serInit := ?_, serStep := ?_, serFin := ?_ }
+  · refine ⟨fun bs v => bs = BitCodec.encode v,
+      phaseDesCode_dynInUnit_desOK (spec := wireSpec (J_re hw0)) hw0 hWin.1 hPt RAMMacros.none
+        (compilePhase w E_s (EC_re hw0 qc)
+          (nativeRC E_s (EC_re hw0 qc) R_re cc FB HB dst xI xS xF).init R_re.init)
+        1 HB tD htD_ge (blockAt_initN_des w E_s (EC_re hw0 qc) R_re cc FB HB dst xI xS xF),
+      rfl, ?_⟩
+    have hlen : (BitCodec.encode ((idA, idB), ())).length = 512 := by
+      rw [encode_prod_len, encode_prod_len, encode_idKey_length, encode_idKey_length, encode_unit_length]
     have hpk := packBits_length_le hw0 (BitCodec.encode ((idA, idB), ())); rw [hlen] at hpk
-    have hdiv : 512 / w ≤ 8 := Nat.div_le_of_le_mul (by omega)
-    have hHB20 : 2 ^ 20 ≤ HB := by dsimp only [sessQueryMaxF8] at hHBq; omega
-    refine ⟨?_, by simp only [advWire, nativeWire, TransducerWireSpec.withBridge]; omega⟩
-    unfold Fits; simp only [advWire, nativeWire, TransducerWireSpec.withBridge, hlen]
-    exact lt_of_lt_of_le (by decide : 512 < 2 ^ 64) (Nat.pow_le_pow_right (by decide) hw64)
-  · refine ⟨fun bs vR => ∃ t : (Fig8DFG Pt ℓ).Domain, Q_in t ∧ bs = BitCodec.encode t ∧ vR = (fig8SmCodecDF ℓ Pt).qenc t,
-      fig8SmDFCodecCode_step_desOK_tight (spec := wireSpec J_re) hw0 hPt RAMMacros.none
-        (compilePhase w E_sess EC_re (nativeRC E_sess EC_re R_re cc FB HB dst xI xS xF).step R_re.handle) 0 HB tD tS Q_in
-        (fun t ht => by
-          obtain ⟨hnf, hlen⟩ := hQin t ht; have hm := Nat.mul_le_mul_left 67 hlen; dsimp only [dfStepTD] at htD
-          exact ⟨hnf, lt_of_le_of_lt hlen hQMaxFit, by omega⟩) (by omega)
-        (blockAt_stepN_des w E_sess EC_re R_re cc FB HB dst xI xS xF), fun t ht => ?_⟩
-    obtain ⟨_, hlen⟩ := hQin t ht; have hpk := packBits_length_le hw0 (BitCodec.encode t)
-    refine ⟨⟨t, ht, rfl, rfl⟩, ?_, by simp only [advWire, gameOf, nativeGameCodecR, nativeGameCodec, TransducerWireSpec.withBridge]; omega⟩
-    unfold Fits; simp only [advWire, gameOf, nativeGameCodecR, nativeGameCodec, TransducerWireSpec.withBridge]; exact lt_of_le_of_lt hlen hQMaxFit
-  · refine ⟨fun bs v => bs = BitCodec.encode v, phaseDesCode_bool_desOK (spec := wireSpec J_re) hw0 hPt RAMMacros.none
-      (compilePhase w E_sess EC_re (nativeRC E_sess EC_re R_re cc FB HB dst xI xS xF).fin R_re.finish) 0 HB tD (by omega)
-      (blockAt_finN_des w E_sess EC_re R_re cc FB HB dst xI xS xF), fun b => ⟨rfl, ?_⟩⟩
-    have hpk := packBits_length_le hw0 (BitCodec.encode b); rw [encode_bool_length] at hpk
-    have h2w : 2 ≤ 2 ^ w := Nat.le_trans (by decide : 2 ^ 1 ≤ 2 ^ 64) (Nat.pow_le_pow_right (by decide) hw64)
-    refine ⟨by unfold Fits; simp only [advWire, nativeWire, TransducerWireSpec.withBridge, encode_bool_length]; omega,
-      by simp only [advWire, nativeWire, TransducerWireSpec.withBridge]; omega⟩
-  · exact ⟨fun bs v => bs = BitCodec.encode v, fig8SmSer_unit_serNatOKP (spec := wireSpec J_re) (tS := tS) hw0 (by omega)
-      (blockAt_initN_ser w E_sess EC_re R_re cc FB HB dst xI xS xF ((hGen.init hXI).1 [1] dst (1 + cc.desLen (dynInTy .unit) + 5))),
+    have hdiv : 512 / w ≤ 8 := Nat.div_le_of_le_mul (by have := hWin.1; omega)
+    exact ⟨by unfold Fits; simp only [advWire, nativeWire, TransducerWireSpec.withBridge, hlen]
+              exact lt_of_lt_of_le (by decide : 512 < 2 ^ 64)
+                (Nat.pow_le_pow_right (by decide) hWin.1),
+           by simp only [advWire, nativeWire, TransducerWireSpec.withBridge]; omega⟩
+  · refine ⟨fun bs vR => ∃ tq : (Fig8DFG Pt ℓ).Domain,
+        Q_in tq ∧ bs = BitCodec.encode tq ∧ vR = qDF tq,
+      fig8SmDFCodecCode_step_desOK_tight (spec := wireSpec (J_re hw0)) hw0 hPt RAMMacros.none
+        (compilePhase w E_s (EC_re hw0 qc)
+          (nativeRC E_s (EC_re hw0 qc) R_re cc FB HB dst xI xS xF).step R_re.handle)
+        0 HB tD tS Q_in (fun tq htq => by
+          obtain ⟨hnf, hlen⟩ := hQin tq htq; have hm := Nat.mul_le_mul_left 67 hlen
+          dsimp only [dfStepTD] at htD; exact ⟨hnf, lt_of_le_of_lt hlen hQMaxFit, by omega⟩)
+        (by omega) (blockAt_stepN_des w E_s (EC_re hw0 qc) R_re cc FB HB dst xI xS xF),
+      fun tq htq => by
+        obtain ⟨_, hlen⟩ := hQin tq htq
+        have hpk := packBits_length_le hw0 (BitCodec.encode tq)
+        refine ⟨⟨tq, htq, rfl, rfl⟩, ?_, ?_⟩
+        · unfold Fits
+          simp only [advWire, gameOf, nativeGameCodecR, nativeGameCodec,
+            TransducerWireSpec.withBridge]
+          exact lt_of_le_of_lt hlen hQMaxFit
+        · simp only [advWire, gameOf, nativeGameCodecR, nativeGameCodec,
+            TransducerWireSpec.withBridge]; omega⟩
+  · refine ⟨fun bs v => bs = BitCodec.encode v,
+      phaseDesCode_bool_desOK (spec := wireSpec (J_re hw0)) hw0 hPt RAMMacros.none
+        (compilePhase w E_s (EC_re hw0 qc)
+          (nativeRC E_s (EC_re hw0 qc) R_re cc FB HB dst xI xS xF).fin R_re.finish)
+        0 HB tD (by omega) (blockAt_finN_des w E_s (EC_re hw0 qc) R_re cc FB HB dst xI xS xF),
+      fun b => ⟨rfl, by
+        have hpk := packBits_length_le hw0 (BitCodec.encode b); rw [encode_bool_length] at hpk
+        have h2w : 2 ≤ 2 ^ w := Nat.le_trans (by decide : 2 ^ 1 ≤ 2 ^ 64)
+          (Nat.pow_le_pow_right (by decide) hWin.1)
+        exact ⟨by unfold Fits; simp only [advWire, nativeWire,
+                    TransducerWireSpec.withBridge, encode_bool_length]; omega,
+               by simp only [advWire, nativeWire, TransducerWireSpec.withBridge]; omega⟩⟩⟩
+  · exact ⟨fun bs v => bs = BitCodec.encode v,
+      fig8SmSer_unit_serNatOKP (spec := wireSpec (J_re hw0)) (tS := tS) hw0 (by omega)
+        (blockAt_initN_ser w E_s (EC_re hw0 qc) R_re cc FB HB dst xI xS xF
+          ((hGen.init hXI).1 [1] dst (1 + cc.desLen (dynInTy .unit) + 5))),
       fun _ r _ => by cases r; rfl⟩
-  · intro k t s hk ht hR
-    exact ⟨fun r => Fig8DFRMatch t r ∧ Fig8DFROutBound (ℓ := ℓ) (Pt := Pt) w n q r,
-      fun bs r => bs = (fig8SmRTSer (ℓ := ℓ) (Pt := Pt) w).bits r, fun v hv => hOutDF k t s hk ht hR v hv,
-      fig8SmRSerCode_serNatOKP_outBound (spec := wireSpec J_re) hw0 (fun _ h => h.2) (htS (by omega))
-        (blockAt_stepN_ser w E_sess EC_re R_re cc FB HB dst xI xS xF ((hGen.handle hXS).1 [0, 1] dst (cc.desLen (fig8SmCodecDF ℓ Pt).Q + 5))),
-      fun bs v hv hbs => by subst hbs; exact fig8SmDFR_decR_eq_rdec hLawfulPt w t v.1 (hOutDF k t s hk ht hR v hv).1⟩
+  · intro k tq s hk htq hR
+    exact ⟨fun r => Fig8DFRMatch tq r ∧ Fig8DFROutBound (ℓ := ℓ) (Pt := Pt) w n q r,
+      fun bs r => bs = (fig8SmRTSer (ℓ := ℓ) (Pt := Pt) w).bits r,
+      fun v hv => hOutDF k tq s hk htq hR v hv,
+      fig8SmRSerCode_serNatOKP_outBound (spec := wireSpec (J_re hw0)) hw0
+        (fun _ h => h.2) (htS (by omega))
+        (blockAt_stepN_ser w E_s (EC_re hw0 qc) R_re cc FB HB dst xI xS xF
+          ((hGen.handle hXS).1 [0, 1] dst (cc.desLen (fig8SmCodecDF ℓ Pt).Q + 5))),
+      fun _ v hv hbs => hbs ▸ fig8SmDFR_decR_eq_rdec hLawfulPt w tq v.1
+        (hOutDF k tq s hk htq hR v hv).1⟩
   · intro _ _ _ _ _
     exact ⟨fun _ => True, fun bs v => bs = BitCodec.encode v, fun _ _ => trivial,
-      fig8SmSer_bool_serNatOKP (spec := wireSpec J_re) (tS := tS) hw0 htS_min
-        (blockAt_finN_ser w E_sess EC_re R_re cc FB HB dst xI xS xF ((hGen.finish hXF).1 [0, 1] dst (cc.desLen .bool + 5))),
-      fun bs v _ hbs => by subst hbs; exact nativeWire_decodeOut_eq lawfulBitCodec_bool false v⟩
+      fig8SmSer_bool_serNatOKP (spec := wireSpec (J_re hw0)) (tS := tS) hw0 htS_min
+        (blockAt_finN_ser w E_s (EC_re hw0 qc) R_re cc FB HB dst xI xS xF
+          ((hGen.finish hXF).1 [0, 1] dst (cc.desLen .bool + 5))),
+      fun _ v _ hbs => hbs ▸ nativeWire_decodeOut_eq lawfulBitCodec_bool false v⟩
 
-private theorem dynFig8SrcNodes_fits32 : 32 * (32 * (fig8SrcNodes + 9)) + 4 ≤ 2 ^ 36 := by
-  simp only [fig8SrcNodes]; norm_num
+/-- **Zero-walk `DFSimPkg → NatCodecHolesRB + outMatch + InvN-free step/fin`
+assembly for `dynFig8SingleRed R_def`**. -/
+theorem dynDFSimPkg_to_natCodecHolesRB_with_outMatch [Inhabited Pt]
+    (hw64 : 64 ≤ w) (hw192 : w ≤ 192) (hLawfulPt : LawfulBitCodec Pt)
+    (hPt : ∀ p : Pt, (BitCodec.encode p).length = ptBitsOf Pt)
+    [BitCodec W.Domain] [BitCodec (Σ t : W.Domain, W.Range t)] [OracleRangeCodec W]
+    (hI : WireBij W I) {n q tD tS FB HB dst xI xS xF Δ qFuel : ℕ}
+    {Ans : AnsPred (J_re (by omega))} {qc : QueryCode sBase}
+    {Q_in : (Fig8DFG Pt ℓ).Domain → Prop} (idA idB : IdentityKey)
+    (R_def R_id : CostedReduction (atomicFig8Ops ℓ Pt C Dh encPt encT lam)
+      (withAtomicSmp I) (Fig8DFG Pt ℓ) (fig8SmCodecDF ℓ Pt) .unit .unit .bool .bool)
+    (hpPair : DynSinglePair idA idB R_def R_id)
+    (pkg : DFSimPkg C K Dh encPt encT decT lam I w (by omega) n q Ans qc Q_in qFuel xI xS xF R_id)
+    (_hxI3 : 3 ≤ xI)
+    (hGen : let hw0 : 0 < w := by omega
+      let BR := sessReSampWireBij ℓ Pt W C K Dh encPt encT decT lam I w hw0 hI
+      @RedGenOK1 _ (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) _ _ (J_re hw0)
+        _ _ _ _ _ _ _ BR.domCodec BR.pairCodec 35 w RAMMacros.none (aEnc ℓ Pt) Ans
+        E_s (EC_re hw0 qc)
+        (reSampR (sReFn hw0) (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I
+          (fig8ToSessOps K decT (dynFig8SingleRed R_def)))))
+    (hQin : ∀ t, Q_in t → natFieldsFit w (fig8SmCodecDF ℓ Pt).Q qDF t ∧
+      (BitCodec.encode t).length ≤ sessQueryMaxF8 ℓ n)
+    (hQMaxFit : Fits w (sessQueryMaxF8 ℓ n)) (htD : dfStepTD ℓ w n ≤ tD)
+    (htS_min : 142 ≤ tS) (htS : 0 < qFuel → dfStepTS ℓ w n q ≤ tS)
+    (hLay : let hw0 : 0 < w := by omega
+      let R_re := reSampR (sReFn hw0) (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I
+        (fig8ToSessOps K decT (dynFig8SingleRed R_def)))
+      LayoutOK FB HB dst (compReq E_s (EC_re hw0 qc) R_re.init) ∧
+      LayoutOK FB HB dst (compReq E_s (EC_re hw0 qc) R_re.handle) ∧
+      LayoutOK FB HB dst (compReq E_s (EC_re hw0 qc) R_re.finish) ∧
+      sessQueryMaxF8 ℓ n + 4 ≤ HB)
+    (hWidth : Fits w (Hmax HB Δ qFuel + tS))
+    (hΔ : let hw0 : 0 < w := by omega
+      let R_re := reSampR (sReFn hw0) (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I
+        (fig8ToSessOps K decT (dynFig8SingleRed R_def)))
+      tD + (35 * R_re.init.cost + xI) ≤ Δ ∧ tD + (35 * R_re.handle.cost + xS) ≤ Δ ∧
+      tD + (35 * R_re.finish.cost + xF) ≤ Δ) :
+    let hw0 : 0 < w := by omega
+    let BR := sessReSampWireBij ℓ Pt W C K Dh encPt encT decT lam I w hw0 hI
+    let R_re := reSampR (sReFn hw0) (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I
+      (fig8ToSessOps K decT (dynFig8SingleRed R_def)))
+    let cc := dynFig8SmDFCodecCode (ℓ := ℓ) (Pt := Pt) w hw0 tD tS
+    ∃ Reach_dyn : ℕ → (dynFig8SingleRed R_def).σ.denote → Prop,
+      @NatCodecHolesRB _ _ _ _ (J_re hw0) _ _ _ _ _ _ _ BR.domCodec BR.pairCodec
+        35 w RAMMacros.none (aEnc ℓ Pt) Ans Q_in E_s (EC_re hw0 qc) R_re cc FB HB dst xI xS xF Δ
+        ((advWire ℓ Pt W (gameOf (Fig8DFG Pt ℓ))
+          ((defaultIdKey, defaultIdKey), ()) ()).withBridge (wireBridgeT (J_re hw0)))
+        Reach_dyn ((idA, idB), ()) qFuel ∧
+      (∀ k t s, k < qFuel → Q_in t → Reach_dyn (k + 1) s →
+        ∀ v ∈ gsupp (J_re hw0) Ans (wireEval R_re.handle (.cons s (.cons (qDF t) .nil))),
+          Fig8DFRMatch t v.1 ∧ Fig8ROutBound (ℓ := ℓ) (Pt := Pt) w n q v.1) ∧
+      (∃ XS, CompXB Ans E_s (EC_re hw0 qc) R_re.handle XS ∧
+        ∀ k t s, k < qFuel → Q_in t → Reach_dyn (k + 1) s →
+          XS (.cons s (.cons (qDF t) .nil)) ≤ xS) ∧
+      (∃ XF, CompXB Ans E_s (EC_re hw0 qc) R_re.finish XF ∧
+        ∀ k s b, k ≤ qFuel → Reach_dyn k s → XF (.cons s (.cons b .nil)) ≤ xF) ∧
+      (∀ k t s, k < qFuel → Q_in t → Reach_dyn (k + 1) s →
+        compFitsW w (aEnc ℓ Pt) Ans R_re.handle (.cons s (.cons (qDF t) .nil))) ∧
+      (∀ k s b, k ≤ qFuel → Reach_dyn k s →
+        compFitsW w (aEnc ℓ Pt) Ans R_re.finish (.cons s (.cons b .nil))) := by
+  intro hw0 BR R_re cc
+  obtain ⟨hσ, hHdl, hFin, hWireInit, hFitsInit, XI, hXI, hbI⟩ :=
+    dynSinglePair_init_transfer hw0 hw64 (K := K) (decT := decT) (Ans := Ans)
+      (qc := qc) hpPair pkg.fitsInit pkg.xInit
+  rcases R_id with ⟨σ_id, init_id, hdl_id, fin_id⟩; dsimp only at hσ hHdl hFin
+  let R_dyn := dynFig8SingleRed R_def; cases hσ; dsimp only at hHdl hFin hWireInit
+  let R_id_re := reSampR (sReFn hw0) (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I
+    (fig8ToSessOps K decT ⟨R_dyn.σ, init_id, hdl_id, fin_id⟩))
+  have hWireInit' : wireEval R_re.init (.cons ((idA, idB), ()) .nil) =
+      wireEval R_id_re.init (.cons () .nil) := eq_of_heq hWireInit
+  have hHdlRe : R_re.handle = R_id_re.handle := by
+    dsimp only [R_re, R_id_re, reSampR, liftSessBaseRed, liftRed, fig8ToSessOps, inlOpsRed]; rw [hHdl]
+  have hFinRe : R_re.finish = R_id_re.finish := by
+    dsimp only [R_re, R_id_re, reSampR, liftSessBaseRed, liftRed, fig8ToSessOps, inlOpsRed]; rw [hFin]
+  obtain ⟨XS, hXS0, hbS⟩ := pkg.xStep; obtain ⟨XF, hXF0, hbF⟩ := pkg.xFin
+  have hXS' : ∃ XS, CompXB Ans E_s (EC_re hw0 qc) R_re.handle XS ∧
+      ∀ k t s, k < qFuel → Q_in t → pkg.Reach (k + 1) s → XS (.cons s (.cons (qDF t) .nil)) ≤ xS :=
+    ⟨XS, by rwa [hHdlRe], fun k t s hk ht hR =>
+      hbS k t s hk ht hR (pkg.reachVal (k + 1) s (by omega) hR) (pkg.qinVal t ht)⟩
+  have hXF' : ∃ XF, CompXB Ans E_s (EC_re hw0 qc) R_re.finish XF ∧
+      ∀ k s b, k ≤ qFuel → pkg.Reach k s → XF (.cons s (.cons b .nil)) ≤ xF :=
+    ⟨XF, by rwa [hFinRe], fun k s b hk hR => hbF k s b hk hR (pkg.reachVal k s hk hR)⟩
+  have hFS : ∀ k t s, k < qFuel → Q_in t → pkg.Reach (k + 1) s →
+      compFitsW w (aEnc ℓ Pt) Ans R_re.handle (.cons s (.cons (qDF t) .nil)) :=
+    fun k t s hk ht hR => by
+      rw [hHdlRe]
+      exact pkg.fitsStep k t s hk ht hR (pkg.reachVal (k + 1) s (by omega) hR) (pkg.qinVal t ht)
+  have hFF : ∀ k s b, k ≤ qFuel → pkg.Reach k s →
+      compFitsW w (aEnc ℓ Pt) Ans R_re.finish (.cons s (.cons b .nil)) :=
+    fun k s b hk hR => by rw [hFinRe]; exact pkg.fitsFin k s b hk hR (pkg.reachVal k s hk hR)
+  have hOut : ∀ k t s, k < qFuel → Q_in t → pkg.Reach (k + 1) s →
+      ∀ v ∈ gsupp _ Ans (wireEval R_re.handle (.cons s (.cons (qDF t) .nil))),
+        Fig8DFRMatch t v.1 ∧ Fig8DFROutBound (ℓ := ℓ) (Pt := Pt) w n q v.1 :=
+    fun k t s hk ht hR v hv => by
+      rw [hHdlRe] at hv
+      have h0 := pkg.outMatch k t s hk ht hR (pkg.reachVal (k + 1) s (by omega) hR)
+        (pkg.qinVal t ht) v hv
+      exact ⟨h0.1, h0.2.1⟩
+  exact ⟨pkg.Reach,
+    natCodecHolesRB_df_of_abstract_R_re ⟨hw64, hw192⟩ hLawfulPt hPt hI qc idA idB
+      R_re pkg.Reach hGen hQin hQMaxFit htD htS_min htS hLay.1 hLay.2.1 hLay.2.2.1 hLay.2.2.2
+      hWidth hΔ.1 hΔ.2.1 hΔ.2.2 ⟨XI, hXI, hbI⟩ hXS' hXF' hFitsInit hFS hFF hOut
+      (fun v hv => by rw [hWireInit'] at hv; exact pkg.reachInit v hv)
+      (fun k s hk hR t ht v hv => by rw [hHdlRe] at hv; exact pkg.reachStep k s hk hR t ht v hv),
+    fun k t s hk ht hR v hv => let ⟨h1, h2⟩ := hOut k t s hk ht hR v hv
+      ⟨h1, (fig8DFROutBound_iff_fig8ROutBound v.1).mp h2⟩,
+    hXS', hXF', hFS, hFF⟩
 
-private theorem dynOuterHLay_of_srcNodes {ℓ w n : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt]
-    [Zero Pt] [SampleableType Pt] (hWin : RAMWordWindow w) {ιW : Type} {W : OracleSpec ιW}
-    {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
-    {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
-    {I : Iface (atomicSig ℓ Pt) (unifSpec + W)}
-    (qc : QueryCode (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)) (hqc : QueryR 32
-      (reSampQC (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w (pos_of_ramWordWindow hWin)) qc))
-    (R₀ : CostedReduction (atomicFig8Ops ℓ Pt C Dh encPt encT lam) (withAtomicSmp I) (Fig8DFG Pt ℓ) (fig8SmCodecDF ℓ Pt) .unit .unit .bool .bool)
-    (hSrc : compNodes R₀.init ≤ fig8SrcNodes ∧ compNodes R₀.handle ≤ fig8SrcNodes ∧ compNodes R₀.finish ≤ fig8SrcNodes) :
-    let hw0 : 0 < w := pos_of_ramWordWindow hWin
-    let f := sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0
-    let E_sess := sessPureExtCode ℓ Pt C K Dh encPt encT decT lam w
-    let EC_re := reSampEC f (sessBaseExtCodeC w hw0 qc)
-    let R_re := reSampR f (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I (fig8ToSessOps K decT (dynFig8SingleRed R₀)))
-    LayoutOK (outerFB ℓ n) (outerHB ℓ n) outerDst (compReq E_sess EC_re R_re.init) ∧
-    LayoutOK (outerFB ℓ n) (outerHB ℓ n) outerDst (compReq E_sess EC_re R_re.handle) ∧
-    LayoutOK (outerFB ℓ n) (outerHB ℓ n) outerDst (compReq E_sess EC_re R_re.finish) ∧
+private theorem dynOuterHLay_of_srcNodes {n : ℕ} (hWin : RAMWordWindow w) (qc : QueryCode sBase)
+    (hqc : QueryR 32 (reSampQC (sReFn (pos_of_ramWordWindow hWin)) qc))
+    (R₀ : CostedReduction (atomicFig8Ops ℓ Pt C Dh encPt encT lam) (withAtomicSmp I)
+      (Fig8DFG Pt ℓ) (fig8SmCodecDF ℓ Pt) .unit .unit .bool .bool)
+    (hSrc : compNodes R₀.init ≤ fig8SrcNodes ∧ compNodes R₀.handle ≤ fig8SrcNodes ∧
+      compNodes R₀.finish ≤ fig8SrcNodes) :
+    let hw0 := pos_of_ramWordWindow hWin
+    let R_re := reSampR (sReFn hw0) (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I
+      (fig8ToSessOps K decT (dynFig8SingleRed R₀)))
+    LayoutOK (outerFB ℓ n) (outerHB ℓ n) outerDst (compReq E_s (EC_re hw0 qc) R_re.init) ∧
+    LayoutOK (outerFB ℓ n) (outerHB ℓ n) outerDst (compReq E_s (EC_re hw0 qc) R_re.handle) ∧
+    LayoutOK (outerFB ℓ n) (outerHB ℓ n) outerDst (compReq E_s (EC_re hw0 qc) R_re.finish) ∧
     sessQueryMaxF8 ℓ n + 4 ≤ outerHB ℓ n :=
-  outerHLay_of_nodes (n := n) (C_R := 32) (N := 32 * (fig8SrcNodes + 9)) hWin (by decide) dynFig8SrcNodes_fits32 qc hqc (dynFig8SingleRed R₀)
-    (by
-      obtain ⟨hI, hH, hF⟩ := fig8_lifted_compNodes_le (K := K) (decT := decT) (W := W) (pos_of_ramWordWindow hWin) (dynFig8SingleRed R₀)
+  outerHLay_of_nodes (n := n) (C_R := 32) (N := 32 * (fig8SrcNodes + 9))
+    hWin (by decide) (by simp only [fig8SrcNodes]; norm_num) qc hqc (dynFig8SingleRed R₀) (by
+      obtain ⟨hI, hH, hF⟩ := fig8_lifted_compNodes_le (K := K) (decT := decT) (W := W)
+        (pos_of_ramWordWindow hWin) (dynFig8SingleRed R₀)
       have hDI := (compNodes_dynPureAuxInit_le R₀.init).trans (Nat.add_le_add_right hSrc.1 9)
-      exact ⟨hI.trans (Nat.mul_le_mul_left 32 hDI), hH.trans (Nat.mul_le_mul_left 32 (hSrc.2.1.trans (Nat.le_add_right _ 9))),
+      exact ⟨hI.trans (Nat.mul_le_mul_left 32 hDI),
+        hH.trans (Nat.mul_le_mul_left 32 (hSrc.2.1.trans (Nat.le_add_right _ 9))),
         hF.trans (Nat.mul_le_mul_left 32 (hSrc.2.2.trans (Nat.le_add_right _ 9)))⟩)
 
-private theorem dfOpCap_queryR32 {ℓ w n q : ℕ} {Pt : Type} [BitCodec Pt] [Inhabited Pt]
-    [DecidableEq Pt] [Zero Pt] [SampleableType Pt] (hw0 : 0 < w)
-    {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
-    {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt} : QueryR 32
-      (reSampQC (sessReSampFn ℓ Pt (Fig8DFG Pt ℓ) C K Dh encPt encT decT lam (fig8SmIfaceDF ℓ Pt) w hw0)
-        (dfSessQueryCode_opCap (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-          (decT := decT) (lam := lam) w hw0 (sessOpAnsCap ℓ) (fig8DFAnsCap ℓ q n) fig8CapNat)) :=
-  mkSessQueryCodeOfChal_opCap_queryR hw0 (by decide) (fig8SmDFWireBij ℓ Pt) _ fun g₀ => by
-    have h0 := dfChalQC_at_rQ_le (ℓ := ℓ) (Pt := Pt) (capNat := fig8CapNat) hw0 (fig8DFAnsCap ℓ q n) g₀
-    have heq : (dfChalQC_tight (ℓ := ℓ) (Pt := Pt) w hw0 (fig8DFAnsCap ℓ q n) fig8CapNat).rQ g₀ =
-        (dfChalQC_at (ℓ := ℓ) (Pt := Pt) w hw0 (fig8DFAnsCap ℓ q n) fig8CapNat).rQ g₀ := by cases g₀ <;> rfl
-    omega
+end AbstractNatCodec
 
 private theorem outerDF_hDelta_of_caps {ℓ n q cI cS cF : ℕ}
-    (hI0 : outerDFTD ℓ n + (35 * outerPhaseCostCap q + outerDFXI ℓ q) ≤ outerDFDelta ℓ n q)
-    (hS0 : outerDFTD ℓ n + (35 * outerPhaseCostCap q + outerDFXS ℓ n q) ≤ outerDFDelta ℓ n q)
-    (hF0 : outerDFTD ℓ n + (35 * outerPhaseCostCap q + outerDFXF) ≤ outerDFDelta ℓ n q)
-    (hI : cI ≤ outerPhaseCostCap q) (hS : cS ≤ outerPhaseCostCap q) (hF : cF ≤ outerPhaseCostCap q) :
+    (hI0 : outerDFTD ℓ n + (35 * outerPhaseCostCap q + outerDFXI ℓ q) ≤
+      outerDFDelta ℓ n q)
+    (hS0 : outerDFTD ℓ n + (35 * outerPhaseCostCap q + outerDFXS ℓ n q) ≤
+      outerDFDelta ℓ n q)
+    (hF0 : outerDFTD ℓ n + (35 * outerPhaseCostCap q + outerDFXF) ≤
+      outerDFDelta ℓ n q)
+    (hI : cI ≤ outerPhaseCostCap q) (hS : cS ≤ outerPhaseCostCap q)
+    (hF : cF ≤ outerPhaseCostCap q) :
     outerDFTD ℓ n + (35 * cI + outerDFXI ℓ q) ≤ outerDFDelta ℓ n q ∧
     outerDFTD ℓ n + (35 * cS + outerDFXS ℓ n q) ≤ outerDFDelta ℓ n q ∧
     outerDFTD ℓ n + (35 * cF + outerDFXF) ≤ outerDFDelta ℓ n q :=
@@ -1594,269 +1339,272 @@ private theorem outerDF_hDelta_of_caps {ℓ n q cI cS cF : ℕ}
    (Nat.add_le_add_left (Nat.add_le_add_right (Nat.mul_le_mul_left 35 hS) _) _).trans hS0,
    (Nat.add_le_add_left (Nat.add_le_add_right (Nat.mul_le_mul_left 35 hF) _) _).trans hF0⟩
 
-section AutoVars
+section ChallSimAndNat6
 
-variable {ℓ : ℕ} {w : ℕ} {n : ℕ} {qep : ℕ} {q : ℕ} {Pt : Type} [BitCodec Pt]
-
+variable {ℓ w n qep q : ℕ} {Pt : Type} [BitCodec Pt]
 local notation "sEnc" => aEnc ℓ Pt
 
 /-- Standalone `LayoutOK` bounds for `#53` `dynChallSimDF`. -/
-theorem dynChallSimDF_hLay [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    (hWin : RAMWordWindow w) (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
-    (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt) :
+theorem dynChallSimDF_hLay [Inhabited Pt] [DecidableEq Pt] [Zero Pt]
+    [SampleableType Pt] (hWin : RAMWordWindow w)
+    (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
+    (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
+    (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt) :
     let hw0 := pos_of_ramWordWindow hWin
     let R_dyn := dynChallSimDF (Pt := Pt) ℓ C K Dh encPt encT decT lam qep q
-    let qc := dfSessQueryCode_opCap (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (decT := decT) (lam := lam) w hw0 (sessOpAnsCap ℓ) (fig8DFAnsCap ℓ q n) fig8CapNat
-    let f := sessReSampFn ℓ Pt (Fig8DFG Pt ℓ) C K Dh encPt encT decT lam (fig8SmIfaceDF ℓ Pt) w hw0
+    let qc := dfSessQueryCode_opCap (C := C) (K := K) (Dh := Dh)
+      (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) w hw0
+      (sessOpAnsCap ℓ) (fig8DFAnsCap ℓ q n) fig8CapNat
+    let f := sessReSampFn ℓ Pt (Fig8DFG Pt ℓ) C K Dh encPt encT decT lam
+      (fig8SmIfaceDF ℓ Pt) w hw0
     let E_sess := sessPureExtCode ℓ Pt C K Dh encPt encT decT lam w
     let EC_re := reSampEC f (sessBaseExtCodeC w hw0 qc)
-    let R_re := reSampR f (liftSessBaseRed ℓ Pt (Fig8DFG Pt ℓ) C K Dh encPt encT decT lam (fig8SmIfaceDF ℓ Pt) (fig8ToSessOps K decT R_dyn))
+    let R_re := reSampR f (liftSessBaseRed ℓ Pt (Fig8DFG Pt ℓ) C K Dh encPt
+      encT decT lam (fig8SmIfaceDF ℓ Pt) (fig8ToSessOps K decT R_dyn))
     LayoutOK (outerFB ℓ n) (outerHB ℓ n) outerDst (compReq E_sess EC_re R_re.init) ∧
     LayoutOK (outerFB ℓ n) (outerHB ℓ n) outerDst (compReq E_sess EC_re R_re.handle) ∧
     LayoutOK (outerFB ℓ n) (outerHB ℓ n) outerDst (compReq E_sess EC_re R_re.finish) ∧
     sessQueryMaxF8 ℓ n + 4 ≤ outerHB ℓ n := by
   intro hw0 R_dyn qc f E_sess EC_re R_re
-  exact dynOuterHLay_of_srcNodes (K := K) (decT := decT) (n := n) hWin qc (dfOpCap_queryR32 hw0) _
+  have hQR : QueryR 32 (reSampQC f qc) :=
+    mkSessQueryCodeOfChal_opCap_queryR hw0 (by decide) (fig8SmDFWireBij ℓ Pt) _
+      fun g₀ => by
+        have h0 := dfChalQC_at_rQ_le (ℓ := ℓ) (Pt := Pt) (capNat := fig8CapNat)
+          hw0 (fig8DFAnsCap ℓ q n) g₀
+        have heq : (dfChalQC_tight (ℓ := ℓ) (Pt := Pt) w hw0
+              (fig8DFAnsCap ℓ q n) fig8CapNat).rQ g₀ =
+            (dfChalQC_at (ℓ := ℓ) (Pt := Pt) w hw0
+              (fig8DFAnsCap ℓ q n) fig8CapNat).rQ g₀ := by cases g₀ <;> rfl
+        omega
+  exact dynOuterHLay_of_srcNodes (K := K) (decT := decT) (n := n) hWin qc hQR _
     (compNodes_phases_le_fig8SrcNodes_of_le le_rfl hWin hW
-      (v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C K defaultIdKey defaultIdKey Dh encPt encT decT lam qep q).2.2.2.2.2.2.2.1)
+      (v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C K defaultIdKey
+        defaultIdKey Dh encPt encT decT lam qep q).2.2.2.2.2.2.2.1)
 
 /-- Standalone `outerDFDelta ℓ n q` bounds for `#53` `dynChallSimDF`. -/
 theorem dynChallSimDF_hDelta [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    (hWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6) (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
-    (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt) :
+    (hWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6)
+    (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
+    (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
+    (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt) :
     let hw0 := pos_of_ramWordWindow hWin
     let R_dyn := dynChallSimDF (Pt := Pt) ℓ C K Dh encPt encT decT lam qep q
-    let f := sessReSampFn ℓ Pt (Fig8DFG Pt ℓ) C K Dh encPt encT decT lam (fig8SmIfaceDF ℓ Pt) w hw0
-    let R_re := reSampR f (liftSessBaseRed ℓ Pt (Fig8DFG Pt ℓ) C K Dh encPt encT decT lam (fig8SmIfaceDF ℓ Pt) (fig8ToSessOps K decT R_dyn))
+    let f := sessReSampFn ℓ Pt (Fig8DFG Pt ℓ) C K Dh encPt encT decT lam
+      (fig8SmIfaceDF ℓ Pt) w hw0
+    let R_re := reSampR f (liftSessBaseRed ℓ Pt (Fig8DFG Pt ℓ) C K Dh encPt
+      encT decT lam (fig8SmIfaceDF ℓ Pt) (fig8ToSessOps K decT R_dyn))
     outerDFTD ℓ n + (35 * R_re.init.cost + outerDFXI ℓ q) ≤ outerDFDelta ℓ n q ∧
     outerDFTD ℓ n + (35 * R_re.handle.cost + outerDFXS ℓ n q) ≤ outerDFDelta ℓ n q ∧
     outerDFTD ℓ n + (35 * R_re.finish.cost + outerDFXF) ≤ outerDFDelta ℓ n q := by
   intro hw0 R_dyn f R_re; let _ : Inhabited Pt := ⟨0⟩
   obtain ⟨_, _, _, _, hΔI0, hΔS0, hΔF0⟩ := outerDFBudgetOK_ruled hWin hℓ hW (q := q)
   obtain ⟨hC1, hC2, hC3⟩ := dynPureAuxInit_lifted_cost_le hw0 (K := K) (decT := decT)
-    (dynSinglePair_challSimDF (Pt := Pt) (ℓ := ℓ) C K defaultIdKey defaultIdKey Dh encPt encT decT lam qep q)
-    (by unfold outerPhaseCostCap; omega) (outerDFHCost_challSimDF hWin hW C K defaultIdKey defaultIdKey Dh encPt encT decT lam (q := q) (qep := qep))
+    (dynSinglePair_challSimDF (Pt := Pt) (ℓ := ℓ) C K defaultIdKey defaultIdKey
+      Dh encPt encT decT lam qep q) (by unfold outerPhaseCostCap; omega)
+    (outerDFHCost_challSimDF hWin hW C K defaultIdKey defaultIdKey Dh encPt encT
+      decT lam (q := q) (qep := qep))
   exact outerDF_hDelta_of_caps hΔI0 hΔS0 hΔF0 hC1 hC2 hC3
 
 set_option quotPrecheck false in
-local notation "DynSingleNat6" hWin:max W:max I:max hI:max qcFn:max ansFn:max C:max K:max idA:max idB:max Dh:max encPt:max encT:max decT:max lam:max R_dyn_e:max =>
+local notation "DynSingleNat6Core" hWin:max W:max I:max hI:max qcE:max ansE:max
+    C:max K:max idA:max idB:max Dh:max encPt:max encT:max decT:max lam:max R_dyn_e:max =>
   let hw0 := pos_of_ramWordWindow hWin
   let R_dyn := R_dyn_e
-  let qc := qcFn (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) w hw0 (sessOpAnsCap ℓ) ckaPrngAnsCap
   let f := sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0
   let J_re := reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I) f
   let BR := sessReSampWireBij ℓ Pt W C K Dh encPt encT decT lam I w hw0 hI
   let E_sess := sessPureExtCode ℓ Pt C K Dh encPt encT decT lam w
-  let EC_re := reSampEC f (sessBaseExtCodeC w hw0 qc)
-  let R_re := reSampR f (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I (fig8ToSessOps K decT R_dyn))
+  let EC_re := reSampEC f (sessBaseExtCodeC w hw0 qcE)
+  let R_re := reSampR f (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I
+    (fig8ToSessOps K decT R_dyn))
   let cc := dynFig8SmDFCodecCode (ℓ := ℓ) (Pt := Pt) w hw0 (outerDFTD ℓ n) (outerDFTS ℓ n q)
-  let Ans : AnsPred J_re := ansFn (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (sessOpAnsCap ℓ) ckaPrngAnsCap
   ∃ Reach_dyn : ℕ → R_dyn.σ.denote → Prop,
     @NatCodecHolesRB _ _ _ _ J_re _ _ _ _ _ _ _ BR.domCodec BR.pairCodec
-      35 w RAMMacros.none (sEnc) Ans (outerDFQinOf Pt ℓ w n)
+      35 w RAMMacros.none sEnc ansE (outerDFQinOf Pt ℓ w n)
       E_sess EC_re R_re cc (outerFB ℓ n) (outerHB ℓ n) outerDst
       (outerDFXI ℓ q) (outerDFXS ℓ n q) outerDFXF (outerDFDelta ℓ n q)
-      ((advWire ℓ Pt W (gameOf (Fig8DFG Pt ℓ)) ((defaultIdKey, defaultIdKey), ()) ()).withBridge (wireBridgeT J_re))
+      ((advWire ℓ Pt W (gameOf (Fig8DFG Pt ℓ))
+        ((defaultIdKey, defaultIdKey), ()) ()).withBridge (wireBridgeT J_re))
       Reach_dyn ((idA, idB), ()) q ∧
-    (∀ k tq s, k < q → outerDFQinOf Pt ℓ w n tq → Reach_dyn (k + 1) s → ∀ v ∈ gsupp J_re Ans
-        (wireEval R_re.handle (.cons s (.cons ((fig8SmCodecDF ℓ Pt).qenc tq) .nil))),
+    (∀ k tq s, k < q → outerDFQinOf Pt ℓ w n tq → Reach_dyn (k + 1) s →
+      ∀ v ∈ gsupp J_re ansE (wireEval R_re.handle
+        (.cons s (.cons ((fig8SmCodecDF ℓ Pt).qenc tq) .nil))),
         Fig8DFRMatch tq v.1 ∧ Fig8ROutBound (ℓ := ℓ) (Pt := Pt) w n q v.1) ∧
-    (∃ XS, CompXB Ans E_sess EC_re R_re.handle XS ∧
+    (∃ XS, CompXB ansE E_sess EC_re R_re.handle XS ∧
       ∀ k tq s, k < q → outerDFQinOf Pt ℓ w n tq → Reach_dyn (k + 1) s →
         XS (.cons s (.cons ((fig8SmCodecDF ℓ Pt).qenc tq) .nil)) ≤ outerDFXS ℓ n q) ∧
-    (∃ XF, CompXB Ans E_sess EC_re R_re.finish XF ∧
+    (∃ XF, CompXB ansE E_sess EC_re R_re.finish XF ∧
       ∀ k s b, k ≤ q → Reach_dyn k s → XF (.cons s (.cons b .nil)) ≤ outerDFXF) ∧
-    (∀ k tq s, k < q → outerDFQinOf Pt ℓ w n tq → Reach_dyn (k + 1) s → compFitsW w (sEnc) Ans R_re.handle
+    (∀ k tq s, k < q → outerDFQinOf Pt ℓ w n tq → Reach_dyn (k + 1) s →
+      compFitsW w sEnc ansE R_re.handle
         (.cons s (.cons ((fig8SmCodecDF ℓ Pt).qenc tq) .nil))) ∧
-    (∀ k s b, k ≤ q → Reach_dyn k s → compFitsW w (sEnc) Ans R_re.finish (.cons s (.cons b .nil)))
+    (∀ k s b, k ≤ q → Reach_dyn k s →
+      compFitsW w sEnc ansE R_re.finish (.cons s (.cons b .nil)))
 
-private theorem dynSingle_natCodecHolesRB_of_pkg
-    [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    {ιW : Type} {W : OracleSpec ιW} [BitCodec W.Domain] [BitCodec (Σ t : W.Domain, W.Range t)] [OracleRangeCodec W]
-    {I : Iface (atomicSig ℓ Pt) (unifSpec + W)} (hI : WireBij W I)
-    (hWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6) (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
-    (hLaw : LawfulBitCodec Pt) (hPtF : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
-    (C : Crypto) (K : MlKem) (idA idB : IdentityKey) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt)
-    (R_def R_id : CostedReduction (atomicFig8Ops ℓ Pt C Dh encPt encT lam) (withAtomicSmp I) (Fig8DFG Pt ℓ) (fig8SmCodecDF ℓ Pt) .unit .unit .bool .bool)
-    (hPair : DynSinglePair idA idB R_def R_id) (hPairDef : DynSinglePair defaultIdKey defaultIdKey R_def R_def)
+set_option quotPrecheck false in
+local notation "DynSingleNat6" hWin:max W:max I:max hI:max qcFn:max ansFn:max
+    C:max K:max idA:max idB:max Dh:max encPt:max encT:max decT:max lam:max R_dyn_e:max =>
+  let hw0 := pos_of_ramWordWindow hWin
+  let qc := qcFn (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+    (decT := decT) (lam := lam) w hw0 (sessOpAnsCap ℓ) ckaPrngAnsCap
+  let Ans : AnsPred (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
+      (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0)) :=
+    ansFn (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+      (decT := decT) (lam := lam) (sessOpAnsCap ℓ) ckaPrngAnsCap
+  DynSingleNat6Core hWin W I hI qc Ans C K idA idB Dh encPt encT decT lam R_dyn_e
+
+section Nat6Vars
+variable [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+  (hWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6)
+  (hq32 : 2 * (q + 1) + 25002 < 2 ^ 32)
+  (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
+  (hLaw : LawfulBitCodec Pt)
+  (hPtF : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
+  (C : Crypto) (K : MlKem) (idA idB : IdentityKey) (Dh : DHFun (BitVec 256) Pt)
+  (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
+  (lam : Pt)
+
+include hℓ hq32 hW hLaw hPtF
+
+omit hq32 in
+private theorem dynSingle_natCodecHolesRB_of_pkg {ιW : Type} {W : OracleSpec ιW}
+    [BitCodec W.Domain] [BitCodec (Σ t : W.Domain, W.Range t)]
+    [OracleRangeCodec W] {I : Iface (atomicSig ℓ Pt) (unifSpec + W)} (hI : WireBij W I)
+    (R_def R_id : CostedReduction (atomicFig8Ops ℓ Pt C Dh encPt encT lam)
+      (withAtomicSmp I) (Fig8DFG Pt ℓ) (fig8SmCodecDF ℓ Pt) .unit .unit .bool .bool)
+    (hPair : DynSinglePair idA idB R_def R_id)
+    (hPairDef : DynSinglePair defaultIdKey defaultIdKey R_def R_def)
     (qc : QueryCode (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I))
-    (hQR : QueryR 32 (reSampQC (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w (pos_of_ramWordWindow hWin)) qc))
-    (Ans : AnsPred (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I) (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w (pos_of_ramWordWindow hWin))))
-    (hPkg : DFSimPkg C K Dh encPt encT decT lam I w (pos_of_ramWordWindow hWin) n q Ans qc (outerDFQinOf Pt ℓ w n) q (outerDFXI ℓ q) (outerDFXS ℓ n q) outerDFXF R_id)
-    (hGen :
-      let hw0 := pos_of_ramWordWindow hWin
+    (hQR : QueryR 32 (reSampQC (sessReSampFn ℓ Pt W C K Dh encPt encT decT
+      lam I w (pos_of_ramWordWindow hWin)) qc))
+    (Ans : AnsPred (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
+      (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w (pos_of_ramWordWindow hWin))))
+    (hPkg : DFSimPkg C K Dh encPt encT decT lam I w (pos_of_ramWordWindow hWin)
+      n q Ans qc (outerDFQinOf Pt ℓ w n) q (outerDFXI ℓ q) (outerDFXS ℓ n q) outerDFXF R_id)
+    (hGen : let hw0 := pos_of_ramWordWindow hWin
       let f := sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0
       let J_re := reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I) f
       let BR := sessReSampWireBij ℓ Pt W C K Dh encPt encT decT lam I w hw0 hI
-      @RedGenOK1 _ (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) _ _ J_re _ _ _ _ _ _ _
-        BR.domCodec BR.pairCodec 35 w RAMMacros.none (sEnc) Ans
-        (sessPureExtCode ℓ Pt C K Dh encPt encT decT lam w) (reSampEC f (sessBaseExtCodeC w hw0 qc))
-        (reSampR f (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I (fig8ToSessOps K decT (dynFig8SingleRed R_def)))))
-    (hSrc : compNodes R_def.init ≤ fig8SrcNodes ∧ compNodes R_def.handle ≤ fig8SrcNodes ∧ compNodes R_def.finish ≤ fig8SrcNodes)
+      @RedGenOK1 _ (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) _ _ J_re
+        _ _ _ _ _ _ _ BR.domCodec BR.pairCodec 35 w RAMMacros.none sEnc Ans
+        (sessPureExtCode ℓ Pt C K Dh encPt encT decT lam w)
+        (reSampEC f (sessBaseExtCodeC w hw0 qc))
+        (reSampR f (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I
+          (fig8ToSessOps K decT (dynFig8SingleRed R_def)))))
+    {wT : (withAtomicSmp I).Tag → ℕ} {wS : (withAtomicSmp I).smp.Samp → ℕ} {qOut : ℕ}
+    (hBnd : CryptoVerification.LibsignalSession.GRedBounded R_def wT wS q qOut
+      (CryptoVerification.LibsignalSession.ratchetCostBudget q (qep + 1)))
     (hCost0 : OuterDFHCost hWin q W C K Dh encPt encT decT lam I R_def) :
-    let hw0 := pos_of_ramWordWindow hWin
-    let R_dyn := dynFig8SingleRed R_def
-    let f := sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0
-    let J_re := reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I) f
-    let BR := sessReSampWireBij ℓ Pt W C K Dh encPt encT decT lam I w hw0 hI
-    let E_sess := sessPureExtCode ℓ Pt C K Dh encPt encT decT lam w
-    let EC_re := reSampEC f (sessBaseExtCodeC w hw0 qc)
-    let R_re := reSampR f (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I (fig8ToSessOps K decT R_dyn))
-    let cc := dynFig8SmDFCodecCode (ℓ := ℓ) (Pt := Pt) w hw0 (outerDFTD ℓ n) (outerDFTS ℓ n q)
-    ∃ Reach_dyn : ℕ → R_dyn.σ.denote → Prop,
-      @NatCodecHolesRB _ _ _ _ J_re _ _ _ _ _ _ _ BR.domCodec BR.pairCodec
-        35 w RAMMacros.none (sEnc) Ans (outerDFQinOf Pt ℓ w n)
-        E_sess EC_re R_re cc (outerFB ℓ n) (outerHB ℓ n) outerDst
-        (outerDFXI ℓ q) (outerDFXS ℓ n q) outerDFXF (outerDFDelta ℓ n q)
-        ((advWire ℓ Pt W (gameOf (Fig8DFG Pt ℓ)) ((defaultIdKey, defaultIdKey), ()) ()).withBridge (wireBridgeT J_re))
-        Reach_dyn ((idA, idB), ()) q ∧
-      (∀ k tq s, k < q → outerDFQinOf Pt ℓ w n tq → Reach_dyn (k + 1) s → ∀ v ∈ gsupp J_re Ans
-          (wireEval R_re.handle (.cons s (.cons ((fig8SmCodecDF ℓ Pt).qenc tq) .nil))),
-          Fig8DFRMatch tq v.1 ∧ Fig8ROutBound (ℓ := ℓ) (Pt := Pt) w n q v.1) ∧
-      (∃ XS, CompXB Ans E_sess EC_re R_re.handle XS ∧
-        ∀ k tq s, k < q → outerDFQinOf Pt ℓ w n tq → Reach_dyn (k + 1) s →
-          XS (.cons s (.cons ((fig8SmCodecDF ℓ Pt).qenc tq) .nil)) ≤ outerDFXS ℓ n q) ∧
-      (∃ XF, CompXB Ans E_sess EC_re R_re.finish XF ∧
-        ∀ k s b, k ≤ q → Reach_dyn k s → XF (.cons s (.cons b .nil)) ≤ outerDFXF) ∧
-      (∀ k tq s, k < q → outerDFQinOf Pt ℓ w n tq → Reach_dyn (k + 1) s → compFitsW w (sEnc) Ans R_re.handle
-          (.cons s (.cons ((fig8SmCodecDF ℓ Pt).qenc tq) .nil))) ∧
-      (∀ k s b, k ≤ q → Reach_dyn k s → compFitsW w (sEnc) Ans R_re.finish (.cons s (.cons b .nil))) := by
+    DynSingleNat6Core hWin W I hI qc Ans C K idA idB Dh encPt encT decT lam
+      (dynFig8SingleRed R_def) := by
   intro hw0 R_dyn f J_re BR E_sess EC_re R_re cc
   obtain ⟨_, hPt⟩ := ptBitsOf_spec hPtF
-  obtain ⟨htD, htS_min, htS, hWidth, hΔI0, hΔS0, hΔF0⟩ := outerDFBudgetOK_ruled hWin hℓ hW (q := q)
-  obtain ⟨hC1, hC2, hC3⟩ := dynPureAuxInit_lifted_cost_le hw0 (K := K) (decT := decT) hPairDef (by unfold outerPhaseCostCap; omega) hCost0
-  exact dynDFSimPkg_to_natCodecHolesRB_with_outMatch (Δ := outerDFDelta ℓ n q) hWin.1 hWin.2 hLaw hPt hI idA idB _ _ hPair hPkg
-    (by unfold outerDFXI; omega) hGen outerDFQinOf_hQin (fig8_hQMaxFit hWin hℓ hW) htD htS_min htS
-    (dynOuterHLay_of_srcNodes (K := K) (decT := decT) (n := n) hWin qc hQR _ hSrc) hWidth
-    (outerDF_hDelta_of_caps hΔI0 hΔS0 hΔF0 hC1 hC2 hC3)
+  obtain ⟨htD, htS_min, htS, hWidth, hΔI0, hΔS0, hΔF0⟩ :=
+    outerDFBudgetOK_ruled hWin hℓ hW (q := q)
+  obtain ⟨hC1, hC2, hC3⟩ := dynPureAuxInit_lifted_cost_le hw0 (K := K) (decT := decT)
+    hPairDef (by unfold outerPhaseCostCap; omega) hCost0
+  exact dynDFSimPkg_to_natCodecHolesRB_with_outMatch (Δ := outerDFDelta ℓ n q)
+    hWin.1 hWin.2 hLaw hPt hI idA idB _ _ hPair hPkg (by unfold outerDFXI; omega)
+    hGen outerDFQinOf_hQin (fig8_hQMaxFit hWin hℓ hW) htD htS_min htS
+    (dynOuterHLay_of_srcNodes (K := K) (decT := decT) (n := n) hWin qc hQR _
+      (compNodes_phases_le_fig8SrcNodes_of_le le_rfl hWin hW hBnd))
+    hWidth (outerDF_hDelta_of_caps hΔI0 hΔS0 hΔF0 hC1 hC2 hC3)
 
-theorem dynBCka2_natCodecHolesRB
-    [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    (hWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6) (hq32 : 2 * (q + 1) + 25002 < 2 ^ 32)
-    (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
-    (hLaw : LawfulBitCodec Pt) (hPtF : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
-    (C : Crypto) (K : MlKem) (idA idB : IdentityKey) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt)
-    (t : ℕ) (ht : t ∈ Finset.Ico 2 (qep + 1 + 2)) :
-    DynSingleNat6 hWin (CkaG Pt) (ckaTargetIface ℓ Pt) (ckaWireBij ℓ Pt) ckaSessQueryCode_opCap ckaChalAnsA_opCap
-      C K idA idB Dh encPt encT decT lam (dynBCka (Pt := Pt) ℓ C K Dh encPt encT decT lam qep q (some (t - 2)) t) := by
-  intro hw0 _ qc _ _ _ _ _ _ _ Ans
-  exact dynSingle_natCodecHolesRB_of_pkg (ckaWireBij ℓ Pt) hWin hℓ hW hLaw hPtF C K idA idB Dh encPt encT decT lam _ _
-    (dynSinglePair_B_cka (Pt := Pt) (ℓ := ℓ) C K idA idB Dh encPt encT decT lam qep q (some (t - 2)) t)
-    (dynSinglePair_B_cka (Pt := Pt) (ℓ := ℓ) C K defaultIdKey defaultIdKey Dh encPt encT decT lam qep q (some (t - 2)) t)
-    qc (ckaOpCap_queryR hw0 (by decide)) Ans
+local notation "v1BndD" =>
+  v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C K defaultIdKey defaultIdKey Dh encPt encT
+    decT lam qep q
+
+set_option quotPrecheck false in
+local notation "CkaNat6" R:max =>
+  DynSingleNat6 hWin (CkaG Pt) (ckaTargetIface ℓ Pt) (ckaWireBij ℓ Pt)
+    ckaSessQueryCode_opCap ckaChalAnsA_opCap C K idA idB Dh encPt encT decT lam R
+set_option quotPrecheck false in
+local notation "PrngNat6" R:max =>
+  DynSingleNat6 hWin (PrngG Pt) (prngTargetIface ℓ Pt) (prngWireBij ℓ Pt)
+    prngSessQueryCode_opCap prngChalAnsA_opCap C K idA idB Dh encPt encT decT lam R
+
+theorem dynBCka2_natCodecHolesRB (t : ℕ) (ht : t ∈ Finset.Ico 2 (qep + 1 + 2)) :
+    CkaNat6 (dynBCka (Pt := Pt) ℓ C K Dh encPt encT decT lam qep q (some (t - 2)) t) :=
+  dynSingle_natCodecHolesRB_of_pkg hWin hℓ hW hLaw hPtF C K idA idB Dh encPt encT decT lam
+    (ckaWireBij ℓ Pt) _ _
+    (dynSinglePair_B_cka C K idA idB Dh encPt encT decT lam qep q (some (t - 2)) t)
+    (dynSinglePair_B_cka C K defaultIdKey defaultIdKey Dh encPt encT decT lam qep q (some (t - 2)) t)
+    _ (ckaOpCap_queryR (pos_of_ramWordWindow hWin) (by decide : 3 ≤ 32)) _
     (dfPkg_B_cka2 hWin hℓ hq32 hW hLaw hPtF C K idA idB Dh encPt encT decT lam t ht)
     (dynBCka_gen_session hWin hLaw hPtF hℓ C K Dh encPt encT decT lam qep q (some (t - 2)) t)
-    (compNodes_phases_le_fig8SrcNodes_of_le le_rfl hWin hW ((v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C K defaultIdKey defaultIdKey Dh encPt encT decT lam qep q).2.2.2.2.2.2.2.2.1 t ht).1)
+    (v1BndD.2.2.2.2.2.2.2.2.1 t ht).1
     (outerDFHCost_B_cka2 hWin hW C K defaultIdKey defaultIdKey Dh encPt encT decT lam t ht)
 
-theorem dynBCka3_natCodecHolesRB
-    [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    (hWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6) (hq32 : 2 * (q + 1) + 25002 < 2 ^ 32)
-    (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
-    (hLaw : LawfulBitCodec Pt) (hPtF : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
-    (C : Crypto) (K : MlKem) (idA idB : IdentityKey) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt)
-    (t : ℕ) (ht : t ∈ Finset.Ico 3 (qep + 1 + 2)) :
-    DynSingleNat6 hWin (CkaG Pt) (ckaTargetIface ℓ Pt) (ckaWireBij ℓ Pt) ckaSessQueryCode_opCap ckaChalAnsA_opCap
-      C K idA idB Dh encPt encT decT lam (dynBCka (Pt := Pt) ℓ C K Dh encPt encT decT lam qep q (some (t - 3)) t) := by
-  intro hw0 _ qc _ _ _ _ _ _ _ Ans
-  exact dynSingle_natCodecHolesRB_of_pkg (ckaWireBij ℓ Pt) hWin hℓ hW hLaw hPtF C K idA idB Dh encPt encT decT lam _ _
-    (dynSinglePair_B_cka (Pt := Pt) (ℓ := ℓ) C K idA idB Dh encPt encT decT lam qep q (some (t - 3)) t)
-    (dynSinglePair_B_cka (Pt := Pt) (ℓ := ℓ) C K defaultIdKey defaultIdKey Dh encPt encT decT lam qep q (some (t - 3)) t)
-    qc (ckaOpCap_queryR hw0 (by decide)) Ans
+theorem dynBCka3_natCodecHolesRB (t : ℕ) (ht : t ∈ Finset.Ico 3 (qep + 1 + 2)) :
+    CkaNat6 (dynBCka (Pt := Pt) ℓ C K Dh encPt encT decT lam qep q (some (t - 3)) t) :=
+  dynSingle_natCodecHolesRB_of_pkg hWin hℓ hW hLaw hPtF C K idA idB Dh encPt encT decT lam
+    (ckaWireBij ℓ Pt) _ _
+    (dynSinglePair_B_cka C K idA idB Dh encPt encT decT lam qep q (some (t - 3)) t)
+    (dynSinglePair_B_cka C K defaultIdKey defaultIdKey Dh encPt encT decT lam qep q (some (t - 3)) t)
+    _ (ckaOpCap_queryR (pos_of_ramWordWindow hWin) (by decide : 3 ≤ 32)) _
     (dfPkg_B_cka3 hWin hℓ hq32 hW hLaw hPtF C K idA idB Dh encPt encT decT lam t ht)
     (dynBCka_gen_session hWin hLaw hPtF hℓ C K Dh encPt encT decT lam qep q (some (t - 3)) t)
-    (compNodes_phases_le_fig8SrcNodes_of_le le_rfl hWin hW ((v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C K defaultIdKey defaultIdKey Dh encPt encT decT lam qep q).2.2.2.2.2.2.2.2.2.1 t ht).1)
+    (v1BndD.2.2.2.2.2.2.2.2.2.1 t ht).1
     (outerDFHCost_B_cka3 hWin hW C K defaultIdKey defaultIdKey Dh encPt encT decT lam t ht)
 
-theorem dynBPrng2_natCodecHolesRB
-    [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    (hWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6) (hq32 : 2 * (q + 1) + 25002 < 2 ^ 32)
-    (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
-    (hLaw : LawfulBitCodec Pt) (hPtF : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
-    (C : Crypto) (K : MlKem) (idA idB : IdentityKey) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt)
-    (t : ℕ) (ht : t ∈ Finset.Ico 2 (qep + 1 + 2)) :
-    DynSingleNat6 hWin (PrngG Pt) (prngTargetIface ℓ Pt) (prngWireBij ℓ Pt) prngSessQueryCode_opCap prngChalAnsA_opCap
-      C K idA idB Dh encPt encT decT lam (dynBPrng (Pt := Pt) ℓ C K Dh encPt encT decT lam qep q (some (t - 2)) t) := by
-  intro hw0 _ qc _ _ _ _ _ _ _ Ans
-  exact dynSingle_natCodecHolesRB_of_pkg (prngWireBij ℓ Pt) hWin hℓ hW hLaw hPtF C K idA idB Dh encPt encT decT lam _ _
-    (dynSinglePair_B_prng (Pt := Pt) (ℓ := ℓ) C K idA idB Dh encPt encT decT lam qep q (some (t - 2)) t)
-    (dynSinglePair_B_prng (Pt := Pt) (ℓ := ℓ) C K defaultIdKey defaultIdKey Dh encPt encT decT lam qep q (some (t - 2)) t)
-    qc (prngOpCap_queryR hw0 (by decide)) Ans
+theorem dynBPrng2_natCodecHolesRB (t : ℕ) (ht : t ∈ Finset.Ico 2 (qep + 1 + 2)) :
+    PrngNat6 (dynBPrng (Pt := Pt) ℓ C K Dh encPt encT decT lam qep q (some (t - 2)) t) :=
+  dynSingle_natCodecHolesRB_of_pkg hWin hℓ hW hLaw hPtF C K idA idB Dh encPt encT decT lam
+    (prngWireBij ℓ Pt) _ _
+    (dynSinglePair_B_prng C K idA idB Dh encPt encT decT lam qep q (some (t - 2)) t)
+    (dynSinglePair_B_prng C K defaultIdKey defaultIdKey Dh encPt encT decT lam qep q (some (t - 2)) t)
+    _ (prngOpCap_queryR (pos_of_ramWordWindow hWin) (by decide : 3 ≤ 32)) _
     (dfPkg_B_prng2 hWin hℓ hq32 hW hLaw hPtF C K idA idB Dh encPt encT decT lam t ht)
     (dynBPrng_gen_session hWin hLaw hPtF hℓ C K Dh encPt encT decT lam qep q (some (t - 2)) t)
-    (compNodes_phases_le_fig8SrcNodes_of_le le_rfl hWin hW ((v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C K defaultIdKey defaultIdKey Dh encPt encT decT lam qep q).2.2.2.2.2.2.2.2.1 t ht).2.1)
+    (v1BndD.2.2.2.2.2.2.2.2.1 t ht).2.1
     (outerDFHCost_B_prng2 hWin hW C K defaultIdKey defaultIdKey Dh encPt encT decT lam t ht)
 
-theorem dynBPrng3_natCodecHolesRB
-    [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    (hWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6) (hq32 : 2 * (q + 1) + 25002 < 2 ^ 32)
-    (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
-    (hLaw : LawfulBitCodec Pt) (hPtF : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
-    (C : Crypto) (K : MlKem) (idA idB : IdentityKey) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt)
-    (t : ℕ) (ht : t ∈ Finset.Ico 3 (qep + 1 + 2)) :
-    DynSingleNat6 hWin (PrngG Pt) (prngTargetIface ℓ Pt) (prngWireBij ℓ Pt) prngSessQueryCode_opCap prngChalAnsA_opCap
-      C K idA idB Dh encPt encT decT lam (dynBPrng (Pt := Pt) ℓ C K Dh encPt encT decT lam qep q (some (t - 3)) t) := by
-  intro hw0 _ qc _ _ _ _ _ _ _ Ans
-  exact dynSingle_natCodecHolesRB_of_pkg (prngWireBij ℓ Pt) hWin hℓ hW hLaw hPtF C K idA idB Dh encPt encT decT lam _ _
-    (dynSinglePair_B_prng (Pt := Pt) (ℓ := ℓ) C K idA idB Dh encPt encT decT lam qep q (some (t - 3)) t)
-    (dynSinglePair_B_prng (Pt := Pt) (ℓ := ℓ) C K defaultIdKey defaultIdKey Dh encPt encT decT lam qep q (some (t - 3)) t)
-    qc (prngOpCap_queryR hw0 (by decide)) Ans
+theorem dynBPrng3_natCodecHolesRB (t : ℕ) (ht : t ∈ Finset.Ico 3 (qep + 1 + 2)) :
+    PrngNat6 (dynBPrng (Pt := Pt) ℓ C K Dh encPt encT decT lam qep q (some (t - 3)) t) :=
+  dynSingle_natCodecHolesRB_of_pkg hWin hℓ hW hLaw hPtF C K idA idB Dh encPt encT decT lam
+    (prngWireBij ℓ Pt) _ _
+    (dynSinglePair_B_prng C K idA idB Dh encPt encT decT lam qep q (some (t - 3)) t)
+    (dynSinglePair_B_prng C K defaultIdKey defaultIdKey Dh encPt encT decT lam qep q (some (t - 3)) t)
+    _ (prngOpCap_queryR (pos_of_ramWordWindow hWin) (by decide : 3 ≤ 32)) _
     (dfPkg_B_prng3 hWin hℓ hq32 hW hLaw hPtF C K idA idB Dh encPt encT decT lam t ht)
     (dynBPrng_gen_session hWin hLaw hPtF hℓ C K Dh encPt encT decT lam qep q (some (t - 3)) t)
-    (compNodes_phases_le_fig8SrcNodes_of_le le_rfl hWin hW ((v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C K defaultIdKey defaultIdKey Dh encPt encT decT lam qep q).2.2.2.2.2.2.2.2.2.1 t ht).2.1)
+    (v1BndD.2.2.2.2.2.2.2.2.2.1 t ht).2.1
     (outerDFHCost_B_prng3 hWin hW C K defaultIdKey defaultIdKey Dh encPt encT decT lam t ht)
 
-theorem dynBCkaU_natCodecHolesRB
-    [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    (hWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6) (hq32 : 2 * (q + 1) + 25002 < 2 ^ 32)
-    (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
-    (hLaw : LawfulBitCodec Pt) (hPtF : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
-    (C : Crypto) (K : MlKem) (idA idB : IdentityKey) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt)
-    (tL : Option ℕ) (htL : tL ∈ admissibleLastLeakGuesses 4 (qep + 1 + 1)) (par : Bool) :
-    DynSingleNat6 hWin (CkaG Pt) (ckaTargetIface ℓ Pt) (ckaWireBij ℓ Pt) ckaSessQueryCode_opCap ckaChalAnsA_opCap
-      C K idA idB Dh encPt encT decT lam (dynBCkaU (Pt := Pt) ℓ C K Dh encPt encT decT lam qep q tL par) := by
-  intro hw0 _ qc _ _ _ _ _ _ _ Ans
+theorem dynBCkaU_natCodecHolesRB (tL : Option ℕ)
+    (htL : tL ∈ admissibleLastLeakGuesses 4 (qep + 1 + 1)) (par : Bool) :
+    CkaNat6 (dynBCkaU (Pt := Pt) ℓ C K Dh encPt encT decT lam qep q tL par) := by
   obtain ⟨hPt512, hPt⟩ := ptBitsOf_spec hPtF
-  exact dynSingle_natCodecHolesRB_of_pkg (ckaWireBij ℓ Pt) hWin hℓ hW hLaw hPtF C K idA idB Dh encPt encT decT lam _ _
-    (dynSinglePair_B_cka_u (Pt := Pt) (ℓ := ℓ) C K idA idB Dh encPt encT decT lam qep q tL par)
-    (dynSinglePair_B_cka_u (Pt := Pt) (ℓ := ℓ) C K defaultIdKey defaultIdKey Dh encPt encT decT lam qep q tL par)
-    qc (ckaOpCap_queryR hw0 (by decide)) Ans
-    (B_cka_u_pkg_ruled hWin hℓ hq32 hW hLaw (fun p => (hPt p).le.trans hPt512) C K idA idB Dh encPt encT decT lam tL htL par)
+  exact dynSingle_natCodecHolesRB_of_pkg hWin hℓ hW hLaw hPtF C K idA idB Dh encPt encT decT lam
+    (ckaWireBij ℓ Pt) _ _
+    (dynSinglePair_B_cka_u C K idA idB Dh encPt encT decT lam qep q tL par)
+    (dynSinglePair_B_cka_u C K defaultIdKey defaultIdKey Dh encPt encT decT lam qep q tL par)
+    _ (ckaOpCap_queryR (pos_of_ramWordWindow hWin) (by decide : 3 ≤ 32)) _
+    (B_cka_u_pkg_ruled hWin hℓ hq32 hW hLaw (fun p => (hPt p).le.trans hPt512)
+      C K idA idB Dh encPt encT decT lam tL htL par)
     (dynBCkaU_gen_session hWin hLaw hPtF hℓ C K Dh encPt encT decT lam qep q tL par)
-    (compNodes_phases_le_fig8SrcNodes_of_le le_rfl hWin hW ((v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C K defaultIdKey defaultIdKey Dh encPt encT decT lam qep q).2.2.2.2.2.2.2.2.2.2.1 tL htL par).1)
+    (v1BndD.2.2.2.2.2.2.2.2.2.2.1 tL htL par).1
     (outerDFHCost_B_cka_u hWin hW C K defaultIdKey defaultIdKey Dh encPt encT decT lam tL htL par)
 
-theorem dynBPrngU_natCodecHolesRB
-    [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    (hWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6) (hq32 : 2 * (q + 1) + 25002 < 2 ^ 32)
-    (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
-    (hLaw : LawfulBitCodec Pt) (hPtF : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
-    (C : Crypto) (K : MlKem) (idA idB : IdentityKey) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt)
-    (tL : Option ℕ) (htL : tL ∈ admissibleLastLeakGuesses 4 (qep + 1 + 1)) (par : Bool)
+theorem dynBPrngU_natCodecHolesRB (tL : Option ℕ)
+    (htL : tL ∈ admissibleLastLeakGuesses 4 (qep + 1 + 1)) (par : Bool)
     (t : ℕ) (ht : t ∈ Finset.Ico (healEpoch tL) (qep + 1 + 2)) :
-    DynSingleNat6 hWin (PrngG Pt) (prngTargetIface ℓ Pt) (prngWireBij ℓ Pt) prngSessQueryCode_opCap prngChalAnsA_opCap
-      C K idA idB Dh encPt encT decT lam (dynBPrngU (Pt := Pt) ℓ C K Dh encPt encT decT lam qep q tL par t) := by
-  intro hw0 _ qc _ _ _ _ _ _ _ Ans
-  exact dynSingle_natCodecHolesRB_of_pkg (prngWireBij ℓ Pt) hWin hℓ hW hLaw hPtF C K idA idB Dh encPt encT decT lam _ _
-    (dynSinglePair_B_prng_u (Pt := Pt) (ℓ := ℓ) C K idA idB Dh encPt encT decT lam qep q tL par t)
-    (dynSinglePair_B_prng_u (Pt := Pt) (ℓ := ℓ) C K defaultIdKey defaultIdKey Dh encPt encT decT lam qep q tL par t)
-    qc (prngOpCap_queryR hw0 (by decide)) Ans
+    PrngNat6 (dynBPrngU (Pt := Pt) ℓ C K Dh encPt encT decT lam qep q tL par t) :=
+  dynSingle_natCodecHolesRB_of_pkg hWin hℓ hW hLaw hPtF C K idA idB Dh encPt encT decT lam
+    (prngWireBij ℓ Pt) _ _
+    (dynSinglePair_B_prng_u C K idA idB Dh encPt encT decT lam qep q tL par t)
+    (dynSinglePair_B_prng_u C K defaultIdKey defaultIdKey Dh encPt encT decT lam qep q tL par t)
+    _ (prngOpCap_queryR (pos_of_ramWordWindow hWin) (by decide : 3 ≤ 32)) _
     (dfPkg_B_prng_u hWin hℓ hq32 hW hLaw hPtF C K idA idB Dh encPt encT decT lam tL htL par t ht)
     (dynBPrngU_gen_session hWin hLaw hPtF hℓ C K Dh encPt encT decT lam qep q tL par t)
-    (compNodes_phases_le_fig8SrcNodes_of_le le_rfl hWin hW (((v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C K defaultIdKey defaultIdKey Dh encPt encT decT lam qep q).2.2.2.2.2.2.2.2.2.2.1 tL htL par).2 t ht).1)
-    (outerDFHCost_B_prng_u hWin hW C K defaultIdKey defaultIdKey Dh encPt encT decT lam tL htL par t ht)
+    ((v1BndD.2.2.2.2.2.2.2.2.2.2.1 tL htL par).2 t ht).1
+    (outerDFHCost_B_prng_u hWin hW C K defaultIdKey defaultIdKey Dh encPt encT decT lam
+      tL htL par t ht)
 
-end AutoVars
+end Nat6Vars
+end ChallSimAndNat6
+
+/-! ## §4. Shared `AdvEqW` Congruence + Agreement Closer & Single-Red Discharge -/
 
 section SimHolesAndMapsCongr
 
@@ -1867,171 +1615,235 @@ private theorem sessAnsPred_opCap_prim {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [De
     {I : Iface (atomicSig ℓ Pt) (unifSpec + W)} (hI : WireBij W I) (capOp : SessOp → ℕ)
     (A_chal : (g₀ : I.Tag) → (I.dom g₀).denote → (I.cod g₀).denote → Prop)
     (g' : (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I).Tag) (x' : _) (y : _) (o : SessOp)
-    (ho : sessOpOfBaseTag (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (I := I) g' = some o)
-    (hy : sessWireAnsA (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) hI (capOp o) g' x' y) :
-    sessAnsPred_opCap (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) hI capOp A_chal g' x' y := by
+    (ho : sessOpOfBaseTag (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+      (decT := decT) (lam := lam) (I := I) g' = some o)
+    (hy : sessWireAnsA (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+      (decT := decT) (lam := lam) hI (capOp o) g' x' y) :
+    sessAnsPred_opCap (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+      (decT := decT) (lam := lam) hI capOp A_chal g' x' y := by
   rcases g' with g₁ | (⟨s, h⟩ | _)
   · dsimp only [sessAnsPred_opCap]; rw [ho]; exact hy
-  · rcases s with _ | _ | (_ | _ | _ | _) <;> first | (solve | cases h) | (injection ho with hEq; subst hEq; exact hy)
+  · rcases s with _ | _ | (_ | _ | _ | _) <;>
+      first | (solve | cases h) | (injection ho with hEq; subst hEq; exact hy)
   · cases ho
 
-section AutoVars
-
-variable {ℓ : ℕ} {w : ℕ} {n : ℕ} {qep : ℕ} {q : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt]
-  [Zero Pt] [SampleableType Pt]
-
-local notation "sEnc" => aEnc ℓ Pt
-
-private theorem dynSingle_congr_and_agree_of_nat [Inhabited Pt] {qOut : ℕ}
-    {ιW : Type} {W : OracleSpec ιW} [BitCodec W.Domain] [BitCodec (Σ t : W.Domain, W.Range t)]
-    [OracleRangeCodec W] [∀ t : ιW, Inhabited (W t)] {I : Iface (atomicSig ℓ Pt) (unifSpec + W)} (hI : WireBij W I)
-    (hFwd : ∀ u : ℕ, I.fwdU u = (liftM ((unifSpec + W).query (.inl u)) : OracleComp (unifSpec + W) (unifSpec.Range u)))
-    (hWin : RAMWordWindow w) (hPtF : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
+/-- **Shared `NatCodecHolesRB → AdvEqW` congruence + agreement closer**, reused
+by both `OuterDFDynSingleHoles` (`wfOut = True`) and `OuterDFDynFsHoles`
+(`wfOut = sharedWF_fs`). -/
+theorem dynOuterDF_congr_and_agree_of_nat {ℓ w n qep q qOut : ℕ} {Pt : Type}
+    [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+    {ιW : Type} {W : OracleSpec ιW} [BitCodec W.Domain]
+    [BitCodec (Σ t : W.Domain, W.Range t)] [OracleRangeCodec W]
+    [∀ t : ιW, Inhabited (W t)] {I : Iface (atomicSig ℓ Pt) (unifSpec + W)}
+    (wfOut : ∀ t : W.Domain, W.Range t → Prop) (hI : WireBij W I)
+    (hFwd : ∀ u : ℕ, I.fwdU u =
+      (liftM ((unifSpec + W).query (.inl u)) : OracleComp (unifSpec + W) _))
+    (hWin : RAMWordWindow w)
+    (hPtF : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
     (C : Crypto) (K : MlKem) (idA idB : IdentityKey) (Dh : DHFun (BitVec 256) Pt)
     (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
     (qc : QueryCode (sessBaseIface ℓ Pt W C K Dh encPt encT decT 0 I))
-    (R_def R_cl : CostedReduction (atomicFig8Ops ℓ Pt C Dh encPt encT 0) (withAtomicSmp I) (Fig8DFG Pt ℓ) (fig8SmCodecDF ℓ Pt) .unit .unit .bool .bool)
+    (rDyn : CostedReduction (atomicFig8Ops ℓ Pt C Dh encPt encT 0)
+      (withAtomicSmp I) (Fig8DFG Pt ℓ) (fig8SmCodecDF ℓ Pt) (dynInTy .unit) .unit .bool .bool)
+    (R_cl : CostedReduction (atomicFig8Ops ℓ Pt C Dh encPt encT 0)
+      (withAtomicSmp I) (Fig8DFG Pt ℓ) (fig8SmCodecDF ℓ Pt) .unit .unit .bool .bool)
     {chalA : ∀ g : I.Tag, (I.dom g).denote → (I.cod g).denote → Prop}
-    (hChal : ∀ (_ : ∀ pt : Pt, (BitCodec.encode pt).length ≤ 512) (g₀ : I.Tag) (x : (I.dom g₀).denote) (y : W.Range (hI.toQ g₀ x)),
-      sessAnsPred_opCap (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := 0) hI (sessOpAnsCap ℓ) chalA (.inr (.inr g₀)) x (hI.ansBack g₀ x y))
+    (hChalDef : ∀ (_ : ∀ pt : Pt, (BitCodec.encode pt).length ≤ 512) (g₀ : I.Tag)
+      (x : (I.dom g₀).denote), sessAnsPred_opCap (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+        (encT := encT) (decT := decT) (lam := 0) hI (sessOpAnsCap ℓ) chalA
+        (.inr (.inr g₀)) x (hI.ansBack g₀ x default))
+    (hChal : ∀ (_ : ∀ pt : Pt, (BitCodec.encode pt).length ≤ 512) (g₀ : I.Tag)
+      (x : (I.dom g₀).denote) (y : W.Range (hI.toQ g₀ x)), wfOut (hI.toQ g₀ x) y →
+      sessAnsPred_opCap (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+        (decT := decT) (lam := 0) hI (sessOpAnsCap ℓ) chalA (.inr (.inr g₀)) x (hI.ansBack g₀ x y))
     (hNatEx : let hw0 := pos_of_ramWordWindow hWin
-      let rDyn := dynFig8SingleRed R_def
       let f := sessReSampFn ℓ Pt W C K Dh encPt encT decT 0 I w hw0
       let J_re := reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT 0 I) f
       let BR := sessReSampWireBij ℓ Pt W C K Dh encPt encT decT 0 I w hw0 hI
       let Ans : AnsPred J_re := sessAnsPred_opCap hI (sessOpAnsCap ℓ) chalA
       ∃ Reach_dyn : ℕ → rDyn.σ.denote → Prop,
-        @NatCodecHolesRB _ _ _ _ J_re _ _ _ _ _ _ _ BR.domCodec BR.pairCodec 35 w RAMMacros.none (sEnc) Ans (outerDFQinOf Pt ℓ w n)
-          (sessPureExtCode ℓ Pt C K Dh encPt encT decT 0 w) (reSampEC f (sessBaseExtCodeC w hw0 qc))
+        @NatCodecHolesRB _ _ _ _ J_re _ _ _ _ _ _ _ BR.domCodec BR.pairCodec
+          35 w RAMMacros.none (aEnc ℓ Pt) Ans (outerDFQinOf Pt ℓ w n)
+          (sessPureExtCode ℓ Pt C K Dh encPt encT decT 0 w)
+          (reSampEC f (sessBaseExtCodeC w hw0 qc))
           (reSampR f (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT 0 I (fig8ToSessOps K decT rDyn)))
           (dynFig8SmDFCodecCode (ℓ := ℓ) (Pt := Pt) w hw0 (outerDFTD ℓ n) (outerDFTS ℓ n q))
-          (outerFB ℓ n) (outerHB ℓ n) outerDst (outerDFXI ℓ q) (outerDFXS ℓ n q) outerDFXF (outerDFDelta ℓ n q)
-          ((advWire ℓ Pt W (gameOf (Fig8DFG Pt ℓ)) ((defaultIdKey, defaultIdKey), ()) ()).withBridge (wireBridgeT J_re))
+          (outerFB ℓ n) (outerHB ℓ n) outerDst (outerDFXI ℓ q) (outerDFXS ℓ n q) outerDFXF
+          (outerDFDelta ℓ n q)
+          ((advWire ℓ Pt W (gameOf (Fig8DFG Pt ℓ))
+            ((defaultIdKey, defaultIdKey), ()) ()).withBridge (wireBridgeT J_re))
           Reach_dyn ((idA, idB), ()) q)
-    (hPair : DynSinglePair idA idB R_def R_cl)
-    (hEval : ∀ Z : Fig8AdvDF Pt ℓ, (dynFig8SingleRed R_def).eval (fun _ => Z) ((idA, idB), ()) = R_cl.eval (fun _ => Z) ())
-    (hWOp : (liftRed (withAtomicSmp I) (TEmbed.mid (sessPrimSpec ℓ Pt) W) (sessTblL ℓ Pt W C K Dh encPt encT decT 0) (ptStbl ℓ Pt W I)
-      (fig8ToSessOps K decT (dynFig8SingleRed R_def))).totalQueries
-        (wOpSamp (withAtomicSmp I) (TEmbed.mid (sessPrimSpec ℓ Pt) W) (sessTblL ℓ Pt W C K Dh encPt encT decT 0) (ptStbl ℓ Pt W I)) (fun _ => 0) q ≤ ratchetCostBudgetN q (qep + 1))
-    (hQOut : ∀ Z : Fig8AdvDF Pt ℓ, IsQueryBoundP Z (fun qy => qy.isRight = true) q → IsQueryBoundP (R_cl.eval (fun _ => Z) ()) (fun qy => qy.isRight = true) qOut)
-    (hFit : DslRedWFit (fun _ _ => True) (sharedWF_df Pt ℓ w n q) (dfQueryFit Pt ℓ n) q R_cl) :
+    (hEval : ∀ Z : Fig8AdvDF Pt ℓ, rDyn.eval (fun _ => Z) ((idA, idB), ()) = R_cl.eval (fun _ => Z) ())
+    (hEcho : ∀ Z : Fig8AdvDF Pt ℓ,
+      ({ σ := rDyn.σ, init := rDyn.init, handle := rDyn.handle, finish := .ret (.var (.succ .zero)) } :
+        CostedReduction (atomicFig8Ops ℓ Pt C Dh encPt encT 0) (withAtomicSmp I)
+          (Fig8DFG Pt ℓ) (fig8SmCodecDF ℓ Pt) (dynInTy .unit) .unit .bool .bool).eval
+        (fun _ => Z) ((idA, idB), ()) =
+      ({ σ := R_cl.σ, init := R_cl.init, handle := R_cl.handle, finish := .ret (.var (.succ .zero)) } :
+        CostedReduction (atomicFig8Ops ℓ Pt C Dh encPt encT 0) (withAtomicSmp I)
+          (Fig8DFG Pt ℓ) (fig8SmCodecDF ℓ Pt) .unit .unit .bool .bool).eval (fun _ => Z) ())
+    (hWOp : (liftRed (withAtomicSmp I) (TEmbed.mid (sessPrimSpec ℓ Pt) W)
+      (sessTblL ℓ Pt W C K Dh encPt encT decT 0) (ptStbl ℓ Pt W I)
+      (fig8ToSessOps K decT rDyn)).totalQueries
+        (wOpSamp (withAtomicSmp I) (TEmbed.mid (sessPrimSpec ℓ Pt) W)
+          (sessTblL ℓ Pt W C K Dh encPt encT decT 0) (ptStbl ℓ Pt W I))
+        (fun _ => 0) q ≤ ratchetCostBudgetN q (qep + 1))
+    (hQOut : ∀ Z : Fig8AdvDF Pt ℓ, IsQueryBoundP Z (fun qy => qy.isRight = true) q →
+      IsQueryBoundP (R_cl.eval (fun _ => Z) ()) (fun qy => qy.isRight = true) qOut)
+    (hFit : DslRedWFit wfOut (sharedWF_df Pt ℓ w n q) (dfQueryFit Pt ℓ n) q R_cl) :
     let hw0 := pos_of_ramWordWindow hWin
     let P_args : SessPrimArgs ℓ Pt := ⟨C, K, Dh, encPt, encT, decT, 0⟩
-    let rDyn := dynFig8SingleRed R_def
     let pRed := mkDynOuterDFRedParams C K Dh encPt encT decT 0 I w hw0 n q qc rDyn
     let Kc := sessionClassesAbs Pt ℓ w n q
     let wfDF := sharedWF_df Pt ℓ w n q
-    let runM := fun A => runAdv P_args W (gameOf (Fig8DFG Pt ℓ)) ((defaultIdKey, defaultIdKey), ()) ()
-      w q qOut (ratchetCostBudgetN q (qep + 1)) (compileFig8Adv w pRed rDyn) (fun _ => A) ((idA, idB), ())
-    (∀ {X X'}, Kc.df X' → AdvEqW wfDF X X' → AdvEq (runM X) (runM X')) ∧
-    (∀ X, Kc.df X → AdvEq (runM X) (R_cl.eval (fun _ => X) ())) := by
-  intro hw0 P_args rDyn pRed Kc wfDF runM
-  let BR := sessReSampWireBij ℓ Pt W C K Dh encPt encT decT 0 I w hw0 hI; let _ := BR.domCodec; let _ := BR.pairCodec
-  obtain ⟨hPt512, hPt⟩ := ptBitsOf_spec hPtF; have hPtLe : ∀ pt : Pt, (BitCodec.encode pt).length ≤ 512 := fun pt => (hPt pt).le.trans hPt512
-  obtain ⟨Reach_dyn, hNat⟩ := hNatEx; have hRB := hNat.toRB (by decide) (by have := hWin.2; omega)
+    let runM := fun A => runAdv P_args W (gameOf (Fig8DFG Pt ℓ))
+      ((defaultIdKey, defaultIdKey), ()) () w q qOut (ratchetCostBudgetN q (qep + 1))
+      (compileFig8Adv w pRed rDyn) (fun _ => A) ((idA, idB), ())
+    (∀ {X X'}, Kc.df X' → AdvEqW wfDF X X' → AdvEqW wfOut (runM X) (runM X')) ∧
+    (∀ X, Kc.df X → AdvEqW wfOut (runM X) (R_cl.eval (fun _ => X) ())) := by
+  intro hw0 P_args pRed Kc wfDF runM
+  let f := sessReSampFn ℓ Pt W C K Dh encPt encT decT 0 I w hw0
+  let BR := sessReSampWireBij ℓ Pt W C K Dh encPt encT decT 0 I w hw0 hI
+  let _ := BR.domCodec; let _ := BR.pairCodec
+  obtain ⟨hPt512, hPt⟩ := ptBitsOf_spec hPtF
+  have hPtLe : ∀ pt : Pt, (BitCodec.encode pt).length ≤ 512 := fun pt => (hPt pt).le.trans hPt512
+  obtain ⟨Reach_dyn, hNat⟩ := hNatEx
+  have hRB := hNat.toRB (by decide) (by have := hWin.2; omega)
   have hprc : pRed.rc = nativeRC (sessPureExtCode ℓ Pt C K Dh encPt encT decT 0 w)
-      (reSampEC (sessReSampFn ℓ Pt W C K Dh encPt encT decT 0 I w hw0) (sessBaseExtCodeC w hw0 qc))
-      (reSampR (sessReSampFn ℓ Pt W C K Dh encPt encT decT 0 I w hw0) (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT 0 I (fig8ToSessOps K decT rDyn)))
+      (reSampEC f (sessBaseExtCodeC w hw0 qc))
+      (reSampR f (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT 0 I (fig8ToSessOps K decT rDyn)))
       (dynFig8SmDFCodecCode (ℓ := ℓ) (Pt := Pt) w hw0 (outerDFTD ℓ n) (outerDFTS ℓ n q))
-      (outerFB ℓ n) (outerHB ℓ n) outerDst (outerDFXI ℓ q) (outerDFXS ℓ n q) outerDFXF := by
-    dsimp only [pRed, mkDynOuterDFRedParams, mkSessRedParams]; exact (nativeRC_reSampR_eq _ _ _ _ _ _ _ _ _ _ _).symm
-  have hSim : DynSessAdvSimHolesAt (fun _ _ => True) hI (gameOf (Fig8DFG Pt ℓ))
-      ((defaultIdKey, defaultIdKey), ()) ((idA, idB), ()) w q Kc.df pRed (fig8ToSessOps K decT rDyn) :=
-    dynSessAdvSimHolesAt_of_redHolesRB_opCap hI (gameOf (Fig8DFG Pt ℓ)) ((defaultIdKey, defaultIdKey), ()) ((idA, idB), ())
-      hWin.1 hWin.2 Kc.df pRed rfl (fig8ToSessOps K decT rDyn) (sessAnsPred_opCap hI (sessOpAnsCap ℓ) chalA) (outerDFQinOf Pt ℓ w n)
-      (fun k snap s => InvN w (sEnc) (outerHB ℓ n) (outerDFDelta ℓ n q) q rDyn.σ k snap s) Reach_dyn
-      (by dsimp only [pRed, mkDynOuterDFRedParams, mkSessRedParams] at hprc ⊢; rw [hprc]; exact hRB)
-      (sessAnsPred_opCap_prim hI (sessOpAnsCap ℓ) _) hPtLe (fun g₀ x' => hChal hPtLe g₀ x' default)
-      (fun g₀ x' y _ => hChal hPtLe g₀ x' y) outerDFClass_hAdv
-  exact ⟨fun {X X'} hX' hXX' => advEqW_true_iff.mp (compileDynFig8Adv_congrW_at (rIn := dynInTy .unit) hI hFwd (gameOf (Fig8DFG Pt ℓ))
-      ((defaultIdKey, defaultIdKey), ()) ((idA, idB), ()) w q qOut (ratchetCostBudgetN q (qep + 1)) Kc.df pRed rDyn R_cl hEval
-      hPair.echoEval hWOp hSim hQOut (dfQueryFit Pt ℓ n) (fun _ hZ => allGameQueries_dfQueryFit_of_sessionClassesAbs hZ) hFit hX' hXX'),
-    fun X hX => advEqW_true_iff.mp (compileDynFig8Adv_runAdv_wOpSamp (rIn := dynInTy .unit) hI hFwd (gameOf (Fig8DFG Pt ℓ))
-      ((defaultIdKey, defaultIdKey), ()) ((idA, idB), ()) w q qOut (ratchetCostBudgetN q (qep + 1)) Kc.df pRed rDyn R_cl hEval
-      hWOp hSim X hX (hQOut X (outerDFClass_hAdv X hX).1))⟩
+      (outerFB ℓ n) (outerHB ℓ n) outerDst (outerDFXI ℓ q) (outerDFXS ℓ n q) outerDFXF :=
+    (nativeRC_reSampR_eq _ _ _ _ _ _ _ _ _ _ _).symm
+  have hSim : DynSessAdvSimHolesAt wfOut hI (gameOf (Fig8DFG Pt ℓ))
+      ((defaultIdKey, defaultIdKey), ()) ((idA, idB), ()) w q Kc.df pRed
+      (fig8ToSessOps K decT rDyn) :=
+    dynSessAdvSimHolesAt_of_redHolesRB_opCap hI (gameOf (Fig8DFG Pt ℓ))
+      ((defaultIdKey, defaultIdKey), ()) ((idA, idB), ()) hWin.1 hWin.2 Kc.df pRed rfl
+      (fig8ToSessOps K decT rDyn) (sessAnsPred_opCap hI (sessOpAnsCap ℓ) chalA)
+      (outerDFQinOf Pt ℓ w n)
+      (fun k snap s => InvN w (aEnc ℓ Pt) (outerHB ℓ n) (outerDFDelta ℓ n q) q rDyn.σ k snap s)
+      Reach_dyn (by dsimp only [pRed, mkDynOuterDFRedParams, mkSessRedParams] at hprc ⊢
+                    rw [hprc]; exact hRB)
+      (sessAnsPred_opCap_prim hI (sessOpAnsCap ℓ) _) hPtLe (hChalDef hPtLe) (hChal hPtLe)
+      outerDFClass_hAdv
+  exact ⟨fun {X X'} hX' hXX' =>
+      compileDynFig8Adv_congrW_at (rIn := dynInTy .unit) hI hFwd (gameOf (Fig8DFG Pt ℓ))
+        ((defaultIdKey, defaultIdKey), ()) ((idA, idB), ()) w q qOut
+        (ratchetCostBudgetN q (qep + 1)) Kc.df pRed rDyn R_cl hEval hEcho hWOp hSim hQOut
+        (dfQueryFit Pt ℓ n) (fun _ hZ => allGameQueries_dfQueryFit_of_sessionClassesAbs hZ)
+        hFit hX' hXX',
+    fun X hX =>
+      compileDynFig8Adv_runAdv_wOpSamp (rIn := dynInTy .unit) hI hFwd (gameOf (Fig8DFG Pt ℓ))
+        ((defaultIdKey, defaultIdKey), ()) ((idA, idB), ()) w q qOut
+        (ratchetCostBudgetN q (qep + 1)) Kc.df pRed rDyn R_cl hEval hWOp hSim X hX
+        (hQOut X (outerDFClass_hAdv X hX).1)⟩
 
-theorem dynSessionMapsAt_outerDF_single_congr_and_agree [Inhabited Pt]
-    (hWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6) (hq32 : 2 * (q + 1) + 25002 < 2 ^ 32)
-    (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
-    (hLaw : LawfulBitCodec Pt) (hPtF : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
+set_option quotPrecheck false in
+local notation "CA" Kc:max wf:max M:max M_cl:max f:max =>
+  (∀ {X X'}, (Kc).df X' → AdvEqW (wf).df X X' → AdvEq (f M X) (f M X')) ∧
+  (∀ X, (Kc).df X → AdvEq (f M X) (f M_cl X))
+
+theorem dynSessionMapsAt_outerDF_single_congr_and_agree {ℓ w n qep q : ℕ}
+    {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+    [Inhabited Pt] (hWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6)
+    (hq32 : 2 * (q + 1) + 25002 < 2 ^ 32)
+    (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n) (hLaw : LawfulBitCodec Pt)
+    (hPtF : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
     (C : Crypto) (K : MlKem) (idA idB : IdentityKey) (Dh : DHFun (BitVec 256) Pt)
     (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) :
     let wf := dynCanonicalWFits Pt ℓ w n C qep q
     let Kc := sessionClassesAbs Pt ℓ w n q
     let P_args : SessPrimArgs ℓ Pt := ⟨C, K, Dh, encPt, encT, decT, 0⟩
-    let R_dyn := dynSessionRAMReds ℓ Pt C K Dh encPt encT decT 0 w (pos_of_ramWordWindow hWin) n qep q
+    let R_dyn := dynSessionRAMReds ℓ Pt C K Dh encPt encT decT 0 w
+      (pos_of_ramWordWindow hWin) n qep q
     let M := dynSessionMapsAt P_args w q qep idA idB R_dyn
-    let M_cl := dslMaps q (v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K idA idB Dh encPt encT decT 0 qep q)
-    (∀ t ∈ Finset.Ico 2 ((qep + 1) + 2), (∀ {X X'}, Kc.df X' → AdvEqW wf.df X X' →
-        AdvEq (M.B_cka (some (t - 2)) t X) (M.B_cka (some (t - 2)) t X')) ∧
-      (∀ X, Kc.df X → AdvEq (M.B_cka (some (t - 2)) t X) (M_cl.B_cka (some (t - 2)) t X))) ∧
-    (∀ t ∈ Finset.Ico 2 ((qep + 1) + 2), (∀ {X X'}, Kc.df X' → AdvEqW wf.df X X' →
-        AdvEq (M.B_prng (some (t - 2)) t X) (M.B_prng (some (t - 2)) t X')) ∧
-      (∀ X, Kc.df X → AdvEq (M.B_prng (some (t - 2)) t X) (M_cl.B_prng (some (t - 2)) t X))) ∧
-    (∀ t ∈ Finset.Ico 3 ((qep + 1) + 2), (∀ {X X'}, Kc.df X' → AdvEqW wf.df X X' →
-        AdvEq (M.B_cka (some (t - 3)) t X) (M.B_cka (some (t - 3)) t X')) ∧
-      (∀ X, Kc.df X → AdvEq (M.B_cka (some (t - 3)) t X) (M_cl.B_cka (some (t - 3)) t X))) ∧
-    (∀ t ∈ Finset.Ico 3 ((qep + 1) + 2), (∀ {X X'}, Kc.df X' → AdvEqW wf.df X X' →
-        AdvEq (M.B_prng (some (t - 3)) t X) (M.B_prng (some (t - 3)) t X')) ∧
-      (∀ X, Kc.df X → AdvEq (M.B_prng (some (t - 3)) t X) (M_cl.B_prng (some (t - 3)) t X))) ∧
-    (∀ tL ∈ admissibleLastLeakGuesses 4 ((qep + 1) + 1), ∀ par, (∀ {X X'}, Kc.df X' → AdvEqW wf.df X X' →
-        AdvEq (M.B_cka_u tL par X) (M.B_cka_u tL par X')) ∧
-      (∀ X, Kc.df X → AdvEq (M.B_cka_u tL par X) (M_cl.B_cka_u tL par X))) ∧
-    (∀ tL ∈ admissibleLastLeakGuesses 4 ((qep + 1) + 1), ∀ par, ∀ t ∈ Finset.Ico (healEpoch tL) ((qep + 1) + 2),
-        (∀ {X X'}, Kc.df X' → AdvEqW wf.df X X' → AdvEq (M.B_prng_u tL par t X) (M.B_prng_u tL par t X')) ∧
-        (∀ X, Kc.df X → AdvEq (M.B_prng_u tL par t X) (M_cl.B_prng_u tL par t X))) := by
-  have hQOut := outerDFQOutBounds_of_bounded 0 qep q (v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C K idA idB Dh encPt encT decT 0 qep q)
-  refine ⟨fun t ht => ?_, fun t ht => ?_, fun t ht => ?_, fun t ht => ?_, fun tL htL par => ?_, fun tL htL par t ht => ?_⟩
+    let M_cl := dslMaps q (v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K idA idB
+      Dh encPt encT decT 0 qep q)
+    (∀ t ∈ Finset.Ico 2 ((qep + 1) + 2), CA Kc wf M M_cl (fun m X => m.B_cka (some (t - 2)) t X)) ∧
+    (∀ t ∈ Finset.Ico 2 ((qep + 1) + 2), CA Kc wf M M_cl (fun m X => m.B_prng (some (t - 2)) t X)) ∧
+    (∀ t ∈ Finset.Ico 3 ((qep + 1) + 2), CA Kc wf M M_cl (fun m X => m.B_cka (some (t - 3)) t X)) ∧
+    (∀ t ∈ Finset.Ico 3 ((qep + 1) + 2), CA Kc wf M M_cl (fun m X => m.B_prng (some (t - 3)) t X)) ∧
+    (∀ tL ∈ admissibleLastLeakGuesses 4 ((qep + 1) + 1), ∀ par,
+      CA Kc wf M M_cl (fun m X => m.B_cka_u tL par X)) ∧
+    (∀ tL ∈ admissibleLastLeakGuesses 4 ((qep + 1) + 1), ∀ par,
+      ∀ t ∈ Finset.Ico (healEpoch tL) ((qep + 1) + 2),
+        CA Kc wf M M_cl (fun m X => m.B_prng_u tL par t X)) := by
+  have hQOut := outerDFQOutBounds_of_bounded 0 qep q
+    (v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C K idA idB Dh encPt encT decT 0 qep q)
+  have toEq : ∀ {α β ι : Type} {W : OracleSpec ι} {P : α → Prop} {Q : α → α → Prop}
+      {f g : α → OracleComp (unifSpec + W) β},
+      ((∀ {X X'}, P X' → Q X X' → AdvEqW (fun _ _ => True) (f X) (f X')) ∧
+        (∀ X, P X → AdvEqW (fun _ _ => True) (f X) (g X))) →
+      (∀ {X X'}, P X' → Q X X' → AdvEq (f X) (f X')) ∧ (∀ X, P X → AdvEq (f X) (g X)) :=
+    fun h => ⟨fun hX' hXX' => advEqW_true_iff.mp (h.1 hX' hXX'),
+      fun X hX => advEqW_true_iff.mp (h.2 X hX)⟩
+  let closeCka := fun rDyn R_cl hNat hEv hEc hWOp
+      (hQ : ∀ Z : Fig8AdvDF Pt ℓ, (qbClasses Pt ℓ 0 q).df Z →
+        IsQueryBoundP ((fig8ToSessOps K decT R_cl).eval (fun _ => Z) ())
+          (fun qy => qy.isRight = true) (2 + 2 * q)) hFit =>
+    toEq (dynOuterDF_congr_and_agree_of_nat (n := n) (qep := qep) (q := q) (qOut := 2 + 2 * q)
+      (fun _ _ => True) (ckaWireBij ℓ Pt) (ckaTarget_fwdU ℓ Pt) hWin hPtF C K idA idB Dh
+      encPt encT decT (ckaSessQueryCode_opCap (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+        (encT := encT) (decT := decT) (lam := 0) w (pos_of_ramWordWindow hWin)
+        (sessOpAnsCap ℓ) ckaPrngAnsCap) rDyn R_cl
+      (chalA := fun g₀ x y => sessWireAnsA (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+        (encT := encT) (decT := decT) (lam := 0) (ckaWireBij ℓ Pt) ckaPrngAnsCap (.inr (.inr g₀)) x y)
+      (fun hP g₀ x => cka_chalAns_opCap hP (sessOpAnsCap ℓ) g₀ x default)
+      (fun hP g₀ x y _ => cka_chalAns_opCap hP (sessOpAnsCap ℓ) g₀ x y) hNat hEv hEc hWOp
+      (fun Z hZ => by have h0 := hQ Z (df0_of_isQueryBoundP hZ); rwa [fig8ToSessOps_eval] at h0) hFit)
+  let closePrng := fun rDyn R_cl hNat hEv hEc hWOp
+      (hQ : ∀ Z : Fig8AdvDF Pt ℓ, (qbClasses Pt ℓ 0 q).df Z →
+        IsQueryBoundP ((fig8ToSessOps K decT R_cl).eval (fun _ => Z) ())
+          (fun qy => qy.isRight = true) (min (2 + 2 * q) (q + 3))) hFit =>
+    toEq (dynOuterDF_congr_and_agree_of_nat (n := n) (qep := qep) (q := q)
+      (qOut := min (2 + 2 * q) (q + 3)) (fun _ _ => True) (prngWireBij ℓ Pt) (prngTarget_fwdU ℓ Pt)
+      hWin hPtF C K idA idB Dh encPt encT decT (prngSessQueryCode_opCap (C := C) (K := K)
+        (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := 0) w
+        (pos_of_ramWordWindow hWin) (sessOpAnsCap ℓ) ckaPrngAnsCap) rDyn R_cl
+      (chalA := fun g₀ x y => sessWireAnsA (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+        (encT := encT) (decT := decT) (lam := 0) (prngWireBij ℓ Pt) ckaPrngAnsCap (.inr (.inr g₀)) x y)
+      (fun _ g₀ x => prng_chalAns_opCap (sessOpAnsCap ℓ) g₀ x default)
+      (fun _ g₀ x y _ => prng_chalAns_opCap (sessOpAnsCap ℓ) g₀ x y) hNat hEv hEc hWOp
+      (fun Z hZ => by have h0 := hQ Z (df0_of_isQueryBoundP hZ); rwa [fig8ToSessOps_eval] at h0) hFit)
+  refine ⟨fun t ht => ?_, fun t ht => ?_, fun t ht => ?_, fun t ht => ?_,
+    fun tL htL par => ?_, fun tL htL par t ht => ?_⟩
   · obtain ⟨Rd, hNat, _⟩ := dynBCka2_natCodecHolesRB hWin hℓ hq32 hW hLaw hPtF C K idA idB Dh encPt encT decT 0 t ht
-    exact dynSingle_congr_and_agree_of_nat (ckaWireBij ℓ Pt) (ckaTarget_fwdU ℓ Pt) hWin hPtF C K idA idB Dh encPt encT decT _ _ _
-      (fun hPtLe g₀ x y => cka_chalAns_opCap hPtLe (sessOpAnsCap ℓ) g₀ x y) ⟨Rd, hNat⟩
-      (dynSinglePair_B_cka C K idA idB Dh encPt encT decT 0 qep q (some (t - 2)) t)
+    exact closeCka _ _ ⟨Rd, hNat⟩
       (fun Z => dynBCka_eval ℓ C K idA idB Dh encPt encT decT 0 qep q (some (t - 2)) t (fun _ => Z))
-      (dynBCka2_wOpSamp_le C K Dh encPt encT decT 0 t ht)
-      (fun Z hZ => by have h0 := hQOut.B_cka2 t ht Z (df0_of_isQueryBoundP hZ); rwa [fig8ToSessOps_eval] at h0)
+      (dynSinglePair_B_cka C K idA idB Dh encPt encT decT 0 qep q (some (t - 2)) t).echoEval
+      (dynBCka2_wOpSamp_le C K Dh encPt encT decT 0 t ht) (hQOut.B_cka2 t ht)
       (v1SessionRedsHaltedClamped_B_cka_dslRedWFit hWin hq32 hW hPtF C K idA idB Dh encPt encT decT 0 (some (t - 2)) t)
   · obtain ⟨Rd, hNat, _⟩ := dynBPrng2_natCodecHolesRB hWin hℓ hq32 hW hLaw hPtF C K idA idB Dh encPt encT decT 0 t ht
-    exact dynSingle_congr_and_agree_of_nat (prngWireBij ℓ Pt) (prngTarget_fwdU ℓ Pt) hWin hPtF C K idA idB Dh encPt encT decT _ _ _
-      (fun _ g₀ x y => prng_chalAns_opCap (sessOpAnsCap ℓ) g₀ x y) ⟨Rd, hNat⟩
-      (dynSinglePair_B_prng C K idA idB Dh encPt encT decT 0 qep q (some (t - 2)) t)
+    exact closePrng _ _ ⟨Rd, hNat⟩
       (fun Z => dynBPrng_eval ℓ C K idA idB Dh encPt encT decT 0 qep q (some (t - 2)) t (fun _ => Z))
-      (dynBPrng2_wOpSamp_le C K Dh encPt encT decT 0 t ht)
-      (fun Z hZ => by have h0 := hQOut.B_prng2 t ht Z (df0_of_isQueryBoundP hZ); rwa [fig8ToSessOps_eval] at h0)
+      (dynSinglePair_B_prng C K idA idB Dh encPt encT decT 0 qep q (some (t - 2)) t).echoEval
+      (dynBPrng2_wOpSamp_le C K Dh encPt encT decT 0 t ht) (hQOut.B_prng2 t ht)
       (v1SessionRedsHaltedClamped_B_prng_dslRedWFit hWin hq32 hW hPtF C K idA idB Dh encPt encT decT 0 (some (t - 2)) t)
   · obtain ⟨Rd, hNat, _⟩ := dynBCka3_natCodecHolesRB hWin hℓ hq32 hW hLaw hPtF C K idA idB Dh encPt encT decT 0 t ht
-    exact dynSingle_congr_and_agree_of_nat (ckaWireBij ℓ Pt) (ckaTarget_fwdU ℓ Pt) hWin hPtF C K idA idB Dh encPt encT decT _ _ _
-      (fun hPtLe g₀ x y => cka_chalAns_opCap hPtLe (sessOpAnsCap ℓ) g₀ x y) ⟨Rd, hNat⟩
-      (dynSinglePair_B_cka C K idA idB Dh encPt encT decT 0 qep q (some (t - 3)) t)
+    exact closeCka _ _ ⟨Rd, hNat⟩
       (fun Z => dynBCka_eval ℓ C K idA idB Dh encPt encT decT 0 qep q (some (t - 3)) t (fun _ => Z))
-      (dynBCka3_wOpSamp_le C K Dh encPt encT decT 0 t ht)
-      (fun Z hZ => by have h0 := hQOut.B_cka3 t ht Z (df0_of_isQueryBoundP hZ); rwa [fig8ToSessOps_eval] at h0)
+      (dynSinglePair_B_cka C K idA idB Dh encPt encT decT 0 qep q (some (t - 3)) t).echoEval
+      (dynBCka3_wOpSamp_le C K Dh encPt encT decT 0 t ht) (hQOut.B_cka3 t ht)
       (v1SessionRedsHaltedClamped_B_cka_dslRedWFit hWin hq32 hW hPtF C K idA idB Dh encPt encT decT 0 (some (t - 3)) t)
   · obtain ⟨Rd, hNat, _⟩ := dynBPrng3_natCodecHolesRB hWin hℓ hq32 hW hLaw hPtF C K idA idB Dh encPt encT decT 0 t ht
-    exact dynSingle_congr_and_agree_of_nat (prngWireBij ℓ Pt) (prngTarget_fwdU ℓ Pt) hWin hPtF C K idA idB Dh encPt encT decT _ _ _
-      (fun _ g₀ x y => prng_chalAns_opCap (sessOpAnsCap ℓ) g₀ x y) ⟨Rd, hNat⟩
-      (dynSinglePair_B_prng C K idA idB Dh encPt encT decT 0 qep q (some (t - 3)) t)
+    exact closePrng _ _ ⟨Rd, hNat⟩
       (fun Z => dynBPrng_eval ℓ C K idA idB Dh encPt encT decT 0 qep q (some (t - 3)) t (fun _ => Z))
-      (dynBPrng3_wOpSamp_le C K Dh encPt encT decT 0 t ht)
-      (fun Z hZ => by have h0 := hQOut.B_prng3 t ht Z (df0_of_isQueryBoundP hZ); rwa [fig8ToSessOps_eval] at h0)
+      (dynSinglePair_B_prng C K idA idB Dh encPt encT decT 0 qep q (some (t - 3)) t).echoEval
+      (dynBPrng3_wOpSamp_le C K Dh encPt encT decT 0 t ht) (hQOut.B_prng3 t ht)
       (v1SessionRedsHaltedClamped_B_prng_dslRedWFit hWin hq32 hW hPtF C K idA idB Dh encPt encT decT 0 (some (t - 3)) t)
   · obtain ⟨Rd, hNat, _⟩ := dynBCkaU_natCodecHolesRB hWin hℓ hq32 hW hLaw hPtF C K idA idB Dh encPt encT decT 0 tL htL par
-    exact dynSingle_congr_and_agree_of_nat (ckaWireBij ℓ Pt) (ckaTarget_fwdU ℓ Pt) hWin hPtF C K idA idB Dh encPt encT decT _ _ _
-      (fun hPtLe g₀ x y => cka_chalAns_opCap hPtLe (sessOpAnsCap ℓ) g₀ x y) ⟨Rd, hNat⟩
-      (dynSinglePair_B_cka_u C K idA idB Dh encPt encT decT 0 qep q tL par)
+    exact closeCka _ _ ⟨Rd, hNat⟩
       (fun Z => dynBCkaU_eval ℓ C K idA idB Dh encPt encT decT 0 qep q tL par (fun _ => Z))
-      (dynBCkaU_wOpSamp_le C K Dh encPt encT decT 0 tL htL par)
-      (fun Z hZ => by have h0 := hQOut.B_cka_u tL htL par Z (df0_of_isQueryBoundP hZ); rwa [fig8ToSessOps_eval] at h0)
+      (dynSinglePair_B_cka_u C K idA idB Dh encPt encT decT 0 qep q tL par).echoEval
+      (dynBCkaU_wOpSamp_le C K Dh encPt encT decT 0 tL htL par) (hQOut.B_cka_u tL htL par)
       (v1SessionRedsHaltedClamped_B_cka_u_dslRedWFit hWin hq32 hW hPtF C K idA idB Dh encPt encT decT 0 tL par)
   · obtain ⟨Rd, hNat, _⟩ := dynBPrngU_natCodecHolesRB hWin hℓ hq32 hW hLaw hPtF C K idA idB Dh encPt encT decT 0 tL htL par t ht
-    exact dynSingle_congr_and_agree_of_nat (prngWireBij ℓ Pt) (prngTarget_fwdU ℓ Pt) hWin hPtF C K idA idB Dh encPt encT decT _ _ _
-      (fun _ g₀ x y => prng_chalAns_opCap (sessOpAnsCap ℓ) g₀ x y) ⟨Rd, hNat⟩
-      (dynSinglePair_B_prng_u C K idA idB Dh encPt encT decT 0 qep q tL par t)
+    exact closePrng _ _ ⟨Rd, hNat⟩
       (fun Z => dynBPrngU_eval ℓ C K idA idB Dh encPt encT decT 0 qep q tL par t (fun _ => Z))
-      (dynBPrngU_wOpSamp_le C K Dh encPt encT decT 0 tL htL par t ht)
-      (fun Z hZ => by have h0 := hQOut.B_prng_u tL htL par t ht Z (df0_of_isQueryBoundP hZ); rwa [fig8ToSessOps_eval] at h0)
+      (dynSinglePair_B_prng_u C K idA idB Dh encPt encT decT 0 qep q tL par t).echoEval
+      (dynBPrngU_wOpSamp_le C K Dh encPt encT decT 0 tL htL par t ht) (hQOut.B_prng_u tL htL par t ht)
       (v1SessionRedsHaltedClamped_B_prng_u_dslRedWFit hWin hq32 hW hPtF C K idA idB Dh encPt encT decT 0 tL par t)
-
-end AutoVars
 
 end SimHolesAndMapsCongr
 

@@ -29,8 +29,10 @@
 
 use std::ops::Range;
 
-pub use isa_oracle::{Arm64Oracle, CpuState, FaultKind, Outcome, TestInput, NO_EXIT_PC};
-use unicorn_engine::unicorn_const::{Arch, Mode, Permission, uc_error};
+pub use isa_oracle::{
+    Arm64Oracle, CpuState, FaultKind, MemAccess, Outcome, StepEffectTrace, TestInput, NO_EXIT_PC,
+};
+use unicorn_engine::unicorn_const::{Arch, HookType, MemType, Mode, Permission, uc_error};
 use unicorn_engine::{RegisterARM64, Unicorn};
 
 /// Unicorn page granularity (4 KiB).
@@ -146,19 +148,31 @@ pub fn coalesce_pages(ranges: &[Range<u64>]) -> Vec<(u64, usize)> {
         .collect()
 }
 
+#[derive(Default)]
+struct UnicornTraceData {
+    enabled: bool,
+    steps: Vec<StepEffectTrace>,
+}
+
 /// Stateful [`Arm64Oracle`] backed by a reusable Unicorn `UC_ARCH_ARM64` (`UC_CPU_ARM64_MAX`) instance.
 pub struct UnicornOracle {
-    uc: Unicorn<'static, ()>,
+    uc: Unicorn<'static, UnicornTraceData>,
     mapped_pages: Vec<(u64, usize)>,
     watch: Vec<Range<u64>>,
     zero_buf: Vec<u8>,
+    trace_hooks_installed: bool,
+    last_trace: Vec<StepEffectTrace>,
 }
 
 impl UnicornOracle {
     /// Create a new [`UnicornOracle`] configured with `UC_CPU_ARM64_MAX` and `EL0` FP/SIMD enabled.
     pub fn new() -> Result<Self, String> {
-        let mut uc = Unicorn::new(Arch::ARM64, Mode::LITTLE_ENDIAN)
-            .map_err(|e| format!("failed to initialize Unicorn ARM64: {e:?}"))?;
+        let mut uc = Unicorn::new_with_data(
+            Arch::ARM64,
+            Mode::LITTLE_ENDIAN,
+            UnicornTraceData::default(),
+        )
+        .map_err(|e| format!("failed to initialize Unicorn ARM64: {e:?}"))?;
         // Select `max` CPU model so Armv8.1+ LSE atomics and RCpc (`LDAPR`) are enabled.
         uc.ctl_set_cpu_model(unicorn_engine::Arm64CpuModel::UC_CPU_ARM64_MAX as i32)
             .map_err(|e| format!("failed to select UC_CPU_ARM64_MAX: {e:?}"))?;
@@ -170,7 +184,179 @@ impl UnicornOracle {
             mapped_pages: Vec::new(),
             watch: Vec::new(),
             zero_buf: vec![0u8; PAGE_SIZE as usize],
+            trace_hooks_installed: false,
+            last_trace: Vec::new(),
         })
+    }
+
+    /// Create a new [`UnicornOracle`] with `CODE` and `MEM_READ | MEM_WRITE` trace hooks installed.
+    pub fn new_with_tracing() -> Result<Self, String> {
+        let mut oracle = Self::new()?;
+        oracle.enable_tracing()?;
+        Ok(oracle)
+    }
+
+    /// Lazily install Unicorn `CODE` and `MEM_READ | MEM_WRITE` hooks so traced stepping records
+    /// per-instruction PCs and actual data memory reads/writes.
+    pub fn enable_tracing(&mut self) -> Result<(), String> {
+        if self.trace_hooks_installed {
+            return Ok(());
+        }
+        self.uc
+            .add_code_hook(1, 0, |uc, addr, _size| {
+                let data = uc.get_data_mut();
+                if data.enabled {
+                    data.steps.push(StepEffectTrace {
+                        pc: addr,
+                        has_pc: true,
+                        ..Default::default()
+                    });
+                }
+            })
+            .map_err(|e| format!("failed to install Unicorn code hook: {e:?}"))?;
+        self.uc
+            .add_mem_hook(
+                HookType::MEM_READ | HookType::MEM_WRITE,
+                1,
+                0,
+                |uc, mem_type, addr, size, _val| {
+                    let data = uc.get_data_mut();
+                    if data.enabled {
+                        if data.steps.is_empty() {
+                            data.steps.push(StepEffectTrace::default());
+                        }
+                        if let Some(step) = data.steps.last_mut() {
+                            let access = MemAccess {
+                                addr,
+                                bytes: size as u64,
+                            };
+                            match mem_type {
+                                MemType::READ => step.mem_reads.push(access),
+                                MemType::WRITE => step.mem_writes.push(access),
+                                _ => {}
+                            }
+                        }
+                    }
+                    true
+                },
+            )
+            .map_err(|e| format!("failed to install Unicorn memory hook: {e:?}"))?;
+        self.trace_hooks_installed = true;
+        Ok(())
+    }
+
+    /// Return the per-instruction trace recorded by the most recent traced execution.
+    pub fn last_trace(&self) -> &[StepEffectTrace] {
+        &self.last_trace
+    }
+
+    /// Execute one instruction from the loaded state while recording PC and data memory hooks.
+    pub fn step_traced(&mut self) -> (Outcome, Vec<StepEffectTrace>) {
+        if let Err(err) = self.enable_tracing() {
+            return (Outcome::OracleError(err), Vec::new());
+        }
+        {
+            let data = self.uc.get_data_mut();
+            data.steps.clear();
+            data.enabled = true;
+        }
+        let outcome = self.step();
+        let trace = {
+            let data = self.uc.get_data_mut();
+            data.enabled = false;
+            std::mem::take(&mut data.steps)
+        };
+        self.last_trace = trace.clone();
+        (outcome, trace)
+    }
+
+    /// Load `input` and execute up to `input.max_steps` instructions while recording per-step PC
+    /// and data memory read/write hooks.
+    pub fn run_traced(&mut self, input: &TestInput) -> (Outcome, Vec<StepEffectTrace>) {
+        if let Err(err) = self.enable_tracing() {
+            return (Outcome::OracleError(err), Vec::new());
+        }
+        if let Err(err) = self.load(input) {
+            return (Outcome::OracleError(err), Vec::new());
+        }
+        let start_pc = input.state.pc;
+        if start_pc & 0x3 != 0 {
+            return (
+                Outcome::Fault {
+                    pc: start_pc,
+                    kind: FaultKind::Misaligned,
+                },
+                Vec::new(),
+            );
+        }
+        if input.max_steps == 0 {
+            let state = match self.read_state() {
+                Ok(s) => s,
+                Err(e) => return (Outcome::OracleError(e), Vec::new()),
+            };
+            if state.pc == input.exit_pc {
+                let mem = match self.read_watched() {
+                    Ok(m) => m,
+                    Err(e) => return (Outcome::OracleError(e), Vec::new()),
+                };
+                self.last_trace.clear();
+                return (
+                    Outcome::Ok {
+                        state,
+                        mem,
+                        steps: 0,
+                    },
+                    Vec::new(),
+                );
+            }
+            return (Outcome::StepLimit { pc: state.pc }, Vec::new());
+        }
+        let until_pc = if input.exit_pc == NO_EXIT_PC {
+            start_pc.wrapping_add(1)
+        } else {
+            input.exit_pc
+        };
+        {
+            let data = self.uc.get_data_mut();
+            data.steps.clear();
+            data.enabled = true;
+        }
+        let emu_res = self.uc.emu_start(start_pc, until_pc, 0, input.max_steps);
+        let trace = {
+            let data = self.uc.get_data_mut();
+            data.enabled = false;
+            std::mem::take(&mut data.steps)
+        };
+        self.last_trace = trace.clone();
+        if let Err(err) = emu_res {
+            return (self.classify_uc_error(err, start_pc), trace);
+        }
+        let state = match self.read_state() {
+            Ok(s) => s,
+            Err(e) => return (Outcome::OracleError(e), trace),
+        };
+        let mem = match self.read_watched() {
+            Ok(m) => m,
+            Err(e) => return (Outcome::OracleError(e), trace),
+        };
+        let outcome = if input.exit_pc == NO_EXIT_PC || state.pc == input.exit_pc {
+            Outcome::Ok {
+                state,
+                mem,
+                steps: input.max_steps,
+            }
+        } else {
+            Outcome::StepLimit { pc: state.pc }
+        };
+        (outcome, trace)
+    }
+
+    /// Execute a batch of [`TestInput`]s while recording per-step PC and data memory hooks.
+    pub fn run_batch_traced(
+        &mut self,
+        inputs: &[TestInput],
+    ) -> Vec<(Outcome, Vec<StepEffectTrace>)> {
+        inputs.iter().map(|inp| self.run_traced(inp)).collect()
     }
 
     /// Read the current [`CpuState`] from Unicorn registers.
@@ -549,5 +735,47 @@ mod tests {
                 kind: FaultKind::Unmapped,
             }
         );
+    }
+
+    #[test]
+    fn test_unicorn_oracle_traced_reads_writes_and_16b_split() {
+        let mut oracle = UnicornOracle::new_with_tracing().expect("UnicornOracle::new_with_tracing");
+        let data_base: u64 = 0x0002_0000;
+        let mut init = CpuState::new(CODE_BASE, STACK_BASE);
+        init.set_x(1, data_base);
+        init.set_v(0, 0x0123_4567_89ab_cdef_fedc_ba98_7654_3210u128);
+        let input = TestInput {
+            state: init,
+            code: vec![(
+                CODE_BASE,
+                vec![
+                    0x3d80_0020, // str q0, [x1]
+                    0x3dc0_0021, // ldr q1, [x1]
+                ],
+            )],
+            mem: Vec::new(),
+            mapped: vec![
+                CODE_BASE..(CODE_BASE + 0x1000),
+                data_base..(data_base + 0x1000),
+            ],
+            watch: Vec::new(),
+            exit_pc: CODE_BASE + 8,
+            max_steps: 4,
+        };
+        let (out, trace) = oracle.run_traced(&input);
+        assert!(matches!(out, Outcome::Ok { .. }), "expected Ok, got {out:?}");
+        assert_eq!(trace.len(), 2);
+        assert_eq!(trace[0].pc, CODE_BASE);
+        assert_eq!(
+            isa_oracle::mem_accesses_to_intervals(&trace[0].mem_writes),
+            vec![(data_base, data_base + 15)]
+        );
+        assert!(trace[0].mem_reads.is_empty());
+        assert_eq!(trace[1].pc, CODE_BASE + 4);
+        assert_eq!(
+            isa_oracle::mem_accesses_to_intervals(&trace[1].mem_reads),
+            vec![(data_base, data_base + 15)]
+        );
+        assert!(trace[1].mem_writes.is_empty());
     }
 }

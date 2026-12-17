@@ -40,6 +40,7 @@ namespace LibsignalBinary.Proofs.Cli.StoresIdentity2
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
+open LibsignalBinary.Proofs.Runtime.Defs (openatCap)
 open AtomSep (AbiSpec AbiCallOk Dfrac MachineRegs CalleeSavedPreserved SepProp SepPersistent Entails Reaches
   ReachesAt regsOwn StackBelow emp emp_sepConj fdCredit fsEntries ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit
   ptsTo_nil ptsTo_append ptsToUninit_add ptsToUninit_zero sepExists_intro sepExists_elim pure_sepConj_elim_left
@@ -260,11 +261,11 @@ private def getLocalRegIdPollAtomSpec {onExit : ProcessOutcome → Prop} {pl : L
       DIR_GET_PHYS + mallocPhysCost 14 ≤ physAvail ∧ DIR_GET_SLOTS + mallocSlotsCost 14 ≤ slotsAvail⌝ ∗
     ptsToUninit sretPtr 48 ∗ BoxedFuture16SelfOwn m.Block futPtr selfPtr 0#8 ∗ DirOwn m.Block selfPtr 1#64 0 dqOwn chOwn ∗ ptsTo 1#64 dqPath [] ∗
     ptsTo (pl.atomAddr regIdFileAtom.id) dqFn regIdFileBytes ∗ ptsTo (pl.atomAddr malformedMsgAtom.id) dqMsg malformedMsgAtom.bytes ∗
-    fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap physAvail slotsAvail
+    openatCap ∗ fsEntries dqFs entries ∗ m.Heap physAvail slotsAvail
   post := fun _ _ =>
     PollReadyU32ResultOwn m.Block sretPtr (evalGetLocalRegId entries chOwn) ∗ BoxedFuture16SelfOwn m.Block futPtr selfPtr 1#8 ∗
     DirOwn m.Block selfPtr 1#64 0 dqOwn chOwn ∗ ptsTo 1#64 dqPath [] ∗ ptsTo (pl.atomAddr regIdFileAtom.id) dqFn regIdFileBytes ∗
-    ptsTo (pl.atomAddr malformedMsgAtom.id) dqMsg malformedMsgAtom.bytes ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗
+    ptsTo (pl.atomAddr malformedMsgAtom.id) dqMsg malformedMsgAtom.bytes ∗ openatCap ∗ fsEntries dqFs entries ∗
     m.Heap (physAvail - (DIR_GET_PHYS + mallocPhysCost 14)) (slotsAvail - (DIR_GET_SLOTS + mallocSlotsCost 14))
 
 set_option maxHeartbeats 400000 in
@@ -574,14 +575,14 @@ private def getIdentityPollAtomSpec {onExit : ProcessOutcome → Prop} {pl : Lin
     DirOwn m.Block (selfPtr + 40#64) (pl.atomAddr identitiesDirAtom.id) 10 dqPeers chPeers ∗
     ptsTo (addrPtr + 8#64) dqAddr (leBytes64 namePtr ++ leBytes64 (BitVec.ofNat 64 nameBytes.length)) ∗
     ptsTo namePtr dqAddr nameBytes ∗ ptsTo (pl.atomAddr identitiesDirAtom.id) dqIdDir identitiesDirBytes ∗
-    fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap physAvail slotsAvail
+    openatCap ∗ fsEntries dqFs entries ∗ m.Heap physAvail slotsAvail
   post := fun _ _ =>
     PollReadyOptIkResultOwn m.Block sretPtr (evalPeerIdentity entries chPeers nameBytes) ∗
     BoxedFuture24AddrOwn m.Block futPtr selfPtr addrPtr 1#8 ∗
     DirOwn m.Block (selfPtr + 40#64) (pl.atomAddr identitiesDirAtom.id) 10 dqPeers chPeers ∗
     ptsTo (addrPtr + 8#64) dqAddr (leBytes64 namePtr ++ leBytes64 (BitVec.ofNat 64 nameBytes.length)) ∗
     ptsTo namePtr dqAddr nameBytes ∗ ptsTo (pl.atomAddr identitiesDirAtom.id) dqIdDir identitiesDirBytes ∗
-    fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap (physAvail - DIR_GET_PHYS) (slotsAvail - DIR_GET_SLOTS)
+    openatCap ∗ fsEntries dqFs entries ∗ m.Heap (physAvail - DIR_GET_PHYS) (slotsAvail - DIR_GET_SLOTS)
 
 set_option maxHeartbeats 400000 in
 private theorem identity_files_get_identity_poll_atom_ok {onExit : ProcessOutcome → Prop}

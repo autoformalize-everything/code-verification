@@ -137,45 +137,23 @@ attribute [local irreducible] Symbolic.BugInjection.hexBytes
 
 /-! ## 1. Fast Inner Wire, MAC, & SPQR Index Constants -/
 
-@[expose] def innerWire37Fast : HwBytes :=
-  match parsePreKeyWire send37Fast with
-  | some q => q.message.take (q.message.length - 8)
-  | none => []
+@[expose] def parseTake8 (b : HwBytes) : HwBytes :=
+  match parsePreKeyWire b with | some q => q.message.take (q.message.length - 8) | none => []
 
-@[expose] def innerWire40Fast : HwBytes :=
-  match parsePreKeyWire wire40Fast with
-  | some q => q.message.take (q.message.length - 8)
-  | none => []
+@[expose] def parseDrop8 (b : HwBytes) : HwBytes :=
+  match parsePreKeyWire b with | some q => q.message.drop (q.message.length - 8) | none => []
 
-@[expose] def innerMac40Fast : HwBytes :=
-  match parsePreKeyWire wire40Fast with
-  | some q => q.message.drop (q.message.length - 8)
-  | none => []
+@[expose] def parseSpqrIdx (b : HwBytes) : UInt32 :=
+  match parsePreKeyWire b with | some q => preKeySpqrIndex q | none => 0
 
-@[expose] def spqrIdx40Fast : UInt32 :=
-  match parsePreKeyWire wire40Fast with
-  | some q => preKeySpqrIndex q
-  | none => 0
-
-@[expose] def innerWire80Fast : HwBytes :=
-  match parsePreKeyWire wire80Fast with
-  | some q => q.message.take (q.message.length - 8)
-  | none => []
-
-@[expose] def innerWire81Fast : HwBytes :=
-  match parsePreKeyWire wire81Fast with
-  | some q => q.message.take (q.message.length - 8)
-  | none => []
-
-@[expose] def innerMac81Fast : HwBytes :=
-  match parsePreKeyWire wire81Fast with
-  | some q => q.message.drop (q.message.length - 8)
-  | none => []
-
-@[expose] def spqrIdx81Fast : UInt32 :=
-  match parsePreKeyWire wire81Fast with
-  | some q => preKeySpqrIndex q
-  | none => 0
+@[expose] def innerWire37Fast : HwBytes := parseTake8 send37Fast
+@[expose] def innerWire40Fast : HwBytes := parseTake8 wire40Fast
+@[expose] def innerMac40Fast : HwBytes := parseDrop8 wire40Fast
+@[expose] def spqrIdx40Fast : UInt32 := parseSpqrIdx wire40Fast
+@[expose] def innerWire80Fast : HwBytes := parseTake8 wire80Fast
+@[expose] def innerWire81Fast : HwBytes := parseTake8 wire81Fast
+@[expose] def innerMac81Fast : HwBytes := parseDrop8 wire81Fast
+@[expose] def spqrIdx81Fast : UInt32 := parseSpqrIdx wire81Fast
 
 theorem wire40_preKeyId_none_bool :
     (parsePreKeyWire wire40Fast).map (fun q => q.preKeyId.isNone) = some true := by
@@ -185,25 +163,27 @@ theorem wire81_preKeyId_none_bool :
     (parsePreKeyWire wire81Fast).map (fun q => q.preKeyId.isNone) = some true := by
   decide +kernel
 
-theorem wireAt40_fields {p : PreKeyFields} (hp : parsePreKeyWire (wireAt 40) = some p) :
-    p.preKeyId = none ∧
-    preKeySpqrIndex p = spqrIdx40Fast ∧
-    p.message.take (p.message.length - 8) = innerWire40Fast ∧
-    p.message.drop (p.message.length - 8) = innerMac40Fast := by
-  have hp' : parsePreKeyWire wire40Fast = some p := by rwa [← wireAt40_eq_fast]
-  have hn := wire40_preKeyId_none_bool
+private theorem wireAt_fields_of {w wf : HwBytes} {p : PreKeyFields}
+    (heq : w = wf) (hp : parsePreKeyWire w = some p)
+    (hn : (parsePreKeyWire wf).map (fun q => q.preKeyId.isNone) = some true) :
+    p.preKeyId = none ∧ preKeySpqrIndex p = parseSpqrIdx wf ∧
+    p.message.take (p.message.length - 8) = parseTake8 wf ∧
+    p.message.drop (p.message.length - 8) = parseDrop8 wf := by
+  have hp' : parsePreKeyWire wf = some p := by rwa [← heq]
   rw [hp', Option.map_some, Option.some.injEq, Option.isNone_iff_eq_none] at hn
-  refine ⟨hn, ?_, ?_, ?_⟩ <;> simp [spqrIdx40Fast, innerWire40Fast, innerMac40Fast, hp']
+  refine ⟨hn, ?_, ?_, ?_⟩ <;> simp [parseSpqrIdx, parseTake8, parseDrop8, hp']
+
+theorem wireAt40_fields {p : PreKeyFields} (hp : parsePreKeyWire (wireAt 40) = some p) :
+    p.preKeyId = none ∧ preKeySpqrIndex p = spqrIdx40Fast ∧
+    p.message.take (p.message.length - 8) = innerWire40Fast ∧
+    p.message.drop (p.message.length - 8) = innerMac40Fast :=
+  wireAt_fields_of wireAt40_eq_fast hp wire40_preKeyId_none_bool
 
 theorem wireAt81_fields {p : PreKeyFields} (hp : parsePreKeyWire (wireAt 81) = some p) :
-    p.preKeyId = none ∧
-    preKeySpqrIndex p = spqrIdx81Fast ∧
+    p.preKeyId = none ∧ preKeySpqrIndex p = spqrIdx81Fast ∧
     p.message.take (p.message.length - 8) = innerWire81Fast ∧
-    p.message.drop (p.message.length - 8) = innerMac81Fast := by
-  have hp' : parsePreKeyWire wire81Fast = some p := by rwa [← wireAt81_eq_fast]
-  have hn := wire81_preKeyId_none_bool
-  rw [hp', Option.map_some, Option.some.injEq, Option.isNone_iff_eq_none] at hn
-  refine ⟨hn, ?_, ?_, ?_⟩ <;> simp [spqrIdx81Fast, innerWire81Fast, innerMac81Fast, hp']
+    p.message.drop (p.message.length - 8) = innerMac81Fast :=
+  wireAt_fields_of wireAt81_eq_fast hp wire81_preKeyId_none_bool
 
 theorem spqrIdx40Fast_eq : spqrIdx40Fast = 2 := by decide +kernel
 theorem spqrIdx81Fast_eq : spqrIdx81Fast = 1 := by decide +kernel
@@ -234,6 +214,16 @@ theorem not_kyberMismatchOn_x81_real {i : ExternInterpretation} {W : CliHooks} {
   obtain ⟨hpk, _, hsk⟩ := setup_pqpk_sk_pins hfit hc
   exact not_kyberMismatchOn_compKyberRow2 hfit.1.2.2 rfl hpk hsk hent₂
 
+private theorem not_stepReadsBobStartMismatch_of_km {i : ExternInterpretation} {r : ProtocolSetup}
+    {S : OpaqueSymbolSemantics} {g : Ghost} {tr_bob : ExecTrace} {input : HwBytes}
+    {mh : DY.Libsignal.PQXDH.PreKeyMsgHandles} {ct0 : DY.Bytes}
+    (hget_ct : tr_bob.getMessageSentAt mh.ct = some ct0)
+    (hno : ∀ p ek msg, ¬ KyberMismatchOn i r S g p ⟨ek, ct0, msg⟩) :
+    ¬ StepReadsBobStartMismatch i r S g tr_bob input mh := by
+  rintro ⟨p, ek, ct, msg, _, _, hget, _, hkm⟩
+  rw [hget_ct] at hget; injection hget with hct; subst hct
+  exact hno p ek msg hkm
+
 theorem not_stepReadsBobStartMismatch_of_pin {i : ExternInterpretation} {W : CliHooks}
     {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost} {tr₁ tr_bob : ExecTrace}
     {input : HwBytes} {mh : DY.Libsignal.PQXDH.PreKeyMsgHandles}
@@ -243,13 +233,10 @@ theorem not_stepReadsBobStartMismatch_of_pin {i : ExternInterpretation} {W : Cli
     (hget_ct : tr_bob.getMessageSentAt mh.ct =
       some (iniAliceOut tr₁ (setupSecret r 0) (setupPublic r 2) (setupPublic r 4)
         (setupPublic r 6) none).ct) :
-    ¬ StepReadsBobStartMismatch i r S g tr_bob input mh := by
-  obtain ⟨hpk, _, hsk⟩ := setup_pqpk_sk_pins hfit hc
-  refine not_stepReadsCollisionOn_bobStart_compKyberRow1 hfit.1.2.2 ?_ hpk hsk hent₁
-  intro ct hget _
-  rw [hget_ct] at hget
-  injection hget with hct
-  exact hct.symm
+    ¬ StepReadsBobStartMismatch i r S g tr_bob input mh :=
+  not_stepReadsBobStartMismatch_of_km hget_ct fun _ _ _ =>
+    let ⟨hpk, _, hsk⟩ := setup_pqpk_sk_pins hfit hc
+    not_kyberMismatchOn_compKyberRow1 hfit.1.2.2 rfl hpk hsk hent₁
 
 theorem not_stepReadsBobStartMismatch_of_pin_row2 {i : ExternInterpretation} {W : CliHooks}
     {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost} {tr₄ tr_bob : ExecTrace}
@@ -260,14 +247,10 @@ theorem not_stepReadsBobStartMismatch_of_pin_row2 {i : ExternInterpretation} {W 
     (hget_ct : tr_bob.getMessageSentAt mh.ct =
       some (iniAliceOut tr₄ (setupSecret r 0) (setupPublic r 2) (setupPublic r 4)
         (setupPublic r 6) none).ct) :
-    ¬ StepReadsBobStartMismatch i r S g tr_bob input mh := by
-  obtain ⟨hpk, _, hsk⟩ := setup_pqpk_sk_pins hfit hc
-  rintro ⟨p, ek, ct, msg, _, _, hget, _, hkm⟩
-  rcases hkm with ⟨eTerm, c', s', hct_eq, heTerm, hpct, henc', hndec'⟩
-  rw [hget_ct] at hget
-  injection hget with hct0
-  exact not_kyberMismatchOn_compKyberRow2 hfit.1.2.2 hct0.symm hpk hsk hent₂
-    ⟨eTerm, c', s', hct_eq, heTerm, hpct, henc', hndec'⟩
+    ¬ StepReadsBobStartMismatch i r S g tr_bob input mh :=
+  not_stepReadsBobStartMismatch_of_km hget_ct fun _ _ _ =>
+    let ⟨hpk, _, hsk⟩ := setup_pqpk_sk_pins hfit hc
+    not_kyberMismatchOn_compKyberRow2 hfit.1.2.2 rfl hpk hsk hent₂
 
 /-! ## 3. Setup Secret/Public Pins & `storedSecrets` Reduction -/
 
@@ -293,25 +276,13 @@ theorem setup_secret_gamma_pins {i : ExternInterpretation} {W : CliHooks} {r : P
   have hs4 : secretBytes r 4 = pqskFast := hfit.2.1.2.1
   have hγ : ∀ (idx ts sz : Nat), sz ≠ 0 → (ts, sz) ∈ setupRandomsAt r →
       (setupRandomsAt r)[idx]? = some (ts, sz) →
-      gamma i S g (randTerm ts sz) = secretBytes r idx := by
-    intro idx ts sz hsz hmem hget
-    rw [gamma_randTerm_nz i S g hsz, hc.1 (ts, sz) hmem]
-    unfold secretBytes
-    rw [hget]
-    rfl
-  have hm0 : (0, 32) ∈ setupRandomsAt r := by rw [hR]; simp
-  have hm1 : (5, 32) ∈ setupRandomsAt r := by rw [hR]; simp
-  have hm2 : (10, 32) ∈ setupRandomsAt r := by rw [hR]; simp
-  have hm4 : (16, 64) ∈ setupRandomsAt r := by rw [hR]; simp
-  have hg0 : (setupRandomsAt r)[0]? = some (0, 32) := by rw [hR, hopk]; rfl
-  have hg1 : (setupRandomsAt r)[1]? = some (5, 32) := by rw [hR, hopk]; rfl
-  have hg2 : (setupRandomsAt r)[2]? = some (10, 32) := by rw [hR, hopk]; rfl
-  have hg4 : (setupRandomsAt r)[4]? = some (16, 64) := by rw [hR, hopk]; rfl
+      gamma i S g (randTerm ts sz) = secretBytes r idx := fun idx ts sz hsz hmem hget => by
+    rw [gamma_randTerm_nz i S g hsz, hc.1 (ts, sz) hmem]; unfold secretBytes; rw [hget]; rfl
   exact ⟨halice, hbob, hopk, hNe,
-    (hγ 0 0 32 (by decide) hm0 hg0).trans hs0,
-    (hγ 1 5 32 (by decide) hm1 hg1).trans hs1,
-    (hγ 2 10 32 (by decide) hm2 hg2).trans hs2,
-    (hγ 4 16 64 (by decide) hm4 hg4).trans hs4,
+    (hγ 0 0 32 (by decide) (by rw [hR]; simp) (by rw [hR, hopk]; rfl)).trans hs0,
+    (hγ 1 5 32 (by decide) (by rw [hR]; simp) (by rw [hR, hopk]; rfl)).trans hs1,
+    (hγ 2 10 32 (by decide) (by rw [hR]; simp) (by rw [hR, hopk]; rfl)).trans hs2,
+    (hγ 4 16 64 (by decide) (by rw [hR]; simp) (by rw [hR, hopk]; rfl)).trans hs4,
     hpk6⟩
 
 @[expose] def setupSecrets4 : List DY.Bytes :=
@@ -354,12 +325,8 @@ theorem storedSecrets_sub_setupSecrets4 {r : ProtocolSetup}
     obtain ⟨t, rfl, _, hev⟩ := hkind
     rcases CompSetupSecrecy.setupTrace_eventLoggedAt_cases hNe
         (CompSetupSecrecy.noNewNonMovePQEv_runTrace r ms hns _ (t + 1) rfl hev) with
-      ⟨_, heq⟩ | ⟨_, heq⟩ | ⟨_, heq⟩ | ⟨_, heq⟩ | ⟨hopk_true, _, _⟩
-    · cases heq
-    · cases heq
-    · cases heq
-    · cases heq
-    · exact False.elim (Bool.noConfusion (hopk.symm.trans hopk_true))
+      ⟨_, h⟩ | ⟨_, h⟩ | ⟨_, h⟩ | ⟨_, h⟩ | ⟨hopk_true, _, _⟩
+    all_goals first | cases h | exact False.elim (Bool.noConfusion (hopk.symm.trans hopk_true))
 
 /-! ## 4. `not_memoCollisionOn_of_enum_candHsBool` & `Val` Combinators -/
 
@@ -446,14 +413,11 @@ abbrev Val : Type := HwBytes × List CandEntry
   (a.bytes == b.bytes)
 
 private theorem candEq_eq_true {a b : CandEntry} (h : candEq a b = true) : a = b := by
-  rcases a with ⟨t1, ai1, pt1, bs1⟩
-  rcases b with ⟨t2, ai2, pt2, bs2⟩
-  unfold candEq at h
-  simp only [Bool.and_eq_true, Nat.beq_eq, beq_iff_eq] at h
+  rcases a with ⟨t1, ai1, pt1, bs1⟩; rcases b with ⟨t2, ai2, pt2, bs2⟩
+  simp only [candEq, Bool.and_eq_true, Nat.beq_eq, beq_iff_eq] at h
   rcases h with ⟨⟨⟨rfl, hai⟩, hpt⟩, rfl⟩
-  cases ai1 <;> cases ai2 <;> try cases hai
-  all_goals (cases pt1 <;> cases pt2 <;> try cases hpt)
-  all_goals rfl
+  cases ai1 <;> cases ai2 <;> cases pt1 <;> cases pt2 <;>
+    first | rfl | exact absurd hai (by decide) | exact absurd hpt (by decide)
 
 @[expose] def forceNat {α : Type} (n : Nat) (k : Nat → α) : α :=
   @Nat.casesOn (fun _ => α) n (k 0) (fun m => k (Nat.add m 1))
@@ -681,6 +645,29 @@ theorem covers_vConcat {interp : ExternInterpretation} {S : OpaqueSymbolSemantic
   · change a.1 ++ b.1 = gamma interp S g ta ++ gamma interp S g tb; rw [ha.1, hb.1]
   · rw [assumedInjective_concat]; intro h; cases h
 
+private theorem valCovers_of_node_ai {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
+    {g : Ghost} {pts : List DY.Bytes} {shapeFn : Nat → DY.Bytes}
+    {t sh : DY.Bytes} {bs : HwBytes} {tag : Nat}
+    {children : List DY.Libsignal.Composed.Refinement.ConcretizedTerm} {cs : List CandEntry}
+    (hg : gamma' interp S g t = node bs t sh children)
+    (hsh : tag ≠ 0 → (gamma' interp S g t).shape = shapeFn tag)
+    (hcov : ListCovers pts shapeFn cs (children.flatMap (·.memo))) :
+    ValCovers interp S g pts shapeFn
+      (bs, { shapeTag := tag, ai := true, isPt := false, bytes := bs } :: cs) t := by
+  refine ⟨by unfold gamma; rw [hg]; rfl, ?_⟩
+  rw [hg]; dsimp only [node]
+  exact listCovers_cons ⟨rfl, fun _ => rfl, fun hnz => by have := hsh hnz; rw [hg] at this; exact this,
+    fun h => Bool.noConfusion h⟩ hcov
+
+private theorem valCovers_of_opaqueNode {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
+    {g : Ghost} {pts : List DY.Bytes} {shapeFn : Nat → DY.Bytes}
+    {t : DY.Bytes} {bs : HwBytes}
+    {children : List DY.Libsignal.Composed.Refinement.ConcretizedTerm} {cs : List CandEntry}
+    (hg : gamma' interp S g t = opaqueNode bs children)
+    (hcov : ListCovers pts shapeFn cs (children.flatMap (·.memo))) :
+    ValCovers interp S g pts shapeFn (bs, cs) t :=
+  ⟨by unfold gamma; rw [hg]; rfl, by rw [hg]; exact hcov⟩
+
 theorem covers_vDhPkKnown {interp : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost}
     {pts : List DY.Bytes} {shapeFn : Nat → DY.Bytes}
     (hReal : RealPrimsMatch interp) {tag : Nat} {sk : Val} {tsk : DY.Bytes} {pkBs : HwBytes}
@@ -688,15 +675,11 @@ theorem covers_vDhPkKnown {interp : ExternInterpretation} {S : OpaqueSymbolSeman
     (hsk : ValCovers interp S g pts shapeFn sk tsk) (hlen : sk.1.length = 32)
     (hpk : x25519PubBytesFast sk.1 = pkBs) :
     ValCovers interp S g pts shapeFn (vDhPkKnown tag sk pkBs) (DY.DiffieHellman.dhPk tsk) := by
-  have hsk32 : (gamma interp S g tsk).length = 32 := by rw [hsk.1]; exact hlen
-  have hpkG := gamma'_dhPk_real S g hReal hsk32
-  refine ⟨by rw [gamma_dhPk_real S g hReal hsk32, hsk.1, hpk]; rfl, ?_⟩
-  rw [hpkG]
-  simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil]
-  exact listCovers_cons
-    ⟨by change pkBs = x25519PubBytesFast (gamma interp S g tsk); rw [hsk.1, hpk],
-     fun _ => rfl, fun hnz => by have := hsh hnz; rw [hpkG] at this; exact this,
-     fun h => Bool.noConfusion h⟩ hsk.2
+  have hsk32 : (gamma interp S g tsk).length = 32 := hsk.1 ▸ hlen
+  have hg := gamma'_dhPk_real S g hReal hsk32
+  dsimp only at hg
+  rw [show (gamma' interp S g tsk).bytes = sk.1 from hsk.1, hpk] at hg
+  exact valCovers_of_node_ai hg hsh (by simpa using hsk.2)
 
 private theorem covers_dh_pack_branch {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
     {g : Ghost} {pts : List DY.Bytes} {shapeFn : Nat → DY.Bytes} (hReal : RealPrimsMatch interp)
@@ -795,13 +778,10 @@ theorem covers_vKdfKnown {interp : ExternInterpretation} {S : OpaqueSymbolSemant
     ValCovers interp S g pts shapeFn (vKdfKnown tag salt ikm outBs)
       (DY.KdfExtract.kdfExtract tsalt tikm) := by
   have hk := gamma'_kdfExtract_real S g hReal tsalt tikm
-  refine ⟨by unfold gamma; rw [hk]; dsimp only [node]; rw [← gamma, ← gamma, hs.1, hi.1, hout]; rfl, ?_⟩
-  rw [hk]; simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil]
-  exact listCovers_cons
-    ⟨by change outBs = hmacSha256Fast (gamma interp S g tsalt) (gamma interp S g tikm)
-        rw [hs.1, hi.1, hout],
-     fun _ => rfl, fun hnz => by have := hsh hnz; rw [hk] at this; exact this,
-     fun h => Bool.noConfusion h⟩ (listCovers_append hs.2 hi.2)
+  dsimp only at hk
+  rw [show (gamma' interp S g tsalt).bytes = salt.1 from hs.1,
+      show (gamma' interp S g tikm).bytes = ikm.1 from hi.1, hout] at hk
+  exact valCovers_of_node_ai hk hsh (by simpa using listCovers_append hs.2 hi.2)
 
 theorem covers_vSymEncKnown {interp : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost}
     {pts : List DY.Bytes} {shapeFn : Nat → DY.Bytes}
@@ -815,19 +795,13 @@ theorem covers_vSymEncKnown {interp : ExternInterpretation} {S : OpaqueSymbolSem
     (hout : aesCbcEncryptFast k.1 iv.1 m.1 = outBs) :
     ValCovers interp S g pts shapeFn (vSymEncKnown tag k iv m outBs)
       (DY.SymEnc.symEnc tk tiv tm) := by
-  have hk32 : (gamma interp S g tk).length = 32 := by rw [hk.1]; exact hk_len
-  have hiv16 : 16 ≤ (gamma interp S g tiv).length := by rw [hiv.1]; exact hiv_len
-  have hse := gamma'_symEnc_real (m := tm) S g hReal hk32 hiv16
-  refine ⟨by rw [gamma_symEnc_real (m := tm) S g hReal hk32 hiv16, hk.1, hiv.1, hm.1, hout]; rfl, ?_⟩
-  rw [hse]; simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil]
-  have hcov3 : ListCovers pts shapeFn (k.2 ++ iv.2 ++ m.2)
-      ((gamma' interp S g tk).memo ++ ((gamma' interp S g tiv).memo ++ (gamma' interp S g tm).memo)) := by
-    rw [List.append_assoc]; exact listCovers_append hk.2 (listCovers_append hiv.2 hm.2)
-  exact listCovers_cons
-    ⟨by change outBs = aesCbcEncryptFast (gamma interp S g tk) (gamma interp S g tiv) (gamma interp S g tm)
-        rw [hk.1, hiv.1, hm.1, hout],
-     fun _ => rfl, fun hnz => by have := hsh hnz; rw [hse] at this; exact this,
-     fun h => Bool.noConfusion h⟩ hcov3
+  have hse := gamma'_symEnc_real (m := tm) S g hReal (hk.1 ▸ hk_len) (hiv.1 ▸ hiv_len)
+  dsimp only at hse
+  rw [show (gamma' interp S g tk).bytes = k.1 from hk.1,
+      show (gamma' interp S g tiv).bytes = iv.1 from hiv.1,
+      show (gamma' interp S g tm).bytes = m.1 from hm.1, hout] at hse
+  exact valCovers_of_node_ai hse hsh
+    (by simpa [List.append_assoc] using listCovers_append hk.2 (listCovers_append hiv.2 hm.2))
 
 theorem covers_vTrunc8 {interp : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost}
     {pts : List DY.Bytes} {shapeFn : Nat → DY.Bytes}
@@ -836,14 +810,9 @@ theorem covers_vTrunc8 {interp : ExternInterpretation} {S : OpaqueSymbolSemantic
     (ha : ValCovers interp S g pts shapeFn a ta) :
     ValCovers interp S g pts shapeFn (vTrunc8 tag a) (DY.Trunc.trunc8 ta) := by
   have ht8 := gamma'_trunc8 interp S g ta
-  refine ⟨by rw [gamma_trunc8, ha.1]; rfl, ?_⟩
-  rw [ht8]
-  simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil]
-  exact listCovers_cons
-    ⟨by change a.1.take 8 = (gamma interp S g ta).take 8; rw [ha.1],
-     fun _ => rfl,
-     fun hnz => by have := hsh hnz; rw [ht8] at this; exact this,
-     fun h => Bool.noConfusion h⟩ ha.2
+  dsimp only at ht8
+  rw [show (gamma' interp S g ta).bytes = a.1 from ha.1] at ht8
+  exact valCovers_of_node_ai ht8 hsh (by simpa using ha.2)
 
 theorem covers_vTrWireKnown {interp : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost}
     {pts : List DY.Bytes} {shapeFn : Nat → DY.Bytes}
@@ -907,15 +876,13 @@ theorem covers_vKemEncapFstKnown {interp : ExternInterpretation} {S : OpaqueSymb
     (hEnc : CryptoGames.MLKEM.kyber1024Encaps pk.1 e.1 = (ctBs, ssBs)) :
     ValCovers interp S g pts shapeFn (vKemEncapFstKnown tag pk e ctBs)
       (DY.PQKem.kemEncap tpk te).1 := by
-  have hpk1568 : (gamma interp S g tpk).length = 1568 := by rw [hpk.1]; exact hpk_len
-  have he32 : (gamma interp S g te).length = 32 := by rw [he.1]; exact he_len
-  have henc_eq : CryptoGames.MLKEM.kyber1024Encaps (gamma interp S g tpk) (gamma interp S g te) =
-      (ctBs, ssBs) := by rw [hpk.1, he.1]; exact hEnc
-  have henc := interp_kyberEncaps_of_encaps_eq hReal hpk1568 he32 henc_eq
+  have he32 : (gamma interp S g te).length = 32 := he.1 ▸ he_len
+  have henc := interp_kyberEncaps_of_encaps_eq (ctBs := ctBs) (ssBs := ssBs) hReal
+    (hpk.1 ▸ hpk_len) he32 (by rw [hpk.1, he.1]; exact hEnc)
   have hk1 : gamma' interp S g (DY.PQKem.kemEncap tpk te).1 =
-      let cp := gamma' interp S g tpk
-      let ce := gamma' interp S g te
-      node ctBs (DY.PQKem.kemEncap tpk te).1 (DY.PQKem.kemEncap cp.shape ce.shape).1 [cp, ce] := by
+      node ctBs (DY.PQKem.kemEncap tpk te).1
+        (DY.PQKem.kemEncap (gamma' interp S g tpk).shape (gamma' interp S g te).shape).1
+        [gamma' interp S g tpk, gamma' interp S g te] := by
     unfold gamma'
     change ((({ pk := tpk, entropy := te } : DY.PQKem.Encap.SubF DY.Bytes).pack).rec
       (concretizeAll interp S g)) = _
@@ -926,12 +893,7 @@ theorem covers_vKemEncapFstKnown {interp : ExternInterpretation} {S : OpaqueSymb
     change node (((interp DY.Libsignal.PQXDH.Refinement.kyberEncapsSymbol
       [gamma interp S g tpk, gamma interp S g te]).getD []).take 1568) _ _ _ = _
     rw [henc, Option.getD_some, List.take_left' hct_len]; rfl
-  refine ⟨by unfold gamma; rw [hk1]; rfl, ?_⟩
-  rw [hk1]
-  simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil]
-  exact listCovers_cons
-    ⟨rfl, fun _ => rfl, fun hnz => by have := hsh hnz; rw [hk1] at this; exact this,
-     fun h => Bool.noConfusion h⟩ (listCovers_append hpk.2 he.2)
+  exact valCovers_of_node_ai hk1 hsh (by simpa using listCovers_append hpk.2 he.2)
 
 theorem covers_vKemEncapSndKnown {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
     {g : Ghost} {pts : List DY.Bytes} {shapeFn : Nat → DY.Bytes}
@@ -944,15 +906,13 @@ theorem covers_vKemEncapSndKnown {interp : ExternInterpretation} {S : OpaqueSymb
     (hEnc : CryptoGames.MLKEM.kyber1024Encaps pk.1 e.1 = (ctBs, ssBs)) :
     ValCovers interp S g pts shapeFn (vKemEncapSndKnown tag pk e ssBs)
       (DY.PQKem.kemEncap tpk te).2 := by
-  have hpk1568 : (gamma interp S g tpk).length = 1568 := by rw [hpk.1]; exact hpk_len
-  have he32 : (gamma interp S g te).length = 32 := by rw [he.1]; exact he_len
-  have henc_eq : CryptoGames.MLKEM.kyber1024Encaps (gamma interp S g tpk) (gamma interp S g te) =
-      (ctBs, ssBs) := by rw [hpk.1, he.1]; exact hEnc
-  have henc := interp_kyberEncaps_of_encaps_eq hReal hpk1568 he32 henc_eq
+  have he32 : (gamma interp S g te).length = 32 := he.1 ▸ he_len
+  have henc := interp_kyberEncaps_of_encaps_eq (ctBs := ctBs) (ssBs := ssBs) hReal
+    (hpk.1 ▸ hpk_len) he32 (by rw [hpk.1, he.1]; exact hEnc)
   have hk2 : gamma' interp S g (DY.PQKem.kemEncap tpk te).2 =
-      let cp := gamma' interp S g tpk
-      let ce := gamma' interp S g te
-      node ssBs (DY.PQKem.kemEncap tpk te).2 (DY.PQKem.kemEncap cp.shape ce.shape).2 [cp, ce] := by
+      node ssBs (DY.PQKem.kemEncap tpk te).2
+        (DY.PQKem.kemEncap (gamma' interp S g tpk).shape (gamma' interp S g te).shape).2
+        [gamma' interp S g tpk, gamma' interp S g te] := by
     unfold gamma'
     change ((({ pk := tpk, entropy := te } : DY.PQKem.SharedSecret.SubF DY.Bytes).pack).rec
       (concretizeAll interp S g)) = _
@@ -963,12 +923,7 @@ theorem covers_vKemEncapSndKnown {interp : ExternInterpretation} {S : OpaqueSymb
     change node (((interp DY.Libsignal.PQXDH.Refinement.kyberEncapsSymbol
       [gamma interp S g tpk, gamma interp S g te]).getD []).drop 1568) _ _ _ = _
     rw [henc, Option.getD_some, List.drop_left' hct_len]; rfl
-  refine ⟨by unfold gamma; rw [hk2]; rfl, ?_⟩
-  rw [hk2]
-  simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil]
-  exact listCovers_cons
-    ⟨rfl, fun _ => rfl, fun hnz => by have := hsh hnz; rw [hk2] at this; exact this,
-     fun h => Bool.noConfusion h⟩ (listCovers_append hpk.2 he.2)
+  exact valCovers_of_node_ai hk2 hsh (by simpa using listCovers_append hpk.2 he.2)
 
 theorem covers_vSpqrInitKnown {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
     {g : Ghost} {pts : List DY.Bytes} {shapeFn : Nat → DY.Bytes}
@@ -978,8 +933,10 @@ theorem covers_vSpqrInitKnown {interp : ExternInterpretation} {S : OpaqueSymbolS
     (hout : spqrInitFast a.1 p.1 = outBs) :
     ValCovers interp S g pts shapeFn (vSpqrInitKnown a p outBs) (DY.Spqr.spqrInit ta tp) := by
   have hsi := gamma'_spqrInit_real interp g hSpqr ta tp
-  refine ⟨by unfold gamma; rw [hsi]; dsimp only [opaqueNode]; rw [← gamma, ← gamma, ha.1, hp.1, hout]; rfl, ?_⟩
-  rw [hsi]; simpa [vSpqrInitKnown, opaqueNode] using listCovers_append ha.2 hp.2
+  dsimp only at hsi
+  rw [show (gamma' interp S g ta).bytes = a.1 from ha.1,
+      show (gamma' interp S g tp).bytes = p.1 from hp.1, hout] at hsi
+  exact valCovers_of_opaqueNode hsi (by simpa using listCovers_append ha.2 hp.2)
 
 theorem covers_vSpqrChainKeyKnown {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
     {g : Ghost} {pts : List DY.Bytes} {shapeFn : Nat → DY.Bytes}
@@ -991,12 +948,12 @@ theorem covers_vSpqrChainKeyKnown {interp : ExternInterpretation} {S : OpaqueSym
     ValCovers interp S g pts shapeFn (vSpqrChainKeyKnown a p i rawKeyBs)
       (DY.Spqr.spqrChainKey ta tp ti) := by
   have hsc := gamma'_spqrChainKey_real interp g hSpqr ta tp ti
-  refine ⟨by unfold gamma; rw [hsc]; dsimp only [spqrKeyNode, opaqueNode]
-             rw [← gamma, ← gamma, ← gamma, ha.1, hp.1, hi.1, hkey]; rfl, ?_⟩
-  rw [hsc]
-  simp only [vSpqrChainKeyKnown, spqrKeyNode, opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil]
-  rw [List.append_assoc]
-  exact listCovers_append ha.2 (listCovers_append hp.2 hi.2)
+  dsimp only at hsc
+  rw [show (gamma' interp S g ta).bytes = a.1 from ha.1,
+      show (gamma' interp S g tp).bytes = p.1 from hp.1,
+      show (gamma' interp S g ti).bytes = i.1 from hi.1, hkey] at hsc
+  exact valCovers_of_opaqueNode hsc
+    (by simpa [List.append_assoc] using listCovers_append ha.2 (listCovers_append hp.2 hi.2))
 
 theorem covers_vSpqrSendStateReal {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
     {g : Ghost} {pts : List DY.Bytes} {shapeFn : Nat → DY.Bytes}
@@ -1008,16 +965,11 @@ theorem covers_vSpqrSendStateReal {interp : ExternInterpretation} {S : OpaqueSym
       (({ st := tst, coins := tc } : DY.Spqr.SendState.SubF DY.Bytes).pack) := by
   have hss : gamma' interp S g (({ st := tst, coins := tc } : DY.Spqr.SendState.SubF DY.Bytes).pack) =
       opaqueNode outBs [gamma' interp S g tst, gamma' interp S g tc] := by
-    have hst_b : (gamma' interp S g tst).bytes = st.1 := hst.1
-    have hc_b : (gamma' interp S g tc).bytes = c.1 := hc.1
     conv_lhs => unfold gamma'
     rw [DY.Bytes.rec_eq (concretizeSpqrSendState S) (concretizeAll interp S g)]
-    dsimp only [concretizeSpqrSendState]
-    exact congrArg (fun x => opaqueNode x [gamma' interp S g tst, gamma' interp S g tc])
-      ((congrFun (congrFun hSpqr.2.2.1 _) _).trans
-        ((congrArg₂ Symbolic.BugInjection.Proofs.RealPrims.SpqrEval.realSpqrSendState hst_b hc_b).trans hout))
-  refine ⟨by unfold gamma; rw [hss]; rfl, ?_⟩
-  rw [hss]; simpa [vSpqrSendStateKnown, opaqueNode] using listCovers_append hst.2 hc.2
+    exact congrArg (opaqueNode · _) ((congrFun (congrFun hSpqr.2.2.1 _) _).trans
+      ((congrArg₂ Symbolic.BugInjection.Proofs.RealPrims.SpqrEval.realSpqrSendState hst.1 hc.1).trans hout))
+  exact valCovers_of_opaqueNode hss (by simpa using listCovers_append hst.2 hc.2)
 
 theorem covers_vSpqrSendMsgReal {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
     {g : Ghost} {pts : List DY.Bytes} {shapeFn : Nat → DY.Bytes}
@@ -1029,16 +981,11 @@ theorem covers_vSpqrSendMsgReal {interp : ExternInterpretation} {S : OpaqueSymbo
       (({ st := tst, coins := tc } : DY.Spqr.SendMsg.SubF DY.Bytes).pack) := by
   have hsm : gamma' interp S g (({ st := tst, coins := tc } : DY.Spqr.SendMsg.SubF DY.Bytes).pack) =
       opaqueNode outBs [gamma' interp S g tst, gamma' interp S g tc] := by
-    have hst_b : (gamma' interp S g tst).bytes = st.1 := hst.1
-    have hc_b : (gamma' interp S g tc).bytes = c.1 := hc.1
     conv_lhs => unfold gamma'
     rw [DY.Bytes.rec_eq (concretizeSpqrSendMsg S) (concretizeAll interp S g)]
-    dsimp only [concretizeSpqrSendMsg]
-    exact congrArg (fun x => opaqueNode x [gamma' interp S g tst, gamma' interp S g tc])
-      ((congrFun (congrFun hSpqr.2.2.2.2.1 _) _).trans
-        ((congrArg₂ Symbolic.BugInjection.Proofs.RealPrims.SpqrEval.realSpqrSendMsg hst_b hc_b).trans hout))
-  refine ⟨by unfold gamma; rw [hsm]; rfl, ?_⟩
-  rw [hsm]; simpa [vSpqrSendMsgKnown, opaqueNode] using listCovers_append hst.2 hc.2
+    exact congrArg (opaqueNode · _) ((congrFun (congrFun hSpqr.2.2.2.2.1 _) _).trans
+      ((congrArg₂ Symbolic.BugInjection.Proofs.RealPrims.SpqrEval.realSpqrSendMsg hst.1 hc.1).trans hout))
+  exact valCovers_of_opaqueNode hsm (by simpa using listCovers_append hst.2 hc.2)
 
 theorem covers_vSpqrRecvStateKnown {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
     {g : Ghost} {pts : List DY.Bytes} {shapeFn : Nat → DY.Bytes}
@@ -1049,11 +996,12 @@ theorem covers_vSpqrRecvStateKnown {interp : ExternInterpretation} {S : OpaqueSy
     (hout : spqrRecvStateFast defaultKyberFuel st.1 m.1 = outBs) :
     ValCovers interp S g pts shapeFn (vSpqrRecvStateKnown st m outBs)
       (({ st := tst, msg := tm } : DY.Spqr.RecvState.SubF DY.Bytes).pack) := by
-  have hok' : spqrRecvFuelOk defaultKyberFuel (gamma interp S g tst) (gamma interp S g tm) = true := by
-    rwa [hst.1, hm.1]
-  have hrs := gamma'_spqrRecvState_real interp g hSpqr hok'
-  refine ⟨by unfold gamma; rw [hrs]; dsimp only [opaqueNode]; rw [← gamma, ← gamma, hst.1, hm.1, hout]; rfl, ?_⟩
-  rw [hrs]; simpa [vSpqrRecvStateKnown, opaqueNode] using listCovers_append hst.2 hm.2
+  have hrs := gamma'_spqrRecvState_real (st := tst) (msg := tm) interp g hSpqr
+    (by rw [hst.1, hm.1]; exact hok)
+  dsimp only at hrs
+  rw [show (gamma' interp S g tst).bytes = st.1 from hst.1,
+      show (gamma' interp S g tm).bytes = m.1 from hm.1, hout] at hrs
+  exact valCovers_of_opaqueNode hrs (by simpa using listCovers_append hst.2 hm.2)
 
 /-! ### Pure `Comparse` `Val` Builders (`vSerializePqxdh`, Alice & Bob `TRState` Proxy Roots) -/
 
@@ -1176,27 +1124,26 @@ theorem covers_vSlowNat {interp : ExternInterpretation} {S : OpaqueSymbolSemanti
     rw [Symbolic.Proofs.Tests.CliNonvacuity.HandshakeCollisionsFalse.slowNat_serialize_succ]
     exact forall₂_append_local (covers_vBool true) (covers_vSlowNat n)
 
+private theorem u32Small_ofByteArray_mem {n : UInt32} (hn : n = 0 ∨ n = 1 ∨ n = 2) :
+    ∃ (ba : ByteArray) (bs4 : HwBytes), bs4 ∈ u32SmallBytes ∧ ofByteArray ba = bs4 ∧
+      (Comparse.NonExtensibleMessageFormat.uint32 (Bytes := DY.Bytes)).serialize n =
+        [DY.Literal.literalToBytes ba] := by
+  obtain ⟨ba, _, hcases, hser⟩ :=
+    Symbolic.Proofs.Tests.CliNonvacuity.HandshakeCollisionsTrue.uint32_serialize_singleton_head n hn
+  rcases hcases with rfl | rfl | rfl | rfl | rfl
+  all_goals exact ⟨_, ofByteArray _, by decide +kernel, rfl, hser⟩
+
 theorem covers_u32Small {interp : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost}
     {pts : List DY.Bytes} {shapeFn : Nat → DY.Bytes} {n : UInt32}
     (hn : n = 0 ∨ n = 1 ∨ n = 2) :
     ListCovers pts shapeFn u32SmallCands
       (((Comparse.NonExtensibleMessageFormat.uint32 (Bytes := DY.Bytes)).serialize n).flatMap
         fun t => (gamma' interp S g t).memo) := by
-  obtain ⟨ba, _, hcases, hser⟩ :=
-    Symbolic.Proofs.Tests.CliNonvacuity.HandshakeCollisionsTrue.uint32_serialize_singleton_head n hn
-  rw [hser]
-  simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil]
-  rcases hcases with rfl | rfl | rfl | rfl | rfl
-  · exact listCovers_mono (by simp [vLit, u32SmallCands, u32SmallBytes])
-      (covers_vLitBytes (bs := [0#8, 0#8, 0#8, 0#8]) (by decide +kernel)).2
-  · exact listCovers_mono (by simp [vLit, u32SmallCands, u32SmallBytes])
-      (covers_vLitBytes (bs := [0#8, 0#8, 0#8, 1#8]) (by decide +kernel)).2
-  · exact listCovers_mono (by simp [vLit, u32SmallCands, u32SmallBytes])
-      (covers_vLitBytes (bs := [1#8, 0#8, 0#8, 0#8]) (by decide +kernel)).2
-  · exact listCovers_mono (by simp [vLit, u32SmallCands, u32SmallBytes])
-      (covers_vLitBytes (bs := [0#8, 0#8, 0#8, 2#8]) (by decide +kernel)).2
-  · exact listCovers_mono (by simp [vLit, u32SmallCands, u32SmallBytes])
-      (covers_vLitBytes (bs := [2#8, 0#8, 0#8, 0#8]) (by decide +kernel)).2
+  obtain ⟨ba, bs4, hmem, hob, hser⟩ := u32Small_ofByteArray_mem hn
+  rw [hser]; simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil]
+  exact listCovers_mono (fun _ hc => by
+    simp only [vLit, List.mem_singleton] at hc; subst hc
+    exact List.mem_map.mpr ⟨bs4, hmem, rfl⟩) (covers_vLitBytes hob).2
 
 private theorem toUTF8_eq_utf8Encode (s : String) : s.toUTF8 = s.toList.utf8Encode := by
   conv_lhs => rw [← String.ofList_toList (s := s)]
@@ -1258,37 +1205,13 @@ theorem covers_recvTail {interp : ExternInterpretation} {S : OpaqueSymbolSemanti
     ListCovers pts shapeFn (recvTailCands cLast.rIdx)
       (gamma' interp S g (recvTailTerm cLast)).memo := by
   unfold recvTailTerm
-  obtain ⟨ba, _, hcases, hser⟩ :=
-    Symbolic.Proofs.Tests.CliNonvacuity.HandshakeCollisionsTrue.uint32_serialize_singleton_head
-      cLast.index hidx
+  obtain ⟨ba, bs4, hmem, hob, hser⟩ := u32Small_ofByteArray_mem hidx
   rw [hser, List.singleton_append,
       Symbolic.Proofs.Tests.CliNonvacuity.HandshakeCollisionsFalse.concatPrefixes_cons]
-  have htail := covers_vConcatPrefixes (interp := interp) (S := S) (g := g)
-    (pts := pts) (shapeFn := shapeFn) (covers_vSlowNat cLast.rIdx) covers_vEmpty
-  have hstep : ∀ {bs4 : HwBytes}, bs4 ∈ u32SmallBytes → ofByteArray ba = bs4 →
-      (∃ bs4' ∈ u32SmallBytes,
-        gamma interp S g
-          (DY.Concat.concat (DY.Literal.literalToBytes ba)
-            (Comparse.concatPrefixes
-              (Comparse.NonExtensibleMessageFormat.slowNat.serialize cLast.rIdx)
-              Comparse.BytesLike.empty)) = (recvTailValOf cLast.rIdx bs4').1) ∧
-      ListCovers pts shapeFn (recvTailCands cLast.rIdx)
-        (gamma' interp S g
-          (DY.Concat.concat (DY.Literal.literalToBytes ba)
-            (Comparse.concatPrefixes
-              (Comparse.NonExtensibleMessageFormat.slowNat.serialize cLast.rIdx)
-              Comparse.BytesLike.empty))).memo := by
-    intro bs4 hmem hob
-    have hv := covers_vConcat (covers_vLitBytes hob) htail
-    refine ⟨⟨bs4, hmem, hv.1⟩, listCovers_mono ?_ hv.2⟩
-    intro c hc
-    exact List.mem_flatMap.mpr ⟨bs4, hmem, hc⟩
-  rcases hcases with rfl | rfl | rfl | rfl | rfl
-  · exact hstep (bs4 := [0#8, 0#8, 0#8, 0#8]) (by simp [u32SmallBytes]) (by decide +kernel)
-  · exact hstep (bs4 := [0#8, 0#8, 0#8, 1#8]) (by simp [u32SmallBytes]) (by decide +kernel)
-  · exact hstep (bs4 := [1#8, 0#8, 0#8, 0#8]) (by simp [u32SmallBytes]) (by decide +kernel)
-  · exact hstep (bs4 := [0#8, 0#8, 0#8, 2#8]) (by simp [u32SmallBytes]) (by decide +kernel)
-  · exact hstep (bs4 := [2#8, 0#8, 0#8, 0#8]) (by simp [u32SmallBytes]) (by decide +kernel)
+  have hv := covers_vConcat (covers_vLitBytes hob)
+    (covers_vConcatPrefixes (interp := interp) (S := S) (g := g) (pts := pts) (shapeFn := shapeFn)
+      (covers_vSlowNat cLast.rIdx) covers_vEmpty)
+  exact ⟨⟨bs4, hmem, hv.1⟩, listCovers_mono (fun _ hc => List.mem_flatMap.mpr ⟨bs4, hmem, hc⟩) hv.2⟩
 
 private theorem listCovers_forall₂_flatMap {interp : ExternInterpretation}
     {S : OpaqueSymbolSemantics} {g : Ghost} {pts : List DY.Bytes} {shapeFn : Nat → DY.Bytes}
@@ -1368,88 +1291,45 @@ theorem covers_singleRecvTrStateProxyRoots {interp : ExternInterpretation} {S : 
   let tsEnd1 : List DY.Bytes := [cLast.ratchetKey, cLast.chainKey]
   let tsEnd2 : List DY.Bytes := Comparse.NonExtensibleMessageFormat.slowNat.serialize cLast.rIdx
   have hHead := listCovers_forall₂_flatMap (vs := vsHead) (ts := tsHead) <|
-    forall₂_append_local
-      (forall₂_append_local
-        (forall₂_append_local
-          (forall₂_append_local (covers_vBool true) (covers_vBool false))
-          (covers_vParticipant partIsAlice hpart))
-        (covers_vParticipant peerIsAlice hpeer))
+    forall₂_append_local (forall₂_append_local (forall₂_append_local
+      (forall₂_append_local (covers_vBool true) (covers_vBool false))
+      (covers_vParticipant partIsAlice hpart)) (covers_vParticipant peerIsAlice hpeer))
       (.cons hmyIk (.cons hpeerIk (.cons hrk (.cons hdhs (.cons hcks .nil)))))
   have hMid := listCovers_forall₂_flatMap (vs := vsMid) (ts := tsMid) <|
-    forall₂_append_local
-      (forall₂_append_local (.cons hsid .nil) (covers_vSlowNat ls.state.rIdx))
+    forall₂_append_local (forall₂_append_local (.cons hsid .nil) (covers_vSlowNat ls.state.rIdx))
       (.cons hspqr (.cons covers_vEmpty (.cons hcCk .nil)))
-  have hEnd1 := listCovers_forall₂_flatMap (vs := vsEnd1) (ts := tsEnd1)
-    (.cons hcRk (.cons hcCk .nil))
+  have hEnd1 := listCovers_forall₂_flatMap (vs := vsEnd1) (ts := tsEnd1) (.cons hcRk (.cons hcCk .nil))
   have hEnd2 := listCovers_forall₂_flatMap (interp := interp) (S := S) (g := g)
-    (pts := pts) (shapeFn := shapeFn) (vs := vsEnd2) (ts := tsEnd2)
-    (covers_vSlowNat cLast.rIdx)
-  have hcHead : ListCovers pts shapeFn (dedupCands csRaw)
-      (tsHead.flatMap fun t => (gamma' interp S g t).memo) :=
-    listCovers_mono (fun _ hc => mem_dedupCands <| List.mem_append_left _ <|
-      List.mem_append_left _ <| by
-        simp only [List.flatMap_append]
-        exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ hc))) hHead
-  have hcMid : ListCovers pts shapeFn (dedupCands csRaw)
-      (tsMid.flatMap fun t => (gamma' interp S g t).memo) :=
-    listCovers_mono (fun _ hc => mem_dedupCands <| List.mem_append_left _ <|
-      List.mem_append_left _ <| by
-        simp only [List.flatMap_append]
-        exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ hc))) hMid
-  have hcEnd1 : ListCovers pts shapeFn (dedupCands csRaw)
-      (tsEnd1.flatMap fun t => (gamma' interp S g t).memo) :=
-    listCovers_mono (fun _ hc => mem_dedupCands <| List.mem_append_left _ <|
-      List.mem_append_left _ <| by
-        simp only [List.flatMap_append]
-        exact List.mem_append_left _ (List.mem_append_right _ hc)) hEnd1
-  have hcEnd2 : ListCovers pts shapeFn (dedupCands csRaw)
-      (tsEnd2.flatMap fun t => (gamma' interp S g t).memo) :=
-    listCovers_mono (fun _ hc => mem_dedupCands <| List.mem_append_left _ <|
-      List.mem_append_left _ <| by
-        simp only [List.flatMap_append]
-        exact List.mem_append_right _ hc) hEnd2
+    (pts := pts) (shapeFn := shapeFn) (vs := vsEnd2) (ts := tsEnd2) (covers_vSlowNat cLast.rIdx)
+  have hlift : ∀ {cs' : List CandEntry} {ts' : List DY.Bytes},
+      (∀ c ∈ cs', c ∈ csRaw) →
+      ListCovers pts shapeFn cs' (ts'.flatMap fun t => (gamma' interp S g t).memo) →
+      ListCovers pts shapeFn (dedupCands csRaw) (ts'.flatMap fun t => (gamma' interp S g t).memo) :=
+    fun hsub h => listCovers_mono (fun c hc => mem_dedupCands (hsub c hc)) h
   have hcU32 : ∀ {u : UInt32}, (u = 0 ∨ u = 1 ∨ u = 2) →
       ListCovers pts shapeFn (dedupCands csRaw)
         ((Comparse.NonExtensibleMessageFormat.uint32.serialize u).flatMap
           fun t => (gamma' interp S g t).memo) := fun hu =>
-    listCovers_mono
-      (fun _ hc => mem_dedupCands (List.mem_append_left _ (List.mem_append_right _ hc)))
-      (covers_u32Small hu)
-  have hcTail' : ListCovers pts shapeFn (dedupCands csRaw)
-      ([recvTailTerm cLast].flatMap fun t => (gamma' interp S g t).memo) := by
-    simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil]
-    exact listCovers_mono (fun _ hc => mem_dedupCands (List.mem_append_right _ hc)) hcTail
+    hlift (fun _ hc => List.mem_append_left _ (List.mem_append_right _ hc)) (covers_u32Small hu)
   have hRootsEq : trStateProxyRoots ls =
-      tsHead ++
-      Comparse.NonExtensibleMessageFormat.uint32.serialize ls.state.ns ++
-      Comparse.NonExtensibleMessageFormat.uint32.serialize ls.state.pn ++
-      tsMid ++
-      [recvTailTerm cLast] ++
-      tsEnd1 ++
-      Comparse.NonExtensibleMessageFormat.uint32.serialize cLast.index ++
-      tsEnd2 := by
-    unfold trStateProxyRoots stateAnchorPair
-    dsimp only
-    rw [hrecv]
+      tsHead ++ Comparse.NonExtensibleMessageFormat.uint32.serialize ls.state.ns ++
+      Comparse.NonExtensibleMessageFormat.uint32.serialize ls.state.pn ++ tsMid ++
+      [recvTailTerm cLast] ++ tsEnd1 ++
+      Comparse.NonExtensibleMessageFormat.uint32.serialize cLast.index ++ tsEnd2 := by
+    unfold trStateProxyRoots stateAnchorPair; dsimp only; rw [hrecv]
     simp only [List.getLast?_singleton, List.flatMap_cons, List.flatMap_nil,
       tsHead, tsMid, tsEnd1, tsEnd2, List.append_assoc, List.cons_append, List.nil_append,
       List.append_nil]
-  rw [hRootsEq]
-  unfold singleRecvTrStateCands
+  rw [hRootsEq]; unfold singleRecvTrStateCands
   change ListCovers pts shapeFn (dedupCands csRaw) _
-  exact listCovers_flatMap_append
-    (listCovers_flatMap_append
-      (listCovers_flatMap_append
-        (listCovers_flatMap_append
-          (listCovers_flatMap_append
-            (listCovers_flatMap_append
-              (listCovers_flatMap_append hcHead (hcU32 hns))
-              (hcU32 hpn))
-            hcMid)
-          hcTail')
-        hcEnd1)
-      (hcU32 hcIdx))
-    hcEnd2
+  have hAll := fun {a b : List DY.Bytes} => @listCovers_flatMap_append interp S g pts shapeFn (dedupCands csRaw) a b
+  refine hAll (hAll (hAll (hAll (hAll (hAll (hAll ?_ (hcU32 hns)) (hcU32 hpn)) ?_) ?_) ?_) (hcU32 hcIdx)) ?_
+  · exact hlift (fun _ hc => by simp [csRaw, hc]) hHead
+  · exact hlift (fun _ hc => by simp [csRaw, hc]) hMid
+  · simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil]
+    exact listCovers_mono (fun _ hc => mem_dedupCands (List.mem_append_right _ hc)) hcTail
+  · exact hlift (fun _ hc => by simp [csRaw, hc]) hEnd1
+  · exact hlift (fun _ hc => by simp [csRaw, hc]) hEnd2
 
 /-! ## 5. SPQR Coin Pins (`cl₁`, `cl₅`), Call-2 `SendingEk` Invariance (`cl₂`), & `spqr₂'` Pin -/
 
@@ -1496,7 +1376,7 @@ DHs, and HKDF outputs. -/
   let b3 := vDedup (vKdfKnown (baseTag + 6) prk (vConcat b2 (vConcat info (vLit [3#8]))) c.pqr)
   (b1, b2, b3)
 
-def isKeysUnsampledFast (st : HwBytes) : Bool :=
+private def decodeSpqrStateFast (st : HwBytes) :=
   let D := CryptoVerification.LibsignalSpqrV1.spqrDeps
     Symbolic.BugInjection.Proofs.CliExec.CompHooks0Guard.sha256CompressFast
     (Symbolic.BugInjection.Proofs.RealPrims.SpqrEval.mlkem768Bounded defaultKyberFuel)
@@ -1508,82 +1388,76 @@ def isKeysUnsampledFast (st : HwBytes) : Bool :=
           CryptoVerification.LibsignalSpqrV1.spqrPolyApi
           (CryptoVerification.LibsignalSpqrV1.spqrAuthApi
             Symbolic.BugInjection.Proofs.CliExec.CompHooks0Guard.sha256CompressFast) pb with
-      | .ok (.keysUnsampled _) => true
-      | _ => false
-    | none => false
-  | .error _ => false
+      | .ok st0 => some st0
+      | .error _ => none
+    | none => none
+  | .error _ => none
+
+def isKeysUnsampledFast (st : HwBytes) : Bool :=
+  match decodeSpqrStateFast st with | some (.keysUnsampled _) => true | _ => false
 
 def isNonSamplingSendFast (st : HwBytes) : Bool :=
-  let D := CryptoVerification.LibsignalSpqrV1.spqrDeps
-    Symbolic.BugInjection.Proofs.CliExec.CompHooks0Guard.sha256CompressFast
-    (Symbolic.BugInjection.Proofs.RealPrims.SpqrEval.mlkem768Bounded defaultKyberFuel)
-  match CryptoVerification.LibsignalSpqrV1.decodeState D st with
-  | .ok statePb =>
-    match statePb.inner with
+  match decodeSpqrStateFast st with
+  | some (.keysSampled _) | some (.headerSent _) => true
+  | _ => false
+
+private theorem decodeSpqrStateFast_eq_some {st : HwBytes} {st0}
+    (h : decodeSpqrStateFast st = some st0) :
+    let D := CryptoVerification.LibsignalSpqrV1.spqrDeps
+      Symbolic.BugInjection.Proofs.CliExec.CompHooks0Guard.sha256CompressFast
+      (Symbolic.BugInjection.Proofs.RealPrims.SpqrEval.mlkem768Bounded defaultKyberFuel)
+    ∃ statePb pb,
+      CryptoVerification.LibsignalSpqrV1.decodeState D st = .ok statePb ∧
+      statePb.inner = some pb ∧
+      CryptoVerification.LibsignalSpqrV1.States.from_pb
+        CryptoVerification.LibsignalSpqrV1.spqrPolyApi
+        (CryptoVerification.LibsignalSpqrV1.spqrAuthApi
+          Symbolic.BugInjection.Proofs.CliExec.CompHooks0Guard.sha256CompressFast) pb = .ok st0 := by
+  unfold decodeSpqrStateFast at h; dsimp only at h
+  cases hd : CryptoVerification.LibsignalSpqrV1.decodeState _ st with
+  | error _ => rw [hd] at h; cases h
+  | ok statePb =>
+    rw [hd] at h; dsimp only at h
+    cases hi : statePb.inner with
+    | none => rw [hi] at h; cases h
     | some pb =>
-      match CryptoVerification.LibsignalSpqrV1.States.from_pb
-          CryptoVerification.LibsignalSpqrV1.spqrPolyApi
-          (CryptoVerification.LibsignalSpqrV1.spqrAuthApi
-            Symbolic.BugInjection.Proofs.CliExec.CompHooks0Guard.sha256CompressFast) pb with
-      | .ok (.keysSampled _) | .ok (.headerSent _) => true
-      | _ => false
-    | none => false
-  | .error _ => false
+      rw [hi] at h; dsimp only at h
+      cases hs : CryptoVerification.LibsignalSpqrV1.States.from_pb _ _ pb with
+      | error _ => rw [hs] at h; cases h
+      | ok s => rw [hs] at h; cases Option.some.inj h; exact ⟨statePb, pb, hd, hi, hs⟩
 
 theorem spqrSend_short_coins_of_isKeysUnsampled {st coins : HwBytes}
     (hku : isKeysUnsampledFast st = true) (hlt : coins.length < 64) :
     spqrSendFuelOk defaultKyberFuel st coins = true ∧
     spqrSendMsgFast defaultKyberFuel st coins = [] := by
   unfold isKeysUnsampledFast at hku
-  dsimp only at hku
-  refine ⟨?_, ?_⟩
-  · unfold spqrSendFuelOk Symbolic.BugInjection.Proofs.RealPrims.SpqrEval.spqrSendFuelOkWith
-    dsimp only
-    cases hd : CryptoVerification.LibsignalSpqrV1.decodeState _ st with
-    | error _ => rfl
-    | ok statePb =>
-      rw [hd] at hku; dsimp only at hku ⊢
-      cases hi : statePb.inner with
-      | none => rfl
-      | some pb =>
-        rw [hi] at hku; dsimp only at hku ⊢
-        cases hs : CryptoVerification.LibsignalSpqrV1.States.from_pb _ _ pb with
-        | error err => cases err <;> rfl
-        | ok st0 =>
-          rw [hs] at hku
-          cases st0 <;> try (dsimp only at hku; cases hku)
-          change (decide (coins.length < 64) || _) = true
-          rw [decide_eq_true hlt]; rfl
-  · unfold spqrSendMsgFast Symbolic.BugInjection.Proofs.RealPrims.SpqrEval.spqrSendFast
-      Symbolic.Swarm.SHARED.SpqrBytes.spqrSendB Symbolic.Swarm.SHARED.HookAuth.spqrV1WithMac
-    rw [Symbolic.Swarm.SHARED.HookAuth.spqrDepsWithMac_hmacFnOfSha]
-    unfold CryptoVerification.LibsignalSpqrV1.toSpqrModel CryptoVerification.LibsignalSpqrV1.send
-    dsimp only
-    cases hd : CryptoVerification.LibsignalSpqrV1.decodeState _ st with
-    | error _ => rfl
-    | ok statePb =>
-      rw [hd] at hku; dsimp only at hku ⊢
-      cases hi : statePb.inner with
-      | none => rw [hi] at hku; cases hku
-      | some pb =>
-        rw [hi] at hku
-        dsimp only [CryptoVerification.LibsignalSpqrV1.spqrDeps] at hku ⊢
-        cases hs : CryptoVerification.LibsignalSpqrV1.States.from_pb _ _ pb with
-        | error err => cases err <;> rfl
-        | ok st0 =>
-          rw [hs] at hku
-          cases st0 <;> try (dsimp only at hku; cases hku)
-          rename_i s0
-          dsimp only [CryptoVerification.LibsignalSpqrV1.liftStatesResult]
-          unfold CryptoVerification.LibsignalSpqrV1.States.send
-            CryptoVerification.LibsignalSpqrV1.Chunked.SendEk.KeysUnsampled.send_hdr_chunk
-            CryptoVerification.LibsignalSpqrV1.Unchunked.SendEk.KeysUnsampled.send_header
-            CryptoVerification.LibsignalSpqrV1.generate
-            CryptoVerification.LibsignalSpqrV1.KEY_GENERATION_SEED_SIZE
-            CryptoVerification.LibsignalSpqrV1.bytesToVector?
-          have hne64 : (coins.take 64).length ≠ 64 := by rw [List.length_take]; omega
-          simp only [hne64, ↓reduceDIte]
-          rfl
+  cases hdec : decodeSpqrStateFast st with
+  | none => rw [hdec] at hku; cases hku
+  | some st0 =>
+    rw [hdec] at hku
+    cases st0 <;> try cases hku
+    obtain ⟨statePb, pb, hd, hi, hs⟩ := decodeSpqrStateFast_eq_some hdec
+    refine ⟨?_, ?_⟩
+    · unfold spqrSendFuelOk Symbolic.BugInjection.Proofs.RealPrims.SpqrEval.spqrSendFuelOkWith
+      dsimp only; rw [hd]; dsimp only; rw [hi]
+      dsimp only [CryptoVerification.LibsignalSpqrV1.spqrDeps]; rw [hs]; dsimp only
+      change (decide (coins.length < 64) || _) = true
+      rw [decide_eq_true hlt]; rfl
+    · unfold spqrSendMsgFast Symbolic.BugInjection.Proofs.RealPrims.SpqrEval.spqrSendFast
+        Symbolic.Swarm.SHARED.SpqrBytes.spqrSendB Symbolic.Swarm.SHARED.HookAuth.spqrV1WithMac
+      rw [Symbolic.Swarm.SHARED.HookAuth.spqrDepsWithMac_hmacFnOfSha]
+      unfold CryptoVerification.LibsignalSpqrV1.toSpqrModel CryptoVerification.LibsignalSpqrV1.send
+      dsimp only; rw [hd]; dsimp only; rw [hi]
+      dsimp only [CryptoVerification.LibsignalSpqrV1.spqrDeps]; rw [hs]
+      dsimp only [CryptoVerification.LibsignalSpqrV1.liftStatesResult]
+      unfold CryptoVerification.LibsignalSpqrV1.States.send
+        CryptoVerification.LibsignalSpqrV1.Chunked.SendEk.KeysUnsampled.send_hdr_chunk
+        CryptoVerification.LibsignalSpqrV1.Unchunked.SendEk.KeysUnsampled.send_header
+        CryptoVerification.LibsignalSpqrV1.generate
+        CryptoVerification.LibsignalSpqrV1.KEY_GENERATION_SEED_SIZE
+        CryptoVerification.LibsignalSpqrV1.bytesToVector?
+      have hne64 : (coins.take 64).length ≠ 64 := by rw [List.length_take]; omega
+      simp only [hne64, ↓reduceDIte]; rfl
 
 theorem spqrSend_const_of_isNonSampling {st : HwBytes} (hns : isNonSamplingSendFast st = true)
     (coins : HwBytes) :
@@ -1591,66 +1465,44 @@ theorem spqrSend_const_of_isNonSampling {st : HwBytes} (hns : isNonSamplingSendF
     Symbolic.BugInjection.Proofs.RealPrims.SpqrEval.spqrSendFast defaultKyberFuel st coins =
       Symbolic.BugInjection.Proofs.RealPrims.SpqrEval.spqrSendFast defaultKyberFuel st [] := by
   unfold isNonSamplingSendFast at hns
-  dsimp only at hns
-  refine ⟨?_, ?_⟩
-  · unfold spqrSendFuelOk Symbolic.BugInjection.Proofs.RealPrims.SpqrEval.spqrSendFuelOkWith
-    dsimp only
-    cases hd : CryptoVerification.LibsignalSpqrV1.decodeState _ st with
-    | error _ => rfl
-    | ok statePb =>
-      rw [hd] at hns; dsimp only at hns ⊢
-      cases hi : statePb.inner with
-      | none => rfl
-      | some pb =>
-        rw [hi] at hns; dsimp only at hns ⊢
-        cases hs : CryptoVerification.LibsignalSpqrV1.States.from_pb _ _ pb with
-        | error err => cases err <;> rfl
-        | ok st0 =>
-          rw [hs] at hns
-          cases st0 <;> first | rfl | (dsimp only at hns; cases hns)
-  · suffices (CryptoVerification.LibsignalSpqrV1.send
+  cases hdec : decodeSpqrStateFast st with
+  | none => rw [hdec] at hns; cases hns
+  | some st0 =>
+    rw [hdec] at hns
+    obtain ⟨statePb, pb, hd, hi, hs⟩ := decodeSpqrStateFast_eq_some hdec
+    have hsend : (CryptoVerification.LibsignalSpqrV1.send
         (CryptoVerification.LibsignalSpqrV1.spqrDeps
           Symbolic.BugInjection.Proofs.CliExec.CompHooks0Guard.sha256CompressFast
           (Symbolic.BugInjection.Proofs.RealPrims.SpqrEval.mlkem768Bounded defaultKyberFuel))
         (CryptoVerification.LibsignalSpqrV1.spqrHkdfWith
-          Symbolic.BugInjection.Proofs.CliExec.CompHooks0Guard.sha256CompressFast)
-        st coins).1 =
+          Symbolic.BugInjection.Proofs.CliExec.CompHooks0Guard.sha256CompressFast) st coins).1 =
       (CryptoVerification.LibsignalSpqrV1.send
         (CryptoVerification.LibsignalSpqrV1.spqrDeps
           Symbolic.BugInjection.Proofs.CliExec.CompHooks0Guard.sha256CompressFast
           (Symbolic.BugInjection.Proofs.RealPrims.SpqrEval.mlkem768Bounded defaultKyberFuel))
         (CryptoVerification.LibsignalSpqrV1.spqrHkdfWith
-          Symbolic.BugInjection.Proofs.CliExec.CompHooks0Guard.sha256CompressFast)
-        st []).1 by
-      unfold Symbolic.BugInjection.Proofs.RealPrims.SpqrEval.spqrSendFast
+          Symbolic.BugInjection.Proofs.CliExec.CompHooks0Guard.sha256CompressFast) st []).1 := by
+      unfold CryptoVerification.LibsignalSpqrV1.send
+      rw [hd]; dsimp only; rw [hi]
+      dsimp only [CryptoVerification.LibsignalSpqrV1.spqrDeps]; rw [hs]
+      cases st0 <;> try cases hns
+      · rename_i s0
+        dsimp only [CryptoVerification.LibsignalSpqrV1.liftStatesResult,
+          CryptoVerification.LibsignalSpqrV1.States.send]
+        rcases s0.send_hdr_chunk with _ | ⟨s', ch⟩ <;> rfl
+      · rename_i s0
+        dsimp only [CryptoVerification.LibsignalSpqrV1.liftStatesResult,
+          CryptoVerification.LibsignalSpqrV1.States.send]
+        rcases s0.send_ek_chunk with _ | ⟨s', ch⟩ <;> rfl
+    refine ⟨?_, ?_⟩
+    · unfold spqrSendFuelOk Symbolic.BugInjection.Proofs.RealPrims.SpqrEval.spqrSendFuelOkWith
+      dsimp only; rw [hd]; dsimp only; rw [hi]
+      dsimp only [CryptoVerification.LibsignalSpqrV1.spqrDeps]; rw [hs]
+      cases st0 <;> first | rfl | cases hns
+    · unfold Symbolic.BugInjection.Proofs.RealPrims.SpqrEval.spqrSendFast
         Symbolic.Swarm.SHARED.SpqrBytes.spqrSendB Symbolic.Swarm.SHARED.HookAuth.spqrV1WithMac
       rw [Symbolic.Swarm.SHARED.HookAuth.spqrDepsWithMac_hmacFnOfSha]
-      unfold CryptoVerification.LibsignalSpqrV1.toSpqrModel
-      dsimp only
-      rw [this]
-    unfold CryptoVerification.LibsignalSpqrV1.send
-    cases hd : CryptoVerification.LibsignalSpqrV1.decodeState _ st with
-    | error _ => rfl
-    | ok statePb =>
-      rw [hd] at hns; dsimp only at hns ⊢
-      cases hi : statePb.inner with
-      | none => rfl
-      | some pb =>
-        rw [hi] at hns
-        dsimp only [CryptoVerification.LibsignalSpqrV1.spqrDeps] at hns ⊢
-        cases hs : CryptoVerification.LibsignalSpqrV1.States.from_pb _ _ pb with
-        | error err => cases err <;> rfl
-        | ok st0 =>
-          rw [hs] at hns
-          cases st0 <;> try (dsimp only at hns; cases hns)
-          · rename_i s0
-            dsimp only [CryptoVerification.LibsignalSpqrV1.liftStatesResult,
-              CryptoVerification.LibsignalSpqrV1.States.send]
-            rcases s0.send_hdr_chunk with _ | ⟨s', ch⟩ <;> rfl
-          · rename_i s0
-            dsimp only [CryptoVerification.LibsignalSpqrV1.liftStatesResult,
-              CryptoVerification.LibsignalSpqrV1.States.send]
-            rcases s0.send_ek_chunk with _ | ⟨s', ch⟩ <;> rfl
+      unfold CryptoVerification.LibsignalSpqrV1.toSpqrModel; dsimp only; rw [hsend]
 
 theorem st0Cert_s1_isKeysUnsampled : isKeysUnsampledFast st0Cert_s1 = true := by decide +kernel
 theorem st0Cert_s2_isKeysUnsampled : isKeysUnsampledFast st0Cert_s2 = true := by decide +kernel
@@ -1790,24 +1642,13 @@ theorem bobKeys_iniAliceOut_eq {r : ProtocolSetup} {p : PreKeyFields} {tr : Exec
     (hNe : r.alice ≠ r.bob) (hp_none : p.preKeyId = none) :
     let o := iniAliceOut tr (setupSecret r 0) (setupPublic r 2) (setupPublic r 4) (setupPublic r 6) none
     bobKeys r p ⟨o.ek, o.ct, msgTerm⟩ = some o.keys := by
-  dsimp only
-  unfold bobKeys iniAliceOut aliceAgreement
-  rw [hp_none]
+  dsimp only; unfold bobKeys iniAliceOut aliceAgreement; rw [hp_none]
   dsimp only [Bind.bind, Pure.pure, Option.bind, Option.map]
-  have hp0 : setupPublic r 0 = DY.DiffieHellman.dhPk (randTerm 0 32) :=
-    Symbolic.Proofs.Tests.CliNonvacuity.HandshakeCollisionsFalse.setupPublic_0_bridge r hNe
-  have hp2 : setupPublic r 2 = DY.DiffieHellman.dhPk (randTerm 5 32) :=
-    CompMemoInjGt.setupPublic_2 hNe
-  have hp4 : setupPublic r 4 = DY.DiffieHellman.dhPk (randTerm 10 32) :=
-    CompMemoInjGt.setupPublic_4 hNe
-  have hp6 : setupPublic r 6 = DY.PQKem.kemPk (randTerm 16 64) :=
-    CompMemoInjGt.setupPublic_6 hNe
-  have hs0 : setupSecret r 0 = randTerm 0 32 := CompMemoInjGt.setupSecret_0 hNe
-  have hs1 : setupSecret r 1 = randTerm 5 32 := CompMemoInjGt.setupSecret_1 hNe
-  have hs2 : setupSecret r 2 = randTerm 10 32 := CompMemoInjGt.setupSecret_2 hNe
-  have hs4 : setupSecret r 4 = randTerm 16 64 := CompMemoInjGt.setupSecret_4 hNe
-  rw [hp0, hp2, hp4, hp6, hs0, hs1, hs2, hs4]
-  rw [CompExcuse.kemDecap_kemEncap_fst]
+  rw [Symbolic.Proofs.Tests.CliNonvacuity.HandshakeCollisionsFalse.setupPublic_0_bridge r hNe,
+    CompMemoInjGt.setupPublic_2 hNe, CompMemoInjGt.setupPublic_4 hNe,
+    CompMemoInjGt.setupPublic_6 hNe, CompMemoInjGt.setupSecret_0 hNe,
+    CompMemoInjGt.setupSecret_1 hNe, CompMemoInjGt.setupSecret_2 hNe,
+    CompMemoInjGt.setupSecret_4 hNe, CompExcuse.kemDecap_kemEncap_fst]
   dsimp only [errToOption, Option.getD]
   rw [Symbolic.Proofs.Tests.Shared.Composed.Runs.agree_comm (randTerm 0 32) (randTerm 10 32),
       Symbolic.Proofs.Tests.Shared.Composed.Runs.agree_comm (randTerm tr.length 32) (randTerm 5 32),

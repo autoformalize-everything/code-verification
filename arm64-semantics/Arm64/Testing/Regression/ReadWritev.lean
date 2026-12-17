@@ -133,6 +133,10 @@ def checkRwvErrors : Bool :=
   let wvNegLen  := call3 s0 SYS_WRITEV 1#64 negVec 1#64
   let rvDir     := call3 s0 SYS_READV 3#64 rvec 2#64
   let wvDir     := call3 s0 SYS_WRITEV 3#64 wvec 2#64
+  let sDirMax   := { s0 with
+    os := s0.os.setFs (s0.fs.setFd 3#64
+      (some { path := "sub", accMode := .rdonly, offset := MAX_LFS_FILESIZE, kind := .localDir })) }
+  let rvDirLfs  := call3 sDirMax SYS_READV 3#64 rvec 2#64
   let wvTrunc   := call3 s0 SYS_WRITEV 1#64 wvec 0x100000002#64
   let wvStdin   := call3 s0 SYS_WRITEV 0#64 wvec 2#64
   wv0.status == .Running && wv0.readReg64 .x0 == 0#64 && wv0.trace == s0.trace &&
@@ -151,6 +155,7 @@ def checkRwvErrors : Bool :=
   wvNegLen.trace == s0.trace &&
   rvDir.status == .Running && rvDir.readReg64 .x0 == -EISDIR &&
   wvDir.status == .Running && wvDir.readReg64 .x0 == -EBADF &&
+  rvDirLfs.status == .Running && rvDirLfs.readReg64 .x0 == -EINVAL &&
   wvTrunc.status == .Running && wvTrunc.readReg64 .x0 == 11#64 &&
   isExceptionStatus wvStdin.status
 

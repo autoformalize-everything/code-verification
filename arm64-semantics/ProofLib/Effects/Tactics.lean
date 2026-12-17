@@ -11,16 +11,17 @@ module
 
 public import ProofLib.Effects.Hoare
 public import ProofLib.Effects.ABI
+public import ProofLib.Effects.TacticsCore
 public import ProofLib.Sep.Tactics
 
 /-!
 # Persistent-Code Context Steppers & Evaluation Tactics (`ProofLib.Effects.Tactics`)
 
 - **Layer / Role**: Untrusted verification infrastructure (`ProofLib:Effects`, `Role::Proof`).
-- **Purpose**: Ergonomic persistent-`codeAt` region steppers (`*_ctx`) and pure-evaluator
-  normalization tactics (`eff_eval`) so instruction-by-instruction CT, memory-bound, and
-  syscall-equivalence proofs avoid manual `codeAt` slicing, `sep_perm` plumbing, and ad-hoc
-  evaluator macros.
+- **Purpose**: AArch64 persistent-`codeAt` region steppers (`*_ctx`, backed by
+  `ProofLib.Effects.TacticsCore`) and pure-evaluator normalization tactics (`eff_eval`) so
+  instruction-by-instruction CT, memory-bound, and syscall-equivalence proofs avoid manual
+  `codeAt` slicing, `sep_perm` plumbing, and ad-hoc evaluator macros.
 -/
 
 set_option autoImplicit false
@@ -29,39 +30,28 @@ public section
 
 namespace AtomSep.Effects
 
-open Arm64 Arm64.Process AtomSep
+open Arm64 Arm64.Process AtomSep AtomSep.IPM
 
-/-! ## 1. Persistent `codeAt` Slice Extraction & Region Steppers -/
+/-- Canonical AArch64 `CodeSliceArch` instance backed by `AtomSep.codeAt`. -/
+@[expose, reducible] def arm64CodeSliceArch : CodeSliceArch SepProp instIpmLogicAtomSep where
+  codeAt := codeAt
+  codeAt_pers := fun _ _ => by infer_instance
+  codeAt_append := codeAt_append
 
-private theorem codeAt_extract_word {base pc : BitVec 64} {bs : List (BitVec 8)} {off : Nat}
-    {w : BitVec 32}
-    (hlen : bs.length ≤ 2 ^ 64) (hoff : off + 4 ≤ bs.length)
+/-! ## 1. Persistent `codeAt` Region Steppers -/
+
+private theorem lift_codeWord_ctx {onExit : ProcessOutcome → List Effect → Prop}
+    {base pc nextPc : BitVec 64} {codeBs : List (BitVec 8)} {off : Nat} {w : BitVec 32}
+    {P0 P Q0 Q : SepProp}
+    (hclen : codeBs.length ≤ 2 ^ 64) (hoff : off + 4 ≤ codeBs.length)
     (hpc : pc = base + BitVec.ofNat 64 off)
-    (hslice : (bs.drop off).take 4 = leBytes32 w) :
-    codeAt base bs ⊢ (codeAt base bs ∗ codeAt pc (leBytes32 w)) := by
-  have hdup : codeAt base bs ⊢ (codeAt base bs ∗ codeAt base bs) :=
-    Entails.of_eq (pers_dup _)
-  have hsub : codeAt base bs ⊢ codeAt pc (leBytes32 w) := by
-    have hsplit1 : bs = bs.take off ++ bs.drop off := (List.take_append_drop off bs).symm
-    have hsplit2 : bs.drop off = (bs.drop off).take 4 ++ (bs.drop off).drop 4 :=
-      (List.take_append_drop 4 (bs.drop off)).symm
-    have hlen1 : (bs.take off).length = off := by simp [List.length_take]; omega
-    have hlen12 : (bs.take off).length + (bs.drop off).length ≤ 2 ^ 64 := by
-      rw [← List.length_append, ← hsplit1]; exact hlen
-    have hlen2 : ((bs.drop off).take 4).length + ((bs.drop off).drop 4).length ≤ 2 ^ 64 := by
-      rw [← List.length_append, ← hsplit2, List.length_drop]; omega
-    have heq1 : codeAt base bs = (codeAt base (bs.take off) ∗ codeAt (base + BitVec.ofNat 64 off) (bs.drop off)) := by
-      rw (occs := [1]) [hsplit1]
-      rw [codeAt_append hlen12, hlen1]
-    have heq2 : codeAt (base + BitVec.ofNat 64 off) (bs.drop off) =
-        (codeAt (base + BitVec.ofNat 64 off) ((bs.drop off).take 4) ∗
-         codeAt (base + BitVec.ofNat 64 off + BitVec.ofNat 64 ((bs.drop off).take 4).length)
-           ((bs.drop off).drop 4)) := by
-      rw (occs := [1]) [hsplit2]
-      rw [codeAt_append hlen2]
-    rw [heq1, heq2, ← hpc, hslice]
-    exact Entails.trans (sepConj_elim_right _ _) (sepConj_elim_left _ _)
-  exact Entails.trans hdup (sepConj_mono_right _ hsub)
+    (hslice : (codeBs.drop off).take 4 = leBytes32 w)
+    (hpre : P ⊢ P0) (hpost : Q0 ⊢ Q)
+    (hstep : ReachesEffAt onExit pc (codeAt pc (leBytes32 w) ∗ P0) nextPc Q0) :
+    ReachesEffAt onExit pc (codeAt base codeBs ∗ P) nextPc (codeAt base codeBs ∗ Q) :=
+  reachesEffAtG_with_codeWord (A := arm64EffHoareArch) arm64CodeSliceArch
+    hclen hoff hpc hslice
+    (ReachesEffAt.conseq (sepConj_mono_right _ hpre) hstep hpost)
 
 /-- Pure/branch step in CT mode (`PSTATE.DIT = 1`) directly inside persistent `codeAt base bs`. -/
 theorem step_pure_ct_ctx {onExit : ProcessOutcome → List Effect → Prop}
@@ -79,13 +69,28 @@ theorem step_pure_ct_ctx {onExit : ProcessOutcome → List Effect → Prop}
     ReachesEffAt onExit pc
       (codeAt base bs ∗ effectsIgnored ∗ ctTraceOwn ct0 ∗ ditOwn dq true ∗ regsOwn rb)
       nextPc
-      (codeAt base bs ∗ effectsIgnored ∗ ctTraceOwn (ct0 ++ [.pc pc]) ∗ ditOwn dq true ∗ regsOwn rb') := by
-  have hstep := step_pure_ct (onExit := onExit) (dq := dq) (ct0 := ct0)
-    halign hdec heval hpure hdit_pres
-  have hfr := ReachesEffAt.frame (codeAt base bs) hstep
-  refine ReachesEffAt.conseq ?_ hfr (by sep_perm)
-  refine Entails.trans (sepConj_mono_left _ (codeAt_extract_word hlen hoff hpc hslice)) ?_
-  sep_perm
+      (codeAt base bs ∗ effectsIgnored ∗ ctTraceOwn (ct0 ++ [.pc pc]) ∗ ditOwn dq true ∗ regsOwn rb') :=
+  lift_codeWord_ctx hlen hoff hpc hslice (by sep_perm) (by sep_perm)
+    (step_pure_ct (onExit := onExit) (dq := dq) (ct0 := ct0) halign hdec heval hpure hdit_pres)
+
+/-- Conditional branch step (`B.<cond>`, `CBZ`/`CBNZ`, `TBZ`/`TBNZ`) in CT mode
+    (`PSTATE.DIT = 1`) directly inside persistent `codeAt base bs`. -/
+theorem step_condBr_ct_ctx {onExit : ProcessOutcome → List Effect → Prop}
+    {base pc nextPc : BitVec 64} {bs : List (BitVec 8)} {off : Nat}
+    {w : BitVec 32} {inst : Instr} {rb rb' : MachineRegs} {taken : Bool}
+    {dq : Dfrac} {ct0 : List Effect}
+    (hlen : bs.length ≤ 2 ^ 64) (hoff : off + 4 ≤ bs.length)
+    (hpc : pc = base + BitVec.ofNat 64 off) (halign : pc.toNat % 4 = 0)
+    (hslice : (bs.drop off).take 4 = leBytes32 w)
+    (hdec : Arm64.decode w = some inst)
+    (heval : evalPureInstr? pc inst rb = some (nextPc, rb'))
+    (htaken : condBrTaken? inst rb = some taken) :
+    ReachesEffAt onExit pc
+      (codeAt base bs ∗ effectsIgnored ∗ ctTraceOwn ct0 ∗ ditOwn dq true ∗ regsOwn rb)
+      nextPc
+      (codeAt base bs ∗ effectsIgnored ∗ ctTraceOwn (ct0 ++ [.pc pc, .branch taken]) ∗ ditOwn dq true ∗ regsOwn rb') :=
+  lift_codeWord_ctx hlen hoff hpc hslice (by sep_perm) (by sep_perm)
+    (step_condBr_ct (onExit := onExit) (dq := dq) (ct0 := ct0) halign hdec heval htaken)
 
 /-- Pure/branch step in memory-bound-only mode directly inside persistent `codeAt base bs`. -/
 theorem step_pure_mem_ctx {onExit : ProcessOutcome → List Effect → Prop}
@@ -102,12 +107,9 @@ theorem step_pure_mem_ctx {onExit : ProcessOutcome → List Effect → Prop}
     ReachesEffAt onExit pc
       (codeAt base bs ∗ effectsIgnored ∗ ctTraceIgnored ∗ regsOwn rb)
       nextPc
-      (codeAt base bs ∗ effectsIgnored ∗ ctTraceIgnored ∗ regsOwn rb') := by
-  have hstep := step_pure_mem (onExit := onExit) halign hdec heval hzero hdit_pres
-  have hfr := ReachesEffAt.frame (codeAt base bs) hstep
-  refine ReachesEffAt.conseq ?_ hfr (by sep_perm)
-  refine Entails.trans (sepConj_mono_left _ (codeAt_extract_word hlen hoff hpc hslice)) ?_
-  sep_perm
+      (codeAt base bs ∗ effectsIgnored ∗ ctTraceIgnored ∗ regsOwn rb') :=
+  lift_codeWord_ctx hlen hoff hpc hslice (by sep_perm) (by sep_perm)
+    (step_pure_mem (onExit := onExit) halign hdec heval hzero hdit_pres)
 
 /-- Pure/branch step in syscall-equivalence mode directly inside persistent `codeAt base bs`. -/
 theorem step_pure_sysc_ctx {onExit : ProcessOutcome → List Effect → Prop}
@@ -124,12 +126,9 @@ theorem step_pure_sysc_ctx {onExit : ProcessOutcome → List Effect → Prop}
     ReachesEffAt onExit pc
       (codeAt base bs ∗ syscOnlyCtx ∗ regsOwn rb)
       nextPc
-      (codeAt base bs ∗ syscOnlyCtx ∗ regsOwn rb') := by
-  have hstep := step_pure_sysc (onExit := onExit) halign hdec heval hzero hdit_pres
-  have hfr := ReachesEffAt.frame (codeAt base bs) hstep
-  refine ReachesEffAt.conseq ?_ hfr (by sep_perm)
-  refine Entails.trans (sepConj_mono_left _ (codeAt_extract_word hlen hoff hpc hslice)) ?_
-  sep_perm
+      (codeAt base bs ∗ syscOnlyCtx ∗ regsOwn rb') :=
+  lift_codeWord_ctx hlen hoff hpc hslice Entails.rfl Entails.rfl
+    (step_pure_sysc (onExit := onExit) halign hdec heval hzero hdit_pres)
 
 /-- `MSR DIT, #<imm4>` step in CT mode inside persistent `codeAt base bs`. -/
 theorem step_msr_dit_ct_ctx {onExit : ProcessOutcome → List Effect → Prop}
@@ -143,12 +142,9 @@ theorem step_msr_dit_ct_ctx {onExit : ProcessOutcome → List Effect → Prop}
       (codeAt base bs ∗ effectsIgnored ∗ ctTraceOwn ct0 ∗ ditOwn .full oldDit)
       (pc + 4#64)
       (codeAt base bs ∗ effectsIgnored ∗ ctTraceOwn (ct0 ++ [.pc pc]) ∗
-        ditOwn .full (imm4.getLsbD 0)) := by
-  have hstep := step_msr_dit_ct (onExit := onExit) (oldDit := oldDit) (ct0 := ct0) halign hdec
-  have hfr := ReachesEffAt.frame (codeAt base bs) hstep
-  refine ReachesEffAt.conseq ?_ hfr (by sep_perm)
-  refine Entails.trans (sepConj_mono_left _ (codeAt_extract_word hlen hoff hpc hslice)) ?_
-  sep_perm
+        ditOwn .full (imm4.getLsbD 0)) :=
+  lift_codeWord_ctx hlen hoff hpc hslice Entails.rfl Entails.rfl
+    (step_msr_dit_ct (onExit := onExit) (oldDit := oldDit) (ct0 := ct0) halign hdec)
 
 /-- General load step in CT + exact memory-credit mode inside persistent `codeAt base bs`. -/
 theorem step_mem_read_ct_spend_ctx {onExit : ProcessOutcome → List Effect → Prop}
@@ -170,13 +166,10 @@ theorem step_mem_read_ct_spend_ctx {onExit : ProcessOutcome → List Effect → 
         memCredits width ∗ regsOwn rb ∗ ptsTo ea dq bs)
       nextPc
       (codeAt base codeBs ∗ effectsIgnored ∗ ctTraceOwn (ct0 ++ (.pc pc :: effs)) ∗
-        ditOwn dqDit true ∗ memSpent width ∗ regsOwn rb' ∗ ptsTo ea dq bs) := by
-  have hstep := step_mem_read_ct_spend (onExit := onExit) (dq := dq) (dqDit := dqDit)
-    (ct0 := ct0) halign hdec hsp had hlen hfin heff hditCov
-  have hfr := ReachesEffAt.frame (codeAt base codeBs) hstep
-  refine ReachesEffAt.conseq ?_ hfr (by sep_perm)
-  refine Entails.trans (sepConj_mono_left _ (codeAt_extract_word hclen hoff hpc hslice)) ?_
-  sep_perm
+        ditOwn dqDit true ∗ memSpent width ∗ regsOwn rb' ∗ ptsTo ea dq bs) :=
+  lift_codeWord_ctx hclen hoff hpc hslice (by sep_perm) (by sep_perm)
+    (step_mem_read_ct_spend (onExit := onExit) (dq := dq) (dqDit := dqDit)
+      (ct0 := ct0) halign hdec hsp had hlen hfin heff hditCov)
 
 /-- General store step (overwriting `ptsTo`) in CT + exact memory-credit mode inside persistent
     `codeAt base bs`. -/
@@ -197,13 +190,10 @@ theorem step_mem_write_ct_spend_ctx {onExit : ProcessOutcome → List Effect →
         memCredits newBs.length ∗ regsOwn rb ∗ ptsTo ea .full oldBs)
       nextPc
       (codeAt base codeBs ∗ effectsIgnored ∗ ctTraceOwn (ct0 ++ (.pc pc :: effs)) ∗
-        ditOwn dqDit true ∗ memSpent newBs.length ∗ regsOwn rb' ∗ ptsTo ea .full newBs) := by
-  have hstep := step_mem_write_ct_spend (onExit := onExit) (dqDit := dqDit) (ct0 := ct0)
-    halign hdec hsp heval hlen heff
-  have hfr := ReachesEffAt.frame (codeAt base codeBs) hstep
-  refine ReachesEffAt.conseq ?_ hfr (by sep_perm)
-  refine Entails.trans (sepConj_mono_left _ (codeAt_extract_word hclen hoff hpc hslice)) ?_
-  sep_perm
+        ditOwn dqDit true ∗ memSpent newBs.length ∗ regsOwn rb' ∗ ptsTo ea .full newBs) :=
+  lift_codeWord_ctx hclen hoff hpc hslice (by sep_perm) (by sep_perm)
+    (step_mem_write_ct_spend (onExit := onExit) (dqDit := dqDit) (ct0 := ct0)
+      halign hdec hsp heval hlen heff)
 
 /-- `SYS_read` (`63`) on `stdin` over `ptsToUninit` in CT + exact memory-credit mode inside
     persistent `codeAt base codeBs`. -/
@@ -228,12 +218,9 @@ theorem step_sys_read_stdin_ct_spend_ctx {onExit : ProcessOutcome → List Effec
         ptsToUninit (rb.x1 + BitVec.ofNat 64 chunk.length) (rb.x2.toNat - chunk.length) ∗
         stdinStream (rem.drop rb.x2.toNat)) := by
   intro chunk
-  have hstep := step_sys_read_stdin_ct_spend (onExit := onExit) (rem := rem) (ct0 := ct0)
-    halign hnr hfd hmax hzero
-  have hfr := ReachesEffAt.frame (codeAt base codeBs) hstep
-  refine ReachesEffAt.conseq ?_ hfr (by sep_perm)
-  refine Entails.trans (sepConj_mono_left _ (codeAt_extract_word hclen hoff hpc hslice)) ?_
-  sep_perm
+  exact lift_codeWord_ctx hclen hoff hpc hslice (by sep_perm) (by sep_perm)
+    (step_sys_read_stdin_ct_spend (onExit := onExit) (rem := rem) (ct0 := ct0)
+      halign hnr hfd hmax hzero)
 
 /-- `SYS_read` (`63`) on `stdin` over initialized `ptsTo` in CT + exact memory-credit mode inside
     persistent `codeAt base codeBs`. -/
@@ -259,12 +246,9 @@ theorem step_sys_read_stdin_ptsTo_ct_spend_ctx {onExit : ProcessOutcome → List
         ptsToUninit (rb.x1 + BitVec.ofNat 64 chunk.length) (rb.x2.toNat - chunk.length) ∗
         stdinStream (rem.drop rb.x2.toNat)) := by
   intro chunk
-  have hstep := step_sys_read_stdin_ptsTo_ct_spend (onExit := onExit) (oldBs := oldBs) (rem := rem)
-    (ct0 := ct0) halign hnr hfd hlen hmax hzero
-  have hfr := ReachesEffAt.frame (codeAt base codeBs) hstep
-  refine ReachesEffAt.conseq ?_ hfr (by sep_perm)
-  refine Entails.trans (sepConj_mono_left _ (codeAt_extract_word hclen hoff hpc hslice)) ?_
-  sep_perm
+  exact lift_codeWord_ctx hclen hoff hpc hslice (by sep_perm) (by sep_perm)
+    (step_sys_read_stdin_ptsTo_ct_spend (onExit := onExit) (oldBs := oldBs) (rem := rem)
+      (ct0 := ct0) halign hnr hfd hlen hmax hzero)
 
 /-- `SYS_write` (`64`) on `stdout` in CT + exact memory-credit mode inside persistent
     `codeAt base codeBs`. -/
@@ -284,13 +268,10 @@ theorem step_sys_write_stdout_ct_spend_ctx {onExit : ProcessOutcome → List Eff
       (codeAt base codeBs ∗ effectsIgnored ∗ ctTraceOwn (ct0 ++ ctWriteStdoutDelta pc rb bs.length) ∗
         syscallTraceIgnored ∗ memSpent bs.length ∗
         regsOwn { rb with x0 := BitVec.ofNat 64 bs.length } ∗
-        ptsTo rb.x1 dq bs ∗ stdoutStream (outBytes ++ bs)) := by
-  have hstep := step_sys_write_stdout_ct_spend (onExit := onExit) (dq := dq) (outBytes := outBytes)
-    (ct0 := ct0) halign hnr hfd hlen hmax hzero
-  have hfr := ReachesEffAt.frame (codeAt base codeBs) hstep
-  refine ReachesEffAt.conseq ?_ hfr (by sep_perm)
-  refine Entails.trans (sepConj_mono_left _ (codeAt_extract_word hclen hoff hpc hslice)) ?_
-  sep_perm
+        ptsTo rb.x1 dq bs ∗ stdoutStream (outBytes ++ bs)) :=
+  lift_codeWord_ctx hclen hoff hpc hslice (by sep_perm) (by sep_perm)
+    (step_sys_write_stdout_ct_spend (onExit := onExit) (dq := dq) (outBytes := outBytes)
+      (ct0 := ct0) halign hnr hfd hlen hmax hzero)
 
 /-- `SYS_read` (`63`) on `stdin` over `ptsToUninit` in syscall-equivalence mode inside persistent
     `codeAt base codeBs`. -/
@@ -315,13 +296,10 @@ theorem step_sys_read_stdin_sysc_ctx {onExit : ProcessOutcome → List Effect �
         ptsToUninit (rb.x1 + BitVec.ofNat 64 chunk.length) (rb.x2.toNat - chunk.length) ∗
         stdinStream (rem.drop rb.x2.toNat)) := by
   intro chunk
-  have hstep := step_sys_read_stdin_sysc (onExit := onExit) (rem := rem) (st0 := st0)
-    halign hnr hfd hmax hzero
-  have hfr := ReachesEffAt.frame (codeAt base codeBs) hstep
   unfold syscOnlyCtx
-  refine ReachesEffAt.conseq ?_ hfr (by sep_perm)
-  refine Entails.trans (sepConj_mono_left _ (codeAt_extract_word hclen hoff hpc hslice)) ?_
-  sep_perm
+  exact lift_codeWord_ctx hclen hoff hpc hslice (by sep_perm) (by sep_perm)
+    (step_sys_read_stdin_sysc (onExit := onExit) (rem := rem) (st0 := st0)
+      halign hnr hfd hmax hzero)
 
 /-- `SYS_read` (`63`) on `stdin` over initialized `ptsTo` in syscall-equivalence mode inside
     persistent `codeAt base codeBs`. -/
@@ -347,13 +325,10 @@ theorem step_sys_read_stdin_ptsTo_sysc_ctx {onExit : ProcessOutcome → List Eff
         ptsToUninit (rb.x1 + BitVec.ofNat 64 chunk.length) (rb.x2.toNat - chunk.length) ∗
         stdinStream (rem.drop rb.x2.toNat)) := by
   intro chunk
-  have hstep := step_sys_read_stdin_ptsTo_sysc (onExit := onExit) (oldBs := oldBs) (rem := rem)
-    (st0 := st0) halign hnr hfd hlen hmax hzero
-  have hfr := ReachesEffAt.frame (codeAt base codeBs) hstep
   unfold syscOnlyCtx
-  refine ReachesEffAt.conseq ?_ hfr (by sep_perm)
-  refine Entails.trans (sepConj_mono_left _ (codeAt_extract_word hclen hoff hpc hslice)) ?_
-  sep_perm
+  exact lift_codeWord_ctx hclen hoff hpc hslice (by sep_perm) (by sep_perm)
+    (step_sys_read_stdin_ptsTo_sysc (onExit := onExit) (oldBs := oldBs) (rem := rem)
+      (st0 := st0) halign hnr hfd hlen hmax hzero)
 
 /-- `SYS_write` (`64`) on `stdout` in syscall-equivalence mode inside persistent
     `codeAt base codeBs`. -/
@@ -374,13 +349,10 @@ theorem step_sys_write_stdout_sysc_ctx {onExit : ProcessOutcome → List Effect 
         syscallTraceOwn (st0 ++ [.write 1#32 (some bs) (BitVec.ofNat 64 bs.length)]) ∗
         regsOwn { rb with x0 := BitVec.ofNat 64 bs.length } ∗
         ptsTo rb.x1 dq bs ∗ stdoutStream (outBytes ++ bs)) := by
-  have hstep := step_sys_write_stdout_sysc (onExit := onExit) (dq := dq) (outBytes := outBytes)
-    (st0 := st0) halign hnr hfd hlen hmax hzero
-  have hfr := ReachesEffAt.frame (codeAt base codeBs) hstep
   unfold syscOnlyCtx
-  refine ReachesEffAt.conseq ?_ hfr (by sep_perm)
-  refine Entails.trans (sepConj_mono_left _ (codeAt_extract_word hclen hoff hpc hslice)) ?_
-  sep_perm
+  exact lift_codeWord_ctx hclen hoff hpc hslice (by sep_perm) (by sep_perm)
+    (step_sys_write_stdout_sysc (onExit := onExit) (dq := dq) (outBytes := outBytes)
+      (st0 := st0) halign hnr hfd hlen hmax hzero)
 
 /-- `SYS_exit`/`SYS_exit_group` directly inside persistent `codeAt base bs` using any `EffExitObs`. -/
 theorem step_sys_exit_obs_ctx {onExit : ProcessOutcome → List Effect → Prop}
@@ -393,15 +365,13 @@ theorem step_sys_exit_obs_ctx {onExit : ProcessOutcome → List Effect → Prop}
     (hnr : rb.x8 = SYS_EXIT ∨ rb.x8 = SYS_EXIT_GROUP)
     (hobs : EffExitObs Robs Pobs)
     (hexit : ∀ eff (fs : FsState), Pobs eff → fs.entries = entries →
-      onExit { exitCode := rb.x0, signal := none, stdout := outBytes, stderr := errBytes, fs := fs }
-        (eff ++ [.pc pc, .svcObs rb.x8 [rb.x0], .syscall (.exit rb.x0)])) :
+      onExit { exitCode := rb.x0 &&& 0xff#64, signal := none, stdout := outBytes, stderr := errBytes, fs := fs }
+        (eff ++ [.pc pc, .svcObs rb.x8 [rb.x0], .syscall (.exit (rb.x0 &&& 0xff#64))])) :
     (codeAt base codeBs ∗ Robs ∗ regsOwn rb ∗ stdoutStream outBytes ∗
-      stderrStream errBytes ∗ fsEntries dq entries) ⊢ ExecAtEff onExit pc := by
-  refine Entails.trans (sepConj_mono_left _ (codeAt_extract_word hclen hoff hpc hslice)) ?_
-  refine Entails.trans ?_
-    (ExecAtEff.frame_drop (codeAt base codeBs)
-      (ExecAtEff.step_sys_exit_obs (dq := dq) halign hnr hobs hexit))
-  sep_perm
+      stderrStream errBytes ∗ fsEntries dq entries) ⊢ ExecAtEff onExit pc :=
+  execAtEffG_with_codeWord (A := arm64EffHoareArch) arm64CodeSliceArch
+    hclen hoff hpc hslice
+    (ExecAtEff.step_sys_exit_obs (dq := dq) halign hnr hobs hexit)
 
 /-! ## 2. Pure Evaluator Normalization Tactic (`eff_eval`) -/
 

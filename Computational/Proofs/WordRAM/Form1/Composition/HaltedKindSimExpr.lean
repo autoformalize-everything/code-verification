@@ -131,7 +131,7 @@ open Computational.Proofs.WordRAM.Form1.Composition.HaltedCompPureKit (compPureC
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindEarlyHalt (QueryCodeCleanOn
   compKindQueryCode_cleanOn_wire_gen e2eOpRawExt_dyn e2eOpRawExt_stat e2eOp_layEnc_kindWire
   e2eOp_sigma_len_le keyInd_sigma_len_le)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindSOKD (isIOOp ramWordWindow_ge64)
+open Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindPhaseBase (isIOOp ramWordWindow_ge64)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindSimBase (KindOK compKindAnsPred_sat_op
   compKindAnsPred_valFitsW lowerKindC lowerKindC_caseOpt_nq lowerKindC_caseOpt_pure
   lowerKindC_ite_nq lowerKindC_ite_pure lowerKindE lowerKindE_caseOpt_nq lowerKindE_ite_nq

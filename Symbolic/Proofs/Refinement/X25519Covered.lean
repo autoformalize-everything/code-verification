@@ -10,12 +10,9 @@ limitations under the License.
 module
 
 public import Symbolic.Proofs.SpecLemmas.Model.EquationalTheory.X25519 -- proof-setup: allow-public-import
-import DY.Bytes.Basic
 import DY.ALaCarte.Basic
 import DyLeanLemmas.DY.Bytes.Basic
 public import Symbolic.Specifications.Refinement.Concretization
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
-import VCVio.Prelude.Core
 
 /-!
 # Little-endian arithmetic and X25519 public-key encoding variations

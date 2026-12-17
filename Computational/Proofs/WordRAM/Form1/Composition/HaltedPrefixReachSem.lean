@@ -16,7 +16,7 @@ public import Computational.Proofs.ReductionDsl.OpQuerySess  -- proof-setup: all
 public import Computational.Proofs.WordRAM.Compile.Interface  -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixAnsOK  -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Form1.Composition.AutoCompHaltedPrefixDynXCoreBase
-public import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindKSupp  -- proof-setup: allow-public-import
+public import Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindSupp  -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixGuardedSim  -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixReachSplit  -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Session.Fig8LiftSOK  -- proof-setup: allow-public-import
@@ -109,7 +109,7 @@ open Computational.Proofs.WordRAM.Session.FsSim2Base (AnsPred.inl gsupp_inlR_eq)
 
 /-! ## §1. Generic Fits-Free `CSuppNF` Combinators & `liftPureRed2` Wire-Support Bridge -/
 
-export Computational.Proofs.WordRAM.Form1.Composition.HaltedKindKSupp (CSuppNF)
+export Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindSupp (CSuppNF)
 
 section UnInlWire
 

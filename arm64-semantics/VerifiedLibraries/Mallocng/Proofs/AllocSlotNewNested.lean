@@ -10,23 +10,32 @@ limitations under the License.
 module
 
 public import ProofLib
+public import VerifiedLibraries.Mallocng.Proofs.CcTable
+public import VerifiedLibraries.Mallocng.Proofs.V4.AllocSlotV4
 public import VerifiedLibraries.Mallocng.Proofs.AllocSlotNewNestedTail
+import VerifiedLibraries.Mallocng.Proofs.AllocSlotNewMmapBase
+import VerifiedLibraries.Mallocng.Proofs.ShallowHelpers
+import ProofLib.Arm64.V4.Upper
+import ProofLib.Arm64.V4.Arm64ErasedSteps
+import ProofLib.Core.V4.Tactics
+import ProofLib.Sep.Tactics
 
 /-!
 # Nested Slotted Child Group Creation (`AllocSlotNewNested`)
 
-Composes `step_nested_sizeToClass_664_to_6e4`, recursive `bl alloc_slot` (`0x6e8`),
-`step_parent_lookup_6ec_to_77c`, `step_parent_stride_77c_to_7b8`, `step_7b8_to_82c`,
-`step_82c_to_8a0`, `step_8a0_to_4a4_nested`, and `allocSlot_group_init_4a4`.
+Composes `step_nested_sizeToClass_v4`, self-recursive `bl alloc_slot` (`blk 91`),
+`step_parent_lookup_v4`, `step_enframe_nested_v4`, `step_8a0_to_4a4_nested_v4`, and
+`allocSlot_group_init_v4` in ProofLib V4.
 -/
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace VerifiedLibraries.Mallocng
 
-open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries.MuslRust
+open VerifiedLibraries.Mallocng.CcTable
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink ProofLib.V4 ProofLib.V4.Tactics ProofLib.Arm64.V4 VerifiedLibraries.MuslRust
 
 /-! ## 1. Parent Slot Address & `physBytes` Helpers -/
 
@@ -398,26 +407,89 @@ private theorem allocSlot_nested_extraPost {fastSmall : Bool}
               exact ⟨hret_sc, hsc32, fun _ => hsc29, hli1, hmod_li2, hstr_ge, hphys_max⟩
       · exact False.elim (Bool.noConfusion hf)
 
-/-! ## 2. Full Nested Carving Branch (`allocSlot_new_nested_664`) -/
+/-! ## 2. Full Nested Carving Branch (`allocSlot_new_nested_v4`) -/
 
-/-- Full nested parent-slot carving branch from `alloc_slot+0x664` (`hcont_664` of
-    `allocSlot_new_cnt_280`), parameterized by the recursive `allocSlotSpecMonoAt` hypothesis `hrec`
-    for strictly larger size classes `sc < psc < 48`. -/
-theorem allocSlot_new_nested_664 {vg : VaGranularity} {fastSmall : Bool}
-    {onExit : ProcessOutcome → Prop} {ctx : SepProp} [SepPersistent ctx]
-    {pl : LinkPlacement} (deps : MallocngCoreDepsIfaceAt vg onExit pl)
-    {auxvPtr : BitVec 64} {pairs : List (BitVec 64 × BitVec 64)}
-    {randPtr : BitVec 64} {rand16 : List (BitVec 8)} {secureByte : BitVec 8}
-    {rb0 rb : MachineRegs} {sc req cnt : Nat}
-    {st0 st1 st2 : Pure.MallocngState} {m : BitVec 64}
+/-- V4 call specification for `alloc_slot(int sc, size_t req)` (`2` args in `x0, x1`, `1` return in `x0`). -/
+@[expose] def allocSlotV4CallSpec (vg : VaGranularity) (pl : LinkPlacement) (sc req : Nat)
+    (st : Pure.MallocngState) (physBudget slotsBudget : Nat) (fastSmall : Bool := false) :
+    V4CallSpec SepProp where
+  cc := ccId2_1
+  pre args :=
+    match args with
+    | [.int .w64 x0, .int .w64 x1] =>
+      (allocSlotSpecMonoAt vg pl sc req st physBudget slotsBudget fastSmall).pre { x0 := x0, x1 := x1 }
+    | _ => ⌜False⌝
+  post _args rets :=
+    match rets with
+    | [.int .w64 rv] =>
+      (allocSlotSpecMonoAt vg pl sc req st physBudget slotsBudget fastSmall).post {} { x0 := rv }
+    | _ => ⌜False⌝
+
+private theorem slotSep_free_split (g : Pure.GroupDesc) (idx : Nat)
+    (hdr3 : Option (BitVec 8 × BitVec 16)) :
+    slotSep g (.free hdr3, idx) =
+      (ptsTo (g.slotAddr idx - 4#64) .full [0#8] ∗
+        (match hdr3 with
+          | none => ptsToUninit (g.slotAddr idx - 3#64) 1 ∗ ptsToUninit (g.slotAddr idx - 2#64) 2
+          | some (b3, off16) =>
+              ptsToU8 (g.slotAddr idx - 3#64) .full b3 ∗ ptsToU16 (g.slotAddr idx - 2#64) .full off16) ∗
+        ptsToUninit (g.slotAddr idx) (g.stride - 4)) := by
+  have hsub3 : (g.slotAddr idx - 4#64) + 1#64 = g.slotAddr idx - 3#64 := by bv_omega
+  have hsub2 : (g.slotAddr idx - 3#64) + 1#64 = g.slotAddr idx - 2#64 := by bv_omega
+  cases hdr3 with
+  | none =>
+    unfold slotSep; dsimp only
+    have hu3 : ptsToUninit (g.slotAddr idx - 3#64) 3 =
+        (ptsToUninit (g.slotAddr idx - 3#64) 1 ∗ ptsToUninit (g.slotAddr idx - 2#64) 2) := by
+      rw [show (3 : Nat) = 1 + 2 from rfl, ptsToUninit_add (by decide)]
+      change (ptsToUninit (g.slotAddr idx - 3#64) 1 ∗ ptsToUninit ((g.slotAddr idx - 3#64) + 1#64) 2) = _
+      rw [hsub2]
+    rw [hu3]
+  | some p =>
+    rcases p with ⟨b3, off16⟩
+    unfold slotSep; dsimp only
+    have ha1 := ptsTo_append (addr := g.slotAddr idx - 4#64) (dq := .full)
+      (bs1 := [0#8]) (bs2 := [b3] ++ leBytes16 off16) (by simp [leBytes16])
+    have ha2 := ptsTo_append (addr := g.slotAddr idx - 3#64) (dq := .full)
+      (bs1 := [b3]) (bs2 := leBytes16 off16) (by simp [leBytes16])
+    change (ptsTo (g.slotAddr idx - 4#64) .full ([0#8] ++ ([b3] ++ leBytes16 off16)) ∗ _) = _
+    rw [ha1, sepConj_assoc]
+    change (ptsTo _ .full [0#8] ∗ ptsTo ((g.slotAddr idx - 4#64) + 1#64) .full _ ∗ _) = _
+    rw [hsub3, ha2]
+    change (ptsTo _ .full [0#8] ∗ (ptsTo _ .full [b3] ∗ ptsTo ((g.slotAddr idx - 3#64) + 1#64) .full (leBytes16 off16)) ∗ _) = _
+    rw [hsub2]
+    rfl
+
+private theorem blk91_arg_x0_bv {pSc : Nat} (hpSc : pSc < 48) :
+    BitVec.truncate 32 (BitVec.zeroExtend 64 (0#32 ||| BitVec.truncate 32 (BitVec.ofNat 64 pSc))) =
+      BitVec.ofNat 32 pSc :=
+  (by decide : ∀ s : Fin 48,
+    BitVec.truncate 32 (BitVec.zeroExtend 64 (0#32 ||| BitVec.truncate 32 (BitVec.ofNat 64 s.val))) =
+      BitVec.ofNat 32 s.val) ⟨pSc, hpSc⟩
+
+private theorem blk91_ret_bv {pIdx : Nat} (hpIdx : pIdx < 32) :
+    ((BitVec.ofNat 64 pIdx &&& 0x80000000#64) != 0#64) = false ∧
+    BitVec.zeroExtend 64 (0#32 ||| BitVec.truncate 32 (BitVec.ofNat 64 pIdx)) = BitVec.ofNat 64 pIdx :=
+  (by decide : ∀ k : Fin 32,
+    ((BitVec.ofNat 64 k.val &&& 0x80000000#64) != 0#64) = false ∧
+    BitVec.zeroExtend 64 (0#32 ||| BitVec.truncate 32 (BitVec.ofNat 64 k.val)) = BitVec.ofNat 64 k.val) ⟨pIdx, hpIdx⟩
+
+/-- Full V4 nested parent-slot carving branch from `alloc_slot+0x664` (`blk 89`, matching
+    `hcont_89` of `allocSlot_new_cnt_v4`), parameterized by the self-recursive call specification
+    `hRecCall` for strictly larger size classes `sc < psc < 48`. -/
+theorem allocSlot_new_nested_v4 {vg : VaGranularity} {fastSmall : Bool}
+    {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
+    {onExit : ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
+    {ctx F : SepProp} [SepPersistent ctx] {pl : LinkPlacement}
+    {sc req cnt : Nat} {st0 st1 st2 : Pure.MallocngState} {m : BitVec 64}
     {physBudget slotsBudget physBudget2 slotsBudget2 : Nat}
-    (hpl : MallocngPlacement pl)
-    (hctx : ctx ⊢ MallocngCoreCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
-    (hrec : ∀ psc preq pst ppb psb, sc < psc → psc < 48 →
-      AbiCallOk onExit (pl.symAddr "alloc_slot") ctx
-        (allocSlotSpecMonoAt vg pl psc preq pst ppb psb fastSmall))
-    (hsp0 : rb0.sp.toNat % 16 = 0) (hsp_bound : allocSlotStackNeed sc ≤ rb0.sp.toNat)
-    (hsimd : AllocSlotSimd rb0 rb)
+    (hSym : AllocSlotEnvSymOk envCtx pl)
+    (hdeb : ctx ⊢ RODataAtomLoaded debruijn32_4681Atom pl)
+    (hsctab : ctx ⊢ RODataAtomLoaded malloc_size_classesAtom pl)
+    (hRecCall : ∀ psc preq pst ppb psb, sc < psc → psc < 48 →
+      Pure.allocSlotMaxDepth psc < Pure.allocSlotMaxDepth sc →
+      envCtx.calls asSymSelf ccId2_1
+        (allocSlotV4CallSpec vg pl psc preq pst ppb psb fastSmall))
     (hsc : sc < 48)
     (_hreq_lt : req < Pure.MMAP_THRESHOLD) (hreq_sc : req + 4 ≤ Pure.sizeClassStride sc)
     (hinv0 : Pure.MallocngStateInv st0)
@@ -437,28 +509,21 @@ theorem allocSlot_new_nested_664 {vg : VaGranularity} {fastSmall : Bool}
       physBudget2 ≤ maxHeapPhysInit vg)
     (hrcnt : ReachableSlotCnt sc (st2.usageByClass.getD sc 0#64).toNat cnt)
     (hcnt2 : 2 ≤ cnt) (hcnt31 : cnt ≤ 31)
-    (hfit2048 : cnt * Pure.sizeClassStride sc + 16 ≤ 2048)
-    (hx0 : rb.x0 = BitVec.ofNat 64 (cnt * Pure.sizeClassStride sc))
-    (hx19 : rb.x19 = m) (hx20 : rb.x20 = BitVec.ofNat 64 cnt)
-    (hx21 : rb.x21 = BitVec.ofNat 64 sc)
-    (hx22 : rb.x22 = Arm64.Obj.pageOf (pl.atomAddr malloc_contextAtom.id))
-    (hx23 : rb.x23 = BitVec.ofNat 64 sc)
-    (hx24 : rb.x24 = BitVec.ofNat 64 (Pure.sizeClassStride sc))
-    (hx26 : rb.x26 = Arm64.Obj.pageOf (pl.atomAddr malloc_size_classesAtom.id))
-    (hx28 : rb.x28 = BitVec.ofNat 64 cnt) :
-    let sp' := rb0.sp - 0x60#64
-    Reaches onExit (pl.atomAddr alloc_slotAtom.id + 0x664#64)
-      (ctx ∗ regsOwn rb ∗ allocSlotFullStackSep rb0 sp' sc ∗
-        ptsToU64 m .full 0#64 ∗ ptsToU64 (m + 8#64) .full 0#64 ∗ ptsToUninit (m + 16#64) 24 ∗
-        allocMetaStateSepAt vg pl st2 physBudget2 slotsBudget2 ∗ sepList (groupSepAt vg) st2.groups)
-      (allocSlotRetPostAt vg pl rb0 sc req st0 physBudget slotsBudget fastSmall) := by
-  intro sp'
-  have hcode : ctx ⊢ CodeAtomLoaded alloc_slotAtom pl :=
-    Entails.trans hctx (by unfold MallocngCoreCodeRodataCtx; sep_frame)
-  have hdeb : ctx ⊢ RODataAtomLoaded debruijn32_4681Atom pl :=
-    Entails.trans hctx (by unfold MallocngCoreCodeRodataCtx; sep_frame)
-  have hsctab : ctx ⊢ RODataAtomLoaded malloc_size_classesAtom pl :=
-    Entails.trans hctx (by unfold MallocngCoreCodeRodataCtx; sep_frame)
+    (hfit2048 : cnt * Pure.sizeClassStride sc + 16 ≤ 2048) :
+    (ctx ∗ allocaRes allocSlotFn.allocas ab ∗
+      ptsToU64 m .full 0#64 ∗ ptsToU64 (m + 8#64) .full 0#64 ∗ ptsToUninit (m + 16#64) 24 ∗
+      allocMetaStateSepAt vg pl st2 physBudget2 slotsBudget2 ∗ sepList (groupSepAt vg) st2.groups ∗ F) ⊢
+      wpBlockTerm arm64V4Arch .erased envCtx cfg allocSlotFn ab
+        (allocSlotWpPostAt vg pl sc req st0 physBudget slotsBudget fastSmall ab)
+        (allocSlotWpPostAt vg pl sc req st0 physBudget slotsBudget fastSmall ab)
+        onExit 89
+        [.int .w64 (BitVec.ofNat 64 (cnt * Pure.sizeClassStride sc)), .int .w64 m,
+          .int .w64 (BitVec.ofNat 64 cnt), .int .w64 (BitVec.ofNat 64 sc),
+          .int .w64 (Arm64.Obj.pageOf (pl.atomAddr malloc_contextAtomId)),
+          .int .w64 (BitVec.ofNat 64 sc),
+          .int .w64 (BitVec.ofNat 64 (Pure.sizeClassStride sc)),
+          .int .w64 (Arm64.Obj.pageOf (pl.atomAddr malloc_size_classesAtomId)),
+          .int .w64 (BitVec.ofNat 64 cnt)] := by
   let preq := cnt * Pure.sizeClassStride sc + 12
   let pSc := Pure.sizeToClass preq
   obtain ⟨hsc_lt_p, hpSc23, hdepth_lt⟩ :=
@@ -482,65 +547,14 @@ theorem allocSlot_new_nested_664 {vg : VaGranularity} {fastSmall : Bool}
   have hpSc48 : pSc < 48 := by omega
   have hpreq_lt : preq < Pure.MMAP_THRESHOLD := by unfold Pure.MMAP_THRESHOLD; omega
   have hpreq_sc : preq + 4 ≤ Pure.sizeClassStride pSc := Pure.sizeToClass_stride_ge hpreq_lt
-  let F_664 : SepProp := allocSlotFullStackSep rb0 sp' sc ∗
+  let F_89 : SepProp := allocaRes allocSlotFn.allocas ab ∗
     ptsToU64 m .full 0#64 ∗ ptsToU64 (m + 8#64) .full 0#64 ∗ ptsToUninit (m + 16#64) 24 ∗
-    allocMetaStateSepAt vg pl st2 physBudget2 slotsBudget2 ∗ sepList (groupSepAt vg) st2.groups
-  refine Reaches.mono_pre (P' := ctx ∗ regsOwn rb ∗ F_664) (by dsimp only [F_664]; sep_frame) ?_
-  refine step_nested_sizeToClass_664_to_6e4 hcode hdeb hsctab hsimd hsc hcnt2 hcnt31 hfit2048
-    hx0 hx26 fun rb_6e4 hf_6e4 hx1_6e4 hx25_6e4 => ?_
-  change rb_6e4.x1 = BitVec.ofNat 64 preq at hx1_6e4
-  change rb_6e4.x25 = BitVec.ofNat 64 pSc at hx25_6e4
-  -- Step `0x6e4: mov w0, w25` -> `0x6e8: bl alloc_slot`:
-  conv => lhs; rw [AtomSep.MachineRegs.eta_eq rb_6e4, hx25_6e4]
-  sym_steps 1
-  refine reaches_bind_regs_nested fun rb_6e8 hrb_6e8 => ?_
-  have hx0_6e8 : rb_6e8.x0.truncate 32 = BitVec.ofNat 32 pSc := by
-    rw [hrb_6e8]; dsimp only
-    exact (by decide : ∀ s : Fin 48,
-      BitVec.truncate 32
-        (BitVec.zeroExtend 64
-          (BitVec.truncate 32
-            (BitVec.zeroExtend 64 (BitVec.truncate 32 0#64) |||
-              BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.ofNat 64 s.val))))) =
-        BitVec.ofNat 32 s.val) ⟨pSc, hpSc48⟩
-  have hx1_6e8 : rb_6e8.x1 = BitVec.ofNat 64 preq := by rw [hrb_6e8]; exact hx1_6e4
-  have hsp_6e8 : rb_6e8.sp = sp' := by rw [hrb_6e8]; exact hf_6e4.simd.sp_eq
-  have hsp'_al : sp'.toNat % 16 = 0 :=
-    sp_sub96_aligned16 hsp0 (by unfold allocSlotStackNeed at hsp_bound; omega)
-  have hsp_6e8_al : rb_6e8.sp.toNat % 16 = 0 := by rw [hsp_6e8]; exact hsp'_al
-  have hcap_rec : (allocSlotSpecMonoAt vg pl pSc preq st2 physBudget2 slotsBudget2 fastSmall).stackNeed ≤
-      allocSlotStackNeed sc - 96 := by
-    change allocSlotStackNeed pSc ≤ allocSlotStackNeed sc - 96
-    unfold allocSlotStackNeed; omega
-  let pc6e8 := pl.atomAddr alloc_slotAtom.id + 0x6e8#64
-  let entry := pl.atomAddr alloc_slotAtom.id
-  have hw_ent := Entails.trans hcode
-    (codeAtomLoaded_word_noReloc (atom := alloc_slotAtom) (pl := pl) (off := 0x6e8)
-      (by decide) (by decide +kernel) (by decide +kernel) (by decide))
-  refine Reaches.assert_pure
-    (φ := pc6e8.toNat % 4 = 0)
-    (Entails.trans (sepConj_mono_left _ hw_ent) (by dsimp only [pc6e8]; sep_frame))
-    fun hal6e8 => ?_
-  have hcode6e8 : ctx ⊢ codeAt pc6e8 (leBytes32 (word32OfBytesLE alloc_slotAtom.bytes 0x6e8)) :=
-    Entails.trans hw_ent (by dsimp only [pc6e8]; sep_frame)
-  have hdec6e8 : Arm64.decode (word32OfBytesLE alloc_slotAtom.bytes 0x6e8) =
-      some (.bl (entry - pc6e8)) := by
-    have hsub : entry - pc6e8 = -0x6e8#64 := by dsimp only [entry, pc6e8]; bv_omega
-    have hw : word32OfBytesLE alloc_slotAtom.bytes 0x6e8 = 0x97fffe46#32 := by decide +kernel
-    rw [hsub, hw]; decide
-  have hok_rec : AbiCallOk onExit entry ctx
-      (allocSlotSpecMonoAt vg pl pSc preq st2 physBudget2 slotsBudget2 fastSmall) := by
-    dsimp only [entry]
-    rw [← hpl.sym_alloc_slot]
-    exact hrec pSc preq st2 physBudget2 slotsBudget2 hsc_lt_p hpSc48
-  let R_saved : SepProp :=
-    ptsTo sp' .full (leBytes64 rb0.x29 ++ leBytes64 rb0.x30) ∗
-    ptsTo (sp' + 0x10#64) .full (leBytes64 rb0.x19 ++ leBytes64 rb0.x20) ∗
-    ptsTo (sp' + 0x20#64) .full (leBytes64 rb0.x21 ++ leBytes64 rb0.x22) ∗
-    ptsTo (sp' + 0x30#64) .full (leBytes64 rb0.x23 ++ leBytes64 rb0.x24) ∗
-    ptsTo (sp' + 0x40#64) .full (leBytes64 rb0.x25 ++ leBytes64 rb0.x26) ∗
-    ptsTo (sp' + 0x50#64) .full (leBytes64 rb0.x27 ++ leBytes64 rb0.x28) ∗
-    ptsToU64 m .full 0#64 ∗ ptsToU64 (m + 8#64) .full 0#64 ∗ ptsToUninit (m + 16#64) 24
+    allocMetaStateSepAt vg pl st2 physBudget2 slotsBudget2 ∗ sepList (groupSepAt vg) st2.groups ∗ F
+  refine Entails.trans (Q := ctx ∗ F_89) (by dsimp only [F_89]; sep_frame) ?_
+  refine step_nested_sizeToClass_v4 hSym hdeb hsctab hsc hcnt2 hcnt31 hfit2048 ?_
+  change (ctx ∗ F_89) ⊢ wpBlockTerm arm64V4Arch .erased envCtx cfg allocSlotFn ab _ _ onExit 91
+    [.int .w64 (BitVec.ofNat 64 preq), _, _, _, _, _, _, .int .w64 (BitVec.ofNat 64 pSc), _, _]
+  -- `blk 91`: self-recursive `bl alloc_slot(pSc, preq)`
   have hmode_pre2_full :
       if fastSmall then AllocSlotFastSmallPre pSc preq st2 physBudget2 slotsBudget2
       else Pure.allocSlotPhysNeed pSc preq ≤ physBudget2 ∧
@@ -558,60 +572,54 @@ theorem allocSlot_new_nested_664 {vg : VaGranularity} {fastSmall : Bool}
         omega
       exact ⟨hmode_pre2.1, hmode_pre2.2, hm2⟩
     · simpa [hfs] using hmode_pre2
-  have hpre_rec : pSc < 48 ∧ preq < Pure.MMAP_THRESHOLD ∧ preq + 4 ≤ Pure.sizeClassStride pSc ∧
-      rb_6e8.x0.truncate 32 = BitVec.ofNat 32 pSc ∧ rb_6e8.x1 = BitVec.ofNat 64 preq ∧
-      Pure.MallocngStateInv st2 ∧
-      (if fastSmall then AllocSlotFastSmallPre pSc preq st2 physBudget2 slotsBudget2
-        else Pure.allocSlotPhysNeed pSc preq ≤ physBudget2 ∧
-          Pure.allocSlotSlotsNeed pSc ≤ slotsBudget2 ∧
-          metaShiftGuardAt vg st2 (if pSc ≤ 23 then 25 - pSc else 1)) ∧
-      4096 * st2.metaAreas.length + (st2.groups.map Pure.GroupDesc.physBytes).sum +
-        physBudget2 ≤ maxHeapPhysInit vg :=
-    ⟨hpSc48, hpreq_lt, hpreq_sc, hx0_6e8, hx1_6e8, hinv2, hmode_pre2_full, hphys_cap2⟩
-  refine Reaches.mono_pre
-    (P' := ctx ∗ regsOwn rb_6e8 ∗ StackBelow rb_6e8.sp (allocSlotStackNeed sc - 96) ∗
-      (allocSlotSpecMonoAt vg pl pSc preq st2 physBudget2 slotsBudget2 fastSmall).pre rb_6e8 ∗ R_saved)
-    (by
-      dsimp only [F_664, R_saved, allocSlotFullStackSep, allocSlotSpecMonoAt, allocSlotSpecAt,
-        allocSlotStateSepAt]
-      rw [hsp_6e8]
-      have _ := hpre_rec
-      sep_frame) ?_
-  refine AbiCallOk.step_bl_frameX30
-    (allocSlotSpecMono_frameX30 (vg := vg) pl pSc preq st2 physBudget2 slotsBudget2 fastSmall)
-    hcode6e8 hal6e8 hdec6e8 hsp_6e8_al hcap_rec hok_rec fun rb_6ec hcs => ?_
-  have hpc_6ec : pc6e8 + 4#64 = pl.atomAddr alloc_slotAtom.id + 0x6ec#64 := by
-    dsimp only [pc6e8]; rw [BitVec.add_assoc]; rfl
-  rw [hpc_6ec]
+  let F_rec : SepProp := ctx ∗ allocaRes allocSlotFn.allocas ab ∗
+    ptsToU64 m .full 0#64 ∗ ptsToU64 (m + 8#64) .full 0#64 ∗ ptsToUninit (m + 16#64) 24 ∗ F
+  wp_erased_enter
+  wp_erased_pure
+  refine Entails.trans ?_
+    (ShallowHelpers.wpOps_cons_call_1_erased (P := F_rec)
+      (QPost := fun rv => (allocSlotSpecMonoAt vg pl pSc preq st2 physBudget2 slotsBudget2 fastSmall).post {} { x0 := rv })
+      (hRecCall pSc preq st2 physBudget2 slotsBudget2 hsc_lt_p hpSc48 hdepth_lt)
+      (fun _ => Entails.refl _)
+      (fun rets hne => by
+        dsimp only [allocSlotV4CallSpec]
+        cases rets with
+        | nil => exact Entails.refl _
+        | cons v vs =>
+          cases v with
+          | int w val =>
+            cases w <;> try exact Entails.refl _
+            cases vs with
+            | nil => exact absurd rfl (hne val)
+            | cons _ _ => exact Entails.refl _
+          | _ => exact Entails.refl _)
+      (fun rv => ?_))
+  · simp only [envGetList, envGet, List.map_cons, List.map_nil, List.getD_eq_getElem?_getD,
+      List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
+    dsimp only [F_89, F_rec, allocSlotV4CallSpec, allocSlotSpecMonoAt, allocSlotSpecAt,
+      allocSlotStateSepAt]
+    have hpre_rec : pSc < 48 ∧ preq < Pure.MMAP_THRESHOLD ∧ preq + 4 ≤ Pure.sizeClassStride pSc ∧
+        (BitVec.zeroExtend 64 (0#32 ||| BitVec.truncate 32 (BitVec.ofNat 64 pSc))).truncate 32 =
+          BitVec.ofNat 32 pSc ∧
+        BitVec.ofNat 64 preq = BitVec.ofNat 64 preq ∧
+        Pure.MallocngStateInv st2 ∧
+        (if fastSmall then AllocSlotFastSmallPre pSc preq st2 physBudget2 slotsBudget2
+          else Pure.allocSlotPhysNeed pSc preq ≤ physBudget2 ∧
+            Pure.allocSlotSlotsNeed pSc ≤ slotsBudget2 ∧
+            metaShiftGuardAt vg st2 (if pSc ≤ 23 then 25 - pSc else 1)) ∧
+        4096 * st2.metaAreas.length + (st2.groups.map Pure.GroupDesc.physBytes).sum +
+          physBudget2 ≤ maxHeapPhysInit vg :=
+      ⟨hpSc48, hpreq_lt, hpreq_sc, blk91_arg_x0_bv hpSc48, rfl, hinv2, hmode_pre2_full, hphys_cap2⟩
+    sep_frame
+  -- Unpack recursive postcondition existentials & pure props:
   dsimp only [allocSlotSpecMonoAt, allocSlotSpecAt]
-  simp only [sepExists_sepConj_left, sepExists_sepConj_right]
-  refine Reaches.exists_left fun st3 => Reaches.exists_left fun pPos =>
-    Reaches.exists_left fun pRest => Reaches.exists_left fun physBudget3 =>
-    Reaches.exists_left fun slotsBudget3 => ?_
-  refine Reaches.assert_pure
-    (φ := ∃ (hpPos : pPos < st3.groups.length),
-      let pg := st3.groups[pPos]'hpPos
-      Pure.AllocSlotPostOk pSc preq st3 pPos ∧ Pure.AllocSlotMetaMono st2 st3 ∧
-      st3.activeRings[pSc]? = some (pg.groupId :: pRest) ∧
-      (∀ k, k < pSc → st3.activeRings[k]? = st2.activeRings[k]?) ∧
-      st3.allocTable = st2.allocTable ∧ pg.availMask ≠ 0#32 ∧
-      rb_6ec.x0 = BitVec.ofNat 64 (Pure.ctz32Pure pg.availMask) ∧
-      (∀ k, Pure.PoolStructInvWithInFlight st2 k → Pure.PoolStructInvExceptAt st3 pPos k) ∧
-      Pure.slottedUserAllocCount st3 = Pure.slottedUserAllocCount st2 ∧
-      Pure.mmap63UserAllocCount st3 = Pure.mmap63UserAllocCount st2 ∧
-      (∀ gidLo, Pure.slottedUserAllocCountAfter st3 gidLo = Pure.slottedUserAllocCountAfter st2 gidLo) ∧
-      st2.nextGroupId ≤ st3.nextGroupId ∧
-      AllocSlotGroupsRel st2 st3 ∧
-      (if fastSmall then
-        AllocSlotFastSmallPost pSc preq st2 st3 pPos physBudget2 slotsBudget2 physBudget3 slotsBudget3
-      else
-        AllocSlotStdPost pSc preq st2 st3 physBudget2 slotsBudget2 physBudget3 slotsBudget3) ∧
-      physBudget3 ≤ physBudget2 ∧
-      slotsBudget3 ≤ slotsBudget2 ∧
-      4096 * st3.metaAreas.length + (st3.groups.map Pure.GroupDesc.physBytes).sum +
-        physBudget3 ≤ maxHeapPhysInit vg)
-    (by sep_frame) ?_
-  rintro ⟨hpPos, hok3, hmono3, hring3_p, hring_lt3_p, htbl3, hpmask_ne, hx0_6ec,
+  simp only [sepExists_sepConj_left]
+  refine sepExists_elim fun st3 => sepExists_elim fun pPos =>
+    sepExists_elim fun pRest => sepExists_elim fun physBudget3 =>
+    sepExists_elim fun slotsBudget3 => ?_
+  rw [sepConj_assoc]
+  refine pure_sepConj_elim_left ?_
+  rintro ⟨hpPos, hok3, hmono3, hring3_p, hring_lt3_p, htbl3, hpmask_ne, hrv_eq,
     hp3_pool, hsl3, hmm3, hsla3, hng3, hgrps3, hmode3,
     hphys_hi3, hslots_hi3, hphys_cap3⟩
   let pg := st3.groups[pPos]'hpPos
@@ -620,35 +628,22 @@ theorem allocSlot_new_nested_664 {vg : VaGranularity} {fastSmall : Bool}
   change pg.sc = pSc at hpg_sc
   change preq + 4 ≤ pg.stride at hpg_fit
   -- Disjointness of carved `m` from `st3.freeMetaRing` and `st3.groups`:
-  let R_stack_saved : SepProp :=
-    ptsTo sp' .full (leBytes64 rb0.x29 ++ leBytes64 rb0.x30) ∗
-    ptsTo (sp' + 0x10#64) .full (leBytes64 rb0.x19 ++ leBytes64 rb0.x20) ∗
-    ptsTo (sp' + 0x20#64) .full (leBytes64 rb0.x21 ++ leBytes64 rb0.x22) ∗
-    ptsTo (sp' + 0x30#64) .full (leBytes64 rb0.x23 ++ leBytes64 rb0.x24) ∗
-    ptsTo (sp' + 0x40#64) .full (leBytes64 rb0.x25 ++ leBytes64 rb0.x26) ∗
-    ptsTo (sp' + 0x50#64) .full (leBytes64 rb0.x27 ++ leBytes64 rb0.x28)
-  refine Reaches.assert_pure (φ := m ∉ st3.freeMetaRing)
-    (by
-      dsimp only [R_saved]
-      refine Entails.trans (Q := (ptsToU64 m .full 0#64 ∗ allocMetaStateSepAt vg pl st3 physBudget3 slotsBudget3) ∗
-        (ctx ∗ regsOwn rb_6ec ∗ StackBelow rb_6e8.sp (allocSlotStackNeed sc - 96) ∗
-          allocSlotGroupsPostSepAt vg st3 pPos ∗ R_stack_saved ∗
-          ptsToU64 (m + 8#64) .full 0#64 ∗ ptsToUninit (m + 16#64) 24))
-        (by dsimp only [R_stack_saved]; sep_frame) ?_
-      exact Entails.trans (sepConj_elim_left _ _)
-        (carved_not_in_freeMetaRing_sep (vg := vg) pl st3 physBudget3 slotsBudget3 m 0#64))
-    fun hnf3 => ?_
-  refine Reaches.assert_pure (φ := m ∉ st3.groups.map Pure.GroupDesc.metaAddr)
-    (by
-      dsimp only [R_saved]
-      refine Entails.trans (Q := (ptsToU64 m .full 0#64 ∗ allocSlotGroupsPostSepAt vg st3 pPos) ∗
-        (ctx ∗ regsOwn rb_6ec ∗ StackBelow rb_6e8.sp (allocSlotStackNeed sc - 96) ∗
-          allocMetaStateSepAt vg pl st3 physBudget3 slotsBudget3 ∗ R_stack_saved ∗
-          ptsToU64 (m + 8#64) .full 0#64 ∗ ptsToUninit (m + 16#64) 24))
-        (by dsimp only [R_stack_saved]; sep_frame) ?_
-      exact Entails.trans (sepConj_elim_left _ _)
-        (carved_not_in_groupsPost_sep (vg := vg) st3 pPos m 0#64))
-    fun hfr3 => ?_
+  refine Entails.trans (assert_pure_left (φ := m ∉ st3.freeMetaRing) (by
+    dsimp only [F_rec]
+    refine Entails.trans (Q := (ptsToU64 m .full 0#64 ∗ allocMetaStateSepAt vg pl st3 physBudget3 slotsBudget3) ∗
+      (ctx ∗ allocaRes allocSlotFn.allocas ab ∗ allocSlotGroupsPostSepAt vg st3 pPos ∗
+        ptsToU64 (m + 8#64) .full 0#64 ∗ ptsToUninit (m + 16#64) 24 ∗ F)) (by sep_frame) ?_
+    exact Entails.trans (sepConj_elim_left _ _)
+      (carved_not_in_freeMetaRing_sep (vg := vg) pl st3 physBudget3 slotsBudget3 m 0#64))) ?_
+  refine pure_sepConj_elim_left fun hnf3 => ?_
+  refine Entails.trans (assert_pure_left (φ := m ∉ st3.groups.map Pure.GroupDesc.metaAddr) (by
+    dsimp only [F_rec]
+    refine Entails.trans (Q := (ptsToU64 m .full 0#64 ∗ allocSlotGroupsPostSepAt vg st3 pPos) ∗
+      (ctx ∗ allocaRes allocSlotFn.allocas ab ∗ allocMetaStateSepAt vg pl st3 physBudget3 slotsBudget3 ∗
+        ptsToU64 (m + 8#64) .full 0#64 ∗ ptsToUninit (m + 16#64) 24 ∗ F)) (by sep_frame) ?_
+    exact Entails.trans (sepConj_elim_left _ _)
+      (carved_not_in_groupsPost_sep (vg := vg) st3 pPos m 0#64))) ?_
+  refine pure_sepConj_elim_left fun hfr3 => ?_
   have hcarved3 : CarvedMetaOk st3 m :=
     CarvedMetaOk.of_metaMono hcarved2 hmono3 hinv3 (by omega : 0 < st3.groups.length) hnf3 hfr3
   -- Parent group properties (`pSc ≤ 23`):
@@ -664,6 +659,9 @@ theorem allocSlot_new_nested_664 {vg : VaGranularity} {fastSmall : Bool}
     by_cases hl0 : pg.lastIdx = 0
     · exact Or.inr (hpg_mp0 hl0)
     · exact Or.inl hl0
+  have hpg_str_4096 : pg.stride ≤ 4096 := by
+    rw [hpg_str]
+    exact (by decide : ∀ p : Fin 24, Pure.sizeClassStride p.val ≤ 4096) ⟨pSc, by omega⟩
   obtain ⟨_, hpIdx_slots, pHdr3, hpSlot_eq, _, _, _, _, _, hpg_last32, _, hpIdx_le, _, _⟩ :=
     Pure.AllocSlotPostOk.slot_free_props hpSc48 hok3
   change pIdx < pg.slots.length at hpIdx_slots
@@ -671,40 +669,22 @@ theorem allocSlot_new_nested_664 {vg : VaGranularity} {fastSmall : Bool}
   change pg.lastIdx < 32 at hpg_last32
   change pIdx ≤ pg.lastIdx at hpIdx_le
   have hpIdx32 : pIdx < 32 := by omega
-  obtain ⟨_, hpg_ga_al16, _, hpg_str_hi, hsl_lo, hsl_nz, hsl_al16, hva_end⟩ :=
+  obtain ⟨_, hpg_ga_al16, _, _, hsl_lo, hsl_nz, hsl_al16, hva_end⟩ :=
     slotAddr_nested_props hinv3 hpPos hpSc23 hpg_sc hpg_str hpIdx_le
   change pg.groupAddr.toNat % 16 = 0 at hpg_ga_al16
-  change pg.stride ≤ 131056 at hpg_str_hi
   change 4 ≤ (pg.slotAddr pIdx).toNat at hsl_lo
   change pg.slotAddr pIdx ≠ 0#64 at hsl_nz
   change (pg.slotAddr pIdx).toNat % 16 = 0 at hsl_al16
   change (pg.slotAddr pIdx).toNat + (pg.stride - 4) < USER_VA_LIMIT at hva_end
-  obtain ⟨_, hpg_m_al, hpg_m_lim⟩ := metaAddr_props_of_inv hinv3 (List.getElem_mem hpPos)
   have hhead_p : activeHeadMetaAddr st3 pSc = pg.metaAddr :=
     activeHeadMetaAddr_of_head hinv3 hring3_p (List.getElem_mem hpPos) rfl
-  -- Register preservation across `mov w0, w25` + `bl alloc_slot`:
-  have hf_6ec : NestedSizeToClassFrame rb0 rb rb_6ec := by
-    have hsimd_6e8 : AllocSlotSimd rb0 rb_6e8 := by
-      rw [hrb_6e8]
-      exact ⟨hf_6e4.simd.sp_eq, hf_6e4.simd.d8_eq, hf_6e4.simd.d9_eq, hf_6e4.simd.d10_eq,
-        hf_6e4.simd.d11_eq, hf_6e4.simd.d12_eq, hf_6e4.simd.d13_eq, hf_6e4.simd.d14_eq,
-        hf_6e4.simd.d15_eq⟩
-    exact ⟨AllocSlotSimd.of_call hsimd_6e8 hcs,
-      hcs.x19_eq.trans (by rw [hrb_6e8]; exact hf_6e4.x19_eq),
-      hcs.x20_eq.trans (by rw [hrb_6e8]; exact hf_6e4.x20_eq),
-      hcs.x21_eq.trans (by rw [hrb_6e8]; exact hf_6e4.x21_eq),
-      hcs.x22_eq.trans (by rw [hrb_6e8]; exact hf_6e4.x22_eq),
-      hcs.x23_eq.trans (by rw [hrb_6e8]; exact hf_6e4.x23_eq),
-      hcs.x24_eq.trans (by rw [hrb_6e8]; exact hf_6e4.x24_eq),
-      hcs.x26_eq.trans (by rw [hrb_6e8]; exact hf_6e4.x26_eq),
-      hcs.x27_eq.trans (by rw [hrb_6e8]; exact hf_6e4.x27_eq),
-      hcs.x28_eq.trans (by rw [hrb_6e8]; exact hf_6e4.x28_eq)⟩
-  have hx25_6ec : rb_6ec.x25 = BitVec.ofNat 64 pSc :=
-    hcs.x25_eq.trans (by rw [hrb_6e8])
-  have hx22_6ec : rb_6ec.x22 = Arm64.Obj.pageOf (pl.atomAddr malloc_contextAtomId) :=
-    hf_6ec.x22_eq.trans hx22
-  have hx26_6ec : rb_6ec.x26 = Arm64.Obj.pageOf (pl.atomAddr malloc_size_classesAtomId) :=
-    hf_6ec.x26_eq.trans hx26
+  -- Step remainder of `blk 91` -> `blk 92`:
+  wp_erased_pure
+  wp_erased_term
+  change rv = BitVec.ofNat 64 pIdx at hrv_eq
+  obtain ⟨hbit31, hrv_zext⟩ := blk91_ret_bv hpIdx32
+  rw [hrv_eq, hbit31, hrv_zext]
+  simp only [Bool.false_eq_true, ↓reduceIte]
   -- Decompose `allocSlotGroupsPostSepAt vg st3 pPos` around `pg_pop` and `pIdx`:
   let pg_pop : Pure.GroupDesc := { pg with availMask := Pure.popLowestBit32 pg.availMask }
   have hpost_grps_eq : allocSlotGroupsPostSepAt vg st3 pPos =
@@ -730,10 +710,15 @@ theorem allocSlot_new_nested_664 {vg : VaGranularity} {fastSmall : Bool}
       rw [hget]; rfl
     rw [hsl_pop]
     unfold groupMetaOnlySep Pure.eraseAt
+    have hgh : groupHdrOnlySep pg_pop = groupHdrOnlySep pg := rfl
+    have hgt : groupTailSepAt vg pg_pop = groupTailSepAt vg pg := rfl
+    have hsl_f : slotSep pg_pop = slotSep pg := slotSep_with_availMask pg (Pure.popLowestBit32 pg.availMask)
+    rw [hgh, hgt, hsl_f]
     dsimp only [pg_pop]
-    ac_rfl
+    sep_perm
+  -- Step `blk 92..93, 98 -> blk 99` (`step_parent_lookup_v4`):
   let F_pg_common : SepProp :=
-    allocSlotFullStackSep rb0 sp' sc ∗
+    allocaRes allocSlotFn.allocas ab ∗
     ptsToU64 m .full 0#64 ∗ ptsToU64 (m + 8#64) .full 0#64 ∗
     ptsToUninit (m + 16#64) 8 ∗ ptsToUninit (m + 24#64) 4 ∗
     ptsToUninit (m + 28#64) 4 ∗ ptsToUninit (m + 32#64) 8 ∗
@@ -741,84 +726,48 @@ theorem allocSlot_new_nested_664 {vg : VaGranularity} {fastSmall : Bool}
     ptsToU64 pg.metaAddr .full pg.prevMeta ∗ ptsToU64 (pg.metaAddr + 8#64) .full pg.nextMeta ∗
     ptsToU32 (pg.metaAddr + 24#64) .full pg_pop.availMask ∗ ptsToU32 (pg.metaAddr + 28#64) .full pg.freedMask ∗
     groupHdrOnlySep pg ∗ sepList (slotSep pg) (Pure.eraseAt pg.slots.zipIdx pIdx) ∗
-    groupTailSepAt vg pg ∗ sepList (groupSepAt vg) (Pure.eraseAt st3.groups pPos)
+    groupTailSepAt vg pg ∗ sepList (groupSepAt vg) (Pure.eraseAt st3.groups pPos) ∗ F
   let F_lookup : SepProp := ptsToU64 (pg.metaAddr + 16#64) .full pg.groupAddr ∗ F_pg_common
-  refine Reaches.mono_pre
-    (P' := ctx ∗ regsOwn rb_6ec ∗ allocMetaStateSepAt vg pl st3 physBudget3 slotsBudget3 ∗
+  refine Entails.trans
+    (Q := ctx ∗ allocMetaStateSepAt vg pl st3 physBudget3 slotsBudget3 ∗
       ptsToU64 (pg.metaAddr + 32#64) .full (Pure.packMetaFlags pg.lastIdx pg.freeable pg.sc pg.mapPages) ∗ F_lookup)
-    (by dsimp only [R_saved, F_lookup, F_pg_common, allocSlotFullStackSep]
-        rw [hsp_6e8, hpost_grps_eq, split_meta_uninit_24 m]; sep_frame) ?_
-  refine step_parent_lookup_6ec_to_77c (vg := vg) hpl hcode hsctab hf_6ec hpSc23 hpIdx32 hpg_sc hpg_last32
-    hpg_mp0 hpg_str hhead_p hpg_m_al hpg_m_lim hx0_6ec hx22_6ec hx25_6ec hx26_6ec
-    fun rb_77c hf_77c hx1_77c hx2_77c hx3_77c hx5_77c hx7_77c hx26_77c => ?_
-  let F_stride : SepProp := allocMetaStateSepAt vg pl st3 physBudget3 slotsBudget3 ∗ F_pg_common
-  refine Reaches.mono_pre
-    (P' := ctx ∗ regsOwn rb_77c ∗ ptsToU64 (pg.metaAddr + 16#64) .full pg.groupAddr ∗
-      ptsToU64 (pg.metaAddr + 32#64) .full (Pure.packMetaFlags pg.lastIdx pg.freeable pg.sc pg.mapPages) ∗ F_stride)
-    (by dsimp only [F_lookup, F_stride]; sep_frame) ?_
-  refine step_parent_stride_77c_to_7b8 hcode hsctab hf_77c hpSc23 hpIdx32 hpg_sc hpg_str
-    hpg_m_al hpg_m_lim hx1_77c hx2_77c hx3_77c hx5_77c hx7_77c hx26_77c
-    fun rb_7b8 hf_7b8 hx0_7b8 hx1_7b8 hx2_7b8 hx3_7b8 hx4_7b8 hx5_7b8 hx8_7b8 hx9_7b8 => ?_
-  let F_enframe_rest : SepProp :=
-    allocSlotFullStackSep rb0 sp' sc ∗ allocMetaStateSepAt vg pl st3 physBudget3 slotsBudget3 ∗
+    (by dsimp only [F_rec, F_lookup, F_pg_common]; rw [hpost_grps_eq, split_meta_uninit_24 m]; sep_frame) ?_
+  refine step_parent_lookup_v4 (vg := vg) hSym hsctab hpSc23 hpg_sc hpg_last32 hpg_mp0 hpg_str hhead_p ?_
+  -- Step `blk 99..106, 109 -> blk 110` (`step_enframe_nested_v4`):
+  let F_enframe : SepProp :=
+    ctx ∗ allocaRes allocSlotFn.allocas ab ∗
+    allocMetaStateSepAt vg pl st3 physBudget3 slotsBudget3 ∗
     ptsToU64 m .full 0#64 ∗ ptsToU64 (m + 8#64) .full 0#64 ∗
     ptsToUninit (m + 16#64) 8 ∗ ptsToUninit (m + 24#64) 4 ∗ ptsToUninit (m + 28#64) 4 ∗
-    groupMetaOnlySep pg_pop ∗ groupHdrOnlySep pg ∗
-    sepList (slotSep pg) (Pure.eraseAt pg.slots.zipIdx pIdx) ∗
-    groupTailSepAt vg pg ∗ sepList (groupSepAt vg) (Pure.eraseAt st3.groups pPos)
-  refine Reaches.mono_pre
-    (P' := slotSep pg (.free pHdr3, pIdx) ∗
-      (ctx ∗ regsOwn rb_7b8 ∗ ptsToUninit (m + 32#64) 8 ∗ F_enframe_rest))
-    (by dsimp only [F_stride, F_pg_common, F_enframe_rest, groupMetaOnlySep, pg_pop]; sep_frame) ?_
-  refine Reaches.bupd_left
-    (Entails.trans (sepConj_mono_left _ (slotSep_free_to_uninit pg pIdx pHdr3))
-      (bupd_frame_r _ _)) ?_
-  let F_7b8 : SepProp :=
+    ptsToU64 pg.metaAddr .full pg.prevMeta ∗ ptsToU64 (pg.metaAddr + 8#64) .full pg.nextMeta ∗
+    ptsToU32 (pg.metaAddr + 24#64) .full pg_pop.availMask ∗ ptsToU32 (pg.metaAddr + 28#64) .full pg.freedMask ∗
+    ptsToU64 (pg.metaAddr + 32#64) .full (Pure.packMetaFlags pg.lastIdx pg.freeable pg.sc pg.mapPages) ∗
     ptsToUninit (pg.slotAddr pIdx) (pg.stride - 4) ∗
-    ptsToUninit (m + 32#64) 8 ∗ F_enframe_rest
-  refine Reaches.mono_pre
-    (P' := ctx ∗ regsOwn rb_7b8 ∗ ptsTo (pg.slotAddr pIdx - 4#64) .full [0#8] ∗
-      ptsToUninit (pg.slotAddr pIdx - 3#64) 1 ∗ ptsToUninit (pg.slotAddr pIdx - 2#64) 2 ∗ F_7b8)
-    (by dsimp only [F_7b8]; sep_frame) ?_
-  -- Step `0x7b8 .. 0x82c` (`step_7b8_to_82c`):
-  have hsl_hi : (pg.slotAddr pIdx).toNat < USER_VA_LIMIT := by omega
-  refine step_7b8_to_82c deps hcode hf_7b8 (Nat.mod_lt _ (by decide : 0 < 256)) hsl_lo hsl_hi
-    hx0_7b8 hx2_7b8 hx3_7b8 hx9_7b8
-    fun rb_82c hf_82c hx0_82c hx1_82c hx4_82c hx5_82c hx6_82c hx8_82c => ?_
-  -- Step `0x82c .. 0x8a0` (`step_82c_to_8a0`):
-  let F_82c : SepProp := ptsToUninit (pg.slotAddr pIdx) (pg.stride - 4) ∗ F_enframe_rest
-  refine Reaches.mono_pre
-    (P' := ctx ∗ regsOwn rb_82c ∗ ptsTo (pg.slotAddr pIdx - 4#64) .full [0#8] ∗
-      ptsToUninit (pg.slotAddr pIdx - 3#64) 1 ∗ ptsToUninit (pg.slotAddr pIdx - 2#64) 2 ∗
-      ptsToUninit (m + 32#64) 8 ∗ F_82c)
-    (by dsimp only [F_7b8, F_82c]; sep_frame) ?_
-  have hm_lim_va : m.toNat + 40 ≤ USER_VA_LIMIT := hcarved3.va_bound
-  refine step_82c_to_8a0 (gid := st3.nextGroupId) deps hcode hf_82c hpSc23 hpIdx32 hcnt31
-    hpg_str hpg_ga_al16 hsl_lo hsl_hi hcarved3.align8 hm_lim_va
-    hx0_82c (hx1_82c.trans hx1_7b8) (hx4_82c.trans hx4_7b8) (hx5_82c.trans hx5_7b8)
-    hx6_82c (hx8_82c.trans hx8_7b8) hx19 hx20
-    fun rb_8a0 w_flags0 hf_8a0 hw_flags0 hx0_8a0 hx1_8a0 hx2_8a0 hx3_8a0 => ?_
-  -- Step `0x8a0 .. 0x4a4` (`step_8a0_to_4a4_nested`):
+    groupHdrOnlySep pg ∗ sepList (slotSep pg) (Pure.eraseAt pg.slots.zipIdx pIdx) ∗
+    groupTailSepAt vg pg ∗ sepList (groupSepAt vg) (Pure.eraseAt st3.groups pPos) ∗ F
+  refine Entails.trans
+    (by dsimp only [F_lookup, F_pg_common, F_enframe]; rw [slotSep_free_split pg pIdx pHdr3]; sep_frame; exact sepConj_elim_right _ _)
+    (step_enframe_nested_v4 (gid := st3.nextGroupId) (hdr3 := pHdr3) (F := F_enframe)
+      hpSc23 hpIdx32 hcnt31 hpg_str fun w_flags0 hw_flags0 => ?_)
+  -- Step `blk 110 -> blk 111 -> blk 65` (`step_8a0_to_4a4_nested_v4`):
   let F_8a0 : SepProp :=
-    allocSlotFullStackSep rb0 sp' sc ∗
+    ctx ∗ allocaRes allocSlotFn.allocas ab ∗
     allocMetaStateSepAt vg pl st3 physBudget3 slotsBudget3 ∗
     ptsToU64 m .full 0#64 ∗ ptsToU64 (m + 8#64) .full 0#64 ∗
     ptsToUninit (m + 16#64) 8 ∗ ptsToUninit (m + 24#64) 4 ∗
-    ptsToUninit (m + 28#64) 4 ∗ ptsToU64 (m + 32#64) .full w_flags0
-  refine Reaches.mono_pre
-    (P' := ctx ∗ regsOwn rb_8a0 ∗
-      slotSep pg (.nestedGroup st3.nextGroupId (pg.stride - 4) 0, pIdx) ∗
+    ptsToUninit (m + 28#64) 4 ∗ ptsToU64 (m + 32#64) .full w_flags0 ∗ F
+  refine Entails.trans
+    (Q := slotSep pg (.nestedGroup st3.nextGroupId (pg.stride - 4) 0, pIdx) ∗
       ptsToUninit (pg.slotAddr pIdx) (pg.stride - 4) ∗
       groupMetaOnlySep pg_pop ∗ groupHdrOnlySep pg ∗
       sepList (slotSep pg) (Pure.eraseAt pg.slots.zipIdx pIdx) ∗
       groupTailSepAt vg pg ∗ sepList (groupSepAt vg) (Pure.eraseAt st3.groups pPos) ∗ F_8a0)
-    (by dsimp only [F_82c, F_enframe_rest, F_8a0]; sep_frame) ?_
+    (by dsimp only [F_enframe, F_8a0, groupMetaOnlySep, pg_pop]; sep_frame) ?_
   have hfit_p : 12 + cnt * Pure.sizeClassStride sc ≤ pg.stride - 4 := by
     change cnt * Pure.sizeClassStride sc + 12 + 4 ≤ pg.stride at hpg_fit; omega
-  refine step_8a0_to_4a4_nested (vg := vg) (m := m) hcode hinv3 hpPos hpIdx_slots hf_8a0 hsc hcnt2 hcnt31
-    (by omega : pg.stride ≤ 131056) hva_end hfit_p hx0_8a0 hx1_8a0 hx2_8a0 hx3_8a0 hx20 hx24
-    fun rb_4a4 hf_4a4 hx0_4a4 hx1_4a4 hx2_4a4 => ?_
-  -- Final shared group-init & enqueue (`allocSlot_group_init_4a4`):
+  refine step_8a0_to_4a4_nested_v4 (vg := vg) (m := m) hinv3 hpPos hpIdx_slots hsc hcnt2 hcnt31
+    hpg_str_4096 hfit_p ?_
+  -- Final shared group-init & enqueue (`allocSlot_group_init_v4`):
   let pg' : Pure.GroupDesc := { pg with
     availMask := Pure.popLowestBit32 pg.availMask
     slots := pg.slots.set pIdx (.nestedGroup st3.nextGroupId (pg.stride - 4) 0) }
@@ -883,37 +832,14 @@ theorem allocSlot_new_nested_664 {vg : VaGranularity} {fastSmall : Bool}
       simp [childG, Pure.mkNestedChildGroup, Pure.GroupDesc.physBytes]
     have hma_eq : st'.metaAreas.length = st3.metaAreas.length := rfl
     rw [hma_eq, hsum_eq]; exact hphys_cap3
-  have hc_ga_al : childG.groupAddr.toNat % 16 = 0 := by
-    dsimp only [childG, Pure.mkNestedChildGroup]; rw [hcga_eq]; exact hsl_al16
-  have hc_ga_lim : childG.groupAddr.toNat + 16 ≤ USER_VA_LIMIT := by
-    dsimp only [childG, Pure.mkNestedChildGroup]; rw [hcga_eq]
-    have := Nat.mul_le_mul hcnt2 (Pure.sizeClassStride_bounds hsc).1; omega
   have hfm_eq : childG.freedMask =
       Pure.fullSlotMask32 childG.lastIdx &&& ~~~Pure.fullSlotMask32 childG.activeIdx := by
     dsimp only [childG, Pure.mkNestedChildGroup]; simp
   have hw_flags_eq : (w_flags0 &&& 0xfffffffffffff000#64) = BitVec.ofNat 64 childG.mapPages <<< 12 := by
     dsimp only [childG, Pure.mkNestedChildGroup]; exact hw_flags0
-  have hx19_4a4 : rb_4a4.x19 = childG.metaAddr := hf_4a4.x19_eq.trans (hf_8a0.x19_eq.trans hx19)
-  have hx21_4a4 : (BitVec.truncate 32 rb_4a4.x21 &&& 0x3f#32) = BitVec.ofNat 32 sc := by
-    rw [hf_4a4.x21_eq, hf_8a0.x21_eq, hx21]
-    exact (by decide : ∀ s : Fin 48,
+  have hx21_4a4 : (BitVec.truncate 32 (BitVec.ofNat 64 sc) &&& 0x3f#32) = BitVec.ofNat 32 sc :=
+    (by decide : ∀ s : Fin 48,
       (BitVec.truncate 32 (BitVec.ofNat 64 s.val) &&& 0x3f#32) = BitVec.ofNat 32 s.val) ⟨sc, hsc⟩
-  have hx22_4a4 : rb_4a4.x22 = Arm64.Obj.pageOf (pl.atomAddr malloc_contextAtom.id) :=
-    hf_4a4.x22_eq.trans (hf_8a0.x22_eq.trans hx22)
-  have hx23_4a4 : rb_4a4.x23 = BitVec.ofNat 64 sc := hf_4a4.x23_eq.trans (hf_8a0.x23_eq.trans hx23)
-  have hx28_4a4 : rb_4a4.x28 = BitVec.ofNat 64 (childG.lastIdx + 1) := by
-    dsimp only [childG, Pure.mkNestedChildGroup]; rw [hcnt_sub]
-    exact hf_4a4.x28_eq.trans (hf_8a0.x28_eq.trans hx28)
-  refine Reaches.mono_pre
-    (P' := ctx ∗ regsOwn rb_4a4 ∗ allocSlotFullStackSep rb0 sp' sc ∗
-      allocMetaStateSepAt vg pl st3 physBudget3 slotsBudget3 ∗
-      sepList (groupSepAt vg) (st3.groups.set pPos pg') ∗
-      ptsToU64 childG.metaAddr .full 0#64 ∗ ptsToU64 (childG.metaAddr + 8#64) .full 0#64 ∗
-      ptsToUninit (childG.metaAddr + 16#64) 8 ∗ ptsToUninit (childG.metaAddr + 24#64) 4 ∗
-      ptsToUninit (childG.metaAddr + 28#64) 4 ∗ ptsToU64 (childG.metaAddr + 32#64) .full w_flags0 ∗
-      ptsToUninit childG.groupAddr 8 ∗ ptsToUninit (childG.groupAddr + 8#64) 1 ∗
-      ptsToUninit (childG.groupAddr + 9#64) 3 ∗ newGroupBodyTailSepAt vg childG)
-    (by dsimp only [F_8a0, childG, Pure.mkNestedChildGroup]; sep_frame) ?_
   have hextra : AllocSlotExtraPost fastSmall sc req st0 st' (st3.groups.set pPos pg').length
       physBudget slotsBudget physBudget3 slotsBudget3 :=
     allocSlot_nested_extraPost hrel1 ham2 hstep2 hinv3 hpPos hsc_bounds hsw_fast
@@ -1006,19 +932,23 @@ theorem allocSlot_new_nested_664 {vg : VaGranularity} {fastSmall : Bool}
                 rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
                 by dsimp only [childG, Pure.mkNestedChildGroup]; rw [hcnt_sub],
                 rfl, rfl, rfl⟩⟩
-  exact allocSlot_group_init_4a4 (fastSmall := fastSmall) (st_in := st3) (st' := st')
+  have hgoal := allocSlot_group_init_v4 (vg := vg) (fastSmall := fastSmall)
+    (envCtx := envCtx) (cfg := cfg) (ab := ab) (onExit := onExit) (ctx := ctx) (F := F)
+    (st0 := st0) (st_in := st3) (st' := st')
     (prevGroups := st3.groups.set pPos pg') (newG := childG) (w_flags0 := w_flags0)
-    deps hpl hcode hsp0 hsp_bound hf_4a4.simd hsc
-    hcarved3.align8 hm_lim_va hc_ga_al hc_ga_lim
+    (x21 := BitVec.ofNat 64 sc) hSym hsc
     rfl rfl rfl rfl (Nat.le_refl _)
     (Nat.lt_of_le_of_lt (Nat.sub_le cnt 1) (Nat.lt_of_le_of_lt hcnt31 (by decide)))
     (by dsimp only [childG, Pure.mkNestedChildGroup]; decide)
-    rfl hfm_eq hw_flags_eq
-    hx0_4a4 hx1_4a4 hx2_4a4 hx19_4a4 hx21_4a4 hx22_4a4 hx23_4a4 hx28_4a4
+    rfl hfm_eq hw_flags_eq hx21_4a4
     husg3 hring3_sc rfl hok_post
     (hmono2.trans (hmono3.trans (insertNestedGroupState_metaMono st3 pPos pg' sc childG)))
     hring'_sc hring'_lt htbl_final hact_head hnon_act
     hextra (Nat.le_trans hphys_hi3 hphys_hi2) (Nat.le_trans hslots_hi3 hslots_hi2) hphys_cap'
+  have hch_cnt : childG.lastIdx + 1 = cnt := by dsimp only [childG, Pure.mkNestedChildGroup]; omega
+  rw [hch_cnt] at hgoal
+  refine Entails.trans ?_ hgoal
+  dsimp only [F_8a0, childG, Pure.mkNestedChildGroup]; sep_frame
 
 end VerifiedLibraries.Mallocng
 

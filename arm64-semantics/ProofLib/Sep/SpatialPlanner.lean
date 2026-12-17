@@ -9,27 +9,27 @@ limitations under the License.
 
 module
 
-public import ProofLib.Logic.World
+public import ProofLib.Core.Dfrac
 public import ProofLib.Sep.Tree
 public import ProofLib.BV.BvSmt
 public import ProofLib.BV.Solve
 import ProofLib.Pure.Bytes
 public meta import Lean
-public meta import ProofLib.Logic.World
+public meta import ProofLib.Core.Dfrac
 public meta import ProofLib.Sep.Tree
 meta import ProofLib.Pure.Bytes
 meta import ProofLib.BV.BvSmt
 meta import ProofLib.BV.Solve
 
 /-!
-# Rust Spatial-Carving & Multi-Chunk Coalescing Planner (`ProofLib.Sep.SpatialPlanner`)
+# Architecture-Neutral Spatial-Carving & Multi-Chunk Coalescing Planner (`ProofLib.Sep.SpatialPlanner`)
 
-- **Layer / Role**: Untrusted separation-logic proof automation (`ProofLib:Proof`, zero TCB edits,
-  zero `Lean.ofReduceBool`, strictly `[propext, Classical.choice, Quot.sound]`).
+- **Layer / Role**: Untrusted separation-logic proof automation (`ProofLib:Proof`, zero ISA-specific
+  imports, zero TCB edits, zero `Lean.ofReduceBool`, strictly `[propext, Classical.choice, Quot.sound]`).
 - **Purpose**: Invokes `bv-smt --plan-spatial` as an untrusted oracle to plan exact matches,
   constant- or symbolic-offset sub-slice carvings, and multi-chunk contiguous coalescings across
-  `ptsTo` and `ptsToUninit` assertions, then reconstructs every step into a kernel-checked Lean
-  proof term via `ptsTo_append` / `ptsToUninit_add` and `proveSpatialBvProp?`.
+  `ptsTo` and `ptsToUninit` assertions in any registered `SpatialOpsNames` / `SpatialAlgebra` logic,
+  reconstructing every step into a kernel-checked Lean proof term.
 -/
 
 set_option autoImplicit false
@@ -38,268 +38,12 @@ public section
 
 namespace AtomSep
 
-/-! ## 1. Kernel Coalescing, Tree-Pulling, & Carving Combinators -/
-
 theorem bv64_add_ofNat_sub_toNat (src dst : BitVec 64) :
     src + BitVec.ofNat 64 (dst - src).toNat = dst := by
   have h1 : BitVec.ofNat 64 (dst - src).toNat = dst - src := by
     rw [BitVec.ofNat_toNat]; rfl
   rw [h1]
   bv_omega
-
-theorem ptsTo_coalesce_entails {addr1 addr2 : BitVec 64} {dq : Dfrac}
-    {bs1 bs2 : List (BitVec 8)}
-    (hadj : addr1 + BitVec.ofNat 64 bs1.length = addr2) :
-    (ptsTo addr1 dq bs1 ∗ ptsTo addr2 dq bs2) ⊢ ptsTo addr1 dq (bs1 ++ bs2) := by
-  subst hadj
-  by_cases h1 : bs1 = []
-  · subst h1
-    refine Entails.trans (sepConj_mono Entails.rfl (extract_pers (ptsTo_length_le _ _ _))) ?_
-    rw [sepConj_comm (ptsTo addr1 dq []), sepConj_assoc]
-    refine pure_sepConj_elim_left fun h2 => ?_
-    rw [sepConj_comm]
-    have h64 : ([] : List (BitVec 8)).length + bs2.length ≤ 2 ^ 64 := by
-      simpa using h2
-    exact Entails.of_eq (ptsTo_append h64).symm
-  · by_cases h2 : bs2 = []
-    · subst h2
-      refine Entails.trans (sepConj_mono (extract_pers (ptsTo_length_le _ _ _)) Entails.rfl) ?_
-      rw [sepConj_assoc]
-      refine pure_sepConj_elim_left fun hlen1 => ?_
-      have h64 : bs1.length + ([] : List (BitVec 8)).length ≤ 2 ^ 64 := by
-        simpa using hlen1
-      exact Entails.of_eq (ptsTo_append h64).symm
-    · refine Entails.trans
-        (sepConj_mono (extract_pers (ptsTo_va_bound h1)) (extract_pers (ptsTo_va_bound h2))) ?_
-      rw [sepConj_assoc]
-      refine pure_sepConj_elim_left fun hva1 => ?_
-      rw [sepConj_left_comm]
-      refine pure_sepConj_elim_left fun hva2 => ?_
-      have h64 : bs1.length + bs2.length ≤ 2 ^ 64 := by
-        have hlim : Arm64.USER_VA_LIMIT = 2 ^ 48 := rfl
-        omega
-      exact Entails.of_eq (ptsTo_append h64).symm
-
-theorem ptsTo_coalesce_step_eq {P A2 : SepProp} {addr1 addr2 : BitVec 64} {dq1 dq2 : Dfrac}
-    {bs1 bs2 : List (BitVec 8)}
-    (h1 : P ⊢ ptsTo addr1 dq1 bs1)
-    (ha2 : A2 = ptsTo addr2 dq2 bs2)
-    (hdq : dq2 = dq1)
-    (hadj : addr1 + BitVec.ofNat 64 bs1.length = addr2) :
-    (P ∗ A2) ⊢ ptsTo addr1 dq1 (bs1 ++ bs2) := by
-  subst ha2; subst hdq
-  exact Entails.trans (sepConj_mono_left _ h1) (ptsTo_coalesce_entails hadj)
-
-theorem ptsToUninit_coalesce_entails {addr1 addr2 : BitVec 64} {m n : Nat}
-    (hadj : addr1 + BitVec.ofNat 64 m = addr2) :
-    (ptsToUninit addr1 m ∗ ptsToUninit addr2 n) ⊢ ptsToUninit addr1 (m + n) := by
-  subst hadj
-  by_cases hm : m = 0
-  · subst hm
-    refine Entails.trans (sepConj_mono Entails.rfl (extract_pers (ptsToUninit_length_le _ _))) ?_
-    rw [sepConj_comm (ptsToUninit addr1 0), sepConj_assoc]
-    refine pure_sepConj_elim_left fun h2 => ?_
-    rw [sepConj_comm]
-    have h64 : 0 + n ≤ 2 ^ 64 := by omega
-    exact Entails.of_eq (ptsToUninit_add h64).symm
-  · by_cases hn : n = 0
-    · subst hn
-      refine Entails.trans (sepConj_mono (extract_pers (ptsToUninit_length_le _ _)) Entails.rfl) ?_
-      rw [sepConj_assoc]
-      refine pure_sepConj_elim_left fun h1 => ?_
-      have h64 : m + 0 ≤ 2 ^ 64 := by omega
-      exact Entails.of_eq (ptsToUninit_add h64).symm
-    · have hmPos : 0 < m := Nat.pos_of_ne_zero hm
-      have hnPos : 0 < n := Nat.pos_of_ne_zero hn
-      refine Entails.trans
-        (sepConj_mono (extract_pers (ptsToUninit_va_bound hmPos))
-          (extract_pers (ptsToUninit_va_bound hnPos))) ?_
-      rw [sepConj_assoc]
-      refine pure_sepConj_elim_left fun hva1 => ?_
-      rw [sepConj_left_comm]
-      refine pure_sepConj_elim_left fun hva2 => ?_
-      have h64 : m + n ≤ 2 ^ 64 := by
-        have hlim : Arm64.USER_VA_LIMIT = 2 ^ 48 := rfl
-        omega
-      exact Entails.of_eq (ptsToUninit_add h64).symm
-
-theorem ptsToUninit_coalesce_step_eq {P A2 : SepProp} {addr1 addr2 : BitVec 64} {m n : Nat}
-    (h1 : P ⊢ ptsToUninit addr1 m)
-    (ha2 : A2 = ptsToUninit addr2 n)
-    (hadj : addr1 + BitVec.ofNat 64 m = addr2) :
-    (P ∗ A2) ⊢ ptsToUninit addr1 (m + n) := by
-  subst ha2
-  exact Entails.trans (sepConj_mono_left _ h1) (ptsToUninit_coalesce_entails hadj)
-
-theorem sepTree_pull_cons (A B : SepProp) (t0 t1 t2 : SepTree)
-    (h1 : t0.eval = (A ∗ t1.eval))
-    (h2 : t1.eval = (B ∗ t2.eval)) :
-    t0.eval = ((A ∗ B) ∗ t2.eval) := by
-  rw [h1, h2, sepConj_assoc]
-
-theorem reaches_coalesce_ptsTo_pair_after_regs {onExit : Arm64.Process.ProcessOutcome → Prop} {pc : BitVec 64}
-    {ctx R : SepProp} {rb : MachineRegs}
-    {A1 A2 : SepProp} {addr1 addr2 : BitVec 64} {dq1 dq2 : Dfrac}
-    {bs1 bs2 : List (BitVec 8)} {post : BitVec 64 → SepProp}
-    (ha1 : A1 = ptsTo addr1 dq1 bs1)
-    (ha2 : A2 = ptsTo addr2 dq2 bs2)
-    (hdq : dq2 = dq1)
-    (hadj : addr1 + BitVec.ofNat 64 bs1.length = addr2)
-    (h : Reaches onExit pc (ctx ∗ regsOwn rb ∗ ptsTo addr1 dq1 (bs1 ++ bs2) ∗ R) post) :
-    Reaches onExit pc (ctx ∗ regsOwn rb ∗ A1 ∗ A2 ∗ R) post := by
-  subst ha1 ha2 hdq
-  refine Reaches.mono_pre ?_ h
-  refine sepConj_mono_right ctx (sepConj_mono_right (regsOwn rb) ?_)
-  rw [← sepConj_assoc (ptsTo addr1 _ bs1)]
-  exact sepConj_mono_left R (ptsTo_coalesce_entails hadj)
-
-theorem spatial_ptsTo_whole_eq {baseL addrR : BitVec 64} {dqL dqR : Dfrac}
-    {bsL bsR : List (BitVec 8)}
-    (haddr : baseL = addrR) (hdq : dqL = dqR) (hbs : bsL = bsR) :
-    ptsTo baseL dqL bsL ⊢ ptsTo addrR dqR bsR := by
-  subst haddr; subst hdq; subst hbs
-  exact Entails.rfl
-
-private theorem spatial_ptsTo_split_at {base : BitVec 64} {dq : Dfrac}
-    {bs : List (BitVec 8)} {k : Nat}
-    (hk : k ≤ bs.length) (h64 : bs.length ≤ 2 ^ 64) :
-    ptsTo base dq bs =
-      (ptsTo base dq (bs.take k) ∗ ptsTo (base + BitVec.ofNat 64 k) dq (bs.drop k)) := by
-  have h1 : (bs.take k).length = k := List.length_take_of_le hk
-  have h2 : (bs.take k).length + (bs.drop k).length ≤ 2 ^ 64 := by
-    rw [h1, List.length_drop]; omega
-  conv => lhs; rw [← List.take_append_drop k bs]
-  rw [ptsTo_append h2, h1]
-
-theorem spatial_ptsTo_carve_prefix {baseL addrR sufAddr : BitVec 64} {dqL dqR : Dfrac}
-    {bsL bsR : List (BitVec 8)} {len : Nat}
-    (haddr : baseL = addrR) (hdq : dqL = dqR)
-    (hsuf : baseL + BitVec.ofNat 64 len = sufAddr)
-    (hle : len ≤ bsL.length) (hbs : bsL.take len = bsR) :
-    ptsTo baseL dqL bsL ⊢ (ptsTo addrR dqR bsR ∗ ptsTo sufAddr dqL (bsL.drop len)) := by
-  subst haddr; subst hdq; subst hsuf; subst hbs
-  refine Entails.trans (extract_pers (ptsTo_length_le baseL dqL bsL)) ?_
-  exact pure_sepConj_elim_left fun h64 => Entails.of_eq (spatial_ptsTo_split_at hle h64)
-
-theorem spatial_ptsTo_carve_suffix {baseL addrR : BitVec 64} {dqL dqR : Dfrac}
-    {bsL bsR : List (BitVec 8)} {off : Nat}
-    (haddr : baseL + BitVec.ofNat 64 off = addrR) (hdq : dqL = dqR)
-    (hle : off ≤ bsL.length) (hbs : bsL.drop off = bsR) :
-    ptsTo baseL dqL bsL ⊢ (ptsTo addrR dqR bsR ∗ ptsTo baseL dqL (bsL.take off)) := by
-  subst haddr; subst hdq; subst hbs
-  refine Entails.trans (extract_pers (ptsTo_length_le baseL dqL bsL)) ?_
-  exact pure_sepConj_elim_left fun h64 =>
-    Entails.of_eq ((spatial_ptsTo_split_at hle h64).trans (sepConj_comm _ _))
-
-theorem spatial_ptsTo_carve_mid {baseL addrR sufAddr : BitVec 64} {dqL dqR : Dfrac}
-    {bsL bsR : List (BitVec 8)} {off len sufOff : Nat}
-    (haddr : baseL + BitVec.ofNat 64 off = addrR) (hdq : dqL = dqR)
-    (hsufOff : off + len = sufOff) (hsuf : baseL + BitVec.ofNat 64 sufOff = sufAddr)
-    (hle : sufOff ≤ bsL.length) (hbs : (bsL.drop off).take len = bsR) :
-    ptsTo baseL dqL bsL ⊢ (ptsTo addrR dqR bsR ∗
-      (ptsTo baseL dqL (bsL.take off) ∗ ptsTo sufAddr dqL (bsL.drop sufOff))) := by
-  subst haddr; subst hdq; subst hsufOff; subst hsuf; subst hbs
-  refine Entails.trans (extract_pers (ptsTo_length_le baseL dqL bsL)) ?_
-  refine pure_sepConj_elim_left fun h64 => ?_
-  have hoff : off ≤ bsL.length := by omega
-  have hdrop64 : (bsL.drop off).length ≤ 2 ^ 64 := by rw [List.length_drop]; omega
-  have hlen_rem : len ≤ (bsL.drop off).length := by rw [List.length_drop]; omega
-  have hsplit : ptsTo baseL dqL bsL =
-      (ptsTo baseL dqL (bsL.take off) ∗
-        ptsTo (baseL + BitVec.ofNat 64 off) dqL ((bsL.drop off).take len) ∗
-        ptsTo (baseL + BitVec.ofNat 64 (off + len)) dqL (bsL.drop (off + len))) := by
-    rw [spatial_ptsTo_split_at hoff h64, spatial_ptsTo_split_at hlen_rem hdrop64,
-      List.drop_drop, BitVec.add_assoc, BitVec.ofNat_add]
-  exact Entails.of_eq (hsplit.trans (sepConj_left_comm _ _ _))
-
-theorem spatial_ptsToUninit_whole_eq {baseL addrR : BitVec 64} {capL lenR : Nat}
-    (haddr : baseL = addrR) (hlen : capL = lenR) :
-    ptsToUninit baseL capL ⊢ ptsToUninit addrR lenR := by
-  subst haddr; subst hlen
-  exact Entails.rfl
-
-theorem spatial_ptsToUninit_carve_prefix {baseL addrR sufAddr : BitVec 64}
-    {capL len remCap : Nat}
-    (haddr : baseL = addrR) (hsuf : baseL + BitVec.ofNat 64 len = sufAddr)
-    (hle : len ≤ capL) (hrem : capL - len = remCap) :
-    ptsToUninit baseL capL ⊢ (ptsToUninit addrR len ∗ ptsToUninit sufAddr remCap) := by
-  subst haddr; subst hsuf; subst hrem
-  refine Entails.trans (extract_pers (ptsToUninit_length_le baseL capL)) ?_
-  refine pure_sepConj_elim_left fun h64 => ?_
-  have hsum : len + (capL - len) = capL := Nat.add_sub_of_le hle
-  have h264 : len + (capL - len) ≤ 2 ^ 64 := by omega
-  have heq := ptsToUninit_add (addr := baseL) h264
-  rw [hsum] at heq
-  exact Entails.of_eq heq
-
-theorem spatial_ptsToUninit_carve_suffix {baseL addrR : BitVec 64} {capL off len : Nat}
-    (haddr : baseL + BitVec.ofNat 64 off = addrR) (heq : off + len = capL) :
-    ptsToUninit baseL capL ⊢ (ptsToUninit addrR len ∗ ptsToUninit baseL off) := by
-  subst haddr; subst heq
-  refine Entails.trans (extract_pers (ptsToUninit_length_le baseL (off + len))) ?_
-  exact pure_sepConj_elim_left fun h64 =>
-    Entails.of_eq ((ptsToUninit_add h64).trans (sepConj_comm _ _))
-
-theorem spatial_ptsToUninit_carve_mid {baseL addrR sufAddr : BitVec 64}
-    {capL off len sufOff remCap : Nat}
-    (haddr : baseL + BitVec.ofNat 64 off = addrR)
-    (hsufOff : off + len = sufOff) (hsuf : baseL + BitVec.ofNat 64 sufOff = sufAddr)
-    (hle : sufOff ≤ capL) (hrem : capL - sufOff = remCap) :
-    ptsToUninit baseL capL ⊢
-      (ptsToUninit addrR len ∗ (ptsToUninit baseL off ∗ ptsToUninit sufAddr remCap)) := by
-  subst haddr; subst hsufOff; subst hsuf; subst hrem
-  refine Entails.trans (extract_pers (ptsToUninit_length_le baseL capL)) ?_
-  refine pure_sepConj_elim_left fun h64 => ?_
-  have hsum1 : (off + len) + (capL - (off + len)) = capL := Nat.add_sub_of_le hle
-  have h1 : (off + len) + (capL - (off + len)) ≤ 2 ^ 64 := by omega
-  have h2 : off + len ≤ 2 ^ 64 := by omega
-  have heq1 := ptsToUninit_add (addr := baseL) h1
-  rw [hsum1] at heq1
-  have heq2 : ptsToUninit baseL capL =
-      (ptsToUninit baseL off ∗
-        ptsToUninit (baseL + BitVec.ofNat 64 off) len ∗
-        ptsToUninit (baseL + BitVec.ofNat 64 (off + len)) (capL - (off + len))) := by
-    rw [heq1, ptsToUninit_add h2, sepConj_assoc]
-  exact Entails.of_eq (heq2.trans (sepConj_left_comm _ _ _))
-
-theorem spatial_ptsTo_bupd_uninit_0 {P Q : SepProp} {addr : BitVec 64}
-    {bs : List (BitVec 8)} {len : Nat}
-    (h : P ⊢ ptsTo addr .full bs) (hlen : bs.length = len)
-    (heqQ : ptsToUninit addr len = Q) :
-    P ⊢ |==> Q := by
-  subst hlen; subst heqQ
-  exact Entails.trans h (ptsTo_uninit_of_full addr bs)
-
-theorem spatial_ptsTo_bupd_uninit_rem {P Q Rem : SepProp} {addr : BitVec 64}
-    {bs : List (BitVec 8)} {len : Nat}
-    (h : P ⊢ (ptsTo addr .full bs ∗ Rem)) (hlen : bs.length = len)
-    (heqQ : ptsToUninit addr len = Q) :
-    P ⊢ |==> (Q ∗ Rem) := by
-  subst hlen; subst heqQ
-  exact Entails.trans h
-    (Entails.trans (sepConj_mono_left Rem (ptsTo_uninit_of_full addr bs)) (bupd_frame_r _ Rem))
-
-theorem spatial_ptsTo_bupd_persist_0 {P Q : SepProp} {addr : BitVec 64} {dq : Dfrac}
-    {bs : List (BitVec 8)}
-    (h : P ⊢ ptsTo addr dq bs) (heqQ : ptsTo addr .discarded bs = Q) :
-    P ⊢ |==> Q := by
-  subst heqQ
-  exact Entails.trans h (ptsTo_persist addr dq bs)
-
-theorem spatial_ptsTo_bupd_persist_rem {P Q Rem : SepProp} {addr : BitVec 64} {dq : Dfrac}
-    {bs : List (BitVec 8)}
-    (h : P ⊢ (ptsTo addr dq bs ∗ Rem)) (heqQ : ptsTo addr .discarded bs = Q) :
-    P ⊢ |==> (Q ∗ Rem) := by
-  subst heqQ
-  exact Entails.trans h
-    (Entails.trans (sepConj_mono_left Rem (ptsTo_persist addr dq bs)) (bupd_frame_r _ Rem))
-
-theorem spatial_carve_match_0 {P mid Q : SepProp} (h : P ⊢ mid) (heq : mid = Q) : P ⊢ Q := by
-  subst heq; exact h
-
-theorem spatial_carve_match_rem {P mid Q Rem : SepProp}
-    (h : P ⊢ (mid ∗ Rem)) (heq : mid = Q) : P ⊢ (Q ∗ Rem) := by
-  subst heq; exact h
 
 theorem spatial_drop_eq_drop_take {bs bsR : List (BitVec 8)} {off len : Nat}
     (heq : off + len = bs.length) (h : (bs.drop off).take len = bsR) :
@@ -311,6 +55,331 @@ theorem spatial_readSlice_congr {bs : List (BitVec 8)} {o1 o2 l1 l2 : Nat}
     (ho : o1 = o2) (hl : l1 = l2) :
     (bs.drop o1).take l1 = (bs.drop o2).take l2 := by
   subst ho; subst hl; rfl
+
+
+/-! ### Multi-Logic `SpatialAlgebra` & Polymorphic Carving/Coalescing Combinators -/
+
+/-- Minimal byte-addressed memory separation-logic algebra extending `SepAlgebra` with
+    initialized (`ptsTo`) and uninitialized (`ptsToUninit`) contiguous byte regions. Any
+    architecture instantiating `SpatialAlgebra` and registering `SpatialOpsNames.ofAlgebra`
+    inherits kernel-checked `SpatialPlanner` sub-slice carving, multi-chunk coalescing,
+    uninit-from-full forgetting, and `Dfrac.discarded` persistence automatically. -/
+structure SpatialAlgebra where
+  sep : SepAlgebra
+  ptsTo : BitVec 64 → Dfrac → List (BitVec 8) → sep.Prop_
+  ptsToUninit : BitVec 64 → Nat → sep.Prop_
+  vaLimit : Nat
+  vaLimit_le : vaLimit ≤ 2 ^ 63
+  ptsTo_append : ∀ {addr : BitVec 64} {q : Dfrac} {bs1 bs2 : List (BitVec 8)},
+    bs1.length + bs2.length ≤ 2 ^ 64 →
+    ptsTo addr q (bs1 ++ bs2) =
+      sep.sepConj (ptsTo addr q bs1) (ptsTo (addr + BitVec.ofNat 64 bs1.length) q bs2)
+  ptsTo_length_le : ∀ (addr : BitVec 64) (q : Dfrac) (bs : List (BitVec 8)),
+    sep.Entails (ptsTo addr q bs) (sep.pure (bs.length ≤ 2 ^ 64))
+  ptsTo_va_bound : ∀ {addr : BitVec 64} {q : Dfrac} {bs : List (BitVec 8)},
+    bs ≠ [] →
+    sep.Entails (ptsTo addr q bs) (sep.pure (addr.toNat + bs.length ≤ vaLimit))
+  ptsToUninit_add : ∀ {addr : BitVec 64} {n m : Nat},
+    n + m ≤ 2 ^ 64 →
+    ptsToUninit addr (n + m) =
+      sep.sepConj (ptsToUninit addr n) (ptsToUninit (addr + BitVec.ofNat 64 n) m)
+  ptsToUninit_length_le : ∀ (addr : BitVec 64) (n : Nat),
+    sep.Entails (ptsToUninit addr n) (sep.pure (n ≤ 2 ^ 64))
+  ptsToUninit_va_bound : ∀ {addr : BitVec 64} {n : Nat},
+    0 < n →
+    sep.Entails (ptsToUninit addr n) (sep.pure (addr.toNat + n ≤ vaLimit))
+  ptsTo_uninit_of_full : ∀ (addr : BitVec 64) (bs : List (BitVec 8)),
+    sep.Entails (ptsTo addr .full bs) (sep.bupd (ptsToUninit addr bs.length))
+  ptsTo_persist : ∀ (addr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8)),
+    sep.Entails (ptsTo addr dq bs) (sep.bupd (ptsTo addr .discarded bs))
+
+/-- Typeclass associating a separation-logic proposition type `Prop_` with its
+    `SpatialAlgebra` instance so `SpatialPlanner` discovers multi-logic spatial
+    combinators automatically via typeclass synthesis. -/
+class HasSpatialAlgebra (Prop_ : Type) where
+  alg : SpatialAlgebra
+
+namespace SpatialAlgebra
+
+private theorem extract_pure (A : SepAlgebra) {P : A.Prop_} {φ : Prop}
+    (h : A.Entails P (A.pure φ)) : A.Entails P (A.sepConj (A.pure φ) P) := by
+  by_cases hφ : φ
+  · exact A.pure_sepConj_intro_left hφ (A.entails_refl P)
+  · have hfalse : A.Entails (A.pure φ) (A.sepConj (A.pure φ) P) := by
+      have h1 : A.Entails (A.sepConj (A.pure φ) A.emp) (A.sepConj (A.pure φ) P) :=
+        A.pure_sepConj_elim_left fun h' => False.elim (hφ h')
+      rwa [A.sepConj_emp] at h1
+    exact A.entails_trans h hfalse
+
+theorem ptsTo_coalesce_entails (sa : SpatialAlgebra) {addr1 addr2 : BitVec 64} {dq : Dfrac}
+    {bs1 bs2 : List (BitVec 8)}
+    (hadj : addr1 + BitVec.ofNat 64 bs1.length = addr2) :
+    sa.sep.Entails (sa.sep.sepConj (sa.ptsTo addr1 dq bs1) (sa.ptsTo addr2 dq bs2))
+      (sa.ptsTo addr1 dq (bs1 ++ bs2)) := by
+  subst hadj
+  by_cases h1 : bs1 = []
+  · subst h1
+    refine sa.sep.entails_trans
+      (sa.sep.sepConj_mono (sa.sep.entails_refl _)
+        (extract_pure sa.sep (sa.ptsTo_length_le _ _ _))) ?_
+    rw [sa.sep.sepConj_comm (sa.ptsTo addr1 dq []), sa.sep.sepConj_assoc]
+    refine sa.sep.pure_sepConj_elim_left fun h2 => ?_
+    rw [sa.sep.sepConj_comm]
+    have h64 : ([] : List (BitVec 8)).length + bs2.length ≤ 2 ^ 64 := by simpa using h2
+    exact sa.sep.entails_of_eq (sa.ptsTo_append h64).symm
+  · by_cases h2 : bs2 = []
+    · subst h2
+      refine sa.sep.entails_trans
+        (sa.sep.sepConj_mono (extract_pure sa.sep (sa.ptsTo_length_le _ _ _))
+          (sa.sep.entails_refl _)) ?_
+      rw [sa.sep.sepConj_assoc]
+      refine sa.sep.pure_sepConj_elim_left fun hlen1 => ?_
+      have h64 : bs1.length + ([] : List (BitVec 8)).length ≤ 2 ^ 64 := by simpa using hlen1
+      exact sa.sep.entails_of_eq (sa.ptsTo_append h64).symm
+    · refine sa.sep.entails_trans
+        (sa.sep.sepConj_mono
+          (extract_pure sa.sep (sa.ptsTo_va_bound h1))
+          (extract_pure sa.sep (sa.ptsTo_va_bound h2))) ?_
+      rw [sa.sep.sepConj_assoc]
+      refine sa.sep.pure_sepConj_elim_left fun hva1 => ?_
+      rw [sa.sep.sepConj_left_comm]
+      refine sa.sep.pure_sepConj_elim_left fun hva2 => ?_
+      have hlim := sa.vaLimit_le
+      have h64 : bs1.length + bs2.length ≤ 2 ^ 64 := by omega
+      exact sa.sep.entails_of_eq (sa.ptsTo_append h64).symm
+
+theorem ptsTo_coalesce_step_eq (sa : SpatialAlgebra) {P A2 : sa.sep.Prop_}
+    {addr1 addr2 : BitVec 64} {dq1 dq2 : Dfrac} {bs1 bs2 : List (BitVec 8)}
+    (h1 : sa.sep.Entails P (sa.ptsTo addr1 dq1 bs1))
+    (ha2 : A2 = sa.ptsTo addr2 dq2 bs2)
+    (hdq : dq2 = dq1)
+    (hadj : addr1 + BitVec.ofNat 64 bs1.length = addr2) :
+    sa.sep.Entails (sa.sep.sepConj P A2) (sa.ptsTo addr1 dq1 (bs1 ++ bs2)) := by
+  subst ha2; subst hdq
+  exact sa.sep.entails_trans (sa.sep.sepConj_mono_left _ h1) (sa.ptsTo_coalesce_entails hadj)
+
+theorem ptsToUninit_coalesce_entails (sa : SpatialAlgebra) {addr1 addr2 : BitVec 64} {m n : Nat}
+    (hadj : addr1 + BitVec.ofNat 64 m = addr2) :
+    sa.sep.Entails (sa.sep.sepConj (sa.ptsToUninit addr1 m) (sa.ptsToUninit addr2 n))
+      (sa.ptsToUninit addr1 (m + n)) := by
+  subst hadj
+  by_cases hm : m = 0
+  · subst hm
+    refine sa.sep.entails_trans
+      (sa.sep.sepConj_mono (sa.sep.entails_refl _)
+        (extract_pure sa.sep (sa.ptsToUninit_length_le _ _))) ?_
+    rw [sa.sep.sepConj_comm (sa.ptsToUninit addr1 0), sa.sep.sepConj_assoc]
+    refine sa.sep.pure_sepConj_elim_left fun h2 => ?_
+    rw [sa.sep.sepConj_comm]
+    have h64 : 0 + n ≤ 2 ^ 64 := by omega
+    exact sa.sep.entails_of_eq (sa.ptsToUninit_add h64).symm
+  · by_cases hn : n = 0
+    · subst hn
+      refine sa.sep.entails_trans
+        (sa.sep.sepConj_mono (extract_pure sa.sep (sa.ptsToUninit_length_le _ _))
+          (sa.sep.entails_refl _)) ?_
+      rw [sa.sep.sepConj_assoc]
+      refine sa.sep.pure_sepConj_elim_left fun h1 => ?_
+      have h64 : m + 0 ≤ 2 ^ 64 := by omega
+      exact sa.sep.entails_of_eq (sa.ptsToUninit_add h64).symm
+    · have hmPos : 0 < m := Nat.pos_of_ne_zero hm
+      have hnPos : 0 < n := Nat.pos_of_ne_zero hn
+      refine sa.sep.entails_trans
+        (sa.sep.sepConj_mono
+          (extract_pure sa.sep (sa.ptsToUninit_va_bound hmPos))
+          (extract_pure sa.sep (sa.ptsToUninit_va_bound hnPos))) ?_
+      rw [sa.sep.sepConj_assoc]
+      refine sa.sep.pure_sepConj_elim_left fun hva1 => ?_
+      rw [sa.sep.sepConj_left_comm]
+      refine sa.sep.pure_sepConj_elim_left fun hva2 => ?_
+      have hlim := sa.vaLimit_le
+      have h64 : m + n ≤ 2 ^ 64 := by omega
+      exact sa.sep.entails_of_eq (sa.ptsToUninit_add h64).symm
+
+theorem ptsToUninit_coalesce_step_eq (sa : SpatialAlgebra) {P A2 : sa.sep.Prop_}
+    {addr1 addr2 : BitVec 64} {m n : Nat}
+    (h1 : sa.sep.Entails P (sa.ptsToUninit addr1 m))
+    (ha2 : A2 = sa.ptsToUninit addr2 n)
+    (hadj : addr1 + BitVec.ofNat 64 m = addr2) :
+    sa.sep.Entails (sa.sep.sepConj P A2) (sa.ptsToUninit addr1 (m + n)) := by
+  subst ha2
+  exact sa.sep.entails_trans (sa.sep.sepConj_mono_left _ h1) (sa.ptsToUninit_coalesce_entails hadj)
+
+theorem spatial_ptsTo_whole_eq (sa : SpatialAlgebra) {baseL addrR : BitVec 64} {dqL dqR : Dfrac}
+    {bsL bsR : List (BitVec 8)}
+    (haddr : baseL = addrR) (hdq : dqL = dqR) (hbs : bsL = bsR) :
+    sa.sep.Entails (sa.ptsTo baseL dqL bsL) (sa.ptsTo addrR dqR bsR) := by
+  subst haddr; subst hdq; subst hbs
+  exact sa.sep.entails_refl _
+
+private theorem spatial_ptsTo_split_at (sa : SpatialAlgebra) {base : BitVec 64} {dq : Dfrac}
+    {bs : List (BitVec 8)} {k : Nat}
+    (hk : k ≤ bs.length) (h64 : bs.length ≤ 2 ^ 64) :
+    sa.ptsTo base dq bs =
+      sa.sep.sepConj (sa.ptsTo base dq (bs.take k))
+        (sa.ptsTo (base + BitVec.ofNat 64 k) dq (bs.drop k)) := by
+  have h1 : (bs.take k).length = k := List.length_take_of_le hk
+  have h2 : (bs.take k).length + (bs.drop k).length ≤ 2 ^ 64 := by
+    rw [h1, List.length_drop]; omega
+  conv => lhs; rw [← List.take_append_drop k bs]
+  rw [sa.ptsTo_append h2, h1]
+
+theorem spatial_ptsTo_carve_prefix (sa : SpatialAlgebra) {baseL addrR sufAddr : BitVec 64}
+    {dqL dqR : Dfrac} {bsL bsR : List (BitVec 8)} {len : Nat}
+    (haddr : baseL = addrR) (hdq : dqL = dqR)
+    (hsuf : baseL + BitVec.ofNat 64 len = sufAddr)
+    (hle : len ≤ bsL.length) (hbs : bsL.take len = bsR) :
+    sa.sep.Entails (sa.ptsTo baseL dqL bsL)
+      (sa.sep.sepConj (sa.ptsTo addrR dqR bsR) (sa.ptsTo sufAddr dqL (bsL.drop len))) := by
+  subst haddr; subst hdq; subst hsuf; subst hbs
+  refine sa.sep.entails_trans (extract_pure sa.sep (sa.ptsTo_length_le baseL dqL bsL)) ?_
+  exact sa.sep.pure_sepConj_elim_left fun h64 =>
+    sa.sep.entails_of_eq (sa.spatial_ptsTo_split_at hle h64)
+
+theorem spatial_ptsTo_carve_suffix (sa : SpatialAlgebra) {baseL addrR : BitVec 64}
+    {dqL dqR : Dfrac} {bsL bsR : List (BitVec 8)} {off : Nat}
+    (haddr : baseL + BitVec.ofNat 64 off = addrR) (hdq : dqL = dqR)
+    (hle : off ≤ bsL.length) (hbs : bsL.drop off = bsR) :
+    sa.sep.Entails (sa.ptsTo baseL dqL bsL)
+      (sa.sep.sepConj (sa.ptsTo addrR dqR bsR) (sa.ptsTo baseL dqL (bsL.take off))) := by
+  subst haddr; subst hdq; subst hbs
+  refine sa.sep.entails_trans (extract_pure sa.sep (sa.ptsTo_length_le baseL dqL bsL)) ?_
+  exact sa.sep.pure_sepConj_elim_left fun h64 =>
+    sa.sep.entails_of_eq ((sa.spatial_ptsTo_split_at hle h64).trans (sa.sep.sepConj_comm _ _))
+
+theorem spatial_ptsTo_carve_mid (sa : SpatialAlgebra) {baseL addrR sufAddr : BitVec 64}
+    {dqL dqR : Dfrac} {bsL bsR : List (BitVec 8)} {off len sufOff : Nat}
+    (haddr : baseL + BitVec.ofNat 64 off = addrR) (hdq : dqL = dqR)
+    (hsufOff : off + len = sufOff) (hsuf : baseL + BitVec.ofNat 64 sufOff = sufAddr)
+    (hle : sufOff ≤ bsL.length) (hbs : (bsL.drop off).take len = bsR) :
+    sa.sep.Entails (sa.ptsTo baseL dqL bsL)
+      (sa.sep.sepConj (sa.ptsTo addrR dqR bsR)
+        (sa.sep.sepConj (sa.ptsTo baseL dqL (bsL.take off))
+          (sa.ptsTo sufAddr dqL (bsL.drop sufOff)))) := by
+  subst haddr; subst hdq; subst hsufOff; subst hsuf; subst hbs
+  refine sa.sep.entails_trans (extract_pure sa.sep (sa.ptsTo_length_le baseL dqL bsL)) ?_
+  refine sa.sep.pure_sepConj_elim_left fun h64 => ?_
+  have hoff : off ≤ bsL.length := by omega
+  have hdrop64 : (bsL.drop off).length ≤ 2 ^ 64 := by rw [List.length_drop]; omega
+  have hlen_rem : len ≤ (bsL.drop off).length := by rw [List.length_drop]; omega
+  have hsplit : sa.ptsTo baseL dqL bsL =
+      sa.sep.sepConj (sa.ptsTo baseL dqL (bsL.take off))
+        (sa.sep.sepConj (sa.ptsTo (baseL + BitVec.ofNat 64 off) dqL ((bsL.drop off).take len))
+          (sa.ptsTo (baseL + BitVec.ofNat 64 (off + len)) dqL (bsL.drop (off + len)))) := by
+    rw [sa.spatial_ptsTo_split_at hoff h64, sa.spatial_ptsTo_split_at hlen_rem hdrop64,
+      List.drop_drop, BitVec.add_assoc, BitVec.ofNat_add]
+  exact sa.sep.entails_of_eq (hsplit.trans (sa.sep.sepConj_left_comm _ _ _))
+
+theorem spatial_ptsToUninit_whole_eq (sa : SpatialAlgebra) {baseL addrR : BitVec 64}
+    {capL lenR : Nat} (haddr : baseL = addrR) (hlen : capL = lenR) :
+    sa.sep.Entails (sa.ptsToUninit baseL capL) (sa.ptsToUninit addrR lenR) := by
+  subst haddr; subst hlen
+  exact sa.sep.entails_refl _
+
+theorem spatial_ptsToUninit_carve_prefix (sa : SpatialAlgebra) {baseL addrR sufAddr : BitVec 64}
+    {capL len remCap : Nat}
+    (haddr : baseL = addrR) (hsuf : baseL + BitVec.ofNat 64 len = sufAddr)
+    (hle : len ≤ capL) (hrem : capL - len = remCap) :
+    sa.sep.Entails (sa.ptsToUninit baseL capL)
+      (sa.sep.sepConj (sa.ptsToUninit addrR len) (sa.ptsToUninit sufAddr remCap)) := by
+  subst haddr; subst hsuf; subst hrem
+  refine sa.sep.entails_trans (extract_pure sa.sep (sa.ptsToUninit_length_le baseL capL)) ?_
+  refine sa.sep.pure_sepConj_elim_left fun h64 => ?_
+  have hsum : len + (capL - len) = capL := Nat.add_sub_of_le hle
+  have h264 : len + (capL - len) ≤ 2 ^ 64 := by omega
+  have heq := sa.ptsToUninit_add (addr := baseL) h264
+  rw [hsum] at heq
+  exact sa.sep.entails_of_eq heq
+
+theorem spatial_ptsToUninit_carve_suffix (sa : SpatialAlgebra) {baseL addrR : BitVec 64}
+    {capL off len : Nat}
+    (haddr : baseL + BitVec.ofNat 64 off = addrR) (heq : off + len = capL) :
+    sa.sep.Entails (sa.ptsToUninit baseL capL)
+      (sa.sep.sepConj (sa.ptsToUninit addrR len) (sa.ptsToUninit baseL off)) := by
+  subst haddr; subst heq
+  refine sa.sep.entails_trans (extract_pure sa.sep (sa.ptsToUninit_length_le baseL (off + len))) ?_
+  exact sa.sep.pure_sepConj_elim_left fun h64 =>
+    sa.sep.entails_of_eq ((sa.ptsToUninit_add h64).trans (sa.sep.sepConj_comm _ _))
+
+theorem spatial_ptsToUninit_carve_mid (sa : SpatialAlgebra) {baseL addrR sufAddr : BitVec 64}
+    {capL off len sufOff remCap : Nat}
+    (haddr : baseL + BitVec.ofNat 64 off = addrR)
+    (hsufOff : off + len = sufOff) (hsuf : baseL + BitVec.ofNat 64 sufOff = sufAddr)
+    (hle : sufOff ≤ capL) (hrem : capL - sufOff = remCap) :
+    sa.sep.Entails (sa.ptsToUninit baseL capL)
+      (sa.sep.sepConj (sa.ptsToUninit addrR len)
+        (sa.sep.sepConj (sa.ptsToUninit baseL off) (sa.ptsToUninit sufAddr remCap))) := by
+  subst haddr; subst hsufOff; subst hsuf; subst hrem
+  refine sa.sep.entails_trans (extract_pure sa.sep (sa.ptsToUninit_length_le baseL capL)) ?_
+  refine sa.sep.pure_sepConj_elim_left fun h64 => ?_
+  have hsum1 : (off + len) + (capL - (off + len)) = capL := Nat.add_sub_of_le hle
+  have h1 : (off + len) + (capL - (off + len)) ≤ 2 ^ 64 := by omega
+  have h2 : off + len ≤ 2 ^ 64 := by omega
+  have heq1 := sa.ptsToUninit_add (addr := baseL) h1
+  rw [hsum1] at heq1
+  have heq2 : sa.ptsToUninit baseL capL =
+      sa.sep.sepConj (sa.ptsToUninit baseL off)
+        (sa.sep.sepConj (sa.ptsToUninit (baseL + BitVec.ofNat 64 off) len)
+          (sa.ptsToUninit (baseL + BitVec.ofNat 64 (off + len)) (capL - (off + len)))) := by
+    rw [heq1, sa.ptsToUninit_add h2, sa.sep.sepConj_assoc]
+  exact sa.sep.entails_of_eq (heq2.trans (sa.sep.sepConj_left_comm _ _ _))
+
+theorem spatial_ptsTo_bupd_uninit_0 (sa : SpatialAlgebra) {P Q : sa.sep.Prop_}
+    {addr : BitVec 64} {bs : List (BitVec 8)} {len : Nat}
+    (h : sa.sep.Entails P (sa.ptsTo addr .full bs)) (hlen : bs.length = len)
+    (heqQ : sa.ptsToUninit addr len = Q) :
+    sa.sep.Entails P (sa.sep.bupd Q) := by
+  subst hlen; subst heqQ
+  exact sa.sep.entails_trans h (sa.ptsTo_uninit_of_full addr bs)
+
+theorem spatial_ptsTo_bupd_uninit_rem (sa : SpatialAlgebra) {P Q Rem : sa.sep.Prop_}
+    {addr : BitVec 64} {bs : List (BitVec 8)} {len : Nat}
+    (h : sa.sep.Entails P (sa.sep.sepConj (sa.ptsTo addr .full bs) Rem)) (hlen : bs.length = len)
+    (heqQ : sa.ptsToUninit addr len = Q) :
+    sa.sep.Entails P (sa.sep.bupd (sa.sep.sepConj Q Rem)) := by
+  subst hlen; subst heqQ
+  exact sa.sep.entails_trans h
+    (sa.sep.entails_trans
+      (sa.sep.sepConj_mono_left Rem (sa.ptsTo_uninit_of_full addr bs))
+      (sa.sep.bupd_frame_r _ Rem))
+
+theorem spatial_ptsTo_bupd_persist_0 (sa : SpatialAlgebra) {P Q : sa.sep.Prop_}
+    {addr : BitVec 64} {dq : Dfrac} {bs : List (BitVec 8)}
+    (h : sa.sep.Entails P (sa.ptsTo addr dq bs)) (heqQ : sa.ptsTo addr .discarded bs = Q) :
+    sa.sep.Entails P (sa.sep.bupd Q) := by
+  subst heqQ
+  exact sa.sep.entails_trans h (sa.ptsTo_persist addr dq bs)
+
+theorem spatial_ptsTo_bupd_persist_rem (sa : SpatialAlgebra) {P Q Rem : sa.sep.Prop_}
+    {addr : BitVec 64} {dq : Dfrac} {bs : List (BitVec 8)}
+    (h : sa.sep.Entails P (sa.sep.sepConj (sa.ptsTo addr dq bs) Rem))
+    (heqQ : sa.ptsTo addr .discarded bs = Q) :
+    sa.sep.Entails P (sa.sep.bupd (sa.sep.sepConj Q Rem)) := by
+  subst heqQ
+  exact sa.sep.entails_trans h
+    (sa.sep.entails_trans
+      (sa.sep.sepConj_mono_left Rem (sa.ptsTo_persist addr dq bs))
+      (sa.sep.bupd_frame_r _ Rem))
+
+theorem spatial_carve_match_0 (sa : SpatialAlgebra) {P mid Q : sa.sep.Prop_}
+    (h : sa.sep.Entails P mid) (heq : mid = Q) : sa.sep.Entails P Q := by
+  subst heq; exact h
+
+theorem spatial_carve_match_rem (sa : SpatialAlgebra) {P mid Q Rem : sa.sep.Prop_}
+    (h : sa.sep.Entails P (sa.sep.sepConj mid Rem)) (heq : mid = Q) :
+    sa.sep.Entails P (sa.sep.sepConj Q Rem) := by
+  subst heq; exact h
+
+theorem spatial_carve_drop_rem_plain (sa : SpatialAlgebra) {P Q Rem : sa.sep.Prop_}
+    (h : sa.sep.Entails P (sa.sep.sepConj Q Rem)) : sa.sep.Entails P Q :=
+  sa.sep.entails_trans h (sa.sep.sepConj_elim_left Q Rem)
+
+theorem spatial_carve_drop_rem_bupd (sa : SpatialAlgebra) {P Q Rem : sa.sep.Prop_}
+    (h : sa.sep.Entails P (sa.sep.bupd (sa.sep.sepConj Q Rem))) :
+    sa.sep.Entails P (sa.sep.bupd Q) :=
+  sa.sep.entails_trans h (sa.sep.bupd_mono (sa.sep.sepConj_elim_left Q Rem))
+
+end SpatialAlgebra
 
 end AtomSep
 
@@ -364,6 +433,129 @@ structure SpatialPlan where
   prefixZero : Bool
   suffixZero : Bool
   deriving Repr, Inhabited
+
+/-! ### Multi-Logic `SpatialOpsNames` Registry -/
+
+/-- Descriptor of separation-logic and spatial-memory proof combinators for `SpatialPlanner`.
+    When `sepAlg?` / `spatialAlg?` are `none` (`carbonSpatialOps`), direct `Carbon.*`
+    combinators are applied with zero projection overhead. When `some algConst` (built via
+    `SpatialOpsNames.ofAlgebra`), polymorphic `SepAlgebra.*` / `SpatialAlgebra.*` combinators
+    are applied to `algConst`, enabling full `SpatialPlanner` sub-slice carving, multi-chunk
+    coalescing, uninit-from-full forgetting, and `Dfrac.discarded` persistence on any logic. -/
+structure SpatialOpsNames where
+  sepAlg? : Option Name := none
+  spatialAlg? : Option Name := none
+  propTy : Name
+  sepConj : Name
+  ptsTo : Name
+  ptsToUninit : Name
+  entailsOfEq : Name
+  entailsTrans : Name
+  bupdOfPlain : Name
+  ptsToCoalesceStepEq : Name
+  ptsToUninitCoalesceStepEq : Name
+  ptsToWholeEq : Name
+  ptsToCarvePrefix : Name
+  ptsToCarveSuffix : Name
+  ptsToCarveMid : Name
+  ptsToUninitWholeEq : Name
+  ptsToUninitCarvePrefix : Name
+  ptsToUninitCarveSuffix : Name
+  ptsToUninitCarveMid : Name
+  ptsToBupdUninit0 : Name
+  ptsToBupdUninitRem : Name
+  ptsToBupdPersist0 : Name
+  ptsToBupdPersistRem : Name
+  carveMatch0 : Name
+  carveMatchRem : Name
+  carveDropRemPlain : Name
+  carveDropRemBupd : Name
+  /-- Optional ARM64-specific `Reaches` post-`regsOwn` adjacent `ptsTo`-pair coalescing helper
+      (`none` on architectures without a matching `Reaches` rule). -/
+  reachesCoalescePtsToPairAfterRegs? : Option Name := none
+  deriving Inhabited, BEq
+
+@[inline] def SpatialOpsNames.mkSepComb (sops : SpatialOpsNames) (nm : Name) : Expr :=
+  match sops.sepAlg? with
+  | some algNm => mkApp (mkConst nm) (mkConst algNm)
+  | none => mkConst nm
+
+@[inline] def SpatialOpsNames.mkSpatialComb (sops : SpatialOpsNames) (nm : Name) : Expr :=
+  match sops.spatialAlg? with
+  | some algNm => mkApp (mkConst nm) (mkConst algNm)
+  | none => mkConst nm
+
+/-- Build a `SpatialOpsNames` descriptor backed by `SepAlgebra` and `SpatialAlgebra`
+    without per-logic carving/coalescing combinator boilerplate. -/
+def SpatialOpsNames.ofAlgebra
+    (sepAlgConst spatialAlgConst propTy sepConj ptsTo ptsToUninit : Name)
+    (reachesCoalescePtsToPairAfterRegs? : Option Name := none) : SpatialOpsNames := {
+  sepAlg? := some sepAlgConst
+  spatialAlg? := some spatialAlgConst
+  propTy, sepConj, ptsTo, ptsToUninit
+  entailsOfEq := ``SepAlgebra.entails_of_eq
+  entailsTrans := ``SepAlgebra.entails_trans
+  bupdOfPlain := ``SepAlgebra.sepTree_bupd_of_plain
+  ptsToCoalesceStepEq := ``SpatialAlgebra.ptsTo_coalesce_step_eq
+  ptsToUninitCoalesceStepEq := ``SpatialAlgebra.ptsToUninit_coalesce_step_eq
+  ptsToWholeEq := ``SpatialAlgebra.spatial_ptsTo_whole_eq
+  ptsToCarvePrefix := ``SpatialAlgebra.spatial_ptsTo_carve_prefix
+  ptsToCarveSuffix := ``SpatialAlgebra.spatial_ptsTo_carve_suffix
+  ptsToCarveMid := ``SpatialAlgebra.spatial_ptsTo_carve_mid
+  ptsToUninitWholeEq := ``SpatialAlgebra.spatial_ptsToUninit_whole_eq
+  ptsToUninitCarvePrefix := ``SpatialAlgebra.spatial_ptsToUninit_carve_prefix
+  ptsToUninitCarveSuffix := ``SpatialAlgebra.spatial_ptsToUninit_carve_suffix
+  ptsToUninitCarveMid := ``SpatialAlgebra.spatial_ptsToUninit_carve_mid
+  ptsToBupdUninit0 := ``SpatialAlgebra.spatial_ptsTo_bupd_uninit_0
+  ptsToBupdUninitRem := ``SpatialAlgebra.spatial_ptsTo_bupd_uninit_rem
+  ptsToBupdPersist0 := ``SpatialAlgebra.spatial_ptsTo_bupd_persist_0
+  ptsToBupdPersistRem := ``SpatialAlgebra.spatial_ptsTo_bupd_persist_rem
+  carveMatch0 := ``SpatialAlgebra.spatial_carve_match_0
+  carveMatchRem := ``SpatialAlgebra.spatial_carve_match_rem
+  carveDropRemPlain := ``SpatialAlgebra.spatial_carve_drop_rem_plain
+  carveDropRemBupd := ``SpatialAlgebra.spatial_carve_drop_rem_bupd
+  reachesCoalescePtsToPairAfterRegs?
+}
+
+
+/-- Persistent environment extension storing registered `SpatialOpsNames` descriptors. -/
+initialize spatialOpsExt : SimplePersistentEnvExtension SpatialOpsNames (Array SpatialOpsNames) ←
+  registerSimplePersistentEnvExtension {
+    addImportedFn := fun arr => arr.foldl (init := #[]) fun acc entries => acc ++ entries
+    addEntryFn := fun acc entry =>
+      match acc.findIdx? (fun x => x.propTy == entry.propTy) with
+      | some idx => acc.set! idx entry
+      | none => acc.push entry
+  }
+
+/-- Register a `SpatialOpsNames` descriptor for `sops.propTy`. -/
+def registerSpatialOps (sops : SpatialOpsNames) : CoreM Unit :=
+  modifyEnv (spatialOpsExt.addEntry · sops)
+
+/-- Look up the `SpatialOpsNames` descriptor for `ops` (checking `spatialOpsExt` first, then
+    synthesizing via `AtomSep.HasSpatialAlgebra` for any `SepAlgebra`-backed logic). -/
+def findSpatialOps? (ops : SepOpsNames) : MetaM (Option SpatialOpsNames) := do
+  let registered := spatialOpsExt.getState (← getEnv)
+  if let some sops := registered.find? (fun x => x.propTy == ops.propTy) then
+    return some sops
+  let some sepAlgNm := ops.alg? | return none
+  let some ptsNm := ops.ptsTo? | return none
+  let some uninitNm := ops.ptsToUninit? | return none
+  let instTy := mkApp (mkConst ``HasSpatialAlgebra) (mkConst ops.propTy)
+  let some inst ← try synthInstance? instTy catch _ => Pure.pure none | return none
+  let instC := inst.cleanupAnnotations
+  let algNm? : Option Name ← do
+    if let some instNm := instC.constName? then
+      if let some (.defnInfo d) := (← getEnv).find? instNm then
+        let val := d.value.cleanupAnnotations
+        if val.isAppOfArity ``HasSpatialAlgebra.mk 2 then
+          Pure.pure (val.getArg! 1).cleanupAnnotations.constName?
+        else
+          Pure.pure none
+      else Pure.pure none
+    else Pure.pure none
+  let some algNm := algNm? | return none
+  return some (SpatialOpsNames.ofAlgebra sepAlgNm algNm ops.propTy ops.sepConj ptsNm uninitNm)
 
 /-! ## 3. Shared Expression & `Dfrac` Tag Helpers -/
 
@@ -577,10 +769,10 @@ private partial def encByteListLen (bs : Expr) : SpEncM String := do
     | _, _ => return s!"(+ {a} {b})"
   if c.isAppOfArity ``List.replicate 3 then
     return ← encNat (c.getArg! 1)
-  if c.isAppOfArity ``Arm64.leBytes16 1 then return "2"
-  if c.isAppOfArity ``Arm64.leBytes32 1 then return "4"
-  if c.isAppOfArity ``Arm64.leBytes64 1 then return "8"
-  if c.isAppOfArity ``Arm64.leBytes128 1 then return "16"
+  if c.isAppOfArity ``AsmCore.leBytes16 1 then return "2"
+  if c.isAppOfArity ``AsmCore.leBytes32 1 then return "4"
+  if c.isAppOfArity ``AsmCore.leBytes64 1 then return "8"
+  if c.isAppOfArity ``AsmCore.leBytes128 1 then return "16"
   if c.isAppOfArity ``List.take 3 then
     let k ← encNat (c.getArg! 1)
     let l ← encByteListLen (c.getArg! 2)
@@ -1476,27 +1668,28 @@ def resolvePlanOffset? (mergedBase dstBase : Expr) (plan : SpatialPlan)
     `(origAtom, addr, dq, bs)`. Returns `(P_chain, base0, dq0, mergedBs, hCoal)` where
     `P_chain` is left-associated `((a_0 ∗ a_1) ∗ ...)` and
     `hCoal : P_chain ⊢ ptsTo base0 dq0 mergedBs`. -/
-def coalescePtsToChain? (chunks : Array (Expr × Expr × Expr × Expr)) :
+def coalescePtsToChainOps? (chunks : Array (Expr × Expr × Expr × Expr))
+    (sops : SpatialOpsNames) :
     MetaM (Option (Expr × Expr × Expr × Expr × Expr)) := do
   if chunks.isEmpty then return none
   let (orig0, base0, dq0, bs0) := chunks[0]!
-  let pts0 := mkApp3 (mkConst ``ptsTo) base0 dq0 bs0
+  let pts0 := mkApp3 (mkConst sops.ptsTo) base0 dq0 bs0
   let s0 ← saveState
   let heq0 ← try
-    mkExpectedTypeHint (mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``SepProp) pts0)
+    mkExpectedTypeHint (mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst sops.propTy) pts0)
       (← mkEq orig0 pts0)
   catch _ =>
     restoreState s0
     return none
   let mut curP := orig0
   let mut curBs := bs0
-  let mut hCur := mkApp3 (mkConst ``Entails.of_eq) orig0 pts0 heq0
+  let mut hCur := mkApp3 (sops.mkSepComb sops.entailsOfEq) orig0 pts0 heq0
   for i in [1 : chunks.size] do
     let (origI, addrI, dqI, bsI) := chunks[i]!
-    let ptsI := mkApp3 (mkConst ``ptsTo) addrI dqI bsI
+    let ptsI := mkApp3 (mkConst sops.ptsTo) addrI dqI bsI
     let sI ← saveState
     let heqI ← try
-      mkExpectedTypeHint (mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``SepProp) ptsI)
+      mkExpectedTypeHint (mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst sops.propTy) ptsI)
         (← mkEq origI ptsI)
     catch _ =>
       restoreState sI
@@ -1511,45 +1704,46 @@ def coalescePtsToChain? (chunks : Array (Expr × Expr × Expr × Expr)) :
     let some hdq := hdq? | return none
     let adjProp := mkBv64EqExpr (mkBv64AddExpr base0 (mkBv64OfNatExpr (mkByteListLenExpr curBs))) addrI
     let some hadj ← proveSpatialBvProp? adjProp | return none
-    hCur := mkAppN (mkConst ``ptsTo_coalesce_step_eq)
+    hCur := mkAppN (sops.mkSpatialComb sops.ptsToCoalesceStepEq)
       #[curP, origI, base0, addrI, dq0, dqI, curBs, bsI, hCur, heqI, hdq, hadj]
-    curP := mkApp2 (mkConst ``sepConj) curP origI
+    curP := mkApp2 (mkConst sops.sepConj) curP origI
     curBs ← mkByteListAppendExpr curBs bsI
   return some (curP, base0, dq0, curBs, hCur)
 
 /-- Kernel-checked multi-chunk coalescing of `k ≥ 1` adjacent `ptsToUninit` atoms
     `(origAtom, addr, len)`. Returns `(P_chain, base0, totalLen, hCoal)` where
     `hCoal : P_chain ⊢ ptsToUninit base0 totalLen`. -/
-def coalescePtsToUninitChain? (chunks : Array (Expr × Expr × Expr)) :
+def coalescePtsToUninitChainOps? (chunks : Array (Expr × Expr × Expr))
+    (sops : SpatialOpsNames) :
     MetaM (Option (Expr × Expr × Expr × Expr)) := do
   if chunks.isEmpty then return none
   let (orig0, base0, len0) := chunks[0]!
-  let u0 := mkApp2 (mkConst ``ptsToUninit) base0 len0
+  let u0 := mkApp2 (mkConst sops.ptsToUninit) base0 len0
   let s0 ← saveState
   let heq0 ← try
-    mkExpectedTypeHint (mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``SepProp) u0)
+    mkExpectedTypeHint (mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst sops.propTy) u0)
       (← mkEq orig0 u0)
   catch _ =>
     restoreState s0
     return none
   let mut curP := orig0
   let mut curLen := len0
-  let mut hCur := mkApp3 (mkConst ``Entails.of_eq) orig0 u0 heq0
+  let mut hCur := mkApp3 (sops.mkSepComb sops.entailsOfEq) orig0 u0 heq0
   for i in [1 : chunks.size] do
     let (origI, addrI, lenI) := chunks[i]!
-    let uI := mkApp2 (mkConst ``ptsToUninit) addrI lenI
+    let uI := mkApp2 (mkConst sops.ptsToUninit) addrI lenI
     let sI ← saveState
     let heqI ← try
-      mkExpectedTypeHint (mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``SepProp) uI)
+      mkExpectedTypeHint (mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst sops.propTy) uI)
         (← mkEq origI uI)
     catch _ =>
       restoreState sI
       return none
     let adjProp := mkBv64EqExpr (mkBv64AddExpr base0 (mkBv64OfNatExpr curLen)) addrI
     let some hadj ← proveSpatialBvProp? adjProp | return none
-    hCur := mkAppN (mkConst ``ptsToUninit_coalesce_step_eq)
+    hCur := mkAppN (sops.mkSpatialComb sops.ptsToUninitCoalesceStepEq)
       #[curP, origI, base0, addrI, curLen, lenI, hCur, heqI, hadj]
-    curP := mkApp2 (mkConst ``sepConj) curP origI
+    curP := mkApp2 (mkConst sops.sepConj) curP origI
     curLen := mkNatAddExpr curLen lenI
   return some (curP, base0, curLen, hCur)
 
@@ -1575,10 +1769,11 @@ private def foldNatSubProof (a b : Expr) : Expr × Expr :=
     source `(P_chain, baseL, dqL, bsL, hCoal : P_chain ⊢ ptsTo baseL dqL bsL)` following `plan`.
     Returns `(qInst, leftovers, hCarve)` where `hCarve` proves `P_chain ⊢ qInst ∗ rem`
     (or `P_chain ⊢ |==> (qInst ∗ rem)` when `isBupd = true`). -/
-def carvePtsToWithPlan? (isBupd : Bool)
+def carvePtsToWithPlanOps? (isBupd : Bool)
     (pChain baseL dqL bsL hCoal : Expr)
     (q dstAddr dstDq dstBs : Expr) (candLens : Array Expr) (plan : SpatialPlan)
-    (reqLen? : Option Expr := none) :
+    (reqLen? : Option Expr := none)
+    (sops : SpatialOpsNames) :
     MetaM (Option (Expr × Array Expr × Expr)) := do
   let sTop ← saveState
   let dqL ← instantiateMVars dqL
@@ -1615,7 +1810,7 @@ def carvePtsToWithPlan? (isBupd : Bool)
     return none
 
   let mergedLen := mkByteListLenExpr bsL
-  let ptsSrc := mkApp3 (mkConst ``ptsTo) baseL dqL bsL
+  let ptsSrc := mkApp3 (mkConst sops.ptsTo) baseL dqL bsL
   let mut carved? : Option (Expr × Array Expr × Expr) := none
 
   let tryWhole : MetaM (Option (Expr × Array Expr × Expr)) := do
@@ -1628,7 +1823,7 @@ def carvePtsToWithPlan? (isBupd : Bool)
       else proveSpatialByteListEq? bsL dstBs
     let some hbs := hbs? | return none
     let bsRI ← instantiateMVars dstBs
-    let h0 := mkAppN (mkConst ``spatial_ptsTo_whole_eq)
+    let h0 := mkAppN (sops.mkSpatialComb sops.ptsToWholeEq)
       #[baseL, dstAddr, dqL, dqMid, bsL, bsRI, hAddr, hdq, hbs]
     return some (bsRI, #[], h0)
 
@@ -1648,8 +1843,8 @@ def carvePtsToWithPlan? (isBupd : Bool)
           let bsRI ← instantiateMVars dstBs
           let sufAddr := mkBv64AddExpr baseL (mkBv64OfNatExpr lenE)
           let hsuf := mkApp2 (mkConst ``Eq.refl [Level.one]) bv64Ty sufAddr
-          let r1 := mkApp3 (mkConst ``ptsTo) sufAddr dqL (mkByteListDropExpr lenE bsL)
-          let h0 := mkAppN (mkConst ``spatial_ptsTo_carve_prefix)
+          let r1 := mkApp3 (mkConst sops.ptsTo) sufAddr dqL (mkByteListDropExpr lenE bsL)
+          let h0 := mkAppN (sops.mkSpatialComb sops.ptsToCarvePrefix)
             #[baseL, dstAddr, sufAddr, dqL, dqMid, bsL, bsRI, lenE, hAddr, hdq, hsuf, hle, hbs]
           return some (bsRI, #[r1], h0)
     return none
@@ -1678,8 +1873,8 @@ def carvePtsToWithPlan? (isBupd : Bool)
             Pure.pure found?
       if let some hbs := hbs? then
         let bsRI ← instantiateMVars dstBs
-        let r1 := mkApp3 (mkConst ``ptsTo) baseL dqL (mkByteListTakeExpr offE bsL)
-        let h0 := mkAppN (mkConst ``spatial_ptsTo_carve_suffix)
+        let r1 := mkApp3 (mkConst sops.ptsTo) baseL dqL (mkByteListTakeExpr offE bsL)
+        let h0 := mkAppN (sops.mkSpatialComb sops.ptsToCarveSuffix)
           #[baseL, dstAddr, dqL, dqMid, bsL, bsRI, offE, hAddr, hdq, hle, hbs]
         return some (bsRI, #[r1], h0)
     return none
@@ -1701,9 +1896,9 @@ def carvePtsToWithPlan? (isBupd : Bool)
           let bsRI ← instantiateMVars dstBs
           let sufAddr := mkBv64AddExpr baseL (mkBv64OfNatExpr sufOff)
           let hsuf := mkApp2 (mkConst ``Eq.refl [Level.one]) bv64Ty sufAddr
-          let r1 := mkApp3 (mkConst ``ptsTo) baseL dqL (mkByteListTakeExpr offE bsL)
-          let r2 := mkApp3 (mkConst ``ptsTo) sufAddr dqL (mkByteListDropExpr sufOff bsL)
-          let h0 := mkAppN (mkConst ``spatial_ptsTo_carve_mid)
+          let r1 := mkApp3 (mkConst sops.ptsTo) baseL dqL (mkByteListTakeExpr offE bsL)
+          let r2 := mkApp3 (mkConst sops.ptsTo) sufAddr dqL (mkByteListDropExpr sufOff bsL)
+          let h0 := mkAppN (sops.mkSpatialComb sops.ptsToCarveMid)
             #[baseL, dstAddr, sufAddr, dqL, dqMid, bsL, bsRI, offE, lenE, sufOff,
               hAddr, hdq, hsufOff, hsuf, hle, hbs]
           return some (bsRI, #[r1, r2], h0)
@@ -1725,63 +1920,64 @@ def carvePtsToWithPlan? (isBupd : Bool)
     return none
 
   let qInst ← instantiateMVars q
-  let midRaw := mkApp3 (mkConst ``ptsTo) dstAddr dqMid bsRI
+  let midRaw := mkApp3 (mkConst sops.ptsTo) dstAddr dqMid bsRI
   let outBundle :=
     if leftovers.isEmpty then midRaw
-    else if leftovers.size == 1 then mkApp2 (mkConst ``sepConj) midRaw leftovers[0]!
-    else mkApp2 (mkConst ``sepConj) midRaw (mkApp2 (mkConst ``sepConj) leftovers[0]! leftovers[1]!)
-  let hChainToBundle := mkApp5 (mkConst ``Entails.trans) pChain ptsSrc outBundle hCoal hCarveFromPts
+    else if leftovers.size == 1 then mkApp2 (mkConst sops.sepConj) midRaw leftovers[0]!
+    else mkApp2 (mkConst sops.sepConj) midRaw (mkApp2 (mkConst sops.sepConj) leftovers[0]! leftovers[1]!)
+  let hChainToBundle := mkApp5 (sops.mkSepComb sops.entailsTrans) pChain ptsSrc outBundle hCoal hCarveFromPts
 
   if persistMid then
-    let discRaw := mkApp3 (mkConst ``ptsTo) dstAddr (mkConst ``Dfrac.discarded) bsRI
+    let discRaw := mkApp3 (mkConst sops.ptsTo) dstAddr (mkConst ``Dfrac.discarded) bsRI
     let heqQ ← try
-      mkExpectedTypeHint (mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``SepProp) discRaw)
+      mkExpectedTypeHint (mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst sops.propTy) discRaw)
         (← mkEq discRaw qInst)
     catch _ =>
       restoreState sTop
       return none
     if leftovers.isEmpty then
-      let bprf := mkAppN (mkConst ``spatial_ptsTo_bupd_persist_0)
+      let bprf := mkAppN (sops.mkSpatialComb sops.ptsToBupdPersist0)
         #[pChain, qInst, dstAddr, dqMid, bsRI, hChainToBundle, heqQ]
       return some (qInst, #[], bprf)
     else
       let remExpr :=
         if leftovers.size == 1 then leftovers[0]!
-        else mkApp2 (mkConst ``sepConj) leftovers[0]! leftovers[1]!
-      let bprf := mkAppN (mkConst ``spatial_ptsTo_bupd_persist_rem)
+        else mkApp2 (mkConst sops.sepConj) leftovers[0]! leftovers[1]!
+      let bprf := mkAppN (sops.mkSpatialComb sops.ptsToBupdPersistRem)
         #[pChain, qInst, remExpr, dstAddr, dqMid, bsRI, hChainToBundle, heqQ]
       return some (qInst, leftovers, bprf)
   else
     let heqQ ← try
-      mkExpectedTypeHint (mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``SepProp) midRaw)
+      mkExpectedTypeHint (mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst sops.propTy) midRaw)
         (← mkEq midRaw qInst)
     catch _ =>
       restoreState sTop
       return none
     let plainPrf :=
       if leftovers.isEmpty then
-        mkAppN (mkConst ``spatial_carve_match_0) #[pChain, midRaw, qInst, hChainToBundle, heqQ]
+        mkAppN (sops.mkSpatialComb sops.carveMatch0) #[pChain, midRaw, qInst, hChainToBundle, heqQ]
       else
         let remExpr :=
           if leftovers.size == 1 then leftovers[0]!
-          else mkApp2 (mkConst ``sepConj) leftovers[0]! leftovers[1]!
-        mkAppN (mkConst ``spatial_carve_match_rem)
+          else mkApp2 (mkConst sops.sepConj) leftovers[0]! leftovers[1]!
+        mkAppN (sops.mkSpatialComb sops.carveMatchRem)
           #[pChain, midRaw, qInst, remExpr, hChainToBundle, heqQ]
     let finalPrf :=
       if isBupd then
         let rhsOut :=
           if leftovers.isEmpty then qInst
-          else if leftovers.size == 1 then mkApp2 (mkConst ``sepConj) qInst leftovers[0]!
-          else mkApp2 (mkConst ``sepConj) qInst (mkApp2 (mkConst ``sepConj) leftovers[0]! leftovers[1]!)
-        mkApp3 (mkConst ``sepTree_bupd_of_plain) pChain rhsOut plainPrf
+          else if leftovers.size == 1 then mkApp2 (mkConst sops.sepConj) qInst leftovers[0]!
+          else mkApp2 (mkConst sops.sepConj) qInst (mkApp2 (mkConst sops.sepConj) leftovers[0]! leftovers[1]!)
+        mkApp3 (sops.mkSepComb sops.bupdOfPlain) pChain rhsOut plainPrf
       else plainPrf
     return some (qInst, leftovers, finalPrf)
 
 /-- Carve a target `q` (`ptsToUninit dstAddr dstLen`) out of a coalesced `ptsToUninit` source
     `(pChain, baseL, capL, hCoal : pChain ⊢ ptsToUninit baseL capL)` following `plan`. -/
-def carvePtsToUninitWithPlan? (isBupd : Bool)
+def carvePtsToUninitWithPlanOps? (isBupd : Bool)
     (pChain baseL capL hCoal : Expr)
-    (q dstAddr dstLen : Expr) (plan : SpatialPlan) :
+    (q dstAddr dstLen : Expr) (plan : SpatialPlan)
+    (sops : SpatialOpsNames) :
     MetaM (Option (Expr × Array Expr × Expr)) := do
   let sTop ← saveState
   let dstAddr ← instantiateMVars dstAddr
@@ -1789,27 +1985,27 @@ def carvePtsToUninitWithPlan? (isBupd : Bool)
   let some (offE, _offN?, isZeroOff, hAddr) ← resolvePlanOffset? baseL dstAddr plan | do
     restoreState sTop
     return none
-  let uSrc := mkApp2 (mkConst ``ptsToUninit) baseL capL
-  let uDst := mkApp2 (mkConst ``ptsToUninit) dstAddr dstLen
+  let uSrc := mkApp2 (mkConst sops.ptsToUninit) baseL capL
+  let uDst := mkApp2 (mkConst sops.ptsToUninit) dstAddr dstLen
   let mut carved? : Option (Array Expr × Expr) := none
 
   if isZeroOff then
     if let some hEq ← proveSpatialBvProp? (mkNatEqExpr capL dstLen) then
-      let h0 := mkAppN (mkConst ``spatial_ptsToUninit_whole_eq) #[baseL, dstAddr, capL, dstLen, hAddr, hEq]
+      let h0 := mkAppN (sops.mkSpatialComb sops.ptsToUninitWholeEq) #[baseL, dstAddr, capL, dstLen, hAddr, hEq]
       carved? := some (#[], h0)
     else if let some hle ← proveSpatialBvProp? (mkNatLeExpr dstLen capL) then
       let (remCap, hrem) := foldNatSubProof capL dstLen
       let sufAddr := mkBv64AddExpr baseL (mkBv64OfNatExpr dstLen)
       let hsuf := mkApp2 (mkConst ``Eq.refl [Level.one]) bv64Ty sufAddr
-      let r1 := mkApp2 (mkConst ``ptsToUninit) sufAddr remCap
-      let h0 := mkAppN (mkConst ``spatial_ptsToUninit_carve_prefix)
+      let r1 := mkApp2 (mkConst sops.ptsToUninit) sufAddr remCap
+      let h0 := mkAppN (sops.mkSpatialComb sops.ptsToUninitCarvePrefix)
         #[baseL, dstAddr, sufAddr, capL, dstLen, remCap, hAddr, hsuf, hle, hrem]
       carved? := some (#[r1], h0)
   else
     if plan.suffixZero then
       if let some heqEnd ← proveSpatialBvProp? (mkNatEqExpr (mkNatAddExpr offE dstLen) capL) then
-        let r1 := mkApp2 (mkConst ``ptsToUninit) baseL offE
-        let h0 := mkAppN (mkConst ``spatial_ptsToUninit_carve_suffix)
+        let r1 := mkApp2 (mkConst sops.ptsToUninit) baseL offE
+        let h0 := mkAppN (sops.mkSpatialComb sops.ptsToUninitCarveSuffix)
           #[baseL, dstAddr, capL, offE, dstLen, hAddr, heqEnd]
         carved? := some (#[r1], h0)
     if carved?.isNone then
@@ -1818,9 +2014,9 @@ def carvePtsToUninitWithPlan? (isBupd : Bool)
         let (remCap, hrem) := foldNatSubProof capL sufOff
         let sufAddr := mkBv64AddExpr baseL (mkBv64OfNatExpr sufOff)
         let hsuf := mkApp2 (mkConst ``Eq.refl [Level.one]) bv64Ty sufAddr
-        let r1 := mkApp2 (mkConst ``ptsToUninit) baseL offE
-        let r2 := mkApp2 (mkConst ``ptsToUninit) sufAddr remCap
-        let h0 := mkAppN (mkConst ``spatial_ptsToUninit_carve_mid)
+        let r1 := mkApp2 (mkConst sops.ptsToUninit) baseL offE
+        let r2 := mkApp2 (mkConst sops.ptsToUninit) sufAddr remCap
+        let h0 := mkAppN (sops.mkSpatialComb sops.ptsToUninitCarveMid)
           #[baseL, dstAddr, sufAddr, capL, offE, dstLen, sufOff, remCap,
             hAddr, hsufOff, hsuf, hle, hrem]
         carved? := some (#[r1, r2], h0)
@@ -1831,38 +2027,39 @@ def carvePtsToUninitWithPlan? (isBupd : Bool)
   let qInst ← instantiateMVars q
   let outBundle :=
     if leftovers.isEmpty then uDst
-    else if leftovers.size == 1 then mkApp2 (mkConst ``sepConj) uDst leftovers[0]!
-    else mkApp2 (mkConst ``sepConj) uDst (mkApp2 (mkConst ``sepConj) leftovers[0]! leftovers[1]!)
-  let hChain := mkApp5 (mkConst ``Entails.trans) pChain uSrc outBundle hCoal hCarve
+    else if leftovers.size == 1 then mkApp2 (mkConst sops.sepConj) uDst leftovers[0]!
+    else mkApp2 (mkConst sops.sepConj) uDst (mkApp2 (mkConst sops.sepConj) leftovers[0]! leftovers[1]!)
+  let hChain := mkApp5 (sops.mkSepComb sops.entailsTrans) pChain uSrc outBundle hCoal hCarve
   let heqQ ← try
-    mkExpectedTypeHint (mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``SepProp) uDst)
+    mkExpectedTypeHint (mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst sops.propTy) uDst)
       (← mkEq uDst qInst)
   catch _ =>
     restoreState sTop
     return none
   let plainPrf :=
     if leftovers.isEmpty then
-      mkAppN (mkConst ``spatial_carve_match_0) #[pChain, uDst, qInst, hChain, heqQ]
+      mkAppN (sops.mkSpatialComb sops.carveMatch0) #[pChain, uDst, qInst, hChain, heqQ]
     else
       let remExpr :=
         if leftovers.size == 1 then leftovers[0]!
-        else mkApp2 (mkConst ``sepConj) leftovers[0]! leftovers[1]!
-      mkAppN (mkConst ``spatial_carve_match_rem) #[pChain, uDst, qInst, remExpr, hChain, heqQ]
+        else mkApp2 (mkConst sops.sepConj) leftovers[0]! leftovers[1]!
+      mkAppN (sops.mkSpatialComb sops.carveMatchRem) #[pChain, uDst, qInst, remExpr, hChain, heqQ]
   let finalPrf :=
     if isBupd then
       let rhsOut :=
         if leftovers.isEmpty then qInst
-        else if leftovers.size == 1 then mkApp2 (mkConst ``sepConj) qInst leftovers[0]!
-        else mkApp2 (mkConst ``sepConj) qInst (mkApp2 (mkConst ``sepConj) leftovers[0]! leftovers[1]!)
-      mkApp3 (mkConst ``sepTree_bupd_of_plain) pChain rhsOut plainPrf
+        else if leftovers.size == 1 then mkApp2 (mkConst sops.sepConj) qInst leftovers[0]!
+        else mkApp2 (mkConst sops.sepConj) qInst (mkApp2 (mkConst sops.sepConj) leftovers[0]! leftovers[1]!)
+      mkApp3 (sops.mkSepComb sops.bupdOfPlain) pChain rhsOut plainPrf
     else plainPrf
   return some (qInst, leftovers, finalPrf)
 
 /-- Carve a target `q` (`ptsToUninit dstAddr dstLen`) out of a coalesced `ptsTo _ .full _` source
     under `|==>` (`isBupd = true`), keeping prefix/suffix leftovers as `ptsTo _ .full _`. -/
-def carvePtsToUninitFromFullWithPlan?
+def carvePtsToUninitFromFullWithPlanOps?
     (pChain baseL bsL hCoal : Expr)
-    (q dstAddr dstLen : Expr) (plan : SpatialPlan) :
+    (q dstAddr dstLen : Expr) (plan : SpatialPlan)
+    (sops : SpatialOpsNames) :
     MetaM (Option (Expr × Array Expr × Expr)) := do
   let sTop ← saveState
   let dstAddr ← instantiateMVars dstAddr
@@ -1873,13 +2070,13 @@ def carvePtsToUninitFromFullWithPlan?
   let fullDq := mkConst ``Dfrac.full
   let hdq := mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Dfrac) fullDq
   let mergedLen := mkByteListLenExpr bsL
-  let ptsSrc := mkApp3 (mkConst ``ptsTo) baseL fullDq bsL
+  let ptsSrc := mkApp3 (mkConst sops.ptsTo) baseL fullDq bsL
   let mut carved? : Option (Expr × Array Expr × Expr) := none
 
   if isZeroOff then
     if let some hEq ← proveSpatialBvProp? (mkNatEqExpr mergedLen dstLen) then
       let hbs := mkApp2 (mkConst ``Eq.refl [Level.one]) listBv8Ty bsL
-      let h0 := mkAppN (mkConst ``spatial_ptsTo_whole_eq)
+      let h0 := mkAppN (sops.mkSpatialComb sops.ptsToWholeEq)
         #[baseL, dstAddr, fullDq, fullDq, bsL, bsL, hAddr, hdq, hbs]
       carved? := some (bsL, #[], h0)
       let _ := hEq
@@ -1889,8 +2086,8 @@ def carvePtsToUninitFromFullWithPlan?
         let hbs := mkApp2 (mkConst ``Eq.refl [Level.one]) listBv8Ty takeBs
         let sufAddr := mkBv64AddExpr baseL (mkBv64OfNatExpr dstLen)
         let hsuf := mkApp2 (mkConst ``Eq.refl [Level.one]) bv64Ty sufAddr
-        let r1 := mkApp3 (mkConst ``ptsTo) sufAddr fullDq (mkByteListDropExpr dstLen bsL)
-        let h0 := mkAppN (mkConst ``spatial_ptsTo_carve_prefix)
+        let r1 := mkApp3 (mkConst sops.ptsTo) sufAddr fullDq (mkByteListDropExpr dstLen bsL)
+        let h0 := mkAppN (sops.mkSpatialComb sops.ptsToCarvePrefix)
           #[baseL, dstAddr, sufAddr, fullDq, fullDq, bsL, takeBs, dstLen, hAddr, hdq, hsuf, hle, hbs]
         carved? := some (takeBs, #[r1], h0)
   else
@@ -1899,8 +2096,8 @@ def carvePtsToUninitFromFullWithPlan?
         let dropBs := mkByteListDropExpr offE bsL
         if (← proveSpatialBvProp? (mkNatEqExpr (mkByteListLenExpr dropBs) dstLen)).isSome then
           let hbs := mkApp2 (mkConst ``Eq.refl [Level.one]) listBv8Ty dropBs
-          let r1 := mkApp3 (mkConst ``ptsTo) baseL fullDq (mkByteListTakeExpr offE bsL)
-          let h0 := mkAppN (mkConst ``spatial_ptsTo_carve_suffix)
+          let r1 := mkApp3 (mkConst sops.ptsTo) baseL fullDq (mkByteListTakeExpr offE bsL)
+          let h0 := mkAppN (sops.mkSpatialComb sops.ptsToCarveSuffix)
             #[baseL, dstAddr, fullDq, fullDq, bsL, dropBs, offE, hAddr, hdq, hle, hbs]
           carved? := some (dropBs, #[r1], h0)
     if carved?.isNone then
@@ -1910,9 +2107,9 @@ def carvePtsToUninitFromFullWithPlan?
         let hbs := mkApp2 (mkConst ``Eq.refl [Level.one]) listBv8Ty sliceBs
         let sufAddr := mkBv64AddExpr baseL (mkBv64OfNatExpr sufOff)
         let hsuf := mkApp2 (mkConst ``Eq.refl [Level.one]) bv64Ty sufAddr
-        let r1 := mkApp3 (mkConst ``ptsTo) baseL fullDq (mkByteListTakeExpr offE bsL)
-        let r2 := mkApp3 (mkConst ``ptsTo) sufAddr fullDq (mkByteListDropExpr sufOff bsL)
-        let h0 := mkAppN (mkConst ``spatial_ptsTo_carve_mid)
+        let r1 := mkApp3 (mkConst sops.ptsTo) baseL fullDq (mkByteListTakeExpr offE bsL)
+        let r2 := mkApp3 (mkConst sops.ptsTo) sufAddr fullDq (mkByteListDropExpr sufOff bsL)
+        let h0 := mkAppN (sops.mkSpatialComb sops.ptsToCarveMid)
           #[baseL, dstAddr, sufAddr, fullDq, fullDq, bsL, sliceBs, offE, dstLen, sufOff,
             hAddr, hdq, hsufOff, hsuf, hle, hbs]
         carved? := some (sliceBs, #[r1, r2], h0)
@@ -1924,28 +2121,28 @@ def carvePtsToUninitFromFullWithPlan?
     restoreState sTop
     return none
   let qInst ← instantiateMVars q
-  let midPts := mkApp3 (mkConst ``ptsTo) dstAddr fullDq midBs
-  let uDst := mkApp2 (mkConst ``ptsToUninit) dstAddr dstLen
+  let midPts := mkApp3 (mkConst sops.ptsTo) dstAddr fullDq midBs
+  let uDst := mkApp2 (mkConst sops.ptsToUninit) dstAddr dstLen
   let heqQ ← try
-    mkExpectedTypeHint (mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``SepProp) uDst)
+    mkExpectedTypeHint (mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst sops.propTy) uDst)
       (← mkEq uDst qInst)
   catch _ =>
     restoreState sTop
     return none
   let outBundle :=
     if leftovers.isEmpty then midPts
-    else if leftovers.size == 1 then mkApp2 (mkConst ``sepConj) midPts leftovers[0]!
-    else mkApp2 (mkConst ``sepConj) midPts (mkApp2 (mkConst ``sepConj) leftovers[0]! leftovers[1]!)
-  let hChain := mkApp5 (mkConst ``Entails.trans) pChain ptsSrc outBundle hCoal hCarve
+    else if leftovers.size == 1 then mkApp2 (mkConst sops.sepConj) midPts leftovers[0]!
+    else mkApp2 (mkConst sops.sepConj) midPts (mkApp2 (mkConst sops.sepConj) leftovers[0]! leftovers[1]!)
+  let hChain := mkApp5 (sops.mkSepComb sops.entailsTrans) pChain ptsSrc outBundle hCoal hCarve
   if leftovers.isEmpty then
-    let bprf := mkAppN (mkConst ``spatial_ptsTo_bupd_uninit_0)
+    let bprf := mkAppN (sops.mkSpatialComb sops.ptsToBupdUninit0)
       #[pChain, qInst, dstAddr, midBs, dstLen, hChain, hLen, heqQ]
     return some (qInst, #[], bprf)
   else
     let remExpr :=
       if leftovers.size == 1 then leftovers[0]!
-      else mkApp2 (mkConst ``sepConj) leftovers[0]! leftovers[1]!
-    let bprf := mkAppN (mkConst ``spatial_ptsTo_bupd_uninit_rem)
+      else mkApp2 (mkConst sops.sepConj) leftovers[0]! leftovers[1]!
+    let bprf := mkAppN (sops.mkSpatialComb sops.ptsToBupdUninitRem)
       #[pChain, qInst, remExpr, dstAddr, midBs, dstLen, hChain, hLen, heqQ]
     return some (qInst, leftovers, bprf)
 
@@ -1964,7 +2161,7 @@ initialize sideObligMaxMinCache : IO.Ref SideObligMaxMinCache ← IO.mkRef {}
 def getCachedSideObligMaxMinThms : MetaM SimpTheorems := do
   let env0 ← getEnv
   let cur ← sideObligMaxMinCache.get
-  if cur.auxDeps.all (fun nm => env0.contains nm) then
+  if cur.auxDeps.all (fun nm => env0.containsOnBranch nm) then
     if let some thms := cur.thms? then
       return thms
   let mut thms : SimpTheorems := {}
@@ -1973,7 +2170,7 @@ def getCachedSideObligMaxMinThms : MetaM SimpTheorems := do
     let entries ← Lean.Meta.mkSimpTheoremFromConst nm (post := true) (inv := false) (prio := eval_prio default)
     for st in entries do
       for c in st.proof.getUsedConstants do
-        if !env0.contains c && !auxDeps.contains c then
+        if !env0.isImportedConst c && !auxDeps.contains c then
           auxDeps := auxDeps.push c
       thms := thms.addSimpTheorem st
   sideObligMaxMinCache.set { auxDeps := auxDeps, thms? := some thms }

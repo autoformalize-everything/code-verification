@@ -10,25 +10,122 @@ limitations under the License.
 module
 
 public import ProofLib.Logic.World
+public import ProofLib.Logic.HoareCore
 public import ProofLib.BV.EvalPure
 
 /-!
 # Instruction-Level Hoare Combinators & Pure-Evaluator Bridge (`ProofLib.Logic.Hoare`)
 
 - **Layer / Role**: Untrusted proof infrastructure (`ProofLib:Proof`, zero `Iris` imports).
-- **Purpose**: Connects `ProofLib.BV.EvalPure` (`evalPureInstr?_sound`) and the primitive step
-  rules of `ProofLib.Logic.Core` into ergonomic `Reaches` and single-exit `ReachesAt` combinators,
-  including persistent-code-context continuation rules (`step_pure_in_ctx`, `step_mem_read_in_ctx`,
+- **Purpose**: Specializes the architecture-neutral Hoare combinators from `ProofLib.Logic.HoareCore`
+  to AArch64 (`SepProp`, `Reaches`, `MachineRegs`) and connects `ProofLib.BV.EvalPure`
+  (`evalPureInstr?_sound`) and the primitive AArch64 step rules of `ProofLib.Logic.Core` into
+  ergonomic `Reaches` and single-exit `ReachesAt` combinators, including persistent-code-context
+  continuation rules (`step_pure_in_ctx`, `step_mem_read_in_ctx`, `step_mem_read_uninit_in_ctx`,
   `step_mem_write_ptsTo_in_ctx`, `step_mem_write_uninit_in_ctx`, `step_mrs_tpidr_in_ctx`,
   `step_msr_tpidr_in_ctx`) and conditional-branch splitting (`branch_bool`).
 -/
 
 public section
 
+set_option autoImplicit false
+
 namespace AtomSep
 
 open Arm64
 open Arm64.Process
+
+/-- Local `IpmLogic` view of sealed AArch64 `SepProp` (kept non-instance so `ProofLib.IPM.Arm64`
+    remains the sole global `IpmLogic SepProp` instance). -/
+@[reducible] private def hoareIpmLogic : AtomSep.IPM.IpmLogic SepProp where
+  Entails := Entails
+  emp := emp
+  pure := pure
+  sepConj := sepConj
+  sepImp := sepImp
+  sepAnd := sepAnd
+  sepOr := sepOr
+  pers := pers
+  bupd := bupd
+  sepExistsT := fun Φ => sepExists Φ
+  sepForallT := fun Φ => sepForall Φ
+  Persistent := SepPersistent
+  ptsTo := ptsTo
+  ptsToUninit := ptsToUninit
+  entails_refl := Entails.refl
+  entails_trans := Entails.trans
+  entails_antisymm := Entails.antisymm
+  sepConj_assoc := sepConj_assoc
+  sepConj_comm := sepConj_comm
+  emp_sepConj := emp_sepConj
+  sepConj_mono := sepConj_mono
+  sepConj_elim_left := sepConj_elim_left
+  pure_true := pure_true
+  pure_intro := pure_intro
+  pure_elim := pure_elim
+  pure_sepConj_elim_left := pure_sepConj_elim_left
+  pure_sepConj_intro_left := pure_sepConj_intro_left
+  assert_pure_left := assert_pure_left
+  sepImp_intro := sepImp_intro
+  sepImp_elim := sepImp_elim
+  sepAnd_intro := sepAnd_intro
+  sepAnd_elim_left := sepAnd_elim_left
+  sepAnd_elim_right := sepAnd_elim_right
+  sepOr_intro_left := sepOr_intro_left
+  sepOr_intro_right := sepOr_intro_right
+  sepOr_elim := sepOr_elim
+  sepOr_sepConj_left := sepOr_sepConj_left
+  sepOr_sepConj_right := sepOr_sepConj_right
+  sepExistsT_intro := fun Φ x => sepExists_intro Φ x
+  sepExistsT_elim := fun h => sepExists_elim h
+  sepExistsT_sepConj_left := fun Φ Q => sepExists_sepConj_left Φ Q
+  sepForallT_intro := fun h => sepForall_intro h
+  sepForallT_elim := fun Φ x => sepForall_elim Φ x
+  pers_elim := pers_elim
+  pers_mono := pers_mono
+  pers_idem := pers_idem
+  pers_emp := pers_emp
+  pers_pure := pers_pure
+  pers_sepConj := pers_sepConj
+  pers_dup_box := pers_dup_box
+  pers_eq_self := fun P h => @pers_eq_self P h
+  persistent_of_pers_eq := fun _ h => ⟨Entails.of_eq h.symm⟩
+  bupd_intro := bupd_intro
+  bupd_mono := bupd_mono
+  bupd_idemp := fun P => Entails.of_eq (bupd_trans P)
+  bupd_frame_r := bupd_frame_r
+  bupd_sepConj := bupd_sepConj
+  ptsTo_nil := ptsTo_nil
+  ptsTo_append := ptsTo_append
+  ptsTo_length_le := ptsTo_length_le
+  ptsToUninit_zero := ptsToUninit_zero
+  ptsToUninit_add := ptsToUninit_add
+  ptsToUninit_length_le := ptsToUninit_length_le
+  vaLimit := Arm64.USER_VA_LIMIT
+  vaLimit_lt := by decide
+  ptsTo_va_bound := ptsTo_va_bound
+  ptsToUninit_va_bound := ptsToUninit_va_bound
+  ptsTo_uninit_of_full := ptsTo_uninit_of_full
+  ptsTo_persist := ptsTo_persist
+  ptsTo_discarded_pers := fun _ _ => by infer_instance
+
+/-- Local `ExecHoareArch` record for AArch64 `SepProp` / `Reaches`. -/
+@[reducible] private def arm64ExecHoareArch : @ExecHoareArch SepProp hoareIpmLogic :=
+  letI := hoareIpmLogic
+  { Cfg := ProcessOutcome → Prop
+    Regs := MachineRegs
+    reaches := Reaches
+    codeAt := codeAt
+    regsOwn := regsOwn
+    reaches_refl := Reaches.refl
+    reaches_trans := Reaches.trans
+    reaches_frame := fun {_ _ _} R {_} h => Reaches.frame R h
+    reaches_mono_pre := Reaches.mono_pre
+    reaches_mono_post := Reaches.mono_post
+    reaches_pure_left := Reaches.pure_left
+    reaches_bupd_left := Reaches.bupd_left
+    reaches_bupd_post := Reaches.bupd_post
+    reaches_materialize_uninit := fun {_ _} addr len {_ _} h => Reaches.materialize_uninit addr len h }
 
 /-! ## Single-Target Sequencing & Block Judgment (`ReachesAt`) -/
 
@@ -39,17 +136,15 @@ theorem Reaches.bind_at {onExit : ProcessOutcome → Prop} {pc nextPc : BitVec 6
     (h1 : Reaches onExit pc P (fun pc' => ⌜pc' = nextPc⌝ ∗ Q))
     (h2 : Reaches onExit nextPc Q post) :
     Reaches onExit pc P post :=
-  Reaches.trans h1 fun _ => Reaches.pure_left fun heq => heq ▸ h2
+  @ExecHoareArch.bind_at SepProp hoareIpmLogic arm64ExecHoareArch onExit pc nextPc P Q post h1 h2
 
 /-- Case-split a `Reaches` goal on a boolean branch condition `c : Bool`. -/
 theorem Reaches.branch_bool (c : Bool) {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {P : SepProp} {post : BitVec 64 → SepProp}
     (ht : c = true → Reaches onExit pc P post)
     (hf : c = false → Reaches onExit pc P post) :
-    Reaches onExit pc P post := by
-  cases c
-  · exact hf rfl
-  · exact ht rfl
+    Reaches onExit pc P post :=
+  @ExecHoareArch.branch_bool SepProp hoareIpmLogic arm64ExecHoareArch c onExit pc P post ht hf
 
 /-- Single-step `Reaches` rule driven directly by `AtomSep.evalPureInstr?` for any pure or
     branching register-only AArch64 instruction (`ADD`, `SUB`, `MOV`, `ADR`, `ADRP`, `CMP`, `B`,
@@ -82,7 +177,7 @@ namespace ReachesAt
 /-- Zero-step reflexivity for single-exit `ReachesAt`. -/
 theorem refl (onExit : ProcessOutcome → Prop) (pc : BitVec 64) (P : SepProp) :
     ReachesAt onExit pc pc P P :=
-  Reaches.refl onExit pc P
+  @ReachesAtG.refl SepProp hoareIpmLogic arm64ExecHoareArch onExit pc P
 
 /-- Sequential composition (transitivity) of two single-exit `ReachesAt` blocks. -/
 theorem trans {onExit : ProcessOutcome → Prop} {pc1 pc2 pc3 : BitVec 64}
@@ -90,7 +185,7 @@ theorem trans {onExit : ProcessOutcome → Prop} {pc1 pc2 pc3 : BitVec 64}
     (h1 : ReachesAt onExit pc1 pc2 P Q)
     (h2 : ReachesAt onExit pc2 pc3 Q R) :
     ReachesAt onExit pc1 pc3 P R :=
-  Reaches.bind_at h1 h2
+  @ReachesAtG.trans SepProp hoareIpmLogic arm64ExecHoareArch onExit pc1 pc2 pc3 P Q R h1 h2
 
 /-- Rule of consequence for `ReachesAt`: strengthen precondition and weaken postcondition. -/
 theorem conseq {onExit : ProcessOutcome → Prop} {pc nextPc : BitVec 64}
@@ -98,31 +193,28 @@ theorem conseq {onExit : ProcessOutcome → Prop} {pc nextPc : BitVec 64}
     (hpre : P ⊢ P') (hpost : Q' ⊢ Q)
     (h : ReachesAt onExit pc nextPc P' Q') :
     ReachesAt onExit pc nextPc P Q :=
-  Reaches.conseq hpre (fun _ => sepConj_mono_right _ hpost) h
+  @ReachesAtG.conseq SepProp hoareIpmLogic arm64ExecHoareArch onExit pc nextPc P P' Q Q' hpre hpost h
 
 /-- Frame rule for `ReachesAt`: preserve an untouched resource `R` on the right. -/
 theorem frame {onExit : ProcessOutcome → Prop} {pc nextPc : BitVec 64}
     {P Q : SepProp} (R : SepProp)
     (h : ReachesAt onExit pc nextPc P Q) :
     ReachesAt onExit pc nextPc (P ∗ R) (Q ∗ R) :=
-  Reaches.mono_post
-    (fun _ => Entails.of_eq (sepConj_assoc _ _ _))
-    (Reaches.frame R h)
+  @ReachesAtG.frame SepProp hoareIpmLogic arm64ExecHoareArch onExit pc nextPc P Q R h
 
 /-- Left frame rule for `ReachesAt`: preserve an untouched resource `L` on the left. -/
 theorem frame_left {onExit : ProcessOutcome → Prop} {pc nextPc : BitVec 64}
     {P Q : SepProp} (L : SepProp)
     (h : ReachesAt onExit pc nextPc P Q) :
-    ReachesAt onExit pc nextPc (L ∗ P) (L ∗ Q) := by
-  rw [sepConj_comm L P, sepConj_comm L Q]
-  exact frame L h
+    ReachesAt onExit pc nextPc (L ∗ P) (L ∗ Q) :=
+  @ReachesAtG.frame_left SepProp hoareIpmLogic arm64ExecHoareArch onExit pc nextPc P Q L h
 
 /-- Eliminate a leading pure precondition (`⌜φ⌝`) in a `ReachesAt` judgment. -/
 theorem pure_left {onExit : ProcessOutcome → Prop} {pc nextPc : BitVec 64}
     {φ : Prop} {P Q : SepProp}
     (h : φ → ReachesAt onExit pc nextPc P Q) :
     ReachesAt onExit pc nextPc (⌜φ⌝ ∗ P) Q :=
-  Reaches.pure_left h
+  @ReachesAtG.pure_left SepProp hoareIpmLogic arm64ExecHoareArch onExit pc nextPc φ P Q h
 
 /-- Apply a basic update / view shift (`|==>` / `bupd`) to the precondition of `ReachesAt`. -/
 theorem bupd_left {onExit : ProcessOutcome → Prop} {pc nextPc : BitVec 64}
@@ -130,15 +222,14 @@ theorem bupd_left {onExit : ProcessOutcome → Prop} {pc nextPc : BitVec 64}
     (hupd : P ⊢ |==> Q)
     (h : ReachesAt onExit pc nextPc Q R) :
     ReachesAt onExit pc nextPc P R :=
-  Reaches.bupd_left hupd h
+  @ReachesAtG.bupd_left SepProp hoareIpmLogic arm64ExecHoareArch onExit pc nextPc P Q R hupd h
 
 /-- Eliminate a basic update / view shift (`|==>` / `bupd`) from the postcondition of `ReachesAt`. -/
 theorem bupd_right {onExit : ProcessOutcome → Prop} {pc nextPc : BitVec 64}
     {P Q : SepProp}
     (h : ReachesAt onExit pc nextPc P (|==> Q)) :
     ReachesAt onExit pc nextPc P Q :=
-  Reaches.bupd_post
-    (Reaches.mono_post (fun _ => bupd_frame_l _ _) h)
+  @ReachesAtG.bupd_right SepProp hoareIpmLogic arm64ExecHoareArch onExit pc nextPc P Q h
 
 /-- Chain a single-exit `ReachesAt` prefix into an arbitrary `Reaches` continuation. -/
 theorem to_reaches {onExit : ProcessOutcome → Prop} {pc nextPc : BitVec 64}
@@ -146,7 +237,7 @@ theorem to_reaches {onExit : ProcessOutcome → Prop} {pc nextPc : BitVec 64}
     (h1 : ReachesAt onExit pc nextPc P Q)
     (h2 : Reaches onExit nextPc Q post) :
     Reaches onExit pc P post :=
-  Reaches.bind_at h1 h2
+  @ReachesAtG.to_reaches SepProp hoareIpmLogic arm64ExecHoareArch onExit pc nextPc P Q post h1 h2
 
 /-- Introduce exclusive step-fuel (`exclFuel k`) into a `ReachesAt` precondition for termination proofs. -/
 theorem intro_exclFuel {onExit : ProcessOutcome → Prop} {pc nextPc : BitVec 64}
@@ -173,7 +264,7 @@ namespace Reaches
 /-- Execute a pure/branching instruction from persistent code context `ctx` (`ctx ⊢ codeAt pc ...`)
     with arbitrary frame `R`, continuing from `(nextPc, rb')`. -/
 theorem step_pure_in_ctx {onExit : ProcessOutcome → Prop} {pc nextPc : BitVec 64}
-    {ctx R : SepProp} [SepPersistent ctx]
+    {ctx R : SepProp} [hpers : SepPersistent ctx]
     {word : BitVec 32} {inst : Instr} {rb rb' : MachineRegs}
     {post : BitVec 64 → SepProp}
     (hcode : ctx ⊢ codeAt pc (leBytes32 word))
@@ -181,22 +272,15 @@ theorem step_pure_in_ctx {onExit : ProcessOutcome → Prop} {pc nextPc : BitVec 
     (hdec : Arm64.decode word = some inst)
     (heval : evalPureInstr? pc inst rb = some (nextPc, rb'))
     (hcont : Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ R) post) :
-    Reaches onExit pc (ctx ∗ regsOwn rb ∗ R) post := by
-  have hpre :
-      (ctx ∗ regsOwn rb ∗ R) =
-        ((codeAt pc (leBytes32 word) ∗ regsOwn rb) ∗ (ctx ∗ R)) := by
-    conv => lhs; rw [extract_pers_eq hcode]
-    simp only [sepConj_assoc]
-    rw [sepConj_left_comm ctx (regsOwn rb)]
-  rw [hpre]
-  refine ReachesAt.to_reaches (ReachesAt.frame (ctx ∗ R) (step_evalPureInstr halign hdec heval)) ?_
-  rw [sepConj_left_comm (regsOwn rb') ctx R]
-  exact hcont
+    Reaches onExit pc (ctx ∗ regsOwn rb ∗ R) post :=
+  @ExecHoareArch.step_code_regs_in_ctx SepProp hoareIpmLogic arm64ExecHoareArch
+    onExit pc nextPc ctx R (leBytes32 word) rb rb' post hpers hcode
+    (step_evalPureInstr halign hdec heval) hcont
 
 /-- Execute a memory-reading instruction (`LDR`, `LDP`, `LDRB`, `LDRH`, `LDRSW`, `LDR` literal,
     `LDR Qn`, etc.) from persistent code context `ctx` with frame `R`. -/
 theorem step_mem_read_in_ctx {onExit : ProcessOutcome → Prop} {pc nextPc : BitVec 64}
-    {ctx R : SepProp} [SepPersistent ctx]
+    {ctx R : SepProp} [hpers : SepPersistent ctx]
     {word : BitVec 32} {inst : Instr} {rb rb' : MachineRegs}
     {addr : BitVec 64} {dq : Dfrac} {bs : List (BitVec 8)}
     {post : BitVec 64 → SepProp}
@@ -228,28 +312,17 @@ theorem step_mem_read_in_ctx {onExit : ProcessOutcome → Prop} {pc nextPc : Bit
       s'.exclFails = s.exclFails)
     (hcont : Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ ptsTo addr dq bs ∗ R) post)
     (h_not_svc : inst ≠ .system false 0#16 := by intro h; cases h) :
-    Reaches onExit pc (ctx ∗ regsOwn rb ∗ ptsTo addr dq bs ∗ R) post := by
-  have hpre :
-      (ctx ∗ regsOwn rb ∗ ptsTo addr dq bs ∗ R) =
-        ((codeAt pc (leBytes32 word) ∗ regsOwn rb ∗ ptsTo addr dq bs) ∗ (ctx ∗ R)) := by
-    conv => lhs; rw [extract_pers_eq hcode]
-    simp only [sepConj_assoc]
-    rw [sepConj_left_comm ctx (regsOwn rb),
-        sepConj_left_comm ctx (ptsTo addr dq bs)]
-  rw [hpre]
-  refine ReachesAt.to_reaches (ReachesAt.frame (ctx ∗ R) (step_mem_read halign hdec heval h_not_svc)) ?_
-  have hpost :
-      ((regsOwn rb' ∗ ptsTo addr dq bs) ∗ (ctx ∗ R)) =
-        (ctx ∗ regsOwn rb' ∗ ptsTo addr dq bs ∗ R) := by ac_rfl
-  rw [hpost]
-  exact hcont
+    Reaches onExit pc (ctx ∗ regsOwn rb ∗ ptsTo addr dq bs ∗ R) post :=
+  @ExecHoareArch.step_code_regs_res_in_ctx SepProp hoareIpmLogic arm64ExecHoareArch
+    onExit pc nextPc ctx (ptsTo addr dq bs) (ptsTo addr dq bs) R (leBytes32 word) rb rb' post
+    hpers hcode (step_mem_read halign hdec heval h_not_svc) hcont
 
 /-- Execute a memory-reading instruction across `ptsToUninit addr len` from persistent code
     context `ctx` with frame `R` by materializing the underlying byte slice `bs` (`bs.length = len`),
-    stepping via `step_mem_read_in_ctx`, and demoting `ptsTo addr .full bs` back to
+    stepping via `step_mem_read`, and demoting `ptsTo addr .full bs` back to
     `ptsToUninit addr len`. -/
 theorem step_mem_read_uninit_in_ctx {onExit : ProcessOutcome → Prop} {pc nextPc : BitVec 64}
-    {ctx R : SepProp} [SepPersistent ctx]
+    {ctx R : SepProp} [hpers : SepPersistent ctx]
     {word : BitVec 32} {inst : Instr} {rb : MachineRegs}
     {addr : BitVec 64} (len : Nat) {post : BitVec 64 → SepProp}
     (hcode : ctx ⊢ codeAt pc (leBytes32 word))
@@ -284,34 +357,17 @@ theorem step_mem_read_uninit_in_ctx {onExit : ProcessOutcome → Prop} {pc nextP
         Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ ptsToUninit addr len ∗ R) post)
     (h_not_svc : inst ≠ .system false 0#16 := by intro h; cases h) :
     Reaches onExit pc (ctx ∗ regsOwn rb ∗ ptsToUninit addr len ∗ R) post := by
-  have hpre_eq :
-      (ctx ∗ regsOwn rb ∗ ptsToUninit addr len ∗ R) =
-        (ptsToUninit addr len ∗ (ctx ∗ regsOwn rb ∗ R)) := by ac_rfl
-  rw [hpre_eq]
-  refine materialize_uninit addr len fun bs hbs => ?_
+  refine @ExecHoareArch.step_code_regs_uninit_read_in_ctx SepProp hoareIpmLogic arm64ExecHoareArch
+    onExit pc nextPc ctx R (leBytes32 word) rb addr len post hpers hcode (fun bs hbs => ?_)
   obtain ⟨rb', heval, hcont⟩ := hstep bs hbs
-  have hpre_bs :
-      (ptsTo addr .full bs ∗ (ctx ∗ regsOwn rb ∗ R)) =
-        (ctx ∗ regsOwn rb ∗ ptsTo addr .full bs ∗ R) := by ac_rfl
-  rw [hpre_bs]
-  refine step_mem_read_in_ctx (nextPc := nextPc) (rb' := rb') hcode halign hdec
-    (fun s hst hpc hrb hcr hrd hr8 => ?_) ?_ h_not_svc
-  · rw [hbs] at hcr hrd
-    exact heval s hst hpc hrb hcr hrd hr8
-  · rw [← hbs] at hcont
-    refine bupd_left ?_ hcont
-    have h1 : (ptsTo addr .full bs ∗ R) ⊢ |==> (ptsToUninit addr bs.length ∗ R) :=
-      Entails.trans (sepConj_mono_left R (ptsTo_uninit_of_full addr bs)) (bupd_frame_r _ _)
-    have h2 :
-        (regsOwn rb' ∗ ptsTo addr .full bs ∗ R) ⊢
-          |==> (regsOwn rb' ∗ ptsToUninit addr bs.length ∗ R) :=
-      Entails.trans (sepConj_mono_right _ h1) (bupd_frame_l _ _)
-    exact Entails.trans (sepConj_mono_right _ h2) (bupd_frame_l _ _)
+  refine ⟨rb', step_mem_read halign hdec (fun s hst hpc hrb hcr hrd hr8 => ?_) h_not_svc, hcont⟩
+  rw [hbs] at hcr hrd
+  exact heval s hst hpc hrb hcr hrd hr8
 
 /-- Execute a memory-writing instruction (`STR`, `STP`, `STRB`, `STRH`, `STR Qn`, etc.) into
     `ptsToUninit addr newBs.length` from persistent code context `ctx` with frame `R`. -/
 theorem step_mem_write_uninit_in_ctx {onExit : ProcessOutcome → Prop} {pc nextPc : BitVec 64}
-    {ctx R : SepProp} [SepPersistent ctx]
+    {ctx R : SepProp} [hpers : SepPersistent ctx]
     {word : BitVec 32} {inst : Instr} {rb rb' : MachineRegs}
     {addr : BitVec 64} {newBs : List (BitVec 8)}
     {post : BitVec 64 → SepProp}
@@ -341,26 +397,16 @@ theorem step_mem_write_uninit_in_ctx {onExit : ProcessOutcome → Prop} {pc next
       s'.exclFails = s.exclFails)
     (hcont : Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ ptsTo addr .full newBs ∗ R) post)
     (h_not_svc : inst ≠ .system false 0#16 := by intro h; cases h) :
-    Reaches onExit pc (ctx ∗ regsOwn rb ∗ ptsToUninit addr newBs.length ∗ R) post := by
-  have hpre :
-      (ctx ∗ regsOwn rb ∗ ptsToUninit addr newBs.length ∗ R) =
-        ((codeAt pc (leBytes32 word) ∗ regsOwn rb ∗ ptsToUninit addr newBs.length) ∗ (ctx ∗ R)) := by
-    conv => lhs; rw [extract_pers_eq hcode]
-    simp only [sepConj_assoc]
-    rw [sepConj_left_comm ctx (regsOwn rb),
-        sepConj_left_comm ctx (ptsToUninit addr newBs.length)]
-  rw [hpre]
-  refine ReachesAt.to_reaches (ReachesAt.frame (ctx ∗ R) (step_mem_write_uninit halign hdec heval h_not_svc)) ?_
-  have hpost :
-      ((regsOwn rb' ∗ ptsTo addr .full newBs) ∗ (ctx ∗ R)) =
-        (ctx ∗ regsOwn rb' ∗ ptsTo addr .full newBs ∗ R) := by ac_rfl
-  rw [hpost]
-  exact hcont
+    Reaches onExit pc (ctx ∗ regsOwn rb ∗ ptsToUninit addr newBs.length ∗ R) post :=
+  @ExecHoareArch.step_code_regs_res_in_ctx SepProp hoareIpmLogic arm64ExecHoareArch
+    onExit pc nextPc ctx (ptsToUninit addr newBs.length) (ptsTo addr .full newBs) R
+    (leBytes32 word) rb rb' post hpers hcode
+    (step_mem_write_uninit halign hdec heval h_not_svc) hcont
 
 /-- Execute a memory-writing instruction into `ptsTo addr .full oldBs` from persistent code
     context `ctx` with frame `R`. -/
 theorem step_mem_write_ptsTo_in_ctx {onExit : ProcessOutcome → Prop} {pc nextPc : BitVec 64}
-    {ctx R : SepProp} [SepPersistent ctx]
+    {ctx R : SepProp} [hpers : SepPersistent ctx]
     {word : BitVec 32} {inst : Instr} {rb rb' : MachineRegs}
     {addr : BitVec 64} {oldBs newBs : List (BitVec 8)}
     {post : BitVec 64 → SepProp}
@@ -391,68 +437,38 @@ theorem step_mem_write_ptsTo_in_ctx {onExit : ProcessOutcome → Prop} {pc nextP
       s'.exclFails = s.exclFails)
     (hcont : Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ ptsTo addr .full newBs ∗ R) post)
     (h_not_svc : inst ≠ .system false 0#16 := by intro h; cases h) :
-    Reaches onExit pc (ctx ∗ regsOwn rb ∗ ptsTo addr .full oldBs ∗ R) post := by
-  have hstep : Reaches onExit pc (ctx ∗ regsOwn rb ∗ ptsToUninit addr newBs.length ∗ R) post :=
-    step_mem_write_uninit_in_ctx hcode halign hdec heval hcont h_not_svc
-  rw [← hlen] at hstep
-  refine bupd_left ?_ hstep
-  have h1 : (ptsTo addr .full oldBs ∗ R) ⊢ |==> (ptsToUninit addr oldBs.length ∗ R) :=
-    Entails.trans (sepConj_mono_left R (ptsTo_uninit_of_full addr oldBs)) (bupd_frame_r _ _)
-  have h2 :
-      (regsOwn rb ∗ ptsTo addr .full oldBs ∗ R) ⊢
-        |==> (regsOwn rb ∗ ptsToUninit addr oldBs.length ∗ R) :=
-    Entails.trans (sepConj_mono_right _ h1) (bupd_frame_l _ _)
-  exact Entails.trans (sepConj_mono_right _ h2) (bupd_frame_l _ _)
+    Reaches onExit pc (ctx ∗ regsOwn rb ∗ ptsTo addr .full oldBs ∗ R) post :=
+  @ExecHoareArch.step_code_regs_ptsTo_write_in_ctx SepProp hoareIpmLogic arm64ExecHoareArch
+    onExit pc nextPc ctx R (leBytes32 word) rb rb' addr oldBs newBs post hpers hcode hlen
+    (step_mem_write_uninit halign hdec heval h_not_svc) hcont
 
 /-- Execute `MRS Xt, TPIDR_EL0` from persistent code context `ctx` with frame `R`. -/
 theorem step_mrs_tpidr_in_ctx {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
-    {ctx R : SepProp} [SepPersistent ctx]
+    {ctx R : SepProp} [hpers : SepPersistent ctx]
     {word : BitVec 32} {rt : Reg} {rb : MachineRegs} {dq : Dfrac} {tp : BitVec 64}
     {post : BitVec 64 → SepProp}
     (hcode : ctx ⊢ codeAt pc (leBytes32 word))
     (halign : pc.toNat % 4 = 0)
     (hdec : Arm64.decode word = some (.sysReg true 0x5e82#15 rt))
     (hcont : Reaches onExit (pc + 4#64) (ctx ∗ regsOwn (rb.writeReg64 rt tp) ∗ tpidrOwn dq tp ∗ R) post) :
-    Reaches onExit pc (ctx ∗ regsOwn rb ∗ tpidrOwn dq tp ∗ R) post := by
-  have hpre :
-      (ctx ∗ regsOwn rb ∗ tpidrOwn dq tp ∗ R) =
-        ((codeAt pc (leBytes32 word) ∗ regsOwn rb ∗ tpidrOwn dq tp) ∗ (ctx ∗ R)) := by
-    conv => lhs; rw [extract_pers_eq hcode]
-    simp only [sepConj_assoc]
-    rw [sepConj_left_comm ctx (regsOwn rb),
-        sepConj_left_comm ctx (tpidrOwn dq tp)]
-  rw [hpre]
-  refine ReachesAt.to_reaches (ReachesAt.frame (ctx ∗ R) (step_mrs_tpidr halign hdec)) ?_
-  have hpost :
-      ((regsOwn (rb.writeReg64 rt tp) ∗ tpidrOwn dq tp) ∗ (ctx ∗ R)) =
-        (ctx ∗ regsOwn (rb.writeReg64 rt tp) ∗ tpidrOwn dq tp ∗ R) := by ac_rfl
-  rw [hpost]
-  exact hcont
+    Reaches onExit pc (ctx ∗ regsOwn rb ∗ tpidrOwn dq tp ∗ R) post :=
+  @ExecHoareArch.step_code_regs_res_in_ctx SepProp hoareIpmLogic arm64ExecHoareArch
+    onExit pc (pc + 4#64) ctx (tpidrOwn dq tp) (tpidrOwn dq tp) R (leBytes32 word)
+    rb (rb.writeReg64 rt tp) post hpers hcode (step_mrs_tpidr halign hdec) hcont
 
 /-- Execute `MSR TPIDR_EL0, Xt` from persistent code context `ctx` with frame `R`. -/
 theorem step_msr_tpidr_in_ctx {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
-    {ctx R : SepProp} [SepPersistent ctx]
+    {ctx R : SepProp} [hpers : SepPersistent ctx]
     {word : BitVec 32} {rt : Reg} {rb : MachineRegs} {oldTp : BitVec 64}
     {post : BitVec 64 → SepProp}
     (hcode : ctx ⊢ codeAt pc (leBytes32 word))
     (halign : pc.toNat % 4 = 0)
     (hdec : Arm64.decode word = some (.sysReg false 0x5e82#15 rt))
     (hcont : Reaches onExit (pc + 4#64) (ctx ∗ regsOwn rb ∗ tpidrOwn .full (rb.readReg64 rt) ∗ R) post) :
-    Reaches onExit pc (ctx ∗ regsOwn rb ∗ tpidrOwn .full oldTp ∗ R) post := by
-  have hpre :
-      (ctx ∗ regsOwn rb ∗ tpidrOwn .full oldTp ∗ R) =
-        ((codeAt pc (leBytes32 word) ∗ regsOwn rb ∗ tpidrOwn .full oldTp) ∗ (ctx ∗ R)) := by
-    conv => lhs; rw [extract_pers_eq hcode]
-    simp only [sepConj_assoc]
-    rw [sepConj_left_comm ctx (regsOwn rb),
-        sepConj_left_comm ctx (tpidrOwn .full oldTp)]
-  rw [hpre]
-  refine ReachesAt.to_reaches (ReachesAt.frame (ctx ∗ R) (step_msr_tpidr halign hdec)) ?_
-  have hpost :
-      ((regsOwn rb ∗ tpidrOwn .full (rb.readReg64 rt)) ∗ (ctx ∗ R)) =
-        (ctx ∗ regsOwn rb ∗ tpidrOwn .full (rb.readReg64 rt) ∗ R) := by ac_rfl
-  rw [hpost]
-  exact hcont
+    Reaches onExit pc (ctx ∗ regsOwn rb ∗ tpidrOwn .full oldTp ∗ R) post :=
+  @ExecHoareArch.step_code_regs_res_in_ctx SepProp hoareIpmLogic arm64ExecHoareArch
+    onExit pc (pc + 4#64) ctx (tpidrOwn .full oldTp) (tpidrOwn .full (rb.readReg64 rt)) R
+    (leBytes32 word) rb rb post hpers hcode (step_msr_tpidr halign hdec) hcont
 
 /-- Name the current register bank `rb` inside a `Reaches` goal (`apply Reaches.with_cur_regs;
     intro r`) without rewriting or duplicating the register-update expression. -/
@@ -460,7 +476,8 @@ theorem with_cur_regs {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {ctx rest : SepProp} {rb : MachineRegs} {post : BitVec 64 → SepProp}
     (h : let r := rb; Reaches onExit pc (ctx ∗ regsOwn r ∗ rest) post) :
     Reaches onExit pc (ctx ∗ regsOwn rb ∗ rest) post :=
-  h
+  @ExecHoareArch.with_cur_regs SepProp hoareIpmLogic arm64ExecHoareArch
+    onExit pc ctx rest rb post h
 
 end Reaches
 

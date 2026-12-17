@@ -5,19 +5,12 @@
 // Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Verified struct, `FieldLens`, `ArrayFieldLens`, `EnumCodec`, `O(F)` `StructSchema`, and
-//! `StructCodec` Lean 4 emitter (`--emit-lenses`) targeting `ProofLib.VDec.High.Lens` (and
-//! `ProofLib.VDec.High.EnumLens` when enums or fixed `[T; N]` array fields are emitted).
+//! Verified struct, `FieldLens`, `O(F)` `StructSchema`, and `StructCodec` Lean 4 emitter
+//! (`--emit-lenses`) targeting `ProofLib.VDec.High.Lens`.
 
 use crate::decode::MemWidth;
-use crate::dwarf_enum::{
-    ArrayFieldHint, EnumHint, emit_array_field_lens_lean, emit_enum_codec_lean,
-    sanitize_enum_type_name,
-};
-use crate::dwarf_hints::{
-    DwarfHints, FieldHint, StructHint, sanitize_lean_ident, sanitize_lean_type_ident,
-};
-use std::collections::{BTreeMap, BTreeSet};
+use crate::dwarf_hints::{DwarfHints, FieldHint, StructHint};
+use std::collections::BTreeSet;
 use std::fmt::Write;
 
 /// Maximum number of scalar fields for which thin pairwise `<Struct>.<f1>_<f2>_disjoint`
@@ -125,60 +118,17 @@ fn is_sorted_non_overlapping(sorted_fields: &[(usize, &FieldHint, u8)], total_si
     true
 }
 
-fn emit_struct_array_lenses(
-    sname: &str,
-    array_fields: &[ArrayFieldHint],
-    scalar_field_names: &BTreeSet<String>,
-) -> String {
-    let mut s = String::new();
-    let mut seen_fields: BTreeSet<String> = BTreeSet::new();
-    for af in array_fields {
-        let fname = sanitize_lean_ident(&af.name, "arr");
-        if !seen_fields.insert(fname.clone()) {
-            continue;
-        }
-        let emitted = emit_array_field_lens_lean(sname, af);
-        if scalar_field_names.contains(&fname) {
-            // Avoid colliding with an already-emitted scalar `<Struct>.<field>Lens` (which can
-            // happen for 1/2/4/8-byte fixed arrays such as `[u8; 4]`): keep `<field>ArrayLens`
-            // and drop the colliding `<field>Lens` alias.
-            let san_sname = sanitize_enum_type_name(sname);
-            let alias_marker = format!("\n@[expose] def {san_sname}.{fname}Lens :");
-            if let Some(pos) = emitted.find(&alias_marker) {
-                s.push_str(emitted[..pos].trim_end());
-                s.push_str("\n\n");
-                continue;
-            }
-        }
-        s.push_str(&emitted);
-        if !s.ends_with("\n\n") {
-            s.push('\n');
-        }
-    }
-    s
-}
-
 /// Emit Lean 4 `structure`, `FieldLens`, `O(F)` `StructSchema` (plus thin pairwise disjointness
 /// aliases for small structs `≤ 6` fields), and linear-time `StructCodec` for a single
 /// [`StructHint`].
-#[allow(dead_code)]
 pub fn emit_struct_lenses(sh: &StructHint) -> String {
-    emit_struct_lenses_with_arrays(sh, &[])
-}
-
-/// Emit Lean 4 struct lenses together with any fixed `[T; N]` `ArrayFieldLens` / `ArrayLens`
-/// declarations right after the struct's scalar `FieldLens`es.
-pub fn emit_struct_lenses_with_arrays(sh: &StructHint, array_fields: &[ArrayFieldHint]) -> String {
     let scalar_fields: Vec<(&FieldHint, u8)> = sh
         .fields
         .iter()
         .filter_map(|f| scalar_bits(f.size).map(|bits| (f, bits)))
         .collect();
     if scalar_fields.is_empty() {
-        if array_fields.is_empty() {
-            return String::new();
-        }
-        return emit_struct_array_lenses(&sh.name, array_fields, &BTreeSet::new());
+        return String::new();
     }
 
     let mut sorted_fields: Vec<(usize, &FieldHint, u8)> = scalar_fields
@@ -208,9 +158,7 @@ pub fn emit_struct_lenses_with_arrays(sh: &StructHint, array_fields: &[ArrayFiel
     writeln!(s, "  deriving DecidableEq, Repr, Inhabited\n").unwrap();
 
     // 2. Per-field `FieldLens` declarations.
-    let mut scalar_field_names: BTreeSet<String> = BTreeSet::new();
     for (f, bits) in &scalar_fields {
-        scalar_field_names.insert(f.name.clone());
         writeln!(
             s,
             "@[expose] def {}.{f_name}Lens : VDec.High.FieldLens (BitVec {bits}) :=\n  VDec.High.FieldLens.u{bits} {off}",
@@ -222,15 +170,6 @@ pub fn emit_struct_lenses_with_arrays(sh: &StructHint, array_fields: &[ArrayFiel
         .unwrap();
     }
     writeln!(s).unwrap();
-
-    // 2b. Per-field fixed `[T; N]` `ArrayFieldLens` / `ArrayLens` declarations.
-    if !array_fields.is_empty() {
-        s.push_str(&emit_struct_array_lenses(
-            sname,
-            array_fields,
-            &scalar_field_names,
-        ));
-    }
 
     // 3. `O(F)` sorted `StructSchema` + single `decide +kernel` validity theorem.
     if schema_valid {
@@ -429,225 +368,18 @@ pub fn emit_struct_lenses_with_arrays(sh: &StructHint, array_fields: &[ArrayFiel
     s
 }
 
-fn enum_richness(eh: &EnumHint) -> (u8, usize, usize, u64) {
-    let has_size = u8::from(eh.size > 0);
-    let field_count: usize = eh.variants.iter().map(|v| v.fields.len()).sum();
-    (has_size, eh.variants.len(), field_count, eh.size)
-}
-
-fn strip_type_qualifiers(raw: &str) -> &str {
-    let mut s = raw.trim();
-    loop {
-        let prev = s;
-        for prefix in [
-            "const ",
-            "volatile ",
-            "restrict ",
-            "enum ",
-            "struct ",
-            "union ",
-            "class ",
-            "*const ",
-            "*mut ",
-            "&mut ",
-            "&",
-            "*",
-        ] {
-            if let Some(rest) = s.strip_prefix(prefix) {
-                s = rest.trim_start();
-            }
-        }
-        for suffix in [" const", " volatile", " restrict", "*"] {
-            if let Some(rest) = s.strip_suffix(suffix) {
-                s = rest.trim_end();
-            }
-        }
-        if s == prev {
-            break;
-        }
-    }
-    s
-}
-
-fn is_ident_byte(b: u8) -> bool {
-    b.is_ascii_alphanumeric() || b == b'_'
-}
-
-fn contains_type_token(haystack: &str, needle: &str) -> bool {
-    if needle.is_empty() || needle.len() > haystack.len() {
-        return false;
-    }
-    let hb = haystack.as_bytes();
-    let nb = needle.as_bytes();
-    let check_after = nb.last().is_some_and(|&b| is_ident_byte(b));
-    let mut start = 0usize;
-    while let Some(rel) = haystack[start..].find(needle) {
-        let idx = start + rel;
-        let end = idx + needle.len();
-        let before_ok = idx == 0 || !is_ident_byte(hb[idx - 1]);
-        let after_ok = !check_after || end == hb.len() || !is_ident_byte(hb[end]);
-        if before_ok && after_ok {
-            return true;
-        }
-        start = idx + 1;
-    }
-    false
-}
-
-fn enum_referenced_by_types(key: &str, eh: &EnumHint, type_strs: &[String]) -> bool {
-    let eh_stripped = strip_type_qualifiers(&eh.name);
-    let key_stripped = strip_type_qualifiers(key);
-    let eh_san = sanitize_enum_type_name(&eh.name);
-    let is_generic = eh_stripped.contains('<');
-    let short_name = if !is_generic {
-        Some(eh_stripped.rsplit("::").next().unwrap_or(eh_stripped))
-    } else {
-        None
-    };
-
-    for raw_ty in type_strs {
-        let ty = raw_ty.trim();
-        if ty.is_empty() {
-            continue;
-        }
-        let ty_stripped = strip_type_qualifiers(ty);
-        if ty_stripped == eh_stripped
-            || ty_stripped == key_stripped
-            || sanitize_enum_type_name(ty_stripped) == eh_san
-        {
-            return true;
-        }
-        if contains_type_token(ty, eh_stripped) || contains_type_token(ty, key_stripped) {
-            return true;
-        }
-        if let Some(short) = short_name
-            && contains_type_token(ty, short)
-        {
-            return true;
-        }
-    }
-    false
-}
-
-fn select_enums_to_emit<'a>(
-    hints: &'a DwarfHints,
-    extra_type_refs: &[String],
-    reserved_type_names: &BTreeSet<String>,
-) -> Vec<(String, &'a EnumHint)> {
-    let filter_by_refs = !hints.param_types.is_empty();
-    let mut dedup: BTreeMap<String, &'a EnumHint> = BTreeMap::new();
-    for (key, eh) in &hints.enums {
-        if eh.variants.is_empty() {
-            continue;
-        }
-        if filter_by_refs
-            && !enum_referenced_by_types(key, eh, &hints.param_types)
-            && !enum_referenced_by_types(key, eh, extra_type_refs)
-        {
-            continue;
-        }
-        let ename = sanitize_enum_type_name(&eh.name);
-        if reserved_type_names.contains(&ename) {
-            continue;
-        }
-        match dedup.get(&ename) {
-            Some(existing) if enum_richness(existing) >= enum_richness(eh) => {}
-            _ => {
-                dedup.insert(ename, eh);
-            }
-        }
-    }
-    dedup.into_iter().collect()
-}
-
-/// True iff [`emit_lenses_section`] emits at least one `ArrayFieldLens` or `EnumCodec`
-/// requiring `ProofLib.VDec.High.EnumLens`.
-pub fn needs_enum_lens_import(hints: &DwarfHints) -> bool {
-    let mut emitted_struct_names: BTreeSet<String> = BTreeSet::new();
-    for sh in hints.structs.values() {
-        if sh.has_scalar_lens_field() {
-            emitted_struct_names.insert(sh.name.clone());
-        }
-        if let Some(arrs) = hints.find_struct_arrays(&sh.name)
-            && !arrs.is_empty()
-        {
-            return true;
-        }
-    }
-    if hints.param_types.is_empty()
-        && hints.struct_arrays.values().any(|arrs| !arrs.is_empty())
-    {
-        return true;
-    }
-    !select_enums_to_emit(hints, &[], &emitted_struct_names).is_empty()
-}
-
-/// Emit the full `--emit-lenses` section for all struct layouts, fixed `[T; N]` array field
-/// lenses, and relevant enum codecs present in `hints`.
+/// Emit the full `--emit-lenses` section for all struct layouts present in `hints`.
 pub fn emit_lenses_section(hints: &DwarfHints) -> String {
-    if hints.structs.is_empty() && hints.struct_arrays.is_empty() && hints.enums.is_empty() {
+    if hints.structs.is_empty() {
         return String::new();
     }
     let mut body = String::new();
-    let mut emitted_struct_names: BTreeSet<String> = BTreeSet::new();
-    let mut emitted_array_structs: BTreeSet<String> = BTreeSet::new();
-    let mut extra_type_refs: Vec<String> = Vec::new();
-
     for sh in hints.structs.values() {
-        let arrs = hints.find_struct_arrays(&sh.name).unwrap_or(&[]);
-        let chunk = emit_struct_lenses_with_arrays(sh, arrs);
+        let chunk = emit_struct_lenses(sh);
         if !chunk.is_empty() {
             body.push_str(&chunk);
-            if sh.has_scalar_lens_field() {
-                emitted_struct_names.insert(sh.name.clone());
-            }
-            if !arrs.is_empty() {
-                emitted_array_structs.insert(sh.name.clone());
-                for af in arrs {
-                    if let Some(et) = &af.elem_type_name {
-                        extra_type_refs.push(et.clone());
-                    }
-                }
-            }
         }
     }
-
-    // In crate-wide or synthetic mode (no function param type filter), also emit any
-    // `struct_arrays` whose owning struct had no `StructHint` entry in `hints.structs`.
-    if hints.param_types.is_empty() && !hints.struct_arrays.is_empty() {
-        let mut extra_arrays: BTreeMap<String, &[ArrayFieldHint]> = BTreeMap::new();
-        for (raw_name, arrs) in &hints.struct_arrays {
-            if arrs.is_empty() {
-                continue;
-            }
-            let sname = sanitize_lean_type_ident(raw_name, "Struct");
-            if emitted_array_structs.contains(&sname) {
-                continue;
-            }
-            match extra_arrays.get(&sname) {
-                Some(existing) if existing.len() >= arrs.len() => {}
-                _ => {
-                    extra_arrays.insert(sname, arrs.as_slice());
-                }
-            }
-        }
-        for (sname, arrs) in extra_arrays {
-            body.push_str(&emit_struct_array_lenses(&sname, arrs, &BTreeSet::new()));
-            for af in arrs {
-                if let Some(et) = &af.elem_type_name {
-                    extra_type_refs.push(et.clone());
-                }
-            }
-        }
-    }
-
-    for (_ename, eh) in select_enums_to_emit(hints, &extra_type_refs, &emitted_struct_names) {
-        body.push_str(&emit_enum_codec_lean(eh));
-        if !body.ends_with("\n\n") {
-            body.push('\n');
-        }
-    }
-
     if body.is_empty() {
         return String::new();
     }
@@ -666,12 +398,10 @@ pub struct SharedLensesConfig<'a> {
 }
 
 /// Emit a standalone, zero-TCB, zero-`sorry` Lean 4 `module` file containing all deduplicated
-/// struct definitions, `FieldLens`es, `ArrayFieldLens`es, `EnumCodec`s, `O(F)` sorted
+/// struct definitions, `FieldLens`es, `O(F)` sorted
 /// `StructSchema`s, linear disjointness lemmas, and `StructCodec`s for an entire crate.
 pub fn emit_shared_lenses_module(cfg: &SharedLensesConfig<'_>, hints: &DwarfHints) -> String {
-    // Deduplicate structs, array field groups, and enums by sanitized Lean name in sorted order
-    // before emitting imports or declarations, ensuring zero duplicate declarations across the
-    // crate and emitting `ProofLib.VDec.High.EnumLens` only when needed.
+    // Deduplicate structs by sanitized Lean name in sorted order before emitting declarations.
     let mut dedup_hints = DwarfHints::default();
     for sh in hints.structs.values() {
         dedup_hints
@@ -679,33 +409,6 @@ pub fn emit_shared_lenses_module(cfg: &SharedLensesConfig<'_>, hints: &DwarfHint
             .entry(sh.name.clone())
             .or_insert_with(|| sh.clone());
     }
-    for (raw_name, arrs) in &hints.struct_arrays {
-        if arrs.is_empty() {
-            continue;
-        }
-        let key = sanitize_lean_type_ident(raw_name, "Struct");
-        match dedup_hints.struct_arrays.get(&key) {
-            Some(existing) if existing.len() >= arrs.len() => {}
-            _ => {
-                dedup_hints.struct_arrays.insert(key, arrs.clone());
-            }
-        }
-    }
-    for eh in hints.enums.values() {
-        if eh.variants.is_empty() {
-            continue;
-        }
-        let key = sanitize_enum_type_name(&eh.name);
-        match dedup_hints.enums.get(&key) {
-            Some(existing) if enum_richness(existing) >= enum_richness(eh) => {}
-            _ => {
-                dedup_hints.enums.insert(key, eh.clone());
-            }
-        }
-    }
-    dedup_hints.unwrapped_maybe_uninit = hints.unwrapped_maybe_uninit.clone();
-
-    let need_enum_lens = needs_enum_lens_import(&dedup_hints);
 
     let mut s = String::new();
     writeln!(
@@ -727,10 +430,6 @@ public import ProofLib.VDec.High.Lens"#
 
     let mut seen_imports: BTreeSet<&str> = BTreeSet::new();
     seen_imports.insert("ProofLib.VDec.High.Lens");
-    if need_enum_lens {
-        writeln!(s, "public import ProofLib.VDec.High.EnumLens").unwrap();
-        seen_imports.insert("ProofLib.VDec.High.EnumLens");
-    }
     for imp in cfg.extra_imports {
         let trimmed = imp.trim();
         if !trimmed.is_empty() && seen_imports.insert(trimmed) {
@@ -937,241 +636,10 @@ mod tests {
         assert!(!code.contains("bv_decide"));
         assert!(!code.contains("bv_oracle"));
 
-        // Empty hints still produces a valid Lean 4 module without `EnumLens`.
+        // Empty hints still produces a valid Lean 4 module.
         let empty = emit_shared_lenses_module(&cfg, &DwarfHints::default());
         assert!(empty.contains("\nmodule\n"));
-        assert!(!empty.contains("ProofLib.VDec.High.EnumLens"));
         assert!(empty.contains("namespace MyPkg.Generated.CrateLenses"));
         assert!(empty.contains("end MyPkg.Generated.CrateLenses"));
-    }
-
-    #[test]
-    fn emits_array_field_lenses_and_enum_codecs_with_conditional_enum_lens_import() {
-        use crate::dwarf_enum::{
-            ArrayFieldHint, EnumHint, EnumReprKind, EnumVariantField, EnumVariantHint,
-        };
-
-        let mut hints = DwarfHints::default();
-        let counter = parse_struct_spec("Counter(16):tag@0:u32,flags@4:u32,total@8:u64").unwrap();
-        hints.structs.insert(counter.name.clone(), counter);
-
-        // Struct with both scalar and fixed `[u32; 4]` array field.
-        let holder = StructHint {
-            name: "Holder".to_string(),
-            size: 20,
-            fields: vec![
-                FieldHint {
-                    name: "len".to_string(),
-                    offset: 0,
-                    size: 4,
-                },
-                FieldHint {
-                    name: "slots".to_string(),
-                    offset: 4,
-                    size: 16,
-                },
-            ],
-        };
-        hints.structs.insert(holder.name.clone(), holder);
-        hints.struct_arrays.insert(
-            "my_mod::Holder".to_string(),
-            vec![ArrayFieldHint {
-                name: "slots".to_string(),
-                offset: 4,
-                elem_size: 4,
-                elem_count: 4,
-                elem_type_name: Some("u32".to_string()),
-                is_elem_struct: false,
-            }],
-        );
-
-        // Struct with a 4-byte `[u8; 4]` field whose name matches a scalar `FieldLens`:
-        // must keep `Tiny.bytesArrayLens` without emitting a duplicate `Tiny.bytesLens`.
-        let tiny = parse_struct_spec("Tiny(8):tag@0:u32,bytes@4:u32").unwrap();
-        hints.structs.insert(tiny.name.clone(), tiny);
-        hints.struct_arrays.insert(
-            "Tiny".to_string(),
-            vec![ArrayFieldHint {
-                name: "bytes".to_string(),
-                offset: 4,
-                elem_size: 1,
-                elem_count: 4,
-                elem_type_name: Some("u8".to_string()),
-                is_elem_struct: false,
-            }],
-        );
-
-        let color_enum = EnumHint {
-            name: "my_mod::Color".to_string(),
-            size: 1,
-            repr: EnumReprKind::CEnum {
-                tag_offset: 0,
-                tag_size: 1,
-            },
-            variants: vec![
-                EnumVariantHint {
-                    name: "Red".into(),
-                    discr_value: Some(0),
-                    is_default_variant: false,
-                    fields: vec![],
-                },
-                EnumVariantHint {
-                    name: "Green".into(),
-                    discr_value: Some(1),
-                    is_default_variant: false,
-                    fields: vec![],
-                },
-                EnumVariantHint {
-                    name: "Blue".into(),
-                    discr_value: Some(2),
-                    is_default_variant: false,
-                    fields: vec![],
-                },
-            ],
-        };
-        let switch_enum = EnumHint {
-            name: "Switch".to_string(),
-            size: 1,
-            repr: EnumReprKind::FlagEnum {
-                tag_offset: 0,
-                tag_size: 1,
-            },
-            variants: vec![
-                EnumVariantHint {
-                    name: "Off".into(),
-                    discr_value: Some(0),
-                    is_default_variant: false,
-                    fields: vec![],
-                },
-                EnumVariantHint {
-                    name: "On".into(),
-                    discr_value: Some(1),
-                    is_default_variant: false,
-                    fields: vec![],
-                },
-            ],
-        };
-        let opt_nz_enum = EnumHint {
-            name: "core::option::Option<core::num::nonzero::NonZero<u64>>".to_string(),
-            size: 8,
-            repr: EnumReprKind::SingleWordNiche {
-                tag_offset: 0,
-                tag_size: 8,
-                niche_value: 0,
-                payload_variant: "Some".into(),
-                niche_variant: "None".into(),
-            },
-            variants: vec![
-                EnumVariantHint {
-                    name: "None".into(),
-                    discr_value: Some(0),
-                    is_default_variant: false,
-                    fields: vec![],
-                },
-                EnumVariantHint {
-                    name: "Some".into(),
-                    discr_value: None,
-                    is_default_variant: true,
-                    fields: vec![EnumVariantField {
-                        name: "__0".into(),
-                        offset: 0,
-                        size: 8,
-                        type_name: Some("core::num::nonzero::NonZero<u64>".into()),
-                    }],
-                },
-            ],
-        };
-        hints.enums.insert("my_mod::Color".into(), color_enum.clone());
-        // Duplicate alias key for Color to verify zero duplicate declarations.
-        hints.enums.insert("Color".into(), color_enum);
-        hints.enums.insert("Switch".into(), switch_enum);
-        hints
-            .enums
-            .insert("core::option::Option<core::num::nonzero::NonZero<u64>>".into(), opt_nz_enum);
-
-        assert!(needs_enum_lens_import(&hints));
-
-        let section = emit_lenses_section(&hints);
-        // Existing StructCodec preserved.
-        assert!(section.contains("def Counter.codec : VDec.High.StructCodec Counter where"));
-        // ArrayFieldLens / ArrayLens placed right after scalar FieldLens and before StructSchema.
-        let len_lens_pos = section
-            .find("def Holder.lenLens : VDec.High.FieldLens (BitVec 32)")
-            .expect("Holder.lenLens");
-        let slots_arr_pos = section
-            .find("def Holder.slotsArrayLens : VDec.High.ArrayFieldLens where")
-            .expect("Holder.slotsArrayLens");
-        let slots_lens_pos = section
-            .find("def Holder.slotsLens : VDec.High.ArrayLens (BitVec 32)")
-            .expect("Holder.slotsLens");
-        let schema_pos = section
-            .find("def Holder.schema : VDec.High.StructSchema where")
-            .expect("Holder.schema");
-        assert!(len_lens_pos < slots_arr_pos && slots_arr_pos < slots_lens_pos && slots_lens_pos < schema_pos);
-
-        // Colliding 4-byte `[u8; 4]` keeps `ArrayFieldLens` without duplicating `Tiny.bytesLens`.
-        assert!(section.contains("def Tiny.bytesArrayLens : VDec.High.ArrayFieldLens where"));
-        assert_eq!(section.matches("def Tiny.bytesLens :").count(), 1);
-
-        // Enums deduplicated and emitted cleanly.
-        assert_eq!(section.matches("inductive Color where").count(), 1);
-        assert_eq!(
-            section.matches("def Color.codec : VDec.High.CEnumCodec Color 8 where").count(),
-            1
-        );
-        assert_eq!(section.matches("inductive Switch where").count(), 1);
-        assert_eq!(
-            section.matches("def Switch.codec : VDec.High.FlagEnumCodec Switch 8 where").count(),
-            1
-        );
-        assert_eq!(section.matches("def OptionNonZeroU64.codec : VDec.High.SingleWordNicheCodec").count(), 1);
-
-        // Shared lenses module imports `ProofLib.VDec.High.EnumLens` once when needed.
-        let extra = vec!["ProofLib.VDec.High.EnumLens".to_string()];
-        let cfg = SharedLensesConfig {
-            namespace: "MyPkg.Generated.CrateLenses",
-            crate_label: "my_crate",
-            extra_imports: &extra,
-        };
-        let shared = emit_shared_lenses_module(&cfg, &hints);
-        assert_eq!(
-            shared.matches("public import ProofLib.VDec.High.Lens").count(),
-            1
-        );
-        assert_eq!(
-            shared.matches("public import ProofLib.VDec.High.EnumLens").count(),
-            1
-        );
-        assert_eq!(shared.matches("inductive Color where").count(), 1);
-        assert_eq!(
-            shared.matches("def Holder.slotsArrayLens : VDec.High.ArrayFieldLens where").count(),
-            1
-        );
-        assert!(!shared.contains("sorry"));
-        assert!(!shared.contains("bv_decide"));
-        assert!(!shared.contains("bv_oracle"));
-
-        // Scalar-only hints omit `ProofLib.VDec.High.EnumLens`.
-        let mut scalar_only = DwarfHints::default();
-        scalar_only.structs.insert(
-            "Counter".into(),
-            parse_struct_spec("Counter(16):tag@0:u32,flags@4:u32,total@8:u64").unwrap(),
-        );
-        assert!(!needs_enum_lens_import(&scalar_only));
-        let cfg_plain = SharedLensesConfig {
-            namespace: "MyPkg.Generated.CrateLenses",
-            crate_label: "my_crate",
-            extra_imports: &[],
-        };
-        let shared_plain = emit_shared_lenses_module(&cfg_plain, &scalar_only);
-        assert!(!shared_plain.contains("ProofLib.VDec.High.EnumLens"));
-
-        // Function-scoped `param_types` filters enums to only those referenced.
-        let mut fn_scoped = hints.clone();
-        fn_scoped.param_types = vec!["struct Counter *".to_string(), "enum Color".to_string()];
-        let scoped_section = emit_lenses_section(&fn_scoped);
-        assert!(scoped_section.contains("inductive Color where"));
-        assert!(!scoped_section.contains("inductive Switch where"));
-        assert!(!scoped_section.contains("OptionNonZeroU64.codec"));
     }
 }

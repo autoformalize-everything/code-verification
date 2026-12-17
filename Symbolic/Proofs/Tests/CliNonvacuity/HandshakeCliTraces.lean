@@ -11,15 +11,17 @@ module
 
 public import Symbolic.Proofs.Tests.CliNonvacuity.HandshakeModel -- proof-setup: allow-public-import
 import all Init.Data.Repr
-import all Init.Data.String.Defs
+import Symbolic.Proofs.Refinement.Composed.Cli.ParD7PureGates
 import Symbolic.Proofs.Swarm.CREF.Cli.DirCodecBridge
+import Symbolic.Proofs.Swarm.CREF.Cli.DirStepAux
 
 /-!
-# Concrete 3-Call CLI Trace (`CliTraces`) for Handshake Non-Vacuity
+# Concrete CLI Trace Builders and 3-Call Handshake `CliTraces` Derivation
 
-Constructs the concrete 3-event `CliTraces` derivation (`cliTraces_handshake`) from `initDirs`
-for the 3-call CLI execution (`init` on Alice, `send` on Alice, `recv` on Bob) against `CliSpecPqxdh`
-for every `X : UnreachedPqxdhPrimitives` and both `withOpk = false` and `withOpk = true`.
+Provides shared turn-state helpers (`mkTurn`, `initTurn_eq`, `records_some_of_session`,
+`stdinBounded_recv_of_len`, `after_alice`, `after_bob`) and per-command `CliTraces.step` builders
+(`step_init`, `step_send`, `step_recv_prekey_bob`, `step_recv_whisper`) parameterized by
+`withOpk : Bool`, and derives `cliTraces_handshake` for the 3-call handshake execution.
 -/
 
 public section
@@ -28,45 +30,50 @@ set_option autoImplicit false
 
 namespace Symbolic.Proofs.Tests.CliNonvacuity.HandshakeCliTraces
 
-open DY.Libsignal.Composed.Refinement (pubBytes)
-open DY.Libsignal.Composed.Refinement.ProtocolSetup (ikBSecBytes)
-
 set_option maxRecDepth 200000
 
+open CryptoGames (Party)
+open CryptoGames.HMAC (keyToBytes32)
+open CryptoGames.LibsignalSession (GhostState)
+open DY (Participant)
 open DY.Libsignal (HwBytes)
 open DY.Libsignal.HwEvents (RunEvent CliEvent)
-open DY.Libsignal.TripleRatchet.Refinement (wireWhisperTag)
+open DY.Libsignal.PQXDH.Refinement (PreKeyProto)
 open DY.Libsignal.Composed.Refinement
-  (ecKey secretBytes setupPublic parsePreKeyWire preKeyWire sentBody)
+  (secretBytes pubBytes parsePreKeyWire preKeyWire sentBody PqFromHonest)
+open DY.Libsignal.Composed.Refinement.ProtocolSetup
+  (ikASecBytes ikBSecBytes spkSecBytes spkSigTerm pqpkPubTerm pqpkSigTerm opkSecBytes)
 open DY.Libsignal.Composed.Refinement.Cli
-  (CliCall CliTurn initDirs commonFiles bobPreKeyFiles peerOf sessionPathOf
-   bundleBlob ValidCall StdinBounded BobCallAllowed InputsFor PreKeyNoMatch
-   runInput runEventOf CliTraces runFnToRelation scrub SamePath
-   HonestBundleDir)
-open Arm64 (normalizePath)
-open CryptoVerification.E2E (UnreachedPqxdhPrimitives initiateTapeLen wirePrekey encodeRecordUnderExtras)
+  (DirectorySnapshot CliCall CliTurn initDirs commonFiles bobPreKeyFiles idSecret peerIdSecret peerOf
+   sessionPathOf bundleBlob ValidCall StdinBounded FilesBounded InputsFor PreKeyNoMatch LeaksFrom
+   HonestBundleFiles runInput runEventOf CliTraces runFnToRelation scrub ModelAgree
+   bundleFilesFlat_publicBundleOf parseBundleFiles_publicBundleOf)
+open CryptoVerification.LibsignalProtoCodec (encodeBytesField)
+open CryptoVerification.E2E
+  (UnreachedPqxdhPrimitives RecordExtras PreKeyMessageFields wirePrekey wireWhisper
+   encodeRecordUnderExtras)
 open CryptoVerification.SignalSession
-  (CliRun CliSpecPqxdh PqSessionMatches publicBundleOf
-   pqInputs pqInitInputs pqSendInputs pqRecvInputs pqxdhExpectedOutcome pqSendModel
-   filesOf encodeDir stdioPaths sessionFile partyAddress
-   coinsFile bundleDir partyDirs)
+  (CliRun CliSpecPqxdh PqParty PqxdhPartyInSpecDomain Address PqSessionMatches publicBundleOf pqInputs
+   pqInitInputs pqSendInputs pqRecvInputs pqSendModel pqRecvPrekeyModel pqRecvWhisperModel filesOf
+   encodeDir signedRecordBytes oneTimeRecordBytes sessionFile bundleDir partyAddress stdinCapBytes
+   maxPlaintextBytes)
 open Symbolic.Proofs.Tests.CliNonvacuity.Witness
-  (myParams myInterp mySigBytes myHooks_agree pt0 myKyberSecField mkRecords mkRecords_wf mkRecords_opaqueBytes_6)
+  (myParams myInterp myHooks_agree pt0 mkRecords mkRecords_wf mkRecords_opaqueBytes_6)
 open Symbolic.Proofs.Tests.CliNonvacuity.HandshakeModel
-  (tapeInitBytes tapeInit cSend0 cSend0Vec rcBytes rcVal keyToBytes32_rcVal
-   idPubA_vec spkPubB_vec opkPubB_vec myKyberPub1568 myKyberSec3168
-   stA0_cli stB0_cli bE_cli bytesToVec_toList_of_len
-   mkRecords_opaque5 mkRecords_opaque7 pubBytes_idA pubBytes_spkB pubBytes_opkB
-   x_A g_A1 stA1_cli stA2_cli pkMsg0 wire0 stB1_cli wire0_eq
-   initStep_eq_any sendStep_eq recvStep_eq_any
-   wfPq_stA0 wfPq_stB0 wfPq_stA1)
-open Symbolic.Proofs.Tests.Refinement.Cli
-  (CliFilePath cliEvalAt cliStepAt cliFilesOf_eq_evalAt cliEvalAt_idle filesOf_append_or
-   filesBounded_of_cliFilePaths bundleFiles_cliFilePath extra_cliFilePath
-   inputsFor_of_cliFilePaths initDirs_alice_no_session
-   pqFromHonest_of_mem honestBundleDir_to_flat_and_honest)
-open Symbolic.Swarm.CREF.Cli (bundleTyped_iff_exists_bundleE)
-open Symbolic.Swarm.TRREF.SpqrSemOf (bytesToVec)
+  (tapeInitBytes tapeInit cSend0 cSend0Vec rcBytes keyToBytes32_rcVal stA0_cli stB0_cli bE_cli
+   mkRecords_opaque5 mkRecords_opaque7 keyPair_idA keyPair_idB keyPair_spkB keyPair_opkB stA1_cli
+   stA2_cli pkMsg0 wire0 stB1_cli wire0_eq initStep_eq_any sendStep_eq recvStep_eq_any wfPq_stA0
+   wfPq_stB0 wfPq_stA1)
+open Symbolic.Proofs.Tests.Refinement.Cli (honestBundleDir_to_flat_and_honest)
+open Symbolic.Swarm.CREF (b1_setupRandomsAt_eq)
+open Symbolic.Swarm.CREF.Cli
+  (RegularFileList regularFile_root regularFileList_encodeDir regularFileList_bundle_files
+   filesOf_append_of_regular mem_of_filesOf_eq_some filesOf_eq_none_of_forall_ne
+   filesOf_eq_some_of_mem_nodup isScrubbedPath_bundle_files scrub_filesOf_pqInputs_accept
+   pubBytes_eq_keyPairOf_of_modelAgree encodeDir_norm_nodup encodeRecordX_ne_nil
+   bundleTyped_iff_exists_bundleE)
+
+/-! ## Concrete 3-Call Handshake Events -/
 
 @[expose] def call0 (withOpk : Bool) : CliCall where
   party := "alice"
@@ -93,473 +100,416 @@ open Symbolic.Swarm.TRREF.SpqrSemOf (bytesToVec)
 @[expose] def ev1 (withOpk : Bool) : RunEvent := runEventOf (call1 withOpk) (some (0, wire0 withOpk))
 @[expose] def ev2 (withOpk : Bool) : RunEvent := runEventOf (call2 withOpk) (some (0, pt0))
 
-@[expose] def evsOf (withOpk : Bool) : List CliEvent := [.run (ev0 withOpk), .run (ev1 withOpk), .run (ev2 withOpk)]
+@[expose] def evsOf (withOpk : Bool) : List CliEvent :=
+  [.run (ev0 withOpk), .run (ev1 withOpk), .run (ev2 withOpk)]
 
 theorem call0_runInput (withOpk : Bool) :
     runInput (call0 withOpk) = bundleBlob (publicBundleOf (bE_cli withOpk)) := by
-  cases withOpk <;> decide +kernel
+  dsimp only [runInput, call0]
+  rw [parseBundleFiles_publicBundleOf (bE_cli withOpk)]
+  rfl
 
-private theorem tapeInit_toList (withOpk : Bool) : (tapeInit withOpk).toList = tapeInitBytes withOpk := by
-  unfold tapeInit
-  cases withOpk
-  · exact bytesToVec_toList_of_len (n := initiateTapeLen) (bs := tapeInitBytes false) (by decide)
-  · exact bytesToVec_toList_of_len (n := initiateTapeLen) (bs := tapeInitBytes true) (by decide)
+/-! ## Turn Representation, Provisioned Directories, and Honest Bundle -/
 
-private theorem mkRecords_secretBytes_eq (withOpk : Bool) (k : Nat) : secretBytes (mkRecords withOpk) k =
+@[expose] def mkTurn (stA stB : PqParty) (sent : List HwBytes) : CliTurn where
+  dirs p :=
+    if p = "alice" then filesOf (encodeDir myParams stA)
+    else if p = "bob" then filesOf (encodeDir myParams stB)
+    else fun _ => none
+  sent := sent
+  bobOff := false
+
+private theorem mkRecords_secretBytes_eq (withOpk : Bool) (k : Nat) :
+    secretBytes (mkRecords withOpk) k =
       ((([(0, 32), (5, 32), (10, 32), (11, 64), (16, 64), (17, 64)] ++
         if (mkRecords withOpk).withOpk then [(22, 32)] else [])[k]?).map fun p =>
           (mkRecords withOpk).fresh p.1 p.2).getD [] := by
-  unfold secretBytes
-  rw [Symbolic.Swarm.CREF.b1_setupRandomsAt_eq (mkRecords withOpk) (mkRecords_wf withOpk).1]
+  unfold secretBytes; rw [b1_setupRandomsAt_eq (mkRecords withOpk) (mkRecords_wf withOpk).1]
 
 private theorem mkRecords_sec0 (withOpk : Bool) : secretBytes (mkRecords withOpk) 0 = List.replicate 32 1#8 := by
   rw [mkRecords_secretBytes_eq]; cases withOpk <;> rfl
-
 private theorem mkRecords_sec1 (withOpk : Bool) : secretBytes (mkRecords withOpk) 1 = List.replicate 32 9#8 := by
   rw [mkRecords_secretBytes_eq]; cases withOpk <;> rfl
-
 private theorem mkRecords_sec2 (withOpk : Bool) : secretBytes (mkRecords withOpk) 2 = List.replicate 32 11#8 := by
   rw [mkRecords_secretBytes_eq]; cases withOpk <;> rfl
-
 private theorem mkRecords_sec6 : secretBytes (mkRecords true) 6 = List.replicate 32 23#8 := by
   rw [mkRecords_secretBytes_eq]; rfl
 
-theorem honestBundleDir_bE_cli (withOpk : Bool) :
-    HonestBundleDir myInterp (mkRecords withOpk) (publicBundleOf (bE_cli withOpk)) := by
-  refine ⟨(bundleTyped_iff_exists_bundleE _).mpr ⟨bE_cli withOpk, rfl⟩, fun _ => ?_⟩
-  dsimp only [DY.Libsignal.Composed.Refinement.ProtocolSetup.spkSecBytes, ikBSecBytes,
-    DY.Libsignal.Composed.Refinement.ProtocolSetup.spkSigTerm,
-    DY.Libsignal.Composed.Refinement.ProtocolSetup.pqpkPubTerm,
-    DY.Libsignal.Composed.Refinement.ProtocolSetup.pqpkSigTerm]
-  rw [mkRecords_sec1, mkRecords_sec2, mkRecords_opaque5, mkRecords_opaqueBytes_6, mkRecords_opaque7]
-  cases withOpk <;>
-    exact ⟨by decide +kernel, by decide +kernel, by decide +kernel,
-      by decide +kernel, by decide +kernel⟩
+private theorem honestBundleFiles_bE_cli (withOpk : Bool) :
+    HonestBundleFiles myInterp (mkRecords withOpk) ((publicBundleOf (bE_cli withOpk)).files bundleDir) :=
+  (honestBundleDir_to_flat_and_honest ⟨(bundleTyped_iff_exists_bundleE _).mpr ⟨bE_cli withOpk, rfl⟩, fun _ => by
+    dsimp only [spkSecBytes, ikBSecBytes, spkSigTerm, pqpkPubTerm, pqpkSigTerm]
+    rw [mkRecords_sec1, mkRecords_sec2, mkRecords_opaque5, mkRecords_opaqueBytes_6, mkRecords_opaque7]
+    cases withOpk <;> exact ⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩⟩).2
 
-private theorem encodeDir_stA0_cliFilePath (withOpk : Bool) :
-    ∀ x ∈ encodeDir myParams (stA0_cli withOpk), CliFilePath x.1 := by
-  intro x hx
-  have hall : ((encodeDir myParams (stA0_cli withOpk)).all fun x => decide (CliFilePath x.1)) = true := by
-    cases withOpk <;> decide +kernel
-  exact of_decide_eq_true (List.all_eq_true.mp hall x hx)
+private theorem pubBytes_rep_eq (b : BitVec 8) {v : List.Vector (BitVec 8) 32}
+    (h : (CryptoVerification.E2E.keyPairOf myParams.C (List.Vector.replicate 32 b)).publicKey.bytes = v) :
+    pubBytes myInterp (List.replicate 32 b) = v.toList := by
+  have hag : ModelAgree myInterp myParams := myHooks_agree
+  change pubBytes myInterp (List.Vector.replicate 32 b).toList = v.toList
+  rw [pubBytes_eq_keyPairOf_of_modelAgree hag, h]
 
-private theorem encodeDir_stA1_cliFilePath (withOpk : Bool) :
-    ∀ x ∈ encodeDir myParams (stA1_cli withOpk), CliFilePath x.1 := by
-  intro x hx
-  have hall : ((encodeDir myParams (stA1_cli withOpk)).all fun x => decide (CliFilePath x.1)) = true := by
-    cases withOpk <;> decide +kernel
-  exact of_decide_eq_true (List.all_eq_true.mp hall x hx)
-
-private theorem encodeDir_stB0_cliFilePath (withOpk : Bool) :
-    ∀ x ∈ encodeDir myParams (stB0_cli withOpk), CliFilePath x.1 := by
-  intro x hx
-  have hall : ((encodeDir myParams (stB0_cli withOpk)).all fun x => decide (CliFilePath x.1)) = true := by
-    cases withOpk <;> decide +kernel
-  exact of_decide_eq_true (List.all_eq_true.mp hall x hx)
-
-theorem commonFiles_alice_eq_encodeDir (withOpk : Bool) :
-    commonFiles myInterp (mkRecords withOpk) "alice" =
-      encodeDir myParams (stA0_cli withOpk) := by
+private theorem initDirs_alice_eq (withOpk : Bool) :
+    initDirs myInterp (mkRecords withOpk) "alice" = filesOf (encodeDir myParams (stA0_cli withOpk)) := by
   have ha : ("alice" : String) = (mkRecords withOpk).alice := by cases withOpk <;> rfl
-  unfold commonFiles DY.Libsignal.Composed.Refinement.Cli.idSecret DY.Libsignal.Composed.Refinement.Cli.peerIdSecret
-    DY.Libsignal.Composed.Refinement.ProtocolSetup.ikASecBytes
-    ikBSecBytes
-  simp only [ha, ↓reduceIte, mkRecords_sec0, mkRecords_sec1]
+  unfold initDirs commonFiles idSecret peerIdSecret ikASecBytes ikBSecBytes
+  simp only [ha, ↓reduceIte, mkRecords_sec0, mkRecords_sec1,
+    pubBytes_rep_eq 1#8 keyPair_idA, pubBytes_rep_eq 9#8 keyPair_idB]
+  apply congrArg filesOf; unfold encodeDir stA0_cli; dsimp only; rw [keyPair_idA]
   cases withOpk <;> decide +kernel
 
-private def commonFilesBobClosed (withOpk : Bool) : List (String × HwBytes) :=
-  [(CryptoVerification.SignalSession.addressFile, DY.Libsignal.Composed.Refinement.Cli.textBytes
-        (DY.Libsignal.Composed.Refinement.Cli.addrOf (mkRecords withOpk) "bob").text),
-   (CryptoVerification.SignalSession.identityKeyPairFile,
-     CryptoVerification.RecordCodecs.IdentityKeyPairStructure.encode
-       ⟨ecKey (pubBytes myInterp (List.replicate 32 9#8)), List.replicate 32 9#8⟩),
-   (CryptoVerification.SignalSession.registrationIdFile, CryptoVerification.SignalSession.le32
-       (DY.Libsignal.Composed.Refinement.Cli.regIdOf (mkRecords withOpk) "bob")),
-   (CryptoVerification.SignalSession.identityFile
-      (DY.Libsignal.Composed.Refinement.Cli.peerNameOf (mkRecords withOpk) "bob"),
-     ecKey (pubBytes myInterp (List.replicate 32 1#8)))]
+private theorem filesOf_eq_of_mem_iff {l₁ l₂ : List (String × HwBytes)}
+    (hreg₁ : RegularFileList l₁) (hreg₂ : RegularFileList l₂)
+    (hnd₁ : (l₁.map fun f => Arm64.normalizePath f.1).Nodup)
+    (hnd₂ : (l₂.map fun f => Arm64.normalizePath f.1).Nodup)
+    (hiff : ∀ x, x ∈ l₁ ↔ x ∈ l₂) : filesOf l₁ = filesOf l₂ := by
+  funext p; cases h₁ : filesOf l₁ p with
+  | some b =>
+    obtain ⟨f, hf, hnp, rfl⟩ := mem_of_filesOf_eq_some hreg₁ h₁
+    exact (filesOf_eq_some_of_mem_nodup hreg₂ hnd₂ ((hiff f).mp hf) hnp.symm).symm
+  | none =>
+    symm; apply filesOf_eq_none_of_forall_ne hreg₂; intro f hf heq
+    have hs := filesOf_eq_some_of_mem_nodup hreg₁ hnd₁ ((hiff f).mpr hf) heq; rw [h₁] at hs; cases hs
 
-private theorem commonFiles_bob_eq_closed (withOpk : Bool) :
-    commonFiles myInterp (mkRecords withOpk) "bob" = commonFilesBobClosed withOpk := by
-  have hne : ("bob" : String) ≠ (mkRecords withOpk).alice := by
-    cases withOpk <;> (show "bob" ≠ "alice"; decide)
-  unfold commonFiles commonFilesBobClosed DY.Libsignal.Composed.Refinement.Cli.idSecret
-    DY.Libsignal.Composed.Refinement.Cli.peerIdSecret
-    DY.Libsignal.Composed.Refinement.ProtocolSetup.ikASecBytes
-    ikBSecBytes
-  simp only [hne, ↓reduceIte, mkRecords_sec0, mkRecords_sec1]
-
-theorem initDirs_alice_eq (withOpk : Bool) :
-    initDirs myInterp (mkRecords withOpk) "alice" =
-      filesOf (encodeDir myParams (stA0_cli withOpk)) := by
-  have ha : ("alice" : String) = (mkRecords withOpk).alice := by cases withOpk <;> rfl
-  simp only [initDirs, ha, ↓reduceIte]
-  rw [← ha, commonFiles_alice_eq_encodeDir]
-
-theorem initDirs_bob_eq (withOpk : Bool) :
-    initDirs myInterp (mkRecords withOpk) "bob" =
-      filesOf (encodeDir myParams (stB0_cli withOpk)) := by
-  have hne : ("bob" : String) ≠ (mkRecords withOpk).alice := by
-    cases withOpk <;> (show "bob" ≠ "alice"; decide)
-  have hb : (("bob" : String) = (mkRecords withOpk).bob) = True :=
-    eq_true (by cases withOpk <;> rfl)
-  unfold initDirs bobPreKeyFiles DY.Libsignal.Composed.Refinement.ProtocolSetup.spkSecBytes
-    DY.Libsignal.Composed.Refinement.ProtocolSetup.spkSigTerm
-    DY.Libsignal.Composed.Refinement.ProtocolSetup.pqpkPubTerm
-    DY.Libsignal.Composed.Refinement.ProtocolSetup.pqpkSigTerm
-    DY.Libsignal.Composed.Refinement.ProtocolSetup.opkSecBytes
-  simp only [hne, hb, ↓reduceIte]
-  rw [commonFiles_bob_eq_closed, mkRecords_sec2, mkRecords_opaque5, mkRecords_opaqueBytes_6, mkRecords_opaque7]
+private theorem initDirs_bob_eq (withOpk : Bool) :
+    initDirs myInterp (mkRecords withOpk) "bob" = filesOf (encodeDir myParams (stB0_cli withOpk)) := by
+  have hne : ("bob" : String) ≠ (mkRecords withOpk).alice := by cases withOpk <;> (show "bob" ≠ "alice"; decide)
+  have hb : (("bob" : String) = (mkRecords withOpk).bob) = True := eq_true (by cases withOpk <;> rfl)
+  unfold initDirs commonFiles bobPreKeyFiles idSecret peerIdSecret
+    ikASecBytes ikBSecBytes spkSecBytes spkSigTerm pqpkPubTerm pqpkSigTerm opkSecBytes
+  simp only [hne, hb, ↓reduceIte, mkRecords_sec0, mkRecords_sec1, mkRecords_sec2,
+    mkRecords_opaque5, mkRecords_opaqueBytes_6, mkRecords_opaque7,
+    pubBytes_rep_eq 1#8 keyPair_idA, pubBytes_rep_eq 9#8 keyPair_idB, pubBytes_rep_eq 11#8 keyPair_spkB]
   cases withOpk
-  · simp only [show (mkRecords false).withOpk = false from rfl, Bool.false_eq_true, ↓reduceIte]
-    congr 1
-  · rw [mkRecords_sec6]
-    let l1 := commonFilesBobClosed true ++
-      ([("signed-pre-keys/" ++ toString (mkRecords true).spkId.toNat,
-          CryptoVerification.RecordCodecs.SignedPreKeyRecordStructure.encode ⟨(mkRecords true).spkId,
-             ecKey (pubBytes myInterp (List.replicate 32 11#8)),
-             List.replicate 32 11#8, mySigBytes, 0⟩),
-        ("last-resort-kyber-pre-keys/" ++ toString (mkRecords true).kpkId.toNat,
-          CryptoVerification.RecordCodecs.SignedPreKeyRecordStructure.encode ⟨(mkRecords true).kpkId,
-             DY.Libsignal.Composed.Refinement.kyberKey Witness.myKyberPubBytes,
-             DY.Libsignal.Composed.Refinement.kyberKey ((mkRecords true).kyberSecB.drop 1),
-             mySigBytes, 0⟩),
-        ("last-resort-kyber-pre-keys/" ++ toString (mkRecords true).kpkId.toNat ++ ".base-keys", [])] ++
-       if (mkRecords true).withOpk then
-         [("one-time-pre-keys/" ++ toString (mkRecords true).opkId.toNat,
-            CryptoVerification.RecordCodecs.PreKeyRecordStructure.encode ⟨(mkRecords true).opkId,
-               ecKey (pubBytes myInterp (List.replicate 32 23#8)),
-               List.replicate 32 23#8⟩)]
-       else [])
-    let l2 := encodeDir myParams (stB0_cli true)
-    change filesOf l1 = filesOf l2
-    have hc1 : ∀ x ∈ l1, CliFilePath x.1 := fun x hx =>
-      of_decide_eq_true (List.all_eq_true.mp (by decide +kernel :
-        (l1.all fun x => decide (CliFilePath x.1)) = true) x hx)
-    have hc2 := encodeDir_stB0_cliFilePath true
-    funext p
-    rw [cliFilesOf_eq_evalAt hc1, cliFilesOf_eq_evalAt hc2]
-    split
-    · rfl
-    · split
-      · rfl
-      · let ks := l2.map fun x => normalizePath x.1
-        by_cases hmem : normalizePath p ∈ ks
-        · exact eq_of_beq (List.all_eq_true.mp (by decide +kernel :
-            (ks.all fun fp => cliEvalAt fp none l1 == cliEvalAt fp none l2) = true) _ hmem)
-        · have hsub : ∀ x ∈ l1, normalizePath x.1 ∈ ks := fun x hx =>
-            of_decide_eq_true (List.all_eq_true.mp (by decide +kernel :
-              (l1.all fun x => decide (normalizePath x.1 ∈ ks)) = true) x hx)
-          rw [cliEvalAt_idle (fun x hx h => hmem (by rw [← h]; exact hsub x hx)),
-              cliEvalAt_idle (fun x hx h => hmem (by rw [← h]; exact List.mem_map_of_mem hx))]
+  · apply congrArg filesOf; unfold encodeDir signedRecordBytes stB0_cli
+    simp only [Bool.false_eq_true, ↓reduceIte, List.map]; rw [keyPair_idB, keyPair_spkB]; decide +kernel
+  · rw [mkRecords_sec6, pubBytes_rep_eq 23#8 keyPair_opkB]
+    have hnd2 := encodeDir_norm_nodup myParams (stB0_cli true) (by decide) (by decide) rfl (by decide)
+    have hreg2 := regularFileList_encodeDir myParams (stB0_cli true)
+    have hperm : ∀ l₁, (l₁.all fun x => (encodeDir myParams (stB0_cli true)).contains x) = true →
+        ((encodeDir myParams (stB0_cli true)).all fun x => l₁.contains x) = true →
+        (l₁.map fun f => Arm64.normalizePath f.1).Nodup →
+        filesOf l₁ = filesOf (encodeDir myParams (stB0_cli true)) := fun l₁ h12 h21 hnd1 => by
+      have hiff : ∀ x, x ∈ l₁ ↔ x ∈ encodeDir myParams (stB0_cli true) := fun x =>
+        ⟨fun hx => by simpa [List.contains_eq_mem] using List.all_eq_true.mp h12 x hx,
+         fun hx => by simpa [List.contains_eq_mem] using List.all_eq_true.mp h21 x hx⟩
+      exact filesOf_eq_of_mem_iff (fun f hf => hreg2 f ((hiff f).mp hf)) hreg2 hnd1 hnd2 hiff
+    refine hperm _ ?_ ?_ (by decide +kernel) <;>
+      (unfold encodeDir signedRecordBytes oneTimeRecordBytes stB0_cli
+       simp only [↓reduceIte, List.map]; rw [keyPair_idB, keyPair_spkB, keyPair_opkB]; decide +kernel)
 
-private theorem scrub_after_init_eq (withOpk : Bool) :
-    scrub (filesOf ((pqInitInputs myParams (stA0_cli withOpk) (bE_cli withOpk)
-        (tapeInit withOpk)).files ++ encodeDir myParams (stA1_cli withOpk))) =
-      filesOf (encodeDir myParams (stA1_cli withOpk)) := by
-  let base0 := encodeDir myParams (stA0_cli withOpk)
-  let ext0 := (call0 withOpk).extra
-  let next1 := encodeDir myParams (stA1_cli withOpk)
-  have hfiles : (pqInitInputs myParams (stA0_cli withOpk) (bE_cli withOpk)
-      (tapeInit withOpk)).files = base0 ++ ext0 := by
-    unfold pqInitInputs pqInputs
-    rw [tapeInit_toList]
-    cases withOpk <;> simp [base0, ext0, call0, CliCall.extra, List.append_assoc]
-  rw [hfiles]
-  have hb0 := encodeDir_stA0_cliFilePath withOpk
-  have he0 : ∀ x ∈ ext0, CliFilePath x.1 := extra_cliFilePath (call0 withOpk) (bundleFiles_cliFilePath _)
-  have hn1 := encodeDir_stA1_cliFilePath withOpk
-  have hall0 : ∀ x ∈ base0 ++ ext0, CliFilePath x.1 := fun x hx =>
-    (List.mem_append.mp hx).elim (hb0 x) (he0 x)
-  have hcoins : normalizePath coinsFile = [coinsFile] := by decide
-  have hno1 : ∀ x ∈ next1, normalizePath x.1 ≠ [coinsFile] ∧ (normalizePath x.1).head? ≠ some bundleDir := by
-    intro x hx
-    have hall : (next1.all fun x =>
-        decide (normalizePath x.1 ≠ [coinsFile] ∧ (normalizePath x.1).head? ≠ some bundleDir)) = true := by
-      cases withOpk <;> decide +kernel
-    exact of_decide_eq_true (List.all_eq_true.mp hall x hx)
-  have honly0 : ∀ x ∈ ext0, normalizePath x.1 = [coinsFile] ∨ (normalizePath x.1).head? = some bundleDir := by
-    intro x hx
-    have hall : (ext0.all fun x =>
-        decide (normalizePath x.1 = [coinsFile] ∨ (normalizePath x.1).head? = some bundleDir)) = true := by
-      cases withOpk <;> decide +kernel
-    exact of_decide_eq_true (List.all_eq_true.mp hall x hx)
-  have hover : ∀ p, (filesOf next1 p).or (filesOf base0 p) = filesOf next1 p := by
-    intro p
-    rw [cliFilesOf_eq_evalAt hn1, cliFilesOf_eq_evalAt hb0]
-    split
-    · rfl
-    · split
-      · rfl
-      · let ks := next1.map fun x => normalizePath x.1
-        by_cases hmem : normalizePath p ∈ ks
-        · have hall : (ks.all fun fp =>
-              (cliEvalAt fp none next1).or (cliEvalAt fp none base0) == cliEvalAt fp none next1) = true := by
-            cases withOpk <;> decide +kernel
-          exact eq_of_beq (List.all_eq_true.mp hall _ hmem)
-        · have hb_sub : ∀ x ∈ base0, normalizePath x.1 ∈ ks := by
-            intro x hx
-            have hall : (base0.all fun x => decide (normalizePath x.1 ∈ ks)) = true := by
-              cases withOpk <;> decide +kernel
-            exact of_decide_eq_true (List.all_eq_true.mp hall x hx)
-          rw [cliEvalAt_idle (fun x hx h => hmem (by rw [← h]; exact List.mem_map_of_mem hx)),
-              cliEvalAt_idle (fun x hx h => hmem (by rw [← h]; exact hb_sub x hx))]
-          rfl
-  funext p
-  unfold scrub
-  by_cases hcond : (SamePath p coinsFile || (normalizePath p).head? == some bundleDir) = true
-  · simp only [hcond, ↓reduceIte]
-    symm
-    rw [cliFilesOf_eq_evalAt hn1]
-    split
-    · rfl
-    · split
-      · rfl
-      · apply cliEvalAt_idle
-        intro x hx heq
-        simp only [Bool.or_eq_true, SamePath, beq_iff_eq, hcoins] at hcond
-        rcases hcond with hp1 | hp2
-        · exact (hno1 x hx).1 (heq.trans hp1)
-        · exact (hno1 x hx).2 (heq ▸ hp2)
-  · simp only [Bool.not_eq_true] at hcond
-    simp only [hcond, Bool.false_eq_true, ↓reduceIte]
-    rw [filesOf_append_or hall0 hn1 p, filesOf_append_or hb0 he0 p]
-    have hex_none : filesOf ext0 p = none := by
-      rw [cliFilesOf_eq_evalAt he0]
-      split
-      · rfl
-      · split
-        · rfl
-        · apply cliEvalAt_idle
-          intro x hx heq
-          simp only [Bool.or_eq_false_iff, SamePath, beq_eq_false_iff_ne, hcoins] at hcond
-          rcases honly0 x hx with hx1 | hx2
-          · exact hcond.1 (heq.symm.trans hx1)
-          · exact hcond.2 (heq ▸ hx2)
-    rw [hex_none, Option.none_or]
-    exact hover p
+theorem initTurn_eq (withOpk : Bool) :
+    CliTurn.init (initDirs myInterp (mkRecords withOpk)) = mkTurn (stA0_cli withOpk) (stB0_cli withOpk) [] := by
+  unfold CliTurn.init mkTurn; apply congrArg (CliTurn.mk · [] false); funext p
+  by_cases ha : p = "alice"
+  · subst ha; simp [initDirs_alice_eq]
+  · by_cases hb : p = "bob"
+    · subst hb; simp [ha, initDirs_bob_eq]
+    · simp only [ha, hb, ↓reduceIte]; unfold initDirs
+      rw [show (mkRecords withOpk).alice = "alice" by cases withOpk <;> rfl,
+        show (mkRecords withOpk).bob = "bob" by cases withOpk <;> rfl]; simp [ha, hb]
 
-set_option maxRecDepth 400000 in
-private theorem stA1_records_ne_none (withOpk : Bool) (t : CliTurn)
-    (ht : t.dirs "alice" = filesOf (encodeDir myParams (stA1_cli withOpk))) :
-    t.records (mkRecords withOpk) "alice" ≠ none := by
-  have hn1 := encodeDir_stA1_cliFilePath withOpk
-  have heval : filesOf (encodeDir myParams (stA1_cli withOpk))
-      (sessionPathOf (mkRecords withOpk) "alice") =
-      some (encodeRecordUnderExtras (fun _ => x_A withOpk) (g_A1 withOpk)) := by
-    rw [cliFilesOf_eq_evalAt hn1]
-    have hstd : normalizePath (sessionPathOf (mkRecords withOpk) "alice") ∉
-        stdioPaths.map normalizePath := by
-      cases withOpk <;> decide
-    have hemp : (normalizePath (sessionPathOf (mkRecords withOpk) "alice")).isEmpty = false := by
-      cases withOpk <;> decide
-    simp only [hstd, hemp, ↓reduceIte, Bool.false_eq_true]
-    cases withOpk <;> decide +kernel
-  have hne : encodeRecordUnderExtras (fun _ => x_A withOpk) (g_A1 withOpk) ≠ [] := by
-    cases withOpk <;> decide +kernel
+/-! ## Shared Guard, `InputsFor`, `scrub`, Record, and Turn Helpers -/
+
+abbrev EncPathsOk (st : PqParty) : Prop :=
+  ∀ p ∈ (encodeDir myParams st).map Prod.fst, (Arm64.hasLeadingSlash p || Arm64.hasDotDot p) = false
+
+abbrev EncPathsSub (st st' : PqParty) : Prop :=
+  ∀ p ∈ (encodeDir myParams st).map Prod.fst, p ∈ (encodeDir myParams st').map Prod.fst
+
+abbrev HTrace (withOpk : Bool) (run : CliRun) (stA stB : PqParty)
+    (sent : List HwBytes) (evs : List CliEvent) : Prop :=
+  CliTraces (runFnToRelation run) myInterp (mkRecords withOpk) (mkTurn stA stB sent) evs
+
+private theorem inputsFor_pqInputs {c : CliCall} {st : PqParty}
+    (hwf : PqxdhPartyInSpecDomain myParams st) (hload_enc : EncPathsOk st)
+    (hreg_bun : RegularFileList c.bundle)
+    (hload_bun : ∀ f ∈ c.bundle, (Arm64.hasLeadingSlash f.1 || Arm64.hasDotDot f.1) = false ∧ f.2.length < 2 ^ 31)
+    (hco_lt : c.coins.length < 2 ^ 31) :
+    InputsFor c (filesOf (encodeDir myParams st)) (pqInputs myParams st c.cmd c.bundle c.coins c.stdin) := by
+  have hreg_enc := regularFileList_encodeDir myParams st
+  have hreg_ex : RegularFileList c.extra := hreg_bun.append (regularFile_root (by decide) (by decide) (by decide) (by decide))
+  have hfiles_eq : (pqInputs myParams st c.cmd c.bundle c.coins c.stdin).files = encodeDir myParams st ++ c.extra :=
+    List.append_assoc _ _ _
+  refine ⟨rfl, rfl, rfl, fun p _ => by rw [hfiles_eq, filesOf_append_of_regular hreg_enc hreg_ex p], fun f hf => ?_⟩
+  rw [hfiles_eq] at hf; obtain ⟨h1, h2, _, _⟩ := (hreg_enc.append hreg_ex) f hf
+  have ⟨hl, hsz⟩ : (Arm64.hasLeadingSlash f.1 || Arm64.hasDotDot f.1) = false ∧ f.2.length < 2 ^ 31 := by
+    rcases List.mem_append.mp hf with hfe | hfx
+    · exact ⟨hload_enc f.1 (List.mem_map_of_mem hfe), (hwf.2.1 f hfe).1⟩
+    · rcases List.mem_append.mp hfx with hfb | hfc
+      · exact hload_bun f hfb
+      · rcases List.mem_singleton.mp hfc with rfl; exact ⟨by dsimp only; decide, hco_lt⟩
+  rw [Bool.or_eq_false_iff] at hl; exact ⟨h1, h2, hl.1, hl.2, Nat.le_trans (Nat.le_of_lt hsz) (by decide)⟩
+
+private theorem filesBounded_of_wfPq {st : PqParty} (hwf : PqxdhPartyInSpecDomain myParams st) :
+    FilesBounded (filesOf (encodeDir myParams st)) := fun _ _ h =>
+  let ⟨f, hf, _, hfb⟩ := mem_of_filesOf_eq_some (regularFileList_encodeDir myParams st) h; hfb ▸ (hwf.2.1 f hf).1
+
+private theorem sub_of_fst_sub {l₁ l₂ : List (String × HwBytes)} (h : ∀ p ∈ l₁.map Prod.fst, p ∈ l₂.map Prod.fst) :
+    ∀ f ∈ l₁, ∃ g ∈ l₂, f.1 = g.1 := fun f hf =>
+  let ⟨g, hg, heq⟩ := List.mem_map.mp (h f.1 (List.mem_map_of_mem hf)); ⟨g, hg, heq.symm⟩
+
+theorem records_none_of_dir {withOpk : Bool} {stA stB st : PqParty} {sent : List HwBytes} {p : Participant}
+    (hdir : (mkTurn stA stB sent).dirs p = filesOf (encodeDir myParams st))
+    (hall : ((encodeDir myParams st).all fun f =>
+      Arm64.normalizePath (sessionPathOf (mkRecords withOpk) p) != Arm64.normalizePath f.1) = true) :
+    (mkTurn stA stB sent).records (mkRecords withOpk) p = none := by
   unfold CliTurn.records
-  rw [ht, heval]
-  simp [hne]
+  rw [hdir, filesOf_eq_none_of_forall_ne (regularFileList_encodeDir myParams st)
+    (fun f hf => bne_iff_ne.mp (List.all_eq_true.mp hall f hf))]
 
-private theorem parsePreKeyWire_wire0_msg_len (withOpk : Bool) :
-    ∀ q, parsePreKeyWire (wire0 withOpk) = some q → q.message.length + 2048 < 2 ^ 32 := by
-  intro q hq
-  have hm : (parsePreKeyWire (wire0 withOpk)).map (fun x => x.message.length) = some 143 := by
-    cases withOpk <;> decide +kernel
-  rw [hq] at hm
-  dsimp only [Option.map] at hm
-  injection hm with hlen
-  omega
+@[expose] def PqDirOk (st : PqParty) : Prop :=
+  st.signed.length ≤ 1 ∧ st.oneTime.length ≤ 1 ∧ st.kyberOneTime = [] ∧ st.kyberLastResort.length ≤ 1
 
-private theorem msg_len_le_preKeyWire (preKeyId : Option (BitVec 32)) (spkId kpkId regId : BitVec 32)
-    (ik ek ct msg : HwBytes) :
-    msg.length ≤ (preKeyWire preKeyId spkId kpkId regId ik ek ct msg).length := by
-  unfold preKeyWire DY.Libsignal.PQXDH.Refinement.PreKeyProto.encode
-    CryptoVerification.LibsignalProtoCodec.encodeBytesField
-  simp only [List.length_cons, List.length_append]
-  omega
+theorem records_some_of_session {withOpk : Bool} {stA stB st : PqParty} {sent : List HwBytes}
+    {p : Participant} {x : RecordExtras} {g : GhostState HwBytes}
+    (hdir : (mkTurn stA stB sent).dirs p = filesOf (encodeDir myParams st)) (hsess : st.session = some (x, g))
+    (hpath : sessionPathOf (mkRecords withOpk) p = sessionFile (partyAddress st.party.other))
+    (hok : PqDirOk st) :
+    (mkTurn stA stB sent).records (mkRecords withOpk) p = some (encodeRecordUnderExtras (fun _ => x) g) := by
+  unfold CliTurn.records
+  rw [hdir, hpath, filesOf_eq_some_of_mem_nodup (regularFileList_encodeDir myParams st)
+    (encodeDir_norm_nodup myParams st hok.1 hok.2.1 hok.2.2.1 hok.2.2.2)
+    (b := encodeRecordUnderExtras (fun _ => x) g) (by unfold encodeDir; simp [hsess]) rfl]
+  simp only [encodeRecordX_ne_nil x g, ↓reduceIte]
+
+theorem stdinBounded_recv_of_len {c : CliCall} {peer : Address} (hcmd : c.cmd = .recv peer)
+    (hlen : c.stdin.length ≤ 2500)
+    (hpkw : ((parsePreKeyWire c.stdin).map fun q => decide (q.message.length + 2048 < 2 ^ 32)).getD true = true) :
+    StdinBounded c := by
+  unfold StdinBounded; rw [hcmd]
+  refine ⟨fun body hb => by have hl := congrArg List.length hb; rw [List.length_cons] at hl; omega,
+    fun _ => by omega, fun q hq => by rw [hq] at hpkw; exact of_decide_eq_true hpkw, ?_⟩
+  intro preKeyId spkId kpkId regId ik ek ct msg _ _ _ heq
+  have hl := congrArg List.length heq; unfold preKeyWire PreKeyProto.encode at hl; dsimp only at hl
+  have hm : msg.length ≤ (encodeBytesField 4 (some msg)).length := by unfold encodeBytesField; simp only [List.length_append]; omega
+  simp only [List.length_cons, List.length_append] at hl; omega
+
+theorem pqFromHonest_of_mem {sent : List HwBytes} {msg : HwBytes} (hmem : msg ∈ sent) : PqFromHonest sent msg :=
+  fun m hm => ⟨msg, hmem, m, hm, rfl⟩
+
+theorem not_preKeyNoMatch_whisper {withOpk : Bool} {t : CliTurn} {c : CliCall} {body : HwBytes}
+    (hs : c.stdin = wireWhisper :: body) : ¬ PreKeyNoMatch (mkRecords withOpk) t c := by
+  rintro ⟨_, _, htag, _⟩; apply htag; rw [hs]; rfl
+
+theorem after_alice {withOpk : Bool} {stA stA' stB : PqParty} {sent sent' : List HwBytes}
+    {c : CliCall} {out : HwBytes} {files : DirectorySnapshot}
+    (hp : c.party = "alice") (hscr : scrub files = filesOf (encodeDir myParams stA'))
+    (hsent : sent ++ (match 0, c.cmd with | 0, .send _ => (sentBody out).toList | _, _ => []) = sent') :
+    (mkTurn stA stB sent).after (mkRecords withOpk) c 0 out files = mkTurn stA' stB sent' := by
+  unfold CliTurn.after mkTurn; simp only [CliTurn.mk.injEq]
+  refine ⟨by funext q; by_cases hq : q = "alice" <;> simp [hp, hq, hscr], hsent,
+    by simp only [Bool.false_or, decide_eq_false_iff_not]; rintro ⟨_, hb, _⟩; rw [hp] at hb; cases withOpk <;> exact absurd hb (by decide)⟩
+
+theorem after_bob {withOpk : Bool} {stA stB stB' : PqParty} {sent sent' : List HwBytes}
+    {c : CliCall} {out : HwBytes} {files : DirectorySnapshot}
+    (hp : c.party = "bob") (hnm : ¬ PreKeyNoMatch (mkRecords withOpk) (mkTurn stA stB sent) c)
+    (hscr : scrub files = filesOf (encodeDir myParams stB'))
+    (hsent : sent ++ (match 0, c.cmd with | 0, .send _ => (sentBody out).toList | _, _ => []) = sent') :
+    (mkTurn stA stB sent).after (mkRecords withOpk) c 0 out files = mkTurn stA stB' sent' := by
+  unfold CliTurn.after mkTurn; simp only [CliTurn.mk.injEq]
+  refine ⟨?_, hsent, by simp only [Bool.false_or, decide_eq_false_iff_not]; rintro ⟨_, h⟩; exact hnm h⟩
+  funext q
+  by_cases hqa : q = "alice"
+  · subst hqa; simp [hp, show ("alice" : String) ≠ "bob" by decide]
+  · by_cases hqb : q = "bob" <;> simp [hp, hqa, hqb, hscr]
+
+/-! ## Per-Command `CliTraces.step` Builders -/
+
+theorem step_init {withOpk : Bool} {X : UnreachedPqxdhPrimitives} {run : CliRun}
+    (hSpec : CliSpecPqxdh run X myParams) {evs : List CliEvent}
+    (hnext : HTrace withOpk run (stA1_cli withOpk) (stB0_cli withOpk) [] evs) :
+    HTrace withOpk run (stA0_cli withOpk) (stB0_cli withOpk) [] (.run (ev0 withOpk) :: evs) := by
+  let r := mkRecords withOpk
+  let i0 := pqInitInputs myParams (stA0_cli withOpk) (bE_cli withOpk) (tapeInit withOpk)
+  have hi0 : i0 = pqInputs myParams (stA0_cli withOpk) (call0 withOpk).cmd
+      (call0 withOpk).bundle (call0 withOpk).coins (call0 withOpk).stdin := by
+    unfold i0 pqInitInputs; rw [show (tapeInit withOpk).toList = tapeInitBytes withOpk by cases withOpk <;> rfl]
+    cases withOpk <;> rfl
+  have hrec0 : (mkTurn (stA0_cli withOpk) (stB0_cli withOpk) []).records r "alice" = none :=
+    records_none_of_dir (st := stA0_cli withOpk) (by simp [mkTurn]) (by cases withOpk <;> decide)
+  have hval : ValidCall myInterp r (mkTurn (stA0_cli withOpk) (stB0_cli withOpk) []) (call0 withOpk) :=
+    ⟨by cases withOpk <;> decide, trivial, by simpa [mkTurn, call0] using filesBounded_of_wfPq (wfPq_stA0 withOpk),
+      (fun h => nomatch h), by cases withOpk <;> rfl, by cases withOpk <;> rfl, rfl, rfl, hrec0,
+      bundleFilesFlat_publicBundleOf (bE_cli withOpk), honestBundleFiles_bE_cli withOpk⟩
+  have hinp : InputsFor (call0 withOpk) ((mkTurn (stA0_cli withOpk) (stB0_cli withOpk) []).dirs (call0 withOpk).party) i0 := by
+    rw [hi0]
+    simpa [mkTurn, call0] using inputsFor_pqInputs (wfPq_stA0 withOpk)
+      (by cases withOpk <;> (dsimp only [encodeDir, stA0_cli, List.map, List.flatten]; decide))
+      (regularFileList_bundle_files _)
+      (fun f hf => ⟨by
+        have hp : f.1 ∈ ((publicBundleOf (bE_cli withOpk)).files bundleDir).map Prod.fst := List.mem_map_of_mem hf
+        generalize f.1 = p at hp ⊢; clear f hf
+        cases hopk : (bE_cli withOpk).opk <;>
+          simp only [CryptoVerification.SignalSession.PublicBundle.files, publicBundleOf, hopk,
+            Option.map, List.map_append, List.map_cons, List.map_nil] at hp <;> revert p hp <;> decide,
+        (bundleFilesFlat_publicBundleOf (bE_cli withOpk) f hf).2⟩)
+      (by cases withOpk <;> decide +kernel)
+  have hrun : runFnToRelation run i0 (some (.exited 0 [] (filesOf (i0.files ++ encodeDir myParams (stA1_cli withOpk))))) := by
+    show run i0 = _; rw [(hSpec (stA0_cli withOpk) (wfPq_stA0 withOpk)).1 (bE_cli withOpk) (tapeInit withOpk) rfl, initStep_eq_any X withOpk]; rfl
+  have hscr : scrub (filesOf (i0.files ++ encodeDir myParams (stA1_cli withOpk))) = filesOf (encodeDir myParams (stA1_cli withOpk)) := by
+    rw [hi0]
+    exact scrub_filesOf_pqInputs_accept myParams (stA0_cli withOpk) (stA1_cli withOpk)
+      (call0 withOpk).cmd (call0 withOpk).bundle (call0 withOpk).coins (call0 withOpk).stdin
+      (regularFileList_bundle_files _) (isScrubbedPath_bundle_files _)
+      (sub_of_fst_sub (by cases withOpk <;> (dsimp only [encodeDir, stA0_cli, stA1_cli, List.map, List.flatten]; decide)))
+  exact CliTraces.step (leaks := []) (fun _ h => nomatch h) hval hinp hrun
+    ((after_alice (withOpk := withOpk) (stA := stA0_cli withOpk) (stA' := stA1_cli withOpk)
+      (stB := stB0_cli withOpk) (sent := []) (sent' := []) (c := call0 withOpk) (out := []) rfl hscr rfl).symm ▸ hnext)
+
+private theorem step_noBundle {withOpk : Bool} {run : CliRun}
+    {stA stB st st' stA' stB' : PqParty} {sent sent' : List HwBytes}
+    {c : CliCall} {inp : CryptoVerification.SignalSession.Inputs} {out : HwBytes}
+    {leaks evs : List CliEvent} (hwf : PqxdhPartyInSpecDomain myParams st)
+    (hdir : (mkTurn stA stB sent).dirs c.party = filesOf (encodeDir myParams st))
+    (hbun : c.bundle = []) (hco_lt : c.coins.length < 2 ^ 31)
+    (hinp_eq : inp = pqInputs myParams st c.cmd c.bundle c.coins c.stdin)
+    (hval : ValidCall myInterp (mkRecords withOpk) (mkTurn stA stB sent) c)
+    (hrun : runFnToRelation run inp
+      (some (.exited 0 out (filesOf (inp.files ++ encodeDir myParams st')))))
+    (hload_enc : EncPathsOk st) (hsub : EncPathsSub st st')
+    (hafter : ∀ files, scrub files = filesOf (encodeDir myParams st') →
+      (mkTurn stA stB sent).after (mkRecords withOpk) c 0 out files = mkTurn stA' stB' sent')
+    (hleaks : LeaksFrom (mkRecords withOpk) (mkTurn stA stB sent) leaks)
+    (hnext : HTrace withOpk run stA' stB' sent' evs) :
+    HTrace withOpk run stA stB sent (leaks ++ .run (runEventOf c (some (0, out))) :: evs) := by
+  have hnil : ∀ f ∈ c.bundle, False := by rw [hbun]; intro _ h; nomatch h
+  have hinp : InputsFor c ((mkTurn stA stB sent).dirs c.party) inp := by
+    rw [hinp_eq, hdir]
+    exact inputsFor_pqInputs hwf hload_enc
+      (fun f hf => (hnil f hf).elim) (fun f hf => (hnil f hf).elim) hco_lt
+  have hscr : scrub (filesOf (inp.files ++ encodeDir myParams st')) =
+      filesOf (encodeDir myParams st') := by
+    rw [hinp_eq]
+    exact scrub_filesOf_pqInputs_accept myParams st st' c.cmd c.bundle c.coins c.stdin
+      (fun f hf => (hnil f hf).elim) (fun f hf => (hnil f hf).elim) (sub_of_fst_sub hsub)
+  exact CliTraces.step hleaks hval hinp hrun ((hafter _ hscr).symm ▸ hnext)
+
+theorem step_send {withOpk : Bool} {X : UnreachedPqxdhPrimitives} {run : CliRun}
+    (hSpec : CliSpecPqxdh run X myParams)
+    {stA stB st st' stA' stB' : PqParty} {x : RecordExtras} {g : GhostState HwBytes}
+    {sent : List HwBytes} {c : CliCall} {coinsVec : List.Vector (BitVec 8) 64} {out body : HwBytes}
+    {leaks evs : List CliEvent} (hwf : PqxdhPartyInSpecDomain myParams st)
+    (hsess : st.session = some (x, g)) (hok : PqDirOk st)
+    (hp_or : c.party = (mkRecords withOpk).alice ∨ c.party = (mkRecords withOpk).bob)
+    (hdir : (mkTurn stA stB sent).dirs c.party = filesOf (encodeDir myParams st))
+    (hpe : partyAddress st.party.other = peerOf (mkRecords withOpk) c.party)
+    (hpath : sessionPathOf (mkRecords withOpk) c.party = sessionFile (partyAddress st.party.other))
+    (hcmd : c.cmd = .send (peerOf (mkRecords withOpk) c.party)) (hbun : c.bundle = [])
+    (hcoins : coinsVec.toList = c.coins) (hco_len : c.coins.length = 64)
+    (hin_len : c.stdin.length ≤ maxPlaintextBytes) (hsent_len : sent.length < 2 ^ 32 - 1)
+    (hmod : pqSendModel myParams st c.stdin c.coins = some (some (st', out)))
+    (hload_enc : EncPathsOk st) (hsub : EncPathsSub st st')
+    (hafter : ∀ files, scrub files = filesOf (encodeDir myParams st') →
+      (mkTurn stA stB sent).after (mkRecords withOpk) c 0 out files = mkTurn stA' stB' (sent ++ [body]))
+    (hleaks : LeaksFrom (mkRecords withOpk) (mkTurn stA stB sent) leaks)
+    (hnext : HTrace withOpk run stA' stB' (sent ++ [body]) evs) :
+    HTrace withOpk run stA stB sent (leaks ++ .run (runEventOf c (some (0, out))) :: evs) := by
+  have hrec : (mkTurn stA stB sent).records (mkRecords withOpk) c.party ≠ none := by
+    rw [records_some_of_session hdir hsess hpath hok]; simp
+  have hin_lt : c.stdin.length < 2 ^ 32 := Nat.lt_of_le_of_lt hin_len (by decide)
+  refine step_noBundle (inp := pqSendInputs myParams st c.stdin coinsVec) hwf hdir hbun (by omega)
+    (by unfold pqSendInputs; rw [hpe, ← hcmd, hbun, hcoins])
+    ⟨by rw [hcmd]; exact hco_len, by unfold StdinBounded; rw [hcmd]; exact hin_lt,
+      hdir ▸ filesBounded_of_wfPq hwf, (fun h => nomatch h),
+      by rw [hcmd]; exact ⟨hp_or, rfl, hbun, hsent_len, hrec⟩⟩
+    ?_ hload_enc hsub hafter hleaks hnext
+  have hsc : ¬ List.length c.stdin > stdinCapBytes := Nat.not_lt.mpr (Nat.le_trans hin_len (by decide))
+  show run _ = _
+  rw [(hSpec st hwf).2.1 c.stdin coinsVec hin_lt, ite_eq_right hsc, ite_eq_right (Nat.not_lt.mpr hin_len), hcoins, hmod]; rfl
+
+theorem step_recv_prekey_bob {withOpk : Bool} {X : UnreachedPqxdhPrimitives} {run : CliRun}
+    (hSpec : CliSpecPqxdh run X myParams) {stA stB stB' : PqParty} {sent : List HwBytes}
+    {c : CliCall} {m : PreKeyMessageFields} {rc : BitVec 256} {pt : HwBytes} {evs : List CliEvent}
+    (hwf : PqxdhPartyInSpecDomain myParams stB) (hpty : stB.party = Party.B)
+    (hp : c.party = "bob") (hcmd : c.cmd = .recv (peerOf (mkRecords withOpk) "bob"))
+    (hbun : c.bundle = []) (hstdin : c.stdin = wirePrekey :: m.bytes)
+    (hcoins : keyToBytes32 rc = c.coins) (hco_len : c.coins.length = 32) (hsb_in : StdinBounded c)
+    (hin_len : m.inner.length + 2048 < 2 ^ 32 ∧ (wirePrekey :: m.bytes).length ≤ stdinCapBytes)
+    (hmatch : ∀ x g, stB.session = some (x, g) → PqSessionMatches x g m)
+    (hfrom : ∀ q, parsePreKeyWire c.stdin = some q → PqFromHonest sent q.message)
+    (hmod : pqRecvPrekeyModel X myParams stB m rc = some (some (stB', pt)))
+    (hnm : ¬ PreKeyNoMatch (mkRecords withOpk) (mkTurn stA stB sent) c)
+    (hload_enc : EncPathsOk stB) (hsub : EncPathsSub stB stB')
+    (hnext : HTrace withOpk run stA stB' sent evs) :
+    HTrace withOpk run stA stB sent (.run (runEventOf c (some (0, pt))) :: evs) := by
+  have hrb : (mkRecords withOpk).bob = "bob" := by cases withOpk <;> rfl
+  have hdir : (mkTurn stA stB sent).dirs c.party = filesOf (encodeDir myParams stB) := by
+    simp [mkTurn, hp, show ("bob" : String) ≠ "alice" by decide]
+  refine step_noBundle (inp := pqRecvInputs myParams stB (wirePrekey :: m.bytes) rc) (leaks := []) hwf hdir hbun (by omega)
+    (by unfold pqRecvInputs
+        have hpe : partyAddress stB.party.other = peerOf (mkRecords withOpk) "bob" := by rw [hpty]; cases withOpk <;> rfl
+        rw [hpe, ← hcmd, hbun, hcoins, ← hstdin])
+    ⟨by rw [hcmd]; exact hco_len, hsb_in, hdir ▸ filesBounded_of_wfPq hwf, (fun h => nomatch h),
+      by rw [hcmd]; exact ⟨.inr (hp.trans hrb.symm), by rw [hp], hbun,
+        .inr ⟨hp.trans hrb.symm, .inl (by rw [hstdin, List.head?_cons]; decide), hfrom⟩⟩⟩
+    ?_ hload_enc hsub (fun _ hscr => after_bob hp hnm hscr (by simp [hcmd])) (fun _ h => nomatch h) hnext
+  show run _ = _; rw [(hSpec stB hwf).2.2.2.1 m rc hin_len.1 hmatch, ite_eq_right (Nat.not_lt.mpr hin_len.2), hmod]; rfl
+
+theorem step_recv_whisper {withOpk : Bool} {X : UnreachedPqxdhPrimitives} {run : CliRun}
+    (hSpec : CliSpecPqxdh run X myParams)
+    {stA stB st st' stA' stB' : PqParty} {x : RecordExtras} {g : GhostState HwBytes}
+    {sent : List HwBytes} {c : CliCall} {body : HwBytes} {rc : BitVec 256} {pt : HwBytes}
+    {evs : List CliEvent} (hwf : PqxdhPartyInSpecDomain myParams st)
+    (hsess : st.session = some (x, g)) (hok : PqDirOk st)
+    (hp_or : c.party = (mkRecords withOpk).alice ∨ c.party = (mkRecords withOpk).bob)
+    (hdir : (mkTurn stA stB sent).dirs c.party = filesOf (encodeDir myParams st))
+    (hpe : partyAddress st.party.other = peerOf (mkRecords withOpk) c.party)
+    (hpath : sessionPathOf (mkRecords withOpk) c.party = sessionFile (partyAddress st.party.other))
+    (hcmd : c.cmd = .recv (peerOf (mkRecords withOpk) c.party)) (hbun : c.bundle = [])
+    (hstdin : c.stdin = wireWhisper :: body) (hcoins : keyToBytes32 rc = c.coins)
+    (hco_len : c.coins.length = 32) (hsb_in : StdinBounded c)
+    (hbody_len : (wireWhisper :: body).length ≤ stdinCapBytes) (hmem : body ∈ sent)
+    (hmod : pqRecvWhisperModel myParams st body rc = some (some (st', pt)))
+    (hload_enc : EncPathsOk st) (hsub : EncPathsSub st st')
+    (hafter : ∀ files, scrub files = filesOf (encodeDir myParams st') →
+      (mkTurn stA stB sent).after (mkRecords withOpk) c 0 pt files = mkTurn stA' stB' sent)
+    (hnext : HTrace withOpk run stA' stB' sent evs) :
+    HTrace withOpk run stA stB sent (.run (runEventOf c (some (0, pt))) :: evs) := by
+  have hrec : (mkTurn stA stB sent).records (mkRecords withOpk) c.party ≠ none := by
+    rw [records_some_of_session hdir hsess hpath hok]; simp
+  refine step_noBundle (inp := pqRecvInputs myParams st (wireWhisper :: body) rc) (leaks := []) hwf hdir hbun (by omega)
+    (by unfold pqRecvInputs; rw [hpe, ← hcmd, hbun, hcoins, ← hstdin])
+    ⟨by rw [hcmd]; exact hco_len, hsb_in, hdir ▸ filesBounded_of_wfPq hwf, (fun h => nomatch h),
+      by rw [hcmd]; exact ⟨hp_or, rfl, hbun, .inl ⟨hrec, body, hstdin, pqFromHonest_of_mem hmem⟩⟩⟩
+    ?_ hload_enc hsub hafter (fun _ h => nomatch h) hnext
+  have hblt : body.length < 2 ^ 32 := Nat.lt_of_le_of_lt (Nat.le_trans (Nat.le_succ _) hbody_len) (by decide)
+  show run _ = _; rw [(hSpec st hwf).2.2.1 body rc hblt, ite_eq_right (Nat.not_lt.mpr hbody_len), hmod]; rfl
+
+/-! ## Assembled 3-Call Handshake `CliTraces` -/
 
 theorem cliTraces_handshake (withOpk : Bool) (X : UnreachedPqxdhPrimitives) (run : CliRun)
     (hSpec : CliSpecPqxdh run X myParams) :
     CliTraces (runFnToRelation run) myInterp (mkRecords withOpk)
-      (CliTurn.init (initDirs myInterp (mkRecords withOpk)))
-      (evsOf withOpk) := by
-  let r := mkRecords withOpk
-  let t0 := CliTurn.init (initDirs myInterp r)
-  let inp0 := pqInitInputs myParams (stA0_cli withOpk) (bE_cli withOpk) (tapeInit withOpk)
-  have hdirs0 : t0.dirs "alice" = filesOf (encodeDir myParams (stA0_cli withOpk)) :=
-    initDirs_alice_eq withOpk
-  have hinp0 : InputsFor (call0 withOpk) (t0.dirs (call0 withOpk).party) inp0 := by
-    change InputsFor (call0 withOpk) (t0.dirs "alice") inp0
-    rw [hdirs0]
-    have hpeq : inp0 =
-        { argv := (call0 withOpk).cmd.argv
-          dirs := partyDirs ++ [bundleDir]
-          files := encodeDir myParams (stA0_cli withOpk) ++ (call0 withOpk).extra
-          stdin := (call0 withOpk).stdin } := by
-      unfold inp0 pqInitInputs pqInputs
-      rw [tapeInit_toList]
-      cases withOpk <;> rfl
-    rw [hpeq]
-    exact inputsFor_of_cliFilePaths (call0 withOpk) _ (encodeDir_stA0_cliFilePath withOpk) (bundleFiles_cliFilePath _)
-      (fun f hf => ((wfPq_stA0 withOpk).2.1 f hf).1)
-      (fun x hx => ((honestBundleDir_to_flat_and_honest (honestBundleDir_bE_cli withOpk)).1 x hx).2)
-      (by cases withOpk <;> decide +kernel)
-  have hval0 : ValidCall myInterp r t0 (call0 withOpk) := by
-    dsimp only [ValidCall, StdinBounded, BobCallAllowed, call0]
-    refine ⟨by cases withOpk <;> decide, trivial, ?_, (fun h => nomatch h),
-      by cases withOpk <;> rfl, by cases withOpk <;> rfl, rfl, rfl,
-      initDirs_alice_no_session myInterp r,
-      honestBundleDir_to_flat_and_honest (honestBundleDir_bE_cli withOpk)⟩
-    rw [hdirs0]
-    exact filesBounded_of_cliFilePaths (encodeDir_stA0_cliFilePath withOpk)
-      (fun f hf => ((wfPq_stA0 withOpk).2.1 f hf).1)
-  have hrun0 : runFnToRelation run inp0
-      (some (.exited 0 [] (filesOf (inp0.files ++ encodeDir myParams (stA1_cli withOpk))))) := by
-    unfold runFnToRelation
-    rw [(hSpec (stA0_cli withOpk) (wfPq_stA0 withOpk)).1 (bE_cli withOpk) (tapeInit withOpk) rfl,
-      initStep_eq_any X withOpk]
-    rfl
-  let files0 := filesOf (inp0.files ++ encodeDir myParams (stA1_cli withOpk))
-  let t1 := t0.after r (call0 withOpk) 0 [] files0
-  have ht1_alice : t1.dirs "alice" = filesOf (encodeDir myParams (stA1_cli withOpk)) := by
-    simp only [t1, CliTurn.after, call0, ↓reduceIte]
-    exact scrub_after_init_eq withOpk
-  have ht1_bob : t1.dirs "bob" = filesOf (encodeDir myParams (stB0_cli withOpk)) := by
-    have hne : ("bob" : String) ≠ "alice" := by decide
-    simp only [t1, CliTurn.after, call0, hne, ↓reduceIte]
-    exact initDirs_bob_eq withOpk
-  have ht1_bobOff : t1.bobOff = false := by
-    have hnp : ¬ PreKeyNoMatch r t0 (call0 withOpk) := by
-      rintro ⟨hp, _⟩
-      have hrb : r.bob = "bob" := by cases withOpk <;> rfl
-      have hcp : (call0 withOpk).party = "alice" := rfl
-      rw [hcp, hrb] at hp
-      exact absurd hp (by decide)
-    have h0 : t0.bobOff = false := rfl
-    dsimp only [t1, CliTurn.after]
-    rw [h0]
-    simp [hnp]
-  let inp1 := pqSendInputs myParams (stA1_cli withOpk) pt0 cSend0Vec
-  have hinp1 : InputsFor (call1 withOpk) (t1.dirs (call1 withOpk).party) inp1 := by
-    change InputsFor (call1 withOpk) (t1.dirs "alice") inp1
-    rw [ht1_alice]
-    have hpeq : inp1 =
-        { argv := (call1 withOpk).cmd.argv
-          dirs := partyDirs
-          files := encodeDir myParams (stA1_cli withOpk) ++ (call1 withOpk).extra
-          stdin := (call1 withOpk).stdin } := by
-      cases withOpk <;> rfl
-    rw [hpeq]
-    exact inputsFor_of_cliFilePaths (call1 withOpk) _ (encodeDir_stA1_cliFilePath withOpk) (fun _ h => nomatch h)
-      (fun f hf => ((wfPq_stA1 withOpk).2.1 f hf).1) (fun _ h => nomatch h) (by cases withOpk <;> decide +kernel)
-  have ht1_sent : t1.sent = [] := by
-    dsimp only [t1, CliTurn.after, t0, CliTurn.init, call0]
-    rfl
-  have hval1 : ValidCall myInterp r t1 (call1 withOpk) := by
-    dsimp only [ValidCall, StdinBounded, BobCallAllowed, call1]
-    refine ⟨by cases withOpk <;> decide, by decide, ?_,
-      (by rw [ht1_bobOff]; intro h; cases h),
-      Or.inl (by cases withOpk <;> rfl), rfl, rfl,
-      (by rw [ht1_sent]; decide),
-      stA1_records_ne_none withOpk t1 ht1_alice⟩
-    rw [ht1_alice]
-    exact filesBounded_of_cliFilePaths (encodeDir_stA1_cliFilePath withOpk)
-      (fun f hf => ((wfPq_stA1 withOpk).2.1 f hf).1)
-  have hrun1 : runFnToRelation run inp1 (some (.exited 0 (wire0 withOpk)
-        (filesOf (inp1.files ++ encodeDir myParams (stA2_cli withOpk))))) := by
-    unfold runFnToRelation
-    rw [(hSpec (stA1_cli withOpk) (wfPq_stA1 withOpk)).2.1 pt0 cSend0Vec (by decide)]
-    change some (pqxdhExpectedOutcome myParams inp1 (pqSendModel myParams (stA1_cli withOpk) pt0 cSend0)) = _
-    rw [sendStep_eq withOpk]
-    rfl
-  let files1 := filesOf (inp1.files ++ encodeDir myParams (stA2_cli withOpk))
-  let t2 := t1.after r (call1 withOpk) 0 (wire0 withOpk) files1
-  have ht2_bob : t2.dirs "bob" = filesOf (encodeDir myParams (stB0_cli withOpk)) := by
-    have hne : ("bob" : String) ≠ "alice" := by decide
-    simp only [t2, CliTurn.after, call1, hne, ↓reduceIte]
-    exact ht1_bob
-  have ht2_bobOff : t2.bobOff = false := by
-    have hnp : ¬ PreKeyNoMatch r t1 (call1 withOpk) := by
-      rintro ⟨hp, _⟩
-      have hrb : r.bob = "bob" := by cases withOpk <;> rfl
-      have hcp : (call1 withOpk).party = "alice" := rfl
-      rw [hcp, hrb] at hp
-      exact absurd hp (by decide)
-    dsimp only [t2, CliTurn.after]
-    rw [ht1_bobOff]
-    simp [hnp]
-  let inp2 := pqRecvInputs myParams (stB0_cli withOpk) (wire0 withOpk) (rcVal withOpk)
-  have hinp2 : InputsFor (call2 withOpk) (t2.dirs (call2 withOpk).party) inp2 := by
-    change InputsFor (call2 withOpk) (t2.dirs "bob") inp2
-    rw [ht2_bob]
-    have hpeq : inp2 =
-        { argv := (call2 withOpk).cmd.argv
-          dirs := partyDirs
-          files := encodeDir myParams (stB0_cli withOpk) ++ (call2 withOpk).extra
-          stdin := (call2 withOpk).stdin } := by
-      unfold inp2 pqRecvInputs pqInputs
-      rw [keyToBytes32_rcVal]
-      cases withOpk <;> rfl
-    rw [hpeq]
-    exact inputsFor_of_cliFilePaths (call2 withOpk) _ (encodeDir_stB0_cliFilePath withOpk) (fun _ h => nomatch h)
-      (fun f hf => ((wfPq_stB0 withOpk).2.1 f hf).1) (fun _ h => nomatch h) (by cases withOpk <;> decide +kernel)
-  have hval2 : ValidCall myInterp r t2 (call2 withOpk) := by
-    have hsb2 : StdinBounded (call2 withOpk) := by
-      have hwlen : (wire0 withOpk).length + 2048 < 2 ^ 32 := by
-        cases withOpk <;> decide +kernel
-      dsimp only [StdinBounded, call2]
-      refine ⟨?_, fun _ => by omega, parsePreKeyWire_wire0_msg_len withOpk,
-        fun preKeyId spkId kpkId regId ik ek ct msg _ _ _ hst => ?_⟩
-      · intro body h
-        rw [wire0_eq] at h
-        injection h with htag _
-        exact absurd htag (by decide)
-      · have hle := msg_len_le_preKeyWire preKeyId spkId kpkId regId (ecKey ik) ek ct msg
-        rw [← hst] at hle
-        omega
-    dsimp only [ValidCall, BobCallAllowed, call2]
-    refine ⟨by cases withOpk <;> decide +kernel, hsb2, ?_,
-      (by rw [ht2_bobOff]; intro h; cases h),
-      Or.inr (by cases withOpk <;> rfl), rfl, rfl, Or.inr ⟨by cases withOpk <;> rfl,
-      Or.inl (by cases withOpk <;> decide +kernel), fun q hq => ?_⟩⟩
-    · rw [ht2_bob]
-      exact filesBounded_of_cliFilePaths (encodeDir_stB0_cliFilePath withOpk)
-        (fun f hf => ((wfPq_stB0 withOpk).2.1 f hf).1)
-    · apply pqFromHonest_of_mem
-      have hsent : t2.sent = (sentBody (wire0 withOpk)).toList := by
-        cases withOpk <;> simp [t2, CliTurn.after, call1, ht1_sent]
-      have hsb : sentBody (wire0 withOpk) = some q.message := by
-        rw [wire0_eq]
-        dsimp only [sentBody]
-        have htag : wirePrekey ≠ wireWhisperTag := by decide
-        simp only [htag, ↓reduceIte, ← wire0_eq, hq]
-        rfl
-      rw [hsent, hsb]
-      exact List.mem_singleton_self _
-  have hrun2 : runFnToRelation run inp2 (some (.exited 0 pt0
-        (filesOf (inp2.files ++ encodeDir myParams (stB1_cli withOpk))))) := by
-    unfold runFnToRelation
-    have hmatch : ∀ x g, (stB0_cli withOpk).session = some (x, g) → PqSessionMatches x g (pkMsg0 withOpk) := by
-      intro _ _ hs; cases withOpk <;> cases hs
-    have hspec2 := (hSpec (stB0_cli withOpk) (wfPq_stB0 withOpk)).2.2.2.1
-      (pkMsg0 withOpk) (rcVal withOpk) (by cases withOpk <;> decide +kernel) hmatch
-    have hcap2 : ¬ List.length (wire0 withOpk) > CryptoVerification.SignalSession.stdinCapBytes := by
-      cases withOpk <;> decide +kernel
-    rw [← wire0_eq] at hspec2
-    rw [hspec2, ite_eq_right hcap2, recvStep_eq_any X withOpk]
-    rfl
-  let files2 := filesOf (inp2.files ++ encodeDir myParams (stB1_cli withOpk))
-  have hstep2 := CliTraces.step (Rel := runFnToRelation run) (interp := myInterp) (r := r)
-    (t := t2) (leaks := []) (c := call2 withOpk) (i := inp2) (code := 0) (out := pt0)
-    (files := files2) (fun _ h => nomatch h) hval2 hinp2 hrun2
-    (CliTraces.done (t2.after r (call2 withOpk) 0 pt0 files2))
-  have hstep1 := CliTraces.step (Rel := runFnToRelation run) (interp := myInterp) (r := r)
-    (t := t1) (leaks := []) (c := call1 withOpk) (i := inp1) (code := 0) (out := wire0 withOpk)
-    (files := files1) (fun _ h => nomatch h) hval1 hinp1 hrun1 hstep2
-  have hstep0 := CliTraces.step (Rel := runFnToRelation run) (interp := myInterp) (r := r)
-    (t := t0) (leaks := []) (c := call0 withOpk) (i := inp0) (code := 0) (out := [])
-    (files := files0) (fun _ h => nomatch h) hval0 hinp0 hrun0 hstep1
-  exact hstep0
+      (CliTurn.init (initDirs myInterp (mkRecords withOpk))) (evsOf withOpk) := by
+  rw [initTurn_eq withOpk]; unfold evsOf
+  have hsent0 : (sentBody (wire0 withOpk)).toList = [(pkMsg0 withOpk).inner] := by cases withOpk <;> decide +kernel
+  have hmsg0 : ∀ q, parsePreKeyWire (wire0 withOpk) = some q → q.message = (pkMsg0 withOpk).inner := fun q hq => by
+    have hp : (parsePreKeyWire (wire0 withOpk)).map (·.message) = some (pkMsg0 withOpk).inner := by cases withOpk <;> decide +kernel
+    rw [hq] at hp; exact Option.some.inj hp
+  have hnm2 : ¬ PreKeyNoMatch (mkRecords withOpk)
+      (mkTurn (stA2_cli withOpk) (stB0_cli withOpk) [(pkMsg0 withOpk).inner]) (call2 withOpk) := by
+    rintro ⟨_, _, _, rec_, hrec, _⟩
+    have hrec0 : (mkTurn (stA2_cli withOpk) (stB0_cli withOpk) [(pkMsg0 withOpk).inner]).records (mkRecords withOpk) "bob" = none :=
+      records_none_of_dir (st := stB0_cli withOpk) (by simp [mkTurn, show ("bob" : String) ≠ "alice" by decide]) (by cases withOpk <;> decide)
+    change (mkTurn _ _ _).records (mkRecords withOpk) "bob" = some rec_ at hrec; rw [hrec0] at hrec; cases hrec
+  refine step_init hSpec (step_send hSpec (wfPq_stA1 withOpk) rfl
+    ⟨by cases withOpk <;> decide, by cases withOpk <;> decide, rfl, by cases withOpk <;> decide⟩
+    (c := call1 withOpk) (coinsVec := cSend0Vec) (body := (pkMsg0 withOpk).inner) (leaks := [])
+    (.inl (by cases withOpk <;> rfl)) (by simp [mkTurn, call1])
+    (by cases withOpk <;> rfl) (by cases withOpk <;> rfl) rfl rfl rfl
+    (by cases withOpk <;> decide) (by cases withOpk <;> decide) (by decide) (sendStep_eq withOpk)
+    (by cases withOpk <;> (dsimp only [encodeDir, stA1_cli, stA0_cli, List.map, List.flatten]; decide))
+    (by cases withOpk <;> (dsimp only [encodeDir, stA1_cli, stA2_cli, stA0_cli, List.map, List.flatten]; decide))
+    (fun _ hscr => after_alice rfl hscr (by simp [call1, hsent0])) (fun _ h => nomatch h)
+    (step_recv_prekey_bob hSpec (wfPq_stB0 withOpk) (by cases withOpk <;> rfl)
+      (c := call2 withOpk) rfl rfl rfl (wire0_eq withOpk) (keyToBytes32_rcVal withOpk)
+      (by cases withOpk <;> decide)
+      (stdinBounded_recv_of_len rfl (by cases withOpk <;> decide +kernel) (by cases withOpk <;> decide +kernel))
+      (by cases withOpk <;> decide +kernel) (fun _ _ hs => by cases withOpk <;> cases hs)
+      (fun q hq => pqFromHonest_of_mem (by rw [hmsg0 q hq]; simp)) (recvStep_eq_any X withOpk) hnm2
+      (by cases withOpk <;> (dsimp only [encodeDir, stB0_cli, List.map, List.flatten]; decide))
+      (by cases withOpk <;> (dsimp only [encodeDir, stB0_cli, stB1_cli, List.map, List.flatten]; decide))
+      (CliTraces.done _)))
 
 end Symbolic.Proofs.Tests.CliNonvacuity.HandshakeCliTraces

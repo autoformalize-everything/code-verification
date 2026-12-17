@@ -592,7 +592,9 @@ theorem roBaseShadowArmC_sim (S : Setup) (b : QueryBudget)
         embedVar, mapComp, mapExpr, mapOpExpr, mapSampCast, mapSampH, castLegacySamp,
         Comp.eval, Expr.eval, Env.get, Expr.v0, atomRoCache, ↓reduceIte, pure_bind,
         hTake, aDrKeyAtomicE, baseSetRoCacheE, liftExpr1_eval, liftExpr2_eval]
-      split <;> (next h => simp only [h]; try rfl)
+      split
+      · next h => simp only [h]; rfl
+      · next h => simp only [h]
     rw [hLeg]
     dsimp only [arm, roBaseShadowArmC, Comp.eval, Expr.eval]
     rw [hsE, hsecE, pure_bind, map_bind, ← hStepMap, bind_map_left]
@@ -605,7 +607,8 @@ theorem roBaseShadowArmC_sim (S : Setup) (b : QueryBudget)
     rcases hp with ⟨q, hq, hp'⟩
     rw [support_pure, Set.mem_singleton_iff] at hp'
     subst hp'
-    rcases hStepSup q hq with ⟨hLen, hValid', hNodup'⟩
+    have hStepQ := hStepSup q (by with_reducible exact hq)
+    rcases hStepQ with ⟨hLen, hValid', hNodup'⟩
     rcases baseSetRoCacheE_props (.fst (.fst .v1)) (.fst (.snd .v0))
       (.cons q (.cons (bs, sec) ρ)) hSh.online_le with ⟨hOn', hRo', hRoot'⟩
     simp only [Expr.eval, Env.get, Expr.v0, Expr.v1] at hOn' hRo' hRoot' ⊢
@@ -680,7 +683,9 @@ theorem roRootBaseShadowArmC_sim (S : Setup) (b : QueryBudget)
         _root_.ReductionDsl.AtomicPureOp.eval, embedVar, mapComp, mapExpr, mapOpExpr,
         mapSampCast, mapSampH, castLegacySamp, Comp.eval, Expr.eval, Env.get, Expr.v0, atomRootRoCache,
         pure_bind, hTake, aRootKdfAtomicE, baseSetRootRoCacheE, liftExpr1_eval, liftExpr2_eval]
-      split <;> (next h => simp only [h]; try rfl)
+      split
+      · next h => simp only [h]; rfl
+      · next h => simp only [h]
     rw [hLeg]
     dsimp only [arm, roRootBaseShadowArmC, Comp.eval, Expr.eval]
     rw [hsE, hinpE, pure_bind, map_bind, ← hStepMap, bind_map_left]
@@ -693,7 +698,8 @@ theorem roRootBaseShadowArmC_sim (S : Setup) (b : QueryBudget)
     rcases hp with ⟨q, hq, hp'⟩
     rw [support_pure, Set.mem_singleton_iff] at hp'
     subst hp'
-    rcases hStepSup q hq with ⟨hLen, hValid', hNodup'⟩
+    have hStepQ := hStepSup q (by with_reducible exact hq)
+    rcases hStepQ with ⟨hLen, hValid', hNodup'⟩
     rcases baseSetRootRoCacheE_props (.fst (.fst .v1)) (.fst (.snd .v0))
       (.cons q (.cons (bs, inp) ρ)) hSh.online_le with ⟨hOn', hRo', hRoot'⟩
     simp only [Expr.eval, Env.get, Expr.v0, Expr.v1] at hOn' hRo' hRoot' ⊢
@@ -818,7 +824,8 @@ private theorem roFixedShadowArmC_sim_gen {ι : Type} {T : OracleSpec ι} (A : A
       rcases hp with ⟨q, hq, hp'⟩
       rw [support_pure, Set.mem_singleton_iff] at hp'
       subst hp'
-      rcases hStepSup q hq with ⟨hLen, hValid', hNodup'⟩
+      have hStepQ := hStepSup q (by dsimp only [Expr.v0]; with_reducible exact hq)
+      rcases hStepQ with ⟨hLen, hValid', hNodup'⟩
       rcases fixedSetRoCacheE_props (.fst (.fst .v1)) (.fst (.snd .v0))
         (.cons q (.cons (fs, sec) ρ)) hSh.online_le with ⟨hOn', hRo', hRoot'⟩
       simp only [Expr.eval, Env.get, Expr.v0, Expr.v1] at hOn' hRo' hRoot' ⊢
@@ -903,7 +910,8 @@ private theorem roRootFixedShadowArmC_sim_gen {ι : Type} {T : OracleSpec ι} (A
       rcases hp with ⟨q, hq, hp'⟩
       rw [support_pure, Set.mem_singleton_iff] at hp'
       subst hp'
-      rcases hStepSup q hq with ⟨hLen, hValid', hNodup'⟩
+      have hStepQ := hStepSup q (by dsimp only [Expr.v0]; with_reducible exact hq)
+      rcases hStepQ with ⟨hLen, hValid', hNodup'⟩
       rcases fixedSetRootRoCacheE_props (.fst (.fst .v1)) (.fst (.snd .v0))
         (.cons q (.cons (fs, inp) ρ)) hSh.online_le with ⟨hOn', hRo', hRoot'⟩
       simp only [Expr.eval, Env.get, Expr.v0, Expr.v1] at hOn' hRo' hRoot' ⊢
@@ -948,7 +956,10 @@ theorem roFixedShadowArmC_sim_prim (S : Setup) (b : QueryBudget) {nOn nRo nRoot 
     embedVar, mapComp, mapExpr, mapOpExpr, mapSampCast, mapSampH, castLegacySamp, Comp.eval, Expr.eval, Env.get,
     Expr.v0, atomRoCache, pure_bind, aDrKeyAtomicE, fixedSetRoCacheE, liftExpr1_eval, liftExpr2_eval]
   cases fs.1.1.1.2.1
-  · simp only [Bool.false_eq_true, ↓reduceIte]; split <;> (next h => simp only [h]; try rfl)
+  · simp only [Bool.false_eq_true, ↓reduceIte]
+    split
+    · next h => simp only [h]; rfl
+    · next h => simp only [h]
   · rfl
 
 /-- Step simulation for `.roRootQuery` on `authFixedShadowStTy` over `aiAuthPrim`. -/
@@ -984,7 +995,10 @@ theorem roRootFixedShadowArmC_sim_prim (S : Setup) (b : QueryBudget) {nOn nRo nR
     embedVar, mapComp, mapExpr, mapOpExpr, mapSampCast, mapSampH, castLegacySamp, Comp.eval, Expr.eval, Env.get,
     Expr.v0, atomRootRoCache, pure_bind, aRootKdfAtomicE, fixedSetRootRoCacheE, liftExpr1_eval, liftExpr2_eval]
   cases fs.1.1.1.2.1
-  · simp only [Bool.false_eq_true, ↓reduceIte]; split <;> (next h => simp only [h]; try rfl)
+  · simp only [Bool.false_eq_true, ↓reduceIte]
+    split
+    · next h => simp only [h]; rfl
+    · next h => simp only [h]
   · rfl
 
 /-- Step simulation for `.roQuery` on `authFixedShadowStTy` over `aiPrfMk`. -/
@@ -1018,7 +1032,10 @@ theorem roFixedShadowArmC_sim_mk (S : Setup) (b : QueryBudget) {nOn nRo nRoot : 
     embedVar, mapComp, mapExpr, mapOpExpr, mapSampCast, mapSampH, castLegacySamp, Comp.eval, Expr.eval, Env.get,
     Expr.v0, atomRoCache, pure_bind, aDrKeyAtomicE, fixedSetRoCacheE, liftExpr1_eval, liftExpr2_eval]
   cases fs.1.1.1.2.1
-  · simp only [Bool.false_eq_true, ↓reduceIte]; split <;> (next h => simp only [h]; try rfl)
+  · simp only [Bool.false_eq_true, ↓reduceIte]
+    split
+    · next h => simp only [h]; rfl
+    · next h => simp only [h]
   · rfl
 
 /-- Step simulation for `.roRootQuery` on `authFixedShadowStTy` over `aiPrfMk`. -/
@@ -1055,7 +1072,10 @@ theorem roRootFixedShadowArmC_sim_mk (S : Setup) (b : QueryBudget) {nOn nRo nRoo
     embedVar, mapComp, mapExpr, mapOpExpr, mapSampCast, mapSampH, castLegacySamp, Comp.eval, Expr.eval, Env.get,
     Expr.v0, atomRootRoCache, pure_bind, aRootKdfAtomicE, fixedSetRootRoCacheE, liftExpr1_eval, liftExpr2_eval]
   cases fs.1.1.1.2.1
-  · simp only [Bool.false_eq_true, ↓reduceIte]; split <;> (next h => simp only [h]; try rfl)
+  · simp only [Bool.false_eq_true, ↓reduceIte]
+    split
+    · next h => simp only [h]; rfl
+    · next h => simp only [h]
   · rfl
 
 /-- Step simulation for `.roQuery` on `authFixedShadowStTy` over `aiPrfHmac`. -/
@@ -1089,7 +1109,10 @@ theorem roFixedShadowArmC_sim_hmac (S : Setup) (b : QueryBudget) {nOn nRo nRoot 
     embedVar, mapComp, mapExpr, mapOpExpr, mapSampCast, mapSampH, castLegacySamp, Comp.eval, Expr.eval, Env.get,
     Expr.v0, atomRoCache, pure_bind, aDrKeyAtomicE, fixedSetRoCacheE, liftExpr1_eval, liftExpr2_eval]
   cases fs.1.1.1.2.1
-  · simp only [Bool.false_eq_true, ↓reduceIte]; split <;> (next h => simp only [h]; try rfl)
+  · simp only [Bool.false_eq_true, ↓reduceIte]
+    split
+    · next h => simp only [h]; rfl
+    · next h => simp only [h]
   · rfl
 
 /-- Step simulation for `.roRootQuery` on `authFixedShadowStTy` over `aiPrfHmac`. -/
@@ -1126,7 +1149,10 @@ theorem roRootFixedShadowArmC_sim_hmac (S : Setup) (b : QueryBudget) {nOn nRo nR
     embedVar, mapComp, mapExpr, mapOpExpr, mapSampCast, mapSampH, castLegacySamp, Comp.eval, Expr.eval, Env.get,
     Expr.v0, atomRootRoCache, pure_bind, aRootKdfAtomicE, fixedSetRootRoCacheE, liftExpr1_eval, liftExpr2_eval]
   cases fs.1.1.1.2.1
-  · simp only [Bool.false_eq_true, ↓reduceIte]; split <;> (next h => simp only [h]; try rfl)
+  · simp only [Bool.false_eq_true, ↓reduceIte]
+    split
+    · next h => simp only [h]; rfl
+    · next h => simp only [h]
   · rfl
 
 end Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKSimRo

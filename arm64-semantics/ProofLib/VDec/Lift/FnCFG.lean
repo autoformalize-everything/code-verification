@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib.SymExec.Stepper
+public import ProofLib.Core.Lo12Reloc
 public import ProofLib.VDec.IR.Syntax
 
 /-!
@@ -17,7 +17,7 @@ public import ProofLib.VDec.IR.Syntax
 
 - **Layer / Role**: Untrusted verification infrastructure (`Role::Proof`, `0` TCB edits).
 - **Purpose**:
-  - Extends `MachCFG` to full AAPCS64 functions with relocated direct calls (`.call26`),
+  - Models full AAPCS64 functions with relocated direct calls (`.call26`),
     relocated tail calls (`.jump26`), relaxable 2-word `ADRP+ADD` symbol-address pairs (`.adrpAdd`),
     and fallthrough basic blocks (`term : Option FnMachInst`).
   - Provides a fast, purely structural, `decide +kernel`-friendly checker `checkFnMachAtom`

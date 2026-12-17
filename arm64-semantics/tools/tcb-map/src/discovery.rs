@@ -306,7 +306,7 @@ pub fn walk_markdown_files(root: &Path) -> Result<Vec<PathBuf>, String> {
 
 /// Repo-relative paths (sorted, `/`-separated) of every repository source/config file under
 /// `root`, skipping hidden directories other than `.github` and `.agents`, [`MARKDOWN_SKIP_DIRS`],
-/// `.agents/shared`, `{VerifiedLibraries,CaseStudies,FormalRfcs}/**/Generated`, symlinks, and
+/// `.agents/shared`, `{VerifiedLibraries,CaseStudies}/**/Generated`, symlinks, and
 /// git-ignored files.
 pub fn walk_repo_files(root: &Path) -> Result<Vec<String>> {
     let walker = WalkDir::new(root)
@@ -327,7 +327,6 @@ pub fn walk_repo_files(root: &Path) -> Result<Vec<String>> {
                 MARKDOWN_SKIP_REL_DIRS.contains(&r.as_str())
                     || (r.starts_with("CaseStudies/") && r.ends_with("/Generated"))
                     || (r.starts_with("VerifiedLibraries/") && r.ends_with("/Generated"))
-                    || (r.starts_with("FormalRfcs/") && r.ends_with("/Generated"))
             })
         });
     let mut out = Vec::new();
@@ -390,9 +389,7 @@ fn git_ignored(root: &Path, paths: &[String]) -> Option<HashSet<String>> {
 // Standalone packages
 // ---------------------------------------------------------------------------------------------
 
-/// Directory names with a fixed role inside a package (`<package>/<Role>/`) and inside a formal
-/// RFC (`FormalRfcs/<Rfc>/<Role>/`), so they can never name a per-implementation package
-/// `FormalRfcs/<Rfc>/<Impl>/`.
+/// Directory names with a fixed role inside a package (`<package>/<Role>/`).
 pub const PACKAGE_ROLE_DIRS: &[&str] = &[
     "Spec",
     "Proofs",
@@ -404,15 +401,9 @@ pub const PACKAGE_ROLE_DIRS: &[&str] = &[
     "Drivers",
 ];
 
-/// The formal RFC directory (`FormalRfcs/Common/`) holding the shared CLI contract; it never
-/// contains per-implementation packages.
-pub const FORMAL_RFCS_COMMON: &str = "Common";
-
 /// Number of leading path components (module components or `/`-separated directory components)
 /// naming the per-campaign package that `parts` lies in:
 /// - `2` for `CaseStudies/<Pkg>/...` and `VerifiedLibraries/<Pkg>/...`;
-/// - `3` for a per-implementation formal RFC package `FormalRfcs/<Rfc>/<Impl>/...` (`<Rfc>` not
-///   [`FORMAL_RFCS_COMMON`], neither `<Rfc>` nor `<Impl>` in [`PACKAGE_ROLE_DIRS`]);
 /// - `None` otherwise (including the package directory's parent itself).
 ///
 /// The components after the package prefix are classified identically for every package kind
@@ -420,22 +411,13 @@ pub const FORMAL_RFCS_COMMON: &str = "Common";
 pub fn package_depth(parts: &[&str]) -> Option<usize> {
     match parts {
         ["CaseStudies" | "VerifiedLibraries", pkg, ..] if !pkg.is_empty() => Some(2),
-        ["FormalRfcs", rfc, imp, ..]
-            if !rfc.is_empty()
-                && *rfc != FORMAL_RFCS_COMMON
-                && !PACKAGE_ROLE_DIRS.contains(rfc)
-                && !imp.is_empty()
-                && !PACKAGE_ROLE_DIRS.contains(imp) =>
-        {
-            Some(3)
-        }
         _ => None,
     }
 }
 
-/// The standalone campaign package (`CaseStudies.<Pkg>` or `FormalRfcs.<Rfc>.<Impl>`, as a dotted
-/// module prefix) that `module` belongs to, if any. Standalone campaign packages are pairwise
-/// independent; `VerifiedLibraries.<Pkg>` packages are reusable libraries and are not included.
+/// The standalone campaign package (`CaseStudies.<Pkg>`, as a dotted module prefix) that `module`
+/// belongs to, if any. Standalone campaign packages are pairwise independent;
+/// `VerifiedLibraries.<Pkg>` packages are reusable libraries and are not included.
 pub fn standalone_package_of(module: &str) -> Option<String> {
     let parts: Vec<&str> = module.split('.').collect();
     if parts[0] == "VerifiedLibraries" {
@@ -449,7 +431,6 @@ pub fn standalone_package_of(module: &str) -> Option<String> {
 /// Repo-relative directories (sorted, `/`-separated) of every standalone campaign Lake package
 /// under `root`: `CaseStudies/<Pkg>/` ([`package_depth`]; no path component starting with `.` or
 /// `_`, so `CaseStudies/_template` is skipped) holding a `lakefile.toml` or `lakefile.lean`.
-/// (`FormalRfcs/` is a single Lake package hosting all RFC models and implementation subtrees.)
 pub fn discover_campaign_package_dirs(root: &Path) -> Vec<String> {
     let subdirs = |rel: &str| -> Vec<String> {
         let Ok(rd) = std::fs::read_dir(root.join(rel)) else {
@@ -489,40 +470,41 @@ pub fn discover_campaign_package_dirs(root: &Path) -> Vec<String> {
 /// external Lake dependencies, so any other unknown root is rejected as an unknown library.
 pub const STDLIB_ROOTS: &[&str] = &["Init", "Std", "Lean", "Lake"];
 
-/// The `lean_lib`s across the repository's Lake packages, in layering order: a library may only
-/// import libraries at or below itself. `Equivalence` sits directly above `ProofLib` and may only
-/// be imported by `Examples` (`CaseStudies`), `Testing`, and `Theorems` (never by `Arm64Testing`,
-/// `VerifiedLibraries`, or `FormalRfcs`). `FormalRfcs` sits between `VerifiedLibraries` and
-/// `Examples`: it may import `Arm64`, `ProofLib`, `VerifiedLibraries`, and `FormalRfcs`.
-/// `Arm64Testing` (`Arm64.Testing.*`) is mutually incomparable with `Equivalence`,
-/// `VerifiedLibraries`, `FormalRfcs`, and `Examples`: engine tests may only import `Arm64`,
-/// `ProofLib`, and `Arm64Testing`. `Theorems` (trusted end-to-end theorem statements proved
-/// in-repo) sits beside `Testing`: it may import `Arm64`, `ProofLib`, `Equivalence`,
-/// `VerifiedLibraries`, `FormalRfcs`, `Examples`, and `Theorems` (never `Arm64Testing` or
-/// `Testing`), and nothing outside `Theorems` may import it.
+/// The `lean_lib`s across the repository's Lake packages, forming a layering DAG:
+/// - `AsmCore` is the zero-dependency ISA-agnostic trusted core leaf (`AsmCore.*`).
+/// - `Arm64` sits directly above `AsmCore`.
+/// - `Specs` sits above `AsmCore` and `Arm64` (`Specs.Codec[.*]`, `Specs.Dsl[.*]`).
+/// - `ProofLib` (covering ISA-agnostic `ProofLib/Core` and AArch64 `ProofLib/Arm64`) sits above
+///   `AsmCore`, `Arm64`, and `Specs`.
+/// - `Equivalence` sits directly above `ProofLib` and may only be imported by `Examples`
+///   (`CaseStudies`), `Testing`, and `Theorems` (never by `Arm64Testing` or `VerifiedLibraries`).
+/// - `Arm64Testing` (`Arm64.Testing.*`) is isolated directly above `AsmCore`, `Arm64`, `Specs`,
+///   and `ProofLib`.
+/// - `Theorems` (trusted end-to-end theorem statements proved in-repo) sits beside `Testing`: it
+///   may import `AsmCore`, `Arm64`, `Specs`, `ProofLib`, `Equivalence`, `VerifiedLibraries`,
+///   `Examples`, and `Theorems` (never `Arm64Testing` or `Testing`), and nothing
+///   outside `Theorems` may import it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Lib {
-    /// Trusted ISA semantics, program model, and specification vocabulary (`Arm64.Trusted.*`).
+    /// ISA-agnostic trusted core (`AsmCore.lean` + `AsmCore.*`: pure helpers, virtual memory,
+    /// Linux OS state, ISA-neutral syscalls, ELF64/process semantics, surface macros).
+    AsmCore,
+    /// Trusted AArch64 ISA semantics, program model, and specification vocabulary (`Arm64.Trusted.*`).
     Arm64,
-    /// Shared cross-campaign specification vocabulary (`Specs.Codec[.*]`, `Role::Spec`,
-    /// `TrustCategory::CaseStudiesTcb`), sitting above `Arm64` and below `ProofLib`.
+    /// Shared cross-campaign specification vocabulary (`Specs.Codec[.*]`, `Specs.Dsl[.*]`,
+    /// `Role::Spec`, `TrustCategory::CaseStudiesTcb`), sitting above `AsmCore` and `Arm64`.
     Specs,
-    /// Reusable proof infrastructure (entirely untrusted `Proof`).
+    /// Reusable shared (`ProofLib/Core`) and AArch64 (`ProofLib/Arm64`) proof infrastructure
+    /// (entirely untrusted `Proof`).
     ProofLib,
     /// Program-equivalence package (`Equivalence.Spec.*`: `Spec`; `Equivalence.Proofs.*`:
-    /// `Proof`), importing only `Arm64`, `ProofLib`, and `Equivalence`.
+    /// `Proof`), importing only `AsmCore`, `Arm64`, `Specs`, `ProofLib`, and `Equivalence`.
     Equivalence,
-    /// Engine-level unit, regression, and differential tests (`Arm64.Testing.*`), decoupled
-    /// from `VerifiedLibraries`, `CaseStudies`, and `Theorems`: may only import `Arm64`,
-    /// `ProofLib`, and `Arm64Testing`.
+    /// AArch64 engine-level unit, regression, and differential tests (`Arm64.Testing.*`),
+    /// decoupled from `VerifiedLibraries`, `CaseStudies`, and `Theorems`.
     Arm64Testing,
     /// Reusable verified libraries (`VerifiedLibraries.<Pkg>.*`: `Spec` and `Proof`).
     VerifiedLibraries,
-    /// Formal RFC models (`FormalRfcs.Common.*` and `FormalRfcs.<Rfc>.*` outside per-implementation
-    /// packages: `Spec` for `Spec[.*]`, `Proof` for `Proofs[.*]`), importing only `Arm64`,
-    /// `ProofLib`, `VerifiedLibraries`, and `FormalRfcs`. Per-implementation packages
-    /// `FormalRfcs.<Rfc>.<Impl>.*` are classified like `CaseStudies.<Pkg>.*` (`Examples`).
-    FormalRfcs,
     /// Standalone case-study packages (`CaseStudies.<Pkg>.*`: `Spec` and `Proof`).
     Examples,
     /// Tests and the differential-testing harness.
@@ -536,13 +518,13 @@ pub enum Lib {
 impl Lib {
     pub const fn as_str(self) -> &'static str {
         match self {
+            Lib::AsmCore => "AsmCore",
             Lib::Arm64 => "Arm64",
             Lib::Specs => "Specs",
             Lib::ProofLib => "ProofLib",
             Lib::Equivalence => "Equivalence",
             Lib::Arm64Testing => "Arm64Testing",
             Lib::VerifiedLibraries => "VerifiedLibraries",
-            Lib::FormalRfcs => "FormalRfcs",
             Lib::Examples => "Examples",
             Lib::Testing => "Testing",
             Lib::Theorems => "Theorems",
@@ -550,26 +532,48 @@ impl Lib {
     }
 
     pub fn may_import(self, target: Lib) -> bool {
-        match (self, target) {
-            (Lib::Theorems, _) => {
-                matches!(
-                    target,
-                    Lib::Arm64
-                        | Lib::Specs
-                        | Lib::ProofLib
-                        | Lib::Equivalence
-                        | Lib::VerifiedLibraries
-                        | Lib::FormalRfcs
-                        | Lib::Examples
-                        | Lib::Theorems
-                )
-            }
-            (_, Lib::Theorems) => false,
-            (Lib::Arm64Testing | Lib::VerifiedLibraries | Lib::FormalRfcs, Lib::Equivalence) => {
-                false
-            }
-            (Lib::VerifiedLibraries | Lib::FormalRfcs | Lib::Examples, Lib::Arm64Testing) => false,
-            _ => target <= self,
+        match self {
+            Lib::AsmCore => matches!(target, Lib::AsmCore),
+            Lib::Arm64 => matches!(target, Lib::AsmCore | Lib::Arm64),
+            Lib::Specs => matches!(target, Lib::AsmCore | Lib::Arm64 | Lib::Specs),
+            Lib::ProofLib => matches!(
+                target,
+                Lib::AsmCore | Lib::Arm64 | Lib::Specs | Lib::ProofLib
+            ),
+            Lib::Equivalence => matches!(
+                target,
+                Lib::AsmCore | Lib::Arm64 | Lib::Specs | Lib::ProofLib | Lib::Equivalence
+            ),
+            Lib::Arm64Testing => matches!(
+                target,
+                Lib::AsmCore | Lib::Arm64 | Lib::Specs | Lib::ProofLib | Lib::Arm64Testing
+            ),
+            Lib::VerifiedLibraries => matches!(
+                target,
+                Lib::AsmCore | Lib::Arm64 | Lib::Specs | Lib::ProofLib | Lib::VerifiedLibraries
+            ),
+            Lib::Examples => matches!(
+                target,
+                Lib::AsmCore
+                    | Lib::Arm64
+                    | Lib::Specs
+                    | Lib::ProofLib
+                    | Lib::Equivalence
+                    | Lib::VerifiedLibraries
+                    | Lib::Examples
+            ),
+            Lib::Testing => !matches!(target, Lib::Theorems),
+            Lib::Theorems => matches!(
+                target,
+                Lib::AsmCore
+                    | Lib::Arm64
+                    | Lib::Specs
+                    | Lib::ProofLib
+                    | Lib::Equivalence
+                    | Lib::VerifiedLibraries
+                    | Lib::Examples
+                    | Lib::Theorems
+            ),
         }
     }
 }
@@ -611,14 +615,14 @@ impl fmt::Display for ModuleClass {
 pub const TESTING_ROOTS: &[&str] = &["Arm64", "ProofLib", "Equivalence", "VerifiedLibraries"];
 
 /// Is `module` part of a testing library (`Arm64.Testing[.*]`, `ProofLib.Testing[.*]`,
-/// `Equivalence.Testing[.*]`, `VerifiedLibraries.Testing[.*]`, `VerifiedLibraries.<Pkg>.Testing[.*]`,
-/// `CaseStudies.<Pkg>.Testing[.*]`, `FormalRfcs.<Rfc>.Testing[.*]` (including
-/// `FormalRfcs.Common.Testing[.*]`), or `FormalRfcs.<Rfc>.<Impl>.Testing[.*]`)?
+/// `ProofLib.Core.Testing[.*]`, `ProofLib.Arm64.Testing[.*]`, `Equivalence.Testing[.*]`,
+/// `VerifiedLibraries.Testing[.*]`, `VerifiedLibraries.<Pkg>.Testing[.*]`, or
+/// `CaseStudies.<Pkg>.Testing[.*]`)?
 pub fn is_testing_module(module: &str) -> bool {
     let parts: Vec<&str> = module.split('.').collect();
     match parts.as_slice() {
         [r, "Testing", ..] if TESTING_ROOTS.contains(r) => true,
-        ["FormalRfcs", rfc, "Testing", ..] => !rfc.is_empty(),
+        ["ProofLib", "Core" | "Arm64", "Testing", ..] => true,
         _ => package_depth(&parts).is_some_and(|d| parts.get(d) == Some(&"Testing")),
     }
 }
@@ -638,16 +642,10 @@ pub fn is_testing_module(module: &str) -> bool {
 ///   or `Batteries`).
 /// - `Equivalence.Spec[.*]` is `Spec` and `Equivalence.Proofs[.*]` is `Proof`; any other
 ///   `Equivalence[.*]` module (including a repository-root `Equivalence` umbrella) returns `None`.
-/// - Outside per-implementation packages, `FormalRfcs.<Rfc>.Spec[.*]` (including
-///   `FormalRfcs.Common.Spec[.*]`) is `FormalRfcs:Spec`, `FormalRfcs.<Rfc>.Proofs[.*]` is
-///   `FormalRfcs:Proof`, and `FormalRfcs.<Rfc>.Testing[.*]` is `Testing`; any other module
-///   returns `None`.
-/// - `VerifiedLibraries.Theorems[.*]`, `VerifiedLibraries.<Pkg>.Theorems[.*]`,
-///   `CaseStudies.<Pkg>.Theorems[.*]`, and `FormalRfcs.<Rfc>.<Impl>.Theorems[.*]` have role
-///   `Theorems`.
-/// - Inside `VerifiedLibraries.<Pkg>[.*]`, `CaseStudies.<Pkg>[.*]`, and per-implementation formal
-///   RFC packages `FormalRfcs.<Rfc>.<Impl>[.*]` ([`package_depth`]; `Examples`, like
-///   `CaseStudies`), classification is strictly directory-driven and fail-closed:
+/// - `VerifiedLibraries.Theorems[.*]`, `VerifiedLibraries.<Pkg>.Theorems[.*]`, and
+///   `CaseStudies.<Pkg>.Theorems[.*]` have role `Theorems`.
+/// - Inside `VerifiedLibraries.<Pkg>[.*]` and `CaseStudies.<Pkg>[.*]` ([`package_depth`]),
+///   classification is strictly directory-driven and fail-closed:
 ///   - `<Root>.<Pkg>` (package umbrella) -> `Proof`
 ///   - `<Root>.<Pkg>.Spec[.*]` -> `Spec`
 ///   - `<Root>.<Pkg>.Proofs[.*]` -> `Proof`
@@ -687,6 +685,12 @@ pub fn classify(module: &str) -> Option<ModuleClass> {
         });
     }
     match parts[0] {
+        "AsmCore" => {
+            return Some(ModuleClass {
+                lib: Lib::AsmCore,
+                role: Role::Spec,
+            });
+        }
         "Arm64" => {
             let role = if parts.get(1) == Some(&"Legacy") {
                 Role::Proof
@@ -724,17 +728,6 @@ pub fn classify(module: &str) -> Option<ModuleClass> {
                 role,
             });
         }
-        "FormalRfcs" if depth.is_none() => {
-            let role = match parts.as_slice() {
-                ["FormalRfcs", _, "Spec", ..] => Role::Spec,
-                ["FormalRfcs", _, "Proofs", ..] => Role::Proof,
-                _ => return None,
-            };
-            return Some(ModuleClass {
-                lib: Lib::FormalRfcs,
-                role,
-            });
-        }
         _ => {}
     }
     // Transitional 1-file exception pending active campaign merge before relocation to `Testing/`.
@@ -746,7 +739,7 @@ pub fn classify(module: &str) -> Option<ModuleClass> {
     }
     let lib = match parts[0] {
         "VerifiedLibraries" => Lib::VerifiedLibraries,
-        "CaseStudies" | "FormalRfcs" => Lib::Examples,
+        "CaseStudies" => Lib::Examples,
         _ => return None,
     };
     if parts.as_slice() == ["VerifiedLibraries"] {
@@ -775,7 +768,7 @@ pub fn classify(module: &str) -> Option<ModuleClass> {
 
 /// Is the last component of `module` a generated trusted object or ELF image name:
 /// `<Name>PlacedObj`, `<Name>ExtractedObj`, `<Name>ElfObj`, or a code shard
-/// `<Name>PlacedObjShard<k>` (decimal `k`) of a `rust-obj2lean` placed library split with
+/// `<Name>PlacedObjShard<k>` (decimal `k`) of a `elf2lean` placed library split with
 /// `[placed] placed_shards`?
 ///
 /// Legacy `<Name>Obj` (`Arm64.Obj.LinkedImage`) exports are `[OUTSIDE TCB]` proof-cache modules
@@ -808,7 +801,7 @@ pub fn is_generated(module: &str) -> bool {
 }
 
 /// Is the repo-relative `.lean` path a hand-written trusted campaign spec module: an
-/// `Equivalence`, `VerifiedLibraries`, `FormalRfcs`, or `CaseStudies` module named `.../Spec.lean` or under
+/// `Equivalence`, `VerifiedLibraries`, or `CaseStudies` module named `.../Spec.lean` or under
 /// `.../Spec/`? Same rule as [`classify`], minus `Arm64` and generated `*PlacedObj` / `*ElfObj`
 /// exports.
 pub fn is_spec_path(rel_path: &str) -> bool {
@@ -821,7 +814,6 @@ pub fn is_spec_path(rel_path: &str) -> bool {
                     Lib::Specs
                         | Lib::Equivalence
                         | Lib::VerifiedLibraries
-                        | Lib::FormalRfcs
                         | Lib::Examples
                 )
         })

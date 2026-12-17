@@ -11,11 +11,9 @@ module
 
 public import Symbolic.Proofs.Swarm.COMPOSED.CompTrace -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Swarm.CREF.TR.FreshSigma -- proof-setup: allow-public-import
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Symbolic.Proofs.Swarm.COMPOSED.CompRatchet
 import Symbolic.Proofs.Swarm.CREF.CBadG2.StampsReach
 import Symbolic.Proofs.Swarm.CREF.Prelude
-import VCVio.Prelude.Core
 
 /-!
 # Session Identifier Timestamp Freshness for Initiator Start
@@ -36,16 +34,15 @@ namespace Symbolic.Swarm.CREF.TR
 cref_open
 open CryptoProofLib.Refinement (ExternInterpretation)
 open Symbolic.Swarm.CREF.TR.FreshSigma (StampsLt MemoStampsLt)
-open DY.Libsignal.TripleRatchet (SessionInfo)
-open DY.Libsignal.TripleRatchet (TREvent)
+open DY.Libsignal.TripleRatchet (SessionInfo TREvent)
 open Symbolic.Swarm.COMPOSED.CompTrace (mkRand)
 open Symbolic.Swarm.COMPOSED.CompRatchet (compSessionOriginInv_reachable)
 
 section Unsealed
 unseal DY.Bytes
 
-theorem rfsi_not_stampsLt_rand (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) (L : Nat) :
-    ¬ StampsLt i S g L (mkRand L 32) := by
+private theorem rfsi_not_stampsLt_rand (i : ExternInterpretation) (S : OpaqueSymbolSemantics)
+    (g : Ghost) (L : Nat) : ¬ StampsLt i S g L (mkRand L 32) := by
   intro h
   unfold StampsLt gamma' at h
   rw [DY.Bytes.rec_eq (concretizeRandom g) (concretizeAll i S g)] at h
@@ -57,51 +54,26 @@ theorem rfsi_not_stampsLt_rand (i : ExternInterpretation) (S : OpaqueSymbolSeman
 
 end Unsealed
 
-theorem rfsi_not_stampsLt_aliceSid (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) (L : Nat)
-    (rk : DY.Bytes) :
-    ¬ StampsLt i S g L (DY.Concat.concat (DY.DiffieHellman.dhPk (mkRand L 32)) rk) := by
-  intro h
-  have h1 := ((FreshSigma.stampsLt_concat_pack i S g L ⟨_, rk⟩).mp h).1
-  exact rfsi_not_stampsLt_rand i S g L ((FreshSigma.stampsLt_dhPk_pack i S g L ⟨_⟩).mp h1)
+theorem rfsi_not_stampsLt_aliceSid (i : ExternInterpretation) (S : OpaqueSymbolSemantics)
+    (g : Ghost) (L : Nat) (rk : DY.Bytes) :
+    ¬ StampsLt i S g L (DY.Concat.concat (DY.DiffieHellman.dhPk (mkRand L 32)) rk) := fun h =>
+  rfsi_not_stampsLt_rand i S g L
+    ((FreshSigma.stampsLt_dhPk_pack i S g L ⟨_⟩).mp
+      ((FreshSigma.stampsLt_concat_pack i S g L ⟨_, rk⟩).mp h).1)
 
-/-- On a reachable trace, the session descriptor `s` of every receiver `MessageKey` and
-`SkippedKeyStored` event has a logged `ComposedEvent.HandshakeSession s d`. -/
-theorem trRecvEv_handshakeSession {tr : ExecTrace} (hreach : tr.Reachable reachability)
-    {s : SessionInfo} :
-    (∀ seed pqSalt n r pIdx i, tr.EventLoggedAt (TREvent.MessageKey s .receiver seed pqSalt n r pIdx) i →
-        ∃ d, tr.EventLogged (ComposedEvent.HandshakeSession s d)) ∧
-    (∀ pk n seed r srcIdx i, tr.EventLoggedAt (TREvent.SkippedKeyStored s pk n seed r srcIdx) i →
-        ∃ d, tr.EventLogged (ComposedEvent.HandshakeSession s d)) := by
+theorem trRecvSid_fresh_of_not_stampsLt (i : ExternInterpretation) (S : OpaqueSymbolSemantics)
+    (g : Ghost) {tr : ExecTrace} (hreach : tr.Reachable reachability) {L : Nat} (hL : tr.length ≤ L)
+    {s : SessionInfo} (hns : ¬ StampsLt i S g L s.sid) :
+    (∀ seed pqSalt n r pIdx i, ¬ tr.EventLoggedAt (TREvent.MessageKey s .receiver seed pqSalt n r pIdx) i) ∧
+    (∀ pk n seed r srcIdx i, ¬ tr.EventLoggedAt (TREvent.SkippedKeyStored s pk n seed r srcIdx) i) := by
   have horig := compSessionOriginInv_reachable hreach
-  refine ⟨fun seed pqSalt n r pIdx i hev => ?_, fun pk n seed r srcIdx i hev => ?_⟩
-  · obtain ⟨d, _, hd, _⟩ := horig.mkSession _ _ _ _ _ _ _ ⟨i, hev⟩
-    exact ⟨d, hd⟩
-  · obtain ⟨d, _, hd, _⟩ := (horig.skippedOK _ _ _ _ _ _ ⟨i, hev⟩).2
-    exact ⟨d, hd⟩
-
-theorem trRecvSid_fresh_of_no_handshakeSession {tr : ExecTrace} (hreach : tr.Reachable reachability) {s : SessionInfo}
-    (hno : ∀ d, ¬ tr.EventLogged (ComposedEvent.HandshakeSession s d)) :
-    (∀ seed pqSalt n r pIdx i, ¬ tr.EventLoggedAt (TREvent.MessageKey s .receiver seed pqSalt n r pIdx) i) ∧
-    (∀ pk n seed r srcIdx i, ¬ tr.EventLoggedAt (TREvent.SkippedKeyStored s pk n seed r srcIdx) i) :=
-  ⟨fun seed pqSalt n r pIdx i hev =>
-      let ⟨d, hd⟩ := (trRecvEv_handshakeSession hreach).1 seed pqSalt n r pIdx i hev
-      hno d hd,
-    fun pk n seed r srcIdx i hev =>
-      let ⟨d, hd⟩ := (trRecvEv_handshakeSession hreach).2 pk n seed r srcIdx i hev
-      hno d hd⟩
-
-theorem rfsi_no_handshakeSession_of_not_stampsLt (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    {tr : ExecTrace} (hreach : tr.Reachable reachability) {L : Nat} (hL : tr.length ≤ L)
-    {s : SessionInfo} (hns : ¬ StampsLt i S g L s.sid) :
-    ∀ d, ¬ tr.EventLogged (ComposedEvent.HandshakeSession s d) := fun d hev =>
-  hns (g2s_inv_of_reachable i S g hreach L hL (FreshSigma.traceEntriesLt_of_reachable i S g L hreach hL) s d hev)
-
-theorem trRecvSid_fresh_of_not_stampsLt (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    {tr : ExecTrace} (hreach : tr.Reachable reachability) {L : Nat} (hL : tr.length ≤ L)
-    {s : SessionInfo} (hns : ¬ StampsLt i S g L s.sid) :
-    (∀ seed pqSalt n r pIdx i, ¬ tr.EventLoggedAt (TREvent.MessageKey s .receiver seed pqSalt n r pIdx) i) ∧
-    (∀ pk n seed r srcIdx i, ¬ tr.EventLoggedAt (TREvent.SkippedKeyStored s pk n seed r srcIdx) i) :=
-  trRecvSid_fresh_of_no_handshakeSession hreach (rfsi_no_handshakeSession_of_not_stampsLt i S g hreach hL hns)
+  have hno : ∀ d, ¬ tr.EventLogged (ComposedEvent.HandshakeSession s d) := fun d hev =>
+    hns (g2s_inv_of_reachable i S g hreach L hL
+      (FreshSigma.traceEntriesLt_of_reachable i S g L hreach hL) s d hev)
+  exact ⟨fun _ _ _ _ _ idx hev =>
+      let ⟨d, _, hd, _⟩ := horig.mkSession _ _ _ _ _ _ _ ⟨idx, hev⟩; hno d hd,
+    fun _ _ _ _ _ idx hev =>
+      let ⟨d, _, hd, _⟩ := (horig.skippedOK _ _ _ _ _ _ ⟨idx, hev⟩).2; hno d hd⟩
 
 /-- On a reachable trace `runTraceMoves r₀ ms` of length at most `L`, no receiver `MessageKey`
 or `SkippedKeyStored` event carries a session descriptor with `sid = concat (dhPk (mkRand L 32)) rk`. -/
@@ -113,8 +85,8 @@ theorem trRecvSid_fresh_alice (r₀ : ProtocolSetup) (ms : List Move)
         (TREvent.MessageKey s .receiver seed pqSalt n r pIdx) i) ∧
     (∀ pk n seed r srcIdx i, ¬ (runTraceMoves r₀ ms).EventLoggedAt
         (TREvent.SkippedKeyStored s pk n seed r srcIdx) i) := by
-  let S₀ : OpaqueSymbolSemantics := ⟨fun _ _ => [], fun _ _ _ => [], fun _ _ => [], fun _ _ => [], fun _ _ => [],
-    fun _ _ => [], fun _ _ => [], fun _ => [], fun _ _ => [], fun _ => [],
+  let S₀ : OpaqueSymbolSemantics := ⟨fun _ _ => [], fun _ _ _ => [], fun _ _ => [], fun _ _ => [],
+    fun _ _ => [], fun _ _ => [], fun _ _ => [], fun _ => [], fun _ _ => [], fun _ => [],
     fun _ _ _ => []⟩
   let g₀ : Ghost := ⟨fun _ _ => [], fun _ => []⟩
   exact trRecvSid_fresh_of_not_stampsLt (fun _ _ => none) S₀ g₀ hrun hL

@@ -10,7 +10,8 @@ limitations under the License.
 module
 
 public import ProofLib.VDec.Lift.FnAluSound
-import ProofLib.VDec.Lift.LeafAluSound
+public import ProofLib.BV.EvalPureSimdExt
+import ProofLib.Sep.Tactics
 
 /-!
 # Function-Level General Pair Memory & AdvSIMD/NEON Soundness (`VDec.Lift.FnSimdSound`)
@@ -33,6 +34,13 @@ import ProofLib.VDec.Lift.LeafAluSound
 public section
 
 set_option autoImplicit false
+
+/-- Bridge `VDec.IR.evalSimdTblVal` directly to `AtomSep.evalSimdTblVal` (definitionally identical)
+    so `AtomSep.evalSimdTblVal_tbl1` and other `ProofLib.BV` table-lookup lemmas apply directly. -/
+@[simp] theorem VDec.IR.evalSimdTblVal_eq_atomsep (q : Bool) (len : BitVec 2) (isTbx : Bool)
+    (t0 t1 t2 t3 idxV vd : BitVec 128) :
+    VDec.IR.evalSimdTblVal q len isTbx t0 t1 t2 t3 idxV vd =
+      AtomSep.evalSimdTblVal q len isTbx t0 t1 t2 t3 idxV vd := rfl
 
 namespace VDec.Lift
 
@@ -1605,7 +1613,7 @@ theorem liftFnInst_fmovGprVec_sound {onExit : ProcessOutcome → Prop} {pl : Lin
         rw [symValDenotes64, hres, hvn_val]; rfl)
       refine step_atom_pure_noReloc hctx ha hb hnone hatom_align hdec ?_
         (hcont env1 _ hrel' (hsl.trans pr.slots_eq) (fun id hid => by rw [hn]; exact hpres1 id hid) hwp1)
-      dsimp only [evalPureInstr?, evalFmovGprVecPure?]; simp
+      dsimp only [evalPureInstr?, evalFmovGprVecPure?]; simp [atomOff_add4]
   · split at hlift
     · rename_i _ hc
       simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at hc
@@ -1624,7 +1632,7 @@ theorem liftFnInst_fmovGprVec_sound {onExit : ProcessOutcome → Prop} {pl : Lin
           rw [hres, hvn_val]; rfl)
         refine step_atom_pure_noReloc hctx ha hb hnone hatom_align hdec ?_
           (hcont env1 _ hrel' (hsl.trans pr.slots_eq) (fun id hid => by rw [hn]; exact hpres1 id hid) hwp1)
-        dsimp only [evalPureInstr?, evalFmovGprVecPure?]; simp
+        dsimp only [evalPureInstr?, evalFmovGprVecPure?]; simp [atomOff_add4]
     · split at hlift
       · rename_i _ _ hc
         simp only [Bool.and_eq_true, beq_iff_eq] at hc
@@ -1645,7 +1653,7 @@ theorem liftFnInst_fmovGprVec_sound {onExit : ProcessOutcome → Prop} {pl : Lin
           refine step_atom_pure_noReloc hctx ha hb hnone hatom_align hdec ?_
             (hcont env2 _ hrel' (hsl.trans pr.slots_eq) (fun id hid => by rw [hn]; exact hpres2 id hid) hwp2)
           dsimp only [evalPureInstr?, evalFmovGprVecPure?, MachineRegs.writeVReg64]
-          simp
+          simp [atomOff_add4]
       · split at hlift
         · rename_i _ _ _ hc
           simp only [Bool.and_eq_true, beq_iff_eq] at hc
@@ -1666,7 +1674,7 @@ theorem liftFnInst_fmovGprVec_sound {onExit : ProcessOutcome → Prop} {pl : Lin
               rw [bv128_shr64_truncate64_eq_extractLsb'])
             refine step_atom_pure_noReloc hctx ha hb hnone hatom_align hdec ?_
               (hcont env1 _ hrel' (hsl.trans pr.slots_eq) (fun id hid => by rw [hn]; exact hpres1 id hid) hwp1)
-            dsimp only [evalPureInstr?, evalFmovGprVecPure?]; simp
+            dsimp only [evalPureInstr?, evalFmovGprVecPure?]; simp [atomOff_add4]
         · split at hlift
           · rename_i _ _ _ _ hc
             simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at hc
@@ -1687,7 +1695,7 @@ theorem liftFnInst_fmovGprVec_sound {onExit : ProcessOutcome → Prop} {pl : Lin
               refine step_atom_pure_noReloc hctx ha hb hnone hatom_align hdec ?_
                 (hcont env2 _ hrel' (hsl.trans pr.slots_eq) (fun id hid => by rw [hn]; exact hpres2 id hid) hwp2)
               dsimp only [evalPureInstr?, evalFmovGprVecPure?, MachineRegs.writeVReg32]
-              simp
+              simp [atomOff_add4]
           · split at hlift
             · rename_i _ _ _ _ _ hc
               simp only [Bool.and_eq_true, beq_iff_eq] at hc
@@ -1720,7 +1728,7 @@ theorem liftFnInst_fmovGprVec_sound {onExit : ProcessOutcome → Prop} {pl : Lin
                       rw [bv128_insertHi64_eq_append])
                   refine step_atom_pure_noReloc hctx ha hb hnone hatom_align hdec ?_
                     (hcont env2 _ hrel' (hsl.trans pr.slots_eq) (fun id hid => by rw [hn]; exact hpres2 id hid) hwp2)
-                  dsimp only [evalPureInstr?, evalFmovGprVecPure?]; simp
+                  dsimp only [evalPureInstr?, evalFmovGprVecPure?]; simp [atomOff_add4]
             · cases hlift
 
 theorem liftFnInst_simdImmShift_sound {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}

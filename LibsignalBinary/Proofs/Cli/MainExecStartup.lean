@@ -91,7 +91,8 @@ open LibsignalBinary.Proofs.Cli.MainExecStartup2 (
 
 private theorem processRunsTo_mono {prog : Program} {s0 : State} {p1 p2 : ProcessOutcome → Prop}
     (hp : ∀ out, p1 out → p2 out) (h : ProcessRunsTo prog s0 p1) : ProcessRunsTo prog s0 p2 := by
-  unfold ProcessRunsTo at h ⊢
+  unfold ProcessRunsTo AsmCore.Process.ProcessRunsTo at h ⊢
+  dsimp only [Arm64.Process.arm64Machine] at h ⊢
   generalize ([] : List Effect) = tr at h ⊢
   induction h with
   | here hd =>
@@ -253,7 +254,7 @@ theorem cli_elf_runsTo_of_main_gib2 {elf : ElfImage} {i : Inputs} {o : Outcome}
     decide
   have hruns : CliRunsTo elf i o :=
     ⟨s0, hload, processRunsTo_mono (fun _ ⟨_, rfl, hm⟩ => hm)
-      (elf_loadState_adequacy_at .gib2 htop hload hexec)⟩
+      (elf_loadState_adequacy_at .gib2 htop rfl hload hexec)⟩
   exact ⟨hruns, cliRun_eq_some_of_runsTo hruns⟩
 
 /-- Complete (`0`-excuse, `0`-`hpanic_hook`) `.gib2` `cliRun elf i = some (.exited 2 [] ...)` rejection of

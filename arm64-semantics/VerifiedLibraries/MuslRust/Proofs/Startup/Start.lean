@@ -13,12 +13,13 @@ public import ProofLib
 public import VerifiedLibraries.MuslRust.Generated.MuslRustAtoms
 public import VerifiedLibraries.MuslRust.Proofs.Contracts
 public import VerifiedLibraries.MuslRust.Proofs.Startup.LibcStartMain
+import VerifiedLibraries.MuslRust.Proofs.V4.StartupMainV4
 
 /-!
 # MuslRust CRT Entry Proofs `_start` & `_start_c` (`VerifiedLibraries.MuslRust.Proofs.Startup.Start`)
 
 Verifies GCC-compiled `crt1.o` entry sequence (`startAtom` and `start_cAtom`) from Linux `execve`
-initial stack state to process exit:
+initial stack state to process exit via ProofLib V4 (`StartupMainV4`):
 1. `start_cAtom` (`_start_c(sp)`): copies `x0` (`sp`) into `x2`, loads frozen GOT slots for `_fini`,
    `_init`, and `main` via interleaved `.adrGotPage` + `.ld64GotLo12Nc` relocations, clears `x5 = 0`,
    loads 64-bit `argc` via `ldr x1, [x2], #8` (`x2 = sp + 8 = argv`), and tail-jumps via
@@ -29,11 +30,12 @@ initial stack state to process exit:
 
 set_option autoImplicit false
 
-@[expose] public section
-
 namespace VerifiedLibraries.MuslRust
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink AtomSep.Process
+open VerifiedLibraries.MuslRust.V4
+
+public section
 
 /-- Pure symbol-resolution and veneer-absence side conditions for `_start`, `_start_c`,
     `__libc_start_main`, `libc_start_init`, and `exit`. Every field defaults to `by decide`. -/
@@ -45,7 +47,7 @@ structure MuslRustStartPlacement (pl : LinkPlacement) : Prop extends
   ven_lsm : pl.veneerAt start_cAtom.id 0x24 = none := by decide
 
 /-- Persistent code and GOT context required by `start_cAtom` and downstream `__libc_start_main`. -/
-def startCRustCtx (pl : LinkPlacement) (fn0 fn1 fn2 fnFini0 : BitVec 64) : SepProp :=
+@[expose] def startCRustCtx (pl : LinkPlacement) (fn0 fn1 fn2 fnFini0 : BitVec 64) : SepProp :=
   CodeAtomLoaded start_cAtom pl ∗
   GotSlotFrozen pl (.sym "_init" true) ∗
   GotSlotFrozen pl (.sym "_fini" true) ∗
@@ -58,7 +60,7 @@ instance instSepPersistentStartCRustCtx (pl : LinkPlacement)
   unfold startCRustCtx; infer_instance
 
 /-- Persistent code and GOT context required by `startAtom` (`_start`) and `_start_c`. -/
-def muslRustStartCtx (pl : LinkPlacement) (fn0 fn1 fn2 fnFini0 : BitVec 64) : SepProp :=
+@[expose] def muslRustStartCtx (pl : LinkPlacement) (fn0 fn1 fn2 fnFini0 : BitVec 64) : SepProp :=
   CodeAtomLoaded startAtom pl ∗
   startCRustCtx pl fn0 fn1 fn2 fnFini0
 
@@ -67,6 +69,8 @@ instance instSepPersistentMuslRustStartCtx (pl : LinkPlacement)
     SepPersistent (muslRustStartCtx pl fn0 fn1 fn2 fnFini0) := by
   unfold muslRustStartCtx; infer_instance
 
+end -- public section
+
 private theorem zeroExtend64_truncate32_argc {inputs : ProcessInputs} (hv : inputs.Valid) :
     BitVec.zeroExtend 64 ((BitVec.ofNat 64 inputs.argv.length).truncate 32) =
       BitVec.ofNat 64 inputs.argv.length := by
@@ -74,6 +78,8 @@ private theorem zeroExtend64_truncate32_argc {inputs : ProcessInputs} (hv : inpu
   apply BitVec.eq_of_toNat_eq
   rw [BitVec.toNat_setWidth, BitVec.toNat_setWidth, BitVec.toNat_ofNat]
   omega
+
+public section
 
 theorem libcStartEnvpPtr_eq_execveEnvpPtr {sp : BitVec 64} {inputs : ProcessInputs}
     (hv : inputs.Valid) :
@@ -87,6 +93,8 @@ theorem libcStartEnvpPtr_eq_execveEnvpPtr {sp : BitVec 64} {inputs : ProcessInpu
     BitVec.ofNat 64 (8 * (inputs.argv.length + 1))
   rw [← BitVec.ofNat_add]
   exact congrArg (BitVec.ofNat 64) (by omega)
+
+end -- public section
 
 private theorem execveStackLayout_startup_dup64 {sp : BitVec 64} {inputs : ProcessInputs}
     {phdrAddr : BitVec 64} {phent phnum : Nat} {entryAddr : BitVec 64} :
@@ -106,6 +114,8 @@ private theorem execveStackLayout_startup_dup64 {sp : BitVec 64} {inputs : Proce
   refine sepConj_mono ExecveStackLayout.argv0_ptr_ptsTo ?_
   rw [← pers_dup E]
   exact Entails.refl E
+
+public section
 
 /-- `start_cAtom` (`_start_c`) with `rb.x0 = rb.sp` reads 64-bit `argc` and `argv` from
     `ExecveStackLayout`, loads `_init`, `_fini`, and `main` via GOT, and tail-jumps into
@@ -158,6 +168,14 @@ theorem start_c_reaches {onExit : ProcessOutcome → Prop}
     Entails.trans hr3 (sepConj_elim_left _ _)
   have hctx_lsm : ctx ⊢ libcStartMainRustCtx pl hk.fn0 hk.fn1 hk.fn2 hk.fnFini0 :=
     Entails.trans hr3 (sepConj_elim_right _ _)
+  have hctx_body :
+      ctx ⊢ (CodeAtomLoaded start_cAtom pl ∗
+        GotSlotFrozen pl (.sym "_fini" true) ∗
+        GotSlotFrozen pl (.sym "_init" true) ∗
+        GotSlotFrozen pl (.sym "main" false)) := by
+    refine Entails.trans (Entails.of_eq (pers_dup ctx)) (sepConj_mono hcode_sc ?_)
+    refine Entails.trans (Entails.of_eq (pers_dup ctx)) (sepConj_mono hgot_fini ?_)
+    refine Entails.trans (Entails.of_eq (pers_dup ctx)) (sepConj_mono hgot_init hgot_main)
   refine Reaches.mono_pre
     (P' := ⌜inputs.Valid ∧ rb.sp = execveInitialSp inputs ∧ rb.sp.toNat % 16 = 0⌝ ∗
       ctx ∗ regsOwn rb ∗
@@ -173,16 +191,68 @@ theorem start_c_reaches {onExit : ProcessOutcome → Prop}
       sep_cancel)
     ?_
   refine Reaches.pure_left fun ⟨hv, _, hsp_al⟩ => ?_
-  sym_steps 1
-  rw [hx0]
-  sym_steps 8
+  -- Stage 1 (+0x00..+0x20): V4 body lowering (3× interleaved GOT + `ldr x1, [x2], #8`)
+  let F1 : SepProp :=
+    ctx ∗
+    ptsToU64 (execveArgvPtr rb.sp) .discarded (execveArgvStrBase inputs) ∗
+    StackBelow rb.sp cap ∗
+    (ExecveStackLayout rb.sp inputs phdrAddr phent phnum entryAddr ∗ preInit) ∗
+    (ExecveStackLayout rb.sp inputs phdrAddr phent phnum entryAddr ∗ R)
+  refine Reaches.mono_pre
+    (P' := ((CodeAtomLoaded start_cAtom pl ∗
+      GotSlotFrozen pl (.sym "_fini" true) ∗
+      GotSlotFrozen pl (.sym "_init" true) ∗
+      GotSlotFrozen pl (.sym "main" false)) ∗
+      regsOwn rb ∗ ptsToU64 rb.sp .discarded (BitVec.ofNat 64 inputs.argv.length)) ∗ F1)
+    (by
+      dsimp only [F1]
+      refine Entails.trans (sepConj_mono_left _ (Entails.of_eq (pers_dup ctx))) ?_
+      refine Entails.trans (sepConj_mono_left _ (sepConj_mono_left _ hctx_body)) ?_
+      sep_perm)
+    (Reaches.bind (Reaches.frame F1
+      (start_c_body_reaches_v4 pl rb (BitVec.ofNat 64 inputs.argv.length) hx0 hsp_al))
+      fun pc1 => ?_)
+  refine Reaches.mono_pre
+    (P' := ⌜pc1 = pl.atomAddr start_cAtom.id + 0x24#64⌝ ∗
+      ((∃ₛ rb1 : MachineRegs,
+        ⌜rb1.sp = rb.sp ∧
+          rb1.x0 = pl.symAddr "main" ∧
+          rb1.x1 = BitVec.ofNat 64 inputs.argv.length ∧
+          rb1.x2 = rb.sp + 8#64 ∧
+          rb1.x3 = pl.targetBase (.sym "_init" true) ∧
+          rb1.x4 = pl.targetBase (.sym "_fini" true) ∧
+          rb1.x5 = 0#64⌝ ∗
+        regsOwn rb1 ∗ ptsToU64 rb.sp .discarded (BitVec.ofNat 64 inputs.argv.length)) ∗ F1))
+    (by sep_perm) (Reaches.pure_left fun hpc1 => ?_)
+  subst hpc1
+  refine Reaches.mono_pre (Entails.of_eq (sepExists_sepConj_left _ _))
+    (Reaches.exists_left fun rb1 => ?_)
+  refine Reaches.mono_pre
+    (P' := ⌜rb1.sp = rb.sp ∧
+        rb1.x0 = pl.symAddr "main" ∧
+        rb1.x1 = BitVec.ofNat 64 inputs.argv.length ∧
+        rb1.x2 = rb.sp + 8#64 ∧
+        rb1.x3 = pl.targetBase (.sym "_init" true) ∧
+        rb1.x4 = pl.targetBase (.sym "_fini" true) ∧
+        rb1.x5 = 0#64⌝ ∗
+      (ctx ∗ regsOwn rb1 ∗
+        (StackBelow rb.sp cap ∗
+          ptsToU64 (execveArgvPtr rb.sp) .discarded (execveArgvStrBase inputs) ∗
+          (ExecveStackLayout rb.sp inputs phdrAddr phent phnum entryAddr ∗ preInit) ∗
+          (ExecveStackLayout rb.sp inputs phdrAddr phent phnum entryAddr ∗ R))))
+    (by dsimp only [F1]; sep_cancel)
+    (Reaches.pure_left fun ⟨h1Sp, h1X0, h1X1, h1X2, _, _, _⟩ => ?_)
+  -- Stage 2 (+0x24): `b __libc_start_main`
+  have hrel_lsm : relocSiteAt start_cAtom.relocs 0x24 =
+      some { offset := 0x24, kind := .jump26, target := .sym "__libc_start_main" false, addend := 0 } := by
+    decide
   have hcall_lsm :
       pl.callTarget start_cAtom.id 0x24 (.sym "__libc_start_main" false) =
         pl.atomAddr libc_start_mainAtom.id := by
     simp [LinkPlacement.callTarget, hpl.ven_lsm, LinkPlacement.targetBase, hpl.start_main_sym]
-  sym_jump
+  refine step_atom_jump26 (atom := start_cAtom) (pl := pl) (off := 0x24)
+    hcode_sc hrel_lsm (by decide) (by decide) rfl (by decide) (by decide) ?_
   rw [hcall_lsm]
-  have hmain_addr : pl.targetBase (.sym "main" false) = pl.symAddr "main" := rfl
   have henvp_val :
       libcStartEnvpPtr (BitVec.ofNat 64 inputs.argv.length) (execveArgvPtr rb.sp) =
         execveEnvpPtr rb.sp inputs :=
@@ -191,41 +261,35 @@ theorem start_c_reaches {onExit : ProcessOutcome → Prop}
       BitVec.zeroExtend 64 ((BitVec.ofNat 64 inputs.argv.length).truncate 32) =
         BitVec.ofNat 64 inputs.argv.length :=
     zeroExtend64_truncate32_argc hv
+  have hargv_eq : rb1.x2 = execveArgvPtr rb.sp := h1X2
   refine Reaches.mono_pre
-    (P' := ctx ∗ regsOwn _ ∗ StackBelow rb.sp cap ∗
-      ptsToU64 (rb.sp + 8#64) .discarded (execveArgvStrBase inputs) ∗
+    (P' := ctx ∗ regsOwn rb1 ∗ StackBelow rb1.sp cap ∗
+      ptsToU64 rb1.x2 .discarded (execveArgvStrBase inputs) ∗
       (ExecveStackLayout rb.sp inputs phdrAddr phent phnum entryAddr ∗ preInit) ∗
       (ExecveStackLayout rb.sp inputs phdrAddr phent phnum entryAddr ∗ R))
-    (by
-      have hargv_eq : execveArgvPtr rb.sp = rb.sp + 8#64 := rfl
-      rw [hargv_eq]
-      sep_cancel)
-    ?_
+    (by rw [h1Sp, hargv_eq]; sep_perm) ?_
   refine libc_start_main_reaches
     (preInit := ExecveStackLayout rb.sp inputs phdrAddr phent phnum entryAddr ∗ preInit)
     (R := ExecveStackLayout rb.sp inputs phdrAddr phent phnum entryAddr ∗ R)
     (R_main := R_main) (R_exit := R_exit)
-    hpl.toMuslRustLibcStartMainPlacement hk hctx_lsm hsp_al hcap hinit_libc
+    hpl.toMuslRustLibcStartMainPlacement hk hctx_lsm
+    (by rw [h1Sp]; exact hsp_al) hcap hinit_libc
     (fun rb_in hx0_in hx1_in => ?_)
     (fun rb_in rb_out hcs_i hx0_in hx1_in => ?_)
     hpost_locks
-    (by simpa [hmain_addr] using hmain)
+    (by rw [h1X0]; exact hmain)
     hmain_x30
     (fun rb_in hx0_m hx1_m hx2_m => ?_)
     (fun rb_in rb_main hcs_m hx0_m hx1_m hx2_m => ?_)
-  · have hargv_eq : rb.sp + 8#64 = execveArgvPtr rb.sp := rfl
-    simp only [hargv_eq, henvp_val] at hx0_in
+  · simp only [h1X1, hargv_eq, henvp_val] at hx0_in
     exact hinit_pre rb_in hv hx0_in hx1_in
-  · have hargv_eq : rb.sp + 8#64 = execveArgvPtr rb.sp := rfl
-    simp only [hargv_eq, henvp_val] at hx0_in
+  · simp only [h1X1, hargv_eq, henvp_val] at hx0_in
     exact hinit_post rb_in rb_out hcs_i hv hx0_in hx1_in
-  · have hargv_eq : rb.sp + 8#64 = execveArgvPtr rb.sp := rfl
-    simp only [hargc_trunc, hargv_eq, henvp_val] at hx0_m hx1_m hx2_m
+  · simp only [h1X1, hargc_trunc, hargv_eq, henvp_val] at hx0_m hx1_m hx2_m
     refine Entails.trans ?_ (hmain_pre rb_in hv hx0_m hx1_m hx2_m)
     refine Entails.trans (sepConj_mono_right _ (sepConj_elim_right _ _)) ?_
     sep_perm
-  · have hargv_eq : rb.sp + 8#64 = execveArgvPtr rb.sp := rfl
-    simp only [hargc_trunc, hargv_eq, henvp_val] at hx0_m hx1_m hx2_m
+  · simp only [h1X1, hargc_trunc, hargv_eq, henvp_val] at hx0_m hx1_m hx2_m
     exact hmain_post rb_in rb_main hcs_m hv hx0_m hx1_m hx2_m
 
 /-- `startAtom` (`_start`) clears `x29` and `x30`, moves `sp` into `x0`, resolves `_DYNAMIC` into
@@ -285,19 +349,56 @@ theorem muslRust_start_reaches {onExit : ProcessOutcome → Prop}
       sep_cancel)
     ?_
   refine Reaches.pure_left fun ⟨_, _, hsp_al⟩ => ?_
-  sym_steps 5
-  rw [sp_and_neg16_eq_self hsp_al]
+  -- Stage 1 (+0x00..+0x14): non-ABI CRT entry body lowering
+  let F1 : SepProp :=
+    ctx ∗ ExecveStackLayout rb.sp inputs phdrAddr phent phnum entryAddr ∗
+    StackBelow rb.sp cap ∗ preInit ∗ R
+  refine Reaches.mono_pre
+    (P' := (CodeAtomLoaded startAtom pl ∗ regsOwn rb) ∗ F1)
+    (by
+      dsimp only [F1]
+      refine Entails.trans (sepConj_mono_left _ (Entails.of_eq (pers_dup ctx))) ?_
+      refine Entails.trans (sepConj_mono_left _ (sepConj_mono_left _ hcode_start)) ?_
+      sep_perm)
+    (Reaches.bind (Reaches.frame F1 (start_body_reaches_v4 pl rb hsp_al)) fun pc1 => ?_)
+  refine Reaches.mono_pre
+    (P' := ⌜pc1 = pl.atomAddr startAtom.id + 0x18#64⌝ ∗
+      ((∃ₛ rb1 : MachineRegs, ⌜rb1.sp = rb.sp ∧ rb1.x0 = rb.sp⌝ ∗ regsOwn rb1) ∗ F1))
+    (by sep_perm) (Reaches.pure_left fun hpc1 => ?_)
+  subst hpc1
+  refine Reaches.mono_pre (Entails.of_eq (sepExists_sepConj_left _ _))
+    (Reaches.exists_left fun rb1 => ?_)
+  refine Reaches.mono_pre
+    (P' := ⌜rb1.sp = rb.sp ∧ rb1.x0 = rb.sp⌝ ∗
+      (ctx ∗ regsOwn rb1 ∗
+        (ExecveStackLayout rb.sp inputs phdrAddr phent phnum entryAddr ∗
+          StackBelow rb.sp cap ∗ preInit ∗ R)))
+    (by dsimp only [F1]; sep_perm)
+    (Reaches.pure_left fun ⟨h1Sp, h1X0⟩ => ?_)
+  -- Stage 2 (+0x18): `b _start_c`
+  have hrel_sc : relocSiteAt startAtom.relocs 0x18 =
+      some { offset := 0x18, kind := .jump26, target := .sym "_start_c" false, addend := 0 } := by
+    decide
   have hcall_sc :
       pl.callTarget startAtom.id 0x18 (.sym "_start_c" false) =
         pl.atomAddr start_cAtom.id := by
     simp [LinkPlacement.callTarget, hpl.ven_start_c, LinkPlacement.targetBase, hpl.start_c_sym]
-  sym_jump
+  refine step_atom_jump26 (atom := startAtom) (pl := pl) (off := 0x18)
+    hcode_start hrel_sc (by decide) (by decide) rfl (by decide) (by decide) ?_
   rw [hcall_sc]
-  exact start_c_reaches hpl hk hctx_sc rfl hcap hinit_libc hinit_pre hinit_post
-    hpost_locks hmain hmain_x30 hmain_pre hmain_post
+  refine Reaches.mono_pre
+    (P' := ctx ∗ regsOwn rb1 ∗ ExecveStackLayout rb1.sp inputs phdrAddr phent phnum entryAddr ∗
+      StackBelow rb1.sp cap ∗ preInit ∗ R)
+    (by rw [h1Sp]; sep_perm) ?_
+  exact start_c_reaches hpl hk hctx_sc (by rw [h1Sp, h1X0]) hcap hinit_libc
+    (by rw [h1Sp]; exact hinit_pre)
+    (by rw [h1Sp]; exact hinit_post)
+    hpost_locks hmain hmain_x30
+    (by rw [h1Sp]; exact hmain_pre)
+    (by rw [h1Sp]; exact hmain_post)
 
 /-- Non-returning contract for `_start_c` (`rb.x0 = sp0`, `rb.sp = sp0`). -/
-def startCRustSpec (sp0 : BitVec 64) (inputs : ProcessInputs)
+@[expose] def startCRustSpec (sp0 : BitVec 64) (inputs : ProcessInputs)
     (phdrAddr : BitVec 64) (phent phnum : Nat) (entryAddr : BitVec 64)
     (sInit sFini : Nat) (initLibcSpec mainSpec : AbiSpec)
     (preInit R : SepProp) : AbiSpec where
@@ -359,7 +460,7 @@ theorem start_c_sym_ok {onExit : ProcessOutcome → Prop}
     hinit_libc hinit_pre hinit_post hpost_locks hmain hmain_x30 hmain_pre hmain_post
 
 /-- Non-returning contract for `_start` (`rb.sp = sp0`). -/
-def startRustSpec (sp0 : BitVec 64) (inputs : ProcessInputs)
+@[expose] def startRustSpec (sp0 : BitVec 64) (inputs : ProcessInputs)
     (phdrAddr : BitVec 64) (phent phnum : Nat) (entryAddr : BitVec 64)
     (sInit sFini : Nat) (initLibcSpec mainSpec : AbiSpec)
     (preInit R : SepProp) : AbiSpec where
@@ -420,6 +521,6 @@ theorem start_sym_ok {onExit : ProcessOutcome → Prop}
   exact muslRust_start_reaches hpl hk hctx (Nat.le_refl _)
     hinit_libc hinit_pre hinit_post hpost_locks hmain hmain_x30 hmain_pre hmain_post
 
-end VerifiedLibraries.MuslRust
+end -- public section
 
-end
+end VerifiedLibraries.MuslRust

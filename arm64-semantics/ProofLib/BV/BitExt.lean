@@ -9,9 +9,11 @@ limitations under the License.
 
 module
 
-public import ProofLib.BV.Norm
+public import ProofLib.BV.Bitfield
 public meta import Lean
+public meta import ProofLib.BV.Bitfield
 public meta import ProofLib.BV.Norm
+public meta import ProofLib.BV.Addr
 
 /-!
 # Width-Independent Bitwise Extensionality & Disjoint-OR Rewriting (`ProofLib.BV.BitExt`)
@@ -38,13 +40,44 @@ attribute [bv_norm]
   bv_zeroExtend_eq_setWidth
   bv_truncate_eq_setWidth
   bv_setWidth_setWidth_of_le
+  bv_setWidth_setWidth_of_le_left
   bv_setWidth_eq
+  bv_setWidth_zero
   bv_toNat_setWidth_of_le
   bv_setWidth_ofNat_of_le
   bv_setWidth_and
   bv_setWidth_or
   bv_setWidth_xor
   bv_toInt_signExtend_of_le
+  bv_signExtend_self
+  bv_signExtend_zero
+  bv_setWidth_signExtend_of_le
+  bv_signExtend_signExtend_of_le
+  bv_signExtend_setWidth_of_lt
+  bv_setWidth_ushiftRight_of_le
+  bv_setWidth_add_of_le
+  bv_setWidth_sub_of_le
+  bv_setWidth_mul_of_le
+  bv_setWidth_shiftLeft_of_le
+  bv_truncate_zeroExtend_eq
+  bv_ushiftRight_zero
+  bv_shiftLeft_zero
+  bv_ofInt_ofNat
+  bv_ofInt_zero
+  bv_ofInt_neg_ofNat
+  bv_add_neg_eq_sub
+  bv_ofNat_zero
+  bv_add_zero
+  bv_zero_add
+  bv_sub_zero
+  bv_sub_self
+  bv_add_sub_cancel
+  bv_sub_add_cancel
+  bv_add_ofNat_assoc
+  bv_sub_add_ofNat
+  bv_add_sub_ofNat
+  bv_ofNat_add_sub_mod
+  bv_add_ofNat_two_compl
   addWithCarry_signExtend_not_msb
   addWithCarry_signExtend_not_msb_comm
   addWithCarry_setWidth_not_msb
@@ -69,6 +102,138 @@ attribute [bv_norm]
   AtomSep.sbcVal_false
   AtomSep.conditionHolds_AL
   AtomSep.conditionHolds_NV
+  AtomSep.conditionHolds_EQ_sub
+  AtomSep.conditionHolds_NE_sub
+  AtomSep.conditionHolds_CS_sub
+  AtomSep.conditionHolds_CC_sub
+  AtomSep.conditionHolds_HI_sub
+  AtomSep.conditionHolds_LS_sub
+  AtomSep.conditionHolds_GE_sub
+  AtomSep.conditionHolds_LT_sub
+  AtomSep.conditionHolds_GT_sub
+  AtomSep.conditionHolds_LE_sub
+  AtomSep.conditionHolds_MI_sub
+  AtomSep.conditionHolds_PL_sub
+  AtomSep.conditionHolds_EQ_subPState
+  AtomSep.conditionHolds_NE_subPState
+  AtomSep.conditionHolds_CS_subPState
+  AtomSep.conditionHolds_CC_subPState
+  AtomSep.conditionHolds_HI_subPState
+  AtomSep.conditionHolds_LS_subPState
+  AtomSep.conditionHolds_GE_subPState
+  AtomSep.conditionHolds_LT_subPState
+  AtomSep.conditionHolds_GT_subPState
+  AtomSep.conditionHolds_LE_subPState
+  AtomSep.conditionHolds_MI_subPState
+  AtomSep.conditionHolds_PL_subPState
+  AtomSep.conditionHolds_EQ_sub64
+  AtomSep.conditionHolds_NE_sub64
+  AtomSep.conditionHolds_CS_sub64
+  AtomSep.conditionHolds_CC_sub64
+  AtomSep.conditionHolds_HI_sub64
+  AtomSep.conditionHolds_LS_sub64
+  AtomSep.conditionHolds_GE_sub64
+  AtomSep.conditionHolds_LT_sub64
+  AtomSep.conditionHolds_GT_sub64
+  AtomSep.conditionHolds_LE_sub64
+  AtomSep.conditionHolds_MI_sub64
+  AtomSep.conditionHolds_PL_sub64
+  AtomSep.conditionHolds_EQ_sub32
+  AtomSep.conditionHolds_NE_sub32
+  AtomSep.conditionHolds_CS_sub32
+  AtomSep.conditionHolds_CC_sub32
+  AtomSep.conditionHolds_HI_sub32
+  AtomSep.conditionHolds_LS_sub32
+  AtomSep.conditionHolds_GE_sub32
+  AtomSep.conditionHolds_LT_sub32
+  AtomSep.conditionHolds_GT_sub32
+  AtomSep.conditionHolds_LE_sub32
+  AtomSep.conditionHolds_MI_sub32
+  AtomSep.conditionHolds_PL_sub32
+  AtomSep.conditionHolds_EQ_add
+  AtomSep.conditionHolds_NE_add
+  AtomSep.conditionHolds_CS_add
+  AtomSep.conditionHolds_CC_add
+  AtomSep.conditionHolds_HI_add
+  AtomSep.conditionHolds_LS_add
+  AtomSep.conditionHolds_MI_add
+  AtomSep.conditionHolds_PL_add
+  AtomSep.conditionHolds_GE_add
+  AtomSep.conditionHolds_LT_add
+  AtomSep.conditionHolds_GT_add
+  AtomSep.conditionHolds_LE_add
+  AtomSep.conditionHolds_VS_add
+  AtomSep.conditionHolds_VC_add
+  AtomSep.conditionHolds_EQ_addPState
+  AtomSep.conditionHolds_NE_addPState
+  AtomSep.conditionHolds_CS_addPState
+  AtomSep.conditionHolds_CC_addPState
+  AtomSep.conditionHolds_HI_addPState
+  AtomSep.conditionHolds_LS_addPState
+  AtomSep.conditionHolds_MI_addPState
+  AtomSep.conditionHolds_PL_addPState
+  AtomSep.conditionHolds_GE_addPState
+  AtomSep.conditionHolds_LT_addPState
+  AtomSep.conditionHolds_GT_addPState
+  AtomSep.conditionHolds_LE_addPState
+  AtomSep.conditionHolds_VS_addPState
+  AtomSep.conditionHolds_VC_addPState
+  AtomSep.conditionHolds_EQ_add64
+  AtomSep.conditionHolds_NE_add64
+  AtomSep.conditionHolds_CS_add64
+  AtomSep.conditionHolds_CC_add64
+  AtomSep.conditionHolds_HI_add64
+  AtomSep.conditionHolds_LS_add64
+  AtomSep.conditionHolds_MI_add64
+  AtomSep.conditionHolds_PL_add64
+  AtomSep.conditionHolds_GE_add64
+  AtomSep.conditionHolds_LT_add64
+  AtomSep.conditionHolds_GT_add64
+  AtomSep.conditionHolds_LE_add64
+  AtomSep.conditionHolds_VS_add64
+  AtomSep.conditionHolds_VC_add64
+  AtomSep.conditionHolds_EQ_add32
+  AtomSep.conditionHolds_NE_add32
+  AtomSep.conditionHolds_CS_add32
+  AtomSep.conditionHolds_CC_add32
+  AtomSep.conditionHolds_HI_add32
+  AtomSep.conditionHolds_LS_add32
+  AtomSep.conditionHolds_MI_add32
+  AtomSep.conditionHolds_PL_add32
+  AtomSep.conditionHolds_GE_add32
+  AtomSep.conditionHolds_LT_add32
+  AtomSep.conditionHolds_GT_add32
+  AtomSep.conditionHolds_LE_add32
+  AtomSep.conditionHolds_VS_add32
+  AtomSep.conditionHolds_VC_add32
+  AtomSep.conditionHolds_EQ_logical
+  AtomSep.conditionHolds_NE_logical
+  AtomSep.conditionHolds_MI_logical
+  AtomSep.conditionHolds_PL_logical
+  AtomSep.conditionHolds_CS_logical
+  AtomSep.conditionHolds_CC_logical
+  AtomSep.conditionHolds_VS_logical
+  AtomSep.conditionHolds_VC_logical
+  AtomSep.conditionHolds_HI_logical
+  AtomSep.conditionHolds_LS_logical
+  AtomSep.conditionHolds_GE_logical
+  AtomSep.conditionHolds_LT_logical
+  AtomSep.conditionHolds_GT_logical
+  AtomSep.conditionHolds_LE_logical
+  AtomSep.conditionHolds_EQ_logicalPState
+  AtomSep.conditionHolds_NE_logicalPState
+  AtomSep.conditionHolds_MI_logicalPState
+  AtomSep.conditionHolds_PL_logicalPState
+  AtomSep.conditionHolds_CS_logicalPState
+  AtomSep.conditionHolds_CC_logicalPState
+  AtomSep.conditionHolds_VS_logicalPState
+  AtomSep.conditionHolds_VC_logicalPState
+  AtomSep.conditionHolds_HI_logicalPState
+  AtomSep.conditionHolds_LS_logicalPState
+  AtomSep.conditionHolds_GE_logicalPState
+  AtomSep.conditionHolds_LT_logicalPState
+  AtomSep.conditionHolds_GT_logicalPState
+  AtomSep.conditionHolds_LE_logicalPState
   AtomSep.Pure.pageOf_add_lo12Of
   AtomSep.Pure.lo12Of_add_pageOf
   AtomSep.Pure.lo12Of_pageOf
@@ -85,6 +250,8 @@ attribute [bv_norm]
   bvToNatLitSimproc
   bvAddWithCarryMsbSimproc
   bvUmulhToNatSimproc
+  bvTwoComplAddCancelSimproc
+  bvOfNatTwoComplCancelSimproc
 
 /-! ## 2. Width-Parametric `getLsbD` Concrete-Mask & Finite-Domain Lemmas -/
 
@@ -320,6 +487,7 @@ def bvBitsCore : TacticM Unit := do
       evalTactic (← `(tactic| intro _bv_i _bv_hi))
       evalTactic (← `(tactic|
         try simp only [
+          AtomSep.BV.bvEvalBitfieldSimproc,
           BitVec.zeroExtend_eq_setWidth, BitVec.truncate_eq_setWidth,
           BitVec.getLsbD_and, BitVec.getLsbD_or, BitVec.getLsbD_xor, BitVec.getLsbD_not,
           BitVec.getLsbD_shiftLeft, BitVec.getLsbD_ushiftRight, BitVec.getLsbD_sshiftRight,
@@ -329,12 +497,14 @@ def bvBitsCore : TacticM Unit := do
           BitVec.getLsbD_twoPow, BitVec.getLsbD_ofBool,
           AtomSep.BV.bvMaskGetLsbDSimproc]))
       if (← getGoals).isEmpty then return
-      evalTactic (← `(tactic| first | rfl | grind | (simp_all; omega)))
+      if ← AtomSep.BV.Addr.tryFastRflGoal? then return
+      evalTactic (← `(tactic| first | grind | (simp_all; omega)))
       return
     -- 3. Bool equality (e.g. single-bit test `(x &&& 2#64 != 0#64) = ...`):
     if tyW.isConstOf ``Bool then
       evalTactic (← `(tactic|
         try simp only [
+          AtomSep.BV.bvEvalBitfieldSimproc,
           BitVec.zeroExtend_eq_setWidth, BitVec.truncate_eq_setWidth,
           AtomSep.BV.bvSingleBitBneSimproc, AtomSep.BV.bvSingleBitBeqSimproc,
           BitVec.getLsbD_and, BitVec.getLsbD_or, BitVec.getLsbD_xor, BitVec.getLsbD_not,
@@ -345,7 +515,8 @@ def bvBitsCore : TacticM Unit := do
           BitVec.getLsbD_twoPow, BitVec.getLsbD_ofBool,
           AtomSep.BV.bvMaskGetLsbDSimproc]))
       if (← getGoals).isEmpty then return
-      evalTactic (← `(tactic| first | rfl | grind))
+      if ← AtomSep.BV.Addr.tryFastRflGoal? then return
+      evalTactic (← `(tactic| grind))
       return
   throwError "bv_bits: unsupported goal shape (expected BitVec equality, Bool bit-test equality, or small-width decidable BitVec goal)"
 
@@ -400,8 +571,10 @@ private partial def collectBvOrPairs (e : Expr) : MetaM (Array (Expr × Expr)) :
     | _ => return out
   visit e #[]
 
-/-- Try to synthesize a proof of `a &&& b = 0#w` in the current goal's local context. -/
-private def tryProveAndZero (g : MVarId) (wExpr a b : Expr) : TermElabM (Option Expr) := do
+/-- Try to synthesize a proof of `a &&& b = 0#w` in the current goal's local context.
+    When `fastOnly := true`, skips `grind` and `bv_bits` fallbacks so probing stays fast. -/
+private def tryProveAndZero (g : MVarId) (wExpr a b : Expr)
+    (fastOnly : Bool := false) : TermElabM (Option Expr) := do
   g.withContext do
     let zeroExpr := mkApp2 (mkConst ``BitVec.ofNat) wExpr (mkNatLit 0)
     let andExpr ← mkAppM ``HAnd.hAnd #[a, b]
@@ -427,7 +600,11 @@ private def tryProveAndZero (g : MVarId) (wExpr a b : Expr) : TermElabM (Option 
         let s ← saveState
         try
           let hltM ← mkFreshExprSyntheticOpaqueMVar ltProp
-          let gs ← Tactic.run hltM.mvarId! (evalTactic (← `(tactic| first | assumption | omega | grind)))
+          let tac ← if fastOnly then
+              `(tactic| first | assumption | omega)
+            else
+              `(tactic| first | assumption | omega | grind)
+          let gs ← Tactic.run hltM.mvarId! (evalTactic tac)
           if gs.isEmpty then
             let hlt ← instantiateMVars hltM
             return some (mkAppN (mkConst ``ofNat_and_shiftLeft_eq_zero) #[wExpr, aNat, k, y, hlt])
@@ -439,7 +616,11 @@ private def tryProveAndZero (g : MVarId) (wExpr a b : Expr) : TermElabM (Option 
       let s ← saveState
       try
         let hltM ← mkFreshExprSyntheticOpaqueMVar ltProp
-        let gs ← Tactic.run hltM.mvarId! (evalTactic (← `(tactic| first | assumption | (simp only [BitVec.toNat_ofNat, BitVec.toNat_setWidth]; omega) | grind)))
+        let tac ← if fastOnly then
+            `(tactic| first | assumption | (simp only [BitVec.lt_def, BitVec.le_def, BitVec.toNat_ofNat, BitVec.toNat_setWidth] at *; omega))
+          else
+            `(tactic| first | assumption | (simp only [BitVec.lt_def, BitVec.le_def, BitVec.toNat_ofNat, BitVec.toNat_setWidth] at *; omega) | grind)
+        let gs ← Tactic.run hltM.mvarId! (evalTactic tac)
         if gs.isEmpty then
           let hlt ← instantiateMVars hltM
           return some (mkAppN (mkConst ``and_shiftLeft_eq_zero_of_lt) #[wExpr, k, a, y, hlt])
@@ -451,7 +632,11 @@ private def tryProveAndZero (g : MVarId) (wExpr a b : Expr) : TermElabM (Option 
       let s ← saveState
       try
         let hltM ← mkFreshExprSyntheticOpaqueMVar ltProp
-        let gs ← Tactic.run hltM.mvarId! (evalTactic (← `(tactic| first | assumption | (simp only [BitVec.toNat_ofNat, BitVec.toNat_setWidth]; omega) | grind)))
+        let tac ← if fastOnly then
+            `(tactic| first | assumption | (simp only [BitVec.lt_def, BitVec.le_def, BitVec.toNat_ofNat, BitVec.toNat_setWidth] at *; omega))
+          else
+            `(tactic| first | assumption | (simp only [BitVec.lt_def, BitVec.le_def, BitVec.toNat_ofNat, BitVec.toNat_setWidth] at *; omega) | grind)
+        let gs ← Tactic.run hltM.mvarId! (evalTactic tac)
         if gs.isEmpty then
           let hlt ← instantiateMVars hltM
           return some (mkAppN (mkConst ``shiftLeft_and_eq_zero_of_lt) #[wExpr, k, x, b, hlt])
@@ -472,7 +657,11 @@ private def tryProveAndZero (g : MVarId) (wExpr a b : Expr) : TermElabM (Option 
           let modExpr ← mkAppM ``HMod.hMod #[divExpr, mkNatLit 2]
           let eq0 ← mkEq modExpr (mkNatLit 0)
           let hM ← mkFreshExprSyntheticOpaqueMVar eq0
-          let gs ← Tactic.run hM.mvarId! (evalTactic (← `(tactic| first | omega | (simp only [BitVec.toNat_add, BitVec.toNat_sub, BitVec.toNat_ofNat, BitVec.toNat_setWidth]; omega) | grind)))
+          let tac ← if fastOnly then
+              `(tactic| first | omega | (simp only [BitVec.toNat_add, BitVec.toNat_sub, BitVec.toNat_ofNat, BitVec.toNat_setWidth]; omega))
+            else
+              `(tactic| first | omega | (simp only [BitVec.toNat_add, BitVec.toNat_sub, BitVec.toNat_ofNat, BitVec.toNat_setWidth]; omega) | grind)
+          let gs ← Tactic.run hM.mvarId! (evalTactic tac)
           if gs.isEmpty then
             let hPrf ← instantiateMVars hM
             return some (mkAppN (mkConst ``and_two_pow_eq_zero_of_div_mod)
@@ -489,7 +678,11 @@ private def tryProveAndZero (g : MVarId) (wExpr a b : Expr) : TermElabM (Option 
           let modExpr ← mkAppM ``HMod.hMod #[aToNat, powExpr]
           let eq0 ← mkEq modExpr (mkNatLit 0)
           let hDivM ← mkFreshExprSyntheticOpaqueMVar eq0
-          let gs ← Tactic.run hDivM.mvarId! (evalTactic (← `(tactic| first | omega | (simp only [BitVec.toNat_add, BitVec.toNat_sub, BitVec.toNat_ofNat, BitVec.toNat_setWidth]; omega) | grind)))
+          let tac ← if fastOnly then
+              `(tactic| first | omega | (simp only [BitVec.toNat_add, BitVec.toNat_sub, BitVec.toNat_ofNat, BitVec.toNat_setWidth]; omega))
+            else
+              `(tactic| first | omega | (simp only [BitVec.toNat_add, BitVec.toNat_sub, BitVec.toNat_ofNat, BitVec.toNat_setWidth]; omega) | grind)
+          let gs ← Tactic.run hDivM.mvarId! (evalTactic tac)
           if gs.isEmpty then
             let hDiv ← instantiateMVars hDivM
             let bToNat := mkApp2 (mkConst ``BitVec.toNat) wExpr b
@@ -498,14 +691,16 @@ private def tryProveAndZero (g : MVarId) (wExpr a b : Expr) : TermElabM (Option 
               #[wExpr, kExpr, a, b, hDiv, hm])
           restoreState s
         catch _ => restoreState s
-    -- Strategy 3: Pure bitwise disjointness via `bv_bits`.
-    if let some prf ← tryClose bvBitsCore then
-      return some prf
+    -- Strategy 3: Pure bitwise disjointness via `bv_bits` (skipped in `fastOnly` mode).
+    if !fastOnly then
+      if let some prf ← tryClose bvBitsCore then
+        return some prf
     return none
 
 /-- Rewrite provably bit-disjoint `a ||| b` subterms in the main goal to `a + b`.
-    Returns `true` if at least one rewrite was performed. -/
-def bvDisjointOrCore : TacticM Bool := do
+    Returns `true` if at least one rewrite was performed.
+    When `fastOnly := true`, uses only fast `omega`/`assumption` disjointness proofs. -/
+def bvDisjointOrCore (fastOnly : Bool := false) : TacticM Bool := do
   let mut changed := false
   for _ in [0:8] do
     let mvar ← getMainGoal
@@ -518,7 +713,7 @@ def bvDisjointOrCore : TacticM Bool := do
         if ty.isAppOfArity ``BitVec 1 then return some ty.appArg!
         else return none
       let some wExpr := wExpr? | continue
-      if let some hDisj ← tryProveAndZero mvar wExpr a b then
+      if let some hDisj ← tryProveAndZero mvar wExpr a b (fastOnly := fastOnly) then
         let eqPrf := mkAppN (mkConst ``or_eq_add_of_and_eq_zero) #[wExpr, a, b, hDisj]
         let (mvar', rwRes) ← mvar.withContext do
           let res ← mvar.rewrite target eqPrf

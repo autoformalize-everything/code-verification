@@ -9,42 +9,12 @@ limitations under the License.
 
 module
 
-import Symbolic.Proofs.Swarm.CREF.Cli.TopDispatch
-import Symbolic.Proofs.Swarm.CREF.Cli.Slots.SendWhisperSlot
-import Symbolic.Proofs.Swarm.CREF.Cli.DirStepAux
-import Symbolic.Proofs.Swarm.CREF.Cli.DirStepBridge
-import Symbolic.Proofs.Swarm.CREF.Cli.ModelRel
-import Symbolic.Proofs.Swarm.CREF.Cli.Slots.SendSlot
-import Symbolic.Proofs.Swarm.CREF.Prelude
 public import LibsignalBinary.Specifications.CryptoGames.Party
 public import LibsignalBinary.Specifications.CryptoGames.Ratchet.LibsignalSessionSM
 public import LibsignalBinary.Specifications.LibsignalE2E.PqxdhCorrectModel
 public import LibsignalBinary.Specifications.SignalSession.PqDir
-public import LibsignalBinary.Proofs.Cli.AddressParamDefs
 public import Symbolic.Proofs.Swarm.CREF.Cli.DirInvBridge -- proof-setup: allow-public-import
-import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.CBadG2Pure
-import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.RecordsBridgePure
-import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.SkippedKeyNoNewPure
-import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.SkippedKeyRunInvPure
-import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.SlotsZ6FramePure
-import Symbolic.Proofs.Swarm.CREF.Cli.World.InitPure
-import Symbolic.Proofs.Swarm.CREF.Cli.World.RelCliPure
-import Symbolic.Proofs.Swarm.CREF.Cli.World.TopPure
-import Symbolic.Proofs.Swarm.CREF.Cli.World.TurnPure
-import Symbolic.Proofs.Swarm.CREF.Initiate.TransferPure
-import Symbolic.Proofs.Swarm.CREF.SendWire.PendingPure
-import Symbolic.Proofs.Swarm.CREF.SendWire.PendingPureA
-import Symbolic.Proofs.Swarm.CREF.SendWire.RecvSimV3SendPure
-import Symbolic.Proofs.Swarm.CREF.SendWire.SlotPure
-import Symbolic.Proofs.Swarm.CREF.SendWire.SlotPureA
-import Symbolic.Proofs.Swarm.CREF.SendWire.SlotPureB
-import Symbolic.Proofs.Swarm.CREF.SendWire.SlotPureC
-import Symbolic.Proofs.Swarm.CREF.SendWire.WhisperPure
-import Symbolic.Proofs.Swarm.CREF.SendWire.WhisperPureA
-import Symbolic.Proofs.Swarm.CREF.TR.PureSessionBounds
-import Symbolic.Proofs.Swarm.CREF.TR.SendRetCoinsCliPure
-import Symbolic.Proofs.Swarm.CREF.TR.SendRetCoinsCliPureA
-import Symbolic.Proofs.Swarm.CREF.TR.SendRetCoinsCliPureB
+import Symbolic.Proofs.Swarm.CREF.Cli.Slots.SendEvalBridge
 
 /-!
 # Session-Encoding and `opkUsed` Helpers for `pqSendModel`
@@ -57,80 +27,39 @@ public section
 
 set_option autoImplicit false
 
-cref_hide_foreign_instances
-
 namespace Symbolic.Swarm.CREF.Cli
-open Symbolic.Swarm.CREF.CliPure
 
-open DY DY.Comparse
 open CryptoProofLib.Refinement (ExternInterpretation)
 open DY.Libsignal (HwBytes)
-open DY.Libsignal.HwEvents (MachineEvent)
-open DY.Libsignal.Composed
 open DY.Libsignal.Composed.Refinement
 open DY.Libsignal.Composed.Refinement.Cli
-open CryptoGames CryptoGames.LibsignalSession CryptoGames.LibsignalSessionApi
+open CryptoGames CryptoGames.LibsignalSession
 open CryptoVerification.E2E
-open CryptoVerification.LibsignalProtoCodec (protoSignalCodec)
 open CryptoVerification.SignalSession
-open Symbolic.Swarm.CREF Symbolic.Swarm.CREF.CliPure
-open LibsignalBinary.Proofs.Cli.AddressParamDefs
-  (pqxdhSessionParamsFor pqSendModelFor validAddressPair_partyAddress)
-
-theorem pqSendModelFor_some_session_oneTime {P : PEParams} {aA aB : Address} {st st' : PqParty}
-    {m coins out : HwBytes} {x : RecordExtras} {g : GhostState HwBytes} (hsess : st.session = some (x, g))
-    (hmod : pqSendModelFor P aA aB st m coins = some (some (st', out))) :
-    st'.oneTime = st.oneTime ∧
-    st'.session.map (fun (x', g') => encodeRecordUnderExtras (fun _ => x') g') =
-      some (encodeRecordUnderExtras (fun _ => x) ((pqxdhSessionParamsFor P aA aB).send g m coins).1) := by
-  unfold pqSendModelFor at hmod
-  rw [hsess] at hmod; dsimp only at hmod
-  rcases henc : SessionState.messageEncrypt P.C protoSignalCodec (pqxdhSpqrSession P)
-      ((pqxdhSessionParamsFor P aA aB).sendAddrs g.party) m coins g.session with ⟨err | msg, s⟩
-  · rw [henc] at hmod; cases err <;> cases hmod
-  · rw [henc] at hmod; dsimp only at hmod
-    cases hk : g.session.remoteIdentity with
-    | none => rw [hk] at hmod; cases hmod
-    | some k =>
-      rw [hk] at hmod; dsimp only at hmod
-      cases ht : st.trusts k <;> [simp [ht] at hmod; skip]
-      simp only [ht, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hmod
-      rcases Option.some.inj (Option.some.inj hmod) with ⟨rfl, rfl⟩
-      refine ⟨rfl, ?_⟩
-      simp only [Option.map_some, Option.some.injEq]
-      unfold Params.send encodeRecordUnderExtras
-      rw [show (pqxdhSessionParamsFor P aA aB).C = P.C from rfl,
-          show (pqxdhSessionParamsFor P aA aB).codec = protoSignalCodec from rfl,
-          show (pqxdhSessionParamsFor P aA aB).spqr = pqxdhSpqrSession P from rfl, henc]
 
 theorem pqSendModel_some_session_oneTime {P : PEParams} {st st' : PqParty}
-    {m coins out : HwBytes} {x : RecordExtras} {g : GhostState HwBytes} (hsess : st.session = some (x, g))
+    {m coins out : HwBytes} {x : RecordExtras} {g : GhostState HwBytes}
+    (hsess : st.session = some (x, g))
     (hmod : pqSendModel P st m coins = some (some (st', out))) :
     st'.oneTime = st.oneTime ∧
     st'.session.map (fun (x', g') => encodeRecordUnderExtras (fun _ => x') g') =
-      some (encodeRecordUnderExtras (fun _ => x) ((pqxdhSessionParams P).send g m coins).1) :=
-  pqSendModelFor_some_session_oneTime (aA := partyAddress .A) (aB := partyAddress .B) hsess hmod
+      some (encodeRecordUnderExtras (fun _ => x) ((pqxdhSessionParams P).send g m coins).1) := by
+  obtain ⟨_, s, _, _, _, _, hsend, rfl, _⟩ := Slots.pqSendModel_eq_some_some hsess hmod
+  exact ⟨rfl, by rw [hsend]; rfl⟩
 
-theorem opkUsed_eq_of_pqBobInvFor_oneTime_eq {interp₁ interp₂ : ExternInterpretation} {P : PEParams}
-    {aA aB : Address} {r : ProtocolSetup} {acc₁ acc₂ : List HwBytes} {t₁ t₂ : CliTurn}
-    {stB₁ stB₂ : PqParty} (hv : LibsignalBinary.Proofs.Cli.AddressParamDefs.ValidAddressPair aA aB)
-    (hne : r.alice ≠ r.bob) (hB₁ : PqBobInvFor interp₁ P aA aB r acc₁ t₁.bobOff stB₁ (t₁.dirs r.bob))
-    (hB₂ : PqBobInvFor interp₂ P aA aB r acc₂ t₂.bobOff stB₂ (t₂.dirs r.bob)) (hone : stB₁.oneTime = stB₂.oneTime) :
+theorem opkUsed_eq_of_pqBobInv_oneTime_eq {interp₁ interp₂ : ExternInterpretation} {P : PEParams}
+    {r : ProtocolSetup} {acc₁ acc₂ : List HwBytes} {t₁ t₂ : CliTurn} {stB₁ stB₂ : PqParty}
+    (hne : r.alice ≠ r.bob)
+    (hB₁ : PqBobInv interp₁ P r acc₁ t₁.bobOff stB₁ (t₁.dirs r.bob))
+    (hB₂ : PqBobInv interp₂ P r acc₂ t₂.bobOff stB₂ (t₂.dirs r.bob))
+    (hone : stB₁.oneTime = stB₂.oneTime) :
     t₁.opkUsed r = t₂.opkUsed r := by
-  have hu₁ := opkUsed_of_pqBobInvFor hv hne hB₁
-  have hu₂ := opkUsed_of_pqBobInvFor hv hne hB₂
+  have hu₁ := opkUsed_of_pqBobInv hne hB₁
+  have hu₂ := opkUsed_of_pqBobInv hne hB₂
   cases hwo : r.withOpk
   · exact (hu₁.1 hwo).trans (hu₂.1 hwo).symm
   · cases h1 : t₁.opkUsed r
     · exact ((hu₂.2 hwo).1.mpr (hone ▸ (hu₁.2 hwo).1.mp h1)).symm
     · exact ((hu₂.2 hwo).2.mpr (hone ▸ (hu₁.2 hwo).2.mp h1)).symm
-
-theorem opkUsed_eq_of_pqBobInv_oneTime_eq {interp₁ interp₂ : ExternInterpretation} {P : PEParams}
-    {r : ProtocolSetup} {acc₁ acc₂ : List HwBytes} {t₁ t₂ : CliTurn} {stB₁ stB₂ : PqParty} (hne : r.alice ≠ r.bob)
-    (hB₁ : PqBobInv interp₁ P r acc₁ t₁.bobOff stB₁ (t₁.dirs r.bob))
-    (hB₂ : PqBobInv interp₂ P r acc₂ t₂.bobOff stB₂ (t₂.dirs r.bob)) (hone : stB₁.oneTime = stB₂.oneTime) :
-    t₁.opkUsed r = t₂.opkUsed r :=
-  opkUsed_eq_of_pqBobInvFor_oneTime_eq validAddressPair_partyAddress hne
-    (pqBobInvFor_partyAddress_iff.mpr hB₁) (pqBobInvFor_partyAddress_iff.mpr hB₂) hone
 
 end Symbolic.Swarm.CREF.Cli

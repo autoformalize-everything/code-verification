@@ -9,51 +9,42 @@ limitations under the License.
 
 module
 
-public import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.SendRetCoinsCliPureA -- proof-setup: allow-public-import
-import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.SendRetCoinsCliPureB
+public import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.SendRetCoinsCliPureB -- proof-setup: allow-public-import
 import Symbolic.Proofs.Swarm.CREF.Prelude
-import Symbolic.Proofs.Swarm.CREF.TR.PQModelRunNil -- shake: keep
-import Symbolic.Proofs.Swarm.TRREF.B3DefsPure -- shake: keep
-import Symbolic.Proofs.Swarm.CREF.TR.PureCanon
 
 public section
 
 cref_hide_foreign_instances
-
 set_option autoImplicit false
 
 namespace Symbolic.Swarm.CREF.CliPure.TR.SendRetCoins
-open Symbolic.Swarm.CREF.TR hiding PureBinCanonSession PureRecordRepr newRandoms_append_rnd runMoves_append runTrace_append runTrace_snoc runVis_append runVis_snoc
 
 cref_open
 open DY.Libsignal.Refinement (sha256CompressFunction)
-open DY.Libsignal.TripleRatchet
-open CryptoVerification
-open CryptoGames CryptoGames.HMAC CryptoGames.HKDF
-open CryptoGames.LibsignalSession CryptoGames.LibsignalSessionApi
-open CryptoVerification.LibsignalProtoCodec
-open CryptoVerification.LibsignalTripleRatchet
-open CryptoVerification.E2E.Bin hiding RecordCanonical recordDeserializeOpenSpec encodeRecord
-open CryptoVerification.E2E.Pqxdh.WireEntries
-open CryptoVerification.E2E.Pqxdh.WireEntries.SymP3 hiding encodeRecord
+open CryptoGames.HMAC (keyToBytes32)
+open CryptoGames.LibsignalSession (IdentityKey)
 open CryptoProofLib.Refinement (ExternInterpretation)
-open Symbolic.Swarm.CREF.TR.Pure
-open Symbolic.Swarm.CREF Symbolic.Swarm.CREF.CliPure Symbolic.Swarm.CREF.CliPure.TR
 
-section EvalSendWireBridge
-
-theorem gamma_computeMac_tr (interpretation : ExternInterpretation) (S : SpqrSem) (g : Ghost)
-    (macKeyTerm myIk peerIk wire : DY.Bytes) (sender receiver : IdentityKey) (macKeyBv : BitVec 256)
+theorem gamma_computeMac_tr (interpretation : ExternInterpretation)
+    (S : SpqrSem) (g : Ghost)
+    (macKeyTerm myIk peerIk wire : DY.Bytes)
+    (sender receiver : IdentityKey) (macKeyBv : BitVec 256)
     (hkey : keyToBytes32 macKeyBv = gamma interpretation S g macKeyTerm)
     (hsender : sender.serialize = gamma interpretation S g myIk)
     (hreceiver : receiver.serialize = gamma interpretation S g peerIk)
-    (content : List (BitVec 8)) (hwire : content = gamma interpretation S g wire) :
-    CryptoGames.LibsignalSession.computeMac (sha256CompressFunction interpretation) sender receiver macKeyBv content =
-    gamma interpretation S g (DY.Libsignal.TripleRatchet.computeMac macKeyTerm myIk peerIk wire) := by
-  change CryptoGames.HMAC.hmacSha256Trunc8 (sha256CompressFunction interpretation) (keyToBytes32 macKeyBv) ((sender.serialize ++ receiver.serialize) ++ content) =
-    gamma interpretation S g (DY.Trunc.trunc8 (DY.KdfExtract.kdfExtract macKeyTerm (DY.Concat.concat myIk (DY.Concat.concat peerIk wire))))
-  rw [gamma_trunc8_tr, gamma_kdfExtract_tr, gamma_concat_tr, gamma_concat_tr, hkey, hsender, hreceiver, hwire, List.append_assoc]; rfl
-
-end EvalSendWireBridge
+    (content : List (BitVec 8))
+    (hwire : content = gamma interpretation S g wire) :
+    CryptoGames.LibsignalSession.computeMac
+        (sha256CompressFunction interpretation) sender receiver macKeyBv content =
+      gamma interpretation S g
+        (DY.Libsignal.TripleRatchet.computeMac macKeyTerm myIk peerIk wire) := by
+  change CryptoGames.HMAC.hmacSha256Trunc8 (sha256CompressFunction interpretation)
+      (keyToBytes32 macKeyBv) ((sender.serialize ++ receiver.serialize) ++ content) =
+    gamma interpretation S g
+      (DY.Trunc.trunc8 (DY.KdfExtract.kdfExtract macKeyTerm
+        (DY.Concat.concat myIk (DY.Concat.concat peerIk wire))))
+  rw [gamma_trunc8_tr, gamma_kdfExtract_tr, gamma_concat_tr, gamma_concat_tr,
+    hkey, hsender, hreceiver, hwire, List.append_assoc]
+  rfl
 
 end Symbolic.Swarm.CREF.CliPure.TR.SendRetCoins

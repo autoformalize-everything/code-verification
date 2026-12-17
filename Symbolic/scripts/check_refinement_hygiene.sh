@@ -444,7 +444,7 @@ else
   # `docs/Symbolic/PAPER_DIFFERENCES.md` §5.3 and `Computational/docs/DEVIATIONS.md`).
   forbidden_closure=$(awk -F, -v ALLOW="${cli_cryptogames[*]}" '
     BEGIN { n = split(ALLOW, a, " "); for (i = 1; i <= n; i++) ok[a[i]] = 1 }
-    NR > 1 && ($3 ~ /^(Computational\/(Proofs|Specifications\/CryptoGames|Tests)|LibsignalBinary\/Proofs|Symbolic\/Proofs|LibsignalBinary\/Specifications\/CryptoGames)\//) &&
+    NR > 1 && ($3 ~ /^(Computational\/(Proofs|Specifications\/CryptoGames|Tests)|LibsignalBinary\/(Proofs|UntrustedSpecs)|Symbolic\/Proofs|LibsignalBinary\/Specifications\/CryptoGames)\//) &&
       !(($3 in ok) && ($13 == "compExternsSatisfiableCli" || $13 == "compRefinementPreservationCli")) { print $3 " (" $13 ")" }' \
     "$out/trusted_closure/trusted_closure_files.csv" | sort -u)
   if [[ -n "$forbidden_closure" ]]; then

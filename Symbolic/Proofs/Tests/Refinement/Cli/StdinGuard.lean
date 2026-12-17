@@ -30,7 +30,6 @@ open DY.Libsignal (HwBytes)
 open DY.Libsignal.Composed.Refinement
 open DY.Libsignal.Composed.Refinement.Cli
 open DY.Libsignal.TripleRatchet.Refinement (wireWhisperTag)
-open CryptoVerification.SignalSession (Cmd)
 
 /-- Parse-only variant of `StdinBounded` omitting the canonical pre-key field bound. -/
 def StdinBoundedR6 (c : CliCall) : Prop :=

@@ -13,36 +13,21 @@ module
 public import Computational.Proofs.WordRAM.Compile.SitesBudgetV
 -- proof-setup: allow-public-import (the kind program in the statements)
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhK
-import Computational.Proofs.WordRAM.Compile.CompOpsBLemmas
 -- proof-setup: allow-public-import (`opBlobB` in the statements)
 public import Computational.Proofs.WordRAM.Compile.PqBlobOps
 import Computational.Proofs.WordRAM.Compile.LenAIRfl
 
-/-!
-# `compOpsB (opBlobB 2)` for `a1g2KindProg`
-
-Untrusted, proofs-only. The components pass the leaf-block operator filter `opBlobB 2`
-(`opLinB`, no `bytesAppend8`/`bytesAppend16`, byte literals of at most 2 blocks), checked by
-`kernel_rfl` with the same splitting as the `opLinB` proofs in `PqOpsLinAuth*` (generic lemmas from
-`CompOpsBLemmas`).
--/
+/-! # `compOpsB (opBlobB 2)` for `a1g2KindProg` -/
 
 public section
 
-open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhK (a1g2KindHandle a1g2KindInit a1g2KindProg)
-
 namespace Computational.Proofs.WordRAM.Compile.PqOpsBlobA1g2
 
-open Computational.Proofs.WordRAM.Compile.PqBlobOps (opBlobB)
-open Computational.Proofs.WordRAM.Compile.CompOpsBLemmas (compOpsB_caseSum)
-open _root_.ReductionDsl (Sig Ty Ops Expr Comp Iface)
-open Computational.Proofs.WordRAM.Compile.SitesBudgetV (compOpsB exprOpsB)
-open Computational.Proofs.WordRAM.Compile.PqSitesBudget (opLinB)
-open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreK (dispatchAuthQ)
+open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhK
+  (a1g2KindInit a1g2KindProg)
+open PqBlobOps (opBlobB)
+open SitesBudgetV (compOpsB)
 
-open Computational.Proofs.SignalPqxdh.AtomicLift (exprRename compRename)
-
-/-- `init` of `a1g2KindProg` passes the leaf-block filter `opBlobB 2`. -/
 theorem a1g2_blob_init (S : SignalPqxdh.Setup) (b : SignalPqxdh.QueryBudget) :
     compOpsB (opBlobB 2) (a1g2KindProg S b).init = true := by
   simp only [a1g2KindProg, a1g2KindInit,
@@ -55,17 +40,7 @@ theorem a1g2_blob_init (S : SignalPqxdh.Setup) (b : SignalPqxdh.QueryBudget) :
   repeat' split
   all_goals as_aux_lemma => kernel_rfl
 
-/-- `handle` of `a1g2KindProg` passes the leaf-block filter `opBlobB 2`. -/
-theorem a1g2_blob_handle (S : SignalPqxdh.Setup) (b : SignalPqxdh.QueryBudget) :
-    compOpsB (opBlobB 2) (a1g2KindProg S b).handle = true := by
-  simp only [a1g2KindProg, a1g2KindHandle, dispatchAuthQ]
-  refine compOpsB_caseSum ?_ ?_ ?_
-  iterate 10 on_goal -1 => refine compOpsB_caseSum ?_ ?_ ?_
-  all_goals as_aux_lemma => kernel_rfl
-
-/-- `finish` of `a1g2KindProg` passes the leaf-block filter `opBlobB 2`. -/
 theorem a1g2_blob_finish (S : SignalPqxdh.Setup) (b : SignalPqxdh.QueryBudget) :
-    compOpsB (opBlobB 2) (a1g2KindProg S b).finish = true := by
-  kernel_rfl
+    compOpsB (opBlobB 2) (a1g2KindProg S b).finish = true := by kernel_rfl
 
 end Computational.Proofs.WordRAM.Compile.PqOpsBlobA1g2

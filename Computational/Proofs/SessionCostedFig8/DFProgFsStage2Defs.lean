@@ -65,11 +65,12 @@ section CoinBranchCombinator
 @[expose, reducible] def renWk1 {S : Sig} {a b : Ty S} : ∀ ⦃u⦄, Var [a] u → Var [b, a] u
   | _, .zero => .succ .zero
 
-@[expose, reducible] def renSkip1 {S : Sig} {a mid b : Ty S} : ∀ ⦃u⦄, Var [a, b] u → Var [a, mid, b] u
+@[expose, reducible] def renSkip1 {S : Sig} {a mid b : Ty S} :
+    ∀ ⦃u⦄, Var [a, b] u → Var [a, mid, b] u
   | _, .zero => .zero
   | _, .succ .zero => .succ (.succ .zero)
 
-/-- Generic 1-bit coin-branching combinator on `CostedReduction`s with disjoint branch state `.sum R₁.σ R₂.σ`. -/
+/-- Generic 1-bit coin-branching combinator on `CostedReduction`s with disjoint branch state. -/
 @[expose] def coinBranchRed {S : Sig} {O : Ops S} {ι κ : Type} {T : OracleSpec ι}
     {I : Iface S T} {G : OracleSpec κ} {C : GameCodec S G}
     {rIn aIn aOut out : Ty S}
@@ -91,9 +92,7 @@ section CoinBranchCombinator
       (.bind (R₂.handle.renameM renSkip1)
         (.ret (.pair (.fst (.var .zero)) (.inr (.snd (.var .zero))))))
   finish :=
-    .caseSum (.var .zero)
-      (R₁.finish.renameM renSkip1)
-      (R₂.finish.renameM renSkip1)
+    .caseSum (.var .zero) (R₁.finish.renameM renSkip1) (R₂.finish.renameM renSkip1)
 
 private theorem run_simulateQ_query_bind_gen {ι : Type} {spec : OracleSpec ι}
     {m : Type → Type} [Monad m] [LawfulMonad m] {σ α : Type}
@@ -104,71 +103,63 @@ private theorem run_simulateQ_query_bind_gen {ι : Type} {spec : OracleSpec ι}
   simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
     id_map, StateT.run_bind]
 
-private theorem simulateQ_coinBranchRed_inl {S : Sig} {O : Ops S} {ι κ : Type} {T : OracleSpec ι}
-    {I : Iface S T} {G : OracleSpec κ} {C : GameCodec S G}
-    {rIn aIn aOut out : Ty S}
-    (cCoin : Comp O I [rIn] .bool)
-    (R₁ R₂ : CostedReduction O I G C rIn aIn aOut out)
-    {α : Type} (oa : OracleComp (unifSpec + G) α) (s₁ : R₁.σ.denote) :
-    (simulateQ (coinBranchRed cCoin R₁ R₂).impl oa).run
-        (Sum.inl s₁ : (coinBranchRed cCoin R₁ R₂).σ.denote) =
-      Prod.map id Sum.inl <$> (simulateQ R₁.impl oa).run s₁ := by
-  induction oa using OracleComp.inductionOn generalizing s₁ with
-  | pure b => rfl
+private theorem simulateQ_coinBranchRed_side {S : Sig} {O : Ops S} {ι κ : Type}
+    {T : OracleSpec ι} {I : Iface S T} {G : OracleSpec κ} {C : GameCodec S G}
+    {rIn aIn aOut out : Ty S} (cCoin : Comp O I [rIn] .bool)
+    (R₁ R₂ : CostedReduction O I G C rIn aIn aOut out) {α : Type}
+    (oa : OracleComp (unifSpec + G) α) :
+    (∀ s₁ : R₁.σ.denote,
+      (simulateQ (coinBranchRed cCoin R₁ R₂).impl oa).run
+          (Sum.inl s₁ : (coinBranchRed cCoin R₁ R₂).σ.denote) =
+        Prod.map id Sum.inl <$> (simulateQ R₁.impl oa).run s₁) ∧
+    (∀ s₂ : R₂.σ.denote,
+      (simulateQ (coinBranchRed cCoin R₁ R₂).impl oa).run
+          (Sum.inr s₂ : (coinBranchRed cCoin R₁ R₂).σ.denote) =
+        Prod.map id Sum.inr <$> (simulateQ R₂.impl oa).run s₂) := by
+  induction oa using OracleComp.inductionOn with
+  | pure b => exact ⟨fun _ => rfl, fun _ => rfl⟩
   | query_bind q k ih =>
-    have hL : (simulateQ (coinBranchRed cCoin R₁ R₂).impl (liftM (OracleSpec.query q) >>= k)).run
-        (Sum.inl s₁ : (coinBranchRed cCoin R₁ R₂).σ.denote) =
-        (((coinBranchRed cCoin R₁ R₂).impl q).run (Sum.inl s₁ : (coinBranchRed cCoin R₁ R₂).σ.denote) >>=
-          fun p => (simulateQ (coinBranchRed cCoin R₁ R₂).impl (k p.1)).run p.2) := by
-      dsimp only [coinBranchRed, Ty.denote]
-      exact run_simulateQ_query_bind_gen _ _ _ _
-    rw [hL, run_simulateQ_query_bind_gen, map_bind]
-    cases q with
-    | inl n =>
-      dsimp only [CostedReduction.impl, coinBranchRed, ReductionDsl.handlerImpl]
-      simp only [StateT.run_lift, bind_assoc, pure_bind]
-      exact bind_congr fun u => ih u s₁
-    | inr t =>
-      have hren : (R₁.handle.renameM renSkip1).eval
-          (Env.cons s₁ (Env.cons (t := .sum R₁.σ R₂.σ) (Sum.inl s₁) (Env.cons (C.qenc t) Env.nil))) =
-          R₁.handle.eval (Env.cons s₁ (Env.cons (C.qenc t) Env.nil)) :=
-        R₁.handle.renameM_eval (fun _ v => match v with | .zero => rfl | .succ .zero => rfl)
-      dsimp only [CostedReduction.impl, coinBranchRed, ReductionDsl.handlerImpl]
-      simp only [StateT.run_mk, Comp.eval, Expr.eval, Env.get, hren, bind_assoc, pure_bind]
-      exact bind_congr fun ⟨rOut, s₁'⟩ => ih (C.rdec t rOut) s₁'
-
-private theorem simulateQ_coinBranchRed_inr {S : Sig} {O : Ops S} {ι κ : Type} {T : OracleSpec ι}
-    {I : Iface S T} {G : OracleSpec κ} {C : GameCodec S G}
-    {rIn aIn aOut out : Ty S}
-    (cCoin : Comp O I [rIn] .bool)
-    (R₁ R₂ : CostedReduction O I G C rIn aIn aOut out)
-    {α : Type} (oa : OracleComp (unifSpec + G) α) (s₂ : R₂.σ.denote) :
-    (simulateQ (coinBranchRed cCoin R₁ R₂).impl oa).run
-        (Sum.inr s₂ : (coinBranchRed cCoin R₁ R₂).σ.denote) =
-      Prod.map id Sum.inr <$> (simulateQ R₂.impl oa).run s₂ := by
-  induction oa using OracleComp.inductionOn generalizing s₂ with
-  | pure b => rfl
-  | query_bind q k ih =>
-    have hL : (simulateQ (coinBranchRed cCoin R₁ R₂).impl (liftM (OracleSpec.query q) >>= k)).run
-        (Sum.inr s₂ : (coinBranchRed cCoin R₁ R₂).σ.denote) =
-        (((coinBranchRed cCoin R₁ R₂).impl q).run (Sum.inr s₂ : (coinBranchRed cCoin R₁ R₂).σ.denote) >>=
-          fun p => (simulateQ (coinBranchRed cCoin R₁ R₂).impl (k p.1)).run p.2) := by
-      dsimp only [coinBranchRed, Ty.denote]
-      exact run_simulateQ_query_bind_gen _ _ _ _
-    rw [hL, run_simulateQ_query_bind_gen, map_bind]
-    cases q with
-    | inl n =>
-      dsimp only [CostedReduction.impl, coinBranchRed, ReductionDsl.handlerImpl]
-      simp only [StateT.run_lift, bind_assoc, pure_bind]
-      exact bind_congr fun u => ih u s₂
-    | inr t =>
-      have hren : (R₂.handle.renameM renSkip1).eval
-          (Env.cons s₂ (Env.cons (t := .sum R₁.σ R₂.σ) (Sum.inr s₂) (Env.cons (C.qenc t) Env.nil))) =
-          R₂.handle.eval (Env.cons s₂ (Env.cons (C.qenc t) Env.nil)) :=
-        R₂.handle.renameM_eval (fun _ v => match v with | .zero => rfl | .succ .zero => rfl)
-      dsimp only [CostedReduction.impl, coinBranchRed, ReductionDsl.handlerImpl]
-      simp only [StateT.run_mk, Comp.eval, Expr.eval, Env.get, hren, bind_assoc, pure_bind]
-      exact bind_congr fun ⟨rOut, s₂'⟩ => ih (C.rdec t rOut) s₂'
+    refine ⟨fun s₁ => ?_, fun s₂ => ?_⟩
+    · have hL : (simulateQ (coinBranchRed cCoin R₁ R₂).impl (liftM (OracleSpec.query q) >>= k)).run
+            (Sum.inl s₁ : (coinBranchRed cCoin R₁ R₂).σ.denote) =
+          (((coinBranchRed cCoin R₁ R₂).impl q).run (Sum.inl s₁ : (coinBranchRed cCoin R₁ R₂).σ.denote) >>=
+            fun p => (simulateQ (coinBranchRed cCoin R₁ R₂).impl (k p.1)).run p.2) := by
+        dsimp only [coinBranchRed, Ty.denote]
+        exact run_simulateQ_query_bind_gen _ _ _ _
+      rw [hL, run_simulateQ_query_bind_gen, map_bind]
+      cases q with
+      | inl n =>
+        dsimp only [CostedReduction.impl, coinBranchRed, ReductionDsl.handlerImpl]
+        simp only [StateT.run_lift, bind_assoc, pure_bind]
+        exact bind_congr fun u => (ih u).1 s₁
+      | inr t =>
+        have hren : (R₁.handle.renameM renSkip1).eval
+            (Env.cons s₁ (Env.cons (t := .sum R₁.σ R₂.σ) (Sum.inl s₁) (Env.cons (C.qenc t) Env.nil))) =
+            R₁.handle.eval (Env.cons s₁ (Env.cons (C.qenc t) Env.nil)) :=
+          R₁.handle.renameM_eval (fun _ v => match v with | .zero => rfl | .succ .zero => rfl)
+        dsimp only [CostedReduction.impl, coinBranchRed, ReductionDsl.handlerImpl]
+        simp only [StateT.run_mk, Comp.eval, Expr.eval, Env.get, hren, bind_assoc, pure_bind]
+        exact bind_congr fun ⟨rOut, s'⟩ => (ih (C.rdec t rOut)).1 s'
+    · have hL : (simulateQ (coinBranchRed cCoin R₁ R₂).impl (liftM (OracleSpec.query q) >>= k)).run
+            (Sum.inr s₂ : (coinBranchRed cCoin R₁ R₂).σ.denote) =
+          (((coinBranchRed cCoin R₁ R₂).impl q).run (Sum.inr s₂ : (coinBranchRed cCoin R₁ R₂).σ.denote) >>=
+            fun p => (simulateQ (coinBranchRed cCoin R₁ R₂).impl (k p.1)).run p.2) := by
+        dsimp only [coinBranchRed, Ty.denote]
+        exact run_simulateQ_query_bind_gen _ _ _ _
+      rw [hL, run_simulateQ_query_bind_gen, map_bind]
+      cases q with
+      | inl n =>
+        dsimp only [CostedReduction.impl, coinBranchRed, ReductionDsl.handlerImpl]
+        simp only [StateT.run_lift, bind_assoc, pure_bind]
+        exact bind_congr fun u => (ih u).2 s₂
+      | inr t =>
+        have hren : (R₂.handle.renameM renSkip1).eval
+            (Env.cons s₂ (Env.cons (t := .sum R₁.σ R₂.σ) (Sum.inr s₂) (Env.cons (C.qenc t) Env.nil))) =
+            R₂.handle.eval (Env.cons s₂ (Env.cons (C.qenc t) Env.nil)) :=
+          R₂.handle.renameM_eval (fun _ v => match v with | .zero => rfl | .succ .zero => rfl)
+        dsimp only [CostedReduction.impl, coinBranchRed, ReductionDsl.handlerImpl]
+        simp only [StateT.run_mk, Comp.eval, Expr.eval, Env.get, hren, bind_assoc, pure_bind]
+        exact bind_congr fun ⟨rOut, s'⟩ => (ih (C.rdec t rOut)).2 s'
 
 theorem coinBranchRed_eval {S : Sig} {O : Ops S} {ι κ : Type} {T : OracleSpec ι}
     {I : Iface S T} {G : OracleSpec κ} {C : GameCodec S G}
@@ -179,10 +170,9 @@ theorem coinBranchRed_eval {S : Sig} {O : Ops S} {ι κ : Type} {T : OracleSpec 
     (coinBranchRed cCoin R₁ R₂).eval A x = (do
       let b ← cCoin.eval (.cons x .nil)
       if b then R₁.eval A x else R₂.eval A x) := by
-  have h1 := simulateQ_coinBranchRed_inl (α := aOut.denote) cCoin R₁ R₂
-  have h2 := simulateQ_coinBranchRed_inr (α := aOut.denote) cCoin R₁ R₂
+  have hS := fun oa => simulateQ_coinBranchRed_side (α := aOut.denote) cCoin R₁ R₂ oa
   rw [CostedReduction.eval]
-  dsimp only [coinBranchRed] at h1 h2 ⊢
+  dsimp only [coinBranchRed] at hS ⊢
   simp only [Comp.eval, bind_assoc]
   refine bind_congr fun b => ?_
   cases b
@@ -190,20 +180,20 @@ theorem coinBranchRed_eval {S : Sig} {O : Ops S} {ι κ : Type} {T : OracleSpec 
         R₂.init.eval (Env.cons x Env.nil) :=
       R₂.init.renameM_eval (fun _ v => match v with | .zero => rfl)
     simp only [Expr.eval, Env.get, Bool.false_eq_true, ↓reduceIte, bind_assoc, pure_bind, hi]
-    refine bind_congr fun ⟨a, s₂⟩ => ?_
+    refine bind_congr fun ⟨a, s⟩ => ?_
     dsimp only
-    rw [h2 (A a) s₂, bind_map_left]
-    refine bind_congr fun ⟨bOut, s₂'⟩ => ?_
+    rw [(hS (A a)).2 s, bind_map_left]
+    refine bind_congr fun ⟨bOut, s'⟩ => ?_
     simp only [Prod.map_apply, id_eq]
     exact R₂.finish.renameM_eval (fun _ v => match v with | .zero => rfl | .succ .zero => rfl)
   · have hi : (R₁.init.renameM renWk1).eval (Env.cons (t := .bool) true (Env.cons x Env.nil)) =
         R₁.init.eval (Env.cons x Env.nil) :=
       R₁.init.renameM_eval (fun _ v => match v with | .zero => rfl)
     simp only [Expr.eval, Env.get, ↓reduceIte, bind_assoc, pure_bind, hi]
-    refine bind_congr fun ⟨a, s₁⟩ => ?_
+    refine bind_congr fun ⟨a, s⟩ => ?_
     dsimp only
-    rw [h1 (A a) s₁, bind_map_left]
-    refine bind_congr fun ⟨bOut, s₁'⟩ => ?_
+    rw [(hS (A a)).1 s, bind_map_left]
+    refine bind_congr fun ⟨bOut, s'⟩ => ?_
     simp only [Prod.map_apply, id_eq]
     exact R₁.finish.renameM_eval (fun _ v => match v with | .zero => rfl | .succ .zero => rfl)
 
@@ -220,9 +210,7 @@ theorem coinBranchRed_compCostW {S : Sig} {O : Ops S} {ι κ : Type} {T : Oracle
       max (compCostW opC sC qC R₁.handle) (compCostW opC sC qC R₂.handle) + 10 ∧
     compCostW opC sC qC (coinBranchRed cCoin R₁ R₂).finish ≤
       max (compCostW opC sC qC R₁.finish) (compCostW opC sC qC R₂.finish) + 3 := by
-  refine ⟨?_, ?_, ?_⟩ <;>
-    simp only [coinBranchRed, compCostW, exprCostW, compCostW_rename] <;>
-    omega
+  refine ⟨?_, ?_, ?_⟩ <;> simp only [coinBranchRed, compCostW, exprCostW, compCostW_rename] <;> omega
 
 theorem coinBranchRed_totalQueries_le {S : Sig} {O : Ops S} {ι κ : Type} {T : OracleSpec ι}
     {I : Iface S T} {G : OracleSpec κ} {C : GameCodec S G}
@@ -233,8 +221,7 @@ theorem coinBranchRed_totalQueries_le {S : Sig} {O : Ops S} {ι κ : Type} {T : 
     (hCoin : cCoin.queries w ws = 0)
     (hi₁ : R₁.init.queries w ws = 0) (hi₂ : R₂.init.queries w ws = 0)
     (hf₁ : R₁.finish.queries w ws = 0) (hf₂ : R₂.finish.queries w ws = 0)
-    (h₁ : R₁.totalQueries w ws q ≤ qOut)
-    (h₂ : R₂.totalQueries w ws q ≤ qOut) :
+    (h₁ : R₁.totalQueries w ws q ≤ qOut) (h₂ : R₂.totalQueries w ws q ≤ qOut) :
     (coinBranchRed cCoin R₁ R₂).totalQueries w ws q ≤ qOut := by
   simp only [CostedReduction.totalQueries, hi₁, hi₂, hf₁, hf₂, Nat.zero_add, Nat.add_zero] at h₁ h₂
   simp only [CostedReduction.totalQueries, coinBranchRed, Comp.queries, comp_renameM_queries,
@@ -266,8 +253,7 @@ theorem coinBranchRed_compSizeW {S : Sig} {O : Ops S} {ι κ : Type} {T : Oracle
     simp only [coinBranchRed,
       Computational.Proofs.SessionCostedFig8.BundlesAuxSize.compSizeW,
       Computational.Proofs.SessionCostedFig8.BundlesAuxSize.exprSizeW,
-      Computational.Proofs.SessionCostedFig8.BundlesAuxSize.compSizeW_renameM] <;>
-    omega
+      Computational.Proofs.SessionCostedFig8.BundlesAuxSize.compSizeW_renameM] <;> omega
 
 @[local simp] private theorem compListMNodes_renameM {S : Sig} {O : Ops S}
     {ι : Type} {T : OracleSpec ι} {I : Iface S T}
@@ -309,132 +295,56 @@ theorem coinBranchRed_compQueryCount {S : Sig} {O : Ops S} {ι κ : Type} {T : O
       compQueryCount R₁.finish + compQueryCount R₂.finish := by
   refine ⟨?_, ?_, ?_⟩ <;> (simp [coinBranchRed, compQueryCount]; try omega)
 
+section CkaCoinBranch
+
+variable (ℓ : ℕ) (Pt : Type) [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+  (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
+  (encT : Pt → PublicKey) (idOf : Party → IdentityKey) (lam : Pt) (B0 : ℕ)
+
+local notation "MultiIface" =>
+  fsaeadMultiHeaderAdIface (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
+    (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
+    (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
+    (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
+    ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ Pt) ($ᵗ (BitVec 256))
+local notation "SmSpecDF" =>
+  CryptoGames.SM.specDF (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt)
+local notation "PrngCodecDF" =>
+  prngSMCodecDF (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
+    (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
+    (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
+    (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
+local notation "MultiDFRed" =>
+  CostedReduction (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0)
+    MultiIface SmSpecDF PrngCodecDF Ty.unit Ty.unit Ty.bool Ty.bool
+
 /-- 1-bit CKA coin-branching (`gMain ← CKASamp.bit .unit`) on shallow multi-session `SM.specDF` reductions. -/
-@[expose] def ckaCoinBranchDFRed
-    (ℓ : ℕ) (Pt : Type) [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → List (BitVec 8))
-    (encT : Pt → PublicKey) (idOf : Party → IdentityKey) (lam : Pt) (B0 : ℕ)
-    (Rtrue Rfalse : CostedReduction (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0)
-      (fsaeadMultiHeaderAdIface (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
-        (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
-        (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-        (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
-        ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ Pt) ($ᵗ (BitVec 256)))
-      (CryptoGames.SM.specDF (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt))
-      (prngSMCodecDF (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
-        (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
-        (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-        (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32))
-      .unit .unit .bool .bool) :
-    CostedReduction (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0)
-      (fsaeadMultiHeaderAdIface (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
-        (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
-        (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-        (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
-        ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ Pt) ($ᵗ (BitVec 256)))
-      (CryptoGames.SM.specDF (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt))
-      (prngSMCodecDF (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
-        (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
-        (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-        (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32))
-      .unit .unit .bool .bool :=
+@[expose] def ckaCoinBranchDFRed (Rtrue Rfalse : MultiDFRed) : MultiDFRed :=
   coinBranchRed
-    (Comp.sample
-      (O := fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0)
-      (I := fsaeadMultiHeaderAdIface (BitVec 256) (_root_.CryptoGames.CKA.DDH.State (BitVec 256) Pt)
-        (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
-        (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-        (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
-        ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ Pt) ($ᵗ (BitVec 256)))
-      CKASamp.bit .unit)
+    (Comp.sample (O := fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0)
+      (I := MultiIface) CKASamp.bit .unit)
     Rtrue Rfalse
 
-theorem ckaCoinBranchDFRed_eval
-    (ℓ : ℕ) (Pt : Type) [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → List (BitVec 8))
-    (encT : Pt → PublicKey) (idOf : Party → IdentityKey) (lam : Pt) (B0 : ℕ)
-    (Rtrue Rfalse : CostedReduction (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0)
-      (fsaeadMultiHeaderAdIface (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
-        (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
-        (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-        (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
-        ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ Pt) ($ᵗ (BitVec 256)))
-      (CryptoGames.SM.specDF (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt))
-      (prngSMCodecDF (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
-        (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
-        (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-        (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32))
-      .unit .unit .bool .bool)
-    (A : Unit → OracleComp (unifSpec +
-      CryptoGames.SM.specDF (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt))
-      Bool)
-    (x : Unit) :
+theorem ckaCoinBranchDFRed_eval (Rtrue Rfalse : MultiDFRed)
+    (A : Unit → OracleComp (unifSpec + SmSpecDF) Bool) (x : Unit) :
     (ckaCoinBranchDFRed ℓ Pt C Dh encPt encT idOf lam B0 Rtrue Rfalse).eval A x = (do
-      let gMain ←
-        (fsaeadMultiHeaderAdIface (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
-          (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
-          (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-          (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
-          ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ Pt) ($ᵗ (BitVec 256))).liftP
-          ($ᵗ Bool)
+      let gMain ← (MultiIface).liftP ($ᵗ Bool)
       if gMain then Rtrue.eval A x else Rfalse.eval A x) := by
   simpa [ckaCoinBranchDFRed, Comp.eval, Expr.eval] using
     coinBranchRed_eval
-      (Comp.sample
-        (O := fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0)
-        (I := fsaeadMultiHeaderAdIface (BitVec 256) (_root_.CryptoGames.CKA.DDH.State (BitVec 256) Pt)
-          (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
-          (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-          (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
-          ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ Pt) ($ᵗ (BitVec 256)))
-        CKASamp.bit .unit)
+      (Comp.sample (O := fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0)
+        (I := MultiIface) CKASamp.bit .unit)
       Rtrue Rfalse A x
 
-theorem ckaCoinBranchDFRed_eval_sampleT
-    (ℓ : ℕ) (Pt : Type) [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → List (BitVec 8))
-    (encT : Pt → PublicKey) (idOf : Party → IdentityKey) (lam : Pt) (B0 : ℕ)
-    (Rtrue Rfalse : CostedReduction (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0)
-      (fsaeadMultiHeaderAdIface (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
-        (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
-        (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-        (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
-        ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ Pt) ($ᵗ (BitVec 256)))
-      (CryptoGames.SM.specDF (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt))
-      (prngSMCodecDF (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
-        (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
-        (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-        (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32))
-      .unit .unit .bool .bool)
-    (A : Unit → OracleComp (unifSpec +
-      CryptoGames.SM.specDF (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt))
-      Bool)
-    (x : Unit) :
+theorem ckaCoinBranchDFRed_eval_sampleT (Rtrue Rfalse : MultiDFRed)
+    (A : Unit → OracleComp (unifSpec + SmSpecDF) Bool) (x : Unit) :
     (ckaCoinBranchDFRed ℓ Pt C Dh encPt encT idOf lam B0 Rtrue Rfalse).eval A x =
       (_root_.CryptoGames.SM.Construction.sampleT Bool >>= fun gMain =>
-        if gMain then Rtrue.eval A x else Rfalse.eval A x) := by
-  exact ckaCoinBranchDFRed_eval ℓ Pt C Dh encPt encT idOf lam B0 Rtrue Rfalse A x
+        if gMain then Rtrue.eval A x else Rfalse.eval A x) :=
+  ckaCoinBranchDFRed_eval ℓ Pt C Dh encPt encT idOf lam B0 Rtrue Rfalse A x
 
-theorem ckaCoinBranchDFRed_isQueryBoundP
-    (ℓ : ℕ) (Pt : Type) [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → List (BitVec 8))
-    (encT : Pt → PublicKey) (idOf : Party → IdentityKey) (lam : Pt) (B0 : ℕ)
-    (Rtrue Rfalse : CostedReduction (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0)
-      (fsaeadMultiHeaderAdIface (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
-        (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
-        (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-        (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
-        ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ Pt) ($ᵗ (BitVec 256)))
-      (CryptoGames.SM.specDF (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt))
-      (prngSMCodecDF (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
-        (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
-        (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-        (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32))
-      .unit .unit .bool .bool)
-    (A : Unit → OracleComp (unifSpec +
-      CryptoGames.SM.specDF (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt))
-      Bool)
-    (x : Unit)
+theorem ckaCoinBranchDFRed_isQueryBoundP (Rtrue Rfalse : MultiDFRed)
+    (A : Unit → OracleComp (unifSpec + SmSpecDF) Bool) (x : Unit)
     (p : (unifSpec + OracleSpec.sigma (fun _ : ℕ =>
       CryptoGames.FSAEAD.spec (RatchetSenderState (BitVec 256))
         (RatchetReceiverState (BitVec 256) (BitVec 256))
@@ -446,21 +356,14 @@ theorem ckaCoinBranchDFRed_isQueryBoundP
     (hfalse : (Rfalse.eval A x).IsQueryBoundP p k) :
     ((ckaCoinBranchDFRed ℓ Pt C Dh encPt encT idOf lam B0 Rtrue Rfalse).eval A x).IsQueryBoundP p k := by
   rw [ckaCoinBranchDFRed_eval]
-  have h0 : ((fsaeadMultiHeaderAdIface (BitVec 256) (_root_.CryptoGames.CKA.DDH.State (BitVec 256) Pt)
-      (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
-      (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-      (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
-      ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ Pt) ($ᵗ (BitVec 256))).liftP
-      ($ᵗ Bool)).IsQueryBoundP p 0 :=
-    (ReductionDsl.liftP_queryBound p (fun n => by
-      dsimp only [fsaeadMultiHeaderAdIface]
-      simp [hpU n]) ($ᵗ Bool))
+  have h0 : ((MultiIface).liftP ($ᵗ Bool)).IsQueryBoundP p 0 :=
+    ReductionDsl.liftP_queryBound p (fun n => by dsimp only [fsaeadMultiHeaderAdIface]; simp [hpU n]) ($ᵗ Bool)
   rw [← Nat.zero_add k]
   refine OracleComp.isQueryBoundP_bind
     (ob := fun gMain => if gMain then Rtrue.eval A x else Rfalse.eval A x) h0 (fun b _ => ?_)
-  cases b
-  · simpa using hfalse
-  · simpa using htrue
+  cases b <;> simpa using ‹_›
+
+end CkaCoinBranch
 
 end CoinBranchCombinator
 
@@ -473,101 +376,61 @@ variable (ℓ : ℕ) (Pt : Type) [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
 
 local instance : Nonempty Pt := ⟨0⟩
 local notation "atomicFig8Ops" => _root_.ReductionDsl.atomicFig8Ops ℓ Pt C Dh encPt encT lam
+local notation "FsDFAtomicRed" =>
+  CostedReduction atomicFig8Ops (fsaeadHeaderIface ℓ Pt)
+    (CryptoGames.SM.specDF (Fig8St Pt)
+      (CryptoGames.Ratchet.LibsignalInst.LibsignalMsgPublicPart × Plain ℓ)
+      (BitVec 256) (Fig8C Pt))
+    (fig8SmCodecDF ℓ Pt) Ty.unit Ty.unit Ty.bool Ty.bool
 
 /-- Stage-2 atomic `redFSAuthDFMulti` program (`[B7]`, single target epoch `t`). -/
 @[expose] def redFSAuthDFMultiAtomicProg
-    (stage la : Bool) (j qR q qep : ℕ) (tL : Option ℕ) (t : ℕ) :
-    CostedReduction atomicFig8Ops (fsaeadHeaderIface ℓ Pt)
-      (CryptoGames.SM.specDF (Fig8St Pt)
-        (CryptoGames.Ratchet.LibsignalInst.LibsignalMsgPublicPart × Plain ℓ)
-        (BitVec 256) (Fig8C Pt))
-      (fig8SmCodecDF ℓ Pt) .unit .unit .bool .bool :=
-  let L := q + 1
-  let B0 := (q + 1) * (maxForwardJumps + 1)
-  let qepC := qep
+    (stage la : Bool) (j qR q qep : ℕ) (tL : Option ℕ) (t : ℕ) : FsDFAtomicRed :=
+  let L := q + 1; let B0 := (q + 1) * (maxForwardJumps + 1); let qepC := qep
   if t ≤ qepC + 3 ∧ (∀ x, tL = some x → x ≤ qepC + 3) ∧ qR ≤ 2 * q + 2 then
     compileFsMultiDFAtomic ℓ Pt C Dh encPt encT idOf lam stage la j qepC qR B0
       (redFSAuthDFMultiProg L B0 1 qepC maxForwardJumps la tL t)
-  else
-    dummyFsStage2AtomicProg Dh encPt C ℓ encT idOf lam
+  else dummyFsStage2AtomicProg Dh encPt C ℓ encT idOf lam
 
 /-- Stage-2 atomic `(tL, par)`-bucket `redFSAuthDFMultiBucket` program (`[B7]` × `[B8]`, `B_fs_u`). -/
 @[expose] def redFSAuthDFMultiBucketAtomicProg
-    (stage la : Bool) (j qR q qep : ℕ) (tL : Option ℕ) (par : Bool) :
-    CostedReduction atomicFig8Ops (fsaeadHeaderIface ℓ Pt)
-      (CryptoGames.SM.specDF (Fig8St Pt)
-        (CryptoGames.Ratchet.LibsignalInst.LibsignalMsgPublicPart × Plain ℓ)
-        (BitVec 256) (Fig8C Pt))
-      (fig8SmCodecDF ℓ Pt) .unit .unit .bool .bool :=
-  let L := q + 1
-  let B0 := (q + 1) * (maxForwardJumps + 1)
-  let qepC := qep
+    (stage la : Bool) (j qR q qep : ℕ) (tL : Option ℕ) (par : Bool) : FsDFAtomicRed :=
+  let L := q + 1; let B0 := (q + 1) * (maxForwardJumps + 1); let qepC := qep
   if (∀ x, tL = some x → x ≤ qepC + 3) ∧ qR ≤ 2 * q + 2 then
     compileFsMultiDFAtomic ℓ Pt C Dh encPt encT idOf lam stage la j qepC qR B0
       (redFSAuthDFMultiBucketProg L B0 1 4 qepC maxForwardJumps la tL par)
-  else
-    dummyFsStage2AtomicProg Dh encPt C ℓ encT idOf lam
+  else dummyFsStage2AtomicProg Dh encPt C ℓ encT idOf lam
 
 /-- Stage-2 atomic `redFSAuthDFPaperMulti` program (`[B7]`, paper unshifted single epoch `t`). -/
 @[expose] def redFSAuthDFPaperMultiAtomicProg
-    (stage la : Bool) (j qR q qep : ℕ) (tL : Option ℕ) (t : ℕ) :
-    CostedReduction atomicFig8Ops (fsaeadHeaderIface ℓ Pt)
-      (CryptoGames.SM.specDF (Fig8St Pt)
-        (CryptoGames.Ratchet.LibsignalInst.LibsignalMsgPublicPart × Plain ℓ)
-        (BitVec 256) (Fig8C Pt))
-      (fig8SmCodecDF ℓ Pt) .unit .unit .bool .bool :=
-  let L := q + 1
-  let B0 := (q + 1) * (maxForwardJumps + 1)
-  let qepC := qep
+    (stage la : Bool) (j qR q qep : ℕ) (tL : Option ℕ) (t : ℕ) : FsDFAtomicRed :=
+  let L := q + 1; let B0 := (q + 1) * (maxForwardJumps + 1); let qepC := qep
   if t ≤ qepC + 3 ∧ (∀ x, tL = some x → x ≤ qepC + 3) ∧ qR ≤ 2 * q + 2 then
     compileFsMultiDFAtomic ℓ Pt C Dh encPt encT idOf lam stage la j qepC qR B0
       (redFSAuthDFPaperMultiProg L B0 1 qepC maxForwardJumps la tL t)
-  else
-    dummyFsStage2AtomicProg Dh encPt C ℓ encT idOf lam
+  else dummyFsStage2AtomicProg Dh encPt C ℓ encT idOf lam
 
 /-- Stage-2 atomic `redFSAuthDFShiftedPaperMulti` program (`[B7]`, paper `B2` at `tL = some (t - 3)`). -/
 @[expose] def redFSAuthDFShiftedPaperMultiAtomicProg
-    (stage la : Bool) (j qR q qep t : ℕ) :
-    CostedReduction atomicFig8Ops (fsaeadHeaderIface ℓ Pt)
-      (CryptoGames.SM.specDF (Fig8St Pt)
-        (CryptoGames.Ratchet.LibsignalInst.LibsignalMsgPublicPart × Plain ℓ)
-        (BitVec 256) (Fig8C Pt))
-      (fig8SmCodecDF ℓ Pt) .unit .unit .bool .bool :=
-  let L := q + 1
-  let B0 := (q + 1) * (maxForwardJumps + 1)
-  let qepC := qep
+    (stage la : Bool) (j qR q qep t : ℕ) : FsDFAtomicRed :=
+  let L := q + 1; let B0 := (q + 1) * (maxForwardJumps + 1); let qepC := qep
   if t ≤ qepC + 3 ∧ qR ≤ 2 * q + 2 then
     compileFsMultiDFAtomic ℓ Pt C Dh encPt encT idOf lam stage la j qepC qR B0
       (redFSAuthDFShiftedPaperMultiProg L B0 1 qepC maxForwardJumps (t - 2) t la)
-  else
-    dummyFsStage2AtomicProg Dh encPt C ℓ encT idOf lam
+  else dummyFsStage2AtomicProg Dh encPt C ℓ encT idOf lam
 
 /-- Stage-2 atomic `redFSAuthDFShiftedDir2PaperMulti` program (`[B7]`, paper `B1` at `tL = some (t - 2)`). -/
 @[expose] def redFSAuthDFShiftedDir2PaperMultiAtomicProg
-    (stage la : Bool) (j qR q qep t : ℕ) :
-    CostedReduction atomicFig8Ops (fsaeadHeaderIface ℓ Pt)
-      (CryptoGames.SM.specDF (Fig8St Pt)
-        (CryptoGames.Ratchet.LibsignalInst.LibsignalMsgPublicPart × Plain ℓ)
-        (BitVec 256) (Fig8C Pt))
-      (fig8SmCodecDF ℓ Pt) .unit .unit .bool .bool :=
-  let L := q + 1
-  let B0 := (q + 1) * (maxForwardJumps + 1)
-  let qepC := qep
+    (stage la : Bool) (j qR q qep t : ℕ) : FsDFAtomicRed :=
+  let L := q + 1; let B0 := (q + 1) * (maxForwardJumps + 1); let qepC := qep
   if t ≤ qepC + 3 ∧ qR ≤ 2 * q + 2 then
     compileFsMultiDFAtomic ℓ Pt C Dh encPt encT idOf lam stage la j qepC qR B0
       (redFSAuthDFShiftedDir2PaperMultiProg L B0 qepC maxForwardJumps (t - 1) t la)
-  else
-    dummyFsStage2AtomicProg Dh encPt C ℓ encT idOf lam
+  else dummyFsStage2AtomicProg Dh encPt C ℓ encT idOf lam
 
-/-- Unified case-splitting Stage-2 atomic `redFSAuthDFCasePaperMulti` program (`[B7]`):
-routes `B1` (`2 ≤ t ∧ tL = some (t - 2)`), `B2` (`3 ≤ t ∧ tL = some (t - 3)`), and unshifted epochs. -/
+/-- Unified case-splitting Stage-2 atomic `redFSAuthDFCasePaperMulti` program (`[B7]`). -/
 @[expose] def redFSAuthDFCasePaperMultiAtomicProg
-    (stage la : Bool) (j qR q qep : ℕ) (tL : Option ℕ) (t : ℕ) :
-    CostedReduction atomicFig8Ops (fsaeadHeaderIface ℓ Pt)
-      (CryptoGames.SM.specDF (Fig8St Pt)
-        (CryptoGames.Ratchet.LibsignalInst.LibsignalMsgPublicPart × Plain ℓ)
-        (BitVec 256) (Fig8C Pt))
-      (fig8SmCodecDF ℓ Pt) .unit .unit .bool .bool :=
+    (stage la : Bool) (j qR q qep : ℕ) (tL : Option ℕ) (t : ℕ) : FsDFAtomicRed :=
   if 2 ≤ t ∧ tL = some (t - 2) then
     redFSAuthDFShiftedDir2PaperMultiAtomicProg ℓ Pt C Dh encPt encT idOf lam stage la j qR q qep t
   else if 3 ≤ t ∧ tL = some (t - 3) then
@@ -575,30 +438,20 @@ routes `B1` (`2 ≤ t ∧ tL = some (t - 2)`), `B2` (`3 ≤ t ∧ tL = some (t -
   else
     redFSAuthDFPaperMultiAtomicProg ℓ Pt C Dh encPt encT idOf lam stage la j qR q qep tL t
 
-/-- Stage-2 coin-averaged (`gMain ← CKASamp.bit .unit`) atomic `(tL, par)`-bucket
-`redFSAuthDFPaperMultiBucket` program (`[B7]` × `[B8]`, paper `B_fs_u`). -/
+/-- Stage-2 coin-averaged (`gMain ← CKASamp.bit .unit`) atomic `(tL, par)`-bucket program. -/
 @[expose] def redFSAuthDFPaperMultiBucketAtomicProg
-    (stage la : Bool) (j qR q qep : ℕ) (tL : Option ℕ) (par : Bool) :
-    CostedReduction atomicFig8Ops (fsaeadHeaderIface ℓ Pt)
-      (CryptoGames.SM.specDF (Fig8St Pt)
-        (CryptoGames.Ratchet.LibsignalInst.LibsignalMsgPublicPart × Plain ℓ)
-        (BitVec 256) (Fig8C Pt))
-      (fig8SmCodecDF ℓ Pt) .unit .unit .bool .bool :=
-  let L := q + 1
-  let B0 := (q + 1) * (maxForwardJumps + 1)
-  let qepC := min qep (q + 11)
+    (stage la : Bool) (j qR q qep : ℕ) (tL : Option ℕ) (par : Bool) : FsDFAtomicRed :=
+  let L := q + 1; let B0 := (q + 1) * (maxForwardJumps + 1); let qepC := min qep (q + 11)
   if (∀ x, tL = some x → x ≤ qepC + 3) ∧ qR ≤ 2 * q + 2 then
     compileFsMultiDFAtomic ℓ Pt C Dh encPt encT idOf lam stage la j qepC qR B0
       (ckaCoinBranchDFRed ℓ Pt C Dh encPt encT idOf lam B0
         (redFSAuthDFPaperMultiBucketModeProg L B0 1 4 qepC maxForwardJumps true la tL par)
         (redFSAuthDFPaperMultiBucketModeProg L B0 1 4 qepC maxForwardJumps false la tL par))
-  else
-    dummyFsStage2AtomicProg Dh encPt C ℓ encT idOf lam
+  else dummyFsStage2AtomicProg Dh encPt C ℓ encT idOf lam
 
 theorem redFSAuthDFPaperMultiBucketAtomicProg_eq_compile
     (stage la : Bool) (j qR q qep : ℕ) (tL : Option ℕ) (par : Bool)
-    (htL : ∀ x, tL = some x → x ≤ min qep (q + 11) + 3)
-    (hqR : qR ≤ 2 * q + 2) :
+    (htL : ∀ x, tL = some x → x ≤ min qep (q + 11) + 3) (hqR : qR ≤ 2 * q + 2) :
     redFSAuthDFPaperMultiBucketAtomicProg ℓ Pt C Dh encPt encT idOf lam stage la j qR q qep tL par =
       compileFsMultiDFAtomic ℓ Pt C Dh encPt encT idOf lam stage la j (min qep (q + 11)) qR
         ((q + 1) * (maxForwardJumps + 1))

@@ -11,29 +11,13 @@ module
 
 public import Symbolic.Proofs.Tests.Shared.Composed.Runs -- proof-setup: allow-public-import
 import Init.Data.String.Defs
-import DY.Bytes.Basic
 import DY.ALaCarte.Basic
 import DY.ALaCarte.Ordering
 import DY.Trace.Basic
-import DY.Trace.Monad
 import DY.Trace.Manipulation
 import DY.Trace.BaseAttackerKnowledge
 import DY.Actions.Network
-import DY.Actions.PersistentLocalState
 import DY.Actions.PersistentGlobalState
-import DY.Actions.ProtocolEvent
-import DY.Actions.Random
-import DY.EquationalTheory.Literal
-import DY.EquationalTheory.Concat
-import DY.EquationalTheory.DiffieHellman
-import DY.EquationalTheory.KdfExtract
-import DY.EquationalTheory.Sign
-import Symbolic.Specifications.Model.EquationalTheory.SymEnc
-import Symbolic.Specifications.Model.EquationalTheory.Trunc
-import Symbolic.Specifications.Model.EquationalTheory.X25519
-import Symbolic.Specifications.Model.EquationalTheory.Kem
-import Symbolic.Specifications.Model.EquationalTheory.Spqr
-import Symbolic.Specifications.Model.EquationalTheory.TrWireMsg
 public import Symbolic.Tests.ModelNonVacuity
 import Symbolic.Proofs.Tests.Shared.Composed.PrunedSpecLemmas
 import DyLeanLemmas.DY.Bytes.Basic
@@ -80,15 +64,11 @@ open Symbolic.Proofs.Tests.Shared.Composed.Runs (EvC EvP EvT NetE RndE Runs Runs
   notInit_send parse_encMsg ratchetState reach_of_runs recvKey recvSt registerIdentityTr
   registerIdentity_reachable rnd runs_cast skipTr skipTr_zero)
 open DY DY.Comparse DY.DiffieHellman DY.PQKem DY.Libsignal DY.Libsignal.Composed
-open TripleRatchet (RecvChain SessionInfo KeyDir KeyComponent SignalMsg hmac kdfCk chainKeyAt
-  createChain x25519LowOrder computeMac messageVersion maxReceiverChains maxForwardJumps u32Max
-  lit litByte hkdfBlock1 hkdfBlock2 hkdfBlock3 zeroSalt consumeMessageKey
-  findRecvChain setRecvChain recvChainFor TRState TREvent TRSignalMsg spqrA2B spqrB2A trMsgKeys
-  trHonestWireMsg parseTrSignalMsg)
-open PQXDH (PQXDHState PQXDHEvent KeyKind HandshakeKeys BundleHandles BobKeyHandles
-  PreKeyMsgHandles serializedIk AliceHandshakeOut BobHandshakeOut aliceAgreement bobAgreement
-  pqxdhKdf pqxdhIkm pqxdhLabel discontinuity agree isCanonicalKey encodeEC encodeKEM NoCompromise
-  HonestRun KeyKnown)
+open TripleRatchet
+  (RecvChain kdfCk createChain maxReceiverChains findRecvChain setRecvChain TRState TREvent spqrB2A)
+open PQXDH
+  (PQXDHEvent HandshakeKeys BundleHandles BobKeyHandles PreKeyMsgHandles AliceHandshakeOut encodeEC
+   encodeKEM NoCompromise HonestRun)
 
 /-! ## Honest Session Trace `wTr` (without OPK) -/
 
@@ -162,12 +142,9 @@ theorem t4_facts :
   · refine at?_mono t1_le_t4 ?_; rw [t1_eq]; dsimp only [registerIdentityTr]; rw [nil_len]; dy_at []
   · refine at?_mono t1_le_t4 ?_; rw [t1_eq]; dsimp only [registerIdentityTr]; rw [nil_len]; dy_at []
   · refine at?_mono t2_le_t4 ?_; rw [t2_eq]; dsimp only [registerIdentityTr]; rw [t1_length]; dy_at [t1_length]
-  · refine at?_mono t3_le_t4 ?_; rw [t3_eq]; dsimp only [genSignedPrekeyTr]; rw [t2_length]; dy_at [t2_length]
-  · refine at?_mono t3_le_t4 ?_; rw [t3_eq]; dsimp only [genSignedPrekeyTr]; rw [t2_length]; dy_at [t2_length]
-  · refine at?_mono t3_le_t4 ?_; rw [t3_eq]; dsimp only [genSignedPrekeyTr]; rw [t2_length]; dy_at [t2_length]
-  · rw [t4_eq]; dsimp only [genPQPrekeyTr]; rw [t3_length]; dy_at [t3_length]
-  · rw [t4_eq]; dsimp only [genPQPrekeyTr]; rw [t3_length]; dy_at [t3_length]
-  · rw [t4_eq]; dsimp only [genPQPrekeyTr]; rw [t3_length]; dy_at [t3_length]
+  all_goals first
+    | (refine at?_mono t3_le_t4 ?_; rw [t3_eq]; dsimp only [genSignedPrekeyTr]; rw [t2_length]; dy_at [t2_length]; done)
+    | (rw [t4_eq]; dsimp only [genPQPrekeyTr]; rw [t3_length]; dy_at [t3_length])
 
 @[expose] def bh1 : BundleHandles := { spk := 14, spkSig := 15, pqpk := 20, pqpkSig := 21, opk := none }
 @[expose] def t5 : ExecTrace := aliceTr t4 "alice" "bob" ikA (dhPk ikB) (dhPk spkB) (kemPk pqskB)
@@ -433,7 +410,6 @@ theorem t15_runs : Runs (TripleRatchet.messageDecrypt "bob" 63 82 78 3) t14 89 t
 
 /-- The 90-entry honest session trace without a one-time prekey. -/
 @[expose] def wTr : ExecTrace := t15
-theorem length_wTr : wTr.length = 90 := t15_length
 
 theorem wTr_le_facts : t5 ≤ t8 ∧ t8 ≤ t11 ∧ t11 ≤ t12 ∧ t12 ≤ t13 ∧ t13 ≤ wTr ∧ t5 ≤ wTr ∧ t8 ≤ wTr ∧
     t11 ≤ wTr ∧ t12 ≤ wTr := by
@@ -496,22 +472,6 @@ theorem t15_reach : t15.Reachable reachability :=
       at?_mono wTr_le_facts.2.2.2.1 (at?_mono wTr_le_facts.2.2.1 (at?_mono (by dsimp only [t11]; dy_le) hst10))
     exact isCurrentSnapshot_encTr_ne hst13 rfl hcur13))
 theorem wTr_reach : wTr.Reachable reachability := t15_reach
-
-abbrev t1_reachable := t1_reach
-abbrev t2_reachable := t2_reach
-abbrev t3_reachable := t3_reach
-abbrev t4_reachable := t4_reach
-abbrev t5_reachable := t5_reach
-abbrev t6_reachable := t6_reach
-abbrev t7_reachable := t7_reach
-abbrev t8_reachable := t8_reach
-abbrev t9_reachable := t9_reach
-abbrev t10_reachable := t10_reach
-abbrev t11_reachable := t11_reach
-abbrev t12_reachable := t12_reach
-abbrev t13_reachable := t13_reach
-abbrev t14_reachable := t14_reach
-abbrev t15_reachable := t15_reach
 abbrev wTr_reachable := wTr_reach
 
 /-! ### Trace facts on `wTr` and its prefixes -/
@@ -522,9 +482,6 @@ theorem t5_aliceDone_at :
 theorem t8_aliceDone_at :
     t8.EventLoggedAt (PQXDHEvent.AliceDone "alice" "bob" (dhPk ikA) (dhPk ikB) (dhPk spkB) (kemPk pqskB) none o1.ek o1.ct keys1) 27 :=
   eventLoggedAt_mono wTr_le_facts.1 t5_aliceDone_at
-theorem t11_aliceDone_at :
-    t11.EventLoggedAt (PQXDHEvent.AliceDone "alice" "bob" (dhPk ikA) (dhPk ikB) (dhPk spkB) (kemPk pqskB) none o1.ek o1.ct keys1) 27 :=
-  eventLoggedAt_mono wTr_le_facts.2.1 t8_aliceDone_at
 theorem wTr_aliceDone_at :
     wTr.EventLoggedAt (PQXDHEvent.AliceDone "alice" "bob" (dhPk ikA) (dhPk ikB) (dhPk spkB) (kemPk pqskB) none o1.ek o1.ct keys1) 27 :=
   eventLoggedAt_mono wTr_le_facts.2.2.2.2.2.1 t5_aliceDone_at
@@ -532,28 +489,19 @@ theorem wTr_aliceDone :
     wTr.EventLogged (PQXDHEvent.AliceDone "alice" "bob" (dhPk ikA) (dhPk ikB) (dhPk spkB) (kemPk pqskB) none o1.ek o1.ct keys1) :=
   ⟨27, wTr_aliceDone_at⟩
 
-theorem t5_initSession_at : t5.EventLoggedAt (TREvent.InitSession "alice" "bob" (dhPk dhsA) (dhPk spkB)) 28 :=
-  eventLoggedAt_of_at? (by dsimp only [t5, aliceTr, aliceTrOpt, dhsA]; rw [show rnd (t4.length + 2) 32 = rnd 24 32 by rw [t4_length]]; dy_at [t4_length])
-theorem wTr_initSession_at : wTr.EventLoggedAt (TREvent.InitSession "alice" "bob" (dhPk dhsA) (dhPk spkB)) 28 :=
-  eventLoggedAt_mono wTr_le_facts.2.2.2.2.2.1 t5_initSession_at
-
 theorem t5_handshakeSessionA_at : t5.EventLoggedAt (ComposedEvent.HandshakeSession (stA0.sessionInfo "alice") 27) 29 :=
-  eventLoggedAt_of_at? (by dsimp only [t5, aliceTr, aliceTrOpt, stA0, dhsA]; rw [show rnd (t4.length + 2) 32 = rnd 24 32 by rw [t4_length], show t4.length + 5 = 27 by rw [t4_length]]; dy_at [t4_length])
-theorem wTr_handshakeSessionA_at : wTr.EventLoggedAt (ComposedEvent.HandshakeSession (stA0.sessionInfo "alice") 27) 29 :=
-  eventLoggedAt_mono wTr_le_facts.2.2.2.2.2.1 t5_handshakeSessionA_at
-theorem wTr_handshakeSessionA : wTr.EventLogged (ComposedEvent.HandshakeSession (stA0.sessionInfo "alice") 27) :=
-  ⟨29, wTr_handshakeSessionA_at⟩
+  eventLoggedAt_of_at? (by
+    dsimp only [t5, aliceTr, aliceTrOpt, stA0, dhsA]
+    rw [show rnd (t4.length + 2) 32 = rnd 24 32 by rw [t4_length], show t4.length + 5 = 27 by rw [t4_length]]
+    dy_at [t4_length])
 
 theorem t5_stA0_at : t5.at? 30 = some (StT "alice" stA0) := by
-  dsimp only [t5, aliceTr, aliceTrOpt, stA0, dhsA]; rw [show rnd (t4.length + 2) 32 = rnd 24 32 by rw [t4_length]]; dy_at [t4_length]
-theorem wTr_stA0_at : wTr.at? 30 = some (StT "alice" stA0) := at?_mono wTr_le_facts.2.2.2.2.2.1 t5_stA0_at
+  dsimp only [t5, aliceTr, aliceTrOpt, stA0, dhsA]
+  rw [show rnd (t4.length + 2) 32 = rnd 24 32 by rw [t4_length]]; dy_at [t4_length]
 
 theorem t8_bobDone_at :
     t8.EventLoggedAt (PQXDHEvent.BobDone "bob" "alice" (dhPk ikB) (dhPk ikA) (dhPk spkB) (kemPk pqskB) none o1.ek o1.ct keys1) 47 :=
   eventLoggedAt_of_at? (by dsimp only [t8]; dy_at [t7_length])
-theorem t11_bobDone_at :
-    t11.EventLoggedAt (PQXDHEvent.BobDone "bob" "alice" (dhPk ikB) (dhPk ikA) (dhPk spkB) (kemPk pqskB) none o1.ek o1.ct keys1) 47 :=
-  eventLoggedAt_mono wTr_le_facts.2.1 t8_bobDone_at
 theorem wTr_bobDone_at :
     wTr.EventLoggedAt (PQXDHEvent.BobDone "bob" "alice" (dhPk ikB) (dhPk ikA) (dhPk spkB) (kemPk pqskB) none o1.ek o1.ct keys1) 47 :=
   eventLoggedAt_mono wTr_le_facts.2.2.2.2.2.2.1 t8_bobDone_at
@@ -561,38 +509,17 @@ theorem wTr_bobDone :
     wTr.EventLogged (PQXDHEvent.BobDone "bob" "alice" (dhPk ikB) (dhPk ikA) (dhPk spkB) (kemPk pqskB) none o1.ek o1.ct keys1) :=
   ⟨47, wTr_bobDone_at⟩
 
-theorem t8_handshakeSessionB_at : t8.EventLoggedAt (ComposedEvent.HandshakeSession (stB0'.sessionInfo "bob") 47) 50 :=
-  eventLoggedAt_of_at? (by dsimp only [t8]; dy_at [t7_length])
-theorem wTr_handshakeSessionB_at : wTr.EventLoggedAt (ComposedEvent.HandshakeSession (stB0'.sessionInfo "bob") 47) 50 :=
-  eventLoggedAt_mono wTr_le_facts.2.2.2.2.2.2.1 t8_handshakeSessionB_at
-theorem wTr_handshakeSessionB : wTr.EventLogged (ComposedEvent.HandshakeSession (stB0'.sessionInfo "bob") 47) :=
-  ⟨50, wTr_handshakeSessionB_at⟩
-
 theorem t8_stB1_at : t8.at? 53 = some (StT "bob" stB1) := by dsimp only [t8]; dy_at [t7_length]
 theorem wTr_stB1_at : wTr.at? 53 = some (StT "bob" stB1) := at?_mono wTr_le_facts.2.2.2.2.2.2.1 t8_stB1_at
 theorem t11_stA4_at : t11.at? 71 = some (StT "alice" stA4) := by dsimp only [t11]; dy_at [t10_length]
-theorem wTr_stA4_at : wTr.at? 71 = some (StT "alice" stA4) := at?_mono wTr_le_facts.2.2.2.2.2.2.2.1 t11_stA4_at
 
 theorem t12_exposedCKr_at : t12.EventLoggedAt (TREvent.ExposedCKr (stA4.sessionInfo "alice") keys1.ck 0 1) 72 :=
   eventLoggedAt_of_at? (by dsimp only [t12, exposeCkrTr, cA0]; dy_at [t11_length])
-theorem wTr_exposedCKr_at : wTr.EventLoggedAt (TREvent.ExposedCKr (stA4.sessionInfo "alice") keys1.ck 0 1) 72 :=
-  eventLoggedAt_mono wTr_le_facts.2.2.2.2.2.2.2.2 t12_exposedCKr_at
-theorem wTr_exposedCKr : wTr.EventLogged (TREvent.ExposedCKr (stA4.sessionInfo "alice") keys1.ck 0 1) :=
-  ⟨72, wTr_exposedCKr_at⟩
 
 theorem t12_ck_sent_at : t12.MessageSentAt keys1.ck 73 :=
   messageSentAt_of_at? (by dsimp only [t12, exposeCkrTr, cA0]; dy_at [t11_length])
 theorem wTr_ck_sent_at : wTr.MessageSentAt keys1.ck 73 := by
   have h := t12_ck_sent_at; rw [DY.Trace.MessageSentAt_eq_1] at h ⊢; exact at?_mono wTr_le_facts.2.2.2.2.2.2.2.2 h
-
-theorem t13_exposedCKs_at : t13.EventLoggedAt (TREvent.ExposedCKs (stA4.sessionInfo "alice") stA4.cks 0 3) 74 :=
-  eventLoggedAt_of_at? (by
-    have hns : stA4.ns = 0 := rfl; have hr : stA4.rIdx = 3 := rfl
-    dsimp only [t13, exposeCksTr]; rw [hns, hr]; dy_at [t12_length])
-theorem wTr_exposedCKs_at : wTr.EventLoggedAt (TREvent.ExposedCKs (stA4.sessionInfo "alice") stA4.cks 0 3) 74 :=
-  eventLoggedAt_mono wTr_le_facts.2.2.2.2.1 t13_exposedCKs_at
-theorem wTr_exposedCKs : wTr.EventLogged (TREvent.ExposedCKs (stA4.sessionInfo "alice") stA4.cks 0 3) :=
-  ⟨74, wTr_exposedCKs_at⟩
 
 theorem t13_cks_sent_at : t13.MessageSentAt stA4.cks 75 :=
   messageSentAt_of_at? (by dsimp only [t13, exposeCksTr]; dy_at [t12_length])
@@ -622,9 +549,10 @@ theorem noCompromise_of_evIdx {tr : ExecTrace} (hidx : evIdx tr isCompromise = [
   ⟨fun _ _ => not_logged hidx rfl, fun _ _ => not_logged hidx rfl, fun _ _ => not_logged hidx rfl,
    fun _ _ => not_logged hidx rfl, not_logged hidx rfl, not_logged hidx rfl⟩
 
-theorem evIdx_t4_false (p : PQXDHEvent → Bool) (h1 : ∀ u k v b, p (.IdentityRegistered u k v b) = false)
-    (h2 : ∀ u k, p (.SignedPrekeyPublished u k) = false)
-    (h3 : ∀ u k, p (.PQPrekeyPublished u k) = false) : evIdx t4 p = [] := by
+theorem evIdx_t4_false (p : PQXDHEvent → Bool)
+    (h1 : ∀ u k v b, p (.IdentityRegistered u k v b) = false := by intros; rfl)
+    (h2 : ∀ u k, p (.SignedPrekeyPublished u k) = false := by intros; rfl)
+    (h3 : ∀ u k, p (.PQPrekeyPublished u k) = false := by intros; rfl) : evIdx t4 p = [] := by
   change evIdxOf PQXDHEvent t4 p = []
   rw [t4_eq]; dsimp only [genPQPrekeyTr]; dy_ev_peel; rw [evIdxOf_append_ev_false _ _ _ (h3 _ _)]; dy_ev_peel
   rw [t3_eq]; dsimp only [genSignedPrekeyTr]; dy_ev_peel; rw [evIdxOf_append_ev_false _ _ _ (h2 _ _)]; dy_ev_peel
@@ -640,18 +568,18 @@ theorem noCompromise_idx : evIdx wTr isCompromise = [] := by
   dsimp only [t10]; rw [evIdxOf_encTr_pq]
   dsimp only [t9, t8]; dy_ev_peel
   dsimp only [t7, t6]; rw [evIdxOf_encTr_pq, evIdxOf_encTr_pq]
-  dsimp only [t5, aliceTr]; rw [evIdxOf_aliceTrOpt_false _ _ _ _ _ _ _ _ _ (fun _ _ _ _ _ _ _ _ => rfl)]
-  exact evIdx_t4_false isCompromise (fun _ _ _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl)
+  dsimp only [t5, aliceTr]; rw [evIdxOf_aliceTrOpt_false (p := isCompromise)]
+  exact evIdx_t4_false isCompromise
 
 theorem wTr_noCompromise : NoCompromise wTr := noCompromise_of_evIdx noCompromise_idx
-theorem t5_noCompromise : NoCompromise t5 := noCompromise_of_evIdx (evIdxOf_eq_nil_of_le wTr_le_facts.2.2.2.2.2.1 noCompromise_idx)
-theorem t8_noCompromise : NoCompromise t8 := noCompromise_of_evIdx (evIdxOf_eq_nil_of_le wTr_le_facts.2.2.2.2.2.2.1 noCompromise_idx)
-theorem t11_noCompromise : NoCompromise t11 := noCompromise_of_evIdx (evIdxOf_eq_nil_of_le wTr_le_facts.2.2.2.2.2.2.2.1 noCompromise_idx)
+theorem t8_noCompromise : NoCompromise t8 :=
+  noCompromise_of_evIdx (evIdxOf_eq_nil_of_le wTr_le_facts.2.2.2.2.2.2.1 noCompromise_idx)
+theorem t11_noCompromise : NoCompromise t11 :=
+  noCompromise_of_evIdx (evIdxOf_eq_nil_of_le wTr_le_facts.2.2.2.2.2.2.2.1 noCompromise_idx)
 
 theorem wTr_honestRun : HonestRun false wTr :=
-  ⟨"alice", "bob", dhPk ikA, dhPk ikB, dhPk spkB, kemPk pqskB, none, o1.ek, o1.ct, keys1, by decide, rfl, wTr_aliceDone, wTr_bobDone⟩
-theorem t8_honestRun : HonestRun false t8 :=
-  ⟨"alice", "bob", dhPk ikA, dhPk ikB, dhPk spkB, kemPk pqskB, none, o1.ek, o1.ct, keys1, by decide, rfl, ⟨27, t8_aliceDone_at⟩, ⟨47, t8_bobDone_at⟩⟩
+  ⟨"alice", "bob", dhPk ikA, dhPk ikB, dhPk spkB, kemPk pqskB, none, o1.ek, o1.ct, keys1,
+    by decide, rfl, wTr_aliceDone, wTr_bobDone⟩
 
 /-! ## Honest Session Trace `wTrOpk` (with OPK) -/
 
@@ -719,7 +647,6 @@ theorem recv7Opk : Spqr.spqrRecv stB0'Opk.spqr pqm0Opk 1 = some (recvSt (Spqr.sp
 /-- The 52-entry honest session trace with a one-time prekey. -/
 abbrev wTrOpk : ExecTrace := t7Opk
 theorem t7Opk_length : t7Opk.length = 52 := by dsimp only [t7Opk]; simp only [dylean_trace_simps, t6Opk_length]
-theorem length_wTrOpk : wTrOpk.length = 52 := t7Opk_length
 
 theorem seedB0Opk_eq : (kdfCk stA0Opk.cks).2 = seedB0Opk := by
   show (kdfCk (createChain keysOpk.rk (dhPk spkB) dhsAOpk).2).2 = (kdfCk (createChain keysOpk.rk (dhPk dhsAOpk) spkB).2).2
@@ -733,9 +660,10 @@ theorem t7Opk_runs : Runs (Composed.bobStart "bob" "alice" khOpk 1 mhOpk 37 1) t
   have hopkUnused : (!PQXDH.opkUsedB ((t6Opk.append (RndE 32)).append (NetE key0Opk)) "bob" (dhPk opkB)) = true := by
     unfold PQXDH.opkUsedB; rw [someEventB_of_evIdxOf_nil]; rfl
     dy_ev_peel; dsimp only [t6Opk]; rw [evIdxOf_encTr_pq]
-    dsimp only [t5Opk, aliceTrOpk]; rw [evIdxOf_aliceTrOpt_false _ _ _ _ _ _ _ _ _ (fun _ _ _ _ _ _ _ _ => rfl)]
+    dsimp only [t5Opk, aliceTrOpk]
+    rw [evIdxOf_aliceTrOpt_false (hp := fun _ _ _ _ _ _ _ _ => rfl)]
     dsimp only [t4Opk, genOneTimePrekeyTr]; dy_ev_peel
-    exact evIdx_t4_false _ (fun _ _ _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl)
+    exact evIdx_t4_false _
   have hset : setRecvChain stB0'Opk.recv cB'Opk = [cB'Opk] := by simp [setRecvChain, stB0'Opk, ratchetState, cB'Opk, cBOpk, stB00Opk, bobSt0, maxReceiverChains]
   exact runs_cast (Runs.bobStartOpk (kh := khOpk) (mh := mhOpk) (keys := keysOpk)
     (msg := encSig stA0Opk coins0Opk key0Opk m0Opk) (t := encMsg stA0Opk coins0Opk key0Opk m0Opk)
@@ -764,55 +692,53 @@ theorem t6Opk_reach : t6Opk.Reachable reachability :=
     (hcur := by dsimp only [t5Opk, aliceTrOpk, aliceTrOpt]; exact isCurrentSnapshot_append_self _ _ _ (by simp only [dylean_trace_simps, t4Opk_length])))
 theorem t7Opk_reach : t7Opk.Reachable reachability := reach_of_runs t7Opk_runs (bobStart_reachable t6Opk_reach)
 theorem wTrOpk_reach : wTrOpk.Reachable reachability := t7Opk_reach
-
-abbrev t4Opk_reachable := t4Opk_reach
-abbrev t5Opk_reachable := t5Opk_reach
-abbrev t6Opk_reachable := t6Opk_reach
-abbrev t7Opk_reachable := t7Opk_reach
 abbrev wTrOpk_reachable := wTrOpk_reach
 
 theorem t5Opk_aliceDone_at :
-    t5Opk.EventLoggedAt (PQXDHEvent.AliceDone "alice" "bob" (dhPk ikA) (dhPk ikB) (dhPk spkB) (kemPk pqskB) (some (dhPk opkB)) oOpk.ek oOpk.ct keysOpk) 31 :=
+    t5Opk.EventLoggedAt (PQXDHEvent.AliceDone "alice" "bob" (dhPk ikA) (dhPk ikB) (dhPk spkB)
+      (kemPk pqskB) (some (dhPk opkB)) oOpk.ek oOpk.ct keysOpk) 31 :=
   eventLoggedAt_of_at? (by dsimp only [t5Opk, aliceTrOpk, aliceTrOpt]; dy_at [t4Opk_length])
 theorem wTrOpk_aliceDone_at :
-    wTrOpk.EventLoggedAt (PQXDHEvent.AliceDone "alice" "bob" (dhPk ikA) (dhPk ikB) (dhPk spkB) (kemPk pqskB) (some (dhPk opkB)) oOpk.ek oOpk.ct keysOpk) 31 :=
+    wTrOpk.EventLoggedAt (PQXDHEvent.AliceDone "alice" "bob" (dhPk ikA) (dhPk ikB) (dhPk spkB)
+      (kemPk pqskB) (some (dhPk opkB)) oOpk.ek oOpk.ct keysOpk) 31 :=
   eventLoggedAt_mono t5Opk_le_wTrOpk t5Opk_aliceDone_at
 theorem wTrOpk_aliceDone :
-    wTrOpk.EventLogged (PQXDHEvent.AliceDone "alice" "bob" (dhPk ikA) (dhPk ikB) (dhPk spkB) (kemPk pqskB) (some (dhPk opkB)) oOpk.ek oOpk.ct keysOpk) :=
+    wTrOpk.EventLogged (PQXDHEvent.AliceDone "alice" "bob" (dhPk ikA) (dhPk ikB) (dhPk spkB)
+      (kemPk pqskB) (some (dhPk opkB)) oOpk.ek oOpk.ct keysOpk) :=
   ⟨31, wTrOpk_aliceDone_at⟩
 
-theorem t5Opk_handshakeSessionA_at : t5Opk.EventLoggedAt (ComposedEvent.HandshakeSession (stA0Opk.sessionInfo "alice") 31) 33 :=
-  eventLoggedAt_of_at? (by dsimp only [t5Opk, aliceTrOpk, aliceTrOpt, stA0Opk, dhsAOpk]; rw [show rnd (t4Opk.length + 2) 32 = rnd 28 32 by rw [t4Opk_length], show t4Opk.length + 5 = 31 by rw [t4Opk_length]]; dy_at [t4Opk_length])
-theorem wTrOpk_handshakeSessionA_at : wTrOpk.EventLoggedAt (ComposedEvent.HandshakeSession (stA0Opk.sessionInfo "alice") 31) 33 :=
-  eventLoggedAt_mono t5Opk_le_wTrOpk t5Opk_handshakeSessionA_at
+theorem t5Opk_handshakeSessionA_at :
+    t5Opk.EventLoggedAt (ComposedEvent.HandshakeSession (stA0Opk.sessionInfo "alice") 31) 33 :=
+  eventLoggedAt_of_at? (by
+    dsimp only [t5Opk, aliceTrOpk, aliceTrOpt, stA0Opk, dhsAOpk]
+    rw [show rnd (t4Opk.length + 2) 32 = rnd 28 32 by rw [t4Opk_length],
+      show t4Opk.length + 5 = 31 by rw [t4Opk_length]]
+    dy_at [t4Opk_length])
 
 theorem t5Opk_stA0Opk_at : t5Opk.at? 34 = some (StT "alice" stA0Opk) := by
-  dsimp only [t5Opk, aliceTrOpk, aliceTrOpt, stA0Opk, dhsAOpk]; rw [show rnd (t4Opk.length + 2) 32 = rnd 28 32 by rw [t4Opk_length]]; dy_at [t4Opk_length]
-theorem wTrOpk_stA0Opk_at : wTrOpk.at? 34 = some (StT "alice" stA0Opk) := at?_mono t5Opk_le_wTrOpk t5Opk_stA0Opk_at
+  dsimp only [t5Opk, aliceTrOpk, aliceTrOpt, stA0Opk, dhsAOpk]
+  rw [show rnd (t4Opk.length + 2) 32 = rnd 28 32 by rw [t4Opk_length]]; dy_at [t4Opk_length]
 
-theorem wTrOpk_opkUsed_at : wTrOpk.EventLoggedAt (PQXDHEvent.OPKUsed "bob" (dhPk opkB)) 44 :=
-  eventLoggedAt_of_at? (by dsimp only [wTrOpk, t7Opk]; dy_at [t6Opk_length])
 theorem wTrOpk_bobDone_at :
-    wTrOpk.EventLoggedAt (PQXDHEvent.BobDone "bob" "alice" (dhPk ikB) (dhPk ikA) (dhPk spkB) (kemPk pqskB) (some (dhPk opkB)) oOpk.ek oOpk.ct keysOpk) 45 :=
+    wTrOpk.EventLoggedAt (PQXDHEvent.BobDone "bob" "alice" (dhPk ikB) (dhPk ikA) (dhPk spkB)
+      (kemPk pqskB) (some (dhPk opkB)) oOpk.ek oOpk.ct keysOpk) 45 :=
   eventLoggedAt_of_at? (by dsimp only [wTrOpk, t7Opk]; dy_at [t6Opk_length])
 theorem wTrOpk_bobDone :
-    wTrOpk.EventLogged (PQXDHEvent.BobDone "bob" "alice" (dhPk ikB) (dhPk ikA) (dhPk spkB) (kemPk pqskB) (some (dhPk opkB)) oOpk.ek oOpk.ct keysOpk) :=
+    wTrOpk.EventLogged (PQXDHEvent.BobDone "bob" "alice" (dhPk ikB) (dhPk ikA) (dhPk spkB)
+      (kemPk pqskB) (some (dhPk opkB)) oOpk.ek oOpk.ct keysOpk) :=
   ⟨45, wTrOpk_bobDone_at⟩
-theorem wTrOpk_handshakeSessionB_at : wTrOpk.EventLoggedAt (ComposedEvent.HandshakeSession (stB0'Opk.sessionInfo "bob") 45) 48 :=
-  eventLoggedAt_of_at? (by dsimp only [wTrOpk, t7Opk]; dy_at [t6Opk_length])
-theorem wTrOpk_stB1Opk_at : wTrOpk.at? 51 = some (StT "bob" stB1Opk) := by dsimp only [wTrOpk, t7Opk]; dy_at [t6Opk_length]
 
 theorem noCompromise_opk_idx : evIdx wTrOpk isCompromise = [] := by
   change evIdxOf PQXDHEvent wTrOpk isCompromise = []
   dsimp only [wTrOpk, t7Opk]; dy_ev_peel
   dsimp only [t6Opk]; rw [evIdxOf_encTr_pq]
-  dsimp only [t5Opk, aliceTrOpk]; rw [evIdxOf_aliceTrOpt_false _ _ _ _ _ _ _ _ _ (fun _ _ _ _ _ _ _ _ => rfl)]
+  dsimp only [t5Opk, aliceTrOpk]; rw [evIdxOf_aliceTrOpt_false (p := isCompromise)]
   dsimp only [t4Opk, genOneTimePrekeyTr]; dy_ev_peel
-  exact evIdx_t4_false isCompromise (fun _ _ _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl)
+  exact evIdx_t4_false isCompromise
 
 theorem wTrOpk_noCompromise : NoCompromise wTrOpk := noCompromise_of_evIdx noCompromise_opk_idx
-theorem t5Opk_noCompromise : NoCompromise t5Opk := noCompromise_of_evIdx (evIdxOf_eq_nil_of_le t5Opk_le_wTrOpk noCompromise_opk_idx)
 theorem wTrOpk_honestRun : HonestRun true wTrOpk :=
-  ⟨"alice", "bob", dhPk ikA, dhPk ikB, dhPk spkB, kemPk pqskB, some (dhPk opkB), oOpk.ek, oOpk.ct, keysOpk, by decide, rfl, wTrOpk_aliceDone, wTrOpk_bobDone⟩
+  ⟨"alice", "bob", dhPk ikA, dhPk ikB, dhPk spkB, kemPk pqskB, some (dhPk opkB), oOpk.ek, oOpk.ct,
+    keysOpk, by decide, rfl, wTrOpk_aliceDone, wTrOpk_bobDone⟩
 
 end Symbolic.Proofs.Tests.Shared.Composed.HonestSession

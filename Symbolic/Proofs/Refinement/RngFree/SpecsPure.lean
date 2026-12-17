@@ -10,9 +10,8 @@ limitations under the License.
 module -- shake: keep-all
 
 import Symbolic.Proofs.Refinement.RngFree.SendSpecPure
-import LibsignalBinary.Specifications.CryptoGames.Ratchet.LibsignalSessionApi
 import Symbolic.Proofs.SpecLemmas.CliPureBytes
-public import LibsignalBinary.Proofs.TripleRatchetReprGhostDefs
+public import LibsignalBinary.UntrustedSpecs.Wire.TripleRatchetDefs
 
 public section
 

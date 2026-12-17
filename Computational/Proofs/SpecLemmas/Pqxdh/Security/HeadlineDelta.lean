@@ -13,6 +13,7 @@ public import Computational.Proofs.LegacySpec.Pqxdh.Security.HeadlineDelta
 import Computational.Proofs.SpecLemmas.Pqxdh.Security.Headline
 import Computational.Proofs.SpecLemmas.Assumptions.KemCorrect
 import Computational.Proofs.SpecLemmas.Pqxdh.Security.BoundProofDefs
+import LibsignalBinary.UntrustedSpecs.E2E.Pqxdh
 public import Computational.Proofs.SignalPqxdh.TwoKeyAndAuthStatements -- proof-setup: allow-public-import
 
 public section
@@ -29,6 +30,7 @@ lemmas accompanying `Computational/Proofs/LegacySpec/Pqxdh/Security/HeadlineDelt
 namespace SignalPqxdh.Security
 
 open SignalPqxdh
+open LibsignalBinary.UntrustedSpecs.E2E.Pqxdh (clampScalar25519_length pqxdh_handshake_roundtrip)
 open _root_.ReductionDsl (Ty CostedReduction TwoStageCostedReduction Mid)
 open SignalPqxdh.Costed
 

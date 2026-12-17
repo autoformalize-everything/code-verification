@@ -38,6 +38,7 @@ namespace LibsignalBinary.Proofs.Cli.MainRunBundleLeaves
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
+open LibsignalBinary.Proofs.Runtime.Defs (openatCap)
 open AtomSep (
   SepProp SepPersistent Dfrac Entails AbiSpec AbiCallOk Reaches MachineRegs
   regsOwn StackBelow
@@ -278,11 +279,11 @@ files (`Ok([])`), existing files `≤ FILE_CAP` (`Ok(content)`), and over-cap fi
       pathPtr.toNat + p.length ≤ 2 ^ 64 ∧
       BundleFileValidRead entries bundleDir nameBytes ∧
       IO_CALL_PHYS ≤ physAvail ∧ IO_CALL_SLOTS ≤ slotsAvail⌝ ∗
-    ptsToUninit sretPtr 24 ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗
+    ptsToUninit sretPtr 24 ∗ openatCap ∗ fsEntries dqFs entries ∗
     ptsTo pathPtr dqPath p ∗ m.Heap physAvail slotsAvail
   post := fun _ _ =>
     let p := pathBytes bundleDir nameBytes
-    fdCredit 1 ∗ fsEntries dqFs entries ∗ ptsTo pathPtr dqPath p ∗
+    openatCap ∗ fsEntries dqFs entries ∗ ptsTo pathPtr dqPath p ∗
     match bundleReadFileOpt entries bundleDir nameBytes with
     | some outBs =>
       ∃ₛ (fCap : Nat) (fPtr : BitVec 64) (pa' sa' : Nat),
@@ -345,7 +346,7 @@ theorem read_file_bundle_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
       have hheap : (VerifiedLibraries.MuslRust.ErrnoOwn ∗ m.HeapCore physAvail slotsAvail) =
           m.Heap physAvail slotsAvail := (m.heap_eq_errno_sep physAvail slotsAvail).symm
       refine Entails.trans (by sep_perm : _ ⊢
-        fdCredit 1 ∗ fsEntries dqFs entries ∗ ptsTo pathPtr dqPath p ∗
+        openatCap ∗ fsEntries dqFs entries ∗ ptsTo pathPtr dqPath p ∗
         (ptsToU64 sretPtr .full 0#64 ∗ ptsToU64 (sretPtr + 8#64) .full 1#64 ∗
           ptsToU64 (sretPtr + 16#64) .full 0#64 ∗
           (VerifiedLibraries.MuslRust.ErrnoOwn ∗ m.HeapCore physAvail slotsAvail))) ?_

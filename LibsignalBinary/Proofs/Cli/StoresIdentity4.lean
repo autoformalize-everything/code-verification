@@ -41,6 +41,7 @@ namespace LibsignalBinary.Proofs.Cli.StoresIdentity4
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
+open LibsignalBinary.Proofs.Runtime.Defs (openatCap)
 open AtomSep (AbiSpec AbiCallOk Dfrac MachineRegs CalleeSavedPreserved SepProp SepPersistent Entails Reaches ReachesAt
   regsOwn StackBelow emp_sepConj fdCredit fsEntries ptsTo ptsToU8 ptsToU64 ptsToUninit ptsTo_append
   ptsToUninit_zero sepExists_intro sepExists_elim pure_sepConj_elim_left pure_sepConj_intro_left sepConj_assoc sepConj_mono_left sepConj_mono_right)
@@ -401,7 +402,7 @@ private def saveIdentityPollAtomSpec {onExit : ProcessOutcome → Prop} {pl : Li
     DirOwn m.Block (selfPtr + 40#64) (pl.atomAddr identitiesDirAtom.id) 10 .full chPeers ∗
     ptsTo (addrPtr + 8#64) dqAddr (leBytes64 namePtr ++ leBytes64 (BitVec.ofNat 64 nameBytes.length)) ∗
     ptsTo namePtr dqAddr nameBytes ∗ IdentityKeyAt keyPtr dqKey ik ∗
-    ptsTo (pl.atomAddr identitiesDirAtom.id) dqIdDir identitiesDirBytes ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap physAvail slotsAvail
+    ptsTo (pl.atomAddr identitiesDirAtom.id) dqIdDir identitiesDirBytes ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap physAvail slotsAvail
   post := fun _ _ =>
     let pEnd := physAvail - (DIR_GET_PHYS + mallocPhysCost 33 + IO_STEP_PHYS + Nat.max (mallocPhysCost 192) (reallocPhysCost (48 * rawVecGrowOneCap chPeers.length)))
     let sEnd := slotsAvail - (DIR_GET_SLOTS + mallocSlotsCost 33 + IO_STEP_SLOTS + Nat.max (mallocSlotsCost 192) (reallocSlotsCost (48 * rawVecGrowOneCap chPeers.length)))
@@ -416,7 +417,7 @@ private def saveIdentityPollAtomSpec {onExit : ProcessOutcome → Prop} {pl : Li
     BoxedFuture32Ptr3Own m.Block futPtr selfPtr addrPtr keyPtr 1#8 ∗
     ptsTo (addrPtr + 8#64) dqAddr (leBytes64 namePtr ++ leBytes64 (BitVec.ofNat 64 nameBytes.length)) ∗
     ptsTo namePtr dqAddr nameBytes ∗ IdentityKeyAt keyPtr dqKey ik ∗
-    ptsTo (pl.atomAddr identitiesDirAtom.id) dqIdDir identitiesDirBytes ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pEnd sEnd
+    ptsTo (pl.atomAddr identitiesDirAtom.id) dqIdDir identitiesDirBytes ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap pEnd sEnd
 
 private def saveOutBody (block : BitVec 64 → Nat → SepProp) (sretPtr selfPtr idDirPtr : BitVec 64)
     (chPeers : List (List (BitVec 8) × List (BitVec 8))) (nameBytes : List (BitVec 8))

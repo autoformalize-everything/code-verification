@@ -15,6 +15,7 @@ public import VerifiedLibraries.Mallocng.Proofs.SlabPoolRealloc
 public import VerifiedLibraries.Mallocng.Proofs.SlabPoolLive
 import VerifiedLibraries.Mallocng.Proofs.ReallocBase
 import VerifiedLibraries.Mallocng.Proofs.Pure.ReallocPure
+import VerifiedLibraries.Mallocng.Proofs.ShallowHelpers
 
 /-!
 # Two-Phase `.gib2` `MallocngIface` Adapter & Pool Entry/Exit Bridges (`SlabPoolIface`)
@@ -33,6 +34,8 @@ set_option autoImplicit false
 public section
 
 namespace VerifiedLibraries.Mallocng
+
+open VerifiedLibraries.Mallocng.ShallowHelpers
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries.MuslRust
 
@@ -362,11 +365,11 @@ private theorem slabGib2_mremap_arith {m gsum gsum_new oldPages newPages pa pe c
 set_option maxRecDepth 10000 in
 private theorem slabGib2_mremap (oldReq pa sa : Nat) :
     ReallocMremapStepAt .gib2 SlabGib2IfacePred SlabGib2IfacePred oldReq pa sa := by
-  intro st pe se allocId newReq gPos off hgPos hidx0 newBase newPages hinv _ hP hsl0 _ hmp hnp _ hthr _ hpc _ _ _ _
+  intro st pe se allocId newReq gPos off hgPos hidx0 newBase newPages hinv _ hP hsl0 hsc63 hmp hnp _ hthr _ hpc _ _ _ _
   dsimp only [SlabGib2IfacePred] at hP ⊢
   have hgw := Pure.inv_group_wf hinv (st.groups[gPos]'hgPos) (List.getElem_mem hgPos)
   have hsf := Pure.reallocSlotFacts_of_userAlloc hgw hidx0 hsl0
-  have hoff_le : off ≤ 255 := hsf.off_le255
+  have hoff_le : off ≤ 255 := hsf.off_ok.1 hsc63
   have hnp_le_pa : newPages * 4096 ≤ pa := by
     have hlt : ¬ newReq < Pure.MMAP_THRESHOLD := Nat.not_lt.mpr hthr
     have hpc' : Arm64.Process.pageAlignUp (newReq + 20) + 16384 ≤ pa := by
@@ -918,7 +921,13 @@ def mkSlabPoolMallocngIface {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
     fun pa sa => by
       rw [hpl_m.sym_libc_realloc]
       exact libc_realloc_null_atom_ok (SlabPoolWrapHeap cfg γ γTemp pl) (SlabPoolBlock γ) pa sa
-        hpl_m hcode_lr (hlm pa sa)
+        hpl_m hcode_lr
+        (by
+          unfold SlabPoolWrapHeap
+          exact Entails.trans (sepConj_mono_left _ errnoOwn_dup_tpidr)
+            (Entails.trans (Entails.of_eq (sepExists_sepConj_left _ _))
+              (sepExists_mono fun _ => by sep_perm)))
+        (hlm pa sa)
   have hlr := libc_realloc_slabPoolWrap_sym_ok (cfg := cfg) (γ := γ) (γTemp := γTemp) hpl_m muslDeps hctx (hcfg := hcfg)
   have hlf := libc_free_slabPoolWrap_sym_ok (cfg := cfg) (γ := γ) (γTemp := γTemp) hpl_m muslDeps hctx
   { Ctx := ctx

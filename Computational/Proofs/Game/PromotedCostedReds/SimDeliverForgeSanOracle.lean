@@ -26,9 +26,7 @@ bridge `simDeliverForgeProgOfStep_eval_san`.-/
 public section
 
 set_option autoImplicit false
-
-open Computational.Proofs.Game.PromotedCostedReds.SanOracleCore (evalCKS semCorrHookTGB semFwdAnswerHookS semFwdEvictHookS semFwdHookS semHandleHookDedupS semHandleHookDedupS_preserves_sC_inv semRecvHookS semResyncHookS)
-open ReductionDsl (BV256 Comp CostedReduction GhostStT Ty atomicSessionOps atomicSig e2eSessionCodec fig8CtOfV fig8CtT fig8CtV fig8SmIfaceDF handlerImpl smQT smRT)
+set_option linter.unusedSectionVars false
 
 namespace Computational.Proofs.Game.PromotedCostedReds.SimDeliverForgeSanOracle
 
@@ -56,6 +54,9 @@ open Computational.Proofs.Game.PromotedCostedReds.SimFig8State
 open Computational.Proofs.Game.PromotedCostedReds.SimFig8LoopAndCost
   (simFullT simFullEnc simFullDec simFullDec_simFullEnc fig8CtOfV_fig8CtV
    initSimCE eval_initSimCE atomicSpqrV1InitOp_lossless simCStateInv_initSimC)
+open Computational.Proofs.Game.PromotedCostedReds.SanOracleCore
+  (evalCKS semCorrHookTGB semFwdAnswerHookS semFwdEvictHookS semFwdHookS
+   semHandleHookDedupS semHandleHookDedupS_preserves_sC_inv semRecvHookS semResyncHookS)
 open Computational.Proofs.Game.PromotedCostedReds.SimFig8SanOracle (SanExtra)
 
 export CryptoGames.Ratchet.LibsignalSim (deliverForgeSemHook)
@@ -79,19 +80,18 @@ export Computational.Proofs.Game.PromotedCostedReds.SimFig8SanOracle (SanExtra)
     dfFullDec (dfFullEnc s) = s := by
   rcases s with ⟨sC, sent⟩
   simp only [dfFullDec, simFullDec_simFullEnc, List.map_map, Prod.mk.injEq, true_and]
-  have hfn : (fig8CtOfV (ℓ := ℓ) (Pt := Pt) ∘ fig8CtV) = id := by
-    funext c; exact fig8CtOfV_fig8CtV c
+  have hfn : (fig8CtOfV (ℓ := ℓ) (Pt := Pt) ∘ fig8CtV) = id := funext fig8CtOfV_fig8CtV
   simp [hfn]
 
 theorem atomicTyDescBits_dfFullT (ℓ : ℕ) (Pt : Type) :
     atomicTyDescBits (dfFullT ℓ Pt) ≤ 2000 := by
   have h1 := atomicTyDescBits_simFullT (ℓ := ℓ) (Pt := Pt)
   have h2 := atomicTyDescBits_fig8CtT (ℓ := ℓ) (Pt := Pt)
-  change atomicTyDescBits (ReductionDsl.Ty.prod (simFullT ℓ Pt) (.list (fig8CtT (ℓ := ℓ) (Pt := Pt)))) ≤ 2000
-  generalize hA : simFullT ℓ Pt = A at h1 ⊢
-  generalize hC : fig8CtT (ℓ := ℓ) (Pt := Pt) = C at h2 ⊢
-  dsimp only [atomicTyDescBits]
-  omega
+  change atomicTyDescBits
+    (ReductionDsl.Ty.prod (simFullT ℓ Pt) (.list (fig8CtT (ℓ := ℓ) (Pt := Pt)))) ≤ 2000
+  generalize simFullT ℓ Pt = A at h1 ⊢
+  generalize fig8CtT (ℓ := ℓ) (Pt := Pt) = C at h2 ⊢
+  dsimp only [atomicTyDescBits]; omega
 
 /-- Sanitized `DeliverForge` semantic query implementation (`semHandleHookDedupS` with
 `deliverForgeSemHook`). -/
@@ -140,50 +140,28 @@ abbrev simDeliverForgeClampSanQ {PQ PQC Pt : Type} [DecidableEq Pt] [Zero Pt]
   simDeliverForgeClampSan P ℓ Dh encPt encT decT lam
     qep (2 ^ 32) (50000 * q) (25001 * q + 25000) (25000 * q) A
 
-@[simp] theorem simDeliverForgeOracleSan_inr_run {PQ PQC Pt : Type}
-    [DecidableEq Pt] [Zero Pt] [SampleableType PQC] {ℓ : ℕ}
-    (P : Params PQ PQC) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (lam : Pt) (qep B T Kc Bsk : ℕ)
-    (t : (CryptoGames.SM.spec (GhostState PQ) (Plain ℓ) PQC Bytes).Domain)
-    (s : LibsignalToModularSchemeSimState PQ Pt ℓ × List (Fig8C Pt)) :
-    ((simDeliverForgeOracleSan P Dh encPt encT decT lam qep B T Kc Bsk (.inr t)).run s) =
-      semHandleHookDedupS P Dh encPt encT decT lam T Kc Bsk
-        (deliverForgeSemHook (PQC := PQC) (Pt := Pt) (ℓ := ℓ)) qep B t s.1 s.2 :=
-  rfl
+section OracleRunLemmas
 
-theorem simDeliverForgeOracleSan_send_run {PQ PQC Pt : Type}
-    [DecidableEq Pt] [Zero Pt] [SampleableType PQC] {ℓ : ℕ}
-    (P : Params PQ PQC) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (lam : Pt) (qep B T Kc Bsk : ℕ)
-    (Q : Party) (m : Plain ℓ) (r : Option PQC)
+variable {PQ PQC Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType PQC] {ℓ : ℕ}
+  (P : Params PQ PQC) (Dh : DHFun (BitVec 256) Pt)
+  (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
+  (lam : Pt) (qep B T Kc Bsk : ℕ)
+
+theorem simDeliverForgeOracleSan_send_run (Q : Party) (m : Plain ℓ) (r : Option PQC)
     (sC : LibsignalToModularSchemeSimState PQ Pt ℓ) (ex : List (Fig8C Pt)) :
     ((simDeliverForgeOracleSan P Dh encPt encT decT lam qep B T Kc Bsk
         (.inr (.inl (.inl (.inl (.inl (Q, m, r))))))).run (sC, ex)) =
       CryptoGames.Ratchet.LibsignalSim.semSendHook P Dh encPt encT lam
-        (deliverForgeSemHook (PQC := PQC) (Pt := Pt) (ℓ := ℓ)) qep sC ex Q m none r :=
-  rfl
+        (deliverForgeSemHook (PQC := PQC) (Pt := Pt) (ℓ := ℓ)) qep sC ex Q m none r := rfl
 
-theorem simDeliverForgeOracleSan_chall_run {PQ PQC Pt : Type}
-    [DecidableEq Pt] [Zero Pt] [SampleableType PQC] {ℓ : ℕ}
-    (P : Params PQ PQC) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (lam : Pt) (qep B T Kc Bsk : ℕ)
-    (Q : Party) (m₀ m₁ : Plain ℓ) (r : Option PQC)
+theorem simDeliverForgeOracleSan_chall_run (Q : Party) (m₀ m₁ : Plain ℓ) (r : Option PQC)
     (sC : LibsignalToModularSchemeSimState PQ Pt ℓ) (ex : List (Fig8C Pt)) :
     ((simDeliverForgeOracleSan P Dh encPt encT decT lam qep B T Kc Bsk
         (.inr (.inl (.inl (.inl (.inr (Q, m₀, m₁, r))))))).run (sC, ex)) =
       CryptoGames.Ratchet.LibsignalSim.semSendHook P Dh encPt encT lam
-        (deliverForgeSemHook (PQC := PQC) (Pt := Pt) (ℓ := ℓ)) qep sC ex Q m₀ (some m₁) r :=
-  rfl
+        (deliverForgeSemHook (PQC := PQC) (Pt := Pt) (ℓ := ℓ)) qep sC ex Q m₀ (some m₁) r := rfl
 
-theorem simDeliverForgeOracleSan_deliver_run {PQ PQC Pt : Type}
-    [DecidableEq Pt] [Zero Pt] [SampleableType PQC] {ℓ : ℕ}
-    (P : Params PQ PQC) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (lam : Pt) (qep B T Kc Bsk : ℕ)
-    (Q : Party) (w : Bytes)
+theorem simDeliverForgeOracleSan_deliver_run (Q : Party) (w : Bytes)
     (sC : LibsignalToModularSchemeSimState PQ Pt ℓ) (ex : List (Fig8C Pt)) :
     ((simDeliverForgeOracleSan P Dh encPt encT decT lam qep B T Kc Bsk
         (.inr (.inl (.inl (.inr (Q, w)))))).run (sC, ex)) =
@@ -192,34 +170,23 @@ theorem simDeliverForgeOracleSan_deliver_run {PQ PQC Pt : Type}
   dsimp only [simDeliverForgeOracleSan, StateT.run, StateT.mk, semHandleHookDedupS]
   have hpost : (deliverForgeSemHook (PQC := PQC) (Pt := Pt) (ℓ := ℓ)).onDeliverPost =
       fun _ _ _ ex' => pure ex' := rfl
-  rw [hpost]
-  simp only [pure_bind, Prod.mk.eta, bind_pure]
+  rw [hpost]; simp only [pure_bind, Prod.mk.eta, bind_pure]
 
-theorem simDeliverForgeOracleSan_inject_run {PQ PQC Pt : Type}
-    [DecidableEq Pt] [Zero Pt] [SampleableType PQC] {ℓ : ℕ}
-    (P : Params PQ PQC) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (lam : Pt) (qep B T Kc Bsk : ℕ)
-    (Q : Party) (w : Bytes)
+theorem simDeliverForgeOracleSan_inject_run (Q : Party) (w : Bytes)
     (sC : LibsignalToModularSchemeSimState PQ Pt ℓ) (ex : List (Fig8C Pt)) :
     ((simDeliverForgeOracleSan P Dh encPt encT decT lam qep B T Kc Bsk
         (.inr (.inl (.inr (Q, w))))).run (sC, ex)) =
       semRecvHookS P Dh encPt encT decT lam T Kc
-        (deliverForgeSemHook (PQC := PQC) (Pt := Pt) (ℓ := ℓ)) qep B sC ex Q w false :=
-  rfl
+        (deliverForgeSemHook (PQC := PQC) (Pt := Pt) (ℓ := ℓ)) qep B sC ex Q w false := rfl
 
-theorem simDeliverForgeOracleSan_corrupt_run {PQ PQC Pt : Type}
-    [DecidableEq Pt] [Zero Pt] [SampleableType PQC] {ℓ : ℕ}
-    (P : Params PQ PQC) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (lam : Pt) (qep B T Kc Bsk : ℕ)
-    (Q : Party)
+theorem simDeliverForgeOracleSan_corrupt_run (Q : Party)
     (sC : LibsignalToModularSchemeSimState PQ Pt ℓ) (ex : List (Fig8C Pt)) :
     ((simDeliverForgeOracleSan P Dh encPt encT decT lam qep B T Kc Bsk
         (.inr (.inr Q))).run (sC, ex)) =
       semCorrHookTGB P Dh encT
-        (deliverForgeSemHook (PQC := PQC) (Pt := Pt) (ℓ := ℓ)) Bsk sC ex Q :=
-  rfl
+        (deliverForgeSemHook (PQC := PQC) (Pt := Pt) (ℓ := ℓ)) Bsk sC ex Q := rfl
+
+end OracleRunLemmas
 
 @[expose] def DFStateBounded {PQ Pt : Type} {ℓ : ℕ} (L : ℕ)
     (s : LibsignalToModularSchemeSimState PQ Pt ℓ × List (Fig8C Pt)) : Prop :=
@@ -244,23 +211,26 @@ theorem dfStateInv_initSimC {PQ Pt : Type} [Zero Pt] {ℓ L q : ℕ} (hqL : q �
     DFStateInv (ℓ := ℓ) (Pt := Pt) L q (initSimC pqA pqB, []) :=
   ⟨simCStateInv_initSimC hqL pqA pqB, by simp [hqL]⟩
 
-private theorem deliverForgeSemHook_onProbe_eq {PQC Pt : Type}
-    [DecidableEq Pt] [SampleableType PQC] {ℓ : ℕ}
-    (Q : Party) (c' : Fig8C Pt) (ex₀ : List (Fig8C Pt)) :
+section ExPreservation
+
+variable {PQ PQC Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType PQC] {ℓ : ℕ}
+
+local macro "supp_ex" h:ident : tactic =>
+  `(tactic| (simp only [support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at $h:ident; exact ($h:ident).2.2))
+
+private theorem deliverForgeSemHook_onProbe_eq (Q : Party) (c' : Fig8C Pt) (ex₀ : List (Fig8C Pt)) :
     ∀ ex₁ ∈ support ((deliverForgeSemHook (PQC := PQC) (Pt := Pt) (ℓ := ℓ)).onProbe Q c' ex₀),
       ex₁ = ex₀ := by
-  intro ex₁ hx
-  unfold deliverForgeSemHook at hx
-  rcases hfind : ex₀.find?
-      (fun c => CryptoGames.LibsignalSM.Proofs.Refinement.sameWireFig8 c c') with _ | c <;>
+  intro ex₁ hx; unfold deliverForgeSemHook at hx
+  rcases hfind : ex₀.find? (fun c =>
+      CryptoGames.LibsignalSM.Proofs.Refinement.sameWireFig8 c c') with _ | c <;>
     simp only [hfind, mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hx
   · exact hx
   · obtain ⟨_, -, rfl⟩ := hx; rfl
 
-private theorem semFwdAnswerHookS_deliverForge_ex_eq {PQ PQC Pt : Type}
-    [DecidableEq Pt] [Zero Pt] [SampleableType PQC] {ℓ : ℕ}
-    (P : Params PQ PQC) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (lam : Pt) (T qep : ℕ)
+private theorem semFwdAnswerHookS_deliverForge_ex_eq
+    (P : Params PQ PQC) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
+    (encT : Pt → PublicKey) (lam : Pt) (T qep : ℕ)
     (sC₀ : LibsignalToModularSchemeSimState PQ Pt ℓ) (ex₀ : List (Fig8C Pt))
     (Q : Party) (w : Bytes) (isDel : Bool) (ci? : Option ℕ)
     (Tpk : PublicKey) (pq' : PQ) (c' : Fig8C Pt) :
@@ -268,8 +238,7 @@ private theorem semFwdAnswerHookS_deliverForge_ex_eq {PQ PQC Pt : Type}
         (deliverForgeSemHook (PQC := PQC) (Pt := Pt) (ℓ := ℓ))
         qep sC₀ ex₀ Q w isDel ci? Tpk pq' c'),
       x.2.2 = ex₀ := by
-  rintro ⟨_, _, ex₁⟩ hx
-  unfold semFwdAnswerHookS at hx
+  rintro ⟨_, _, ex₁⟩ hx; unfold semFwdAnswerHookS at hx
   simp only [mem_support_bind_iff, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hx
   obtain ⟨⟨res, ex'⟩, hq, -, -, rfl⟩ := hx
   split_ifs at hq <;>
@@ -277,54 +246,9 @@ private theorem semFwdAnswerHookS_deliverForge_ex_eq {PQ PQC Pt : Type}
       Set.mem_singleton_iff, Prod.mk.injEq] at hq <;>
     obtain ⟨_, -, -, rfl⟩ := hq <;> rfl
 
-private theorem semResyncHookS_deliverForge_ex_eq {PQ PQC Pt : Type}
-    [DecidableEq Pt] [Zero Pt] [SampleableType PQC] {ℓ : ℕ}
-    (P : Params PQ PQC) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (lam : Pt) (T qep : ℕ)
-    (sC₀ : LibsignalToModularSchemeSimState PQ Pt ℓ) (ex₀ : List (Fig8C Pt))
-    (Q : Party) (w : Bytes) (ci? : Option ℕ)
-    (Tpk : PublicKey) (pq' : PQ) (c : Fig8C Pt)
-    (r : Option (ℕ × ℕ × (LibsignalMsgPublicPart × Plain ℓ))) :
-    ∀ x ∈ support (semResyncHookS P Dh encPt encT lam T
-        (deliverForgeSemHook (PQC := PQC) (Pt := Pt) (ℓ := ℓ))
-        qep sC₀ ex₀ Q w ci? Tpk pq' c r),
-      x.2.2 = ex₀ := by
-  rintro ⟨_, _, ex₁⟩ hx
-  unfold semResyncHookS at hx
-  rcases r with _ | ⟨t, i, _, m'⟩
-  · simp only [support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hx
-    exact hx.2.2
-  · simp only [deliverForgeSemHook, bind_assoc, pure_bind, mem_support_bind_iff] at hx
-    obtain ⟨res, -, hx⟩ := hx
-    rcases res with _ | (_ | ⟨_, _, _⟩) <;>
-      simp only [support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hx <;>
-      exact hx.2.2
-
-private theorem semFwdEvictHookS_deliverForge_ex_eq {PQ PQC Pt : Type}
-    [DecidableEq Pt] [Zero Pt] [SampleableType PQC] {ℓ : ℕ}
-    (P : Params PQ PQC) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (lam : Pt) (T qep : ℕ)
-    (sC₀ : LibsignalToModularSchemeSimState PQ Pt ℓ) (ex₀ : List (Fig8C Pt))
-    (Q : Party) (w : Bytes) (isDel : Bool) (Tpk : PublicKey) (pq' : PQ) (c' : Fig8C Pt) :
-    ∀ x ∈ support (semFwdEvictHookS P Dh encPt encT lam T
-        (deliverForgeSemHook (PQC := PQC) (Pt := Pt) (ℓ := ℓ))
-        qep sC₀ ex₀ Q w isDel Tpk pq' c'),
-      x.2.2 = ex₀ := by
-  rintro ⟨rr, sC₁, ex₁⟩ hx
-  unfold semFwdEvictHookS at hx
-  split at hx
-  · rw [mem_support_bind_iff] at hx
-    obtain ⟨ex', hp, hx⟩ := hx
-    simp only [support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hx
-    rcases hx with ⟨_, _, rfl⟩
-    exact deliverForgeSemHook_onProbe_eq Q c' ex₀ ex₁ hp
-  · exact semFwdAnswerHookS_deliverForge_ex_eq P Dh encPt encT lam T qep
-      sC₀ ex₀ Q w isDel none Tpk pq' c' (rr, sC₁, ex₁) hx
-
-private theorem semFwdHookS_deliverForge_ex_eq {PQ PQC Pt : Type}
-    [DecidableEq Pt] [Zero Pt] [SampleableType PQC] {ℓ : ℕ}
-    (P : Params PQ PQC) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (lam : Pt) (T Kc qep B : ℕ)
+private theorem semFwdHookS_deliverForge_ex_eq
+    (P : Params PQ PQC) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
+    (encT : Pt → PublicKey) (lam : Pt) (T Kc qep B : ℕ)
     (sC₀ : LibsignalToModularSchemeSimState PQ Pt ℓ) (ex₀ : List (Fig8C Pt))
     (Q : Party) (w : Bytes) (isDel : Bool) (ci? : Option ℕ)
     (Tpk : PublicKey) (pq' : PQ) (honestC : Option (Fig8C Pt)) (c' : Fig8C Pt) :
@@ -332,137 +256,96 @@ private theorem semFwdHookS_deliverForge_ex_eq {PQ PQC Pt : Type}
         (deliverForgeSemHook (PQC := PQC) (Pt := Pt) (ℓ := ℓ))
         qep B sC₀ ex₀ Q w isDel ci? Tpk pq' honestC c'),
       x.2.2 = ex₀ := by
-  rintro ⟨rr, sC₁, ex₁⟩ hx
-  unfold semFwdHookS at hx
+  rintro ⟨rr, sC₁, ex₁⟩ hx; unfold semFwdHookS at hx
   rcases honestC with _ | c <;> dsimp only [] at hx
   · exact semFwdAnswerHookS_deliverForge_ex_eq P Dh encPt encT lam T qep
-      sC₀ ex₀ Q w isDel ci? Tpk pq' c' (rr, sC₁, ex₁) hx
+      sC₀ ex₀ Q w isDel ci? Tpk pq' c' _ hx
   · split at hx
     · rcases hev : evalCKS P Dh encPt encT lam T Kc B sC₀ Q w c c' with _ | r <;>
         simp only [hev] at hx
-      · rw [mem_support_bind_iff] at hx
-        obtain ⟨ex', hp, hx⟩ := hx
+      · rw [mem_support_bind_iff] at hx; obtain ⟨ex', hp, hx⟩ := hx
         simp only [support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hx
-        rcases hx with ⟨_, _, rfl⟩
-        exact deliverForgeSemHook_onProbe_eq Q c' ex₀ ex₁ hp
-      · exact semResyncHookS_deliverForge_ex_eq P Dh encPt encT lam T qep
-          sC₀ ex₀ Q w ci? Tpk pq' c r (rr, sC₁, ex₁) hx
+        rcases hx with ⟨_, _, rfl⟩; exact deliverForgeSemHook_onProbe_eq Q c' ex₀ ex₁ hp
+      · unfold semResyncHookS at hx; rcases r with _ | ⟨t, i, _, m'⟩
+        · supp_ex hx
+        · simp only [deliverForgeSemHook, bind_assoc, pure_bind, mem_support_bind_iff] at hx
+          obtain ⟨res, -, hx⟩ := hx; rcases res with _ | (_ | ⟨_, _, _⟩) <;> supp_ex hx
     · exact semFwdAnswerHookS_deliverForge_ex_eq P Dh encPt encT lam T qep
-        sC₀ ex₀ Q w isDel ci? Tpk pq' c' (rr, sC₁, ex₁) hx
+        sC₀ ex₀ Q w isDel ci? Tpk pq' c' _ hx
 
-theorem semRecvHookS_deliverForge_ex_eq {PQ PQC Pt : Type}
-    [DecidableEq Pt] [Zero Pt] [SampleableType PQC] {ℓ : ℕ}
-    (P : Params PQ PQC) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (lam : Pt) (T Kc qep B : ℕ)
+private theorem semRecvHookS_deliverForge_ex_eq
+    (P : Params PQ PQC) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
+    (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt) (T Kc qep B : ℕ)
     (sC₀ : LibsignalToModularSchemeSimState PQ Pt ℓ) (ex₀ : List (Fig8C Pt))
     (Q : Party) (w : Bytes) (isDel : Bool) :
     ∀ x ∈ support (semRecvHookS P Dh encPt encT decT lam T Kc
         (deliverForgeSemHook (PQC := PQC) (Pt := Pt) (ℓ := ℓ))
         qep B sC₀ ex₀ Q w isDel),
       x.2.2 = ex₀ := by
-  rintro ⟨rr, sC₁, ex₁⟩ hx
-  unfold semRecvHookS at hx
-  dsimp only [] at hx
-  split at hx
-  · simp only [support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hx; exact hx.2.2
-  · rcases hp : CryptoGames.Ratchet.LibsignalSim.simParseRecvC P decT (2 ^ 32)
-        (CryptoGames.SM.partyEnc Q) (sC₀.base.pq Q) w with _ | ⟨pq', i, pk, T?, lct⟩ <;>
-      simp only [hp] at hx
-    · simp only [support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hx; exact hx.2.2
-    · rcases hci : (sC₀.base.chains Q).findIdx? (fun g => g.key == some pk) with _ | ci <;>
-        simp only [hci] at hx
-      · split at hx
-        · simp only [support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hx; exact hx.2.2
-        · split at hx
-          · simp only [support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hx; exact hx.2.2
-          · split at hx
-            · simp only [support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hx; exact hx.2.2
-            · rcases hT : T? with _ | T₀ <;> simp only [hT] at hx
-              · simp only [support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hx; exact hx.2.2
-              · split at hx
-                · exact semFwdEvictHookS_deliverForge_ex_eq P Dh encPt encT lam T qep
-                    _ ex₀ Q w isDel pk pq' _ (rr, sC₁, ex₁) hx
-                · exact semFwdHookS_deliverForge_ex_eq P Dh encPt encT lam T Kc qep B
-                    _ ex₀ Q w isDel none pk pq' _ _ (rr, sC₁, ex₁) hx
-      · split at hx
-        · simp only [support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hx; exact hx.2.2
-        · exact semFwdHookS_deliverForge_ex_eq P Dh encPt encT lam T Kc qep B
-            sC₀ ex₀ Q w isDel (some ci) pk pq' _ _ (rr, sC₁, ex₁) hx
+  rintro ⟨rr, sC₁, ex₁⟩ hx; unfold semRecvHookS at hx; dsimp only [] at hx
+  split at hx; · supp_ex hx
+  rcases hp : CryptoGames.Ratchet.LibsignalSim.simParseRecvC P decT (2 ^ 32)
+      (CryptoGames.SM.partyEnc Q) (sC₀.base.pq Q) w with _ | ⟨pq', i, pk, T?, lct⟩ <;>
+    simp only [hp] at hx
+  · supp_ex hx
+  rcases hci : (sC₀.base.chains Q).findIdx? (fun g => g.key == some pk) with _ | ci <;>
+    simp only [hci] at hx
+  · split at hx; · supp_ex hx
+    split at hx; · supp_ex hx
+    split at hx; · supp_ex hx
+    rcases hT : T? with _ | T₀ <;> simp only [hT] at hx; · supp_ex hx
+    split at hx
+    · generalize ({ sC₀ with base := _ } : LibsignalToModularSchemeSimState PQ Pt ℓ) = sA at hx
+      unfold semFwdEvictHookS at hx; split at hx
+      · rw [mem_support_bind_iff] at hx; obtain ⟨ex', hp', hx⟩ := hx
+        simp only [support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hx
+        rcases hx with ⟨_, _, rfl⟩; exact deliverForgeSemHook_onProbe_eq Q _ ex₀ ex₁ hp'
+      · exact semFwdAnswerHookS_deliverForge_ex_eq P Dh encPt encT lam T qep
+          sA ex₀ Q w isDel none pk pq' _ _ hx
+    · exact semFwdHookS_deliverForge_ex_eq P Dh encPt encT lam T Kc qep B
+        _ ex₀ Q w isDel none pk pq' _ _ _ hx
+  · split at hx; · supp_ex hx
+    exact semFwdHookS_deliverForge_ex_eq P Dh encPt encT lam T Kc qep B
+      sC₀ ex₀ Q w isDel (some ci) pk pq' _ _ _ hx
 
-theorem semCorrHookTGB_deliverForge_ex_eq {PQ PQC Pt : Type}
-    [DecidableEq Pt] [SampleableType PQC] {ℓ : ℕ}
-    (P : Params PQ PQC) (Dh : DHFun (BitVec 256) Pt)
-    (encT : Pt → PublicKey) (Bsk : ℕ)
-    (sC₀ : LibsignalToModularSchemeSimState PQ Pt ℓ) (ex₀ : List (Fig8C Pt)) (Q : Party) :
-    ∀ x ∈ support (semCorrHookTGB P Dh encT
-        (deliverForgeSemHook (PQC := PQC) (Pt := Pt) (ℓ := ℓ)) Bsk sC₀ ex₀ Q),
-      x.2.2 = ex₀ := by
-  rintro ⟨_, _, ex₁⟩ hx
-  unfold semCorrHookTGB at hx
-  split at hx
-  · simp only [support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hx; exact hx.2.2
-  · rw [mem_support_bind_iff] at hx
-    obtain ⟨⟨res, ex'⟩, hcr, hx⟩ := hx
-    have hex' : ex' = ex₀ := by
-      dsimp only [deliverForgeSemHook] at hcr
-      simp only [mem_support_bind_iff, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hcr
-      obtain ⟨_, -, -, rfl⟩ := hcr
-      rfl
-    subst hex'
-    rcases res with _ | fig8st <;>
-      simp only [support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hx <;>
-      exact hx.2.2
-
-theorem semHandleHookDedupS_deliverForge_preserves_sent_len {PQ PQC Pt : Type}
-    [DecidableEq Pt] [Zero Pt] [SampleableType PQC] {ℓ : ℕ}
-    (P : Params PQ PQC) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (lam : Pt) (T Kc Bsk L m qep B : ℕ)
-    (t : (CryptoGames.SM.spec (GhostState PQ) (Plain ℓ) PQC Bytes).Domain)
-    (sC₀ : LibsignalToModularSchemeSimState PQ Pt ℓ) (ex₀ : List (Fig8C Pt))
-    (hlen : ex₀.length + (m + 1) ≤ L) :
-    ∀ x ∈ support (semHandleHookDedupS P Dh encPt encT decT lam T Kc Bsk
-        (deliverForgeSemHook (PQC := PQC) (Pt := Pt) (ℓ := ℓ)) qep B t sC₀ ex₀),
-      x.2.2.length + m ≤ L := by
-  rcases t with ((((⟨Q, m₀, r⟩ | ⟨Q, m₀, m₁, r⟩) | ⟨Q, w⟩) | ⟨Q, w⟩) | Q)
-  · exact CryptoGames.Ratchet.LibsignalSim.semSendHook_preserves_ex_inv P Dh encPt encT lam
-      (CryptoGames.Ratchet.LibsignalSim.deliverForgeSemHookInv L) m qep sC₀ ex₀ Q m₀ none r hlen
-  · exact CryptoGames.Ratchet.LibsignalSim.semSendHook_preserves_ex_inv P Dh encPt encT lam
-      (CryptoGames.Ratchet.LibsignalSim.deliverForgeSemHookInv L) m qep sC₀ ex₀ Q m₀ (some m₁) r hlen
-  · rintro ⟨rr, sC₁, ex₁⟩ hx
-    unfold semHandleHookDedupS at hx
-    have hpost : (deliverForgeSemHook (PQC := PQC) (Pt := Pt) (ℓ := ℓ)).onDeliverPost =
-        fun _ _ _ ex' => pure ex' := rfl
-    rw [hpost] at hx
-    simp only [pure_bind, Prod.mk.eta, bind_pure] at hx
-    have hex := semRecvHookS_deliverForge_ex_eq P Dh encPt encT decT lam T Kc qep B
-      sC₀ ex₀ Q w true (rr, sC₁, ex₁) hx
-    dsimp only [] at hex ⊢; rw [hex]; omega
-  · rintro ⟨rr, sC₁, ex₁⟩ hx
-    have hex := semRecvHookS_deliverForge_ex_eq P Dh encPt encT decT lam T Kc qep B
-      sC₀ ex₀ Q w false (rr, sC₁, ex₁) hx
-    dsimp only [] at hex ⊢; rw [hex]; omega
-  · rintro ⟨rr, sC₁, ex₁⟩ hx
-    have hex := semCorrHookTGB_deliverForge_ex_eq P Dh encT Bsk sC₀ ex₀ Q (rr, sC₁, ex₁) hx
-    dsimp only [] at hex ⊢; rw [hex]; omega
-
-theorem simDeliverForgeOracleSan_preserves_dfStateInv {PQ PQC Pt : Type}
-    [DecidableEq Pt] [Zero Pt] [SampleableType PQC] {ℓ : ℕ}
-    (P : Params PQ PQC) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (lam : Pt) (L m qep B T Kc Bsk : ℕ)
+theorem simDeliverForgeOracleSan_preserves_dfStateInv
+    (P : Params PQ PQC) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
+    (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt)
+    (L m qep B T Kc Bsk : ℕ)
     (t : (CryptoGames.SM.spec (GhostState PQ) (Plain ℓ) PQC Bytes).Domain)
     (s : LibsignalToModularSchemeSimState PQ Pt ℓ × List (Fig8C Pt))
     (hInv : DFStateInv L (m + 1) s) :
     ∀ x ∈ support ((simDeliverForgeOracleSan P Dh encPt encT decT lam qep B T Kc Bsk (.inr t)).run s),
       DFStateInv L m x.2 := by
-  rintro ⟨rr, sC', ex'⟩ hx
-  exact ⟨semHandleHookDedupS_preserves_sC_inv P Dh encPt encT decT lam T Kc Bsk
-      (deliverForgeSemHook (PQC := PQC) (Pt := Pt) (ℓ := ℓ)) L m qep B t s.1 s.2 hInv.1
-      (rr, sC', ex') hx,
-    semHandleHookDedupS_deliverForge_preserves_sent_len P Dh encPt encT decT lam T Kc Bsk
-      L m qep B t s.1 s.2 hInv.2 (rr, sC', ex') hx⟩
+  intro x hx
+  refine ⟨semHandleHookDedupS_preserves_sC_inv P Dh encPt encT decT lam T Kc Bsk
+      (deliverForgeSemHook (PQC := PQC) (Pt := Pt) (ℓ := ℓ)) L m qep B t s.1 s.2 hInv.1 x hx, ?_⟩
+  rcases x with ⟨rr, sC₁, ex₁⟩
+  rcases t with ((((⟨Q, m₀, r⟩ | ⟨Q, m₀, m₁, r⟩) | ⟨Q, w⟩) | ⟨Q, w⟩) | Q)
+  · exact CryptoGames.Ratchet.LibsignalSim.semSendHook_preserves_ex_inv P Dh encPt encT lam
+      (CryptoGames.Ratchet.LibsignalSim.deliverForgeSemHookInv L) m qep s.1 s.2 Q m₀ none r hInv.2 _ hx
+  · exact CryptoGames.Ratchet.LibsignalSim.semSendHook_preserves_ex_inv P Dh encPt encT lam
+      (CryptoGames.Ratchet.LibsignalSim.deliverForgeSemHookInv L) m qep s.1 s.2 Q m₀ (some m₁) r hInv.2 _ hx
+  · have hstep : ((simDeliverForgeOracleSan P Dh encPt encT decT lam qep B T Kc Bsk
+        (.inr (.inl (.inl (.inr (Q, w)))))).run s) =
+      semRecvHookS P Dh encPt encT decT lam T Kc
+        (deliverForgeSemHook (PQC := PQC) (Pt := Pt) (ℓ := ℓ)) qep B s.1 s.2 Q w true :=
+      simDeliverForgeOracleSan_deliver_run P Dh encPt encT decT lam qep B T Kc Bsk Q w s.1 s.2
+    rw [hstep] at hx
+    have hex := semRecvHookS_deliverForge_ex_eq P Dh encPt encT decT lam T Kc qep B s.1 s.2 Q w true _ hx
+    dsimp only [] at hex ⊢; rw [hex]; have := hInv.2; omega
+  · have hex := semRecvHookS_deliverForge_ex_eq P Dh encPt encT decT lam T Kc qep B s.1 s.2 Q w false _ hx
+    dsimp only [] at hex ⊢; rw [hex]; have := hInv.2; omega
+  · have hex : ex₁ = s.2 := by
+      unfold simDeliverForgeOracleSan semHandleHookDedupS semCorrHookTGB at hx
+      dsimp only [StateT.run, StateT.mk] at hx; split at hx; · supp_ex hx
+      rw [mem_support_bind_iff] at hx; obtain ⟨⟨res, ex'⟩, hcr, hx⟩ := hx
+      dsimp only [deliverForgeSemHook] at hcr
+      simp only [mem_support_bind_iff, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hcr
+      obtain ⟨_, -, -, rfl⟩ := hcr; rcases res with _ | _ <;> supp_ex hx
+    dsimp only []; rw [hex]; have := hInv.2; omega
+
+end ExPreservation
 
 @[expose] def simDeliverForgeInitImpl {ℓ : ℕ} {Pt : Type} [Zero Pt] (C : Crypto) (K : MlKem) :
     AdversaryCompDF (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt)
@@ -493,49 +376,17 @@ theorem simDeliverForgeInitC_eval {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero
         simDeliverForgeInitImpl (ℓ := ℓ) (Pt := Pt) C K := by
   unfold simDeliverForgeInitC simDeliverForgeInitImpl
   rw [comp_eval_bind, atomicDraw256_eval]
-  have hlift : (fig8SmIfaceDF ℓ Pt).liftP ($ᵗ (BitVec 256) : ProbComp (BitVec 256)) =
-      (liftM ($ᵗ (BitVec 256) : ProbComp (BitVec 256)) :
-        AdversaryCompDF (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt)
-          (BitVec 256)) := by
-    induction ($ᵗ (BitVec 256) : ProbComp (BitVec 256)) using OracleComp.inductionOn with
-    | pure a => rfl
-    | query_bind n mx ih =>
-      dsimp only [_root_.ReductionDsl.Iface.liftP] at ih ⊢
-      rw [simulateQ_bind, simulateQ_query]
-      exact bind_congr ih
-  rw [hlift]
-  simp only [map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind]
+  have hlift : ∀ {α : Type} (p : ProbComp α), (fig8SmIfaceDF ℓ Pt).liftP p =
+      (liftM p : AdversaryCompDF (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt) α) :=
+    fun _ => rfl
+  rw [hlift]; simp only [map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind]
   refine bind_congr fun pqrKey => ?_
-  rw [comp_eval_ret]
-  have hinit :
-      (initSimCE (ℓ := ℓ) (Pt := Pt)
-        (sessSpqrKemOp (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-          (decT := decT) (lam := lam) .spqrV1InitOp (.pair (.bool true) (.var .zero)))
-        (sessSpqrKemOp (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-          (decT := decT) (lam := lam) .spqrV1InitOp (.pair (.bool false) (.var .zero)))).eval
-        (.cons pqrKey (.cons () .nil) : _root_.ReductionDsl.Env [BV256, .unit]) =
-      simFullEnc (ℓ := ℓ) (Pt := Pt)
-        (initSimC (spqrV1Init C.F K .a2b pqrKey) (spqrV1Init C.F K .b2a pqrKey)) := by
-    rw [eval_initSimCE, eval_sessSpqrKemOp, eval_sessSpqrKemOp]
-    dsimp only [_root_.ReductionDsl.AtomicSpqrKemOp.eval, ReductionDsl.Expr.eval]
-    rw [atomicSpqrV1InitOp_lossless, atomicSpqrV1InitOp_lossless]
-    rfl
-  have hpair :
-      (ReductionDsl.Expr.pair .unit
-        (.pair
-          (initSimCE
-            (sessSpqrKemOp (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-              (decT := decT) (lam := lam) .spqrV1InitOp (.pair (.bool true) (.var .zero)))
-            (sessSpqrKemOp (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-              (decT := decT) (lam := lam) .spqrV1InitOp (.pair (.bool false) (.var .zero))))
-          .nil)).eval
-        (.cons pqrKey (.cons () .nil) : _root_.ReductionDsl.Env [BV256, .unit]) =
-      ((), dfFullEnc (initSimC (spqrV1Init C.F K .a2b pqrKey) (spqrV1Init C.F K .b2a pqrKey), [])) := by
-    change ((), (_, [])) = _
-    rw [hinit]
-    rfl
-  rw [hpair]
-  rfl
+  rw [comp_eval_ret]; refine congrArg pure ?_
+  change ((), ((initSimCE _ _).eval
+    (.cons pqrKey (.cons () .nil) : _root_.ReductionDsl.Env [BV256, .unit]), [])) = _
+  rw [eval_initSimCE, eval_sessSpqrKemOp, eval_sessSpqrKemOp]
+  dsimp only [_root_.ReductionDsl.AtomicSpqrKemOp.eval, ReductionDsl.Expr.eval]
+  rw [atomicSpqrV1InitOp_lossless, atomicSpqrV1InitOp_lossless]; rfl
 
 @[expose] def simDeliverForgeFinishC {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
     (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
@@ -550,8 +401,7 @@ theorem simDeliverForgeInitC_eval {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero
     (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt)
     (s : (dfFullT ℓ Pt).denote) (b : Bool) :
     (simDeliverForgeFinishC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT lam).eval
-      (.cons s (.cons b .nil)) = pure b :=
-  rfl
+      (.cons s (.cons b .nil)) = pure b := rfl
 
 /-- Assembles `simDeliverForge` as a `CostedReduction` from a step handler on `dfFullT ℓ Pt`,
 falling back to `dummyBoolSessionRed` when `¬ (ℓ < 10 ^ 6)`. -/
@@ -605,87 +455,47 @@ theorem simDeliverForgeProgOfStep_eval_san {ℓ : ℕ} {Pt : Type} [DecidableEq 
       simDeliverForgeClampSan (paramsV1 C K idA idB) ℓ Dh encPt encT decT lam qep B T Kc Bsk A := by
   have hq' := (CryptoGames.Ratchet.LibsignalSim.makesAtMostQueries_iff_isGameQuery A q).mp hq
   let P := paramsV1 C K idA idB
-  unfold simDeliverForgeProgOfStep
-  simp only [hℓ, ↓reduceDIte]
+  unfold simDeliverForgeProgOfStep; simp only [hℓ, ↓reduceDIte]
   set prog : CostedReduction (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
       (fig8SmIfaceDF ℓ Pt)
       (CryptoGames.SM.spec (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes)
       (e2eSessionCodec ℓ Pt) .unit .unit .bool .bool :=
-    { σ := dfFullT ℓ Pt
-      init := simDeliverForgeInitC C K Dh encPt encT decT lam
-      handle := step
-      finish := simDeliverForgeFinishC C K Dh encPt encT decT lam }
+    { σ := dfFullT ℓ Pt, init := simDeliverForgeInitC C K Dh encPt encT decT lam
+      handle := step, finish := simDeliverForgeFinishC C K Dh encPt encT decT lam }
   have hinit_eval :
-      (Prod.map id (dfFullDec (ℓ := ℓ) (Pt := Pt)) <$>
-        prog.init.eval (.cons () .nil)) =
-      (do
-        let pqrKey ← (liftM ($ᵗ (BitVec 256) : ProbComp (BitVec 256)) :
-          AdversaryCompDF (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt)
-            (BitVec 256))
-        return ((), (initSimC (P.spqr.init .a2b pqrKey) (P.spqr.init .b2a pqrKey), []))) := by
-    dsimp only [prog]
-    rw [simDeliverForgeInitC_eval, Functor.map_map]
-    unfold simDeliverForgeInitImpl
-    rw [map_bind]
-    refine bind_congr fun pqrKey => ?_
-    rw [map_pure]
-    dsimp only [Function.comp_def, Prod.map, id_eq]
-    rw [dfFullDec_dfFullEnc]
-    rfl
+      (Prod.map id (dfFullDec (ℓ := ℓ) (Pt := Pt)) <$> prog.init.eval (.cons () .nil)) =
+      simDeliverForgeInitImpl C K := by
+    dsimp only [prog]; rw [simDeliverForgeInitC_eval, Functor.map_map]
+    unfold simDeliverForgeInitImpl; rw [map_bind]
+    exact bind_congr fun _ => by simp [Prod.map]
   have hinit_inv :
       ∀ r ∈ support (prog.init.eval (.cons () .nil)),
         DFStateInv L q (dfFullDec (ℓ := ℓ) (Pt := Pt) r.2) ∧
           Extra (dfFullDec (ℓ := ℓ) (Pt := Pt) r.2).1 := by
-    rintro ⟨u₀, s_raw⟩ hr
-    dsimp only [prog] at hr
+    rintro ⟨u₀, s_raw⟩ hr; dsimp only [prog] at hr
     rw [simDeliverForgeInitC_eval, support_map, Set.mem_image] at hr
-    obtain ⟨⟨_, s₀⟩, hs, hEq₀⟩ := hr
-    dsimp only [Prod.map, id_eq] at hEq₀
-    injection hEq₀ with _ hs_raw
-    rw [← hs_raw, dfFullDec_dfFullEnc]
-    unfold simDeliverForgeInitImpl at hs
-    rw [mem_support_bind_iff] at hs
-    obtain ⟨pqrKey, -, hs⟩ := hs
-    rw [support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hs
-    rcases hs with ⟨_, rfl⟩
-    exact ⟨dfStateInv_initSimC hqL _ _, hExtra_init pqrKey⟩
-  have habs := prog.eval_eq_simulateQ_of_abs
-    (dfFullDec (ℓ := ℓ) (Pt := Pt))
-    (fun m s_raw => DFStateInv L m (dfFullDec (ℓ := ℓ) (Pt := Pt) s_raw) ∧
-      Extra (dfFullDec (ℓ := ℓ) (Pt := Pt) s_raw).1)
-    (fun _ => do
-      let pqrKey ← (liftM ($ᵗ (BitVec 256) : ProbComp (BitVec 256)) :
-        AdversaryCompDF (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt)
-          (BitVec 256))
-      return ((), (initSimC (P.spqr.init .a2b pqrKey) (P.spqr.init .b2a pqrKey), [])))
+    obtain ⟨⟨_, s₀⟩, hs, hEq₀⟩ := hr; rcases Prod.mk.inj hEq₀ with ⟨_, rfl⟩; rw [dfFullDec_dfFullEnc]
+    simp only [simDeliverForgeInitImpl, mem_support_bind_iff, support_pure, Set.mem_singleton_iff,
+      Prod.mk.injEq] at hs
+    obtain ⟨pqrKey, -, _, rfl⟩ := hs; exact ⟨dfStateInv_initSimC hqL _ _, hExtra_init pqrKey⟩
+  have habs := prog.eval_eq_simulateQ_of_abs (dfFullDec (ℓ := ℓ) (Pt := Pt))
+    (fun m s_raw => DFStateInv L m (dfFullDec s_raw) ∧ Extra (dfFullDec s_raw).1)
+    (fun _ => simDeliverForgeInitImpl C K)
     (simDeliverForgeOracleSan P Dh encPt encT decT lam qep B T Kc Bsk)
-    (fun _ b => pure b)
-    q ()
-    hinit_eval
-    hinit_inv
-    (fun _ _ => rfl)
+    (fun _ b => pure b) q () hinit_eval hinit_inv (fun _ _ => rfl)
     (fun m t s_raw hInv => by
-      have hbnd := hInv.1.toBounded
-      have heq := hstep t s_raw hbnd.1 hbnd.2 hInv.2
-      refine ⟨heq, ?_⟩
-      rintro ⟨rr, s_raw'⟩ hmem
+      have hbnd := hInv.1.toBounded; have heq := hstep t s_raw hbnd.1 hbnd.2 hInv.2
+      refine ⟨heq, fun ⟨rr, s_raw'⟩ hmem => ?_⟩
       have hmem' : (rr, dfFullDec s_raw') ∈
           support ((simDeliverForgeOracleSan P Dh encPt encT decT lam qep B T Kc Bsk (.inr t)).run
             (dfFullDec s_raw)) := by
-        rw [← heq, support_map, Set.mem_image]
-        exact ⟨(rr, s_raw'), hmem, rfl⟩
+        rw [← heq, support_map, Set.mem_image]; exact ⟨(rr, s_raw'), hmem, rfl⟩
       exact ⟨simDeliverForgeOracleSan_preserves_dfStateInv P Dh encPt encT decT lam
-          L m qep B T Kc Bsk t (dfFullDec s_raw) hInv.1 (rr, dfFullDec s_raw') hmem',
-        hExtra_step t (dfFullDec s_raw) hInv.2 (rr, dfFullDec s_raw') hmem'⟩)
-    (fun _ _ _ => rfl)
-    (fun _ hle hInv => ⟨hInv.1.mono hle, hInv.2⟩)
-    (fun _ => A)
-    (fun _ => hq')
-  rw [habs]
-  dsimp only [simDeliverForgeClampSan, P]
+          L m qep B T Kc Bsk t _ hInv.1 _ hmem', hExtra_step t _ hInv.2 _ hmem'⟩)
+    (fun _ _ _ => rfl) (fun _ hle hInv => ⟨hInv.1.mono hle, hInv.2⟩) (fun _ => A) (fun _ => hq')
+  rw [habs]; dsimp only [simDeliverForgeClampSan, simDeliverForgeInitImpl, P]
   simp only [bind_assoc, pure_bind]
-  refine bind_congr fun pqrKey => ?_
-  rw [StateT.run'_eq, map_eq_bind_pure_comp, Function.comp_def]
+  exact bind_congr fun _ => by rw [StateT.run'_eq, map_eq_bind_pure_comp, Function.comp_def]; rfl
 
 theorem simDeliverForgeProgOfStep_eval_sanQ {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
     [SampleableType Pt]
@@ -704,8 +514,7 @@ theorem simDeliverForgeProgOfStep_eval_sanQ {ℓ : ℕ} {Pt : Type} [DecidableEq
       [dfFullT ℓ Pt, smQT (ℓ := ℓ) (Pt := Pt)]
       (.prod (smRT (ℓ := ℓ) (Pt := Pt) GhostStT) (dfFullT ℓ Pt)))
     (hstep : ∀ t (s_raw : (dfFullT ℓ Pt).denote),
-      SimCStateBounded q (dfFullDec s_raw).1 →
-      (dfFullDec s_raw).2.length ≤ q →
+      SimCStateBounded q (dfFullDec s_raw).1 → (dfFullDec s_raw).2.length ≤ q →
       Extra (dfFullDec s_raw).1 →
       (Prod.map id (dfFullDec (ℓ := ℓ) (Pt := Pt)) <$>
         ((handlerImpl (C := e2eSessionCodec ℓ Pt) step (.inr t)).run s_raw)) =

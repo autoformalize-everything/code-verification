@@ -13,18 +13,7 @@ public import Computational.Proofs.WordRAM.Compile.MacroExt  -- proof-setup: all
 public import Computational.Proofs.WordRAM.Compile.Templates.ListSearch  -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Compile.Templates.ListMap  -- proof-setup: allow-public-import
 
-/-!
-# Concrete loop base `ExtCode` and `ExtOK` of its macro extension (`LoopBaseExt`)
-
-Untrusted. Port of the loop half of bf4 `ExtAssemble` (`mkExtCode` / `concreteListMap`):
-
-* `loopBase O`: `findB` / `anyB` from `Templates.ListSearch`, `mapB` / `foldrB` from
-  `Templates.ListMap`; its `.op` hole is a placeholder (every consumer goes through
-  `macroExtCode`, which overrides it).
-* `macroLoopExtOK`: `ExtOK w M enc B (macroExtCode (loopBase O) I)` for any macro table
-  `I : (o : O.Op) → MacroSpec w M enc o` and `28 ≤ B` (`findB` needs `25`, `anyB` `27`, `mapB`
-  `28`, `foldrB` `22`, `.op` `1`).
--/
+/-! # Concrete loop base `ExtCode` and `ExtOK` of its macro extension (`LoopBaseExt`) -/
 
 public section
 
@@ -33,37 +22,24 @@ set_option autoImplicit false
 namespace Computational.Proofs.WordRAM.Compile.LoopBaseExt
 
 open _root_.MainSecurity (RAMMacros)
-open _root_.ReductionDsl (Sig Ty Ops)
-open Computational.Proofs.WordRAM.Compile.ExprCompile (Gen GenOK ExtCode ExtOK)
-open Computational.Proofs.WordRAM.Compile.MacroExt (MacroSpec macroExtCode gen_op)
-open Computational.Proofs.WordRAM.Compile.Templates.ListSearch (codeFindB findBLen findBReq
-  codeAnyB anyBLen anyBReq gen_findB gen_anyB)
-open Computational.Proofs.WordRAM.Compile.Templates.ListMap (codeMapB mapBLen mapBReq gen_mapB
-  codeFoldrB foldrBLen foldrBReq gen_foldrB)
-
-variable {S : Sig}
+open _root_.ReductionDsl (Sig Ops)
+open ExprCompile (ExtCode ExtOK)
+open MacroExt (MacroSpec macroExtCode gen_op)
+open Templates.ListSearch
+  (codeFindB findBLen findBReq codeAnyB anyBLen anyBReq gen_findB gen_anyB)
+open Templates.ListMap
+  (codeMapB mapBLen mapBReq gen_mapB codeFoldrB foldrBLen foldrBReq gen_foldrB)
 
 /-- Loop base `ExtCode O` (`ListSearch` + `ListMap`; placeholder `.op`). -/
-@[expose] def loopBase (O : Ops S) : ExtCode O where
-  findB := codeFindB
-  findBLen := findBLen
-  findBReq := findBReq
-  anyB := codeAnyB
-  anyBLen := anyBLen
-  anyBReq := anyBReq
-  mapB := codeMapB
-  mapBLen := mapBLen
-  mapBReq := mapBReq
-  foldrB := codeFoldrB
-  foldrBLen := foldrBLen
-  foldrBReq := foldrBReq
-  op := fun _ ga _ => ga
-  opLen := fun _ la => la
-  opReq := fun _ ra => ra
-  opX := fun _ _ => 0
+@[expose] def loopBase {S : Sig} (O : Ops S) : ExtCode O where
+  findB := codeFindB; findBLen := findBLen; findBReq := findBReq
+  anyB := codeAnyB; anyBLen := anyBLen; anyBReq := anyBReq
+  mapB := codeMapB; mapBLen := mapBLen; mapBReq := mapBReq
+  foldrB := codeFoldrB; foldrBLen := foldrBLen; foldrBReq := foldrBReq
+  op _ ga _ := ga; opLen _ la := la; opReq _ ra := ra; opX _ _ := 0
 
-/-- **`ExtOK` of the macro extension of `loopBase`** at any `28 ≤ B`. -/
-theorem macroLoopExtOK {O : Ops S} {w B : Nat} {M : RAMMacros}
+/-- `ExtOK` of the macro extension of `loopBase` at any `28 ≤ B`. -/
+theorem macroLoopExtOK {S : Sig} {O : Ops S} {w B : Nat} {M : RAMMacros}
     {enc : (b : S.Base) → S.den b → List Bool} (I : (o : O.Op) → MacroSpec w M enc o)
     (hB : 28 ≤ B) : ExtOK w M enc B (macroExtCode (loopBase O) I) where
   findB_ok K l q _ _ _ _ _ _ _ _ hl hq := gen_findB K l q hl hq (by omega)

@@ -431,99 +431,73 @@ private theorem protoAddr_three_writes_bounds {N D : Nat}
     let s3 := stringWriteSlotsNeed c2 (N + 1) D
     c1 ≤ MAX_MALLOC_REQ ∧ c2 ≤ MAX_MALLOC_REQ ∧ c3 ≤ MAX_MALLOC_REQ ∧
     p1 + p2 + p3 ≤ 4241000 ∧ s1 + s2 + s3 ≤ 68 := by
+  have hfit : ∀ cap len add, add ≤ cap - len →
+      stringWriteNewCap cap len add = cap ∧ stringWritePhysNeed cap len add = 0 ∧
+      stringWriteSlotsNeed cap len add = 0 := fun cap len add h => by
+    simp [stringWriteNewCap, stringWritePhysNeed, stringWriteSlotsNeed, h]
   dsimp only
   by_cases hN0 : N = 0
   · subst hN0
-    have hc1 : stringWriteNewCap 0 0 0 = 0 := by decide
-    have hp1 : stringWritePhysNeed 0 0 0 = 0 := by decide
-    have hs1 : stringWriteSlotsNeed 0 0 0 = 0 := by decide
-    have hc2 : stringWriteNewCap 0 0 1 = 8 := by decide
+    have ⟨hc3, hp3, hs3⟩ := hfit 8 1 D (by omega)
     have hp2 : stringWritePhysNeed 0 0 1 ≤ 2120500 := by
-      change mallocPhysCost 8 ≤ 2120500; exact mallocPhysCost_le_2120500 (by decide)
-    have hs2 : stringWriteSlotsNeed 0 0 1 ≤ 32 := mallocSlotsCost_le_32 8
-    have hfit3 : D ≤ 8 - (0 + 1) := by omega
-    have hc3 : stringWriteNewCap 8 (0 + 1) D = 8 := by simp [stringWriteNewCap, hfit3]
-    have hp3 : stringWritePhysNeed 8 (0 + 1) D = 0 := by simp [stringWritePhysNeed, hfit3]
-    have hs3 : stringWriteSlotsNeed 8 (0 + 1) D = 0 := by simp [stringWriteSlotsNeed, hfit3]
-    rw [hc1, hp1, hs1, hc2, hc3, hp3, hs3]
+      simp only [stringWritePhysNeed, show ¬(1 ≤ 0 - 0) by decide, show rawVecGrowCap 0 1 = 8 by decide,
+        ↓reduceIte, Nat.zero_add]
+      exact mallocPhysCost_le_2120500 (by decide)
+    have hs2 : stringWriteSlotsNeed 0 0 1 ≤ 32 := by
+      simp only [stringWriteSlotsNeed, show ¬(1 ≤ 0 - 0) by decide, show rawVecGrowCap 0 1 = 8 by decide,
+        ↓reduceIte, Nat.zero_add]
+      exact mallocSlotsCost_le_32 8
+    simp only [show stringWriteNewCap 0 0 0 = 0 by decide,
+      show stringWritePhysNeed 0 0 0 = 0 by decide, show stringWriteSlotsNeed 0 0 0 = 0 by decide,
+      show stringWriteNewCap 0 0 1 = 8 by decide, Nat.zero_add, hc3, hp3, hs3]
     exact ⟨by decide, by dsimp [MAX_MALLOC_REQ]; decide, by dsimp [MAX_MALLOC_REQ]; decide,
       by omega, by omega⟩
-  · by_cases hN7 : N ≤ 7
-    · have hnf1 : ¬ (N ≤ 0 - 0) := by omega
-      have hge8 := rawVecGrowCap_ge_eight (oldCap := 0) (reqCap := N)
-      have hle8 := rawVecGrowCap_le_of_bounds (oldCap := 0) (reqCap := N) (bound := 8)
-        (by omega) (by decide) (by decide)
-      have hrg1 : rawVecGrowCap 0 N = 8 := by omega
-      have hc1 : stringWriteNewCap 0 0 N = 8 := by
-        simp only [stringWriteNewCap, hnf1, ↓reduceIte, Nat.zero_add, hrg1]
+  · have hnf1 : ¬ (N ≤ 0 - 0) := by omega
+    by_cases hN7 : N ≤ 7
+    · have hrg1 : rawVecGrowCap 0 N = 8 := by
+        have := rawVecGrowCap_ge_eight (oldCap := 0) (reqCap := N)
+        have := rawVecGrowCap_le_of_bounds (oldCap := 0) (reqCap := N) (bound := 8) (by omega) (by decide) (by decide)
+        omega
+      have hc1 : stringWriteNewCap 0 0 N = 8 := by simp [stringWriteNewCap, hN0, hrg1]
       have hp1 : stringWritePhysNeed 0 0 N ≤ 2120500 := by
-        simp only [stringWritePhysNeed, hnf1, ↓reduceIte, Nat.zero_add, hrg1]
-        exact mallocPhysCost_le_2120500 (by decide)
+        simp only [stringWritePhysNeed, hnf1, ↓reduceIte, Nat.zero_add, hrg1]; exact mallocPhysCost_le_2120500 (by decide)
       have hs1 : stringWriteSlotsNeed 0 0 N ≤ 32 := by
-        simp only [stringWriteSlotsNeed, hnf1, ↓reduceIte, Nat.zero_add, hrg1]
-        exact mallocSlotsCost_le_32 8
-      rw [hc1]
-      have hfit2 : 1 ≤ 8 - N := by omega
-      have hc2 : stringWriteNewCap 8 N 1 = 8 := by simp [stringWriteNewCap, hfit2]
-      have hp2 : stringWritePhysNeed 8 N 1 = 0 := by simp [stringWritePhysNeed, hfit2]
-      have hs2 : stringWriteSlotsNeed 8 N 1 = 0 := by simp [stringWriteSlotsNeed, hfit2]
-      rw [hc2, hp2, hs2]
-      have hc3_16 : stringWriteNewCap 8 (N + 1) D ≤ 16 := by
+        simp only [stringWriteSlotsNeed, hnf1, ↓reduceIte, Nat.zero_add, hrg1]; exact mallocSlotsCost_le_32 8
+      have ⟨hc2, hp2, hs2⟩ := hfit 8 N 1 (by omega)
+      rw [hc1, hc2, hp2, hs2]
+      have hstep3 : stringWriteNewCap 8 (N + 1) D ≤ 16 ∧
+          stringWritePhysNeed 8 (N + 1) D ≤ 2120500 ∧ stringWriteSlotsNeed 8 (N + 1) D ≤ 36 := by
         by_cases hf : D ≤ 8 - (N + 1)
-        · simp only [stringWriteNewCap, hf, ↓reduceIte]; decide
-        · simp only [stringWriteNewCap, hf, ↓reduceIte]
-          exact rawVecGrowCap_le_of_bounds (by omega) (by decide) (by decide)
-      have hp3 : stringWritePhysNeed 8 (N + 1) D ≤ 2120500 := by
-        by_cases hf : D ≤ 8 - (N + 1)
-        · simp only [stringWritePhysNeed, hf, ↓reduceIte]; decide
-        · have hg : rawVecGrowCap 8 ((N + 1) + D) ≤ 16 := by
-            simpa only [stringWriteNewCap, hf, ↓reduceIte] using hc3_16
-          simp only [stringWritePhysNeed, hf, (by decide : (8 : Nat) ≠ 0), ↓reduceIte]
-          exact reallocPhysCost_le_2120500 (Nat.le_trans hg (by decide))
-      have hs3 : stringWriteSlotsNeed 8 (N + 1) D ≤ 36 := by
-        by_cases hf : D ≤ 8 - (N + 1)
-        · simp only [stringWriteSlotsNeed, hf, ↓reduceIte]; decide
-        · simp only [stringWriteSlotsNeed, hf, (by decide : (8 : Nat) ≠ 0), ↓reduceIte]
-          exact reallocSlotsCost_le_36 _
+        · have ⟨a, b, c⟩ := hfit 8 (N + 1) D hf; omega
+        · have hg := rawVecGrowCap_le_of_bounds (oldCap := 8) (reqCap := N + 1 + D) (bound := 16)
+            (by omega) (by decide) (by decide)
+          simp only [stringWriteNewCap, stringWritePhysNeed, stringWriteSlotsNeed, hf,
+            (by decide : (8 : Nat) ≠ 0), ↓reduceIte]
+          exact ⟨hg, reallocPhysCost_le_2120500 (Nat.le_trans hg (by decide)), reallocSlotsCost_le_36 _⟩
       exact ⟨by dsimp [MAX_MALLOC_REQ]; decide, by dsimp [MAX_MALLOC_REQ]; decide,
-        Nat.le_trans hc3_16 (by dsimp [MAX_MALLOC_REQ]; decide), by omega, by omega⟩
-    · have hnf1 : ¬ (N ≤ 0 - 0) := by omega
-      have hgeN := rawVecGrowCap_ge_req 0 N
-      have hleN := rawVecGrowCap_le_of_bounds (oldCap := 0) (reqCap := N) (bound := N)
-        (by omega) (by omega) (by omega)
-      have hrg1 : rawVecGrowCap 0 N = N := by omega
-      have hc1 : stringWriteNewCap 0 0 N = N := by
-        simp only [stringWriteNewCap, hnf1, ↓reduceIte, Nat.zero_add, hrg1]
+        Nat.le_trans hstep3.1 (by dsimp [MAX_MALLOC_REQ]; decide), by omega, by omega⟩
+    · have hrg1 : rawVecGrowCap 0 N = N := by
+        have := rawVecGrowCap_ge_req 0 N
+        have := rawVecGrowCap_le_of_bounds (oldCap := 0) (reqCap := N) (bound := N) (by omega) (by omega) (by omega)
+        omega
+      have hc1 : stringWriteNewCap 0 0 N = N := by simp [stringWriteNewCap, hN0, hrg1]
       have hp1 : stringWritePhysNeed 0 0 N ≤ 2120500 := by
-        simp only [stringWritePhysNeed, hnf1, ↓reduceIte, Nat.zero_add, hrg1]
-        exact mallocPhysCost_le_2120500 (by omega)
+        simp only [stringWritePhysNeed, hnf1, ↓reduceIte, Nat.zero_add, hrg1]; exact mallocPhysCost_le_2120500 (by omega)
       have hs1 : stringWriteSlotsNeed 0 0 N ≤ 32 := by
-        simp only [stringWriteSlotsNeed, hnf1, ↓reduceIte, Nat.zero_add, hrg1]
-        exact mallocSlotsCost_le_32 N
-      rw [hc1]
+        simp only [stringWriteSlotsNeed, hnf1, ↓reduceIte, Nat.zero_add, hrg1]; exact mallocSlotsCost_le_32 N
       have hnf2 : ¬ (1 ≤ N - N) := by omega
       have hnz : N ≠ 0 := by omega
-      have hge2N := rawVecGrowCap_ge_double N (N + 1)
-      have hle2N := rawVecGrowCap_le_of_bounds (oldCap := N) (reqCap := N + 1) (bound := 2 * N)
-        (by omega) (by omega) (by omega)
-      have hrg2 : rawVecGrowCap N (N + 1) = 2 * N := by omega
-      have hc2 : stringWriteNewCap N N 1 = 2 * N := by
-        simp only [stringWriteNewCap, hnf2, ↓reduceIte, hrg2]
+      have hrg2 : rawVecGrowCap N (N + 1) = 2 * N := by
+        have := rawVecGrowCap_ge_double N (N + 1)
+        have := rawVecGrowCap_le_of_bounds (oldCap := N) (reqCap := N + 1) (bound := 2 * N) (by omega) (by omega) (by omega)
+        omega
+      have hc2 : stringWriteNewCap N N 1 = 2 * N := by simp [stringWriteNewCap, hrg2]
       have hp2 : stringWritePhysNeed N N 1 ≤ 2120500 := by
-        simp only [stringWritePhysNeed, hnf2, hnz, ↓reduceIte, hrg2]
-        exact reallocPhysCost_le_2120500 (by omega)
+        simp only [stringWritePhysNeed, hnf2, hnz, ↓reduceIte, hrg2]; exact reallocPhysCost_le_2120500 (by omega)
       have hs2 : stringWriteSlotsNeed N N 1 ≤ 36 := by
-        simp only [stringWriteSlotsNeed, hnf2, hnz, ↓reduceIte]
-        exact reallocSlotsCost_le_36 _
-      rw [hc2]
-      have hfit3 : D ≤ 2 * N - (N + 1) := by omega
-      have hc3 : stringWriteNewCap (2 * N) (N + 1) D = 2 * N := by
-        simp only [stringWriteNewCap, hfit3, ↓reduceIte]
-      have hp3 : stringWritePhysNeed (2 * N) (N + 1) D = 0 := by
-        simp only [stringWritePhysNeed, hfit3, ↓reduceIte]
-      have hs3 : stringWriteSlotsNeed (2 * N) (N + 1) D = 0 := by
-        simp only [stringWriteSlotsNeed, hfit3, ↓reduceIte]
-      rw [hc3, hp3, hs3]
+        simp only [stringWriteSlotsNeed, hnf2, hnz, ↓reduceIte]; exact reallocSlotsCost_le_36 _
+      have ⟨hc3, hp3, hs3⟩ := hfit (2 * N) (N + 1) D (by omega)
+      rw [hc1, hc2, hc3, hp3, hs3]
       exact ⟨by dsimp [MAX_MALLOC_REQ]; omega, by dsimp [MAX_MALLOC_REQ]; omega,
         by dsimp [MAX_MALLOC_REQ]; omega, by omega, by omega⟩
 

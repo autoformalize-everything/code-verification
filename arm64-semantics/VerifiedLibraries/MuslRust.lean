@@ -14,11 +14,13 @@ public import VerifiedLibraries.MuslRust.Proofs.Contracts
 public import VerifiedLibraries.MuslRust.Proofs.VmaContracts
 public import VerifiedLibraries.MuslRust.Proofs.Pure.Auxv
 public import VerifiedLibraries.MuslRust.Proofs.Pure.Mem
+public import VerifiedLibraries.MuslRust.Proofs.Pure.Mycroft
 public import VerifiedLibraries.MuslRust.Proofs.Pure.Tls
 public import VerifiedLibraries.MuslRust.Proofs.Leaves.Abort
 public import VerifiedLibraries.MuslRust.Proofs.Leaves.ErrnoLocation
 public import VerifiedLibraries.MuslRust.Proofs.Leaves.Getauxval
 public import VerifiedLibraries.MuslRust.Proofs.Leaves.Lock
+public import VerifiedLibraries.MuslRust.Proofs.Leaves.Memcmp
 public import VerifiedLibraries.MuslRust.Proofs.Leaves.MemcpyBase
 public import VerifiedLibraries.MuslRust.Proofs.Leaves.Memcpy
 public import VerifiedLibraries.MuslRust.Proofs.Leaves.MemmoveBase
@@ -36,6 +38,7 @@ public import VerifiedLibraries.MuslRust.Proofs.Leaves.SigactionLibc
 public import VerifiedLibraries.MuslRust.Proofs.Leaves.SigactionLibcSpecs
 public import VerifiedLibraries.MuslRust.Proofs.Leaves.SigactionWrapper
 public import VerifiedLibraries.MuslRust.Proofs.Leaves.Sigaltstack
+public import VerifiedLibraries.MuslRust.Proofs.Leaves.Strlen
 public import VerifiedLibraries.MuslRust.Proofs.Leaves.SyscallCp
 public import VerifiedLibraries.MuslRust.Proofs.Leaves.SyscallRet
 public import VerifiedLibraries.MuslRust.Proofs.Leaves.Sysconf
@@ -50,6 +53,7 @@ public import VerifiedLibraries.MuslRust.Proofs.Startup.Exit
 public import VerifiedLibraries.MuslRust.Proofs.Startup.InitDummy
 public import VerifiedLibraries.MuslRust.Proofs.Startup.InitLibcTail
 public import VerifiedLibraries.MuslRust.Proofs.Startup.InitLibc
+public import VerifiedLibraries.MuslRust.Proofs.Startup.InitLibcParam
 public import VerifiedLibraries.MuslRust.Proofs.Startup.InitTp
 public import VerifiedLibraries.MuslRust.Proofs.Startup.LibcStartInit
 public import VerifiedLibraries.MuslRust.Proofs.Startup.LibcStartMain
@@ -57,9 +61,92 @@ public import VerifiedLibraries.MuslRust.Proofs.Startup.SetThreadArea
 public import VerifiedLibraries.MuslRust.Proofs.Startup.Start
 public import VerifiedLibraries.MuslRust.Proofs.Startup.StaticInitTlsTail
 public import VerifiedLibraries.MuslRust.Proofs.Startup.StaticInitTls
+public import VerifiedLibraries.MuslRust.Proofs.Startup.StaticInitTlsParamTail
+public import VerifiedLibraries.MuslRust.Proofs.Startup.StaticInitTlsParam
 public import VerifiedLibraries.MuslRust.Proofs.Startup.StdioExit
 public import VerifiedLibraries.MuslRust.Proofs.Startup.UnderExit
 public import VerifiedLibraries.MuslRust.Proofs.Startup.ExecveBridge
+public import VerifiedLibraries.MuslRust.Proofs.Strings.StrBasic
+public import VerifiedLibraries.MuslRust.Proofs.Strings.StrSpanPure
+public import VerifiedLibraries.MuslRust.Proofs.Strings.StrSpan
+public import VerifiedLibraries.MuslRust.Proofs.Strings.StrCspn
+public import VerifiedLibraries.MuslRust.Proofs.Strings.StrSwar
+public import VerifiedLibraries.MuslRust.Proofs.Strings.StrWrappers
+public import VerifiedLibraries.MuslRust.Proofs.Pthread.PthreadBasic
+public import VerifiedLibraries.MuslRust.Proofs.Pthread.AttrGetters
+public import VerifiedLibraries.MuslRust.Proofs.Pthread.GetattrNp
+public import VerifiedLibraries.MuslRust.Proofs.Syscalls.IoSyscalls
+public import VerifiedLibraries.MuslRust.Proofs.Syscalls.FsSyscalls
+public import VerifiedLibraries.MuslRust.Proofs.Stdio.FileInv
+public import VerifiedLibraries.MuslRust.Proofs.Stdio.StdioBasic
+public import VerifiedLibraries.MuslRust.Proofs.Stdio.StdioLockExtra
+public import VerifiedLibraries.MuslRust.Proofs.Stdio.StdioBuffer
+public import VerifiedLibraries.MuslRust.Proofs.Stdio.StdioCallocProcfd
+public import VerifiedLibraries.MuslRust.Proofs.Stdio.StdioFread
+public import VerifiedLibraries.MuslRust.Proofs.Stdio.StdioFseekSn
+public import VerifiedLibraries.MuslRust.Proofs.Stdio.StdioFwritex
+public import VerifiedLibraries.MuslRust.Proofs.Stdio.StdioOpenClose
+public import VerifiedLibraries.MuslRust.Proofs.Stdio.StdioPutc
+public import VerifiedLibraries.MuslRust.Proofs.Stdio.StdioAccess
+public import VerifiedLibraries.MuslRust.Proofs.Stdio.PrintfWrappers
+public import VerifiedLibraries.MuslRust.Proofs.Stdio.PrintfPadVfprintf
+public import VerifiedLibraries.MuslRust.Proofs.Stdio.PrintfPopArg
+public import VerifiedLibraries.MuslRust.Proofs.F128.F128Pure
+public import VerifiedLibraries.MuslRust.Proofs.F128.F128Cmp
+public import VerifiedLibraries.MuslRust.Proofs.F128.F128Conv
+public import VerifiedLibraries.MuslRust.Proofs.F128.F128Extend
+public import VerifiedLibraries.MuslRust.Proofs.F128.F128TruncPure
+public import VerifiedLibraries.MuslRust.Proofs.F128.F128TruncD
+public import VerifiedLibraries.MuslRust.Proofs.F128.F128TruncS
+public import VerifiedLibraries.MuslRust.Proofs.F128.F128Trunc
+public import VerifiedLibraries.MuslRust.Proofs.F128.F128Math
+public import VerifiedLibraries.MuslRust.Proofs.Scan.ScanExp
+public import VerifiedLibraries.MuslRust.Proofs.Scan.ScanIntPure
+public import VerifiedLibraries.MuslRust.Proofs.Scan.ScanInt
+public import VerifiedLibraries.MuslRust.Proofs.Scan.ScanWrappers
+public import VerifiedLibraries.MuslRust.Proofs.Locale.LocaleC
+public import VerifiedLibraries.MuslRust.Proofs.Locale.WcharC
+public import VerifiedLibraries.MuslRust.Proofs.Locale.LocaleEnv
+public import VerifiedLibraries.MuslRust.Proofs.Locale.LocaleGetPure
+public import VerifiedLibraries.MuslRust.Proofs.Locale.LocaleGet
+public import VerifiedLibraries.MuslRust.Proofs.Locale.LocaleSetPure
+public import VerifiedLibraries.MuslRust.Proofs.Locale.LocaleSet
+public import VerifiedLibraries.MuslRust.Proofs.Locale.MoLookup
+public import VerifiedLibraries.MuslRust.Proofs.Floatscan.ScanFloatPure
+public import VerifiedLibraries.MuslRust.Proofs.Floatscan.FloatscanHex
+public import VerifiedLibraries.MuslRust.Proofs.Floatscan.FloatscanHexParse
+public import VerifiedLibraries.MuslRust.Proofs.Floatscan.DecfloatPure
+public import VerifiedLibraries.MuslRust.Proofs.Floatscan.DecfloatShiftLeftPure
+public import VerifiedLibraries.MuslRust.Proofs.Floatscan.DecfloatShiftRightPure
+public import VerifiedLibraries.MuslRust.Proofs.Floatscan.DecfloatRoundBase
+public import VerifiedLibraries.MuslRust.Proofs.Floatscan.DecfloatRound
+public import VerifiedLibraries.MuslRust.Proofs.Floatscan.DecfloatShiftRight
+public import VerifiedLibraries.MuslRust.Proofs.Floatscan.DecfloatShiftLeft
+public import VerifiedLibraries.MuslRust.Proofs.Floatscan.DecfloatShift
+public import VerifiedLibraries.MuslRust.Proofs.Floatscan.DecfloatAfterExp
+public import VerifiedLibraries.MuslRust.Proofs.Floatscan.DecfloatParse
+public import VerifiedLibraries.MuslRust.Proofs.Floatscan.DecfloatPost
+public import VerifiedLibraries.MuslRust.Proofs.Floatscan.DecfloatPureBridge
+public import VerifiedLibraries.MuslRust.Proofs.Floatscan.Decfloat
+public import VerifiedLibraries.MuslRust.Proofs.Floatscan.Floatscan
+public import VerifiedLibraries.MuslRust.Proofs.Floatscan.Strtod
+public import VerifiedLibraries.MuslRust.Proofs.PrintfEngine.Types
+public import VerifiedLibraries.MuslRust.Proofs.PrintfEngine.Pure
+public import VerifiedLibraries.MuslRust.Proofs.PrintfEngine.Plan
+public import VerifiedLibraries.MuslRust.Proofs.PrintfEngine.Atoms
+public import VerifiedLibraries.MuslRust.Proofs.PrintfEngine.ParseFormat
+public import VerifiedLibraries.MuslRust.Proofs.PrintfEngine.ParseDfa
+public import VerifiedLibraries.MuslRust.Proofs.PrintfEngine.ScanChunk
+public import VerifiedLibraries.MuslRust.Proofs.PrintfEngine.ParseWidth
+public import VerifiedLibraries.MuslRust.Proofs.PrintfEngine.ParsePrecContract
+public import VerifiedLibraries.MuslRust.Proofs.PrintfEngine.OutputTail
+public import VerifiedLibraries.MuslRust.Proofs.PrintfEngine.IntTail
+public import VerifiedLibraries.MuslRust.Proofs.PrintfEngine.FormatIntLoops
+public import VerifiedLibraries.MuslRust.Proofs.PrintfEngine.FormatIntArms
+public import VerifiedLibraries.MuslRust.Proofs.PrintfEngine.FormatStrFloat
+public import VerifiedLibraries.MuslRust.Proofs.PrintfEngine.Pass1
+public import VerifiedLibraries.MuslRust.Proofs.PrintfEngine.Pass2Step
+public import VerifiedLibraries.MuslRust.Proofs.PrintfEngine.PrintfCore
 
 /-!
 # Verified Rust-Sysroot Musl Runtime Umbrella (`VerifiedLibraries.MuslRust`)
@@ -71,7 +158,7 @@ public import VerifiedLibraries.MuslRust.Proofs.Startup.ExecveBridge
   1. Re-exports all extracted `MuslRust` code/data atoms and verified leaf + startup proof modules
      (`AllocDeps`, `ExecveBridge`, CRT startup/exit, TLS/auxv initialization, stdio, memory,
      `mmap`/`mprotect`/`munmap`/`mremap`, signals, and `poll`).
-  2. Verifies `@[fn_spec]` registry completeness across all 89 `MuslRust` `CodeAtom`s via
+  2. Verifies `@[fn_spec]` registry completeness across all 104 `MuslRust` `CodeAtom`s via
      `#check_fn_specs`.
   3. Provides turnkey `MuslRustLeavesPlacement` and `MuslRustLeavesCtx` bundles for downstream
      Rust `std` and binary linking proofs.
@@ -81,7 +168,7 @@ public import VerifiedLibraries.MuslRust.Proofs.Startup.ExecveBridge
 
 set_option autoImplicit false
 
--- Verify `@[fn_spec]` coverage across all 98 `MuslRust` code atoms.
+-- Verify `@[fn_spec]` coverage across all 104 `MuslRust` code atoms.
 -- Ignored external/unreached targets:
 --   * `"main"`: caller-supplied binary entry callback invoked by `__libc_start_main`.
 --   * `"__cxa_finalize"`, `"__deregister_frame_info"`, `"__register_frame_info"`, `"__lsysinfo"`:
@@ -95,6 +182,8 @@ set_option autoImplicit false
   VerifiedLibraries.MuslRust.abortAtom,
   VerifiedLibraries.MuslRust.abort_lock_text_s0Atom,
   VerifiedLibraries.MuslRust.abort_text_s0Atom,
+  VerifiedLibraries.MuslRust.bcmpAtom,
+  VerifiedLibraries.MuslRust.bcmp_text_s0Atom,
   VerifiedLibraries.MuslRust.block_all_sigsAtom,
   VerifiedLibraries.MuslRust.block_app_sigsAtom,
   VerifiedLibraries.MuslRust.block_text_s0Atom,
@@ -140,6 +229,8 @@ set_option autoImplicit false
   VerifiedLibraries.MuslRust.libc_text_s0Atom,
   VerifiedLibraries.MuslRust.lockAtom,
   VerifiedLibraries.MuslRust.lock_text_s0Atom,
+  VerifiedLibraries.MuslRust.memcmpAtom,
+  VerifiedLibraries.MuslRust.memcmp_text_s0Atom,
   VerifiedLibraries.MuslRust.memcpyAtom,
   VerifiedLibraries.MuslRust.memmoveAtom,
   VerifiedLibraries.MuslRust.memmove_text_s0Atom,
@@ -176,6 +267,8 @@ set_option autoImplicit false
   VerifiedLibraries.MuslRust.stderr_text_s0Atom,
   VerifiedLibraries.MuslRust.stdio_exitAtom,
   VerifiedLibraries.MuslRust.stdio_exit_text_s0Atom,
+  VerifiedLibraries.MuslRust.strlenAtom,
+  VerifiedLibraries.MuslRust.strlen_text_s0Atom,
   VerifiedLibraries.MuslRust.syscallAtom,
   VerifiedLibraries.MuslRust.syscall_cpAtom,
   VerifiedLibraries.MuslRust.syscall_cp_cAtom,
@@ -192,12 +285,9 @@ set_option autoImplicit false
   VerifiedLibraries.MuslRust.write_text_s0Atom
 ] ignoring [
   "main",
-  "__cxa_finalize",
   "__deregister_frame_info",
   "__register_frame_info",
   "__lsysinfo",
-  "__lockfile",
-  "__unlockfile",
   "fflush",
   "__ofl_unlock",
   "getrlimit",

@@ -40,8 +40,8 @@ use crate::stock_std_audit::{MAP_COLS, MAP_HEADER};
 use anyhow::{Context, Result, bail, ensure};
 use object::read::archive::ArchiveFile;
 use object::{Object, ObjectSection, ObjectSymbol, SymbolSection};
-use rust_obj2lean::trusted_common::{SymBind, SymSection};
-use rust_obj2lean::trusted_extractor::demangle_rust_symbol;
+use elf2lean::trusted_common::{SymBind, SymSection};
+use elf2lean::trusted_extractor::demangle_rust_symbol;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 

@@ -11,6 +11,7 @@ module
 
 public import LibsignalBinary.Proofs.HookDischarge.CryptoX25519.Shared51.Math.OrderPrimality -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.HookDischarge.CryptoX25519.Shared51.Math.Birational -- proof-setup: allow-public-import
+public import LibsignalBinary.UntrustedSpecs.Crypto.X25519Defs
 
 /-!
 # Quadratic Character, Dual Complete Twist Curve $E_{\text{twist}}$, & Montgomery Dichotomy (`LibsignalBinary.Proofs.HookDischarge.CryptoX25519.Shared51.Math.Twist1`)
@@ -51,9 +52,8 @@ open LibsignalBinary.Proofs.HookDischarge.CryptoX25519.Shared51.Math.Birational 
 theorem fp_ne_of_val_ne {a b : Fp} (h : a.val ≠ b.val) : a ≠ b :=
   fun hab => h (congrArg Fp.val hab)
 
-/-- Quadratic residue predicate on `Fp` ($\mathbb{F}_{p_{25519}}$). -/
-@[expose] def FpIsSquare (a : Fp) : Prop :=
-  ∃ r : Fp, r * r = a
+export LibsignalBinary.UntrustedSpecs.Crypto.X25519 (FpIsSquare edDInv twOnCurve twAdd)
+export LibsignalBinary.UntrustedSpecs.Crypto.X25519 (twZero twNeg twNatSmul twToMontU)
 
 theorem fp_isSquare_zero : FpIsSquare 0 := ⟨0, by grind⟩
 theorem fp_isSquare_one : FpIsSquare 1 := ⟨1, by grind⟩
@@ -194,11 +194,6 @@ theorem fp_isSquare_div_of_not_isSquare {a b : Fp}
 
 /-! ## 2. Dual Twisted Edwards Constant `edDInv = fpInv edD` & Curve $E_{\text{twist}}$ -/
 
-/-- Inverse twisted Edwards curve constant $d^{-1} = -121666 / 121665 \bmod p_{25519}$ defining the
-    dual complete twisted Edwards model $-x^2 + y^2 = 1 + d^{-1} x^2 y^2$ of $E'(\mathbb{F}_p)$. -/
-@[expose] def edDInv : Nat :=
-  29203323570479832313932222820853031755424015489030106335172286495629888845891
-
 /-- $2 d^{-1} \bmod p_{25519}$ for extended point addition on $E_{\text{twist}}$. -/
 @[expose] def edDInv2 : Nat :=
   fpAdd edDInv edDInv
@@ -227,26 +222,6 @@ theorem fp_ofNat_edDInv2 : Fp.ofNat edDInv2 = 2 * Fp.ofNat edDInv := by
   simp only [Fp.ofNat_fpAdd]
   grind
 
-/-- On-curve predicate for the complete quadratic-twist Edwards curve
-    $E_{\text{twist}}(\mathbb{F}_p) : -x^2 + y^2 \equiv 1 + d^{-1} x^2 y^2 \pmod{p_{25519}}$. -/
-@[expose] def twOnCurve (P : EdPoint) : Bool :=
-  P.x < p25519 && P.y < p25519 &&
-  fpAdd (fpNeg (fpSq P.x)) (fpSq P.y) ==
-    fpAdd 1 (fpMul edDInv (fpMul (fpSq P.x) (fpSq P.y)))
-
-/-- Complete affine addition on $E_{\text{twist}}(\mathbb{F}_p)$. -/
-@[expose] def twAdd (P Q : EdPoint) : EdPoint :=
-  let x1y2 := fpMul P.x Q.y
-  let y1x2 := fpMul P.y Q.x
-  let y1y2 := fpMul P.y Q.y
-  let x1x2 := fpMul P.x Q.x
-  let dxxyy := fpMul edDInv (fpMul x1x2 y1y2)
-  let x3 := fpMul (fpAdd x1y2 y1x2) (fpInv (fpAdd 1 dxxyy))
-  let y3 := fpMul (fpAdd y1y2 x1x2) (fpInv (fpSub 1 dxxyy))
-  ⟨x3, y3⟩
-
-abbrev twZero : EdPoint := edZero
-abbrev twNeg (P : EdPoint) : EdPoint := edNeg P
 @[expose] def twSub (P Q : EdPoint) : EdPoint := twAdd P (twNeg Q)
 
 /-- Complete extended twisted Edwards addition on $E_{\text{twist}}(\mathbb{F}_p)$. -/
@@ -273,11 +248,6 @@ abbrev twNeg (P : EdPoint) : EdPoint := edNeg P
 /-- Fast 256-bit scalar multiplication on $E_{\text{twist}}(\mathbb{F}_p)$. -/
 @[expose] def twSmul (n : Nat) (P : EdPoint) : EdPoint :=
   edExtToAffine (twExtSmulLoop 256 n (edExtOfAffine P) edExtZero)
-
-/-- Unary Peano scalar multiplication on $E_{\text{twist}}(\mathbb{F}_p)$. -/
-@[expose] def twNatSmul : Nat → EdPoint → EdPoint
-  | 0, _ => twZero
-  | n + 1, P => twAdd P (twNatSmul n P)
 
 /-! ## 3. Completeness, Abelian Group Laws, & `twSmul_eq_twNatSmul` on $E_{\text{twist}}$ -/
 
@@ -764,11 +734,6 @@ theorem twSmul_eq_twNatSmul {n : Nat} {P : EdPoint}
       twZero_twAdd (twOnCurve_twNatSmul n hP)]
 
 /-! ## 4. Montgomery $u$-Coordinate Dichotomy ($E(\mathbb{F}_p)$ vs $E_{\text{twist}}(\mathbb{F}_p)$) -/
-
-/-- Birational Kummer map $u = (y + 1) \cdot (y - 1)^{-1} \bmod p_{25519}$ from $E_{\text{twist}}(\mathbb{F}_p)$
-    (maps both $(0, 1)$ and $(0, p - 1)$ to $0$). -/
-@[expose] def twToMontU (P : EdPoint) : Nat :=
-  fpMul (fpAdd P.y 1) (fpInv (fpSub P.y 1))
 
 theorem twToMontU_lt (P : EdPoint) : twToMontU P < p25519 := fpMul_lt _ _
 

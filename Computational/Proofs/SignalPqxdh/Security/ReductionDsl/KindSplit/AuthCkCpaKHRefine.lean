@@ -158,21 +158,21 @@ private theorem shadowArmC_lift {ι : Type} {T : OracleSpec.{0, 0} ι} {I : Ifac
     (φ : QueryImpl T (OracleComp T)) (P : Primitives)
     {a σR R Q : Ty pqAtomicSig}
     (idealS : σR.denote → List idealAuthSessionTy.denote)
+    (lift : σR.denote → (Ty.prod σR shA).denote)
+    (hLift : ∀ s, lift s = (s, embedVal idealShadowTy (shOf P (idealS s))))
     (arm : Comp pqAtomicOps I [a, σR, Q] (.prod R σR))
     (xv : a.denote) (sR : σR.denote) (qv : Q.denote)
     (hPres : ∀ p ∈ support (arm.eval (.cons xv (.cons sR (.cons qv .nil)))),
       idealS p.2 = idealS sR) :
-    let lift := fun s : σR.denote => (s, embedVal idealShadowTy (shOf P (idealS s)))
     Prod.map id lift <$> simulateQ φ (arm.eval (.cons xv (.cons sR (.cons qv .nil)))) =
       simulateQ φ ((shadowArmC arm).eval (.cons xv (.cons (lift sR) (.cons qv .nil)))) := by
-  intro lift
-  rw [shadowArmC_eval, simulateQ_map, ← simulateQ_map, ← simulateQ_map]
+  rw [hLift sR, shadowArmC_eval, simulateQ_map, ← simulateQ_map, ← simulateQ_map]
   refine congrArg (simulateQ φ) ?_
   rw [map_eq_bind_pure_comp, map_eq_bind_pure_comp]
   refine bind_congr_support _ _ _ fun p hp => ?_
   rcases p with ⟨r, s⟩
-  dsimp only [Function.comp_apply, Prod.map, id_eq, lift]
-  rw [hPres (r, s) hp]
+  dsimp only [Function.comp_apply, Prod.map, id_eq]
+  rw [hLift s, hPres (r, s) hp]
 
 private theorem shadowBindC_lift {ι : Type} {T : OracleSpec.{0, 0} ι} {I : Iface pqAtomicSig T}
     (φ : QueryImpl T (OracleComp T)) (P : Primitives)
@@ -334,46 +334,88 @@ private theorem dispatchAuthQ_lift_eq {ι : Type} {T : OracleSpec.{0, 0} ι}
     {I : Iface pqAtomicSig T} {S : Setup} {σR σH outR outH : Ty pqAtomicSig}
     (φ : QueryImpl T (OracleComp T)) (liftOut : outR.denote → outH.denote)
     (sR : σR.denote) (sH : σH.denote) (t : AuthQuery S)
-    (a1 a2 : Comp pqAtomicOps I [.nat, σR, (authCodec S).Q] outR)
-    (a3 : Comp pqAtomicOps I [.prod .nat .nat, σR, (authCodec S).Q] outR)
-    (a4 : Comp pqAtomicOps I [.prod .nat (.prod .nat .nat), σR, (authCodec S).Q] outR)
-    (a5 a6 : Comp pqAtomicOps I [authSendQAtomicTy, σR, (authCodec S).Q] outR)
-    (a7 a8 : Comp pqAtomicOps I [authRecvQAtomicTy, σR, (authCodec S).Q] outR)
-    (a9 : Comp pqAtomicOps I [PB 192, σR, (authCodec S).Q] outR)
-    (a10 : Comp pqAtomicOps I [.prod (PB 32) (PB 32), σR, (authCodec S).Q] outR)
-    (a11 : Comp pqAtomicOps I [.unit, σR, (authCodec S).Q] outR)
-    (a12 : Comp pqAtomicOps I [PB 32, σR, (authCodec S).Q] outR)
-    (a1' a2' : Comp pqAtomicOps I [.nat, σH, (authCodec S).Q] outH)
-    (a3' : Comp pqAtomicOps I [.prod .nat .nat, σH, (authCodec S).Q] outH)
-    (a4' : Comp pqAtomicOps I [.prod .nat (.prod .nat .nat), σH, (authCodec S).Q] outH)
-    (a5' a6' : Comp pqAtomicOps I [authSendQAtomicTy, σH, (authCodec S).Q] outH)
-    (a7' a8' : Comp pqAtomicOps I [authRecvQAtomicTy, σH, (authCodec S).Q] outH)
-    (a9' : Comp pqAtomicOps I [PB 192, σH, (authCodec S).Q] outH)
-    (a10' : Comp pqAtomicOps I [.prod (PB 32) (PB 32), σH, (authCodec S).Q] outH)
-    (a11' : Comp pqAtomicOps I [.unit, σH, (authCodec S).Q] outH)
-    (a12' : Comp pqAtomicOps I [PB 32, σH, (authCodec S).Q] outH)
-    (hGoal :
-      liftOut <$> simulateQ φ
-        (dispatchAuthQEval (.cons sR (.cons ((authCodec S).qenc t) .nil)) t
-          a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12) =
-      simulateQ φ
-        (dispatchAuthQEval (.cons sH (.cons ((authCodec S).qenc t) .nil)) t
-          a1' a2' a3' a4' a5' a6' a7' a8' a9' a10' a11' a12')) :
+    {a1 a2 : Comp pqAtomicOps I [.nat, σR, (authCodec S).Q] outR}
+    {a3 : Comp pqAtomicOps I [.prod .nat .nat, σR, (authCodec S).Q] outR}
+    {a4 : Comp pqAtomicOps I [.prod .nat (.prod .nat .nat), σR, (authCodec S).Q] outR}
+    {a5 a6 : Comp pqAtomicOps I [authSendQAtomicTy, σR, (authCodec S).Q] outR}
+    {a7 a8 : Comp pqAtomicOps I [authRecvQAtomicTy, σR, (authCodec S).Q] outR}
+    {a9 : Comp pqAtomicOps I [PB 192, σR, (authCodec S).Q] outR}
+    {a10 : Comp pqAtomicOps I [.prod (PB 32) (PB 32), σR, (authCodec S).Q] outR}
+    {a11 : Comp pqAtomicOps I [.unit, σR, (authCodec S).Q] outR}
+    {a12 : Comp pqAtomicOps I [PB 32, σR, (authCodec S).Q] outR}
+    {a1' a2' : Comp pqAtomicOps I [.nat, σH, (authCodec S).Q] outH}
+    {a3' : Comp pqAtomicOps I [.prod .nat .nat, σH, (authCodec S).Q] outH}
+    {a4' : Comp pqAtomicOps I [.prod .nat (.prod .nat .nat), σH, (authCodec S).Q] outH}
+    {a5' a6' : Comp pqAtomicOps I [authSendQAtomicTy, σH, (authCodec S).Q] outH}
+    {a7' a8' : Comp pqAtomicOps I [authRecvQAtomicTy, σH, (authCodec S).Q] outH}
+    {a9' : Comp pqAtomicOps I [PB 192, σH, (authCodec S).Q] outH}
+    {a10' : Comp pqAtomicOps I [.prod (PB 32) (PB 32), σH, (authCodec S).Q] outH}
+    {a11' : Comp pqAtomicOps I [.unit, σH, (authCodec S).Q] outH}
+    {a12' : Comp pqAtomicOps I [PB 32, σH, (authCodec S).Q] outH}
+    (h1 : ∀ xv qv, liftOut <$> simulateQ φ (a1.eval (.cons xv (.cons sR (.cons qv .nil)))) =
+      simulateQ φ (a1'.eval (.cons xv (.cons sH (.cons qv .nil)))))
+    (h2 : ∀ xv qv, liftOut <$> simulateQ φ (a2.eval (.cons xv (.cons sR (.cons qv .nil)))) =
+      simulateQ φ (a2'.eval (.cons xv (.cons sH (.cons qv .nil)))))
+    (h3 : ∀ xv qv, liftOut <$> simulateQ φ (a3.eval (.cons xv (.cons sR (.cons qv .nil)))) =
+      simulateQ φ (a3'.eval (.cons xv (.cons sH (.cons qv .nil)))))
+    (h4 : ∀ xv qv, liftOut <$> simulateQ φ (a4.eval (.cons xv (.cons sR (.cons qv .nil)))) =
+      simulateQ φ (a4'.eval (.cons xv (.cons sH (.cons qv .nil)))))
+    (h5 : ∀ xv qv, liftOut <$> simulateQ φ (a5.eval (.cons xv (.cons sR (.cons qv .nil)))) =
+      simulateQ φ (a5'.eval (.cons xv (.cons sH (.cons qv .nil)))))
+    (h6 : ∀ xv qv, liftOut <$> simulateQ φ (a6.eval (.cons xv (.cons sR (.cons qv .nil)))) =
+      simulateQ φ (a6'.eval (.cons xv (.cons sH (.cons qv .nil)))))
+    (h7 : ∀ xv qv, liftOut <$> simulateQ φ (a7.eval (.cons xv (.cons sR (.cons qv .nil)))) =
+      simulateQ φ (a7'.eval (.cons xv (.cons sH (.cons qv .nil)))))
+    (h8 : ∀ xv qv, liftOut <$> simulateQ φ (a8.eval (.cons xv (.cons sR (.cons qv .nil)))) =
+      simulateQ φ (a8'.eval (.cons xv (.cons sH (.cons qv .nil)))))
+    (h9 : ∀ xv qv, liftOut <$> simulateQ φ (a9.eval (.cons xv (.cons sR (.cons qv .nil)))) =
+      simulateQ φ (a9'.eval (.cons xv (.cons sH (.cons qv .nil)))))
+    (h10 : ∀ xv qv, liftOut <$> simulateQ φ (a10.eval (.cons xv (.cons sR (.cons qv .nil)))) =
+      simulateQ φ (a10'.eval (.cons xv (.cons sH (.cons qv .nil)))))
+    (h11 : ∀ xv qv, liftOut <$> simulateQ φ (a11.eval (.cons xv (.cons sR (.cons qv .nil)))) =
+      simulateQ φ (a11'.eval (.cons xv (.cons sH (.cons qv .nil)))))
+    (h12 : ∀ xv qv, liftOut <$> simulateQ φ (a12.eval (.cons xv (.cons sR (.cons qv .nil)))) =
+      simulateQ φ (a12'.eval (.cons xv (.cons sH (.cons qv .nil))))) :
     simulateQ φ (liftOut <$>
       (dispatchAuthQ (.var (.succ .zero)) a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12).eval
         (.cons sR (.cons ((authCodec S).qenc t) .nil))) =
     simulateQ φ
       ((dispatchAuthQ (.var (.succ .zero)) a1' a2' a3' a4' a5' a6' a7' a8' a9' a10' a11' a12').eval
         (.cons sH (.cons ((authCodec S).qenc t) .nil))) := by
-  have h1 := dispatchAuthQ_eval_qenc (Γ := [σR, (authCodec S).Q])
+  have hL := dispatchAuthQ_eval_qenc (Γ := [σR, (authCodec S).Q])
     (.var (.succ .zero)) (.cons sR (.cons ((authCodec S).qenc t) .nil)) t rfl
     a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12
-  have h2 := dispatchAuthQ_eval_qenc (Γ := [σH, (authCodec S).Q])
+  have hR := dispatchAuthQ_eval_qenc (Γ := [σH, (authCodec S).Q])
     (.var (.succ .zero)) (.cons sH (.cons ((authCodec S).qenc t) .nil)) t rfl
     a1' a2' a3' a4' a5' a6' a7' a8' a9' a10' a11' a12'
   rw [simulateQ_map]
-  exact (congrArg (fun m => liftOut <$> simulateQ φ m) h1).trans
-    (hGoal.trans (congrArg (simulateQ φ) h2.symm))
+  refine (congrArg (fun m => liftOut <$> simulateQ φ m) hL).trans
+    (Eq.trans ?_ (congrArg (simulateQ φ) hR.symm))
+  cases t with
+  | initPrin u =>
+    obtain ⟨xv, hD⟩ := dispatchAuthQEval_initPrin (S := S) u; rw [hD, hD]; exact h1 xv _
+  | corruptIK u =>
+    obtain ⟨xv, hD⟩ := dispatchAuthQEval_corruptIK (S := S) u; rw [hD, hD]; exact h2 xv _
+  | genSPK u j =>
+    obtain ⟨xv, hD⟩ := dispatchAuthQEval_genSPK (S := S) u j; rw [hD, hD]; exact h3 xv _
+  | genOPK k j o =>
+    obtain ⟨xv, hD⟩ := dispatchAuthQEval_genOPK (S := S) k j o; rw [hD, hD]; exact h4 xv _
+  | sendOPK u i bu m0 m1 =>
+    obtain ⟨xv, hD⟩ := dispatchAuthQEval_sendOPK (S := S) u i bu m0 m1; rw [hD, hD]; exact h5 xv _
+  | sendNoOPK u i bu m0 m1 =>
+    obtain ⟨xv, hD⟩ := dispatchAuthQEval_sendNoOPK (S := S) u i bu m0 m1; rw [hD, hD]; exact h6 xv _
+  | recvOPK k j o msg =>
+    obtain ⟨xv, hD⟩ := dispatchAuthQEval_recvOPK (S := S) k j o msg; rw [hD, hD]; exact h7 xv _
+  | recvNoOPK k j l msg =>
+    obtain ⟨xv, hD⟩ := dispatchAuthQEval_recvNoOPK (S := S) k j l msg; rw [hD, hD]; exact h8 xv _
+  | roQuery sec =>
+    obtain ⟨xv, hD⟩ := dispatchAuthQEval_roQuery (S := S) sec; rw [hD, hD]; exact h9 xv _
+  | roRootQuery rk dh =>
+    obtain ⟨xv, hD⟩ := dispatchAuthQEval_roRootQuery (S := S) rk dh; rw [hD, hD]; exact h10 xv _
+  | revealDhSecrets =>
+    obtain ⟨xv, hD⟩ := dispatchAuthQEval_revealDhSecrets (S := S); rw [hD, hD]; exact h11 xv _
+  | registerKey sk =>
+    obtain ⟨xv, hD⟩ := dispatchAuthQEval_registerKey (S := S) sk; rw [hD, hD]; exact h12 xv _
 
 private theorem shadowBindC_sync_lift {ι : Type} {T : OracleSpec.{0, 0} ι}
     {I : Iface pqAtomicSig T} (S : Setup) (φ : QueryImpl T (OracleComp T)) (P : Primitives)
@@ -1415,63 +1457,129 @@ private theorem prfCkRecvArm_lift (S : Setup) (F : AuthKindFuels) (P : Primitive
     (fun _ _ _ => ckRebuild_idealS _ _ _) _ _
     xv sR qv (ckRecv_pre_elim S F P opk xv sR qv)
 
-private theorem prfCkKindHandle_lift (S : Setup) (b : QueryBudget) (P : Primitives)
+private theorem ckBaseArmC_lift (S : Setup) (P : Primitives) {arg : Ty pqSig}
+    (step : ∀ {Γ₁ Γ₂ Δ : List (Ty pqSig)} [Ext Γ₁ Δ] [Ext Γ₂ Δ],
+      Var Γ₁ authHybridStateFixedTy → Var Γ₂ arg → Comp pqxdhOps pqPrimIface Δ RSF)
+    (hStep : ∀ (fhst : authHybridStateFixedTy.denote) (x : arg.denote)
+      (p : (authHybridStateFixedTy.prod arg).denote) (rsf : RSF.denote),
+      rsf ∈ support ((step (Γ₁ := [authHybridStateFixedTy, .prod authHybridStateFixedTy arg])
+          (Γ₂ := [arg, authHybridStateFixedTy, .prod authHybridStateFixedTy arg])
+          .zero .zero).eval (.cons x (.cons fhst (.cons p .nil)))) →
+        rsf.2.1.2.2.2 = fhst.1.2.2.2)
+    (xv : (embedTy arg).denote)
+    (sR : (Ty.prod (embedTy prfCkStTy) roBothAvlTy).denote)
+    (qv : ((authCodec S).Q).denote) :
+    Prod.map id (liftCk P) <$>
+        simulateQ (primElim0 P)
+          ((AuthCoreKArms.ckBaseArmC S step).eval (.cons xv (.cons sR (.cons qv .nil)))) =
+      simulateQ (primElim0 P)
+        ((shadowArmC (AuthCoreKArmsH.ckBaseArmC S step)).eval
+          (.cons xv (.cons (liftCk P sR) (.cons qv .nil)))) := by
+  rw [ckBaseArmC_H_eq]
+  exact shadowArmC_lift (primElim0 P) P ckIdealS (liftCk P) (fun _ => rfl) _ xv sR qv
+    (ckBaseArmC_idealS S step hStep xv sR qv)
+
+private theorem ckRoArm_lift (S : Setup) (F : AuthKindFuels) (P : Primitives)
+    (xv : (PB 192 : Ty pqAtomicSig).denote)
+    (sR : (Ty.prod (embedTy prfCkStTy) roBothAvlTy).denote)
+    (qv : ((authCodec S).Q).denote) :
+    Prod.map id (liftCk P) <$>
+        simulateQ (primElim0 P)
+          ((Comp.bind (roFixedShadowArmC aiAuthPrim F.K_cap (.pair (.snd (.snd (.snd (.fst .v1)))) (.snd .v1)) .v0)
+            (.ret (.pair (.fst .v0) (AuthCoreKArms.ckRebuildE (.fst .v2) (.snd .v0)))) :
+            Comp pqAtomicOps pqAuthPrimIface _
+              (.prod (authCodec S).R (.prod (embedTy prfCkStTy) roBothAvlTy))).eval
+            (.cons xv (.cons sR (.cons qv .nil)))) =
+      simulateQ (primElim0 P)
+        ((shadowArmC
+          (.bind (roFixedShadowArmC aiAuthPrim F.K_cap (.pair (.snd (.snd (.snd (.fst .v1)))) (.snd .v1)) .v0)
+            (.ret (.pair (.fst .v0) (AuthCoreKArmsH.ckRebuildE (.fst .v2) (.snd .v0))))) :
+          Comp pqAtomicOps pqAuthPrimIface _
+            (.prod (authCodec S).R (.prod (.prod (embedTy prfCkStTy) roBothAvlTy) shA))).eval
+          (.cons xv (.cons (liftCk P sR) (.cons qv .nil)))) := by
+  rw [ckRebuildE_H_eq]
+  refine shadowArmC_lift (primElim0 P) P ckIdealS (liftCk P) (fun _ => rfl) _ xv sR qv ?_
+  intro p hp
+  obtain ⟨roOut, hro, rfl⟩ := mem_support_bind_ret _ _ _ p hp
+  exact roFixedShadowArmC_idealS aiAuthPrim F.K_cap _ _ _ roOut (by with_reducible exact hro)
+
+private theorem ckRoRootArm_lift (S : Setup) (F : AuthKindFuels) (P : Primitives)
+    (xv : (Ty.prod (PB 32) (PB 32) : Ty pqAtomicSig).denote)
+    (sR : (Ty.prod (embedTy prfCkStTy) roBothAvlTy).denote)
+    (qv : ((authCodec S).Q).denote) :
+    Prod.map id (liftCk P) <$>
+        simulateQ (primElim0 P)
+          ((Comp.bind (roRootFixedShadowArmC aiAuthPrim F.K_cap (.pair (.snd (.snd (.snd (.fst .v1)))) (.snd .v1)) .v0)
+            (.ret (.pair (.fst .v0) (AuthCoreKArms.ckRebuildE (.fst .v2) (.snd .v0)))) :
+            Comp pqAtomicOps pqAuthPrimIface _
+              (.prod (authCodec S).R (.prod (embedTy prfCkStTy) roBothAvlTy))).eval
+            (.cons xv (.cons sR (.cons qv .nil)))) =
+      simulateQ (primElim0 P)
+        ((shadowArmC
+          (.bind (roRootFixedShadowArmC aiAuthPrim F.K_cap (.pair (.snd (.snd (.snd (.fst .v1)))) (.snd .v1)) .v0)
+            (.ret (.pair (.fst .v0) (AuthCoreKArmsH.ckRebuildE (.fst .v2) (.snd .v0))))) :
+          Comp pqAtomicOps pqAuthPrimIface _
+            (.prod (authCodec S).R (.prod (.prod (embedTy prfCkStTy) roBothAvlTy) shA))).eval
+          (.cons xv (.cons (liftCk P sR) (.cons qv .nil)))) := by
+  rw [ckRebuildE_H_eq]
+  refine shadowArmC_lift (primElim0 P) P ckIdealS (liftCk P) (fun _ => rfl) _ xv sR qv ?_
+  intro p hp
+  obtain ⟨roOut, hro, rfl⟩ := mem_support_bind_ret _ _ _ p hp
+  exact roRootFixedShadowArmC_idealS aiAuthPrim F.K_cap _ _ _ roOut (by with_reducible exact hro)
+
+private theorem prfCkKindHandle_lift (S : Setup) (F : AuthKindFuels) (P : Primitives)
     (sR : (Ty.prod (embedTy prfCkStTy) roBothAvlTy).denote) (t : AuthQuery S) :
-    let F := AuthKindFuels.ofBudget S b
     simulateQ (primElim0 P) (Prod.map id (liftCk P) <$> (AuthCoreKArms.prfCkKindHandleC S F).eval (.cons sR (.cons
         ((authCodec S).qenc t) .nil))) =
       simulateQ (primElim0 P) ((AuthCoreKArmsH.prfCkKindHandleC S F).eval (.cons (liftCk P sR) (.cons
           ((authCodec S).qenc t) .nil))) := by
-  intro F; dsimp only [AuthCoreKArms.prfCkKindHandleC, AuthCoreKArmsH.prfCkKindHandleC]
-  refine dispatchAuthQ_lift_eq (outR := .prod (authCodec S).R (.prod (embedTy prfCkStTy) roBothAvlTy))
+  dsimp only [AuthCoreKArms.prfCkKindHandleC, AuthCoreKArmsH.prfCkKindHandleC]
+  refine dispatchAuthQ_lift_eq
+    (outR := .prod (authCodec S).R (.prod (embedTy prfCkStTy) roBothAvlTy))
     (outH := .prod (authCodec S).R (.prod (.prod (embedTy prfCkStTy) roBothAvlTy) shA))
-    (primElim0 P) (Prod.map id (liftCk P)) sR (liftCk P sR) t _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ ?_
-  cases t with
-  | initPrin u =>
-    obtain ⟨xv, hD⟩ := dispatchAuthQEval_initPrin (S := S) u; rw [hD, hD,
-        ckBaseArmC_H_eq]; exact shadowArmC_lift (primElim0 P) P ckIdealS _ xv sR _ (ckBaseArmC_idealS S
-            (fun fhst u => initPrin1KeyFixedKB F fhst u) (fun _ _ _ _ h => initPrin1KeyFixedKB_idealS F _ _ _ _ h) xv sR _)
-  | corruptIK u =>
-    obtain ⟨xv, hD⟩ := dispatchAuthQEval_corruptIK (S := S) u; rw [hD, hD,
-        ckBaseArmC_H_eq]; exact shadowArmC_lift (primElim0 P) P ckIdealS _ xv sR _ (ckBaseArmC_idealS S
-            (fun fhst u => corruptFixedKB F fhst u) (fun _ _ _ _ h => corruptFixedKB_idealS F _ _ _ _ h) xv sR _)
-  | genSPK u j =>
-    obtain ⟨xv, hD⟩ := dispatchAuthQEval_genSPK (S := S) u j; rw [hD, hD,
-        ckBaseArmC_H_eq]; exact shadowArmC_lift (primElim0 P) P ckIdealS _ xv sR _ (ckBaseArmC_idealS S
-            (fun fhst x => genSpkFixedKB F fhst x) (fun _ _ _ _ h => genSpkFixedKB_idealS F _ _ _ _ h) xv sR _)
-  | genOPK k j o =>
-    obtain ⟨xv, hD⟩ := dispatchAuthQEval_genOPK (S := S) k j o; rw [hD, hD,
-        ckBaseArmC_H_eq]; exact shadowArmC_lift (primElim0 P) P ckIdealS _ xv sR _ (ckBaseArmC_idealS S
-            (fun fhst x => genOpkFixedKB F fhst x) (fun _ _ _ _ h => genOpkFixedKB_idealS F _ _ _ _ h) xv sR _)
-  | sendOPK u i bu m0 m1 =>
-    obtain ⟨xv, hD⟩ := dispatchAuthQEval_sendOPK (S := S) u i bu m0 m1
-    rw [hD, hD]
-    exact prfCkSendArm_lift S F P true xv sR _
-  | sendNoOPK u i bu m0 m1 =>
-    obtain ⟨xv, hD⟩ := dispatchAuthQEval_sendNoOPK (S := S) u i bu m0 m1
-    rw [hD, hD]
-    exact prfCkSendArm_lift S F P false xv sR _
-  | recvOPK k j o msg =>
-    obtain ⟨xv, hD⟩ := dispatchAuthQEval_recvOPK (S := S) k j o msg
-    rw [hD, hD]
-    exact prfCkRecvArm_lift S F P true xv sR _
-  | recvNoOPK k j l msg =>
-    obtain ⟨xv, hD⟩ := dispatchAuthQEval_recvNoOPK (S := S) k j l msg
-    rw [hD, hD]
-    exact prfCkRecvArm_lift S F P false xv sR _
-  | roQuery sec =>
-    obtain ⟨xv, hD⟩ := dispatchAuthQEval_roQuery (S := S) sec; rw [hD, hD,
-        ckRebuildE_H_eq]; exact shadowArmC_lift (primElim0 P) P ckIdealS _ xv sR _ fun p hp => by obtain ⟨roOut, hro, rfl⟩ := mem_support_bind_ret _ _ _ p hp; exact roFixedShadowArmC_idealS aiAuthPrim F.K_cap _ _ _ roOut hro
-  | roRootQuery rk dh =>
-    obtain ⟨xv, hD⟩ := dispatchAuthQEval_roRootQuery (S := S) rk dh; rw [hD, hD,
-        ckRebuildE_H_eq]; exact shadowArmC_lift (primElim0 P) P ckIdealS _ xv sR _ fun p hp => by obtain ⟨roOut, hro, rfl⟩ := mem_support_bind_ret _ _ _ p hp; exact roRootFixedShadowArmC_idealS aiAuthPrim F.K_cap _ _ _ roOut hro
-  | revealDhSecrets =>
-    obtain ⟨xv, hD⟩ := dispatchAuthQEval_revealDhSecrets (S := S); rw [hD,
-        hD]; exact shadowArmC_lift (primElim0 P) P ckIdealS _ xv sR _ fun p hp => by change p ∈ support (pure _) at hp; rw [mem_support_pure_iff] at hp; subst hp; rfl
-  | registerKey sk =>
-    obtain ⟨xv, hD⟩ := dispatchAuthQEval_registerKey (S := S) sk; rw [hD, hD,
-        ckBaseArmC_H_eq]; exact shadowArmC_lift (primElim0 P) P ckIdealS _ xv sR _ (ckBaseArmC_idealS S
-            (fun fhst sk => registerFixedKB fhst sk) (fun _ _ _ _ h => registerFixedKB_idealS _ _ _ _ h) xv sR _)
+    (primElim0 P) (Prod.map id (liftCk P)) sR (liftCk P sR) t
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
+  · intro xv qv
+    refine ckBaseArmC_lift S P (fun fhst u => initPrin1KeyFixedKB F fhst u) ?_ xv sR qv
+    intro fhst x p rsf h
+    exact initPrin1KeyFixedKB_idealS F (Γ₁ := [authHybridStateFixedTy, _]) .zero .zero
+      (.cons x (.cons fhst (.cons p .nil))) rsf (by with_reducible exact h)
+  · intro xv qv
+    refine ckBaseArmC_lift S P (fun fhst u => corruptFixedKB F fhst u) ?_ xv sR qv
+    intro fhst x p rsf h
+    exact corruptFixedKB_idealS F (Γ₁ := [authHybridStateFixedTy, _]) .zero .zero
+      (.cons x (.cons fhst (.cons p .nil))) rsf (by with_reducible exact h)
+  · intro xv qv
+    refine ckBaseArmC_lift S P (fun fhst x => genSpkFixedKB F fhst x) ?_ xv sR qv
+    intro fhst x p rsf h
+    exact genSpkFixedKB_idealS F (Γ₁ := [authHybridStateFixedTy, _]) .zero .zero
+      (.cons x (.cons fhst (.cons p .nil))) rsf (by with_reducible exact h)
+  · intro xv qv
+    refine ckBaseArmC_lift S P (fun fhst x => genOpkFixedKB F fhst x) ?_ xv sR qv
+    intro fhst x p rsf h
+    exact genOpkFixedKB_idealS F (Γ₁ := [authHybridStateFixedTy, _]) .zero .zero
+      (.cons x (.cons fhst (.cons p .nil))) rsf (by with_reducible exact h)
+  · intro xv qv
+    with_reducible exact prfCkSendArm_lift S F P true xv sR qv
+  · intro xv qv
+    with_reducible exact prfCkSendArm_lift S F P false xv sR qv
+  · intro xv qv
+    with_reducible exact prfCkRecvArm_lift S F P true xv sR qv
+  · intro xv qv
+    with_reducible exact prfCkRecvArm_lift S F P false xv sR qv
+  · intro xv qv
+    with_reducible exact ckRoArm_lift S F P xv sR qv
+  · intro xv qv
+    with_reducible exact ckRoRootArm_lift S F P xv sR qv
+  · intro xv qv
+    refine shadowArmC_lift (primElim0 P) P ckIdealS (liftCk P) (fun _ => rfl) _ xv sR qv ?_
+    intro p hp
+    change p ∈ support (pure _) at hp; rw [mem_support_pure_iff] at hp; subst hp; rfl
+  · intro xv qv
+    refine ckBaseArmC_lift S P (fun fhst sk => registerFixedKB fhst sk) ?_ xv sR qv
+    intro fhst x p rsf h
+    exact registerFixedKB_idealS (Γ₁ := [authHybridStateFixedTy, _]) .zero .zero
+      (.cons x (.cons fhst (.cons p .nil))) rsf (by with_reducible exact h)
 
 /-- One-stage `ForgetSimUnder (primElim0 P)` witness from `prfCk1KeyKindProg S b` to
 `prfCk1KeyKindProgH S b` via `liftCk P`. -/
@@ -1483,7 +1591,7 @@ theorem prfCk1KeyKindProgH_forgetSim (S : Setup) (b : QueryBudget) (P : Primitiv
       (liftCk P) (m := 0) (fun _ _ => False) (fun _ => 0) x
       (fun _ _ => True) where
   hInit := ⟨congrArg (simulateQ (primElim0 P)) (prfCkInit_lift S b P x), fun _ _ => trivial⟩
-  hHandle _ sR t _ _ _ := ⟨prfCkKindHandle_lift S b P sR t, fun _ _ => trivial⟩
+  hHandle _ sR t _ _ _ := ⟨prfCkKindHandle_lift S (AuthKindFuels.ofBudget S b) P sR t, fun _ _ => trivial⟩
   hFinish _ sR bOut _ _ := by
     dsimp only [AuthCoreKArms.prfCk1KeyKindProg, AuthCoreKArmsH.prfCk1KeyKindProgH]
     rw [shadowFstC_eval]
@@ -1965,86 +2073,131 @@ private theorem cpaSendPreArm_lift (S : Setup) (F : AuthKindFuels) (P : Primitiv
     exact forgetPreOut_sim_pure_inr (primElim0 P) (R := (authCodec S).R.denote) (liftCpa P) w.1 w.2.1 (w.2.2,
         sR.2) sh1 rfl
 
-private theorem cpaKindHandlePre_lift (S : Setup) (b : QueryBudget) (P : Primitives)
+private theorem cpaBaseArmC_lift (S : Setup) (P : Primitives) {arg : Ty pqSig}
+    (step : ∀ {Γ₁ Γ₂ Δ : List (Ty pqSig)} [Ext Γ₁ Δ] [Ext Γ₂ Δ],
+      Var Γ₁ authHybridStateFixedTy → Var Γ₂ arg → Comp pqxdhOps pqPrimIface Δ RSF)
+    (hStep : ∀ (fhst : authHybridStateFixedTy.denote) (x : arg.denote)
+      (p : (authHybridStateFixedTy.prod arg).denote) (rsf : RSF.denote),
+      rsf ∈ support ((step (Γ₁ := [authHybridStateFixedTy, .prod authHybridStateFixedTy arg])
+          (Γ₂ := [arg, authHybridStateFixedTy, .prod authHybridStateFixedTy arg])
+          .zero .zero).eval (.cons x (.cons fhst (.cons p .nil)))) →
+        rsf.2.1.2.2.2 = fhst.1.2.2.2)
+    (xv : (embedTy arg).denote)
+    (sR : (Ty.prod (embedTy cpaStTy) roBothAvlTy).denote)
+    (qv : ((authCodec S).Q).denote) :
+    Prod.map id (liftCpa P) <$>
+        simulateQ (primElim0 P)
+          ((AuthCoreKArms.cpaBaseArmC S step).eval (.cons xv (.cons sR (.cons qv .nil)))) =
+      simulateQ (primElim0 P)
+        ((shadowArmC (AuthCoreKArmsH.cpaBaseArmC S step)).eval
+          (.cons xv (.cons (liftCpa P sR) (.cons qv .nil)))) := by
+  rw [cpaBaseArmC_H_eq]
+  exact shadowArmC_lift (primElim0 P) P cpaIdealS (liftCpa P) (fun _ => rfl) _ xv sR qv
+    (cpaBaseArmC_idealS S step hStep xv sR qv)
+
+private theorem cpaBaseArmC_inl_lift (S : Setup) (P : Primitives) {arg : Ty pqSig}
+    (step : ∀ {Γ₁ Γ₂ Δ : List (Ty pqSig)} [Ext Γ₁ Δ] [Ext Γ₂ Δ],
+      Var Γ₁ authHybridStateFixedTy → Var Γ₂ arg → Comp pqxdhOps pqPrimIface Δ RSF)
+    (hStep : ∀ (fhst : authHybridStateFixedTy.denote) (x : arg.denote)
+      (p : (authHybridStateFixedTy.prod arg).denote) (rsf : RSF.denote),
+      rsf ∈ support ((step (Γ₁ := [authHybridStateFixedTy, .prod authHybridStateFixedTy arg])
+          (Γ₂ := [arg, authHybridStateFixedTy, .prod authHybridStateFixedTy arg])
+          .zero .zero).eval (.cons x (.cons fhst (.cons p .nil)))) →
+        rsf.2.1.2.2.2 = fhst.1.2.2.2)
+    (xv : (embedTy arg).denote)
+    (sR : (Ty.prod (embedTy cpaStTy) roBothAvlTy).denote)
+    (qv : ((authCodec S).Q).denote) :
+    forgetPreOut id (liftCpa P) <$>
+        simulateQ (primElim0 P)
+          ((Comp.bind (AuthCoreKArms.cpaBaseArmC S step) (.ret (.inl .v0)) :
+            Comp pqAtomicOps pqAuthPrimIface _
+              (.sum (.prod (authCodec S).R (.prod (embedTy cpaStTy) roBothAvlTy))
+                (.prod (.prod (PB authMaxAdLen) (.prod (PB authMaxMsgLen) (PB authMaxMsgLen)))
+                  (.prod (embedTy cpaPayloadTy) (.prod (embedTy cpaStTy) roBothAvlTy))))).eval
+            (.cons xv (.cons sR (.cons qv .nil)))) =
+      simulateQ (primElim0 P)
+        ((Comp.bind (shadowArmC (AuthCoreKArmsH.cpaBaseArmC S step)) (.ret (.inl .v0)) :
+          Comp pqAtomicOps pqAuthPrimIface _
+            (.sum (.prod (authCodec S).R (.prod (.prod (embedTy cpaStTy) roBothAvlTy) shA))
+              (.prod (.prod (PB authMaxAdLen) (.prod (PB authMaxMsgLen) (PB authMaxMsgLen)))
+                (.prod (embedTy cpaPayloadTy)
+                  (.prod (.prod (embedTy cpaStTy) roBothAvlTy) shA))))).eval
+          (.cons xv (.cons (liftCpa P sR) (.cons qv .nil)))) :=
+  wrapInl_lift S P _ _ xv sR qv (cpaBaseArmC_lift S P step hStep xv sR qv)
+
+private theorem cpaKindHandlePre_lift (S : Setup) (F : AuthKindFuels) (P : Primitives)
     (sR : (Ty.prod (embedTy cpaStTy) roBothAvlTy).denote) (t : AuthQuery S) :
-    let F := AuthKindFuels.ofBudget S b
     simulateQ (primElim0 P) (forgetPreOut id (liftCpa P) <$> (AuthCoreKArms.cpaKindHandlePreC S F).eval (.cons sR
         (.cons ((authCodec S).qenc t) .nil))) =
       simulateQ (primElim0 P) ((AuthCoreKArmsH.cpaKindHandlePreC S F).eval (.cons (liftCpa P sR) (.cons
           ((authCodec S).qenc t) .nil))) := by
-  intro F; dsimp only [AuthCoreKArms.cpaKindHandlePreC, AuthCoreKArmsH.cpaKindHandlePreC]
+  dsimp only [AuthCoreKArms.cpaKindHandlePreC, AuthCoreKArmsH.cpaKindHandlePreC]
   refine dispatchAuthQ_lift_eq
     (outR := .sum (.prod (authCodec S).R (.prod (embedTy cpaStTy) roBothAvlTy)) (.prod (.prod (PB authMaxAdLen) (.prod
         (PB authMaxMsgLen) (PB authMaxMsgLen))) (.prod (embedTy cpaPayloadTy) (.prod (embedTy cpaStTy) roBothAvlTy))))
     (outH := .sum (.prod (authCodec S).R (.prod (.prod (embedTy cpaStTy) roBothAvlTy) shA)) (.prod (.prod
         (PB authMaxAdLen) (.prod (PB authMaxMsgLen) (PB authMaxMsgLen))) (.prod (embedTy cpaPayloadTy) (.prod (.prod
             (embedTy cpaStTy) roBothAvlTy) shA))))
-    (primElim0 P) (forgetPreOut id (liftCpa P)) sR (liftCpa P sR) t _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ ?_
-  cases t with
-  | initPrin u =>
-    obtain ⟨xv, hD⟩ := dispatchAuthQEval_initPrin (S := S) u; rw [hD, hD,
-        cpaBaseArmC_H_eq]; exact wrapInl_lift S P _ _ xv sR _ (shadowArmC_lift (primElim0 P) P cpaIdealS _ xv sR _
-            (cpaBaseArmC_idealS S (fun fhst u => initPrin1KeyFixedKB F fhst u)
-                (fun _ _ _ _ h => initPrin1KeyFixedKB_idealS F _ _ _ _ h) xv sR _))
-  | corruptIK u =>
-    obtain ⟨xv, hD⟩ := dispatchAuthQEval_corruptIK (S := S) u; rw [hD, hD,
-        cpaBaseArmC_H_eq]; exact wrapInl_lift S P _ _ xv sR _ (shadowArmC_lift (primElim0 P) P cpaIdealS _ xv sR _
-            (cpaBaseArmC_idealS S (fun fhst u => corruptFixedKB F fhst u)
-                (fun _ _ _ _ h => corruptFixedKB_idealS F _ _ _ _ h) xv sR _))
-  | genSPK u j =>
-    obtain ⟨xv, hD⟩ := dispatchAuthQEval_genSPK (S := S) u j; rw [hD, hD,
-        cpaBaseArmC_H_eq]; exact wrapInl_lift S P _ _ xv sR _ (shadowArmC_lift (primElim0 P) P cpaIdealS _ xv sR _
-            (cpaBaseArmC_idealS S (fun fhst x => genSpkFixedKB F fhst x)
-                (fun _ _ _ _ h => genSpkFixedKB_idealS F _ _ _ _ h) xv sR _))
-  | genOPK k j o =>
-    obtain ⟨xv, hD⟩ := dispatchAuthQEval_genOPK (S := S) k j o; rw [hD, hD,
-        cpaBaseArmC_H_eq]; exact wrapInl_lift S P _ _ xv sR _ (shadowArmC_lift (primElim0 P) P cpaIdealS _ xv sR _
-            (cpaBaseArmC_idealS S (fun fhst x => genOpkFixedKB F fhst x)
-                (fun _ _ _ _ h => genOpkFixedKB_idealS F _ _ _ _ h) xv sR _))
-  | sendOPK u i bu m0 m1 =>
-    obtain ⟨xv, hD⟩ := dispatchAuthQEval_sendOPK (S := S) u i bu m0 m1
-    rw [hD, hD]
-    exact cpaSendPreArm_lift S F P true xv sR _
-  | sendNoOPK u i bu m0 m1 =>
-    obtain ⟨xv, hD⟩ := dispatchAuthQEval_sendNoOPK (S := S) u i bu m0 m1
-    rw [hD, hD]
-    exact cpaSendPreArm_lift S F P false xv sR _
-  | recvOPK k j o msg =>
-    obtain ⟨xv, hD⟩ := dispatchAuthQEval_recvOPK (S := S) k j o msg
-    rw [hD, hD]
-    exact wrapInl_lift S P _ _ xv sR _ (cpaRecvArm_lift S F P true xv sR _)
-  | recvNoOPK k j l msg =>
-    obtain ⟨xv, hD⟩ := dispatchAuthQEval_recvNoOPK (S := S) k j l msg
-    rw [hD, hD]
-    exact wrapInl_lift S P _ _ xv sR _ (cpaRecvArm_lift S F P false xv sR _)
-  | roQuery sec =>
-    obtain ⟨xv, hD⟩ := dispatchAuthQEval_roQuery (S := S) sec; rw [hD, hD,
-        cpaRebuildE_H_eq]; exact wrapInl_lift S P _ _ xv sR _ (shadowArmC_lift
-            (primElim0 P) P cpaIdealS _ xv sR _ fun p hp => by obtain ⟨roOut, hro, rfl⟩ := mem_support_bind_ret _ _ _ p hp; exact roFixedShadowArmC_idealS aiAuthPrim F.K_cap _ _ _ roOut hro)
-  | roRootQuery rk dh =>
-    obtain ⟨xv, hD⟩ := dispatchAuthQEval_roRootQuery (S := S) rk dh; rw [hD, hD,
-        cpaRebuildE_H_eq]; exact wrapInl_lift S P _ _ xv sR _ (shadowArmC_lift
-            (primElim0 P) P cpaIdealS _ xv sR _ fun p hp => by obtain ⟨roOut, hro, rfl⟩ := mem_support_bind_ret _ _ _ p hp; exact roRootFixedShadowArmC_idealS aiAuthPrim F.K_cap _ _ _ roOut hro)
-  | revealDhSecrets =>
-    obtain ⟨xv, hD⟩ := dispatchAuthQEval_revealDhSecrets (S := S); rw [hD, hD]
+    (primElim0 P) (forgetPreOut id (liftCpa P)) sR (liftCpa P sR) t
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
+  · intro xv qv
+    refine cpaBaseArmC_inl_lift S P (fun fhst u => initPrin1KeyFixedKB F fhst u) ?_ xv sR qv
+    intro fhst x p rsf h
+    exact initPrin1KeyFixedKB_idealS F (Γ₁ := [authHybridStateFixedTy, _]) .zero .zero
+      (.cons x (.cons fhst (.cons p .nil))) rsf (by with_reducible exact h)
+  · intro xv qv
+    refine cpaBaseArmC_inl_lift S P (fun fhst u => corruptFixedKB F fhst u) ?_ xv sR qv
+    intro fhst x p rsf h
+    exact corruptFixedKB_idealS F (Γ₁ := [authHybridStateFixedTy, _]) .zero .zero
+      (.cons x (.cons fhst (.cons p .nil))) rsf (by with_reducible exact h)
+  · intro xv qv
+    refine cpaBaseArmC_inl_lift S P (fun fhst x => genSpkFixedKB F fhst x) ?_ xv sR qv
+    intro fhst x p rsf h
+    exact genSpkFixedKB_idealS F (Γ₁ := [authHybridStateFixedTy, _]) .zero .zero
+      (.cons x (.cons fhst (.cons p .nil))) rsf (by with_reducible exact h)
+  · intro xv qv
+    refine cpaBaseArmC_inl_lift S P (fun fhst x => genOpkFixedKB F fhst x) ?_ xv sR qv
+    intro fhst x p rsf h
+    exact genOpkFixedKB_idealS F (Γ₁ := [authHybridStateFixedTy, _]) .zero .zero
+      (.cons x (.cons fhst (.cons p .nil))) rsf (by with_reducible exact h)
+  · intro xv qv
+    exact cpaSendPreArm_lift S F P true xv sR qv
+  · intro xv qv
+    exact cpaSendPreArm_lift S F P false xv sR qv
+  · intro xv qv
+    exact wrapInl_lift S P _ _ xv sR qv (cpaRecvArm_lift S F P true xv sR qv)
+  · intro xv qv
+    exact wrapInl_lift S P _ _ xv sR qv (cpaRecvArm_lift S F P false xv sR qv)
+  · intro xv qv
+    rw [cpaRebuildE_H_eq]
+    exact wrapInl_lift S P _ _ xv sR qv (shadowArmC_lift (primElim0 P) P cpaIdealS (liftCpa P) (fun _ => rfl) _ xv sR qv fun p hp => by
+      obtain ⟨roOut, hro, rfl⟩ := mem_support_bind_ret _ _ _ p hp
+      exact roFixedShadowArmC_idealS aiAuthPrim F.K_cap _ _ _ roOut hro)
+  · intro xv qv
+    rw [cpaRebuildE_H_eq]
+    exact wrapInl_lift S P _ _ xv sR qv (shadowArmC_lift (primElim0 P) P cpaIdealS (liftCpa P) (fun _ => rfl) _ xv sR qv fun p hp => by
+      obtain ⟨roOut, hro, rfl⟩ := mem_support_bind_ret _ _ _ p hp
+      exact roRootFixedShadowArmC_idealS aiAuthPrim F.K_cap _ _ _ roOut hro)
+  · intro xv qv
     have hRev :
         (Comp.ret (.inl (.pair aNoneAtomicE .v1)) :
           Comp pqAtomicOps pqAuthPrimIface [.unit, .prod (embedTy cpaStTy) roBothAvlTy, (authCodec S).Q]
             (.sum (.prod (authCodec S).R (.prod (embedTy cpaStTy) roBothAvlTy))
               (.prod (.prod (PB authMaxAdLen) (.prod (PB authMaxMsgLen) (PB authMaxMsgLen)))
                 (.prod (embedTy cpaPayloadTy) (.prod (embedTy cpaStTy) roBothAvlTy))))).eval
-          (.cons xv (.cons sR (.cons ((authCodec S).qenc .revealDhSecrets) .nil))) =
+          (.cons xv (.cons sR (.cons qv .nil))) =
         (Comp.bind (.ret (.pair aNoneAtomicE .v1)) (.ret (.inl .v0)) :
           Comp pqAtomicOps pqAuthPrimIface _ _).eval
-          (.cons xv (.cons sR (.cons ((authCodec S).qenc .revealDhSecrets) .nil))) := rfl
+          (.cons xv (.cons sR (.cons qv .nil))) := rfl
     rw [hRev]
-    exact wrapInl_lift S P _ _ xv sR _
-      (shadowArmC_lift (primElim0 P) P cpaIdealS _ xv sR _ fun p hp => by change p ∈ support (pure _) at hp; rw [mem_support_pure_iff] at hp; subst hp; rfl)
-  | registerKey sk =>
-    obtain ⟨xv, hD⟩ := dispatchAuthQEval_registerKey (S := S) sk; rw [hD, hD,
-        cpaBaseArmC_H_eq]; exact wrapInl_lift S P _ _ xv sR _ (shadowArmC_lift (primElim0 P) P cpaIdealS _ xv sR _
-            (cpaBaseArmC_idealS S (fun fhst sk => registerFixedKB fhst sk)
-                (fun _ _ _ _ h => registerFixedKB_idealS _ _ _ _ h) xv sR _))
+    exact wrapInl_lift S P _ _ xv sR qv
+      (shadowArmC_lift (primElim0 P) P cpaIdealS (liftCpa P) (fun _ => rfl) _ xv sR qv fun p hp => by
+        change p ∈ support (pure _) at hp; rw [mem_support_pure_iff] at hp; subst hp; rfl)
+  · intro xv qv
+    refine cpaBaseArmC_inl_lift S P (fun fhst sk => registerFixedKB fhst sk) ?_ xv sR qv
+    intro fhst x p rsf h
+    exact registerFixedKB_idealS (Γ₁ := [authHybridStateFixedTy, _]) .zero .zero
+      (.cons x (.cons fhst (.cons p .nil))) rsf (by with_reducible exact h)
 
 private theorem cpaSendPostArm_lift (S : Setup) (F : AuthKindFuels) (P : Primitives) (opk : Bool)
     (xv : authSendQAtomicTy.denote) (sR : (Ty.prod (embedTy cpaStTy) roBothAvlTy).denote) (qv :
@@ -2081,63 +2234,63 @@ private theorem cpaSendPostArm_lift (S : Setup) (F : AuthKindFuels) (P : Primiti
   shadowBindC_sync_lift S (primElim0 P) P (fun s : (embedTy cpaStTy).denote =>
       (projVal authHybridStateFixedTy s.2.2).1.2.2.2) _ _ _ xv sR qv (cpaSendPost_pre_elim S F P opk xv sR qv)
 
-private theorem cpaKindHandlePost_lift (S : Setup) (b : QueryBudget) (P : Primitives)
+private theorem cpaKindHandlePost_lift (S : Setup) (F : AuthKindFuels) (P : Primitives)
     (sR : (Ty.prod (embedTy cpaStTy) roBothAvlTy).denote) (t : AuthQuery S) :
-    let F := AuthKindFuels.ofBudget S b
     simulateQ (primElim0 P) (Prod.map id (liftCpa P) <$> (AuthCoreKArms.cpaKindHandlePostC S F).eval (.cons sR (.cons
         ((authCodec S).qenc t) .nil))) =
       simulateQ (primElim0 P) ((AuthCoreKArmsH.cpaKindHandlePostC S F).eval (.cons (liftCpa P sR) (.cons
           ((authCodec S).qenc t) .nil))) := by
-  intro F; dsimp only [AuthCoreKArms.cpaKindHandlePostC, AuthCoreKArmsH.cpaKindHandlePostC]
+  dsimp only [AuthCoreKArms.cpaKindHandlePostC, AuthCoreKArmsH.cpaKindHandlePostC]
   refine dispatchAuthQ_lift_eq (outR := .prod (authCodec S).R (.prod (embedTy cpaStTy) roBothAvlTy))
     (outH := .prod (authCodec S).R (.prod (.prod (embedTy cpaStTy) roBothAvlTy) shA))
-    (primElim0 P) (Prod.map id (liftCpa P)) sR (liftCpa P sR) t _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ ?_
-  cases t with
-  | initPrin u =>
-    obtain ⟨xv, hD⟩ := dispatchAuthQEval_initPrin (S := S) u; rw [hD, hD,
-        cpaBaseArmC_H_eq]; exact shadowArmC_lift (primElim0 P) P cpaIdealS _ xv sR _ (cpaBaseArmC_idealS S
-            (fun fhst u => initPrin1KeyFixedKB F fhst u) (fun _ _ _ _ h => initPrin1KeyFixedKB_idealS F _ _ _ _ h) xv sR _)
-  | corruptIK u =>
-    obtain ⟨xv, hD⟩ := dispatchAuthQEval_corruptIK (S := S) u; rw [hD, hD,
-        cpaBaseArmC_H_eq]; exact shadowArmC_lift (primElim0 P) P cpaIdealS _ xv sR _ (cpaBaseArmC_idealS S
-            (fun fhst u => corruptFixedKB F fhst u) (fun _ _ _ _ h => corruptFixedKB_idealS F _ _ _ _ h) xv sR _)
-  | genSPK u j =>
-    obtain ⟨xv, hD⟩ := dispatchAuthQEval_genSPK (S := S) u j; rw [hD, hD,
-        cpaBaseArmC_H_eq]; exact shadowArmC_lift (primElim0 P) P cpaIdealS _ xv sR _ (cpaBaseArmC_idealS S
-            (fun fhst x => genSpkFixedKB F fhst x) (fun _ _ _ _ h => genSpkFixedKB_idealS F _ _ _ _ h) xv sR _)
-  | genOPK k j o =>
-    obtain ⟨xv, hD⟩ := dispatchAuthQEval_genOPK (S := S) k j o; rw [hD, hD,
-        cpaBaseArmC_H_eq]; exact shadowArmC_lift (primElim0 P) P cpaIdealS _ xv sR _ (cpaBaseArmC_idealS S
-            (fun fhst x => genOpkFixedKB F fhst x) (fun _ _ _ _ h => genOpkFixedKB_idealS F _ _ _ _ h) xv sR _)
-  | sendOPK u i bu m0 m1 =>
-    obtain ⟨xv, hD⟩ := dispatchAuthQEval_sendOPK (S := S) u i bu m0 m1
-    rw [hD, hD]
-    exact cpaSendPostArm_lift S F P true xv sR _
-  | sendNoOPK u i bu m0 m1 =>
-    obtain ⟨xv, hD⟩ := dispatchAuthQEval_sendNoOPK (S := S) u i bu m0 m1
-    rw [hD, hD]
-    exact cpaSendPostArm_lift S F P false xv sR _
-  | recvOPK k j o msg =>
-    obtain ⟨xv, hD⟩ := dispatchAuthQEval_recvOPK (S := S) k j o msg
-    rw [hD, hD]
-    exact cpaRecvArm_lift S F P true xv sR _
-  | recvNoOPK k j l msg =>
-    obtain ⟨xv, hD⟩ := dispatchAuthQEval_recvNoOPK (S := S) k j l msg
-    rw [hD, hD]
-    exact cpaRecvArm_lift S F P false xv sR _
-  | roQuery sec =>
-    obtain ⟨xv, hD⟩ := dispatchAuthQEval_roQuery (S := S) sec; rw [hD, hD,
-        cpaRebuildE_H_eq]; exact shadowArmC_lift (primElim0 P) P cpaIdealS _ xv sR _ fun p hp => by obtain ⟨roOut, hro, rfl⟩ := mem_support_bind_ret _ _ _ p hp; exact roFixedShadowArmC_idealS aiAuthPrim F.K_cap _ _ _ roOut hro
-  | roRootQuery rk dh =>
-    obtain ⟨xv, hD⟩ := dispatchAuthQEval_roRootQuery (S := S) rk dh; rw [hD, hD,
-        cpaRebuildE_H_eq]; exact shadowArmC_lift (primElim0 P) P cpaIdealS _ xv sR _ fun p hp => by obtain ⟨roOut, hro, rfl⟩ := mem_support_bind_ret _ _ _ p hp; exact roRootFixedShadowArmC_idealS aiAuthPrim F.K_cap _ _ _ roOut hro
-  | revealDhSecrets =>
-    obtain ⟨xv, hD⟩ := dispatchAuthQEval_revealDhSecrets (S := S); rw [hD,
-        hD]; exact shadowArmC_lift (primElim0 P) P cpaIdealS _ xv sR _ fun p hp => by change p ∈ support (pure _) at hp; rw [mem_support_pure_iff] at hp; subst hp; rfl
-  | registerKey sk =>
-    obtain ⟨xv, hD⟩ := dispatchAuthQEval_registerKey (S := S) sk; rw [hD, hD,
-        cpaBaseArmC_H_eq]; exact shadowArmC_lift (primElim0 P) P cpaIdealS _ xv sR _ (cpaBaseArmC_idealS S
-            (fun fhst sk => registerFixedKB fhst sk) (fun _ _ _ _ h => registerFixedKB_idealS _ _ _ _ h) xv sR _)
+    (primElim0 P) (Prod.map id (liftCpa P)) sR (liftCpa P sR) t
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
+  · intro xv qv
+    refine cpaBaseArmC_lift S P (fun fhst u => initPrin1KeyFixedKB F fhst u) ?_ xv sR qv
+    intro fhst x p rsf h
+    exact initPrin1KeyFixedKB_idealS F (Γ₁ := [authHybridStateFixedTy, _]) .zero .zero
+      (.cons x (.cons fhst (.cons p .nil))) rsf (by with_reducible exact h)
+  · intro xv qv
+    refine cpaBaseArmC_lift S P (fun fhst u => corruptFixedKB F fhst u) ?_ xv sR qv
+    intro fhst x p rsf h
+    exact corruptFixedKB_idealS F (Γ₁ := [authHybridStateFixedTy, _]) .zero .zero
+      (.cons x (.cons fhst (.cons p .nil))) rsf (by with_reducible exact h)
+  · intro xv qv
+    refine cpaBaseArmC_lift S P (fun fhst x => genSpkFixedKB F fhst x) ?_ xv sR qv
+    intro fhst x p rsf h
+    exact genSpkFixedKB_idealS F (Γ₁ := [authHybridStateFixedTy, _]) .zero .zero
+      (.cons x (.cons fhst (.cons p .nil))) rsf (by with_reducible exact h)
+  · intro xv qv
+    refine cpaBaseArmC_lift S P (fun fhst x => genOpkFixedKB F fhst x) ?_ xv sR qv
+    intro fhst x p rsf h
+    exact genOpkFixedKB_idealS F (Γ₁ := [authHybridStateFixedTy, _]) .zero .zero
+      (.cons x (.cons fhst (.cons p .nil))) rsf (by with_reducible exact h)
+  · intro xv qv
+    exact cpaSendPostArm_lift S F P true xv sR qv
+  · intro xv qv
+    exact cpaSendPostArm_lift S F P false xv sR qv
+  · intro xv qv
+    exact cpaRecvArm_lift S F P true xv sR qv
+  · intro xv qv
+    exact cpaRecvArm_lift S F P false xv sR qv
+  · intro xv qv
+    rw [cpaRebuildE_H_eq]
+    exact shadowArmC_lift (primElim0 P) P cpaIdealS (liftCpa P) (fun _ => rfl) _ xv sR qv fun p hp => by
+      obtain ⟨roOut, hro, rfl⟩ := mem_support_bind_ret _ _ _ p hp
+      exact roFixedShadowArmC_idealS aiAuthPrim F.K_cap _ _ _ roOut hro
+  · intro xv qv
+    rw [cpaRebuildE_H_eq]
+    exact shadowArmC_lift (primElim0 P) P cpaIdealS (liftCpa P) (fun _ => rfl) _ xv sR qv fun p hp => by
+      obtain ⟨roOut, hro, rfl⟩ := mem_support_bind_ret _ _ _ p hp
+      exact roRootFixedShadowArmC_idealS aiAuthPrim F.K_cap _ _ _ roOut hro
+  · intro xv qv
+    exact shadowArmC_lift (primElim0 P) P cpaIdealS (liftCpa P) (fun _ => rfl) _ xv sR qv fun p hp => by
+      change p ∈ support (pure _) at hp; rw [mem_support_pure_iff] at hp; subst hp; rfl
+  · intro xv qv
+    refine cpaBaseArmC_lift S P (fun fhst sk => registerFixedKB fhst sk) ?_ xv sR qv
+    intro fhst x p rsf h
+    exact registerFixedKB_idealS (Γ₁ := [authHybridStateFixedTy, _]) .zero .zero
+      (.cons x (.cons fhst (.cons p .nil))) rsf (by with_reducible exact h)
 
 private theorem cpaKindResume_lift (S : Setup) (P : Primitives)
     (plA : (embedTy cpaPayloadTy).denote) (sR : (Ty.prod (embedTy cpaStTy) roBothAvlTy).denote) (ctA : (Ty.opt
@@ -2226,13 +2379,13 @@ theorem aeadCpa1KeyKindProgH_forgetSim (S : Setup) (b : QueryBudget) (P : Primit
       (fun _ _ => True) (fun _ _ _ => True) where
   hInit := ⟨congrArg (simulateQ (primElim0 P)) (cpaInit_lift S b P x), fun _ _ => trivial⟩
   hPre _ sR t _ _ _ :=
-    ⟨cpaKindHandlePre_lift S b P sR t, fun _ _ _ => trivial, fun _ _ _ _ => trivial⟩
+    ⟨cpaKindHandlePre_lift S (AuthKindFuels.ofBudget S b) P sR t, fun _ _ _ => trivial, fun _ _ _ _ => trivial⟩
   hChDone _ sR bOut _ _ := by
     dsimp only [AuthCoreKArms.aeadCpa1KeyKindProg, AuthCoreKArmsH.aeadCpa1KeyKindProgH]
     rw [shadowFstC_eval]
     rfl
   hResume _ plA sR ctA _ _ := ⟨cpaKindResume_lift S P plA sR ctA, fun _ _ => trivial⟩
-  hPost _ sR t _ _ _ := ⟨cpaKindHandlePost_lift S b P sR t, fun _ _ => trivial⟩
+  hPost _ sR t _ _ _ := ⟨cpaKindHandlePost_lift S (AuthKindFuels.ofBudget S b) P sR t, fun _ _ => trivial⟩
   hFinish _ sR bOut ctA _ _ := by
     dsimp only [AuthCoreKArms.aeadCpa1KeyKindProg, AuthCoreKArmsH.aeadCpa1KeyKindProgH]
     rw [shadowFstC_eval]

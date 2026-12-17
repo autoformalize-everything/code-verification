@@ -9,7 +9,6 @@ limitations under the License.
 
 module
 
-public import ProofLib.Object.Types
 public meta import Lean
 
 /-!

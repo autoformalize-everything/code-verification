@@ -50,10 +50,11 @@ open LibsignalBinary.Proofs.Crypto.Curve25519.Scalar52Base (
   Scalar52 Scalar52Limbs52 Scalar52Canonical scalar52Val scalar52Bytes scalar52RR
   scalar52RR_canonical pow2_260 rInvModL rInvModL_spec pow2_520_mod_L
   mul_lt_pow2_260_edOrderL_of_canonical_right
-  pair128 pair128_mul_umulh pair128_adds_adc pair128_adds_adc_cross pair128_adds_cinc
-  pair128_ubfx20_lsl44 pair128_extr52_lsr52 extr52_toNat_of_lt pair128_eq_mod52_add_div52
-  bv64_and_mask52_toNat montgomery_limb_zero_mod52 cios_montgomery_mod_spec condSubL_spec
-  uxtb_uxtb_eq
+  pair128 mask52_lt scalar52Bytes_eq_pair64
+  pair128_mul_lt pair128_mul_comm_lt pair128_mul_const_lt pair128_ubfx20_lsl44_lt
+  adc_step_lt adc_step_cross_lt cinc_step_lt mont_div52_col mont_div52_col_lo
+  split52_col split52_col_lo pair128_split52_last
+  cios_montgomery_mod_spec condSubL_spec montgomery_out_eq_mod uxtb_uxtb_eq
 )
 open LibsignalBinary.Proofs.Crypto.Curve25519.Scalar52MulBase (
   scalar52MulSym scalar52MulAtom Scalar52MulPlacement Scalar52MulLoadedCtx scalar52MulSpec
@@ -63,169 +64,7 @@ open LibsignalBinary.Proofs.Crypto.Curve25519.CurveV2Defs (
   subtleBlackBoxU8CallSpec subtleBlackBoxU8_fnSpecAt wpOps_call_bb
 )
 
-/-! ## 1. Spatial Layout & 128-Bit CIOS Arithmetic Helpers -/
-
-private theorem scalar52Bytes_eq_pair64 (p : BitVec 64) (dq : Dfrac) (s : Scalar52) :
-    ptsTo p dq (scalar52Bytes s) =
-      (ptsTo p dq (Arm64.leBytes64 s.l0) ∗
-       ptsTo (p + 8#64) dq (Arm64.leBytes64 s.l1) ∗
-       ptsTo (p + 16#64) dq (Arm64.leBytes64 s.l2) ∗
-       ptsTo ((p + 16#64) + 8#64) dq (Arm64.leBytes64 s.l3) ∗
-       ptsTo (p + 32#64) dq (Arm64.leBytes64 s.l4)) := by
-  have h1 : ptsTo p dq (scalar52Bytes s) =
-      (ptsTo p dq (Arm64.leBytes64 s.l0) ∗
-       ptsTo (p + 8#64) dq (Arm64.leBytes64 s.l1 ++ Arm64.leBytes64 s.l2 ++
-         Arm64.leBytes64 s.l3 ++ Arm64.leBytes64 s.l4)) := by
-    change ptsTo p dq (Arm64.leBytes64 s.l0 ++ (Arm64.leBytes64 s.l1 ++ Arm64.leBytes64 s.l2 ++
-      Arm64.leBytes64 s.l3 ++ Arm64.leBytes64 s.l4)) = _
-    rw [AtomSep.ptsTo_append (by simp [Arm64.leBytes64])]; simp [Arm64.leBytes64]
-  have h2 : ptsTo (p + 8#64) dq (Arm64.leBytes64 s.l1 ++ Arm64.leBytes64 s.l2 ++
-        Arm64.leBytes64 s.l3 ++ Arm64.leBytes64 s.l4) =
-      (ptsTo (p + 8#64) dq (Arm64.leBytes64 s.l1) ∗
-       ptsTo (p + 16#64) dq (Arm64.leBytes64 s.l2 ++ Arm64.leBytes64 s.l3 ++ Arm64.leBytes64 s.l4)) := by
-    change ptsTo (p + 8#64) dq (Arm64.leBytes64 s.l1 ++ (Arm64.leBytes64 s.l2 ++
-      Arm64.leBytes64 s.l3 ++ Arm64.leBytes64 s.l4)) = _
-    rw [AtomSep.ptsTo_append (by simp [Arm64.leBytes64])]
-    simp only [AtomSep.Pure.leBytes64_length, BitVec.add_assoc]; rfl
-  have h3 : ptsTo (p + 16#64) dq (Arm64.leBytes64 s.l2 ++ Arm64.leBytes64 s.l3 ++ Arm64.leBytes64 s.l4) =
-      (ptsTo (p + 16#64) dq (Arm64.leBytes64 s.l2) ∗
-       ptsTo ((p + 16#64) + 8#64) dq (Arm64.leBytes64 s.l3 ++ Arm64.leBytes64 s.l4)) := by
-    change ptsTo (p + 16#64) dq (Arm64.leBytes64 s.l2 ++ (Arm64.leBytes64 s.l3 ++ Arm64.leBytes64 s.l4)) = _
-    rw [AtomSep.ptsTo_append (by simp [Arm64.leBytes64])]; simp only [AtomSep.Pure.leBytes64_length]
-  have h4 : ptsTo ((p + 16#64) + 8#64) dq (Arm64.leBytes64 s.l3 ++ Arm64.leBytes64 s.l4) =
-      (ptsTo ((p + 16#64) + 8#64) dq (Arm64.leBytes64 s.l3) ∗
-       ptsTo (p + 32#64) dq (Arm64.leBytes64 s.l4)) := by
-    rw [AtomSep.ptsTo_append (by simp [Arm64.leBytes64])]
-    simp only [AtomSep.Pure.leBytes64_length, BitVec.add_assoc]; rfl
-  rw [h1, h2, h3, h4]
-
-private theorem mask52_lt (w : BitVec 64) : (w &&& 0x000f_ffff_ffff_ffff#64).toNat < 2 ^ 52 := by
-  rw [bv64_and_mask52_toNat]; exact Nat.mod_lt _ (by decide)
-
-private theorem pair128_mul_lt {hi lo x y : BitVec 64}
-    (hx : x.toNat < 2 ^ 52) (hy : y.toNat < 2 ^ 52)
-    (hhi : hi = ((x.zeroExtend 128 * y.zeroExtend 128) >>> 64).truncate 64) (hlo : lo = x * y) :
-    pair128 hi lo = x.toNat * y.toNat ∧ x.toNat * y.toNat < 2 ^ 104 :=
-  ⟨by subst hhi; subst hlo; exact pair128_mul_umulh x y,
-   calc x.toNat * y.toNat < 2 ^ 52 * 2 ^ 52 := Nat.mul_lt_mul_of_lt_of_lt hx hy
-     _ = 2 ^ 104 := by decide⟩
-
-private theorem pair128_mul_comm_lt {hi lo x y : BitVec 64}
-    (hx : x.toNat < 2 ^ 52) (hy : y.toNat < 2 ^ 52)
-    (hhi : hi = ((y.zeroExtend 128 * x.zeroExtend 128) >>> 64).truncate 64) (hlo : lo = y * x) :
-    pair128 hi lo = x.toNat * y.toNat ∧ x.toNat * y.toNat < 2 ^ 104 := by
-  have ⟨h, b⟩ := pair128_mul_lt hy hx hhi hlo; rw [Nat.mul_comm] at h b; exact ⟨h, b⟩
-
-private theorem pair128_mul_const_lt {hi lo x c : BitVec 64} {cN : Nat}
-    (hx : x.toNat < 2 ^ 52)
-    (hhi : hi = ((x.zeroExtend 128 * c.zeroExtend 128) >>> 64).truncate 64) (hlo : lo = x * c)
-    (hc : c.toNat = cN := by decide) (hcb : cN < 2 ^ 52 := by decide) :
-    pair128 hi lo = x.toNat * cN ∧ x.toNat * cN < 2 ^ 104 :=
-  ⟨by subst hhi; subst hlo; rw [pair128_mul_umulh, hc],
-   calc x.toNat * cN < 2 ^ 52 * 2 ^ 52 := Nat.mul_lt_mul_of_lt_of_lt hx hcb
-     _ = 2 ^ 104 := by decide⟩
-
-private theorem pair128_ubfx20_lsl44_lt {hi lo n w : BitVec 64}
-    (hn : n = w &&& 0x000f_ffff_ffff_ffff#64)
-    (hhi : hi = (w >>> 20) &&& 0xffff_ffff#64) (hlo : lo = w <<< 44) :
-    pair128 hi lo = n.toNat * 0x100000000000 ∧ n.toNat * 0x100000000000 < 2 ^ 104 := by
-  have hlt : n.toNat < 2 ^ 52 := by rw [hn]; exact mask52_lt _
-  refine ⟨by rw [hhi, hlo, hn]; exact pair128_ubfx20_lsl44 w, ?_⟩
-  calc n.toNat * 0x100000000000 < 2 ^ 52 * 2 ^ 52 := Nat.mul_lt_mul_of_lt_of_lt hlt (by omega)
-    _ = 2 ^ 104 := by decide
-
-private theorem adc_step_lt {hi lo hi1 lo1 hi2 lo2 : BitVec 64} {A B M1 M2 : Nat}
-    (h1 : pair128 hi1 lo1 = A) (h2 : pair128 hi2 lo2 = B)
-    (hb1 : A < M1) (hb2 : B < M2) (hm : M1 + M2 ≤ 2 ^ 128 := by decide)
-    (hs : hi = AtomSep.adcVal hi1 hi2 (AtomSep.addPState lo1 lo2).c) (hl : lo = lo1 + lo2) :
-    pair128 hi lo = A + B ∧ A + B < M1 + M2 := by
-  have hlt : A + B < M1 + M2 := Nat.add_lt_add hb1 hb2
-  refine ⟨?_, hlt⟩; subst hs; subst hl; rw [← h1, ← h2]
-  exact pair128_adds_adc hi1 lo1 hi2 lo2 (by rw [h1, h2]; exact Nat.lt_of_lt_of_le hlt hm)
-
-private theorem adc_step_cross_lt {hi lo hi1 lo1 hi2 lo2 : BitVec 64} {A B M1 M2 : Nat}
-    (h1 : pair128 hi2 lo1 = A) (h2 : pair128 hi1 lo2 = B)
-    (hb1 : A < M1) (hb2 : B < M2) (hm : M1 + M2 ≤ 2 ^ 128 := by decide)
-    (hs : hi = AtomSep.adcVal hi1 hi2 (AtomSep.addPState lo1 lo2).c) (hl : lo = lo1 + lo2) :
-    pair128 hi lo = A + B ∧ A + B < M1 + M2 := by
-  have hlt : A + B < M1 + M2 := Nat.add_lt_add hb1 hb2
-  refine ⟨?_, hlt⟩; subst hs; subst hl; rw [← h1, ← h2]
-  exact pair128_adds_adc_cross hi1 lo1 hi2 lo2 (by rw [h1, h2]; exact Nat.lt_of_lt_of_le hlt hm)
-
-private theorem cinc_step_lt {hi lo hi1 lo1 c : BitVec 64} {A C M1 M2 : Nat}
-    (h1 : pair128 hi1 lo1 = A) (hc : c.toNat = C)
-    (hb1 : A < M1) (hb2 : C < M2) (hm : M1 + M2 ≤ 2 ^ 128 := by decide)
-    (hs : hi = if Arm64.ConditionHolds .CC (AtomSep.addPState lo1 c) = true then hi1 else hi1 + 1#64)
-    (hl : lo = lo1 + c) :
-    pair128 hi lo = A + C ∧ A + C < M1 + M2 := by
-  have hlt : A + C < M1 + M2 := Nat.add_lt_add hb1 hb2
-  refine ⟨?_, hlt⟩; subst hs; subst hl; rw [← h1, ← hc]
-  exact pair128_adds_cinc hi1 lo1 c (by rw [h1, hc]; exact Nat.lt_of_lt_of_le hlt hm)
-
-private theorem mont_div52_col {hi0 lo0 hiS loS qhi qlo n w : BitVec 64} {A M1 M2 : Nat}
-    (hA : pair128 hi0 lo0 = A) (hn : n = w &&& 0x000f_ffff_ffff_ffff#64) (hw : w = lo0 * 0x51da312547e1b#64)
-    (hqhi : qhi = hiS >>> 52) (hqlo : qlo = ((hiS ++ loS : BitVec 128) >>> 52).truncate 64)
-    (hS : pair128 hiS loS = n.toNat * 0x2631a5cf5d3ed + A)
-    (hb1 : A < M1) (hb2 : n.toNat * 0x2631a5cf5d3ed < M2) (hm : M1 + M2 ≤ 2 ^ 108 := by decide) :
-    pair128 qhi qlo * 2 ^ 52 = A + n.toNat * 0x2631a5cf5d3ed ∧ pair128 qhi qlo < 2 ^ 56 := by
-  subst hqhi; subst hqlo
-  have hmod := montgomery_limb_zero_mod52 hi0 lo0
-  have hsum : pair128 hiS loS =
-      pair128 hi0 lo0 + ((lo0 * 0x51da312547e1b#64) &&& 0x000f_ffff_ffff_ffff#64).toNat * 0x2631a5cf5d3ed := by
-    rw [hA, ← hw, ← hn]; omega
-  have heq : pair128 (hiS >>> 52) (((hiS ++ loS : BitVec 128) >>> 52).truncate 64) * 2 ^ 52 =
-      A + n.toNat * 0x2631a5cf5d3ed := by
-    rw [pair128_extr52_lsr52, hsum, hA, ← hw, ← hn]; omega
-  exact ⟨heq, by have := Nat.add_lt_add hb1 hb2; omega⟩
-
-private theorem mont_div52_col_lo {hi0 lo0 hiS loS qlo n w : BitVec 64} {A M1 M2 : Nat}
-    (hA : pair128 hi0 lo0 = A) (hn : n = w &&& 0x000f_ffff_ffff_ffff#64) (hw : w = lo0 * 0x51da312547e1b#64)
-    (hqlo : qlo = ((hiS ++ loS : BitVec 128) >>> 52).truncate 64)
-    (hS : pair128 hiS loS = n.toNat * 0x2631a5cf5d3ed + A)
-    (hb1 : A < M1) (hb2 : n.toNat * 0x2631a5cf5d3ed < M2) (hm : M1 + M2 ≤ 2 ^ 108 := by decide) :
-    qlo.toNat * 2 ^ 52 = A + n.toNat * 0x2631a5cf5d3ed ∧ qlo.toNat < 2 ^ 56 := by
-  subst hqlo
-  have hlt116 : pair128 hiS loS < 2 ^ 116 := by
-    have := Nat.add_lt_add hb1 hb2
-    have h108 : 2 ^ 108 ≤ 2 ^ 116 := by decide
-    omega
-  have hmod := montgomery_limb_zero_mod52 hi0 lo0
-  have hsum : pair128 hiS loS =
-      pair128 hi0 lo0 + ((lo0 * 0x51da312547e1b#64) &&& 0x000f_ffff_ffff_ffff#64).toNat * 0x2631a5cf5d3ed := by
-    rw [hA, ← hw, ← hn]; omega
-  have heq : (((hiS ++ loS : BitVec 128) >>> 52).truncate 64).toNat * 2 ^ 52 =
-      A + n.toNat * 0x2631a5cf5d3ed := by
-    rw [extr52_toNat_of_lt hiS loS hlt116, hsum, hA, ← hw, ← hn]; omega
-  exact ⟨heq, by have := Nat.add_lt_add hb1 hb2; omega⟩
-
-private theorem split52_col {hi lo u qhi qlo : BitVec 64} {A M : Nat}
-    (hA : pair128 hi lo = A) (hu : u = lo &&& 0x000f_ffff_ffff_ffff#64)
-    (hqhi : qhi = hi >>> 52) (hqlo : qlo = ((hi ++ lo : BitVec 128) >>> 52).truncate 64)
-    (hb : A < M) (hm : M ≤ 2 ^ 108 := by decide) :
-    u.toNat + pair128 qhi qlo * 2 ^ 52 = A ∧ pair128 qhi qlo < 2 ^ 56 := by
-  have heq : u.toNat + pair128 qhi qlo * 2 ^ 52 = A := by
-    subst hu; subst hqhi; subst hqlo
-    rw [pair128_extr52_lsr52, ← pair128_eq_mod52_add_div52, hA]
-  exact ⟨heq, by omega⟩
-
-private theorem split52_col_lo {hi lo u qlo : BitVec 64} {A M : Nat}
-    (hA : pair128 hi lo = A) (hu : u = lo &&& 0x000f_ffff_ffff_ffff#64)
-    (hqlo : qlo = ((hi ++ lo : BitVec 128) >>> 52).truncate 64)
-    (hb : A < M) (hm : M ≤ 2 ^ 108 := by decide) :
-    u.toNat + qlo.toNat * 2 ^ 52 = A ∧ qlo.toNat < 2 ^ 56 := by
-  have hlt116 : pair128 hi lo < 2 ^ 116 := by
-    have h108 : 2 ^ 108 ≤ 2 ^ 116 := by decide
-    omega
-  have heq : u.toNat + qlo.toNat * 2 ^ 52 = A := by
-    subst hu; subst hqlo
-    rw [extr52_toNat_of_lt hi lo hlt116, ← pair128_eq_mod52_add_div52, hA]
-  exact ⟨heq, by omega⟩
-
-private theorem pair128_split52_last {hi lo u3 u4 : BitVec 64}
-    (hu3 : u3 = lo &&& 0x000f_ffff_ffff_ffff#64)
-    (hu4 : u4 = ((hi ++ lo : BitVec 128) >>> 52).truncate 64)
-    (hbnd : pair128 hi lo < 2 ^ 116) : u3.toNat + u4.toNat * 2 ^ 52 = pair128 hi lo := by
-  subst hu3; subst hu4; rw [extr52_toNat_of_lt hi lo hbnd, ← pair128_eq_mod52_add_div52]
+/-! ## 1. Montgomery Double-Round Cancellation -/
 
 private theorem mul_RR_cancel_spec {a b m out : Scalar52}
     (hcan : Scalar52Canonical out)
@@ -235,27 +74,11 @@ private theorem mul_RR_cancel_spec {a b m out : Scalar52}
     scalar52Val out = (scalar52Val a * scalar52Val b) % edOrderL := by
   have hout_R : (scalar52Val out * pow2_260) % edOrderL =
       ((scalar52Val a * scalar52Val b) * pow2_260) % edOrderL := by
-    calc (scalar52Val out * pow2_260) % edOrderL
-        = (scalar52Val m * scalar52Val scalar52RR) % edOrderL := hmod2
-      _ = (scalar52Val m * ((pow2_260 * pow2_260) % edOrderL)) % edOrderL := by rw [← pow2_520_mod_L]
-      _ = (scalar52Val m * (pow2_260 * pow2_260)) % edOrderL := by rw [Nat.mul_mod_mod]
-      _ = ((scalar52Val m * pow2_260) * pow2_260) % edOrderL := by rw [Nat.mul_assoc]
-      _ = (((scalar52Val m * pow2_260) % edOrderL) * pow2_260) % edOrderL := by rw [Nat.mod_mul_mod]
-      _ = (((scalar52Val a * scalar52Val b) % edOrderL) * pow2_260) % edOrderL := by rw [hm_mod]
-      _ = ((scalar52Val a * scalar52Val b) * pow2_260) % edOrderL := by rw [Nat.mod_mul_mod]
-  calc scalar52Val out
-      = scalar52Val out % edOrderL := (Nat.mod_eq_of_lt hcan.2).symm
-    _ = (scalar52Val out * 1) % edOrderL := by rw [Nat.mul_one]
-    _ = (scalar52Val out * ((pow2_260 * rInvModL) % edOrderL)) % edOrderL := by rw [rInvModL_spec]
-    _ = (scalar52Val out * (pow2_260 * rInvModL)) % edOrderL := by rw [Nat.mul_mod_mod]
-    _ = ((scalar52Val out * pow2_260) * rInvModL) % edOrderL := by rw [Nat.mul_assoc]
-    _ = (((scalar52Val out * pow2_260) % edOrderL) * rInvModL) % edOrderL := by rw [Nat.mod_mul_mod]
-    _ = ((((scalar52Val a * scalar52Val b) * pow2_260) % edOrderL) * rInvModL) % edOrderL := by rw [hout_R]
-    _ = (((scalar52Val a * scalar52Val b) * pow2_260) * rInvModL) % edOrderL := by rw [Nat.mod_mul_mod]
-    _ = ((scalar52Val a * scalar52Val b) * (pow2_260 * rInvModL)) % edOrderL := by rw [Nat.mul_assoc]
-    _ = ((scalar52Val a * scalar52Val b) * ((pow2_260 * rInvModL) % edOrderL)) % edOrderL := by rw [Nat.mul_mod_mod]
-    _ = ((scalar52Val a * scalar52Val b) * 1) % edOrderL := by rw [rInvModL_spec]
-    _ = (scalar52Val a * scalar52Val b) % edOrderL := by rw [Nat.mul_one]
+    rw [hmod2, ← pow2_520_mod_L, Nat.mul_mod_mod, ← Nat.mul_assoc,
+        ← Nat.mod_mul_mod (scalar52Val m * pow2_260), hm_mod, Nat.mod_mul_mod]
+  obtain ⟨hrinv, _⟩ := montgomery_out_eq_mod hcan hout_R
+  rw [hrinv, Nat.mul_assoc, ← Nat.mul_mod_mod (scalar52Val a * scalar52Val b),
+      rInvModL_spec, Nat.mul_one]
 
 /-! ## 2. V2 `CallSpec`, Shape/Call Certificates, & Block-Split Proof -/
 

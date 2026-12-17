@@ -11,17 +11,14 @@ module
 
 public import Computational.Proofs.IntermediateSpecs.ReductionDsl.AtomicOps
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.KemFailFind
-import Computational.Proofs.ReductionDsl.GRedBoundedOfBounds
-import Computational.Proofs.ReductionDsl.SizeBudgetBridge
 public import Computational.Proofs.ReductionDsl.Size -- proof-setup: allow-public-import
 import Computational.Proofs.Tactics.RdslBoundTactic
 
 /-!
-# Incremental `KemFailBad` Send-Coin Log Guard
+# ML-KEM Honest-Exchange-Failure Combinators over `atomicSessionOps`
 
-Defines `kemFailBadSendCheckC`, an interface-polymorphic `ReductionDsl.Comp` gadget over
-`atomicSessionOps` checking whether appending a 64-byte send tape to a `KemFailBad`-free coin log
-triggers `K.KemFailBad`, and proves its query, cost, size, and evaluation lemmas.
+Defines `issue1275FixEsPolyC` and `honestExchangeFailsPolyC` over `atomicSessionOps`, together
+with their query, cost, size, and evaluation characterizations.
 -/
 
 public section
@@ -31,8 +28,7 @@ set_option autoImplicit false
 namespace Computational.Proofs.Game.PromotedCostedReds.KemFailBadHalted
 
 open OracleSpec OracleComp
-open _root_.ReductionDsl (Sig Ty Var Env Ops Iface Expr Comp
-  OpsSizeHonest SampSizeHonest supportWhen iterM anyML bits
+open _root_.ReductionDsl (Sig Ty Var Env Ops Iface Expr Comp iterM bits
   atomicSig atomicPureOps atomicSpqrKemOps atomicSessionOps
   AtomicPureOp AtomicSpqrKemOp B BV256 BV512)
 open CryptoGames.CKA (DHFun)
@@ -57,11 +53,14 @@ local notation "AOps" => atomicSessionOps ℓ Pt C K Dh encPt encT decT lam
 @[expose] def sessPureE {Γ : List (Ty ASig)} (o : AtomicPureOp) (e : Expr AOps Γ (o.dom ℓ Pt)) :
     Expr AOps Γ (o.cod ℓ Pt) :=
   ReductionDsl.Expr.op (O := AOps) (Sum.inl (Sum.inl (Sum.inl (Sum.inl o)))) e
+
 @[expose] def sessSpqrE {Γ : List (Ty ASig)} (o : AtomicSpqrKemOp) (e : Expr AOps Γ (o.dom ℓ Pt)) :
     Expr AOps Γ (o.cod ℓ Pt) :=
   ReductionDsl.Expr.op (O := AOps) (Sum.inr o) e
+
 @[expose] def boolOrE {Γ : List (Ty ASig)} (a b : Expr AOps Γ .bool) : Expr AOps Γ .bool :=
   .ite a (.bool true) b
+
 @[expose] def bytes2EqLitE {Γ : List (Ty ASig)} (x : Expr AOps Γ (B 2)) (b0 b1 : BitVec 8) :
     Expr AOps Γ .bool :=
   sessPureE (.bytesEq 2 2) (.pair x (sessPureE (.bytesLit 2 [b0, b1]) .unit))
@@ -139,9 +138,6 @@ of length `2080`. -/
               .ret (sessPureE (.bytesCat 2048 32) (.pair (.snd .v0) tail32))))
           (.ret .v1)))
 
-@[expose] def encRandBvPolyE {Γ : List (Ty ASig)} (rqE : Expr AOps Γ BV512) : Expr AOps Γ BV256 :=
-  sessPureE .bytesToBv256 (sessPureE (.bytesTakeK 64 32) (sessPureE .bv512ToBytes64 rqE))
-
 @[expose] def honestExchangeFailsPolyC {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
     {Γ : List (Ty ASig)} (seedE : Expr AOps Γ BV512) (randE : Expr AOps Γ BV256) :
     Comp AOps I Γ .bool :=
@@ -167,42 +163,9 @@ of length `2080`. -/
                    (.bool true)
                    (.not (sessPureE .bv256Eq (.pair .v0 (.snd (.snd .v3)))))))))))
 
-@[expose] def tapePairFailsPolyC {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
-    {Γ : List (Ty ASig)} (r1E r2E : Expr AOps Γ BV512) :
-    Comp AOps I Γ .bool :=
-  honestExchangeFailsPolyC (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) r1E
-    (encRandBvPolyE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (decT := decT) (lam := lam) r2E)
-
-@[expose] def logAppendSingletonE {Γ : List (Ty ASig)} (q : ℕ)
-    (logE : Expr AOps Γ (.list BV512)) (coinsE : Expr AOps Γ BV512) :
-    Expr AOps Γ (.list BV512) :=
-  .appendL (q + 1) logE (.cons coinsE .nil)
-
-/-- Incremental `KemFailBad` send-coin guard checking `log ++ [coins]` via `Comp.anyM (q + 1)`. -/
-@[expose] def kemFailBadSendCheckC {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
-    {Γ : List (Ty ASig)} (q : ℕ)
-    (logE : Expr AOps Γ (.list BV512)) (coinsE : Expr AOps Γ BV512) :
-    Comp AOps I Γ .bool :=
-  .bind (.ret (.pair logE coinsE))
-    (let logExt : Expr AOps (.prod (.list BV512) BV512 :: Γ) (.list BV512) :=
-       logAppendSingletonE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-         (encT := encT) (decT := decT) (lam := lam) q (.fst .v0) (.snd .v0)
-     .anyM (q + 1) logExt
-       (.bind
-         (tapePairFailsPolyC (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-           (encT := encT) (decT := decT) (lam := lam) .v0 (.snd .v1))
-         (.ite .v0
-           (.ret (.bool true))
-           (tapePairFailsPolyC (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-             (encT := encT) (decT := decT) (lam := lam) (.snd .v2) .v1))))
-
 end Definitions
 
-/-! ## Pure incremental characterization -/
-
-section PureKemFailBad
+/-! ## Pure characterization -/
 
 theorem tapePairFails_coinBytes_eq (K : MlKem) (r₁ r₂ : BitVec 512) :
     K.tapePairFails (coinBytes r₁) (coinBytes r₂) =
@@ -210,42 +173,6 @@ theorem tapePairFails_coinBytes_eq (K : MlKem) (r₁ r₂ : BitVec 512) :
         ⟨(coinBytes r₂).take 32, by simp [coinBytes_length r₂]⟩ := by
   unfold MlKem.tapePairFails
   simp [coinBytes_length r₁, coinBytes_length r₂]
-
-theorem kemFailBad_append_singleton_eq_any (K : MlKem)
-    (log : List (BitVec 512)) (coins : BitVec 512)
-    (hgood : K.KemFailBad (log.map coinBytes) = false) :
-    K.KemFailBad ((log ++ [coins]).map coinBytes) =
-      (log ++ [coins]).any fun r' =>
-        K.tapePairFails (coinBytes r') (coinBytes coins) ||
-          K.tapePairFails (coinBytes coins) (coinBytes r') := by
-  rw [Bool.eq_iff_iff]
-  have hno : ∀ r₁ ∈ log, ∀ r₂ ∈ log,
-      K.tapePairFails (coinBytes r₁) (coinBytes r₂) = false := by
-    simpa [MlKem.KemFailBad, List.any_eq_false] using hgood
-  simp only [MlKem.KemFailBad, List.map_append, List.map_cons, List.map_nil,
-    List.any_eq_true, List.mem_append, List.mem_singleton, Bool.or_eq_true]
-  constructor
-  · rintro ⟨t₁, ht₁, t₂, ht₂, hfail⟩
-    have hm1 : (∃ r₁ ∈ log, coinBytes r₁ = t₁) ∨ t₁ = coinBytes coins := by
-      simpa [List.mem_map] using ht₁
-    have hm2 : (∃ r₂ ∈ log, coinBytes r₂ = t₂) ∨ t₂ = coinBytes coins := by
-      simpa [List.mem_map] using ht₂
-    rcases hm1 with ⟨r₁, hr₁, rfl⟩ | rfl <;> rcases hm2 with ⟨r₂, hr₂, rfl⟩ | rfl
-    · rw [hno r₁ hr₁ r₂ hr₂] at hfail; cases hfail
-    · exact ⟨r₁, Or.inl hr₁, Or.inl hfail⟩
-    · exact ⟨r₂, Or.inl hr₂, Or.inr hfail⟩
-    · exact ⟨coins, Or.inr rfl, Or.inl hfail⟩
-  · rintro ⟨r', hr', hfail | hfail⟩
-    · refine ⟨coinBytes r', ?_, coinBytes coins, Or.inr rfl, hfail⟩
-      rcases hr' with hr' | rfl
-      · exact Or.inl (List.mem_map_of_mem hr')
-      · exact Or.inr rfl
-    · refine ⟨coinBytes coins, Or.inr rfl, coinBytes r', ?_, hfail⟩
-      rcases hr' with hr' | rfl
-      · exact Or.inl (List.mem_map_of_mem hr')
-      · exact Or.inr rfl
-
-end PureKemFailBad
 
 /-! ## Query, cost, and size bounds -/
 
@@ -258,56 +185,61 @@ variable {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
 local notation "ASig" => atomicSig ℓ Pt
 local notation "AOps" => atomicSessionOps ℓ Pt C K Dh encPt encT decT lam
 
-@[simp] theorem eval_sessPureE {Γ : List (Ty ASig)} (o : AtomicPureOp) (e : Expr AOps Γ (o.dom ℓ Pt)) (ρ : Env Γ) :
-    (sessPureE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) o e).eval ρ =
-      AtomicPureOp.eval ℓ Pt o (e.eval ρ) := rfl
-@[simp] theorem cost_sessPureE {Γ : List (Ty ASig)} (o : AtomicPureOp) (e : Expr AOps Γ (o.dom ℓ Pt)) :
-    (sessPureE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) o e).cost =
-      e.cost + AtomicPureOp.cost ℓ o := rfl
-@[simp] theorem size_sessPureE {Γ : List (Ty ASig)} (o : AtomicPureOp) (e : Expr AOps Γ (o.dom ℓ Pt)) :
-    (sessPureE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) o e).size =
-      e.size + o.opSize + 1 := rfl
-@[simp] theorem eval_sessSpqrE {Γ : List (Ty ASig)} (o : AtomicSpqrKemOp) (e : Expr AOps Γ (o.dom ℓ Pt)) (ρ : Env Γ) :
-    (sessSpqrE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) o e).eval ρ =
-      AtomicSpqrKemOp.eval ℓ Pt C K o (e.eval ρ) := rfl
-@[simp] theorem cost_sessSpqrE {Γ : List (Ty ASig)} (o : AtomicSpqrKemOp) (e : Expr AOps Γ (o.dom ℓ Pt)) :
-    (sessSpqrE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) o e).cost =
-      e.cost + AtomicSpqrKemOp.cost o := rfl
-@[simp] theorem size_sessSpqrE {Γ : List (Ty ASig)} (o : AtomicSpqrKemOp) (e : Expr AOps Γ (o.dom ℓ Pt)) :
-    (sessSpqrE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) o e).size =
-      e.size + 1 := rfl
+@[simp] theorem eval_sessPureE {Γ : List (Ty ASig)} (o : AtomicPureOp)
+    (e : Expr AOps Γ (o.dom ℓ Pt)) (ρ : Env Γ) :
+    (sessPureE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT)
+      (lam := lam) o e).eval ρ = AtomicPureOp.eval ℓ Pt o (e.eval ρ) := rfl
+
+@[simp] theorem cost_sessPureE {Γ : List (Ty ASig)} (o : AtomicPureOp)
+    (e : Expr AOps Γ (o.dom ℓ Pt)) :
+    (sessPureE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT)
+      (lam := lam) o e).cost = e.cost + AtomicPureOp.cost ℓ o := rfl
+
+@[simp] theorem size_sessPureE {Γ : List (Ty ASig)} (o : AtomicPureOp)
+    (e : Expr AOps Γ (o.dom ℓ Pt)) :
+    (sessPureE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT)
+      (lam := lam) o e).size = e.size + o.opSize + 1 := rfl
+
+@[simp] theorem eval_sessSpqrE {Γ : List (Ty ASig)} (o : AtomicSpqrKemOp)
+    (e : Expr AOps Γ (o.dom ℓ Pt)) (ρ : Env Γ) :
+    (sessSpqrE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT)
+      (lam := lam) o e).eval ρ = AtomicSpqrKemOp.eval ℓ Pt C K o (e.eval ρ) := rfl
+
+@[simp] theorem cost_sessSpqrE {Γ : List (Ty ASig)} (o : AtomicSpqrKemOp)
+    (e : Expr AOps Γ (o.dom ℓ Pt)) :
+    (sessSpqrE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT)
+      (lam := lam) o e).cost = e.cost + AtomicSpqrKemOp.cost o := rfl
+
+@[simp] theorem size_sessSpqrE {Γ : List (Ty ASig)} (o : AtomicSpqrKemOp)
+    (e : Expr AOps Γ (o.dom ℓ Pt)) :
+    (sessSpqrE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT)
+      (lam := lam) o e).size = e.size + 1 := rfl
 
 @[simp] theorem swapChunk64StepC_queries_zero {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
     {Γ : List (Ty ASig)} (w : I.Tag → ℕ) (ws : I.smp.Samp → ℕ) :
     (swapChunk64StepC (I := I) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
       (encT := encT) (decT := decT) (lam := lam) (Γ := Γ)).queries w ws = 0 := by
   simp [swapChunk64StepC, Comp.queries]
+
 @[simp] theorem issue1275FixEsPolyC_queries_zero {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
     {Γ : List (Ty ASig)} (esE : Expr AOps Γ (B 2080)) (w : I.Tag → ℕ) (ws : I.smp.Samp → ℕ) :
     (issue1275FixEsPolyC (I := I) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
       (encT := encT) (decT := decT) (lam := lam) esE).queries w ws = 0 := by
   simp [issue1275FixEsPolyC, Comp.queries]
-@[simp] theorem honestExchangeFailsPolyC_queries_zero {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
-    {Γ : List (Ty ASig)} (seedE : Expr AOps Γ BV512) (randE : Expr AOps Γ BV256) (w : I.Tag → ℕ) (ws : I.smp.Samp → ℕ) :
+
+@[simp] theorem honestExchangeFailsPolyC_queries_zero {ι : Type} {T : OracleSpec ι}
+    {I : Iface ASig T} {Γ : List (Ty ASig)}
+    (seedE : Expr AOps Γ BV512) (randE : Expr AOps Γ BV256)
+    (w : I.Tag → ℕ) (ws : I.smp.Samp → ℕ) :
     (honestExchangeFailsPolyC (I := I) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
       (encT := encT) (decT := decT) (lam := lam) seedE randE).queries w ws = 0 := by
   simp [honestExchangeFailsPolyC, Comp.queries]
-@[simp] theorem tapePairFailsPolyC_queries_zero {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
-    {Γ : List (Ty ASig)} (r1E r2E : Expr AOps Γ BV512) (w : I.Tag → ℕ) (ws : I.smp.Samp → ℕ) :
-    (tapePairFailsPolyC (I := I) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (decT := decT) (lam := lam) r1E r2E).queries w ws = 0 := by
-  simp [tapePairFailsPolyC]
-@[simp] theorem kemFailBadSendCheckC_queries_zero {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
-    {Γ : List (Ty ASig)} (q : ℕ) (logE : Expr AOps Γ (.list BV512)) (coinsE : Expr AOps Γ BV512)
-    (w : I.Tag → ℕ) (ws : I.smp.Samp → ℕ) :
-    (kemFailBadSendCheckC (I := I) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (decT := decT) (lam := lam) q logE coinsE).queries w ws = 0 := by
-  simp [kemFailBadSendCheckC, Comp.queries]
-@[simp] theorem kemFailBadSendCheckC_nq_zero {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
-    {Γ : List (Ty ASig)} (q : ℕ) (logE : Expr AOps Γ (.list BV512)) (coinsE : Expr AOps Γ BV512) :
-    (kemFailBadSendCheckC (I := I) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (decT := decT) (lam := lam) q logE coinsE).nq = 0 := by
-  simp [Comp.nq]
+
+private theorem hopCost (o : AtomicPureOp) :
+    (AOps).cost (.inl (.inl (.inl (.inl o)))) = o.cost ℓ := rfl
+
+private theorem hopSize (o : AtomicPureOp) :
+    (AOps).opSize (.inl (.inl (.inl (.inl o)))) = o.opSize := rfl
 
 private theorem issue1275ScanStepPolyE_cost {Γ : List (Ty ASig)} :
     (issue1275ScanStepPolyE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
@@ -320,30 +252,25 @@ private theorem issue1275ScanStepPolyE_cost {Γ : List (Ty ASig)} :
 private theorem swapPairsStep64E_cost {Γ : List (Ty ASig)} :
     (swapPairsStep64E (C := C) (K := K) (Dh := Dh) (encPt := encPt)
       (encT := encT) (decT := decT) (lam := lam) (Γ := Γ)).cost ≤ 489 := by
-  have hop : ∀ (o : AtomicPureOp),
-      (AOps).cost (.inl (.inl (.inl (.inl o)))) = o.cost ℓ := fun _ => rfl
   have hb64 : bits 64 = 7 := by decide
-  rdsl_ub_step [swapPairsStep64E, sessPureE, AtomicPureOp.cost] using [hop]
+  rdsl_ub_step [swapPairsStep64E, sessPureE, AtomicPureOp.cost] using [hopCost]
   simp only [PNat.val_ofNat, hb64]; omega
 
 private theorem swapChunk64StepC_cost {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
     {Γ : List (Ty ASig)} :
     (swapChunk64StepC (I := I) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
       (encT := encT) (decT := decT) (lam := lam) (Γ := Γ)).cost ≤ 26320 := by
-  have hop : ∀ (o : AtomicPureOp),
-      (AOps).cost (.inl (.inl (.inl (.inl o)))) = o.cost ℓ := fun _ => rfl
   have hb2048 : bits 2048 = 12 := by decide
-  rdsl_ub_step [swapChunk64StepC, sessPureE, AtomicPureOp.cost] using [swapPairsStep64E_cost, hop]
+  rdsl_ub_step [swapChunk64StepC, sessPureE, AtomicPureOp.cost]
+    using [swapPairsStep64E_cost, hopCost]
   simp only [PNat.val_ofNat, List.length_nil, hb2048]; omega
 
-theorem issue1275FixEsPolyC_cost_le {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
+private theorem issue1275FixEsPolyC_cost_le {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
     {Γ : List (Ty ASig)} (esE : Expr AOps Γ (B 2080)) :
     (issue1275FixEsPolyC (I := I) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
       (encT := encT) (decT := decT) (lam := lam) esE).cost ≤ esE.cost + 1148000 := by
-  have hop : ∀ (o : AtomicPureOp),
-      (AOps).cost (.inl (.inl (.inl (.inl o)))) = o.cost ℓ := fun _ => rfl
   rdsl_ub_step [issue1275FixEsPolyC, sessPureE, AtomicPureOp.cost]
-    using [issue1275ScanStepPolyE_cost, swapChunk64StepC_cost, hop]
+    using [issue1275ScanStepPolyE_cost, swapChunk64StepC_cost, hopCost]
   simp only [PNat.val_ofNat, List.length_nil]; omega
 
 theorem honestExchangeFailsPolyC_cost_le {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
@@ -359,68 +286,32 @@ theorem honestExchangeFailsPolyC_cost_le {ι : Type} {T : OracleSpec ι} {I : If
     AtomicSpqrKemOp.cost, AtomicPureOp.cost, Expr.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v3] at hfix ⊢
   omega
 
-@[simp] theorem encRandBvPolyE_cost {Γ : List (Ty ASig)} (rqE : Expr AOps Γ BV512) :
-    (encRandBvPolyE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (decT := decT) (lam := lam) rqE).cost = rqE.cost + 192 := by
-  have hp32 : ((32 : ℕ+) : ℕ) = 32 := rfl; have hp64 : ((64 : ℕ+) : ℕ) = 64 := rfl
-  simp only [encRandBvPolyE, cost_sessPureE, AtomicPureOp.cost, hp32, hp64]; try omega
-
-theorem tapePairFailsPolyC_cost_le {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
-    {Γ : List (Ty ASig)} (r1E r2E : Expr AOps Γ BV512) :
-    (tapePairFailsPolyC (I := I) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (decT := decT) (lam := lam) r1E r2E).cost ≤
-      r1E.cost + r2E.cost + 1149200 := by
-  rdsl_ub [tapePairFailsPolyC] using [honestExchangeFailsPolyC_cost_le, encRandBvPolyE_cost]
-
-@[simp] theorem logAppendSingletonE_cost {Γ : List (Ty ASig)} (q : ℕ)
-    (logE : Expr AOps Γ (.list BV512)) (coinsE : Expr AOps Γ BV512) :
-    (logAppendSingletonE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (decT := decT) (lam := lam) q logE coinsE).cost =
-      logE.cost + coinsE.cost + q + 4 := by
-  simp only [logAppendSingletonE, Expr.cost]; omega
-
-theorem kemFailBadSendCheckC_cost_le {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
-    {Γ : List (Ty ASig)} (q : ℕ)
-    (logE : Expr AOps Γ (.list BV512)) (coinsE : Expr AOps Γ BV512) :
-    (kemFailBadSendCheckC (I := I) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (decT := decT) (lam := lam) q logE coinsE).cost ≤
-      logE.cost + coinsE.cost + 2300000 * (q + 1) := by
-  rdsl_ub [kemFailBadSendCheckC] using [tapePairFailsPolyC_cost_le, logAppendSingletonE_cost]
-
 private theorem issue1275ScanStepPolyE_size {Γ : List (Ty ASig)} :
     (issue1275ScanStepPolyE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
       (encT := encT) (decT := decT) (lam := lam) (Γ := Γ)).size ≤ 78 := by
-  have hop : ∀ (o : AtomicPureOp),
-      (AOps).opSize (.inl (.inl (.inl (.inl o)))) = o.opSize := fun _ => rfl
   rdsl_ub_step [issue1275ScanStepPolyE, bytes2EqLitE, boolOrE, sessPureE, AtomicPureOp.opSize]
-    using [hop]
+    using [hopSize]
   simp only [List.length_cons, List.length_nil]; omega
 
 private theorem swapPairsStep64E_size {Γ : List (Ty ASig)} :
     (swapPairsStep64E (C := C) (K := K) (Dh := Dh) (encPt := encPt)
       (encT := encT) (decT := decT) (lam := lam) (Γ := Γ)).size ≤ 33 := by
-  have hop : ∀ (o : AtomicPureOp),
-      (AOps).opSize (.inl (.inl (.inl (.inl o)))) = o.opSize := fun _ => rfl
-  rdsl_ub [swapPairsStep64E, sessPureE, AtomicPureOp.opSize] using [hop]
+  rdsl_ub [swapPairsStep64E, sessPureE, AtomicPureOp.opSize] using [hopSize]
 
 private theorem swapChunk64StepC_size {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
     {Γ : List (Ty ASig)} :
     (swapChunk64StepC (I := I) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
       (encT := encT) (decT := decT) (lam := lam) (Γ := Γ)).size ≤ 82 := by
-  have hop : ∀ (o : AtomicPureOp),
-      (AOps).opSize (.inl (.inl (.inl (.inl o)))) = o.opSize := fun _ => rfl
   rdsl_ub_step [swapChunk64StepC, sessPureE, AtomicPureOp.opSize]
-    using [swapPairsStep64E_size, hop]
+    using [swapPairsStep64E_size, hopSize]
   simp only [List.length_nil]; omega
 
-theorem issue1275FixEsPolyC_size_le {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
+private theorem issue1275FixEsPolyC_size_le {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
     {Γ : List (Ty ASig)} (esE : Expr AOps Γ (B 2080)) :
     (issue1275FixEsPolyC (I := I) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
       (encT := encT) (decT := decT) (lam := lam) esE).size ≤ esE.size + 235 := by
-  have hop : ∀ (o : AtomicPureOp),
-      (AOps).opSize (.inl (.inl (.inl (.inl o)))) = o.opSize := fun _ => rfl
   rdsl_ub_step [issue1275FixEsPolyC, sessPureE, AtomicPureOp.opSize]
-    using [issue1275ScanStepPolyE_size, swapChunk64StepC_size, hop]
+    using [issue1275ScanStepPolyE_size, swapChunk64StepC_size, hopSize]
   simp only [List.length_nil]; omega
 
 theorem honestExchangeFailsPolyC_size_le {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
@@ -430,33 +321,6 @@ theorem honestExchangeFailsPolyC_size_le {ι : Type} {T : OracleSpec ι} {I : If
       seedE.size + randE.size + 300 := by
   rdsl_ub [honestExchangeFailsPolyC, AtomicPureOp.opSize]
     using [issue1275FixEsPolyC_size_le, size_sessSpqrE, size_sessPureE]
-
-@[simp] theorem encRandBvPolyE_size {Γ : List (Ty ASig)} (rqE : Expr AOps Γ BV512) :
-    (encRandBvPolyE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (decT := decT) (lam := lam) rqE).size = rqE.size + 3 := by
-  simp only [encRandBvPolyE, size_sessPureE, AtomicPureOp.opSize]; try omega
-
-theorem tapePairFailsPolyC_size_le {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
-    {Γ : List (Ty ASig)} (r1E r2E : Expr AOps Γ BV512) :
-    (tapePairFailsPolyC (I := I) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (decT := decT) (lam := lam) r1E r2E).size ≤
-      r1E.size + r2E.size + 303 := by
-  rdsl_ub [tapePairFailsPolyC] using [honestExchangeFailsPolyC_size_le, encRandBvPolyE_size]
-
-@[simp] theorem logAppendSingletonE_size {Γ : List (Ty ASig)} (q : ℕ)
-    (logE : Expr AOps Γ (.list BV512)) (coinsE : Expr AOps Γ BV512) :
-    (logAppendSingletonE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (decT := decT) (lam := lam) q logE coinsE).size =
-      logE.size + coinsE.size + bits (q + 1) + 3 := by
-  simp only [logAppendSingletonE, Expr.size]; omega
-
-theorem kemFailBadSendCheckC_size_le {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
-    {Γ : List (Ty ASig)} (q : ℕ)
-    (logE : Expr AOps Γ (.list BV512)) (coinsE : Expr AOps Γ BV512) :
-    (kemFailBadSendCheckC (I := I) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (decT := decT) (lam := lam) q logE coinsE).size ≤
-      logE.size + coinsE.size + 640 + 2 * bits (q + 1) := by
-  rdsl_ub [kemFailBadSendCheckC] using [tapePairFailsPolyC_size_le, logAppendSingletonE_size]
 
 end CostAndSizeBounds
 
@@ -478,46 +342,22 @@ theorem iterM_pure_eq {m : Type → Type} [Monad m] [LawfulMonad m] {α : Type}
   | zero => rfl
   | succ n ih => simp [iterM, ih, Function.iterate_succ_apply]
 
-private theorem anyML_pure_eq {m : Type → Type} [Monad m] [LawfulMonad m] {α : Type}
-    (p : α → Bool) :
-    ∀ xs : List α, anyML (fun x => (pure (p x) : m Bool)) xs = pure (xs.any p)
-  | [] => rfl
-  | x :: xs => by
-    simp only [anyML, pure_bind, List.any_cons]
-    cases p x
-    · simpa using anyML_pure_eq p xs
-    · rfl
-
-private theorem anyML_congr_mem {m : Type → Type} [Monad m] {α : Type}
-    {p q : α → m Bool} :
-    ∀ {xs : List α}, (∀ x ∈ xs, p x = q x) → anyML p xs = anyML q xs
-  | [], _ => rfl
-  | x :: xs, h => by
-    simp only [anyML, h x List.mem_cons_self]
-    congr 1; funext b
-    split
-    · rfl
-    · exact anyML_congr_mem (fun y hy => h y (List.mem_cons_of_mem x hy))
-
 private def pack16 (b0 b1 : BitVec 8) : BitVec 16 :=
   (b1.zeroExtend 16 <<< 8) ||| b0.zeroExtend 16
-private theorem pack16_extract0 (b0 b1 : BitVec 8) :
-    (pack16 b0 b1).extractLsb' 0 8 = b0 := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [pack16, hi]; omega
-private theorem pack16_extract8 (b0 b1 : BitVec 8) :
-    (pack16 b0 b1).extractLsb' 8 8 = b1 := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  have h16 : 8 + i < 16 := by omega
-  have h8 : ¬ (8 + i < 8) := by omega
-  simp [pack16, hi, h16, h8]
-private theorem pack16_inj {a0 a1 b0 b1 : BitVec 8} :
-    pack16 a0 a1 = pack16 b0 b1 ↔ a0 = b0 ∧ a1 = b1 := by
-  refine ⟨fun h => ⟨by simpa [pack16_extract0] using congrArg (·.extractLsb' 0 8) h,
-    by simpa [pack16_extract8] using congrArg (·.extractLsb' 8 8) h⟩, ?_⟩
-  rintro ⟨rfl, rfl⟩; rfl
+
 private theorem pack16_beq (a0 a1 b0 b1 : BitVec 8) :
     (pack16 a0 a1 == pack16 b0 b1) = ([a0, a1] == [b0, b1]) := by
-  rw [Bool.eq_iff_iff]; simp [pack16_inj]
+  have hExt : ∀ c0 c1 : BitVec 8,
+      (pack16 c0 c1).extractLsb' 0 8 = c0 ∧ (pack16 c0 c1).extractLsb' 8 8 = c1 := fun c0 c1 =>
+    ⟨BitVec.eq_of_getLsbD_eq fun i hi => by simp [pack16, hi]; omega,
+     BitVec.eq_of_getLsbD_eq fun i hi => by
+       have h16 : 8 + i < 16 := by omega
+       have h8 : ¬ (8 + i < 8) := by omega
+       simp [pack16, hi, h16, h8]⟩
+  rw [Bool.eq_iff_iff]; simp only [beq_iff_eq, List.cons.injEq, and_true]
+  refine ⟨fun h => ⟨?_, ?_⟩, fun ⟨h0, h1⟩ => h0 ▸ h1 ▸ rfl⟩
+  · simpa [(hExt a0 a1).1, (hExt b0 b1).1] using congrArg (·.extractLsb' 0 8) h
+  · simpa [(hExt a0 a1).2, (hExt b0 b1).2] using congrArg (·.extractLsb' 8 8) h
 
 @[expose] def issue1275ScanStepFn : Bytes × Option Bool → Bytes × Option Bool
   | (rem, some b) => (rem, some b)
@@ -571,16 +411,13 @@ private theorem issue1275_two_byte_step (b0 b1 : BitVec 8) (rest : Bytes) :
     by_cases hf : ([b0, b1] == [0x00#8, 0x01#8] ||
         ([b0, b1] == [0x00#8, 0x02#8] || [b0, b1] == [0xff#8, 0xfe#8])) = true
     · simp only [Bool.or_eq_true, beq_iff_eq, List.cons.injEq, and_true] at hf
-      clear hc
-      rcases hf with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> decide
-    · have hf' : ([b0, b1] == [0x00#8, 0x01#8] || [b0, b1] == [0x00#8, 0x02#8] ||
+      clear hc; rcases hf with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> decide
+    · have hf'' : ([b0, b1] == [0x00#8, 0x01#8] ||
+          ([b0, b1] == [0x00#8, 0x02#8] || [b0, b1] == [0xff#8, 0xfe#8])) = false :=
+        Bool.eq_false_iff.mpr hf
+      have hf' : ([b0, b1] == [0x00#8, 0x01#8] || [b0, b1] == [0x00#8, 0x02#8] ||
           [b0, b1] == [0xff#8, 0xfe#8]) = false := by
-        revert hf; cases ([b0, b1] == [0x00#8, 0x01#8]) <;>
-          cases ([b0, b1] == [0x00#8, 0x02#8]) <;>
-          cases ([b0, b1] == [0xff#8, 0xfe#8]) <;> decide
-      have hf'' : ([b0, b1] == [0x00#8, 0x01#8] ||
-          ([b0, b1] == [0x00#8, 0x02#8] || [b0, b1] == [0xff#8, 0xfe#8])) = false := by
-        simpa [Bool.or_assoc] using hf'
+        simpa [Bool.or_assoc] using hf''
       rw [hf', hf'']
       cases ([b0, b1] == [0x01#8, 0x00#8] || [b0, b1] == [0x02#8, 0x00#8] ||
         [b0, b1] == [0xfe#8, 0xff#8]) <;> rfl
@@ -591,10 +428,9 @@ theorem issue1275ScanStepFn_iter_none (n : ℕ) :
       ((issue1275ScanStepFn^[n] (rem, none)).2).getD false = issue1275NeedsFlip rem := by
   induction n with
   | zero =>
-    intro rem hlen
-    cases rem with
-    | nil => rfl
-    | cons _ _ => simp at hlen
+    rintro (_ | _) hlen
+    · rfl
+    · simp at hlen
   | succ n ih =>
     intro rem hlen
     rw [Function.iterate_succ_apply]
@@ -621,54 +457,44 @@ private theorem swapPairsStep64E_eval {Γ : List (Ty ASig)} (ρ : Env Γ)
     (swapPairsStep64E (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam)).eval (.cons st ρ) = swapPairsStep64Fn st := by
   rcases st with ⟨rem, acc⟩
-  by_cases hlen : 1 < rem.length
-  · simp only [swapPairsStep64E, swapPairsStep64Fn, Expr.eval, Expr.v0, Env.get,
-      eval_sessPureE, AtomicPureOp.eval, hlen, decide_true, ↓reduceIte]
-    rfl
-  · simp only [swapPairsStep64E, swapPairsStep64Fn, Expr.eval, Expr.v0, Env.get,
-      eval_sessPureE, AtomicPureOp.eval, hlen, decide_false, Bool.false_eq_true, ↓reduceIte]
+  by_cases hlen : 1 < rem.length <;>
+    (simp only [swapPairsStep64E, swapPairsStep64Fn, Expr.eval, Expr.v0, Env.get,
+      eval_sessPureE, AtomicPureOp.eval, hlen, decide_true, decide_false, Bool.false_eq_true,
+      ↓reduceIte]; try rfl)
 
 theorem swapAdjacentPairs_length :
     ∀ xs : Bytes, (swapAdjacentPairs xs).length = xs.length
   | [] | [_] => rfl
   | _ :: _ :: rest => by simp [swapAdjacentPairs, swapAdjacentPairs_length rest]
 
-theorem swapAdjacentPairs_append_two_mul (k : ℕ) :
+private theorem swapAdjacentPairs_append_two_mul (k : ℕ) :
     ∀ (u v : Bytes), u.length = 2 * k →
       swapAdjacentPairs (u ++ v) = swapAdjacentPairs u ++ swapAdjacentPairs v := by
   induction k with
-  | zero =>
-    rintro (_ | _) v hlen
-    · rfl
-    · simp at hlen
+  | zero => rintro (_ | _) v hlen <;> simp_all [swapAdjacentPairs]
   | succ k ih =>
     rintro (_ | ⟨b0, _ | ⟨b1, rest⟩⟩) v hlen
     · simp at hlen
     · simp at hlen; omega
-    · have hrest : rest.length = 2 * k := by simp at hlen; omega
-      simp [swapAdjacentPairs, ih rest v hrest]
+    · simp [swapAdjacentPairs, ih rest v (by simp at hlen; omega)]
 
 theorem swapPairsStep64Fn_iter (n : ℕ) :
     ∀ (rem acc : Bytes), rem.length = 2 * n → acc.length + 2 * n ≤ 64 →
       swapPairsStep64Fn^[n] (rem, acc) = ([], acc ++ swapAdjacentPairs rem) := by
   induction n with
-  | zero =>
-    rintro (_ | _) acc hlen _
-    · simp [swapAdjacentPairs]
-    · simp at hlen
+  | zero => rintro (_ | _) acc hlen _ <;> simp_all [swapAdjacentPairs]
   | succ n ih =>
     rintro (_ | ⟨b0, _ | ⟨b1, rest⟩⟩) acc hlen hacc
     · simp at hlen
     · simp at hlen; omega
     · have hgt : 1 < (b0 :: b1 :: rest).length := by simp
-      have hrest : rest.length = 2 * n := by simp at hlen; omega
       have htk : (acc ++ [b1, b0]).take 64 = acc ++ [b1, b0] :=
         List.take_of_length_le (by simp; omega)
       rw [Function.iterate_succ_apply]
       simp only [swapPairsStep64Fn, hgt, ↓reduceIte, List.drop_succ_cons, List.drop_zero,
         List.take_succ_cons, List.take_zero]
       change swapPairsStep64Fn^[n] (rest, (acc ++ [b1, b0]).take 64) = _
-      rw [htk, ih rest (acc ++ [b1, b0]) hrest (by simp; omega)]
+      rw [htk, ih rest (acc ++ [b1, b0]) (by simp at hlen; omega) (by simp; omega)]
       simp [swapAdjacentPairs, List.append_assoc]
 
 @[expose] def swapChunk64StepFn : Bytes × Bytes → Bytes × Bytes
@@ -684,10 +510,8 @@ private theorem swapChunk64StepC_eval {ι : Type} {T : OracleSpec ι} {I : Iface
       (decT := decT) (lam := lam)).eval (.cons st ρ) = pure (swapChunk64StepFn st) := by
   rcases st with ⟨rem, acc⟩
   have hp64 : ((64 : ℕ+) : ℕ) = 64 := rfl
-  have hp2048 : ((2048 : ℕ+) : ℕ) = 2048 := rfl
   by_cases hlen : 63 < rem.length
-  · have h64 : (rem.take 64).length = 2 * 32 := by simp; omega
-    simp only [swapChunk64StepC, swapChunk64StepFn, Comp.eval, Expr.eval,
+  · simp only [swapChunk64StepC, swapChunk64StepFn, Comp.eval, Expr.eval,
       Expr.v0, Expr.v1, Env.get, eval_sessPureE, AtomicPureOp.eval,
       hp64, hlen, decide_true, ↓reduceIte]
     have hInner :
@@ -698,9 +522,8 @@ private theorem swapChunk64StepC_eval {ι : Type} {T : OracleSpec ι} {I : Iface
               (B (ℓ := ℓ) (Pt := Pt) 2048)) (rem, acc) ρ))))
           32 (rem.take 64, []) =
         pure (swapPairsStep64Fn^[32] (rem.take 64, [])) := by
-      simp only [swapPairsStep64E_eval]
-      exact iterM_pure_eq swapPairsStep64Fn 32 _
-    rw [hInner, pure_bind, swapPairsStep64Fn_iter 32 (rem.take 64) [] h64 (by simp)]
+      simp only [swapPairsStep64E_eval]; exact iterM_pure_eq swapPairsStep64Fn 32 _
+    rw [hInner, pure_bind, swapPairsStep64Fn_iter 32 (rem.take 64) [] (by simp; omega) (by simp)]
     simp only [sessPureE, Expr.eval, Env.get]
     dsimp only [atomicSessionOps, _root_.ReductionDsl.atomicFig8Ops,
       _root_.ReductionDsl.atomicFsOps, _root_.ReductionDsl.atomicPureOps,
@@ -714,15 +537,11 @@ theorem swapChunk64StepFn_iter (m : ℕ) :
     ∀ (rem acc : Bytes), rem.length = 64 * m → acc.length + 64 * m ≤ 2048 →
       swapChunk64StepFn^[m] (rem, acc) = ([], acc ++ swapAdjacentPairs rem) := by
   induction m with
-  | zero =>
-    rintro (_ | _) acc hlen _
-    · simp [swapAdjacentPairs]
-    · simp at hlen
+  | zero => rintro (_ | _) acc hlen _ <;> simp_all [swapAdjacentPairs]
   | succ m ih =>
     intro rem acc hlen hacc
     have hgt : 63 < rem.length := by omega
     have hu : (rem.take 64).length = 2 * 32 := by simp; omega
-    have hrest : (rem.drop 64).length = 64 * m := by simp; omega
     have hsu : (swapAdjacentPairs (rem.take 64)).length = 64 := by
       rw [swapAdjacentPairs_length]; omega
     have htk : (acc ++ swapAdjacentPairs (rem.take 64)).take 2048 =
@@ -730,11 +549,12 @@ theorem swapChunk64StepFn_iter (m : ℕ) :
       List.take_of_length_le (by simp [hsu]; omega)
     rw [Function.iterate_succ_apply]
     simp only [swapChunk64StepFn, hgt, ↓reduceIte, htk]
-    rw [ih (rem.drop 64) (acc ++ swapAdjacentPairs (rem.take 64)) hrest (by simp [hsu]; omega)]
+    rw [ih (rem.drop 64) (acc ++ swapAdjacentPairs (rem.take 64)) (by simp; omega)
+      (by simp [hsu]; omega)]
     rw [List.append_assoc, ← swapAdjacentPairs_append_two_mul 32 (rem.take 64) (rem.drop 64) hu,
       List.take_append_drop]
 
-theorem issue1275FixEsPolyC_eval {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
+private theorem issue1275FixEsPolyC_eval {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
     {Γ : List (Ty ASig)} (esE : Expr AOps Γ (B 2080)) (ρ : Env Γ) (es : Bytes)
     (hes : esE.eval ρ = es) (hlen : es.length = 2080) :
     (issue1275FixEsPolyC (I := I) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
@@ -752,20 +572,17 @@ theorem issue1275FixEsPolyC_eval {ι : Type} {T : OracleSpec ι} {I : Iface ASig
           (encT := encT) (decT := decT) (lam := lam)).eval (.cons a (.cons esD ρ))))
         256 ((esD.drop 1536).take 512, none) =
       pure (issue1275ScanStepFn^[256] ((esD.drop 1536).take 512, none)) := by
-    simp only [issue1275ScanStepPolyE_eval]
-    exact iterM_pure_eq issue1275ScanStepFn 256 _
+    simp only [issue1275ScanStepPolyE_eval]; exact iterM_pure_eq issue1275ScanStepFn 256 _
   rw [hIter1, pure_bind]
   have hScan := issue1275ScanStepFn_iter_none 256 ((esD.drop 1536).take 512)
     (le_trans (List.length_take_le 512 _) (by omega))
   generalize issue1275ScanStepFn^[256] ((esD.drop 1536).take 512, none) = stScan at hScan ⊢
   rcases stScan with ⟨remS, _ | b⟩
-  · dsimp only at hScan
-    change pure esD = _
+  · dsimp only at hScan; change pure esD = _
     simp [potentiallyFixStateIncorrectlyEncodedByLibcruxIssue1275Bytes,
       show 2080 - 32 - 1536 = 512 by decide, ← hScan, esD]
   · cases b
-    · dsimp only at hScan
-      change pure esD = _
+    · dsimp only at hScan; change pure esD = _
       simp [potentiallyFixStateIncorrectlyEncodedByLibcruxIssue1275Bytes,
         show 2080 - 32 - 1536 = 512 by decide, ← hScan, esD]
     · dsimp only at hScan ⊢
@@ -777,8 +594,7 @@ theorem issue1275FixEsPolyC_eval {ι : Type} {T : OracleSpec ι} {I : Iface ASig
                 (remS, some true) (.cons esD ρ))))
             32 (esD.take 2048, []) =
           pure (swapChunk64StepFn^[32] (esD.take 2048, [])) := by
-        simp only [swapChunk64StepC_eval]
-        exact iterM_pure_eq swapChunk64StepFn 32 _
+        simp only [swapChunk64StepC_eval]; exact iterM_pure_eq swapChunk64StepFn 32 _
       rw [hIter2, pure_bind]
       simp only [sessPureE, Expr.eval, Env.get, Expr.v2,
         swapChunk64StepFn_iter 32 (esD.take 2048) [] (by simp [esD, hlen]) (by simp)]
@@ -788,14 +604,10 @@ theorem issue1275FixEsPolyC_eval {ι : Type} {T : OracleSpec ι} {I : Iface ASig
       simp [potentiallyFixStateIncorrectlyEncodedByLibcruxIssue1275Bytes,
         flipEndiannessOfEncapsulationStateBytes,
         show 2080 - 32 - 1536 = 512 by decide, show 2080 - 32 = 2048 by decide,
-        show (es.drop 2048).take 32 = es.drop 2048 from List.take_of_length_le (by simp [hlen]),
+        List.take_of_length_le (show (es.drop 2048).length ≤ 32 by simp [hlen]),
         ← hScan, esD, hlen]
 
-private theorem flipEndianness_length (es : Bytes) (hlen : es.length = 2080) :
-    (flipEndiannessOfEncapsulationStateBytes es).length = 2080 := by
-  simp [flipEndiannessOfEncapsulationStateBytes, swapAdjacentPairs_length, hlen]
-
-theorem issue1275_except_eq (es : Bytes) (hlen : es.length = 2080) :
+private theorem issue1275_except_eq (es : Bytes) (hlen : es.length = 2080) :
     CryptoVerification.LibsignalSpqrV1.potentially_fix_state_incorrectly_encoded_by_libcrux_issue_1275 es =
       .ok (potentiallyFixStateIncorrectlyEncodedByLibcruxIssue1275Bytes es) ∧
     ((potentiallyFixStateIncorrectlyEncodedByLibcruxIssue1275Bytes es).getD es).length = 2080 := by
@@ -804,37 +616,10 @@ theorem issue1275_except_eq (es : Bytes) (hlen : es.length = 2080) :
     CryptoVerification.LibsignalSpqrV1.flip_endianness_of_encapsulation_state
   have hNe : (es.length != CryptoVerification.LibsignalSpqrV1.ENCAPSULATION_STATE_SIZE) = false := by
     simp [CryptoVerification.LibsignalSpqrV1.ENCAPSULATION_STATE_SIZE, hlen]
-  have hBad : (es.length % 2 != 0 || !(es.length > 32)) = false := by simp [hlen]
   simp only [hNe, Bool.false_eq_true, ↓reduceIte]
   cases issue1275NeedsFlip ((es.drop 1536).take (2080 - 32 - 1536))
   · exact ⟨rfl, hlen⟩
-  · simp only [↓reduceIte, hBad, Bool.false_eq_true, Option.getD_some,
-      flipEndianness_length es hlen]
-    exact ⟨rfl, trivial⟩
-
-private theorem extractLsb'_zero_bytesToKey32_cons (b : BitVec 8) (acc : BitVec 256) :
-    ((acc <<< 8) ||| b.zeroExtend 256).extractLsb' 0 8 = b := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  simp only [BitVec.getLsbD_extractLsb', Nat.zero_add, hi, decide_true, Bool.true_and,
-    BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft]
-  have h256 : i < 256 := by omega
-  simp [hi, h256]
-
-private theorem extractLsb'_succ_bytesToKey32_cons (b : BitVec 8) (acc : BitVec 256) (j : ℕ)
-    (hj : j + 1 < 32) :
-    ((acc <<< 8) ||| b.zeroExtend 256).extractLsb' (8 * (j + 1)) 8 =
-      acc.extractLsb' (8 * j) 8 := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  simp only [BitVec.getLsbD_extractLsb', hi, decide_true, Bool.true_and,
-    BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft]
-  have h1 : ¬ (8 * (j + 1) + i < 8) := by omega
-  have h2 : 8 * (j + 1) + i < 256 := by omega
-  have h3 : 8 * (j + 1) + i - 8 = 8 * j + i := by omega
-  have hb : b.getLsbD (8 * (j + 1) + i) = false := by
-    unfold BitVec.getLsbD
-    exact Nat.testBit_lt_two_pow
-      (lt_of_lt_of_le b.isLt (Nat.pow_le_pow_right (by decide) (by omega)))
-  simp [h1, h2, h3, hb]
+  · simp [flipEndiannessOfEncapsulationStateBytes, swapAdjacentPairs_length, hlen]; rfl
 
 private theorem extractLsb'_bytesToKey32 (bs : List (BitVec 8)) (j : ℕ)
     (hj : j < bs.length) (h32 : j < 32) :
@@ -844,30 +629,33 @@ private theorem extractLsb'_bytesToKey32 (bs : List (BitVec 8)) (j : ℕ)
   | cons b rest ih =>
     cases j with
     | zero =>
-      simpa [bytesToKey32] using extractLsb'_zero_bytesToKey32_cons b (bytesToKey32 rest)
+      apply BitVec.eq_of_getLsbD_eq; intro i hi
+      have h256 : i < 256 := by omega
+      simp [bytesToKey32, hi, h256]
     | succ j =>
-      have hcons : bytesToKey32 (b :: rest) =
-          (bytesToKey32 rest <<< 8) ||| b.zeroExtend 256 := rfl
-      rw [hcons, extractLsb'_succ_bytesToKey32_cons b (bytesToKey32 rest) j h32,
-        List.getElem_cons_succ]
+      have hstep : ((bytesToKey32 rest <<< 8) ||| b.zeroExtend 256).extractLsb' (8 * (j + 1)) 8 =
+          (bytesToKey32 rest).extractLsb' (8 * j) 8 := by
+        apply BitVec.eq_of_getLsbD_eq; intro i hi
+        simp only [BitVec.getLsbD_extractLsb', hi, decide_true, Bool.true_and,
+          BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft]
+        have h1 : ¬ (8 * (j + 1) + i < 8) := by omega
+        have h2 : 8 * (j + 1) + i < 256 := by omega
+        have h3 : 8 * (j + 1) + i - 8 = 8 * j + i := by omega
+        have hb : b.getLsbD (8 * (j + 1) + i) = false := BitVec.getLsbD_of_ge _ _ (by omega)
+        simp [h1, h2, h3, hb]
+      rw [show bytesToKey32 (b :: rest) = (bytesToKey32 rest <<< 8) ||| b.zeroExtend 256 from rfl,
+        hstep, List.getElem_cons_succ]
       exact ih j (by simpa using hj) (by omega)
 
-private theorem keyToBytes32_bytesToKey32_local (bs : List (BitVec 8)) (h : bs.length = 32) :
-    keyToBytes32 (bytesToKey32 bs) = bs := by
-  refine List.ext_getElem (by simp [keyToBytes32, h]) fun j _ h2 => ?_
-  simp only [keyToBytes32, List.getElem_ofFn]
-  exact extractLsb'_bytesToKey32 bs j h2 (by omega)
-
-theorem bytesToKey32_beq_iff {a b : Bytes} (ha : a.length = 32) (hb : b.length = 32) :
+private theorem bytesToKey32_beq_iff {a b : Bytes} (ha : a.length = 32) (hb : b.length = 32) :
     (!(bytesToKey32 a == bytesToKey32 b)) = decide (a ≠ b) := by
+  have hInv : ∀ bs : Bytes, bs.length = 32 → keyToBytes32 (bytesToKey32 bs) = bs := fun bs h =>
+    List.ext_getElem (by simp [keyToBytes32, h]) fun j _ h2 => by
+      simp only [keyToBytes32, List.getElem_ofFn]
+      exact extractLsb'_bytesToKey32 bs j h2 (by omega)
   suffices h : (bytesToKey32 a = bytesToKey32 b) ↔ a = b by
     by_cases hab : a = b <;> simp [hab, h]
-  constructor
-  · intro heq
-    calc a = keyToBytes32 (bytesToKey32 a) := (keyToBytes32_bytesToKey32_local a ha).symm
-      _ = keyToBytes32 (bytesToKey32 b) := by rw [heq]
-      _ = b := keyToBytes32_bytesToKey32_local b hb
-  · intro rfl; rfl
+  exact ⟨fun heq => by rw [← hInv a ha, heq, hInv b hb], fun h => by rw [h]⟩
 
 theorem honestExchangeFails_eval_core {ι : Type} {T : OracleSpec ι} (K : MlKem)
     (seed : BitVec 512) (rand : BitVec 256)
@@ -916,14 +704,10 @@ theorem honestExchangeFails_eval_core {ι : Type} {T : OracleSpec ι} (K : MlKem
       let (hdr, ek, dk) := K.fromSeed seedVec
       .ok ({ ek := ek.toList, dk := dk.toList, hdr := hdr.toList }, []) := by
     unfold CryptoVerification.LibsignalSpqrV1.generate
-    have htk : seedVec.toList.take CryptoVerification.LibsignalSpqrV1.KEY_GENERATION_SEED_SIZE =
-        coinBytes seed :=
-      List.take_of_length_le (by simp [seedVec, coinBytes_length,
-        CryptoVerification.LibsignalSpqrV1.KEY_GENERATION_SEED_SIZE])
-    have hdrp : seedVec.toList.drop CryptoVerification.LibsignalSpqrV1.KEY_GENERATION_SEED_SIZE = [] :=
-      List.drop_eq_nil_of_le (by simp [seedVec, coinBytes_length,
-        CryptoVerification.LibsignalSpqrV1.KEY_GENERATION_SEED_SIZE])
-    rw [htk, hdrp]
+    rw [List.take_of_length_le (by simp [seedVec, coinBytes_length,
+          CryptoVerification.LibsignalSpqrV1.KEY_GENERATION_SEED_SIZE]),
+        List.drop_eq_nil_of_le (by simp [seedVec, coinBytes_length,
+          CryptoVerification.LibsignalSpqrV1.KEY_GENERATION_SEED_SIZE])]
     simp [CryptoVerification.LibsignalSpqrV1.bytesToVector?,
       CryptoVerification.LibsignalSpqrV1.KEY_GENERATION_SEED_SIZE, coinBytes_length, seedVec]
   unfold MlKem.honestExchangeFails
@@ -935,16 +719,12 @@ theorem honestExchangeFails_eval_core {ι : Type} {T : OracleSpec ι} (K : MlKem
       | none => .error .encaps1Failed
       | some (ct1, es, ss) => .ok ((ct1.toList, es.toList, ss.toList), []) := by
     unfold CryptoVerification.LibsignalSpqrV1.encaps1
-    have htk : mVec.toList.take CryptoVerification.LibsignalSpqrV1.SHARED_SECRET_SIZE = mVec.toList :=
-      List.take_of_length_le (by simp [CryptoVerification.LibsignalSpqrV1.SHARED_SECRET_SIZE])
-    have hdrp : mVec.toList.drop CryptoVerification.LibsignalSpqrV1.SHARED_SECRET_SIZE = [] :=
-      List.drop_eq_nil_of_le (by simp [CryptoVerification.LibsignalSpqrV1.SHARED_SECRET_SIZE])
-    rw [htk, hdrp]
+    rw [List.take_of_length_le (by simp [CryptoVerification.LibsignalSpqrV1.SHARED_SECRET_SIZE]),
+        List.drop_eq_nil_of_le (by simp [CryptoVerification.LibsignalSpqrV1.SHARED_SECRET_SIZE])]
     simp only [CryptoVerification.LibsignalSpqrV1.bytesToVector?,
       CryptoVerification.LibsignalSpqrV1.SHARED_SECRET_SIZE, List.Vector.toList_length, ↓reduceDIte]
     generalize_proofs pf
-    have hV : ⟨mVec.toList, pf⟩ = mVec := Subtype.ext rfl
-    rw [hV]
+    rw [show (⟨mVec.toList, pf⟩ : List.Vector (BitVec 8) 32) = mVec from Subtype.ext rfl]
     rcases K.encaps1 hdr.toList mVec with _ | ⟨ct1, es, ss⟩ <;> rfl
   rw [hEnc1Rhs]
   rcases hE1 : K.encaps1 hdr.toList mVec with _ | ⟨ct1, es, ssB⟩
@@ -962,14 +742,12 @@ theorem honestExchangeFails_eval_core {ι : Type} {T : OracleSpec ι} (K : MlKem
           .ok (K.encaps2 ⟨es', hEs'Len⟩ ek).toList := by
         unfold CryptoVerification.LibsignalSpqrV1.encaps2
           CryptoVerification.LibsignalSpqrV1.bytesToVector?
-        rw [hFixOk]
-        dsimp only [Bind.bind, Except.bind]
-        rw [show (potentiallyFixStateIncorrectlyEncodedByLibcruxIssue1275Bytes es.toList).getD es.toList =
-          es' from rfl]
+        rw [hFixOk]; dsimp only [Bind.bind, Except.bind]
+        rw [show (potentiallyFixStateIncorrectlyEncodedByLibcruxIssue1275Bytes es.toList).getD
+          es.toList = es' from rfl]
         simp only [CryptoVerification.LibsignalSpqrV1.ENCAPSULATION_STATE_SIZE,
           CryptoVerification.LibsignalSpqrV1.ENCAPSULATION_KEY_SIZE, hEs'Len,
-          List.Vector.toList_length, ↓reduceDIte]
-        rfl
+          List.Vector.toList_length, ↓reduceDIte]; rfl
       rw [hEnc2Rhs]; dsimp only
       set ct2 := K.encaps2 ⟨es', hEs'Len⟩ ek
       have hDecRhs : CryptoVerification.LibsignalSpqrV1.decaps K dk.toList ct1.toList ct2.toList =
@@ -979,8 +757,7 @@ theorem honestExchangeFails_eval_core {ι : Type} {T : OracleSpec ι} (K : MlKem
         simp only [CryptoVerification.LibsignalSpqrV1.CIPHERTEXT1_SIZE,
           CryptoVerification.LibsignalSpqrV1.CIPHERTEXT2_SIZE,
           CryptoVerification.LibsignalSpqrV1.DECAPSULATION_KEY_SIZE,
-          List.Vector.toList_length, ↓reduceDIte]
-        rfl
+          List.Vector.toList_length, ↓reduceDIte]; rfl
       rw [hDecRhs]; dsimp only
       simp only [hEs'Len, List.Vector.toList_length, ↓reduceDIte, hVecEq]
       exact congrArg pure (bytesToKey32_beq_iff (K.decaps dk ct1 ct2).2 ssB.2)
@@ -1013,103 +790,6 @@ theorem honestExchangeFailsPolyC_eval {ι : Type} {T : OracleSpec ι} {I : Iface
     · refine bind_congr fun _ => congrArg pure ?_
       split_ifs <;> simp only [List.Vector.toList_length, ↓reduceDIte]
 
-theorem encRandBvPolyE_vec_eq {Γ : List (Ty ASig)}
-    (rqE : Expr AOps Γ BV512) (ρ : Env Γ) (rq : BitVec 512) (hrq : rqE.eval ρ = rq) :
-    keyToBytesVec32
-      ((encRandBvPolyE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-        (encT := encT) (decT := decT) (lam := lam) rqE).eval ρ) =
-      ⟨(coinBytes rq).take 32, by simp [coinBytes_length rq]⟩ := by
-  have hlen : ((coinBytes rq).take 32).length = 32 := by simp [coinBytes_length rq]
-  apply Subtype.ext
-  simp only [encRandBvPolyE, hrq, eval_sessPureE, AtomicPureOp.eval, keyToBytesVec32]
-  exact keyToBytes32_bytesToKey32_local _ hlen
-
-theorem tapePairFailsPolyC_eval {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
-    {Γ : List (Ty ASig)} (r1E r2E : Expr AOps Γ BV512) (ρ : Env Γ)
-    (r₁ r₂ : BitVec 512) (hr₁ : r1E.eval ρ = r₁) (hr₂ : r2E.eval ρ = r₂) :
-    (tapePairFailsPolyC (I := I) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (decT := decT) (lam := lam) r1E r2E).eval ρ =
-      pure (K.tapePairFails (coinBytes r₁) (coinBytes r₂)) := by
-  unfold tapePairFailsPolyC
-  rw [honestExchangeFailsPolyC_eval _ _ ρ r₁ _ hr₁ rfl,
-    encRandBvPolyE_vec_eq r2E ρ r₂ hr₂, ← tapePairFails_coinBytes_eq]
-
-theorem logAppendSingletonE_eval {Γ : List (Ty ASig)} (q : ℕ)
-    (logE : Expr AOps Γ (.list BV512)) (coinsE : Expr AOps Γ BV512) (ρ : Env Γ)
-    (log : List (BitVec 512)) (coins : BitVec 512)
-    (hlog : logE.eval ρ = log) (hcoins : coinsE.eval ρ = coins)
-    (hlen : log.length ≤ q) :
-    (logAppendSingletonE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (decT := decT) (lam := lam) q logE coinsE).eval ρ =
-      log ++ [coins] := by
-  simp only [logAppendSingletonE, Expr.eval, hlog, hcoins]
-  exact List.take_of_length_le (by simp; omega)
-
-theorem kemFailBadSendCheckC_eval_any {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
-    {Γ : List (Ty ASig)} (q : ℕ)
-    (logE : Expr AOps Γ (.list BV512)) (coinsE : Expr AOps Γ BV512) (ρ : Env Γ)
-    (log : List (BitVec 512)) (coins : BitVec 512)
-    (hlog : logE.eval ρ = log) (hcoins : coinsE.eval ρ = coins)
-    (hlen : log.length ≤ q) :
-    (kemFailBadSendCheckC (I := I) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (decT := decT) (lam := lam) q logE coinsE).eval ρ =
-      pure ((log ++ [coins]).any fun r' =>
-        K.tapePairFails (coinBytes r') (coinBytes coins) ||
-          K.tapePairFails (coinBytes coins) (coinBytes r')) := by
-  let p0 : (Ty.prod (.list (BV512 (ℓ := ℓ) (Pt := Pt))) (BV512 (ℓ := ℓ) (Pt := Pt))).denote :=
-    (log, coins)
-  have hp0 : (Expr.pair logE coinsE).eval ρ = p0 := by simp [Expr.eval, hlog, hcoins, p0]
-  simp only [kemFailBadSendCheckC, Comp.eval, hp0, pure_bind]
-  have hExt :
-      (logAppendSingletonE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-        (encT := encT) (decT := decT) (lam := lam) q (.fst .v0) (.snd .v0)).eval (.cons p0 ρ) =
-      log ++ [coins] :=
-    logAppendSingletonE_eval q (.fst .v0) (.snd .v0) (.cons p0 ρ) log coins rfl rfl hlen
-  rw [hExt, List.take_of_length_le (by simp; omega)]
-  refine Eq.trans (anyML_congr_mem fun r' _ => ?_) (anyML_pure_eq _ (log ++ [coins]))
-  have ht1 := tapePairFailsPolyC_eval (I := I) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) .v0 (.snd .v1)
-    (Env.cons (t := BV512) r' (.cons p0 ρ)) r' coins rfl rfl
-  rw [ht1, pure_bind]
-  cases h1 : K.tapePairFails (coinBytes r') (coinBytes coins)
-  · simp only [Expr.eval, Expr.v0, Env.get, Bool.false_eq_true, ↓reduceIte, Bool.false_or]
-    exact tapePairFailsPolyC_eval (I := I) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (decT := decT) (lam := lam) (.snd .v2) .v1
-      (Env.cons (t := .bool) false (Env.cons (t := BV512) r' (.cons p0 ρ))) coins r' rfl rfl
-  · simp [Expr.eval, Expr.v0, Env.get]
-
-/-- When `log.length ≤ q` and `log` is `KemFailBad`-free, `kemFailBadSendCheckC` evaluates to
-`pure (K.KemFailBad ((log ++ [coins]).map coinBytes))`. -/
-theorem kemFailBadSendCheckC_eval {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
-    {Γ : List (Ty ASig)} (q : ℕ)
-    (logE : Expr AOps Γ (.list BV512)) (coinsE : Expr AOps Γ BV512) (ρ : Env Γ)
-    (log : List (BitVec 512)) (coins : BitVec 512)
-    (hlog : logE.eval ρ = log) (hcoins : coinsE.eval ρ = coins)
-    (hlen : log.length ≤ q)
-    (hgood : K.KemFailBad (log.map coinBytes) = false) :
-    (kemFailBadSendCheckC (I := I) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (decT := decT) (lam := lam) q logE coinsE).eval ρ =
-      pure (K.KemFailBad ((log ++ [coins]).map coinBytes)) := by
-  rw [kemFailBadSendCheckC_eval_any q logE coinsE ρ log coins hlog hcoins hlen,
-    ← kemFailBad_append_singleton_eq_any K log coins hgood]
-
-theorem kemFailBadSendCheckC_fits_eval_when {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
-    (hO : OpsSizeHonest AOps) (hS : SampSizeHonest I.smp) (aB : ℕ)
-    {Γ : List (Ty ASig)} (q : ℕ)
-    (logE : Expr AOps Γ (.list BV512)) (coinsE : Expr AOps Γ BV512)
-    (B : ℕ) (ρ : Env Γ) (hρ : Env.Fits B ρ)
-    (y : Bool)
-    (hy : y ∈ supportWhen (I.AnswerFits aB)
-      ((kemFailBadSendCheckC (I := I) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-        (encT := encT) (decT := decT) (lam := lam) q logE coinsE).eval ρ)) :
-    (Ty.bool : Ty ASig).Fits
-      (B + (kemFailBadSendCheckC (I := I) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-        (encT := encT) (decT := decT) (lam := lam) q logE coinsE).cost) y := by
-  simpa using Comp.fits_eval_when hO hS aB
-    (kemFailBadSendCheckC (I := I) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (decT := decT) (lam := lam) q logE coinsE) B ρ hρ y hy
-
 end EvalProofs
 
 end Computational.Proofs.Game.PromotedCostedReds.KemFailBadHalted
-

@@ -49,23 +49,19 @@ import Computational.Proofs.WordRAM.Form1.Composition.HaltedCompBounds
 import Computational.Proofs.WordRAM.Form1.Composition.HaltedCompNativeChain
 import Computational.Proofs.WordRAM.Form1.Composition.HaltedInst
 import Computational.Proofs.WordRAM.Form1.Composition.AutoCompHaltedKindP6Post
-import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindV2Base
+import Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindV2Core
 import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindCostInst
 import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindDrReceiveClosed
 import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindEarlyHalt
-import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindFinishStartSemNF
-import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindFinishStartShp
+import Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindFsSem
 import Computational.Proofs.WordRAM.Form1.Composition.AutoCompHaltedKindP6Base
-import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindPhaseCount
+import Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindPhaseBase
 import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindPhaseHalt
 import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindPhaseWords
 import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindPhasesHaltClose
-import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindReachCore
+import Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindReachKCOK
 import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindReachInst
-import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindReachSplit
-import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindSOKD
-import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindStepAnsParts
-import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindWordsPerTag
+import Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindDrSem
 import Computational.Proofs.WordRAM.Form1.Composition.HaltedNativeHolesInst
 import Computational.Proofs.WordRAM.Form1.Composition.HaltedPhaseWrappers
 import Computational.Proofs.WordRAM.Form1.Composition.HaltedQueryCodecInst
@@ -157,7 +153,7 @@ open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindEarlyHalt (GenOKCF
   wCost_ramRunWithin_of_runIn wCost_ramRunWithin_of_runIn_add)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindP6Obligations (KindFitsStep
   KindPhasesHaltStep KindReachStepOK KindStepFuel kindQBufOK kindSR)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindPhaseCount (Rk_handle_queriesAt_wtC_le
+open Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindPhaseBase (Rk_handle_queriesAt_wtC_le
   wtC wtInl wtInl_head wtInl_toQ_le_wtC)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindPhaseHalt (WCost
   ramMPrimCountAt_of_wCost wCost_map_iff wCost_mono wCost_of_guarded wCost_pure
@@ -170,10 +166,10 @@ open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindPhasesHaltClose
    shortAnsNonemptyAt_compKind_any)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindReachInst (kindInvN kindQTot kindReach
   kindΔ kindΔ_step_le)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindSOKD (ramWordWindow_ge64)
+open Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindPhaseBase (ramWordWindow_ge64)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindSimExpr (compKindExtCodeC17_extOKCHaltOn
   compKindQueryCode17_canonOn_exact compKindQueryCode17_cleanOn_wire compKindQueryCodecSpec17)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindWordsPerTag (wCost_add
+open Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindPhaseBase (wCost_add
   wordsFor_antitone_w)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedNativeHolesInst (extraTblOfTwoOps
   extraTblOfTwoOps_ok)
@@ -748,6 +744,9 @@ private theorem compilePhase_compOKGHT_of_genOKCFHT
     hok (compilePhase w E EC pc cm) pc.offs pc.dst pc.room pc.pre.length hroom
       (blockAt_append pc.pre _ (pc.suf ++ [.halt pc.ptr pc.len]))⟩
 
+section
+attribute [local irreducible] wireEval gsupp
+
 /-- Shared handle-step reachability closer at `qcs.A = compKindAnsPred (2 ^ 17)`. -/
 theorem kindReachStepOK_of_hA17 {Pt : Type} [Zero Pt] [BitCodec Pt] [Inhabited Pt]
     (S : Setup) (ℓ : ℕ) (MP : ModelPrimBundle ℓ Pt) (qep w n : ℕ) (hWin : RAMWordWindow w)
@@ -756,14 +755,14 @@ theorem kindReachStepOK_of_hA17 {Pt : Type} [Zero Pt] [BitCodec Pt] [Inhabited P
       (sessionIOBound ℓ qep n))
     (hS : SetupFits32 S) (hq144 : kindQTot b qStart qs ≤ 2 ^ 144)
     (hA17 : qcs.A = compKindAnsPred S ℓ Pt (mpArgsOfBundle MP) w (hwPos hWin) (2 ^ 17))
-    (hAR : HaltedKindStepAnsParts.KindStepAnsReachSem S ℓ MP qep w n hWin b qStart qs) :
+    (hAR : HaltedKindP6Obligations.KindStepAnsReachSem S ℓ MP qep w n hWin b qStart qs) :
     KindReachStepOK S ℓ MP qep w n hWin b qStart qs qcs := by
   let nIO := sessionIOBound ℓ qep n
   let qDR := ∑ i ∈ Finset.range qStart, qs i
   let qInst := Finset.sup (Finset.range qStart) qs
   let qTot := kindQTot b qStart qs
-  have hStepSem := HaltedKindStepAnsParts.kindStepSem_of_ansReach S ℓ MP qep w n hWin b qStart qs hAR
-  have hStepAns := HaltedKindStepAnsParts.kindStepAnsSem_of_ansReach S ℓ MP qep w n hWin b qStart qs hAR
+  have hStepSem := HaltedKindP6Obligations.kindStepSem_of_ansReach S ℓ MP qep w n hWin b qStart qs hAR
+  have hStepAns := HaltedKindP6Obligations.kindStepAnsSem_of_ansReach S ℓ MP qep w n hWin b qStart qs hAR
   have hStepShp := AutoCompHaltedKindP6Base.kindStepShp_of_parts S ℓ MP qep w n hWin b qStart qs hq144 hStepSem
   have hShp : HaltedKindP6Obligations.KindReachStepShp S ℓ MP qep w n hWin b qStart qs qcs := by
     dsimp only [HaltedKindP6Obligations.KindReachStepShp]; rw [hA17]; intro m
@@ -771,23 +770,23 @@ theorem kindReachStepOK_of_hA17 {Pt : Type} [Zero Pt] [BitCodec Pt] [Inhabited P
       (HaltedKindP6Obligations.p6SmStep S ℓ MP) nIO b (onlineClampedBudget b)
       (onlineClampedBudget b) qStart qInst qep qTot m (HaltedKindP6Obligations.kindQh S ℓ qep w n)
       le_rfl (AutoCompHaltedKindP6Base.hQki_e2eTargetGameCodecSat (S := S) (ℓ := ℓ) (Pt := Pt) (w := w) nIO)
-      (fun ρ hm hR hq hr => HaltedKindReachCore.kindReach_mirror_holds hS (mpArgsOfBundle MP) b qStart qTot m ρ hm hR hq hr)
-      (fun Γ' => HaltedKindFinishStartShp.finishStart_shp_le_closed (cap := 2 ^ 17)
+      (fun ρ hm hR hq hr => CompRegimeKindReachKCOK.kindReach_mirror_holds hS (mpArgsOfBundle MP) b qStart qTot m ρ hm hR hq hr)
+      (fun Γ' => CompRegimeKindFsSem.finishStart_shp_le_closed (cap := 2 ^ 17)
         (MP := mpArgsOfBundle MP) hWin hS nIO b (onlineClampedBudget b) qStart qTot m Γ')
       (hStepShp m)
   have hSem : HaltedKindP6Obligations.KindReachStepSem S ℓ MP qep w n hWin b qStart qs qcs := by
     dsimp only [HaltedKindP6Obligations.KindReachStepSem]; rw [hA17]; intro m
-    exact HaltedKindV2Base.kindHandleSemNF (cap := 2 ^ 17)
+    exact CompRegimeKindV2Core.kindHandleSemNF (cap := 2 ^ 17)
       (HaltedKindP6Obligations.p6SmStep S ℓ MP) b (onlineClampedBudget b)
       (onlineClampedBudget b) qStart qInst qep qTot m (HaltedKindP6Obligations.kindQh S ℓ qep w n)
-      le_rfl (HaltedKindFinishStartSemNF.finishStart_sem (cap := 2 ^ 17) (MP := mpArgsOfBundle MP) hWin hq144)
+      le_rfl (CompRegimeKindFsSem.finishStart_sem (cap := 2 ^ 17) (MP := mpArgsOfBundle MP) hWin hq144)
       (hStepSem m) (hStepAns m)
-  have hGs : HaltedKindKSupp.KSuppNF S ℓ (mpArgsOfBundle MP) w (hwPos hWin) qcs.A
-      (fun ρ => True ∧ HaltedKindGsInvDef.KindGsInv S ℓ (ρ.get _root_.ReductionDsl.Var.zero) ∧ True)
+  have hGs : CompRegimeKindSupp.KSuppNF S ℓ (mpArgsOfBundle MP) w (hwPos hWin) qcs.A
+      (fun ρ => True ∧ CompRegimeKindCore.KindGsInv S ℓ (ρ.get _root_.ReductionDsl.Var.zero) ∧ True)
       (redsHalted (Pt := Pt) S ℓ (mpArgsOfBundle MP).P (mpArgsOfBundle MP).sp.C
         (mpArgsOfBundle MP).sp.K qep (mpArgsOfBundle MP).sp.decT (mpArgsOfBundle MP).sp.encT
         b qStart qDR qInst).kindRed.handle
-      (fun _ y => HaltedKindGsInvDef.KindGsInv S ℓ y.2) := by
+      (fun _ y => CompRegimeKindCore.KindGsInv S ℓ y.2) := by
     rw [hA17]; exact AutoCompHaltedKindP6Post.p6Handle_gsInvNF S ℓ MP hWin (2 ^ 17) qep b qStart qDR qInst
   intro m s hm hR t ht v hv
   have hR' := HaltedKindReachInst.kindReach_base S ℓ MP qep w n hWin b qStart qs hR
@@ -797,13 +796,15 @@ theorem kindReachStepOK_of_hA17 {Pt : Type} [Zero Pt] [BitCodec Pt] [Inhabited P
   have h2 := AutoCompHaltedKindP6Base.haltedPureKindRedSat_handle_gsupp_of_KSuppNF
     S ℓ (mpArgsOfBundle MP) qep w hWin b qStart qDR qInst (hSem m)
     (.cons s (.cons ((e2eTargetGameCodecSat S ℓ Pt w).qenc t) .nil))
-    ⟨hm, ((HaltedKindReachSplit.kindReach_iff S ℓ nIO b qStart qTot (m + 1) s).1 hR').2, t, ht, rfl⟩ v hv
+    ⟨hm, ((CompRegimeKindDrSem.kindReach_iff S ℓ nIO b qStart qTot (m + 1) s).1 hR').2, t, ht, rfl⟩ v hv
   have h3 := AutoCompHaltedKindP6Base.haltedPureKindRedSat_handle_gsupp_of_KSuppNF
     S ℓ (mpArgsOfBundle MP) qep w hWin b qStart qDR qInst hGs
     (.cons s (.cons ((e2eTargetGameCodecSat S ℓ Pt w).qenc t) .nil))
     ⟨trivial, HaltedKindReachInst.kindReach_gsInv S ℓ MP qep w n hWin b qStart qs hR, trivial⟩ v hv
   exact (HaltedKindReachInst.kindReach_iff S ℓ MP qep w n hWin b qStart qs m v.2).2
-    ⟨(HaltedKindReachSplit.kindReach_iff S ℓ nIO b qStart qTot m v.2).2 ⟨h1, h2.2⟩, h3⟩
+    ⟨(CompRegimeKindDrSem.kindReach_iff S ℓ nIO b qStart qTot m v.2).2 ⟨h1, h2.2⟩, h3⟩
+
+end
 
 private theorem ramRunWithin_wCost_transport {S : Setup} {ℓ w : ℕ} {Pt : Type} [BitCodec Pt]
     {MP : ModelPrimArgs ℓ Pt} {hWin : RAMWordWindow w}
@@ -1094,6 +1095,9 @@ private theorem kindPhasesHaltStep_abs {Pt : Type} [DecidableEq Pt] [Zero Pt] [S
       (ramRunWithin_wCost_transport (hWin := hWin) ansChal (fun _ => le_rfl)
         R_base.handleP tH _ snap (BitCodec.encode gq) hWPhase c₀ hload)
 
+section
+attribute [local irreducible] wireEval gsupp
+
 /-- **Direct P6 `haltStep` closer at Spec17 / `compTwoOpsInst`**: discharges `KindPhasesHaltStep`
 directly from `SetupFits32 S`, `RAMWidthOK`, `KindFitsStep`, and `KindStepFuel` via `exactX → WCost(XQ)`. -/
 theorem kindPhasesHaltStep_of_p6Fields_closed {Pt : Type} [DecidableEq Pt] [Zero Pt]
@@ -1156,6 +1160,8 @@ theorem kindPhasesHaltStep_of_p6Fields_closed {Pt : Type} [DecidableEq Pt] [Zero
       (∑ i ∈ Finset.range qStart, qs i) (Finset.sup (Finset.range qStart) qs))
     (fun gq hgq => stepFuel_add_wtC_le_64_wStepKK S ℓ MP qep w n hWin b qStart qs twoOps17 qcs17 gq hgq)
     hReachS hFits hFuel hDSS hAnsS
+
+end
 
 end CloseStep17
 

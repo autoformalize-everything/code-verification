@@ -14,6 +14,7 @@ public import Computational.Proofs.ReductionDsl.SM.Engine -- proof-setup: allow-
 public import Computational.Proofs.ReductionDsl.Size -- proof-setup: allow-public-import
 import Computational.Proofs.ReductionDsl.SM.RedPRNG
 import Computational.Proofs.ReductionDsl.Notation
+import ProofLib.Solvers
 public import Computational.Proofs.ReductionDsl.Soundness -- proof-setup: allow-public-import
 
 /-!
@@ -37,6 +38,22 @@ open Engine Engine.RedPRNG CKA PRFPRNG
 open scoped Computational.Proofs.ReductionDsl.Notation
 
 variable {KC Γ CCoins T I KR RSt K SS RS M E : Type}
+
+attribute [local supp_simp]
+  mem_support_bind_iff support_pure Set.mem_singleton_iff
+  StateT.run_pure StateT.run_bind StateT.run_get StateT.run_set
+  StateT.run_modify StateT.run_modifyGet StateT.run_lift StateT.run_map
+  run_liftH_bind simulateQ_pure simulateQ_bind bind_assoc pure_bind liftF
+
+local notation "CKAS" => CKAScheme KC Γ CCoins T I
+local notation "PRNGS" => PRFPRNG KR RSt I K
+local notation "FSS" => FSAEADScheme K SS RS (Header T) M E
+local notation "VP1" => VP Γ T RSt (Option SS) (Option RS)
+local notation "FS1" => FSState T RSt K I SS RS E
+local notation "Ctx1" => Ctx Γ T RSt (Option SS) (Option RS) M E
+local notation "ES1" => EState VP1 M (Header T × E) FS1
+local notation "FSpec" => FSAEAD.spec SS RS (Header T) M E
+local notation "SMSpec1" => SM.spec (PartyState Γ T RSt SS RS) M CCoins (Header T × E)
 
 local notation "S" => prngSig KC Γ CCoins T I KR RSt K SS RS M E
 
@@ -670,6 +687,33 @@ local notation "hsEnc" => fsHsEnc (KC := KC) (Γ := Γ) (CCoins := CCoins) (KR :
 local notation "hsDec" => fsHsDec (KC := KC) (Γ := Γ) (CCoins := CCoins) (KR := KR) (M := M)
 local notation "vpEnc" =>
   fsVpEnc (KC := KC) (Γ := Γ) (CCoins := CCoins) (I := I) (KR := KR) (K := K) (M := M) (E := E)
+local notation "Ex" => Expr OO
+local macro "withSmps" f:ident args:term:max* : term =>
+  `($f (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
+    (sampI := sampI) (sampK := sampK) $args*)
+local macro "withOps" f:ident args:term:max* : term =>
+  `($f (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend)
+    (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
+    (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
+    (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
+    (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE) $args*)
+local macro "withAll" f:ident args:term:max* : term =>
+  `($f (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend)
+    (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
+    (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
+    (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
+    (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
+    (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
+    (sampI := sampI) (sampK := sampK) $args*)
+local macro "opE" o:term:max a:term:max : term => `(Expr.op (O := OO) $o $a)
+
+private theorem sample_fs_eval {Γ'} (s : CKASamp) [SampleableType ((II).smp.sTy s).denote]
+    (hEq : (II).smp.samp s () = ($ᵗ ((II).smp.sTy s).denote)) (ρ : Env Γ') :
+    (@Comp.sample _ _ _ OO II Γ' s .unit).eval ρ =
+      (sampleT ((II).smp.sTy s).denote : TComp FSpec _) := by
+  cases s <;>
+    (simp only [Comp.eval, fsaeadHeaderAdIface, prngSamplers, ckaSamplers, sampleT] at hEq ⊢
+     rw [hEq]; exact liftP_eq_liftM II (fun _ => rfl) _)
 
 theorem foldr_lookup_eq [DecidableEq I] (ik : I) (tbl : List (I × K)) :
     tbl.foldr (fun x (acc : Option K) => if (ik == x.1) = true then some x.2 else acc) none =
@@ -682,75 +726,48 @@ theorem foldr_lookup_eq [DecidableEq I] (ik : I) (tbl : List (I × K)) :
     cases ik == k <;> rfl
 
 theorem tableLookupE_eval [DecidableEq I] (heqI : eqI = (· == ·))
-    (L : ℕ) {Γ'} (tblE : Expr OO Γ' (.list tableEntryTy)) (ikE : Expr OO Γ' (.base .i))
+    (L : ℕ) {Γ'} (tblE : Ex Γ' (.list tableEntryTy)) (ikE : Ex Γ' (.base .i))
     (ρ : Env Γ') (hL : (tblE.eval ρ).length ≤ L) :
     (tableLookupE L tblE ikE).eval ρ = (tblE.eval ρ).lookup (ikE.eval ρ) := by
-  have htake : (tblE.eval ρ).take L = tblE.eval ρ := List.take_of_length_le hL
   simp only [tableLookupE, prngOps, ckaOps, heqI, Expr.eval, Expr.v0, Expr.v1, Expr.v2,
-    Env.get_cons_zero, Env.get_cons_succ, htake]
-  exact foldr_lookup_eq (ikE.eval ρ) (tblE.eval ρ)
+    Env.get_cons_zero, Env.get_cons_succ, List.take_of_length_le hL]
+  exact foldr_lookup_eq _ _
 
-theorem lookupFC_eval [DecidableEq I] [SampleableType K]
-    (heqI : eqI = (· == ·))
-    (hSampK : sampK = ($ᵗ K : ProbComp K))
-    (L : ℕ) {Γ'} (hE : Expr OO Γ' hsTy) (ikE : Expr OO Γ' (.base .i))
-    (ρ : Env Γ') (h : FSState T RSt K I SS RS E)
-    (hh : hE.eval ρ = hsEnc h) (hL : h.table.length ≤ L) :
-    (lookupFC (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-        (sampI := sampI) (sampK := sampK) L hE ikE).eval ρ =
+private theorem lookupFC_eval [DecidableEq I] [SampleableType K]
+    (heqI : eqI = (· == ·)) (hSampK : sampK = ($ᵗ K : ProbComp K))
+    (L : ℕ) {Γ'} (hE : Ex Γ' hsTy) (ikE : Ex Γ' (.base .i))
+    (ρ : Env Γ') (h : FS1) (hh : hE.eval ρ = hsEnc h) (hL : h.table.length ≤ L) :
+    (withSmps lookupFC L hE ikE).eval ρ =
       Prod.map id hsEnc <$>
         (lookupF (T := T) (Sig := RSt) (K := K) (I := I) (SS := SS) (RS := RS) (M := M) (E := E)
           (ikE.eval ρ)).run h ∧
     ∀ res ∈ support ((lookupF (T := T) (Sig := RSt) (K := K) (I := I) (SS := SS) (RS := RS)
         (M := M) (E := E) (ikE.eval ρ)).run h),
-      res.2.table.length ≤ h.table.length + 1 ∧
-      res.2.sessions = h.sessions ∧
+      res.2.table.length ≤ h.table.length + 1 ∧ res.2.sessions = h.sessions ∧
       res.2.fsTrans = h.fsTrans := by
   unfold lookupFC lookupF
   rw [eval_bind_ret]
   set Ik : I := ikE.eval ρ
-  have h0 : (Expr.pair hE ikE).eval ρ = (hsEnc h, Ik) := by simp [Expr.eval, hh, Ik]
-  rw [h0]; clear h0
+  rw [show (Expr.pair hE ikE).eval ρ = (hsEnc h, Ik) by simp [Expr.eval, hh, Ik]]
   set ρ₁ := Env.cons (t := .prod hsTy (.base CKASort.i)) (hsEnc h, Ik) ρ
-  have hTbl : (tableLookupE (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend)
-      (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
-      (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-      (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-      (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-      L (fsHsTable (.fst .v0)) (.snd .v0)).eval ρ₁ = h.table.lookup Ik := by
-    rw [tableLookupE_eval heqI L (fsHsTable (.fst .v0)) (.snd .v0) ρ₁
-      (by simpa [ρ₁, fsHsTable, fsHsEnc, Expr.eval, Expr.v0] using hL)]
-    rfl
+  have hTbl : (tableLookupE L (fsHsTable (.fst (O := OO) .v0)) (.snd .v0)).eval ρ₁ =
+      h.table.lookup Ik :=
+    tableLookupE_eval heqI L (fsHsTable (.fst .v0)) (.snd .v0) ρ₁
+      (by simpa [ρ₁, fsHsTable, fsHsEnc, Expr.eval, Expr.v0] using hL)
   rw [eval_caseOpt, hTbl]
   rcases hlk : h.table.lookup Ik with _ | k
-  · refine ⟨?_, ?_⟩
-    · simp only [hlk, eval_bind, StateT.run_bind, StateT.run_get,
-        StateT.run_lift, StateT.run_modify, StateT.run_pure, pure_bind, bind_assoc, map_bind]
-      have hSamp : (@Comp.sample _ _ _ OO II _ CKASamp.k .unit).eval ρ₁ =
-          (sampleT K : TComp (FSAEAD.spec SS RS (Header T) M E) K) := by
-        simp only [Comp.eval, fsaeadHeaderAdIface, prngSamplers, ckaSamplers, hSampK, sampleT]
-        exact liftP_eq_liftM II (fun _ => rfl) ($ᵗ K)
-      rw [hSamp]
-      refine bind_congr fun k' => ?_
+  · refine ⟨?_, fun res hmem => by supp_norm [hlk]; bound_solve⟩
+    simp only [hlk, eval_bind, StateT.run_bind, StateT.run_get, StateT.run_lift, StateT.run_modify,
+      StateT.run_pure, pure_bind, bind_assoc, map_bind]
+    rw [sample_fs_eval CKASamp.k hSampK]
+    exact bind_congr fun k' => by
       simp [ρ₁, Comp.eval, fsHsSetTable, fsHsMk, fsHsCache, fsHsTable, fsHsSessions,
-        fsHsTrans, fsHsCount, fsHsSCorr, fsHsExt, fsHsEnc, Prod.map,
-        Expr.eval, Expr.v0, Expr.v1]
-    · intro res hmem
-      simp only [hlk, StateT.run_bind, StateT.run_get, StateT.run_lift, StateT.run_modify,
-        StateT.run_pure, pure_bind, bind_assoc, mem_support_bind_iff, support_pure,
-        Set.mem_singleton_iff] at hmem
-      obtain ⟨k', _, rfl⟩ := hmem
-      exact ⟨by simp, rfl, rfl⟩
-  · refine ⟨?_, ?_⟩
-    · simp [ρ₁, hlk, Comp.eval, StateT.run_bind, StateT.run_get,
-        StateT.run_pure, pure_bind, Prod.map, Expr.eval, Expr.v0, Expr.v1]
-    · intro res hmem
-      simp only [hlk, StateT.run_bind, StateT.run_get, StateT.run_pure, pure_bind,
-        support_pure, Set.mem_singleton_iff] at hmem
-      subst hmem
-      exact ⟨Nat.le_add_right _ _, rfl, rfl⟩
+        fsHsTrans, fsHsCount, fsHsSCorr, fsHsExt, fsHsEnc, Prod.map, Expr.eval, Expr.v0, Expr.v1]
+  · exact ⟨by simp [ρ₁, hlk, Comp.eval, StateT.run_bind, StateT.run_get, StateT.run_pure,
+        pure_bind, Prod.map, Expr.eval, Expr.v0, Expr.v1],
+      fun res hmem => by supp_norm [hlk]; bound_solve⟩
 
-theorem foldr_mem_eq [DecidableEq I] (ik : I) (ses : List I) :
+private theorem foldr_mem_eq [DecidableEq I] (ik : I) (ses : List I) :
     ses.foldr (fun x (acc : Bool) => if (x == ik) = true then true else acc) false =
       decide (ik ∈ ses) := by
   induction ses with
@@ -759,465 +776,249 @@ theorem foldr_mem_eq [DecidableEq I] (ik : I) (ses : List I) :
     simp only [List.foldr_cons, ih, List.mem_cons]
     by_cases h : hd = ik
     · subst h; simp
-    · have hne : ik ≠ hd := Ne.symm h
-      simp [h, hne]
+    · simp [h, Ne.symm h]
 
 theorem sessionsMemE_eval [DecidableEq I] (heqI : eqI = (· == ·))
-    (L : ℕ) {Γ'} (sesE : Expr OO Γ' (.list (.base .i))) (ikE : Expr OO Γ' (.base .i))
+    (L : ℕ) {Γ'} (sesE : Ex Γ' (.list (.base .i))) (ikE : Ex Γ' (.base .i))
     (ρ : Env Γ') (hL : (sesE.eval ρ).length ≤ L) :
     (sessionsMemE L sesE ikE).eval ρ = decide (ikE.eval ρ ∈ sesE.eval ρ) := by
-  have htake : (sesE.eval ρ).take L = sesE.eval ρ := List.take_of_length_le hL
   simp only [sessionsMemE, orE, prngOps, ckaOps, heqI, Expr.eval, Expr.v0, Expr.v1, Expr.v2,
-    Env.get_cons_zero, Env.get_cons_succ, htake]
-  exact foldr_mem_eq (ikE.eval ρ) (sesE.eval ρ)
+    Env.get_cons_zero, Env.get_cons_succ, List.take_of_length_le hL]
+  exact foldr_mem_eq _ _
 
-theorem foldr_idxOf_eq [DecidableEq I] (ik : I) (ses : List I) :
-    ses.foldr (fun x (acc : ℕ) => if (x == ik) = true then 0 else acc + 1) 0 =
-      ses.idxOf ik := by
+private theorem foldr_idxOf_eq [DecidableEq I] (ik : I) (ses : List I) :
+    ses.foldr (fun x (acc : ℕ) => if (x == ik) = true then 0 else acc + 1) 0 = ses.idxOf ik := by
   induction ses with
   | nil => rfl
-  | cons hd tl ih =>
-    simp only [List.foldr_cons, ih, List.idxOf_cons]
+  | cons hd tl ih => simp only [List.foldr_cons, ih, List.idxOf_cons]
 
 theorem sessionsIdxOfE_eval [DecidableEq I] (heqI : eqI = (· == ·))
-    (L : ℕ) {Γ'} (sesE : Expr OO Γ' (.list (.base .i))) (ikE : Expr OO Γ' (.base .i))
+    (L : ℕ) {Γ'} (sesE : Ex Γ' (.list (.base .i))) (ikE : Ex Γ' (.base .i))
     (ρ : Env Γ') (hL : (sesE.eval ρ).length ≤ L) :
     (sessionsIdxOfE L sesE ikE).eval ρ = (sesE.eval ρ).idxOf (ikE.eval ρ) := by
-  have htake : (sesE.eval ρ).take L = sesE.eval ρ := List.take_of_length_le hL
   simp only [sessionsIdxOfE, prngOps, ckaOps, heqI, Expr.eval, Expr.v0, Expr.v1, Expr.v2,
-    Env.get_cons_zero, Env.get_cons_succ, htake]
-  exact foldr_idxOf_eq (ikE.eval ρ) (sesE.eval ρ)
+    Env.get_cons_zero, Env.get_cons_succ, List.take_of_length_le hL]
+  exact foldr_idxOf_eq _ _
 
 theorem foldr_len_eq {α : Type} (l : List α) :
     l.foldr (fun _ (acc : ℕ) => acc + 1) 0 = l.length := by
-  induction l with
-  | nil => rfl
-  | cons _ _ ih => simp [ih]
+  induction l with | nil => rfl | cons _ _ ih => simp [ih]
 
-theorem sessionsLenE_eval (L : ℕ) {Γ'} (sesE : Expr OO Γ' (.list (.base .i)))
+theorem sessionsLenE_eval (L : ℕ) {Γ'} (sesE : Ex Γ' (.list (.base .i)))
     (ρ : Env Γ') (hL : (sesE.eval ρ).length ≤ L) :
     (sessionsLenE L sesE).eval ρ = (sesE.eval ρ).length := by
-  have htake : (sesE.eval ρ).take L = sesE.eval ρ := List.take_of_length_le hL
-  simp only [sessionsLenE, Expr.eval, Expr.v1, Env.get_cons_zero, Env.get_cons_succ, htake]
-  exact foldr_len_eq (sesE.eval ρ)
+  simp only [sessionsLenE, Expr.eval, Expr.v1, Env.get_cons_zero, Env.get_cons_succ,
+    List.take_of_length_le hL]
+  exact foldr_len_eq _
 
-theorem foldr_append_one_eq {α : Type} (a : α) (l : List α) :
+private theorem foldr_append_one_eq {α : Type} (a : α) (l : List α) :
     l.foldr (fun x acc => x :: acc) [a] = l ++ [a] := by
-  induction l with
-  | nil => rfl
-  | cons _ _ ih => simp [ih]
+  induction l with | nil => rfl | cons _ _ ih => simp [ih]
 
-theorem sessionsAppendOneE_eval (L : ℕ) {Γ'} (sesE : Expr OO Γ' (.list (.base .i)))
-    (ikE : Expr OO Γ' (.base .i)) (ρ : Env Γ') (hL : (sesE.eval ρ).length ≤ L) :
+theorem sessionsAppendOneE_eval (L : ℕ) {Γ'} (sesE : Ex Γ' (.list (.base .i)))
+    (ikE : Ex Γ' (.base .i)) (ρ : Env Γ') (hL : (sesE.eval ρ).length ≤ L) :
     (sessionsAppendOneE L sesE ikE).eval ρ = sesE.eval ρ ++ [ikE.eval ρ] := by
-  have htake : (sesE.eval ρ).take L = sesE.eval ρ := List.take_of_length_le hL
   simp only [sessionsAppendOneE, Expr.eval, Expr.v0, Expr.v1, Env.get_cons_zero,
-    Env.get_cons_succ, htake]
-  exact foldr_append_one_eq (ikE.eval ρ) (sesE.eval ρ)
+    Env.get_cons_succ, List.take_of_length_le hL]
+  exact foldr_append_one_eq _ _
 
 @[simp] theorem fst_eval {S' : Sig} {O' : Ops S'} {Γ' : List (Ty S')} {a b : Ty S'}
-    (e : Expr O' Γ' (.prod a b)) (ρ : Env Γ') :
-    (Expr.fst e).eval ρ = (e.eval ρ).1 := rfl
+    (e : Expr O' Γ' (.prod a b)) (ρ : Env Γ') : (Expr.fst e).eval ρ = (e.eval ρ).1 := rfl
 
 @[simp] theorem snd_eval {S' : Sig} {O' : Ops S'} {Γ' : List (Ty S')} {a b : Ty S'}
-    (e : Expr O' Γ' (.prod a b)) (ρ : Env Γ') :
-    (Expr.snd e).eval ρ = (e.eval ρ).2 := rfl
+    (e : Expr O' Γ' (.prod a b)) (ρ : Env Γ') : (Expr.snd e).eval ρ = (e.eval ρ).2 := rfl
 
 @[simp] theorem eqN_eval {S' : Sig} {O' : Ops S'} {Γ' : List (Ty S')}
     (a b : Expr O' Γ' .nat) (ρ : Env Γ') :
     (Expr.eqN a b).eval ρ = decide (a.eval ρ = b.eval ρ) := rfl
 
-theorem isExtE_eval_pair [DecidableEq I] (heqI : eqI = (· == ·))
-    (L j : ℕ) {Γ'} (hE : Expr OO Γ' hsTy) (ikE : Expr OO Γ' (.base .i))
-    (ρ : Env Γ') (h : FSState T RSt K I SS RS E)
-    (hh : hE.eval ρ = hsEnc h) (hL : h.sessions.length ≤ L) :
+private theorem isExtE_eval_pair [DecidableEq I] (heqI : eqI = (· == ·))
+    (L j : ℕ) {Γ'} (hE : Ex Γ' hsTy) (ikE : Ex Γ' (.base .i))
+    (ρ : Env Γ') (h : FS1) (hh : hE.eval ρ = hsEnc h) (hL : h.sessions.length ≤ L) :
     ((isExt (T := T) (Sig := RSt) (K := K) (SS := SS) (RS := RS) (M := M) (E := E)
         j (ikE.eval ρ)).run h) =
-      pure (let p := (isExtE (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-        (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-        (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-        (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-        (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-        L j hE ikE).eval ρ; (p.1, hsDec p.2)) ∧
-    let p := (isExtE (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-        (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-        (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-        (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-        (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-        L j hE ikE).eval ρ
-    p.2 = hsEnc (hsDec p.2) ∧
-    (hsDec p.2).table = h.table ∧
-    (hsDec p.2).sessions.length ≤ h.sessions.length + 1 ∧
-    (hsDec p.2).fsTrans = h.fsTrans := by
+      pure (let p := (isExtE L j hE ikE).eval ρ; (p.1, hsDec p.2)) ∧
+    let p := (isExtE L j hE ikE).eval ρ
+    p.2 = hsEnc (hsDec p.2) ∧ (hsDec p.2).table = h.table ∧
+    (hsDec p.2).sessions.length ≤ h.sessions.length + 1 ∧ (hsDec p.2).fsTrans = h.fsTrans := by
   unfold isExt isExtE
   rw [letE_eval]
   set Ik : I := ikE.eval ρ
-  have h0 : (Expr.pair hE ikE).eval ρ = (hsEnc h, Ik) := by simp [Expr.eval, hh, Ik]
-  rw [h0]; clear h0
+  rw [show (Expr.pair hE ikE).eval ρ = (hsEnc h, Ik) by simp [Expr.eval, hh, Ik]]
   set ρ₁ := Env.cons (t := .prod hsTy (.base CKASort.i)) (hsEnc h, Ik) ρ
-  have hMem : (sessionsMemE (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-      (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-      (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-      (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI) (eqM := eqM)
-      (eqE := eqE) (lam := lam) (defaultE := defaultE)
-      L (fsHsSessions (.fst .v0)) (.snd .v0)).eval ρ₁ = decide (Ik ∈ h.sessions) :=
-    sessionsMemE_eval heqI L (fsHsSessions (.fst .v0)) (.snd .v0) ρ₁
-      (by simpa [ρ₁, fsHsSessions, fsHsEnc, Expr.eval, Expr.v0] using hL)
-  have hIdx : (sessionsIdxOfE (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-      (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-      (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-      (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI) (eqM := eqM)
-      (eqE := eqE) (lam := lam) (defaultE := defaultE)
-      L (fsHsSessions (.fst .v0)) (.snd .v0)).eval ρ₁ = List.idxOf Ik h.sessions :=
-    sessionsIdxOfE_eval heqI L (fsHsSessions (.fst .v0)) (.snd .v0) ρ₁
-      (by simpa [ρ₁, fsHsSessions, fsHsEnc, Expr.eval, Expr.v0] using hL)
-  have hLen : (sessionsLenE (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-      (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-      (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-      (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI) (eqM := eqM)
-      (eqE := eqE) (lam := lam) (defaultE := defaultE)
-      L (fsHsSessions (.fst .v0))).eval ρ₁ = h.sessions.length :=
-    sessionsLenE_eval L (fsHsSessions (.fst .v0)) ρ₁
-      (by simpa [ρ₁, fsHsSessions, fsHsEnc, Expr.eval, Expr.v0] using hL)
-  have hApp : (sessionsAppendOneE (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-      (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-      (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-      (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI) (eqM := eqM)
-      (eqE := eqE) (lam := lam) (defaultE := defaultE)
-      L (fsHsSessions (.fst .v0)) (.snd .v0)).eval ρ₁ = h.sessions ++ [Ik] :=
-    sessionsAppendOneE_eval L (fsHsSessions (.fst .v0)) (.snd .v0) ρ₁
-      (by simpa [ρ₁, fsHsSessions, fsHsEnc, Expr.eval, Expr.v0] using hL)
+  have hS : (fsHsSessions (.fst (O := OO) .v0)).eval ρ₁ = h.sessions := rfl
+  have hIk : (Expr.snd (O := OO) .v0).eval ρ₁ = Ik := rfl
+  have hMem := sessionsMemE_eval heqI L (fsHsSessions (.fst .v0)) (.snd .v0) ρ₁ (hS ▸ hL)
+  have hIdx := sessionsIdxOfE_eval heqI L (fsHsSessions (.fst .v0)) (.snd .v0) ρ₁ (hS ▸ hL)
+  have hLen := sessionsLenE_eval L (fsHsSessions (.fst .v0)) ρ₁ (hS ▸ hL)
+  have hApp := sessionsAppendOneE_eval L (fsHsSessions (.fst .v0)) (.snd .v0) ρ₁ (hS ▸ hL)
+  rw [hS, hIk] at hMem hIdx hApp; rw [hS] at hLen
   rw [ite_eval, hMem]
   by_cases hm : Ik ∈ h.sessions
   · simp only [hm, decide_true, ↓reduceIte, pair_eval, eqN_eval, hIdx]
-    simp [ρ₁, hm, StateT.run_bind, StateT.run_get, StateT.run_pure, pure_bind,
-      BEq.beq, Expr.eval, Expr.v0]
+    simp [ρ₁, hm, StateT.run_bind, StateT.run_get, StateT.run_pure, pure_bind, BEq.beq,
+      Expr.eval, Expr.v0]
     exact decide_eq_decide.mpr Iff.rfl
   · simp only [hm, decide_false, Bool.false_eq_true, ↓reduceIte, pair_eval, eqN_eval,
       fsHsSetSessions, fsHsMk, hLen, hApp]
-    simp [ρ₁, hm, fsHsCache, fsHsTable, fsHsTrans, fsHsCount, fsHsSCorr, fsHsExt,
-      fsHsEnc, fsHsDec, StateT.run_bind, StateT.run_get, StateT.run_set,
-      pure_bind, BEq.beq, Expr.eval, Expr.v0]
+    simp [ρ₁, hm, fsHsCache, fsHsTable, fsHsTrans, fsHsCount, fsHsSCorr, fsHsExt, fsHsEnc,
+      fsHsDec, StateT.run_bind, StateT.run_get, StateT.run_set, pure_bind, BEq.beq,
+      Expr.eval, Expr.v0]
     exact decide_eq_decide.mpr Iff.rfl
 
-theorem extOfE_eval_pair [DecidableEq I] (heqI : eqI = (· == ·))
-    (L j : ℕ) {Γ'} (hE : Expr OO Γ' hsTy) (sidE : Expr OO Γ' (.opt (.base .i)))
-    (ρ : Env Γ') (h : FSState T RSt K I SS RS E)
-    (hh : hE.eval ρ = hsEnc h) (hL : h.sessions.length ≤ L) :
+private theorem extOfE_eval_pair [DecidableEq I] (heqI : eqI = (· == ·))
+    (L j : ℕ) {Γ'} (hE : Ex Γ' hsTy) (sidE : Ex Γ' (.opt (.base .i)))
+    (ρ : Env Γ') (h : FS1) (hh : hE.eval ρ = hsEnc h) (hL : h.sessions.length ≤ L) :
     ((extOf (T := T) (Sig := RSt) (K := K) (SS := SS) (RS := RS) (M := M) (E := E)
         j (sidE.eval ρ)).run h) =
-      pure (let p := (extOfE (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-        (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-        (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-        (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-        (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-        L j hE sidE).eval ρ; (p.1, hsDec p.2)) ∧
-    let p := (extOfE (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-        (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-        (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-        (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-        (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-        L j hE sidE).eval ρ
-    p.2 = hsEnc (hsDec p.2) ∧
-    (hsDec p.2).table = h.table ∧
-    (hsDec p.2).sessions.length ≤ h.sessions.length + 1 ∧
-    (hsDec p.2).fsTrans = h.fsTrans := by
+      pure (let p := (extOfE L j hE sidE).eval ρ; (p.1, hsDec p.2)) ∧
+    let p := (extOfE L j hE sidE).eval ρ
+    p.2 = hsEnc (hsDec p.2) ∧ (hsDec p.2).table = h.table ∧
+    (hsDec p.2).sessions.length ≤ h.sessions.length + 1 ∧ (hsDec p.2).fsTrans = h.fsTrans := by
   unfold extOf extOfE
   rw [letE_eval]
   rcases hsid : sidE.eval ρ with _ | Ik
   · simp [hsid, hh, StateT.run_pure, Expr.eval, Expr.v0]
   · simp only [hsid, Expr.eval, hh]
-    exact isExtE_eval_pair (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-      (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-      (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-      (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqM := eqM) (eqE := eqE)
-      (lam := lam) (defaultE := defaultE) heqI L j (.fst .v1) .v0
-      (Env.cons (t := .base CKASort.i) Ik
-        (Env.cons (t := .prod hsTy (.opt (.base CKASort.i))) (hsEnc h, some Ik) ρ)) h rfl hL
+    exact isExtE_eval_pair heqI L j (.fst (O := OO) .v1) .v0
+      (.cons (t := .base CKASort.i) Ik (.cons (t := .prod hsTy (.opt (.base CKASort.i))) (hsEnc h, some Ik) ρ)) h rfl hL
 
-theorem rootFSC_eval [DecidableEq I] [SampleableType I] [SampleableType K]
-    (prng : PRFPRNG KR RSt I K)
-    (hPrngUp : prngUp = prng.up)
-    (heqI : eqI = (· == ·))
-    (hSampI : sampI = ($ᵗ I : ProbComp I))
-    (hSampK : sampK = ($ᵗ K : ProbComp K))
-    (L : ℕ) (mo : Mode) {Γ'}
-    (hE : Expr OO Γ' hsTy) (tE : Expr OO Γ' .nat)
-    (ikE : Expr OO Γ' (.base .i)) (σE : Expr OO Γ' (.base .sig))
-    (ρ : Env Γ') (h : FSState T RSt K I SS RS E)
-    (hh : hE.eval ρ = hsEnc h) (hL : h.table.length ≤ L) :
-    (rootFSC (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-        (sampI := sampI) (sampK := sampK) L mo hE tE ikE σE).eval ρ =
+private theorem rootFSC_eval [DecidableEq I] [SampleableType I] [SampleableType K]
+    (prng : PRNGS) (hPrngUp : prngUp = prng.up) (heqI : eqI = (· == ·))
+    (hSampI : sampI = ($ᵗ I : ProbComp I)) (hSampK : sampK = ($ᵗ K : ProbComp K))
+    (L : ℕ) (mo : Mode) {Γ'} (hE : Ex Γ' hsTy) (tE : Ex Γ' .nat)
+    (ikE : Ex Γ' (.base .i)) (σE : Ex Γ' (.base .sig))
+    (ρ : Env Γ') (h : FS1) (hh : hE.eval ρ = hsEnc h) (hL : h.table.length ≤ L) :
+    (withSmps rootFSC L mo hE tE ikE σE).eval ρ =
       Prod.map id hsEnc <$>
         (rootFS (T := T) (SS := SS) (RS := RS) (M := M) (E := E)
           prng mo (tE.eval ρ) (ikE.eval ρ) (σE.eval ρ)).run h ∧
     ∀ res ∈ support ((rootFS (T := T) (SS := SS) (RS := RS) (M := M) (E := E)
         prng mo (tE.eval ρ) (ikE.eval ρ) (σE.eval ρ)).run h),
-      res.2.table.length ≤ h.table.length + 1 ∧
-      res.2.sessions = h.sessions ∧
+      res.2.table.length ≤ h.table.length + 1 ∧ res.2.sessions = h.sessions ∧
       res.2.fsTrans = h.fsTrans := by
   unfold rootFSC rootFS
   rw [eval_bind_ret]
-  set t : ℕ := tE.eval ρ
-  set Ik : I := ikE.eval ρ
-  set σ : RSt := σE.eval ρ
-  have h0 : (Expr.pair hE (.pair tE (.pair ikE σE))).eval ρ = (hsEnc h, t, Ik, σ) := by
-    simp [Expr.eval, hh, t, Ik, σ]
-  rw [h0]; clear h0
-  set ρ₁ := Env.cons (t := .prod hsTy (.prod .nat (.prod (.base CKASort.i) (.base CKASort.sig))))
-    (hsEnc h, t, Ik, σ) ρ
-  have hSampIComp : ∀ {Γ''} (ρ' : Env Γ''),
-      (@Comp.sample _ _ _ OO II Γ'' CKASamp.i .unit).eval ρ' =
-        (sampleT I : TComp (FSAEAD.spec SS RS (Header T) M E) I) := by
-    intro Γ'' ρ'
-    simp only [Comp.eval, fsaeadHeaderAdIface, prngSamplers, ckaSamplers, hSampI, sampleT]
-    exact liftP_eq_liftM II (fun _ => rfl) ($ᵗ I)
-  have hSampKComp : ∀ {Γ''} (ρ' : Env Γ''),
-      (@Comp.sample _ _ _ OO II Γ'' CKASamp.k .unit).eval ρ' =
-        (sampleT K : TComp (FSAEAD.spec SS RS (Header T) M E) K) := by
-    intro Γ'' ρ'
-    simp only [Comp.eval, fsaeadHeaderAdIface, prngSamplers, ckaSamplers, hSampK, sampleT]
-    exact liftP_eq_liftM II (fun _ => rfl) ($ᵗ K)
+  set t : ℕ := tE.eval ρ; set Ik : I := ikE.eval ρ; set σ : RSt := σE.eval ρ
+  rw [show (Expr.pair hE (.pair tE (.pair ikE σE))).eval ρ = (hsEnc h, t, Ik, σ) by
+    simp [Expr.eval, hh, t, Ik, σ]]
+  set ρ₁ := Env.cons (t := .prod hsTy (.prod .nat (.prod (.base CKASort.i) (.base CKASort.sig)))) (hsEnc h, t, Ik, σ) ρ
   rw [eval_ite]
-  have hlt1 : (Expr.lt (.nat mo.tStar) (.fst (.snd (Expr.v0 (O := OO))))).eval ρ₁ =
-      decide (mo.tStar < t) := rfl
-  rw [hlt1]
+  change (if decide (mo.tStar < t) = true then _ else _) = _ ∧ _
   by_cases hgt : mo.tStar < t
-  · refine ⟨?_, ?_⟩
-    · simp [ρ₁, hgt, Comp.eval, StateT.run_pure, hPrngUp, Prod.map, Expr.eval, Expr.v0]
-    · intro res hmem
-      simp only [hgt, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-      subst hmem
-      exact ⟨Nat.le_add_right _ _, rfl, rfl⟩
-  · simp only [hgt, decide_false, Bool.false_eq_true, ↓reduceIte]
-    rw [eval_ite]
-    have heq1 : (Expr.eqN (.fst (.snd (Expr.v0 (O := OO)))) (.nat mo.tStar)).eval ρ₁ =
-        decide (t = mo.tStar) := rfl
-    rw [heq1]
+  · exact ⟨by simp [ρ₁, hgt, Comp.eval, StateT.run_pure, hPrngUp, Prod.map, Expr.eval, Expr.v0],
+      fun res hm => by supp_norm [hgt]; bound_solve⟩
+  · simp only [hgt, decide_false, Bool.false_eq_true, ↓reduceIte]; rw [eval_ite]
+    change (if decide (t = mo.tStar) = true then _ else _) = _ ∧ _
     by_cases hts : t = mo.tStar
-    · have htsIf : (t = mo.tStar) ↔ True := by simp [hts]
-      simp only [htsIf, decide_true, ↓reduceIte]
-      rw [eval_ite]
-      have hcond2 : (Expr.and (.bool mo.tL.isSome)
-          (.eqN (.fst (.snd (Expr.v0 (O := OO)))) (.nat mo.tH))).eval ρ₁ =
-          (mo.tL.isSome && decide (t = mo.tH)) := rfl
-      rw [hcond2]
-      by_cases htH : (mo.tL.isSome && decide (t = mo.tH)) = true
-      · refine ⟨?_, ?_⟩
-        · simp only [htH, ↓reduceIte, eval_bind, hSampIComp, StateT.run_bind,
-            StateT.run_lift, StateT.run_pure, bind_assoc, pure_bind, map_bind]
-          refine bind_congr fun Ir => ?_
-          simp only [hSampKComp]
-          refine bind_congr fun k => ?_
+    · simp only [hts, decide_true, ↓reduceIte]; rw [eval_ite]
+      change (if (mo.tL.isSome && decide (t = mo.tH)) = true then _ else _) = _ ∧ _
+      rw [hts]
+      by_cases htH : (mo.tL.isSome && decide (mo.tStar = mo.tH)) = true
+      · refine ⟨?_, fun res hm => by supp_norm [htH]; bound_solve⟩
+        simp only [htH, ↓reduceIte, eval_bind, sample_fs_eval CKASamp.i hSampI,
+          StateT.run_bind, StateT.run_lift, StateT.run_pure, bind_assoc, pure_bind, map_bind]
+        refine bind_congr fun Ir => ?_
+        rw [sample_fs_eval CKASamp.k hSampK]
+        exact bind_congr fun k => by
           simp [ρ₁, Comp.eval, hPrngUp, Prod.map, Expr.eval, Expr.v0, Expr.v1, Expr.v2]
-        · intro res hmem
-          simp only [htH, ↓reduceIte, StateT.run_bind, StateT.run_lift, StateT.run_pure,
-            bind_assoc, pure_bind, mem_support_bind_iff, support_pure,
-            Set.mem_singleton_iff] at hmem
-          obtain ⟨Ir, _, k, _, rfl⟩ := hmem
-          exact ⟨Nat.le_add_right _ _, rfl, rfl⟩
       · simp only [htH, Bool.false_eq_true, ↓reduceIte]
-        have hLk := lookupFC_eval (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-          (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-          (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-          (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqM := eqM) (eqE := eqE)
-          (lam := lam) (defaultE := defaultE) (sampKR := sampKR) (sampKC := sampKC)
-          (sampCCoins := sampCCoins) (sampI := sampI)
-          heqI hSampK L (.fst .v0) (.fst (.snd (.snd .v0))) ρ₁ h rfl hL
-        have hIk1 : (Expr.fst (.snd (.snd (Expr.v0 (O := OO))))).eval ρ₁ = Ik := rfl
-        rw [hIk1] at hLk
-        refine ⟨?_, ?_⟩
-        · rw [eval_bind, hLk.1, StateT.run_bind, bind_map_left, map_bind]
-          refine bind_congr fun ⟨k, h'⟩ => ?_
+        have hLk := lookupFC_eval (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
+          (sampI := sampI) heqI hSampK L (.fst (O := OO) .v0) (.fst (.snd (.snd .v0))) ρ₁ h rfl hL
+        change _ = Prod.map id hsEnc <$> (lookupF Ik).run h ∧ _ at hLk
+        have hLk2 := hLk.2
+        refine ⟨?_, fun res hm => by supp_norm [htH]; exact hLk2 _ ‹_›⟩
+        rw [eval_bind, hLk.1, StateT.run_bind, bind_map_left, map_bind]
+        exact bind_congr fun ⟨k, h'⟩ => by
           simp [ρ₁, Comp.eval, StateT.run_pure, hPrngUp, Prod.map, Expr.eval, Expr.v0, Expr.v1]
-        · intro res hmem
-          simp only [StateT.run_bind, StateT.run_pure, mem_support_bind_iff, support_pure,
-            Set.mem_singleton_iff] at hmem
-          obtain ⟨⟨k, h'⟩, hmemLk, rfl⟩ := hmem
-          exact hLk.2 (k, h') hmemLk
-    · simp only [hts, decide_false, Bool.false_eq_true, ↓reduceIte]
-      rw [eval_ite]
-      have hcond3 : (Expr.and (.bool mo.tL.isSome)
-          (.eqN (.fst (.snd (Expr.v0 (O := OO)))) (.nat mo.tH))).eval ρ₁ =
-          (mo.tL.isSome && decide (t = mo.tH)) := rfl
-      rw [hcond3]
+    · simp only [hts, decide_false, Bool.false_eq_true, ↓reduceIte]; rw [eval_ite]
+      change (if (mo.tL.isSome && decide (t = mo.tH)) = true then _ else _) = _ ∧ _
       by_cases htH : (mo.tL.isSome && decide (t = mo.tH)) = true
-      · refine ⟨?_, ?_⟩
-        · simp only [htH, ↓reduceIte, eval_bind, hSampIComp, StateT.run_bind,
-            StateT.run_lift, StateT.run_pure, bind_assoc, pure_bind, map_bind]
-          refine bind_congr fun Ir => ?_
+      · refine ⟨?_, fun res hm => by supp_norm [htH]; bound_solve⟩
+        simp only [htH, ↓reduceIte, eval_bind, sample_fs_eval CKASamp.i hSampI,
+          StateT.run_bind, StateT.run_lift, StateT.run_pure, bind_assoc, pure_bind, map_bind]
+        exact bind_congr fun Ir => by
           simp [ρ₁, Comp.eval, hPrngUp, Prod.map, Expr.eval, Expr.v0, Expr.v1]
-        · intro res hmem
-          simp only [htH, ↓reduceIte, StateT.run_bind, StateT.run_lift, StateT.run_pure,
-            bind_assoc, pure_bind, mem_support_bind_iff, support_pure,
-            Set.mem_singleton_iff] at hmem
-          obtain ⟨Ir, _, rfl⟩ := hmem
-          exact ⟨Nat.le_add_right _ _, rfl, rfl⟩
-      · refine ⟨?_, ?_⟩
-        · simp [ρ₁, htH, Comp.eval, StateT.run_pure, hPrngUp, Prod.map, Expr.eval, Expr.v0]
-        · intro res hmem
-          simp only [htH, Bool.false_eq_true, ↓reduceIte, StateT.run_pure, support_pure,
-            Set.mem_singleton_iff] at hmem
-          subst hmem
-          exact ⟨Nat.le_add_right _ _, rfl, rfl⟩
+      · exact ⟨by simp [ρ₁, htH, Comp.eval, StateT.run_pure, hPrngUp, Prod.map, Expr.eval, Expr.v0],
+          fun res hm => by supp_norm [htH]; bound_solve⟩
 
-theorem fsStartSendC_eval [DecidableEq T] [DecidableEq I] [DecidableEq E]
+private theorem fsStartSendC_eval [DecidableEq T] [DecidableEq I] [DecidableEq E]
     [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (hSend : ckaSend = cka.send)
-    (hPrngUp : prngUp = prng.up)
+    (cka : CKAS) (prng : PRNGS) (fs : FSS)
+    (hSend : ckaSend = cka.send) (hPrngUp : prngUp = prng.up)
     (hFsInitS : fsInitSender = fs.initSender)
-    (heqI : eqI = (· == ·))
-    (hSampCCoins : sampCCoins = ($ᵗ CCoins : ProbComp CCoins))
-    (hSampI : sampI = ($ᵗ I : ProbComp I))
-    (hSampK : sampK = ($ᵗ K : ProbComp K))
+    (heqI : eqI = (· == ·)) (hSampCCoins : sampCCoins = ($ᵗ CCoins : ProbComp CCoins))
+    (hSampI : sampI = ($ᵗ I : ProbComp I)) (hSampK : sampK = ($ᵗ K : ProbComp K))
     (L Δcka : ℕ) (mo : Mode) (j : ℕ)
-    {Γ'} (hE : Expr OO Γ' hsTy) (ctxE : Expr OO Γ' (cGsTy vpTyFS))
-    (pE : Expr OO Γ' .bool) (tE : Expr OO Γ' .nat)
-    (γE : Expr OO Γ' (.base .γ)) (σE : Expr OO Γ' (.base .sig))
-    (rE : Expr OO Γ' (.opt (.base .ccoins))) (ρ : Env Γ')
-    (h : FSState T RSt K I SS RS E) (ctx : Ctx Γ T RSt (Option SS) (Option RS) M E) (P : Party)
-    (hHB : FSHBounded L h) (hh : hE.eval ρ = hsEnc h) :
-    (fsStartSendC (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-        (sampI := sampI) (sampK := sampK) L mo j hE ctxE pE tE γE σE rE).eval ρ =
+    {Γ'} (hE : Ex Γ' hsTy) (ctxE : Ex Γ' (cGsTy vpTyFS))
+    (pE : Ex Γ' .bool) (tE : Ex Γ' .nat) (γE : Ex Γ' (.base .γ))
+    (σE : Ex Γ' (.base .sig)) (rE : Ex Γ' (.opt (.base .ccoins))) (ρ : Env Γ')
+    (h : FS1) (ctx : Ctx1) (P : Party) (hHB : FSHBounded L h) (hh : hE.eval ρ = hsEnc h) :
+    (withSmps fsStartSendC L mo j hE ctxE pE tE γE σE rE).eval ρ =
       Prod.map id hsEnc <$>
         ((hooksFS cka prng fs Δcka mo j).startSend ctx P
-          (tE.eval ρ) (γE.eval ρ) (σE.eval ρ) (rE.eval ρ)).run h ∧
-    ∀ res ∈ support (((hooksFS cka prng fs Δcka mo j).startSend ctx P
-        (tE.eval ρ) (γE.eval ρ) (σE.eval ρ) (rE.eval ρ)).run h),
-      res.2.table.length ≤ h.table.length + 1 ∧
-      res.2.sessions.length ≤ h.sessions.length + 1 ∧
-      res.2.fsTrans = h.fsTrans := by
+          (tE.eval ρ) (γE.eval ρ) (σE.eval ρ) (rE.eval ρ)).run h := by
   unfold fsStartSendC
   rw [eval_bind_ret]
-  set t : ℕ := tE.eval ρ
-  set γ : Γ := γE.eval ρ
-  set σ : RSt := σE.eval ρ
-  set r : Option CCoins := rE.eval ρ
-  have h0 : (Expr.pair hE (.pair tE (.pair γE (.pair σE rE)))).eval ρ =
-      (hsEnc h, t, γ, σ, r) := by
-    simp [Expr.eval, hh, t, γ, σ, r]
-  rw [h0]; clear h0
-  set ρ₁ := Env.cons
-    (t := .prod hsTy (.prod .nat (.prod (.base CKASort.γ)
-      (.prod (.base CKASort.sig) (.opt (.base CKASort.ccoins))))))
-    (hsEnc h, t, γ, σ, r) ρ
+  set t : ℕ := tE.eval ρ; set γ : Γ := γE.eval ρ
+  set σ : RSt := σE.eval ρ; set r : Option CCoins := rE.eval ρ
+  rw [show (Expr.pair hE (.pair tE (.pair γE (.pair σE rE)))).eval ρ = (hsEnc h, t, γ, σ, r) by
+    simp [Expr.eval, hh, t, γ, σ, r]]
+  set ρ₁ := Env.cons (t := .prod hsTy (.prod .nat (.prod (.base CKASort.γ) (.prod (.base CKASort.sig) (.opt (.base CKASort.ccoins)))))) (hsEnc h, t, γ, σ, r) ρ
   have hStep1 :
       (Comp.caseOpt (O := OO) (I := II) (.snd (.snd (.snd (.snd .v0))))
-        (@Comp.sample _ _ _ OO II _ CKASamp.ccoins .unit)
-        (.ret .v0)).eval ρ₁ =
-      (match r with
-        | some c => pure c
-        | none => (sampleT CCoins : TComp (FSAEAD.spec SS RS (Header T) M E) CCoins)) := by
+        (@Comp.sample _ _ _ OO II _ CKASamp.ccoins .unit) (.ret .v0)).eval ρ₁ =
+      (match r with | some c => pure c | none => (sampleT CCoins : TComp FSpec CCoins)) := by
     rcases r with _ | c
-    · simp only [ρ₁, Comp.eval, Expr.eval, Expr.v0, Env.get_cons_zero,
-        fsaeadHeaderAdIface, prngSamplers, ckaSamplers, hSampCCoins, sampleT]
-      exact liftP_eq_liftM II (fun _ => rfl) ($ᵗ CCoins)
+    · exact sample_fs_eval CKASamp.ccoins hSampCCoins ρ₁
     · rfl
   have hRHS :
       ((hooksFS cka prng fs Δcka mo j).startSend ctx P t γ σ r).run h =
-      ((match r with
-          | some c => pure c
-          | none => (sampleT CCoins : TComp (FSAEAD.spec SS RS (Header T) M E) CCoins)) >>=
+      ((match r with | some c => pure c | none => (sampleT CCoins : TComp FSpec CCoins)) >>=
         fun coins =>
           (do
             let c := cka.send γ coins
             let (σ', k, sid) ← rootFS prng mo t c.2.2 σ
             let ext ← extOf j sid
-            modify fun (s : FSState T RSt K I SS RS E) =>
+            modify fun (s : FS1) =>
               { s with cache := Function.update s.cache t (some (c.2.1, σ', k, ext)) }
             return some (c.1, c.2.1, σ', if ext then none else some (fs.initSender k))).run h) := by
     unfold hooksFS; dsimp only
-    rcases r with _ | c
-    · simp only [StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind]
-    · simp only [StateT.run_bind, pure_bind]
+    rcases r with _ | c <;> simp only [StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind]
   rw [eval_bind, hStep1, hRHS, map_bind]
-  refine ⟨bind_congr fun coins => ?_, ?_⟩
-  · set ρ₂ := Env.cons (t := .base CKASort.ccoins) coins ρ₁
-    rw [eval_bind]
-    have hRoot := rootFSC_eval (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-      prng hPrngUp heqI hSampI hSampK L mo (.fst .v1) (.fst (.snd .v1))
-      (.snd (.snd (Expr.op (O := OO) CKAOp.ckaSend (.pair (.fst (.snd (.snd .v1))) .v0))))
-      (.fst (.snd (.snd (.snd .v1)))) ρ₂ h rfl hHB.1
-    have hRootArgs :
-        ((Expr.fst (.snd (Expr.v1 (O := OO)))).eval ρ₂ = t) ∧
-        ((Expr.snd (.snd (Expr.op (O := OO) CKAOp.ckaSend
-          (.pair (.fst (.snd (.snd .v1))) .v0)))).eval ρ₂ = (cka.send γ coins).2.2) ∧
-        ((Expr.fst (.snd (.snd (.snd (Expr.v1 (O := OO)))))).eval ρ₂ = σ) := by
-      refine ⟨rfl, ?_, rfl⟩
-      simp [ρ₂, ρ₁, hSend, Expr.eval, Expr.v0, Expr.v1]
-    rw [hRootArgs.1, hRootArgs.2.1, hRootArgs.2.2] at hRoot
-    rw [StateT.run_bind, hRoot.1, bind_map_left, map_bind]
-    refine OracleComp.bind_congr_of_forall_mem_support _ fun ⟨⟨σ', k, sid⟩, h₁⟩ hmemRoot => ?_
-    have ⟨_, hSes₁, _⟩ := hRoot.2 ((σ', k, sid), h₁) hmemRoot
-    have hSesL₁ : h₁.sessions.length ≤ L := hSes₁ ▸ hHB.2.1
-    set ρ₃ := Env.cons
-      (t := .prod
-        (.prod (.base CKASort.sig) (.prod (.base CKASort.k) (.opt (.base CKASort.i)))) hsTy)
-      ((σ', k, sid), hsEnc h₁) ρ₂
-    have hExt := extOfE_eval_pair (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-      (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-      (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-      (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqM := eqM) (eqE := eqE)
-      (lam := lam) (defaultE := defaultE) heqI L j (.snd .v0) (.snd (.snd (.fst .v0))) ρ₃ h₁
-      rfl hSesL₁
-    have hSid : (Expr.snd (.snd (.fst (Expr.v0 (O := OO))))).eval ρ₃ = sid := rfl
-    rw [hSid] at hExt
-    rcases hExtPair : (extOfE (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-      (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-      (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-      (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-      (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-      L j (.snd .v0) (.snd (.snd (.fst .v0)))).eval ρ₃ with ⟨ext, h₂_enc⟩
-    rw [hExtPair] at hExt
-    rw [StateT.run_bind, hExt.1]
-    simp only [pure_bind, StateT.run_bind, StateT.run_modify, StateT.run_pure, map_pure,
-      Prod.map, id_eq]
-    change (Comp.ret _).eval ρ₃ = _
-    simp only [eval_ret, pair_eval, some_eval, fst_eval, snd_eval, ite_eval,
-      tset_eval_eq_update, fsHsSetCache, fsHsMk, fsHsCache, fsHsTable, fsHsSessions,
-      fsHsTrans, fsHsCount, fsHsSCorr, fsHsExt, hExtPair, hExt.2.1]
-    cases ext <;>
-      simp [ρ₃, ρ₂, ρ₁, hSend, hFsInitS, fsHsEnc, Expr.eval, Expr.v0, Expr.v1, Expr.v2]
-  · intro res hmem
-    rw [mem_support_bind_iff] at hmem
-    obtain ⟨coins, _, hmem⟩ := hmem
-    simp only [StateT.run_bind, mem_support_bind_iff] at hmem
-    obtain ⟨⟨⟨σ', k, sid⟩, h₁⟩, hmemRoot, hmem⟩ := hmem
-    have hRoot := (rootFSC_eval (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-      prng hPrngUp heqI hSampI hSampK L mo (.fst .v1) (.fst (.snd .v1))
-      (.snd (.snd (Expr.op (O := OO) CKAOp.ckaSend (.pair (.fst (.snd (.snd .v1))) .v0))))
-      (.fst (.snd (.snd (.snd .v1)))) (Env.cons (t := .base CKASort.ccoins) coins ρ₁) h rfl hHB.1).2
-      ((σ', k, sid), h₁) (by simpa [ρ₁, hSend, Expr.eval, Expr.v0, Expr.v1] using hmemRoot)
-    have hSesL₁ : h₁.sessions.length ≤ L := hRoot.2.1 ▸ hHB.2.1
-    set ρ₃ := Env.cons
-      (t := .prod
-        (.prod (.base CKASort.sig) (.prod (.base CKASort.k) (.opt (.base CKASort.i)))) hsTy)
-      ((σ', k, sid), hsEnc h₁) (Env.cons (t := .base CKASort.ccoins) coins ρ₁)
-    have hExt := extOfE_eval_pair (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-      (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-      (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-      (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqM := eqM) (eqE := eqE)
-      (lam := lam) (defaultE := defaultE) heqI L j (.snd .v0) (.snd (.snd (.fst .v0))) ρ₃ h₁
-      rfl hSesL₁
-    have hSid : (Expr.snd (.snd (.fst (Expr.v0 (O := OO))))).eval ρ₃ = sid := rfl
-    rw [hSid] at hExt
-    rw [hExt.1] at hmem
-    simp only [support_pure, Set.mem_singleton_iff, exists_eq_left, StateT.run_modify,
-      StateT.run_pure] at hmem
-    subst hmem
-    dsimp only
-    exact ⟨by rw [hExt.2.2.1]; exact hRoot.1,
-      by rw [← hRoot.2.1]; exact hExt.2.2.2.1,
-      by rw [hExt.2.2.2.2, hRoot.2.2]⟩
+  refine bind_congr fun coins => ?_
+  set ρ₂ := Env.cons (t := .base CKASort.ccoins) coins ρ₁
+  have hRoot := rootFSC_eval (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
+    prng hPrngUp heqI hSampI hSampK L mo (.fst (O := OO) .v1) (.fst (.snd .v1))
+    (.snd (.snd (opE CKAOp.ckaSend (.pair (.fst (.snd (.snd .v1))) .v0))))
+    (.fst (.snd (.snd (.snd .v1)))) ρ₂ h rfl hHB.1
+  rw [show (Expr.snd (.snd (opE CKAOp.ckaSend
+        (.pair (.fst (.snd (.snd .v1))) .v0)))).eval ρ₂ = (cka.send γ coins).2.2 by
+      simp [ρ₂, ρ₁, hSend, Expr.eval, Expr.v0, Expr.v1]] at hRoot
+  change _ = Prod.map id hsEnc <$> (rootFS prng mo t (cka.send γ coins).2.2 σ).run h ∧ _ at hRoot
+  rw [eval_bind, StateT.run_bind, hRoot.1, bind_map_left, map_bind]
+  refine OracleComp.bind_congr_of_forall_mem_support _ fun ⟨⟨σ', k, sid⟩, h₁⟩ hmemRoot => ?_
+  have hSesL₁ : h₁.sessions.length ≤ L := (hRoot.2 ((σ', k, sid), h₁) hmemRoot).2.1 ▸ hHB.2.1
+  set ρ₃ := Env.cons (t := .prod (.prod (.base CKASort.sig) (.prod (.base CKASort.k) (.opt (.base CKASort.i)))) hsTy) ((σ', k, sid), hsEnc h₁) ρ₂
+  set extE : Ex _ (.prod .bool hsTy) := extOfE L j (.snd .v0) (.snd (.snd (.fst .v0)))
+  have hExt := extOfE_eval_pair heqI L j (.snd (O := OO) .v0) (.snd (.snd (.fst .v0))) ρ₃ h₁ rfl hSesL₁
+  change (extOf j sid).run h₁ = _ ∧ _ at hExt
+  rcases hExtPair : extE.eval ρ₃ with ⟨ext, h₂_enc⟩
+  rw [show (extOfE L j (.snd (O := OO) .v0) (.snd (.snd (.fst .v0)))).eval ρ₃ = (ext, h₂_enc)
+    from hExtPair] at hExt
+  rw [StateT.run_bind, hExt.1]
+  simp only [pure_bind, StateT.run_bind, StateT.run_modify, StateT.run_pure, map_pure, Prod.map, id_eq]
+  change (Comp.ret _).eval ρ₃ = _
+  simp only [eval_ret, pair_eval, some_eval, fst_eval, snd_eval, ite_eval,
+    tset_eval_eq_update, fsHsSetCache, fsHsMk, fsHsCache, fsHsTable, fsHsSessions,
+    fsHsTrans, fsHsCount, fsHsSCorr, fsHsExt, hExtPair, hExt.2.1]
+  cases ext <;>
+    simp [ρ₃, ρ₂, ρ₁, hSend, hFsInitS, fsHsEnc, Expr.eval, Expr.v0, Expr.v1, Expr.v2]
 
 theorem eval_caseOpt_none {S' : Sig} {O' : Ops S'} {ι : Type} {spec : OracleSpec ι}
     {I' : Iface S' spec} {Γ' : List (Ty S')} {a b : Ty S'}
     {e : Expr O' Γ' (.opt a)} {nb : Comp O' I' Γ' b} {sb : Comp O' I' (a :: Γ') b}
-    {ρ : Env Γ'} (h : e.eval ρ = none) :
-    (Comp.caseOpt e nb sb).eval ρ = nb.eval ρ := by
+    {ρ : Env Γ'} (h : e.eval ρ = none) : (Comp.caseOpt e nb sb).eval ρ = nb.eval ρ := by
   rw [eval_caseOpt, h]
 
 theorem eval_caseOpt_some {S' : Sig} {O' : Ops S'} {ι : Type} {spec : OracleSpec ι}
@@ -1241,76 +1042,31 @@ theorem eval_caseSum_inr {S' : Sig} {O' : Ops S'} {ι : Type} {spec : OracleSpec
     (Comp.caseSum e lb rb).eval ρ = rb.eval (.cons v ρ) := by
   simp [Comp.eval, h]
 
-theorem fsStartRecvC_eval [DecidableEq T] [DecidableEq I] [DecidableEq E]
+private theorem fsStartRecvC_eval [DecidableEq T] [DecidableEq I] [DecidableEq E]
     [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (hRecv : ckaReceive = cka.receive)
-    (hPrngUp : prngUp = prng.up)
+    (cka : CKAS) (prng : PRNGS) (fs : FSS)
+    (hRecv : ckaReceive = cka.receive) (hPrngUp : prngUp = prng.up)
     (hFsInitR : fsInitReceiver = fs.initReceiver)
-    (heqT : eqT = (· == ·))
-    (heqI : eqI = (· == ·))
-    (hSampK : sampK = ($ᵗ K : ProbComp K))
+    (heqT : eqT = (· == ·)) (heqI : eqI = (· == ·)) (hSampK : sampK = ($ᵗ K : ProbComp K))
     (L Δcka : ℕ) (mo : Mode) (j : ℕ)
-    {Γ'} (hE : Expr OO Γ' hsTy) (ctxE : Expr OO Γ' (cGsTy vpTyFS))
-    (pE : Expr OO Γ' .bool) (tE : Expr OO Γ' .nat)
-    (γE : Expr OO Γ' (.base .γ)) (σE : Expr OO Γ' (.base .sig))
-    (tnE : Expr OO Γ' (.base .t)) (ρ : Env Γ')
-    (h : FSState T RSt K I SS RS E) (ctx : Ctx Γ T RSt (Option SS) (Option RS) M E) (P : Party)
-    (hHB : FSHBounded L h) (hh : hE.eval ρ = hsEnc h) :
-    (fsStartRecvC (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-        (sampI := sampI) (sampK := sampK) L mo j hE ctxE pE tE γE σE tnE).eval ρ =
+    {Γ'} (hE : Ex Γ' hsTy) (ctxE : Ex Γ' (cGsTy vpTyFS))
+    (pE : Ex Γ' .bool) (tE : Ex Γ' .nat) (γE : Ex Γ' (.base .γ))
+    (σE : Ex Γ' (.base .sig)) (tnE : Ex Γ' (.base .t)) (ρ : Env Γ')
+    (h : FS1) (ctx : Ctx1) (P : Party) (hHB : FSHBounded L h) (hh : hE.eval ρ = hsEnc h) :
+    (withSmps fsStartRecvC L mo j hE ctxE pE tE γE σE tnE).eval ρ =
       Prod.map id hsEnc <$>
         ((hooksFS cka prng fs Δcka mo j).startRecv ctx P
-          (tE.eval ρ) (γE.eval ρ) (σE.eval ρ) (tnE.eval ρ)).run h ∧
-    ∀ res ∈ support (((hooksFS cka prng fs Δcka mo j).startRecv ctx P
-        (tE.eval ρ) (γE.eval ρ) (σE.eval ρ) (tnE.eval ρ)).run h),
-      res.2.table.length ≤ h.table.length + 1 ∧
-      res.2.sessions.length ≤ h.sessions.length + 1 ∧
-      res.2.fsTrans = h.fsTrans := by
-  unfold fsStartRecvC hooksFS
-  dsimp only
-  rw [eval_bind_ret]
-  set t : ℕ := tE.eval ρ
-  set γ : Γ := γE.eval ρ
-  set σ : RSt := σE.eval ρ
-  set Tn : T := tnE.eval ρ
-  have h0 : (Expr.pair hE (.pair tE (.pair γE (.pair σE tnE)))).eval ρ =
-      (hsEnc h, t, γ, σ, Tn) := by
-    simp [Expr.eval, hh, t, γ, σ, Tn]
-  rw [h0]; clear h0
-  set ρ₁ := Env.cons
-    (t := .prod hsTy (.prod .nat (.prod (.base CKASort.γ)
-      (.prod (.base CKASort.sig) (.base CKASort.t)))))
-    (hsEnc h, t, γ, σ, Tn) ρ
-  have hNoneBranch :
-      (Comp.ite (O := OO) (I := II) (.and (.bool mo.auth) (.eqN (.fst (.snd .v0)) (.nat mo.tStar)))
-        (.ite (.bool (mo.tL.isSome && decide (mo.tStar = mo.tH)))
-          (.ret (.pair .none (.fst .v0)))
-          (.bind
-            (lookupFC (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-              (sampI := sampI) (sampK := sampK) L (.fst .v0)
-              (.snd (Expr.op (O := OO) CKAOp.ckaReceive
-                (.pair (.fst (.snd (.snd .v0))) (.snd (.snd (.snd (.snd .v0))))))))
-            (.ret (.pair
-              (.some (.some (.pair
-                (.fst (Expr.op (O := OO) CKAOp.ckaReceive
-                  (.pair (.fst (.snd (.snd .v1))) (.snd (.snd (.snd (.snd .v1)))))))
-                (.pair
-                  (.fst (Expr.op (O := OO) CKAOp.prngUp
-                    (.pair (.fst (.snd (.snd (.snd .v1))))
-                      (.snd (Expr.op (O := OO) CKAOp.ckaReceive
-                        (.pair (.fst (.snd (.snd .v1))) (.snd (.snd (.snd (.snd .v1))))))))))
-                  (.ite (.fst (isExtE L j (.snd .v0)
-                      (.snd (Expr.op (O := OO) CKAOp.ckaReceive
-                        (.pair (.fst (.snd (.snd .v1))) (.snd (.snd (.snd (.snd .v1)))))))))
-                    .none
-                    (.some (Expr.op (O := OO) CKAOp.fsInitReceiver (.fst .v0))))))))
-              (.snd (isExtE L j (.snd .v0)
-                (.snd (Expr.op (O := OO) CKAOp.ckaReceive
-                  (.pair (.fst (.snd (.snd .v1))) (.snd (.snd (.snd (.snd .v1)))))))))))))
-        (.ret (.pair (.some .none) (.fst .v0)))).eval ρ₁ =
+          (tE.eval ρ) (γE.eval ρ) (σE.eval ρ) (tnE.eval ρ)).run h := by
+  unfold fsStartRecvC hooksFS; dsimp only; rw [eval_bind_ret]
+  set t : ℕ := tE.eval ρ; set γ : Γ := γE.eval ρ
+  set σ : RSt := σE.eval ρ; set Tn : T := tnE.eval ρ
+  rw [show (Expr.pair hE (.pair tE (.pair γE (.pair σE tnE)))).eval ρ = (hsEnc h, t, γ, σ, Tn) by
+    simp [Expr.eval, hh, t, γ, σ, Tn]]
+  set ρ₁ := Env.cons (t := .prod hsTy (.prod .nat (.prod (.base CKASort.γ) (.prod (.base CKASort.sig) (.base CKASort.t))))) (hsEnc h, t, γ, σ, Tn) ρ
+  simp only [StateT.run_bind, StateT.run_get, pure_bind]
+  generalize hcNone : Comp.ite (O := OO) (I := II)
+      (.and (.bool mo.auth) (.eqN (.fst (.snd .v0)) (.nat mo.tStar))) _ _ = cNone
+  have hNoneBranch : cNone.eval ρ₁ =
       Prod.map id hsEnc <$>
         ((if (mo.auth && decide (t = mo.tStar)) = true then
             if (mo.tL.isSome && decide (mo.tStar = mo.tH)) = true then pure none
@@ -1319,675 +1075,349 @@ theorem fsStartRecvC_eval [DecidableEq T] [DecidableEq I] [DecidableEq E]
               let ext ← isExt j (cka.receive γ Tn).2
               pure (some (some ((cka.receive γ Tn).1, (prng.up σ (cka.receive γ Tn).2).1,
                 if ext = true then none else some (fs.initReceiver k'))))
-          else pure (some none) :
-          HM (FSAEAD.spec SS RS (Header T) M E) (FSState T RSt K I SS RS E) _).run h) ∧
-      ∀ res ∈ support
-        ((if (mo.auth && decide (t = mo.tStar)) = true then
-            if (mo.tL.isSome && decide (mo.tStar = mo.tH)) = true then pure none
-            else do
-              let k' ← lookupF (cka.receive γ Tn).2
-              let ext ← isExt j (cka.receive γ Tn).2
-              pure (some (some ((cka.receive γ Tn).1, (prng.up σ (cka.receive γ Tn).2).1,
-                if ext = true then none else some (fs.initReceiver k'))))
-          else pure (some none) :
-          HM (FSAEAD.spec SS RS (Header T) M E) (FSState T RSt K I SS RS E) _).run h),
-        res.2.table.length ≤ h.table.length + 1 ∧
-        res.2.sessions.length ≤ h.sessions.length + 1 ∧
-        res.2.fsTrans = h.fsTrans := by
-    rw [eval_ite]
-    have hCond1 : (Expr.and (.bool mo.auth)
-        (.eqN (.fst (.snd (Expr.v0 (O := OO)))) (.nat mo.tStar))).eval ρ₁ =
-        (mo.auth && decide (t = mo.tStar)) := rfl
-    rw [hCond1]
+          else pure (some none) : HM FSpec FS1 _).run h) := by
+    rw [← hcNone, eval_ite]
+    change (if (mo.auth && decide (t = mo.tStar)) = true then _ else _) = _
     by_cases hc1 : (mo.auth && decide (t = mo.tStar)) = true
-    · simp only [hc1, ↓reduceIte]
-      rw [eval_ite]
-      have hCond2 : (Expr.bool (O := OO) (mo.tL.isSome && decide (mo.tStar = mo.tH))).eval ρ₁ =
-          (mo.tL.isSome && decide (mo.tStar = mo.tH)) := rfl
-      rw [hCond2]
+    · simp only [hc1, ↓reduceIte]; rw [eval_ite]
+      change (if (mo.tL.isSome && decide (mo.tStar = mo.tH)) = true then _ else _) = _
       by_cases hc2 : (mo.tL.isSome && decide (mo.tStar = mo.tH)) = true
-      · simp only [hc2, ↓reduceIte]
-        refine ⟨?_, ?_⟩
-        · simp [ρ₁, StateT.run_pure, Comp.eval, Prod.map, Expr.eval, Expr.v0]
-        · intro res hmem
-          simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-          subst hmem
-          exact ⟨Nat.le_add_right _ _, Nat.le_add_right _ _, rfl⟩
+      · simp [hc2, ρ₁, StateT.run_pure, Comp.eval, Prod.map, Expr.eval, Expr.v0]
       · simp only [hc2, Bool.false_eq_true, ↓reduceIte]
-        have hLk := lookupFC_eval (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-          (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-          (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-          (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqM := eqM) (eqE := eqE)
-          (lam := lam) (defaultE := defaultE) (sampKR := sampKR) (sampKC := sampKC)
-          (sampCCoins := sampCCoins) (sampI := sampI)
-          heqI hSampK L (.fst .v0)
-          (.snd (Expr.op (O := OO) CKAOp.ckaReceive
+        have hLk := lookupFC_eval (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
+          (sampI := sampI) heqI hSampK L (.fst (O := OO) .v0)
+          (.snd (opE CKAOp.ckaReceive
             (.pair (.fst (.snd (.snd .v0))) (.snd (.snd (.snd (.snd .v0))))))) ρ₁ h rfl hHB.1
-        have hKk2 : (Expr.snd (Expr.op (O := OO) CKAOp.ckaReceive
+        rw [show (Expr.snd (opE CKAOp.ckaReceive
             (.pair (.fst (.snd (.snd .v0))) (.snd (.snd (.snd (.snd .v0))))))).eval ρ₁ =
-            (cka.receive γ Tn).2 := by
-          simp [ρ₁, hRecv, Expr.eval, Expr.v0]
-        rw [hKk2] at hLk
-        refine ⟨?_, ?_⟩
-        · rw [eval_bind, hLk.1, StateT.run_bind, bind_map_left, map_bind]
-          refine OracleComp.bind_congr_of_forall_mem_support _ fun ⟨k', h₁⟩ hmemLk => ?_
-          have ⟨_, hSes₁, _⟩ := hLk.2 (k', h₁) hmemLk
-          have hSesL₁ : h₁.sessions.length ≤ L := hSes₁ ▸ hHB.2.1
-          set ρ₂ := Env.cons (t := .prod (.base CKASort.k) hsTy) (k', hsEnc h₁) ρ₁
-          have hExt := isExtE_eval_pair (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-            (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-            (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-            (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqM := eqM) (eqE := eqE)
-            (lam := lam) (defaultE := defaultE) heqI L j (.snd .v0)
-            (.snd (Expr.op (O := OO) CKAOp.ckaReceive
-              (.pair (.fst (.snd (.snd .v1))) (.snd (.snd (.snd (.snd .v1))))))) ρ₂ h₁ rfl hSesL₁
-          have hKk2' : (Expr.snd (Expr.op (O := OO) CKAOp.ckaReceive
-              (.pair (.fst (.snd (.snd .v1))) (.snd (.snd (.snd (.snd .v1))))))).eval ρ₂ =
-              (cka.receive γ Tn).2 := by
-            simp [ρ₂, ρ₁, hRecv, Expr.eval, Expr.v1]
-          rw [hKk2'] at hExt
-          rcases hExtPair : (isExtE (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-            (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-            (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-            (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-            (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-            L j (.snd .v0)
-            (.snd (Expr.op (O := OO) CKAOp.ckaReceive
-              (.pair (.fst (.snd (.snd .v1))) (.snd (.snd (.snd (.snd .v1)))))))).eval ρ₂ with
-            ⟨ext, h₂_enc⟩
-          rw [hExtPair] at hExt
-          rw [StateT.run_bind, hExt.1]
-          simp only [pure_bind, StateT.run_pure, map_pure, Prod.map, id_eq]
-          change (Comp.ret _).eval ρ₂ = _
-          simp only [eval_ret, pair_eval, some_eval, fst_eval, snd_eval, ite_eval,
-            hExtPair, hExt.2.1]
-          cases ext <;>
-            simp [ρ₂, ρ₁, hRecv, hPrngUp, hFsInitR, Expr.eval, Expr.v0, Expr.v1]
-        · intro res hmem
-          simp only [StateT.run_bind, mem_support_bind_iff] at hmem
-          obtain ⟨⟨k', h₁⟩, hmemLk, hmem⟩ := hmem
-          have ⟨hTbl₁, hSes₁, hTr₁⟩ := hLk.2 (k', h₁) hmemLk
-          have hSesL₁ : h₁.sessions.length ≤ L := hSes₁ ▸ hHB.2.1
-          set ρ₂ := Env.cons (t := .prod (.base CKASort.k) hsTy) (k', hsEnc h₁) ρ₁
-          have hExt := isExtE_eval_pair (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-            (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-            (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-            (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqM := eqM) (eqE := eqE)
-            (lam := lam) (defaultE := defaultE) heqI L j (.snd .v0)
-            (.snd (Expr.op (O := OO) CKAOp.ckaReceive
-              (.pair (.fst (.snd (.snd .v1))) (.snd (.snd (.snd (.snd .v1))))))) ρ₂ h₁ rfl hSesL₁
-          have hKk2' : (Expr.snd (Expr.op (O := OO) CKAOp.ckaReceive
-              (.pair (.fst (.snd (.snd .v1))) (.snd (.snd (.snd (.snd .v1))))))).eval ρ₂ =
-              (cka.receive γ Tn).2 := by
-            simp [ρ₂, ρ₁, hRecv, Expr.eval, Expr.v1]
-          rw [hKk2'] at hExt
-          rw [hExt.1] at hmem
-          simp only [support_pure, Set.mem_singleton_iff, exists_eq_left, StateT.run_pure] at hmem
-          subst hmem
-          dsimp only
-          exact ⟨by rw [hExt.2.2.1]; exact hTbl₁,
-            by rw [← hSes₁]; exact hExt.2.2.2.1,
-            by rw [hExt.2.2.2.2, hTr₁]⟩
-    · simp only [hc1, Bool.false_eq_true, ↓reduceIte]
-      refine ⟨?_, ?_⟩
-      · simp [ρ₁, StateT.run_pure, Comp.eval, Prod.map, Expr.eval, Expr.v0]
-      · intro res hmem
-        simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-        subst hmem
-        exact ⟨Nat.le_add_right _ _, Nat.le_add_right _ _, rfl⟩
-  simp only [StateT.run_bind, StateT.run_get, pure_bind]
+            (cka.receive γ Tn).2 by simp [ρ₁, hRecv, Expr.eval, Expr.v0]] at hLk
+        rw [eval_bind, hLk.1, StateT.run_bind, bind_map_left, map_bind]
+        refine OracleComp.bind_congr_of_forall_mem_support _ fun ⟨k', h₁⟩ hmemLk => ?_
+        set ρ₂ := Env.cons (t := .prod (.base CKASort.k) hsTy) (k', hsEnc h₁) ρ₁
+        set extE : Ex _ (.prod .bool hsTy) := isExtE L j (.snd .v0)
+          (.snd (opE CKAOp.ckaReceive
+            (.pair (.fst (.snd (.snd .v1))) (.snd (.snd (.snd (.snd .v1)))))))
+        have hExt := isExtE_eval_pair heqI L j (.snd (O := OO) .v0)
+          (.snd (opE CKAOp.ckaReceive
+            (.pair (.fst (.snd (.snd .v1))) (.snd (.snd (.snd (.snd .v1)))))))
+          ρ₂ h₁ rfl ((hLk.2 (k', h₁) hmemLk).2.1 ▸ hHB.2.1)
+        rw [show (Expr.snd (opE CKAOp.ckaReceive
+            (.pair (.fst (.snd (.snd .v1))) (.snd (.snd (.snd (.snd .v1))))))).eval ρ₂ =
+            (cka.receive γ Tn).2 by simp [ρ₂, ρ₁, hRecv, Expr.eval, Expr.v1]] at hExt
+        rcases hExtPair : extE.eval ρ₂ with ⟨ext, h₂_enc⟩
+        change (isExt j _).run h₁ = _ ∧ _ at hExt
+        rw [show (isExtE L j (.snd (O := OO) .v0) _).eval ρ₂ = (ext, h₂_enc) from hExtPair] at hExt
+        rw [StateT.run_bind, hExt.1]
+        simp only [pure_bind, StateT.run_pure, map_pure, Prod.map, id_eq]
+        change (Comp.ret _).eval ρ₂ = _
+        simp only [eval_ret, pair_eval, some_eval, fst_eval, snd_eval, ite_eval, hExtPair, hExt.2.1]
+        cases ext <;> simp [ρ₂, ρ₁, hRecv, hPrngUp, hFsInitR, Expr.eval, Expr.v0, Expr.v1]
+    · simp [hc1, ρ₁, StateT.run_pure, Comp.eval, Prod.map, Expr.eval, Expr.v0]
+  have hHonEval :
+      (Expr.caseOpt (O := OO) (.tget (fsHsCache (.fst .v0)) (.fst (.snd .v0))) .none
+        (.ite (opE CKAOp.eqT (.pair (.fst .v0) (.snd (.snd (.snd (.snd .v1))))))
+          (.some (.snd .v0)) .none)).eval ρ₁ =
+      match h.cache t with
+      | some (Tc, σc, k, ext) => if Tc = Tn then some (σc, k, ext) else none
+      | none => none := by
+    rcases hcache : h.cache t with _ | ⟨Tc, _, _, _⟩
+    · simp [ρ₁, hcache, fsHsCache, fsHsEnc, Expr.eval, Expr.v0]
+    · by_cases hEq : Tc = Tn <;>
+        simp [ρ₁, hcache, hEq, heqT, fsHsCache, fsHsEnc, Expr.eval, Expr.v0, Expr.v1]
+  rw [eval_caseOpt, hHonEval]
   rcases hcache : h.cache t with _ | ⟨Tc, σc, k, ext⟩
-  · have hHonNone :
-        (Expr.caseOpt (O := OO) (.tget (fsHsCache (.fst .v0)) (.fst (.snd .v0))) .none
-          (.ite (Expr.op (O := OO) CKAOp.eqT (.pair (.fst .v0) (.snd (.snd (.snd (.snd .v1))))))
-            (.some (.snd .v0))
-            .none)).eval ρ₁ = none := by
-      simp [ρ₁, hcache, fsHsCache, fsHsEnc, Expr.eval, Expr.v0]
-    rw [eval_caseOpt_none hHonNone]
-    exact hNoneBranch
+  · exact hNoneBranch
   · by_cases hEq : Tc = Tn
-    · have hHonSome :
-          (Expr.caseOpt (O := OO) (.tget (fsHsCache (.fst .v0)) (.fst (.snd .v0))) .none
-            (.ite (Expr.op (O := OO) CKAOp.eqT (.pair (.fst .v0) (.snd (.snd (.snd (.snd .v1))))))
-              (.some (.snd .v0))
-              .none)).eval ρ₁ = some (σc, k, ext) := by
-        simp [ρ₁, hcache, hEq, heqT, fsHsCache, fsHsEnc, Expr.eval, Expr.v0, Expr.v1]
-      rw [eval_caseOpt_some hHonSome, eval_ret]
-      simp only [hEq, ↓reduceIte, StateT.run_pure]
-      refine ⟨?_, ?_⟩
-      · cases ext <;>
-          simp [ρ₁, hRecv, hFsInitR, Prod.map, Expr.eval, Expr.v0, Expr.v1]
-      · intro res hmem
-        simp only [support_pure, Set.mem_singleton_iff] at hmem
-        subst hmem
-        exact ⟨Nat.le_add_right _ _, Nat.le_add_right _ _, rfl⟩
-    · have hHonNone :
-          (Expr.caseOpt (O := OO) (.tget (fsHsCache (.fst .v0)) (.fst (.snd .v0))) .none
-            (.ite (Expr.op (O := OO) CKAOp.eqT (.pair (.fst .v0) (.snd (.snd (.snd (.snd .v1))))))
-              (.some (.snd .v0))
-              .none)).eval ρ₁ = none := by
-        simp [ρ₁, hcache, hEq, heqT, fsHsCache, fsHsEnc, Expr.eval, Expr.v0, Expr.v1]
-      rw [eval_caseOpt_none hHonNone]
-      simp only [hEq, ↓reduceIte]
-      exact hNoneBranch
+    · simp only [hEq, ↓reduceIte, eval_ret, StateT.run_pure]
+      cases ext <;> simp [ρ₁, hRecv, hFsInitR, Prod.map, Expr.eval, Expr.v0, Expr.v1]
+    · simp only [hEq, ↓reduceIte]; exact hNoneBranch
 
-@[simp] theorem query_fs_tr_eval {Γ'} (arg : Expr OO Γ' (.prod hdrTy (.base .msg))) (ρ : Env Γ') :
+@[simp] theorem query_fs_tr_eval {Γ'} (arg : Ex Γ' (.prod hdrTy (.base .msg))) (ρ : Env Γ') :
     (@Comp.query _ _ _ OO II Γ' FSHdrTag.tr arg).eval ρ =
       FSAEAD.transmitQuery (SenderState := SS) (ReceiverState := RS)
         (arg.eval ρ).1 (arg.eval ρ).2 := by
   simp [Comp.eval, fsaeadHeaderAdIface, FSAEAD.transmitQuery]
 
 @[simp] theorem query_fs_ch_eval {Γ'}
-    (arg : Expr OO Γ' (.prod hdrTy (.prod (.base .msg) (.base .msg)))) (ρ : Env Γ') :
+    (arg : Ex Γ' (.prod hdrTy (.prod (.base .msg) (.base .msg)))) (ρ : Env Γ') :
     (@Comp.query _ _ _ OO II Γ' FSHdrTag.ch arg).eval ρ =
       FSAEAD.challengeQuery (SenderState := SS) (ReceiverState := RS)
         (arg.eval ρ).1 (arg.eval ρ).2.1 (arg.eval ρ).2.2 := by
   simp [Comp.eval, fsaeadHeaderAdIface, FSAEAD.challengeQuery]
 
-@[simp] theorem query_fs_cs_eval {Γ'} (arg : Expr OO Γ' .unit) (ρ : Env Γ') :
+@[simp] theorem query_fs_cs_eval {Γ'} (arg : Ex Γ' .unit) (ρ : Env Γ') :
     (@Comp.query _ _ _ OO II Γ' FSHdrTag.cs arg).eval ρ =
       FSAEAD.corruptSenderQuery (SenderState := SS) (ReceiverState := RS)
         (AssocData := Header T) (Message := M) (Ciphertext := E) := by
   simp [Comp.eval, fsaeadHeaderAdIface, FSAEAD.corruptSenderQuery]
 
-@[simp] theorem query_fs_cr_eval {Γ'} (arg : Expr OO Γ' .unit) (ρ : Env Γ') :
+@[simp] theorem query_fs_cr_eval {Γ'} (arg : Ex Γ' .unit) (ρ : Env Γ') :
     (@Comp.query _ _ _ OO II Γ' FSHdrTag.cr arg).eval ρ =
       FSAEAD.corruptReceiverQuery (SenderState := SS) (ReceiverState := RS)
         (AssocData := Header T) (Message := M) (Ciphertext := E) := by
   simp [Comp.eval, fsaeadHeaderAdIface, FSAEAD.corruptReceiverQuery]
 
-@[simp] theorem query_fs_dl_eval {Γ'} (arg : Expr OO Γ' hdrCtTy) (ρ : Env Γ') :
+@[simp] theorem query_fs_dl_eval {Γ'} (arg : Ex Γ' hdrCtTy) (ρ : Env Γ') :
     (@Comp.query _ _ _ OO II Γ' FSHdrTag.dl arg).eval ρ =
       Option.map fsHdrRrEnc <$>
         FSAEAD.deliverQuery (SenderState := SS) (ReceiverState := RS)
           (arg.eval ρ).1 (arg.eval ρ).2 := by
   simp [Comp.eval, fsaeadHeaderAdIface, FSAEAD.deliverQuery]
 
-@[simp] theorem query_fs_ij_eval {Γ'} (arg : Expr OO Γ' hdrCtTy) (ρ : Env Γ') :
+@[simp] theorem query_fs_ij_eval {Γ'} (arg : Ex Γ' hdrCtTy) (ρ : Env Γ') :
     (@Comp.query _ _ _ OO II Γ' FSHdrTag.ij arg).eval ρ =
       Option.map fsHdrRrEnc <$>
         FSAEAD.injectQuery (SenderState := SS) (ReceiverState := RS)
           (arg.eval ρ).1 (arg.eval ρ).2 := by
   simp [Comp.eval, fsaeadHeaderAdIface, FSAEAD.injectQuery]
 
-theorem fsFsSendC_eval [DecidableEq T] [DecidableEq I] [DecidableEq E]
+private theorem fsFsSendC_eval [DecidableEq T] [DecidableEq I] [DecidableEq E]
     [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (hFsSend : fsSend = fs.send)
+    (cka : CKAS) (prng : PRNGS) (fs : FSS) (hFsSend : fsSend = fs.send)
     (Δcka : ℕ) (mo : Mode) (j : ℕ)
-    {Γ'} (hE : Expr OO Γ' hsTy) (ctxE : Expr OO Γ' (cGsTy vpTyFS))
-    (pE : Expr OO Γ' .bool) (tE : Expr OO Γ' .nat)
-    (ssvE : Expr OO Γ' (.opt (.base .ss))) (hdrE : Expr OO Γ' hdrTy)
-    (mE : Expr OO Γ' (.base .msg))
-    (pairE : Expr OO Γ' (.opt (.prod (.base .msg) (.base .msg)))) (ρ : Env Γ')
-    (h : FSState T RSt K I SS RS E) (ctx : Ctx Γ T RSt (Option SS) (Option RS) M E) (P : Party)
-    (hh : hE.eval ρ = hsEnc h)
-    (hctx : ctxE.eval ρ = cGsEnc vpEnc ctx) (hp : pE.eval ρ = partyEnc P) :
-    (fsFsSendC (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-        (sampI := sampI) (sampK := sampK) Δcka hE ctxE pE tE ssvE hdrE mE pairE).eval ρ =
+    {Γ'} (hE : Ex Γ' hsTy) (ctxE : Ex Γ' (cGsTy vpTyFS))
+    (pE : Ex Γ' .bool) (tE : Ex Γ' .nat)
+    (ssvE : Ex Γ' (.opt (.base .ss))) (hdrE : Ex Γ' hdrTy)
+    (mE : Ex Γ' (.base .msg)) (pairE : Ex Γ' (.opt (.prod (.base .msg) (.base .msg))))
+    (ρ : Env Γ') (h : FS1) (ctx : Ctx1) (P : Party)
+    (hh : hE.eval ρ = hsEnc h) (hctx : ctxE.eval ρ = cGsEnc vpEnc ctx) (hp : pE.eval ρ = partyEnc P) :
+    (withSmps fsFsSendC Δcka hE ctxE pE tE ssvE hdrE mE pairE).eval ρ =
       Prod.map id hsEnc <$>
         ((hooksFS cka prng fs Δcka mo j).fsSend ctx P (tE.eval ρ)
           (ssvE.eval ρ) (hdrE.eval ρ) (mE.eval ρ) (pairE.eval ρ)).run h := by
-  unfold fsFsSendC hooksFS
-  dsimp only
-  rw [eval_bind_ret]
-  set ssv : Option SS := ssvE.eval ρ
-  set hdr : Header T := hdrE.eval ρ
-  set m : M := mE.eval ρ
-  set pair : Option (M × M) := pairE.eval ρ
-  have h0 : (Expr.pair hE (.pair ctxE (.pair pE (.pair ssvE (.pair hdrE (.pair mE pairE)))))).eval
-      ρ = (hsEnc h, cGsEnc vpEnc ctx, partyEnc P, ssv, hdr, m, pair) := by
-    simp [Expr.eval, hh, hctx, hp, ssv, hdr, m, pair]
-  rw [h0]; clear h0
-  set ρ₁ := Env.cons
-    (t := .prod hsTy (.prod (cGsTy vpTyFS) (.prod .bool (.prod (.opt (.base CKASort.ss))
-      (.prod hdrTy (.prod (.base CKASort.msg)
-        (.opt (.prod (.base CKASort.msg) (.base CKASort.msg)))))))))
-    (hsEnc h, cGsEnc vpEnc ctx, partyEnc P, ssv, hdr, m, pair) ρ
+  unfold fsFsSendC hooksFS; dsimp only; rw [eval_bind_ret]
+  set ssv : Option SS := ssvE.eval ρ; set hdr : Header T := hdrE.eval ρ
+  set m : M := mE.eval ρ; set pair : Option (M × M) := pairE.eval ρ
+  rw [show (Expr.pair hE (.pair ctxE (.pair pE (.pair ssvE (.pair hdrE (.pair mE pairE)))))).eval ρ =
+      (hsEnc h, cGsEnc vpEnc ctx, partyEnc P, ssv, hdr, m, pair) by
+    simp [Expr.eval, hh, hctx, hp, ssv, hdr, m, pair]]
+  set ρ₁ := Env.cons (t := .prod hsTy (.prod (cGsTy vpTyFS) (.prod .bool (.prod (.opt (.base CKASort.ss)) (.prod hdrTy (.prod (.base CKASort.msg) (.opt (.prod (.base CKASort.msg) (.base CKASort.msg))))))))) (hsEnc h, cGsEnc vpEnc ctx, partyEnc P, ssv, hdr, m, pair) ρ
   rcases ssv with _ | ss
-  · rw [eval_caseOpt_none rfl]
-    simp only [StateT.run_bind, StateT.run_get, pure_bind]
+  · rw [eval_caseOpt_none rfl]; simp only [StateT.run_bind, StateT.run_get, pure_bind]
     have hExt0 : (fsHsExt (.fst (Expr.v0 (O := OO)))).eval ρ₁ = h.ext := rfl
     rcases hext : h.ext with _ | ⟨ss, rs⟩
-    · rw [eval_caseOpt_none (hExt0.trans hext)]
-      dsimp only
-      rw [eval_bind, eval_ite]
-      have hSafe : (cSafeChE (2 + Δcka) (.fst (.snd (Expr.v0 (O := OO))))
-          (.fst (.snd (.snd .v0)))).eval ρ₁ = ctx.safeCh (2 + Δcka) P :=
-        cSafeChE_eval vpEnc (O' := OO) (2 + Δcka)
-          (.fst (.snd .v0)) (.fst (.snd (.snd .v0))) ρ₁ ctx P rfl rfl
-      have hCond : (Expr.and (.not (cSafeChE (2 + Δcka) (.fst (.snd (Expr.v0 (O := OO))))
+    · rw [eval_caseOpt_none (hExt0.trans hext)]; dsimp only; rw [eval_bind, eval_ite]
+      have hSafe := cSafeChE_eval vpEnc (O' := OO) (2 + Δcka)
+        (.fst (.snd .v0)) (.fst (.snd (.snd .v0))) ρ₁ ctx P rfl rfl
+      rw [show (Expr.and (.not (cSafeChE (2 + Δcka) (.fst (.snd (Expr.v0 (O := OO))))
           (.fst (.snd (.snd .v0))))) (.not (fsHsSCorr (.fst .v0)))).eval ρ₁ =
-          (!(ctx.safeCh (2 + Δcka) P) && !h.fsSCorr) := by
-        rw [and_eval, not_eval, hSafe]
-        rfl
-      rw [hCond]
-      have hSendTrue : ∀ (h₁ : FSState T RSt K I SS RS E),
-          (Comp.ite (O := OO) (I := II) (.not (.fst .v0))
-            (.ret (.pair .none (.snd .v0)))
-            (.bind
-              (.caseOpt (.snd (.snd (.snd (.snd (.snd (.snd .v1))))))
-                (@Comp.query _ _ _ OO II _ FSHdrTag.tr
-                  (.pair (.fst (.snd (.snd (.snd (.snd .v1)))))
-                         (.fst (.snd (.snd (.snd (.snd (.snd .v1))))))))
-                (@Comp.query _ _ _ OO II _ FSHdrTag.ch
-                  (.pair (.fst (.snd (.snd (.snd (.snd .v2))))) .v0)))
-              (.caseOpt .v0
-                (.ret (.pair .none (.snd .v1)))
-                (.ret (.pair (.some (.pair (.none (t := .base CKASort.ss)) .v0))
-                  (fsHsSetCountTrans (.snd .v2)
-                    (.add (fsHsCount (.snd .v2)) (.nat 1))
-                    (.cons (.pair (.add (fsHsCount (.snd .v2)) (.nat 1))
-                      (.pair (.fst (.snd (.snd (.snd (.snd .v3))))) .v0))
-                      (fsHsTrans (.snd .v2))))))))).eval
-            (Env.cons (t := .prod .bool hsTy) (true, hsEnc h₁) ρ₁) =
+          (!(ctx.safeCh (2 + Δcka) P) && !h.fsSCorr) by rw [and_eval, not_eval, hSafe]; rfl]
+      generalize hcRest : Comp.ite (O := OO) (I := II) (.not (.fst .v0))
+        (.ret (.pair .none (.snd .v0))) _ = cRest
+      have hSendTrue : ∀ (h₁ : FS1),
+          cRest.eval (Env.cons (true, hsEnc h₁) ρ₁) =
           Prod.map id hsEnc <$>
             ((do
                 let e? ← match pair with
                   | some (m₀, m₁) =>
-                    liftF (FSAEAD.challengeQuery (SenderState := SS) (ReceiverState := RS)
-                      hdr m₀ m₁)
+                    liftF (FSAEAD.challengeQuery (SenderState := SS) (ReceiverState := RS) hdr m₀ m₁)
                   | none =>
                     liftF (FSAEAD.transmitQuery (SenderState := SS) (ReceiverState := RS) hdr m)
                 match e? with
                 | none => return none
                 | some e =>
-                  modify fun (s : FSState T RSt K I SS RS E) => { s with
-                    fsCount := s.fsCount + 1
-                    fsTrans := (s.fsCount + 1, (hdr, e)) :: s.fsTrans }
-                  return some (none, e) :
-              HM (FSAEAD.spec SS RS (Header T) M E) (FSState T RSt K I SS RS E)
-                (Option (Option SS × E))).run h₁) := by
-        intro h₁
-        set ρ₂ := Env.cons (t := .prod .bool hsTy) (true, hsEnc h₁) ρ₁
-        rw [eval_ite]
-        have hNotOk : (Expr.not (.fst (Expr.v0 (O := OO)))).eval ρ₂ = false := rfl
-        rw [hNotOk]
+                  modify fun (s : FS1) =>
+                    { s with fsCount := s.fsCount + 1, fsTrans := (s.fsCount + 1, (hdr, e)) :: s.fsTrans }
+                  return some (none, e) : HM FSpec FS1 _).run h₁) := fun h₁ => by
+        rw [← hcRest, eval_ite]
+        change (if false = true then _ else _) = _
         simp only [Bool.false_eq_true, ↓reduceIte, eval_bind]
-        rcases pair with _ | ⟨m₀, m₁⟩
-        · rw [eval_caseOpt_none rfl, query_fs_tr_eval]
-          simp only [ρ₂, ρ₁, liftF, StateT.run_bind, StateT.run_lift,
-            bind_assoc, pure_bind, map_bind, Expr.eval, Expr.v1]
+        rcases pair with _ | ⟨m₀, m₁⟩ <;>
+        ( first | rw [eval_caseOpt_none rfl, query_fs_tr_eval]
+                | rw [eval_caseOpt_some rfl, query_fs_ch_eval]
+          simp only [ρ₁, liftF, StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind, map_bind,
+            Expr.eval, Expr.v0, Expr.v1, Expr.v2]
           refine bind_congr fun e? => ?_
           rcases e? with _ | e
-          · rw [eval_caseOpt_none rfl, eval_ret]
-            simp [StateT.run_pure, Prod.map, Expr.eval]
+          · rw [eval_caseOpt_none rfl, eval_ret]; simp [StateT.run_pure, Prod.map, Expr.eval]
           · rw [eval_caseOpt_some rfl, eval_ret, pair_eval]
             simp [StateT.run_modify, fsHsSetCountTrans, fsHsMk, fsHsCache, fsHsTable,
               fsHsSessions, fsHsTrans, fsHsCount, fsHsSCorr, fsHsExt, fsHsEnc,
-              Prod.map, Expr.eval, Expr.v0, Expr.v2, Expr.v3]
-        · rw [eval_caseOpt_some rfl, query_fs_ch_eval]
-          simp only [ρ₂, ρ₁, liftF, StateT.run_bind, StateT.run_lift,
-            bind_assoc, pure_bind, map_bind, Expr.eval, Expr.v0, Expr.v2]
-          refine bind_congr fun e? => ?_
-          rcases e? with _ | e
-          · rw [eval_caseOpt_none rfl, eval_ret]
-            simp [StateT.run_pure, Prod.map, Expr.eval, Expr.v1]
-          · rw [eval_caseOpt_some rfl, eval_ret, pair_eval]
-            simp [StateT.run_modify, fsHsSetCountTrans, fsHsMk, fsHsCache, fsHsTable,
-              fsHsSessions, fsHsTrans, fsHsCount, fsHsSCorr, fsHsExt, fsHsEnc,
-              Prod.map, Expr.eval, Expr.v3]
+              Prod.map, Expr.eval, Expr.v3])
       by_cases hc : (!(ctx.safeCh (2 + Δcka) P) && !h.fsSCorr) = true
       · simp only [hc, ↓reduceIte, eval_bind, query_fs_cs_eval, liftF,
           StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind, map_bind]
         refine bind_congr fun cs? => ?_
         rcases cs? with _ | ss'
-        · rw [eval_caseOpt_none rfl, eval_ret, pure_bind]
+        · rw [eval_caseOpt_none rfl, eval_ret, pure_bind, ← hcRest]
           simp [ρ₁, Comp.eval, StateT.run_pure, Prod.map, Expr.eval, Expr.v0, Expr.v1]
         · rw [eval_caseOpt_some rfl, eval_ret, pure_bind]
           simp only [StateT.run_bind, StateT.run_modify, pure_bind, Bool.not_true,
             Bool.false_eq_true, ↓reduceIte]
-          have hEncSCorr : (Expr.pair (O := OO) (.bool true)
-              (fsHsSetSCorr (.fst .v2) (.bool true))).eval
-              (Env.cons (t := .base CKASort.ss) ss'
-                (Env.cons (t := .opt (.base CKASort.ss)) (some ss') ρ₁)) =
-              (true, hsEnc { h with fsSCorr := true }) := by
+          rw [show (Expr.pair (O := OO) (.bool true) (fsHsSetSCorr (.fst .v2) (.bool true))).eval
+              (.cons (t := .base CKASort.ss) ss' (.cons (t := .opt (.base CKASort.ss)) (some ss') ρ₁)) =
+              (true, hsEnc { h with fsSCorr := true }) by
             simp [ρ₁, fsHsSetSCorr, fsHsMk, fsHsCache, fsHsTable, fsHsSessions,
-              fsHsTrans, fsHsCount, fsHsExt, fsHsEnc, Expr.eval, Expr.v2]
-          rw [hEncSCorr]
+              fsHsTrans, fsHsCount, fsHsExt, fsHsEnc, Expr.eval, Expr.v2]]
           exact hSendTrue { h with fsSCorr := true }
-      · simp only [hc, Bool.false_eq_true, ↓reduceIte, eval_ret, pure_bind]
-        have hEncH : (Expr.pair (O := OO) (.bool true) (.fst .v0)).eval ρ₁ = (true, hsEnc h) := rfl
-        rw [hEncH]
-        exact hSendTrue h
+      · simp only [hc, Bool.false_eq_true, ↓reduceIte, eval_ret, pure_bind]; exact hSendTrue h
     · rw [eval_caseOpt_some (hExt0.trans hext), eval_ret]
       simp [ρ₁, hext, StateT.run_set, hFsSend, fsHsSetExt, fsHsMk, fsHsCache, fsHsTable,
-        fsHsSessions, fsHsTrans, fsHsCount, fsHsSCorr, fsHsEnc, Prod.map,
-        Expr.eval, Expr.v0, Expr.v1]
+        fsHsSessions, fsHsTrans, fsHsCount, fsHsSCorr, fsHsEnc, Prod.map, Expr.eval, Expr.v0, Expr.v1]
   · rw [eval_caseOpt_some rfl, eval_ret]
     simp [ρ₁, StateT.run_pure, hFsSend, Prod.map, Expr.eval, Expr.v0, Expr.v1]
 
 theorem fsTransFindE_eval [DecidableEq T] [DecidableEq E]
     (heqT : eqT = (· == ·)) (heqE : eqE = (· == ·))
-    (L : ℕ) {Γ'} (trE : Expr OO Γ' (.list transEntryTy)) (hcE : Expr OO Γ' hdrCtTy)
+    (L : ℕ) {Γ'} (trE : Ex Γ' (.list transEntryTy)) (hcE : Ex Γ' hdrCtTy)
     (ρ : Env Γ') (hL : (trE.eval ρ).length ≤ L) :
-    (fsTransFindE L trE hcE).eval ρ =
-      (trE.eval ρ).find? (fun x => x.2 == hcE.eval ρ) := by
-  have htake : (trE.eval ρ).take L = trE.eval ρ := List.take_of_length_le hL
-  simp only [fsTransFindE, Expr.eval, Expr.v0, Env.get_cons_zero, htake]
-  congr 1; funext x
-  rw [hdrCtEqE_eval _ _ _ heqT heqE]
-  rfl
+    (fsTransFindE L trE hcE).eval ρ = (trE.eval ρ).find? (fun x => x.2 == hcE.eval ρ) := by
+  simp only [fsTransFindE, Expr.eval, Expr.v0, Env.get_cons_zero, List.take_of_length_le hL]
+  congr 1; funext x; rw [hdrCtEqE_eval _ _ _ heqT heqE]; rfl
 
-theorem foldr_filter_fst_bne {β : Type} (drop : ℕ) (l : List (ℕ × β)) :
+private theorem foldr_filter_fst_bne {β : Type} (drop : ℕ) (l : List (ℕ × β)) :
     l.foldr (fun x acc => if (!decide (x.1 = drop)) = true then x :: acc else acc) [] =
       l.filter (·.1 != drop) := by
   induction l with
   | nil => rfl
   | cons hd tl ih =>
-    simp only [List.foldr_cons, List.filter_cons, ih]
-    by_cases h : hd.1 = drop <;> simp [bne, h]
+    simp only [List.foldr_cons, List.filter_cons, ih]; by_cases h : hd.1 = drop <;> simp [bne, h]
 
 theorem fsTransFilterE_eval (L : ℕ) {Γ'}
-    (trE : Expr OO Γ' (.list transEntryTy)) (dropE : Expr OO Γ' .nat)
+    (trE : Ex Γ' (.list transEntryTy)) (dropE : Ex Γ' .nat)
     (ρ : Env Γ') (hL : (trE.eval ρ).length ≤ L) :
-    (fsTransFilterE L trE dropE).eval ρ =
-      (trE.eval ρ).filter (·.1 != dropE.eval ρ) := by
-  have htake : (trE.eval ρ).take L = trE.eval ρ := List.take_of_length_le hL
-  simp only [fsTransFilterE, Expr.eval, Expr.v0, Expr.v1, Expr.v2,
-    Env.get_cons_zero, Env.get_cons_succ, htake]
-  exact foldr_filter_fst_bne (dropE.eval ρ) (trE.eval ρ)
+    (fsTransFilterE L trE dropE).eval ρ = (trE.eval ρ).filter (·.1 != dropE.eval ρ) := by
+  simp only [fsTransFilterE, Expr.eval, Expr.v0, Expr.v1, Expr.v2, Env.get_cons_zero,
+    Env.get_cons_succ, List.take_of_length_le hL]
+  exact foldr_filter_fst_bne _ _
 
-theorem fsFsRecvC_eval [DecidableEq T] [DecidableEq I] [DecidableEq E]
+private theorem fsFsRecvC_eval [DecidableEq T] [DecidableEq I] [DecidableEq E]
     [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (heqT : eqT = (· == ·))
-    (heqE : eqE = (· == ·))
-    (L B Δcka : ℕ) (mo : Mode) (j : ℕ)
+    (cka : CKAS) (prng : PRNGS) (fs : FSS)
+    (heqT : eqT = (· == ·)) (heqE : eqE = (· == ·)) (L B Δcka : ℕ) (mo : Mode) (j : ℕ)
     (hFsRecvB : ∀ rs hdr e,
-      (fsReceive rs hdr e).map (fun (rs', i, m) => (rs', min i B, m)) =
-        fs.receive rs hdr e)
-    {Γ'} (hE : Expr OO Γ' hsTy) (ctxE : Expr OO Γ' (cGsTy vpTyFS))
-    (pE : Expr OO Γ' .bool) (tE : Expr OO Γ' .nat)
-    (rsvE : Expr OO Γ' (.opt (.base .rs))) (hdrE : Expr OO Γ' hdrTy)
-    (eE : Expr OO Γ' (.base .ct)) (recE : Expr OO Γ' (.opt cRecTy)) (ρ : Env Γ')
-    (h : FSState T RSt K I SS RS E) (ctx : Ctx Γ T RSt (Option SS) (Option RS) M E)
-    (P : Party) (rec_ : Option (Record M (Header T × E)))
-    (hHB : FSHBoundedPost L h) (hh : hE.eval ρ = hsEnc h)
-    (hrec : recE.eval ρ = rec_.map cRecEnc) :
-    (fsFsRecvC (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-        (sampI := sampI) (sampK := sampK) L B hE ctxE pE tE rsvE hdrE eE recE).eval ρ =
+      (fsReceive rs hdr e).map (fun (rs', i, m) => (rs', min i B, m)) = fs.receive rs hdr e)
+    {Γ'} (hE : Ex Γ' hsTy) (ctxE : Ex Γ' (cGsTy vpTyFS))
+    (pE : Ex Γ' .bool) (tE : Ex Γ' .nat)
+    (rsvE : Ex Γ' (.opt (.base .rs))) (hdrE : Ex Γ' hdrTy)
+    (eE : Ex Γ' (.base .ct)) (recE : Ex Γ' (.opt cRecTy)) (ρ : Env Γ')
+    (h : FS1) (ctx : Ctx1) (P : Party) (rec_ : Option (Record M (Header T × E)))
+    (hHB : FSHBoundedPost L h) (hh : hE.eval ρ = hsEnc h) (hrec : recE.eval ρ = rec_.map cRecEnc) :
+    (withSmps fsFsRecvC L B hE ctxE pE tE rsvE hdrE eE recE).eval ρ =
       Prod.map id hsEnc <$>
         ((hooksFS cka prng fs Δcka mo j).fsRecv ctx P (tE.eval ρ)
-          (rsvE.eval ρ) (hdrE.eval ρ) (eE.eval ρ) rec_).run h ∧
-    ∀ res ∈ support (((hooksFS cka prng fs Δcka mo j).fsRecv ctx P (tE.eval ρ)
-        (rsvE.eval ρ) (hdrE.eval ρ) (eE.eval ρ) rec_).run h),
-      FSHBoundedPost L res.2 := by
-  unfold fsFsRecvC hooksFS
-  dsimp only
-  rw [eval_bind_ret]
-  set rsv : Option RS := rsvE.eval ρ
-  set hdr : Header T := hdrE.eval ρ
-  set e : E := eE.eval ρ
-  have h0 : (Expr.pair hE (.pair rsvE (.pair hdrE (.pair eE recE)))).eval ρ =
-      (hsEnc h, rsv, hdr, e, rec_.map cRecEnc) := by
-    simp [Expr.eval, hh, hrec, rsv, hdr, e]
-  rw [h0]; clear h0
-  set ρ₁ := Env.cons
-    (t := .prod hsTy (.prod (.opt (.base CKASort.rs))
-      (.prod hdrTy (.prod (.base CKASort.ct) (.opt cRecTy)))))
-    (hsEnc h, rsv, hdr, e, rec_.map cRecEnc) ρ
+          (rsvE.eval ρ) (hdrE.eval ρ) (eE.eval ρ) rec_).run h := by
+  unfold fsFsRecvC hooksFS; dsimp only; rw [eval_bind_ret]
+  set rsv : Option RS := rsvE.eval ρ; set hdr : Header T := hdrE.eval ρ; set e : E := eE.eval ρ
+  rw [show (Expr.pair hE (.pair rsvE (.pair hdrE (.pair eE recE)))).eval ρ =
+      (hsEnc h, rsv, hdr, e, rec_.map cRecEnc) by simp [Expr.eval, hh, hrec, rsv, hdr, e]]
+  set ρ₁ := Env.cons (t := .prod hsTy (.prod (.opt (.base CKASort.rs)) (.prod hdrTy (.prod (.base CKASort.ct) (.opt cRecTy))))) (hsEnc h, rsv, hdr, e, rec_.map cRecEnc) ρ
   rcases rsv with _ | rs
-  · rw [eval_caseOpt_none rfl]
-    simp only [StateT.run_bind, StateT.run_get, pure_bind]
+  · rw [eval_caseOpt_none rfl]; simp only [StateT.run_bind, StateT.run_get, pure_bind]
     have hExt0 : (fsHsExt (.fst (Expr.v0 (O := OO)))).eval ρ₁ = h.ext := rfl
     rcases hext : h.ext with _ | ⟨ss, rs⟩
-    · rw [eval_caseOpt_none (hExt0.trans hext)]
-      dsimp only
+    · rw [eval_caseOpt_none (hExt0.trans hext)]; dsimp only
       set matched := h.fsTrans.find? (fun x => x.2 == (hdr, e))
-      have hFind1 : (fsTransFindE L (fsHsTrans (.fst (Expr.v0 (O := OO))))
-          (.pair (.fst (.snd (.snd .v0))) (.fst (.snd (.snd (.snd .v0)))))).eval ρ₁ =
-          matched :=
-        fsTransFindE_eval heqT heqE L (fsHsTrans (.fst .v0))
-          (.pair (.fst (.snd (.snd .v0))) (.fst (.snd (.snd (.snd .v0))))) ρ₁ hHB
-      have hContEval : ∀ (m? : Option (ℕ × Header T × E))
-          (_hM : matched = m?)
+      have hFind1 : (fsTransFindE L (fsHsTrans (.fst (O := OO) .v0))
+          (.pair (.fst (.snd (.snd .v0))) (.fst (.snd (.snd (.snd .v0)))))).eval ρ₁ = matched :=
+        fsTransFindE_eval heqT heqE L _ _ ρ₁ hHB
+      rw [eval_bind]
+      generalize hcCont : Comp.caseOpt (O := OO) (I := II) .v0 (.ret (.pair .none (.fst .v1))) _ = cCont
+      have hContEval : ∀ (m? : Option (ℕ × Header T × E)) (_hM : matched = m?)
           (res : Option (FSAEAD.ReceiveResult M)),
-          (Comp.caseOpt (O := OO) (I := II) .v0
-            (.ret (.pair .none (.fst .v1)))
-            (.caseSum .v0
-              (.ret (.pair (.some .none) (.fst .v3)))
-              (.ret (.pair
-                (.caseOpt (.snd .v0)
-                  (.caseOpt (.snd (.snd (.snd (.snd .v3))))
-                    .none
-                    (.some (.some (.pair (Expr.none (O := OO) (t := .base .rs))
-                      (.pair (.fst .v1) (cRecMsg .v0))))))
-                  (.some (.some (.pair (Expr.none (O := OO) (t := .base .rs))
-                    (.pair (.fst .v1) .v0)))))
-                (fsHsSetTrans (.fst .v3)
-                  (fsTransFilterE L (fsHsTrans (.fst .v3))
-                    (.caseOpt
-                      (fsTransFindE L (fsHsTrans (.fst .v3))
-                        (.pair (.fst (.snd (.snd .v3))) (.fst (.snd (.snd (.snd .v3))))))
-                      (.fst .v0) (.fst .v0)))))))).eval
-            (Env.cons (t := .opt (fsHdrRrTy KC Γ CCoins T I KR RSt K SS RS M E))
-              (Option.map fsHdrRrEnc res) ρ₁) =
+          cCont.eval (.cons (Option.map fsHdrRrEnc res) ρ₁) =
           Prod.map id hsEnc <$>
             ((match res with
               | none => pure none
               | some .rejected => pure (some none)
               | some (.accepted i mo') => do
-                modify fun (s : FSState T RSt K I SS RS E) =>
+                modify fun (s : FS1) =>
                   { s with fsTrans := s.fsTrans.filter (·.1 != (m?.map (·.1)).getD i) }
                 match mo', rec_ with
                 | some m, _ => pure (some (some ((none : Option RS), i, m)))
                 | none, some r => pure (some (some ((none : Option RS), i, r.msg)))
-                | none, none => pure none :
-              HM (FSAEAD.spec SS RS (Header T) M E) (FSState T RSt K I SS RS E)
-                (Option (Option (Option RS × ℕ × M)))).run h) := by
-        intro m? hM res
+                | none, none => pure none : HM FSpec FS1 _).run h) := by
+        intro m? hM res; rw [← hcCont]
         rcases res with _ | (_ | ⟨i, mo'⟩)
-        · dsimp only [Option.map]
-          rw [eval_caseOpt_none rfl, eval_ret]
+        · dsimp only [Option.map]; rw [eval_caseOpt_none rfl, eval_ret]
           simp [ρ₁, StateT.run_pure, Prod.map, Expr.eval, Expr.v1]
-        · dsimp only [Option.map, fsHdrRrEnc]
-          rw [eval_caseOpt_some rfl, eval_caseSum_inl rfl, eval_ret]
+        · dsimp only [Option.map, fsHdrRrEnc]; rw [eval_caseOpt_some rfl, eval_caseSum_inl rfl, eval_ret]
           simp [ρ₁, StateT.run_pure, Prod.map, Expr.eval, Expr.v3]
         · dsimp only [Option.map, fsHdrRrEnc]
           rw [eval_caseOpt_some rfl, eval_caseSum_inr rfl, eval_ret, pair_eval]
           simp only [StateT.run_bind, StateT.run_modify, pure_bind]
-          set ρ₂ := Env.cons (t := .prod .nat (.opt (.base CKASort.msg))) (i, mo')
-            (Env.cons (t := fsHdrRrTy KC Γ CCoins T I KR RSt K SS RS M E) (.inr (i, mo'))
-              (Env.cons (t := .opt (fsHdrRrTy KC Γ CCoins T I KR RSt K SS RS M E))
-                (some (.inr (i, mo'))) ρ₁))
-          have hFind3 : (fsTransFindE L (fsHsTrans (.fst (Expr.v3 (O := OO))))
-              (.pair (.fst (.snd (.snd .v3))) (.fst (.snd (.snd (.snd .v3)))))).eval ρ₂ =
-              m? :=
-            Eq.trans (fsTransFindE_eval heqT heqE L (fsHsTrans (.fst (Expr.v3 (O := OO))))
-              (.pair (.fst (.snd (.snd .v3))) (.fst (.snd (.snd (.snd .v3))))) ρ₂ hHB) hM
+          set ρ₂ := Env.cons (t := .prod .nat (.opt (.base CKASort.msg))) (i, mo') (.cons (t := .sum .unit (.prod .nat (.opt (.base CKASort.msg)))) (.inr (i, mo')) (.cons (t := .opt (.sum .unit (.prod .nat (.opt (.base CKASort.msg))))) (some (.inr (i, mo'))) ρ₁))
+          have hFind3 := (fsTransFindE_eval heqT heqE L (fsHsTrans (.fst (O := OO) .v3))
+            (.pair (.fst (.snd (.snd .v3))) (.fst (.snd (.snd (.snd .v3))))) ρ₂ hHB).trans hM
           have hDrop : (Expr.caseOpt (O := OO)
               (fsTransFindE L (fsHsTrans (.fst .v3))
                 (.pair (.fst (.snd (.snd .v3))) (.fst (.snd (.snd (.snd .v3))))))
-              (.fst .v0) (.fst .v0)).eval ρ₂ =
-              (m?.map (·.1)).getD i := by
-            simp only [Expr.eval, hFind3]
-            rcases m? with _ | mrec <;> rfl
-          have hFlt := fsTransFilterE_eval (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-            (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-            (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-            (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-            (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-            L (fsHsTrans (.fst .v3))
+              (.fst .v0) (.fst .v0)).eval ρ₂ = (m?.map (·.1)).getD i := by
+            simp only [Expr.eval, hFind3]; rcases m? with _ | _ <;> rfl
+          have hFlt := fsTransFilterE_eval L (fsHsTrans (.fst (O := OO) .v3))
             (.caseOpt (fsTransFindE L (fsHsTrans (.fst .v3))
                 (.pair (.fst (.snd (.snd .v3))) (.fst (.snd (.snd (.snd .v3))))))
               (.fst .v0) (.fst .v0)) ρ₂ hHB
           rw [hDrop] at hFlt
-          have hH4 : (fsHsSetTrans (.fst (Expr.v3 (O := OO)))
-              (fsTransFilterE L (fsHsTrans (.fst .v3))
-                (.caseOpt (fsTransFindE L (fsHsTrans (.fst .v3))
-                    (.pair (.fst (.snd (.snd .v3))) (.fst (.snd (.snd (.snd .v3))))))
-                  (.fst .v0) (.fst .v0)))).eval ρ₂ =
-              hsEnc { h with fsTrans := h.fsTrans.filter (·.1 != (m?.map (·.1)).getD i) } := by
-            unfold fsHsSetTrans fsHsMk
-            simp only [pair_eval, hFlt]
-            rfl
-          have hOut :
-              (Expr.caseOpt (O := OO) (.snd .v0)
-                (Expr.caseOpt (.snd (.snd (.snd (.snd .v3))))
-                  .none
-                  (.some (.some (.pair (Expr.none (O := OO) (t := .base .rs))
-                    (.pair (.fst .v1) (cRecMsg .v0))))))
-                (.some (.some (.pair (Expr.none (O := OO) (t := .base .rs))
-                  (.pair (.fst .v1) .v0))))).eval ρ₂ =
-              (match mo', rec_ with
-                | some m, _ => some (some ((none : Option RS), i, m))
-                | none, some r => some (some ((none : Option RS), i, r.msg))
-                | none, none => none) := by
-            rcases mo' with _ | m
-            · rcases rec_ with _ | r <;>
-                simp [ρ₂, ρ₁, cRecMsg, cRecEnc, Expr.eval, Expr.v0, Expr.v1, Expr.v3]
-            · simp [ρ₂, Expr.eval, Expr.v0, Expr.v1]
-          rw [hOut, hH4]
-          rcases mo' with _ | m
-          · rcases rec_ with _ | r <;> rfl
-          · rfl
-      have hContHB : ∀ (m? : Option (ℕ × Header T × E))
-          (res : Option (FSAEAD.ReceiveResult M)) (res' : _),
-          res' ∈ support
-            ((match res with
-              | none => pure none
-              | some .rejected => pure (some none)
-              | some (.accepted i mo') => do
-                modify fun (s : FSState T RSt K I SS RS E) =>
-                  { s with fsTrans := s.fsTrans.filter (·.1 != (m?.map (·.1)).getD i) }
-                match mo', rec_ with
-                | some m, _ => pure (some (some ((none : Option RS), i, m)))
-                | none, some r => pure (some (some ((none : Option RS), i, r.msg)))
-                | none, none => pure none :
-              HM (FSAEAD.spec SS RS (Header T) M E) (FSState T RSt K I SS RS E)
-                (Option (Option (Option RS × ℕ × M)))).run h) →
-          FSHBoundedPost L res'.2 := by
-        intro m? res res' hmem
-        rcases res with _ | (_ | ⟨i, mo'⟩)
-        · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-          subst hmem; exact hHB
-        · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-          subst hmem; exact hHB
-        · simp only [StateT.run_bind, StateT.run_modify, pure_bind] at hmem
-          have hHB' : FSHBoundedPost L
-              { h with fsTrans := h.fsTrans.filter (·.1 != (m?.map (·.1)).getD i) } :=
-            (List.length_filter_le _ _).trans hHB
+          rw [show (fsHsSetTrans (.fst (O := OO) .v3) _).eval ρ₂ =
+              hsEnc { h with fsTrans := h.fsTrans.filter (·.1 != (m?.map (·.1)).getD i) } by
+            unfold fsHsSetTrans fsHsMk; simp only [pair_eval, hFlt]; rfl]
           rcases mo' with _ | m
           · rcases rec_ with _ | r <;>
-              (simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem;
-               subst hmem; exact hHB')
-          · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-            subst hmem; exact hHB'
-      rcases hM : matched with _ | mrec
-      · refine ⟨?_, ?_⟩
-        · rw [eval_bind, eval_caseOpt_none (hFind1.trans hM), query_fs_ij_eval]
-          simp only [ρ₁, Option.isSome_none, Bool.false_eq_true, ↓reduceIte,
-            liftF, StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind,
-            bind_map_left, map_bind, Expr.eval, Expr.v0]
-          exact bind_congr fun res => hContEval none hM res
-        · intro res' hmem
-          simp only [Option.isSome_none, Bool.false_eq_true, ↓reduceIte,
-            liftF, StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind,
-            mem_support_bind_iff] at hmem
-          obtain ⟨res, _, hmem⟩ := hmem
-          exact hContHB none res res' hmem
-      · refine ⟨?_, ?_⟩
-        · rw [eval_bind, eval_caseOpt_some (hFind1.trans hM), query_fs_dl_eval]
-          simp only [ρ₁, Option.isSome_some, ↓reduceIte,
-            liftF, StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind,
-            bind_map_left, map_bind, Expr.eval, Expr.v1]
-          exact bind_congr fun res => hContEval (some mrec) hM res
-        · intro res' hmem
-          simp only [Option.isSome_some, ↓reduceIte,
-            liftF, StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind,
-            mem_support_bind_iff] at hmem
-          obtain ⟨res, _, hmem⟩ := hmem
-          exact hContHB (some mrec) res res' hmem
-    · rw [eval_caseOpt_some (hExt0.trans hext)]
-      dsimp only
-      refine ⟨?_, ?_⟩
-      · have hOp : (Expr.op (O := OO) (CKAOp.fsReceive B)
-            (.pair (.snd .v0)
-              (.pair (.fst (.snd (.snd .v1))) (.fst (.snd (.snd (.snd .v1))))))).eval
-            (Env.cons (t := .prod (.base CKASort.ss) (.base CKASort.rs)) (ss, rs) ρ₁) =
-            fs.receive rs hdr e := by
-          simp only [ρ₁, prngOps, ckaOps, Expr.eval, Expr.v0, Expr.v1,
-            Env.get_cons_zero, Env.get_cons_succ]
-          exact hFsRecvB rs hdr e
-        rcases hrc : fs.receive rs hdr e with _ | ⟨rs', i, m⟩
-        · rw [eval_caseOpt_none (hOp.trans hrc), eval_ret]
-          simp [ρ₁, StateT.run_pure, Prod.map, Expr.eval, Expr.v1]
-        · rw [eval_caseOpt_some (hOp.trans hrc), eval_ret]
-          simp [ρ₁, StateT.run_set, fsHsSetExt, fsHsMk, fsHsCache, fsHsTable,
-            fsHsSessions, fsHsTrans, fsHsCount, fsHsSCorr, fsHsEnc, Prod.map,
-            Expr.eval, Expr.v0, Expr.v1, Expr.v2]
-      · intro res' hmem
-        rcases hrc : fs.receive rs hdr e with _ | ⟨rs', i, m⟩
-        · simp only [hrc, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-          subst hmem; exact hHB
-        · simp only [hrc, StateT.run_bind, StateT.run_set, StateT.run_pure,
-            pure_bind, support_pure, Set.mem_singleton_iff] at hmem
-          subst hmem; exact hHB
-  · rw [eval_caseOpt_some rfl]
-    dsimp only
-    refine ⟨?_, ?_⟩
-    · have hOp : (Expr.op (O := OO) (CKAOp.fsReceive B)
-          (.pair .v0
-            (.pair (.fst (.snd (.snd .v1))) (.fst (.snd (.snd (.snd .v1))))))).eval
-          (Env.cons (t := .base CKASort.rs) rs ρ₁) =
-          fs.receive rs hdr e := by
-        simp only [ρ₁, prngOps, ckaOps, Expr.eval, Expr.v0, Expr.v1,
-          Env.get_cons_zero, Env.get_cons_succ]
-        exact hFsRecvB rs hdr e
+              (simp [ρ₂, ρ₁, cRecMsg, cRecEnc, StateT.run_pure, map_pure, Prod.map,
+                 Expr.eval, Expr.v0, Expr.v1, Expr.v3]; rfl)
+          · simp [ρ₂, StateT.run_pure, map_pure, Prod.map, Expr.eval, Expr.v0, Expr.v1]; rfl
+      rcases hM : matched with _ | mrec <;>
+      ( first | rw [eval_caseOpt_none (hFind1.trans hM), query_fs_ij_eval]
+              | rw [eval_caseOpt_some (hFind1.trans hM), query_fs_dl_eval]
+        simp only [ρ₁, Option.isSome_none, Option.isSome_some, Bool.false_eq_true, ↓reduceIte,
+          liftF, StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind,
+          bind_map_left, map_bind, Expr.eval, Expr.v0, Expr.v1]
+        exact bind_congr fun res => hContEval _ hM res)
+    · rw [eval_caseOpt_some (hExt0.trans hext)]; dsimp only
+      have hOp : (opE (CKAOp.fsReceive B)
+          (.pair (.snd .v0) (.pair (.fst (.snd (.snd .v1))) (.fst (.snd (.snd (.snd .v1))))))).eval
+          (.cons (t := .prod (.base CKASort.ss) (.base CKASort.rs)) (ss, rs) ρ₁) = fs.receive rs hdr e := by
+        simpa only [ρ₁, prngOps, ckaOps, Expr.eval, Expr.v0, Expr.v1,
+          Env.get_cons_zero, Env.get_cons_succ] using hFsRecvB rs hdr e
       rcases hrc : fs.receive rs hdr e with _ | ⟨rs', i, m⟩
       · rw [eval_caseOpt_none (hOp.trans hrc), eval_ret]
         simp [ρ₁, StateT.run_pure, Prod.map, Expr.eval, Expr.v1]
       · rw [eval_caseOpt_some (hOp.trans hrc), eval_ret]
-        simp [ρ₁, StateT.run_pure, Prod.map, Expr.eval, Expr.v0, Expr.v2]
-    · intro res' hmem
-      simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-      subst hmem; exact hHB
+        simp [ρ₁, StateT.run_set, fsHsSetExt, fsHsMk, fsHsCache, fsHsTable,
+          fsHsSessions, fsHsTrans, fsHsCount, fsHsSCorr, fsHsEnc, Prod.map,
+          Expr.eval, Expr.v0, Expr.v1, Expr.v2]
+  · rw [eval_caseOpt_some rfl]; dsimp only
+    have hOp : (opE (CKAOp.fsReceive B)
+        (.pair .v0 (.pair (.fst (.snd (.snd .v1))) (.fst (.snd (.snd (.snd .v1))))))).eval
+        (.cons rs ρ₁) = fs.receive rs hdr e := by
+      simpa only [ρ₁, prngOps, ckaOps, Expr.eval, Expr.v0, Expr.v1,
+        Env.get_cons_zero, Env.get_cons_succ] using hFsRecvB rs hdr e
+    rcases hrc : fs.receive rs hdr e with _ | ⟨rs', i, m⟩
+    · rw [eval_caseOpt_none (hOp.trans hrc), eval_ret]
+      simp [ρ₁, StateT.run_pure, Prod.map, Expr.eval, Expr.v1]
+    · rw [eval_caseOpt_some (hOp.trans hrc), eval_ret]
+      simp [ρ₁, StateT.run_pure, Prod.map, Expr.eval, Expr.v0, Expr.v2]
 
 @[expose] def unliftEntry (entry : Option (Option RS)) (rsExt : Option RS) : Option RS :=
-  match entry with
-  | some (some rs) => some rs
-  | some none => rsExt
-  | none => none
+  match entry with | some (some rs) => some rs | some none => rsExt | none => none
 
-theorem unliftEntryE_eval {Γ'}
-    (entryE : Expr OO Γ' (.opt (.opt (.base .rs))))
-    (rsExtE : Expr OO Γ' (.opt (.base .rs))) (ρ : Env Γ') :
+private theorem unliftEntryE_eval {Γ'}
+    (entryE : Ex Γ' (.opt (.opt (.base .rs))))
+    (rsExtE : Ex Γ' (.opt (.base .rs))) (ρ : Env Γ') :
     (unliftEntryE entryE rsExtE).eval ρ = unliftEntry (entryE.eval ρ) (rsExtE.eval ρ) := by
-  unfold unliftEntryE unliftEntry
-  rw [letE_eval]
-  rcases h1 : entryE.eval ρ with _ | (_ | rs) <;>
-    simp [h1, Expr.eval, Expr.v0, Expr.v1]
+  unfold unliftEntryE unliftEntry; rw [letE_eval]
+  rcases h1 : entryE.eval ρ with _ | (_ | rs) <;> simp [h1, Expr.eval, Expr.v0, Expr.v1]
 
 private theorem iterM_rangeListStep {ι : Type} {spec : OracleSpec ι} :
     ∀ (n k : ℕ) (acc : List ℕ),
-      (iterM (fun p : ℕ × List ℕ => (pure (p.1 + 1, p.1 :: p.2) : OracleComp spec _))
-        n (k, acc)) =
+      (iterM (fun p : ℕ × List ℕ => (pure (p.1 + 1, p.1 :: p.2) : OracleComp spec _)) n (k, acc)) =
       pure (k + n, (List.range' k n).reverse ++ acc)
-  | 0, k, acc => by simp [iterM]
+  | 0, _, _ => by simp [iterM]
   | n + 1, k, acc => by
-    simp only [iterM, pure_bind]
-    rw [iterM_rangeListStep n (k + 1) (k :: acc)]
-    congr 1
-    exact Prod.ext (by omega) (by simp [List.range'_succ, List.append_assoc])
+    simp only [iterM, pure_bind]; rw [iterM_rangeListStep n (k + 1) (k :: acc)]
+    exact congrArg pure (Prod.ext (by bound_solve) (by simp [List.range'_succ, List.append_assoc]))
 
 theorem rangeListC_eval {S' : Sig} {O' : Ops S'} {ι : Type} {spec : OracleSpec ι}
     {I' : Iface S' spec} (L : ℕ) {Γ' : List (Ty S')} (ρ : Env Γ') :
-    (rangeListC (O' := O') (I' := I') L (Γ' := Γ')).eval ρ =
-      pure (List.range L).reverse := by
+    (rangeListC (O' := O') (I' := I') L (Γ' := Γ')).eval ρ = pure (List.range L).reverse := by
   unfold rangeListC
   change (iterM (fun p : ℕ × List ℕ => pure (p.1 + 1, p.1 :: p.2)) L (0, []) >>=
       fun p => pure p.2) = pure (List.range L).reverse
-  rw [iterM_rangeListStep L 0 []]
-  simp [List.range_eq_range']
+  rw [iterM_rangeListStep L 0 []]; simp [List.range_eq_range']
 
 @[simp] theorem rangeListC_queries {S' : Sig} {O' : Ops S'} {ι : Type} {spec : OracleSpec ι}
-    {I' : Iface S' spec} (L : ℕ) {Γ' : List (Ty S')}
-    (w : I'.Tag → ℕ) (ws : I'.smp.Samp → ℕ) :
+    {I' : Iface S' spec} (L : ℕ) {Γ' : List (Ty S')} (w : I'.Tag → ℕ) (ws : I'.smp.Samp → ℕ) :
     (rangeListC (O' := O') (I' := I') L (Γ' := Γ')).queries w ws = 0 := by
   simp [rangeListC, Comp.queries]
 
@@ -2002,50 +1432,25 @@ theorem foldr_update_apply {α : Type} (f : ℕ → α) (init : ℕ → α) (l :
     · subst h; simp [Function.update]
     · simp [Function.update, h, ih]
 
-theorem unliftVRE_eval (L : ℕ) {Γ'}
-    (vRE : Expr OO Γ' (.tbl (.opt (.opt (.base .rs)))))
-    (rsExtE : Expr OO Γ' (.opt (.base .rs)))
-    (rngE : Expr OO Γ' (.list .nat)) (ρ : Env Γ')
-    (hRng : rngE.eval ρ = (List.range L).reverse) :
+private theorem unliftVRE_eval (L : ℕ) {Γ'}
+    (vRE : Ex Γ' (.tbl (.opt (.opt (.base .rs)))))
+    (rsExtE : Ex Γ' (.opt (.base .rs)))
+    (rngE : Ex Γ' (.list .nat)) (ρ : Env Γ') (hRng : rngE.eval ρ = (List.range L).reverse) :
     (unliftVRE L vRE rsExtE rngE).eval ρ =
       fun t => if t < L then unliftEntry ((vRE.eval ρ) t) (rsExtE.eval ρ) else none := by
-  unfold unliftVRE
-  rw [letE_eval]
-  set vR := vRE.eval ρ
-  set rsExt := rsExtE.eval ρ
-  have h0 : (Expr.pair (.pair vRE rsExtE) rngE).eval ρ =
-      ((vR, rsExt), (List.range L).reverse) := by
-    simp [Expr.eval, vR, rsExt, hRng]
-  rw [h0]; clear h0
-  set ρ₁ := Env.cons
-    (t := .prod (.prod (.tbl (.opt (.opt (.base CKASort.rs)))) (.opt (.base CKASort.rs)))
-      (.list .nat))
-    ((vR, rsExt), (List.range L).reverse) ρ
-  have hTake : (((Expr.snd (O := OO) .v0).eval ρ₁).take L) = (List.range L).reverse := by
-    change ((List.range L).reverse).take L = (List.range L).reverse
-    simp
-  change List.foldr _ (fun _ => none) (((Expr.snd (O := OO) .v0).eval ρ₁).take L) = _
-  rw [hTake]
-  have hStep :
-      (fun (x : ℕ) (acc : ℕ → Option RS) =>
-        (Expr.tset (O := OO) .v1 .v0
-          (unliftEntryE (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-            (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-            (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-            (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-            (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-            (.tget (.fst (.fst .v2)) .v0) (.snd (.fst .v2)))).eval
-          (Env.cons (t := .nat) x
-            (Env.cons (t := .tbl (.opt (.base CKASort.rs))) acc ρ₁))) =
-      (fun (x : ℕ) (acc : ℕ → Option RS) =>
-        Function.update acc x (unliftEntry (vR x) rsExt)) := by
-    funext x acc
-    rw [tset_eval_eq_update, unliftEntryE_eval]
-    rfl
-  rw [hStep]
-  funext t
-  rw [foldr_update_apply]
-  simp [List.mem_reverse, List.mem_range]
+  unfold unliftVRE; rw [letE_eval]
+  set vR := vRE.eval ρ; set rsExt := rsExtE.eval ρ
+  rw [show (Expr.pair (.pair vRE rsExtE) rngE).eval ρ = ((vR, rsExt), (List.range L).reverse) by
+    simp [Expr.eval, vR, rsExt, hRng]]
+  set ρ₁ := Env.cons (t := .prod (.prod (.tbl (.opt (.opt (.base CKASort.rs)))) (.opt (.base CKASort.rs))) (.list .nat)) ((vR, rsExt), (List.range L).reverse) ρ
+  change List.foldr _ (fun _ => none) ((List.range L).reverse.take L) = _
+  rw [show (List.range L).reverse.take L = (List.range L).reverse by simp]
+  rw [show (fun (x : ℕ) (acc : ℕ → Option RS) =>
+      (Expr.tset (O := OO) .v1 .v0 (unliftEntryE (.tget (.fst (.fst .v2)) .v0) (.snd (.fst .v2)))).eval
+        (.cons x (.cons acc ρ₁))) =
+      (fun (x : ℕ) (acc : ℕ → Option RS) => Function.update acc x (unliftEntry (vR x) rsExt)) by
+    funext x acc; rw [tset_eval_eq_update, unliftEntryE_eval]; rfl]
+  funext t; rw [foldr_update_apply]; simp [List.mem_reverse, List.mem_range]
 
 @[expose] def hooksFSL [DecidableEq T] [DecidableEq I] [DecidableEq E]
     [SampleableType CCoins] [SampleableType I] [SampleableType K]
@@ -2094,53 +1499,23 @@ theorem unliftVRE_eval (L : ℕ) {Γ'}
             if t < L then unliftEntry (vp.vR t) rsExt else none
           return some (realParty vp vp.γ vp.root vS vR) }
 
-theorem fsRevealC_eval [DecidableEq T] [DecidableEq I] [DecidableEq E]
+private theorem fsRevealC_eval [DecidableEq T] [DecidableEq I] [DecidableEq E]
     [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (L Δcka : ℕ) (mo : Mode) (j : ℕ)
-    {Γ'} (hE : Expr OO Γ' hsTy) (ctxE : Expr OO Γ' (cGsTy vpTyFS))
-    (pE : Expr OO Γ' .bool) (vpE : Expr OO Γ' vpTyFS) (ρ : Env Γ')
-    (h : FSState T RSt K I SS RS E) (ctx : Ctx Γ T RSt (Option SS) (Option RS) M E)
-    (P : Party) (vp : VP Γ T RSt (Option SS) (Option RS))
+    (cka : CKAS) (prng : PRNGS) (fs : FSS) (L Δcka : ℕ) (mo : Mode) (j : ℕ)
+    {Γ'} (hE : Ex Γ' hsTy) (ctxE : Ex Γ' (cGsTy vpTyFS))
+    (pE : Ex Γ' .bool) (vpE : Ex Γ' vpTyFS) (ρ : Env Γ')
+    (h : FS1) (ctx : Ctx1) (P : Party) (vp : VP1)
     (hh : hE.eval ρ = hsEnc h) (hvp : vpE.eval ρ = vpEnc vp) :
-    (fsRevealC (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-        (sampI := sampI) (sampK := sampK) L mo hE ctxE pE vpE).eval ρ =
+    (withSmps fsRevealC L mo hE ctxE pE vpE).eval ρ =
       Prod.map (Option.map ckaPsEnc) hsEnc <$>
         ((hooksFSL cka prng fs L Δcka mo j).reveal ctx P vp).run h := by
-  unfold fsRevealC hooksFSL
-  dsimp only
-  rw [eval_bind_ret]
-  have h0 : (Expr.pair hE vpE).eval ρ = (hsEnc h, vpEnc vp) := by
-    simp [Expr.eval, hh, hvp]
-  rw [h0]; clear h0
+  unfold fsRevealC hooksFSL; dsimp only; rw [eval_bind_ret]
+  rw [show (Expr.pair hE vpE).eval ρ = (hsEnc h, vpEnc vp) by simp [Expr.eval, hh, hvp]]
   set ρ₁ := Env.cons (t := .prod hsTy vpTyFS) (hsEnc h, vpEnc vp) ρ
-  have hStep2 : ∀ (vS : Option SS) (h₁ : FSState T RSt K I SS RS E),
-      (Comp.caseOpt (O := OO) (I := II) (.fst .v0)
-        (.ret (.pair .none (.snd .v0)))
-        (.bind
-          (.caseOpt (.tget (vpVR (.snd .v2)) (.nat mo.tStar))
-            (.ret (.pair (.some .none) (.snd .v1)))
-            (.caseOpt .v0
-              (.caseOpt (fsHsExt (.snd .v2))
-                (.ite (.bool mo.auth)
-                  (.ret (.pair .none (.snd .v2)))
-                  (.bind (@Comp.query _ _ _ OO II _ FSHdrTag.cr .unit)
-                    (.caseOpt .v0
-                      (.ret (.pair .none (.snd .v3)))
-                      (.ret (.pair (.some (.some (.snd .v0)))
-                        (fsHsSetExt (.snd .v4) (.some .v0)))))))
-                (.ret (.pair (.some (.some (.snd .v0))) (.snd .v3))))
-              (.ret (.pair (.some .none) (.snd .v3)))))
-          (.caseOpt (.fst .v0)
-            (.ret (.pair .none (.snd .v0)))
-            (.bind (rangeListC (O' := OO) (I' := II) L)
-              (.ret (.pair
-                (.some (realPartyE (.snd .v5) (vpΓ (.snd .v5)) (vpRoot (.snd .v5)) .v3
-                  (unliftVRE L (vpVR (.snd .v5)) .v1 .v0)))
-                (.snd .v2))))))).eval
-        (Env.cons (t := .prod (.opt (.opt (.base CKASort.ss))) hsTy) (some vS, hsEnc h₁) ρ₁) =
+  rw [eval_bind]
+  generalize hcStep2 : Comp.caseOpt (O := OO) (I := II) (.fst .v0) (.ret (.pair .none (.snd .v0))) _ = cStep2
+  have hStep2 : ∀ (vS : Option SS) (h₁ : FS1),
+      cStep2.eval (.cons (some vS, hsEnc h₁) ρ₁) =
       Prod.map (Option.map ckaPsEnc) hsEnc <$>
         ((do
             let rsExt? : Option (Option RS) ← match vp.vR mo.tStar with
@@ -2155,58 +1530,35 @@ theorem fsRevealC_eval [DecidableEq T] [DecidableEq I] [DecidableEq E]
                         (Ciphertext := E)) with
                     | none => pure none
                     | some (ss, rs) =>
-                      modify fun (s : FSState T RSt K I SS RS E) =>
-                        { s with ext := some (ss, rs) }
+                      modify fun (s : FS1) => { s with ext := some (ss, rs) }
                       pure (some (some rs))
               | _ => pure (some none)
             match rsExt? with
             | none => return none
             | some rsExt =>
-              let vR : ℕ → Option RS := fun t =>
-                if t < L then unliftEntry (vp.vR t) rsExt else none
-              return some (realParty vp vp.γ vp.root vS vR) :
-          HM (FSAEAD.spec SS RS (Header T) M E) (FSState T RSt K I SS RS E) _).run h₁) := by
-    intro vS h₁
-    rw [eval_caseOpt_some rfl, eval_bind]
-    set ρ₂ := Env.cons (t := .opt (.base CKASort.ss)) vS
-      (Env.cons (t := .prod (.opt (.opt (.base CKASort.ss))) hsTy) (some vS, hsEnc h₁) ρ₁)
-    have hFinal : ∀ (rsExt : Option RS) (h₂ : FSState T RSt K I SS RS E),
-        (Comp.caseOpt (O := OO) (I := II) (.fst .v0)
-          (.ret (.pair .none (.snd .v0)))
-          (.bind (rangeListC (O' := OO) (I' := II) L)
-            (.ret (.pair
-              (.some (realPartyE (.snd .v5) (vpΓ (.snd .v5)) (vpRoot (.snd .v5)) .v3
-                (unliftVRE L (vpVR (.snd .v5)) .v1 .v0)))
-              (.snd .v2))))).eval
-          (Env.cons (t := .prod (.opt (.opt (.base CKASort.rs))) hsTy) (some rsExt, hsEnc h₂) ρ₂) =
+              return some (realParty vp vp.γ vp.root vS
+                (fun t => if t < L then unliftEntry (vp.vR t) rsExt else none)) :
+          HM FSpec FS1 _).run h₁) := by
+    intro vS h₁; rw [← hcStep2, eval_caseOpt_some rfl, eval_bind]
+    set ρ₂ := Env.cons (t := .opt (.base CKASort.ss)) vS (.cons (t := .prod (.opt (.opt (.base CKASort.ss))) hsTy) (some vS, hsEnc h₁) ρ₁)
+    generalize hcFin : Comp.caseOpt (O := OO) (I := II) (.fst .v0) (.ret (.pair .none (.snd .v0))) _ = cFin
+    have hFinal : ∀ (rsExt : Option RS) (h₂ : FS1),
+        cFin.eval (.cons (some rsExt, hsEnc h₂) ρ₂) =
         pure (some (ckaPsEnc (realParty vp vp.γ vp.root vS
           (fun t => if t < L then unliftEntry (vp.vR t) rsExt else none))), hsEnc h₂) := by
       intro rsExt h₂
-      rw [eval_caseOpt_some rfl, eval_bind, rangeListC_eval, pure_bind, eval_ret, pair_eval,
-        some_eval]
-      set ρ₃ := Env.cons (t := .list .nat) (List.range L).reverse
-        (Env.cons (t := .opt (.base CKASort.rs)) rsExt
-          (Env.cons (t := .prod (.opt (.opt (.base CKASort.rs))) hsTy) (some rsExt, hsEnc h₂) ρ₂))
-      have hUnlift := unliftVRE_eval (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-        (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-        (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-        (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-        (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-        L (vpVR (.snd .v5)) .v1 .v0 ρ₃ rfl
-      have hReal := realPartyE_eval (O' := OO)
-        (.snd .v5) (vpΓ (.snd .v5)) (vpRoot (.snd .v5)) .v3
-        (unliftVRE L (vpVR (.snd .v5)) .v1 .v0) ρ₃ vp rfl
-      rw [hReal, hUnlift]
-      rfl
-    have hvR : (Expr.tget (vpVR (.snd (Expr.v2 (O := OO)))) (.nat mo.tStar)).eval ρ₂ =
-        vp.vR mo.tStar := rfl
+      rw [← hcFin, eval_caseOpt_some rfl, eval_bind, rangeListC_eval, pure_bind, eval_ret,
+        pair_eval, some_eval]
+      set ρ₃ := Env.cons (t := .list .nat) (List.range L).reverse (.cons (t := .opt (.base CKASort.rs)) rsExt (.cons (t := .prod (.opt (.opt (.base CKASort.rs))) hsTy) (some rsExt, hsEnc h₂) ρ₂))
+      rw [realPartyE_eval (O' := OO) (.snd .v5) (vpΓ (.snd .v5)) (vpRoot (.snd .v5)) .v3
+        (unliftVRE L (vpVR (.snd .v5)) .v1 .v0) ρ₃ vp rfl,
+        unliftVRE_eval L (vpVR (.snd (O := OO) .v5)) .v1 .v0 ρ₃ rfl]; rfl
+    have hvR : (Expr.tget (vpVR (.snd (Expr.v2 (O := OO)))) (.nat mo.tStar)).eval ρ₂ = vp.vR mo.tStar := rfl
     rcases hvR' : vp.vR mo.tStar with _ | (_ | rs)
-    · rw [eval_caseOpt_none (hvR.trans hvR'), eval_ret, pure_bind]
-      exact hFinal none h₁
+    · rw [eval_caseOpt_none (hvR.trans hvR'), eval_ret, pure_bind]; exact hFinal none h₁
     · rw [eval_caseOpt_some (hvR.trans hvR'), eval_caseOpt_none rfl]
       simp only [StateT.run_bind, StateT.run_get, pure_bind]
-      have hExt2 : (fsHsExt (.snd (Expr.v2 (O := OO)))).eval
-          (Env.cons (t := .opt (.base CKASort.rs)) none ρ₂) = h₁.ext := rfl
+      have hExt2 : (fsHsExt (.snd (Expr.v2 (O := OO)))).eval (.cons (t := .opt (.base CKASort.rs)) none ρ₂) = h₁.ext := rfl
       rcases hext2 : h₁.ext with _ | ⟨ss, rs⟩
       · rw [eval_caseOpt_none (hExt2.trans hext2), eval_ite]
         cases hauth : mo.auth
@@ -2214,210 +1566,105 @@ theorem fsRevealC_eval [DecidableEq T] [DecidableEq I] [DecidableEq E]
             StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind, map_bind, Expr.eval]
           refine bind_congr fun cr? => ?_
           rcases cr? with _ | ⟨ss', rs'⟩
-          · rw [eval_caseOpt_none rfl, eval_ret, pure_bind, eval_caseOpt_none rfl, eval_ret]
+          · rw [eval_caseOpt_none rfl, eval_ret, pure_bind, ← hcFin, eval_caseOpt_none rfl, eval_ret]
             simp [ρ₂, StateT.run_pure, Prod.map, Expr.eval, Expr.v0, Expr.v3]
           · rw [eval_caseOpt_some rfl, eval_ret, pure_bind]
             simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind,
               map_pure, Prod.map, Option.map_some]
-            have hEncExt : (Expr.pair (O := OO) (.some (.some (.snd .v0)))
+            rw [show (Expr.pair (O := OO) (.some (.some (.snd .v0)))
                 (fsHsSetExt (.snd .v4) (.some .v0))).eval
-                (Env.cons (t := .prod (.base CKASort.ss) (.base CKASort.rs)) (ss', rs')
-                  (Env.cons (t := .opt (.prod (.base CKASort.ss) (.base CKASort.rs)))
-                    (some (ss', rs'))
-                    (Env.cons (t := .opt (.base CKASort.rs)) none ρ₂))) =
-                (some (some rs'), hsEnc { h₁ with ext := some (ss', rs') }) := by
+                (.cons (t := .prod (.base CKASort.ss) (.base CKASort.rs)) (ss', rs') (.cons (t := .opt (.prod (.base CKASort.ss) (.base CKASort.rs))) (some (ss', rs')) (.cons (t := .opt (.base CKASort.rs)) none ρ₂))) =
+                (some (some rs'), hsEnc { h₁ with ext := some (ss', rs') }) by
               simp [ρ₂, fsHsSetExt, fsHsMk, fsHsCache, fsHsTable, fsHsSessions,
-                fsHsTrans, fsHsCount, fsHsSCorr, fsHsEnc, Expr.eval, Expr.v0, Expr.v4]
-            rw [hEncExt]
+                fsHsTrans, fsHsCount, fsHsSCorr, fsHsEnc, Expr.eval, Expr.v0, Expr.v4]]
             exact hFinal (some rs') { h₁ with ext := some (ss', rs') }
         · simp only [↓reduceIte, eval_ret, pure_bind, Expr.eval]
-          rw [eval_caseOpt_none rfl, eval_ret]
+          rw [← hcFin, eval_caseOpt_none rfl, eval_ret]
           simp [ρ₂, StateT.run_pure, Prod.map, Expr.eval, Expr.v0, Expr.v2]
-      · rw [eval_caseOpt_some (hExt2.trans hext2), eval_ret, pure_bind]
-        have hEncExt2 : (Expr.pair (O := OO) (.some (.some (.snd .v0))) (.snd .v3)).eval
-            (Env.cons (t := .prod (.base CKASort.ss) (.base CKASort.rs)) (ss, rs)
-              (Env.cons (t := .opt (.base CKASort.rs)) none ρ₂)) =
-            (some (some rs), hsEnc h₁) := rfl
-        rw [hEncExt2]
-        exact hFinal (some rs) h₁
+      · rw [eval_caseOpt_some (hExt2.trans hext2), eval_ret, pure_bind]; exact hFinal (some rs) h₁
     · rw [eval_caseOpt_some (hvR.trans hvR'), eval_caseOpt_some rfl, eval_ret, pure_bind]
       exact hFinal none h₁
-  rw [eval_bind]
   have hvS : (vpVS (.snd (Expr.v0 (O := OO)))).eval ρ₁ = vp.vS := rfl
   rcases hvS' : vp.vS with _ | (_ | ss)
-  · rw [eval_caseOpt_none (hvS.trans hvS'), eval_ret, pure_bind]
-    exact hStep2 none h
+  · rw [eval_caseOpt_none (hvS.trans hvS'), eval_ret, pure_bind]; exact hStep2 none h
   · rw [eval_caseOpt_some (hvS.trans hvS'), eval_caseOpt_none rfl]
     simp only [StateT.run_bind, StateT.run_get, pure_bind]
-    have hExt1 : (fsHsExt (.fst (Expr.v1 (O := OO)))).eval
-        (Env.cons (t := .opt (.base CKASort.ss)) none ρ₁) = h.ext := rfl
+    have hExt1 : (fsHsExt (.fst (Expr.v1 (O := OO)))).eval (.cons (t := .opt (.base CKASort.ss)) none ρ₁) = h.ext := rfl
     rcases hext1 : h.ext with _ | ⟨ss, rs⟩
     · rw [eval_caseOpt_none (hExt1.trans hext1)]
       simp only [eval_bind, query_fs_cs_eval, liftF, StateT.run_bind, StateT.run_lift,
         bind_assoc, pure_bind, map_bind]
       refine bind_congr fun cs? => ?_
       rcases cs? with _ | ss'
-      · rw [eval_caseOpt_none rfl, eval_ret, pure_bind, eval_caseOpt_none rfl, eval_ret]
+      · rw [eval_caseOpt_none rfl, eval_ret, pure_bind, ← hcStep2, eval_caseOpt_none rfl, eval_ret]
         simp [ρ₁, StateT.run_pure, Prod.map, Expr.eval, Expr.v0, Expr.v2]
       · rw [eval_caseOpt_some rfl, eval_ret, pure_bind]
         simp only [StateT.run_bind, StateT.run_modify, pure_bind]
-        have hEncSCorr : (Expr.pair (O := OO) (.some (.some .v0))
+        rw [show (Expr.pair (O := OO) (.some (.some .v0))
             (fsHsSetSCorr (.fst .v3) (.bool true))).eval
-            (Env.cons (t := .base CKASort.ss) ss'
-              (Env.cons (t := .opt (.base CKASort.ss)) (some ss')
-                (Env.cons (t := .opt (.base CKASort.ss)) none ρ₁))) =
-            (some (some ss'), hsEnc { h with fsSCorr := true }) := by
+            (.cons (t := .base CKASort.ss) ss' (.cons (t := .opt (.base CKASort.ss)) (some ss') (.cons (t := .opt (.base CKASort.ss)) none ρ₁))) =
+            (some (some ss'), hsEnc { h with fsSCorr := true }) by
           simp [ρ₁, fsHsSetSCorr, fsHsMk, fsHsCache, fsHsTable, fsHsSessions,
-            fsHsTrans, fsHsCount, fsHsExt, fsHsEnc, Expr.eval, Expr.v0, Expr.v3]
-        rw [hEncSCorr]
+            fsHsTrans, fsHsCount, fsHsExt, fsHsEnc, Expr.eval, Expr.v0, Expr.v3]]
         exact hStep2 (some ss') { h with fsSCorr := true }
-    · rw [eval_caseOpt_some (hExt1.trans hext1), eval_ret, pure_bind]
-      have hEncExt1 : (Expr.pair (O := OO) (.some (.some (.fst .v0))) (.fst .v2)).eval
-          (Env.cons (t := .prod (.base CKASort.ss) (.base CKASort.rs)) (ss, rs)
-            (Env.cons (t := .opt (.base CKASort.ss)) none ρ₁)) =
-          (some (some ss), hsEnc h) := rfl
-      rw [hEncExt1]
-      exact hStep2 (some ss) h
+    · rw [eval_caseOpt_some (hExt1.trans hext1), eval_ret, pure_bind]; exact hStep2 (some ss) h
   · rw [eval_caseOpt_some (hvS.trans hvS'), eval_caseOpt_some rfl, eval_ret, pure_bind]
     exact hStep2 (some ss) h
 
-theorem lookupF_preserve [DecidableEq I] [SampleableType K] (ik : I)
-    (h : FSState T RSt K I SS RS E) :
-    ∀ res ∈ support
-      ((lookupF (T := T) (Sig := RSt) (SS := SS) (RS := RS) (M := M) (E := E) ik).run h),
-      res.2.table.length ≤ h.table.length + 1 ∧
-      res.2.sessions = h.sessions ∧
-      res.2.fsTrans = h.fsTrans := by
-  intro res hmem
-  unfold lookupF at hmem
-  simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
-  rcases hlk : h.table.lookup ik with _ | k
-  · simp only [hlk, StateT.run_bind, StateT.run_lift, StateT.run_modify, StateT.run_pure,
-      bind_assoc, pure_bind, mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hmem
-    obtain ⟨k, _, rfl⟩ := hmem
-    exact ⟨by simp, rfl, rfl⟩
-  · simp only [hlk, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-    subst hmem
-    exact ⟨Nat.le_add_right _ _, rfl, rfl⟩
+private theorem lookupF_post [DecidableEq I] [SampleableType K] (ik : I) (h : FS1) :
+    ∀ res ∈ support ((lookupF (T := T) (Sig := RSt) (SS := SS) (RS := RS) (M := M) (E := E) ik).run h),
+      res.2.table.length ≤ h.table.length + 1 ∧ res.2.sessions = h.sessions ∧
+      res.2.fsTrans = h.fsTrans ∧ res.2.ext = h.ext := by
+  intro res hmem; unfold lookupF at hmem
+  rcases hlk : h.table.lookup ik with _ | k <;> (supp_norm [hlk]; bound_solve)
 
-theorem isExt_preserve [DecidableEq I] (j : ℕ) (Ik : I)
-    (h : FSState T RSt K I SS RS E) :
-    ∀ res ∈ support
-      ((isExt (T := T) (Sig := RSt) (K := K) (SS := SS) (RS := RS) (M := M) (E := E)
-          j Ik).run h),
-      res.2.table = h.table ∧
-      res.2.sessions.length ≤ h.sessions.length + 1 ∧
-      res.2.fsTrans = h.fsTrans := by
-  intro res hmem
-  unfold isExt at hmem
-  simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
-  by_cases hm : Ik ∈ h.sessions
-  · simp only [hm, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-    subst hmem
-    exact ⟨rfl, Nat.le_add_right _ _, rfl⟩
-  · simp only [hm, ↓reduceIte, StateT.run_bind, StateT.run_set, pure_bind] at hmem
-    subst hmem
-    simp
+private theorem isExt_post [DecidableEq I] (j : ℕ) (Ik : I) (h : FS1) :
+    ∀ res ∈ support ((isExt (T := T) (Sig := RSt) (K := K) (SS := SS) (RS := RS) (M := M) (E := E) j Ik).run h),
+      res.2.table = h.table ∧ res.2.sessions.length ≤ h.sessions.length + 1 ∧
+      res.2.fsTrans = h.fsTrans ∧ res.2.ext = h.ext := by
+  intro res hmem; unfold isExt at hmem
+  by_cases hm : Ik ∈ h.sessions <;> (supp_norm [hm]; simp)
 
-theorem extOf_preserve [DecidableEq I] (j : ℕ) (sid : Option I)
-    (h : FSState T RSt K I SS RS E) :
-    ∀ res ∈ support
-      ((extOf (T := T) (Sig := RSt) (K := K) (SS := SS) (RS := RS) (M := M) (E := E)
-          j sid).run h),
-      res.2.table = h.table ∧
-      res.2.sessions.length ≤ h.sessions.length + 1 ∧
-      res.2.fsTrans = h.fsTrans := by
+private theorem extOf_post [DecidableEq I] (j : ℕ) (sid : Option I) (h : FS1) :
+    ∀ res ∈ support ((extOf (T := T) (Sig := RSt) (K := K) (SS := SS) (RS := RS) (M := M) (E := E) j sid).run h),
+      res.2.table = h.table ∧ res.2.sessions.length ≤ h.sessions.length + 1 ∧
+      res.2.fsTrans = h.fsTrans ∧ res.2.ext = h.ext := by
   rcases sid with _ | Ik
-  · intro res hmem
-    simp only [extOf, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-    subst hmem
-    exact ⟨rfl, Nat.le_add_right _ _, rfl⟩
-  · exact isExt_preserve j Ik h
+  · intro res hmem; supp_norm [extOf]; bound_solve
+  · exact isExt_post j Ik h
 
-theorem rootFS_preserve [DecidableEq I] [SampleableType I] [SampleableType K]
-    (prng : PRFPRNG KR RSt I K) (mo : Mode) (t : ℕ) (ik : I) (σ : RSt)
-    (h : FSState T RSt K I SS RS E) :
-    ∀ res ∈ support
-      ((rootFS (T := T) (SS := SS) (RS := RS) (M := M) (E := E) prng mo t ik σ).run h),
-      res.2.table.length ≤ h.table.length + 1 ∧
-      res.2.sessions = h.sessions ∧
-      res.2.fsTrans = h.fsTrans := by
-  intro res hmem
-  unfold rootFS at hmem
-  by_cases hlt : mo.tStar < t
-  · simp only [hlt, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-    subst hmem
-    exact ⟨Nat.le_add_right _ _, rfl, rfl⟩
-  · simp only [hlt, ↓reduceIte] at hmem
-    by_cases heq : t = mo.tStar
-    · have heqIf : (t = mo.tStar) ↔ True := by simp [heq]
-      simp only [heqIf, ↓reduceIte] at hmem
-      by_cases hc : (mo.tL.isSome && decide (t = mo.tH)) = true
-      · simp only [hc, ↓reduceIte, StateT.run_bind, StateT.run_lift,
-          StateT.run_pure, bind_assoc, pure_bind, mem_support_bind_iff, support_pure,
-          Set.mem_singleton_iff] at hmem
-        obtain ⟨_, _, _, _, rfl⟩ := hmem
-        exact ⟨Nat.le_add_right _ _, rfl, rfl⟩
-      · simp only [hc, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_pure,
-          mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hmem
-        obtain ⟨⟨k, h₁⟩, hLk, rfl⟩ := hmem
-        exact lookupF_preserve ik h (k, h₁) hLk
-    · simp only [heq, ↓reduceIte] at hmem
-      by_cases hc : (mo.tL.isSome && decide (t = mo.tH)) = true
-      · simp only [hc, ↓reduceIte, StateT.run_bind, StateT.run_lift,
-          StateT.run_pure, bind_assoc, pure_bind, mem_support_bind_iff, support_pure,
-          Set.mem_singleton_iff] at hmem
-        obtain ⟨_, _, rfl⟩ := hmem
-        exact ⟨Nat.le_add_right _ _, rfl, rfl⟩
-      · simp only [hc, Bool.false_eq_true, ↓reduceIte, StateT.run_pure, support_pure,
-          Set.mem_singleton_iff] at hmem
-        subst hmem
-        exact ⟨Nat.le_add_right _ _, rfl, rfl⟩
+private theorem rootFS_post [DecidableEq I] [SampleableType I] [SampleableType K]
+    (prng : PRNGS) (mo : Mode) (t : ℕ) (ik : I) (σ : RSt) (h : FS1) :
+    ∀ res ∈ support ((rootFS (T := T) (SS := SS) (RS := RS) (M := M) (E := E) prng mo t ik σ).run h),
+      res.2.table.length ≤ h.table.length + 1 ∧ res.2.sessions = h.sessions ∧
+      res.2.fsTrans = h.fsTrans ∧ res.2.ext = h.ext := by
+  intro res hmem; unfold rootFS at hmem
+  split_ifs at hmem
+  all_goals try (supp_norm; bound_solve)
+  supp_norm; exact lookupF_post ik h _ ‹_›
 
-theorem fsStartSend_preserve [DecidableEq T] [DecidableEq I] [DecidableEq E]
+private theorem fsStartSend_post [DecidableEq T] [DecidableEq I] [DecidableEq E]
     [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (Δcka : ℕ) (mo : Mode) (j : ℕ)
-    (ctx : Ctx Γ T RSt (Option SS) (Option RS) M E) (P : Party)
-    (t : ℕ) (γ : Γ) (σ : RSt) (r : Option CCoins)
-    (h : FSState T RSt K I SS RS E) :
+    (cka : CKAS) (prng : PRNGS) (fs : FSS) (Δcka : ℕ) (mo : Mode) (j : ℕ)
+    (ctx : Ctx1) (P : Party) (t : ℕ) (γ : Γ) (σ : RSt) (r : Option CCoins) (h : FS1) :
     ∀ res ∈ support (((hooksFS cka prng fs Δcka mo j).startSend ctx P t γ σ r).run h),
-      res.2.table.length ≤ h.table.length + 1 ∧
-      res.2.sessions.length ≤ h.sessions.length + 1 ∧
-      res.2.fsTrans = h.fsTrans := by
-  intro res hmem
-  unfold hooksFS at hmem; dsimp only at hmem
+      res.2.table.length ≤ h.table.length + 1 ∧ res.2.sessions.length ≤ h.sessions.length + 1 ∧
+      res.2.fsTrans = h.fsTrans ∧ res.2.ext = h.ext := by
+  intro res hmem; unfold hooksFS at hmem; dsimp only at hmem
   rcases r with _ | coins <;>
-    simp only [StateT.run_bind, StateT.run_lift, StateT.run_modify, StateT.run_pure,
-      bind_assoc, pure_bind, mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hmem
-  · obtain ⟨coins, _, ⟨⟨σ', k, sid⟩, h₁⟩, hRoot, ⟨ext, h₂⟩, hExt, rfl⟩ := hmem
-    obtain ⟨hT1, hS1, hTr1⟩ := rootFS_preserve prng mo t (cka.send γ coins).2.2 σ h
-      ((σ', k, sid), h₁) hRoot
-    obtain ⟨hT2, hS2, hTr2⟩ := extOf_preserve j sid h₁ (ext, h₂) hExt
-    exact ⟨hT2 ▸ hT1, hS1 ▸ hS2, hTr2.trans hTr1⟩
-  · obtain ⟨⟨⟨σ', k, sid⟩, h₁⟩, hRoot, ⟨ext, h₂⟩, hExt, rfl⟩ := hmem
-    obtain ⟨hT1, hS1, hTr1⟩ := rootFS_preserve prng mo t (cka.send γ coins).2.2 σ h
-      ((σ', k, sid), h₁) hRoot
-    obtain ⟨hT2, hS2, hTr2⟩ := extOf_preserve j sid h₁ (ext, h₂) hExt
-    exact ⟨hT2 ▸ hT1, hS1 ▸ hS2, hTr2.trans hTr1⟩
+    (supp_norm
+     obtain ⟨hT1, hS1, hTr1, hE1⟩ := rootFS_post prng mo t _ σ h _ ‹_›
+     obtain ⟨hT2, hS2, hTr2, hE2⟩ := extOf_post j _ _ _ ‹_›
+     exact ⟨hT2 ▸ hT1, hS1 ▸ hS2, hTr2.trans hTr1, hE2.trans hE1⟩)
 
-theorem fsStartRecv_preserve [DecidableEq T] [DecidableEq I] [DecidableEq E]
+private theorem fsStartRecv_post [DecidableEq T] [DecidableEq I] [DecidableEq E]
     [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (Δcka : ℕ) (mo : Mode) (j : ℕ)
-    (ctx : Ctx Γ T RSt (Option SS) (Option RS) M E) (P : Party)
-    (t : ℕ) (γ : Γ) (σ : RSt) (Tn : T)
-    (h : FSState T RSt K I SS RS E) :
+    (cka : CKAS) (prng : PRNGS) (fs : FSS) (Δcka : ℕ) (mo : Mode) (j : ℕ)
+    (ctx : Ctx1) (P : Party) (t : ℕ) (γ : Γ) (σ : RSt) (Tn : T) (h : FS1) :
     ∀ res ∈ support (((hooksFS cka prng fs Δcka mo j).startRecv ctx P t γ σ Tn).run h),
-      res.2.table.length ≤ h.table.length + 1 ∧
-      res.2.sessions.length ≤ h.sessions.length + 1 ∧
-      res.2.fsTrans = h.fsTrans := by
-  intro res hmem
-  unfold hooksFS at hmem; dsimp only at hmem
+      res.2.table.length ≤ h.table.length + 1 ∧ res.2.sessions.length ≤ h.sessions.length + 1 ∧
+      res.2.fsTrans = h.fsTrans ∧ res.2.ext = h.ext := by
+  intro res hmem; unfold hooksFS at hmem; dsimp only at hmem
   simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
   have hNonHon :
       (res ∈ support ((if (mo.auth && decide (t = mo.tStar)) = true then
@@ -2427,166 +1674,88 @@ theorem fsStartRecv_preserve [DecidableEq T] [DecidableEq I] [DecidableEq E]
             let ext ← isExt j (cka.receive γ Tn).2
             pure (some (some ((cka.receive γ Tn).1, (prng.up σ (cka.receive γ Tn).2).1,
               if ext = true then none else some (fs.initReceiver k'))))
-        else pure (some none) :
-        HM (FSAEAD.spec SS RS (Header T) M E) (FSState T RSt K I SS RS E) _).run h)) →
-      res.2.table.length ≤ h.table.length + 1 ∧
-      res.2.sessions.length ≤ h.sessions.length + 1 ∧
-      res.2.fsTrans = h.fsTrans := by
-    intro hmem'
-    by_cases hc1 : (mo.auth && decide (t = mo.tStar)) = true
-    · simp only [hc1, ↓reduceIte] at hmem'
-      by_cases hc2 : (mo.tL.isSome && decide (mo.tStar = mo.tH)) = true
-      · simp only [hc2, ↓reduceIte, StateT.run_pure, support_pure,
-          Set.mem_singleton_iff] at hmem'
-        subst hmem'
-        exact ⟨Nat.le_add_right _ _, Nat.le_add_right _ _, rfl⟩
-      · simp only [hc2, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_pure,
-          mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hmem'
-        obtain ⟨⟨k', h₁⟩, hLk, ⟨ext, h₂⟩, hExt, rfl⟩ := hmem'
-        obtain ⟨hT1, hS1, hTr1⟩ := lookupF_preserve (cka.receive γ Tn).2 h (k', h₁) hLk
-        obtain ⟨hT2, hS2, hTr2⟩ := isExt_preserve j (cka.receive γ Tn).2 h₁ (ext, h₂) hExt
-        exact ⟨hT2 ▸ hT1, hS1 ▸ hS2, hTr2.trans hTr1⟩
-    · simp only [hc1, Bool.false_eq_true, ↓reduceIte, StateT.run_pure, support_pure,
-        Set.mem_singleton_iff] at hmem'
-      subst hmem'
-      exact ⟨Nat.le_add_right _ _, Nat.le_add_right _ _, rfl⟩
+        else pure (some none) : HM FSpec FS1 _).run h)) →
+      res.2.table.length ≤ h.table.length + 1 ∧ res.2.sessions.length ≤ h.sessions.length + 1 ∧
+      res.2.fsTrans = h.fsTrans ∧ res.2.ext = h.ext := fun hm => by
+    split_ifs at hm
+    all_goals try (supp_norm; exact ⟨by bound_solve, by bound_solve⟩)
+    supp_norm
+    obtain ⟨hT1, hS1, hTr1, hE1⟩ := lookupF_post _ h _ ‹_›
+    obtain ⟨hT2, hS2, hTr2, hE2⟩ := isExt_post j _ _ _ ‹_›
+    exact ⟨hT2 ▸ hT1, hS1 ▸ hS2, hTr2.trans hTr1, hE2.trans hE1⟩
   rcases hcache : h.cache t with _ | ⟨Tc, σc, k, ext⟩
-  · simp only [hcache] at hmem
-    exact hNonHon hmem
+  · simp only [hcache] at hmem; exact hNonHon hmem
   · by_cases hTc : Tc = Tn
-    · simp only [hcache, hTc, ↓reduceIte, StateT.run_pure, support_pure,
-        Set.mem_singleton_iff] at hmem
-      subst hmem
-      exact ⟨Nat.le_add_right _ _, Nat.le_add_right _ _, rfl⟩
-    · simp only [hcache, hTc, ↓reduceIte] at hmem
-      exact hNonHon hmem
+    · supp_norm [hcache, hTc]; exact ⟨by bound_solve, by bound_solve⟩
+    · simp only [hcache, hTc, ↓reduceIte] at hmem; exact hNonHon hmem
 
-theorem fsFsRecv_preserve [DecidableEq T] [DecidableEq I] [DecidableEq E]
+private theorem fsFsRecv_preserve [DecidableEq T] [DecidableEq I] [DecidableEq E]
     [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (Δcka : ℕ) (mo : Mode) (j : ℕ)
-    (ctx : Ctx Γ T RSt (Option SS) (Option RS) M E) (P : Party)
-    (t : ℕ) (rsv : Option RS) (hdr : Header T) (e : E)
-    (rec_ : Option (Record M (Header T × E)))
-    (h : FSState T RSt K I SS RS E) :
+    (cka : CKAS) (prng : PRNGS) (fs : FSS) (Δcka : ℕ) (mo : Mode) (j : ℕ)
+    (ctx : Ctx1) (P : Party) (t : ℕ) (rsv : Option RS) (hdr : Header T) (e : E)
+    (rec_ : Option (Record M (Header T × E))) (h : FS1) :
     ∀ res ∈ support (((hooksFS cka prng fs Δcka mo j).fsRecv ctx P t rsv hdr e rec_).run h),
-      res.2.table = h.table ∧
-      res.2.sessions = h.sessions ∧
+      res.2.table = h.table ∧ res.2.sessions = h.sessions ∧
       res.2.fsTrans.length ≤ h.fsTrans.length := by
-  intro res hmem
-  unfold hooksFS at hmem; dsimp only at hmem
+  intro res hmem; unfold hooksFS at hmem; dsimp only at hmem
   rcases rsv with _ | rs
   · simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
     rcases hext : h.ext with _ | ⟨ss, rs⟩
     · simp only [hext] at hmem
-      set matched := h.fsTrans.find? (fun x => x.2 == (hdr, e))
-      have hCont : ∀ (m? : Option (ℕ × Header T × E))
-          (qres : Option (FSAEAD.ReceiveResult M)),
-          res ∈ support
-            ((match qres with
-              | none => pure none
-              | some .rejected => pure (some none)
-              | some (.accepted i mo') => do
-                modify fun (s : FSState T RSt K I SS RS E) =>
-                  { s with fsTrans := s.fsTrans.filter (·.1 != (m?.map (·.1)).getD i) }
-                match mo', rec_ with
-                | some m, _ => pure (some (some ((none : Option RS), i, m)))
-                | none, some r => pure (some (some ((none : Option RS), i, r.msg)))
-                | none, none => pure none :
-              HM (FSAEAD.spec SS RS (Header T) M E) (FSState T RSt K I SS RS E)
-                (Option (Option (Option RS × ℕ × M)))).run h) →
-          res.2.table = h.table ∧
-          res.2.sessions = h.sessions ∧
-          res.2.fsTrans.length ≤ h.fsTrans.length := by
-        intro m? qres hmem
+      split_ifs at hmem <;>
+      ( rw [StateT.run_bind, mem_support_bind_iff] at hmem
+        obtain ⟨⟨qres, h0⟩, hq, hmem⟩ := hmem
+        simp only [liftF, StateT.run_lift, mem_support_bind_iff, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hq
+        obtain ⟨_, _, _, rfl⟩ := hq
         rcases qres with _ | (_ | ⟨i, mo'⟩)
-        · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-          subst hmem; exact ⟨rfl, rfl, le_rfl⟩
-        · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-          subst hmem; exact ⟨rfl, rfl, le_rfl⟩
-        · simp only [StateT.run_bind, StateT.run_modify, pure_bind] at hmem
+        · supp_norm; exact le_rfl
+        · supp_norm; exact le_rfl
+        · supp_norm
           rcases mo' with _ | m
-          · rcases rec_ with _ | r <;>
-              (simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem;
-               subst hmem; exact ⟨rfl, rfl, List.length_filter_le _ _⟩)
-          · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-            subst hmem; exact ⟨rfl, rfl, List.length_filter_le _ _⟩
-      rcases matched with _ | mrec
-      · simp only [Option.isSome_none, Bool.false_eq_true, ↓reduceIte,
-          liftF, StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind,
-          mem_support_bind_iff] at hmem
-        obtain ⟨qres, _, hmem⟩ := hmem
-        exact hCont none qres hmem
-      · simp only [Option.isSome_some, ↓reduceIte,
-          liftF, StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind,
-          mem_support_bind_iff] at hmem
-        obtain ⟨qres, _, hmem⟩ := hmem
-        exact hCont (some mrec) qres hmem
+          · rcases rec_ with _ | r <;> (supp_norm; exact List.length_filter_le _ _)
+          · supp_norm; exact List.length_filter_le _ _)
     · simp only [hext] at hmem
-      rcases hrc : fs.receive rs hdr e with _ | ⟨rs', i, m⟩
-      · simp only [hrc, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-        subst hmem; exact ⟨rfl, rfl, le_rfl⟩
-      · simp only [hrc, StateT.run_bind, StateT.run_set, StateT.run_pure,
-          pure_bind, support_pure, Set.mem_singleton_iff] at hmem
-        subst hmem; exact ⟨rfl, rfl, le_rfl⟩
-  · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-    subst hmem; exact ⟨rfl, rfl, le_rfl⟩
+      rcases hrc : fs.receive rs hdr e with _ | ⟨rs', i, m⟩ <;> (supp_norm [hrc]; exact le_rfl)
+  · supp_norm; exact le_rfl
 
 theorem hooksFSC_agrees [DecidableEq T] [DecidableEq I] [DecidableEq E]
     [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (L B Δcka : ℕ) (mo : Mode) (j : ℕ)
-    (hSend : ckaSend = cka.send)
-    (hRecv : ckaReceive = cka.receive)
-    (hPrngUp : prngUp = prng.up)
-    (hFsInitS : fsInitSender = fs.initSender)
-    (hFsInitR : fsInitReceiver = fs.initReceiver)
-    (hFsSend : fsSend = fs.send)
-    (heqT : eqT = (· == ·))
-    (heqI : eqI = (· == ·))
-    (heqE : eqE = (· == ·))
+    (cka : CKAS) (prng : PRNGS) (fs : FSS) (L B Δcka : ℕ) (mo : Mode) (j : ℕ)
+    (hSend : ckaSend = cka.send) (hRecv : ckaReceive = cka.receive)
+    (hPrngUp : prngUp = prng.up) (hFsInitS : fsInitSender = fs.initSender)
+    (hFsInitR : fsInitReceiver = fs.initReceiver) (hFsSend : fsSend = fs.send)
+    (heqT : eqT = (· == ·)) (heqI : eqI = (· == ·)) (heqE : eqE = (· == ·))
     (hSampCCoins : sampCCoins = ($ᵗ CCoins : ProbComp CCoins))
-    (hSampI : sampI = ($ᵗ I : ProbComp I))
-    (hSampK : sampK = ($ᵗ K : ProbComp K))
+    (hSampI : sampI = ($ᵗ I : ProbComp I)) (hSampK : sampK = ($ᵗ K : ProbComp K))
     (hFsRecvB : ∀ rs hdr e,
-      (fsReceive rs hdr e).map (fun (rs', i, m) => (rs', min i B, m)) =
-        fs.receive rs hdr e) :
+      (fsReceive rs hdr e).map (fun (rs', i, m) => (rs', min i B, m)) = fs.receive rs hdr e) :
     HooksCAgrees (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend)
       (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
       (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
       (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
       (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
       hsEnc (FSHBounded L) (HBoundedPost := FSHBoundedPost L) (VROk := fun _ => True)
-      (hooksFSC (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-        (sampI := sampI) (sampK := sampK) L B Δcka mo j)
+      (withSmps hooksFSC L B Δcka mo j)
       (hooksFSL cka prng fs L Δcka mo j) where
   hBounded_post _ h := h.2.2
   startSend_eval hE ctxE pE tE γE σE rE ρ h ctx P hHB hh _ _ :=
-    (fsStartSendC_eval cka prng fs hSend hPrngUp hFsInitS heqI
-      hSampCCoins hSampI hSampK L Δcka mo j hE ctxE pE tE γE σE rE ρ h ctx P hHB hh).1
+    fsStartSendC_eval cka prng fs hSend hPrngUp hFsInitS heqI
+      hSampCCoins hSampI hSampK L Δcka mo j hE ctxE pE tE γE σE rE ρ h ctx P hHB hh
   startSend_bounded ctx P t γ σ r h hHB res hmem := by
-    have hB := fsStartSend_preserve cka prng fs Δcka mo j ctx P t γ σ r h res hmem
-    unfold FSHBoundedPost; rw [hB.2.2]; exact hHB.2.2
+    simpa [FSHBoundedPost, (fsStartSend_post cka prng fs Δcka mo j ctx P t γ σ r h res hmem).2.2.1] using hHB.2.2
   startRecv_eval hE ctxE pE tE γE σE tnE ρ h ctx P hHB hh _ _ :=
-    (fsStartRecvC_eval cka prng fs hRecv hPrngUp hFsInitR heqT heqI
-      hSampK L Δcka mo j hE ctxE pE tE γE σE tnE ρ h ctx P hHB hh).1
+    fsStartRecvC_eval cka prng fs hRecv hPrngUp hFsInitR heqT heqI
+      hSampK L Δcka mo j hE ctxE pE tE γE σE tnE ρ h ctx P hHB hh
   startRecv_bounded ctx P t γ σ Tn h hHB res hmem := by
-    have hB := fsStartRecv_preserve cka prng fs Δcka mo j ctx P t γ σ Tn h res hmem
-    unfold FSHBoundedPost; rw [hB.2.2]; exact hHB.2.2
+    simpa [FSHBoundedPost, (fsStartRecv_post cka prng fs Δcka mo j ctx P t γ σ Tn h res hmem).2.2.1] using hHB.2.2
   startRecv_vrOk _ _ _ _ _ _ _ _ _ _ _ _ _ _ := trivial
   fsSend_eval hE ctxE pE tE ssE hdrE mE pairE ρ h ctx P _ hh hctx hp :=
-    fsFsSendC_eval cka prng fs hFsSend Δcka mo j hE ctxE pE tE ssE hdrE mE pairE ρ
-      h ctx P hh hctx hp
+    fsFsSendC_eval cka prng fs hFsSend Δcka mo j hE ctxE pE tE ssE hdrE mE pairE ρ h ctx P hh hctx hp
   fsRecv_eval hE ctxE pE tE rsE hdrE eE recE ρ h ctx P rec_ hHB _ hh _ _ hrec :=
-    (fsFsRecvC_eval cka prng fs heqT heqE L B Δcka mo j hFsRecvB
-      hE ctxE pE tE rsE hdrE eE recE ρ h ctx P rec_ hHB hh hrec).1
-  fsRecv_bounded ctx P t rs hdr e rec_ h hHB res hmem := by
-    have hB := fsFsRecv_preserve cka prng fs Δcka mo j ctx P t rs hdr e rec_ h res hmem
-    exact hB.2.2.trans hHB
+    fsFsRecvC_eval cka prng fs heqT heqE L B Δcka mo j hFsRecvB
+      hE ctxE pE tE rsE hdrE eE recE ρ h ctx P rec_ hHB hh hrec
+  fsRecv_bounded ctx P t rs hdr e rec_ h hHB res hmem :=
+    (fsFsRecv_preserve cka prng fs Δcka mo j ctx P t rs hdr e rec_ h res hmem).2.2.trans hHB
   commit_eval hE _ _ _ newE ρ h _ _ _ new _ hh _ _ _ hnew := by
     simp [hooksFSC, fsCommitC, hooksFSL, hooksFS, hh, hnew, StateT.run_pure, Prod.map, Expr.eval]
   reveal_eval hE ctxE pE vpE ρ h ctx P vp _ hh _ _ hvp :=
@@ -2594,152 +1763,81 @@ theorem hooksFSC_agrees [DecidableEq T] [DecidableEq I] [DecidableEq E]
 
 theorem hooksFSL_reveal_eq [DecidableEq T] [DecidableEq I] [DecidableEq E]
     [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (L Δcka : ℕ) (mo : Mode) (j : ℕ)
-    (ctx : Ctx Γ T RSt (Option SS) (Option RS) M E) (P : Party)
-    (vp : VP Γ T RSt (Option SS) (Option RS))
-    (hvR : ∀ t, L ≤ t → vp.vR t = none) :
+    (cka : CKAS) (prng : PRNGS) (fs : FSS) (L Δcka : ℕ) (mo : Mode) (j : ℕ)
+    (ctx : Ctx1) (P : Party) (vp : VP1) (hvR : ∀ t, L ≤ t → vp.vR t = none) :
     (hooksFSL cka prng fs L Δcka mo j).reveal ctx P vp =
       (hooksFS cka prng fs Δcka mo j).reveal ctx P vp := by
   have hvR_eq : ∀ (rsExt : Option RS),
-      (fun (t : ℕ) => if t < L then unliftEntry (vp.vR t) rsExt else none) =
-      (fun (t : ℕ) =>
-        match vp.vR t with
-        | some (some rs) => some rs
-        | some none => rsExt
-        | none => none) := by
+      (fun t => if t < L then unliftEntry (vp.vR t) rsExt else none) =
+      (fun t => match vp.vR t with | some (some rs) => some rs | some none => rsExt | none => none) := by
     intro rsExt; funext t
     by_cases ht : t < L
     · simp [ht, unliftEntry]
     · simp [ht, hvR t (Nat.le_of_not_lt ht)]
-  unfold hooksFSL hooksFS
-  dsimp only
-  simp only [hvR_eq]
-  rfl
+  unfold hooksFSL hooksFS; dsimp only; simp only [hvR_eq]; rfl
 
 @[simp] theorem vSend_hooksFSL_eq [DecidableEq T] [DecidableEq I] [DecidableEq E] [Inhabited E]
     [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (L Δcka : ℕ) (mo : Mode) (j : ℕ) :
-    vSend (hooksFSL cka prng fs L Δcka mo j) = vSend (hooksFS cka prng fs Δcka mo j) := by
-  funext s P st m pair r
-  unfold vSend hooksFSL
-  rfl
+    (cka : CKAS) (prng : PRNGS) (fs : FSS) (L Δcka : ℕ) (mo : Mode) (j : ℕ) :
+    vSend (hooksFSL cka prng fs L Δcka mo j) = vSend (hooksFS cka prng fs Δcka mo j) := rfl
 
 @[simp] theorem vRecv_hooksFSL_eq [DecidableEq T] [DecidableEq I] [DecidableEq E]
     [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (L Δcka : ℕ) (mo : Mode) (j : ℕ) :
-    vRecv (hooksFSL cka prng fs L Δcka mo j) = vRecv (hooksFS cka prng fs Δcka mo j) := by
-  funext s P st c rec_
-  unfold vRecv hooksFSL
-  rfl
+    (cka : CKAS) (prng : PRNGS) (fs : FSS) (L Δcka : ℕ) (mo : Mode) (j : ℕ) :
+    vRecv (hooksFSL cka prng fs L Δcka mo j) = vRecv (hooksFS cka prng fs Δcka mo j) := rfl
 
 @[simp] theorem commitE_hooksFSL_eq [DecidableEq T] [DecidableEq I] [DecidableEq E]
     [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (L Δcka : ℕ) (mo : Mode) (j : ℕ) :
-    commitE (hooksFSL cka prng fs L Δcka mo j) = commitE (hooksFS cka prng fs Δcka mo j) := by
-  funext s P old new pos
-  unfold commitE hooksFSL
-  rfl
+    (cka : CKAS) (prng : PRNGS) (fs : FSS) (L Δcka : ℕ) (mo : Mode) (j : ℕ) :
+    commitE (hooksFSL cka prng fs L Δcka mo j) = commitE (hooksFS cka prng fs Δcka mo j) := rfl
 
 @[simp] theorem transmitE_hooksFSL_eq [DecidableEq T] [DecidableEq I] [DecidableEq E] [Inhabited E]
     [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (L Δ qep : ℕ) (π : Policy) (Δcka : ℕ) (mo : Mode) (j : ℕ) :
+    (cka : CKAS) (prng : PRNGS) (fs : FSS) (L Δ qep : ℕ) (π : Policy) (Δcka : ℕ) (mo : Mode) (j : ℕ) :
     transmitE (hooksFSL cka prng fs L Δcka mo j) Δ qep π =
-      transmitE (hooksFS cka prng fs Δcka mo j) Δ qep π := by
-  funext q; unfold transmitE; rw [vSend_hooksFSL_eq]
+      transmitE (hooksFS cka prng fs Δcka mo j) Δ qep π := rfl
 
 @[simp] theorem challE_hooksFSL_eq [DecidableEq T] [DecidableEq I] [DecidableEq E] [Inhabited E]
     [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (L Δ qep : ℕ) (cfg : Config M) (π : Policy) (Δcka : ℕ) (mo : Mode) (j : ℕ) :
+    (cka : CKAS) (prng : PRNGS) (fs : FSS) (L Δ qep : ℕ) (cfg : Config M) (π : Policy)
+    (Δcka : ℕ) (mo : Mode) (j : ℕ) :
     challE (hooksFSL cka prng fs L Δcka mo j) Δ qep cfg π =
-      challE (hooksFS cka prng fs Δcka mo j) Δ qep cfg π := by
-  funext q; unfold challE; rw [vSend_hooksFSL_eq]
+      challE (hooksFS cka prng fs Δcka mo j) Δ qep cfg π := rfl
 
 @[simp] theorem deliverE_hooksFSL_eq [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E]
     [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (L maxSkip : ℕ) (cfg : Config M) (Δcka : ℕ) (mo : Mode) (j : ℕ) :
+    (cka : CKAS) (prng : PRNGS) (fs : FSS) (L maxSkip : ℕ) (cfg : Config M) (Δcka : ℕ) (mo : Mode) (j : ℕ) :
     deliverE (hooksFSL cka prng fs L Δcka mo j) maxSkip cfg =
-      deliverE (hooksFS cka prng fs Δcka mo j) maxSkip cfg := by
-  funext q; unfold deliverE; rw [vRecv_hooksFSL_eq, commitE_hooksFSL_eq]
+      deliverE (hooksFS cka prng fs Δcka mo j) maxSkip cfg := rfl
 
 @[simp] theorem injectE_hooksFSL_eq [DecidableEq T] [DecidableEq I] [DecidableEq E]
     [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (L Δ qep : ℕ) (cfg : Config M) (Δcka : ℕ) (mo : Mode) (j : ℕ) :
+    (cka : CKAS) (prng : PRNGS) (fs : FSS) (L Δ qep : ℕ) (cfg : Config M) (Δcka : ℕ) (mo : Mode) (j : ℕ) :
     injectE (hooksFSL cka prng fs L Δcka mo j) Δ qep cfg =
-      injectE (hooksFS cka prng fs Δcka mo j) Δ qep cfg := by
-  funext q; unfold injectE; rw [vRecv_hooksFSL_eq, commitE_hooksFSL_eq]
+      injectE (hooksFS cka prng fs Δcka mo j) Δ qep cfg := rfl
 
-theorem corrE_hooksFSL_eq [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E]
+private theorem corrE_hooksFSL_eq [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E]
     [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (L : ℕ) (π : Policy) (Δcka : ℕ) (mo : Mode) (j : ℕ)
-    (es : EState (VP Γ T RSt (Option SS) (Option RS)) M (Header T × E)
-      (FSState T RSt K I SS RS E))
-    (P : Party)
-    (hvR : ∀ t, L ≤ t → (es.g.st P).vR t = none) :
+    (cka : CKAS) (prng : PRNGS) (fs : FSS) (L : ℕ) (π : Policy) (Δcka : ℕ) (mo : Mode) (j : ℕ)
+    (es : ES1) (P : Party) (hvR : ∀ t, L ≤ t → (es.g.st P).vR t = none) :
     (corrE (hooksFSL cka prng fs L Δcka mo j) π P).run es =
       (corrE (hooksFS cka prng fs Δcka mo j) π P).run es := by
   unfold corrE
   simp only [StateT.run_bind, StateT.run_get, pure_bind]
-  by_cases href : (es.abort || es.g.win || !es.g.corrAllowed P)
-  · simp [href]
-  · simp only [href, Bool.false_eq_true, ↓reduceIte]
-    by_cases hdoom : (π.leakDoom es.g (es.g.afterCorr P) || π.corrDoom es.g P)
-    · simp [hdoom]
-    · simp only [hdoom, Bool.false_eq_true, ↓reduceIte, run_liftH_bind,
-        hooksFSL_reveal_eq cka prng fs L Δcka mo j es.g P (es.g.st P) hvR]
+  split_ifs <;> simp [hooksFSL_reveal_eq cka prng fs L Δcka mo j es.g P (es.g.st P) hvR]
 
 theorem implE_hooksFSL_eq [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E]
     [Inhabited E] [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (L Δ qep maxSkip : ℕ) (cfg : Config M) (π : Policy)
-    (Δcka : ℕ) (mo : Mode) (j : ℕ)
-    (es : EState (VP Γ T RSt (Option SS) (Option RS)) M (Header T × E)
-      (FSState T RSt K I SS RS E))
-    (q : (SM.spec (PartyState Γ T RSt SS RS) M CCoins (Header T × E)).Domain)
+    (cka : CKAS) (prng : PRNGS) (fs : FSS) (L Δ qep maxSkip : ℕ) (cfg : Config M) (π : Policy)
+    (Δcka : ℕ) (mo : Mode) (j : ℕ) (es : ES1) (q : (SMSpec1).Domain)
     (hvR : ∀ P t, L ≤ t → (es.g.st P).vR t = none) :
     (implE (hooksFSL cka prng fs L Δcka mo j) Δ qep maxSkip cfg π (.inr q)).run es =
       (implE (hooksFS cka prng fs Δcka mo j) Δ qep maxSkip cfg π (.inr q)).run es := by
   rcases q with (((arg | arg) | arg) | arg) | P
-  · change (transmitE (hooksFSL cka prng fs L Δcka mo j) Δ qep π arg).run es =
-      (transmitE (hooksFS cka prng fs Δcka mo j) Δ qep π arg).run es
-    rw [transmitE_hooksFSL_eq]
-  · change (challE (hooksFSL cka prng fs L Δcka mo j) Δ qep cfg π arg).run es =
-      (challE (hooksFS cka prng fs Δcka mo j) Δ qep cfg π arg).run es
-    rw [challE_hooksFSL_eq]
-  · change (deliverE (hooksFSL cka prng fs L Δcka mo j) maxSkip cfg arg).run es =
-      (deliverE (hooksFS cka prng fs Δcka mo j) maxSkip cfg arg).run es
-    rw [deliverE_hooksFSL_eq]
-  · change (injectE (hooksFSL cka prng fs L Δcka mo j) Δ qep cfg arg).run es =
-      (injectE (hooksFS cka prng fs Δcka mo j) Δ qep cfg arg).run es
-    rw [injectE_hooksFSL_eq]
+  · exact congrArg (·.run es) (congrFun (transmitE_hooksFSL_eq cka prng fs L Δ qep π Δcka mo j) arg)
+  · exact congrArg (·.run es) (congrFun (challE_hooksFSL_eq cka prng fs L Δ qep cfg π Δcka mo j) arg)
+  · exact congrArg (·.run es) (congrFun (deliverE_hooksFSL_eq cka prng fs L maxSkip cfg Δcka mo j) arg)
+  · exact congrArg (·.run es) (congrFun (injectE_hooksFSL_eq cka prng fs L Δ qep cfg Δcka mo j) arg)
   · exact corrE_hooksFSL_eq cka prng fs L π Δcka mo j es P (hvR P)
 
 /-! ## Engine invariant and simulation agreement -/
@@ -2755,825 +1853,433 @@ structure FSEngineInv (L B q : ℕ)
   tcur_le : ∀ P : Party, (es.g.st P).tcur + q ≤ B
   vR_none_of_gt : ∀ (P : Party) (t : ℕ), (es.g.st P).tcur < t → (es.g.st P).vR t = none
 
-theorem FSEngineInv.mono {L B q q' : ℕ}
-    {es : EState (VP Γ T RSt (Option SS) (Option RS)) M (Header T × E)
-      (FSState T RSt K I SS RS E)}
+theorem FSEngineInv.mono {L B q q' : ℕ} {es : ES1}
     (hq : q' ≤ q) (h : FSEngineInv L B q es) : FSEngineInv L B q' es where
   sm := h.sm.mono hq
-  table_le := by have := h.table_le; omega
-  sessions_le := by have := h.sessions_le; omega
-  fsTrans_le := by have := h.fsTrans_le; omega
-  tcur_le P := by have := h.tcur_le P; omega
+  table_le := by have := h.table_le; bound_solve
+  sessions_le := by have := h.sessions_le; bound_solve
+  fsTrans_le := by have := h.fsTrans_le; bound_solve
+  tcur_le P := by have := h.tcur_le P; bound_solve
   vR_none_of_gt := h.vR_none_of_gt
 
-theorem FSEngineInv.toFSHBounded {L B q : ℕ}
-    {es : EState (VP Γ T RSt (Option SS) (Option RS)) M (Header T × E)
-      (FSState T RSt K I SS RS E)}
+theorem FSEngineInv.toFSHBounded {L B q : ℕ} {es : ES1}
     (h : FSEngineInv L B (q + 1) es) : FSHBounded L es.h :=
-  ⟨by have := h.table_le; have := h.sm.b_succ_le; omega,
-   by have := h.sessions_le; have := h.sm.b_succ_le; omega,
-   by have := h.fsTrans_le; have := h.sm.b_succ_le; omega⟩
+  ⟨by have := h.table_le; have := h.sm.b_succ_le; bound_solve,
+   by have := h.sessions_le; have := h.sm.b_succ_le; bound_solve,
+   by have := h.fsTrans_le; have := h.sm.b_succ_le; bound_solve⟩
 
-theorem FSEngineInv.vR_none_of_le_L {L B q : ℕ}
-    {es : EState (VP Γ T RSt (Option SS) (Option RS)) M (Header T × E)
-      (FSState T RSt K I SS RS E)}
-    (h : FSEngineInv L B q es) (P : Party) (t : ℕ) (ht : L ≤ t) :
-    (es.g.st P).vR t = none :=
-  h.vR_none_of_gt P t (by have := h.tcur_le P; have := h.sm.b_succ_le; omega)
+theorem FSEngineInv.vR_none_of_le_L {L B q : ℕ} {es : ES1}
+    (h : FSEngineInv L B q es) (P : Party) (t : ℕ) (ht : L ≤ t) : (es.g.st P).vR t = none :=
+  h.vR_none_of_gt P t (by have := h.tcur_le P; have := h.sm.b_succ_le; bound_solve)
 
-theorem fsFsSend_preserve [DecidableEq T] [DecidableEq I] [DecidableEq E]
+private theorem fsFsSend_post [DecidableEq T] [DecidableEq I] [DecidableEq E]
     [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (Δcka : ℕ) (mo : Mode) (j : ℕ)
-    (h : FSState T RSt K I SS RS E) (ctx : Ctx Γ T RSt (Option SS) (Option RS) M E)
-    (P : Party) (t : ℕ) (ssv : Option SS) (hdr : Header T) (m : M) (pair : Option (M × M)) :
+    (cka : CKAS) (prng : PRNGS) (fs : FSS) (Δcka : ℕ) (mo : Mode) (j : ℕ)
+    (h : FS1) (ctx : Ctx1) (P : Party) (t : ℕ) (ssv : Option SS) (hdr : Header T)
+    (m : M) (pair : Option (M × M)) :
     ∀ res ∈ support (((hooksFS cka prng fs Δcka mo j).fsSend ctx P t ssv hdr m pair).run h),
-      res.2.table = h.table ∧
-      res.2.sessions = h.sessions ∧
-      res.2.fsTrans.length ≤ h.fsTrans.length + 1 := by
-  intro res hmem
-  dsimp only [hooksFS] at hmem
+      res.2.table = h.table ∧ res.2.sessions = h.sessions ∧
+      res.2.fsTrans.length ≤ h.fsTrans.length + 1 ∧
+      res.2.ext.map Prod.snd = h.ext.map Prod.snd := by
+  intro res hmem; dsimp only [hooksFS] at hmem
   rcases ssv with _ | ss
   · simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
     rcases hext : h.ext with _ | ⟨ss, rs⟩
     · simp only [hext] at hmem
-      have hStep2 : ∀ (h₁ : FSState T RSt K I SS RS E),
-          h₁.table = h.table → h₁.sessions = h.sessions → h₁.fsTrans = h.fsTrans →
-          ∀ res ∈ support (((match pair with
-            | some (m₀, m₁) => do
-              let e? ←
+      have hTail : ∀ (h₁ : FS1),
+          h₁.table = h.table → h₁.sessions = h.sessions →
+          h₁.fsTrans = h.fsTrans → h₁.ext = none →
+          res ∈ support ((do
+            let e? ← match pair with
+              | some (m₀, m₁) =>
                 liftF (FSAEAD.challengeQuery (SenderState := SS) (ReceiverState := RS) hdr m₀ m₁)
-              match e? with
-              | none => pure none
-              | some e => do
-                modify fun s =>
-                  { s with fsCount := s.fsCount + 1,
-                           fsTrans := (s.fsCount + 1, hdr, e) :: s.fsTrans }
-                pure (some (none, e))
-            | none => do
-              let e? ←
+              | none =>
                 liftF (FSAEAD.transmitQuery (SenderState := SS) (ReceiverState := RS) hdr m)
-              match e? with
-              | none => pure none
-              | some e => do
-                modify fun s =>
-                  { s with fsCount := s.fsCount + 1,
-                           fsTrans := (s.fsCount + 1, hdr, e) :: s.fsTrans }
-                pure (some (none, e)) :
-            HM (FSAEAD.spec SS RS (Header T) M E) (FSState T RSt K I SS RS E)
-              (Option (Option SS × E))).run h₁)),
-            res.2.table = h.table ∧
-            res.2.sessions = h.sessions ∧
-            res.2.fsTrans.length ≤ h.fsTrans.length + 1 := by
-        intro h₁ htb hse htr res hmem2
+            match e? with
+            | none => pure none
+            | some e =>
+              modify fun s =>
+                { s with fsCount := s.fsCount + 1, fsTrans := (s.fsCount + 1, hdr, e) :: s.fsTrans }
+              pure (some (none, e)) : HM FSpec FS1 _).run h₁) →
+          res.2.table = h.table ∧ res.2.sessions = h.sessions ∧
+          res.2.fsTrans.length ≤ h.fsTrans.length + 1 ∧ res.2.ext.map Prod.snd = none := by
+        intro h₁ ht hs htr he hm
         rcases pair with _ | ⟨m₀, m₁⟩ <;>
-        · simp only [liftF, StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind,
-            mem_support_bind_iff] at hmem2
-          obtain ⟨e?, _, hmem2⟩ := hmem2
-          rcases e? with _ | e
-          · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem2
-            subst hmem2; exact ⟨htb, hse, by simp [htr]⟩
-          · simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind,
-              support_pure, Set.mem_singleton_iff] at hmem2
-            subst hmem2; exact ⟨htb, hse, by simp [htr]⟩
+        ( rw [StateT.run_bind, mem_support_bind_iff] at hm
+          obtain ⟨⟨e?, h0⟩, he0, hm⟩ := hm
+          simp only [liftF, StateT.run_lift, mem_support_bind_iff, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at he0
+          obtain ⟨_, _, _, rfl⟩ := he0
+          rcases e? with _ | _ <;>
+            (supp_norm; exact ⟨ht, hs, by simp [htr], by simp [he]⟩))
       by_cases hc : (!ctx.safeCh (2 + Δcka) P && !h.fsSCorr) = true
-      · simp only [hc, ↓reduceIte, liftF, StateT.run_bind, StateT.run_lift,
-          bind_assoc] at hmem
-        rw [mem_support_bind_iff] at hmem
-        obtain ⟨ans, _, hmem⟩ := hmem
-        rcases ans with _ | ss'
-        · simp only [StateT.run_pure, pure_bind, Bool.not_false, ↓reduceIte,
-            support_pure, Set.mem_singleton_iff] at hmem
-          subst hmem
-          exact ⟨rfl, rfl, Nat.le_add_right _ _⟩
-        · simp only [StateT.run_bind, StateT.run_modify, pure_bind,
-            Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hmem
-          exact hStep2 { h with fsSCorr := true } rfl rfl rfl res hmem
+      · simp only [hc, ↓reduceIte, StateT.run_bind, mem_support_bind_iff] at hmem
+        obtain ⟨⟨ans, h0⟩, ha, hmem⟩ := hmem
+        simp only [liftF, StateT.run_lift, mem_support_bind_iff, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at ha
+        obtain ⟨_, _, _, hh0⟩ := ha; subst h0
+        rcases ans with _ | _
+        · supp_norm; exact ⟨by bound_solve, by simp [hext]⟩
+        · simp only [StateT.run_bind, StateT.run_modify, pure_bind, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hmem
+          exact hTail { h with fsSCorr := true } rfl rfl rfl hext hmem
       · simp only [hc, Bool.false_eq_true, ↓reduceIte, Bool.not_true] at hmem
-        exact hStep2 h rfl rfl rfl res hmem
-    · simp only [hext, StateT.run_bind, StateT.run_set, pure_bind] at hmem
-      subst hmem
-      exact ⟨rfl, rfl, Nat.le_add_right _ _⟩
-  · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-    subst hmem
-    exact ⟨rfl, rfl, Nat.le_add_right _ _⟩
+        exact hTail h rfl rfl rfl hext hmem
+    · supp_norm [hext]; bound_solve
+  · supp_norm; bound_solve
 
 theorem fsReveal_preserve [DecidableEq T] [DecidableEq I] [DecidableEq E]
     [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (Δcka : ℕ) (mo : Mode) (j : ℕ)
-    (h : FSState T RSt K I SS RS E) (ctx : Ctx Γ T RSt (Option SS) (Option RS) M E)
-    (P : Party) (vp : VP Γ T RSt (Option SS) (Option RS)) :
+    (cka : CKAS) (prng : PRNGS) (fs : FSS) (Δcka : ℕ) (mo : Mode) (j : ℕ)
+    (h : FS1) (ctx : Ctx1) (P : Party) (vp : VP1) :
     ∀ res ∈ support (((hooksFS cka prng fs Δcka mo j).reveal ctx P vp).run h),
-      res.2.table = h.table ∧
-      res.2.sessions = h.sessions ∧
-      res.2.fsTrans = h.fsTrans := by
-  intro res hmem
-  simp only [hooksFS, pure_bind] at hmem
-  have hStep2 : ∀ (vS : Option SS) (h₁ : FSState T RSt K I SS RS E),
-      h₁.table = h.table → h₁.sessions = h.sessions → h₁.fsTrans = h.fsTrans →
-      res ∈ support (((match vp.vR mo.tStar with
-        | some none => do
-          let s ← get
-          match s.ext with
-          | some (_, rs) =>
-            pure (some (realParty vp vp.γ vp.root vS fun t =>
-              match vp.vR t with
-              | some (some rs) => some rs
-              | some none => some rs
-              | none => none))
-          | none =>
-            if mo.auth = true then pure none
-            else do
-              let ans ← liftF (FSAEAD.corruptReceiverQuery (SenderState := SS) (ReceiverState := RS)
-                  (AssocData := Header T) (Message := M) (Ciphertext := E))
-              match ans with
-              | none => pure none
-              | some (ss, rs) => do
-                modify fun s => { s with ext := some (ss, rs) }
-                pure (some (realParty vp vp.γ vp.root vS fun t =>
-                  match vp.vR t with
-                  | some (some rs) => some rs
-                  | some none => some rs
-                  | none => none))
-        | _ =>
-          pure (some (realParty vp vp.γ vp.root vS fun t =>
-            match vp.vR t with
-            | some (some rs) => some rs
-            | some none => none
-            | none => none)) :
-        HM (FSAEAD.spec SS RS (Header T) M E) (FSState T RSt K I SS RS E)
-          (Option (PartyState Γ T RSt SS RS))).run h₁)) →
-      res.2.table = h.table ∧
-      res.2.sessions = h.sessions ∧
-      res.2.fsTrans = h.fsTrans := by
-    intro vS h₁ htb hse htr hmem2
-    rcases hvR : vp.vR mo.tStar with _ | (_ | rs)
-    · simp only [hvR, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem2
-      subst hmem2; exact ⟨htb, hse, htr⟩
-    · simp only [hvR, StateT.run_bind, StateT.run_get, pure_bind] at hmem2
-      rcases hext : h₁.ext with _ | ⟨ss, rs⟩
-      · simp only [hext] at hmem2
-        by_cases hauth : mo.auth = true
-        · simp only [hauth, ↓reduceIte, StateT.run_pure,
-            support_pure, Set.mem_singleton_iff] at hmem2
-          subst hmem2; exact ⟨htb, hse, htr⟩
-        · simp only [hauth, Bool.false_eq_true, ↓reduceIte, liftF,
-            StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind] at hmem2
-          rw [mem_support_bind_iff] at hmem2
-          obtain ⟨ans, _, hmem2⟩ := hmem2
-          rcases ans with _ | ⟨ss', rs'⟩
-          · simp only [StateT.run_pure,
-              support_pure, Set.mem_singleton_iff] at hmem2
-            subst hmem2; exact ⟨htb, hse, htr⟩
-          · simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind,
-              support_pure, Set.mem_singleton_iff] at hmem2
-            subst hmem2; exact ⟨htb, hse, htr⟩
-      · simp only [hext, StateT.run_pure, support_pure,
-          Set.mem_singleton_iff] at hmem2
-        subst hmem2; exact ⟨htb, hse, htr⟩
-    · simp only [hvR, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem2
-      subst hmem2; exact ⟨htb, hse, htr⟩
-  rcases hvS : vp.vS with _ | (_ | ss)
-  · simp only [hvS] at hmem
-    exact hStep2 none h rfl rfl rfl hmem
-  · simp only [hvS, StateT.run_bind, StateT.run_get, pure_bind] at hmem
-    rcases hext : h.ext with _ | ⟨ss, rs⟩
-    · simp only [hext, liftF, StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind] at hmem
-      rw [mem_support_bind_iff] at hmem
-      obtain ⟨ans, _, hmem⟩ := hmem
+      res.2.table = h.table ∧ res.2.sessions = h.sessions ∧ res.2.fsTrans = h.fsTrans := by
+  intro res hmem; simp only [hooksFS, pure_bind] at hmem
+  rcases hvS : vp.vS with _ | (_ | ss) <;> simp only [hvS] at hmem
+  on_goal 2 =>
+    simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
+    rcases hext1 : h.ext with _ | ⟨_, _⟩ <;> simp only [hext1] at hmem
+    on_goal 1 =>
+      rw [StateT.run_bind, mem_support_bind_iff] at hmem
+      obtain ⟨⟨ans, h0⟩, ha, hmem⟩ := hmem
+      simp only [liftF, StateT.run_lift, mem_support_bind_iff, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at ha
+      obtain ⟨_, _, _, hh0⟩ := ha; subst h0
       rcases ans with _ | ss'
-      · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-        subst hmem; exact ⟨rfl, rfl, rfl⟩
+      · supp_norm
       · simp only [StateT.run_bind, StateT.run_modify, pure_bind] at hmem
-        exact hStep2 (some ss') { h with fsSCorr := true } rfl rfl rfl hmem
-    · simp only [hext] at hmem
-      exact hStep2 (some ss) h rfl rfl rfl hmem
-  · simp only [hvS] at hmem
-    exact hStep2 (some ss) h rfl rfl rfl hmem
+        set h₁ : FS1 := { h with fsSCorr := true }
+        have : h₁.table = h.table ∧ h₁.sessions = h.sessions ∧ h₁.fsTrans = h.fsTrans := ⟨rfl, rfl, rfl⟩
+        rcases hvR : vp.vR mo.tStar with _ | (_ | rs) <;> simp only [hvR] at hmem
+        · supp_norm; exact this
+        · simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
+          rcases hext2 : h₁.ext with _ | ⟨_, _⟩ <;> simp only [hext2] at hmem
+          · by_cases hauth : mo.auth = true
+            · supp_norm [hauth]; exact this
+            · simp only [hauth, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, mem_support_bind_iff] at hmem
+              obtain ⟨⟨ans', h2⟩, ha', hmem⟩ := hmem
+              simp only [liftF, StateT.run_lift, mem_support_bind_iff, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at ha'
+              obtain ⟨_, _, _, rfl⟩ := ha'
+              rcases ans' with _ | ⟨_, _⟩ <;> (supp_norm; exact this)
+          · supp_norm; exact this
+        · supp_norm; exact this
+  all_goals
+    rcases hvR : vp.vR mo.tStar with _ | (_ | rs) <;> simp only [hvR] at hmem
+    · supp_norm
+    · simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
+      rcases hext2 : h.ext with _ | ⟨_, _⟩ <;> simp only [hext2] at hmem
+      · by_cases hauth : mo.auth = true
+        · supp_norm [hauth]
+        · simp only [hauth, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, mem_support_bind_iff] at hmem
+          obtain ⟨⟨ans', h2⟩, ha', hmem⟩ := hmem
+          simp only [liftF, StateT.run_lift, mem_support_bind_iff, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at ha'
+          obtain ⟨_, _, _, rfl⟩ := ha'
+          rcases ans' with _ | ⟨_, _⟩ <;> supp_norm
+      · supp_norm
+    · supp_norm
 
-theorem vSend_fs_preserve [DecidableEq T] [DecidableEq I] [DecidableEq E] [Inhabited E]
+private theorem vSend_fs_preserve [DecidableEq T] [DecidableEq I] [DecidableEq E] [Inhabited E]
     [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (Δcka : ℕ) (mo : Mode) (j : ℕ)
-    (ctx : Ctx Γ T RSt (Option SS) (Option RS) M E) (P : Party)
-    (s : VP Γ T RSt (Option SS) (Option RS)) (m : M)
-    (pair : Option (M × M)) (r : Option CCoins)
-    (h : FSState T RSt K I SS RS E) :
+    (cka : CKAS) (prng : PRNGS) (fs : FSS) (Δcka : ℕ) (mo : Mode) (j : ℕ)
+    (ctx : Ctx1) (P : Party) (s : VP1) (m : M) (pair : Option (M × M))
+    (r : Option CCoins) (h : FS1) :
     ∀ res ∈ support ((vSend (hooksFS cka prng fs Δcka mo j) ctx P s m pair r).run h),
-      res.2.table.length ≤ h.table.length + 1 ∧
-      res.2.sessions.length ≤ h.sessions.length + 1 ∧
+      res.2.table.length ≤ h.table.length + 1 ∧ res.2.sessions.length ≤ h.sessions.length + 1 ∧
       res.2.fsTrans.length ≤ h.fsTrans.length + 1 ∧
-      (∀ st' c, res.1 = some (st', c) →
-        s.tcur ≤ st'.tcur ∧ st'.tcur ≤ s.tcur + 1 ∧ st'.vR = s.vR) := by
+      (∀ st' c, res.1 = some (st', c) → s.tcur ≤ st'.tcur ∧ st'.tcur ≤ s.tcur + 1 ∧ st'.vR = s.vR) := by
   intro ⟨vsRes, h'⟩ hmem
   rw [vSend_eq_bind, StateT.run_bind, mem_support_bind_iff] at hmem
   obtain ⟨⟨s₁?, h₁⟩, hmem1, hmem2⟩ := hmem
   have hStep1 :
-      h₁.table.length ≤ h.table.length + 1 ∧
-      h₁.sessions.length ≤ h.sessions.length + 1 ∧
+      h₁.table.length ≤ h.table.length + 1 ∧ h₁.sessions.length ≤ h.sessions.length + 1 ∧
       h₁.fsTrans = h.fsTrans ∧
-      (∀ s₁, s₁? = some s₁ →
-        s.tcur ≤ s₁.tcur ∧ s₁.tcur ≤ s.tcur + 1 ∧ s₁.vR = s.vR) := by
-    unfold vSendStep1 at hmem1
-    split_ifs at hmem1
+      (∀ s₁, s₁? = some s₁ → s.tcur ≤ s₁.tcur ∧ s₁.tcur ≤ s.tcur + 1 ∧ s₁.vR = s.vR) := by
+    unfold vSendStep1 at hmem1; split_ifs at hmem1
     · rw [StateT.run_bind, mem_support_bind_iff] at hmem1
       obtain ⟨⟨ssRes, h₁'⟩, hss, hmem1⟩ := hmem1
-      have hPres := fsStartSend_preserve cka prng fs Δcka mo j ctx P
-        (s.tcur + 1) s.γ s.root r h (ssRes, h₁') hss
+      have hP := fsStartSend_post cka prng fs Δcka mo j ctx P (s.tcur + 1) s.γ s.root r h _ hss
       rcases ssRes with _ | ⟨γ', T', σ', ss⟩
-      · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem1
-        rcases hmem1 with ⟨rfl, rfl⟩
-        exact ⟨hPres.1, hPres.2.1, hPres.2.2, fun _ h => by cases h⟩
-      · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem1
-        rcases hmem1 with ⟨rfl, rfl⟩
-        refine ⟨hPres.1, hPres.2.1, hPres.2.2, fun s₁ hs₁ => ?_⟩
-        cases hs₁
-        exact ⟨Nat.le_succ _, le_rfl, rfl⟩
-    · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem1
-      rcases hmem1 with ⟨rfl, rfl⟩
-      exact ⟨Nat.le_add_right _ _, Nat.le_add_right _ _, rfl,
-        fun s₁ hs₁ => by cases hs₁; exact ⟨le_rfl, Nat.le_succ _, rfl⟩⟩
+      · supp_norm; exact ⟨hP.1, hP.2.1, hP.2.2.1, fun _ => trivial⟩
+      · supp_norm; exact ⟨hP.1, hP.2.1, hP.2.2.1, fun s₁ hs₁ => by subst hs₁; exact ⟨by bound_solve, le_rfl, rfl⟩⟩
+    · supp_norm; exact ⟨by bound_solve, by bound_solve, fun s₁ hs₁ => by subst hs₁; exact ⟨le_rfl, by bound_solve, rfl⟩⟩
   rcases s₁? with _ | s₁
-  · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem2
-    rcases hmem2 with ⟨rfl, rfl⟩
-    exact ⟨hStep1.1, hStep1.2.1, by rw [hStep1.2.2.1]; exact Nat.le_add_right _ _,
-      fun _ _ h => by cases h⟩
+  · supp_norm; exact ⟨hStep1.1, hStep1.2.1, by rw [hStep1.2.2.1]; bound_solve, fun _ _ => trivial⟩
   · have hs₁ := hStep1.2.2.2 s₁ rfl
     rcases hvS : s₁.vS with _ | v
-    · simp only [hvS, StateT.run_pure, support_pure, Set.mem_singleton_iff,
-        Prod.mk.injEq] at hmem2
-      rcases hmem2 with ⟨rfl, rfl⟩
-      refine ⟨hStep1.1, hStep1.2.1, by rw [hStep1.2.2.1]; exact Nat.le_add_right _ _,
-        fun st' c hEq => ?_⟩
-      cases hEq; exact hs₁
-    · simp only [hvS] at hmem2
-      rw [StateT.run_bind, mem_support_bind_iff] at hmem2
+    · supp_norm [hvS]
+      exact ⟨hStep1.1, hStep1.2.1, by rw [hStep1.2.2.1]; bound_solve,
+        fun _ _ hEq => by rcases hEq with ⟨rfl, _⟩; exact hs₁⟩
+    · simp only [hvS, StateT.run_bind, mem_support_bind_iff] at hmem2
       obtain ⟨⟨fsRes, h₂⟩, hfs, hmem2⟩ := hmem2
-      have hPres2 := fsFsSend_preserve cka prng fs Δcka mo j h₁ ctx P s₁.tcur v
-        (s₁.tcur, s₁.curCkaMsg) m pair (fsRes, h₂) hfs
+      have hP2 := fsFsSend_post cka prng fs Δcka mo j h₁ ctx P s₁.tcur v
+        (s₁.tcur, s₁.curCkaMsg) m pair _ hfs
       rcases fsRes with _ | ⟨v', e⟩
-      · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem2
-        rcases hmem2 with ⟨rfl, rfl⟩
-        exact ⟨by rw [hPres2.1]; exact hStep1.1,
-          by rw [hPres2.2.1]; exact hStep1.2.1,
-          by rw [← hStep1.2.2.1]; exact hPres2.2.2,
-          fun _ _ h => by cases h⟩
-      · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem2
-        rcases hmem2 with ⟨rfl, rfl⟩
-        refine ⟨by rw [hPres2.1]; exact hStep1.1,
-          by rw [hPres2.2.1]; exact hStep1.2.1,
-          by rw [← hStep1.2.2.1]; exact hPres2.2.2,
-          fun st' c hEq => ?_⟩
-        cases hEq; exact hs₁
+      · supp_norm; exact ⟨hP2.1 ▸ hStep1.1, hP2.2.1 ▸ hStep1.2.1, hStep1.2.2.1 ▸ hP2.2.2.1, fun _ _ => trivial⟩
+      · supp_norm; exact ⟨hP2.1 ▸ hStep1.1, hP2.2.1 ▸ hStep1.2.1, hStep1.2.2.1 ▸ hP2.2.2.1,
+          fun _ _ hEq => by rcases hEq with ⟨rfl, _⟩; exact hs₁⟩
 
 theorem vRecv_fs_preserve [DecidableEq T] [DecidableEq I] [DecidableEq E]
     [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (Δcka : ℕ) (mo : Mode) (j : ℕ)
-    (ctx : Ctx Γ T RSt (Option SS) (Option RS) M E) (P : Party)
-    (s : VP Γ T RSt (Option SS) (Option RS))
-    (c : Header T × E) (rec : Option (Record M (Header T × E)))
-    (h : FSState T RSt K I SS RS E)
-    (hvR : ∀ t, s.tcur < t → s.vR t = none) :
+    (cka : CKAS) (prng : PRNGS) (fs : FSS) (Δcka : ℕ) (mo : Mode) (j : ℕ)
+    (ctx : Ctx1) (P : Party) (s : VP1) (c : Header T × E)
+    (rec : Option (Record M (Header T × E))) (h : FS1) (hvR : ∀ t, s.tcur < t → s.vR t = none) :
     ∀ res ∈ support ((vRecv (hooksFS cka prng fs Δcka mo j) ctx P s c rec).run h),
-      res.2.table.length ≤ h.table.length + 1 ∧
-      res.2.sessions.length ≤ h.sessions.length + 1 ∧
+      res.2.table.length ≤ h.table.length + 1 ∧ res.2.sessions.length ≤ h.sessions.length + 1 ∧
       res.2.fsTrans.length ≤ h.fsTrans.length ∧
       (∀ st' t' i' m', res.1 = some (some (st', t', i', m')) →
         st'.tcur ≤ s.tcur + 1 ∧ (∀ t, st'.tcur < t → st'.vR t = none)) := by
   intro ⟨vrRes, h'⟩ hmem
   rw [vRecv_eq_bind] at hmem
   by_cases h1 : (s.id.sendsIn c.1.1 || decide (s.tcur + 1 < c.1.1)) = true
-  · simp only [h1, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff,
-      Prod.mk.injEq] at hmem
-    rcases hmem with ⟨rfl, rfl⟩
-    exact ⟨Nat.le_add_right _ _, Nat.le_add_right _ _, le_rfl, fun _ _ _ _ h => by cases h⟩
+  · supp_norm [h1]; exact ⟨by bound_solve, by bound_solve, le_rfl, fun _ _ _ _ => trivial⟩
   · simp only [h1, Bool.false_eq_true, ↓reduceIte] at hmem
     have htle : c.1.1 ≤ s.tcur + 1 := by
-      simp only [Bool.or_eq_true, decide_eq_true_eq, not_or] at h1
-      omega
+      simp only [Bool.or_eq_true, decide_eq_true_eq, not_or] at h1; bound_solve
     rw [StateT.run_bind, mem_support_bind_iff] at hmem
     obtain ⟨⟨s₁?, h₁⟩, hmem1, hmem2⟩ := hmem
     have hStep1 :
-        h₁.table.length ≤ h.table.length + 1 ∧
-        h₁.sessions.length ≤ h.sessions.length + 1 ∧
+        h₁.table.length ≤ h.table.length + 1 ∧ h₁.sessions.length ≤ h.sessions.length + 1 ∧
         h₁.fsTrans = h.fsTrans ∧
         (∀ s₁, s₁? = some (some s₁) →
-          c.1.1 ≤ s₁.tcur ∧ s₁.tcur ≤ s.tcur + 1 ∧
-          (∀ t, s₁.tcur < t → s₁.vR t = none)) := by
+          c.1.1 ≤ s₁.tcur ∧ s₁.tcur ≤ s.tcur + 1 ∧ (∀ t, s₁.tcur < t → s₁.vR t = none)) := by
       unfold vRecvStep1 at hmem1
       by_cases h2 : c.1.1 = s.tcur + 1
       · simp only [h2, ↓reduceIte] at hmem1
         rcases hTn : c.1.2 with _ | Tn
-        · simp only [hTn, StateT.run_pure, support_pure, Set.mem_singleton_iff,
-            Prod.mk.injEq] at hmem1
-          rcases hmem1 with ⟨rfl, rfl⟩
-          exact ⟨Nat.le_add_right _ _, Nat.le_add_right _ _, rfl, fun _ h => by cases h⟩
-        · simp only [hTn] at hmem1
-          rw [StateT.run_bind, mem_support_bind_iff] at hmem1
+        · supp_norm [hTn]; exact ⟨by bound_solve, by bound_solve, fun _ => trivial⟩
+        · simp only [hTn, StateT.run_bind, mem_support_bind_iff] at hmem1
           obtain ⟨⟨srRes, h₁'⟩, hsr, hmem1⟩ := hmem1
-          have hPres := fsStartRecv_preserve cka prng fs Δcka mo j ctx P
-            (s.tcur + 1) s.γ s.root Tn h (srRes, h₁') hsr
+          have hP := fsStartRecv_post cka prng fs Δcka mo j ctx P (s.tcur + 1) s.γ s.root Tn h _ hsr
           rcases srRes with _ | _ | ⟨γ', σ', rs⟩
-          · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem1
-            rcases hmem1 with ⟨rfl, rfl⟩
-            exact ⟨hPres.1, hPres.2.1, hPres.2.2, fun _ h => by cases h⟩
-          · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem1
-            rcases hmem1 with ⟨rfl, rfl⟩
-            exact ⟨hPres.1, hPres.2.1, hPres.2.2, fun _ h => by cases h⟩
-          · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem1
-            rcases hmem1 with ⟨rfl, rfl⟩
-            refine ⟨hPres.1, hPres.2.1, hPres.2.2, fun s₁ hs₁ => ?_⟩
-            cases hs₁
-            refine ⟨by omega, le_rfl, fun t ht => ?_⟩
-            dsimp only at ht ⊢
-            rw [Function.update_of_ne (by omega)]
-            exact hvR t (by omega)
-      · simp only [h2, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff,
-          Prod.mk.injEq] at hmem1
-        rcases hmem1 with ⟨rfl, rfl⟩
-        refine ⟨Nat.le_add_right _ _, Nat.le_add_right _ _, rfl, fun s₁ hs₁ => ?_⟩
-        cases hs₁
-        exact ⟨by omega, Nat.le_succ _, hvR⟩
+          · supp_norm; exact ⟨hP.1, hP.2.1, hP.2.2.1, fun _ => trivial⟩
+          · supp_norm; exact ⟨hP.1, hP.2.1, hP.2.2.1, fun _ => trivial⟩
+          · supp_norm
+            refine ⟨hP.1, hP.2.1, hP.2.2.1, fun s₁ hs₁ => ?_⟩
+            subst hs₁; refine ⟨by bound_solve, le_rfl, fun t ht => ?_⟩
+            dsimp only at ht ⊢; rw [Function.update_of_ne (by bound_solve)]; exact hvR t (by bound_solve)
+      · simp only [h2, ↓reduceIte] at hmem1; supp_norm; exact ⟨by bound_solve, by bound_solve,
+          fun s₁ hs₁ => by subst hs₁; exact ⟨by bound_solve, by bound_solve, hvR⟩⟩
     rcases s₁? with _ | _ | s₁
-    · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem2
-      rcases hmem2 with ⟨rfl, rfl⟩
-      exact ⟨hStep1.1, hStep1.2.1, by rw [hStep1.2.2.1], fun _ _ _ _ h => by cases h⟩
-    · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem2
-      rcases hmem2 with ⟨rfl, rfl⟩
-      exact ⟨hStep1.1, hStep1.2.1, by rw [hStep1.2.2.1], fun _ _ _ _ h => by cases h⟩
+    · supp_norm; exact ⟨hStep1.1, hStep1.2.1, hStep1.2.2.1 ▸ le_rfl, fun _ _ _ _ => trivial⟩
+    · supp_norm; exact ⟨hStep1.1, hStep1.2.1, hStep1.2.2.1 ▸ le_rfl, fun _ _ _ _ => trivial⟩
     · have hs₁ := hStep1.2.2.2 s₁ rfl
       rcases hvR1 : s₁.vR c.1.1 with _ | v
-      · simp only [hvR1, StateT.run_pure, support_pure, Set.mem_singleton_iff,
-          Prod.mk.injEq] at hmem2
-        rcases hmem2 with ⟨rfl, rfl⟩
-        exact ⟨hStep1.1, hStep1.2.1, by rw [hStep1.2.2.1], fun _ _ _ _ h => by cases h⟩
-      · simp only [hvR1] at hmem2
-        rw [StateT.run_bind, mem_support_bind_iff] at hmem2
+      · supp_norm [hvR1]; exact ⟨hStep1.1, hStep1.2.1, hStep1.2.2.1 ▸ le_rfl, fun _ _ _ _ => trivial⟩
+      · simp only [hvR1, StateT.run_bind, mem_support_bind_iff] at hmem2
         obtain ⟨⟨frRes, h₂⟩, hfr, hmem2⟩ := hmem2
-        have hPres2 := fsFsRecv_preserve cka prng fs Δcka mo j ctx P c.1.1 v
-          c.1 c.2 rec h₁ (frRes, h₂) hfr
+        have hP2 := fsFsRecv_preserve cka prng fs Δcka mo j ctx P c.1.1 v c.1 c.2 rec h₁ _ hfr
         rcases frRes with _ | _ | ⟨v', i, m⟩
-        · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem2
-          rcases hmem2 with ⟨rfl, rfl⟩
-          exact ⟨by rw [hPres2.1]; exact hStep1.1,
-            by rw [hPres2.2.1]; exact hStep1.2.1,
-            by rw [← hStep1.2.2.1]; exact hPres2.2.2,
-            fun _ _ _ _ h => by cases h⟩
-        · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem2
-          rcases hmem2 with ⟨rfl, rfl⟩
-          exact ⟨by rw [hPres2.1]; exact hStep1.1,
-            by rw [hPres2.2.1]; exact hStep1.2.1,
-            by rw [← hStep1.2.2.1]; exact hPres2.2.2,
-            fun _ _ _ _ h => by cases h⟩
-        · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem2
-          rcases hmem2 with ⟨rfl, rfl⟩
-          refine ⟨by rw [hPres2.1]; exact hStep1.1,
-            by rw [hPres2.2.1]; exact hStep1.2.1,
-            by rw [← hStep1.2.2.1]; exact hPres2.2.2,
-            fun st' t' i' m' hEq => ?_⟩
-          cases hEq
+        · supp_norm; exact ⟨hP2.1 ▸ hStep1.1, hP2.2.1 ▸ hStep1.2.1, hStep1.2.2.1 ▸ hP2.2.2, fun _ _ _ _ => trivial⟩
+        · supp_norm; exact ⟨hP2.1 ▸ hStep1.1, hP2.2.1 ▸ hStep1.2.1, hStep1.2.2.1 ▸ hP2.2.2, fun _ _ _ _ => trivial⟩
+        · supp_norm
+          refine ⟨hP2.1 ▸ hStep1.1, hP2.2.1 ▸ hStep1.2.1, hStep1.2.2.1 ▸ hP2.2.2, fun st' t' i' m' hEq => ?_⟩
+          rcases hEq with ⟨rfl, rfl, rfl, rfl⟩
           refine ⟨hs₁.2.1, fun t ht => ?_⟩
-          dsimp only at ht ⊢
-          rw [Function.update_of_ne (by omega)]
-          exact hs₁.2.2 t ht
+          dsimp only; rw [Function.update_of_ne (by bound_solve)]; exact hs₁.2.2 t ht
 
 theorem epMgmt_st_eq {St Msg C : Type} {Δ qep : ℕ} {s s₁ : SM.GameState St Msg C}
-    {P : Party} {bad : Bool} (h : s.epMgmt Δ qep P bad = some s₁) :
-    s₁.st = s.st := by
+    {P : Party} {bad : Bool} (h : s.epMgmt Δ qep P bad = some s₁) : s₁.st = s.st := by
   unfold SM.GameState.epMgmt at h
-  by_cases h1 : P.sendsIn (s.epoch P + 1)
-  · by_cases h2 : qep < s.epoch P + 1
-    · simp [h1, h2] at h
-    · simp only [h1, h2, ↓reduceIte, Option.some.injEq] at h
-      subst h
-      by_cases h3 : (bad && !(s.safeCh Δ P)) = true <;> simp [h3, SM.GameState.leak]
-  · by_cases h2 : qep < s.epoch P
-    · simp [h1, h2] at h
-    · simp only [h1, Bool.false_eq_true, h2, ↓reduceIte, Option.some.injEq] at h
-      subst h; rfl
+  split_ifs at h with h1 h2 h3 <;> try (cases h; rfl)
 
 theorem commitE_fs_eq [DecidableEq T] [DecidableEq I] [DecidableEq E]
     [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (Δcka : ℕ) (mo : Mode) (j : ℕ)
-    (es : EState (VP Γ T RSt (Option SS) (Option RS)) M (Header T × E)
-      (FSState T RSt K I SS RS E))
-    (s : Ctx Γ T RSt (Option SS) (Option RS) M E) (P : Party)
-    (old new : VP Γ T RSt (Option SS) (Option RS)) (pos : Pos) :
+    (cka : CKAS) (prng : PRNGS) (fs : FSS) (Δcka : ℕ) (mo : Mode) (j : ℕ)
+    (es : ES1) (s : Ctx1) (P : Party) (old new : VP1) (pos : Pos) :
     (commitE (hooksFS cka prng fs Δcka mo j) s P old new pos).run es =
-      pure (some { s.accept P new pos with st := Function.update (s.accept P new pos).st P new },
-        es) := by
-  unfold commitE
-  simp only [pure_bind, run_liftH_bind, hooksFS, StateT.run_pure]
+      pure (some { s.accept P new pos with st := Function.update (s.accept P new pos).st P new }, es) := by
+  unfold commitE; simp only [pure_bind, run_liftH_bind, hooksFS, StateT.run_pure]
+
+theorem FSEngineInv.step_same_st {L B q : ℕ} {es es' : ES1}
+    (hInv : FSEngineInv L B (q + 1) es) (hSm : SMEngineInv L B q es'.g)
+    (ht : es'.h.table.length ≤ es.h.table.length + 1)
+    (hs : es'.h.sessions.length ≤ es.h.sessions.length + 1)
+    (hfs : es'.h.fsTrans.length ≤ es.h.fsTrans.length + 1)
+    (hst : es'.g.st = es.g.st) : FSEngineInv L B q es' := by
+  have hQ := hInv.mono (Nat.le_succ q)
+  refine ⟨hSm, by have := hInv.table_le; bound_solve, by have := hInv.sessions_le; bound_solve,
+    by have := hInv.fsTrans_le; bound_solve, fun Q => by rw [hst]; exact hQ.tcur_le Q,
+    fun Q t hlt => by rw [hst] at hlt ⊢; exact hQ.vR_none_of_gt Q t hlt⟩
+
+private theorem FSEngineInv.step_upd_st {L B q : ℕ} {P : Party} {st' : VP1} {es es' : ES1}
+    (hInv : FSEngineInv L B (q + 1) es) (hSm : SMEngineInv L B q es'.g)
+    (ht : es'.h.table.length ≤ es.h.table.length + 1)
+    (hs : es'.h.sessions.length ≤ es.h.sessions.length + 1)
+    (hfs : es'.h.fsTrans.length ≤ es.h.fsTrans.length + 1)
+    (hst : es'.g.st = Function.update es.g.st P st')
+    (htcur : st'.tcur ≤ (es.g.st P).tcur + 1)
+    (hvR : ∀ t, st'.tcur < t → st'.vR t = none) : FSEngineInv L B q es' := by
+  have hQ := hInv.mono (Nat.le_succ q)
+  refine ⟨hSm, by have := hInv.table_le; bound_solve, by have := hInv.sessions_le; bound_solve,
+    by have := hInv.fsTrans_le; bound_solve, fun Q => ?_, fun Q t hlt => ?_⟩
+  · rw [hst]; by_cases hQP : Q = P
+    · subst hQP; rw [Function.update_self]; have := hInv.tcur_le Q; bound_solve
+    · rw [Function.update_of_ne hQP]; exact hQ.tcur_le Q
+  · rw [hst] at hlt ⊢; by_cases hQP : Q = P
+    · subst hQP; rw [Function.update_self] at hlt ⊢; exact hvR t hlt
+    · rw [Function.update_of_ne hQP] at hlt ⊢; exact hQ.vR_none_of_gt Q t hlt
+
+private theorem vSend_post_fs_inv [DecidableEq T] [DecidableEq I] [DecidableEq E] [Inhabited E]
+    [SampleableType CCoins] [SampleableType I] [SampleableType K]
+    (cka : CKAS) (prng : PRNGS) (fs : FSS) {L B q : ℕ} (Δcka : ℕ) (mo : Mode) (j : ℕ)
+    (es : ES1) (s₁ : Ctx1) (P : Party) (m : M) (pair : Option (M × M)) (r : Option CCoins)
+    (hInv : FSEngineInv L B (q + 1) es) (hSt₁ : s₁.st = es.g.st)
+    {es' : ES1} (hSm : SMEngineInv L B q es'.g) {vsRes : Option (VP1 × (Header T × E))} {h' : FS1}
+    (hvs : (vsRes, h') ∈ support ((vSend (hooksFS cka prng fs Δcka mo j) s₁ P (s₁.st P) m pair r).run es.h))
+    (hPost : (vsRes = none ∧ es'.g.st = es.g.st ∧ es'.h = h') ∨
+      ∃ st' c, vsRes = some (st', c) ∧ es'.g.st = Function.update es.g.st P st' ∧ es'.h = h') :
+    FSEngineInv L B q es' := by
+  have hP := vSend_fs_preserve cka prng fs Δcka mo j s₁ P (s₁.st P) m pair r es.h _ hvs
+  rcases hPost with ⟨_, hst, hh⟩ | ⟨st', c, hEq, hst, hh⟩
+  · exact hInv.step_same_st hSm (hh ▸ hP.1) (hh ▸ hP.2.1) (hh ▸ hP.2.2.1) hst
+  · have hst' := hP.2.2.2 st' c hEq; rw [hSt₁] at hst'
+    exact hInv.step_upd_st hSm (hh ▸ hP.1) (hh ▸ hP.2.1) (hh ▸ hP.2.2.1) hst hst'.2.1
+      (fun t ht => by rw [hst'.2.2]; exact hInv.vR_none_of_gt P t (Nat.lt_of_le_of_lt hst'.1 ht))
 
 theorem transmitE_fs_inv [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E]
     [Inhabited E] [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    {L B q Δ qep : ℕ} (π : Policy) (Δcka : ℕ) (mo : Mode) (j : ℕ)
-    (es : EState (VP Γ T RSt (Option SS) (Option RS)) M (Header T × E)
-      (FSState T RSt K I SS RS E))
-    (arg : Party × M × Option CCoins)
+    (cka : CKAS) (prng : PRNGS) (fs : FSS) {L B q Δ qep : ℕ} (π : Policy)
+    (Δcka : ℕ) (mo : Mode) (j : ℕ) (es : ES1) (arg : Party × M × Option CCoins)
     (hInv : FSEngineInv L B (q + 1) es) :
     ∀ res ∈ support ((transmitE (hooksFS cka prng fs Δcka mo j) Δ qep π arg).run es),
       FSEngineInv L B q res.2 := by
-  rcases arg with ⟨P, m, r⟩
-  intro ⟨out, es'⟩ hmem
-  have hInvQ : FSEngineInv L B q es := hInv.mono (Nat.le_succ q)
-  have hSm := transmitE_inv (hooksFS cka prng fs Δcka mo j) π es (P, m, r) hInv.sm
-    (out, es') hmem
-  unfold transmitE abortE at hmem
-  simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
+  rcases arg with ⟨P, m, r⟩; intro ⟨out, es'⟩ hmem
+  have hSm := transmitE_inv (hooksFS cka prng fs Δcka mo j) π es (P, m, r) hInv.sm _ hmem
+  unfold transmitE abortE at hmem; simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
   by_cases hab : (es.abort || es.g.win)
-  · simp only [hab, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff,
-      Prod.mk.injEq] at hmem
-    rcases hmem with ⟨_, rfl⟩; exact hInvQ
+  · supp_norm [hab]; exact hInv.mono (Nat.le_succ q)
   · simp only [hab, Bool.false_eq_true, ↓reduceIte] at hmem
     rcases hep : es.g.epMgmt Δ qep P r.isSome with _ | s₁
-    · simp only [hep, StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-      rcases hmem with ⟨_, rfl⟩; exact hInvQ
+    · supp_norm [hep]; exact hInv.mono (Nat.le_succ q)
     · simp only [hep] at hmem
       by_cases hdoom : π.leakDoom es.g s₁
-      · simp only [hdoom, ↓reduceIte, StateT.run_bind, StateT.run_modify, StateT.run_pure,
-          pure_bind, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-        rcases hmem with ⟨_, rfl⟩
-        exact ⟨hSm, hInvQ.table_le, hInvQ.sessions_le, hInvQ.fsTrans_le,
-          hInvQ.tcur_le, hInvQ.vR_none_of_gt⟩
-      · simp only [hdoom, Bool.false_eq_true, ↓reduceIte] at hmem
-        rw [run_liftH_bind, mem_support_bind_iff] at hmem
+      · supp_norm [hdoom]
+        exact hInv.step_same_st hSm (Nat.le_succ _) (Nat.le_succ _) (Nat.le_succ _) rfl
+      · simp only [hdoom, Bool.false_eq_true, ↓reduceIte, run_liftH_bind, mem_support_bind_iff] at hmem
         obtain ⟨⟨vsRes, h'⟩, hvs, hmem⟩ := hmem
-        have hPres := vSend_fs_preserve cka prng fs Δcka mo j s₁ P (s₁.st P) m none r es.h
-          (vsRes, h') hvs
-        dsimp only at hPres
-        have hSt₁ : s₁.st = es.g.st := epMgmt_st_eq hep
+        refine vSend_post_fs_inv cka prng fs Δcka mo j es s₁ P m none r hInv (epMgmt_st_eq hep) hSm hvs ?_
         rcases vsRes with _ | ⟨st', c⟩
-        · simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind,
-            support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
+        · supp_norm; exact Or.inl trivial
+        · simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind, support_pure,
+            Set.mem_singleton_iff, Prod.mk.injEq] at hmem
           rcases hmem with ⟨_, rfl⟩
-          exact ⟨hSm,
-            by dsimp only; have := hInv.table_le; have := hPres.1; omega,
-            by dsimp only; have := hInv.sessions_le; have := hPres.2.1; omega,
-            by dsimp only; have := hInv.fsTrans_le; have := hPres.2.2.1; omega,
-            hInvQ.tcur_le, hInvQ.vR_none_of_gt⟩
-        · simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind,
-            support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-          rcases hmem with ⟨_, rfl⟩
-          have hst' := hPres.2.2.2 st' c rfl
-          rw [hSt₁] at hst'
-          refine ⟨hSm,
-            by dsimp only; have := hInv.table_le; have := hPres.1; omega,
-            by dsimp only; have := hInv.sessions_le; have := hPres.2.1; omega,
-            by dsimp only; have := hInv.fsTrans_le; have := hPres.2.2.1; omega,
-            fun Q => ?_, fun Q t ht => ?_⟩
-          · dsimp only [SM.GameState.record]
-            rw [hSt₁]
-            by_cases hQ : Q = P
-            · subst hQ; rw [Function.update_self]
-              have := hInv.tcur_le Q; have := hst'.2.1; omega
-            · rw [Function.update_of_ne hQ]; exact hInvQ.tcur_le Q
-          · dsimp only [SM.GameState.record] at ht ⊢
-            rw [hSt₁] at ht ⊢
-            by_cases hQ : Q = P
-            · subst hQ; rw [Function.update_self] at ht ⊢
-              rw [hst'.2.2]
-              exact hInv.vR_none_of_gt Q t (by have := hst'.1; omega)
-            · rw [Function.update_of_ne hQ] at ht ⊢
-              exact hInv.vR_none_of_gt Q t ht
+          exact Or.inr ⟨st', c, rfl, by simp [SM.GameState.record, epMgmt_st_eq hep], rfl⟩
 
 theorem challE_fs_inv [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E]
     [Inhabited E] [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    {L B q Δ qep : ℕ} (cfg : Config M) (π : Policy) (Δcka : ℕ) (mo : Mode) (j : ℕ)
-    (es : EState (VP Γ T RSt (Option SS) (Option RS)) M (Header T × E)
-      (FSState T RSt K I SS RS E))
-    (arg : Party × M × M × Option CCoins)
+    (cka : CKAS) (prng : PRNGS) (fs : FSS) {L B q Δ qep : ℕ} (cfg : Config M) (π : Policy)
+    (Δcka : ℕ) (mo : Mode) (j : ℕ) (es : ES1) (arg : Party × M × M × Option CCoins)
     (hInv : FSEngineInv L B (q + 1) es) :
     ∀ res ∈ support ((challE (hooksFS cka prng fs Δcka mo j) Δ qep cfg π arg).run es),
       FSEngineInv L B q res.2 := by
-  rcases arg with ⟨P, m₀, m₁, r⟩
-  intro ⟨out, es'⟩ hmem
-  have hInvQ : FSEngineInv L B q es := hInv.mono (Nat.le_succ q)
-  have hSm := challE_inv (hooksFS cka prng fs Δcka mo j) cfg π es (P, m₀, m₁, r) hInv.sm
-    (out, es') hmem
-  unfold challE abortE at hmem
-  simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
+  rcases arg with ⟨P, m₀, m₁, r⟩; intro ⟨out, es'⟩ hmem
+  have hSm := challE_inv (hooksFS cka prng fs Δcka mo j) cfg π es (P, m₀, m₁, r) hInv.sm _ hmem
+  unfold challE abortE at hmem; simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
   by_cases hab : (es.abort || es.g.win)
-  · simp only [hab, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff,
-      Prod.mk.injEq] at hmem
-    rcases hmem with ⟨_, rfl⟩; exact hInvQ
+  · supp_norm [hab]; exact hInv.mono (Nat.le_succ q)
   · simp only [hab, Bool.false_eq_true, ↓reduceIte] at hmem
     rcases hep : es.g.epMgmt Δ qep P r.isSome with _ | s₁
-    · simp only [hep, StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-      rcases hmem with ⟨_, rfl⟩; exact hInvQ
+    · supp_norm [hep]; exact hInv.mono (Nat.le_succ q)
     · simp only [hep] at hmem
       by_cases hch : (!(s₁.safeCh Δ P) || !(cfg.challAllowedIn (s₁.epoch P)))
-      · simp only [hch, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff,
-          Prod.mk.injEq] at hmem
-        rcases hmem with ⟨_, rfl⟩; exact hInvQ
+      · supp_norm [hch]; exact hInv.mono (Nat.le_succ q)
       · simp only [hch, Bool.false_eq_true, ↓reduceIte] at hmem
         by_cases hdoom : π.leakDoom es.g s₁
-        · simp only [hdoom, ↓reduceIte, StateT.run_bind, StateT.run_modify, StateT.run_pure,
-            pure_bind, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-          rcases hmem with ⟨_, rfl⟩
-          exact ⟨hSm, hInvQ.table_le, hInvQ.sessions_le, hInvQ.fsTrans_le,
-            hInvQ.tcur_le, hInvQ.vR_none_of_gt⟩
-        · simp only [hdoom, Bool.false_eq_true, ↓reduceIte] at hmem
-          rw [run_liftH_bind, mem_support_bind_iff] at hmem
+        · supp_norm [hdoom]
+          exact hInv.step_same_st hSm (Nat.le_succ _) (Nat.le_succ _) (Nat.le_succ _) rfl
+        · simp only [hdoom, Bool.false_eq_true, ↓reduceIte, run_liftH_bind, mem_support_bind_iff] at hmem
           obtain ⟨⟨vsRes, h'⟩, hvs, hmem⟩ := hmem
-          have hPres := vSend_fs_preserve cka prng fs Δcka mo j s₁ P (s₁.st P) _
-            (some (m₀, m₁)) r es.h (vsRes, h') hvs
-          dsimp only at hPres
-          have hSt₁ : s₁.st = es.g.st := epMgmt_st_eq hep
+          refine vSend_post_fs_inv cka prng fs Δcka mo j es s₁ P
+            ((cfg.challMsg (s₁.epoch P)).getD (if es.g.b then m₁ else m₀))
+            (some (m₀, m₁)) r hInv (epMgmt_st_eq hep) hSm hvs ?_
           rcases vsRes with _ | ⟨st', c⟩
-          · simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind,
-              support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
+          · supp_norm; exact Or.inl trivial
+          · simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind, support_pure,
+              Set.mem_singleton_iff, Prod.mk.injEq] at hmem
             rcases hmem with ⟨_, rfl⟩
-            exact ⟨hSm,
-              by dsimp only; have := hInv.table_le; have := hPres.1; omega,
-              by dsimp only; have := hInv.sessions_le; have := hPres.2.1; omega,
-              by dsimp only; have := hInv.fsTrans_le; have := hPres.2.2.1; omega,
-              hInvQ.tcur_le, hInvQ.vR_none_of_gt⟩
-          · simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind,
-              support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-            rcases hmem with ⟨_, rfl⟩
-            have hst' := hPres.2.2.2 st' c rfl
-            rw [hSt₁] at hst'
-            refine ⟨hSm,
-              by dsimp only; have := hInv.table_le; have := hPres.1; omega,
-              by dsimp only; have := hInv.sessions_le; have := hPres.2.1; omega,
-              by dsimp only; have := hInv.fsTrans_le; have := hPres.2.2.1; omega,
-              fun Q => ?_, fun Q t ht => ?_⟩
-            · dsimp only [SM.GameState.record]
-              rw [hSt₁]
-              by_cases hQ : Q = P
-              · subst hQ; rw [Function.update_self]
-                have := hInv.tcur_le Q; have := hst'.2.1; omega
-              · rw [Function.update_of_ne hQ]; exact hInvQ.tcur_le Q
-            · dsimp only [SM.GameState.record] at ht ⊢
-              rw [hSt₁] at ht ⊢
-              by_cases hQ : Q = P
-              · subst hQ; rw [Function.update_self] at ht ⊢
-                rw [hst'.2.2]
-                exact hInv.vR_none_of_gt Q t (by have := hst'.1; omega)
-              · rw [Function.update_of_ne hQ] at ht ⊢
-                exact hInv.vR_none_of_gt Q t ht
+            exact Or.inr ⟨st', c, rfl, by simp [SM.GameState.record, epMgmt_st_eq hep], rfl⟩
 
 theorem deliverE_fs_inv [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E]
     [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    {L B q maxSkip : ℕ} (cfg : Config M) (Δcka : ℕ) (mo : Mode) (j : ℕ)
-    (es : EState (VP Γ T RSt (Option SS) (Option RS)) M (Header T × E)
-      (FSState T RSt K I SS RS E))
-    (arg : Party × (Header T × E))
+    (cka : CKAS) (prng : PRNGS) (fs : FSS) {L B q maxSkip : ℕ} (cfg : Config M)
+    (Δcka : ℕ) (mo : Mode) (j : ℕ) (es : ES1) (arg : Party × (Header T × E))
     (hInv : FSEngineInv L B (q + 1) es) :
     ∀ res ∈ support ((deliverE (hooksFS cka prng fs Δcka mo j) maxSkip cfg arg).run es),
       FSEngineInv L B q res.2 := by
-  rcases arg with ⟨P, c⟩
-  intro ⟨out, es'⟩ hmem
-  have hInvQ : FSEngineInv L B q es := hInv.mono (Nat.le_succ q)
-  have hSm := deliverE_inv (hooksFS cka prng fs Δcka mo j) cfg es (P, c) hInv.sm
-    (out, es') hmem
-  unfold deliverE abortE at hmem
-  simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
+  rcases arg with ⟨P, c⟩; intro ⟨out, es'⟩ hmem
+  have hSm := deliverE_inv (hooksFS cka prng fs Δcka mo j) cfg es (P, c) hInv.sm _ hmem
+  unfold deliverE abortE at hmem; simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
   by_cases hab : (es.abort || es.g.win)
-  · simp only [hab, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff,
-      Prod.mk.injEq] at hmem
-    rcases hmem with ⟨_, rfl⟩; exact hInvQ
+  · supp_norm [hab]; exact hInv.mono (Nat.le_succ q)
   · simp only [hab, Bool.false_eq_true, ↓reduceIte] at hmem
     rcases htr : es.g.inTransit P.other c with _ | r
-    · simp only [htr, StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-      rcases hmem with ⟨_, rfl⟩; exact hInvQ
-    · simp only [htr] at hmem
-      rw [run_liftH_bind, mem_support_bind_iff] at hmem
+    · supp_norm [htr]; exact hInv.mono (Nat.le_succ q)
+    · simp only [htr, run_liftH_bind, mem_support_bind_iff] at hmem
       obtain ⟨⟨vrRes, h'⟩, hvr, hmem⟩ := hmem
-      have hPres := vRecv_fs_preserve cka prng fs Δcka mo j es.g P (es.g.st P) c (some r) es.h
-        (hInv.vR_none_of_gt P) (vrRes, h') hvr
-      dsimp only at hPres
+      have hP := vRecv_fs_preserve cka prng fs Δcka mo j es.g P (es.g.st P) c (some r) es.h
+        (hInv.vR_none_of_gt P) _ hvr
+      have hfs : h'.fsTrans.length ≤ es.h.fsTrans.length + 1 := hP.2.2.1.trans (Nat.le_succ _)
       rcases vrRes with _ | _ | ⟨st', t', i', m'⟩
-      · simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind,
-          support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-        rcases hmem with ⟨_, rfl⟩
-        exact ⟨hSm,
-          by dsimp only; have := hInv.table_le; have := hPres.1; omega,
-          by dsimp only; have := hInv.sessions_le; have := hPres.2.1; omega,
-          by dsimp only; have := hInv.fsTrans_le; have := hPres.2.2.1; omega,
-          hInvQ.tcur_le, hInvQ.vR_none_of_gt⟩
-      · by_cases hmust : (cfg.deliverWin && es.g.mustBeCorrect maxSkip P r)
-        · simp only [hmust, ↓reduceIte, StateT.run_bind, StateT.run_modify, StateT.run_pure,
-            pure_bind, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-          rcases hmem with ⟨_, rfl⟩
-          exact ⟨hSm,
-            by dsimp only; have := hInv.table_le; have := hPres.1; omega,
-            by dsimp only; have := hInv.sessions_le; have := hPres.2.1; omega,
-            by dsimp only; have := hInv.fsTrans_le; have := hPres.2.2.1; omega,
-            hInvQ.tcur_le, hInvQ.vR_none_of_gt⟩
-        · simp only [hmust, Bool.false_eq_true, ↓reduceIte, StateT.run_pure,
-            support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-          rcases hmem with ⟨_, rfl⟩
-          exact ⟨hSm,
-            by dsimp only; have := hInv.table_le; have := hPres.1; omega,
-            by dsimp only; have := hInv.sessions_le; have := hPres.2.1; omega,
-            by dsimp only; have := hInv.fsTrans_le; have := hPres.2.2.1; omega,
-            hInvQ.tcur_le, hInvQ.vR_none_of_gt⟩
-      · simp only [StateT.run_bind, commitE_fs_eq, pure_bind, StateT.run_modify,
-          StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-        rcases hmem with ⟨_, rfl⟩
-        have hst' := hPres.2.2.2 st' t' i' m' rfl
-        refine ⟨hSm,
-          by dsimp only; have := hInv.table_le; have := hPres.1; omega,
-          by dsimp only; have := hInv.sessions_le; have := hPres.2.1; omega,
-          by dsimp only; have := hInv.fsTrans_le; have := hPres.2.2.1; omega,
-          fun Q => ?_, fun Q t ht => ?_⟩
-        · split_ifs <;> dsimp only [SM.GameState.accept]
-          · by_cases hQ : Q = P
-            · subst hQ; simp only [Function.update_self]
-              have := hInv.tcur_le Q; have := hst'.1; omega
-            · simp only [Function.update_of_ne hQ]; exact hInvQ.tcur_le Q
-          · by_cases hQ : Q = P
-            · subst hQ; simp only [Function.update_self]
-              have := hInv.tcur_le Q; have := hst'.1; omega
-            · simp only [Function.update_of_ne hQ]; exact hInvQ.tcur_le Q
-        · split_ifs at ht ⊢ <;> dsimp only [SM.GameState.accept] at ht ⊢
-          · by_cases hQ : Q = P
-            · subst hQ; simp only [Function.update_self] at ht ⊢; exact hst'.2 t ht
-            · simp only [Function.update_of_ne hQ] at ht ⊢; exact hInv.vR_none_of_gt Q t ht
-          · by_cases hQ : Q = P
-            · subst hQ; simp only [Function.update_self] at ht ⊢; exact hst'.2 t ht
-            · simp only [Function.update_of_ne hQ] at ht ⊢; exact hInv.vR_none_of_gt Q t ht
+      · supp_norm; exact hInv.step_same_st hSm hP.1 hP.2.1 hfs rfl
+      · split_ifs at hmem <;> (supp_norm; exact hInv.step_same_st hSm hP.1 hP.2.1 hfs rfl)
+      · supp_norm [commitE_fs_eq]
+        have hst' := hP.2.2.2 st' t' i' m' ⟨rfl, rfl, rfl, rfl⟩
+        exact hInv.step_upd_st hSm hP.1 hP.2.1 hfs
+          (by split_ifs <;> simp [SM.GameState.accept, SM.GameState.delete]) hst'.1 hst'.2
 
 theorem injectE_fs_inv [DecidableEq T] [DecidableEq I] [DecidableEq E]
     [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    {L B q Δ qep : ℕ} (cfg : Config M) (Δcka : ℕ) (mo : Mode) (j : ℕ)
-    (es : EState (VP Γ T RSt (Option SS) (Option RS)) M (Header T × E)
-      (FSState T RSt K I SS RS E))
-    (arg : Party × (Header T × E))
+    (cka : CKAS) (prng : PRNGS) (fs : FSS) {L B q Δ qep : ℕ} (cfg : Config M)
+    (Δcka : ℕ) (mo : Mode) (j : ℕ) (es : ES1) (arg : Party × (Header T × E))
     (hInv : FSEngineInv L B (q + 1) es) :
     ∀ res ∈ support ((injectE (hooksFS cka prng fs Δcka mo j) Δ qep cfg arg).run es),
       FSEngineInv L B q res.2 := by
-  rcases arg with ⟨P, c⟩
-  intro ⟨out, es'⟩ hmem
-  have hInvQ : FSEngineInv L B q es := hInv.mono (Nat.le_succ q)
-  have hSm := injectE_inv (hooksFS cka prng fs Δcka mo j) cfg es (P, c) hInv.sm
-    (out, es') hmem
-  unfold injectE abortE at hmem
-  simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
+  rcases arg with ⟨P, c⟩; intro ⟨out, es'⟩ hmem
+  have hSm := injectE_inv (hooksFS cka prng fs Δcka mo j) cfg es (P, c) hInv.sm _ hmem
+  unfold injectE abortE at hmem; simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
   by_cases href : (es.abort || es.g.win || (es.g.inTransit P.other c).isSome || !(es.g.safeInj Δ))
-  · simp only [href, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff,
-      Prod.mk.injEq] at hmem
-    rcases hmem with ⟨_, rfl⟩; exact hInvQ
-  · simp only [href, Bool.false_eq_true, ↓reduceIte] at hmem
-    rw [run_liftH_bind, mem_support_bind_iff] at hmem
+  · supp_norm [href]; exact hInv.mono (Nat.le_succ q)
+  · simp only [href, Bool.false_eq_true, ↓reduceIte, run_liftH_bind, mem_support_bind_iff] at hmem
     obtain ⟨⟨vrRes, h'⟩, hvr, hmem⟩ := hmem
-    have hPres := vRecv_fs_preserve cka prng fs Δcka mo j es.g P (es.g.st P) c none es.h
-      (hInv.vR_none_of_gt P) (vrRes, h') hvr
-    dsimp only at hPres
+    have hP := vRecv_fs_preserve cka prng fs Δcka mo j es.g P (es.g.st P) c none es.h
+      (hInv.vR_none_of_gt P) _ hvr
+    have hfs : h'.fsTrans.length ≤ es.h.fsTrans.length + 1 := hP.2.2.1.trans (Nat.le_succ _)
     rcases vrRes with _ | _ | ⟨st', t', i', m'⟩
-    · simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind,
-        support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-      rcases hmem with ⟨_, rfl⟩
-      exact ⟨hSm,
-        by dsimp only; have := hInv.table_le; have := hPres.1; omega,
-        by dsimp only; have := hInv.sessions_le; have := hPres.2.1; omega,
-        by dsimp only; have := hInv.fsTrans_le; have := hPres.2.2.1; omega,
-        hInvQ.tcur_le, hInvQ.vR_none_of_gt⟩
-    · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-      rcases hmem with ⟨_, rfl⟩
-      exact ⟨hSm,
-        by dsimp only; have := hInv.table_le; have := hPres.1; omega,
-        by dsimp only; have := hInv.sessions_le; have := hPres.2.1; omega,
-        by dsimp only; have := hInv.fsTrans_le; have := hPres.2.2.1; omega,
-        hInvQ.tcur_le, hInvQ.vR_none_of_gt⟩
+    · supp_norm; exact hInv.step_same_st hSm hP.1 hP.2.1 hfs rfl
+    · supp_norm; exact hInv.step_same_st hSm hP.1 hP.2.1 hfs rfl
     · by_cases hqep : qep + 1 < t'
-      · simp only [hqep, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff,
-          Prod.mk.injEq] at hmem
-        rcases hmem with ⟨_, rfl⟩
-        exact ⟨hSm,
-          by dsimp only; have := hInv.table_le; have := hPres.1; omega,
-          by dsimp only; have := hInv.sessions_le; have := hPres.2.1; omega,
-          by dsimp only; have := hInv.fsTrans_le; have := hPres.2.2.1; omega,
-          hInvQ.tcur_le, hInvQ.vR_none_of_gt⟩
+      · supp_norm [hqep]; exact hInv.step_same_st hSm hP.1 hP.2.1 hfs rfl
       · simp only [hqep, ↓reduceIte] at hmem
         by_cases htriv : es.g.trivial Δ ⟨P.other, t', i'⟩
-        · simp only [htriv, ↓reduceIte, StateT.run_bind, commitE_fs_eq, pure_bind,
-            StateT.run_modify, StateT.run_pure, support_pure, Set.mem_singleton_iff,
-            Prod.mk.injEq] at hmem
-          rcases hmem with ⟨_, rfl⟩
-          have hst' := hPres.2.2.2 st' t' i' m' rfl
-          refine ⟨hSm,
-            by dsimp only; have := hInv.table_le; have := hPres.1; omega,
-            by dsimp only; have := hInv.sessions_le; have := hPres.2.1; omega,
-            by dsimp only; have := hInv.fsTrans_le; have := hPres.2.2.1; omega,
-            fun Q => ?_, fun Q t ht => ?_⟩
-          · dsimp only [SM.GameState.accept]
-            by_cases hQ : Q = P
-            · subst hQ; simp only [Function.update_self]
-              have := hInv.tcur_le Q; have := hst'.1; omega
-            · simp only [Function.update_of_ne hQ]; exact hInvQ.tcur_le Q
-          · dsimp only [SM.GameState.accept] at ht ⊢
-            by_cases hQ : Q = P
-            · subst hQ; simp only [Function.update_self] at ht ⊢; exact hst'.2 t ht
-            · simp only [Function.update_of_ne hQ] at ht ⊢; exact hInv.vR_none_of_gt Q t ht
+        · supp_norm [htriv, commitE_fs_eq]
+          have hst' := hP.2.2.2 st' t' i' m' ⟨rfl, rfl, rfl, rfl⟩
+          exact hInv.step_upd_st hSm hP.1 hP.2.1 hfs
+            (by simp [SM.GameState.accept, SM.GameState.delete]) hst'.1 hst'.2
         · simp only [htriv, Bool.false_eq_true, ↓reduceIte] at hmem
-          by_cases hf : cfg.injectFull t'
-          · simp only [hf, ↓reduceIte, StateT.run_bind, StateT.run_modify, StateT.run_pure,
-              pure_bind, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-            rcases hmem with ⟨_, rfl⟩
-            exact ⟨hSm,
-              by dsimp only; have := hInv.table_le; have := hPres.1; omega,
-              by dsimp only; have := hInv.sessions_le; have := hPres.2.1; omega,
-              by dsimp only; have := hInv.fsTrans_le; have := hPres.2.2.1; omega,
-              hInvQ.tcur_le, hInvQ.vR_none_of_gt⟩
-          · simp only [hf, Bool.false_eq_true, ↓reduceIte, StateT.run_pure,
-              support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-            rcases hmem with ⟨_, rfl⟩
-            exact ⟨hSm,
-              by dsimp only; have := hInv.table_le; have := hPres.1; omega,
-              by dsimp only; have := hInv.sessions_le; have := hPres.2.1; omega,
-              by dsimp only; have := hInv.fsTrans_le; have := hPres.2.2.1; omega,
-              hInvQ.tcur_le, hInvQ.vR_none_of_gt⟩
+          split_ifs at hmem <;> (supp_norm; exact hInv.step_same_st hSm hP.1 hP.2.1 hfs rfl)
 
-theorem corrE_fs_inv [DecidableEq T] [DecidableEq I] [DecidableEq E]
+private theorem corrE_fs_inv [DecidableEq T] [DecidableEq I] [DecidableEq E]
     [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    {L B q : ℕ} (π : Policy) (Δcka : ℕ) (mo : Mode) (j : ℕ)
-    (es : EState (VP Γ T RSt (Option SS) (Option RS)) M (Header T × E)
-      (FSState T RSt K I SS RS E))
-    (P : Party)
-    (hInv : FSEngineInv L B (q + 1) es) :
+    (cka : CKAS) (prng : PRNGS) (fs : FSS) {L B q : ℕ} (π : Policy)
+    (Δcka : ℕ) (mo : Mode) (j : ℕ) (es : ES1) (P : Party) (hInv : FSEngineInv L B (q + 1) es) :
     ∀ res ∈ support ((corrE (hooksFS cka prng fs Δcka mo j) π P).run es),
       FSEngineInv L B q res.2 := by
   intro ⟨out, es'⟩ hmem
-  have hInvQ : FSEngineInv L B q es := hInv.mono (Nat.le_succ q)
-  have hSm := corrE_inv (hooksFS cka prng fs Δcka mo j) π es P hInv.sm
-    (out, es') hmem
-  unfold corrE abortE at hmem
-  simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
+  have hSm := corrE_inv (hooksFS cka prng fs Δcka mo j) π es P hInv.sm _ hmem
+  unfold corrE abortE at hmem; simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
   by_cases href : (es.abort || es.g.win || !(es.g.corrAllowed P))
-  · simp only [href, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff,
-      Prod.mk.injEq] at hmem
-    rcases hmem with ⟨_, rfl⟩; exact hInvQ
+  · supp_norm [href]; exact hInv.mono (Nat.le_succ q)
   · simp only [href, Bool.false_eq_true, ↓reduceIte] at hmem
     by_cases hdoom : (π.leakDoom es.g (es.g.afterCorr P) || π.corrDoom es.g P)
-    · simp only [hdoom, ↓reduceIte, StateT.run_bind, StateT.run_modify, StateT.run_pure,
-        pure_bind, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-      rcases hmem with ⟨_, rfl⟩
-      exact ⟨hSm, hInvQ.table_le, hInvQ.sessions_le, hInvQ.fsTrans_le,
-        hInvQ.tcur_le, hInvQ.vR_none_of_gt⟩
-    · simp only [hdoom, Bool.false_eq_true, ↓reduceIte] at hmem
-      rw [run_liftH_bind, mem_support_bind_iff] at hmem
+    · supp_norm [hdoom]; exact hInv.step_same_st hSm (Nat.le_succ _) (Nat.le_succ _) (Nat.le_succ _) rfl
+    · simp only [hdoom, Bool.false_eq_true, ↓reduceIte, run_liftH_bind, mem_support_bind_iff] at hmem
       obtain ⟨⟨revRes, h'⟩, hrev, hmem⟩ := hmem
-      have hPres := fsReveal_preserve cka prng fs Δcka mo j es.h es.g P (es.g.st P)
-        (revRes, h') hrev
-      rcases revRes with _ | st
-      · simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind,
-          support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-        rcases hmem with ⟨_, rfl⟩
-        exact ⟨hSm,
-          by dsimp only; rw [hPres.1]; exact hInvQ.table_le,
-          by dsimp only; rw [hPres.2.1]; exact hInvQ.sessions_le,
-          by dsimp only; rw [hPres.2.2]; exact hInvQ.fsTrans_le,
-          hInvQ.tcur_le, hInvQ.vR_none_of_gt⟩
-      · simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind,
-          support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-        rcases hmem with ⟨_, rfl⟩
-        exact ⟨hSm,
-          by dsimp only; rw [hPres.1]; exact hInvQ.table_le,
-          by dsimp only; rw [hPres.2.1]; exact hInvQ.sessions_le,
-          by dsimp only; rw [hPres.2.2]; exact hInvQ.fsTrans_le,
-          hInvQ.tcur_le, hInvQ.vR_none_of_gt⟩
+      have hP := fsReveal_preserve cka prng fs Δcka mo j es.h es.g P (es.g.st P) _ hrev
+      rcases revRes with _ | st <;>
+        (supp_norm
+         exact hInv.step_same_st hSm (hP.1 ▸ Nat.le_succ _) (hP.2.1 ▸ Nat.le_succ _)
+           (hP.2.2 ▸ Nat.le_succ _) rfl)
 
 theorem implE_fs_inv [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E]
     [Inhabited E] [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    {L B q Δ qep maxSkip : ℕ} (cfg : Config M) (π : Policy)
-    (Δcka : ℕ) (mo : Mode) (j : ℕ)
-    (es : EState (VP Γ T RSt (Option SS) (Option RS)) M (Header T × E)
-      (FSState T RSt K I SS RS E))
-    (t : (SM.spec (PartyState Γ T RSt SS RS) M CCoins (Header T × E)).Domain)
+    (cka : CKAS) (prng : PRNGS) (fs : FSS) {L B q Δ qep maxSkip : ℕ} (cfg : Config M) (π : Policy)
+    (Δcka : ℕ) (mo : Mode) (j : ℕ) (es : ES1) (t : (SMSpec1).Domain)
     (hInv : FSEngineInv L B (q + 1) es) :
     ∀ res ∈ support ((implE (hooksFS cka prng fs Δcka mo j) Δ qep maxSkip cfg π (.inr t)).run es),
       FSEngineInv L B q res.2 := by
@@ -3584,139 +2290,60 @@ theorem implE_fs_inv [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableE
   · exact injectE_fs_inv cka prng fs cfg Δcka mo j es arg hInv
   · exact corrE_fs_inv cka prng fs π Δcka mo j es P hInv
 
-/-- Multi-step simulation agreement between `handlerImpl (implEC (hooksFSC ...))` and `Engine.implE (hooksFS ...)`. -/
-theorem simulateQ_implEC_fs_eq
-    [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E] [Inhabited E]
-    [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (L B B_q Δcka qep : ℕ) (mo : Mode) (j : ℕ)
-    (hSend : ckaSend = cka.send)
-    (hRecv : ckaReceive = cka.receive)
-    (hPrngUp : prngUp = prng.up)
-    (hFsInitS : fsInitSender = fs.initSender)
-    (hFsInitR : fsInitReceiver = fs.initReceiver)
-    (hFsSend : fsSend = fs.send)
-    (heqT : eqT = (· == ·))
-    (heqI : eqI = (· == ·))
-    (heqM : eqM = (· == ·))
-    (heqE : eqE = (· == ·))
-    (hDefaultE : defaultE = default)
-    (hSampCCoins : sampCCoins = ($ᵗ CCoins : ProbComp CCoins))
-    (hSampI : sampI = ($ᵗ I : ProbComp I))
-    (hSampK : sampK = ($ᵗ K : ProbComp K))
-    (hFsRecvB : ∀ rs hdr e,
-      (fsReceive rs hdr e).map (fun (rs', i, m) => (rs', min i B, m)) =
-        fs.receive rs hdr e) :
-    ∀ {α : Type}
-      {oa : OracleComp (unifSpec + SM.spec (PartyState Γ T RSt SS RS) M CCoins (Header T × E)) α}
-      {qAdv : ℕ},
-      oa.IsQueryBoundP
-        (isGameQuery (G := SM.spec (PartyState Γ T RSt SS RS) M CCoins (Header T × E))) qAdv →
-      ∀ (es : EState (VP Γ T RSt (Option SS) (Option RS)) M (Header T × E)
-          (FSState T RSt K I SS RS E)),
-        FSEngineInv L B_q qAdv es →
-        (simulateQ
-          (handlerImpl (C := prngSMCodec KC Γ CCoins T I KR RSt K SS RS M E)
-            (implEC (hooksFSC (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-                (sampI := sampI) (sampK := sampK) L B Δcka mo j)
-              L (2 + Δcka) qep fs.maxSkip (modeCfgEC OO mo) mo.policy .v0 .v1)) oa).run
-          (esEnc vpEnc hsEnc es) =
-          (Prod.map id (esEnc vpEnc hsEnc) <$>
-            (simulateQ (implE (hooksFS cka prng fs Δcka mo j)
-              (2 + Δcka) qep fs.maxSkip mo.cfg mo.policy) oa).run es) ∧
-        ∀ res ∈ support ((simulateQ (implE (hooksFS cka prng fs Δcka mo j)
-            (2 + Δcka) qep fs.maxSkip mo.cfg mo.policy) oa).run es),
-          FSEngineInv L B_q 0 res.2 ∧ res.2.g.b = es.g.b := by
-  have hHk := hooksFSC_agrees (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-    (prngInit := prngInit) (eqM := eqM) (lam := lam) (defaultE := defaultE)
-    (sampKR := sampKR) (sampKC := sampKC)
-    cka prng fs L B Δcka mo j hSend hRecv hPrngUp hFsInitS hFsInitR hFsSend
-    heqT heqI heqE hSampCCoins hSampI hSampK hFsRecvB
-  let vpE := vpTblEnc (KC := KC) (Γ := Γ) (CCoins := CCoins) (T := T) (I := I)
-    (KR := KR) (RSt := RSt) (K := K) (SS := SS) (RS := RS) (M := M) (E := E)
-    (γvT := .base .γ) (svT := .base .sig)
-    (ssvT := .opt (.base .ss)) (rsvT := .opt (.base .rs))
-  have hVp : vpEnc = vpE := rfl
+/-- Generic multi-step simulation agreement for `handlerImpl` over any game oracle `G`. -/
+theorem simulateQ_handlerImpl_eval_generic
+    {S' : Sig} {O' : Ops S'} {ιG ιT : Type} {G : OracleSpec ιG} {T_tgt : OracleSpec ιT}
+    {I' : Iface S' T_tgt} {C : GameCodec S' G} {stT : Ty S'} {St : Type}
+    (encSt : St → stT.denote) (Inv : ℕ → St → Prop) (hMono : ∀ {q s}, Inv q s → Inv 0 s)
+    (handleComp : Comp O' I' [stT, C.Q] (.prod C.R stT))
+    (impl : QueryImpl (unifSpec + G) (StateT St (OracleComp T_tgt)))
+    (hCoinR : ∀ n s, (impl (.inl n)).run s = (fun u => (u, s)) <$> I'.fwdU n)
+    (hStepEval : ∀ m s t, Inv (m + 1) s →
+      ((fun p => (C.rdec t p.1, p.2)) <$>
+        handleComp.eval (.cons (encSt s) (.cons (C.qenc t) .nil))) =
+      Prod.map id encSt <$> (impl (.inr t)).run s)
+    (hStepInv : ∀ m s t u s₁, Inv (m + 1) s →
+      (u, s₁) ∈ support ((impl (.inr t)).run s) → Inv m s₁) :
+    ∀ {α : Type} {oa : OracleComp (unifSpec + G) α} {qAdv : ℕ},
+      oa.IsQueryBoundP (isGameQuery (G := G)) qAdv →
+      ∀ s, Inv qAdv s →
+        (simulateQ (handlerImpl (C := C) handleComp) oa).run (encSt s) =
+          (Prod.map id encSt <$> (simulateQ impl oa).run s) ∧
+        ∀ res ∈ support ((simulateQ impl oa).run s), Inv 0 res.2 := by
   intro α oa
   induction oa using OracleComp.inductionOn with
   | pure a =>
-    intro qAdv _ es hInv
-    refine ⟨by simp [simulateQ_pure, Prod.map], ?_⟩
-    intro res hmem
-    simp only [simulateQ_pure, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-    subst hmem
-    exact ⟨hInv.mono (Nat.zero_le qAdv), rfl⟩
+    intro qAdv _ s hInv
+    exact ⟨by simp [simulateQ_pure, Prod.map], fun res hmem => by supp_norm; exact hMono hInv⟩
   | query_bind q mx ih =>
-    intro qAdv hq es hInv
+    intro qAdv hq s hInv
     rw [isQueryBoundP_query_bind_iff] at hq
     rw [run_simulateQ_query_bind, run_simulateQ_query_bind]
     cases q with
     | inl n =>
-      have hCoinL :
-          ((handlerImpl (C := prngSMCodec KC Γ CCoins T I KR RSt K SS RS M E)
-            (implEC (hooksFSC (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-                (sampI := sampI) (sampK := sampK) L B Δcka mo j) L (2 + Δcka) qep fs.maxSkip
-              (modeCfgEC OO mo) mo.policy .v0 .v1)) (.inl n)).run
-            (esEnc vpEnc hsEnc es) =
-          (fun u => (u, esEnc vpEnc hsEnc es)) <$>
-            query (spec := unifSpec + FSAEAD.spec SS RS (Header T) M E) (.inl n) := by
+      have hCoinL : ((handlerImpl (C := C) handleComp) (.inl n)).run (encSt s) =
+          (fun u => (u, encSt s)) <$> I'.fwdU n := by
         simp [handlerImpl, StateT.run_lift, map_eq_bind_pure_comp]
-      have hCoinR :
-          (implE (hooksFS cka prng fs Δcka mo j) (2 + Δcka) qep fs.maxSkip
-            mo.cfg mo.policy (.inl n)).run es =
-          (fun u => (u, es)) <$>
-            query (spec := unifSpec + FSAEAD.spec SS RS (Header T) M E) (.inl n) := by
-        simp [implE, coinsE, StateT.run_lift, map_eq_bind_pure_comp]
-      rw [hCoinL, hCoinR, bind_map_left, bind_map_left, map_bind]
-      refine ⟨bind_congr fun u => (ih u (hq.2 u) es hInv).1, ?_⟩
-      intro res hmem
-      rw [mem_support_bind_iff] at hmem
-      obtain ⟨u, _, hmem⟩ := hmem
-      exact (ih u (hq.2 u) es hInv).2 res hmem
+      change ((((handlerImpl (C := C) handleComp) (.inl n)).run (encSt s)) >>= _) = _ ∧ _
+      rw [hCoinL, hCoinR n s, bind_map_left, bind_map_left, map_bind]
+      refine ⟨bind_congr fun u => (ih u (hq.2 u) s hInv).1, fun res hmem => ?_⟩
+      rw [mem_support_bind_iff] at hmem; obtain ⟨u, _, hmem⟩ := hmem
+      exact (ih u (hq.2 u) s hInv).2 res hmem
     | inr t =>
       have hpos : 0 < qAdv := hq.1.resolve_left (by simp [isGameQuery])
-      obtain ⟨m, rfl⟩ : ∃ m, qAdv = m + 1 := ⟨qAdv - 1, by omega⟩
-      have hqm : ∀ u, (mx u).IsQueryBoundP
-          (isGameQuery (G := SM.spec (PartyState Γ T RSt SS RS) M CCoins (Header T × E))) m := by
-        intro u; simpa [isGameQuery] using hq.2 u
-      have hHB : FSHBounded L es.h := hInv.toFSHBounded
-      have hStepL := rdec_implEC_eval hDefaultE hsEnc (FSHBounded L)
-        (hooksFSC (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-          (sampI := sampI) (sampK := sampK) L B Δcka mo j)
-        (hooksFSL cka prng fs L Δcka mo j) hHk
-        L (2 + Δcka) qep fs.maxSkip (modeCfgEC OO mo) mo.cfg (modeCfgEC_agrees mo)
-        heqT heqM heqE mo.policy .v0 .v1
-        (.cons (esEnc vpE hsEnc es)
-          (.cons ((ckaSMCodec KC Γ CCoins T I KR RSt K SS RS M E).qenc t) .nil))
-        es t hHB hInv.sm.toBoundedEngine (fun _ _ _ _ => trivial) rfl rfl
-      rw [implE_hooksFSL_eq cka prng fs L (2 + Δcka) qep fs.maxSkip mo.cfg mo.policy
-        Δcka mo j es t hInv.vR_none_of_le_L] at hStepL
-      have hStep :
-          ((handlerImpl (C := prngSMCodec KC Γ CCoins T I KR RSt K SS RS M E)
-            (implEC (hooksFSC (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-                (sampI := sampI) (sampK := sampK) L B Δcka mo j) L (2 + Δcka) qep fs.maxSkip
-              (modeCfgEC OO mo) mo.policy .v0 .v1)) (.inr t)).run
-            (esEnc vpEnc hsEnc es) =
-          Prod.map id (esEnc vpEnc hsEnc) <$>
-            (implE (hooksFS cka prng fs Δcka mo j) (2 + Δcka) qep fs.maxSkip
-              mo.cfg mo.policy (.inr t)).run es := by
-        rw [hVp]
-        dsimp only [vpE] at hStepL ⊢
-        simp only [handlerImpl, StateT.run_mk, prngSMCodec, ← hStepL,
-          map_eq_bind_pure_comp, Function.comp_def]
+      obtain ⟨m, rfl⟩ : ∃ m, qAdv = m + 1 := ⟨qAdv - 1, by bound_solve⟩
+      have hqm : ∀ u, (mx u).IsQueryBoundP (isGameQuery (G := G)) m :=
+        fun u => by simpa [isGameQuery] using hq.2 u
+      have hStep : ((handlerImpl (C := C) handleComp) (.inr t)).run (encSt s) =
+          Prod.map id encSt <$> (impl (.inr t)).run s := by
+        simpa only [handlerImpl, StateT.run_mk, map_eq_bind_pure_comp, Function.comp_def]
+          using hStepEval m s t hInv
+      change ((((handlerImpl (C := C) handleComp) (.inr t)).run (encSt s)) >>= _) = _ ∧ _
       rw [hStep, bind_map_left, map_bind]
-      refine ⟨OracleComp.bind_congr_of_forall_mem_support _ fun ⟨u, es₁⟩ hmem => ?_, ?_⟩
-      · have hInv₁ := implE_fs_inv cka prng fs mo.cfg mo.policy Δcka mo j es t hInv (u, es₁) hmem
-        exact (ih u (hqm u) es₁ hInv₁).1
-      · intro res hmem
-        rw [mem_support_bind_iff] at hmem
-        obtain ⟨⟨u, es₁⟩, hmem₁, hmem₂⟩ := hmem
-        have hInv₁ := implE_fs_inv cka prng fs mo.cfg mo.policy Δcka mo j es t hInv (u, es₁) hmem₁
-        have hb₁ := implE_b_eq (hooksFS cka prng fs Δcka mo j) mo.cfg mo.policy es t (u, es₁) hmem₁
-        obtain ⟨hInv₂, hb₂⟩ := (ih u (hqm u) es₁ hInv₁).2 res hmem₂
-        exact ⟨hInv₂, hb₂.trans hb₁⟩
+      refine ⟨OracleComp.bind_congr_of_forall_mem_support _ fun ⟨u, s₁⟩ hmem =>
+        (ih u (hqm u) s₁ (hStepInv m s t u s₁ hInv hmem)).1, fun res hmem => ?_⟩
+      rw [mem_support_bind_iff] at hmem; obtain ⟨⟨u, s₁⟩, hmem₁, hmem₂⟩ := hmem
+      exact (ih u (hqm u) s₁ (hStepInv m s t u s₁ hInv hmem₁)).2 res hmem₂
 
 /-! ## Costed single-session FS-AEAD reductions -/
 
@@ -3764,190 +2391,82 @@ theorem simulateQ_implEC_fs_eq
       (if ext then none else some (Expr.op (O := OO) CKAOp.fsInitReceiver kVal))
     return (esMk (cGsInitE (vpT := vpTyFS) pAB.1 pAB.2 b0) h2 false)
 
+
 theorem initFSEStateC_eval [DecidableEq I]
     [SampleableType KR] [SampleableType KC] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (hInitA : ckaInitA = cka.initA)
-    (hInitB : ckaInitB = cka.initB)
-    (hPrngInit : prngInit = prng.init)
-    (hPrngUp : prngUp = prng.up)
-    (hFsInitS : fsInitSender = fs.initSender)
-    (hFsInitR : fsInitReceiver = fs.initReceiver)
+    (cka : CKAS) (prng : PRNGS) (fs : FSS)
+    (hInitA : ckaInitA = cka.initA) (hInitB : ckaInitB = cka.initB)
+    (hPrngInit : prngInit = prng.init) (hPrngUp : prngUp = prng.up)
+    (hFsInitS : fsInitSender = fs.initSender) (hFsInitR : fsInitReceiver = fs.initReceiver)
     (heqI : eqI = (· == ·))
-    (hSampKR : sampKR = ($ᵗ KR : ProbComp KR))
-    (hSampKC : sampKC = ($ᵗ KC : ProbComp KC))
-    (hSampI : sampI = ($ᵗ I : ProbComp I))
-    (hSampK : sampK = ($ᵗ K : ProbComp K))
-    (L : ℕ) (mo : Mode) (j : ℕ) {Γ'} (bE : Expr OO Γ' .bool) (ρ : Env Γ') :
-    (initFSEStateC (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-      (sampI := sampI) (sampK := sampK) L mo j bE).eval ρ =
+    (hSampKR : sampKR = ($ᵗ KR : ProbComp KR)) (hSampKC : sampKC = ($ᵗ KC : ProbComp KC))
+    (hSampI : sampI = ($ᵗ I : ProbComp I)) (hSampK : sampK = ($ᵗ K : ProbComp K))
+    (L : ℕ) (mo : Mode) (j : ℕ) {Γ'} (bE : Ex Γ' .bool) (ρ : Env Γ') :
+    (withSmps initFSEStateC L mo j bE).eval ρ =
       esEnc vpEnc hsEnc <$> initFSRaw cka prng fs lam mo j (bE.eval ρ) := by
-  unfold initFSEStateC initFSRaw
-  rw [eval_bind_ret]
+  unfold initFSEStateC initFSRaw; rw [eval_bind_ret]
   set b : Bool := bE.eval ρ
   set ρ₁ := Env.cons (t := (.bool : Ty S)) b ρ
-  have hKR : (@Comp.sample _ _ _ OO II _ CKASamp.kr .unit).eval ρ₁ =
-      (sampleT KR : TComp (FSAEAD.spec SS RS (Header T) M E) KR) := by
-    simp only [Comp.eval, fsaeadHeaderAdIface, prngSamplers, ckaSamplers, hSampKR, sampleT]
-    exact liftP_eq_liftM II (fun _ => rfl) ($ᵗ KR)
-  rw [eval_bind, hKR, map_bind]
+  rw [eval_bind, sample_fs_eval CKASamp.kr hSampKR, map_bind]
   refine bind_congr fun kr => ?_
-  set ρ₂ := Env.cons (t := (.base .kr : Ty S)) kr ρ₁
-  have hKC : (@Comp.sample _ _ _ OO II _ CKASamp.kc .unit).eval ρ₂ =
-      (sampleT KC : TComp (FSAEAD.spec SS RS (Header T) M E) KC) := by
-    simp only [Comp.eval, fsaeadHeaderAdIface, prngSamplers, ckaSamplers, hSampKC, sampleT]
-    exact liftP_eq_liftM II (fun _ => rfl) ($ᵗ KC)
-  rw [eval_bind, hKC, map_bind]
+  set ρ₂ := Env.cons (t := (.base CKASort.kr : Ty S)) kr ρ₁
+  rw [eval_bind, sample_fs_eval CKASamp.kc hSampKC, map_bind]
   refine bind_congr fun kc => ?_
-  set ρ₃ := Env.cons (t := (.base .kc : Ty S)) kc ρ₂
-  have hRoot := rootFSC_eval (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-    (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-    (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-    (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqM := eqM) (eqE := eqE)
-    (lam := lam) (defaultE := defaultE) (sampKR := sampKR) (sampKC := sampKC)
-    (sampCCoins := sampCCoins)
-    prng hPrngUp heqI hSampI hSampK L mo fsHsEmptyE (.nat 0)
-    (Expr.op (O := OO) CKAOp.lamI .unit) (Expr.op (O := OO) CKAOp.prngInit .v1)
-    ρ₃ ({} : FSState T RSt K I SS RS E) rfl (Nat.zero_le L)
-  have hT0 : (Expr.nat (O := OO) 0).eval ρ₃ = 0 := rfl
-  have hLam : (Expr.op (O := OO) CKAOp.lamI .unit).eval ρ₃ = lam := rfl
-  have hSig0 : (Expr.op (O := OO) CKAOp.prngInit .v1).eval ρ₃ = prng.init kr := by
-    simp [ρ₃, ρ₂, hPrngInit, Expr.eval, Expr.v1]
-  rw [hT0, hLam, hSig0] at hRoot
+  set ρ₃ := Env.cons (t := (.base CKASort.kc : Ty S)) kc ρ₂
+  have hRoot := rootFSC_eval (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
+    prng hPrngUp heqI hSampI hSampK L mo (fsHsEmptyE (O' := OO)) (.nat 0)
+    (opE CKAOp.lamI .unit) (opE CKAOp.prngInit .v1)
+    ρ₃ ({} : FS1) rfl (Nat.zero_le L)
+  rw [show (opE CKAOp.prngInit .v1).eval ρ₃ = prng.init kr by
+    simp [ρ₃, ρ₂, hPrngInit, Expr.eval, Expr.v1]] at hRoot
+  change _ = Prod.map id hsEnc <$> (rootFS prng mo 0 lam (prng.init kr)).run {} ∧ _ at hRoot
   rw [eval_bind, hRoot.1, bind_map_left, map_bind]
   refine OracleComp.bind_congr_of_forall_mem_support _ fun ⟨⟨σ, k, sid⟩, h₁⟩ hmemR => ?_
-  dsimp only
-  have ⟨_, hSes₁, _⟩ := hRoot.2 ((σ, k, sid), h₁) hmemR
   have hSesL₁ : h₁.sessions.length ≤ L := by
-    dsimp only at hSes₁
-    rw [hSes₁]
-    exact Nat.zero_le L
-  set ρ₄ := Env.cons
-    (t := .prod (.prod (.base CKASort.sig) (.prod (.base CKASort.k) (.opt (.base CKASort.i)))) hsTy)
-    ((σ, (k, sid)), hsEnc h₁) ρ₃
-  have hExt := extOfE_eval_pair (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-    (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-    (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-    (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqM := eqM) (eqE := eqE)
-    (lam := lam) (defaultE := defaultE) heqI L j (.snd .v0) (.snd (.snd (.fst .v0)))
-    ρ₄ h₁ rfl hSesL₁
-  have hSid : (Expr.snd (.snd (.fst (Expr.v0 (O := OO))))).eval ρ₄ = sid := rfl
-  rw [hSid] at hExt
-  rcases hExtPair : (extOfE (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-    (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-    (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-    (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-    (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-    L j (.snd .v0) (.snd (.snd (.fst .v0)))).eval ρ₄ with ⟨ext, h₂_enc⟩
-  rw [hExtPair] at hExt
-  rw [hExt.1]
-  simp only [pure_bind, map_pure]
-  change (Comp.ret _).eval ρ₄ = _
-  rw [eval_ret]
-  set extE : Expr OO _ .bool :=
-    .fst (extOfE L j (.snd .v0) (.snd (.snd (.fst .v0))))
-  set h2E : Expr OO _ hsTy :=
-    .snd (extOfE L j (.snd .v0) (.snd (.snd (.fst .v0))))
-  set ssBE : Expr OO _ (.opt (.base .ss)) :=
-    .ite extE .none (.some (Expr.op (O := OO) CKAOp.fsInitSender (.fst (.snd (.fst .v0)))))
-  set rsAE : Expr OO _ (.opt (.base .rs)) :=
-    .ite extE .none (.some (Expr.op (O := OO) CKAOp.fsInitReceiver (.fst (.snd (.fst .v0)))))
+    have := (hRoot.2 ((σ, k, sid), h₁) hmemR).2.1; dsimp only at this; rw [this]; exact Nat.zero_le L
+  set ρ₄ := Env.cons (t := .prod (.prod (.base CKASort.sig) (.prod (.base CKASort.k) (.opt (.base CKASort.i)))) hsTy) ((σ, (k, sid)), hsEnc h₁) ρ₃
+  set extE0 : Ex _ (.prod .bool hsTy) := extOfE L j (.snd .v0) (.snd (.snd (.fst .v0)))
+  have hExt := extOfE_eval_pair heqI L j (.snd (O := OO) .v0) (.snd (.snd (.fst .v0))) ρ₄ h₁ rfl hSesL₁
+  change (extOf j sid).run h₁ = _ ∧ _ at hExt
+  rcases hExtPair : extE0.eval ρ₄ with ⟨ext, h₂_enc⟩
+  rw [show (extOfE L j (.snd (O := OO) .v0) (.snd (.snd (.fst .v0)))).eval ρ₄ = (ext, h₂_enc)
+    from hExtPair] at hExt
+  dsimp only; rw [hExt.1]; simp only [pure_bind, map_pure]
+  change (Comp.ret _).eval ρ₄ = _; rw [eval_ret]
+  set ssBE : Ex _ (.opt (.base .ss)) :=
+    .ite (.fst extE0) .none (.some (opE CKAOp.fsInitSender (.fst (.snd (.fst .v0)))))
+  set rsAE : Ex _ (.opt (.base .rs)) :=
+    .ite (.fst extE0) .none (.some (opE CKAOp.fsInitReceiver (.fst (.snd (.fst .v0)))))
   set pAB := mkParties (T := T) (cka.initA kc) (cka.initB kc) σ
-    (if ext then none else some (fs.initSender k))
-    (if ext then none else some (fs.initReceiver k))
-  have hMkP := mkPartiesE_eval (O' := OO)
-    (γvT := .base .γ) (svT := .base .sig)
+    (if ext then none else some (fs.initSender k)) (if ext then none else some (fs.initReceiver k))
+  set mkPE := mkPartiesE (O' := OO) (γvT := .base .γ) (svT := .base .sig)
     (ssvT := .opt (.base .ss)) (rsvT := .opt (.base .rs))
-    (Expr.op (O := OO) CKAOp.ckaInitA .v1)
-    (Expr.op (O := OO) CKAOp.ckaInitB .v1)
-    (.fst (.fst .v0)) ssBE rsAE ρ₄
-  have hMkP' :
-      (mkPartiesE (O' := OO)
-        (γvT := .base .γ) (svT := .base .sig)
-        (ssvT := .opt (.base .ss)) (rsvT := .opt (.base .rs))
-        (Expr.op (O := OO) CKAOp.ckaInitA .v1)
-        (Expr.op (O := OO) CKAOp.ckaInitB .v1)
-        (.fst (.fst .v0)) ssBE rsAE).eval ρ₄ =
-        (vpEnc pAB.1, vpEnc pAB.2) := by
-    rw [hMkP]
-    have hExtE : extE.eval ρ₄ = ext := by simp [extE, hExtPair, Expr.eval]
-    simp [hExtE, ρ₄, ρ₃, ρ₂, ρ₁, hInitA, hInitB, hFsInitS, hFsInitR, ssBE, rsAE,
+    (opE CKAOp.ckaInitA .v1) (opE CKAOp.ckaInitB .v1)
+    (.fst (.fst .v0)) ssBE rsAE
+  have hMkP' : mkPE.eval ρ₄ = (vpEnc pAB.1, vpEnc pAB.2) := by
+    rw [mkPartiesE_eval]
+    simp [hExtPair, ρ₄, ρ₃, ρ₂, ρ₁, hInitA, hInitB, hFsInitS, hFsInitR, ssBE, rsAE,
       pAB, fsVpEnc, Prod.map, Expr.eval, Expr.v0, Expr.v1]
-  have hGs := cGsInitE_eval vpEnc (O' := OO)
-    (.fst (mkPartiesE
-      (Expr.op (O := OO) CKAOp.ckaInitA .v1)
-      (Expr.op (O := OO) CKAOp.ckaInitB .v1)
-      (.fst (.fst .v0)) ssBE rsAE))
-    (.snd (mkPartiesE
-      (Expr.op (O := OO) CKAOp.ckaInitA .v1)
-      (Expr.op (O := OO) CKAOp.ckaInitB .v1)
-      (.fst (.fst .v0)) ssBE rsAE))
-    .v3 ρ₄ pAB.1 pAB.2
+  have hGs := cGsInitE_eval vpEnc (O' := OO) (.fst mkPE) (.snd mkPE) .v3 ρ₄ pAB.1 pAB.2
     (by simp [Expr.eval, hMkP']) (by simp [Expr.eval, hMkP'])
-  have hh2 : h2E.eval ρ₄ = hsEnc (hsDec h₂_enc) := by
-    simp [h2E, hExtPair, hExt.2.1, Expr.eval]
-  simp only [esMk, pair_eval, hGs, hh2]
-  rfl
+  have hh2 : (Expr.snd extE0).eval ρ₄ = hsEnc (hsDec h₂_enc) := by rw [snd_eval, hExtPair]; exact hExt.2.1
+  simp only [esMk, pair_eval, hGs, hh2]; rfl
 
 theorem initFSRaw_inv [DecidableEq I]
     [SampleableType KR] [SampleableType KC] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (lam : I) (mo : Mode) (j : ℕ) (b : Bool)
+    (cka : CKAS) (prng : PRNGS) (fs : FSS) (lam : I) (mo : Mode) (j : ℕ) (b : Bool)
     {L B qAdv : ℕ} (hqB : qAdv ≤ B) (hB1 : B + 1 ≤ L) (hBB : B * B ≤ L * L) :
     ∀ es₀ ∈ support (initFSRaw cka prng fs lam mo j b),
       FSEngineInv L B qAdv es₀ ∧ es₀.g.b = b := by
-  intro es₀ hmem
-  unfold initFSRaw at hmem
-  rw [mem_support_bind_iff] at hmem; obtain ⟨kr, _, hmem⟩ := hmem
-  rw [mem_support_bind_iff] at hmem; obtain ⟨kc, _, hmem⟩ := hmem
-  rw [mem_support_bind_iff] at hmem; obtain ⟨⟨⟨σ, k, sid⟩, h₁⟩, hRoot, hmem⟩ := hmem
-  rw [mem_support_bind_iff] at hmem; obtain ⟨⟨ext, h₂⟩, hExt, hmem⟩ := hmem
-  simp only [support_pure, Set.mem_singleton_iff] at hmem
-  subst hmem
-  obtain ⟨hT1, hS1, hTr1⟩ := rootFS_preserve prng mo 0 lam (prng.init kr) {}
-    ((σ, k, sid), h₁) hRoot
-  obtain ⟨hT2, hS2, hTr2⟩ := extOf_preserve j sid h₁ (ext, h₂) hExt
-  have hT_zero : ({} : FSState T RSt K I SS RS E).table.length = 0 := rfl
-  have hS_zero : h₁.sessions.length = 0 := by
-    dsimp only at hS1
-    rw [hS1]
-    rfl
-  have hTr_zero : ({} : FSState T RSt K I SS RS E).fsTrans.length = 0 := rfl
-  refine ⟨⟨(SMEngineInv.init _ b hB1 hBB).mono hqB,
-    by dsimp only at hT1 hT2 ⊢; rw [hT2]; rw [hT_zero] at hT1; omega,
-    by dsimp only at hS2 ⊢; rw [hS_zero] at hS2; omega,
-    by dsimp only at hTr1 hTr2 ⊢; rw [hTr2, hTr1, hTr_zero]; omega,
-    fun P => by cases P <;> simp [mkParties, hqB],
-    fun P t ht => ?_⟩, rfl⟩
-  cases P
-  · dsimp only [mkParties] at ht ⊢
-    simp [Nat.ne_of_gt ht]
-  · rfl
-
-theorem runFS_eq_bind_initFSRaw
-    [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E] [Inhabited E]
-    [SampleableType KR] [SampleableType KC] [SampleableType CCoins]
-    [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (lam : I) (Δcka qep : ℕ) (mo : Mode) (j : ℕ) (b : Bool)
-    (A : SchemeAdversary Γ T RSt SS RS M CCoins E) :
-    runFS cka prng fs lam Δcka qep mo j b A =
-      (do
-        let es₀ ← initFSRaw cka prng fs lam mo j b
-        let res ←
-          (simulateQ (implE (hooksFS cka prng fs Δcka mo j)
-            (2 + Δcka) qep fs.maxSkip mo.cfg mo.policy) A).run es₀
-        pure (some res)) := by
-  unfold runFS engRun initFS initFSRaw
-  simp only [StateT.run_bind, StateT.run_lift, StateT.run_pure, bind_assoc, pure_bind]
-  refine bind_congr fun _ => bind_congr fun _ =>
-    bind_congr fun ⟨⟨_, _, _⟩, _⟩ => bind_congr fun ⟨_, _⟩ => rfl
+  intro es₀ hmem; unfold initFSRaw at hmem; supp_norm
+  obtain ⟨hT1, hS1, hTr1, _⟩ := rootFS_post prng mo 0 lam _ {} _ ‹_ ∈ support ((rootFS prng mo 0 lam _).run {})›
+  obtain ⟨hT2, hS2, hTr2, _⟩ := extOf_post j _ _ _ ‹_ ∈ support ((extOf j _).run _)›
+  refine ⟨(SMEngineInv.init _ b hB1 hBB).mono hqB,
+    by dsimp only at hT1 hT2 ⊢; rw [hT2]; change _ ≤ 0 + 1 at hT1; bound_solve,
+    by dsimp only at hS1 hS2 ⊢; rw [hS1] at hS2; change _ ≤ 0 + 1 at hS2; bound_solve,
+    by dsimp only at hTr1 hTr2 ⊢; rw [hTr2, hTr1]; simp [hqB],
+    fun P => by cases P <;> simpa [mkParties] using hqB,
+    fun P t ht => by cases P <;> (simp only [mkParties] at ht ⊢; try simp [Nat.ne_of_gt ht])⟩
 
 /-- Costed `redFSAuth` reduction (ACD19 Lemma 11) over `prngOps`, `fsaeadHeaderAdIface`, and `prngSMCodec`. -/
 @[expose] def redFSAuthProg (L B Δcka qep maxSkip : ℕ) (j : ℕ) (tL : Option ℕ) (t : ℕ) :
@@ -3999,38 +2518,6 @@ theorem runFS_eq_bind_initFSRaw
       (raw (modeCfgEC OO ⟨false, tL, t⟩)) (raw (⟨false, tL, t⟩ : Mode).policy) es q
   finish := rdsl [_, _] do
     sample (O := OO) (I := II) CKASamp.bit ()
-
-@[expose] def leakDoomUniE (L Δcka t : ℕ) {Γ'}
-    (g0 g1 : Expr OO Γ' (cGsTy vpTyFS)) : Expr OO Γ' .bool :=
-  rdslExpr =>
-    letE (raw g0, raw g1) fun (s0, s1) =>
-      let ev2 :=
-        anyB L (cGsLeaks s1) (fun lk => leN (nat t) lk) &&
-          (pGet (cGsEpoch s0) (bool (partyEnc (Party.senderOf t))) < nat t)
-      let badPre :=
-        anyB L (cGsLeaks s1) (fun lk => (lk < nat t) && (nat t < lk + nat (2 + Δcka)))
-      orE ev2 badPre
-
-@[expose] def corrUniEC (L Δcka t : ℕ) {Γ'}
-    (es : Expr OO Γ' esTyFS) (p : Expr OO Γ' .bool) :
-    Comp OO II Γ' (.prod (.opt psTy) esTyFS) :=
-  rdsl do
-    (es0, p0) ← return (raw es, raw p)
-    let s0 := esG es0
-    let refuse := orE (esAbort es0) (orE (cGsWin s0) (!(cCorrAllowedE (raw L) s0 p0)))
-    if refuse then
-      return (none, es0)
-    else
-      let s1 := cAfterCorrE (raw L) s0 p0
-      if orE (leakDoomUniE (raw L) (raw Δcka) (raw t) s0 s1)
-          (corrDoomE (raw (⟨false, none, t⟩ : Mode).policy) s0 p0) then
-        return (none, esSetAbort es0 true)
-      else
-        (res, h') ← fsRevealC L (raw ⟨false, none, t⟩)
-          (esH es0) s0 p0 (pGet (cGsSt s0) p0)
-        match res with
-        | none => return (none, esMk s0 h' true)
-        | some st => return (some st, esMk s1 h' (esAbort es0))
 
 /-- Unified `tL`-free privacy policy at challenge epoch `t`. -/
 @[expose] def redFsPolUni (Δcka t : ℕ) : Policy :=
@@ -4088,260 +2575,11 @@ theorem runFS_eq_bind_initFSRaw
     receive := fun rs hdr e =>
       (fs.receive rs hdr e).map fun (rs', i, m) => (rs', min i B, m) }
 
-theorem redFSAuthProg_eval_clamp
-    [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E] [Inhabited E]
-    [SampleableType KR] [SampleableType KC] [SampleableType CCoins]
-    [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (L B B_q Δcka qep : ℕ) (j : ℕ) (tL : Option ℕ) (t : ℕ)
-    (hInitA : ckaInitA = cka.initA)
-    (hInitB : ckaInitB = cka.initB)
-    (hSend : ckaSend = cka.send)
-    (hRecv : ckaReceive = cka.receive)
-    (hPrngInit : prngInit = prng.init)
-    (hPrngUp : prngUp = prng.up)
-    (hFsInitS : fsInitSender = fs.initSender)
-    (hFsInitR : fsInitReceiver = fs.initReceiver)
-    (hFsSend : fsSend = fs.send)
-    (hFsRecv : fsReceive = fs.receive)
-    (heqT : eqT = (· == ·))
-    (heqI : eqI = (· == ·))
-    (heqM : eqM = (· == ·))
-    (heqE : eqE = (· == ·))
-    (hDefaultE : defaultE = default)
-    (hSampKR : sampKR = ($ᵗ KR : ProbComp KR))
-    (hSampKC : sampKC = ($ᵗ KC : ProbComp KC))
-    (hSampCCoins : sampCCoins = ($ᵗ CCoins : ProbComp CCoins))
-    (hSampI : sampI = ($ᵗ I : ProbComp I))
-    (hSampK : sampK = ($ᵗ K : ProbComp K))
-    (hB1 : B_q + 1 ≤ L) (hBB : B_q * B_q ≤ L * L)
-    (A : SchemeAdversary Γ T RSt SS RS M CCoins E) (qAdv : ℕ)
-    (hA : MakesAtMostQueries A qAdv) (hqB : qAdv ≤ B_q) :
-    (redFSAuthProg (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend)
-        (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
-        (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-        (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-        (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-        (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-        (sampI := sampI) (sampK := sampK)
-        L B Δcka qep fs.maxSkip j tL t).eval (fun _ => A) () =
-      redFSAuth cka prng (fsClamp B fs) lam Δcka qep j tL t A := by
-  have hA' : A.IsQueryBoundP
-      (isGameQuery (G := SM.spec (PartyState Γ T RSt SS RS) M CCoins (Header T × E))) qAdv := by
-    refine hA.of_imp (fun x hx => ?_)
-    rcases x with _ | _ <;> simp_all [isGameQuery]
-  have hBit : ∀ {Γ'} (ρ' : Env Γ'),
-      (@Comp.sample _ _ _ OO II _ CKASamp.bit .unit).eval ρ' =
-        (sampleT Bool : TComp (FSAEAD.spec SS RS (Header T) M E) Bool) := by
-    intro Γ' ρ'
-    simp only [Comp.eval, fsaeadHeaderAdIface, prngSamplers, ckaSamplers, sampleT]
-    exact liftP_eq_liftM II (fun _ => rfl) ($ᵗ Bool)
-  have hInit := initFSEStateC_eval (ckaSend := ckaSend) (ckaReceive := ckaReceive)
-    (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqM := eqM) (eqE := eqE)
-    (lam := lam) (defaultE := defaultE) (sampCCoins := sampCCoins)
-    cka prng (fsClamp B fs) hInitA hInitB hPrngInit hPrngUp hFsInitS hFsInitR heqI
-    hSampKR hSampKC hSampI hSampK L ⟨true, tL, t⟩ j (.bool false)
-    (Env.cons (t := (.unit : Ty S)) () .nil)
-  unfold CostedReduction.eval redFSAuthProg CostedReduction.impl redFSAuth
-  dsimp only
-  rw [runFS_eq_bind_initFSRaw, eval_bind, hInit]
-  simp only [bind_map_left, eval_ret, Expr.eval, Expr.v0, Env.get_cons_zero,
-    bind_assoc, pure_bind]
-  refine OracleComp.bind_congr_of_forall_mem_support
-    (initFSRaw cka prng (fsClamp B fs) lam ⟨true, tL, t⟩ j false) fun es₀ hes₀ => ?_
-  have ⟨hInv₀, _⟩ := initFSRaw_inv cka prng (fsClamp B fs) lam ⟨true, tL, t⟩ j false
-    hqB hB1 hBB es₀ hes₀
-  have ⟨hSim, _⟩ := simulateQ_implEC_fs_eq (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-    (prngInit := prngInit) (fsReceive := fsReceive) (lam := lam)
-    (sampKR := sampKR) (sampKC := sampKC)
-    cka prng (fsClamp B fs) L B B_q Δcka qep ⟨true, tL, t⟩ j
-    hSend hRecv hPrngUp hFsInitS hFsInitR hFsSend
-    heqT heqI heqM heqE hDefaultE hSampCCoins hSampI hSampK
-    (fun rs hdr e => by simp [fsClamp, hFsRecv]) hA' es₀ hInv₀
-  have hms : (fsClamp B fs).maxSkip = fs.maxSkip := rfl
-  dsimp only [Expr.v0] at hSim
-  rw [hms] at hSim
-  rw [hSim, bind_map_left]
-  refine bind_congr fun ⟨b', es'⟩ => ?_
-  exact hBit _
 
-theorem redFSPrivProg_eval_clamp
-    [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E] [Inhabited E]
-    [SampleableType KR] [SampleableType KC] [SampleableType CCoins]
-    [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (L B B_q Δcka qep : ℕ) (tL : Option ℕ) (t : ℕ)
-    (hInitA : ckaInitA = cka.initA)
-    (hInitB : ckaInitB = cka.initB)
-    (hSend : ckaSend = cka.send)
-    (hRecv : ckaReceive = cka.receive)
-    (hPrngInit : prngInit = prng.init)
-    (hPrngUp : prngUp = prng.up)
-    (hFsInitS : fsInitSender = fs.initSender)
-    (hFsInitR : fsInitReceiver = fs.initReceiver)
-    (hFsSend : fsSend = fs.send)
-    (hFsRecv : fsReceive = fs.receive)
-    (heqT : eqT = (· == ·))
-    (heqI : eqI = (· == ·))
-    (heqM : eqM = (· == ·))
-    (heqE : eqE = (· == ·))
-    (hDefaultE : defaultE = default)
-    (hSampKR : sampKR = ($ᵗ KR : ProbComp KR))
-    (hSampKC : sampKC = ($ᵗ KC : ProbComp KC))
-    (hSampCCoins : sampCCoins = ($ᵗ CCoins : ProbComp CCoins))
-    (hSampI : sampI = ($ᵗ I : ProbComp I))
-    (hSampK : sampK = ($ᵗ K : ProbComp K))
-    (hB1 : B_q + 1 ≤ L) (hBB : B_q * B_q ≤ L * L)
-    (A : SchemeAdversary Γ T RSt SS RS M CCoins E) (qAdv : ℕ)
-    (hA : MakesAtMostQueries A qAdv) (hqB : qAdv ≤ B_q) :
-    (redFSPrivProg (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend)
-        (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
-        (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-        (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-        (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-        (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-        (sampI := sampI) (sampK := sampK)
-        L B Δcka qep fs.maxSkip tL t).eval (fun _ => A) () =
-      redFSPriv cka prng (fsClamp B fs) lam Δcka qep tL t A := by
-  have hA' : A.IsQueryBoundP
-      (isGameQuery (G := SM.spec (PartyState Γ T RSt SS RS) M CCoins (Header T × E))) qAdv := by
-    refine hA.of_imp (fun x hx => ?_)
-    rcases x with _ | _ <;> simp_all [isGameQuery]
-  have hBit : ∀ {Γ'} (ρ' : Env Γ'),
-      (@Comp.sample _ _ _ OO II _ CKASamp.bit .unit).eval ρ' =
-        (sampleT Bool : TComp (FSAEAD.spec SS RS (Header T) M E) Bool) := by
-    intro Γ' ρ'
-    simp only [Comp.eval, fsaeadHeaderAdIface, prngSamplers, ckaSamplers, sampleT]
-    exact liftP_eq_liftM II (fun _ => rfl) ($ᵗ Bool)
-  have hInit := initFSEStateC_eval (ckaSend := ckaSend) (ckaReceive := ckaReceive)
-    (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqM := eqM) (eqE := eqE)
-    (lam := lam) (defaultE := defaultE) (sampCCoins := sampCCoins)
-    cka prng (fsClamp B fs) hInitA hInitB hPrngInit hPrngUp hFsInitS hFsInitR heqI
-    hSampKR hSampKC hSampI hSampK L ⟨false, tL, t⟩ 0 (.bool false)
-    (Env.cons (t := (.unit : Ty S)) () .nil)
-  unfold CostedReduction.eval redFSPrivProg CostedReduction.impl redFSPriv
-  dsimp only
-  rw [runFS_eq_bind_initFSRaw, eval_bind, hInit]
-  let vpE := vpTblEnc (KC := KC) (Γ := Γ) (CCoins := CCoins) (T := T) (I := I)
-    (KR := KR) (RSt := RSt) (K := K) (SS := SS) (RS := RS) (M := M) (E := E)
-    (γvT := .base .γ) (svT := .base .sig)
-    (ssvT := .opt (.base .ss)) (rsvT := .opt (.base .rs))
-  let esT := @fsEsTy KC Γ CCoins T I KR RSt K SS RS M E
-  have hVp : vpEnc = vpE := rfl
-  simp only [bind_map_left, eval_ret, Expr.eval, Expr.v0, Env.get_cons_zero,
-    bind_assoc, pure_bind]
-  refine OracleComp.bind_congr_of_forall_mem_support
-    (initFSRaw cka prng (fsClamp B fs) lam ⟨false, tL, t⟩ 0 false) fun es₀ hes₀ => ?_
-  have ⟨hInv₀, _⟩ := initFSRaw_inv cka prng (fsClamp B fs) lam ⟨false, tL, t⟩ 0 false
-    hqB hB1 hBB es₀ hes₀
-  have ⟨hSim, hSimInv⟩ := simulateQ_implEC_fs_eq (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-    (prngInit := prngInit) (fsReceive := fsReceive) (lam := lam)
-    (sampKR := sampKR) (sampKC := sampKC)
-    cka prng (fsClamp B fs) L B B_q Δcka qep ⟨false, tL, t⟩ 0
-    hSend hRecv hPrngUp hFsInitS hFsInitR hFsSend
-    heqT heqI heqM heqE hDefaultE hSampCCoins hSampI hSampK
-    (fun rs hdr e => by simp [fsClamp, hFsRecv]) hA' es₀ hInv₀
-  have hms : (fsClamp B fs).maxSkip = fs.maxSkip := rfl
-  dsimp only [Expr.v0] at hSim
-  rw [hms] at hSim
-  rw [hSim, bind_map_left]
-  refine OracleComp.bind_congr_of_forall_mem_support _ fun ⟨b', es'⟩ hes' => ?_
-  obtain ⟨hInv', _⟩ := hSimInv (b', es') hes'
-  have hBnd' := hInv'.sm.toBoundedEngine
-  rw [hVp]
-  have hPV := privValidE_eval vpE hsEnc (O' := OO) L (2 + Δcka)
-    (⟨false, tL, t⟩ : Mode).policy .v0
-    (Env.cons (t := esT) (esEnc vpE hsEnc es')
-      (Env.cons (t := (.bool : Ty S)) b' .nil))
-    es' hBnd'.leaks_le rfl
-  dsimp only [Prod.map, id, Expr.v0, vpE, Mode.policy] at hPV ⊢
-  rw [eval_ite, hPV]
-  split_ifs
-  · rfl
-  · exact hBit _
-
-theorem redFSPrivCoinProg_eval_clamp
-    [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E] [Inhabited E]
-    [SampleableType KR] [SampleableType KC] [SampleableType CCoins]
-    [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (L B B_q Δcka qep : ℕ) (tL : Option ℕ) (t : ℕ)
-    (hInitA : ckaInitA = cka.initA)
-    (hInitB : ckaInitB = cka.initB)
-    (hSend : ckaSend = cka.send)
-    (hRecv : ckaReceive = cka.receive)
-    (hPrngInit : prngInit = prng.init)
-    (hPrngUp : prngUp = prng.up)
-    (hFsInitS : fsInitSender = fs.initSender)
-    (hFsInitR : fsInitReceiver = fs.initReceiver)
-    (hFsSend : fsSend = fs.send)
-    (hFsRecv : fsReceive = fs.receive)
-    (heqT : eqT = (· == ·))
-    (heqI : eqI = (· == ·))
-    (heqM : eqM = (· == ·))
-    (heqE : eqE = (· == ·))
-    (hDefaultE : defaultE = default)
-    (hSampKR : sampKR = ($ᵗ KR : ProbComp KR))
-    (hSampKC : sampKC = ($ᵗ KC : ProbComp KC))
-    (hSampCCoins : sampCCoins = ($ᵗ CCoins : ProbComp CCoins))
-    (hSampI : sampI = ($ᵗ I : ProbComp I))
-    (hSampK : sampK = ($ᵗ K : ProbComp K))
-    (hB1 : B_q + 1 ≤ L) (hBB : B_q * B_q ≤ L * L)
-    (A : SchemeAdversary Γ T RSt SS RS M CCoins E) (qAdv : ℕ)
-    (hA : MakesAtMostQueries A qAdv) (hqB : qAdv ≤ B_q) :
-    (redFSPrivCoinProg (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend)
-        (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
-        (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-        (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-        (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-        (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-        (sampI := sampI) (sampK := sampK)
-        L B Δcka qep fs.maxSkip tL t).eval (fun _ => A) () =
-      redFSPrivCoin cka prng (fsClamp B fs) lam Δcka qep tL t A := by
-  have hA' : A.IsQueryBoundP
-      (isGameQuery (G := SM.spec (PartyState Γ T RSt SS RS) M CCoins (Header T × E))) qAdv := by
-    refine hA.of_imp (fun x hx => ?_)
-    rcases x with _ | _ <;> simp_all [isGameQuery]
-  have hBit : ∀ {Γ'} (ρ' : Env Γ'),
-      (@Comp.sample _ _ _ OO II _ CKASamp.bit .unit).eval ρ' =
-        (sampleT Bool : TComp (FSAEAD.spec SS RS (Header T) M E) Bool) := by
-    intro Γ' ρ'
-    simp only [Comp.eval, fsaeadHeaderAdIface, prngSamplers, ckaSamplers, sampleT]
-    exact liftP_eq_liftM II (fun _ => rfl) ($ᵗ Bool)
-  have hInit := initFSEStateC_eval (ckaSend := ckaSend) (ckaReceive := ckaReceive)
-    (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqM := eqM) (eqE := eqE)
-    (lam := lam) (defaultE := defaultE) (sampCCoins := sampCCoins)
-    cka prng (fsClamp B fs) hInitA hInitB hPrngInit hPrngUp hFsInitS hFsInitR heqI
-    hSampKR hSampKC hSampI hSampK L ⟨false, tL, t⟩ 0 (.bool false)
-    (Env.cons (t := (.unit : Ty S)) () .nil)
-  unfold CostedReduction.eval redFSPrivCoinProg CostedReduction.impl redFSPrivCoin
-  dsimp only
-  rw [runFS_eq_bind_initFSRaw, eval_bind, hInit]
-  simp only [bind_map_left, eval_ret, Expr.eval, Expr.v0, Env.get_cons_zero,
-    bind_assoc, pure_bind]
-  refine OracleComp.bind_congr_of_forall_mem_support
-    (initFSRaw cka prng (fsClamp B fs) lam ⟨false, tL, t⟩ 0 false) fun es₀ hes₀ => ?_
-  have ⟨hInv₀, _⟩ := initFSRaw_inv cka prng (fsClamp B fs) lam ⟨false, tL, t⟩ 0 false
-    hqB hB1 hBB es₀ hes₀
-  have ⟨hSim, _⟩ := simulateQ_implEC_fs_eq (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-    (prngInit := prngInit) (fsReceive := fsReceive) (lam := lam)
-    (sampKR := sampKR) (sampKC := sampKC)
-    cka prng (fsClamp B fs) L B B_q Δcka qep ⟨false, tL, t⟩ 0
-    hSend hRecv hPrngUp hFsInitS hFsInitR hFsSend
-    heqT heqI heqM heqE hDefaultE hSampCCoins hSampI hSampK
-    (fun rs hdr e => by simp [fsClamp, hFsRecv]) hA' es₀ hInv₀
-  have hms : (fsClamp B fs).maxSkip = fs.maxSkip := rfl
-  dsimp only [Expr.v0] at hSim
-  rw [hms] at hSim
-  rw [hSim, bind_map_left]
-  refine bind_congr fun ⟨b', es'⟩ => ?_
-  exact hBit _
+theorem sampleBit_eval {Γ'} (ρ' : Env Γ') :
+    (@Comp.sample _ _ _ OO II _ CKASamp.bit .unit).eval ρ' =
+      (sampleT Bool : TComp FSpec Bool) :=
+  sample_fs_eval CKASamp.bit rfl ρ'
 
 /-! ## Static query bounds -/
 
@@ -4350,270 +2588,116 @@ theorem redFSPrivCoinProg_eval_clamp
   | .dl | .ij => 1
   | .tr | .ch | .cs | .cr => 0
 
+
 @[simp] theorem lookupFC_queries (L : ℕ) (w : FSHdrTag → ℕ) {Γ'}
-    (hE : Expr OO Γ' hsTy) (ikE : Expr OO Γ' (.base .i)) :
-    (lookupFC (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-      (sampI := sampI) (sampK := sampK) L hE ikE).queries w (fun _ => 0) = 0 := by
+    (hE : Ex Γ' hsTy) (ikE : Ex Γ' (.base .i)) :
+    (withSmps lookupFC L hE ikE).queries w (fun _ => 0) = 0 := by
   simp [lookupFC, Comp.queries]
 
 @[simp] theorem rootFSC_queries (L : ℕ) (mo : Mode) (w : FSHdrTag → ℕ) {Γ'}
-    (hE : Expr OO Γ' hsTy) (tE : Expr OO Γ' .nat)
-    (ikE : Expr OO Γ' (.base .i)) (σE : Expr OO Γ' (.base .sig)) :
-    (rootFSC (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-      (sampI := sampI) (sampK := sampK) L mo hE tE ikE σE).queries w (fun _ => 0) = 0 := by
+    (hE : Ex Γ' hsTy) (tE : Ex Γ' .nat)
+    (ikE : Ex Γ' (.base .i)) (σE : Ex Γ' (.base .sig)) :
+    (withSmps rootFSC L mo hE tE ikE σE).queries w (fun _ => 0) = 0 := by
   simp [rootFSC, Comp.queries]
 
 @[simp] theorem fsStartSendC_queries (L : ℕ) (mo : Mode) (j : ℕ) (w : FSHdrTag → ℕ) {Γ'}
-    (hE : Expr OO Γ' hsTy) (ctxE : Expr OO Γ' (cGsTy vpTyFS))
-    (pE : Expr OO Γ' .bool) (tE : Expr OO Γ' .nat)
-    (γE : Expr OO Γ' (.base .γ)) (σE : Expr OO Γ' (.base .sig))
-    (rE : Expr OO Γ' (.opt (.base .ccoins))) :
-    (fsStartSendC (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-      (sampI := sampI) (sampK := sampK) L mo j hE ctxE pE tE γE σE rE).queries
-      w (fun _ => 0) = 0 := by
+    (hE : Ex Γ' hsTy) (ctxE : Ex Γ' (cGsTy vpTyFS)) (pE : Ex Γ' .bool)
+    (tE : Ex Γ' .nat) (γE : Ex Γ' (.base .γ)) (σE : Ex Γ' (.base .sig))
+    (rE : Ex Γ' (.opt (.base .ccoins))) :
+    (withSmps fsStartSendC L mo j hE ctxE pE tE γE σE rE).queries w (fun _ => 0) = 0 := by
   simp [fsStartSendC, Comp.queries]
 
 @[simp] theorem fsStartRecvC_queries (L : ℕ) (mo : Mode) (j : ℕ) (w : FSHdrTag → ℕ) {Γ'}
-    (hE : Expr OO Γ' hsTy) (ctxE : Expr OO Γ' (cGsTy vpTyFS))
-    (pE : Expr OO Γ' .bool) (tE : Expr OO Γ' .nat)
-    (γE : Expr OO Γ' (.base .γ)) (σE : Expr OO Γ' (.base .sig))
-    (tnE : Expr OO Γ' (.base .t)) :
-    (fsStartRecvC (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-      (sampI := sampI) (sampK := sampK) L mo j hE ctxE pE tE γE σE tnE).queries
-      w (fun _ => 0) = 0 := by
+    (hE : Ex Γ' hsTy) (ctxE : Ex Γ' (cGsTy vpTyFS)) (pE : Ex Γ' .bool)
+    (tE : Ex Γ' .nat) (γE : Ex Γ' (.base .γ)) (σE : Ex Γ' (.base .sig))
+    (tnE : Ex Γ' (.base .t)) :
+    (withSmps fsStartRecvC L mo j hE ctxE pE tE γE σE tnE).queries w (fun _ => 0) = 0 := by
   simp [fsStartRecvC, Comp.queries]
 
 @[simp] theorem fsFsSendC_queries (Δcka : ℕ) {Γ'}
-    (hE : Expr OO Γ' hsTy) (ctxE : Expr OO Γ' (cGsTy vpTyFS))
-    (pE : Expr OO Γ' .bool) (tE : Expr OO Γ' .nat)
-    (ssvE : Expr OO Γ' (.opt (.base .ss))) (hdrE : Expr OO Γ' hdrTy)
-    (mE : Expr OO Γ' (.base .msg)) (pairE : Expr OO Γ' (.opt (.prod (.base .msg) (.base .msg)))) :
-    (fsFsSendC (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-      (sampI := sampI) (sampK := sampK) Δcka hE ctxE pE tE ssvE hdrE mE pairE).queries
+    (hE : Ex Γ' hsTy) (ctxE : Ex Γ' (cGsTy vpTyFS)) (pE : Ex Γ' .bool)
+    (tE : Ex Γ' .nat) (ssvE : Ex Γ' (.opt (.base .ss))) (hdrE : Ex Γ' hdrTy)
+    (mE : Ex Γ' (.base .msg)) (pairE : Ex Γ' (.opt (.prod (.base .msg) (.base .msg)))) :
+    (withSmps fsFsSendC Δcka hE ctxE pE tE ssvE hdrE mE pairE).queries
       (fun _ => 1) (fun _ => 0) = 2 := by
   simp [fsFsSendC, Comp.queries]
 
 @[simp] theorem fsFsSendC_decQueries (Δcka : ℕ) {Γ'}
-    (hE : Expr OO Γ' hsTy) (ctxE : Expr OO Γ' (cGsTy vpTyFS))
-    (pE : Expr OO Γ' .bool) (tE : Expr OO Γ' .nat)
-    (ssvE : Expr OO Γ' (.opt (.base .ss))) (hdrE : Expr OO Γ' hdrTy)
-    (mE : Expr OO Γ' (.base .msg)) (pairE : Expr OO Γ' (.opt (.prod (.base .msg) (.base .msg)))) :
-    (fsFsSendC (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-      (sampI := sampI) (sampK := sampK) Δcka hE ctxE pE tE ssvE hdrE mE pairE).queries
+    (hE : Ex Γ' hsTy) (ctxE : Ex Γ' (cGsTy vpTyFS)) (pE : Ex Γ' .bool)
+    (tE : Ex Γ' .nat) (ssvE : Ex Γ' (.opt (.base .ss))) (hdrE : Ex Γ' hdrTy)
+    (mE : Ex Γ' (.base .msg)) (pairE : Ex Γ' (.opt (.prod (.base .msg) (.base .msg)))) :
+    (withSmps fsFsSendC Δcka hE ctxE pE tE ssvE hdrE mE pairE).queries
       fsHdrDecWt (fun _ => 0) = 0 := by
   simp [fsFsSendC, fsHdrDecWt, Comp.queries]
 
 @[simp] theorem fsFsRecvC_queries (L B : ℕ) {Γ'}
-    (hE : Expr OO Γ' hsTy) (ctxE : Expr OO Γ' (cGsTy vpTyFS))
-    (pE : Expr OO Γ' .bool) (tE : Expr OO Γ' .nat)
-    (rsvE : Expr OO Γ' (.opt (.base .rs))) (hdrE : Expr OO Γ' hdrTy)
-    (eE : Expr OO Γ' (.base .ct)) (recE : Expr OO Γ' (.opt cRecTy)) :
-    (fsFsRecvC (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-      (sampI := sampI) (sampK := sampK) L B hE ctxE pE tE rsvE hdrE eE recE).queries
+    (hE : Ex Γ' hsTy) (ctxE : Ex Γ' (cGsTy vpTyFS)) (pE : Ex Γ' .bool)
+    (tE : Ex Γ' .nat) (rsvE : Ex Γ' (.opt (.base .rs))) (hdrE : Ex Γ' hdrTy)
+    (eE : Ex Γ' (.base .ct)) (recE : Ex Γ' (.opt cRecTy)) :
+    (withSmps fsFsRecvC L B hE ctxE pE tE rsvE hdrE eE recE).queries
       (fun _ => 1) (fun _ => 0) = 1 := by
   simp [fsFsRecvC, Comp.queries]
 
 @[simp] theorem fsFsRecvC_decQueries (L B : ℕ) {Γ'}
-    (hE : Expr OO Γ' hsTy) (ctxE : Expr OO Γ' (cGsTy vpTyFS))
-    (pE : Expr OO Γ' .bool) (tE : Expr OO Γ' .nat)
-    (rsvE : Expr OO Γ' (.opt (.base .rs))) (hdrE : Expr OO Γ' hdrTy)
-    (eE : Expr OO Γ' (.base .ct)) (recE : Expr OO Γ' (.opt cRecTy)) :
-    (fsFsRecvC (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-      (sampI := sampI) (sampK := sampK) L B hE ctxE pE tE rsvE hdrE eE recE).queries
+    (hE : Ex Γ' hsTy) (ctxE : Ex Γ' (cGsTy vpTyFS)) (pE : Ex Γ' .bool)
+    (tE : Ex Γ' .nat) (rsvE : Ex Γ' (.opt (.base .rs))) (hdrE : Ex Γ' hdrTy)
+    (eE : Ex Γ' (.base .ct)) (recE : Ex Γ' (.opt cRecTy)) :
+    (withSmps fsFsRecvC L B hE ctxE pE tE rsvE hdrE eE recE).queries
       fsHdrDecWt (fun _ => 0) = 1 := by
   simp [fsFsRecvC, fsHdrDecWt, Comp.queries]
 
 @[simp] theorem fsCommitC_queries (w : FSHdrTag → ℕ) {Γ'}
-    (hE : Expr OO Γ' hsTy) (ctxE : Expr OO Γ' (cGsTy vpTyFS))
-    (pE : Expr OO Γ' .bool) (oldE newE : Expr OO Γ' vpTyFS) :
-    (fsCommitC (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-      (sampI := sampI) (sampK := sampK) hE ctxE pE oldE newE).queries w (fun _ => 0) = 0 := by
+    (hE : Ex Γ' hsTy) (ctxE : Ex Γ' (cGsTy vpTyFS)) (pE : Ex Γ' .bool)
+    (oldE newE : Ex Γ' vpTyFS) :
+    (withSmps fsCommitC hE ctxE pE oldE newE).queries w (fun _ => 0) = 0 := by
   simp [fsCommitC, Comp.queries]
 
 @[simp] theorem fsRevealC_queries (L : ℕ) (mo : Mode) {Γ'}
-    (hE : Expr OO Γ' hsTy) (ctxE : Expr OO Γ' (cGsTy vpTyFS))
-    (pE : Expr OO Γ' .bool) (vpE : Expr OO Γ' vpTyFS) :
-    (fsRevealC (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-      (sampI := sampI) (sampK := sampK) L mo hE ctxE pE vpE).queries
-      (fun _ => 1) (fun _ => 0) = 2 := by
+    (hE : Ex Γ' hsTy) (ctxE : Ex Γ' (cGsTy vpTyFS)) (pE : Ex Γ' .bool)
+    (vpE : Ex Γ' vpTyFS) :
+    (withSmps fsRevealC L mo hE ctxE pE vpE).queries (fun _ => 1) (fun _ => 0) = 2 := by
   simp [fsRevealC, Comp.queries]
 
 @[simp] theorem fsRevealC_decQueries (L : ℕ) (mo : Mode) {Γ'}
-    (hE : Expr OO Γ' hsTy) (ctxE : Expr OO Γ' (cGsTy vpTyFS))
-    (pE : Expr OO Γ' .bool) (vpE : Expr OO Γ' vpTyFS) :
-    (fsRevealC (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-      (sampI := sampI) (sampK := sampK) L mo hE ctxE pE vpE).queries
-      fsHdrDecWt (fun _ => 0) = 0 := by
+    (hE : Ex Γ' hsTy) (ctxE : Ex Γ' (cGsTy vpTyFS)) (pE : Ex Γ' .bool)
+    (vpE : Ex Γ' vpTyFS) :
+    (withSmps fsRevealC L mo hE ctxE pE vpE).queries fsHdrDecWt (fun _ => 0) = 0 := by
   simp [fsRevealC, fsHdrDecWt, Comp.queries]
 
 @[simp] theorem implEC_hooksFSC_queries (L B Δcka qep maxSkip : ℕ) (mo : Mode) (j : ℕ) {Γ'}
-    (es : Expr OO Γ' esTyFS)
-    (q : Expr OO Γ' (ckaSMQ KC Γ CCoins T I KR RSt K SS RS M E)) :
-    (implEC (hooksFSC (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-        (sampI := sampI) (sampK := sampK) L B Δcka mo j)
-      L (2 + Δcka) qep maxSkip (modeCfgEC OO mo) mo.policy es q).queries
+    (es : Ex Γ' esTyFS) (q : Ex Γ' (ckaSMQ KC Γ CCoins T I KR RSt K SS RS M E)) :
+    (implEC (withSmps hooksFSC L B Δcka mo j) L (2 + Δcka) qep maxSkip (modeCfgEC OO mo) mo.policy es q).queries
       (fun _ => 1) (fun _ => 0) = 2 := by
   simp [implEC, transmitEC, challEC, deliverEC, injectEC, corrEC,
     vSendC, vSendStep1C, vRecvC, vRecvStep1C, commitEC, hooksFSC, Comp.queries]
 
 @[simp] theorem implEC_hooksFSC_decQueries (L B Δcka qep maxSkip : ℕ) (mo : Mode) (j : ℕ) {Γ'}
-    (es : Expr OO Γ' esTyFS)
-    (q : Expr OO Γ' (ckaSMQ KC Γ CCoins T I KR RSt K SS RS M E)) :
-    (implEC (hooksFSC (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-        (sampI := sampI) (sampK := sampK) L B Δcka mo j)
-      L (2 + Δcka) qep maxSkip (modeCfgEC OO mo) mo.policy es q).queries
+    (es : Ex Γ' esTyFS) (q : Ex Γ' (ckaSMQ KC Γ CCoins T I KR RSt K SS RS M E)) :
+    (implEC (withSmps hooksFSC L B Δcka mo j) L (2 + Δcka) qep maxSkip (modeCfgEC OO mo) mo.policy es q).queries
       fsHdrDecWt (fun _ => 0) = 1 := by
   simp [implEC, transmitEC, challEC, deliverEC, injectEC, corrEC,
     vSendC, vSendStep1C, vRecvC, vRecvStep1C, commitEC, hooksFSC, Comp.queries]
 
 @[simp] theorem initFSEStateC_queries (L : ℕ) (mo : Mode) (j : ℕ) (w : FSHdrTag → ℕ)
-    {Γ'} (bE : Expr OO Γ' .bool) :
-    (initFSEStateC (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-      (sampI := sampI) (sampK := sampK) L mo j bE).queries w (fun _ => 0) = 0 := by
+    {Γ'} (bE : Ex Γ' .bool) :
+    (withSmps initFSEStateC L mo j bE).queries w (fun _ => 0) = 0 := by
   simp [initFSEStateC, Comp.queries]
 
 @[simp] theorem redFSAuthProg_totalQueries (L B Δcka qep maxSkip : ℕ) (j : ℕ)
     (tL : Option ℕ) (t q : ℕ) :
-    (redFSAuthProg (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend)
-      (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
-      (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-      (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-      (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-      (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-      (sampI := sampI) (sampK := sampK)
+    (withAll redFSAuthProg
       L B Δcka qep maxSkip j tL t).totalQueries (fun _ => 1) (fun _ => 0) q = q * 2 := by
   simp [CostedReduction.totalQueries, redFSAuthProg, Comp.queries]
 
-@[simp] theorem redFSPrivProg_totalQueries (L B Δcka qep maxSkip : ℕ)
-    (tL : Option ℕ) (t q : ℕ) :
-    (redFSPrivProg (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend)
-      (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
-      (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-      (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-      (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-      (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-      (sampI := sampI) (sampK := sampK)
+@[simp] theorem redFSPrivProg_totalQueries (L B Δcka qep maxSkip : ℕ) (tL : Option ℕ) (t q : ℕ) :
+    (withAll redFSPrivProg
       L B Δcka qep maxSkip tL t).totalQueries (fun _ => 1) (fun _ => 0) q = q * 2 := by
   simp [CostedReduction.totalQueries, redFSPrivProg, Comp.queries]
 
-@[simp] theorem redFSPrivCoinProg_totalQueries (L B Δcka qep maxSkip : ℕ)
-    (tL : Option ℕ) (t q : ℕ) :
-    (redFSPrivCoinProg (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend)
-      (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
-      (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-      (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-      (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-      (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-      (sampI := sampI) (sampK := sampK)
+@[simp] theorem redFSPrivCoinProg_totalQueries (L B Δcka qep maxSkip : ℕ) (tL : Option ℕ) (t q : ℕ) :
+    (withAll redFSPrivCoinProg
       L B Δcka qep maxSkip tL t).totalQueries (fun _ => 1) (fun _ => 0) q = q * 2 := by
   simp [CostedReduction.totalQueries, redFSPrivCoinProg, Comp.queries]
-
-/-! ## Static cost characterizations -/
-
-theorem redFSAuthProg_totalCost (L B Δcka qep maxSkip : ℕ) (j : ℕ) (tL : Option ℕ) (t q : ℕ) :
-    (redFSAuthProg (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend)
-      (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
-      (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-      (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-      (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-      (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-      (sampI := sampI) (sampK := sampK)
-      L B Δcka qep maxSkip j tL t).totalCost q =
-      (initFSEStateC (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend)
-        (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
-        (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-        (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-        (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-        (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-        (sampI := sampI) (sampK := sampK)
-        L ⟨true, tL, t⟩ j (.bool false : Expr OO [.unit] .bool)).cost + 7 +
-        q * ((implEC (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend)
-          (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
-          (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-          (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-          (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-          (I' := II)
-          (Γ' := [esTyFS, ckaSMQ KC Γ CCoins T I KR RSt K SS RS M E])
-          (hooksFSC (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-            (sampI := sampI) (sampK := sampK) L B Δcka ⟨true, tL, t⟩ j)
-          L (2 + Δcka) qep maxSkip (modeCfgEC OO ⟨true, tL, t⟩)
-          (⟨true, tL, t⟩ : Mode).policy .v0 .v1).cost + 12) := by
-  simp only [CostedReduction.totalCost, redFSAuthProg, prngSMCodec, ckaSMCodec, fsaeadHeaderAdIface, prngSamplers,
-    ckaSamplers, Comp.cost, Expr.cost]
-  have hV0 : (Expr.v0 : Expr OO [esTyFS, .unit] esTyFS).cost = 1 := rfl
-  rw [hV0, max_eq_right (by omega)]
-  omega
-
-theorem redFSPrivProg_totalCost (L B Δcka qep maxSkip : ℕ) (tL : Option ℕ) (t q : ℕ) :
-    (redFSPrivProg (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend)
-      (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
-      (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-      (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-      (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-      (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-      (sampI := sampI) (sampK := sampK)
-      L B Δcka qep maxSkip tL t).totalCost q =
-      (initFSEStateC (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend)
-        (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
-        (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-        (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-        (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-        (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-        (sampI := sampI) (sampK := sampK)
-        L ⟨false, tL, t⟩ 0 (.bool false : Expr OO [.unit] .bool)).cost + 8 +
-        q * ((implEC (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend)
-          (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
-          (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-          (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-          (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-          (I' := II)
-          (Γ' := [esTyFS, ckaSMQ KC Γ CCoins T I KR RSt K SS RS M E])
-          (hooksFSC (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-            (sampI := sampI) (sampK := sampK) L B Δcka ⟨false, tL, t⟩ 0)
-          L (2 + Δcka) qep maxSkip (modeCfgEC OO ⟨false, tL, t⟩)
-          (⟨false, tL, t⟩ : Mode).policy .v0 .v1).cost + 12) +
-        (privValidE (O' := OO) L (2 + Δcka) (⟨false, tL, t⟩ : Mode).policy
-          (Expr.v0 : Expr OO [esTyFS, .bool] esTyFS)).cost := by
-  simp only [CostedReduction.totalCost, redFSPrivProg, prngSMCodec, ckaSMCodec, fsaeadHeaderAdIface, prngSamplers,
-    ckaSamplers, Comp.cost, Expr.cost]
-  have hV0 : (Expr.v0 : Expr OO [esTyFS, .unit] esTyFS).cost = 1 := rfl
-  have hV1 : (Expr.v1 : Expr OO [esTyFS, .bool] .bool).cost = 1 := rfl
-  rw [hV0, hV1, max_eq_right (by omega), max_eq_right (by omega)]
-  omega
-
-theorem redFSPrivCoinProg_totalCost (L B Δcka qep maxSkip : ℕ) (tL : Option ℕ) (t q : ℕ) :
-    (redFSPrivCoinProg (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend)
-      (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
-      (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-      (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-      (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-      (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-      (sampI := sampI) (sampK := sampK)
-      L B Δcka qep maxSkip tL t).totalCost q =
-      (initFSEStateC (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend)
-        (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
-        (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-        (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-        (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-        (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-        (sampI := sampI) (sampK := sampK)
-        L ⟨false, tL, t⟩ 0 (.bool false : Expr OO [.unit] .bool)).cost + 7 +
-        q * ((implEC (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend)
-          (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
-          (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-          (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-          (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-          (I' := II)
-          (Γ' := [esTyFS, ckaSMQ KC Γ CCoins T I KR RSt K SS RS M E])
-          (hooksFSC (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-            (sampI := sampI) (sampK := sampK) L B Δcka ⟨false, tL, t⟩ 0)
-          L (2 + Δcka) qep maxSkip (modeCfgEC OO ⟨false, tL, t⟩)
-          (⟨false, tL, t⟩ : Mode).policy .v0 .v1).cost + 12) := by
-  simp only [CostedReduction.totalCost, redFSPrivCoinProg, prngSMCodec, ckaSMCodec, fsaeadHeaderAdIface, prngSamplers,
-    ckaSamplers, Comp.cost, Expr.cost]
-  have hV0 : (Expr.v0 : Expr OO [esTyFS, .unit] esTyFS).cost = 1 := rfl
-  rw [hV0, max_eq_right (by omega)]
-  omega
 
 end HooksFSEval
 
@@ -4621,304 +2705,79 @@ section FromAEADPRG
 
 variable {MK C : Type}
 
+local notation "RSend" => FSAEAD.RatchetSenderState K
+local notation "RRecv" => FSAEAD.RatchetReceiverState K MK
+local notation "FSR" => FSState T RSt K I RSend RRecv (ℕ × C)
+local notation "VPR" => VP Γ T RSt (Option RSend) (Option RRecv)
+local notation "CtxR" => Ctx Γ T RSt (Option RSend) (Option RRecv) M (ℕ × C)
+local notation "ESR" => EState VPR M (Header T × (ℕ × C)) FSR
+local notation "FStR" => FSAEAD.State RSend RRecv (Header T) M (ℕ × C)
+local notation "SMSpecR" => SM.spec (PartyState Γ T RSt RSend RRecv) M CCoins (Header T × (ℕ × C))
+local notation "QDecR" => ReductionsQueries.QFSDec RSend RRecv T M (ℕ × C)
+local notation "aeFS" => FSAEAD.fromAEADPRG
+
 @[expose] def FSVROkStep (maxSkip k : ℕ) :
     Option (FSAEAD.RatchetReceiverState K MK) → Prop
   | none => True
   | some rs => RSReach maxSkip k rs
 
-theorem FSVROkStep.mono {maxSkip k k' : ℕ}
-    {v : Option (FSAEAD.RatchetReceiverState K MK)}
+theorem FSVROkStep.mono {maxSkip k k' : ℕ} {v : Option RRecv}
     (hle : k ≤ k') (hv : FSVROkStep maxSkip k v) : FSVROkStep maxSkip k' v := by
-  cases v with
-  | none => trivial
-  | some rs => exact RSReach.mono hle hv
+  cases v with | none => trivial | some rs => exact RSReach.mono hle hv
 
 theorem fsClamp_receive_fromAEADPRG
-    (ae : AEADScheme MK (ℕ × Header T) M C)
-    (G : ℕ → PRGScheme K (K × MK)) (maxSkip B k : ℕ)
-    (hB : (k + 1) * (maxSkip + 1) ≤ B)
-    {rs : FSAEAD.RatchetReceiverState K MK} (hrs : RSReach maxSkip k rs)
+    (ae : AEADScheme MK (ℕ × Header T) M C) (G : ℕ → PRGScheme K (K × MK)) (maxSkip B k : ℕ)
+    (hB : (k + 1) * (maxSkip + 1) ≤ B) {rs : RRecv} (hrs : RSReach maxSkip k rs)
     (hdr : Header T) (e : ℕ × C) :
-    (fsClamp (T := T) B (FSAEAD.fromAEADPRG ae G maxSkip)).receive rs hdr e =
-      (FSAEAD.fromAEADPRG ae G maxSkip).receive rs hdr e := by
+    (fsClamp (T := T) B (aeFS ae G maxSkip)).receive rs hdr e =
+      (aeFS ae G maxSkip).receive rs hdr e := by
   dsimp only [fsClamp]
-  rcases hrec : (FSAEAD.fromAEADPRG ae G maxSkip).receive rs hdr e with _ | ⟨rs', i, m⟩
+  rcases hrec : (aeFS ae G maxSkip).receive rs hdr e with _ | ⟨rs', i, m⟩
   · rfl
-  · have hi := (RSReach.receive ae G maxSkip k hrs hrec).1
-    simp [Nat.min_eq_left (hi.trans hB)]
+  · simp [Nat.min_eq_left ((RSReach.receive ae G maxSkip k hrs hrec).1.trans hB)]
 
-theorem lookupF_ext [DecidableEq I] [SampleableType K] (ik : I)
-    (h : FSState T RSt K I SS RS E) :
-    ∀ res ∈ support
-      ((lookupF (T := T) (Sig := RSt) (SS := SS) (RS := RS) (M := M) (E := E) ik).run h),
-      res.2.ext = h.ext := by
-  intro res hmem
-  unfold lookupF at hmem
-  simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
-  rcases hlk : h.table.lookup ik with _ | k
-  · simp only [hlk, StateT.run_bind, StateT.run_lift, StateT.run_modify, StateT.run_pure,
-      bind_assoc, pure_bind, mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hmem
-    obtain ⟨_, _, rfl⟩ := hmem; rfl
-  · simp only [hlk, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-    subst hmem; rfl
-
-theorem isExt_ext [DecidableEq I] (j : ℕ) (ik : I)
-    (h : FSState T RSt K I SS RS E) :
-    ∀ res ∈ support
-      ((isExt (T := T) (Sig := RSt) (K := K) (SS := SS) (RS := RS) (M := M) (E := E)
-          j ik).run h),
-      res.2.ext = h.ext := by
-  intro res hmem
-  unfold isExt at hmem
-  simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
-  by_cases hm : ik ∈ h.sessions
-  · simp only [hm, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-    subst hmem; rfl
-  · simp only [hm, ↓reduceIte, StateT.run_bind, StateT.run_set, pure_bind] at hmem
-    subst hmem; rfl
-
-theorem extOf_ext [DecidableEq I] (j : ℕ) (sid : Option I)
-    (h : FSState T RSt K I SS RS E) :
-    ∀ res ∈ support
-      ((extOf (T := T) (Sig := RSt) (K := K) (SS := SS) (RS := RS) (M := M) (E := E)
-          j sid).run h),
-      res.2.ext = h.ext := by
-  rcases sid with _ | ik
-  · intro res hmem
-    simp only [extOf, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-    subst hmem; rfl
-  · exact isExt_ext j ik h
-
-theorem rootFS_ext [DecidableEq I] [SampleableType I] [SampleableType K]
-    (prng : PRFPRNG KR RSt I K) (mo : Mode) (t : ℕ) (ik : I) (σ : RSt)
-    (h : FSState T RSt K I SS RS E) :
-    ∀ res ∈ support
-      ((rootFS (T := T) (SS := SS) (RS := RS) (M := M) (E := E) prng mo t ik σ).run h),
-      res.2.ext = h.ext := by
-  intro res hmem
-  unfold rootFS at hmem
-  by_cases hlt : mo.tStar < t
-  · simp only [hlt, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-    subst hmem; rfl
-  · simp only [hlt, ↓reduceIte] at hmem
-    by_cases heq : t = mo.tStar
-    · have heqIf : (t = mo.tStar) ↔ True := by simp [heq]
-      simp only [heqIf, ↓reduceIte] at hmem
-      by_cases hc : (mo.tL.isSome && decide (t = mo.tH)) = true
-      · simp only [hc, ↓reduceIte, StateT.run_bind, StateT.run_lift,
-          StateT.run_pure, bind_assoc, pure_bind, mem_support_bind_iff, support_pure,
-          Set.mem_singleton_iff] at hmem
-        obtain ⟨_, _, _, _, rfl⟩ := hmem; rfl
-      · simp only [hc, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_pure,
-          mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hmem
-        obtain ⟨⟨k, h₁⟩, hLk, rfl⟩ := hmem
-        exact lookupF_ext ik h (k, h₁) hLk
-    · simp only [heq, ↓reduceIte] at hmem
-      by_cases hc : (mo.tL.isSome && decide (t = mo.tH)) = true
-      · simp only [hc, ↓reduceIte, StateT.run_bind, StateT.run_lift,
-          StateT.run_pure, bind_assoc, pure_bind, mem_support_bind_iff, support_pure,
-          Set.mem_singleton_iff] at hmem
-        obtain ⟨_, _, rfl⟩ := hmem; rfl
-      · simp only [hc, Bool.false_eq_true, ↓reduceIte, StateT.run_pure, support_pure,
-          Set.mem_singleton_iff] at hmem
-        subst hmem; rfl
-
-theorem fsStartSend_ext [DecidableEq T] [DecidableEq I] [DecidableEq E]
+private theorem fsFsRecv_ext_snd [DecidableEq T] [DecidableEq I] [DecidableEq C]
     [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (Δcka : ℕ) (mo : Mode) (j : ℕ)
-    (ctx : Ctx Γ T RSt (Option SS) (Option RS) M E) (P : Party)
-    (t : ℕ) (γ : Γ) (σ : RSt) (r : Option CCoins)
-    (h : FSState T RSt K I SS RS E) :
-    ∀ res ∈ support (((hooksFS cka prng fs Δcka mo j).startSend ctx P t γ σ r).run h),
-      res.2.ext = h.ext := by
-  intro res hmem
-  unfold hooksFS at hmem; dsimp only at hmem
-  rcases r with _ | coins <;>
-    simp only [StateT.run_bind, StateT.run_lift, StateT.run_modify, StateT.run_pure,
-      bind_assoc, pure_bind, mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hmem
-  · obtain ⟨coins, _, ⟨⟨σ', k, sid⟩, h₁⟩, hRoot, ⟨ext, h₂⟩, hExt, rfl⟩ := hmem
-    exact (extOf_ext j sid h₁ (ext, h₂) hExt).trans
-      (rootFS_ext prng mo t (cka.send γ coins).2.2 σ h ((σ', k, sid), h₁) hRoot)
-  · obtain ⟨⟨⟨σ', k, sid⟩, h₁⟩, hRoot, ⟨ext, h₂⟩, hExt, rfl⟩ := hmem
-    exact (extOf_ext j sid h₁ (ext, h₂) hExt).trans
-      (rootFS_ext prng mo t (cka.send γ coins).2.2 σ h ((σ', k, sid), h₁) hRoot)
-
-theorem fsStartRecv_ext [DecidableEq T] [DecidableEq I] [DecidableEq E]
-    [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (Δcka : ℕ) (mo : Mode) (j : ℕ)
-    (ctx : Ctx Γ T RSt (Option SS) (Option RS) M E) (P : Party)
-    (t : ℕ) (γ : Γ) (σ : RSt) (Tn : T)
-    (h : FSState T RSt K I SS RS E) :
-    ∀ res ∈ support (((hooksFS cka prng fs Δcka mo j).startRecv ctx P t γ σ Tn).run h),
-      res.2.ext = h.ext := by
-  intro res hmem
-  unfold hooksFS at hmem; dsimp only at hmem
-  simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
-  have hNonHon :
-      (res ∈ support ((if (mo.auth && decide (t = mo.tStar)) = true then
-          if (mo.tL.isSome && decide (mo.tStar = mo.tH)) = true then pure none
-          else do
-            let k' ← lookupF (cka.receive γ Tn).2
-            let ext ← isExt j (cka.receive γ Tn).2
-            pure (some (some ((cka.receive γ Tn).1, (prng.up σ (cka.receive γ Tn).2).1,
-              if ext = true then none else some (fs.initReceiver k'))))
-        else pure (some none) :
-        HM (FSAEAD.spec SS RS (Header T) M E) (FSState T RSt K I SS RS E) _).run h)) →
-      res.2.ext = h.ext := by
-    intro hmem'
-    by_cases hc1 : (mo.auth && decide (t = mo.tStar)) = true
-    · simp only [hc1, ↓reduceIte] at hmem'
-      by_cases hc2 : (mo.tL.isSome && decide (mo.tStar = mo.tH)) = true
-      · simp only [hc2, ↓reduceIte, StateT.run_pure, support_pure,
-          Set.mem_singleton_iff] at hmem'
-        subst hmem'; rfl
-      · simp only [hc2, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_pure,
-          mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hmem'
-        obtain ⟨⟨k', h₁⟩, hLk, ⟨ext, h₂⟩, hExt, rfl⟩ := hmem'
-        exact (isExt_ext j (cka.receive γ Tn).2 h₁ (ext, h₂) hExt).trans
-          (lookupF_ext (cka.receive γ Tn).2 h (k', h₁) hLk)
-    · simp only [hc1, Bool.false_eq_true, ↓reduceIte, StateT.run_pure, support_pure,
-        Set.mem_singleton_iff] at hmem'
-      subst hmem'; rfl
-  rcases hcache : h.cache t with _ | ⟨Tc, σc, k, ext⟩
-  · simp only [hcache] at hmem; exact hNonHon hmem
-  · by_cases hTc : Tc = Tn
-    · simp only [hcache, hTc, ↓reduceIte, StateT.run_pure, support_pure,
-        Set.mem_singleton_iff] at hmem
-      subst hmem; rfl
-    · simp only [hcache, hTc, ↓reduceIte] at hmem; exact hNonHon hmem
-
-theorem fsFsSend_ext_snd [DecidableEq T] [DecidableEq I] [DecidableEq E]
-    [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (Δcka : ℕ) (mo : Mode) (j : ℕ)
-    (ctx : Ctx Γ T RSt (Option SS) (Option RS) M E) (P : Party)
-    (t : ℕ) (ssv : Option SS) (hdr : Header T) (m : M) (pair : Option (M × M))
-    (h : FSState T RSt K I SS RS E) :
-    ∀ res ∈ support (((hooksFS cka prng fs Δcka mo j).fsSend ctx P t ssv hdr m pair).run h),
-      res.2.ext.map Prod.snd = h.ext.map Prod.snd := by
-  intro res hmem
-  unfold hooksFS at hmem; dsimp only at hmem
-  rcases ssv with _ | ss
-  · simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
-    rcases hext : h.ext with _ | ⟨ss, rs⟩
-    · simp only [hext] at hmem
-      have hTail : ∀ (h₁ : FSState T RSt K I SS RS E), h₁.ext = none →
-          res ∈ support
-            ((do
-              let e? ← match pair with
-                | some (m₀, m₁) =>
-                  liftF (FSAEAD.challengeQuery (SenderState := SS) (ReceiverState := RS)
-                    hdr m₀ m₁)
-                | none =>
-                  liftF (FSAEAD.transmitQuery (SenderState := SS) (ReceiverState := RS)
-                    hdr m)
-              match e? with
-              | none => pure none
-              | some e =>
-                modify fun s => { s with fsCount := s.fsCount + 1,
-                                         fsTrans := (s.fsCount + 1, hdr, e) :: s.fsTrans }
-                pure (some (none, e)) :
-              HM (FSAEAD.spec SS RS (Header T) M E) (FSState T RSt K I SS RS E) _).run h₁) →
-          res.2.ext.map Prod.snd = none := by
-        intro h₁ hh₁ hmem'
-        rcases pair with _ | ⟨m₀, m₁⟩ <;>
-          (simp only [liftF, StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind,
-             mem_support_bind_iff] at hmem';
-           obtain ⟨e?, _, hmem'⟩ := hmem';
-           rcases e? with _ | e <;>
-             (simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind,
-                support_pure, Set.mem_singleton_iff] at hmem';
-              subst hmem'; simp [hh₁]))
-      by_cases hc : (!ctx.safeCh (2 + Δcka) P && !h.fsSCorr) = true
-      · simp only [hc, ↓reduceIte, liftF, StateT.run_bind, StateT.run_lift,
-          bind_assoc, pure_bind, mem_support_bind_iff] at hmem
-        obtain ⟨cs?, _, hmem⟩ := hmem
-        rcases cs? with _ | ss'
-        · simp only [Bool.not_false, ↓reduceIte, StateT.run_pure,
-            support_pure, Set.mem_singleton_iff] at hmem
-          subst hmem; simp [hext]
-        · simp only [StateT.run_bind, StateT.run_modify, pure_bind,
-            Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hmem
-          exact hTail { h with fsSCorr := true } hext hmem
-      · simp only [hc, Bool.false_eq_true, ↓reduceIte] at hmem
-        exact hTail h hext hmem
-    · simp only [hext, StateT.run_bind, StateT.run_set, pure_bind] at hmem
-      subst hmem; rfl
-  · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-    subst hmem; rfl
-
-theorem fsFsRecv_ext_snd [DecidableEq T] [DecidableEq I] [DecidableEq C]
-    [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (ae : AEADScheme MK (ℕ × Header T) M C)
+    (cka : CKAS) (prng : PRNGS) (ae : AEADScheme MK (ℕ × Header T) M C)
     (G : ℕ → PRGScheme K (K × MK)) (maxSkip k Δcka : ℕ) (mo : Mode) (j : ℕ)
-    (ctx : Ctx Γ T RSt (Option (FSAEAD.RatchetSenderState K))
-      (Option (FSAEAD.RatchetReceiverState K MK)) M (ℕ × C))
-    (P : Party) (t : ℕ) (rsv : Option (FSAEAD.RatchetReceiverState K MK))
-    (hdr : Header T) (e : ℕ × C) (rec_ : Option (Record M (Header T × (ℕ × C))))
-    (h : FSState T RSt K I (FSAEAD.RatchetSenderState K)
-      (FSAEAD.RatchetReceiverState K MK) (ℕ × C))
+    (ctx : CtxR) (P : Party) (t : ℕ) (rsv : Option RRecv) (hdr : Header T) (e : ℕ × C)
+    (rec_ : Option (Record M (Header T × (ℕ × C)))) (h : FSR)
     (hExt : FSVROkStep maxSkip k (h.ext.map Prod.snd)) :
-    ∀ res ∈ support (((hooksFS cka prng (FSAEAD.fromAEADPRG ae G maxSkip) Δcka mo j).fsRecv
+    ∀ res ∈ support (((hooksFS cka prng (aeFS ae G maxSkip) Δcka mo j).fsRecv
         ctx P t rsv hdr e rec_).run h),
       FSVROkStep maxSkip (k + 1) (res.2.ext.map Prod.snd) := by
-  intro res hmem
-  unfold hooksFS at hmem; dsimp only at hmem
+  intro res hmem; unfold hooksFS at hmem; dsimp only at hmem
   rcases rsv with _ | rs
   · simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
     rcases hext : h.ext with _ | ⟨ss, rs⟩
     · simp only [hext] at hmem
       split_ifs at hmem <;>
-        (simp only [liftF, StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind,
-           mem_support_bind_iff] at hmem;
-         obtain ⟨qres, _, hmem⟩ := hmem;
-         rcases qres with _ | (_ | ⟨i, mo'⟩);
-         · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem;
-           subst hmem; simp [hext, FSVROkStep];
-         · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem;
-           subst hmem; simp [hext, FSVROkStep];
-         · simp only [StateT.run_bind, StateT.run_modify, pure_bind] at hmem;
-           rcases mo' with _ | m;
-           · rcases rec_ with _ | r <;>
-               (simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem;
-                subst hmem; simp [hext, FSVROkStep]);
-           · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem;
-             subst hmem; simp [hext, FSVROkStep])
+      ( rw [StateT.run_bind, mem_support_bind_iff] at hmem
+        obtain ⟨⟨qres, h0⟩, hq, hmem⟩ := hmem
+        simp only [liftF, StateT.run_lift, mem_support_bind_iff, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hq
+        obtain ⟨_, _, _, rfl⟩ := hq
+        rcases qres with _ | (_ | ⟨i, mo'⟩)
+        · supp_norm; simp [hext, FSVROkStep]
+        · supp_norm; simp [hext, FSVROkStep]
+        · supp_norm
+          rcases mo' with _ | m
+          · rcases rec_ with _ | r <;> (supp_norm; simp [hext, FSVROkStep])
+          · supp_norm; simp [hext, FSVROkStep])
     · simp only [hext] at hmem hExt
-      rcases hrc : (FSAEAD.fromAEADPRG ae G maxSkip).receive rs hdr e with _ | ⟨rs', i, m⟩
-      · simp only [hrc, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-        subst hmem; simp [hext, FSVROkStep]; exact hExt.mono (Nat.le_succ k)
-      · simp only [hrc, StateT.run_bind, StateT.run_set, StateT.run_pure,
-          pure_bind, support_pure, Set.mem_singleton_iff] at hmem
-        subst hmem
-        exact (RSReach.receive ae G maxSkip k hExt hrc).2
-  · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-    subst hmem
-    exact hExt.mono (Nat.le_succ k)
+      rcases hrc : (aeFS ae G maxSkip).receive rs hdr e with _ | ⟨rs', i, m⟩
+      · simp only [hrc] at hmem; supp_norm; simp only [hext, Option.map_some, FSVROkStep]; exact hExt.mono (Nat.le_succ k)
+      · simp only [hrc] at hmem; supp_norm; exact (RSReach.receive ae G maxSkip k hExt hrc).2
+  · supp_norm; exact hExt.mono (Nat.le_succ k)
 
 theorem hooksFS_vrInv_fromAEADPRG [DecidableEq T] [DecidableEq I] [DecidableEq C]
     [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (ae : AEADScheme MK (ℕ × Header T) M C)
+    (cka : CKAS) (prng : PRNGS) (ae : AEADScheme MK (ℕ × Header T) M C)
     (G : ℕ → PRGScheme K (K × MK)) (maxSkip Δcka : ℕ) (mo : Mode) (j : ℕ) :
     HooksVRInv (FSVROkStep (K := K) (MK := MK) maxSkip)
-      (hooksFS cka prng (FSAEAD.fromAEADPRG ae G maxSkip) Δcka mo j) where
+      (hooksFS cka prng (aeFS ae G maxSkip) Δcka mo j) where
   mono hle hv := hv.mono hle
   startRecv_step ctx P t γ σ Tn h res hmem γ' σ' rsv hEq := by
-    rcases res with ⟨ans, h'⟩
-    dsimp only at hEq
-    subst hEq
+    rcases res with ⟨ans, h'⟩; dsimp only at hEq; subst hEq
     unfold hooksFS at hmem; dsimp only at hmem
     simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
     have hNonHon :
@@ -4929,399 +2788,245 @@ theorem hooksFS_vrInv_fromAEADPRG [DecidableEq T] [DecidableEq I] [DecidableEq C
                 let k' ← lookupF (cka.receive γ Tn).2
                 let ext ← isExt j (cka.receive γ Tn).2
                 pure (some (some ((cka.receive γ Tn).1, (prng.up σ (cka.receive γ Tn).2).1,
-                  if ext = true then none
-                  else some ((FSAEAD.fromAEADPRG ae G maxSkip).initReceiver k'))))
+                  if ext = true then none else some ((aeFS ae G maxSkip).initReceiver k'))))
             else pure (some none) :
-            HM (FSAEAD.spec _ _ (Header T) M (ℕ × C)) _ _).run h) →
-        FSVROkStep maxSkip 0 rsv := by
-      intro hmem'
-      by_cases hc1 : (mo.auth && decide (t = mo.tStar)) = true
-      · simp only [hc1, ↓reduceIte] at hmem'
-        by_cases hc2 : (mo.tL.isSome && decide (mo.tStar = mo.tH)) = true
-        · simp [hc2] at hmem'
-        · simp only [hc2, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_pure,
-            mem_support_bind_iff, support_pure, Set.mem_singleton_iff, Prod.mk.injEq,
-            Option.some.injEq] at hmem'
-          obtain ⟨⟨k', h₁⟩, _, ⟨ext, h₂⟩, _, ⟨_, _, hrsv⟩, _⟩ := hmem'
-          subst hrsv
-          cases ext <;> [exact RSReach.init ae G maxSkip k'; trivial]
-      · simp [hc1] at hmem'
+            HM (FSAEAD.spec RSend RRecv (Header T) M (ℕ × C)) FSR _).run h) →
+        FSVROkStep maxSkip 0 rsv := fun hm => by
+      split_ifs at hm <;> supp_norm
+      split <;> [trivial; exact RSReach.init ae G maxSkip _]
     rcases hcache : h.cache t with _ | ⟨Tc, σc, k, ext⟩
     · simp only [hcache] at hmem; exact hNonHon hmem
     · by_cases hTc : Tc = Tn
-      · simp only [hcache, hTc, ↓reduceIte, StateT.run_pure, support_pure,
-          Set.mem_singleton_iff, Prod.mk.injEq, Option.some.injEq] at hmem
-        rcases hmem with ⟨⟨_, _, hrsv⟩, _⟩
-        subst hrsv
-        cases ext <;> [exact RSReach.init ae G maxSkip k; trivial]
+      · supp_norm [hcache, hTc]; cases ext <;> [exact RSReach.init ae G maxSkip k; trivial]
       · simp only [hcache, hTc, ↓reduceIte] at hmem; exact hNonHon hmem
   fsRecv_step ctx P t rsv hdr e rec_ h res hVR hmem v' i' m' hEq := by
-    rcases res with ⟨ans, h'⟩
-    dsimp only at hEq
-    subst hEq
+    rcases res with ⟨ans, h'⟩; dsimp only at hEq; subst hEq
     unfold hooksFS at hmem; dsimp only at hmem
     rcases rsv with _ | rs
     · simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
       rcases hext : h.ext with _ | ⟨ss, rs⟩
       · simp only [hext] at hmem
         split_ifs at hmem <;>
-          (simp only [liftF, StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind,
-             mem_support_bind_iff] at hmem;
-           obtain ⟨qres, _, hmem⟩ := hmem;
-           rcases qres with _ | (_ | ⟨i, mo'⟩);
-           · simp at hmem;
-           · simp at hmem;
-           · simp only [StateT.run_bind, StateT.run_modify, pure_bind] at hmem;
-             rcases mo' with _ | m;
-             · rcases rec_ with _ | r;
-               · simp at hmem;
-               · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff,
-                   Prod.mk.injEq, Option.some.injEq] at hmem;
-                 rcases hmem with ⟨⟨rfl, _, _⟩, _⟩; trivial;
-             · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff,
-                 Prod.mk.injEq, Option.some.injEq] at hmem;
-               rcases hmem with ⟨⟨rfl, _, _⟩, _⟩; trivial)
+        ( rw [StateT.run_bind, mem_support_bind_iff] at hmem
+          obtain ⟨⟨qres, h0⟩, hq, hmem⟩ := hmem
+          simp only [liftF, StateT.run_lift, mem_support_bind_iff, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hq
+          obtain ⟨_, _, _, rfl⟩ := hq
+          rcases qres with _ | (_ | ⟨i, mo'⟩)
+          · supp_norm
+          · supp_norm
+          · supp_norm
+            rcases mo' with _ | m
+            · rcases rec_ with _ | r <;> (supp_norm; try trivial)
+            · supp_norm; trivial)
       · simp only [hext] at hmem
-        rcases hrc : (FSAEAD.fromAEADPRG ae G maxSkip).receive rs hdr e with _ | ⟨rs', i, m⟩
-        · simp [hrc] at hmem
-        · simp only [hrc, StateT.run_bind, StateT.run_set, pure_bind] at hmem
-          rcases hmem with ⟨⟨rfl, _, _⟩, _⟩; trivial
-    · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff,
-        Prod.mk.injEq, Option.some.injEq] at hmem
-      rcases hmem with ⟨hmap, _⟩
-      rcases hrc : (FSAEAD.fromAEADPRG ae G maxSkip).receive rs hdr e with _ | ⟨rs', i, m⟩
-      · simp [hrc] at hmap
-      · simp only [hrc, Option.map_some, Option.some.injEq, Prod.mk.injEq] at hmap
-        rcases hmap with ⟨rfl, rfl, rfl⟩
+        rcases hrc : (aeFS ae G maxSkip).receive rs hdr e with _ | ⟨rs', i, m⟩ <;>
+          (simp only [hrc] at hmem; supp_norm; try trivial)
+    · rcases hrc : (aeFS ae G maxSkip).receive rs hdr e with _ | ⟨rs', i, m⟩
+      · simp only [hrc] at hmem; supp_norm
+      · simp only [hrc] at hmem; supp_norm
         exact (RSReach.receive ae G maxSkip _ hVR hrc).2
-  commit_vR _ _ _ _ _ _ hmem _ hEq := by
-    simp only [hooksFS, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-    subst hmem; cases hEq; rfl
+  commit_vR _ _ _ _ _ _ hmem _ hEq := by supp_norm [hooksFS]
 
 theorem initFSRaw_vrInv_fromAEADPRG [DecidableEq I]
     [SampleableType KR] [SampleableType KC] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (ae : AEADScheme MK (ℕ × Header T) M C)
+    (cka : CKAS) (prng : PRNGS) (ae : AEADScheme MK (ℕ × Header T) M C)
     (G : ℕ → PRGScheme K (K × MK)) (maxSkip : ℕ)
     (lam : I) (mo : Mode) (j : ℕ) (b : Bool) (B_q qAdv : ℕ) :
-    ∀ es₀ ∈ support (initFSRaw cka prng (FSAEAD.fromAEADPRG ae G maxSkip) lam mo j b),
+    ∀ es₀ ∈ support (initFSRaw cka prng (aeFS ae G maxSkip) lam mo j b),
       SMVRInv (FSVROkStep maxSkip) B_q qAdv es₀.g ∧ es₀.h.ext = none := by
-  intro es₀ hmem
-  unfold initFSRaw at hmem
-  rw [mem_support_bind_iff] at hmem; obtain ⟨kr, _, hmem⟩ := hmem
-  rw [mem_support_bind_iff] at hmem; obtain ⟨kc, _, hmem⟩ := hmem
-  rw [mem_support_bind_iff] at hmem; obtain ⟨⟨⟨σ, k, sid⟩, h₁⟩, hRoot, hmem⟩ := hmem
-  rw [mem_support_bind_iff] at hmem; obtain ⟨⟨ext, h₂⟩, hExt, hmem⟩ := hmem
-  simp only [support_pure, Set.mem_singleton_iff] at hmem
-  subst hmem
-  have hext₁ := rootFS_ext prng mo 0 lam (prng.init kr) {} ((σ, k, sid), h₁) hRoot
-  have hext₂ := extOf_ext j sid h₁ (ext, h₂) hExt
+  intro es₀ hmem; unfold initFSRaw at hmem; supp_norm
+  have hext₁ := (rootFS_post prng mo 0 lam _ {} _ ‹_ ∈ support ((rootFS prng mo 0 lam _).run {})›).2.2.2
+  have hext₂ := (extOf_post j _ _ _ ‹_ ∈ support ((extOf j _).run _)›).2.2.2
   refine ⟨fun P t v hv => ?_, hext₂.trans hext₁⟩
   cases P <;> simp only [mkParties] at hv
   · by_cases ht0 : t = 0
-    · simp only [ht0, ↓reduceIte, Option.some.injEq] at hv
-      subst hv
-      cases ext <;> [exact (RSReach.init ae G maxSkip k).mono (Nat.zero_le _); trivial]
+    · simp only [ht0, ↓reduceIte, Option.some.injEq] at hv; subst hv
+      split <;> [trivial; exact (RSReach.init ae G maxSkip _).mono (Nat.zero_le _)]
     · simp [ht0] at hv
   · cases hv
 
-theorem hooksFS_fsRecv_fsClamp_eq [DecidableEq T] [DecidableEq I] [DecidableEq C]
+private theorem hooksFS_fsRecv_fsClamp_eq [DecidableEq T] [DecidableEq I] [DecidableEq C]
     [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (ae : AEADScheme MK (ℕ × Header T) M C)
+    (cka : CKAS) (prng : PRNGS) (ae : AEADScheme MK (ℕ × Header T) M C)
     (G : ℕ → PRGScheme K (K × MK)) (maxSkip B k Δcka : ℕ) (mo : Mode) (j : ℕ)
-    (hB : (k + 1) * (maxSkip + 1) ≤ B)
-    (ctx : Ctx Γ T RSt (Option (FSAEAD.RatchetSenderState K))
-      (Option (FSAEAD.RatchetReceiverState K MK)) M (ℕ × C))
-    (P : Party) (t : ℕ) (rsv : Option (FSAEAD.RatchetReceiverState K MK))
-    (hdr : Header T) (e : ℕ × C) (rec_ : Option (Record M (Header T × (ℕ × C))))
-    (h : FSState T RSt K I (FSAEAD.RatchetSenderState K)
-      (FSAEAD.RatchetReceiverState K MK) (ℕ × C))
-    (hVR : FSVROkStep maxSkip k rsv)
-    (hExt : FSVROkStep maxSkip k (h.ext.map Prod.snd)) :
-    ((hooksFS cka prng (fsClamp B (FSAEAD.fromAEADPRG ae G maxSkip)) Δcka mo j).fsRecv
+    (hB : (k + 1) * (maxSkip + 1) ≤ B) (ctx : CtxR) (P : Party) (t : ℕ)
+    (rsv : Option RRecv) (hdr : Header T) (e : ℕ × C)
+    (rec_ : Option (Record M (Header T × (ℕ × C)))) (h : FSR)
+    (hVR : FSVROkStep maxSkip k rsv) (hExt : FSVROkStep maxSkip k (h.ext.map Prod.snd)) :
+    ((hooksFS cka prng (fsClamp B (aeFS ae G maxSkip)) Δcka mo j).fsRecv
         ctx P t rsv hdr e rec_).run h =
-      ((hooksFS cka prng (FSAEAD.fromAEADPRG ae G maxSkip) Δcka mo j).fsRecv
+      ((hooksFS cka prng (aeFS ae G maxSkip) Δcka mo j).fsRecv
         ctx P t rsv hdr e rec_).run h := by
   dsimp only [hooksFS]
   rcases rsv with _ | rs
   · simp only [StateT.run_bind, StateT.run_get, pure_bind]
     rcases hext : h.ext with _ | ⟨ss, rs⟩
     · rfl
-    · rw [hext] at hExt
-      dsimp only [Option.map] at hExt ⊢
+    · rw [hext] at hExt; dsimp only [Option.map] at hExt ⊢
       rw [fsClamp_receive_fromAEADPRG ae G maxSkip B k hB hExt hdr e]
-  · dsimp only
-    rw [fsClamp_receive_fromAEADPRG ae G maxSkip B k hB hVR hdr e]
+  · dsimp only; rw [fsClamp_receive_fromAEADPRG ae G maxSkip B k hB hVR hdr e]
 
 theorem vRecvStep1_hooksFS_state [DecidableEq T] [DecidableEq I] [DecidableEq C]
     [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (ae : AEADScheme MK (ℕ × Header T) M C)
+    (cka : CKAS) (prng : PRNGS) (ae : AEADScheme MK (ℕ × Header T) M C)
     (G : ℕ → PRGScheme K (K × MK)) (maxSkip k Δcka : ℕ) (mo : Mode) (j : ℕ)
-    (ctx : Ctx Γ T RSt (Option (FSAEAD.RatchetSenderState K))
-      (Option (FSAEAD.RatchetReceiverState K MK)) M (ℕ × C))
-    (P : Party)
-    (s : VP Γ T RSt (Option (FSAEAD.RatchetSenderState K))
-      (Option (FSAEAD.RatchetReceiverState K MK)))
-    (c : Header T × (ℕ × C))
-    (h : FSState T RSt K I (FSAEAD.RatchetSenderState K)
-      (FSAEAD.RatchetReceiverState K MK) (ℕ × C))
+    (ctx : CtxR) (P : Party) (s : VPR) (c : Header T × (ℕ × C)) (h : FSR)
     (hVR : ∀ t v, s.vR t = some v → FSVROkStep maxSkip k v) :
     ∀ res ∈ support
-      ((vRecvStep1 (hooksFS cka prng (FSAEAD.fromAEADPRG ae G maxSkip) Δcka mo j)
-          ctx P s c).run h),
+      ((vRecvStep1 (hooksFS cka prng (aeFS ae G maxSkip) Δcka mo j) ctx P s c).run h),
       res.2.ext = h.ext ∧
       (∀ s₁, res.1 = some (some s₁) → ∀ t v, s₁.vR t = some v → FSVROkStep maxSkip k v) := by
-  intro ⟨s₁?, h₁⟩ hmem
-  unfold vRecvStep1 at hmem
+  intro ⟨s₁?, h₁⟩ hmem; unfold vRecvStep1 at hmem
   by_cases ht : c.1.1 = s.tcur + 1
   · simp only [ht, ↓reduceIte] at hmem
     rcases hTn : c.1.2 with _ | Tn
-    · simp only [hTn, StateT.run_pure, support_pure, Set.mem_singleton_iff,
-        Prod.mk.injEq] at hmem
-      rcases hmem with ⟨rfl, rfl⟩
-      exact ⟨rfl, fun _ h => by cases h⟩
+    · supp_norm [hTn]; exact fun _ => trivial
     · simp only [hTn, StateT.run_bind, mem_support_bind_iff] at hmem
       obtain ⟨⟨srRes, h'⟩, hsr, hmem⟩ := hmem
-      have hext' := fsStartRecv_ext cka prng (FSAEAD.fromAEADPRG ae G maxSkip) Δcka mo j
-        ctx P (s.tcur + 1) s.γ s.root Tn h (srRes, h') hsr
+      have hext' := (fsStartRecv_post cka prng (aeFS ae G maxSkip) Δcka mo j
+        ctx P (s.tcur + 1) s.γ s.root Tn h _ hsr).2.2.2
       rcases srRes with _ | _ | ⟨γ', σ', rs⟩
-      · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-        rcases hmem with ⟨rfl, rfl⟩; exact ⟨hext', fun _ h => by cases h⟩
-      · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-        rcases hmem with ⟨rfl, rfl⟩; exact ⟨hext', fun _ h => by cases h⟩
-      · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-        rcases hmem with ⟨rfl, rfl⟩
-        refine ⟨hext', fun s₁ hs₁ t₀ v₀ hv₀ => ?_⟩
-        cases hs₁
+      · supp_norm; exact ⟨hext', fun _ => trivial⟩
+      · supp_norm; exact ⟨hext', fun _ => trivial⟩
+      · supp_norm; refine ⟨hext', fun s₁ hs₁ t₀ v₀ hv₀ => ?_⟩; subst hs₁
         by_cases ht₀ : t₀ = s.tcur + 1
-        · subst ht₀
-          simp only [Function.update_self, Option.some.injEq] at hv₀
-          subst hv₀
+        · subst ht₀; simp only [Function.update_self, Option.some.injEq] at hv₀; subst hv₀
           exact ((hooksFS_vrInv_fromAEADPRG cka prng ae G maxSkip Δcka mo j).startRecv_step
-            ctx P (s.tcur + 1) s.γ s.root Tn h
-            (some (some (γ', σ', rs)), h₁) hsr γ' σ' rs rfl).mono (Nat.zero_le k)
-        · simp only [Function.update_of_ne ht₀] at hv₀
-          exact hVR t₀ v₀ hv₀
-  · simp only [ht, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff,
-      Prod.mk.injEq] at hmem
-    rcases hmem with ⟨rfl, rfl⟩
-    exact ⟨rfl, fun s₁ hs₁ => by cases hs₁; exact hVR⟩
+            ctx P (s.tcur + 1) s.γ s.root Tn h _ hsr γ' σ' rs rfl).mono (Nat.zero_le k)
+        · simp only [Function.update_of_ne ht₀] at hv₀; exact hVR t₀ v₀ hv₀
+  · supp_norm [ht]; exact fun s₁ hs₁ => by subst hs₁; exact hVR
 
 theorem vRecv_fsClamp_eq [DecidableEq T] [DecidableEq I] [DecidableEq C]
     [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (ae : AEADScheme MK (ℕ × Header T) M C)
+    (cka : CKAS) (prng : PRNGS) (ae : AEADScheme MK (ℕ × Header T) M C)
     (G : ℕ → PRGScheme K (K × MK)) (maxSkip B k Δcka : ℕ) (mo : Mode) (j : ℕ)
-    (hB : (k + 1) * (maxSkip + 1) ≤ B)
-    (ctx : Ctx Γ T RSt (Option (FSAEAD.RatchetSenderState K))
-      (Option (FSAEAD.RatchetReceiverState K MK)) M (ℕ × C))
-    (P : Party)
-    (s : VP Γ T RSt (Option (FSAEAD.RatchetSenderState K))
-      (Option (FSAEAD.RatchetReceiverState K MK)))
-    (c : Header T × (ℕ × C)) (rec_ : Option (Record M (Header T × (ℕ × C))))
-    (h : FSState T RSt K I (FSAEAD.RatchetSenderState K)
-      (FSAEAD.RatchetReceiverState K MK) (ℕ × C))
+    (hB : (k + 1) * (maxSkip + 1) ≤ B) (ctx : CtxR) (P : Party) (s : VPR)
+    (c : Header T × (ℕ × C)) (rec_ : Option (Record M (Header T × (ℕ × C)))) (h : FSR)
     (hVR : ∀ t v, s.vR t = some v → FSVROkStep maxSkip k v)
     (hExt : FSVROkStep maxSkip k (h.ext.map Prod.snd)) :
-    (vRecv (hooksFS cka prng (fsClamp B (FSAEAD.fromAEADPRG ae G maxSkip)) Δcka mo j)
+    (vRecv (hooksFS cka prng (fsClamp B (aeFS ae G maxSkip)) Δcka mo j)
         ctx P s c rec_).run h =
-      (vRecv (hooksFS cka prng (FSAEAD.fromAEADPRG ae G maxSkip) Δcka mo j)
+      (vRecv (hooksFS cka prng (aeFS ae G maxSkip) Δcka mo j)
         ctx P s c rec_).run h := by
   rw [vRecv_eq_bind, vRecv_eq_bind]
   by_cases href : (s.id.sendsIn c.1.1 || decide (s.tcur + 1 < c.1.1))
   · simp [href]
   · simp only [href, Bool.false_eq_true, ↓reduceIte, StateT.run_bind]
-    have hStep1 :
-        vRecvStep1 (hooksFS cka prng (fsClamp B (FSAEAD.fromAEADPRG ae G maxSkip)) Δcka mo j)
-          ctx P s c =
-        vRecvStep1 (hooksFS cka prng (FSAEAD.fromAEADPRG ae G maxSkip) Δcka mo j)
-          ctx P s c := rfl
-    rw [hStep1]
+    change (vRecvStep1 (hooksFS cka prng (aeFS ae G maxSkip) Δcka mo j) ctx P s c).run h >>= _ = _
     refine OracleComp.bind_congr_of_forall_mem_support _ fun ⟨s₁?, h₁⟩ hmem => ?_
-    obtain ⟨hext₁, hVR₁⟩ := vRecvStep1_hooksFS_state cka prng ae G maxSkip k Δcka mo j
-      ctx P s c h hVR (s₁?, h₁) hmem
+    obtain ⟨hext₁, hVR₁⟩ := vRecvStep1_hooksFS_state cka prng ae G maxSkip k Δcka mo j ctx P s c h hVR _ hmem
     rcases s₁? with _ | (_ | s₁)
     · rfl
     · rfl
     · rcases hvRc : s₁.vR c.1.1 with _ | v
       · simp only [hvRc]
       · simp only [hvRc, StateT.run_bind]
-        have hExt₁ : FSVROkStep maxSkip k (h₁.ext.map Prod.snd) := by rw [hext₁]; exact hExt
         rw [hooksFS_fsRecv_fsClamp_eq cka prng ae G maxSkip B k Δcka mo j hB
-          ctx P c.1.1 v c.1 c.2 rec_ h₁ (hVR₁ s₁ rfl c.1.1 v hvRc) hExt₁]
+          ctx P c.1.1 v c.1 c.2 rec_ h₁ (hVR₁ s₁ rfl c.1.1 v hvRc) (hext₁.symm ▸ hExt)]
 
 theorem vSend_fsClamp_eq [DecidableEq T] [DecidableEq I] [DecidableEq E] [Inhabited E]
     [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (B Δcka : ℕ) (mo : Mode) (j : ℕ) :
-    vSend (hooksFS cka prng (fsClamp B fs) Δcka mo j) =
-      vSend (hooksFS cka prng fs Δcka mo j) := by
-  unfold vSend hooksFS fsClamp
-  rfl
+    (cka : CKAS) (prng : PRNGS) (fs : FSS) (B Δcka : ℕ) (mo : Mode) (j : ℕ) :
+    vSend (hooksFS cka prng (fsClamp B fs) Δcka mo j) = vSend (hooksFS cka prng fs Δcka mo j) := rfl
 
 theorem corrE_fsClamp_eq [DecidableEq T] [DecidableEq I] [DecidableEq E]
     [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (B Δcka : ℕ) (mo : Mode) (j : ℕ) :
-    corrE (hooksFS cka prng (fsClamp B fs) Δcka mo j) =
-      corrE (hooksFS cka prng fs Δcka mo j) := by
-  unfold corrE hooksFS fsClamp
-  rfl
+    (cka : CKAS) (prng : PRNGS) (fs : FSS) (B Δcka : ℕ) (mo : Mode) (j : ℕ) :
+    corrE (hooksFS cka prng (fsClamp B fs) Δcka mo j) = corrE (hooksFS cka prng fs Δcka mo j) := rfl
 
 theorem implE_fsClamp_eq [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq C]
-    [Inhabited C]
-    [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (ae : AEADScheme MK (ℕ × Header T) M C)
+    [Inhabited C] [SampleableType CCoins] [SampleableType I] [SampleableType K]
+    (cka : CKAS) (prng : PRNGS) (ae : AEADScheme MK (ℕ × Header T) M C)
     (G : ℕ → PRGScheme K (K × MK)) (maxSkip B B_q q Δcka qep : ℕ) (mo : Mode) (j : ℕ)
-    (hB : (B_q + 1) * (maxSkip + 1) ≤ B)
-    (es : EState (VP Γ T RSt (Option (FSAEAD.RatchetSenderState K))
-      (Option (FSAEAD.RatchetReceiverState K MK))) M (Header T × (ℕ × C))
-      (FSState T RSt K I (FSAEAD.RatchetSenderState K)
-        (FSAEAD.RatchetReceiverState K MK) (ℕ × C)))
-    (t : (SM.spec (PartyState Γ T RSt (FSAEAD.RatchetSenderState K)
-      (FSAEAD.RatchetReceiverState K MK)) M CCoins (Header T × (ℕ × C))).Domain)
+    (hB : (B_q + 1) * (maxSkip + 1) ≤ B) (es : ESR) (t : (SMSpecR).Domain)
     (hVR : SMVRInv (FSVROkStep maxSkip) B_q (q + 1) es.g)
     (hExt : FSVROkStep maxSkip (B_q - (q + 1)) (es.h.ext.map Prod.snd)) :
-    (implE (hooksFS cka prng (fsClamp B (FSAEAD.fromAEADPRG ae G maxSkip)) Δcka mo j)
+    (implE (hooksFS cka prng (fsClamp B (aeFS ae G maxSkip)) Δcka mo j)
         (2 + Δcka) qep maxSkip mo.cfg mo.policy (.inr t)).run es =
-      (implE (hooksFS cka prng (FSAEAD.fromAEADPRG ae G maxSkip) Δcka mo j)
+      (implE (hooksFS cka prng (aeFS ae G maxSkip) Δcka mo j)
         (2 + Δcka) qep maxSkip mo.cfg mo.policy (.inr t)).run es := by
   have hkB : (B_q - (q + 1) + 1) * (maxSkip + 1) ≤ B :=
-    (Nat.mul_le_mul_right _ (Nat.add_le_add_right (Nat.sub_le _ _) 1)).trans hB
+    (Nat.mul_le_mul_right _ (by bound_solve)).trans hB
   rcases t with (((⟨P, m, r⟩ | ⟨P, m₀, m₁, r⟩) | ⟨P, c⟩) | ⟨P, c⟩) | P
-  · change (transmitE _ _ _ _ (P, m, r)).run es = (transmitE _ _ _ _ (P, m, r)).run es
-    unfold transmitE
-    rw [vSend_fsClamp_eq]
-  · change (challE _ _ _ _ _ (P, m₀, m₁, r)).run es =
-      (challE _ _ _ _ _ (P, m₀, m₁, r)).run es
-    unfold challE
-    rw [vSend_fsClamp_eq]
+  · change (transmitE _ (2 + Δcka) qep mo.policy (P, m, r)).run es =
+      (transmitE _ (2 + Δcka) qep mo.policy (P, m, r)).run es
+    unfold transmitE; rw [vSend_fsClamp_eq]
+  · change (challE _ (2 + Δcka) qep mo.cfg mo.policy (P, m₀, m₁, r)).run es =
+      (challE _ (2 + Δcka) qep mo.cfg mo.policy (P, m₀, m₁, r)).run es
+    unfold challE; rw [vSend_fsClamp_eq]
   · change (deliverE _ maxSkip mo.cfg (P, c)).run es = (deliverE _ maxSkip mo.cfg (P, c)).run es
-    unfold deliverE
-    simp only [StateT.run_bind, StateT.run_get, pure_bind]
-    by_cases hab : (es.abort || es.g.win)
-    · simp [hab]
-    · simp only [hab, Bool.false_eq_true, ↓reduceIte]
-      rcases htr : es.g.inTransit P.other c with _ | r
+    unfold deliverE; simp only [StateT.run_bind, StateT.run_get, pure_bind]
+    split_ifs
+    · rfl
+    · rcases es.g.inTransit P.other c with _ | r
       · rfl
       · simp only [run_liftH_bind]
         rw [vRecv_fsClamp_eq cka prng ae G maxSkip B (B_q - (q + 1)) Δcka mo j hkB
-          es.g P (es.g.st P) c (some r) es.h (hVR P) hExt]
-        rfl
+          es.g P (es.g.st P) c (some r) es.h (hVR P) hExt]; rfl
   · change (injectE _ (2 + Δcka) qep mo.cfg (P, c)).run es =
       (injectE _ (2 + Δcka) qep mo.cfg (P, c)).run es
-    unfold injectE
-    simp only [StateT.run_bind, StateT.run_get, pure_bind]
-    by_cases href :
-        (es.abort || es.g.win || (es.g.inTransit P.other c).isSome || !(es.g.safeInj (2 + Δcka)))
-    · simp [href]
-    · simp only [href, Bool.false_eq_true, ↓reduceIte, run_liftH_bind]
+    unfold injectE; simp only [StateT.run_bind, StateT.run_get, pure_bind]
+    split_ifs
+    · rfl
+    · simp only [run_liftH_bind]
       rw [vRecv_fsClamp_eq cka prng ae G maxSkip B (B_q - (q + 1)) Δcka mo j hkB
-        es.g P (es.g.st P) c none es.h (hVR P) hExt]
-      rfl
-  · change (corrE _ mo.policy P).run es = (corrE _ mo.policy P).run es
-    rw [corrE_fsClamp_eq]
+        es.g P (es.g.st P) c none es.h (hVR P) hExt]; rfl
+  · exact congrArg (·.run es) (congrFun (congrFun (corrE_fsClamp_eq cka prng (aeFS ae G maxSkip) B Δcka mo j) mo.policy) P)
 
 theorem vSend_ext_snd [DecidableEq T] [DecidableEq I] [DecidableEq E] [Inhabited E]
     [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (Δcka : ℕ) (mo : Mode) (j : ℕ)
-    (ctx : Ctx Γ T RSt (Option SS) (Option RS) M E) (P : Party)
-    (s : VP Γ T RSt (Option SS) (Option RS)) (m : M) (pair : Option (M × M))
-    (r : Option CCoins) (h : FSState T RSt K I SS RS E) :
+    (cka : CKAS) (prng : PRNGS) (fs : FSS) (Δcka : ℕ) (mo : Mode) (j : ℕ)
+    (ctx : Ctx1) (P : Party) (s : VP1) (m : M) (pair : Option (M × M))
+    (r : Option CCoins) (h : FS1) :
     ∀ res ∈ support ((vSend (hooksFS cka prng fs Δcka mo j) ctx P s m pair r).run h),
       res.2.ext.map Prod.snd = h.ext.map Prod.snd := by
   intro ⟨vsRes, h'⟩ hmem
   rw [vSend_eq_bind, StateT.run_bind, mem_support_bind_iff] at hmem
   obtain ⟨⟨s₁?, h₁⟩, hmem1, hmem2⟩ := hmem
   have hext₁ : h₁.ext = h.ext := by
-    unfold vSendStep1 at hmem1
-    split_ifs at hmem1
+    unfold vSendStep1 at hmem1; split_ifs at hmem1
     · rw [StateT.run_bind, mem_support_bind_iff] at hmem1
       obtain ⟨⟨ssRes, h₁'⟩, hss, hmem1⟩ := hmem1
-      have hext' := fsStartSend_ext cka prng fs Δcka mo j ctx P (s.tcur + 1) s.γ s.root r h
-        (ssRes, h₁') hss
-      rcases ssRes with _ | ⟨γ', T', σ', ss⟩ <;>
-        (simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem1;
-         rcases hmem1 with ⟨_, rfl⟩; exact hext')
-    · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem1
-      rcases hmem1 with ⟨_, rfl⟩; rfl
+      have he := (fsStartSend_post cka prng fs Δcka mo j ctx P (s.tcur + 1) s.γ s.root r h _ hss).2.2.2
+      rcases ssRes with _ | ⟨_, _, _, _⟩ <;> (supp_norm; exact he)
+    · supp_norm
   rcases s₁? with _ | s₁
-  · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem2
-    rcases hmem2 with ⟨_, rfl⟩; rw [hext₁]
+  · supp_norm; rw [hext₁]
   · rcases hvS : s₁.vS with _ | v
-    · simp only [hvS, StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem2
-      rcases hmem2 with ⟨_, rfl⟩; rw [hext₁]
+    · supp_norm [hvS]; rw [hext₁]
     · simp only [hvS, StateT.run_bind, mem_support_bind_iff] at hmem2
       obtain ⟨⟨fsRes, h₂⟩, hfs, hmem2⟩ := hmem2
-      have hext₂ := fsFsSend_ext_snd cka prng fs Δcka mo j ctx P s₁.tcur v
-        (s₁.tcur, s₁.curCkaMsg) m pair h₁ (fsRes, h₂) hfs
-      rcases fsRes with _ | ⟨v', e⟩ <;>
-        (simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem2;
-         rcases hmem2 with ⟨_, rfl⟩; rw [hext₂, hext₁])
+      have he2 := (fsFsSend_post cka prng fs Δcka mo j h₁ ctx P s₁.tcur v
+        (s₁.tcur, s₁.curCkaMsg) m pair _ hfs).2.2.2
+      rcases fsRes with _ | ⟨_, _⟩ <;> (supp_norm; rw [he2, hext₁])
 
 theorem vRecv_ext_snd [DecidableEq T] [DecidableEq I] [DecidableEq C]
     [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (ae : AEADScheme MK (ℕ × Header T) M C)
+    (cka : CKAS) (prng : PRNGS) (ae : AEADScheme MK (ℕ × Header T) M C)
     (G : ℕ → PRGScheme K (K × MK)) (maxSkip k Δcka : ℕ) (mo : Mode) (j : ℕ)
-    (ctx : Ctx Γ T RSt (Option (FSAEAD.RatchetSenderState K))
-      (Option (FSAEAD.RatchetReceiverState K MK)) M (ℕ × C))
-    (P : Party)
-    (s : VP Γ T RSt (Option (FSAEAD.RatchetSenderState K))
-      (Option (FSAEAD.RatchetReceiverState K MK)))
-    (c : Header T × (ℕ × C)) (rec_ : Option (Record M (Header T × (ℕ × C))))
-    (h : FSState T RSt K I (FSAEAD.RatchetSenderState K)
-      (FSAEAD.RatchetReceiverState K MK) (ℕ × C))
+    (ctx : CtxR) (P : Party) (s : VPR) (c : Header T × (ℕ × C))
+    (rec_ : Option (Record M (Header T × (ℕ × C)))) (h : FSR)
     (hVR : ∀ t v, s.vR t = some v → FSVROkStep maxSkip k v)
     (hExt : FSVROkStep maxSkip k (h.ext.map Prod.snd)) :
     ∀ res ∈ support
-      ((vRecv (hooksFS cka prng (FSAEAD.fromAEADPRG ae G maxSkip) Δcka mo j)
-          ctx P s c rec_).run h),
+      ((vRecv (hooksFS cka prng (aeFS ae G maxSkip) Δcka mo j) ctx P s c rec_).run h),
       FSVROkStep maxSkip (k + 1) (res.2.ext.map Prod.snd) := by
-  intro ⟨vrRes, h'⟩ hmem
-  rw [vRecv_eq_bind] at hmem
+  intro ⟨vrRes, h'⟩ hmem; rw [vRecv_eq_bind] at hmem
   by_cases href : (s.id.sendsIn c.1.1 || decide (s.tcur + 1 < c.1.1))
-  · simp only [href, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff,
-      Prod.mk.injEq] at hmem
-    rcases hmem with ⟨_, rfl⟩; exact hExt.mono (Nat.le_succ k)
-  · simp only [href, Bool.false_eq_true, ↓reduceIte, StateT.run_bind,
-      mem_support_bind_iff] at hmem
+  · supp_norm [href]; exact hExt.mono (Nat.le_succ k)
+  · simp only [href, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, mem_support_bind_iff] at hmem
     obtain ⟨⟨s₁?, h₁⟩, hmem1, hmem2⟩ := hmem
-    obtain ⟨hext₁, _⟩ := vRecvStep1_hooksFS_state cka prng ae G maxSkip k Δcka mo j
-      ctx P s c h hVR (s₁?, h₁) hmem1
-    have hExt₁ : FSVROkStep maxSkip k (h₁.ext.map Prod.snd) := by rw [hext₁]; exact hExt
+    obtain ⟨hext₁, _⟩ := vRecvStep1_hooksFS_state cka prng ae G maxSkip k Δcka mo j ctx P s c h hVR _ hmem1
+    have hExt₁ : FSVROkStep maxSkip k (h₁.ext.map Prod.snd) := hext₁.symm ▸ hExt
     rcases s₁? with _ | (_ | s₁)
-    · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem2
-      rcases hmem2 with ⟨_, rfl⟩; exact hExt₁.mono (Nat.le_succ k)
-    · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem2
-      rcases hmem2 with ⟨_, rfl⟩; exact hExt₁.mono (Nat.le_succ k)
+    · supp_norm; exact hExt₁.mono (Nat.le_succ k)
+    · supp_norm; exact hExt₁.mono (Nat.le_succ k)
     · rcases hvRc : s₁.vR c.1.1 with _ | v
-      · simp only [hvRc, StateT.run_pure, support_pure, Set.mem_singleton_iff,
-          Prod.mk.injEq] at hmem2
-        rcases hmem2 with ⟨_, rfl⟩; exact hExt₁.mono (Nat.le_succ k)
+      · supp_norm [hvRc]; exact hExt₁.mono (Nat.le_succ k)
       · simp only [hvRc, StateT.run_bind, mem_support_bind_iff] at hmem2
         obtain ⟨⟨fsRes, h₂⟩, hfs, hmem2⟩ := hmem2
-        have hExt₂ := fsFsRecv_ext_snd cka prng ae G maxSkip k Δcka mo j
-          ctx P c.1.1 v c.1 c.2 rec_ h₁ hExt₁ (fsRes, h₂) hfs
-        rcases fsRes with _ | _ | ⟨v', i', m'⟩ <;>
-          (simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem2;
-           rcases hmem2 with ⟨_, rfl⟩; exact hExt₂)
+        have hExt₂ := fsFsRecv_ext_snd cka prng ae G maxSkip k Δcka mo j ctx P c.1.1 v c.1 c.2 rec_ h₁ hExt₁ _ hfs
+        rcases fsRes with _ | _ | ⟨_, _, _⟩ <;> (supp_norm; exact hExt₂)
 
 abbrev fsFullImpl [DecidableEq T] [DecidableEq M] [DecidableEq E]
     (fs : FSAEADScheme K SS RS (Header T) M E) :
@@ -5335,638 +3040,258 @@ theorem fst_mem_support_of_mem_support_simulateQ_run
     (impl : QueryImpl spec (StateT σ ProbComp)) (oa : OracleComp spec α) (st : σ)
     {z : α × σ} (hz : z ∈ support ((simulateQ impl oa).run st)) : z.1 ∈ support oa := by
   induction oa using OracleComp.inductionOn generalizing st with
-  | pure x =>
-    simp only [simulateQ_pure, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz ⊢
-    subst hz; rfl
+  | pure x => supp_norm
   | query_bind q mx ih =>
-    simp only [simulateQ_query_bind, OracleQuery.input_query, OracleQuery.cont_query, id_eq,
-      StateT.run_bind, mem_support_bind_iff] at hz
-    obtain ⟨⟨u, st'⟩, _, hmx⟩ := hz
-    rw [mem_support_bind_iff]
-    exact ⟨u, by simp, ih u st' hmx⟩
+    simp only [simulateQ_query_bind, OracleQuery.input_query, OracleQuery.cont_query, id_eq] at hz
+    supp_norm; exact ⟨_, by simp, ih _ _ ‹_›⟩
 
-theorem fsOracleImpl_receiverState_step [DecidableEq T] [DecidableEq M] [DecidableEq C]
-    (ae : AEADScheme MK (ℕ × Header T) M C)
-    (G : ℕ → PRGScheme K (K × MK)) (maxSkip k : ℕ)
-    (q : (FSAEAD.spec (FSAEAD.RatchetSenderState K) (FSAEAD.RatchetReceiverState K MK)
-      (Header T) M (ℕ × C)).Domain)
-    (st : FSAEAD.State (FSAEAD.RatchetSenderState K) (FSAEAD.RatchetReceiverState K MK)
-      (Header T) M (ℕ × C))
+private theorem fsOracleImpl_receiverState_step [DecidableEq T] [DecidableEq M] [DecidableEq C]
+    (ae : AEADScheme MK (ℕ × Header T) M C) (G : ℕ → PRGScheme K (K × MK)) (maxSkip k : ℕ)
+    (q : (FSAEAD.spec RSend RRecv (Header T) M (ℕ × C)).Domain) (st : FStR)
     (hSt : RSReach maxSkip k st.receiverState) :
-    ∀ r ∈ support ((FSAEAD.oracleImpl (FSAEAD.fromAEADPRG ae G maxSkip) q).run st),
-      RSReach maxSkip
-        (if ReductionsQueries.QFSDec (FSAEAD.RatchetSenderState K)
-          (FSAEAD.RatchetReceiverState K MK) T M (ℕ × C) (.inr q) then k + 1 else k)
-        r.2.receiverState := by
+    ∀ r ∈ support ((FSAEAD.oracleImpl (aeFS ae G maxSkip) q).run st),
+      RSReach maxSkip (if QDecR (.inr q) then k + 1 else k) r.2.receiverState := by
   intro r hr
   rcases q with (((((⟨a, m⟩ | ⟨a, m₀, m₁⟩) | ⟨⟩) | ⟨⟩) | ⟨a, e⟩) | ⟨a, e⟩)
-  · simp only [FSAEAD.oracleImpl, QueryImpl.add_apply, FSAEAD.transmitImpl, StateT.run_modifyGet,
-      FSAEAD.transmit, support_pure, Set.mem_singleton_iff] at hr
-    subst hr
-    have hQF : ¬ ReductionsQueries.QFSDec (FSAEAD.RatchetSenderState K)
-        (FSAEAD.RatchetReceiverState K MK) T M (ℕ × C)
-        (.inr (.inl (.inl (.inl (.inl (.inl (a, m))))))) :=
-      ReductionsQueries.hQt_QFSDec _ _ T M (ℕ × C) a m
-    simp only [hQF, ↓reduceIte]
-    split <;> exact hSt
-  · simp only [FSAEAD.oracleImpl, QueryImpl.add_apply, FSAEAD.challengeImpl, StateT.run_modifyGet,
-      FSAEAD.challenge, support_pure, Set.mem_singleton_iff] at hr
-    subst hr
-    have hQF : ¬ ReductionsQueries.QFSDec (FSAEAD.RatchetSenderState K)
-        (FSAEAD.RatchetReceiverState K MK) T M (ℕ × C)
-        (.inr (.inl (.inl (.inl (.inl (.inr (a, m₀, m₁))))))) :=
-      ReductionsQueries.hQch_QFSDec _ _ T M (ℕ × C) a m₀ m₁
-    simp only [hQF, ↓reduceIte]
-    split <;> exact hSt
-  · simp only [FSAEAD.oracleImpl, QueryImpl.add_apply, FSAEAD.corruptSenderImpl,
-      StateT.run_modifyGet, FSAEAD.corruptSender, support_pure, Set.mem_singleton_iff] at hr
-    subst hr
-    have hQF : ¬ ReductionsQueries.QFSDec (FSAEAD.RatchetSenderState K)
-        (FSAEAD.RatchetReceiverState K MK) T M (ℕ × C)
-        (.inr (.inl (.inl (.inl (.inr ()))))) :=
-      ReductionsQueries.hQcs_QFSDec _ _ T M (ℕ × C)
-    simp only [hQF, ↓reduceIte]
-    split <;> exact hSt
-  · simp only [FSAEAD.oracleImpl, QueryImpl.add_apply, FSAEAD.corruptReceiverImpl,
-      StateT.run_modifyGet, FSAEAD.corruptReceiver, support_pure, Set.mem_singleton_iff] at hr
-    subst hr
-    have hQF : ¬ ReductionsQueries.QFSDec (FSAEAD.RatchetSenderState K)
-        (FSAEAD.RatchetReceiverState K MK) T M (ℕ × C)
-        (.inr (.inl (.inl (.inr ())))) :=
-      ReductionsQueries.hQcr_QFSDec _ _ T M (ℕ × C)
-    simp only [hQF, ↓reduceIte]
-    split <;> exact hSt
-  · simp only [FSAEAD.oracleImpl, QueryImpl.add_apply, FSAEAD.deliverImpl, StateT.run_modifyGet,
-      support_pure, Set.mem_singleton_iff] at hr
-    subst hr
-    change RSReach maxSkip (k + 1)
-      (FSAEAD.deliver (FSAEAD.fromAEADPRG ae G maxSkip) st a e).2.receiverState
+  · supp_norm [FSAEAD.oracleImpl, QueryImpl.add_apply, FSAEAD.transmitImpl, FSAEAD.transmit]
+    simp only [ReductionsQueries.hQt_QFSDec _ _ T M (ℕ × C) a m, ↓reduceIte]; split <;> exact hSt
+  · supp_norm [FSAEAD.oracleImpl, QueryImpl.add_apply, FSAEAD.challengeImpl, FSAEAD.challenge]
+    simp only [ReductionsQueries.hQch_QFSDec _ _ T M (ℕ × C) a m₀ m₁, ↓reduceIte]; split <;> exact hSt
+  · supp_norm [FSAEAD.oracleImpl, QueryImpl.add_apply, FSAEAD.corruptSenderImpl, FSAEAD.corruptSender]
+    simp only [ReductionsQueries.hQcs_QFSDec _ _ T M (ℕ × C), ↓reduceIte]; split <;> exact hSt
+  · supp_norm [FSAEAD.oracleImpl, QueryImpl.add_apply, FSAEAD.corruptReceiverImpl, FSAEAD.corruptReceiver]
+    simp only [ReductionsQueries.hQcr_QFSDec _ _ T M (ℕ × C), ↓reduceIte]; split <;> exact hSt
+  · supp_norm [FSAEAD.oracleImpl, QueryImpl.add_apply, FSAEAD.deliverImpl]
+    change RSReach maxSkip (k + 1) (FSAEAD.deliver (aeFS ae G maxSkip) st a e).2.receiverState
     unfold FSAEAD.deliver FSAEAD.State.removeFromTransit
     split
     · exact hSt.mono (Nat.le_succ k)
     · split
       · exact hSt.mono (Nat.le_succ k)
       · dsimp only
-        rcases hrec : (FSAEAD.fromAEADPRG ae G maxSkip).receive st.receiverState a e with
-          _ | ⟨rs', i', m'⟩
+        rcases hrec : (aeFS ae G maxSkip).receive st.receiverState a e with _ | ⟨rs', i', m'⟩
         · exact hSt.mono (Nat.le_succ k)
         · exact (RSReach.receive ae G maxSkip k hSt hrec).2
-  · simp only [FSAEAD.oracleImpl, QueryImpl.add_apply, FSAEAD.injectImpl, StateT.run_modifyGet,
-      support_pure, Set.mem_singleton_iff] at hr
-    subst hr
-    change RSReach maxSkip (k + 1)
-      (FSAEAD.inject (FSAEAD.fromAEADPRG ae G maxSkip) st a e).2.receiverState
-    unfold FSAEAD.inject
-    split_ifs
+  · supp_norm [FSAEAD.oracleImpl, QueryImpl.add_apply, FSAEAD.injectImpl]
+    change RSReach maxSkip (k + 1) (FSAEAD.inject (aeFS ae G maxSkip) st a e).2.receiverState
+    unfold FSAEAD.inject; split_ifs
     · exact hSt.mono (Nat.le_succ k)
-    · rcases hrec : (FSAEAD.fromAEADPRG ae G maxSkip).receive st.receiverState a e with
-        _ | ⟨rs', i', m'⟩
+    · rcases hrec : (aeFS ae G maxSkip).receive st.receiverState a e with _ | ⟨rs', i', m'⟩
       · exact hSt.mono (Nat.le_succ k)
       · exact (RSReach.receive ae G maxSkip k hSt hrec).2
 
 theorem receiverState_reach_of_isDecQuery_bound [DecidableEq T] [DecidableEq M] [DecidableEq C]
-    (ae : AEADScheme MK (ℕ × Header T) M C)
-    (G : ℕ → PRGScheme K (K × MK)) (maxSkip : ℕ)
-    {α : Type}
-    {oa : FSAEAD.AdversaryComp (FSAEAD.RatchetSenderState K)
-      (FSAEAD.RatchetReceiverState K MK) (Header T) M (ℕ × C) α}
-    {n k : ℕ}
-    (hoa : oa.IsQueryBoundP
-      (ReductionsQueries.QFSDec (FSAEAD.RatchetSenderState K)
-        (FSAEAD.RatchetReceiverState K MK) T M (ℕ × C)) n)
-    (st : FSAEAD.State (FSAEAD.RatchetSenderState K) (FSAEAD.RatchetReceiverState K MK)
-      (Header T) M (ℕ × C))
-    (hSt : RSReach maxSkip k st.receiverState) :
-    ∀ r ∈ support ((simulateQ (fsFullImpl (FSAEAD.fromAEADPRG ae G maxSkip)) oa).run st),
+    (ae : AEADScheme MK (ℕ × Header T) M C) (G : ℕ → PRGScheme K (K × MK)) (maxSkip : ℕ)
+    {α : Type} {oa : FSAEAD.AdversaryComp RSend RRecv (Header T) M (ℕ × C) α}
+    {n k : ℕ} (hoa : oa.IsQueryBoundP QDecR n) (st : FStR) (hSt : RSReach maxSkip k st.receiverState) :
+    ∀ r ∈ support ((simulateQ (fsFullImpl (aeFS ae G maxSkip)) oa).run st),
       RSReach maxSkip (k + n) r.2.receiverState := by
   induction oa using OracleComp.inductionOn generalizing n k st with
-  | pure a =>
-    intro r hr
-    simp only [simulateQ_pure, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hr
-    subst hr; exact hSt.mono (Nat.le_add_right k n)
+  | pure a => intro r hr; supp_norm; exact hSt.mono (Nat.le_add_right k n)
   | query_bind q mx ih =>
-    rw [isQueryBoundP_query_bind_iff] at hoa
-    rcases hoa with ⟨hq0, hmx⟩
+    rw [isQueryBoundP_query_bind_iff] at hoa; rcases hoa with ⟨hq0, hmx⟩
     intro r hr
     simp only [simulateQ_query_bind, OracleQuery.input_query, OracleQuery.cont_query, id_eq,
       StateT.run_bind, mem_support_bind_iff] at hr
     obtain ⟨u, hu, hr⟩ := hr
     cases q with
     | inl m =>
-      have hQF : ¬ ReductionsQueries.QFSDec (FSAEAD.RatchetSenderState K)
-          (FSAEAD.RatchetReceiverState K MK) T M (ℕ × C) (.inl m) :=
-        ReductionsQueries.hQu_QFSDec _ _ T M (ℕ × C) m
-      simp only [hQF, ↓reduceIte] at hmx
-      change u ∈ support
-        ((liftM (OracleSpec.query (spec := unifSpec) m) : ProbComp _) >>=
-          fun x => pure (x, st)) at hu
-      simp only [mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hu
-      obtain ⟨x, _, rfl⟩ := hu
-      exact ih x (hmx x) st hSt r hr
+      simp only [ReductionsQueries.hQu_QFSDec _ _ T M (ℕ × C) m, ↓reduceIte] at hmx
+      change u ∈ support ((liftM (OracleSpec.query (spec := unifSpec) m) : ProbComp _) >>=
+        fun x => pure (x, st)) at hu
+      supp_norm; exact ih _ (hmx _) st hSt r hr
     | inr oq =>
-      change u ∈ support
-        ((FSAEAD.oracleImpl (FSAEAD.fromAEADPRG ae G maxSkip) oq).run st) at hu
-      have hStep := fsOracleImpl_receiverState_step ae G maxSkip k oq st hSt u hu
-      have ihStep := ih u.1 (hmx u.1) u.2 hStep r hr
-      refine ihStep.mono ?_
+      change u ∈ support ((FSAEAD.oracleImpl (aeFS ae G maxSkip) oq).run st) at hu
+      refine (ih u.1 (hmx u.1) u.2 (fsOracleImpl_receiverState_step ae G maxSkip k oq st hSt u hu) r hr).mono ?_
       split_ifs with hq
-      · have hn : 0 < n := hq0.resolve_left (fun h => h hq)
-        omega
-      · omega
+      · have hn : 0 < n := hq0.resolve_left (fun h => h hq); bound_solve
+      · bound_solve
 
 theorem simulateQ_fsFullImpl_corruptSenderQuery [DecidableEq T] [DecidableEq M] [DecidableEq E]
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (sF : FSState T RSt K I SS RS E) (st : FSAEAD.State SS RS (Header T) M E) :
+    (fs : FSS) (sF : FS1) (st : FSAEAD.State SS RS (Header T) M E) :
     (simulateQ (fsFullImpl fs)
       ((liftF (FSAEAD.corruptSenderQuery (ReceiverState := RS) (AssocData := Header T)
         (Message := M) (Ciphertext := E))).run sF)).run st =
       pure (((FSAEAD.corruptSender st).1, sF), (FSAEAD.corruptSender st).2) := by
   simp [liftF, StateT.run_lift, map_eq_bind_pure_comp, FSAEAD.corruptSenderQuery,
-    fsFullImpl, FSAEAD.oracleImpl, FSAEAD.corruptSenderImpl, modifyGet, MonadStateOf.modifyGet]
-  rfl
+    fsFullImpl, FSAEAD.oracleImpl, FSAEAD.corruptSenderImpl, modifyGet, MonadStateOf.modifyGet]; rfl
 
 theorem simulateQ_fsFullImpl_corruptReceiverQuery [DecidableEq T] [DecidableEq M] [DecidableEq E]
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (sF : FSState T RSt K I SS RS E) (st : FSAEAD.State SS RS (Header T) M E) :
+    (fs : FSS) (sF : FS1) (st : FSAEAD.State SS RS (Header T) M E) :
     (simulateQ (fsFullImpl fs)
       ((liftF (FSAEAD.corruptReceiverQuery (SenderState := SS) (ReceiverState := RS)
         (AssocData := Header T) (Message := M) (Ciphertext := E))).run sF)).run st =
       pure (((FSAEAD.corruptReceiver st).1, sF), (FSAEAD.corruptReceiver st).2) := by
   simp [liftF, StateT.run_lift, map_eq_bind_pure_comp, FSAEAD.corruptReceiverQuery,
-    fsFullImpl, FSAEAD.oracleImpl, FSAEAD.corruptReceiverImpl, modifyGet, MonadStateOf.modifyGet]
-  rfl
+    fsFullImpl, FSAEAD.oracleImpl, FSAEAD.corruptReceiverImpl, modifyGet, MonadStateOf.modifyGet]; rfl
 
 theorem fsReveal_ext_snd_fromAEADPRG [DecidableEq T] [DecidableEq I] [DecidableEq M]
     [DecidableEq C] [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (ae : AEADScheme MK (ℕ × Header T) M C)
+    (cka : CKAS) (prng : PRNGS) (ae : AEADScheme MK (ℕ × Header T) M C)
     (G : ℕ → PRGScheme K (K × MK)) (maxSkip k Δcka : ℕ) (mo : Mode) (j : ℕ)
-    (ctx : Ctx Γ T RSt (Option (FSAEAD.RatchetSenderState K))
-      (Option (FSAEAD.RatchetReceiverState K MK)) M (ℕ × C)) (P : Party)
-    (vp : VP Γ T RSt (Option (FSAEAD.RatchetSenderState K))
-      (Option (FSAEAD.RatchetReceiverState K MK)))
-    (h : FSState T RSt K I (FSAEAD.RatchetSenderState K)
-      (FSAEAD.RatchetReceiverState K MK) (ℕ × C))
-    (st : FSAEAD.State (FSAEAD.RatchetSenderState K) (FSAEAD.RatchetReceiverState K MK)
-      (Header T) M (ℕ × C))
-    (hExt : FSVROkStep maxSkip k (h.ext.map Prod.snd))
-    (hSt : RSReach maxSkip k st.receiverState) :
+    (ctx : CtxR) (P : Party) (vp : VPR) (h : FSR) (st : FStR)
+    (hExt : FSVROkStep maxSkip k (h.ext.map Prod.snd)) (hSt : RSReach maxSkip k st.receiverState) :
     ∀ z ∈ support
-      ((simulateQ (fsFullImpl (FSAEAD.fromAEADPRG ae G maxSkip))
-        (((hooksFS cka prng (FSAEAD.fromAEADPRG ae G maxSkip) Δcka mo j).reveal ctx P vp).run
-          h)).run st),
+      ((simulateQ (fsFullImpl (aeFS ae G maxSkip))
+        (((hooksFS cka prng (aeFS ae G maxSkip) Δcka mo j).reveal ctx P vp).run h)).run st),
       FSVROkStep maxSkip k (z.1.2.ext.map Prod.snd) := by
-  have hcs : ∀ (st₀ : FSAEAD.State (FSAEAD.RatchetSenderState K)
-      (FSAEAD.RatchetReceiverState K MK) (Header T) M (ℕ × C)),
-      (FSAEAD.corruptSender st₀).2.receiverState = st₀.receiverState := fun st₀ => by
-    unfold FSAEAD.corruptSender; split_ifs <;> rfl
-  have hcr : ∀ (st₀ : FSAEAD.State (FSAEAD.RatchetSenderState K)
-      (FSAEAD.RatchetReceiverState K MK) (Header T) M (ℕ × C)) ss' rs',
-      (FSAEAD.corruptReceiver st₀).1 = some (ss', rs') → rs' = st₀.receiverState := fun st₀ ss' rs' => by
-    unfold FSAEAD.corruptReceiver; split_ifs <;> simp_all
-  intro z hz
-  simp only [hooksFS, pure_bind] at hz
+  have hcs : ∀ st₀ : FStR, (FSAEAD.corruptSender st₀).2.receiverState = st₀.receiverState :=
+    fun st₀ => by unfold FSAEAD.corruptSender; split_ifs <;> rfl
+  have hcr : ∀ (st₀ : FStR) ss' rs', (FSAEAD.corruptReceiver st₀).1 = some (ss', rs') →
+      rs' = st₀.receiverState := fun st₀ ss' rs' => by unfold FSAEAD.corruptReceiver; split_ifs <;> simp_all
+  intro z hz; simp only [hooksFS, pure_bind] at hz
   rcases hvS : vp.vS with _ | (_ | ss) <;> simp only [hvS] at hz
   on_goal 2 =>
     simp only [StateT.run_bind, StateT.run_get, pure_bind] at hz
     rcases hext : h.ext with _ | ⟨ss₁, rs₁⟩ <;> simp only [hext] at hz
     on_goal 1 =>
-      simp only [StateT.run_bind, simulateQ_bind,
-        simulateQ_fsFullImpl_corruptSenderQuery, pure_bind] at hz
+      simp only [StateT.run_bind, simulateQ_bind, simulateQ_fsFullImpl_corruptSenderQuery, pure_bind] at hz
       rcases hcs_eq : (FSAEAD.corruptSender st).1 with _ | ss' <;> simp only [hcs_eq] at hz
-      · simp only [StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hz
-        subst hz; simp [hext, FSVROkStep]
+      · supp_norm; simp [hext, FSVROkStep]
       simp only [StateT.run_bind, StateT.run_modify, pure_bind] at hz
-      generalize h'eq : ({ h with fsSCorr := true } : FSState T RSt K I _ _ (ℕ × C)) = h' at hz
+      generalize h'eq : ({ h with fsSCorr := true } : FSR) = h' at hz
       generalize st'eq : (FSAEAD.corruptSender st).2 = st' at hz
-      have hExt' : FSVROkStep maxSkip k (h'.ext.map Prod.snd) := by
-        rw [← h'eq]; simp [hext, FSVROkStep]
+      have hExt' : FSVROkStep maxSkip k (h'.ext.map Prod.snd) := by rw [← h'eq]; simp [hext, FSVROkStep]
       have hSt' : RSReach maxSkip k st'.receiverState := by rw [← st'eq, hcs st]; exact hSt
-      clear hExt hSt h'eq st'eq hcs_eq hext h st
-      revert h' st' hExt' hSt' hz
-      intro h st hz hExt hSt
+      clear hExt hSt h'eq st'eq hcs_eq hext h st; revert h' st' hExt' hSt' hz; intro h st hz hExt hSt
   all_goals
     rcases hvR : vp.vR mo.tStar with _ | (_ | rs') <;> simp only [hvR] at hz
-    · simp only [StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hz
-      subst hz; exact hExt
+    · supp_norm; exact hExt
     · simp only [StateT.run_bind, StateT.run_get, pure_bind] at hz
       rcases hext' : h.ext with _ | ⟨ss₁, rs₁⟩ <;> simp only [hext'] at hz
       · by_cases hauth : mo.auth = true
-        · simp only [hauth, ↓reduceIte, StateT.run_pure, simulateQ_pure, support_pure,
-            Set.mem_singleton_iff] at hz
-          subst hz; simp [hext', FSVROkStep]
+        · supp_norm [hauth]; simp [hext', FSVROkStep]
         · simp only [hauth, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, simulateQ_bind,
             simulateQ_fsFullImpl_corruptReceiverQuery, pure_bind] at hz
           rcases hcr_eq : (FSAEAD.corruptReceiver st).1 with _ | ⟨ss', rs'⟩
-          · simp only [hcr_eq, StateT.run_pure, simulateQ_pure, support_pure,
-              Set.mem_singleton_iff] at hz
-            subst hz; simp [hext', FSVROkStep]
-          · simp only [hcr_eq, StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind,
-              simulateQ_pure, support_pure, Set.mem_singleton_iff] at hz
-            subst hz; dsimp [FSVROkStep]; rw [hcr st ss' rs' hcr_eq]; exact hSt
-      · simp only [StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hz
-        subst hz; exact hExt
-    · simp only [StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hz
-      subst hz; exact hExt
+          · simp only [hcr_eq] at hz; supp_norm; simp [hext', FSVROkStep]
+          · simp only [hcr_eq] at hz; supp_norm; simpa [FSVROkStep] using hSt
+      · supp_norm; exact hExt
+    · supp_norm; exact hExt
 
-theorem corrE_ext_snd_fromAEADPRG [DecidableEq T] [DecidableEq I] [DecidableEq M]
+private theorem corrE_ext_snd_fromAEADPRG [DecidableEq T] [DecidableEq I] [DecidableEq M]
     [DecidableEq C] [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (ae : AEADScheme MK (ℕ × Header T) M C)
+    (cka : CKAS) (prng : PRNGS) (ae : AEADScheme MK (ℕ × Header T) M C)
     (G : ℕ → PRGScheme K (K × MK)) (maxSkip k Δcka : ℕ) (mo : Mode) (j : ℕ)
-    (es : EState (VP Γ T RSt (Option (FSAEAD.RatchetSenderState K))
-      (Option (FSAEAD.RatchetReceiverState K MK))) M (Header T × (ℕ × C))
-      (FSState T RSt K I (FSAEAD.RatchetSenderState K)
-        (FSAEAD.RatchetReceiverState K MK) (ℕ × C)))
-    (P : Party)
-    (st : FSAEAD.State (FSAEAD.RatchetSenderState K) (FSAEAD.RatchetReceiverState K MK)
-      (Header T) M (ℕ × C))
-    (hExt : FSVROkStep maxSkip k (es.h.ext.map Prod.snd))
-    (hSt : RSReach maxSkip k st.receiverState) :
+    (es : ESR) (P : Party) (st : FStR)
+    (hExt : FSVROkStep maxSkip k (es.h.ext.map Prod.snd)) (hSt : RSReach maxSkip k st.receiverState) :
     ∀ z ∈ support
-      ((simulateQ (fsFullImpl (FSAEAD.fromAEADPRG ae G maxSkip))
-        ((corrE (hooksFS cka prng (FSAEAD.fromAEADPRG ae G maxSkip) Δcka mo j)
-          mo.policy P).run es)).run st),
+      ((simulateQ (fsFullImpl (aeFS ae G maxSkip))
+        ((corrE (hooksFS cka prng (aeFS ae G maxSkip) Δcka mo j) mo.policy P).run es)).run st),
       FSVROkStep maxSkip k (z.1.2.h.ext.map Prod.snd) := by
-  intro z hz
-  unfold corrE abortE at hz
+  intro z hz; unfold corrE abortE at hz
   simp only [StateT.run_bind, StateT.run_get, pure_bind] at hz
   by_cases href : (es.abort || es.g.win || !(es.g.corrAllowed P))
-  · simp only [href, ↓reduceIte, StateT.run_pure, simulateQ_pure, support_pure,
-      Set.mem_singleton_iff] at hz
-    subst hz; exact hExt
+  · supp_norm [href]; exact hExt
   · simp only [href, Bool.false_eq_true, ↓reduceIte] at hz
     by_cases hdoom : (mo.policy.leakDoom es.g (es.g.afterCorr P) || mo.policy.corrDoom es.g P)
-    · simp only [hdoom, ↓reduceIte, StateT.run_bind, StateT.run_modify, StateT.run_pure,
-        pure_bind, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hz
-      subst hz; exact hExt
-    · simp only [hdoom, Bool.false_eq_true, ↓reduceIte, run_liftH_bind] at hz
-      simp only [simulateQ_bind, StateT.run_bind, mem_support_bind_iff] at hz
+    · supp_norm [hdoom]; exact hExt
+    · simp only [hdoom, Bool.false_eq_true, ↓reduceIte] at hz
+      rw [run_liftH_bind, simulateQ_bind, StateT.run_bind, mem_support_bind_iff] at hz
       obtain ⟨⟨⟨revRes, h'⟩, st'⟩, hrev, hz⟩ := hz
       have hExt' := fsReveal_ext_snd_fromAEADPRG cka prng ae G maxSkip k Δcka mo j
-        es.g P (es.g.st P) es.h st hExt hSt ((revRes, h'), st') hrev
-      rcases revRes with _ | stP <;>
-        (simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind,
-           simulateQ_pure, support_pure, Set.mem_singleton_iff] at hz;
-         subst hz; exact hExt')
+        es.g P (es.g.st P) es.h st hExt hSt _ hrev
+      rcases revRes with _ | stP <;> (supp_norm; exact hExt')
 
-theorem implE_nonCorr_ext_snd [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq C]
+private theorem implE_nonCorr_ext_snd [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq C]
     [Inhabited C] [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (ae : AEADScheme MK (ℕ × Header T) M C)
+    (cka : CKAS) (prng : PRNGS) (ae : AEADScheme MK (ℕ × Header T) M C)
     (G : ℕ → PRGScheme K (K × MK)) (maxSkip k Δcka qep : ℕ) (mo : Mode) (j : ℕ)
-    (es : EState (VP Γ T RSt (Option (FSAEAD.RatchetSenderState K))
-      (Option (FSAEAD.RatchetReceiverState K MK))) M (Header T × (ℕ × C))
-      (FSState T RSt K I (FSAEAD.RatchetSenderState K)
-        (FSAEAD.RatchetReceiverState K MK) (ℕ × C)))
-    (q : (SM.spec (PartyState Γ T RSt (FSAEAD.RatchetSenderState K)
-      (FSAEAD.RatchetReceiverState K MK)) M CCoins (Header T × (ℕ × C))).Domain)
-    (hNotCorr : ∀ P, q ≠ .inr P)
+    (es : ESR) (q : (SMSpecR).Domain) (hNotCorr : ∀ P, q ≠ .inr P)
     (hVR : ∀ P t₀ v, (es.g.st P).vR t₀ = some v → FSVROkStep maxSkip k v)
     (hExt : FSVROkStep maxSkip k (es.h.ext.map Prod.snd)) :
     ∀ res ∈ support
-      ((implE (hooksFS cka prng (FSAEAD.fromAEADPRG ae G maxSkip) Δcka mo j)
+      ((implE (hooksFS cka prng (aeFS ae G maxSkip) Δcka mo j)
           (2 + Δcka) qep maxSkip mo.cfg mo.policy (.inr q)).run es),
       FSVROkStep maxSkip (k + 1) (res.2.h.ext.map Prod.snd) := by
   have hExt1 : FSVROkStep maxSkip (k + 1) (es.h.ext.map Prod.snd) := hExt.mono (Nat.le_succ k)
   rcases q with (((⟨P, m, r⟩ | ⟨P, m₀, m₁, r⟩) | ⟨P, c⟩) | ⟨P, c⟩) | P
   · intro ⟨out, es'⟩ hmem
     change (out, es') ∈ support ((transmitE _ _ _ _ (P, m, r)).run es) at hmem
-    unfold transmitE abortE at hmem
-    simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
-    by_cases hab : (es.abort || es.g.win)
-    · simp only [hab, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-      rcases hmem with ⟨_, rfl⟩; exact hExt1
-    · simp only [hab, Bool.false_eq_true, ↓reduceIte] at hmem
-      rcases hep : es.g.epMgmt (2 + Δcka) qep P r.isSome with _ | s₁
-      · simp only [hep, StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-        rcases hmem with ⟨_, rfl⟩; exact hExt1
-      · simp only [hep] at hmem
-        by_cases hdoom : mo.policy.leakDoom es.g s₁
-        · simp only [hdoom, ↓reduceIte, StateT.run_bind, StateT.run_modify, StateT.run_pure,
-            pure_bind, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-          rcases hmem with ⟨_, rfl⟩; exact hExt1
-        · simp only [hdoom, Bool.false_eq_true, ↓reduceIte, run_liftH_bind, mem_support_bind_iff] at hmem
+    unfold transmitE abortE at hmem; simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
+    split_ifs at hmem
+    · supp_norm; exact hExt1
+    · rcases hep : es.g.epMgmt (2 + Δcka) qep P r.isSome with _ | s₁
+      · supp_norm [hep]; exact hExt1
+      · simp only [hep] at hmem; split_ifs at hmem
+        · supp_norm; exact hExt1
+        · simp only [run_liftH_bind, mem_support_bind_iff] at hmem
           obtain ⟨⟨vsRes, h'⟩, hvs, hmem⟩ := hmem
-          have hext' := vSend_ext_snd cka prng (FSAEAD.fromAEADPRG ae G maxSkip)
-            Δcka mo j s₁ P (s₁.st P) m none r es.h (vsRes, h') hvs
-          rcases vsRes with _ | ⟨st', ct⟩ <;>
-            (simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind,
-               support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-             rcases hmem with ⟨_, rfl⟩; dsimp only at hext' ⊢; rw [hext']; exact hExt1)
+          have he := vSend_ext_snd cka prng (aeFS ae G maxSkip) Δcka mo j s₁ P (s₁.st P) m none r es.h _ hvs
+          rcases vsRes with _ | ⟨_, _⟩ <;> (supp_norm; rw [he]; exact hExt1)
   · intro ⟨out, es'⟩ hmem
     change (out, es') ∈ support ((challE _ _ _ _ _ (P, m₀, m₁, r)).run es) at hmem
-    unfold challE abortE at hmem
-    simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
-    by_cases hab : (es.abort || es.g.win)
-    · simp only [hab, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-      rcases hmem with ⟨_, rfl⟩; exact hExt1
+    unfold challE abortE at hmem; simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
+    by_cases hab : (es.abort || es.g.win) = true
+    · supp_norm [hab]; exact hExt1
     · simp only [hab, Bool.false_eq_true, ↓reduceIte] at hmem
       rcases hep : es.g.epMgmt (2 + Δcka) qep P r.isSome with _ | s₁
-      · simp only [hep, StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-        rcases hmem with ⟨_, rfl⟩; exact hExt1
+      · supp_norm [hep]; exact hExt1
       · simp only [hep] at hmem
-        by_cases hch : (!(s₁.safeCh (2 + Δcka) P) || !((Mode.cfg (M := M) mo).challAllowedIn (s₁.epoch P)))
-        · simp only [hch, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-          rcases hmem with ⟨_, rfl⟩; exact hExt1
-        · simp only [hch, Bool.false_eq_true, ↓reduceIte] at hmem
-          by_cases hdoom : mo.policy.leakDoom es.g s₁
-          · simp only [hdoom, ↓reduceIte, StateT.run_bind, StateT.run_modify, StateT.run_pure,
-              pure_bind, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-            rcases hmem with ⟨_, rfl⟩; exact hExt1
-          · simp only [hdoom, Bool.false_eq_true, ↓reduceIte, run_liftH_bind, mem_support_bind_iff] at hmem
+        by_cases hc1 : (!s₁.safeCh (2 + Δcka) P || !(mo.cfg (M := M)).challAllowedIn (s₁.epoch P)) = true
+        · supp_norm [hc1]; exact hExt1
+        · simp only [hc1, Bool.false_eq_true, ↓reduceIte] at hmem
+          by_cases hc2 : mo.policy.leakDoom es.g s₁ = true
+          · supp_norm [hc2]; exact hExt1
+          · simp only [hc2, Bool.false_eq_true, ↓reduceIte, run_liftH_bind, mem_support_bind_iff] at hmem
             obtain ⟨⟨vsRes, h'⟩, hvs, hmem⟩ := hmem
-            have hext' := vSend_ext_snd cka prng (FSAEAD.fromAEADPRG ae G maxSkip)
-              Δcka mo j s₁ P (s₁.st P) _ (some (m₀, m₁)) r es.h (vsRes, h') hvs
-            rcases vsRes with _ | ⟨st', ct⟩ <;>
-              (simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind,
-                 support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-               rcases hmem with ⟨_, rfl⟩; dsimp only at hext' ⊢; rw [hext']; exact hExt1)
+            have he := vSend_ext_snd cka prng (aeFS ae G maxSkip) Δcka mo j s₁ P (s₁.st P) _ (some (m₀, m₁)) r es.h _ hvs
+            rcases vsRes with _ | ⟨_, _⟩ <;> (supp_norm; rw [he]; exact hExt1)
   · intro ⟨out, es'⟩ hmem
     change (out, es') ∈ support ((deliverE _ maxSkip _ (P, c)).run es) at hmem
-    unfold deliverE abortE at hmem
-    simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
-    by_cases hab : (es.abort || es.g.win)
-    · simp only [hab, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-      rcases hmem with ⟨_, rfl⟩; exact hExt1
-    · simp only [hab, Bool.false_eq_true, ↓reduceIte] at hmem
-      rcases htr : es.g.inTransit P.other c with _ | r
-      · simp only [htr, StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-        rcases hmem with ⟨_, rfl⟩; exact hExt1
+    unfold deliverE abortE at hmem; simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
+    split_ifs at hmem
+    · supp_norm; exact hExt1
+    · rcases htr : es.g.inTransit P.other c with _ | r
+      · supp_norm [htr]; exact hExt1
       · simp only [htr, run_liftH_bind, mem_support_bind_iff] at hmem
         obtain ⟨⟨vrRes, h'⟩, hvr, hmem⟩ := hmem
-        have hExt' := vRecv_ext_snd cka prng ae G maxSkip k Δcka mo j
-          es.g P (es.g.st P) c (some r) es.h (hVR P) hExt (vrRes, h') hvr
-        rcases vrRes with _ | _ | ⟨st', t', i', m'⟩ <;>
-          (try split_ifs at hmem) <;>
-          (simp only [StateT.run_bind, commitE_fs_eq, StateT.run_modify, StateT.run_pure,
-             pure_bind, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-           rcases hmem with ⟨_, rfl⟩; exact hExt')
+        have hExt' := vRecv_ext_snd cka prng ae G maxSkip k Δcka mo j es.g P (es.g.st P) c (some r) es.h (hVR P) hExt _ hvr
+        rcases vrRes with _ | _ | ⟨_, _, _, _⟩ <;> (try split_ifs at hmem) <;>
+          (supp_norm [commitE_fs_eq]; exact hExt')
   · intro ⟨out, es'⟩ hmem
     change (out, es') ∈ support ((injectE _ (2 + Δcka) qep _ (P, c)).run es) at hmem
-    unfold injectE abortE at hmem
-    simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
-    by_cases href : (es.abort || es.g.win || (es.g.inTransit P.other c).isSome || !(es.g.safeInj (2 + Δcka)))
-    · simp only [href, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-      rcases hmem with ⟨_, rfl⟩; exact hExt1
-    · simp only [href, Bool.false_eq_true, ↓reduceIte, run_liftH_bind, mem_support_bind_iff] at hmem
+    unfold injectE abortE at hmem; simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
+    split_ifs at hmem
+    · supp_norm; exact hExt1
+    · simp only [run_liftH_bind, mem_support_bind_iff] at hmem
       obtain ⟨⟨vrRes, h'⟩, hvr, hmem⟩ := hmem
-      have hExt' := vRecv_ext_snd cka prng ae G maxSkip k Δcka mo j
-        es.g P (es.g.st P) c none es.h (hVR P) hExt (vrRes, h') hvr
-      rcases vrRes with _ | _ | ⟨st', t', i', m'⟩
-      · simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind,
-          support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-        rcases hmem with ⟨_, rfl⟩; exact hExt'
-      · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-        rcases hmem with ⟨_, rfl⟩; exact hExt'
-      · by_cases hqep : qep + 1 < t'
-        · simp only [hqep, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff,
-            Prod.mk.injEq] at hmem
-          rcases hmem with ⟨_, rfl⟩; exact hExt'
-        · simp only [hqep, ↓reduceIte] at hmem
-          by_cases htriv : es.g.trivial (2 + Δcka) ⟨P.other, t', i'⟩
-          · simp only [htriv, ↓reduceIte, StateT.run_bind, commitE_fs_eq, pure_bind,
-              StateT.run_modify, StateT.run_pure, support_pure, Set.mem_singleton_iff,
-              Prod.mk.injEq] at hmem
-            rcases hmem with ⟨_, rfl⟩; exact hExt'
-          · simp only [htriv, Bool.false_eq_true, ↓reduceIte] at hmem
-            split_ifs at hmem <;>
-              (simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind,
-                 support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-               rcases hmem with ⟨_, rfl⟩; exact hExt')
+      have hExt' := vRecv_ext_snd cka prng ae G maxSkip k Δcka mo j es.g P (es.g.st P) c none es.h (hVR P) hExt _ hvr
+      rcases vrRes with _ | _ | ⟨_, _, _, _⟩ <;> (dsimp only at hmem; repeat split_ifs at hmem) <;>
+        (supp_norm [commitE_fs_eq]; exact hExt')
   · exact absurd rfl (hNotCorr P)
 
 theorem implE_ext_snd_fromAEADPRG [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq C]
     [Inhabited C] [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (ae : AEADScheme MK (ℕ × Header T) M C)
+    (cka : CKAS) (prng : PRNGS) (ae : AEADScheme MK (ℕ × Header T) M C)
     (G : ℕ → PRGScheme K (K × MK)) (maxSkip k Δcka qep : ℕ) (mo : Mode) (j : ℕ)
-    (es : EState (VP Γ T RSt (Option (FSAEAD.RatchetSenderState K))
-      (Option (FSAEAD.RatchetReceiverState K MK))) M (Header T × (ℕ × C))
-      (FSState T RSt K I (FSAEAD.RatchetSenderState K)
-        (FSAEAD.RatchetReceiverState K MK) (ℕ × C)))
-    (q : (SM.spec (PartyState Γ T RSt (FSAEAD.RatchetSenderState K)
-      (FSAEAD.RatchetReceiverState K MK)) M CCoins (Header T × (ℕ × C))).Domain)
-    (st : FSAEAD.State (FSAEAD.RatchetSenderState K) (FSAEAD.RatchetReceiverState K MK)
-      (Header T) M (ℕ × C))
+    (es : ESR) (q : (SMSpecR).Domain) (st : FStR)
     (hVR : ∀ P t₀ v, (es.g.st P).vR t₀ = some v → FSVROkStep maxSkip k v)
-    (hExt : FSVROkStep maxSkip k (es.h.ext.map Prod.snd))
-    (hSt : RSReach maxSkip k st.receiverState) :
+    (hExt : FSVROkStep maxSkip k (es.h.ext.map Prod.snd)) (hSt : RSReach maxSkip k st.receiverState) :
     ∀ z ∈ support
-      ((simulateQ (fsFullImpl (FSAEAD.fromAEADPRG ae G maxSkip))
-        ((implE (hooksFS cka prng (FSAEAD.fromAEADPRG ae G maxSkip) Δcka mo j)
+      ((simulateQ (fsFullImpl (aeFS ae G maxSkip))
+        ((implE (hooksFS cka prng (aeFS ae G maxSkip) Δcka mo j)
           (2 + Δcka) qep maxSkip mo.cfg mo.policy (.inr q)).run es)).run st),
       FSVROkStep maxSkip (k + 1) (z.1.2.h.ext.map Prod.snd) := by
   intro z hz
-  rcases q with (((q₁ | q₂) | q₃) | q₄) | P
-  · exact implE_nonCorr_ext_snd cka prng ae G maxSkip k Δcka qep mo j es _
-      (by intro _ h; nomatch h) hVR hExt z.1
-      (fst_mem_support_of_mem_support_simulateQ_run _ _ st hz)
-  · exact implE_nonCorr_ext_snd cka prng ae G maxSkip k Δcka qep mo j es _
-      (by intro _ h; nomatch h) hVR hExt z.1
-      (fst_mem_support_of_mem_support_simulateQ_run _ _ st hz)
-  · exact implE_nonCorr_ext_snd cka prng ae G maxSkip k Δcka qep mo j es _
-      (by intro _ h; nomatch h) hVR hExt z.1
-      (fst_mem_support_of_mem_support_simulateQ_run _ _ st hz)
-  · exact implE_nonCorr_ext_snd cka prng ae G maxSkip k Δcka qep mo j es _
-      (by intro _ h; nomatch h) hVR hExt z.1
-      (fst_mem_support_of_mem_support_simulateQ_run _ _ st hz)
+  rcases q with qL | P
+  · exact implE_nonCorr_ext_snd cka prng ae G maxSkip k Δcka qep mo j es (.inl qL)
+      (by intro _ h; nomatch h) hVR hExt z.1 (fst_mem_support_of_mem_support_simulateQ_run _ _ st hz)
   · exact (corrE_ext_snd_fromAEADPRG cka prng ae G maxSkip k Δcka mo j es P st hExt hSt z hz).mono
       (Nat.le_succ k)
 
-theorem simulateQ_implE_fsClamp_fromAEADPRG_eq [DecidableEq T] [DecidableEq I] [DecidableEq M]
-    [DecidableEq C] [Inhabited C]
-    [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (ae : AEADScheme MK (ℕ × Header T) M C)
-    (G : ℕ → PRGScheme K (K × MK))
-    (fs₀ : FSAEADScheme K (FSAEAD.RatchetSenderState K) (FSAEAD.RatchetReceiverState K MK)
-      (Header T) M (ℕ × C))
-    (L B B_q Δcka qep maxSkip : ℕ)
-    (mo : Mode) (j : ℕ)
-    (hfs₀ : fs₀ = FSAEAD.fromAEADPRG ae G maxSkip)
-    (hB : (B_q + 1) * (maxSkip + 1) ≤ B)
-    {α : Type} {oa : OracleComp (unifSpec + SM.spec
-      (PartyState Γ T RSt (FSAEAD.RatchetSenderState K) (FSAEAD.RatchetReceiverState K MK))
-      M CCoins (Header T × (ℕ × C))) α}
-    {q : ℕ}
-    (hoa : oa.IsQueryBoundP
-      (isGameQuery (G := SM.spec
-        (PartyState Γ T RSt (FSAEAD.RatchetSenderState K) (FSAEAD.RatchetReceiverState K MK))
-        M CCoins (Header T × (ℕ × C)))) q)
-    (es : EState (VP Γ T RSt (Option (FSAEAD.RatchetSenderState K))
-      (Option (FSAEAD.RatchetReceiverState K MK))) M (Header T × (ℕ × C))
-      (FSState T RSt K I (FSAEAD.RatchetSenderState K)
-        (FSAEAD.RatchetReceiverState K MK) (ℕ × C)))
-    (st : FSAEAD.State (FSAEAD.RatchetSenderState K) (FSAEAD.RatchetReceiverState K MK)
-      (Header T) M (ℕ × C))
-    (hInv : SMEngineInv L B_q q es.g)
-    (hVR : SMVRInv (FSVROkStep maxSkip) B_q q es.g)
-    (hExt : FSVROkStep maxSkip (B_q - q) (es.h.ext.map Prod.snd))
-    (hSt : RSReach maxSkip (B_q - q) st.receiverState) :
-    (simulateQ (fsFullImpl fs₀)
-      ((simulateQ (implE (hooksFS cka prng (fsClamp B fs₀) Δcka mo j)
-        (2 + Δcka) qep maxSkip mo.cfg mo.policy) oa).run es)).run st =
-    (simulateQ (fsFullImpl fs₀)
-      ((simulateQ (implE (hooksFS cka prng fs₀ Δcka mo j)
-        (2 + Δcka) qep maxSkip mo.cfg mo.policy) oa).run es)).run st := by
-  subst hfs₀
-  induction oa using OracleComp.inductionOn generalizing q es st with
-  | pure x => simp only [simulateQ_pure, StateT.run_pure]
-  | query_bind qy mx ih =>
-    rw [isQueryBoundP_query_bind_iff] at hoa
-    rcases hoa with ⟨hq0, hmx⟩
-    rw [simulateQ_query_bind, simulateQ_query_bind, StateT.run_bind, StateT.run_bind,
-      simulateQ_bind, simulateQ_bind, StateT.run_bind, StateT.run_bind]
-    have hLift : ∀ {M' : Type → Type} [Monad M'] {σ' α' : Type} (m : StateT σ' M' α') (s : σ'),
-        (liftM m : StateT σ' M' α').run s = m.run s := fun _ _ => rfl
-    rw [hLift, hLift]
-    simp only [OracleQuery.input_query, OracleQuery.cont_query]
-    rcases qy with n | t_sm
-    · simp only [isGameQuery, ↓reduceIte] at hmx
-      have hInl1 :
-          (implE (hooksFS cka prng (fsClamp B (FSAEAD.fromAEADPRG ae G maxSkip)) Δcka mo j)
-              (2 + Δcka) qep maxSkip mo.cfg mo.policy (.inl n)).run es =
-            (coinsE n).run es := rfl
-      have hInl2 :
-          (implE (hooksFS cka prng (FSAEAD.fromAEADPRG ae G maxSkip) Δcka mo j)
-              (2 + Δcka) qep maxSkip mo.cfg mo.policy (.inl n)).run es =
-            (coinsE n).run es := rfl
-      rw [hInl1, hInl2]
-      refine OracleComp.bind_congr_of_forall_mem_support _ fun ⟨⟨u, es'⟩, st'⟩ hmem => ?_
-      have hmem1 : (u, es') ∈ support ((coinsE n).run es) :=
-        fst_mem_support_of_mem_support_simulateQ_run _ _ st hmem
-      simp only [coinsE, StateT.run_lift, mem_support_bind_iff, support_pure,
-        Set.mem_singleton_iff, Prod.mk.injEq] at hmem1
-      obtain ⟨_, _, _, rfl⟩ := hmem1
-      have hQbCoins : ((coinsE n).run es').IsQueryBoundP
-          (ReductionsQueries.QFSDec (FSAEAD.RatchetSenderState K)
-            (FSAEAD.RatchetReceiverState K MK) T M (ℕ × C)) 0 :=
-        ReductionsQueries.qb_coinsE (ReductionsQueries.hQu_QFSDec _ _ T M (ℕ × C)) n es'
-      have hSt' : RSReach maxSkip (B_q - q) st'.receiverState := by
-        simpa using receiverState_reach_of_isDecQuery_bound ae G maxSkip hQbCoins st hSt
-          ((u, es'), st') hmem
-      exact ih u (hmx u) es' st' hInv hVR hExt hSt'
-    · simp only [isGameQuery, ↓reduceIte] at hq0 hmx
-      have hqp : 0 < q := hq0.resolve_left (by decide)
-      obtain ⟨q', rfl⟩ : ∃ q', q = q' + 1 := ⟨q - 1, by omega⟩
-      have hStep :
-          (implE (hooksFS cka prng (fsClamp B (FSAEAD.fromAEADPRG ae G maxSkip)) Δcka mo j)
-              (2 + Δcka) qep maxSkip mo.cfg mo.policy (.inr t_sm)).run es =
-            (implE (hooksFS cka prng (FSAEAD.fromAEADPRG ae G maxSkip) Δcka mo j)
-              (2 + Δcka) qep maxSkip mo.cfg mo.policy (.inr t_sm)).run es :=
-        implE_fsClamp_eq cka prng ae G maxSkip B B_q q' Δcka qep mo j hB es t_sm hVR hExt
-      rw [hStep]
-      refine OracleComp.bind_congr_of_forall_mem_support _ fun ⟨⟨u, es'⟩, st'⟩ hmem => ?_
-      have hmem1 := fst_mem_support_of_mem_support_simulateQ_run _ _ st hmem
-      have hInv' := implE_inv (hooksFS cka prng (FSAEAD.fromAEADPRG ae G maxSkip) Δcka mo j)
-        mo.cfg mo.policy es t_sm hInv (u, es') hmem1
-      have hVR' : SMVRInv (FSVROkStep maxSkip) B_q q' es'.g :=
-        implE_vrInv
-          (hooksFS cka prng (FSAEAD.fromAEADPRG ae G maxSkip) Δcka mo j)
-          (hooksFS_vrInv_fromAEADPRG cka prng ae G maxSkip Δcka mo j)
-          mo.cfg mo.policy es t_sm hInv hVR (u, es') hmem1
-      have hBq : B_q - (q' + 1) + 1 ≤ B_q - q' := by have := hInv.1; omega
-      have hExt' : FSVROkStep maxSkip (B_q - q') (es'.h.ext.map Prod.snd) :=
-        (implE_ext_snd_fromAEADPRG cka prng ae G maxSkip (B_q - (q' + 1)) Δcka qep mo j
-          es t_sm st (fun P _ _ hv => hVR P _ _ hv) hExt hSt ((u, es'), st') hmem).mono hBq
-      have hSt' : RSReach maxSkip (B_q - q') st'.receiverState := by
-        have hQbStep :
-            ((implE (hooksFS cka prng (FSAEAD.fromAEADPRG ae G maxSkip) Δcka mo j)
-              (2 + Δcka) qep (FSAEAD.fromAEADPRG ae G maxSkip).maxSkip
-              mo.cfg mo.policy (.inr t_sm)).run es).IsQueryBoundP
-              (ReductionsQueries.QFSDec (FSAEAD.RatchetSenderState K)
-                (FSAEAD.RatchetReceiverState K MK) T M (ℕ × C)) 1 :=
-          ReductionsQueries.qb_implE_inr_one
-            (ReductionsQueries.hQu_QFSDec _ _ T M (ℕ × C))
-            (ReductionsQueries.hQt_QFSDec _ _ T M (ℕ × C))
-            (ReductionsQueries.hQch_QFSDec _ _ T M (ℕ × C))
-            (ReductionsQueries.hQcs_QFSDec _ _ T M (ℕ × C))
-            (ReductionsQueries.hQcr_QFSDec _ _ T M (ℕ × C))
-            cka prng (FSAEAD.fromAEADPRG ae G maxSkip) Δcka qep mo j t_sm es
-        exact (receiverState_reach_of_isDecQuery_bound ae G maxSkip hQbStep st hSt
-          ((u, es'), st') hmem).mono hBq
-      exact ih u (by simpa using hmx u) es' st' hInv' hVR' hExt' hSt'
-
 theorem isQueryBoundP_initFSRaw_dec [DecidableEq I]
     [SampleableType KR] [SampleableType KC] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (lam : I) (mo : Mode) (j : ℕ) (b : Bool) :
-    (initFSRaw cka prng fs lam mo j b).IsQueryBoundP
-      (ReductionsQueries.QFSDec SS RS T M E) 0 := by
+    (cka : CKAS) (prng : PRNGS) (fs : FSS) (lam : I) (mo : Mode) (j : ℕ) (b : Bool) :
+    (initFSRaw cka prng fs lam mo j b).IsQueryBoundP (ReductionsQueries.QFSDec SS RS T M E) 0 := by
   have hQu := ReductionsQueries.hQu_QFSDec SS RS T M E
   unfold initFSRaw
-  refine isQueryBoundP_bind (n := 0) (m := 0)
-    (ReductionsQueries.isQueryBoundP_sampleT hQu KR) fun kr _ => ?_
-  refine isQueryBoundP_bind (n := 0) (m := 0)
-    (ReductionsQueries.isQueryBoundP_sampleT hQu KC) fun kc _ => ?_
-  refine isQueryBoundP_bind (n := 0) (m := 0)
-    (ReductionsQueries.qb_rootFS hQu prng mo 0 lam (prng.init kr) {})
-    fun ⟨⟨σ, k, sid⟩, h₁⟩ _ => ?_
-  exact isQueryBoundP_bind (n := 0) (m := 0)
-    (ReductionsQueries.qb_extOf j sid h₁) fun ⟨ext, h₂⟩ _ => isQueryBoundP_pure _ _ 0
-
-theorem simulateQ_runFS_fsClamp_fromAEADPRG [DecidableEq T] [DecidableEq I] [DecidableEq M]
-    [DecidableEq C] [Inhabited C]
-    [SampleableType KR] [SampleableType KC] [SampleableType CCoins]
-    [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (ae : AEADScheme MK (ℕ × Header T) M C)
-    (G : ℕ → PRGScheme K (K × MK)) (maxSkip L B B_q Δcka qep : ℕ)
-    (lam : I) (mo : Mode) (j : ℕ) (b : Bool)
-    (hFsB : (B_q + 1) * (maxSkip + 1) ≤ B)
-    (hB1 : B_q + 1 ≤ L) (hBB : B_q * B_q ≤ L * L)
-    (A : SchemeAdversary Γ T RSt (FSAEAD.RatchetSenderState K)
-      (FSAEAD.RatchetReceiverState K MK) M CCoins (ℕ × C)) (qAdv : ℕ)
-    (hA : MakesAtMostQueries A qAdv) (hqB : qAdv ≤ B_q)
-    (st₀ : FSAEAD.State (FSAEAD.RatchetSenderState K) (FSAEAD.RatchetReceiverState K MK)
-      (Header T) M (ℕ × C))
-    (hSt₀ : RSReach maxSkip 0 st₀.receiverState) :
-    (simulateQ (fsFullImpl (FSAEAD.fromAEADPRG ae G maxSkip))
-      (runFS cka prng (fsClamp B (FSAEAD.fromAEADPRG ae G maxSkip))
-        lam Δcka qep mo j b A)).run st₀ =
-    (simulateQ (fsFullImpl (FSAEAD.fromAEADPRG ae G maxSkip))
-      (runFS cka prng (FSAEAD.fromAEADPRG ae G maxSkip)
-        lam Δcka qep mo j b A)).run st₀ := by
-  have hA' : A.IsQueryBoundP
-      (isGameQuery (G := SM.spec
-        (PartyState Γ T RSt (FSAEAD.RatchetSenderState K) (FSAEAD.RatchetReceiverState K MK))
-        M CCoins (Header T × (ℕ × C)))) qAdv := by
-    refine hA.of_imp (fun x hx => ?_)
-    rcases x with _ | _ <;> simp_all [isGameQuery]
-  rw [runFS_eq_bind_initFSRaw, runFS_eq_bind_initFSRaw]
-  have hInitEq :
-      initFSRaw cka prng (fsClamp B (FSAEAD.fromAEADPRG ae G maxSkip)) lam mo j b =
-        initFSRaw cka prng (FSAEAD.fromAEADPRG ae G maxSkip) lam mo j b := rfl
-  rw [hInitEq, simulateQ_bind, simulateQ_bind, StateT.run_bind, StateT.run_bind]
-  refine OracleComp.bind_congr_of_forall_mem_support _ fun ⟨es₀, st₁⟩ hmem₀ => ?_
-  have hes₀ : es₀ ∈ support (initFSRaw cka prng (FSAEAD.fromAEADPRG ae G maxSkip) lam mo j b) :=
-    fst_mem_support_of_mem_support_simulateQ_run _ _ st₀ hmem₀
-  have ⟨hInv₀, _⟩ := initFSRaw_inv cka prng (FSAEAD.fromAEADPRG ae G maxSkip) lam mo j b
-    hqB hB1 hBB es₀ hes₀
-  have ⟨hVR₀, hext₀⟩ := initFSRaw_vrInv_fromAEADPRG cka prng ae G maxSkip lam mo j b
-    B_q qAdv es₀ hes₀
-  have hExt₀ : FSVROkStep maxSkip (B_q - qAdv) (es₀.h.ext.map Prod.snd) := by
-    simp [hext₀, FSVROkStep]
-  have hSt₁ : RSReach maxSkip (B_q - qAdv) st₁.receiverState :=
-    (receiverState_reach_of_isDecQuery_bound ae G maxSkip
-      (isQueryBoundP_initFSRaw_dec cka prng (FSAEAD.fromAEADPRG ae G maxSkip) lam mo j b)
-      st₀ hSt₀ (es₀, st₁) hmem₀).mono (Nat.zero_le _)
-  rw [simulateQ_bind, simulateQ_bind, StateT.run_bind, StateT.run_bind]
-  have hSim := simulateQ_implE_fsClamp_fromAEADPRG_eq cka prng ae G
-    (FSAEAD.fromAEADPRG ae G maxSkip) L B B_q Δcka qep maxSkip
-    mo j rfl hFsB hA' es₀ st₁ hInv₀.sm hVR₀ hExt₀ hSt₁
-  have hms1 : (fsClamp B (FSAEAD.fromAEADPRG ae G maxSkip)).maxSkip = maxSkip := rfl
-  have hms2 : (FSAEAD.fromAEADPRG ae G maxSkip).maxSkip = maxSkip := rfl
-  rw [hms1, hms2, hSim]
+  refine isQueryBoundP_bind (n := 0) (m := 0) (ReductionsQueries.isQueryBoundP_sampleT hQu KR) fun kr _ => ?_
+  refine isQueryBoundP_bind (n := 0) (m := 0) (ReductionsQueries.isQueryBoundP_sampleT hQu KC) fun kc _ => ?_
+  refine isQueryBoundP_bind (n := 0) (m := 0) (ReductionsQueries.qb_rootFS hQu prng mo 0 lam (prng.init kr) {})
+    fun ⟨⟨_, _, sid⟩, h₁⟩ _ => ?_
+  exact isQueryBoundP_bind (n := 0) (m := 0) (ReductionsQueries.qb_extOf j sid h₁) fun _ _ =>
+    isQueryBoundP_pure _ _ 0
 
 end FromAEADPRG
 
@@ -6645,146 +3970,60 @@ def redFSAuthMultiStage2Prog (L B Δcka qep maxSkip : ℕ) (gMain la : Bool)
   finish := rdsl [es, _] do
     return (finishFSMultiE L (raw (2 + Δcka)) (raw (⟨true, tL, t⟩ : Mode).policy) la es)
 
+
+local notation "Ex" => Expr OO
+local macro "withSmps" f:ident args:term:max* : term =>
+  `($f (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
+    (sampI := sampI) (sampK := sampK) $args*)
+
 @[simp] theorem lookupMultiFC_queries (L : ℕ) (w : FSHdrTag → ℕ) {Γ'}
-    (hE : Expr OO Γ' mHsTy) (ikE : Expr OO Γ' (.base .i)) :
-    (lookupMultiFC (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-      (sampI := sampI) (sampK := sampK) L hE ikE).queries w (fun _ => 0) = 0 := by
+    (hE : Ex Γ' mHsTy) (ikE : Ex Γ' (.base .i)) :
+    (withSmps lookupMultiFC L hE ikE).queries w (fun _ => 0) = 0 := by
   simp [lookupMultiFC, Comp.queries]
 
 @[simp] theorem rootFSMultiC_queries (L : ℕ) (mo : Mode) (w : FSHdrTag → ℕ) {Γ'}
-    (hE : Expr OO Γ' mHsTy) (tE : Expr OO Γ' .nat)
-    (ikE : Expr OO Γ' (.base .i)) (σE : Expr OO Γ' (.base .sig)) :
-    (rootFSMultiC (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-      (sampI := sampI) (sampK := sampK) L mo hE tE ikE σE).queries w (fun _ => 0) = 0 := by
+    (hE : Ex Γ' mHsTy) (tE : Ex Γ' .nat)
+    (ikE : Ex Γ' (.base .i)) (σE : Ex Γ' (.base .sig)) :
+    (withSmps rootFSMultiC L mo hE tE ikE σE).queries w (fun _ => 0) = 0 := by
   simp [rootFSMultiC, Comp.queries]
 
 @[simp] theorem fsMultiStartSendC_queries (L : ℕ) (mo : Mode) (w : FSHdrTag → ℕ) {Γ'}
-    (hE : Expr OO Γ' mHsTy) (ctxE : Expr OO Γ' (cGsTy mVpTy))
-    (pE : Expr OO Γ' .bool) (tE : Expr OO Γ' .nat)
-    (γE : Expr OO Γ' (.base .γ)) (σE : Expr OO Γ' (.base .sig))
-    (rE : Expr OO Γ' (.opt (.base .ccoins))) :
-    (fsMultiStartSendC (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-      (sampI := sampI) (sampK := sampK) L mo hE ctxE pE tE γE σE rE).queries w (fun _ => 0) = 0 := by
+    (hE : Ex Γ' mHsTy) (ctxE : Ex Γ' (cGsTy mVpTy)) (pE : Ex Γ' .bool)
+    (tE : Ex Γ' .nat) (γE : Ex Γ' (.base .γ)) (σE : Ex Γ' (.base .sig))
+    (rE : Ex Γ' (.opt (.base .ccoins))) :
+    (withSmps fsMultiStartSendC L mo hE ctxE pE tE γE σE rE).queries w (fun _ => 0) = 0 := by
   simp [fsMultiStartSendC, Comp.queries]
 
 @[simp] theorem fsMultiStartRecvC_queries (L : ℕ) (mo : Mode) (gMain : Bool) (w : FSHdrTag → ℕ) {Γ'}
-    (hE : Expr OO Γ' mHsTy) (ctxE : Expr OO Γ' (cGsTy mVpTy))
-    (pE : Expr OO Γ' .bool) (tE : Expr OO Γ' .nat)
-    (γE : Expr OO Γ' (.base .γ)) (σE : Expr OO Γ' (.base .sig))
-    (tnE : Expr OO Γ' (.base .t)) :
-    (fsMultiStartRecvC (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-      (sampI := sampI) (sampK := sampK) L mo gMain hE ctxE pE tE γE σE tnE).queries
-      w (fun _ => 0) = 0 := by
+    (hE : Ex Γ' mHsTy) (ctxE : Ex Γ' (cGsTy mVpTy)) (pE : Ex Γ' .bool)
+    (tE : Ex Γ' .nat) (γE : Ex Γ' (.base .γ)) (σE : Ex Γ' (.base .sig))
+    (tnE : Ex Γ' (.base .t)) :
+    (withSmps fsMultiStartRecvC L mo gMain hE ctxE pE tE γE σE tnE).queries w (fun _ => 0) = 0 := by
   cases gMain <;> simp [fsMultiStartRecvC, Comp.queries]
 
 @[simp] theorem fsMultiFsSendC_queries (Δcka : ℕ) (la : Bool) {Γ'}
-    (hE : Expr OO Γ' mHsTy) (ctxE : Expr OO Γ' (cGsTy mVpTy))
-    (pE : Expr OO Γ' .bool) (tE : Expr OO Γ' .nat)
-    (ssvE : Expr OO Γ' (.sum (.base .ss) .nat)) (hdrE : Expr OO Γ' hdrTy)
-    (mE : Expr OO Γ' (.base .msg))
-    (pairE : Expr OO Γ' (.opt (.prod (.base .msg) (.base .msg)))) :
-    (fsMultiFsSendC (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-      (sampI := sampI) (sampK := sampK) Δcka la hE ctxE pE tE ssvE hdrE mE pairE).queries
+    (hE : Ex Γ' mHsTy) (ctxE : Ex Γ' (cGsTy mVpTy)) (pE : Ex Γ' .bool)
+    (tE : Ex Γ' .nat) (ssvE : Ex Γ' (.sum (.base .ss) .nat)) (hdrE : Ex Γ' hdrTy)
+    (mE : Ex Γ' (.base .msg)) (pairE : Ex Γ' (.opt (.prod (.base .msg) (.base .msg)))) :
+    (withSmps fsMultiFsSendC Δcka la hE ctxE pE tE ssvE hdrE mE pairE).queries
       (fun _ => 1) (fun _ => 0) = if la then 1 else 2 := by
   cases la <;> simp [fsMultiFsSendC, Comp.queries]
 
 @[simp] theorem fsMultiFsSendC_decQueries (Δcka : ℕ) (la : Bool) {Γ'}
-    (hE : Expr OO Γ' mHsTy) (ctxE : Expr OO Γ' (cGsTy mVpTy))
-    (pE : Expr OO Γ' .bool) (tE : Expr OO Γ' .nat)
-    (ssvE : Expr OO Γ' (.sum (.base .ss) .nat)) (hdrE : Expr OO Γ' hdrTy)
-    (mE : Expr OO Γ' (.base .msg))
-    (pairE : Expr OO Γ' (.opt (.prod (.base .msg) (.base .msg)))) :
-    (fsMultiFsSendC (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-      (sampI := sampI) (sampK := sampK) Δcka la hE ctxE pE tE ssvE hdrE mE pairE).queries
+    (hE : Ex Γ' mHsTy) (ctxE : Ex Γ' (cGsTy mVpTy)) (pE : Ex Γ' .bool)
+    (tE : Ex Γ' .nat) (ssvE : Ex Γ' (.sum (.base .ss) .nat)) (hdrE : Ex Γ' hdrTy)
+    (mE : Ex Γ' (.base .msg)) (pairE : Ex Γ' (.opt (.prod (.base .msg) (.base .msg)))) :
+    (withSmps fsMultiFsSendC Δcka la hE ctxE pE tE ssvE hdrE mE pairE).queries
       fsHdrDecWt (fun _ => 0) = 0 := by
   cases la <;> simp [fsMultiFsSendC, fsHdrDecWt, Comp.queries]
 
-@[simp]
-theorem fsMultiFsRecvC_queries (L B : ℕ) (la : Bool) (Δcka : ℕ) {Γ'}
-    (hE : Expr OO Γ' mHsTy) (ctxE : Expr OO Γ' (cGsTy mVpTy))
-    (pE : Expr OO Γ' .bool) (tE : Expr OO Γ' .nat)
-    (rsvE : Expr OO Γ' (.sum (.base .rs) .nat)) (hdrE : Expr OO Γ' hdrTy)
-    (eE : Expr OO Γ' (.base .ct)) (recE : Expr OO Γ' (.opt cRecTy)) :
-    (fsMultiFsRecvC (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-      (sampI := sampI) (sampK := sampK) L B la Δcka hE ctxE pE tE rsvE hdrE eE recE).queries
+@[simp] theorem fsMultiFsRecvC_queries (L B : ℕ) (la : Bool) (Δcka : ℕ) {Γ'}
+    (hE : Ex Γ' mHsTy) (ctxE : Ex Γ' (cGsTy mVpTy)) (pE : Ex Γ' .bool)
+    (tE : Ex Γ' .nat) (rsvE : Ex Γ' (.sum (.base .rs) .nat)) (hdrE : Ex Γ' hdrTy)
+    (eE : Ex Γ' (.base .ct)) (recE : Ex Γ' (.opt cRecTy)) :
+    (withSmps fsMultiFsRecvC L B la Δcka hE ctxE pE tE rsvE hdrE eE recE).queries
       (fun _ => 1) (fun _ => 0) = (if la then 1 else 2) := by
   cases la <;> simp [fsMultiFsRecvC, Comp.queries]
-
-theorem redFSAuthMultiStage2Prog_totalQueries (L B Δcka qep maxSkip : ℕ)
-    (gMain la : Bool) (tL : Option ℕ) (t q : ℕ) :
-    (redFSAuthMultiStage2Prog (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend)
-      (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
-      (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-      (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-      (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-      (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-      (sampI := sampI) (sampK := sampK)
-      L B Δcka qep maxSkip gMain la tL t).totalQueries (fun _ => 1) (fun _ => 0) q ≤ q * 2 := by
-  have hCommit : ∀ (w : FSHdrTag → ℕ) {Γ'} (hE : Expr OO Γ' mHsTy) (ctxE : Expr OO Γ' (cGsTy mVpTy))
-      (pE : Expr OO Γ' .bool) (oldE newE : Expr OO Γ' mVpTy),
-      (fsMultiCommitC (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-        (sampI := sampI) (sampK := sampK) hE ctxE pE oldE newE).queries w (fun _ => 0) = 0 := by
-    intro w Γ' hE ctxE pE oldE newE; simp [fsMultiCommitC, Comp.queries]
-  have hRange : ∀ (w : FSHdrTag → ℕ) {Γ'},
-      (rangeListC (O' := OO) (I' := IIM) (Γ' := Γ') L).queries w (fun _ => 0) = 0 := by
-    intro w Γ'; induction L <;> simp [rangeListC, Comp.queries, *]
-  have hReveal : ∀ {Γ'} (hE : Expr OO Γ' mHsTy) (ctxE : Expr OO Γ' (cGsTy mVpTy))
-      (pE : Expr OO Γ' .bool) (vpE : Expr OO Γ' mVpTy),
-      (fsMultiRevealC (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-        (sampI := sampI) (sampK := sampK) L ⟨true, tL, t⟩ la hE ctxE pE vpE).queries
-        (fun _ => 1) (fun _ => 0) = if la then 0 else 1 := by
-    intro Γ' hE ctxE pE vpE; cases la <;> simp [fsMultiRevealC, hRange, Comp.queries]
-  have hImpl : ∀ (gM : Bool) {Γ'} (es : Expr OO Γ' mEsTy)
-      (qE : Expr OO Γ' (ckaSMQ KC Γ CCoins T I KR RSt K SS RS M E)),
-      (implEC (hooksFSMultiC (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-          (sampI := sampI) (sampK := sampK) L B Δcka ⟨true, tL, t⟩ gM la)
-        L (2 + Δcka) qep maxSkip (modeCfgEC OO ⟨true, tL, t⟩) (⟨true, tL, t⟩ : Mode).policy es qE).queries
-        (fun _ => 1) (fun _ => 0) = if la then 1 else 2 := by
-    intro gM Γ' es qE
-    cases la <;> simp [implEC, transmitEC, challEC, deliverEC, injectEC, corrEC,
-      vSendC, vSendStep1C, vRecvC, vRecvStep1C, commitEC, hooksFSMultiC,
-      hCommit, hReveal, Comp.queries]
-  have hInit : ∀ {Γ'} (bE : Expr OO Γ' .bool),
-      (initFSMultiEStateC (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-        (sampI := sampI) (sampK := sampK) L ⟨true, tL, t⟩ bE).queries (fun _ => 1) (fun _ => 0) = 0 := by
-    intro Γ' bE; simp [initFSMultiEStateC, Comp.queries]
-  cases gMain <;> cases la <;>
-    simp [CostedReduction.totalQueries, redFSAuthMultiStage2Prog, hInit, hImpl, Comp.queries] <;>
-    omega
-
-theorem redFSAuthMultiStage2Prog_totalCost (L B Δcka qep maxSkip : ℕ)
-    (gMain la : Bool) (tL : Option ℕ) (t q : ℕ) :
-    (redFSAuthMultiStage2Prog (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend)
-      (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
-      (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-      (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-      (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-      (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-      (sampI := sampI) (sampK := sampK)
-      L B Δcka qep maxSkip gMain la tL t).totalCost q =
-      (initFSMultiEStateC (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend)
-        (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
-        (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-        (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-        (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-        (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-        (sampI := sampI) (sampK := sampK)
-        L ⟨true, tL, t⟩ (.bool false : Expr OO [.unit] .bool)).cost + 6 +
-      (finishFSMultiE L (2 + Δcka) (⟨true, tL, t⟩ : Mode).policy la
-        (.v0 : Expr OO [mEsTy, .bool] mEsTy)).cost +
-      q * (((redFSAuthMultiStage2Prog (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-          (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-          (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-          (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-          (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-          (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-          (sampI := sampI) (sampK := sampK)
-          L B Δcka qep maxSkip gMain la tL t).handle).cost + 12) := by
-  have hV0 : ∀ {Γ' τ}, (Expr.v0 : Expr OO (τ :: Γ') τ).cost = 1 := rfl
-  simp only [CostedReduction.totalCost, redFSAuthMultiStage2Prog, prngSMCodec, ckaSMCodec,
-    fsaeadMultiHeaderAdIface, prngSamplers, ckaSamplers, Comp.cost, Expr.cost, hV0]
-  rw [max_eq_right (by omega)]
-  omega
 
 end HooksFSMultiC
 
@@ -7064,53 +4303,12 @@ structure FSMultiState (T Sig K I E : Type) where
     g := { st := fun | .A => pAB.1 | .B => pAB.2, b := b }
     h := h₂ }
 
-def isHonestHdrFSMulti [DecidableEq T] {Sig K I E : Type}
-    (h : FSMultiState T Sig K I E) (hdr : Header T) : Bool :=
-  match h.cache hdr.1, hdr.2 with
-  | some (Tc, _), some Tn => Tc == Tn
-  | _, _ => false
 
-def implEMultiStage2 [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E] [Inhabited E]
-    [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (Δcka qep : ℕ) (gMain la : Bool) (tL : Option ℕ) (t : ℕ) :
-    QueryImpl (unifSpec + SM.spec (PartyState Γ T RSt SS RS) M CCoins (Header T × E))
-      (StateT (EState (VP Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ)) M (Header T × E)
-        (FSMultiState T RSt K I E)) (TComp (FSMultiSpec SS RS T M E))) :=
-  if gMain then
-    implE (hooksFSMulti cka prng fs Δcka ⟨true, tL, t⟩ true la)
-      (2 + Δcka) qep fs.maxSkip (⟨true, tL, t⟩ : Mode).cfg (⟨true, tL, t⟩ : Mode).policy
-  else
-    fun q => do
-      let es₀ ← get
-      let wasWin := es₀.g.win
-      let out ←
-        (implE (hooksFSMulti cka prng fs Δcka ⟨true, tL, t⟩ false la)
-          (2 + Δcka) qep fs.maxSkip (⟨true, tL, t⟩ : Mode).cfg (⟨true, tL, t⟩ : Mode).policy) q
-      let es' ← get
-      let suppress := match q with
-        | .inr (.inl (.inr (_P, hdr, _e))) => isHonestHdrFSMulti es₀.h hdr
-        | _ => false
-      if !wasWin && es'.g.win && suppress then
-        set { es' with g := { es'.g with win := false } }
-      return out
-
-/-- Shallow multi-session Stage-2 FS-AEAD authenticity reduction. -/
-def redFSAuthMultiStage2 [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E] [Inhabited E]
-    [SampleableType KR] [SampleableType KC] [SampleableType CCoins]
-    [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (lam : I) (Δcka qep : ℕ) (gMain la : Bool) (tL : Option ℕ) (t : ℕ)
-    (A : SchemeAdversary Γ T RSt SS RS M CCoins E) :
-    TComp (FSMultiSpec SS RS T M E) Bool := do
-  let es₀ ← initFSMultiRaw cka prng fs lam ⟨true, tL, t⟩ false
-  let (_, es) ←
-    (simulateQ (implEMultiStage2 cka prng fs Δcka qep gMain la tL t) A).run es₀
-  return (if la then es.h.lfWin else authOut (2 + Δcka) (⟨true, tL, t⟩ : Mode).policy es)
+local notation "MSpec" => FSMultiSpec SS RS T M E
+local notation "FSM" => FSMultiState T RSt K I E
+local notation "VPM" => VP Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ)
+local notation "CtxM" => Ctx Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ) M E
+local notation "ESM" => EState VPM M (Header T × E) FSM
 
 @[expose] def FSMultiHBounded (L : ℕ) (h : FSMultiState T RSt K I E) : Prop :=
   h.table.length ≤ L ∧ h.sessions.length ≤ L ∧
@@ -7137,67 +4335,40 @@ structure FSMultiEngineInv (L B q : ℕ)
   tcur_le : ∀ P : Party, (es.g.st P).tcur + q ≤ B
   vR_none_of_gt : ∀ (P : Party) (t : ℕ), (es.g.st P).tcur < t → (es.g.st P).vR t = none
 
-theorem FSMultiEngineInv.mono {L B q q' : ℕ}
-    {es : EState (VP Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ)) M (Header T × E)
-      (FSMultiState T RSt K I E)}
+
+theorem FSMultiEngineInv.mono {L B q q' : ℕ} {es : ESM}
     (hq : q' ≤ q) (h : FSMultiEngineInv L B q es) : FSMultiEngineInv L B q' es :=
-  ⟨h.sm.mono hq,
-    by have := h.table_le; omega,
-    by have := h.sessions_le; omega,
-    fun sIdx bk hbk => by have := h.fsTrans_le sIdx bk hbk; omega,
-    fun P => by have := h.tcur_le P; omega,
-    h.vR_none_of_gt⟩
+  ⟨h.sm.mono hq, by have := h.table_le; bound_solve, by have := h.sessions_le; bound_solve,
+    fun sIdx bk hbk => by have := h.fsTrans_le sIdx bk hbk; bound_solve,
+    fun P => by have := h.tcur_le P; bound_solve, h.vR_none_of_gt⟩
 
-theorem FSMultiEngineInv.toFSMultiHBounded {L B q : ℕ}
-    {es : EState (VP Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ)) M (Header T × E)
-      (FSMultiState T RSt K I E)}
-    (h : FSMultiEngineInv L B (q + 1) es) : FSMultiHBounded L es.h := by
-  have hBL : B + 1 ≤ L := h.sm.b_succ_le
-  exact ⟨by have := h.table_le; omega,
-    by have := h.sessions_le; omega,
-    fun sIdx bk hbk => by have := h.fsTrans_le sIdx bk hbk; omega⟩
+theorem FSMultiEngineInv.toFSMultiHBounded {L B q : ℕ} {es : ESM}
+    (h : FSMultiEngineInv L B (q + 1) es) : FSMultiHBounded L es.h :=
+  ⟨by have := h.table_le; have := h.sm.b_succ_le; bound_solve,
+   by have := h.sessions_le; have := h.sm.b_succ_le; bound_solve,
+   fun sIdx bk hbk => by have := h.fsTrans_le sIdx bk hbk; have := h.sm.b_succ_le; bound_solve⟩
 
-theorem FSMultiEngineInv.vR_none_of_le_L {L B q : ℕ}
-    {es : EState (VP Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ)) M (Header T × E)
-      (FSMultiState T RSt K I E)}
-    (h : FSMultiEngineInv L B q es) (P : Party) (t : ℕ) (ht : L ≤ t) :
-    (es.g.st P).vR t = none := by
-  have hBL : B + 1 ≤ L := h.sm.b_succ_le
-  have htcur : (es.g.st P).tcur + q ≤ B := h.tcur_le P
-  exact h.vR_none_of_gt P t (by omega)
+theorem FSMultiEngineInv.vR_none_of_le_L {L B q : ℕ} {es : ESM}
+    (h : FSMultiEngineInv L B q es) (P : Party) (t : ℕ) (ht : L ≤ t) : (es.g.st P).vR t = none :=
+  h.vR_none_of_gt P t (by have := h.tcur_le P; have := h.sm.b_succ_le; bound_solve)
 
 section MultiInitHelpers
 
 variable
-  {ckaInitA : KC → Γ}
-  {ckaInitB : KC → Γ}
-  {ckaSend : Γ → CCoins → Γ × T × I}
-  {ckaReceive : Γ → T → Γ × I}
-  {prngInit : KR → RSt}
-  {prngUp : RSt → I → RSt × K}
-  {fsInitSender : K → SS}
-  {fsInitReceiver : K → RS}
-  {fsSend : SS → Header T → M → SS × E}
-  {fsReceive : RS → Header T → E → Option (RS × ℕ × M)}
-  {eqT : T → T → Bool}
-  {eqI : I → I → Bool}
-  {eqM : M → M → Bool}
-  {eqE : E → E → Bool}
-  {lam : I}
-  {defaultE : E}
-  {sampKR : ProbComp KR}
-  {sampKC : ProbComp KC}
-  {sampCCoins : ProbComp CCoins}
-  {sampI : ProbComp I}
-  {sampK : ProbComp K}
+  {ckaInitA : KC → Γ} {ckaInitB : KC → Γ} {ckaSend : Γ → CCoins → Γ × T × I}
+  {ckaReceive : Γ → T → Γ × I} {prngInit : KR → RSt} {prngUp : RSt → I → RSt × K}
+  {fsInitSender : K → SS} {fsInitReceiver : K → RS}
+  {fsSend : SS → Header T → M → SS × E} {fsReceive : RS → Header T → E → Option (RS × ℕ × M)}
+  {eqT : T → T → Bool} {eqI : I → I → Bool} {eqM : M → M → Bool} {eqE : E → E → Bool}
+  {lam : I} {defaultE : E}
+  {sampKR : ProbComp KR} {sampKC : ProbComp KC} {sampCCoins : ProbComp CCoins}
+  {sampI : ProbComp I} {sampK : ProbComp K}
 
 local notation "OO" =>
   prngOps ckaInitA ckaInitB ckaSend ckaReceive prngInit prngUp
     fsInitSender fsInitReceiver fsSend fsReceive eqT eqI eqM eqE lam defaultE
-
 local notation "IIM" =>
   fsaeadMultiHeaderAdIface KC Γ CCoins T I KR RSt K SS RS M E sampKR sampKC sampCCoins sampI sampK
-
 local notation "hdrTy" => ckaHdrTy KC Γ CCoins T I KR RSt K SS RS M E
 local notation "hdrCtTy" => ckaHdrCtTy KC Γ CCoins T I KR RSt K SS RS M E
 local notation "psTy" => ckaPsTy KC Γ CCoins T I KR RSt K SS RS M E
@@ -7211,658 +4382,294 @@ local notation "hsMEnc" =>
   fsMultiHsEnc (KC := KC) (Γ := Γ) (CCoins := CCoins) (KR := KR) (SS := SS) (RS := RS) (M := M)
 local notation "vpMEnc" =>
   fsMultiVpEnc (KC := KC) (Γ := Γ) (CCoins := CCoins) (I := I) (KR := KR) (K := K) (M := M) (E := E)
+local notation "Ex" => Expr OO
+local macro "withSmps" f:ident args:term:max* : term =>
+  `($f (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
+    (sampI := sampI) (sampK := sampK) $args*)
+local macro "opE" o:term:max a:term:max : term => `(Expr.op (O := OO) $o $a)
+
+private theorem sample_fsm_eval {Γ'} (s : CKASamp) [SampleableType ((IIM).smp.sTy s).denote]
+    (hEq : (IIM).smp.samp s () = ($ᵗ ((IIM).smp.sTy s).denote)) (ρ : Env Γ') :
+    (@Comp.sample _ _ _ OO IIM Γ' s .unit).eval ρ =
+      (sampleT ((IIM).smp.sTy s).denote : TComp MSpec _) := by
+  cases s <;>
+    (simp only [Comp.eval, fsaeadMultiHeaderAdIface, prngSamplers, ckaSamplers, sampleT] at hEq ⊢
+     rw [hEq]; exact liftP_eq_liftM IIM (fun _ => rfl) _)
 
 private theorem fsMultiHsSetSessions_eval {Γ'}
-    (hE : Expr OO Γ' mHsTy) (seE : Expr OO Γ' (.list (.base .i))) (ρ : Env Γ')
-    (h : FSMultiState T RSt K I E) (hh : hE.eval ρ = hsMEnc h) :
+    (hE : Ex Γ' mHsTy) (seE : Ex Γ' (.list (.base .i))) (ρ : Env Γ')
+    (h : FSM) (hh : hE.eval ρ = hsMEnc h) :
     (fsMultiHsSetSessions hE seE).eval ρ = hsMEnc { h with sessions := seE.eval ρ } := by
   simp [fsMultiHsSetSessions, fsMultiHsMk, fsMultiHsCache, fsMultiHsTable,
     fsMultiHsBook, fsMultiHsLfWin, fsMultiHsEnc, hh, Expr.eval]
 
 private theorem lookupMultiFC_eval [DecidableEq I] [SampleableType K]
-    (heqI : eqI = (· == ·))
-    (hSampK : sampK = ($ᵗ K : ProbComp K))
-    (L : ℕ) {Γ'} (hE : Expr OO Γ' mHsTy) (ikE : Expr OO Γ' (.base .i))
-    (ρ : Env Γ') (h : FSMultiState T RSt K I E)
-    (hh : hE.eval ρ = hsMEnc h) (hL : h.table.length ≤ L) :
-    (lookupMultiFC (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-        (sampI := sampI) (sampK := sampK) L hE ikE).eval ρ =
+    (heqI : eqI = (· == ·)) (hSampK : sampK = ($ᵗ K : ProbComp K))
+    (L : ℕ) {Γ'} (hE : Ex Γ' mHsTy) (ikE : Ex Γ' (.base .i))
+    (ρ : Env Γ') (h : FSM) (hh : hE.eval ρ = hsMEnc h) (hL : h.table.length ≤ L) :
+    (withSmps lookupMultiFC L hE ikE).eval ρ =
       Prod.map id hsMEnc <$>
         (lookupMultiF (T := T) (Sig := RSt) (K := K) (I := I) (SS := SS) (RS := RS)
           (M := M) (E := E) (ikE.eval ρ)).run h ∧
     ∀ res ∈ support ((lookupMultiF (T := T) (Sig := RSt) (K := K) (I := I) (SS := SS) (RS := RS)
         (M := M) (E := E) (ikE.eval ρ)).run h),
-      res.2.table.length ≤ h.table.length + 1 ∧
-      res.2.sessions = h.sessions ∧
-      res.2.book = h.book := by
-  unfold lookupMultiFC lookupMultiF
-  rw [eval_bind_ret]
+      res.2.table.length ≤ h.table.length + 1 ∧ res.2.sessions = h.sessions ∧ res.2.book = h.book := by
+  unfold lookupMultiFC lookupMultiF; rw [eval_bind_ret]
   set Ik : I := ikE.eval ρ
-  have h0 : (Expr.pair hE ikE).eval ρ = (hsMEnc h, Ik) := by simp [Expr.eval, hh, Ik]
-  rw [h0]; clear h0
+  rw [show (Expr.pair hE ikE).eval ρ = (hsMEnc h, Ik) by simp [Expr.eval, hh, Ik]]
   set ρ₁ := Env.cons (t := .prod mHsTy (.base CKASort.i)) (hsMEnc h, Ik) ρ
-  have hTbl : (tableLookupE (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend)
-      (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
-      (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-      (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-      (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-      L (fsMultiHsTable (.fst .v0)) (.snd .v0)).eval ρ₁ = h.table.lookup Ik := by
-    rw [tableLookupE_eval heqI L (fsMultiHsTable (.fst .v0)) (.snd .v0) ρ₁
-      (by simpa [ρ₁, fsMultiHsTable, fsMultiHsEnc, Expr.eval, Expr.v0] using hL)]
-    rfl
+  have hTbl : (tableLookupE L (fsMultiHsTable (.fst (O := OO) .v0)) (.snd .v0)).eval ρ₁ =
+      h.table.lookup Ik :=
+    tableLookupE_eval heqI L (fsMultiHsTable (.fst .v0)) (.snd .v0) ρ₁
+      (by simpa [ρ₁, fsMultiHsTable, fsMultiHsEnc, Expr.eval, Expr.v0] using hL)
   rw [eval_caseOpt, hTbl]
   rcases hlk : h.table.lookup Ik with _ | k
-  · refine ⟨?_, ?_⟩
-    · simp only [hlk, eval_bind, StateT.run_bind, StateT.run_get,
-        StateT.run_lift, StateT.run_modify, StateT.run_pure, pure_bind, bind_assoc, map_bind]
-      have hSamp : (@Comp.sample _ _ _ OO IIM _ CKASamp.k .unit).eval ρ₁ =
-          (sampleT K : TComp (FSMultiSpec SS RS T M E) K) := by
-        simp only [Comp.eval, fsaeadMultiHeaderAdIface, prngSamplers, ckaSamplers, hSampK, sampleT]
-        exact liftP_eq_liftM IIM (fun _ => rfl) ($ᵗ K)
-      rw [hSamp]
-      refine bind_congr fun k' => ?_
+  · refine ⟨?_, fun res hmem => by supp_norm [hlk]; bound_solve⟩
+    simp only [hlk, eval_bind, StateT.run_bind, StateT.run_get, StateT.run_lift, StateT.run_modify,
+      StateT.run_pure, pure_bind, bind_assoc, map_bind]
+    rw [sample_fsm_eval CKASamp.k hSampK]
+    exact bind_congr fun k' => by
       simp [ρ₁, Comp.eval, fsMultiHsSetTable, fsMultiHsMk, fsMultiHsCache, fsMultiHsTable,
-        fsMultiHsSessions, fsMultiHsBook, fsMultiHsLfWin, fsMultiHsEnc, Prod.map,
-        Expr.eval, Expr.v0, Expr.v1]
-    · intro res hmem
-      simp only [hlk, StateT.run_bind, StateT.run_get, StateT.run_lift, StateT.run_modify,
-        StateT.run_pure, pure_bind, bind_assoc, mem_support_bind_iff, support_pure,
-        Set.mem_singleton_iff] at hmem
-      obtain ⟨k', _, rfl⟩ := hmem
-      exact ⟨by simp, rfl, rfl⟩
-  · refine ⟨?_, ?_⟩
-    · simp [ρ₁, hlk, Comp.eval, StateT.run_bind, StateT.run_get,
-        StateT.run_pure, pure_bind, Prod.map, Expr.eval, Expr.v0, Expr.v1]
-    · intro res hmem
-      simp only [hlk, StateT.run_bind, StateT.run_get, StateT.run_pure, pure_bind,
-        support_pure, Set.mem_singleton_iff] at hmem
-      subst hmem
-      exact ⟨Nat.le_add_right _ _, rfl, rfl⟩
+        fsMultiHsSessions, fsMultiHsBook, fsMultiHsLfWin, fsMultiHsEnc, Prod.map, Expr.eval, Expr.v0, Expr.v1]
+  · exact ⟨by simp [ρ₁, hlk, Comp.eval, StateT.run_bind, StateT.run_get, StateT.run_pure,
+        pure_bind, Prod.map, Expr.eval, Expr.v0, Expr.v1],
+      fun res hmem => by supp_norm [hlk]; bound_solve⟩
 
 private theorem regSessMultiE_eval_pair [DecidableEq I] (heqI : eqI = (· == ·))
-    (L : ℕ) {Γ'} (hE : Expr OO Γ' mHsTy) (ikE : Expr OO Γ' (.base .i))
-    (ρ : Env Γ') (h : FSMultiState T RSt K I E)
-    (hh : hE.eval ρ = hsMEnc h) (hL : h.sessions.length ≤ L) :
+    (L : ℕ) {Γ'} (hE : Ex Γ' mHsTy) (ikE : Ex Γ' (.base .i))
+    (ρ : Env Γ') (h : FSM) (hh : hE.eval ρ = hsMEnc h) (hL : h.sessions.length ≤ L) :
     ((regSessMulti (T := T) (Sig := RSt) (K := K) (SS := SS) (RS := RS) (M := M) (E := E)
         (ikE.eval ρ)).run h) =
-      pure (let p := (regSessMultiE (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-        (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-        (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-        (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-        (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-        L hE ikE).eval ρ; (p.1, hsMDec p.2)) ∧
-    let p := (regSessMultiE (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-        (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-        (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-        (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-        (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-        L hE ikE).eval ρ
-    p.2 = hsMEnc (hsMDec p.2) ∧
-    (hsMDec p.2).table = h.table ∧
-    (hsMDec p.2).sessions.length ≤ h.sessions.length + 1 ∧
-    (hsMDec p.2).book = h.book := by
-  unfold regSessMulti regSessMultiE
-  rw [letE_eval]
+      pure (let p := (regSessMultiE L hE ikE).eval ρ; (p.1, hsMDec p.2)) ∧
+    let p := (regSessMultiE L hE ikE).eval ρ
+    p.2 = hsMEnc (hsMDec p.2) ∧ (hsMDec p.2).table = h.table ∧
+    (hsMDec p.2).sessions.length ≤ h.sessions.length + 1 ∧ (hsMDec p.2).book = h.book := by
+  unfold regSessMulti regSessMultiE; rw [letE_eval]
   set Ik : I := ikE.eval ρ
-  have h0 : (Expr.pair hE ikE).eval ρ = (hsMEnc h, Ik) := by simp [Expr.eval, hh, Ik]
-  rw [h0]; clear h0
+  rw [show (Expr.pair hE ikE).eval ρ = (hsMEnc h, Ik) by simp [Expr.eval, hh, Ik]]
   set ρ₁ := Env.cons (t := .prod mHsTy (.base CKASort.i)) (hsMEnc h, Ik) ρ
-  have hMem : (sessionsMemE (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-      (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-      (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-      (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI) (eqM := eqM)
-      (eqE := eqE) (lam := lam) (defaultE := defaultE)
-      L (fsMultiHsSessions (.fst .v0)) (.snd .v0)).eval ρ₁ = decide (Ik ∈ h.sessions) :=
-    sessionsMemE_eval heqI L (fsMultiHsSessions (.fst .v0)) (.snd .v0) ρ₁
-      (by simpa [ρ₁, fsMultiHsSessions, fsMultiHsEnc, Expr.eval, Expr.v0] using hL)
-  have hIdx : (sessionsIdxOfE (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-      (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-      (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-      (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI) (eqM := eqM)
-      (eqE := eqE) (lam := lam) (defaultE := defaultE)
-      L (fsMultiHsSessions (.fst .v0)) (.snd .v0)).eval ρ₁ = List.idxOf Ik h.sessions :=
-    sessionsIdxOfE_eval heqI L (fsMultiHsSessions (.fst .v0)) (.snd .v0) ρ₁
-      (by simpa [ρ₁, fsMultiHsSessions, fsMultiHsEnc, Expr.eval, Expr.v0] using hL)
-  have hLen : (sessionsLenE (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-      (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-      (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-      (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI) (eqM := eqM)
-      (eqE := eqE) (lam := lam) (defaultE := defaultE)
-      L (fsMultiHsSessions (.fst .v0))).eval ρ₁ = h.sessions.length :=
-    sessionsLenE_eval L (fsMultiHsSessions (.fst .v0)) ρ₁
-      (by simpa [ρ₁, fsMultiHsSessions, fsMultiHsEnc, Expr.eval, Expr.v0] using hL)
-  have hApp : (sessionsAppendOneE (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-      (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-      (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-      (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI) (eqM := eqM)
-      (eqE := eqE) (lam := lam) (defaultE := defaultE)
-      L (fsMultiHsSessions (.fst .v0)) (.snd .v0)).eval ρ₁ = h.sessions ++ [Ik] :=
-    sessionsAppendOneE_eval L (fsMultiHsSessions (.fst .v0)) (.snd .v0) ρ₁
-      (by simpa [ρ₁, fsMultiHsSessions, fsMultiHsEnc, Expr.eval, Expr.v0] using hL)
+  have hS : (fsMultiHsSessions (.fst (O := OO) .v0)).eval ρ₁ = h.sessions := rfl
+  have hIk : (Expr.snd (O := OO) .v0).eval ρ₁ = Ik := rfl
+  have hMem := sessionsMemE_eval heqI L (fsMultiHsSessions (.fst .v0)) (.snd .v0) ρ₁ (hS ▸ hL)
+  have hIdx := sessionsIdxOfE_eval heqI L (fsMultiHsSessions (.fst .v0)) (.snd .v0) ρ₁ (hS ▸ hL)
+  have hLen := sessionsLenE_eval L (fsMultiHsSessions (.fst .v0)) ρ₁ (hS ▸ hL)
+  have hApp := sessionsAppendOneE_eval L (fsMultiHsSessions (.fst .v0)) (.snd .v0) ρ₁ (hS ▸ hL)
+  rw [hS, hIk] at hMem hIdx hApp; rw [hS] at hLen
   rw [ite_eval, hMem]
   by_cases hm : Ik ∈ h.sessions
   · simp only [hm, decide_true, ↓reduceIte, pair_eval, hIdx]
-    have hfst : (Expr.fst (Expr.v0 (O := OO))).eval ρ₁ = hsMEnc h := rfl
-    rw [hfst, fsMultiHsDec_fsMultiHsEnc]
+    rw [show (Expr.fst (Expr.v0 (O := OO))).eval ρ₁ = hsMEnc h from rfl, fsMultiHsDec_fsMultiHsEnc]
     simp [hm, StateT.run_bind, StateT.run_get, StateT.run_pure, pure_bind]
   · simp only [hm, decide_false, Bool.false_eq_true, ↓reduceIte, pair_eval, hLen]
-    have hset : (fsMultiHsSetSessions (O := OO) (.fst .v0)
-        (sessionsAppendOneE L (fsMultiHsSessions (.fst .v0)) (.snd .v0))).eval ρ₁ =
-        hsMEnc { h with sessions := h.sessions ++ [Ik] } := by
-      rw [fsMultiHsSetSessions_eval _ _ ρ₁ h rfl, hApp]
-    rw [hset, fsMultiHsDec_fsMultiHsEnc]
+    rw [show (fsMultiHsSetSessions (O := OO) (.fst .v0)
+          (sessionsAppendOneE L (fsMultiHsSessions (.fst .v0)) (.snd .v0))).eval ρ₁ =
+          hsMEnc { h with sessions := h.sessions ++ [Ik] } by
+        rw [fsMultiHsSetSessions_eval _ _ ρ₁ h rfl, hApp], fsMultiHsDec_fsMultiHsEnc]
     simp [hm, StateT.run_bind, StateT.run_get, StateT.run_set, pure_bind]
 
 private theorem regSessOptMultiE_eval_pair [DecidableEq I] (heqI : eqI = (· == ·))
-    (L : ℕ) {Γ'} (hE : Expr OO Γ' mHsTy) (sidE : Expr OO Γ' (.opt (.base .i)))
-    (ρ : Env Γ') (h : FSMultiState T RSt K I E)
-    (hh : hE.eval ρ = hsMEnc h) (hL : h.sessions.length ≤ L) :
+    (L : ℕ) {Γ'} (hE : Ex Γ' mHsTy) (sidE : Ex Γ' (.opt (.base .i)))
+    (ρ : Env Γ') (h : FSM) (hh : hE.eval ρ = hsMEnc h) (hL : h.sessions.length ≤ L) :
     ((regSessOptMulti (T := T) (Sig := RSt) (K := K) (SS := SS) (RS := RS) (M := M) (E := E)
         (sidE.eval ρ)).run h) =
-      pure (let p := (regSessOptMultiE (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-        (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-        (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-        (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-        (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-        L hE sidE).eval ρ; (p.1, hsMDec p.2)) ∧
-    let p := (regSessOptMultiE (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-        (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-        (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-        (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-        (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-        L hE sidE).eval ρ
-    p.2 = hsMEnc (hsMDec p.2) ∧
-    (hsMDec p.2).table = h.table ∧
-    (hsMDec p.2).sessions.length ≤ h.sessions.length + 1 ∧
-    (hsMDec p.2).book = h.book := by
-  unfold regSessOptMulti regSessOptMultiE
-  rw [letE_eval]
+      pure (let p := (regSessOptMultiE L hE sidE).eval ρ; (p.1, hsMDec p.2)) ∧
+    let p := (regSessOptMultiE L hE sidE).eval ρ
+    p.2 = hsMEnc (hsMDec p.2) ∧ (hsMDec p.2).table = h.table ∧
+    (hsMDec p.2).sessions.length ≤ h.sessions.length + 1 ∧ (hsMDec p.2).book = h.book := by
+  unfold regSessOptMulti regSessOptMultiE; rw [letE_eval]
   rcases hsid : sidE.eval ρ with _ | Ik
   · simp [hsid, hh, StateT.run_pure, Expr.eval, Expr.v0]
   · simp only [hsid, Expr.eval, hh]
-    set ρ₁ := Env.cons (t := .base CKASort.i) Ik
-      (Env.cons (t := .prod mHsTy (.opt (.base CKASort.i))) (hsMEnc h, some Ik) ρ)
-    have hReg := regSessMultiE_eval_pair (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-      (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-      (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-      (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqM := eqM) (eqE := eqE)
-      (lam := lam) (defaultE := defaultE) heqI L (.fst .v1) .v0 ρ₁ h rfl hL
-    have hIk : (Expr.v0 (O := OO)).eval ρ₁ = Ik := rfl
-    rw [hIk] at hReg
-    refine ⟨?_, hReg.2⟩
-    rw [StateT.run_map, hReg.1, map_pure]
-    rfl
+    set ρ₁ := Env.cons (t := .base CKASort.i) Ik (.cons (t := .prod mHsTy (.opt (.base CKASort.i))) (hsMEnc h, some Ik) ρ)
+    have hReg := regSessMultiE_eval_pair heqI L (.fst (O := OO) .v1) .v0 ρ₁ h rfl hL
+    change (regSessMulti Ik).run h = _ ∧ _ at hReg
+    exact ⟨by rw [StateT.run_map, hReg.1, map_pure]; rfl, hReg.2⟩
 
 private theorem rootFSMultiC_eval [DecidableEq I] [SampleableType I] [SampleableType K]
-    (prng : PRFPRNG KR RSt I K)
-    (hPrngUp : prngUp = prng.up)
-    (heqI : eqI = (· == ·))
-    (hSampI : sampI = ($ᵗ I : ProbComp I))
-    (hSampK : sampK = ($ᵗ K : ProbComp K))
-    (L : ℕ) (mo : Mode) {Γ'}
-    (hE : Expr OO Γ' mHsTy) (tE : Expr OO Γ' .nat)
-    (ikE : Expr OO Γ' (.base .i)) (σE : Expr OO Γ' (.base .sig))
-    (ρ : Env Γ') (h : FSMultiState T RSt K I E)
-    (hh : hE.eval ρ = hsMEnc h) (hL : h.table.length ≤ L) :
-    (rootFSMultiC (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-        (sampI := sampI) (sampK := sampK) L mo hE tE ikE σE).eval ρ =
+    (prng : PRNGS) (hPrngUp : prngUp = prng.up) (heqI : eqI = (· == ·))
+    (hSampI : sampI = ($ᵗ I : ProbComp I)) (hSampK : sampK = ($ᵗ K : ProbComp K))
+    (L : ℕ) (mo : Mode) {Γ'} (hE : Ex Γ' mHsTy) (tE : Ex Γ' .nat)
+    (ikE : Ex Γ' (.base .i)) (σE : Ex Γ' (.base .sig))
+    (ρ : Env Γ') (h : FSM) (hh : hE.eval ρ = hsMEnc h) (hL : h.table.length ≤ L) :
+    (withSmps rootFSMultiC L mo hE tE ikE σE).eval ρ =
       Prod.map id hsMEnc <$>
         (rootFSMulti (T := T) (SS := SS) (RS := RS) (M := M) (E := E)
           prng mo (tE.eval ρ) (ikE.eval ρ) (σE.eval ρ)).run h ∧
     ∀ res ∈ support ((rootFSMulti (T := T) (SS := SS) (RS := RS) (M := M) (E := E)
         prng mo (tE.eval ρ) (ikE.eval ρ) (σE.eval ρ)).run h),
-      res.2.table.length ≤ h.table.length + 1 ∧
-      res.2.sessions = h.sessions ∧
-      res.2.book = h.book := by
-  unfold rootFSMultiC rootFSMulti
-  rw [eval_bind_ret]
-  set t : ℕ := tE.eval ρ
-  set Ik : I := ikE.eval ρ
-  set σ : RSt := σE.eval ρ
-  have h0 : (Expr.pair hE (.pair tE (.pair ikE σE))).eval ρ = (hsMEnc h, t, Ik, σ) := by
-    simp [Expr.eval, hh, t, Ik, σ]
-  rw [h0]; clear h0
-  set ρ₁ := Env.cons (t := .prod mHsTy (.prod .nat (.prod (.base CKASort.i) (.base CKASort.sig))))
-    (hsMEnc h, t, Ik, σ) ρ
-  have hSampIComp : ∀ {Γ''} (ρ' : Env Γ''),
-      (@Comp.sample _ _ _ OO IIM Γ'' CKASamp.i .unit).eval ρ' =
-        (sampleT I : TComp (FSMultiSpec SS RS T M E) I) := by
-    intro Γ'' ρ'
-    simp only [Comp.eval, fsaeadMultiHeaderAdIface, prngSamplers, ckaSamplers, hSampI, sampleT]
-    exact liftP_eq_liftM IIM (fun _ => rfl) ($ᵗ I)
-  have hSampKComp : ∀ {Γ''} (ρ' : Env Γ''),
-      (@Comp.sample _ _ _ OO IIM Γ'' CKASamp.k .unit).eval ρ' =
-        (sampleT K : TComp (FSMultiSpec SS RS T M E) K) := by
-    intro Γ'' ρ'
-    simp only [Comp.eval, fsaeadMultiHeaderAdIface, prngSamplers, ckaSamplers, hSampK, sampleT]
-    exact liftP_eq_liftM IIM (fun _ => rfl) ($ᵗ K)
-  rw [eval_ite]
-  have hlt1 : (Expr.lt (.nat mo.tStar) (.fst (.snd (Expr.v0 (O := OO))))).eval ρ₁ =
-      decide (mo.tStar < t) := rfl
-  rw [hlt1]
+      res.2.table.length ≤ h.table.length + 1 ∧ res.2.sessions = h.sessions ∧ res.2.book = h.book := by
+  unfold rootFSMultiC rootFSMulti; rw [eval_bind_ret]
+  set t : ℕ := tE.eval ρ; set Ik : I := ikE.eval ρ; set σ : RSt := σE.eval ρ
+  rw [show (Expr.pair hE (.pair tE (.pair ikE σE))).eval ρ = (hsMEnc h, t, Ik, σ) by
+    simp [Expr.eval, hh, t, Ik, σ]]
+  set ρ₁ := Env.cons (t := .prod mHsTy (.prod .nat (.prod (.base CKASort.i) (.base CKASort.sig)))) (hsMEnc h, t, Ik, σ) ρ
+  rw [eval_ite]; change (if decide (mo.tStar < t) = true then _ else _) = _ ∧ _
   by_cases hgt : mo.tStar < t
-  · refine ⟨?_, ?_⟩
-    · simp [ρ₁, hgt, Comp.eval, StateT.run_pure, hPrngUp, Prod.map, Expr.eval, Expr.v0]
-    · intro res hmem
-      simp only [hgt, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-      subst hmem
-      exact ⟨Nat.le_add_right _ _, rfl, rfl⟩
-  · simp only [hgt, decide_false, Bool.false_eq_true, ↓reduceIte]
-    rw [eval_ite]
-    have heq1 : (Expr.eqN (.fst (.snd (Expr.v0 (O := OO)))) (.nat mo.tStar)).eval ρ₁ =
-        decide (t = mo.tStar) := rfl
-    rw [heq1]
+  · exact ⟨by simp [ρ₁, hgt, Comp.eval, StateT.run_pure, hPrngUp, Prod.map, Expr.eval, Expr.v0],
+      fun res hm => by supp_norm [hgt]; bound_solve⟩
+  · simp only [hgt, decide_false, Bool.false_eq_true, ↓reduceIte]; rw [eval_ite]
+    change (if decide (t = mo.tStar) = true then _ else _) = _ ∧ _
     by_cases hts : t = mo.tStar
-    · have htsIf : (t = mo.tStar) ↔ True := by simp [hts]
-      simp only [htsIf, decide_true, ↓reduceIte]
-      rw [eval_ite]
-      have hcond2 : (Expr.and (.bool mo.tL.isSome)
-          (.eqN (.fst (.snd (Expr.v0 (O := OO)))) (.nat mo.tH))).eval ρ₁ =
-          (mo.tL.isSome && decide (t = mo.tH)) := rfl
-      rw [hcond2]
-      by_cases htH : (mo.tL.isSome && decide (t = mo.tH)) = true
-      · refine ⟨?_, ?_⟩
-        · simp only [htH, ↓reduceIte, eval_bind, hSampIComp, StateT.run_bind,
-            StateT.run_lift, StateT.run_pure, bind_assoc, pure_bind, map_bind]
-          refine bind_congr fun Ir => ?_
-          simp only [hSampKComp]
-          refine bind_congr fun k => ?_
+    · simp only [hts, decide_true, ↓reduceIte]; rw [eval_ite]
+      change (if (mo.tL.isSome && decide (t = mo.tH)) = true then _ else _) = _ ∧ _
+      rw [hts]
+      by_cases htH : (mo.tL.isSome && decide (mo.tStar = mo.tH)) = true
+      · refine ⟨?_, fun res hm => by supp_norm [htH]; bound_solve⟩
+        simp only [htH, ↓reduceIte, eval_bind, sample_fsm_eval CKASamp.i hSampI,
+          StateT.run_bind, StateT.run_lift, StateT.run_pure, bind_assoc, pure_bind, map_bind]
+        refine bind_congr fun Ir => ?_
+        rw [sample_fsm_eval CKASamp.k hSampK]
+        exact bind_congr fun k => by
           simp [ρ₁, Comp.eval, hPrngUp, Prod.map, Expr.eval, Expr.v0, Expr.v1, Expr.v2]
-        · intro res hmem
-          simp only [htH, ↓reduceIte, StateT.run_bind, StateT.run_lift, StateT.run_pure,
-            bind_assoc, pure_bind, mem_support_bind_iff, support_pure,
-            Set.mem_singleton_iff] at hmem
-          obtain ⟨Ir, _, k, _, rfl⟩ := hmem
-          exact ⟨Nat.le_add_right _ _, rfl, rfl⟩
       · simp only [htH, Bool.false_eq_true, ↓reduceIte]
-        have hLk := lookupMultiFC_eval (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-          (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-          (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-          (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqM := eqM) (eqE := eqE)
-          (lam := lam) (defaultE := defaultE) (sampKR := sampKR) (sampKC := sampKC)
-          (sampCCoins := sampCCoins) (sampI := sampI)
-          heqI hSampK L (.fst .v0) (.fst (.snd (.snd .v0))) ρ₁ h rfl hL
-        have hIk1 : (Expr.fst (.snd (.snd (Expr.v0 (O := OO))))).eval ρ₁ = Ik := rfl
-        rw [hIk1] at hLk
-        refine ⟨?_, ?_⟩
-        · rw [eval_bind, hLk.1, StateT.run_bind, bind_map_left, map_bind]
-          refine bind_congr fun ⟨k, h'⟩ => ?_
+        have hLk := lookupMultiFC_eval (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
+          (sampI := sampI) heqI hSampK L (.fst (O := OO) .v0) (.fst (.snd (.snd .v0))) ρ₁ h rfl hL
+        change _ = Prod.map id hsMEnc <$> (lookupMultiF Ik).run h ∧ _ at hLk
+        have hLk2 := hLk.2
+        refine ⟨?_, fun res hm => by supp_norm [htH]; exact hLk2 _ ‹_›⟩
+        rw [eval_bind, hLk.1, StateT.run_bind, bind_map_left, map_bind]
+        exact bind_congr fun ⟨k, h'⟩ => by
           simp [ρ₁, Comp.eval, StateT.run_pure, hPrngUp, Prod.map, Expr.eval, Expr.v0, Expr.v1]
-        · intro res hmem
-          simp only [StateT.run_bind, StateT.run_pure, mem_support_bind_iff, support_pure,
-            Set.mem_singleton_iff] at hmem
-          obtain ⟨⟨k, h'⟩, hmemLk, rfl⟩ := hmem
-          exact hLk.2 (k, h') hmemLk
-    · simp only [hts, decide_false, Bool.false_eq_true, ↓reduceIte]
-      rw [eval_ite]
-      have hcond3 : (Expr.and (.bool mo.tL.isSome)
-          (.eqN (.fst (.snd (Expr.v0 (O := OO)))) (.nat mo.tH))).eval ρ₁ =
-          (mo.tL.isSome && decide (t = mo.tH)) := rfl
-      rw [hcond3]
+    · simp only [hts, decide_false, Bool.false_eq_true, ↓reduceIte]; rw [eval_ite]
+      change (if (mo.tL.isSome && decide (t = mo.tH)) = true then _ else _) = _ ∧ _
       by_cases htH : (mo.tL.isSome && decide (t = mo.tH)) = true
-      · refine ⟨?_, ?_⟩
-        · simp only [htH, ↓reduceIte, eval_bind, hSampIComp, StateT.run_bind,
-            StateT.run_lift, StateT.run_pure, bind_assoc, pure_bind, map_bind]
-          refine bind_congr fun Ir => ?_
+      · refine ⟨?_, fun res hm => by supp_norm [htH]; bound_solve⟩
+        simp only [htH, ↓reduceIte, eval_bind, sample_fsm_eval CKASamp.i hSampI,
+          StateT.run_bind, StateT.run_lift, StateT.run_pure, bind_assoc, pure_bind, map_bind]
+        exact bind_congr fun Ir => by
           simp [ρ₁, Comp.eval, hPrngUp, Prod.map, Expr.eval, Expr.v0, Expr.v1]
-        · intro res hmem
-          simp only [htH, ↓reduceIte, StateT.run_bind, StateT.run_lift, StateT.run_pure,
-            bind_assoc, pure_bind, mem_support_bind_iff, support_pure,
-            Set.mem_singleton_iff] at hmem
-          obtain ⟨Ir, _, rfl⟩ := hmem
-          exact ⟨Nat.le_add_right _ _, rfl, rfl⟩
-      · refine ⟨?_, ?_⟩
-        · simp [ρ₁, htH, Comp.eval, StateT.run_pure, hPrngUp, Prod.map, Expr.eval, Expr.v0]
-        · intro res hmem
-          simp only [htH, Bool.false_eq_true, ↓reduceIte, StateT.run_pure, support_pure,
-            Set.mem_singleton_iff] at hmem
-          subst hmem
-          exact ⟨Nat.le_add_right _ _, rfl, rfl⟩
+      · exact ⟨by simp [ρ₁, htH, Comp.eval, StateT.run_pure, hPrngUp, Prod.map, Expr.eval, Expr.v0],
+          fun res hm => by supp_norm [htH]; bound_solve⟩
+
+theorem initFSMultiEStateC_eval [DecidableEq I]
+    [SampleableType KR] [SampleableType KC] [SampleableType I] [SampleableType K]
+    (cka : CKAS) (prng : PRNGS) (fs : FSS)
+    (hInitA : ckaInitA = cka.initA) (hInitB : ckaInitB = cka.initB)
+    (hPrngInit : prngInit = prng.init) (hPrngUp : prngUp = prng.up)
+    (hFsInitS : fsInitSender = fs.initSender) (hFsInitR : fsInitReceiver = fs.initReceiver)
+    (heqI : eqI = (· == ·))
+    (hSampKR : sampKR = ($ᵗ KR : ProbComp KR)) (hSampKC : sampKC = ($ᵗ KC : ProbComp KC))
+    (hSampI : sampI = ($ᵗ I : ProbComp I)) (hSampK : sampK = ($ᵗ K : ProbComp K))
+    (L : ℕ) (mo : Mode) {Γ'} (bE : Ex Γ' .bool) (ρ : Env Γ') :
+    (withSmps initFSMultiEStateC L mo bE).eval ρ =
+      esEnc vpMEnc hsMEnc <$> initFSMultiRaw cka prng fs lam mo (bE.eval ρ) := by
+  unfold initFSMultiEStateC initFSMultiRaw; rw [eval_bind_ret]
+  set b : Bool := bE.eval ρ
+  set ρ₁ := Env.cons (t := (.bool : Ty S)) b ρ
+  rw [eval_bind, sample_fsm_eval CKASamp.kr hSampKR, map_bind]
+  refine bind_congr fun kr => ?_
+  set ρ₂ := Env.cons (t := (.base CKASort.kr : Ty S)) kr ρ₁
+  rw [eval_bind, sample_fsm_eval CKASamp.kc hSampKC, map_bind]
+  refine bind_congr fun kc => ?_
+  set ρ₃ := Env.cons (t := (.base CKASort.kc : Ty S)) kc ρ₂
+  have hRoot := rootFSMultiC_eval (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
+    prng hPrngUp heqI hSampI hSampK L mo (fsMultiHsEmptyE (O := OO)) (.nat 0)
+    (opE CKAOp.lamI .unit) (opE CKAOp.prngInit .v1)
+    ρ₃ ({} : FSM) rfl (Nat.zero_le L)
+  rw [show (opE CKAOp.prngInit .v1).eval ρ₃ = prng.init kr by
+    simp [ρ₃, ρ₂, hPrngInit, Expr.eval, Expr.v1]] at hRoot
+  change _ = Prod.map id hsMEnc <$> (rootFSMulti prng mo 0 lam (prng.init kr)).run {} ∧ _ at hRoot
+  rw [eval_bind, hRoot.1, bind_map_left, map_bind]
+  refine OracleComp.bind_congr_of_forall_mem_support _ fun ⟨⟨σ, k, sid⟩, h₁⟩ hmemR => ?_
+  have hSesL₁ : h₁.sessions.length ≤ L := by
+    have := (hRoot.2 ((σ, k, sid), h₁) hmemR).2.1; dsimp only at this; rw [this]; exact Nat.zero_le L
+  set ρ₄ := Env.cons (t := .prod (.prod (.base CKASort.sig) (.prod (.base CKASort.k) (.opt (.base CKASort.i)))) mHsTy) ((σ, (k, sid)), hsMEnc h₁) ρ₃
+  set regE : Ex _ (.prod (.opt .nat) mHsTy) :=
+    regSessOptMultiE L (.snd .v0) (.snd (.snd (.fst .v0)))
+  have hReg := regSessOptMultiE_eval_pair heqI L (.snd (O := OO) .v0) (.snd (.snd (.fst .v0))) ρ₄ h₁ rfl hSesL₁
+  rcases hRegPair : regE.eval ρ₄ with ⟨optIdx, h₂_enc⟩
+  change (regSessOptMulti sid).run h₁ = _ ∧ _ at hReg
+  rw [show (regSessOptMultiE L (.snd (O := OO) .v0) (.snd (.snd (.fst .v0)))).eval ρ₄ = (optIdx, h₂_enc)
+    from hRegPair] at hReg
+  dsimp only; rw [hReg.1]; simp only [pure_bind, map_pure]
+  change (Comp.ret _).eval ρ₄ = _; rw [eval_ret]
+  set ssv0E : Ex _ (.sum (.base .ss) .nat) :=
+    .caseOpt (.fst regE) (.inl (opE CKAOp.fsInitSender (.fst (.snd (.fst .v0))))) (.inr .v0)
+  set rsv0E : Ex _ (.sum (.base .rs) .nat) :=
+    .caseOpt (.fst regE) (.inl (opE CKAOp.fsInitReceiver (.fst (.snd (.fst .v0))))) (.inr .v0)
+  let ssv0 : SS ⊕ ℕ := optIdx.elim (.inl (fs.initSender k)) .inr
+  let rsv0 : RS ⊕ ℕ := optIdx.elim (.inl (fs.initReceiver k)) .inr
+  let pAB := mkParties (T := T) (cka.initA kc) (cka.initB kc) σ ssv0 rsv0
+  have hSsv0E : ssv0E.eval ρ₄ = ssv0 := by
+    dsimp only [ssv0E, ssv0, Expr.eval]; rw [hRegPair]; cases optIdx <;> simp [ρ₄, hFsInitS, Expr.eval, Expr.v0]
+  have hRsv0E : rsv0E.eval ρ₄ = rsv0 := by
+    dsimp only [rsv0E, rsv0, Expr.eval]; rw [hRegPair]; cases optIdx <;> simp [ρ₄, hFsInitR, Expr.eval, Expr.v0]
+  set mkPE := mkPartiesE (O' := OO) (γvT := .base .γ) (svT := .base .sig)
+    (ssvT := .sum (.base .ss) .nat) (rsvT := .sum (.base .rs) .nat)
+    (opE CKAOp.ckaInitA .v1) (opE CKAOp.ckaInitB .v1)
+    (.fst (.fst .v0)) ssv0E rsv0E
+  have hMkP' : mkPE.eval ρ₄ = (vpMEnc pAB.1, vpMEnc pAB.2) := by
+    rw [mkPartiesE_eval]
+    simp [hSsv0E, hRsv0E, ρ₄, ρ₃, ρ₂, ρ₁, hInitA, hInitB, pAB, fsMultiVpEnc,
+      Prod.map, Expr.eval, Expr.v0, Expr.v1]
+  have hGs := cGsInitE_eval vpMEnc (O' := OO) (.fst mkPE) (.snd mkPE) .v3 ρ₄ pAB.1 pAB.2
+    (by simp [Expr.eval, hMkP']) (by simp [Expr.eval, hMkP'])
+  have hh2 : (Expr.snd regE).eval ρ₄ = hsMEnc (hsMDec h₂_enc) := by rw [snd_eval, hRegPair]; exact hReg.2.1
+  have hb3 : (Expr.v3 (O := OO)).eval ρ₄ = b := rfl
+  simp only [esMk, pair_eval, hGs, hh2, hb3]
+  dsimp only [pAB, ssv0, rsv0]
+  clear pAB ssv0 rsv0 hRegPair hReg hSsv0E hRsv0E hMkP' hGs hh2 hb3
+  cases optIdx <;> rfl
+
+theorem finishFSMultiE_eval (L B Δ : ℕ) (pol : Policy) (la : Bool) {Γ'}
+    (esE : Ex Γ' (fsMultiEsTy KC Γ CCoins T I KR RSt K SS RS M E))
+    (ρ : Env Γ') (es : ESM) (hInv : SMEngineInv L B 0 es.g)
+    (hes : esE.eval ρ = esEnc vpMEnc hsMEnc es) :
+    (finishFSMultiE L Δ pol la esE).eval ρ = (if la then es.h.lfWin else authOut Δ pol es) := by
+  unfold finishFSMultiE
+  cases la
+  · exact authOutE_eval vpMEnc hsMEnc L Δ pol esE ρ es
+      hInv.toBoundedEngine.leaks_le hInv.toBoundedEngine.corrs_le hes
+  · simp only [↓reduceIte, fsMultiHsLfWin, esH, Expr.eval, hes, esEnc, fsMultiHsEnc]
 
 end MultiInitHelpers
 
-private theorem lookupMultiF_preserve [DecidableEq I] [SampleableType K] (ik : I)
-    (h : FSMultiState T RSt K I E) :
-    ∀ res ∈ support
-      ((lookupMultiF (T := T) (Sig := RSt) (SS := SS) (RS := RS) (M := M) (E := E) ik).run h),
-      res.2.table.length ≤ h.table.length + 1 ∧
-      res.2.sessions = h.sessions ∧
-      res.2.book = h.book := by
-  intro res hmem
-  unfold lookupMultiF at hmem
-  simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
-  rcases hlk : h.table.lookup ik with _ | k
-  · simp only [hlk, StateT.run_bind, StateT.run_lift, StateT.run_modify, StateT.run_pure,
-      bind_assoc, pure_bind, mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hmem
-    obtain ⟨k, _, rfl⟩ := hmem
-    exact ⟨by simp, rfl, rfl⟩
-  · simp only [hlk, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-    subst hmem
-    exact ⟨Nat.le_add_right _ _, rfl, rfl⟩
+private theorem lookupMultiF_preserve [DecidableEq I] [SampleableType K] (ik : I) (h : FSM) :
+    ∀ res ∈ support ((lookupMultiF (T := T) (Sig := RSt) (SS := SS) (RS := RS) (M := M) (E := E) ik).run h),
+      res.2.table.length ≤ h.table.length + 1 ∧ res.2.sessions = h.sessions ∧ res.2.book = h.book := by
+  intro res hmem; unfold lookupMultiF at hmem
+  rcases hlk : h.table.lookup ik with _ | k <;> (supp_norm [hlk]; bound_solve)
 
-private theorem regSessMulti_preserve [DecidableEq I] (Ik : I)
-    (h : FSMultiState T RSt K I E) :
-    ∀ res ∈ support
-      ((regSessMulti (T := T) (Sig := RSt) (K := K) (SS := SS) (RS := RS) (M := M) (E := E)
-          Ik).run h),
-      res.2.table = h.table ∧
-      res.2.sessions.length ≤ h.sessions.length + 1 ∧
-      res.2.book = h.book := by
-  intro res hmem
-  unfold regSessMulti at hmem
-  simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
-  by_cases hm : Ik ∈ h.sessions
-  · simp only [hm, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-    subst hmem
-    exact ⟨rfl, Nat.le_add_right _ _, rfl⟩
-  · simp only [hm, ↓reduceIte, StateT.run_bind, StateT.run_set, pure_bind] at hmem
-    subst hmem
-    exact ⟨rfl, by simp, rfl⟩
+private theorem regSessMulti_preserve [DecidableEq I] (Ik : I) (h : FSM) :
+    ∀ res ∈ support ((regSessMulti (T := T) (Sig := RSt) (K := K) (SS := SS) (RS := RS) (M := M) (E := E) Ik).run h),
+      res.2.table = h.table ∧ res.2.sessions.length ≤ h.sessions.length + 1 ∧ res.2.book = h.book := by
+  intro res hmem; unfold regSessMulti at hmem
+  by_cases hm : Ik ∈ h.sessions <;> (supp_norm [hm]; simp)
 
-private theorem regSessOptMulti_preserve [DecidableEq I] (sid : Option I)
-    (h : FSMultiState T RSt K I E) :
-    ∀ res ∈ support
-      ((regSessOptMulti (T := T) (Sig := RSt) (K := K) (SS := SS) (RS := RS) (M := M) (E := E)
-          sid).run h),
-      res.2.table = h.table ∧
-      res.2.sessions.length ≤ h.sessions.length + 1 ∧
-      res.2.book = h.book := by
+private theorem regSessOptMulti_preserve [DecidableEq I] (sid : Option I) (h : FSM) :
+    ∀ res ∈ support ((regSessOptMulti (T := T) (Sig := RSt) (K := K) (SS := SS) (RS := RS) (M := M) (E := E) sid).run h),
+      res.2.table = h.table ∧ res.2.sessions.length ≤ h.sessions.length + 1 ∧ res.2.book = h.book := by
   rcases sid with _ | Ik
-  · intro res hmem
-    simp only [regSessOptMulti, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-    subst hmem
-    exact ⟨rfl, Nat.le_add_right _ _, rfl⟩
+  · intro res hmem; supp_norm [regSessOptMulti]; bound_solve
   · intro ⟨optIdx, h'⟩ hmem
     unfold regSessOptMulti at hmem
-    simp only [map_eq_bind_pure_comp, Function.comp_def, StateT.run_bind, StateT.run_pure,
-      mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hmem
-    obtain ⟨⟨idx, h''⟩, hReg, hEq⟩ := hmem
-    cases hEq
-    exact regSessMulti_preserve Ik h (idx, h'') hReg
+    simp only [map_eq_bind_pure_comp, Function.comp_def] at hmem; supp_norm
+    exact regSessMulti_preserve Ik h _ ‹_›
 
 private theorem rootFSMulti_preserve [DecidableEq I] [SampleableType I] [SampleableType K]
-    (prng : PRFPRNG KR RSt I K) (mo : Mode) (t : ℕ) (ik : I) (σ : RSt)
-    (h : FSMultiState T RSt K I E) :
-    ∀ res ∈ support
-      ((rootFSMulti (T := T) (SS := SS) (RS := RS) (M := M) (E := E) prng mo t ik σ).run h),
-      res.2.table.length ≤ h.table.length + 1 ∧
-      res.2.sessions = h.sessions ∧
-      res.2.book = h.book := by
-  intro res hmem
-  unfold rootFSMulti at hmem
-  by_cases hlt : mo.tStar < t
-  · simp only [hlt, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-    subst hmem
-    exact ⟨Nat.le_add_right _ _, rfl, rfl⟩
-  · simp only [hlt, ↓reduceIte] at hmem
-    by_cases heq : t = mo.tStar
-    · have heqIf : (t = mo.tStar) ↔ True := by simp [heq]
-      simp only [heqIf, ↓reduceIte] at hmem
-      by_cases hc : (mo.tL.isSome && decide (t = mo.tH)) = true
-      · simp only [hc, ↓reduceIte, StateT.run_bind, StateT.run_lift,
-          StateT.run_pure, bind_assoc, pure_bind, mem_support_bind_iff, support_pure,
-          Set.mem_singleton_iff] at hmem
-        obtain ⟨_, _, _, _, rfl⟩ := hmem
-        exact ⟨Nat.le_add_right _ _, rfl, rfl⟩
-      · simp only [hc, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_pure,
-          mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hmem
-        obtain ⟨⟨k, h₁⟩, hLk, rfl⟩ := hmem
-        exact lookupMultiF_preserve ik h (k, h₁) hLk
-    · simp only [heq, ↓reduceIte] at hmem
-      by_cases hc : (mo.tL.isSome && decide (t = mo.tH)) = true
-      · simp only [hc, ↓reduceIte, StateT.run_bind, StateT.run_lift,
-          StateT.run_pure, bind_assoc, pure_bind, mem_support_bind_iff, support_pure,
-          Set.mem_singleton_iff] at hmem
-        obtain ⟨_, _, rfl⟩ := hmem
-        exact ⟨Nat.le_add_right _ _, rfl, rfl⟩
-      · simp only [hc, Bool.false_eq_true, ↓reduceIte, StateT.run_pure, support_pure,
-          Set.mem_singleton_iff] at hmem
-        subst hmem
-        exact ⟨Nat.le_add_right _ _, rfl, rfl⟩
-
-theorem initFSMultiEStateC_eval
-    {ckaInitA : KC → Γ} {ckaInitB : KC → Γ}
-    {ckaSend : Γ → CCoins → Γ × T × I} {ckaReceive : Γ → T → Γ × I}
-    {prngInit : KR → RSt} {prngUp : RSt → I → RSt × K}
-    {fsInitSender : K → SS} {fsInitReceiver : K → RS}
-    {fsSend : SS → Header T → M → SS × E}
-    {fsReceive : RS → Header T → E → Option (RS × ℕ × M)}
-    {eqT : T → T → Bool} {eqI : I → I → Bool} {eqM : M → M → Bool} {eqE : E → E → Bool}
-    {lam : I} {defaultE : E}
-    {sampKR : ProbComp KR} {sampKC : ProbComp KC} {sampCCoins : ProbComp CCoins}
-    {sampI : ProbComp I} {sampK : ProbComp K}
-    [DecidableEq I]
-    [SampleableType KR] [SampleableType KC] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (hInitA : ckaInitA = cka.initA)
-    (hInitB : ckaInitB = cka.initB)
-    (hPrngInit : prngInit = prng.init)
-    (hPrngUp : prngUp = prng.up)
-    (hFsInitS : fsInitSender = fs.initSender)
-    (hFsInitR : fsInitReceiver = fs.initReceiver)
-    (heqI : eqI = (· == ·))
-    (hSampKR : sampKR = ($ᵗ KR : ProbComp KR))
-    (hSampKC : sampKC = ($ᵗ KC : ProbComp KC))
-    (hSampI : sampI = ($ᵗ I : ProbComp I))
-    (hSampK : sampK = ($ᵗ K : ProbComp K))
-    (L : ℕ) (mo : Mode) {Γ'} (bE : Expr (prngOps ckaInitA ckaInitB ckaSend ckaReceive prngInit
-      prngUp fsInitSender fsInitReceiver fsSend fsReceive eqT eqI eqM eqE lam defaultE) Γ' .bool)
-    (ρ : Env Γ') :
-    (initFSMultiEStateC (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend)
-        (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
-        (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-        (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-        (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-        (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-        (sampI := sampI) (sampK := sampK) L mo bE).eval ρ =
-      esEnc
-        (fsMultiVpEnc (KC := KC) (Γ := Γ) (CCoins := CCoins) (I := I) (KR := KR) (K := K)
-          (M := M) (E := E))
-        (fsMultiHsEnc (KC := KC) (Γ := Γ) (CCoins := CCoins) (KR := KR) (SS := SS) (RS := RS)
-          (M := M)) <$>
-        initFSMultiRaw cka prng fs lam mo (bE.eval ρ) := by
-  let OO := prngOps ckaInitA ckaInitB ckaSend ckaReceive prngInit prngUp
-    fsInitSender fsInitReceiver fsSend fsReceive eqT eqI eqM eqE lam defaultE
-  let IIM := fsaeadMultiHeaderAdIface KC Γ CCoins T I KR RSt K SS RS M E
-    sampKR sampKC sampCCoins sampI sampK
-  let mHsTy := fsMultiHsTy KC Γ CCoins T I KR RSt K SS RS M E
-  let vpMEnc := fsMultiVpEnc (KC := KC) (Γ := Γ) (CCoins := CCoins) (T := T) (I := I)
-    (KR := KR) (RSt := RSt) (K := K) (SS := SS) (RS := RS) (M := M) (E := E)
-  let hsMEnc := fsMultiHsEnc (KC := KC) (Γ := Γ) (CCoins := CCoins) (T := T) (I := I)
-    (KR := KR) (RSt := RSt) (K := K) (SS := SS) (RS := RS) (M := M) (E := E)
-  let hsMDec := fsMultiHsDec (KC := KC) (Γ := Γ) (CCoins := CCoins) (T := T) (I := I)
-    (KR := KR) (RSt := RSt) (K := K) (SS := SS) (RS := RS) (M := M) (E := E)
-  unfold initFSMultiEStateC initFSMultiRaw
-  rw [eval_bind_ret]
-  set b : Bool := bE.eval ρ
-  set ρ₁ := Env.cons (t := (.bool : Ty S)) b ρ
-  have hKR : (@Comp.sample _ _ _ OO IIM _ CKASamp.kr .unit).eval ρ₁ =
-      (sampleT KR : TComp (FSMultiSpec SS RS T M E) KR) := by
-    simp only [Comp.eval, IIM, fsaeadMultiHeaderAdIface, prngSamplers, ckaSamplers, hSampKR, sampleT]
-    exact liftP_eq_liftM IIM (fun _ => rfl) ($ᵗ KR)
-  rw [eval_bind, hKR, map_bind]
-  refine bind_congr fun kr => ?_
-  set ρ₂ := Env.cons (t := (.base .kr : Ty S)) kr ρ₁
-  have hKC : (@Comp.sample _ _ _ OO IIM _ CKASamp.kc .unit).eval ρ₂ =
-      (sampleT KC : TComp (FSMultiSpec SS RS T M E) KC) := by
-    simp only [Comp.eval, IIM, fsaeadMultiHeaderAdIface, prngSamplers, ckaSamplers, hSampKC, sampleT]
-    exact liftP_eq_liftM IIM (fun _ => rfl) ($ᵗ KC)
-  rw [eval_bind, hKC, map_bind]
-  refine bind_congr fun kc => ?_
-  set ρ₃ := Env.cons (t := (.base .kc : Ty S)) kc ρ₂
-  have hRoot := rootFSMultiC_eval (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-    (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-    (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-    (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqM := eqM) (eqE := eqE)
-    (lam := lam) (defaultE := defaultE) (sampKR := sampKR) (sampKC := sampKC)
-    (sampCCoins := sampCCoins)
-    prng hPrngUp heqI hSampI hSampK L mo fsMultiHsEmptyE (.nat 0)
-    (Expr.op (O := OO) CKAOp.lamI .unit) (Expr.op (O := OO) CKAOp.prngInit .v1)
-    ρ₃ ({} : FSMultiState T RSt K I E) rfl (Nat.zero_le L)
-  have hT0 : (Expr.nat (O := OO) 0).eval ρ₃ = 0 := rfl
-  have hLam : (Expr.op (O := OO) CKAOp.lamI .unit).eval ρ₃ = lam := rfl
-  have hSig0 : (Expr.op (O := OO) CKAOp.prngInit .v1).eval ρ₃ = prng.init kr := by
-    simp [ρ₃, ρ₂, OO, hPrngInit, Expr.eval, Expr.v1]
-  rw [hT0, hLam, hSig0] at hRoot
-  rw [eval_bind, hRoot.1, bind_map_left, map_bind]
-  refine OracleComp.bind_congr_of_forall_mem_support _ fun ⟨⟨σ, k, sid⟩, h₁⟩ hmemR => ?_
-  dsimp only
-  have ⟨_, hSes₁, _⟩ := hRoot.2 ((σ, k, sid), h₁) hmemR
-  have hSesL₁ : h₁.sessions.length ≤ L := by
-    dsimp only at hSes₁
-    rw [hSes₁]
-    exact Nat.zero_le L
-  set ρ₄ := Env.cons
-    (t := .prod (.prod (.base CKASort.sig) (.prod (.base CKASort.k) (.opt (.base CKASort.i)))) mHsTy)
-    ((σ, (k, sid)), hsMEnc h₁) ρ₃
-  have hReg := regSessOptMultiE_eval_pair (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-    (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-    (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-    (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqM := eqM) (eqE := eqE)
-    (lam := lam) (defaultE := defaultE) heqI L (.snd .v0) (.snd (.snd (.fst .v0)))
-    ρ₄ h₁ rfl hSesL₁
-  have hSid : (Expr.snd (.snd (.fst (Expr.v0 (O := OO))))).eval ρ₄ = sid := rfl
-  rw [hSid] at hReg
-  rcases hRegPair : (regSessOptMultiE (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-    (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-    (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-    (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-    (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-    L (.snd .v0) (.snd (.snd (.fst .v0)))).eval ρ₄ with ⟨optIdx, h₂_enc⟩
-  rw [hRegPair] at hReg
-  rw [hReg.1]
-  simp only [pure_bind, map_pure]
-  change (Comp.ret _).eval ρ₄ = _
-  rw [eval_ret]
-  set optIdxE : Expr OO _ (.opt .nat) :=
-    .fst (regSessOptMultiE L (.snd .v0) (.snd (.snd (.fst .v0))))
-  set h2E : Expr OO _ mHsTy :=
-    .snd (regSessOptMultiE L (.snd .v0) (.snd (.snd (.fst .v0))))
-  set ssv0E : Expr OO _ (.sum (.base .ss) .nat) :=
-    .caseOpt optIdxE (.inl (Expr.op (O := OO) CKAOp.fsInitSender (.fst (.snd (.fst .v0)))))
-      (.inr .v0)
-  set rsv0E : Expr OO _ (.sum (.base .rs) .nat) :=
-    .caseOpt optIdxE (.inl (Expr.op (O := OO) CKAOp.fsInitReceiver (.fst (.snd (.fst .v0)))))
-      (.inr .v0)
-  set ssv0 : SS ⊕ ℕ := match optIdx with
-    | none => .inl (fs.initSender k)
-    | some sIdx => .inr sIdx
-  set rsv0 : RS ⊕ ℕ := match optIdx with
-    | none => .inl (fs.initReceiver k)
-    | some sIdx => .inr sIdx
-  set pAB := mkParties (T := T) (cka.initA kc) (cka.initB kc) σ ssv0 rsv0
-  have hOptIdxE : optIdxE.eval ρ₄ = optIdx := by simp [optIdxE, hRegPair, Expr.eval]
-  have hSsv0E : ssv0E.eval ρ₄ = ssv0 := by
-    cases optIdx <;> simp [ssv0E, ssv0, hOptIdxE, ρ₄, OO, hFsInitS, Expr.eval, Expr.v0]
-  have hRsv0E : rsv0E.eval ρ₄ = rsv0 := by
-    cases optIdx <;> simp [rsv0E, rsv0, hOptIdxE, ρ₄, OO, hFsInitR, Expr.eval, Expr.v0]
-  have hMkP := mkPartiesE_eval (O' := OO)
-    (γvT := .base .γ) (svT := .base .sig)
-    (ssvT := .sum (.base .ss) .nat) (rsvT := .sum (.base .rs) .nat)
-    (Expr.op (O := OO) CKAOp.ckaInitA .v1)
-    (Expr.op (O := OO) CKAOp.ckaInitB .v1)
-    (.fst (.fst .v0)) ssv0E rsv0E ρ₄
-  have hMkP' :
-      (mkPartiesE (O' := OO)
-        (γvT := .base .γ) (svT := .base .sig)
-        (ssvT := .sum (.base .ss) .nat) (rsvT := .sum (.base .rs) .nat)
-        (Expr.op (O := OO) CKAOp.ckaInitA .v1)
-        (Expr.op (O := OO) CKAOp.ckaInitB .v1)
-        (.fst (.fst .v0)) ssv0E rsv0E).eval ρ₄ =
-        (vpMEnc pAB.1, vpMEnc pAB.2) := by
-    rw [hMkP]
-    simp [hSsv0E, hRsv0E, ρ₄, ρ₃, ρ₂, ρ₁, OO, hInitA, hInitB, pAB, vpMEnc, fsMultiVpEnc,
-      Prod.map, Expr.eval, Expr.v0, Expr.v1]
-  have hGs := cGsInitE_eval vpMEnc (O' := OO)
-    (.fst (mkPartiesE
-      (Expr.op (O := OO) CKAOp.ckaInitA .v1)
-      (Expr.op (O := OO) CKAOp.ckaInitB .v1)
-      (.fst (.fst .v0)) ssv0E rsv0E))
-    (.snd (mkPartiesE
-      (Expr.op (O := OO) CKAOp.ckaInitA .v1)
-      (Expr.op (O := OO) CKAOp.ckaInitB .v1)
-      (.fst (.fst .v0)) ssv0E rsv0E))
-    .v3 ρ₄ pAB.1 pAB.2
-    (by simp [Expr.eval, hMkP']) (by simp [Expr.eval, hMkP'])
-  have hh2 : h2E.eval ρ₄ = hsMEnc (hsMDec h₂_enc) := by
-    unfold h2E; rw [snd_eval, hRegPair]; exact hReg.2.1
-  have hb3 : (Expr.v3 (O := OO)).eval ρ₄ = b := rfl
-  simp only [esMk, pair_eval, hGs, hh2, hb3, esEnc, cGsEnc, Expr.eval, pAB, ssv0, rsv0]
-  cases optIdx <;> rfl
+    (prng : PRNGS) (mo : Mode) (t : ℕ) (ik : I) (σ : RSt) (h : FSM) :
+    ∀ res ∈ support ((rootFSMulti (T := T) (SS := SS) (RS := RS) (M := M) (E := E) prng mo t ik σ).run h),
+      res.2.table.length ≤ h.table.length + 1 ∧ res.2.sessions = h.sessions ∧ res.2.book = h.book := by
+  intro res hmem; unfold rootFSMulti at hmem
+  split_ifs at hmem
+  all_goals try (supp_norm; bound_solve)
+  supp_norm; exact lookupMultiF_preserve ik h _ ‹_›
 
 theorem initFSMultiRaw_inv [DecidableEq I]
     [SampleableType KR] [SampleableType KC] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (lam : I) (mo : Mode) (b : Bool)
+    (cka : CKAS) (prng : PRNGS) (fs : FSS) (lam : I) (mo : Mode) (b : Bool)
     {L B qAdv : ℕ} (hqB : qAdv ≤ B) (hB1 : B + 1 ≤ L) (hBB : B * B ≤ L * L) :
     ∀ es₀ ∈ support (initFSMultiRaw cka prng fs lam mo b),
       FSMultiEngineInv L B qAdv es₀ ∧ es₀.g.b = b := by
-  intro es₀ hmem
-  unfold initFSMultiRaw at hmem
-  rw [mem_support_bind_iff] at hmem; obtain ⟨kr, _, hmem⟩ := hmem
-  rw [mem_support_bind_iff] at hmem; obtain ⟨kc, _, hmem⟩ := hmem
-  rw [mem_support_bind_iff] at hmem; obtain ⟨⟨⟨σ, k, sid⟩, h₁⟩, hRoot, hmem⟩ := hmem
-  rw [mem_support_bind_iff] at hmem; obtain ⟨⟨optIdx, h₂⟩, hReg, hmem⟩ := hmem
-  simp only [support_pure, Set.mem_singleton_iff] at hmem
-  subst hmem
-  obtain ⟨hT1, hS1, hB1'⟩ := rootFSMulti_preserve prng mo 0 lam (prng.init kr) {}
-    ((σ, k, sid), h₁) hRoot
-  obtain ⟨hT2, hS2, hB2⟩ := regSessOptMulti_preserve sid h₁ (optIdx, h₂) hReg
-  have hT_zero : ({} : FSMultiState T RSt K I E).table.length = 0 := rfl
-  have hS_zero : h₁.sessions.length = 0 := by
-    dsimp only at hS1
-    rw [hS1]
-    rfl
-  refine ⟨⟨(SMEngineInv.init _ b hB1 hBB).mono hqB,
-    by dsimp only at hT1 hT2 ⊢; rw [hT2]; rw [hT_zero] at hT1; omega,
-    by dsimp only at hS2 ⊢; rw [hS_zero] at hS2; omega,
-    (fun sIdx bk hbk => by
-      dsimp only at hB1' hB2 hbk
-      rw [hB2, hB1'] at hbk
-      cases hbk),
-    fun P => by cases P <;> simp [mkParties, hqB],
-    fun P t ht => ?_⟩, rfl⟩
-  cases P
-  · dsimp only [mkParties] at ht ⊢
-    simp [Nat.ne_of_gt ht]
-  · rfl
-
-theorem finishFSMultiE_eval
-    {ckaInitA : KC → Γ} {ckaInitB : KC → Γ}
-    {ckaSend : Γ → CCoins → Γ × T × I} {ckaReceive : Γ → T → Γ × I}
-    {prngInit : KR → RSt} {prngUp : RSt → I → RSt × K}
-    {fsInitSender : K → SS} {fsInitReceiver : K → RS}
-    {fsSend : SS → Header T → M → SS × E}
-    {fsReceive : RS → Header T → E → Option (RS × ℕ × M)}
-    {eqT : T → T → Bool} {eqI : I → I → Bool} {eqM : M → M → Bool} {eqE : E → E → Bool}
-    {lam : I} {defaultE : E}
-    (L B Δ : ℕ) (pol : Policy) (la : Bool) {Γ'}
-    (esE : Expr (prngOps ckaInitA ckaInitB ckaSend ckaReceive prngInit prngUp
-      fsInitSender fsInitReceiver fsSend fsReceive eqT eqI eqM eqE lam defaultE) Γ'
-      (fsMultiEsTy KC Γ CCoins T I KR RSt K SS RS M E))
-    (ρ : Env Γ')
-    (es : EState (VP Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ)) M (Header T × E) (FSMultiState T RSt K I E))
-    (hInv : SMEngineInv L B 0 es.g)
-    (hes : esE.eval ρ = esEnc
-      (fsMultiVpEnc (KC := KC) (Γ := Γ) (CCoins := CCoins) (I := I) (KR := KR) (K := K)
-        (M := M) (E := E))
-      (fsMultiHsEnc (KC := KC) (Γ := Γ) (CCoins := CCoins) (KR := KR) (SS := SS) (RS := RS)
-        (M := M)) es) :
-    (finishFSMultiE L Δ pol la esE).eval ρ =
-      (if la then es.h.lfWin else authOut Δ pol es) := by
-  unfold finishFSMultiE
-  cases la
-  · exact authOutE_eval
-      (fsMultiVpEnc (KC := KC) (Γ := Γ) (CCoins := CCoins) (I := I) (KR := KR) (K := K)
-        (M := M) (E := E))
-      (fsMultiHsEnc (KC := KC) (Γ := Γ) (CCoins := CCoins) (KR := KR) (SS := SS) (RS := RS)
-        (M := M))
-      L Δ pol esE ρ es hInv.toBoundedEngine.leaks_le hInv.toBoundedEngine.corrs_le hes
-  · simp only [↓reduceIte, fsMultiHsLfWin, esH, Expr.eval, hes, esEnc, fsMultiHsEnc]
+  intro es₀ hmem; unfold initFSMultiRaw at hmem; supp_norm
+  obtain ⟨hT1, hS1, hB1'⟩ := rootFSMulti_preserve prng mo 0 lam _ {} _ ‹_ ∈ support ((rootFSMulti prng mo 0 lam _).run {})›
+  obtain ⟨hT2, hS2, hB2⟩ := regSessOptMulti_preserve _ _ _ ‹_ ∈ support ((regSessOptMulti _).run _)›
+  refine ⟨(SMEngineInv.init _ b hB1 hBB).mono hqB,
+    by dsimp only at hT1 hT2 ⊢; rw [hT2]; change _ ≤ 0 + 1 at hT1; bound_solve,
+    by dsimp only at hS1 hS2 ⊢; rw [hS1] at hS2; change _ ≤ 0 + 1 at hS2; bound_solve,
+    (fun sIdx bk hbk => by dsimp only at hB1' hB2 hbk; rw [hB2, hB1'] at hbk; cases hbk),
+    (fun P => by cases P <;> simpa [mkParties] using hqB),
+    fun P t ht => by cases P <;> (simp only [mkParties] at ht ⊢; try simp [Nat.ne_of_gt ht])⟩
 
 @[expose] def hooksFSMultiL [DecidableEq T] [DecidableEq I] [DecidableEq E]
     [SampleableType CCoins] [SampleableType I] [SampleableType K]
@@ -7904,58 +4711,24 @@ theorem finishFSMultiE_eval
             else none
           return some (realParty vp vp.γ vp.root vS vR) }
 
-theorem vRecv_hooksFSMultiL_eq [DecidableEq T] [DecidableEq I] [DecidableEq E]
-    [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (L Δcka : ℕ) (mo : Mode) (gMain la : Bool) :
-    vRecv (hooksFSMultiL cka prng fs L Δcka mo gMain la) =
-      vRecv (hooksFSMulti cka prng fs Δcka mo gMain la) :=
-  rfl
-
-theorem commitE_hooksFSMultiL_eq [DecidableEq T] [DecidableEq I] [DecidableEq E]
-    [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (L Δcka : ℕ) (mo : Mode) (gMain la : Bool) :
-    commitE (hooksFSMultiL cka prng fs L Δcka mo gMain la) =
-      commitE (hooksFSMulti cka prng fs Δcka mo gMain la) :=
-  rfl
 
 section HooksFSMultiEval
 
 variable
-  {ckaInitA : KC → Γ}
-  {ckaInitB : KC → Γ}
-  {ckaSend : Γ → CCoins → Γ × T × I}
-  {ckaReceive : Γ → T → Γ × I}
-  {prngInit : KR → RSt}
-  {prngUp : RSt → I → RSt × K}
-  {fsInitSender : K → SS}
-  {fsInitReceiver : K → RS}
-  {fsSend : SS → Header T → M → SS × E}
-  {fsReceive : RS → Header T → E → Option (RS × ℕ × M)}
-  {eqT : T → T → Bool}
-  {eqI : I → I → Bool}
-  {eqM : M → M → Bool}
-  {eqE : E → E → Bool}
-  {lam : I}
-  {defaultE : E}
-  {sampKR : ProbComp KR}
-  {sampKC : ProbComp KC}
-  {sampCCoins : ProbComp CCoins}
-  {sampI : ProbComp I}
-  {sampK : ProbComp K}
+  {ckaInitA : KC → Γ} {ckaInitB : KC → Γ} {ckaSend : Γ → CCoins → Γ × T × I}
+  {ckaReceive : Γ → T → Γ × I} {prngInit : KR → RSt} {prngUp : RSt → I → RSt × K}
+  {fsInitSender : K → SS} {fsInitReceiver : K → RS}
+  {fsSend : SS → Header T → M → SS × E} {fsReceive : RS → Header T → E → Option (RS × ℕ × M)}
+  {eqT : T → T → Bool} {eqI : I → I → Bool} {eqM : M → M → Bool} {eqE : E → E → Bool}
+  {lam : I} {defaultE : E}
+  {sampKR : ProbComp KR} {sampKC : ProbComp KC} {sampCCoins : ProbComp CCoins}
+  {sampI : ProbComp I} {sampK : ProbComp K}
 
 local notation "OO" =>
   prngOps ckaInitA ckaInitB ckaSend ckaReceive prngInit prngUp
     fsInitSender fsInitReceiver fsSend fsReceive eqT eqI eqM eqE lam defaultE
-
 local notation "IIM" =>
   fsaeadMultiHeaderAdIface KC Γ CCoins T I KR RSt K SS RS M E sampKR sampKC sampCCoins sampI sampK
-
 local notation "hdrTy" => ckaHdrTy KC Γ CCoins T I KR RSt K SS RS M E
 local notation "hdrCtTy" => ckaHdrCtTy KC Γ CCoins T I KR RSt K SS RS M E
 local notation "psTy" => ckaPsTy KC Γ CCoins T I KR RSt K SS RS M E
@@ -7969,299 +4742,153 @@ local notation "hsMEnc" =>
   fsMultiHsEnc (KC := KC) (Γ := Γ) (CCoins := CCoins) (KR := KR) (SS := SS) (RS := RS) (M := M)
 local notation "vpMEnc" =>
   fsMultiVpEnc (KC := KC) (Γ := Γ) (CCoins := CCoins) (I := I) (KR := KR) (K := K) (M := M) (E := E)
+local notation "Ex" => Expr OO
+local macro "withSmps" f:ident args:term:max* : term =>
+  `($f (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
+    (sampI := sampI) (sampK := sampK) $args*)
+local macro "opE" o:term:max a:term:max : term => `(Expr.op (O := OO) $o $a)
 
-private theorem fsMultiHsGetBookAt_eval {Γ'}
-    (hE : Expr OO Γ' mHsTy) (sIdxE : Expr OO Γ' .nat) (ρ : Env Γ')
-    (h : FSMultiState T RSt K I E) (hh : hE.eval ρ = hsMEnc h) :
+private theorem fsMultiHsGetBookAt_eval {Γ'} (hE : Ex Γ' mHsTy) (sIdxE : Ex Γ' .nat)
+    (ρ : Env Γ') (h : FSM) (hh : hE.eval ρ = hsMEnc h) :
     (fsMultiHsGetBookAt hE sIdxE).eval ρ =
-      let b := (h.book (sIdxE.eval ρ)).getD {}
-      (b.sCorr, b.fsCount, b.fsTrans) := by
+      let b := (h.book (sIdxE.eval ρ)).getD {}; (b.sCorr, b.fsCount, b.fsTrans) := by
   unfold fsMultiHsGetBookAt
   simp only [fsMultiHsBook, fsMultiHsEnc, hh, Expr.eval, Expr.v0, Env.get_cons_zero]
   rcases h.book (sIdxE.eval ρ) with _ | ⟨sc, cnt, tr⟩ <;> rfl
 
-private theorem fsMultiHsSetBookAt_eval {Γ'}
-    (hE : Expr OO Γ' mHsTy) (sIdxE : Expr OO Γ' .nat) (entryE : Expr OO Γ' mBookTy) (ρ : Env Γ')
-    (h : FSMultiState T RSt K I E) (hh : hE.eval ρ = hsMEnc h)
-    {sc : Bool} {cnt : ℕ} {tr : List (ℕ × Header T × E)}
-    (hentry : entryE.eval ρ = (sc, cnt, tr)) :
+private theorem fsMultiHsSetBookAt_eval {Γ'} (hE : Ex Γ' mHsTy) (sIdxE : Ex Γ' .nat)
+    (entryE : Ex Γ' mBookTy) (ρ : Env Γ') (h : FSM) (hh : hE.eval ρ = hsMEnc h)
+    {sc : Bool} {cnt : ℕ} {tr : List (ℕ × Header T × E)} (hentry : entryE.eval ρ = (sc, cnt, tr)) :
     (fsMultiHsSetBookAt hE sIdxE entryE).eval ρ =
       hsMEnc { h with book := Function.update h.book (sIdxE.eval ρ) (some ⟨sc, cnt, tr⟩) } := by
   unfold fsMultiHsSetBookAt fsMultiHsMk
-  simp only [pair_eval, tset_eval_eq_update, some_eval, hentry,
-    fsMultiHsCache, fsMultiHsTable, fsMultiHsSessions, fsMultiHsBook, fsMultiHsLfWin,
-    fst_eval, snd_eval, hh, fsMultiHsEnc, Prod.mk.injEq, true_and, and_true]
-  funext i
-  by_cases hi : i = sIdxE.eval ρ <;> simp [Function.update, hi]
+  simp only [pair_eval, tset_eval_eq_update, some_eval, hentry, fsMultiHsCache, fsMultiHsTable,
+    fsMultiHsSessions, fsMultiHsBook, fsMultiHsLfWin, fst_eval, snd_eval, hh, fsMultiHsEnc,
+    Prod.mk.injEq, true_and, and_true]
+  funext i; by_cases hi : i = sIdxE.eval ρ <;> simp [Function.update, hi]
 
-private theorem fsMultiHsSetCache_eval {Γ'}
-    (hE : Expr OO Γ' mHsTy)
-    (caE : Expr OO Γ' (.tbl (.opt (fsMultiCacheEntryTy KC Γ CCoins T I KR RSt K SS RS M E))))
-    (ρ : Env Γ') (h : FSMultiState T RSt K I E) (hh : hE.eval ρ = hsMEnc h) :
+private theorem fsMultiHsSetCache_eval {Γ'} (hE : Ex Γ' mHsTy)
+    (caE : Ex Γ' (.tbl (.opt (fsMultiCacheEntryTy KC Γ CCoins T I KR RSt K SS RS M E))))
+    (ρ : Env Γ') (h : FSM) (hh : hE.eval ρ = hsMEnc h) :
     (fsMultiHsSetCache hE caE).eval ρ = hsMEnc { h with cache := caE.eval ρ } := by
   simp [fsMultiHsSetCache, fsMultiHsMk, fsMultiHsTable, fsMultiHsSessions,
     fsMultiHsBook, fsMultiHsLfWin, fsMultiHsEnc, hh, Expr.eval]
 
-private theorem fsMultiHsSetLfWin_eval {Γ'}
-    (hE : Expr OO Γ' mHsTy) (lwE : Expr OO Γ' .bool)
-    (ρ : Env Γ') (h : FSMultiState T RSt K I E) (hh : hE.eval ρ = hsMEnc h) :
+private theorem fsMultiHsSetLfWin_eval {Γ'} (hE : Ex Γ' mHsTy) (lwE : Ex Γ' .bool)
+    (ρ : Env Γ') (h : FSM) (hh : hE.eval ρ = hsMEnc h) :
     (fsMultiHsSetLfWin hE lwE).eval ρ = hsMEnc { h with lfWin := lwE.eval ρ } := by
   simp [fsMultiHsSetLfWin, fsMultiHsMk, fsMultiHsCache, fsMultiHsTable,
     fsMultiHsSessions, fsMultiHsBook, fsMultiHsEnc, hh, Expr.eval]
 
 private theorem fsMultiStartSendC_eval [DecidableEq T] [DecidableEq I] [DecidableEq E]
     [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (hSend : ckaSend = cka.send)
-    (hPrngUp : prngUp = prng.up)
-    (hFsInitS : fsInitSender = fs.initSender)
-    (heqI : eqI = (· == ·))
-    (hSampCCoins : sampCCoins = ($ᵗ CCoins : ProbComp CCoins))
-    (hSampI : sampI = ($ᵗ I : ProbComp I))
-    (hSampK : sampK = ($ᵗ K : ProbComp K))
+    (cka : CKAS) (prng : PRNGS) (fs : FSS)
+    (hSend : ckaSend = cka.send) (hPrngUp : prngUp = prng.up) (hFsInitS : fsInitSender = fs.initSender)
+    (heqI : eqI = (· == ·)) (hSampCCoins : sampCCoins = ($ᵗ CCoins : ProbComp CCoins))
+    (hSampI : sampI = ($ᵗ I : ProbComp I)) (hSampK : sampK = ($ᵗ K : ProbComp K))
     (L Δcka : ℕ) (mo : Mode) (gMain la : Bool)
-    {Γ'} (hE : Expr OO Γ' mHsTy) (ctxE : Expr OO Γ' (cGsTy mVpTy))
-    (pE : Expr OO Γ' .bool) (tE : Expr OO Γ' .nat)
-    (γE : Expr OO Γ' (.base .γ)) (σE : Expr OO Γ' (.base .sig))
-    (rE : Expr OO Γ' (.opt (.base .ccoins))) (ρ : Env Γ')
-    (h : FSMultiState T RSt K I E) (ctx : Ctx Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ) M E) (P : Party)
-    (hHB : FSMultiHBounded L h) (hh : hE.eval ρ = hsMEnc h) :
-    (fsMultiStartSendC (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-        (sampI := sampI) (sampK := sampK) L mo hE ctxE pE tE γE σE rE).eval ρ =
+    {Γ'} (hE : Ex Γ' mHsTy) (ctxE : Ex Γ' (cGsTy mVpTy))
+    (pE : Ex Γ' .bool) (tE : Ex Γ' .nat) (γE : Ex Γ' (.base .γ))
+    (σE : Ex Γ' (.base .sig)) (rE : Ex Γ' (.opt (.base .ccoins))) (ρ : Env Γ')
+    (h : FSM) (ctx : CtxM) (P : Party) (hHB : FSMultiHBounded L h) (hh : hE.eval ρ = hsMEnc h) :
+    (withSmps fsMultiStartSendC L mo hE ctxE pE tE γE σE rE).eval ρ =
       Prod.map id hsMEnc <$>
         ((hooksFSMulti cka prng fs Δcka mo gMain la).startSend ctx P
-          (tE.eval ρ) (γE.eval ρ) (σE.eval ρ) (rE.eval ρ)).run h ∧
-    ∀ res ∈ support (((hooksFSMulti cka prng fs Δcka mo gMain la).startSend ctx P
-        (tE.eval ρ) (γE.eval ρ) (σE.eval ρ) (rE.eval ρ)).run h),
-      res.2.table.length ≤ h.table.length + 1 ∧
-      res.2.sessions.length ≤ h.sessions.length + 1 ∧
-      res.2.book = h.book := by
-  unfold fsMultiStartSendC
-  rw [eval_bind_ret]
-  set t : ℕ := tE.eval ρ
-  set γ : Γ := γE.eval ρ
-  set σ : RSt := σE.eval ρ
-  set r : Option CCoins := rE.eval ρ
-  have h0 : (Expr.pair hE (.pair tE (.pair γE (.pair σE rE)))).eval ρ =
-      (hsMEnc h, t, γ, σ, r) := by
-    simp [Expr.eval, hh, t, γ, σ, r]
-  rw [h0]; clear h0
-  set ρ₁ := Env.cons
-    (t := .prod mHsTy (.prod .nat (.prod (.base CKASort.γ)
-      (.prod (.base CKASort.sig) (.opt (.base CKASort.ccoins))))))
-    (hsMEnc h, t, γ, σ, r) ρ
+          (tE.eval ρ) (γE.eval ρ) (σE.eval ρ) (rE.eval ρ)).run h := by
+  unfold fsMultiStartSendC; rw [eval_bind_ret]
+  set t : ℕ := tE.eval ρ; set γ : Γ := γE.eval ρ
+  set σ : RSt := σE.eval ρ; set r : Option CCoins := rE.eval ρ
+  rw [show (Expr.pair hE (.pair tE (.pair γE (.pair σE rE)))).eval ρ = (hsMEnc h, t, γ, σ, r) by
+    simp [Expr.eval, hh, t, γ, σ, r]]
+  set ρ₁ := Env.cons (t := .prod mHsTy (.prod .nat (.prod (.base CKASort.γ) (.prod (.base CKASort.sig) (.opt (.base CKASort.ccoins)))))) (hsMEnc h, t, γ, σ, r) ρ
   have hStep1 :
       (Comp.caseOpt (O := OO) (I := IIM) (.snd (.snd (.snd (.snd .v0))))
-        (@Comp.sample _ _ _ OO IIM _ CKASamp.ccoins .unit)
-        (.ret .v0)).eval ρ₁ =
-      (match r with
-        | some c => pure c
-        | none => (sampleT CCoins : TComp (FSMultiSpec SS RS T M E) CCoins)) := by
+        (@Comp.sample _ _ _ OO IIM _ CKASamp.ccoins .unit) (.ret .v0)).eval ρ₁ =
+      (match r with | some c => pure c | none => (sampleT CCoins : TComp MSpec CCoins)) := by
     rcases r with _ | c
-    · simp only [ρ₁, Comp.eval, Expr.eval, Expr.v0, Env.get_cons_zero,
-        fsaeadMultiHeaderAdIface, prngSamplers, ckaSamplers, hSampCCoins, sampleT]
-      exact liftP_eq_liftM IIM (fun _ => rfl) ($ᵗ CCoins)
+    · exact sample_fsm_eval CKASamp.ccoins hSampCCoins ρ₁
     · rfl
   have hRHS :
       ((hooksFSMulti cka prng fs Δcka mo gMain la).startSend ctx P t γ σ r).run h =
-      ((match r with
-          | some c => pure c
-          | none => (sampleT CCoins : TComp (FSMultiSpec SS RS T M E) CCoins)) >>=
+      ((match r with | some c => pure c | none => (sampleT CCoins : TComp MSpec CCoins)) >>=
         fun coins =>
           (do
             let c := cka.send γ coins
             let (σ', k, sid) ← rootFSMulti prng mo t c.2.2 σ
             let optIdx ← regSessOptMulti sid
-            modify fun (s : FSMultiState T RSt K I E) =>
-              { s with cache := Function.update s.cache t (some (c.2.1, σ', k, optIdx)) }
-            let ssv : SS ⊕ ℕ := match optIdx with
-              | none => .inl (fs.initSender k)
-              | some sIdx => .inr sIdx
-            return some (c.1, c.2.1, σ', ssv)).run h) := by
+            modify fun (s : FSM) => { s with cache := Function.update s.cache t (some (c.2.1, σ', k, optIdx)) }
+            return some (c.1, c.2.1, σ', match optIdx with
+              | none => (Sum.inl (fs.initSender k) : SS ⊕ ℕ) | some sIdx => Sum.inr sIdx)).run h) := by
     unfold hooksFSMulti; dsimp only
-    rcases r with _ | c
-    · simp only [StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind]
-    · simp only [StateT.run_bind, StateT.run_pure, pure_bind]
-  refine ⟨?_, ?_⟩
-  · rw [eval_bind, hStep1, hRHS, map_bind]
-    refine bind_congr fun coins => ?_
-    set ρ₂ := Env.cons (t := .base CKASort.ccoins) coins ρ₁
-    have hRoot := rootFSMultiC_eval (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-      (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-      (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-      (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqM := eqM) (eqE := eqE)
-      (lam := lam) (defaultE := defaultE) (sampKR := sampKR) (sampKC := sampKC)
-      (sampCCoins := sampCCoins)
-      prng hPrngUp heqI hSampI hSampK L mo (.fst .v1) (.fst (.snd .v1))
-      (.snd (.snd (Expr.op (O := OO) CKAOp.ckaSend (.pair (.fst (.snd (.snd .v1))) .v0))))
-      (.fst (.snd (.snd (.snd .v1)))) ρ₂ h rfl hHB.1
-    have hIkEval : (Expr.snd (.snd (Expr.op (O := OO) CKAOp.ckaSend
-        (.pair (.fst (.snd (.snd .v1))) .v0)))).eval ρ₂ = (cka.send γ coins).2.2 := by
-      simp [ρ₂, ρ₁, hSend, Expr.eval, Expr.v0, Expr.v1]
-    have htEval : (Expr.fst (.snd (Expr.v1 (O := OO)))).eval ρ₂ = t := rfl
-    have hσEval : (Expr.fst (.snd (.snd (.snd (Expr.v1 (O := OO)))))).eval ρ₂ = σ := rfl
-    rw [hIkEval, htEval, hσEval] at hRoot
-    rw [eval_bind, hRoot.1, StateT.run_bind, bind_map_left, map_bind]
-    refine OracleComp.bind_congr_of_forall_mem_support _ fun ⟨⟨σ', k, sid⟩, h₁⟩ hmemRoot => ?_
-    have ⟨_, hSes₁, _⟩ := hRoot.2 ((σ', k, sid), h₁) hmemRoot
-    have hSesL₁ : h₁.sessions.length ≤ L := hSes₁ ▸ hHB.2.1
-    set ρ₃ := Env.cons
-      (t := .prod (.prod (.base CKASort.sig) (.prod (.base CKASort.k) (.opt (.base CKASort.i))))
-        mHsTy)
-      ((σ', k, sid), hsMEnc h₁) ρ₂
-    have hReg := regSessOptMultiE_eval_pair (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-      (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-      (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-      (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqM := eqM) (eqE := eqE)
-      (lam := lam) (defaultE := defaultE) heqI L (.snd .v0) (.snd (.snd (.fst .v0))) ρ₃ h₁ rfl hSesL₁
-    have hsidEval : (Expr.snd (.snd (.fst (Expr.v0 (O := OO))))).eval ρ₃ = sid := rfl
-    rw [hsidEval] at hReg
-    rcases hRegPair : (regSessOptMultiE (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-      (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-      (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-      (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-      (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-      L (.snd .v0) (.snd (.snd (.fst .v0)))).eval ρ₃ with ⟨optIdx, h₂_enc⟩
-    rw [hRegPair] at hReg
-    rw [StateT.run_bind, hReg.1]
-    simp only [pure_bind, StateT.run_bind, StateT.run_modify, StateT.run_pure,
-      map_pure, Prod.map, id_eq]
-    change (Comp.ret _).eval ρ₃ = _
-    have hRegFst : (Expr.fst (regSessOptMultiE (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-        (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-        (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-        (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-        (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-        L (.snd .v0) (.snd (.snd (.fst .v0))))).eval ρ₃ = optIdx := by
-      rw [fst_eval, hRegPair]
-    have hRegSnd : (Expr.snd (regSessOptMultiE (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-        (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-        (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-        (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-        (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-        L (.snd .v0) (.snd (.snd (.fst .v0))))).eval ρ₃ = h₂_enc := by
-      rw [snd_eval, hRegPair]
-    rw [eval_ret, pair_eval, fsMultiHsSetCache_eval _ _ ρ₃ (hsMDec h₂_enc)
-      (hRegSnd.trans hReg.2.1)]
-    congr 1
-    · congr 1
-      · have hCaseOpt : ∀ {α β} (e : Expr OO _ (.opt α)) (n : Expr OO _ β) (s : Expr OO (α :: _) β),
-            (Expr.caseOpt e n s).eval ρ₃ =
-              match e.eval ρ₃ with | none => n.eval ρ₃ | some x => s.eval (Env.cons x ρ₃) :=
-          fun e _ _ => by dsimp only [Expr.eval]; cases e.eval ρ₃ <;> rfl
-        rw [some_eval, pair_eval, pair_eval, pair_eval, hCaseOpt, hRegFst]
-        cases optIdx <;>
-          simp [ρ₃, ρ₂, ρ₁, hSend, hFsInitS, Expr.eval, Expr.v0, Expr.v1, Expr.v2,
-            Env.get_cons_zero]
-      · congr 1; simp only [tset_eval_eq_update]
-        have hca : (fsMultiHsCache (.snd (regSessOptMultiE (ckaInitA := ckaInitA)
-            (ckaInitB := ckaInitB) (ckaSend := ckaSend) (ckaReceive := ckaReceive)
-            (prngInit := prngInit) (prngUp := prngUp) (fsInitSender := fsInitSender)
-            (fsInitReceiver := fsInitReceiver) (fsSend := fsSend) (fsReceive := fsReceive)
-            (eqT := eqT) (eqI := eqI) (eqM := eqM) (eqE := eqE) (lam := lam)
-            (defaultE := defaultE) L (.snd .v0) (.snd (.snd (.fst .v0)))))).eval ρ₃ =
-            (hsMDec h₂_enc).cache := by
-          unfold fsMultiHsCache; rw [fst_eval, hRegSnd]; rfl
-        have hkEval : (Expr.fst (.snd (Expr.v2 (O := OO)))).eval ρ₃ = t := rfl
-        have hvEval : (Expr.some (.pair
-            (.fst (.snd (Expr.op (O := OO) CKAOp.ckaSend (.pair (.fst (.snd (.snd .v2))) .v1))))
-            (.pair (.fst (.fst .v0))
-              (.pair (.fst (.snd (.fst .v0)))
-                (.fst (regSessOptMultiE (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-                  (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-                  (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-                  (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-                  (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-                  L (.snd .v0) (.snd (.snd (.fst .v0))))))))).eval ρ₃ =
-            some ((cka.send γ coins).2.1, σ', k, optIdx) := by
+    rcases r with _ | c <;> simp only [StateT.run_bind, StateT.run_lift, StateT.run_pure, bind_assoc, pure_bind]
+  rw [eval_bind, hStep1, hRHS, map_bind]
+  refine bind_congr fun coins => ?_
+  set ρ₂ := Env.cons (t := .base CKASort.ccoins) coins ρ₁
+  have hRoot := rootFSMultiC_eval (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
+    prng hPrngUp heqI hSampI hSampK L mo (.fst (O := OO) .v1) (.fst (.snd .v1))
+    (.snd (.snd (opE CKAOp.ckaSend (.pair (.fst (.snd (.snd .v1))) .v0))))
+    (.fst (.snd (.snd (.snd .v1)))) ρ₂ h rfl hHB.1
+  rw [show (Expr.snd (.snd (opE CKAOp.ckaSend
+        (.pair (.fst (.snd (.snd .v1))) .v0)))).eval ρ₂ = (cka.send γ coins).2.2 by
+      simp [ρ₂, ρ₁, hSend, Expr.eval, Expr.v0, Expr.v1]] at hRoot
+  change _ = Prod.map id hsMEnc <$> (rootFSMulti prng mo t (cka.send γ coins).2.2 σ).run h ∧ _ at hRoot
+  rw [eval_bind, hRoot.1, StateT.run_bind, bind_map_left, map_bind]
+  refine OracleComp.bind_congr_of_forall_mem_support _ fun ⟨⟨σ', k, sid⟩, h₁⟩ hmemRoot => ?_
+  have hSesL₁ : h₁.sessions.length ≤ L := (hRoot.2 ((σ', k, sid), h₁) hmemRoot).2.1 ▸ hHB.2.1
+  set ρ₃ := Env.cons (t := .prod (.prod (.base CKASort.sig) (.prod (.base CKASort.k) (.opt (.base CKASort.i)))) mHsTy) ((σ', k, sid), hsMEnc h₁) ρ₂
+  set regE : Ex _ (.prod (.opt .nat) mHsTy) :=
+    regSessOptMultiE L (.snd .v0) (.snd (.snd (.fst .v0)))
+  have hReg := regSessOptMultiE_eval_pair heqI L (.snd (O := OO) .v0) (.snd (.snd (.fst .v0))) ρ₃ h₁ rfl hSesL₁
+  rcases hRegPair : regE.eval ρ₃ with ⟨optIdx, h₂_enc⟩
+  change (regSessOptMulti sid).run h₁ = _ ∧ _ at hReg
+  rw [show (regSessOptMultiE L (.snd (O := OO) .v0) (.snd (.snd (.fst .v0)))).eval ρ₃ = (optIdx, h₂_enc)
+    from hRegPair] at hReg
+  rw [StateT.run_bind, hReg.1]
+  simp only [pure_bind, StateT.run_bind, StateT.run_modify, StateT.run_pure, map_pure, Prod.map, id_eq]
+  change (Comp.ret _).eval ρ₃ = _
+  have hRegFst : (Expr.fst regE).eval ρ₃ = optIdx := by rw [fst_eval, hRegPair]
+  have hRegSnd : (Expr.snd regE).eval ρ₃ = h₂_enc := by rw [snd_eval, hRegPair]
+  rw [eval_ret, pair_eval, fsMultiHsSetCache_eval _ _ ρ₃ (hsMDec h₂_enc) (hRegSnd.trans hReg.2.1)]
+  congr 1; congr 1
+  · rw [some_eval, pair_eval, pair_eval, pair_eval]
+    have hCO : ∀ {α β} (e : Ex _ (.opt α)) (n : Ex _ β) (s : Ex (α :: _) β),
+        (Expr.caseOpt e n s).eval ρ₃ = match e.eval ρ₃ with | none => n.eval ρ₃ | some x => s.eval (.cons x ρ₃) :=
+      fun e _ _ => by dsimp only [Expr.eval]; cases e.eval ρ₃ <;> rfl
+    rw [hCO, hRegFst]
+    cases optIdx <;> simp [ρ₃, ρ₂, ρ₁, hSend, hFsInitS, Expr.eval, Expr.v0, Expr.v1, Expr.v2, Env.get_cons_zero]
+  · congr 1; simp only [tset_eval_eq_update]
+    rw [show (fsMultiHsCache (.snd regE)).eval ρ₃ = (hsMDec h₂_enc).cache by
+          unfold fsMultiHsCache; rw [fst_eval, hRegSnd]; rfl,
+        show (Expr.some (.pair (.fst (.snd (opE CKAOp.ckaSend (.pair (.fst (.snd (.snd .v2))) .v1))))
+            (.pair (.fst (.fst .v0)) (.pair (.fst (.snd (.fst .v0))) (.fst regE))))).eval ρ₃ =
+            some ((cka.send γ coins).2.1, σ', k, optIdx) by
           rw [some_eval, pair_eval, pair_eval, pair_eval, hRegFst]
-          simp [ρ₃, ρ₂, ρ₁, hSend, Expr.eval, Expr.v0, Expr.v1, Expr.v2]
-        rw [hca, hkEval, hvEval]
-  · intro res hmem
-    rw [hRHS, mem_support_bind_iff] at hmem
-    obtain ⟨coins, _, hmem⟩ := hmem
-    simp only [StateT.run_bind, mem_support_bind_iff] at hmem
-    obtain ⟨⟨⟨σ', k, sid⟩, h₁⟩, hmemRoot, hmem⟩ := hmem
-    have ⟨hTbl₁, hSes₁, hBk₁⟩ := rootFSMulti_preserve prng mo t (cka.send γ coins).2.2 σ h _ hmemRoot
-    obtain ⟨⟨optIdx, h₂⟩, hmemReg, hmem⟩ := hmem
-    have ⟨hTbl₂, hSes₂, hBk₂⟩ := regSessOptMulti_preserve sid h₁ _ hmemReg
-    simp only [StateT.run_modify, StateT.run_pure, support_pure, Set.mem_singleton_iff,
-      exists_eq_left] at hmem
-    subst hmem
-    exact ⟨by rw [hTbl₂]; exact hTbl₁, by rw [← hSes₁]; exact hSes₂, by rw [hBk₂, hBk₁]⟩
+          simp [ρ₃, ρ₂, ρ₁, hSend, Expr.eval, Expr.v0, Expr.v1, Expr.v2]]; rfl
 
 private theorem fsMultiStartRecvC_eval [DecidableEq T] [DecidableEq I] [DecidableEq E]
     [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (hRecv : ckaReceive = cka.receive)
-    (hPrngUp : prngUp = prng.up)
+    (cka : CKAS) (prng : PRNGS) (fs : FSS)
+    (hRecv : ckaReceive = cka.receive) (hPrngUp : prngUp = prng.up)
     (hFsInitR : fsInitReceiver = fs.initReceiver)
-    (heqT : eqT = (· == ·))
-    (heqI : eqI = (· == ·))
-    (hSampK : sampK = ($ᵗ K : ProbComp K))
+    (heqT : eqT = (· == ·)) (heqI : eqI = (· == ·)) (hSampK : sampK = ($ᵗ K : ProbComp K))
     (L Δcka : ℕ) (mo : Mode) (gMain la : Bool)
-    {Γ'} (hE : Expr OO Γ' mHsTy) (ctxE : Expr OO Γ' (cGsTy mVpTy))
-    (pE : Expr OO Γ' .bool) (tE : Expr OO Γ' .nat)
-    (γE : Expr OO Γ' (.base .γ)) (σE : Expr OO Γ' (.base .sig))
-    (tnE : Expr OO Γ' (.base .t)) (ρ : Env Γ')
-    (h : FSMultiState T RSt K I E) (ctx : Ctx Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ) M E) (P : Party)
-    (hHB : FSMultiHBounded L h) (hh : hE.eval ρ = hsMEnc h) :
-    (fsMultiStartRecvC (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-        (sampI := sampI) (sampK := sampK) L mo gMain hE ctxE pE tE γE σE tnE).eval ρ =
+    {Γ'} (hE : Ex Γ' mHsTy) (ctxE : Ex Γ' (cGsTy mVpTy))
+    (pE : Ex Γ' .bool) (tE : Ex Γ' .nat) (γE : Ex Γ' (.base .γ))
+    (σE : Ex Γ' (.base .sig)) (tnE : Ex Γ' (.base .t)) (ρ : Env Γ')
+    (h : FSM) (ctx : CtxM) (P : Party) (hHB : FSMultiHBounded L h) (hh : hE.eval ρ = hsMEnc h) :
+    (withSmps fsMultiStartRecvC L mo gMain hE ctxE pE tE γE σE tnE).eval ρ =
       Prod.map id hsMEnc <$>
         ((hooksFSMulti cka prng fs Δcka mo gMain la).startRecv ctx P
-          (tE.eval ρ) (γE.eval ρ) (σE.eval ρ) (tnE.eval ρ)).run h ∧
-    ∀ res ∈ support (((hooksFSMulti cka prng fs Δcka mo gMain la).startRecv ctx P
-        (tE.eval ρ) (γE.eval ρ) (σE.eval ρ) (tnE.eval ρ)).run h),
-      res.2.table.length ≤ h.table.length + 1 ∧
-      res.2.sessions.length ≤ h.sessions.length + 1 ∧
-      res.2.book = h.book := by
-  unfold fsMultiStartRecvC hooksFSMulti
-  dsimp only
-  rw [eval_bind_ret]
-  set t : ℕ := tE.eval ρ
-  set γ : Γ := γE.eval ρ
-  set σ : RSt := σE.eval ρ
-  set Tn : T := tnE.eval ρ
-  have h0 : (Expr.pair hE (.pair tE (.pair γE (.pair σE tnE)))).eval ρ =
-      (hsMEnc h, t, γ, σ, Tn) := by
-    simp [Expr.eval, hh, t, γ, σ, Tn]
-  rw [h0]; clear h0
-  set ρ₁ := Env.cons
-    (t := .prod mHsTy (.prod .nat (.prod (.base CKASort.γ)
-      (.prod (.base CKASort.sig) (.base CKASort.t)))))
-    (hsMEnc h, t, γ, σ, Tn) ρ
-  have hNoneBranch :
-      (Comp.ite (O := OO) (I := IIM) (.bool gMain)
-        (.ret (.pair (.some .none) (.fst .v0)))
-        (.ite (.and (.bool mo.auth) (.eqN (.fst (.snd .v0)) (.nat mo.tStar)))
-          (.ite (.bool (mo.tL.isSome && decide (mo.tStar = mo.tH)))
-            (.ret (.pair .none (.fst .v0)))
-            (.bind
-              (lookupMultiFC (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-                (sampI := sampI) (sampK := sampK) L (.fst .v0)
-                (.snd (Expr.op (O := OO) CKAOp.ckaReceive
-                  (.pair (.fst (.snd (.snd .v0))) (.snd (.snd (.snd (.snd .v0))))))))
-              (.ret (.pair
-                (.some (.some (.pair
-                  (.fst (Expr.op (O := OO) CKAOp.ckaReceive
-                    (.pair (.fst (.snd (.snd .v1))) (.snd (.snd (.snd (.snd .v1)))))))
-                  (.pair
-                    (.fst (Expr.op (O := OO) CKAOp.prngUp
-                      (.pair (.fst (.snd (.snd (.snd .v1))))
-                        (.snd (Expr.op (O := OO) CKAOp.ckaReceive
-                          (.pair (.fst (.snd (.snd .v1))) (.snd (.snd (.snd (.snd .v1))))))))))
-                    (Expr.inr (t := .base CKASort.rs) (.fst (regSessMultiE L (.snd .v0)
-                      (.snd (Expr.op (O := OO) CKAOp.ckaReceive
-                        (.pair (.fst (.snd (.snd .v1))) (.snd (.snd (.snd (.snd .v1))))))))))))))
-                (.snd (regSessMultiE L (.snd .v0)
-                  (.snd (Expr.op (O := OO) CKAOp.ckaReceive
-                    (.pair (.fst (.snd (.snd .v1))) (.snd (.snd (.snd (.snd .v1)))))))))))))
-          (.ret (.pair (.some .none) (.fst .v0))))).eval ρ₁ =
+          (tE.eval ρ) (γE.eval ρ) (σE.eval ρ) (tnE.eval ρ)).run h := by
+  unfold fsMultiStartRecvC hooksFSMulti; dsimp only; rw [eval_bind_ret]
+  set t : ℕ := tE.eval ρ; set γ : Γ := γE.eval ρ
+  set σ : RSt := σE.eval ρ; set Tn : T := tnE.eval ρ
+  rw [show (Expr.pair hE (.pair tE (.pair γE (.pair σE tnE)))).eval ρ = (hsMEnc h, t, γ, σ, Tn) by
+    simp [Expr.eval, hh, t, γ, σ, Tn]]
+  set ρ₁ := Env.cons (t := .prod mHsTy (.prod .nat (.prod (.base CKASort.γ) (.prod (.base CKASort.sig) (.base CKASort.t))))) (hsMEnc h, t, γ, σ, Tn) ρ
+  simp only [StateT.run_bind, StateT.run_get, pure_bind]
+  generalize hcNone : Comp.ite (O := OO) (I := IIM) (.bool gMain) (.ret (.pair (.some .none) (.fst .v0))) _ = cNone
+  have hNoneBranch : cNone.eval ρ₁ =
       Prod.map id hsMEnc <$>
         ((if gMain = true then pure (some none)
           else if (mo.auth && decide (t = mo.tStar)) = true then
@@ -8271,177 +4898,100 @@ private theorem fsMultiStartRecvC_eval [DecidableEq T] [DecidableEq I] [Decidabl
               let sIdx ← regSessMulti (cka.receive γ Tn).2
               pure (some (some ((cka.receive γ Tn).1, (prng.up σ (cka.receive γ Tn).2).1,
                 (Sum.inr sIdx : RS ⊕ ℕ))))
-          else pure (some none) :
-          HM (FSMultiSpec SS RS T M E) (FSMultiState T RSt K I E) _).run h) ∧
-      ∀ res ∈ support
-        ((if gMain = true then pure (some none)
-          else if (mo.auth && decide (t = mo.tStar)) = true then
-            if (mo.tL.isSome && decide (mo.tStar = mo.tH)) = true then pure none
-            else do
-              let _ ← lookupMultiF (cka.receive γ Tn).2
-              let sIdx ← regSessMulti (cka.receive γ Tn).2
-              pure (some (some ((cka.receive γ Tn).1, (prng.up σ (cka.receive γ Tn).2).1,
-                (Sum.inr sIdx : RS ⊕ ℕ))))
-          else pure (some none) :
-          HM (FSMultiSpec SS RS T M E) (FSMultiState T RSt K I E) _).run h),
-        res.2.table.length ≤ h.table.length + 1 ∧
-        res.2.sessions.length ≤ h.sessions.length + 1 ∧
-        res.2.book = h.book := by
-    have hPure : ∀ {β : Type} (x : β) (res : β × FSMultiState T RSt K I E),
-        res ∈ support ((pure x : HM (FSMultiSpec SS RS T M E) (FSMultiState T RSt K I E) β).run h) →
-        res.2.table.length ≤ h.table.length + 1 ∧ res.2.sessions.length ≤ h.sessions.length + 1 ∧
-        res.2.book = h.book := by
-      intro β x res hmem
-      simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-      subst hmem; exact ⟨Nat.le_add_right _ _, Nat.le_add_right _ _, rfl⟩
-    rw [eval_ite]
+          else pure (some none) : HM MSpec FSM _).run h) := by
+    rw [← hcNone, eval_ite]
     cases gMain
-    · simp only [Bool.false_eq_true, ↓reduceIte, Expr.eval]
-      rw [eval_ite]
-      have hCond1 : (Expr.and (.bool mo.auth)
-          (.eqN (.fst (.snd (Expr.v0 (O := OO)))) (.nat mo.tStar))).eval ρ₁ =
-          (mo.auth && decide (t = mo.tStar)) := rfl
-      rw [hCond1]
+    · simp only [Bool.false_eq_true, ↓reduceIte, Expr.eval]; rw [eval_ite]
+      change (if (mo.auth && decide (t = mo.tStar)) = true then _ else _) = _
       by_cases hc1 : (mo.auth && decide (t = mo.tStar)) = true
-      · simp only [hc1, ↓reduceIte]
-        rw [eval_ite]
-        have hCond2 : (Expr.bool (O := OO) (mo.tL.isSome && decide (mo.tStar = mo.tH))).eval ρ₁ =
-            (mo.tL.isSome && decide (mo.tStar = mo.tH)) := rfl
-        rw [hCond2]
+      · simp only [hc1, ↓reduceIte]; rw [eval_ite]
+        change (if (mo.tL.isSome && decide (mo.tStar = mo.tH)) = true then _ else _) = _
         by_cases hc2 : (mo.tL.isSome && decide (mo.tStar = mo.tH)) = true
-        · simp only [hc2, ↓reduceIte]
-          exact ⟨by simp [ρ₁, StateT.run_pure, Comp.eval, Prod.map, Expr.eval, Expr.v0], hPure _⟩
+        · simp [hc2, ρ₁, StateT.run_pure, Comp.eval, Prod.map, Expr.eval, Expr.v0]
         · simp only [hc2, Bool.false_eq_true, ↓reduceIte]
-          have hLk := lookupMultiFC_eval (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-            (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-            (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-            (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqM := eqM) (eqE := eqE)
-            (lam := lam) (defaultE := defaultE) (sampKR := sampKR) (sampKC := sampKC)
-            (sampCCoins := sampCCoins) (sampI := sampI)
-            heqI hSampK L (.fst .v0)
-            (.snd (Expr.op (O := OO) CKAOp.ckaReceive
+          have hLk := lookupMultiFC_eval (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
+            (sampI := sampI) heqI hSampK L (.fst (O := OO) .v0)
+            (.snd (opE CKAOp.ckaReceive
               (.pair (.fst (.snd (.snd .v0))) (.snd (.snd (.snd (.snd .v0))))))) ρ₁ h rfl hHB.1
-          have hKk2 : (Expr.snd (Expr.op (O := OO) CKAOp.ckaReceive
+          rw [show (Expr.snd (opE CKAOp.ckaReceive
               (.pair (.fst (.snd (.snd .v0))) (.snd (.snd (.snd (.snd .v0))))))).eval ρ₁ =
-              (cka.receive γ Tn).2 := by simp [ρ₁, hRecv, Expr.eval, Expr.v0]
-          rw [hKk2] at hLk
-          refine ⟨?_, fun res hmem => ?_⟩
-          · rw [eval_bind, hLk.1, StateT.run_bind, bind_map_left, map_bind]
-            refine OracleComp.bind_congr_of_forall_mem_support _ fun ⟨k', h₁⟩ hmemLk => ?_
-            have ⟨_, hSes₁, _⟩ := hLk.2 (k', h₁) hmemLk
-            set ρ₂ := Env.cons (t := .prod (.base CKASort.k) mHsTy) (k', hsMEnc h₁) ρ₁
-            have hReg := regSessMultiE_eval_pair (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-              (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-              (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-              (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqM := eqM) (eqE := eqE)
-              (lam := lam) (defaultE := defaultE) heqI L (.snd .v0)
-              (.snd (Expr.op (O := OO) CKAOp.ckaReceive
-                (.pair (.fst (.snd (.snd .v1))) (.snd (.snd (.snd (.snd .v1))))))) ρ₂ h₁ rfl
-              (hSes₁ ▸ hHB.2.1)
-            have hKk2' : (Expr.snd (Expr.op (O := OO) CKAOp.ckaReceive
-                (.pair (.fst (.snd (.snd .v1))) (.snd (.snd (.snd (.snd .v1))))))).eval ρ₂ =
-                (cka.receive γ Tn).2 := by simp [ρ₂, ρ₁, hRecv, Expr.eval, Expr.v1]
-            rw [hKk2'] at hReg
-            rcases hRegPair : (regSessMultiE (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-              (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-              (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-              (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-              (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-              L (.snd .v0)
-              (.snd (Expr.op (O := OO) CKAOp.ckaReceive
-                (.pair (.fst (.snd (.snd .v1))) (.snd (.snd (.snd (.snd .v1)))))))).eval ρ₂ with
-              ⟨sIdx, h₂_enc⟩
-            rw [hRegPair] at hReg
-            rw [StateT.run_bind, hReg.1]
-            simp only [pure_bind, StateT.run_pure, map_pure, Prod.map, id_eq]
-            change (Comp.ret _).eval ρ₂ = _
-            rw [eval_ret]; dsimp only [Expr.eval]; erw [hRegPair]
-            exact congrArg pure (Prod.ext (by simp [ρ₂, ρ₁, hRecv, hPrngUp, Expr.eval, Expr.v1]) hReg.2.1)
-          · simp only [StateT.run_bind, mem_support_bind_iff] at hmem
-            obtain ⟨⟨k', h₁⟩, hmemLk, ⟨sIdx, h₂⟩, hmemReg, hmem⟩ := hmem
-            have ⟨hTbl₁, hSes₁, hBk₁⟩ := lookupMultiF_preserve (cka.receive γ Tn).2 h _ hmemLk
-            have ⟨hTbl₂, hSes₂, hBk₂⟩ := regSessMulti_preserve (cka.receive γ Tn).2 h₁ _ hmemReg
-            simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-            subst hmem
-            exact ⟨by rw [hTbl₂]; exact hTbl₁, by rw [← hSes₁]; exact hSes₂, by rw [hBk₂, hBk₁]⟩
-      · simp only [hc1, Bool.false_eq_true, ↓reduceIte]
-        exact ⟨by simp [ρ₁, StateT.run_pure, Comp.eval, Prod.map, Expr.eval, Expr.v0], hPure _⟩
-    · simp only [↓reduceIte, Expr.eval]
-      exact ⟨by simp [ρ₁, StateT.run_pure, Comp.eval, Prod.map, Expr.eval, Expr.v0], hPure _⟩
-  simp only [StateT.run_bind, StateT.run_get, pure_bind]
+              (cka.receive γ Tn).2 by simp [ρ₁, hRecv, Expr.eval, Expr.v0]] at hLk
+          rw [eval_bind, hLk.1, StateT.run_bind, bind_map_left, map_bind]
+          refine OracleComp.bind_congr_of_forall_mem_support _ fun ⟨k', h₁⟩ hmemLk => ?_
+          set ρ₂ := Env.cons (t := .prod (.base CKASort.k) mHsTy) (k', hsMEnc h₁) ρ₁
+          set regE : Ex _ (.prod .nat mHsTy) := regSessMultiE L (.snd .v0)
+            (.snd (opE CKAOp.ckaReceive
+              (.pair (.fst (.snd (.snd .v1))) (.snd (.snd (.snd (.snd .v1)))))))
+          have hReg := regSessMultiE_eval_pair heqI L (.snd (O := OO) .v0)
+            (.snd (opE CKAOp.ckaReceive
+              (.pair (.fst (.snd (.snd .v1))) (.snd (.snd (.snd (.snd .v1)))))))
+            ρ₂ h₁ rfl ((hLk.2 (k', h₁) hmemLk).2.1 ▸ hHB.2.1)
+          rw [show (Expr.snd (opE CKAOp.ckaReceive
+              (.pair (.fst (.snd (.snd .v1))) (.snd (.snd (.snd (.snd .v1))))))).eval ρ₂ =
+              (cka.receive γ Tn).2 by simp [ρ₂, ρ₁, hRecv, Expr.eval, Expr.v1]] at hReg
+          rcases hRegPair : regE.eval ρ₂ with ⟨sIdx, h₂_enc⟩
+          rw [show (regSessMultiE L (.snd (O := OO) .v0) _).eval ρ₂ = (sIdx, h₂_enc) from hRegPair] at hReg
+          rw [StateT.run_bind, hReg.1]; simp only [pure_bind, StateT.run_pure, map_pure, Prod.map, id_eq]
+          change (Comp.ret _).eval ρ₂ = _; rw [eval_ret]; dsimp only [Expr.eval]; erw [hRegPair]
+          exact congrArg pure (Prod.ext (by simp [ρ₂, ρ₁, hRecv, hPrngUp, Expr.eval, Expr.v1]) hReg.2.1)
+      · simp [hc1, ρ₁, StateT.run_pure, Comp.eval, Prod.map, Expr.eval, Expr.v0]
+    · simp [ρ₁, StateT.run_pure, Comp.eval, Prod.map, Expr.eval, Expr.v0]
+  have hHonEval : (Expr.caseOpt (O := OO) (.tget (fsMultiHsCache (.fst .v0)) (.fst (.snd .v0))) .none
+      (.ite (opE CKAOp.eqT (.pair (.fst .v0) (.snd (.snd (.snd (.snd .v1))))))
+        (.some (.snd .v0)) .none)).eval ρ₁ =
+      match h.cache t with
+      | some (Tc, σc, k, optIdx) => if Tc = Tn then some (σc, k, optIdx) else none
+      | none => none := by
+    rcases hcache : h.cache t with _ | ⟨Tc, _, _, _⟩
+    · simp [ρ₁, hcache, fsMultiHsCache, fsMultiHsEnc, Expr.eval, Expr.v0]
+    · by_cases hEq : Tc = Tn <;>
+        simp [ρ₁, hcache, hEq, heqT, fsMultiHsCache, fsMultiHsEnc, Expr.eval, Expr.v0, Expr.v1]
+  rw [eval_caseOpt, hHonEval]
   rcases hcache : h.cache t with _ | ⟨Tc, σc, k, optIdx⟩
-  · have hHonNone :
-        (Expr.caseOpt (O := OO) (.tget (fsMultiHsCache (.fst .v0)) (.fst (.snd .v0))) .none
-          (.ite (Expr.op (O := OO) CKAOp.eqT (.pair (.fst .v0) (.snd (.snd (.snd (.snd .v1))))))
-            (.some (.snd .v0))
-            .none)).eval ρ₁ = none := by
-      simp [ρ₁, hcache, fsMultiHsCache, fsMultiHsEnc, Expr.eval, Expr.v0]
-    rw [eval_caseOpt_none hHonNone]
-    exact hNoneBranch
+  · exact hNoneBranch
   · by_cases hEq : Tc = Tn
-    · have hHonSome :
-          (Expr.caseOpt (O := OO) (.tget (fsMultiHsCache (.fst .v0)) (.fst (.snd .v0))) .none
-            (.ite (Expr.op (O := OO) CKAOp.eqT (.pair (.fst .v0) (.snd (.snd (.snd (.snd .v1))))))
-              (.some (.snd .v0))
-              .none)).eval ρ₁ = some (σc, k, optIdx) := by
-        simp [ρ₁, hcache, hEq, heqT, fsMultiHsCache, fsMultiHsEnc, Expr.eval, Expr.v0, Expr.v1]
-      rw [eval_caseOpt_some hHonSome, eval_ret]
-      simp only [hEq, ↓reduceIte, StateT.run_pure]
-      refine ⟨?_, ?_⟩
-      · cases optIdx <;>
-          simp [ρ₁, hRecv, hFsInitR, Prod.map, Expr.eval, Expr.v0, Expr.v1]
-      · intro res hmem
-        simp only [support_pure, Set.mem_singleton_iff] at hmem
-        subst hmem
-        exact ⟨Nat.le_add_right _ _, Nat.le_add_right _ _, rfl⟩
-    · have hHonNone :
-          (Expr.caseOpt (O := OO) (.tget (fsMultiHsCache (.fst .v0)) (.fst (.snd .v0))) .none
-            (.ite (Expr.op (O := OO) CKAOp.eqT (.pair (.fst .v0) (.snd (.snd (.snd (.snd .v1))))))
-              (.some (.snd .v0))
-              .none)).eval ρ₁ = none := by
-        simp [ρ₁, hcache, hEq, heqT, fsMultiHsCache, fsMultiHsEnc, Expr.eval, Expr.v0, Expr.v1]
-      rw [eval_caseOpt_none hHonNone]
-      simp only [hEq, ↓reduceIte]
-      exact hNoneBranch
+    · simp only [hEq, ↓reduceIte, eval_ret, StateT.run_pure]
+      cases optIdx <;> simp [ρ₁, hRecv, hFsInitR, Prod.map, Expr.eval, Expr.v0, Expr.v1]
+    · simp only [hEq, ↓reduceIte]; exact hNoneBranch
 
-private def liftFSMultiRaw (sIdx : ℕ) {α : Type}
+@[expose] def liftFSMultiRaw (sIdx : ℕ) {α : Type}
     (x : FSAEAD.AdversaryComp SS RS (Header T) M E α) :
     TComp (FSMultiSpec SS RS T M E) α :=
   simulateQ (fun
     | .inl n => query (spec := unifSpec + FSMultiSpec SS RS T M E) (.inl n)
     | .inr q => query (spec := unifSpec + FSMultiSpec SS RS T M E) (.inr ⟨sIdx, q⟩)) x
 
-private theorem liftFSMulti_eq (sIdx : ℕ) {α : Type}
+theorem liftFSMulti_eq (sIdx : ℕ) {α : Type}
     (x : FSAEAD.AdversaryComp SS RS (Header T) M E α) :
     liftFSMulti (T := T) (Sig := RSt) (K := K) (I := I) sIdx x =
       StateT.lift (liftFSMultiRaw sIdx x) := rfl
 
-private theorem query_fsMulti_tr_eval {Γ'}
-    (arg : Expr OO Γ' (.prod .nat (.prod hdrTy (.base .msg)))) (ρ : Env Γ') :
+theorem query_fsMulti_tr_eval {Γ'}
+    (arg : Ex Γ' (.prod .nat (.prod hdrTy (.base .msg)))) (ρ : Env Γ') :
     (@Comp.query _ _ _ OO IIM Γ' FSHdrTag.tr arg).eval ρ =
       liftFSMultiRaw (arg.eval ρ).1
         (FSAEAD.transmitQuery (SenderState := SS) (ReceiverState := RS)
           (arg.eval ρ).2.1 (arg.eval ρ).2.2) := by
   simp [Comp.eval, fsaeadMultiHeaderAdIface, liftFSMultiRaw, FSAEAD.transmitQuery]
 
-private theorem query_fsMulti_ch_eval {Γ'}
-    (arg : Expr OO Γ' (.prod .nat (.prod hdrTy (.prod (.base .msg) (.base .msg))))) (ρ : Env Γ') :
+theorem query_fsMulti_ch_eval {Γ'}
+    (arg : Ex Γ' (.prod .nat (.prod hdrTy (.prod (.base .msg) (.base .msg))))) (ρ : Env Γ') :
     (@Comp.query _ _ _ OO IIM Γ' FSHdrTag.ch arg).eval ρ =
       liftFSMultiRaw (arg.eval ρ).1
         (FSAEAD.challengeQuery (SenderState := SS) (ReceiverState := RS)
           (arg.eval ρ).2.1 (arg.eval ρ).2.2.1 (arg.eval ρ).2.2.2) := by
   simp [Comp.eval, fsaeadMultiHeaderAdIface, liftFSMultiRaw, FSAEAD.challengeQuery]
 
-private theorem query_fsMulti_cs_eval {Γ'}
-    (arg : Expr OO Γ' (.prod .nat .unit)) (ρ : Env Γ') :
+theorem query_fsMulti_cs_eval {Γ'}
+    (arg : Ex Γ' (.prod .nat .unit)) (ρ : Env Γ') :
     (@Comp.query _ _ _ OO IIM Γ' FSHdrTag.cs arg).eval ρ =
       liftFSMultiRaw (arg.eval ρ).1
         (FSAEAD.corruptSenderQuery (SenderState := SS) (ReceiverState := RS)
           (AssocData := Header T) (Message := M) (Ciphertext := E)) := by
   simp [Comp.eval, fsaeadMultiHeaderAdIface, liftFSMultiRaw, FSAEAD.corruptSenderQuery]
 
-private theorem query_fsMulti_dl_eval {Γ'}
-    (arg : Expr OO Γ' (.prod .nat hdrCtTy)) (ρ : Env Γ') :
+theorem query_fsMulti_dl_eval {Γ'}
+    (arg : Ex Γ' (.prod .nat hdrCtTy)) (ρ : Env Γ') :
     (@Comp.query _ _ _ OO IIM Γ' FSHdrTag.dl arg).eval ρ =
       Option.map fsHdrRrEnc <$>
         liftFSMultiRaw (arg.eval ρ).1
@@ -8449,8 +4999,8 @@ private theorem query_fsMulti_dl_eval {Γ'}
             (arg.eval ρ).2.1 (arg.eval ρ).2.2) := by
   simp [Comp.eval, fsaeadMultiHeaderAdIface, liftFSMultiRaw, FSAEAD.deliverQuery]
 
-private theorem query_fsMulti_ij_eval {Γ'}
-    (arg : Expr OO Γ' (.prod .nat hdrCtTy)) (ρ : Env Γ') :
+theorem query_fsMulti_ij_eval {Γ'}
+    (arg : Ex Γ' (.prod .nat hdrCtTy)) (ρ : Env Γ') :
     (@Comp.query _ _ _ OO IIM Γ' FSHdrTag.ij arg).eval ρ =
       Option.map fsHdrRrEnc <$>
         liftFSMultiRaw (arg.eval ρ).1
@@ -8458,40 +5008,28 @@ private theorem query_fsMulti_ij_eval {Γ'}
             (arg.eval ρ).2.1 (arg.eval ρ).2.2) := by
   simp [Comp.eval, fsaeadMultiHeaderAdIface, liftFSMultiRaw, FSAEAD.injectQuery]
 
+
 private theorem fsMultiFsSendC_eval [DecidableEq T] [DecidableEq I] [DecidableEq E]
     [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (hFsSend : fsSend = fs.send)
+    (cka : CKAS) (prng : PRNGS) (fs : FSS) (hFsSend : fsSend = fs.send)
     (Δcka : ℕ) (mo : Mode) (gMain la : Bool)
-    {Γ'} (hE : Expr OO Γ' mHsTy) (ctxE : Expr OO Γ' (cGsTy mVpTy))
-    (pE : Expr OO Γ' .bool) (tE : Expr OO Γ' .nat)
-    (ssvE : Expr OO Γ' (.sum (.base .ss) .nat)) (hdrE : Expr OO Γ' hdrTy)
-    (mE : Expr OO Γ' (.base .msg))
-    (pairE : Expr OO Γ' (.opt (.prod (.base .msg) (.base .msg)))) (ρ : Env Γ')
-    (h : FSMultiState T RSt K I E) (ctx : Ctx Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ) M E) (P : Party)
-    (hh : hE.eval ρ = hsMEnc h)
-    (hctx : ctxE.eval ρ = cGsEnc vpMEnc ctx) (hp : pE.eval ρ = partyEnc P) :
-    (fsMultiFsSendC (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-        (sampI := sampI) (sampK := sampK) Δcka la hE ctxE pE tE ssvE hdrE mE pairE).eval ρ =
+    {Γ'} (hE : Ex Γ' mHsTy) (ctxE : Ex Γ' (cGsTy mVpTy))
+    (pE : Ex Γ' .bool) (tE : Ex Γ' .nat)
+    (ssvE : Ex Γ' (.sum (.base .ss) .nat)) (hdrE : Ex Γ' hdrTy)
+    (mE : Ex Γ' (.base .msg)) (pairE : Ex Γ' (.opt (.prod (.base .msg) (.base .msg))))
+    (ρ : Env Γ') (h : FSM) (ctx : CtxM) (P : Party)
+    (hh : hE.eval ρ = hsMEnc h) (hctx : ctxE.eval ρ = cGsEnc vpMEnc ctx) (hp : pE.eval ρ = partyEnc P) :
+    (withSmps fsMultiFsSendC Δcka la hE ctxE pE tE ssvE hdrE mE pairE).eval ρ =
       Prod.map id hsMEnc <$>
         ((hooksFSMulti cka prng fs Δcka mo gMain la).fsSend ctx P (tE.eval ρ)
           (ssvE.eval ρ) (hdrE.eval ρ) (mE.eval ρ) (pairE.eval ρ)).run h := by
-  unfold fsMultiFsSendC hooksFSMulti
-  dsimp only
-  set ssv : SS ⊕ ℕ := ssvE.eval ρ
-  set hdr : Header T := hdrE.eval ρ
-  set m : M := mE.eval ρ
-  set pair : Option (M × M) := pairE.eval ρ
-  have h0 : (Expr.pair hE (.pair ctxE (.pair pE (.pair ssvE (.pair hdrE (.pair mE pairE)))))).eval
-      ρ = (hsMEnc h, cGsEnc vpMEnc ctx, partyEnc P, ssv, hdr, m, pair) := by
+  unfold fsMultiFsSendC hooksFSMulti; dsimp only
+  set ssv : SS ⊕ ℕ := ssvE.eval ρ; set hdr : Header T := hdrE.eval ρ
+  set m : M := mE.eval ρ; set pair : Option (M × M) := pairE.eval ρ
+  have h0 : (Expr.pair hE (.pair ctxE (.pair pE (.pair ssvE (.pair hdrE (.pair mE pairE)))))).eval ρ =
+      (hsMEnc h, cGsEnc vpMEnc ctx, partyEnc P, ssv, hdr, m, pair) := by
     simp [Expr.eval, hh, hctx, hp, ssv, hdr, m, pair]
-  set ρ₁ := Env.cons
-    (t := .prod mHsTy (.prod (cGsTy mVpTy) (.prod .bool (.prod (.sum (.base CKASort.ss) .nat)
-      (.prod hdrTy (.prod (.base CKASort.msg)
-        (.opt (.prod (.base CKASort.msg) (.base CKASort.msg)))))))))
-    (hsMEnc h, cGsEnc vpMEnc ctx, partyEnc P, ssv, hdr, m, pair) ρ
+  set ρ₁ := Env.cons (t := .prod mHsTy (.prod (cGsTy mVpTy) (.prod .bool (.prod (.sum (.base CKASort.ss) .nat) (.prod hdrTy (.prod (.base CKASort.msg) (.opt (.prod (.base CKASort.msg) (.base CKASort.msg))))))))) (hsMEnc h, cGsEnc vpMEnc ctx, partyEnc P, ssv, hdr, m, pair) ρ
   rcases ssv with ss | sIdx
   · cases la <;>
       (simp only [Bool.false_eq_true, ↓reduceIte]
@@ -8499,71 +5037,44 @@ private theorem fsMultiFsSendC_eval [DecidableEq T] [DecidableEq I] [DecidableEq
        simp [StateT.run_pure, hFsSend, Prod.map, Expr.eval, Expr.v0, Expr.v1])
   · set ρ₂ := Env.cons (t := .nat) sIdx ρ₁
     set bk := (h.book sIdx).getD {}
-    have hSafe : (cSafeChE (2 + Δcka) (.fst (.snd (Expr.v1 (O := OO))))
-        (.fst (.snd (.snd .v1)))).eval ρ₂ = ctx.safeCh (2 + Δcka) P :=
-      cSafeChE_eval vpMEnc (O' := OO) (2 + Δcka)
-        (.fst (.snd .v1)) (.fst (.snd (.snd .v1))) ρ₂ ctx P rfl rfl
-    have hBk0 : (fsMultiHsGetBookAt (O := OO) (.fst .v1) .v0).eval ρ₂ =
-        (bk.sCorr, bk.fsCount, bk.fsTrans) :=
-      fsMultiHsGetBookAt_eval (.fst .v1) .v0 ρ₂ h rfl
+    have hSafe := cSafeChE_eval vpMEnc (O' := OO) (2 + Δcka)
+      (.fst (.snd .v1)) (.fst (.snd (.snd .v1))) ρ₂ ctx P rfl rfl
+    have hBk0 := fsMultiHsGetBookAt_eval (.fst (O := OO) .v1) .v0 ρ₂ h rfl
     have hCond : (Expr.and (.not (cSafeChE (2 + Δcka) (.fst (.snd (Expr.v1 (O := OO))))
         (.fst (.snd (.snd .v1))))) (.not (.fst (fsMultiHsGetBookAt (.fst .v1) .v0)))).eval ρ₂ =
         (!(ctx.safeCh (2 + Δcka) P) && !bk.sCorr) := by
-      rw [and_eval, not_eval, not_eval, hSafe, fst_eval, hBk0]
-    have hSetCt : ∀ {Γ''} (ρ' : Env Γ'') (h₁ : FSMultiState T RSt K I E) (ct : E)
-        (h1E : Expr OO Γ'' mHsTy) (sIdxE : Expr OO Γ'' .nat)
-        (hdrE' : Expr OO Γ'' hdrTy) (ctE : Expr OO Γ'' (.base .ct))
-        (hh1 : h1E.eval ρ' = hsMEnc h₁) (hsIdx : sIdxE.eval ρ' = sIdx)
-        (hhdr : hdrE'.eval ρ' = hdr) (hct : ctE.eval ρ' = ct),
-        (fsMultiHsSetBookAt h1E sIdxE
-          (.pair (.fst (fsMultiHsGetBookAt h1E sIdxE))
-            (.pair (.add (.fst (.snd (fsMultiHsGetBookAt h1E sIdxE))) (.nat 1))
-              (.cons (.pair (.add (.fst (.snd (fsMultiHsGetBookAt h1E sIdxE))) (.nat 1))
-                (.pair hdrE' ctE))
-                (.snd (.snd (fsMultiHsGetBookAt h1E sIdxE))))))).eval ρ' =
-        hsMEnc { h₁ with book := Function.update h₁.book sIdx (some
-          { (h₁.book sIdx).getD {} with
-            fsCount := ((h₁.book sIdx).getD {}).fsCount + 1
-            fsTrans := (((h₁.book sIdx).getD {}).fsCount + 1, hdr, ct) ::
-              ((h₁.book sIdx).getD {}).fsTrans }) } := by
-      intro Γ'' ρ' h₁ ct h1E sIdxE hdrE' ctE hh1 hsIdx hhdr hct
-      have hBk1 := fsMultiHsGetBookAt_eval h1E sIdxE ρ' h₁ hh1
-      rw [hsIdx] at hBk1
-      have hSet := fsMultiHsSetBookAt_eval h1E sIdxE
-        (.pair (.fst (fsMultiHsGetBookAt h1E sIdxE))
-          (.pair (.add (.fst (.snd (fsMultiHsGetBookAt h1E sIdxE))) (.nat 1))
-            (.cons (.pair (.add (.fst (.snd (fsMultiHsGetBookAt h1E sIdxE))) (.nat 1))
-              (.pair hdrE' ctE))
-              (.snd (.snd (fsMultiHsGetBookAt h1E sIdxE)))))) ρ' h₁ hh1
-        (sc := ((h₁.book sIdx).getD {}).sCorr)
-        (cnt := ((h₁.book sIdx).getD {}).fsCount + 1)
-        (tr := (((h₁.book sIdx).getD {}).fsCount + 1, hdr, ct) :: ((h₁.book sIdx).getD {}).fsTrans)
-        (by simp only [Expr.eval, hBk1, hhdr, hct])
-      rw [hsIdx] at hSet
-      exact hSet
-    have hSendCore : ∀ {Γ''} (ρ' : Env Γ'') (h₁ : FSMultiState T RSt K I E)
-        (pairE' : Expr OO Γ'' (.opt (.prod (.base .msg) (.base .msg))))
-        (sIdxE0 : Expr OO Γ'' .nat) (hdrE0 : Expr OO Γ'' hdrTy) (mE0 : Expr OO Γ'' (.base .msg))
-        (sIdxE1 : Expr OO ((.prod (.base .msg) (.base .msg)) :: Γ'') .nat)
-        (hdrE1 : Expr OO ((.prod (.base .msg) (.base .msg)) :: Γ'') hdrTy)
-        (h1E2 : Expr OO ((.opt (.base .ct)) :: Γ'') mHsTy)
-        (h1E3 : Expr OO ((.base .ct) :: (.opt (.base .ct)) :: Γ'') mHsTy)
-        (sIdxE3 : Expr OO ((.base .ct) :: (.opt (.base .ct)) :: Γ'') .nat)
-        (hdrE3 : Expr OO ((.base .ct) :: (.opt (.base .ct)) :: Γ'') hdrTy)
-        (_hpair : pairE'.eval ρ' = pair) (_hs0 : sIdxE0.eval ρ' = sIdx)
-        (_hhdr0 : hdrE0.eval ρ' = hdr) (_hm0 : mE0.eval ρ' = m)
-        (_hs1 : ∀ p, sIdxE1.eval (.cons p ρ') = sIdx)
-        (_hhdr1 : ∀ p, hdrE1.eval (.cons p ρ') = hdr)
-        (_hh2 : h1E2.eval (.cons none ρ') = hsMEnc h₁)
-        (_hh3 : ∀ ct, h1E3.eval (.cons ct (.cons (some ct) ρ')) = hsMEnc h₁)
-        (_hs3 : ∀ ct, sIdxE3.eval (.cons ct (.cons (some ct) ρ')) = sIdx)
-        (_hhdr3 : ∀ ct, hdrE3.eval (.cons ct (.cons (some ct) ρ')) = hdr),
+      rw [and_eval, not_eval, not_eval, hSafe, fst_eval, hBk0]; rfl
+    let mSendCore : HM MSpec FSM (Option ((SS ⊕ ℕ) × E)) := do
+      let e? ← match pair with
+        | some (m₀, m₁) => liftFSMulti sIdx (FSAEAD.challengeQuery (SenderState := SS) (ReceiverState := RS) hdr m₀ m₁)
+        | none => liftFSMulti sIdx (FSAEAD.transmitQuery (SenderState := SS) (ReceiverState := RS) hdr m)
+      match e? with
+      | none => return none
+      | some e =>
+        modify fun (s : FSM) =>
+          let b := (s.book sIdx).getD {}; let cnt' := b.fsCount + 1
+          { s with book := Function.update s.book sIdx (some { b with fsCount := cnt', fsTrans := (cnt', hdr, e) :: b.fsTrans }) }
+        return some (.inr sIdx, e)
+    have hSendCore : ∀ {Γ''} (ρ' : Env Γ'') (h₁ : FSM)
+        (pairE' : Ex Γ'' (.opt (.prod (.base .msg) (.base .msg))))
+        (sIdxE0 : Ex Γ'' .nat) (hdrE0 : Ex Γ'' hdrTy) (mE0 : Ex Γ'' (.base .msg))
+        (sIdxE1 : Ex ((.prod (.base .msg) (.base .msg)) :: Γ'') .nat)
+        (hdrE1 : Ex ((.prod (.base .msg) (.base .msg)) :: Γ'') hdrTy)
+        (h1E2 : Ex ((.opt (.base .ct)) :: Γ'') mHsTy)
+        (h1E3 : Ex ((.base .ct) :: (.opt (.base .ct)) :: Γ'') mHsTy)
+        (sIdxE3 : Ex ((.base .ct) :: (.opt (.base .ct)) :: Γ'') .nat)
+        (hdrE3 : Ex ((.base .ct) :: (.opt (.base .ct)) :: Γ'') hdrTy),
+        pairE'.eval ρ' = pair → sIdxE0.eval ρ' = sIdx → hdrE0.eval ρ' = hdr → mE0.eval ρ' = m →
+        (∀ p, sIdxE1.eval (.cons p ρ') = sIdx) → (∀ p, hdrE1.eval (.cons p ρ') = hdr) →
+        h1E2.eval (.cons none ρ') = hsMEnc h₁ →
+        (∀ ct, h1E3.eval (.cons ct (.cons (some ct) ρ')) = hsMEnc h₁) →
+        (∀ ct, sIdxE3.eval (.cons ct (.cons (some ct) ρ')) = sIdx) →
+        (∀ ct, hdrE3.eval (.cons ct (.cons (some ct) ρ')) = hdr) →
         (Comp.bind (O := OO) (I := IIM)
           (.caseOpt pairE'
             (@Comp.query _ _ _ OO IIM _ FSHdrTag.tr (.pair sIdxE0 (.pair hdrE0 mE0)))
             (@Comp.query _ _ _ OO IIM _ FSHdrTag.ch (.pair sIdxE1 (.pair hdrE1 .v0))))
-          (.caseOpt .v0
-            (.ret (.pair .none h1E2))
+          (.caseOpt .v0 (.ret (.pair .none h1E2))
             (.ret (.pair (.some (.pair (Expr.inr (t := .base CKASort.ss) sIdxE3) .v0))
               (fsMultiHsSetBookAt h1E3 sIdxE3
                 (.pair (.fst (fsMultiHsGetBookAt h1E3 sIdxE3))
@@ -8571,131 +5082,34 @@ private theorem fsMultiFsSendC_eval [DecidableEq T] [DecidableEq I] [DecidableEq
                     (.cons (.pair (.add (.fst (.snd (fsMultiHsGetBookAt h1E3 sIdxE3))) (.nat 1))
                       (.pair hdrE3 .v0))
                       (.snd (.snd (fsMultiHsGetBookAt h1E3 sIdxE3))))))))))).eval ρ' =
-        Prod.map id hsMEnc <$>
-          ((do
-              let e? ← match pair with
-                | some (m₀, m₁) =>
-                  liftFSMulti sIdx (FSAEAD.challengeQuery (SenderState := SS) (ReceiverState := RS)
-                    hdr m₀ m₁)
-                | none =>
-                  liftFSMulti sIdx (FSAEAD.transmitQuery (SenderState := SS) (ReceiverState := RS)
-                    hdr m)
-              match e? with
-              | none => return none
-              | some e =>
-                modify fun (s : FSMultiState T RSt K I E) =>
-                  let b := (s.book sIdx).getD {}
-                  let cnt' := b.fsCount + 1
-                  let b' : FSMultiBook T E := { b with fsCount := cnt', fsTrans := (cnt', hdr, e) :: b.fsTrans }
-                  { s with book := Function.update s.book sIdx (some b') }
-                return some (.inr sIdx, e) :
-            HM (FSMultiSpec SS RS T M E) (FSMultiState T RSt K I E)
-              (Option ((SS ⊕ ℕ) × E))).run h₁) := by
+        Prod.map id hsMEnc <$> mSendCore.run h₁ := by
       intro Γ'' ρ' h₁ pairE' sIdxE0 hdrE0 mE0 sIdxE1 hdrE1 h1E2 h1E3 sIdxE3 hdrE3
         hpair hs0 hhdr0 hm0 hs1 hhdr1 hh2 hh3 hs3 hhdr3
-      rw [eval_bind]
-      have hQ : (Comp.caseOpt (O := OO) (I := IIM) pairE'
-            (@Comp.query _ _ _ OO IIM _ FSHdrTag.tr (.pair sIdxE0 (.pair hdrE0 mE0)))
-            (@Comp.query _ _ _ OO IIM _ FSHdrTag.ch (.pair sIdxE1 (.pair hdrE1 .v0)))).eval ρ' =
-          (match pair with
-            | some (m₀, m₁) => liftFSMultiRaw sIdx (FSAEAD.challengeQuery (SenderState := SS) (ReceiverState := RS) hdr m₀ m₁)
-            | none => liftFSMultiRaw sIdx (FSAEAD.transmitQuery (SenderState := SS) (ReceiverState := RS) hdr m)) := by
-        rcases pair with _ | ⟨m₀, m₁⟩
-        · rw [eval_caseOpt_none hpair, query_fsMulti_tr_eval]
-          simp [Expr.eval, hs0, hhdr0, hm0]
-        · rw [eval_caseOpt_some hpair, query_fsMulti_ch_eval]
-          simp [Expr.eval, Expr.v0, hs1, hhdr1]
-      have hLiftR : ∀ {α : Type} (q : FSAEAD.AdversaryComp SS RS (Header T) M E α)
-          (k : α → HM (FSMultiSpec SS RS T M E) (FSMultiState T RSt K I E) (Option ((SS ⊕ ℕ) × E))),
-          Prod.map id hsMEnc <$> (do let x ← liftFSMulti sIdx q; k x).run h₁ =
-          (liftFSMultiRaw sIdx q >>= fun x => Prod.map id hsMEnc <$> (k x).run h₁) := by
-        intro α q k; simp [liftFSMulti_eq, StateT.run_bind, StateT.run_lift, map_bind]
-      rw [hQ]
-      have hSplit :
-          Prod.map id hsMEnc <$>
-            ((do let e? ← match pair with
-                   | some (m₀, m₁) => liftFSMulti sIdx (FSAEAD.challengeQuery (SenderState := SS) (ReceiverState := RS) hdr m₀ m₁)
-                   | none => liftFSMulti sIdx (FSAEAD.transmitQuery (SenderState := SS) (ReceiverState := RS) hdr m)
-                 match e? with
-                 | none => return none
-                 | some e => do
-                   modify fun (s : FSMultiState T RSt K I E) =>
-                     let b := (s.book sIdx).getD {}
-                     let cnt' := b.fsCount + 1
-                     let b' : FSMultiBook T E := { b with fsCount := cnt', fsTrans := (cnt', hdr, e) :: b.fsTrans }
-                     { s with book := Function.update s.book sIdx (some b') }
-                   return some ((.inr sIdx : SS ⊕ ℕ), e) :
-              HM (FSMultiSpec SS RS T M E) (FSMultiState T RSt K I E) (Option ((SS ⊕ ℕ) × E))).run h₁) =
-          ((match pair with
-            | some (m₀, m₁) => liftFSMultiRaw sIdx (FSAEAD.challengeQuery (SenderState := SS) (ReceiverState := RS) hdr m₀ m₁)
-            | none => liftFSMultiRaw sIdx (FSAEAD.transmitQuery (SenderState := SS) (ReceiverState := RS) hdr m)) >>=
-            fun e? => Prod.map id hsMEnc <$>
-              ((match e? with
-                | none => pure none
-                | some e => do
-                  modify fun (s : FSMultiState T RSt K I E) =>
-                    let b := (s.book sIdx).getD {}
-                    let cnt' := b.fsCount + 1
-                    let b' : FSMultiBook T E := { b with fsCount := cnt', fsTrans := (cnt', hdr, e) :: b.fsTrans }
-                    { s with book := Function.update s.book sIdx (some b') }
-                  pure (some ((.inr sIdx : SS ⊕ ℕ), e)) :
-                HM (FSMultiSpec SS RS T M E) (FSMultiState T RSt K I E) (Option ((SS ⊕ ℕ) × E))).run h₁)) := by
-        rcases pair with _ | ⟨m₀, m₁⟩ <;> exact hLiftR _ _
-      rw [hSplit]
-      refine congrArg₂ Bind.bind (by rcases pair with _ | ⟨m₀, m₁⟩ <;> rfl) (funext fun e? => ?_)
-      rcases e? with _ | ct
-      · rw [eval_caseOpt_none rfl, eval_ret, pair_eval, hh2]
-        simp [StateT.run_pure, Prod.map, Expr.eval]
-      · rw [eval_caseOpt_some rfl, eval_ret, pair_eval,
-          hSetCt _ h₁ ct h1E3 sIdxE3 hdrE3 .v0 (hh3 ct) (hs3 ct) (hhdr3 ct) rfl]
-        simp [StateT.run_modify, Prod.map, Expr.eval, Expr.v0, hs3]
+      rw [eval_bind]; dsimp only [mSendCore]
+      rcases pair with _ | ⟨m₀, m₁⟩ <;>
+      ( first | (rw [eval_caseOpt_none hpair, query_fsMulti_tr_eval]; simp only [Expr.eval, hs0, hhdr0, hm0])
+              | (rw [eval_caseOpt_some hpair, query_fsMulti_ch_eval]; simp only [Expr.eval, Expr.v0, hs1, hhdr1])
+        simp only [liftFSMulti_eq, StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind, map_bind]
+        refine bind_congr fun e? => ?_
+        rcases e? with _ | ct
+        · rw [eval_caseOpt_none rfl, eval_ret, pair_eval, hh2]
+          simp [StateT.run_pure, Prod.map, Expr.eval]
+        · rw [eval_caseOpt_some rfl, eval_ret, pair_eval]
+          have hBk1 := fsMultiHsGetBookAt_eval h1E3 sIdxE3 _ h₁ (hh3 ct)
+          rw [hs3 ct] at hBk1
+          rw [fsMultiHsSetBookAt_eval h1E3 sIdxE3 _ _ h₁ (hh3 ct)
+            (sc := ((h₁.book sIdx).getD {}).sCorr) (cnt := ((h₁.book sIdx).getD {}).fsCount + 1)
+            (tr := (((h₁.book sIdx).getD {}).fsCount + 1, hdr, ct) :: ((h₁.book sIdx).getD {}).fsTrans)
+            (by rw [pair_eval, pair_eval, fst_eval, hBk1]; simp [Expr.eval, Expr.v0, hBk1, hhdr3 ct])]
+          rw [hs3 ct]; simp [StateT.run_modify, Prod.map, Expr.eval, Expr.v0, hs3])
     cases la
     · simp only [Bool.false_eq_true, ↓reduceIte]
       rw [eval_bind_ret, h0, eval_caseSum_inr rfl, eval_bind, eval_ite, hCond]
       simp only [StateT.run_bind, StateT.run_get, pure_bind]
-      have hSendTrue : ∀ (h₁ : FSMultiState T RSt K I E),
-          (Comp.ite (O := OO) (I := IIM) (.not (.fst .v0))
-            (.ret (.pair .none (.snd .v0)))
-            (.bind
-              (.caseOpt (.snd (.snd (.snd (.snd (.snd (.snd .v2))))))
-                (@Comp.query _ _ _ OO IIM _ FSHdrTag.tr
-                  (.pair .v1 (.pair (.fst (.snd (.snd (.snd (.snd .v2)))))
-                    (.fst (.snd (.snd (.snd (.snd (.snd .v2)))))))))
-                (@Comp.query _ _ _ OO IIM _ FSHdrTag.ch
-                  (.pair .v2 (.pair (.fst (.snd (.snd (.snd (.snd .v3))))) .v0))))
-              (.caseOpt .v0
-                (.ret (.pair .none (.snd .v1)))
-                (.ret (.pair (.some (.pair (Expr.inr (t := .base CKASort.ss) .v3) .v0))
-                  (fsMultiHsSetBookAt (.snd .v2) .v3
-                    (.pair (.fst (fsMultiHsGetBookAt (.snd .v2) .v3))
-                      (.pair (.add (.fst (.snd (fsMultiHsGetBookAt (.snd .v2) .v3))) (.nat 1))
-                        (.cons (.pair (.add (.fst (.snd (fsMultiHsGetBookAt (.snd .v2) .v3))) (.nat 1))
-                          (.pair (.fst (.snd (.snd (.snd (.snd .v4))))) .v0))
-                          (.snd (.snd (fsMultiHsGetBookAt (.snd .v2) .v3)))))))))))).eval
-            (Env.cons (t := .prod .bool mHsTy) (true, hsMEnc h₁) ρ₂) =
-          Prod.map id hsMEnc <$>
-            ((do
-              let e? ← match pair with
-                | some (m₀, m₁) =>
-                  liftFSMulti sIdx (FSAEAD.challengeQuery (SenderState := SS) (ReceiverState := RS) hdr m₀ m₁)
-                | none =>
-                  liftFSMulti sIdx (FSAEAD.transmitQuery (SenderState := SS) (ReceiverState := RS) hdr m)
-              match e? with
-              | none => return none
-              | some e => do
-                modify fun (s : FSMultiState T RSt K I E) =>
-                  let b := (s.book sIdx).getD {}
-                  let cnt' := b.fsCount + 1
-                  let b' : FSMultiBook T E := { b with fsCount := cnt', fsTrans := (cnt', hdr, e) :: b.fsTrans }
-                  { s with book := Function.update s.book sIdx (some b') }
-                return some (.inr sIdx, e) :
-            HM (FSMultiSpec SS RS T M E) (FSMultiState T RSt K I E)
-              (Option ((SS ⊕ ℕ) × E))).run h₁) := by
-        intro h₁
-        rw [eval_ite]
-        have hNotOk : (Expr.not (.fst (Expr.v0 (O := OO)))).eval
-            (Env.cons (t := .prod .bool mHsTy) (true, hsMEnc h₁) ρ₂) = false := rfl
-        rw [hNotOk]
+      generalize hcRest : Comp.ite (O := OO) (I := IIM) (.not (.fst .v0)) (.ret (.pair .none (.snd .v0))) _ = cRest
+      have hSendTrue : ∀ (h₁ : FSM), cRest.eval (.cons (true, hsMEnc h₁) ρ₂) =
+          Prod.map id hsMEnc <$> mSendCore.run h₁ := fun h₁ => by
+        rw [← hcRest, eval_ite]; change (if false = true then _ else _) = _
         simp only [Bool.false_eq_true, ↓reduceIte]
         exact hSendCore _ h₁ _ _ _ _ _ _ _ _ _ _ rfl rfl rfl rfl (fun _ => rfl) (fun _ => rfl)
           rfl (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
@@ -8705,330 +5119,180 @@ private theorem fsMultiFsSendC_eval [DecidableEq T] [DecidableEq I] [DecidableEq
           StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind, map_bind, Expr.eval, Expr.v0]
         refine bind_congr fun cs? => ?_
         rcases cs? with _ | ss'
-        · rw [eval_caseOpt_none rfl, eval_ret, pure_bind]
-          simp [Comp.eval, StateT.run_pure, Prod.map, Expr.eval, Expr.v2]
+        · rw [eval_caseOpt_none rfl, eval_ret, pure_bind, ← hcRest, eval_ite]
+          change (if true = true then _ else _) = _; simp only [↓reduceIte, eval_ret]; rfl
         · rw [eval_caseOpt_some rfl, eval_ret, pure_bind]
-          simp only [StateT.run_bind, StateT.run_modify, pure_bind,
-            Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-          set ρ_cs := Env.cons (t := .base CKASort.ss) ss'
-            (Env.cons (t := .opt (.base CKASort.ss)) (some ss') ρ₂)
+          simp only [StateT.run_bind, StateT.run_modify, pure_bind, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+          set ρ_cs := Env.cons (t := .base CKASort.ss) ss' (.cons (t := .opt (.base CKASort.ss)) (some ss') ρ₂)
           have hBkCs := fsMultiHsGetBookAt_eval (.fst (Expr.v3 (O := OO))) .v2 ρ_cs h rfl
-          have hIdxCs : (Expr.v2 (O := OO)).eval ρ_cs = sIdx := rfl
-          rw [hIdxCs] at hBkCs
-          have hSetCs := fsMultiHsSetBookAt_eval (.fst (Expr.v3 (O := OO))) .v2
-            (.pair (.bool true)
-              (.pair (.fst (.snd (fsMultiHsGetBookAt (.fst .v3) .v2)))
-                (.snd (.snd (fsMultiHsGetBookAt (.fst .v3) .v2))))) ρ_cs h rfl
-            (sc := true) (cnt := bk.fsCount) (tr := bk.fsTrans)
-            (by simp only [Expr.eval, hBkCs]; rfl)
-          let h' : FSMultiState T RSt K I E :=
-            { h with book := Function.update h.book sIdx (some { bk with sCorr := true }) }
-          have hPairCs : (Expr.pair (O := OO) (.bool true)
-              (fsMultiHsSetBookAt (.fst .v3) .v2
-                (.pair (.bool true)
-                  (.pair (.fst (.snd (fsMultiHsGetBookAt (.fst .v3) .v2)))
-                    (.snd (.snd (fsMultiHsGetBookAt (.fst .v3) .v2))))))).eval ρ_cs =
-              (true, hsMEnc h') := by rw [pair_eval, hSetCs]; rfl
-          rw [hPairCs]
+          let h' : FSM := { h with book := Function.update h.book sIdx (some { bk with sCorr := true }) }
+          rw [show (Expr.pair (O := OO) (.bool true) _).eval ρ_cs = (true, hsMEnc h') by
+            rw [pair_eval, fsMultiHsSetBookAt_eval (.fst (Expr.v3 (O := OO))) .v2 _ ρ_cs h rfl
+              (sc := true) (cnt := bk.fsCount) (tr := bk.fsTrans) (by simp only [Expr.eval, hBkCs]; rfl)]; rfl]
           exact hSendTrue h'
-      · simp only [hc, Bool.false_eq_true, ↓reduceIte, eval_ret, pure_bind]
-        have hPair0 : (Expr.pair (O := OO) (.bool true) (.fst .v1)).eval ρ₂ = (true, hsMEnc h) := rfl
-        rw [hPair0]
-        exact hSendTrue h
+      · simp only [hc, Bool.false_eq_true, ↓reduceIte, eval_ret, pure_bind]; exact hSendTrue h
     · simp only [↓reduceIte]
       rw [eval_bind_ret, h0, eval_caseSum_inr rfl, eval_ite, hCond]
-      simp only [StateT.run_bind, StateT.run_get, pure_bind]
-      dsimp only [bk]
+      simp only [StateT.run_bind, StateT.run_get, pure_bind]; dsimp only [bk]
       by_cases hc : (!(ctx.safeCh (2 + Δcka) P) && !((h.book sIdx).getD {}).sCorr) = true
-      · simp only [hc, ↓reduceIte, eval_ret, pair_eval]
-        rfl
+      · simp only [hc, ↓reduceIte, eval_ret, pair_eval]; rfl
       · simp only [hc, Bool.false_eq_true, ↓reduceIte, Bool.not_true]
         exact hSendCore ρ₂ h _ _ _ _ _ _ _ _ _ _ rfl rfl rfl rfl (fun _ => rfl) (fun _ => rfl)
           rfl (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
 
-private theorem fsMultiFsRecv_inr_state_post
-    [DecidableEq T] [DecidableEq I] [DecidableEq E]
+private theorem fsMultiFsRecv_inr_state_post [DecidableEq T] [DecidableEq I] [DecidableEq E]
     [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (Δcka : ℕ) (mo : Mode) (gMain la : Bool)
-    (ctx : Ctx Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ) M E) (P : Party) (t0 : ℕ)
-    (sIdx : ℕ) (hdr : Header T) (e : E) (rec_ : Option (Record M (Header T × E)))
-    (h : FSMultiState T RSt K I E)
-    {res : Option (Option ((RS ⊕ ℕ) × ℕ × M)) × FSMultiState T RSt K I E}
+    (cka : CKAS) (prng : PRNGS) (fs : FSS) (Δcka : ℕ) (mo : Mode) (gMain la : Bool)
+    (ctx : CtxM) (P : Party) (t0 sIdx : ℕ) (hdr : Header T) (e : E)
+    (rec_ : Option (Record M (Header T × E))) (h : FSM)
+    {res : Option (Option ((RS ⊕ ℕ) × ℕ × M)) × FSM}
     (hmem : res ∈ support
       (((hooksFSMulti cka prng fs Δcka mo gMain la).fsRecv ctx P t0 (.inr sIdx) hdr e rec_).run h)) :
-    res.2.table = h.table ∧
-    res.2.sessions = h.sessions ∧
+    res.2.table = h.table ∧ res.2.sessions = h.sessions ∧
     ∀ j, ((res.2.book j).getD {}).fsTrans.length ≤ ((h.book j).getD {}).fsTrans.length := by
   rcases res with ⟨out, h'⟩
-  have hTail : ∀ (la' : Bool) (matched : Option (ℕ × Header T × E)) (h1 : FSMultiState T RSt K I E),
+  unfold hooksFSMulti at hmem; dsimp only at hmem
+  simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
+  set matched : Option (ℕ × Header T × E) := ((h.book sIdx).getD {}).fsTrans.find? (fun x => x.2 == (hdr, e))
+  have hAfterOk : ∀ (h1 : FSM),
       (h1.table = h.table ∧ h1.sessions = h.sessions ∧
         ∀ j, ((h1.book j).getD {}).fsTrans.length ≤ ((h.book j).getD {}).fsTrans.length) →
       (out, h') ∈ support ((do
         let qres ← if matched.isSome then
             liftFSMulti sIdx (FSAEAD.deliverQuery (SenderState := SS) (ReceiverState := RS) hdr e)
-          else
-            liftFSMulti sIdx (FSAEAD.injectQuery (SenderState := SS) (ReceiverState := RS) hdr e)
+          else liftFSMulti sIdx (FSAEAD.injectQuery (SenderState := SS) (ReceiverState := RS) hdr e)
         match qres with
         | none => return none
         | some .rejected => return some none
         | some (.accepted i mo') =>
           let s1 ← get
           let bk1 := (s1.book sIdx).getD {}
-          if la' && matched.isNone && (!bk1.sCorr) && bk1.fsCount < i then
-            modify fun (s : FSMultiState T RSt K I E) => { s with lfWin := true }
-            return none
+          if la && matched.isNone && (!bk1.sCorr) && bk1.fsCount < i then
+            modify fun (s : FSM) => { s with lfWin := true }; return none
           else
             let drop := (matched.map (·.1)).getD i
-            modify fun (s : FSMultiState T RSt K I E) =>
+            modify fun (s : FSM) =>
               let b := (s.book sIdx).getD {}
-              let b' : FSMultiBook T E := { b with fsTrans := b.fsTrans.filter (·.1 != drop) }
-              { s with book := Function.update s.book sIdx (some b') }
+              { s with book := Function.update s.book sIdx (some { b with fsTrans := b.fsTrans.filter (·.1 != drop) }) }
             match mo', rec_ with
             | some m, _ => return some (some ((Sum.inr sIdx : RS ⊕ ℕ), i, m))
             | none, some r => return some (some ((Sum.inr sIdx : RS ⊕ ℕ), i, r.msg))
-            | none, none => return none :
-          HM (FSMultiSpec SS RS T M E) (FSMultiState T RSt K I E) _).run h1) →
+            | none, none => return none : HM MSpec FSM _).run h1) →
       h'.table = h.table ∧ h'.sessions = h.sessions ∧
         ∀ j, ((h'.book j).getD {}).fsTrans.length ≤ ((h.book j).getD {}).fsTrans.length := by
-    intro la' matched h1 hStep1 hm
-    have hAfterRes : ∀ (qres : Option (FSAEAD.ReceiveResult M)),
-        (out, h') ∈ support ((match qres with
-          | none => pure none
-          | some .rejected => pure (some none)
-          | some (.accepted i mo') => do
-            let s1 ← get
-            let bk1 := (s1.book sIdx).getD {}
-            if (la' && matched.isNone && (!bk1.sCorr) && decide (bk1.fsCount < i)) = true then
-              modify fun (s : FSMultiState T RSt K I E) => { s with lfWin := true }
-              pure none
-            else
-              let drop := (matched.map (·.1)).getD i
-              modify fun (s : FSMultiState T RSt K I E) =>
-                let b := (s.book sIdx).getD {}
-                let b' : FSMultiBook T E := { b with fsTrans := b.fsTrans.filter (·.1 != drop) }
-                { s with book := Function.update s.book sIdx (some b') }
-              match mo', rec_ with
-              | some m, _ => pure (some (some ((Sum.inr sIdx : RS ⊕ ℕ), i, m)))
-              | none, some r => pure (some (some ((Sum.inr sIdx : RS ⊕ ℕ), i, r.msg)))
-              | none, none => pure none :
-          HM (FSMultiSpec SS RS T M E) (FSMultiState T RSt K I E) _).run h1) →
-        h'.table = h.table ∧ h'.sessions = h.sessions ∧
-          ∀ j, ((h'.book j).getD {}).fsTrans.length ≤ ((h.book j).getD {}).fsTrans.length := by
-      intro qres hm2
-      rcases qres with _ | _ | ⟨i, mo'⟩
-      · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hm2
-        cases hm2; exact hStep1
-      · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hm2
-        cases hm2; exact hStep1
-      · simp only [StateT.run_bind, StateT.run_get, pure_bind] at hm2
-        split_ifs at hm2
-        · simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind,
-            support_pure, Set.mem_singleton_iff] at hm2
-          cases hm2; exact hStep1
-        · simp only [StateT.run_bind, StateT.run_modify, pure_bind] at hm2
-          have hBk : ∀ j,
-              (((Function.update h1.book sIdx (some
-                { (h1.book sIdx).getD {} with
-                  fsTrans := ((h1.book sIdx).getD {}).fsTrans.filter
-                    (·.1 != (matched.map (·.1)).getD i) })) j).getD {}).fsTrans.length ≤
-                ((h.book j).getD {}).fsTrans.length := by
-            intro j
-            by_cases hj : j = sIdx
-            · subst hj
-              simp only [Function.update_self, Option.getD_some]
-              exact (List.length_filter_le _ _).trans (hStep1.2.2 j)
-            · simp only [Function.update_of_ne hj]
-              exact hStep1.2.2 j
-          rcases mo' with _ | m <;> rcases rec_ with _ | r <;>
-            simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hm2 <;>
-            (cases hm2; exact ⟨hStep1.1, hStep1.2.1, hBk⟩)
+    intro h1 hStep1 hm
     split_ifs at hm <;>
-      (rw [StateT.run_bind, mem_support_bind_iff] at hm;
-       obtain ⟨⟨qres, h2⟩, hq, hm⟩ := hm;
-       simp only [liftFSMulti, StateT.run_lift, mem_support_bind_iff, support_pure,
-         Set.mem_singleton_iff] at hq;
-       obtain ⟨_, _, hEq⟩ := hq; cases hEq;
-       exact hAfterRes qres hm)
-  unfold hooksFSMulti at hmem
-  dsimp only at hmem
-  simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
-  set matched : Option (ℕ × Header T × E) :=
-    ((h.book sIdx).getD {}).fsTrans.find? (fun x => x.2 == (hdr, e))
-  cases la
-  · by_cases hCond : (matched.isNone && !(SM.healedBy ctx.tL (2 + Δcka) t0) && !((h.book sIdx).getD {}).sCorr) = true
-    · simp only [hCond, Bool.false_eq_true, ↓reduceIte] at hmem
-      rw [StateT.run_bind, mem_support_bind_iff] at hmem
-      obtain ⟨⟨ans, h0⟩, hans, hmem⟩ := hmem
-      simp only [liftFSMulti, StateT.run_lift, mem_support_bind_iff, support_pure,
-        Set.mem_singleton_iff] at hans
-      obtain ⟨_, _, hEq⟩ := hans; cases hEq
+    ( rw [StateT.run_bind, mem_support_bind_iff] at hm
+      obtain ⟨⟨qres, h0⟩, hq, hm⟩ := hm
+      simp only [liftFSMulti, StateT.run_lift, mem_support_bind_iff, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hq
+      obtain ⟨_, _, _, hh0⟩ := hq; subst h0
+      rcases qres with _ | _ | ⟨i, mo'⟩
+      · supp_norm; exact hStep1
+      · supp_norm; exact hStep1
+      · supp_norm; split_ifs at hm
+        · supp_norm; exact hStep1
+        · supp_norm
+          have hBk : ∀ j, (((Function.update h1.book sIdx (some { (h1.book sIdx).getD {} with
+                fsTrans := ((h1.book sIdx).getD {}).fsTrans.filter (·.1 != (matched.map (·.1)).getD i) })) j).getD {}).fsTrans.length ≤
+              ((h.book j).getD {}).fsTrans.length := fun j => by
+            by_cases hj : j = sIdx
+            · subst hj; simp only [Function.update_self, Option.getD_some]
+              exact (List.length_filter_le _ _).trans (hStep1.2.2 j)
+            · simp only [Function.update_of_ne hj]; exact hStep1.2.2 j
+          rcases mo' with _ | m <;> rcases rec_ with _ | r <;>
+            (supp_norm; exact ⟨hStep1.1, hStep1.2.1, hBk⟩))
+  by_cases hc : (matched.isNone && !(SM.healedBy ctx.tL (2 + Δcka) t0) && !((h.book sIdx).getD {}).sCorr) = true
+  · simp only [hc, ↓reduceIte] at hmem
+    cases la
+    · simp only [Bool.false_eq_true, ↓reduceIte, StateT.run_bind, mem_support_bind_iff] at hmem
+      obtain ⟨⟨ans, h0⟩, ha, hmem⟩ := hmem
+      simp only [liftFSMulti, StateT.run_lift, mem_support_bind_iff, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at ha
+      obtain ⟨_, _, _, hh0⟩ := ha; subst h0
       rcases ans with _ | _
-      · simp only [Bool.not_false, ↓reduceIte, StateT.run_pure, support_pure,
-          Set.mem_singleton_iff] at hmem
-        cases hmem; exact ⟨rfl, rfl, fun _ => le_rfl⟩
-      · simp only [StateT.run_bind, StateT.run_modify, pure_bind,
-          Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hmem
-        refine hTail false matched
-          { h with
-            book := Function.update h.book sIdx
-              (some { (h.book sIdx).getD {} with sCorr := true }) }
-          ⟨rfl, rfl, ?_⟩ hmem
-        intro j
-        by_cases hj : j = sIdx
-        · subst hj
-          simp only [Function.update_self, Option.getD_some]
-          exact le_rfl
-        · simp only [Function.update_of_ne hj]
-          exact le_rfl
-    · simp only [hCond, Bool.false_eq_true, ↓reduceIte, Bool.not_true] at hmem
-      exact hTail false matched h ⟨rfl, rfl, fun _ => le_rfl⟩ hmem
-  · by_cases hCond : (matched.isNone && !(SM.healedBy ctx.tL (2 + Δcka) t0) && !((h.book sIdx).getD {}).sCorr) = true
-    · simp only [hCond, ↓reduceIte, Bool.not_false, StateT.run_pure, support_pure,
-        Set.mem_singleton_iff] at hmem
-      cases hmem; exact ⟨rfl, rfl, fun _ => le_rfl⟩
-    · simp only [hCond, Bool.false_eq_true, ↓reduceIte, Bool.not_true] at hmem
-      exact hTail true matched h ⟨rfl, rfl, fun _ => le_rfl⟩ hmem
+      · supp_norm; intro _; exact le_rfl
+      · simp only [StateT.run_bind, StateT.run_modify, pure_bind, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hmem
+        let h1 : FSM := { h with book := Function.update h.book sIdx (some { (h.book sIdx).getD {} with sCorr := true }) }
+        refine hAfterOk h1 ⟨rfl, rfl, fun j => ?_⟩ hmem
+        by_cases hj : j = sIdx <;> simp [h1, hj]
+    · supp_norm; intro _; exact le_rfl
+  · simp only [hc, Bool.false_eq_true, ↓reduceIte, Bool.not_true] at hmem
+    exact hAfterOk h ⟨rfl, rfl, fun _ => le_rfl⟩ hmem
 
 private theorem fsMultiFsRecvC_eval [DecidableEq T] [DecidableEq I] [DecidableEq E]
     [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (heqT : eqT = (· == ·))
-    (heqE : eqE = (· == ·))
-    (L B Δcka : ℕ) (mo : Mode) (gMain la : Bool)
+    (cka : CKAS) (prng : PRNGS) (fs : FSS)
+    (heqT : eqT = (· == ·)) (heqE : eqE = (· == ·)) (L B Δcka : ℕ) (mo : Mode) (gMain la : Bool)
     (hFsRecvB : ∀ rs hdr e,
-      (fsReceive rs hdr e).map (fun (rs', i, m) => (rs', min i B, m)) =
-        fs.receive rs hdr e)
-    {Γ'} (hE : Expr OO Γ' mHsTy) (ctxE : Expr OO Γ' (cGsTy mVpTy))
-    (pE : Expr OO Γ' .bool) (tE : Expr OO Γ' .nat)
-    (rsvE : Expr OO Γ' (.sum (.base .rs) .nat)) (hdrE : Expr OO Γ' hdrTy)
-    (eE : Expr OO Γ' (.base .ct)) (recE : Expr OO Γ' (.opt cRecTy)) (ρ : Env Γ')
-    (h : FSMultiState T RSt K I E) (ctx : Ctx Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ) M E) (P : Party)
-    (rec_ : Option (Record M (Header T × E)))
-    (hHB : FSMultiHBoundedPost L h)
-    (hh : hE.eval ρ = hsMEnc h)
-    (hctx : ctxE.eval ρ = cGsEnc vpMEnc ctx)
-    (hrec : recE.eval ρ = rec_.map cRecEnc) :
-    (fsMultiFsRecvC (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-        (sampI := sampI) (sampK := sampK) L B la Δcka hE ctxE pE tE rsvE hdrE eE recE).eval ρ =
+      (fsReceive rs hdr e).map (fun (rs', i, m) => (rs', min i B, m)) = fs.receive rs hdr e)
+    {Γ'} (hE : Ex Γ' mHsTy) (ctxE : Ex Γ' (cGsTy mVpTy))
+    (pE : Ex Γ' .bool) (tE : Ex Γ' .nat)
+    (rsvE : Ex Γ' (.sum (.base .rs) .nat)) (hdrE : Ex Γ' hdrTy)
+    (eE : Ex Γ' (.base .ct)) (recE : Ex Γ' (.opt cRecTy)) (ρ : Env Γ')
+    (h : FSM) (ctx : CtxM) (P : Party) (rec_ : Option (Record M (Header T × E)))
+    (hHB : FSMultiHBoundedPost L h) (hh : hE.eval ρ = hsMEnc h)
+    (hctx : ctxE.eval ρ = cGsEnc vpMEnc ctx) (hrec : recE.eval ρ = rec_.map cRecEnc) :
+    (withSmps fsMultiFsRecvC L B la Δcka hE ctxE pE tE rsvE hdrE eE recE).eval ρ =
       Prod.map id hsMEnc <$>
         ((hooksFSMulti cka prng fs Δcka mo gMain la).fsRecv ctx P (tE.eval ρ)
-          (rsvE.eval ρ) (hdrE.eval ρ) (eE.eval ρ) rec_).run h ∧
-    ∀ res ∈ support (((hooksFSMulti cka prng fs Δcka mo gMain la).fsRecv ctx P (tE.eval ρ)
-        (rsvE.eval ρ) (hdrE.eval ρ) (eE.eval ρ) rec_).run h),
-      FSMultiHBoundedPost L res.2 := by
-  set t0 : ℕ := tE.eval ρ
-  set rsv : RS ⊕ ℕ := rsvE.eval ρ
-  set hdr : Header T := hdrE.eval ρ
-  set e : E := eE.eval ρ
-  have hPost : ∀ res ∈ support
-      (((hooksFSMulti cka prng fs Δcka mo gMain la).fsRecv ctx P t0 rsv hdr e rec_).run h),
-      FSMultiHBoundedPost L res.2 := by
-    intro res hmem
-    rcases rsv with rs | sIdx
-    · dsimp only [hooksFSMulti] at hmem
-      simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-      subst hmem; exact hHB
-    · have ⟨_, _, hLen⟩ := fsMultiFsRecv_inr_state_post cka prng fs Δcka mo gMain la
-        ctx P t0 sIdx hdr e rec_ h hmem
-      intro idx b' hb'
-      have hj := hLen idx
-      rw [hb', Option.getD_some] at hj
-      rcases hbk : h.book idx with _ | b0
-      · rw [hbk] at hj
-        change b'.fsTrans.length ≤ 0 at hj
-        omega
-      · rw [hbk, Option.getD_some] at hj
-        exact hj.trans (hHB idx b0 hbk)
-  refine ⟨?_, hPost⟩
-  have hCaseOpt : ∀ {Γ0 a b} (e0 : Expr OO Γ0 (.opt a))
-      (n0 : Expr OO Γ0 b) (s0 : Expr OO (a :: Γ0) b) (ρ0 : Env Γ0),
-      (Expr.caseOpt e0 n0 s0).eval ρ0 =
-        match e0.eval ρ0 with
-        | none => n0.eval ρ0
-        | some x => s0.eval (Env.cons x ρ0) := by
-    intro _ _ _ e0 _ _ ρ0
-    conv_lhs => unfold Expr.eval
-    cases e0.eval ρ0 <;> rfl
+          (rsvE.eval ρ) (hdrE.eval ρ) (eE.eval ρ) rec_).run h := by
+  set t0 : ℕ := tE.eval ρ; set rsv : RS ⊕ ℕ := rsvE.eval ρ
+  set hdr : Header T := hdrE.eval ρ; set e : E := eE.eval ρ
+  have hCaseOpt : ∀ {Γ0 a b} (e0 : Ex Γ0 (.opt a)) (n0 : Ex Γ0 b)
+      (s0 : Ex (a :: Γ0) b) (ρ0 : Env Γ0),
+      (Expr.caseOpt e0 n0 s0).eval ρ0 = match e0.eval ρ0 with | none => n0.eval ρ0 | some x => s0.eval (.cons x ρ0) :=
+    fun e0 _ _ ρ0 => by (conv_lhs => unfold Expr.eval); cases e0.eval ρ0 <;> rfl
   have hRunIfLift : ∀ {α β : Type} (sIdx : ℕ) (c : Bool)
-      (q1 q2 : FSAEAD.AdversaryComp SS RS (Header T) M E α)
-      (k : α → HM (FSMultiSpec SS RS T M E) (FSMultiState T RSt K I E) β)
-      (s0 : FSMultiState T RSt K I E),
+      (q1 q2 : FSAEAD.AdversaryComp SS RS (Header T) M E α) (k : α → HM MSpec FSM β) (s0 : FSM),
       Prod.map id hsMEnc <$>
-        (if c then do let res ← liftFSMulti sIdx q1; k res
-         else do let res ← liftFSMulti sIdx q2; k res).run s0 =
+        (if c then do let res ← liftFSMulti sIdx q1; k res else do let res ← liftFSMulti sIdx q2; k res).run s0 =
       ((if c then liftFSMultiRaw sIdx q1 else liftFSMultiRaw sIdx q2) >>=
-        fun res => Prod.map id hsMEnc <$> (k res).run s0) := by
-    intro α β sIdx c q1 q2 k s0
-    cases c <;>
-      simp [liftFSMulti_eq, StateT.run_bind, StateT.run_lift, map_bind]
-  unfold fsMultiFsRecvC hooksFSMulti
-  dsimp only
+        fun res => Prod.map id hsMEnc <$> (k res).run s0) :=
+    fun _ c _ _ _ _ => by cases c <;> simp [liftFSMulti_eq, StateT.run_bind, StateT.run_lift, map_bind]
+  unfold fsMultiFsRecvC hooksFSMulti; dsimp only
   have h0 : (Expr.pair hE (.pair ctxE (.pair tE (.pair rsvE (.pair hdrE (.pair eE recE)))))).eval ρ =
       (hsMEnc h, cGsEnc vpMEnc ctx, t0, rsv, hdr, e, rec_.map cRecEnc) := by
     simp [Expr.eval, hh, hctx, hrec, t0, rsv, hdr, e]
-  set ρ₁ := Env.cons
-    (t := .prod mHsTy (.prod (cGsTy mVpTy) (.prod .nat (.prod (.sum (.base CKASort.rs) .nat)
-      (.prod hdrTy (.prod (.base CKASort.ct) (.opt cRecTy)))))))
-    (hsMEnc h, cGsEnc vpMEnc ctx, t0, rsv, hdr, e, rec_.map cRecEnc) ρ
+  set ρ₁ := Env.cons (t := .prod mHsTy (.prod (cGsTy mVpTy) (.prod .nat (.prod (.sum (.base CKASort.rs) .nat) (.prod hdrTy (.prod (.base CKASort.ct) (.opt cRecTy))))))) (hsMEnc h, cGsEnc vpMEnc ctx, t0, rsv, hdr, e, rec_.map cRecEnc) ρ
   rcases rsv with rs | sIdx
   · cases la <;>
       (simp only [Bool.false_eq_true, ↓reduceIte]
        rw [eval_bind_ret, h0, eval_caseSum_inl rfl]
-       have hOp : (Expr.op (O := OO) (CKAOp.fsReceive B)
-           (.pair .v0
-             (.pair (.fst (.snd (.snd (.snd (.snd .v1)))))
-               (.fst (.snd (.snd (.snd (.snd (.snd .v1))))))))).eval
-           (Env.cons (t := .base CKASort.rs) rs ρ₁) = fs.receive rs hdr e := by
-         simp only [ρ₁, prngOps, ckaOps, Expr.eval, Expr.v0, Expr.v1,
-           Env.get_cons_zero, Env.get_cons_succ]
-         exact hFsRecvB rs hdr e
+       have hOp : (opE (CKAOp.fsReceive B)
+           (.pair .v0 (.pair (.fst (.snd (.snd (.snd (.snd .v1)))))
+             (.fst (.snd (.snd (.snd (.snd (.snd .v1))))))))).eval (.cons rs ρ₁) = fs.receive rs hdr e := by
+         simpa only [ρ₁, prngOps, ckaOps, Expr.eval, Expr.v0, Expr.v1,
+           Env.get_cons_zero, Env.get_cons_succ] using hFsRecvB rs hdr e
        rcases hrc : fs.receive rs hdr e with _ | ⟨rs', i, m⟩
-       · rw [eval_caseOpt_none (hOp.trans hrc), eval_ret]
-         simp [ρ₁, StateT.run_pure, Prod.map, Expr.eval, Expr.v1]
-       · rw [eval_caseOpt_some (hOp.trans hrc), eval_ret]
-         simp [ρ₁, StateT.run_pure, Prod.map, Expr.eval, Expr.v0, Expr.v2])
+       · rw [eval_caseOpt_none (hOp.trans hrc), eval_ret]; simp [ρ₁, StateT.run_pure, Prod.map, Expr.eval, Expr.v1]
+       · rw [eval_caseOpt_some (hOp.trans hrc), eval_ret]; simp [ρ₁, StateT.run_pure, Prod.map, Expr.eval, Expr.v0, Expr.v2])
   · set ρ₂ := Env.cons (t := .nat) sIdx ρ₁
     set bk := (h.book sIdx).getD {}
     have hBkL : bk.fsTrans.length ≤ L := by
-      dsimp only [bk]
-      rcases hbk : h.book sIdx with _ | b
+      dsimp only [bk]; rcases hbk : h.book sIdx with _ | b
       · simp
       · exact hHB sIdx b hbk
-    have hBk0 : (fsMultiHsGetBookAt (O := OO) (.fst .v1) .v0).eval ρ₂ =
-        (bk.sCorr, bk.fsCount, bk.fsTrans) :=
-      fsMultiHsGetBookAt_eval (.fst .v1) .v0 ρ₂ h rfl
+    have hBk0 := fsMultiHsGetBookAt_eval (.fst (O := OO) .v1) .v0 ρ₂ h rfl
     set matched := bk.fsTrans.find? (fun x => x.2 == (hdr, e))
-    have hFindAt : ∀ {Γ''} (ρ' : Env Γ'') (h0E : Expr OO Γ'' mHsTy) (sIdxE : Expr OO Γ'' .nat)
-        (hcE : Expr OO Γ'' hdrCtTy),
+    have hFindAt : ∀ {Γ''} (ρ' : Env Γ'') (h0E : Ex Γ'' mHsTy) (sIdxE : Ex Γ'' .nat)
+        (hcE : Ex Γ'' hdrCtTy),
         h0E.eval ρ' = hsMEnc h → sIdxE.eval ρ' = sIdx → hcE.eval ρ' = (hdr, e) →
-        (fsTransFindE L (.snd (.snd (fsMultiHsGetBookAt (O := OO) h0E sIdxE))) hcE).eval ρ' =
-          matched := by
-      intro Γ'' ρ' h0E sIdxE hcE hh0 hsIdx hhc
-      have hBk' := fsMultiHsGetBookAt_eval h0E sIdxE ρ' h hh0
-      rw [hsIdx] at hBk'
-      rw [fsTransFindE_eval heqT heqE L _ _ ρ' (by rw [snd_eval, snd_eval, hBk']; exact hBkL),
-        snd_eval, snd_eval, hBk', hhc]
+        (fsTransFindE L (.snd (.snd (fsMultiHsGetBookAt (O := OO) h0E sIdxE))) hcE).eval ρ' = matched :=
+      fun ρ' h0E sIdxE hcE hh0 hsIdx hhc => by
+        have hBk' := fsMultiHsGetBookAt_eval h0E sIdxE ρ' h hh0; rw [hsIdx] at hBk'
+        rw [fsTransFindE_eval heqT heqE L _ _ ρ' (by rw [snd_eval, snd_eval, hBk']; exact hBkL),
+          snd_eval, snd_eval, hBk', hhc]
     have hFind0 := hFindAt ρ₂ (.fst .v1) .v0
-      (.pair (.fst (.snd (.snd (.snd (.snd .v1))))) (.fst (.snd (.snd (.snd (.snd (.snd .v1)))))))
-      rfl rfl rfl
+      (.pair (.fst (.snd (.snd (.snd (.snd .v1))))) (.fst (.snd (.snd (.snd (.snd (.snd .v1))))))) rfl rfl rfl
     have hCond : (Expr.and (O := OO)
-        (.not (_root_.CryptoGames.SM.healedByE (cGsTL (.fst (.snd .v1))) (2 + Δcka)
-          (.fst (.snd (.snd .v1)))))
+        (.not (_root_.CryptoGames.SM.healedByE (cGsTL (.fst (.snd .v1))) (2 + Δcka) (.fst (.snd (.snd .v1)))))
         (.not (.fst (fsMultiHsGetBookAt (.fst .v1) .v0)))).eval ρ₂ =
         (!SM.healedBy ctx.tL (2 + Δcka) t0 && !bk.sCorr) := by
-      have hTL0 : (cGsTL (O' := OO) (.fst (.snd .v1))).eval ρ₂ = ctx.tL := rfl
-      have hT0 : (Expr.fst (.snd (.snd (Expr.v1 (O := OO))))).eval ρ₂ = t0 := rfl
-      rw [and_eval, not_eval, not_eval, _root_.CryptoGames.SM.healedByE_eval, hTL0, hT0,
-        fst_eval, hBk0]
-    have hRecvQ : ∀ {Γ''} (ρ' : Env Γ'')
-        (h0E : Expr OO Γ'' mHsTy) (sIdxE : Expr OO Γ'' .nat) (hcE : Expr OO Γ'' hdrCtTy)
-        (sIdxE1 : Expr OO ((.prod .nat hdrCtTy) :: Γ'') .nat)
-        (hcE1 : Expr OO ((.prod .nat hdrCtTy) :: Γ'') hdrCtTy),
+      rw [and_eval, not_eval, not_eval, _root_.CryptoGames.SM.healedByE_eval,
+        show (Expr.fst (fsMultiHsGetBookAt (O := OO) (.fst .v1) .v0)).eval ρ₂ = bk.sCorr by
+          rw [fst_eval, hBk0]; rfl]; rfl
+    have hRecvQ : ∀ {Γ''} (ρ' : Env Γ'') (h0E : Ex Γ'' mHsTy) (sIdxE : Ex Γ'' .nat)
+        (hcE : Ex Γ'' hdrCtTy) (sIdxE1 : Ex ((.prod .nat hdrCtTy) :: Γ'') .nat)
+        (hcE1 : Ex ((.prod .nat hdrCtTy) :: Γ'') hdrCtTy),
         h0E.eval ρ' = hsMEnc h → sIdxE.eval ρ' = sIdx → hcE.eval ρ' = (hdr, e) →
         (∀ x, sIdxE1.eval (.cons x ρ') = sIdx) → (∀ x, hcE1.eval (.cons x ρ') = (hdr, e)) →
         (Comp.caseOpt (O := OO) (I := IIM)
@@ -9038,23 +5302,18 @@ private theorem fsMultiFsRecvC_eval [DecidableEq T] [DecidableEq I] [DecidableEq
         Option.map fsHdrRrEnc <$>
           (if matched.isSome = true then
             liftFSMultiRaw sIdx (FSAEAD.deliverQuery (SenderState := SS) (ReceiverState := RS) hdr e)
-           else
-            liftFSMultiRaw sIdx (FSAEAD.injectQuery (SenderState := SS) (ReceiverState := RS) hdr e)) := by
-      intro Γ'' ρ' h0E sIdxE hcE sIdxE1 hcE1 hh0 hsIdx hhc hs1 hhc1
-      have hF := hFindAt ρ' h0E sIdxE hcE hh0 hsIdx hhc
-      rcases hM : matched with _ | mrec
-      · rw [eval_caseOpt_none (hF.trans hM), query_fsMulti_ij_eval]
-        simp [Expr.eval, hsIdx, hhc]
-      · rw [eval_caseOpt_some (hF.trans hM), query_fsMulti_dl_eval]
-        simp [Expr.eval, hs1, hhc1]
-    have hSetH : ∀ {Γ''} (ρ' : Env Γ'') (h₁ : FSMultiState T RSt K I E) (msgIdx : ℕ)
-        (_hTr₁ : ((h₁.book sIdx).getD {}).fsTrans = bk.fsTrans)
-        (h1E : Expr OO Γ'' mHsTy) (sIdxE : Expr OO Γ'' .nat)
-        (h0E : Expr OO Γ'' mHsTy) (hcE : Expr OO Γ'' hdrCtTy)
-        (msgIdxE : Expr OO Γ'' .nat)
-        (_hh1 : h1E.eval ρ' = hsMEnc h₁) (_hsIdx : sIdxE.eval ρ' = sIdx)
-        (_hh0 : h0E.eval ρ' = hsMEnc h) (_hhc : hcE.eval ρ' = (hdr, e))
-        (_hmi : msgIdxE.eval ρ' = msgIdx),
+           else liftFSMultiRaw sIdx (FSAEAD.injectQuery (SenderState := SS) (ReceiverState := RS) hdr e)) :=
+      fun ρ' h0E sIdxE hcE sIdxE1 hcE1 hh0 hsIdx hhc hs1 hhc1 => by
+        have hF := hFindAt ρ' h0E sIdxE hcE hh0 hsIdx hhc
+        rcases hM : matched with _ | mrec
+        · rw [eval_caseOpt_none (hF.trans hM), query_fsMulti_ij_eval]; simp [Expr.eval, hsIdx, hhc]
+        · rw [eval_caseOpt_some (hF.trans hM), query_fsMulti_dl_eval]; simp [Expr.eval, hs1, hhc1]
+    have hSetH : ∀ {Γ''} (ρ' : Env Γ'') (h₁ : FSM) (msgIdx : ℕ),
+        ((h₁.book sIdx).getD {}).fsTrans = bk.fsTrans →
+        ∀ (h1E : Ex Γ'' mHsTy) (sIdxE : Ex Γ'' .nat) (h0E : Ex Γ'' mHsTy)
+          (hcE : Ex Γ'' hdrCtTy) (msgIdxE : Ex Γ'' .nat),
+        h1E.eval ρ' = hsMEnc h₁ → sIdxE.eval ρ' = sIdx → h0E.eval ρ' = hsMEnc h →
+        hcE.eval ρ' = (hdr, e) → msgIdxE.eval ρ' = msgIdx →
         (fsMultiHsSetBookAt h1E sIdxE
           (.pair (.fst (fsMultiHsGetBookAt h1E sIdxE))
             (.pair (.fst (.snd (fsMultiHsGetBookAt h1E sIdxE)))
@@ -9063,66 +5322,38 @@ private theorem fsMultiFsRecvC_eval [DecidableEq T] [DecidableEq I] [DecidableEq
                   msgIdxE (.fst .v0)))))).eval ρ' =
         hsMEnc { h₁ with book := Function.update h₁.book sIdx (some
           { (h₁.book sIdx).getD {} with
-            fsTrans := ((h₁.book sIdx).getD {}).fsTrans.filter
-              (·.1 != (matched.map (·.1)).getD msgIdx) }) } := by
-      intro Γ'' ρ' h₁ msgIdx hTr₁ h1E sIdxE h0E hcE msgIdxE hh1 hsIdx hh0 hhc hmi
-      have hBk1' := fsMultiHsGetBookAt_eval h1E sIdxE ρ' h₁ hh1
-      rw [hsIdx] at hBk1'
-      have hBk1L : ((h₁.book sIdx).getD {}).fsTrans.length ≤ L := by rw [hTr₁]; exact hBkL
-      have hFind' := hFindAt ρ' h0E sIdxE hcE hh0 hsIdx hhc
-      have hDrop' : (Expr.caseOpt (O := OO)
-          (fsTransFindE L (.snd (.snd (fsMultiHsGetBookAt h0E sIdxE))) hcE)
-          msgIdxE (.fst .v0)).eval ρ' = (matched.map (·.1)).getD msgIdx := by
-        rw [hCaseOpt, hFind']
-        rcases matched with _ | _
-        · exact hmi
-        · rfl
-      have hFlt' := fsTransFilterE_eval (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-        (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-        (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-        (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-        (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-        L (.snd (.snd (fsMultiHsGetBookAt h1E sIdxE)))
-        (.caseOpt (fsTransFindE L (.snd (.snd (fsMultiHsGetBookAt h0E sIdxE))) hcE)
-          msgIdxE (.fst .v0)) ρ' (by rw [snd_eval, snd_eval, hBk1']; exact hBk1L)
-      rw [hDrop'] at hFlt'
-      have hSet' := fsMultiHsSetBookAt_eval h1E sIdxE
-        (.pair (.fst (fsMultiHsGetBookAt h1E sIdxE))
-          (.pair (.fst (.snd (fsMultiHsGetBookAt h1E sIdxE)))
-            (fsTransFilterE L (.snd (.snd (fsMultiHsGetBookAt h1E sIdxE)))
-              (.caseOpt (fsTransFindE L (.snd (.snd (fsMultiHsGetBookAt h0E sIdxE))) hcE)
-                msgIdxE (.fst .v0))))) ρ' h₁ hh1
-        (sc := ((h₁.book sIdx).getD {}).sCorr)
-        (cnt := ((h₁.book sIdx).getD {}).fsCount)
-        (tr := ((h₁.book sIdx).getD {}).fsTrans.filter (·.1 != (matched.map (·.1)).getD msgIdx))
-        (by simp only [pair_eval, fst_eval, snd_eval, hFlt', hBk1'])
-      rw [hsIdx] at hSet'
-      exact hSet'
+            fsTrans := ((h₁.book sIdx).getD {}).fsTrans.filter (·.1 != (matched.map (·.1)).getD msgIdx) }) } :=
+      fun ρ' h₁ msgIdx hTr₁ h1E sIdxE h0E hcE msgIdxE hh1 hsIdx hh0 hhc hmi => by
+        have hBk1' := fsMultiHsGetBookAt_eval h1E sIdxE ρ' h₁ hh1; rw [hsIdx] at hBk1'; dsimp only at hBk1'
+        have hDrop' : (Expr.caseOpt (O := OO)
+            (fsTransFindE L (.snd (.snd (fsMultiHsGetBookAt h0E sIdxE))) hcE) msgIdxE (.fst .v0)).eval ρ' =
+            (matched.map (·.1)).getD msgIdx := by
+          rw [hCaseOpt, hFindAt ρ' h0E sIdxE hcE hh0 hsIdx hhc]; rcases matched with _ | _ <;> [exact hmi; rfl]
+        have hFlt' := fsTransFilterE_eval L (.snd (.snd (fsMultiHsGetBookAt h1E sIdxE)))
+          (.caseOpt (fsTransFindE L (.snd (.snd (fsMultiHsGetBookAt h0E sIdxE))) hcE) msgIdxE (.fst .v0))
+          ρ' (by rw [snd_eval, snd_eval, hBk1']; exact hTr₁ ▸ hBkL)
+        rw [hDrop'] at hFlt'
+        have hSet' := fsMultiHsSetBookAt_eval h1E sIdxE
+          (.pair (.fst (fsMultiHsGetBookAt h1E sIdxE))
+            (.pair (.fst (.snd (fsMultiHsGetBookAt h1E sIdxE)))
+              (fsTransFilterE L (.snd (.snd (fsMultiHsGetBookAt h1E sIdxE)))
+                (.caseOpt (fsTransFindE L (.snd (.snd (fsMultiHsGetBookAt h0E sIdxE))) hcE)
+                  msgIdxE (.fst .v0))))) ρ' h₁ hh1
+          (sc := ((h₁.book sIdx).getD {}).sCorr) (cnt := ((h₁.book sIdx).getD {}).fsCount)
+          (tr := ((h₁.book sIdx).getD {}).fsTrans.filter (·.1 != (matched.map (·.1)).getD msgIdx))
+          (by rw [pair_eval, fst_eval, pair_eval, fst_eval, snd_eval, hFlt', snd_eval, snd_eval, hBk1'])
+        rwa [hsIdx] at hSet'
     let msgOptTy : Ty S := .prod .nat (.opt (.base CKASort.msg))
-    have hAccFinish : ∀ {Γ'' : List (Ty S)} (ρ' : Env (msgOptTy :: Γ''))
-        (h₁ : FSMultiState T RSt K I E) (msgIdx : ℕ) (mo' : Option M)
-        (_hTr₁ : ((h₁.book sIdx).getD {}).fsTrans = bk.fsTrans)
-        (_hv0 : (Expr.v0 (O := OO)).eval ρ' = (msgIdx, mo'))
-        (recE0 : Expr OO (msgOptTy :: Γ'') (.opt cRecTy))
-        (sIdxE1 : Expr OO (cRecTy :: msgOptTy :: Γ'') .nat)
-        (sIdxE2 : Expr OO ((.base CKASort.msg) :: msgOptTy :: Γ'') .nat)
-        (h1E0 : Expr OO (msgOptTy :: Γ'') mHsTy)
-        (sIdxE0 : Expr OO (msgOptTy :: Γ'') .nat)
-        (h0E0 : Expr OO (msgOptTy :: Γ'') mHsTy)
-        (hcE0 : Expr OO (msgOptTy :: Γ'') hdrCtTy)
-        (h1E_s : Expr OO ((.opt (.prod (.sum (.base CKASort.rs) .nat) (.prod .nat (.base CKASort.msg)))) :: msgOptTy :: Γ'') mHsTy)
-        (sIdxE_s : Expr OO ((.opt (.prod (.sum (.base CKASort.rs) .nat) (.prod .nat (.base CKASort.msg)))) :: msgOptTy :: Γ'') .nat)
-        (h0E_s : Expr OO ((.opt (.prod (.sum (.base CKASort.rs) .nat) (.prod .nat (.base CKASort.msg)))) :: msgOptTy :: Γ'') mHsTy)
-        (hcE_s : Expr OO ((.opt (.prod (.sum (.base CKASort.rs) .nat) (.prod .nat (.base CKASort.msg)))) :: msgOptTy :: Γ'') hdrCtTy)
-        (_hrec0 : recE0.eval ρ' = rec_.map cRecEnc)
-        (_hs1 : ∀ r, sIdxE1.eval (.cons r ρ') = sIdx)
-        (_hs2 : ∀ m, sIdxE2.eval (.cons m ρ') = sIdx)
-        (_hh10 : h1E0.eval ρ' = hsMEnc h₁) (_hs0 : sIdxE0.eval ρ' = sIdx)
-        (_hh00 : h0E0.eval ρ' = hsMEnc h) (_hhc0 : hcE0.eval ρ' = (hdr, e))
-        (_hh1s : ∀ x, h1E_s.eval (.cons x ρ') = hsMEnc h₁)
-        (_hss : ∀ x, sIdxE_s.eval (.cons x ρ') = sIdx)
-        (_hh0s : ∀ x, h0E_s.eval (.cons x ρ') = hsMEnc h)
-        (_hhcs : ∀ x, hcE_s.eval (.cons x ρ') = (hdr, e)),
+    have hAccFinish : ∀ {Γ'' : List (Ty S)} (ρ' : Env (msgOptTy :: Γ'')) (h₄ : FSM)
+        (msgIdx : ℕ) (mo' : Option M), (Expr.v0 (O := OO)).eval ρ' = (msgIdx, mo') →
+        ∀ (recE0 : Ex (msgOptTy :: Γ'') (.opt cRecTy))
+          (sIdxE1 : Ex (cRecTy :: msgOptTy :: Γ'') .nat)
+          (sIdxE2 : Ex ((.base CKASort.msg) :: msgOptTy :: Γ'') .nat)
+          (h4E0 : Ex (msgOptTy :: Γ'') mHsTy)
+          (h4E1 : Ex ((.opt (.prod (.sum (.base CKASort.rs) .nat) (.prod .nat (.base CKASort.msg)))) :: msgOptTy :: Γ'') mHsTy),
+        recE0.eval ρ' = rec_.map cRecEnc → (∀ r, sIdxE1.eval (.cons r ρ') = sIdx) →
+        (∀ m, sIdxE2.eval (.cons m ρ') = sIdx) →
+        h4E0.eval ρ' = hsMEnc h₄ → (∀ x, h4E1.eval (.cons x ρ') = hsMEnc h₄) →
         (Comp.caseOpt (O := OO) (I := IIM)
           (.caseOpt (.snd .v0)
             (.caseOpt recE0 .none
@@ -9130,467 +5361,263 @@ private theorem fsMultiFsRecvC_eval [DecidableEq T] [DecidableEq I] [DecidableEq
                 (.pair (.fst .v1) (cRecMsg .v0))))))
             (.some (.some (.pair (Expr.inr (O := OO) (t := .base CKASort.rs) sIdxE2)
               (.pair (.fst .v1) .v0)))))
-          (.ret (.pair .none
-            (fsMultiHsSetBookAt h1E0 sIdxE0
-              (.pair (.fst (fsMultiHsGetBookAt h1E0 sIdxE0))
-                (.pair (.fst (.snd (fsMultiHsGetBookAt h1E0 sIdxE0)))
-                  (fsTransFilterE L (.snd (.snd (fsMultiHsGetBookAt h1E0 sIdxE0)))
-                    (.caseOpt (fsTransFindE L (.snd (.snd (fsMultiHsGetBookAt h0E0 sIdxE0))) hcE0)
-                      (.fst .v0) (.fst .v0))))))))
-          (.ret (.pair (.some .v0)
-            (fsMultiHsSetBookAt h1E_s sIdxE_s
-              (.pair (.fst (fsMultiHsGetBookAt h1E_s sIdxE_s))
-                (.pair (.fst (.snd (fsMultiHsGetBookAt h1E_s sIdxE_s)))
-                  (fsTransFilterE L (.snd (.snd (fsMultiHsGetBookAt h1E_s sIdxE_s)))
-                    (.caseOpt (fsTransFindE L (.snd (.snd (fsMultiHsGetBookAt h0E_s sIdxE_s))) hcE_s)
-                      (.fst .v1) (.fst .v0))))))))).eval ρ' =
+          (.ret (.pair .none h4E0)) (.ret (.pair (.some .v0) h4E1))).eval ρ' =
         Prod.map id hsMEnc <$>
           ((match mo', rec_ with
             | some m, _ => return some (some ((.inr sIdx : RS ⊕ ℕ), msgIdx, m))
             | none, some r => return some (some ((.inr sIdx : RS ⊕ ℕ), msgIdx, r.msg))
-            | none, none => return none :
-            HM (FSMultiSpec SS RS T M E) (FSMultiState T RSt K I E) _).run
-            { h₁ with book := Function.update h₁.book sIdx (some
-              { (h₁.book sIdx).getD {} with
-                fsTrans := ((h₁.book sIdx).getD {}).fsTrans.filter
-                  (·.1 != (matched.map (·.1)).getD msgIdx) }) }) := by
-      intro Γ'' ρ' h₁ msgIdx mo' hTr₁ hv0 recE0 sIdxE1 sIdxE2 h1E0 sIdxE0 h0E0 hcE0
-        h1E_s sIdxE_s h0E_s hcE_s hrec0 hs1 hs2 hh10 hs0 hh00 hhc0 hh1s hss hh0s hhcs
-      have hFst0 : (Expr.fst (Expr.v0 (O := OO))).eval ρ' = msgIdx := by
-        rw [fst_eval, hv0]
+            | none, none => return none : HM MSpec FSM _).run h₄) := by
+      intro Γ'' ρ' h₄ msgIdx mo' hv0 recE0 sIdxE1 sIdxE2 h4E0 h4E1 hrec0 hs1 hs2 hh40 hh41
+      have hFst0 : (ρ'.get Var.zero).1 = msgIdx := by simpa [Expr.eval, Expr.v0] using congrArg Prod.fst hv0
+      have hSnd0 : (ρ'.get Var.zero).2 = mo' := by simpa [Expr.eval, Expr.v0] using congrArg Prod.snd hv0
       have hOut : (Expr.caseOpt (O := OO) (.snd .v0)
-          (.caseOpt recE0 .none
-            (.some (.some (.pair (Expr.inr (O := OO) (t := .base CKASort.rs) sIdxE1)
-              (.pair (.fst .v1) (cRecMsg .v0))))))
+          (.caseOpt recE0 .none (.some (.some (.pair (Expr.inr (O := OO) (t := .base CKASort.rs) sIdxE1)
+            (.pair (.fst .v1) (cRecMsg .v0))))))
           (.some (.some (.pair (Expr.inr (O := OO) (t := .base CKASort.rs) sIdxE2)
             (.pair (.fst .v1) .v0))))).eval ρ' =
           (match mo', rec_ with
             | some m, _ => some (some ((.inr sIdx : RS ⊕ ℕ), msgIdx, m))
             | none, some r => some (some ((.inr sIdx : RS ⊕ ℕ), msgIdx, r.msg))
             | none, none => none) := by
-        have hSnd0 : (Expr.snd (Expr.v0 (O := OO))).eval ρ' = mo' := by
-          rw [snd_eval, hv0]
-        rcases mo' with _ | m
-        · rcases rec_ with _ | r
-          · rw [hCaseOpt, hSnd0]; dsimp only; rw [hCaseOpt, hrec0]; rfl
-          · rw [hCaseOpt, hSnd0]; dsimp only; rw [hCaseOpt, hrec0]
-            simp [Expr.eval, Expr.v0, Expr.v1, cRecMsg, cRecEnc, hs1,
-              show (ρ'.get Var.zero).1 = msgIdx from by simpa [fst_eval, Expr.eval, Expr.v0] using hFst0]
-        · rw [hCaseOpt, hSnd0]
-          simp [Expr.eval, Expr.v0, Expr.v1, hs2,
-            show (ρ'.get Var.zero).1 = msgIdx from by simpa [fst_eval, Expr.eval, Expr.v0] using hFst0]
-      have hmi1 : ∀ {t : Ty S} (x : t.denote),
-          (Expr.fst (Expr.v1 (O := OO))).eval (.cons (t := t) x ρ') = msgIdx := fun _ => by
-        simpa [fst_eval, Expr.eval, Expr.v1, Expr.v0] using hFst0
+        rcases mo' with _ | m <;> rcases rec_ with _ | r <;>
+          simp [hrec0, Expr.eval, Expr.v0, Expr.v1, cRecMsg, cRecEnc, hs1, hs2, hFst0, hSnd0]
       rcases mo' with _ | m
       · rcases rec_ with _ | r
-        · rw [eval_caseOpt_none hOut, eval_ret, pair_eval,
-            hSetH ρ' h₁ msgIdx hTr₁ h1E0 sIdxE0 h0E0 hcE0 (.fst .v0) hh10 hs0 hh00 hhc0 hFst0,
-            StateT.run_pure, map_pure]
-          rfl
-        · rw [eval_caseOpt_some hOut, eval_ret, pair_eval,
-            hSetH _ h₁ msgIdx hTr₁ h1E_s sIdxE_s h0E_s hcE_s (.fst .v1)
-              (hh1s _) (hss _) (hh0s _) (hhcs _) (hmi1 _),
-            StateT.run_pure, map_pure]
-          rfl
-      · rw [eval_caseOpt_some hOut, eval_ret, pair_eval,
-          hSetH _ h₁ msgIdx hTr₁ h1E_s sIdxE_s h0E_s hcE_s (.fst .v1)
-            (hh1s _) (hss _) (hh0s _) (hhcs _) (hmi1 _),
-          StateT.run_pure, map_pure]
-        rfl
+        · rw [eval_caseOpt_none hOut, eval_ret, pair_eval, hh40, StateT.run_pure, map_pure]; rfl
+        · rw [eval_caseOpt_some hOut, eval_ret, pair_eval, hh41 _, StateT.run_pure, map_pure]; rfl
+      · rw [eval_caseOpt_some hOut, eval_ret, pair_eval, hh41 _, StateT.run_pure, map_pure]; rfl
     cases la
     · simp only [Bool.false_eq_true, Bool.false_and, ↓reduceIte]
       rw [eval_bind_ret, h0, eval_caseSum_inr rfl, eval_bind]
       simp only [StateT.run_bind, StateT.run_get, pure_bind]
-      have hRecvTrue : ∀ (h₁ : FSMultiState T RSt K I E),
-          ((h₁.book sIdx).getD {}).fsTrans = bk.fsTrans →
-          (Comp.ite (O := OO) (I := IIM) (.not (.fst .v0))
-            (.ret (.pair .none (.snd .v0)))
-            (.bind
-              (.caseOpt
-                (fsTransFindE L (.snd (.snd (fsMultiHsGetBookAt (.fst .v2) .v1)))
-                  (.pair (.fst (.snd (.snd (.snd (.snd .v2)))))
-                    (.fst (.snd (.snd (.snd (.snd (.snd .v2))))))))
-                (@Comp.query _ _ _ OO IIM _ FSHdrTag.ij
-                  (.pair .v1
-                    (.pair (.fst (.snd (.snd (.snd (.snd .v2)))))
-                      (.fst (.snd (.snd (.snd (.snd (.snd .v2)))))))))
-                (@Comp.query _ _ _ OO IIM _ FSHdrTag.dl
-                  (.pair .v2
-                    (.pair (.fst (.snd (.snd (.snd (.snd .v3)))))
-                      (.fst (.snd (.snd (.snd (.snd (.snd .v3))))))))))
-              (.caseOpt .v0
-                (.ret (.pair .none (.snd .v1)))
-                (.caseSum .v0
-                  (.ret (.pair (.some .none) (.snd .v3)))
-                  (.caseOpt
-                    (.caseOpt (.snd .v0)
-                      (.caseOpt (.snd (.snd (.snd (.snd (.snd (.snd .v5))))))
-                        .none
-                        (.some (.some (.pair (Expr.inr (O := OO) (t := .base CKASort.rs) .v5)
-                          (.pair (.fst .v1) (cRecMsg .v0))))))
-                      (.some (.some (.pair (Expr.inr (O := OO) (t := .base CKASort.rs) .v5)
-                        (.pair (.fst .v1) .v0)))))
-                    (.ret (.pair .none
-                      (fsMultiHsSetBookAt (.snd .v3) .v4
-                        (.pair (.fst (fsMultiHsGetBookAt (.snd .v3) .v4))
-                          (.pair (.fst (.snd (fsMultiHsGetBookAt (.snd .v3) .v4)))
-                            (fsTransFilterE L (.snd (.snd (fsMultiHsGetBookAt (.snd .v3) .v4)))
-                              (.caseOpt (fsTransFindE L (.snd (.snd (fsMultiHsGetBookAt (.fst .v5) .v4)))
-                                  (.pair (.fst (.snd (.snd (.snd (.snd .v5)))))
-                                    (.fst (.snd (.snd (.snd (.snd (.snd .v5))))))))
-                                (.fst .v0) (.fst .v0))))))))
-                    (.ret (.pair (.some .v0)
-                      (fsMultiHsSetBookAt (.snd .v4) .v5
-                        (.pair (.fst (fsMultiHsGetBookAt (.snd .v4) .v5))
-                          (.pair (.fst (.snd (fsMultiHsGetBookAt (.snd .v4) .v5)))
-                            (fsTransFilterE L (.snd (.snd (fsMultiHsGetBookAt (.snd .v4) .v5)))
-                              (.caseOpt (fsTransFindE L (.snd (.snd (fsMultiHsGetBookAt (.fst .v6) .v5)))
-                                  (.pair (.fst (.snd (.snd (.snd (.snd .v6)))))
-                                    (.fst (.snd (.snd (.snd (.snd (.snd .v6))))))))
-                                (.fst .v1) (.fst .v0))))))))))))).eval
-            (Env.cons (t := .prod .bool mHsTy) (true, hsMEnc h₁) ρ₂) =
+      generalize hcRecvTrue : Comp.ite (O := OO) (I := IIM) (.not (.fst .v0)) (.ret (.pair .none (.snd .v0))) _ = cRecvTrue
+      have hRecvTrue : ∀ (h₁ : FSM), ((h₁.book sIdx).getD {}).fsTrans = bk.fsTrans →
+          cRecvTrue.eval (.cons (true, hsMEnc h₁) ρ₂) =
           Prod.map id hsMEnc <$>
             ((do
               let res ← if matched.isSome then
                   liftFSMulti sIdx (FSAEAD.deliverQuery (SenderState := SS) (ReceiverState := RS) hdr e)
-                else
-                  liftFSMulti sIdx (FSAEAD.injectQuery (SenderState := SS) (ReceiverState := RS) hdr e)
+                else liftFSMulti sIdx (FSAEAD.injectQuery (SenderState := SS) (ReceiverState := RS) hdr e)
               match res with
               | none => return none
               | some .rejected => return some none
               | some (.accepted i mo') =>
                 let _s1 ← get
                 let drop := (matched.map (·.1)).getD i
-                modify fun (s : FSMultiState T RSt K I E) =>
+                modify fun (s : FSM) =>
                   let b := (s.book sIdx).getD {}
-                  let b' : FSMultiBook T E := { b with fsTrans := b.fsTrans.filter (·.1 != drop) }
-                  { s with book := Function.update s.book sIdx (some b') }
+                  { s with book := Function.update s.book sIdx (some { b with fsTrans := b.fsTrans.filter (·.1 != drop) }) }
                 match mo', rec_ with
                 | some m, _ => return some (some ((.inr sIdx : RS ⊕ ℕ), i, m))
                 | none, some r => return some (some ((.inr sIdx : RS ⊕ ℕ), i, r.msg))
-                | none, none => return none :
-              HM (FSMultiSpec SS RS T M E) (FSMultiState T RSt K I E) _).run h₁) := by
-        intro h₁ hTr₁
-        set ρ₃ := Env.cons (t := .prod .bool mHsTy) (true, hsMEnc h₁) ρ₂
-        rw [eval_ite]
-        have hNotOk : (Expr.not (.fst (Expr.v0 (O := OO)))).eval ρ₃ = false := rfl
-        rw [hNotOk]
+                | none, none => return none : HM MSpec FSM _).run h₁) := by
+        intro h₁ hTr₁; set ρ₃ := Env.cons (t := .prod .bool mHsTy) (true, hsMEnc h₁) ρ₂
+        rw [← hcRecvTrue, eval_ite]; change (if false = true then _ else _) = _
         simp only [Bool.false_eq_true, ↓reduceIte, eval_bind]
-        rw [hRecvQ ρ₃ (.fst .v2) .v1 _ .v2 _ rfl rfl rfl (fun _ => rfl) (fun _ => rfl),
-          bind_map_left, hRunIfLift]
+        rw [hRecvQ ρ₃ (.fst .v2) .v1 _ .v2 _ rfl rfl rfl (fun _ => rfl) (fun _ => rfl), bind_map_left, hRunIfLift]
         refine bind_congr fun res => ?_
         rcases res with _ | (_ | ⟨msgIdx, mo'⟩)
         · dsimp only [Option.map]; rw [eval_caseOpt_none rfl, eval_ret, StateT.run_pure, map_pure]; rfl
-        · dsimp only [Option.map, fsHdrRrEnc]
-          rw [eval_caseOpt_some rfl, eval_caseSum_inl rfl, eval_ret, StateT.run_pure, map_pure]; rfl
-        · dsimp only [Option.map, fsHdrRrEnc]
-          rw [eval_caseOpt_some rfl, eval_caseSum_inr rfl]
+        · dsimp only [Option.map, fsHdrRrEnc]; rw [eval_caseOpt_some rfl, eval_caseSum_inl rfl, eval_ret, StateT.run_pure, map_pure]; rfl
+        · dsimp only [Option.map, fsHdrRrEnc]; rw [eval_caseOpt_some rfl, eval_caseSum_inr rfl]
           simp only [StateT.run_bind, StateT.run_get, StateT.run_modify, pure_bind]
-          exact hAccFinish _ h₁ msgIdx mo' hTr₁ rfl _ _ _ _ _ _ _ _ _ _ _
-            rfl (fun _ => rfl) (fun _ => rfl) rfl rfl rfl rfl
-            (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
-      obtain hM | ⟨mrec, hM⟩ : matched = none ∨ ∃ mrec, matched = some mrec := by
-        cases matched <;> simp
+          exact hAccFinish _ _ msgIdx mo' rfl _ _ _ _ _ rfl (fun _ => rfl) (fun _ => rfl)
+            (hSetH _ h₁ msgIdx hTr₁ _ _ _ _ (.fst .v0) rfl rfl rfl rfl rfl)
+            (fun _ => hSetH _ h₁ msgIdx hTr₁ _ _ _ _ (.fst .v1) rfl rfl rfl rfl rfl)
+      rcases hM : matched with _ | mrec
       · have hIsNone : matched.isNone = true := by rw [hM]; rfl
         dsimp only [bk, matched] at hIsNone
-        rw [eval_caseOpt_none (hFind0.trans hM), eval_ite, hCond]
-        dsimp only [bk]
-        simp only [hIsNone, Bool.true_and]
+        rw [eval_caseOpt_none (hFind0.trans hM), eval_ite, hCond]; dsimp only [bk]; simp only [hIsNone, Bool.true_and]
         by_cases hc : (!SM.healedBy ctx.tL (2 + Δcka) t0 && !((h.book sIdx).getD {}).sCorr) = true
         · simp only [hc, ↓reduceIte, eval_bind, query_fsMulti_cs_eval, liftFSMulti_eq,
             StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind, map_bind, Expr.eval, Expr.v0]
           refine bind_congr fun cs? => ?_
           rcases cs? with _ | ss'
-          · rw [eval_caseOpt_none rfl, eval_ret, pure_bind]
-            simp [ρ₂, ρ₁, Comp.eval, StateT.run_pure, Prod.map, Expr.eval, Expr.v2]
+          · rw [eval_caseOpt_none rfl, eval_ret, pure_bind, ← hcRecvTrue, eval_ite]
+            change (if true = true then _ else _) = _; simp only [↓reduceIte, eval_ret]; rfl
           · rw [eval_caseOpt_some rfl, eval_ret, pure_bind]
-            simp only [StateT.run_bind, StateT.run_modify, pure_bind,
-              Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-            set ρ_cs := Env.cons (t := .base CKASort.ss) ss'
-              (Env.cons (t := .opt (.base CKASort.ss)) (some ss') ρ₂)
+            simp only [StateT.run_bind, StateT.run_modify, pure_bind, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+            set ρ_cs := Env.cons (t := .base CKASort.ss) ss' (.cons (t := .opt (.base CKASort.ss)) (some ss') ρ₂)
             have hBkCs := fsMultiHsGetBookAt_eval (.fst (Expr.v3 (O := OO))) .v2 ρ_cs h rfl
-            have hIdxCs : (Expr.v2 (O := OO)).eval ρ_cs = sIdx := rfl
-            rw [hIdxCs] at hBkCs
-            have hSetCs := fsMultiHsSetBookAt_eval (.fst (Expr.v3 (O := OO))) .v2
-              (.pair (.bool true) (.snd (fsMultiHsGetBookAt (.fst .v3) .v2))) ρ_cs h rfl
-              (sc := true) (cnt := bk.fsCount) (tr := bk.fsTrans)
-              (by rw [pair_eval, snd_eval, hBkCs]; rfl)
-            let h' : FSMultiState T RSt K I E :=
-              { h with book := Function.update h.book sIdx (some { bk with sCorr := true }) }
-            have hPairCs : (Expr.pair (O := OO) (.bool true)
-                (fsMultiHsSetBookAt (.fst .v3) .v2
-                  (.pair (.bool true) (.snd (fsMultiHsGetBookAt (.fst .v3) .v2))))).eval ρ_cs =
-                (true, hsMEnc h') := by rw [pair_eval, hSetCs]; rfl
-            rw [hPairCs]
+            let h' : FSM := { h with book := Function.update h.book sIdx (some { bk with sCorr := true }) }
+            rw [show (Expr.pair (O := OO) (.bool true) _).eval ρ_cs = (true, hsMEnc h') by
+              rw [pair_eval, fsMultiHsSetBookAt_eval (.fst (Expr.v3 (O := OO))) .v2 _ ρ_cs h rfl
+                (sc := true) (cnt := bk.fsCount) (tr := bk.fsTrans) (by rw [pair_eval, snd_eval, hBkCs]; rfl)]; rfl]
             exact hRecvTrue h' (by simp only [h', bk, Function.update_self, Option.getD_some])
         · simp only [hc, Bool.false_eq_true, ↓reduceIte, eval_ret, pure_bind, Bool.not_true]
-          have hPair0 : (Expr.pair (O := OO) (.bool true) (.fst .v1)).eval ρ₂ = (true, hsMEnc h) := rfl
-          rw [hPair0]; exact hRecvTrue h rfl
+          exact hRecvTrue h rfl
       · have hIsNone : matched.isNone = false := by rw [hM]; rfl
         dsimp only [bk, matched] at hIsNone
         rw [eval_caseOpt_some (hFind0.trans hM), eval_ret, pure_bind]
         simp only [hIsNone, Bool.false_and, Bool.false_eq_true, ↓reduceIte, Bool.not_true]
-        have hPair0 : (Expr.pair (O := OO) (.bool true) (.fst .v2)).eval
-            (Env.cons (t := .prod .nat hdrCtTy) mrec ρ₂) = (true, hsMEnc h) := rfl
-        rw [hPair0]; exact hRecvTrue h rfl
+        exact hRecvTrue h rfl
     · simp only [Bool.true_and, ↓reduceIte]
       rw [eval_bind_ret, h0, eval_caseSum_inr rfl, eval_ite]
       simp only [StateT.run_bind, StateT.run_get, pure_bind]
       have hBlocked :
           (Expr.caseOpt (O := OO)
             (fsTransFindE L (.snd (.snd (fsMultiHsGetBookAt (.fst .v1) .v0)))
-              (.pair (.fst (.snd (.snd (.snd (.snd .v1)))))
-                (.fst (.snd (.snd (.snd (.snd (.snd .v1))))))))
+              (.pair (.fst (.snd (.snd (.snd (.snd .v1))))) (.fst (.snd (.snd (.snd (.snd (.snd .v1))))))))
             (.and (.not (_root_.CryptoGames.SM.healedByE (cGsTL (.fst (.snd .v1))) (2 + Δcka)
-                (.fst (.snd (.snd .v1)))))
-              (.not (.fst (fsMultiHsGetBookAt (.fst .v1) .v0))))
+                (.fst (.snd (.snd .v1))))) (.not (.fst (fsMultiHsGetBookAt (.fst .v1) .v0))))
             (.bool false)).eval ρ₂ =
           (matched.isNone && !SM.healedBy ctx.tL (2 + Δcka) t0 && !bk.sCorr) := by
-        rw [hCaseOpt, hFind0]
-        rcases matched with _ | _
+        rw [hCaseOpt, hFind0]; rcases matched with _ | _
         · simpa [Option.isNone_none, Bool.true_and] using hCond
         · rfl
-      rw [hBlocked]
-      dsimp only [bk, matched]
+      rw [hBlocked]; dsimp only [bk, matched]
       by_cases hb : ((((h.book sIdx).getD {}).fsTrans.find? (fun x => x.2 == (hdr, e))).isNone &&
           !SM.healedBy ctx.tL (2 + Δcka) t0 && !((h.book sIdx).getD {}).sCorr) = true
       · simp only [hb, ↓reduceIte, eval_ret, StateT.run_pure, Bool.not_false, map_pure, Prod.map]; rfl
       · simp only [hb, Bool.false_eq_true, ↓reduceIte, eval_bind, Bool.not_true]
-        rw [hRecvQ ρ₂ (.fst .v1) .v0 _ .v1 _ rfl rfl rfl (fun _ => rfl) (fun _ => rfl),
-          bind_map_left, hRunIfLift]
+        rw [hRecvQ ρ₂ (.fst .v1) .v0 _ .v1 _ rfl rfl rfl (fun _ => rfl) (fun _ => rfl), bind_map_left, hRunIfLift]
         refine bind_congr fun res => ?_
         rcases res with _ | (_ | ⟨msgIdx, mo'⟩)
         · dsimp only [Option.map]; rw [eval_caseOpt_none rfl, eval_ret, StateT.run_pure, map_pure]; rfl
-        · dsimp only [Option.map, fsHdrRrEnc]
-          rw [eval_caseOpt_some rfl, eval_caseSum_inl rfl, eval_ret, StateT.run_pure, map_pure]; rfl
-        · dsimp only [Option.map, fsHdrRrEnc]
-          rw [eval_caseOpt_some rfl, eval_caseSum_inr rfl, eval_ite]
+        · dsimp only [Option.map, fsHdrRrEnc]; rw [eval_caseOpt_some rfl, eval_caseSum_inl rfl, eval_ret, StateT.run_pure, map_pure]; rfl
+        · dsimp only [Option.map, fsHdrRrEnc]; rw [eval_caseOpt_some rfl, eval_caseSum_inr rfl, eval_ite]
           simp only [StateT.run_bind, StateT.run_get, pure_bind]
-          set ρ₃ := Env.cons (t := .prod .nat (.opt (.base CKASort.msg))) (msgIdx, mo')
-            (Env.cons (t := fsHdrRrTy KC Γ CCoins T I KR RSt K SS RS M E) (.inr (msgIdx, mo'))
-              (Env.cons (t := .opt (fsHdrRrTy KC Γ CCoins T I KR RSt K SS RS M E))
-                (some (.inr (msgIdx, mo'))) ρ₂))
-          have hBk3 : (fsMultiHsGetBookAt (O := OO) (.fst .v4) .v3).eval ρ₃ =
-              (bk.sCorr, bk.fsCount, bk.fsTrans) :=
+          set ρ₃ := Env.cons (t := .prod .nat (.opt (.base CKASort.msg))) (msgIdx, mo') (.cons (t := .sum .unit (.prod .nat (.opt (.base CKASort.msg)))) (.inr (msgIdx, mo')) (.cons (t := .opt (.sum .unit (.prod .nat (.opt (.base CKASort.msg))))) (some (.inr (msgIdx, mo'))) ρ₂))
+          have hBk3 : (fsMultiHsGetBookAt (O := OO) (.fst .v4) .v3).eval ρ₃ = (bk.sCorr, bk.fsCount, bk.fsTrans) :=
             fsMultiHsGetBookAt_eval (.fst .v4) .v3 ρ₃ h rfl
           have hFind3 := hFindAt ρ₃ (.fst .v4) .v3
-            (.pair (.fst (.snd (.snd (.snd (.snd .v4)))))
-              (.fst (.snd (.snd (.snd (.snd (.snd .v4))))))) rfl rfl rfl
+            (.pair (.fst (.snd (.snd (.snd (.snd .v4))))) (.fst (.snd (.snd (.snd (.snd (.snd .v4))))))) rfl rfl rfl
           have hLfCond :
               (Expr.caseOpt (O := OO)
                 (fsTransFindE L (.snd (.snd (fsMultiHsGetBookAt (.fst .v4) .v3)))
-                  (.pair (.fst (.snd (.snd (.snd (.snd .v4)))))
-                    (.fst (.snd (.snd (.snd (.snd (.snd .v4))))))))
+                  (.pair (.fst (.snd (.snd (.snd (.snd .v4))))) (.fst (.snd (.snd (.snd (.snd (.snd .v4))))))))
                 (.and (.not (.fst (fsMultiHsGetBookAt (.fst .v4) .v3)))
-                  (.lt (.fst (.snd (fsMultiHsGetBookAt (.fst .v4) .v3))) (.fst .v0)))
-                (.bool false)).eval ρ₃ =
+                  (.lt (.fst (.snd (fsMultiHsGetBookAt (.fst .v4) .v3))) (.fst .v0))) (.bool false)).eval ρ₃ =
               (matched.isNone && !bk.sCorr && decide (bk.fsCount < msgIdx)) := by
-            rw [hCaseOpt, hFind3]
-            rcases matched with _ | _
-            · have hLt3 : (Expr.lt (O := OO) (.fst (.snd (fsMultiHsGetBookAt (.fst .v4) .v3)))
-                  (.fst .v0)).eval ρ₃ = decide (bk.fsCount < msgIdx) := by
-                change decide (((fsMultiHsGetBookAt (O := OO) (.fst .v4) .v3).eval ρ₃).2.1 < msgIdx) = _
-                rw [hBk3]
-              rw [and_eval, not_eval, fst_eval, hBk3, hLt3]
+            rw [hCaseOpt, hFind3]; rcases matched with _ | _
+            · rw [and_eval, not_eval, fst_eval,
+                show (Expr.lt (O := OO) (.fst (.snd (fsMultiHsGetBookAt (.fst .v4) .v3))) (.fst .v0)).eval ρ₃ =
+                    decide (bk.fsCount < msgIdx) by
+                  change decide (((fsMultiHsGetBookAt (O := OO) (.fst .v4) .v3).eval ρ₃).2.1 < msgIdx) = _
+                  rw [hBk3], hBk3]
               simp only [Option.isNone_none, Bool.true_and]
             · rfl
           dsimp only [ρ₃, ρ₂, ρ₁, Option.map] at hLfCond
           rw [hLfCond]; dsimp only [bk, matched]
           by_cases hLf : ((((h.book sIdx).getD {}).fsTrans.find? (fun x => x.2 == (hdr, e))).isNone &&
-              !((h.book sIdx).getD {}).sCorr &&
-              decide (((h.book sIdx).getD {}).fsCount < msgIdx)) = true
+              !((h.book sIdx).getD {}).sCorr && decide (((h.book sIdx).getD {}).fsCount < msgIdx)) = true
           · simp only [hLf, ↓reduceIte, eval_ret, pair_eval, StateT.run_bind, StateT.run_modify,
               StateT.run_pure, pure_bind, map_pure, Prod.map]
-            have hSetLf : (fsMultiHsSetLfWin (O := OO) (.fst .v4) (.bool true)).eval ρ₃ =
-                hsMEnc { h with lfWin := true } :=
-              fsMultiHsSetLfWin_eval (.fst .v4) (.bool true) ρ₃ h rfl
-            dsimp only [ρ₃, ρ₂, ρ₁, Option.map] at hSetLf
-            rw [hSetLf]; rfl
-          · simp only [hLf, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_modify,
-              pure_bind]
-            exact hAccFinish _ h msgIdx mo' rfl rfl _ _ _ _ _ _ _ _ _ _ _
-              rfl (fun _ => rfl) (fun _ => rfl) rfl rfl rfl rfl
-              (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
-
+            have hSetLf := fsMultiHsSetLfWin_eval (.fst (O := OO) .v4) (.bool true) ρ₃ h rfl
+            dsimp only [ρ₃, ρ₂, ρ₁, Option.map] at hSetLf; rw [hSetLf]; rfl
+          · simp only [hLf, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_modify, pure_bind]
+            exact hAccFinish _ _ msgIdx mo' rfl _ _ _ _ _ rfl (fun _ => rfl) (fun _ => rfl)
+              (hSetH _ h msgIdx rfl _ _ _ _ (.fst .v0) rfl rfl rfl rfl rfl)
+              (fun _ => hSetH _ h msgIdx rfl _ _ _ _ (.fst .v1) rfl rfl rfl rfl rfl)
 
 private theorem unliftMultiEntryE_eval {Γ'}
-    (entryE : Expr OO Γ' (.opt (.sum (.base .rs) .nat))) (ρ : Env Γ') :
+    (entryE : Ex Γ' (.opt (.sum (.base .rs) .nat))) (ρ : Env Γ') :
     (unliftMultiEntryE entryE).eval ρ =
-      match entryE.eval ρ with
-      | some (.inl rs) => some rs
-      | _ => none := by
+      match entryE.eval ρ with | some (.inl rs) => some rs | _ => none := by
   unfold unliftMultiEntryE
-  rcases h1 : entryE.eval ρ with _ | (rs | sIdx) <;>
-    simp [h1, Expr.eval, Expr.v0]
+  rcases h1 : entryE.eval ρ with _ | (rs | sIdx) <;> simp [h1, Expr.eval, Expr.v0]
 
 private theorem unliftMultiVRE_eval (L : ℕ) {Γ'}
-    (vRE : Expr OO Γ' (.tbl (.opt (.sum (.base .rs) .nat))))
-    (rngE : Expr OO Γ' (.list .nat)) (ρ : Env Γ')
-    (hRng : rngE.eval ρ = (List.range L).reverse) :
+    (vRE : Ex Γ' (.tbl (.opt (.sum (.base .rs) .nat))))
+    (rngE : Ex Γ' (.list .nat)) (ρ : Env Γ') (hRng : rngE.eval ρ = (List.range L).reverse) :
     (unliftMultiVRE L vRE rngE).eval ρ =
-      fun t =>
-        if t < L then
-          match (vRE.eval ρ) t with
-          | some (.inl rs) => some rs
-          | _ => none
-        else none := by
-  unfold unliftMultiVRE
-  rw [letE_eval]
+      fun t => if t < L then match (vRE.eval ρ) t with | some (.inl rs) => some rs | _ => none else none := by
+  unfold unliftMultiVRE; rw [letE_eval]
   set vR := vRE.eval ρ
-  have h0 : (Expr.pair vRE rngE).eval ρ = (vR, (List.range L).reverse) := by
-    simp [Expr.eval, vR, hRng]
-  rw [h0]; clear h0
-  set ρ₁ := Env.cons
-    (t := .prod (.tbl (.opt (.sum (.base CKASort.rs) .nat))) (.list .nat))
-    (vR, (List.range L).reverse) ρ
-  have hTake : (((Expr.snd (O := OO) .v0).eval ρ₁).take L) = (List.range L).reverse := by
-    change ((List.range L).reverse).take L = (List.range L).reverse
-    simp
-  change List.foldr _ (fun _ => none) (((Expr.snd (O := OO) .v0).eval ρ₁).take L) = _
-  rw [hTake]
-  have hStep :
+  rw [show (Expr.pair vRE rngE).eval ρ = (vR, (List.range L).reverse) by simp [Expr.eval, vR, hRng]]
+  set ρ₁ := Env.cons (t := .prod (.tbl (.opt (.sum (.base CKASort.rs) .nat))) (.list .nat)) (vR, (List.range L).reverse) ρ
+  change List.foldr _ (fun _ => none) ((List.range L).reverse.take L) = _
+  rw [show (List.range L).reverse.take L = (List.range L).reverse by simp]
+  rw [show (fun (x : ℕ) (acc : ℕ → Option RS) =>
+      (Expr.tset (O := OO) .v1 .v0 (unliftMultiEntryE (.tget (.fst .v2) .v0))).eval (.cons x (.cons acc ρ₁))) =
       (fun (x : ℕ) (acc : ℕ → Option RS) =>
-        (Expr.tset (O := OO) .v1 .v0
-          (unliftMultiEntryE (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-            (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-            (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-            (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-            (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-            (.tget (.fst .v2) .v0))).eval
-          (Env.cons (t := .nat) x
-            (Env.cons (t := .tbl (.opt (.base CKASort.rs))) acc ρ₁))) =
-      (fun (x : ℕ) (acc : ℕ → Option RS) =>
-        Function.update acc x
-          (match vR x with | some (.inl rs) => some rs | _ => none)) := by
-    funext x acc
-    rw [tset_eval_eq_update, unliftMultiEntryE_eval]
-    rfl
-  rw [hStep]
-  funext t
-  rw [foldr_update_apply]
-  simp [List.mem_reverse, List.mem_range]
+        Function.update acc x (match vR x with | some (.inl rs) => some rs | _ => none)) by
+    funext x acc; rw [tset_eval_eq_update, unliftMultiEntryE_eval]; rfl]
+  funext t; rw [foldr_update_apply]; simp [List.mem_reverse, List.mem_range]
 
 private theorem fsMultiRevealC_eval [DecidableEq T] [DecidableEq I] [DecidableEq E]
     [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (L Δcka : ℕ) (mo : Mode) (gMain la : Bool)
-    {Γ'} (hE : Expr OO Γ' mHsTy) (ctxE : Expr OO Γ' (cGsTy mVpTy))
-    (pE : Expr OO Γ' .bool) (vpE : Expr OO Γ' mVpTy) (ρ : Env Γ')
-    (h : FSMultiState T RSt K I E) (ctx : Ctx Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ) M E)
-    (P : Party) (vp : VP Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ))
+    (cka : CKAS) (prng : PRNGS) (fs : FSS) (L Δcka : ℕ) (mo : Mode) (gMain la : Bool)
+    {Γ'} (hE : Ex Γ' mHsTy) (ctxE : Ex Γ' (cGsTy mVpTy))
+    (pE : Ex Γ' .bool) (vpE : Ex Γ' mVpTy) (ρ : Env Γ')
+    (h : FSM) (ctx : CtxM) (P : Party) (vp : VPM)
     (hh : hE.eval ρ = hsMEnc h) (hvp : vpE.eval ρ = vpMEnc vp) :
-    (fsMultiRevealC (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-        (sampI := sampI) (sampK := sampK) L mo la hE ctxE pE vpE).eval ρ =
+    (withSmps fsMultiRevealC L mo la hE ctxE pE vpE).eval ρ =
       Prod.map (Option.map ckaPsEnc) hsMEnc <$>
         ((hooksFSMultiL cka prng fs L Δcka mo gMain la).reveal ctx P vp).run h := by
-  unfold fsMultiRevealC hooksFSMultiL
-  dsimp only
-  have h0 : (Expr.pair hE vpE).eval ρ = (hsMEnc h, vpMEnc vp) := by
-    simp [Expr.eval, hh, hvp]
+  unfold fsMultiRevealC hooksFSMultiL; dsimp only
+  have h0 : (Expr.pair hE vpE).eval ρ = (hsMEnc h, vpMEnc vp) := by simp [Expr.eval, hh, hvp]
   set ρ₁ := Env.cons (t := .prod mHsTy mVpTy) (hsMEnc h, vpMEnc vp) ρ
-  have hFinish : ∀ {Γ''} (ρ' : Env Γ'') (vS : Option SS) (h₁ : FSMultiState T RSt K I E)
-      (vpE1 : Expr OO Γ'' mVpTy) (h1E1 : Expr OO Γ'' mHsTy)
-      (vpE2 : Expr OO (.list .nat :: Γ'') mVpTy) (h1E2 : Expr OO (.list .nat :: Γ'') mHsTy)
-      (vSE2 : Expr OO (.list .nat :: Γ'') (.opt (.base CKASort.ss))),
+  have hFinish : ∀ {Γ''} (ρ' : Env Γ'') (vS : Option SS) (h₁ : FSM)
+      (vpE1 : Ex Γ'' mVpTy) (h1E1 : Ex Γ'' mHsTy)
+      (vpE2 : Ex (.list .nat :: Γ'') mVpTy) (h1E2 : Ex (.list .nat :: Γ'') mHsTy)
+      (vSE2 : Ex (.list .nat :: Γ'') (.opt (.base CKASort.ss))),
       vpE1.eval ρ' = vpMEnc vp → h1E1.eval ρ' = hsMEnc h₁ →
       (∀ l, vpE2.eval (.cons l ρ') = vpMEnc vp) → (∀ l, h1E2.eval (.cons l ρ') = hsMEnc h₁) →
       (∀ l, vSE2.eval (.cons l ρ') = vS) →
       (Comp.ite (O := OO) (I := IIM)
-        (.caseOpt (.tget (vpVR vpE1) (.nat mo.tStar))
-          (.bool false) (.caseSum .v0 (.bool false) (.bool true)))
+        (.caseOpt (.tget (vpVR vpE1) (.nat mo.tStar)) (.bool false) (.caseSum .v0 (.bool false) (.bool true)))
         (.ret (.pair .none h1E1))
         (.bind (rangeListC (O' := OO) (I' := IIM) L)
-          (.ret (.pair
-            (.some (realPartyE vpE2 (vpΓ vpE2) (vpRoot vpE2) vSE2 (unliftMultiVRE L (vpVR vpE2) .v0)))
-            h1E2)))).eval ρ' =
+          (.ret (.pair (.some (realPartyE vpE2 (vpΓ vpE2) (vpRoot vpE2) vSE2
+            (unliftMultiVRE L (vpVR vpE2) .v0))) h1E2)))).eval ρ' =
       Prod.map (Option.map ckaPsEnc) hsMEnc <$>
         ((let abortRecv := match vp.vR mo.tStar with | some (.inr _) => true | _ => false
           if abortRecv = true then pure none
           else pure (some (realParty vp vp.γ vp.root vS (fun t =>
             if t < L then match vp.vR t with | some (.inl rs) => some rs | _ => none else none))) :
-          HM (FSMultiSpec SS RS T M E) (FSMultiState T RSt K I E) _).run h₁) := by
+          HM MSpec FSM _).run h₁) := by
     intro Γ'' ρ' vS h₁ vpE1 h1E1 vpE2 h1E2 vSE2 hvp1 hh1 hvp2 hh2 hvS2
     rw [eval_ite]
-    have hvR1 : (vpVR vpE1).eval ρ' = vp.vR := by
-      simp [vpVR, fsMultiVpEnc, vpTblEnc, vpEnc, Expr.eval, hvp1]
+    have hvR1 : (vpVR vpE1).eval ρ' = vp.vR := by simp [vpVR, fsMultiVpEnc, vpTblEnc, vpEnc, Expr.eval, hvp1]
     have hFinOk :
         (Comp.bind (rangeListC (O' := OO) (I' := IIM) L)
-          (.ret (.pair
-            (.some (realPartyE vpE2 (vpΓ vpE2) (vpRoot vpE2) vSE2 (unliftMultiVRE L (vpVR vpE2) .v0)))
-            h1E2))).eval ρ' =
+          (.ret (.pair (.some (realPartyE vpE2 (vpΓ vpE2) (vpRoot vpE2) vSE2
+            (unliftMultiVRE L (vpVR vpE2) .v0))) h1E2))).eval ρ' =
         pure (some (ckaPsEnc (realParty vp vp.γ vp.root vS
-          (fun t => if t < L then match vp.vR t with | some (.inl rs) => some rs | _ => none
-            else none))), hsMEnc h₁) := by
+          (fun t => if t < L then match vp.vR t with | some (.inl rs) => some rs | _ => none else none))),
+          hsMEnc h₁) := by
       rw [eval_bind, rangeListC_eval, pure_bind, eval_ret, pair_eval, some_eval, hh2]
       set ρ₃ := Env.cons (t := .list .nat) (List.range L).reverse ρ'
-      have hUnlift := unliftMultiVRE_eval (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-        (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-        (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-        (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-        (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-        L (vpVR vpE2) .v0 ρ₃ rfl
-      have hReal := realPartyE_eval (O' := OO) vpE2 (vpΓ vpE2) (vpRoot vpE2) vSE2
-        (unliftMultiVRE L (vpVR vpE2) .v0) ρ₃ vp (hvp2 _)
-      rw [hReal, hUnlift, hvS2]
-      have hΓ3 : (vpΓ vpE2).eval ρ₃ = vp.γ := by
-        simp [ρ₃, vpΓ, fsMultiVpEnc, vpTblEnc, vpEnc, Expr.eval, hvp2 _]
-      have hRt3 : (vpRoot vpE2).eval ρ₃ = vp.root := by
-        simp [ρ₃, vpRoot, fsMultiVpEnc, vpTblEnc, vpEnc, Expr.eval, hvp2 _]
-      have hvR3 : (vpVR vpE2).eval ρ₃ = vp.vR := by
-        simp [ρ₃, vpVR, fsMultiVpEnc, vpTblEnc, vpEnc, Expr.eval, hvp2 _]
-      rw [hΓ3, hRt3, hvR3]
+      rw [realPartyE_eval (O' := OO) vpE2 (vpΓ vpE2) (vpRoot vpE2) vSE2
+        (unliftMultiVRE L (vpVR vpE2) .v0) ρ₃ vp (hvp2 _),
+        unliftMultiVRE_eval L (vpVR vpE2) .v0 ρ₃ rfl, hvS2,
+        show (vpΓ vpE2).eval ρ₃ = vp.γ by simp [ρ₃, vpΓ, fsMultiVpEnc, vpTblEnc, vpEnc, Expr.eval, hvp2 _],
+        show (vpRoot vpE2).eval ρ₃ = vp.root by simp [ρ₃, vpRoot, fsMultiVpEnc, vpTblEnc, vpEnc, Expr.eval, hvp2 _],
+        show (vpVR vpE2).eval ρ₃ = vp.vR by simp [ρ₃, vpVR, fsMultiVpEnc, vpTblEnc, vpEnc, Expr.eval, hvp2 _]]
       congr 1; congr 1; congr 1; congr 1; congr 1; funext t; split_ifs
-      · rcases vp.vR t with _ | (rs | _) <;> rfl
+      · rcases vp.vR t with _ | (_ | _) <;> rfl
       · rfl
     rcases hvR' : vp.vR mo.tStar with _ | (rs0 | sIdx0)
-    · have hAb : (Expr.caseOpt (O := OO) (.tget (vpVR vpE1) (.nat mo.tStar))
-          (.bool false) (.caseSum .v0 (.bool false) (.bool true))).eval ρ' = false := by
-        simp [Expr.eval, hvR1, hvR']
-      rw [hAb]; simp only [Bool.false_eq_true, ↓reduceIte, StateT.run_pure, map_pure, Prod.map,
-        Option.map_some]; exact hFinOk
-    · have hAb : (Expr.caseOpt (O := OO) (.tget (vpVR vpE1) (.nat mo.tStar))
-          (.bool false) (.caseSum .v0 (.bool false) (.bool true))).eval ρ' = false := by
-        simp [Expr.eval, Expr.v0, hvR1, hvR']
-      rw [hAb]; simp only [Bool.false_eq_true, ↓reduceIte, StateT.run_pure, map_pure, Prod.map,
-        Option.map_some]; exact hFinOk
-    · have hAb : (Expr.caseOpt (O := OO) (.tget (vpVR vpE1) (.nat mo.tStar))
-          (.bool false) (.caseSum .v0 (.bool false) (.bool true))).eval ρ' = true := by
-        simp [Expr.eval, Expr.v0, hvR1, hvR']
-      rw [hAb, eval_ret]
+    · rw [show (Expr.caseOpt (O := OO) (.tget (vpVR vpE1) (.nat mo.tStar)) (.bool false)
+            (.caseSum .v0 (.bool false) (.bool true))).eval ρ' = false by simp [Expr.eval, hvR1, hvR']]
+      simp only [Bool.false_eq_true, ↓reduceIte, StateT.run_pure, map_pure, Prod.map, Option.map_some]
+      exact hFinOk
+    · rw [show (Expr.caseOpt (O := OO) (.tget (vpVR vpE1) (.nat mo.tStar)) (.bool false)
+            (.caseSum .v0 (.bool false) (.bool true))).eval ρ' = false by simp [Expr.eval, Expr.v0, hvR1, hvR']]
+      simp only [Bool.false_eq_true, ↓reduceIte, StateT.run_pure, map_pure, Prod.map, Option.map_some]
+      exact hFinOk
+    · rw [show (Expr.caseOpt (O := OO) (.tget (vpVR vpE1) (.nat mo.tStar)) (.bool false)
+            (.caseSum .v0 (.bool false) (.bool true))).eval ρ' = true by simp [Expr.eval, Expr.v0, hvR1, hvR'],
+        eval_ret]
       simp [hh1, StateT.run_pure, Prod.map, Expr.eval]
   have hvS : (vpVS (.snd (Expr.v0 (O := OO)))).eval ρ₁ = vp.vS := rfl
   cases la
-  · simp only [Bool.false_eq_true, ↓reduceIte]
-    rw [eval_bind_ret, h0, eval_bind]
-    have hStep2 : ∀ (vS : Option SS) (h₁ : FSMultiState T RSt K I E),
-        (Comp.caseOpt (O := OO) (I := IIM) (.fst .v0)
-          (.ret (.pair .none (.snd .v0)))
-          (.ite
-            (.caseOpt (.tget (vpVR (.snd .v2)) (.nat mo.tStar))
-              (.bool false) (.caseSum .v0 (.bool false) (.bool true)))
-            (.ret (.pair .none (.snd .v1)))
-            (.bind (rangeListC (O' := OO) (I' := IIM) L)
-              (.ret (.pair
-                (.some (realPartyE (.snd .v3) (vpΓ (.snd .v3)) (vpRoot (.snd .v3)) .v1
-                  (unliftMultiVRE L (vpVR (.snd .v3)) .v0)))
-                (.snd .v2)))))).eval
-          (Env.cons (t := .prod (.opt (.opt (.base CKASort.ss))) mHsTy) (some vS, hsMEnc h₁) ρ₁) =
+  · simp only [Bool.false_eq_true, ↓reduceIte]; rw [eval_bind_ret, h0, eval_bind]
+    generalize hcStep2 : Comp.caseOpt (O := OO) (I := IIM) (.fst .v0) (.ret (.pair .none (.snd .v0))) _ = cStep2
+    have hStep2 : ∀ (vS : Option SS) (h₁ : FSM),
+        cStep2.eval (.cons (some vS, hsMEnc h₁) ρ₁) =
         Prod.map (Option.map ckaPsEnc) hsMEnc <$>
           ((let abortRecv := match vp.vR mo.tStar with | some (.inr _) => true | _ => false
             if abortRecv = true then pure none
             else pure (some (realParty vp vp.γ vp.root vS (fun t =>
               if t < L then match vp.vR t with | some (.inl rs) => some rs | _ => none else none))) :
-            HM (FSMultiSpec SS RS T M E) (FSMultiState T RSt K I E) _).run h₁) := by
-      intro vS h₁
-      rw [eval_caseOpt_some rfl]
+            HM MSpec FSM _).run h₁) := fun vS h₁ => by
+      rw [← hcStep2, eval_caseOpt_some rfl]
       exact hFinish _ vS h₁ (.snd .v2) (.snd .v1) (.snd .v3) (.snd .v2) .v1
         rfl rfl (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
     rcases hvS' : vp.vS with _ | (ss | sIdx)
-    · rw [eval_caseOpt_none (hvS.trans hvS'), eval_ret, pure_bind]; simp only [pure_bind]
-      exact hStep2 none h
+    · rw [eval_caseOpt_none (hvS.trans hvS'), eval_ret, pure_bind]; simp only [pure_bind]; exact hStep2 none h
     · rw [eval_caseOpt_some (hvS.trans hvS'), eval_caseSum_inl rfl, eval_ret, pure_bind]
       simp only [pure_bind]; exact hStep2 (some ss) h
     · rw [eval_caseOpt_some (hvS.trans hvS'), eval_caseSum_inr rfl]
@@ -9598,31 +5625,21 @@ private theorem fsMultiRevealC_eval [DecidableEq T] [DecidableEq I] [DecidableEq
         StateT.run_lift, bind_assoc, pure_bind, map_bind, Expr.eval, Expr.v0]
       refine bind_congr fun cs? => ?_
       rcases cs? with _ | ss'
-      · rw [eval_caseOpt_none rfl, eval_ret, pure_bind, eval_caseOpt_none rfl, eval_ret]
-        simp [ρ₁, StateT.run_pure, Prod.map, Expr.eval, Expr.v3]
+      · rw [eval_caseOpt_none rfl, eval_ret, pure_bind, ← hcStep2, eval_caseOpt_none rfl, eval_ret]
+        simp only [StateT.run_pure, map_pure, Prod.map]; rfl
       · rw [eval_caseOpt_some rfl, eval_ret, pure_bind]
         simp only [StateT.run_bind, StateT.run_modify, pure_bind]
-        set ρ_cs := Env.cons (t := .base CKASort.ss) ss'
-          (Env.cons (t := .opt (.base CKASort.ss)) (some ss')
-            (Env.cons (t := .nat) sIdx
-              (Env.cons (t := .sum (.base CKASort.ss) .nat) (.inr sIdx) ρ₁)))
+        set ρ_cs := Env.cons (t := .base CKASort.ss) ss' (.cons (t := .opt (.base CKASort.ss)) (some ss') (.cons (t := .nat) sIdx (.cons (t := .sum (.base CKASort.ss) .nat) (.inr sIdx) ρ₁)))
         have hBk := fsMultiHsGetBookAt_eval (.fst (Expr.v4 (O := OO))) .v2 ρ_cs h rfl
-        have hIdx : (Expr.v2 (O := OO)).eval ρ_cs = sIdx := rfl
-        rw [hIdx] at hBk
-        have hSet := fsMultiHsSetBookAt_eval (.fst (Expr.v4 (O := OO))) .v2
-          (.pair (.bool true) (.snd (fsMultiHsGetBookAt (.fst .v4) .v2))) ρ_cs h rfl
-          (sc := true) (cnt := ((h.book sIdx).getD {}).fsCount)
-          (tr := ((h.book sIdx).getD {}).fsTrans) (by simp only [Expr.eval, hBk])
-        rw [hIdx] at hSet
-        let h' : FSMultiState T RSt K I E :=
-          { h with book := Function.update h.book sIdx (some { (h.book sIdx).getD {} with sCorr := true }) }
-        have hPair : (Expr.pair (O := OO) (.some (.some .v0))
-            (fsMultiHsSetBookAt (.fst .v4) .v2
-              (.pair (.bool true) (.snd (fsMultiHsGetBookAt (.fst .v4) .v2))))).eval ρ_cs =
-            (some (some ss'), hsMEnc h') := by rw [pair_eval, hSet]; rfl
-        erw [hPair]; exact hStep2 (some ss') h'
-  · simp only [↓reduceIte]
-    rw [eval_bind_ret, h0]
+        let h' : FSM := { h with book := Function.update h.book sIdx (some { (h.book sIdx).getD {} with sCorr := true }) }
+        erw [show (Expr.pair (O := OO) (.some (.some .v0))
+            (fsMultiHsSetBookAt (.fst .v4) .v2 (.pair (.bool true) (.snd (fsMultiHsGetBookAt (.fst .v4) .v2))))).eval ρ_cs =
+            (some (some ss'), hsMEnc h') by
+          rw [pair_eval, fsMultiHsSetBookAt_eval (.fst (Expr.v4 (O := OO))) .v2 _ ρ_cs h rfl
+            (sc := true) (cnt := ((h.book sIdx).getD {}).fsCount)
+            (tr := ((h.book sIdx).getD {}).fsTrans) (by simp only [Expr.eval, hBk]; rfl)]; rfl]
+        exact hStep2 (some ss') h'
+  · simp only [↓reduceIte]; rw [eval_bind_ret, h0]
     have hOptEval : (Expr.caseOpt (O := OO) (vpVS (.snd .v0)) (.some .none)
         (.caseSum .v0 (.some (.some .v0)) .none)).eval ρ₁ =
         match vp.vS with | none => some none | some (.inl ss) => some (some ss) | some (.inr _) => none := by
@@ -9637,100 +5654,42 @@ private theorem fsMultiRevealC_eval [DecidableEq T] [DecidableEq I] [DecidableEq
     · rw [eval_caseOpt_none (by simpa [hvS'] using hOptEval), eval_ret]
       simp [StateT.run_pure, Prod.map, Expr.eval, Expr.v0]
 
-end HooksFSMultiEval
-
-theorem hooksFSMultiC_agrees
-    {ckaInitA : KC → Γ} {ckaInitB : KC → Γ}
-    {ckaSend : Γ → CCoins → Γ × T × I} {ckaReceive : Γ → T → Γ × I}
-    {prngInit : KR → RSt} {prngUp : RSt → I → RSt × K}
-    {fsInitSender : K → SS} {fsInitReceiver : K → RS}
-    {fsSend : SS → Header T → M → SS × E}
-    {fsReceive : RS → Header T → E → Option (RS × ℕ × M)}
-    {eqT : T → T → Bool} {eqI : I → I → Bool}
-    [DecidableEq T] [DecidableEq I] [DecidableEq E]
+theorem hooksFSMultiC_agrees [DecidableEq T] [DecidableEq I] [DecidableEq E]
     [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    {eqM : M → M → Bool} {eqE : E → E → Bool}
-    {lam : I} {defaultE : E}
-    {sampKR : ProbComp KR} {sampKC : ProbComp KC} {sampCCoins : ProbComp CCoins}
-    {sampI : ProbComp I} {sampK : ProbComp K}
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (L B Δcka : ℕ) (mo : Mode) (gMain la : Bool)
-    (hSend : ckaSend = cka.send)
-    (hRecv : ckaReceive = cka.receive)
-    (hPrngUp : prngUp = prng.up)
-    (hFsInitS : fsInitSender = fs.initSender)
-    (hFsInitR : fsInitReceiver = fs.initReceiver)
-    (hFsSend : fsSend = fs.send)
-    (heqT : eqT = (· == ·))
-    (heqI : eqI = (· == ·))
-    (heqE : eqE = (· == ·))
+    (cka : CKAS) (prng : PRNGS) (fs : FSS) (L B Δcka : ℕ) (mo : Mode) (gMain la : Bool)
+    (hSend : ckaSend = cka.send) (hRecv : ckaReceive = cka.receive)
+    (hPrngUp : prngUp = prng.up) (hFsInitS : fsInitSender = fs.initSender)
+    (hFsInitR : fsInitReceiver = fs.initReceiver) (hFsSend : fsSend = fs.send)
+    (heqT : eqT = (· == ·)) (heqI : eqI = (· == ·)) (heqE : eqE = (· == ·))
     (hSampCCoins : sampCCoins = ($ᵗ CCoins : ProbComp CCoins))
-    (hSampI : sampI = ($ᵗ I : ProbComp I))
-    (hSampK : sampK = ($ᵗ K : ProbComp K))
+    (hSampI : sampI = ($ᵗ I : ProbComp I)) (hSampK : sampK = ($ᵗ K : ProbComp K))
     (hFsRecvB : ∀ rs hdr e,
-      (fsReceive rs hdr e).map (fun (rs', i, m) => (rs', min i B, m)) =
-        fs.receive rs hdr e) :
+      (fsReceive rs hdr e).map (fun (rs', i, m) => (rs', min i B, m)) = fs.receive rs hdr e) :
     HooksCAgrees (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend)
       (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
       (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
       (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
       (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-      (fsMultiHsEnc (KC := KC) (Γ := Γ) (CCoins := CCoins) (KR := KR) (SS := SS) (RS := RS) (M := M))
-      (FSMultiHBounded L) (HBoundedPost := FSMultiHBoundedPost L) (VROk := fun _ => True)
-      (hooksFSMultiC (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend)
-        (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
-        (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-        (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-        (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-        (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-        (sampI := sampI) (sampK := sampK) L B Δcka mo gMain la)
+      hsMEnc (FSMultiHBounded L) (HBoundedPost := FSMultiHBoundedPost L) (VROk := fun _ => True)
+      (withSmps hooksFSMultiC L B Δcka mo gMain la)
       (hooksFSMultiL cka prng fs L Δcka mo gMain la) where
   hBounded_post _ h := h.2.2
   startSend_eval hE ctxE pE tE γE σE rE ρ h ctx P hHB hh _ _ :=
-    (fsMultiStartSendC_eval cka prng fs hSend hPrngUp hFsInitS heqI
-      hSampCCoins hSampI hSampK L Δcka mo gMain la hE ctxE pE tE γE σE rE ρ h ctx P hHB hh).1
+    fsMultiStartSendC_eval cka prng fs hSend hPrngUp hFsInitS heqI
+      hSampCCoins hSampI hSampK L Δcka mo gMain la hE ctxE pE tE γE σE rE ρ h ctx P hHB hh
   startSend_bounded ctx P t γ σ r h hHB res hmem := by
     dsimp only [hooksFSMultiL, hooksFSMulti] at hmem
-    have hStep : ∀ coins res',
-        res' ∈ support ((do
-          let (σ', k, sid) ← rootFSMulti (T := T) (SS := SS) (RS := RS) (M := M) (E := E)
-            prng mo t (cka.send γ coins).2.2 σ
-          let optIdx ← regSessOptMulti sid
-          modify fun (s : FSMultiState T RSt K I E) =>
-            { s with cache := Function.update s.cache t (some ((cka.send γ coins).2.1, σ', k, optIdx)) }
-          return some ((cka.send γ coins).1, (cka.send γ coins).2.1, σ',
-            (match optIdx with | none => .inl (fs.initSender k) | some sIdx => .inr sIdx : SS ⊕ ℕ)) :
-          HM (FSMultiSpec SS RS T M E) (FSMultiState T RSt K I E) _).run h) →
-        FSMultiHBoundedPost L res'.2 := by
-      intro coins res' hm
-      simp only [StateT.run_bind, mem_support_bind_iff] at hm
-      obtain ⟨⟨⟨σ', k, sid⟩, h₁⟩, hmr, ⟨optIdx, h₂⟩, hmg, hm⟩ := hm
-      simp only [StateT.run_modify, StateT.run_pure, support_pure, Set.mem_singleton_iff,
-        exists_eq_left] at hm
-      subst hm
-      unfold FSMultiHBoundedPost
-      rw [(regSessOptMulti_preserve sid h₁ _ hmg).2.2,
-          (rootFSMulti_preserve prng mo t _ σ h _ hmr).2.2]
-      exact hHB.2.2
-    rcases r with _ | c
-    · rw [StateT.run_bind, StateT.run_lift, bind_assoc, mem_support_bind_iff] at hmem
-      obtain ⟨coins, _, hm⟩ := hmem
-      rw [pure_bind] at hm
-      exact hStep coins res hm
-    · rw [StateT.run_bind, StateT.run_pure, pure_bind] at hmem; exact hStep c res hmem
+    rcases r with _ | c <;>
+    ( supp_norm
+      have hmr := (rootFSMulti_preserve prng mo t _ σ h _ ‹_ ∈ support ((rootFSMulti prng mo t _ σ).run h)›).2.2
+      have hmg := (regSessOptMulti_preserve _ _ _ ‹_ ∈ support ((regSessOptMulti _).run _)›).2.2
+      unfold FSMultiHBoundedPost; rw [hmg, hmr]; exact hHB.2.2)
   startRecv_eval hE ctxE pE tE γE σE tnE ρ h ctx P hHB hh _ _ :=
-    (fsMultiStartRecvC_eval cka prng fs hRecv hPrngUp hFsInitR heqT heqI
-      hSampK L Δcka mo gMain la hE ctxE pE tE γE σE tnE ρ h ctx P hHB hh).1
+    fsMultiStartRecvC_eval cka prng fs hRecv hPrngUp hFsInitR heqT heqI
+      hSampK L Δcka mo gMain la hE ctxE pE tE γE σE tnE ρ h ctx P hHB hh
   startRecv_bounded ctx P t γ σ Tn h hHB res hmem := by
     dsimp only [hooksFSMultiL, hooksFSMulti] at hmem
     simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
-    have hPure : ∀ (x : Option (Option (Γ × RSt × (RS ⊕ ℕ)))),
-        res ∈ support ((pure x : HM (FSMultiSpec SS RS T M E) (FSMultiState T RSt K I E) _).run h) →
-        FSMultiHBoundedPost L res.2 := by
-      intro x hm; simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hm
-      subst hm; exact hHB.2.2
     have hNone : res ∈ support ((if gMain = true then pure (some none)
         else if (mo.auth && decide (t = mo.tStar)) = true then
           if (mo.tL.isSome && decide (mo.tStar = mo.tH)) = true then pure none
@@ -9738,44 +5697,33 @@ theorem hooksFSMultiC_agrees
             let _ ← lookupMultiF (cka.receive γ Tn).2
             let sIdx ← regSessMulti (cka.receive γ Tn).2
             pure (some (some ((cka.receive γ Tn).1, (prng.up σ (cka.receive γ Tn).2).1, (.inr sIdx : RS ⊕ ℕ))))
-        else pure (some none) :
-        HM (FSMultiSpec SS RS T M E) (FSMultiState T RSt K I E) _).run h) →
-        FSMultiHBoundedPost L res.2 := by
-      intro hm; split_ifs at hm
-      · exact hPure _ hm
-      · exact hPure _ hm
-      · simp only [StateT.run_bind, mem_support_bind_iff] at hm
-        obtain ⟨⟨_, h₁⟩, hml, ⟨_, h₂⟩, hmg, hm⟩ := hm
-        simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hm
-        subst hm; unfold FSMultiHBoundedPost
-        rw [(regSessMulti_preserve _ h₁ _ hmg).2.2, (lookupMultiF_preserve _ h _ hml).2.2]
-        exact hHB.2.2
-      · exact hPure _ hm
-    rcases hc : h.cache t with _ | ⟨Tc, σc, k, optIdx⟩
+        else pure (some none) : HM MSpec FSM _).run h) → FSMultiHBoundedPost L res.2 := fun hm => by
+      split_ifs at hm
+      all_goals try (supp_norm; exact hHB.2.2)
+      supp_norm
+      have hml := (lookupMultiF_preserve _ h _ ‹_ ∈ support ((lookupMultiF _).run h)›).2.2
+      have hmg := (regSessMulti_preserve _ _ _ ‹_ ∈ support ((regSessMulti _).run _)›).2.2
+      unfold FSMultiHBoundedPost; rw [hmg, hml]; exact hHB.2.2
+    rcases hc : h.cache t with _ | ⟨Tc, _, _, _⟩
     · simp only [hc] at hmem; exact hNone hmem
     · simp only [hc] at hmem
       by_cases hEq : Tc = Tn
-      · simp only [hEq, ↓reduceIte] at hmem; exact hPure _ hmem
+      · supp_norm [hEq]; exact hHB.2.2
       · simp only [hEq, ↓reduceIte] at hmem; exact hNone hmem
   startRecv_vrOk _ _ _ _ _ _ _ _ _ _ _ _ _ _ := trivial
   fsSend_eval hE ctxE pE tE ssE hdrE mE pairE ρ h ctx P _ hh hctx hp :=
-    fsMultiFsSendC_eval cka prng fs hFsSend Δcka mo gMain la hE ctxE pE tE ssE hdrE mE pairE ρ
-      h ctx P hh hctx hp
+    fsMultiFsSendC_eval cka prng fs hFsSend Δcka mo gMain la hE ctxE pE tE ssE hdrE mE pairE ρ h ctx P hh hctx hp
   fsRecv_eval hE ctxE pE tE rsE hdrE eE recE ρ h ctx P rec_ hHB _ hh hctx _ hrec :=
-    (fsMultiFsRecvC_eval cka prng fs heqT heqE L B Δcka mo gMain la hFsRecvB
-      hE ctxE pE tE rsE hdrE eE recE ρ h ctx P rec_ hHB hh hctx hrec).1
+    fsMultiFsRecvC_eval cka prng fs heqT heqE L B Δcka mo gMain la hFsRecvB
+      hE ctxE pE tE rsE hdrE eE recE ρ h ctx P rec_ hHB hh hctx hrec
   fsRecv_bounded ctx P t rsv hdr e rec_ h hHB res hmem := by
     rcases rsv with rs | sIdx
-    · dsimp only [hooksFSMultiL, hooksFSMulti] at hmem
-      simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-      subst hmem; exact hHB
-    · have ⟨_, _, hLen⟩ := fsMultiFsRecv_inr_state_post cka prng fs Δcka mo gMain la
-        ctx P t sIdx hdr e rec_ h hmem
+    · supp_norm [hooksFSMultiL, hooksFSMulti]; exact hHB
+    · have ⟨_, _, hLen⟩ := fsMultiFsRecv_inr_state_post cka prng fs Δcka mo gMain la ctx P t sIdx hdr e rec_ h hmem
       intro idx b' hb'
-      have hj := hLen idx
-      rw [hb', Option.getD_some] at hj
+      have hj := hLen idx; rw [hb', Option.getD_some] at hj
       rcases hbk : h.book idx with _ | b0
-      · rw [hbk] at hj; change b'.fsTrans.length ≤ 0 at hj; omega
+      · rw [hbk] at hj; change b'.fsTrans.length ≤ 0 at hj; bound_solve
       · rw [hbk, Option.getD_some] at hj; exact hj.trans (hHB idx b0 hbk)
   commit_eval hE _ _ _ newE ρ h _ _ _ new _ hh _ _ _ hnew := by
     simp [hooksFSMultiC, fsMultiCommitC, hooksFSMultiL, hooksFSMulti, hh, hnew,
@@ -9783,1795 +5731,42 @@ theorem hooksFSMultiC_agrees
   reveal_eval hE ctxE pE vpE ρ h ctx P vp _ hh _ _ hvp :=
     fsMultiRevealC_eval cka prng fs L Δcka mo gMain la hE ctxE pE vpE ρ h ctx P vp hh hvp
 
-
-private theorem hooksFSMultiL_reveal_eq [DecidableEq T] [DecidableEq I] [DecidableEq E]
-    [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (L Δcka : ℕ) (mo : Mode) (gMain la : Bool)
-    (ctx : Ctx Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ) M E) (P : Party)
-    (vp : VP Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ))
-    (hvR : ∀ t, L ≤ t → vp.vR t = none) :
-    (hooksFSMultiL cka prng fs L Δcka mo gMain la).reveal ctx P vp =
-      (hooksFSMulti cka prng fs Δcka mo gMain la).reveal ctx P vp := by
-  have hvR_eq :
-      (fun (t : ℕ) =>
-        if t < L then
-          match vp.vR t with
-          | some (.inl rs) => some rs
-          | _ => none
-        else none) =
-      (fun (t : ℕ) =>
-        match vp.vR t with
-        | some (.inl rs) => some rs
-        | _ => none) := by
-    funext t
-    by_cases ht : t < L
-    · simp [ht]
-    · simp [ht, hvR t (Nat.le_of_not_lt ht)]
-  have hTail : ∀ (vS? : Option (Option SS)) (s₁ : FSMultiState T RSt K I E),
-      ((match vS? with
-        | none => pure none
-        | some vS =>
-          if (match vp.vR mo.tStar with | some (.inr _) => true | _ => false) = true then
-            pure none
-          else
-            pure (some (realParty vp vp.γ vp.root vS fun t =>
-              if t < L then match vp.vR t with | some (.inl rs) => some rs | _ => none
-              else none)) :
-        HM (FSMultiSpec SS RS T M E) (FSMultiState T RSt K I E)
-          (Option (PartyState Γ T RSt SS RS))).run s₁) =
-      ((match vS? with
-        | none => pure none
-        | some vS =>
-          if (match vp.vR mo.tStar with | some (.inr _) => true | _ => false) = true then
-            pure none
-          else
-            pure (some (realParty vp vp.γ vp.root vS fun t =>
-              match vp.vR t with | some (.inl rs) => some rs | _ => none)) :
-        HM (FSMultiSpec SS RS T M E) (FSMultiState T RSt K I E)
-          (Option (PartyState Γ T RSt SS RS))).run s₁) := by
-    intro vS? s₁
-    rcases vS? with _ | vS
-    · rfl
-    · dsimp only
-      split_ifs
-      · rfl
-      · simp only [StateT.run_pure]
-        congr 4
-  refine StateT.ext fun s => ?_
-  unfold hooksFSMultiL hooksFSMulti
-  dsimp only
-  rcases vp.vS with _ | (ss | sIdx)
-  · simp only [pure_bind]
-    exact hTail (some none) s
-  · simp only [pure_bind]
-    exact hTail (some (some ss)) s
-  · by_cases hla : la = true
-    · simp only [hla, ↓reduceIte]; rfl
-    · simp only [hla, Bool.false_eq_true, ↓reduceIte, StateT.run_bind]
-      refine bind_congr fun ⟨ans, s₁⟩ => ?_
-      rcases ans with _ | ss
-      · rfl
-      · simp only [StateT.run_bind, StateT.run_modify, pure_bind]
-        exact hTail (some (some ss)) _
-
-private theorem implE_hooksFSMultiL_eq [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E]
-    [Inhabited E] [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (L Δ qep maxSkip : ℕ) (cfg : Config M) (π : Policy)
-    (Δcka : ℕ) (mo : Mode) (gMain la : Bool)
-    (es : EState (VP Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ)) M (Header T × E)
-      (FSMultiState T RSt K I E))
-    (q : (SM.spec (PartyState Γ T RSt SS RS) M CCoins (Header T × E)).Domain)
-    (hvR : ∀ P t, L ≤ t → (es.g.st P).vR t = none) :
-    (implE (hooksFSMultiL cka prng fs L Δcka mo gMain la) Δ qep maxSkip cfg π (.inr q)).run es =
-      (implE (hooksFSMulti cka prng fs Δcka mo gMain la) Δ qep maxSkip cfg π (.inr q)).run es := by
-  rcases q with (((arg | arg) | arg) | arg) | P
-  · rfl
-  · rfl
-  · rfl
-  · rfl
-  · change (corrE (hooksFSMultiL cka prng fs L Δcka mo gMain la) π P).run es =
-      (corrE (hooksFSMulti cka prng fs Δcka mo gMain la) π P).run es
-    unfold corrE
-    simp only [StateT.run_bind, StateT.run_get, pure_bind]
-    by_cases href : (es.abort || es.g.win || !es.g.corrAllowed P)
-    · simp [href]
-    · simp only [href, Bool.false_eq_true, ↓reduceIte]
-      by_cases hdoom : (π.leakDoom es.g (es.g.afterCorr P) || π.corrDoom es.g P)
-      · simp [hdoom]
-      · simp only [hdoom, Bool.false_eq_true, ↓reduceIte, run_liftH_bind,
-          hooksFSMultiL_reveal_eq cka prng fs L Δcka mo gMain la es.g P (es.g.st P) (hvR P)]
-
-private def bookTrLen {T E : Type} (book : ℕ → Option (FSMultiBook T E)) (sIdx : ℕ) : ℕ :=
-  match book sIdx with
-  | some bk => bk.fsTrans.length
-  | none => 0
-
-private theorem bookTrLen_getD_eq {T E : Type} (book : ℕ → Option (FSMultiBook T E)) (sIdx : ℕ) :
-    ((book sIdx).getD {}).fsTrans.length = bookTrLen book sIdx := by
-  unfold bookTrLen
-  cases book sIdx <;> rfl
-
-private theorem FSMultiEngineInv.bookTrLen_le {L B q : ℕ}
-    {es : EState (VP Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ)) M (Header T × E)
-      (FSMultiState T RSt K I E)}
-    (h : FSMultiEngineInv L B q es) (sIdx : ℕ) :
-    bookTrLen es.h.book sIdx + q ≤ B := by
-  unfold bookTrLen
-  rcases hbk : es.h.book sIdx with _ | bk
-  · dsimp only; have := h.sm.trans_le; omega
-  · dsimp only; exact h.fsTrans_le sIdx bk hbk
-
-private theorem fsTrans_le_of_step1 {B q : ℕ}
-    {book book' : ℕ → Option (FSMultiBook T E)}
-    (hOld : ∀ j, bookTrLen book j + (q + 1) ≤ B)
-    (hStep : ∀ j, bookTrLen book' j ≤ bookTrLen book j + 1) :
-    ∀ sIdx bk, book' sIdx = some bk → bk.fsTrans.length + q ≤ B := by
-  intro sIdx bk hbk
-  have h1 := hOld sIdx
-  have h2 := hStep sIdx
-  have hbk' : bookTrLen book' sIdx = bk.fsTrans.length := by simp [bookTrLen, hbk]
-  rw [hbk'] at h2
-  omega
-
-private theorem lookupMultiF_preserve_sb [DecidableEq I] [SampleableType K]
-    (Ik : I) (h : FSMultiState T RSt K I E) :
-    ∀ res ∈ support ((lookupMultiF (T := T) (Sig := RSt) (SS := SS) (RS := RS)
-        (M := M) (E := E) Ik).run h),
-      res.2.table.length ≤ h.table.length + 1 ∧
-      res.2.sessions = h.sessions ∧
-      res.2.book = h.book := by
-  intro res hmem
-  unfold lookupMultiF at hmem
-  simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
-  rcases hlk : h.table.lookup Ik with _ | k
-  · simp only [hlk, StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind,
-      StateT.run_modify, StateT.run_pure, mem_support_bind_iff, support_pure,
-      Set.mem_singleton_iff] at hmem
-    obtain ⟨k', _, rfl⟩ := hmem
-    exact ⟨le_rfl, rfl, rfl⟩
-  · simp only [hlk, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-    subst hmem
-    exact ⟨Nat.le_add_right _ _, rfl, rfl⟩
-
-private theorem regSessMulti_preserve_sb [DecidableEq I]
-    (Ik : I) (h : FSMultiState T RSt K I E) :
-    ∀ res ∈ support ((regSessMulti (T := T) (Sig := RSt) (K := K) (SS := SS) (RS := RS)
-        (M := M) (E := E) Ik).run h),
-      res.2.table = h.table ∧
-      res.2.sessions.length ≤ h.sessions.length + 1 ∧
-      res.2.book = h.book := by
-  intro res hmem
-  unfold regSessMulti at hmem
-  simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
-  split_ifs at hmem
-  · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-    subst hmem
-    exact ⟨rfl, Nat.le_add_right _ _, rfl⟩
-  · simp only [StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind,
-      support_pure, Set.mem_singleton_iff] at hmem
-    subst hmem
-    exact ⟨rfl, by simp, rfl⟩
-
-private theorem regSessOptMulti_preserve_sb [DecidableEq I]
-    (sid : Option I) (h : FSMultiState T RSt K I E) :
-    ∀ res ∈ support ((regSessOptMulti (T := T) (Sig := RSt) (K := K) (SS := SS) (RS := RS)
-        (M := M) (E := E) sid).run h),
-      res.2.table = h.table ∧
-      res.2.sessions.length ≤ h.sessions.length + 1 ∧
-      res.2.book = h.book := by
-  intro res hmem
-  rcases sid with _ | Ik
-  · simp only [regSessOptMulti, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-    subst hmem
-    exact ⟨rfl, Nat.le_add_right _ _, rfl⟩
-  · simp only [regSessOptMulti, StateT.run_map, support_map, Set.mem_image] at hmem
-    obtain ⟨⟨idx, h'⟩, hmem', rfl⟩ := hmem
-    exact regSessMulti_preserve_sb Ik h (idx, h') hmem'
-
-private theorem rootFSMulti_preserve_sb [DecidableEq I] [SampleableType I] [SampleableType K]
-    (prng : PRFPRNG KR RSt I K) (mo : Mode) (t : ℕ) (Ik : I) (σ : RSt)
-    (h : FSMultiState T RSt K I E) :
-    ∀ res ∈ support ((rootFSMulti (T := T) (SS := SS) (RS := RS) (M := M) (E := E)
-        prng mo t Ik σ).run h),
-      res.2.table.length ≤ h.table.length + 1 ∧
-      res.2.sessions = h.sessions ∧
-      res.2.book = h.book := by
-  intro res hmem
-  unfold rootFSMulti at hmem
-  split_ifs at hmem
-  · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-    subst hmem; exact ⟨Nat.le_add_right _ _, rfl, rfl⟩
-  · simp only [StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind, StateT.run_pure,
-      mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hmem
-    obtain ⟨Ir, _, k, _, rfl⟩ := hmem
-    exact ⟨Nat.le_add_right _ _, rfl, rfl⟩
-  · simp only [StateT.run_bind, mem_support_bind_iff] at hmem
-    obtain ⟨⟨k, h₁⟩, hlk, hmem⟩ := hmem
-    simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-    subst hmem
-    exact lookupMultiF_preserve_sb Ik h (k, h₁) hlk
-  · simp only [StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind, StateT.run_pure,
-      mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hmem
-    obtain ⟨Ir, _, rfl⟩ := hmem
-    exact ⟨Nat.le_add_right _ _, rfl, rfl⟩
-  · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-    subst hmem; exact ⟨Nat.le_add_right _ _, rfl, rfl⟩
-
-private theorem fsMultiStartSend_preserve [DecidableEq T] [DecidableEq I] [DecidableEq E]
-    [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (Δcka : ℕ) (mo : Mode) (gMain la : Bool)
-    (ctx : Ctx Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ) M E) (P : Party)
-    (t : ℕ) (γ : Γ) (σ : RSt) (r : Option CCoins)
-    (h : FSMultiState T RSt K I E) :
-    ∀ res ∈ support (((hooksFSMulti cka prng fs Δcka mo gMain la).startSend ctx P t γ σ r).run h),
-      res.2.table.length ≤ h.table.length + 1 ∧
-      res.2.sessions.length ≤ h.sessions.length + 1 ∧
-      res.2.book = h.book := by
-  intro res hmem
-  dsimp only [hooksFSMulti] at hmem
-  have hAfterCoins : ∀ coins : CCoins,
-      res ∈ support (((do
-        let (σ', k, sid) ← rootFSMulti prng mo t (cka.send γ coins).2.2 σ
-        let optIdx ← regSessOptMulti sid
-        modify fun s : FSMultiState T RSt K I E =>
-          { s with cache := Function.update s.cache t (some ((cka.send γ coins).2.1, σ', k, optIdx)) }
-        let ssv : SS ⊕ ℕ := match optIdx with
-          | none => .inl (fs.initSender k)
-          | some sIdx => .inr sIdx
-        return some ((cka.send γ coins).1, (cka.send γ coins).2.1, σ', ssv) :
-        HM (FSMultiSpec SS RS T M E) (FSMultiState T RSt K I E)
-          (Option (Γ × T × RSt × (SS ⊕ ℕ)))).run h)) →
-      res.2.table.length ≤ h.table.length + 1 ∧
-      res.2.sessions.length ≤ h.sessions.length + 1 ∧
-      res.2.book = h.book := by
-    intro coins hmemC
-    rw [StateT.run_bind, mem_support_bind_iff] at hmemC
-    obtain ⟨⟨⟨σ', k, sid⟩, h₁⟩, hRoot, hmemC⟩ := hmemC
-    rw [StateT.run_bind, mem_support_bind_iff] at hmemC
-    obtain ⟨⟨optIdx, h₂⟩, hReg, hmemC⟩ := hmemC
-    simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind, support_pure,
-      Set.mem_singleton_iff] at hmemC
-    subst hmemC
-    have hP1 := rootFSMulti_preserve_sb prng mo t (cka.send γ coins).2.2 σ h ((σ', k, sid), h₁) hRoot
-    have hP2 := regSessOptMulti_preserve_sb sid h₁ (optIdx, h₂) hReg
-    exact ⟨by dsimp only; rw [hP2.1]; exact hP1.1,
-      by dsimp only; rw [← hP1.2.1]; exact hP2.2.1,
-      by dsimp only; rw [hP2.2.2, hP1.2.2]⟩
-  rcases r with _ | c
-  · dsimp only at hmem
-    rw [StateT.run_bind, mem_support_bind_iff] at hmem
-    obtain ⟨⟨coins, h₀⟩, hCoins, hmem⟩ := hmem
-    simp only [StateT.run_lift, mem_support_bind_iff, support_pure,
-      Set.mem_singleton_iff, Prod.mk.injEq] at hCoins
-    obtain ⟨_, _, _, rfl⟩ := hCoins
-    exact hAfterCoins coins hmem
-  · dsimp only at hmem
-    rw [StateT.run_bind, StateT.run_pure, pure_bind] at hmem
-    exact hAfterCoins c hmem
-
-private theorem fsMultiStartRecv_preserve [DecidableEq T] [DecidableEq I] [DecidableEq E]
-    [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (Δcka : ℕ) (mo : Mode) (gMain la : Bool)
-    (ctx : Ctx Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ) M E) (P : Party)
-    (t : ℕ) (γ : Γ) (σ : RSt) (Tn : T)
-    (h : FSMultiState T RSt K I E) :
-    ∀ res ∈ support (((hooksFSMulti cka prng fs Δcka mo gMain la).startRecv ctx P t γ σ Tn).run h),
-      res.2.table.length ≤ h.table.length + 1 ∧
-      res.2.sessions.length ≤ h.sessions.length + 1 ∧
-      res.2.book = h.book := by
-  intro res hmem
-  dsimp only [hooksFSMulti] at hmem
-  rw [StateT.run_bind, StateT.run_get, pure_bind] at hmem
-  dsimp only at hmem
-  have hNoneCase :
-      res ∈ support (((if gMain then pure (some none)
-        else if mo.auth && decide (t = mo.tStar) then
-          if mo.tL.isSome && decide (mo.tStar = mo.tH) then pure none
-          else do
-            let kk := cka.receive γ Tn
-            let _ ← lookupMultiF kk.2
-            let sIdx ← regSessMulti kk.2
-            pure (some (some (kk.1, (prng.up σ kk.2).1, (.inr sIdx : RS ⊕ ℕ))))
-        else pure (some none) :
-        HM (FSMultiSpec SS RS T M E) (FSMultiState T RSt K I E)
-          (Option (Option (Γ × RSt × (RS ⊕ ℕ))))).run h)) →
-      res.2.table.length ≤ h.table.length + 1 ∧
-      res.2.sessions.length ≤ h.sessions.length + 1 ∧
-      res.2.book = h.book := by
-    intro hmemN
-    split_ifs at hmemN
-    · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmemN
-      subst hmemN; exact ⟨Nat.le_add_right _ _, Nat.le_add_right _ _, rfl⟩
-    · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmemN
-      subst hmemN; exact ⟨Nat.le_add_right _ _, Nat.le_add_right _ _, rfl⟩
-    · rw [StateT.run_bind, mem_support_bind_iff] at hmemN
-      obtain ⟨⟨k', h₁⟩, hlk, hmemN⟩ := hmemN
-      rw [StateT.run_bind, mem_support_bind_iff] at hmemN
-      obtain ⟨⟨sIdx, h₂⟩, hreg, hmemN⟩ := hmemN
-      simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmemN
-      subst hmemN
-      have hP1 := lookupMultiF_preserve_sb (cka.receive γ Tn).2 h (k', h₁) hlk
-      have hP2 := regSessMulti_preserve_sb (cka.receive γ Tn).2 h₁ (sIdx, h₂) hreg
-      exact ⟨by dsimp only; rw [hP2.1]; exact hP1.1,
-        by dsimp only; rw [← hP1.2.1]; exact hP2.2.1,
-        by dsimp only; rw [hP2.2.2, hP1.2.2]⟩
-    · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmemN
-      subst hmemN; exact ⟨Nat.le_add_right _ _, Nat.le_add_right _ _, rfl⟩
-  rcases hca : h.cache t with _ | ⟨Tc, σc, k, optIdx⟩
-  · rw [hca] at hmem
-    exact hNoneCase hmem
-  · rw [hca] at hmem
-    dsimp only at hmem
-    by_cases hEq : Tc = Tn
-    · simp only [hEq, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-      subst hmem; exact ⟨Nat.le_add_right _ _, Nat.le_add_right _ _, rfl⟩
-    · simp only [hEq, ↓reduceIte] at hmem
-      exact hNoneCase hmem
-
-private theorem fsMultiFsSend_preserve [DecidableEq T] [DecidableEq I] [DecidableEq E]
-    [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (Δcka : ℕ) (mo : Mode) (gMain la : Bool)
-    (h : FSMultiState T RSt K I E) (ctx : Ctx Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ) M E)
-    (P : Party) (t : ℕ) (ssv : SS ⊕ ℕ) (hdr : Header T) (m : M) (pair : Option (M × M)) :
-    ∀ res ∈ support (((hooksFSMulti cka prng fs Δcka mo gMain la).fsSend ctx P t ssv hdr m pair).run h),
-      res.2.table = h.table ∧
-      res.2.sessions = h.sessions ∧
-      ∀ j, bookTrLen res.2.book j ≤ bookTrLen h.book j + 1 := by
-  intro res hmem
-  dsimp only [hooksFSMulti] at hmem
-  rcases ssv with ss | sIdx
-  · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-    subst hmem
-    exact ⟨rfl, rfl, fun _ => Nat.le_add_right _ _⟩
-  · rw [StateT.run_bind, StateT.run_get, pure_bind] at hmem
-    dsimp only at hmem
-    have hRest : ∀ (ok : Bool) (h₁ : FSMultiState T RSt K I E),
-        h₁.table = h.table →
-        h₁.sessions = h.sessions →
-        (∀ j, bookTrLen h₁.book j = bookTrLen h.book j) →
-        res ∈ support (((do
-          let ok' ← pure ok
-          if !ok' then return none
-          let e? ← match pair with
-            | some (m₀, m₁) =>
-              liftFSMulti sIdx (FSAEAD.challengeQuery (SenderState := SS) (ReceiverState := RS)
-                hdr m₀ m₁)
-            | none =>
-              liftFSMulti sIdx (FSAEAD.transmitQuery (SenderState := SS) (ReceiverState := RS)
-                hdr m)
-          match e? with
-          | none => return none
-          | some e =>
-            modify fun s : FSMultiState T RSt K I E =>
-              let b := (s.book sIdx).getD {}
-              let cnt' := b.fsCount + 1
-              let b' : FSMultiBook T E :=
-                { b with fsCount := cnt', fsTrans := (cnt', hdr, e) :: b.fsTrans }
-              { s with book := Function.update s.book sIdx (some b') }
-            return some ((.inr sIdx : SS ⊕ ℕ), e) :
-          HM (FSMultiSpec SS RS T M E) (FSMultiState T RSt K I E)
-            (Option ((SS ⊕ ℕ) × E))).run h₁)) →
-        res.2.table = h.table ∧
-        res.2.sessions = h.sessions ∧
-        ∀ j, bookTrLen res.2.book j ≤ bookTrLen h.book j + 1 := by
-      intro ok h₁ htb hse hbk hmem2
-      rw [StateT.run_bind, StateT.run_pure, pure_bind] at hmem2
-      dsimp only at hmem2
-      cases ok
-      · simp only [Bool.not_false, ↓reduceIte, StateT.run_pure, support_pure,
-          Set.mem_singleton_iff] at hmem2
-        subst hmem2
-        exact ⟨htb, hse, fun j => by rw [hbk j]; exact Nat.le_add_right _ _⟩
-      · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hmem2
-        rcases pair with _ | ⟨m₀, m₁⟩ <;>
-        · simp only [liftFSMulti, StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind,
-            mem_support_bind_iff] at hmem2
-          obtain ⟨e?, _, hmem2⟩ := hmem2
-          rcases e? with _ | e
-          · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem2
-            subst hmem2
-            exact ⟨htb, hse, fun j => by rw [hbk j]; exact Nat.le_add_right _ _⟩
-          · simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind,
-              support_pure, Set.mem_singleton_iff] at hmem2
-            subst hmem2
-            refine ⟨htb, hse, fun j => ?_⟩
-            rw [← hbk j]
-            dsimp only [bookTrLen]
-            by_cases hj : j = sIdx
-            · subst hj
-              simp only [Function.update_self, List.length_cons]
-              rw [bookTrLen_getD_eq]; unfold bookTrLen; omega
-            · simp only [Function.update_of_ne hj]
-              exact Nat.le_add_right _ _
-    by_cases hc : (!ctx.safeCh (2 + Δcka) P && !((h.book sIdx).getD {}).sCorr) = true
-    · simp only [hc, ↓reduceIte] at hmem
-      by_cases hla : la = true
-      · simp only [hla, ↓reduceIte] at hmem
-        exact hRest false h rfl rfl (fun _ => rfl) hmem
-      · simp only [hla, Bool.false_eq_true, ↓reduceIte, liftFSMulti, StateT.run_bind,
-          StateT.run_lift, bind_assoc, pure_bind, mem_support_bind_iff] at hmem
-        obtain ⟨ans, _, hmem⟩ := hmem
-        rcases ans with _ | _
-        · exact hRest false h rfl rfl (fun _ => rfl) hmem
-        · rw [StateT.run_bind, StateT.run_modify, pure_bind] at hmem
-          dsimp only at hmem
-          let bk0 : FSMultiBook T E := (h.book sIdx).getD {}
-          let h₁ : FSMultiState T RSt K I E :=
-            { h with book := Function.update h.book sIdx (some { bk0 with sCorr := true }) }
-          refine hRest true h₁ rfl rfl (fun j => ?_) hmem
-          dsimp only [h₁, bk0, bookTrLen]
-          by_cases hj : j = sIdx
-          · subst hj; simp [Function.update_self, bookTrLen_getD_eq, bookTrLen]
-          · simp [Function.update_of_ne hj]
-    · simp only [hc, Bool.false_eq_true, ↓reduceIte] at hmem
-      exact hRest true h rfl rfl (fun _ => rfl) hmem
-
-private theorem fsMultiFsRecv_preserve [DecidableEq T] [DecidableEq I] [DecidableEq E]
-    [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (Δcka : ℕ) (mo : Mode) (gMain la : Bool)
-    (ctx : Ctx Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ) M E) (P : Party) (t : ℕ)
-    (rsv : RS ⊕ ℕ) (hdr : Header T) (e : E) (rec_ : Option (Record M (Header T × E)))
-    (h : FSMultiState T RSt K I E) :
-    ∀ res ∈ support (((hooksFSMulti cka prng fs Δcka mo gMain la).fsRecv ctx P t rsv hdr e rec_).run h),
-      res.2.table = h.table ∧
-      res.2.sessions = h.sessions ∧
-      ∀ j, bookTrLen res.2.book j ≤ bookTrLen h.book j := by
-  intro res hmem
-  rcases rsv with rs | sIdx
-  · dsimp only [hooksFSMulti] at hmem
-    simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-    subst hmem
-    exact ⟨rfl, rfl, fun _ => le_rfl⟩
-  · have ⟨hTbl, hSess, hLen⟩ := fsMultiFsRecv_inr_state_post cka prng fs Δcka mo gMain la
-      ctx P t sIdx hdr e rec_ h hmem
-    refine ⟨hTbl, hSess, fun j => ?_⟩
-    simpa only [← bookTrLen_getD_eq] using hLen j
-
-private theorem fsMultiReveal_preserve [DecidableEq T] [DecidableEq I] [DecidableEq E]
-    [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (Δcka : ℕ) (mo : Mode) (gMain la : Bool)
-    (h : FSMultiState T RSt K I E) (ctx : Ctx Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ) M E)
-    (P : Party) (vp : VP Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ)) :
-    ∀ res ∈ support (((hooksFSMulti cka prng fs Δcka mo gMain la).reveal ctx P vp).run h),
-      res.2.table = h.table ∧
-      res.2.sessions = h.sessions ∧
-      ∀ j, bookTrLen res.2.book j = bookTrLen h.book j := by
-  intro res hmem
-  simp only [hooksFSMulti, pure_bind] at hmem
-  have hStep2 : ∀ (vS : Option SS) (h₁ : FSMultiState T RSt K I E),
-      h₁.table = h.table → h₁.sessions = h.sessions →
-      (∀ j, bookTrLen h₁.book j = bookTrLen h.book j) →
-      res ∈ support (((if (match vp.vR mo.tStar with
-          | some (.inr _) => true
-          | _ => false) = true then
-          pure none
-        else
-          pure (some (realParty vp vp.γ vp.root vS fun t =>
-            match vp.vR t with
-            | some (.inl rs) => some rs
-            | _ => none)) :
-        HM (FSMultiSpec SS RS T M E) (FSMultiState T RSt K I E)
-          (Option (PartyState Γ T RSt SS RS))).run h₁)) →
-      res.2.table = h.table ∧
-      res.2.sessions = h.sessions ∧
-      ∀ j, bookTrLen res.2.book j = bookTrLen h.book j := by
-    intro vS h₁ htb hse hbk hmem2
-    split_ifs at hmem2 <;>
-      (simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem2;
-       subst hmem2; exact ⟨htb, hse, hbk⟩)
-  rcases hvS : vp.vS with _ | (ss | sIdx)
-  · simp only [hvS] at hmem
-    exact hStep2 none h rfl rfl (fun _ => rfl) hmem
-  · simp only [hvS] at hmem
-    exact hStep2 (some ss) h rfl rfl (fun _ => rfl) hmem
-  · simp only [hvS] at hmem
-    by_cases hla : la = true
-    · simp only [hla, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-      subst hmem; exact ⟨rfl, rfl, fun _ => rfl⟩
-    · simp only [hla, Bool.false_eq_true, ↓reduceIte, liftFSMulti, StateT.run_bind,
-        StateT.run_lift, bind_assoc, pure_bind, mem_support_bind_iff] at hmem
-      obtain ⟨ans, _, hmem⟩ := hmem
-      rcases ans with _ | ss
-      · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-        subst hmem; exact ⟨rfl, rfl, fun _ => rfl⟩
-      · simp only [StateT.run_bind, StateT.run_modify, pure_bind] at hmem
-        let bk0 : FSMultiBook T E := (h.book sIdx).getD {}
-        let h' : FSMultiState T RSt K I E :=
-          { h with book := Function.update h.book sIdx (some { bk0 with sCorr := true }) }
-        refine hStep2 (some ss) h' rfl rfl (fun j => ?_) hmem
-        dsimp only [h', bk0, bookTrLen]
-        by_cases hj : j = sIdx
-        · subst hj; simp [Function.update_self, bookTrLen_getD_eq, bookTrLen]
-        · simp [Function.update_of_ne hj]
-
-private theorem vSend_fsMulti_preserve [DecidableEq T] [DecidableEq I] [DecidableEq E]
-    [Inhabited E] [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (Δcka : ℕ) (mo : Mode) (gMain la : Bool)
-    (ctx : Ctx Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ) M E) (P : Party)
-    (s : VP Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ)) (m : M)
-    (pair : Option (M × M)) (r : Option CCoins)
-    (h : FSMultiState T RSt K I E) :
-    ∀ res ∈ support ((vSend (hooksFSMulti cka prng fs Δcka mo gMain la) ctx P s m pair r).run h),
-      res.2.table.length ≤ h.table.length + 1 ∧
-      res.2.sessions.length ≤ h.sessions.length + 1 ∧
-      (∀ j, bookTrLen res.2.book j ≤ bookTrLen h.book j + 1) ∧
-      (∀ st' c, res.1 = some (st', c) →
-        s.tcur ≤ st'.tcur ∧ st'.tcur ≤ s.tcur + 1 ∧ st'.vR = s.vR) := by
-  intro ⟨vsRes, h'⟩ hmem
-  rw [vSend_eq_bind, StateT.run_bind, mem_support_bind_iff] at hmem
-  obtain ⟨⟨s₁?, h₁⟩, hmem1, hmem2⟩ := hmem
-  have hStep1 :
-      h₁.table.length ≤ h.table.length + 1 ∧
-      h₁.sessions.length ≤ h.sessions.length + 1 ∧
-      h₁.book = h.book ∧
-      (∀ s₁, s₁? = some s₁ →
-        s.tcur ≤ s₁.tcur ∧ s₁.tcur ≤ s.tcur + 1 ∧ s₁.vR = s.vR) := by
-    unfold vSendStep1 at hmem1
-    split_ifs at hmem1
-    · rw [StateT.run_bind, mem_support_bind_iff] at hmem1
-      obtain ⟨⟨ssRes, h₁'⟩, hss, hmem1⟩ := hmem1
-      have hPres := fsMultiStartSend_preserve cka prng fs Δcka mo gMain la ctx P
-        (s.tcur + 1) s.γ s.root r h (ssRes, h₁') hss
-      rcases ssRes with _ | ⟨γ', T', σ', ss⟩
-      · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem1
-        rcases hmem1 with ⟨rfl, rfl⟩
-        exact ⟨hPres.1, hPres.2.1, hPres.2.2, fun _ h => by cases h⟩
-      · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem1
-        rcases hmem1 with ⟨rfl, rfl⟩
-        refine ⟨hPres.1, hPres.2.1, hPres.2.2, fun s₁ hs₁ => ?_⟩
-        cases hs₁
-        exact ⟨Nat.le_succ _, le_rfl, rfl⟩
-    · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem1
-      rcases hmem1 with ⟨rfl, rfl⟩
-      exact ⟨Nat.le_add_right _ _, Nat.le_add_right _ _, rfl,
-        fun s₁ hs₁ => by cases hs₁; exact ⟨le_rfl, Nat.le_succ _, rfl⟩⟩
-  rcases s₁? with _ | s₁
-  · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem2
-    rcases hmem2 with ⟨rfl, rfl⟩
-    exact ⟨hStep1.1, hStep1.2.1, fun j => by rw [hStep1.2.2.1]; exact Nat.le_add_right _ _,
-      fun _ _ h => by cases h⟩
-  · have hs₁ := hStep1.2.2.2 s₁ rfl
-    rcases hvS : s₁.vS with _ | v
-    · simp only [hvS, StateT.run_pure, support_pure, Set.mem_singleton_iff,
-        Prod.mk.injEq] at hmem2
-      rcases hmem2 with ⟨rfl, rfl⟩
-      refine ⟨hStep1.1, hStep1.2.1, fun j => by rw [hStep1.2.2.1]; exact Nat.le_add_right _ _,
-        fun st' c hEq => ?_⟩
-      cases hEq; exact hs₁
-    · simp only [hvS] at hmem2
-      rw [StateT.run_bind, mem_support_bind_iff] at hmem2
-      obtain ⟨⟨fsRes, h₂⟩, hfs, hmem2⟩ := hmem2
-      have hPres2 := fsMultiFsSend_preserve cka prng fs Δcka mo gMain la h₁ ctx P s₁.tcur v
-        (s₁.tcur, s₁.curCkaMsg) m pair (fsRes, h₂) hfs
-      rcases fsRes with _ | ⟨v', e⟩
-      · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem2
-        rcases hmem2 with ⟨rfl, rfl⟩
-        exact ⟨by rw [hPres2.1]; exact hStep1.1,
-          by rw [hPres2.2.1]; exact hStep1.2.1,
-          fun j => by rw [← hStep1.2.2.1]; exact hPres2.2.2 j,
-          fun _ _ h => by cases h⟩
-      · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem2
-        rcases hmem2 with ⟨rfl, rfl⟩
-        refine ⟨by rw [hPres2.1]; exact hStep1.1,
-          by rw [hPres2.2.1]; exact hStep1.2.1,
-          fun j => by rw [← hStep1.2.2.1]; exact hPres2.2.2 j,
-          fun st' c hEq => ?_⟩
-        cases hEq; exact hs₁
-
-private theorem vRecv_fsMulti_preserve [DecidableEq T] [DecidableEq I] [DecidableEq E]
-    [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (Δcka : ℕ) (mo : Mode) (gMain la : Bool)
-    (ctx : Ctx Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ) M E) (P : Party)
-    (s : VP Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ))
-    (c : Header T × E) (rec : Option (Record M (Header T × E)))
-    (h : FSMultiState T RSt K I E)
-    (hvR : ∀ t, s.tcur < t → s.vR t = none) :
-    ∀ res ∈ support ((vRecv (hooksFSMulti cka prng fs Δcka mo gMain la) ctx P s c rec).run h),
-      res.2.table.length ≤ h.table.length + 1 ∧
-      res.2.sessions.length ≤ h.sessions.length + 1 ∧
-      (∀ j, bookTrLen res.2.book j ≤ bookTrLen h.book j) ∧
-      (∀ st' t' i' m', res.1 = some (some (st', t', i', m')) →
-        st'.tcur ≤ s.tcur + 1 ∧ (∀ t, st'.tcur < t → st'.vR t = none)) := by
-  intro ⟨vrRes, h'⟩ hmem
-  rw [vRecv_eq_bind] at hmem
-  by_cases h1 : (s.id.sendsIn c.1.1 || decide (s.tcur + 1 < c.1.1)) = true
-  · simp only [h1, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff,
-      Prod.mk.injEq] at hmem
-    rcases hmem with ⟨rfl, rfl⟩
-    exact ⟨Nat.le_add_right _ _, Nat.le_add_right _ _, fun _ => le_rfl, fun _ _ _ _ h => by cases h⟩
-  · simp only [h1, Bool.false_eq_true, ↓reduceIte] at hmem
-    have htle : c.1.1 ≤ s.tcur + 1 := by
-      simp only [Bool.or_eq_true, decide_eq_true_eq, not_or] at h1
-      omega
-    rw [StateT.run_bind, mem_support_bind_iff] at hmem
-    obtain ⟨⟨s₁?, h₁⟩, hmem1, hmem2⟩ := hmem
-    have hStep1 :
-        h₁.table.length ≤ h.table.length + 1 ∧
-        h₁.sessions.length ≤ h.sessions.length + 1 ∧
-        h₁.book = h.book ∧
-        (∀ s₁, s₁? = some (some s₁) →
-          c.1.1 ≤ s₁.tcur ∧ s₁.tcur ≤ s.tcur + 1 ∧
-          (∀ t, s₁.tcur < t → s₁.vR t = none)) := by
-      unfold vRecvStep1 at hmem1
-      by_cases h2 : c.1.1 = s.tcur + 1
-      · simp only [h2, ↓reduceIte] at hmem1
-        rcases hTn : c.1.2 with _ | Tn
-        · simp only [hTn, StateT.run_pure, support_pure, Set.mem_singleton_iff,
-            Prod.mk.injEq] at hmem1
-          rcases hmem1 with ⟨rfl, rfl⟩
-          exact ⟨Nat.le_add_right _ _, Nat.le_add_right _ _, rfl, fun _ h => by cases h⟩
-        · simp only [hTn] at hmem1
-          rw [StateT.run_bind, mem_support_bind_iff] at hmem1
-          obtain ⟨⟨srRes, h₁'⟩, hsr, hmem1⟩ := hmem1
-          have hPres := fsMultiStartRecv_preserve cka prng fs Δcka mo gMain la ctx P
-            (s.tcur + 1) s.γ s.root Tn h (srRes, h₁') hsr
-          rcases srRes with _ | _ | ⟨γ', σ', rs⟩
-          · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem1
-            rcases hmem1 with ⟨rfl, rfl⟩
-            exact ⟨hPres.1, hPres.2.1, hPres.2.2, fun _ h => by cases h⟩
-          · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem1
-            rcases hmem1 with ⟨rfl, rfl⟩
-            exact ⟨hPres.1, hPres.2.1, hPres.2.2, fun _ h => by cases h⟩
-          · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem1
-            rcases hmem1 with ⟨rfl, rfl⟩
-            refine ⟨hPres.1, hPres.2.1, hPres.2.2, fun s₁ hs₁ => ?_⟩
-            cases hs₁
-            refine ⟨by omega, le_rfl, fun t ht => ?_⟩
-            dsimp only at ht ⊢
-            rw [Function.update_of_ne (by omega)]
-            exact hvR t (by omega)
-      · simp only [h2, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff,
-          Prod.mk.injEq] at hmem1
-        rcases hmem1 with ⟨rfl, rfl⟩
-        refine ⟨Nat.le_add_right _ _, Nat.le_add_right _ _, rfl, fun s₁ hs₁ => ?_⟩
-        cases hs₁
-        exact ⟨by omega, Nat.le_succ _, hvR⟩
-    rcases s₁? with _ | _ | s₁
-    · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem2
-      rcases hmem2 with ⟨rfl, rfl⟩
-      exact ⟨hStep1.1, hStep1.2.1, fun j => by rw [hStep1.2.2.1], fun _ _ _ _ h => by cases h⟩
-    · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem2
-      rcases hmem2 with ⟨rfl, rfl⟩
-      exact ⟨hStep1.1, hStep1.2.1, fun j => by rw [hStep1.2.2.1], fun _ _ _ _ h => by cases h⟩
-    · have hs₁ := hStep1.2.2.2 s₁ rfl
-      rcases hvR1 : s₁.vR c.1.1 with _ | v
-      · simp only [hvR1, StateT.run_pure, support_pure, Set.mem_singleton_iff,
-          Prod.mk.injEq] at hmem2
-        rcases hmem2 with ⟨rfl, rfl⟩
-        exact ⟨hStep1.1, hStep1.2.1, fun j => by rw [hStep1.2.2.1], fun _ _ _ _ h => by cases h⟩
-      · simp only [hvR1] at hmem2
-        rw [StateT.run_bind, mem_support_bind_iff] at hmem2
-        obtain ⟨⟨frRes, h₂⟩, hfr, hmem2⟩ := hmem2
-        have hPres2 := fsMultiFsRecv_preserve cka prng fs Δcka mo gMain la ctx P c.1.1 v
-          c.1 c.2 rec h₁ (frRes, h₂) hfr
-        rcases frRes with _ | _ | ⟨v', i, m⟩
-        · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem2
-          rcases hmem2 with ⟨rfl, rfl⟩
-          exact ⟨by rw [hPres2.1]; exact hStep1.1,
-            by rw [hPres2.2.1]; exact hStep1.2.1,
-            fun j => by rw [← hStep1.2.2.1]; exact hPres2.2.2 j,
-            fun _ _ _ _ h => by cases h⟩
-        · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem2
-          rcases hmem2 with ⟨rfl, rfl⟩
-          exact ⟨by rw [hPres2.1]; exact hStep1.1,
-            by rw [hPres2.2.1]; exact hStep1.2.1,
-            fun j => by rw [← hStep1.2.2.1]; exact hPres2.2.2 j,
-            fun _ _ _ _ h => by cases h⟩
-        · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem2
-          rcases hmem2 with ⟨rfl, rfl⟩
-          refine ⟨by rw [hPres2.1]; exact hStep1.1,
-            by rw [hPres2.2.1]; exact hStep1.2.1,
-            fun j => by rw [← hStep1.2.2.1]; exact hPres2.2.2 j,
-            fun st' t' i' m' hEq => ?_⟩
-          cases hEq
-          refine ⟨hs₁.2.1, fun t ht => ?_⟩
-          dsimp only at ht ⊢
-          rw [Function.update_of_ne (by omega)]
-          exact hs₁.2.2 t ht
-
-private theorem commitE_fsMulti_eq [DecidableEq T] [DecidableEq I] [DecidableEq E]
-    [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (Δcka : ℕ) (mo : Mode) (gMain la : Bool)
-    (es : EState (VP Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ)) M (Header T × E)
-      (FSMultiState T RSt K I E))
-    (s : Ctx Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ) M E) (P : Party)
-    (old new : VP Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ)) (pos : Pos) :
-    (commitE (hooksFSMulti cka prng fs Δcka mo gMain la) s P old new pos).run es =
-      pure (some { s.accept P new pos with st := Function.update (s.accept P new pos).st P new },
-        es) := by
-  unfold commitE
-  simp only [pure_bind, run_liftH_bind, hooksFSMulti, StateT.run_pure]
-
-private theorem transmitE_fsMulti_inv [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E]
-    [Inhabited E] [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    {L B q Δ qep : ℕ} (π : Policy) (Δcka : ℕ) (mo : Mode) (gMain la : Bool)
-    (es : EState (VP Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ)) M (Header T × E)
-      (FSMultiState T RSt K I E))
-    (arg : Party × M × Option CCoins)
-    (hInv : FSMultiEngineInv L B (q + 1) es) :
-    ∀ res ∈ support ((transmitE (hooksFSMulti cka prng fs Δcka mo gMain la) Δ qep π arg).run es),
-      FSMultiEngineInv L B q res.2 := by
-  rcases arg with ⟨P, m, r⟩
-  intro ⟨out, es'⟩ hmem
-  have hInvQ : FSMultiEngineInv L B q es := hInv.mono (Nat.le_succ q)
-  have hSm := transmitE_inv (hooksFSMulti cka prng fs Δcka mo gMain la) π es (P, m, r) hInv.sm
-    (out, es') hmem
-  unfold transmitE abortE at hmem
-  simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
-  by_cases hab : (es.abort || es.g.win)
-  · simp only [hab, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff,
-      Prod.mk.injEq] at hmem
-    rcases hmem with ⟨_, rfl⟩; exact hInvQ
-  · simp only [hab, Bool.false_eq_true, ↓reduceIte] at hmem
-    rcases hep : es.g.epMgmt Δ qep P r.isSome with _ | s₁
-    · simp only [hep, StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-      rcases hmem with ⟨_, rfl⟩; exact hInvQ
-    · simp only [hep] at hmem
-      by_cases hdoom : π.leakDoom es.g s₁
-      · simp only [hdoom, ↓reduceIte, StateT.run_bind, StateT.run_modify, StateT.run_pure,
-          pure_bind, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-        rcases hmem with ⟨_, rfl⟩
-        exact ⟨hSm, hInvQ.table_le, hInvQ.sessions_le, hInvQ.fsTrans_le,
-          hInvQ.tcur_le, hInvQ.vR_none_of_gt⟩
-      · simp only [hdoom, Bool.false_eq_true, ↓reduceIte] at hmem
-        rw [run_liftH_bind, mem_support_bind_iff] at hmem
-        obtain ⟨⟨vsRes, h'⟩, hvs, hmem⟩ := hmem
-        have hPres := vSend_fsMulti_preserve cka prng fs Δcka mo gMain la s₁ P (s₁.st P) m none r
-          es.h (vsRes, h') hvs
-        dsimp only at hPres
-        have hSt₁ : s₁.st = es.g.st := epMgmt_st_eq hep
-        rcases vsRes with _ | ⟨st', c⟩
-        · simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind,
-            support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-          rcases hmem with ⟨_, rfl⟩
-          exact ⟨hSm,
-            by dsimp only; have := hInv.table_le; have := hPres.1; omega,
-            by dsimp only; have := hInv.sessions_le; have := hPres.2.1; omega,
-            fsTrans_le_of_step1 hInv.bookTrLen_le hPres.2.2.1,
-            hInvQ.tcur_le, hInvQ.vR_none_of_gt⟩
-        · simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind,
-            support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-          rcases hmem with ⟨_, rfl⟩
-          have hst' := hPres.2.2.2 st' c rfl
-          rw [hSt₁] at hst'
-          refine ⟨hSm,
-            by dsimp only; have := hInv.table_le; have := hPres.1; omega,
-            by dsimp only; have := hInv.sessions_le; have := hPres.2.1; omega,
-            fsTrans_le_of_step1 hInv.bookTrLen_le hPres.2.2.1,
-            fun Q => ?_, fun Q t ht => ?_⟩
-          · dsimp only [SM.GameState.record]
-            rw [hSt₁]
-            by_cases hQ : Q = P
-            · subst hQ; rw [Function.update_self]
-              have := hInv.tcur_le Q; have := hst'.2.1; omega
-            · rw [Function.update_of_ne hQ]; exact hInvQ.tcur_le Q
-          · dsimp only [SM.GameState.record] at ht ⊢
-            rw [hSt₁] at ht ⊢
-            by_cases hQ : Q = P
-            · subst hQ; rw [Function.update_self] at ht ⊢
-              rw [hst'.2.2]
-              exact hInv.vR_none_of_gt Q t (by have := hst'.1; omega)
-            · rw [Function.update_of_ne hQ] at ht ⊢
-              exact hInv.vR_none_of_gt Q t ht
-
-private theorem challE_fsMulti_inv [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E]
-    [Inhabited E] [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    {L B q Δ qep : ℕ} (cfg : Config M) (π : Policy) (Δcka : ℕ) (mo : Mode) (gMain la : Bool)
-    (es : EState (VP Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ)) M (Header T × E)
-      (FSMultiState T RSt K I E))
-    (arg : Party × M × M × Option CCoins)
-    (hInv : FSMultiEngineInv L B (q + 1) es) :
-    ∀ res ∈ support ((challE (hooksFSMulti cka prng fs Δcka mo gMain la) Δ qep cfg π arg).run es),
-      FSMultiEngineInv L B q res.2 := by
-  rcases arg with ⟨P, m₀, m₁, r⟩
-  intro ⟨out, es'⟩ hmem
-  have hInvQ : FSMultiEngineInv L B q es := hInv.mono (Nat.le_succ q)
-  have hSm := challE_inv (hooksFSMulti cka prng fs Δcka mo gMain la) cfg π es (P, m₀, m₁, r) hInv.sm
-    (out, es') hmem
-  unfold challE abortE at hmem
-  simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
-  by_cases hab : (es.abort || es.g.win)
-  · simp only [hab, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff,
-      Prod.mk.injEq] at hmem
-    rcases hmem with ⟨_, rfl⟩; exact hInvQ
-  · simp only [hab, Bool.false_eq_true, ↓reduceIte] at hmem
-    rcases hep : es.g.epMgmt Δ qep P r.isSome with _ | s₁
-    · simp only [hep, StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-      rcases hmem with ⟨_, rfl⟩; exact hInvQ
-    · simp only [hep] at hmem
-      by_cases hch : (!(s₁.safeCh Δ P) || !(cfg.challAllowedIn (s₁.epoch P)))
-      · simp only [hch, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff,
-          Prod.mk.injEq] at hmem
-        rcases hmem with ⟨_, rfl⟩; exact hInvQ
-      · simp only [hch, Bool.false_eq_true, ↓reduceIte] at hmem
-        by_cases hdoom : π.leakDoom es.g s₁
-        · simp only [hdoom, ↓reduceIte, StateT.run_bind, StateT.run_modify, StateT.run_pure,
-            pure_bind, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-          rcases hmem with ⟨_, rfl⟩
-          exact ⟨hSm, hInvQ.table_le, hInvQ.sessions_le, hInvQ.fsTrans_le,
-            hInvQ.tcur_le, hInvQ.vR_none_of_gt⟩
-        · simp only [hdoom, Bool.false_eq_true, ↓reduceIte] at hmem
-          rw [run_liftH_bind, mem_support_bind_iff] at hmem
-          obtain ⟨⟨vsRes, h'⟩, hvs, hmem⟩ := hmem
-          have hPres := vSend_fsMulti_preserve cka prng fs Δcka mo gMain la s₁ P (s₁.st P) _
-            (some (m₀, m₁)) r es.h (vsRes, h') hvs
-          dsimp only at hPres
-          have hSt₁ : s₁.st = es.g.st := epMgmt_st_eq hep
-          rcases vsRes with _ | ⟨st', c⟩
-          · simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind,
-              support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-            rcases hmem with ⟨_, rfl⟩
-            exact ⟨hSm,
-              by dsimp only; have := hInv.table_le; have := hPres.1; omega,
-              by dsimp only; have := hInv.sessions_le; have := hPres.2.1; omega,
-              fsTrans_le_of_step1 hInv.bookTrLen_le hPres.2.2.1,
-              hInvQ.tcur_le, hInvQ.vR_none_of_gt⟩
-          · simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind,
-              support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-            rcases hmem with ⟨_, rfl⟩
-            have hst' := hPres.2.2.2 st' c rfl
-            rw [hSt₁] at hst'
-            refine ⟨hSm,
-              by dsimp only; have := hInv.table_le; have := hPres.1; omega,
-              by dsimp only; have := hInv.sessions_le; have := hPres.2.1; omega,
-              fsTrans_le_of_step1 hInv.bookTrLen_le hPres.2.2.1,
-              fun Q => ?_, fun Q t ht => ?_⟩
-            · dsimp only [SM.GameState.record]
-              rw [hSt₁]
-              by_cases hQ : Q = P
-              · subst hQ; rw [Function.update_self]
-                have := hInv.tcur_le Q; have := hst'.2.1; omega
-              · rw [Function.update_of_ne hQ]; exact hInvQ.tcur_le Q
-            · dsimp only [SM.GameState.record] at ht ⊢
-              rw [hSt₁] at ht ⊢
-              by_cases hQ : Q = P
-              · subst hQ; rw [Function.update_self] at ht ⊢
-                rw [hst'.2.2]
-                exact hInv.vR_none_of_gt Q t (by have := hst'.1; omega)
-              · rw [Function.update_of_ne hQ] at ht ⊢
-                exact hInv.vR_none_of_gt Q t ht
-
-private theorem deliverE_fsMulti_inv [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E]
-    [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    {L B q maxSkip : ℕ} (cfg : Config M) (Δcka : ℕ) (mo : Mode) (gMain la : Bool)
-    (es : EState (VP Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ)) M (Header T × E)
-      (FSMultiState T RSt K I E))
-    (arg : Party × (Header T × E))
-    (hInv : FSMultiEngineInv L B (q + 1) es) :
-    ∀ res ∈ support ((deliverE (hooksFSMulti cka prng fs Δcka mo gMain la) maxSkip cfg arg).run es),
-      FSMultiEngineInv L B q res.2 := by
-  rcases arg with ⟨P, c⟩
-  intro ⟨out, es'⟩ hmem
-  have hInvQ : FSMultiEngineInv L B q es := hInv.mono (Nat.le_succ q)
-  have hSm := deliverE_inv (hooksFSMulti cka prng fs Δcka mo gMain la) cfg es (P, c) hInv.sm
-    (out, es') hmem
-  unfold deliverE abortE at hmem
-  simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
-  by_cases hab : (es.abort || es.g.win)
-  · simp only [hab, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff,
-      Prod.mk.injEq] at hmem
-    rcases hmem with ⟨_, rfl⟩; exact hInvQ
-  · simp only [hab, Bool.false_eq_true, ↓reduceIte] at hmem
-    rcases htr : es.g.inTransit P.other c with _ | r
-    · simp only [htr, StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-      rcases hmem with ⟨_, rfl⟩; exact hInvQ
-    · simp only [htr] at hmem
-      rw [run_liftH_bind, mem_support_bind_iff] at hmem
-      obtain ⟨⟨vrRes, h'⟩, hvr, hmem⟩ := hmem
-      have hPres := vRecv_fsMulti_preserve cka prng fs Δcka mo gMain la es.g P (es.g.st P) c
-        (some r) es.h (hInv.vR_none_of_gt P) (vrRes, h') hvr
-      dsimp only at hPres
-      have hBk1 : ∀ j, bookTrLen h'.book j ≤ bookTrLen es.h.book j + 1 :=
-        fun j => (hPres.2.2.1 j).trans (Nat.le_succ _)
-      rcases vrRes with _ | _ | ⟨st', t', i', m'⟩
-      · simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind,
-          support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-        rcases hmem with ⟨_, rfl⟩
-        exact ⟨hSm,
-          by dsimp only; have := hInv.table_le; have := hPres.1; omega,
-          by dsimp only; have := hInv.sessions_le; have := hPres.2.1; omega,
-          fsTrans_le_of_step1 hInv.bookTrLen_le hBk1,
-          hInvQ.tcur_le, hInvQ.vR_none_of_gt⟩
-      · by_cases hmust : (cfg.deliverWin && es.g.mustBeCorrect maxSkip P r)
-        · simp only [hmust, ↓reduceIte, StateT.run_bind, StateT.run_modify, StateT.run_pure,
-            pure_bind, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-          rcases hmem with ⟨_, rfl⟩
-          exact ⟨hSm,
-            by dsimp only; have := hInv.table_le; have := hPres.1; omega,
-            by dsimp only; have := hInv.sessions_le; have := hPres.2.1; omega,
-            fsTrans_le_of_step1 hInv.bookTrLen_le hBk1,
-            hInvQ.tcur_le, hInvQ.vR_none_of_gt⟩
-        · simp only [hmust, Bool.false_eq_true, ↓reduceIte, StateT.run_pure,
-            support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-          rcases hmem with ⟨_, rfl⟩
-          exact ⟨hSm,
-            by dsimp only; have := hInv.table_le; have := hPres.1; omega,
-            by dsimp only; have := hInv.sessions_le; have := hPres.2.1; omega,
-            fsTrans_le_of_step1 hInv.bookTrLen_le hBk1,
-            hInvQ.tcur_le, hInvQ.vR_none_of_gt⟩
-      · simp only [StateT.run_bind, commitE_fsMulti_eq, pure_bind, StateT.run_modify,
-          StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-        rcases hmem with ⟨_, rfl⟩
-        have hst' := hPres.2.2.2 st' t' i' m' rfl
-        refine ⟨hSm,
-          by dsimp only; have := hInv.table_le; have := hPres.1; omega,
-          by dsimp only; have := hInv.sessions_le; have := hPres.2.1; omega,
-          fsTrans_le_of_step1 hInv.bookTrLen_le hBk1,
-          fun Q => ?_, fun Q t ht => ?_⟩
-        · split_ifs <;> dsimp only [SM.GameState.accept]
-          · by_cases hQ : Q = P
-            · subst hQ; simp only [Function.update_self]
-              have := hInv.tcur_le Q; have := hst'.1; omega
-            · simp only [Function.update_of_ne hQ]; exact hInvQ.tcur_le Q
-          · by_cases hQ : Q = P
-            · subst hQ; simp only [Function.update_self]
-              have := hInv.tcur_le Q; have := hst'.1; omega
-            · simp only [Function.update_of_ne hQ]; exact hInvQ.tcur_le Q
-        · split_ifs at ht ⊢ <;> dsimp only [SM.GameState.accept] at ht ⊢
-          · by_cases hQ : Q = P
-            · subst hQ; simp only [Function.update_self] at ht ⊢; exact hst'.2 t ht
-            · simp only [Function.update_of_ne hQ] at ht ⊢; exact hInv.vR_none_of_gt Q t ht
-          · by_cases hQ : Q = P
-            · subst hQ; simp only [Function.update_self] at ht ⊢; exact hst'.2 t ht
-            · simp only [Function.update_of_ne hQ] at ht ⊢; exact hInv.vR_none_of_gt Q t ht
-
-private theorem injectE_fsMulti_inv [DecidableEq T] [DecidableEq I] [DecidableEq E]
-    [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    {L B q Δ qep : ℕ} (cfg : Config M) (Δcka : ℕ) (mo : Mode) (gMain la : Bool)
-    (es : EState (VP Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ)) M (Header T × E)
-      (FSMultiState T RSt K I E))
-    (arg : Party × (Header T × E))
-    (hInv : FSMultiEngineInv L B (q + 1) es) :
-    ∀ res ∈ support ((injectE (hooksFSMulti cka prng fs Δcka mo gMain la) Δ qep cfg arg).run es),
-      FSMultiEngineInv L B q res.2 := by
-  rcases arg with ⟨P, c⟩
-  intro ⟨out, es'⟩ hmem
-  have hInvQ : FSMultiEngineInv L B q es := hInv.mono (Nat.le_succ q)
-  have hSm := injectE_inv (hooksFSMulti cka prng fs Δcka mo gMain la) cfg es (P, c) hInv.sm
-    (out, es') hmem
-  unfold injectE abortE at hmem
-  simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
-  by_cases href : (es.abort || es.g.win || (es.g.inTransit P.other c).isSome || !(es.g.safeInj Δ))
-  · simp only [href, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff,
-      Prod.mk.injEq] at hmem
-    rcases hmem with ⟨_, rfl⟩; exact hInvQ
-  · simp only [href, Bool.false_eq_true, ↓reduceIte] at hmem
-    rw [run_liftH_bind, mem_support_bind_iff] at hmem
-    obtain ⟨⟨vrRes, h'⟩, hvr, hmem⟩ := hmem
-    have hPres := vRecv_fsMulti_preserve cka prng fs Δcka mo gMain la es.g P (es.g.st P) c none
-      es.h (hInv.vR_none_of_gt P) (vrRes, h') hvr
-    dsimp only at hPres
-    have hBk1 : ∀ j, bookTrLen h'.book j ≤ bookTrLen es.h.book j + 1 :=
-      fun j => (hPres.2.2.1 j).trans (Nat.le_succ _)
-    rcases vrRes with _ | _ | ⟨st', t', i', m'⟩
-    · simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind,
-        support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-      rcases hmem with ⟨_, rfl⟩
-      exact ⟨hSm,
-        by dsimp only; have := hInv.table_le; have := hPres.1; omega,
-        by dsimp only; have := hInv.sessions_le; have := hPres.2.1; omega,
-        fsTrans_le_of_step1 hInv.bookTrLen_le hBk1,
-        hInvQ.tcur_le, hInvQ.vR_none_of_gt⟩
-    · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-      rcases hmem with ⟨_, rfl⟩
-      exact ⟨hSm,
-        by dsimp only; have := hInv.table_le; have := hPres.1; omega,
-        by dsimp only; have := hInv.sessions_le; have := hPres.2.1; omega,
-        fsTrans_le_of_step1 hInv.bookTrLen_le hBk1,
-        hInvQ.tcur_le, hInvQ.vR_none_of_gt⟩
-    · by_cases hqep : qep + 1 < t'
-      · simp only [hqep, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff,
-          Prod.mk.injEq] at hmem
-        rcases hmem with ⟨_, rfl⟩
-        exact ⟨hSm,
-          by dsimp only; have := hInv.table_le; have := hPres.1; omega,
-          by dsimp only; have := hInv.sessions_le; have := hPres.2.1; omega,
-          fsTrans_le_of_step1 hInv.bookTrLen_le hBk1,
-          hInvQ.tcur_le, hInvQ.vR_none_of_gt⟩
-      · simp only [hqep, ↓reduceIte] at hmem
-        by_cases htriv : es.g.trivial Δ ⟨P.other, t', i'⟩
-        · simp only [htriv, ↓reduceIte, StateT.run_bind, commitE_fsMulti_eq, pure_bind,
-            StateT.run_modify, StateT.run_pure, support_pure, Set.mem_singleton_iff,
-            Prod.mk.injEq] at hmem
-          rcases hmem with ⟨_, rfl⟩
-          have hst' := hPres.2.2.2 st' t' i' m' rfl
-          refine ⟨hSm,
-            by dsimp only; have := hInv.table_le; have := hPres.1; omega,
-            by dsimp only; have := hInv.sessions_le; have := hPres.2.1; omega,
-            fsTrans_le_of_step1 hInv.bookTrLen_le hBk1,
-            fun Q => ?_, fun Q t ht => ?_⟩
-          · dsimp only [SM.GameState.accept]
-            by_cases hQ : Q = P
-            · subst hQ; simp only [Function.update_self]
-              have := hInv.tcur_le Q; have := hst'.1; omega
-            · simp only [Function.update_of_ne hQ]; exact hInvQ.tcur_le Q
-          · dsimp only [SM.GameState.accept] at ht ⊢
-            by_cases hQ : Q = P
-            · subst hQ; simp only [Function.update_self] at ht ⊢; exact hst'.2 t ht
-            · simp only [Function.update_of_ne hQ] at ht ⊢; exact hInv.vR_none_of_gt Q t ht
-        · simp only [htriv, Bool.false_eq_true, ↓reduceIte] at hmem
-          by_cases hf : cfg.injectFull t'
-          · simp only [hf, ↓reduceIte, StateT.run_bind, StateT.run_modify, StateT.run_pure,
-              pure_bind, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-            rcases hmem with ⟨_, rfl⟩
-            exact ⟨hSm,
-              by dsimp only; have := hInv.table_le; have := hPres.1; omega,
-              by dsimp only; have := hInv.sessions_le; have := hPres.2.1; omega,
-              fsTrans_le_of_step1 hInv.bookTrLen_le hBk1,
-              hInvQ.tcur_le, hInvQ.vR_none_of_gt⟩
-          · simp only [hf, Bool.false_eq_true, ↓reduceIte, StateT.run_pure,
-              support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-            rcases hmem with ⟨_, rfl⟩
-            exact ⟨hSm,
-              by dsimp only; have := hInv.table_le; have := hPres.1; omega,
-              by dsimp only; have := hInv.sessions_le; have := hPres.2.1; omega,
-              fsTrans_le_of_step1 hInv.bookTrLen_le hBk1,
-              hInvQ.tcur_le, hInvQ.vR_none_of_gt⟩
-
-private theorem corrE_fsMulti_inv [DecidableEq T] [DecidableEq I] [DecidableEq E]
-    [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    {L B q : ℕ} (π : Policy) (Δcka : ℕ) (mo : Mode) (gMain la : Bool)
-    (es : EState (VP Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ)) M (Header T × E)
-      (FSMultiState T RSt K I E))
-    (P : Party)
-    (hInv : FSMultiEngineInv L B (q + 1) es) :
-    ∀ res ∈ support ((corrE (hooksFSMulti cka prng fs Δcka mo gMain la) π P).run es),
-      FSMultiEngineInv L B q res.2 := by
-  intro ⟨out, es'⟩ hmem
-  have hInvQ : FSMultiEngineInv L B q es := hInv.mono (Nat.le_succ q)
-  have hSm := corrE_inv (hooksFSMulti cka prng fs Δcka mo gMain la) π es P hInv.sm
-    (out, es') hmem
-  unfold corrE abortE at hmem
-  simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
-  by_cases href : (es.abort || es.g.win || !(es.g.corrAllowed P))
-  · simp only [href, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff,
-      Prod.mk.injEq] at hmem
-    rcases hmem with ⟨_, rfl⟩; exact hInvQ
-  · simp only [href, Bool.false_eq_true, ↓reduceIte] at hmem
-    by_cases hdoom : (π.leakDoom es.g (es.g.afterCorr P) || π.corrDoom es.g P)
-    · simp only [hdoom, ↓reduceIte, StateT.run_bind, StateT.run_modify, StateT.run_pure,
-        pure_bind, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-      rcases hmem with ⟨_, rfl⟩
-      exact ⟨hSm, hInvQ.table_le, hInvQ.sessions_le, hInvQ.fsTrans_le,
-        hInvQ.tcur_le, hInvQ.vR_none_of_gt⟩
-    · simp only [hdoom, Bool.false_eq_true, ↓reduceIte] at hmem
-      rw [run_liftH_bind, mem_support_bind_iff] at hmem
-      obtain ⟨⟨revRes, h'⟩, hrev, hmem⟩ := hmem
-      have hPres := fsMultiReveal_preserve cka prng fs Δcka mo gMain la es.h es.g P (es.g.st P)
-        (revRes, h') hrev
-      have hBk1 : ∀ j, bookTrLen h'.book j ≤ bookTrLen es.h.book j + 1 :=
-        fun j => by rw [hPres.2.2 j]; exact Nat.le_succ _
-      rcases revRes with _ | st
-      · simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind,
-          support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-        rcases hmem with ⟨_, rfl⟩
-        exact ⟨hSm,
-          by dsimp only; rw [hPres.1]; exact hInvQ.table_le,
-          by dsimp only; rw [hPres.2.1]; exact hInvQ.sessions_le,
-          fsTrans_le_of_step1 hInv.bookTrLen_le hBk1,
-          hInvQ.tcur_le, hInvQ.vR_none_of_gt⟩
-      · simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind,
-          support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-        rcases hmem with ⟨_, rfl⟩
-        exact ⟨hSm,
-          by dsimp only; rw [hPres.1]; exact hInvQ.table_le,
-          by dsimp only; rw [hPres.2.1]; exact hInvQ.sessions_le,
-          fsTrans_le_of_step1 hInv.bookTrLen_le hBk1,
-          hInvQ.tcur_le, hInvQ.vR_none_of_gt⟩
-
-private theorem implE_fsMulti_inv [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E]
-    [Inhabited E] [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    {L B q Δ qep maxSkip : ℕ} (cfg : Config M) (π : Policy)
-    (Δcka : ℕ) (mo : Mode) (gMain la : Bool)
-    (es : EState (VP Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ)) M (Header T × E)
-      (FSMultiState T RSt K I E))
-    (t : (SM.spec (PartyState Γ T RSt SS RS) M CCoins (Header T × E)).Domain)
-    (hInv : FSMultiEngineInv L B (q + 1) es) :
-    ∀ res ∈ support ((implE (hooksFSMulti cka prng fs Δcka mo gMain la) Δ qep maxSkip cfg π (.inr t)).run es),
-      FSMultiEngineInv L B q res.2 := by
-  rcases t with (((arg | arg) | arg) | arg) | P
-  · exact transmitE_fsMulti_inv cka prng fs π Δcka mo gMain la es arg hInv
-  · exact challE_fsMulti_inv cka prng fs cfg π Δcka mo gMain la es arg hInv
-  · exact deliverE_fsMulti_inv cka prng fs cfg Δcka mo gMain la es arg hInv
-  · exact injectE_fsMulti_inv cka prng fs cfg Δcka mo gMain la es arg hInv
-  · exact corrE_fsMulti_inv cka prng fs π Δcka mo gMain la es P hInv
-
-private theorem isHonestHdrFSMultiE_eval
-    {ckaInitA : KC → Γ} {ckaInitB : KC → Γ}
-    {ckaSend : Γ → CCoins → Γ × T × I} {ckaReceive : Γ → T → Γ × I}
-    {prngInit : KR → RSt} {prngUp : RSt → I → RSt × K}
-    {fsInitSender : K → SS} {fsInitReceiver : K → RS}
-    {fsSend : SS → Header T → M → SS × E}
-    {fsReceive : RS → Header T → E → Option (RS × ℕ × M)}
-    {eqT : T → T → Bool} {eqI : I → I → Bool} {eqM : M → M → Bool} {eqE : E → E → Bool}
-    {lam : I} {defaultE : E}
-    [DecidableEq T]
-    (heqT : eqT = (· == ·))
-    {Γ'}
-    (hE : Expr (prngOps ckaInitA ckaInitB ckaSend ckaReceive prngInit prngUp
-      fsInitSender fsInitReceiver fsSend fsReceive eqT eqI eqM eqE lam defaultE) Γ'
-      (fsMultiHsTy KC Γ CCoins T I KR RSt K SS RS M E))
-    (hdrE : Expr (prngOps ckaInitA ckaInitB ckaSend ckaReceive prngInit prngUp
-      fsInitSender fsInitReceiver fsSend fsReceive eqT eqI eqM eqE lam defaultE) Γ'
-      (ckaHdrTy KC Γ CCoins T I KR RSt K SS RS M E))
-    (ρ : Env Γ')
-    (h : FSMultiState T RSt K I E) (hdr : Header T)
-    (hh : hE.eval ρ = fsMultiHsEnc (KC := KC) (Γ := Γ) (CCoins := CCoins) (KR := KR)
-      (SS := SS) (RS := RS) (M := M) h)
-    (hhdr : hdrE.eval ρ = hdr) :
-    (isHonestHdrFSMultiE hE hdrE).eval ρ = isHonestHdrFSMulti h hdr := by
-  unfold isHonestHdrFSMultiE isHonestHdrFSMulti
-  rw [letE_eval]
-  have hPair : (Expr.pair hE hdrE).eval ρ =
-      (fsMultiHsEnc (KC := KC) (Γ := Γ) (CCoins := CCoins) (KR := KR)
-        (SS := SS) (RS := RS) (M := M) h, hdr) := by
-    simp [Expr.eval, hh, hhdr]
-  rw [hPair]
-  dsimp only [Expr.eval, fsMultiHsCache, fsMultiHsEnc, Expr.v0, Expr.v1, prngOps, ckaOps]
-  simp only [Env.get_cons_zero, Env.get_cons_succ]
-  rcases hca : h.cache hdr.1 with _ | ⟨Tc, σc, k, optIdx⟩
-  · rfl
-  · rcases h2 : hdr.2 with _ | Tn
-    · rfl
-    · dsimp only; rw [heqT]
-
-section MultiStage2EvalHelpers
-
-variable
-  {ckaInitA : KC → Γ}
-  {ckaInitB : KC → Γ}
-  {ckaSend : Γ → CCoins → Γ × T × I}
-  {ckaReceive : Γ → T → Γ × I}
-  {prngInit : KR → RSt}
-  {prngUp : RSt → I → RSt × K}
-  {fsInitSender : K → SS}
-  {fsInitReceiver : K → RS}
-  {fsSend : SS → Header T → M → SS × E}
-  {fsReceive : RS → Header T → E → Option (RS × ℕ × M)}
-  {eqT : T → T → Bool}
-  {eqI : I → I → Bool}
-  {eqM : M → M → Bool}
-  {eqE : E → E → Bool}
-  {lam : I}
-  {defaultE : E}
-  {sampKR : ProbComp KR}
-  {sampKC : ProbComp KC}
-  {sampCCoins : ProbComp CCoins}
-  {sampI : ProbComp I}
-  {sampK : ProbComp K}
-
-local notation "OO" =>
-  prngOps ckaInitA ckaInitB ckaSend ckaReceive prngInit prngUp
-    fsInitSender fsInitReceiver fsSend fsReceive eqT eqI eqM eqE lam defaultE
-
-local notation "IIM" =>
-  fsaeadMultiHeaderAdIface KC Γ CCoins T I KR RSt K SS RS M E sampKR sampKC sampCCoins sampI sampK
-
-local notation "mHsTy" => fsMultiHsTy KC Γ CCoins T I KR RSt K SS RS M E
-local notation "mVpTy" => fsMultiVpTy KC Γ CCoins T I KR RSt K SS RS M E
-local notation "mEsTy" => fsMultiEsTy KC Γ CCoins T I KR RSt K SS RS M E
-
-private def postHandleFalseE {Γ'} :
-    Expr OO
-      (.prod (ckaSMR KC Γ CCoins T I KR RSt K SS RS M E) mEsTy ::
-        mEsTy :: ckaSMQ KC Γ CCoins T I KR RSt K SS RS M E :: Γ')
-      mEsTy :=
-  rdslExpr [(_, es'), es0, q0] =>
-    let wasWin := cGsWin (esG es0)
-    let suppressHonestWin :=
-      match q0 with
-      | .inl qL =>
-        match qL with
-        | .inl _ => false
-        | .inr x => isHonestHdrFSMultiE (esH es0) x.2.1
-      | .inr _ => false
-    if !wasWin && cGsWin (esG es') && suppressHonestWin then
-      esSetG es' (cGsSetWin (esG es') false)
-    else es'
-
-private def handleMultiStage2EC (L B Δcka qep maxSkip : ℕ) (gMain la : Bool)
-    (tL : Option ℕ) (t : ℕ) :
-    Comp OO IIM
-      (mEsTy :: ckaSMQ KC Γ CCoins T I KR RSt K SS RS M E :: [])
-      (.prod (ckaSMR KC Γ CCoins T I KR RSt K SS RS M E) mEsTy) :=
-  if gMain then
-    rdsl [es0, q0] do
-      implEC (raw (hooksFSMultiC L B Δcka ⟨true, tL, t⟩ true la)) L (raw (2 + Δcka)) qep maxSkip
-        (raw (modeCfgEC OO ⟨true, tL, t⟩)) (raw (⟨true, tL, t⟩ : Mode).policy) es0 q0
-  else
-    rdsl [es0, q0] do
-      let wasWin := cGsWin (esG es0)
-      (out, es') ← implEC (raw (hooksFSMultiC L B Δcka ⟨true, tL, t⟩ false la)) L (raw (2 + Δcka))
-        qep maxSkip (raw (modeCfgEC OO ⟨true, tL, t⟩)) (raw (⟨true, tL, t⟩ : Mode).policy) es0 q0
-      let suppressHonestWin :=
-        match q0 with
-        | .inl qL =>
-          match qL with
-          | .inl _ => false
-          | .inr x => isHonestHdrFSMultiE (esH es0) x.2.1
-        | .inr _ => false
-      let esFinal :=
-        if !wasWin && cGsWin (esG es') && suppressHonestWin then
-          esSetG es' (cGsSetWin (esG es') false)
-        else es'
-      return (out, esFinal)
-
-private theorem postHandleFalseE_eval [DecidableEq T]
-    (heqT : eqT = (· == ·))
-    {Γ'} (rOut : (ckaSMR KC Γ CCoins T I KR RSt K SS RS M E).denote)
-    (ρ_tail : Env Γ')
-    (es₀ es₁ : EState (VP Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ)) M (Header T × E)
-      (FSMultiState T RSt K I E))
-    (t_sm : (SM.spec (PartyState Γ T RSt SS RS) M CCoins (Header T × E)).Domain) :
-    (postHandleFalseE (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend)
-      (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
-      (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-      (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-      (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)).eval
-      (Env.cons (t := .prod (ckaSMR KC Γ CCoins T I KR RSt K SS RS M E) mEsTy)
-        (rOut, esEnc
-          (fsMultiVpEnc (KC := KC) (Γ := Γ) (CCoins := CCoins) (I := I) (KR := KR) (K := K)
-            (M := M) (E := E))
-          (fsMultiHsEnc (KC := KC) (Γ := Γ) (CCoins := CCoins) (KR := KR) (SS := SS) (RS := RS)
-            (M := M)) es₁)
-        (Env.cons (t := mEsTy)
-          (esEnc
-            (fsMultiVpEnc (KC := KC) (Γ := Γ) (CCoins := CCoins) (I := I) (KR := KR) (K := K)
-              (M := M) (E := E))
-            (fsMultiHsEnc (KC := KC) (Γ := Γ) (CCoins := CCoins) (KR := KR) (SS := SS) (RS := RS)
-              (M := M)) es₀)
-          (Env.cons (t := ckaSMQ KC Γ CCoins T I KR RSt K SS RS M E)
-            ((ckaSMCodec KC Γ CCoins T I KR RSt K SS RS M E).qenc t_sm) ρ_tail))) =
-      esEnc
-        (fsMultiVpEnc (KC := KC) (Γ := Γ) (CCoins := CCoins) (I := I) (KR := KR) (K := K)
-          (M := M) (E := E))
-        (fsMultiHsEnc (KC := KC) (Γ := Γ) (CCoins := CCoins) (KR := KR) (SS := SS) (RS := RS)
-          (M := M))
-        (let suppress := match (.inr t_sm :
-            (unifSpec + SM.spec (PartyState Γ T RSt SS RS) M CCoins (Header T × E)).Domain) with
-          | .inr (.inl (.inr (_P, hdr, _e))) => isHonestHdrFSMulti es₀.h hdr
-          | _ => false
-         if !es₀.g.win && es₁.g.win && suppress then
-           { es₁ with g := { es₁.g with win := false } }
-         else es₁) := by
-  set ρ := Env.cons (t := .prod (ckaSMR KC Γ CCoins T I KR RSt K SS RS M E) mEsTy)
-    (rOut, esEnc
-      (fsMultiVpEnc (KC := KC) (Γ := Γ) (CCoins := CCoins) (I := I) (KR := KR) (K := K)
-        (M := M) (E := E))
-      (fsMultiHsEnc (KC := KC) (Γ := Γ) (CCoins := CCoins) (KR := KR) (SS := SS) (RS := RS)
-        (M := M)) es₁)
-    (Env.cons (t := mEsTy)
-      (esEnc
-        (fsMultiVpEnc (KC := KC) (Γ := Γ) (CCoins := CCoins) (I := I) (KR := KR) (K := K)
-          (M := M) (E := E))
-        (fsMultiHsEnc (KC := KC) (Γ := Γ) (CCoins := CCoins) (KR := KR) (SS := SS) (RS := RS)
-          (M := M)) es₀)
-      (Env.cons (t := ckaSMQ KC Γ CCoins T I KR RSt K SS RS M E)
-        ((ckaSMCodec KC Γ CCoins T I KR RSt K SS RS M E).qenc t_sm) ρ_tail))
-  have hWas : (cGsWin (esG (O' := OO) .v1)).eval ρ = es₀.g.win := rfl
-  have hWin1 : (cGsWin (esG (O' := OO) (.snd .v0))).eval ρ = es₁.g.win := rfl
-  have hSetWin := cGsSetWin_eval
-    (fsMultiVpEnc (KC := KC) (Γ := Γ) (CCoins := CCoins) (I := I) (KR := KR) (K := K)
-      (M := M) (E := E))
-    (O' := OO) (esG (.snd .v0)) (.bool false) ρ es₁.g rfl
-  have hSetG := esSetG_eval
-    (fsMultiVpEnc (KC := KC) (Γ := Γ) (CCoins := CCoins) (I := I) (KR := KR) (K := K)
-      (M := M) (E := E))
-    (fsMultiHsEnc (KC := KC) (Γ := Γ) (CCoins := CCoins) (KR := KR) (SS := SS) (RS := RS)
-      (M := M))
-    (O' := OO) (.snd .v0) (cGsSetWin (esG (.snd .v0)) (.bool false)) ρ
-    es₁ { es₁.g with win := false } rfl hSetWin
-  set supE : Expr OO
-      (.prod (ckaSMR KC Γ CCoins T I KR RSt K SS RS M E) mEsTy ::
-        mEsTy :: ckaSMQ KC Γ CCoins T I KR RSt K SS RS M E :: Γ') .bool :=
-    Expr.caseSum .v2
-      (Expr.caseSum .v0 (.bool false)
-        (isHonestHdrFSMultiE (esH .v3) (.fst (.snd .v0))))
-      (.bool false)
-  have hSup : supE.eval ρ =
-      (match (.inr t_sm :
-          (unifSpec + SM.spec (PartyState Γ T RSt SS RS) M CCoins (Header T × E)).Domain) with
-        | .inr (.inl (.inr (_P, hdr, _e))) => isHonestHdrFSMulti es₀.h hdr
-        | _ => false) := by
-    rcases t_sm with (((⟨P, m, r⟩ | ⟨P, m₀, m₁, r⟩) | ⟨P, hdr, e⟩) | ⟨P, hdr, e⟩) | P
-    · rfl
-    · rfl
-    · rfl
-    · dsimp only [supE, ckaSMCodec, Expr.eval, Expr.v0, Expr.v2]
-      exact isHonestHdrFSMultiE_eval heqT (esH .v3) (.fst (.snd .v0)) _ es₀.h hdr rfl rfl
-    · rfl
-  change (Expr.ite (Expr.and (Expr.and (Expr.not (cGsWin (esG .v1))) (cGsWin (esG (.snd .v0)))) supE)
-      (esSetG (.snd .v0) (cGsSetWin (esG (.snd .v0)) (.bool false))) (.snd .v0)).eval ρ = _
-  dsimp only [Expr.eval]
-  simp only [hWas, hWin1, hSup]
-  split_ifs
-  · exact hSetG
-  · rfl
-
-private def postShallowFSMulti [DecidableEq T]
-    (es₀ : EState (VP Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ)) M (Header T × E) (FSMultiState T RSt K I E))
-    (t_sm : (SM.spec (PartyState Γ T RSt SS RS) M CCoins (Header T × E)).Domain)
-    (es₁ : EState (VP Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ)) M (Header T × E) (FSMultiState T RSt K I E)) :
-    EState (VP Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ)) M (Header T × E) (FSMultiState T RSt K I E) :=
-  let suppress := match (.inr t_sm :
-      (unifSpec + SM.spec (PartyState Γ T RSt SS RS) M CCoins (Header T × E)).Domain) with
-    | .inr (.inl (.inr (_P, hdr, _e))) => isHonestHdrFSMulti es₀.h hdr
-    | _ => false
-  if !es₀.g.win && es₁.g.win && suppress then
-    { es₁ with g := { es₁.g with win := false } }
-  else es₁
-
-private def postEncFSMulti
-    (s₀ : (mEsTy).denote)
-    (q₀ : (ckaSMQ KC Γ CCoins T I KR RSt K SS RS M E).denote)
-    (s₁ : (mEsTy).denote) : (mEsTy).denote :=
-  (postHandleFalseE (Γ' := []) (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-    (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-    (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-    (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-    (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)).eval
-    (Env.cons (t := .prod (ckaSMR KC Γ CCoins T I KR RSt K SS RS M E) mEsTy)
-      (.inl (.inl (.inl (.inl none))), s₁)
-      (Env.cons (t := mEsTy) s₀
-        (Env.cons (t := ckaSMQ KC Γ CCoins T I KR RSt K SS RS M E) q₀ .nil)))
-
-private theorem bind_pure_rdec_eq_map {ι : Type} {spec : OracleSpec ι} {R₀ S₀ R₁ : Type}
-    (rdec : R₀ → R₁) (oa : OracleComp spec (R₀ × S₀)) :
-    (oa >>= fun q => pure (rdec q.1, q.2)) = (fun q => (rdec q.1, q.2)) <$> oa := by
-  rw [map_eq_bind_pure_comp]; rfl
-
-private theorem map_rdec_bind_post {ι : Type} {spec : OracleSpec ι} {R₀ S₀ R₁ : Type}
-    (rdec : R₀ → R₁) (f : S₀ → S₀) (oa : OracleComp spec (R₀ × S₀)) :
-    (fun q : R₀ × S₀ => (rdec q.1, q.2)) <$> (oa >>= fun p => pure (p.1, f p.2)) =
-      Prod.map id f <$> ((fun p => (rdec p.1, p.2)) <$> oa) := by
-  simp [map_eq_bind_pure_comp, bind_assoc, Prod.map]
-
-private theorem map_post_map_enc {ι : Type} {spec : OracleSpec ι} {U₀ E₀ S₀ : Type}
-    (enc : E₀ → S₀) (f : S₀ → S₀) (g : E₀ → E₀) (oa : OracleComp spec (U₀ × E₀))
-    (hf : ∀ e, f (enc e) = enc (g e)) :
-    Prod.map id f <$> (Prod.map id enc <$> oa) =
-      Prod.map id enc <$> (Prod.map id g <$> oa) := by
-  simp only [Functor.map_map, Prod.map, id, hf]
-
-private theorem simulateQ_implEMultiStage2_eq
-    [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E] [Inhabited E]
-    [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (L B B_q Δcka qep : ℕ) (gMain la : Bool) (tL : Option ℕ) (t : ℕ)
-    (hSend : ckaSend = cka.send)
-    (hRecv : ckaReceive = cka.receive)
-    (hPrngUp : prngUp = prng.up)
-    (hFsInitS : fsInitSender = fs.initSender)
-    (hFsInitR : fsInitReceiver = fs.initReceiver)
-    (hFsSend : fsSend = fs.send)
-    (heqT : eqT = (· == ·))
-    (heqI : eqI = (· == ·))
-    (heqM : eqM = (· == ·))
-    (heqE : eqE = (· == ·))
-    (hDefaultE : defaultE = default)
-    (hSampCCoins : sampCCoins = ($ᵗ CCoins : ProbComp CCoins))
-    (hSampI : sampI = ($ᵗ I : ProbComp I))
-    (hSampK : sampK = ($ᵗ K : ProbComp K))
-    (hFsRecvB : ∀ rs hdr e,
-      (fsReceive rs hdr e).map (fun (rs', i, m) => (rs', min i B, m)) =
-        fs.receive rs hdr e) :
-    ∀ {α : Type}
-      {oa : OracleComp (unifSpec + SM.spec (PartyState Γ T RSt SS RS) M CCoins (Header T × E)) α}
-      {qAdv : ℕ},
-      oa.IsQueryBoundP
-        (isGameQuery (G := SM.spec (PartyState Γ T RSt SS RS) M CCoins (Header T × E))) qAdv →
-      ∀ (es : EState (VP Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ)) M (Header T × E)
-          (FSMultiState T RSt K I E)),
-        FSMultiEngineInv L B_q qAdv es →
-        (simulateQ
-          (handlerImpl (C := prngSMCodec KC Γ CCoins T I KR RSt K SS RS M E)
-            (handleMultiStage2EC (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-              (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-              (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-              (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-              (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-              (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-              (sampI := sampI) (sampK := sampK) L B Δcka qep fs.maxSkip gMain la tL t))
-          oa).run
-          (esEnc
-            (fsMultiVpEnc (KC := KC) (Γ := Γ) (CCoins := CCoins) (I := I) (KR := KR) (K := K)
-              (M := M) (E := E))
-            (fsMultiHsEnc (KC := KC) (Γ := Γ) (CCoins := CCoins) (KR := KR) (SS := SS) (RS := RS)
-              (M := M)) es) =
-          (Prod.map id
-            (esEnc
-              (fsMultiVpEnc (KC := KC) (Γ := Γ) (CCoins := CCoins) (I := I) (KR := KR) (K := K)
-                (M := M) (E := E))
-              (fsMultiHsEnc (KC := KC) (Γ := Γ) (CCoins := CCoins) (KR := KR) (SS := SS)
-                (RS := RS) (M := M))) <$>
-            (simulateQ (implEMultiStage2 cka prng fs Δcka qep gMain la tL t) oa).run es) ∧
-        ∀ res ∈ support ((simulateQ (implEMultiStage2 cka prng fs Δcka qep gMain la tL t) oa).run es),
-          FSMultiEngineInv L B_q 0 res.2 := by
-  let mo : Mode := ⟨true, tL, t⟩
-  let vpE := vpTblEnc (KC := KC) (Γ := Γ) (CCoins := CCoins) (T := T) (I := I)
-    (KR := KR) (RSt := RSt) (K := K) (SS := SS) (RS := RS) (M := M) (E := E)
-    (γvT := .base .γ) (svT := .base .sig)
-    (ssvT := .sum (.base .ss) .nat) (rsvT := .sum (.base .rs) .nat)
-  let hsE := fsMultiHsEnc (KC := KC) (Γ := Γ) (CCoins := CCoins) (T := T) (I := I)
-    (KR := KR) (RSt := RSt) (K := K) (SS := SS) (RS := RS) (M := M) (E := E)
-  let enc := esEnc vpE hsE
-  let codec := ckaSMCodec KC Γ CCoins T I KR RSt K SS RS M E
-  let hkC := fun gm => hooksFSMultiC (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-    (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
-    (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-    (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-    (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-    (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-    (sampI := sampI) (sampK := sampK) L B Δcka mo gm la
-  let hdl := fun gm => handleMultiStage2EC (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-    (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
-    (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-    (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-    (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-    (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-    (sampI := sampI) (sampK := sampK) L B Δcka qep fs.maxSkip gm la tL t
-  let postE := postHandleFalseE (Γ' := []) (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-    (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
-    (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-    (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-    (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-  let postEnc := postEncFSMulti (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-    (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
-    (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-    (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-    (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-  have hHk := hooksFSMultiC_agrees (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-    (prngInit := prngInit) (eqM := eqM) (lam := lam) (defaultE := defaultE)
-    (sampKR := sampKR) (sampKC := sampKC)
-    cka prng fs L B Δcka mo gMain la hSend hRecv hPrngUp hFsInitS hFsInitR hFsSend
-    heqT heqI heqE hSampCCoins hSampI hSampK hFsRecvB
-  intro α oa
-  induction oa using OracleComp.inductionOn with
-  | pure a =>
-    intro qAdv _ es hInv
-    refine ⟨by simp [simulateQ_pure, Prod.map], fun res hmem => ?_⟩
-    simp only [simulateQ_pure, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-    subst hmem; exact hInv.mono (Nat.zero_le qAdv)
-  | query_bind q mx ih =>
-    intro qAdv hq es hInv
-    rw [isQueryBoundP_query_bind_iff] at hq
-    rw [run_simulateQ_query_bind, run_simulateQ_query_bind]
-    cases q with
-    | inl n =>
-      have hCoinL :
-          ((handlerImpl (C := prngSMCodec KC Γ CCoins T I KR RSt K SS RS M E) (hdl gMain))
-            (.inl n)).run (enc es) =
-          (fun u => (u, enc es)) <$>
-            query (spec := unifSpec + FSMultiSpec SS RS T M E) (.inl n) := by
-        simp [handlerImpl, StateT.run_lift, map_eq_bind_pure_comp]
-      have hCoinR :
-          (implEMultiStage2 cka prng fs Δcka qep gMain la tL t (.inl n)).run es =
-          (fun u => (u, es)) <$>
-            query (spec := unifSpec + FSMultiSpec SS RS T M E) (.inl n) := by
-        unfold implEMultiStage2
-        cases gMain <;>
-          simp [implE, coinsE, StateT.run_bind, StateT.run_get, StateT.run_lift,
-            StateT.run_pure, pure_bind, map_eq_bind_pure_comp]
-      change ((handlerImpl (C := prngSMCodec KC Γ CCoins T I KR RSt K SS RS M E) (hdl gMain))
-          (.inl n)).run (enc es) >>= _ = _ ∧ _
-      rw [hCoinL, hCoinR, bind_map_left, bind_map_left, map_bind]
-      refine ⟨bind_congr fun u => (ih u (hq.2 u) es hInv).1, fun res hmem => ?_⟩
-      rw [mem_support_bind_iff] at hmem
-      obtain ⟨u, _, hmem⟩ := hmem
-      exact (ih u (hq.2 u) es hInv).2 res hmem
-    | inr t_sm =>
-      have hpos : 0 < qAdv := hq.1.resolve_left (by simp [isGameQuery])
-      obtain ⟨m, rfl⟩ : ∃ m, qAdv = m + 1 := ⟨qAdv - 1, by omega⟩
-      have hqm : ∀ u, (mx u).IsQueryBoundP
-          (isGameQuery (G := SM.spec (PartyState Γ T RSt SS RS) M CCoins (Header T × E))) m :=
-        fun u => by simpa [isGameQuery] using hq.2 u
-      set ρ₀ := Env.cons (t := mEsTy) (enc es)
-        (Env.cons (t := ckaSMQ KC Γ CCoins T I KR RSt K SS RS M E) (codec.qenc t_sm) .nil)
-      have hStepCore := rdec_implEC_eval hDefaultE hsE
-        (FSMultiHBounded L) (HBoundedPost := FSMultiHBoundedPost L) (VROk := fun _ => True)
-        (hkC gMain) (hooksFSMultiL cka prng fs L Δcka mo gMain la) hHk
-        L (2 + Δcka) qep fs.maxSkip (modeCfgEC OO mo) mo.cfg (modeCfgEC_agrees mo)
-        heqT heqM heqE mo.policy .v0 .v1 ρ₀
-        es t_sm hInv.toFSMultiHBounded hInv.sm.toBoundedEngine (fun _ _ _ _ => trivial) rfl rfl
-      rw [implE_hooksFSMultiL_eq cka prng fs L (2 + Δcka) qep fs.maxSkip mo.cfg mo.policy
-        Δcka mo gMain la es t_sm hInv.vR_none_of_le_L] at hStepCore
-      cases gMain with
-      | true =>
-        have hStep :
-            ((handlerImpl (C := prngSMCodec KC Γ CCoins T I KR RSt K SS RS M E) (hdl true))
-              (.inr t_sm)).run (enc es) =
-            Prod.map id enc <$>
-              (implEMultiStage2 cka prng fs Δcka qep true la tL t (.inr t_sm)).run es := by
-          dsimp only [hdl, handleMultiStage2EC, implEMultiStage2, ↓reduceIte, enc, vpE, hsE, ρ₀,
-            handlerImpl, StateT.run_mk, prngSMCodec, hkC, codec] at hStepCore ⊢
-          simp only [map_eq_bind_pure_comp, Function.comp_def] at hStepCore ⊢
-          exact hStepCore
-        change ((handlerImpl (C := prngSMCodec KC Γ CCoins T I KR RSt K SS RS M E) (hdl true))
-            (.inr t_sm)).run (enc es) >>= _ = _ ∧ _
-        rw [hStep, bind_map_left, map_bind]
-        refine ⟨OracleComp.bind_congr_of_forall_mem_support _ fun ⟨u, es₁⟩ hmem => ?_, fun res hmem => ?_⟩
-        · dsimp only [implEMultiStage2, ↓reduceIte] at hmem
-          exact (ih u (hqm u) es₁ (implE_fsMulti_inv cka prng fs mo.cfg mo.policy Δcka mo true la
-            es t_sm hInv (u, es₁) hmem)).1
-        · rw [mem_support_bind_iff] at hmem
-          obtain ⟨⟨u, es₁⟩, hmem₁, hmem₂⟩ := hmem
-          dsimp only [implEMultiStage2, ↓reduceIte] at hmem₁
-          exact (ih u (hqm u) es₁ (implE_fsMulti_inv cka prng fs mo.cfg mo.policy Δcka mo true la
-            es t_sm hInv (u, es₁) hmem₁)).2 res hmem₂
-      | false =>
-        have hPostEval : ∀ es₁,
-            postEnc (enc es) (codec.qenc t_sm) (enc es₁) = enc (postShallowFSMulti es t_sm es₁) :=
-          fun es₁ => postHandleFalseE_eval heqT (.inl (.inl (.inl (.inl none)))) .nil es es₁ t_sm
-        have hBindEq :
-            ((implEC (hkC false) L (2 + Δcka) qep fs.maxSkip
-                (modeCfgEC OO mo) mo.policy .v0 .v1).eval ρ₀ >>=
-              fun p => (Comp.ret (I := IIM) (.pair (.fst .v0) postE)).eval (Env.cons p ρ₀)) =
-            ((implEC (hkC false) L (2 + Δcka) qep fs.maxSkip
-                (modeCfgEC OO mo) mo.policy .v0 .v1).eval ρ₀ >>=
-              fun p => pure (p.1, postEnc (enc es) (codec.qenc t_sm) p.2)) := by
-          refine OracleComp.bind_congr_of_forall_mem_support _ fun ⟨rOut, s₁⟩ hp => ?_
-          have hImg : (codec.rdec t_sm rOut, s₁) ∈
-              support ((fun p => (codec.rdec t_sm p.1, p.2)) <$>
-                (implEC (hkC false) L (2 + Δcka) qep fs.maxSkip
-                  (modeCfgEC OO mo) mo.policy .v0 .v1).eval ρ₀) := by
-            rw [support_map, Set.mem_image]; exact ⟨(rOut, s₁), hp, rfl⟩
-          rw [hStepCore, support_map, Set.mem_image] at hImg
-          obtain ⟨⟨u', es₁⟩, _, hEq⟩ := hImg
-          have hs₁ : s₁ = enc es₁ := (Prod.mk.inj hEq).2.symm
-          subst hs₁
-          change pure (rOut, postE.eval (Env.cons (rOut, enc es₁) ρ₀)) = pure (rOut, _)
-          refine congrArg (fun x => pure (rOut, x)) ?_
-          rw [hPostEval es₁]
-          exact postHandleFalseE_eval heqT rOut .nil es es₁ t_sm
-        have hStepR :
-            (implEMultiStage2 cka prng fs Δcka qep false la tL t (.inr t_sm)).run es =
-              Prod.map id (postShallowFSMulti es t_sm) <$>
-                (implE (hooksFSMulti cka prng fs Δcka mo false la)
-                  (2 + Δcka) qep fs.maxSkip mo.cfg mo.policy (.inr t_sm)).run es := by
-          unfold implEMultiStage2
-          simp only [Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_get, pure_bind,
-            map_eq_bind_pure_comp]
-          refine bind_congr fun ⟨u, es₁⟩ => ?_
-          rcases t_sm with (((⟨P, m, r⟩ | ⟨P, m₀, m₁, r⟩) | ⟨P, hdr, e⟩) | ⟨P, hdr, e⟩) | P <;>
-            (dsimp only [Function.comp_def, Prod.map, id, postShallowFSMulti]
-             split_ifs <;> simp only [StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind])
-        have hStep :
-            ((handlerImpl (C := prngSMCodec KC Γ CCoins T I KR RSt K SS RS M E) (hdl false))
-              (.inr t_sm)).run (enc es) =
-            Prod.map id enc <$>
-              (implEMultiStage2 cka prng fs Δcka qep false la tL t (.inr t_sm)).run es := by
-          rw [hStepR]
-          change (((implEC (hkC false) L (2 + Δcka) qep fs.maxSkip
-                  (modeCfgEC OO mo) mo.policy .v0 .v1).eval ρ₀ >>=
-                fun p => (Comp.ret (I := IIM) (.pair (.fst .v0) postE)).eval (Env.cons p ρ₀)) >>=
-              fun q => pure (codec.rdec t_sm q.1, q.2)) = _
-          rw [bind_pure_rdec_eq_map, hBindEq, map_rdec_bind_post, hStepCore,
-            map_post_map_enc _ _ _ _ hPostEval]
-        have hPostInv : ∀ u es₁,
-            (u, es₁) ∈ support ((implE (hooksFSMulti cka prng fs Δcka mo false la)
-              (2 + Δcka) qep fs.maxSkip mo.cfg mo.policy (.inr t_sm)).run es) →
-            FSMultiEngineInv L B_q m (postShallowFSMulti es t_sm es₁) := by
-          intro u es₁ hmem₁
-          have hInv₁ := implE_fsMulti_inv cka prng fs mo.cfg mo.policy Δcka mo false la
-            es t_sm hInv (u, es₁) hmem₁
-          dsimp only [postShallowFSMulti]
-          split_ifs
-          · exact ⟨SMEngineInv.of_lists_eq hInv₁.sm rfl rfl rfl rfl rfl,
-              hInv₁.table_le, hInv₁.sessions_le, hInv₁.fsTrans_le,
-              hInv₁.tcur_le, hInv₁.vR_none_of_gt⟩
-          · exact hInv₁
-        change ((handlerImpl (C := prngSMCodec KC Γ CCoins T I KR RSt K SS RS M E) (hdl false))
-            (.inr t_sm)).run (enc es) >>= _ = _ ∧ _
-        rw [hStep, bind_map_left, map_bind]
-        refine ⟨OracleComp.bind_congr_of_forall_mem_support _ fun ⟨u, es₂⟩ hmem => ?_, fun res hmem => ?_⟩
-        · rw [hStepR, support_map, Set.mem_image] at hmem
-          obtain ⟨⟨u', es₁⟩, hmem₁, hEq⟩ := hmem
-          simp only [Prod.map, id, Prod.mk.injEq] at hEq
-          rcases hEq with ⟨rfl, rfl⟩
-          exact (ih u' (hqm u') (postShallowFSMulti es t_sm es₁) (hPostInv u' es₁ hmem₁)).1
-        · rw [mem_support_bind_iff] at hmem
-          obtain ⟨⟨u, es₂⟩, hmem₁, hmem₂⟩ := hmem
-          rw [hStepR, support_map, Set.mem_image] at hmem₁
-          obtain ⟨⟨u', es₁⟩, hmem₁', hEq⟩ := hmem₁
-          simp only [Prod.map, id, Prod.mk.injEq] at hEq
-          rcases hEq with ⟨rfl, rfl⟩
-          exact (ih u' (hqm u') (postShallowFSMulti es t_sm es₁) (hPostInv u' es₁ hmem₁')).2 res hmem₂
-
-end MultiStage2EvalHelpers
-
-theorem redFSAuthMultiStage2Prog_eval_clamp
-    {ckaInitA : KC → Γ} {ckaInitB : KC → Γ}
-    {ckaSend : Γ → CCoins → Γ × T × I} {ckaReceive : Γ → T → Γ × I}
-    {prngInit : KR → RSt} {prngUp : RSt → I → RSt × K}
-    {fsInitSender : K → SS} {fsInitReceiver : K → RS}
-    {fsSend : SS → Header T → M → SS × E}
-    {fsReceive : RS → Header T → E → Option (RS × ℕ × M)}
-    {eqT : T → T → Bool} {eqI : I → I → Bool} {eqM : M → M → Bool} {eqE : E → E → Bool}
-    {lam : I} {defaultE : E}
-    {sampKR : ProbComp KR} {sampKC : ProbComp KC} {sampCCoins : ProbComp CCoins}
-    {sampI : ProbComp I} {sampK : ProbComp K}
-    [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E] [Inhabited E]
-    [SampleableType KR] [SampleableType KC] [SampleableType CCoins]
-    [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (L B B_q Δcka qep : ℕ) (gMain la : Bool) (tL : Option ℕ) (t : ℕ)
-    (hInitA : ckaInitA = cka.initA)
-    (hInitB : ckaInitB = cka.initB)
-    (hSend : ckaSend = cka.send)
-    (hRecv : ckaReceive = cka.receive)
-    (hPrngInit : prngInit = prng.init)
-    (hPrngUp : prngUp = prng.up)
-    (hFsInitS : fsInitSender = fs.initSender)
-    (hFsInitR : fsInitReceiver = fs.initReceiver)
-    (hFsSend : fsSend = fs.send)
-    (hFsRecv : fsReceive = fs.receive)
-    (heqT : eqT = (· == ·))
-    (heqI : eqI = (· == ·))
-    (heqM : eqM = (· == ·))
-    (heqE : eqE = (· == ·))
-    (hDefaultE : defaultE = default)
-    (hSampKR : sampKR = ($ᵗ KR : ProbComp KR))
-    (hSampKC : sampKC = ($ᵗ KC : ProbComp KC))
-    (hSampCCoins : sampCCoins = ($ᵗ CCoins : ProbComp CCoins))
-    (hSampI : sampI = ($ᵗ I : ProbComp I))
-    (hSampK : sampK = ($ᵗ K : ProbComp K))
-    (hB1 : B_q + 1 ≤ L) (hBB : B_q * B_q ≤ L * L)
-    (A : SchemeAdversary Γ T RSt SS RS M CCoins E) (qAdv : ℕ)
-    (hA : MakesAtMostQueries A qAdv) (hqB : qAdv ≤ B_q) :
-    (redFSAuthMultiStage2Prog (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend)
-        (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
-        (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-        (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-        (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-        (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-        (sampI := sampI) (sampK := sampK)
-        L B Δcka qep fs.maxSkip gMain la tL t).eval (fun _ => A) () =
-      redFSAuthMultiStage2 cka prng (fsClamp B fs) lam Δcka qep gMain la tL t A := by
-  have hA' : A.IsQueryBoundP
-      (isGameQuery (G := SM.spec (PartyState Γ T RSt SS RS) M CCoins (Header T × E))) qAdv := by
-    refine hA.of_imp (fun x hx => ?_)
-    rcases x with _ | _ <;> simp_all [isGameQuery]
-  have hInit := initFSMultiEStateC_eval (ckaSend := ckaSend) (ckaReceive := ckaReceive)
-    (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqM := eqM) (eqE := eqE)
-    (lam := lam) (defaultE := defaultE) (sampCCoins := sampCCoins)
-    cka prng (fsClamp B fs) hInitA hInitB hPrngInit hPrngUp hFsInitS hFsInitR heqI
-    hSampKR hSampKC hSampI hSampK L ⟨true, tL, t⟩ (.bool false)
-    (Env.cons (t := (.unit : Ty S)) () .nil)
-  unfold CostedReduction.eval redFSAuthMultiStage2Prog CostedReduction.impl redFSAuthMultiStage2
-  dsimp only
-  rw [eval_bind, hInit]
-  simp only [bind_map_left, eval_ret, Expr.eval, Expr.v0, Env.get_cons_zero,
-    bind_assoc, pure_bind]
-  refine OracleComp.bind_congr_of_forall_mem_support
-    (initFSMultiRaw cka prng (fsClamp B fs) lam ⟨true, tL, t⟩ false) fun es₀ hes₀ => ?_
-  have ⟨hInv₀, _⟩ := initFSMultiRaw_inv cka prng (fsClamp B fs) lam ⟨true, tL, t⟩ false
-    hqB hB1 hBB es₀ hes₀
-  have hms : (fsClamp B fs).maxSkip = fs.maxSkip := rfl
-  have ⟨hSim, hSimInv⟩ := simulateQ_implEMultiStage2_eq
-    (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (prngInit := prngInit)
-    (fsReceive := fsReceive) (lam := lam) (sampKR := sampKR) (sampKC := sampKC)
-    cka prng (fsClamp B fs) L B B_q Δcka qep gMain la tL t
-    hSend hRecv hPrngUp hFsInitS hFsInitR hFsSend
-    heqT heqI heqM heqE hDefaultE hSampCCoins hSampI hSampK
-    (fun rs hdr e => by simp [fsClamp, hFsRecv]) hA' es₀ hInv₀
-  rw [hms] at hSim
-  change (do
-      let x ←
-        (simulateQ (handlerImpl (C := prngSMCodec KC Γ CCoins T I KR RSt K SS RS M E)
-          (handleMultiStage2EC (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-            (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-            (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-            (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-            (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-            (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-            (sampI := sampI) (sampK := sampK) L B Δcka qep fs.maxSkip gMain la tL t)) A).run _
-      _) = _
-  rw [hSim, bind_map_left]
-  refine OracleComp.bind_congr_of_forall_mem_support _ fun ⟨b', es'⟩ hes' => ?_
-  have hInv' := hSimInv (b', es') hes'
-  let sEnc' := esEnc
-    (fsMultiVpEnc (KC := KC) (Γ := Γ) (CCoins := CCoins) (I := I) (KR := KR) (K := K)
-      (M := M) (E := E))
-    (fsMultiHsEnc (KC := KC) (Γ := Γ) (CCoins := CCoins) (KR := KR) (SS := SS) (RS := RS)
-      (M := M)) es'
-  let ρFin := Env.cons (t := fsMultiEsTy KC Γ CCoins T I KR RSt K SS RS M E) sEnc'
-    (Env.cons (t := (.bool : Ty S)) b' .nil)
-  have hFin := finishFSMultiE_eval
-    (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend)
-    (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
-    (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-    (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-    (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-    L B_q (2 + Δcka) (⟨true, tL, t⟩ : Mode).policy la .v0
-    ρFin es' hInv'.sm rfl
-  dsimp only [Prod.map, id, Comp.eval]
-  exact congrArg pure hFin
-
+end HooksFSMultiEval
 
 @[expose] def FSVROkMultiStep {K MK : Type} (maxSkip k : ℕ) :
     (FSAEAD.RatchetReceiverState K MK ⊕ ℕ) → Prop
   | .inl rs => RSReach maxSkip k rs
   | .inr _ => True
 
+
 theorem FSVROkMultiStep.mono {K MK : Type} {maxSkip k k' : ℕ} (hk : k ≤ k')
     {v : FSAEAD.RatchetReceiverState K MK ⊕ ℕ} (hv : FSVROkMultiStep maxSkip k v) :
     FSVROkMultiStep maxSkip k' v := by
-  cases v with
-  | inl rs => exact RSReach.mono hk hv
-  | inr _ => trivial
+  cases v with | inl rs => exact RSReach.mono hk hv | inr _ => trivial
 
-private theorem hooksFSMulti_startRecv_step {MK C : Type}
+section MultiVRInv
+
+variable {MK C : Type}
+
+local notation "RSendM" => FSAEAD.RatchetSenderState K
+local notation "RRecvM" => FSAEAD.RatchetReceiverState K MK
+local notation "VPMR" => VP Γ T RSt (RSendM ⊕ ℕ) (RRecvM ⊕ ℕ)
+local notation "CtxMR" => Ctx Γ T RSt (RSendM ⊕ ℕ) (RRecvM ⊕ ℕ) M (ℕ × C)
+local notation "FSMR" => FSMultiState T RSt K I (ℕ × C)
+local notation "aeFS" => FSAEAD.fromAEADPRG
+
+private theorem hooksFSMulti_startRecv_step
     [DecidableEq T] [DecidableEq I] [DecidableEq C]
     [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (ae : AEADScheme MK (ℕ × Header T) M C)
+    (cka : CKAS) (prng : PRNGS) (ae : AEADScheme MK (ℕ × Header T) M C)
     (G : ℕ → PRGScheme K (K × MK)) (maxSkip Δcka : ℕ) (mo : Mode) (gMain la : Bool)
-    (ctx : Ctx Γ T RSt (FSAEAD.RatchetSenderState K ⊕ ℕ)
-      (FSAEAD.RatchetReceiverState K MK ⊕ ℕ) M (ℕ × C))
-    (P : Party) (t : ℕ) (γ : Γ) (σ : RSt) (Tn : T)
-    (h : FSMultiState T RSt K I (ℕ × C)) (res)
+    (ctx : CtxMR) (P : Party) (t : ℕ) (γ : Γ) (σ : RSt) (Tn : T) (h : FSMR) (res)
     (hmem : res ∈ support
-      (((hooksFSMulti cka prng (FSAEAD.fromAEADPRG ae G maxSkip) Δcka mo gMain la).startRecv
+      (((hooksFSMulti cka prng (aeFS ae G maxSkip) Δcka mo gMain la).startRecv
           ctx P t γ σ Tn).run h))
-    (γ' : Γ) (σ' : RSt) (rsv : FSAEAD.RatchetReceiverState K MK ⊕ ℕ)
-    (hEq : res.1 = some (some (γ', σ', rsv))) :
+    (γ' : Γ) (σ' : RSt) (rsv : RRecvM ⊕ ℕ) (hEq : res.1 = some (some (γ', σ', rsv))) :
     FSVROkMultiStep maxSkip 0 rsv := by
-  rcases res with ⟨ans, h'⟩
-  dsimp only at hEq
-  subst hEq
+  rcases res with ⟨ans, h'⟩; dsimp only at hEq; subst hEq
   unfold hooksFSMulti at hmem; dsimp only at hmem
   simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
   have hNonHon :
@@ -11582,150 +5777,81 @@ private theorem hooksFSMulti_startRecv_step {MK C : Type}
             else do
               let _ ← lookupMultiF (cka.receive γ Tn).2
               let sIdx ← regSessMulti (cka.receive γ Tn).2
-              pure (some (some ((cka.receive γ Tn).1, (prng.up σ (cka.receive γ Tn).2).1,
-                Sum.inr sIdx)))
-          else pure (some none) :
-          HM (FSMultiSpec (FSAEAD.RatchetSenderState K) (FSAEAD.RatchetReceiverState K MK)
-            T M (ℕ × C)) _ _).run h) →
-      FSVROkMultiStep maxSkip 0 rsv := by
-    intro hmem'
-    cases gMain
-    · simp only [Bool.false_eq_true, ↓reduceIte] at hmem'
-      by_cases hc1 : (mo.auth && decide (t = mo.tStar)) = true
-      · simp only [hc1, ↓reduceIte] at hmem'
-        by_cases hc2 : (mo.tL.isSome && decide (mo.tStar = mo.tH)) = true
-        · simp [hc2] at hmem'
-        · simp only [hc2, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_pure,
-            mem_support_bind_iff, support_pure, Set.mem_singleton_iff, Prod.mk.injEq,
-            Option.some.injEq] at hmem'
-          obtain ⟨_, _, ⟨sIdx, _⟩, _, ⟨_, _, hrsv⟩, _⟩ := hmem'
-          subst hrsv
-          trivial
-      · simp [hc1] at hmem'
-    · simp at hmem'
+              pure (some (some ((cka.receive γ Tn).1, (prng.up σ (cka.receive γ Tn).2).1, Sum.inr sIdx)))
+          else pure (some none) : HM (FSMultiSpec RSendM RRecvM T M (ℕ × C)) FSMR _).run h) →
+      FSVROkMultiStep maxSkip 0 rsv := fun hm => by
+    split_ifs at hm <;> supp_norm; trivial
   rcases hcache : h.cache t with _ | ⟨Tc, σc, k, optIdx⟩
   · simp only [hcache] at hmem; exact hNonHon hmem
   · by_cases hTc : Tc = Tn
-    · simp only [hcache, hTc, ↓reduceIte, StateT.run_pure, support_pure,
-        Set.mem_singleton_iff, Prod.mk.injEq, Option.some.injEq] at hmem
-      rcases hmem with ⟨⟨_, _, hrsv⟩, _⟩
-      subst hrsv
-      rcases optIdx with _ | sIdx
-      · exact RSReach.init ae G maxSkip k
-      · trivial
+    · supp_norm [hcache, hTc]; rcases optIdx with _ | _ <;> [exact RSReach.init ae G maxSkip k; trivial]
     · simp only [hcache, hTc, ↓reduceIte] at hmem; exact hNonHon hmem
 
-private theorem vRecvStep1_hooksFSMulti_vrOk {MK C : Type}
+private theorem vRecvStep1_hooksFSMulti_vrOk
     [DecidableEq T] [DecidableEq I] [DecidableEq C]
     [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (ae : AEADScheme MK (ℕ × Header T) M C)
+    (cka : CKAS) (prng : PRNGS) (ae : AEADScheme MK (ℕ × Header T) M C)
     (G : ℕ → PRGScheme K (K × MK)) (maxSkip k Δcka : ℕ) (mo : Mode) (gMain la : Bool)
-    (ctx : Ctx Γ T RSt (FSAEAD.RatchetSenderState K ⊕ ℕ)
-      (FSAEAD.RatchetReceiverState K MK ⊕ ℕ) M (ℕ × C))
-    (P : Party)
-    (s : VP Γ T RSt (FSAEAD.RatchetSenderState K ⊕ ℕ)
-      (FSAEAD.RatchetReceiverState K MK ⊕ ℕ))
-    (c : Header T × (ℕ × C))
-    (h : FSMultiState T RSt K I (ℕ × C))
+    (ctx : CtxMR) (P : Party) (s : VPMR) (c : Header T × (ℕ × C)) (h : FSMR)
     (hVR : ∀ t v, s.vR t = some v → FSVROkMultiStep maxSkip k v) :
     ∀ res ∈ support
-      ((vRecvStep1 (hooksFSMulti cka prng (FSAEAD.fromAEADPRG ae G maxSkip) Δcka mo gMain la)
-          ctx P s c).run h),
+      ((vRecvStep1 (hooksFSMulti cka prng (aeFS ae G maxSkip) Δcka mo gMain la) ctx P s c).run h),
       ∀ s₁, res.1 = some (some s₁) → ∀ t v, s₁.vR t = some v → FSVROkMultiStep maxSkip k v := by
-  intro ⟨s₁?, h₁⟩ hmem s₁ hs₁ t₀ v₀ hv₀
-  unfold vRecvStep1 at hmem
+  intro ⟨s₁?, h₁⟩ hmem s₁ hs₁ t₀ v₀ hv₀; unfold vRecvStep1 at hmem
   by_cases ht : c.1.1 = s.tcur + 1
   · simp only [ht, ↓reduceIte] at hmem
     rcases hTn : c.1.2 with _ | Tn
-    · simp only [hTn, StateT.run_pure, support_pure, Set.mem_singleton_iff,
-        Prod.mk.injEq] at hmem
-      rcases hmem with ⟨rfl, _⟩; cases hs₁
+    · supp_norm [hTn]
     · simp only [hTn, StateT.run_bind, mem_support_bind_iff] at hmem
       obtain ⟨⟨srRes, h'⟩, hsr, hmem⟩ := hmem
       rcases srRes with _ | _ | ⟨γ', σ', rs⟩
-      · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-        rcases hmem with ⟨rfl, _⟩; cases hs₁
-      · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-        rcases hmem with ⟨rfl, _⟩; cases hs₁
-      · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-        rcases hmem with ⟨rfl, rfl⟩
-        cases hs₁
+      · supp_norm
+      · supp_norm
+      · supp_norm
         by_cases ht₀ : t₀ = s.tcur + 1
-        · subst ht₀
-          simp only [Function.update_self, Option.some.injEq] at hv₀
-          subst hv₀
+        · subst ht₀; simp only [Function.update_self, Option.some.injEq] at hv₀; subst hv₀
           exact (hooksFSMulti_startRecv_step cka prng ae G maxSkip Δcka mo gMain la
-            ctx P (s.tcur + 1) s.γ s.root Tn h
-            (some (some (γ', σ', rs)), h₁) hsr γ' σ' rs rfl).mono (Nat.zero_le k)
-        · simp only [Function.update_of_ne ht₀] at hv₀
-          exact hVR t₀ v₀ hv₀
-  · simp only [ht, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff,
-      Prod.mk.injEq] at hmem
-    rcases hmem with ⟨rfl, _⟩
-    cases hs₁
-    exact hVR t₀ v₀ hv₀
+            ctx P (s.tcur + 1) s.γ s.root Tn h _ hsr γ' σ' rs rfl).mono (Nat.zero_le k)
+        · simp only [Function.update_of_ne ht₀] at hv₀; exact hVR t₀ v₀ hv₀
+  · supp_norm [ht]; exact hVR t₀ v₀ hv₀
 
-private theorem hooksFSMulti_fsRecv_fsClamp_eq {MK C : Type}
+private theorem hooksFSMulti_fsRecv_fsClamp_eq
     [DecidableEq T] [DecidableEq I] [DecidableEq C]
     [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (ae : AEADScheme MK (ℕ × Header T) M C)
+    (cka : CKAS) (prng : PRNGS) (ae : AEADScheme MK (ℕ × Header T) M C)
     (G : ℕ → PRGScheme K (K × MK)) (maxSkip B k Δcka : ℕ) (mo : Mode) (gMain la : Bool)
-    (hB : (k + 1) * (maxSkip + 1) ≤ B)
-    (ctx : Ctx Γ T RSt (FSAEAD.RatchetSenderState K ⊕ ℕ)
-      (FSAEAD.RatchetReceiverState K MK ⊕ ℕ) M (ℕ × C))
-    (P : Party) (t : ℕ) (rsv : FSAEAD.RatchetReceiverState K MK ⊕ ℕ)
-    (hdr : Header T) (e : ℕ × C) (rec_ : Option (Record M (Header T × (ℕ × C))))
-    (h : FSMultiState T RSt K I (ℕ × C))
+    (hB : (k + 1) * (maxSkip + 1) ≤ B) (ctx : CtxMR) (P : Party) (t : ℕ)
+    (rsv : RRecvM ⊕ ℕ) (hdr : Header T) (e : ℕ × C)
+    (rec_ : Option (Record M (Header T × (ℕ × C)))) (h : FSMR)
     (hVR : FSVROkMultiStep maxSkip k rsv) :
-    ((hooksFSMulti cka prng (fsClamp B (FSAEAD.fromAEADPRG ae G maxSkip)) Δcka mo gMain la).fsRecv
+    ((hooksFSMulti cka prng (fsClamp B (aeFS ae G maxSkip)) Δcka mo gMain la).fsRecv
         ctx P t rsv hdr e rec_).run h =
-      ((hooksFSMulti cka prng (FSAEAD.fromAEADPRG ae G maxSkip) Δcka mo gMain la).fsRecv
+      ((hooksFSMulti cka prng (aeFS ae G maxSkip) Δcka mo gMain la).fsRecv
         ctx P t rsv hdr e rec_).run h := by
   dsimp only [hooksFSMulti]
   rcases rsv with rs | sIdx
-  · dsimp only
-    rw [fsClamp_receive_fromAEADPRG ae G maxSkip B k hB hVR hdr e]
+  · dsimp only; rw [fsClamp_receive_fromAEADPRG ae G maxSkip B k hB hVR hdr e]
   · rfl
 
-theorem vRecv_fsClamp_multi_eq {MK C : Type}
+theorem vRecv_fsClamp_multi_eq
     [DecidableEq T] [DecidableEq I] [DecidableEq C]
     [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (ae : AEADScheme MK (ℕ × Header T) M C)
+    (cka : CKAS) (prng : PRNGS) (ae : AEADScheme MK (ℕ × Header T) M C)
     (G : ℕ → PRGScheme K (K × MK)) (maxSkip B k Δcka : ℕ) (mo : Mode) (gMain la : Bool)
-    (hB : (k + 1) * (maxSkip + 1) ≤ B)
-    (ctx : Ctx Γ T RSt (FSAEAD.RatchetSenderState K ⊕ ℕ)
-      (FSAEAD.RatchetReceiverState K MK ⊕ ℕ) M (ℕ × C))
-    (P : Party)
-    (s : VP Γ T RSt (FSAEAD.RatchetSenderState K ⊕ ℕ)
-      (FSAEAD.RatchetReceiverState K MK ⊕ ℕ))
-    (c : Header T × (ℕ × C)) (rec_ : Option (Record M (Header T × (ℕ × C))))
-    (h : FSMultiState T RSt K I (ℕ × C))
+    (hB : (k + 1) * (maxSkip + 1) ≤ B) (ctx : CtxMR) (P : Party) (s : VPMR)
+    (c : Header T × (ℕ × C)) (rec_ : Option (Record M (Header T × (ℕ × C)))) (h : FSMR)
     (hVR : ∀ t v, s.vR t = some v → FSVROkMultiStep maxSkip k v) :
-    (vRecv (hooksFSMulti cka prng (fsClamp B (FSAEAD.fromAEADPRG ae G maxSkip)) Δcka mo gMain la)
+    (vRecv (hooksFSMulti cka prng (fsClamp B (aeFS ae G maxSkip)) Δcka mo gMain la)
         ctx P s c rec_).run h =
-      (vRecv (hooksFSMulti cka prng (FSAEAD.fromAEADPRG ae G maxSkip) Δcka mo gMain la)
+      (vRecv (hooksFSMulti cka prng (aeFS ae G maxSkip) Δcka mo gMain la)
         ctx P s c rec_).run h := by
   rw [vRecv_eq_bind, vRecv_eq_bind]
   by_cases href : (s.id.sendsIn c.1.1 || decide (s.tcur + 1 < c.1.1))
   · simp [href]
   · simp only [href, Bool.false_eq_true, ↓reduceIte, StateT.run_bind]
-    have hStep1 :
-        vRecvStep1
-          (hooksFSMulti cka prng (fsClamp B (FSAEAD.fromAEADPRG ae G maxSkip)) Δcka mo gMain la)
-          ctx P s c =
-        vRecvStep1
-          (hooksFSMulti cka prng (FSAEAD.fromAEADPRG ae G maxSkip) Δcka mo gMain la)
-          ctx P s c := rfl
-    rw [hStep1]
+    change (vRecvStep1 (hooksFSMulti cka prng (aeFS ae G maxSkip) Δcka mo gMain la) ctx P s c).run h >>= _ = _
     refine OracleComp.bind_congr_of_forall_mem_support _ fun ⟨s₁?, h₁⟩ hmem => ?_
-    have hVR₁ := vRecvStep1_hooksFSMulti_vrOk cka prng ae G maxSkip k Δcka mo gMain la
-      ctx P s c h hVR (s₁?, h₁) hmem
+    have hVR₁ := vRecvStep1_hooksFSMulti_vrOk cka prng ae G maxSkip k Δcka mo gMain la ctx P s c h hVR _ hmem
     rcases s₁? with _ | (_ | s₁)
     · rfl
     · rfl
@@ -11738,408 +5864,86 @@ theorem vRecv_fsClamp_multi_eq {MK C : Type}
 private theorem hooksFSMulti_fsRecv_inr_vr_eq
     [DecidableEq T] [DecidableEq I] [DecidableEq E]
     [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (Δcka : ℕ) (mo : Mode) (gMain la : Bool)
-    (ctx : Ctx Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ) M E) (P : Party) (t : ℕ)
-    (sIdx : ℕ) (hdr : Header T) (e : E) (rec_ : Option (Record M (Header T × E)))
-    (h h' : FSMultiState T RSt K I E) (v' : RS ⊕ ℕ) (i' : ℕ) (m' : M)
+    (cka : CKAS) (prng : PRNGS) (fs : FSS) (Δcka : ℕ) (mo : Mode) (gMain la : Bool)
+    (ctx : CtxM) (P : Party) (t sIdx : ℕ) (hdr : Header T) (e : E)
+    (rec_ : Option (Record M (Header T × E))) (h h' : FSM) (v' : RS ⊕ ℕ) (i' : ℕ) (m' : M)
     (hmem : (some (some (v', i', m')), h') ∈ support
       (((hooksFSMulti cka prng fs Δcka mo gMain la).fsRecv ctx P t (.inr sIdx) hdr e rec_).run h)) :
     v' = .inr sIdx := by
   dsimp only [hooksFSMulti] at hmem
-  rw [StateT.run_bind, StateT.run_get, pure_bind] at hmem
-  dsimp only at hmem
-  split at hmem
-  · cases la
-    · simp only [Bool.false_eq_true, ↓reduceIte] at hmem
-      rw [StateT.run_bind, mem_support_bind_iff] at hmem
-      obtain ⟨⟨cs?, _⟩, _, hmem⟩ := hmem
-      rcases cs? with _ | _
-      · simp at hmem
-      · dsimp only at hmem
-        rw [StateT.run_bind, StateT.run_modify, pure_bind] at hmem
-        dsimp only at hmem
-        rw [pure_bind] at hmem
-        simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hmem
-        split at hmem <;>
-          (rw [StateT.run_bind, mem_support_bind_iff] at hmem
-           obtain ⟨⟨qres, _⟩, _, hmem⟩ := hmem
-           rcases qres with _ | (_ | ⟨i, mo'⟩)
-           · simp at hmem
-           · simp at hmem
-           · dsimp only at hmem
-             rw [StateT.run_bind, StateT.run_get, pure_bind] at hmem
-             dsimp only at hmem
-             split at hmem
-             · simp [StateT.run_map, StateT.run_modify] at hmem
-             · rw [StateT.run_bind, StateT.run_modify, pure_bind] at hmem
-               dsimp only at hmem
-               rcases mo' with _ | m
-               · rcases rec_ with _ | r
-                 · simp at hmem
-                 · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff,
-                     Prod.mk.injEq, Option.some.injEq] at hmem
-                   exact hmem.1.1
-               · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff,
-                   Prod.mk.injEq, Option.some.injEq] at hmem
-                 exact hmem.1.1)
-    · simp at hmem
-  · rw [pure_bind] at hmem
-    simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hmem
-    split at hmem <;>
-      (rw [StateT.run_bind, mem_support_bind_iff] at hmem
-       obtain ⟨⟨qres, _⟩, _, hmem⟩ := hmem
-       rcases qres with _ | (_ | ⟨i, mo'⟩)
-       · simp at hmem
-       · simp at hmem
-       · dsimp only at hmem
-         rw [StateT.run_bind, StateT.run_get, pure_bind] at hmem
-         dsimp only at hmem
-         split at hmem
-         · simp [StateT.run_map, StateT.run_modify] at hmem
-         · rw [StateT.run_bind, StateT.run_modify, pure_bind] at hmem
-           dsimp only at hmem
-           rcases mo' with _ | m
-           · rcases rec_ with _ | r
-             · simp at hmem
-             · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff,
-                 Prod.mk.injEq, Option.some.injEq] at hmem
-               exact hmem.1.1
-           · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff,
-               Prod.mk.injEq, Option.some.injEq] at hmem
-             exact hmem.1.1)
+  simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
+  set matched := ((h.book sIdx).getD {}).fsTrans.find? (fun x => x.2 == (hdr, e))
+  have hTail : ∀ (h1 : FSM),
+      (some (some (v', i', m')), h') ∈ support ((do
+        let res ← if matched.isSome then
+            liftFSMulti sIdx (FSAEAD.deliverQuery (SenderState := SS) (ReceiverState := RS) hdr e)
+          else liftFSMulti sIdx (FSAEAD.injectQuery (SenderState := SS) (ReceiverState := RS) hdr e)
+        match res with
+        | none => return none
+        | some .rejected => return some none
+        | some (.accepted i mo') =>
+          let s1 ← get; let bk1 := (s1.book sIdx).getD {}
+          if la && matched.isNone && (!bk1.sCorr) && bk1.fsCount < i then
+            modify fun (s : FSM) => { s with lfWin := true }; return none
+          else
+            let drop := (matched.map (·.1)).getD i
+            modify fun (s : FSM) =>
+              let b := (s.book sIdx).getD {}
+              { s with book := Function.update s.book sIdx (some { b with fsTrans := b.fsTrans.filter (·.1 != drop) }) }
+            match mo', rec_ with
+            | some m, _ => return some (some ((.inr sIdx : RS ⊕ ℕ), i, m))
+            | none, some r => return some (some ((.inr sIdx : RS ⊕ ℕ), i, r.msg))
+            | none, none => return none : HM MSpec FSM _).run h1) →
+      v' = .inr sIdx := fun h1 hm => by
+    split_ifs at hm <;>
+    ( rw [StateT.run_bind, mem_support_bind_iff] at hm
+      obtain ⟨⟨qres, h0⟩, hq, hm⟩ := hm
+      simp only [liftFSMulti, StateT.run_lift, mem_support_bind_iff, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hq
+      obtain ⟨_, _, _, hh0⟩ := hq; subst h0
+      rcases qres with _ | (_ | ⟨i, mo'⟩)
+      · supp_norm
+      · supp_norm
+      · supp_norm; split_ifs at hm
+        · supp_norm
+        · supp_norm; rcases mo' with _ | m
+          · rcases rec_ with _ | r <;> supp_norm
+          · supp_norm)
+  by_cases hc : (matched.isNone && !(SM.healedBy ctx.tL (2 + Δcka) t) && !((h.book sIdx).getD {}).sCorr) = true
+  · simp only [hc, ↓reduceIte] at hmem
+    cases la
+    · simp only [Bool.false_eq_true, ↓reduceIte, StateT.run_bind, mem_support_bind_iff] at hmem
+      obtain ⟨⟨ans, h0⟩, ha, hmem⟩ := hmem
+      simp only [liftFSMulti, StateT.run_lift, mem_support_bind_iff, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at ha
+      obtain ⟨_, _, _, hh0⟩ := ha; subst h0
+      rcases ans with _ | _
+      · supp_norm
+      · simp only [StateT.run_bind, StateT.run_modify, pure_bind, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hmem
+        exact hTail _ hmem
+    · supp_norm
+  · simp only [hc, Bool.false_eq_true, ↓reduceIte, Bool.not_true] at hmem
+    exact hTail h hmem
 
-theorem hooksFSMulti_vrInv_fromAEADPRG {MK C : Type}
+theorem hooksFSMulti_vrInv_fromAEADPRG
     [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq C] [Inhabited C]
     [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (ae : AEADScheme MK (ℕ × Header T) M C)
+    (cka : CKAS) (prng : PRNGS) (ae : AEADScheme MK (ℕ × Header T) M C)
     (G : ℕ → PRGScheme K (K × MK)) (maxSkip Δcka : ℕ) (mo : Mode) (gMain la : Bool) :
     HooksVRInv (FSVROkMultiStep maxSkip)
-      (hooksFSMulti cka prng (FSAEAD.fromAEADPRG ae G maxSkip) Δcka mo gMain la) where
+      (hooksFSMulti cka prng (aeFS ae G maxSkip) Δcka mo gMain la) where
   mono hle hv := hv.mono hle
   startRecv_step := hooksFSMulti_startRecv_step cka prng ae G maxSkip Δcka mo gMain la
   fsRecv_step ctx P t rsv hdr e rec_ h res hVR hmem v' i' m' hEq := by
-    rcases res with ⟨ans, h'⟩
-    dsimp only at hEq
-    subst hEq
+    rcases res with ⟨ans, h'⟩; dsimp only at hEq; subst hEq
     rcases rsv with rs | sIdx
     · dsimp only [hooksFSMulti] at hmem
-      simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff,
-        Prod.mk.injEq, Option.some.injEq] at hmem
-      rcases hmem with ⟨hmap, _⟩
-      rcases hrc : (FSAEAD.fromAEADPRG ae G maxSkip).receive rs hdr e with _ | ⟨rs', i, m⟩
-      · simp [hrc] at hmap
-      · simp only [hrc, Option.map_some, Option.some.injEq, Prod.mk.injEq] at hmap
-        rcases hmap with ⟨rfl, rfl, rfl⟩
+      rcases hrc : (aeFS ae G maxSkip).receive rs hdr e with _ | ⟨rs', i, m⟩
+      · simp only [hrc] at hmem; supp_norm
+      · simp only [hrc] at hmem; supp_norm
         exact (RSReach.receive ae G maxSkip _ hVR hrc).2
-    · rw [hooksFSMulti_fsRecv_inr_vr_eq cka prng (FSAEAD.fromAEADPRG ae G maxSkip) Δcka mo gMain la
-        ctx P t sIdx hdr e rec_ h h' v' i' m' hmem]
-      trivial
-  commit_vR _ _ _ _ _ _ hmem _ hEq := by
-    simp only [hooksFSMulti, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-    subst hmem; cases hEq; rfl
+    · rw [hooksFSMulti_fsRecv_inr_vr_eq cka prng (aeFS ae G maxSkip) Δcka mo gMain la
+        ctx P t sIdx hdr e rec_ h h' v' i' m' hmem]; trivial
+  commit_vR _ _ _ _ _ _ hmem _ hEq := by supp_norm [hooksFSMulti]
 
-private theorem implE_fsClamp_multi_eq {MK C : Type}
-    [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq C] [Inhabited C]
-    [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (ae : AEADScheme MK (ℕ × Header T) M C)
-    (G : ℕ → PRGScheme K (K × MK)) (maxSkip B B_q q Δcka qep : ℕ)
-    (mo : Mode) (gMain la : Bool)
-    (hB : (B_q + 1) * (maxSkip + 1) ≤ B)
-    (es : EState (VP Γ T RSt (FSAEAD.RatchetSenderState K ⊕ ℕ)
-      (FSAEAD.RatchetReceiverState K MK ⊕ ℕ)) M (Header T × (ℕ × C))
-      (FSMultiState T RSt K I (ℕ × C)))
-    (t : (SM.spec (PartyState Γ T RSt (FSAEAD.RatchetSenderState K)
-      (FSAEAD.RatchetReceiverState K MK)) M CCoins (Header T × (ℕ × C))).Domain)
-    (hVR : SMVRInv (FSVROkMultiStep maxSkip) B_q (q + 1) es.g) :
-    (implE (hooksFSMulti cka prng (fsClamp B (FSAEAD.fromAEADPRG ae G maxSkip)) Δcka mo gMain la)
-        (2 + Δcka) qep maxSkip mo.cfg mo.policy (.inr t)).run es =
-      (implE (hooksFSMulti cka prng (FSAEAD.fromAEADPRG ae G maxSkip) Δcka mo gMain la)
-        (2 + Δcka) qep maxSkip mo.cfg mo.policy (.inr t)).run es := by
-  have hkB : (B_q - (q + 1) + 1) * (maxSkip + 1) ≤ B :=
-    (Nat.mul_le_mul_right _ (Nat.add_le_add_right (Nat.sub_le _ _) 1)).trans hB
-  rcases t with (((⟨P, m, r⟩ | ⟨P, m₀, m₁, r⟩) | ⟨P, c⟩) | ⟨P, c⟩) | P
-  · change (transmitE _ _ _ _ (P, m, r)).run es = (transmitE _ _ _ _ (P, m, r)).run es
-    unfold transmitE vSend hooksFSMulti fsClamp
-    rfl
-  · change (challE _ _ _ _ _ (P, m₀, m₁, r)).run es =
-      (challE _ _ _ _ _ (P, m₀, m₁, r)).run es
-    unfold challE vSend hooksFSMulti fsClamp
-    rfl
-  · change (deliverE _ maxSkip mo.cfg (P, c)).run es = (deliverE _ maxSkip mo.cfg (P, c)).run es
-    unfold deliverE
-    simp only [StateT.run_bind, StateT.run_get, pure_bind]
-    by_cases hab : (es.abort || es.g.win)
-    · simp [hab]
-    · simp only [hab, Bool.false_eq_true, ↓reduceIte]
-      rcases htr : es.g.inTransit P.other c with _ | r
-      · rfl
-      · simp only [run_liftH_bind]
-        rw [vRecv_fsClamp_multi_eq cka prng ae G maxSkip B (B_q - (q + 1)) Δcka mo gMain la hkB
-          es.g P (es.g.st P) c (some r) es.h (hVR P)]
-        rfl
-  · change (injectE _ (2 + Δcka) qep mo.cfg (P, c)).run es =
-      (injectE _ (2 + Δcka) qep mo.cfg (P, c)).run es
-    unfold injectE
-    simp only [StateT.run_bind, StateT.run_get, pure_bind]
-    by_cases href :
-        (es.abort || es.g.win || (es.g.inTransit P.other c).isSome || !(es.g.safeInj (2 + Δcka)))
-    · simp [href]
-    · simp only [href, Bool.false_eq_true, ↓reduceIte, run_liftH_bind]
-      rw [vRecv_fsClamp_multi_eq cka prng ae G maxSkip B (B_q - (q + 1)) Δcka mo gMain la hkB
-        es.g P (es.g.st P) c none es.h (hVR P)]
-      rfl
-  · change (corrE _ mo.policy P).run es = (corrE _ mo.policy P).run es
-    unfold corrE hooksFSMulti fsClamp
-    rfl
-
-private theorem implE_inl_eq {ι : Type} {Spec : OracleSpec.{0, 0} ι}
-    {H Γ' T' RSt' VS VR M' E' CCoins' IG IS SS' RS' : Type}
-    [DecidableEq T'] [DecidableEq M'] [DecidableEq E'] [Inhabited E']
-    (hk : Hooks Spec H Γ' T' RSt' SS' RS' M' E' CCoins' IG IS VS VR)
-    (Δ qep maxSkip : ℕ) (cfg : Config M') (π : Policy) (n : ℕ) :
-    implE hk Δ qep maxSkip cfg π (.inl n) = coinsE n := rfl
-
-private theorem implEMultiStage2_inl_run_eq
-    [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E] [Inhabited E]
-    [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (Δcka qep : ℕ) (gMain la : Bool) (tL : Option ℕ) (t n : ℕ)
-    (es : EState (VP Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ)) M (Header T × E)
-      (FSMultiState T RSt K I E)) :
-    (implEMultiStage2 cka prng fs Δcka qep gMain la tL t (.inl n)).run es =
-      (fun u => (u, es)) <$>
-        query (spec := unifSpec + FSMultiSpec SS RS T M E) (.inl n) := by
-  cases gMain
-  · simp only [implEMultiStage2, Bool.false_eq_true, ↓reduceIte, implE_inl_eq,
-      StateT.run_bind, StateT.run_get, pure_bind, coinsE, StateT.run_lift,
-      bind_assoc, Bool.and_false, StateT.run_pure, map_eq_bind_pure_comp, Function.comp_def]; rfl
-  · simp only [implEMultiStage2, ↓reduceIte, implE_inl_eq, coinsE, StateT.run_lift,
-      map_eq_bind_pure_comp, Function.comp_def]; rfl
-
-private theorem simulateQ_implEMultiStage2_fsClamp_eq {MK C : Type}
-    [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq C] [Inhabited C]
-    [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (ae : AEADScheme MK (ℕ × Header T) M C)
-    (G : ℕ → PRGScheme K (K × MK)) (maxSkip L B B_q Δcka qep : ℕ)
-    (gMain la : Bool) (tL : Option ℕ) (t : ℕ)
-    (hB : (B_q + 1) * (maxSkip + 1) ≤ B)
-    {α : Type} {oa : OracleComp (unifSpec + SM.spec
-      (PartyState Γ T RSt (FSAEAD.RatchetSenderState K) (FSAEAD.RatchetReceiverState K MK))
-      M CCoins (Header T × (ℕ × C))) α}
-    {q : ℕ}
-    (hoa : oa.IsQueryBoundP
-      (isGameQuery (G := SM.spec
-        (PartyState Γ T RSt (FSAEAD.RatchetSenderState K) (FSAEAD.RatchetReceiverState K MK))
-        M CCoins (Header T × (ℕ × C)))) q)
-    (es : EState (VP Γ T RSt (FSAEAD.RatchetSenderState K ⊕ ℕ)
-      (FSAEAD.RatchetReceiverState K MK ⊕ ℕ)) M (Header T × (ℕ × C))
-      (FSMultiState T RSt K I (ℕ × C)))
-    (hInv : SMEngineInv L B_q q es.g)
-    (hVR : SMVRInv (FSVROkMultiStep maxSkip) B_q q es.g) :
-    (simulateQ (implEMultiStage2 cka prng (fsClamp B (FSAEAD.fromAEADPRG ae G maxSkip))
-        Δcka qep gMain la tL t) oa).run es =
-      (simulateQ (implEMultiStage2 cka prng (FSAEAD.fromAEADPRG ae G maxSkip)
-        Δcka qep gMain la tL t) oa).run es := by
-  induction oa using OracleComp.inductionOn generalizing q es with
-  | pure x => simp only [simulateQ_pure, StateT.run_pure]
-  | query_bind qy mx ih =>
-    rw [isQueryBoundP_query_bind_iff] at hoa
-    rcases hoa with ⟨hq0, hmx⟩
-    rw [simulateQ_query_bind, simulateQ_query_bind, StateT.run_bind, StateT.run_bind]
-    have hLift : ∀ {M' : Type → Type} [Monad M'] {σ' α' : Type} (m : StateT σ' M' α') (s : σ'),
-        (liftM m : StateT σ' M' α').run s = m.run s := fun _ _ => rfl
-    rw [hLift, hLift]
-    simp only [OracleQuery.input_query, OracleQuery.cont_query]
-    rcases qy with n | t_sm
-    · rw [implEMultiStage2_inl_run_eq, implEMultiStage2_inl_run_eq, bind_map_left, bind_map_left]
-      exact bind_congr fun u => ih u (hmx u) es hInv hVR
-    · have hqp : 0 < q := hq0.resolve_left (by simp [isGameQuery])
-      obtain ⟨q', rfl⟩ : ∃ q', q = q' + 1 := ⟨q - 1, by omega⟩
-      have hStep :
-          (implEMultiStage2 cka prng (fsClamp B (FSAEAD.fromAEADPRG ae G maxSkip))
-              Δcka qep gMain la tL t (.inr t_sm)).run es =
-            (implEMultiStage2 cka prng (FSAEAD.fromAEADPRG ae G maxSkip)
-              Δcka qep gMain la tL t (.inr t_sm)).run es := by
-        cases gMain
-        · simp only [implEMultiStage2, Bool.false_eq_true, ↓reduceIte,
-            StateT.run_bind, StateT.run_get, pure_bind]
-          have h1 := implE_fsClamp_multi_eq cka prng ae G maxSkip B B_q q' Δcka qep
-            ⟨true, tL, t⟩ false la hB es t_sm hVR
-          change ((implE _ (2 + Δcka) qep maxSkip _ _ (.inr t_sm)).run es >>= _) =
-            ((implE _ (2 + Δcka) qep maxSkip _ _ (.inr t_sm)).run es >>= _)
-          rw [h1]
-        · simp only [implEMultiStage2, ↓reduceIte]
-          exact implE_fsClamp_multi_eq cka prng ae G maxSkip B B_q q' Δcka qep
-            ⟨true, tL, t⟩ true la hB es t_sm hVR
-      rw [hStep]
-      refine OracleComp.bind_congr_of_forall_mem_support _ fun ⟨u, es'⟩ hmem => ?_
-      have ⟨hInv', hVR'⟩ :
-          SMEngineInv L B_q q' es'.g ∧ SMVRInv (FSVROkMultiStep maxSkip) B_q q' es'.g := by
-        cases gMain
-        · simp only [implEMultiStage2, Bool.false_eq_true, ↓reduceIte,
-            StateT.run_bind, StateT.run_get, pure_bind, mem_support_bind_iff] at hmem
-          obtain ⟨⟨u₁, es₁⟩, hmem₁, hmem₂⟩ := hmem
-          have hInv₁ := implE_inv
-            (hooksFSMulti cka prng (FSAEAD.fromAEADPRG ae G maxSkip) Δcka ⟨true, tL, t⟩ false la)
-            (⟨true, tL, t⟩ : Mode).cfg (⟨true, tL, t⟩ : Mode).policy es t_sm hInv (u₁, es₁) hmem₁
-          have hVR₁ := implE_vrInv
-            (hooksFSMulti cka prng (FSAEAD.fromAEADPRG ae G maxSkip) Δcka ⟨true, tL, t⟩ false la)
-            (hooksFSMulti_vrInv_fromAEADPRG cka prng ae G maxSkip Δcka ⟨true, tL, t⟩ false la)
-            (⟨true, tL, t⟩ : Mode).cfg (⟨true, tL, t⟩ : Mode).policy es t_sm hInv hVR (u₁, es₁) hmem₁
-          split_ifs at hmem₂
-          · simp only [StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind,
-              support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem₂
-            rcases hmem₂ with ⟨_, rfl⟩
-            exact ⟨⟨hInv₁.trans_le, hInv₁.chall_le, hInv₁.leaks_le, hInv₁.corrs_le,
-              hInv₁.comp_u, hInv₁.b_succ_le, hInv₁.bb_le⟩, hVR₁⟩
-          · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem₂
-            rcases hmem₂ with ⟨_, rfl⟩
-            exact ⟨hInv₁, hVR₁⟩
-        · simp only [implEMultiStage2, ↓reduceIte] at hmem
-          exact ⟨implE_inv
-              (hooksFSMulti cka prng (FSAEAD.fromAEADPRG ae G maxSkip) Δcka ⟨true, tL, t⟩ true la)
-              (⟨true, tL, t⟩ : Mode).cfg (⟨true, tL, t⟩ : Mode).policy es t_sm hInv (u, es') hmem,
-            implE_vrInv
-              (hooksFSMulti cka prng (FSAEAD.fromAEADPRG ae G maxSkip) Δcka ⟨true, tL, t⟩ true la)
-              (hooksFSMulti_vrInv_fromAEADPRG cka prng ae G maxSkip Δcka ⟨true, tL, t⟩ true la)
-              (⟨true, tL, t⟩ : Mode).cfg (⟨true, tL, t⟩ : Mode).policy es t_sm hInv hVR (u, es') hmem⟩
-      exact ih u (hmx u) es' hInv' hVR'
-
-theorem redFSAuthMultiStage2_fsClamp_fromAEADPRG {MK C : Type}
-    [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq C] [Inhabited C]
-    [SampleableType KR] [SampleableType KC] [SampleableType CCoins]
-    [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (ae : AEADScheme MK (ℕ × Header T) M C)
-    (G : ℕ → PRGScheme K (K × MK)) (maxSkip L B B_q Δcka qep : ℕ)
-    (lam : I) (gMain la : Bool) (tL : Option ℕ) (t : ℕ)
-    (hFsB : (B_q + 1) * (maxSkip + 1) ≤ B)
-    (hB1 : B_q + 1 ≤ L) (hBB : B_q * B_q ≤ L * L)
-    (A : SchemeAdversary Γ T RSt (FSAEAD.RatchetSenderState K)
-      (FSAEAD.RatchetReceiverState K MK) M CCoins (ℕ × C)) (qAdv : ℕ)
-    (hA : MakesAtMostQueries A qAdv) (hqB : qAdv ≤ B_q) :
-    redFSAuthMultiStage2 cka prng (fsClamp B (FSAEAD.fromAEADPRG ae G maxSkip))
-        lam Δcka qep gMain la tL t A =
-      redFSAuthMultiStage2 cka prng (FSAEAD.fromAEADPRG ae G maxSkip)
-        lam Δcka qep gMain la tL t A := by
-  have hA' : A.IsQueryBoundP
-      (isGameQuery (G := SM.spec
-        (PartyState Γ T RSt (FSAEAD.RatchetSenderState K) (FSAEAD.RatchetReceiverState K MK))
-        M CCoins (Header T × (ℕ × C)))) qAdv := by
-    refine hA.of_imp (fun x hx => ?_)
-    rcases x with _ | _ <;> simp_all [isGameQuery]
-  unfold redFSAuthMultiStage2
-  have hInitEq :
-      initFSMultiRaw cka prng (fsClamp B (FSAEAD.fromAEADPRG ae G maxSkip)) lam ⟨true, tL, t⟩ false =
-        initFSMultiRaw cka prng (FSAEAD.fromAEADPRG ae G maxSkip) lam ⟨true, tL, t⟩ false := rfl
-  rw [hInitEq]
-  refine OracleComp.bind_congr_of_forall_mem_support _ fun es₀ hes₀ => ?_
-  have ⟨hInv₀, hVR₀⟩ :
-      SMEngineInv L B_q qAdv es₀.g ∧ SMVRInv (FSVROkMultiStep maxSkip) B_q qAdv es₀.g := by
-    unfold initFSMultiRaw at hes₀
-    rw [mem_support_bind_iff] at hes₀; obtain ⟨kr, _, hes₀⟩ := hes₀
-    rw [mem_support_bind_iff] at hes₀; obtain ⟨kc, _, hes₀⟩ := hes₀
-    rw [mem_support_bind_iff] at hes₀; obtain ⟨⟨⟨σ, k, sid⟩, h₁⟩, _, hes₀⟩ := hes₀
-    rw [mem_support_bind_iff] at hes₀; obtain ⟨⟨optIdx, h₂⟩, _, hes₀⟩ := hes₀
-    simp only [support_pure, Set.mem_singleton_iff] at hes₀
-    subst hes₀
-    refine ⟨(SMEngineInv.init _ false hB1 hBB).mono hqB, fun P t₀ v hv => ?_⟩
-    cases P <;> simp only [mkParties] at hv
-    · by_cases ht0 : t₀ = 0
-      · simp only [ht0, ↓reduceIte, Option.some.injEq] at hv
-        subst hv
-        rcases optIdx with _ | sIdx
-        · exact (RSReach.init ae G maxSkip k).mono (Nat.zero_le _)
-        · trivial
-      · simp [ht0] at hv
-    · cases hv
-  rw [simulateQ_implEMultiStage2_fsClamp_eq cka prng ae G maxSkip L B B_q Δcka qep
-    gMain la tL t hFsB hA' es₀ hInv₀ hVR₀]
-
-/-- Evaluation bridge for `redFSAuthMultiStage2Prog` instantiated with `FSAEAD.fromAEADPRG`. -/
-theorem redFSAuthMultiStage2Prog_eval_fromAEADPRG {MK C : Type}
-    {ckaInitA : KC → Γ} {ckaInitB : KC → Γ}
-    {ckaSend : Γ → CCoins → Γ × T × I} {ckaReceive : Γ → T → Γ × I}
-    {prngInit : KR → RSt} {prngUp : RSt → I → RSt × K}
-    {fsInitSender : K → FSAEAD.RatchetSenderState K}
-    {fsInitReceiver : K → FSAEAD.RatchetReceiverState K MK}
-    {fsSend : FSAEAD.RatchetSenderState K → Header T → M →
-      FSAEAD.RatchetSenderState K × (ℕ × C)}
-    {fsReceive : FSAEAD.RatchetReceiverState K MK → Header T → (ℕ × C) →
-      Option (FSAEAD.RatchetReceiverState K MK × ℕ × M)}
-    {eqT : T → T → Bool} {eqI : I → I → Bool}
-    {eqM : M → M → Bool} {eqE : (ℕ × C) → (ℕ × C) → Bool}
-    {lam : I} {defaultE : ℕ × C}
-    {sampKR : ProbComp KR} {sampKC : ProbComp KC} {sampCCoins : ProbComp CCoins}
-    {sampI : ProbComp I} {sampK : ProbComp K}
-    [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq C] [Inhabited C]
-    [SampleableType KR] [SampleableType KC] [SampleableType CCoins]
-    [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
-    (ae : AEADScheme MK (ℕ × Header T) M C)
-    (G : ℕ → PRGScheme K (K × MK)) (maxSkip L B B_q Δcka qep : ℕ)
-    (gMain la : Bool) (tL : Option ℕ) (t : ℕ)
-    (hInitA : ckaInitA = cka.initA)
-    (hInitB : ckaInitB = cka.initB)
-    (hSend : ckaSend = cka.send)
-    (hRecv : ckaReceive = cka.receive)
-    (hPrngInit : prngInit = prng.init)
-    (hPrngUp : prngUp = prng.up)
-    (hFsInitS : fsInitSender = (FSAEAD.fromAEADPRG ae G maxSkip).initSender)
-    (hFsInitR : fsInitReceiver = (FSAEAD.fromAEADPRG ae G maxSkip).initReceiver)
-    (hFsSend : fsSend = (FSAEAD.fromAEADPRG ae G maxSkip).send)
-    (hFsRecv : fsReceive = (FSAEAD.fromAEADPRG ae G maxSkip).receive)
-    (heqT : eqT = (· == ·))
-    (heqI : eqI = (· == ·))
-    (heqM : eqM = (· == ·))
-    (heqE : eqE = (· == ·))
-    (hDefaultE : defaultE = default)
-    (hSampKR : sampKR = ($ᵗ KR : ProbComp KR))
-    (hSampKC : sampKC = ($ᵗ KC : ProbComp KC))
-    (hSampCCoins : sampCCoins = ($ᵗ CCoins : ProbComp CCoins))
-    (hSampI : sampI = ($ᵗ I : ProbComp I))
-    (hSampK : sampK = ($ᵗ K : ProbComp K))
-    (hFsB : (B_q + 1) * (maxSkip + 1) ≤ B)
-    (hB1 : B_q + 1 ≤ L) (hBB : B_q * B_q ≤ L * L)
-    (A : SchemeAdversary Γ T RSt (FSAEAD.RatchetSenderState K)
-      (FSAEAD.RatchetReceiverState K MK) M CCoins (ℕ × C)) (qAdv : ℕ)
-    (hA : MakesAtMostQueries A qAdv) (hqB : qAdv ≤ B_q) :
-    (redFSAuthMultiStage2Prog (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend)
-        (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
-        (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-        (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-        (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-        (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-        (sampI := sampI) (sampK := sampK)
-        L B Δcka qep maxSkip gMain la tL t).eval (fun _ => A) () =
-      redFSAuthMultiStage2 cka prng (FSAEAD.fromAEADPRG ae G maxSkip)
-        lam Δcka qep gMain la tL t A := by
-  have heqE' : eqE = fun x1 x2 : ℕ × C => @BEq.beq (ℕ × C) instBEqOfDecidableEq x1 x2 := by
-    cases heqE
-    funext ⟨a1, c1⟩ ⟨a2, c2⟩
-    by_cases ha : a1 = a2 <;> by_cases hc : c1 = c2 <;> simp [BEq.beq, ha, hc]
-  have h1 := redFSAuthMultiStage2Prog_eval_clamp (lam := lam) cka prng
-    (FSAEAD.fromAEADPRG ae G maxSkip) L B B_q Δcka qep gMain la tL t
-    hInitA hInitB hSend hRecv hPrngInit hPrngUp hFsInitS hFsInitR hFsSend hFsRecv
-    heqT heqI heqM heqE' hDefaultE hSampKR hSampKC hSampCCoins hSampI hSampK
-    hB1 hBB A qAdv hA hqB
-  have hms : (FSAEAD.fromAEADPRG ae G maxSkip).maxSkip = maxSkip := rfl
-  rw [hms] at h1
-  exact h1.trans (redFSAuthMultiStage2_fsClamp_fromAEADPRG cka prng ae G maxSkip
-    L B B_q Δcka qep lam gMain la tL t hFsB hB1 hBB A qAdv hA hqB)
+end MultiVRInv
 
 end CryptoGames.SM.Construction
-

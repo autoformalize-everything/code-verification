@@ -10,10 +10,9 @@ limitations under the License.
 module
 
 -- proof-setup: allow-public-import (`KSuppNF` in exported statements)
-public import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindKSupp
+public import Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindSupp
 -- proof-setup: allow-public-import (`haltedDrStepOps` in exported statements)
 public import Computational.Proofs.E2E.Dsl.CompositionHaltedReds
-import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindKSuppExpr
 import Computational.Proofs.ReductionDsl.OpQuery
 import Computational.Proofs.WordRAM.Compile.CompCompileOpsOn
 import Computational.Proofs.ReductionDsl.OpQueryE2EBij
@@ -47,9 +46,9 @@ open Computational.Proofs.E2E.Dsl.CompositionHaltedReds (haltedDrStepOps)
 open Computational.Proofs.WordRAM.Compile.Interface (AnsPred)
 open Computational.Proofs.WordRAM.Compile.CodeSizeDepth (ExprOps)
 open Computational.Proofs.WordRAM.Form1.Composition.Inst1 (compKindIface)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindKSupp (KSuppNF KESuppNF KSuppNF.bind
+open Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindSupp (KSuppNF KESuppNF KSuppNF.bind
   KSuppNF.caseSum_pure)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindKSuppExpr (KESuppNF.of_qFree)
+open Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindSupp (KESuppNF.of_qFree)
 open Computational.Proofs.WordRAM.Session.Fig8LiftSOK (envHd envTl envHd_cons envTl_cons)
 open CryptoVerification.E2E.Costed (e2eOps)
 open Computational.Proofs.ReductionDsl.OpQuery (qFree)

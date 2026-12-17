@@ -10,8 +10,9 @@ limitations under the License.
 module
 
 public import ProofLib.Logic.Core
-public import ProofLib.IPM.Core
+public import ProofLib.IPM.Arm64
 public import ProofLib.Effects.Theory
+public import ProofLib.Effects.HoareCore
 public import ProofLib.BV.EvalPure
 public import ProofLib.BV.MemEval
 
@@ -42,6 +43,36 @@ open Arm64 Arm64.Process AtomSep AtomSep.IPM
 
 /-! ## 1. Weakest Precondition `WpAtEff`, IPM Integration, & `ReachesEffAt` -/
 
+/-- Canonical AArch64 `EffHoareArch` instance over `AtomSep.SepProp` and `Arm64.Effect`. -/
+@[expose, reducible] def arm64EffHoareArch : EffHoareArch SepProp Effect where
+  logic := instIpmLogicAtomSep
+  ExecAtEff := ExecAtEff
+  ReachesEff := ReachesEff
+  execAtEff_bupd := ExecAtEff.bupd
+  reachesEff_iff_execAtEff := ReachesEff.iff_execAtEff
+  effectsOwn := effectsOwn
+  effectsIgnored := effectsIgnored
+  ctTraceOwn := ctTraceOwn
+  ctTraceIgnored := ctTraceIgnored
+  syscallTraceOwn := syscallTraceOwn
+  syscallTraceIgnored := syscallTraceIgnored
+  ditOwn := ditOwn
+  memBoundCap := memBoundCap
+  memCredits := memCredits
+  memCreditsUnbounded := memCreditsUnbounded
+  memSpent := memSpent
+  effectsIgnored_pers := by infer_instance
+  ctTraceIgnored_pers := by infer_instance
+  syscallTraceIgnored_pers := by infer_instance
+  memCreditsUnbounded_pers := by infer_instance
+  effectsOwn_discard := effectsOwn_discard
+  ctTraceOwn_discard := ctTraceOwn_discard
+  syscallTraceOwn_discard := syscallTraceOwn_discard
+  memCredits_zero := memCredits_zero
+  memCredits_add := memCredits_add
+  memSpent_zero := memSpent_zero
+  memSpent_add := memSpent_add
+
 /-- First-class weakest precondition for traced execution (`ExecAtEff`):
     `WpAtEff onExit pc Q := (∀ₛ pc', Q pc' -∗ ExecAtEff onExit pc') -∗ ExecAtEff onExit pc`. -/
 @[expose] def WpAtEff (onExit : ProcessOutcome → List Effect → Prop) (pc : BitVec 64)
@@ -50,56 +81,62 @@ open Arm64 Arm64.Process AtomSep AtomSep.IPM
 
 theorem reachesEff_iff_wpAtEff {onExit : ProcessOutcome → List Effect → Prop} {pc : BitVec 64}
     {P : SepProp} {Q : BitVec 64 → SepProp} :
-    ReachesEff onExit pc P Q ↔ (P ⊢ WpAtEff onExit pc Q) := by
-  rw [ReachesEff.iff_execAtEff]
-  unfold WpAtEff
-  exact ⟨sepImp_intro, sepImp_elim⟩
+    ReachesEff onExit pc P Q ↔ (P ⊢ WpAtEff onExit pc Q) :=
+  reachesEffG_iff_wpAtEffG (A := arm64EffHoareArch)
 
 theorem wpAtEff_of_reachesEff {onExit : ProcessOutcome → List Effect → Prop} {pc : BitVec 64}
     {P : SepProp} {Q : BitVec 64 → SepProp} (h : ReachesEff onExit pc P Q) :
     P ⊢ WpAtEff onExit pc Q :=
-  reachesEff_iff_wpAtEff.mp h
+  wpAtEffG_of_reachesEffG (A := arm64EffHoareArch) h
 
 theorem reachesEff_of_wpAtEff {onExit : ProcessOutcome → List Effect → Prop} {pc : BitVec 64}
     {P : SepProp} {Q : BitVec 64 → SepProp} (h : P ⊢ WpAtEff onExit pc Q) :
     ReachesEff onExit pc P Q :=
-  reachesEff_iff_wpAtEff.mpr h
+  reachesEffG_of_wpAtEffG (A := arm64EffHoareArch) h
 
 instance instElimBupdExecAtEff (onExit : ProcessOutcome → List Effect → Prop) (pc : BitVec 64) :
-    ElimBupd (ExecAtEff onExit pc) where
-  elim_bupd := ExecAtEff.bupd
+    ElimBupd (ExecAtEff onExit pc) :=
+  instElimBupdExecAtEffG arm64EffHoareArch onExit pc
 
 instance instElimBupdWpAtEff (onExit : ProcessOutcome → List Effect → Prop) (pc : BitVec 64)
-    (Q : BitVec 64 → SepProp) : ElimBupd (WpAtEff onExit pc Q) := by
-  unfold WpAtEff
-  infer_instance
+    (Q : BitVec 64 → SepProp) : ElimBupd (WpAtEff onExit pc Q) :=
+  instElimBupdWpAtEffG arm64EffHoareArch onExit pc Q
 
 theorem wpAtEff_mono {onExit : ProcessOutcome → List Effect → Prop} {pc : BitVec 64}
     {Q1 Q2 : BitVec 64 → SepProp} (h : ∀ pc', Q1 pc' ⊢ Q2 pc') :
     WpAtEff onExit pc Q1 ⊢ WpAtEff onExit pc Q2 :=
-  wpAtEff_of_reachesEff
-    (ReachesEff.conseq Entails.rfl (reachesEff_of_wpAtEff Entails.rfl) h)
+  wpAtEffG_mono (A := arm64EffHoareArch) h
 
 theorem wpAtEff_frame {onExit : ProcessOutcome → List Effect → Prop} {pc : BitVec 64}
     {Q : BitVec 64 → SepProp} (R : SepProp) :
     (WpAtEff onExit pc Q ∗ R) ⊢ WpAtEff onExit pc (fun pc' => Q pc' ∗ R) :=
-  wpAtEff_of_reachesEff (ReachesEff.frame R (reachesEff_of_wpAtEff Entails.rfl))
+  wpAtEffG_frame (A := arm64EffHoareArch) R
 
 theorem wpAtEff_bind {onExit : ProcessOutcome → List Effect → Prop} {pc : BitVec 64}
     {mid Q : BitVec 64 → SepProp} :
     (WpAtEff onExit pc mid ∗ (∀ₛ pc', mid pc' -∗ WpAtEff onExit pc' Q)) ⊢
-      WpAtEff onExit pc Q := by
-  refine wpAtEff_of_reachesEff ?_
-  refine ReachesEff.bind (ReachesEff.frame _ (reachesEff_of_wpAtEff Entails.rfl)) fun pc' => ?_
-  refine reachesEff_of_wpAtEff ?_
-  refine Entails.trans (Entails.of_eq (sepConj_comm (mid pc') _)) ?_
-  exact Entails.trans (sepConj_mono_left _ (sepForall_elim _ pc')) (sepImp_elim Entails.rfl)
+      WpAtEff onExit pc Q :=
+  wpAtEffG_bind (A := arm64EffHoareArch)
+
+/-- Materialize `ptsToUninit addr len` into `ptsTo addr .full bs` (for some `bs` of length `len`)
+    on demand under `WpAtEff`. -/
+theorem WpAtEff.materialize_uninit {onExit : ProcessOutcome → List Effect → Prop}
+    {pc : BitVec 64} {P : SepProp} {Q : BitVec 64 → SepProp}
+    (addr : BitVec 64) (len : Nat)
+    (h : ∀ bs : List (BitVec 8), bs.length = len → (ptsTo addr .full bs ∗ P) ⊢ WpAtEff onExit pc Q) :
+    (ptsToUninit addr len ∗ P) ⊢ WpAtEff onExit pc Q := by
+  unfold WpAtEff
+  refine sepImp_intro ?_
+  rw [sepConj_assoc]
+  refine ExecAtEff.materialize_uninit addr len fun bs hbs => ?_
+  rw [← sepConj_assoc]
+  exact sepImp_elim (h bs hbs)
 
 theorem wpAtEff_to_exec {onExit : ProcessOutcome → List Effect → Prop} {pc : BitVec 64}
     {P : SepProp} {Q : BitVec 64 → SepProp}
     (hwp : P ⊢ WpAtEff onExit pc Q) (hcont : ∀ pc', Q pc' ⊢ ExecAtEff onExit pc') :
     P ⊢ ExecAtEff onExit pc :=
-  ReachesEff.to_exec (reachesEff_of_wpAtEff hwp) hcont
+  wpAtEffG_to_exec (A := arm64EffHoareArch) hwp hcont
 
 /-- Single-destination shorthand for `ReachesEff`. -/
 @[expose] def ReachesEffAt (onExit : ProcessOutcome → List Effect → Prop)
@@ -110,44 +147,45 @@ namespace ReachesEffAt
 
 theorem refl {onExit : ProcessOutcome → List Effect → Prop} {pc : BitVec 64} {P : SepProp} :
     ReachesEffAt onExit pc P pc P :=
-  ReachesEff.refl
+  ReachesEffAtG.refl (A := arm64EffHoareArch)
 
 theorem conseq {onExit : ProcessOutcome → List Effect → Prop} {pc nextPc : BitVec 64}
     {P P' Q Q' : SepProp} (hpre : P' ⊢ P) (h : ReachesEffAt onExit pc P nextPc Q)
     (hpost : Q ⊢ Q') : ReachesEffAt onExit pc P' nextPc Q' :=
-  ReachesEff.conseq hpre h (fun _ => sepConj_mono_right _ hpost)
+  ReachesEffAtG.conseq (A := arm64EffHoareArch) hpre h hpost
 
 theorem frame {onExit : ProcessOutcome → List Effect → Prop} {pc nextPc : BitVec 64}
     {P Q : SepProp} (R : SepProp) (h : ReachesEffAt onExit pc P nextPc Q) :
     ReachesEffAt onExit pc (P ∗ R) nextPc (Q ∗ R) :=
-  ReachesEff.conseq Entails.rfl (ReachesEff.frame R h) (fun _ => by rw [sepConj_assoc]; exact Entails.rfl)
+  ReachesEffAtG.frame (A := arm64EffHoareArch) R h
 
 theorem bind {onExit : ProcessOutcome → List Effect → Prop} {pc pc1 pc2 : BitVec 64}
     {P Q R : SepProp}
     (h1 : ReachesEffAt onExit pc P pc1 Q) (h2 : ReachesEffAt onExit pc1 Q pc2 R) :
     ReachesEffAt onExit pc P pc2 R :=
-  ReachesEff.bind_at h1 h2
+  ReachesEffAtG.bind (A := arm64EffHoareArch) h1 h2
 
 theorem to_exec {onExit : ProcessOutcome → List Effect → Prop} {pc nextPc : BitVec 64}
     {P Q : SepProp} (h : ReachesEffAt onExit pc P nextPc Q)
     (hcont : Q ⊢ ExecAtEff onExit nextPc) : P ⊢ ExecAtEff onExit pc :=
-  ReachesEff.to_exec h (fun _ => ExecAtEff.pure_left fun hpc => hpc ▸ hcont)
+  ReachesEffAtG.to_exec (A := arm64EffHoareArch) h hcont
 
 theorem bupd_left {onExit : ProcessOutcome → List Effect → Prop} {pc nextPc : BitVec 64}
     {P P' Q : SepProp} (hupd : P ⊢ |==> P') (h : ReachesEffAt onExit pc P' nextPc Q) :
     ReachesEffAt onExit pc P nextPc Q :=
-  ReachesEff.bupd_left hupd h
+  ReachesEffAtG.bupd_left (A := arm64EffHoareArch) hupd h
 
 theorem pure_left {onExit : ProcessOutcome → List Effect → Prop} {pc nextPc : BitVec 64}
     {φ : Prop} {P Q : SepProp} (h : φ → ReachesEffAt onExit pc P nextPc Q) :
     ReachesEffAt onExit pc (⌜φ⌝ ∗ P) nextPc Q :=
-  ReachesEff.pure_left h
+  ReachesEffAtG.pure_left (A := arm64EffHoareArch) h
 
 theorem exists_left {α : Sort _} {onExit : ProcessOutcome → List Effect → Prop}
     {pc nextPc : BitVec 64} {Φ : α → SepProp} {Q : SepProp}
     (h : ∀ x, ReachesEffAt onExit pc (Φ x) nextPc Q) :
     ReachesEffAt onExit pc (∃ₛ x, Φ x) nextPc Q :=
-  ReachesEff.exists_left h
+  ReachesEffAtG.exists_left_poly (A := arm64EffHoareArch) sepExists
+    sepExists_sepConj_left (fun h => sepExists_elim h) h
 
 end ReachesEffAt
 
@@ -158,122 +196,62 @@ end ReachesEffAt
 @[expose] def ctModeCtx : SepProp :=
   effectsIgnored ∗ syscallTraceIgnored
 
-instance sepPersistent_ctModeCtx : SepPersistent ctModeCtx := by
-  unfold ctModeCtx; infer_instance
+instance sepPersistent_ctModeCtx : SepPersistent ctModeCtx :=
+  ctModeCtxG_pers arm64EffHoareArch
 
 /-- Persistent context for constant-time-only proofs (unbounded memory access). -/
 @[expose] def ctUnboundedCtx : SepProp :=
   effectsIgnored ∗ syscallTraceIgnored ∗ memCreditsUnbounded
 
-instance sepPersistent_ctUnboundedCtx : SepPersistent ctUnboundedCtx := by
-  unfold ctUnboundedCtx; infer_instance
+instance sepPersistent_ctUnboundedCtx : SepPersistent ctUnboundedCtx :=
+  ctUnboundedCtxG_pers arm64EffHoareArch
 
 /-- Persistent context for memory-access-bound-only proofs (raw, CT, and syscall channels discarded;
     no `ditOwn` needed). -/
 @[expose] def memOnlyCtx : SepProp :=
   effectsIgnored ∗ ctTraceIgnored ∗ syscallTraceIgnored
 
-instance sepPersistent_memOnlyCtx : SepPersistent memOnlyCtx := by
-  unfold memOnlyCtx; infer_instance
+instance sepPersistent_memOnlyCtx : SepPersistent memOnlyCtx :=
+  memOnlyCtxG_pers arm64EffHoareArch
 
 /-- Persistent context for syscall-equivalence proofs (raw and CT channels discarded, memory
     credits unbounded; `syscallTraceOwn` frames automatically across non-syscall instructions). -/
 @[expose] def syscOnlyCtx : SepProp :=
   effectsIgnored ∗ ctTraceIgnored ∗ memCreditsUnbounded
 
-instance sepPersistent_syscOnlyCtx : SepPersistent syscOnlyCtx := by
-  unfold syscOnlyCtx; infer_instance
-
-private theorem bupd_sep (P Q : SepProp) :
-    ((|==> P) ∗ (|==> Q)) ⊢ |==> (P ∗ Q) :=
-  Entails.trans (bupd_frame_r P (|==> Q))
-    (Entails.trans (bupd_mono (bupd_frame_l P Q)) (Entails.of_eq (bupd_trans (P ∗ Q))))
+instance sepPersistent_syscOnlyCtx : SepPersistent syscOnlyCtx :=
+  syscOnlyCtxG_pers arm64EffHoareArch
 
 /-- Enter `ctModeCtx` from the initial adequacy bundle (discarding `effectsOwn []` and
     `syscallTraceOwn []`). -/
 theorem enter_ctModeCtx {B : Nat} :
     (effectsOwn [] ∗ ctTraceOwn [] ∗ syscallTraceOwn [] ∗
       ditOwn .full false ∗ memBoundCap B ∗ memCredits B) ⊢
-    |==> (ctModeCtx ∗ ctTraceOwn [] ∗ ditOwn .full false ∗ memBoundCap B ∗ memCredits B) := by
-  have h1 : (effectsOwn [] ∗ syscallTraceOwn []) ⊢ |==> ctModeCtx :=
-    Entails.trans (sepConj_mono (effectsOwn_discard []) (syscallTraceOwn_discard [])) (bupd_sep _ _)
-  have hrearr1 :
-      (effectsOwn [] ∗ ctTraceOwn [] ∗ syscallTraceOwn [] ∗
-        ditOwn .full false ∗ memBoundCap B ∗ memCredits B) ⊢
-      ((effectsOwn [] ∗ syscallTraceOwn []) ∗
-        (ctTraceOwn [] ∗ ditOwn .full false ∗ memBoundCap B ∗ memCredits B)) := by
-    refine Entails.of_eq ?_
-    rw [sepConj_comm (ctTraceOwn []) _, ← sepConj_assoc, ← sepConj_assoc,
-      sepConj_assoc (effectsOwn [] ∗ syscallTraceOwn []),
-      sepConj_comm (ditOwn .full false ∗ memBoundCap B ∗ memCredits B) (ctTraceOwn [])]
-  exact Entails.trans hrearr1 (Entails.trans (sepConj_mono_left _ h1) (bupd_frame_r _ _))
+    |==> (ctModeCtx ∗ ctTraceOwn [] ∗ ditOwn .full false ∗ memBoundCap B ∗ memCredits B) :=
+  enter_ctModeCtxG arm64EffHoareArch
 
 /-- Enter `ctUnboundedCtx` from the initial unbounded adequacy bundle. -/
 theorem enter_ctUnboundedCtx :
     (effectsOwn [] ∗ ctTraceOwn [] ∗ syscallTraceOwn [] ∗
       ditOwn .full false ∗ memCreditsUnbounded) ⊢
-    |==> (ctUnboundedCtx ∗ ctTraceOwn [] ∗ ditOwn .full false) := by
-  have h1 : (effectsOwn [] ∗ syscallTraceOwn []) ⊢ |==> (effectsIgnored ∗ syscallTraceIgnored) :=
-    Entails.trans (sepConj_mono (effectsOwn_discard []) (syscallTraceOwn_discard [])) (bupd_sep _ _)
-  have hrearr1 :
-      (effectsOwn [] ∗ ctTraceOwn [] ∗ syscallTraceOwn [] ∗
-        ditOwn .full false ∗ memCreditsUnbounded) ⊢
-      ((effectsOwn [] ∗ syscallTraceOwn []) ∗
-        (memCreditsUnbounded ∗ ctTraceOwn [] ∗ ditOwn .full false)) := by
-    refine Entails.of_eq ?_
-    rw [sepConj_comm (ctTraceOwn []) _, ← sepConj_assoc, ← sepConj_assoc,
-      sepConj_assoc (effectsOwn [] ∗ syscallTraceOwn []),
-      sepConj_comm (ditOwn .full false) memCreditsUnbounded,
-      sepConj_assoc memCreditsUnbounded (ditOwn .full false) (ctTraceOwn []),
-      sepConj_comm (ditOwn .full false) (ctTraceOwn [])]
-  refine Entails.trans hrearr1 (Entails.trans (sepConj_mono_left _ h1)
-    (Entails.trans (bupd_frame_r _ _) (bupd_mono ?_)))
-  unfold ctUnboundedCtx
-  exact Entails.of_eq (by simp only [sepConj_assoc])
+    |==> (ctUnboundedCtx ∗ ctTraceOwn [] ∗ ditOwn .full false) :=
+  enter_ctUnboundedCtxG arm64EffHoareArch
 
 /-- Enter `memOnlyCtx` from the initial budgeted adequacy bundle (discarding `effectsOwn []`,
     `ctTraceOwn []`, `syscallTraceOwn []`, and dropping `ditOwn`). -/
 theorem enter_memOnlyCtx {B : Nat} :
     (effectsOwn [] ∗ ctTraceOwn [] ∗ syscallTraceOwn [] ∗
       ditOwn .full false ∗ memBoundCap B ∗ memCredits B) ⊢
-    |==> (memOnlyCtx ∗ memBoundCap B ∗ memCredits B) := by
-  have h1 : (effectsOwn [] ∗ ctTraceOwn [] ∗ syscallTraceOwn []) ⊢ |==> memOnlyCtx :=
-    Entails.trans
-      (sepConj_mono (effectsOwn_discard [])
-        (Entails.trans (sepConj_mono (ctTraceOwn_discard []) (syscallTraceOwn_discard []))
-          (bupd_sep _ _)))
-      (bupd_sep _ _)
-  have hdrop :
-      (effectsOwn [] ∗ ctTraceOwn [] ∗ syscallTraceOwn [] ∗
-        ditOwn .full false ∗ memBoundCap B ∗ memCredits B) ⊢
-      ((effectsOwn [] ∗ ctTraceOwn [] ∗ syscallTraceOwn []) ∗
-        (memBoundCap B ∗ memCredits B)) := by
-    refine Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
-      (sepConj_elim_right (ditOwn .full false) _)))) ?_
-    exact Entails.of_eq (by simp only [sepConj_assoc])
-  exact Entails.trans hdrop (Entails.trans (sepConj_mono_left _ h1) (bupd_frame_r _ _))
+    |==> (memOnlyCtx ∗ memBoundCap B ∗ memCredits B) :=
+  enter_memOnlyCtxG arm64EffHoareArch
 
 /-- Enter `syscOnlyCtx` from the initial unbounded adequacy bundle (discarding `effectsOwn []`
     and `ctTraceOwn []`, dropping `ditOwn`, and keeping `syscallTraceOwn []`). -/
 theorem enter_syscOnlyCtx :
     (effectsOwn [] ∗ ctTraceOwn [] ∗ syscallTraceOwn [] ∗
       ditOwn .full false ∗ memCreditsUnbounded) ⊢
-    |==> (syscOnlyCtx ∗ syscallTraceOwn []) := by
-  have h1 : (effectsOwn [] ∗ ctTraceOwn []) ⊢ |==> (effectsIgnored ∗ ctTraceIgnored) :=
-    Entails.trans (sepConj_mono (effectsOwn_discard []) (ctTraceOwn_discard [])) (bupd_sep _ _)
-  have hdrop :
-      (effectsOwn [] ∗ ctTraceOwn [] ∗ syscallTraceOwn [] ∗
-        ditOwn .full false ∗ memCreditsUnbounded) ⊢
-      ((effectsOwn [] ∗ ctTraceOwn []) ∗ (memCreditsUnbounded ∗ syscallTraceOwn [])) := by
-    refine Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
-      (sepConj_elim_right (ditOwn .full false) memCreditsUnbounded)))) ?_
-    exact Entails.of_eq (by
-      simp only [sepConj_assoc]
-      rw [sepConj_comm (syscallTraceOwn []) memCreditsUnbounded])
-  refine Entails.trans hdrop (Entails.trans (sepConj_mono_left _ h1)
-    (Entails.trans (bupd_frame_r _ _) (bupd_mono ?_)))
-  unfold syscOnlyCtx
-  exact Entails.of_eq (by simp only [sepConj_assoc])
+    |==> (syscOnlyCtx ∗ syscallTraceOwn []) :=
+  enter_syscOnlyCtxG arm64EffHoareArch
 
 /-! ## 3. Pure, `UDIV`/`SDIV`, `MSR DIT`, & `MRS TPIDR_EL0` Steppers -/
 
@@ -387,6 +365,76 @@ theorem step_pure_ct {onExit : ProcessOutcome → List Effect → Prop}
   have hst := evalPure_to_state_eq hrun hpc hrb heval (hdit_pres s)
   have hie : instEffects s (execInstPure inst s) inst = [] :=
     instEffects_dit_eq_nil_of_isCtPureNoEff hdit hpure
+  exact ⟨hst.1, hst.2.1, hst.2.2.1, by rw [hie], hst.2.2.2⟩
+
+/-- Taken/not-taken outcome of a conditional branch (`B.<cond>`, `CBZ`/`CBNZ`, `TBZ`/`TBNZ`)
+    evaluated on `MachineRegs`, or `none` for all other instructions. -/
+@[expose] def condBrTaken? (inst : Instr) (rb : MachineRegs) : Option Bool :=
+  match inst with
+  | .bCond cond _ => some (ConditionHolds cond rb.pstate)
+  | .cbz w isNonZero rt _ =>
+    let val := rb.readReg w rt
+    some (if isNonZero then (val == 0#64) != true else val == 0#64)
+  | .tbz _ isNonZero rt bitPos _ =>
+    some ((rb.readReg64 rt).getLsbD bitPos == isNonZero)
+  | _ => none
+
+theorem isZeroMemNoSvc_of_condBrTaken? {inst : Instr} {rb : MachineRegs} {taken : Bool}
+    (h : condBrTaken? inst rb = some taken) : isZeroMemNoSvc inst = true := by
+  cases inst <;> first | rfl | cases h
+
+theorem execInstPure_dit_of_condBrTaken? {inst : Instr} {rb : MachineRegs} {taken : Bool}
+    (h : condBrTaken? inst rb = some taken) (s : State) :
+    (execInstPure inst s).dit = s.dit := by
+  cases inst with
+  | bCond _ _ | cbz _ _ _ _ | tbz _ _ _ _ _ =>
+    exact execInstPure_dit_of_isPureAluBranch rfl s
+  | _ => cases h
+
+theorem instEffects_dit_of_condBrTaken? {s s' : State} {inst : Instr} {rb : MachineRegs}
+    {taken : Bool} (hrb : MachineRegs.ofState s = rb) (hdit : s.dit = true)
+    (htaken : condBrTaken? inst rb = some taken) :
+    instEffects s s' inst = [.branch taken] := by
+  subst hrb
+  cases inst with
+  | bCond cond off =>
+    simp only [condBrTaken?, Option.some.injEq] at htaken
+    subst htaken
+    simp [instEffects, instEffectsBase, isDitCovered, hdit, MachineRegs.ofState]
+  | cbz w isNonZero rt off =>
+    simp only [condBrTaken?, Option.some.injEq] at htaken
+    subst htaken
+    have hr : (MachineRegs.ofState s).readReg w rt = s.readReg w rt := by
+      cases w <;> simp [MachineRegs.readReg, CpuState.readReg, MachineRegs.readReg64_ofState]
+    simp [instEffects, instEffectsBase, isDitCovered, hdit, hr]
+  | tbz w isNonZero rt bitPos off =>
+    simp only [condBrTaken?, Option.some.injEq] at htaken
+    subst htaken
+    simp [instEffects, instEffectsBase, isDitCovered, hdit, MachineRegs.readReg64_ofState]
+  | _ => cases htaken
+
+/-- CT-mode conditional branch step (`B.<cond>`, `CBZ`/`CBNZ`, `TBZ`/`TBNZ`) under `PSTATE.DIT = 1`
+    (appends `[.pc pc, .branch taken]` to `ctTraceOwn ct0`). -/
+theorem step_condBr_ct {onExit : ProcessOutcome → List Effect → Prop}
+    {pc nextPc : BitVec 64} {word : BitVec 32} {inst : Instr} {rb rb' : MachineRegs}
+    {taken : Bool} {dq : Dfrac} {ct0 : List Effect}
+    (halign : pc.toNat % 4 = 0)
+    (hdec : Arm64.decode word = some inst)
+    (heval : evalPureInstr? pc inst rb = some (nextPc, rb'))
+    (htaken : condBrTaken? inst rb = some taken) :
+    ReachesEffAt onExit pc
+      (codeAt pc (leBytes32 word) ∗ (effectsIgnored ∗ ctTraceOwn ct0 ∗ ditOwn dq true) ∗ regsOwn rb)
+      nextPc
+      ((effectsIgnored ∗ ctTraceOwn (ct0 ++ [.pc pc, .branch taken]) ∗ ditOwn dq true) ∗ regsOwn rb') := by
+  refine ReachesEff.step_pure_instr_eff halign hdec
+    (EffStep.ct_zero (Pdelta := fun d => d = [.pc pc, .branch taken])
+      (fun _ h => by subst h; rfl) (fun _ h => by subst h; rfl) (fun _ h => by subst h; rfl))
+    ?_ (evalPure_not_svc heval)
+  intro s hrun hpc hrb hdit
+  have hst := evalPure_to_state_eq hrun hpc hrb heval
+    (execInstPure_dit_of_condBrTaken? htaken s)
+  have hie : instEffects s (execInstPure inst s) inst = [.branch taken] :=
+    instEffects_dit_of_condBrTaken? hrb hdit htaken
   exact ⟨hst.1, hst.2.1, hst.2.2.1, by rw [hie], hst.2.2.2⟩
 
 /-- Memory-bound-only pure/branch instruction step (works for ANY `PSTATE.DIT` without needing
@@ -506,10 +554,10 @@ theorem step_mrs_tpidr_ct {onExit : ProcessOutcome → List Effect → Prop}
       (codeAt pc (leBytes32 word) ∗ (effectsIgnored ∗ ctTraceOwn ct0 ∗ ditOwn dqDit true) ∗
         (regsOwn rb ∗ tpidrOwn dqTp tp))
       (pc + 4#64)
-      ((effectsIgnored ∗ ctTraceOwn (ct0 ++ [.pc pc, .nonDit [ReachesEff.mrsWriteVal rt tp]]) ∗ ditOwn dqDit true) ∗
+      ((effectsIgnored ∗ ctTraceOwn (ct0 ++ [.pc pc, .nonDit [tp]]) ∗ ditOwn dqDit true) ∗
         (regsOwn (rb.writeReg64 rt tp) ∗ tpidrOwn dqTp tp)) :=
   ReachesEff.step_mrs_tpidr_eff halign hdec
-    (EffStep.ct_zero (Pdelta := fun d => d = [.pc pc, .nonDit [ReachesEff.mrsWriteVal rt tp]])
+    (EffStep.ct_zero (Pdelta := fun d => d = [.pc pc, .nonDit [tp]])
       (fun _ h => by subst h; rfl) (fun _ h => by subst h; rfl) (fun _ h => by subst h; rfl))
     (fun _ _ => rfl)
 
@@ -880,6 +928,203 @@ theorem step_mem_read_mem_spend {onExit : ProcessOutcome → List Effect → Pro
     by rw [hst]; rfl, by rw [hst]; rfl, by rw [hst]; rfl, by rw [hst]; rfl,
     by rw [hst]; rfl⟩
 
+/-- CT + exact memory-credit step for ANY `FEAT_DIT`-covered pair load (`LDP`) over two adjacent
+    byte ranges with independent fractional permissions `dq1` and `dq2`. -/
+theorem step_mem_read_pair_ct_spend {onExit : ProcessOutcome → List Effect → Prop}
+    {pc nextPc ea : BitVec 64} {word : BitVec 32} {inst : Instr} {rb rb' : MachineRegs}
+    {dq1 dq2 dqDit : Dfrac} {width : Nat} {bs1 bs2 : List (BitVec 8)} {ct0 effs : List Effect}
+    (halign : pc.toNat % 4 = 0)
+    (hdec : Arm64.decode word = some inst)
+    (hsp : checkMemSPAligned inst rb = true)
+    (had : evalMemReadAddr? pc inst rb = some (ea, width))
+    (hlen : (bs1 ++ bs2).length = width)
+    (hfin : evalMemReadFinish? pc inst rb (bs1 ++ bs2) = some (nextPc, rb'))
+    (heff : evalMemReadEff? pc inst rb = some effs)
+    (hditCov : isDitCovered inst = true := by decide) :
+    ReachesEffAt onExit pc
+      (codeAt pc (leBytes32 word) ∗
+        (effectsIgnored ∗ ctTraceOwn ct0 ∗ ditOwn dqDit true ∗ memCredits width) ∗
+        (regsOwn rb ∗ ptsTo ea dq1 bs1 ∗ ptsTo (ea + BitVec.ofNat 64 bs1.length) dq2 bs2))
+      nextPc
+      ((effectsIgnored ∗ ctTraceOwn (ct0 ++ (.pc pc :: effs)) ∗ ditOwn dqDit true ∗ memSpent width) ∗
+        (regsOwn rb' ∗ ptsTo ea dq1 bs1 ∗ ptsTo (ea + BitVec.ofNat 64 bs1.length) dq2 bs2)) := by
+  have hnotSvc : inst ≠ .system false 0#16 := by intro h; subst h; cases heff
+  refine ReachesEff.step_mem_read_pair_eff halign hdec
+    (EffStep.ct_spend (Pdelta := fun d =>
+        d = .pc pc :: effs ∧ ctTrace? effs = some effs ∧ syscallTrace effs = [] ∧ memAccessBytes effs = width)
+      (fun _ ⟨hd, hct, _, _⟩ => by rw [hd, ctTrace?_cons, hct]; rfl)
+      (fun _ ⟨hd, _, hsy, _⟩ => by rw [hd]; exact hsy)
+      (fun _ ⟨hd, _, _, hm⟩ => by rw [hd, memAccessBytes_cons, memAccessBytes_pc, Nat.zero_add, hm]))
+    ?_ hnotSvc
+  intro s hrun hpc hrb hdit hcan _hbytes hread8
+  have hst := evalMemRead_evalInst_eq hpc hrb hsp had hlen hfin hcan hread8
+  have hcan' : s.mem.canRead ea width = true := hlen ▸ hcan
+  obtain ⟨hbase, hm, hsy, hct, _⟩ := evalMemReadEff?_sound hpc hrb hsp had heff hcan'
+  have hie : instEffects s (execInstPure inst s) inst = effs := by
+    unfold instEffects; rw [hbase, hdit, hditCov]; rfl
+  dsimp only
+  refine ⟨by rw [hst]; exact hrun, by rw [hst]; rfl,
+    by rw [hst]; exact MachineRegs.ofState_applyToState _ _,
+    ⟨by rw [hie], hct, hsy, hm⟩,
+    by rw [hst]; rfl, by rw [hst]; rfl, by rw [hst]; rfl, by rw [hst]; rfl,
+    by rw [hst]; rfl, by rw [hst]; rfl, by rw [hst]; rfl, by rw [hst]; rfl,
+    by rw [hst]; rfl, by rw [hst]; rfl, by rw [hst]; rfl, by rw [hst]; rfl,
+    by rw [hst]; rfl⟩
+
+/-- Memory-bound-only step for ANY pair load (`LDP`) over two adjacent byte ranges with independent
+    fractional permissions `dq1` and `dq2` (zero `ditOwn` needed). -/
+theorem step_mem_read_pair_mem_spend {onExit : ProcessOutcome → List Effect → Prop}
+    {pc nextPc ea : BitVec 64} {word : BitVec 32} {inst : Instr} {rb rb' : MachineRegs}
+    {dq1 dq2 : Dfrac} {width : Nat} {bs1 bs2 : List (BitVec 8)} {effs : List Effect}
+    (halign : pc.toNat % 4 = 0)
+    (hdec : Arm64.decode word = some inst)
+    (hsp : checkMemSPAligned inst rb = true)
+    (had : evalMemReadAddr? pc inst rb = some (ea, width))
+    (hlen : (bs1 ++ bs2).length = width)
+    (hfin : evalMemReadFinish? pc inst rb (bs1 ++ bs2) = some (nextPc, rb'))
+    (heff : evalMemReadEff? pc inst rb = some effs) :
+    ReachesEffAt onExit pc
+      (codeAt pc (leBytes32 word) ∗
+        (effectsIgnored ∗ ctTraceIgnored ∗ memCredits width) ∗
+        (regsOwn rb ∗ ptsTo ea dq1 bs1 ∗ ptsTo (ea + BitVec.ofNat 64 bs1.length) dq2 bs2))
+      nextPc
+      ((effectsIgnored ∗ ctTraceIgnored ∗ memSpent width) ∗
+        (regsOwn rb' ∗ ptsTo ea dq1 bs1 ∗ ptsTo (ea + BitVec.ofNat 64 bs1.length) dq2 bs2)) := by
+  have hnotSvc : inst ≠ .system false 0#16 := by intro h; subst h; cases heff
+  refine ReachesEff.step_mem_read_pair_eff halign hdec
+    (EffStep.mem_spend (Pdelta := fun d => syscallTrace d = [] ∧ memAccessBytes d = width)
+      (fun _ h => h.1) (fun _ h => h.2))
+    ?_ hnotSvc
+  intro s hrun hpc hrb _ hcan _hbytes hread8
+  have hst := evalMemRead_evalInst_eq hpc hrb hsp had hlen hfin hcan hread8
+  have hcan' : s.mem.canRead ea width = true := hlen ▸ hcan
+  obtain ⟨hbase, hm, hsy, _, _⟩ := evalMemReadEff?_sound hpc hrb hsp had heff hcan'
+  have hm_ie : memAccessBytes (instEffects s (execInstPure inst s) inst) = width := by
+    unfold instEffects
+    cases (s.dit && isDitCovered inst)
+    · simp only [Bool.false_eq_true, ↓reduceIte]
+      cases nonDitDataVals s (execInstPure inst s) inst (instEffectsBase s (execInstPure inst s) inst) with
+      | nil => rw [hbase, hm]
+      | cons v vs => rw [memAccessBytes_append, hbase, hm]; simp [memAccessBytes]
+    · simp only [↓reduceIte, hbase, hm]
+  have hsy_ie : syscallTrace (instEffects s (execInstPure inst s) inst) = [] := by
+    unfold instEffects
+    cases (s.dit && isDitCovered inst)
+    · simp only [Bool.false_eq_true, ↓reduceIte]
+      cases nonDitDataVals s (execInstPure inst s) inst (instEffectsBase s (execInstPure inst s) inst) with
+      | nil => rw [hbase, hsy]
+      | cons v vs => rw [syscallTrace_append, hbase, hsy]; rfl
+    · simp only [↓reduceIte, hbase, hsy]
+  dsimp only
+  refine ⟨by rw [hst]; exact hrun, by rw [hst]; rfl,
+    by rw [hst]; exact MachineRegs.ofState_applyToState _ _,
+    ⟨hsy_ie, by rw [memAccessBytes_cons, memAccessBytes_pc, Nat.zero_add, hm_ie]⟩,
+    by rw [hst]; rfl, by rw [hst]; rfl, by rw [hst]; rfl, by rw [hst]; rfl,
+    by rw [hst]; rfl, by rw [hst]; rfl, by rw [hst]; rfl, by rw [hst]; rfl,
+    by rw [hst]; rfl, by rw [hst]; rfl, by rw [hst]; rfl, by rw [hst]; rfl,
+    by rw [hst]; rfl⟩
+
+/-- `WpAtEff` wrapper around `execAtEff_ptsToWritable_disjoint_wand_extract` for lifting a
+    disjoint second store's writable region out of the first store's continuation wand. -/
+theorem wpAtEff_ptsToWritable_disjoint_wand_extract
+    {onExit : ProcessOutcome → List Effect → Prop}
+    {pc ea1 ea2 : BitVec 64} {len1 len2 : Nat} {newBs1 : List (BitVec 8)}
+    {R2 Q : SepProp} [SepEffFrag R2] {post : BitVec 64 → SepProp}
+    (hlen1 : newBs1.length = len1) (hlen1_le : len1 ≤ 2 ^ 64) (hlen2_le : len2 ≤ 2 ^ 64)
+    (hdisj : ∀ a : BitVec 64, (a - ea1).toNat < len1 → ¬ (a - ea2).toNat < len2) :
+    (ptsToWritable ea1 len1 ∗
+      (ptsTo ea1 .full newBs1 -∗ (R2 ∗ ptsToWritable ea2 len2 ∗ Q)) ∗
+      ((ptsToWritable ea1 len1 ∗ R2 ∗ ptsToWritable ea2 len2 ∗ (ptsTo ea1 .full newBs1 -∗ Q)) -∗
+        WpAtEff onExit pc post)) ⊢
+      WpAtEff onExit pc post := by
+  unfold WpAtEff
+  refine sepImp_intro ?_
+  have h1 :
+      ((ptsToWritable ea1 len1 ∗
+        (ptsTo ea1 .full newBs1 -∗ (R2 ∗ ptsToWritable ea2 len2 ∗ Q)) ∗
+        ((ptsToWritable ea1 len1 ∗ R2 ∗ ptsToWritable ea2 len2 ∗ (ptsTo ea1 .full newBs1 -∗ Q)) -∗
+          ((∀ₛ pc', post pc' -∗ ExecAtEff onExit pc') -∗ ExecAtEff onExit pc))) ∗
+        (∀ₛ pc', post pc' -∗ ExecAtEff onExit pc')) ⊢
+      (ptsToWritable ea1 len1 ∗
+        (ptsTo ea1 .full newBs1 -∗ (R2 ∗ ptsToWritable ea2 len2 ∗ Q)) ∗
+        ((ptsToWritable ea1 len1 ∗ R2 ∗ ptsToWritable ea2 len2 ∗ (ptsTo ea1 .full newBs1 -∗ Q)) -∗
+          ExecAtEff onExit pc)) := by
+    refine Entails.trans (by sep_perm) ?_
+    refine sepConj_mono_right _ (sepConj_mono_right _ ?_)
+    refine sepImp_intro ?_
+    have hAssoc :
+        (((((ptsToWritable ea1 len1 ∗ R2 ∗ ptsToWritable ea2 len2 ∗ (ptsTo ea1 .full newBs1 -∗ Q)) -∗
+            ((∀ₛ pc', post pc' -∗ ExecAtEff onExit pc') -∗ ExecAtEff onExit pc)) ∗
+          (∀ₛ pc', post pc' -∗ ExecAtEff onExit pc')) ∗
+          (ptsToWritable ea1 len1 ∗ R2 ∗ ptsToWritable ea2 len2 ∗ (ptsTo ea1 .full newBs1 -∗ Q)))) ⊢
+        ((((ptsToWritable ea1 len1 ∗ R2 ∗ ptsToWritable ea2 len2 ∗ (ptsTo ea1 .full newBs1 -∗ Q)) -∗
+            ((∀ₛ pc', post pc' -∗ ExecAtEff onExit pc') -∗ ExecAtEff onExit pc)) ∗
+          (ptsToWritable ea1 len1 ∗ R2 ∗ ptsToWritable ea2 len2 ∗ (ptsTo ea1 .full newBs1 -∗ Q))) ∗
+          (∀ₛ pc', post pc' -∗ ExecAtEff onExit pc')) := by sep_perm
+    exact Entails.trans hAssoc (Entails.trans (sepConj_mono_left _ (sepImp_elim Entails.rfl)) (sepImp_elim Entails.rfl))
+  exact Entails.trans h1 (execAtEff_ptsToWritable_disjoint_wand_extract hlen1 hlen1_le hlen2_le hdisj)
+
+/-- `WpAtEff` wrapper around `execAtEff_ptsToWritable_disjoint_wand_extract_bupd_outer` for lifting
+    a disjoint second store's writable region (plus effect bundle `R2`) across an outer `|==>`
+    update inside the first store's continuation wand. -/
+theorem wpAtEff_ptsToWritable_disjoint_wand_extract_bupd_outer
+    {onExit : ProcessOutcome → List Effect → Prop}
+    {pc ea1 ea2 : BitVec 64} {len1 len2 : Nat} {newBs1 : List (BitVec 8)}
+    {R2 Q : SepProp} [SepEffFrag R2] {post : BitVec 64 → SepProp}
+    (hlen1 : newBs1.length = len1) (hlen1_le : len1 ≤ 2 ^ 64) (hlen2_le : len2 ≤ 2 ^ 64)
+    (hdisj : ∀ a : BitVec 64, (a - ea1).toNat < len1 → ¬ (a - ea2).toNat < len2) :
+    (ptsToWritable ea1 len1 ∗
+      (ptsTo ea1 .full newBs1 -∗ |==> (R2 ∗ ptsToWritable ea2 len2 ∗ Q)) ∗
+      ((ptsToWritable ea1 len1 ∗ R2 ∗ ptsToWritable ea2 len2 ∗ (ptsTo ea1 .full newBs1 -∗ |==> Q)) -∗
+        WpAtEff onExit pc post)) ⊢
+      WpAtEff onExit pc post := by
+  unfold WpAtEff
+  refine sepImp_intro ?_
+  have h1 :
+      ((ptsToWritable ea1 len1 ∗
+        (ptsTo ea1 .full newBs1 -∗ |==> (R2 ∗ ptsToWritable ea2 len2 ∗ Q)) ∗
+        ((ptsToWritable ea1 len1 ∗ R2 ∗ ptsToWritable ea2 len2 ∗ (ptsTo ea1 .full newBs1 -∗ |==> Q)) -∗
+          ((∀ₛ pc', post pc' -∗ ExecAtEff onExit pc') -∗ ExecAtEff onExit pc))) ∗
+        (∀ₛ pc', post pc' -∗ ExecAtEff onExit pc')) ⊢
+      (ptsToWritable ea1 len1 ∗
+        (ptsTo ea1 .full newBs1 -∗ |==> (R2 ∗ ptsToWritable ea2 len2 ∗ Q)) ∗
+        ((ptsToWritable ea1 len1 ∗ R2 ∗ ptsToWritable ea2 len2 ∗ (ptsTo ea1 .full newBs1 -∗ |==> Q)) -∗
+          ExecAtEff onExit pc)) := by
+    refine Entails.trans (by sep_perm) ?_
+    refine sepConj_mono_right _ (sepConj_mono_right _ ?_)
+    refine sepImp_intro ?_
+    have hAssoc :
+        (((((ptsToWritable ea1 len1 ∗ R2 ∗ ptsToWritable ea2 len2 ∗ (ptsTo ea1 .full newBs1 -∗ |==> Q)) -∗
+            ((∀ₛ pc', post pc' -∗ ExecAtEff onExit pc') -∗ ExecAtEff onExit pc)) ∗
+          (∀ₛ pc', post pc' -∗ ExecAtEff onExit pc')) ∗
+          (ptsToWritable ea1 len1 ∗ R2 ∗ ptsToWritable ea2 len2 ∗ (ptsTo ea1 .full newBs1 -∗ |==> Q)))) ⊢
+        ((((ptsToWritable ea1 len1 ∗ R2 ∗ ptsToWritable ea2 len2 ∗ (ptsTo ea1 .full newBs1 -∗ |==> Q)) -∗
+            ((∀ₛ pc', post pc' -∗ ExecAtEff onExit pc') -∗ ExecAtEff onExit pc)) ∗
+          (ptsToWritable ea1 len1 ∗ R2 ∗ ptsToWritable ea2 len2 ∗ (ptsTo ea1 .full newBs1 -∗ |==> Q))) ∗
+          (∀ₛ pc', post pc' -∗ ExecAtEff onExit pc')) := by sep_perm
+    exact Entails.trans hAssoc (Entails.trans (sepConj_mono_left _ (sepImp_elim Entails.rfl)) (sepImp_elim Entails.rfl))
+  exact Entails.trans h1 (execAtEff_ptsToWritable_disjoint_wand_extract_bupd_outer hlen1 hlen1_le hlen2_le hdisj)
+
+/-- `WpAtEff` wrapper around `execAtEff_ptsToWritable_disjoint_wand_extract_bupd` for lifting a
+    disjoint second store's writable region across a `|==>` update inside the first store's
+    continuation wand. -/
+theorem wpAtEff_ptsToWritable_disjoint_wand_extract_bupd
+    {onExit : ProcessOutcome → List Effect → Prop}
+    {pc ea1 ea2 : BitVec 64} {len1 len2 : Nat} {newBs1 : List (BitVec 8)}
+    {R2 Q : SepProp} [SepEffFrag R2] {post : BitVec 64 → SepProp}
+    (hlen1 : newBs1.length = len1) (hlen1_le : len1 ≤ 2 ^ 64) (hlen2_le : len2 ≤ 2 ^ 64)
+    (hdisj : ∀ a : BitVec 64, (a - ea1).toNat < len1 → ¬ (a - ea2).toNat < len2) :
+    (ptsToWritable ea1 len1 ∗
+      (ptsTo ea1 .full newBs1 -∗ (R2 ∗ |==> (ptsToWritable ea2 len2 ∗ Q))) ∗
+      ((ptsToWritable ea1 len1 ∗ R2 ∗ ptsToWritable ea2 len2 ∗ (ptsTo ea1 .full newBs1 -∗ |==> Q)) -∗
+        WpAtEff onExit pc post)) ⊢
+      WpAtEff onExit pc post := by
+  refine Entails.trans ?_
+    (wpAtEff_ptsToWritable_disjoint_wand_extract_bupd_outer (R2 := R2) (Q := Q)
+      hlen1 hlen1_le hlen2_le hdisj)
+  refine sepConj_mono_right _ (sepConj_mono_left _ (sepImp_mono (Entails.refl _) ?_))
+  exact bupd_frame_l R2 (ptsToWritable ea2 len2 ∗ Q)
+
 /-- CT + exact memory-credit step for ANY scalar, pair, or SIMD store onto `ptsTo ea .full oldBs`
     under `PSTATE.DIT = 1`. -/
 theorem step_mem_write_ct_spend {onExit : ProcessOutcome → List Effect → Prop}
@@ -1102,9 +1347,9 @@ private theorem memAccessBytes_read_stdin_delta (pc : BitVec 64) (rb : MachineRe
 
 private theorem memAccessBytes_write_stdout_delta (pc : BitVec 64) (rb : MachineRegs)
     (bs : List (BitVec 8)) :
-    memAccessBytes (.pc pc :: .svcObs rb.x8 [rb.x0, rb.x1, rb.x2] ::
+    memAccessBytes ((.pc pc :: .svcObs rb.x8 [rb.x0, rb.x1, rb.x2] ::
       ((if bs.length > 0 then [.memRead rb.x1 bs.length] else []) ++
-       [.syscall (.write 1#32 (some bs) (BitVec.ofNat 64 bs.length))])) = bs.length := by
+       [.syscall (.write 1#32 (some bs) (BitVec.ofNat 64 bs.length))])) : List Effect) = bs.length := by
   by_cases h : bs.length > 0
   · simp [h, memAccessBytes]
   · have hk : bs.length = 0 := by omega
@@ -1287,6 +1532,93 @@ theorem step_sys_write_stdout_sysc {onExit : ProcessOutcome → List Effect → 
         by_cases hgt : bs.length > 0 <;> simp [hgt, syscallTrace]))
     rfl hmax hzero
 
+/-- Erased-effect `SYS_brk` (`214`) query (`rb.x0 = 0` or `rb.x0 < brkStart`) returning `curBrk`,
+    polymorphic in `onExit : ProcessOutcome → List Effect → Prop`. -/
+theorem step_sys_brk_query_eff {onExit : ProcessOutcome → List Effect → Prop} {pc : BitVec 64}
+    {rb : MachineRegs} {brkStart curBrk : BitVec 64}
+    (halign : pc.toNat % 4 = 0)
+    (hnr : rb.x8 = SYS_BRK)
+    (hq : rb.x0 = 0#64 ∨ rb.x0.ult brkStart = true) :
+    ReachesEffAt onExit pc
+      (codeAt pc (leBytes32 svc0InstrWord) ∗
+        (effectsIgnored ∗ ctTraceIgnored ∗ syscallTraceIgnored ∗ memCreditsUnbounded) ∗
+        (regsOwn rb ∗ brkOwn brkStart curBrk))
+      (pc + 4#64)
+      ((effectsIgnored ∗ ctTraceIgnored ∗ syscallTraceIgnored ∗ memCreditsUnbounded) ∗
+        (regsOwn { rb with x0 := curBrk } ∗ brkOwn brkStart curBrk)) :=
+  ReachesEff.step_sys_brk_query_eff halign hnr hq
+
+/-- Erased-effect `SYS_brk` (`214`) same-page or grow at VA granularity `g`, polymorphic in
+    `onExit : ProcessOutcome → List Effect → Prop`. -/
+theorem step_sys_brk_at_eff (g : VaGranularity) {onExit : ProcessOutcome → List Effect → Prop}
+    {pc : BitVec 64} {rb : MachineRegs} {brkStart curBrk : BitVec 64}
+    (halign : pc.toNat % 4 = 0)
+    (hnr : rb.x8 = SYS_BRK)
+    (hne0 : rb.x0 ≠ 0#64)
+    (hge_start : rb.x0.ult brkStart = false)
+    (hnosh : Arm64.pageAlignUp curBrk.toNat ≤ Arm64.pageAlignUp rb.x0.toNat)
+    (hgrow_slot : Arm64.pageAlignUp rb.x0.toNat - Arm64.pageAlignUp curBrk.toNat ≤ g.slotBytes) :
+    let oldPage := Arm64.pageAlignUp curBrk.toNat
+    let newPage := Arm64.pageAlignUp rb.x0.toNat
+    let growBytes := newPage - oldPage
+    ReachesEffAt onExit pc
+      (codeAt pc (leBytes32 svc0InstrWord) ∗
+        (effectsIgnored ∗ ctTraceIgnored ∗ syscallTraceIgnored ∗ memCreditsUnbounded) ∗
+        (regsOwn rb ∗ brkOwn brkStart curBrk ∗ physMem growBytes ∗ vaSlotsAt g 2))
+      (pc + 4#64)
+      ((effectsIgnored ∗ ctTraceIgnored ∗ syscallTraceIgnored ∗ memCreditsUnbounded) ∗
+        ((regsOwn { rb with x0 := rb.x0 } ∗ brkOwn brkStart rb.x0 ∗
+          ptsToUninit (BitVec.ofNat 64 oldPage) growBytes ∗
+          anonRange (BitVec.ofNat 64 oldPage) growBytes) ∨ₛ
+         (regsOwn { rb with x0 := curBrk } ∗ brkOwn brkStart curBrk ∗
+          physMem growBytes ∗ vaSlotsAt g 2))) :=
+  ReachesEff.step_sys_brk_at_eff g halign hnr hne0 hge_start hnosh hgrow_slot
+
+/-- Erased-effect deterministic same-page `SYS_brk` (`214`) adjustment, polymorphic in
+    `onExit : ProcessOutcome → List Effect → Prop`. -/
+theorem step_sys_brk_same_det_eff {onExit : ProcessOutcome → List Effect → Prop} {pc : BitVec 64}
+    {rb : MachineRegs} {brkStart curBrk : BitVec 64}
+    (halign : pc.toNat % 4 = 0)
+    (hnr : rb.x8 = SYS_BRK)
+    (hne0 : rb.x0 ≠ 0#64)
+    (hge_start : rb.x0.ult brkStart = false)
+    (hsame_pg : Arm64.pageAlignUp rb.x0.toNat = Arm64.pageAlignUp curBrk.toNat) :
+    ReachesEffAt onExit pc
+      (codeAt pc (leBytes32 svc0InstrWord) ∗
+        (effectsIgnored ∗ ctTraceIgnored ∗ syscallTraceIgnored ∗ memCreditsUnbounded) ∗
+        (regsOwn rb ∗ brkOwn brkStart curBrk))
+      (pc + 4#64)
+      ((effectsIgnored ∗ ctTraceIgnored ∗ syscallTraceIgnored ∗ memCreditsUnbounded) ∗
+        (regsOwn { rb with x0 := rb.x0 } ∗ brkOwn brkStart rb.x0)) :=
+  ReachesEff.step_sys_brk_same_det_eff halign hnr hne0 hge_start hsame_pg
+
+/-- Erased-effect exclusive deterministic zero-filled `SYS_brk` (`214`) growth, polymorphic in
+    `onExit : ProcessOutcome → List Effect → Prop`. -/
+theorem step_sys_brk_grow_zero_det_eff {onExit : ProcessOutcome → List Effect → Prop}
+    {pc : BitVec 64} {rb : MachineRegs} {brkStart curBrk : BitVec 64} {lo hi : Nat}
+    (halign : pc.toNat % 4 = 0)
+    (hnr : rb.x8 = SYS_BRK)
+    (hne0 : rb.x0 ≠ 0#64)
+    (hge_start : rb.x0.ult brkStart = false)
+    (hlo : lo ≤ Arm64.pageAlignUp curBrk.toNat)
+    (hgrow : Arm64.pageAlignUp curBrk.toNat < Arm64.pageAlignUp rb.x0.toNat)
+    (hhi : Arm64.pageAlignUp rb.x0.toNat + BRK_GUARD_GAP ≤ hi) :
+    let oldPage := Arm64.pageAlignUp curBrk.toNat
+    let newPage := Arm64.pageAlignUp rb.x0.toNat
+    let growBytes := newPage - oldPage
+    ReachesEffAt onExit pc
+      (codeAt pc (leBytes32 svc0InstrWord) ∗
+        (effectsIgnored ∗ ctTraceIgnored ∗ syscallTraceIgnored ∗ memCreditsUnbounded) ∗
+        (regsOwn rb ∗ brkOwn brkStart curBrk ∗ brkUnmapped lo hi ∗ physMem growBytes))
+      (pc + 4#64)
+      ((effectsIgnored ∗ ctTraceIgnored ∗ syscallTraceIgnored ∗ memCreditsUnbounded) ∗
+        (regsOwn { rb with x0 := rb.x0 } ∗
+         brkOwn brkStart rb.x0 ∗
+         brkUnmapped newPage hi ∗
+         ptsTo (BitVec.ofNat 64 oldPage) .full (List.replicate growBytes 0#8) ∗
+         anonRange (BitVec.ofNat 64 oldPage) growBytes)) :=
+  ReachesEff.step_sys_brk_grow_zero_det_eff halign hnr hne0 hge_start hlo hgrow hhi
+
 /-! ## 6. Compositional Loop Combinators (`ct_nat_loop`, `mem_nat_loop`, `ct_mem_nat_loop`) -/
 
 /-- Existential constant-time `Nat` loop combinator: if each iteration `i < n` executes from `pc`
@@ -1307,33 +1639,8 @@ theorem ct_nat_loop {Sec : Type} {onExit : ProcessOutcome → List Effect → Pr
       ReachesEffAt onExit pc
         (inv 0 sec0 ∗ ctTraceOwn ct0)
         pc
-        (inv n ((List.range n).foldl (fun s i => stepSec i s) sec0) ∗ ctTraceOwn (ct0 ++ ctDelta)) := by
-  suffices h : ∀ k (hk : k ≤ n),
-      ∃ ctDelta : List Effect, ∀ (sec0 : Sec) (ct0 : List Effect),
-        ReachesEffAt onExit pc
-          (inv 0 sec0 ∗ ctTraceOwn ct0)
-          pc
-          (inv k ((List.range k).foldl (fun s i => stepSec i s) sec0) ∗ ctTraceOwn (ct0 ++ ctDelta)) by
-    exact h n (Nat.le_refl n)
-  intro k
-  induction k with
-  | zero =>
-    intro _
-    refine ⟨[], fun sec0 ct0 => ?_⟩
-    simpa using ReachesEffAt.refl (onExit := onExit) (pc := pc) (P := inv 0 sec0 ∗ ctTraceOwn ct0)
-  | succ k ih =>
-    intro hle
-    obtain ⟨ctPrev, hprev⟩ := ih (by omega)
-    obtain ⟨ctOne, hone⟩ := hstep k (by omega)
-    refine ⟨ctPrev ++ ctOne, fun sec0 ct0 => ?_⟩
-    have h1 := hprev sec0 ct0
-    have h2 := hone ((List.range k).foldl (fun s i => stepSec i s) sec0) (ct0 ++ ctPrev)
-    have hfold : (List.range (k + 1)).foldl (fun s i => stepSec i s) sec0 =
-        stepSec k ((List.range k).foldl (fun s i => stepSec i s) sec0) := by
-      rw [List.range_succ, List.foldl_append]
-      rfl
-    rw [hfold, ← List.append_assoc]
-    exact ReachesEffAt.bind h1 h2
+        (inv n ((List.range n).foldl (fun s i => stepSec i s) sec0) ∗ ctTraceOwn (ct0 ++ ctDelta)) :=
+  ct_nat_loopG (A := arm64EffHoareArch) n inv stepSec hstep
 
 /-- Additive memory-credit `Nat` loop combinator: if each iteration `i < n` spends `cost` memory
     credits and produces `memSpent cost`, then `n` iterations spend `memCredits (n * cost)` and
@@ -1349,30 +1656,8 @@ theorem mem_nat_loop {onExit : ProcessOutcome → List Effect → Prop}
     ReachesEffAt onExit pc
       (inv 0 ∗ memCredits (n * cost))
       pc
-      (inv n ∗ memSpent (n * cost)) := by
-  suffices h : ∀ k (hk : k ≤ n),
-      ReachesEffAt onExit pc
-        (inv 0 ∗ memCredits (k * cost))
-        pc
-        (inv k ∗ memSpent (k * cost)) by
-    exact h n (Nat.le_refl n)
-  intro k
-  induction k with
-  | zero =>
-    intro _
-    simp only [Nat.zero_mul, memCredits_zero, memSpent_zero]
-    exact ReachesEffAt.refl
-  | succ k ih =>
-    intro hle
-    have hmul : (k + 1) * cost = k * cost + cost := Nat.succ_mul k cost
-    rw [hmul, memCredits_add, memSpent_add]
-    have h1 := ReachesEffAt.frame (memCredits cost) (ih (by omega))
-    have h2 := ReachesEffAt.frame (memSpent (k * cost)) (hstep k (by omega))
-    refine ReachesEffAt.bind (ReachesEffAt.conseq (Entails.of_eq (by rw [sepConj_assoc])) h1
-      (Entails.of_eq (by
-        rw [sepConj_assoc, sepConj_comm (memSpent (k * cost)) (memCredits cost), ← sepConj_assoc]))) ?_
-    exact ReachesEffAt.conseq Entails.rfl h2
-      (Entails.of_eq (by rw [sepConj_assoc, sepConj_comm (memSpent cost) (memSpent (k * cost))]))
+      (inv n ∗ memSpent (n * cost)) :=
+  mem_nat_loopG (A := arm64EffHoareArch) n cost inv hstep
 
 /-- Joint existential constant-time + additive memory-credit `Nat` loop combinator. -/
 theorem ct_mem_nat_loop {Sec : Type} {onExit : ProcessOutcome → List Effect → Prop}
@@ -1390,45 +1675,8 @@ theorem ct_mem_nat_loop {Sec : Type} {onExit : ProcessOutcome → List Effect �
         (inv 0 sec0 ∗ ctTraceOwn ct0 ∗ memCredits (n * cost))
         pc
         (inv n ((List.range n).foldl (fun s i => stepSec i s) sec0) ∗
-          ctTraceOwn (ct0 ++ ctDelta) ∗ memSpent (n * cost)) := by
-  suffices h : ∀ k (hk : k ≤ n),
-      ∃ ctDelta : List Effect, ∀ (sec0 : Sec) (ct0 : List Effect),
-        ReachesEffAt onExit pc
-          (inv 0 sec0 ∗ ctTraceOwn ct0 ∗ memCredits (k * cost))
-          pc
-          (inv k ((List.range k).foldl (fun s i => stepSec i s) sec0) ∗
-            ctTraceOwn (ct0 ++ ctDelta) ∗ memSpent (k * cost)) by
-    exact h n (Nat.le_refl n)
-  intro k
-  induction k with
-  | zero =>
-    intro _
-    refine ⟨[], fun sec0 ct0 => ?_⟩
-    simp only [Nat.zero_mul, memCredits_zero, memSpent_zero, List.append_nil]
-    exact ReachesEffAt.refl
-  | succ k ih =>
-    intro hle
-    obtain ⟨ctPrev, hprev⟩ := ih (by omega)
-    obtain ⟨ctOne, hone⟩ := hstep k (by omega)
-    refine ⟨ctPrev ++ ctOne, fun sec0 ct0 => ?_⟩
-    have hmul : (k + 1) * cost = k * cost + cost := Nat.succ_mul k cost
-    rw [hmul, memCredits_add, memSpent_add]
-    have hfold : (List.range (k + 1)).foldl (fun s i => stepSec i s) sec0 =
-        stepSec k ((List.range k).foldl (fun s i => stepSec i s) sec0) := by
-      rw [List.range_succ, List.foldl_append]; rfl
-    rw [hfold, ← List.append_assoc]
-    have h1 := ReachesEffAt.frame (memCredits cost) (hprev sec0 ct0)
-    have h2 := ReachesEffAt.frame (memSpent (k * cost))
-      (hone ((List.range k).foldl (fun s i => stepSec i s) sec0) (ct0 ++ ctPrev))
-    refine ReachesEffAt.bind
-      (ReachesEffAt.conseq (Entails.of_eq (by simp only [sepConj_assoc])) h1
-        (Entails.of_eq (by
-          simp only [sepConj_assoc]
-          rw [sepConj_comm (memSpent (k * cost)) (memCredits cost)]))) ?_
-    exact ReachesEffAt.conseq (Entails.of_eq (by simp only [sepConj_assoc])) h2
-      (Entails.of_eq (by
-        simp only [sepConj_assoc]
-        rw [sepConj_comm (memSpent cost) (memSpent (k * cost))]))
+          ctTraceOwn (ct0 ++ ctDelta) ∗ memSpent (n * cost)) :=
+  ct_mem_nat_loopG (A := arm64EffHoareArch) n cost inv stepSec hstep
 
 end AtomSep.Effects
 

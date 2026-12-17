@@ -17,11 +17,10 @@ import Computational.Proofs.LibsignalCli.ConcreteX25519Group
 import Computational.Proofs.LibsignalCli.ConcreteX25519Pow8
 import Computational.Proofs.SignalPqxdh.XeddsaRom.PrimeL25519
 import Computational.Proofs.SignalPqxdh.XeddsaRom.Roundtrip
-import LibsignalBinary.Proofs.HookDischarge.CryptoAes.Aes256Roundtrip
-import LibsignalBinary.Proofs.HookDischarge.CryptoX25519.MontgomeryLadder
-import LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.Math.PointCodec
-import LibsignalBinary.Proofs.SpecLemmas.LibsignalE2E.PqxdhModelLink
-import LibsignalBinary.Proofs.SpecLemmas.SignalPqxdh.Model
+import LibsignalBinary.UntrustedSpecs.Crypto.Aes256
+import LibsignalBinary.UntrustedSpecs.Crypto.X25519
+import LibsignalBinary.UntrustedSpecs.Crypto.EdwardsPoint
+import LibsignalBinary.UntrustedSpecs.E2E.Pqxdh
 import Mathlib.Algebra.Field.ZMod
 
 /-!
@@ -47,44 +46,24 @@ open OracleComp OracleSpec MeasureTheory
 open Arm64.Process (ElfImage)
 open CryptoGames.RFC7748 (X25519Pt x25519Dh x25519EncPt x25519EncT x25519DecT x25519Delta
   x25519 x25519Ladder)
-open CryptoVerification.E2E (PEParams UnreachedPqxdhPrimitives ModelPrimsCryptoAssumptions
-  CliPqxdhSecurityForAnyKem CliPqxdhSecurityForAbstract CliPqxdhAbstractBody
-  modelPrims blockLevelPrims realPow8 realScalarMul realScalarAdd realUnreachedPrimsBase
-  realXeddsaSign realIsValidDhTriple realUnreachedPrims
-  toU8 ofU8 ofU8_toU8 toU8_length u8Vec vecU8 fitVec
-  u8Vec_clampScalar25519
-  modelPrims_sigVerify_eq_ref cryptoWellFormedPrimitivesδ_modelPrims)
+open CryptoVerification.E2E (PEParams UnreachedPqxdhPrimitives ModelPrimsCryptoAssumptions CliPqxdhSecurityForAnyKem CliPqxdhSecurityForAbstract CliPqxdhAbstractBody modelPrims blockLevelPrims realPow8 realScalarMul realScalarAdd realUnreachedPrimsBase realXeddsaSign realIsValidDhTriple realUnreachedPrims toU8 ofU8 ofU8_toU8 toU8_length u8Vec vecU8 fitVec u8Vec_clampScalar25519 cryptoWellFormedPrimitivesδ_modelPrims)
+open LibsignalBinary.UntrustedSpecs.E2E.Pqxdh (modelPrims_sigVerify_eq_ref)
 open CryptoVerification.LibsignalCli (CliPqxdhElfSecureAnyKem)
 open CryptoVerification.SignalSession (CliRun Inputs CliReachesSampleNttStuck
   cliRun realPEParams realCrypto)
 open VerifiedLibraries.Common (p25519 edOrderL fpAdd fpSub fpMul fpNeg fpInv recoverXEven
   leBytesToNat natToLeBytes EdPoint edZero edBasepoint edOnCurve edAdd edNeg edSmul
   encodeEd decodeEdRfc clampScalar clampScalarBytes)
-open LibsignalBinary.Proofs.HookDischarge.CryptoX25519.X25519Ref (isCanonicalX25519
-  clampScalar_ratchet_clampScalar x25519Ref_toList x25519PubFromSecretRef_toList)
-open LibsignalBinary.Proofs.HookDischarge.CryptoX25519.MontgomeryLadder (
-  x25519Ladder_mod x25519Ladder_edToMontU clampScalar_lt_two_pow_255
-  x25519Pubkey_eq_edNatSmul edToMontU_edNeg_of_onCurve)
-open LibsignalBinary.Proofs.HookDischarge.CryptoX25519.Shared51.Math.Field (
-  fpNeg_mod_two_of_ne_zero)
-open LibsignalBinary.Proofs.HookDischarge.CryptoX25519.Shared51.Math.Edwards (
-  edOnCurve_x_lt edOnCurve_y_lt edOnCurve_edBasepoint edOnCurve_edNeg edOnCurve_edAdd
-  edAdd_comm edAdd_assoc edAdd_edZero edZero_edAdd edAdd_edNeg_self edNeg_edZero edNeg_edNeg
-  edNatSmul edOnCurve_edNatSmul edNatSmul_edZero edNatSmul_one edNatSmul_add edNatSmul_mul
-  edSmul_eq_edNatSmul edOrderL_lt_two_pow_256 edNatSmul_edOrderL_edBasepoint)
-open LibsignalBinary.Proofs.HookDischarge.CryptoX25519.Shared51.Math.PointCodec (
-  leBytesToNat_cons leBytesToNat_natToLeBytes_of_lt)
-open LibsignalBinary.Proofs.HookDischarge.CryptoX25519.Shared51.Math.OrderPrimality (
-  edOrderL_prime)
-open LibsignalBinary.Proofs.HookDischarge.CryptoX25519.Shared51.Math.Birational (
-  edToMontU edToMontU_lt edToMontU_edNeg montToEdwards_some_onCurve
-  montToEdwards_some_ne_edZero montToEdwards_some_edToMontU
-  montToEdwards_edToMontU montToEdwards_eq_some_iff)
-open LibsignalBinary.Proofs.HookDischarge.CryptoX25519.Shared51.Math.Twist (
-  edOnCurve_eq_of_edToMontU_eq edNatSmul_gcd_eq_zero edNatSmul_two_eq_zero_iff)
-open LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.Math.PointCodec (
-  encodeEd_length decodeEdRfc_encodeEd)
-open LibsignalBinary.Proofs.HookDischarge.CryptoAes.Aes256Roundtrip (aes256Dec_aes256Enc)
+open LibsignalBinary.UntrustedSpecs.Crypto.X25519 (isCanonicalX25519 clampScalar_ratchet_clampScalar x25519Ref_toList x25519PubFromSecretRef_toList)
+open LibsignalBinary.UntrustedSpecs.Crypto.X25519 (x25519Ladder_mod x25519Ladder_edToMontU clampScalar_lt_two_pow_255 x25519Pubkey_eq_edNatSmul edToMontU_edNeg_of_onCurve)
+open LibsignalBinary.UntrustedSpecs.Crypto.X25519 (fpNeg_mod_two_of_ne_zero)
+open LibsignalBinary.UntrustedSpecs.Crypto.X25519 (edOnCurve_x_lt edOnCurve_y_lt edOnCurve_edBasepoint edOnCurve_edNeg edOnCurve_edAdd edAdd_comm edAdd_assoc edAdd_edZero edZero_edAdd edAdd_edNeg_self edNeg_edZero edNeg_edNeg edNatSmul edOnCurve_edNatSmul edNatSmul_edZero edNatSmul_one edNatSmul_add edNatSmul_mul edSmul_eq_edNatSmul edOrderL_lt_two_pow_256 edNatSmul_edOrderL_edBasepoint)
+open LibsignalBinary.UntrustedSpecs.Crypto.X25519 (leBytesToNat_cons leBytesToNat_natToLeBytes_of_lt)
+open LibsignalBinary.UntrustedSpecs.Crypto.X25519 (edOrderL_prime)
+open LibsignalBinary.UntrustedSpecs.Crypto.X25519 (edToMontU edToMontU_lt edToMontU_edNeg montToEdwards_some_onCurve montToEdwards_some_ne_edZero montToEdwards_some_edToMontU montToEdwards_edToMontU montToEdwards_eq_some_iff)
+open LibsignalBinary.UntrustedSpecs.Crypto.X25519 (edOnCurve_eq_of_edToMontU_eq edNatSmul_gcd_eq_zero edNatSmul_two_eq_zero_iff)
+open LibsignalBinary.UntrustedSpecs.Crypto.EdwardsPoint (encodeEd_length decodeEdRfc_encodeEd)
+open LibsignalBinary.UntrustedSpecs.Crypto.Aes256 (aes256Dec_aes256Enc)
 open Computational.Proofs.SignalPqxdh.XeddsaRom.PrimeL25519 (
   l25519 natOfBytesLE bytesOfNatLE bytesOfNatLE_length natOfBytesLE_bytesOfNatLE
   getD_toNat_eq_div_mod encodeScalarBytes decodeScalarBytes encodeScalarBytes_length
@@ -118,7 +97,7 @@ private theorem edBasepoint_ne_edZero : edBasepoint ≠ edZero := by
   unfold edBasepoint edZero; decide +kernel
 
 attribute [local irreducible] fpAdd fpSub fpMul fpNeg fpInv recoverXEven edSmul
-  LibsignalBinary.Proofs.HookDischarge.CryptoX25519.X25519Ref.montToEdwards
+  LibsignalBinary.UntrustedSpecs.Crypto.X25519.montToEdwards
 
 private theorem natToLeBytes_len (k n : Nat) : (natToLeBytes k n).length = k := by
   induction k generalizing n with
@@ -310,7 +289,7 @@ private theorem clampScalar_ratchet_u8Vec_mod_edOrderL (sk : List UInt8) :
     List.take_of_length_le (by simp)
   have hbytes : clampScalarBytes (u8Vec 32 sk).toList =
       ofU8 (SignalPqxdh.clampScalar25519 sk) := by
-    rw [← u8Vec_toList_of_length (SignalPqxdh.clampScalar25519_length sk),
+    rw [← u8Vec_toList_of_length (LibsignalBinary.UntrustedSpecs.E2E.Pqxdh.clampScalar25519_length sk),
         u8Vec_clampScalar25519 sk]
     exact (ratchet_clampScalar_toList_eq_clampScalarBytes (u8Vec 32 sk)).symm
   rw [htake, hbytes, leBytesToNat_ofU8, edOrderL_eq_l25519]
@@ -449,7 +428,7 @@ private theorem compressEdReal_signBit_and_clear (x : ZMod l25519) :
 
 private theorem montToEdwards_edToMontU_even {A : EdPoint}
     (hA : edOnCurve A = true) (hne : A ≠ edZero) :
-    LibsignalBinary.Proofs.HookDischarge.CryptoX25519.X25519Ref.montToEdwards
+    LibsignalBinary.UntrustedSpecs.Crypto.X25519.montToEdwards
       (natToLeBytes 32 (edToMontU A)) 0 =
       some (if A.x % 2 == 1 then edNeg A else A) := by
   rcases Nat.mod_two_eq_zero_or_one A.x with hx0 | hx1
@@ -472,14 +451,14 @@ private theorem montToEdwards_edToMontU_even {A : EdPoint}
     rwa [edToMontU_edNeg_of_onCurve hA, hneg_even] at hm
 
 private theorem montToEdwards_one_of_zero {bs : List (BitVec 8)} {P : EdPoint}
-    (h0 : LibsignalBinary.Proofs.HookDischarge.CryptoX25519.X25519Ref.montToEdwards bs 0 = some P) :
-    LibsignalBinary.Proofs.HookDischarge.CryptoX25519.X25519Ref.montToEdwards bs 1 =
+    (h0 : LibsignalBinary.UntrustedSpecs.Crypto.X25519.montToEdwards bs 0 = some P) :
+    LibsignalBinary.UntrustedSpecs.Crypto.X25519.montToEdwards bs 1 =
       some (edNeg P) := by
   rcases (montToEdwards_eq_some_iff bs 0 P).mp h0 with ⟨hne, xEven, hrec, rfl⟩
   exact (montToEdwards_eq_some_iff bs 1 _).mpr ⟨hne, xEven, hrec, by
     dsimp only [edNeg]
     congr 1
-    exact Nat.mod_eq_of_lt (LibsignalBinary.Proofs.HookDischarge.CryptoX25519.Shared51.Math.Field.fpMul_lt _ _)⟩
+    exact Nat.mod_eq_of_lt (LibsignalBinary.UntrustedSpecs.Crypto.X25519.fpMul_lt _ _)⟩
 
 private theorem xeddsaReal_dsmb_represents (X : UnreachedPqxdhPrimitives)
     (h : ZMod l25519) {y : ZMod l25519} {pt : EdPoint} (s : ZMod l25519)
@@ -528,7 +507,7 @@ private theorem compressEdReal_inRange (x : ZMod l25519) :
   have hlen : (toU8 (natToLeBytes 32 (edNatSmul x.val edBasepoint).y)).length = 32 := by
     rw [toU8_length, natToLeBytes_len]
   rw [scalarIsInRange_eq_decide_lt_p25519 hlen, decide_eq_true_eq, ofU8_toU8,
-      LibsignalBinary.Proofs.HookDischarge.CryptoX25519.Shared51.Math.PointCodec.leBytesToNat_natToLeBytes_of_lt
+      LibsignalBinary.UntrustedSpecs.Crypto.X25519.leBytesToNat_natToLeBytes_of_lt
         (lt_trans hy_lt (lt_trans p25519_lt_two_pow_255 (by decide)))]
   exact hy_lt
 
@@ -548,7 +527,7 @@ private theorem xeddsaReal_montToEd_base (X : UnreachedPqxdhPrimitives)
   have hu8_list : (u8Vec 32 ((modelPrims X realPEParams).x25519Base sk)).toList =
       natToLeBytes 32 (edToMontU Q) := by
     rw [hbase, u8Vec_toList_of_length (by rw [toU8_length, natToLeBytes_len]), ofU8_toU8]
-  have hlift0 : LibsignalBinary.Proofs.HookDischarge.CryptoX25519.X25519Ref.montToEdwards
+  have hlift0 : LibsignalBinary.UntrustedSpecs.Crypto.X25519.montToEdwards
       (natToLeBytes 32 (edToMontU Q)) 0 =
       some (if Q.x % 2 == 1 then edNeg Q else Q) :=
     montToEdwards_edToMontU_even hQ_on hQ_ne
@@ -732,21 +711,21 @@ private theorem modelPrims_realPE_canon_lift {X : UnreachedPqxdhPrimitives} {pk 
           toU8 (natToLeBytes 32 (edToMontU (edNatSmul (clampedScalarZMod a).val P))) := by
   rw [modelPrims_isCanonical_eq_isCanonicalX25519] at hcan
   have hcan' : (((ofU8 pk).length == 32 && decide (leBytesToNat (ofU8 pk) < p25519)) &&
-      match LibsignalBinary.Proofs.HookDischarge.CryptoX25519.X25519Ref.montToEdwards (ofU8 pk) 0 with
+      match LibsignalBinary.UntrustedSpecs.Crypto.X25519.montToEdwards (ofU8 pk) 0 with
       | none => false
       | some P => edSmul edOrderL P == edZero) = true := hcan
   obtain ⟨hhead, htail⟩ := (Bool.and_eq_true _ _).mp hcan'
   obtain ⟨hlen_of, _⟩ := (Bool.and_eq_true _ _).mp hhead
   have hpk : pk.length = 32 := by simpa using beq_iff_eq.mp hlen_of
   obtain ⟨P, hmont, hmont_cond⟩ := cp_match_edPoint_eq_true
-    (LibsignalBinary.Proofs.HookDischarge.CryptoX25519.X25519Ref.montToEdwards (ofU8 pk) 0)
+    (LibsignalBinary.UntrustedSpecs.Crypto.X25519.montToEdwards (ofU8 pk) 0)
     (fun P => edSmul edOrderL P == edZero) htail
   have hP_on : edOnCurve P = true := montToEdwards_some_onCurve hmont
   have hP_ne : P ≠ edZero := montToEdwards_some_ne_edZero hmont
   have hP_ord : edNatSmul edOrderL P = edZero :=
     (edSmul_eq_edNatSmul edOrderL_lt_two_pow_256 hP_on).symm.trans (beq_iff_eq.mp hmont_cond)
   have huP : edToMontU P =
-      LibsignalBinary.Proofs.HookDischarge.CryptoX25519.X25519Ref.decodeU255 (ofU8 pk) % p25519 :=
+      LibsignalBinary.UntrustedSpecs.Crypto.X25519.decodeU255 (ofU8 pk) % p25519 :=
     montToEdwards_some_edToMontU hmont
   refine ⟨P, hP_on, hP_ne, hP_ord, fun a => ?_⟩
   rw [modelPrims_realPE_x25519_of_len32 X a pk hpk]

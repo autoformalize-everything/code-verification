@@ -19,7 +19,7 @@ public import Computational.Proofs.SignalPqxdh.XeddsaRom.Roundtrip
 public meta import Computational.Proofs.SignalPqxdh.CwfPrimitives -- shake: keep
 public meta import Computational.Proofs.SignalPqxdh.XeddsaRom.PrimeL25519 -- shake: keep
 public meta import Computational.Proofs.SignalPqxdh.XeddsaRom.Statements -- shake: keep
-import LibsignalBinary.Proofs.SpecLemmas.SignalPqxdh.Model
+import LibsignalBinary.UntrustedSpecs.E2E.Pqxdh
 import Mathlib.Algebra.Field.ZMod
 import VCVio.EvalDist.Monad.Basic
 
@@ -51,6 +51,7 @@ open Computational.Proofs.SignalPqxdh.XeddsaRom.Roundtrip
 open Computational.Proofs.SignalPqxdh.XeddsaRom.HvzkSim
 open Computational.Proofs.SignalPqxdh.XeddsaRom.GapDhWithSignReduction
 open Computational.Proofs.SignalPqxdh.XeddsaRom.ForkingReduction
+open LibsignalBinary.UntrustedSpecs.E2E.Pqxdh (aes256CbcHmac_roundtrip clampScalar25519_length sha512Ref_length xorBytes_length)
 
 /-- Midpoint `(l25519 - 1) / 2` between even-sign (`1 ≤ x.val ≤ halfL25519`) and odd-sign
     (`halfL25519 < x.val < l25519`) representatives in `ZMod l25519`. -/
@@ -1325,8 +1326,10 @@ theorem clampScalar25519_eq_of_clampedScalarZMod_eq {sk1 sk2 : Bytes}
     have hv := congrArg ZMod.val hk_cast
     rwa [ZMod.val_natCast_of_lt (lt_trans hk1_hi two_pow_252_lt_l25519),
       ZMod.val_natCast_of_lt (lt_trans hk2_hi two_pow_252_lt_l25519)] at hv
-  have hl1 : (clampScalar25519 sk1).length = 32 := _root_.SignalPqxdh.clampScalar25519_length sk1
-  have hl2 : (clampScalar25519 sk2).length = 32 := _root_.SignalPqxdh.clampScalar25519_length sk2
+  have hl1 : (clampScalar25519 sk1).length = 32 :=
+    LibsignalBinary.UntrustedSpecs.E2E.Pqxdh.clampScalar25519_length sk1
+  have hl2 : (clampScalar25519 sk2).length = 32 :=
+    LibsignalBinary.UntrustedSpecs.E2E.Pqxdh.clampScalar25519_length sk2
   calc clampScalar25519 sk1
       = bytesOfNatLE 32 (natOfBytesLE (clampScalar25519 sk1)) := by
           conv_lhs => rw [← bytesOfNatLE_natOfBytesLE (clampScalar25519 sk1), hl1]

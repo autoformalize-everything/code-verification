@@ -42,22 +42,17 @@ public import Computational.Proofs.WordRAM.Session.OuterDFSliceInst  -- proof-se
 public import Computational.Proofs.WordRAM.Session.SessOpAnsCap  -- proof-setup: allow-public-import fsChalAnsA_opCap, fsSessQueryCode_opCap, and sessOpAnsCap appear in public signatures
 public import Computational.Proofs.WordRAM.Session.SpkCompile  -- proof-setup: allow-public-import SessBaseRedParams and SessCoinBaseRedParams appear in public dynSessionMapsAt signatures
 public import Computational.Proofs.WordRAM.Session.SpkExtCode  -- proof-setup: allow-public-import NatCodecHolesRB appears in public signatures
-import Computational.Proofs.MainSecurity.BitCodecProofs
+import Computational.Proofs.WordRAM.ProofLibBridge
 import Computational.Proofs.SessionCostedHalt
-import Computational.Proofs.WordRAM.Abstract.ShortAnsWitness
 import Computational.Proofs.WordRAM.Compile.AutoAbsInt.SessionEngine
 import Computational.Proofs.WordRAM.Compile.CodeSize
 import Computational.Proofs.WordRAM.Compile.CompFitsVal
-import Computational.Proofs.WordRAM.Compile.CompMFTable
 import Computational.Proofs.WordRAM.Compile.CompXBExact
-import Computational.Proofs.WordRAM.Compile.CompileRed
 import Computational.Proofs.WordRAM.Compile.CompileSim
 import Computational.Proofs.WordRAM.Compile.ExprCompile
 import Computational.Proofs.WordRAM.Compile.ExtAssembleC
 import Computational.Proofs.WordRAM.Compile.GsuppFiniteA
 import Computational.Proofs.WordRAM.Compile.GsuppFits
-import Computational.Proofs.WordRAM.Compile.InlineKeySerOps
-import Computational.Proofs.WordRAM.DslWordCodecProofs
 import Computational.Proofs.WordRAM.Native.SessLayPt
 import Computational.Proofs.WordRAM.Session.ChallSimDFInst
 import Computational.Proofs.WordRAM.Session.DynIdsCompile
@@ -69,24 +64,22 @@ import Computational.Proofs.WordRAM.Session.Fig8LiftCosts
 import Computational.Proofs.WordRAM.Session.Fig8LiftNodes
 import Computational.Proofs.WordRAM.Session.Fig8PhaseCost
 import Computational.Proofs.WordRAM.Session.Fig8RedNodes
-import Computational.Proofs.WordRAM.Session.Fig8TightCodecs
 import Computational.Proofs.WordRAM.Session.FsCongrInst
 import Computational.Proofs.WordRAM.Session.LiftReC
 import Computational.Proofs.WordRAM.Session.NatFieldsFit
 import Computational.Proofs.WordRAM.Session.OuterDFChalAt
+import Computational.Proofs.WordRAM.Session.OuterDFDynSingleHoles
 import Computational.Proofs.WordRAM.Session.OuterDFFsPkg
-import Computational.Proofs.WordRAM.Session.OuterDFFsUPkg
 import Computational.Proofs.WordRAM.Session.OuterDFReachWFCodec
 import Computational.Proofs.WordRAM.Session.OuterDFReachWFFsCore
 import Computational.Proofs.WordRAM.Session.OuterDFRedNodes
 import Computational.Proofs.WordRAM.Session.OuterDFSimHCost
-import Computational.Proofs.WordRAM.Session.SpkSessQuery
 
 /-!
 # Dynamic `#56` (`dynBFs`) & `#59` (`dynBFsU`) `OuterDF` Closers (`Session/OuterDFDynFsHoles`)
 
 **Not trusted.** Transfers `OuterDFFsPkg.dfPkg_B_fs2`, `OuterDFFsPkg.dfPkg_B_fs3`, and
-`OuterDFFsUPkg.dfPkg_B_fs_u` along `elimDynRed` via `ElimDynTransfer` +
+`OuterDFFsPkg.dfPkg_B_fs_u` along `elimDynRed` via `ElimDynTransfer` +
 `Fig8DynFsAuthNoLIds.noLIdsRed_dynBFsExt` / `noLIdsRed_dynBFsUExt` + `QueryR 7` on
 `fsSessQueryCode_opCap`, closing `NatCodecHolesRB`, query bounds, and `dynSessionMapsAt`
 `AdvEqW` agreement + RAM congruence.
@@ -118,37 +111,30 @@ open SessionPrim (sessPrimSpec)
 namespace Computational.Proofs.WordRAM.Session.OuterDFDynFsHoles
 open Computational.Proofs.WordRAM.Session.OuterDFCongrW (DslRedWFit)
 
-open Computational.Proofs.MainSecurity.BitCodecProofs (encode_bitVec_length encode_bool_length
-  encode_unit_length lawfulBitCodec_bitVec lawfulBitCodec_bool)
 open Computational.Proofs.ReductionDsl.OpQuery (OpQTbl SampQTbl TEmbed WireBij guardQ liftC
   liftC_cost_le liftE liftRed qFree withOpQ)
 open Computational.Proofs.ReductionDsl.OpQuerySess (sessTblL)
 open Computational.Proofs.SessionCostedHalt (clampDFFsRed clampSessionCostedReductionFamily_of_gt
   clampSessionCostedReductionFamily_of_le clampSessionCostedReductions dummyFig8SmDFRed)
-open Computational.Proofs.WordRAM.Abstract.ShortAnsWitness (encode_prod_len)
 open Computational.Proofs.WordRAM.Compile.AutoAbsInt.SessionEngine (env_get_cons_succ
   env_get_cons_zero)
 open Computational.Proofs.WordRAM.Compile.CodeSize (compNodes exprNodes)
 open Computational.Proofs.WordRAM.Compile.CompCompile (CompXB ExtCodeC compReq)
 open Computational.Proofs.WordRAM.Compile.CompFitsVal (compFitsW_val)
-open Computational.Proofs.WordRAM.Compile.CompMFTable (compMFTbl)
 open Computational.Proofs.WordRAM.Compile.CompXBExact (compXB_exactX exactX)
-open Computational.Proofs.WordRAM.Compile.CompileRed (compilePhase)
-open Computational.Proofs.WordRAM.Compile.CompileSim (AllGameQueries RedGenOK1
+open Computational.Proofs.WordRAM.Compile.CompileSim (RedGenOK1
   run_simulateQ_ansGuard_inl run_simulateQ_ansGuard_inr)
 open Computational.Proofs.WordRAM.Compile.ExprCompile (ExtCode exprExtra)
 open Computational.Proofs.WordRAM.Compile.ExtAssembleC (QueryCode QueryR)
 open Computational.Proofs.WordRAM.Compile.GsuppFiniteA (GsuppFiniteAll)
 open Computational.Proofs.WordRAM.Compile.GsuppFits (mem_gsupp_bind mem_gsupp_pure)
-open Computational.Proofs.WordRAM.Compile.InlineKeySerOps (encode_idKey_length)
 open Computational.Proofs.WordRAM.Compile.InlineOps (InlineTbl)
 open Computational.Proofs.WordRAM.Compile.InlineSpqrStateSplit (atomicSpqrStateSplitTbl)
 open Computational.Proofs.WordRAM.Compile.Interface (AnsPred ValFitsW ansGuard exprFitsW gsupp
   wireCoins wireEval wireSpec)
-open Computational.Proofs.WordRAM.Compile.Phase (Hmax InvN LayoutOK)
+open Computational.Proofs.WordRAM.Compile.Phase (Hmax LayoutOK)
 open Computational.Proofs.WordRAM.Compile.ReSamp (SampFn cost_reSampC reSampC reSampI reSampR)
 open Computational.Proofs.WordRAM.Compile.Spec (compFitsW)
-open Computational.Proofs.WordRAM.DslWordCodecProofs (packBits_length_le)
 open Computational.Proofs.WordRAM.Native.PqLay (aEnc)
 open Computational.Proofs.WordRAM.Native.SessLayPt (ptBitsOf ptBitsOf_spec)
 open Computational.Proofs.WordRAM.Session.ChallSimDFInst (outerDFBudgetOK_ruled)
@@ -163,10 +149,8 @@ open Computational.Proofs.WordRAM.Session.DynIdsCompile (dynHop2PrfRedKTier1 dyn
 open Computational.Proofs.WordRAM.Session.DynIdsFsSim (dynBFs dynBFsExt dynBFsExt_inst dynBFsU
   dynBFsUExt dynBFsUExt_inst dynBFsU_eval dynBFs_eval)
 open Computational.Proofs.WordRAM.Session.DynIdsTransducers (dynBFsU_gen_session dynBFs_gen_session
-  dynFig8SmDFCodecCode dynFig8XS dynSessionRAMReds mkDynOuterDFRedParams phaseDesCode_dynInUnit_desOK)
+  dynFig8SmDFCodecCode dynFig8XS dynSessionRAMReds mkDynOuterDFRedParams)
 open Computational.Proofs.WordRAM.Session.DynSessionBounded (dynSessionMapsAt)
-open Computational.Proofs.WordRAM.Session.DynSessionSlices (DynSessAdvSimHolesAt
-  compileDynFig8Adv_congrW_at compileDynFig8Adv_runAdv_wOpSamp dynSessAdvSimHolesAt_of_redHolesRB_opCap)
 open Computational.Proofs.WordRAM.Session.ElimDynTransfer (compFitsW_liftC_elimDynComp
   exactX_liftC_elimDynComp_le)
 open Computational.Proofs.WordRAM.Session.ElimDynTransferBase (compFitsW_renameM_iff
@@ -182,20 +166,16 @@ open Computational.Proofs.WordRAM.Session.Fig8Compile (atomicSessionOps_tabled_c
   reSampEC sessBaseIface sessPtIface sessReSampFn sessReSampWireBij withAtomicSmp withBaseSmp)
 open Computational.Proofs.WordRAM.Session.Fig8DynFsAuthNoLIds (noLIdsRed_dynBFsExt
   noLIdsRed_dynBFsUExt)
-open Computational.Proofs.WordRAM.Session.Fig8ExtCode (mkSessRedParams reSampQC sessBaseExtCodeC
-  sessPureExtCode)
+open Computational.Proofs.WordRAM.Session.Fig8ExtCode (reSampQC sessBaseExtCodeC sessPureExtCode)
 open Computational.Proofs.WordRAM.Session.Fig8LiftCosts (outerDFQOutBounds_clamped
   ratchetCostBudget_eq_native)
 open Computational.Proofs.WordRAM.Session.Fig8LiftCostsClamped (atomicSessionOps_cost_pos
   liftRed_totalQueries_wOpSamp_le_totalCost postLe_sessTblL wOpSamp)
 open Computational.Proofs.WordRAM.Session.Fig8LiftNodes (fig8_lifted_compNodes_le)
-open Computational.Proofs.WordRAM.Session.Fig8PhaseCodecs (Fig8DFRMatch fig8SmDFR_decR_eq_rdec
-  fig8SmRTSer fig8SmSer_bool_serNatOKP fig8SmSer_unit_serNatOKP nativeWire_decodeOut_eq
-  phaseDesCode_bool_desOK)
+open Computational.Proofs.WordRAM.Session.Fig8PhaseCodecs (Fig8DFRMatch)
 open Computational.Proofs.WordRAM.Session.Fig8PhaseCost (fig8_q_lt_of_slice)
 open Computational.Proofs.WordRAM.Session.Fig8RedNodes (fig8SrcNodes)
 open Computational.Proofs.WordRAM.Session.Fig8SimBridge (Fig8ROutBound)
-open Computational.Proofs.WordRAM.Session.Fig8TightCodecs (fig8SmDFCodecCode_step_desOK_tight)
 open Computational.Proofs.WordRAM.Session.Fig8WireBij (fsaeadHeaderWireBij fsaeadHeader_fwdU)
 open Computational.Proofs.WordRAM.Session.FsCongrInst (sharedWF_fs_default)
 open Computational.Proofs.WordRAM.Session.LiftCompile (wireBridgeT)
@@ -207,30 +187,28 @@ open Computational.Proofs.WordRAM.Session.MapsCongr (AdvEqW)
 open Computational.Proofs.WordRAM.Session.NatFieldsFit (natFieldsFit)
 open Computational.Proofs.WordRAM.Session.OuterDFChalAt (sharedWF_fs_imp_fsChalAnsA_at)
 open Computational.Proofs.WordRAM.Session.OuterDFDeliverForgeLift (DFSimPkg Fig8DFROutBound
-  dfStepTD dfStepTS fig8SmRSerCode_serNatOKP_outBound)
-open Computational.Proofs.WordRAM.Session.OuterDFFsPkg (dfPkg_B_fs2 dfPkg_B_fs3)
-open Computational.Proofs.WordRAM.Session.OuterDFFsUPkg (dfPkg_B_fs_u)
-open Computational.Proofs.WordRAM.Session.OuterDFReachWFCodec (
-  allGameQueries_dfQueryFit_of_sessionClassesAbs dfQueryFit)
+  dfStepTD dfStepTS)
+open Computational.Proofs.WordRAM.Session.OuterDFDynSingleHoles (comp_queries_renameM
+  dynOuterDF_congr_and_agree_of_nat fig8DFROutBound_iff_fig8ROutBound
+  natCodecHolesRB_df_of_abstract_R_re)
+open Computational.Proofs.WordRAM.Session.OuterDFFsPkg (dfPkg_B_fs2 dfPkg_B_fs3 dfPkg_B_fs_u)
+open Computational.Proofs.WordRAM.Session.OuterDFReachWFCodec (dfQueryFit)
 open Computational.Proofs.WordRAM.Session.OuterDFReachWFFsCore (
   v1SessionRedsHaltedClamped_B_fs_dslRedWFit v1SessionRedsHaltedClamped_B_fs_u_dslRedWFit)
 open Computational.Proofs.WordRAM.Session.OuterDFRedNodes (B_fs_srcNodes_of_bounds2
   B_fs_srcNodes_of_bounds3 B_fs_u_srcNodes_of_bounds fsOpCap_queryR outerHLay_of_nodes)
 open Computational.Proofs.WordRAM.Session.OuterDFSimHCost (outerDFHCost_B_fs2 outerDFHCost_B_fs3
   outerDFHCost_B_fs_u)
-open Computational.Proofs.WordRAM.Session.OuterDFSimResidualInst (OuterDFHCost outerDFClass_hAdv
+open Computational.Proofs.WordRAM.Session.OuterDFSimResidualInst (OuterDFHCost
   outerDFQinOf outerDFQinOf_hQin outerDF_qMaxFit)
 open Computational.Proofs.WordRAM.Session.OuterDFSliceInst (outerDFDelta outerDFTD outerDFTS
   outerDFXF outerDFXI outerDFXS outerDst outerFB outerHB outerPhaseCostCap outerPrimCap)
 open Computational.Proofs.WordRAM.Session.SessOpAnsCap (fsChalAnsA_opCap fsSessQueryCode_opCap
-  fs_gsuppFiniteAll_opCap sessAnsPred_opCap sessOpAnsCap sessOpAnsCap_le_primCap)
+  fs_gsuppFiniteAll_opCap sessOpAnsCap sessOpAnsCap_le_primCap)
 open Computational.Proofs.WordRAM.Session.SpkCompile (SessBaseRedParams SessCoinBaseRedParams)
-open Computational.Proofs.WordRAM.Session.SpkExtCode (NatCodecHolesRB blockAt_finN_des
-  blockAt_finN_ser blockAt_initN_des blockAt_initN_ser blockAt_stepN_des blockAt_stepN_ser
-  nativeRC sessInlineExtCode_extOKOn_false)
+open Computational.Proofs.WordRAM.Session.SpkExtCode (NatCodecHolesRB)
 open Computational.Proofs.WordRAM.Session.SpkOuterCoinSim (mkSpkSessBaseParamsSpqr
   mkSpkSessCoinParamsSpqr)
-open Computational.Proofs.WordRAM.Session.SpkSessQuery (nativeRC_reSampR_eq)
 
 /-! ## §1. `inlOpsExtE` / `inlOpsExtC` / `inlOpsExtRed` & `fig8ToSessOps` Commutation -/
 
@@ -503,10 +481,14 @@ local notation "J_src" => withOpQ (reSampI (withAtomicSmp I₀) (extPtSampFn (I�
   (reSampStbl (extPtSampFn (I₀ := I₀) f) stbl)
 local notation "J_dst" => reSampI (withBaseSmp (withOpQ (withAtomicSmp I₀) Emb tbl stbl)) f
 
+private abbrev mapTag : (J_src).Tag → (J_dst).Tag
+  | .inl g => .inl g
+  | .inr (.inl ⟨s, hs⟩) => .inr (.inl ⟨s, (isSome_reSampStbl (extPtSampFn (I₀ := I₀) f) stbl s).symm.trans hs⟩)
+  | .inr (.inr g) => .inr (.inr g)
+
 private def ansLiftF (Ans : AnsPred J_dst) : AnsPred J_src
   | .inl g, x, y => Ans (.inl g) x y
-  | .inr (.inl ⟨s, hs⟩), x, y =>
-      Ans (.inr (.inl ⟨s, (isSome_reSampStbl (extPtSampFn (I₀ := I₀) f) stbl s).symm.trans hs⟩)) x y
+  | .inr (.inl ⟨s, hs⟩), x, y => Ans (mapTag f (.inr (.inl ⟨s, hs⟩))) x y
   | .inr (.inr g), x, y => Ans (.inr (.inr g)) x y
 
 private def liftPtEC' (EC : ExtCodeC O J_dst) : ExtCodeC O J_src where
@@ -535,21 +517,12 @@ private def liftPtEC' (EC : ExtCodeC O J_dst) : ExtCodeC O J_src where
     | .bool, x => EC.sampX .bool x | .index n, x => EC.sampX (.index n) x
     | .base .bv128, x => EC.sampX (.base .bv128) x | .base .bv256, x => EC.sampX (.base .bv256) x
     | .base .bv512, x => EC.sampX (.base .bv512) x | .base .pt, _ => 0
-  query
-    | .inl g, ge, le => EC.query (.inl g) ge le
-    | .inr (.inl ⟨s, hs⟩), ge, le => EC.query (.inr (.inl ⟨s, (isSome_reSampStbl _ stbl s).symm.trans hs⟩)) ge le
-    | .inr (.inr g), ge, le => EC.query (.inr (.inr g)) ge le
-  queryLen
-    | .inl g, le => EC.queryLen (.inl g) le
-    | .inr (.inl ⟨s, hs⟩), le => EC.queryLen (.inr (.inl ⟨s, (isSome_reSampStbl _ stbl s).symm.trans hs⟩)) le
-    | .inr (.inr g), le => EC.queryLen (.inr (.inr g)) le
-  queryReq
-    | .inl g, re => EC.queryReq (.inl g) re
-    | .inr (.inl ⟨s, hs⟩), re => EC.queryReq (.inr (.inl ⟨s, (isSome_reSampStbl _ stbl s).symm.trans hs⟩)) re
-    | .inr (.inr g), re => EC.queryReq (.inr (.inr g)) re
+  query g ge le := EC.query (mapTag f g) ge le
+  queryLen g le := EC.queryLen (mapTag f g) le
+  queryReq g re := EC.queryReq (mapTag f g) re
   queryX
     | .inl g, x => EC.queryX (.inl g) x
-    | .inr (.inl ⟨s, hs⟩), x => EC.queryX (.inr (.inl ⟨s, (isSome_reSampStbl _ stbl s).symm.trans hs⟩)) x
+    | .inr (.inl ⟨s, hs⟩), x => EC.queryX (mapTag f (.inr (.inl ⟨s, hs⟩))) x
     | .inr (.inr g), x => EC.queryX (.inr (.inr g)) x
 
 private def tagFwd : QueryImpl (unifSpec + wireSpec J_src) (OracleComp (unifSpec + wireSpec J_dst))
@@ -610,8 +583,7 @@ private theorem ansGuard_tagFwd_run (Ans : AnsPred J_dst) {α : Type}
 private theorem gsupp_tagFwd_eq (Ans : AnsPred J_dst) {α : Type}
     (oa : OracleComp (unifSpec + wireSpec J_src) α) :
     gsupp J_dst Ans (simulateQ (tagFwd (O := O) f) oa) = gsupp J_src (ansLiftF f Ans) oa := by
-  ext x; dsimp only [gsupp]
-  rw [Set.mem_ofPred, Set.mem_ofPred, ansGuard_tagFwd_run, support_tagFwd_eq]
+  dsimp only [gsupp]; rw [ansGuard_tagFwd_run, support_tagFwd_eq]
 
 private theorem ansLiftF_finiteAll {Ans : AnsPred J_dst} (hfin : GsuppFiniteAll J_dst Ans) :
     GsuppFiniteAll J_src (ansLiftF f Ans) := fun {α} oa => by
@@ -888,7 +860,7 @@ end LiftReElimDyn
 /-! ## §4. Phase Wrappers, Echo Evaluation, Query Equalities, & Generic `DFSimPkg → NatCodecHolesRB` -/
 
 private theorem dynFsNodes_fits7 : 7 * (9 * (32 * fig8SrcNodes) + 32) + 4 ≤ 2 ^ 36 := by
-  simp only [fig8SrcNodes]; norm_num
+  simp only [fig8SrcNodes]; bound_solve
 
 private theorem expr_renameM_cost {S : Sig} {O : Ops S} {Γ Δ : List (Ty S)} {u : Ty S}
     (ξ : ∀ ⦃v⦄, Var Γ v → Var Δ v) (e : Expr O Γ u) : (e.renameM ξ).cost = e.cost := by
@@ -920,29 +892,41 @@ private def wrapFin {σ : Ty (atomicSig ℓ Pt)}
     (c : Comp O J [σ, .bool, IdsT ℓ Pt] .bool) : Comp O J [Ty.prod σ (IdsT ℓ Pt), .bool] .bool :=
   .bind (.ret (.snd .v0)) (.bind (.ret .v2) (.bind (.ret (.fst .v2)) (c.renameM ren3)))
 
-private theorem compNodes_wrapInit {σ : Ty (atomicSig ℓ Pt)} (c : Comp O J [.unit, IdsT ℓ Pt] (Ty.prod .unit σ)) :
+private theorem compNodes_wrapInit {σ : Ty (atomicSig ℓ Pt)}
+    (c : Comp O J [.unit, IdsT ℓ Pt] (Ty.prod .unit σ)) :
     compNodes (wrapInit c) ≤ compNodes c + 32 := by
-  dsimp only [wrapInit, dynInTy, compNodes, exprNodes, Expr.v0, Expr.v1, Expr.v2]; rw [compNodes_renameM]; omega
+  dsimp only [wrapInit, dynInTy, compNodes, exprNodes, Expr.v0, Expr.v1, Expr.v2]
+  rw [compNodes_renameM]; bound_solve
 
-private theorem compNodes_wrapHdl {σ Q R : Ty (atomicSig ℓ Pt)} (c : Comp O J [σ, Q, IdsT ℓ Pt] (Ty.prod R σ)) :
+private theorem compNodes_wrapHdl {σ Q R : Ty (atomicSig ℓ Pt)}
+    (c : Comp O J [σ, Q, IdsT ℓ Pt] (Ty.prod R σ)) :
     compNodes (wrapHdl c) ≤ compNodes c + 32 := by
-  dsimp only [wrapHdl, compNodes, exprNodes, Expr.v0, Expr.v2, Expr.v3]; rw [compNodes_renameM]; omega
+  dsimp only [wrapHdl, compNodes, exprNodes, Expr.v0, Expr.v2, Expr.v3]
+  rw [compNodes_renameM]; bound_solve
 
-private theorem compNodes_wrapFin {σ : Ty (atomicSig ℓ Pt)} (c : Comp O J [σ, .bool, IdsT ℓ Pt] .bool) :
+private theorem compNodes_wrapFin {σ : Ty (atomicSig ℓ Pt)}
+    (c : Comp O J [σ, .bool, IdsT ℓ Pt] .bool) :
     compNodes (wrapFin c) ≤ compNodes c + 32 := by
-  dsimp only [wrapFin, compNodes, exprNodes, Expr.v0, Expr.v2]; rw [compNodes_renameM]; omega
+  dsimp only [wrapFin, compNodes, exprNodes, Expr.v0, Expr.v2]
+  rw [compNodes_renameM]; bound_solve
 
-private theorem cost_wrapInit {σ : Ty (atomicSig ℓ Pt)} (c : Comp O J [.unit, IdsT ℓ Pt] (Ty.prod .unit σ)) :
+private theorem cost_wrapInit {σ : Ty (atomicSig ℓ Pt)}
+    (c : Comp O J [.unit, IdsT ℓ Pt] (Ty.prod .unit σ)) :
     (wrapInit c).cost ≤ c.cost + 32 := by
-  dsimp only [wrapInit, dynInTy, Comp.cost, Expr.cost, Expr.v0, Expr.v1, Expr.v2]; rw [comp_renameM_cost]; omega
+  dsimp only [wrapInit, dynInTy, Comp.cost, Expr.cost, Expr.v0, Expr.v1, Expr.v2]
+  rw [comp_renameM_cost]; bound_solve
 
-private theorem cost_wrapHdl {σ Q R : Ty (atomicSig ℓ Pt)} (c : Comp O J [σ, Q, IdsT ℓ Pt] (Ty.prod R σ)) :
+private theorem cost_wrapHdl {σ Q R : Ty (atomicSig ℓ Pt)}
+    (c : Comp O J [σ, Q, IdsT ℓ Pt] (Ty.prod R σ)) :
     (wrapHdl c).cost ≤ c.cost + 32 := by
-  dsimp only [wrapHdl, Comp.cost, Expr.cost, Expr.v0, Expr.v2, Expr.v3]; rw [comp_renameM_cost]; omega
+  dsimp only [wrapHdl, Comp.cost, Expr.cost, Expr.v0, Expr.v2, Expr.v3]
+  rw [comp_renameM_cost]; bound_solve
 
-private theorem cost_wrapFin {σ : Ty (atomicSig ℓ Pt)} (c : Comp O J [σ, .bool, IdsT ℓ Pt] .bool) :
+private theorem cost_wrapFin {σ : Ty (atomicSig ℓ Pt)}
+    (c : Comp O J [σ, .bool, IdsT ℓ Pt] .bool) :
     (wrapFin c).cost ≤ c.cost + 32 := by
-  dsimp only [wrapFin, Comp.cost, Expr.cost, Expr.v0, Expr.v2]; rw [comp_renameM_cost]; omega
+  dsimp only [wrapFin, Comp.cost, Expr.cost, Expr.v0, Expr.v2]
+  rw [comp_renameM_cost]; bound_solve
 
 private theorem ren2_get (idA idB : IdentityKey) (ρTail : Env [dynInTy (ℓ := ℓ) (Pt := Pt) .unit])
     ⦃u : Ty (atomicSig ℓ Pt)⦄ (v : Var [.unit, IdsT ℓ Pt] u) :
@@ -1037,7 +1021,7 @@ private theorem exactX_bind_ret_tail_zero (Ans : AnsPred J) (E : ExtCode O) (EC 
     exactX Ans E EC (.bind c (.ret e)) ρ ≤ exactX Ans E EC c ρ := by
   have hsup0 : sSup ((fun x => exprExtra E e (.cons x ρ)) '' gsupp J Ans (wireEval c ρ)) ≤ 0 :=
     nat_sSup_le fun _ ⟨x, _, h⟩ => h ▸ (he x).le
-  dsimp only [exactX]; omega
+  dsimp only [exactX]; bound_solve
 
 private theorem exactX_wrapInit_le (Ans : AnsPred J) (E : ExtCode O) (EC : ExtCodeC O J)
     {σ : Ty (atomicSig ℓ Pt)} (idA idB : IdentityKey) (c : Comp O J [.unit, IdsT ℓ Pt] (Ty.prod .unit σ)) :
@@ -1175,12 +1159,6 @@ private theorem elimDynRed_echoEval {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig 
     refine bind_congr fun _ => bind_congr fun _ => ?_; simp only [pure_bind]; rfl
   rw [hL, elimDynRed_eval L idA idB R_echo (fun _ => Z) ()]; rfl
 
-private theorem comp_renameM_queries {S : Sig} {O' : Ops S} {ι : Type} {T : OracleSpec ι}
-    {I : Iface S T} {Γ Δ : List (Ty S)} (ξ : ∀ ⦃u⦄, Var Γ u → Var Δ u) {t : Ty S}
-    (c : Comp O' I Γ t) (wQ : I.Tag → ℕ) (wsQ : I.smp.Samp → ℕ) :
-    (c.renameM ξ).queries wQ wsQ = c.queries wQ wsQ := by
-  induction c generalizing Δ <;> simp only [Comp.renameM, Comp.queries, *]
-
 section AutoVars
 
 variable {ℓ : ℕ} {Pt : Type} {ι : Type} {T : OracleSpec ι}
@@ -1202,7 +1180,7 @@ theorem elimDynRed_phases_queries_eq {O : Ops sSig} (L : PureOpLift ℓ Pt O) {�
     (elimDynRed L R).handle.queries wQ wsQ = (instDynRed L idA idB R).handle.queries wQ wsQ ∧
     (elimDynRed L R).finish.queries wQ wsQ = (instDynRed L idA idB R).finish.queries wQ wsQ := by
   dsimp only [elimDynRed, instDynRed]
-  simp only [Comp.queries, comp_renameM_queries, elimDynComp_queries_eq L idA idB wQ wsQ, Nat.zero_add, Nat.add_zero]
+  simp only [Comp.queries, comp_queries_renameM, elimDynComp_queries_eq L idA idB wQ wsQ, Nat.zero_add, Nat.add_zero]
   exact ⟨trivial, trivial, trivial⟩
 
 /-- Exact unlifted `totalQueries` equality between `elimDynRed` and `instDynRed`. -/
@@ -1268,16 +1246,6 @@ private theorem elimDynRed_wOpSamp_le_of_totalCost {ℓ : ℕ} {Pt : Type}
     (fig8ToSessOps K decT (instDynRed (pureOpLiftFig8 ℓ Pt C Dh encPt encT lam) idA idB R_ext)) qRun).trans ?_
   rwa [fig8ToSessOps_totalCost]
 
-section AutoVars
-variable {ℓ : ℕ} {Pt : Type} [BitCodec Pt]
-
-/-- `Fig8ROutBound` and `Fig8DFROutBound` coincide on every response of `(fig8SmCodecDF ℓ Pt).R`. -/
-theorem fig8ROutBound_iff_dfROutBound (w n q : ℕ) (r : (fig8SmCodecDF ℓ Pt).R.denote) :
-    Fig8ROutBound (ℓ := ℓ) (Pt := Pt) w n q r ↔ Fig8DFROutBound (ℓ := ℓ) (Pt := Pt) w n q r := by
-  rcases r with _ | (_ | _) <;> exact Iff.rfl
-
-end AutoVars
-
 section NatCodecAssembly
 
 variable {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
@@ -1293,117 +1261,6 @@ local notation "E_s" => sessPureExtCode ℓ Pt C K Dh encPt encT decT lam w
 local notation "EC_reOf" hWin:max qc:max => reSampEC (sReFn hWin) (sessBaseExtCodeC w (pos_of_ramWordWindow hWin) qc)
 local notation "LiftF8" => pureOpLiftFig8 ℓ Pt C Dh encPt encT lam
 local notation "lRC" hWin:max c:max => liftReC C K Dh encPt encT decT lam I (pos_of_ramWordWindow hWin) c
-
-omit [Inhabited Pt] [OracleRangeCodec W] in
-private theorem natCodecHolesRB_df_of_abstract_R_re (hWin : RAMWordWindow w) (hLawfulPt : LawfulBitCodec Pt)
-    (hPt : ∀ p : Pt, (BitCodec.encode p).length = ptBitsOf Pt) (hI : WireBij W I)
-    {n q tD tS FB HB dst xI xS xF Δ qFuel : ℕ} {Ans : AnsPred (J_reOf hWin)}
-    (qc : QueryCode sBase) {Q_in : (Fig8DFG Pt ℓ).Domain → Prop} (idA idB : IdentityKey)
-    (R_re : CostedReduction (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) (J_reOf hWin)
-      (Fig8DFG Pt ℓ) (fig8SmCodecDF ℓ Pt) (dynInTy .unit) .unit .bool .bool)
-    (Reach_dyn : ℕ → R_re.σ.denote → Prop)
-    (hGen : let BR := sessReSampWireBij ℓ Pt W C K Dh encPt encT decT lam I w (pos_of_ramWordWindow hWin) hI
-      @RedGenOK1 _ _ _ _ (J_reOf hWin) _ _ _ _ _ _ _ BR.domCodec BR.pairCodec 35 w RAMMacros.none
-        (aEnc ℓ Pt) Ans E_s (EC_reOf hWin qc) R_re)
-    (hQin : ∀ t, Q_in t → natFieldsFit w (fig8SmCodecDF ℓ Pt).Q (fig8SmCodecDF ℓ Pt).qenc t ∧ (BitCodec.encode t).length ≤ sessQueryMaxF8 ℓ n)
-    (hQMaxFit : Fits w (sessQueryMaxF8 ℓ n)) (htD : dfStepTD ℓ w n ≤ tD) (htS_min : 142 ≤ tS)
-    (htS : 0 < qFuel → dfStepTS ℓ w n q ≤ tS)
-    (hLayI : LayoutOK FB HB dst (compReq E_s (EC_reOf hWin qc) R_re.init))
-    (hLayS : LayoutOK FB HB dst (compReq E_s (EC_reOf hWin qc) R_re.handle))
-    (hLayF : LayoutOK FB HB dst (compReq E_s (EC_reOf hWin qc) R_re.finish))
-    (hHBq : sessQueryMaxF8 ℓ n + 4 ≤ HB) (hWidth : Fits w (Hmax HB Δ qFuel + tS))
-    (hΔI : tD + (35 * R_re.init.cost + xI) ≤ Δ) (hΔS : tD + (35 * R_re.handle.cost + xS) ≤ Δ)
-    (hΔF : tD + (35 * R_re.finish.cost + xF) ≤ Δ)
-    (hXInit : ∃ XI, CompXB Ans E_s (EC_reOf hWin qc) R_re.init XI ∧ XI (.cons ((idA, idB), ()) .nil) ≤ xI)
-    (hXStep : ∃ XS, CompXB Ans E_s (EC_reOf hWin qc) R_re.handle XS ∧
-      ∀ k tq s, k < qFuel → Q_in tq → Reach_dyn (k + 1) s → XS (.cons s (.cons ((fig8SmCodecDF ℓ Pt).qenc tq) .nil)) ≤ xS)
-    (hXFin : ∃ XF, CompXB Ans E_s (EC_reOf hWin qc) R_re.finish XF ∧
-      ∀ k s b, k ≤ qFuel → Reach_dyn k s → XF (.cons s (.cons b .nil)) ≤ xF)
-    (hFitsInit : compFitsW w (aEnc ℓ Pt) Ans R_re.init (.cons ((idA, idB), ()) .nil))
-    (hFitsStepFree : ∀ k tq s, k < qFuel → Q_in tq → Reach_dyn (k + 1) s →
-      compFitsW w (aEnc ℓ Pt) Ans R_re.handle (.cons s (.cons ((fig8SmCodecDF ℓ Pt).qenc tq) .nil)))
-    (hFitsFinFree : ∀ k s b, k ≤ qFuel → Reach_dyn k s → compFitsW w (aEnc ℓ Pt) Ans R_re.finish (.cons s (.cons b .nil)))
-    (hOutDF : ∀ k tq s, k < qFuel → Q_in tq → Reach_dyn (k + 1) s → ∀ v ∈ gsupp _ Ans
-        (wireEval R_re.handle (.cons s (.cons ((fig8SmCodecDF ℓ Pt).qenc tq) .nil))),
-        Fig8DFRMatch tq v.1 ∧ Fig8DFROutBound (ℓ := ℓ) (Pt := Pt) w n q v.1)
-    (hReachInit : ∀ v ∈ gsupp _ Ans (wireEval R_re.init (.cons ((idA, idB), ()) .nil)), Reach_dyn qFuel v.2)
-    (hReachStep : ∀ k s, k < qFuel → Reach_dyn (k + 1) s → ∀ tq, Q_in tq → ∀ v ∈ gsupp _ Ans
-        (wireEval R_re.handle (.cons s (.cons ((fig8SmCodecDF ℓ Pt).qenc tq) .nil))), Reach_dyn k v.2) :
-    let hw0 := pos_of_ramWordWindow hWin
-    let BR := sessReSampWireBij ℓ Pt W C K Dh encPt encT decT lam I w hw0 hI
-    let cc := dynFig8SmDFCodecCode (ℓ := ℓ) (Pt := Pt) w hw0 tD tS
-    @NatCodecHolesRB _ _ _ _ (J_reOf hWin) _ _ _ _ _ _ _ BR.domCodec BR.pairCodec
-      35 w RAMMacros.none (aEnc ℓ Pt) Ans Q_in E_s (EC_reOf hWin qc) R_re cc FB HB dst xI xS xF Δ
-      ((advWire ℓ Pt W (gameOf (Fig8DFG Pt ℓ)) ((defaultIdKey, defaultIdKey), ()) ()).withBridge (wireBridgeT (J_reOf hWin)))
-      Reach_dyn ((idA, idB), ()) qFuel := by
-  intro hw0 BR cc
-  let _ := BR.domCodec; let _ := BR.pairCodec
-  obtain ⟨XI, hXI, hbI⟩ := hXInit; obtain ⟨XS, hXS, hbS⟩ := hXStep; obtain ⟨XF, hXF, hbF⟩ := hXFin
-  have htD_ge : w + 2 ^ 19 ≤ tD := by dsimp only [dfStepTD, sessQueryMaxF8] at htD; omega
-  have hHB20 : 2 ^ 20 ≤ HB := by dsimp only [sessQueryMaxF8] at hHBq; omega
-  refine
-    { hw0 := hw0, extOK := sessInlineExtCode_extOKOn_false (compMFTbl ℓ Pt w) (by decide), gen := fun _ _ => hGen,
-      xInit := ⟨XI, hXI, hbI⟩, xStep := ⟨XS, hXS, fun k tq _ s hk htq _ hR => hbS k tq s hk htq hR⟩,
-      xFin := ⟨XF, hXF, fun k _ s b hk _ hR => hbF k s b hk hR⟩,
-      layInit := hLayI, layStep := hLayS, layFin := hLayF, width := hWidth,
-      ΔInit := hΔI, ΔStep := hΔS, ΔFin := hΔF, fitsInit := hFitsInit,
-      fitsStep := fun k tq _ s hk htq _ hR => hFitsStepFree k tq s hk htq hR,
-      fitsFin := fun k _ s b hk _ hR => hFitsFinFree k s b hk hR,
-      reachInit := hReachInit, reachStep := hReachStep,
-      desInit := ?_, desStep := ?_, desFin := ?_, serInit := ?_, serStep := ?_, serFin := ?_ }
-  · refine ⟨fun bs v => bs = BitCodec.encode v,
-      phaseDesCode_dynInUnit_desOK (spec := wireSpec (J_reOf hWin)) hw0 hWin.1 hPt RAMMacros.none
-        (compilePhase w E_s (EC_reOf hWin qc) (nativeRC E_s (EC_reOf hWin qc) R_re cc FB HB dst xI xS xF).init R_re.init)
-        1 HB tD htD_ge (blockAt_initN_des w E_s (EC_reOf hWin qc) R_re cc FB HB dst xI xS xF), rfl, ?_⟩
-    have hlen : (BitCodec.encode ((idA, idB), ())).length = 512 := by
-      rw [encode_prod_len, encode_prod_len, encode_idKey_length, encode_idKey_length, encode_unit_length]
-    have hpk := packBits_length_le hw0 (BitCodec.encode ((idA, idB), ())); rw [hlen] at hpk
-    have hdiv : 512 / w ≤ 8 := Nat.div_le_of_le_mul (by have := hWin.1; omega)
-    exact ⟨by unfold Fits; simp only [advWire, nativeWire, TransducerWireSpec.withBridge, hlen]
-              exact lt_of_lt_of_le (by decide : 512 < 2 ^ 64) (Nat.pow_le_pow_right (by decide) hWin.1),
-           by simp only [advWire, nativeWire, TransducerWireSpec.withBridge]; omega⟩
-  · refine ⟨fun bs vR => ∃ tq : (Fig8DFG Pt ℓ).Domain, Q_in tq ∧ bs = BitCodec.encode tq ∧ vR = (fig8SmCodecDF ℓ Pt).qenc tq,
-      fig8SmDFCodecCode_step_desOK_tight (spec := wireSpec (J_reOf hWin)) hw0 hPt RAMMacros.none
-        (compilePhase w E_s (EC_reOf hWin qc) (nativeRC E_s (EC_reOf hWin qc) R_re cc FB HB dst xI xS xF).step R_re.handle)
-        0 HB tD tS Q_in (fun tq htq => by
-          obtain ⟨hnf, hlen⟩ := hQin tq htq; have hm := Nat.mul_le_mul_left 67 hlen
-          dsimp only [dfStepTD] at htD
-          exact ⟨hnf, lt_of_le_of_lt hlen hQMaxFit, by omega⟩) (by omega)
-        (blockAt_stepN_des w E_s (EC_reOf hWin qc) R_re cc FB HB dst xI xS xF),
-      fun tq htq => by
-        obtain ⟨_, hlen⟩ := hQin tq htq; have hpk := packBits_length_le hw0 (BitCodec.encode tq)
-        refine ⟨⟨tq, htq, rfl, rfl⟩, ?_, ?_⟩
-        · unfold Fits; simp only [advWire, gameOf, nativeGameCodecR, nativeGameCodec, TransducerWireSpec.withBridge]
-          exact lt_of_le_of_lt hlen hQMaxFit
-        · simp only [advWire, gameOf, nativeGameCodecR, nativeGameCodec, TransducerWireSpec.withBridge]; omega⟩
-  · refine ⟨fun bs v => bs = BitCodec.encode v,
-      phaseDesCode_bool_desOK (spec := wireSpec (J_reOf hWin)) hw0 hPt RAMMacros.none
-        (compilePhase w E_s (EC_reOf hWin qc) (nativeRC E_s (EC_reOf hWin qc) R_re cc FB HB dst xI xS xF).fin R_re.finish)
-        0 HB tD (by omega) (blockAt_finN_des w E_s (EC_reOf hWin qc) R_re cc FB HB dst xI xS xF),
-      fun b => ⟨rfl, by
-        have hpk := packBits_length_le hw0 (BitCodec.encode b); rw [encode_bool_length] at hpk
-        have h2w : 2 ≤ 2 ^ w := Nat.le_trans (by decide : 2 ^ 1 ≤ 2 ^ 64) (Nat.pow_le_pow_right (by decide) hWin.1)
-        exact ⟨by unfold Fits; simp only [advWire, nativeWire, TransducerWireSpec.withBridge, encode_bool_length]; omega,
-               by simp only [advWire, nativeWire, TransducerWireSpec.withBridge]; omega⟩⟩⟩
-  · exact ⟨fun bs v => bs = BitCodec.encode v,
-      fig8SmSer_unit_serNatOKP (spec := wireSpec (J_reOf hWin)) (tS := tS) hw0 (by omega)
-        (blockAt_initN_ser w E_s (EC_reOf hWin qc) R_re cc FB HB dst xI xS xF
-          ((hGen.init hXI).1 [1] dst (1 + cc.desLen (dynInTy .unit) + 5))),
-      fun _ r _ => by cases r; rfl⟩
-  · intro k tq s hk htq hR
-    exact ⟨fun r => Fig8DFRMatch tq r ∧ Fig8DFROutBound (ℓ := ℓ) (Pt := Pt) w n q r,
-      fun bs r => bs = (fig8SmRTSer (ℓ := ℓ) (Pt := Pt) w).bits r,
-      fun v hv => hOutDF k tq s hk htq hR v hv,
-      fig8SmRSerCode_serNatOKP_outBound (spec := wireSpec (J_reOf hWin)) hw0 (fun _ h => h.2) (htS (by omega))
-        (blockAt_stepN_ser w E_s (EC_reOf hWin qc) R_re cc FB HB dst xI xS xF
-          ((hGen.handle hXS).1 [0, 1] dst (cc.desLen (fig8SmCodecDF ℓ Pt).Q + 5))),
-      fun _ v hv hbs => hbs ▸ fig8SmDFR_decR_eq_rdec hLawfulPt w tq v.1 (hOutDF k tq s hk htq hR v hv).1⟩
-  · intro _ _ _ _ _
-    exact ⟨fun _ => True, fun bs v => bs = BitCodec.encode v, fun _ _ => trivial,
-      fig8SmSer_bool_serNatOKP (spec := wireSpec (J_reOf hWin)) (tS := tS) hw0 htS_min
-        (blockAt_finN_ser w E_s (EC_reOf hWin qc) R_re cc FB HB dst xI xS xF
-          ((hGen.finish hXF).1 [0, 1] dst (cc.desLen .bool + 5))),
-      fun _ v _ hbs => hbs ▸ nativeWire_decodeOut_eq lawfulBitCodec_bool false v⟩
 
 omit [Inhabited Pt] [OracleRangeCodec W] in
 private theorem elimDynRed_dfSimPkg_to_natCodecHolesRB_with_outMatch (hWin : RAMWordWindow w)
@@ -1463,9 +1320,12 @@ private theorem elimDynRed_dfSimPkg_to_natCodecHolesRB_with_outMatch (hWin : RAM
       (∀ k s b, k ≤ qFuel → Reach_dyn k s → compFitsW w (aEnc ℓ Pt) Ans R_re.finish (.cons s (.cons b .nil))) := by
   subst hInst; intro hw0 BR R_re _cc
   have hw9 : 9 ≤ w := by have := hWin.1; omega
-  obtain ⟨hWI, hFI, hXI_le, _, hcI⟩ := liftReC_elimDynComp_transfers C K Dh encPt encT decT lam I hw0 hWin Ans hfin qc idA idB R_ext.init hNo.1
-  obtain ⟨hWH, hFH, hXH_le, _, hcH⟩ := liftReC_elimDynComp_transfers C K Dh encPt encT decT lam I hw0 hWin Ans hfin qc idA idB R_ext.handle hNo.2.1
-  obtain ⟨_, hFF, hXF_le, _, hcF⟩ := liftReC_elimDynComp_transfers C K Dh encPt encT decT lam I hw0 hWin Ans hfin qc idA idB R_ext.finish hNo.2.2
+  obtain ⟨hWI, hFI, hXI_le, _, hcI⟩ :=
+    liftReC_elimDynComp_transfers C K Dh encPt encT decT lam I hw0 hWin Ans hfin qc idA idB R_ext.init hNo.1
+  obtain ⟨hWH, hFH, hXH_le, _, hcH⟩ :=
+    liftReC_elimDynComp_transfers C K Dh encPt encT decT lam I hw0 hWin Ans hfin qc idA idB R_ext.handle hNo.2.1
+  obtain ⟨_, hFF, hXF_le, _, hcF⟩ :=
+    liftReC_elimDynComp_transfers C K Dh encPt encT decT lam I hw0 hWin Ans hfin qc idA idB R_ext.finish hNo.2.2
   obtain ⟨hLayI, hLayS, hLayF, hHBq⟩ := hLay
   obtain ⟨hΔI, hΔS, hΔF⟩ := hΔOfCosts hcI hcH hcF
   obtain ⟨hPhI', hPhH', hPhF'⟩ := hPh
@@ -1479,16 +1339,18 @@ private theorem elimDynRed_dfSimPkg_to_natCodecHolesRB_with_outMatch (hWin : RAM
       ((wireEval_wrapInit idA idB _).trans (by rw [hWI (.cons () .nil)]))
   have hWireHdl : ∀ (s₀ : R_ext.σ.denote) (qv : (fig8SmCodecDF ℓ Pt).Q.denote),
       wireEval R_re.handle (.cons (s₀, (idA, idB)) (.cons qv .nil) : Env [R_re.σ, (fig8SmCodecDF ℓ Pt).Q]) =
-        (wireEval c_id_hdl (.cons s₀ (.cons qv .nil)) >>= fun v => pure (v.1, (v.2, (idA, idB)))) := fun s₀ qv =>
-    (congrArg (fun c => wireEval c (Env.cons (t := Ty.prod R_ext.σ (IdsT ℓ Pt)) (s₀, (idA, idB))
-      (Env.cons (t := (fig8SmCodecDF ℓ Pt).Q) qv .nil))) hPhH').trans
-      ((wireEval_wrapHdl idA idB _ s₀ qv).trans (by rw [hWH (.cons s₀ (.cons qv .nil))]))
+        (wireEval c_id_hdl (.cons s₀ (.cons qv .nil)) >>= fun v => pure (v.1, (v.2, (idA, idB)))) :=
+    fun s₀ qv =>
+      (congrArg (fun c => wireEval c (Env.cons (t := Ty.prod R_ext.σ (IdsT ℓ Pt)) (s₀, (idA, idB))
+        (Env.cons (t := (fig8SmCodecDF ℓ Pt).Q) qv .nil))) hPhH').trans
+        ((wireEval_wrapHdl idA idB _ s₀ qv).trans (by rw [hWH (.cons s₀ (.cons qv .nil))]))
   have hOutDF : ∀ k tq s, k < qFuel → Q_in tq → Reach_dyn (k + 1) s → ∀ v ∈ gsupp (J_reOf hWin) Ans
       (wireEval R_re.handle (.cons s (.cons ((fig8SmCodecDF ℓ Pt).qenc tq) .nil))),
       Fig8DFRMatch tq v.1 ∧ Fig8DFROutBound (ℓ := ℓ) (Pt := Pt) w n q v.1 := by
     rintro k tq ⟨s₀, _⟩ hk htq ⟨hs₀, rfl⟩ v hv
     rw [hWireHdl s₀] at hv; obtain ⟨w₀, hw₀, hvEq⟩ := mem_gsupp_bind hv; cases mem_gsupp_pure hvEq
-    have hm := pkg.outMatch k tq s₀ hk htq hs₀ (pkg.reachVal (k + 1) s₀ (by omega) hs₀) (pkg.qinVal tq htq) w₀ hw₀
+    have hm := pkg.outMatch k tq s₀ hk htq hs₀
+      (pkg.reachVal (k + 1) s₀ (by omega) hs₀) (pkg.qinVal tq htq) w₀ hw₀
     exact ⟨hm.1, hm.2.1⟩
   have hFitsInit : compFitsW w (aEnc ℓ Pt) Ans R_init (.cons ((idA, idB), ()) .nil) :=
     hPhI'.symm ▸ compFitsW_wrapInit hw9 Ans idA idB _ (hFI (.cons () .nil) pkg.fitsInit) fun v hv => by
@@ -1499,65 +1361,107 @@ private theorem elimDynRed_dfSimPkg_to_natCodecHolesRB_with_outMatch (hWin : RAM
     let qv := (fig8SmCodecDF ℓ Pt).qenc tq
     have hsVal := pkg.reachVal (k + 1) s₀ (by omega) hs₀; have hqVal := pkg.qinVal tq htq
     have hIdFits := pkg.fitsStep k tq s₀ hk htq hs₀ hsVal hqVal
-    exact hPhH'.symm ▸ compFitsW_wrapHdl hw9 Ans idA idB _ s₀ qv hsVal hqVal (hFH (.cons s₀ (.cons qv .nil)) hIdFits) fun v hv => by
-      rw [hWH (.cons s₀ (.cons qv .nil))] at hv
-      exact compFitsW_val w (aEnc ℓ Pt) Ans c_id_hdl (.cons s₀ (.cons qv .nil)) ⟨hsVal, hqVal, trivial⟩ hIdFits v hv
-  have hFitsFinFree : ∀ k s b, k ≤ qFuel → Reach_dyn k s → compFitsW w (aEnc ℓ Pt) Ans R_fin (.cons s (.cons b .nil)) := by
+    exact hPhH'.symm ▸ compFitsW_wrapHdl hw9 Ans idA idB _ s₀ qv hsVal hqVal
+      (hFH (.cons s₀ (.cons qv .nil)) hIdFits) fun v hv => by
+        rw [hWH (.cons s₀ (.cons qv .nil))] at hv
+        exact compFitsW_val w (aEnc ℓ Pt) Ans c_id_hdl (.cons s₀ (.cons qv .nil))
+          ⟨hsVal, hqVal, trivial⟩ hIdFits v hv
+  have hFitsFinFree : ∀ k s b, k ≤ qFuel → Reach_dyn k s →
+      compFitsW w (aEnc ℓ Pt) Ans R_fin (.cons s (.cons b .nil)) := by
     rintro k ⟨s₀, _⟩ b hk ⟨hs₀, rfl⟩
     have hsVal := pkg.reachVal k s₀ hk hs₀
-    exact hPhF'.symm ▸ compFitsW_wrapFin hw9 Ans idA idB _ s₀ b hsVal (hFF (.cons s₀ (.cons b .nil)) (pkg.fitsFin k s₀ b hk hs₀ hsVal))
-  obtain ⟨XI_id, hXI_id, hbI_id⟩ := pkg.xInit; obtain ⟨XS_id, hXS_id, hbS_id⟩ := pkg.xStep; obtain ⟨XF_id, hXF_id, hbF_id⟩ := pkg.xFin
-  have hXInitEx : ∃ XI, CompXB Ans E_s (EC_reOf hWin qc) R_re.init XI ∧ XI (.cons ((idA, idB), ()) .nil) ≤ xI :=
-    ⟨exactX Ans E_s (EC_reOf hWin qc) R_re.init, compXB_exactX Ans E_s (EC_reOf hWin qc) hfin R_re.init,
-      (le_of_eq_of_le (congrArg (fun c => exactX Ans E_s (EC_reOf hWin qc) c (Env.cons (t := dynInTy .unit) ((idA, idB), ()) .nil)) hPhI')
+    exact hPhF'.symm ▸ compFitsW_wrapFin hw9 Ans idA idB _ s₀ b hsVal
+      (hFF (.cons s₀ (.cons b .nil)) (pkg.fitsFin k s₀ b hk hs₀ hsVal))
+  obtain ⟨XI_id, hXI_id, hbI_id⟩ := pkg.xInit
+  obtain ⟨XS_id, hXS_id, hbS_id⟩ := pkg.xStep
+  obtain ⟨XF_id, hXF_id, hbF_id⟩ := pkg.xFin
+  have hXInitEx : ∃ XI, CompXB Ans E_s (EC_reOf hWin qc) R_re.init XI ∧
+      XI (.cons ((idA, idB), ()) .nil) ≤ xI :=
+    ⟨exactX Ans E_s (EC_reOf hWin qc) R_re.init,
+      compXB_exactX Ans E_s (EC_reOf hWin qc) hfin R_re.init,
+      (le_of_eq_of_le (congrArg (fun c => exactX Ans E_s (EC_reOf hWin qc) c
+          (Env.cons (t := dynInTy .unit) ((idA, idB), ()) .nil)) hPhI')
         ((exactX_wrapInit_le Ans E_s (EC_reOf hWin qc) idA idB _).trans (hXI_le (.cons () .nil)))).trans
         ((exactX_le_of_compXB hXI_id _).trans hbI_id)⟩
   have hXStepEx : ∃ XS, CompXB Ans E_s (EC_reOf hWin qc) R_re.handle XS ∧
-      ∀ k tq s, k < qFuel → Q_in tq → Reach_dyn (k + 1) s → XS (.cons s (.cons ((fig8SmCodecDF ℓ Pt).qenc tq) .nil)) ≤ xS := by
-    refine ⟨exactX Ans E_s (EC_reOf hWin qc) R_re.handle, compXB_exactX Ans E_s (EC_reOf hWin qc) hfin R_re.handle, ?_⟩
+      ∀ k tq s, k < qFuel → Q_in tq → Reach_dyn (k + 1) s →
+        XS (.cons s (.cons ((fig8SmCodecDF ℓ Pt).qenc tq) .nil)) ≤ xS := by
+    refine ⟨exactX Ans E_s (EC_reOf hWin qc) R_re.handle,
+      compXB_exactX Ans E_s (EC_reOf hWin qc) hfin R_re.handle, ?_⟩
     rintro k tq ⟨s₀, _⟩ hk htq ⟨hs₀, rfl⟩; let qv := (fig8SmCodecDF ℓ Pt).qenc tq
     exact (le_of_eq_of_le (congrArg (fun c => exactX Ans E_s (EC_reOf hWin qc) c
-        (Env.cons (t := Ty.prod R_ext.σ (IdsT ℓ Pt)) (s₀, (idA, idB)) (Env.cons (t := (fig8SmCodecDF ℓ Pt).Q) qv .nil))) hPhH')
-      ((exactX_wrapHdl_le Ans E_s (EC_reOf hWin qc) idA idB _ s₀ qv).trans (hXH_le (.cons s₀ (.cons qv .nil))))).trans
-      ((exactX_le_of_compXB hXS_id _).trans (hbS_id k tq s₀ hk htq hs₀ (pkg.reachVal (k + 1) s₀ (by omega) hs₀) (pkg.qinVal tq htq)))
+        (Env.cons (t := Ty.prod R_ext.σ (IdsT ℓ Pt)) (s₀, (idA, idB))
+          (Env.cons (t := (fig8SmCodecDF ℓ Pt).Q) qv .nil))) hPhH')
+      ((exactX_wrapHdl_le Ans E_s (EC_reOf hWin qc) idA idB _ s₀ qv).trans
+        (hXH_le (.cons s₀ (.cons qv .nil))))).trans
+      ((exactX_le_of_compXB hXS_id _).trans
+        (hbS_id k tq s₀ hk htq hs₀ (pkg.reachVal (k + 1) s₀ (by omega) hs₀) (pkg.qinVal tq htq)))
   have hXFinEx : ∃ XF, CompXB Ans E_s (EC_reOf hWin qc) R_re.finish XF ∧
       ∀ k s b, k ≤ qFuel → Reach_dyn k s → XF (.cons s (.cons b .nil)) ≤ xF := by
-    refine ⟨exactX Ans E_s (EC_reOf hWin qc) R_re.finish, compXB_exactX Ans E_s (EC_reOf hWin qc) hfin R_re.finish, ?_⟩
+    refine ⟨exactX Ans E_s (EC_reOf hWin qc) R_re.finish,
+      compXB_exactX Ans E_s (EC_reOf hWin qc) hfin R_re.finish, ?_⟩
     rintro k ⟨s₀, _⟩ b hk ⟨hs₀, rfl⟩
     exact (le_of_eq_of_le (congrArg (fun c => exactX Ans E_s (EC_reOf hWin qc) c
-        (Env.cons (t := Ty.prod R_ext.σ (IdsT ℓ Pt)) (s₀, (idA, idB)) (Env.cons (t := .bool) b .nil))) hPhF')
-      ((exactX_wrapFin_le Ans E_s (EC_reOf hWin qc) idA idB _ s₀ b).trans (hXF_le (.cons s₀ (.cons b .nil))))).trans
+        (Env.cons (t := Ty.prod R_ext.σ (IdsT ℓ Pt)) (s₀, (idA, idB))
+          (Env.cons (t := .bool) b .nil))) hPhF')
+      ((exactX_wrapFin_le Ans E_s (EC_reOf hWin qc) idA idB _ s₀ b).trans
+        (hXF_le (.cons s₀ (.cons b .nil))))).trans
       ((exactX_le_of_compXB hXF_id _).trans (hbF_id k s₀ b hk hs₀ (pkg.reachVal k s₀ hk hs₀)))
   exact ⟨Reach_dyn,
     natCodecHolesRB_df_of_abstract_R_re hWin hLawfulPt hPt hI qc idA idB R_re Reach_dyn hGen
       hQin hQMaxFit htD htS_min htS hLayI hLayS hLayF hHBq hWidth hΔI hΔS hΔF
       hXInitEx hXStepEx hXFinEx hFitsInit hFitsStepFree hFitsFinFree hOutDF
-      (fun v hv => by rw [hWireInit] at hv; obtain ⟨w₀, hw₀, hvEq⟩ := mem_gsupp_bind hv; cases mem_gsupp_pure hvEq; exact ⟨pkg.reachInit w₀ hw₀, rfl⟩)
+      (fun v hv => by
+        rw [hWireInit] at hv; obtain ⟨w₀, hw₀, hvEq⟩ := mem_gsupp_bind hv
+        cases mem_gsupp_pure hvEq; exact ⟨pkg.reachInit w₀ hw₀, rfl⟩)
       (by rintro k ⟨s₀, _⟩ hk ⟨hs₀, rfl⟩ tq htq v hv
-          rw [hWireHdl s₀] at hv; obtain ⟨w₀, hw₀, hvEq⟩ := mem_gsupp_bind hv; cases mem_gsupp_pure hvEq
-          exact ⟨pkg.reachStep k s₀ hk hs₀ tq htq w₀ hw₀, rfl⟩),
-    fun k tq s hk htq hR v hv => let ⟨hm, hob⟩ := hOutDF k tq s hk htq hR v hv; ⟨hm, (fig8ROutBound_iff_dfROutBound w n q v.1).mpr hob⟩,
+          rw [hWireHdl s₀] at hv; obtain ⟨w₀, hw₀, hvEq⟩ := mem_gsupp_bind hv
+          cases mem_gsupp_pure hvEq; exact ⟨pkg.reachStep k s₀ hk hs₀ tq htq w₀ hw₀, rfl⟩),
+    fun k tq s hk htq hR v hv =>
+      let ⟨hm, hob⟩ := hOutDF k tq s hk htq hR v hv
+      ⟨hm, (fig8DFROutBound_iff_fig8ROutBound v.1).mp hob⟩,
     hXStepEx, hXFinEx, hFitsStepFree, hFitsFinFree⟩
 
 end NatCodecAssembly
 
 /-! ## §5. Standalone `LayoutOK`, `outerDFDelta` Budgets, Query Bounds, & 6-Tuple `NatCodecHolesRB` (`#56` & `#59`) -/
 
+set_option quotPrecheck false in
+local notation "FsRedT" ℓV:max PtV:max CV:max DhV:max encPtV:max encTV:max lamV:max rInV:max =>
+  CostedReduction (atomicFig8Ops ℓV PtV CV DhV encPtV encTV lamV)
+    (withAtomicSmp (fsaeadHeaderIface ℓV PtV)) (Fig8DFG PtV ℓV) (fig8SmCodecDF ℓV PtV) rInV .unit .bool .bool
+set_option quotPrecheck false in
+local notation "FsExtRedT" ℓV:max PtV:max CV:max DhV:max encPtV:max encTV:max lamV:max =>
+  CostedReduction (dynExtOps (atomicFig8Ops ℓV PtV CV DhV encPtV encTV lamV))
+    (withAtomicSmp (fsaeadHeaderIface ℓV PtV)) (Fig8DFG PtV ℓV) (fig8SmCodecDF ℓV PtV) .unit .unit .bool .bool
+set_option quotPrecheck false in
+local notation "FsQC" ℓV:max wV:max nV:max qV:max PtV:max CV:max KV:max DhV:max encPtV:max encTV:max decTV:max lamV:max hw0V:max =>
+  fsSessQueryCode_opCap (ℓ := ℓV) (Pt := PtV) (C := CV) (K := KV) (Dh := DhV) (encPt := encPtV)
+    (encT := encTV) (decT := decTV) (lam := lamV) wV hw0V (sessOpAnsCap ℓV) (fsAnsCap ℓV qV nV) fsCapNat
+set_option quotPrecheck false in
+local notation "FsAns" ℓV:max wV:max nV:max qV:max PtV:max CV:max KV:max DhV:max encPtV:max encTV:max decTV:max lamV:max =>
+  fsChalAnsA_opCap (ℓ := ℓV) (Pt := PtV) (C := CV) (K := KV) (Dh := DhV) (encPt := encPtV)
+    (encT := encTV) (decT := decTV) (lam := lamV) wV (sessOpAnsCap ℓV) (fsAnsCap ℓV qV nV) fsCapNat
+set_option quotPrecheck false in
+local notation "FsReFn" ℓV:max wV:max PtV:max CV:max KV:max DhV:max encPtV:max encTV:max decTV:max lamV:max hw0V:max =>
+  sessReSampFn ℓV PtV (FsG PtV ℓV) CV KV DhV encPtV encTV decTV lamV (fsaeadHeaderIface ℓV PtV) wV hw0V
+set_option quotPrecheck false in
+local notation "FsLRC" CV:max KV:max DhV:max encPtV:max encTV:max decTV:max lamV:max ℓV:max PtV:max hw0V:max cV:max =>
+  liftReC CV KV DhV encPtV encTV decTV lamV (fsaeadHeaderIface ℓV PtV) hw0V cV
+
 private theorem outerFs_hLay_closed {ℓ w n q : ℕ} {Pt : Type} [BitCodec Pt]
     [DecidableEq Pt] [Zero Pt] [SampleableType Pt] (hWin : RAMWordWindow w) (hLaw : LawfulBitCodec Pt)
     (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
     (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt)
-    (R_ext : CostedReduction (dynExtOps (atomicFig8Ops ℓ Pt C Dh encPt encT lam))
-      (withAtomicSmp (fsaeadHeaderIface ℓ Pt)) (Fig8DFG Pt ℓ) (fig8SmCodecDF ℓ Pt) .unit .unit .bool .bool)
+    (R_ext : FsExtRedT ℓ Pt C Dh encPt encT lam)
     (hNo : noLIdsC R_ext.init = true ∧ noLIdsC R_ext.handle = true ∧ noLIdsC R_ext.finish = true)
-    (R_def : CostedReduction (atomicFig8Ops ℓ Pt C Dh encPt encT lam)
-      (withAtomicSmp (fsaeadHeaderIface ℓ Pt)) (Fig8DFG Pt ℓ) (fig8SmCodecDF ℓ Pt) .unit .unit .bool .bool)
+    (R_def : FsRedT ℓ Pt C Dh encPt encT lam .unit)
     (hInstDef : instDynRed (pureOpLiftFig8 ℓ Pt C Dh encPt encT lam) defaultIdKey defaultIdKey R_ext = R_def)
-    (hSrcDef : compNodes R_def.init ≤ fig8SrcNodes ∧ compNodes R_def.handle ≤ fig8SrcNodes ∧ compNodes R_def.finish ≤ fig8SrcNodes) :
+    (hSrcDef : compNodes R_def.init ≤ fig8SrcNodes ∧
+      compNodes R_def.handle ≤ fig8SrcNodes ∧ compNodes R_def.finish ≤ fig8SrcNodes) :
     let hw0 := pos_of_ramWordWindow hWin
-    let qcFs := fsSessQueryCode_opCap (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-      (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) w hw0 (sessOpAnsCap ℓ) (fsAnsCap ℓ q n) fsCapNat
-    let f := sessReSampFn ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) w hw0
+    let qcFs := FsQC ℓ w n q Pt C K Dh encPt encT decT lam hw0
+    let f := FsReFn ℓ w Pt C K Dh encPt encT decT lam hw0
     let E_sess := sessPureExtCode ℓ Pt C K Dh encPt encT decT lam w
     let EC_re := reSampEC f (sessBaseExtCodeC w hw0 qcFs)
     let R_re := reSampR f (liftSessBaseRed ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt)
@@ -1568,37 +1472,40 @@ private theorem outerFs_hLay_closed {ℓ w n q : ℕ} {Pt : Type} [BitCodec Pt]
     sessQueryMaxF8 ℓ n + 4 ≤ outerHB ℓ n := by
   intro hw0 qcFs f E_sess EC_re R_re
   let Ans : AnsPred (reSampI (sessBaseIface ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt)) f) :=
-    fsChalAnsA_opCap (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (decT := decT) (lam := lam) w (sessOpAnsCap ℓ) (fsAnsCap ℓ q n) fsCapNat
+    FsAns ℓ w n q Pt C K Dh encPt encT decT lam
   have hfin : GsuppFiniteAll _ Ans :=
     fs_gsuppFiniteAll_opCap (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam) (w := w) (capNat := fsCapNat) (capMax := outerPrimCap ℓ)
       hLaw (sessOpAnsCap_le_primCap ℓ) (fsAnsCap ℓ q n) f
-  obtain ⟨_, _, _, hNI, _⟩ := liftReC_elimDynComp_transfers C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) hw0 hWin Ans hfin qcFs defaultIdKey defaultIdKey R_ext.init hNo.1
-  obtain ⟨_, _, _, hNH, _⟩ := liftReC_elimDynComp_transfers C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) hw0 hWin Ans hfin qcFs defaultIdKey defaultIdKey R_ext.handle hNo.2.1
-  obtain ⟨_, _, _, hNF, _⟩ := liftReC_elimDynComp_transfers C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) hw0 hWin Ans hfin qcFs defaultIdKey defaultIdKey R_ext.finish hNo.2.2
-  exact elimDynRed_outerHLay_gen (K := K) (decT := decT) (n := n) hWin qcFs (fsOpCap_queryR hw0 (by decide)) R_ext R_def hInstDef hNI hNH hNF hSrcDef
+  obtain ⟨_, _, _, hNI, _⟩ :=
+    liftReC_elimDynComp_transfers C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) hw0 hWin Ans hfin qcFs defaultIdKey defaultIdKey R_ext.init hNo.1
+  obtain ⟨_, _, _, hNH, _⟩ :=
+    liftReC_elimDynComp_transfers C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) hw0 hWin Ans hfin qcFs defaultIdKey defaultIdKey R_ext.handle hNo.2.1
+  obtain ⟨_, _, _, hNF, _⟩ :=
+    liftReC_elimDynComp_transfers C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) hw0 hWin Ans hfin qcFs defaultIdKey defaultIdKey R_ext.finish hNo.2.2
+  exact elimDynRed_outerHLay_gen (K := K) (decT := decT) (n := n) hWin qcFs (fsOpCap_queryR hw0 (by decide))
+    R_ext R_def hInstDef hNI hNH hNF hSrcDef
 
 private theorem handle_cost_le_of_totalCost_cap {ℓ q qep_c : ℕ} {Pt : Type}
     [DecidableEq Pt] [Zero Pt] [SampleableType Pt] {C : Crypto} {Dh : DHFun (BitVec 256) Pt}
     {encPt : Pt → Bytes} {encT : Pt → PublicKey} {lam : Pt}
     (hq1 : 1 ≤ q) (hq192 : q < 2 ^ 192) (hqep : qep_c ≤ q + 4)
-    (R₀ : CostedReduction (atomicFig8Ops ℓ Pt C Dh encPt encT lam)
-      (withAtomicSmp (fsaeadHeaderIface ℓ Pt)) (Fig8DFG Pt ℓ) (fig8SmCodecDF ℓ Pt) .unit .unit .bool .bool)
+    (R₀ : FsRedT ℓ Pt C Dh encPt encT lam .unit)
     (hTot : R₀.totalCost q ≤ ratchetCostBudgetN q (qep_c + 1)) : R₀.handle.cost ≤ 206381056 * (q + 2) := by
-  have h5 : 5 ≤ 2 ^ 192 := Nat.le_trans (by decide : 5 ≤ 2 ^ 3) (Nat.pow_le_pow_right (by decide) (by omega))
-  have hlog : Nat.log 2 (qep_c + 1) < 193 := Nat.log_lt_of_lt_pow (by omega) (by rw [pow_succ]; omega)
+  have h5 : 5 ≤ 2 ^ 192 := Nat.le_trans (by decide : 5 ≤ 2 ^ 3) (Nat.pow_le_pow_right (by decide) (by bound_solve))
+  have hlog : Nat.log 2 (qep_c + 1) < 193 := Nat.log_lt_of_lt_pow (by bound_solve) (by rw [pow_succ]; bound_solve)
   have hb : maxForwardJumps + (Nat.log 2 (qep_c + 1) + 1) ≤ 25193 := by
-    have : maxForwardJumps = 25000 := rfl; omega
+    have : maxForwardJumps = 25000 := rfl; bound_solve
   have hBdg : ratchetCostBudgetN q (qep_c + 1) ≤ q * (206381056 * (q + 2)) := by
     unfold ratchetCostBudgetN; rw [Nat.mul_assoc]
-    exact (Nat.mul_le_mul_left (2 ^ 12) (Nat.mul_le_mul (by nlinarith : (q + 1) ^ 2 ≤ q * (2 * (q + 2))) hb)).trans_eq (by ring)
+    exact (Nat.mul_le_mul_left (2 ^ 12)
+      (Nat.mul_le_mul (by nlinarith : (q + 1) ^ 2 ≤ q * (2 * (q + 2))) hb)).trans_eq (by ring)
   have hStep : R₀.handle.cost ≤ max (withAtomicSmp (fsaeadHeaderIface ℓ Pt)).uCost
       (R₀.handle.cost + (fig8SmCodecDF ℓ Pt).codecCost) := (Nat.le_add_right _ _).trans (le_max_right _ _)
   have hqHdl : q * R₀.handle.cost ≤ q * (206381056 * (q + 2)) := by
     have hm := Nat.mul_le_mul_left q hStep; unfold CostedReduction.totalCost at hTot
-    exact (hm.trans (by omega)).trans (hTot.trans hBdg)
-  exact Nat.le_of_mul_le_mul_left hqHdl (by omega)
+    exact (hm.trans (by bound_solve)).trans (hTot.trans hBdg)
+  exact Nat.le_of_mul_le_mul_left hqHdl (by bound_solve)
 
 private theorem ite_red_handle_cost {S : Sig} {O : Ops S} {ιT : Type} {T : OracleSpec ιT}
     {I : Iface S T} {ιS : Type} {Src : OracleSpec ιS} {Cd : GameCodec S Src}
@@ -1614,8 +1521,7 @@ private theorem clamped_fs_handle_cost_le_gen {ℓ w n qep q : ℕ} {Pt : Type} 
     (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt)
     (hq1 : 1 ≤ q)
     (sel : CryptoVerification.E2E.SessionCostedReductions Pt ℓ C K idA idB Dh encPt encT decT lam →
-      CostedReduction (atomicFig8Ops ℓ Pt C Dh encPt encT lam) (withAtomicSmp (fsaeadHeaderIface ℓ Pt))
-        (Fig8DFG Pt ℓ) (fig8SmCodecDF ℓ Pt) .unit .unit .bool .bool)
+      FsRedT ℓ Pt C Dh encPt encT lam .unit)
     (P : Prop) [Decidable P]
     (hLe : ∀ qep', qep' ≤ q + 4 → (qep' = qep ∨ (qep' = q + 4 ∧ P)) →
       (sel (v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep' q)).totalCost q ≤
@@ -1631,35 +1537,34 @@ private theorem clamped_fs_handle_cost_le_gen {ℓ w n qep q : ℕ} {Pt : Type} 
   · rw [hGt (Nat.lt_of_not_ge hqep), ite_red_handle_cost]; split_ifs with hc
     · have hClEq : v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam (q + 4) q =
           v1SessionRedsHaltedRaw (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam (q + 4) q := by
-        rw [v1SessionRedsHaltedClamped_eq, clampSessionCostedReductionFamily_of_le ℓ _ C K idA idB Dh encPt encT decT lam le_rfl]
-      rw [← hClEq]; exact handle_cost_le_of_totalCost_cap hq1 hq192 le_rfl _ (hLe (q + 4) le_rfl (.inr ⟨rfl, hc⟩))
-    · change 5 ≤ 206381056 * (q + 2); omega
+        rw [v1SessionRedsHaltedClamped_eq,
+          clampSessionCostedReductionFamily_of_le ℓ _ C K idA idB Dh encPt encT decT lam le_rfl]
+      rw [← hClEq]
+      exact handle_cost_le_of_totalCost_cap hq1 hq192 le_rfl _ (hLe (q + 4) le_rfl (.inr ⟨rfl, hc⟩))
+    · change 5 ≤ 206381056 * (q + 2); bound_solve
 
 private theorem outerFs_dyn_delta_of_id_costs {ℓ w n q : ℕ} {Pt : Type} [BitCodec Pt]
     [DecidableEq Pt] [Zero Pt] [SampleableType Pt] (hWin : RAMWordWindow w)
     (C : Crypto) (K : MlKem) (idA idB : IdentityKey) (Dh : DHFun (BitVec 256) Pt)
     (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt)
-    (R_ext : CostedReduction (dynExtOps (atomicFig8Ops ℓ Pt C Dh encPt encT lam))
-      (withAtomicSmp (fsaeadHeaderIface ℓ Pt)) (Fig8DFG Pt ℓ) (fig8SmCodecDF ℓ Pt) .unit .unit .bool .bool)
-    (R_id : CostedReduction (atomicFig8Ops ℓ Pt C Dh encPt encT lam)
-      (withAtomicSmp (fsaeadHeaderIface ℓ Pt)) (Fig8DFG Pt ℓ) (fig8SmCodecDF ℓ Pt) .unit .unit .bool .bool)
+    (R_ext : FsExtRedT ℓ Pt C Dh encPt encT lam) (R_id : FsRedT ℓ Pt C Dh encPt encT lam .unit)
     (hInst : instDynRed (pureOpLiftFig8 ℓ Pt C Dh encPt encT lam) idA idB R_ext = R_id)
     (hIdHCost : OuterDFHCost hWin q (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) R_id)
     (hIdHdlSrc : R_id.handle.cost ≤ 206381056 * (q + 2))
-    (hcI : (liftReC C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) (pos_of_ramWordWindow hWin)
+    (hcI : (FsLRC C K Dh encPt encT decT lam ℓ Pt (pos_of_ramWordWindow hWin)
         (elimDynComp (pureOpLiftFig8 ℓ Pt C Dh encPt encT lam) R_ext.init)).cost ≤
-      (liftReC C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) (pos_of_ramWordWindow hWin)
+      (FsLRC C K Dh encPt encT decT lam ℓ Pt (pos_of_ramWordWindow hWin)
         (instDynComp (pureOpLiftFig8 ℓ Pt C Dh encPt encT lam) idA idB R_ext.init)).cost)
-    (hcH : (liftReC C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) (pos_of_ramWordWindow hWin)
+    (hcH : (FsLRC C K Dh encPt encT decT lam ℓ Pt (pos_of_ramWordWindow hWin)
         (elimDynComp (pureOpLiftFig8 ℓ Pt C Dh encPt encT lam) R_ext.handle)).cost ≤
-      (liftReC C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) (pos_of_ramWordWindow hWin)
+      (FsLRC C K Dh encPt encT decT lam ℓ Pt (pos_of_ramWordWindow hWin)
         (instDynComp (pureOpLiftFig8 ℓ Pt C Dh encPt encT lam) idA idB R_ext.handle)).cost)
-    (hcF : (liftReC C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) (pos_of_ramWordWindow hWin)
+    (hcF : (FsLRC C K Dh encPt encT decT lam ℓ Pt (pos_of_ramWordWindow hWin)
         (elimDynComp (pureOpLiftFig8 ℓ Pt C Dh encPt encT lam) R_ext.finish)).cost ≤
-      (liftReC C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) (pos_of_ramWordWindow hWin)
+      (FsLRC C K Dh encPt encT decT lam ℓ Pt (pos_of_ramWordWindow hWin)
         (instDynComp (pureOpLiftFig8 ℓ Pt C Dh encPt encT lam) idA idB R_ext.finish)).cost) :
     let hw0 := pos_of_ramWordWindow hWin
-    let f := sessReSampFn ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) w hw0
+    let f := FsReFn ℓ w Pt C K Dh encPt encT decT lam hw0
     let R_re := reSampR f (liftSessBaseRed ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt)
       (fig8ToSessOps K decT (elimDynRed (pureOpLiftFig8 ℓ Pt C Dh encPt encT lam) R_ext)))
     outerDFTD ℓ n + (35 * R_re.init.cost + outerDFXI ℓ q) ≤ outerDFDelta ℓ n q ∧
@@ -1680,24 +1585,33 @@ private theorem outerFs_dyn_delta_of_id_costs {ℓ w n q : ℕ} {Pt : Type} [Bit
     simp only [inlOpsC_cost] at e2; dsimp only [reSampR]; rw [cost_reSampC]
     exact (dropSamplePtC_cost _ _).trans_le (e2.trans (Nat.mul_le_mul_left 20 hIdHdlSrc))
   obtain ⟨hBI0, _, hBF0⟩ := hIdHCost
-  obtain ⟨hIdI, hIdH, hIdF⟩ := reSampR_fig8DF_phases_eq_gen (I := fsaeadHeaderIface ℓ Pt) (K := K) (decT := decT) hw0 (instDynRed LiftF idA idB R_ext)
-  rw [hIdI] at hBI0; rw [hIdH] at hIdHdlRe; rw [hIdF] at hBF0; dsimp only [instDynRed] at hBI0 hIdHdlRe hBF0
-  obtain ⟨hdI, hdH, hdF⟩ := elimDynRed_liftReC_cost_le_df_gen (I := fsaeadHeaderIface ℓ Pt) (K := K) (decT := decT) hw0 R_ext
-  have hI_le : R_re.init.cost ≤ outerPhaseCostCap q + 32 := hdI.trans (Nat.add_le_add_right (hcI.trans hBI0) 32)
+  obtain ⟨hIdI, hIdH, hIdF⟩ :=
+    reSampR_fig8DF_phases_eq_gen (I := fsaeadHeaderIface ℓ Pt) (K := K) (decT := decT) hw0
+      (instDynRed LiftF idA idB R_ext)
+  rw [hIdI] at hBI0; rw [hIdH] at hIdHdlRe; rw [hIdF] at hBF0
+  dsimp only [instDynRed] at hBI0 hIdHdlRe hBF0
+  obtain ⟨hdI, hdH, hdF⟩ :=
+    elimDynRed_liftReC_cost_le_df_gen (I := fsaeadHeaderIface ℓ Pt) (K := K) (decT := decT) hw0 R_ext
+  have hI_le : R_re.init.cost ≤ outerPhaseCostCap q + 32 :=
+    hdI.trans (Nat.add_le_add_right (hcI.trans hBI0) 32)
   have hH_le : R_re.handle.cost ≤ outerPhaseCostCap q := by
     have hc := hdH.trans (Nat.add_le_add_right (hcH.trans hIdHdlRe) 32)
     have h1 : 20 * (206381056 * (q + 2)) + 32 ≤ (20 * 206381056 + 32) * (q + 2) := by
-      rw [← Nat.mul_assoc, Nat.add_mul]; exact Nat.add_le_add_left (Nat.le_mul_of_pos_right 32 (Nat.succ_pos _)) _
+      rw [← Nat.mul_assoc, Nat.add_mul]
+      exact Nat.add_le_add_left (Nat.le_mul_of_pos_right 32 (Nat.succ_pos _)) _
     exact hc.trans (h1.trans (Nat.mul_le_mul_right (q + 2) (by decide : 20 * 206381056 + 32 ≤ 2 ^ 40)))
-  have hF_le : R_re.finish.cost ≤ outerPhaseCostCap q + 32 := hdF.trans (Nat.add_le_add_right (hcF.trans hBF0) 32)
-  have h32 : (2 : ℕ) ^ 32 = 4294967296 := by decide
-  have h25 : (2 : ℕ) ^ 25 = 33554432 := by decide
-  have h42 : (2 : ℕ) ^ 42 = 4398046511104 := by decide
-  exact ⟨by have hm := Nat.mul_le_mul_left 35 hI_le; dsimp only [outerDFDelta, outerDFXI, outerDFXS]; rw [h32, h42]; omega,
+  have hF_le : R_re.finish.cost ≤ outerPhaseCostCap q + 32 :=
+    hdF.trans (Nat.add_le_add_right (hcF.trans hBF0) 32)
+  exact ⟨by have hm := Nat.mul_le_mul_left 35 hI_le; dsimp only [outerDFDelta, outerDFXI, outerDFXS]; bound_solve,
     Nat.add_le_add_left (Nat.add_le_add_right (Nat.mul_le_mul_left 35 hH_le) _) _,
-    by have hm := Nat.mul_le_mul_left 35 hF_le; dsimp only [outerDFDelta, outerDFXF, outerDFXS]; rw [h25, h42]; omega⟩
+    by have hm := Nat.mul_le_mul_left 35 hF_le; dsimp only [outerDFDelta, outerDFXF, outerDFXS]; bound_solve⟩
 
 /-! ### Lifted `wOpSamp` & Syntactic / Semantic Target-Query Bounds (`#56` & `#59`) -/
+
+private theorem dfAdv_of_isQueryBoundP {ℓ q : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
+    [SampleableType Pt] {A : Fig8AdvDF Pt ℓ}
+    (hA : IsQueryBoundP A (fun qy => qy.isRight = true) q) : (qbClasses Pt ℓ 0 q).df A :=
+  hA.of_imp fun qy hqy => by rcases qy with _ | _ <;> simp at hqy ⊢
 
 set_option quotPrecheck false in
 local notation "FsWOpLe" ℓ:max Pt:max C:max K:max Dh:max encPt:max encT:max decT:max lam:max qep:max q:max R:max =>
@@ -1710,38 +1624,44 @@ local notation "FsWOpLe" ℓ:max Pt:max C:max K:max Dh:max encPt:max encT:max de
         (ptStbl ℓ Pt (FsG Pt ℓ) (fsaeadHeaderIface ℓ Pt)))
       (fun _ => 0) q ≤ ratchetCostBudgetN q (qep + 1)
 
-theorem dynBFs2_wOpSamp_le {ℓ qep q : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    (C : Crypto) (K : MlKem) (idA idB : IdentityKey) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt)
+section FsQVars
+variable {ℓ qep q : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+  (C : Crypto) (K : MlKem) (idA idB : IdentityKey) (Dh : DHFun (BitVec 256) Pt)
+  (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt)
+include idA idB
+
+theorem dynBFs2_wOpSamp_le
     (t : ℕ) (ht : t ∈ Finset.Ico 2 (qep + 1 + 2)) (j : ℕ) (hj : j < q) (stage la : Bool) :
-    FsWOpLe ℓ Pt C K Dh encPt encT decT lam qep q (dynBFs (Pt := Pt) ℓ C Dh encPt encT lam qep q stage la j (some (t - 2)) t) :=
+    FsWOpLe ℓ Pt C K Dh encPt encT decT lam qep q
+      (dynBFs (Pt := Pt) ℓ C Dh encPt encT lam qep q stage la j (some (t - 2)) t) :=
   elimDynRed_wOpSamp_le_of_totalCost K decT (fsaeadHeaderIface ℓ Pt) idA idB _ _ rfl _
     (dynBFsExt_inst (Pt := Pt) ℓ C Dh encPt encT lam K idA idB decT qep q stage la j (some (t - 2)) t)
-    (by rw [← ratchetCostBudget_eq_native]; exact (((v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep q).2.2.2.2.2.2.2.2.1 t ht).2.2 j hj stage la).1)
+    (by rw [← ratchetCostBudget_eq_native]
+        exact (((v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam
+          qep q).2.2.2.2.2.2.2.2.1 t ht).2.2 j hj stage la).1)
 
-theorem dynBFs3_wOpSamp_le {ℓ qep q : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    (C : Crypto) (K : MlKem) (idA idB : IdentityKey) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt)
+theorem dynBFs3_wOpSamp_le
     (t : ℕ) (ht : t ∈ Finset.Ico 3 (qep + 1 + 2)) (j : ℕ) (hj : j < q) (stage la : Bool) :
-    FsWOpLe ℓ Pt C K Dh encPt encT decT lam qep q (dynBFs (Pt := Pt) ℓ C Dh encPt encT lam qep q stage la j (some (t - 3)) t) :=
+    FsWOpLe ℓ Pt C K Dh encPt encT decT lam qep q
+      (dynBFs (Pt := Pt) ℓ C Dh encPt encT lam qep q stage la j (some (t - 3)) t) :=
   elimDynRed_wOpSamp_le_of_totalCost K decT (fsaeadHeaderIface ℓ Pt) idA idB _ _ rfl _
     (dynBFsExt_inst (Pt := Pt) ℓ C Dh encPt encT lam K idA idB decT qep q stage la j (some (t - 3)) t)
-    (by rw [← ratchetCostBudget_eq_native]; exact (((v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep q).2.2.2.2.2.2.2.2.2.1 t ht).2.2 j hj stage la).1)
+    (by rw [← ratchetCostBudget_eq_native]
+        exact (((v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam
+          qep q).2.2.2.2.2.2.2.2.2.1 t ht).2.2 j hj stage la).1)
 
-theorem dynBFsU_wOpSamp_le {ℓ qep q : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    (C : Crypto) (K : MlKem) (idA idB : IdentityKey) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt)
+theorem dynBFsU_wOpSamp_le
     (tL : Option ℕ) (htL : tL ∈ admissibleLastLeakGuesses 4 (qep + 1 + 1)) (par : Bool)
     (t : ℕ) (ht : t ∈ Finset.Ico (healEpoch tL) (qep + 1 + 2)) (j : ℕ) (hj : j < q) (stage la : Bool) :
-    FsWOpLe ℓ Pt C K Dh encPt encT decT lam qep q (dynBFsU (Pt := Pt) ℓ C Dh encPt encT lam qep q stage la j tL par t) :=
+    FsWOpLe ℓ Pt C K Dh encPt encT decT lam qep q
+      (dynBFsU (Pt := Pt) ℓ C Dh encPt encT lam qep q stage la j tL par t) :=
   elimDynRed_wOpSamp_le_of_totalCost K decT (fsaeadHeaderIface ℓ Pt) idA idB _ _ rfl _
     (dynBFsUExt_inst (Pt := Pt) ℓ C Dh encPt encT lam K idA idB decT qep q stage la j tL par t)
-    (by rw [← ratchetCostBudget_eq_native]; exact ((((v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep q).2.2.2.2.2.2.2.2.2.2.1 tL htL par).2 t ht).2 j hj stage la).1)
+    (by rw [← ratchetCostBudget_eq_native]
+        exact ((((v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam
+          qep q).2.2.2.2.2.2.2.2.2.2.1 tL htL par).2 t ht).2 j hj stage la).1)
 
-theorem dynBFs_totalQueries_eq {ℓ qep q : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    (C : Crypto) (K : MlKem) (idA idB : IdentityKey) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt)
-    (stage la : Bool) (j : ℕ) (tL : Option ℕ) (t : ℕ)
+theorem dynBFs_totalQueries_eq (stage la : Bool) (j : ℕ) (tL : Option ℕ) (t : ℕ)
     (wQ : (fsaeadHeaderIface ℓ Pt).Tag → ℕ) (wsQ : (fsaeadHeaderIface ℓ Pt).smp.Samp → ℕ) (qRun : ℕ) :
     (dynBFs (Pt := Pt) ℓ C Dh encPt encT lam qep q stage la j tL t).totalQueries wQ wsQ qRun =
       ((v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep q).B_fs
@@ -1749,16 +1669,15 @@ theorem dynBFs_totalQueries_eq {ℓ qep q : ℕ} {Pt : Type} [DecidableEq Pt] [Z
   rw [← dynBFsExt_inst (Pt := Pt) ℓ C Dh encPt encT lam K idA idB decT qep q stage la j tL t]
   exact elimDynRed_totalQueries_eq (pureOpLiftFig8 ℓ Pt C Dh encPt encT lam) idA idB wQ wsQ _ qRun
 
-theorem dynBFsU_totalQueries_eq {ℓ qep q : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    (C : Crypto) (K : MlKem) (idA idB : IdentityKey) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt)
-    (stage la : Bool) (j : ℕ) (tL : Option ℕ) (par : Bool) (t : ℕ)
+theorem dynBFsU_totalQueries_eq (stage la : Bool) (j : ℕ) (tL : Option ℕ) (par : Bool) (t : ℕ)
     (wQ : (fsaeadHeaderIface ℓ Pt).Tag → ℕ) (wsQ : (fsaeadHeaderIface ℓ Pt).smp.Samp → ℕ) (qRun : ℕ) :
     (dynBFsU (Pt := Pt) ℓ C Dh encPt encT lam qep q stage la j tL par t).totalQueries wQ wsQ qRun =
       ((v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep q).B_fs_u
         stage la j tL par t).totalQueries wQ wsQ qRun := by
   rw [← dynBFsUExt_inst (Pt := Pt) ℓ C Dh encPt encT lam K idA idB decT qep q stage la j tL par t]
   exact elimDynRed_totalQueries_eq (pureOpLiftFig8 ℓ Pt C Dh encPt encT lam) idA idB wQ wsQ _ qRun
+
+end FsQVars
 
 private def dummyMlKem : MlKem :=
   ⟨fun _ => List.Vector.replicate 2400 0#8, fun _ _ => none, fun _ _ => List.Vector.replicate 128 0#8,
@@ -1769,81 +1688,96 @@ private theorem totalQueries_and_handle_le {S : Sig} {O : Ops S} {ι κ : Type} 
     {q : ℕ} (hq : 0 < q) (R : CostedReduction O I G Cd rIn aIn aOut out)
     (hTot : R.totalQueries (fun _ => 1) (fun _ => 0) q ≤ 2 * q) :
     R.totalQueries (fun _ => 1) (fun _ => 0) q ≤ 2 * q ∧ R.handle.queries (fun _ => 1) (fun _ => 0) ≤ 2 :=
-  ⟨hTot, Nat.le_of_mul_le_mul_left (by unfold CostedReduction.totalQueries at hTot; omega) hq⟩
+  ⟨hTot, Nat.le_of_mul_le_mul_left (by unfold CostedReduction.totalQueries at hTot; bound_solve) hq⟩
 
-theorem dynBFs2_totalQueries_le {ℓ qep q : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes) (encT : Pt → PublicKey) (lam : Pt)
+section FsQLeVars
+variable {ℓ qep q : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+  (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes) (encT : Pt → PublicKey) (lam : Pt)
+
+theorem dynBFs2_totalQueries_le
     (t : ℕ) (ht : t ∈ Finset.Ico 2 (qep + 1 + 2)) (j : ℕ) (hj : j < q) (stage la : Bool) :
     let R_dyn := dynBFs (Pt := Pt) ℓ C Dh encPt encT lam qep q stage la j (some (t - 2)) t
     R_dyn.totalQueries (fun _ => 1) (fun _ => 0) q ≤ 2 * q ∧ R_dyn.handle.queries (fun _ => 1) (fun _ => 0) ≤ 2 :=
-  totalQueries_and_handle_le (by omega) _ (by
+  totalQueries_and_handle_le (by bound_solve) _ (by
     rw [dynBFs_totalQueries_eq C dummyMlKem defaultIdKey defaultIdKey Dh encPt encT (fun _ => none) lam]
-    exact (((v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C dummyMlKem defaultIdKey defaultIdKey Dh encPt encT (fun _ => none) lam qep q).2.2.2.2.2.2.2.2.1 t ht).2.2 j hj stage la).2.2.1)
+    exact (((v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C dummyMlKem defaultIdKey defaultIdKey
+      Dh encPt encT (fun _ => none) lam qep q).2.2.2.2.2.2.2.2.1 t ht).2.2 j hj stage la).2.2.1)
 
-theorem dynBFs3_totalQueries_le {ℓ qep q : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes) (encT : Pt → PublicKey) (lam : Pt)
+theorem dynBFs3_totalQueries_le
     (t : ℕ) (ht : t ∈ Finset.Ico 3 (qep + 1 + 2)) (j : ℕ) (hj : j < q) (stage la : Bool) :
     let R_dyn := dynBFs (Pt := Pt) ℓ C Dh encPt encT lam qep q stage la j (some (t - 3)) t
     R_dyn.totalQueries (fun _ => 1) (fun _ => 0) q ≤ 2 * q ∧ R_dyn.handle.queries (fun _ => 1) (fun _ => 0) ≤ 2 :=
-  totalQueries_and_handle_le (by omega) _ (by
+  totalQueries_and_handle_le (by bound_solve) _ (by
     rw [dynBFs_totalQueries_eq C dummyMlKem defaultIdKey defaultIdKey Dh encPt encT (fun _ => none) lam]
-    exact (((v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C dummyMlKem defaultIdKey defaultIdKey Dh encPt encT (fun _ => none) lam qep q).2.2.2.2.2.2.2.2.2.1 t ht).2.2 j hj stage la).2.2.1)
+    exact (((v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C dummyMlKem defaultIdKey defaultIdKey
+      Dh encPt encT (fun _ => none) lam qep q).2.2.2.2.2.2.2.2.2.1 t ht).2.2 j hj stage la).2.2.1)
 
-theorem dynBFsU_totalQueries_le {ℓ qep q : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes) (encT : Pt → PublicKey) (lam : Pt)
+theorem dynBFsU_totalQueries_le
     (tL : Option ℕ) (htL : tL ∈ admissibleLastLeakGuesses 4 (qep + 1 + 1)) (par : Bool)
     (t : ℕ) (ht : t ∈ Finset.Ico (healEpoch tL) (qep + 1 + 2)) (j : ℕ) (hj : j < q) (stage la : Bool) :
     let R_dyn := dynBFsU (Pt := Pt) ℓ C Dh encPt encT lam qep q stage la j tL par t
     R_dyn.totalQueries (fun _ => 1) (fun _ => 0) q ≤ 2 * q ∧ R_dyn.handle.queries (fun _ => 1) (fun _ => 0) ≤ 2 :=
-  totalQueries_and_handle_le (by omega) _ (by
+  totalQueries_and_handle_le (by bound_solve) _ (by
     rw [dynBFsU_totalQueries_eq C dummyMlKem defaultIdKey defaultIdKey Dh encPt encT (fun _ => none) lam]
-    exact ((((v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C dummyMlKem defaultIdKey defaultIdKey Dh encPt encT (fun _ => none) lam qep q).2.2.2.2.2.2.2.2.2.2.1 tL htL par).2 t ht).2 j hj stage la).2.2.1)
+    exact ((((v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C dummyMlKem defaultIdKey defaultIdKey
+      Dh encPt encT (fun _ => none) lam qep q).2.2.2.2.2.2.2.2.2.2.1 tL htL par).2 t ht).2 j hj stage la).2.2.1)
+
+end FsQLeVars
 
 set_option quotPrecheck false in
-local notation "FsQPair" K:max idA:max idB:max decT:max q:max A:max R:max =>
-  MakesAtMostQueries (CostedReduction.eval R (fun _ => A) ((idA, idB), ())) (fsQ q) ∧
-  IsQueryBoundP (CostedReduction.eval (fig8ToSessOps K decT R) (fun _ => A) ((idA, idB), ()))
-    (fun qy => qy.isRight = true) (fsQ q)
+local notation "FsQPair" KV:max idAV:max idBV:max decTV:max qV:max AV:max RV:max =>
+  MakesAtMostQueries (CostedReduction.eval RV (fun _ => AV) ((idAV, idBV), ())) (fsQ qV) ∧
+  IsQueryBoundP (CostedReduction.eval (fig8ToSessOps KV decTV RV) (fun _ => AV) ((idAV, idBV), ()))
+    (fun qy => qy.isRight = true) (fsQ qV)
 
-theorem dynBFs2_eval_isQueryBoundP_fsQ {ℓ qep q : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    (C : Crypto) (K : MlKem) (idA idB : IdentityKey) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt)
+section FsQPairVars
+variable {ℓ qep q : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+  (C : Crypto) (K : MlKem) (idA idB : IdentityKey) (Dh : DHFun (BitVec 256) Pt)
+  (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt)
+
+private theorem dynBFs_eval_isQueryBoundP_of {R_dyn : FsRedT ℓ Pt C Dh encPt encT lam (dynInTy .unit)}
+    {R_stat : FsRedT ℓ Pt C Dh encPt encT lam .unit} {A : Fig8AdvDF Pt ℓ}
+    (hEval : R_dyn.eval (fun _ => A) ((idA, idB), ()) = R_stat.eval (fun _ => A) ())
+    (h1 : MakesAtMostQueries (R_stat.eval (fun _ => A) ()) (fsQ q))
+    (h2 : IsQueryBoundP ((fig8ToSessOps K decT R_stat).eval (fun _ => A) ()) (fun qy => qy.isRight = true) (fsQ q)) :
+    FsQPair K idA idB decT q A R_dyn :=
+  ⟨hEval ▸ h1, by rw [fig8ToSessOps_eval, hEval, ← fig8ToSessOps_eval K decT]; exact h2⟩
+
+theorem dynBFs2_eval_isQueryBoundP_fsQ
     (t : ℕ) (ht : t ∈ Finset.Ico 2 (qep + 1 + 2)) (j : ℕ) (hj : j < q) (stage la : Bool)
     (A : Fig8AdvDF Pt ℓ) (hA : IsQueryBoundP A (fun qy => qy.isRight = true) q) :
-    FsQPair K idA idB decT q A (dynBFs (Pt := Pt) ℓ C Dh encPt encT lam qep q stage la j (some (t - 2)) t) := by
-  have hDF0 : (qbClasses Pt ℓ 0 q).df A := hA.of_imp fun qy hqy => by rcases qy with _ | _ <;> simp at hqy ⊢
-  refine ⟨?_, ?_⟩
-  · rw [dynBFs_eval (Pt := Pt) ℓ C Dh encPt encT lam K idA idB decT qep q stage la j (some (t - 2)) t (fun _ => A)]
-    exact ((v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep q).2.2.2.2.2.2.2.2.2.2.2.1 t ht A hDF0).2 j hj stage la
-  · rw [fig8ToSessOps_eval, dynBFs_eval (Pt := Pt) ℓ C Dh encPt encT lam K idA idB decT qep q stage la j (some (t - 2)) t (fun _ => A), ← fig8ToSessOps_eval K decT]
-    exact (outerDFQOutBounds_clamped (Pt := Pt) ℓ 0 C K idA idB Dh encPt encT decT lam qep q).B_fs2 t ht j hj stage la A hDF0
+    FsQPair K idA idB decT q A (dynBFs (Pt := Pt) ℓ C Dh encPt encT lam qep q stage la j (some (t - 2)) t) :=
+  dynBFs_eval_isQueryBoundP_of C K idA idB Dh encPt encT decT lam
+    (dynBFs_eval (Pt := Pt) ℓ C Dh encPt encT lam K idA idB decT qep q stage la j (some (t - 2)) t (fun _ => A))
+    (((v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam
+      qep q).2.2.2.2.2.2.2.2.2.2.2.1 t ht A (dfAdv_of_isQueryBoundP hA)).2 j hj stage la)
+    ((outerDFQOutBounds_clamped (Pt := Pt) ℓ 0 C K idA idB Dh encPt encT decT lam qep q).B_fs2
+      t ht j hj stage la A (dfAdv_of_isQueryBoundP hA))
 
-theorem dynBFs3_eval_isQueryBoundP_fsQ {ℓ qep q : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    (C : Crypto) (K : MlKem) (idA idB : IdentityKey) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt)
+theorem dynBFs3_eval_isQueryBoundP_fsQ
     (t : ℕ) (ht : t ∈ Finset.Ico 3 (qep + 1 + 2)) (j : ℕ) (hj : j < q) (stage la : Bool)
     (A : Fig8AdvDF Pt ℓ) (hA : IsQueryBoundP A (fun qy => qy.isRight = true) q) :
-    FsQPair K idA idB decT q A (dynBFs (Pt := Pt) ℓ C Dh encPt encT lam qep q stage la j (some (t - 3)) t) := by
-  have hDF0 : (qbClasses Pt ℓ 0 q).df A := hA.of_imp fun qy hqy => by rcases qy with _ | _ <;> simp at hqy ⊢
-  refine ⟨?_, ?_⟩
-  · rw [dynBFs_eval (Pt := Pt) ℓ C Dh encPt encT lam K idA idB decT qep q stage la j (some (t - 3)) t (fun _ => A)]
-    exact ((v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep q).2.2.2.2.2.2.2.2.2.2.2.2.1 t ht A hDF0).2 j hj stage la
-  · rw [fig8ToSessOps_eval, dynBFs_eval (Pt := Pt) ℓ C Dh encPt encT lam K idA idB decT qep q stage la j (some (t - 3)) t (fun _ => A), ← fig8ToSessOps_eval K decT]
-    exact (outerDFQOutBounds_clamped (Pt := Pt) ℓ 0 C K idA idB Dh encPt encT decT lam qep q).B_fs3 t ht j hj stage la A hDF0
+    FsQPair K idA idB decT q A (dynBFs (Pt := Pt) ℓ C Dh encPt encT lam qep q stage la j (some (t - 3)) t) :=
+  dynBFs_eval_isQueryBoundP_of C K idA idB Dh encPt encT decT lam
+    (dynBFs_eval (Pt := Pt) ℓ C Dh encPt encT lam K idA idB decT qep q stage la j (some (t - 3)) t (fun _ => A))
+    (((v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam
+      qep q).2.2.2.2.2.2.2.2.2.2.2.2.1 t ht A (dfAdv_of_isQueryBoundP hA)).2 j hj stage la)
+    ((outerDFQOutBounds_clamped (Pt := Pt) ℓ 0 C K idA idB Dh encPt encT decT lam qep q).B_fs3
+      t ht j hj stage la A (dfAdv_of_isQueryBoundP hA))
 
-theorem dynBFsU_eval_isQueryBoundP_fsQ {ℓ qep q : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    (C : Crypto) (K : MlKem) (idA idB : IdentityKey) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt)
+theorem dynBFsU_eval_isQueryBoundP_fsQ
     (tL : Option ℕ) (htL : tL ∈ admissibleLastLeakGuesses 4 (qep + 1 + 1)) (par : Bool)
     (t : ℕ) (ht : t ∈ Finset.Ico (healEpoch tL) (qep + 1 + 2)) (j : ℕ) (hj : j < q) (stage la : Bool)
     (A : Fig8AdvDF Pt ℓ) (hA : IsQueryBoundP A (fun qy => qy.isRight = true) q) :
-    FsQPair K idA idB decT q A (dynBFsU (Pt := Pt) ℓ C Dh encPt encT lam qep q stage la j tL par t) := by
-  have hDF0 : (qbClasses Pt ℓ 0 q).df A := hA.of_imp fun qy hqy => by rcases qy with _ | _ <;> simp at hqy ⊢
-  refine ⟨?_, ?_⟩
-  · rw [dynBFsU_eval (Pt := Pt) ℓ C Dh encPt encT lam K idA idB decT qep q stage la j tL par t (fun _ => A)]
-    exact ((v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep q).2.2.2.2.2.2.2.2.2.2.2.2.2 tL htL par t ht A hDF0).2 j hj stage la
-  · rw [fig8ToSessOps_eval, dynBFsU_eval (Pt := Pt) ℓ C Dh encPt encT lam K idA idB decT qep q stage la j tL par t (fun _ => A), ← fig8ToSessOps_eval K decT]
-    exact (outerDFQOutBounds_clamped (Pt := Pt) ℓ 0 C K idA idB Dh encPt encT decT lam qep q).B_fs_u tL htL par t ht j hj stage la A hDF0
+    FsQPair K idA idB decT q A (dynBFsU (Pt := Pt) ℓ C Dh encPt encT lam qep q stage la j tL par t) :=
+  dynBFs_eval_isQueryBoundP_of C K idA idB Dh encPt encT decT lam
+    (dynBFsU_eval (Pt := Pt) ℓ C Dh encPt encT lam K idA idB decT qep q stage la j tL par t (fun _ => A))
+    (((v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam
+      qep q).2.2.2.2.2.2.2.2.2.2.2.2.2 tL htL par t ht A (dfAdv_of_isQueryBoundP hA)).2 j hj stage la)
+    ((outerDFQOutBounds_clamped (Pt := Pt) ℓ 0 C K idA idB Dh encPt encT decT lam qep q).B_fs_u
+      tL htL par t ht j hj stage la A (dfAdv_of_isQueryBoundP hA))
+
+end FsQPairVars
 
 /-! ### Closed 6-Tuple `NatCodecHolesRB` & Agreement Theorems (`#56` `dynBFs` & `#59` `dynBFsU`) -/
 
@@ -1885,185 +1819,253 @@ local notation "DynFsNat6" ℓ:max w:max n:max q:max Pt:max hWin:max C:max K:max
     (∀ k s b, k ≤ q → Reach_dyn k s →
       compFitsW w (aEnc ℓ Pt) Ans R_re.finish (.cons s (.cons b .nil)))
 
-private theorem dynBFs_natCodecHolesRB_of_pkg {ℓ w n qep q : ℕ} {Pt : Type} [BitCodec Pt]
-    [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt] (hWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6)
-    (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
-    (hLaw : LawfulBitCodec Pt) (hPtF : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
-    (C : Crypto) (K : MlKem) (idA idB : IdentityKey) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt)
-    (R_ext : CostedReduction (dynExtOps (atomicFig8Ops ℓ Pt C Dh encPt encT lam))
-      (withAtomicSmp (fsaeadHeaderIface ℓ Pt)) (Fig8DFG Pt ℓ) (fig8SmCodecDF ℓ Pt) .unit .unit .bool .bool)
-    (R_dyn : CostedReduction (atomicFig8Ops ℓ Pt C Dh encPt encT lam)
-      (withAtomicSmp (fsaeadHeaderIface ℓ Pt)) (Fig8DFG Pt ℓ) (fig8SmCodecDF ℓ Pt) (dynInTy .unit) .unit .bool .bool)
+section FsNat6Vars
+variable {ℓ w n qep q : ℕ} {Pt : Type} [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt] [Zero Pt]
+  [SampleableType Pt] (hWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6)
+  (hq32 : 2 * (q + 1) + 25002 < 2 ^ 32)
+  (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
+  (hLaw : LawfulBitCodec Pt) (hPtF : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
+  (C : Crypto) (K : MlKem) (idA idB : IdentityKey) (Dh : DHFun (BitVec 256) Pt)
+  (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt)
+
+include hℓ hq32 hW hLaw hPtF
+
+omit [Inhabited Pt] hq32 in
+private theorem dynBFs_natCodecHolesRB_of_pkg
+    (R_ext : FsExtRedT ℓ Pt C Dh encPt encT lam)
+    (R_dyn : FsRedT ℓ Pt C Dh encPt encT lam (dynInTy .unit))
     (hDynEq : R_dyn = elimDynRed (pureOpLiftFig8 ℓ Pt C Dh encPt encT lam) R_ext)
     (hNo : noLIdsC R_ext.init = true ∧ noLIdsC R_ext.handle = true ∧ noLIdsC R_ext.finish = true)
-    (R_id R_def : CostedReduction (atomicFig8Ops ℓ Pt C Dh encPt encT lam)
-      (withAtomicSmp (fsaeadHeaderIface ℓ Pt)) (Fig8DFG Pt ℓ) (fig8SmCodecDF ℓ Pt) .unit .unit .bool .bool)
+    (R_id R_def : FsRedT ℓ Pt C Dh encPt encT lam .unit)
     (hInstEq : instDynRed (pureOpLiftFig8 ℓ Pt C Dh encPt encT lam) idA idB R_ext = R_id)
     (hInstDef : instDynRed (pureOpLiftFig8 ℓ Pt C Dh encPt encT lam) defaultIdKey defaultIdKey R_ext = R_def)
-    (hSrcNodes : compNodes R_def.init ≤ fig8SrcNodes ∧ compNodes R_def.handle ≤ fig8SrcNodes ∧ compNodes R_def.finish ≤ fig8SrcNodes)
+    (hSrcNodes : compNodes R_def.init ≤ fig8SrcNodes ∧
+      compNodes R_def.handle ≤ fig8SrcNodes ∧ compNodes R_def.finish ≤ fig8SrcNodes)
     (hPkg0 : DFSimPkg C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) w (pos_of_ramWordWindow hWin) n q
-      (fsChalAnsA_opCap (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-        (encT := encT) (decT := decT) (lam := lam) w (sessOpAnsCap ℓ) (fsAnsCap ℓ q n) fsCapNat)
-      (fsSessQueryCode_opCap (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-        (encT := encT) (decT := decT) (lam := lam) w (pos_of_ramWordWindow hWin) (sessOpAnsCap ℓ) (fsAnsCap ℓ q n) fsCapNat)
+      (FsAns ℓ w n q Pt C K Dh encPt encT decT lam)
+      (FsQC ℓ w n q Pt C K Dh encPt encT decT lam (pos_of_ramWordWindow hWin))
       (outerDFQinOf Pt ℓ w n) q (outerDFXI ℓ q) (outerDFXS ℓ n q) outerDFXF R_id)
     (hGen : let hw0 := pos_of_ramWordWindow hWin
-      let qcFs := fsSessQueryCode_opCap (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) w hw0 (sessOpAnsCap ℓ) (fsAnsCap ℓ q n) fsCapNat
-      let f := sessReSampFn ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) w hw0
+      let qcFs := FsQC ℓ w n q Pt C K Dh encPt encT decT lam hw0
+      let f := FsReFn ℓ w Pt C K Dh encPt encT decT lam hw0
       let J_re := reSampI (sessBaseIface ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt)) f
-      let BR := sessReSampWireBij ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) w hw0 (fsaeadHeaderWireBij ℓ Pt)
-      let Ans : AnsPred J_re := fsChalAnsA_opCap (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) w (sessOpAnsCap ℓ) (fsAnsCap ℓ q n) fsCapNat
+      let BR := sessReSampWireBij ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) w hw0
+        (fsaeadHeaderWireBij ℓ Pt)
+      let Ans : AnsPred J_re := FsAns ℓ w n q Pt C K Dh encPt encT decT lam
       @RedGenOK1 _ (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) _ _ J_re _ _ _ _ _ _ _
         BR.domCodec BR.pairCodec 35 w RAMMacros.none (aEnc ℓ Pt) Ans
         (sessPureExtCode ℓ Pt C K Dh encPt encT decT lam w) (reSampEC f (sessBaseExtCodeC w hw0 qcFs))
-        (reSampR f (liftSessBaseRed ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) (fig8ToSessOps K decT R_dyn))))
+        (reSampR f (liftSessBaseRed ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam
+          (fsaeadHeaderIface ℓ Pt) (fig8ToSessOps K decT R_dyn))))
     (hCost : OuterDFHCost hWin q (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) R_id)
-    (hHdl : R_id.handle.cost ≤ 206381056 * (q + 2)) : DynFsNat6 ℓ w n q Pt hWin C K idA idB Dh encPt encT decT lam R_dyn := by
+    (hHdl : R_id.handle.cost ≤ 206381056 * (q + 2)) :
+    DynFsNat6 ℓ w n q Pt hWin C K idA idB Dh encPt encT decT lam R_dyn := by
   obtain ⟨_, hPt⟩ := ptBitsOf_spec hPtF
   obtain ⟨htD, htS_min, htS, hWidth, _, _, _⟩ := outerDFBudgetOK_ruled hWin hℓ hW (q := q)
   let hw0 := pos_of_ramWordWindow hWin
-  let f := sessReSampFn ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) w hw0
+  let f := FsReFn ℓ w Pt C K Dh encPt encT decT lam hw0
   have hfin : GsuppFiniteAll _ _ := fs_gsuppFiniteAll_opCap (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
     (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (w := w) (capNat := fsCapNat)
     (capMax := outerPrimCap ℓ) hLaw (sessOpAnsCap_le_primCap ℓ) (fsAnsCap ℓ q n) f
-  subst hDynEq
+  rcases R_dyn with ⟨σ_d, i_d, h_d, f_d⟩
+  have hσ : σ_d = Ty.prod R_ext.σ (IdsT ℓ Pt) := congrArg CostedReduction.σ hDynEq
+  subst hσ
+  have hmk : i_d = (elimDynRed (pureOpLiftFig8 ℓ Pt C Dh encPt encT lam) R_ext).init ∧
+      h_d = (elimDynRed (pureOpLiftFig8 ℓ Pt C Dh encPt encT lam) R_ext).handle ∧
+      f_d = (elimDynRed (pureOpLiftFig8 ℓ Pt C Dh encPt encT lam) R_ext).finish := by
+    injection hDynEq with _ h1 h2 h3; exact ⟨h1, h2, h3⟩
+  let R_re := reSampR f (liftSessBaseRed ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam
+    (fsaeadHeaderIface ℓ Pt) (fig8ToSessOps K decT (CostedReduction.mk (Ty.prod R_ext.σ (IdsT ℓ Pt)) i_d h_d f_d)))
+  have hPh :
+      R_re.init = wrapInit (FsLRC C K Dh encPt encT decT lam ℓ Pt hw0
+        (elimDynComp (pureOpLiftFig8 ℓ Pt C Dh encPt encT lam) R_ext.init)) ∧
+      R_re.handle = wrapHdl (FsLRC C K Dh encPt encT decT lam ℓ Pt hw0
+        (elimDynComp (pureOpLiftFig8 ℓ Pt C Dh encPt encT lam) R_ext.handle)) ∧
+      R_re.finish = wrapFin (FsLRC C K Dh encPt encT decT lam ℓ Pt hw0
+        (elimDynComp (pureOpLiftFig8 ℓ Pt C Dh encPt encT lam) R_ext.finish)) := by
+    rcases hmk with ⟨rfl, rfl, rfl⟩
+    exact elimDynRed_liftReC_phases_df_gen (K := K) (decT := decT) hw0 R_ext
+  have hLay :
+      let qcFs := FsQC ℓ w n q Pt C K Dh encPt encT decT lam hw0
+      let E_sess := sessPureExtCode ℓ Pt C K Dh encPt encT decT lam w
+      let EC_re := reSampEC f (sessBaseExtCodeC w hw0 qcFs)
+      LayoutOK (outerFB ℓ n) (outerHB ℓ n) outerDst (compReq E_sess EC_re R_re.init) ∧
+      LayoutOK (outerFB ℓ n) (outerHB ℓ n) outerDst (compReq E_sess EC_re R_re.handle) ∧
+      LayoutOK (outerFB ℓ n) (outerHB ℓ n) outerDst (compReq E_sess EC_re R_re.finish) ∧
+      sessQueryMaxF8 ℓ n + 4 ≤ outerHB ℓ n := by
+    rcases hmk with ⟨rfl, rfl, rfl⟩
+    exact outerFs_hLay_closed (n := n) (q := q) hWin hLaw C K Dh encPt encT decT lam
+      R_ext hNo R_def hInstDef hSrcNodes
+  have hΔ :
+      (FsLRC C K Dh encPt encT decT lam ℓ Pt hw0
+        (elimDynComp (pureOpLiftFig8 ℓ Pt C Dh encPt encT lam) R_ext.init)).cost ≤
+      (FsLRC C K Dh encPt encT decT lam ℓ Pt hw0
+        (instDynComp (pureOpLiftFig8 ℓ Pt C Dh encPt encT lam) idA idB R_ext.init)).cost →
+      (FsLRC C K Dh encPt encT decT lam ℓ Pt hw0
+        (elimDynComp (pureOpLiftFig8 ℓ Pt C Dh encPt encT lam) R_ext.handle)).cost ≤
+      (FsLRC C K Dh encPt encT decT lam ℓ Pt hw0
+        (instDynComp (pureOpLiftFig8 ℓ Pt C Dh encPt encT lam) idA idB R_ext.handle)).cost →
+      (FsLRC C K Dh encPt encT decT lam ℓ Pt hw0
+        (elimDynComp (pureOpLiftFig8 ℓ Pt C Dh encPt encT lam) R_ext.finish)).cost ≤
+      (FsLRC C K Dh encPt encT decT lam ℓ Pt hw0
+        (instDynComp (pureOpLiftFig8 ℓ Pt C Dh encPt encT lam) idA idB R_ext.finish)).cost →
+      outerDFTD ℓ n + (35 * R_re.init.cost + outerDFXI ℓ q) ≤ outerDFDelta ℓ n q ∧
+      outerDFTD ℓ n + (35 * R_re.handle.cost + outerDFXS ℓ n q) ≤ outerDFDelta ℓ n q ∧
+      outerDFTD ℓ n + (35 * R_re.finish.cost + outerDFXF) ≤ outerDFDelta ℓ n q := by
+    intro hcI hcH hcF; rcases hmk with ⟨rfl, rfl, rfl⟩
+    exact outerFs_dyn_delta_of_id_costs hWin C K idA idB Dh encPt encT decT lam
+      R_ext R_id hInstEq hCost hHdl hcI hcH hcF
   exact elimDynRed_dfSimPkg_to_natCodecHolesRB_with_outMatch (Δ := outerDFDelta ℓ n q)
     hWin hLaw hPt (fsaeadHeaderWireBij ℓ Pt) hfin
-    (fsSessQueryCode_opCap (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (decT := decT) (lam := lam) w hw0 (sessOpAnsCap ℓ) (fsAnsCap ℓ q n) fsCapNat)
-    idA idB R_ext _ _ _ (elimDynRed_liftReC_phases_df_gen (K := K) (decT := decT) hw0 R_ext)
+    (FsQC ℓ w n q Pt C K Dh encPt encT decT lam hw0)
+    idA idB R_ext R_re.init R_re.handle R_re.finish hPh
     hNo R_id hInstEq hPkg0 hGen outerDFQinOf_hQin (outerDF_qMaxFit hWin hℓ hW) htD htS_min htS
-    (outerFs_hLay_closed (n := n) (q := q) hWin hLaw C K Dh encPt encT decT lam R_ext hNo R_def hInstDef hSrcNodes)
-    hWidth (fun hcI hcH hcF => outerFs_dyn_delta_of_id_costs hWin C K idA idB Dh encPt encT decT lam R_ext R_id hInstEq hCost hHdl hcI hcH hcF)
+    hLay hWidth hΔ
 
-theorem dynBFs2_natCodecHolesRB {ℓ w n qep q : ℕ} {Pt : Type} [BitCodec Pt]
-    [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    (hWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6) (hq32 : 2 * (q + 1) + 25002 < 2 ^ 32)
-    (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
-    (hLaw : LawfulBitCodec Pt) (hPtF : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
-    (C : Crypto) (K : MlKem) (idA idB : IdentityKey) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt)
+omit [Inhabited Pt] in
+private theorem dynBFs23_natCodecHolesRB (d t : ℕ) (ht : t ∈ Finset.Ico d (qep + 1 + 2))
+    (j : ℕ) (hj : j < q) (stage la : Bool)
+    (hSrc : let Rd := (v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K defaultIdKey defaultIdKey Dh encPt encT decT lam qep q).B_fs stage la j (some (t - d)) t
+      compNodes Rd.init ≤ fig8SrcNodes ∧ compNodes Rd.handle ≤ fig8SrcNodes ∧ compNodes Rd.finish ≤ fig8SrcNodes)
+    (hPkg : DFSimPkg C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) w (pos_of_ramWordWindow hWin) n q
+      (FsAns ℓ w n q Pt C K Dh encPt encT decT lam)
+      (FsQC ℓ w n q Pt C K Dh encPt encT decT lam (pos_of_ramWordWindow hWin))
+      (outerDFQinOf Pt ℓ w n) q (outerDFXI ℓ q) (outerDFXS ℓ n q) outerDFXF
+      ((v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep q).B_fs stage la j (some (t - d)) t))
+    (hCost : OuterDFHCost hWin q (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt)
+      ((v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep q).B_fs stage la j (some (t - d)) t))
+    (hBdg : ∀ qep', t ∈ Finset.Ico d (qep' + 1 + 2) →
+      ((v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep' q).B_fs stage la j (some (t - d)) t).totalCost q ≤
+        ratchetCostBudgetN q (qep' + 1)) :
+    DynFsNat6 ℓ w n q Pt hWin C K idA idB Dh encPt encT decT lam
+      (dynBFs (Pt := Pt) ℓ C Dh encPt encT lam qep q stage la j (some (t - d)) t) := by
+  have hNo : noLIdsC (dynBFsExt (Pt := Pt) ℓ C Dh encPt encT lam qep q stage la j (some (t - d)) t).init = true ∧
+      noLIdsC (dynBFsExt (Pt := Pt) ℓ C Dh encPt encT lam qep q stage la j (some (t - d)) t).handle = true ∧
+      noLIdsC (dynBFsExt (Pt := Pt) ℓ C Dh encPt encT lam qep q stage la j (some (t - d)) t).finish = true :=
+    noLIdsRed_dynBFsExt (Pt := Pt) ℓ C Dh encPt encT lam qep q stage la j (some (t - d)) t
+  have hGen := dynBFs_gen_session hWin hLaw hPtF hℓ hq32 hW C K Dh encPt encT decT lam stage la j (some (t - d)) t
+  have hHdl := clamped_fs_handle_cost_le_gen hWin hW C K idA idB Dh encPt encT decT lam
+    (by omega) (fun R => R.B_fs stage la j (some (t - d)) t) (t < (q + 4) + 1 + 2)
+    (fun qep' _ h => hBdg qep' (by
+      rcases h with rfl | ⟨rfl, hP⟩
+      · exact ht
+      · exact Finset.mem_Ico.mpr ⟨(Finset.mem_Ico.mp ht).1, by omega⟩))
+    (fun hgt => by
+      rw [v1SessionRedsHaltedClamped_eq,
+        clampSessionCostedReductionFamily_of_gt ℓ _ C K idA idB Dh encPt encT decT lam hgt]; rfl)
+  with_reducible
+    exact dynBFs_natCodecHolesRB_of_pkg hWin hℓ hW hLaw hPtF C K idA idB Dh encPt encT decT lam
+      (dynBFsExt (Pt := Pt) ℓ C Dh encPt encT lam qep q stage la j (some (t - d)) t)
+      (dynBFs (Pt := Pt) ℓ C Dh encPt encT lam qep q stage la j (some (t - d)) t) rfl
+      hNo _ _
+      (dynBFsExt_inst (Pt := Pt) ℓ C Dh encPt encT lam K idA idB decT qep q stage la j (some (t - d)) t)
+      (dynBFsExt_inst (Pt := Pt) ℓ C Dh encPt encT lam K defaultIdKey defaultIdKey decT qep q stage la j (some (t - d)) t)
+      hSrc hPkg hGen hCost hHdl
+
+theorem dynBFs2_natCodecHolesRB
     (t : ℕ) (ht : t ∈ Finset.Ico 2 (qep + 1 + 2)) (j : ℕ) (hj : j < q) (stage la : Bool) :
-    DynFsNat6 ℓ w n q Pt hWin C K idA idB Dh encPt encT decT lam (dynBFs (Pt := Pt) ℓ C Dh encPt encT lam qep q stage la j (some (t - 2)) t) :=
-  dynBFs_natCodecHolesRB_of_pkg hWin hℓ hW hLaw hPtF C K idA idB Dh encPt encT decT lam
-    (dynBFsExt (Pt := Pt) ℓ C Dh encPt encT lam qep q stage la j (some (t - 2)) t) _ rfl
-    (noLIdsRed_dynBFsExt (Pt := Pt) ℓ C Dh encPt encT lam qep q stage la j (some (t - 2)) t) _ _
-    (dynBFsExt_inst (Pt := Pt) ℓ C Dh encPt encT lam K idA idB decT qep q stage la j (some (t - 2)) t)
-    (dynBFsExt_inst (Pt := Pt) ℓ C Dh encPt encT lam K defaultIdKey defaultIdKey decT qep q stage la j (some (t - 2)) t)
-    (B_fs_srcNodes_of_bounds2 hWin hW (v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C K defaultIdKey defaultIdKey Dh encPt encT decT lam qep q) t ht j hj stage la)
+    DynFsNat6 ℓ w n q Pt hWin C K idA idB Dh encPt encT decT lam
+      (dynBFs (Pt := Pt) ℓ C Dh encPt encT lam qep q stage la j (some (t - 2)) t) :=
+  dynBFs23_natCodecHolesRB hWin hℓ hq32 hW hLaw hPtF C K idA idB Dh encPt encT decT lam 2 t ht j hj stage la
+    (B_fs_srcNodes_of_bounds2 hWin hW
+      (v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C K defaultIdKey defaultIdKey Dh encPt encT decT lam qep q)
+      t ht j hj stage la)
     (dfPkg_B_fs2 hWin hℓ hq32 hW hLaw hPtF C K idA idB Dh encPt encT decT lam t ht j hj stage la)
-    (dynBFs_gen_session hWin hLaw hPtF hℓ hq32 hW C K Dh encPt encT decT lam stage la j (some (t - 2)) t)
     (outerDFHCost_B_fs2 hWin hW C K idA idB Dh encPt encT decT lam t ht j hj stage la)
-    (clamped_fs_handle_cost_le_gen hWin hW C K idA idB Dh encPt encT decT lam (by omega)
-      (fun R => R.B_fs stage la j (some (t - 2)) t) (t < (q + 4) + 1 + 2)
-      (fun qep' _ h => by
-        rw [← ratchetCostBudget_eq_native]
-        have ht' : t ∈ Finset.Ico 2 (qep' + 1 + 2) := by rcases h with rfl | ⟨rfl, hP⟩; exact ht; exact Finset.mem_Ico.mpr ⟨(Finset.mem_Ico.mp ht).1, by omega⟩
-        exact (((v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep' q).2.2.2.2.2.2.2.2.1 t ht').2.2 j hj stage la).1)
-      (fun hgt => by rw [v1SessionRedsHaltedClamped_eq, clampSessionCostedReductionFamily_of_gt ℓ _ C K idA idB Dh encPt encT decT lam hgt]; rfl))
+    (fun qep' ht' => by
+      rw [← ratchetCostBudget_eq_native]
+      exact (((v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam
+        qep' q).2.2.2.2.2.2.2.2.1 t ht').2.2 j hj stage la).1)
 
-theorem dynBFs3_natCodecHolesRB {ℓ w n qep q : ℕ} {Pt : Type} [BitCodec Pt]
-    [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    (hWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6) (hq32 : 2 * (q + 1) + 25002 < 2 ^ 32)
-    (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
-    (hLaw : LawfulBitCodec Pt) (hPtF : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
-    (C : Crypto) (K : MlKem) (idA idB : IdentityKey) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt)
+theorem dynBFs3_natCodecHolesRB
     (t : ℕ) (ht : t ∈ Finset.Ico 3 (qep + 1 + 2)) (j : ℕ) (hj : j < q) (stage la : Bool) :
-    DynFsNat6 ℓ w n q Pt hWin C K idA idB Dh encPt encT decT lam (dynBFs (Pt := Pt) ℓ C Dh encPt encT lam qep q stage la j (some (t - 3)) t) :=
-  dynBFs_natCodecHolesRB_of_pkg hWin hℓ hW hLaw hPtF C K idA idB Dh encPt encT decT lam
-    (dynBFsExt (Pt := Pt) ℓ C Dh encPt encT lam qep q stage la j (some (t - 3)) t) _ rfl
-    (noLIdsRed_dynBFsExt (Pt := Pt) ℓ C Dh encPt encT lam qep q stage la j (some (t - 3)) t) _ _
-    (dynBFsExt_inst (Pt := Pt) ℓ C Dh encPt encT lam K idA idB decT qep q stage la j (some (t - 3)) t)
-    (dynBFsExt_inst (Pt := Pt) ℓ C Dh encPt encT lam K defaultIdKey defaultIdKey decT qep q stage la j (some (t - 3)) t)
-    (B_fs_srcNodes_of_bounds3 hWin hW (v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C K defaultIdKey defaultIdKey Dh encPt encT decT lam qep q) t ht j hj stage la)
+    DynFsNat6 ℓ w n q Pt hWin C K idA idB Dh encPt encT decT lam
+      (dynBFs (Pt := Pt) ℓ C Dh encPt encT lam qep q stage la j (some (t - 3)) t) :=
+  dynBFs23_natCodecHolesRB hWin hℓ hq32 hW hLaw hPtF C K idA idB Dh encPt encT decT lam 3 t ht j hj stage la
+    (B_fs_srcNodes_of_bounds3 hWin hW
+      (v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C K defaultIdKey defaultIdKey Dh encPt encT decT lam qep q)
+      t ht j hj stage la)
     (dfPkg_B_fs3 hWin hℓ hq32 hW hLaw hPtF C K idA idB Dh encPt encT decT lam t ht j hj stage la)
-    (dynBFs_gen_session hWin hLaw hPtF hℓ hq32 hW C K Dh encPt encT decT lam stage la j (some (t - 3)) t)
     (outerDFHCost_B_fs3 hWin hW C K idA idB Dh encPt encT decT lam t ht j hj stage la)
-    (clamped_fs_handle_cost_le_gen hWin hW C K idA idB Dh encPt encT decT lam (by omega)
-      (fun R => R.B_fs stage la j (some (t - 3)) t) (t < (q + 4) + 1 + 2)
-      (fun qep' _ h => by
-        rw [← ratchetCostBudget_eq_native]
-        have ht' : t ∈ Finset.Ico 3 (qep' + 1 + 2) := by rcases h with rfl | ⟨rfl, hP⟩; exact ht; exact Finset.mem_Ico.mpr ⟨(Finset.mem_Ico.mp ht).1, by omega⟩
-        exact (((v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep' q).2.2.2.2.2.2.2.2.2.1 t ht').2.2 j hj stage la).1)
-      (fun hgt => by rw [v1SessionRedsHaltedClamped_eq, clampSessionCostedReductionFamily_of_gt ℓ _ C K idA idB Dh encPt encT decT lam hgt]; rfl))
+    (fun qep' ht' => by
+      rw [← ratchetCostBudget_eq_native]
+      exact (((v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam
+        qep' q).2.2.2.2.2.2.2.2.2.1 t ht').2.2 j hj stage la).1)
 
-theorem dynBFsU_natCodecHolesRB {ℓ w n qep q : ℕ} {Pt : Type} [BitCodec Pt]
-    [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    (hWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6) (hq32 : 2 * (q + 1) + 25002 < 2 ^ 32)
-    (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
-    (hLaw : LawfulBitCodec Pt) (hPtF : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
-    (C : Crypto) (K : MlKem) (idA idB : IdentityKey) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt)
+theorem dynBFsU_natCodecHolesRB
     (tL : Option ℕ) (htL : tL ∈ admissibleLastLeakGuesses 4 (qep + 1 + 1)) (par : Bool)
     (t : ℕ) (ht : t ∈ Finset.Ico (healEpoch tL) (qep + 1 + 2)) (j : ℕ) (hj : j < q) (stage la : Bool) :
-    DynFsNat6 ℓ w n q Pt hWin C K idA idB Dh encPt encT decT lam (dynBFsU (Pt := Pt) ℓ C Dh encPt encT lam qep q stage la j tL par t) :=
-  dynBFs_natCodecHolesRB_of_pkg hWin hℓ hW hLaw hPtF C K idA idB Dh encPt encT decT lam
-    (dynBFsUExt (Pt := Pt) ℓ C Dh encPt encT lam qep q stage la j tL par t) _ rfl
-    (noLIdsRed_dynBFsUExt (Pt := Pt) ℓ C Dh encPt encT lam qep q stage la j tL par t) _ _
-    (dynBFsUExt_inst (Pt := Pt) ℓ C Dh encPt encT lam K idA idB decT qep q stage la j tL par t)
-    (dynBFsUExt_inst (Pt := Pt) ℓ C Dh encPt encT lam K defaultIdKey defaultIdKey decT qep q stage la j tL par t)
-    (B_fs_u_srcNodes_of_bounds hWin hW (v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C K defaultIdKey defaultIdKey Dh encPt encT decT lam qep q) tL htL par t ht j hj stage la)
-    (dfPkg_B_fs_u hWin hℓ hq32 hW hLaw hPtF C K idA idB Dh encPt encT decT lam tL htL par t ht j hj stage la)
-    (dynBFsU_gen_session hWin hLaw hPtF hℓ hq32 hW C K Dh encPt encT decT lam stage la j tL par t)
-    (outerDFHCost_B_fs_u hWin hW C K idA idB Dh encPt encT decT lam tL htL par t ht j hj stage la)
-    (clamped_fs_handle_cost_le_gen hWin hW C K idA idB Dh encPt encT decT lam (by omega)
-      (fun R => R.B_fs_u stage la j tL par t)
-      (tL ∈ admissibleLastLeakGuesses 4 ((q + 4) + 1 + 1) ∧ t ∈ Finset.Ico (healEpoch tL) ((q + 4) + 1 + 2))
-      (fun qep' _ h => by
-        rw [← ratchetCostBudget_eq_native]
-        rcases h with rfl | ⟨rfl, htL', ht'⟩
-        · exact ((((v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep' q).2.2.2.2.2.2.2.2.2.2.1 tL htL par).2 t ht).2 j hj stage la).1
-        · exact ((((v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam (q + 4) q).2.2.2.2.2.2.2.2.2.2.1 tL htL' par).2 t ht').2 j hj stage la).1)
-      (fun hgt => by rw [v1SessionRedsHaltedClamped_eq, clampSessionCostedReductionFamily_of_gt ℓ _ C K idA idB Dh encPt encT decT lam hgt]; rfl))
+    DynFsNat6 ℓ w n q Pt hWin C K idA idB Dh encPt encT decT lam
+      (dynBFsU (Pt := Pt) ℓ C Dh encPt encT lam qep q stage la j tL par t) := by
+  have hNo : noLIdsC (dynBFsUExt (Pt := Pt) ℓ C Dh encPt encT lam qep q stage la j tL par t).init = true ∧
+      noLIdsC (dynBFsUExt (Pt := Pt) ℓ C Dh encPt encT lam qep q stage la j tL par t).handle = true ∧
+      noLIdsC (dynBFsUExt (Pt := Pt) ℓ C Dh encPt encT lam qep q stage la j tL par t).finish = true :=
+    noLIdsRed_dynBFsUExt (Pt := Pt) ℓ C Dh encPt encT lam qep q stage la j tL par t
+  have hSrc := B_fs_u_srcNodes_of_bounds hWin hW
+    (v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C K defaultIdKey defaultIdKey Dh encPt encT decT lam qep q)
+    tL htL par t ht j hj stage la
+  have hPkg := dfPkg_B_fs_u hWin hℓ hq32 hW hLaw hPtF C K idA idB Dh encPt encT decT lam tL htL par t ht j hj stage la
+  have hGen := dynBFsU_gen_session hWin hLaw hPtF hℓ hq32 hW C K Dh encPt encT decT lam stage la j tL par t
+  have hCost := outerDFHCost_B_fs_u hWin hW C K idA idB Dh encPt encT decT lam tL htL par t ht j hj stage la
+  have hHdl := clamped_fs_handle_cost_le_gen hWin hW C K idA idB Dh encPt encT decT lam
+    (by omega) (fun R => R.B_fs_u stage la j tL par t)
+    (tL ∈ admissibleLastLeakGuesses 4 ((q + 4) + 1 + 1) ∧ t ∈ Finset.Ico (healEpoch tL) ((q + 4) + 1 + 2))
+    (fun qep' _ h => by
+      rw [← ratchetCostBudget_eq_native]
+      rcases h with rfl | ⟨rfl, htL', ht'⟩
+      · exact ((((v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam
+          qep' q).2.2.2.2.2.2.2.2.2.2.1 tL htL par).2 t ht).2 j hj stage la).1
+      · exact ((((v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam
+          (q + 4) q).2.2.2.2.2.2.2.2.2.2.1 tL htL' par).2 t ht').2 j hj stage la).1)
+    (fun hgt => by
+      rw [v1SessionRedsHaltedClamped_eq,
+        clampSessionCostedReductionFamily_of_gt ℓ _ C K idA idB Dh encPt encT decT lam hgt]; rfl)
+  with_reducible
+    exact dynBFs_natCodecHolesRB_of_pkg hWin hℓ hW hLaw hPtF C K idA idB Dh encPt encT decT lam
+      (dynBFsUExt (Pt := Pt) ℓ C Dh encPt encT lam qep q stage la j tL par t)
+      (dynBFsU (Pt := Pt) ℓ C Dh encPt encT lam qep q stage la j tL par t) rfl
+      hNo _ _
+      (dynBFsUExt_inst (Pt := Pt) ℓ C Dh encPt encT lam K idA idB decT qep q stage la j tL par t)
+      (dynBFsUExt_inst (Pt := Pt) ℓ C Dh encPt encT lam K defaultIdKey defaultIdKey decT qep q stage la j tL par t)
+      hSrc hPkg hGen hCost hHdl
+
+end FsNat6Vars
 
 private theorem dynBFs_agree_and_congr_of_nat {Pt : Type} [BitCodec Pt] [Inhabited Pt]
     [DecidableEq Pt] [Zero Pt] [SampleableType Pt] {ℓ w n qep q : ℕ}
     (hWin : RAMWordWindow w) (hPtF : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
     (C : Crypto) (K : MlKem) (idA idB : IdentityKey) (Dh : DHFun (BitVec 256) Pt)
     (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (R_ext : CostedReduction (dynExtOps (atomicFig8Ops ℓ Pt C Dh encPt encT 0))
-      (withAtomicSmp (fsaeadHeaderIface ℓ Pt)) (Fig8DFG Pt ℓ) (fig8SmCodecDF ℓ Pt) .unit .unit .bool .bool)
-    (rDyn : CostedReduction (atomicFig8Ops ℓ Pt C Dh encPt encT 0)
-      (withAtomicSmp (fsaeadHeaderIface ℓ Pt)) (Fig8DFG Pt ℓ) (fig8SmCodecDF ℓ Pt) (dynInTy .unit) .unit .bool .bool)
+    (R_ext : FsExtRedT ℓ Pt C Dh encPt encT 0) (rDyn : FsRedT ℓ Pt C Dh encPt encT 0 (dynInTy .unit))
     (hDynEq : rDyn = elimDynRed (pureOpLiftFig8 ℓ Pt C Dh encPt encT 0) R_ext)
-    (R_stat : CostedReduction (atomicFig8Ops ℓ Pt C Dh encPt encT 0)
-      (withAtomicSmp (fsaeadHeaderIface ℓ Pt)) (Fig8DFG Pt ℓ) (fig8SmCodecDF ℓ Pt) .unit .unit .bool .bool)
+    (R_stat : FsRedT ℓ Pt C Dh encPt encT 0 .unit)
     (hInstEq : instDynRed (pureOpLiftFig8 ℓ Pt C Dh encPt encT 0) idA idB R_ext = R_stat)
     (hNatEx : let hw0 := pos_of_ramWordWindow hWin
-      let qcFs := fsSessQueryCode_opCap (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (decT := decT) (lam := 0) w hw0 (sessOpAnsCap ℓ) (fsAnsCap ℓ q n) fsCapNat
-      let f := sessReSampFn ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT 0 (fsaeadHeaderIface ℓ Pt) w hw0
+      let qcFs := FsQC ℓ w n q Pt C K Dh encPt encT decT 0 hw0
+      let f := FsReFn ℓ w Pt C K Dh encPt encT decT 0 hw0
       let J_re := reSampI (sessBaseIface ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT 0 (fsaeadHeaderIface ℓ Pt)) f
-      let BR := sessReSampWireBij ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT 0 (fsaeadHeaderIface ℓ Pt) w hw0 (fsaeadHeaderWireBij ℓ Pt)
-      let Ans : AnsPred J_re := fsChalAnsA_opCap (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (decT := decT) (lam := 0) w (sessOpAnsCap ℓ) (fsAnsCap ℓ q n) fsCapNat
+      let BR := sessReSampWireBij ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT 0 (fsaeadHeaderIface ℓ Pt) w hw0
+        (fsaeadHeaderWireBij ℓ Pt)
+      let Ans : AnsPred J_re := FsAns ℓ w n q Pt C K Dh encPt encT decT 0
       ∃ Reach_dyn : ℕ → rDyn.σ.denote → Prop,
         @NatCodecHolesRB _ _ _ _ J_re _ _ _ _ _ _ _ BR.domCodec BR.pairCodec
           35 w RAMMacros.none (aEnc ℓ Pt) Ans (outerDFQinOf Pt ℓ w n)
           (sessPureExtCode ℓ Pt C K Dh encPt encT decT 0 w) (reSampEC f (sessBaseExtCodeC w hw0 qcFs))
-          (reSampR f (liftSessBaseRed ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT 0 (fsaeadHeaderIface ℓ Pt) (fig8ToSessOps K decT rDyn)))
+          (reSampR f (liftSessBaseRed ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT 0 (fsaeadHeaderIface ℓ Pt)
+            (fig8ToSessOps K decT rDyn)))
           (dynFig8SmDFCodecCode (ℓ := ℓ) (Pt := Pt) w hw0 (outerDFTD ℓ n) (outerDFTS ℓ n q))
           (outerFB ℓ n) (outerHB ℓ n) outerDst (outerDFXI ℓ q) (outerDFXS ℓ n q) outerDFXF (outerDFDelta ℓ n q)
-          ((advWire ℓ Pt (FsG Pt ℓ) (gameOf (Fig8DFG Pt ℓ)) ((defaultIdKey, defaultIdKey), ()) ()).withBridge (wireBridgeT J_re))
+          ((advWire ℓ Pt (FsG Pt ℓ) (gameOf (Fig8DFG Pt ℓ))
+            ((defaultIdKey, defaultIdKey), ()) ()).withBridge (wireBridgeT J_re))
           Reach_dyn ((idA, idB), ()) q)
     (hEval : ∀ Z : Fig8AdvDF Pt ℓ, rDyn.eval (fun _ => Z) ((idA, idB), ()) = R_stat.eval (fun _ => Z) ())
-    (hWOp : (liftRed (withAtomicSmp (fsaeadHeaderIface ℓ Pt)) (TEmbed.mid (sessPrimSpec ℓ Pt) (FsG Pt ℓ))
-      (sessTblL ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT 0) (ptStbl ℓ Pt (FsG Pt ℓ) (fsaeadHeaderIface ℓ Pt))
-      (fig8ToSessOps K decT rDyn)).totalQueries
-        (wOpSamp (withAtomicSmp (fsaeadHeaderIface ℓ Pt)) (TEmbed.mid (sessPrimSpec ℓ Pt) (FsG Pt ℓ))
-          (sessTblL ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT 0) (ptStbl ℓ Pt (FsG Pt ℓ) (fsaeadHeaderIface ℓ Pt)))
-        (fun _ => 0) q ≤ ratchetCostBudgetN q (qep + 1))
+    (hWOp : FsWOpLe ℓ Pt C K Dh encPt encT decT 0 qep q rDyn)
     (hQOut : ∀ Z : Fig8AdvDF Pt ℓ, IsQueryBoundP Z (fun qy => qy.isRight = true) q →
       IsQueryBoundP (R_stat.eval (fun _ => Z) ()) (fun qy => qy.isRight = true) (min (2 * q) (q + 2)))
     (hFit : DslRedWFit (sharedWF_fs Pt ℓ w n q) (sharedWF_df Pt ℓ w n q) (dfQueryFit Pt ℓ n) q R_stat) :
     let hw0 := pos_of_ramWordWindow hWin
     let P_args : SessPrimArgs ℓ Pt := ⟨C, K, Dh, encPt, encT, decT, 0⟩
-    let qcFs := fsSessQueryCode_opCap (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-      (encPt := encPt) (encT := encT) (decT := decT) (lam := 0) w hw0 (sessOpAnsCap ℓ) (fsAnsCap ℓ q n) fsCapNat
+    let qcFs := FsQC ℓ w n q Pt C K Dh encPt encT decT 0 hw0
     let pFs := mkDynOuterDFRedParams C K Dh encPt encT decT 0 (fsaeadHeaderIface ℓ Pt) w hw0 n q qcFs rDyn
     let Kc := sessionClassesAbs Pt ℓ w n q
     let wfDF := sharedWF_df Pt ℓ w n q
@@ -2073,49 +2075,20 @@ private theorem dynBFs_agree_and_congr_of_nat {Pt : Type} [BitCodec Pt] [Inhabit
       (ratchetCostBudgetN q (qep + 1)) (compileFig8Adv w pFs rDyn) (fun _ => A) ((idA, idB), ())
     (∀ X, Kc.df X → AdvEqW wfFs (runM X) (R_stat.eval (fun _ => X) ())) ∧
     (∀ {X X'}, Kc.df X' → AdvEqW wfDF X X' → AdvEqW wfFs (runM X) (runM X')) := by
-  subst hDynEq; let rDyn := elimDynRed (pureOpLiftFig8 ℓ Pt C Dh encPt encT 0) R_ext
-  intro hw0 P_args qcFs pFs Kc wfDF wfFs runM
-  let BR := sessReSampWireBij ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT 0 (fsaeadHeaderIface ℓ Pt) w hw0 (fsaeadHeaderWireBij ℓ Pt)
-  let _ := BR.domCodec; let _ := BR.pairCodec
-  obtain ⟨hPt512, hPt⟩ := ptBitsOf_spec hPtF
-  obtain ⟨Reach_dyn, hNat⟩ := hNatEx
-  have hRB := hNat.toRB (by decide) (by have := hWin.2; omega)
-  have hprc : pFs.rc = nativeRC (sessPureExtCode ℓ Pt C K Dh encPt encT decT 0 w)
-      (reSampEC (sessReSampFn ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT 0 (fsaeadHeaderIface ℓ Pt) w hw0) (sessBaseExtCodeC w hw0 qcFs))
-      (reSampR (sessReSampFn ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT 0 (fsaeadHeaderIface ℓ Pt) w hw0)
-        (liftSessBaseRed ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT 0 (fsaeadHeaderIface ℓ Pt) (fig8ToSessOps K decT rDyn)))
-      (dynFig8SmDFCodecCode (ℓ := ℓ) (Pt := Pt) w hw0 (outerDFTD ℓ n) (outerDFTS ℓ n q))
-      (outerFB ℓ n) (outerHB ℓ n) outerDst (outerDFXI ℓ q) (outerDFXS ℓ n q) outerDFXF := by
-    dsimp only [pFs, mkDynOuterDFRedParams, mkSessRedParams]; exact (nativeRC_reSampR_eq _ _ _ _ _ _ _ _ _ _ _).symm
-  let AnsFs := fsChalAnsA_opCap (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := 0) w (sessOpAnsCap ℓ) (fsAnsCap ℓ q n) fsCapNat
-  have hSim : DynSessAdvSimHolesAt wfFs (fsaeadHeaderWireBij ℓ Pt) (gameOf (Fig8DFG Pt ℓ))
-      ((defaultIdKey, defaultIdKey), ()) ((idA, idB), ()) w q Kc.df pFs (fig8ToSessOps K decT rDyn) :=
-    dynSessAdvSimHolesAt_of_redHolesRB_opCap (fsaeadHeaderWireBij ℓ Pt) (gameOf (Fig8DFG Pt ℓ))
-      ((defaultIdKey, defaultIdKey), ()) ((idA, idB), ()) hWin.1 hWin.2 Kc.df pFs rfl (fig8ToSessOps K decT rDyn)
-      AnsFs (outerDFQinOf Pt ℓ w n)
-      (fun k snap st => InvN w (aEnc ℓ Pt) (outerHB ℓ n) (outerDFDelta ℓ n q) q rDyn.σ k snap st) Reach_dyn
-      (by dsimp only [pFs, mkDynOuterDFRedParams, mkSessRedParams] at hprc ⊢; rw [hprc]; exact hRB)
-      (fun g' x' y o ho hy => by
-        rcases g' with _ | (⟨s, h⟩ | _)
-        · dsimp only [AnsFs, fsChalAnsA_opCap, sessAnsPred_opCap]; rwa [ho]
-        · rcases s with _ | _ | (_ | _ | _ | _) <;> first | (solve | cases h) |
-            (dsimp only [AnsFs, fsChalAnsA_opCap, sessAnsPred_opCap]; cases Option.some.inj ho.symm; exact hy)
-        · cases ho)
-      (fun pt => (hPt pt).le.trans hPt512)
-      (fun g₀ x' => sharedWF_fs_imp_fsChalAnsA_at (capPrim := 0) g₀ le_rfl x' default (sharedWF_fs_default ℓ w n q _))
-      (fun g₀ x' y hy => sharedWF_fs_imp_fsChalAnsA_at (capPrim := 0) g₀ le_rfl x' y hy)
-      outerDFClass_hAdv
-  exact ⟨fun X hX => compileDynFig8Adv_runAdv_wOpSamp (rIn := dynInTy .unit)
-      (fsaeadHeaderWireBij ℓ Pt) (fsaeadHeader_fwdU ℓ Pt) (gameOf (Fig8DFG Pt ℓ))
-      ((defaultIdKey, defaultIdKey), ()) ((idA, idB), ()) w q (min (2 * q) (q + 2))
-      (ratchetCostBudgetN q (qep + 1)) Kc.df pFs rDyn R_stat hEval hWOp hSim X hX (hQOut X (outerDFClass_hAdv X hX).1),
-    fun {X X'} hX' hXX' => compileDynFig8Adv_congrW_at (rIn := dynInTy .unit)
-      (fsaeadHeaderWireBij ℓ Pt) (fsaeadHeader_fwdU ℓ Pt) (gameOf (Fig8DFG Pt ℓ))
-      ((defaultIdKey, defaultIdKey), ()) ((idA, idB), ()) w q (min (2 * q) (q + 2))
-      (ratchetCostBudgetN q (qep + 1)) Kc.df pFs rDyn R_stat hEval
-      (elimDynRed_echoEval (pureOpLiftFig8 ℓ Pt C Dh encPt encT 0) idA idB R_ext R_stat hInstEq)
-      hWOp hSim hQOut (dfQueryFit Pt ℓ n) (fun _ hZ => allGameQueries_dfQueryFit_of_sessionClassesAbs hZ) hFit hX' hXX'⟩
+  subst hDynEq
+  have h := dynOuterDF_congr_and_agree_of_nat (sharedWF_fs Pt ℓ w n q)
+    (fsaeadHeaderWireBij ℓ Pt) (fsaeadHeader_fwdU ℓ Pt) hWin hPtF C K idA idB Dh encPt encT decT
+    (FsQC ℓ w n q Pt C K Dh encPt encT decT 0 (pos_of_ramWordWindow hWin))
+    (elimDynRed (pureOpLiftFig8 ℓ Pt C Dh encPt encT 0) R_ext) R_stat
+    (chalA := fun g₀ x y => OuterDFChalAt.fsChalAnsA_at (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+      (encT := encT) (decT := decT) (lam := 0) w 0 (fsAnsCap ℓ q n) fsCapNat (.inr (.inr g₀)) x y)
+    (fun _ g₀ x' => sharedWF_fs_imp_fsChalAnsA_at (capPrim := 0) g₀ le_rfl x' default
+      (sharedWF_fs_default ℓ w n q _))
+    (fun _ g₀ x' y hy => sharedWF_fs_imp_fsChalAnsA_at (capPrim := 0) g₀ le_rfl x' y hy)
+    hNatEx hEval
+    (elimDynRed_echoEval (pureOpLiftFig8 ℓ Pt C Dh encPt encT 0) idA idB R_ext R_stat hInstEq)
+    hWOp hQOut hFit
+  exact ⟨h.2, h.1⟩
 
 set_option quotPrecheck false in
 local notation "DynFsAgree" Pt:max ℓ:max w:max n:max qep:max q:max hWin:max C:max K:max idA:max idB:max Dh:max encPt:max encT:max decT:max extraTbl:max hop2PrgParams:max hop2PrfParams:max proj:max =>
@@ -2131,13 +2104,17 @@ local notation "DynFsAgree" Pt:max ℓ:max w:max n:max qep:max q:max hWin:max C:
   (∀ X, Kc.df X → AdvEqW wfFs (proj M X) (proj M_cl X)) ∧
   (∀ {X X'}, Kc.df X' → AdvEqW wfDF X X' → AdvEqW wfFs (proj M X) (proj M X'))
 
-theorem dynSessionMapsAt_B_fs2_agree_and_congr {Pt : Type} [BitCodec Pt] [Inhabited Pt]
-    [DecidableEq Pt] [Zero Pt] [SampleableType Pt] {ℓ w n qep q : ℕ}
-    (hWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6) (hq32 : 2 * (q + 1) + 25002 < 2 ^ 32)
-    (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
-    (hLaw : LawfulBitCodec Pt) (hPtF : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
-    (C : Crypto) (K : MlKem) (idA idB : IdentityKey) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
+section FsAgreeVars
+variable {Pt : Type} [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+  {ℓ w n qep q : ℕ} (hWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6)
+  (hq32 : 2 * (q + 1) + 25002 < 2 ^ 32)
+  (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
+  (hLaw : LawfulBitCodec Pt) (hPtF : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
+  (C : Crypto) (K : MlKem) (idA idB : IdentityKey) (Dh : DHFun (BitVec 256) Pt)
+  (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
+include hℓ hq32 hW hLaw hPtF
+
+theorem dynSessionMapsAt_B_fs2_agree_and_congr
     (t : ℕ) (ht : t ∈ Finset.Ico 2 (qep + 1 + 2)) (j : ℕ) (hj : j < q) (stage la : Bool)
     (extraTbl : InlineTbl (atomicPureOps ℓ Pt) := atomicSpqrStateSplitTbl ℓ Pt w)
     (hop2PrgParams : ℕ → SessCoinBaseRedParams ℓ Pt C K Dh encPt encT decT 0 :=
@@ -2146,24 +2123,23 @@ theorem dynSessionMapsAt_B_fs2_agree_and_congr {Pt : Type} [BitCodec Pt] [Inhabi
     (hop2PrfParams : ℕ → SessBaseRedParams ℓ Pt (PtPrfG Pt) C K Dh encPt encT decT 0 (extractPtPrfBaseIface ℓ Pt) :=
       fun idx => mkSpkSessBaseParamsSpqr ℓ Pt C K Dh encPt encT decT 0 w (pos_of_ramWordWindow hWin) extraTbl n q
         (dynHop2PrfRedKTier1 (Pt := Pt) ℓ C K Dh encPt encT decT 0 qep q idx)) :
-    DynFsAgree Pt ℓ w n qep q hWin C K idA idB Dh encPt encT decT extraTbl hop2PrgParams hop2PrfParams (fun M X => M.B_fs stage la j (some (t - 2)) t X) := by
+    DynFsAgree Pt ℓ w n qep q hWin C K idA idB Dh encPt encT decT extraTbl hop2PrgParams
+      hop2PrfParams (fun M X => M.B_fs stage la j (some (t - 2)) t X) := by
   intro hw0 P_args R_dyn M M_cl Kc wfDF wfFs
-  obtain ⟨Rd, hNat, _, _, _, _, _⟩ := dynBFs2_natCodecHolesRB hWin hℓ hq32 hW hLaw hPtF C K idA idB Dh encPt encT decT 0 t ht j hj stage la
+  obtain ⟨Rd, hNat, _, _, _, _, _⟩ :=
+    dynBFs2_natCodecHolesRB hWin hℓ hq32 hW hLaw hPtF C K idA idB Dh encPt encT decT 0 t ht j hj stage la
   exact dynBFs_agree_and_congr_of_nat hWin hPtF C K idA idB Dh encPt encT decT
     (dynBFsExt (Pt := Pt) ℓ C Dh encPt encT 0 qep q stage la j (some (t - 2)) t) _ rfl _
     (dynBFsExt_inst (Pt := Pt) ℓ C Dh encPt encT 0 K idA idB decT qep q stage la j (some (t - 2)) t) ⟨Rd, hNat⟩
     (fun Z => dynBFs_eval (Pt := Pt) ℓ C Dh encPt encT 0 K idA idB decT qep q stage la j (some (t - 2)) t (fun _ => Z))
     (dynBFs2_wOpSamp_le C K idA idB Dh encPt encT decT 0 t ht j hj stage la)
-    (fun Z hZ => by have h0 := (outerDFQOutBounds_clamped (Pt := Pt) ℓ 0 C K idA idB Dh encPt encT decT 0 qep q).B_fs2 t ht j hj stage la Z (hZ.of_imp fun qy hqy => by rcases qy with _ | _ <;> simp at hqy ⊢); rwa [fig8ToSessOps_eval] at h0)
+    (fun Z hZ => by
+      have h0 := (outerDFQOutBounds_clamped (Pt := Pt) ℓ 0 C K idA idB Dh encPt encT decT 0 qep q).B_fs2
+        t ht j hj stage la Z (dfAdv_of_isQueryBoundP hZ)
+      rwa [fig8ToSessOps_eval] at h0)
     (v1SessionRedsHaltedClamped_B_fs_dslRedWFit hWin hq32 hW hPtF C K idA idB Dh encPt encT decT 0 stage la j (some (t - 2)) t)
 
-theorem dynSessionMapsAt_B_fs3_agree_and_congr {Pt : Type} [BitCodec Pt] [Inhabited Pt]
-    [DecidableEq Pt] [Zero Pt] [SampleableType Pt] {ℓ w n qep q : ℕ}
-    (hWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6) (hq32 : 2 * (q + 1) + 25002 < 2 ^ 32)
-    (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
-    (hLaw : LawfulBitCodec Pt) (hPtF : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
-    (C : Crypto) (K : MlKem) (idA idB : IdentityKey) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
+theorem dynSessionMapsAt_B_fs3_agree_and_congr
     (t : ℕ) (ht : t ∈ Finset.Ico 3 (qep + 1 + 2)) (j : ℕ) (hj : j < q) (stage la : Bool)
     (extraTbl : InlineTbl (atomicPureOps ℓ Pt) := atomicSpqrStateSplitTbl ℓ Pt w)
     (hop2PrgParams : ℕ → SessCoinBaseRedParams ℓ Pt C K Dh encPt encT decT 0 :=
@@ -2172,24 +2148,23 @@ theorem dynSessionMapsAt_B_fs3_agree_and_congr {Pt : Type} [BitCodec Pt] [Inhabi
     (hop2PrfParams : ℕ → SessBaseRedParams ℓ Pt (PtPrfG Pt) C K Dh encPt encT decT 0 (extractPtPrfBaseIface ℓ Pt) :=
       fun idx => mkSpkSessBaseParamsSpqr ℓ Pt C K Dh encPt encT decT 0 w (pos_of_ramWordWindow hWin) extraTbl n q
         (dynHop2PrfRedKTier1 (Pt := Pt) ℓ C K Dh encPt encT decT 0 qep q idx)) :
-    DynFsAgree Pt ℓ w n qep q hWin C K idA idB Dh encPt encT decT extraTbl hop2PrgParams hop2PrfParams (fun M X => M.B_fs stage la j (some (t - 3)) t X) := by
+    DynFsAgree Pt ℓ w n qep q hWin C K idA idB Dh encPt encT decT extraTbl hop2PrgParams
+      hop2PrfParams (fun M X => M.B_fs stage la j (some (t - 3)) t X) := by
   intro hw0 P_args R_dyn M M_cl Kc wfDF wfFs
-  obtain ⟨Rd, hNat, _, _, _, _, _⟩ := dynBFs3_natCodecHolesRB hWin hℓ hq32 hW hLaw hPtF C K idA idB Dh encPt encT decT 0 t ht j hj stage la
+  obtain ⟨Rd, hNat, _, _, _, _, _⟩ :=
+    dynBFs3_natCodecHolesRB hWin hℓ hq32 hW hLaw hPtF C K idA idB Dh encPt encT decT 0 t ht j hj stage la
   exact dynBFs_agree_and_congr_of_nat hWin hPtF C K idA idB Dh encPt encT decT
     (dynBFsExt (Pt := Pt) ℓ C Dh encPt encT 0 qep q stage la j (some (t - 3)) t) _ rfl _
     (dynBFsExt_inst (Pt := Pt) ℓ C Dh encPt encT 0 K idA idB decT qep q stage la j (some (t - 3)) t) ⟨Rd, hNat⟩
     (fun Z => dynBFs_eval (Pt := Pt) ℓ C Dh encPt encT 0 K idA idB decT qep q stage la j (some (t - 3)) t (fun _ => Z))
     (dynBFs3_wOpSamp_le C K idA idB Dh encPt encT decT 0 t ht j hj stage la)
-    (fun Z hZ => by have h0 := (outerDFQOutBounds_clamped (Pt := Pt) ℓ 0 C K idA idB Dh encPt encT decT 0 qep q).B_fs3 t ht j hj stage la Z (hZ.of_imp fun qy hqy => by rcases qy with _ | _ <;> simp at hqy ⊢); rwa [fig8ToSessOps_eval] at h0)
+    (fun Z hZ => by
+      have h0 := (outerDFQOutBounds_clamped (Pt := Pt) ℓ 0 C K idA idB Dh encPt encT decT 0 qep q).B_fs3
+        t ht j hj stage la Z (dfAdv_of_isQueryBoundP hZ)
+      rwa [fig8ToSessOps_eval] at h0)
     (v1SessionRedsHaltedClamped_B_fs_dslRedWFit hWin hq32 hW hPtF C K idA idB Dh encPt encT decT 0 stage la j (some (t - 3)) t)
 
-theorem dynSessionMapsAt_B_fs_u_agree_and_congr {Pt : Type} [BitCodec Pt] [Inhabited Pt]
-    [DecidableEq Pt] [Zero Pt] [SampleableType Pt] {ℓ w n qep q : ℕ}
-    (hWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6) (hq32 : 2 * (q + 1) + 25002 < 2 ^ 32)
-    (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
-    (hLaw : LawfulBitCodec Pt) (hPtF : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
-    (C : Crypto) (K : MlKem) (idA idB : IdentityKey) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
+theorem dynSessionMapsAt_B_fs_u_agree_and_congr
     (tL : Option ℕ) (htL : tL ∈ admissibleLastLeakGuesses 4 (qep + 1 + 1)) (par : Bool)
     (t : ℕ) (ht : t ∈ Finset.Ico (healEpoch tL) (qep + 1 + 2)) (j : ℕ) (hj : j < q) (stage la : Bool)
     (extraTbl : InlineTbl (atomicPureOps ℓ Pt) := atomicSpqrStateSplitTbl ℓ Pt w)
@@ -2199,15 +2174,22 @@ theorem dynSessionMapsAt_B_fs_u_agree_and_congr {Pt : Type} [BitCodec Pt] [Inhab
     (hop2PrfParams : ℕ → SessBaseRedParams ℓ Pt (PtPrfG Pt) C K Dh encPt encT decT 0 (extractPtPrfBaseIface ℓ Pt) :=
       fun idx => mkSpkSessBaseParamsSpqr ℓ Pt C K Dh encPt encT decT 0 w (pos_of_ramWordWindow hWin) extraTbl n q
         (dynHop2PrfRedKTier1 (Pt := Pt) ℓ C K Dh encPt encT decT 0 qep q idx)) :
-    DynFsAgree Pt ℓ w n qep q hWin C K idA idB Dh encPt encT decT extraTbl hop2PrgParams hop2PrfParams (fun M X => M.B_fs_u stage la j tL par t X) := by
+    DynFsAgree Pt ℓ w n qep q hWin C K idA idB Dh encPt encT decT extraTbl hop2PrgParams
+      hop2PrfParams (fun M X => M.B_fs_u stage la j tL par t X) := by
   intro hw0 P_args R_dyn M M_cl Kc wfDF wfFs
-  obtain ⟨Rd, hNat, _, _, _, _, _⟩ := dynBFsU_natCodecHolesRB hWin hℓ hq32 hW hLaw hPtF C K idA idB Dh encPt encT decT 0 tL htL par t ht j hj stage la
+  obtain ⟨Rd, hNat, _, _, _, _, _⟩ :=
+    dynBFsU_natCodecHolesRB hWin hℓ hq32 hW hLaw hPtF C K idA idB Dh encPt encT decT 0 tL htL par t ht j hj stage la
   exact dynBFs_agree_and_congr_of_nat hWin hPtF C K idA idB Dh encPt encT decT
     (dynBFsUExt (Pt := Pt) ℓ C Dh encPt encT 0 qep q stage la j tL par t) _ rfl _
     (dynBFsUExt_inst (Pt := Pt) ℓ C Dh encPt encT 0 K idA idB decT qep q stage la j tL par t) ⟨Rd, hNat⟩
     (fun Z => dynBFsU_eval (Pt := Pt) ℓ C Dh encPt encT 0 K idA idB decT qep q stage la j tL par t (fun _ => Z))
     (dynBFsU_wOpSamp_le C K idA idB Dh encPt encT decT 0 tL htL par t ht j hj stage la)
-    (fun Z hZ => by have h0 := (outerDFQOutBounds_clamped (Pt := Pt) ℓ 0 C K idA idB Dh encPt encT decT 0 qep q).B_fs_u tL htL par t ht j hj stage la Z (hZ.of_imp fun qy hqy => by rcases qy with _ | _ <;> simp at hqy ⊢); rwa [fig8ToSessOps_eval] at h0)
+    (fun Z hZ => by
+      have h0 := (outerDFQOutBounds_clamped (Pt := Pt) ℓ 0 C K idA idB Dh encPt encT decT 0 qep q).B_fs_u
+        tL htL par t ht j hj stage la Z (dfAdv_of_isQueryBoundP hZ)
+      rwa [fig8ToSessOps_eval] at h0)
     (v1SessionRedsHaltedClamped_B_fs_u_dslRedWFit hWin hq32 hW hPtF C K idA idB Dh encPt encT decT 0 stage la j tL par t)
+
+end FsAgreeVars
 
 end Computational.Proofs.WordRAM.Session.OuterDFDynFsHoles

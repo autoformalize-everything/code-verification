@@ -69,14 +69,6 @@ theorem AuthBaseTraceSub.exists_prin {S : Setup} {st1 st2 : AuthState S}
   injection hEq with hu hRest; injection hRest with hSec hIk
   subst hu; exact ⟨e2, hMem2, hSec, hIk⟩
 
-theorem AuthBaseTraceSub.subPrin {S : Setup} {st1 st2 : AuthState S}
-    (hSub : AuthBaseTraceSub st1 st2) :
-    ∀ x ∈ st1.principals,
-      (x.1, x.2.ikAPk) ∈ st2.principals.map (fun (idx, e) => (idx, e.ikAPk)) := by
-  intro ⟨u, e1⟩ hMem1
-  rcases hSub.exists_prin hMem1 with ⟨e2, hMem2, _, hIk⟩
-  rw [← hIk]; exact List.mem_map_of_mem hMem2
-
 theorem AuthBaseTraceSub.subSpk {S : Setup} (P : Primitives) {st1 st2 : AuthState S}
     (hSub : AuthBaseTraceSub st1 st2) :
     ∀ x ∈ st1.spkBundles,
@@ -97,21 +89,6 @@ structure AuthHybridTraceSub {S : Setup} (hst1 hst2 : AuthHybridState S) : Prop 
 theorem AuthHybridTraceSub.refl {S : Setup} (hst : AuthHybridState S) :
     AuthHybridTraceSub hst hst :=
   ⟨AuthBaseTraceSub.refl hst.base, List.Sublist.refl _, List.Sublist.refl _, List.Sublist.refl _⟩
-
-private theorem map_prin_keys_corrupt (u : ℕ) (principals : List (Nat × PrincipalEntry)) :
-    (principals.map (fun (idx, e) =>
-      if idx == u then (idx, { e with corrupted := true }) else (idx, e))).map
-        (fun (idx, e) => (idx, e.secIKA0, e.ikAPk)) =
-    principals.map (fun (idx, e) => (idx, e.secIKA0, e.ikAPk)) := by
-  rw [List.map_map]; congr 1; funext ⟨idx, e⟩; dsimp only [Function.comp_apply]; split_ifs <;> rfl
-
-private theorem map_opk_keys_consume (key : Nat × Nat × Nat)
-    (opkEntries : List ((Nat × Nat × Nat) × OpkEntry)) :
-    (opkEntries.map (fun (idx, e) =>
-      if idx == key then (idx, { e with consumed := true }) else (idx, e))).map
-        (fun (idx, o) => (idx, o.opkSk, o.opkPk)) =
-    opkEntries.map (fun (idx, o) => (idx, o.opkSk, o.opkPk)) := by
-  rw [List.map_map]; congr 1; funext ⟨idx, e⟩; dsimp only [Function.comp_apply]; split_ifs <;> rfl
 
 private theorem sublist_ite_cons_self_c2b {α : Type} (c : Prop) [Decidable c] (a : α) (l : List α) :
     l.Sublist (if c then a :: l else l) := by
@@ -160,12 +137,6 @@ private theorem prop_set_bind_c2b {σ α : Type} {Q : σ → Prop}
     (hy : y ∈ support ((set s1 >>= f).run s0))
     (hk : y ∈ support ((f PUnit.unit).run s1) → Q y.2) : Q y.2 := by
   rw [StateT.run_bind, StateT.run_set, pure_bind] at hy; exact hk hy
-
-private theorem prop_set_pure_c2b {σ α : Type} {Q : σ → Prop}
-    (s1 s0 : σ) (a : α) {y : α × σ} (h1 : Q s1)
-    (hy : y ∈ support ((set s1 >>= fun _ => pure a : StateT σ ProbComp α).run s0)) : Q y.2 := by
-  rw [StateT.run_bind, StateT.run_set, pure_bind, StateT.run_pure, mem_support_pure_iff] at hy
-  rcases hy with ⟨_, rfl⟩; exact h1
 
 private theorem prop_set_ite_pure_c2b {σ α : Type} {Q : σ → Prop}
     (s1 s0 : σ) (c : Prop) [Decidable c] (a1 a2 : α) {y : α × σ} (h1 : Q s1)
@@ -324,251 +295,6 @@ private theorem mem_support_runAuthHybridSendKosk_elim {S : Setup} (stage : Auth
           (hDone uEntry hNotUsedF hF hKosk ekASk kemCoins ephASk spqrCoins ss kemCt hekLen hKem
             drKey roCache' rk1 ck1_0 rootRoCache' mkSeed ck1_1 spqrSalt? pqRatchetMsg deriveMessageKeys) hy
 
-private theorem mem_support_pqxdhAuthHybridKoskImpl_recvOPK_elim {S : Setup}
-    (stage : AuthHybridStage) (useRo checkAuth : Bool) (P : Primitives)
-    (k : Fin S.N_id) (j : Fin S.N_recv) (o : Fin S.N_opk) (msg : PreKeyMsg)
-    (hst : AuthHybridState S) {y : AuthResponse × AuthHybridState S}
-    (hy : y ∈ support ((pqxdhAuthHybridKoskImpl stage useRo checkAuth S P (.recvOPK k j o msg)).run hst))
-    {Q : AuthHybridState S → Prop}
-    (hUnch : Q hst)
-    (hDecOnly : ∀ (rRec : _root_.SignalPqxdh.Security.RecvKemRecord) roCache' rootRoCache',
-      Q { hst with base := { hst.base with roCache := roCache', rootRoCache := rootRoCache' },
-                   recvKemRecs := rRec :: hst.recvKemRecs })
-    (hDone : ∀ (rRec : _root_.SignalPqxdh.Security.RecvKemRecord) roCache' rootRoCache' usedTriples'
-      (wonAuth' : Bool) (sentOPK' : List SentOPKEvent) (recvdOPK' : List RecvdOPKEvent),
-      (sentOPK' = hst.base.sentOPKEvents ∨
-        ∃ recvEv, sentOPK' = (consumeMatchingSentOPK P recvEv hst.base.sentOPKEvents).2) →
-      let opkEntries' := hst.base.opkEntries.map (fun (idx, e) =>
-        if idx == (k.val, j.val, o.val) then (idx, { e with consumed := true }) else (idx, e))
-      Q { hst with
-        base := { hst.base with
-          hasWonAuth := wonAuth', opkEntries := opkEntries',
-          usedRecvOPK := (k.val, j.val, o.val) :: hst.base.usedRecvOPK,
-          seenKyberBaseKeys := usedTriples', sentOPKEvents := sentOPK',
-          recvdOPKEvents := recvdOPK', roCache := roCache', rootRoCache := rootRoCache' },
-        recvKemRecs := rRec :: hst.recvKemRecs }) :
-    Q y.2 := by
-  unfold pqxdhAuthHybridKoskImpl at hy; rw [StateT.run_bind, StateT.run_get, pure_bind] at hy
-  dsimp only at hy
-  refine prop_if_noneResp_c2b _ _ hst hUnch (fun _ hy => ?_) hy
-  refine prop_if_noneResp_c2b _ _ hst hUnch (fun _ hy => ?_) hy
-  refine prop_if_noneResp_c2b _ _ hst hUnch (fun _ hy => ?_) hy
-  refine prop_if_noneResp_c2b _ _ hst hUnch (fun _ hy => ?_) hy
-  cases hFk : hst.base.principals.find? (fun (idx, _) => idx == k.val) with
-  | none => rw [hFk] at hy; exact prop_pure_noneResp_c2b hst hUnch hy
-  | some ke =>
-    rcases ke with ⟨_, kEntry⟩; rw [hFk] at hy; dsimp only at hy
-    cases hFb : hst.base.spkBundles.find? (fun (idx, _) => idx == (k.val, j.val)) with
-    | none => rw [hFb] at hy; exact prop_pure_noneResp_c2b hst hUnch hy
-    | some kb =>
-      rcases kb with ⟨_, bEntry⟩; rw [hFb] at hy; dsimp only at hy
-      cases hFo : hst.base.opkEntries.find? (fun (idx, _) => idx == (k.val, j.val, o.val)) with
-      | none => rw [hFo] at hy; exact prop_pure_noneResp_c2b hst hUnch hy
-      | some oo =>
-        rcases oo with ⟨_, oEntry⟩; rw [hFo] at hy; dsimp only at hy
-        refine prop_if_noneResp_c2b _ _ hst hUnch (fun _ hy => ?_) hy
-        refine prop_if_noneResp_c2b _ _ hst hUnch (fun _ hy => ?_) hy
-        cases hDec : P.kemDecaps bEntry.pqspkSk msg.hdr.kemCt with
-        | none => rw [hDec] at hy; exact prop_pure_noneResp_c2b hst hUnch hy
-        | some ss =>
-          rw [hDec] at hy; dsimp only at hy
-          refine prop_set_bind_c2b _ hst hy (fun hy => ?_)
-          refine prop_bind_state_eq_c2b _ hy (state_eq_of_liftM_c2b _ _)
-            (fun ⟨res?, roCache', rootRoCache'⟩ hy => ?_)
-          dsimp only at hy
-          refine prop_set_bind_c2b _ _ hy (fun hy => ?_)
-          cases res? with
-          | none => dsimp only at hy; exact prop_pure_noneResp_c2b _ (hDecOnly _ roCache' rootRoCache') hy
-          | some out =>
-            rcases out with ⟨_, _, _, _⟩; dsimp only at hy
-            cases hFS : findHonestPrincipal P hst.base.principals msg.hdr.ikAPk with
-            | none =>
-              rw [hFS] at hy; dsimp only at hy
-              exact prop_set_pure_c2b _ _ _ (hDone _ roCache' rootRoCache' _ _ _ _ (Or.inl rfl)) hy
-            | some se =>
-              rcases se with ⟨_, senderEntry⟩; rw [hFS] at hy; dsimp only at hy
-              split_ifs at hy
-              · exact prop_set_pure_c2b _ _ _ (hDone _ roCache' rootRoCache' _ _ _ _ (Or.inr ⟨_, rfl⟩)) hy
-              · exact prop_set_pure_c2b _ _ _ (hDone _ roCache' rootRoCache' _ _ _ _ (Or.inl rfl)) hy
-
-private theorem mem_support_pqxdhAuthHybridKoskImpl_recvNoOPK_elim {S : Setup}
-    (stage : AuthHybridStage) (useRo checkAuth : Bool) (P : Primitives)
-    (k : Fin S.N_id) (j : Fin S.N_recv) (l : Fin S.N_no_opk) (msg : PreKeyMsg)
-    (hst : AuthHybridState S) {y : AuthResponse × AuthHybridState S}
-    (hy : y ∈ support ((pqxdhAuthHybridKoskImpl stage useRo checkAuth S P (.recvNoOPK k j l msg)).run hst))
-    {Q : AuthHybridState S → Prop}
-    (hUnch : Q hst)
-    (hDecOnly : ∀ (rRec : _root_.SignalPqxdh.Security.RecvKemRecord) roCache' rootRoCache',
-      Q { hst with base := { hst.base with roCache := roCache', rootRoCache := rootRoCache' },
-                   recvKemRecs := rRec :: hst.recvKemRecs })
-    (hDone : ∀ (rRec : _root_.SignalPqxdh.Security.RecvKemRecord) roCache' rootRoCache' usedTriples'
-      (wonAuth' : Bool) (sentNoOPK' : List SentNoOPKEvent) (recvdNoOPK' : List RecvdNoOPKEvent),
-      (sentNoOPK' = hst.base.sentNoOPKEvents ∨
-        ∃ recvEv, sentNoOPK' = (consumeMatchingSentNoOPK P recvEv hst.base.sentNoOPKEvents).2) →
-      Q { hst with
-        base := { hst.base with
-          hasWonAuth := wonAuth', usedRecvNoOPK := (k.val, j.val, l.val) :: hst.base.usedRecvNoOPK,
-          seenKyberBaseKeys := usedTriples', sentNoOPKEvents := sentNoOPK',
-          recvdNoOPKEvents := recvdNoOPK', roCache := roCache', rootRoCache := rootRoCache' },
-        recvKemRecs := rRec :: hst.recvKemRecs }) :
-    Q y.2 := by
-  unfold pqxdhAuthHybridKoskImpl at hy; rw [StateT.run_bind, StateT.run_get, pure_bind] at hy
-  dsimp only at hy
-  refine prop_if_noneResp_c2b _ _ hst hUnch (fun _ hy => ?_) hy
-  refine prop_if_noneResp_c2b _ _ hst hUnch (fun _ hy => ?_) hy
-  refine prop_if_noneResp_c2b _ _ hst hUnch (fun _ hy => ?_) hy
-  refine prop_if_noneResp_c2b _ _ hst hUnch (fun _ hy => ?_) hy
-  cases hFk : hst.base.principals.find? (fun (idx, _) => idx == k.val) with
-  | none => rw [hFk] at hy; exact prop_pure_noneResp_c2b hst hUnch hy
-  | some ke =>
-    rcases ke with ⟨_, kEntry⟩; rw [hFk] at hy; dsimp only at hy
-    cases hFb : hst.base.spkBundles.find? (fun (idx, _) => idx == (k.val, j.val)) with
-    | none => rw [hFb] at hy; exact prop_pure_noneResp_c2b hst hUnch hy
-    | some kb =>
-      rcases kb with ⟨_, bEntry⟩; rw [hFb] at hy; dsimp only at hy
-      refine prop_if_noneResp_c2b _ _ hst hUnch (fun _ hy => ?_) hy
-      cases hDec : P.kemDecaps bEntry.pqspkSk msg.hdr.kemCt with
-      | none => rw [hDec] at hy; exact prop_pure_noneResp_c2b hst hUnch hy
-      | some ss =>
-        rw [hDec] at hy; dsimp only at hy
-        refine prop_set_bind_c2b _ hst hy (fun hy => ?_)
-        refine prop_bind_state_eq_c2b _ hy (state_eq_of_liftM_c2b _ _)
-          (fun ⟨res?, roCache', rootRoCache'⟩ hy => ?_)
-        dsimp only at hy
-        refine prop_set_bind_c2b _ _ hy (fun hy => ?_)
-        cases res? with
-        | none => dsimp only at hy; exact prop_pure_noneResp_c2b _ (hDecOnly _ roCache' rootRoCache') hy
-        | some out =>
-          rcases out with ⟨_, _, _, _⟩; dsimp only at hy
-          cases hFS : findHonestPrincipal P hst.base.principals msg.hdr.ikAPk with
-          | none =>
-            rw [hFS] at hy; dsimp only at hy
-            exact prop_set_pure_c2b _ _ _ (hDone _ roCache' rootRoCache' _ _ _ _ (Or.inl rfl)) hy
-          | some se =>
-            rcases se with ⟨_, senderEntry⟩; rw [hFS] at hy; dsimp only at hy
-            split_ifs at hy
-            · exact prop_set_pure_c2b _ _ _ (hDone _ roCache' rootRoCache' _ _ _ _ (Or.inr ⟨_, rfl⟩)) hy
-            · exact prop_set_pure_c2b _ _ _ (hDone _ roCache' rootRoCache' _ _ _ _ (Or.inl rfl)) hy
-
-private theorem prop_of_liftAuthBase_c2b {S : Setup} {Q : AuthHybridState S → Prop}
-    (m : StateT (AuthState S) ProbComp AuthResponse) (hst : AuthHybridState S)
-    (h : ∀ p ∈ support (m.run hst.base), Q { hst with base := p.2 })
-    {y : AuthResponse × AuthHybridState S}
-    (hy : y ∈ support ((liftAuthBase m).run hst)) : Q y.2 := by
-  unfold liftAuthBase at hy
-  simp only [StateT.run_bind, StateT.run_get, StateT.run_monadLift, monadLift_self,
-    StateT.run_set, StateT.run_pure, bind_assoc, pure_bind,
-    support_bind, Set.mem_iUnion, mem_support_pure_iff] at hy
-  rcases hy with ⟨⟨resp, base'⟩, hp, _, rfl⟩; exact h (resp, base') hp
-
-private theorem mem_support_pqxdhAuthImpl_nonSendRecv_elim {S : Setup}
-    (useRo checkAuth : Bool) (P : Primitives) (q : AuthQuery S)
-    (hNotSR : match q with | .sendOPK _ _ _ _ _ | .sendNoOPK _ _ _ _ _ | .recvOPK _ _ _ _ | .recvNoOPK _ _ _ _ => False | _ => True)
-    (st : AuthState S) {p : AuthResponse × AuthState S}
-    (hp : p ∈ support ((pqxdhAuthImpl useRo checkAuth S P q).run st))
-    {Q : AuthState S → Prop}
-    (hUnch : Q st)
-    (hInitPrin : ∀ (u : Fin S.N_id) (entry : PrincipalEntry),
-      st.principals.any (fun (idx, _) => idx == u.val) = false →
-      entry.secIKA0.length = 32 → entry.ikAPk = P.x25519Base entry.secIKA0 →
-      Q { st with principals := (u.val, entry) :: st.principals })
-    (hCorruptIK : ∀ (u : Fin S.N_id),
-      Q { st with principals := st.principals.map (fun (idx, e) =>
-        if idx == u.val then (idx, { e with corrupted := true }) else (idx, e)) })
-    (hGenSPK : ∀ (u : Fin S.N_id) (j : Fin S.N_recv) (uEntry : PrincipalEntry) (bEntry : SpkBundleEntry),
-      st.spkBundles.any (fun (k, _) => k == (u.val, j.val)) = false →
-      (u.val, uEntry) ∈ st.principals →
-      bEntry.spkSk.length = 32 → bEntry.spkPk = P.x25519Base bEntry.spkSk →
-      (∃ kpCoins, (P.kemKeyGen kpCoins).1 = bEntry.pqspkPk ∧ (P.kemKeyGen kpCoins).2 = bEntry.pqspkSk) →
-      Q { st with spkBundles := ((u.val, j.val), bEntry) :: st.spkBundles })
-    (hGenOPK : ∀ (u : Fin S.N_id) (j : Fin S.N_recv) (o : Fin S.N_opk) (oEntry : OpkEntry),
-      st.opkEntries.any (fun (k, _) => k == (u.val, j.val, o.val)) = false →
-      oEntry.opkSk.length = 32 → oEntry.opkPk = P.x25519Base oEntry.opkSk →
-      Q { st with opkEntries := ((u.val, j.val, o.val), oEntry) :: st.opkEntries })
-    (hRegisterKey : ∀ (sk : Bytes), sk.length = 32 →
-      Q { st with advKeys := (sk, P.x25519Base sk) :: st.advKeys })
-    (hRoOnly : ∀ roCache' rootRoCache', Q { st with roCache := roCache', rootRoCache := rootRoCache' }) :
-    Q p.2 := by
-  cases q with
-  | sendOPK _ _ _ _ _ | sendNoOPK _ _ _ _ _ | recvOPK _ _ _ _ | recvNoOPK _ _ _ _ => exact hNotSR.elim
-  | initPrin u =>
-    unfold pqxdhAuthImpl at hp; rw [StateT.run_bind, StateT.run_get, pure_bind] at hp; dsimp only at hp
-    cases hFresh : st.principals.any (fun (idx, _) => idx == u.val)
-    · simp only [hFresh, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_monadLift,
-        monadLift_self, StateT.run_set, StateT.run_pure, bind_assoc, pure_bind,
-        support_bind, Set.mem_iUnion, mem_support_pure_iff] at hp
-      rcases hp with ⟨sec0, hSec0, secSign, _, _, rfl⟩
-      exact hInitPrin u _ hFresh (length_of_mem_support_sampleScalar32 hSec0) rfl
-    · simp only [hFresh, ↓reduceIte, StateT.run_pure, mem_support_pure_iff] at hp
-      rcases hp with ⟨_, rfl⟩; exact hUnch
-  | corruptIK u =>
-    unfold pqxdhAuthImpl at hp; rw [StateT.run_bind, StateT.run_get, pure_bind] at hp; dsimp only at hp
-    cases hF : st.principals.find? (fun (idx, _) => idx == u.val) with
-    | none =>
-      rw [hF] at hp; simp only [StateT.run_pure, mem_support_pure_iff] at hp; rcases hp with ⟨_, rfl⟩; exact hUnch
-    | some ue =>
-      rw [hF] at hp; simp only [StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind,
-        mem_support_pure_iff] at hp; rcases hp with ⟨_, rfl⟩; exact hCorruptIK u
-  | genSPK u j =>
-    unfold pqxdhAuthImpl at hp; rw [StateT.run_bind, StateT.run_get, pure_bind] at hp; dsimp only at hp
-    cases hFresh : st.spkBundles.any (fun (k, _) => k == (u.val, j.val))
-    · simp only [hFresh, Bool.false_eq_true, ↓reduceIte] at hp
-      cases hF : st.principals.find? (fun (idx, _) => idx == u.val) with
-      | none =>
-        rw [hF] at hp; simp only [StateT.run_pure, mem_support_pure_iff] at hp; rcases hp with ⟨_, rfl⟩; exact hUnch
-      | some ue =>
-        rcases ue with ⟨u0, uEntry⟩; rw [hF] at hp; dsimp only at hp
-        have hu0Mem := List.mem_of_find?_eq_some hF
-        have hu0Eq : u0 = u.val :=
-          beq_iff_eq.mp (List.find?_some (p := fun (x : Nat × PrincipalEntry) => x.1 == u.val) hF)
-        subst hu0Eq
-        simp only [StateT.run_bind, StateT.run_monadLift, monadLift_self, StateT.run_set,
-          StateT.run_pure, bind_assoc, pure_bind, support_bind, Set.mem_iUnion, mem_support_pure_iff] at hp
-        rcases hp with ⟨spkSk, hSpkSk, rSpk, _, ⟨pqPk, pqSk⟩, hPq, rPq, _, _, rfl⟩
-        have hKemSeed : ∃ kpCoins, (P.kemKeyGen kpCoins).1 = pqPk ∧ (P.kemKeyGen kpCoins).2 = pqSk := by
-          unfold sampleKemKeyGen at hPq
-          simp only [support_bind, Set.mem_iUnion, mem_support_pure_iff] at hPq
-          rcases hPq with ⟨seed, _, hEq⟩
-          exact ⟨seed, congrArg Prod.fst hEq.symm, congrArg Prod.snd hEq.symm⟩
-        exact hGenSPK u j uEntry _ hFresh hu0Mem (length_of_mem_support_sampleScalar32 hSpkSk) rfl hKemSeed
-    · simp only [hFresh, ↓reduceIte, StateT.run_pure, mem_support_pure_iff] at hp
-      rcases hp with ⟨_, rfl⟩; exact hUnch
-  | genOPK u j o =>
-    unfold pqxdhAuthImpl at hp; rw [StateT.run_bind, StateT.run_get, pure_bind] at hp; dsimp only at hp
-    cases hFresh : st.opkEntries.any (fun (k, _) => k == (u.val, j.val, o.val))
-    · simp only [hFresh, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_monadLift,
-        monadLift_self, StateT.run_set, StateT.run_pure, bind_assoc, pure_bind,
-        support_bind, Set.mem_iUnion, mem_support_pure_iff] at hp
-      rcases hp with ⟨opkSk, hOpkSk, _, rfl⟩
-      exact hGenOPK u j o _ hFresh (length_of_mem_support_sampleScalar32 hOpkSk) rfl
-    · simp only [hFresh, ↓reduceIte, StateT.run_pure, mem_support_pure_iff] at hp
-      rcases hp with ⟨_, rfl⟩; exact hUnch
-  | registerKey sk =>
-    unfold pqxdhAuthImpl at hp; rw [StateT.run_bind, StateT.run_get, pure_bind] at hp; dsimp only at hp
-    cases hReg : registerAdvKey P st.advKeys sk with
-    | none =>
-      rw [hReg] at hp; simp only [StateT.run_pure, mem_support_pure_iff] at hp; rcases hp with ⟨_, rfl⟩; exact hUnch
-    | some pa =>
-      rcases pa with ⟨pk, advKeys'⟩; rw [hReg] at hp
-      simp only [StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind, mem_support_pure_iff] at hp
-      rcases hp with ⟨_, rfl⟩; unfold registerAdvKey at hReg
-      cases hLenNe : (sk.length != 32)
-      · rw [hLenNe] at hReg; simp only [Bool.false_eq_true, ↓reduceIte] at hReg
-        injection hReg with hPair; injection hPair with hPk hAdv'
-        subst hPk; subst hAdv'
-        exact hRegisterKey sk (by revert hLenNe; simp)
-      · rw [hLenNe] at hReg; nomatch hReg
-  | roQuery _ | roRootQuery _ _ =>
-    unfold pqxdhAuthImpl at hp; rw [StateT.run_bind, StateT.run_get, pure_bind] at hp; dsimp only at hp
-    split_ifs at hp
-    · rw [StateT.run_pure, mem_support_pure_iff] at hp; rcases hp with ⟨_, rfl⟩; exact hUnch
-    · simp only [StateT.run_bind, StateT.run_monadLift, monadLift_self, StateT.run_set,
-        StateT.run_pure, bind_assoc, pure_bind, support_bind, Set.mem_iUnion, mem_support_pure_iff] at hp
-      rcases hp with ⟨⟨_, _⟩, _, _, rfl⟩; exact hRoOnly _ _
-  | revealDhSecrets =>
-    unfold pqxdhAuthImpl at hp; rw [StateT.run_bind, StateT.run_get, pure_bind] at hp; dsimp only at hp
-    split_ifs at hp <;> (rw [StateT.run_pure, mem_support_pure_iff] at hp; rcases hp with ⟨_, rfl⟩; exact hUnch)
-
 theorem authHybridTraceSub_runAuthHybridSendKosk {S : Setup} (stage : AuthHybridStage)
     (useRo : Bool) (P : Primitives) (sid : SessionId S) (u : Fin S.N_id)
     (bundle : PreKeyBundleInput) (m0 m1 : Bytes) (hst : AuthHybridState S)
@@ -581,48 +307,6 @@ theorem authHybridTraceSub_runAuthHybridSendKosk {S : Setup} (stage : AuthHybrid
     (fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ =>
       ⟨⟨.refl _, .refl _, .refl _, .refl _, List.sublist_cons_self _ _⟩,
         List.sublist_cons_self _ _, .refl _, sublist_ite_cons_self_c2b _ _ _⟩)
-
-theorem authHybridTraceSub_pqxdhAuthHybridKoskImpl {S : Setup} (stage : AuthHybridStage)
-    (useRo checkAuth : Bool) (P : Primitives) (q : AuthQuery S) (hst : AuthHybridState S)
-    {y : AuthResponse × AuthHybridState S}
-    (hy : y ∈ support ((pqxdhAuthHybridKoskImpl stage useRo checkAuth S P q).run hst)) :
-    AuthHybridTraceSub hst y.2 := by
-  have hRefl := AuthHybridTraceSub.refl hst
-  cases q with
-  | sendOPK u i bundle m0 m1 =>
-    unfold pqxdhAuthHybridKoskImpl at hy; rw [StateT.run_bind, StateT.run_get, pure_bind] at hy; dsimp only at hy
-    refine prop_if_noneResp_c2b _ _ hst hRefl (fun _ hy => prop_if_noneResp_c2b _ _ hst hRefl
-      (fun _ hy => authHybridTraceSub_runAuthHybridSendKosk stage useRo P (.sendOPK u i) u bundle m0 m1 hst hy) hy) hy
-  | sendNoOPK u i bundle m0 m1 =>
-    unfold pqxdhAuthHybridKoskImpl at hy; rw [StateT.run_bind, StateT.run_get, pure_bind] at hy; dsimp only at hy
-    refine prop_if_noneResp_c2b _ _ hst hRefl (fun _ hy => prop_if_noneResp_c2b _ _ hst hRefl
-      (fun _ hy => authHybridTraceSub_runAuthHybridSendKosk stage useRo P (.sendNoOPK u i) u bundle m0 m1 hst hy) hy) hy
-  | recvOPK k j o msg =>
-    refine mem_support_pqxdhAuthHybridKoskImpl_recvOPK_elim stage useRo checkAuth P k j o msg hst hy hRefl
-      (fun _ _ _ => ⟨⟨.refl _, .refl _, .refl _, .refl _, .refl _⟩, .refl _, List.sublist_cons_self _ _, .refl _⟩)
-      (fun _ _ _ _ _ _ _ _ =>
-        ⟨⟨.refl _, .refl _, by rw [map_opk_keys_consume], .refl _, .refl _⟩,
-          .refl _, List.sublist_cons_self _ _, .refl _⟩)
-  | recvNoOPK k j l msg =>
-    refine mem_support_pqxdhAuthHybridKoskImpl_recvNoOPK_elim stage useRo checkAuth P k j l msg hst hy hRefl
-      (fun _ _ _ => ⟨⟨.refl _, .refl _, .refl _, .refl _, .refl _⟩, .refl _, List.sublist_cons_self _ _, .refl _⟩)
-      (fun _ _ _ _ _ _ _ _ =>
-        ⟨⟨.refl _, .refl _, .refl _, .refl _, .refl _⟩, .refl _, List.sublist_cons_self _ _, .refl _⟩)
-  | initPrin _ | corruptIK _ | genSPK _ _ | genOPK _ _ _ | registerKey _ | roQuery _ | roRootQuery _ _ | revealDhSecrets =>
-    unfold pqxdhAuthHybridKoskImpl at hy; rw [StateT.run_bind, StateT.run_get, pure_bind] at hy; dsimp only at hy
-    refine prop_if_noneResp_c2b _ _ hst hRefl (fun _ hy => prop_of_liftAuthBase_c2b _ hst (fun p hp => ?_) hy) hy
-    refine mem_support_pqxdhAuthImpl_nonSendRecv_elim
-      (Q := fun st => AuthHybridTraceSub hst { hst with base := st })
-      useRo checkAuth P _ trivial hst.base hp hRefl
-      (fun _ _ _ _ _ => ⟨⟨List.sublist_cons_self _ _, .refl _, .refl _, .refl _, .refl _⟩, .refl _, .refl _, .refl _⟩)
-      (fun u => ⟨⟨by dsimp only; rw [map_prin_keys_corrupt], .refl _, .refl _, .refl _, .refl _⟩, .refl _, .refl _,
-          .refl _⟩)
-      (fun _ _ _ _ _ _ _ _ _ => ⟨⟨.refl _, List.sublist_cons_self _ _, .refl _, .refl _, .refl _⟩, .refl _, .refl _,
-          .refl _⟩)
-      (fun _ _ _ _ _ _ _ => ⟨⟨.refl _, .refl _, List.sublist_cons_self _ _, .refl _, .refl _⟩, .refl _, .refl _,
-          .refl _⟩)
-      (fun _ _ => ⟨⟨.refl _, .refl _, .refl _, List.sublist_cons_self _ _, .refl _⟩, .refl _, .refl _, .refl _⟩)
-      (fun _ _ => ⟨⟨.refl _, .refl _, .refl _, .refl _, .refl _⟩, .refl _, .refl _, .refl _⟩)
 
 /-! ## Key-store invariant -/
 
@@ -689,79 +373,6 @@ theorem validAuthKeyStoresFull_runAuthHybridSendKosk {S : Setup} (stage : AuthHy
   exact ⟨validAuthKeyStores_of_fields_eq hV.1,
     (validSessionIds_cons S sid ((sessPksAuth S P hst.base).map Prod.fst) hSend hV.2.1 hFresh').1,
     by rw [hV.2.2]; rfl⟩
-
-theorem validAuthKeyStoresFull_pqxdhAuthHybridKoskImpl {S : Setup} (stage : AuthHybridStage)
-    (useRo checkAuth : Bool) (P : Primitives) (q : AuthQuery S)
-    (hst : AuthHybridState S) (hV : ValidAuthKeyStoresFull S P hst.base)
-    {y : AuthResponse × AuthHybridState S}
-    (hy : y ∈ support ((pqxdhAuthHybridKoskImpl stage useRo checkAuth S P q).run hst)) :
-    ValidAuthKeyStoresFull S P y.2.base := by
-  rcases hV with ⟨⟨hVP, hVS, hVO, hPrins, hSpks, hOpks, hAdvs⟩, hVSess, hUsed⟩
-  have hV : ValidAuthKeyStoresFull S P hst.base := ⟨⟨hVP, hVS, hVO, hPrins, hSpks, hOpks, hAdvs⟩, hVSess, hUsed⟩
-  cases q with
-  | sendOPK u i bundle m0 m1 =>
-    unfold pqxdhAuthHybridKoskImpl at hy; rw [StateT.run_bind, StateT.run_get, pure_bind] at hy; dsimp only at hy
-    refine prop_if_noneResp_c2b (Q := fun s => ValidAuthKeyStoresFull S P s.base) _ _ hst hV
-      (fun _ hy => prop_if_noneResp_c2b (Q := fun s => ValidAuthKeyStoresFull S P s.base) _ _ hst hV
-        (fun _ hy => validAuthKeyStoresFull_runAuthHybridSendKosk stage useRo P
-            (.sendOPK u i) trivial u bundle m0 m1 hst hV hy) hy) hy
-  | sendNoOPK u i bundle m0 m1 =>
-    unfold pqxdhAuthHybridKoskImpl at hy; rw [StateT.run_bind, StateT.run_get, pure_bind] at hy; dsimp only at hy
-    refine prop_if_noneResp_c2b (Q := fun s => ValidAuthKeyStoresFull S P s.base) _ _ hst hV
-      (fun _ hy => prop_if_noneResp_c2b (Q := fun s => ValidAuthKeyStoresFull S P s.base) _ _ hst hV
-        (fun _ hy => validAuthKeyStoresFull_runAuthHybridSendKosk stage useRo P
-            (.sendNoOPK u i) trivial u bundle m0 m1 hst hV hy) hy) hy
-  | recvOPK k j o msg =>
-    refine mem_support_pqxdhAuthHybridKoskImpl_recvOPK_elim (Q := fun s => ValidAuthKeyStoresFull S P s.base)
-      stage useRo checkAuth P k j o msg hst hy hV
-      (fun _ _ _ => validAuthKeyStoresFull_of_fields_eq hV)
-      (fun _ _ _ _ _ _ _ _ => ⟨⟨hVP, hVS,
-        (validOpkEntries_map_consumed S P (k.val, j.val, o.val) hst.base.opkEntries hVO).1,
-        hPrins, hSpks, fun kv hkv => by
-          rcases List.mem_map.mp hkv with ⟨⟨idx, e⟩, heMem, hEq⟩
-          have hO := hOpks (idx, e) heMem; dsimp only at hEq; split_ifs at hEq <;> (subst hEq; exact hO),
-        hAdvs⟩, hVSess, hUsed⟩)
-  | recvNoOPK k j l msg =>
-    refine mem_support_pqxdhAuthHybridKoskImpl_recvNoOPK_elim (Q := fun s => ValidAuthKeyStoresFull S P s.base)
-      stage useRo checkAuth P k j l msg hst hy hV
-      (fun _ _ _ => validAuthKeyStoresFull_of_fields_eq hV)
-      (fun _ _ _ _ _ _ _ _ => validAuthKeyStoresFull_of_fields_eq hV)
-  | initPrin _ | corruptIK _ | genSPK _ _ | genOPK _ _ _ | registerKey _ | roQuery _ | roRootQuery _ _ | revealDhSecrets =>
-    unfold pqxdhAuthHybridKoskImpl at hy; rw [StateT.run_bind, StateT.run_get, pure_bind] at hy; dsimp only at hy
-    refine prop_if_noneResp_c2b (Q := fun s => ValidAuthKeyStoresFull S P s.base) _ _ hst hV
-      (fun _ hy => prop_of_liftAuthBase_c2b (Q := fun s => ValidAuthKeyStoresFull S P s.base) _ hst
-          (fun p hp => ?_) hy) hy
-    refine mem_support_pqxdhAuthImpl_nonSendRecv_elim useRo checkAuth P _ trivial hst.base hp hV
-      (fun u entry hFresh hLen hPk =>
-        ⟨⟨(validPrincipals_cons S u entry hst.base.principals hVP hFresh).1, hVS, hVO,
-          fun kv hkv => by rcases List.mem_cons.mp hkv with rfl | hM; exact ⟨hLen, hPk⟩; exact hPrins kv hM,
-          fun kv hkv => by rcases hSpks kv hkv with ⟨h1, h2, ⟨uE, huE⟩, h4⟩; exact ⟨h1, h2, ⟨uE, List.mem_cons_of_mem _ huE⟩, h4⟩,
-          hOpks, hAdvs⟩, hVSess, hUsed⟩)
-      (fun u =>
-        ⟨⟨(validPrincipals_map_corrupted S P u.val hst.base.principals hVP).1, hVS, hVO,
-          fun kv hkv => by
-            rcases List.mem_map.mp hkv with ⟨⟨idx, e⟩, heMem, hEq⟩
-            have hP0 := hPrins (idx, e) heMem; dsimp only at hEq; split_ifs at hEq <;> (subst hEq; exact hP0),
-          fun kv hkv => by
-            rcases hSpks kv hkv with ⟨h1, h2, ⟨uE, huE⟩, h4⟩
-            refine ⟨h1, h2, ⟨if kv.1.1 == u.val then { uE with corrupted := true } else uE, ?_⟩, h4⟩
-            have hMap := List.mem_map_of_mem (f := fun ((idx, e) : Nat × PrincipalEntry) =>
-              if idx == u.val then (idx, { e with corrupted := true }) else (idx, e)) huE
-            dsimp only at hMap; split_ifs at hMap ⊢ <;> exact hMap,
-          hOpks, hAdvs⟩, hVSess, hUsed⟩)
-      (fun u j uEntry bEntry hFresh huMem hLen hPk hKem =>
-        ⟨⟨hVP, (validSpkBundles_cons S u j bEntry hst.base.spkBundles hVS hFresh).1, hVO, hPrins,
-          fun kv hkv => by rcases List.mem_cons.mp hkv with rfl | hM; exact ⟨hLen, hPk, ⟨uEntry, huMem⟩, hKem⟩; exact hSpks kv hM,
-          hOpks, hAdvs⟩, hVSess, hUsed⟩)
-      (fun u j o oEntry hFresh hLen hPk =>
-        ⟨⟨hVP, hVS, (validOpkEntries_cons S u j o oEntry hst.base.opkEntries hVO hFresh).1, hPrins, hSpks,
-          fun kv hkv => by rcases List.mem_cons.mp hkv with rfl | hM; exact ⟨hLen, hPk⟩; exact hOpks kv hM,
-          hAdvs⟩, hVSess, hUsed⟩)
-      (fun sk hLen =>
-        ⟨⟨hVP, hVS, hVO, hPrins, hSpks, hOpks,
-          fun kv hkv => by rcases List.mem_cons.mp hkv with rfl | hM; exact ⟨hLen, rfl⟩; exact hAdvs kv hM⟩,
-          hVSess, hUsed⟩)
-      (fun _ _ => validAuthKeyStoresFull_of_fields_eq hV)
 
 /-! ## Ideal-session and responder handshake invariants -/
 
@@ -896,42 +507,6 @@ theorem validAllIdealAuthSessions_runAuthHybridSendKosk {S : Setup} (stage : Aut
     · exact ⟨⟨.refl _, .refl _, .refl _, .refl _, List.sublist_cons_self _ _⟩,
         List.sublist_cons_self _ _, .refl _, sublist_ite_cons_self_c2b _ _ _⟩
     · exact ⟨.refl _, .refl _, .refl _, .refl _, List.sublist_cons_self _ _⟩
-
-theorem validAllIdealAuthSessions_pqxdhAuthHybridKoskImpl {S : Setup} (stage : AuthHybridStage)
-    (useRo checkAuth : Bool) (P : Primitives) (q : AuthQuery S)
-    (hst : AuthHybridState S) (hKS : ValidAuthKeyStores S P hst.base)
-    (hV : ValidAllIdealAuthSessions S P hst)
-    {y : AuthResponse × AuthHybridState S}
-    (hy : y ∈ support ((pqxdhAuthHybridKoskImpl stage useRo checkAuth S P q).run hst)) :
-    ValidAllIdealAuthSessions S P y.2 := by
-  have hSub := authHybridTraceSub_pqxdhAuthHybridKoskImpl stage useRo checkAuth P q hst hy
-  cases q with
-  | sendOPK u i bundle m0 m1 =>
-    unfold pqxdhAuthHybridKoskImpl at hy; rw [StateT.run_bind, StateT.run_get, pure_bind] at hy; dsimp only at hy
-    refine prop_if_noneResp_c2b (Q := ValidAllIdealAuthSessions S P) _ _ hst hV
-      (fun _ hy => prop_if_noneResp_c2b (Q := ValidAllIdealAuthSessions S P) _ _ hst hV
-        (fun _ hy => validAllIdealAuthSessions_runAuthHybridSendKosk stage useRo P
-            (.sendOPK u i) u rfl bundle m0 m1 hst hKS hV hy) hy) hy
-  | sendNoOPK u i bundle m0 m1 =>
-    unfold pqxdhAuthHybridKoskImpl at hy; rw [StateT.run_bind, StateT.run_get, pure_bind] at hy; dsimp only at hy
-    refine prop_if_noneResp_c2b (Q := ValidAllIdealAuthSessions S P) _ _ hst hV
-      (fun _ hy => prop_if_noneResp_c2b (Q := ValidAllIdealAuthSessions S P) _ _ hst hV
-        (fun _ hy => validAllIdealAuthSessions_runAuthHybridSendKosk stage useRo P
-            (.sendNoOPK u i) u rfl bundle m0 m1 hst hKS hV hy) hy) hy
-  | recvOPK k j o msg =>
-    refine validAllIdealAuthSessions_of_traceSub P hSub
-      (mem_support_pqxdhAuthHybridKoskImpl_recvOPK_elim (Q := fun s => s.idealSessions = hst.idealSessions)
-        stage useRo checkAuth P k j o msg hst hy rfl (fun _ _ _ => rfl) (fun _ _ _ _ _ _ _ _ => rfl)) hV
-  | recvNoOPK k j l msg =>
-    refine validAllIdealAuthSessions_of_traceSub P hSub
-      (mem_support_pqxdhAuthHybridKoskImpl_recvNoOPK_elim (Q := fun s => s.idealSessions = hst.idealSessions)
-        stage useRo checkAuth P k j l msg hst hy rfl (fun _ _ _ => rfl) (fun _ _ _ _ _ _ _ _ => rfl)) hV
-  | initPrin _ | corruptIK _ | genSPK _ _ | genOPK _ _ _ | registerKey _ | roQuery _ | roRootQuery _ _ | revealDhSecrets =>
-    unfold pqxdhAuthHybridKoskImpl at hy; rw [StateT.run_bind, StateT.run_get, pure_bind] at hy; dsimp only at hy
-    refine validAllIdealAuthSessions_of_traceSub P hSub
-      (prop_if_noneResp_c2b (Q := fun s => s.idealSessions = hst.idealSessions) _ _ hst rfl
-        (fun _ hy => prop_of_liftAuthBase_c2b (Q := fun s => s.idealSessions = hst.idealSessions) _ hst
-            (fun _ _ => rfl) hy) hy) hV
 
 /-! ## Sent-event and combined run invariants -/
 
@@ -1147,68 +722,6 @@ theorem validSentEvents_runAuthHybridSendKosk {S : Setup} (stage : AuthHybridSta
           exact List.mem_cons_self
         · exact validSentNoOPKEvent_of_traceSub P (hSub _ _ _ _ _ _) (hV.2 s_ev hsOld)
 
-theorem validSentEvents_pqxdhAuthHybridKoskImpl {S : Setup} (stage : AuthHybridStage)
-    (useRo checkAuth : Bool) (P : Primitives) (q : AuthQuery S)
-    (hst : AuthHybridState S) (hV : ValidSentEvents S P hst)
-    {y : AuthResponse × AuthHybridState S}
-    (hy : y ∈ support ((pqxdhAuthHybridKoskImpl stage useRo checkAuth S P q).run hst)) :
-    ValidSentEvents S P y.2 := by
-  have hSub := authHybridTraceSub_pqxdhAuthHybridKoskImpl stage useRo checkAuth P q hst hy
-  cases q with
-  | sendOPK u i bundle m0 m1 =>
-    unfold pqxdhAuthHybridKoskImpl at hy; rw [StateT.run_bind, StateT.run_get, pure_bind] at hy; dsimp only at hy
-    refine prop_if_noneResp_c2b (Q := ValidSentEvents S P) _ _ hst hV
-      (fun _ hy => prop_if_noneResp_c2b (Q := ValidSentEvents S P) _ _ hst hV
-        (fun _ hy => validSentEvents_runAuthHybridSendKosk stage useRo P
-            (.sendOPK u i) u rfl bundle m0 m1 hst hV hy) hy) hy
-  | sendNoOPK u i bundle m0 m1 =>
-    unfold pqxdhAuthHybridKoskImpl at hy; rw [StateT.run_bind, StateT.run_get, pure_bind] at hy; dsimp only at hy
-    refine prop_if_noneResp_c2b (Q := ValidSentEvents S P) _ _ hst hV
-      (fun _ hy => prop_if_noneResp_c2b (Q := ValidSentEvents S P) _ _ hst hV
-        (fun _ hy => validSentEvents_runAuthHybridSendKosk stage useRo P
-            (.sendNoOPK u i) u rfl bundle m0 m1 hst hV hy) hy) hy
-  | recvOPK k j o msg =>
-    refine mem_support_pqxdhAuthHybridKoskImpl_recvOPK_elim (Q := fun s => s = y.2 → ValidSentEvents S P y.2)
-      stage useRo checkAuth P k j o msg hst hy (fun hEq => hEq ▸ hV)
-      (fun _ _ _ hEq => validSentEvents_of_traceSub_and_eq P hSub (by rw [← hEq]) (by rw [← hEq]) hV)
-      (fun _ _ _ _ _ sentOPK' _ hSent hEq => ?_) rfl
-    rcases hSent with rfl | ⟨recvEv, rfl⟩
-    · exact validSentEvents_of_traceSub_and_eq P hSub (by rw [← hEq]) (by rw [← hEq]) hV
-    · refine ⟨fun s' hs' => ?_, fun s' hs' => ?_⟩
-      · rw [← hEq] at hs'; dsimp only at hs'
-        rcases mem_consumeMatchingSentOPK_snd P recvEv hst.base.sentOPKEvents hs' with ⟨s0, hs0, rfl | rfl⟩
-        · exact validSentOPKEvent_of_traceSub P hSub (hV.1 s' hs0)
-        · exact validSentOPKEvent_with_matched P y.2 true (validSentOPKEvent_of_traceSub P hSub (hV.1 s0 hs0))
-      · rw [← hEq] at hs'; exact validSentNoOPKEvent_of_traceSub P hSub (hV.2 s' hs')
-  | recvNoOPK k j l msg =>
-    refine mem_support_pqxdhAuthHybridKoskImpl_recvNoOPK_elim (Q := fun s => s = y.2 → ValidSentEvents S P y.2)
-      stage useRo checkAuth P k j l msg hst hy (fun hEq => hEq ▸ hV)
-      (fun _ _ _ hEq => validSentEvents_of_traceSub_and_eq P hSub (by rw [← hEq]) (by rw [← hEq]) hV)
-      (fun _ _ _ _ _ sentNoOPK' _ hSent hEq => ?_) rfl
-    rcases hSent with rfl | ⟨recvEv, rfl⟩
-    · exact validSentEvents_of_traceSub_and_eq P hSub (by rw [← hEq]) (by rw [← hEq]) hV
-    · refine ⟨fun s' hs' => ?_, fun s' hs' => ?_⟩
-      · rw [← hEq] at hs'; exact validSentOPKEvent_of_traceSub P hSub (hV.1 s' hs')
-      · rw [← hEq] at hs'; dsimp only at hs'
-        rcases mem_consumeMatchingSentNoOPK_snd P recvEv hst.base.sentNoOPKEvents hs' with ⟨s0, hs0, rfl | rfl⟩
-        · exact validSentNoOPKEvent_of_traceSub P hSub (hV.2 s' hs0)
-        · exact validSentNoOPKEvent_with_matched P y.2 true (validSentNoOPKEvent_of_traceSub P hSub (hV.2 s0 hs0))
-  | initPrin _ | corruptIK _ | genSPK _ _ | genOPK _ _ _ | registerKey _ | roQuery _ | roRootQuery _ _ | revealDhSecrets =>
-    unfold pqxdhAuthHybridKoskImpl at hy; rw [StateT.run_bind, StateT.run_get, pure_bind] at hy; dsimp only at hy
-    have hSentEq : y.2.base.sentOPKEvents = hst.base.sentOPKEvents ∧ y.2.base.sentNoOPKEvents = hst.base.sentNoOPKEvents := by
-      refine prop_if_noneResp_c2b (Q := fun s => s.base.sentOPKEvents = hst.base.sentOPKEvents ∧
-        s.base.sentNoOPKEvents = hst.base.sentNoOPKEvents)
-        _ _ hst ⟨rfl, rfl⟩
-        (fun _ hy => prop_of_liftAuthBase_c2b (Q := fun s => s.base.sentOPKEvents = hst.base.sentOPKEvents ∧
-          s.base.sentNoOPKEvents = hst.base.sentNoOPKEvents)
-          _ hst (fun p hp => ?_) hy) hy
-      exact mem_support_pqxdhAuthImpl_nonSendRecv_elim
-        (Q := fun st => st.sentOPKEvents = hst.base.sentOPKEvents ∧ st.sentNoOPKEvents = hst.base.sentNoOPKEvents)
-        useRo checkAuth P _ trivial hst.base hp ⟨rfl, rfl⟩
-        (fun _ _ _ _ _ => ⟨rfl, rfl⟩) (fun _ => ⟨rfl, rfl⟩) (fun _ _ _ _ _ _ _ _ _ => ⟨rfl, rfl⟩)
-        (fun _ _ _ _ _ _ _ => ⟨rfl, rfl⟩) (fun _ _ => ⟨rfl, rfl⟩) (fun _ _ => ⟨rfl, rfl⟩)
-    exact validSentEvents_of_traceSub_and_eq P hSub hSentEq.1 hSentEq.2 hV
-
 /-- Combined inductive run invariant of `pqxdhAuthHybridKoskImpl` and `pqxdhAuthAdvStageImpl`. -/
 @[expose] def ValidAuthHybridRunInv (S : Setup) (P : Primitives) (hst : AuthHybridState S) : Prop :=
   ValidAuthKeyStoresFull S P hst.base ∧
@@ -1220,28 +733,5 @@ theorem validAuthHybridRunInv_empty (S : Setup) (P : Primitives) (secb : Bool) :
   ⟨validAuthKeyStoresFull_empty S P secb,
    validAllIdealAuthSessions_empty S P secb,
    validSentEvents_empty S P secb⟩
-
-theorem validAuthHybridRunInv_pqxdhAuthHybridKoskImpl {S : Setup} (stage : AuthHybridStage)
-    (useRo checkAuth : Bool) (P : Primitives) (q : AuthQuery S)
-    (hst : AuthHybridState S) (hInv : ValidAuthHybridRunInv S P hst)
-    {y : AuthResponse × AuthHybridState S}
-    (hy : y ∈ support ((pqxdhAuthHybridKoskImpl stage useRo checkAuth S P q).run hst)) :
-    ValidAuthHybridRunInv S P y.2 :=
-  ⟨validAuthKeyStoresFull_pqxdhAuthHybridKoskImpl stage useRo checkAuth P q hst hInv.1 hy,
-   validAllIdealAuthSessions_pqxdhAuthHybridKoskImpl stage useRo checkAuth P q hst hInv.1.1 hInv.2.1 hy,
-   validSentEvents_pqxdhAuthHybridKoskImpl stage useRo checkAuth P q hst hInv.2.2 hy⟩
-
-theorem validAuthHybridRunInv_pqxdhAuthAdvStageImpl {S : Setup} (stage : AuthHybridStage)
-    (P : Primitives) (q : AuthQuery S) (s : AuthAdvCutoffState S)
-    (hInv : ValidAuthHybridRunInv S P s.hyb)
-    {y : AuthResponse × AuthAdvCutoffState S}
-    (hy : y ∈ support ((pqxdhAuthAdvStageImpl stage S P q).run s)) :
-    ValidAuthHybridRunInv S P y.2.hyb := by
-  cases q <;> {
-    simp only [pqxdhAuthAdvStageImpl, StateT.run_mk, support_bind, Set.mem_iUnion,
-      mem_support_pure_iff] at hy
-    rcases hy with ⟨⟨resp, hyb'⟩, hHyb, rfl⟩
-    exact validAuthHybridRunInv_pqxdhAuthHybridKoskImpl stage true true P _ s.hyb hInv hHyb
-  }
 
 end Proofs.SignalPqxdh.Security

@@ -275,6 +275,71 @@ private example : ∀ i < 2, word32OfBytesLE smokeDeepPhdrBytes (56 * i) ≠ 7#3
 
 end MaxRecDepthFloorTests
 
+/-! ## 7. `extract_loaded_ctx` Lazy Projection & Cache Regression Tests -/
+
+section ExtractLoadedCtxCacheTests
+
+-- Repeated calls on the same `LoadedCtx` constant hit the persistent-tree index cache and lazily
+-- materialize only the matched leaves' projection chains.
+private theorem smoke_extract_cached_call_1 :
+    smokeLoadedCtx ⊢ CodeAtomLoaded smokeStartAtom smokePl := by
+  extract_loaded_ctx
+
+private theorem smoke_extract_cached_call_2 :
+    smokeLoadedCtx ⊢ RODataAtomLoaded smokeRoAtom smokePl ∗ GotSlotFrozen smokePl (.atom smokeRoId 0) := by
+  extract_loaded_ctx
+
+private theorem smoke_extract_cached_call_3 :
+    smokeLoadedCtx ⊢ RODataAtomLoaded smokeRelroAtom smokePl ∗ emp := by
+  extract_loaded_ctx
+
+-- Distinct persistent constant with nested unfolded sub-bundle (`smokeInnerBundle`) coexists
+-- cleanly in the cache alongside `smokeLoadedCtx`.
+private def smokeAltCtx : SepProp :=
+  smokeInnerBundle smokePl ∗ CodeAtomLoaded smokeStartAtom smokePl
+
+private theorem smokeAltCtx_pers : SepPersistent smokeAltCtx := by
+  unfold smokeAltCtx smokeInnerBundle; infer_instance
+attribute [local instance] smokeAltCtx_pers
+
+private theorem smoke_extract_alt_ctx_1 :
+    smokeAltCtx ⊢ GotSlotFrozen smokePl (.atom smokeRoId 0) := by
+  extract_loaded_ctx
+
+private theorem smoke_extract_alt_ctx_2 :
+    smokeAltCtx ⊢ CodeAtomLoaded smokeStartAtom smokePl ∗ RODataAtomLoaded smokeRelroAtom smokePl := by
+  extract_loaded_ctx
+
+-- Non-constant `sepConj` LHS exercises the uncached lazy-projection path.
+private theorem smoke_extract_non_const_lhs :
+    (CodeAtomLoaded smokeStartAtom smokePl ∗ RODataAtomLoaded smokeRoAtom smokePl) ⊢
+      RODataAtomLoaded smokeRoAtom smokePl := by
+  extract_loaded_ctx
+
+private def smokeMissingAtom : CodeAtom :=
+  { id := { unit := "missing.o", idx := 999 }, bytes := u32le 0xd65f03c0, align := 4, relocs := [] }
+
+-- Negative test: absent leaf against an already-cached `LoadedCtx` fails cleanly after retry.
+/--
+error: extract_loaded_ctx: persistent leaf not found in context:
+  CodeAtomLoaded smokeMissingAtom smokePl
+-/
+#guard_msgs in
+private theorem smoke_extract_cached_missing_leaf :
+    smokeLoadedCtx ⊢ CodeAtomLoaded smokeMissingAtom smokePl := by
+  extract_loaded_ctx
+
+-- Negative test: unassigned target metavariable fails cleanly.
+/-- error: extract_loaded_ctx: target assertion is an unassigned metavariable -/
+#guard_msgs in
+private example : ∃ P : SepProp, smokeLoadedCtx ⊢ P := by
+  refine ⟨?_, ?_⟩
+  rotate_left
+  · extract_loaded_ctx
+  · exact emp
+
+end ExtractLoadedCtxCacheTests
+
 end AtomSep.Process.StaticCarveSmoke
 
 end SmokeTest

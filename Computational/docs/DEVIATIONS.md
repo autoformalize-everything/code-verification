@@ -3619,11 +3619,14 @@ section that puts a term in a bound (DEV-CLI17, the excused-abort term, is retir
     `fileCapBytes` (`2^21`), while keeping `.base-keys` (`baseKeysFile i`) below `2^31` bytes. No
     reachable state has a non-`.base-keys` file above `2^21`: every reachable PQXDH session record
     is `≤ 1,209,331` B (`reachable_sessionRecord_le_fileCap`), every bundle file is `≤ 1,637` B
-    (`publicBundleOf_files_le_fileCap`), every fixed-size party store file is `≤ 1,637` B
-    (`honest_party_and_bundle_files_le_fileCap`), every CLI coins tape (`init` `192` B, `send` `64`
-    B, `recv` `32` B, `keygen` `n ≤ 100` `≤ 35,652` B) is `≤ fileCapBytes`
-    (`honest_coins_le_fileCap`), and every `send` ciphertext on `m.length ≤ 1_000_000` is
-    `≤ 1,002,030 ≤ stdinCapBytes` (`honest_send_ciphertext_le_stdinCap`).
+    (`publicBundleOf_files_le_fileCap`), every honest party store file is `≤ fileCapBytes`
+    (`honest_party_and_bundle_files_le_fileCap`, with Kyber pre-key record files `≤ 4,900` B), every
+    verified CLI coins tape (`init` `initiateTapeLen = 192` B in `PqxdhInputs.lean`, `send` `64` B
+    in `pqSendInputs`, `recv` `32` B in `pqRecvInputs`, and `keygen` for `n ≤ 100`:
+    `keygenTapeLen n = 452 + 352 * n ≤ 35,652` B in `PqDir.lean`, enforced directly on the linked
+    ELF by `CliSpecPqxdhOrExcusedAbort` and `CliSpecPqxdhKeygenOrExcusedAbort` in
+    `CliBinaryPq.lean`) fits within `fileCapBytes`, and every `send` ciphertext on
+    `m.length ≤ 1_000_000` is `≤ 1,002,030 ≤ stdinCapBytes` (`honest_send_ciphertext_le_stdinCap`).
   - (ii) On a last-resort Kyber pre-key, `markKyberUsed` models the `.base-keys` read cap
     (`37 * seen.length > fileCapBytes → none` on the pre-state `seen`, firing only on the
     last-resort branch after the `kyberOneTime` lookup misses, matching `Dir::get` in `stores.rs`
@@ -3634,9 +3637,10 @@ section that puts a term in a bound (DEV-CLI17, the excused-abort term, is retir
     files unchanged), while Bob's `send`, whisper `recv`, one-time-key `recv`, and matching-session
     promotion stay in `PqxdhPartyInSpecDomain` and keep succeeding, so no trace is dropped.
   - (iii) `cliPqExp` never reaches this rejection: Bob's `.base-keys` starts empty
-    (`cliPqxdhDirBobBeforeAccept`) and undergoes at most one `markKyberUsed`
-    (`cliPqxdhDirBobAfterAccept`, `StatementPq.lean:151`), so `seen.length ≤ 1` (`0` or `37` B,
-    proved in `cliPqExp_lastResort_never_cap_rejected` and `cliPqExp_dir_files_le_fileCap`).
+    (`cliPqxdhDirBobBeforeAccept`, `Computational/Specifications/Game/StatementPq.lean`) and
+    undergoes at most one `markKyberUsed` (`cliPqxdhDirBobAfterAccept`,
+    `Computational/Proofs/SpecLemmas/Game/StatementPq.lean`), so `seen.length ≤ 1` (`0` or `37` B,
+    well below `fileCapBytes`).
 - The CLI specifications (`PqDir.lean`, `Run.lean`, `CliRun.lean`) include the domain narrowing (i)
   and exit-`2` cap branches above; effect is none, because no reachable state is excluded (i).
 

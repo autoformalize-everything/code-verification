@@ -100,136 +100,44 @@ theorem sessionStructureOwn_reloc_split (block : BitVec 64 → Nat → SepProp)
         ptsTo (src + 8#64) .full tail336 ∗
         ((ptsToU64 dst .full w0 ∗ ptsTo (dst + 8#64) .full tail336) -∗
           SessionStructureOwn block dst .full sd) := by
-  have hss_eq : ∀ p : BitVec 64,
-      SessionStructureOwn block p .full sd =
-      (⌜p.toNat + 344 ≤ 2 ^ 64⌝ ∗
-       RustVecU8Own block p .full sd.localIdentityPublic ∗
-       SessionTail320 block .full sd (p + 24#64)) := by
-    intro p
-    dsimp only [SessionStructureOwn, SessionTail320]
-    simp only [BitVec.add_assoc, BitVec.reduceAdd]
+  have hss_eq : ∀ p : BitVec 64, SessionStructureOwn block p .full sd =
+      (⌜p.toNat + 344 ≤ 2 ^ 64⌝ ∗ RustVecU8Own block p .full sd.localIdentityPublic ∗
+        SessionTail320 block .full sd (p + 24#64)) := fun p => by
+    dsimp only [SessionStructureOwn, SessionTail320]; simp only [BitVec.add_assoc, BitVec.reduceAdd]
   rw [hss_eq src, hss_eq dst]
   refine pure_sepConj_elim_left fun _ => ?_
-  dsimp only [RustVecU8Own]
+  dsimp only [RustVecU8Own]; simp only [↓reduceIte]
   rw [sepExists_sepConj_left]; refine sepExists_elim fun locCap => ?_
   rw [sepExists_sepConj_left]; refine sepExists_elim fun locBuf => ?_
-  refine (Entails.of_eq (by sep_perm :
-    ((⌜src.toNat + 24 ≤ 2 ^ 64 ∧ sd.localIdentityPublic.length ≤ locCap ∧ locCap < 2 ^ 63 ∧
-       locBuf ≠ 0#64 ∧ locBuf.toNat + locCap ≤ 2 ^ 64⌝ ∗ _) ∗ _) =
-    ⌜src.toNat + 24 ≤ 2 ^ 64 ∧ sd.localIdentityPublic.length ≤ locCap ∧ locCap < 2 ^ 63 ∧
-      locBuf ≠ 0#64 ∧ locBuf.toNat + locCap ≤ 2 ^ 64⌝ ∗ _)).trans <|
-    pure_sepConj_elim_left fun ⟨_, hlocLe, hloc63, hlocNe, hlocBnd⟩ => ?_
-  let Hloc : SepProp :=
-    if locCap = 0 then emp
-    else ptsTo locBuf .full sd.localIdentityPublic ∗
-      ptsToUninit (locBuf + BitVec.ofNat 64 sd.localIdentityPublic.length)
-        (locCap - sd.localIdentityPublic.length) ∗
-      block locBuf locCap
-  have hdst320 : (dst + 24#64).toNat + 320 ≤ 2 ^ 64 := by
-    rw [BitVec.toNat_add, show (24#64 : BitVec 64).toNat = 24 from rfl,
-        Nat.mod_eq_of_lt (by omega)]; omega
-  have hrel320 := reloc_sessionTail320 block .full sd (src + 24#64) (dst + 24#64) hdst320
+  rw [sepConj_assoc]; refine pure_sepConj_elim_left fun ⟨_, hlocLe, hloc63, hlocNe, hlocBnd⟩ => ?_
   let hdr16 := leBytes64 locBuf ++ leBytes64 (BitVec.ofNat 64 sd.localIdentityPublic.length)
-  have hhdr16_src :
-      (ptsToU64 (src + 8#64) .full locBuf ∗
-       ptsToU64 (src + 16#64) .full (BitVec.ofNat 64 sd.localIdentityPublic.length)) =
-      ptsTo (src + 8#64) .full hdr16 := by
-    have h := ptsTo_append (addr := src + 8#64) (dq := .full)
-      (bs1 := leBytes64 locBuf)
-      (bs2 := leBytes64 (BitVec.ofNat 64 sd.localIdentityPublic.length)) (by simp)
-    rw [show (leBytes64 locBuf).length = 8 by simp,
-        show (src + 8#64) + 8#64 = src + 16#64 by bv_omega] at h
-    exact h.symm
-  have hhdr16_dst :
-      ptsTo (dst + 8#64) .full hdr16 =
-      (ptsToU64 (dst + 8#64) .full locBuf ∗
-       ptsToU64 (dst + 16#64) .full (BitVec.ofNat 64 sd.localIdentityPublic.length)) := by
-    have h := ptsTo_append (addr := dst + 8#64) (dq := .full)
-      (bs1 := leBytes64 locBuf)
-      (bs2 := leBytes64 (BitVec.ofNat 64 sd.localIdentityPublic.length)) (by simp)
-    rw [show (leBytes64 locBuf).length = 8 by simp,
-        show (dst + 8#64) + 8#64 = dst + 16#64 by bv_omega] at h
-    exact h
-  simp only [↓reduceIte]
-  refine (Entails.of_eq (by dsimp only [Hloc]; sep_perm :
-    _ = SessionTail320 block .full sd (src + 24#64) ∗
-      (ptsToU64 src .full (BitVec.ofNat 64 locCap) ∗
-       (ptsToU64 (src + 8#64) .full locBuf ∗
-        ptsToU64 (src + 16#64) .full (BitVec.ofNat 64 sd.localIdentityPublic.length)) ∗
-       Hloc))).trans ?_
-  refine Entails.trans (sepConj_mono_left _ hrel320) ?_
-  rw [sepExists_sepConj_left]
-  refine sepExists_elim fun raw320 => ?_
-  refine (Entails.of_eq (by sep_perm :
-    ((⌜raw320.length = 320⌝ ∗ ptsTo (src + 24#64) .full raw320 ∗
-      (ptsTo (dst + 24#64) .full raw320 -∗ SessionTail320 block .full sd (dst + 24#64))) ∗ _) =
-    ⌜raw320.length = 320⌝ ∗
-    (ptsToU64 src .full (BitVec.ofNat 64 locCap) ∗
-     (ptsToU64 (src + 8#64) .full locBuf ∗
-      ptsToU64 (src + 16#64) .full (BitVec.ofNat 64 sd.localIdentityPublic.length)) ∗
-     ptsTo (src + 24#64) .full raw320 ∗ Hloc ∗
-     (ptsTo (dst + 24#64) .full raw320 -∗ SessionTail320 block .full sd (dst + 24#64))))).trans <|
-    pure_sepConj_elim_left fun hraw320 => ?_
-  rw [hhdr16_src]
-  have hm_src :
-      (ptsTo (src + 8#64) .full hdr16 ∗ ptsTo (src + 24#64) .full raw320) =
-      ptsTo (src + 8#64) .full (hdr16 ++ raw320) := by
-    have h := ptsTo_append (addr := src + 8#64) (dq := .full) (bs1 := hdr16) (bs2 := raw320)
+  have hhdr16 : ∀ p : BitVec 64,
+      (ptsToU64 (p + 8#64) .full locBuf ∗ ptsToU64 (p + 16#64) .full (BitVec.ofNat 64 sd.localIdentityPublic.length)) =
+        ptsTo (p + 8#64) .full hdr16 := fun p => by
+    have h := SessionClone0.ptsToU64_pair_eq (p + 8#64) locBuf (BitVec.ofNat 64 sd.localIdentityPublic.length)
+    simpa only [BitVec.add_assoc, BitVec.reduceAdd] using h
+  have hrel320 := reloc_sessionTail320 block .full sd (src + 24#64) (dst + 24#64) (by bv_omega)
+  refine Entails.trans (by sep_perm) (Entails.trans (sepConj_mono_left _ hrel320) ?_)
+  rw [sepExists_sepConj_left]; refine sepExists_elim fun raw320 => ?_
+  rw [sepConj_assoc]; refine pure_sepConj_elim_left fun hraw320 => ?_
+  have hm : ∀ p : BitVec 64,
+      (ptsTo (p + 8#64) .full hdr16 ∗ ptsTo (p + 24#64) .full raw320) =
+        ptsTo (p + 8#64) .full (hdr16 ++ raw320) := fun p => by
+    have h := ptsTo_append (addr := p + 8#64) (dq := .full) (bs1 := hdr16) (bs2 := raw320)
       (by simp [hdr16, hraw320])
-    rw [show hdr16.length = 16 by simp [hdr16],
-        show (src + 8#64) + 16#64 = src + 24#64 by bv_omega] at h
+    rw [show hdr16.length = 16 by simp [hdr16], show (p + 8#64) + 16#64 = p + 24#64 by bv_omega] at h
     exact h.symm
-  have hm_dst :
-      ptsTo (dst + 8#64) .full (hdr16 ++ raw320) =
-      (ptsTo (dst + 8#64) .full hdr16 ∗ ptsTo (dst + 24#64) .full raw320) := by
-    have h := ptsTo_append (addr := dst + 8#64) (dq := .full) (bs1 := hdr16) (bs2 := raw320)
-      (by simp [hdr16, hraw320])
-    rw [show hdr16.length = 16 by simp [hdr16],
-        show (dst + 8#64) + 16#64 = dst + 24#64 by bv_omega] at h
-    exact h
-  refine Entails.trans ?_ (sepExists_intro (fun w => ∃ₛ t, _) (BitVec.ofNat 64 locCap))
+  refine Entails.trans ?_ (sepExists_intro _ (BitVec.ofNat 64 locCap))
   refine Entails.trans ?_ (sepExists_intro _ (hdr16 ++ raw320))
-  have hw0_ne := ofNat64_add_one_ne_zero hloc63
-  have hlen336 : (hdr16 ++ raw320).length = 336 := by simp [hdr16, hraw320]
-  refine pure_sepConj_intro_left ⟨hw0_ne, hlen336⟩ ?_
-  rw [← sepConj_assoc (ptsTo (src + 8#64) .full hdr16), hm_src]
-  refine (Entails.of_eq (by sep_perm :
-    (ptsToU64 src .full (BitVec.ofNat 64 locCap) ∗ ptsTo (src + 8#64) .full (hdr16 ++ raw320) ∗
-      Hloc ∗ (ptsTo (dst + 24#64) .full raw320 -∗ SessionTail320 block .full sd (dst + 24#64))) =
-    ptsToU64 src .full (BitVec.ofNat 64 locCap) ∗ ptsTo (src + 8#64) .full (hdr16 ++ raw320) ∗
-      (Hloc ∗ (ptsTo (dst + 24#64) .full raw320 -∗ SessionTail320 block .full sd (dst + 24#64))))).trans ?_
-  refine sepConj_mono_right _ (sepConj_mono_right _ (sepImp_intro ?_))
-  rw [hm_dst, hhdr16_dst]
-  rw [pure_eq_emp hdst, emp_sepConj]
-  have hpackLoc :
-      (ptsToU64 dst .full (BitVec.ofNat 64 locCap) ∗
-       ptsToU64 (dst + 8#64) .full locBuf ∗
-       ptsToU64 (dst + 16#64) .full (BitVec.ofNat 64 sd.localIdentityPublic.length) ∗ Hloc) ⊢
-      (∃ₛ cap : Nat, ∃ₛ bufPtr : BitVec 64,
-        ⌜dst.toNat + 24 ≤ 2 ^ 64 ∧ sd.localIdentityPublic.length ≤ cap ∧ cap < 2 ^ 63 ∧
-          bufPtr ≠ 0#64 ∧ bufPtr.toNat + cap ≤ 2 ^ 64⌝ ∗
-        ptsToU64 dst .full (BitVec.ofNat 64 cap) ∗
-        ptsToU64 (dst + 8#64) .full bufPtr ∗
-        ptsToU64 (dst + 16#64) .full (BitVec.ofNat 64 sd.localIdentityPublic.length) ∗
-        (if cap = 0 then emp
-         else ptsTo bufPtr .full sd.localIdentityPublic ∗
-           ptsToUninit (bufPtr + BitVec.ofNat 64 sd.localIdentityPublic.length)
-             (cap - sd.localIdentityPublic.length) ∗ block bufPtr cap)) := by
-    refine Entails.trans ?_ (sepExists_intro (fun c => ∃ₛ b, _) locCap)
-    refine Entails.trans ?_ (sepExists_intro _ locBuf)
-    exact pure_sepConj_intro_left ⟨by omega, hlocLe, hloc63, hlocNe, hlocBnd⟩ (by dsimp [Hloc]; sep_perm)
-  refine (Entails.of_eq (by sep_perm :
-    ((Hloc ∗ (ptsTo (dst + 24#64) .full raw320 -∗ SessionTail320 block .full sd (dst + 24#64))) ∗
-     (ptsToU64 dst .full (BitVec.ofNat 64 locCap) ∗
-      ((ptsToU64 (dst + 8#64) .full locBuf ∗
-        ptsToU64 (dst + 16#64) .full (BitVec.ofNat 64 sd.localIdentityPublic.length)) ∗
-       ptsTo (dst + 24#64) .full raw320))) =
-    (ptsToU64 dst .full (BitVec.ofNat 64 locCap) ∗
-     ptsToU64 (dst + 8#64) .full locBuf ∗
-     ptsToU64 (dst + 16#64) .full (BitVec.ofNat 64 sd.localIdentityPublic.length) ∗ Hloc) ∗
-    ((ptsTo (dst + 24#64) .full raw320 -∗ SessionTail320 block .full sd (dst + 24#64)) ∗
-     ptsTo (dst + 24#64) .full raw320))).trans ?_
-  exact Entails.trans (sepConj_mono_left _ hpackLoc) (sepConj_mono_right _ (sepImp_mp _ _))
+  refine pure_sepConj_intro_left ⟨ofNat64_add_one_ne_zero hloc63, by simp [hdr16, hraw320]⟩ ?_
+  rw [← hm src, ← hhdr16 src]
+  refine Entails.trans (by sep_perm) (sepConj_mono_right _ (sepConj_mono_right _ (sepImp_intro ?_)))
+  rw [← hm dst, ← hhdr16 dst, pure_eq_emp hdst, emp_sepConj]
+  refine Entails.trans ?_ (sepConj_mono_left _ (sepExists_intro _ locCap))
+  refine Entails.trans ?_ (sepConj_mono_left _ (sepExists_intro _ locBuf))
+  refine Entails.trans ?_ (sepConj_mono_left _
+    (pure_sepConj_intro_left ⟨by omega, hlocLe, hloc63, hlocNe, hlocBnd⟩ Entails.rfl))
+  exact Entails.trans (by sep_perm) (sepConj_mono_right _ (sepImp_mp (ptsTo (dst + 24#64) .full raw320) _))
 
 /-! ## 2. Opened `Vec<Vec<u8>>` Ownership & Slice Split Helpers -/
 

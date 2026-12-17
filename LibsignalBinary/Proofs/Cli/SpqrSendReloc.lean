@@ -17,8 +17,8 @@ public import LibsignalBinary.Proofs.Cli.SpqrSendOwn -- proof-setup: allow-publi
 /-!
 # Relocatable Struct Ownership & NEON Splitters (`LibsignalBinary.Proofs.Cli.SpqrSendReloc`)
 
-Compositional separation-logic relocation combinators (`Relocatable sz P`), `StatesBodyOwn` tag/body
-splitting, and 16-byte / 8-byte `ptsTo` splitting lemmas for Rust by-value stack moves (`memcpy` and
+Compositional separation-logic relocation combinators (`Relocatable sz P`), core SPQR `Relocatable`
+instances, and 16-byte / 8-byte `ptsTo` splitting lemmas for Rust by-value stack moves (`memcpy` and
 NEON `ldp q, q` / `stp q, q`) inside `spqr::send::<Coins>` ([LibsignalBinary](../../../README.md)).
 -/
 
@@ -32,33 +32,34 @@ open Arm64
 open Arm64.Process (ProcessOutcome)
 open AtomSep (
   SepProp Entails Dfrac Reaches ptsTo ptsToU8 ptsToU16 ptsToU32 ptsToU64 ptsToUninit emp
-  ptsTo_append ptsTo_nil sepConj_mono sepExists_intro sepExists_elim
+  sepConj_mono sepExists_intro sepExists_elim
   pure_sepConj_elim_left pure_sepConj_intro_left
 )
-open AtomSep.Pure (leBytes64_word64OfBytesLE leBytes128_word128OfBytesLE)
 open CryptoVerification.LibsignalSpqrV1 (
-  GF16 Pt Poly Point SortedSetPt PolyEncoder PolyDecoder Authenticator
-  Chunk ChainParamsPB ChainPB VersionNegotiationPB Chain EpochSecret
+  Poly Point SortedSetPt PolyEncoder PolyDecoder Authenticator
+  ChainParamsPB ChainPB VersionNegotiationPB Chain EpochSecret
 )
-open LibsignalBinary.Proofs.Protocol.DefsLayout (
-  vecNoneNicheWord RustVecU8Own OptVecU8Own
-)
+open LibsignalBinary.Proofs.Protocol.DefsLayout (vecNoneNicheWord RustVecU8Own)
 open LibsignalBinary.Proofs.Cli.SpqrSendDefs (
-  SpqrFlatVecOwn SpqrByteVecOwn SpqrOptByteVecOwn AuthenticatorOwn
+  SpqrFlatVecOwn SpqrByteVecOwn AuthenticatorOwn
   gf16ListLeBytes ptListLeBytes PolySliceOwn PointSliceOwn SortedSetSliceOwn
-  PolyEncoderOwn PolyDecoderOwn ChunkOwn VecDequeChainEpochOwn
+  PolyEncoderOwn PolyDecoderOwn VecDequeChainEpochOwn
   OptChainParamsPBOwn ChainOwn ChainPBOwn OptChainPBOwn
   VersionNegotiationPBOwn OptVersionNegotiationPBOwn EpochSecretOwn
 )
 
 private theorem pure_intro_left {φ : Prop} {P : SepProp} (hφ : φ) : P ⊢ ⌜φ⌝ ∗ P :=
   AutoCliEngine.pure_intro_left hφ
-/-! ## 1. `Relocatable` Combinator & Structural Closure Laws (re-exported from `AutoCliEngine`) -/
+
+/-! ## 1. `Relocatable` Combinator & Structural Closure Laws -/
+
 abbrev Relocatable := AutoCliEngine.Relocatable
+
 theorem add_ofNat_bound {ptr : BitVec 64} {n1 n2 : Nat}
     (hbnd : ptr.toNat + (n1 + n2) ≤ 2 ^ 64) :
     (ptr + BitVec.ofNat 64 n1).toNat + n2 ≤ 2 ^ 64 :=
   Common.AtomSepHoareBase.add_ofNat_bound hbnd
+
 theorem relocatable_emp : Relocatable 0 (fun _ => emp) := AutoCliEngine.relocatable_emp
 theorem relocatable_ptsTo {sz : Nat} (bs : List (BitVec 8)) (hlen : bs.length = sz) :
     Relocatable sz (fun p => ptsTo p .full bs) := AutoCliEngine.relocatable_ptsTo bs hlen
@@ -96,426 +97,266 @@ theorem relocatable_vecHdr24 (w0 w1 w2 : BitVec 64) :
     Relocatable 24 (fun p =>
       ptsToU64 p .full w0 ∗ ptsToU64 (p + 8#64) .full w1 ∗ ptsToU64 (p + 16#64) .full w2) :=
   AutoCliEngine.relocatable_vecHdr24 w0 w1 w2
+
+/-- Combines `bound_left`, `pure_left`, `frame_const`, and right-associated sep-conj rearrangement. -/
+theorem relocatable_bound_pure_frame {sz : Nat} {φ : Prop} {P Q : BitVec 64 → SepProp} {R : SepProp}
+    (hP : φ → Relocatable sz P)
+    (heq : ∀ p, (P p ∗ R ⊢ Q p) ∧ (Q p ⊢ P p ∗ R)) :
+    Relocatable sz (fun p => ⌜p.toNat + sz ≤ 2 ^ 64 ∧ φ⌝ ∗ Q p) := by
+  refine Relocatable.congr (fun p _ => ⟨?_, ?_⟩)
+    (Relocatable.bound_left (Relocatable.pure_left φ fun hφ => Relocatable.frame_const R (hP hφ)))
+  · apply pure_sepConj_elim_left; intro hb
+    apply pure_sepConj_elim_left; intro hφ
+    exact pure_sepConj_intro_left ⟨hb, hφ⟩ (heq p).1
+  · apply pure_sepConj_elim_left; rintro ⟨hb, hφ⟩
+    exact pure_sepConj_intro_left hb (pure_sepConj_intro_left hφ (heq p).2)
+
+/-- Right-padded relocatable struct with existentially quantified padding tail of length `tlen`. -/
+theorem relocatable_padded {isz tlen : Nat} {P : BitVec 64 → SepProp} (hP : Relocatable isz P) :
+    Relocatable (isz + tlen) (fun p =>
+      ∃ₛ tail : List (BitVec 8),
+        ⌜p.toNat + (isz + tlen) ≤ 2 ^ 64 ∧ tail.length = tlen⌝ ∗
+        P p ∗ ptsTo (p + BitVec.ofNat 64 isz) .full tail) := by
+  refine Relocatable.sepExists fun tail =>
+    relocatable_bound_pure_frame (R := emp)
+      (fun ht => Relocatable.seq hP (relocatable_ptsTo tail ht))
+      (fun p => ⟨by sep_perm, by sep_perm⟩)
+
+/-- Niche `None` variant: 8-byte tag followed by `tlen` existential padding bytes. -/
+theorem relocatable_niche_none (tag : BitVec 64) (tlen : Nat) :
+    Relocatable (8 + tlen) (fun p =>
+      ∃ₛ tail : List (BitVec 8),
+        ⌜p.toNat + (8 + tlen) ≤ 2 ^ 64 ∧ tail.length = tlen⌝ ∗
+        ptsToU64 p .full tag ∗ ptsTo (p + 8#64) .full tail) :=
+  relocatable_padded (relocatable_ptsToU64 tag)
+
+/-- 3-field sequential `Relocatable` with leading bound guard. -/
+theorem relocatable_seq3 {n1 n2 n3 : Nat} {P1 P2 P3 : BitVec 64 → SepProp}
+    (h1 : Relocatable n1 P1) (h2 : Relocatable n2 P2) (h3 : Relocatable n3 P3) :
+    Relocatable (n1 + n2 + n3) (fun p =>
+      ⌜p.toNat + (n1 + n2 + n3) ≤ 2 ^ 64⌝ ∗
+      P1 p ∗ P2 (p + BitVec.ofNat 64 n1) ∗ P3 (p + BitVec.ofNat 64 (n1 + n2))) := by
+  refine Relocatable.bound_left (Relocatable.congr (fun p _ => ⟨?_, ?_⟩)
+    (Relocatable.seq (Relocatable.seq h1 h2) h3)) <;> sep_perm
+
+/-- 4-field sequential `Relocatable` with leading bound guard. -/
+theorem relocatable_seq4 {n1 n2 n3 n4 : Nat} {P1 P2 P3 P4 : BitVec 64 → SepProp}
+    (h1 : Relocatable n1 P1) (h2 : Relocatable n2 P2) (h3 : Relocatable n3 P3)
+    (h4 : Relocatable n4 P4) :
+    Relocatable (n1 + n2 + n3 + n4) (fun p =>
+      ⌜p.toNat + (n1 + n2 + n3 + n4) ≤ 2 ^ 64⌝ ∗
+      P1 p ∗ P2 (p + BitVec.ofNat 64 n1) ∗
+      P3 (p + BitVec.ofNat 64 (n1 + n2)) ∗ P4 (p + BitVec.ofNat 64 (n1 + n2 + n3))) := by
+  refine Relocatable.bound_left (Relocatable.congr (fun p _ => ⟨?_, ?_⟩)
+    (Relocatable.seq (Relocatable.seq (Relocatable.seq h1 h2) h3) h4)) <;> sep_perm
+
+/-- 5-field sequential `Relocatable` with leading bound guard. -/
+theorem relocatable_seq5 {n1 n2 n3 n4 n5 : Nat} {P1 P2 P3 P4 P5 : BitVec 64 → SepProp}
+    (h1 : Relocatable n1 P1) (h2 : Relocatable n2 P2) (h3 : Relocatable n3 P3)
+    (h4 : Relocatable n4 P4) (h5 : Relocatable n5 P5) :
+    Relocatable (n1 + n2 + n3 + n4 + n5) (fun p =>
+      ⌜p.toNat + (n1 + n2 + n3 + n4 + n5) ≤ 2 ^ 64⌝ ∗
+      P1 p ∗ P2 (p + BitVec.ofNat 64 n1) ∗
+      P3 (p + BitVec.ofNat 64 (n1 + n2)) ∗ P4 (p + BitVec.ofNat 64 (n1 + n2 + n3)) ∗
+      P5 (p + BitVec.ofNat 64 (n1 + n2 + n3 + n4))) := by
+  refine Relocatable.bound_left (Relocatable.congr (fun p _ => ⟨?_, ?_⟩)
+    (Relocatable.seq (Relocatable.seq (Relocatable.seq (Relocatable.seq h1 h2) h3) h4) h5)) <;>
+    sep_perm
+
+/-- Padded 2-field sequence (avoids repeated `Relocatable.congr` boilerplate). -/
+theorem relocatable_padded_seq2 {n1 n2 tlen : Nat} {P1 P2 : BitVec 64 → SepProp}
+    (h1 : Relocatable n1 P1) (h2 : Relocatable n2 P2) :
+    Relocatable (n1 + n2 + tlen) (fun p =>
+      ∃ₛ tail : List (BitVec 8),
+        ⌜p.toNat + (n1 + n2 + tlen) ≤ 2 ^ 64 ∧ tail.length = tlen⌝ ∗
+        P1 p ∗ P2 (p + BitVec.ofNat 64 n1) ∗ ptsTo (p + BitVec.ofNat 64 (n1 + n2)) .full tail) := by
+  refine Relocatable.congr (fun p _ => ⟨?_, ?_⟩) (relocatable_padded (tlen := tlen) (Relocatable.seq h1 h2)) <;> {
+    apply sepExists_elim; intro tail; apply pure_sepConj_elim_left; intro h
+    apply Entails.trans _ (sepExists_intro _ tail)
+    exact pure_sepConj_intro_left h (by sep_perm) }
+
 /-! ## 2. Core SPQR Representation `Relocatable` Instances -/
+
+theorem relocatable_vecHdr24_framed {φ : Prop} (w0 w1 w2 : BitVec 64) (R : SepProp) :
+    Relocatable 24 (fun p =>
+      ⌜p.toNat + 24 ≤ 2 ^ 64 ∧ φ⌝ ∗
+      ptsToU64 p .full w0 ∗ ptsToU64 (p + 8#64) .full w1 ∗ ptsToU64 (p + 16#64) .full w2 ∗ R) :=
+  relocatable_bound_pure_frame (R := R) (fun _ => relocatable_vecHdr24 w0 w1 w2)
+    (fun _ => ⟨by sep_perm, by sep_perm⟩)
+
 theorem relocatable_spqrFlatVecOwn (block : BitVec 64 → Nat → SepProp)
     (elemSize elemAlign : Nat) (elemBytes : List (BitVec 8)) :
     Relocatable 24 (fun p => SpqrFlatVecOwn block elemSize elemAlign p .full elemBytes) := by
   unfold SpqrFlatVecOwn
   apply Relocatable.sepExists; intro cap
   apply Relocatable.sepExists; intro bufPtr
-  let len := elemBytes.length / elemSize
-  let R : SepProp :=
-    if cap = 0 then emp
-    else ptsTo bufPtr .full elemBytes ∗
-      (if Dfrac.full = .full then
-         ptsToUninit (bufPtr + BitVec.ofNat 64 (len * elemSize)) ((cap - len) * elemSize) ∗
-         block bufPtr (cap * elemSize)
-       else emp)
-  let φ : Prop :=
-    elemBytes.length = len * elemSize ∧
-    len ≤ cap ∧ cap < 2 ^ 63 ∧ cap * elemSize < 2 ^ 63 ∧
-    bufPtr ≠ 0#64 ∧ bufPtr.toNat % elemAlign = 0 ∧
-    bufPtr.toNat + cap * elemSize ≤ 2 ^ 64
-  have hcore : Relocatable 24 (fun p => ⌜p.toNat + 24 ≤ 2 ^ 64⌝ ∗ ⌜φ⌝ ∗
-      ((ptsToU64 p .full (BitVec.ofNat 64 cap) ∗
-        ptsToU64 (p + 8#64) .full bufPtr ∗
-        ptsToU64 (p + 16#64) .full (BitVec.ofNat 64 len)) ∗ R)) :=
-    Relocatable.bound_left (Relocatable.pure_left φ fun _ =>
-      Relocatable.frame_const R (relocatable_vecHdr24 (BitVec.ofNat 64 cap) bufPtr
-        (BitVec.ofNat 64 len)))
-  refine Relocatable.congr (fun p _ => ⟨?_, ?_⟩) hcore
-  · apply pure_sepConj_elim_left; intro hp'
-    apply pure_sepConj_elim_left; intro hrest
-    refine Entails.trans ?_ (pure_intro_left ⟨hp', hrest⟩)
-    dsimp only [R, len]; sep_perm
-  · dsimp only [R, len]
-    apply pure_sepConj_elim_left; rintro ⟨hp', hrest⟩
-    refine Entails.trans ?_ (pure_intro_left hp')
-    refine Entails.trans ?_ (pure_intro_left hrest)
-    sep_perm
+  exact relocatable_vecHdr24_framed _ _ _ _
+
 theorem relocatable_spqrByteVecOwn (block : BitVec 64 → Nat → SepProp) (bs : List (BitVec 8)) :
     Relocatable 24 (fun p => SpqrByteVecOwn block p .full bs) := by
   unfold SpqrByteVecOwn RustVecU8Own
   apply Relocatable.sepExists; intro cap
   apply Relocatable.sepExists; intro bufPtr
-  let R : SepProp :=
-    if cap = 0 then emp
-    else ptsTo bufPtr .full bs ∗
-      (if Dfrac.full = .full then
-         ptsToUninit (bufPtr + BitVec.ofNat 64 bs.length) (cap - bs.length) ∗
-         block bufPtr cap
-       else emp)
-  let φ : Prop := bs.length ≤ cap ∧ cap < 2 ^ 63 ∧ bufPtr ≠ 0#64 ∧ bufPtr.toNat + cap ≤ 2 ^ 64
-  have hcore : Relocatable 24 (fun p => ⌜p.toNat + 24 ≤ 2 ^ 64⌝ ∗ ⌜φ⌝ ∗
-      ((ptsToU64 p .full (BitVec.ofNat 64 cap) ∗
-        ptsToU64 (p + 8#64) .full bufPtr ∗
-        ptsToU64 (p + 16#64) .full (BitVec.ofNat 64 bs.length)) ∗ R)) :=
-    Relocatable.bound_left (Relocatable.pure_left φ fun _ =>
-      Relocatable.frame_const R (relocatable_vecHdr24 (BitVec.ofNat 64 cap) bufPtr
-        (BitVec.ofNat 64 bs.length)))
-  refine Relocatable.congr (fun p _ => ⟨?_, ?_⟩) hcore
-  · apply pure_sepConj_elim_left; intro hp'
-    apply pure_sepConj_elim_left; intro hrest
-    refine Entails.trans ?_ (pure_intro_left ⟨hp', hrest⟩)
-    dsimp only [R]; sep_perm
-  · dsimp only [R]
-    apply pure_sepConj_elim_left; rintro ⟨hp', hrest⟩
-    refine Entails.trans ?_ (pure_intro_left hp')
-    refine Entails.trans ?_ (pure_intro_left hrest)
-    sep_perm
-theorem relocatable_spqrOptByteVecOwn (block : BitVec 64 → Nat → SepProp)
-    (opt : Option (List (BitVec 8))) :
-    Relocatable 24 (fun p => SpqrOptByteVecOwn block p .full opt) := by
-  cases opt with
-  | some bs => exact relocatable_spqrByteVecOwn block bs
-  | none =>
-    unfold SpqrOptByteVecOwn OptVecU8Own
-    refine Relocatable.congr (fun p _ => ?_)
-      (Relocatable.sepExists fun tail => Relocatable.bound_left
-        (Relocatable.pure_left (tail.length = 16) fun ht =>
-          Relocatable.seq (relocatable_ptsToU64 vecNoneNicheWord) (relocatable_ptsTo tail ht)))
-    constructor
-    · apply sepExists_elim; intro tail
-      apply pure_sepConj_elim_left; intro hb
-      apply pure_sepConj_elim_left; intro ht
-      apply Entails.trans _ (sepExists_intro _ tail)
-      exact pure_intro_left ⟨hb, ht⟩
-    · apply sepExists_elim; intro tail
-      apply pure_sepConj_elim_left; rintro ⟨hb, ht⟩
-      apply Entails.trans _ (sepExists_intro _ tail)
-      exact Entails.trans (pure_intro_left ht) (pure_intro_left hb)
+  exact relocatable_vecHdr24_framed _ _ _ _
+
 theorem relocatable_authenticatorOwn (block : BitVec 64 → Nat → SepProp) (auth : Authenticator) :
-    Relocatable 48 (fun p => AuthenticatorOwn block p .full auth) := by
-  unfold AuthenticatorOwn
-  exact Relocatable.bound_left
+    Relocatable 48 (fun p => AuthenticatorOwn block p .full auth) :=
+  Relocatable.bound_left
     (Relocatable.seq (relocatable_spqrByteVecOwn block auth.rootKey)
       (relocatable_spqrByteVecOwn block auth.macKey))
-theorem relocatable_chunkOwn (c : Chunk) :
-    Relocatable 34 (fun p => ChunkOwn p .full c) := by
-  unfold ChunkOwn
-  have hlen : c.data.toList.length = 32 := c.data.toList_length
-  exact Relocatable.bound_left
-    (Relocatable.seq (relocatable_ptsTo c.data.toList hlen) (relocatable_ptsToU16 c.index))
+
 theorem relocatable_epochSecretOwn (block : BitVec 64 → Nat → SepProp) (es : EpochSecret) :
-    Relocatable 32 (fun p => EpochSecretOwn block p .full es) := by
-  unfold EpochSecretOwn
-  exact Relocatable.bound_left
+    Relocatable 32 (fun p => EpochSecretOwn block p .full es) :=
+  Relocatable.bound_left
     (Relocatable.seq (relocatable_spqrByteVecOwn block es.secret) (relocatable_ptsToU64 es.epoch))
+
+private theorem relocatable_slice24_cons {n : Nat} {P1 P2 : BitVec 64 → SepProp}
+    (h1 : Relocatable 24 P1) (h2 : Relocatable (24 * n) P2) :
+    Relocatable (24 * (n + 1)) (fun p => P1 p ∗ P2 (p + 24#64)) := by
+  have hseq := Relocatable.seq h1 h2
+  rwa [show 24 + 24 * n = 24 * (n + 1) by omega] at hseq
+
 theorem relocatable_polySliceOwn (block : BitVec 64 → Nat → SepProp) :
     ∀ ps : List Poly, Relocatable (24 * ps.length) (fun p => PolySliceOwn block p .full ps)
   | [] => relocatable_emp
-  | p0 :: ps => by
-    have hseq := Relocatable.seq
+  | p0 :: ps => relocatable_slice24_cons
       (relocatable_spqrFlatVecOwn block 2 2 (gf16ListLeBytes p0.coefficients))
       (relocatable_polySliceOwn block ps)
-    have hlen : 24 + 24 * ps.length = 24 * (p0 :: ps).length := by simp [Nat.mul_succ, Nat.add_comm]
-    rw [hlen] at hseq; exact hseq
+
 theorem relocatable_pointSliceOwn (block : BitVec 64 → Nat → SepProp) :
     ∀ ps : List Point, Relocatable (24 * ps.length) (fun p => PointSliceOwn block p .full ps)
   | [] => relocatable_emp
-  | p0 :: ps => by
-    have hseq := Relocatable.seq
+  | p0 :: ps => relocatable_slice24_cons
       (relocatable_spqrFlatVecOwn block 2 2 (gf16ListLeBytes p0.value))
       (relocatable_pointSliceOwn block ps)
-    have hlen : 24 + 24 * ps.length = 24 * (p0 :: ps).length := by simp [Nat.mul_succ, Nat.add_comm]
-    rw [hlen] at hseq; exact hseq
 
 theorem relocatable_sortedSetSliceOwn (block : BitVec 64 → Nat → SepProp) :
     ∀ ss : List SortedSetPt,
       Relocatable (24 * ss.length) (fun p => SortedSetSliceOwn block p .full ss)
   | [] => relocatable_emp
-  | s0 :: ss => by
-    have hseq := Relocatable.seq
+  | s0 :: ss => relocatable_slice24_cons
       (relocatable_spqrFlatVecOwn block 4 2 (ptListLeBytes s0.vec))
       (relocatable_sortedSetSliceOwn block ss)
-    have hlen : 24 + 24 * ss.length = 24 * (s0 :: ss).length := by simp [Nat.mul_succ, Nat.add_comm]
-    rw [hlen] at hseq; exact hseq
+
+private theorem relocatable_polyEncoder_arm (tag : BitVec 32) (idx : BitVec 32) (len : Nat)
+    (SliceOwn : BitVec 64 → SepProp) (hsl : len = 16 → Relocatable 384 SliceOwn) :
+    Relocatable 0x190 (fun p =>
+      ∃ₛ (pad0 pad1 : List (BitVec 8)),
+        ⌜p.toNat + 0x190 ≤ 2 ^ 64 ∧ pad0.length = 4 ∧ pad1.length = 4⌝ ∗
+        ptsTo (p + 4#64) .full pad0 ∗
+        ptsToU32 (p + 0x188#64) .full idx ∗
+        ptsTo (p + 0x18c#64) .full pad1 ∗
+        (⌜len = 16⌝ ∗ ptsToU32 p .full tag ∗ SliceOwn (p + 8#64))) := by
+  apply Relocatable.sepExists; intro pad0
+  apply Relocatable.sepExists; intro pad1
+  have hcore := Relocatable.bound_left (Relocatable.pure_left
+    (pad0.length = 4 ∧ pad1.length = 4 ∧ len = 16) fun ⟨hp0, hp1, hlen⟩ =>
+      Relocatable.seq (Relocatable.seq (Relocatable.seq (Relocatable.seq
+        (relocatable_ptsToU32 tag) (relocatable_ptsTo pad0 hp0)) (hsl hlen))
+        (relocatable_ptsToU32 idx)) (relocatable_ptsTo pad1 hp1))
+  refine Relocatable.congr (fun p _ => ⟨?_, ?_⟩) hcore
+  · apply pure_sepConj_elim_left; intro hb
+    apply pure_sepConj_elim_left; rintro ⟨hp0, hp1, hlen⟩
+    refine pure_sepConj_intro_left ⟨hb, hp0, hp1⟩ ?_
+    refine Entails.trans (by sep_perm : _ ⊢
+      ptsTo (p + 4#64) .full pad0 ∗ ptsToU32 (p + 0x188#64) .full idx ∗
+      ptsTo (p + 0x18c#64) .full pad1 ∗ (ptsToU32 p .full tag ∗ SliceOwn (p + 8#64))) ?_
+    exact sepConj_mono Entails.rfl (sepConj_mono Entails.rfl (sepConj_mono Entails.rfl
+      (pure_intro_left hlen)))
+  · apply pure_sepConj_elim_left; rintro ⟨hb, hp0, hp1⟩
+    refine Entails.trans (by sep_perm : _ ⊢ ⌜len = 16⌝ ∗
+      ((((ptsToU32 p .full tag ∗ ptsTo (p + 4#64) .full pad0) ∗ SliceOwn (p + 8#64)) ∗
+        ptsToU32 (p + 0x188#64) .full idx) ∗ ptsTo (p + 0x18c#64) .full pad1)) ?_
+    apply pure_sepConj_elim_left; intro hlen
+    exact pure_sepConj_intro_left hb (pure_sepConj_intro_left ⟨hp0, hp1, hlen⟩ Entails.rfl)
 
 theorem relocatable_polyEncoderOwn (block : BitVec 64 → Nat → SepProp) (enc : PolyEncoder) :
     Relocatable 0x190 (fun p => PolyEncoderOwn block p .full enc) := by
+  unfold PolyEncoderOwn
   cases hs : enc.s with
   | points pts =>
-    have hbody : ∀ pad0 pad1 : List (BitVec 8), pad0.length = 4 → pad1.length = 4 → pts.length = 16 →
-        Relocatable 0x190 (fun p =>
-          ptsToU32 p .full 0#32 ∗ ptsTo (p + 4#64) .full pad0 ∗
-          PointSliceOwn block (p + 8#64) .full pts ∗
-          ptsToU32 (p + 0x188#64) .full enc.idx ∗ ptsTo (p + 0x18c#64) .full pad1) := by
-      intro pad0 pad1 hp0 hp1 hpts
-      have h8 := Relocatable.seq (relocatable_ptsToU32 0#32) (relocatable_ptsTo pad0 hp0)
-      have hslice := relocatable_pointSliceOwn block pts; rw [hpts] at hslice
-      have h400 := Relocatable.seq (Relocatable.seq (Relocatable.seq h8 hslice)
-        (relocatable_ptsToU32 enc.idx)) (relocatable_ptsTo pad1 hp1)
-      refine Relocatable.congr (fun p _ => ⟨?_, ?_⟩) h400
-      · change ((((ptsToU32 p .full 0#32 ∗ ptsTo (p + 4#64) .full pad0) ∗
-          PointSliceOwn block (p + 8#64) .full pts) ∗ ptsToU32 (p + 0x188#64) .full enc.idx) ∗
-          ptsTo (p + 0x18c#64) .full pad1) ⊢ _; sep_perm
-      · change _ ⊢ ((((ptsToU32 p .full 0#32 ∗ ptsTo (p + 4#64) .full pad0) ∗
-          PointSliceOwn block (p + 8#64) .full pts) ∗ ptsToU32 (p + 0x188#64) .full enc.idx) ∗
-          ptsTo (p + 0x18c#64) .full pad1); sep_perm
-    refine Relocatable.congr (fun p _ => ?_)
-      (Relocatable.sepExists fun pad0 => Relocatable.sepExists fun pad1 =>
-        Relocatable.bound_left (Relocatable.pure_left (pad0.length = 4 ∧ pad1.length = 4 ∧ pts.length = 16)
-          fun ⟨hp0, hp1, hpts⟩ => hbody pad0 pad1 hp0 hp1 hpts))
-    constructor
-    · apply sepExists_elim; intro pad0; apply sepExists_elim; intro pad1
-      apply pure_sepConj_elim_left; intro hbnd; apply pure_sepConj_elim_left; rintro ⟨hp0, hp1, hpts⟩
-      unfold PolyEncoderOwn; simp only [hs]
-      apply Entails.trans _ (sepExists_intro _ pad0); apply Entails.trans _ (sepExists_intro _ pad1)
-      refine Entails.trans ?_ (pure_intro_left ⟨hbnd, hp0, hp1⟩)
-      refine Entails.trans (by sep_perm : _ ⊢
-        ptsTo (p + 4#64) .full pad0 ∗ ptsToU32 (p + 0x188#64) .full enc.idx ∗
-        ptsTo (p + 0x18c#64) .full pad1 ∗
-        (ptsToU32 p .full 0#32 ∗ PointSliceOwn block (p + 8#64) .full pts)) ?_
-      exact sepConj_mono Entails.rfl
-        (sepConj_mono Entails.rfl (sepConj_mono Entails.rfl (pure_intro_left hpts)))
-    · unfold PolyEncoderOwn; simp only [hs]
-      apply sepExists_elim; intro pad0; apply sepExists_elim; intro pad1
-      apply pure_sepConj_elim_left; rintro ⟨hbnd, hp0, hp1⟩
-      refine Entails.trans (by sep_perm : _ ⊢ ⌜pts.length = 16⌝ ∗
-        (ptsToU32 p .full 0#32 ∗ ptsTo (p + 4#64) .full pad0 ∗
-          PointSliceOwn block (p + 8#64) .full pts ∗
-          ptsToU32 (p + 0x188#64) .full enc.idx ∗ ptsTo (p + 0x18c#64) .full pad1)) ?_
-      apply pure_sepConj_elim_left; intro hpts
-      apply Entails.trans _ (sepExists_intro _ pad0); apply Entails.trans _ (sepExists_intro _ pad1)
-      exact Entails.trans (pure_intro_left ⟨hp0, hp1, hpts⟩) (pure_intro_left hbnd)
+    exact relocatable_polyEncoder_arm 0#32 enc.idx pts.length
+      (fun p => PointSliceOwn block p .full pts)
+      (fun h => by simpa [h] using relocatable_pointSliceOwn block pts)
   | polys polys =>
-    have hbody : ∀ pad0 pad1 : List (BitVec 8), pad0.length = 4 → pad1.length = 4 → polys.length = 16 →
-        Relocatable 0x190 (fun p =>
-          ptsToU32 p .full 1#32 ∗ ptsTo (p + 4#64) .full pad0 ∗
-          PolySliceOwn block (p + 8#64) .full polys ∗
-          ptsToU32 (p + 0x188#64) .full enc.idx ∗ ptsTo (p + 0x18c#64) .full pad1) := by
-      intro pad0 pad1 hp0 hp1 hpolys
-      have h8 := Relocatable.seq (relocatable_ptsToU32 1#32) (relocatable_ptsTo pad0 hp0)
-      have hslice := relocatable_polySliceOwn block polys; rw [hpolys] at hslice
-      have h400 := Relocatable.seq (Relocatable.seq (Relocatable.seq h8 hslice)
-        (relocatable_ptsToU32 enc.idx)) (relocatable_ptsTo pad1 hp1)
-      refine Relocatable.congr (fun p _ => ⟨?_, ?_⟩) h400
-      · change ((((ptsToU32 p .full 1#32 ∗ ptsTo (p + 4#64) .full pad0) ∗
-          PolySliceOwn block (p + 8#64) .full polys) ∗ ptsToU32 (p + 0x188#64) .full enc.idx) ∗
-          ptsTo (p + 0x18c#64) .full pad1) ⊢ _; sep_perm
-      · change _ ⊢ ((((ptsToU32 p .full 1#32 ∗ ptsTo (p + 4#64) .full pad0) ∗
-          PolySliceOwn block (p + 8#64) .full polys) ∗ ptsToU32 (p + 0x188#64) .full enc.idx) ∗
-          ptsTo (p + 0x18c#64) .full pad1); sep_perm
-    refine Relocatable.congr (fun p _ => ?_)
-      (Relocatable.sepExists fun pad0 => Relocatable.sepExists fun pad1 =>
-        Relocatable.bound_left (Relocatable.pure_left (pad0.length = 4 ∧ pad1.length = 4 ∧ polys.length = 16)
-          fun ⟨hp0, hp1, hpolys⟩ => hbody pad0 pad1 hp0 hp1 hpolys))
-    constructor
-    · apply sepExists_elim; intro pad0; apply sepExists_elim; intro pad1
-      apply pure_sepConj_elim_left; intro hbnd; apply pure_sepConj_elim_left; rintro ⟨hp0, hp1, hpolys⟩
-      unfold PolyEncoderOwn; simp only [hs]
-      apply Entails.trans _ (sepExists_intro _ pad0); apply Entails.trans _ (sepExists_intro _ pad1)
-      refine Entails.trans ?_ (pure_intro_left ⟨hbnd, hp0, hp1⟩)
-      refine Entails.trans (by sep_perm : _ ⊢
-        ptsTo (p + 4#64) .full pad0 ∗ ptsToU32 (p + 0x188#64) .full enc.idx ∗
-        ptsTo (p + 0x18c#64) .full pad1 ∗
-        (ptsToU32 p .full 1#32 ∗ PolySliceOwn block (p + 8#64) .full polys)) ?_
-      exact sepConj_mono Entails.rfl
-        (sepConj_mono Entails.rfl (sepConj_mono Entails.rfl (pure_intro_left hpolys)))
-    · unfold PolyEncoderOwn; simp only [hs]
-      apply sepExists_elim; intro pad0; apply sepExists_elim; intro pad1
-      apply pure_sepConj_elim_left; rintro ⟨hbnd, hp0, hp1⟩
-      refine Entails.trans (by sep_perm : _ ⊢ ⌜polys.length = 16⌝ ∗
-        (ptsToU32 p .full 1#32 ∗ ptsTo (p + 4#64) .full pad0 ∗
-          PolySliceOwn block (p + 8#64) .full polys ∗
-          ptsToU32 (p + 0x188#64) .full enc.idx ∗ ptsTo (p + 0x18c#64) .full pad1)) ?_
-      apply pure_sepConj_elim_left; intro hpolys
-      apply Entails.trans _ (sepExists_intro _ pad0); apply Entails.trans _ (sepExists_intro _ pad1)
-      exact Entails.trans (pure_intro_left ⟨hp0, hp1, hpolys⟩) (pure_intro_left hbnd)
+    exact relocatable_polyEncoder_arm 1#32 enc.idx polys.length
+      (fun p => PolySliceOwn block p .full polys)
+      (fun h => by simpa [h] using relocatable_polySliceOwn block polys)
 
 theorem relocatable_polyDecoderOwn (block : BitVec 64 → Nat → SepProp) (dec : PolyDecoder) :
     Relocatable 0x190 (fun p => PolyDecoderOwn block p .full dec) := by
-  have hbody : ∀ pad : List (BitVec 8), dec.pts.length = 16 → dec.ptsNeeded < 2 ^ 64 → pad.length = 7 →
-      Relocatable 0x190 (fun p =>
-        SortedSetSliceOwn block p .full dec.pts ∗
-        ptsToU64 (p + 0x180#64) .full (BitVec.ofNat 64 dec.ptsNeeded) ∗
-        ptsToU8 (p + 0x188#64) .full (if dec.isComplete then 1#8 else 0#8) ∗
-        ptsTo (p + 0x189#64) .full pad) := by
-    intro pad hpts _ hpad
-    have hslice := relocatable_sortedSetSliceOwn block dec.pts; rw [hpts] at hslice
-    have h400 := Relocatable.seq (Relocatable.seq (Relocatable.seq hslice
-      (relocatable_ptsToU64 (BitVec.ofNat 64 dec.ptsNeeded)))
-      (relocatable_ptsToU8 (if dec.isComplete then 1#8 else 0#8)))
-      (relocatable_ptsTo pad hpad)
-    refine Relocatable.congr (fun p _ => ⟨?_, ?_⟩) h400
-    · change (((SortedSetSliceOwn block p .full dec.pts ∗
-        ptsToU64 (p + 0x180#64) .full (BitVec.ofNat 64 dec.ptsNeeded)) ∗
-        ptsToU8 (p + 0x188#64) .full (if dec.isComplete then 1#8 else 0#8)) ∗
-        ptsTo (p + 0x189#64) .full pad) ⊢ _; sep_perm
-    · change _ ⊢ (((SortedSetSliceOwn block p .full dec.pts ∗
-        ptsToU64 (p + 0x180#64) .full (BitVec.ofNat 64 dec.ptsNeeded)) ∗
-        ptsToU8 (p + 0x188#64) .full (if dec.isComplete then 1#8 else 0#8)) ∗
-        ptsTo (p + 0x189#64) .full pad); sep_perm
   unfold PolyDecoderOwn
-  refine Relocatable.congr (fun p _ => ?_)
-    (Relocatable.sepExists fun pad =>
-      Relocatable.bound_left (Relocatable.pure_left
-        (dec.pts.length = 16 ∧ dec.ptsNeeded < 2 ^ 64 ∧ pad.length = 7)
-        fun ⟨hpts, hneed, hpad⟩ => hbody pad hpts hneed hpad))
-  constructor
-  · apply sepExists_elim; intro pad
-    apply pure_sepConj_elim_left; intro hbnd
-    apply pure_sepConj_elim_left; rintro ⟨hpts, hneed, hpad⟩
-    apply Entails.trans _ (sepExists_intro _ pad)
-    exact pure_intro_left ⟨hbnd, hpts, hneed, hpad⟩
-  · apply sepExists_elim; intro pad
-    apply pure_sepConj_elim_left; rintro ⟨hbnd, hpts, hneed, hpad⟩
-    apply Entails.trans _ (sepExists_intro _ pad)
-    exact Entails.trans (pure_intro_left ⟨hpts, hneed, hpad⟩) (pure_intro_left hbnd)
+  apply Relocatable.sepExists; intro pad
+  exact relocatable_bound_pure_frame (R := emp)
+    (fun ⟨hpts, _, hpad⟩ =>
+      Relocatable.seq (Relocatable.seq (Relocatable.seq
+        (by simpa [hpts] using relocatable_sortedSetSliceOwn block dec.pts)
+        (relocatable_ptsToU64 (BitVec.ofNat 64 dec.ptsNeeded)))
+        (relocatable_ptsToU8 (if dec.isComplete then 1#8 else 0#8)))
+        (relocatable_ptsTo pad hpad))
+    (fun _ => ⟨by sep_perm, by sep_perm⟩)
 
 /-! ## 3. `OptVersionNegotiationPBOwn`, `OptChainPBOwn`, & `ChainOwn` Relocation -/
 
 theorem relocatable_optChainParamsPBOwn (opt : Option ChainParamsPB) :
     Relocatable 12 (fun p => OptChainParamsPBOwn p .full opt) := by
   cases opt with
-  | none =>
-    unfold OptChainParamsPBOwn
-    refine Relocatable.congr (fun p _ => ?_)
-      (Relocatable.sepExists fun tail => Relocatable.bound_left
-        (Relocatable.pure_left (tail.length = 8) fun ht =>
-          Relocatable.seq (relocatable_ptsToU32 0#32) (relocatable_ptsTo tail ht)))
-    constructor
-    · apply sepExists_elim; intro tail; apply pure_sepConj_elim_left; intro hb
-      apply pure_sepConj_elim_left; intro ht
-      apply Entails.trans _ (sepExists_intro _ tail)
-      exact pure_intro_left ⟨hb, ht⟩
-    · apply sepExists_elim; intro tail; apply pure_sepConj_elim_left; rintro ⟨hb, ht⟩
-      apply Entails.trans _ (sepExists_intro _ tail)
-      exact Entails.trans (pure_intro_left ht) (pure_intro_left hb)
+  | none => exact relocatable_padded (tlen := 8) (relocatable_ptsToU32 0#32)
   | some cp =>
-    unfold OptChainParamsPBOwn
-    have h12 := Relocatable.seq
-      (Relocatable.seq (relocatable_ptsToU32 1#32) (relocatable_ptsToU32 cp.maxJump))
-      (relocatable_ptsToU32 cp.maxOooKeys)
-    refine Relocatable.bound_left (Relocatable.congr (fun p _ => ⟨?_, ?_⟩) h12)
-    · change ((ptsToU32 p .full 1#32 ∗ ptsToU32 (p + 4#64) .full cp.maxJump) ∗
-        ptsToU32 (p + 8#64) .full cp.maxOooKeys) ⊢ _; sep_perm
-    · change _ ⊢ ((ptsToU32 p .full 1#32 ∗ ptsToU32 (p + 4#64) .full cp.maxJump) ∗
-        ptsToU32 (p + 8#64) .full cp.maxOooKeys); sep_perm
+    exact relocatable_seq3 (relocatable_ptsToU32 1#32)
+      (relocatable_ptsToU32 cp.maxJump) (relocatable_ptsToU32 cp.maxOooKeys)
 
 theorem relocatable_optVersionNegotiationPBOwn (block : BitVec 64 → Nat → SepProp)
     (opt : Option VersionNegotiationPB) :
     Relocatable 0x30 (fun p => OptVersionNegotiationPBOwn block p .full opt) := by
   cases opt with
-  | none =>
-    unfold OptVersionNegotiationPBOwn
-    refine Relocatable.congr (fun p _ => ?_)
-      (Relocatable.sepExists fun tail => Relocatable.bound_left
-        (Relocatable.pure_left (tail.length = 40) fun ht =>
-          Relocatable.seq (relocatable_ptsToU64 vecNoneNicheWord) (relocatable_ptsTo tail ht)))
-    constructor
-    · apply sepExists_elim; intro tail; apply pure_sepConj_elim_left; intro hb
-      apply pure_sepConj_elim_left; intro ht
-      apply Entails.trans _ (sepExists_intro _ tail)
-      exact pure_intro_left ⟨hb, ht⟩
-    · apply sepExists_elim; intro tail; apply pure_sepConj_elim_left; rintro ⟨hb, ht⟩
-      apply Entails.trans _ (sepExists_intro _ tail)
-      exact Entails.trans (pure_intro_left ht) (pure_intro_left hb)
+  | none => exact relocatable_niche_none vecNoneNicheWord 40
   | some vn =>
     unfold OptVersionNegotiationPBOwn VersionNegotiationPBOwn
-    have hbody : ∀ pad : List (BitVec 8), pad.length = 4 →
-        Relocatable 0x30 (fun p =>
-          SpqrByteVecOwn block p .full vn.authKey ∗
-          OptChainParamsPBOwn (p + 0x18#64) .full vn.chainParams ∗
-          ptsToU32 (p + 0x24#64) .full vn.direction ∗
-          ptsToU32 (p + 0x28#64) .full vn.minVersion ∗
-          ptsTo (p + 0x2c#64) .full pad) := by
-      intro pad hpad
-      have h48 := Relocatable.seq (Relocatable.seq (Relocatable.seq (Relocatable.seq
+    apply Relocatable.sepExists; intro pad
+    exact relocatable_bound_pure_frame (R := emp)
+      (fun hp => Relocatable.seq (Relocatable.seq (Relocatable.seq (Relocatable.seq
         (relocatable_spqrByteVecOwn block vn.authKey)
         (relocatable_optChainParamsPBOwn vn.chainParams))
         (relocatable_ptsToU32 vn.direction))
         (relocatable_ptsToU32 vn.minVersion))
-        (relocatable_ptsTo pad hpad)
-      refine Relocatable.congr (fun p _ => ⟨?_, ?_⟩) h48
-      · change ((((SpqrByteVecOwn block p .full vn.authKey ∗
-          OptChainParamsPBOwn (p + 0x18#64) .full vn.chainParams) ∗
-          ptsToU32 (p + 0x24#64) .full vn.direction) ∗
-          ptsToU32 (p + 0x28#64) .full vn.minVersion) ∗
-          ptsTo (p + 0x2c#64) .full pad) ⊢ _; sep_perm
-      · change _ ⊢ ((((SpqrByteVecOwn block p .full vn.authKey ∗
-          OptChainParamsPBOwn (p + 0x18#64) .full vn.chainParams) ∗
-          ptsToU32 (p + 0x24#64) .full vn.direction) ∗
-          ptsToU32 (p + 0x28#64) .full vn.minVersion) ∗
-          ptsTo (p + 0x2c#64) .full pad); sep_perm
-    refine Relocatable.congr (fun p _ => ?_)
-      (Relocatable.sepExists fun pad => Relocatable.bound_left
-        (Relocatable.pure_left (pad.length = 4) fun hp => hbody pad hp))
-    constructor
-    · apply sepExists_elim; intro pad; apply pure_sepConj_elim_left; intro hb
-      apply pure_sepConj_elim_left; intro hp
-      apply Entails.trans _ (sepExists_intro _ pad)
-      exact pure_intro_left ⟨hb, hp⟩
-    · apply sepExists_elim; intro pad; apply pure_sepConj_elim_left; rintro ⟨hb, hp⟩
-      apply Entails.trans _ (sepExists_intro _ pad)
-      exact Entails.trans (pure_intro_left hp) (pure_intro_left hb)
+        (relocatable_ptsTo pad hp))
+      (fun _ => ⟨by sep_perm, by sep_perm⟩)
+
+private theorem relocatable_chainPB_framed {φ : Prop} (w0 w1 w2 : BitVec 64) (R : SepProp)
+    {P4 P5 P6 P7 P8 : BitVec 64 → SepProp}
+    (h4 : Relocatable 24 P4) (h5 : Relocatable 8 P5) (h6 : Relocatable 8 P6)
+    (h7 : Relocatable 12 P7) (h8 : Relocatable 4 P8) :
+    Relocatable 0x50 (fun p =>
+      ⌜p.toNat + 0x50 ≤ 2 ^ 64 ∧ φ⌝ ∗
+      ptsToU64 p .full w0 ∗ ptsToU64 (p + 8#64) .full w1 ∗ ptsToU64 (p + 16#64) .full w2 ∗
+      R ∗ P4 (p + 24#64) ∗ P5 (p + 48#64) ∗ P6 (p + 56#64) ∗ P7 (p + 64#64) ∗ P8 (p + 76#64)) :=
+  relocatable_bound_pure_frame (R := R)
+    (fun _ => Relocatable.seq (Relocatable.seq (Relocatable.seq (Relocatable.seq (Relocatable.seq
+      (relocatable_vecHdr24 w0 w1 w2) h4) h5) h6) h7) h8)
+    (fun _ => ⟨by sep_perm, by sep_perm⟩)
 
 theorem relocatable_optChainPBOwn (block : BitVec 64 → Nat → SepProp) (opt : Option ChainPB) :
     Relocatable 0x50 (fun p => OptChainPBOwn block p .full opt) := by
   cases opt with
-  | none =>
-    unfold OptChainPBOwn
-    refine Relocatable.congr (fun p _ => ?_)
-      (Relocatable.sepExists fun tail => Relocatable.bound_left
-        (Relocatable.pure_left (tail.length = 72) fun ht =>
-          Relocatable.seq (relocatable_ptsToU64 vecNoneNicheWord) (relocatable_ptsTo tail ht)))
-    constructor
-    · apply sepExists_elim; intro tail; apply pure_sepConj_elim_left; intro hb
-      apply pure_sepConj_elim_left; intro ht
-      apply Entails.trans _ (sepExists_intro _ tail)
-      exact pure_intro_left ⟨hb, ht⟩
-    · apply sepExists_elim; intro tail; apply pure_sepConj_elim_left; rintro ⟨hb, ht⟩
-      apply Entails.trans _ (sepExists_intro _ tail)
-      exact Entails.trans (pure_intro_left ht) (pure_intro_left hb)
+  | none => exact relocatable_niche_none vecNoneNicheWord 72
   | some pb =>
     unfold OptChainPBOwn ChainPBOwn
     apply Relocatable.sepExists; intro cap
     apply Relocatable.sepExists; intro bufPtr
-    let R :=
-      if cap = 0 then emp
-      else LibsignalBinary.Proofs.Cli.SpqrSendDefs.ChainEpochPBSliceOwn block bufPtr .full pb.links ∗
-        (if Dfrac.full = .full then
-           ptsToUninit (bufPtr + BitVec.ofNat 64 (pb.links.length * 112))
-             ((cap - pb.links.length) * 112) ∗
-           block bufPtr (cap * 112)
-         else emp)
-    let φ := pb.links.length ≤ cap ∧ cap * 112 < 2 ^ 63 ∧
-      bufPtr ≠ 0#64 ∧ bufPtr.toNat % 8 = 0 ∧ bufPtr.toNat + cap * 112 ≤ 2 ^ 64
-    have h80 := Relocatable.seq (Relocatable.seq (Relocatable.seq (Relocatable.seq (Relocatable.seq
-      (relocatable_vecHdr24 (BitVec.ofNat 64 cap) bufPtr (BitVec.ofNat 64 pb.links.length))
-      (relocatable_spqrByteVecOwn block pb.nextRoot))
-      (relocatable_ptsToU64 pb.currentEpoch))
-      (relocatable_ptsToU64 pb.sendEpoch))
-      (relocatable_optChainParamsPBOwn pb.params))
+    exact relocatable_chainPB_framed _ _ _ _
+      (relocatable_spqrByteVecOwn block pb.nextRoot) (relocatable_ptsToU64 pb.currentEpoch)
+      (relocatable_ptsToU64 pb.sendEpoch) (relocatable_optChainParamsPBOwn pb.params)
       (relocatable_ptsToU32 pb.direction)
-    have hcore := Relocatable.bound_left (Relocatable.pure_left φ fun _ => Relocatable.frame_const R h80)
-    refine Relocatable.congr (fun p _ => ⟨?_, ?_⟩) hcore
-    · apply pure_sepConj_elim_left; intro hb
-      apply pure_sepConj_elim_left; intro hφ
-      refine Entails.trans ?_ (pure_intro_left ⟨hb, hφ⟩)
-      dsimp only [R]
-      change (((((((ptsToU64 p .full (BitVec.ofNat 64 cap) ∗
-        ptsToU64 (p + 8#64) .full bufPtr ∗
-        ptsToU64 (p + 16#64) .full (BitVec.ofNat 64 pb.links.length)) ∗
-        SpqrByteVecOwn block (p + 24#64) .full pb.nextRoot) ∗
-        ptsToU64 (p + 48#64) .full pb.currentEpoch) ∗
-        ptsToU64 (p + 56#64) .full pb.sendEpoch) ∗
-        OptChainParamsPBOwn (p + 64#64) .full pb.params) ∗
-        ptsToU32 (p + 76#64) .full pb.direction) ∗ _) ⊢ _
-      sep_perm
-    · dsimp only [R]
-      apply pure_sepConj_elim_left; rintro ⟨hb, hφ⟩
-      refine Entails.trans ?_ (pure_intro_left hb)
-      refine Entails.trans ?_ (pure_intro_left hφ)
-      change _ ⊢ (((((((ptsToU64 p .full (BitVec.ofNat 64 cap) ∗
-        ptsToU64 (p + 8#64) .full bufPtr ∗
-        ptsToU64 (p + 16#64) .full (BitVec.ofNat 64 pb.links.length)) ∗
-        SpqrByteVecOwn block (p + 24#64) .full pb.nextRoot) ∗
-        ptsToU64 (p + 48#64) .full pb.currentEpoch) ∗
-        ptsToU64 (p + 56#64) .full pb.sendEpoch) ∗
-        OptChainParamsPBOwn (p + 64#64) .full pb.params) ∗
-        ptsToU32 (p + 76#64) .full pb.direction) ∗ _)
-      sep_perm
+
+private theorem relocatable_vecHdr32_framed {φ : Prop} (w0 w1 w2 w3 : BitVec 64) (R : SepProp) :
+    Relocatable 0x20 (fun p =>
+      ⌜p.toNat + 0x20 ≤ 2 ^ 64 ∧ φ⌝ ∗
+      ptsToU64 p .full w0 ∗ ptsToU64 (p + 8#64) .full w1 ∗
+      ptsToU64 (p + 16#64) .full w2 ∗ ptsToU64 (p + 24#64) .full w3 ∗ R) :=
+  relocatable_bound_pure_frame (R := R)
+    (fun _ => Relocatable.seq (relocatable_vecHdr24 w0 w1 w2) (relocatable_ptsToU64 w3))
+    (fun _ => ⟨by sep_perm, by sep_perm⟩)
 
 theorem relocatable_vecDequeChainEpochOwn (block : BitVec 64 → Nat → SepProp)
     (links : List CryptoVerification.LibsignalSpqrV1.ChainEpoch) :
@@ -524,61 +365,14 @@ theorem relocatable_vecDequeChainEpochOwn (block : BitVec 64 → Nat → SepProp
   apply Relocatable.sepExists; intro cap
   apply Relocatable.sepExists; intro head
   apply Relocatable.sepExists; intro bufPtr
-  let R :=
-    if cap = 0 then emp
-    else if head + links.length ≤ cap then
-      LibsignalBinary.Proofs.Cli.SpqrSendDefs.ChainEpochSliceOwn block
-        (bufPtr + BitVec.ofNat 64 (head * 112)) .full links ∗
-      (if Dfrac.full = .full then
-         ptsToUninit bufPtr (head * 112) ∗
-         ptsToUninit (bufPtr + BitVec.ofNat 64 ((head + links.length) * 112))
-           ((cap - (head + links.length)) * 112) ∗
-         block bufPtr (cap * 112)
-       else emp)
-    else
-      let firstLen := cap - head
-      let wrapLen := links.length - firstLen
-      LibsignalBinary.Proofs.Cli.SpqrSendDefs.ChainEpochSliceOwn block
-        (bufPtr + BitVec.ofNat 64 (head * 112)) .full (links.take firstLen) ∗
-      LibsignalBinary.Proofs.Cli.SpqrSendDefs.ChainEpochSliceOwn block
-        bufPtr .full (links.drop firstLen) ∗
-      (if Dfrac.full = .full then
-         ptsToUninit (bufPtr + BitVec.ofNat 64 (wrapLen * 112)) ((head - wrapLen) * 112) ∗
-         block bufPtr (cap * 112)
-       else emp)
-  let φ := links.length ≤ cap ∧ cap * 112 < 2 ^ 63 ∧
-    (cap = 0 → head = 0) ∧ (0 < cap → head < cap) ∧
-    bufPtr ≠ 0#64 ∧ bufPtr.toNat % 8 = 0 ∧ bufPtr.toNat + cap * 112 ≤ 2 ^ 64
-  have h32 := Relocatable.seq
-    (relocatable_vecHdr24 (BitVec.ofNat 64 cap) bufPtr (BitVec.ofNat 64 head))
-    (relocatable_ptsToU64 (BitVec.ofNat 64 links.length))
-  have hcore := Relocatable.bound_left (Relocatable.pure_left φ fun _ => Relocatable.frame_const R h32)
-  refine Relocatable.congr (fun p _ => ⟨?_, ?_⟩) hcore
-  · apply pure_sepConj_elim_left; intro hb
-    apply pure_sepConj_elim_left; intro hφ
-    refine Entails.trans ?_ (pure_intro_left ⟨hb, hφ⟩)
-    dsimp only [R]; sep_perm
-  · dsimp only [R]
-    apply pure_sepConj_elim_left; rintro ⟨hb, hφ⟩
-    refine Entails.trans ?_ (pure_intro_left hb)
-    refine Entails.trans ?_ (pure_intro_left hφ)
-    sep_perm
+  exact relocatable_vecHdr32_framed _ _ _ _ _
 
 theorem relocatable_chainOwn (block : BitVec 64 → Nat → SepProp) (ch : Chain) :
     Relocatable 0x58 (fun p => ChainOwn block p .full ch) := by
   unfold ChainOwn
-  have hbody : ∀ pad : List (BitVec 8), pad.length = 4 →
-      Relocatable 0x58 (fun p =>
-        VecDequeChainEpochOwn block p .full ch.links ∗
-        SpqrByteVecOwn block (p + 0x20#64) .full ch.nextRoot ∗
-        ptsToU64 (p + 0x38#64) .full ch.currentEpoch ∗
-        ptsToU64 (p + 0x40#64) .full ch.sendEpoch ∗
-        ptsToU32 (p + 0x48#64) .full ch.params.maxJump ∗
-        ptsToU32 (p + 0x4c#64) .full ch.params.maxOooKeys ∗
-        ptsToU32 (p + 0x50#64) .full ch.dir.toI32 ∗
-        ptsTo (p + 0x54#64) .full pad) := by
-    intro pad hpad
-    have h88 := Relocatable.seq (Relocatable.seq (Relocatable.seq (Relocatable.seq
+  apply Relocatable.sepExists; intro pad
+  exact relocatable_bound_pure_frame (R := emp)
+    (fun hp => Relocatable.seq (Relocatable.seq (Relocatable.seq (Relocatable.seq
       (Relocatable.seq (Relocatable.seq (Relocatable.seq
         (relocatable_vecDequeChainEpochOwn block ch.links)
         (relocatable_spqrByteVecOwn block ch.nextRoot))
@@ -587,35 +381,8 @@ theorem relocatable_chainOwn (block : BitVec 64 → Nat → SepProp) (ch : Chain
         (relocatable_ptsToU32 ch.params.maxJump))
         (relocatable_ptsToU32 ch.params.maxOooKeys))
         (relocatable_ptsToU32 ch.dir.toI32))
-        (relocatable_ptsTo pad hpad)
-    refine Relocatable.congr (fun p _ => ⟨?_, ?_⟩) h88
-    · change (((((((VecDequeChainEpochOwn block p .full ch.links ∗
-        SpqrByteVecOwn block (p + 0x20#64) .full ch.nextRoot) ∗
-        ptsToU64 (p + 0x38#64) .full ch.currentEpoch) ∗
-        ptsToU64 (p + 0x40#64) .full ch.sendEpoch) ∗
-        ptsToU32 (p + 0x48#64) .full ch.params.maxJump) ∗
-        ptsToU32 (p + 0x4c#64) .full ch.params.maxOooKeys) ∗
-        ptsToU32 (p + 0x50#64) .full ch.dir.toI32) ∗
-        ptsTo (p + 0x54#64) .full pad) ⊢ _; sep_perm
-    · change _ ⊢ (((((((VecDequeChainEpochOwn block p .full ch.links ∗
-        SpqrByteVecOwn block (p + 0x20#64) .full ch.nextRoot) ∗
-        ptsToU64 (p + 0x38#64) .full ch.currentEpoch) ∗
-        ptsToU64 (p + 0x40#64) .full ch.sendEpoch) ∗
-        ptsToU32 (p + 0x48#64) .full ch.params.maxJump) ∗
-        ptsToU32 (p + 0x4c#64) .full ch.params.maxOooKeys) ∗
-        ptsToU32 (p + 0x50#64) .full ch.dir.toI32) ∗
-        ptsTo (p + 0x54#64) .full pad); sep_perm
-  refine Relocatable.congr (fun p _ => ?_)
-    (Relocatable.sepExists fun pad => Relocatable.bound_left
-      (Relocatable.pure_left (pad.length = 4) fun hp => hbody pad hp))
-  constructor
-  · apply sepExists_elim; intro pad; apply pure_sepConj_elim_left; intro hb
-    apply pure_sepConj_elim_left; intro hp
-    apply Entails.trans _ (sepExists_intro _ pad)
-    exact pure_intro_left ⟨hb, hp⟩
-  · apply sepExists_elim; intro pad; apply pure_sepConj_elim_left; rintro ⟨hb, hp⟩
-    apply Entails.trans _ (sepExists_intro _ pad)
-    exact Entails.trans (pure_intro_left hp) (pure_intro_left hb)
+        (relocatable_ptsTo pad hp))
+    (fun _ => ⟨by sep_perm, by sep_perm⟩)
 
 /-! ## 4. 16-Byte NEON & 8-Byte Word Splitting Helpers (re-exported from `AutoCliEngine`) -/
 

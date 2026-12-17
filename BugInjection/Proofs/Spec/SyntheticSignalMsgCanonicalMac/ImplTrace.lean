@@ -80,7 +80,7 @@ private noncomputable def smRealInterp : ExternInterpretation := fun s args =>
     | [pk, rand] =>
       if hpk : pk.length = 1568 then
         if hr : rand.length = 32 then
-          let out := LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.MlKemCorrectProofs.kyber1024EncapsVec
+          let out := CryptoGames.MLKEM.kyber1024EncapsVec
             ⟨pk, hpk⟩ ⟨rand, hr⟩
           some (out.1.toList ++ out.2.toList)
         else some (List.replicate 1600 0#8)
@@ -124,7 +124,7 @@ private theorem smRealInterp_kyberEncaps (args : List HwBytes) :
       | [pk, rand] =>
         if hpk : pk.length = 1568 then
           if hr : rand.length = 32 then
-            let out := LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.MlKemCorrectProofs.kyber1024EncapsVec
+            let out := CryptoGames.MLKEM.kyber1024EncapsVec
               ⟨pk, hpk⟩ ⟨rand, hr⟩
             some (out.1.toList ++ out.2.toList)
           else some (List.replicate 1600 0#8)

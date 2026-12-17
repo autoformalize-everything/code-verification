@@ -10,10 +10,8 @@ limitations under the License.
 module
 
 public import Computational.Proofs.E2E.Dsl.SpqrSimChain -- proof-setup: allow-public-import
-import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.TopSend
-import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.BraidCodec
-import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.BraidPhi
-import LibsignalBinary.Proofs.SpqrV1Sync.ChainSync
+import LibsignalBinary.UntrustedSpecs.SpqrV1.SyncSendTotal
+import LibsignalBinary.UntrustedSpecs.SpqrV1.SyncChain
 public import Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables -- proof-setup: allow-public-import
 public import Computational.Proofs.SpqrV1Sync.TopStateTight -- proof-setup: allow-public-import
 import Computational.Proofs.E2E.Dsl.ClampsLossless
@@ -58,15 +56,16 @@ open CryptoVerification.LibsignalSpqrV1 (MlKem ChainPB V1State Chain EpochSecret
   sendPanicsPureB messageKeyToSalt? sendAfterStates liftStatesResult spqrV1SessionUniformCoins
   coinBytes)
 open CryptoVerification.SpqrV1Sync.InSync (St)
-open CryptoVerification.SpqrV1Sync.ChainSync (ChainOk chainOk_congr seedAt keyAt sendKey_ok)
-open LibsignalBinary.Proofs.SpqrV1Sync.ChainSyncBase (length_keyAt)
-open CryptoVerification.SpqrV1Sync.TopSync (topPb topBytes decodeState_topBytes send_topBytes
-  sendKey_sendPrevNil chainCur epoch_sub_one_le_chainCur send_facts chainCur_send_key)
+open CryptoVerification.SpqrV1Sync.ChainSync (ChainOk seedAt keyAt)
+open LibsignalBinary.UntrustedSpecs.SpqrV1.SyncChain (length_keyAt)
+open CryptoVerification.SpqrV1Sync.TopSync (topPb topBytes chainCur)
 open CryptoVerification.SpqrV1Sync.SendTotal (TopWitness TopStateTight TopStateTightW
-  RecvSmallTight phiB topStateW_length_lt st_bCodec st_bSendClosed_tight
+  RecvSmallTight phiB topStateW_length_lt sendKey_err_of_ge sendAfterStates_err_of_sendKey_err)
+open LibsignalBinary.UntrustedSpecs.SpqrV1.SyncChain (chainOk_congr sendKey_ok decodeState_topBytes
+  send_topBytes sendKey_sendPrevNil epoch_sub_one_le_chainCur send_facts chainCur_send_key)
+open LibsignalBinary.UntrustedSpecs.SpqrV1.SyncSendTotal (st_bCodec st_bSendClosed_tight
   tsnd_send_addEpoch tsnd_addEpoch_opt tsnd_sendAfterStates_ok tsnd_messageKeyToSalt_keyAt
-  sendKey_err_of_ge sendAfterStates_err_of_sendKey_err st_recvSmallAdd_tight
-  st_recvSmallSend_tight)
+  st_recvSmallAdd_tight st_recvSmallSend_tight)
 
 @[expose] def spqrRunSendChainComp {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives} {C : Crypto}
     {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}

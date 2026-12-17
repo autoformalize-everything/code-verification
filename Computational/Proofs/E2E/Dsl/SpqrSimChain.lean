@@ -13,10 +13,9 @@ public import Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTa
 public import Computational.Proofs.E2E.Dsl.TablesHonest -- proof-setup: allow-public-import
 import Computational.Proofs.E2E.Dsl.ClampsLossless
 public import Computational.Proofs.SpqrV1Sync.TopStateTight -- proof-setup: allow-public-import
-import LibsignalBinary.Proofs.SpqrV1Sync.TopInSync
-import LibsignalBinary.Proofs.SpqrV1Sync.Codec.PbState
-import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.BraidCodec
-import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.TopSend
+import LibsignalBinary.UntrustedSpecs.SpqrV1.SyncChain
+import LibsignalBinary.UntrustedSpecs.SpqrV1.SyncCodec
+import LibsignalBinary.UntrustedSpecs.SpqrV1.SyncSendTotal
 import Computational.Proofs.E2E.ComposedBinaryLinkV1
 
 /-!
@@ -54,15 +53,16 @@ open Computational.Proofs.E2E.Dsl.ClampsLossless (spqrVn_roundtrip spqrChain_rou
 open CryptoVerification.LibsignalSpqrV1 (MlKem Direction Version ChainParamsPB EpochDirectionPB
   ChainEpochPB ChainPB VersionNegotiationPB V1State Chain ChainEpoch ChainEpochDirection
   EpochSecret States Message spqrPolyApi spqrAuthApi spqrDeps spqrHkdfWith coinBytes
-  pbToPqRatchetState hkdfToVecUnchecked hkdfToSliceUnchecked chainFromVersionNegotiation
-  chainFrom SpqrApiResult ChainResult)
+  pbToPqRatchetState hkdfToVecUnchecked hkdfToSliceUnchecked chainFromVersionNegotiation chainFrom
+  SpqrApiResult ChainResult)
 open CryptoVerification.SpqrV1Sync.InSync (St)
-open CryptoVerification.SpqrV1Sync.ChainSync (ChainOk length_seedAt)
-open LibsignalBinary.Proofs.SpqrV1Sync.ChainSyncBase (length_nextAt)
-open CryptoVerification.SpqrV1Sync.TopSync (topPb topBytes vnOf SendPrevNil chain_fromPb_intoPb)
-open CryptoVerification.SpqrV1Sync.Codec (spqrDecodeState_encodeState decode_v1State)
-open CryptoVerification.SpqrV1Sync.SendTotal (BOkTight RecvSmallTight TopWitness
-  TopStateTight TopStateTightW topStateTightW_length_le st_bCodec chainCur_le_phiB)
+open CryptoVerification.SpqrV1Sync.ChainSync (ChainOk)
+open CryptoVerification.SpqrV1Sync.TopSync (topPb topBytes vnOf SendPrevNil)
+open CryptoVerification.SpqrV1Sync.SendTotal (BOkTight RecvSmallTight TopWitness TopStateTight
+  TopStateTightW topStateTightW_length_le)
+open LibsignalBinary.UntrustedSpecs.SpqrV1.SyncChain (length_seedAt length_nextAt chain_fromPb_intoPb)
+open LibsignalBinary.UntrustedSpecs.SpqrV1.SyncCodec (spqrDecodeState_encodeState decode_v1State)
+open LibsignalBinary.UntrustedSpecs.SpqrV1.SyncSendTotal (st_bCodec chainCur_le_phiB)
 
 /-! ## SPQR primitive wrappers -/
 

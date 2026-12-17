@@ -10,6 +10,7 @@ limitations under the License.
 module
 
 public import BugInjection.Proofs.Spec.SyntheticKeepOpk.RecvNoCollision.CleanTrace
+public import BugInjection.Proofs.Spec.SyntheticRecvCommon.CleanVisKit
 import DY.Trace.Basic
 import DY.Trace.Manipulation
 import DyLeanLemmas.DY.Trace.Basic
@@ -68,8 +69,22 @@ open Symbolic.BugInjection.Proofs.SyntheticKeepOpk.RecvNoCollision.CleanTrace
    trClean4_stA2_0_at s0_next_ok s1_next_ok s2_next_ok s3_next_ok s4_next_ok
    runTrace_ssClean_eqs)
 
+open Symbolic.BugInjection.Proofs.SyntheticRecvCommon.CleanVisKit
+  (getEventAt_append_of_lt getEventAt_append_self getEventAt_append_self_same
+   newRandoms_self newRandoms_append_rnd newRandoms_append_non
+   exposures_self exposures_append_nil pqExp_at_self_non trExp_at_self_non
+   pqExp_at_self_ev trExp_at_self_ev
+   eventIdx_self eventIdx_append_non eventIdx_append_ev
+   receivedPlaintext_self receivedPlaintext_append_non receivedPlaintext_append_ev
+   no_ev_peel no_ev_nil no_rmk_peel no_rmk_peel_non no_hs_peel no_hs_peel_non)
+
 attribute [local irreducible]
   Symbolic.BugInjection.Proofs.SyntheticKeepOpk.RecvNoCollision.WitnessParse.ev
+
+public section
+export Symbolic.BugInjection.Proofs.SyntheticRecvCommon.CleanVisKit
+  (encSendList encTrGen_stepView_ok)
+end
 
 /-! ## 1. `visOfSteps`, `visClean`, and Append Splitting -/
 
@@ -102,345 +117,14 @@ public theorem visClean_succ {r : ProtocolSetup} {cls : Nat → Nat} {k : Nat} {
   rw [ssClean_succ hs, visOfSteps_append, Nat.zero_add, hlen]
   simp only [visOfSteps, List.append_nil, runTrace]
 
-/-! ## 2. Trace-Append Peel Lemmas -/
+/-! ## 2. `aliceTrOpk` `stepView` & `pendingPreKey` -/
 
-private theorem newIndices_self (tr : ExecTrace) : newIndices tr tr = [] := by
-  unfold newIndices; simp
-
-private theorem newIndices_append {E : Type} [ExecTraceTypes.Has E]
-    {tr₀ tr : ExecTrace} (hle : tr₀ ≤ tr) (e : E) :
-    newIndices tr₀ (tr.append e) = newIndices tr₀ tr ++ [tr.length] := by
-  have hlen := DY.Trace.length_le _ _ hle
-  unfold newIndices
-  rw [append_len, show tr.length + 1 - tr₀.length = (tr.length - tr₀.length) + 1 by omega,
-      ← List.range'_append_1]
-  simp [show tr₀.length + (tr.length - tr₀.length) = tr.length by omega]
-
-private theorem mem_newIndices_lt {tr₀ tr : ExecTrace} {i : Nat}
-    (hi : i ∈ newIndices tr₀ tr) : i < tr.length := by
-  unfold newIndices at hi; have := List.mem_range'.mp hi; omega
-
-private theorem filterMap_newIndices_append {α E : Type} [ExecTraceTypes.Has E]
-    (f : ExecTrace → Nat → Option α)
-    (hinv : ∀ (tr : ExecTrace) (e : E) (i : Nat), i < tr.length → f (tr.append e) i = f tr i)
-    {tr₀ tr : ExecTrace} (hle : tr₀ ≤ tr) (e : E) :
-    (newIndices tr₀ (tr.append e)).filterMap (f (tr.append e)) =
-      (newIndices tr₀ tr).filterMap (f tr) ++ (f (tr.append e) tr.length).toList := by
-  rw [newIndices_append hle, List.filterMap_append, List.filterMap_cons, List.filterMap_nil]
-  rw [List.filterMap_congr fun i hi => hinv tr e i (mem_newIndices_lt hi)]
-  cases f (tr.append e) tr.length <;> rfl
-
-private theorem find?_congr {α : Type} {f g : α → Bool} :
-    ∀ {l : List α}, (∀ x ∈ l, f x = g x) → l.find? f = l.find? g
-  | [], _ => rfl
-  | x :: xs, h => by
-    simp only [List.find?_cons, h x List.mem_cons_self]
-    cases g x
-    · exact find?_congr fun y hy => h y (List.mem_cons_of_mem _ hy)
-    · rfl
-
-private theorem findSome?_congr {α β : Type} {f g : α → Option β} :
-    ∀ {l : List α}, (∀ x ∈ l, f x = g x) → l.findSome? f = l.findSome? g
-  | [], _ => rfl
-  | x :: xs, h => by
-    simp only [List.findSome?_cons, h x List.mem_cons_self]
-    cases g x
-    · exact findSome?_congr fun y hy => h y (List.mem_cons_of_mem _ hy)
-    · rfl
-
-private theorem getEventAt_append_of_lt (Ev : Type) [ExecTraceTypes.Has (DY.ProtocolEvent.ExecEntryT Ev)]
-    {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e : E) {i : Nat} (hlt : i < tr.length) :
-    (tr.append e).getEventAt Ev i = tr.getEventAt Ev i := by
-  simp only [DY.Trace.getEventAt_eq_1, at?_append_of_lt tr e hlt]
-
-private theorem getEventAt_append_self (Ev : Type) [ExecTraceTypes.Has (DY.ProtocolEvent.ExecEntryT Ev)]
-    {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e : E) :
-    (tr.append e).getEventAt Ev tr.length =
-      ((DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) :
-        Option (DY.ProtocolEvent.ExecEntryT Ev)).map (·.ev)) := by
-  simp only [DY.Trace.getEventAt_eq_1, at?_append_self_proj]
-  cases (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) :
-    Option (DY.ProtocolEvent.ExecEntryT Ev)) <;> rfl
-
-private theorem getEventAt_append_self_same (Ev : Type) [ExecTraceTypes.Has (DY.ProtocolEvent.ExecEntryT Ev)]
-    (tr : ExecTrace) (ev : Ev) :
-    (tr.append (DY.ProtocolEvent.ExecEntryT.mk ev)).getEventAt Ev tr.length = some ev := by
-  simp only [DY.Trace.getEventAt_eq_1, at?_append_at tr _ rfl]
-
-private theorem getEventAt_append_self_none (Ev : Type) [ExecTraceTypes.Has (DY.ProtocolEvent.ExecEntryT Ev)]
-    {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e : E)
-    (hnone : (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) :
-      Option (DY.ProtocolEvent.ExecEntryT Ev)) = none) :
-    (tr.append e).getEventAt Ev tr.length = none := by
-  rw [getEventAt_append_self, hnone]; rfl
-
-private theorem newRandoms_self (tr : ExecTrace) : newRandoms tr tr = [] := by
-  unfold newRandoms; rw [newIndices_self]; rfl
-
-private theorem newRandoms_append_rnd {tr₀ tr : ExecTrace} (hle : tr₀ ≤ tr) (sz : Nat) :
-    newRandoms tr₀ (tr.append (RndE sz)) = newRandoms tr₀ tr ++ [(randTerm tr.length sz, sz)] := by
-  unfold newRandoms
-  rw [filterMap_newIndices_append
-    (fun t i => (t.at? i : Option DY.Random.ExecEntryT).map fun e => (randTerm i e.length, e.length))
-    (fun t e i hi => by rw [at?_append_of_lt t e hi]) hle,
-    at?_append_at tr (RndE sz) rfl]
-  rfl
-
-private theorem newRandoms_append_non {E : Type} [ExecTraceTypes.Has E]
-    {tr₀ tr : ExecTrace} (hle : tr₀ ≤ tr) (e : E)
-    (hnone : (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) :
-      Option DY.Random.ExecEntryT) = none) :
-    newRandoms tr₀ (tr.append e) = newRandoms tr₀ tr := by
-  unfold newRandoms
-  rw [filterMap_newIndices_append
-    (fun t i => (t.at? i : Option DY.Random.ExecEntryT).map fun e => (randTerm i e.length, e.length))
-    (fun t e' i hi => by rw [at?_append_of_lt t e' hi]) hle,
-    at?_append_self_proj, hnone]
-  simp
-
-private theorem pqExp_none_append_of_lt {E : Type} [ExecTraceTypes.Has E]
-    {tr : ExecTrace} {e : E} {i : Nat} (hlt : i < tr.length)
-    (h : pqExposureAt tr i = none) : pqExposureAt (tr.append e) i = none := by
-  unfold pqExposureAt at h ⊢
-  rw [getEventAt_append_of_lt PQXDHEvent tr e hlt]
-  cases hge : tr.getEventAt PQXDHEvent i with
-  | none => rfl
-  | some ev => rw [hge] at h; cases ev <;> simp_all
-
-private theorem trExp_none_append_of_lt {E : Type} [ExecTraceTypes.Has E]
-    {tr : ExecTrace} {e : E} {i : Nat} (hlt : i < tr.length)
-    (h : trExposureAt tr i = none) : trExposureAt (tr.append e) i = none := by
-  unfold trExposureAt at h ⊢
-  rw [getEventAt_append_of_lt TREvent tr e hlt]
-  cases hge : tr.getEventAt TREvent i with
-  | none => rfl
-  | some ev => rw [hge] at h; cases ev <;> simp_all
-
-private theorem exposures_self (tr : ExecTrace) : exposures tr tr = [] := by
-  unfold exposures; rw [newIndices_self]; rfl
-
-private theorem exposures_append_nil {E : Type} [ExecTraceTypes.Has E]
-    {tr₀ tr : ExecTrace} (hle : tr₀ ≤ tr) (e : E)
-    (hpre : exposures tr₀ tr = [])
-    (hp : pqExposureAt (tr.append e) tr.length = none)
-    (ht : trExposureAt (tr.append e) tr.length = none) :
-    exposures tr₀ (tr.append e) = [] := by
-  unfold exposures at hpre ⊢
-  obtain ⟨hp0, ht0⟩ := List.append_eq_nil_iff.mp hpre
-  rw [List.filterMap_eq_nil_iff] at hp0 ht0
-  rw [List.append_eq_nil_iff, List.filterMap_eq_nil_iff, List.filterMap_eq_nil_iff]
-  rw [newIndices_append hle]
-  refine ⟨fun i hi => ?_, fun i hi => ?_⟩
-  · rcases List.mem_append.mp hi with h1 | h2
-    · exact pqExp_none_append_of_lt (mem_newIndices_lt h1) (hp0 i h1)
-    · rw [List.mem_singleton.mp h2]; exact hp
-  · rcases List.mem_append.mp hi with h1 | h2
-    · exact trExp_none_append_of_lt (mem_newIndices_lt h1) (ht0 i h1)
-    · rw [List.mem_singleton.mp h2]; exact ht
-
-private theorem pqExp_at_self_non {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e : E)
-    (hnone : (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) :
-      Option (DY.ProtocolEvent.ExecEntryT PQXDHEvent)) = none) :
-    pqExposureAt (tr.append e) tr.length = none := by
-  unfold pqExposureAt; rw [getEventAt_append_self, hnone]; rfl
-
-private theorem trExp_at_self_non {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e : E)
-    (hnone : (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) :
-      Option (DY.ProtocolEvent.ExecEntryT TREvent)) = none) :
-    trExposureAt (tr.append e) tr.length = none := by
-  unfold trExposureAt; rw [getEventAt_append_self, hnone]; rfl
-
-private theorem pqExp_at_self_ev (tr : ExecTrace) (ev : PQXDHEvent)
-    (h : (match ev with
-      | .CompromisedIK .. | .CompromisedSPK .. | .CompromisedOPK .. | .CompromisedPQSPK .. => false
-      | _ => true) = true) :
-    pqExposureAt (tr.append (EvP ev)) tr.length = none := by
-  unfold pqExposureAt; rw [show EvP ev = DY.ProtocolEvent.ExecEntryT.mk ev from rfl,
-    getEventAt_append_self_same]
-  cases ev <;> simp_all
-
-private theorem trExp_at_self_ev (tr : ExecTrace) (ev : TREvent)
-    (h : (match ev with
-      | .ExposedRK .. | .ExposedDHs .. | .ExposedCKs .. | .ExposedCKr .. | .ExposedMK .. | .ExposedSpqr .. => false
-      | _ => true) = true) :
-    trExposureAt (tr.append (EvT ev)) tr.length = none := by
-  unfold trExposureAt; rw [show EvT ev = DY.ProtocolEvent.ExecEntryT.mk ev from rfl,
-    getEventAt_append_self_same]
-  cases ev <;> simp_all
-
-private theorem eventIdx_self (p : PQXDHEvent → Bool) (tr : ExecTrace) :
-    eventIdx p tr tr = none := by
-  unfold eventIdx; rw [newIndices_self]; rfl
-
-private theorem eventIdx_append {E : Type} [ExecTraceTypes.Has E] (p : PQXDHEvent → Bool)
-    {tr₀ tr : ExecTrace} (hle : tr₀ ≤ tr) (e : E) :
-    eventIdx p tr₀ (tr.append e) =
-      (eventIdx p tr₀ tr).or
-        (if (((tr.append e).getEventAt PQXDHEvent tr.length).map p).getD false
-         then some tr.length else none) := by
-  unfold eventIdx
-  rw [newIndices_append hle, List.find?_append,
-      find?_congr (fun i hi => by rw [getEventAt_append_of_lt _ tr e (mem_newIndices_lt hi)])]
-  simp only [List.find?_singleton]
-
-private theorem eventIdx_append_non {E : Type} [ExecTraceTypes.Has E] (p : PQXDHEvent → Bool)
-    {tr₀ tr : ExecTrace} (hle : tr₀ ≤ tr) (e : E)
-    (hnone : (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) :
-      Option (DY.ProtocolEvent.ExecEntryT PQXDHEvent)) = none) :
-    eventIdx p tr₀ (tr.append e) = eventIdx p tr₀ tr := by
-  rw [eventIdx_append p hle e, getEventAt_append_self_none _ _ _ hnone]; simp
-
-private theorem eventIdx_append_ev (p : PQXDHEvent → Bool)
-    {tr₀ tr : ExecTrace} (hle : tr₀ ≤ tr) (ev : PQXDHEvent) :
-    eventIdx p tr₀ (tr.append (EvP ev)) =
-      (eventIdx p tr₀ tr).or (if p ev then some tr.length else none) := by
-  rw [eventIdx_append p hle (EvP ev),
-      show EvP ev = DY.ProtocolEvent.ExecEntryT.mk ev from rfl,
-      getEventAt_append_self_same]; rfl
-
-private theorem receivedPlaintext_self (tr : ExecTrace) : receivedPlaintext tr tr = none := by
-  unfold receivedPlaintext; rw [newIndices_self]; rfl
-
-private theorem receivedPlaintext_append {E : Type} [ExecTraceTypes.Has E]
-    {tr₀ tr : ExecTrace} (hle : tr₀ ≤ tr) (e : E) :
-    receivedPlaintext tr₀ (tr.append e) =
-      (receivedPlaintext tr₀ tr).or
-        (match (tr.append e).getEventAt TREvent tr.length with
-         | some (.Received _ _ _ _ m) => some m | _ => none) := by
-  unfold receivedPlaintext
-  rw [newIndices_append hle, List.findSome?_append,
-      findSome?_congr (fun i hi => by rw [getEventAt_append_of_lt _ tr e (mem_newIndices_lt hi)])]
-  simp only [List.findSome?_cons, List.findSome?_nil]
-  congr 1
-  cases (tr.append e).getEventAt TREvent tr.length with
-  | none => rfl
-  | some ev => cases ev <;> rfl
-
-private theorem receivedPlaintext_append_non {E : Type} [ExecTraceTypes.Has E]
-    {tr₀ tr : ExecTrace} (hle : tr₀ ≤ tr) (e : E)
-    (hnone : (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) :
-      Option (DY.ProtocolEvent.ExecEntryT TREvent)) = none) :
-    receivedPlaintext tr₀ (tr.append e) = receivedPlaintext tr₀ tr := by
-  rw [receivedPlaintext_append hle e, getEventAt_append_self_none _ _ _ hnone]; simp
-
-private theorem receivedPlaintext_append_ev {tr₀ tr : ExecTrace} (hle : tr₀ ≤ tr) (ev : TREvent) :
-    receivedPlaintext tr₀ (tr.append (EvT ev)) =
-      (receivedPlaintext tr₀ tr).or
-        (match ev with | .Received _ _ _ _ m => some m | _ => none) := by
-  rw [receivedPlaintext_append hle (EvT ev),
-      show EvT ev = DY.ProtocolEvent.ExecEntryT.mk ev from rfl,
-      getEventAt_append_self_same]
-  cases ev <;> rfl
-
-private theorem le_append_self (tr : ExecTrace) {E : Type} [ExecTraceTypes.Has E] (e : E) :
+private abbrev le_append_self (tr : ExecTrace) {E : Type} [ExecTraceTypes.Has E] (e : E) :
     tr ≤ tr.append e := DY.Trace.append_le _ _
 
-private theorem le_append_step {E : Type} [ExecTraceTypes.Has E]
+private abbrev le_append_step {E : Type} [ExecTraceTypes.Has E]
     {tr₀ tr : ExecTrace} (h : tr₀ ≤ tr) (e : E) : tr₀ ≤ tr.append e :=
   le_append_of_le h e
-
-private theorem forall_lt_append {E : Type} [ExecTraceTypes.Has E]
-    (P : ExecTrace → Nat → Prop)
-    (hinv : ∀ (tr : ExecTrace) (e : E) (i : Nat), i < tr.length → (P (tr.append e) i ↔ P tr i))
-    {tr : ExecTrace} (e : E)
-    (hpre : ∀ i < tr.length, P tr i) (hlast : P (tr.append e) tr.length) :
-    ∀ i < (tr.append e).length, P (tr.append e) i := by
-  intro i hi
-  rw [append_len] at hi
-  by_cases hlt : i < tr.length
-  · exact (hinv tr e i hlt).mpr (hpre i hlt)
-  · have : i = tr.length := by omega
-    subst this; exact hlast
-
-private theorem no_ev_peel (Ev : Type) [ExecTraceTypes.Has (DY.ProtocolEvent.ExecEntryT Ev)]
-    {E : Type} [ExecTraceTypes.Has E] {tr : ExecTrace} {e : E}
-    (hpre : ∀ i < tr.length, tr.getEventAt Ev i = none)
-    (hlast : (tr.append e).getEventAt Ev tr.length = none) :
-    ∀ i < (tr.append e).length, (tr.append e).getEventAt Ev i = none :=
-  forall_lt_append (fun t i => t.getEventAt Ev i = none)
-    (fun t e' i hi => by rw [getEventAt_append_of_lt Ev t e' hi]) e hpre hlast
-
-/-! ## 3. Generic `encTrGen` and `aliceTrOpk` `stepView` & `pendingPreKey` -/
-
-private theorem encTrGen_newRandoms (tr : ExecTrace) (me : Participant) (stH cl : Nat)
-    (st : TRState) (pq : Bytes) :
-    newRandoms tr (encTrGen tr me stH cl st pq) =
-      [(randTerm tr.length 32, 32), (randTerm (tr.length + 1) cl, cl)] := by
-  dsimp only [encTrGen]
-  have h1 := le_append_self tr (RndE 32)
-  have h2 := le_append_step h1 (RndE cl)
-  have h3 := le_append_step h2 (NetE (DY.Spqr.spqrSend st.spqr (rnd (tr.length + 1) cl)).2.1)
-  have h4 := le_append_step h3 (EvT (.Sent me st.peer (dhPk st.dhs) st.ns (rnd tr.length 32)))
-  have h5 := le_append_step h4 (EvT (.MessageKey (st.sessionInfo me) .sender (kdfCk st.cks).2 pq st.ns st.rIdx stH))
-  have h6 := le_append_step h5 (StT me (encSt st (rnd (tr.length + 1) cl)))
-  rw [newRandoms_append_non h6 _ rfl, newRandoms_append_non h5 _ rfl,
-      newRandoms_append_non h4 _ rfl, newRandoms_append_non h3 _ rfl,
-      newRandoms_append_non h2 _ rfl, newRandoms_append_rnd h1,
-      newRandoms_append_rnd (DY.Trace.le_refl tr), newRandoms_self]
-  simp only [append_len, List.nil_append, List.cons_append]
-
-private theorem encTrGen_lastSent (tr : ExecTrace) (me : Participant) (stH cl : Nat)
-    (st : TRState) (pq : Bytes) :
-    lastSent tr (encTrGen tr me stH cl st pq) =
-      some (encMsg st (rnd (tr.length + 1) cl) pq (rnd tr.length 32)) := by
-  unfold lastSent
-  rw [encTrGen_length]
-  have hlt : tr.length < tr.length + 7 := by omega
-  have hsub : tr.length + 7 - 1 = tr.length + 6 := by omega
-  simp only [hlt, ↓reduceIte, hsub, DY.Trace.getMessageSentAt_eq_1]
-  have hat : ((encTrGen tr me stH cl st pq).at? (tr.length + 6) : Option DY.Network.ExecEntryT) =
-      some (NetE (encMsg st (rnd (tr.length + 1) cl) pq (rnd tr.length 32))) := by
-    dsimp only [encTrGen]; exact at?_append_at _ _ (by simp only [append_len])
-  rw [hat]
-
-private theorem encTrGen_exposures (tr : ExecTrace) (me : Participant) (stH cl : Nat)
-    (st : TRState) (pq : Bytes) :
-    exposures tr (encTrGen tr me stH cl st pq) = [] := by
-  dsimp only [encTrGen]
-  have h1 := le_append_self tr (RndE 32)
-  have h2 := le_append_step h1 (RndE cl)
-  have h3 := le_append_step h2 (NetE (DY.Spqr.spqrSend st.spqr (rnd (tr.length + 1) cl)).2.1)
-  have h4 := le_append_step h3 (EvT (.Sent me st.peer (dhPk st.dhs) st.ns (rnd tr.length 32)))
-  have h5 := le_append_step h4 (EvT (.MessageKey (st.sessionInfo me) .sender (kdfCk st.cks).2 pq st.ns st.rIdx stH))
-  have h6 := le_append_step h5 (StT me (encSt st (rnd (tr.length + 1) cl)))
-  exact exposures_append_nil h6 _
-    (exposures_append_nil h5 _
-      (exposures_append_nil h4 _
-        (exposures_append_nil h3 _
-          (exposures_append_nil h2 _
-            (exposures_append_nil h1 _
-              (exposures_append_nil (DY.Trace.le_refl tr) _ (exposures_self tr)
-                (pqExp_at_self_non _ _ rfl) (trExp_at_self_non _ _ rfl))
-              (pqExp_at_self_non _ _ rfl) (trExp_at_self_non _ _ rfl))
-            (pqExp_at_self_non _ _ rfl) (trExp_at_self_non _ _ rfl))
-          (pqExp_at_self_non _ _ rfl) (trExp_at_self_ev _ _ rfl))
-        (pqExp_at_self_non _ _ rfl) (trExp_at_self_ev _ _ rfl))
-      (pqExp_at_self_non _ _ rfl) (trExp_at_self_non _ _ rfl))
-    (pqExp_at_self_non _ _ rfl) (trExp_at_self_non _ _ rfl)
-
-@[expose] public def encSendList (wrapped : Bool) (ppk : Option (Bytes × Bytes)) (m : Bytes) :
-    List VisEntry :=
-  match wrapped, ppk with
-  | true, some (ek, ct) => [⟨.send, [ek, ct, m], .preKeySend, none⟩]
-  | false, none => [⟨.send, [m], .whisper, none⟩]
-  | _, _ => []
-
-public theorem encTrGen_stepView_ok {tr : ExecTrace} {me : Participant} {stH cl pqH : Nat}
-    {st : TRState} {pq : Bytes} {wrapped : Bool}
-    (hok : (Step.messageEncrypt me stH cl pqH).ok tr = true)
-    (hnext : (Step.messageEncrypt me stH cl pqH).next tr = encTrGen tr me stH cl st pq) :
-    stepView (.messageEncrypt me stH cl pqH) tr wrapped =
-      ⟨.pt, [randTerm tr.length 32], .single, none⟩ ::
-      ((if cl != 0 then [rngEntry (randTerm (tr.length + 1) cl)] else []) ++
-       encSendList wrapped (pendingPreKey tr stH)
-         (encMsg st (rnd (tr.length + 1) cl) pq (rnd tr.length 32))) := by
-  unfold stepView
-  simp only [hok, ↓reduceIte]
-  rw [hnext, encTrGen_newRandoms, encTrGen_exposures, List.append_nil]
-  unfold encDraws encSendEntry encSendList
-  rw [encTrGen_lastSent]
-  by_cases hcl : cl = 0 <;> simp [hcl, List.cons_append] <;>
-    (rcases wrapped with _ | _ <;> rcases pendingPreKey tr stH with _ | ⟨_, _⟩ <;> rfl)
 
 private theorem t4Opk_bundle_msgs {tr : ExecTrace} (hle : t4Opk ≤ tr) :
     tr.getMessageSentAt 14 = some (dhPk spkB) ∧
@@ -457,6 +141,13 @@ private theorem t4Opk_bundle_msgs {tr : ExecTrace} (hle : t4Opk ≤ tr) :
   simp [DY.Trace.getMessageSentAt_eq_1,
     at?_mono h4 hs14, at?_mono h4 hs15, at?_mono h4 hp20, at?_mono h4 hp21, hopk25]
 
+local macro "close_exposures" : tactic => `(tactic| repeat first
+  | exact exposures_self _
+  | refine exposures_append_nil ?_ _ ?_ (pqExp_at_self_non _ _ rfl) (trExp_at_self_non _ _ rfl)
+  | refine exposures_append_nil ?_ _ ?_ (pqExp_at_self_ev _ _ rfl) (trExp_at_self_non _ _ rfl)
+  | refine exposures_append_nil ?_ _ ?_ (pqExp_at_self_non _ _ rfl) (trExp_at_self_ev _ _ rfl)
+  | assumption)
+
 private theorem aliceTrOpk_vis_facts (tr : ExecTrace)
     (hle : t4Opk ≤ tr) (w : Bool)
     (hok : (Step.aliceStart "alice" "bob" 4 6 bhOpk).ok tr = true)
@@ -472,13 +163,12 @@ private theorem aliceTrOpk_vis_facts (tr : ExecTrace)
         [{ rngEntry (randTerm (tr.length + 2) 32) with anchor := some (tr.length + 5) }]) := by
   obtain ⟨hm14, hm15, hm20, hm21, hm25⟩ := t4Opk_bundle_msgs hle
   let tr' := aliceTrOpk tr "alice" "bob" ikA (dhPk ikB) (dhPk spkB) (kemPk pqskB) (dhPk opkB)
-  have h1 := le_append_self tr (RndE 32)
-  have h2 := le_append_step h1 (RndE 32)
+  have h0 := DY.Trace.le_refl tr
+  have h1 := le_append_self tr (RndE 32); have h2 := le_append_step h1 (RndE 32)
   have h3 := le_append_step h2 (RndE 32)
   let o := aliceOutOpt tr ikA (dhPk ikB) (dhPk spkB) (kemPk pqskB) (some (dhPk opkB))
   let st := Symbolic.Proofs.Tests.Shared.Composed.Runs.aliceSt "bob" o (rnd (tr.length + 2) 32)
-  have h4 := le_append_step h3 (NetE o.ek)
-  have h5 := le_append_step h4 (NetE o.ct)
+  have h4 := le_append_step h3 (NetE o.ek); have h5 := le_append_step h4 (NetE o.ct)
   have h6 := le_append_step h5 (EvP (.AliceDone "alice" "bob" o.ikA o.ikB o.spk o.pqpk o.opk o.ek o.ct o.keys))
   have h7 := le_append_step h6 (EvT (.InitSession "alice" "bob" (dhPk (rnd (tr.length + 2) 32)) o.spk))
   have h8 := le_append_step h7 (EvC (.HandshakeSession (st.sessionInfo "alice") (tr.length + 5)))
@@ -488,8 +178,7 @@ private theorem aliceTrOpk_vis_facts (tr : ExecTrace)
     rw [newRandoms_append_non h8 _ rfl, newRandoms_append_non h7 _ rfl,
         newRandoms_append_non h6 _ rfl, newRandoms_append_non h5 _ rfl,
         newRandoms_append_non h4 _ rfl, newRandoms_append_non h3 _ rfl,
-        newRandoms_append_rnd h2, newRandoms_append_rnd h1,
-        newRandoms_append_rnd (DY.Trace.le_refl tr), newRandoms_self]
+        newRandoms_append_rnd h2, newRandoms_append_rnd h1, newRandoms_append_rnd h0, newRandoms_self]
     simp only [append_len, List.nil_append, List.cons_append]
   have hev : eventIdx isAliceDone tr tr' = some (tr.length + 5) := by
     dsimp only [tr', aliceTrOpk, aliceTrOpt]
@@ -497,32 +186,11 @@ private theorem aliceTrOpk_vis_facts (tr : ExecTrace)
         eventIdx_append_non isAliceDone h6 _ rfl, eventIdx_append_ev isAliceDone h5,
         eventIdx_append_non isAliceDone h4 _ rfl, eventIdx_append_non isAliceDone h3 _ rfl,
         eventIdx_append_non isAliceDone h2 _ rfl, eventIdx_append_non isAliceDone h1 _ rfl,
-        eventIdx_append_non isAliceDone (DY.Trace.le_refl tr) _ rfl, eventIdx_self]
+        eventIdx_append_non isAliceDone h0 _ rfl, eventIdx_self]
     simp only [isAliceDone, ↓reduceIte, Option.none_or, append_len]
-  have hexp : exposures tr tr' = [] := by
-    dsimp only [tr', aliceTrOpk, aliceTrOpt]
-    exact exposures_append_nil h8 _
-      (exposures_append_nil h7 _
-        (exposures_append_nil h6 _
-          (exposures_append_nil h5 _
-            (exposures_append_nil h4 _
-              (exposures_append_nil h3 _
-                (exposures_append_nil h2 _
-                  (exposures_append_nil h1 _
-                    (exposures_append_nil (DY.Trace.le_refl tr) _ (exposures_self tr)
-                      (pqExp_at_self_non _ _ rfl) (trExp_at_self_non _ _ rfl))
-                    (pqExp_at_self_non _ _ rfl) (trExp_at_self_non _ _ rfl))
-                  (pqExp_at_self_non _ _ rfl) (trExp_at_self_non _ _ rfl))
-                (pqExp_at_self_non _ _ rfl) (trExp_at_self_non _ _ rfl))
-              (pqExp_at_self_non _ _ rfl) (trExp_at_self_non _ _ rfl))
-            (pqExp_at_self_ev _ _ rfl) (trExp_at_self_non _ _ rfl))
-          (pqExp_at_self_non _ _ rfl) (trExp_at_self_ev _ _ rfl))
-        (pqExp_at_self_non _ _ rfl) (trExp_at_self_non _ _ rfl))
-      (pqExp_at_self_non _ _ rfl) (trExp_at_self_non _ _ rfl)
-  unfold stepView aliceVis
-  simp only [hok, ↓reduceIte, hnext]
-  change _ :: _ ++ exposures tr tr' = _
-  rw [hexp, List.append_nil]
+  have hexp : exposures tr tr' = [] := by dsimp only [tr', aliceTrOpk, aliceTrOpt]; close_exposures
+  unfold stepView aliceVis; simp only [hok, ↓reduceIte, hnext]
+  change _ :: _ ++ exposures tr tr' = _; rw [hexp, List.append_nil]
   change _ :: DY.Libsignal.Composed.Refinement.aliceDraws (eventIdx isAliceDone tr tr')
     ((newRandoms tr tr').map Prod.fst) = _
   rw [hnr, hev]
@@ -592,9 +260,8 @@ public theorem stepView_s2 (cls : Nat → Nat) (w : Bool) :
           show rnd (t5Opk.length + 1) (cls 0) = coins0Clean cls by rw [t5Opk_length]; rfl]
       exact at?_append_at _ _ (by simp only [append_len, t5Opk_length])
     simp [DY.Trace.getMessageSentAt_eq_1, hat]
-  let b0 := trClean2 cls
-  have h1 := le_append_self b0 (RndE 32)
-  have h2 := le_append_step h1 (NetE key0Opk)
+  let b0 := trClean2 cls; have h0 := DY.Trace.le_refl b0
+  have h1 := le_append_self b0 (RndE 32); have h2 := le_append_step h1 (NetE key0Opk)
   have h3 := le_append_step h2 (EvP (.OPKUsed "bob" (dhPk opkB)))
   have h4 := le_append_step h3 (EvP (.BobDone "bob" "alice" (dhPk ikB) (dhPk ikA) (dhPk spkB)
     (kemPk pqskB) (some (dhPk opkB)) oOpk.ek oOpk.ct keysOpk))
@@ -609,8 +276,7 @@ public theorem stepView_s2 (cls : Nat → Nat) (w : Bool) :
         newRandoms_append_non h7 _ rfl, newRandoms_append_non h6 _ rfl,
         newRandoms_append_non h5 _ rfl, newRandoms_append_non h4 _ rfl,
         newRandoms_append_non h3 _ rfl, newRandoms_append_non h2 _ rfl,
-        newRandoms_append_non h1 _ rfl, newRandoms_append_rnd (DY.Trace.le_refl b0),
-        newRandoms_self]
+        newRandoms_append_non h1 _ rfl, newRandoms_append_rnd h0, newRandoms_self]
     simp only [b0, trClean2_length, List.nil_append]
   have hrpt : receivedPlaintext (trClean2 cls) (trClean3 cls) = some pt0Clean := by
     dsimp only [trClean3]
@@ -618,40 +284,17 @@ public theorem stepView_s2 (cls : Nat → Nat) (w : Bool) :
         receivedPlaintext_append_ev h7, receivedPlaintext_append_non h6 _ rfl,
         receivedPlaintext_append_ev h5, receivedPlaintext_append_ev h4,
         receivedPlaintext_append_non h3 _ rfl, receivedPlaintext_append_non h2 _ rfl,
-        receivedPlaintext_append_non h1 _ rfl, receivedPlaintext_append_non (DY.Trace.le_refl b0) _ rfl,
-        receivedPlaintext_self]
-    rfl
+        receivedPlaintext_append_non h1 _ rfl, receivedPlaintext_append_non h0 _ rfl,
+        receivedPlaintext_self]; rfl
   have hev : eventIdx isBobDone (trClean2 cls) (trClean3 cls) = some 45 := by
     dsimp only [trClean3]
     rw [eventIdx_append_non isBobDone h9 _ rfl, eventIdx_append_non isBobDone h8 _ rfl,
         eventIdx_append_non isBobDone h7 _ rfl, eventIdx_append_non isBobDone h6 _ rfl,
         eventIdx_append_non isBobDone h5 _ rfl, eventIdx_append_non isBobDone h4 _ rfl,
         eventIdx_append_ev isBobDone h3, eventIdx_append_ev isBobDone h2,
-        eventIdx_append_non isBobDone h1 _ rfl, eventIdx_append_non isBobDone (DY.Trace.le_refl b0) _ rfl,
-        eventIdx_self]
+        eventIdx_append_non isBobDone h1 _ rfl, eventIdx_append_non isBobDone h0 _ rfl, eventIdx_self]
     simp only [isBobDone, Bool.false_eq_true, ↓reduceIte, Option.none_or, append_len, b0, trClean2_length]
-  have hexp : exposures (trClean2 cls) (trClean3 cls) = [] := by
-    dsimp only [trClean3]
-    exact exposures_append_nil h9 _
-      (exposures_append_nil h8 _
-        (exposures_append_nil h7 _
-          (exposures_append_nil h6 _
-            (exposures_append_nil h5 _
-              (exposures_append_nil h4 _
-                (exposures_append_nil h3 _
-                  (exposures_append_nil h2 _
-                    (exposures_append_nil h1 _
-                      (exposures_append_nil (DY.Trace.le_refl b0) _ (exposures_self b0)
-                        (pqExp_at_self_non _ _ rfl) (trExp_at_self_non _ _ rfl))
-                      (pqExp_at_self_non _ _ rfl) (trExp_at_self_non _ _ rfl))
-                    (pqExp_at_self_ev _ _ rfl) (trExp_at_self_non _ _ rfl))
-                  (pqExp_at_self_ev _ _ rfl) (trExp_at_self_non _ _ rfl))
-                (pqExp_at_self_non _ _ rfl) (trExp_at_self_ev _ _ rfl))
-              (pqExp_at_self_non _ _ rfl) (trExp_at_self_ev _ _ rfl))
-            (pqExp_at_self_non _ _ rfl) (trExp_at_self_non _ _ rfl))
-          (pqExp_at_self_non _ _ rfl) (trExp_at_self_ev _ _ rfl))
-        (pqExp_at_self_non _ _ rfl) (trExp_at_self_ev _ _ rfl))
-      (pqExp_at_self_non _ _ rfl) (trExp_at_self_non _ _ rfl)
+  have hexp : exposures (trClean2 cls) (trClean3 cls) = [] := by dsimp only [trClean3]; close_exposures
   have hnr' : newRandoms (trClean2 cls) (trClean3 cls) = [(randTerm 42 32, 32)] := hnr
   dsimp only [s2Clean] at hok2 hn2 ⊢
   unfold stepView bobVis
@@ -661,71 +304,15 @@ public theorem stepView_s2 (cls : Nat → Nat) (w : Bool) :
 
 /-! ## 5. `pendingPreKey` on `t5Opk` and `trClean4` via Peel Lemmas -/
 
-private theorem no_ev_nil (Ev : Type) [ExecTraceTypes.Has (DY.ProtocolEvent.ExecEntryT Ev)] :
-    ∀ i < (DY.Trace.nil : ExecTrace).length, (DY.Trace.nil : ExecTrace).getEventAt Ev i = none := by
-  intro i hi; rw [DY.Trace.length_eq_1] at hi; omega
-
 private theorem no_cev_t4Opk : ∀ i < t4Opk.length, t4Opk.getEventAt ComposedEvent i = none := by
-  obtain ⟨ht1, ht2, ht3, ht4, _, _, _, _, _, _, _, _, _, _⟩ := t4_entry_facts
   dsimp only [t4Opk, genOneTimePrekeyTr]
   iterate 4 refine no_ev_peel ComposedEvent ?_ (by rw [getEventAt_append_self]; rfl)
-  rw [ht4]; dsimp only [genPQPrekeyTr]
-  iterate 6 refine no_ev_peel ComposedEvent ?_ (by rw [getEventAt_append_self]; rfl)
-  rw [ht3]; dsimp only [genSignedPrekeyTr]
-  iterate 6 refine no_ev_peel ComposedEvent ?_ (by rw [getEventAt_append_self]; rfl)
-  rw [ht2]; dsimp only [registerIdentityTr]
-  iterate 5 refine no_ev_peel ComposedEvent ?_ (by rw [getEventAt_append_self]; rfl)
-  rw [ht1]; dsimp only [registerIdentityTr]
-  iterate 5 refine no_ev_peel ComposedEvent ?_ (by rw [getEventAt_append_self]; rfl)
-  exact no_ev_nil ComposedEvent
+  exact Symbolic.BugInjection.Proofs.SyntheticRecvCommon.CleanVisKit.no_cev_t4_lt
 
 private theorem no_tr_t4Opk : ∀ i < t4Opk.length, t4Opk.getEventAt TREvent i = none := by
-  obtain ⟨ht1, ht2, ht3, ht4, _, _, _, _, _, _, _, _, _, _⟩ := t4_entry_facts
   dsimp only [t4Opk, genOneTimePrekeyTr]
   iterate 4 refine no_ev_peel TREvent ?_ (by rw [getEventAt_append_self]; rfl)
-  rw [ht4]; dsimp only [genPQPrekeyTr]
-  iterate 6 refine no_ev_peel TREvent ?_ (by rw [getEventAt_append_self]; rfl)
-  rw [ht3]; dsimp only [genSignedPrekeyTr]
-  iterate 6 refine no_ev_peel TREvent ?_ (by rw [getEventAt_append_self]; rfl)
-  rw [ht2]; dsimp only [registerIdentityTr]
-  iterate 5 refine no_ev_peel TREvent ?_ (by rw [getEventAt_append_self]; rfl)
-  rw [ht1]; dsimp only [registerIdentityTr]
-  iterate 5 refine no_ev_peel TREvent ?_ (by rw [getEventAt_append_self]; rfl)
-  exact no_ev_nil TREvent
-
-private theorem no_rmk_peel (s : SessionInfo) {E : Type} [ExecTraceTypes.Has E]
-    {tr : ExecTrace} {e : E}
-    (hpre : ∀ j < tr.length, ∀ seed pq n rIdx pIdx, tr.getEventAt TREvent j ≠ some (.MessageKey s .receiver seed pq n rIdx pIdx))
-    (hlast : ∀ seed pq n rIdx pIdx, (tr.append e).getEventAt TREvent tr.length ≠ some (.MessageKey s .receiver seed pq n rIdx pIdx)) :
-    ∀ j < (tr.append e).length, ∀ seed pq n rIdx pIdx,
-      (tr.append e).getEventAt TREvent j ≠ some (.MessageKey s .receiver seed pq n rIdx pIdx) :=
-  forall_lt_append (fun t j => ∀ seed pq n rIdx pIdx, t.getEventAt TREvent j ≠ some (.MessageKey s .receiver seed pq n rIdx pIdx))
-    (fun t e' j hj => by simp only [getEventAt_append_of_lt TREvent t e' hj]) e hpre hlast
-
-private theorem no_rmk_peel_non (s : SessionInfo) {E : Type} [ExecTraceTypes.Has E]
-    {tr : ExecTrace} {e : E}
-    (hnone : (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) :
-      Option (DY.ProtocolEvent.ExecEntryT TREvent)) = none)
-    (hpre : ∀ j < tr.length, ∀ seed pq n rIdx pIdx, tr.getEventAt TREvent j ≠ some (.MessageKey s .receiver seed pq n rIdx pIdx)) :
-    ∀ j < (tr.append e).length, ∀ seed pq n rIdx pIdx,
-      (tr.append e).getEventAt TREvent j ≠ some (.MessageKey s .receiver seed pq n rIdx pIdx) :=
-  no_rmk_peel s hpre (fun _ _ _ _ _ => by rw [getEventAt_append_self, hnone]; exact nofun)
-
-private theorem no_hs_peel (s : SessionInfo) {E : Type} [ExecTraceTypes.Has E]
-    {tr : ExecTrace} {e : E}
-    (hpre : ∀ j < tr.length, ∀ k, tr.getEventAt ComposedEvent j ≠ some (.HandshakeSession s k))
-    (hlast : ∀ k, (tr.append e).getEventAt ComposedEvent tr.length ≠ some (.HandshakeSession s k)) :
-    ∀ j < (tr.append e).length, ∀ k, (tr.append e).getEventAt ComposedEvent j ≠ some (.HandshakeSession s k) :=
-  forall_lt_append (fun t j => ∀ k, t.getEventAt ComposedEvent j ≠ some (.HandshakeSession s k))
-    (fun t e' j hj => by simp only [getEventAt_append_of_lt ComposedEvent t e' hj]) e hpre hlast
-
-private theorem no_hs_peel_non (s : SessionInfo) {E : Type} [ExecTraceTypes.Has E]
-    {tr : ExecTrace} {e : E}
-    (hnone : (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) :
-      Option (DY.ProtocolEvent.ExecEntryT ComposedEvent)) = none)
-    (hpre : ∀ j < tr.length, ∀ k, tr.getEventAt ComposedEvent j ≠ some (.HandshakeSession s k)) :
-    ∀ j < (tr.append e).length, ∀ k, (tr.append e).getEventAt ComposedEvent j ≠ some (.HandshakeSession s k) :=
-  no_hs_peel s hpre (fun _ => by rw [getEventAt_append_self, hnone]; exact nofun)
+  exact Symbolic.BugInjection.Proofs.SyntheticRecvCommon.CleanVisKit.no_trev_t4_lt
 
 private theorem pendingPreKey_aliceTrOpk (tr : ExecTrace) (stH : Nat)
     (o : DY.Libsignal.PQXDH.AliceHandshakeOut) (st : TRState)
@@ -739,26 +326,24 @@ private theorem pendingPreKey_aliceTrOpk (tr : ExecTrace) (stH : Nat)
     pendingPreKey (aliceTrOpk tr "alice" "bob" ikA (dhPk ikB) (dhPk spkB) (kemPk pqskB) (dhPk opkB)) stH =
       some (o.ek, o.ct) := by
   let tr' := aliceTrOpk tr "alice" "bob" ikA (dhPk ikB) (dhPk spkB) (kemPk pqskB) (dhPk opkB)
-  have htr' : tr' = (((((((((tr.append (RndE 32)).append (RndE 32)).append (RndE 32)).append
-      (NetE o.ek)).append (NetE o.ct)).append
-      (EvP (.AliceDone "alice" "bob" o.ikA o.ikB o.spk o.pqpk o.opk o.ek o.ct o.keys))).append
-      (EvT (.InitSession "alice" "bob" (dhPk (rnd (tr.length + 2) 32)) o.spk))).append
-      (EvC (.HandshakeSession (st.sessionInfo "alice") (tr.length + 5)))).append
-      (StT "alice" st)) := by
-    dsimp only [tr', aliceTrOpk, aliceTrOpt]; rw [ho, hst]
-  have hlen' : tr'.length = tr.length + 9 := by rw [htr']; simp only [append_len]
+  let tr7 := (((((((tr.append (RndE 32)).append (RndE 32)).append (RndE 32)).append
+    (NetE o.ek)).append (NetE o.ct)).append
+    (EvP (.AliceDone "alice" "bob" o.ikA o.ikB o.spk o.pqpk o.opk o.ek o.ct o.keys))).append
+    (EvT (.InitSession "alice" "bob" (dhPk (rnd (tr.length + 2) 32)) o.spk)))
+  have h7len : tr7.length = tr.length + 7 := by dsimp only [tr7]; simp only [append_len]
+  have htr' : tr' = (tr7.append (EvC (.HandshakeSession (st.sessionInfo "alice") (tr.length + 5)))).append
+      (StT "alice" st) := by dsimp only [tr', tr7, aliceTrOpk, aliceTrOpt]; rw [ho, hst]
+  have hlen' : tr'.length = tr.length + 9 := by rw [htr']; simp only [append_len, h7len]
   have hrmk' : ∀ j < tr'.length, ∀ seed pq n rIdx pIdx,
       tr'.getEventAt TREvent j ≠ some (.MessageKey (st.sessionInfo "alice") .receiver seed pq n rIdx pIdx) := by
-    rw [htr']
+    rw [htr']; dsimp only [tr7]
     refine no_rmk_peel_non _ rfl (no_rmk_peel_non _ rfl (no_rmk_peel _
       (no_rmk_peel_non _ rfl (no_rmk_peel_non _ rfl (no_rmk_peel_non _ rfl
         (no_rmk_peel_non _ rfl (no_rmk_peel_non _ rfl (no_rmk_peel_non _ rfl hno_rmk))))))
       (fun _ _ _ _ _ => by rw [show EvT _ = DY.ProtocolEvent.ExecEntryT.mk _ from rfl, getEventAt_append_self_same]; simp)))
   have hdec : sessionHasDecrypted tr' (st.sessionInfo "alice") stH = false := by
-    unfold sessionHasDecrypted
-    simp only [List.any_eq_false, Bool.not_eq_true]
-    intro j hj
-    have hj' : j < tr'.length := by have := List.mem_range.mp hj; omega
+    unfold sessionHasDecrypted; simp only [List.any_eq_false, Bool.not_eq_true]
+    intro j hj; have hj' : j < tr'.length := by have := List.mem_range.mp hj; omega
     split
     · next s' _ _ _ _ _ hget =>
       by_cases heq : s' = st.sessionInfo "alice"
@@ -766,43 +351,26 @@ private theorem pendingPreKey_aliceTrOpk (tr : ExecTrace) (stH : Nat)
       · exact decide_eq_false heq
     · rfl
   have hat : tr'.at? stH = some (StT "alice" st) := by
-    rw [htr']; exact at?_append_at _ _ (by simp only [append_len]; omega)
+    rw [htr']; exact at?_append_at _ _ (by simp only [append_len, h7len]; omega)
   have hno_hs_pre : ∀ i < tr.length + 7,
       ∀ k, tr'.getEventAt ComposedEvent i ≠ some (.HandshakeSession (st.sessionInfo "alice") k) := by
     intro i hi k
-    have hpre7 : ∀ j < (((((((tr.append (RndE 32)).append (RndE 32)).append (RndE 32)).append
-        (NetE o.ek)).append (NetE o.ct)).append
-        (EvP (.AliceDone "alice" "bob" o.ikA o.ikB o.spk o.pqpk o.opk o.ek o.ct o.keys))).append
-        (EvT (.InitSession "alice" "bob" (dhPk (rnd (tr.length + 2) 32)) o.spk))).length,
-        ∀ k', (((((((tr.append (RndE 32)).append (RndE 32)).append (RndE 32)).append
-          (NetE o.ek)).append (NetE o.ct)).append
-          (EvP (.AliceDone "alice" "bob" o.ikA o.ikB o.spk o.pqpk o.opk o.ek o.ct o.keys))).append
-          (EvT (.InitSession "alice" "bob" (dhPk (rnd (tr.length + 2) 32)) o.spk))).getEventAt ComposedEvent j ≠
-            some (.HandshakeSession (st.sessionInfo "alice") k') := by
-      iterate 7 refine no_hs_peel_non _ rfl ?_
+    have hpre7 : ∀ j < tr7.length, ∀ k', tr7.getEventAt ComposedEvent j ≠
+        some (.HandshakeSession (st.sessionInfo "alice") k') := by
+      dsimp only [tr7]; iterate 7 refine no_hs_peel_non _ rfl ?_
       exact hno_hs
-    have hi7 : i < (((((((tr.append (RndE 32)).append (RndE 32)).append (RndE 32)).append
-        (NetE o.ek)).append (NetE o.ct)).append
-        (EvP (.AliceDone "alice" "bob" o.ikA o.ikB o.spk o.pqpk o.opk o.ek o.ct o.keys))).append
-        (EvT (.InitSession "alice" "bob" (dhPk (rnd (tr.length + 2) 32)) o.spk))).length := by
-      simp only [append_len]; exact hi
-    rw [htr', getEventAt_append_of_lt ComposedEvent _ _ (by simp only [append_len]; omega),
-        getEventAt_append_of_lt ComposedEvent _ _ hi7]
-    exact hpre7 i hi7 k
+    rw [htr', getEventAt_append_of_lt ComposedEvent _ _ (by simp only [append_len, h7len]; omega),
+        getEventAt_append_of_lt ComposedEvent _ _ (h7len.symm ▸ hi)]
+    exact hpre7 i (h7len.symm ▸ hi) k
   have hhs : tr'.getEventAt ComposedEvent (tr.length + 7) =
       some (.HandshakeSession (st.sessionInfo "alice") (tr.length + 5)) := by
-    rw [htr', getEventAt_append_of_lt ComposedEvent _ _ (by simp only [append_len]; omega)]
-    have h7 : (((((((tr.append (RndE 32)).append (RndE 32)).append (RndE 32)).append
-        (NetE o.ek)).append (NetE o.ct)).append
-        (EvP (.AliceDone "alice" "bob" o.ikA o.ikB o.spk o.pqpk o.opk o.ek o.ct o.keys))).append
-        (EvT (.InitSession "alice" "bob" (dhPk (rnd (tr.length + 2) 32)) o.spk))).length = tr.length + 7 := by
-      simp only [append_len]
-    rw [← h7, getEventAt_append_self]; rfl
+    rw [htr', getEventAt_append_of_lt ComposedEvent _ _ (by simp only [append_len, h7len]; omega),
+        ← h7len, getEventAt_append_self]; rfl
   have had : tr'.getEventAt PQXDHEvent (tr.length + 5) =
       some (.AliceDone "alice" "bob" o.ikA o.ikB o.spk o.pqpk o.opk o.ek o.ct o.keys) := by
     have hat5 : tr'.at? (tr.length + 5) =
         some (EvP (.AliceDone "alice" "bob" o.ikA o.ikB o.spk o.pqpk o.opk o.ek o.ct o.keys)) := by
-      rw [htr']
+      rw [htr']; dsimp only [tr7]
       exact at?_mono (le_append_of_le (le_append_of_le (DY.Trace.append_le _ _) _) _)
         (at?_append_at _ _ (by simp only [append_len]))
     simp [DY.Trace.getEventAt_eq_1, hat5, EvP]

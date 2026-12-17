@@ -9,8 +9,11 @@ limitations under the License.
 
 module
 
-public import Computational.Proofs.WordRAM.Compile.PqQueriesInAuth  -- proof-setup: allow-public-import
-import Computational.Proofs.WordRAM.Compile.PqQueriesInLiftAuth
+public import Computational.Proofs.WordRAM.Compile.PqQueriesInLift  -- proof-setup: allow-public-import
+public import Computational.Proofs.WordRAM.Compile.PqQueryInst  -- proof-setup: allow-public-import
+public import Computational.Proofs.WordRAM.Compile.CompileSimOn  -- proof-setup: allow-public-import
+public import Computational.Proofs.SignalPqxdh.Delta.KindSplit.KeyInd1KeyKindProgs  -- proof-setup: allow-public-import
+public import Computational.Proofs.SignalPqxdh.Delta.KindSplit.Auth1KeyKindProgs  -- proof-setup: allow-public-import
 
 /-!
 # `RedQueriesIn (TagSmall w enc)` for the single-stage Auth PRF kind reductions (`PqQueriesInAuthPrf`)
@@ -54,7 +57,6 @@ open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKA
 open Computational.Proofs.WordRAM.Compile.CompCompileOn (QueriesIn)
 open Computational.Proofs.WordRAM.Compile.CompileSimOn (RedQueriesIn)
 open Computational.Proofs.WordRAM.Compile.PqQueryCodes (TagSmall)
-open Computational.Proofs.WordRAM.Compile.PqQueryInst (TagCode pqAuthPrimTC pqPrfMkTC pqPrfHmacTC)
 open Computational.Proofs.WordRAM.Compile.PqQueriesInLift (qin_compRename)
 
 /-! ## 1. Splitting a `dispatchAuthQ` -/
@@ -178,34 +180,5 @@ open _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf
       (.ret (.pair (.fst .v1) (.pair (.snd .v1) .v0))))
 
 end PrfHandles
-
-/-! ## 2b. Prim-level lemmas for the heavy receive helpers
-
-The receive arms are too large for one walk; their shared prim-level helpers are proved once per
-challenger lift (`PAu` for `tlAuthPrim`, `PMk` for `tlPrfMk`) and fed to the walker as lift lemmas. -/
-
-/-- The prim-tag predicate `qin_mapComp` produces for `tlAuthPrim`. -/
-abbrev PAu (w : Nat) : pqPrimIface.Tag → Prop := fun g =>
-  ∀ (Γ' : List (Ty pqAtomicSig)) e,
-    QueriesIn (TagSmall w pqAuthPrimTC.enc) (tlAuthPrim.mapQuery (Γ := Γ') g e)
-
-/-- The prim-tag predicate `qin_mapComp` produces for `tlPrfMk`. -/
-abbrev PMk (w : Nat) : pqPrimIface.Tag → Prop := fun g =>
-  ∀ (Γ' : List (Ty pqAtomicSig)) e,
-    QueriesIn (TagSmall w pqPrfMkTC.enc)
-      (tlPrfMk.mapQuery (Γ := Γ') (Sum.inl g : _root_.SignalPqxdh.LegacyCosted.pqPrfMkIface.Tag) e)
-
-/-- `qin_pqh hw [extra]`: `qin_pqa` with extra lift lemmas whose `hw` premises are left as goals. -/
-syntax "qin_pqh" term:max "[" ident,* "]" : tactic
-macro_rules
-  | `(tactic| qin_pqh $hw [$ls,*]) => `(tactic| (
-    qin_tac [$ls,*, Computational.Proofs.WordRAM.Compile.PqQueriesInLift.qin_compRename,
-      Computational.Proofs.WordRAM.Compile.PqQueriesInLift.qin_mapComp,
-      Computational.Proofs.WordRAM.Compile.PqQueriesInLift.qin_liftBase,
-      Computational.Proofs.WordRAM.Compile.PqQueriesInLiftAuth.qin_liftChal,
-      Computational.Proofs.WordRAM.Compile.PqQueriesInLiftAuth.qin_liftPrimComp]
-    all_goals first
-      | exact $hw
-      | exact Computational.Proofs.WordRAM.Compile.PqQueriesInKeyInd.tagSmall_of64 $hw (by decide)))
 
 end Computational.Proofs.WordRAM.Compile.PqQueriesInAuthPrf

@@ -17,7 +17,7 @@ public import LibsignalBinary.Proofs.Spqr.Defs -- proof-setup: allow-public-impo
 public import LibsignalBinary.Proofs.Spqr.ErrorFmt -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.LinkPanicHookBase -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.LinkExtSpqrFmt2 -- proof-setup: allow-public-import
-import LibsignalBinary.Proofs.Cli.LinkExtSpqrFmt3b
+import LibsignalBinary.Proofs.Cli.LinkPanicHookFmt2
 import LibsignalBinary.Proofs.Cli.LinkExtSpqrFmt4a
 import LibsignalBinary.Proofs.Cli.LinkExtProtocol2a1
 import GeneratedLean.SpqrAtoms
@@ -64,9 +64,13 @@ open LibsignalBinary.Proofs.Spqr.ErrorFmt (
 )
 open LibsignalBinary.Proofs.Cli.LinkPanicHookBase (PanicHookExtraCtx PanicHookExtraPlacement)
 open LibsignalBinary.Proofs.Cli.LinkExtSpqrFmt2 (
-  BoundedFmtVtable bfmtArgSpec bfmtDisplayU64Spec bfmt_display_u64_ok bfmt_formatter_write_str_ok
+  BoundedFmtVtable bfmtArgSpec bfmtDisplayU64Spec bfmtPadIntegralSpec bfmt_display_u64_ok
+  bfmt_formatter_write_str_ok bfmt_pad_integral_sym_ok
 )
-open LibsignalBinary.Proofs.Cli.LinkExtSpqrFmt3b (bfmtDisplayU32Spec bfmt_display_u32_ok)
+open LibsignalBinary.Proofs.Cli.LinkPanicHookFmt2 (
+  u32DisplayCoreSpec u32DisplayCoreSpec_frameX16 u32DisplayCoreSpec_frameX30
+  u32PadCallSpec u32_display_core_ok
+)
 open LibsignalBinary.Proofs.Cli.LinkExtSpqrFmt4a (bfmt_write1_ok)
 open LibsignalBinary.Proofs.Cli.LinkExtProtocol2a1 (reaches_pure_4th)
 open LibsignalBinary.Generated.Spqr (
@@ -80,8 +84,8 @@ open LibsignalBinary.Generated.Spqr (
   lanon_ee2a7c9dd87421076c4efda6f1cccc03_362Atom str1_1_offa31Atom
 )
 
-attribute [local simp] bfmtDisplayU64Spec
-  LibsignalBinary.Proofs.Cli.LinkExtSpqrFmt3b.bfmtDisplayU32Spec
+attribute [local simp] bfmtDisplayU64Spec u32DisplayCoreSpec
+  u32DisplayCoreSpec_frameX16 u32DisplayCoreSpec_frameX30
 
 /-! ## 1. Context Lifting & Stack / `.rodata` / Slice Helpers -/
 
@@ -303,10 +307,32 @@ theorem display_ref_u32_bfmt_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
         (ptsToU64 refPtr rdq valPtr ∗ ptsToU32 valPtr vdq v) refPtr fmtPtr dataPtr rem) := by
   apply AbiCallOk.of_exact_stack; intro rb hsp; dsimp only [bfmtArgSpec]
   refine reaches_pure_4th fun ⟨hx0, hx1⟩ => ?_; subst hx0 hx1; sym_steps
-  have hcall := bfmt_display_u32_ok vt valPtr vdq v rb.x1 dataPtr .full defaultFmtFlags 0#16
-    rem hrem10 hplPh hplEx hctxPh hctxEx
   have hf1 : defaultFmtFlags &&& 0x200000#32 = 0#32 := by decide
   have hf2 : defaultFmtFlags &&& 0x800000#32 = 0#32 := by decide
+  have hcall := u32_display_core_ok valPtr vdq v rb.x1 (Nat.max 160 vt.stackNeed)
+    (ptsTo rb.x1 .full (formatterBytes dataPtr vt.vtablePtr defaultFmtFlags 0#16 0#16) ∗
+      vt.recv dataPtr rem)
+    (fun x0 =>
+      ptsTo rb.x1 .full (formatterBytes dataPtr vt.vtablePtr defaultFmtFlags 0#16 0#16) ∗
+      ⌜x0.truncate 32 = 0#32⌝ ∗ vt.recv dataPtr (rem - 10))
+    hplPh hplEx hctxPh hctxEx
+    (fun digitsPtr digits _ hlen => by
+      have hpad := bfmt_pad_integral_sym_ok vt rb.x1 dataPtr .full defaultFmtFlags 0#16
+        digitsPtr .full digits rem (by omega) hplPh hctxPh
+      refine AbiCallOk.conseq
+        (spec := bfmtPadIntegralSpec vt rb.x1 dataPtr .full defaultFmtFlags 0#16
+          digitsPtr .full digits rem)
+        (Nat.le_refl _) (fun _ => ?_) (fun _ rb' => ?_) hpad
+      · dsimp only [u32PadCallSpec, bfmtPadIntegralSpec]
+        refine AtomSep.pure_sepConj_elim_left fun ⟨h0, h1, h3, h4, h5, hb⟩ => ?_
+        exact pure_sepConj_intro_left ⟨h0, h1, h3, h4, h5, hfmtAl, hfmt24, hb, hf1, hf2⟩
+          (by sep_perm)
+      · dsimp only [u32PadCallSpec, bfmtPadIntegralSpec]
+        refine Entails.trans (by sep_perm : _ ⊢ ptsTo digitsPtr .full digits ∗
+          ptsTo rb.x1 .full (formatterBytes dataPtr vt.vtablePtr defaultFmtFlags 0#16 0#16) ∗
+          ⌜rb'.x0.truncate 32 = 0#32⌝ ∗ vt.recv dataPtr (rem - digits.length)) ?_
+        exact sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
+          (vt.recv_mono dataPtr (by omega : rem - 10 ≤ rem - digits.length)))))
   sym_call hcall
 
 theorem display_ref_u64_bfmt_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -465,51 +491,76 @@ local macro "bfmt_err_ws_arm" armOff:term:max roAtom:ident venProj:ident : tacti
     have hws := bfmt_formatter_write_str_ok (liftVt vt hsubF) rb.x1 dataPtr .full
       defaultFmtFlags 0#16 0#16 (pl.atomAddr (ObjDataAtom.id $roAtom)) .discarded
       (ObjDataAtom.bytes $roAtom) rem (by omega) hplEx (Entails.trans hsubF hctxEx)
-    sym_call hws
-    dsimp only [liftVt]
+    sym_call hws; dsimp only [liftVt]
     have hmono := vt.recv_mono dataPtr (r1 := rem - 71)
       (r2 := rem - (ObjDataAtom.bytes $roAtom).length) (by omega)
-    have hdrop2 : ptsTo (pl.atomAddr (ObjDataAtom.id $roAtom)) .discarded
-        (ObjDataAtom.bytes $roAtom) ⊢ emp := affine_elim _
     have herr := mk_non_param_err_own (dq := dq) hself24 hm trivial
     (try sep_rw [affine_elim (ptsTo (pl.atomAddr spqrErrorFmtJtAtom.id) .discarded spqrErrorFmtJtAtom.bytes)])
-    sep_rw [hdrop2, hmono, herr] <;> try sep_cancel })
+    sep_rw [affine_elim (ptsTo (pl.atomAddr (ObjDataAtom.id $roAtom)) .discarded (ObjDataAtom.bytes $roAtom)),
+      hmono, herr] <;> try sep_cancel })
 
-set_option maxHeartbeats 400000 in
+set_option hygiene false in
+local macro "bfmt_err_preamble" : tactic =>
+  `(tactic| (
+    have hcode : ctx ⊢ CodeAtomLoaded spqrErrorFmtAtom pl :=
+      Entails.trans hctx (by unfold SpqrErrorFmtCodeCtx; sep_cancel)
+    have hjt : ctx ⊢ RODataAtomLoaded spqrErrorFmtJtAtom pl :=
+      Entails.trans hctx (by unfold SpqrErrorFmtCodeCtx; sep_cancel)
+    have hstk_80 : 80 ≤ 448 + vt.stackNeed := by omega
+    apply AbiCallOk.of_exact_stack; intro rb hsp; dsimp only [bfmtArgSpec]
+    conv => arg 3; dsimp only [SpqrErrorOwn]
+    refine reaches_pure_4th fun ⟨hx0, hx1⟩ => ?_; subst hx0 hx1
+    refine reaches_pull_exists_4 fun bs => ?_; rw [sepConj_assoc]
+    refine reaches_pull_pure_4 fun ⟨hself24, hm⟩ => ?_
+    have hlen24 : bs.length = 24 := hm.1; have htag0 : bs[0]? = some (spqrErrorTag err) := hm.2.1
+    have hbs_cons : bs = spqrErrorTag err :: bs.drop 1 := by
+      rcases bs with _ | ⟨b0, tl⟩ <;> simp at hlen24 htag0; subst htag0; rfl
+    sym_stack_alloc 80 ))
+
+private theorem bfmt_spqr_error_0_hi {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] (vt : BoundedFmtVtable onExit ctx)
+    (selfPtr fmtPtr dataPtr : BitVec 64) (dq : Dfrac) (err : Error) (rem : Nat)
+    (hrem : 71 ≤ rem) (hfmtAl : fmtPtr.toNat % 8 = 0) (hfmt24 : fmtPtr.toNat + 24 ≤ 2 ^ 64)
+    (hpl : SpqrErrorFmtPlacement pl) (hplEx : PanicHookExtraPlacement pl)
+    (hctx : ctx ⊢ SpqrErrorFmtCodeCtx pl) (hctxEx : ctx ⊢ PanicHookExtraCtx pl)
+    (hb : err = .versionMismatch ∨ err = .minimumVersion ∨ err = .erroneousDataReceived ∨
+      err = .chainNotAvailable) :
+    AbiCallOk onExit (pl.atomAddr spqrErrorFmtAtom.id) ctx
+      (bfmtArgSpec vt (448 + vt.stackNeed) 71 (SpqrErrorOwn selfPtr dq err)
+        selfPtr fmtPtr dataPtr rem) := by
+  bfmt_err_preamble
+  rcases hb with rfl | rfl | rfl | rfl
+  · bfmt_err_ws_arm 0x1b8#64 lanon_ee2a7c9dd87421076c4efda6f1cccc03_354Atom ven_err_1d4
+  · bfmt_err_ws_arm 0x2e8#64 lanon_ee2a7c9dd87421076c4efda6f1cccc03_355Atom ven_err_304
+  · bfmt_err_ws_arm 0xf0#64 lanon_ee2a7c9dd87421076c4efda6f1cccc03_359Atom ven_err_10c
+  · bfmt_err_ws_arm 0x178#64 lanon_ee2a7c9dd87421076c4efda6f1cccc03_362Atom ven_err_194
+
 theorem bfmt_spqr_error_0_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (vt : BoundedFmtVtable onExit ctx)
     (selfPtr fmtPtr dataPtr : BitVec 64) (dq : Dfrac) (err : Error) (rem : Nat)
-    (hrem : 71 ≤ rem)
-    (hfmtAl : fmtPtr.toNat % 8 = 0) (hfmt24 : fmtPtr.toNat + 24 ≤ 2 ^ 64)
+    (hrem : 71 ≤ rem) (hfmtAl : fmtPtr.toNat % 8 = 0) (hfmt24 : fmtPtr.toNat + 24 ≤ 2 ^ 64)
     (hpl : SpqrErrorFmtPlacement pl) (hplEx : PanicHookExtraPlacement pl)
     (hctx : ctx ⊢ SpqrErrorFmtCodeCtx pl) (hctxEx : ctx ⊢ PanicHookExtraCtx pl)
     (hb : nonParamBucket err = 0) :
     AbiCallOk onExit (pl.atomAddr spqrErrorFmtAtom.id) ctx
       (bfmtArgSpec vt (448 + vt.stackNeed) 71 (SpqrErrorOwn selfPtr dq err)
         selfPtr fmtPtr dataPtr rem) := by
-  have hcode : ctx ⊢ CodeAtomLoaded spqrErrorFmtAtom pl :=
-    Entails.trans hctx (by unfold SpqrErrorFmtCodeCtx; sep_cancel)
-  have hjt : ctx ⊢ RODataAtomLoaded spqrErrorFmtJtAtom pl :=
-    Entails.trans hctx (by unfold SpqrErrorFmtCodeCtx; sep_cancel)
-  have hstk_80 : 80 ≤ 448 + vt.stackNeed := by omega
-  apply AbiCallOk.of_exact_stack; intro rb hsp; dsimp only [bfmtArgSpec]
-  conv => arg 3; dsimp only [SpqrErrorOwn]
-  refine reaches_pure_4th fun ⟨hx0, hx1⟩ => ?_; subst hx0 hx1
-  refine reaches_pull_exists_4 fun bs => ?_; rw [sepConj_assoc]
-  refine reaches_pull_pure_4 fun ⟨hself24, hm⟩ => ?_
-  have hlen24 : bs.length = 24 := hm.1; have htag0 : bs[0]? = some (spqrErrorTag err) := hm.2.1
-  have hbs_cons : bs = spqrErrorTag err :: bs.drop 1 := by
-    rcases bs with _ | ⟨b0, tl⟩ <;> simp at hlen24 htag0; subst htag0; rfl
-  sym_stack_alloc 80
-  cases err with
-  | stateDecode => bfmt_err_ws_arm 0x28#64 lanon_ee2a7c9dd87421076c4efda6f1cccc03_347Atom ven_err_44
-  | notImplemented => bfmt_err_ws_arm 0x1d8#64 lanon_ee2a7c9dd87421076c4efda6f1cccc03_348Atom ven_err_1f4
-  | msgDecode => bfmt_err_ws_arm 0x158#64 lanon_ee2a7c9dd87421076c4efda6f1cccc03_349Atom ven_err_174
-  | macVerifyFailed => bfmt_err_ws_arm 0x198#64 lanon_ee2a7c9dd87421076c4efda6f1cccc03_350Atom ven_err_1b4
-  | versionMismatch => bfmt_err_ws_arm 0x1b8#64 lanon_ee2a7c9dd87421076c4efda6f1cccc03_354Atom ven_err_1d4
-  | minimumVersion => bfmt_err_ws_arm 0x2e8#64 lanon_ee2a7c9dd87421076c4efda6f1cccc03_355Atom ven_err_304
-  | erroneousDataReceived => bfmt_err_ws_arm 0xf0#64 lanon_ee2a7c9dd87421076c4efda6f1cccc03_359Atom ven_err_10c
-  | chainNotAvailable => bfmt_err_ws_arm 0x178#64 lanon_ee2a7c9dd87421076c4efda6f1cccc03_362Atom ven_err_194
-  | _ => cases hb
+  have hsplit : (err = .stateDecode ∨ err = .notImplemented ∨ err = .msgDecode ∨
+      err = .macVerifyFailed) ∨ (err = .versionMismatch ∨ err = .minimumVersion ∨
+      err = .erroneousDataReceived ∨ err = .chainNotAvailable) := by
+    cases err <;> first
+      | exact Or.inl (Or.inl rfl) | exact Or.inl (Or.inr (Or.inl rfl))
+      | exact Or.inl (Or.inr (Or.inr (Or.inl rfl))) | exact Or.inl (Or.inr (Or.inr (Or.inr rfl)))
+      | exact Or.inr (Or.inl rfl) | exact Or.inr (Or.inr (Or.inl rfl))
+      | exact Or.inr (Or.inr (Or.inr (Or.inl rfl))) | exact Or.inr (Or.inr (Or.inr (Or.inr rfl)))
+      | cases hb
+  rcases hsplit with hlo | hhi
+  · bfmt_err_preamble
+    rcases hlo with rfl | rfl | rfl | rfl
+    · bfmt_err_ws_arm 0x28#64 lanon_ee2a7c9dd87421076c4efda6f1cccc03_347Atom ven_err_44
+    · bfmt_err_ws_arm 0x1d8#64 lanon_ee2a7c9dd87421076c4efda6f1cccc03_348Atom ven_err_1f4
+    · bfmt_err_ws_arm 0x158#64 lanon_ee2a7c9dd87421076c4efda6f1cccc03_349Atom ven_err_174
+    · bfmt_err_ws_arm 0x198#64 lanon_ee2a7c9dd87421076c4efda6f1cccc03_350Atom ven_err_1b4
+  · exact bfmt_spqr_error_0_hi vt selfPtr fmtPtr dataPtr dq err rem hrem hfmtAl hfmt24 hpl hplEx hctx hctxEx hhi
 
 end LibsignalBinary.Proofs.Cli.LinkExtProtocol3b1

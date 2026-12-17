@@ -19,8 +19,7 @@ import LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsMulMath
 /-!
 # Verification of `mul_base_clamped` & `Scalar * BasepointTable` (`EdwardsMulBaseWrappers`)
 
-Proves `0-sorry` `AbiCallOk` contracts (`LibsignalBinary`)
-for:
+Proves `0-sorry` `AbiCallOk` contracts (`LibsignalBinary`) for:
 1. `EdwardsPoint::mul_base_clamped` (`edwards_mul_base_clamped_atom_ok`)
 2. `<&Scalar as Mul<&EdwardsBasepointTable>>::mul` (`edwards_scalar_mul_basepoint_table_atom_ok`)
 -/
@@ -32,16 +31,10 @@ public section
 namespace LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsMulBaseWrappers
 
 open Arm64.Process (ProcessOutcome)
-open AtomSep (
-  SepProp SepPersistent Dfrac AbiCallOk Reaches ptsTo
-)
+open AtomSep (SepProp SepPersistent Dfrac AbiCallOk Reaches ptsTo)
 open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
-open VerifiedLibraries.Common (
-  EdPoint clampScalarBytes
-)
-open LibsignalBinary.Proofs.Crypto.Curve25519.Field51Base (
-  Fe51 fe51MulSym
-)
+open VerifiedLibraries.Common (EdPoint clampScalarBytes)
+open LibsignalBinary.Proofs.Crypto.Curve25519.Field51Base (Fe51 fe51MulSym)
 open LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsDefs (
   Ed51Point Proj51Point AffineNiels51 edwardsMulBaseClampedSpec
 )
@@ -53,16 +46,11 @@ open LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsModelsDefs (
   edwardsBasepointTableMulBaseSym ed25519BasepointTableInnerSym
 )
 open LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsMulMath (
-  bv8_forall_256 clampScalarBytes_props
+  bv8_forall_256 clampScalarBytes_props reaches_bind_regs
 )
-open LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsMulPow2 (
-  mulByPow2CallOffsets
-)
-open LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsMulBaseLoop (
-  mulBaseCallOffsets
-)
+open LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsMulPow2 (mulByPow2CallOffsets)
 open LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsMulBase (
-  edwards_basepoint_table_mul_base_atom_ok
+  mulBaseCallOffsets edwards_basepoint_table_mul_base_atom_ok
 )
 open LibsignalBinary.Generated.Crypto (
   rNvMsm_NtCsk1SDsd9Puwl_16curve25519_dalek6scalarNtB5_6Scalar11as_radix_16Atom
@@ -74,13 +62,6 @@ open LibsignalBinary.Generated.Crypto (
   rNvNtNtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial3u649constants40ED25519_BASEPOINT_TABLE_INNER_DOC_HIDDENAtom
   lanon_77ec82538d828664b8f09b792e1c0ea0_0Atom
 )
-
-private theorem reaches_bind_regs {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
-    {C R : SepProp} {rbExp : AtomSep.MachineRegs} {post : BitVec 64 → SepProp}
-    (h : ∀ rbMid : AtomSep.MachineRegs, rbMid = rbExp →
-      Reaches onExit pc (C ∗ AtomSep.regsOwn rbMid ∗ R) post) :
-    Reaches onExit pc (C ∗ AtomSep.regsOwn rbExp ∗ R) post :=
-  h rbExp rfl
 
 private theorem ptsTo_32_ends (ptr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8))
     (hlen : bs.length = 32) :
@@ -96,8 +77,7 @@ private theorem ptsTo_32_ends (ptr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 
   have hm_len : ((bs.drop 1).take 30).length = 30 := by simp [hlen]
   conv => lhs; rw [hdecomp]
   rw [AtomSep.ptsTo_append (by simp [hlen]), AtomSep.ptsTo_append (by simp [hlen]), hm_len]
-  simp only [List.length_singleton, BitVec.add_assoc]
-  rfl
+  simp only [List.length_singleton, BitVec.add_assoc]; rfl
 
 private theorem ptsTo_clampScalarBytes_ends (ptr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8))
     (hlen : bs.length = 32) :
@@ -109,15 +89,20 @@ private theorem ptsTo_clampScalarBytes_ends (ptr : BitVec 64) (dq : Dfrac) (bs :
   have hm_len : ((bs.drop 1).take 30).length = 30 := by simp [hlen]
   rw [List.append_assoc, AtomSep.ptsTo_append (by simp [hlen]),
       AtomSep.ptsTo_append (by simp [hlen]), hm_len]
-  simp only [List.length_singleton, BitVec.add_assoc]
-  rfl
+  simp only [List.length_singleton, BitVec.add_assoc]; rfl
 
-private theorem bv8_forall_all {P : BitVec 8 → Prop} [DecidablePred P]
-    (h : ∀ (hi : Fin 16) (lo : Fin 16), P (BitVec.ofNat 8 (hi.val * 16 + lo.val))) :
-    ∀ b : BitVec 8, P b :=
-  bv8_forall_256 P h
+private theorem clamp_b0_eq : ∀ (x : BitVec 8),
+    BitVec.truncate 8 (BitVec.zeroExtend 64 (BitVec.truncate 32
+      (BitVec.zeroExtend 64 x &&& 1065151889656#64))) = x &&& 0xf8#8 :=
+  bv8_forall_256 _ (by decide)
 
-set_option maxHeartbeats 400000 in
+private theorem clamp_b31_eq : ∀ (x : BitVec 8),
+    BitVec.truncate 8 (BitVec.zeroExtend 64 (BitVec.truncate 32
+      (BitVec.zeroExtend 64 (BitVec.truncate 32 64#64) &&& ~~~BitVec.ofNat 64 (Nat.shiftLeft 1 6 - 1) |||
+       BitVec.zeroExtend 64 x &&& BitVec.ofNat 64 (Nat.shiftLeft 1 6 - 1)))) =
+      ((x &&& 0x7f#8) ||| 0x40#8) :=
+  bv8_forall_256 _ (by decide)
+
 /-- `AbiCallOk` contract for `EdwardsPoint::mul_base_clamped`. -/
 theorem edwards_mul_base_clamped_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
@@ -165,8 +150,7 @@ theorem edwards_mul_base_clamped_atom_ok {onExit : ProcessOutcome → Prop} {pl 
       AbiCallOk onExit (pl.symAddr fe51MulSym) ctx (fe51MulSpec dst pA pB dA dB a b)) :
     AbiCallOk onExit
       (pl.atomAddr rNvMss_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsNtB5_12EdwardsPoint16mul_base_clampedAtom.id)
-      ctx
-      (edwardsMulBaseClampedSpec outPtr scalarPtr bs) := by
+      ctx (edwardsMulBaseClampedSpec outPtr scalarPtr bs) := by
   have hmul_base_site : ∀ sBytes,
       AbiCallOk onExit
         (pl.callTarget rNvMss_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsNtB5_12EdwardsPoint16mul_base_clampedAtom.id
@@ -174,12 +158,11 @@ theorem edwards_mul_base_clamped_atom_ok {onExit : ProcessOutcome → Prop} {pl 
         ctx
         (edwardsBasepointTableMulBaseSpec
           (pl.atomAddr rNvNtNtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial3u649constants40ED25519_BASEPOINT_TABLE_INNER_DOC_HIDDENAtom.id)
-          outPtr scalarPtr .full sBytes) := by
-    intro sBytes
-    have hs : pl.symAddr "_RNvXsV_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsNtB5_21EdwardsBasepointTableNtNtB7_6traits14BasepointTable8mul_base" =
-        pl.atomAddr rNvXsV_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsNtB5_21EdwardsBasepointTableNtNtB7_6traits14BasepointTable8mul_baseAtom.id := by
-      simpa [edwardsBasepointTableMulBaseSym] using hsym_mul_base
-    simpa [LinkPlacement.callTarget, hven_clamped, LinkPlacement.targetBase, hs] using
+          outPtr scalarPtr .full sBytes) := fun sBytes => by
+    simpa [LinkPlacement.callTarget, hven_clamped, LinkPlacement.targetBase,
+           show pl.symAddr "_RNvXsV_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsNtB5_21EdwardsBasepointTableNtNtB7_6traits14BasepointTable8mul_base" =
+             pl.atomAddr rNvXsV_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsNtB5_21EdwardsBasepointTableNtNtB7_6traits14BasepointTable8mul_baseAtom.id
+             by simpa [edwardsBasepointTableMulBaseSym] using hsym_mul_base] using
       edwards_basepoint_table_mul_base_atom_ok outPtr scalarPtr .full sBytes
         hcode_mul_base hcode_radix16 hcode_pow2 hro_bp hro_one hBpTab
         hven_mul_base hven_pow2 hsym_pow2 haff_sel hadd_aff hdouble hmul
@@ -187,8 +170,7 @@ theorem edwards_mul_base_clamped_atom_ok {onExit : ProcessOutcome → Prop} {pl 
       pl.symAddr "_RNvNtNtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial3u649constants40ED25519_BASEPOINT_TABLE_INNER_DOC_HIDDEN" =
         pl.atomAddr rNvNtNtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial3u649constants40ED25519_BASEPOINT_TABLE_INNER_DOC_HIDDENAtom.id := by
     simpa [ed25519BasepointTableInnerSym] using hsym_bp
-  apply AbiCallOk.of_exact_stack
-  intro rb _hsp_al
+  apply AbiCallOk.of_exact_stack; intro rb _hsp_al
   dsimp only [edwardsMulBaseClampedSpec]
   sym_open_inv as ⟨hx8, hx0, hlen, hout_bnd, hscalar_bnd⟩
   obtain ⟨hcl_len, hcl_eq, hcl_lt⟩ := clampScalarBytes_props hlen
@@ -203,19 +185,9 @@ theorem edwards_mul_base_clamped_atom_ok {onExit : ProcessOutcome → Prop} {pl 
     (P' := ctx ∗ AtomSep.regsOwn rbMid ∗ AtomSep.StackBelow rb.sp 1696 ∗
            AtomSep.ptsToUninit outPtr 160 ∗ ptsTo scalarPtr .full (clampScalarBytes bs))
     ?_ (fun _ => AtomSep.Entails.rfl) ?_
-  · rw [ptsTo_clampScalarBytes_ends scalarPtr .full bs hlen]
-    have hb0_eq : ∀ (x : BitVec 8),
-        BitVec.truncate 8 (BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.zeroExtend 64 x &&& 1065151889656#64))) =
-          x &&& 0xf8#8 := by
-      refine bv8_forall_all ?_; decide
-    have hb31_eq : ∀ (x : BitVec 8),
-        BitVec.truncate 8 (BitVec.zeroExtend 64 (BitVec.truncate 32
-          (BitVec.zeroExtend 64 (BitVec.truncate 32 64#64) &&& ~~~BitVec.ofNat 64 (Nat.shiftLeft 1 6 - 1) |||
-           BitVec.zeroExtend 64 x &&& BitVec.ofNat 64 (Nat.shiftLeft 1 6 - 1)))) =
-          ((x &&& 0x7f#8) ||| 0x40#8) := by
-      refine bv8_forall_all ?_; decide
-    rw [congrArg (fun y => ptsTo scalarPtr .full [y]) (hb0_eq (bs.getD 0 0#8)),
-        congrArg (fun y => ptsTo (scalarPtr + 31#64) .full [y]) (hb31_eq (bs.getD 31 0#8))]
+  · rw [ptsTo_clampScalarBytes_ends scalarPtr .full bs hlen,
+        congrArg (fun y => ptsTo scalarPtr .full [y]) (clamp_b0_eq (bs.getD 0 0#8)),
+        congrArg (fun y => ptsTo (scalarPtr + 31#64) .full [y]) (clamp_b31_eq (bs.getD 31 0#8))]
     sep_perm
   · rw [hmid]; clear hmid
     sym_call (hmul_base_site (clampScalarBytes bs))
@@ -272,17 +244,15 @@ theorem edwards_scalar_mul_basepoint_table_atom_ok {onExit : ProcessOutcome → 
       AbiCallOk onExit
         (pl.callTarget rNvXsX_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsRNtNtB7_6scalar6ScalarINtNtNtCs2kXltWtc1W_4core3ops5arith3MulRNtB5_21EdwardsBasepointTableE3mulAtom.id
           0x0c (.sym "_RNvXsV_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsNtB5_21EdwardsBasepointTableNtNtB7_6traits14BasepointTable8mul_base" false))
-        ctx
-        (edwardsBasepointTableMulBaseSpec tableAddr outPtr scalarPtr dqScalar sBytes) := by
-    have hs : pl.symAddr "_RNvXsV_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsNtB5_21EdwardsBasepointTableNtNtB7_6traits14BasepointTable8mul_base" =
-        pl.atomAddr rNvXsV_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsNtB5_21EdwardsBasepointTableNtNtB7_6traits14BasepointTable8mul_baseAtom.id := by
-      simpa [edwardsBasepointTableMulBaseSym] using hsym_mul_base
-    simpa [LinkPlacement.callTarget, hven_shim, LinkPlacement.targetBase, hs] using
+        ctx (edwardsBasepointTableMulBaseSpec tableAddr outPtr scalarPtr dqScalar sBytes) := by
+    simpa [LinkPlacement.callTarget, hven_shim, LinkPlacement.targetBase,
+           show pl.symAddr "_RNvXsV_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsNtB5_21EdwardsBasepointTableNtNtB7_6traits14BasepointTable8mul_base" =
+             pl.atomAddr rNvXsV_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsNtB5_21EdwardsBasepointTableNtNtB7_6traits14BasepointTable8mul_baseAtom.id
+             by simpa [edwardsBasepointTableMulBaseSym] using hsym_mul_base] using
       edwards_basepoint_table_mul_base_atom_ok outPtr scalarPtr dqScalar sBytes
         hcode_mul_base hcode_radix16 hcode_pow2 hro_bp hro_one hBpTab
         hven_mul_base hven_pow2 hsym_pow2 haff_sel hadd_aff hdouble hmul
-  apply AbiCallOk.of_exact_stack
-  intro rb _hsp_al
+  apply AbiCallOk.of_exact_stack; intro rb _hsp_al
   dsimp only [edwardsScalarMulBasepointTableSpec]
   sym_open_inv as ⟨hx8, hx0, hx1, hs_len, hs_lt, hout_bnd, hscalar_bnd⟩
   have hrb : rb = { rb with x8 := outPtr, x0 := scalarPtr, x1 := tableAddr } := by

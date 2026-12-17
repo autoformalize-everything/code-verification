@@ -2090,18 +2090,18 @@ theorem fsReadEquiv_coins_entry {fs₁ fs₂ : FsState} {coins : List (BitVec 8)
   rw [h1, h2] at he; exact he.symm.trans h
 
 private theorem splitSlash_go_mem_no_slash (cs : List Char) :
-    ∀ (cur : List Char), '/' ∉ cur → ∀ s ∈ splitSlash.go cur cs, '/' ∉ s.toList := by
+    ∀ (cur : List Char), '/' ∉ cur → ∀ s ∈ AsmCore.splitSlash.go cur cs, '/' ∉ s.toList := by
   induction cs with
-  | nil => intro cur hcur s hs; unfold splitSlash.go at hs; rw [List.mem_singleton] at hs; subst hs; rw [String.toList_ofList]; exact fun hm => hcur (List.mem_reverse.mp hm)
+  | nil => intro cur hcur s hs; unfold AsmCore.splitSlash.go at hs; rw [List.mem_singleton] at hs; subst hs; rw [String.toList_ofList]; exact fun hm => hcur (List.mem_reverse.mp hm)
   | cons c rest ih =>
     intro cur hcur s hs
     by_cases hc : c = '/'
-    · subst hc; conv at hs => unfold splitSlash.go
+    · subst hc; conv at hs => unfold AsmCore.splitSlash.go
       rcases List.mem_cons.mp hs with rfl | hs'
       · rw [String.toList_ofList]; exact fun hm => hcur (List.mem_reverse.mp hm)
       · exact ih [] (by simp) s hs'
-    · have hstep : splitSlash.go cur (c :: rest) = splitSlash.go (c :: cur) rest := by
-        conv_lhs => unfold splitSlash.go
+    · have hstep : AsmCore.splitSlash.go cur (c :: rest) = AsmCore.splitSlash.go (c :: cur) rest := by
+        conv_lhs => unfold AsmCore.splitSlash.go
         split
         · contradiction
         · rename_i heq'; exact absurd (List.cons.inj heq').1 hc
@@ -2143,55 +2143,69 @@ private theorem isPublicPath_false_iff_head_ne {p : String} :
 
 private theorem walk_fsReadEquiv {e₁ e₂ : FsPath → Option FsEntry} (heq : EntriesReadEquiv e₁ e₂) (xs : List String) :
     ∀ (cur : List String), (∀ s ∈ cur, s ≠ "" ∧ s ≠ "." ∧ '/' ∉ s.toList) →
-      (∀ s ∈ xs, s ≠ "" ∧ '/' ∉ s.toList) → (cur ++ xs.filter (· != ".")).head? ≠ some "public" →
-      ancestorWalkErrno?.walk { entries := e₁ } cur xs = none →
-      ancestorWalkErrno?.walk { entries := e₂ } cur xs = none := by
+      (∀ s ∈ xs, s ≠ "" ∧ s ≠ ".." ∧ '/' ∉ s.toList) → (cur ++ xs.filter (· != ".")).head? ≠ some "public" →
+      AsmCore.ancestorWalkErrno?.walk { entries := e₁ } cur xs = none →
+      AsmCore.ancestorWalkErrno?.walk { entries := e₂ } cur xs = none := by
   induction xs with
   | nil => intro _ _ _ _ _; rfl
   | cons seg rest ih =>
     intro cur hcur hxs hpub hwalk
-    obtain ⟨hseg_ne, hseg_ns⟩ := hxs seg (List.mem_cons_self ..)
-    unfold ancestorWalkErrno?.walk at hwalk ⊢; split at hwalk
+    obtain ⟨hseg_ne, hseg_ndd, hseg_ns⟩ := hxs seg (List.mem_cons_self ..)
+    unfold AsmCore.ancestorWalkErrno?.walk at hwalk ⊢; split at hwalk
     · cases hwalk
     · next hlen =>
       simp only [hlen, ↓reduceIte]
-      set cur' := if seg == "." then cur else cur ++ [seg]
-      have hcur' : ∀ s ∈ cur', s ≠ "" ∧ s ≠ "." ∧ '/' ∉ s.toList := by
-        intro s hs; by_cases hd : seg = "."
-        · simp only [cur', hd, beq_self_eq_true, ↓reduceIte] at hs; exact hcur s hs
-        · simp only [cur', beq_iff_eq, hd, ↓reduceIte, List.mem_append, List.mem_singleton] at hs
+      by_cases hd : seg = "."
+      · simp only [hd, beq_self_eq_true, ↓reduceIte] at hwalk ⊢
+        have hcat_eq : cur ++ rest.filter (· != ".") = cur ++ ("." :: rest).filter (· != ".") := by simp
+        exact ih cur hcur (fun s hs => hxs s (List.mem_cons_of_mem _ hs)) (hcat_eq.symm ▸ (hd ▸ hpub)) hwalk
+      · have hd_f : (seg == ".") = false := beq_eq_false_iff_ne.mpr hd
+        have hdd_f : (seg == "..") = false := beq_eq_false_iff_ne.mpr hseg_ndd
+        simp only [hd_f, hdd_f, Bool.false_eq_true, ↓reduceIte] at hwalk ⊢
+        set cur' := cur ++ [seg]
+        have hcur' : ∀ s ∈ cur', s ≠ "" ∧ s ≠ "." ∧ '/' ∉ s.toList := by
+          intro s hs
+          simp only [cur', List.mem_append, List.mem_singleton] at hs
           exact hs.elim (hcur s) (fun h => h ▸ ⟨hseg_ne, hd, hseg_ns⟩)
-      have hcat_eq : cur' ++ rest.filter (· != ".") = cur ++ (seg :: rest).filter (· != ".") := by
-        by_cases hd : seg = "." <;> simp [cur', hd, List.append_assoc]
-      have hpub' : cur'.head? ≠ some "public" := head_ne_public_of_prefix (by rw [← hcat_eq]; exact List.prefix_append _ _) hpub
-      obtain ⟨pStr, hpStr⟩ := exists_string_normalizePath cur' hcur'
-      have hnp : isPublicPath pStr = false := isPublicPath_false_iff_head_ne.mpr (hpStr.symm ▸ hpub')
-      have hdir1 : ({ entries := e₁ } : FsState).getEntry cur' = some .dir := by
-        cases hget : ({ entries := e₁ } : FsState).getEntry cur' with
-        | none => simp [hget] at hwalk
-        | some ent => cases ent with | file _ => simp [hget] at hwalk | dir => rfl
-      have hdir2 : ({ entries := e₂ } : FsState).getEntry cur' = some .dir := by
-        have h2 := (entriesReadEquiv_files_props heq hnp).2.1 (show ({ entries := e₁ } : FsState).files pStr = some .dir by unfold FsState.files; rwa [hpStr])
-        unfold FsState.files at h2; rwa [hpStr] at h2
-      rw [hdir2]
-      exact ih cur' hcur' (fun s hs => hxs s (List.mem_cons_of_mem _ hs)) (hcat_eq.symm ▸ hpub) (by simpa [hdir1] using hwalk)
+        have hcat_eq : cur' ++ rest.filter (· != ".") = cur ++ (seg :: rest).filter (· != ".") := by
+          simp [cur', hd, List.append_assoc]
+        have hpub' : cur'.head? ≠ some "public" := head_ne_public_of_prefix (by rw [← hcat_eq]; exact List.prefix_append _ _) hpub
+        obtain ⟨pStr, hpStr⟩ := exists_string_normalizePath cur' hcur'
+        have hnp : isPublicPath pStr = false := isPublicPath_false_iff_head_ne.mpr (hpStr.symm ▸ hpub')
+        have hdir1 : ({ entries := e₁ } : FsState).getEntry cur' = some .dir := by
+          cases hget : ({ entries := e₁ } : FsState).getEntry cur' with
+          | none => simp [hget] at hwalk
+          | some ent => cases ent with | file _ => simp [hget] at hwalk | dir => rfl
+        have hdir2 : ({ entries := e₂ } : FsState).getEntry cur' = some .dir := by
+          have h2 := (entriesReadEquiv_files_props heq hnp).2.1 (show ({ entries := e₁ } : FsState).files pStr = some .dir by unfold FsState.files; rwa [hpStr])
+          unfold FsState.files at h2; rwa [hpStr] at h2
+        change (match ({ entries := e₂ } : FsState).getEntry cur' with
+          | some .dir => AsmCore.ancestorWalkErrno?.walk { entries := e₂ } cur' rest
+          | some (.file _) => some ENOTDIR | none => some ENOENT) = none
+        rw [hdir2]
+        exact ih cur' hcur' (fun s hs => hxs s (List.mem_cons_of_mem _ hs)) (hcat_eq.symm ▸ hpub) (by simpa [hdir1] using hwalk)
 
 private theorem ancestorWalkErrno_fsReadEquiv {e₁ e₂ : FsPath → Option FsEntry}
-    (heq : EntriesReadEquiv e₁ e₂) {rawPath : String} (hnp : isPublicPath rawPath = false) :
+    (heq : EntriesReadEquiv e₁ e₂) {rawPath : String} (hnp : isPublicPath rawPath = false)
+    (hndd : hasDotDot rawPath = false) :
     ancestorWalkErrno? { entries := e₁ } rawPath = none ↔ ancestorWalkErrno? { entries := e₂ } rawPath = none := by
   have himp : ∀ {a b : FsPath → Option FsEntry}, EntriesReadEquiv a b →
       ancestorWalkErrno? { entries := a } rawPath = none → ancestorWalkErrno? { entries := b } rawPath = none := by
     intro a b hab h1; unfold ancestorWalkErrno? at h1 ⊢; dsimp only at h1 ⊢
     set segs := (splitSlash rawPath).filter (!·.isEmpty)
-    have hsegs_mem : ∀ s ∈ segs, s ≠ "" ∧ '/' ∉ s.toList := fun s hs => by
-      rw [List.mem_filter] at hs; exact ⟨fun h => by subst h; simp at hs, splitSlash_go_mem_no_slash rawPath.toList [] (by simp) s hs.1⟩
+    have hndd_mem : ".." ∉ splitSlash rawPath := by
+      unfold hasDotDot at hndd; simpa using hndd
+    have hsegs_mem : ∀ s ∈ segs, s ≠ "" ∧ s ≠ ".." ∧ '/' ∉ s.toList := fun s hs => by
+      rw [List.mem_filter] at hs
+      exact ⟨fun h => by subst h; simp at hs, fun h => hndd_mem (h ▸ hs.1),
+        splitSlash_go_mem_no_slash rawPath.toList [] (by simp) s hs.1⟩
     have hfilt_pref : (segs.dropLast).filter (· != ".") <+: normalizePath rawPath := by
       have hnorm_eq : normalizePath rawPath = segs.filter (· != ".") := by
         unfold normalizePath; simp only [segs, List.filter_filter]; congr 1; funext s; exact Bool.and_comm _ _
       rw [hnorm_eq]; exact (List.dropLast_prefix segs).filter _
     have hpub_drop : ([] ++ (segs.dropLast).filter (· != ".")).head? ≠ some "public" :=
       head_ne_public_of_prefix (by simpa using hfilt_pref) (isPublicPath_false_iff_head_ne.mp hnp)
-    cases hw : ancestorWalkErrno?.walk { entries := a } [] segs.dropLast with
+    cases hw : AsmCore.ancestorWalkErrno?.walk { entries := a } [] segs.dropLast with
     | some _ => simp [hw] at h1
     | none =>
       rw [walk_fsReadEquiv hab segs.dropLast [] (by simp) (fun s hs => hsegs_mem s (List.dropLast_prefix segs |>.subset hs)) hpub_drop hw]
@@ -2224,8 +2238,13 @@ private theorem dirValidRead_dirGetOpt_fsReadEquiv {e₁ e₂ : FsPath → Optio
   unfold DirValidRead dirGetOpt; cases dirLookup ch nameBytes with
   | some _ => exact ⟨Iff.rfl, rfl⟩
   | none =>
-    have hp := entriesReadEquiv_props heq hnp.1 hnp.2; have hw := ancestorWalkErrno_fsReadEquiv heq hnp.1
-    exact ⟨by simp only [hp.1, hw], hp.2.2⟩
+    have hp := entriesReadEquiv_props heq hnp.1 hnp.2
+    refine ⟨?_, hp.2.2⟩
+    constructor
+    · rintro ⟨a1, a2, a3, a4, a5, a6⟩
+      exact ⟨a1, a2, a3, a4, hp.1.mp a5, (ancestorWalkErrno_fsReadEquiv heq hnp.1 a4.2.2.1).mp a6⟩
+    · rintro ⟨a1, a2, a3, a4, a5, a6⟩
+      exact ⟨a1, a2, a3, a4, hp.1.mpr a5, (ancestorWalkErrno_fsReadEquiv heq hnp.1 a4.2.2.1).mpr a6⟩
 
 private theorem ext_dirValidRead_dirGetOpt_fsReadEquiv {e₁ e₂ : FsPath → Option FsEntry}
     (heq : EntriesReadEquiv e₁ e₂) {dirBytes nameBytes : List (BitVec 8)} (ch : DirChanges)
@@ -2237,9 +2256,15 @@ private theorem ext_dirValidRead_dirGetOpt_fsReadEquiv {e₁ e₂ : FsPath → O
   cases ExtDepsStoresLayout.dirLookup ch nameBytes with
   | some _ => exact ⟨Iff.rfl, rfl⟩
   | none =>
-    have hp := entriesReadEquiv_props heq hnp.1 hnp.2; have hw := ancestorWalkErrno_fsReadEquiv heq hnp.1
+    have hp := entriesReadEquiv_props heq hnp.1 hnp.2
     have hde : ExtDepsStoresLayout.dirEffectivePath dirBytes nameBytes = dirEffectivePath dirBytes nameBytes := rfl
-    exact ⟨by simp only [hde, hp.1, hw], by simp only [hde]; exact hp.2.2⟩
+    refine ⟨?_, by simp only [hde]; exact hp.2.2⟩
+    simp only [hde]
+    constructor
+    · rintro ⟨a1, a2, a3, a4, a5, a6⟩
+      exact ⟨a1, a2, a3, a4, hp.1.mp a5, (ancestorWalkErrno_fsReadEquiv heq hnp.1 a4.2.2.1).mp a6⟩
+    · rintro ⟨a1, a2, a3, a4, a5, a6⟩
+      exact ⟨a1, a2, a3, a4, hp.1.mpr a5, (ancestorWalkErrno_fsReadEquiv heq hnp.1 a4.2.2.1).mpr a6⟩
 
 private theorem isPublicPath_static_root :
     (isPublicPath (cStringOfBytes (dirEffectivePath [] addressFileBytes)) = false ∧ normalizePath (cStringOfBytes (dirEffectivePath [] addressFileBytes)) ≠ []) ∧
@@ -2314,8 +2339,14 @@ private theorem bundle_fsReadEquiv {e₁ e₂ : FsPath → Option FsEntry} (heq 
         normalizePath (cStringOfBytes (pathBytes (bytesOfString bundleDir) nm)) ≠ [] := by
       rw [cStringOfBytes_pathBytes, show cStringOfBytes (bytesOfString bundleDir) = "bundle" by decide]
       exact isPublicPath_dir_slash validComp_storeDirs.2.2.2.2.2.2 (by decide) _
-    have hp := entriesReadEquiv_props heq hnp.1 hnp.2; have hw := ancestorWalkErrno_fsReadEquiv heq hnp.1
-    exact ⟨by unfold BundleFileValidRead; simp only [hp.1, hw], by unfold bundleReadFileOpt; exact hp.2.2⟩
+    have hp := entriesReadEquiv_props heq hnp.1 hnp.2
+    refine ⟨?_, by unfold bundleReadFileOpt; exact hp.2.2⟩
+    unfold BundleFileValidRead
+    constructor
+    · rintro ⟨a1, a2, a3, a4, a5, a6⟩
+      exact ⟨a1, a2, a3, a4, hp.1.mp a5, (ancestorWalkErrno_fsReadEquiv heq hnp.1 a4.2.2.1).mp a6⟩
+    · rintro ⟨a1, a2, a3, a4, a5, a6⟩
+      exact ⟨a1, a2, a3, a4, hp.1.mpr a5, (ancestorWalkErrno_fsReadEquiv heq hnp.1 a4.2.2.1).mpr a6⟩
   exact ⟨by unfold BundleAllValidRead; simp only [(hfile idKeyFileBytes).1, (hfile regIdFileBytes).1, (hfile spkFileBytes).1, (hfile kpkFileBytes).1, (hfile opkFileBytes).1],
          fun rDev => by unfold readBundleData?; simp only [(hfile idKeyFileBytes).2, (hfile regIdFileBytes).2, (hfile spkFileBytes).2, (hfile kpkFileBytes).2, (hfile opkFileBytes).2]⟩
 
@@ -2478,7 +2509,7 @@ private theorem commitDir_fsReadEquiv {dirBytes : List (BitVec 8)} {dirStr : Str
     have hnp := isPublicPath_storeDir_eff hne hstr hcomp hnePub k
     have h1' : CommitEntryValid e₂ dirBytes k v := by
       unfold CommitEntryValid at h1 ⊢; obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9⟩ := h1
-      exact ⟨a1, a2, a3, a4, a5, a6, a7, (entriesReadEquiv_props heq hnp.1 hnp.2).1.mp a8, (ancestorWalkErrno_fsReadEquiv heq hnp.1).mp a9⟩
+      exact ⟨a1, a2, a3, a4, a5, a6, a7, (entriesReadEquiv_props heq hnp.1 hnp.2).1.mp a8, (ancestorWalkErrno_fsReadEquiv heq hnp.1 a7.2.2.1).mp a9⟩
     obtain ⟨heq', hpub_step⟩ := entriesReadEquiv_update_nonPub heq (isPublicPath_false_iff_head_ne.mp hnp.1) v
     obtain ⟨hrest', heq_fin, hpub_rest⟩ := ih heq' hrest
     exact ⟨⟨h1', hrest'⟩, heq_fin, fun p hp => ⟨(hpub_rest p hp).1.trans (hpub_step p hp).1, (hpub_rest p hp).2.trans (hpub_step p hp).2⟩⟩

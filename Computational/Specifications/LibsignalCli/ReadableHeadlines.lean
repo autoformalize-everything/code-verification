@@ -24,7 +24,11 @@ Top-level computational security statements proved for the pinned `libsignal-cli
    `CliProcessWellBehaved`.
 2. **Theorem 2b (`CliSecureRandomOracleHkdf`):** shared random-oracle HKDF instantiation
    (`DEV-CLI16`, under `ramWireMax`), expanding the PQXDH term into XEdDSA, Kyber-1024, X25519,
-   handshake KEM decapsulation failure, and `ε_ro`.
+   handshake KEM decapsulation failure, and `ε_ro`. Subject to the fixed-SHA-256 auxiliary-input
+   ROM caveat (`DEV-CLI16`, matching `ConcreteBenchmark.lean`): against non-uniform advice
+   `D ≥ 768` bits for fixed concrete SHA-256, an adversary can hardcode `hkdfDerive96 []`; read
+   Theorem 2b (`CliSecureRandomOracleHkdf`) in an idealized black-box ROM or use
+   `CliSecureStandardModel` for a ROM-free standard-model guarantee.
 
 Concrete `T_A = 2 ^ 64` benchmark corollaries live in
 `Computational/Specifications/LibsignalCli/ConcreteBenchmark.lean`.
@@ -90,7 +94,11 @@ def CliSecureStandardModel (bytes : List (BitVec 8)) : Prop :=
 /-- **Theorem 2b (shared random-oracle HKDF binary security, `DEV-CLI16`).** Under the wire-length
 cap `ramWireMax` and a shared-RO soundness witness `ε_ro`, expands the PQXDH term into XEdDSA,
 Kyber-1024, and X25519 insecurities plus `ε_ro`, with both active Kyber decapsulation-failure terms
-(handshake reduction at `d.b_ki.q_on` and CLI-to-model coupling at `d.queries.b.q_on`). -/
+(handshake reduction at `d.b_ki.q_on` and CLI-to-model coupling at `d.queries.b.q_on`). Subject to
+the fixed-SHA-256 auxiliary-input ROM caveat (`DEV-CLI16`, matching `ConcreteBenchmark.lean`):
+against non-uniform advice `D ≥ 768` bits for fixed concrete SHA-256, an adversary can hardcode
+`hkdfDerive96 []`; read Theorem 2b (`CliSecureRandomOracleHkdf`) in an idealized black-box ROM or
+use `CliSecureStandardModel` for a ROM-free standard-model guarantee. -/
 def CliSecureRandomOracleHkdf (bytes : List (BitVec 8)) : Prop :=
   ∃ elf, ElfImage.parse bytes = .ok elf ∧
     CliProcessWellBehaved elf ∧

@@ -10,8 +10,8 @@ limitations under the License.
 module
 
 public import Computational.Proofs.SpecLemmas.Session.ACD19.Ratchet.LibsignalRefinesCDefs
-public import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.Defs
-import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.Assembly
+public import LibsignalBinary.UntrustedSpecs.SpqrV1.SyncSendDefs
+import LibsignalBinary.UntrustedSpecs.SpqrV1.SyncSendTotal
 
 /-!
 # SPQR V1 Bounded Send Totality
@@ -26,6 +26,7 @@ namespace CryptoVerification.SpqrV1Sync.SendTotal
 
 open CryptoVerification.LibsignalSpqrV1
 open CryptoGames.LibsignalSession (ShaCompress)
+open LibsignalBinary.UntrustedSpecs.SpqrV1.SyncSendTotal (topStmts sendCorrectQ_of)
 
 theorem spqrV1SessionB_sendCorrectQ_of (F : ShaCompress) (K : MlKem) (h : TopStmts F K)
     (hK : Encaps1Total K) (q : ℕ) (hq : q < 2 ^ 32) :

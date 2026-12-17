@@ -29,8 +29,7 @@ open _root_.SignalPqxdh.Costed (pqAtomicOps pqSigAndDdhIface)
 open Computational.Proofs.WordRAM.Compile.Interface (AnsPred)
 open Computational.Proofs.WordRAM.Compile.MacroWord.Ser (sEnc)
 open Computational.Proofs.WordRAM.Compile.NatRange (OpHooks)
-open Computational.Proofs.WordRAM.Compile.AutoCompileMiscArm
-  (keyInd_stepSOKH keyInd_armGlueH keyInd_pqResid1H)
+open Computational.Proofs.WordRAM.Compile.AutoCompileMiscArm (keyInd_stepSOKH keyInd_armGlueH)
 open Computational.Proofs.SignalPqxdh.Delta.KindSplit.KeyInd1KeyKindProgsH
   (sigKeyInd1KeyKindAtomicProgH)
 
@@ -45,9 +44,5 @@ abbrev sig_stepSOKH (H : OpHooks pqAtomicOps) (hH : H.Sound sEnc) (S : Setup) (b
 
 /-- **Glue for one arm.** -/
 abbrev sig_armGlueH := keyInd_armGlueH (w := w) (A := A)
-
-/-- **`PqResid1W` for the sig reduction.** -/
-abbrev sig_pqResid1H (H : OpHooks pqAtomicOps) (hH : H.Sound sEnc) (S : Setup) (b : QueryBudget) :=
-  keyInd_pqResid1H (w := w) (A := A) (sigRH S b) H hH
 
 end Computational.Proofs.WordRAM.Compile.SigResid1SH

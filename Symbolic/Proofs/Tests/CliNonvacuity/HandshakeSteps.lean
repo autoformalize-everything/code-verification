@@ -11,27 +11,13 @@ module
 
 public import Symbolic.Proofs.Tests.CliNonvacuity.HandshakeModel -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Tests.Nonvacuity -- proof-setup: allow-public-import
-import DY.ALaCarte.Basic
-import DY.Bytes.Basic
-import DY.Trace.Basic
-import DY.Trace.Monad
-import DY.Trace.Manipulation
-import DY.Trace.BaseAttackerKnowledge
-import DY.Actions.Network
-import DY.Actions.PersistentLocalState
-import DY.Actions.PersistentGlobalState
-import DY.Actions.ProtocolEvent
-import DY.Actions.Random
-import Init.Data.Repr
-import Init.Data.String.Defs
 import Symbolic.Proofs.Swarm.COMPOSED.CompTrace
 import Symbolic.Proofs.Swarm.CREF.Cli.Slots.SendRetBridge
-import DyLeanLemmas.DY.ALaCarte.Basic
+import Symbolic.Proofs.Swarm.CREF.TR.PQModelRunNil
 import DyLeanLemmas.DY.Bytes.Basic
 import DyLeanLemmas.DY.Trace.Basic
 import DyLeanLemmas.DY.Trace.Monad
 import DyLeanLemmas.DY.Trace.Manipulation
-import DyLeanLemmas.DY.Trace.BaseAttackerKnowledge
 import DyLeanLemmas.DY.Actions.Network
 import DyLeanLemmas.DY.Actions.PersistentLocalState
 import DyLeanLemmas.DY.Actions.PersistentGlobalState
@@ -56,7 +42,7 @@ open DY.Libsignal.Composed.Refinement (aliceDraws newIndices rngEntry)
 open DY.ReachabilityConfig (HasStep)
 open Symbolic.Swarm.COMPOSED.CompTrace (at?_append_of_lt at?_le_some eventLogged_append_other_iff
   mkRand_inj)
-open Symbolic.Swarm.CREF (b1_setupTr1 b1_setupTr2 b1_setupTr3 b1_setupTr4 b1_setupTr5)
+open Symbolic.Swarm.CREF (b1_setupTr1 b1_setupTr2 b1_setupTr3 b1_setupTr4 b1_setupTr5 b1_EvE b1_StE b1_NetE b1_RndE)
 
 set_option maxRecDepth 200000
 unseal DY.Bytes
@@ -70,11 +56,9 @@ open DY.Libsignal.TripleRatchet
 open DY.Libsignal.Composed (reachability bobStart)
 open scoped DY.Libsignal.Composed
 open DY.Libsignal.Composed.Refinement
-  (ProtocolSetup OpaqueSymbolSemantics Ghost GhostAndSemMatchSetup Step stepIn VisEntry
-   pubBytes kyberDecapsBytes clamp
+  (OpaqueSymbolSemantics Ghost GhostAndSemMatchSetup Step stepIn VisEntry pubBytes kyberDecapsBytes clamp
    aliceVis bobVis bobOpkPk encDraws encSendEntry sessionHasDecrypted pendingPreKey lastSent stepView
-   newRandoms exposures setupTrace runSteps runTrace randTerm
-   GhostWF StepsWF ModelRunWF)
+   newRandoms exposures setupTrace runSteps runTrace randTerm GhostWF StepsWF ModelRunWF)
 open DY.Libsignal.Composed.Refinement.Cli (aliceUuid bobUuid serializeAddresses)
 open CryptoVerification.E2E (pqxdhSessionParams)
 open Symbolic.Swarm.CREF (compSemOf b1_setupTrace_eq b1_setupRandomsAt_eq)
@@ -85,18 +69,13 @@ open Symbolic.Proofs.Tests.Nonvacuity
   (keySetupTrace_eq tHandshakeNoOpk honestHandshakeWithoutOpkTrace_eq honestHandshakeWithOpkTrace_eq)
 open Symbolic.Proofs.Tests.Shared.Composed.HonestSession
   (ikA ikB spkB pqskB dhsA o1 keys1 stA0 coins0 key0 m0 pqm0 bh1 kh1 mh1 stB00 seedB0 seedB0_eq recv8
-   oOpk stA0Opk coins0Opk key0Opk m0Opk bhOpk khOpk mhOpk
-   t1 t2 t3 t4 t5 t6 t4Opk t5Opk t6Opk t7Opk wTrOpk
-   t1_length t2_length t3_length t4_length t5_length t6_length
-   t4Opk_length t5Opk_length t6Opk_length
-   t4_reach t4Opk_reach
-   t4Opk_runs t5_runs t5Opk_runs t6_runs t6Opk_runs t7Opk_runs
-   t5_aliceDone_at t5_handshakeSessionA_at t5_stA0_at
-   t5Opk_aliceDone_at t5Opk_handshakeSessionA_at t5Opk_stA0Opk_at)
+   oOpk bhOpk khOpk mhOpk t4 t5 t6 t4Opk t5Opk t6Opk t7Opk wTrOpk t4_length t5_length t6_length
+   t4Opk_length t5Opk_length t6Opk_length t4_reach t4Opk_reach t4Opk_runs t5_runs t5Opk_runs t6_runs
+   t6Opk_runs t7Opk_runs t5_aliceDone_at t5_handshakeSessionA_at t5_stA0_at t5Opk_aliceDone_at
+   t5Opk_handshakeSessionA_at t5Opk_stA0Opk_at)
 open Symbolic.Proofs.Tests.Shared.Composed.Runs
   (Runs bobSt0 bobAgreement_honest encSig encMsg parse_encMsg ratchetState recvSt mac_ok dec_ok rnd
-   registerIdentityTr genSignedPrekeyTr genPQPrekeyTr aliceTr aliceTrOpt encTr skipTr
-   StP EvP EvT EvC RndE NetE StT)
+   aliceTr aliceTrOpt encTr skipTr StP EvP EvT EvC RndE NetE StT)
 open Symbolic.Proofs.Tests.CliNonvacuity.Defs
   (modelRunWF_of_append ghostWF_of_append)
 open Symbolic.Proofs.Tests.CliNonvacuity.Witness
@@ -104,68 +83,6 @@ open Symbolic.Proofs.Tests.CliNonvacuity.Witness
    mkRecords_opaqueBytes_6 padSendCoins padCompSemOf mySem mySem_compat)
 open Symbolic.Proofs.Tests.CliNonvacuity.HandshakeModel
   (tsM0 tsC0 cSend0 mkRecords_opaque5 mkRecords_opaque7)
-
-/-! ## Constant-Fuel Non-Equality on `ComposedBare` -/
-
-abbrev ComposedBare := DY.ALaCarte.BareContainer (DY.ALaCarte.Representable.ctors (f := DY.BytesF))
-
-local instance : DecidableEq (DY.ALaCarte.Representable.CtorId DY.BytesF) :=
-  DY.ALaCarte.RepresentableDecidableEq.ctorid_deq (f := DY.BytesF)
-
-local instance (id : DY.ALaCarte.Representable.CtorId DY.BytesF) :
-    DecidableEq (DY.ALaCarte.Representable.ctors (f := DY.BytesF) id).Data :=
-  DY.ALaCarte.RepresentableDecidableEq.ctor_data_deq (f := DY.BytesF) id
-
-private def beqListOpt {α : Type} (eq : α → α → Option Bool) : List α → List α → Option Bool
-  | [], [] => some true
-  | a :: as, b :: bs =>
-    match eq a b with
-    | some true => beqListOpt eq as bs
-    | some false => some false
-    | none => none
-  | _, _ => some false
-
-private def beqBareOpt : Nat → ComposedBare → ComposedBare → Option Bool
-  | 0, _, _ => none
-  | fuel + 1, ⟨id1, d1, as1⟩, ⟨id2, d2, as2⟩ =>
-    if hid : id1 = id2 then
-      if hid ▸ d1 = d2 then beqListOpt (beqBareOpt fuel) as1.toList as2.toList
-      else some false
-    else some false
-
-private theorem beqListOpt_false {α : Type} {eq : α → α → Option Bool} :
-    ∀ {l1 l2 : List α}, (∀ a ∈ l1, ∀ b, eq a b = some false → a ≠ b) → beqListOpt eq l1 l2 = some false → l1 ≠ l2
-  | [], [], _, h => nomatch h
-  | [], _ :: _, _, _ => fun h => nomatch h
-  | _ :: _, [], _, _ => fun h => nomatch h
-  | a :: as, b :: bs, ih, h => by
-    dsimp only [beqListOpt] at h
-    cases heq : eq a b with
-    | none => rw [heq] at h; nomatch h
-    | some v =>
-      cases v with
-      | false =>
-        intro hl; injection hl with hab _
-        exact ih a List.mem_cons_self b heq hab
-      | true =>
-        rw [heq] at h
-        intro hl; injection hl with _ htail
-        exact beqListOpt_false (fun x hx y => ih x (List.mem_cons_of_mem a hx) y) h htail
-
-private theorem beqBareOpt_false : ∀ (fuel : Nat) (x y : ComposedBare), beqBareOpt fuel x y = some false → x ≠ y
-  | 0, _, _, h => nomatch h
-  | fuel + 1, ⟨id1, d1, ⟨l1⟩⟩, ⟨id2, d2, ⟨l2⟩⟩, h => by
-    dsimp only [beqBareOpt] at h
-    split at h
-    · next hid =>
-      subst hid
-      split at h
-      · next hd =>
-        subst hd
-        intro heq; injection heq with _ _ hl; injection hl with hl'
-        exact beqListOpt_false (fun a _ b => beqBareOpt_false fuel a b) h hl'
-      · next hd => intro heq; cases heq; exact hd rfl
-    · next hid => intro heq; cases heq; exact hid rfl
 
 /-! ## Concrete `Step` Sequences, `Ghost`, and `GhostAndSemMatchSetup` -/
 
@@ -272,215 +189,102 @@ private def stB1NoOpk : TRState :=
       recv := [cBNoOpk']
       spqr := recvSt (DY.Spqr.spqrInit keys1.pqr spqrB2A) pqm0 }
 
+local macro "at_app_n" n:num : tactic =>
+  `(tactic| (
+    iterate $n
+      refine at?_le_some (DY.Trace.append_le _ _) ?_
+    convert DY.Trace.at?_append _ _ using 2
+    repeat rw [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
+    try rw [DY.Trace.length_eq_1]
+    try rw [t4_length]
+    try rw [t5_length]
+    try rfl))
+
 private theorem tHandshakeNoOpk_bobStart_runs :
     Runs (bobStart "bob" "alice" kh1 1 mh1 33 1) t6 46 tHandshakeNoOpk := by
   have hset : setRecvChain stB0NoOpk'.recv cBNoOpk' = [cBNoOpk'] := by
     simp [setRecvChain, stB0NoOpk', ratchetState, cBNoOpk', cBNoOpk, stB00, bobSt0, maxReceiverChains]
   have hrs : ratchetState (bobSt0 "alice" ikB spkB (dhPk ikA) keys1 (encSig stA0 coins0 key0 m0))
-      (encSig stA0 coins0 key0 m0).ratchetKey (rnd t6.length 32) =
-      (stB0NoOpk', cBNoOpk) := by rw [t6_length]; rfl
-  have hat_here : ∀ {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e : E) {i : Nat}
-      (hi : i = tr.length), ((tr.append e).at? i : Option E) = some e := by
-    intro E _ tr e i hi; subst hi; exact DY.Trace.at?_append tr e
-  have hle_of_runs : ∀ {α : Type} {x : Traceful α} {tr tr' : ExecTrace} {a : α}, Runs x tr a tr' → tr ≤ tr' :=
-    fun {_} {x} {tr} {_} {_} h => h.2 ▸ (x.run tr).2.property
-  have hle45 : t4 ≤ t5 := hle_of_runs t5_runs
-  have hle56 : t5 ≤ t6 := hle_of_runs t6_runs
-  have hle46 : t4 ≤ t6 := DY.Trace.le_trans _ _ _ hle45 hle56
+      (encSig stA0 coins0 key0 m0).ratchetKey (rnd t6.length 32) = (stB0NoOpk', cBNoOpk) := by rw [t6_length]; rfl
+  have hle_of : ∀ {α : Type} {x : Traceful α} {tr tr' : ExecTrace} {a : α}, Runs x tr a tr' → tr ≤ tr' :=
+    fun h => h.2 ▸ (DY.Traceful.run _ _).2.property
+  have hle56 : t5 ≤ t6 := hle_of t6_runs
+  have hle46 : t4 ≤ t6 := DY.Trace.le_trans _ _ _ (hle_of t5_runs) hle56
   have ht4 : t4 = b1_setupTr4 "alice" "bob" := by
-    have h := setupTrace_false_eq.symm.trans (b1_setupTrace_eq (mkRecords false) (mkRecords_wf false).1)
-    simpa [mkRecords] using h
-  have hik : t6.at? kh1.ik = some (StP "bob" { kind := .identity, sk := ikB }) := by
-    refine at?_le_some hle46 ?_
-    change t4.at? 9 = _; rw [ht4]
-    unfold b1_setupTr4 b1_setupTr3 b1_setupTr2 b1_setupTr1
-    iterate 12 refine at?_le_some (DY.Trace.append_le _ _) ?_
-    exact hat_here _ _
-      (by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2, DY.Trace.length_eq_1])
-  have hspk : t6.at? kh1.spk = some (StP "bob" { kind := .signedPrekey, sk := spkB }) := by
-    refine at?_le_some hle46 ?_
-    change t4.at? 13 = _; rw [ht4]
-    unfold b1_setupTr4 b1_setupTr3 b1_setupTr2 b1_setupTr1
-    iterate 8 refine at?_le_some (DY.Trace.append_le _ _) ?_
-    exact hat_here _ _
-      (by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2, DY.Trace.length_eq_1])
-  have hpqk : t6.at? kh1.pqspk = some (StP "bob" { kind := .pqPrekey, sk := pqskB }) := by
-    refine at?_le_some hle46 ?_
-    change t4.at? 19 = _; rw [ht4]
-    unfold b1_setupTr4 b1_setupTr3 b1_setupTr2 b1_setupTr1
-    iterate 2 refine at?_le_some (DY.Trace.append_le _ _) ?_
-    exact hat_here _ _
-      (by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2, DY.Trace.length_eq_1])
-  have hreg : t6.at? 1 =
-      some (EvP (.IdentityRegistered "alice" (dhPk ikA) (DY.Signature.vk ikA) true)) := by
-    refine at?_le_some hle46 ?_
-    rw [ht4]
-    unfold b1_setupTr4 b1_setupTr3 b1_setupTr2 b1_setupTr1
-    iterate 20 refine at?_le_some (DY.Trace.append_le _ _) ?_
-    exact hat_here _ _
-      (by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2, DY.Trace.length_eq_1])
-  have hek : t6.at? mh1.ek = some (NetE o1.ek) := by
-    refine at?_le_some hle56 ?_
-    change t5.at? 25 = _; unfold t5 aliceTr aliceTrOpt; dsimp only
-    iterate 5 refine at?_le_some (DY.Trace.append_le _ _) ?_
-    exact hat_here _ _
-      (by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2, t4_length])
-  have hct : t6.at? mh1.ct = some (NetE o1.ct) := by
-    refine at?_le_some hle56 ?_
-    change t5.at? 26 = _; unfold t5 aliceTr aliceTrOpt; dsimp only
-    iterate 4 refine at?_le_some (DY.Trace.append_le _ _) ?_
-    exact hat_here _ _
-      (by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2, t4_length])
-  have hv_var : ∀ sk : Bytes, ((dhPk sk).view? DY.X25519.Variant.SubF) = none := fun sk => by
-    simp only [dhPk, DY.DiffieHellman.CanDH.dhPk]
-    exact DY.BytesView.view?_pack_eq_none DY.X25519.Variant.SubF
-      ({ sk := sk } : DY.DiffieHellman.DhPk.SubF Bytes)
-  have hlow_dhPk : ∀ sk : Bytes, DY.Libsignal.TripleRatchet.x25519LowOrder (dhPk sk) = false :=
-    fun sk => by
-      have hv_lit : ((dhPk sk).view? DY.Literal.Literal.SubF) = none := by
-        simp only [dhPk, DY.DiffieHellman.CanDH.dhPk]
-        exact DY.BytesView.view?_pack_eq_none DY.Literal.Literal.SubF
-          ({ sk := sk } : DY.DiffieHellman.DhPk.SubF Bytes)
-      simp only [DY.Libsignal.TripleRatchet.x25519LowOrder, DY.X25519.normalizeX25519Key,
-        hv_var, DY.Literal.bytesToLiteral, DY.Literal.CanMkLiteral.bytesToLiteral, hv_lit]
-  have hcan : DY.Libsignal.PQXDH.isCanonicalKey o1.ek = true := by
-    simp only [DY.Libsignal.PQXDH.isCanonicalKey, o1, Symbolic.Proofs.Tests.Shared.Composed.Runs.aliceOut,
-      Symbolic.Proofs.Tests.Shared.Composed.Runs.ComposedRuns.aliceOutOpt, hv_var]
-    change (Option.isNone none && !DY.Libsignal.TripleRatchet.x25519LowOrder
-      (dhPk (Symbolic.Proofs.Tests.Shared.Composed.Runs.ComposedRuns.rnd t4.length 32))) = true
-    rw [hlow_dhPk]
-    rfl
+    simpa [mkRecords] using setupTrace_false_eq.symm.trans (b1_setupTrace_eq (mkRecords false) (mkRecords_wf false).1)
+  have ht4_at : ∀ {E : Type} [ExecTraceTypes.Has E] (i : Nat) (e : E),
+      ((b1_setupTr4 "alice" "bob").at? i : Option E) = some e → (t6.at? i : Option E) = some e :=
+    fun _ _ h => at?_le_some hle46 (ht4 ▸ h)
+  have hik : t6.at? kh1.ik = some (StP "bob" { kind := .identity, sk := ikB }) :=
+    ht4_at 9 _ (by unfold b1_setupTr4 b1_setupTr3 b1_setupTr2 b1_setupTr1; at_app_n 12)
+  have hspk : t6.at? kh1.spk = some (StP "bob" { kind := .signedPrekey, sk := spkB }) :=
+    ht4_at 13 _ (by unfold b1_setupTr4 b1_setupTr3 b1_setupTr2 b1_setupTr1; at_app_n 8)
+  have hpqk : t6.at? kh1.pqspk = some (StP "bob" { kind := .pqPrekey, sk := pqskB }) :=
+    ht4_at 19 _ (by unfold b1_setupTr4 b1_setupTr3 b1_setupTr2 b1_setupTr1; at_app_n 2)
+  have hreg : t6.at? 1 = some (EvP (.IdentityRegistered "alice" (dhPk ikA) (DY.Signature.vk ikA) true)) :=
+    ht4_at 1 _ (by unfold b1_setupTr4 b1_setupTr3 b1_setupTr2 b1_setupTr1; at_app_n 20)
+  have hek : t6.at? mh1.ek = some (NetE o1.ek) :=
+    at?_le_some hle56 (by change t5.at? 25 = _; unfold t5 aliceTr aliceTrOpt; dsimp only; at_app_n 5)
+  have hct : t6.at? mh1.ct = some (NetE o1.ct) :=
+    at?_le_some hle56 (by change t5.at? 26 = _; unfold t5 aliceTr aliceTrOpt; dsimp only; at_app_n 4)
+  have hcan : DY.Libsignal.PQXDH.isCanonicalKey o1.ek = true :=
+    Symbolic.Proofs.DyWP.ComposedWP.isCanonicalKey_dhPk _
   have hmsg : t6.at? mh1.msg = some (NetE (encMsg stA0 coins0 key0 m0)) := by
-    change t6.at? 37 = _; unfold t6 encTr; dsimp only; rw [t5_length]
-    exact hat_here _ _
-      (by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2, t5_length])
+    change t6.at? 37 = _; unfold t6 encTr; dsimp only; rw [t5_length]; at_app_n 0
   have hpq : ((t6.append (RndE 32)).append (NetE key0)).at? 33 = some (NetE key0) := by
     iterate 2 refine at?_le_some (DY.Trace.append_le _ _) ?_
-    unfold t6 encTr; dsimp only; rw [t5_length]
-    iterate 4 refine at?_le_some (DY.Trace.append_le _ _) ?_
-    exact hat_here _ _
-      (by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2, t5_length])
+    unfold t6 encTr; dsimp only; rw [t5_length]; at_app_n 4
   have hbs := Runs.bobStart (keys := keys1) (msg := encSig stA0 coins0 key0 m0) (t := encMsg stA0 coins0 key0 m0)
     (st' := stB0NoOpk') (c := cBNoOpk) (c' := cBNoOpk') (seed := seedB0) (pq := key0) (m := m0)
     hik hspk hpqk rfl hreg hek hct hcan
     (bobAgreement_honest ikA (rnd t4.length 32) ikB spkB pqskB (rnd (t4.length + 1) 32))
-    hmsg (parse_encMsg _ _ _ _) rfl (hlow_dhPk dhsA) hrs rfl recv8 hpq (mac_ok seedB0_eq rfl rfl)
-    (dec_ok seedB0_eq) (stOut := stB1NoOpk) (by rw [hset]; rfl)
-  dsimp -failIfUnchanged only [Symbolic.Proofs.Tests.Shared.Composed.Runs.bobOut,
+    hmsg (parse_encMsg _ _ _ _) rfl (Symbolic.Proofs.DyWP.ComposedWP.x25519LowOrder_dhPk dhsA)
+    hrs rfl recv8 hpq (mac_ok seedB0_eq rfl rfl) (dec_ok seedB0_eq) (stOut := stB1NoOpk) (by rw [hset]; rfl)
+  dsimp -failIfUnchanged only [Symbolic.Proofs.Tests.Shared.Composed.Runs.bobStartGoal,
+    Symbolic.Proofs.Tests.Shared.Composed.Runs.bobOut,
     Symbolic.Proofs.Tests.Shared.Composed.Runs.bobOutOpt,
     Symbolic.Proofs.Tests.Shared.Composed.Runs.ComposedRuns.bobOut,
     Symbolic.Proofs.Tests.Shared.Composed.Runs.ComposedRuns.bobOutOpt] at hbs
-  have htr1_len : ((t6.append (RndE 32)).append (NetE key0)).length = 40 := by
-    simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2, t6_length]
-  rw [htr1_len] at hbs
-  have hskip : ∀ (tr : ExecTrace) (n : Nat),
-      skipTr tr (stB0NoOpk'.sessionInfo "bob")
-        (encSig stA0 coins0 key0 m0).ratchetKey
-        cBNoOpk n
-        (encSig stA0 coins0 key0 m0).counter = tr :=
-    fun tr _ => by
-      change ((Pure.pure () : Traceful Unit).run tr).2.val = tr
-      rw [DY.Traceful.run_pure]
-  rw [hskip] at hbs
+  rw [show ((t6.append (RndE 32)).append (NetE key0)).length = 40 by
+      simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2, t6_length],
+    show ∀ (tr : ExecTrace) (n : Nat), skipTr tr (stB0NoOpk'.sessionInfo "bob")
+      (encSig stA0 coins0 key0 m0).ratchetKey cBNoOpk n (encSig stA0 coins0 key0 m0).counter = tr from
+      fun tr _ => by change ((Pure.pure () : Traceful Unit).run tr).2.val = tr; rw [DY.Traceful.run_pure]] at hbs
   let tr5 := (((((t6.append (RndE 32)).append (NetE key0)).append
     (EvP (.BobDone "bob" "alice" (dhPk ikB) (dhPk ikA) (dhPk spkB)
       (kemPk pqskB) none o1.ek o1.ct keys1))).append
       (EvT (.DHRatchet "bob" "alice" (dhPk dhsA) (dhPk dhsB0)))).append
       (EvT (.HonestDH (stB0NoOpk'.sessionInfo "bob") dhsB0 0))).append
       (EvC (.HandshakeSession (stB0NoOpk'.sessionInfo "bob") 40))
-  have htr5_len : tr5.length = 44 := by
-    simp [tr5, DY.Trace.append_eq_1, DY.Trace.length_eq_2, t6_length]
   change Runs (bobStart "bob" "alice" kh1 1 mh1 33 1) t6 (tr5.length + 2)
     (((tr5.append (EvT (.Received "bob" "alice" (dhPk dhsA) 0 m0))).append
       (EvT (.MessageKey (stB0NoOpk'.sessionInfo "bob") .receiver seedB0 key0 0 2
-        (tr5.length + 0 + 2)))).append
-      (StT "bob" stB1NoOpk)) at hbs
-  rw [htr5_len] at hbs
-  exact hbs
+        (tr5.length + 0 + 2)))).append (StT "bob" stB1NoOpk)) at hbs
+  rwa [show tr5.length = 44 by simp [tr5, DY.Trace.append_eq_1, DY.Trace.length_eq_2, t6_length]] at hbs
 
-theorem m0_next_false : (m0Of false).next t4 = t5 := by
-  change ((reachability.step (stepIn aliceStart.reachability
-    ("alice", "bob", 4, 6, bh1))).2.run t4).2.val = t5
-  exact (stepIn_next_eq _ _ _).trans t5_runs.2
+theorem m0_next_false : (m0Of false).next t4 = t5 := (stepIn_next_eq aliceStart.reachability ("alice", "bob", 4, 6, bh1) t4).trans t5_runs.2
+theorem m0_next_true : (m0Of true).next t4Opk = t5Opk := (stepIn_next_eq aliceStart.reachability ("alice", "bob", 4, 6, bhOpk) t4Opk).trans t5Opk_runs.2
+theorem m1_next_false : (m1Of false).next t5 = t6 := (stepIn_next_eq _ _ _).trans t6_runs.2
+theorem m1_next_true : (m1Of true).next t5Opk = t6Opk := (stepIn_next_eq _ _ _).trans t6Opk_runs.2
+theorem m2_next_false : (m2Of false).next t6 = tHandshakeNoOpk := (stepIn_next_eq _ _ _).trans tHandshakeNoOpk_bobStart_runs.2
+theorem m2_next_true : (m2Of true).next t6Opk = t7Opk := (stepIn_next_eq _ _ _).trans t7Opk_runs.2
 
-theorem m0_next_true : (m0Of true).next t4Opk = t5Opk := by
-  change ((reachability.step (stepIn aliceStart.reachability
-    ("alice", "bob", 4, 6, bhOpk))).2.run t4Opk).2.val = t5Opk
-  exact (stepIn_next_eq _ _ _).trans t5Opk_runs.2
-
-theorem m1_next_false : (m1Of false).next t5 = t6 := by
-  unfold Step.next; dsimp only [m1Of, ↓reduceIte, Bool.false_eq_true, Step.toInput]
-  exact (stepIn_next_eq _ _ _).trans t6_runs.2
-
-theorem m1_next_true : (m1Of true).next t5Opk = t6Opk := by
-  unfold Step.next; dsimp only [m1Of, ↓reduceIte, Step.toInput]
-  exact (stepIn_next_eq _ _ _).trans t6Opk_runs.2
-
-theorem m2_next_false : (m2Of false).next t6 = tHandshakeNoOpk := by
-  unfold Step.next; dsimp only [m2Of, ↓reduceIte, Bool.false_eq_true, Step.toInput]
-  exact (stepIn_next_eq _ _ _).trans tHandshakeNoOpk_bobStart_runs.2
-
-theorem m2_next_true : (m2Of true).next t6Opk = t7Opk := by
-  unfold Step.next; dsimp only [m2Of, ↓reduceIte, Step.toInput]
-  exact (stepIn_next_eq _ _ _).trans t7Opk_runs.2
-
-theorem m0_ok_false : (m0Of false).ok t4 = true := by
-  change ((reachability.step (stepIn aliceStart.reachability
-    ("alice", "bob", 4, 6, bh1))).2.run t4).1.isSome = true
-  exact (stepIn_isSome_eq _ _ _).trans (congrArg Option.isSome t5_runs.1)
-
-theorem m0_ok_true : (m0Of true).ok t4Opk = true := by
-  change ((reachability.step (stepIn aliceStart.reachability
-    ("alice", "bob", 4, 6, bhOpk))).2.run t4Opk).1.isSome = true
-  exact (stepIn_isSome_eq _ _ _).trans (congrArg Option.isSome t5Opk_runs.1)
-
-theorem m1_ok_false : (m1Of false).ok t5 = true := by
-  unfold Step.ok; dsimp only [m1Of, ↓reduceIte, Bool.false_eq_true, Step.toInput]
-  exact (stepIn_isSome_eq _ _ _).trans (congrArg Option.isSome t6_runs.1)
-
-theorem m1_ok_true : (m1Of true).ok t5Opk = true := by
-  unfold Step.ok; dsimp only [m1Of, ↓reduceIte, Step.toInput]
-  exact (stepIn_isSome_eq _ _ _).trans (congrArg Option.isSome t6Opk_runs.1)
-
-theorem m2_ok_false : (m2Of false).ok t6 = true := by
-  unfold Step.ok; dsimp only [m2Of, ↓reduceIte, Bool.false_eq_true, Step.toInput]
-  exact (stepIn_isSome_eq _ _ _).trans (congrArg Option.isSome tHandshakeNoOpk_bobStart_runs.1)
-
-theorem m2_ok_true : (m2Of true).ok t6Opk = true := by
-  unfold Step.ok; dsimp only [m2Of, ↓reduceIte, Step.toInput]
-  exact (stepIn_isSome_eq _ _ _).trans (congrArg Option.isSome t7Opk_runs.1)
-
-private theorem runTrace_eq (r : ProtocolSetup) (ss : List Step) : runTrace r ss = runSteps ss (setupTrace r) := rfl
-
-theorem runTrace_ms1_false : runTrace (mkRecords false) [m0Of false] = t5 := by
-  rw [runTrace_eq, setupTrace_false_eq]
-  dsimp only [runSteps]
-  exact m0_next_false
-
-theorem runTrace_ms1_true : runTrace (mkRecords true) [m0Of true] = t5Opk := by
-  rw [runTrace_eq, setupTrace_true_eq]
-  dsimp only [runSteps]
-  exact m0_next_true
-
+theorem m0_ok_false : (m0Of false).ok t4 = true := (stepIn_isSome_eq aliceStart.reachability ("alice", "bob", 4, 6, bh1) t4).trans (congrArg Option.isSome t5_runs.1)
+theorem m0_ok_true : (m0Of true).ok t4Opk = true := (stepIn_isSome_eq aliceStart.reachability ("alice", "bob", 4, 6, bhOpk) t4Opk).trans (congrArg Option.isSome t5Opk_runs.1)
+theorem m1_ok_false : (m1Of false).ok t5 = true := (stepIn_isSome_eq _ _ _).trans (congrArg Option.isSome t6_runs.1)
+theorem m1_ok_true : (m1Of true).ok t5Opk = true := (stepIn_isSome_eq _ _ _).trans (congrArg Option.isSome t6Opk_runs.1)
+theorem m2_ok_false : (m2Of false).ok t6 = true := (stepIn_isSome_eq _ _ _).trans (congrArg Option.isSome tHandshakeNoOpk_bobStart_runs.1)
+theorem m2_ok_true : (m2Of true).ok t6Opk = true := (stepIn_isSome_eq _ _ _).trans (congrArg Option.isSome t7Opk_runs.1)
 theorem runTrace_msPrefix2_false : runTrace (mkRecords false) (msPrefix2 false) = t6 := by
-  rw [runTrace_eq, setupTrace_false_eq]
-  dsimp only [msPrefix2, runSteps]
-  rw [m0_next_false, m1_next_false]
-
+  simp only [runTrace, msPrefix2, runSteps, setupTrace_false_eq, m0_next_false, m1_next_false]
 theorem runTrace_msPrefix2_true : runTrace (mkRecords true) (msPrefix2 true) = t6Opk := by
-  rw [runTrace_eq, setupTrace_true_eq]
-  dsimp only [msPrefix2, runSteps]
-  rw [m0_next_true, m1_next_true]
-
+  simp only [runTrace, msPrefix2, runSteps, setupTrace_true_eq, m0_next_true, m1_next_true]
 theorem runTrace_msOf_false : runTrace (mkRecords false) (msOf false) = honestHandshakeWithoutOpkTrace := by
-  rw [honestHandshakeWithoutOpkTrace_eq, runTrace_eq, setupTrace_false_eq]
-  dsimp only [msOf, runSteps]
-  rw [m0_next_false, m1_next_false, m2_next_false]
-
+  rw [honestHandshakeWithoutOpkTrace_eq]
+  simp only [runTrace, msOf, runSteps, setupTrace_false_eq, m0_next_false, m1_next_false, m2_next_false]
 theorem runTrace_msOf_true : runTrace (mkRecords true) (msOf true) = honestHandshakeWithOpkTrace := by
-  rw [honestHandshakeWithOpkTrace_eq, wTrOpk, runTrace_eq, setupTrace_true_eq]
-  dsimp only [msOf, runSteps]
-  rw [m0_next_true, m1_next_true, m2_next_true]
+  rw [honestHandshakeWithOpkTrace_eq, wTrOpk]
+  simp only [runTrace, msOf, runSteps, setupTrace_true_eq, m0_next_true, m1_next_true, m2_next_true]
 
 @[expose] def visStep (s : Step) (tr tr' : ExecTrace) (wrapped : Bool) : List VisEntry :=
   (match s with
@@ -498,349 +302,180 @@ theorem runTrace_msOf_true : runTrace (mkRecords true) (msOf true) = honestHands
     | none => []) ++
   exposures tr tr'
 
-private theorem findSome?_append_cons {α β : Type} (f : α → Option β) : ∀ (l1 : List α) (x : α) (l2 : List α) (v : β),
-      (∀ a ∈ l1, f a = none) → f x = some v → (l1 ++ x :: l2).findSome? f = some v
-  | [], _, _, _, _, hx => by simp [hx]
-  | a :: l1, x, l2, v, h1, hx => by
-    have ha : f a = none := h1 a (.head _)
-    simp [ha, findSome?_append_cons f l1 x l2 v (fun b hb => h1 b (.tail _ hb)) hx]
-
 private theorem sessionHasDecrypted_eq_false_of_noReceiverKey
     {tr : ExecTrace} {s : DY.Libsignal.TripleRatchet.SessionInfo} {stateIdx : Nat} (hno : ∀ s' mk pq n rIdx cIdx,
       ¬ tr.EventLogged (TREvent.MessageKey s' .receiver mk pq n rIdx cIdx)) :
     sessionHasDecrypted tr s stateIdx = false := by
-  unfold sessionHasDecrypted
-  rw [List.any_eq_false]
-  intro j _
-  split
+  unfold sessionHasDecrypted; rw [List.any_eq_false]; intro j _; split
   · next s' mk pq n rIdx cIdx hget =>
-    exfalso
-    simp only [DY.Trace.getEventAt_eq_1] at hget
-    rcases hat : (tr.at? j : Option (ProtocolEvent.ExecEntryT TREvent)) with _ | e
-    · simp [hat] at hget
-    · rcases e with ⟨tev'⟩
-      simp only [hat, Option.some.injEq] at hget
-      subst hget
-      exact hno s' mk pq n rIdx cIdx ⟨j, (DY.Trace.EventLoggedAt_eq_1 _ j tr).mpr hat⟩
+    exfalso; simp only [DY.Trace.getEventAt_eq_1] at hget
+    rcases hat : (tr.at? j : Option (ProtocolEvent.ExecEntryT TREvent)) with _ | ⟨⟨tev'⟩⟩ <;> simp [hat] at hget
+    subst hget; exact hno s' mk pq n rIdx cIdx ⟨j, (DY.Trace.EventLoggedAt_eq_1 _ j tr).mpr hat⟩
   · simp
 
-private theorem pendingPreKey_of_at {tr : ExecTrace} {stateIdx hsIdx pqIdx : Nat}
-    {rest : List Nat} {p : Participant} {st : TRState}
-    {a b : Participant} {ikA' ikB' spkB' pqkB' ek ct : DY.Bytes}
+private theorem pendingPreKey_of_at {tr : ExecTrace} {stateIdx hsIdx pqIdx : Nat} {rest : List Nat}
+    {p : Participant} {st : TRState} {a b : Participant} {ikA' ikB' spkB' pqkB' ek ct : DY.Bytes}
     {opk' : Option DY.Bytes} {keys : DY.Libsignal.PQXDH.HandshakeKeys}
     (hat : (tr.at? stateIdx : Option (PersistentGlobalState.State.ExecEntryT
       (PersistentLocalState.LocalState TRState))) = some ⟨{ participant := p, state := st }⟩)
     (hnodec : sessionHasDecrypted tr (st.sessionInfo p) stateIdx = false)
-    (hrange : List.range tr.length = List.range hsIdx ++ hsIdx :: rest) (hnone : ((List.range hsIdx).all fun i =>
-      (tr.getEventAt ComposedEvent i).isNone) = true)
+    (hrange : List.range tr.length = List.range hsIdx ++ hsIdx :: rest)
+    (hnone : ((List.range hsIdx).all fun i => (tr.getEventAt ComposedEvent i).isNone) = true)
     (hhs : tr.getEventAt ComposedEvent hsIdx = some (.HandshakeSession (st.sessionInfo p) pqIdx))
     (had : tr.getEventAt PQXDHEvent pqIdx = some (.AliceDone a b ikA' ikB' spkB' pqkB' opk' ek ct keys)) :
     pendingPreKey tr stateIdx = some (ek, ct) := by
   unfold pendingPreKey DY.ExecTrace.getLocalStateAt DY.Libsignal.Composed.Refinement.sessionHandshakeEvents
-  rw [hat, Option.map_some]
-  dsimp only
+  rw [hat, Option.map_some]; dsimp only
   simp only [hnodec, Bool.false_eq_true, ↓reduceIte, hrange, List.filterMap_append, List.filterMap_cons]
   rw [List.filterMap_eq_nil_iff.mpr fun i hi => by
     have his := (List.all_eq_true.mp hnone) i hi
-    cases hget : tr.getEventAt ComposedEvent i with
-    | none => rfl
-    | some _ => rw [hget] at his; cases his]
-  rw [List.nil_append, hhs]
-  simp only [↓reduceIte, had, List.findSome?_cons]
+    cases hget : tr.getEventAt ComposedEvent i with | none => rfl | some _ => rw [hget] at his; cases his]
+  rw [List.nil_append, hhs]; simp only [↓reduceIte, had, List.findSome?_cons]
 
-private theorem noReceiverKey_aliceTrOpt {tr : ExecTrace}
-    {a b : Participant} {ikA' ikBPk spkPk pqPk : DY.Bytes} {opkPk : Option DY.Bytes} (hno : ∀ s' mk pq n rIdx cIdx,
-      ¬ tr.EventLogged (TREvent.MessageKey s' .receiver mk pq n rIdx cIdx)) :
-    ∀ s' mk pq n rIdx cIdx, ¬ (aliceTrOpt tr a b ikA' ikBPk spkPk pqPk opkPk).EventLogged
-        (TREvent.MessageKey s' .receiver mk pq n rIdx cIdx) := by
-  intro s' mk pq n rIdx cIdx hev
-  have hpeelT : ∀ {E : Type} [ExecTraceTypes.Has E] {tr' : ExecTrace} {e : E} {tev : TREvent},
-      (tr'.append e).EventLogged tev →
-      (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) :
-        Option (ProtocolEvent.ExecEntryT TREvent)) = none →
-      tr'.EventLogged tev :=
-    fun h hnone => (eventLogged_append_other_iff hnone).mp h
-  unfold aliceTrOpt at hev
-  dsimp only at hev
-  replace hev := hpeelT hev rfl
-  replace hev := hpeelT hev rfl
-  rcases (Symbolic.Swarm.COMPOSED.CompTrace.eventLogged_append_same_iff.mp hev) with hev | hbad
-  · iterate 6 replace hev := hpeelT hev rfl
-    exact hno s' mk pq n rIdx cIdx hev
-  · cases hbad
+private theorem noEvent_nil {Ev : Type} [ExecTraceTypes.Has (ProtocolEvent.ExecEntryT Ev)] (ev : Ev) :
+    ¬ (Trace.nil : ExecTrace).EventLogged ev := by
+  rintro ⟨_, h⟩
+  simp only [DY.Trace.EventLoggedAt_eq_1, DY.Trace.at?, DY.Trace.nil_length_not_lt, ↓reduceDIte, reduceCtorEq] at h
+
+private theorem peelEvent_append {Ev E : Type} [ExecTraceTypes.Has (ProtocolEvent.ExecEntryT Ev)]
+    [ExecTraceTypes.Has E] {tr : ExecTrace} {e : E} {ev : Ev} (h : (tr.append e).EventLogged ev)
+    (hnone : (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) : Option (ProtocolEvent.ExecEntryT Ev)) = none := by rfl) :
+    tr.EventLogged ev := (eventLogged_append_other_iff hnone).mp h
+
+private theorem pendingPreKey_aliceTr {tr0 : ExecTrace} {opkPk : Option DY.Bytes}
+    {st : TRState} {ek ct : DY.Bytes} {keys : DY.Libsignal.PQXDH.HandshakeKeys} {len0 : Nat}
+    (hlen0 : tr0.length = len0) (hnoT : ∀ tev : TREvent, ¬ tr0.EventLogged tev)
+    (hnoC : ∀ cev : ComposedEvent, ¬ tr0.EventLogged cev)
+    (hst : ((aliceTrOpt tr0 "alice" "bob" ikA (dhPk ikB) (dhPk spkB) (kemPk pqskB) opkPk).at?
+      (len0 + 8) : Option (PersistentGlobalState.State.ExecEntryT
+        (PersistentLocalState.LocalState TRState))) = some ⟨{ participant := "alice", state := st }⟩)
+    (hhs : (aliceTrOpt tr0 "alice" "bob" ikA (dhPk ikB) (dhPk spkB) (kemPk pqskB) opkPk).EventLoggedAt
+      (ComposedEvent.HandshakeSession (st.sessionInfo "alice") (len0 + 5)) (len0 + 7))
+    (had : (aliceTrOpt tr0 "alice" "bob" ikA (dhPk ikB) (dhPk spkB) (kemPk pqskB) opkPk).EventLoggedAt
+      (PQXDHEvent.AliceDone "alice" "bob" (dhPk ikA) (dhPk ikB) (dhPk spkB) (kemPk pqskB) opkPk ek ct keys)
+      (len0 + 5)) :
+    pendingPreKey (aliceTrOpt tr0 "alice" "bob" ikA (dhPk ikB) (dhPk spkB) (kemPk pqskB) opkPk)
+      (len0 + 8) = some (ek, ct) := by
+  have hlen : (aliceTrOpt tr0 "alice" "bob" ikA (dhPk ikB) (dhPk spkB) (kemPk pqskB) opkPk).length = len0 + 9 := by
+    simp only [aliceTrOpt, DY.Trace.append_eq_1, DY.Trace.length_eq_2, hlen0]
+  have hrange : List.range (len0 + 9) = List.range (len0 + 7) ++ (len0 + 7) :: [len0 + 8] := by
+    rw [show len0 + 9 = (len0 + 8) + 1 by omega, List.range_succ,
+      show len0 + 8 = (len0 + 7) + 1 by omega, List.range_succ, List.append_assoc]; rfl
+  have hnoRec : ∀ s' mk pq n rIdx cIdx, ¬ (aliceTrOpt tr0 "alice" "bob" ikA (dhPk ikB) (dhPk spkB) (kemPk pqskB) opkPk).EventLogged
+      (TREvent.MessageKey s' .receiver mk pq n rIdx cIdx) := by
+    intro s' mk pq n rIdx cIdx hev; unfold aliceTrOpt at hev; dsimp only at hev
+    iterate 2 replace hev := peelEvent_append hev
+    rcases Symbolic.Swarm.COMPOSED.CompTrace.eventLogged_append_same_iff.mp hev with hev | hbad
+    · iterate 6 replace hev := peelEvent_append hev
+      exact hnoT _ hev
+    · cases hbad
+  refine pendingPreKey_of_at (hsIdx := len0 + 7) (pqIdx := len0 + 5) (rest := [len0 + 8]) hst
+    (sessionHasDecrypted_eq_false_of_noReceiverKey hnoRec) (by rw [hlen, hrange]) ?_
+    (by rw [DY.Trace.getEventAt_eq_1, (DY.Trace.EventLoggedAt_eq_1 _ _ _).mp hhs])
+    (by rw [DY.Trace.getEventAt_eq_1, (DY.Trace.EventLoggedAt_eq_1 _ _ _).mp had])
+  rw [List.all_eq_true]; intro i hi; have hi7 : i < len0 + 7 := List.mem_range.mp hi
+  cases hget : (aliceTrOpt tr0 "alice" "bob" ikA (dhPk ikB) (dhPk spkB) (kemPk pqskB) opkPk).getEventAt
+      ComposedEvent i with
+  | none => rfl
+  | some cev =>
+    exfalso; simp only [DY.Trace.getEventAt_eq_1] at hget
+    rcases hat : ((aliceTrOpt tr0 "alice" "bob" ikA (dhPk ikB) (dhPk spkB) (kemPk pqskB) opkPk).at? i :
+      Option (ProtocolEvent.ExecEntryT ComposedEvent)) with _ | ⟨⟨cev'⟩⟩
+    · simp [hat] at hget
+    · unfold aliceTrOpt at hat; dsimp only at hat
+      iterate 2 rw [at?_append_of_lt _ _ (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2, hlen0]; omega)] at hat
+      have hev : DY.Trace.EventLogged cev' _ := ⟨i, (DY.Trace.EventLoggedAt_eq_1 cev' i _).mpr hat⟩
+      iterate 7 replace hev := peelEvent_append hev
+      exact hnoC cev' hev
+
+private theorem noEvent_b1_setup {Ev : Type} [ExecTraceTypes.Has (ProtocolEvent.ExecEntryT Ev)]
+    (withOpk : Bool) (ev : Ev)
+    (h1 : ∀ e : PQXDHEvent, (TraceEntryHas.proj (TraceEntryHas.inj (b1_EvE e) : ExecTrace.Entry) : Option (ProtocolEvent.ExecEntryT Ev)) = none := by intro _; rfl)
+    (h2 : ∀ p st, (TraceEntryHas.proj (TraceEntryHas.inj (b1_StE p st) : ExecTrace.Entry) : Option (ProtocolEvent.ExecEntryT Ev)) = none := by intro _ _; rfl)
+    (h3 : ∀ m, (TraceEntryHas.proj (TraceEntryHas.inj (b1_NetE m) : ExecTrace.Entry) : Option (ProtocolEvent.ExecEntryT Ev)) = none := by intro _; rfl)
+    (h4 : ∀ n, (TraceEntryHas.proj (TraceEntryHas.inj (b1_RndE n) : ExecTrace.Entry) : Option (ProtocolEvent.ExecEntryT Ev)) = none := by intro _; rfl) :
+    ¬ (if withOpk then b1_setupTr5 "alice" "bob" else b1_setupTr4 "alice" "bob").EventLogged ev := by
+  intro hev; cases withOpk <;>
+    (simp only [Bool.false_eq_true, ↓reduceIte] at hev
+     try unfold b1_setupTr5 at hev
+     unfold b1_setupTr4 b1_setupTr3 b1_setupTr2 b1_setupTr1 at hev
+     repeat (first
+       | replace hev := peelEvent_append hev (h1 _) | replace hev := peelEvent_append hev (h2 _ _)
+       | replace hev := peelEvent_append hev (h3 _) | replace hev := peelEvent_append hev (h4 _))
+     exact noEvent_nil ev hev)
 
 private theorem pendingPreKey_t5 : pendingPreKey t5 30 = some (o1.ek, o1.ct) := by
-  have hnil : ∀ cev : ComposedEvent, ¬ (Trace.nil : ExecTrace).EventLogged cev := by
-    rintro _ ⟨_, h⟩
-    simp only [DY.Trace.EventLoggedAt_eq_1, DY.Trace.at?, DY.Trace.nil_length_not_lt, ↓reduceDIte, reduceCtorEq] at h
-  have hpeel : ∀ {E : Type} [ExecTraceTypes.Has E] {tr : ExecTrace} {e : E}
-      {cev : ComposedEvent},
-      (tr.append e).EventLogged cev →
-      (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) :
-        Option (ProtocolEvent.ExecEntryT ComposedEvent)) = none →
-      tr.EventLogged cev :=
-    fun h hnone => (eventLogged_append_other_iff hnone).mp h
   have ht4 : t4 = b1_setupTr4 "alice" "bob" := by
-    have h := setupTrace_false_eq.symm.trans (b1_setupTrace_eq (mkRecords false) (mkRecords_wf false).1)
-    simpa [mkRecords] using h
-  have hhs_get : t5.getEventAt ComposedEvent 29 =
-      some (.HandshakeSession (stA0.sessionInfo "alice") 27) := by
-    rw [DY.Trace.getEventAt_eq_1, (DY.Trace.EventLoggedAt_eq_1 _ _ _).mp t5_handshakeSessionA_at]
-  have had_get : t5.getEventAt PQXDHEvent 27 =
-      some (.AliceDone "alice" "bob" (dhPk ikA) (dhPk ikB) (dhPk spkB) (kemPk pqskB) none
-        o1.ek o1.ct keys1) := by
-    rw [DY.Trace.getEventAt_eq_1, (DY.Trace.EventLoggedAt_eq_1 _ _ _).mp t5_aliceDone_at]
-  have hnodec : sessionHasDecrypted t5 (stA0.sessionInfo "alice") 30 = false := by
-    apply sessionHasDecrypted_eq_false_of_noReceiverKey
-    apply noReceiverKey_aliceTrOpt
-    intro s' mk pq n rIdx cIdx hev
-    have hpeelT : ∀ {E : Type} [ExecTraceTypes.Has E] {tr : ExecTrace} {e : E} {tev : TREvent},
-        (tr.append e).EventLogged tev →
-        (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) :
-          Option (ProtocolEvent.ExecEntryT TREvent)) = none →
-        tr.EventLogged tev :=
-      fun h hnone => (eventLogged_append_other_iff hnone).mp h
-    rw [ht4] at hev
-    unfold b1_setupTr4 b1_setupTr3 b1_setupTr2 b1_setupTr1 at hev
-    repeat replace hev := hpeelT hev rfl
-    rcases hev with ⟨_, h⟩
-    simp only [DY.Trace.EventLoggedAt_eq_1, DY.Trace.at?, DY.Trace.nil_length_not_lt, ↓reduceDIte, reduceCtorEq] at h
-  refine pendingPreKey_of_at (hsIdx := 29) (pqIdx := 27) (rest := [30])
-    t5_stA0_at hnodec (by rw [t5_length]; rfl) ?_ hhs_get had_get
-  rw [List.all_eq_true]
-  intro i hi
-  have hi29 : i < 29 := List.mem_range.mp hi
-  cases hget : t5.getEventAt ComposedEvent i with
-  | none => rfl
-  | some cev =>
-    exfalso
-    simp only [DY.Trace.getEventAt_eq_1] at hget
-    rcases hat : (t5.at? i : Option (ProtocolEvent.ExecEntryT ComposedEvent)) with _ | e
-    · simp [hat] at hget
-    · rcases e with ⟨cev'⟩
-      simp only [hat, Option.some.injEq] at hget
-      subst hget
-      unfold t5 aliceTr aliceTrOpt at hat
-      dsimp only at hat
-      rw [at?_append_of_lt _ _
-          (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2, t4_length]; omega),
-        at?_append_of_lt _ _
-          (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2, t4_length]; omega)] at hat
-      have hev : DY.Trace.EventLogged cev' _ := ⟨i, (DY.Trace.EventLoggedAt_eq_1 cev' i _).mpr hat⟩
-      rw [ht4] at hev
-      unfold b1_setupTr4 b1_setupTr3 b1_setupTr2 b1_setupTr1 at hev
-      iterate 29 replace hev := hpeel hev rfl
-      exact hnil cev' hev
+    simpa [mkRecords] using setupTrace_false_eq.symm.trans (b1_setupTrace_eq (mkRecords false) (mkRecords_wf false).1)
+  exact pendingPreKey_aliceTr (opkPk := none) t4_length
+    (fun ev => ht4 ▸ noEvent_b1_setup false ev) (fun ev => ht4 ▸ noEvent_b1_setup false ev)
+    t5_stA0_at t5_handshakeSessionA_at t5_aliceDone_at
 
 private theorem pendingPreKey_t5Opk : pendingPreKey t5Opk 34 = some (oOpk.ek, oOpk.ct) := by
-  have hnil : ∀ cev : ComposedEvent, ¬ (Trace.nil : ExecTrace).EventLogged cev := by
-    rintro _ ⟨_, h⟩
-    simp only [DY.Trace.EventLoggedAt_eq_1, DY.Trace.at?, DY.Trace.nil_length_not_lt, ↓reduceDIte, reduceCtorEq] at h
-  have hpeel : ∀ {E : Type} [ExecTraceTypes.Has E] {tr : ExecTrace} {e : E}
-      {cev : ComposedEvent},
-      (tr.append e).EventLogged cev →
-      (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) :
-        Option (ProtocolEvent.ExecEntryT ComposedEvent)) = none →
-      tr.EventLogged cev :=
-    fun h hnone => (eventLogged_append_other_iff hnone).mp h
   have ht4Opk : t4Opk = b1_setupTr5 "alice" "bob" := by
-    have h := setupTrace_true_eq.symm.trans (b1_setupTrace_eq (mkRecords true) (mkRecords_wf true).1)
-    simpa [mkRecords] using h
-  have hhs_get : t5Opk.getEventAt ComposedEvent 33 =
-      some (.HandshakeSession (stA0Opk.sessionInfo "alice") 31) := by
-    rw [DY.Trace.getEventAt_eq_1, (DY.Trace.EventLoggedAt_eq_1 _ _ _).mp t5Opk_handshakeSessionA_at]
-  have had_get : t5Opk.getEventAt PQXDHEvent 31 =
-      some (.AliceDone "alice" "bob" (dhPk ikA) (dhPk ikB) (dhPk spkB) (kemPk pqskB)
-        (some (dhPk Symbolic.Proofs.Tests.Shared.Composed.HonestSession.opkB))
-        oOpk.ek oOpk.ct Symbolic.Proofs.Tests.Shared.Composed.HonestSession.keysOpk) := by
-    rw [DY.Trace.getEventAt_eq_1, (DY.Trace.EventLoggedAt_eq_1 _ _ _).mp t5Opk_aliceDone_at]
-  have hnodec : sessionHasDecrypted t5Opk (stA0Opk.sessionInfo "alice") 34 = false := by
-    apply sessionHasDecrypted_eq_false_of_noReceiverKey
-    apply noReceiverKey_aliceTrOpt
-    intro s' mk pq n rIdx cIdx hev
-    have hpeelT : ∀ {E : Type} [ExecTraceTypes.Has E] {tr : ExecTrace} {e : E} {tev : TREvent},
-        (tr.append e).EventLogged tev →
-        (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) :
-          Option (ProtocolEvent.ExecEntryT TREvent)) = none →
-        tr.EventLogged tev :=
-      fun h hnone => (eventLogged_append_other_iff hnone).mp h
-    rw [ht4Opk] at hev
-    unfold b1_setupTr5 b1_setupTr4 b1_setupTr3 b1_setupTr2 b1_setupTr1 at hev
-    repeat replace hev := hpeelT hev rfl
-    rcases hev with ⟨_, h⟩
-    simp only [DY.Trace.EventLoggedAt_eq_1, DY.Trace.at?, DY.Trace.nil_length_not_lt, ↓reduceDIte, reduceCtorEq] at h
-  refine pendingPreKey_of_at (hsIdx := 33) (pqIdx := 31) (rest := [34])
-    t5Opk_stA0Opk_at hnodec (by rw [t5Opk_length]; rfl) ?_ hhs_get had_get
-  rw [List.all_eq_true]
-  intro i hi
-  have hi33 : i < 33 := List.mem_range.mp hi
-  cases hget : t5Opk.getEventAt ComposedEvent i with
-  | none => rfl
-  | some cev =>
-    exfalso
-    simp only [DY.Trace.getEventAt_eq_1] at hget
-    rcases hat : (t5Opk.at? i : Option (ProtocolEvent.ExecEntryT ComposedEvent)) with _ | e
-    · simp [hat] at hget
-    · rcases e with ⟨cev'⟩
-      simp only [hat, Option.some.injEq] at hget
-      subst hget
-      unfold t5Opk Symbolic.Proofs.Tests.Shared.Composed.Runs.aliceTrOpk aliceTrOpt at hat
-      dsimp only at hat
-      rw [at?_append_of_lt _ _
-          (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2, t4Opk_length]; omega),
-        at?_append_of_lt _ _
-          (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2, t4Opk_length]; omega)] at hat
-      have hev : DY.Trace.EventLogged cev' _ := ⟨i, (DY.Trace.EventLoggedAt_eq_1 cev' i _).mpr hat⟩
-      rw [ht4Opk] at hev
-      unfold b1_setupTr5 b1_setupTr4 b1_setupTr3 b1_setupTr2 b1_setupTr1 at hev
-      iterate 33 replace hev := hpeel hev rfl
-      exact hnil cev' hev
+    simpa [mkRecords] using setupTrace_true_eq.symm.trans (b1_setupTrace_eq (mkRecords true) (mkRecords_wf true).1)
+  exact pendingPreKey_aliceTr (opkPk := some (dhPk Symbolic.Proofs.Tests.Shared.Composed.HonestSession.opkB)) t4Opk_length
+    (fun ev => ht4Opk ▸ noEvent_b1_setup true ev) (fun ev => ht4Opk ▸ noEvent_b1_setup true ev)
+    t5Opk_stA0Opk_at t5Opk_handshakeSessionA_at t5Opk_aliceDone_at
 
 private theorem stepView_eq_visStep {s : Step} {tr tr' : ExecTrace} {wrapped : Bool}
     (hok : s.ok tr = true) (hnext : s.next tr = tr')
     (hs : match s with | .aliceStart .. | .bobStart .. | .messageEncrypt .. => True | _ => False) :
     stepView s tr wrapped = visStep s tr tr' wrapped := by
-  unfold stepView visStep
-  simp only [hok, ↓reduceIte]
-  rw [hnext]
-  cases s <;> try cases hs <;> rfl
+  unfold stepView visStep; simp only [hok, ↓reduceIte]; rw [hnext]; cases s <;> try cases hs <;> rfl
 
 theorem vis_m0_false (w : Bool) : stepView (m0Of false) t4 w = visStep (m0Of false) t4 t5 false :=
   stepView_eq_visStep m0_ok_false m0_next_false trivial
-
 theorem vis_m0_true (w : Bool) : stepView (m0Of true) t4Opk w = visStep (m0Of true) t4Opk t5Opk false :=
   stepView_eq_visStep m0_ok_true m0_next_true trivial
-
 theorem vis_m1_false : stepView (m1Of false) t5 true = visEncStep t5 t6 o1.ek o1.ct := by
   rw [stepView_eq_visStep m1_ok_false m1_next_false trivial]
-  simp only [visStep, m1Of, Bool.false_eq_true, ↓reduceIte, encSendEntry, visEncStep, pendingPreKey_t5]
-  rfl
-
+  simp only [visStep, m1Of, Bool.false_eq_true, ↓reduceIte, encSendEntry, visEncStep, pendingPreKey_t5]; rfl
 theorem vis_m1_true : stepView (m1Of true) t5Opk true = visEncStep t5Opk t6Opk oOpk.ek oOpk.ct := by
   rw [stepView_eq_visStep m1_ok_true m1_next_true trivial]
-  simp only [visStep, m1Of, ↓reduceIte, encSendEntry, visEncStep, pendingPreKey_t5Opk]
-  rfl
-
+  simp only [visStep, m1Of, ↓reduceIte, encSendEntry, visEncStep, pendingPreKey_t5Opk]; rfl
 theorem vis_m2_false (w : Bool) : stepView (m2Of false) t6 w = visStep (m2Of false) t6 tHandshakeNoOpk true :=
   stepView_eq_visStep m2_ok_false m2_next_false trivial
-
 theorem vis_m2_true (w : Bool) : stepView (m2Of true) t6Opk w = visStep (m2Of true) t6Opk t7Opk true :=
   stepView_eq_visStep m2_ok_true m2_next_true trivial
 
 @[expose] def vis1Comp (withOpk : Bool) : List VisEntry :=
-  if withOpk then visStep (m0Of true) t4Opk t5Opk false
-  else visStep (m0Of false) t4 t5 false
-
+  if withOpk then visStep (m0Of true) t4Opk t5Opk false else visStep (m0Of false) t4 t5 false
 @[expose] def vis2Comp (withOpk : Bool) : List VisEntry :=
-  if withOpk then visEncStep t5Opk t6Opk oOpk.ek oOpk.ct
-  else visEncStep t5 t6 o1.ek o1.ct
-
+  if withOpk then visEncStep t5Opk t6Opk oOpk.ek oOpk.ct else visEncStep t5 t6 o1.ek o1.ct
 @[expose] def vis3Comp (withOpk : Bool) : List VisEntry :=
-  if withOpk then visStep (m2Of true) t6Opk t7Opk true
-  else visStep (m2Of false) t6 tHandshakeNoOpk true
-
+  if withOpk then visStep (m2Of true) t6Opk t7Opk true else visStep (m2Of false) t6 tHandshakeNoOpk true
 @[expose] def visPrefix2Comp (withOpk : Bool) : List VisEntry := vis1Comp withOpk ++ vis2Comp withOpk
-
 @[expose] def visOfComp (withOpk : Bool) : List VisEntry := visPrefix2Comp withOpk ++ vis3Comp withOpk
 
 theorem modelRunWF_msOf (withOpk : Bool) : ModelRunWF (mkRecords withOpk) (msOf withOpk) := by
-  refine ⟨?_, ?_, ?_, ?_⟩
-  · have h_hat_lt : ∀ {E1 E2 : Type} [ExecTraceTypes.Has E1] [ExecTraceTypes.Has E2]
-        (t : ExecTrace) (e : E1) {i : Nat} (hi : i < t.length),
-        ((t.append e).at? i : Option E2) = (t.at? i : Option E2) := by
-      intro E1 E2 _ _ t e i hi
-      have hi' : i < (t.append e).length := by
-        rw [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega
-      simp only [DY.Trace.at?, hi, hi', ↓reduceDIte]
-      rw [← DY.Trace.at_le t (t.append e) i hi (DY.Trace.append_le t e)]
-    have h_nr_nil : (newRandoms Trace.nil Trace.nil).length = 0 := by
-      simp [newRandoms, newIndices, DY.Trace.length_eq_1]
-    have h_nr_rnd : ∀ (t : ExecTrace) (len : Nat),
-        (newRandoms Trace.nil (t.append (RndE len))).length = (newRandoms Trace.nil t).length + 1 := by
-      intro t len
-      simp only [newRandoms, newIndices, DY.Trace.length_eq_1, Nat.sub_zero]
-      rw [DY.Trace.append_eq_1, DY.Trace.length_eq_2,
-        ← DY.Trace.append_eq_1, List.range'_concat, Nat.zero_add, Nat.one_mul,
-        List.filterMap_append, List.length_append]
-      congr 1
-      · congr 1
-        refine List.filterMap_congr fun i hi => ?_
-        rw [h_hat_lt t (RndE len) (by have := List.mem_range'_1.mp hi; omega)]
-      · simp only [List.filterMap_cons, List.filterMap_nil, DY.Trace.at?_append, Option.map_some,
-          List.length_singleton]
-    have h_nr_other : ∀ {E : Type} [ExecTraceTypes.Has E] (t : ExecTrace) (e : E),
-        (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) : Option DY.Random.ExecEntryT) = none →
-        (newRandoms Trace.nil (t.append e)).length = (newRandoms Trace.nil t).length := by
-      intro E _ t e hnone
-      simp only [newRandoms, newIndices, DY.Trace.length_eq_1, Nat.sub_zero]
-      rw [DY.Trace.append_eq_1, DY.Trace.length_eq_2,
-        ← DY.Trace.append_eq_1, List.range'_concat, Nat.zero_add, Nat.one_mul,
-        List.filterMap_append, List.length_append]
-      have hlast : ((t.append e).at? t.length : Option DY.Random.ExecEntryT) = none := by
-        have hi' : t.length < (t.append e).length := by
-          rw [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega
-        simp only [DY.Trace.at?, hi', ↓reduceDIte]
-        simp only [DY.Trace.append_eq_1, DY.Trace.at_eq_2, ↓reduceDIte]
-        exact hnone
-      simp only [List.filterMap_cons, List.filterMap_nil, hlast, Option.map_none, List.length_nil, Nat.add_zero]
-      congr 1
-      refine List.filterMap_congr fun i hi => ?_
-      rw [h_hat_lt t e (by have := List.mem_range'_1.mp hi; omega)]
-    have h_nr_ev : ∀ t ev, (newRandoms Trace.nil (t.append (Symbolic.Swarm.CREF.b1_EvE ev))).length =
-          (newRandoms Trace.nil t).length := fun t ev => h_nr_other t _ rfl
-    have h_nr_net : ∀ t m, (newRandoms Trace.nil (t.append (Symbolic.Swarm.CREF.b1_NetE m))).length =
-          (newRandoms Trace.nil t).length := fun t m => h_nr_other t _ rfl
-    have h_nr_st : ∀ t a s, (newRandoms Trace.nil (t.append (Symbolic.Swarm.CREF.b1_StE a s))).length =
-          (newRandoms Trace.nil t).length := fun t a s => h_nr_other t _ rfl
-    unfold DY.Libsignal.Composed.Refinement.setupRandoms
-    rw [List.length_map, b1_setupTrace_eq (mkRecords withOpk) (mkRecords_wf withOpk).1]
-    cases withOpk <;>
-      simp only [mkRecords, Bool.false_eq_true, ↓reduceIte, b1_setupTr5, b1_setupTr4, b1_setupTr3, b1_setupTr2,
-        b1_setupTr1, Symbolic.Swarm.CREF.b1_RndE,
-        h_nr_rnd, h_nr_ev, h_nr_net, h_nr_st, h_nr_nil]
+  refine ⟨Symbolic.Swarm.CREF.TR.setupRandoms_length (mkRecords withOpk) (mkRecords_wf withOpk).1,
+    ?_, ?_, ?_⟩
   · cases withOpk
-    · rw [setupTrace_false_eq]; exact t4_reach
-    · rw [setupTrace_true_eq]; exact t4Opk_reach
-  · cases withOpk
-    · rw [setupTrace_false_eq]
-      dsimp only [msOf, StepsWF]
-      refine ⟨?_, trivial, ?_⟩
-      · change reachability.PreCond (stepIn aliceStart.reachability
-          ("alice", "bob", 4, 6, bh1)) t4
-        exact (stepIn_preCond_iff _ _ _).mpr trivial
-      · rw [m0_next_false]
-        refine ⟨?_, ?_, ?_⟩
-        · unfold Step.PreCond; dsimp only [m1Of, ↓reduceIte, Bool.false_eq_true, Step.toInput]
-          refine (stepIn_preCond_iff _ _ _).mpr ?_
-          show DY.Libsignal.TripleRatchet.isCurrentSnapshot t5 30 = true
-          simp only [DY.Libsignal.TripleRatchet.isCurrentSnapshot_eq_at?, t5_stA0_at, t5_length]
-          rfl
-        · dsimp only [m1Of, ↓reduceIte, Bool.false_eq_true, Step.LocalOk,
-            DY.Libsignal.Composed.Refinement.encryptOwnSpqrKeyIdx]
-          exact ⟨Or.inr (Or.inl rfl), Or.inl (by rw [t5_length])⟩
-        · rw [m1_next_false]
-          refine ⟨?_, trivial, trivial⟩
-          unfold Step.PreCond; dsimp only [m2Of, ↓reduceIte, Bool.false_eq_true, Step.toInput]
-          exact (stepIn_preCond_iff _ _ _).mpr trivial
-    · rw [setupTrace_true_eq]
-      dsimp only [msOf, StepsWF]
-      refine ⟨?_, trivial, ?_⟩
-      · change reachability.PreCond (stepIn aliceStart.reachability
-          ("alice", "bob", 4, 6, bhOpk)) t4Opk
-        exact (stepIn_preCond_iff _ _ _).mpr trivial
-      · rw [m0_next_true]
-        refine ⟨?_, ?_, ?_⟩
-        · unfold Step.PreCond; dsimp only [m1Of, ↓reduceIte, Step.toInput]
-          refine (stepIn_preCond_iff _ _ _).mpr ?_
-          show DY.Libsignal.TripleRatchet.isCurrentSnapshot t5Opk 34 = true
-          simp only [DY.Libsignal.TripleRatchet.isCurrentSnapshot_eq_at?, t5Opk_stA0Opk_at, t5Opk_length]
-          rfl
-        · dsimp only [m1Of, ↓reduceIte, Step.LocalOk, DY.Libsignal.Composed.Refinement.encryptOwnSpqrKeyIdx]
-          exact ⟨Or.inr (Or.inl rfl), Or.inl (by rw [t5Opk_length])⟩
-        · rw [m1_next_true]
-          refine ⟨?_, trivial, trivial⟩
-          unfold Step.PreCond; dsimp only [m2Of, ↓reduceIte, Step.toInput]
-          exact (stepIn_preCond_iff _ _ _).mpr trivial
+    · exact setupTrace_false_eq ▸ t4_reach
+    · exact setupTrace_true_eq ▸ t4Opk_reach
+  · have hstep : ∀ {b : Bool} {tr4 tr5 tr6 : ExecTrace} {st : TRState} {sIdx pqIdx : Nat},
+        setupTrace (mkRecords b) = tr4 → (m0Of b).next tr4 = tr5 → (m1Of b).next tr5 = tr6 →
+        m1Of b = .messageEncrypt "alice" sIdx 32 pqIdx →
+        (tr5.at? sIdx : Option (PersistentGlobalState.State.ExecEntryT
+          (PersistentLocalState.LocalState TRState))) = some ⟨{ participant := "alice", state := st }⟩ →
+        tr5.length = sIdx + 1 → pqIdx = sIdx + 3 →
+        StepsWF (msOf b) (setupTrace (mkRecords b)) := by
+      intro b tr4 tr5 tr6 st sIdx pqIdx h4 h0 h1 hm1 hst hlen hpq
+      rw [h4]; dsimp only [msOf, StepsWF]
+      refine ⟨(stepIn_preCond_iff _ _ _).mpr trivial, trivial, ?_⟩
+      rw [h0]
+      refine ⟨?_, ?_, ?_⟩
+      · unfold Step.PreCond; rw [hm1]; dsimp only [Step.toInput]
+        refine (stepIn_preCond_iff _ _ _).mpr ?_
+        show DY.Libsignal.TripleRatchet.isCurrentSnapshot tr5 sIdx = true
+        simp only [DY.Libsignal.TripleRatchet.isCurrentSnapshot_eq_at?, hst, hlen, Nat.sub_self]; rfl
+      · rw [hm1]; dsimp only [Step.LocalOk, DY.Libsignal.Composed.Refinement.encryptOwnSpqrKeyIdx]
+        exact ⟨Or.inr (Or.inl rfl), Or.inl (by omega)⟩
+      · rw [h1]; cases b <;> exact ⟨(stepIn_preCond_iff _ _ _).mpr trivial, trivial, trivial⟩
+    cases withOpk
+    · exact hstep setupTrace_false_eq m0_next_false m1_next_false rfl t5_stA0_at t5_length rfl
+    · exact hstep setupTrace_true_eq m0_next_true m1_next_true rfl t5Opk_stA0Opk_at t5Opk_length rfl
   · intro i j si sj p k b hij hmi hmj hli _ hlj
     rcases i with _ | _ | _ | i <;>
       simp only [msOf, List.getElem?_cons_zero, List.getElem?_cons_succ, List.getElem?_nil, Option.some.injEq] at hmi
@@ -848,254 +483,140 @@ theorem modelRunWF_msOf (withOpk : Bool) : ModelRunWF (mkRecords withOpk) (msOf 
     · rcases j with _ | _ | _ | j <;> try omega
       · simp only [msOf, List.getElem?_cons_succ, List.getElem?_cons_zero, Option.some.injEq] at hmj
         subst hmj; cases withOpk <;> cases hlj
-      · simp only [msOf, List.getElem?_cons_succ, List.getElem?_nil] at hmj
-        cases hmj
+      · simp only [msOf, List.getElem?_cons_succ, List.getElem?_nil] at hmj; cases hmj
     · subst hmi; cases withOpk <;> cases hli
     · cases hmi
 
 theorem modelRunWF_msPrefix2 (withOpk : Bool) : ModelRunWF (mkRecords withOpk) (msPrefix2 withOpk) :=
   modelRunWF_of_append (b := [m2Of withOpk]) (modelRunWF_msOf withOpk)
 
-private def noPtRandInRngBool (withOpk : Bool) : Bool :=
-  (visOfComp withOpk).all fun v =>
-    !(v.kind == .rng) ||
-      v.terms.all fun t =>
-        beqBareOpt 4 t.val (randTerm (tsM0 withOpk) 32).val == some false
+theorem exposures_kind_eq_leak {tr tr' : ExecTrace} {w : VisEntry}
+    (hw : w ∈ exposures tr tr') : w.kind = .leak := by
+  rcases List.mem_append.mp hw with hw | hw <;> obtain ⟨_, _, hj⟩ := List.mem_filterMap.mp hw
+  · unfold DY.Libsignal.Composed.Refinement.pqExposureAt at hj; split at hj <;> simp at hj <;> subst hj <;> rfl
+  · unfold DY.Libsignal.Composed.Refinement.trExposureAt at hj; split at hj <;> simp at hj <;> subst hj <;> rfl
 
-private theorem ghostWF_msOf_rng (withOpk : Bool) : ∀ v ∈ visOfComp withOpk, v.kind = .rng →
-      ∀ ts n, n ≠ 0 → randTerm ts n ∈ v.terms → ((ghostOf withOpk).σ ts n).length = n := by
-  intro v hv hvk ts n _ hmem
-  have hexp_not_rng : ∀ (tr tr' : ExecTrace) {w : VisEntry}, w ∈ exposures tr tr' → w.kind ≠ .rng := by
-    intro tr tr' w hw hwk
-    rcases List.mem_append.mp hw with hw | hw
-    · obtain ⟨j, _, hj⟩ := List.mem_filterMap.mp hw
-      unfold DY.Libsignal.Composed.Refinement.pqExposureAt at hj
-      split at hj <;> simp at hj <;> subst hj <;> cases hwk
-    · obtain ⟨j, _, hj⟩ := List.mem_filterMap.mp hw
-      unfold DY.Libsignal.Composed.Refinement.trExposureAt at hj
-      split at hj <;> simp at hj <;> subst hj <;> cases hwk
-  have hmem_nr : ∀ {tr tr' : ExecTrace} {t : DY.Bytes}, t ∈ (newRandoms tr tr').map (·.1) →
-      ∃ i, tr.length ≤ i ∧ i < tr.length + (tr'.length - tr.length) ∧ ∃ l, t = randTerm i l := by
-    intro tr tr' t ht
-    obtain ⟨⟨t', l⟩, hr, rfl⟩ := List.mem_map.mp ht
-    obtain ⟨i, hi, hmap⟩ := List.mem_filterMap.mp hr
-    obtain ⟨e, _, heq⟩ := Option.map_eq_some_iff.mp hmap
-    injection heq with ht' hl'
-    have ⟨hlo, hhi⟩ := List.mem_range'_1.mp hi
-    exact ⟨i, hlo, hhi, e.length, ht'.symm⟩
-  have halice_mem : ∀ (done : Option Nat) (xs : List DY.Bytes) {w : VisEntry} {t : DY.Bytes},
-      w ∈ aliceDraws done xs → t ∈ w.terms → t ∈ xs := by
-    intro done xs w t hw ht
-    rcases xs with _ | ⟨ek, _ | ⟨entropy, rest⟩⟩
-    · cases hw
-    · simp only [aliceDraws, List.mem_singleton] at hw
-      subst hw
-      simpa [rngEntry] using ht
-    · simp only [aliceDraws, List.mem_cons, List.mem_append, List.mem_map] at hw
-      rcases hw with (rfl | hcoin) | ⟨dhs, hdhs, rfl⟩
-      · have ht' : t = ek := by simpa [rngEntry] using ht
-        subst ht'
-        exact List.mem_cons_self
-      · unfold DY.Libsignal.Composed.Refinement.kyberCoinEntries at hcoin
-        obtain ⟨_, _, rfl⟩ := List.mem_map.mp hcoin
-        have ht' : t = entropy := by simpa using ht
-        subst ht'
-        exact List.mem_cons_of_mem _ List.mem_cons_self
-      · have ht' : t = dhs := by simpa [rngEntry] using ht
-        subst ht'
-        exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_of_mem_take hdhs))
-  have ht_ne : randTerm ts n ≠ randTerm (tsM0 withOpk) 32 := by
-    intro heq
-    obtain ⟨hts, _⟩ := mkRand_inj heq
-    unfold visOfComp visPrefix2Comp at hv
-    rcases List.mem_append.mp hv with hv12 | hv3
-    · rcases List.mem_append.mp hv12 with hv1 | hv2
-      · cases withOpk
-        · simp only [vis1Comp, Bool.false_eq_true, ↓reduceIte, visStep, m0Of, List.mem_append] at hv1
-          rcases hv1 with hv_a | hv_e
-          · simp only [aliceVis, List.mem_cons] at hv_a
-            rcases hv_a with rfl | hv_d
-            · cases hvk
-            · obtain ⟨i, _, hhi, l, hi_eq⟩ := hmem_nr (halice_mem _ _ hv_d hmem)
-              obtain ⟨rfl, _⟩ := mkRand_inj hi_eq
-              rw [t4_length, t5_length] at hhi
-              simp only [tsM0, Bool.false_eq_true, ↓reduceIte] at hts
-              omega
-          · exact hexp_not_rng _ _ hv_e hvk
-        · simp only [vis1Comp, ↓reduceIte, visStep, m0Of, List.mem_append] at hv1
-          rcases hv1 with hv_a | hv_e
-          · simp only [aliceVis, List.mem_cons] at hv_a
-            rcases hv_a with rfl | hv_d
-            · cases hvk
-            · obtain ⟨i, _, hhi, l, hi_eq⟩ := hmem_nr (halice_mem _ _ hv_d hmem)
-              obtain ⟨rfl, _⟩ := mkRand_inj hi_eq
-              rw [t4Opk_length, t5Opk_length] at hhi
-              simp only [tsM0, ↓reduceIte] at hts
-              omega
-          · exact hexp_not_rng _ _ hv_e hvk
-      · cases withOpk
-        · simp only [vis2Comp, Bool.false_eq_true, ↓reduceIte, visEncStep, List.mem_append] at hv2
-          rcases hv2 with (hv_enc | hv_ls) | hv_e
-          · have hat31 : (t6.at? 31 : Option DY.Random.ExecEntryT) = some (RndE 32) := by
-              unfold t6 encTr; dsimp only
-              iterate 6 refine at?_le_some (DY.Trace.append_le _ _) ?_
-              rw [← t5_length]; exact DY.Trace.at?_append t5 (RndE 32)
-            have hnr : newRandoms t5 t6 = (randTerm 31 32, 32) :: (List.range' 32 6).filterMap (fun i =>
-                  (t6.at? i : Option DY.Random.ExecEntryT).map fun e => (randTerm i e.length, e.length)) := by
-              unfold newRandoms newIndices
-              rw [t5_length, t6_length]
-              show ((31 :: List.range' 32 6).filterMap _) = _
-              simp only [List.filterMap_cons, hat31, Option.map_some]
-            rw [hnr] at hv_enc
-            simp only [encDraws, List.mem_cons, List.mem_map, List.mem_filter, List.mem_filterMap] at hv_enc
-            rcases hv_enc with rfl | ⟨⟨t', l'⟩, ⟨⟨i, hi, hmap⟩, _⟩, rfl⟩
-            · cases hvk
-            · obtain ⟨e, _, heq'⟩ := Option.map_eq_some_iff.mp hmap
-              injection heq' with ht' _
-              have ht_eq : randTerm ts n = t' := by
-                simpa [rngEntry] using hmem
-              obtain ⟨rfl, _⟩ := mkRand_inj (ht_eq.trans ht'.symm)
-              have ⟨hlo, _⟩ := List.mem_range'_1.mp hi
-              simp only [tsM0, Bool.false_eq_true, ↓reduceIte] at hts
-              omega
-          · (split at hv_ls <;> simp at hv_ls); subst hv_ls; cases hvk
-          · exact hexp_not_rng _ _ hv_e hvk
-        · simp only [vis2Comp, ↓reduceIte, visEncStep, List.mem_append] at hv2
-          rcases hv2 with (hv_enc | hv_ls) | hv_e
-          · have hat35 : (t6Opk.at? 35 : Option DY.Random.ExecEntryT) = some (RndE 32) := by
-              unfold t6Opk encTr; dsimp only
-              iterate 6 refine at?_le_some (DY.Trace.append_le _ _) ?_
-              rw [← t5Opk_length]; exact DY.Trace.at?_append t5Opk (RndE 32)
-            have hnr : newRandoms t5Opk t6Opk = (randTerm 35 32, 32) :: (List.range' 36 6).filterMap (fun i =>
-                  (t6Opk.at? i : Option DY.Random.ExecEntryT).map fun e => (randTerm i e.length, e.length)) := by
-              unfold newRandoms newIndices
-              rw [t5Opk_length, t6Opk_length]
-              show ((35 :: List.range' 36 6).filterMap _) = _
-              simp only [List.filterMap_cons, hat35, Option.map_some]
-            rw [hnr] at hv_enc
-            simp only [encDraws, List.mem_cons, List.mem_map, List.mem_filter, List.mem_filterMap] at hv_enc
-            rcases hv_enc with rfl | ⟨⟨t', l'⟩, ⟨⟨i, hi, hmap⟩, _⟩, rfl⟩
-            · cases hvk
-            · obtain ⟨e, _, heq'⟩ := Option.map_eq_some_iff.mp hmap
-              injection heq' with ht' _
-              have ht_eq : randTerm ts n = t' := by
-                simpa [rngEntry] using hmem
-              obtain ⟨rfl, _⟩ := mkRand_inj (ht_eq.trans ht'.symm)
-              have ⟨hlo, _⟩ := List.mem_range'_1.mp hi
-              simp only [tsM0, ↓reduceIte] at hts
-              omega
-          · (split at hv_ls <;> simp at hv_ls); subst hv_ls; cases hvk
-          · exact hexp_not_rng _ _ hv_e hvk
-    · cases withOpk
-      · simp only [vis3Comp, Bool.false_eq_true, ↓reduceIte, visStep, m2Of, List.mem_append] at hv3
-        rcases hv3 with hv_b | hv_e
-        · simp only [bobVis, List.mem_cons, List.mem_append, List.mem_map] at hv_b
-          rcases hv_b with (rfl | ⟨⟨t', l'⟩, hr, rfl⟩) | hv_acc
-          · cases hvk
-          · have ht_eq : randTerm ts n = t' := by
-              simpa [rngEntry] using hmem
-            obtain ⟨i, hlo, _, _, hi_eq⟩ := hmem_nr (List.mem_map_of_mem (f := (·.1)) hr)
-            obtain ⟨rfl, _⟩ := mkRand_inj (ht_eq.trans hi_eq)
-            rw [t6_length] at hlo
-            simp only [tsM0, Bool.false_eq_true, ↓reduceIte] at hts
-            omega
-          · rw [Option.mem_toList] at hv_acc
-            obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp hv_acc
-            cases hvk
-        · exact hexp_not_rng _ _ hv_e hvk
-      · simp only [vis3Comp, ↓reduceIte, visStep, m2Of, List.mem_append] at hv3
-        rcases hv3 with hv_b | hv_e
-        · simp only [bobVis, List.mem_cons, List.mem_append, List.mem_map] at hv_b
-          rcases hv_b with (rfl | ⟨⟨t', l'⟩, hr, rfl⟩) | hv_acc
-          · cases hvk
-          · have ht_eq : randTerm ts n = t' := by
-              simpa [rngEntry] using hmem
-            obtain ⟨i, hlo, _, _, hi_eq⟩ := hmem_nr (List.mem_map_of_mem (f := (·.1)) hr)
-            obtain ⟨rfl, _⟩ := mkRand_inj (ht_eq.trans hi_eq)
-            rw [t6Opk_length] at hlo
-            simp only [tsM0, ↓reduceIte] at hts
-            omega
-          · rw [Option.mem_toList] at hv_acc
-            obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp hv_acc
-            cases hvk
-        · exact hexp_not_rng _ _ hv_e hvk
-  unfold ghostOf
-  dsimp only
-  by_cases hn32 : (n == 32) = true
-  · simp only [hn32, ↓reduceIte]
-    have hn : n = 32 := beq_iff_eq.mp hn32
-    subst hn
-    by_cases htsM : (ts == tsM0 withOpk) = true
-    · exact absurd (congrArg (randTerm · 32) (beq_iff_eq.mp htsM)) ht_ne
-    · simp only [htsM, Bool.false_eq_true, ↓reduceIte]
-      by_cases htsC : (ts == tsC0 withOpk) = true
-      · simp only [htsC, ↓reduceIte]; decide
-      · simp only [htsC, Bool.false_eq_true, ↓reduceIte, freshBytes, List.length_replicate]
-  · simp only [hn32, Bool.false_eq_true, ↓reduceIte, freshBytes, List.length_replicate]
+theorem aliceVis_kind_of_mem {tr tr' : ExecTrace} {bh : DY.Libsignal.PQXDH.BundleHandles} {v : VisEntry}
+    (hv : v ∈ aliceVis tr tr' bh ++ exposures tr tr') :
+    v.kind = .recv ∨ v.kind = .leak ∨ (v.kind = .rng ∧ ∀ t ∈ v.terms, t ∈ (newRandoms tr tr').map (·.1)) := by
+  rcases List.mem_append.mp hv with hv | hve
+  · rcases List.mem_cons.mp hv with rfl | hv_d
+    · exact Or.inl rfl
+    · right; right
+      rcases hxs : (newRandoms tr tr').map (·.1) with _ | ⟨ek, _ | ⟨ent, rest⟩⟩ <;> rw [hxs] at hv_d ⊢
+      · cases hv_d
+      · simp only [aliceDraws, List.mem_singleton] at hv_d; subst hv_d
+        exact ⟨rfl, fun t ht => by simpa [rngEntry] using ht⟩
+      · simp only [aliceDraws, List.mem_cons, List.mem_append,
+          DY.Libsignal.Composed.Refinement.kyberCoinEntries, List.mem_map] at hv_d
+        rcases hv_d with (rfl | ⟨_, _, rfl⟩) | ⟨d, hd, rfl⟩
+        · exact ⟨rfl, fun t ht => List.mem_cons.mpr (Or.inl (by simpa [rngEntry] using ht))⟩
+        · exact ⟨rfl, fun t ht => List.mem_cons_of_mem _ (List.mem_cons.mpr (Or.inl (by simpa using ht)))⟩
+        · exact ⟨rfl, fun t ht => by
+            simp only [rngEntry, List.mem_singleton] at ht; subst ht
+            exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_of_mem_take hd))⟩
+  · exact Or.inr (Or.inl (exposures_kind_eq_leak hve))
+
+theorem bobVis_kind_of_mem {tr tr' : ExecTrace} {mh : DY.Libsignal.PQXDH.PreKeyMsgHandles}
+    {opk : Option DY.Bytes} {v : VisEntry} (hv : v ∈ bobVis tr tr' mh opk ++ exposures tr tr') :
+    v.kind = .recv ∨ v.kind = .accept ∨ v.kind = .leak ∨
+      (v.kind = .rng ∧ ∀ t ∈ v.terms, t ∈ (newRandoms tr tr').map (·.1)) := by
+  rcases List.mem_append.mp hv with hv | hve
+  · simp only [bobVis, List.mem_cons, List.mem_append, List.mem_map, Option.mem_toList, Option.map_eq_some_iff] at hv
+    rcases hv with (rfl | ⟨⟨t', _⟩, hr, rfl⟩) | ⟨_, _, rfl⟩
+    · exact Or.inl rfl
+    · exact Or.inr (Or.inr (Or.inr ⟨rfl, fun t ht => by
+        simp only [rngEntry, List.mem_singleton] at ht; subst ht; exact List.mem_map_of_mem (f := (·.1)) hr⟩))
+    · exact Or.inr (Or.inl rfl)
+  · exact Or.inr (Or.inr (Or.inl (exposures_kind_eq_leak hve)))
+
+theorem newRandoms_mem_bounds {tr tr' : ExecTrace} {ts n : Nat}
+    (ht : randTerm ts n ∈ (newRandoms tr tr').map (·.1)) : tr.length ≤ ts ∧ ts < tr'.length := by
+  obtain ⟨⟨t', l⟩, hr, heq⟩ := List.mem_map.mp ht
+  obtain ⟨i, hi, hmap⟩ := List.mem_filterMap.mp hr
+  obtain ⟨e, _, hmeq⟩ := Option.map_eq_some_iff.mp hmap
+  injection hmeq with ht' _
+  obtain ⟨rfl, _⟩ := mkRand_inj (heq.symm.trans ht'.symm)
+  have ⟨hlo, hhi⟩ := List.mem_range'_1.mp hi; exact ⟨hlo, by omega⟩
+
+theorem encDraws_encTr_rng_bounds {tr : ExecTrace} {me : Participant} {stH : Nat} {st : TRState}
+    {pq : DY.Bytes} {v : VisEntry} {ts n : Nat}
+    (hv : v ∈ encDraws (newRandoms tr (encTr tr me stH st pq)))
+    (hvk : v.kind = .rng) (hmem : randTerm ts n ∈ v.terms) :
+    tr.length + 1 ≤ ts ∧ ts < tr.length + 7 := by
+  have hat0 : ((encTr tr me stH st pq).at? tr.length : Option DY.Random.ExecEntryT) = some (RndE 32) := by
+    unfold encTr; dsimp only; iterate 6 refine at?_le_some (DY.Trace.append_le _ _) ?_
+    exact DY.Trace.at?_append tr (RndE 32)
+  have hlen_e : (encTr tr me stH st pq).length = tr.length + 7 := by
+    simp only [encTr, DY.Trace.append_eq_1, DY.Trace.length_eq_2]
+  have hnr : newRandoms tr (encTr tr me stH st pq) = (randTerm tr.length 32, 32) ::
+      (List.range' (tr.length + 1) 6).filterMap (fun i =>
+        ((encTr tr me stH st pq).at? i : Option DY.Random.ExecEntryT).map fun e => (randTerm i e.length, e.length)) := by
+    unfold newRandoms newIndices; rw [hlen_e, show tr.length + 7 - tr.length = 7 by omega]
+    show ((tr.length :: List.range' (tr.length + 1) 6).filterMap _) = _
+    simp only [List.filterMap_cons, hat0, Option.map_some]
+  rw [hnr] at hv
+  simp only [encDraws, List.mem_cons, List.mem_map, List.mem_filter, List.mem_filterMap] at hv
+  rcases hv with rfl | ⟨⟨t', _⟩, ⟨⟨i, hi, hmap⟩, _⟩, rfl⟩
+  · cases hvk
+  · obtain ⟨_, _, heq'⟩ := Option.map_eq_some_iff.mp hmap; injection heq' with ht' _
+    obtain ⟨rfl, _⟩ := mkRand_inj ((by simpa [rngEntry] using hmem : randTerm ts n = t').trans ht'.symm)
+    have ⟨hlo, hhi⟩ := List.mem_range'_1.mp hi; exact ⟨hlo, by omega⟩
+
+private theorem visEncStep_rng_gt {tr : ExecTrace} {me : Participant} {stH : Nat} {st : TRState}
+    {pq ek ct : DY.Bytes} {v : VisEntry} {ts n : Nat}
+    (hv : v ∈ visEncStep tr (encTr tr me stH st pq) ek ct) (hvk : v.kind = .rng) (hmem : randTerm ts n ∈ v.terms) :
+    tr.length < ts := by
+  rcases List.mem_append.mp hv with hve | hve
+  · rcases List.mem_append.mp hve with hv_enc | hv_ls
+    · have := (encDraws_encTr_rng_bounds hv_enc hvk hmem).1; omega
+    · split at hv_ls <;> simp at hv_ls; subst hv_ls; cases hvk
+  · exact absurd (exposures_kind_eq_leak hve) (by rw [hvk]; decide)
 
 theorem ghostWF_msOf (withOpk : Bool) : GhostWF (ghostOf withOpk) (visOfComp withOpk) := by
   have haddr_eq : ((pqxdhSessionParams myParams).sendAddrs .A).getD [] =
       serializeAddresses ⟨aliceUuid, 1⟩ ⟨bobUuid, 1⟩ :=
     Symbolic.Swarm.CREF.Cli.Slots.sendAddrs_A_getD_eq_serializeAddresses myParams
-  refine ⟨ghostWF_msOf_rng withOpk, fun _ => Or.inr haddr_eq, ?_⟩
-  intro v hv hvk
-  have hexp : ∀ (tr tr' : ExecTrace), v ∈ exposures tr tr' → False := by
-    intro tr tr' hw
-    rcases List.mem_append.mp hw with hw | hw <;>
-      obtain ⟨_, _, hj⟩ := List.mem_filterMap.mp hw
-    · unfold DY.Libsignal.Composed.Refinement.pqExposureAt at hj
-      split at hj <;> simp at hj <;> subst hj <;> cases hvk
-    · unfold DY.Libsignal.Composed.Refinement.trExposureAt at hj
-      split at hj <;> simp at hj <;> subst hj <;> cases hvk
-  have had : ∀ (tr tr' : ExecTrace) (h : DY.Libsignal.PQXDH.BundleHandles),
-      v ∈ aliceVis tr tr' h ++ exposures tr tr' → False := by
-    intro tr tr' h hw
-    simp only [aliceVis, List.mem_append, List.mem_cons] at hw
-    rcases hw with (rfl | hw) | hw
-    · cases hvk
-    · rcases xs_eq : (newRandoms tr tr').map (·.1) with _ | ⟨_, _ | ⟨_, _⟩⟩ <;> rw [xs_eq] at hw
-      · cases hw
-      · simp only [aliceDraws, List.mem_singleton] at hw
-        subst hw; cases hvk
-      · simp only [aliceDraws, List.mem_cons, List.mem_append,
-          DY.Libsignal.Composed.Refinement.kyberCoinEntries, List.mem_map] at hw
-        rcases hw with (rfl | ⟨_, _, rfl⟩) | ⟨_, _, rfl⟩ <;> cases hvk
-    · exact hexp _ _ hw
-  have hed : ∀ (tr tr' : ExecTrace) (ek ct : DY.Bytes), v ∈ visEncStep tr tr' ek ct → v.layout = .preKeySend := by
-    intro tr tr' ek ct hw
-    simp only [visEncStep, List.mem_append] at hw
-    rcases hw with (hw | hw) | hw
-    · rcases xs_eq : newRandoms tr tr' with _ | ⟨_, _⟩ <;> rw [xs_eq] at hw
-      · cases hw
-      · simp only [encDraws, List.mem_cons, List.mem_map] at hw
-        rcases hw with rfl | ⟨_, _, rfl⟩ <;> cases hvk
-    · (split at hw <;> simp at hw); subst hw; rfl
-    · exact (hexp _ _ hw).elim
-  have hbv : ∀ (tr tr' : ExecTrace) (mh : DY.Libsignal.PQXDH.PreKeyMsgHandles) (opk : Option DY.Bytes),
-      v ∈ bobVis tr tr' mh opk ++ exposures tr tr' → False := by
-    intro tr tr' mh opk hw
-    simp only [bobVis, List.mem_append, List.mem_cons, List.mem_map, Option.mem_toList, Option.map_eq_some_iff] at hw
-    rcases hw with ((rfl | ⟨_, _, rfl⟩) | ⟨_, _, rfl⟩) | hw
-    · cases hvk
-    · cases hvk
-    · cases hvk
-    · exact hexp _ _ hw
-  have hlay : v.layout = .preKeySend := by
-    unfold visOfComp visPrefix2Comp at hv
-    rcases List.mem_append.mp hv with hv12 | hv3
-    · rcases List.mem_append.mp hv12 with hv1 | hv2
-      · cases withOpk <;>
-          simp only [vis1Comp, Bool.false_eq_true, ↓reduceIte, visStep, m0Of] at hv1
-        · exact (had _ _ _ hv1).elim
-        · exact (had _ _ _ hv1).elim
-      · cases withOpk <;> simp only [vis2Comp, Bool.false_eq_true, ↓reduceIte] at hv2
-        · exact hed _ _ _ _ hv2
-        · exact hed _ _ _ _ hv2
-    · cases withOpk <;>
-        simp only [vis3Comp, Bool.false_eq_true, ↓reduceIte, visStep, m2Of] at hv3
-      · exact (hbv _ _ _ _ hv3).elim
-      · exact (hbv _ _ _ _ hv3).elim
-  exact ⟨fun _ _ _ _ _ _ _ => haddr_eq, fun hwh => by rw [hlay] at hwh; cases hwh⟩
+  refine ⟨?_, fun _ => Or.inr haddr_eq, ?_⟩
+  · intro v hv hvk ts n _ hmem
+    have hts_ne : ts ≠ tsM0 withOpk := by
+      unfold visOfComp visPrefix2Comp at hv
+      rcases List.mem_append.mp hv with hv12 | hv3
+      · rcases List.mem_append.mp hv12 with hv1 | hv2
+        · cases withOpk <;> (
+            rcases aliceVis_kind_of_mem hv1 with h | h | ⟨_, ht⟩ <;> try (rw [hvk] at h; cases h)
+            have := (newRandoms_mem_bounds (ht _ hmem)).2
+            simp -failIfUnchanged only [t5_length, t5Opk_length, tsM0, Bool.false_eq_true, ↓reduceIte] at this ⊢; omega)
+        · cases withOpk <;> (
+            have := visEncStep_rng_gt hv2 hvk hmem
+            simp -failIfUnchanged only [t5_length, t5Opk_length, tsM0, Bool.false_eq_true, ↓reduceIte] at this ⊢; omega)
+      · cases withOpk <;> (
+          rcases bobVis_kind_of_mem hv3 with h | h | h | ⟨_, ht⟩ <;> try (rw [hvk] at h; cases h)
+          have := (newRandoms_mem_bounds (ht _ hmem)).1
+          simp -failIfUnchanged only [t6_length, t6Opk_length, tsM0, Bool.false_eq_true, ↓reduceIte] at this ⊢; omega)
+    unfold ghostOf; dsimp only
+    by_cases hn32 : (n == 32) = true
+    · obtain rfl : n = 32 := beq_iff_eq.mp hn32
+      simp only [beq_self_eq_true, ↓reduceIte, beq_eq_false_iff_ne.mpr hts_ne, Bool.false_eq_true]
+      split_ifs <;> first | decide | simp [freshBytes]
+    · simp only [hn32, Bool.false_eq_true, ↓reduceIte, freshBytes, List.length_replicate]
+  · intro v hv hvk
+    have hlay : v.layout = .preKeySend := by
+      unfold visOfComp visPrefix2Comp at hv
+      rcases List.mem_append.mp hv with hv12 | hv3
+      · rcases List.mem_append.mp hv12 with hv1 | hv2
+        · cases withOpk <;> (rcases aliceVis_kind_of_mem hv1 with h | h | ⟨h, _⟩ <;> (rw [hvk] at h; cases h))
+        · cases withOpk <;> (
+            rcases List.mem_append.mp hv2 with hw | hw
+            · rcases List.mem_append.mp hw with hw | hw
+              · rcases hxs : newRandoms _ _ with _ | ⟨_, _⟩ <;> rw [hxs] at hw
+                · cases hw
+                · simp only [encDraws, List.mem_cons, List.mem_map] at hw
+                  rcases hw with rfl | ⟨_, _, rfl⟩ <;> cases hvk
+              · split at hw <;> simp at hw; subst hw; rfl
+            · have := exposures_kind_eq_leak hw; rw [hvk] at this; cases this)
+      · cases withOpk <;> (rcases bobVis_kind_of_mem hv3 with h | h | h | ⟨h, _⟩ <;> (rw [hvk] at h; cases h))
+    exact ⟨fun _ _ _ _ _ _ _ => haddr_eq, fun hwh => by rw [hlay] at hwh; cases hwh⟩
 
 theorem ghostWF_msPrefix2 (withOpk : Bool) : GhostWF (ghostOf withOpk) (visPrefix2Comp withOpk) :=
   ghostWF_of_append (ghostWF_msOf withOpk)

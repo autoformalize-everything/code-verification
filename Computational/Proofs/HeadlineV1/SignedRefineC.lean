@@ -26,7 +26,7 @@ public import Computational.Proofs.SessionCostedFs -- proof-setup: allow-public-
 public import Computational.Proofs.CryptoGames.SM.Theorem1 -- proof-setup: allow-public-import
 public import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.ProstCodec.SessionShort.FSAEADRed -- proof-setup: allow-public-import
 public import Computational.Proofs.CryptoGames.SM.BucketAuthBridge -- proof-setup: allow-public-import
-public import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.Encaps1Total -- proof-setup: allow-public-import
+public import LibsignalBinary.UntrustedSpecs.SpqrV1.Encaps1TotalDefs
 import Computational.Proofs.CryptoGames.CKA.DHProof
 import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.Refinement
 import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.RefinementC
@@ -56,7 +56,6 @@ set_option linter.unusedSectionVars false
 set_option relaxedAutoImplicit false
 
 open OracleComp OracleSpec MeasureTheory ENNReal
-
 
 open CryptoGames CryptoGames.SM CryptoGames.SM.Construction CryptoGames.Ratchet
   CryptoGames.Ratchet.LibsignalInst CryptoGames.LibsignalSM.Proofs CryptoVerification.E2E

@@ -77,9 +77,6 @@ fi
 if [[ -d "$PWD/Equivalence/.lake/build/lib/lean/Equivalence" ]]; then
   LEAN_PATH="$PWD/Equivalence/.lake/build/lib/lean${LEAN_PATH:+:$LEAN_PATH}"
 fi
-if [[ -d "$PWD/FormalRfcs/.lake/build/lib/lean/FormalRfcs" ]]; then
-  LEAN_PATH="$PWD/FormalRfcs/.lake/build/lib/lean${LEAN_PATH:+:$LEAN_PATH}"
-fi
 export LEAN_PATH="${LEAN_PATH:-}"
 printf 'import ProofLib.TrustedClosure\nimport %s\n#trusted_closure_modules%s %s\n' "$mod" "$bang" "$pfx" > "$tmp"
 if [[ -x ./tools/dev/target/release/lean-ide ]]; then

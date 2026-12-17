@@ -345,6 +345,39 @@ theorem ptAvoidFull_iniAliceStartState_of_aliceVis_real
     (memoInjGt_iniAliceStartState_of_aliceVis_hooks
       hlaws hhooks hcompat hwf hb hid hm₀_vis hrs_ek hrs_dhs)
 
+private theorem ptAvoidFull_aliceState_of_aliceVis
+    {tr₁ : ExecTrace} {a : Participant} {ikA cks spqr : DY.Bytes} {ns : UInt32}
+    {hb_h : DY.Libsignal.PQXDH.BundleHandles} {bun : HwBytes} {rs : List MachineEvent}
+    (hlaws : ExternCryptoLawsHold i) (hhooks : HooksMatchInterpretation i W)
+    (hcompat : Compat i r S g) (hwf : RecordsWF r) (hb : b.length < 32)
+    (hid : ikA = setupSecret r 0 ∨ ikA = setupSecret r 1)
+    (hm₀_vis : List.Forall₂ (EventMatchesEntry i r S g) (.recv bun :: rs)
+      (aliceVis tr₁ (iniAliceStartTr tr₁ a r.bob
+        (iniAliceOut tr₁ ikA (setupPublic r 2) (setupPublic r 4) (setupPublic r 6) none)) hb_h))
+    (hrs_ek : ∀ e ∈ rs.take 1, b.length < (Common443.Census443Defs.eventBytes e).length)
+    (hrs_dhs : ∀ e ∈ rs.drop 33, b.length < (Common443.Census443Defs.eventBytes e).length)
+    (hcks : let o := iniAliceOut tr₁ ikA (setupPublic r 2) (setupPublic r 4) (setupPublic r 6) none
+      PtAvoidFull i r S g ms b (iniAliceStartState tr₁ r.bob o).cks → PtAvoidFull i r S g ms b cks)
+    (hspqr : let o := iniAliceOut tr₁ ikA (setupPublic r 2) (setupPublic r 4) (setupPublic r 6) none
+      PtAvoidFull i r S g ms b (iniAliceStartState tr₁ r.bob o).spqr → PtAvoidFull i r S g ms b spqr) :
+    let st0 := iniAliceStartState tr₁ r.bob
+      (iniAliceOut tr₁ ikA (setupPublic r 2) (setupPublic r 4) (setupPublic r 6) none)
+    PtAvoidFull i r S g ms b (Comparse.serialize
+      (⟨a, { st0 with cks := cks, ns := ns, spqr := spqr }⟩ :
+        DY.PersistentLocalState.LocalState DY.Libsignal.TripleRatchet.TRState)) := by
+  obtain ⟨hikA, hikB, hspk, hspk_key, hrk, hck, hpqr, hdhs⟩ :=
+    aliceOut_fields_memoInjGt_real hlaws hhooks hcompat hwf hb hid hm₀_vis hrs_ek hrs_dhs
+  have hcc := memoInjGt_createChain_of_laws hlaws hb hrk hspk_key hdhs
+  have lift : ∀ {t : DY.Bytes}, MemoInjGt i S g b.length t → PtAvoidFull i r S g ms b t :=
+    ptAvoidFull_of_memoInjGt (Nat.le_refl _)
+  exact ptAvoidFull_serialize_local_tr (lift (memoInjGt_serializedIk hikA))
+    (lift (memoInjGt_serializedIk hikB)) (lift hcc.1) (lift hdhs) (hcks (lift hcc.2))
+    (lift (memoInjGt_concat (memoInjGt_dhPk_of_laws hlaws hb hdhs) hrk))
+    (hspqr (lift (memoInjGt_spqrInit hpqr (memoInjGt_lit i S g _ _))))
+    (fun d hd => by
+      simp only [iniAliceStartState, List.mem_singleton] at hd
+      subst hd; exact ⟨lift hspk, lift hck⟩)
+
 theorem ptAvoidFull_encSt_of_aliceVis_real
     {tr₁ tr₂ : ExecTrace} {a : Participant} {ikA : DY.Bytes}
     {hb_h : DY.Libsignal.PQXDH.BundleHandles} {bun : HwBytes} {rs : List MachineEvent} {cl : Nat}
@@ -360,20 +393,9 @@ theorem ptAvoidFull_encSt_of_aliceVis_real
     PtAvoidFull i r S g ms b (Comparse.serialize
       (⟨a, encSt tr₂ (iniAliceStartState tr₁ r.bob
         (iniAliceOut tr₁ ikA (setupPublic r 2) (setupPublic r 4) (setupPublic r 6) none)) cl⟩ :
-        DY.PersistentLocalState.LocalState DY.Libsignal.TripleRatchet.TRState)) := by
-  obtain ⟨hikA, hikB, hspk, hspk_key, hrk, hck, hpqr, hdhs⟩ :=
-    aliceOut_fields_memoInjGt_real hlaws hhooks hcompat hwf hb hid hm₀_vis hrs_ek hrs_dhs
-  have hcc := memoInjGt_createChain_of_laws hlaws hb hrk hspk_key hdhs
-  have lift : ∀ {t : DY.Bytes}, MemoInjGt i S g b.length t → PtAvoidFull i r S g ms b t :=
-    ptAvoidFull_of_memoInjGt (Nat.le_refl _)
-  exact ptAvoidFull_serialize_local_tr (lift (memoInjGt_serializedIk hikA))
-    (lift (memoInjGt_serializedIk hikB)) (lift hcc.1) (lift hdhs)
-    (ptAvoidFull_kdfCk_fst hb (lift hcc.2))
-    (lift (memoInjGt_concat (memoInjGt_dhPk_of_laws hlaws hb hdhs) hrk))
-    (ptAvoidFull_spqrSendState (lift (memoInjGt_spqrInit hpqr (memoInjGt_lit i S g _ _))) hcoin)
-    (fun d hd => by
-      simp only [encSt, iniAliceStartState, List.mem_singleton] at hd
-      subst hd; exact ⟨lift hspk, lift hck⟩)
+        DY.PersistentLocalState.LocalState DY.Libsignal.TripleRatchet.TRState)) :=
+  ptAvoidFull_aliceState_of_aliceVis hlaws hhooks hcompat hwf hb hid hm₀_vis hrs_ek hrs_dhs
+    (ptAvoidFull_kdfCk_fst hb) (fun hs => ptAvoidFull_spqrSendState hs hcoin)
 
 theorem ptAvoidFull_encSt2_of_aliceVis_real
     {tr₁ tr₂ tr₃ : ExecTrace} {a : Participant} {ikA : DY.Bytes}
@@ -392,22 +414,31 @@ theorem ptAvoidFull_encSt2_of_aliceVis_real
     PtAvoidFull i r S g ms b (Comparse.serialize
       (⟨a, encSt tr₃ (encSt tr₂ (iniAliceStartState tr₁ r.bob
         (iniAliceOut tr₁ ikA (setupPublic r 2) (setupPublic r 4) (setupPublic r 6) none)) cl₁) cl₂⟩ :
-        DY.PersistentLocalState.LocalState DY.Libsignal.TripleRatchet.TRState)) := by
-  obtain ⟨hikA, hikB, hspk, hspk_key, hrk, hck, hpqr, hdhs⟩ :=
-    aliceOut_fields_memoInjGt_real hlaws hhooks hcompat hwf hb hid hm₀_vis hrs_ek hrs_dhs
-  have hcc := memoInjGt_createChain_of_laws hlaws hb hrk hspk_key hdhs
-  have lift : ∀ {t : DY.Bytes}, MemoInjGt i S g b.length t → PtAvoidFull i r S g ms b t :=
-    ptAvoidFull_of_memoInjGt (Nat.le_refl _)
-  exact ptAvoidFull_serialize_local_tr (lift (memoInjGt_serializedIk hikA))
-    (lift (memoInjGt_serializedIk hikB)) (lift hcc.1) (lift hdhs)
-    (ptAvoidFull_kdfCk_fst hb (ptAvoidFull_kdfCk_fst hb (lift hcc.2)))
-    (lift (memoInjGt_concat (memoInjGt_dhPk_of_laws hlaws hb hdhs) hrk))
-    (ptAvoidFull_spqrSendState
-      (ptAvoidFull_spqrSendState (lift (memoInjGt_spqrInit hpqr (memoInjGt_lit i S g _ _))) hcoin₁)
-      hcoin₂)
-    (fun d hd => by
-      simp only [encSt, iniAliceStartState, List.mem_singleton] at hd
-      subst hd; exact ⟨lift hspk, lift hck⟩)
+        DY.PersistentLocalState.LocalState DY.Libsignal.TripleRatchet.TRState)) :=
+  ptAvoidFull_aliceState_of_aliceVis hlaws hhooks hcompat hwf hb hid hm₀_vis hrs_ek hrs_dhs
+    (fun h => ptAvoidFull_kdfCk_fst hb (ptAvoidFull_kdfCk_fst hb h))
+    (fun hs => ptAvoidFull_spqrSendState (ptAvoidFull_spqrSendState hs hcoin₁) hcoin₂)
+
+private theorem ptAvoidFull_encOut_core
+    (trE : ExecTrace) (st : DY.Libsignal.TripleRatchet.TRState) (cl : Nat)
+    (hlaws : ExternCryptoLawsHold i) (hhooks : HooksMatchInterpretation i W) (hb8 : b.length < 8)
+    (hmyIk : PtAvoidFull i r S g ms b st.myIk) (hpeerIk : PtAvoidFull i r S g ms b st.peerIk)
+    (hdhs : PtAvoidFull i r S g ms b st.dhs) (hcks : PtAvoidFull i r S g ms b st.cks)
+    (hspqr : PtAvoidFull i r S g ms b st.spqr)
+    (hcoin : PtAvoidFull i r S g ms b (randTerm (trE.length + 1) cl))
+    (hmsg : PtAvoidFull i r S g ms b (randTerm trE.length 32)) :
+    PtAvoidFull i r S g ms b (encOut trE st cl (trE.length + 2)) := by
+  have hb32 : b.length < 32 := by omega
+  have hb16 : b.length < 16 := by omega
+  have hkeys := ptAvoidFull_trMsgKeys hb32 (ptAvoidFull_spqrSendKey hspqr hcoin)
+    (ptAvoidFull_kdfCk_snd hb32 hcks)
+  have hwire : PtAvoidFull i r S g ms b (encWire trE st cl (trE.length + 2)) := by
+    unfold encWire; rw [encSalt_self]
+    exact ptAvoidFull_trWireMsg (ptAvoidFull_dhPk_of_laws hlaws hb32 hdhs)
+      (ptAvoidFull_symEnc_trMsgKeys_of_hooks hhooks hb16 hkeys.1 hkeys.2.2 hmsg)
+      (ptAvoidFull_spqrSendMsg hspqr hcoin)
+  unfold encOut; refine ptAvoidFull_concat hwire ?_; unfold encMac; rw [encSalt_self]
+  exact ptAvoidFull_computeMac hb8 hkeys.2.1 hmyIk hpeerIk hwire
 
 theorem ptAvoidFull_encOut_iniAliceStartState_real
     (tr₁ tr₂ : ExecTrace) (pB : Participant) (o : DY.Libsignal.PQXDH.AliceHandshakeOut) (cl : Nat)
@@ -420,24 +451,12 @@ theorem ptAvoidFull_encOut_iniAliceStartState_real
     (hmsg : PtAvoidFull i r S g ms b (randTerm tr₂.length 32)) :
     PtAvoidFull i r S g ms b (encOut tr₂ (iniAliceStartState tr₁ pB o) cl (tr₂.length + 2)) := by
   have hb32 : b.length < 32 := by omega
-  have hb16 : b.length < 16 := by omega
   have hcc := memoInjGt_createChain_of_laws hlaws hb32 hrk hspk_key hdhsA
   have lift : ∀ {t : DY.Bytes}, MemoInjGt i S g b.length t → PtAvoidFull i r S g ms b t :=
     ptAvoidFull_of_memoInjGt (Nat.le_refl _)
-  have hspqr : PtAvoidFull i r S g ms b (iniAliceStartState tr₁ pB o).spqr :=
-    lift (memoInjGt_spqrInit hpqr (memoInjGt_lit i S g _ _))
-  have hcks : PtAvoidFull i r S g ms b (iniAliceStartState tr₁ pB o).cks := lift hcc.2
-  have hkeys := ptAvoidFull_trMsgKeys hb32 (ptAvoidFull_spqrSendKey hspqr hcoin)
-    (ptAvoidFull_kdfCk_snd hb32 hcks)
-  have hwire : PtAvoidFull i r S g ms b
-      (encWire tr₂ (iniAliceStartState tr₁ pB o) cl (tr₂.length + 2)) := by
-    unfold encWire; rw [encSalt_self]
-    exact ptAvoidFull_trWireMsg (ptAvoidFull_dhPk_of_laws hlaws hb32 (lift hdhsA))
-      (ptAvoidFull_symEnc_trMsgKeys_of_hooks hhooks hb16 hkeys.1 hkeys.2.2 hmsg)
-      (ptAvoidFull_spqrSendMsg hspqr hcoin)
-  unfold encOut; refine ptAvoidFull_concat hwire ?_; unfold encMac; rw [encSalt_self]
-  exact ptAvoidFull_computeMac hb8 hkeys.2.1 (lift (memoInjGt_serializedIk hikA))
-    (lift (memoInjGt_serializedIk hikB)) hwire
+  exact ptAvoidFull_encOut_core tr₂ (iniAliceStartState tr₁ pB o) cl hlaws hhooks hb8
+    (lift (memoInjGt_serializedIk hikA)) (lift (memoInjGt_serializedIk hikB)) (lift hdhsA)
+    (lift hcc.2) (lift (memoInjGt_spqrInit hpqr (memoInjGt_lit i S g _ _))) hcoin hmsg
 
 theorem ptAvoidFull_encOut_of_aliceVis_real
     {tr₁ tr₂ : ExecTrace} {a : Participant} {ikA : DY.Bytes}
@@ -458,13 +477,11 @@ theorem ptAvoidFull_encOut_of_aliceVis_real
   obtain ⟨_, hb8, hb32⟩ := ptAt38_or_ptAt78_len hb
   obtain ⟨hikA, hikB, _, hspk_key, hrk, _, hpqr, hdhs⟩ :=
     aliceOut_fields_memoInjGt_real hlaws hhooks hcompat hwf hb32 hid hm₀_vis hrs_ek hrs_dhs
-  have hmsg : PtAvoidFull i r S g ms b (randTerm tr₂.length 32) := by
-    refine ptAvoidFull_randTerm_ne (.inr ?_)
-    rw [← gamma_randTerm_eq_σ (i := i) (S := S) tr₂.length 32 (by decide), hpt_pin,
-      ptAt35_eq_compAesPt1]
-    exact compAesPt1_ne_pt38_pt78 hb
   exact ptAvoidFull_encOut_iniAliceStartState_real tr₁ tr₂ r.bob _ cl hlaws hhooks hb8
-    hikA hikB hspk_key hrk hpqr hdhs hcoin hmsg
+    hikA hikB hspk_key hrk hpqr hdhs hcoin (ptAvoidFull_randTerm_ne (.inr (by
+      rw [← gamma_randTerm_eq_σ (i := i) (S := S) tr₂.length 32 (by decide), hpt_pin,
+        ptAt35_eq_compAesPt1]
+      exact compAesPt1_ne_pt38_pt78 hb)))
 
 theorem ptAvoidFull_encOut_iniAliceStartState_pt78_real
     {tr₁ tr₃ : ExecTrace} {a : Participant} {ikA : DY.Bytes}
@@ -482,17 +499,14 @@ theorem ptAvoidFull_encOut_iniAliceStartState_pt78_real
     PtAvoidFull i r S g ms (ptAt 78) (encOut tr₃ (iniAliceStartState tr₁ r.bob
       (iniAliceOut tr₁ ikA (setupPublic r 2) (setupPublic r 4) (setupPublic r 6) none))
       cl₂ (tr₃.length + 2)) := by
-  have hb8 : (ptAt 78).length < 8 := (ptAt38_or_ptAt78_len (.inr rfl)).2.1
-  have hb32 : (ptAt 78).length < 32 := (ptAt38_or_ptAt78_len (.inr rfl)).2.2
+  obtain ⟨_, hb8, hb32⟩ := ptAt38_or_ptAt78_len (.inr rfl)
   obtain ⟨hikA, hikB, _, hspk_key, hrk, _, hpqr, hdhs⟩ :=
     aliceOut_fields_memoInjGt_real hlaws hhooks hcompat hwf hb32 hid hm₀_vis hrs_ek hrs_dhs
-  have hmsg : PtAvoidFull i r S g ms (ptAt 78) (randTerm tr₃.length 32) := by
-    refine ptAvoidFull_randTerm_ne (.inr ?_)
-    rw [← gamma_randTerm_eq_σ (i := i) (S := S) tr₃.length 32 (by decide), hpt_pin,
-      PtDead78.ptAt38_eq_compAesPt2]
-    exact PtDead78.compAesPt2_ne_pt78
   exact ptAvoidFull_encOut_iniAliceStartState_real tr₁ tr₃ r.bob _ cl₂ hlaws hhooks hb8
-    hikA hikB hspk_key hrk hpqr hdhs hcoin₂ hmsg
+    hikA hikB hspk_key hrk hpqr hdhs hcoin₂ (ptAvoidFull_randTerm_ne (.inr (by
+      rw [← gamma_randTerm_eq_σ (i := i) (S := S) tr₃.length 32 (by decide), hpt_pin,
+        PtDead78.ptAt38_eq_compAesPt2]
+      exact PtDead78.compAesPt2_ne_pt78)))
 
 theorem ptAvoidFull_encOut2_of_aliceVis_pt78_real
     {tr₁ tr₂ tr₃ : ExecTrace} {a : Participant} {ikA : DY.Bytes}
@@ -512,35 +526,21 @@ theorem ptAvoidFull_encOut2_of_aliceVis_pt78_real
     PtAvoidFull i r S g ms (ptAt 78) (encOut tr₃ (encSt tr₂ (iniAliceStartState tr₁ r.bob
       (iniAliceOut tr₁ ikA (setupPublic r 2) (setupPublic r 4) (setupPublic r 6) none)) cl₁)
       cl₂ (tr₃.length + 2)) := by
-  have hb8 : (ptAt 78).length < 8 := by rw [ptAt78_length]; decide
-  have hb16 : (ptAt 78).length < 16 := by rw [ptAt78_length]; decide
-  have hb32 : (ptAt 78).length < 32 := by rw [ptAt78_length]; decide
+  obtain ⟨_, hb8, hb32⟩ := ptAt38_or_ptAt78_len (.inr rfl)
   obtain ⟨hikA, hikB, _, hspk_key, hrk, _, hpqr, hdhs⟩ :=
     aliceOut_fields_memoInjGt_real hlaws hhooks hcompat hwf hb32 hid hm₀_vis hrs_ek hrs_dhs
-  have hmsg : PtAvoidFull i r S g ms (ptAt 78) (randTerm tr₃.length 32) := by
-    refine ptAvoidFull_randTerm_ne (.inr ?_)
-    rw [← gamma_randTerm_eq_σ (i := i) (S := S) tr₃.length 32 (by decide), hpt_pin,
-      PtDead78.ptAt38_eq_compAesPt2]
-    exact PtDead78.compAesPt2_ne_pt78
   have hcc := memoInjGt_createChain_of_laws hlaws hb32 hrk hspk_key hdhs
   have lift : ∀ {t : DY.Bytes},
       MemoInjGt i S g (ptAt 78).length t → PtAvoidFull i r S g ms (ptAt 78) t :=
     ptAvoidFull_of_memoInjGt (Nat.le_refl _)
-  let o := iniAliceOut tr₁ ikA (setupPublic r 2) (setupPublic r 4) (setupPublic r 6) none
-  have hspqr : PtAvoidFull i r S g ms (ptAt 78) (iniAliceStartState tr₁ r.bob o).spqr :=
-    lift (memoInjGt_spqrInit hpqr (memoInjGt_lit i S g _ _))
-  have hspqr₁ := ptAvoidFull_spqrSendState hspqr hcoin₁
-  have hkeys := ptAvoidFull_trMsgKeys hb32 (ptAvoidFull_spqrSendKey hspqr₁ hcoin₂)
-    (ptAvoidFull_kdfCk_snd hb32 (ptAvoidFull_kdfCk_fst hb32 (lift hcc.2)))
-  have hwire : PtAvoidFull i r S g ms (ptAt 78)
-      (encWire tr₃ (encSt tr₂ (iniAliceStartState tr₁ r.bob o) cl₁) cl₂ (tr₃.length + 2)) := by
-    unfold encWire; rw [encSalt_self]
-    exact ptAvoidFull_trWireMsg (ptAvoidFull_dhPk_of_laws hlaws hb32 (lift hdhs))
-      (ptAvoidFull_symEnc_trMsgKeys_of_hooks hhooks hb16 hkeys.1 hkeys.2.2 hmsg)
-      (ptAvoidFull_spqrSendMsg hspqr₁ hcoin₂)
-  unfold encOut; refine ptAvoidFull_concat hwire ?_; unfold encMac; rw [encSalt_self]
-  exact ptAvoidFull_computeMac hb8 hkeys.2.1 (lift (memoInjGt_serializedIk hikA))
-    (lift (memoInjGt_serializedIk hikB)) hwire
+  exact ptAvoidFull_encOut_core tr₃ _ cl₂ hlaws hhooks hb8
+    (lift (memoInjGt_serializedIk hikA)) (lift (memoInjGt_serializedIk hikB)) (lift hdhs)
+    (ptAvoidFull_kdfCk_fst hb32 (lift hcc.2))
+    (ptAvoidFull_spqrSendState (lift (memoInjGt_spqrInit hpqr (memoInjGt_lit i S g _ _))) hcoin₁)
+    hcoin₂ (ptAvoidFull_randTerm_ne (.inr (by
+      rw [← gamma_randTerm_eq_σ (i := i) (S := S) tr₃.length 32 (by decide), hpt_pin,
+        PtDead78.ptAt38_eq_compAesPt2]
+      exact PtDead78.compAesPt2_ne_pt78)))
 
 theorem runPKIGood_of_no_setup_real (hlaws : ExternCryptoLawsHold i)
     (hcompat : Compat i r S g) (hwf : RecordsWF r) (hb : b.length < 32)
@@ -763,19 +763,13 @@ theorem stepOK_bobStart_real
     CompTrace.Preserves.bind (preserves_logPQ_baseGood _) fun _ => ?_; skip] <;>
   (refine CompTrace.Preserves.bind CompTrace.Preserves.traceLength fun _ =>
     CompTrace.Preserves.bind (preserves_logPQ_baseGood _) fun _ => ?_;
-   split
-   · exact CompTrace.Preserves.bind (preserves_logTR_baseGood _) fun _ =>
-       CompTrace.Preserves.bind (preserves_logTR_baseGood _) fun _ =>
-         CompTrace.Preserves.bind (preserves_logC_baseGood _) fun _ =>
-           CompTrace.Preserves.bind CompTrace.Preserves.traceLength fun _ =>
-             CompTrace.Preserves.bind (preserves_logSkippedKeys_baseGood _ _ _ _ _ _ _) fun _ =>
-               CompTrace.Preserves.bind (preserves_logTR_baseGood _) fun _ =>
-                 preserves_logMessageKeyAndStore_baseGood _ _ _ _ _ _ _ _ _
-   · exact CompTrace.Preserves.bind (preserves_logC_baseGood _) fun _ =>
-       CompTrace.Preserves.bind CompTrace.Preserves.traceLength fun _ =>
-         CompTrace.Preserves.bind (preserves_logSkippedKeys_baseGood _ _ _ _ _ _ _) fun _ =>
-           CompTrace.Preserves.bind (preserves_logTR_baseGood _) fun _ =>
-             preserves_logMessageKeyAndStore_baseGood _ _ _ _ _ _ _ _ _)
+   split <;> [refine CompTrace.Preserves.bind (preserves_logTR_baseGood _) fun _ =>
+     CompTrace.Preserves.bind (preserves_logTR_baseGood _) fun _ => ?_; skip] <;>
+   exact CompTrace.Preserves.bind (preserves_logC_baseGood _) fun _ =>
+     CompTrace.Preserves.bind CompTrace.Preserves.traceLength fun _ =>
+       CompTrace.Preserves.bind (preserves_logSkippedKeys_baseGood _ _ _ _ _ _ _) fun _ =>
+         CompTrace.Preserves.bind (preserves_logTR_baseGood _) fun _ =>
+           preserves_logMessageKeyAndStore_baseGood _ _ _ _ _ _ _ _ _)
 
 theorem stepOK_messageEncrypt_real
     (hlaws : ExternCryptoLawsHold i) (hhooks : HooksMatchInterpretation i W)
@@ -960,7 +954,7 @@ open Symbolic.Swarm.COMPOSED.CompInv.CompPresBob (bobRatchetedChain) in
 theorem ptAvoidFull_bobFinalSt_real
     {tr : ExecTrace} {p a : Participant} {kh : DY.Libsignal.PQXDH.BobKeyHandles} {regA : Nat}
     {mh : DY.Libsignal.PQXDH.PreKeyMsgHandles} {pqIdx : Nat} {spqrMsgIdx : UInt32}
-    (w : BobStartOk tr p a kh regA mh pqIdx spqrMsgIdx)
+    (w : CompSetupSecrecy.BobStartOk tr p a kh regA mh pqIdx spqrMsgIdx)
     (hlaws : ExternCryptoLawsHold i) (hhooks : HooksMatchInterpretation i W)
     (hcompat : Compat i r S g) (hwf : RecordsWF r) (hb32 : b.length < 32)
     (hmr : ModelRun r ms) (hle : tr ≤ runTraceMoves r ms)
@@ -1006,7 +1000,7 @@ theorem ptAvoidFull_bobFinalSt_real
   obtain ⟨hc'_rk, hc'_ck⟩ := ptAvoidFull_consumeMessageKey_chainKey_real hb32 w.hcons hcc1_ck
   have hc'_ratchet : PtAvoidFull i r S g ms b w.c'.ratchetKey := by rw [hc'_rk]; exact hrkG
   have hset : DY.Libsignal.TripleRatchet.setRecvChain
-      [bobRatchetedChain w.keys w.msg.ratchetKey w.spk] w.c' = [w.c'] := by
+      [CompInv.CompPresBob.bobRatchetedChain w.keys w.msg.ratchetKey w.spk] w.c' = [w.c'] := by
     unfold DY.Libsignal.TripleRatchet.setRecvChain; simp [hc'_rk]
   exact ptAvoidFull_serialize_local_tr
     (ls := (⟨p, bobFinalSt tr a w⟩ :
@@ -1015,7 +1009,7 @@ theorem ptAvoidFull_bobFinalSt_real
     (by
       intro d hd
       change d ∈ DY.Libsignal.TripleRatchet.setRecvChain
-        [bobRatchetedChain w.keys w.msg.ratchetKey w.spk] w.c' at hd
+        [CompInv.CompPresBob.bobRatchetedChain w.keys w.msg.ratchetKey w.spk] w.c' at hd
       rw [hset, List.mem_singleton] at hd; subst hd; exact ⟨hc'_ratchet, hc'_ck⟩)
 
 end AliceAndSteps

@@ -255,7 +255,9 @@ private theorem deliverRSessionTracked_eq_trackHalted {RCoins : Type} {ℓ : ℕ
         · rw [show @BEq.beq Bytes instBEqOfDecidableEq wp.1 w = false from decide_eq_false h,
               beq_false_of_ne h]
       rw [hpred]
-      cases List.findIdx? (fun wp : Bytes × Party => wp.1 == w && wp.2 == Q.other) hw.reverse <;>
+      cases List.findIdx? (fun wp : Bytes × Party => wp.1 == w && wp.2 == Q.other) hw.reverse with
+      | none => simp
+      | some _ =>
         simp [StateT.run_map, StateT.run_lift, modify, modifyGet, MonadStateOf.modifyGet]
 
 theorem oracleImplRSessionTracked_eq_oracleImplRTrackHalted {RCoins : Type} {ℓ : ℕ}

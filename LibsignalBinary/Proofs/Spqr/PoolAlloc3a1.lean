@@ -474,7 +474,7 @@ theorem deserPoolPred_mremap_tight_req (gid0 ma0 m0 totPhys totSlots6400 : Nat)
     _ _ _ _ hsl hsc63 hmp_le hnp_bytes hold_le hge_mmap hmax _ hpc hsc_c hmin hmod hlim
   have hoff : off ≤ 255 :=
     (reallocSlotFacts_of_userAlloc ((mallocngStateInv_group_props hinv).1 _ (List.getElem_mem hgPos))
-      hidx0 hsl).off_le255
+      hidx0 hsl).off_ok.1 hsc63
   have hnp_le : newPages * 4096 ≤ newReq + 8195 := by
     rw [hnp_bytes]; unfold mmapAllocPageBytes Arm64.Process.pageAlignUp Arm64.Obj.pageSize; omega
   have hpa0_ge : newReq + 16404 ≤ reallocPhysCost newReq := by

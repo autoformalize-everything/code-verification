@@ -9,6 +9,9 @@ limitations under the License.
 
 module
 
+public import AsmCore.Pure.BitVecOps
+public import Arm64.Trusted.ISA.SveSyntax
+
 /-!
 # AArch64 Instruction Abstract Syntax
 
@@ -23,88 +26,27 @@ namespace Arm64
 
 /-! ## Register widths, memory access sizes, condition codes, shifts, and extends -/
 
-/-- Architectural general-purpose register width (`sf = 0` for 32-bit `W`, `sf = 1` for 64-bit `X`). -/
-inductive RegWidth where
-  | W32
-  | W64
-  deriving DecidableEq, Repr, Inhabited, BEq
+export AsmCore (RegWidth Width MemWidth CondCode BitfieldOp AtomicOp)
 
 namespace RegWidth
-
-/-- Convert `RegWidth` to its `sf` bit (`false` for `W32`, `true` for `W64`). -/
-@[inline] def toBool : RegWidth → Bool
-  | .W32 => false
-  | .W64 => true
-
-/-- Decode the `sf` bit into a `RegWidth` (`false ↦ W32`, `true ↦ W64`). -/
-@[inline] def ofBool (sf : Bool) : RegWidth :=
-  if sf then .W64 else .W32
-
-/-- Bit width (`32` or `64`). -/
-@[inline] def bits : RegWidth → Nat
-  | .W32 => 32
-  | .W64 => 64
-
+export AsmCore.RegWidth (W32 W64 toBool ofBool bits)
 end RegWidth
 
-/-- Alias for `RegWidth`. -/
-abbrev Width := RegWidth
-
-/-- General-purpose memory access width (`size` field `bits[31:30]`): 1, 2, 4, or 8 bytes. -/
-inductive MemWidth where
-  | B8
-  | H16
-  | W32
-  | X64
-  deriving DecidableEq, Repr, Inhabited, BEq
-
 namespace MemWidth
-
-abbrev W8  : MemWidth := .B8
-abbrev W16 : MemWidth := .H16
-abbrev W64 : MemWidth := .X64
-
-/-- Byte width (`1`, `2`, `4`, or `8`) of a `MemWidth`. -/
-@[simp, reducible] def bytes : MemWidth → Nat
-  | .B8  => 1
-  | .H16 => 2
-  | .W32 => 4
-  | .X64 => 8
-
-/-- Decode a 2-bit `size` field (`00 ↦ B8`, `01 ↦ H16`, `10 ↦ W32`, `11 ↦ X64`). -/
-@[inline] def ofBits (b : BitVec 2) : MemWidth :=
-  match b.toNat with
-  | 0 => .B8
-  | 1 => .H16
-  | 2 => .W32
-  | _ => .X64
-
+export AsmCore.MemWidth (B8 H16 W32 X64 W8 W16 W64 bytes ofBits isAligned)
 end MemWidth
 
-instance : Coe RegWidth MemWidth where
-  coe
-    | .W32 => .W32
-    | .W64 => .X64
-
-/-- AArch64 4-bit condition code (`cond` field). -/
-inductive CondCode where
-  | EQ | NE | CS | CC
-  | MI | PL | VS | VC
-  | HI | LS | GE | LT
-  | GT | LE | AL | NV
-  deriving DecidableEq, Repr, Inhabited, BEq
-
 namespace CondCode
-
-/-- Decode a 4-bit condition code field into `CondCode`. -/
-def ofBits (b : BitVec 4) : CondCode :=
-  match b.toNat with
-  | 0x0 => .EQ | 0x1 => .NE | 0x2 => .CS | 0x3 => .CC
-  | 0x4 => .MI | 0x5 => .PL | 0x6 => .VS | 0x7 => .VC
-  | 0x8 => .HI | 0x9 => .LS | 0xa => .GE | 0xb => .LT
-  | 0xc => .GT | 0xd => .LE | 0xe => .AL | _   => .NV
-
+export AsmCore.CondCode (EQ NE CS CC MI PL VS VC HI LS GE LT GT LE AL NV ofBits)
 end CondCode
+
+namespace BitfieldOp
+export AsmCore.BitfieldOp (SBFM BFM UBFM)
+end BitfieldOp
+
+namespace AtomicOp
+export AsmCore.AtomicOp (ADD CLR EOR SET SMAX SMIN UMAX UMIN SWP ofBits)
+end AtomicOp
 
 /-- AArch64 bitwise shift type (`shift` 2-bit field in shifted-register instructions). -/
 inductive ShiftType where
@@ -303,13 +245,6 @@ inductive MoveWideOp where
   | MOVK
   deriving DecidableEq, Repr, Inhabited, BEq
 
-/-- Bitfield move operation (`opc` `bits[30:29]`: `00 ↦ SBFM`, `01 ↦ BFM`, `10 ↦ UBFM`). -/
-inductive BitfieldOp where
-  | SBFM
-  | BFM
-  | UBFM
-  deriving DecidableEq, Repr, Inhabited, BEq
-
 /-- Conditional select operation (`op` `bit[30]`, `o2` `bit[10]`). -/
 inductive CondSelectOp where
   | CSEL
@@ -361,35 +296,6 @@ inductive DataProc3Op where
   | SMULH
   | UMULH
   deriving DecidableEq, Repr, Inhabited, BEq
-
-/-- LSE (`FEAT_LSE`) atomic read-modify-write and swap operations (`LD<op>*`, `ST<op>*`, `SWP*`). -/
-inductive AtomicOp where
-  | ADD
-  | CLR
-  | EOR
-  | SET
-  | SMAX
-  | SMIN
-  | UMAX
-  | UMIN
-  | SWP
-  deriving DecidableEq, Repr, Inhabited, BEq
-
-namespace AtomicOp
-
-/-- Decode the 3-bit `opc` field (`bits[14:12]`) when `o3 = 0` into `AtomicOp`. -/
-def ofBits (b : BitVec 3) : AtomicOp :=
-  match b.toNat with
-  | 0 => .ADD
-  | 1 => .CLR
-  | 2 => .EOR
-  | 3 => .SET
-  | 4 => .SMAX
-  | 5 => .SMIN
-  | 6 => .UMAX
-  | _ => .UMIN
-
-end AtomicOp
 
 /-- `FEAT_AES` cryptographic block cipher operations (`AESE`, `AESD`, `AESMC`, `AESIMC`). -/
 inductive AesOp where
@@ -738,6 +644,8 @@ inductive Instr : Type where
       operations (excluding dedicated constructors `simdAddpScalar`, `simdDupScalar`, `simdShlScalar`,
       `simdFabdScalar`, `simdIntToFpScalar`, `simdFpToIntScalar`, and `simdFaddpScalar`). -/
   | simdScalar (op : SimdScalarInstr)
+  /-- ARMv9 SVE / SVE2 instructions (`op0 = 0b0010` encoding space). -/
+  | sve (op : SveInstr)
   deriving DecidableEq, Repr, Inhabited
 
 /-- True when `(scale, sBit, size)` (with `scale = opcode[2:1]`) encodes a valid AdvSIMD

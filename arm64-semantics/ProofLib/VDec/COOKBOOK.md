@@ -1,6 +1,6 @@
 # `ProofLib.VDec` Proof Cookbook
 
-> **Starting a new proof?** Start with the canonical **ProofLib V2** workflow (`arm64-decompile --v2` + `ProofLib.VDec.V2` + `ProofLib.ABI.V2` + `ProofLib.IPM`): see [**`V2/COOKBOOK.md`**](V2/COOKBOOK.md), [`V2/README.md`](V2/README.md), and [`V2/AGENT_MEMORY.md`](V2/AGENT_MEMORY.md). It reuses `LowIR` and `FnCert` verbatim while supporting FP/SIMD `v0..v7` args/returns/callees, all 17 memory ops, and eliminating manual `AbiSpec`, `FrameX16`/`FrameX30`, `veneerAt`, `CalleeAbiEnv`, and `sep_perm` boilerplate. Use the V1 recipes below when maintaining V1 extraction/lens/`MProg`/`LowIR` proofs or running `AutoEquiv` cross-opt transfer.
+> **Starting a new proof?** Start with the canonical **ProofLib V2** workflow (`arm64-decompile --v2` + `ProofLib.VDec.V2` + `ProofLib.ABI.V2` + `ProofLib.IPM`): see [**`V2/COOKBOOK.md`**](V2/COOKBOOK.md), [`V2/README.md`](V2/README.md), and `V2/AGENT_MEMORY.md`. It reuses `LowIR` and `FnCert` verbatim while supporting FP/SIMD `v0..v7` args/returns/callees, all 17 memory ops, and eliminating manual `AbiSpec`, `FrameX16`/`FrameX30`, `veneerAt`, `CalleeAbiEnv`, and `sep_perm` boilerplate. Use the V1 recipes below when maintaining V1 extraction/lens/`MProg`/`LowIR` proofs or running `AutoEquiv` cross-opt transfer.
 
 Copy-pasteable V1 recipes for proving compiled AArch64 `CodeAtom`s with `ProofLib.VDec`. Every recipe uses exact `ProofLib.VDec` APIs and ends in standard `AtomSep.AbiCallOk` with zero TCB edits and strict `[propext, Classical.choice, Quot.sound]` axioms.
 
@@ -76,7 +76,7 @@ theorem readWidget_abi_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement
         rb.x0 rb.x1 bs hlen))
 ```
 
-*(Variants: `liftFnAtom_extractPure_reg_sound` / `pureRegAbiSpec` when `regsOf = []`; `liftFnAtom_pure_sound` for fuel-bounded cyclic loops; `liftFnAtom_extractPure_pairRel_sound` for 2-register `(x0, x1)` returns; `VDec.Extract.Oracle` `liftFnAtom_pureOracle*_sound` when `Op.undef64` appears.)*
+*(Variants: `liftFnAtom_extractPure_reg_sound` / `pureRegAbiSpec` when `regsOf = []`; `liftFnAtom_pure_sound` for fuel-bounded cyclic loops; `liftFnAtom_extractPure_pairRel_sound` for 2-register `(x0, x1)` returns.)*
 
 ---
 

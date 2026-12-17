@@ -270,16 +270,16 @@ theorem mmap_rel_conformance :
     execMmapRel sIn (execMmapAt sIn 0x10000#64 0x1000 MMAP_PROT_RW) ∧
     (∀ s', execMmapRel sOomIn s' → s'.status = .OutOfMemory) := by
   refine ⟨?_, ?_, ?_⟩
-  · unfold execMmapRel
+  · unfold execMmapRel AsmCore.execMmapRel
     refine Or.inl ⟨0x600000000000#64, ?_, rfl⟩
-    unfold ValidMmapAddr
+    unfold AsmCore.ValidMmapAddr
     decide +kernel
-  · unfold execMmapRel
+  · unfold execMmapRel AsmCore.execMmapRel
     refine Or.inl ⟨0x10000#64, ?_, rfl⟩
-    unfold ValidMmapAddr
+    unfold AsmCore.ValidMmapAddr
     decide +kernel
   · intro s' h
-    unfold execMmapRel at h
+    unfold execMmapRel AsmCore.execMmapRel at h
     rcases h with ⟨base, hval, _⟩ | ⟨_, rfl⟩
     · exfalso
       rcases hval with ⟨_, _, hmin, _, hlim, _⟩
@@ -407,9 +407,11 @@ private theorem execMremapRel_enomem_of_guards (s : State)
     (hold : ((s.readReg64 Reg.x1).toNat == 0 ||
       !decide ((s.readReg64 Reg.x1).toNat ≤ 2 ^ 64 - PAGE_SIZE)) = false) :
     execMremapRel s ((s.writeReg64 Reg.x0 (-ENOMEM)).advancePC) := by
-  unfold execMremapRel
-  simp only [hflags, heinval, hold, Bool.false_eq_true, ↓reduceIte]
-  exact Or.inl trivial
+  unfold execMremapRel AsmCore.execMremapRel
+  dsimp only [arm64Abi, arm64Args]
+  have hva : (BitVec.ofNat 64 USER_VA_LIMIT).toNat = USER_VA_LIMIT := rfl
+  simp only [hva, hflags, heinval, hold, Bool.false_eq_true, ↓reduceIte]
+  exact Or.inl rfl
 
 /-- Helper reducing `execMremapRel` past VMA checks into the `-EFAULT` / `MREMAP_MAYMOVE` branch. -/
 private theorem execMremapRel_maymove_body (s : State) (s' : State)
@@ -430,30 +432,50 @@ private theorem execMremapRel_maymove_body (s : State) (s' : State)
     (hanon : (!s.mem.allAnon (untaggedAddr (s.readReg64 Reg.x0))
       (pageAlignUp (s.readReg64 Reg.x1).toNat)) = false)
     (hfl0 : (s.readReg64 Reg.x3 == 0#64) = false)
+    (hrlim : s.os.rlimits = {})
     (hbody :
       s' = (s.writeReg64 Reg.x0 EFAULT_RET).advancePC ∨
       let oldAddr := untaggedAddr (s.readReg64 Reg.x0)
       let oldAligned := pageAlignUp (s.readReg64 Reg.x1).toNat
       let newAligned := pageAlignUp (s.readReg64 Reg.x2).toNat
+      let isStackVma := s.os.isStackByte oldAddr
       let mUnmapped := s.mem.unmapNonFrozen oldAddr oldAligned
+      let newTotal :=
+        if decide (oldAligned ≤ newAligned) then s.os.totalVm + (newAligned - oldAligned)
+        else s.os.totalVm - (oldAligned - newAligned)
+      let newData :=
+        if decide (oldAligned ≤ newAligned) then
+          s.os.dataVm + (if isStackVma then 0 else newAligned - oldAligned)
+        else
+          s.os.dataVm - s.mem.countDataRw s.os.isStackByte (oldAddr + BitVec.ofNat 64 newAligned) (oldAligned - newAligned)
       ∃ newBase, ValidMmapAddr mUnmapped newBase newAligned ∧
         s' = (if !decide (newAligned ≤ s.physMemAvail + oldAligned) then
           s.setStatus .OutOfMemory
         else
           let mem' := s.mem.remapRw oldAddr oldAligned newBase newAligned
-          (((s.setMem mem').setPhysMemAvail
-            (s.physMemAvail + oldAligned - newAligned)).writeReg64
-            Reg.x0 newBase).advancePC)) :
+          let os' := ((s.os.setPhysMemAvail (s.physMemAvail + oldAligned - newAligned)).setVmAccounting
+            newTotal newData).remapStackRange oldAddr oldAligned newBase newAligned isStackVma
+          (({ (s.setMem mem') with os := os' }).writeReg64 Reg.x0 newBase).advancePC)) :
     execMremapRel s s' := by
-  unfold execMremapRel
-  simp only [hflags, heinval, hold, Bool.false_eq_true, ↓reduceIte]
+  unfold execMremapRel AsmCore.execMremapRel
+  dsimp only [arm64Abi, arm64Args]
+  have hva : (BitVec.ofNat 64 USER_VA_LIMIT).toNat = USER_VA_LIMIT := rfl
+  have hAs : ∀ d, s.os.rlimitAsExceeded d = false := fun d => by simp [LinuxOsState.rlimitAsExceeded, hrlim]
+  have hDt : ∀ d, s.os.rlimitDataExceeded d = false := fun d => by simp [LinuxOsState.rlimitDataExceeded, hrlim]
+  simp only [hva, hflags, heinval, hold, Bool.false_eq_true, ↓reduceIte]
   refine Or.inr ?_
   simp only [hlim, hfrz, hmap, hrw, hanon, Bool.false_eq_true, ↓reduceIte]
   rcases hbody with hef | hreloc
   · exact Or.inl hef
   · refine Or.inr ?_
-    simp only [hfl0, Bool.false_eq_true, ↓reduceIte]
-    exact Or.inl hreloc
+    simp only [hfl0, hAs, hDt, Bool.and_false, Bool.or_self, Bool.false_eq_true, ↓reduceIte]
+    rcases hreloc with ⟨newBase, hval, hs'⟩
+    refine Or.inl ⟨newBase, hval, ?_⟩
+    split <;> split at hs'
+    · exact hs'
+    · exfalso; rename_i h1 h2; exact h2 h1
+    · exfalso; rename_i h1 h2; exact h1 h2
+    · exact hs'
 
 /-- Direct relational conformance of `execMremapRel`:
     - allows early `-ENOMEM`, `-EFAULT`, and relocating growth to `0x600000000000#64` on a valid
@@ -466,25 +488,27 @@ theorem mremap_rel_conformance :
       oldAddr 0x1000#64 0x2000#64 MREMAP_MAYMOVE
     let sEmptyIn := prepMremap { pc := 0x1000#64, mem := Mem.empty, os := {} }
       0x50000#64 0x1000#64 0x2000#64 MREMAP_MAYMOVE
+    let osPost := ((sIn.os.setPhysMemAvail 0).setVmAccounting 0x1000 0x1000).remapStackRange
+      oldAddr 0x1000 0x600000000000#64 0x2000 false
     execMremapRel sIn ((sIn.writeReg64 .x0 (-ENOMEM)).advancePC) ∧
     execMremapRel sIn ((sIn.writeReg64 .x0 EFAULT_RET).advancePC) ∧
     execMremapRel sIn
-      ((((sIn.setMem (sIn.mem.remapRw oldAddr 0x1000 0x600000000000#64 0x2000)).setPhysMemAvail
-        0).writeReg64 .x0 0x600000000000#64).advancePC) ∧
+      (({ (sIn.setMem (sIn.mem.remapRw oldAddr 0x1000 0x600000000000#64 0x2000)) with os := osPost }).writeReg64
+        .x0 0x600000000000#64).advancePC ∧
     execMremapRel sEmptyIn ((sEmptyIn.writeReg64 .x0 (-ENOMEM)).advancePC) := by
-  intro oldAddr mem4k sIn sEmptyIn
+  intro oldAddr mem4k sIn sEmptyIn osPost
   refine ⟨?_, ?_, ?_, ?_⟩
   · exact execMremapRel_enomem_of_guards sIn
       (by decide +kernel) (by decide +kernel) (by decide +kernel)
   · exact execMremapRel_maymove_body sIn _
       (by decide +kernel) (by decide +kernel) (by decide +kernel)
       (by decide +kernel) (by decide +kernel) (by decide +kernel)
-      (by decide +kernel) (by decide +kernel) (by decide +kernel)
+      (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl
       (Or.inl rfl)
   · exact execMremapRel_maymove_body sIn _
       (by decide +kernel) (by decide +kernel) (by decide +kernel)
       (by decide +kernel) (by decide +kernel) (by decide +kernel)
-      (by decide +kernel) (by decide +kernel) (by decide +kernel)
+      (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl
       (Or.inr ⟨0x600000000000#64,
         ⟨by decide +kernel, by decide +kernel, by decide +kernel,
          by decide +kernel, by decide +kernel, by decide +kernel⟩,
@@ -863,7 +887,8 @@ theorem rt_sigprocmask_and_blocked_abrt_ok : checkRtSigprocmaskAndBlockedAbrt = 
 
 /-- Directory descriptor (`FdKind.localDir`) lifecycle (`openat` `O_RDONLY` / `O_DIRECTORY`, `fstat`,
     `fcntl` `F_GETFD`/`F_SETFD` vs unsupported `cmd` -> `.Exception`, `read` -> `-EISDIR`,
-    `write` -> `-EBADF`, `pread64`/`lseek` -> `.Exception`, `close` -> `0`),
+    `write` -> `-EBADF`, `pread64` -> `.Exception`, `lseek` `SEEK_SET`/`SEEK_CUR` vs
+    `SEEK_END`/`SEEK_DATA`/`SEEK_HOLE` -> `.Exception`, `close` -> `0`),
     `checkOpenFlags`-before-`readCString` ordering, `openatPure` / `applyOpenVerdict` agreement,
     and `MAX_LFS_FILESIZE` (`2^63 - 1`) `-EINVAL` (`rw_verify_area`) enforcement on `write`. -/
 def checkVfsLocalDirOpenatPureAndLfs : Bool :=
@@ -902,6 +927,7 @@ def checkVfsLocalDirOpenatPureAndLfs : Bool :=
   let sFcntlDotGet1  := callSyscall6 sFcntlDotSet1 SYS_FCNTL 4#64 1#64     0#64 0#64 0#64 0#64
   let sFcntlDirDupfd := callSyscall6 sOpenSub SYS_FCNTL   3#64 0#64        0#64 0#64 0#64 0#64
   let sFcntlDirGetfl := callSyscall6 sOpenSub SYS_FCNTL   3#64 3#64        0#64 0#64 0#64 0#64
+  let sFcntlDirSetfl := callSyscall6 sOpenSub SYS_FCNTL   3#64 4#64        0#64 0#64 0#64 0#64
   let sReadDir       := callSyscall6 sOpenSub SYS_READ    3#64 rwBufAddr   4#64 0#64 0#64 0#64
   let sReadDirUnm    := callSyscall6 sOpenSub SYS_READ    3#64 unmappedPtr 4#64 0#64 0#64 0#64
   let sReadDir0      := callSyscall6 sOpenSub SYS_READ    3#64 unmappedPtr 0#64 0#64 0#64 0#64
@@ -909,6 +935,7 @@ def checkVfsLocalDirOpenatPureAndLfs : Bool :=
   let sWriteDir      := callSyscall6 sOpenSub SYS_WRITE   3#64 rwBufAddr   4#64 0#64 0#64 0#64
   let sPreadDir      := callSyscall6 sOpenSub SYS_PREAD64 3#64 rwBufAddr   4#64 0#64 0#64 0#64
   let sLseekDir      := callSyscall6 sOpenSub SYS_LSEEK   3#64 0#64        0#64 0#64 0#64 0#64
+  let sLseekDirEnd   := callSyscall6 sOpenSub SYS_LSEEK   3#64 0#64        2#64 0#64 0#64 0#64
   let sCloseDir      := callSyscall6 sOpenSub SYS_CLOSE   3#64 0#64        0#64 0#64 0#64 0#64
   -- `checkOpenFlags` runs before `readCString` even when the path pointer is unmapped (`0x90000#64`).
   let sCreatDirUnmapped := callSyscall6 s0 SYS_OPENAT atFdcwd64 unmappedPtr
@@ -1008,7 +1035,8 @@ def checkVfsLocalDirOpenatPureAndLfs : Bool :=
   sFcntlDotSet1.status == .Running && sFcntlDotSet1.readReg64 .x0 == 0#64 &&
   sFcntlDotGet1.status == .Running && sFcntlDotGet1.readReg64 .x0 == 1#64 &&
   isExceptionStatus sFcntlDirDupfd.status &&
-  isExceptionStatus sFcntlDirGetfl.status &&
+  sFcntlDirGetfl.status == .Running && sFcntlDirGetfl.readReg64 .x0 == 0x20000#64 &&
+  isExceptionStatus sFcntlDirSetfl.status &&
   sReadDir.status == .Running && sReadDir.readReg64 .x0 == -EISDIR &&
   sReadDir.trace == sOpenSub.trace &&
   sReadDirUnm.status == .Running && sReadDirUnm.readReg64 .x0 == -EISDIR &&
@@ -1016,7 +1044,8 @@ def checkVfsLocalDirOpenatPureAndLfs : Bool :=
   sReadDirEfault.status == .Running && sReadDirEfault.readReg64 .x0 == EFAULT_RET &&
   sWriteDir.status == .Running && sWriteDir.readReg64 .x0 == -EBADF &&
   isExceptionStatus sPreadDir.status &&
-  isExceptionStatus sLseekDir.status &&
+  sLseekDir.status == .Running && sLseekDir.readReg64 .x0 == 0#64 &&
+  isExceptionStatus sLseekDirEnd.status &&
   sCloseDir.status == .Running && sCloseDir.readReg64 .x0 == 0#64 &&
   sCloseDir.fs.fds 3#64 == none &&
   sCreatDirUnmapped.status == .Running && sCreatDirUnmapped.readReg64 .x0 == -EINVAL &&
@@ -1034,7 +1063,7 @@ def checkVfsLocalDirOpenatPureAndLfs : Bool :=
   sWriteAppendMaxOne.fs.files "big.bin" == some (.file [0x11#8]) &&
   sWriteNear3.status == .Running && sWriteNear3.readReg64 .x0 == -EINVAL &&
   sWriteSmall2.status == .Running && sWriteSmall2.readReg64 .x0 == 2#64 &&
-  (sWriteSmall2.fs.fds 5#64).map FdEntry.offset == some 4 &&
+  (sWriteSmall2.fs.fds 5#64).map (·.offset) == some 4 &&
   sWriteSmall2.fs.files "big.bin" == some (.file [0x11#8, 0x00#8, 0x41#8, 0x41#8]) &&
   sReadMaxZero.status == .Running && sReadMaxZero.readReg64 .x0 == 0#64 &&
   sReadMaxOne.status == .Running && sReadMaxOne.readReg64 .x0 == -EINVAL &&
@@ -1247,6 +1276,286 @@ def checkFutexWake : Bool :=
   isExceptionStatus sRequeue.status
 
 theorem futex_wake_ok : checkFutexWake = true := by
+  decide +kernel
+
+/-- Independent little-endian oracle for the default 24×80 `struct winsize`
+    (`include/uapi/asm-generic/termios.h`). -/
+def expectedDefaultWinsizeBytes : List (BitVec 8) :=
+  [24#8, 0#8, 80#8, 0#8, 0#8, 0#8, 0#8, 0#8]
+
+/-- Independent little-endian oracle for the default Linux PTY slave `struct termios`
+    (`drivers/tty/pty.c` `pts_driver->init_termios`: `tty_std_termios` with
+    `c_cflag = B38400 | CS8 | CREAD`; `asm-generic` `termbits.h` constants; `INIT_C_CC`). -/
+def expectedDefaultTermiosBytes : List (BitVec 8) :=
+  [ 0x00#8, 0x05#8, 0x00#8, 0x00#8   -- c_iflag = ICRNL | IXON            = 0x00000500
+  , 0x05#8, 0x00#8, 0x00#8, 0x00#8   -- c_oflag = OPOST | ONLCR           = 0x00000005
+  , 0xbf#8, 0x00#8, 0x00#8, 0x00#8   -- c_cflag = B38400 | CS8 | CREAD    = 0x000000bf
+  , 0x3b#8, 0x8a#8, 0x00#8, 0x00#8   -- c_lflag = ISIG|ICANON|ECHO|ECHOE|ECHOK|ECHOCTL|ECHOKE|IEXTEN
+  , 0x00#8                           -- c_line  = N_TTY
+  , 0x03#8, 0x1c#8, 0x7f#8, 0x15#8, 0x04#8, 0x00#8, 0x01#8, 0x00#8   -- c_cc[0..7]
+  , 0x11#8, 0x13#8, 0x1a#8, 0x00#8, 0x12#8, 0x0f#8, 0x17#8, 0x16#8   -- c_cc[8..15]
+  , 0x00#8, 0x00#8, 0x00#8 ]                                         -- c_cc[16..18]
+
+/-- Regression check for `.stdio` `fstat`/`ioctl`/`lseek`/`fcntl`/`close`,
+    interactive `stdinQueue` barrier emission, shared `stdinPos` across dup'd `.regFile` `stdin`
+    and backwards `lseek`, `execWrite` consulting `fs.fds`, `openat` fail-closed traps on leading
+    `'/'`, `".."` climbing above CWD, and closed stdio slots, and in-tree `"sub/../hello.txt"`
+    resolution. -/
+def checkStdioAndPathResolution : Bool :=
+  let statAddr     : BitVec 64 := 0x20000#64
+  let ioctlAddr    : BitVec 64 := 0x20200#64
+  let rwAddr       : BitVec 64 := 0x20300#64
+  let pathAbsDot   : BitVec 64 := 0x20400#64
+  let pathRelDot   : BitVec 64 := 0x20420#64
+  let pathAboveCwd : BitVec 64 := 0x20440#64
+  let pathSubAbove : BitVec 64 := 0x20460#64
+  let mem0 := memOfRegions
+    [{ start := statAddr,     perm := .rw, bytes := List.replicate 128 0xff#8 },
+     { start := ioctlAddr,    perm := .rw, bytes := List.replicate 64 0xaa#8 },
+     { start := rwAddr,       perm := .rw, bytes := 0x41#8 :: List.replicate 15 0x00#8 },
+     { start := pathAbsDot,   perm := .rw,
+       -- "/sub/../hello.txt\0"
+       bytes := [0x2f#8, 0x73#8, 0x75#8, 0x62#8, 0x2f#8, 0x2e#8, 0x2e#8, 0x2f#8,
+                 0x68#8, 0x65#8, 0x6c#8, 0x6c#8, 0x6f#8, 0x2e#8, 0x74#8, 0x78#8, 0x74#8, 0x00#8] },
+     { start := pathRelDot,   perm := .rw,
+       -- "sub/../hello.txt\0"
+       bytes := [0x73#8, 0x75#8, 0x62#8, 0x2f#8, 0x2e#8, 0x2e#8, 0x2f#8,
+                 0x68#8, 0x65#8, 0x6c#8, 0x6c#8, 0x6f#8, 0x2e#8, 0x74#8, 0x78#8, 0x74#8, 0x00#8] },
+     { start := pathAboveCwd, perm := .rw,
+       -- "../hello.txt\0"
+       bytes := [0x2e#8, 0x2e#8, 0x2f#8,
+                 0x68#8, 0x65#8, 0x6c#8, 0x6c#8, 0x6f#8, 0x2e#8, 0x74#8, 0x78#8, 0x74#8, 0x00#8] },
+     { start := pathSubAbove, perm := .rw,
+       -- "sub/../../hello.txt\0"
+       bytes := [0x73#8, 0x75#8, 0x62#8, 0x2f#8, 0x2e#8, 0x2e#8, 0x2f#8, 0x2e#8, 0x2e#8, 0x2f#8,
+                 0x68#8, 0x65#8, 0x6c#8, 0x6c#8, 0x6f#8, 0x2e#8, 0x74#8, 0x78#8, 0x74#8, 0x00#8] }]
+  let fsBase := (({} : FsState).setEntry ["sub"] (some .dir))
+    |>.setFile "hello.txt" (some (.file [0x78#8, 0x79#8]))
+    |>.setFile "out.bin" (some (.file []))
+    |>.setFd 0#64 (some (stdioDesc .rdonly))
+    |>.setFd 1#64 (some (stdioDesc .wronly))
+    |>.setFd 2#64 (some (stdioDesc .wronly))
+  let fsPipe : FsState :=
+    { fsBase with
+      stdin := []
+      stdinQueue := [[0x68#8, 0x69#8], [0x21#8]]
+      stdinKind := .pipe
+      stdoutKind := .pipe
+      stderrKind := .pipe }
+  let fsTty : FsState :=
+    { fsPipe with stdinKind := .tty, stdoutKind := .tty, stderrKind := .tty }
+  let customWs : AsmCore.TtyWinsize := { row := 40#16, col := 120#16 }
+  let fsTtyCustom : FsState := { fsTty with ttyWinsize := customWs }
+  let fsReg : FsState :=
+    { fsBase with
+      stdin := [0x61#8, 0x62#8, 0x63#8]
+      stdinQueue := []
+      stdinKind := .regFile
+      stdoutKind := .regFile }
+  let sPipe      : State := { pc := 0x1000#64, mem := mem0, os := { fs := fsPipe } }
+  let sTty       : State := { pc := 0x1000#64, mem := mem0, os := { fs := fsTty } }
+  let sTtyCustom : State := { pc := 0x1000#64, mem := mem0, os := { fs := fsTtyCustom } }
+  let sReg       : State := { pc := 0x1000#64, mem := mem0, os := { fs := fsReg } }
+  -- fstat on stdio pipe / tty / regFile
+  let sFstatPipe := callSyscall6 sPipe SYS_FSTAT 0#64 statAddr 0#64 0#64 0#64 0#64
+  let sFstatTty  := callSyscall6 sTty  SYS_FSTAT 1#64 statAddr 0#64 0#64 0#64 0#64
+  let sFstatReg  := callSyscall6 sReg  SYS_FSTAT 0#64 statAddr 0#64 0#64 0#64 0#64
+  -- ioctl TIOCGWINSZ (0x5413) & TCGETS (0x5401, 36B kernel termios) on tty vs pipe
+  let sIoctlTty    := callSyscall6 sTty       SYS_IOCTL 1#64 0x5413#64 ioctlAddr 0#64 0#64 0#64
+  let sIoctlCustom := callSyscall6 sTtyCustom SYS_IOCTL 1#64 0x5413#64 ioctlAddr 0#64 0#64 0#64
+  let sIoctlTcgets := callSyscall6 sTty       SYS_IOCTL 1#64 0x5401#64 (ioctlAddr + 16#64) 0#64 0#64 0#64
+  let sIoctlPipe   := callSyscall6 sPipe      SYS_IOCTL 1#64 0x5413#64 ioctlAddr 0#64 0#64 0#64
+  -- lseek on pipe (-ESPIPE) vs regFile stdin (SEEK_SET to 2)
+  let sLseekPipe := callSyscall6 sPipe SYS_LSEEK 0#64 0#64 1#64 0#64 0#64 0#64
+  let sLseekReg  := callSyscall6 sReg  SYS_LSEEK 0#64 2#64 0#64 0#64 0#64 0#64
+  -- fcntl F_DUPFD_CLOEXEC (1030) on fd 0 (including 32-bit arg truncation & negative arg -> -EINVAL)
+  let sDupStdio   := callSyscall6 sPipe SYS_FCNTL 0#64 1030#64 3#64 0#64 0#64 0#64
+  let sDupTrunc32 := callSyscall6 sPipe SYS_FCNTL 0#64 0#64 0x100000003#64 0#64 0#64 0#64
+  let sDupNegArg  := callSyscall6 sPipe SYS_FCNTL 0#64 0#64 0xffffffff#64 0#64 0#64 0#64
+  let sDupStdout  := callSyscall6 sPipe SYS_FCNTL 1#64 0#64 3#64 0#64 0#64 0#64
+  -- dup'd regFile stdin shares sole stdinPos even across backwards lseek
+  let sRegRead2   := callSyscall6 sReg       SYS_READ  0#64 rwAddr 2#64 0#64 0#64 0#64
+  let sRegDup3    := callSyscall6 sRegRead2  SYS_FCNTL 0#64 1030#64 3#64 0#64 0#64 0#64
+  let sRegRewind  := callSyscall6 sRegDup3   SYS_LSEEK 3#64 (-1#64) 1#64 0#64 0#64 0#64
+  let sRegRead1   := callSyscall6 sRegRewind SYS_READ  0#64 rwAddr 1#64 0#64 0#64 0#64
+  -- close(1) then write(1) -> -EBADF, openat -> trap, dup(0 -> 1) then write(1) -> -EBADF
+  let sCloseOut   := callSyscall6 sPipe     SYS_CLOSE  1#64 0#64 0#64 0#64 0#64 0#64
+  let sWriteCls   := callSyscall6 sCloseOut SYS_WRITE  1#64 rwAddr 1#64 0#64 0#64 0#64
+  let atFdcwd64   : BitVec 64 := 0xffffffffffffff9c#64
+  let sOpenClosed := callSyscall6 sCloseOut SYS_OPENAT atFdcwd64 pathRelDot 0#64 0#64 0#64 0#64
+  let sDupOnto1   := callSyscall6 sCloseOut SYS_FCNTL  0#64 0#64 1#64 0#64 0#64 0#64
+  let sWriteDup1  := callSyscall6 sDupOnto1 SYS_WRITE  1#64 rwAddr 1#64 0#64 0#64 0#64
+  -- execWrite consults fs.fds before stream path when fd 1 is a .localFile
+  let sFd1File0 : State :=
+    { sPipe with os := sPipe.os.setFs (sPipe.fs.setFd 1#64
+        (some { path := "out.bin", accMode := .wronly, kind := .localFile })) }
+  let sWriteFd1File := callSyscall6 sFd1File0 SYS_WRITE 1#64 rwAddr 1#64 0#64 0#64 0#64
+  -- interactive stdinQueue read consumes first burst and emits individual readStdinByte events
+  let sReadChunk := callSyscall6 sPipe SYS_READ 0#64 rwAddr 16#64 0#64 0#64 0#64
+  -- openat: leading `/` and `..` above cwd trap; in-tree `sub/../hello.txt` resolves to "hello.txt"
+  let sOpenAbs   := callSyscall6 sPipe SYS_OPENAT atFdcwd64 pathAbsDot   0#64 0#64 0#64 0#64
+  let sOpenAbove := callSyscall6 sPipe SYS_OPENAT atFdcwd64 pathAboveCwd 0#64 0#64 0#64 0#64
+  let sOpenSubAb := callSyscall6 sPipe SYS_OPENAT atFdcwd64 pathSubAbove 0#64 0#64 0#64 0#64
+  let sOpenRelDD := callSyscall6 sPipe SYS_OPENAT atFdcwd64 pathRelDot   0#64 0#64 0#64 0#64
+  -- F_DUPFD on .localFile traps fail-closed
+  let sDupFile   := callSyscall6 sOpenRelDD SYS_FCNTL 3#64 0#64 4#64 0#64 0#64 0#64
+  sFstatPipe.status == .Running && sFstatPipe.readReg64 .x0 == 0#64 &&
+  sFstatPipe.mem.read32 (statAddr + 16#64) == 0x1180#32 &&
+  sFstatTty.status == .Running && sFstatTty.readReg64 .x0 == 0#64 &&
+  sFstatTty.mem.read32 (statAddr + 16#64) == 0x2190#32 &&
+  sFstatReg.status == .Running && sFstatReg.readReg64 .x0 == 0#64 &&
+  sFstatReg.mem.read32 (statAddr + 16#64) == 0x81a4#32 &&
+  sFstatReg.mem.read64 (statAddr + 48#64) == 3#64 &&
+  sIoctlTty.status == .Running && sIoctlTty.readReg64 .x0 == 0#64 &&
+  sIoctlTty.mem.readBytes ioctlAddr 8 == expectedDefaultWinsizeBytes &&
+  sIoctlCustom.status == .Running && sIoctlCustom.readReg64 .x0 == 0#64 &&
+  sIoctlCustom.mem.readBytes ioctlAddr 8 == customWs.toBytes &&
+  sIoctlTcgets.status == .Running && sIoctlTcgets.readReg64 .x0 == 0#64 &&
+  sIoctlTcgets.mem.readBytes (ioctlAddr + 16#64) 36 == expectedDefaultTermiosBytes &&
+  sIoctlTcgets.mem.read32 (ioctlAddr + 16#64 + 8#64) == 0x000000bf#32 &&
+  sIoctlTcgets.mem.read8 (ioctlAddr + 16#64 + 35#64) == 0x00#8 &&
+  sIoctlTcgets.mem.read8 (ioctlAddr + 16#64 + 36#64) == 0xaa#8 &&
+  sIoctlPipe.status == .Running && sIoctlPipe.readReg64 .x0 == -ENOTTY &&
+  sLseekPipe.status == .Running && sLseekPipe.readReg64 .x0 == -ESPIPE &&
+  sLseekReg.status == .Running && sLseekReg.readReg64 .x0 == 2#64 &&
+  sLseekReg.fs.stdinPos == 2 &&
+  sDupStdio.status == .Running && sDupStdio.readReg64 .x0 == 3#64 &&
+  (sDupStdio.fs.fds 3#64).map (·.kind) == some .stdio &&
+  (sDupStdio.fs.fds 3#64).map (·.cloexec) == some true &&
+  sDupTrunc32.status == .Running && sDupTrunc32.readReg64 .x0 == 3#64 &&
+  sDupNegArg.status == .Running && sDupNegArg.readReg64 .x0 == -EINVAL &&
+  isExceptionStatus sDupStdout.status &&
+  isExceptionStatus sDupFile.status &&
+  sRegDup3.status == .Running && sRegDup3.readReg64 .x0 == 3#64 &&
+  sRegRewind.status == .Running && sRegRewind.readReg64 .x0 == 1#64 &&
+  sRegRewind.fs.unreadStdin == [0x62#8, 0x63#8] &&
+  sRegRead1.status == .Running && sRegRead1.readReg64 .x0 == 1#64 &&
+  sRegRead1.mem.read8 rwAddr == 0x62#8 &&
+  sRegRead1.fs.unreadStdin == [0x63#8] &&
+  sCloseOut.status == .Running && sCloseOut.readReg64 .x0 == 0#64 &&
+  sCloseOut.fs.isStdioClosed 1#64 == true &&
+  sWriteCls.status == .Running && sWriteCls.readReg64 .x0 == -EBADF &&
+  isExceptionStatus sOpenClosed.status &&
+  sDupOnto1.status == .Running && sDupOnto1.readReg64 .x0 == 1#64 &&
+  sWriteDup1.status == .Running && sWriteDup1.readReg64 .x0 == -EBADF &&
+  sWriteFd1File.status == .Running && sWriteFd1File.readReg64 .x0 == 1#64 &&
+  sWriteFd1File.fs.fileBytes "out.bin" == [0x41#8] &&
+  sWriteFd1File.os.stdoutBytes == [] &&
+  sReadChunk.status == .Running && sReadChunk.readReg64 .x0 == 2#64 &&
+  sReadChunk.mem.read8 rwAddr == 0x68#8 &&
+  sReadChunk.mem.read8 (rwAddr + 1#64) == 0x69#8 &&
+  sReadChunk.fs.stdinQueue == [[0x21#8]] &&
+  sReadChunk.trace == [.readStdinByte 0x68#8, .readStdinByte 0x69#8] &&
+  isExceptionStatus sOpenAbs.status &&
+  isExceptionStatus sOpenAbove.status &&
+  isExceptionStatus sOpenSubAb.status &&
+  sOpenRelDD.status == .Running && sOpenRelDD.readReg64 .x0 == 3#64 &&
+  (sOpenRelDD.fs.fds 3#64).map (·.path) == some "hello.txt"
+
+theorem stdio_and_path_resolution_ok : checkStdioAndPathResolution = true := by
+  decide +kernel
+
+/-- Regression check for `execLseek` on `.localDir` descriptors (`fs/libfs.c` `dcache_dir_lseek` /
+    `offset_dir_llseek` / `ext4`/`tmpfs` 64-bit directory `lseek`): `SEEK_SET` / `SEEK_CUR`
+    success across all `0 ≤ newOff < 2 ^ 63` (including `5000000000 > FS_SAFE_MAX_FILESIZE` and
+    `0x7fffffffffffffff = 2 ^ 63 - 1`), negative and signed-64-bit overflow `-EINVAL`, unknown
+    `whence` `-EINVAL`, and fail-closed traps on `SEEK_END` / `SEEK_DATA` / `SEEK_HOLE`. -/
+def checkLseekLocalDir : Bool :=
+  let dirDesc : FdEntry :=
+    { path := "sub", accMode := .rdonly, append := false, cloexec := false, offset := 0, kind := .localDir }
+  let fs0 := (({} : FsState).setEntry ["sub"] (some .dir)).setFd 3#64 (some dirDesc)
+  let s0 : State := { pc := 0x1000#64, os := { fs := fs0 } }
+  let sSet5     := callSyscall6 s0     SYS_LSEEK 3#64 5#64  0#64 0#64 0#64 0#64
+  let sCurPlus3 := callSyscall6 sSet5  SYS_LSEEK 3#64 3#64  1#64 0#64 0#64 0#64
+  let sCurNeg10 := callSyscall6 sSet5  SYS_LSEEK 3#64 (-10#64) 1#64 0#64 0#64 0#64
+  let sCurOvfl  := callSyscall6 sSet5  SYS_LSEEK 3#64 0x7fffffffffffffff#64 1#64 0#64 0#64 0#64
+  let sSetNeg1  := callSyscall6 sSet5  SYS_LSEEK 3#64 (-1#64) 0#64 0#64 0#64 0#64
+  let sBadW9    := callSyscall6 sSet5  SYS_LSEEK 3#64 0#64  9#64 0#64 0#64 0#64
+  let sEnd      := callSyscall6 sSet5  SYS_LSEEK 3#64 0#64  2#64 0#64 0#64 0#64
+  let sData     := callSyscall6 sSet5  SYS_LSEEK 3#64 0#64  3#64 0#64 0#64 0#64
+  let sHole     := callSyscall6 sSet5  SYS_LSEEK 3#64 0#64  4#64 0#64 0#64 0#64
+  let sSet5B    := callSyscall6 s0     SYS_LSEEK 3#64 5000000000#64 0#64 0#64 0#64 0#64
+  let sSetMax   := callSyscall6 s0     SYS_LSEEK 3#64 0x7fffffffffffffff#64 0#64 0#64 0#64 0#64
+  let sMaxPlus1 := callSyscall6 sSetMax SYS_LSEEK 3#64 1#64 1#64 0#64 0#64 0#64
+  sSet5.status == .Running && sSet5.pc == 0x1004#64 && sSet5.readReg64 .x0 == 5#64 &&
+  (sSet5.fs.fds 3#64).map (·.offset) == some 5 &&
+  sCurPlus3.status == .Running && sCurPlus3.pc == 0x1008#64 && sCurPlus3.readReg64 .x0 == 8#64 &&
+  (sCurPlus3.fs.fds 3#64).map (·.offset) == some 8 &&
+  sCurNeg10.status == .Running && sCurNeg10.readReg64 .x0 == -EINVAL &&
+  (sCurNeg10.fs.fds 3#64).map (·.offset) == some 5 &&
+  sCurOvfl.status == .Running && sCurOvfl.readReg64 .x0 == -EINVAL &&
+  (sCurOvfl.fs.fds 3#64).map (·.offset) == some 5 &&
+  sSetNeg1.status == .Running && sSetNeg1.readReg64 .x0 == -EINVAL &&
+  (sSetNeg1.fs.fds 3#64).map (·.offset) == some 5 &&
+  sBadW9.status == .Running && sBadW9.readReg64 .x0 == -EINVAL &&
+  (sBadW9.fs.fds 3#64).map (·.offset) == some 5 &&
+  isExceptionStatus sEnd.status &&
+  isExceptionStatus sData.status &&
+  isExceptionStatus sHole.status &&
+  sSet5B.status == .Running && sSet5B.pc == 0x1004#64 && sSet5B.readReg64 .x0 == 5000000000#64 &&
+  (sSet5B.fs.fds 3#64).map (·.offset) == some 5000000000 &&
+  sSetMax.status == .Running && sSetMax.pc == 0x1004#64 &&
+  sSetMax.readReg64 .x0 == 0x7fffffffffffffff#64 &&
+  (sSetMax.fs.fds 3#64).map (·.offset) == some 0x7fffffffffffffff &&
+  sMaxPlus1.status == .Running && sMaxPlus1.readReg64 .x0 == -EINVAL &&
+  (sMaxPlus1.fs.fds 3#64).map (·.offset) == some 0x7fffffffffffffff
+
+theorem lseek_localDir_ok : checkLseekLocalDir = true := by
+  decide +kernel
+
+/-- Regression check for `execFcntl` `F_GETFL` (`3`) on `.stdio` (`.pipe` access mode only:
+    fd 0 -> `0`, fd 1 -> `1`; `.tty`/`.regFile` default `acc | O_LARGEFILE` or configured
+    `stdoutFlags`), `.localFile` (access mode + `O_APPEND` + `O_LARGEFILE`), `.localDir`, and
+    closed / negative descriptors (`-EBADF`). -/
+def checkFcntlGetfl : Bool :=
+  let getfl := AsmCore.F_GETFL_W32.zeroExtend 64
+  let inDesc : FdEntry :=
+    { path := "", accMode := .rdonly, append := false, cloexec := false, offset := 0, kind := .stdio }
+  let outDesc : FdEntry :=
+    { path := "", accMode := .wronly, append := false, cloexec := false, offset := 0, kind := .stdio }
+  let fRo : FdEntry :=
+    { path := "a.bin", accMode := .rdonly, append := false, cloexec := false, offset := 0, kind := .localFile }
+  let fWoApp : FdEntry :=
+    { path := "b.bin", accMode := .wronly, append := true, cloexec := false, offset := 0, kind := .localFile }
+  let fRw : FdEntry :=
+    { path := "c.bin", accMode := .rdwr, append := false, cloexec := false, offset := 0, kind := .localFile }
+  let dRo : FdEntry :=
+    { path := "sub", accMode := .rdonly, append := false, cloexec := false, offset := 0, kind := .localDir }
+  let fs0 :=
+    (((((((({} : FsState).setFd 0#64 (some inDesc)).setFd 1#64 (some outDesc)).setFd 3#64 (some fRo)).setFd
+      4#64 (some fWoApp)).setFd 5#64 (some fRw)).setFd 6#64 (some dRo)))
+  let s0 : State := { pc := 0x1000#64, os := { fs := fs0 } }
+  let sTty : State := { pc := 0x1000#64, os := { fs := { fs0 with stdinKind := .tty, stdoutKind := .tty } } }
+  let sTtyCustom : State :=
+    { pc := 0x1000#64, os := { fs := { fs0 with stdoutKind := .tty, stdoutFlags := some 0x20402#31 } } }
+  let sFd0 := callSyscall6 s0 SYS_FCNTL 0#64 getfl 0#64 0#64 0#64 0#64
+  let sFd1 := callSyscall6 s0 SYS_FCNTL 1#64 getfl 0#64 0#64 0#64 0#64
+  let sTtyFd0 := callSyscall6 sTty SYS_FCNTL 0#64 getfl 0#64 0#64 0#64 0#64
+  let sTtyFd1 := callSyscall6 sTty SYS_FCNTL 1#64 getfl 0#64 0#64 0#64 0#64
+  let sTtyCustomFd1 := callSyscall6 sTtyCustom SYS_FCNTL 1#64 getfl 0#64 0#64 0#64 0#64
+  let sFd3 := callSyscall6 s0 SYS_FCNTL 3#64 getfl 0#64 0#64 0#64 0#64
+  let sFd4 := callSyscall6 s0 SYS_FCNTL 4#64 getfl 0#64 0#64 0#64 0#64
+  let sFd5 := callSyscall6 s0 SYS_FCNTL 5#64 getfl 0#64 0#64 0#64 0#64
+  let sFd6 := callSyscall6 s0 SYS_FCNTL 6#64 getfl 0#64 0#64 0#64 0#64
+  let sClosed := callSyscall6 s0 SYS_FCNTL 7#64 getfl 0#64 0#64 0#64 0#64
+  let sNeg := callSyscall6 s0 SYS_FCNTL (-1#64) getfl 0#64 0#64 0#64 0#64
+  let sStdClosed0 : State :=
+    { pc := 0x1000#64, os := { fs := { fs0 with stdioClosed := 0b010#3 }.setFd 1#64 none } }
+  let sStdClosed := callSyscall6 sStdClosed0 SYS_FCNTL 1#64 getfl 0#64 0#64 0#64 0#64
+  sFd0.status == .Running && sFd0.pc == 0x1004#64 && sFd0.readReg64 .x0 == 0#64 &&
+  sFd1.status == .Running && sFd1.pc == 0x1004#64 && sFd1.readReg64 .x0 == 1#64 &&
+  sTtyFd0.status == .Running && sTtyFd0.readReg64 .x0 == 0x20000#64 &&
+  sTtyFd1.status == .Running && sTtyFd1.readReg64 .x0 == 0x20001#64 &&
+  sTtyCustomFd1.status == .Running && sTtyCustomFd1.readReg64 .x0 == 0x20402#64 &&
+  sFd3.status == .Running && sFd3.pc == 0x1004#64 && sFd3.readReg64 .x0 == 0x20000#64 &&
+  sFd4.status == .Running && sFd4.pc == 0x1004#64 && sFd4.readReg64 .x0 == 0x20401#64 &&
+  sFd5.status == .Running && sFd5.pc == 0x1004#64 && sFd5.readReg64 .x0 == 0x20002#64 &&
+  sFd6.status == .Running && sFd6.pc == 0x1004#64 && sFd6.readReg64 .x0 == 0x20000#64 &&
+  sClosed.status == .Running && sClosed.readReg64 .x0 == -EBADF &&
+  sNeg.status == .Running && sNeg.readReg64 .x0 == -EBADF &&
+  sStdClosed.status == .Running && sStdClosed.readReg64 .x0 == -EBADF
+
+theorem fcntl_getfl_ok : checkFcntlGetfl = true := by
   decide +kernel
 
 end Arm64.Testing.Regression.StdSyscalls

@@ -24,11 +24,14 @@ public import Symbolic.Proofs.Swarm.CREF.Cli.RetiredTraceExplanation -- proof-se
 public import Symbolic.Proofs.Swarm.CREF.Sem -- proof-setup: allow-public-import
 
 /-!
-# Classical CLI Refinement Invariant and Slot Contracts
+# CLI Refinement Invariant and Parametric Slot Contracts
 
-Defines event flattening (`flatEvents`, `callsOf`, `SchedFits`), the combined CLI refinement
-invariant (`UAInv`), per-slot contracts (`UALeakSpec`, `UASlot*Spec`, `UAInitWSpec`, `UAXportSpec`),
-and translation contracts (`XlateInvSpec`, `XlateExcWSpec`, `XlateExcPSpec`).
+Defines event flattening (`flatEvents`, `callsOf`, `SchedFits`), the two-mode tag
+`UAMode` unifying classical (`RetiredClassical`) and full break/invert (`Statement`)
+predicates, the combined CLI invariant (`UAInvM`), per-slot contracts (`UALeakSpecM`,
+`UAEnvSpecB`, `UASlot*SpecM`, `UAInitWSpecM`), and translation
+contracts (`XlateInvSpecM`, `XlateExcWSpecM`, `XlateExcPSpecM`), together with
+definitionally-equal `.classical` and `.full` abbreviations.
 -/
 
 public section
@@ -68,15 +71,16 @@ open Symbolic.Swarm.Coinsplit.Lift (CliLiveAtCli)
    | .send _ => [.pt ev.input]
    | _ => [.recv ev.input]) ++ [.rng ev.coins]
 
-/-- Exit `MachineEvent`s of a run: `.send out` or `.accept out` on exit `0`, empty otherwise. -/
+/-- Exit `MachineEvent`s of a run: `.send out` or `.accept out` on exit `0`,
+empty otherwise. -/
 @[expose] def flatExit (ev : RunEvent) : List MachineEvent :=
   match ev.exit, ev.cmd with
   | some (0, out), .send _ => [.send out]
   | some (0, out), .recv _ => [.accept out]
   | _, _ => []
 
-/-- Whether `ev` is a `send` run that did not exit with code `0`; such runs flatten to `[]` and
-make no call in `callsOf`. -/
+/-- Whether `ev` is a `send` run that did not exit with code `0`; such runs flatten
+to `[]` and make no call in `callsOf`. -/
 @[expose] def failedSend (ev : RunEvent) : Bool :=
   match ev.cmd with
   | .send _ => !runOk ev
@@ -89,29 +93,112 @@ make no call in `callsOf`. -/
   | .env _ => []
 
 /-- Flattened `MachineEvent`s of a list of CLI events. -/
-@[expose] def flatEvents (evs : List CliEvent) : List MachineEvent := evs.flatMap flatEvent
+@[expose] def flatEvents (evs : List CliEvent) : List MachineEvent :=
+  evs.flatMap flatEvent
 
 /-- Caller and exit-`0` status for each non-failed-`send` run event in `evs`. -/
 @[expose] def callsOf : List CliEvent → List (Participant × Bool)
   | [] => []
-  | .run ev :: evs => if failedSend ev then callsOf evs else (ev.party, runOk ev) :: callsOf evs
+  | .run ev :: evs =>
+    if failedSend ev then callsOf evs else (ev.party, runOk ev) :: callsOf evs
   | .env _ :: evs => callsOf evs
 
-/-- The schedule `(who, ok)` extends the caller sequence of `calls` and agrees with every call's
-exit-`0` status. -/
-@[expose] def SchedFits (calls : List (Participant × Bool)) (who : List Participant) (ok : Nat → Bool) :
-    Prop :=
+/-- The schedule `(who, ok)` extends the caller sequence of `calls` and agrees with
+every call's exit-`0` status. -/
+@[expose] def SchedFits (calls : List (Participant × Bool))
+    (who : List Participant) (ok : Nat → Bool) : Prop :=
   calls.map Prod.fst <+: who ∧ ∀ k p b, calls[k]? = some (p, b) → ok k = b
+
+/-! ## Mode Tag and Parametric Trace-Explanation Predicates -/
+
+/-- Refinement mode: `.full` includes break/invert environment events (`Statement`),
+while `.classical` restricts environment events to `leak` (`RetiredClassical`). -/
+inductive UAMode where
+  | full
+  | classical
+deriving DecidableEq
+
+@[expose] def EnvMatchesM : UAMode → ExternInterpretation → ProtocolSetup →
+    OpaqueSymbolSemantics → Ghost → ExecTrace → Step → EnvEvent →
+    List VisEntry → Prop
+  | .full => EnvMatches
+  | .classical => EnvMatchesClassical
+
+@[expose] def MatchesEventsAtM : UAMode → ExternInterpretation → ProtocolSetup →
+    OpaqueSymbolSemantics → Ghost → Option BundlePreKeyIds → ExecTrace →
+    List Step → List CliEvent → List VisEntry → Prop
+  | .full => MatchesEventsAt
+  | .classical => MatchesEventsClassicalAt
+
+abbrev MatchesEventsM (m : UAMode) (interp : ExternInterpretation)
+    (r : ProtocolSetup) (S : OpaqueSymbolSemantics) (g : Ghost) :
+    ExecTrace → List Step → List CliEvent → List VisEntry → Prop :=
+  MatchesEventsAtM m interp r S g none
+
+@[expose] def ExplainsM : UAMode → ExternInterpretation → ProtocolSetup →
+    OpaqueSymbolSemantics → Ghost → List Step → List VisEntry →
+    List CliEvent → Prop
+  | .full => Explains
+  | .classical => ExplainsClassical
+
+@[expose] def ReadCollisionCliM : UAMode → ExternInterpretation → ProtocolSetup →
+    OpaqueSymbolSemantics → Ghost → List Step → List CliEvent → Prop
+  | .full => ReadCollisionCli
+  | .classical => ReadCollisionCliClassical
+
+@[expose] def ModelAcceptsTermAfterAttackerSendsM : UAMode → ExternInterpretation →
+    ProtocolSetup → OpaqueSymbolSemantics → Ghost → List Step →
+    List CliEvent → RunEvent → _root_.DY.Bytes → Prop
+  | .full => ModelAcceptsTermAfterAttackerSends
+  | .classical => ModelAcceptsTermAfterAttackerSendsClassical
+
+@[expose] def RepresentationsCollideOrAcceptedCollideM : UAMode →
+    ExternInterpretation → ProtocolSetup → OpaqueSymbolSemantics →
+    List CliEvent → Ghost → List Step → List VisEntry →
+    RunEvent → HwBytes → Prop
+  | .full => RepresentationsCollideOrAcceptedCollide
+  | .classical => RepresentationsCollideOrAcceptedCollideClassical
+
+@[expose] def SignalMsgAcceptedOnlyViaCollisionM : UAMode →
+    ExternInterpretation → ProtocolSetup → OpaqueSymbolSemantics → Ghost →
+    List Step → List CliEvent → RunEvent → HwBytes → Prop
+  | .full => SignalMsgAcceptedOnlyViaCollision
+  | .classical => SignalMsgAcceptedOnlyViaCollisionClassical
+
+@[expose] def PreKeyStartCollidesOrRejectsM : UAMode → ExternInterpretation →
+    ProtocolSetup → OpaqueSymbolSemantics → Ghost → List Step →
+    List CliEvent → HwBytes → PreKeyFields → Prop
+  | .full => PreKeyStartCollidesOrRejects
+  | .classical => PreKeyStartCollidesOrRejectsClassical
+
+@[expose] def PrefixExplainingGhostsM : UAMode → ExternInterpretation →
+    ProtocolSetup → OpaqueSymbolSemantics → Ghost → List Step →
+    List CliEvent → Set Ghost
+  | .full => PrefixExplainingGhosts
+  | .classical => PrefixExplainingGhostsClassical
+
+@[expose] def NextEventCollidesM : UAMode → ExternInterpretation → ProtocolSetup →
+    OpaqueSymbolSemantics → Ghost → List Step → List VisEntry →
+    List CliEvent → RunEvent → Prop
+  | .full => NextEventCollides
+  | .classical => NextEventCollidesClassical
+
+@[expose] def CollisionAfterExplainedPrefixM : UAMode → ExternInterpretation →
+    ProtocolSetup → OpaqueSymbolSemantics → List CliEvent → Prop
+  | .full => CollisionAfterExplainedPrefix
+  | .classical => CollisionAfterExplainedPrefixClassical
 
 /-! ## Combined Invariant -/
 
-/-- Every current `alice` snapshot on `tr` has `pendingPreKey` items `(ek, ct)` with serialized
-base key `bk` and Kyber ciphertext `kct`. -/
-@[expose] def AlicePendingKeysOn (interp' : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) (alice : Participant)
+/-- Every current `alice` snapshot on `tr` has `pendingPreKey` items `(ek, ct)` with
+serialized base key `bk` and Kyber ciphertext `kct`. -/
+@[expose] def AlicePendingKeysOn (interp' : ExternInterpretation)
+    (S : OpaqueSymbolSemantics) (g : Ghost) (alice : Participant)
     (tr : ExecTrace) (bk kct : HwBytes) : Prop :=
   ∀ (stateIdx : Nat) (st : _root_.DY.Libsignal.TripleRatchet.TRState),
     ((_root_.DY.PersistentLocalState.getLocalState alice stateIdx :
-        _root_.DY.Traceful _root_.DY.Libsignal.TripleRatchet.TRState).run tr).1 = some st →
+        _root_.DY.Traceful _root_.DY.Libsignal.TripleRatchet.TRState).run tr).1 =
+      some st →
     _root_.DY.Libsignal.TripleRatchet.isCurrentSnapshot tr stateIdx = true →
     ∃ ek ct, pendingPreKey tr stateIdx = some (ek, ct) ∧
       bk = ecKey (gamma interp' S g ek) ∧ kct = kyberKey (gamma interp' S g ct)
@@ -120,14 +207,16 @@ base key `bk` and Kyber ciphertext `kct`. -/
 @[expose] def AliceNotPendingOn (alice : Participant) (tr : ExecTrace) : Prop :=
   ∀ (stateIdx : Nat) (st : _root_.DY.Libsignal.TripleRatchet.TRState),
     ((_root_.DY.PersistentLocalState.getLocalState alice stateIdx :
-        _root_.DY.Traceful _root_.DY.Libsignal.TripleRatchet.TRState).run tr).1 = some st →
+        _root_.DY.Traceful _root_.DY.Libsignal.TripleRatchet.TRState).run tr).1 =
+      some st →
     _root_.DY.Libsignal.TripleRatchet.isCurrentSnapshot tr stateIdx = true →
     pendingPreKey tr stateIdx = none
 
-/-- Alice's leaked session record in `records` agrees with `initIds` and the `pendingPreKey` state
-of every current Alice snapshot on `tr`. -/
-@[expose] def AliceRecordPendingInSession (interp' : ExternInterpretation) (r : ProtocolSetup) (S : OpaqueSymbolSemantics)
-    (g : Ghost) (tr : ExecTrace) (records : Participant → Option HwBytes)
+/-- Alice's leaked session record in `records` agrees with `initIds` and the
+`pendingPreKey` state of every current Alice snapshot on `tr`. -/
+@[expose] def AliceRecordPendingInSession (interp' : ExternInterpretation)
+    (r : ProtocolSetup) (S : OpaqueSymbolSemantics) (g : Ghost) (tr : ExecTrace)
+    (records : Participant → Option HwBytes)
     (initIds : Option BundlePreKeyIds := none) : Prop :=
   ∀ (rec : HwBytes) (sess : Session (List (BitVec 8))),
     records r.alice = some rec →
@@ -136,23 +225,29 @@ of every current Alice snapshot on `tr`. -/
       sess.pendingPreKey = some items →
       sess.pendingKyberPreKey = some kpk →
       initIds = some (items.preKeyId, items.signedPreKeyId, kpk.preKeyId) ∧
-        AlicePendingKeysOn interp' S g r.alice tr items.baseKey.serialize kpk.ciphertext) ∧
+        AlicePendingKeysOn interp' S g r.alice tr
+          items.baseKey.serialize kpk.ciphertext) ∧
     (sess.pendingPreKey = none → AliceNotPendingOn r.alice tr)
 
-/-- Combined CLI invariant after `evs`: either `CollisionAfterExplainedPrefixClassical` holds, or
-`CliLiveAtCli` holds on `flatEvents evs`, every clean `ExplainsClassical` witness satisfies
-`AliceRecordPendingInSession`, and at least one clean `ExplainsClassical` witness exists. -/
-@[expose] def UAInv (interp' : ExternInterpretation) (r : ProtocolSetup) (S : OpaqueSymbolSemantics) (who : List Participant)
-    (ok : Nat → Bool) (t_clean : CliTurn) (accepted : List HwBytes) (evs : List CliEvent) : Prop :=
-  CollisionAfterExplainedPrefixClassical interp' r S evs ∨
+/-- Combined CLI invariant after `evs` in mode `m`. -/
+@[expose] def UAInvM (m : UAMode) (interp' : ExternInterpretation)
+    (r : ProtocolSetup) (S : OpaqueSymbolSemantics) (who : List Participant)
+    (ok : Nat → Bool) (t_clean : CliTurn) (accepted : List HwBytes)
+    (evs : List CliEvent) : Prop :=
+  CollisionAfterExplainedPrefixM m interp' r S evs ∨
     (CliLiveAtCli interp' r S who ok t_clean accepted (flatEvents evs) ∧
-      (∀ g ss vis, ExplainsClassical interp' r S g ss vis evs → ¬ ReadCollisionCliClassical interp' r S g ss evs →
-        AliceRecordPendingInSession interp' r S g (runTrace r ss) (t_clean.leakRecords r) (activeBundleIds evs)) ∧
-      ∃ g ss vis, ExplainsClassical interp' r S g ss vis evs ∧ ¬ ReadCollisionCliClassical interp' r S g ss evs)
+      (∀ g ss vis, ExplainsM m interp' r S g ss vis evs →
+        ¬ ReadCollisionCliM m interp' r S g ss evs →
+        AliceRecordPendingInSession interp' r S g (runTrace r ss)
+          (t_clean.leakRecords r) (activeBundleIds evs)) ∧
+      ∃ g ss vis, ExplainsM m interp' r S g ss vis evs ∧
+        ¬ ReadCollisionCliM m interp' r S g ss evs)
 
-/-- Per-call postcondition preserving `PqTurnSim1A` and advancing `UAInv` across a single CLI call. -/
-@[expose] def UASlotPost (interp : ExternInterpretation) (P : PEParams) (r : ProtocolSetup)
-    (t t_clean : CliTurn) (c : CliCall) (code : Nat) (out : HwBytes) (files : DirectorySnapshot)
+/-- Per-call postcondition preserving `PqTurnSim1A` and advancing `UAInvM m` across
+a single CLI call. -/
+@[expose] def UASlotPostM (m : UAMode) (interp : ExternInterpretation)
+    (P : PEParams) (r : ProtocolSetup) (t t_clean : CliTurn) (c : CliCall)
+    (code : Nat) (out : HwBytes) (files : DirectorySnapshot)
     (accepted : List HwBytes) (evs_pre : List CliEvent) : Prop :=
   let interp' := interpOfParams interp P
   let S := compSemOf interp' r
@@ -161,13 +256,13 @@ of every current Alice snapshot on `tr`. -/
     PqTurnSim1A interp' P r (CliTurn.after t r c code out files) t_clean' accepted' ∧
     ∀ (who : List Participant) (ok : Nat → Bool),
       SchedFits (callsOf evs) who ok →
-      UAInv interp' r S who ok t_clean accepted evs_pre →
-      UAInv interp' r S who ok t_clean' accepted' evs
+      UAInvM m interp' r S who ok t_clean accepted evs_pre →
+      UAInvM m interp' r S who ok t_clean' accepted' evs
 
-/-! ## Slot Contracts -/
+/-! ## Parametric Slot Contracts -/
 
-/-- Environment leak events (`LeaksFrom`) preserve `UAInv`. -/
-@[expose] def UALeakSpec : Prop :=
+/-- Environment leak events (`LeaksFrom`) preserve `UAInvM m`. -/
+@[expose] def UALeakSpecM (m : UAMode) : Prop :=
   ∀ (interp : ExternInterpretation) (P : PEParams) (r : ProtocolSetup),
     ExternContractsHoldCli interp → ModelAgree interp P → ProtocolSetupWF r →
     ∀ {t t_clean : CliTurn} {accepted : List HwBytes} {evs leaks : List CliEvent}
@@ -175,13 +270,28 @@ of every current Alice snapshot on `tr`. -/
       PqTurnSim1A (interpOfParams interp P) P r t t_clean accepted →
       LeaksFrom r t leaks →
       SchedFits (callsOf evs) who ok →
-      UAInv (interpOfParams interp P) r (compSemOf (interpOfParams interp P) r) who ok
-        t_clean accepted evs →
-      UAInv (interpOfParams interp P) r (compSemOf (interpOfParams interp P) r) who ok
-        t_clean accepted (evs ++ leaks)
+      UAInvM m (interpOfParams interp P) r (compSemOf (interpOfParams interp P) r)
+        who ok t_clean accepted evs →
+      UAInvM m (interpOfParams interp P) r (compSemOf (interpOfParams interp P) r)
+        who ok t_clean accepted (evs ++ leaks)
 
-/-- Contract for Alice's `init` CLI slot. -/
-@[expose] def UASlotInitSpec : Prop :=
+/-- A guarded break or invert environment event preserves `UAInvM .full`. -/
+@[expose] def UAEnvSpecB : Prop :=
+  ∀ (interp : ExternInterpretation) (P : PEParams) (r : ProtocolSetup),
+    ExternContractsHoldCli interp → ModelAgree interp P → ProtocolSetupWF r →
+    ∀ {t t_clean : CliTurn} {accepted : List HwBytes} {evs : List CliEvent}
+      {e : EnvEvent} {who : List Participant} {ok : Nat → Bool},
+      PqTurnSim1A (interpOfParams interp P) P r t t_clean accepted →
+      e.IsBreakInvert →
+      InvertsGuarded interp r (evs ++ [.env e]) →
+      SchedFits (callsOf evs) who ok →
+      UAInvM .full (interpOfParams interp P) r (compSemOf (interpOfParams interp P) r)
+        who ok t_clean accepted evs →
+      UAInvM .full (interpOfParams interp P) r (compSemOf (interpOfParams interp P) r)
+        who ok t_clean accepted (evs ++ [.env e])
+
+/-- Contract for Alice's `init` CLI slot in mode `m`. -/
+@[expose] def UASlotInitSpecM (m : UAMode) : Prop :=
   ∀ (interp : ExternInterpretation) (P : PEParams) (r : ProtocolSetup),
     ExternContractsHoldCli interp → ModelAgree interp P → ProtocolSetupWF r →
     ∀ {t t_clean : CliTurn} {c : CliCall} {i : Inputs}
@@ -197,10 +307,10 @@ of every current Alice snapshot on `tr`. -/
       HonestBundleFiles interp r c.bundle →
       InputsFor c (t.dirs c.party) i →
       PqModelRel interp P i (some (.exited code out files)) →
-      UASlotPost interp P r t t_clean c code out files accepted evs_pre
+      UASlotPostM m interp P r t t_clean c code out files accepted evs_pre
 
-/-- Contract for the `send` CLI slot. -/
-@[expose] def UASlotSendSpec : Prop :=
+/-- Contract for the `send` CLI slot in mode `m`. -/
+@[expose] def UASlotSendSpecM (m : UAMode) : Prop :=
   ∀ (interp : ExternInterpretation) (P : PEParams) (r : ProtocolSetup),
     ExternContractsHoldCli interp → ModelAgree interp P → ProtocolSetupWF r →
     ∀ {t t_clean : CliTurn} {c : CliCall} {i : Inputs}
@@ -218,10 +328,10 @@ of every current Alice snapshot on `tr`. -/
       t.records r c.party ≠ none →
       InputsFor c (t.dirs c.party) i →
       PqModelRel interp P i (some (.exited code out files)) →
-      UASlotPost interp P r t t_clean c code out files accepted evs_pre
+      UASlotPostM m interp P r t t_clean c code out files accepted evs_pre
 
-/-- Contract for the whisper `recv` CLI slot. -/
-@[expose] def UASlotRecvWSpec : Prop :=
+/-- Contract for the whisper `recv` CLI slot in mode `m`. -/
+@[expose] def UASlotRecvWSpecM (m : UAMode) : Prop :=
   ∀ (interp : ExternInterpretation) (P : PEParams) (r : ProtocolSetup),
     ExternContractsHoldCli interp → ModelAgree interp P → ProtocolSetupWF r →
     ∀ {t t_clean : CliTurn} {c : CliCall} {i : Inputs} {body : HwBytes}
@@ -240,10 +350,10 @@ of every current Alice snapshot on `tr`. -/
       PqFromHonest t.sent body →
       InputsFor c (t.dirs c.party) i →
       PqModelRel interp P i (some (.exited code out files)) →
-      UASlotPost interp P r t t_clean c code out files accepted evs_pre
+      UASlotPostM m interp P r t t_clean c code out files accepted evs_pre
 
-/-- Contract for Bob's non-promote `recv` CLI slot. -/
-@[expose] def UASlotRpkNOSpec : Prop :=
+/-- Contract for Bob's non-promote `recv` CLI slot in mode `m`. -/
+@[expose] def UASlotRpkNOSpecM (m : UAMode) : Prop :=
   ∀ (interp : ExternInterpretation) (P : PEParams) (r : ProtocolSetup),
     ExternContractsHoldCli interp → ModelAgree interp P → ProtocolSetupWF r →
     ∀ {t t_clean : CliTurn} {c : CliCall} {i : Inputs}
@@ -263,13 +373,14 @@ of every current Alice snapshot on `tr`. -/
         ¬ EligibleForSessionPromotion rec_ c.stdin) →
       InputsFor c (t.dirs c.party) i →
       PqModelRel interp P i (some (.exited code out files)) →
-      UASlotPost interp P r t t_clean c code out files accepted evs_pre
+      UASlotPostM m interp P r t t_clean c code out files accepted evs_pre
 
-/-- Contract for Bob's session-promotion `recv` CLI slot. -/
-@[expose] def UASlotRpkPromSpec : Prop :=
+/-- Contract for Bob's session-promotion `recv` CLI slot in mode `m`. -/
+@[expose] def UASlotRpkPromSpecM (m : UAMode) : Prop :=
   ∀ (interp : ExternInterpretation) (P : PEParams) (r : ProtocolSetup),
     ExternContractsHoldCli interp → ModelAgree interp P → ProtocolSetupWF r →
-    ∀ {t t_clean : CliTurn} {c : CliCall} {i : Inputs} {rec_ : HwBytes} {q : PreKeyFields}
+    ∀ {t t_clean : CliTurn} {c : CliCall} {i : Inputs}
+      {rec_ : HwBytes} {q : PreKeyFields}
       {code : Nat} {out : HwBytes} {files : DirectorySnapshot}
       {accepted : List HwBytes} {evs_pre : List CliEvent},
       PqTurnSim1A (interpOfParams interp P) P r t t_clean accepted →
@@ -286,67 +397,50 @@ of every current Alice snapshot on `tr`. -/
       (∀ q₀, parsePreKeyWire c.stdin = some q₀ → PqFromHonest t.sent q₀.message) →
       InputsFor c (t.dirs c.party) i →
       PqModelRel interp P i (some (.exited code out files)) →
-      UASlotPost interp P r t t_clean c code out files accepted evs_pre
+      UASlotPostM m interp P r t t_clean c code out files accepted evs_pre
 
-/-- Clean explanation existence for the empty CLI event list. -/
-@[expose] def UAInitWSpec : Prop :=
-  ∀ {interp' : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics},
+/-- Clean explanation existence for the empty CLI event list in mode `m`. -/
+@[expose] def UAInitWSpecM (m : UAMode) : Prop :=
+  ∀ {interp' : ExternInterpretation} {r : ProtocolSetup}
+    {S : OpaqueSymbolSemantics},
     ProtocolSetupWF r → SemReady interp' r S →
-    ∃ g ss vis, ExplainsClassical interp' r S g ss vis [] ∧ ¬ ReadCollisionCliClassical interp' r S g ss []
-
-/-- Invariance of `ExplainsClassical` and `CollisionAfterExplainedPrefixClassical` under
-`interpOfParams`. -/
-@[expose] def UAXportSpec : Prop :=
-  ∀ (interp : ExternInterpretation) (P : PEParams) (r : ProtocolSetup) (S : OpaqueSymbolSemantics),
-    (∀ g ss vis evs, ExplainsClassical (interpOfParams interp P) r S g ss vis evs ↔
-      ExplainsClassical interp r S g ss vis evs) ∧
-    (∀ evs, CollisionAfterExplainedPrefixClassical (interpOfParams interp P) r S evs ↔ CollisionAfterExplainedPrefixClassical interp r S evs)
+    ∃ g ss vis, ExplainsM m interp' r S g ss vis [] ∧
+      ¬ ReadCollisionCliM m interp' r S g ss []
 
 /-! ## Translation Contracts -/
 
-/-- Flattened-event per-call postcondition for `CliLiveAtCli` under side condition `NC`. -/
-@[expose] def CliSlotPostW (NC : List Participant → (Nat → Bool) → Prop)
-    (interp : ExternInterpretation) (P : PEParams) (r : ProtocolSetup)
-    (t t_clean : CliTurn) (c : CliCall) (code : Nat) (out : HwBytes) (files : DirectorySnapshot)
-    (accepted : List HwBytes) (σ_pre : List MachineEvent) : Prop :=
-  let interp' := interpOfParams interp P
-  let S := compSemOf interp' r
-  let blk_cli := cliEntryEvents c ++ cliExitEvents c code out
-  ∃ (t_clean' : CliTurn) (accepted' : List HwBytes),
-    PqTurnSim1A interp' P r (CliTurn.after t r c code out files) t_clean' accepted' ∧
-    ∀ (who : List Participant) (ok : Nat → Bool),
-      who[(callStarts σ_pre).length]? = some c.party →
-      CliLiveAtCli interp' r S who ok t_clean accepted σ_pre →
-      NC who ok →
-      ok (callStarts σ_pre).length = decide (code = 0) →
-      CliLiveAtCli interp' r S who ok t_clean' accepted' (σ_pre ++ blk_cli)
-
-/-- Every clean `ExplainsClassical` witness on `evs` translates to a clean `ExplainsCli` move run on
-`flatEvents evs` with matching trace, candidate salts, `prefixTerms`, and `plaintextTerms`. -/
-@[expose] def XlateInvSpec : Prop :=
-  ∀ {interp' : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {who : List Participant}
-    {ok : Nat → Bool} {evs : List CliEvent} {g : Ghost} {ss : List Step} {vis : List VisEntry},
+/-- Every clean `ExplainsM m` witness on `evs` translates to a clean `ExplainsCli`
+move run on `flatEvents evs` with matching trace, candidate salts, `prefixTerms`,
+and `plaintextTerms`. -/
+@[expose] def XlateInvSpecM (m : UAMode) : Prop :=
+  ∀ {interp' : ExternInterpretation} {r : ProtocolSetup}
+    {S : OpaqueSymbolSemantics} {who : List Participant} {ok : Nat → Bool}
+    {evs : List CliEvent} {g : Ghost} {ss : List Step} {vis : List VisEntry},
     ProtocolSetupWF r → SemReady interp' r S →
     SchedFits (callsOf evs) who ok →
-    ExplainsClassical interp' r S g ss vis evs → ¬ ReadCollisionCliClassical interp' r S g ss evs →
+    ExplainsM m interp' r S g ss vis evs →
+    ¬ ReadCollisionCliM m interp' r S g ss evs →
     ∃ τ ms, ExplainsCli interp' r S who ok (flatEvents evs) τ g ms ∧
       ¬ ReadCollision interp' r S g ms τ ∧
-      runTraceMoves r ms = runTrace r ss ∧ honestSalts r ms = honestSaltsOf r ss ∧
+      runTraceMoves r ms = runTrace r ss ∧
+      honestSalts r ms = honestSaltsOf r ss ∧
       prefixTerms r (runTrace r ss) (runVis r ms) = prefixTerms r (runTrace r ss) vis ∧
       plaintextTerms (runVis r ms) = plaintextTerms vis
 
-/-- Absence of `CollisionAfterExplainedPrefixClassical` at an accepted whisper or known-base-key
-pre-key `recv` run refutes `SignalMsgAcceptedOnlyViaCollisionMoves` on every clean move explanation
-of `flatEvents evs`. -/
-@[expose] def XlateExcWSpec : Prop :=
-  ∀ {interp' : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {who : List Participant}
-    {ok : Nat → Bool} {evs : List CliEvent} {ev : RunEvent} {g₀ : Ghost} {ss₀ : List Step}
+/-- Absence of `CollisionAfterExplainedPrefixM m` at an accepted whisper or
+known-base-key pre-key `recv` run refutes `SignalMsgAcceptedOnlyViaCollisionMoves`
+on every clean move explanation of `flatEvents evs`. -/
+@[expose] def XlateExcWSpecM (m : UAMode) : Prop :=
+  ∀ {interp' : ExternInterpretation} {r : ProtocolSetup}
+    {S : OpaqueSymbolSemantics} {who : List Participant} {ok : Nat → Bool}
+    {evs : List CliEvent} {ev : RunEvent} {g₀ : Ghost} {ss₀ : List Step}
     {vis₀ : List VisEntry} {peer : Address} {out b : HwBytes}
     {t_clean : CliTurn} {accepted : List HwBytes},
     ProtocolSetupWF r → SemReady interp' r S →
     SchedFits (callsOf (evs ++ [.run ev])) who ok →
     CliLiveAtCli interp' r S who ok t_clean accepted (flatEvents evs) →
-    ExplainsClassical interp' r S g₀ ss₀ vis₀ evs → ¬ ReadCollisionCliClassical interp' r S g₀ ss₀ evs →
+    ExplainsM m interp' r S g₀ ss₀ vis₀ evs →
+    ¬ ReadCollisionCliM m interp' r S g₀ ss₀ evs →
     ev.cmd = .recv peer → ev.exit = some (0, out) → ev.coins.length = 32 →
     (∃ t, t ∈ recvRepresentationsOn interp' S g₀ (runTrace r ss₀) b) →
     ((∃ body, ev.input = wireWhisperTag :: body ∧ b = body) ∨
@@ -354,31 +448,50 @@ of `flatEvents evs`. -/
         p.version = 4 ∧
         p.identityKey.take 33 = ecKey (pubBytes interp' (secretBytes r 0)) ∧
         KnownBaseKeyOn interp' S g₀ (runTrace r ss₀) p) →
-    ¬ CollisionAfterExplainedPrefixClassical interp' r S (evs ++ [.run ev]) →
+    ¬ CollisionAfterExplainedPrefixM m interp' r S (evs ++ [.run ev]) →
     ∀ τ₁ g ms, ExplainsCli interp' r S who ok (flatEvents evs) τ₁ g ms →
       ¬ ReadCollision interp' r S g ms τ₁ →
-      ¬ SignalMsgAcceptedOnlyViaCollisionMoves interp' r S who ok g ms (flatEvents evs) (.recv ev.input)
-          [.rng ev.coins, .accept out] b
+      ¬ SignalMsgAcceptedOnlyViaCollisionMoves interp' r S who ok g ms
+          (flatEvents evs) (.recv ev.input) [.rng ev.coins, .accept out] b
 
-/-- Absence of `CollisionAfterExplainedPrefixClassical` at an accepted pre-key `recv` run on an
-unknown base key refutes `PreKeyStartCollidesOrRejectsMoves` on every clean move explanation of
-`flatEvents evs`. -/
-@[expose] def XlateExcPSpec : Prop :=
-  ∀ {interp' : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {who : List Participant}
-    {ok : Nat → Bool} {evs : List CliEvent} {ev : RunEvent} {g₀ : Ghost} {ss₀ : List Step}
+/-- Absence of `CollisionAfterExplainedPrefixM m` at an accepted pre-key `recv`
+run on an unknown base key refutes `PreKeyStartCollidesOrRejectsMoves` on every
+clean move explanation of `flatEvents evs`. -/
+@[expose] def XlateExcPSpecM (m : UAMode) : Prop :=
+  ∀ {interp' : ExternInterpretation} {r : ProtocolSetup}
+    {S : OpaqueSymbolSemantics} {who : List Participant} {ok : Nat → Bool}
+    {evs : List CliEvent} {ev : RunEvent} {g₀ : Ghost} {ss₀ : List Step}
     {vis₀ : List VisEntry} {peer : Address} {out : HwBytes} {p : PreKeyFields}
     {t_clean : CliTurn} {accepted : List HwBytes},
     ProtocolSetupWF r → SemReady interp' r S →
     SchedFits (callsOf (evs ++ [.run ev])) who ok →
     CliLiveAtCli interp' r S who ok t_clean accepted (flatEvents evs) →
-    ExplainsClassical interp' r S g₀ ss₀ vis₀ evs → ¬ ReadCollisionCliClassical interp' r S g₀ ss₀ evs →
+    ExplainsM m interp' r S g₀ ss₀ vis₀ evs →
+    ¬ ReadCollisionCliM m interp' r S g₀ ss₀ evs →
     ev.cmd = .recv peer → ev.exit = some (0, out) →
     parsePreKeyWire ev.input = some p →
     ¬ KnownBaseKeyOn interp' S g₀ (runTrace r ss₀) p →
     (∃ x, x ∈ preKeyRepresentationsOn interp' r S g₀ (runTrace r ss₀) ev.input) →
-    ¬ CollisionAfterExplainedPrefixClassical interp' r S (evs ++ [.run ev]) →
+    ¬ CollisionAfterExplainedPrefixM m interp' r S (evs ++ [.run ev]) →
     ∀ τ₁ g ms, ExplainsCli interp' r S who ok (flatEvents evs) τ₁ g ms →
       ¬ ReadCollision interp' r S g ms τ₁ →
-      ¬ PreKeyStartCollidesOrRejectsMoves interp' r S who ok g ms (flatEvents evs) ev.input p
+      ¬ PreKeyStartCollidesOrRejectsMoves interp' r S who ok g ms
+          (flatEvents evs) ev.input p
+
+/-! ## Classical (`.classical`) and Break/Invert (`.full`) Abbreviations -/
+
+abbrev UAInv := UAInvM .classical
+abbrev UASlotPost := UASlotPostM .classical
+abbrev UASlotInitSpec := UASlotInitSpecM .classical
+abbrev UASlotSendSpec := UASlotSendSpecM .classical
+abbrev UASlotRecvWSpec := UASlotRecvWSpecM .classical
+abbrev UASlotRpkNOSpec := UASlotRpkNOSpecM .classical
+abbrev UASlotRpkPromSpec := UASlotRpkPromSpecM .classical
+abbrev XlateInvSpec := XlateInvSpecM .classical
+abbrev XlateExcWSpec := XlateExcWSpecM .classical
+abbrev XlateExcPSpec := XlateExcPSpecM .classical
+
+abbrev UAInvB := UAInvM .full
+abbrev UALeakSpecB := UALeakSpecM .full
 
 end Symbolic.Proofs.Swarm.UA.Defs

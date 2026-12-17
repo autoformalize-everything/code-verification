@@ -18,12 +18,12 @@ public import VerifiedLibraries.Musl.Proofs.InitTp
 
 Verifies `init_tlsAtom` (`static_init_tls(aux)` / weak alias `__init_tls(aux)`) on static binaries
 with no `PT_TLS` program header (`p_type ≠ 7` across all `phnum` program headers):
-1. Saves `x30` at `[sp - 16, sp - 8)` and reads `phnum = aux[5]` (`aux + 0x28`).
+1. Saves `x29, x30` at `[sp - 16, sp)` and reads `phnum = aux[5]` (`aux + 0x28`).
 2. When `phnum ≠ 0`, loads `phdrAddr = aux[3]` (`aux + 0x18`), `phent = 56 = aux[4]` (`aux + 0x20`),
    `__default_stacksize`, and `_DYNAMIC` (`GotSlotFrozen`), then scans all `phnum` 56-byte program
    headers `[phdrAddr + 56*i, phdrAddr + 56*(i+1))` (`ptsTo phdrAddr phdrDq phdrBytes`), optionally
    updating `__default_stacksize` on `PT_GNU_STACK` while keeping `tls_phdr = x8 = 0#64`.
-3. Branches via `cbz x8, 0xd8` to the `main_tls` (`48` B `.bss`) dummy fallback, computing
+3. Branches via `cbz x8, 0xdc` to the `main_tls` (`48` B `.bss`) dummy fallback, computing
    `tls_size = 0xe0#64` and `tls_align = 8#64`, storing both at `__libc + 0x18..0x28`, selecting
    `builtin_tlsAtom` (`336` B `.bss`), and calling `__copy_tls` followed by `__init_tp`.
 4. Produces `ErrnoOwn`, preserves `aux` and `phdr`, and sets `libc.can_do_threads = 1` at
@@ -32,14 +32,14 @@ with no `PT_TLS` program header (`p_type ≠ 7` across all `phnum` program heade
 
 set_option autoImplicit false
 
-public section
-
 namespace VerifiedLibraries.Musl
 
 open Arm64
 open Arm64.Process
 open AtomSep
 open AtomSep.ObjLink
+
+public section
 
 /-- AAPCS64 contract for `static_init_tls(aux)` (`__init_tls`) on a static binary with no `PT_TLS`
     program header (`∀ i < phnum.toNat, word32OfBytesLE phdrBytes (56 * i) ≠ 7#32`). -/
@@ -49,7 +49,7 @@ open AtomSep.ObjLink
     (phdrDq : Dfrac) (phdrBytes : List (BitVec 8))
     (stackSzBs libcBs : List (BitVec 8))
     (sysinfoDq : Dfrac) (sysinfoBs : List (BitVec 8)) : AbiSpec where
-  stackNeed := 64
+  stackNeed := 80
   pre := fun rb =>
     ⌜48 ≤ auxBytes.length ∧
       rb.x0.toNat + auxBytes.length ≤ 2 ^ 64 ∧
@@ -87,6 +87,8 @@ open AtomSep.ObjLink
     ptsTo (pl.symAddr "__sysinfo") sysinfoDq sysinfoBs
 
 #derive_abi_frames staticInitTlsSpec
+
+end
 
 private theorem ofNat64_add (a b : Nat) :
     BitVec.ofNat 64 a + BitVec.ofNat 64 b = BitVec.ofNat 64 (a + b) :=
@@ -130,9 +132,9 @@ private theorem pack_stacksize_out (pl : LinkPlacement) (bs : List (BitVec 8))
       bs)
   sep_frame
 
-/-- Shared fallback tail from `static_init_tls + 0xd8` (`main_tls` zero-`PT_TLS` sizing ->
-    `builtin_tlsAtom` -> `bl __copy_tls` -> `bl __init_tp` -> `ldr x30, [sp], #0x10` -> `ret`). -/
-private theorem static_init_tls_tail_at_0xd8
+/-- Shared fallback tail from `static_init_tls + 0xdc` (`main_tls` zero-`PT_TLS` sizing ->
+    `builtin_tlsAtom` -> `bl __copy_tls` -> `bl __init_tp` -> `ldp x29, x30, [sp], #0x10` -> `ret`). -/
+private theorem static_init_tls_tail_at_0xdc
     (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (ctx : SepProp) [SepPersistent ctx]
     (rb0 rb : MachineRegs)
@@ -144,25 +146,24 @@ private theorem static_init_tls_tail_at_0xd8
     (hcode : ctx ⊢ CodeAtomLoaded init_tlsAtom pl)
     (hcopy : ∀ (tlsSize : BitVec 64) (memBs : List (BitVec 8)) (libcDq : Dfrac)
       (libcBs' : List (BitVec 8)),
-      AbiCallOk onExit (pl.callTarget init_tlsAtom.id 0x178 (.sym "__copy_tls" false))
+      AbiCallOk onExit (pl.callTarget init_tlsAtom.id 0x17c (.sym "__copy_tls" false))
         ctx (copyTlsZeroSpec pl tlsSize memBs libcDq libcBs'))
     (hinit_tp : ∀ (tdBs libcBs' : List (BitVec 8)),
-      AbiCallOk onExit (pl.callTarget init_tlsAtom.id 0x17c (.sym "__init_tp" false))
+      AbiCallOk onExit (pl.callTarget init_tlsAtom.id 0x180 (.sym "__init_tp" false))
         ctx (initTpSpec pl oldTp tdBs libcBs' sysinfoDq sysinfoBs))
     (hsp0 : rb0.sp.toNat % 16 = 0)
     (hsp_bound : 16 ≤ rb0.sp.toNat)
-    (hcs : CalleeSavedPreserved { rb0 with sp := rb0.sp - 16#64 } rb)
+    (hcs : CalleeSavedPreserved { rb0 with x29 := rb0.sp - 16#64, sp := rb0.sp - 16#64 } rb)
     (hbuiltin_bound : (pl.atomAddr builtin_tlsAtom.id).toNat + Pure.builtinTlsBytes ≤ 2 ^ 64)
     (hstack_len : stackSzCur.length = default_stacksizeAtom.size)
     (hlibc_len : libcBs.length = libcAtom.size)
     (hlibc16 : AtomSep.Pure.readSlice libcBs 0x10 8 = leBytes64 0#64)
     (hlibc40 : AtomSep.Pure.readSlice libcBs 0x28 8 = leBytes64 0#64)
     (hsys_len : sysinfoBs.length = sysinfoAtom.size) :
-    Reaches onExit (pl.atomAddr init_tlsAtom.id + 0xd8#64)
+    Reaches onExit (pl.atomAddr init_tlsAtom.id + 0xdc#64)
       (ctx ∗ regsOwn rb ∗
-        StackBelow (rb0.sp - 16#64) 48 ∗
-        ptsTo (rb0.sp - 16#64) .full (leBytes64 rb0.x30) ∗
-        ptsToUninit ((rb0.sp - 16#64) + 8#64) 8 ∗
+        StackBelow (rb0.sp - 16#64) 64 ∗
+        ptsTo (rb0.sp - 16#64) .full (leBytes64 rb0.x29 ++ leBytes64 rb0.x30) ∗
         ptsTo rb0.x0 auxDq auxBytes ∗
         ptsTo phdrAddr phdrDq phdrBytes ∗
         ptsTo (pl.symAddr "__default_stacksize") .full stackSzCur ∗
@@ -173,7 +174,7 @@ private theorem static_init_tls_tail_at_0xd8
         tpidrOwn .full oldTp)
       (fun pc' => ⌜pc' = rb0.x30⌝ ∗
         ∃ₛ rb', ⌜CalleeSavedPreserved rb0 rb'⌝ ∗
-          regsOwn rb' ∗ StackBelow rb0.sp 64 ∗
+          regsOwn rb' ∗ StackBelow rb0.sp 80 ∗
           (staticInitTlsSpec pl oldTp phdrAddr phnum auxDq auxBytes phdrDq phdrBytes
             stackSzBs libcBs sysinfoDq sysinfoBs).post rb0 rb') := by
   have _ := hcode
@@ -183,7 +184,7 @@ private theorem static_init_tls_tail_at_0xd8
   have hlibc_len' : libcBs.length = 104 := hlibc_len
   have hsp_cur : rb.sp = rb0.sp - 16#64 := hcs.sp_eq
   dsimp only [BssDataAtomInit]
-  -- `0xd8 .. 0x174`, stepping straight through constant `b.hi` (`0x11c`) and `b.lo` (`0x14c`) to `0x178: bl __copy_tls`
+  -- `0xdc .. 0x178`, stepping straight through constant `b.hi` (`0x120`) and `b.lo` (`0x150`) to `0x17c: bl __copy_tls`
   sym_steps
   have hpatch_len : (leBytes64 0xe0#64 ++ leBytes64 8#64).length = 16 := by decide
   have hlibc1_len :
@@ -261,7 +262,7 @@ private theorem static_init_tls_tail_at_0xd8
   apply Reaches.assert_pure (φ := rb_ret.x0 = 0#64) (by sep_cancel)
   intro hx0_zero
   rw [hx0_zero]
-  -- `0x180: tbz w0, #0x1f, 0x18c` (taken since `w0 = 0`), `0x18c: ldr x30, [sp], #0x10`
+  -- `0x184: tbz w0, #0x1f, 0x190` (taken since `w0 = 0`), `0x190: ldp x29, x30, [sp], #0x10`
   sym_steps 2
   sym_stack_free
   sep_apply pack_stacksize_out
@@ -320,10 +321,10 @@ private theorem with_cur_regs_ptsTo {onExit : ProcessOutcome → Prop} {pc : Bit
     (h : let r := rb; let b := bs; Reaches onExit pc (ctx ∗ regsOwn r ∗ ptsTo addr dq b ∗ rest) post) :
     Reaches onExit pc (ctx ∗ regsOwn rb ∗ ptsTo addr dq bs ∗ rest) post := h
 
-/-- Loop latch from `static_init_tls + 0x90`: recombines the 56-byte `phdr` slice, decrements
-    `x10`, advances `x18` by `56`, and either invokes `ih` (`rem ≥ 2`) at `+0x38` or steps through
-    `cbz x8, 0xd8` (`rem = 1`, `x8 = 0#64`) into `static_init_tls_tail_at_0xd8`. -/
-private theorem phdr_scan_latch_at_0x90
+/-- Loop latch from `static_init_tls + 0x94`: recombines the 56-byte `phdr` slice, decrements
+    `x10`, advances `x18` by `56`, and either invokes `ih` (`rem ≥ 2`) at `+0x3c` or steps through
+    `cbz x8, 0xdc` (`rem = 1`, `x8 = 0#64`) into `static_init_tls_tail_at_0xdc`. -/
+private theorem phdr_scan_latch_at_0x94
     (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (ctx : SepProp) [SepPersistent ctx]
     (rb0 rb : MachineRegs)
@@ -336,10 +337,10 @@ private theorem phdr_scan_latch_at_0x90
     (hcode : ctx ⊢ CodeAtomLoaded init_tlsAtom pl)
     (hcopy : ∀ (tlsSize : BitVec 64) (memBs : List (BitVec 8)) (libcDq : Dfrac)
       (libcBs' : List (BitVec 8)),
-      AbiCallOk onExit (pl.callTarget init_tlsAtom.id 0x178 (.sym "__copy_tls" false))
+      AbiCallOk onExit (pl.callTarget init_tlsAtom.id 0x17c (.sym "__copy_tls" false))
         ctx (copyTlsZeroSpec pl tlsSize memBs libcDq libcBs'))
     (hinit_tp : ∀ (tdBs libcBs' : List (BitVec 8)),
-      AbiCallOk onExit (pl.callTarget init_tlsAtom.id 0x17c (.sym "__init_tp" false))
+      AbiCallOk onExit (pl.callTarget init_tlsAtom.id 0x180 (.sym "__init_tp" false))
         ctx (initTpSpec pl oldTp tdBs libcBs' sysinfoDq sysinfoBs))
     (hsp0 : rb0.sp.toNat % 16 = 0)
     (hsp_bound : 16 ≤ rb0.sp.toNat)
@@ -352,7 +353,7 @@ private theorem phdr_scan_latch_at_0x90
     (hsys_len : sysinfoBs.length = sysinfoAtom.size)
     (hrem_pos : 1 ≤ rem)
     (hsum : idx + rem = phnum.toNat)
-    (hcs : CalleeSavedPreserved { rb0 with sp := rb0.sp - 16#64 } rb)
+    (hcs : CalleeSavedPreserved { rb0 with x29 := rb0.sp - 16#64, sp := rb0.sp - 16#64 } rb)
     (hx8 : rb.x8 = 0#64)
     (hx10 : rb.x10 = BitVec.ofNat 64 rem)
     (hx11 : rb.x11 = Arm64.Obj.pageOf (pl.symAddr "__default_stacksize"))
@@ -361,18 +362,17 @@ private theorem phdr_scan_latch_at_0x90
     (hstack_len : stackSzCur.length = default_stacksizeAtom.size)
     (ih : ∀ (rem' idx' : Nat), rem' < rem → 1 ≤ rem' → idx' + rem' = phnum.toNat →
       ∀ (rb' : MachineRegs) (stackSz' : List (BitVec 8)),
-        CalleeSavedPreserved { rb0 with sp := rb0.sp - 16#64 } rb' →
+        CalleeSavedPreserved { rb0 with x29 := rb0.sp - 16#64, sp := rb0.sp - 16#64 } rb' →
         rb'.x8 = 0#64 →
         rb'.x10 = BitVec.ofNat 64 rem' →
         rb'.x11 = Arm64.Obj.pageOf (pl.symAddr "__default_stacksize") →
         rb'.x14 = 56#64 →
         rb'.x18 = phdrAddr + BitVec.ofNat 64 (56 * idx') →
         stackSz'.length = default_stacksizeAtom.size →
-        Reaches onExit (pl.atomAddr init_tlsAtom.id + 0x38#64)
+        Reaches onExit (pl.atomAddr init_tlsAtom.id + 0x3c#64)
           (ctx ∗ regsOwn rb' ∗
-            StackBelow (rb0.sp - 16#64) 48 ∗
-            ptsTo (rb0.sp - 16#64) .full (leBytes64 rb0.x30) ∗
-            ptsToUninit ((rb0.sp - 16#64) + 8#64) 8 ∗
+            StackBelow (rb0.sp - 16#64) 64 ∗
+            ptsTo (rb0.sp - 16#64) .full (leBytes64 rb0.x29 ++ leBytes64 rb0.x30) ∗
             ptsTo rb0.x0 auxDq auxBytes ∗
             ptsTo phdrAddr phdrDq phdrBytes ∗
             ptsTo (pl.symAddr "__default_stacksize") .full stackSz' ∗
@@ -383,14 +383,13 @@ private theorem phdr_scan_latch_at_0x90
             tpidrOwn .full oldTp)
           (fun pc' => ⌜pc' = rb0.x30⌝ ∗
             ∃ₛ rb'', ⌜CalleeSavedPreserved rb0 rb''⌝ ∗
-              regsOwn rb'' ∗ StackBelow rb0.sp 64 ∗
+              regsOwn rb'' ∗ StackBelow rb0.sp 80 ∗
               (staticInitTlsSpec pl oldTp phdrAddr phnum auxDq auxBytes phdrDq phdrBytes
                 stackSzBs libcBs sysinfoDq sysinfoBs).post rb0 rb'')) :
-    Reaches onExit (pl.atomAddr init_tlsAtom.id + 0x90#64)
+    Reaches onExit (pl.atomAddr init_tlsAtom.id + 0x94#64)
       (ctx ∗ regsOwn rb ∗
-        StackBelow (rb0.sp - 16#64) 48 ∗
-        ptsTo (rb0.sp - 16#64) .full (leBytes64 rb0.x30) ∗
-        ptsToUninit ((rb0.sp - 16#64) + 8#64) 8 ∗
+        StackBelow (rb0.sp - 16#64) 64 ∗
+        ptsTo (rb0.sp - 16#64) .full (leBytes64 rb0.x29 ++ leBytes64 rb0.x30) ∗
         ptsTo rb0.x0 auxDq auxBytes ∗
         (ptsTo phdrAddr phdrDq (phdrBytes.take (56 * idx)) ∗
           ptsTo (phdrAddr + BitVec.ofNat 64 (56 * idx)) phdrDq
@@ -405,7 +404,7 @@ private theorem phdr_scan_latch_at_0x90
         tpidrOwn .full oldTp)
       (fun pc' => ⌜pc' = rb0.x30⌝ ∗
         ∃ₛ rb', ⌜CalleeSavedPreserved rb0 rb'⌝ ∗
-          regsOwn rb' ∗ StackBelow rb0.sp 64 ∗
+          regsOwn rb' ∗ StackBelow rb0.sp 80 ∗
           (staticInitTlsSpec pl oldTp phdrAddr phnum auxDq auxBytes phdrDq phdrBytes
             stackSzBs libcBs sysinfoDq sysinfoBs).post rb0 rb') := by
   have _ := hcode
@@ -413,15 +412,15 @@ private theorem phdr_scan_latch_at_0x90
   rw [recombine_phdr_slice phdrAddr phdrDq phdrBytes (56 * idx) (by omega) (by omega)]
   rcases rem with _ | _ | rem'
   · omega
-  · -- Base case `rem = 1`: `0x90: subs x10, 1, 1`, `0x94: add x18`, `0x98: b.ne` (not taken),
-    -- `0x9c: cbz x8, 0xd8` (taken since `x8 = 0#64`), landing at `0xd8`
+  · -- Base case `rem = 1`: `0x94: subs x10, 1, 1`, `0x98: add x18`, `0x9c: b.ne` (not taken),
+    -- `0xa0: cbz x8, 0xdc` (taken since `x8 = 0#64`), landing at `0xdc`
     have hx10' : rb.x10 = 1#64 := hx10
     sym_steps 2
     rw [hx8, hx10', hx14, hx18]
     sym_steps 2
     apply with_cur_regs; intro rb_next
     refine Reaches.mono_pre ?_
-      (static_init_tls_tail_at_0xd8 onExit pl ctx rb0 rb_next oldTp phdrAddr phnum
+      (static_init_tls_tail_at_0xdc onExit pl ctx rb0 rb_next oldTp phdrAddr phnum
         auxDq auxBytes phdrDq phdrBytes stackSzBs stackSzCur libcBs sysinfoDq sysinfoBs
         hcode hcopy hinit_tp hsp0 hsp_bound (cs_of_mk hcs)
         hbuiltin_bound hstack_len hlibc_len hlibc16 hlibc40 hsys_len)
@@ -430,7 +429,7 @@ private theorem phdr_scan_latch_at_0x90
     sym_steps 2
     rw [hx8, hx10, hx14, hx18]
     sym_branch hbne
-    · -- Taken (`0x38`): invoke `ih (rem' + 1) (idx + 1)`
+    · -- Taken (`0x3c`): invoke `ih (rem' + 1) (idx + 1)`
       apply with_cur_regs; intro rb_next
       refine Reaches.mono_pre ?_
         (ih (rem' + 1) (idx + 1) (by omega) (by omega) (by omega) rb_next stackSzCur
@@ -456,8 +455,8 @@ private theorem truncate32_zeroExtend64 (w : BitVec 32) :
   change BitVec.setWidth 32 (BitVec.setWidth 64 w) = w
   rw [BitVec.setWidth_setWidth_of_le w (by decide), BitVec.setWidth_eq]
 
-/-- Shared `PT_TLS` / `PT_GNU_STACK` check from `static_init_tls + 0x68` into `+0x90`. -/
-private theorem phdr_scan_at_0x68
+/-- Shared `PT_TLS` / `PT_GNU_STACK` check from `static_init_tls + 0x6c` into `+0x94`. -/
+private theorem phdr_scan_at_0x6c
     (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (ctx : SepProp) [SepPersistent ctx]
     (rb0 rb : MachineRegs)
@@ -470,10 +469,10 @@ private theorem phdr_scan_at_0x68
     (hcode : ctx ⊢ CodeAtomLoaded init_tlsAtom pl)
     (hcopy : ∀ (tlsSize : BitVec 64) (memBs : List (BitVec 8)) (libcDq : Dfrac)
       (libcBs' : List (BitVec 8)),
-      AbiCallOk onExit (pl.callTarget init_tlsAtom.id 0x178 (.sym "__copy_tls" false))
+      AbiCallOk onExit (pl.callTarget init_tlsAtom.id 0x17c (.sym "__copy_tls" false))
         ctx (copyTlsZeroSpec pl tlsSize memBs libcDq libcBs'))
     (hinit_tp : ∀ (tdBs libcBs' : List (BitVec 8)),
-      AbiCallOk onExit (pl.callTarget init_tlsAtom.id 0x17c (.sym "__init_tp" false))
+      AbiCallOk onExit (pl.callTarget init_tlsAtom.id 0x180 (.sym "__init_tp" false))
         ctx (initTpSpec pl oldTp tdBs libcBs' sysinfoDq sysinfoBs))
     (hsp0 : rb0.sp.toNat % 16 = 0)
     (hsp_bound : 16 ≤ rb0.sp.toNat)
@@ -487,7 +486,7 @@ private theorem phdr_scan_at_0x68
     (hsys_len : sysinfoBs.length = sysinfoAtom.size)
     (hrem_pos : 1 ≤ rem)
     (hsum : idx + rem = phnum.toNat)
-    (hcs : CalleeSavedPreserved { rb0 with sp := rb0.sp - 16#64 } rb)
+    (hcs : CalleeSavedPreserved { rb0 with x29 := rb0.sp - 16#64, sp := rb0.sp - 16#64 } rb)
     (hx0 : rb.x0 = BitVec.zeroExtend 64 (word32OfBytesLE phdrBytes (56 * idx)))
     (hx8 : rb.x8 = 0#64)
     (hx10 : rb.x10 = BitVec.ofNat 64 rem)
@@ -497,18 +496,17 @@ private theorem phdr_scan_at_0x68
     (hstack_len : stackSzCur.length = default_stacksizeAtom.size)
     (ih : ∀ (rem' idx' : Nat), rem' < rem → 1 ≤ rem' → idx' + rem' = phnum.toNat →
       ∀ (rb' : MachineRegs) (stackSz' : List (BitVec 8)),
-        CalleeSavedPreserved { rb0 with sp := rb0.sp - 16#64 } rb' →
+        CalleeSavedPreserved { rb0 with x29 := rb0.sp - 16#64, sp := rb0.sp - 16#64 } rb' →
         rb'.x8 = 0#64 →
         rb'.x10 = BitVec.ofNat 64 rem' →
         rb'.x11 = Arm64.Obj.pageOf (pl.symAddr "__default_stacksize") →
         rb'.x14 = 56#64 →
         rb'.x18 = phdrAddr + BitVec.ofNat 64 (56 * idx') →
         stackSz'.length = default_stacksizeAtom.size →
-        Reaches onExit (pl.atomAddr init_tlsAtom.id + 0x38#64)
+        Reaches onExit (pl.atomAddr init_tlsAtom.id + 0x3c#64)
           (ctx ∗ regsOwn rb' ∗
-            StackBelow (rb0.sp - 16#64) 48 ∗
-            ptsTo (rb0.sp - 16#64) .full (leBytes64 rb0.x30) ∗
-            ptsToUninit ((rb0.sp - 16#64) + 8#64) 8 ∗
+            StackBelow (rb0.sp - 16#64) 64 ∗
+            ptsTo (rb0.sp - 16#64) .full (leBytes64 rb0.x29 ++ leBytes64 rb0.x30) ∗
             ptsTo rb0.x0 auxDq auxBytes ∗
             ptsTo phdrAddr phdrDq phdrBytes ∗
             ptsTo (pl.symAddr "__default_stacksize") .full stackSz' ∗
@@ -519,14 +517,13 @@ private theorem phdr_scan_at_0x68
             tpidrOwn .full oldTp)
           (fun pc' => ⌜pc' = rb0.x30⌝ ∗
             ∃ₛ rb'', ⌜CalleeSavedPreserved rb0 rb''⌝ ∗
-              regsOwn rb'' ∗ StackBelow rb0.sp 64 ∗
+              regsOwn rb'' ∗ StackBelow rb0.sp 80 ∗
               (staticInitTlsSpec pl oldTp phdrAddr phnum auxDq auxBytes phdrDq phdrBytes
                 stackSzBs libcBs sysinfoDq sysinfoBs).post rb0 rb'')) :
-    Reaches onExit (pl.atomAddr init_tlsAtom.id + 0x68#64)
+    Reaches onExit (pl.atomAddr init_tlsAtom.id + 0x6c#64)
       (ctx ∗ regsOwn rb ∗
-        StackBelow (rb0.sp - 16#64) 48 ∗
-        ptsTo (rb0.sp - 16#64) .full (leBytes64 rb0.x30) ∗
-        ptsToUninit ((rb0.sp - 16#64) + 8#64) 8 ∗
+        StackBelow (rb0.sp - 16#64) 64 ∗
+        ptsTo (rb0.sp - 16#64) .full (leBytes64 rb0.x29 ++ leBytes64 rb0.x30) ∗
         ptsTo rb0.x0 auxDq auxBytes ∗
         (ptsTo phdrAddr phdrDq (phdrBytes.take (56 * idx)) ∗
           ptsTo (phdrAddr + BitVec.ofNat 64 (56 * idx)) phdrDq
@@ -541,7 +538,7 @@ private theorem phdr_scan_at_0x68
         tpidrOwn .full oldTp)
       (fun pc' => ⌜pc' = rb0.x30⌝ ∗
         ∃ₛ rb', ⌜CalleeSavedPreserved rb0 rb'⌝ ∗
-          regsOwn rb' ∗ StackBelow rb0.sp 64 ∗
+          regsOwn rb' ∗ StackBelow rb0.sp 80 ∗
           (staticInitTlsSpec pl oldTp phdrAddr phnum auxDq auxBytes phdrDq phdrBytes
             stackSzBs libcBs sysinfoDq sysinfoBs).post rb0 rb') := by
   have _ := hcode
@@ -550,47 +547,47 @@ private theorem phdr_scan_at_0x68
   have hne7 : (word32OfBytesLE phdrBytes (56 * idx) == BitVec.truncate 32 7#64) = false :=
     beq_eq_false_iff_ne.mpr (hno_tls idx (by omega))
   generalize hcur_eq : phdrAddr + BitVec.ofNat 64 (56 * idx) = curPhdr at hx18 ⊢
-  -- `0x68: cmp w0, #7; 0x6c: csel x8, x18, x8, eq; 0x70: cmp w0, w16`, stopping at `0x74: b.ne 0x90`
+  -- `0x6c: cmp w0, #7; 0x70: csel x8, x18, x8, eq; 0x74: cmp w0, w16`, stopping at `0x78: b.ne 0x94`
   sym_steps 3
   rw [hx0, hx8, hx10, hx11, hx14, hx18]
   simp only [truncate32_zeroExtend64, hne7, Bool.false_eq_true, ↓reduceIte]
   sym_branch hb_gnu
-  · -- `p_type ≠ PT_GNU_STACK` -> `0x90`
+  · -- `p_type ≠ PT_GNU_STACK` -> `0x94`
     subst hcur_eq
     apply with_cur_regs; intro rb_next
     refine Reaches.mono_pre ?_
-      (phdr_scan_latch_at_0x90 onExit pl ctx rb0 rb_next oldTp phdrAddr phnum
+      (phdr_scan_latch_at_0x94 onExit pl ctx rb0 rb_next oldTp phdrAddr phnum
         auxDq auxBytes phdrDq phdrBytes stackSzBs stackSzCur libcBs sysinfoDq sysinfoBs
         rem idx hcode hcopy hinit_tp hsp0 hsp_bound hphdr_len hphdr_bound hbuiltin_bound
         hlibc_len hlibc16 hlibc40 hsys_len hrem_pos hsum (cs_of_mk hcs)
         rfl rfl rfl rfl rfl hstack_len ih)
     sep_cancel
-  · -- `p_type = PT_GNU_STACK`: `0x78: ldr x0, [x18, #0x28]; 0x7c: cmp x0, x13`, stopping at `0x80`
+  · -- `p_type = PT_GNU_STACK`: `0x7c: ldr x0, [x18, #0x28]; 0x80: cmp x0, x13`, stopping at `0x84`
     sym_steps 2
     sym_branch hb_ls
-    · -- `p_memsz ≤ stackSz` -> `0x90`
+    · -- `p_memsz ≤ stackSz` -> `0x94`
       subst hcur_eq
       apply with_cur_regs; intro rb_next
       refine Reaches.mono_pre ?_
-        (phdr_scan_latch_at_0x90 onExit pl ctx rb0 rb_next oldTp phdrAddr phnum
+        (phdr_scan_latch_at_0x94 onExit pl ctx rb0 rb_next oldTp phdrAddr phnum
           auxDq auxBytes phdrDq phdrBytes stackSzBs stackSzCur libcBs sysinfoDq sysinfoBs
           rem idx hcode hcopy hinit_tp hsp0 hsp_bound hphdr_len hphdr_bound hbuiltin_bound
           hlibc_len hlibc16 hlibc40 hsys_len hrem_pos hsum (cs_of_mk hcs)
           rfl rfl rfl rfl rfl hstack_len ih)
       sep_cancel
-    · -- `p_memsz > stackSz`: `0x84: cmp; 0x88: csel; 0x8c: str w13, [x11]` -> `0x90`
+    · -- `p_memsz > stackSz`: `0x88: cmp; 0x8c: csel; 0x90: str w13, [x11]` -> `0x94`
       sym_steps 3
       subst hcur_eq
       apply with_cur_regs_ptsTo; intro rb_next stackSzNext
       refine Reaches.mono_pre ?_
-        (phdr_scan_latch_at_0x90 onExit pl ctx rb0 rb_next oldTp phdrAddr phnum
+        (phdr_scan_latch_at_0x94 onExit pl ctx rb0 rb_next oldTp phdrAddr phnum
           auxDq auxBytes phdrDq phdrBytes stackSzBs stackSzNext libcBs sysinfoDq sysinfoBs
           rem idx hcode hcopy hinit_tp hsp0 hsp_bound hphdr_len hphdr_bound hbuiltin_bound
           hlibc_len hlibc16 hlibc40 hsys_len hrem_pos hsum (cs_of_mk hcs)
           rfl rfl rfl rfl rfl rfl ih)
       sep_cancel
 
-/-- Program-header scan loop (`static_init_tls + 0x38 .. +0x9c`) by strong induction on remaining
+/-- Program-header scan loop (`static_init_tls + 0x3c .. +0xa0`) by strong induction on remaining
     header count `rem`. -/
 private theorem phdr_scan_loop
     (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
@@ -604,10 +601,10 @@ private theorem phdr_scan_loop
     (hcode : ctx ⊢ CodeAtomLoaded init_tlsAtom pl)
     (hcopy : ∀ (tlsSize : BitVec 64) (memBs : List (BitVec 8)) (libcDq : Dfrac)
       (libcBs' : List (BitVec 8)),
-      AbiCallOk onExit (pl.callTarget init_tlsAtom.id 0x178 (.sym "__copy_tls" false))
+      AbiCallOk onExit (pl.callTarget init_tlsAtom.id 0x17c (.sym "__copy_tls" false))
         ctx (copyTlsZeroSpec pl tlsSize memBs libcDq libcBs'))
     (hinit_tp : ∀ (tdBs libcBs' : List (BitVec 8)),
-      AbiCallOk onExit (pl.callTarget init_tlsAtom.id 0x17c (.sym "__init_tp" false))
+      AbiCallOk onExit (pl.callTarget init_tlsAtom.id 0x180 (.sym "__init_tp" false))
         ctx (initTpSpec pl oldTp tdBs libcBs' sysinfoDq sysinfoBs))
     (hsp0 : rb0.sp.toNat % 16 = 0)
     (hsp_bound : 16 ≤ rb0.sp.toNat)
@@ -621,18 +618,17 @@ private theorem phdr_scan_loop
     (hsys_len : sysinfoBs.length = sysinfoAtom.size) :
     ∀ (rem idx : Nat), 1 ≤ rem → idx + rem = phnum.toNat →
       ∀ (rb : MachineRegs) (stackSzCur : List (BitVec 8)),
-        CalleeSavedPreserved { rb0 with sp := rb0.sp - 16#64 } rb →
+        CalleeSavedPreserved { rb0 with x29 := rb0.sp - 16#64, sp := rb0.sp - 16#64 } rb →
         rb.x8 = 0#64 →
         rb.x10 = BitVec.ofNat 64 rem →
         rb.x11 = Arm64.Obj.pageOf (pl.symAddr "__default_stacksize") →
         rb.x14 = 56#64 →
         rb.x18 = phdrAddr + BitVec.ofNat 64 (56 * idx) →
         stackSzCur.length = default_stacksizeAtom.size →
-        Reaches onExit (pl.atomAddr init_tlsAtom.id + 0x38#64)
+        Reaches onExit (pl.atomAddr init_tlsAtom.id + 0x3c#64)
           (ctx ∗ regsOwn rb ∗
-            StackBelow (rb0.sp - 16#64) 48 ∗
-            ptsTo (rb0.sp - 16#64) .full (leBytes64 rb0.x30) ∗
-            ptsToUninit ((rb0.sp - 16#64) + 8#64) 8 ∗
+            StackBelow (rb0.sp - 16#64) 64 ∗
+            ptsTo (rb0.sp - 16#64) .full (leBytes64 rb0.x29 ++ leBytes64 rb0.x30) ∗
             ptsTo rb0.x0 auxDq auxBytes ∗
             ptsTo phdrAddr phdrDq phdrBytes ∗
             ptsTo (pl.symAddr "__default_stacksize") .full stackSzCur ∗
@@ -643,7 +639,7 @@ private theorem phdr_scan_loop
             tpidrOwn .full oldTp)
           (fun pc' => ⌜pc' = rb0.x30⌝ ∗
             ∃ₛ rb', ⌜CalleeSavedPreserved rb0 rb'⌝ ∗
-              regsOwn rb' ∗ StackBelow rb0.sp 64 ∗
+              regsOwn rb' ∗ StackBelow rb0.sp 80 ∗
               (staticInitTlsSpec pl oldTp phdrAddr phnum auxDq auxBytes phdrDq phdrBytes
                 stackSzBs libcBs sysinfoDq sysinfoBs).post rb0 rb') := by
   intro rem
@@ -657,7 +653,7 @@ private theorem phdr_scan_loop
     rw [ptsTo_split_slice (base := phdrAddr) (dq := phdrDq) (fullBs := phdrBytes)
         (off := 56 * idx) (width := 56) (by omega) (by omega)]
     generalize hcur_eq : phdrAddr + BitVec.ofNat 64 (56 * idx) = curPhdr at hx18 ⊢
-    -- `0x38: ldr w0, [x18]; 0x3c: cmp w0, #6`, stopping at `0x40: b.ne 0x50`
+    -- `0x3c: ldr w0, [x18]; 0x40: cmp w0, #6`, stopping at `0x44: b.ne 0x54`
     have hpre18 : regsOwn rb = regsOwn { rb with x18 := curPhdr } := by
       rw [← hx18]
     rw [hpre18]
@@ -665,53 +661,55 @@ private theorem phdr_scan_loop
     rw [readSlice4_curPhdr_eq_leBytes32 (bs := phdrBytes) (off := 56 * idx) (by omega),
         word32OfBytesLE_leBytes32]
     sym_branch hb6
-    · -- `p_type ≠ PT_PHDR` (`0x50: cbz x15, 0x68`)
+    · -- `p_type ≠ PT_PHDR` (`0x54: cbz x15, 0x6c`)
       sym_branch hdyn0
-      · -- `_DYNAMIC == 0` -> `0x68`
+      · -- `_DYNAMIC == 0` -> `0x6c`
         subst hcur_eq
         apply with_cur_regs; intro rb_next
         refine Reaches.mono_pre ?_
-          (phdr_scan_at_0x68 onExit pl ctx rb0 rb_next oldTp phdrAddr phnum
+          (phdr_scan_at_0x6c onExit pl ctx rb0 rb_next oldTp phdrAddr phnum
             auxDq auxBytes phdrDq phdrBytes stackSzBs stackSzCur libcBs sysinfoDq sysinfoBs
             rem idx hcode hcopy hinit_tp hsp0 hsp_bound hphdr_len hphdr_bound hno_tls
             hbuiltin_bound hlibc_len hlibc16 hlibc40 hsys_len hrem_pos hsum
             (cs_of_mk hcs) rfl hx8 hx10 hx11 hx14 rfl hstack_len ih')
         sep_cancel
-      · -- `_DYNAMIC ≠ 0`: `0x54: cmp w0, #2`, stopping at `0x58: b.ne 0x68`
+      · -- `_DYNAMIC ≠ 0`: `0x58: cmp w0, #2`, stopping at `0x5c: b.ne 0x6c`
         sym_step
         sym_branch hb2
-        · -- `p_type ≠ PT_DYNAMIC` -> `0x68`
+        · -- `p_type ≠ PT_DYNAMIC` -> `0x6c`
           subst hcur_eq
           apply with_cur_regs; intro rb_next
           refine Reaches.mono_pre ?_
-            (phdr_scan_at_0x68 onExit pl ctx rb0 rb_next oldTp phdrAddr phnum
+            (phdr_scan_at_0x6c onExit pl ctx rb0 rb_next oldTp phdrAddr phnum
               auxDq auxBytes phdrDq phdrBytes stackSzBs stackSzCur libcBs sysinfoDq sysinfoBs
               rem idx hcode hcopy hinit_tp hsp0 hsp_bound hphdr_len hphdr_bound hno_tls
               hbuiltin_bound hlibc_len hlibc16 hlibc40 hsys_len hrem_pos hsum
               (cs_of_mk hcs) rfl hx8 hx10 hx11 hx14 rfl hstack_len ih')
           sep_cancel
-        · -- `p_type = PT_DYNAMIC`: `0x5c: ldr x9, [x18, #0x10]; 0x60: sub x9, x15, x9; 0x64: b 0x90`
+        · -- `p_type = PT_DYNAMIC`: `0x60: ldr x9, [x18, #0x10]; 0x64: sub x9, x15, x9; 0x68: b 0x94`
           sym_steps 3
           subst hcur_eq
           apply with_cur_regs; intro rb_next
           refine Reaches.mono_pre ?_
-            (phdr_scan_latch_at_0x90 onExit pl ctx rb0 rb_next oldTp phdrAddr phnum
+            (phdr_scan_latch_at_0x94 onExit pl ctx rb0 rb_next oldTp phdrAddr phnum
               auxDq auxBytes phdrDq phdrBytes stackSzBs stackSzCur libcBs sysinfoDq sysinfoBs
               rem idx hcode hcopy hinit_tp hsp0 hsp_bound hphdr_len hphdr_bound hbuiltin_bound
               hlibc_len hlibc16 hlibc40 hsys_len hrem_pos hsum
               (cs_of_mk hcs) hx8 hx10 hx11 hx14 rfl hstack_len ih')
           sep_cancel
-    · -- `p_type = PT_PHDR`: `0x44: ldr x9, [x18, #0x10]; 0x48: sub x9, x12, x9; 0x4c: b 0x90`
+    · -- `p_type = PT_PHDR`: `0x48: ldr x9, [x18, #0x10]; 0x4c: sub x9, x12, x9; 0x50: b 0x94`
       sym_steps 3
       subst hcur_eq
       apply with_cur_regs; intro rb_next
       refine Reaches.mono_pre ?_
-        (phdr_scan_latch_at_0x90 onExit pl ctx rb0 rb_next oldTp phdrAddr phnum
+        (phdr_scan_latch_at_0x94 onExit pl ctx rb0 rb_next oldTp phdrAddr phnum
           auxDq auxBytes phdrDq phdrBytes stackSzBs stackSzCur libcBs sysinfoDq sysinfoBs
           rem idx hcode hcopy hinit_tp hsp0 hsp_bound hphdr_len hphdr_bound hbuiltin_bound
           hlibc_len hlibc16 hlibc40 hsys_len hrem_pos hsum
           (cs_of_mk hcs) hx8 hx10 hx11 hx14 rfl hstack_len ih')
       sep_cancel
+
+public section
 
 /-- General `init_tlsAtom` (`static_init_tls` / `__init_tls`) contract parameterized over any
     persistent context `ctx`. -/
@@ -726,10 +724,10 @@ theorem static_init_tls_ok_of_ctx (onExit : ProcessOutcome → Prop) (pl : LinkP
     (hgot : ctx ⊢ GotSlotFrozen pl (.sym "_DYNAMIC" true))
     (hcopy : ∀ (tlsSize : BitVec 64) (memBs : List (BitVec 8)) (libcDq : Dfrac)
       (libcBs' : List (BitVec 8)),
-      AbiCallOk onExit (pl.callTarget init_tlsAtom.id 0x178 (.sym "__copy_tls" false))
+      AbiCallOk onExit (pl.callTarget init_tlsAtom.id 0x17c (.sym "__copy_tls" false))
         ctx (copyTlsZeroSpec pl tlsSize memBs libcDq libcBs'))
     (hinit_tp : ∀ (tdBs libcBs' : List (BitVec 8)),
-      AbiCallOk onExit (pl.callTarget init_tlsAtom.id 0x17c (.sym "__init_tp" false))
+      AbiCallOk onExit (pl.callTarget init_tlsAtom.id 0x180 (.sym "__init_tp" false))
         ctx (initTpSpec pl oldTp tdBs libcBs' sysinfoDq sysinfoBs)) :
     AbiCallOk onExit (pl.atomAddr init_tlsAtom.id) ctx
       (staticInitTlsSpec pl oldTp phdrAddr phnum auxDq auxBytes phdrDq phdrBytes
@@ -758,23 +756,25 @@ theorem static_init_tls_ok_of_ctx (onExit : ProcessOutcome → Prop) (pl : LinkP
   rintro ⟨haux_len, _, haux24, haux32, haux40, hphdr_len, hphdr_bound, hno_tls,
     hbuiltin_bound, hstack_len, hlibc_len, hlibc16, hlibc40, hsys_len⟩
   have _ : stackSzBs.length = 4 := hstack_len
-  have hcs_sp : CalleeSavedPreserved { rb0 with sp := rb0.sp - 16#64 } { rb0 with sp := rb0.sp - 16#64 } :=
+  have hcs_sp : CalleeSavedPreserved
+      { rb0 with x29 := rb0.sp - 16#64, sp := rb0.sp - 16#64 }
+      { rb0 with x29 := rb0.sp - 16#64, sp := rb0.sp - 16#64 } :=
     ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   sym_stack_alloc 16
-  -- `0x00: str x30, [sp, #-0x10]!`; `0x04: ldr x10, [x0, #0x28]`, stopping at `0x08: cbz x10, 0xd8`
-  sym_steps 2
+  -- `0x00: stp x29, x30, [sp, #-0x10]!`; `0x04: mov x29, sp`; `0x08: ldr x10, [x0, #0x28]`, stopping at `0x0c: cbz x10, 0xdc`
+  sym_steps 3
   rw [readSlice8_eq_leBytes64_word64 (bs := auxBytes) (off := 40) (by omega),
       word64OfBytesLE_leBytes64, haux40]
   sym_branch hphnum0
-  · -- `phnum == 0`: jumps directly to `0xd8`
+  · -- `phnum == 0`: jumps directly to `0xdc`
     apply with_cur_regs; intro rb_next
     refine Reaches.mono_pre ?_
-      (static_init_tls_tail_at_0xd8 onExit pl ctx rb0 rb_next oldTp phdrAddr phnum
+      (static_init_tls_tail_at_0xdc onExit pl ctx rb0 rb_next oldTp phdrAddr phnum
         auxDq auxBytes phdrDq phdrBytes stackSzBs stackSzBs libcBs sysinfoDq sysinfoBs
         hcode hcopy hinit_tp hsp0 hsp_bound (cs_of_mk hcs_sp)
         hbuiltin_bound hstack_len hlibc_len hlibc16 hlibc40 hsys_len)
     sep_cancel
-  · -- `phnum ≠ 0`: `0x0c .. 0x34` (11 instructions), landing at `0x38`
+  · -- `phnum ≠ 0`: `0x10 .. 0x38` (11 instructions), landing at `0x3c`
     have hphnum_ne : phnum ≠ 0#64 := beq_eq_false_iff_ne.mp hphnum0
     have hphnum_pos : 1 ≤ phnum.toNat := by
       rcases Nat.eq_zero_or_pos phnum.toNat with hz | hpos
@@ -814,9 +814,9 @@ theorem static_init_tls_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPla
     (hsym_copy : pl.symAddr "__copy_tls" = pl.atomAddr copy_tlsAtom.id)
     (hsym_init_tp : pl.symAddr "__init_tp" = pl.atomAddr init_tpAtom.id)
     (hsym_set_tp : pl.symAddr "__set_thread_area" = pl.atomAddr set_thread_areaAtom.id)
-    (hven_copy : pl.veneerAt init_tlsAtom.id 0x178 = none)
-    (hven_init_tp : pl.veneerAt init_tlsAtom.id 0x17c = none)
-    (hven_set_tp : pl.veneerAt init_tpAtom.id 0x0c = none) :
+    (hven_copy : pl.veneerAt init_tlsAtom.id 0x17c = none)
+    (hven_init_tp : pl.veneerAt init_tlsAtom.id 0x180 = none)
+    (hven_set_tp : pl.veneerAt init_tpAtom.id 0x14 = none) :
     AbiCallOk onExit (pl.atomAddr init_tlsAtom.id)
       (CodeAtomLoaded init_tlsAtom pl ∗
         CodeAtomLoaded copy_tlsAtom pl ∗
@@ -861,9 +861,9 @@ theorem init_tls_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (hsym_copy : pl.symAddr "__copy_tls" = pl.atomAddr copy_tlsAtom.id)
     (hsym_init_tp : pl.symAddr "__init_tp" = pl.atomAddr init_tpAtom.id)
     (hsym_set_tp : pl.symAddr "__set_thread_area" = pl.atomAddr set_thread_areaAtom.id)
-    (hven_copy : pl.veneerAt init_tlsAtom.id 0x178 = none)
-    (hven_init_tp : pl.veneerAt init_tlsAtom.id 0x17c = none)
-    (hven_set_tp : pl.veneerAt init_tpAtom.id 0x0c = none) :
+    (hven_copy : pl.veneerAt init_tlsAtom.id 0x17c = none)
+    (hven_init_tp : pl.veneerAt init_tlsAtom.id 0x180 = none)
+    (hven_set_tp : pl.veneerAt init_tpAtom.id 0x14 = none) :
     AbiCallOk onExit (pl.symAddr "__init_tls")
       (CodeAtomLoaded init_tlsAtom pl ∗
         CodeAtomLoaded copy_tlsAtom pl ∗
@@ -877,6 +877,6 @@ theorem init_tls_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     auxDq auxBytes phdrDq phdrBytes stackSzBs libcBs sysinfoDq sysinfoBs
     hsym_copy hsym_init_tp hsym_set_tp hven_copy hven_init_tp hven_set_tp
 
-end VerifiedLibraries.Musl
-
 end
+
+end VerifiedLibraries.Musl

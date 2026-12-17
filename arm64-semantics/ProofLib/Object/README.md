@@ -4,7 +4,7 @@
 
 ---
 
-## 1. Atom & Placement Model ([`Types.lean`](Types.lean), [`ElfSlice.lean`](ElfSlice.lean), [`StaticTypes.lean`](StaticTypes.lean))
+## 1. Atom & Placement Model ([`Types.lean`](Types.lean), [`FastString.lean`](FastString.lean), [`ElfSlice.lean`](ElfSlice.lean), [`StaticTypes.lean`](StaticTypes.lean))
 
 ### Relocatable Object AST (`AtomSep.ObjLink`)
 
@@ -165,3 +165,12 @@ When identical machine-code or read-only data atoms are linked into multiple ELF
   - **Code atoms**: `CodeAtomLoaded.transport` / `CodeAtomLoaded.eq_of_transport` (arbitrary compatible `pl₁ → pl₂`, supporting dead-symbol masking and `.call26`/`.jump26` `secOff + addend` folding), `CodeAtomLoaded.retag` / `retag0`, `CodeAtomLoaded.pull_unchanged` / `pull0_unchanged`, `CodeAtomLoaded.pullOff`.
   - **Signed-shift sub-ranges**: `CodeAtomRangeLoaded.retag_shift` (positive, zero, or negative `delta : Int`), `retag_shift_to_full`, `zero_to_full`, `retag_prefix`.
   - **Data, GOT, & veneers**: `RODataAtomLoaded.{transport,retag,retag0,pull_unchanged,to_ptsTo_slice,extract_subslice_retag,pullOff_noRelocs}`, `RWDataAtomInit.{transport,retag,retag0}`, `BssDataAtomInit.{transport,retag,retag0}`, `GotSlotFrozen.{transport,pull,pull0,pullOff}`, `VeneerLoaded.transport`.
+
+---
+
+## 7. Clang AArch64 KCFI Type-Hash Tags ([`Kcfi.lean`](Kcfi.lean))
+
+For binaries compiled with `-fsanitize=kcfi`, Clang emits a 4-byte little-endian type-hash word immediately before each indirect-callable function entry (`entry - prefixBytes`, default `prefixBytes = 4`):
+
+- **`KcfiTagAt (fnAddr : BitVec 64) (hash : BitVec 32) (prefixBytes : Nat := 4)`** (`[SepPersistent]`): asserts the frozen 4-byte KCFI tag at `fnAddr - prefixBytes` (`kcfiTagAt_eq_ptsTo_add_neg4`, `kcfiTagAt_eq_ptsTo_add_neg`).
+- **`codeAtomLoaded_kcfiTag` / `codeAtomLoaded_dup_kcfiTag`**: extracts a persistent `KcfiTagAt` directly from `CodeAtomLoaded atom pl` when the atom's bytes carry the expected 4-byte hash word before `entryOff`.

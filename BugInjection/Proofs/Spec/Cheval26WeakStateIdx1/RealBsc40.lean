@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import BugInjection.Proofs.Spec.Cheval26WeakStateIdx1.RealBscVals
+public import BugInjection.Proofs.Spec.Cheval26WeakStateIdx1.RealBscPrefix
 
 /-!
 # Real-Primitive & Real-SPQR `¬ BobStartCollision` at Split 40 (`Call 3`)
@@ -20,7 +20,6 @@ noncomputable section
 
 set_option autoImplicit false
 set_option maxRecDepth 200000
-set_option maxHeartbeats 800000
 
 namespace Symbolic.BugInjection.Proofs.Cheval26WeakStateIdx1.RealBsc40
 
@@ -71,6 +70,7 @@ open Symbolic.BugInjection.Proofs.Cheval26WeakStateIdx1.RealKdfCerts
 open Symbolic.BugInjection.Proofs.Cheval26WeakStateIdx1.RealDecomp40 (Split40RealWitness)
 open Symbolic.BugInjection.Proofs.Cheval26WeakStateIdx1.RealBscDefs
 open Symbolic.BugInjection.Proofs.Cheval26WeakStateIdx1.RealBscVals
+open Symbolic.BugInjection.Proofs.Cheval26WeakStateIdx1.RealBscPrefix
 open Symbolic.Proofs.Tests.CliNonvacuity.SessionDag (stateAnchorPair trStateProxyRoots)
 
 @[expose] def newVals40 : List Val :=
@@ -96,67 +96,17 @@ open Symbolic.Proofs.Tests.CliNonvacuity.SessionDag (stateAnchorPair trStateProx
   singleRecvAnchorSfxs 1 vCk1.1
 
 private def bsc40FastBool : Bool :=
-  let ikA := vIkA
-  let ikB := vIkB
-  let spkB := vSpkB
-  let pqsk := vPqsk
-  withVal (vDhPkKnown 5 ikA ikAPkCert) fun ikAPk =>
-  withVal (vDhPkKnown 6 ikB ikBPkCert) fun ikBPk =>
-  withVal (vDhPkKnown 7 spkB spkBPkCert) fun spkBPk =>
-  withVal (vKemPk pqsk compKyberPk) fun pqpk =>
-  withVal (vSerializedIk ikAPk) fun serIkA =>
-  withVal (vSerializedIk ikBPk) fun serIkB =>
-  withSecrets4 ikA ikB spkB pqsk fun sec4 =>
-  let ek1Sk := vEk1Sk
-  withVal (vDhPkKnown 11 ek1Sk ek1PkCert) fun ek1Pk =>
-  let ent1 := vEnt1
-  withVal (vKemEncapFstKnown 13 pqpk ent1 compKyberCt1) fun ct1 =>
-  withHandshakeKeysKnown 14 ikA ikB spkB pqpk ek1Sk ent1
-    ikAPkCert ikBPkCert spkBPkCert ek1PkCert dh1Cert dh2_s1Cert dh3_s1Cert compKyberSs1 hk1Cert
-    5 6 7 11 8 fun rk1 ck1 pqr1 =>
-  let dhs1 := vDhs1
-  withVal (vDhPkKnown 22 dhs1 dhs1PkCert) fun dhs1Pk =>
-  withVal (vAgreeDhPkKnown 23 22 7 dhs1 spkB dhs1PkCert spkBPkCert dhS1Cert) fun dhS1 =>
-  withKdfRk 24 rk1 dhS1 chain1Cert fun stA1Rk stA1Cks =>
-  withVal (vConcat dhs1Pk rk1) fun sid1 =>
-  withKdfCk 27 28 stA1Cks step1Cert fun stA1'Cks seed1 =>
-  withKdfCk 29 30 stA1'Cks step2Cert fun stA1''Cks seed2 =>
-  withVal (vSpqrInitKnown pqr1 vSpqrA2B st0Cert_s1) fun spqrSt0_s1 =>
-  withVal (vSpqrChainKeyKnown pqr1 vSpqrA2B vSpqrIdx1 ck1Cert_s1) fun salt1_s1 =>
-  let pt1 := vPt1
-  let coins1 := vCoins1
-  withVal (vSpqrSendStateKnown spqrSt0_s1 coins1 st1Cert_s1) fun spqrSt1_s1 =>
-  withVal (vSpqrSendMsgKnown spqrSt0_s1 coins1 pqMsg1Cert_s1) fun pqMsg1_s1 =>
-  withTrMsgKeys 33 salt1_s1 seed1 mk1Cert fun mk1_ck mk1_mk mk1_iv =>
-  withVal (vSymEncKnown 37 mk1_ck mk1_iv pt1 sym1Cert) fun sym1 =>
-  withVal (vTrWireKnown dhs1Pk sym1 pqMsg1_s1 innerWire37Fast) fun wire1 =>
-  withComputeMac 38 39 mk1_mk serIkA serIkB wire1 mac1HmacCert fun mac1 =>
-  withVal (vConcat wire1 mac1) fun encOut1 =>
-  let pt2 := vPt2
-  withVal (st2Cert_s1, spqrSt1_s1.2 ++ coins2ExtraCands 41) fun spqrSt2_s1 =>
-  withVal (spqrKeyBytes salt2RawCert_s1, spqrSt1_s1.2 ++ coins2ExtraCands 41) fun salt2_s1 =>
-  withVal (pqMsg2Cert_s1, spqrSt1_s1.2 ++ coins2ExtraCands 41) fun pqMsg2_s1 =>
-  withTrMsgKeys 42 salt2_s1 seed2 mk2Cert fun mk2_ck mk2_mk mk2_iv =>
-  withVal (vSymEncKnown 46 mk2_ck mk2_iv pt2 sym2Cert) fun sym2 =>
-  withVal (vTrWireKnown dhs1Pk sym2 pqMsg2_s1 innerWire40Fast) fun wire2 =>
-  withComputeMac 47 48 mk2_mk serIkA serIkB wire2 mac2HmacCert fun mac2 =>
-  withVal (vConcat wire2 mac2) fun encOut2 =>
-  withTrialFour 50 vZeroKey seed2 serIkA serIkB wire2 trZ40Cert fun trZ =>
-  withTrialFour 56 salt1_s1 seed2 serIkA serIkB wire2 trS1_40Cert fun trS1 =>
+  withS1Prefix innerWire37Fast fun s =>
+  withTrialFour 50 vZeroKey s.seed2 s.serIkA s.serIkB s.wire2 trZ40Cert fun trZ =>
+  withTrialFour 56 s.salt1_s1 s.seed2 s.serIkA s.serIkB s.wire2 trS1_40Cert fun trS1 =>
   let bobTerms :=
-    [rk1, ck1, pqr1, stA1Cks, stA1''Cks, seed1, pt2] ++ trZ ++ trS1 ++
-    [mk2_ck, mk2_mk, mk2_iv, mac2]
-  let newVals := [ek1Pk, ct1, encOut2] ++ bobTerms
-  let baseVals := [ek1Pk, ct1, encOut1, encOut2, pt1, pt2] ++ sec4
-  withSingleRecvTrStateCands true false serIkA serIkB stA1Rk dhs1 stA1Cks sid1 1
-    spqrSt0_s1 spkBPk ck1 1 fun stC1 =>
-  withSingleRecvTrStateCands true false serIkA serIkB stA1Rk dhs1 stA1'Cks sid1 1
-    spqrSt1_s1 spkBPk ck1 1 fun stC2 =>
-  withSingleRecvTrStateCands true false serIkA serIkB stA1Rk dhs1 stA1''Cks sid1 1
-    spqrSt2_s1 spkBPk ck1 1 fun stC3 =>
+    [s.rk1, s.ck1, s.pqr1, s.stA1Cks, s.stA1''Cks, s.seed1, vPt2] ++ trZ ++ trS1 ++
+    [s.mk2_ck, s.mk2_mk, s.mk2_iv, s.mac2]
+  let newVals := [s.ek1Pk, s.ct1, s.encOut2] ++ bobTerms
+  let baseVals := [s.ek1Pk, s.ct1, s.encOut1, s.encOut2, vPt1, vPt2] ++ s.sec4
   withDedupCands (newVals.flatMap Prod.snd) [] fun newCs =>
-  withDedupCands ((baseVals.flatMap Prod.snd) ++ stC1 ++ stC2 ++ stC3) [] fun proxyCs =>
-    noCandCollisionHsBool newCs proxyCs (singleRecvAnchorSfxs 1 ck1.1)
+  withDedupCands ((baseVals.flatMap Prod.snd) ++ s.stC1 ++ s.stC2 ++ s.stC3) [] fun proxyCs =>
+    noCandCollisionHsBool newCs proxyCs (singleRecvAnchorSfxs 1 s.ck1.1)
 
 private theorem bsc40FastBool_true : bsc40FastBool = true := by
   decide +kernel
@@ -169,46 +119,8 @@ attribute [local irreducible]
 private theorem bsc40FastBool_eq :
     bsc40FastBool = noCandCollisionHsBool newCs40 proxyCs40 anchorSfxs40 := by
   unfold bsc40FastBool newCs40 proxyCs40 anchorSfxs40 dedupCands
-  rw [step_withVal (v := vIkAPk) rfl]; dsimp only
-  rw [step_withVal (v := vIkBPk) rfl]
-  rw [step_withVal (v := vSpkBPk) rfl]
-  rw [step_withVal (v := vPqpk) rfl]
-  rw [step_withVal (v := vSerIkA) rfl]
-  rw [step_withVal (v := vSerIkB) rfl]
-  rw [withSecrets4_eq]
-  rw [step_withVal (v := vEk1Pk) rfl]
-  rw [step_withVal (v := vCt1) rfl]
-  rw [step_withHandshakeKeysKnown (rk := vRk1) (ck := vCk1) (pqr := vPqr1) rfl]
-  rw [step_withVal (v := vDhs1Pk) rfl]
-  rw [step_withVal (v := vDhS1) rfl]
-  rw [step_withKdfRk (b1 := vStA1Rk) (b2 := vStA1Cks) rfl]
-  rw [step_withVal (v := vSid1) rfl]
-  rw [step_withKdfCk (c1 := vStA1'Cks) (c2 := vSeed1) rfl]
-  rw [step_withKdfCk (c1 := vStA1''Cks) (c2 := vSeed2) rfl]
-  rw [step_withVal (v := vSpqrSt0_s1) rfl]
-  rw [step_withVal (v := vSalt1_s1) rfl]
-  rw [step_withVal (v := vSpqrSt1_s1) rfl]
-  rw [step_withVal (v := vPqMsg1_s1) rfl]
-  rw [step_withTrMsgKeys (ck := vMk1.1) (mk := vMk1.2.1) (iv := vMk1.2.2) rfl]
-  rw [step_withVal (v := vSym1) rfl]
-  rw [step_withVal (v := vWire1 innerWire37Fast) rfl]
-  rw [step_withComputeMac (m := vMac1 innerWire37Fast) rfl]
-  rw [step_withVal (v := vEncOut1 innerWire37Fast) rfl]
-  rw [step_withVal (v := vSpqrSt2_s1) rfl]
-  rw [step_withVal (v := vSalt2_s1) rfl]
-  rw [step_withVal (v := vPqMsg2_s1) rfl]
-  rw [step_withTrMsgKeys (ck := vMk2.1) (mk := vMk2.2.1) (iv := vMk2.2.2) rfl]
-  rw [step_withVal (v := vSym2) rfl]
-  rw [step_withVal (v := vWire2) rfl]
-  rw [step_withComputeMac (m := vMac2) rfl]
-  rw [step_withVal (v := vEncOut2) rfl]
-  rw [withTrialFour_eq]
-  rw [withTrialFour_eq]
-  rw [withSingleRecvTrStateCands_eq]
-  rw [withSingleRecvTrStateCands_eq]
-  rw [withSingleRecvTrStateCands_eq]
-  rw [withDedupCands_eq]
-  rw [withDedupCands_eq]
+  rw [withS1Prefix_eq]; dsimp only [s1CpsVal]
+  rw [withTrialFour_eq, withTrialFour_eq, withDedupCands_eq, withDedupCands_eq]
   rfl
 
 theorem noCandCollision_40_cert :
@@ -217,17 +129,10 @@ theorem noCandCollision_40_cert :
 
 end
 
-attribute [local irreducible] Symbolic.BugInjection.hexBytes
+attribute [local irreducible]
+  Symbolic.BugInjection.hexBytes dedupCands dedupCandsAcc singleRecvTrStateCands
 
 private theorem census_encWire_eq : @Census443Defs.encWire = @CompPrefixInvEnc.encWire := rfl
-
-private theorem forall₂_append_40 {α β : Type} {R : α → β → Prop}
-    {xs₁ xs₂ : List α} {ys₁ ys₂ : List β}
-    (h₁ : List.Forall₂ R xs₁ ys₁) (h₂ : List.Forall₂ R xs₂ ys₂) :
-    List.Forall₂ R (xs₁ ++ xs₂) (ys₁ ++ ys₂) := by
-  induction h₁ with
-  | nil => exact h₂
-  | cons hr _ ih => exact .cons hr ih
 
 theorem noBsc_x40_real {i : ExternInterpretation} {W : CliHooks} {r : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {g : Ghost} {ms' : List Move}
@@ -265,7 +170,7 @@ theorem noBsc_x40_real {i : ExternInterpretation} {W : CliHooks} {r : ProtocolSe
         iniAliceStartState_eq_rawSt0 hNe hbob, encWire_self_eq_raw] at hw
     have hq₁_fast : parsePreKeyWire WsIdx1Decomp40.send37Fast = some q₁ := by
       rwa [← sendAt37_eq_fast]
-    unfold innerWire37Fast; rw [hq₁_fast]; exact hw
+    unfold innerWire37Fast parseTake8; rw [hq₁_fast]; exact hw
   have hwire₂ : gamma i S g wire₂ = innerWire40Fast := by
     have hw := w.hwire₂
     rw [← census_encWire_eq, ← WsIdx1Prefix40Enum.census_encSt_eq,
@@ -307,70 +212,17 @@ theorem noBsc_x40_real {i : ExternInterpretation} {W : CliHooks} {r : ProtocolSe
                       (x40Idx1 r tr₁ tr₂ tr₃ cl₁ cl₂).msg ] ++
         bobTerms r (honestSalts r ms') p (x40Idx1 r tr₁ tr₂ tr₃ cl₁ cl₂) ⊆ newTerms40 := by
       rw [hx_eq]
-      have hbterms :
-          bobTerms r (honestSalts r ms') p ⟨o₁.ek, o₁.ct, rawEncOut tr₃ stA₁' cl₂⟩ =
-            [o₁.keys.rk, o₁.keys.ck, o₁.keys.pqr, stA₁.cks] ++
-            ([ (kdfCk stA₁'.cks).1 ] ++ [seed₁] ++
-             (honestSalts r ms').flatMap fun salt =>
-               [(trMsgKeys salt seed₂).cipherKey,
-                (trMsgKeys salt seed₂).macKey,
-                (trMsgKeys salt seed₂).iv,
-                computeMac (trMsgKeys salt seed₂).macKey stA₁.myIk stA₁.peerIk wire₂] ++
-               (DY.SymEnc.symDec (trMsgKeys salt seed₂).cipherKey (trMsgKeys salt seed₂).iv
-                 (DY.SymEnc.symEnc mkS2.cipherKey mkS2.iv (randTerm tr₃.length 32))).toList) := by
-        unfold bobTerms
-        rw [hbkeys]
-        dsimp only [rawEncOut, rawEncWire, rawEncMac]
-        rw [Symbolic.Proofs.Tests.Shared.Composed.Runs.parse_honest]
-        dsimp only [bobChain]
-        change [o₁.keys.rk, o₁.keys.ck, o₁.keys.pqr,
-          (createChain o₁.keys.rk (DY.DiffieHellman.dhPk stA₁.dhs) (setupSecret r 2)).2] ++
-          (match consumeMessageKey
-              { ratchetKey := DY.DiffieHellman.dhPk stA₁.dhs,
-                chainKey := (createChain o₁.keys.rk (DY.DiffieHellman.dhPk stA₁.dhs)
-                  (setupSecret r 2)).2,
-                index := 0, rIdx := 2 } 1 with
-           | none => []
-           | some (seed, c') =>
-             [c'.chainKey] ++
-             skippedSeeds
-               { ratchetKey := DY.DiffieHellman.dhPk stA₁.dhs,
-                 chainKey := (createChain o₁.keys.rk (DY.DiffieHellman.dhPk stA₁.dhs)
-                   (setupSecret r 2)).2,
-                 index := 0, rIdx := 2 } 1 ++
-             (honestSalts r ms').flatMap fun salt =>
-               [(trMsgKeys salt seed).cipherKey, (trMsgKeys salt seed).macKey,
-                (trMsgKeys salt seed).iv,
-                computeMac (trMsgKeys salt seed).macKey (serializedIk (setupPublic r 0))
-                  (serializedIk (setupPublic r 2)) wire₂] ++
-               (DY.SymEnc.symDec (trMsgKeys salt seed).cipherKey (trMsgKeys salt seed).iv
-                 (DY.SymEnc.symEnc mkS2.cipherKey mkS2.iv (randTerm tr₃.length 32))).toList) = _
-        have hcc : (createChain o₁.keys.rk (DY.DiffieHellman.dhPk stA₁.dhs) (setupSecret r 2)).2 =
-            stA₁.cks := by
-          rw [CompMemoInjGt.setupSecret_2 hNe,
-              Symbolic.Proofs.Tests.Shared.Composed.Runs.createChain_comm o₁.keys.rk stA₁.dhs
-                (randTerm 10 32)]
-          rfl
-        rw [hcc]
-        have hc1_lt : ¬ ((1 : UInt32) < 0) := by decide
-        have hc1_jmp : ¬ ((1 : UInt32).toNat - (0 : UInt32).toNat > maxForwardJumps) := by decide
-        have hc1_max : ¬ ((1 : UInt32) = u32Max) := by decide
-        unfold consumeMessageKey
-        simp only [hc1_lt, hc1_jmp, hc1_max, ↓reduceIte]
-        have hckAt : chainKeyAt stA₁.cks ((1 : UInt32).toNat - (0 : UInt32).toNat) = stA₁'.cks := rfl
-        have hskip :
-            skippedSeeds
-              ({ ratchetKey := DY.DiffieHellman.dhPk stA₁.dhs,
-                 chainKey := stA₁.cks, index := 0, rIdx := 2 } : RecvChain) 1 = [seed₁] := rfl
-        rw [hckAt, hskip,
-            Symbolic.Proofs.Tests.CliNonvacuity.HandshakeCollisionsFalse.setupPublic_0_bridge r hNe,
-            CompMemoInjGt.setupPublic_2 hNe]
-        rfl
-      rw [hbterms]
+      have hcc : (createChain o₁.keys.rk (DY.DiffieHellman.dhPk stA₁'.dhs) (setupSecret r 2)).2 =
+          stA₁.cks := by
+        rw [CompMemoInjGt.setupSecret_2 hNe,
+            Symbolic.Proofs.Tests.Shared.Composed.Runs.createChain_comm o₁.keys.rk stA₁'.dhs
+              (randTerm 10 32)]; rfl
+      rw [bobTerms_rawEncOut_ns1_eq hNe hbkeys hcc rfl rfl rfl]
       intro u hu
-      simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false, List.mem_flatMap] at hu
+      simp only [bobTermsFlatMap, List.mem_append, List.mem_cons, List.not_mem_nil, or_false,
+        List.mem_flatMap] at hu
       rcases hu with (rfl | rfl | rfl) | ((rfl | rfl | rfl | rfl) | ((rfl | rfl) | ⟨salt, hs_mem, hs_u⟩))
-      all_goals try simp [newTerms40]
+      all_goals try simp [newTerms40, seed₁, stA₁', encSt]
       have hs_cases := w.hsalts salt hs_mem
       rw [← WsIdx1Prefix40Enum.census_encSt_eq,
           ← WsIdx1Prefix40Enum.census_iniAliceStartState_eq,
@@ -378,19 +230,12 @@ theorem noBsc_x40_real {i : ExternInterpretation} {W : CliHooks} {r : ProtocolSe
           iniAliceStartState_eq_rawSt0 hNe hbob, iniAliceOut_eq_rawOut hNe] at hs_cases
       rcases hs_u with h4 | hdec
       · rcases hs_cases with rfl | rfl | rfl
-        · rcases h4 with rfl | rfl | rfl | rfl <;> simp [mkZ]
-        · rcases h4 with rfl | rfl | rfl | rfl <;> simp [mkS1, salt₁, o₁, DY.Spqr.spqrIdx]
-        · rcases h4 with rfl | rfl | rfl | rfl <;> simp [mkS2, salt₂, stA₁, stA₁']
+        · rcases h4 with rfl | rfl | rfl | rfl <;> simp [mkZ, seed₂, stA₁', wire₂, encSt]
+        · rcases h4 with rfl | rfl | rfl | rfl <;>
+            simp [mkS1, salt₁, seed₂, o₁, stA₁', wire₂, encSt, DY.Spqr.spqrIdx]
+        · rcases h4 with rfl | rfl | rfl | rfl <;> simp [mkS2, salt₂, seed₂, stA₁, stA₁', wire₂, encSt]
       · rw [List.mem_singleton.mp (symDec_symEnc_toList_sub _ _ _ _ _ hdec)]; simp
-    have hls1 := covers_singleRecvTrStateProxyRoots (ls := ⟨"alice", stA₁⟩)
-      (partIsAlice := true) (peerIsAlice := false) rfl rfl rfl (.inl rfl) (.inl rfl) (.inl rfl)
-      hs1.serIkA hs1.serIkB hs1.stA1Rk hs1.dhs1 hs1.stA1Cks hs1.sid1 hs1.spqrSt0 hs1.spkBPk hs1.ck1
-    have hls2 := covers_singleRecvTrStateProxyRoots (ls := ⟨"alice", stA₁'⟩)
-      (partIsAlice := true) (peerIsAlice := false) rfl rfl rfl (.inr (.inl rfl)) (.inl rfl) (.inl rfl)
-      hs1.serIkA hs1.serIkB hs1.stA1Rk hs1.dhs1 hs1.stA1'Cks hs1.sid1 hs1.spqrSt1 hs1.spkBPk hs1.ck1
-    have hls3 := covers_singleRecvTrStateProxyRoots (ls := ⟨"alice", stA₁''⟩)
-      (partIsAlice := true) (peerIsAlice := false) rfl rfl rfl (.inr (.inr rfl)) (.inl rfl) (.inl rfl)
-      hs1.serIkA hs1.serIkB hs1.stA1Rk hs1.dhs1 hs1.stA1''Cks hs1.sid1 hs1.spqrSt2 hs1.spkBPk hs1.ck1
+    obtain ⟨hls1, hls2, hls3⟩ := s1AliceStates_covers hs1
     refine fun hmc => ?_
     refine not_memoCollisionOn_of_enum_candHsBool
       (baseTerms := [o₁.ek, o₁.ct, rawEncOut tr₂ stA₁ cl₁, rawEncOut tr₃ stA₁' cl₂,
@@ -419,16 +264,6 @@ theorem noBsc_x40_real {i : ExternInterpretation} {W : CliHooks} {r : ProtocolSe
       · exact Or.inl (List.mem_append_right _
           (storedSecrets_sub_setupSecrets4 hNe halice hbob hopk hns_moves hreach u hsec))
     · -- `hNew`
-      have hhead3 : List.Forall₂ (ValCovers i S g pts shapeFn)
-          [vEk1Pk, vCt1, vEncOut2]
-          [o₁.ek, o₁.ct, rawEncOut tr₃ stA₁' cl₂] :=
-        .cons hs1.ek1Pk (.cons hs1.ct1 (.cons hs1.encOut2 .nil))
-      have hhead7 : List.Forall₂ (ValCovers i S g pts shapeFn)
-          [vRk1, vCk1, vPqr1, vStA1Cks, vStA1''Cks, vSeed1, vPt2]
-          [o₁.keys.rk, o₁.keys.ck, o₁.keys.pqr, stA₁.cks, (kdfCk stA₁'.cks).1, seed₁,
-           randTerm tr₃.length 32] :=
-        .cons hs1.rk1 (.cons hs1.ck1 (.cons hs1.pqr1 (.cons hs1.stA1Cks
-          (.cons hs1.stA1''Cks (.cons hs1.seed1 (.cons hs1.pt2 .nil))))))
       have htZ := covers_vTrialFour (baseTag := 50) hReal hs1.zeroKey hs1.seed2
         hs1.serIkA hs1.serIkB hs1.wire2
         rfl vSeed2_fst vSerIkA_fst vSerIkB_fst vWire2_fst trZ40Cert_ok
@@ -437,40 +272,31 @@ theorem noBsc_x40_real {i : ExternInterpretation} {W : CliHooks} {r : ProtocolSe
         hs1.serIkA hs1.serIkB hs1.wire2
         vSalt1_s1_fst vSeed2_fst vSerIkA_fst vSerIkB_fst vWire2_fst trS1_40Cert_ok
         (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
-      have htS2 : List.Forall₂ (ValCovers i S g pts shapeFn)
-          [vMk2.1, vMk2.2.1, vMk2.2.2, vMac2]
-          [mkS2.cipherKey, mkS2.macKey, mkS2.iv, computeMac mkS2.macKey stA₁.myIk stA₁.peerIk wire₂] :=
-        .cons hs1.mk2_ck (.cons hs1.mk2_mk (.cons hs1.mk2_iv (.cons hs1.mac2 .nil)))
-      exact valCovers_list (forall₂_append_40 hhead3
-        (forall₂_append_40 (forall₂_append_40 (forall₂_append_40 hhead7 htZ) htS1) htS2))
+      exact valCovers_list (RealBscPrefix.forall2_append
+        (.cons hs1.ek1Pk (.cons hs1.ct1 (.cons hs1.encOut2 .nil)))
+        (RealBscPrefix.forall2_append (RealBscPrefix.forall2_append
+          (RealBscPrefix.forall2_append
+            (.cons hs1.rk1 (.cons hs1.ck1 (.cons hs1.pqr1 (.cons hs1.stA1Cks
+              (.cons hs1.stA1''Cks (.cons hs1.seed1 (.cons hs1.pt2 .nil))))))) htZ) htS1)
+          (.cons hs1.mk2_ck (.cons hs1.mk2_mk (.cons hs1.mk2_iv (.cons hs1.mac2 .nil))))))
     · -- `hProxy`
-      have hbase_cov := valCovers_list (forall₂_append_40
-        (.cons hs1.ek1Pk (.cons hs1.ct1 (.cons hs1.encOut1
-          (.cons hs1.encOut2 (.cons hs1.pt1 (.cons hs1.pt2 .nil))))))
-        hs1.secrets4 : List.Forall₂ (ValCovers i S g pts shapeFn) baseVals40
-          ([o₁.ek, o₁.ct, rawEncOut tr₂ stA₁ cl₁, rawEncOut tr₃ stA₁' cl₂,
-            randTerm tr₂.length 32, randTerm tr₃.length 32] ++ setupSecrets4))
-      intro x hx; rw [List.flatMap_append, List.mem_append] at hx
-      rcases hx with hx_b | hx_sts
-      · obtain ⟨c, hc_m, hcov⟩ := hbase_cov x hx_b
-        exact ⟨c, mem_dedupCands (List.mem_append_left _ (List.mem_append_left _
-          (List.mem_append_left _ (mem_dedupCands_sub hc_m)))), hcov⟩
-      · simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil, List.flatMap_append,
-          List.mem_append] at hx_sts
-        rcases hx_sts with hx_1 | hx_2 | hx_3
-        · obtain ⟨c, hc_m, hcov⟩ := hls1.2 x hx_1
-          exact ⟨c, mem_dedupCands (List.mem_append_left _ (List.mem_append_left _
-            (List.mem_append_right _ hc_m))), hcov⟩
-        · obtain ⟨c, hc_m, hcov⟩ := hls2.2 x hx_2
-          exact ⟨c, mem_dedupCands (List.mem_append_left _ (List.mem_append_right _ hc_m)), hcov⟩
-        · obtain ⟨c, hc_m, hcov⟩ := hls3.2 x hx_3
-          exact ⟨c, mem_dedupCands (List.mem_append_right _ hc_m), hcov⟩
+      refine listCovers_proxy_of_sts
+        (RealBscPrefix.forall2_append
+          (.cons hs1.ek1Pk (.cons hs1.ct1 (.cons hs1.encOut1
+            (.cons hs1.encOut2 (.cons hs1.pt1 (.cons hs1.pt2 .nil)))))) hs1.secrets4)
+        (.cons hls1.2 (.cons hls2.2 (.cons hls3.2 .nil)))
+        (fun _ hc => mem_dedupCands
+          (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ hc))))
+        (fun cs hcs _ hc => by
+          simp only [List.mem_cons, List.not_mem_nil, or_false] at hcs
+          rcases hcs with rfl | rfl | rfl
+          · exact mem_dedupCands (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ hc)))
+          · exact mem_dedupCands (List.mem_append_left _ (List.mem_append_right _ hc))
+          · exact mem_dedupCands (List.mem_append_right _ hc))
     · -- `hAnchors`
       intro ls hls; simp only [List.mem_cons, List.not_mem_nil, or_false] at hls
       rcases hls with rfl | rfl | rfl
-      · exact hls1.1
-      · exact hls2.1
-      · exact hls3.1
+      exacts [hls1.1, hls2.1, hls3.1]
   · -- Obligation 3: `¬ BobOwnKeyMacGuess`
     rintro ⟨keys, msg, seed, c', own, st', hkeys, _, _, _, hrecv, _, hne_all⟩
     rw [hx_eq] at hkeys

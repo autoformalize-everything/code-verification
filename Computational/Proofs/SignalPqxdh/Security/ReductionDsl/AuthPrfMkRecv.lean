@@ -25,52 +25,55 @@ set_option autoImplicit false
 
 namespace SignalPqxdh.Security.ReductionDsl.AuthPrf
 
-open _root_.ReductionDsl hiding B PTag U32 bundleOfV bundleT bundleV dhSecretsT drKeyOfV drKeyT drKeyV hdrOfV hdrT hdrV keyIndCodec keyIndQT keyIndQenc keyIndRT keyIndRdec keyIndRenc pqPrimIface pqSigAndDdhIface sampleIndex sidT sidV
-open SignalPqxdh
-open SignalPqxdh.LegacyCosted
-open SignalPqxdh.Security
-open SignalPqxdh.Security.AuthSubHops1to3
-open RoKem
-open FgGapDh
-open OracleSpec OracleComp
+open _root_.ReductionDsl hiding
+  B PTag U32 bundleOfV bundleT bundleV dhSecretsT drKeyOfV drKeyT drKeyV hdrOfV hdrT hdrV
+  keyIndCodec keyIndQT keyIndQenc keyIndRT keyIndRdec keyIndRenc pqPrimIface pqSigAndDdhIface
+  sampleIndex sidT sidV
+open SignalPqxdh SignalPqxdh.LegacyCosted SignalPqxdh.Security SignalPqxdh.Security.AuthSubHops1to3
+open RoKem FgGapDh OracleSpec OracleComp
 
 section Helpers
 
 theorem mkR_peel {m : Type → Type} [Monad m] [LawfulMonad m] {α α' γ δ : Type}
     (F : γ → δ) {x : m α} {x' : m α'} (h : α' → α) {g : α → m δ} {g' : α' → m γ}
-    (hx : x = h <$> x') (hg : ∀ a, g (h a) = F <$> g' a) :
-    x >>= g = F <$> (x' >>= g') := by
-  subst hx; simp only [bind_map_left, map_bind, hg]
+    (hx : x = h <$> x') (hg : ∀ a, g (h a) = F <$> g' a) : x >>= g = F <$> (x' >>= g') := by
+  subst hx
+  simp only [bind_map_left, map_bind, hg]
 
 theorem mkR_peelS {m : Type → Type} [Monad m] [LawfulMonad m] {α γ δ : Type}
     (F : γ → δ) {x x' : m α} {g : α → m δ} {g' : α → m γ}
-    (hx : x = x') (hg : ∀ a, g a = F <$> g' a) :
-    x >>= g = F <$> (x' >>= g') := by
-  subst hx; rw [map_bind]; exact congrArg _ (funext hg)
+    (hx : x = x') (hg : ∀ a, g a = F <$> g' a) : x >>= g = F <$> (x' >>= g') := by
+  subst hx
+  rw [map_bind]
+  exact congrArg _ (funext hg)
 
 theorem mkR_ite {m : Type → Type} [Functor m] {γ δ : Type} (F : γ → δ) {c c' : Prop}
     [Decidable c] [Decidable c'] {a b : m δ} {a' b' : m γ} (hc : c ↔ c')
     (h1 : c' → a = F <$> a') (h2 : ¬ c' → b = F <$> b') :
     (if c then a else b) = F <$> (if c' then a' else b') := by
   by_cases h : c'
-  · simp only [hc.mpr h, h, ↓reduceIte]; exact h1 h
+  · simp only [hc.mpr h, h, ↓reduceIte]
+    exact h1 h
   · have h' : ¬ c := fun h' => h (hc.mp h')
-    simp only [h, h', ↓reduceIte]; exact h2 h
+    simp only [h, h', ↓reduceIte]
+    exact h2 h
 
 theorem mkR_pure {m : Type → Type} [Monad m] [LawfulMonad m] {γ δ : Type} (F : γ → δ)
-    {a : δ} {a' : γ} (h : a = F a') : (pure a : m δ) = F <$> pure a' := by
-  rw [map_pure, h]
+    {a : δ} {a' : γ} (h : a = F a') : (pure a : m δ) = F <$> pure a' := by rw [map_pure, h]
 
 theorem mkR_aeadDec_congr {mk mk' : MessageKeys} {ad ad' ct ct' : Bytes} (h1 : mk = mk')
     (h2 : ad = ad') (h3 : ct = ct') :
     primQ (PrimQuery.aeadDec mk ad ct) = primQ (PrimQuery.aeadDec mk' ad' ct') := by
-  subst h1 h2 h3; rfl
+  subst h1 h2 h3
+  rfl
 
 theorem mkR_bind_congr_leaves {ι : Type} {spec : OracleSpec.{0, 0} ι} {α β : Type}
     {P : α → Prop} {m : OracleComp spec α} {f g : α → OracleComp spec β}
     (hm : AllLeaves P m) (hfg : ∀ a, P a → f a = g a) : m >>= f = m >>= g := by
   induction m using OracleComp.inductionOn with
-  | pure a => simp only [pure_bind]; exact hfg a hm
+  | pure a =>
+    simp only [pure_bind]
+    exact hfg a hm
   | query_bind q k ih =>
     simp only [bind_assoc]
     congr 1
@@ -96,11 +99,9 @@ private theorem finishAuthRecvMkSlotsPrim_eq_map {S : Setup} (msg : PreKeyMsg)
     (prep : PreparedAuthRecvPrim S) (drKey : DRKey) (rk1 ck1_1 : Bytes) (recvCount' : Nat)
     (mkSaltCache' : List ((SessionId S × Option Bytes) × (Nat × MessageKeys)))
     (slots' : AuthSlotState) (deriveMessageKeys : MessageKeys) :
-    finishAuthRecvMkSlotsPrim S msg prep drKey rk1 ck1_1 recvCount' mkSaltCache' slots'
-        deriveMessageKeys =
+    finishAuthRecvMkSlotsPrim S msg prep drKey rk1 ck1_1 recvCount' mkSaltCache' slots' deriveMessageKeys =
       (fun p => (p.1, { p.2 with slots := slots' })) <$>
-        finishAuthRecvMkPrim S msg prep drKey rk1 ck1_1 recvCount' mkSaltCache'
-          deriveMessageKeys := by
+        finishAuthRecvMkPrim S msg prep drKey rk1 ck1_1 recvCount' mkSaltCache' deriveMessageKeys := by
   unfold finishAuthRecvMkPrim finishAuthRecvMkSlotsPrim
   simp only [map_bind, map_pure]
 
@@ -125,22 +126,16 @@ theorem finishAuthRecvMkC_eval (msg : Var Γ₁ preKeyMsgTy) (prep : Var Γ₂ p
     asRoCache, asRootRoCache, ahsfMk, Comp.eval, Expr.eval, queryPrim_eval, evalPrimQ, evalPrimOp,
     Ext.step_wk, Ext.refl_wk, Env.get_succ, Env.get_zero, hprep, hdr, hrk, hck, hrc, hc, hmk,
     preparedAuthRecvToVal, principalEntryToVal]
-  refine mkR_peelS _ ?_ (fun pt? => ?_)
-  · apply mkR_aeadDec_congr <;>
-      simp only [firstMsgADE_eval, Expr.eval, Env.get_succ, hmsg, hprep,
-        valToMsgKeys_msgKeysToVal, preparedAuthRecvToVal, preKeyMsgToVal, preKeyMsgV,
-        hdrV, principalEntryToVal]
+  refine mkR_peelS _ (by apply mkR_aeadDec_congr <;>
+      simp only [firstMsgADE_eval, Expr.eval, Env.get_succ, hmsg, hprep, valToMsgKeys_msgKeysToVal,
+        preparedAuthRecvToVal, preKeyMsgToVal, preKeyMsgV, hdrV, principalEntryToVal]) (fun pt? => ?_)
   rw [recvFinishTagRunC_eval (S := S) (K := K) (tagv := prepv.finishTag)
-    (resv? := pt?.map (fun pt => (drKeyv, rk1v, ck1_1v, pt, prepv.hstDec.base.roCache,
-      prepv.hstDec.base.rootRoCache))) (htag := ?_) (hres := ?_) (hOpk := ?_)
-      (hPrin := hB.tag_bounded.principals_le)
-      (hSentO := fun _ => hB.tag_bounded.sentOPKEvents_le)
-      (hSentN := fun _ => hB.tag_bounded.sentNoOPKEvents_le)]
-  · simp only [map_bind, bind_map_left, map_pure, Prod.map]
-    rfl
-  · rfl
-  · cases pt? <;> rfl
-  · exact hB.tag_bounded.opkEntries_le
+    (resv? := pt?.map fun pt => (drKeyv, rk1v, ck1_1v, pt, prepv.hstDec.base.roCache, prepv.hstDec.base.rootRoCache))
+    (htag := rfl) (hres := by cases pt? <;> rfl) (hOpk := hB.tag_bounded.opkEntries_le)
+    (hPrin := hB.tag_bounded.principals_le) (hSentO := fun _ => hB.tag_bounded.sentOPKEvents_le)
+    (hSentN := fun _ => hB.tag_bounded.sentNoOPKEvents_le)]
+  simp only [map_bind, bind_map_left, map_pure, Prod.map]
+  rfl
 
 theorem finishRecvUnmatchedMkPreC_eval (core : Var Γ₁ prfMkCoreTy) (msg : Var Γ₂ preKeyMsgTy)
     (prep : Var Γ₃ preparedAuthRecvTy) (drKey : Expr pqxdhOps Δ drKeyTy) (rk1 : Expr pqxdhOps Δ (B 32))
@@ -153,119 +148,87 @@ theorem finishRecvUnmatchedMkPreC_eval (core : Var Γ₁ prfMkCoreTy) (msg : Var
     (hmsg : Env.get env (h₂.wk msg) = preKeyMsgToVal msgv)
     (hprep : Env.get env (h₃.wk prep) = preparedAuthRecvToVal prepv)
     (hdr : drKey.eval env = drKeyToVal drKeyv) (hrk : rk1.eval env = rk1v)
-    (hsa : spqrSalt?.eval env = saltv) (hrs : rSlot.eval env = rSlotv)
-    (hrc : rc'.eval env = rcv)
+    (hsa : spqrSalt?.eval env = saltv) (hrs : rSlot.eval env = rSlotv) (hrc : rc'.eval env = rcv)
     (hB : PreparedRecvBounded K prepv) :
     (finishRecvUnmatchedMkPreC S K core msg prep drKey rk1 spqrSalt? rSlot rc').eval env =
       mkPreToVal secb idx sc <$>
-        mkUnmatchedSlotsPre S idx msgv prepv drKeyv rk1v saltv rSlotv rcv hst.mkSaltCache
-          hst.slots sc := by
+        mkUnmatchedSlotsPre S idx msgv prepv drKeyv rk1v saltv rSlotv rcv hst.mkSaltCache hst.slots sc := by
   unfold mkUnmatchedSlotsPre
   simp only [finishRecvUnmatchedMkPreC, letV, eval_letC, bindV, v, mkcSecb, mkcIdx, mkcSentChal,
     mkcFhst, ahsfMkSaltCache, ahsfHybrid, ahsfRecvCount, mkcMk, Comp.eval, Expr.eval,
     samplePrim_bytes32_eval, samplePrim_msgKeys80_eval, queryPrim_eval, evalPrimQ, evalPrimOp,
-    Ext.step_wk, Ext.refl_wk, Env.get_succ, Env.get_zero, hcore, hdr, hrk, hsa,
-    hrs, hrc, mkCoreToVal, authHybridStateFixedToVal, authHybridStateFixedWithSlotsToVal,
-    natEq_eval, natLt_expr_eval]
-  have hc : List.map (fun x => ((sessionIdToVal x.1.1, x.1.2), x.2.1, msgKeysToVal x.2.2))
-      hst.mkSaltCache = mkCacheToVal hst.mkSaltCache := rfl
-  rw [hc]
-  apply mkR_ite _ Iff.rfl
-  · intro _
-    refine mkR_peelS _ rfl (fun ck => ?_)
-    apply mkR_ite _ Iff.rfl
-    · intro _
-      refine mkR_pure _ ?_
-      simp only [mkPreToVal, MkCont.toVal, hmsg, hprep, Option.map_none]
-    · intro _
-      refine mkR_peel _ msgKeysToVal rfl (fun mk => ?_)
-      rw [finishAuthRecvMkSlotsPrim_eq_map, finishAuthRecvMkC_eval (S := S) (K := K) (msgv := msgv)
-        (prepv := prepv) (drKeyv := drKeyv) (rk1v := rk1v) (ck1_1v := ck) (rcv := rcv)
-        (cachev := hst.mkSaltCache) (mk := mk) (hmsg := by simpa using hmsg)
-        (hprep := by simpa using hprep) (hdr := rfl) (hrk := rfl) (hck := rfl) (hrc := rfl)
-        (hc := rfl) (hmk := rfl) (hB := hB)]
-      simp only [map_bind, bind_map_left, map_pure, mkPreToVal, mkCoreToVal]
-      rfl
-  · intro _
-    apply mkR_ite _ Iff.rfl
-    · intro _
-      refine mkR_peelS _ rfl (fun ck => ?_)
-      refine mkR_peel _ msgKeysToVal rfl (fun mk => ?_)
-      rw [finishAuthRecvMkSlotsPrim_eq_map, finishAuthRecvMkC_eval (S := S) (K := K) (msgv := msgv)
-        (prepv := prepv) (drKeyv := drKeyv) (rk1v := rk1v) (ck1_1v := ck) (rcv := rcv)
-        (cachev := hst.mkSaltCache) (mk := mk) (hmsg := by simpa using hmsg)
-        (hprep := by simpa using hprep) (hdr := rfl) (hrk := rfl) (hck := rfl) (hrc := rfl)
-        (hc := rfl) (hmk := rfl) (hB := hB)]
-      simp only [map_bind, bind_map_left, map_pure, mkPreToVal, mkCoreToVal]
-      rfl
-    · intro _
-      refine mkR_peelS _ rfl (fun seed => ?_)
-      refine mkR_peelS _ rfl (fun ck => ?_)
-      refine mkR_peel _ msgKeysToVal rfl (fun mk => ?_)
-      rw [finishAuthRecvMkSlotsPrim_eq_map, finishAuthRecvMkC_eval (S := S) (K := K) (msgv := msgv)
-        (prepv := prepv) (drKeyv := drKeyv) (rk1v := rk1v) (ck1_1v := ck) (rcv := rcv)
-        (cachev := hst.mkSaltCache) (mk := mk) (hmsg := by simpa using hmsg)
-        (hprep := by simpa using hprep) (hdr := rfl) (hrk := rfl) (hck := rfl) (hrc := rfl)
-        (hc := rfl) (hmk := rfl) (hB := hB)]
-      simp only [map_bind, bind_map_left, map_pure, mkPreToVal, mkCoreToVal]
-      rfl
+    Ext.step_wk, Ext.refl_wk, Env.get_succ, Env.get_zero, hcore, hdr, hrk, hsa, hrs, hrc,
+    mkCoreToVal, authHybridStateFixedToVal, authHybridStateFixedWithSlotsToVal, natEq_eval, natLt_expr_eval]
+  rw [show List.map (fun x => ((sessionIdToVal x.1.1, x.1.2), x.2.1, msgKeysToVal x.2.2)) hst.mkSaltCache =
+    mkCacheToVal hst.mkSaltCache from rfl]
+  refine mkR_ite _ Iff.rfl (fun _ => mkR_peelS _ rfl fun ck => mkR_ite _ Iff.rfl
+    (fun _ => mkR_pure _ (by simp only [mkPreToVal, MkCont.toVal, hmsg, hprep, Option.map_none]))
+    (fun _ => mkR_peel _ msgKeysToVal rfl fun mk => ?_))
+    (fun _ => mkR_ite _ Iff.rfl
+      (fun _ => mkR_peelS _ rfl fun ck => mkR_peel _ msgKeysToVal rfl fun mk => ?_)
+      (fun _ => mkR_peelS _ rfl fun seed => mkR_peelS _ rfl fun ck => mkR_peel _ msgKeysToVal rfl fun mk => ?_))
+  all_goals
+    rw [finishAuthRecvMkSlotsPrim_eq_map, finishAuthRecvMkC_eval (S := S) (K := K) (msgv := msgv)
+      (prepv := prepv) (drKeyv := drKeyv) (rk1v := rk1v) (ck1_1v := ck) (rcv := rcv)
+      (cachev := hst.mkSaltCache) (mk := mk) (hmsg := by simpa using hmsg) (hprep := by simpa using hprep)
+      (hdr := rfl) (hrk := rfl) (hck := rfl) (hrc := rfl) (hc := rfl) (hmk := rfl) (hB := hB)]
+    simp only [map_bind, bind_map_left, map_pure, mkPreToVal, mkCoreToVal]
+    rfl
 
 section Proj
-
 variable {S : Setup}
-
-@[simp] theorem mkR_par_k (p : PreparedAuthRecvPrim S) :
-    (preparedAuthRecvToVal p).1 = principalEntryToVal p.kEntry := rfl
-@[simp] theorem mkR_par_sec (p : PreparedAuthRecvPrim S) :
-    (preparedAuthRecvToVal p).2.2.2.1 = p.secrets := rfl
-@[simp] theorem mkR_par_dh (p : PreparedAuthRecvPrim S) :
-    (preparedAuthRecvToVal p).2.2.2.2.1 = p.dhRatchet := rfl
+@[simp] theorem mkR_par_k (p : PreparedAuthRecvPrim S) : (preparedAuthRecvToVal p).1 = principalEntryToVal p.kEntry :=
+  rfl
+@[simp] theorem mkR_par_sec (p : PreparedAuthRecvPrim S) : (preparedAuthRecvToVal p).2.2.2.1 = p.secrets := rfl
+@[simp] theorem mkR_par_dh (p : PreparedAuthRecvPrim S) : (preparedAuthRecvToVal p).2.2.2.2.1 = p.dhRatchet := rfl
 @[simp] theorem mkR_par_unc (p : PreparedAuthRecvPrim S) :
-    (preparedAuthRecvToVal p).2.2.2.2.2.1 = p.isUncorruptedHonestSender := rfl
+    (preparedAuthRecvToVal p).2.2.2.2.2.1 = p.isUncorruptedHonestSender :=
+  rfl
 @[simp] theorem mkR_par_ms (p : PreparedAuthRecvPrim S) :
-    (preparedAuthRecvToVal p).2.2.2.2.2.2.1 = p.matchedSess?.map idealAuthSessionToVal := rfl
-@[simp] theorem mkR_par_se (p : PreparedAuthRecvPrim S) :
-    (preparedAuthRecvToVal p).2.2.2.2.2.2.2.1 = p.sameEph := rfl
+    (preparedAuthRecvToVal p).2.2.2.2.2.2.1 = p.matchedSess?.map idealAuthSessionToVal :=
+  rfl
+@[simp] theorem mkR_par_se (p : PreparedAuthRecvPrim S) : (preparedAuthRecvToVal p).2.2.2.2.2.2.2.1 = p.sameEph := rfl
 @[simp] theorem mkR_par_hd (p : PreparedAuthRecvPrim S) :
-    (preparedAuthRecvToVal p).2.2.2.2.2.2.2.2.1 = authHybridStateToVal p.hstDec := rfl
+    (preparedAuthRecvToVal p).2.2.2.2.2.2.2.2.1 = authHybridStateToVal p.hstDec :=
+  rfl
 @[simp] theorem mkR_par_ft (p : PreparedAuthRecvPrim S) :
-    (preparedAuthRecvToVal p).2.2.2.2.2.2.2.2.2 = recvFinishTagToVal p.finishTag := rfl
+    (preparedAuthRecvToVal p).2.2.2.2.2.2.2.2.2 = recvFinishTagToVal p.finishTag :=
+  rfl
 @[simp] theorem mkR_pe_ik (e : PrincipalEntry) : (principalEntryToVal e).2.1 = e.ikAPk := rfl
-@[simp] theorem mkR_ahs_base (h : AuthHybridState S) :
-    (authHybridStateToVal h).1 = authStateToVal h.base := rfl
+@[simp] theorem mkR_ahs_base (h : AuthHybridState S) : (authHybridStateToVal h).1 = authStateToVal h.base := rfl
 @[simp] theorem mkR_dr_root (d : DRKey) : (drKeyToVal d).1 = d.rootKey := rfl
 @[simp] theorem mkR_dr_pqr (d : DRKey) : (drKeyToVal d).2.2 = d.pqrKey := rfl
-@[simp] theorem mkR_ias_sid (s : IdealAuthSession S) :
-    (idealAuthSessionToVal s).1 = sessionIdToVal s.sid := rfl
-@[simp] theorem mkR_ias_salt (s : IdealAuthSession S) :
-    (idealAuthSessionToVal s).2.2.2.2.2.2.2.2.2.1 = s.spqrSalt? := rfl
+@[simp] theorem mkR_ias_sid (s : IdealAuthSession S) : (idealAuthSessionToVal s).1 = sessionIdToVal s.sid := rfl
+@[simp] theorem mkR_ias_salt (s : IdealAuthSession S) : (idealAuthSessionToVal s).2.2.2.2.2.2.2.2.2.1 = s.spqrSalt? :=
+  rfl
 @[simp] theorem mkR_ias_dr (s : IdealAuthSession S) :
-    (idealAuthSessionToVal s).2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 = drKeyToVal s.drKey := rfl
+    (idealAuthSessionToVal s).2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 = drKeyToVal s.drKey :=
+  rfl
 @[simp] theorem mkR_ias_rk1 (s : IdealAuthSession S) :
-    (idealAuthSessionToVal s).2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 = s.rk1 := rfl
+    (idealAuthSessionToVal s).2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 = s.rk1 :=
+  rfl
 @[simp] theorem mkR_ias_seed (s : IdealAuthSession S) :
-    (idealAuthSessionToVal s).2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 = s.mkSeed := rfl
+    (idealAuthSessionToVal s).2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 = s.mkSeed :=
+  rfl
 @[simp] theorem mkR_ias_ck (s : IdealAuthSession S) :
-    (idealAuthSessionToVal s).2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 = s.ck1_1 := rfl
+    (idealAuthSessionToVal s).2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 = s.ck1_1 :=
+  rfl
 @[simp] theorem mkR_ias_mk (s : IdealAuthSession S) :
-    (idealAuthSessionToVal s).2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2 =
-      msgKeysToVal s.deriveMessageKeys := rfl
+    (idealAuthSessionToVal s).2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2 = msgKeysToVal s.deriveMessageKeys :=
+  rfl
 
 theorem mkR_sidx {Γ : List PT} (e : Expr pqxdhOps Γ sessionIdTy) (env : Env Γ) (s : SessionId S)
-    (h : e.eval env = sessionIdToVal s) :
-    (sessionSlotIndexE S e).eval env = sessionSlotIndex s :=
+    (h : e.eval env = sessionIdToVal s) : (sessionSlotIndexE S e).eval env = sessionSlotIndex s :=
   sessionSlotIndexE_eval e env s h
 
 private theorem lookupSendSlotOrZeroE_eval {Γ : List PT}
     (ss : Expr pqxdhOps Γ authSlotStateTy) (sid : Expr pqxdhOps Γ sessionIdTy)
     (env : Env Γ) (ssv : AuthSlotState) (s : SessionId S)
-    (hss : ss.eval env = authSlotStateToVal ssv)
-    (hsid : sid.eval env = sessionIdToVal s) :
+    (hss : ss.eval env = authSlotStateToVal ssv) (hsid : sid.eval env = sessionIdToVal s) :
     (lookupSendSlotOrZeroE ss sid).eval env = ssv.lookupSendOrZero s := by
   simp only [lookupSendSlotOrZeroE, lookupSendSlotE, eCaseOpt, eLet2, eLet, eCaseSum,
-    assSendOpk, assSendNoOpk, v, Expr.eval, Ext.step_wk, Ext.refl_wk,
-    Env.get_succ, Env.get_zero, hss, hsid, authSlotStateToVal,
-    AuthSlotState.lookupSendOrZero, AuthSlotState.lookupSend]
+    assSendOpk, assSendNoOpk, v, Expr.eval, Ext.step_wk, Ext.refl_wk, Env.get_succ, Env.get_zero,
+    hss, hsid, authSlotStateToVal, AuthSlotState.lookupSendOrZero, AuthSlotState.lookupSend]
   cases s with
   | sendOPK u i =>
     simp only [sessionIdToVal, sidV]
@@ -273,25 +236,21 @@ private theorem lookupSendSlotOrZeroE_eval {Γ : List PT}
   | sendNoOPK u i =>
     simp only [sessionIdToVal, sidV]
     cases ssv.sendNoOpkTbl u.1 i.1 <;> rfl
-  | recvOPK _ _ _ => rfl
-  | recvNoOPK _ _ _ => rfl
+  | recvOPK _ _ _ | recvNoOPK _ _ _ => rfl
 
 private theorem allocRecvSlotE_eval {Γ : List PT}
     (ss : Expr pqxdhOps Γ authSlotStateTy) (rc : Expr pqxdhOps Γ .nat)
     (env : Env Γ) (ssv : AuthSlotState) (rcv : Nat)
-    (hss : ss.eval env = authSlotStateToVal ssv)
-    (hrc : rc.eval env = rcv) :
-    (allocRecvSlotE ss rc).eval env =
-      Prod.map id authSlotStateToVal (ssv.allocRecv rcv) := by
-  simp only [allocRecvSlotE, eLet2, eLet, eCaseOpt, assRecv, assNext, assSendOpk,
-    assSendNoOpk, assMk, v, Expr.eval, Ext.step_wk, Ext.refl_wk,
-    Env.get_succ, Env.get_zero, hss, hrc, authSlotStateToVal, AuthSlotState.allocRecv]
+    (hss : ss.eval env = authSlotStateToVal ssv) (hrc : rc.eval env = rcv) :
+    (allocRecvSlotE ss rc).eval env = Prod.map id authSlotStateToVal (ssv.allocRecv rcv) := by
+  simp only [allocRecvSlotE, eLet2, eLet, eCaseOpt, assRecv, assNext, assSendOpk, assSendNoOpk, assMk,
+    v, Expr.eval, Ext.step_wk, Ext.refl_wk, Env.get_succ, Env.get_zero, hss, hrc, authSlotStateToVal,
+      AuthSlotState.allocRecv]
   cases ssv.recvTbl rcv <;> rfl
 
 theorem mkR_find (K : Nat) (cache : AuthMkSaltCache S)
     (L : List ((sessionIdTy.denote × Option Bytes) × Nat × msgKeysTy.denote))
-    (hL : L = mkCacheToVal cache) (hK : cache.length ≤ K)
-    (sid : SessionId S) (salt : Option Bytes)
+    (hL : L = mkCacheToVal cache) (hK : cache.length ≤ K) (sid : SessionId S) (salt : Option Bytes)
     (p : ((sessionIdTy.denote × Option Bytes) × Nat × msgKeysTy.denote) → Bool)
     (hp : ∀ (s' : SessionId S) (o : Option Bytes) (rc : Nat) (mk : MessageKeys),
       p ((sessionIdToVal s', o), (rc, msgKeysToVal mk)) = mkSaltKeyMatch (s', o) sid salt) :
@@ -344,6 +303,20 @@ macro "mkr_tag0" : tactic => `(tactic| (
   simp only [map_bind, bind_map_left, map_pure]
   rfl))
 
+set_option hygiene false in
+local macro "mkr_unmatched_sp" : tactic => `(tactic| (
+  rw [bindV_eval, queryPrim_eval]
+  simp only [evalPrimQ, evalPrimOp, Expr.eval, Env.get_succ, Env.get_zero, iasDrKey, mkR_ias_dr,
+    mkR_dr_pqr, pkmPqRatchetMsg, preKeyMsgToVal, preKeyMsgV]
+  refine mkR_peelS _ rfl fun sp? => ?_; rw [caseOptV_eval]
+  rcases sp? with _ | ⟨pqrSt, salt?⟩
+  · dsimp only [v, Expr.eval, Ext.refl_wk, Env.get_zero]; mkr_simp []; mkr_tag0
+  · dsimp only [v, Expr.eval, Ext.refl_wk, Env.get_zero]
+    rw [letV_eval_eq _ _ _ (Prod.map id authSlotStateToVal (hst.slots.allocRecv hst.recvCount))
+        (allocRecvSlotE_eval _ _ _ hst.slots hst.recvCount rfl rfl),
+      letV_eval_eq _ _ _ (mkCoreToVal secb idx sc { hst with slots := (hst.slots.allocRecv hst.recvCount).2 }) rfl]
+    mkr_unm { hst with slots := (hst.slots.allocRecv hst.recvCount).2 }))
+
 theorem authMkRecvPreB_eval_gen (opk : Bool) (core : Var Γ₁ prfMkCoreTy) (x : Var Γ₂ recvQTy)
     [h₁ : Ext Γ₁ Δ] [h₂ : Ext Γ₂ Δ] (env : Env Δ)
     (secb : Bool) (idx : Nat) (sc : Bool) (hst : AuthHybridStateFixed S) (msg : PreKeyMsg)
@@ -360,20 +333,17 @@ theorem authMkRecvPreB_eval_gen (opk : Bool) (core : Var Γ₁ prfMkCoreTy) (x :
     (authMkRecvPreB S K opk core x).eval env =
       mkPreToVal secb idx sc <$> (P >>= fun prep? => mkRecvPre S idx msg prep? hst sc) := by
   unfold authMkRecvPreB
-  rw [letV_eval_eq _ _ _ secb (by simp [v, Expr.eval, hcore, mkCoreToVal])]
-  rw [letV_eval_eq _ _ _ idx (by simp [v, Expr.eval, Ext.step_wk, hcore, mkCoreToVal])]
-  rw [letV_eval_eq _ _ _ sc (by simp [v, Expr.eval, Ext.step_wk, hcore, mkCoreToVal])]
-  rw [letV_eval_eq _ _ _ (authHybridStateFixedToVal hst)
-    (by simp [v, Expr.eval, Ext.step_wk, hcore, mkCoreToVal])]
-  rw [letV_eval_eq _ _ _ (authSlotStateToVal hst.slots) rfl]
-  rw [letV_eval_eq _ _ _ (authHybridStateToVal hst.toAuthHybridState) rfl]
-  rw [letV_eval_eq _ _ _ hst.recvCount rfl]
-  rw [letV_eval_eq _ _ _ (mkCacheToVal hst.mkSaltCache) rfl]
-  rw [letV_eval_eq _ _ _ (preKeyMsgToVal msg) (by simp [v, Expr.eval, Ext.step_wk, hxm])]
-  rw [letV_eval_eq _ _ _ (hst.recvCount + 1) rfl]
-  rw [bindV_eval]
-  refine mkR_peelL _ (Option.map preparedAuthRecvToVal) hPL
-    (hPeval _ _ _ rfl (by simp [Ext.step_wk])) (fun prep? hprepB => ?_)
+  rw [letV_eval_eq _ _ _ secb (by simp [v, Expr.eval, hcore, mkCoreToVal]),
+    letV_eval_eq _ _ _ idx (by simp [v, Expr.eval, Ext.step_wk, hcore, mkCoreToVal]),
+    letV_eval_eq _ _ _ sc (by simp [v, Expr.eval, Ext.step_wk, hcore, mkCoreToVal]),
+    letV_eval_eq _ _ _ (authHybridStateFixedToVal hst) (by simp [v, Expr.eval, Ext.step_wk, hcore, mkCoreToVal]),
+    letV_eval_eq _ _ _ (authSlotStateToVal hst.slots) rfl,
+    letV_eval_eq _ _ _ (authHybridStateToVal hst.toAuthHybridState) rfl,
+    letV_eval_eq _ _ _ hst.recvCount rfl, letV_eval_eq _ _ _ (mkCacheToVal hst.mkSaltCache) rfl,
+    letV_eval_eq _ _ _ (preKeyMsgToVal msg) (by simp [v, Expr.eval, Ext.step_wk, hxm]),
+    letV_eval_eq _ _ _ (hst.recvCount + 1) rfl, bindV_eval]
+  refine mkR_peelL _ (Option.map preparedAuthRecvToVal) hPL (hPeval _ _ _ rfl (by simp [Ext.step_wk]))
+    fun prep? hprepB => ?_
   rcases prep? with _ | prepv
   · rw [caseOptV_eval]
     mkr_simp [mkRecvPre, map_pure, mkPreToVal, mkCoreToVal, authHybridStateFixedToVal,
@@ -381,186 +351,118 @@ theorem authMkRecvPreB_eval_gen (opk : Bool) (core : Var Γ₁ prfMkCoreTy) (x :
   · have hPB := hprepB prepv rfl
     rw [caseOptV_eval]
     dsimp only [Option.map, v, Expr.eval, Ext.refl_wk, Env.get_zero]
-    rw [letV_eval_eq _ _ _ (authStateToVal prepv.hstDec.base) rfl]
-    rw [letV_eval_eq _ _ _ (recvFinishTagToVal prepv.finishTag) rfl]
-    rw [letV_eval_eq _ _ _ (prepv.matchedSess?.isSome || prepv.isUncorruptedHonestSender)
-      (by simp [boolOr_eval, isSomeE_eval, parMatchedSess?, parIsUncorrSender, Expr.eval,
-        Option.isSome_map])]
-    rw [Comp.eval]
+    rw [letV_eval_eq _ _ _ (authStateToVal prepv.hstDec.base) rfl,
+      letV_eval_eq _ _ _ (recvFinishTagToVal prepv.finishTag) rfl,
+      letV_eval_eq _ _ _ (prepv.matchedSess?.isSome || prepv.isUncorruptedHonestSender)
+        (by simp [boolOr_eval, isSomeE_eval, parMatchedSess?, parIsUncorrSender, Expr.eval, Option.isSome_map]),
+      Comp.eval]
     dsimp only [v, Expr.eval, Ext.refl_wk, Env.get_zero]
     unfold mkRecvPre
     dsimp only
     rcases hm : prepv.matchedSess? with _ | sess
-    · cases hu : prepv.isUncorruptedHonestSender
-      ·
-        simp only [Option.isSome_none, Bool.false_or, Bool.false_eq_true, ↓reduceIte]
+    · cases prepv.isUncorruptedHonestSender
+      · simp only [Option.isSome_none, Bool.false_or, Bool.false_eq_true, ↓reduceIte]
         mkr_simp [hxm]
-        rw [hkdfRoC_eval (S := S) (K := K) (s := prepv.hstDec.base) (hst := rfl)
-          (hRo := hPB.roCache_le)]
-        refine mkR_peel _ (Prod.map drKeyToVal (List.map (Prod.map id drKeyToVal))) rfl
-          (fun ⟨dk, roC'⟩ => ?_)
-        rw [rootRoC_eval (S := S) (K := K) (s := prepv.hstDec.base) (hst := rfl)
-          (hRoot := hPB.rootRoCache_le)]
+        rw [hkdfRoC_eval (S := S) (K := K) (s := prepv.hstDec.base) (hst := rfl) (hRo := hPB.roCache_le)]
+        refine mkR_peel _ (Prod.map drKeyToVal (List.map (Prod.map id drKeyToVal))) rfl fun ⟨dk, roC'⟩ => ?_
+        rw [rootRoC_eval (S := S) (K := K) (s := prepv.hstDec.base) (hst := rfl) (hRoot := hPB.rootRoCache_le)]
         mkr_simp [hxm, Prod.map, id_eq]
-        refine mkR_peelS _ rfl (fun ⟨⟨rk1, ck0⟩, rootC'⟩ => ?_)
-        refine mkR_peelS _ rfl (fun seed => ?_)
-        refine mkR_peelS _ rfl (fun ck1 => ?_)
-        refine mkR_peelS _ rfl (fun sp? => ?_)
-        rcases sp? with _ | ⟨pqrSt, salt?⟩
-        · rw [recvFinishTagRunC_eval (S := S) (K := K) (tagv := prepv.finishTag) (resv? := none)
-            (htag := rfl) (hres := rfl) (hOpk := hPB.tag_bounded.opkEntries_le)
-            (hPrin := hPB.tag_bounded.principals_le)]
+        refine mkR_peelS _ rfl fun ⟨⟨rk1, ck0⟩, rootC'⟩ => mkR_peelS _ rfl fun _ => mkR_peelS _ rfl fun ck1 =>
+          mkR_peelS _ rfl fun sp? => ?_
+        rcases sp? with _ | ⟨_, _⟩
+        · rw [recvFinishTagRunC_eval (S := S) (K := K) (tagv := prepv.finishTag) (resv? := none) (htag := rfl)
+            (hres := rfl)
+            (hOpk := hPB.tag_bounded.opkEntries_le) (hPrin := hPB.tag_bounded.principals_le)]
           simp only [map_bind, bind_map_left, map_pure]
           rfl
-        · simp only []
-          refine mkR_peel _ msgKeysToVal rfl (fun mk => ?_)
-          refine mkR_peelS _ rfl (fun pt? => ?_)
+        · refine mkR_peel _ msgKeysToVal rfl fun _ => mkR_peelS _ rfl fun pt? => ?_
           rw [recvFinishTagRunC_eval (S := S) (K := K) (tagv := prepv.finishTag)
-            (resv? := pt?.map (fun pt => (dk, rk1, ck1, pt, roC', rootC')))
-            (htag := rfl) (hres := by cases pt? <;> rfl) (hOpk := hPB.tag_bounded.opkEntries_le)
-            (hPrin := hPB.tag_bounded.principals_le)
-            (hSentO := fun _ => hPB.tag_bounded.sentOPKEvents_le)
-            (hSentN := fun _ => hPB.tag_bounded.sentNoOPKEvents_le)]
+            (resv? := pt?.map fun pt => (dk, rk1, ck1, pt, roC', rootC')) (htag := rfl) (hres := by cases pt? <;> rfl)
+            (hOpk := hPB.tag_bounded.opkEntries_le) (hPrin := hPB.tag_bounded.principals_le)
+            (hSentO := fun _ => hPB.tag_bounded.sentOPKEvents_le) (hSentN := fun _ =>
+              hPB.tag_bounded.sentNoOPKEvents_le)]
           simp only [map_bind, bind_map_left, map_pure]
           rfl
-      ·
-        simp only [Option.isSome_none, Bool.false_or, ↓reduceIte]
+      · simp only [Option.isSome_none, Bool.false_or, ↓reduceIte]
         rw [caseOptV_eval]
-        simp only [Expr.eval, Ext.step_wk, Ext.refl_wk, Env.get_succ, Env.get_zero,
-          mkR_par_ms, hm, Option.map_none]
+        simp only [Expr.eval, Ext.step_wk, Ext.refl_wk, Env.get_succ, Env.get_zero, mkR_par_ms, hm, Option.map_none]
         rw [bindV_eval, samplePrim_drKey96_eval]
-        refine mkR_peel _ drKeyToVal rfl (fun dk => ?_)
+        refine mkR_peel _ drKeyToVal rfl fun _ => ?_
         rw [bindV_eval, samplePrim_bytes32_eval]
-        refine mkR_peelS _ rfl (fun rk1 => ?_)
-        rw [bindV_eval, queryPrim_eval]
-        simp only [evalPrimQ, evalPrimOp, Expr.eval,
-          Env.get_succ, Env.get_zero, mkR_dr_pqr, pkmPqRatchetMsg, preKeyMsgToVal, preKeyMsgV]
-        refine mkR_peelS _ rfl (fun sp? => ?_)
-        rw [caseOptV_eval]
-        rcases sp? with _ | ⟨pqrSt, salt?⟩
-        · dsimp only [v, Expr.eval, Ext.refl_wk, Env.get_zero]
-          mkr_simp []
-          mkr_tag0
-        · dsimp only [v, Expr.eval, Ext.refl_wk, Env.get_zero]
-          rw [letV_eval_eq _ _ _ (Prod.map id authSlotStateToVal (hst.slots.allocRecv hst.recvCount))
-            (allocRecvSlotE_eval _ _ _ hst.slots hst.recvCount rfl rfl)]
-          rw [letV_eval_eq _ _ _
-            (mkCoreToVal secb idx sc { hst with slots := (hst.slots.allocRecv hst.recvCount).2 })
-            rfl]
-          mkr_unm { hst with slots := (hst.slots.allocRecv hst.recvCount).2 }
+        refine mkR_peelS _ rfl fun _ => ?_
+        mkr_unmatched_sp
     · simp only [Option.isSome_some, Bool.true_or, ↓reduceIte]
       rw [caseOptV_eval]
-      simp only [Expr.eval, Ext.step_wk, Ext.refl_wk, Env.get_succ, Env.get_zero,
-        mkR_par_ms, hm, Option.map_some]
+      simp only [Expr.eval, Ext.step_wk, Ext.refl_wk, Env.get_succ, Env.get_zero, mkR_par_ms, hm, Option.map_some]
       rw [Comp.eval]
       simp only [Expr.eval, Env.get_succ, Env.get_zero, mkR_par_se]
       by_cases he : prepv.sameEph = true
-      ·
-        simp only [he, ↓reduceIte]
+      · simp only [he, ↓reduceIte]
         rw [bindV_eval, queryPrim_eval]
-        simp only [evalPrimQ, evalPrimOp, Expr.eval,
-          Env.get_succ, Env.get_zero, iasDrKey, mkR_ias_dr, mkR_dr_pqr,
+        simp only [evalPrimQ, evalPrimOp, Expr.eval, Env.get_succ, Env.get_zero, iasDrKey, mkR_ias_dr, mkR_dr_pqr,
           pkmPqRatchetMsg, preKeyMsgToVal, preKeyMsgV]
-        refine mkR_peelS _ rfl (fun sp? => ?_)
+        refine mkR_peelS _ rfl fun sp? => ?_
         rw [caseOptV_eval]
-        rcases sp? with _ | ⟨pqrSt, salt?⟩
+        rcases sp? with _ | ⟨_, salt?⟩
         · dsimp only [v, Expr.eval, Ext.refl_wk, Env.get_zero]
           mkr_simp []
           mkr_tag0
         · dsimp only [v, Expr.eval, Ext.refl_wk, Env.get_zero]
-          rw [letV_eval_eq _ _ _ salt? rfl]
-          rw [letV_eval_eq _ _ _ (hst.slots.lookupSendOrZero sess.sid)
-            (lookupSendSlotOrZeroE_eval _ _ _ hst.slots sess.sid rfl
-              (by simp [iasSid, Expr.eval, Env.get_succ, Env.get_zero]))]
+          rw [letV_eval_eq _ _ _ salt? rfl,
+            letV_eval_eq _ _ _ (hst.slots.lookupSendOrZero sess.sid)
+              (lookupSendSlotOrZeroE_eval _ _ _ hst.slots sess.sid rfl (by
+                simp [iasSid, Expr.eval, Env.get_succ, Env.get_zero]))]
           mkr_simp [bind_assoc, pure_bind]
           unfold mkMatchedSameEphSlotsPre
           dsimp only
           simp only [eFind, Expr.eval, Env.get_succ, Env.get_zero]
-          rw [mkR_find K hst.mkSaltCache _ rfl hB.mkSaltCache_le sess.sid salt?]
-          rotate_left
-          · intro s' o rc mk
-            simp only [Expr.eval, Env.get_succ, Env.get_zero, sameSaltKeyE_eval, mkSaltKeyMatch]
-            rw [sidEq_eval _ _ _ s' sess.sid rfl rfl]
+          rw [mkR_find K hst.mkSaltCache _ rfl hB.mkSaltCache_le sess.sid salt? _
+            (fun s' o rc mk => by
+              simp only [Expr.eval, Env.get_succ, Env.get_zero, sameSaltKeyE_eval, mkSaltKeyMatch]
+              rw [sidEq_eval _ _ _ s' sess.sid rfl rfl])]
           generalize List.find? _ hst.mkSaltCache = r
-          apply mkR_ite _ Iff.rfl
-          · intro _
-            apply mkR_ite _ Iff.rfl
-            · intro _
-              mkr_fin
-            · intro _
-              rcases r with _ | ⟨⟨s', o⟩, rc, mk⟩
+          refine mkR_ite _ Iff.rfl
+            (fun _ => mkR_ite _ Iff.rfl (fun _ => by mkr_fin) (fun _ => by
+              rcases r with _ | ⟨⟨_, _⟩, _, _⟩
               · exact mkR_pure _ rfl
-              · simp only [Option.map_some]
-                mkr_fin
-          · intro _
-            apply mkR_ite _ Iff.rfl
-            · intro _
-              apply mkR_ite _ Iff.rfl
-              · intro _
-                mkr_fin
-              · intro _
-                rcases r with _ | ⟨⟨s', o⟩, rc, mk⟩
-                · simp only [Option.map_none]
-                  refine mkR_peel _ msgKeysToVal rfl (fun mk => ?_)
-                  mkr_fin
-                · simp only [Option.map_some]
-                  mkr_fin
-            · intro _
-              refine mkR_peel _ msgKeysToVal rfl (fun mk => ?_)
-              mkr_fin
-      ·
-        simp only [he, Bool.false_eq_true, ↓reduceIte]
+              · simp only [Option.map_some]; mkr_fin))
+            (fun _ => mkR_ite _ Iff.rfl
+              (fun _ => mkR_ite _ Iff.rfl (fun _ => by mkr_fin)
+                (fun _ => by
+                  rcases r with _ | ⟨⟨_, _⟩, _, _⟩
+                  · simp only [Option.map_none]
+                    refine mkR_peel _ msgKeysToVal rfl fun _ => by mkr_fin
+                  · simp only [Option.map_some]; mkr_fin))
+              (fun _ => mkR_peel _ msgKeysToVal rfl fun _ => by mkr_fin))
+      · simp only [he, Bool.false_eq_true, ↓reduceIte]
         rw [bindV_eval, samplePrim_bytes32_eval]
-        refine mkR_peelS _ rfl (fun rk1 => ?_)
-        rw [bindV_eval, queryPrim_eval]
-        simp only [evalPrimQ, evalPrimOp, Expr.eval,
-          Env.get_succ, Env.get_zero, iasDrKey, mkR_ias_dr, mkR_dr_pqr,
-          pkmPqRatchetMsg, preKeyMsgToVal, preKeyMsgV]
-        refine mkR_peelS _ rfl (fun sp? => ?_)
-        rw [caseOptV_eval]
-        rcases sp? with _ | ⟨pqrSt, salt?⟩
-        · dsimp only [v, Expr.eval, Ext.refl_wk, Env.get_zero]
-          mkr_simp []
-          mkr_tag0
-        · dsimp only [v, Expr.eval, Ext.refl_wk, Env.get_zero]
-          rw [letV_eval_eq _ _ _ (Prod.map id authSlotStateToVal (hst.slots.allocRecv hst.recvCount))
-            (allocRecvSlotE_eval _ _ _ hst.slots hst.recvCount rfl rfl)]
-          rw [letV_eval_eq _ _ _
-            (mkCoreToVal secb idx sc { hst with slots := (hst.slots.allocRecv hst.recvCount).2 })
-            rfl]
-          mkr_unm { hst with slots := (hst.slots.allocRecv hst.recvCount).2 }
+        refine mkR_peelS _ rfl fun _ => ?_
+        mkr_unmatched_sp
 
 theorem authMkRecvPreB_eval_opk (core : Var Γ₁ prfMkCoreTy) (x : Var Γ₂ recvQTy)
     [h₁ : Ext Γ₁ Δ] [h₂ : Ext Γ₂ Δ] (env : Env Δ)
     (secb : Bool) (idx : Nat) (sc : Bool) (hst : AuthHybridStateFixed S)
     (k : Fin S.N_id) (j : Fin S.N_recv) (o : Fin S.N_opk) (msg : PreKeyMsg)
     (hcore : Env.get env (h₁.wk core) = mkCoreToVal secb idx sc hst)
-    (hx : Env.get env (h₂.wk x) = (k.val, (j.val, (o.val, preKeyMsgToVal msg))))
-    (hB : AuthListsBounded K hst) :
-    (authMkRecvPreB S K true core x).eval env =
-      mkPreToVal secb idx sc <$> mkPre S idx (.recvOPK k j o msg) hst sc := by
-  refine authMkRecvPreB_eval_gen S K true core x env secb idx sc hst msg _ hcore
-    (by rw [hx]) ?_
+    (hx : Env.get env (h₂.wk x) = (k.val, (j.val, (o.val, preKeyMsgToVal msg)))) (hB : AuthListsBounded K hst) :
+    (authMkRecvPreB S K true core x).eval env = mkPreToVal secb idx sc <$> mkPre S idx (.recvOPK k j o msg) hst sc :=
+  authMkRecvPreB_eval_gen S K true core x env secb idx sc hst msg _ hcore (by rw [hx])
+    (fun hv xv _ _ env' hhv hxv =>
+      prepareAuthHybridRecvOPKC_eval S K hv xv env' _ k j o msg hhv (hxv.trans hx) hB.toAuthHybridListsBounded)
     (prepareAuthHybridRecvOPKPrim_bounded k j o msg _ hB.toAuthHybridListsBounded) hB
-  intro _ _ _ hv xv _ _ env' hhv hxv
-  exact prepareAuthHybridRecvOPKC_eval S K hv xv env' _ k j o msg hhv (hxv.trans hx)
-    hB.toAuthHybridListsBounded
 
 theorem authMkRecvPreB_eval_noopk (core : Var Γ₁ prfMkCoreTy) (x : Var Γ₂ recvQTy)
     [h₁ : Ext Γ₁ Δ] [h₂ : Ext Γ₂ Δ] (env : Env Δ)
     (secb : Bool) (idx : Nat) (sc : Bool) (hst : AuthHybridStateFixed S)
     (k : Fin S.N_id) (j : Fin S.N_recv) (l : Fin S.N_no_opk) (msg : PreKeyMsg)
     (hcore : Env.get env (h₁.wk core) = mkCoreToVal secb idx sc hst)
-    (hx : Env.get env (h₂.wk x) = (k.val, (j.val, (l.val, preKeyMsgToVal msg))))
-    (hB : AuthListsBounded K hst) :
-    (authMkRecvPreB S K false core x).eval env =
-      mkPreToVal secb idx sc <$> mkPre S idx (.recvNoOPK k j l msg) hst sc := by
-  refine authMkRecvPreB_eval_gen S K false core x env secb idx sc hst msg _ hcore
-    (by rw [hx]) ?_
+    (hx : Env.get env (h₂.wk x) = (k.val, (j.val, (l.val, preKeyMsgToVal msg)))) (hB : AuthListsBounded K hst) :
+    (authMkRecvPreB S K false core x).eval env = mkPreToVal secb idx sc <$>
+      mkPre S idx (.recvNoOPK k j l msg) hst sc :=
+  authMkRecvPreB_eval_gen S K false core x env secb idx sc hst msg _ hcore (by rw [hx])
+    (fun hv xv _ _ env' hhv hxv =>
+      prepareAuthHybridRecvNoOPKC_eval S K hv xv env' _ k j l msg hhv (hxv.trans hx) hB.toAuthHybridListsBounded)
     (prepareAuthHybridRecvNoOPKPrim_bounded k j l msg _ hB.toAuthHybridListsBounded) hB
-  intro _ _ _ hv xv _ _ env' hhv hxv
-  exact prepareAuthHybridRecvNoOPKC_eval S K hv xv env' _ k j l msg hhv (hxv.trans hx)
-    hB.toAuthHybridListsBounded
 
 end Iface
 

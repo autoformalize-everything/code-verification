@@ -43,22 +43,6 @@ open CryptoVerification.SpqrV1Sync.Codec (decodeState_spqrDeps_encodeState_pb)
 
 /-! ## Valid SPQR State Predicate (`ValidState`) -/
 
-/-- A `ChainParamsPB` has valid out-of-order key limit (`≤ 2000`, matching `ChainParams.default`). -/
-@[expose] def ValidChainParams (p : ChainParamsPB) : Prop :=
-  p.maxOooKeysOrDefault.toNat ≤ 2000
-
-/-- A `PqRatchetState` is valid when any `ChainParamsPB` present in `versionNegotiation` or `chain`
-satisfies `ValidChainParams`. -/
-@[expose] def ValidPqState (st : PqRatchetState) : Prop :=
-  (∀ vn, st.versionNegotiation = some vn → ∀ p, vn.chainParams = some p → ValidChainParams p) ∧
-  (∀ ch, st.chain = some ch → ∀ p, ch.params = some p → ValidChainParams p)
-
-/-- A serialized SPQR state `s : Bytes` is valid if it is either the V0 empty state `[]` or the
-canonical protobuf encoding `Proto.encodeState st` of a `ValidPqState st`.
-Note that `ValidState` is a pure format predicate independent of `F` and `K`. -/
-@[expose] def ValidState (s : Bytes) : Prop :=
-  s = [] ∨ ∃ st : PqRatchetState, s = Proto.encodeState st ∧ ValidPqState st
-
 theorem validState_nil : ValidState [] := Or.inl rfl
 
 /-- Any `ValidState s` can be written as `Proto.encodeState st` for some `ValidPqState st`
@@ -485,18 +469,9 @@ theorem ChainEpochDirection.key_raw_le_valid (hkdf : HkdfFn) (ed : ChainEpochDir
   have h1 := ChainEpochDirection.key_raw_le_ooo hkdf ed atIdx params h
   unfold ValidChainParams at hval; omega
 
-/-- Wire byte length of a single encoded `ChainEpochPB` link (`Proto.encodeMessage ChainEpochPB.encodeRaw 3#32`). -/
-@[expose] def linkWireLen (ep : ChainEpochPB) : Nat :=
-  (Proto.encodeMessage ChainEpochPB.encodeRaw 3#32 ep).length
-
 /-- Wire byte length of a model `ChainEpoch` link. -/
 def linkModelWireLen (link : ChainEpoch) : Nat :=
   linkWireLen { send := some link.send.intoPb, recv := some link.recv.intoPb }
-
-/-- Core wire payload of a `ChainPB` (`links` wire bytes + `nextRoot` bytes), avoiding the `200 * links.length`
-slack of `rawChain`. -/
-@[expose] def chainWireCore (pb : ChainPB) : Nat :=
-  (pb.links.map linkWireLen).sum + pb.nextRoot.length
 
 theorem rawChainEpoch_le_linkWireLen (ep : ChainEpochPB) :
     rawChainEpoch ep ≤ linkWireLen ep :=

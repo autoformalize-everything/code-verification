@@ -11,6 +11,7 @@ module
 
 public import ProofLib.Pure
 public import ProofLib.BV.BitOpsEval
+public import Arm64.Trusted.ISA.Eval
 
 /-!
 # Pure BitOps, Multi-Limb, & Scalar ISA Bridge Regression Tests (`ProofLib.Testing.BitOpsLimbsTests`)

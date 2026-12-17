@@ -16,6 +16,11 @@ public import VerifiedLibraries.RustStd.Proofs.Pure.StdinPure
 public import VerifiedLibraries.RustStd.Proofs.Alloc.RdlShims
 public import VerifiedLibraries.RustStd.Proofs.Alloc.FinishGrow
 public import VerifiedLibraries.RustStd.Proofs.Sync.Once
+import ProofLib.Arm64.V4.Upper
+import ProofLib.Core.V4.Tactics
+import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+import VerifiedLibraries.RustStd.Proofs.Io.StdinCoreV4
+import VerifiedLibraries.RustStd.Proofs.Io.StdinCoreWpV4
 
 /-!
 # `Stdin` Static Layout & `Once::call_once_force` Closure (`VerifiedLibraries.RustStd.Proofs.Io.StdinClosure`)
@@ -35,11 +40,7 @@ namespace VerifiedLibraries.RustStd
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 open VerifiedLibraries.Mallocng
-
-attribute [local simp]
-  rustNoAllocShimSpec_frameX16 rustNoAllocShimSpec_frameX30
-  rdlAllocSpec_frameX16 rdlAllocSpec_frameX30
-  onceClosureSpec_frameX16 onceClosureSpec_frameX30
+open ProofLib.V4 ProofLib.V4.Shallow ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
 
 abbrev stdinSym : String :=
   "_RNvNtNtCsiKaSbYLw9fL_3std2io5stdio5stdin"
@@ -112,12 +113,6 @@ def StdinInstanceReady {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
   StdinPayloadReady pl m ∗
   ptsToU32 (base + 48#64) .full Pure.ONCE_COMPLETE ∗
   ptsTo (base + 52#64) .full (List.replicate 4 0#8)
-
-private theorem reaches_contradict_false {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
-    {P : SepProp} {post : BitVec 64 → SepProp} (hf : P ⊢ ⌜False⌝) :
-    Reaches onExit pc P post :=
-  Reaches.mono_pre (P' := ⌜False⌝ ∗ emp) (by refine Entails.trans hf ?_; simp; exact Entails.rfl)
-    (Reaches.pure_left False.elim)
 
 theorem stdinInstance_once_align {base : BitVec 64}
     (halign : base.toNat % 8 = 0) (hbnd : base.toNat + 56 ≤ 2 ^ 48) :
@@ -272,43 +267,183 @@ def stdinInitClosurePost {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
   m.Heap (physAvail - Mallocng.Pure.mallocPhysCost Pure.STDIN_BUF_CAP)
     (slotsAvail - Mallocng.Pure.mallocSlotsCost Pure.STDIN_BUF_CAP)
 
-private theorem split_u64_pair (addr off1 off2 v1 v2 : BitVec 64)
-    (heq : off1 + 8#64 = off2) :
-    ptsTo (addr + off1) .full (leBytes64 v1 ++ leBytes64 v2) =
-      (ptsToU64 (addr + off1) .full v1 ∗ ptsToU64 (addr + off2) .full v2) := by
-  have hbnd : (leBytes64 v1).length + (leBytes64 v2).length ≤ 2 ^ 64 := by
-    have h1 : (leBytes64 v1).length = 8 := rfl
-    have h2 : (leBytes64 v2).length = 8 := rfl
-    omega
-  rw [ptsTo_append hbnd]
-  have hlen : BitVec.ofNat 64 (leBytes64 v1).length = 8#64 := rfl
-  rw [hlen, BitVec.add_assoc, heq]; rfl
-
-private theorem bupd_closure_post_intro {onExit : ProcessOutcome → Prop}
-    (pl : LinkPlacement) (m : MallocngIface onExit pl) (bufPtr : BitVec 64) :
-    ⌜stdinInstanceAddr pl ≠ 0#64 ∧
-      (stdinInstanceAddr pl).toNat % 8 = 0 ∧
-      (stdinInstanceAddr pl).toNat + 56 ≤ 2 ^ 48 ∧
-      bufPtr ≠ 0#64 ∧
-      bufPtr.toNat % 16 = 0 ∧
-      bufPtr.toNat + 8192 ≤ USER_VA_LIMIT ∧
-      bufPtr.toNat + 8192 ≤ 2 ^ 64⌝ ∗
-    ptsToU32 (stdinInstanceAddr pl) .full 0#32 ∗
-    ptsToU8 (stdinInstanceAddr pl + 4#64) .full 0#8 ∗
-    ptsTo (stdinInstanceAddr pl + 5#64) .full [0#8, 0#8, 0#8] ∗
-    ptsToU64 (stdinInstanceAddr pl + 8#64) .full bufPtr ∗
-    ptsToU64 (stdinInstanceAddr pl + 16#64) .full 8192#64 ∗
-    ptsToU64 (stdinInstanceAddr pl + 24#64) .full 0#64 ∗
-    ptsToU64 (stdinInstanceAddr pl + 32#64) .full 0#64 ∗
-    ptsToU8 (stdinInstanceAddr pl + 40#64) .full 0#8 ∗
-    ptsTo (stdinInstanceAddr pl + 41#64) .full (List.replicate 7 0#8) ∗
-    ptsToUninit bufPtr 8192 ∗
-    m.Block bufPtr 8192 ⊢
-    |==> StdinPayloadReady pl m := by
-  unfold StdinPayloadReady
-  dsimp only [Pure.STDIN_BUF_CAP]
-  refine Entails.trans ?_ (bupd_mono (sepExists_intro _ bufPtr))
-  sep_cancel
+private theorem stdin_init_closure_v4_core {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] {entry : BitVec 64}
+    (m : MallocngIface onExit pl) (closurePtr slotPtr : BitVec 64)
+    (physAvail slotsAvail allocStackNeed : Nat)
+    (hshim : AbiCallOk onExit
+      (pl.symAddr "_RNvCs1njKG4L9aB3_7___rustc35___rust_no_alloc_shim_is_unstable_v2")
+      ctx rustNoAllocShimSpec)
+    (halloc : AbiCallOk onExit
+      (pl.symAddr "_RNvCs1njKG4L9aB3_7___rustc12___rust_alloc")
+      ctx (rdlAllocSpec m.Heap m.Block physAvail slotsAvail allocStackNeed))
+    (hLower : ∀ envCtx : Arm64EnvCtx,
+      (∀ spec : V4CallSpec SepProp, envCtx.calls 0 (ccId_gpr 0 0) spec →
+        pl.isUndefWeakTarget (.sym "_RNvCs1njKG4L9aB3_7___rustc35___rust_no_alloc_shim_is_unstable_v2" false) = false ∧
+        (ctx ⊢ AtomSep.ABI.V2.FnSpecAt onExit (pl.symAddr "_RNvCs1njKG4L9aB3_7___rustc35___rust_no_alloc_shim_is_unstable_v2")
+          (V4CallSpec.toCallSpec (AtomSep.ABI.V2.CallSig.c 0 0 0 .sysv) spec))) →
+      (∀ spec : V4CallSpec SepProp, envCtx.calls 1 (ccId_gpr 2 1) spec →
+        pl.isUndefWeakTarget (.sym "_RNvCs1njKG4L9aB3_7___rustc12___rust_alloc" false) = false ∧
+        (ctx ⊢ AtomSep.ABI.V2.FnSpecAt onExit (pl.symAddr "_RNvCs1njKG4L9aB3_7___rustc12___rust_alloc")
+          (V4CallSpec.toCallSpec (AtomSep.ABI.V2.CallSig.c 2 1 allocStackNeed .sysv) spec))) →
+      Arm64AbiLowerSoundTermNoTpidr onExit entry ctx envCtx
+        cc1_0 (32 + allocStackNeed) .sysv stdinInitClosure_l2) :
+    AbiCallOk onExit entry ctx
+      (onceClosureSpec closurePtr (32 + allocStackNeed)
+        (stdinInitClosurePre pl m closurePtr slotPtr physAvail slotsAvail)
+        (stdinInitClosurePost pl m closurePtr slotPtr physAvail slotsAvail)) := by
+  let shimV4 : V4CallSpec SepProp := {
+    cc := ccId_gpr 0 0
+    pre := fun _ => emp
+    post := fun _ rv => ⌜rv = []⌝
+  }
+  let allocV4 : V4CallSpec SepProp := {
+    cc := ccId_gpr 2 1
+    pre := fun args =>
+      ⌜args = [.int .w64 8192#64, .int .w64 1#64] ∧
+        Mallocng.Pure.mallocPhysCost Pure.STDIN_BUF_CAP ≤ physAvail ∧
+        Mallocng.Pure.mallocSlotsCost Pure.STDIN_BUF_CAP ≤ slotsAvail⌝ ∗
+      m.Heap physAvail slotsAvail
+    post := fun args rv =>
+      let req := (args.getD 0 (.int .w64 0#64)).as64.toNat
+      ∃ₛ bufPtr : BitVec 64,
+        ⌜rv = [.int .w64 bufPtr] ∧
+          bufPtr ≠ 0#64 ∧
+          bufPtr.toNat % 16 = 0 ∧
+          bufPtr.toNat + req ≤ USER_VA_LIMIT ∧
+          bufPtr.toNat + req ≤ 2 ^ 64⌝ ∗
+        ptsToUninit bufPtr req ∗
+        m.Block bufPtr req ∗
+        m.Heap (physAvail - Mallocng.Pure.mallocPhysCost req)
+          (slotsAvail - Mallocng.Pure.mallocSlotsCost req)
+  }
+  let envCtx : Arm64EnvCtx := {
+    symAddr := fun _ => 0#64
+    calls := fun sym cc spec =>
+      (sym = 0 ∧ cc = ccId_gpr 0 0 ∧ spec = shimV4) ∨
+      (sym = 1 ∧ cc = ccId_gpr 2 1 ∧ spec = allocV4)
+    callsInd := fun _ _ _ => False
+  }
+  have hLowerInst := hLower envCtx
+    (fun spec hc => by
+      rcases hc with ⟨_, _, rfl⟩ | ⟨h0, _, _⟩
+      · refine ⟨rfl, fnSpecAt_of_abiCallOk_v4 (cc := cc0_0) (stackNeed := 0) (flavor := .sysv)
+          rfl (Nat.le_refl _) (fun _ => Entails.rfl) (fun _ _ => by
+            change emp ⊢ ⌜([] : List Val) = []⌝; sep_cancel) hshim⟩
+      · cases h0)
+    (fun spec hc => by
+      rcases hc with ⟨h0, _, _⟩ | ⟨_, _, rfl⟩
+      · cases h0
+      · refine ⟨rfl, fnSpecAt_of_abiCallOk_v4 (cc := cc2_1) (stackNeed := allocStackNeed)
+          (flavor := .sysv) rfl (Nat.le_refl _)
+          (fun rb => by
+            change (⌜([.int .w64 rb.x0, .int .w64 rb.x1] : List Val) = [.int .w64 8192#64, .int .w64 1#64] ∧
+              Mallocng.Pure.mallocPhysCost Pure.STDIN_BUF_CAP ≤ physAvail ∧
+              Mallocng.Pure.mallocSlotsCost Pure.STDIN_BUF_CAP ≤ slotsAvail⌝ ∗
+              m.Heap physAvail slotsAvail) ⊢ _
+            refine pure_sepConj_elim_left fun ⟨hargs, hphys, hslots⟩ => ?_
+            have h0 : rb.x0 = 8192#64 := by
+              have h := congrArg (fun l => l[0]?) hargs
+              simpa using h
+            have h1 : rb.x1 = 1#64 := by
+              have h := congrArg (fun l => l[1]?) hargs
+              simpa using h
+            dsimp only [rdlAllocSpec]; rw [h0, h1]
+            refine pure_sepConj_intro_left ?_ Entails.rfl
+            exact ⟨by decide, by decide, by decide, by decide, hphys, hslots⟩)
+          (fun rb rb' => by
+            change (rdlAllocSpec m.Heap m.Block physAvail slotsAvail allocStackNeed).post rb rb' ⊢
+              allocV4.post [.int .w64 rb.x0, .int .w64 rb.x1] [.int .w64 rb'.x0]
+            dsimp only [rdlAllocSpec, allocV4, List.getD, List.getElem?_cons_zero, Option.getD, Val.as64]
+            refine pure_sepConj_elim_left fun ⟨hne, hal, hva, h64⟩ => ?_
+            refine Entails.trans ?_ (sepExists_intro _ rb'.x0)
+            refine pure_sepConj_intro_left ⟨rfl, hne, hal, hva, h64⟩ Entails.rfl) halloc⟩)
+  let v4Spec : V4CallSpec SepProp := {
+    cc := ccId_gpr 1 0
+    pre := fun args =>
+      ⌜args = [.int .w64 closurePtr]⌝ ∗
+      stdinInitClosurePre pl m closurePtr slotPtr physAvail slotsAvail
+    post := fun _ _ => stdinInitClosurePost pl m closurePtr slotPtr physAvail slotsAvail
+  }
+  refine abiCallOk_of_abiLowerSoundTermNoTpidr_conseq
+    (v4Spec := v4Spec)
+    (Nat.le_refl _)
+    (fun rb => by
+      change (onceClosureSpec closurePtr (32 + allocStackNeed)
+          (stdinInitClosurePre pl m closurePtr slotPtr physAvail slotsAvail)
+          (stdinInitClosurePost pl m closurePtr slotPtr physAvail slotsAvail)).pre rb ⊢
+        ⌜([.int .w64 rb.x0] : List Val) = [.int .w64 closurePtr]⌝ ∗
+        stdinInitClosurePre pl m closurePtr slotPtr physAvail slotsAvail
+      dsimp only [onceClosureSpec]
+      refine pure_sepConj_elim_left fun hx0 => ?_
+      exact pure_sepConj_intro_left (by rw [hx0]) Entails.rfl)
+    (fun _ _ => Entails.rfl)
+    hLowerInst
+    (fun args ab => by
+      change ((⌜args = [.int .w64 closurePtr]⌝ ∗
+          stdinInitClosurePre pl m closurePtr slotPtr physAvail slotsAvail) ∗ emp) ⊢
+        wpFnTerm arm64V4Arch .erased envCtx { tlsBase := 0#64 } stdinInitClosure_l2 ab
+          (fun _ => |==> (emp ∗ stdinInitClosurePost pl m closurePtr slotPtr physAvail slotsAvail))
+          (fun _ => |==> (emp ∗ stdinInitClosurePost pl m closurePtr slotPtr physAvail slotsAvail)) _
+          args
+      dsimp only [stdinInitClosurePre, StdinPayloadZero]
+      refine Entails.trans (by sep_cancel :
+        ((⌜args = [.int .w64 closurePtr]⌝ ∗
+          (⌜closurePtr.toNat % 8 = 0 ∧ closurePtr.toNat + 8 ≤ 2 ^ 64 ∧
+            slotPtr.toNat % 8 = 0 ∧ slotPtr.toNat + 8 ≤ 2 ^ 64 ∧
+            stdinInstanceAddr pl ≠ 0#64 ∧ (stdinInstanceAddr pl).toNat % 8 = 0 ∧
+            (stdinInstanceAddr pl).toNat + 56 ≤ 2 ^ 48 ∧
+            Mallocng.Pure.mallocPhysCost Pure.STDIN_BUF_CAP ≤ physAvail ∧
+            Mallocng.Pure.mallocSlotsCost Pure.STDIN_BUF_CAP ≤ slotsAvail⌝ ∗
+           ptsToU64 closurePtr .full slotPtr ∗ ptsToU64 slotPtr .full (stdinInstanceAddr pl) ∗
+           (ptsToU32 (stdinInstanceAddr pl) .full 0#32 ∗
+            ptsToU8 (stdinInstanceAddr pl + 4#64) .full 0#8 ∗
+            ptsTo (stdinInstanceAddr pl + 5#64) .full [0#8, 0#8, 0#8] ∗
+            ptsTo (stdinInstanceAddr pl + 8#64) .full (List.replicate 16 0#8) ∗
+            ptsTo (stdinInstanceAddr pl + 24#64) .full (List.replicate 16 0#8) ∗
+            ptsToU8 (stdinInstanceAddr pl + 40#64) .full 0#8 ∗
+            ptsTo (stdinInstanceAddr pl + 41#64) .full (List.replicate 7 0#8)) ∗
+           m.Heap physAvail slotsAvail)) ∗ emp) ⊢
+        ⌜args = [.int .w64 closurePtr]⌝ ∗
+        ⌜closurePtr.toNat % 8 = 0 ∧ closurePtr.toNat + 8 ≤ 2 ^ 64 ∧
+          slotPtr.toNat % 8 = 0 ∧ slotPtr.toNat + 8 ≤ 2 ^ 64 ∧
+          stdinInstanceAddr pl ≠ 0#64 ∧ (stdinInstanceAddr pl).toNat % 8 = 0 ∧
+          (stdinInstanceAddr pl).toNat + 56 ≤ 2 ^ 48 ∧
+          Mallocng.Pure.mallocPhysCost Pure.STDIN_BUF_CAP ≤ physAvail ∧
+          Mallocng.Pure.mallocSlotsCost Pure.STDIN_BUF_CAP ≤ slotsAvail⌝ ∗
+        (ptsToU64 closurePtr .full slotPtr ∗ ptsToU64 slotPtr .full (stdinInstanceAddr pl) ∗
+         ptsToU32 (stdinInstanceAddr pl) .full 0#32 ∗
+         ptsToU8 (stdinInstanceAddr pl + 4#64) .full 0#8 ∗
+         ptsTo (stdinInstanceAddr pl + 8#64) .full (List.replicate 16 0#8) ∗
+         ptsTo (stdinInstanceAddr pl + 24#64) .full (List.replicate 16 0#8) ∗
+         ptsToU8 (stdinInstanceAddr pl + 40#64) .full 0#8 ∗
+         m.Heap physAvail slotsAvail ∗
+         (ptsTo (stdinInstanceAddr pl + 5#64) .full [0#8, 0#8, 0#8] ∗
+          ptsTo (stdinInstanceAddr pl + 41#64) .full (List.replicate 7 0#8)))) ?_
+      refine pure_sepConj_elim_left fun hargs => pure_sepConj_elim_left
+        fun ⟨_, _, _, _, hbase_ne, hbase_al, hbase_bnd, hphys, hslots⟩ => ?_
+      subst hargs
+      exact stdinInitClosure_wp envCtx { tlsBase := 0#64 } ab _
+        closurePtr slotPtr (stdinInstanceAddr pl)
+        (m.Heap physAvail slotsAvail)
+        (m.Heap (physAvail - Mallocng.Pure.mallocPhysCost Pure.STDIN_BUF_CAP)
+          (slotsAvail - Mallocng.Pure.mallocSlotsCost Pure.STDIN_BUF_CAP))
+        m.Block
+        (ptsTo (stdinInstanceAddr pl + 5#64) .full [0#8, 0#8, 0#8] ∗
+         ptsTo (stdinInstanceAddr pl + 41#64) .full (List.replicate 7 0#8))
+        shimV4 allocV4 _ _ hbase_ne
+        (Or.inl ⟨rfl, rfl, rfl⟩)
+        Entails.rfl
+        (fun _ => Entails.rfl)
+        (Or.inr ⟨rfl, rfl, rfl⟩)
+        (pure_sepConj_intro_left ⟨rfl, hphys, hslots⟩ Entails.rfl)
+        (fun _ => Entails.rfl)
+        (fun bufPtr hbuf_ne hbuf_al hbuf_va hbuf_64 => by
+          refine Entails.trans ?_ (bupd_intro _)
+          dsimp only [stdinInitClosurePost, StdinPayloadReady, Pure.STDIN_BUF_CAP]
+          refine Entails.trans (by sep_cancel; exact ⟨hbase_ne, hbase_al, hbase_bnd, hbuf_ne, hbuf_al, hbuf_va, hbuf_64⟩)
+            (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_left _ (sepExists_intro _ bufPtr)))))
+          ))
 
 theorem stdin_init_closure_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
@@ -326,74 +461,9 @@ theorem stdin_init_closure_atom_ok {onExit : ProcessOutcome → Prop} {pl : Link
     AbiCallOk onExit (pl.atomAddr stdinInitClosureAtom.id) ctx
       (onceClosureSpec closurePtr (32 + allocStackNeed)
         (stdinInitClosurePre pl m closurePtr slotPtr physAvail slotsAvail)
-        (stdinInitClosurePost pl m closurePtr slotPtr physAvail slotsAvail)) := by
-  apply AbiCallOk.of_exact_stack; intro rb hsp
-  dsimp only [onceClosureSpec, stdinInitClosurePre, stdinInitClosurePost, StdinPayloadZero]
-  have hpure_front :
-      (ctx ∗ regsOwn rb ∗ StackBelow rb.sp (32 + allocStackNeed) ∗
-        (⌜rb.x0 = closurePtr⌝ ∗
-          (⌜closurePtr.toNat % 8 = 0 ∧ closurePtr.toNat + 8 ≤ 2 ^ 64 ∧
-            slotPtr.toNat % 8 = 0 ∧ slotPtr.toNat + 8 ≤ 2 ^ 64 ∧
-            stdinInstanceAddr pl ≠ 0#64 ∧ (stdinInstanceAddr pl).toNat % 8 = 0 ∧
-            (stdinInstanceAddr pl).toNat + 56 ≤ 2 ^ 48 ∧
-            Mallocng.Pure.mallocPhysCost Pure.STDIN_BUF_CAP ≤ physAvail ∧
-            Mallocng.Pure.mallocSlotsCost Pure.STDIN_BUF_CAP ≤ slotsAvail⌝ ∗
-          ptsToU64 closurePtr .full slotPtr ∗ ptsToU64 slotPtr .full (stdinInstanceAddr pl) ∗
-          (ptsToU32 (stdinInstanceAddr pl) .full 0#32 ∗
-            ptsToU8 (stdinInstanceAddr pl + 4#64) .full 0#8 ∗
-            ptsTo (stdinInstanceAddr pl + 5#64) .full [0#8, 0#8, 0#8] ∗
-            ptsTo (stdinInstanceAddr pl + 8#64) .full (List.replicate 16 0#8) ∗
-            ptsTo (stdinInstanceAddr pl + 24#64) .full (List.replicate 16 0#8) ∗
-            ptsToU8 (stdinInstanceAddr pl + 40#64) .full 0#8 ∗
-            ptsTo (stdinInstanceAddr pl + 41#64) .full (List.replicate 7 0#8)) ∗
-          m.Heap physAvail slotsAvail))) =
-      (⌜rb.x0 = closurePtr⌝ ∗
-        ⌜closurePtr.toNat % 8 = 0 ∧ closurePtr.toNat + 8 ≤ 2 ^ 64 ∧
-          slotPtr.toNat % 8 = 0 ∧ slotPtr.toNat + 8 ≤ 2 ^ 64 ∧
-          stdinInstanceAddr pl ≠ 0#64 ∧ (stdinInstanceAddr pl).toNat % 8 = 0 ∧
-          (stdinInstanceAddr pl).toNat + 56 ≤ 2 ^ 48 ∧
-          Mallocng.Pure.mallocPhysCost Pure.STDIN_BUF_CAP ≤ physAvail ∧
-          Mallocng.Pure.mallocSlotsCost Pure.STDIN_BUF_CAP ≤ slotsAvail⌝ ∗
-        (ctx ∗ regsOwn rb ∗ StackBelow rb.sp (32 + allocStackNeed) ∗
-          ptsToU64 closurePtr .full slotPtr ∗ ptsToU64 slotPtr .full (stdinInstanceAddr pl) ∗
-          ptsToU32 (stdinInstanceAddr pl) .full 0#32 ∗
-          ptsToU8 (stdinInstanceAddr pl + 4#64) .full 0#8 ∗
-          ptsTo (stdinInstanceAddr pl + 5#64) .full [0#8, 0#8, 0#8] ∗
-          ptsTo (stdinInstanceAddr pl + 8#64) .full (List.replicate 16 0#8) ∗
-          ptsTo (stdinInstanceAddr pl + 24#64) .full (List.replicate 16 0#8) ∗
-          ptsToU8 (stdinInstanceAddr pl + 40#64) .full 0#8 ∗
-          ptsTo (stdinInstanceAddr pl + 41#64) .full (List.replicate 7 0#8) ∗
-          m.Heap physAvail slotsAvail)) := by ac_rfl
-  rw [hpure_front]
-  refine Reaches.pure_left fun hx0 => Reaches.pure_left
-    fun ⟨hca, hcb, hsa, hsb, hbase_ne, hbase_al, hbase_bnd, hphys, hslots⟩ => ?_
-  subst hx0
-  sym_stack_alloc 32
-  sym_steps
-  sym_branch hbr_inst
-  · exfalso; simp [hbase_ne] at hbr_inst
-  · sym_call hshim
-    sym_steps
-    have hx0_val : (BitVec.zeroExtend 64 (BitVec.truncate 32 8192#64)).toNat = 8192 := rfl
-    have hx1_val : (BitVec.zeroExtend 64 (BitVec.truncate 32 1#64)).toNat = 1 := rfl
-    have hmax_req : Mallocng.Pure.MAX_MALLOC_REQ = 20 * 2 ^ 30 := rfl
-    have hphys' : Mallocng.Pure.mallocPhysCost
-        (BitVec.zeroExtend 64 (BitVec.truncate 32 8192#64)).toNat ≤ physAvail := hphys
-    have hslots' : Mallocng.Pure.mallocSlotsCost
-        (BitVec.zeroExtend 64 (BitVec.truncate 32 8192#64)).toNat ≤ slotsAvail := hslots
-    sym_call halloc
-    sym_branch hbr_oom
-    · simp only [beq_iff_eq] at hbr_oom
-      simp only [hbr_oom, ne_eq, not_true_eq_false, false_and]
-      exact reaches_contradict_false (by sep_cancel)
-    · sym_steps
-      sym_stack_free
-      rw [hx0_val,
-          split_u64_pair (stdinInstanceAddr pl) 8#64 16#64 _ _ rfl,
-          split_u64_pair (stdinInstanceAddr pl) 24#64 32#64 _ _ rfl]
-      sym_ret
-      refine Entails.trans ?_ (bupd_closure_post_intro pl m rb_ret.x0)
-      sep_cancel
+        (stdinInitClosurePost pl m closurePtr slotPtr physAvail slotsAvail)) :=
+  stdin_init_closure_v4_core m closurePtr slotPtr physAvail slotsAvail allocStackNeed hshim halloc
+    (fun _ hS hA => stdinInitClosure_lower_l2 allocStackNeed hcode hven_shim hven_alloc hS hA)
 
 theorem stdin_init_vtable_shim_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
@@ -411,74 +481,9 @@ theorem stdin_init_vtable_shim_atom_ok {onExit : ProcessOutcome → Prop} {pl : 
     AbiCallOk onExit (pl.atomAddr stdinInitVtableShimAtom.id) ctx
       (onceClosureSpec closurePtr (32 + allocStackNeed)
         (stdinInitClosurePre pl m closurePtr slotPtr physAvail slotsAvail)
-        (stdinInitClosurePost pl m closurePtr slotPtr physAvail slotsAvail)) := by
-  apply AbiCallOk.of_exact_stack; intro rb hsp
-  dsimp only [onceClosureSpec, stdinInitClosurePre, stdinInitClosurePost, StdinPayloadZero]
-  have hpure_front :
-      (ctx ∗ regsOwn rb ∗ StackBelow rb.sp (32 + allocStackNeed) ∗
-        (⌜rb.x0 = closurePtr⌝ ∗
-          (⌜closurePtr.toNat % 8 = 0 ∧ closurePtr.toNat + 8 ≤ 2 ^ 64 ∧
-            slotPtr.toNat % 8 = 0 ∧ slotPtr.toNat + 8 ≤ 2 ^ 64 ∧
-            stdinInstanceAddr pl ≠ 0#64 ∧ (stdinInstanceAddr pl).toNat % 8 = 0 ∧
-            (stdinInstanceAddr pl).toNat + 56 ≤ 2 ^ 48 ∧
-            Mallocng.Pure.mallocPhysCost Pure.STDIN_BUF_CAP ≤ physAvail ∧
-            Mallocng.Pure.mallocSlotsCost Pure.STDIN_BUF_CAP ≤ slotsAvail⌝ ∗
-          ptsToU64 closurePtr .full slotPtr ∗ ptsToU64 slotPtr .full (stdinInstanceAddr pl) ∗
-          (ptsToU32 (stdinInstanceAddr pl) .full 0#32 ∗
-            ptsToU8 (stdinInstanceAddr pl + 4#64) .full 0#8 ∗
-            ptsTo (stdinInstanceAddr pl + 5#64) .full [0#8, 0#8, 0#8] ∗
-            ptsTo (stdinInstanceAddr pl + 8#64) .full (List.replicate 16 0#8) ∗
-            ptsTo (stdinInstanceAddr pl + 24#64) .full (List.replicate 16 0#8) ∗
-            ptsToU8 (stdinInstanceAddr pl + 40#64) .full 0#8 ∗
-            ptsTo (stdinInstanceAddr pl + 41#64) .full (List.replicate 7 0#8)) ∗
-          m.Heap physAvail slotsAvail))) =
-      (⌜rb.x0 = closurePtr⌝ ∗
-        ⌜closurePtr.toNat % 8 = 0 ∧ closurePtr.toNat + 8 ≤ 2 ^ 64 ∧
-          slotPtr.toNat % 8 = 0 ∧ slotPtr.toNat + 8 ≤ 2 ^ 64 ∧
-          stdinInstanceAddr pl ≠ 0#64 ∧ (stdinInstanceAddr pl).toNat % 8 = 0 ∧
-          (stdinInstanceAddr pl).toNat + 56 ≤ 2 ^ 48 ∧
-          Mallocng.Pure.mallocPhysCost Pure.STDIN_BUF_CAP ≤ physAvail ∧
-          Mallocng.Pure.mallocSlotsCost Pure.STDIN_BUF_CAP ≤ slotsAvail⌝ ∗
-        (ctx ∗ regsOwn rb ∗ StackBelow rb.sp (32 + allocStackNeed) ∗
-          ptsToU64 closurePtr .full slotPtr ∗ ptsToU64 slotPtr .full (stdinInstanceAddr pl) ∗
-          ptsToU32 (stdinInstanceAddr pl) .full 0#32 ∗
-          ptsToU8 (stdinInstanceAddr pl + 4#64) .full 0#8 ∗
-          ptsTo (stdinInstanceAddr pl + 5#64) .full [0#8, 0#8, 0#8] ∗
-          ptsTo (stdinInstanceAddr pl + 8#64) .full (List.replicate 16 0#8) ∗
-          ptsTo (stdinInstanceAddr pl + 24#64) .full (List.replicate 16 0#8) ∗
-          ptsToU8 (stdinInstanceAddr pl + 40#64) .full 0#8 ∗
-          ptsTo (stdinInstanceAddr pl + 41#64) .full (List.replicate 7 0#8) ∗
-          m.Heap physAvail slotsAvail)) := by ac_rfl
-  rw [hpure_front]
-  refine Reaches.pure_left fun hx0 => Reaches.pure_left
-    fun ⟨hca, hcb, hsa, hsb, hbase_ne, hbase_al, hbase_bnd, hphys, hslots⟩ => ?_
-  subst hx0
-  sym_stack_alloc 32
-  sym_steps
-  sym_branch hbr_inst
-  · exfalso; simp [hbase_ne] at hbr_inst
-  · sym_call hshim
-    sym_steps
-    have hx0_val : (BitVec.zeroExtend 64 (BitVec.truncate 32 8192#64)).toNat = 8192 := rfl
-    have hx1_val : (BitVec.zeroExtend 64 (BitVec.truncate 32 1#64)).toNat = 1 := rfl
-    have hmax_req : Mallocng.Pure.MAX_MALLOC_REQ = 20 * 2 ^ 30 := rfl
-    have hphys' : Mallocng.Pure.mallocPhysCost
-        (BitVec.zeroExtend 64 (BitVec.truncate 32 8192#64)).toNat ≤ physAvail := hphys
-    have hslots' : Mallocng.Pure.mallocSlotsCost
-        (BitVec.zeroExtend 64 (BitVec.truncate 32 8192#64)).toNat ≤ slotsAvail := hslots
-    sym_call halloc
-    sym_branch hbr_oom
-    · simp only [beq_iff_eq] at hbr_oom
-      simp only [hbr_oom, ne_eq, not_true_eq_false, false_and]
-      exact reaches_contradict_false (by sep_cancel)
-    · sym_steps
-      sym_stack_free
-      rw [hx0_val,
-          split_u64_pair (stdinInstanceAddr pl) 8#64 16#64 _ _ rfl,
-          split_u64_pair (stdinInstanceAddr pl) 24#64 32#64 _ _ rfl]
-      sym_ret
-      refine Entails.trans ?_ (bupd_closure_post_intro pl m rb_ret.x0)
-      sep_cancel
+        (stdinInitClosurePost pl m closurePtr slotPtr physAvail slotsAvail)) :=
+  stdin_init_closure_v4_core m closurePtr slotPtr physAvail slotsAvail allocStackNeed hshim halloc
+    (fun _ hS hA => stdinInitVtableShim_lower_l2 allocStackNeed hcode hven_shim hven_alloc hS hA)
 
 end VerifiedLibraries.RustStd
 

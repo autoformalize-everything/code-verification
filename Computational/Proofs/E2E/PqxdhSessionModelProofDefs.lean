@@ -11,7 +11,7 @@ module
 
 public import LibsignalBinary.Specifications.LibsignalE2E.PqxdhSessionModel
 public import LibsignalBinary.Specifications.LibsignalE2E.PqxdhCorrectModel
-public import LibsignalBinary.Proofs.SpecLemmas.LibsignalE2E.PqxdhCorrectModelProofDefs
+public import LibsignalBinary.UntrustedSpecs.E2E.PqxdhDefs
 
 /-!
 # PQXDH Session Model Proof Definitions

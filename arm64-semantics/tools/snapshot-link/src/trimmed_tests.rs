@@ -15,9 +15,9 @@ use object::{
     Architecture, BinaryFormat, ComdatKind, Endianness, Object as _, ObjectSymbol, RelocationFlags,
     SectionKind, SymbolFlags, SymbolKind, SymbolScope, elf,
 };
-use rust_obj2lean::trusted_common::{ComdatGroup, ObjObject, SymSection};
-use rust_obj2lean::trusted_extractor::{Trim, parse_object_with};
-use rust_obj2lean::untrusted_driver::root_section_closure;
+use elf2lean::trusted_common::{ComdatGroup, ObjObject, SymSection};
+use elf2lean::trusted_extractor::{Trim, parse_object_with};
+use elf2lean::untrusted_driver::root_section_closure;
 use std::path::Path;
 use std::process::Command;
 
@@ -187,11 +187,11 @@ fn trimmed_member_emits_a_real_object_equal_to_the_trim() {
     let locals = |o: &ObjObject| {
         o.symbols
             .iter()
-            .filter(|s| s.bind == rust_obj2lean::trusted_common::SymBind::Local)
+            .filter(|s| s.bind == elf2lean::trusted_common::SymBind::Local)
             .count()
     };
     assert!(locals(&t) > 0);
-    let back = rust_obj2lean::trusted_extractor::parse_object("fixture", bytes.clone()).unwrap();
+    let back = elf2lean::trusted_extractor::parse_object("fixture", bytes.clone()).unwrap();
     assert_eq!(locals(&back), locals(&t));
     assert_eq!(keep_set_digest(&t).len(), 64);
 }

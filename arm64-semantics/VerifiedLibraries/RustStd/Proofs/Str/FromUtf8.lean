@@ -12,16 +12,22 @@ module
 public import ProofLib
 public import VerifiedLibraries.RustStd.Generated.RustStdAtoms
 public import VerifiedLibraries.RustStd.Proofs.Str.FromUtf8Base
+
+import ProofLib.Arm64.V4.Upper
+import ProofLib.Core.V4.Tactics
+import VerifiedLibraries.RustStd.Proofs.CcTable
+import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+import VerifiedLibraries.RustStd.Proofs.Str.FromUtf8V4
 import VerifiedLibraries.RustStd.Proofs.Str.FromUtf8NonAscii
 
 /-!
 # `core::str::converts::from_utf8` & `<str>::from_utf8` Proof (`VerifiedLibraries.RustStd.Proofs.Str.FromUtf8`)
 
-Verifies:
+ProofLib V4 verification of:
 1. `rNvNtNtCs2kXltWtc1W_4core3str8converts9from_utf8Atom` (`624` B / `156` instructions,
    backed by `.rodata` `UTF8_CHAR_WIDTH` table `lanon_fe0c0691ff623cd80f0c4f27dbaa1bcc_208Atom`),
-   covering the 16-byte SWAR ASCII fast path (`+0x054`), scalar tail (`+0x070`, `+0x078`),
-   outer validation loop (`+0x02c`, `+0x034`), and non-ASCII multi-byte dispatch (`+0x090`),
+   covering the 16-byte SWAR ASCII fast path (`blk 7..9`), scalar tail (`blk 10..13`),
+   outer validation loop (`blk 3..6`), and non-ASCII multi-byte dispatch (`blk 14`),
    registering `@[fn_spec "_RNvNtNtCs2kXltWtc1W_4core3str8converts9from_utf8"]` via `#derive_fn_specs`.
 2. `rNvMNtCs2kXltWtc1W_4core3stre9from_utf8Atom` (`4` B tail-call wrapper `b converts::from_utf8`),
    registering `@[fn_spec "_RNvMNtCs2kXltWtc1W_4core3stre9from_utf8"]` via `#derive_fn_specs alias`.
@@ -37,8 +43,79 @@ open AtomSep
 open AtomSep.Pure
 open AtomSep.ObjLink
 open AtomSep.ABI.Rust
+open ProofLib.V4
+open ProofLib.V4.Shallow
+open ProofLib.Arm64.V4
+open ProofLib.Arm64.V4.Bridges
+open VerifiedLibraries.RustStd.Str.FromUtf8V4
 
-/-! ## 1. 16-Byte SWAR ASCII Chunk Lemma -/
+/-! ## 1. 16-Byte SWAR ASCII Chunk & Pure Helpers -/
+
+private theorem wpBlockTerm_step_erased (envCtx : Arm64EnvCtx) (cfg : Arm64CallCfg)
+    (fn : V4Fn) (ab : AllocaId → BitVec 64)
+    (post tailPost : List Val → SepProp)
+    (onExit : ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop)
+    (bid : BlockId) (blk : V4Block) (args : List Val)
+    (hBlk : fn.blocks[bid]? = some blk) (P : SepProp)
+    (hCont : P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit blk.ops args.reverse
+      (fun env => wpTerm arm64V4Arch .erased envCtx bid
+        (wpBlockTerm arm64V4Arch .erased envCtx cfg fn ab post tailPost onExit)
+        post tailPost blk.term env)) :
+    P ⊢ wpBlockTerm arm64V4Arch .erased envCtx cfg fn ab post tailPost onExit bid args :=
+  ProofLib.V4.Tactics.wpBlockTerm_enter_erased (A := arm64V4Arch) hBlk hCont
+
+private theorem wpOps_skipPure
+    {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
+    {onExit : ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
+    {ops rest : List Op} {env : List Val} {k : List Val → SepProp} {P : SepProp}
+    (hRest : (ProofLib.V4.Tactics.stepPurePrefix (arm64V4Arch.symAddr envCtx) ab (arm64V4Arch.tlsBase cfg) ops env).2 = rest)
+    (hCont : ∀ env', env' = (ProofLib.V4.Tactics.stepPurePrefix (arm64V4Arch.symAddr envCtx) ab (arm64V4Arch.tlsBase cfg) ops env).1 →
+      P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit rest env' k) :
+    P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit ops env k := by
+  refine ProofLib.V4.Tactics.wpOps_skipPure_erased (A := arm64V4Arch) ?_
+  rw [hRest]
+  exact hCont _ rfl
+
+private theorem wpOps_cons_load_ro_erased (envCtx : Arm64EnvCtx) (cfg : Arm64CallCfg)
+    (ab : AllocaId → BitVec 64)
+    (onExit : ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop)
+    (w : MemW) (addrVar : VarId) (rest : List Op) (env : List Val) (k : List Val → SepProp)
+    (F : SepProp) (ptr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8)) (off : Nat)
+    (slice : List (BitVec 8))
+    (hAddr : (envGet env addrVar).as64 = ptr + BitVec.ofNat 64 off)
+    (hBnd : off + w.bytes ≤ bs.length)
+    (hSlice : readSlice bs off w.bytes = slice)
+    (hRest : (ptsTo ptr dq bs ∗ F) ⊢
+      wpOps arm64V4Arch .erased envCtx cfg ab onExit rest (Val.decodeLE w slice :: env) k) :
+    (ptsTo ptr dq bs ∗ F) ⊢
+      wpOps arm64V4Arch .erased envCtx cfg ab onExit (Op.load w addrVar :: rest) env k := by
+  refine Entails.trans (sepConj_mono_left F (shallow_ptsTo_noWrap (addr := ptr) (dq := dq) (bs := bs))) ?_
+  refine Entails.trans (by sep_perm : (⌜ptr.toNat + bs.length ≤ 2 ^ 64⌝ ∗ ptsTo ptr dq bs) ∗ F ⊢
+      ⌜ptr.toNat + bs.length ≤ 2 ^ 64⌝ ∗ (ptsTo ptr dq bs ∗ F)) ?_
+  refine pure_sepConj_elim_left fun hNoWrap => ?_
+  let st := memStateSingleImmut dq ptr bs
+  rw [← memStateSingleImmut_interp_eq dq ptr bs]
+  refine wpOps_cons_load_shallow_off_erased (st := st) (oid := 0) (off := off)
+    rfl hNoWrap (memStateSingleImmut_wellSized dq ptr bs) hAddr hBnd ?_
+  rw [memStateSingleImmut_interp_eq]
+  have hVal : st.loadVal w ⟨0, off, w.bytes⟩ = Val.decodeLE w slice := by
+    simp only [st, MemState.loadVal, MemState.readSlice, memStateSingleImmut, memStateOfEntries,
+      List.getElem?_cons_zero]
+    rw [← hSlice]; rfl
+  rw [hVal]
+  exact hRest
+
+local macro "v4_eval " h:ident : tactic =>
+  `(tactic| (
+    simp only [ProofLib.V4.Tactics.stepPurePrefix, evalCorePureOp, evalBinOp, evalCmpPred, evalUnOp,
+      envGetList, envGet, argAt, List.map, List.getD, List.getElem?_cons_zero,
+      List.getElem?_cons_succ, Option.getD, Val.asInt, Val.as64, Val.asBool,
+      W.bits, ↓reduceDIte, dite_true] at $h:ident))
+
+local macro "v4_term_simp" : tactic =>
+  `(tactic| (
+    dsimp only [envGetList, envGet, List.map, List.getD, List.getElem?_cons_zero,
+      List.getElem?_cons_succ, Option.getD, Val.asBool]))
 
 private theorem leBytes64_ascii_of_mask0 {w : BitVec 64}
     (hm : (w &&& 0x8080808080808080#64) = 0#64) :
@@ -84,380 +161,540 @@ private theorem mask64_or_eq_zero {a b : BitVec 64}
     rw [BitVec.getElem_and, BitVec.getElem_zero]
     exact (hbool hbit).2
 
+private theorem val_decode_w64_eq (bs : List (BitVec 8)) (hlen : bs.length = 8) :
+    Val.decodeLE .w64 bs = .int .w64 (word64OfBytesLE bs 0) := by
+  rcases bs with _ | ⟨b0, _ | ⟨b1, _ | ⟨b2, _ | ⟨b3, _ | ⟨b4, _ | ⟨b5, _ | ⟨b6, _ | ⟨b7, _ | _⟩⟩⟩⟩⟩⟩⟩⟩ <;>
+    simp at hlen
+  rfl
+
 private theorem isUtf8_take_chunk16 {inBytes : List (BitVec 8)} {idx : Nat}
     (h16 : idx + 16 ≤ inBytes.length)
     (htk : Pure.isUtf8 (inBytes.take idx) = true)
-    (hm : (((word64OfBytesLE (readSlice inBytes idx 16) 8 |||
-             word64OfBytesLE (readSlice inBytes idx 16) 0) &&&
+    (hm : (((word64OfBytesLE (readSlice inBytes (idx + 8) 8) 0 |||
+             word64OfBytesLE (readSlice inBytes idx 8) 0) &&&
             0x8080808080808080#64) == 0#64) = true) :
     Pure.isUtf8 (inBytes.take (idx + 16)) = true := by
-  let s16 := readSlice inBytes idx 16
-  have hs16_len : s16.length = 16 := by simp [s16, readSlice]; omega
-  obtain ⟨hm8, hm0⟩ := mask64_or_eq_zero (beq_iff_eq.mp hm)
-  have ht0 : s16.take 8 = leBytes64 (word64OfBytesLE s16 0) := by
-    simpa using (leBytes64_word64OfBytesLE (xs := s16) (off := 0) (by omega)).symm
-  have ht8 : s16.drop 8 = leBytes64 (word64OfBytesLE s16 8) := by
-    have h := (leBytes64_word64OfBytesLE (xs := s16) (off := 8) (by omega)).symm
-    have htk8 : (s16.drop 8).take 8 = s16.drop 8 := List.take_of_length_le (by simp [hs16_len])
-    rwa [htk8] at h
-  have hs16_ascii : ∀ b ∈ s16, b.toNat < 128 := by
-    rw [← List.take_append_drop 8 s16, ht0, ht8]
-    intro b hb
-    rcases List.mem_append.mp hb with hb0 | hb8
-    · exact leBytes64_ascii_of_mask0 hm0 b hb0
-    · exact leBytes64_ascii_of_mask0 hm8 b hb8
-  apply Pure.isUtf8_take_step htk
-  change Pure.isUtf8 s16 = true
-  rw [← List.append_nil s16, Pure.isUtf8_append_ascii hs16_ascii]
-  rfl
+  let s0 := readSlice inBytes idx 8
+  let s1 := readSlice inBytes (idx + 8) 8
+  have hs0_len : s0.length = 8 := by simp [s0, readSlice]; omega
+  have hs1_len : s1.length = 8 := by simp [s1, readSlice]; omega
+  obtain ⟨hm1, hm0⟩ := mask64_or_eq_zero (beq_iff_eq.mp hm)
+  have ht0 : s0 = leBytes64 (word64OfBytesLE s0 0) := by
+    have h := (leBytes64_word64OfBytesLE (xs := s0) (off := 0) (by omega)).symm
+    rwa [List.drop_zero, List.take_of_length_le (by omega : s0.length ≤ 8)] at h
+  have ht1 : s1 = leBytes64 (word64OfBytesLE s1 0) := by
+    have h := (leBytes64_word64OfBytesLE (xs := s1) (off := 0) (by omega)).symm
+    rwa [List.drop_zero, List.take_of_length_le (by omega : s1.length ≤ 8)] at h
+  have hs0_ascii : ∀ b ∈ s0, b.toNat < 128 := by
+    rw [ht0]; exact leBytes64_ascii_of_mask0 hm0
+  have hs1_ascii : ∀ b ∈ s1, b.toNat < 128 := by
+    rw [ht1]; exact leBytes64_ascii_of_mask0 hm1
+  have htk8 : Pure.isUtf8 (inBytes.take (idx + 8)) = true := by
+    apply Pure.isUtf8_take_step htk
+    change Pure.isUtf8 s0 = true
+    rw [← List.append_nil s0, Pure.isUtf8_append_ascii hs0_ascii]; rfl
+  have htk16 : Pure.isUtf8 (inBytes.take (idx + 8 + 8)) = true := by
+    apply Pure.isUtf8_take_step htk8
+    change Pure.isUtf8 s1 = true
+    rw [← List.append_nil s1, Pure.isUtf8_append_ascii hs1_ascii]; rfl
+  simpa [Nat.add_assoc] using htk16
 
-/-! ## 2. Scalar Tail, 16-Byte SWAR ASCII Loop, & Outer Validation Loop -/
+private theorem bv8_tbnz31_iff (b : BitVec 8) :
+    ((BitVec.zeroExtend 64 (BitVec.signExtend 32 b) &&& 0x80000000#64) != 0#64) =
+      b.getLsbD 7 := by
+  have h : ∀ c : BitVec 8,
+      ((BitVec.zeroExtend 64 (BitVec.signExtend 32 c) &&& 0x80000000#64) != 0#64) =
+        c.getLsbD 7 := by decide +kernel
+  exact h b
 
-private theorem fromUtf8_tail_078
-    {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {rb0 : MachineRegs} {inPtr : BitVec 64} {dqIn : Dfrac}
+private theorem utf8_x10_select_val {len : Nat} (hlen : len < 2 ^ 63) :
+    (let v := if (BitVec.ofNat 64 len).ult 15#64 = true then Val.int .w64 0#64
+              else Val.int .w64 (BitVec.ofNat 64 len - 15#64)
+     if v.ty = Ty.int .w64 then v else Val.default (Ty.int .w64)) =
+      Val.int .w64 (BitVec.ofNat 64 (if len < 15 then 0 else len - 15)) := by
+  have h : (if (BitVec.ofNat 64 len).ult 15#64 = true then 0#64 else BitVec.ofNat 64 len - 15#64) =
+      BitVec.ofNat 64 (if len < 15 then 0 else len - 15) := by
+    simpa [BitVec.ult, BitVec.lt_def] using utf8_x10_init_eq hlen
+  cases hc : (BitVec.ofNat 64 len).ult 15#64
+  · simp only [hc, Bool.false_eq_true, ↓reduceIte] at h
+    simp only [Bool.false_eq_true, ↓reduceIte, Val.ty]; rw [h]
+  · simp only [hc, ↓reduceIte] at h
+    simp only [↓reduceIte, Val.ty]; rw [h]
+
+/-! ## 2. V4 Scalar Tail (`blk 10..13`), 16-Byte SWAR Loop (`blk 7..9`), & Outer Loop (`blk 3..6`) -/
+
+/-- Scalar ASCII tail loop (`blk 11`, `+0x078`): scans ASCII bytes until end-of-slice (`blk 13 → 50`)
+    or a non-ASCII byte (jumping back to `blk 3`). -/
+private theorem fromUtf8_v4_blk11
+    {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
+    {onExit : ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
+    {sretPtr inPtr x10 x11 tabAddr : BitVec 64} {dqIn : Dfrac}
     {inBytes : List (BitVec 8)} {idx0 : Nat}
-    (hb : FromUtf8Bounds rb0 pl inPtr inBytes)
-    (hnon090 : ∀ (rbN : MachineRegs) (idxN : Nat) (hidxN : idxN < inBytes.length),
-      idx0 ≤ idxN →
-      rbN.x13 = BitVec.zeroExtend 64 (BitVec.signExtend 32 (inBytes[idxN]'hidxN)) →
-      (inBytes[idxN]'hidxN).getLsbD 7 = true →
+    (hlen : inBytes.length < 2 ^ 63)
+    (hblk3 : ∀ idxN : Nat, idx0 ≤ idxN → idxN ≤ inBytes.length →
       Pure.isUtf8 (inBytes.take idxN) = true →
-      FromUtf8Regs rb0 pl inPtr inBytes.length rbN →
-      rbN.x9 = BitVec.ofNat 64 idxN →
-      Reaches onExit
-        (pl.atomAddr rNvNtNtCs2kXltWtc1W_4core3str8converts9from_utf8Atom.id + 0x090#64)
-        (fromUtf8State pl rb0 rbN inPtr dqIn inBytes) (fromUtf8Post rb0 inPtr dqIn inBytes)) :
-    ∀ (rem : Nat) (idx : Nat) (rb : MachineRegs),
+      (∀ hlt : idxN < inBytes.length, (inBytes[idxN]'hlt).getLsbD 7 = true) →
+      fromUtf8V4Res sretPtr inPtr tabAddr dqIn inBytes ⊢
+        wpBlockTerm arm64V4Arch .erased envCtx cfg fromUtf8_l2 ab
+          (fromUtf8V4Post sretPtr inPtr dqIn inBytes)
+          (fromUtf8V4Post sretPtr inPtr dqIn inBytes) onExit 3
+          (fromUtf8LoopArgs inPtr sretPtr x10 x11 tabAddr inBytes.length idxN)) :
+    ∀ (rem idx : Nat),
       rem = inBytes.length - idx →
       idx0 ≤ idx →
       idx < inBytes.length →
       Pure.isUtf8 (inBytes.take idx) = true →
-      FromUtf8Regs rb0 pl inPtr inBytes.length rb →
-      rb.x9 = BitVec.ofNat 64 idx →
-      Reaches onExit
-        (pl.atomAddr rNvNtNtCs2kXltWtc1W_4core3str8converts9from_utf8Atom.id + 0x078#64)
-        (fromUtf8State pl rb0 rb inPtr dqIn inBytes)
-        (fromUtf8Post rb0 inPtr dqIn inBytes)
-  | 0, _, _, hrem, _, hidx, _, _, _ => by omega
-  | rem' + 1, idx, rb, hrem, hge0, hidx, htk, hr, hx9 => by
-    have hlen_lt : inBytes.length < 2 ^ 64 := by have := hb.len_lt; omega
-    have _hin_bnd := hb.in_bnd
-    dsimp only [fromUtf8State]
-    norm_regs
-    conv => arg 3; rw [hr.hx0, hr.hx1, hx9]
-    ptsTo_focus inPtr idx 1
-    conv => arg 3; rw [utf8ReadSlice_one_getElem hidx]
-    sym_step
-    conv => arg 3; rw [← utf8ReadSlice_one_getElem hidx]
-    ptsTo_unfocus inPtr
-    sym_branch hsign
-    · sym_steps to 0x030
-      sym_branch hhs0
-      · exfalso
-        rw [utf8Bv64_le_iff_nat hlen_lt (by omega)] at hhs0
-        have := of_decide_eq_true hhs0; omega
-      · ptsTo_focus inPtr idx 1
-        conv => arg 3; rw [utf8ReadSlice_one_getElem hidx]
-        sym_step
-        conv => arg 3; rw [← utf8ReadSlice_one_getElem hidx]
-        ptsTo_unfocus inPtr
-        sym_branch hsign2
-        sym_bind_regs rb1
-        exact Reaches.mono_pre (by dsimp only [fromUtf8State]; sep_frame)
-          (hnon090 rb1 idx hidx hge0 rfl hsign htk (fromUtf8Regs_step hr) rfl)
-    · have htk1 : Pure.isUtf8 (inBytes.take (idx + 1)) = true :=
-        Pure.isUtf8_take_ascii1 hidx hsign htk
-      sym_steps to 0x088
-      conv => arg 3; simp only [← BitVec.ofNat_add]
-      sym_branch hne
-      · rw [utf8Bv64_ne_iff_nat hlen_lt (by omega)] at hne
-        have _hidx_ne : inBytes.length ≠ idx + 1 := of_decide_eq_true hne
-        sym_bind_regs rb1
-        exact Reaches.mono_pre (by dsimp only [fromUtf8State]; sep_frame)
-          (fromUtf8_tail_078 hb hnon090 rem' (idx + 1) rb1 (by omega) (by omega) (by omega)
-            htk1 (fromUtf8Regs_step hr) rfl)
-      · rw [utf8Bv64_ne_iff_nat hlen_lt (by omega)] at hne
-        have _hidx_eq : inBytes.length = idx + 1 := by have := of_decide_eq_false hne; omega
+      fromUtf8V4Res sretPtr inPtr tabAddr dqIn inBytes ⊢
+        wpBlockTerm arm64V4Arch .erased envCtx cfg fromUtf8_l2 ab
+          (fromUtf8V4Post sretPtr inPtr dqIn inBytes)
+          (fromUtf8V4Post sretPtr inPtr dqIn inBytes) onExit 11
+          (fromUtf8LoopArgs inPtr sretPtr x10 x11 tabAddr inBytes.length idx)
+  | 0, _, hrem, _, hidx, _ => by omega
+  | rem' + 1, idx, hrem, hge0, hidx, htk => by
+    let b : BitVec 8 := inBytes[idx]'hidx
+    refine wpBlockTerm_step_erased _ _ _ _ _ _ _ _ _ _ rfl _ ?_
+    dsimp only [List.reverse, List.reverseAux, fromUtf8LoopArgs]
+    refine wpOps_skipPure rfl fun env1 henv1 => ?_
+    v4_eval henv1; rw [henv1]
+    refine wpOps_cons_load_ro_erased _ _ _ _ .w8 _ _ _ _ _ inPtr dqIn inBytes idx
+      [b] ?_ (by simp [MemW.bytes]; omega) (utf8ReadSlice_one_getElem hidx) ?_
+    · rfl
+    rw [utf8_val_decode_w8]
+    refine wpOps_skipPure rfl fun env2 henv2 => ?_
+    v4_eval henv2; rw [henv2]
+    refine ProofLib.V4.Tactics.wpOps_nil_erased (A := arm64V4Arch) ?_
+    refine ProofLib.V4.Tactics.wpTerm_condBr_erased (A := arm64V4Arch) ?_
+    v4_term_simp
+    rw [bv8_tbnz31_iff b]
+    cases hs : b.getLsbD 7
+    · -- ASCII byte: advance to blk 12
+      simp only [Bool.false_eq_true, ↓reduceIte]
+      have htk1 : Pure.isUtf8 (inBytes.take (idx + 1)) = true :=
+        Pure.isUtf8_take_ascii1 hidx hs htk
+      have hadd1 : BitVec.ofNat 64 idx + 1#64 = BitVec.ofNat 64 (idx + 1) := by
+        apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_add]
+      refine wpBlockTerm_step_erased _ _ _ _ _ _ _ _ _ _ rfl _ ?_
+      dsimp only [List.reverse, List.reverseAux]
+      refine wpOps_skipPure rfl fun env3 henv3 => ?_
+      v4_eval henv3; rw [henv3]
+      refine ProofLib.V4.Tactics.wpOps_nil_erased (A := arm64V4Arch) ?_
+      refine ProofLib.V4.Tactics.wpTerm_condBr_erased (A := arm64V4Arch) ?_
+      v4_term_simp
+      rw [hadd1, utf8Bv64_ne_iff_nat (by omega) (by omega)]
+      by_cases heq : inBytes.length = idx + 1
+      · have hd : decide (inBytes.length ≠ idx + 1) = false := decide_eq_false (by omega)
+        rw [hd]; simp only [Bool.false_eq_true, ↓reduceIte]
         have hok : Pure.isUtf8 inBytes = true := by
-          rwa [List.take_of_length_le (by omega)] at htk1
-        sym_steps to 0x20c
-        sym_bind_regs rb1
-        exact Reaches.mono_pre (by dsimp only [fromUtf8State]; sep_frame)
-          (fromUtf8_ok_20c hb (fromUtf8Regs_step hr) hok)
+          rw [← heq, List.take_length] at htk1; exact htk1
+        refine wpBlockTerm_step_erased _ _ _ _ _ _ _ _ _ _ rfl _ ?_
+        dsimp only [List.reverse, List.reverseAux]
+        refine ProofLib.V4.Tactics.wpOps_nil_erased (A := arm64V4Arch) ?_
+        refine ProofLib.V4.Tactics.wpTerm_br_erased (A := arm64V4Arch) ?_
+        exact fromUtf8_v4_blk50 hok
+      · have hd : decide (inBytes.length ≠ idx + 1) = true := decide_eq_true heq
+        rw [hd]; simp only [↓reduceIte]
+        exact fromUtf8_v4_blk11 hlen hblk3 rem' (idx + 1) (by omega) (by omega) (by omega) htk1
+    · -- Non-ASCII byte: return to blk 3 at `idx`
+      simp only [↓reduceIte]
+      exact hblk3 idx hge0 (by omega) htk (fun _ => hs)
 
-private theorem fromUtf8_at_070
-    {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {rb0 rb : MachineRegs} {inPtr : BitVec 64} {dqIn : Dfrac}
-    {inBytes : List (BitVec 8)} {idx0 idx : Nat}
-    (hb : FromUtf8Bounds rb0 pl inPtr inBytes)
-    (hr : FromUtf8Regs rb0 pl inPtr inBytes.length rb)
-    (hx9 : rb.x9 = BitVec.ofNat 64 idx)
-    (hge0 : idx0 ≤ idx)
-    (hidx_le : idx ≤ inBytes.length)
+/-- Scalar tail entry (`blk 10`, `+0x070`). -/
+private theorem fromUtf8_v4_blk10
+    {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
+    {onExit : ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
+    {sretPtr inPtr x10 x11 tabAddr : BitVec 64} {dqIn : Dfrac}
+    {inBytes : List (BitVec 8)} {idx : Nat}
+    (hlen : inBytes.length < 2 ^ 63)
+    (hle : idx ≤ inBytes.length)
     (htk : Pure.isUtf8 (inBytes.take idx) = true)
-    (hnon090 : ∀ (rbN : MachineRegs) (idxN : Nat) (hidxN : idxN < inBytes.length),
-      idx0 ≤ idxN →
-      rbN.x13 = BitVec.zeroExtend 64 (BitVec.signExtend 32 (inBytes[idxN]'hidxN)) →
-      (inBytes[idxN]'hidxN).getLsbD 7 = true →
+    (hblk3 : ∀ idxN : Nat, idx ≤ idxN → idxN ≤ inBytes.length →
       Pure.isUtf8 (inBytes.take idxN) = true →
-      FromUtf8Regs rb0 pl inPtr inBytes.length rbN →
-      rbN.x9 = BitVec.ofNat 64 idxN →
-      Reaches onExit
-        (pl.atomAddr rNvNtNtCs2kXltWtc1W_4core3str8converts9from_utf8Atom.id + 0x090#64)
-        (fromUtf8State pl rb0 rbN inPtr dqIn inBytes) (fromUtf8Post rb0 inPtr dqIn inBytes)) :
-    Reaches onExit
-      (pl.atomAddr rNvNtNtCs2kXltWtc1W_4core3str8converts9from_utf8Atom.id + 0x070#64)
-      (fromUtf8State pl rb0 rb inPtr dqIn inBytes)
-      (fromUtf8Post rb0 inPtr dqIn inBytes) := by
-  have hlen_lt : inBytes.length < 2 ^ 64 := by have := hb.len_lt; omega
-  dsimp only [fromUtf8State]
-  norm_regs
-  conv => arg 3; rw [hr.hx1, hx9]
-  sym_steps to 0x074
-  sym_branch hhs
-  · rw [utf8Bv64_le_iff_nat hlen_lt (by omega)] at hhs
-    have hge : inBytes.length ≤ idx := of_decide_eq_true hhs
-    have hok : Pure.isUtf8 inBytes = true := by rwa [List.take_of_length_le hge] at htk
-    sym_steps to 0x030
-    sym_branch hhs2
-    · sym_bind_regs rb1
-      exact Reaches.mono_pre (by dsimp only [fromUtf8State]; sep_frame)
-        (fromUtf8_ok_20c hb (fromUtf8Regs_step hr) hok)
-    · exfalso
-      rw [utf8Bv64_le_iff_nat hlen_lt (by omega)] at hhs2
-      have := of_decide_eq_false hhs2; omega
-  · rw [utf8Bv64_le_iff_nat hlen_lt (by omega)] at hhs
-    have hidx_lt : idx < inBytes.length := by have := of_decide_eq_false hhs; omega
-    sym_bind_regs rb1
-    exact Reaches.mono_pre (by dsimp only [fromUtf8State]; sep_frame)
-      (fromUtf8_tail_078 hb hnon090 (inBytes.length - idx) idx rb1 rfl hge0 hidx_lt htk
-        (fromUtf8Regs_step hr) rfl)
+      (∀ hlt : idxN < inBytes.length, (inBytes[idxN]'hlt).getLsbD 7 = true) →
+      fromUtf8V4Res sretPtr inPtr tabAddr dqIn inBytes ⊢
+        wpBlockTerm arm64V4Arch .erased envCtx cfg fromUtf8_l2 ab
+          (fromUtf8V4Post sretPtr inPtr dqIn inBytes)
+          (fromUtf8V4Post sretPtr inPtr dqIn inBytes) onExit 3
+          (fromUtf8LoopArgs inPtr sretPtr x10 x11 tabAddr inBytes.length idxN)) :
+    fromUtf8V4Res sretPtr inPtr tabAddr dqIn inBytes ⊢
+      wpBlockTerm arm64V4Arch .erased envCtx cfg fromUtf8_l2 ab
+        (fromUtf8V4Post sretPtr inPtr dqIn inBytes)
+        (fromUtf8V4Post sretPtr inPtr dqIn inBytes) onExit 10
+        (fromUtf8LoopArgs inPtr sretPtr x10 x11 tabAddr inBytes.length idx) := by
+  refine wpBlockTerm_step_erased _ _ _ _ _ _ _ _ _ _ rfl _ ?_
+  dsimp only [List.reverse, List.reverseAux, fromUtf8LoopArgs]
+  refine wpOps_skipPure rfl fun env1 henv1 => ?_
+  v4_eval henv1; rw [henv1]
+  refine ProofLib.V4.Tactics.wpOps_nil_erased (A := arm64V4Arch) ?_
+  refine ProofLib.V4.Tactics.wpTerm_condBr_erased (A := arm64V4Arch) ?_
+  v4_term_simp
+  rw [utf8Bv64_ule_iff_nat (by omega) (by omega)]
+  by_cases hge : inBytes.length ≤ idx
+  · simp only [hge, decide_true, ↓reduceIte]
+    exact hblk3 idx (by omega) hle htk (fun hlt => by omega)
+  · simp only [hge, decide_false, Bool.false_eq_true, ↓reduceIte]
+    exact fromUtf8_v4_blk11 hlen hblk3 (inBytes.length - idx) idx rfl (by omega) (by omega) htk
 
-private theorem fromUtf8_fast16_054
-    {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {rb0 : MachineRegs} {inPtr : BitVec 64} {dqIn : Dfrac}
+/-- 16-byte SWAR ASCII loop (`blk 8`, `+0x054` → `blk 9` → `blk 7` / `blk 10`). -/
+private theorem fromUtf8_v4_blk8
+    {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
+    {onExit : ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
+    {sretPtr inPtr x11 tabAddr : BitVec 64} {dqIn : Dfrac}
     {inBytes : List (BitVec 8)} {idx0 : Nat}
-    (hb : FromUtf8Bounds rb0 pl inPtr inBytes)
-    (hnon090 : ∀ (rbN : MachineRegs) (idxN : Nat) (hidxN : idxN < inBytes.length),
-      idx0 ≤ idxN →
-      rbN.x13 = BitVec.zeroExtend 64 (BitVec.signExtend 32 (inBytes[idxN]'hidxN)) →
-      (inBytes[idxN]'hidxN).getLsbD 7 = true →
+    (hlen : inBytes.length < 2 ^ 63)
+    (hblk3 : ∀ idxN : Nat, idx0 ≤ idxN → idxN ≤ inBytes.length →
       Pure.isUtf8 (inBytes.take idxN) = true →
-      FromUtf8Regs rb0 pl inPtr inBytes.length rbN →
-      rbN.x9 = BitVec.ofNat 64 idxN →
-      Reaches onExit
-        (pl.atomAddr rNvNtNtCs2kXltWtc1W_4core3str8converts9from_utf8Atom.id + 0x090#64)
-        (fromUtf8State pl rb0 rbN inPtr dqIn inBytes) (fromUtf8Post rb0 inPtr dqIn inBytes)) :
-    ∀ (rem : Nat) (idx : Nat) (rb : MachineRegs),
+      (∀ hlt : idxN < inBytes.length, (inBytes[idxN]'hlt).getLsbD 7 = true) →
+      fromUtf8V4Res sretPtr inPtr tabAddr dqIn inBytes ⊢
+        wpBlockTerm arm64V4Arch .erased envCtx cfg fromUtf8_l2 ab
+          (fromUtf8V4Post sretPtr inPtr dqIn inBytes)
+          (fromUtf8V4Post sretPtr inPtr dqIn inBytes) onExit 3
+          (fromUtf8LoopArgs inPtr sretPtr
+            (BitVec.ofNat 64 (if inBytes.length < 15 then 0 else inBytes.length - 15))
+            x11 tabAddr inBytes.length idxN)) :
+    ∀ (rem idx : Nat),
       rem = inBytes.length - idx →
       idx0 ≤ idx →
       idx ≤ inBytes.length →
       Pure.isUtf8 (inBytes.take idx) = true →
-      FromUtf8Regs rb0 pl inPtr inBytes.length rb →
-      rb.x9 = BitVec.ofNat 64 idx →
-      Reaches onExit
-        (pl.atomAddr rNvNtNtCs2kXltWtc1W_4core3str8converts9from_utf8Atom.id + 0x054#64)
-        (fromUtf8State pl rb0 rb inPtr dqIn inBytes)
-        (fromUtf8Post rb0 inPtr dqIn inBytes) := by
+      fromUtf8V4Res sretPtr inPtr tabAddr dqIn inBytes ⊢
+        wpBlockTerm arm64V4Arch .erased envCtx cfg fromUtf8_l2 ab
+          (fromUtf8V4Post sretPtr inPtr dqIn inBytes)
+          (fromUtf8V4Post sretPtr inPtr dqIn inBytes) onExit 8
+          (fromUtf8LoopArgs inPtr sretPtr
+            (BitVec.ofNat 64 (if inBytes.length < 15 then 0 else inBytes.length - 15))
+            x11 tabAddr inBytes.length idx) := by
   intro rem
   induction rem using Nat.strongRecOn with
   | ind rem ih =>
-    intro idx rb hrem hge0 hidx_le htk hr hx9
-    have hlen_lt : inBytes.length < 2 ^ 64 := by have := hb.len_lt; omega
-    have _hin_bnd := hb.in_bnd
+    intro idx hrem hge0 hle htk
     let lim := if inBytes.length < 15 then 0 else inBytes.length - 15
-    have hlim_le : lim ≤ inBytes.length := by dsimp [lim]; split <;> omega
-    dsimp only [fromUtf8State]
-    norm_regs
-    conv => arg 3; rw [hr.hx0, hr.hx10, hx9]
-    sym_steps to 0x058
-    sym_branch hhs
-    · sym_bind_regs rb1
-      exact Reaches.mono_pre (by dsimp only [fromUtf8State]; sep_frame)
-        (fromUtf8_at_070 hb (fromUtf8Regs_step hr) rfl hge0 hidx_le htk hnon090)
-    · rw [utf8Bv64_le_iff_nat (by omega) (by omega)] at hhs
-      have hidx_lim : idx < lim := by have := of_decide_eq_false hhs; omega
-      have h16 : idx + 16 ≤ inBytes.length := by
-        dsimp [lim] at hidx_lim; split at hidx_lim <;> omega
-      have _hsl16 : (readSlice inBytes idx 16).length = 16 := by
-        simp [readSlice]; omega
-      sym_step
-      ptsTo_focus inPtr idx 16
-      sym_step
-      ptsTo_unfocus inPtr
-      sym_steps to 0x06c
-      sym_branch hchunk
-      · have htk16 : Pure.isUtf8 (inBytes.take (idx + 16)) = true :=
-          isUtf8_take_chunk16 h16 htk hchunk
-        sym_step
-        conv => arg 3; simp only [← BitVec.ofNat_add]
-        sym_bind_regs rb1
-        exact Reaches.mono_pre (by dsimp only [fromUtf8State]; sep_frame)
-          (ih (inBytes.length - (idx + 16)) (by omega) (idx + 16) rb1
-            rfl (by omega) h16 htk16 (fromUtf8Regs_step hr) rfl)
-      · sym_bind_regs rb1
-        exact Reaches.mono_pre (by dsimp only [fromUtf8State]; sep_frame)
-          (fromUtf8_at_070 hb (fromUtf8Regs_step hr) rfl hge0 hidx_le htk hnon090)
+    refine wpBlockTerm_step_erased _ _ _ _ _ _ _ _ _ _ rfl _ ?_
+    dsimp only [List.reverse, List.reverseAux, fromUtf8LoopArgs]
+    refine wpOps_skipPure rfl fun env1 henv1 => ?_
+    v4_eval henv1; rw [henv1]
+    refine ProofLib.V4.Tactics.wpOps_nil_erased (A := arm64V4Arch) ?_
+    refine ProofLib.V4.Tactics.wpTerm_condBr_erased (A := arm64V4Arch) ?_
+    v4_term_simp
+    have hlim_lt : lim < 2 ^ 64 := by dsimp only [lim]; split <;> omega
+    rw [utf8Bv64_ule_iff_nat hlim_lt (by omega)]
+    by_cases hge : lim ≤ idx
+    · simp only [hge, decide_true, ↓reduceIte]
+      exact fromUtf8_v4_blk10 hlen hle htk
+        (fun idxN hgeI hleN htkN hnon => hblk3 idxN (by omega) hleN htkN hnon)
+    · simp only [hge, decide_false, Bool.false_eq_true, ↓reduceIte]
+      have h16 : idx + 16 ≤ inBytes.length := by dsimp only [lim] at hge; split at hge <;> omega
+      have h8_1 : idx + 8 ≤ inBytes.length := by omega
+      have hadd8 : (inPtr + BitVec.ofNat 64 idx) + 8#64 = inPtr + BitVec.ofNat 64 (idx + 8) := by
+        have h : BitVec.ofNat 64 idx + 8#64 = BitVec.ofNat 64 (idx + 8) := by
+          apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_add]
+        rw [BitVec.add_assoc, h]
+      refine wpBlockTerm_step_erased _ _ _ _ _ _ _ _ _ _ rfl _ ?_
+      dsimp only [List.reverse, List.reverseAux]
+      refine wpOps_skipPure rfl fun env2 henv2 => ?_
+      v4_eval henv2; rw [henv2]
+      refine wpOps_cons_load_ro_erased _ _ _ _ .w64 _ _ _ _ _ inPtr dqIn inBytes idx
+        (readSlice inBytes idx 8) ?_ (by simp [MemW.bytes]; omega) rfl ?_
+      · rfl
+      rw [val_decode_w64_eq _ (by simp [readSlice]; omega)]
+      refine wpOps_skipPure rfl fun env3 henv3 => ?_
+      v4_eval henv3; rw [henv3]
+      refine wpOps_cons_load_ro_erased _ _ _ _ .w64 _ _ _ _ _ inPtr dqIn inBytes (idx + 8)
+        (readSlice inBytes (idx + 8) 8) ?_ (by simp [MemW.bytes]; omega) rfl ?_
+      · change (inPtr + BitVec.ofNat 64 idx) + 8#64 = inPtr + BitVec.ofNat 64 (idx + 8)
+        exact hadd8
+      rw [val_decode_w64_eq _ (by simp [readSlice]; omega)]
+      refine wpOps_skipPure rfl fun env4 henv4 => ?_
+      v4_eval henv4; rw [henv4]
+      refine ProofLib.V4.Tactics.wpOps_nil_erased (A := arm64V4Arch) ?_
+      refine ProofLib.V4.Tactics.wpTerm_condBr_erased (A := arm64V4Arch) ?_
+      v4_term_simp
+      cases hm : (((word64OfBytesLE (readSlice inBytes (idx + 8) 8) 0 |||
+                    word64OfBytesLE (readSlice inBytes idx 8) 0) &&&
+                   0x8080808080808080#64) == 0#64)
+      · -- Non-ASCII byte inside the 16-byte chunk → scalar tail blk 10
+        simp only [Bool.false_eq_true, ↓reduceIte]
+        exact fromUtf8_v4_blk10 hlen hle htk
+          (fun idxN hgeI hleN htkN hnon => hblk3 idxN (by omega) hleN htkN hnon)
+      · -- All 16 bytes ASCII → blk 7 (`idx + 16`) → blk 8
+        simp only [↓reduceIte]
+        have htk16 : Pure.isUtf8 (inBytes.take (idx + 16)) = true :=
+          isUtf8_take_chunk16 h16 htk hm
+        have hadd16 : BitVec.ofNat 64 idx + 16#64 = BitVec.ofNat 64 (idx + 16) := by
+          apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_add]
+        refine wpBlockTerm_step_erased _ _ _ _ _ _ _ _ _ _ rfl _ ?_
+        dsimp only [List.reverse, List.reverseAux]
+        refine wpOps_skipPure rfl fun env5 henv5 => ?_
+        v4_eval henv5; rw [henv5]
+        refine ProofLib.V4.Tactics.wpOps_nil_erased (A := arm64V4Arch) ?_
+        refine ProofLib.V4.Tactics.wpTerm_br_erased (A := arm64V4Arch) ?_
+        v4_term_simp
+        rw [hadd16]
+        exact ih (inBytes.length - (idx + 16)) (by omega) (idx + 16) rfl (by omega) (by omega) htk16
 
-private theorem fromUtf8_body_034
-    {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {rb0 rb : MachineRegs} {inPtr : BitVec 64} {dqIn : Dfrac}
+/-- Outer loop body (`blk 4`, `+0x034`): dispatches non-ASCII bytes via `blk 14` and advances
+    ASCII bytes either via `blk 8` (16-byte SWAR + scalar tail) or `blk 6` (`idx + 1`). -/
+private theorem fromUtf8_v4_blk4
+    {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
+    {onExit : ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
+    {sretPtr inPtr x11 tabAddr : BitVec 64} {dqIn : Dfrac}
     {inBytes : List (BitVec 8)} {idx : Nat}
-    (hb : FromUtf8Bounds rb0 pl inPtr inBytes)
-    (hr : FromUtf8Regs rb0 pl inPtr inBytes.length rb)
-    (hx9 : rb.x9 = BitVec.ofNat 64 idx)
-    (hidx_lt : idx < inBytes.length)
+    (hlen : inBytes.length < 2 ^ 63)
+    (hidx : idx < inBytes.length)
     (htk : Pure.isUtf8 (inBytes.take idx) = true)
-    (hloop : ∀ (idxN : Nat) (rbN : MachineRegs),
-      idx < idxN → idxN ≤ inBytes.length →
+    (hnext : ∀ idxN : Nat, idx < idxN → idxN ≤ inBytes.length →
       Pure.isUtf8 (inBytes.take idxN) = true →
-      FromUtf8Regs rb0 pl inPtr inBytes.length rbN →
-      rbN.x9 = BitVec.ofNat 64 idxN →
-      Reaches onExit
-        (pl.atomAddr rNvNtNtCs2kXltWtc1W_4core3str8converts9from_utf8Atom.id + 0x02c#64)
-        (fromUtf8State pl rb0 rbN inPtr dqIn inBytes) (fromUtf8Post rb0 inPtr dqIn inBytes)) :
-    Reaches onExit
-      (pl.atomAddr rNvNtNtCs2kXltWtc1W_4core3str8converts9from_utf8Atom.id + 0x034#64)
-      (fromUtf8State pl rb0 rb inPtr dqIn inBytes)
-      (fromUtf8Post rb0 inPtr dqIn inBytes) := by
-  have _hin_bnd := hb.in_bnd
-  dsimp only [fromUtf8State]
-  norm_regs
-  conv => arg 3; rw [hr.hx0, hx9]
-  ptsTo_focus inPtr idx 1
-  conv => arg 3; rw [utf8ReadSlice_one_getElem hidx_lt]
-  sym_step
-  conv => arg 3; rw [← utf8ReadSlice_one_getElem hidx_lt]
-  ptsTo_unfocus inPtr
-  sym_branch hsign
-  · sym_bind_regs rb1
-    exact Reaches.mono_pre (by dsimp only [fromUtf8State]; sep_frame)
-      (fromUtf8_non_ascii_090 hb (fromUtf8Regs_step hr) rfl hidx_lt rfl hsign htk
-        (fun rbN idxN hgt hle htkN hrN hx9N => hloop idxN rbN hgt hle htkN hrN hx9N))
-  · sym_steps to 0x044
-    sym_branch _halgn
-    · sym_bind_regs rb1
-      exact Reaches.mono_pre (by dsimp only [fromUtf8State]; sep_frame)
-        (fromUtf8_fast16_054 (idx0 := idx) hb
-          (fun rbN idxN hltN hge0 hx13N hsignN htkN hrN hx9N =>
-            fromUtf8_non_ascii_090 hb hrN hx9N hltN hx13N hsignN htkN
-              (fun rbM idxM hgtM hleM htkM hrM hx9M =>
-                hloop idxM rbM (by omega) hleM htkM hrM hx9M))
-          (inBytes.length - idx) idx rb1 rfl (Nat.le_refl _) (by omega) htk
-          (fromUtf8Regs_step hr) rfl)
-    · have htk1 : Pure.isUtf8 (inBytes.take (idx + 1)) = true :=
-        Pure.isUtf8_take_ascii1 hidx_lt hsign htk
-      sym_steps to 0x02c
-      conv => arg 3; simp only [← BitVec.ofNat_add]
-      sym_bind_regs rb1
-      exact Reaches.mono_pre (by dsimp only [fromUtf8State]; sep_frame)
-        (hloop (idx + 1) rb1 (by omega) (by omega) htk1 (fromUtf8Regs_step hr) rfl)
+      fromUtf8V4Res sretPtr inPtr tabAddr dqIn inBytes ⊢
+        wpBlockTerm arm64V4Arch .erased envCtx cfg fromUtf8_l2 ab
+          (fromUtf8V4Post sretPtr inPtr dqIn inBytes)
+          (fromUtf8V4Post sretPtr inPtr dqIn inBytes) onExit 3
+          (fromUtf8LoopArgs inPtr sretPtr
+            (BitVec.ofNat 64 (if inBytes.length < 15 then 0 else inBytes.length - 15))
+            x11 tabAddr inBytes.length idxN)) :
+    fromUtf8V4Res sretPtr inPtr tabAddr dqIn inBytes ⊢
+      wpBlockTerm arm64V4Arch .erased envCtx cfg fromUtf8_l2 ab
+        (fromUtf8V4Post sretPtr inPtr dqIn inBytes)
+        (fromUtf8V4Post sretPtr inPtr dqIn inBytes) onExit 4
+        (fromUtf8LoopArgs inPtr sretPtr
+          (BitVec.ofNat 64 (if inBytes.length < 15 then 0 else inBytes.length - 15))
+          x11 tabAddr inBytes.length idx) := by
+  let b : BitVec 8 := inBytes[idx]'hidx
+  refine wpBlockTerm_step_erased _ _ _ _ _ _ _ _ _ _ rfl _ ?_
+  dsimp only [List.reverse, List.reverseAux, fromUtf8LoopArgs]
+  refine wpOps_skipPure rfl fun env1 henv1 => ?_
+  v4_eval henv1; rw [henv1]
+  refine wpOps_cons_load_ro_erased _ _ _ _ .w8 _ _ _ _ _ inPtr dqIn inBytes idx
+    [b] ?_ (by simp [MemW.bytes]; omega) (utf8ReadSlice_one_getElem hidx) ?_
+  · rfl
+  rw [utf8_val_decode_w8]
+  refine wpOps_skipPure rfl fun env2 henv2 => ?_
+  v4_eval henv2; rw [henv2]
+  refine ProofLib.V4.Tactics.wpOps_nil_erased (A := arm64V4Arch) ?_
+  refine ProofLib.V4.Tactics.wpTerm_condBr_erased (A := arm64V4Arch) ?_
+  v4_term_simp
+  rw [bv8_tbnz31_iff b]
+  cases hs : b.getLsbD 7
+  · -- ASCII byte: enter blk 5 (alignment check)
+    simp only [Bool.false_eq_true, ↓reduceIte]
+    refine wpBlockTerm_step_erased _ _ _ _ _ _ _ _ _ _ rfl _ ?_
+    dsimp only [List.reverse, List.reverseAux]
+    refine wpOps_skipPure rfl fun env3 henv3 => ?_
+    v4_eval henv3; rw [henv3]
+    refine ProofLib.V4.Tactics.wpOps_nil_erased (A := arm64V4Arch) ?_
+    refine ProofLib.V4.Tactics.wpTerm_condBr_erased (A := arm64V4Arch) ?_
+    v4_term_simp
+    by_cases halign :
+        ((BitVec.zeroExtend 64 (BitVec.truncate 32 x11 - BitVec.truncate 32 (BitVec.ofNat 64 idx)) &&&
+          7#64) == 0#64) = true
+    · simp only [halign, ↓reduceIte]
+      -- Aligned → blk 8 (16-byte SWAR + scalar tail). Since `inBytes[idx]` is ASCII,
+      -- `blk 8 / blk 10 / blk 11` only returns to `blk 3` at `idxN > idx`!
+      exact fromUtf8_v4_blk8 (idx0 := idx) hlen
+        (fun idxN hgeI hleN htkN hnon => by
+          have hgt : idx < idxN := by
+            by_cases heq : idxN = idx
+            · subst heq
+              have htrue := hnon hidx
+              exact absurd htrue (by rw [hs]; decide)
+            · omega
+          exact hnext idxN hgt hleN htkN)
+        (inBytes.length - idx) idx rfl (by omega) (by omega) htk
+    · simp only [halign]
+      -- Unaligned → blk 6 (`idx + 1`) → blk 3
+      have htk1 : Pure.isUtf8 (inBytes.take (idx + 1)) = true :=
+        Pure.isUtf8_take_ascii1 hidx hs htk
+      have hadd1 : BitVec.ofNat 64 idx + 1#64 = BitVec.ofNat 64 (idx + 1) := by
+        apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_add]
+      refine wpBlockTerm_step_erased _ _ _ _ _ _ _ _ _ _ rfl _ ?_
+      dsimp only [List.reverse, List.reverseAux]
+      refine wpOps_skipPure rfl fun env4 henv4 => ?_
+      v4_eval henv4; rw [henv4]
+      refine ProofLib.V4.Tactics.wpOps_nil_erased (A := arm64V4Arch) ?_
+      refine ProofLib.V4.Tactics.wpTerm_br_erased (A := arm64V4Arch) ?_
+      v4_term_simp
+      rw [hadd1]
+      exact hnext (idx + 1) (by omega) (by omega) htk1
+  · -- Non-ASCII byte: dispatch via blk 14
+    simp only [↓reduceIte]
+    exact fromUtf8_v4_blk14 hlen hidx hs htk hnext
 
-private theorem fromUtf8_loop_02c
-    {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {rb0 : MachineRegs} {inPtr : BitVec 64} {dqIn : Dfrac} {inBytes : List (BitVec 8)}
-    (hb : FromUtf8Bounds rb0 pl inPtr inBytes) :
-    ∀ (rem : Nat) (idx : Nat) (rb : MachineRegs),
+/-- Outer loop header (`blk 3`, `+0x02c`), closed by strong induction on `inBytes.length - idx`. -/
+private theorem fromUtf8_v4_blk3
+    {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
+    {onExit : ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
+    {sretPtr inPtr x11 tabAddr : BitVec 64} {dqIn : Dfrac}
+    {inBytes : List (BitVec 8)}
+    (hlen : inBytes.length < 2 ^ 63) :
+    ∀ (rem idx : Nat),
       rem = inBytes.length - idx →
       idx ≤ inBytes.length →
       Pure.isUtf8 (inBytes.take idx) = true →
-      FromUtf8Regs rb0 pl inPtr inBytes.length rb →
-      rb.x9 = BitVec.ofNat 64 idx →
-      Reaches onExit
-        (pl.atomAddr rNvNtNtCs2kXltWtc1W_4core3str8converts9from_utf8Atom.id + 0x02c#64)
-        (fromUtf8State pl rb0 rb inPtr dqIn inBytes)
-        (fromUtf8Post rb0 inPtr dqIn inBytes) := by
+      fromUtf8V4Res sretPtr inPtr tabAddr dqIn inBytes ⊢
+        wpBlockTerm arm64V4Arch .erased envCtx cfg fromUtf8_l2 ab
+          (fromUtf8V4Post sretPtr inPtr dqIn inBytes)
+          (fromUtf8V4Post sretPtr inPtr dqIn inBytes) onExit 3
+          (fromUtf8LoopArgs inPtr sretPtr
+            (BitVec.ofNat 64 (if inBytes.length < 15 then 0 else inBytes.length - 15))
+            x11 tabAddr inBytes.length idx) := by
   intro rem
   induction rem using Nat.strongRecOn with
   | ind rem ih =>
-    intro idx rb hrem hidx_le htk hr hx9
-    have hlen_lt : inBytes.length < 2 ^ 64 := by have := hb.len_lt; omega
-    dsimp only [fromUtf8State]
-    norm_regs
-    conv => arg 3; rw [hr.hx1, hx9]
-    sym_steps to 0x030
-    sym_branch hhs
-    · rw [utf8Bv64_le_iff_nat hlen_lt (by omega)] at hhs
-      have hge : inBytes.length ≤ idx := of_decide_eq_true hhs
-      have hok : Pure.isUtf8 inBytes = true := by rwa [List.take_of_length_le hge] at htk
-      sym_bind_regs rb1
-      exact Reaches.mono_pre (by dsimp only [fromUtf8State]; sep_frame)
-        (fromUtf8_ok_20c hb (fromUtf8Regs_step hr) hok)
-    · rw [utf8Bv64_le_iff_nat hlen_lt (by omega)] at hhs
-      have hidx_lt : idx < inBytes.length := by have := of_decide_eq_false hhs; omega
-      sym_bind_regs rb1
-      exact Reaches.mono_pre (by dsimp only [fromUtf8State]; sep_frame)
-        (fromUtf8_body_034 hb (fromUtf8Regs_step hr) rfl hidx_lt htk
-          (fun idxN rbN _hgt hle htkN hrN hx9N =>
-            ih (inBytes.length - idxN) (by omega) idxN rbN rfl hle htkN hrN hx9N))
+    intro idx hrem hle htk
+    refine wpBlockTerm_step_erased _ _ _ _ _ _ _ _ _ _ rfl _ ?_
+    dsimp only [List.reverse, List.reverseAux, fromUtf8LoopArgs]
+    refine wpOps_skipPure rfl fun env1 henv1 => ?_
+    v4_eval henv1; rw [henv1]
+    refine ProofLib.V4.Tactics.wpOps_nil_erased (A := arm64V4Arch) ?_
+    refine ProofLib.V4.Tactics.wpTerm_condBr_erased (A := arm64V4Arch) ?_
+    v4_term_simp
+    rw [utf8Bv64_ule_iff_nat (by omega) (by omega)]
+    by_cases hge : inBytes.length ≤ idx
+    · simp only [hge, decide_true, ↓reduceIte]
+      have heq : idx = inBytes.length := by omega
+      have hok : Pure.isUtf8 inBytes = true := by simpa [heq, List.take_length] using htk
+      exact fromUtf8_v4_blk50 hok
+    · simp only [hge, decide_false, Bool.false_eq_true, ↓reduceIte]
+      exact fromUtf8_v4_blk4 hlen (by omega) htk
+        (fun idxN hgt hleN htkN =>
+          ih (inBytes.length - idxN) (by omega) idxN rfl hleN htkN)
 
-end VerifiedLibraries.RustStd
+/-! ## 3. Exported `fromUtf8_atom_ok`, `fromUtf8_sym_ok`, & `<str>::from_utf8` Alias -/
 
-public section
+private def fromUtf8V4Spec (pl : LinkPlacement) (inPtr : BitVec 64) (dqIn : Dfrac)
+    (inBytes : List (BitVec 8)) : V4CallSpec SepProp where
+  cc := ccId_sret 2
+  pre := fun args =>
+    let sretPtr := (args.getD 2 (.int .w64 0#64)).as64
+    ⌜inBytes.length < 2 ^ 63 ∧
+     args = [.int .w64 inPtr, .int .w64 (BitVec.ofNat 64 inBytes.length), .int .w64 sretPtr]⌝ ∗
+    ptsTo inPtr dqIn inBytes ∗
+    ptsTo (pl.atomAddr lanon_fe0c0691ff623cd80f0c4f27dbaa1bcc_208Atom.id) .discarded
+      lanon_fe0c0691ff623cd80f0c4f27dbaa1bcc_208Atom.bytes ∗
+    ptsToUninit sretPtr 24
+  post := fun args _ =>
+    let sretPtr := (args.getD 2 (.int .w64 0#64)).as64
+    ptsTo inPtr dqIn inBytes ∗ Utf8RetAt sretPtr inPtr inBytes
 
-namespace VerifiedLibraries.RustStd
+private instance sepNoTpidr_utf8RetAt (sret inPtr : BitVec 64) (inBytes : List (BitVec 8)) :
+    SepNoTpidr (Utf8RetAt sret inPtr inBytes) := by
+  dsimp only [Utf8RetAt]
+  infer_instance
 
-open Arm64
-open Arm64.Process
-open AtomSep
-open AtomSep.ObjLink
+private instance sepNoTpidr_fromUtf8V4Spec_pre (pl : LinkPlacement) (inPtr : BitVec 64)
+    (dqIn : Dfrac) (inBytes : List (BitVec 8)) (args : List Val) :
+    SepNoTpidr ((fromUtf8V4Spec pl inPtr dqIn inBytes).pre args) := by
+  dsimp only [fromUtf8V4Spec]
+  infer_instance
 
-/-! ## 3. Exported Atom & `@[fn_spec]` Contracts -/
+private instance sepNoTpidr_fromUtf8V4Spec_post (pl : LinkPlacement) (inPtr : BitVec 64)
+    (dqIn : Dfrac) (inBytes : List (BitVec 8)) (args rets : List Val) :
+    SepNoTpidr ((fromUtf8V4Spec pl inPtr dqIn inBytes).post args rets) := by
+  dsimp only [fromUtf8V4Spec]
+  infer_instance
 
-/-- Atom-level verification of `core::str::converts::from_utf8`. -/
-theorem fromUtf8_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
+public theorem fromUtf8_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (inPtr : BitVec 64) (dqIn : Dfrac) (inBytes : List (BitVec 8)) :
     AbiCallOk onExit
       (pl.atomAddr rNvNtNtCs2kXltWtc1W_4core3str8converts9from_utf8Atom.id)
       (CodeAtomLoaded rNvNtNtCs2kXltWtc1W_4core3str8converts9from_utf8Atom pl ∗
-        RODataAtomLoaded lanon_fe0c0691ff623cd80f0c4f27dbaa1bcc_208Atom pl)
+       RODataAtomLoaded lanon_fe0c0691ff623cd80f0c4f27dbaa1bcc_208Atom pl)
       (fromUtf8Spec inPtr dqIn inBytes) := by
-  apply AbiCallOk.of_exact_stack
-  intro rb0 _hsp
-  dsimp only [fromUtf8Spec]
-  apply Reaches.assert_pure
-    (φ := inBytes.length < 2 ^ 63 ∧
-      rb0.x0 = inPtr ∧ rb0.x1 = BitVec.ofNat 64 inBytes.length ∧
-      inPtr.toNat + inBytes.length ≤ 2 ^ 64 ∧ rb0.x8.toNat + 24 ≤ 2 ^ 64)
-    (by sep_frame)
-  rintro ⟨hlen_lt, hx0, hx1, hin_bnd, hsret_bnd⟩
-  sep_apply utf8WidthTab_ro_to_ptsTo
-  apply Reaches.assert_pure
-    (φ := (pl.atomAddr lanon_fe0c0691ff623cd80f0c4f27dbaa1bcc_208Atom.id).toNat + 256 ≤ 2 ^ 48)
-    (by sep_frame)
-  intro htab_bnd
-  have hb : FromUtf8Bounds rb0 pl inPtr inBytes := ⟨hlen_lt, hin_bnd, hsret_bnd, htab_bnd⟩
-  norm_regs
-  conv => arg 3; rw [hx0, hx1]
-  sym_steps to 0x008
-  sym_branch hcbz
-  · have hnil : inBytes = [] := by
-      cases inBytes with
-      | nil => rfl
-      | cons _ tl =>
-        exfalso
-        have hlt : tl.length + 1 < 2 ^ 64 := by simp at hlen_lt; omega
-        have heq := beq_iff_eq.mp hcbz
-        have htn := congrArg BitVec.toNat heq
-        simp [Nat.mod_eq_of_lt hlt] at htn
-    have hok : Pure.isUtf8 inBytes = true := by rw [hnil]; rfl
-    sym_bind_regs rb1
-    exact Reaches.mono_pre (by dsimp only [fromUtf8State]; sep_frame)
-      (fromUtf8_ok_20c_raw (rb := rb1) (by constructor <;> rfl) rfl rfl rfl rfl hok)
-  · have hlen_pos : 0 < inBytes.length := by
-      by_cases hz : inBytes.length = 0
-      · exfalso; rw [hz] at hcbz; exact Bool.noConfusion hcbz
-      · omega
-    sym_steps to 0x034
-    have hx10_eq := utf8_x10_init_eq hlen_lt
-    sym_bind_regs rb1
-    have hr1 : FromUtf8Regs rb0 pl inPtr inBytes.length rb1 :=
-      ⟨by constructor <;> rfl, rfl, rfl, rfl, rfl, hx10_eq, rfl⟩
-    exact Reaches.mono_pre (by dsimp only [fromUtf8State]; sep_frame)
-      (fromUtf8_body_034 hb hr1 rfl hlen_pos rfl
-        (fun idxN rbN _hgt hle htkN hrN hx9N =>
-          fromUtf8_loop_02c hb (inBytes.length - idxN) idxN rbN rfl hle htkN hrN hx9N))
+  apply AbiCallOk.absorb_pers_ctx
+  let tabAddr := pl.atomAddr lanon_fe0c0691ff623cd80f0c4f27dbaa1bcc_208Atom.id
+  let envCtx : Arm64EnvCtx :=
+    { symAddr := fun _ => tabAddr
+      calls := fun _ _ _ => False
+      callsInd := fun _ _ _ => False }
+  have hLower : Arm64AbiLowerSoundTermTpidr onExit
+      (pl.atomAddr rNvNtNtCs2kXltWtc1W_4core3str8converts9from_utf8Atom.id)
+      (CodeAtomLoaded rNvNtNtCs2kXltWtc1W_4core3str8converts9from_utf8Atom pl)
+      envCtx ccSret2 0 .sysv fromUtf8_l2 :=
+    fromUtf8_lower_l2 onExit pl _ envCtx Entails.rfl rfl
+  have hcc : ∀ rb : MachineRegs,
+      readCallConvArgs ccSret2 rb = [.int .w64 rb.x0, .int .w64 rb.x1, .int .w64 rb.x8] :=
+    fun _ => rfl
+  refine abiCallOk_of_v4_tpidr (v4Spec := fromUtf8V4Spec pl inPtr dqIn inBytes)
+    (Nat.le_refl 0) ?_ ?_ hLower ?_
+  · intro rb
+    simp only [AbiSpec.withPersCtx, fromUtf8Spec, fromUtf8V4Spec, hcc, List.getD,
+      List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD, Val.as64]
+    refine Entails.trans (sepConj_mono utf8WidthTab_ro_to_ptsTo Entails.rfl) ?_
+    refine Entails.trans (by sep_frame :
+      ((⌜tabAddr.toNat + 256 ≤ 2 ^ 48⌝ ∗
+        ptsTo tabAddr .discarded lanon_fe0c0691ff623cd80f0c4f27dbaa1bcc_208Atom.bytes) ∗
+       ⌜inBytes.length < 2 ^ 63 ∧ rb.x0 = inPtr ∧ rb.x1 = BitVec.ofNat 64 inBytes.length ∧
+        inPtr.toNat + inBytes.length ≤ 2 ^ 64 ∧ rb.x8.toNat + 24 ≤ 2 ^ 64⌝ ∗
+       ptsTo inPtr dqIn inBytes ∗ ptsToUninit rb.x8 24) ⊢
+      (⌜inBytes.length < 2 ^ 63 ∧ rb.x0 = inPtr ∧ rb.x1 = BitVec.ofNat 64 inBytes.length ∧
+        inPtr.toNat + inBytes.length ≤ 2 ^ 64 ∧ rb.x8.toNat + 24 ≤ 2 ^ 64⌝ ∗
+       ptsTo inPtr dqIn inBytes ∗
+       ptsTo tabAddr .discarded lanon_fe0c0691ff623cd80f0c4f27dbaa1bcc_208Atom.bytes ∗
+       ptsToUninit rb.x8 24)) ?_
+    apply pure_sepConj_elim_left; rintro ⟨hlen, hx0, hx1, _, _⟩
+    rw [hx0, hx1]
+    refine pure_sepConj_intro_left ⟨hlen, rfl⟩ Entails.rfl
+  · intro rb _
+    simp only [AbiSpec.withPersCtx, fromUtf8Spec, fromUtf8V4Spec, hcc, List.getD,
+      List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD, Val.as64]
+    exact Entails.rfl
+  · intro tp args ab
+    dsimp only [fromUtf8V4Spec, allocaRes, fromUtf8_l2]
+    change ((⌜inBytes.length < 2 ^ 63 ∧
+        args = [.int .w64 inPtr, .int .w64 (BitVec.ofNat 64 inBytes.length),
+          .int .w64 (args.getD 2 (.int .w64 0#64)).as64]⌝ ∗
+        fromUtf8V4Res (args.getD 2 (.int .w64 0#64)).as64 inPtr tabAddr dqIn inBytes) ∗ emp) ⊢ _
+    let sretPtr := (args.getD 2 (.int .w64 0#64)).as64
+    refine Entails.trans (by sep_frame :
+      ((⌜inBytes.length < 2 ^ 63 ∧
+          args = [.int .w64 inPtr, .int .w64 (BitVec.ofNat 64 inBytes.length), .int .w64 sretPtr]⌝ ∗
+        fromUtf8V4Res sretPtr inPtr tabAddr dqIn inBytes) ∗ emp) ⊢
+      (⌜inBytes.length < 2 ^ 63 ∧
+          args = [.int .w64 inPtr, .int .w64 (BitVec.ofNat 64 inBytes.length), .int .w64 sretPtr]⌝ ∗
+        fromUtf8V4Res sretPtr inPtr tabAddr dqIn inBytes)) ?_
+    apply pure_sepConj_elim_left; rintro ⟨hlen, hargs⟩
+    have hpost_eq :
+        (fun (_ : List Val) => |==> (emp ∗ (ptsTo inPtr dqIn inBytes ∗ Utf8RetAt sretPtr inPtr inBytes))) =
+        fromUtf8V4Post sretPtr inPtr dqIn inBytes := by
+      funext _; dsimp only [fromUtf8V4Post]; rw [emp_sepConj]
+    change fromUtf8V4Res sretPtr inPtr tabAddr dqIn inBytes ⊢
+      wpBlockTerm arm64V4Arch .erased envCtx { tlsBase := tp } fromUtf8_l2 ab
+        (fun _ => |==> (emp ∗ (ptsTo inPtr dqIn inBytes ∗ Utf8RetAt sretPtr inPtr inBytes)))
+        (fun _ => |==> (emp ∗ (ptsTo inPtr dqIn inBytes ∗ Utf8RetAt sretPtr inPtr inBytes)))
+        (fun out _ => onExit out) 0 args
+    rw [hpost_eq, hargs]
+    -- Step blk 0
+    refine wpBlockTerm_step_erased _ _ _ _ _ _ _ _ _ _ rfl _ ?_
+    dsimp only [List.reverse, List.reverseAux]
+    refine wpOps_skipPure rfl fun env1 henv1 => ?_
+    v4_eval henv1; rw [henv1]
+    refine ProofLib.V4.Tactics.wpOps_nil_erased (A := arm64V4Arch) ?_
+    refine ProofLib.V4.Tactics.wpTerm_condBr_erased (A := arm64V4Arch) ?_
+    v4_term_simp
+    by_cases hlen0 : inBytes.length = 0
+    · have hnil : inBytes = [] := List.eq_nil_of_length_eq_zero hlen0
+      have hbeq : (BitVec.ofNat 64 inBytes.length == 0#64) = true := by rw [hlen0]; rfl
+      rw [hbeq]; simp only [↓reduceIte]
+      exact fromUtf8_v4_blk50 (by rw [hnil]; rfl)
+    · have hbeq : (BitVec.ofNat 64 inBytes.length == 0#64) = false := by
+        apply beq_false_of_ne; intro h
+        have ht := congrArg BitVec.toNat h
+        simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : inBytes.length < 2 ^ 64)] at ht
+        omega
+      rw [hbeq]; simp only [Bool.false_eq_true, ↓reduceIte]
+      -- Step blk 1 → blk 4
+      refine wpBlockTerm_step_erased _ _ _ _ _ _ _ _ _ _ rfl _ ?_
+      dsimp only [List.reverse, List.reverseAux]
+      refine wpOps_skipPure rfl fun env2 henv2 => ?_
+      v4_eval henv2; rw [henv2]
+      refine ProofLib.V4.Tactics.wpOps_nil_erased (A := arm64V4Arch) ?_
+      refine ProofLib.V4.Tactics.wpTerm_br_erased (A := arm64V4Arch) ?_
+      v4_term_simp
+      rw [utf8_x10_select_val hlen]
+      have hsym : arm64V4Arch.symAddr envCtx 0 + BitVec.ofInt 64 0 = tabAddr := by
+        simp [envCtx, arm64V4Arch]
+      rw [hsym]
+      exact fromUtf8_v4_blk4 hlen (by omega) (by rfl)
+        (fun idxN _ hleN htkN =>
+          fromUtf8_v4_blk3 hlen (inBytes.length - idxN) idxN rfl hleN htkN)
 
 #derive_fn_specs sym "_RNvNtNtCs2kXltWtc1W_4core3str8converts9from_utf8"
   from fromUtf8_atom_ok as fromUtf8_sym_ok
@@ -469,5 +706,3 @@ theorem fromUtf8_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
   using (fromUtf8Spec_frameX16 _ _ _)
 
 end VerifiedLibraries.RustStd
-
-end

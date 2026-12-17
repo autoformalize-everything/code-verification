@@ -41,10 +41,9 @@ namespace LibsignalBinary.Proofs.Crypto.Sha2.Compress512Hw
 open Arm64
 open Arm64.Process (ProcessOutcome)
 open AtomSep (
-  SepProp SepPersistent Dfrac MachineRegs CalleeSavedPreserved AbiSpec AbiCallOk
+  SepProp SepPersistent Dfrac MachineRegs AbiSpec AbiCallOk
   Reaches regsOwn StackBelow ptsTo Entails
-  ptsTo_append ptsTo_length_le sepConj_assoc sepConj_mono_left sepConj_mono_right
-  sepConj_elim_right
+  ptsTo_append ptsTo_length_le sepConj_mono_left sepConj_mono_right sepConj_elim_right
 )
 open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open CryptoGames.SHA512 (sha512CompressState)
@@ -72,6 +71,7 @@ open LibsignalBinary.Proofs.Crypto.Sha2.Compress512HwBase (
   Sha512AllIterK roData_lanon_allIterK setSha512WorkSimd setKPairConsts
 )
 open LibsignalBinary.Proofs.Crypto.Sha2.Compress512HwLoop (
+  sha512Atom sha512KAtom sha512Reaches
   aarch64_sha3_inner_4iters initHalf1Spec initHalf2Spec
   aarch64_sha3_init_half1 aarch64_sha3_init_half2 block128_glue
 )
@@ -122,218 +122,136 @@ private theorem blk128_ptsTo_split (ptr : BitVec 64) (dq : Dfrac) {blk : List (B
        ptsTo (ptr + 96#64) dq (Arm64.leBytes128 (w 6) ++ Arm64.leBytes128 (w 7))) := by
   dsimp only []
   let w (i : Nat) := bytesToU128LE ((blk.drop (16 * i)).take 16)
-  have hw : ∀ i < 8, Arm64.leBytes128 (w i) = (blk.drop (16 * i)).take 16 := fun i _ => by
-    dsimp only [w]
-    rw [leBytes128_eq_u128ToBytesLE,
-        u128ToBytesLE_bytesToU128LE (List.length_take_of_le (by rw [List.length_drop]; omega))]
-  have hcat : ∀ off n1 n2 : Nat, off + n1 + n2 ≤ blk.length →
-      (blk.drop off).take n1 ++ (blk.drop (off + n1)).take n2 = (blk.drop off).take (n1 + n2) := by
-    intro off n1 n2 _
-    rw [← List.drop_drop, ← List.take_add]
-  let p01 := Arm64.leBytes128 (w 0) ++ Arm64.leBytes128 (w 1)
-  let p23 := Arm64.leBytes128 (w 2) ++ Arm64.leBytes128 (w 3)
-  let p45 := Arm64.leBytes128 (w 4) ++ Arm64.leBytes128 (w 5)
-  let p67 := Arm64.leBytes128 (w 6) ++ Arm64.leBytes128 (w 7)
-  have hfull : blk = p01 ++ (p23 ++ (p45 ++ p67)) := by
-    dsimp only [p01, p23, p45, p67]
-    rw [hw 0 (by decide), hw 1 (by decide), hw 2 (by decide), hw 3 (by decide),
-        hw 4 (by decide), hw 5 (by decide), hw 6 (by decide), hw 7 (by decide)]
-    dsimp only [Nat.mul_zero]
-    rw [hcat 0 16 16 (by omega), hcat 32 16 16 (by omega),
-        hcat 64 16 16 (by omega), hcat 96 16 16 (by omega),
-        hcat 64 32 32 (by omega), hcat 32 32 64 (by omega), hcat 0 32 96 (by omega),
-        List.drop_zero, List.take_of_length_le (by omega)]
-  have hs1 : ptsTo ptr dq (p01 ++ (p23 ++ (p45 ++ p67))) =
-      (ptsTo ptr dq p01 ∗ ptsTo (ptr + 32#64) dq (p23 ++ (p45 ++ p67))) := by
-    rw [ptsTo_append (by simp [p01, p23, p45, p67]), show p01.length = 32 by simp [p01]]
-  have hs2 : ptsTo (ptr + 32#64) dq (p23 ++ (p45 ++ p67)) =
-      (ptsTo (ptr + 32#64) dq p23 ∗ ptsTo (ptr + 64#64) dq (p45 ++ p67)) := by
-    rw [ptsTo_append (by simp [p23, p45, p67]), show p23.length = 32 by simp [p23],
-        AtomSep.atomAddr_add_off_add]
-  have hs3 : ptsTo (ptr + 64#64) dq (p45 ++ p67) =
-      (ptsTo (ptr + 64#64) dq p45 ∗ ptsTo (ptr + 96#64) dq p67) := by
-    rw [ptsTo_append (by simp [p45, p67]), show p45.length = 32 by simp [p45],
-        AtomSep.atomAddr_add_off_add]
-  conv => lhs; rw [hfull]
-  rw [hs1, hs2, hs3]
+  let p (i : Nat) := Arm64.leBytes128 (w (2 * i)) ++ Arm64.leBytes128 (w (2 * i + 1))
+  have hstep (i : Nat) (hi : i < 4) :
+      blk.drop (32 * i) = p i ++ blk.drop (32 * (i + 1)) := by
+    have hw (j : Nat) (hj : j < 8) : Arm64.leBytes128 (w j) = (blk.drop (16 * j)).take 16 := by
+      dsimp only [w]
+      rw [leBytes128_eq_u128ToBytesLE,
+          u128ToBytesLE_bytesToU128LE (List.length_take_of_le (by rw [List.length_drop]; omega))]
+    dsimp only [p]
+    rw [hw (2 * i) (by omega), hw (2 * i + 1) (by omega), List.append_assoc,
+        show 16 * (2 * i + 1) = 32 * i + 16 by omega, show 32 * (i + 1) = (32 * i + 16) + 16 by omega,
+        show blk.drop ((32 * i + 16) + 16) = (blk.drop (32 * i + 16)).drop 16 by rw [List.drop_drop, Nat.add_comm],
+        List.take_append_drop, show 16 * (2 * i) = 32 * i by omega,
+        show blk.drop (32 * i + 16) = (blk.drop (32 * i)).drop 16 by rw [List.drop_drop, Nat.add_comm],
+        List.take_append_drop]
+  conv_lhs =>
+    rw [show blk = blk.drop (32 * 0) from rfl, hstep 0 (by decide), hstep 1 (by decide),
+        hstep 2 (by decide), hstep 3 (by decide),
+        List.drop_eq_nil_of_le (by omega), List.append_nil]
+  have hplen (i : Nat) : (p i).length = 32 := by simp [p]
+  rw [ptsTo_append (bs1 := p 0) (by simp [hplen]), hplen,
+      ptsTo_append (bs1 := p 1) (by simp [hplen]), hplen,
+      ptsTo_append (bs1 := p 2) (by simp [hplen]), hplen]
+  simp only [AtomSep.atomAddr_add_off_add, Nat.reduceAdd, p, w]
 
 /-! ## 2. Single-Block (`0x64 .. 0x348`) & Multi-Block Outer Loop -/
 
-private def GprCalleeSaved (rb rb' : MachineRegs) : Prop :=
-  rb'.x19 = rb.x19 ∧ rb'.x20 = rb.x20 ∧ rb'.x21 = rb.x21 ∧ rb'.x22 = rb.x22 ∧
-  rb'.x23 = rb.x23 ∧ rb'.x24 = rb.x24 ∧ rb'.x25 = rb.x25 ∧ rb'.x26 = rb.x26 ∧
-  rb'.x27 = rb.x27 ∧ rb'.x28 = rb.x28 ∧ rb'.x29 = rb.x29
+private structure Sha512Saved (a b : MachineRegs) : Prop where
+  (sp : b.sp = a.sp := by rfl) (x30 : b.x30 = a.x30 := by rfl) (x0 : b.x0 = a.x0 := by rfl)
+  (x19 : b.x19 = a.x19 := by rfl) (x20 : b.x20 = a.x20 := by rfl) (x21 : b.x21 = a.x21 := by rfl)
+  (x22 : b.x22 = a.x22 := by rfl) (x23 : b.x23 = a.x23 := by rfl) (x24 : b.x24 = a.x24 := by rfl)
+  (x25 : b.x25 = a.x25 := by rfl) (x26 : b.x26 = a.x26 := by rfl) (x27 : b.x27 = a.x27 := by rfl)
+  (x28 : b.x28 = a.x28 := by rfl) (x29 : b.x29 = a.x29 := by rfl)
+  (v14 : b.simd.v14 = a.simd.v14 := by rfl) (v15 : b.simd.v15 = a.simd.v15 := by rfl)
 
-private theorem GprCalleeSaved.refl (rb : MachineRegs) : GprCalleeSaved rb rb :=
-  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+private theorem Sha512Saved.trans {a b c : MachineRegs}
+    (h1 : Sha512Saved a b) (h2 : Sha512Saved b c) : Sha512Saved a c :=
+  ⟨h2.sp.trans h1.sp, h2.x30.trans h1.x30, h2.x0.trans h1.x0,
+   h2.x19.trans h1.x19, h2.x20.trans h1.x20, h2.x21.trans h1.x21, h2.x22.trans h1.x22,
+   h2.x23.trans h1.x23, h2.x24.trans h1.x24, h2.x25.trans h1.x25, h2.x26.trans h1.x26,
+   h2.x27.trans h1.x27, h2.x28.trans h1.x28, h2.x29.trans h1.x29,
+   h2.v14.trans h1.v14, h2.v15.trans h1.v15⟩
 
-private theorem GprCalleeSaved.trans {a b c : MachineRegs}
-    (h1 : GprCalleeSaved a b) (h2 : GprCalleeSaved b c) : GprCalleeSaved a c :=
-  ⟨h2.1.trans h1.1, h2.2.1.trans h1.2.1, h2.2.2.1.trans h1.2.2.1, h2.2.2.2.1.trans h1.2.2.2.1,
-   h2.2.2.2.2.1.trans h1.2.2.2.2.1, h2.2.2.2.2.2.1.trans h1.2.2.2.2.2.1,
-   h2.2.2.2.2.2.2.1.trans h1.2.2.2.2.2.2.1, h2.2.2.2.2.2.2.2.1.trans h1.2.2.2.2.2.2.2.1,
-   h2.2.2.2.2.2.2.2.2.1.trans h1.2.2.2.2.2.2.2.2.1,
-   h2.2.2.2.2.2.2.2.2.2.1.trans h1.2.2.2.2.2.2.2.2.2.1,
-   h2.2.2.2.2.2.2.2.2.2.2.trans h1.2.2.2.2.2.2.2.2.2.2⟩
+section Loop
+variable {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
 
-private theorem aarch64_sha3_epilogue_add {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (endPtr kEndPtr : BitVec 64)
+private theorem aarch64_sha3_epilogue_add (endPtr kEndPtr : BitVec 64)
     (ab0 cd0 ef0 gh0 abF cdF efF ghF qOut0 qOut1 qOut2 qOut3 : BitVec 128)
     (sFinal : Vector (BitVec 128) 8)
     (rb : MachineRegs) (R : SepProp) (post : BitVec 64 → SepProp)
     (hx8 : rb.x8 = endPtr)
-    (hq0 : simdAdd2D abF ab0 = qOut0)
-    (hq1 : simdAdd2D cdF cd0 = qOut1)
-    (hq2 : simdAdd2D efF ef0 = qOut2)
-    (hq3 : simdAdd2D ghF gh0 = qOut3)
+    (hq0 : simdAdd2D abF ab0 = qOut0) (hq1 : simdAdd2D cdF cd0 = qOut1)
+    (hq2 : simdAdd2D efF ef0 = qOut2) (hq3 : simdAdd2D ghF gh0 = qOut3)
     (hcont : ∀ (rbOut : MachineRegs),
-      rbOut.sp = rb.sp →
-      GprCalleeSaved rb rbOut →
-      rbOut.x30 = rb.x30 →
-      rbOut.x0 = rb.x0 →
-      rbOut.x8 = endPtr →
-      rbOut.x9 = rb.x9 →
-      rbOut.x1 = rb.x1 →
+      Sha512Saved rb rbOut →
+      rbOut.x8 = endPtr → rbOut.x9 = rb.x9 → rbOut.x1 = rb.x1 →
       rbOut.pstate = AtomSep.subPState rb.x1 endPtr →
-      rbOut.simd.v14 = rb.simd.v14 →
-      rbOut.simd.v15 = rb.simd.v15 →
       setKPairConsts { rbOut.simd with v0 := qOut0, v1 := qOut1, v2 := qOut2, v3 := qOut3 } =
         rbOut.simd →
-      Reaches onExit
-        (pl.atomAddr rNvNtNtCsdxtPBhYKizk_4sha26sha51212aarch64_sha38compressAtom.id + 0x344#64)
-        (CodeAtomLoaded rNvNtNtCsdxtPBhYKizk_4sha26sha51212aarch64_sha38compressAtom pl ∗
-         regsOwn rbOut ∗ R)
-        post) :
-    Reaches onExit
-      (pl.atomAddr rNvNtNtCsdxtPBhYKizk_4sha26sha51212aarch64_sha38compressAtom.id + 0x330#64)
-      (CodeAtomLoaded rNvNtNtCsdxtPBhYKizk_4sha26sha51212aarch64_sha38compressAtom pl ∗
-       regsOwn { rb with
-         x10 := 0#64,
-         x11 := kEndPtr,
+      sha512Reaches onExit pl 0x344#64 (regsOwn rbOut ∗ R) post) :
+    sha512Reaches onExit pl 0x330#64
+      (regsOwn { rb with
+         x10 := 0#64, x11 := kEndPtr,
          pstate := AtomSep.addPState 0xffffffffffffffff#64 1#64,
          simd := setSha512WorkSimd
            (setKPairConsts { rb.simd with v0 := ab0, v1 := cd0, v2 := ef0, v3 := gh0 })
-           abF cdF efF ghF sFinal } ∗ R)
-      post := by
-  dsimp only [setSha512WorkSimd, setKPairConsts]
+           abF cdF efF ghF sFinal } ∗ R) post := by
+  dsimp only [sha512Reaches, sha512Atom, setSha512WorkSimd, setKPairConsts]
   sym_steps to 0x344
   simp only [zipSimdLanes_add64_eq_simdAdd2D, hx8, hq0, hq1, hq2, hq3]
   sym_bind_regs rbOut
-  exact hcont rbOut rfl
-    ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-    rfl rfl rfl rfl rfl rfl rfl rfl rfl
+  exact hcont rbOut {} rfl rfl rfl rfl rfl
 
-set_option maxHeartbeats 400000 in
 attribute [local irreducible]
   packSha512State128 sha512CompressState
   armv8Sha512InnerIter armv8Sha512Block128
   sha512DoubleRound simdAdd2D simdExt8 simdRev64 sha512KPair
   Arm64.evalCryptoSha512Reg2 Arm64.evalCryptoSha512Reg3 in
-private theorem aarch64_sha3_one_block {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (bPtr endPtr : BitVec 64) (dqBlk : Dfrac)
+private theorem aarch64_sha3_one_block (bPtr endPtr : BitVec 64) (dqBlk : Dfrac)
     (curSt : Sha512State) {blk : List (BitVec 8)} (hblk : blk.length = 128)
     (rb : MachineRegs) (R : SepProp) (post : BitVec 64 → SepProp)
-    (hx9 : rb.x9 = pl.atomAddr lanon_8c1b4bbc9369cabc944e4a236d43daeb_0Atom.id + 240#64)
-    (hx8 : rb.x8 = endPtr)
+    (hx9 : rb.x9 = pl.atomAddr sha512KAtom.id + 240#64) (hx8 : rb.x8 = endPtr)
     (hcont : ∀ (rb' : MachineRegs),
-      rb'.sp = rb.sp →
-      GprCalleeSaved rb rb' →
-      rb'.x30 = rb.x30 →
-      rb'.x0 = rb.x0 →
-      rb'.x8 = endPtr →
-      rb'.x9 = pl.atomAddr lanon_8c1b4bbc9369cabc944e4a236d43daeb_0Atom.id + 240#64 →
-      rb'.x1 = bPtr + 128#64 →
-      rb'.pstate = AtomSep.subPState (bPtr + 128#64) endPtr →
-      rb'.simd.v14 = rb.simd.v14 →
-      rb'.simd.v15 = rb.simd.v15 →
+      Sha512Saved rb rb' →
+      rb'.x8 = endPtr → rb'.x9 = pl.atomAddr sha512KAtom.id + 240#64 →
+      rb'.x1 = bPtr + 128#64 → rb'.pstate = AtomSep.subPState (bPtr + 128#64) endPtr →
       setKPairConsts { rb'.simd with
         v0 := (packSha512State128 (sha512CompressState curSt blk)).1,
         v1 := (packSha512State128 (sha512CompressState curSt blk)).2.1,
         v2 := (packSha512State128 (sha512CompressState curSt blk)).2.2.1,
-        v3 := (packSha512State128 (sha512CompressState curSt blk)).2.2.2 } =
-        rb'.simd →
-      Reaches onExit
-        (pl.atomAddr rNvNtNtCsdxtPBhYKizk_4sha26sha51212aarch64_sha38compressAtom.id + 0x344#64)
-        (CodeAtomLoaded rNvNtNtCsdxtPBhYKizk_4sha26sha51212aarch64_sha38compressAtom pl ∗
-         regsOwn rb' ∗ ptsTo bPtr dqBlk blk ∗ Sha512AllIterK pl ∗ R)
-        post) :
+        v3 := (packSha512State128 (sha512CompressState curSt blk)).2.2.2 } = rb'.simd →
+      sha512Reaches onExit pl 0x344#64
+        (regsOwn rb' ∗ ptsTo bPtr dqBlk blk ∗ Sha512AllIterK pl ∗ R) post) :
     let q0 := packSha512State128 curSt
-    Reaches onExit
-      (pl.atomAddr rNvNtNtCsdxtPBhYKizk_4sha26sha51212aarch64_sha38compressAtom.id + 0x64#64)
-      (CodeAtomLoaded rNvNtNtCsdxtPBhYKizk_4sha26sha51212aarch64_sha38compressAtom pl ∗
-       regsOwn { rb with
+    sha512Reaches onExit pl 0x64#64
+      (regsOwn { rb with
          x1 := bPtr,
          simd := setKPairConsts { rb.simd with v0 := q0.1, v1 := q0.2.1, v2 := q0.2.2.1, v3 := q0.2.2.2 } } ∗
-       ptsTo bPtr dqBlk blk ∗ Sha512AllIterK pl ∗ R)
-      post := by
+       ptsTo bPtr dqBlk blk ∗ Sha512AllIterK pl ∗ R) post := by
   intro q0
-  rcases h1 : initHalf1Spec q0.1 q0.2.1 q0.2.2.1 q0.2.2.2
-    (bytesToU128LE ((blk.drop (16 * 0)).take 16))
-    (bytesToU128LE ((blk.drop (16 * 1)).take 16))
-    (bytesToU128LE ((blk.drop (16 * 2)).take 16))
-    (bytesToU128LE ((blk.drop (16 * 3)).take 16))
-    (bytesToU128LE ((blk.drop (16 * 4)).take 16))
-    (bytesToU128LE ((blk.drop (16 * 5)).take 16))
+  let w (i : Nat) := bytesToU128LE ((blk.drop (16 * i)).take 16)
+  let p (i : Nat) := Arm64.leBytes128 (w (2 * i)) ++ Arm64.leBytes128 (w (2 * i + 1))
+  let blkP := ptsTo bPtr dqBlk (p 0) ∗ ptsTo (bPtr + 32#64) dqBlk (p 1) ∗
+    ptsTo (bPtr + 64#64) dqBlk (p 2) ∗ ptsTo (bPtr + 96#64) dqBlk (p 3)
+  have hsplit : ptsTo bPtr dqBlk blk = blkP := blk128_ptsTo_split bPtr dqBlk hblk
+  rcases h1 : initHalf1Spec q0.1 q0.2.1 q0.2.2.1 q0.2.2.2 (w 0) (w 1) (w 2) (w 3) (w 4) (w 5)
     with ⟨⟨ab4, cd4, ef4, gh4⟩, ⟨s0, s1, s2, s3, s4, s5⟩⟩
-  have hsplit := blk128_ptsTo_split bPtr dqBlk hblk; dsimp only [] at hsplit
-  refine Reaches.mono_pre (by rw [hsplit]; sep_perm)
+  refine Reaches.mono_pre (by rw [hsplit]; dsimp only [blkP]; sep_perm)
     (aarch64_sha3_init_half1 bPtr dqBlk q0.1 q0.2.1 q0.2.2.1 q0.2.2.2
-      (bytesToU128LE ((blk.drop (16 * 0)).take 16))
-      (bytesToU128LE ((blk.drop (16 * 1)).take 16))
-      (bytesToU128LE ((blk.drop (16 * 2)).take 16))
-      (bytesToU128LE ((blk.drop (16 * 3)).take 16))
-      (bytesToU128LE ((blk.drop (16 * 4)).take 16))
-      (bytesToU128LE ((blk.drop (16 * 5)).take 16)) h1 rb
-      (ptsTo (bPtr + 96#64) dqBlk
-         (Arm64.leBytes128 (bytesToU128LE ((blk.drop (16 * 6)).take 16)) ++
-          Arm64.leBytes128 (bytesToU128LE ((blk.drop (16 * 7)).take 16))) ∗
-       Sha512AllIterK pl ∗ R) post ?_)
+      (w 0) (w 1) (w 2) (w 3) (w 4) (w 5) h1 rb
+      (ptsTo (bPtr + 96#64) dqBlk (p 3) ∗ Sha512AllIterK pl ∗ R) post ?_)
   intro v8m v9m v27m v30m
   let rbMid : MachineRegs := { rb with x10 := 0xfffffffffffffffc#64, x11 := rb.x9 }
   have h2 := @aarch64_sha3_init_half2 onExit pl bPtr dqBlk q0.1 q0.2.1 q0.2.2.1 q0.2.2.2
-    ab4 cd4 ef4 gh4 s0 s1 s2 s3 s4 s5
-    (bytesToU128LE ((blk.drop (16 * 6)).take 16))
-    (bytesToU128LE ((blk.drop (16 * 7)).take 16))
-    v8m v9m v27m v30m rbMid
-    (ptsTo bPtr dqBlk
-       (Arm64.leBytes128 (bytesToU128LE ((blk.drop (16 * 0)).take 16)) ++
-        Arm64.leBytes128 (bytesToU128LE ((blk.drop (16 * 1)).take 16))) ∗
-     ptsTo (bPtr + 32#64) dqBlk
-       (Arm64.leBytes128 (bytesToU128LE ((blk.drop (16 * 2)).take 16)) ++
-        Arm64.leBytes128 (bytesToU128LE ((blk.drop (16 * 3)).take 16))) ∗
-     ptsTo (bPtr + 64#64) dqBlk
-       (Arm64.leBytes128 (bytesToU128LE ((blk.drop (16 * 4)).take 16)) ++
-        Arm64.leBytes128 (bytesToU128LE ((blk.drop (16 * 5)).take 16))) ∗
-     Sha512AllIterK pl ∗ R) post
-  dsimp only [rbMid] at h2
+    ab4 cd4 ef4 gh4 s0 s1 s2 s3 s4 s5 (w 6) (w 7) v8m v9m v27m v30m rbMid
+    (ptsTo bPtr dqBlk (p 0) ∗ ptsTo (bPtr + 32#64) dqBlk (p 1) ∗
+     ptsTo (bPtr + 64#64) dqBlk (p 2) ∗ Sha512AllIterK pl ∗ R) post
+  dsimp only [rbMid, p] at h2
   refine Reaches.mono_pre (by sep_perm) (h2 ?_)
   intro v8i v9i v10i v11i
   dsimp (config := { zeta := true, zetaDelta := false, failIfUnchanged := false }) only []
-  rcases hout2 : initHalf2Spec ab4 cd4 ef4 gh4 s0 s1 s2 s3 s4 s5
-      (bytesToU128LE ((blk.drop (16 * 6)).take 16))
-      (bytesToU128LE ((blk.drop (16 * 7)).take 16))
+  rcases hout2 : initHalf2Spec ab4 cd4 ef4 gh4 s0 s1 s2 s3 s4 s5 (w 6) (w 7)
     with ⟨⟨ab8, cd8, ef8, gh8⟩, sInit⟩
   dsimp (config := { zeta := false, zetaDelta := false, failIfUnchanged := false }) only []
-  let rbIn : MachineRegs :=
-    { rb with
-      x1 := bPtr + 128#64,
-      simd := setKPairConsts { rb.simd with
-        v0 := q0.1, v1 := q0.2.1, v2 := q0.2.2.1, v3 := q0.2.2.2,
-        v8 := v8i, v9 := v9i, v10 := v10i, v11 := v11i } }
-  have h4 := @aarch64_sha3_inner_4iters onExit pl ab8 cd8 ef8 gh8 sInit rbIn
-    (ptsTo bPtr dqBlk
-       (Arm64.leBytes128 (bytesToU128LE ((blk.drop (16 * 0)).take 16)) ++
-        Arm64.leBytes128 (bytesToU128LE ((blk.drop (16 * 1)).take 16))) ∗
-     ptsTo (bPtr + 32#64) dqBlk
-       (Arm64.leBytes128 (bytesToU128LE ((blk.drop (16 * 2)).take 16)) ++
-        Arm64.leBytes128 (bytesToU128LE ((blk.drop (16 * 3)).take 16))) ∗
-     ptsTo (bPtr + 64#64) dqBlk
-       (Arm64.leBytes128 (bytesToU128LE ((blk.drop (16 * 4)).take 16)) ++
-        Arm64.leBytes128 (bytesToU128LE ((blk.drop (16 * 5)).take 16))) ∗
-     ptsTo (bPtr + 96#64) dqBlk
-       (Arm64.leBytes128 (bytesToU128LE ((blk.drop (16 * 6)).take 16)) ++
-        Arm64.leBytes128 (bytesToU128LE ((blk.drop (16 * 7)).take 16))) ∗ R) post
-  dsimp only [rbIn] at h4
+  let rbIn : MachineRegs := { rb with
+    x1 := bPtr + 128#64,
+    simd := setKPairConsts { rb.simd with
+      v0 := q0.1, v1 := q0.2.1, v2 := q0.2.2.1, v3 := q0.2.2.2,
+      v8 := v8i, v9 := v9i, v10 := v10i, v11 := v11i } }
+  have h4 := @aarch64_sha3_inner_4iters onExit pl ab8 cd8 ef8 gh8 sInit rbIn (blkP ∗ R) post
+  dsimp only [rbIn, blkP, p] at h4
   refine Reaches.mono_pre (by rw [hx9]; sep_perm) (h4 ?_)
   intro v8f v9f v10f v11f v12f v13f
   dsimp (config := { zeta := true, zetaDelta := false, failIfUnchanged := false }) only []
@@ -351,49 +269,19 @@ private theorem aarch64_sha3_one_block {onExit : ProcessOutcome → Prop} {pl : 
     dsimp (config := { zeta := false, zetaDelta := false, failIfUnchanged := false }) only [] at hg
     rw [hst1, hst2, hst3, hst4] at hg
     exact hg.trans (armv8Sha512Block128_eq_sha512CompressState curSt blk hblk)
-  have hsetK :
-      { (setKPairConsts { rb.simd with
-          v0 := q0.1, v1 := q0.2.1, v2 := q0.2.2.1, v3 := q0.2.2.2,
-          v8 := v8i, v9 := v9i, v10 := v10i, v11 := v11i }) with
-        v8 := v8f, v9 := v9f, v10 := v10f, v11 := v11f, v12 := v12f, v13 := v13f } =
-      setKPairConsts { rb.simd with
-        v0 := q0.1, v1 := q0.2.1, v2 := q0.2.2.1, v3 := q0.2.2.2,
-        v8 := v8f, v9 := v9f, v10 := v10f, v11 := v11f, v12 := v12f, v13 := v13f } := rfl
-  rw [hsetK]
-  refine aarch64_sha3_epilogue_add endPtr
-    (pl.atomAddr lanon_8c1b4bbc9369cabc944e4a236d43daeb_0Atom.id + 752#64)
-    q0.1 q0.2.1 q0.2.2.1 q0.2.2.2 abF cdF efF ghF
-    (packSha512State128 (sha512CompressState curSt blk)).1
-    (packSha512State128 (sha512CompressState curSt blk)).2.1
-    (packSha512State128 (sha512CompressState curSt blk)).2.2.1
-    (packSha512State128 (sha512CompressState curSt blk)).2.2.2
-    sFinal
+  let qN := packSha512State128 (sha512CompressState curSt blk)
+  refine aarch64_sha3_epilogue_add endPtr (pl.atomAddr sha512KAtom.id + 752#64)
+    q0.1 q0.2.1 q0.2.2.1 q0.2.2.2 abF cdF efF ghF qN.1 qN.2.1 qN.2.2.1 qN.2.2.2 sFinal
     { rb with
       x1 := bPtr + 128#64,
       simd := { rb.simd with
         v8 := v8f, v9 := v9f, v10 := v10f, v11 := v11f, v12 := v12f, v13 := v13f } }
-    (Sha512AllIterK pl ∗
-     ptsTo bPtr dqBlk
-       (Arm64.leBytes128 (bytesToU128LE ((blk.drop (16 * 0)).take 16)) ++
-        Arm64.leBytes128 (bytesToU128LE ((blk.drop (16 * 1)).take 16))) ∗
-     ptsTo (bPtr + 32#64) dqBlk
-       (Arm64.leBytes128 (bytesToU128LE ((blk.drop (16 * 2)).take 16)) ++
-        Arm64.leBytes128 (bytesToU128LE ((blk.drop (16 * 3)).take 16))) ∗
-     ptsTo (bPtr + 64#64) dqBlk
-       (Arm64.leBytes128 (bytesToU128LE ((blk.drop (16 * 4)).take 16)) ++
-        Arm64.leBytes128 (bytesToU128LE ((blk.drop (16 * 5)).take 16))) ∗
-     ptsTo (bPtr + 96#64) dqBlk
-       (Arm64.leBytes128 (bytesToU128LE ((blk.drop (16 * 6)).take 16)) ++
-        Arm64.leBytes128 (bytesToU128LE ((blk.drop (16 * 7)).take 16))) ∗ R)
-    post hx8
-    (congrArg Prod.fst hglue)
-    (congrArg (fun p => p.2.1) hglue)
-    (congrArg (fun p => p.2.2.1) hglue)
-    (congrArg (fun p => p.2.2.2) hglue) ?_
-  intro rbOut hsp hcsp hx30 hx0 hx8' hx9' hx1' hpstate hv14 hv15 hsimd'
-  have hk := hcont rbOut hsp hcsp hx30 hx0 hx8' (hx9'.trans hx9) hx1' hpstate hv14 hv15 hsimd'
-  refine Reaches.mono_pre ?_ hk
-  rw [hsplit]; sep_perm
+    (Sha512AllIterK pl ∗ blkP ∗ R) post hx8
+    (congrArg Prod.fst hglue) (congrArg (fun p => p.2.1) hglue)
+    (congrArg (fun p => p.2.2.1) hglue) (congrArg (fun p => p.2.2.2) hglue) ?_
+  intro rbOut hsav hx8' hx9' hx1' hpstate hsimd'
+  refine Reaches.mono_pre (by rw [hsplit]; sep_perm)
+    (hcont rbOut (Sha512Saved.trans {} hsav) hx8' (hx9'.trans hx9) hx1' hpstate hsimd')
 
 private theorem chunks128_cons_of_len {bs : List (BitVec 8)} {k : Nat}
     (h : bs.length = 128 * (k + 1)) :
@@ -412,86 +300,63 @@ private theorem add128_bne_end_true (p : BitVec 64) {r : Nat} (hb : 128 * (r + 2
   have hp := p.isLt; have ht := congrArg BitVec.toNat heq
   simp only [BitVec.toNat_add, BitVec.toNat_ofNat] at ht; omega
 
-set_option maxHeartbeats 400000 in
-private theorem aarch64_sha3_loop {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (dqBlk : Dfrac) :
+private abbrev StateLoaded (sm : AtomSep.SimdRegs) (st : Sha512State) : Prop :=
+  let q := packSha512State128 st
+  sm.v0 = q.1 ∧ sm.v1 = q.2.1 ∧ sm.v2 = q.2.2.1 ∧ sm.v3 = q.2.2.2
+
+private theorem rb_eq_of_x1_simd {rb : MachineRegs} {bPtr : BitVec 64} {st : Sha512State}
+    (hx1 : rb.x1 = bPtr)
+    (hsimd : let q := packSha512State128 st
+      setKPairConsts { rb.simd with v0 := q.1, v1 := q.2.1, v2 := q.2.2.1, v3 := q.2.2.2 } = rb.simd) :
+    ({ rb with
+        x1 := bPtr,
+        simd := setKPairConsts { rb.simd with
+          v0 := (packSha512State128 st).1, v1 := (packSha512State128 st).2.1,
+          v2 := (packSha512State128 st).2.2.1, v3 := (packSha512State128 st).2.2.2 } } : MachineRegs) = rb := by
+  rw [hsimd, ← hx1]
+
+private theorem aarch64_sha3_loop (dqBlk : Dfrac) :
     ∀ (rem : Nat) (bPtr : BitVec 64) (curBytes : List (BitVec 8)) (curSt : Sha512State)
       (rb : MachineRegs) (R : SepProp) (post : BitVec 64 → SepProp),
-      curBytes.length = 128 * (rem + 1) →
-      128 * (rem + 1) ≤ 2 ^ 64 →
-      rb.x1 = bPtr →
-      rb.x8 = bPtr + BitVec.ofNat 64 (128 * (rem + 1)) →
-      rb.x9 = pl.atomAddr lanon_8c1b4bbc9369cabc944e4a236d43daeb_0Atom.id + 240#64 →
+      curBytes.length = 128 * (rem + 1) → 128 * (rem + 1) ≤ 2 ^ 64 →
+      rb.x1 = bPtr → rb.x8 = bPtr + BitVec.ofNat 64 (128 * (rem + 1)) →
+      rb.x9 = pl.atomAddr sha512KAtom.id + 240#64 →
       (let q := packSha512State128 curSt
        setKPairConsts { rb.simd with v0 := q.1, v1 := q.2.1, v2 := q.2.2.1, v3 := q.2.2.2 } = rb.simd) →
       (∀ (rb' : MachineRegs),
-        rb'.sp = rb.sp →
-        GprCalleeSaved rb rb' →
-        rb'.x30 = rb.x30 →
-        rb'.x0 = rb.x0 →
-        rb'.simd.v14 = rb.simd.v14 →
-        rb'.simd.v15 = rb.simd.v15 →
-        rb'.simd.v0 = (packSha512State128 ((chunks128 curBytes).foldl sha512CompressState curSt)).1 →
-        rb'.simd.v1 = (packSha512State128 ((chunks128 curBytes).foldl sha512CompressState curSt)).2.1 →
-        rb'.simd.v2 = (packSha512State128 ((chunks128 curBytes).foldl sha512CompressState curSt)).2.2.1 →
-        rb'.simd.v3 = (packSha512State128 ((chunks128 curBytes).foldl sha512CompressState curSt)).2.2.2 →
-        Reaches onExit
-          (pl.atomAddr rNvNtNtCsdxtPBhYKizk_4sha26sha51212aarch64_sha38compressAtom.id + 0x348#64)
-          (CodeAtomLoaded rNvNtNtCsdxtPBhYKizk_4sha26sha51212aarch64_sha38compressAtom pl ∗
-           regsOwn rb' ∗ ptsTo bPtr dqBlk curBytes ∗ Sha512AllIterK pl ∗ R)
-          post) →
-      Reaches onExit
-        (pl.atomAddr rNvNtNtCsdxtPBhYKizk_4sha26sha51212aarch64_sha38compressAtom.id + 0x64#64)
-        (CodeAtomLoaded rNvNtNtCsdxtPBhYKizk_4sha26sha51212aarch64_sha38compressAtom pl ∗
-         regsOwn rb ∗ ptsTo bPtr dqBlk curBytes ∗ Sha512AllIterK pl ∗ R)
-        post
+        Sha512Saved rb rb' →
+        StateLoaded rb'.simd ((chunks128 curBytes).foldl sha512CompressState curSt) →
+        sha512Reaches onExit pl 0x348#64 (regsOwn rb' ∗ ptsTo bPtr dqBlk curBytes ∗ Sha512AllIterK pl ∗ R) post) →
+      sha512Reaches onExit pl 0x64#64 (regsOwn rb ∗ ptsTo bPtr dqBlk curBytes ∗ Sha512AllIterK pl ∗ R) post
   | 0, bPtr, curBytes, curSt, rb, R, post, hlen, _hbnd, hx1, hx8, hx9, hsimd, hpost => by
-    have h128 : curBytes.length = 128 := by omega
     have hchunks : chunks128 curBytes = [curBytes] := by
       rw [chunks128_cons_of_len hlen, List.take_of_length_le (by omega),
           chunks128_of_lt _ (by rw [List.length_drop]; omega)]
-    have hrb : { rb with
-        x1 := bPtr,
-        simd := setKPairConsts { rb.simd with
-          v0 := (packSha512State128 curSt).1, v1 := (packSha512State128 curSt).2.1,
-          v2 := (packSha512State128 curSt).2.2.1, v3 := (packSha512State128 curSt).2.2.2 } } = rb := by
-      dsimp only at hsimd; rw [hsimd]; cases rb; dsimp only at hx1; subst hx1; rfl
-    rw [congrArg regsOwn hrb.symm]
-    refine aarch64_sha3_one_block bPtr (bPtr + 128#64) dqBlk curSt h128 rb R post hx9 hx8 ?_
-    intro rb' hsp hcsp hx30 hx0 _hx8' _hx9' _hx1' hpstate hv14 hv15 hsimd'
-    have hrb' : rb' = { rb' with pstate := AtomSep.subPState (bPtr + 128#64) (bPtr + 128#64) } := by
-      cases rb'; dsimp only at hpstate; subst hpstate; rfl
-    rw [congrArg regsOwn hrb']; sym_branch
-    have hk := hpost { rb' with pstate := AtomSep.subPState (bPtr + 128#64) (bPtr + 128#64) }
+    rw [← rb_eq_of_x1_simd hx1 hsimd]
+    refine aarch64_sha3_one_block bPtr (bPtr + 128#64) dqBlk curSt (by omega) rb R post hx9 hx8 ?_
+    intro rb' hsav _ _ _ hpstate hsimd'
+    dsimp only [sha512Reaches, sha512Atom]
+    rw [show rb' = { rb' with pstate := AtomSep.subPState (bPtr + 128#64) (bPtr + 128#64) } by rw [← hpstate]]
+    sym_branch
+    have hk := hpost { rb' with pstate := AtomSep.subPState (bPtr + 128#64) (bPtr + 128#64) } (hsav.trans {})
     rw [hchunks, List.foldl_cons, List.foldl_nil] at hk
-    have hv : ∀ sm q0 q1 q2 q3,
-        setKPairConsts { sm with v0 := q0, v1 := q1, v2 := q2, v3 := q3 } = sm →
-        sm.v0 = q0 ∧ sm.v1 = q1 ∧ sm.v2 = q2 ∧ sm.v3 = q3 := by
-      intro sm _ _ _ _ heq; rw [← heq]; exact ⟨rfl, rfl, rfl, rfl⟩
-    obtain ⟨hv0, hv1, hv2, hv3⟩ := hv _ _ _ _ _ hsimd'
-    exact hk hsp hcsp hx30 hx0 hv14 hv15 hv0 hv1 hv2 hv3
+    exact hk (by dsimp only [StateLoaded]; rw [← hsimd']; exact ⟨rfl, rfl, rfl, rfl⟩)
   | rem + 1, bPtr, curBytes, curSt, rb, R, post, hlen, hbnd, hx1, hx8, hx9, hsimd, hpost => by
     have hsplit : ptsTo bPtr dqBlk curBytes =
         (ptsTo bPtr dqBlk (curBytes.take 128) ∗ ptsTo (bPtr + 128#64) dqBlk (curBytes.drop 128)) := by
       conv => lhs; rw [← List.take_append_drop 128 curBytes]
       rw [ptsTo_append (by rw [List.length_take_of_le (by omega), List.length_drop]; omega),
           List.length_take_of_le (by omega)]
-    have hrb : { rb with
-        x1 := bPtr,
-        simd := setKPairConsts { rb.simd with
-          v0 := (packSha512State128 curSt).1, v1 := (packSha512State128 curSt).2.1,
-          v2 := (packSha512State128 curSt).2.2.1, v3 := (packSha512State128 curSt).2.2.2 } } = rb := by
-      dsimp only at hsimd; rw [hsimd]; cases rb; dsimp only at hx1; subst hx1; rfl
-    refine Reaches.mono_pre (by rw [hsplit, congrArg regsOwn hrb.symm]; sep_perm)
+    refine Reaches.mono_pre (by rw [hsplit, ← rb_eq_of_x1_simd hx1 hsimd]; sep_perm)
       (aarch64_sha3_one_block (blk := curBytes.take 128)
         bPtr (bPtr + BitVec.ofNat 64 (128 * (rem + 2))) dqBlk curSt
         (List.length_take_of_le (by omega)) rb
         (ptsTo (bPtr + 128#64) dqBlk (curBytes.drop 128) ∗ R) post hx9 hx8 ?_)
-    intro rb1 hsp1 hcsp1 hx30_1 hx0_1 hx8_1 hx9_1 hx1_1 hpstate1 hv14_1 hv15_1 hsimd1
-    have hrb1 : rb1 = { rb1 with
-        pstate := AtomSep.subPState (bPtr + 128#64) (bPtr + BitVec.ofNat 64 (128 * (rem + 2))) } := by
-      cases rb1; dsimp only at hpstate1; subst hpstate1; rfl
-    rw [congrArg regsOwn hrb1]; sym_branch hbr
+    intro rb1 hsav1 hx8_1 hx9_1 hx1_1 hpstate1 hsimd1
+    dsimp only [sha512Reaches, sha512Atom]
+    rw [show rb1 = { rb1 with
+        pstate := AtomSep.subPState (bPtr + 128#64) (bPtr + BitVec.ofNat 64 (128 * (rem + 2))) } by rw [← hpstate1]]
+    sym_branch hbr
     · have hend : bPtr + BitVec.ofNat 64 (128 * (rem + 2)) =
           (bPtr + 128#64) + BitVec.ofNat 64 (128 * (rem + 1)) := by
         rw [AtomSep.atomAddr_add_off_add, show 128 + 128 * (rem + 1) = 128 * (rem + 2) by omega]
@@ -502,34 +367,15 @@ private theorem aarch64_sha3_loop {onExit : ProcessOutcome → Prop} {pl : LinkP
           (ptsTo bPtr dqBlk (curBytes.take 128) ∗ R) post
           (by rw [List.length_drop]; omega) (by omega)
           hx1_1 (hx8_1.trans hend) hx9_1 hsimd1 ?_)
-      intro rb2 hsp2 hcsp2 hx30_2 hx0_2 hv14_2 hv15_2 hv0_2 hv1_2 hv2_2 hv3_2
-      have hk := hpost rb2 (hsp2.trans hsp1) (GprCalleeSaved.trans hcsp1 hcsp2)
-        (hx30_2.trans hx30_1) (hx0_2.trans hx0_1)
-        (hv14_2.trans hv14_1) (hv15_2.trans hv15_1)
+      intro rb2 hsav2 hst2
+      have hk := hpost rb2 ((hsav1.trans {}).trans hsav2)
       rw [chunks128_cons_of_len hlen, List.foldl_cons] at hk
-      refine Reaches.mono_pre ?_ (hk hv0_2 hv1_2 hv2_2 hv3_2)
-      rw [hsplit]; sep_perm
+      exact Reaches.mono_pre (by rw [hsplit]; sep_perm) (hk hst2)
     · exfalso; rw [add128_bne_end_true bPtr hbnd] at hbr; cases hbr
 
+end Loop
+
 /-! ## 3. Top-Level `AbiCallOk` Theorem (`aarch64_sha3_compress_atom_ok`) -/
-
-private theorem reaches_pure_4th {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
-    {A B C : SepProp} {φ : Prop} {R : SepProp} {post : BitVec 64 → SepProp}
-    (h : φ → Reaches onExit pc (A ∗ B ∗ C ∗ R) post) :
-    Reaches onExit pc (A ∗ B ∗ C ∗ (⌜φ⌝ ∗ R)) post := by
-  have hp : (A ∗ B ∗ C ∗ (⌜φ⌝ ∗ R)) = (⌜φ⌝ ∗ (A ∗ B ∗ C ∗ R)) := by sep_perm
-  rw [hp]; exact Reaches.pure_left h
-
-private theorem with_ptsTo_len {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
-    {A B C D : SepProp} {ptr : BitVec 64} {dq : Dfrac} {bs : List (BitVec 8)}
-    {post : BitVec 64 → SepProp}
-    (hk : bs.length ≤ 2 ^ 64 → Reaches onExit pc (A ∗ B ∗ C ∗ (D ∗ ptsTo ptr dq bs)) post) :
-    Reaches onExit pc (A ∗ B ∗ C ∗ (D ∗ ptsTo ptr dq bs)) post := by
-  refine Reaches.assert_pure ?_ hk
-  exact Entails.trans (sepConj_elim_right _ _)
-    (Entails.trans (sepConj_elim_right _ _)
-      (Entails.trans (sepConj_elim_right _ _)
-        (Entails.trans (sepConj_elim_right _ _) (ptsTo_length_le ptr dq bs))))
 
 private theorem lsl7_ofNat (n : Nat) :
     (BitVec.ofNat 64 n <<< 7) = BitVec.ofNat 64 (128 * n) := by
@@ -543,7 +389,6 @@ private theorem ofNat_succ_beq_zero_false {m : Nat} (hb : 128 * (m + 1) ≤ 2 ^ 
   apply beq_false_of_ne; intro heq
   have ht := congrArg BitVec.toNat heq; simp only [BitVec.toNat_ofNat] at ht; omega
 
-set_option maxHeartbeats 400000 in
 /-- `rNvNtNtCsdxtPBhYKizk_4sha26sha51212aarch64_sha38compressAtom` satisfies `aarch64Sha3CompressSpec`. -/
 theorem aarch64_sha3_compress_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
@@ -555,26 +400,25 @@ theorem aarch64_sha3_compress_atom_ok {onExit : ProcessOutcome → Prop} {pl : L
       ctx
       (aarch64Sha3CompressSpec statePtr blocksPtr dqBlk initState blocksBytes nBlocks) := by
   refine AbiCallOk.mono_ctx hctx ?_
-  apply AbiCallOk.of_exact_stack
-  intro rb0 hsp0
+  apply AbiCallOk.of_exact_stack; intro rb0 hsp0
   dsimp only [aarch64Sha3CompressSpec]
-  refine reaches_pure_4th fun ⟨hx0, hx1, hx2, hblk_len⟩ => ?_
-  refine with_ptsTo_len fun hbnd_raw => ?_
+  have hpure : ∀ {A B C R : SepProp} {φ : Prop} {pc post},
+      (φ → Reaches onExit pc (A ∗ B ∗ C ∗ R) post) →
+      Reaches onExit pc (A ∗ B ∗ C ∗ (⌜φ⌝ ∗ R)) post := fun h =>
+    Reaches.mono_pre (by sep_perm) (Reaches.pure_left h)
+  refine hpure fun ⟨hx0, hx1, hx2, hblk_len⟩ => ?_
+  refine Reaches.assert_pure
+    (Entails.trans (sepConj_elim_right _ _) (Entails.trans (sepConj_elim_right _ _)
+      (Entails.trans (sepConj_elim_right _ _) (Entails.trans (sepConj_elim_right _ _)
+        (ptsTo_length_le blocksPtr dqBlk blocksBytes))))) fun hbnd_raw => ?_
   have hbnd : 128 * nBlocks ≤ 2 ^ 64 := by omega
   cases nBlocks with
   | zero =>
-    have hrb0 : rb0 = { rb0 with x0 := statePtr, x1 := blocksPtr, x2 := 0#64 } := by
-      cases rb0; dsimp only at hx0 hx1 hx2; subst hx0 hx1 hx2; rfl
-    have hchunks : chunks128 blocksBytes = [] := chunks128_of_lt _ (by omega)
-    rw [congrArg regsOwn hrb0, hchunks, List.foldl_nil, state_ptsTo_split statePtr .full initState]
+    rw [show rb0 = { rb0 with x0 := statePtr, x1 := blocksPtr, x2 := 0#64 } by rw [← hx0, ← hx1, ← hx2],
+        chunks128_of_lt _ (by omega), List.foldl_nil, state_ptsTo_split statePtr .full initState]
     dsimp only [Aarch64Sha3Ctx]
-    sym_steps to 0x08
-    sym_branch
-    sym_steps to 0x35c
-    sym_ret
+    sym_steps to 0x08; sym_branch; sym_steps to 0x35c; sym_ret
   | succ m =>
-    have hrb0 : rb0 = { rb0 with x0 := statePtr, x1 := blocksPtr, x2 := BitVec.ofNat 64 (m + 1) } := by
-      cases rb0; dsimp only at hx0 hx1 hx2; subst hx0 hx1 hx2; rfl
     have hext : Aarch64Sha3Ctx pl ⊢
         CodeAtomLoaded rNvNtNtCsdxtPBhYKizk_4sha26sha51212aarch64_sha38compressAtom pl ∗
         Sha512AllIterK pl ∗ Sha512Cst16PtsTo pl := by
@@ -583,19 +427,22 @@ theorem aarch64_sha3_compress_atom_ok {onExit : ProcessOutcome → Prop} {pl : L
         (sepConj_mono_left _ (roData_lanon_allIterK pl))
         (sepConj_mono_right _ (sha512Cst16Ctx_ptsTo pl)))
     refine Reaches.mono_pre (sepConj_mono_left _ hext) ?_
-    rw [congrArg regsOwn hrb0, state_ptsTo_split statePtr .full initState]
+    rw [show rb0 = { rb0 with x0 := statePtr, x1 := blocksPtr, x2 := BitVec.ofNat 64 (m + 1) } by
+          rw [← hx0, ← hx1, ← hx2],
+        state_ptsTo_split statePtr .full initState]
     dsimp only [Sha512Cst16PtsTo]
     sym_steps to 0x08
     sym_branch hcbz
     · exfalso; rw [ofNat_succ_beq_zero_false hbnd] at hcbz; cases hcbz
     · sym_stack_alloc 48
       stack_frame split (rb0.sp - 48#64) [16, 16, 16]
-      sym_block to 0x64
+      sym_chunk_steps (chunk := 10) to 0x64
       rw [lsl7_ofNat]
       sym_bind_regs rbPro
       have hx9_pro : rbPro.x9 =
           pl.atomAddr lanon_8c1b4bbc9369cabc944e4a236d43daeb_0Atom.id + 240#64 := by
         change (pl.atomAddr _ + 0#64) + 240#64 = _; rw [BitVec.add_zero]; rfl
+      let q0 := packSha512State128 initState
       refine Reaches.mono_pre (by dsimp only [Sha512Cst16PtsTo]; sep_perm)
         (aarch64_sha3_loop (pl := pl) dqBlk m blocksPtr blocksBytes initState rbPro
           (Sha512Cst16PtsTo pl ∗
@@ -606,36 +453,26 @@ theorem aarch64_sha3_compress_atom_ok {onExit : ProcessOutcome → Prop} {pl : L
            ptsTo ((rb0.sp - 48#64) + 32#64) .full
              (Arm64.leBytes64 (rb0.simd.v9.truncate 64) ++ Arm64.leBytes64 (rb0.simd.v8.truncate 64)) ∗
            StackBelow (rb0.sp - 48#64) 0 ∗
-           ptsTo statePtr .full
-             (Arm64.leBytes128 (packSha512State128 initState).1 ++
-              Arm64.leBytes128 (packSha512State128 initState).2.1) ∗
-           ptsTo (statePtr + 32#64) .full
-             (Arm64.leBytes128 (packSha512State128 initState).2.2.1 ++
-              Arm64.leBytes128 (packSha512State128 initState).2.2.2))
+           ptsTo statePtr .full (Arm64.leBytes128 q0.1 ++ Arm64.leBytes128 q0.2.1) ∗
+           ptsTo (statePtr + 32#64) .full (Arm64.leBytes128 q0.2.2.1 ++ Arm64.leBytes128 q0.2.2.2))
           _ hblk_len hbnd rfl rfl hx9_pro rfl ?_)
-      intro rbEnd hspE hcspE hx30E hx0E hv14E hv15E hv0E hv1E hv2E hv3E
+      intro rbEnd hsavE ⟨hv0E, hv1E, hv2E, hv3E⟩
       let finSt := (chunks128 blocksBytes).foldl sha512CompressState initState
       let qFin := packSha512State128 finSt
       have hrbE : rbEnd = { rbEnd with
-          sp := rb0.sp - 48#64, x30 := rb0.x30, x0 := statePtr,
-          x19 := rb0.x19, x20 := rb0.x20, x21 := rb0.x21, x22 := rb0.x22,
-          x23 := rb0.x23, x24 := rb0.x24, x25 := rb0.x25, x26 := rb0.x26,
-          x27 := rb0.x27, x28 := rb0.x28, x29 := rb0.x29,
+          sp := rbPro.sp, x30 := rbPro.x30, x0 := rbPro.x0,
+          x19 := rbPro.x19, x20 := rbPro.x20, x21 := rbPro.x21, x22 := rbPro.x22,
+          x23 := rbPro.x23, x24 := rbPro.x24, x25 := rbPro.x25, x26 := rbPro.x26,
+          x27 := rbPro.x27, x28 := rbPro.x28, x29 := rbPro.x29,
           simd := { rbEnd.simd with
             v0 := qFin.1, v1 := qFin.2.1, v2 := qFin.2.2.1, v3 := qFin.2.2.2,
-            v14 := rb0.simd.v14, v15 := rb0.simd.v15 } } := by
-        rcases hcspE with ⟨hx19, hx20, hx21, hx22, hx23, hx24, hx25, hx26, hx27, hx28, hx29⟩
-        cases rbEnd; rename_i simdE; cases simdE
-        dsimp only [rbPro, qFin, finSt] at hspE hx30E hx0E hx19 hx20 hx21 hx22 hx23 hx24 hx25 hx26 hx27 hx28 hx29
-        dsimp only [rbPro, qFin, finSt] at hv14E hv15E hv0E hv1E hv2E hv3E
-        subst hspE hx30E hx0E hx19 hx20 hx21 hx22 hx23 hx24 hx25 hx26 hx27 hx28 hx29
-        subst hv14E hv15E hv0E hv1E hv2E hv3E
-        rfl
-      rw [congrArg regsOwn hrbE, state_ptsTo_split statePtr .full finSt]
-      dsimp only [Sha512Cst16PtsTo]
+            v14 := rbPro.simd.v14, v15 := rbPro.simd.v15 } } := by
+        rw [← hsavE.sp, ← hsavE.x30, ← hsavE.x0, ← hsavE.x19, ← hsavE.x20, ← hsavE.x21,
+            ← hsavE.x22, ← hsavE.x23, ← hsavE.x24, ← hsavE.x25, ← hsavE.x26, ← hsavE.x27,
+            ← hsavE.x28, ← hsavE.x29, ← hsavE.v14, ← hsavE.v15, ← hv0E, ← hv1E, ← hv2E, ← hv3E]
+      rw [hrbE, state_ptsTo_split statePtr .full finSt]
+      dsimp only [sha512Reaches, sha512Atom, rbPro, Sha512Cst16PtsTo]
       sym_steps to 0x35c
-      stack_frame join (rb0.sp - 48#64)
-      sym_stack_free
-      sym_ret
+      stack_frame join (rb0.sp - 48#64); sym_stack_free; sym_ret
 
 end LibsignalBinary.Proofs.Crypto.Sha2.Compress512Hw

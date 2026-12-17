@@ -235,7 +235,7 @@ cb_all = subprocess.check_output([llvm_ar, "t", str(cb_rlib)], text=True).splitl
 for suf in ("lse_cas8_acq_rel.o", "lse_ldadd8_rel.o", "lse_ldadd8_relax.o"):
     member = next(x for x in cb_all if x.endswith("-" + suf))
     subprocess.run([llvm_ar, "x", str(cb_rlib), member], cwd=rt_sub, check=True)
-    dst = rt_sub / f"cb_{suf}"
+    dst = rt_sub / f"rt_cb_{suf}"
     (rt_sub / member).rename(dst)
     rt_members.append(str(dst))
 

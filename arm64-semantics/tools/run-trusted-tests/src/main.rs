@@ -34,6 +34,8 @@ use run_trusted_tests::fuzz::{
     FuzzConfig, run_fuzz_campaign, run_insn_fuzz_only, run_simd_crypto_fuzz_campaign,
 };
 use run_trusted_tests::model::OracleSelection;
+use run_trusted_tests::qemu_sve::run_sve_differential_validation;
+use run_trusted_tests::trace_diff::{print_trace_diff_report, run_effect_trace_validation};
 use run_trusted_tests::{
     ensure_diff_eval_bin, resolve_head_sha_seed, run_differential_validation_ext,
     run_random_suite_validation,
@@ -109,6 +111,22 @@ struct Cli {
     /// Run a targeted AdvSIMD + Crypto differential fuzzing campaign with `SIMD_FUZZ_CASES` per family against Sail and Unicorn.
     #[arg(long)]
     simd_fuzz_cases: Option<usize>,
+
+    /// Run the ARMv9 SVE / SVE2 differential test suite (`diff_eval --eval-sve` vs `qemu-aarch64` at VL=16B, VL=32B, and VL=48B).
+    #[arg(long, default_value_t = false)]
+    sve_diff: bool,
+
+    /// Run only the `Arm64.stepEffects` differential effect-trace validation (conditional branch fallthroughs, tricky instruction vectors, and randomized effect-trace fuzzing).
+    #[arg(long, default_value_t = false)]
+    trace_diff_only: bool,
+
+    /// Cases per family for randomized effect-trace fuzzing when `--trace-diff-only` is set.
+    #[arg(long, default_value_t = 100)]
+    trace_fuzz_cases: usize,
+
+    /// Extra randomized tricky memory/branch/SIMD load-store cases when `--trace-diff-only` is set.
+    #[arg(long, default_value_t = 2500)]
+    trace_tricky_cases: usize,
 }
 
 fn parse_seed(raw: Option<&str>, repo_root: & std::path::Path) -> u64 {
@@ -134,6 +152,22 @@ fn main() -> ExitCode {
     let repo_root = cli
         .repo_root
         .unwrap_or_else(run_trusted_tests::default_repo_root);
+
+    if cli.sve_diff {
+        return match run_sve_differential_validation(
+            &repo_root,
+            cli.diff_eval_bin.as_deref(),
+            cli.filter.as_deref(),
+            cli.print_vectors,
+        ) {
+            Ok(true) => ExitCode::SUCCESS,
+            Ok(false) => ExitCode::from(1),
+            Err(err) => {
+                eprintln!("error: {err:#}");
+                ExitCode::from(2)
+            }
+        };
+    }
 
     if cli.fp_only {
         let diff_eval_bin = match ensure_diff_eval_bin(&repo_root, cli.diff_eval_bin.as_deref()) {
@@ -202,6 +236,42 @@ fn main() -> ExitCode {
         return match run_insn_fuzz_only(&cfg) {
             Ok(report) if report.lean_vs_sail_mismatches.is_empty() => ExitCode::SUCCESS,
             Ok(_) => ExitCode::from(1),
+            Err(err) => {
+                eprintln!("error: {err:#}");
+                ExitCode::from(2)
+            }
+        };
+    }
+
+    if cli.trace_diff_only {
+        let diff_eval_bin = match ensure_diff_eval_bin(&repo_root, cli.diff_eval_bin.as_deref()) {
+            Ok(b) => b,
+            Err(err) => {
+                eprintln!("error: {err:#}");
+                return ExitCode::from(2);
+            }
+        };
+        let seed = parse_seed(cli.seed.as_deref(), &repo_root);
+        return match run_effect_trace_validation(
+            &diff_eval_bin,
+            cli.oracle,
+            seed,
+            cli.trace_fuzz_cases,
+            cli.trace_tricky_cases,
+        ) {
+            Ok(report) => {
+                if let Some(ref rpath) = cli.fuzz_report
+                    && let Ok(json) = serde_json::to_string_pretty(&report)
+                {
+                    let _ = std::fs::write(rpath, json);
+                }
+                print_trace_diff_report(&report, 30);
+                if report.is_clean() {
+                    ExitCode::SUCCESS
+                } else {
+                    ExitCode::from(1)
+                }
+            }
             Err(err) => {
                 eprintln!("error: {err:#}");
                 ExitCode::from(2)

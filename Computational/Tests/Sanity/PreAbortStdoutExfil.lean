@@ -63,7 +63,7 @@ private theorem step_status_running {prog : Program} {s s' : State}
 
 private theorem terminated_not_running {sf : State} {out : ProcessOutcome}
     (h : ProcessTerminatedOutcome sf out) : sf.status ≠ .Running := by
-  rcases h with ⟨_, hst, _⟩ | ⟨_, hst, _⟩ <;> simp [hst]
+  rcases h with ⟨_, hst, _⟩ | ⟨_, hst, _⟩ <;> simp at hst <;> simp [hst]
 
 /-- `ProcessTerminatedOutcome` determines a unique `ProcessOutcome` for any machine state `sf`. -/
 theorem processTerminatedOutcome_det {sf : State} {out₁ out₂ : ProcessOutcome}
@@ -217,7 +217,8 @@ private theorem stepReachesTrace_not_reachesOOM {prog : Program}
     rcases hdone with ⟨_, hterm, _, _⟩ | ⟨_, hf⟩
     · cases hsteps with
       | refl _ =>
-        rcases hterm with ⟨_, hs, _⟩ | ⟨_, hs, _⟩ <;> rw [hs] at hoom <;> cases hoom
+        rcases hterm with ⟨_, hs, _⟩ | ⟨_, hs, _⟩ <;>
+          simp at hs <;> rw [hs] at hoom <;> cases hoom
       | step h1 _ =>
         exact absurd (step_status_running h1) (terminated_not_running hterm)
     · exact False.elim hf

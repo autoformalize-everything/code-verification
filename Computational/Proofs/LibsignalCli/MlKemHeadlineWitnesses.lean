@@ -11,8 +11,8 @@ module
 
 public import Computational.Proofs.LegacySpec.LibsignalCli.StatementPqElf
 public import Computational.Proofs.SpecLemmas.Game.StatementBinaryHarnessCore -- proof-setup: allow-public-import
-public import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.MlKemCorrectProofs -- proof-setup: allow-public-import
-public import LibsignalBinary.Proofs.SpqrV1.MlKemCorrectFacts -- proof-setup: allow-public-import
+public import LibsignalBinary.UntrustedSpecs.Crypto.MlKem -- proof-setup: allow-public-import
+public import LibsignalBinary.UntrustedSpecs.SpqrV1.Init -- proof-setup: allow-public-import
 
 /-!
 # Headline and Non-Vacuity Witnesses for `W.Q` ML-KEM Equations
@@ -45,11 +45,8 @@ open CryptoVerification.E2E (
 open CryptoVerification.LibsignalSpqrV1 (MlKem)
 open CryptoVerification.SignalSession (CliHooks)
 open CryptoVerification.SpqrV1Sync.SendTotal (Encaps1Total)
-open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.MlKemCorrectProofs (
-  kyber1024DecapsVec kyber1024EncapsVec mlkem768Incremental_encaps1SucceedsOn64ByteHeaderAndSeeds
-  mlkem768Incremental_encaps1Total
-)
-open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Spec (mlkem768Incremental)
+open LibsignalBinary.UntrustedSpecs.Crypto.MlKem (kyber1024DecapsVec kyber1024EncapsVec mlkem768Incremental_encaps1SucceedsOn64ByteHeaderAndSeeds mlkem768Incremental_encaps1Total)
+open LibsignalBinary.UntrustedSpecs.Crypto.MlKem (mlkem768Incremental)
 open SignalPqxdh (
   CryptoWellFormedDh CryptoWellFormedKemδ CryptoWellFormedPrimitivesδ KemDeltaCorrect Primitives
   WellFormedPrimitivesδ kemHonestExchangeFails
@@ -131,7 +128,7 @@ theorem encaps1SucceedsOn64ByteHeaderAndSeeds_of_realEquations {Q : PqxdhPrims}
 
 /-- Non-vacuity `δ = 1` witness for `mlkem768Incremental.CorrectWith`. -/
 theorem mlkem768Incremental_correctWith_one : mlkem768Incremental.CorrectWith 1 :=
-  MlKem.correctWith_one mlkem768Incremental
+  LibsignalBinary.UntrustedSpecs.SpqrV1.Init.MlKem.correctWith_one mlkem768Incremental
 
 theorem correctWith_one_of_eq_mlkem768Incremental {K : MlKem} (hK : K = mlkem768Incremental) :
     K.CorrectWith 1 :=

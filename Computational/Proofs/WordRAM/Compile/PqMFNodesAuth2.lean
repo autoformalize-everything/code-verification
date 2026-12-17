@@ -10,13 +10,11 @@ limitations under the License.
 module
 
 public import Computational.Proofs.WordRAM.Compile.PqMFNodesAuth1  -- proof-setup: allow-public-import
+public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKArmsH  -- proof-setup: allow-public-import
 import Computational.Proofs.WordRAM.Compile.LenAIRfl
 
 /-!
-# AST Node Bounds (`compNodes`) for Two-Stage Hoisted `Auth` Reductions (`PqMFNodesAuth2`)
-
-Untrusted, proofs only. Proves phase `compNodes` sum bounds (`≤ 350,000`) for the 2 two-stage
-hoisted `Auth` reductions in `AuthCoreKArmsH`: `shcrAuth1KeyKindProgH` and `aeadCpa1KeyKindProgH`.
+# Node-budget (`compNB`) proofs for two-stage Auth handlers (`PqMFNodesAuth2`)
 -/
 
 public section
@@ -25,45 +23,33 @@ set_option autoImplicit false
 
 namespace Computational.Proofs.WordRAM.Compile.PqMFNodesAuth2
 
-open Computational.Proofs.WordRAM.Compile.CodeSize (compNodes)
-open Computational.Proofs.WordRAM.Compile.PqMFNodesKeyInd (compNB compNodes_le_of_nb compNB_bind
-  compNB_caseOpt)
+open Computational.Proofs.WordRAM.Compile.PqMFNodesKeyInd (compNB compNB_bind compNB_caseOpt)
 open Computational.Proofs.WordRAM.Compile.PqMFNodesAuth1 (compNB_shadowArmC compNB_shadowFstC
   compNB_shadowInitC compNB_shadowBindC compNB_shadowBind2C compNB_liftAuthPrim1
   compNB_dispatchAuthQ)
 open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKArmsH
-  (shcrAuth1KeyKindProgH aeadCpa1KeyKindProgH
-   shcrKindInitC shcrKindHandlePreC shcrKindHandlePostC
-   cpaRecvArmC cpaKindHandlePreC cpaKindHandlePostC)
+  (shcrAuth1KeyKindProgH aeadCpa1KeyKindProgH shcrKindInitC shcrKindHandlePreC shcrKindHandlePostC
+   shcrKindResumeC cpaRecvArmC cpaKindHandlePreC cpaKindHandlePostC)
 
 local macro "nb_rfl" : tactic => `(tactic| as_aux_lemma => kernel_rfl)
 local macro "nb_lift1" k:term : tactic =>
   `(tactic| exact compNB_liftAuthPrim1 (K := $k) (Ke := 30) (by nb_rfl) (by nb_rfl))
-local macro "nb_bind_lift1" k1:term "," k2:term "," kl:term : tactic =>
+local macro "nb_bl1" k1:term "," k2:term "," kl:term : tactic =>
   `(tactic| exact compNB_bind (K1 := $k1) (K2 := $k2) (by nb_lift1 $kl) (by nb_rfl))
-local macro "nb_shcr_send" : tactic => `(tactic| (
-  refine compNB_bind (K1 := 14965) (K2 := 21034) (by nb_lift1 14930) ?_
-  refine compNB_caseOpt (K0 := 10) (K1 := 20923) (K2 := 100) rfl ?_ (by nb_rfl)
-  refine compNB_bind (K1 := 20912) (K2 := 10) ?_ (by nb_rfl)
-  nb_bind_lift1 16911, 4000, 16876))
-local macro "nb_shcr_recv" : tactic => `(tactic| (
-  refine compNB_bind (K1 := 35989) (K2 := 10) ?_ (by nb_rfl)
-  nb_bind_lift1 31988, 4000, 31953))
-local macro "nb_cpa_arm" : tactic => `(tactic|
-  exact compNB_bind (K1 := 5989) (K2 := 10) (compNB_shadowArmC (K := 5969) (by nb_rfl)) (by nb_rfl))
-local macro "nb_cpa_send" : tactic => `(tactic| (
-  refine compNB_bind (K1 := 10) (K2 := 35989) (by nb_rfl) ?_
-  refine compNB_bind (K1 := 10) (K2 := 35978) (by nb_rfl) ?_
-  nb_bind_lift1 30977, 5000, 30942))
-local macro "nb_cpa_recv_pre" : tactic => `(tactic| (
-  refine compNB_bind (K1 := 35989) (K2 := 10) ?_ (by nb_rfl)
-  unfold cpaRecvArmC
-  exact compNB_shadowBind2C (K1 := 30959) (K2 := 4000) (K3 := 1000) (by nb_lift1 30924) (by nb_rfl) (by nb_rfl)))
-local macro "nb_cpa_recv_post" : tactic => `(tactic| (
-  unfold cpaRecvArmC
-  exact compNB_shadowBind2C (K1 := 30970) (K2 := 4000) (K3 := 1000) (by nb_lift1 30935) (by nb_rfl) (by nb_rfl)))
-
-/-! ## 1. `shcrAuth1KeyKindProgH` (`compNodes` sum `≤ 350,000`) -/
+local macro "nb_disp12" ks:term "," ko:term "," out:tacticSeq "," m1:tacticSeq "," m2:tacticSeq : tactic => `(tactic| (
+  refine compNB_dispatchAuthQ $ks $ko rfl ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
+  · $out
+  · $out
+  · $out
+  · $out
+  · $m1
+  · $m1
+  · $m2
+  · $m2
+  · $out
+  · $out
+  · $out
+  · $out))
 
 theorem shcrAH_init_nb (S : SignalPqxdh.Setup) (b : SignalPqxdh.QueryBudget) :
     compNB 2000 (shcrAuth1KeyKindProgH S b).init = true := by
@@ -75,33 +61,26 @@ theorem shcrAH_init_nb (S : SignalPqxdh.Setup) (b : SignalPqxdh.QueryBudget) :
 theorem shcrAH_handlePre_nb (S : SignalPqxdh.Setup) (b : SignalPqxdh.QueryBudget) :
     compNB (8 * 6000 + 4 * 36000 + 35) (shcrAuth1KeyKindProgH S b).handlePre = true := by
   simp only [shcrAuth1KeyKindProgH, shcrKindHandlePreC]
-  refine compNB_dispatchAuthQ 6000 36000 rfl
-    (by nb_rfl) (by nb_rfl) (by nb_rfl) (by nb_rfl)
-    (by nb_shcr_send) (by nb_shcr_send) (by nb_shcr_recv) (by nb_shcr_recv)
-    (by nb_rfl) (by nb_rfl) (by nb_rfl) (by nb_rfl)
+  nb_disp12 6000, 36000, nb_rfl,
+    (refine compNB_bind (K1 := 14965) (K2 := 21034) (by nb_lift1 14930) ?_
+     refine compNB_caseOpt (K0 := 10) (K1 := 20923) (K2 := 100) rfl ?_ (by nb_rfl)
+     exact compNB_bind (K1 := 20912) (K2 := 10) (by nb_bl1 16911, 4000, 16876) (by nb_rfl)),
+    (exact compNB_bind (K1 := 35989) (K2 := 10) (by nb_bl1 31988, 4000, 31953) (by nb_rfl))
 
 theorem shcrAH_chDone_nb (S : SignalPqxdh.Setup) (b : SignalPqxdh.QueryBudget) :
     compNB 500 (shcrAuth1KeyKindProgH S b).chDone = true := by nb_rfl
 
 theorem shcrAH_resume_nb (S : SignalPqxdh.Setup) (b : SignalPqxdh.QueryBudget) :
     compNB 24000 (shcrAuth1KeyKindProgH S b).resume = true := by
-  simp only [shcrAuth1KeyKindProgH,
-    Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKArmsH.shcrKindResumeC]
-  nb_bind_lift1 19999, 4000, 19964
+  simp only [shcrAuth1KeyKindProgH, shcrKindResumeC]; nb_bl1 19999, 4000, 19964
 
 theorem shcrAH_handlePost_nb (S : SignalPqxdh.Setup) (b : SignalPqxdh.QueryBudget) :
     compNB (8 * 6000 + 4 * 36000 + 35) (shcrAuth1KeyKindProgH S b).handlePost = true := by
   simp only [shcrAuth1KeyKindProgH, shcrKindHandlePostC]
-  refine compNB_dispatchAuthQ 6000 36000 rfl
-    (by nb_rfl) (by nb_rfl) (by nb_rfl) (by nb_rfl)
-    (by nb_bind_lift1 31999, 4000, 31964) (by nb_bind_lift1 31999, 4000, 31964)
-    (by nb_bind_lift1 31999, 4000, 31964) (by nb_bind_lift1 31999, 4000, 31964)
-    (by nb_rfl) (by nb_rfl) (by nb_rfl) (by nb_rfl)
+  nb_disp12 6000, 36000, nb_rfl, nb_bl1 31999, 4000, 31964, nb_bl1 31999, 4000, 31964
 
 theorem shcrAH_finish_nb (S : SignalPqxdh.Setup) (b : SignalPqxdh.QueryBudget) :
     compNB 500 (shcrAuth1KeyKindProgH S b).finish = true := by nb_rfl
-
-/-! ## 2. `aeadCpa1KeyKindProgH` (`compNodes` sum `≤ 350,000`) -/
 
 theorem cpaH_init_nb (S : SignalPqxdh.Setup) (b : SignalPqxdh.QueryBudget) :
     compNB (1000 + 10 + 10) (aeadCpa1KeyKindProgH S b).init = true := by
@@ -121,21 +100,21 @@ theorem cpaH_finish_nb (S : SignalPqxdh.Setup) (b : SignalPqxdh.QueryBudget) :
 theorem cpaH_handlePre_nb (S : SignalPqxdh.Setup) (b : SignalPqxdh.QueryBudget) :
     compNB (8 * 6000 + 4 * 36000 + 35) (aeadCpa1KeyKindProgH S b).handlePre = true := by
   simp only [aeadCpa1KeyKindProgH, cpaKindHandlePreC]
-  refine compNB_dispatchAuthQ 6000 36000 rfl
-    (by nb_cpa_arm) (by nb_cpa_arm) (by nb_cpa_arm) (by nb_cpa_arm)
-    (by nb_cpa_send) (by nb_cpa_send) (by nb_cpa_recv_pre) (by nb_cpa_recv_pre)
-    (by nb_cpa_arm) (by nb_cpa_arm) (by nb_cpa_arm) (by nb_cpa_arm)
+  nb_disp12 6000, 36000,
+    (exact compNB_bind (K1 := 5989) (K2 := 10) (compNB_shadowArmC (K := 5969) (by nb_rfl)) (by nb_rfl)),
+    (refine compNB_bind (K1 := 10) (K2 := 35989) (by nb_rfl) ?_
+     refine compNB_bind (K1 := 10) (K2 := 35978) (by nb_rfl) ?_
+     nb_bl1 30977, 5000, 30942),
+    (refine compNB_bind (K1 := 35989) (K2 := 10) ?_ (by nb_rfl); unfold cpaRecvArmC
+     exact compNB_shadowBind2C (K1 := 30959) (K2 := 4000) (K3 := 1000) (by nb_lift1 30924) (by nb_rfl) (by nb_rfl))
 
 theorem cpaH_handlePost_nb (S : SignalPqxdh.Setup) (b : SignalPqxdh.QueryBudget) :
     compNB (8 * 6000 + 4 * 36000 + 35) (aeadCpa1KeyKindProgH S b).handlePost = true := by
   simp only [aeadCpa1KeyKindProgH, cpaKindHandlePostC]
-  refine compNB_dispatchAuthQ 6000 36000 rfl
-    (compNB_shadowArmC (K := 5980) (by nb_rfl)) (compNB_shadowArmC (K := 5980) (by nb_rfl))
-    (compNB_shadowArmC (K := 5980) (by nb_rfl)) (compNB_shadowArmC (K := 5980) (by nb_rfl))
-    (compNB_shadowBindC (K1 := 31970) (K2 := 4000) (by nb_lift1 31935) (by nb_rfl))
-    (compNB_shadowBindC (K1 := 31970) (K2 := 4000) (by nb_lift1 31935) (by nb_rfl))
-    (by nb_cpa_recv_post) (by nb_cpa_recv_post)
-    (compNB_shadowArmC (K := 5980) (by nb_rfl)) (compNB_shadowArmC (K := 5980) (by nb_rfl))
-    (compNB_shadowArmC (K := 5980) (by nb_rfl)) (compNB_shadowArmC (K := 5980) (by nb_rfl))
+  nb_disp12 6000, 36000,
+    (exact compNB_shadowArmC (K := 5980) (by nb_rfl)),
+    (exact compNB_shadowBindC (K1 := 31970) (K2 := 4000) (by nb_lift1 31935) (by nb_rfl)),
+    (unfold cpaRecvArmC
+     exact compNB_shadowBind2C (K1 := 30970) (K2 := 4000) (K3 := 1000) (by nb_lift1 30935) (by nb_rfl) (by nb_rfl))
 
 end Computational.Proofs.WordRAM.Compile.PqMFNodesAuth2

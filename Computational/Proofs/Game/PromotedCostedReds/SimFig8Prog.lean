@@ -12,7 +12,6 @@ module
 public import Computational.Proofs.Game.PromotedCostedReds.SimFig8Step -- proof-setup: allow-public-import
 public import Computational.Proofs.HeadlineV1.SendShortC -- proof-setup: allow-public-import
 import Computational.Proofs.Game.PromotedCostedReds.SimFig8QepCap
-import Computational.Proofs.Game.PromotedCostedReds.SimFig8QepCapQueries
 import Computational.Proofs.Game.PromotedCostedReds.SimFig8SanSem
 import Computational.Proofs.SessionCostedBase
 
@@ -20,97 +19,61 @@ import Computational.Proofs.SessionCostedBase
 # Top-Level `simFig8` Costed Reduction Program
 
 Assembles `simFig8RedProg` from `SimFig8Step.simFig8RawStepSpec` and proves its `GRedBounded`,
-description-bit, and `GuardedSMShort` query invariants.-/
-
-public section
+description-bit, and `GuardedSMShort` query invariants.
+-/
 
 set_option autoImplicit false
 
 namespace Computational.Proofs.Game.PromotedCostedReds.SimFig8Prog
 
+open OracleSpec OracleComp
 open _root_.CryptoGames (Party)
 open _root_.CryptoGames.CBC (Plain)
 open _root_.CryptoGames.CKA (DHFun)
+open _root_.CryptoGames.SM (noBobSendInEpoch0)
 open _root_.CryptoGames.Ratchet.LibsignalInst
-  (LibsignalMsgPublicPart LibsignalCiphertextWithSalt32 lFig8 ratchetKeyAdmissible)
-open _root_.CryptoGames.LibsignalSession
-  (Crypto IdentityKey PublicKey GhostState signalWireCodec)
+  (LibsignalMsgPublicPart LibsignalCiphertextWithSalt32 lFig8)
+open _root_.CryptoGames.Ratchet.LibsignalSim
+  (Fig8St Fig8C Fig8Comp semDrawSendCoins semSendHook mkPub)
+open _root_.CryptoGames.Ratchet.LibsignalSimC (LibsignalToModularSchemeSimState initSimC)
+open _root_.CryptoGames.LibsignalSession (Params Crypto IdentityKey PublicKey GhostState)
 open _root_.CryptoGames.LibsignalSM.Refine (libsignalToModularSchemeSim)
 open _root_.CryptoGames.LibsignalSM.Proofs.Refinement (simCNoneWinEvent)
 open _root_.CryptoGames.LibsignalSM.Proofs.SessionShort (SendMsgsOk GuardedSMShort)
+open _root_.CryptoGames.LibsignalSM.Proofs.SessionShort.SimAndSM
+  (badSendMsg smRespShort smRecvLong SimShortInv simShortInv_initSim simShortInv_record
+   hQu_smRecvLong epMgmt_trans_eq)
+open _root_.CryptoGames.GuardedSafe (GuardedSafePost)
 open _root_.CryptoVerification.LibsignalProtoCodec (protoSignalCodec)
 open _root_.CryptoVerification.LibsignalSpqrV1 (MlKem)
 open _root_.CryptoVerification.LibsignalSession (ratchetCostBudget ratchetCostBudget_pos GRedBounded)
+open _root_.CryptoVerification.LibsignalSession.HeadlineV1
+  (AtomicLengthsOk atomicLengthsOk_paramsIdsWithSpqr_v1 QAtomicShort hQu_QAtomicShort
+   atomicShortPubB_mkPub)
 open _root_.CryptoVerification.E2E (Bytes idsOf paramsV1)
 open Computational.Proofs.ReductionDsl.Fig8Atomic (atomicShortPubB)
-open Computational.Proofs.Game.PromotedCostedReds.KemFailRedLoopAndCost
-  (ratchetDescBudget ratchetDescBudget_mono)
+open Computational.Proofs.Game.PromotedCostedReds.SanOracleCore (semHandleHookDedupS)
 open Computational.Proofs.Game.PromotedCostedReds.SimFig8SanOracle
-  (simFig8ClampSan simFig8ProgOfStep_eval_san)
+  (simFig8OracleSan simFig8ClampSan simFig8ProgOfStep_eval_san)
 open Computational.Proofs.Game.PromotedCostedReds.SimFig8SanSem
-  (simFig8ClampSan_queries simFig8ClampSan_equalPub simFig8ClampSan_sendShort)
+  (simFig8ClampSan_queries simFig8ClampSan_zero_of_send
+   simFig8ClampSan_equalPub simFig8ClampSan_sendShort
+   Fig8SafePost semRecvHookS_safePost semCorrHookTGB_safePost)
 open Computational.Proofs.Game.PromotedCostedReds.SimFig8SanCoupling
   (SanSnapExtra sanSnapExtra_init sanSnapExtra_step sm_run_simFig8ClampSan_eq)
 open Computational.Proofs.Game.PromotedCostedReds.SimFig8LoopAndCost
-  (lengthsOk_paramsIdsWithSpqr_v1 SimFig8RedProg SimFig8EvalOk atomicFig8RedDescBits
-   simFig8ProgOfStep simFig8ProgOfStep_gRedBounded_of_clamp_linear simFig8ProgOfStep_descBits_le)
+  (fig8IdSemHook lengthsOk_paramsIdsWithSpqr_v1 SimFig8RedProg SimFig8EvalOk
+   simFig8ProgOfStep simFig8ProgOfStep_gRedBounded_of_clamp_linear)
 open Computational.Proofs.Game.PromotedCostedReds.SimFig8Step (simFig8RawStepSpec)
 open Computational.Proofs.Game.PromotedCostedReds.SimFig8QepCap
-  (sm_run_lFig8_qep_eq sm_run_libsignalToModularSchemeSim_qep_eq)
-open Computational.Proofs.Game.PromotedCostedReds.SimFig8QepCapQueries
-  (libsignalToModularSchemeSim_queries)
-
-section
+  (libsignalToModularSchemeSim_queries sm_run_lFig8_qep_eq
+   sm_run_libsignalToModularSchemeSim_qep_eq)
 
 /-- Clamped epoch cap `min qep (q + 4)` keeping AST literal sizes bounded by `ratchetCostBudget`
 while preserving `q`-query game semantics. -/
-abbrev simFig8QepClamp (qep q : ℕ) : ℕ := min qep (q + 4)
+public abbrev simFig8QepClamp (qep q : ℕ) : ℕ := min qep (q + 4)
 
-abbrev simFig8RedProg {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    (ℓ : ℕ) (C : Crypto) (K : MlKem) (idA idB : IdentityKey) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (lam : Pt) (qep q : ℕ) :
-    SimFig8RedProg Pt ℓ C K Dh encPt encT decT lam :=
-  simFig8ProgOfStep C K Dh encPt encT decT lam
-    (simFig8RawStepSpec (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam
-      (simFig8QepClamp qep q) q).step
-
-theorem simFig8RedProg_gRedBounded {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    (ℓ : ℕ) (C : Crypto) (K : MlKem) (idA idB : IdentityKey) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (lam : Pt) (qep q : ℕ) :
-    GRedBounded (simFig8RedProg ℓ C K idA idB Dh encPt encT decT lam qep q)
-      (fun _ => 1) (fun _ => 0) q q (ratchetCostBudget q (qep + 1)) := by
-  let qep₀ := simFig8QepClamp qep q
-  let S := simFig8RawStepSpec (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep₀ q
-  have hqep₀ : qep₀ ≤ qep := Nat.min_le_left qep (q + 4)
-  have hClamp : qep₀ ≤ ratchetCostBudget q (qep + 1) := by
-    have hle : qep₀ ≤ q + 4 := Nat.min_le_right qep (q + 4)
-    have hpos : 16777216 * (q + 1) ≤ ratchetCostBudget q (qep + 1) :=
-      ratchetCostBudget_pos q (qep + 1)
-    omega
-  exact simFig8ProgOfStep_gRedBounded_of_clamp_linear C K Dh encPt encT decT lam qep₀ qep q
-    hqep₀ hClamp S.step S.hstep_q S.hstep_c S.hstep_d
-
-theorem simFig8RedProg_eval_san {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    {ℓ : ℕ} (hℓ : ℓ < 10 ^ 6) (C : Crypto) (K : MlKem) (idA idB : IdentityKey)
-    (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
-    (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (lam : Pt) (qep q : ℕ)
-    (A : CryptoGames.SM.Adversary (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes)
-    (hq : CryptoGames.SM.MakesAtMostQueries A q) :
-    (simFig8RedProg ℓ C K idA idB Dh encPt encT decT lam qep q).eval (fun _ => A) () =
-      simFig8ClampSan (paramsV1 C K idA idB) ℓ Dh encPt encT decT lam (simFig8QepClamp qep q)
-        (2 ^ 32 + q + 2) (50000 * q) (25001 * q + 25000) (25000 * q) A := by
-  let qep₀ := simFig8QepClamp qep q
-  let S := simFig8RawStepSpec (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep₀ q
-  dsimp only [simFig8RedProg]
-  exact simFig8ProgOfStep_eval_san C K idA idB Dh encPt encT decT lam
-    q qep₀ (2 ^ 32 + q + 2) (50000 * q) (25001 * q + 25000) (25000 * q) hℓ
-    (SanSnapExtra C K) (sanSnapExtra_init C K idA idB)
-    (sanSnapExtra_step C K idA idB Dh encPt encT decT lam qep₀
-      (2 ^ 32 + q + 2) (50000 * q) (25001 * q + 25000) (25000 * q))
-    S.step (S.hstep hℓ) A q hq le_rfl
+section PrivateHelpers
 
 private theorem paramsV1_idsOf_eq (C : Crypto) (K : MlKem) (idA idB : IdentityKey) (R : Party) :
     (if R == Party.A then (paramsV1 C K idA idB).idA else (paramsV1 C K idA idB).idB) =
@@ -135,55 +98,123 @@ private theorem sm_run_simFig8ClampSan_qepClamp_eq
       (libsignalToModularSchemeSim P ℓ Dh encPt encT decT (idsOf idA idB) lam qep A) := by
   intro P fig
   by_cases hle : qep ≤ q + 4
-  · have hmin : simFig8QepClamp qep q = qep := Nat.min_eq_left hle
-    rw [hmin]
+  · dsimp only [simFig8QepClamp]; rw [Nat.min_eq_left hle]
     exact sm_run_simFig8ClampSan_eq P Dh encPt encT decT (idsOf idA idB)
       (paramsV1_idsOf_eq C K idA idB) lam qep
       (2 ^ 32 + q + 2) (50000 * q) (25001 * q + 25000) (25000 * q)
       cfg b hq (by omega) (by omega) le_rfl le_rfl le_rfl
   · let qep₀ := simFig8QepClamp qep q
     have hmin : qep₀ = q + 4 := Nat.min_eq_right (by omega)
-    have hQ₁ : q + 1 ≤ qep + 1 := by omega
-    have hQ₀ : q + 1 ≤ qep₀ + 1 := by omega
-    have hq₁ : q + 1 ≤ qep := by omega
-    have hq₀ : q + 1 ≤ qep₀ := by omega
-    have hStep1 :
-        CryptoGames.SM.run fig 3 (qep + 1) cfg b
-          (simFig8ClampSan P ℓ Dh encPt encT decT lam qep₀
-            (2 ^ 32 + q + 2) (50000 * q) (25001 * q + 25000) (25000 * q) A) =
-        CryptoGames.SM.run fig 3 (qep₀ + 1) cfg b
-          (simFig8ClampSan P ℓ Dh encPt encT decT lam qep₀
-            (2 ^ 32 + q + 2) (50000 * q) (25001 * q + 25000) (25000 * q) A) :=
-      sm_run_lFig8_qep_eq C protoSignalCodec Dh encPt encT (idsOf idA idB) lam
-        q (qep + 1) (qep₀ + 1) hQ₁ hQ₀ cfg b _
-        (simFig8ClampSan_queries P Dh encPt encT decT lam qep₀
-          (2 ^ 32 + q + 2) (50000 * q) (25001 * q + 25000) (25000 * q) hq)
-    have hStep2 :
-        CryptoGames.SM.run fig 3 (qep₀ + 1) cfg b
-          (simFig8ClampSan P ℓ Dh encPt encT decT lam qep₀
-            (2 ^ 32 + q + 2) (50000 * q) (25001 * q + 25000) (25000 * q) A) =
-        CryptoGames.SM.run fig 3 (qep₀ + 1) cfg b
-          (libsignalToModularSchemeSim P ℓ Dh encPt encT decT (idsOf idA idB) lam qep₀ A) :=
-      sm_run_simFig8ClampSan_eq P Dh encPt encT decT (idsOf idA idB)
-        (paramsV1_idsOf_eq C K idA idB) lam qep₀
-        (2 ^ 32 + q + 2) (50000 * q) (25001 * q + 25000) (25000 * q)
-        cfg b hq (by omega) (by omega) le_rfl le_rfl le_rfl
-    have hStep3 :
-        CryptoGames.SM.run fig 3 (qep₀ + 1) cfg b
-          (libsignalToModularSchemeSim P ℓ Dh encPt encT decT (idsOf idA idB) lam qep₀ A) =
-        CryptoGames.SM.run fig 3 (qep₀ + 1) cfg b
-          (libsignalToModularSchemeSim P ℓ Dh encPt encT decT (idsOf idA idB) lam qep A) :=
-      sm_run_libsignalToModularSchemeSim_qep_eq P Dh encPt encT decT (idsOf idA idB) lam
-        q (qep₀ + 1) qep₀ qep hQ₀ hq₀ hq₁ cfg b A hq
-    have hStep4 :
-        CryptoGames.SM.run fig 3 (qep₀ + 1) cfg b
-          (libsignalToModularSchemeSim P ℓ Dh encPt encT decT (idsOf idA idB) lam qep A) =
-        CryptoGames.SM.run fig 3 (qep + 1) cfg b
-          (libsignalToModularSchemeSim P ℓ Dh encPt encT decT (idsOf idA idB) lam qep A) :=
-      sm_run_lFig8_qep_eq C protoSignalCodec Dh encPt encT (idsOf idA idB) lam
-        q (qep₀ + 1) (qep + 1) hQ₀ hQ₁ cfg b _
-        (libsignalToModularSchemeSim_queries P Dh encPt encT decT (idsOf idA idB) lam qep q A hq)
-    exact hStep1.trans (hStep2.trans (hStep3.trans hStep4))
+    have h1 := sm_run_lFig8_qep_eq C protoSignalCodec Dh encPt encT (idsOf idA idB) lam
+      q (qep + 1) (qep₀ + 1) (by omega) (by omega) cfg b _
+      (simFig8ClampSan_queries P Dh encPt encT decT lam qep₀
+        (2 ^ 32 + q + 2) (50000 * q) (25001 * q + 25000) (25000 * q) hq)
+    have h2 := sm_run_simFig8ClampSan_eq P Dh encPt encT decT (idsOf idA idB)
+      (paramsV1_idsOf_eq C K idA idB) lam qep₀
+      (2 ^ 32 + q + 2) (50000 * q) (25001 * q + 25000) (25000 * q)
+      cfg b hq (by omega) (by omega) le_rfl le_rfl le_rfl
+    have h3 := sm_run_libsignalToModularSchemeSim_qep_eq P Dh encPt encT decT (idsOf idA idB) lam
+      q (qep₀ + 1) qep₀ qep (by omega) (by omega) (by omega) cfg b A hq
+    have h4 := sm_run_lFig8_qep_eq C protoSignalCodec Dh encPt encT (idsOf idA idB) lam
+      q (qep₀ + 1) (qep + 1) (by omega) (by omega) cfg b _
+      (libsignalToModularSchemeSim_queries P Dh encPt encT decT (idsOf idA idB) lam qep q A hq)
+    exact h1.trans (h2.trans (h3.trans h4))
+
+private theorem semSendHook_safePost {PQ PQC Pt : Type} [Inhabited PQ] [DecidableEq Pt] [Zero Pt]
+    [SampleableType PQC] {ℓ : ℕ} (P : Params PQ PQC) (Dh : DHFun (BitVec 256) Pt)
+    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (lam : Pt) (qep : ℕ)
+    (sC : LibsignalToModularSchemeSimState PQ Pt ℓ) (hs : SimShortInv sC.base)
+    (Q : Party) (m₀ : Plain ℓ) (chal : Option (Plain ℓ)) (r : Option PQC) :
+    Fig8SafePost PQ Pt ℓ
+      (semSendHook P Dh encPt encT lam
+        (fig8IdSemHook (PQC := PQC) (Pt := Pt) (ℓ := ℓ) none) qep sC () Q m₀ chal r) := by
+  unfold semSendHook
+  by_cases hc1 : (sC.base.stopped || sC.base.mir.win || !(noBobSendInEpoch0 sC.base.mir Q)) = true
+  · simp only [hc1, ↓reduceIte]; exact GuardedSafePost.pure hs
+  · simp only [hc1, Bool.false_eq_true, ↓reduceIte]
+    rcases hep : sC.base.mir.epMgmt 3 qep Q r.isSome with _ | s₁
+    · exact GuardedSafePost.pure hs
+    · have htr₁ : s₁.trans = sC.base.mir.trans := epMgmt_trans_eq hep
+      dsimp only []
+      by_cases hc2 : (chal.isSome && !(s₁.safeCh 3 Q)) = true
+      · simp only [hc2, ↓reduceIte]; exact GuardedSafePost.pure hs
+      · simp only [hc2, Bool.false_eq_true, ↓reduceIte]
+        have hdraw : GuardedSafePost
+            (smRespShort (St := Fig8St Pt) (Msg := LibsignalMsgPublicPart × Plain ℓ)
+              (Coins := BitVec 256) (T := Pt))
+            (smRecvLong (St := Fig8St Pt) (Msg := LibsignalMsgPublicPart × Plain ℓ)
+              (Coins := BitVec 256) (T := Pt))
+            (fun _ => True)
+            (semDrawSendCoins (fig8IdSemHook (PQC := PQC) (Pt := Pt) (ℓ := ℓ) none) r) := by
+          cases r with
+          | none =>
+            exact (GuardedSafePost.liftComp_unif hQu_smRecvLong ($ᵗ PQC)).bind fun _ _ =>
+              GuardedSafePost.pure trivial
+          | some _ =>
+            exact (GuardedSafePost.liftComp_unif hQu_smRecvLong ($ᵗ (BitVec 256))).bind fun _ _ =>
+              GuardedSafePost.pure trivial
+        refine hdraw.bind fun ⟨rq, rc⟩ _ => ?_
+        dsimp only [fig8IdSemHook]; rw [pure_bind]
+        set pn : BitVec 32 := if s₁.epoch Q ≠ sC.base.mir.epoch Q
+          then BitVec.ofNat 32 (sC.base.mir.idx Q - 1) else sC.base.pn Q
+        rcases mkPub (P := P) sC.base Q rq pn with _ | ⟨pq', pub⟩
+        · exact GuardedSafePost.pure hs
+        · dsimp only []
+          cases chal <;>
+            (dsimp only [CryptoGames.SM.transmitQuery, CryptoGames.SM.challQuery]; rw [bind_assoc]
+             refine GuardedSafePost.query_bind not_false fun res hres => ?_
+             rw [pure_bind]
+             rcases res with _ | c
+             · exact GuardedSafePost.pure hs
+             · exact GuardedSafePost.pure
+                 (simShortInv_record hs htr₁ Q m₀ _ pq' pn c (hres c rfl)))
+
+end PrivateHelpers
+
+public section
+
+section CoreProg
+
+variable {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+  (ℓ : ℕ) (C : Crypto) (K : MlKem) (idA idB : IdentityKey) (Dh : DHFun (BitVec 256) Pt)
+  (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
+  (lam : Pt) (qep q : ℕ)
+
+abbrev simFig8RedProg : SimFig8RedProg Pt ℓ C K Dh encPt encT decT lam :=
+  simFig8ProgOfStep C K Dh encPt encT decT lam
+    (simFig8RawStepSpec (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam
+      (simFig8QepClamp qep q) q).step
+
+theorem simFig8RedProg_gRedBounded :
+    GRedBounded (simFig8RedProg ℓ C K idA idB Dh encPt encT decT lam qep q)
+      (fun _ => 1) (fun _ => 0) q q (ratchetCostBudget q (qep + 1)) := by
+  let qep₀ := simFig8QepClamp qep q
+  let S := simFig8RawStepSpec (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep₀ q
+  have hle : qep₀ ≤ q + 4 := Nat.min_le_right qep (q + 4)
+  have hpos := ratchetCostBudget_pos q (qep + 1)
+  exact simFig8ProgOfStep_gRedBounded_of_clamp_linear C K Dh encPt encT decT lam qep₀ qep q
+    (Nat.min_le_left qep (q + 4)) (by omega) S.step S.hstep_q S.hstep_c S.hstep_d
+
+end CoreProg
+
+theorem simFig8RedProg_eval_san {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+    {ℓ : ℕ} (hℓ : ℓ < 10 ^ 6) (C : Crypto) (K : MlKem) (idA idB : IdentityKey)
+    (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
+    (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
+    (lam : Pt) (qep q : ℕ)
+    (A : CryptoGames.SM.Adversary (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes)
+    (hq : CryptoGames.SM.MakesAtMostQueries A q) :
+    (simFig8RedProg ℓ C K idA idB Dh encPt encT decT lam qep q).eval (fun _ => A) () =
+      simFig8ClampSan (paramsV1 C K idA idB) ℓ Dh encPt encT decT lam (simFig8QepClamp qep q)
+        (2 ^ 32 + q + 2) (50000 * q) (25001 * q + 25000) (25000 * q) A := by
+  let qep₀ := simFig8QepClamp qep q
+  let S := simFig8RawStepSpec (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep₀ q
+  exact simFig8ProgOfStep_eval_san C K idA idB Dh encPt encT decT lam
+    q qep₀ (2 ^ 32 + q + 2) (50000 * q) (25001 * q + 25000) (25000 * q) hℓ
+    (SanSnapExtra C K) (sanSnapExtra_init C K idA idB)
+    (sanSnapExtra_step C K idA idB Dh encPt encT decT lam qep₀
+      (2 ^ 32 + q + 2) (50000 * q) (25001 * q + 25000) (25000 * q))
+    S.step (S.hstep hℓ) A q hq le_rfl
 
 theorem simFig8RedProg_evalOk {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
     (ℓ : ℕ) (C : Crypto) (K : MlKem) (idA idB : IdentityKey)
@@ -208,46 +239,42 @@ theorem simFig8RedProg_evalOk {Pt : Type} [DecidableEq Pt] [Zero Pt] [Sampleable
       (2 ^ 32 + q + 2) (50000 * q) (25001 * q + 25000) (25000 * q) A
   sm_game_eq hℓ cfg A hq := by
     rw [simFig8RedProg_eval_san hℓ C K idA idB Dh encPt encT decT lam qep q A hq]
-    unfold CryptoGames.SM.game
-    refine congrArg (_ >>= ·) (funext fun b => ?_)
-    dsimp only
-    rw [sm_run_simFig8ClampSan_qepClamp_eq C K idA idB Dh encPt encT decT lam qep q cfg b A hq]
+    exact congrArg (_ >>= ·) (funext fun b => by
+      dsimp only
+      rw [sm_run_simFig8ClampSan_qepClamp_eq C K idA idB Dh encPt encT decT lam qep q cfg b A hq])
   simCNoneWinEvent_eq hℓ A hq := by
     rw [simFig8RedProg_eval_san hℓ C K idA idB Dh encPt encT decT lam qep q A hq]
-    unfold simCNoneWinEvent
-    refine congrArg (_ >>= ·) (funext fun b => ?_)
-    dsimp only
-    rw [sm_run_simFig8ClampSan_qepClamp_eq C K idA idB Dh encPt encT decT lam qep q
-      CryptoGames.SM.Config.h1 b A hq]
-    rfl
+    exact congrArg (_ >>= ·) (funext fun b => by
+      dsimp only
+      rw [sm_run_simFig8ClampSan_qepClamp_eq C K idA idB Dh encPt encT decT lam qep q
+        CryptoGames.SM.Config.h1 b A hq]; rfl)
 
-theorem simFig8RedProg_queries {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    {ℓ : ℕ} (hℓ : ℓ < 10 ^ 6) (C : Crypto) (K : MlKem) (idA idB : IdentityKey)
-    (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
-    (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (lam : Pt) (qep q : ℕ)
+section EvalProjections
+
+variable {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt] {ℓ : ℕ}
+  (hℓ : ℓ < 10 ^ 6) (C : Crypto) (K : MlKem) (idA idB : IdentityKey)
+  (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
+  (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
+  (lam : Pt) (qep q : ℕ)
+
+include hℓ in
+theorem simFig8RedProg_queries
     (A : CryptoGames.SM.Adversary (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes)
     (hq : CryptoGames.SM.MakesAtMostQueries A q) :
     CryptoGames.SM.MakesAtMostQueries
       ((simFig8RedProg ℓ C K idA idB Dh encPt encT decT lam qep q).eval (fun _ => A) ()) q :=
   (simFig8RedProg_evalOk ℓ C K idA idB Dh encPt encT decT lam qep q).queries hℓ A hq
 
-theorem simFig8RedProg_equalPub {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    {ℓ : ℕ} (hℓ : ℓ < 10 ^ 6) (C : Crypto) (K : MlKem) (idA idB : IdentityKey)
-    (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
-    (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (lam : Pt) (qep q : ℕ)
+include hℓ in
+theorem simFig8RedProg_equalPub
     (A : CryptoGames.SM.Adversary (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes)
     (hq : CryptoGames.SM.MakesAtMostQueries A q) :
     CryptoGames.SM.EqualPubChalls (fun m : LibsignalMsgPublicPart × Plain ℓ => m.1)
       ((simFig8RedProg ℓ C K idA idB Dh encPt encT decT lam qep q).eval (fun _ => A) ()) :=
   (simFig8RedProg_evalOk ℓ C K idA idB Dh encPt encT decT lam qep q).equalPub hℓ A hq
 
-theorem simFig8RedProg_sm_game_eq {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    {ℓ : ℕ} (hℓ : ℓ < 10 ^ 6) (C : Crypto) (K : MlKem) (idA idB : IdentityKey)
-    (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
-    (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (lam : Pt) (qep q : ℕ) (cfg : CryptoGames.SM.Config _)
+include hℓ in
+theorem simFig8RedProg_sm_game_eq (cfg : CryptoGames.SM.Config _)
     (A : CryptoGames.SM.Adversary (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes)
     (hq : CryptoGames.SM.MakesAtMostQueries A q) :
     CryptoGames.SM.game (lFig8 Dh encPt C protoSignalCodec ℓ encT (idsOf idA idB) 25000 lam)
@@ -259,11 +286,8 @@ theorem simFig8RedProg_sm_game_eq {Pt : Type} [DecidableEq Pt] [Zero Pt] [Sample
           Dh encPt encT decT (idsOf idA idB) lam qep A) :=
   (simFig8RedProg_evalOk ℓ C K idA idB Dh encPt encT decT lam qep q).sm_game_eq hℓ cfg A hq
 
-theorem simFig8RedProg_simCNoneWinEvent_eq {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    {ℓ : ℕ} (hℓ : ℓ < 10 ^ 6) (C : Crypto) (K : MlKem) (idA idB : IdentityKey)
-    (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
-    (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (lam : Pt) (qep q : ℕ)
+include hℓ in
+theorem simFig8RedProg_simCNoneWinEvent_eq
     (A : CryptoGames.SM.Adversary (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes)
     (hq : CryptoGames.SM.MakesAtMostQueries A q) :
     simCNoneWinEvent (paramsV1 C K idA idB) ℓ
@@ -277,28 +301,23 @@ theorem simFig8RedProg_simCNoneWinEvent_eq {Pt : Type} [DecidableEq Pt] [Zero Pt
         return s.win) :=
   (simFig8RedProg_evalOk ℓ C K idA idB Dh encPt encT decT lam qep q).simCNoneWinEvent_eq hℓ A hq
 
-section SendAtomicShort
+include hℓ in
+theorem simFig8RedProg_sendAtomicShort
+    (A : CryptoGames.SM.Adversary (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes)
+    (hq : CryptoGames.SM.MakesAtMostQueries A q) :
+    SendMsgsOk (fun m : LibsignalMsgPublicPart × Plain ℓ => atomicShortPubB m.1)
+      ((simFig8RedProg ℓ C K idA idB Dh encPt encT decT lam qep q).eval (fun _ => A) ()) := by
+  rw [simFig8RedProg_eval_san hℓ C K idA idB Dh encPt encT decT lam qep q A hq]
+  exact simFig8ClampSan_zero_of_send (paramsV1 C K idA idB) Dh encPt encT decT lam
+    (simFig8QepClamp qep q) (2 ^ 32 + q + 2) (50000 * q) (25001 * q + 25000) (25000 * q)
+    (p := QAtomicShort Pt ℓ) hQu_QAtomicShort
+    (fun _ _ h => nomatch h) (fun _ _ h => nomatch h) (fun _ h => nomatch h)
+    (fun sC Q _ chal _ _ ⟨rq, pn, _, hmk⟩ h => by
+      have hpub := atomicShortPubB_mkPub
+        (atomicLengthsOk_paramsIdsWithSpqr_v1 C K idA idB ℓ hℓ) sC.base Q rq pn hmk
+      cases chal <;> simp [QAtomicShort, badSendMsg, hpub] at h) A
 
-open OracleSpec OracleComp
-open _root_.CryptoGames.SM
-  (partyEnc noBobSendInEpoch0 noAliceCorrWhileAliceBelowEpoch10)
-open _root_.CryptoGames.LibsignalSession (Params)
-open _root_.CryptoGames.Ratchet.LibsignalSim
-  (Fig8Comp inReceiveOnlyEpoch semDrawSendCoins semSendHook mkPub simParseRecvC)
-open _root_.CryptoGames.Ratchet.LibsignalSimC (LibsignalToModularSchemeSimState initSimC)
-open _root_.CryptoGames.LibsignalSM.Proofs.QueryBounds (FSpec isQueryBoundP_simulateQ_run_zero)
-open _root_.CryptoGames.LibsignalSM.Proofs.SessionShort.SimAndSM (badSendMsg)
-open _root_.CryptoVerification.LibsignalSession.HeadlineV1
-  (AtomicLengthsOk atomicLengthsOk_paramsIdsWithSpqr_v1 QAtomicShort hQu_QAtomicShort
-   atomicShortPubB_mkPub)
-open Computational.Proofs.Game.PromotedCostedReds.SanOracleCore
-  (evalCKS semFwdAnswerHookS semResyncHookS semFwdEvictHookS semFwdHookS semRecvHookS
-   semCorrHookTGB semHandleHookDedupS)
-open Computational.Proofs.Game.PromotedCostedReds.SimFig8SanOracle (simFig8OracleSan)
-open Computational.Proofs.Game.PromotedCostedReds.SimFig8LoopAndCost (fig8IdSemHook)
-open Computational.Proofs.Game.PromotedCostedReds.SimFig8SanSem
-  (liftProb_isQueryBoundP_zero semSendHook_fig8_isQueryBoundP semRecvHookS_fig8_isQueryBoundP
-   semCorrHookTGB_fig8_isQueryBoundP)
+end EvalProjections
 
 theorem simFig8ClampSan_sendAtomicShort {PQ PQC Pt : Type} [DecidableEq Pt] [Zero Pt]
     [SampleableType PQC] {ℓ : ℕ} (P : Params PQ PQC) (hL : AtomicLengthsOk P ℓ)
@@ -307,153 +326,13 @@ theorem simFig8ClampSan_sendAtomicShort {PQ PQC Pt : Type} [DecidableEq Pt] [Zer
     (lam : Pt) (qep B T Kc Bsk : ℕ)
     (A : CryptoGames.SM.Adversary (GhostState PQ) (Plain ℓ) PQC Bytes) :
     SendMsgsOk (fun m : LibsignalMsgPublicPart × Plain ℓ => atomicShortPubB m.1)
-      (simFig8ClampSan P ℓ Dh encPt encT decT lam qep B T Kc Bsk A) := by
-  unfold SendMsgsOk simFig8ClampSan
-  change IsQueryBoundP _ (QAtomicShort Pt ℓ) 0
-  rw [← Nat.zero_add 0]
-  refine isQueryBoundP_bind (p := QAtomicShort Pt ℓ)
-    (liftProb_isQueryBoundP_zero hQu_QAtomicShort ($ᵗ BitVec 256)) fun pqrKey _ => ?_
-  have hsim : IsQueryBoundP
-      ((simulateQ (simFig8OracleSan P Dh encPt encT decT lam qep B T Kc Bsk) A).run
-        (initSimC (P.spqr.init .a2b pqrKey) (P.spqr.init .b2a pqrKey))) (QAtomicShort Pt ℓ) 0 := by
-    refine isQueryBoundP_simulateQ_run_zero A (fun t sC => ?_) _
-    rcases t with (n | o)
-    · dsimp only [simFig8OracleSan, StateT.lift, StateT.run, StateT.mk]
-      rw [← Nat.add_zero 0]
-      exact isQueryBoundP_bind (p := QAtomicShort Pt ℓ)
-        ((isQueryBoundP_query_iff (QAtomicShort Pt ℓ) (.inl n) 0).2 fun h =>
-          absurd h (hQu_QAtomicShort n))
-        fun u _ => isQueryBoundP_pure (QAtomicShort Pt ℓ) (u, sC) 0
-    · dsimp only [simFig8OracleSan, StateT.run, StateT.mk]
-      refine (isQueryBoundP_map_iff _ _ _).mpr ?_
-      have hSend : ∀ Q m₀ chal pub rc,
-          (∃ rq pn pq', mkPub (P := P) sC.base Q rq pn = some (pq', pub)) →
-          (match chal with
-           | none => QAtomicShort Pt ℓ (.inr (.inl (.inl (.inl (.inl (Q, (pub, m₀), rc))))))
-           | some m₁ => QAtomicShort Pt ℓ (.inr (.inl (.inl (.inl (.inr (Q, (pub, m₀), (pub, m₁), rc))))))) →
-          0 < 0 := fun Q m₀ chal pub rc ⟨rq, pn, pq', hmk⟩ h => by
-        have hpub := atomicShortPubB_mkPub hL sC.base Q rq pn hmk
-        cases chal <;> simp [QAtomicShort, badSendMsg, hpub] at h
-      rcases o with ((((⟨Q, m, r⟩ | ⟨Q, m₀, m₁, r⟩) | ⟨Q, w⟩) | ⟨Q, w⟩) | Q)
-      · exact semSendHook_fig8_isQueryBoundP P Dh encPt encT lam qep 0 hQu_QAtomicShort
-          sC Q m none r (hSend Q m none)
-      · exact semSendHook_fig8_isQueryBoundP P Dh encPt encT lam qep 0 hQu_QAtomicShort
-          sC Q m₀ (some m₁) r (hSend Q m₀ (some m₁))
-      · dsimp only [semHandleHookDedupS, fig8IdSemHook]; rw [← Nat.add_zero 0]
-        exact isQueryBoundP_bind (p := QAtomicShort Pt ℓ)
-          (semRecvHookS_fig8_isQueryBoundP P Dh encPt encT decT lam T Kc qep B 0
-            (fun _ _ h => nomatch h) (fun _ _ h => nomatch h) sC Q w true)
-          fun ⟨rr, sC₁, _⟩ _ => by rw [pure_bind]; exact isQueryBoundP_pure _ _ 0
-      · exact semRecvHookS_fig8_isQueryBoundP P Dh encPt encT decT lam T Kc qep B 0
-          (fun _ _ h => nomatch h) (fun _ _ h => nomatch h) sC Q w false
-      · exact semCorrHookTGB_fig8_isQueryBoundP P Dh encT Bsk 0 (fun _ h => nomatch h) sC Q
-  rw [StateT.run'_eq]
-  exact (isQueryBoundP_map_iff _ _ _).mpr hsim
-
-end SendAtomicShort
-
-theorem simFig8RedProg_sendAtomicShort {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    {ℓ : ℕ} (hℓ : ℓ < 10 ^ 6) (C : Crypto) (K : MlKem) (idA idB : IdentityKey)
-    (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
-    (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (lam : Pt) (qep q : ℕ)
-    (A : CryptoGames.SM.Adversary (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes)
-    (hq : CryptoGames.SM.MakesAtMostQueries A q) :
-    SendMsgsOk (fun m : LibsignalMsgPublicPart × Plain ℓ => atomicShortPubB m.1)
-      ((simFig8RedProg ℓ C K idA idB Dh encPt encT decT lam qep q).eval (fun _ => A) ()) := by
-  rw [simFig8RedProg_eval_san hℓ C K idA idB Dh encPt encT decT lam qep q A hq]
-  exact simFig8ClampSan_sendAtomicShort (paramsV1 C K idA idB)
-    (CryptoVerification.LibsignalSession.HeadlineV1.atomicLengthsOk_paramsIdsWithSpqr_v1
-      C K idA idB ℓ hℓ)
-    Dh encPt encT decT lam (simFig8QepClamp qep q)
-    (2 ^ 32 + q + 2) (50000 * q) (25001 * q + 25000) (25000 * q) A
-
-section GuardedSMShortSan
-
-open OracleSpec OracleComp
-open _root_.CryptoGames.GuardedSafe (GuardedSafePost)
-open _root_.CryptoGames.SM
-  (RecvResult partyEnc noBobSendInEpoch0 noAliceCorrWhileAliceBelowEpoch10)
-open _root_.CryptoGames.LibsignalSession (Params)
-open _root_.CryptoGames.Ratchet.LibsignalSim
-  (Fig8St Fig8C Fig8Comp SimState inReceiveOnlyEpoch onAcceptPure onAnswerPure
-   semDrawSendCoins semSendHook mkPub simParseRecvC)
-open _root_.CryptoGames.Ratchet.LibsignalSimC (LibsignalToModularSchemeSimState initSimC)
-open _root_.CryptoGames.LibsignalSM.Proofs.QueryBounds (FSpec)
-open _root_.CryptoGames.LibsignalSM.Proofs.SessionShort.SimAndSM
-  (smRespShort smRecvLong SimShortInv simShortInv_initSim simShortInv_record
-   hQu_smRecvLong epMgmt_trans_eq mem_accept_trans inTransit_mem_and_ct)
-open Computational.Proofs.GameHop.CompDedup (afterCorrDedup)
-open Computational.Proofs.Game.PromotedCostedReds.SanOracleCore
-  (evalCKS semFwdAnswerHookS semResyncHookS semFwdEvictHookS semFwdHookS semRecvHookS
-   semCorrHookTGB semHandleHookDedupS)
-open Computational.Proofs.Game.PromotedCostedReds.SimFig8SanOracle (simFig8OracleSan)
-open Computational.Proofs.Game.PromotedCostedReds.SimFig8LoopAndCost (fig8IdSemHook)
-open Computational.Proofs.Game.PromotedCostedReds.SimFig8SanSem
-  (Fig8SafePost semRecvHookS_safePost semCorrHookTGB_safePost)
-
-private theorem simDrawSendCoins_safePost {PQC Pt : Type} [SampleableType PQC] {ℓ : ℕ}
-    (r : Option PQC) :
-    GuardedSafePost
-      (smRespShort (St := Fig8St Pt) (Msg := LibsignalMsgPublicPart × Plain ℓ)
-        (Coins := BitVec 256) (T := Pt))
-      (smRecvLong (St := Fig8St Pt) (Msg := LibsignalMsgPublicPart × Plain ℓ)
-        (Coins := BitVec 256) (T := Pt))
-      (fun _ => True)
-      (semDrawSendCoins (fig8IdSemHook (PQC := PQC) (Pt := Pt) (ℓ := ℓ) none) r) := by
-  cases r with
-  | none =>
-    dsimp only [semDrawSendCoins, fig8IdSemHook]
-    exact (GuardedSafePost.liftComp_unif hQu_smRecvLong ($ᵗ PQC)).bind fun _ _ =>
-      GuardedSafePost.pure trivial
-  | some _ =>
-    dsimp only [semDrawSendCoins, fig8IdSemHook]
-    exact (GuardedSafePost.liftComp_unif hQu_smRecvLong ($ᵗ (BitVec 256))).bind fun _ _ =>
-      GuardedSafePost.pure trivial
-
-private theorem semSendHook_safePost {PQ PQC Pt : Type} [Inhabited PQ] [DecidableEq Pt] [Zero Pt]
-    [SampleableType PQC] {ℓ : ℕ} (P : Params PQ PQC) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (lam : Pt) (qep : ℕ)
-    (sC : LibsignalToModularSchemeSimState PQ Pt ℓ) (hs : SimShortInv sC.base)
-    (Q : Party) (m₀ : Plain ℓ) (chal : Option (Plain ℓ)) (r : Option PQC) :
-    Fig8SafePost PQ Pt ℓ
-      (semSendHook P Dh encPt encT lam
-        (fig8IdSemHook (PQC := PQC) (Pt := Pt) (ℓ := ℓ) none) qep sC () Q m₀ chal r) := by
-  unfold semSendHook
-  by_cases hc1 : (sC.base.stopped || sC.base.mir.win || !(noBobSendInEpoch0 sC.base.mir Q)) = true
-  · simp only [hc1, ↓reduceIte]; exact GuardedSafePost.pure hs
-  · simp only [hc1, Bool.false_eq_true, ↓reduceIte]
-    rcases hep : sC.base.mir.epMgmt 3 qep Q r.isSome with _ | s₁
-    · exact GuardedSafePost.pure hs
-    · have htr₁ : s₁.trans = sC.base.mir.trans := epMgmt_trans_eq hep
-      dsimp only []
-      by_cases hc2 : (chal.isSome && !(s₁.safeCh 3 Q)) = true
-      · simp only [hc2, ↓reduceIte]; exact GuardedSafePost.pure hs
-      · simp only [hc2, Bool.false_eq_true, ↓reduceIte]
-        refine (simDrawSendCoins_safePost r).bind fun ⟨rq, rc⟩ _ => ?_
-        dsimp only [fig8IdSemHook]; rw [pure_bind]
-        set pn : BitVec 32 := if s₁.epoch Q ≠ sC.base.mir.epoch Q
-          then BitVec.ofNat 32 (sC.base.mir.idx Q - 1) else sC.base.pn Q
-        rcases mkPub (P := P) sC.base Q rq pn with _ | ⟨pq', pub⟩
-        · exact GuardedSafePost.pure hs
-        · dsimp only []
-          cases chal with
-          | none =>
-            dsimp only [CryptoGames.SM.transmitQuery]; rw [bind_assoc]
-            refine GuardedSafePost.query_bind not_false fun res hres => ?_
-            rw [pure_bind]
-            cases res with
-            | none => exact GuardedSafePost.pure hs
-            | some c =>
-              exact GuardedSafePost.pure (simShortInv_record hs htr₁ Q m₀ false pq' pn c (hres c rfl))
-          | some m₁ =>
-            dsimp only [CryptoGames.SM.challQuery]; rw [bind_assoc]
-            refine GuardedSafePost.query_bind not_false fun res hres => ?_
-            rw [pure_bind]
-            cases res with
-            | none => exact GuardedSafePost.pure hs
-            | some c =>
-              exact GuardedSafePost.pure (simShortInv_record hs htr₁ Q m₀ true pq' pn c (hres c rfl))
+      (simFig8ClampSan P ℓ Dh encPt encT decT lam qep B T Kc Bsk A) :=
+  simFig8ClampSan_zero_of_send P Dh encPt encT decT lam qep B T Kc Bsk
+    (p := QAtomicShort Pt ℓ) hQu_QAtomicShort
+    (fun _ _ h => nomatch h) (fun _ _ h => nomatch h) (fun _ h => nomatch h)
+    (fun sC Q _ chal _ _ ⟨rq, pn, _, hmk⟩ h => by
+      have hpub := atomicShortPubB_mkPub hL sC.base Q rq pn hmk
+      cases chal <;> simp [QAtomicShort, badSendMsg, hpub] at h) A
 
 theorem simFig8ClampSan_guardedSMShort {PQ PQC Pt : Type} [Inhabited PQ] [DecidableEq Pt] [Zero Pt]
     [SampleableType PQC] {ℓ : ℕ} (P : Params PQ PQC)
@@ -465,34 +344,24 @@ theorem simFig8ClampSan_guardedSMShort {PQ PQC Pt : Type} [Inhabited PQ] [Decida
   unfold GuardedSMShort simFig8ClampSan
   refine (GuardedSafePost.liftComp_unif hQu_smRecvLong ($ᵗ BitVec 256)).bind fun pqrKey _ => ?_
   rw [StateT.run'_eq]
-  have hsim : GuardedSafePost
-      (smRespShort (St := Fig8St Pt) (Msg := LibsignalMsgPublicPart × Plain ℓ)
-        (Coins := BitVec 256) (T := Pt))
-      (smRecvLong (St := Fig8St Pt) (Msg := LibsignalMsgPublicPart × Plain ℓ)
-        (Coins := BitVec 256) (T := Pt))
-      (fun r => SimShortInv r.2.base)
-      ((simulateQ (simFig8OracleSan P Dh encPt encT decT lam qep B T Kc Bsk) A).run
-        (initSimC (P.spqr.init .a2b pqrKey) (P.spqr.init .b2a pqrKey))) := by
-    refine GuardedSafePost.simulateQ_run
+  refine (GuardedSafePost.simulateQ_run
       (I := fun sC : LibsignalToModularSchemeSimState PQ Pt ℓ => SimShortInv sC.base)
-      (GuardedSafePost.true_of_false A) ?_ (simShortInv_initSim _ _)
-    rintro (n | o) _ sC hs
-    · dsimp only [simFig8OracleSan, StateT.lift, StateT.run, StateT.mk]
-      exact (GuardedSafePost.query (hQu_smRecvLong n)).bind fun _ _ =>
-        GuardedSafePost.pure ⟨trivial, hs⟩
-    · dsimp only [simFig8OracleSan, StateT.run, StateT.mk]
-      refine GuardedSafePost.map (Prod.map id Prod.fst) ?_ (fun _ hp => ⟨trivial, hp⟩)
-      rcases o with ((((⟨Q, m, r⟩ | ⟨Q, m₀, m₁, r⟩) | ⟨Q, w⟩) | ⟨Q, w⟩) | Q)
-      · exact semSendHook_safePost P Dh encPt encT lam qep sC hs Q m none r
-      · exact semSendHook_safePost P Dh encPt encT lam qep sC hs Q m₀ (some m₁) r
-      · dsimp only [semHandleHookDedupS, fig8IdSemHook]
-        exact (semRecvHookS_safePost P Dh encPt encT decT lam T Kc qep B sC hs Q w true).bind
-          fun ⟨rr, sC₁, _⟩ hs₁ => by rw [pure_bind]; exact GuardedSafePost.pure hs₁
-      · exact semRecvHookS_safePost P Dh encPt encT decT lam T Kc qep B sC hs Q w false
-      · exact semCorrHookTGB_safePost P Dh encT Bsk sC hs Q
-  exact hsim.map (R := fun _ => True) Prod.fst fun _ _ => trivial
-
-end GuardedSMShortSan
+      (GuardedSafePost.true_of_false A) ?_ (simShortInv_initSim _ _)).map
+    (R := fun _ => True) Prod.fst fun _ _ => trivial
+  rintro (n | o) _ sC hs
+  · dsimp only [simFig8OracleSan, StateT.lift, StateT.run, StateT.mk]
+    exact (GuardedSafePost.query (hQu_smRecvLong n)).bind fun _ _ =>
+      GuardedSafePost.pure ⟨trivial, hs⟩
+  · dsimp only [simFig8OracleSan, StateT.run, StateT.mk]
+    refine GuardedSafePost.map (Prod.map id Prod.fst) ?_ (fun _ hp => ⟨trivial, hp⟩)
+    rcases o with ((((⟨Q, m, r⟩ | ⟨Q, m₀, m₁, r⟩) | ⟨Q, w⟩) | ⟨Q, w⟩) | Q)
+    · exact semSendHook_safePost P Dh encPt encT lam qep sC hs Q m none r
+    · exact semSendHook_safePost P Dh encPt encT lam qep sC hs Q m₀ (some m₁) r
+    · dsimp only [semHandleHookDedupS, fig8IdSemHook]
+      exact (semRecvHookS_safePost P Dh encPt encT decT lam T Kc qep B sC hs Q w true).bind
+        fun ⟨_, _, _⟩ hs₁ => by rw [pure_bind]; exact GuardedSafePost.pure hs₁
+    · exact semRecvHookS_safePost P Dh encPt encT decT lam T Kc qep B sC hs Q w false
+    · exact semCorrHookTGB_safePost P Dh encT Bsk sC hs Q
 
 theorem simFig8RedProg_guardedSMShort {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
     {ℓ : ℕ} (hℓ : ℓ < 10 ^ 6) (C : Crypto) (K : MlKem) (idA idB : IdentityKey)

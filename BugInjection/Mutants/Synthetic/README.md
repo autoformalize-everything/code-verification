@@ -11,10 +11,14 @@ one-time pre-keys on disk, skipping MAC verification, omitting handshake secrets
 ciphertexts, or writing secrets to `stdout` before aborting—to verify that `SignalSessionSecure`
 constrains every component claimed to be in scope.
 
-All **17 / 17** synthetic mutants are kernel-proved (`¬ SignalSessionSecure mutantCliElfBytes`,
-`0 sorry`, standard Lean axioms only). For an interactive HTML walkthrough with Rust/CLI diffs,
-witness traces, specification diagrams, and 5 additional `Computational`-only boundary mutants
-(`C01`–`C05`), see
+All **17 / 17** synthetic mutants are kernel-proved on both sides (`0 sorry`, standard Lean axioms
+only): all 17 prove `¬ SignalSessionSecure mutantCliElfBytes` (`DisproofSymbolic.lean`), and all 17
+carry real-ELF computational disproofs (`DisproofComputational.lean`)—**16 / 17** prove Tier 1a
+`BinaryRefinementRefuted` (`¬ CliPqxdhBinaryCorrect`), while **`Bug05`** (`synthetic-verify-mac-skip`)
+proves Tier 2 `GameAdvantageRefuted` and `BenchmarkGuaranteeRefuted` (conditional on
+`BenchmarkSampleNttRare mutantCliElfBytes`) alongside unconditional Tier 1a. For an interactive HTML
+walkthrough with Rust/CLI diffs, witness traces, specification diagrams, and 5 additional
+`Computational`-only boundary mutants (`C01`–`C05`), see
 [`docs/BugInjection/synthetic/index.html`](../../../docs/BugInjection/synthetic/index.html)
 (see [`docs/BugInjection/README.md`](../../../docs/BugInjection/README.md) for local viewing
 instructions).
@@ -23,9 +27,10 @@ instructions).
 
 ## What Each Folder Contains
 
-Each mutant has its own `Bug01/`–`Bug17/` folder containing five files, backed by machine-checked
-specification proofs in [`../../Proofs/Spec/`](../../Proofs/Spec/) and binary execution proofs in
-[`../../Proofs/Binary/`](../../Proofs/Binary/):
+Each mutant has its own `Bug01/`–`Bug17/` folder containing six files, backed by machine-checked
+specification proofs in [`../../Proofs/Spec/`](../../Proofs/Spec/), symbolic binary execution proofs
+in [`../../Proofs/Binary/`](../../Proofs/Binary/), and computational ELF disproof proofs in
+[`../../Proofs/Computational/`](../../Proofs/Computational/):
 
 - **[`README.md`](Bug01/README.md)**: A plain-language summary of the bug and attack trace with
   direct links to the AGPL-3.0-only Rust patch, witness files, and proofs.
@@ -35,36 +40,43 @@ specification proofs in [`../../Proofs/Spec/`](../../Proofs/Spec/) and binary ex
 - **`NonVacuity.lean`**: A kernel-checked theorem (`nonvacuous : ∃ i r, fits i r`, compiled in the
   default `lake build`) proving that the witness's public keys, ciphertexts, and external
   cryptographic contracts are mutually satisfiable.
-- **`DisproofSymbolic.lean`**: The top-level refutation `theorem disproof : ¬ SignalSessionSecure mutantCliElfBytes`
+- **`DisproofSymbolic.lean`**: The top-level symbolic refutation `theorem disproof : ¬ SignalSessionSecure mutantCliElfBytes`
   against the mutant's stock-linked ARM64 ELF (`CV_BUG_INJECTION=<bug>`), combining the
   machine-free specification refutation and the direct-ELF execution proof via
   [`../../Framework/CliShapePlaced.lean`](../../Framework/CliShapePlaced.lean).
+- **`DisproofComputational.lean`**: The top-level computational refutation against the mutant's
+  stock-linked ARM64 ELF (`CV_BUG_INJECTION=<bug>`) via
+  [`../../Framework/ComputationalDisproof.lean`](../../Framework/ComputationalDisproof.lean):
+  Tier 1a `BinaryRefinementRefuted mutantCliElfBytes` (`¬ CliPqxdhBinaryCorrect mutantCliElfBytes`)
+  on `Bug01`–`Bug04` and `Bug06`–`Bug17`, and Tier 2 `GameAdvantageRefuted` /
+  `BenchmarkGuaranteeRefuted` (under `BenchmarkSampleNttRare mutantCliElfBytes`) alongside
+  unconditional Tier 1a on `Bug05`.
 
 For build, replay, A-LINK provenance, and checkpoint details, see [`../../PIPELINE.md`](../../PIPELINE.md).
 
 ---
 
-## File Index (`17 / 17` Proved)
+## File Index (`17 / 17` Symbolic + `17 / 17` Computational Proved)
 
-| Folder | Mutant | Patch (AGPL-3.0-only) | Witness & Non-Vacuity | Disproof | Spec Refutation |
+| Folder | Mutant | Patch (AGPL-3.0-only) | Witness & Non-Vacuity | Disproofs | Spec Refutation |
 |---|---|---|---|---|---|
-| [`Bug01`](Bug01/README.md) | `synthetic-addr-key-leak` | [`v0.105.4.diff`](../../../third_party/libsignal/bug-injection/patches/synthetic/addr-key-leak/v0.105.4.diff) | [`witness.json`](Bug01/witness.json) · [`Witness.lean`](Bug01/Witness.lean) · [`NonVacuity.lean`](Bug01/NonVacuity.lean) | [`DisproofSymbolic.lean`](Bug01/DisproofSymbolic.lean) | [`Top.lean`](../../Proofs/Spec/SyntheticAddrKeyLeak/Top.lean) |
-| [`Bug02`](Bug02/README.md) | `synthetic-unack-prekey-omitted` | [`v0.105.4.diff`](../../../third_party/libsignal/bug-injection/patches/synthetic/unack-prekey-omitted/v0.105.4.diff) | [`witness.json`](Bug02/witness.json) · [`Witness.lean`](Bug02/Witness.lean) · [`NonVacuity.lean`](Bug02/NonVacuity.lean) | [`DisproofSymbolic.lean`](Bug02/DisproofSymbolic.lean) | [`Top.lean`](../../Proofs/Spec/SyntheticUnackPrekeyOmitted/Top.lean) |
-| [`Bug03`](Bug03/README.md) | `synthetic-recv-chain-priv-retained` | [`v0.105.4.diff`](../../../third_party/libsignal/bug-injection/patches/synthetic/recv-chain-priv-retained/v0.105.4.diff) | [`witness.json`](Bug03/witness.json) · [`Witness.lean`](Bug03/Witness.lean) · [`NonVacuity.lean`](Bug03/NonVacuity.lean) | [`DisproofSymbolic.lean`](Bug03/DisproofSymbolic.lean) | [`Top.lean`](../../Proofs/Spec/SyntheticRecvChainPrivRetained/Top.lean) |
-| [`Bug04`](Bug04/README.md) | `synthetic-keep-opk` | [`v0.105.4.diff`](../../../third_party/libsignal/bug-injection/patches/synthetic/keep-opk/v0.105.4.diff) | [`witness.json`](Bug04/witness.json) · [`Witness.lean`](Bug04/Witness.lean) · [`NonVacuity.lean`](Bug04/NonVacuity.lean) | [`DisproofSymbolic.lean`](Bug04/DisproofSymbolic.lean) | [`Top.lean`](../../Proofs/Spec/SyntheticKeepOpk/Top.lean) |
-| [`Bug05`](Bug05/README.md) | `synthetic-verify-mac-skip` | [`v0.105.4.diff`](../../../third_party/libsignal/bug-injection/patches/synthetic/verify-mac-skip/v0.105.4.diff) | [`witness.json`](Bug05/witness.json) · [`Witness.lean`](Bug05/Witness.lean) · [`NonVacuity.lean`](Bug05/NonVacuity.lean) | [`DisproofSymbolic.lean`](Bug05/DisproofSymbolic.lean) | [`Top.lean`](../../Proofs/Spec/SyntheticVerifyMacSkip/Top.lean) |
-| [`Bug06`](Bug06/README.md) | `synthetic-promoted-prekey-headers` | [`v0.105.4.diff`](../../../third_party/libsignal/bug-injection/patches/synthetic/promoted-prekey-headers/v0.105.4.diff) | [`witness.json`](Bug06/witness.json) · [`Witness.lean`](Bug06/Witness.lean) · [`NonVacuity.lean`](Bug06/NonVacuity.lean) | [`DisproofSymbolic.lean`](Bug06/DisproofSymbolic.lean) | [`Top.lean`](../../Proofs/Spec/SyntheticPromotedPrekeyHeaders/Top.lean) |
-| [`Bug07`](Bug07/README.md) | `synthetic-implicit-reject-mac` | [`v0.105.4.diff`](../../../third_party/libsignal/bug-injection/patches/synthetic/implicit-reject-mac/v0.105.4.diff) | [`witness.json`](Bug07/witness.json) · [`Witness.lean`](Bug07/Witness.lean) · [`NonVacuity.lean`](Bug07/NonVacuity.lean) | [`DisproofSymbolic.lean`](Bug07/DisproofSymbolic.lean) | [`Top.lean`](../../Proofs/Spec/SyntheticImplicitRejectMac/Top.lean) |
-| [`Bug08`](Bug08/README.md) | `synthetic-evicted-chain-skipped-key` | [`v0.105.4.diff`](../../../third_party/libsignal/bug-injection/patches/synthetic/evicted-chain-skipped-key/v0.105.4.diff) | [`witness.json`](Bug08/witness.json) · [`Witness.lean`](Bug08/Witness.lean) · [`NonVacuity.lean`](Bug08/NonVacuity.lean) | [`DisproofSymbolic.lean`](Bug08/DisproofSymbolic.lean) | [`Top.lean`](../../Proofs/Spec/SyntheticEvictedChainSkippedKey/Top.lean) |
-| [`Bug09`](Bug09/README.md) | `synthetic-zero-base-key-pqxdh` | [`v0.105.4.diff`](../../../third_party/libsignal/bug-injection/patches/synthetic/zero-base-key-pqxdh/v0.105.4.diff) | [`witness.json`](Bug09/witness.json) · [`Witness.lean`](Bug09/Witness.lean) · [`NonVacuity.lean`](Bug09/NonVacuity.lean) | [`DisproofSymbolic.lean`](Bug09/DisproofSymbolic.lean) | [`Top.lean`](../../Proofs/Spec/SyntheticZeroBaseKeyPqxdh/Top.lean) |
-| [`Bug10`](Bug10/README.md) | `synthetic-pqxdh-kem-ss-omitted` | [`v0.105.4.diff`](../../../third_party/libsignal/bug-injection/patches/synthetic/pqxdh-kem-ss-omitted/v0.105.4.diff) | [`witness.json`](Bug10/witness.json) · [`Witness.lean`](Bug10/Witness.lean) · [`NonVacuity.lean`](Bug10/NonVacuity.lean) | [`DisproofSymbolic.lean`](Bug10/DisproofSymbolic.lean) | [`Top.lean`](../../Proofs/Spec/SyntheticPqxdhKemSsOmitted/Top.lean) |
-| [`Bug11`](Bug11/README.md) | `synthetic-dh-ratchet-no-send-step` | [`v0.105.4.diff`](../../../third_party/libsignal/bug-injection/patches/synthetic/dh-ratchet-no-send-step/v0.105.4.diff) | [`witness.json`](Bug11/witness.json) · [`Witness.lean`](Bug11/Witness.lean) · [`NonVacuity.lean`](Bug11/NonVacuity.lean) | [`DisproofSymbolic.lean`](Bug11/DisproofSymbolic.lean) | [`Top.lean`](../../Proofs/Spec/SyntheticDhRatchetNoSendStep/Top.lean) |
-| [`Bug12`](Bug12/README.md) | `synthetic-decrypt-clone-not-persisted` | [`v0.105.4.diff`](../../../third_party/libsignal/bug-injection/patches/synthetic/decrypt-clone-not-persisted/v0.105.4.diff) | [`witness.json`](Bug12/witness.json) · [`Witness.lean`](Bug12/Witness.lean) · [`NonVacuity.lean`](Bug12/NonVacuity.lean) | [`DisproofSymbolic.lean`](Bug12/DisproofSymbolic.lean) | [`Top.lean`](../../Proofs/Spec/SyntheticDecryptCloneNotPersisted/Top.lean) |
-| [`Bug13`](Bug13/README.md) | `synthetic-signal-msg-canonical-mac` | [`v0.105.4.diff`](../../../third_party/libsignal/bug-injection/patches/synthetic/signal-msg-canonical-mac/v0.105.4.diff) | [`witness.json`](Bug13/witness.json) · [`Witness.lean`](Bug13/Witness.lean) · [`NonVacuity.lean`](Bug13/NonVacuity.lean) | [`DisproofSymbolic.lean`](Bug13/DisproofSymbolic.lean) | [`Top.lean`](../../Proofs/Spec/SyntheticSignalMsgCanonicalMac/Top.lean) |
-| [`Bug14`](Bug14/README.md) | `synthetic-prekey-start-v3-accept` | [`v0.105.4.diff`](../../../third_party/libsignal/bug-injection/patches/synthetic/prekey-start-v3-accept/v0.105.4.diff) | [`witness.json`](Bug14/witness.json) · [`Witness.lean`](Bug14/Witness.lean) · [`NonVacuity.lean`](Bug14/NonVacuity.lean) | [`DisproofSymbolic.lean`](Bug14/DisproofSymbolic.lean) | [`Top.lean`](../../Proofs/Spec/SyntheticPrekeyStartV3Accept/Top.lean) |
-| [`Bug15`](Bug15/README.md) | `synthetic-skipped-key-replay` | [`v0.105.4.diff`](../../../third_party/libsignal/bug-injection/patches/synthetic/skipped-key-replay/v0.105.4.diff) | [`witness.json`](Bug15/witness.json) · [`Witness.lean`](Bug15/Witness.lean) · [`NonVacuity.lean`](Bug15/NonVacuity.lean) | [`DisproofSymbolic.lean`](Bug15/DisproofSymbolic.lean) | [`Top.lean`](../../Proofs/Spec/SyntheticSkippedKeyReplay/Top.lean) |
-| [`Bug16`](Bug16/README.md) | `synthetic-exit1-eager-session-commit` | [`v0.105.4.diff`](../../../third_party/libsignal/bug-injection/patches/synthetic/exit1-eager-session-commit/v0.105.4.diff)<br>[`cli.diff`](../../../third_party/libsignal/bug-injection/patches/synthetic/exit1-eager-session-commit/cli.diff) | [`witness.json`](Bug16/witness.json) · [`Witness.lean`](Bug16/Witness.lean) · [`NonVacuity.lean`](Bug16/NonVacuity.lean) | [`DisproofSymbolic.lean`](Bug16/DisproofSymbolic.lean) | [`Top.lean`](../../Proofs/Spec/SyntheticExit1EagerSessionCommit/Top.lean) |
-| [`Bug17`](Bug17/README.md) | `synthetic-pre-abort-stdout-exfil` | [`v0.105.4.diff`](../../../third_party/libsignal/bug-injection/patches/synthetic/pre-abort-stdout-exfil/v0.105.4.diff) | [`witness.json`](Bug17/witness.json) · [`Witness.lean`](Bug17/Witness.lean) · [`NonVacuity.lean`](Bug17/NonVacuity.lean) | [`DisproofSymbolic.lean`](Bug17/DisproofSymbolic.lean) | [`Top.lean`](../../Proofs/Spec/SyntheticPreAbortStdoutExfil/Top.lean) |
+| [`Bug01`](Bug01/README.md) | `synthetic-addr-key-leak` | [`v0.105.4.diff`](../../../third_party/libsignal/bug-injection/patches/synthetic/addr-key-leak/v0.105.4.diff) | [`witness.json`](Bug01/witness.json) · [`Witness.lean`](Bug01/Witness.lean) · [`NonVacuity.lean`](Bug01/NonVacuity.lean) | [`Symbolic`](Bug01/DisproofSymbolic.lean) · [`Comp (T1a)`](Bug01/DisproofComputational.lean) | [`Top.lean`](../../Proofs/Spec/SyntheticAddrKeyLeak/Top.lean) |
+| [`Bug02`](Bug02/README.md) | `synthetic-unack-prekey-omitted` | [`v0.105.4.diff`](../../../third_party/libsignal/bug-injection/patches/synthetic/unack-prekey-omitted/v0.105.4.diff) | [`witness.json`](Bug02/witness.json) · [`Witness.lean`](Bug02/Witness.lean) · [`NonVacuity.lean`](Bug02/NonVacuity.lean) | [`Symbolic`](Bug02/DisproofSymbolic.lean) · [`Comp (T1a)`](Bug02/DisproofComputational.lean) | [`Top.lean`](../../Proofs/Spec/SyntheticUnackPrekeyOmitted/Top.lean) |
+| [`Bug03`](Bug03/README.md) | `synthetic-recv-chain-priv-retained` | [`v0.105.4.diff`](../../../third_party/libsignal/bug-injection/patches/synthetic/recv-chain-priv-retained/v0.105.4.diff) | [`witness.json`](Bug03/witness.json) · [`Witness.lean`](Bug03/Witness.lean) · [`NonVacuity.lean`](Bug03/NonVacuity.lean) | [`Symbolic`](Bug03/DisproofSymbolic.lean) · [`Comp (T1a)`](Bug03/DisproofComputational.lean) | [`Top.lean`](../../Proofs/Spec/SyntheticRecvChainPrivRetained/Top.lean) |
+| [`Bug04`](Bug04/README.md) | `synthetic-keep-opk` | [`v0.105.4.diff`](../../../third_party/libsignal/bug-injection/patches/synthetic/keep-opk/v0.105.4.diff) | [`witness.json`](Bug04/witness.json) · [`Witness.lean`](Bug04/Witness.lean) · [`NonVacuity.lean`](Bug04/NonVacuity.lean) | [`Symbolic`](Bug04/DisproofSymbolic.lean) · [`Comp (T1a)`](Bug04/DisproofComputational.lean) | [`Top.lean`](../../Proofs/Spec/SyntheticKeepOpk/Top.lean) |
+| [`Bug05`](Bug05/README.md) | `synthetic-verify-mac-skip` | [`v0.105.4.diff`](../../../third_party/libsignal/bug-injection/patches/synthetic/verify-mac-skip/v0.105.4.diff) | [`witness.json`](Bug05/witness.json) · [`Witness.lean`](Bug05/Witness.lean) · [`NonVacuity.lean`](Bug05/NonVacuity.lean) | [`Symbolic`](Bug05/DisproofSymbolic.lean) · [`Comp (T2+T1a)`](Bug05/DisproofComputational.lean) | [`Top.lean`](../../Proofs/Spec/SyntheticVerifyMacSkip/Top.lean) |
+| [`Bug06`](Bug06/README.md) | `synthetic-promoted-prekey-headers` | [`v0.105.4.diff`](../../../third_party/libsignal/bug-injection/patches/synthetic/promoted-prekey-headers/v0.105.4.diff) | [`witness.json`](Bug06/witness.json) · [`Witness.lean`](Bug06/Witness.lean) · [`NonVacuity.lean`](Bug06/NonVacuity.lean) | [`Symbolic`](Bug06/DisproofSymbolic.lean) · [`Comp (T1a)`](Bug06/DisproofComputational.lean) | [`Top.lean`](../../Proofs/Spec/SyntheticPromotedPrekeyHeaders/Top.lean) |
+| [`Bug07`](Bug07/README.md) | `synthetic-implicit-reject-mac` | [`v0.105.4.diff`](../../../third_party/libsignal/bug-injection/patches/synthetic/implicit-reject-mac/v0.105.4.diff) | [`witness.json`](Bug07/witness.json) · [`Witness.lean`](Bug07/Witness.lean) · [`NonVacuity.lean`](Bug07/NonVacuity.lean) | [`Symbolic`](Bug07/DisproofSymbolic.lean) · [`Comp (T1a)`](Bug07/DisproofComputational.lean) | [`Top.lean`](../../Proofs/Spec/SyntheticImplicitRejectMac/Top.lean) |
+| [`Bug08`](Bug08/README.md) | `synthetic-evicted-chain-skipped-key` | [`v0.105.4.diff`](../../../third_party/libsignal/bug-injection/patches/synthetic/evicted-chain-skipped-key/v0.105.4.diff) | [`witness.json`](Bug08/witness.json) · [`Witness.lean`](Bug08/Witness.lean) · [`NonVacuity.lean`](Bug08/NonVacuity.lean) | [`Symbolic`](Bug08/DisproofSymbolic.lean) · [`Comp (T1a)`](Bug08/DisproofComputational.lean) | [`Top.lean`](../../Proofs/Spec/SyntheticEvictedChainSkippedKey/Top.lean) |
+| [`Bug09`](Bug09/README.md) | `synthetic-zero-base-key-pqxdh` | [`v0.105.4.diff`](../../../third_party/libsignal/bug-injection/patches/synthetic/zero-base-key-pqxdh/v0.105.4.diff) | [`witness.json`](Bug09/witness.json) · [`Witness.lean`](Bug09/Witness.lean) · [`NonVacuity.lean`](Bug09/NonVacuity.lean) | [`Symbolic`](Bug09/DisproofSymbolic.lean) · [`Comp (T1a)`](Bug09/DisproofComputational.lean) | [`Top.lean`](../../Proofs/Spec/SyntheticZeroBaseKeyPqxdh/Top.lean) |
+| [`Bug10`](Bug10/README.md) | `synthetic-pqxdh-kem-ss-omitted` | [`v0.105.4.diff`](../../../third_party/libsignal/bug-injection/patches/synthetic/pqxdh-kem-ss-omitted/v0.105.4.diff) | [`witness.json`](Bug10/witness.json) · [`Witness.lean`](Bug10/Witness.lean) · [`NonVacuity.lean`](Bug10/NonVacuity.lean) | [`Symbolic`](Bug10/DisproofSymbolic.lean) · [`Comp (T1a)`](Bug10/DisproofComputational.lean) | [`Top.lean`](../../Proofs/Spec/SyntheticPqxdhKemSsOmitted/Top.lean) |
+| [`Bug11`](Bug11/README.md) | `synthetic-dh-ratchet-no-send-step` | [`v0.105.4.diff`](../../../third_party/libsignal/bug-injection/patches/synthetic/dh-ratchet-no-send-step/v0.105.4.diff) | [`witness.json`](Bug11/witness.json) · [`Witness.lean`](Bug11/Witness.lean) · [`NonVacuity.lean`](Bug11/NonVacuity.lean) | [`Symbolic`](Bug11/DisproofSymbolic.lean) · [`Comp (T1a)`](Bug11/DisproofComputational.lean) | [`Top.lean`](../../Proofs/Spec/SyntheticDhRatchetNoSendStep/Top.lean) |
+| [`Bug12`](Bug12/README.md) | `synthetic-decrypt-clone-not-persisted` | [`v0.105.4.diff`](../../../third_party/libsignal/bug-injection/patches/synthetic/decrypt-clone-not-persisted/v0.105.4.diff) | [`witness.json`](Bug12/witness.json) · [`Witness.lean`](Bug12/Witness.lean) · [`NonVacuity.lean`](Bug12/NonVacuity.lean) | [`Symbolic`](Bug12/DisproofSymbolic.lean) · [`Comp (T1a)`](Bug12/DisproofComputational.lean) | [`Top.lean`](../../Proofs/Spec/SyntheticDecryptCloneNotPersisted/Top.lean) |
+| [`Bug13`](Bug13/README.md) | `synthetic-signal-msg-canonical-mac` | [`v0.105.4.diff`](../../../third_party/libsignal/bug-injection/patches/synthetic/signal-msg-canonical-mac/v0.105.4.diff) | [`witness.json`](Bug13/witness.json) · [`Witness.lean`](Bug13/Witness.lean) · [`NonVacuity.lean`](Bug13/NonVacuity.lean) | [`Symbolic`](Bug13/DisproofSymbolic.lean) · [`Comp (T1a)`](Bug13/DisproofComputational.lean) | [`Top.lean`](../../Proofs/Spec/SyntheticSignalMsgCanonicalMac/Top.lean) |
+| [`Bug14`](Bug14/README.md) | `synthetic-prekey-start-v3-accept` | [`v0.105.4.diff`](../../../third_party/libsignal/bug-injection/patches/synthetic/prekey-start-v3-accept/v0.105.4.diff) | [`witness.json`](Bug14/witness.json) · [`Witness.lean`](Bug14/Witness.lean) · [`NonVacuity.lean`](Bug14/NonVacuity.lean) | [`Symbolic`](Bug14/DisproofSymbolic.lean) · [`Comp (T1a)`](Bug14/DisproofComputational.lean) | [`Top.lean`](../../Proofs/Spec/SyntheticPrekeyStartV3Accept/Top.lean) |
+| [`Bug15`](Bug15/README.md) | `synthetic-skipped-key-replay` | [`v0.105.4.diff`](../../../third_party/libsignal/bug-injection/patches/synthetic/skipped-key-replay/v0.105.4.diff) | [`witness.json`](Bug15/witness.json) · [`Witness.lean`](Bug15/Witness.lean) · [`NonVacuity.lean`](Bug15/NonVacuity.lean) | [`Symbolic`](Bug15/DisproofSymbolic.lean) · [`Comp (T1a)`](Bug15/DisproofComputational.lean) | [`Top.lean`](../../Proofs/Spec/SyntheticSkippedKeyReplay/Top.lean) |
+| [`Bug16`](Bug16/README.md) | `synthetic-exit1-eager-session-commit` | [`v0.105.4.diff`](../../../third_party/libsignal/bug-injection/patches/synthetic/exit1-eager-session-commit/v0.105.4.diff)<br>[`cli.diff`](../../../third_party/libsignal/bug-injection/patches/synthetic/exit1-eager-session-commit/cli.diff) | [`witness.json`](Bug16/witness.json) · [`Witness.lean`](Bug16/Witness.lean) · [`NonVacuity.lean`](Bug16/NonVacuity.lean) | [`Symbolic`](Bug16/DisproofSymbolic.lean) · [`Comp (T1a)`](Bug16/DisproofComputational.lean) | [`Top.lean`](../../Proofs/Spec/SyntheticExit1EagerSessionCommit/Top.lean) |
+| [`Bug17`](Bug17/README.md) | `synthetic-pre-abort-stdout-exfil` | [`v0.105.4.diff`](../../../third_party/libsignal/bug-injection/patches/synthetic/pre-abort-stdout-exfil/v0.105.4.diff) | [`witness.json`](Bug17/witness.json) · [`Witness.lean`](Bug17/Witness.lean) · [`NonVacuity.lean`](Bug17/NonVacuity.lean) | [`Symbolic`](Bug17/DisproofSymbolic.lean) · [`Comp (T1a)`](Bug17/DisproofComputational.lean) | [`Top.lean`](../../Proofs/Spec/SyntheticPreAbortStdoutExfil/Top.lean) |
 
 ---
 
@@ -123,7 +135,7 @@ protobuf. This mutant ignores the constant-time `our_mac.ct_eq(their_mac)` compa
 overwrites the trailing 8-byte MAC tag on Alice's message with `ffffffffffffffff` (or flips chosen
 bits in an AES-256-CBC ciphertext), clean `libsignal v0.105.4` immediately exits with an
 authentication error (`exit 1`), whereas the mutant accepts the forged packet (`exit 0`) and outputs
-plaintext. *(Proved in [`Bug05/DisproofSymbolic.lean`](Bug05/DisproofSymbolic.lean) and [`Proofs/Spec/SyntheticVerifyMacSkip/Top.lean`](../../Proofs/Spec/SyntheticVerifyMacSkip/Top.lean).)*
+plaintext. *(Proved in [`Bug05/DisproofSymbolic.lean`](Bug05/DisproofSymbolic.lean), [`Proofs/Spec/SyntheticVerifyMacSkip/Top.lean`](../../Proofs/Spec/SyntheticVerifyMacSkip/Top.lean), and [`Bug05/DisproofComputational.lean`](Bug05/DisproofComputational.lean), which proves Tier 2 `GameAdvantageRefuted` / `BenchmarkGuaranteeRefuted` under `BenchmarkSampleNttRare mutantCliElfBytes` alongside unconditional Tier 1a `BinaryRefinementRefuted`.)*
 
 ### 6. [`Bug06`](Bug06/README.md) (`synthetic-promoted-prekey-headers`) — Skipping Outer Identity Checks on Session Promotion
 
@@ -266,8 +278,8 @@ and then calls `panic!`, recorded as `exit = none` (`live`). Because
 `OutcomeMatchesProcess .aborted` (`LibsignalBinary/Specifications/SignalSession/CliProcess.lean`)
 requires `out.stdout = []`, a `SIGABRT` outcome with non-empty `stdout` matches no `Outcome`,
 forcing `cliRunElf = none` and refuting `CliElfProgress`, `CompRefinesCliBinary`, and
-`SignalSessionSecure` (as well as `CliPqxdhBinaryCorrect` and
-`CliPqxdhBinaryCorrectAndSecureAbstract`). *(Proved in [`Bug17/DisproofSymbolic.lean`](Bug17/DisproofSymbolic.lean), [`Proofs/Spec/SyntheticPreAbortStdoutExfil/Top.lean`](../../Proofs/Spec/SyntheticPreAbortStdoutExfil/Top.lean), and [`Computational/Tests/Sanity/PreAbortStdoutExfil.lean`](../../../Computational/Tests/Sanity/PreAbortStdoutExfil.lean).)*
+`SignalSessionSecure` (as well as `CliPqxdhBinaryCorrect`, `CliProcessWellBehaved`,
+`CliSecureStandardModel`, and `CliSecureRandomOracleHkdf`). *(Proved in [`Bug17/DisproofSymbolic.lean`](Bug17/DisproofSymbolic.lean), [`Bug17/DisproofComputational.lean`](Bug17/DisproofComputational.lean) [Tier 1a], [`Proofs/Spec/SyntheticPreAbortStdoutExfil/Top.lean`](../../Proofs/Spec/SyntheticPreAbortStdoutExfil/Top.lean), and abstract sanity checks in [`Computational/Tests/Sanity/PreAbortStdoutExfil.lean`](../../../Computational/Tests/Sanity/PreAbortStdoutExfil.lean) and [`Computational/Tests/Sanity/BenchmarkWellBehaved.lean`](../../../Computational/Tests/Sanity/BenchmarkWellBehaved.lean).)*
 
 ---
 
@@ -283,5 +295,6 @@ with zero existential `SetupSymbolSemantics`), setting all seven SPQR fields to 
 semantics (`realSpqr*Kg`), `vk` to `pubBytes interp`, `kemPk`/`kemDecap` to Round-3 Kyber-1024,
 and `sign` to XEdDSA; byte-accurate SPQR V1 functional correctness and post-quantum game security of
 the `libsignal-cli` ELF (including mixing `pqr_key` into `MessageKeys::derive_keys`) are also proved in
-`Computational` (`libsignal_cli_pq_binary_correct` and `libsignal_cli_pq_secure_elf_binary` in
+`Computational` (`libsignal_cli_pq_binary_correct`, `libsignal_cli_pq_secure_standard_model`, and
+`libsignal_cli_pq_secure_random_oracle_hkdf` in
 [`Computational/Theorems/Main.lean`](../../../Computational/Theorems/Main.lean)).

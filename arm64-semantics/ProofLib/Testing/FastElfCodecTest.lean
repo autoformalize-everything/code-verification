@@ -9,10 +9,10 @@ limitations under the License.
 
 module
 
-public import ProofLib.Process.StaticCarve
-public meta import ProofLib.Process.StaticCarve
-public import Arm64.Trusted.Surface.IncludeBytes
-public import Specs.Codec
+import ProofLib.Process.StaticCarve
+meta import ProofLib.Process.StaticCarve
+import Arm64.Trusted.Surface.IncludeBytes
+import Specs.Codec
 import ProofLib.Logic.DslSymbolLookup
 
 /-!
@@ -36,7 +36,7 @@ import ProofLib.Logic.DslSymbolLookup
      `elab_static_carve` synthesis (`extract_loaded_ctx`, `extract_writable_init`).
 -/
 
-@[expose] public section
+set_option autoImplicit false
 
 namespace ProofLib.Testing.FastElfCodecTest
 
@@ -46,10 +46,30 @@ open AtomSep
 open AtomSep.Process
 open AtomSep.ObjLink
 
+private theorem eq_false_of_not_eq_true {b : Bool} (h : (!b) = true) : b = false := by
+  cases b <;> simp_all
+
+private def prependByte4 (b : BitVec 8) (t : List (BitVec 8)) : List (BitVec 8) :=
+  b :: b :: b :: b :: t
+private def prependByte8 (b : BitVec 8) (t : List (BitVec 8)) : List (BitVec 8) :=
+  prependByte4 b (prependByte4 b t)
+private def prependByte16 (b : BitVec 8) (t : List (BitVec 8)) : List (BitVec 8) :=
+  Arm64.IncludeBytes.cons16 b b b b b b b b b b b b b b b b t
+private def prependByte32   (b : BitVec 8) (t : List (BitVec 8)) : List (BitVec 8) := prependByte16 b (prependByte16 b t)
+private def prependByte64   (b : BitVec 8) (t : List (BitVec 8)) : List (BitVec 8) := prependByte32 b (prependByte32 b t)
+private def prependByte128  (b : BitVec 8) (t : List (BitVec 8)) : List (BitVec 8) := prependByte64 b (prependByte64 b t)
+private def prependByte256  (b : BitVec 8) (t : List (BitVec 8)) : List (BitVec 8) := prependByte128 b (prependByte128 b t)
+private def prependByte512  (b : BitVec 8) (t : List (BitVec 8)) : List (BitVec 8) := prependByte256 b (prependByte256 b t)
+private def prependByte1024 (b : BitVec 8) (t : List (BitVec 8)) : List (BitVec 8) := prependByte512 b (prependByte512 b t)
+private def prependByte2048 (b : BitVec 8) (t : List (BitVec 8)) : List (BitVec 8) := prependByte1024 b (prependByte1024 b t)
+private def prependByte4096 (b : BitVec 8) (t : List (BitVec 8)) : List (BitVec 8) := prependByte2048 b (prependByte2048 b t)
+
 /-! ## 1. WHNF Guards & Strided List Primitives -/
 
 def sampleLargeBytes : List (BitVec 8) :=
-  List.replicate 4096 0x11#8 ++ [0xaa#8, 0xbb#8, 0xcc#8, 0xdd#8] ++ List.replicate 100 0x22#8
+  prependByte4096 0x11#8
+    (0xaa#8 :: 0xbb#8 :: 0xcc#8 :: 0xdd#8 ::
+      prependByte64 0x22#8 (prependByte32 0x22#8 (prependByte4 0x22#8 [])))
 
 example : withNat (4000 + 96) (fun n => n) = 4096 := rfl
 example : withList [1#8, 2#8] (fun xs => xs.length) = 2 := rfl
@@ -83,69 +103,79 @@ theorem sampleTree_extract_eq (off len : Nat) :
 
 /-! ## 3. Synthetic Static ELF64 With `.symtab` + `.strtab` -/
 
-def u16le (n : Nat) : List (BitVec 8) :=
-  [BitVec.ofNat 8 (n % 256), BitVec.ofNat 8 ((n / 256) % 256)]
+def prependU16 (n : Nat) (t : List (BitVec 8)) : List (BitVec 8) :=
+  BitVec.ofNat 8 (n % 256) :: BitVec.ofNat 8 ((n / 256) % 256) :: t
 
-def u32le (n : Nat) : List (BitVec 8) :=
-  u16le (n % 65536) ++ u16le ((n / 65536) % 65536)
+def prependU32 (n : Nat) (t : List (BitVec 8)) : List (BitVec 8) :=
+  prependU16 (n % 65536) (prependU16 ((n / 65536) % 65536) t)
+
+def prependU64 (n : Nat) (t : List (BitVec 8)) : List (BitVec 8) :=
+  prependU32 (n % 4294967296) (prependU32 ((n / 4294967296) % 4294967296) t)
 
 def u64le (n : Nat) : List (BitVec 8) :=
-  u32le (n % 4294967296) ++ u32le ((n / 4294967296) % 4294967296)
+  prependU64 n []
 
-def mkPhdr (pType pFlags pOffset pVaddr pFilesz pMemsz pAlign : Nat) : List (BitVec 8) :=
-  u32le pType ++ u32le pFlags ++ u64le pOffset ++ u64le pVaddr ++
-  u64le pVaddr ++ u64le pFilesz ++ u64le pMemsz ++ u64le pAlign
+def prependPhdr (pType pFlags pOffset pVaddr pFilesz pMemsz pAlign : Nat)
+    (t : List (BitVec 8)) : List (BitVec 8) :=
+  prependU32 pType (prependU32 pFlags (prependU64 pOffset (prependU64 pVaddr
+    (prependU64 pVaddr (prependU64 pFilesz (prependU64 pMemsz (prependU64 pAlign t)))))))
 
-def mkShdr (shName shType shFlags shAddr shOffset shSize shLink shInfo shAlign shEntsize : Nat) :
-    List (BitVec 8) :=
-  u32le shName ++ u32le shType ++ u64le shFlags ++ u64le shAddr ++
-  u64le shOffset ++ u64le shSize ++ u32le shLink ++ u32le shInfo ++
-  u64le shAlign ++ u64le shEntsize
+def prependShdr (shName shType shFlags shAddr shOffset shSize shLink shInfo shAlign shEntsize : Nat)
+    (t : List (BitVec 8)) : List (BitVec 8) :=
+  prependU32 shName (prependU32 shType (prependU64 shFlags (prependU64 shAddr
+    (prependU64 shOffset (prependU64 shSize (prependU32 shLink (prependU32 shInfo
+      (prependU64 shAlign (prependU64 shEntsize t)))))))))
 
-def mkSym (stName stInfo stOther stShndx stValue stSize : Nat) : List (BitVec 8) :=
-  u32le stName ++ [BitVec.ofNat 8 stInfo, BitVec.ofNat 8 stOther] ++ u16le stShndx ++
-  u64le stValue ++ u64le stSize
+def prependSym (stName stInfo stOther stShndx stValue stSize : Nat)
+    (t : List (BitVec 8)) : List (BitVec 8) :=
+  prependU32 stName (BitVec.ofNat 8 stInfo :: BitVec.ofNat 8 stOther ::
+    prependU16 stShndx (prependU64 stValue (prependU64 stSize t)))
 
 /-- `.strtab` (20 bytes):
     `0: "\0"`, `1: "loc\0"`, `5: "alpha\0"`, `11: "widget\0"` (indices `0..17`, padded with `0, 0`). -/
-def widgetStrtab : List (BitVec 8) :=
-  [0x00#8,
-   0x6c#8, 0x6f#8, 0x63#8, 0x00#8,
-   0x61#8, 0x6c#8, 0x70#8, 0x68#8, 0x61#8, 0x00#8,
-   0x77#8, 0x69#8, 0x64#8, 0x67#8, 0x65#8, 0x74#8, 0x00#8,
-   0x00#8, 0x00#8]
+def prependWidgetStrtab (t : List (BitVec 8)) : List (BitVec 8) :=
+  Arm64.IncludeBytes.cons16
+    0x00#8
+    0x6c#8 0x6f#8 0x63#8 0x00#8
+    0x61#8 0x6c#8 0x70#8 0x68#8 0x61#8 0x00#8
+    0x77#8 0x69#8 0x64#8 0x67#8 0x65#8
+    (0x74#8 :: 0x00#8 :: 0x00#8 :: 0x00#8 :: t)
 
 /-- `.symtab` (4 * 24 = 96 bytes):
     0: null, 1: local (`shInfo = 2`), 2: global `STT_FUNC` `alpha`, 3: global `STT_FUNC` `widget`. -/
-def widgetSymtab : List (BitVec 8) :=
-  mkSym 0 0 0 0 0 0 ++
-  mkSym 1 0x02 0 1 0x410000 4 ++
-  mkSym 5 0x12 0 1 0x410000 8 ++
-  mkSym 11 0x12 0 1 0x410008 4
+def prependWidgetSymtab (t : List (BitVec 8)) : List (BitVec 8) :=
+  prependSym 0 0 0 0 0 0
+    (prependSym 1 0x02 0 1 0x410000 4
+      (prependSym 5 0x12 0 1 0x410000 8
+        (prependSym 11 0x12 0 1 0x410008 4 t)))
 
 /-- Section header table (3 * 64 = 192 bytes) placed at file offset `0x2080`:
     0: null, 1: `.strtab` (`0x2008`, size 20), 2: `.symtab` (`0x2020`, size 96, link 1, info 2). -/
 def widgetShdrs : List (BitVec 8) :=
-  mkShdr 0 0 0 0 0 0 0 0 0 0 ++
-  mkShdr 0 3 0 0 0x2008 20 0 0 1 0 ++
-  mkShdr 0 2 0 0 0x2020 96 1 2 8 24
+  prependShdr 0 0 0 0 0 0 0 0 0 0
+    (prependShdr 0 3 0 0 0x2008 20 0 0 1 0
+      (prependShdr 0 2 0 0 0x2020 96 1 2 8 24 []))
 
 /-- Three `PT_LOAD` headers (`RO` at `0x400000`, `RX` at `0x410000`, `RW`+`.bss` at `0x420000`). -/
-def widgetElfHdrWithShoff (eShoff eShnum : Nat) : List (BitVec 8) :=
-  [0x7f#8, 0x45#8, 0x4c#8, 0x46#8, 2#8, 1#8, 1#8, 0#8] ++
-  List.replicate 8 0#8 ++
-  u16le 2 ++ u16le 183 ++ u32le 1 ++
-  u64le 0x410000 ++ u64le 64 ++ u64le eShoff ++
-  u32le 0 ++ u16le 64 ++ u16le 56 ++ u16le 3 ++ u16le 64 ++ u16le eShnum ++ u16le 1 ++
-  mkPhdr 1 4 0 0x400000 0x210 0x210 0x1000 ++
-  mkPhdr 1 5 0x1000 0x410000 12 12 0x1000 ++
-  mkPhdr 1 6 0x2000 0x420000 8 16 0x1000
+def prependWidgetPhdrs (t : List (BitVec 8)) : List (BitVec 8) :=
+  prependPhdr 1 4 0 0x400000 0x210 0x210 0x1000
+    (prependPhdr 1 5 0x1000 0x410000 12 12 0x1000
+      (prependPhdr 1 6 0x2000 0x420000 8 16 0x1000 t))
+
+def prependWidgetHdrWithShoff (eShoff eShnum : Nat) (t : List (BitVec 8)) : List (BitVec 8) :=
+  Arm64.IncludeBytes.cons16
+    0x7f#8 0x45#8 0x4c#8 0x46#8 2#8 1#8 1#8 0#8
+    0#8 0#8 0#8 0#8 0#8 0#8 0#8 0#8
+    (prependU16 2 (prependU16 183 (prependU32 1
+      (prependU64 0x410000 (prependU64 64 (prependU64 eShoff
+        (prependU32 0 (prependU16 64 (prependU16 56 (prependU16 3
+          (prependU16 64 (prependU16 eShnum (prependU16 1 (prependWidgetPhdrs t))))))))))))))
 
 def widgetHdrBytes : List (BitVec 8) :=
-  widgetElfHdrWithShoff 0x2080 3
+  prependWidgetHdrWithShoff 0x2080 3 []
 
 def widgetPhdrBytes : List (BitVec 8) :=
-  (widgetHdrBytes.drop 64).take 168
+  prependWidgetPhdrs []
 
 def widgetRoSlice : List (BitVec 8) :=
   [0x11#8, 0x22#8, 0x33#8, 0x44#8, 0x55#8, 0x66#8, 0x77#8, 0x88#8]
@@ -162,22 +192,46 @@ def widgetCodeSlice : List (BitVec 8) :=
 def widgetRwSlice : List (BitVec 8) :=
   [0x01#8, 0x02#8, 0x03#8, 0x04#8, 0x05#8, 0x06#8, 0x07#8, 0x08#8]
 
+/-- Prepend `280 = 0x200 - 232` zero bytes using `IncludeBytes.cons16`. -/
+private def prependZero280 (t : List (BitVec 8)) : List (BitVec 8) :=
+  prependByte256 0#8 (prependByte16 0#8 (prependByte8 0#8 t))
+
+/-- Prepend `3568 = 0x1000 - 0x210` zero bytes using `IncludeBytes.cons16`. -/
+private def prependZero3568 (t : List (BitVec 8)) : List (BitVec 8) :=
+  prependByte2048 0#8 (prependByte1024 0#8 (prependByte256 0#8
+    (prependByte128 0#8 (prependByte64 0#8 (prependByte32 0#8 (prependByte16 0#8 t))))))
+
+/-- Prepend `4084 = 0x2000 - 0x100c` zero bytes using `IncludeBytes.cons16`. -/
+private def prependZero4084 (t : List (BitVec 8)) : List (BitVec 8) :=
+  prependByte2048 0#8 (prependByte1024 0#8 (prependByte512 0#8 (prependByte256 0#8
+    (prependByte128 0#8 (prependByte64 0#8 (prependByte32 0#8 (prependByte16 0#8
+      (prependByte4 0#8 t))))))))
+
+/-- Prepend `7960 = 0x2000 - 232` zero bytes using `IncludeBytes.cons16`. -/
+private def prependZero7960 (t : List (BitVec 8)) : List (BitVec 8) :=
+  prependByte4096 0#8 (prependByte2048 0#8 (prependByte1024 0#8 (prependByte512 0#8
+    (prependByte256 0#8 (prependByte16 0#8 (prependByte8 0#8 t))))))
+
+/-- Build a `widgetElfBytes` image with custom `.symtab` (`0x2020..0x2080`) and section headers
+    (`0x2080..0x2140`), using direct `cons`/`cons16` spines with zero `List.append` chains. -/
+def mkWidgetElfVariant (prependSymtab : List (BitVec 8) → List (BitVec 8))
+    (shdrs : List (BitVec 8)) : List (BitVec 8) :=
+  prependWidgetHdrWithShoff 0x2080 3
+    (prependZero280
+      (0x11#8 :: 0x22#8 :: 0x33#8 :: 0x44#8 :: 0x55#8 :: 0x66#8 :: 0x77#8 :: 0x88#8 ::
+        prependU64 0x410008
+          (prependZero3568
+            (0x40#8 :: 0x05#8 :: 0x80#8 :: 0xd2#8 :: 0xc0#8 :: 0x03#8 :: 0x5f#8 :: 0xd6#8 ::
+              0xc0#8 :: 0x03#8 :: 0x5f#8 :: 0xd6#8 ::
+              prependZero4084
+                (0x01#8 :: 0x02#8 :: 0x03#8 :: 0x04#8 :: 0x05#8 :: 0x06#8 :: 0x07#8 :: 0x08#8 ::
+                  prependWidgetStrtab (prependByte4 0#8 (prependSymtab shdrs)))))))
+
 /-- Full static ELF64 image (`0x2140` bytes) with RO (`0x0..0x210`), RX (`0x1000..0x100c`),
     RW (`0x2000..0x2008`), `.strtab` (`0x2008..0x201c`), `.symtab` (`0x2020..0x2080`), and
     section headers (`0x2080..0x2140`). -/
 def widgetElfBytes : List (BitVec 8) :=
-  widgetHdrBytes ++
-  List.replicate (0x200 - 232) 0#8 ++
-  widgetRoSlice ++
-  widgetGot0Slice ++
-  List.replicate (0x1000 - 0x210) 0#8 ++
-  alphaCodeSlice ++ widgetCodeSlice ++
-  List.replicate (0x2000 - 0x100c) 0#8 ++
-  widgetRwSlice ++
-  widgetStrtab ++
-  List.replicate 4 0#8 ++
-  widgetSymtab ++
-  widgetShdrs
+  mkWidgetElfVariant prependWidgetSymtab widgetShdrs
 
 def rxSegDesc : FastSegDesc :=
   { start := 0x410000#64, perm := Perm.rx, regionSize := 0x1000,
@@ -200,8 +254,8 @@ section
 set_option maxRecDepth 65536
 
 theorem widget_fastCheckElfDesc_ok :
-    fastCheckElfDesc widgetElfBytes widgetExpectedDesc = true :=
-  Eq.refl true
+    fastCheckElfDesc widgetElfBytes widgetExpectedDesc = true := by
+  exact_refl_true
 
 theorem widget_exists_parse_desc :
     ∃ syms, ElfImage.parse widgetElfBytes =
@@ -222,36 +276,37 @@ theorem widget_parse_summary :
       img.phent = 56 ∧
       img.phnum = 3 ∧
       img.brkStart.toNat ≤ 0x500000 :=
-  parse_ok_of_fastCheckElfDesc widget_fastCheckElfDesc_ok (Eq.refl true)
+  parse_ok_of_fastCheckElfDesc widget_fastCheckElfDesc_ok (by exact_refl_true)
 
 theorem manual_widget_hdr_eq :
     widgetHdrBytes = widgetElfBytes.take 232 :=
-  hdr_eq_of_fastBytesEq (Eq.refl true)
+  hdr_eq_of_fastBytesEq (by exact_refl_true)
 
 /-- Negative test: `.symtab` with out-of-range `st_name = 99 ≥ strSize` is rejected. -/
 def badSymNameElfBytes : List (BitVec 8) :=
-  widgetHdrBytes ++
-  List.replicate (0x2000 - 232) 0#8 ++
-  widgetRwSlice ++
-  widgetStrtab ++
-  List.replicate 4 0#8 ++
-  (mkSym 0 0 0 0 0 0 ++ mkSym 1 0x02 0 1 0x410000 4 ++
-   mkSym 99 0x12 0 1 0x410000 8 ++ mkSym 11 0x12 0 1 0x410008 4) ++
-  widgetShdrs
+  prependWidgetHdrWithShoff 0x2080 3
+    (prependZero7960
+      (0x01#8 :: 0x02#8 :: 0x03#8 :: 0x04#8 :: 0x05#8 :: 0x06#8 :: 0x07#8 :: 0x08#8 ::
+        prependWidgetStrtab
+          (prependByte4 0#8
+            (prependSym 0 0 0 0 0 0
+              (prependSym 1 0x02 0 1 0x410000 4
+                (prependSym 99 0x12 0 1 0x410000 8
+                  (prependSym 11 0x12 0 1 0x410008 4 widgetShdrs)))))))
 
-example : fastCheckElfDesc badSymNameElfBytes widgetExpectedDesc = false := rfl
+example : fastCheckElfDesc badSymNameElfBytes widgetExpectedDesc = false :=
+  eq_false_of_not_eq_true (by exact_refl_true)
 
 /-- Negative test: `.strtab` missing a trailing NUL byte is rejected. -/
 def badStrtabNoNullElfBytes : List (BitVec 8) :=
-  widgetHdrBytes ++
-  List.replicate (0x2000 - 232) 0#8 ++
-  widgetRwSlice ++
-  (List.replicate 20 0x41#8) ++
-  List.replicate 4 0#8 ++
-  widgetSymtab ++
-  widgetShdrs
+  prependWidgetHdrWithShoff 0x2080 3
+    (prependZero7960
+      (0x01#8 :: 0x02#8 :: 0x03#8 :: 0x04#8 :: 0x05#8 :: 0x06#8 :: 0x07#8 :: 0x08#8 ::
+        prependByte16 0x41#8 (prependByte4 0x41#8 (prependByte4 0#8
+          (prependWidgetSymtab widgetShdrs)))))
 
-example : fastCheckElfDesc badStrtabNoNullElfBytes widgetExpectedDesc = false := rfl
+example : fastCheckElfDesc badStrtabNoNullElfBytes widgetExpectedDesc = false :=
+  eq_false_of_not_eq_true (by exact_refl_true)
 
 /-! ## 4. Single-Pass `O(|seg|)` `checkSortedSubslices`, `checkSegDescSubslices`, & `SliceTree` -/
 
@@ -262,8 +317,8 @@ theorem rx_seg_val : rxSegDesc.ValidFor widgetElfBytes.length :=
   FastSegDesc.validFor_of_fastCheckDesc_get? widget_fastCheckElfDesc_ok (segIdx := 1) rfl
 
 theorem rx_seg_desc_subslices_ok :
-    checkSegDescSubslices widgetElfBytes rxSegDesc rxItems = true :=
-  Eq.refl true
+    checkSegDescSubslices widgetElfBytes rxSegDesc rxItems = true := by
+  exact_refl_true
 
 theorem rx_sorted_subslices_ok :
     checkSortedSubslices (rxSegDesc.toBytes widgetElfBytes) rxItems = true :=
@@ -302,7 +357,7 @@ def widgetSliceTree : SliceTree :=
 
 theorem widgetSliceTree_ok :
     AllSlicesMatch widgetElfBytes widgetSliceTree :=
-  checkSliceTree_sound (Eq.refl true)
+  checkSliceTree_sound (by exact_refl_true)
 
 theorem widgetCodeSlice_eq_drop_take :
     widgetCodeSlice = (widgetElfBytes.drop 0x1008).take 4 :=
@@ -368,28 +423,28 @@ def widgetPl : LinkPlacement where
 
 theorem widget_phdr_ro_ok :
     phdrMapsFileSlice widgetHdrBytes 3 64 0x400040#64 168 4 2 = true :=
-  fastPhdrMapsFileSlice_sound (Eq.refl true)
+  fastPhdrMapsFileSlice_sound (by exact_refl_true)
 
 theorem alpha_code_slice_ok :
     checkPhdrSliceCodeAtom widgetHdrBytes 0x1000 alphaCodeAtom widgetPl alphaCodeSlice = true :=
-  fastCheckPhdrSliceCodeAtom_sound (Eq.refl true)
+  fastCheckPhdrSliceCodeAtom_sound (by exact_refl_true)
 
 theorem widget_code_phdr_ok :
     phdrMapsFileSlice widgetHdrBytes 3 0x1008 (widgetPl.atomAddr widgetCodeAtom.id)
       widgetCodeAtom.bytes.length 5 2 = true :=
-  fastPhdrMapsFileSlice_sound (Eq.refl true)
+  fastPhdrMapsFileSlice_sound (by exact_refl_true)
 
 theorem widget_code_realizes_ok :
     codeAtomRealizesSlice widgetCodeAtom widgetPl widgetCodeSlice = true :=
-  fastCodeAtomRealizesSlice_sound (Eq.refl true)
+  fastCodeAtomRealizesSlice_sound (by exact_refl_true)
 
 theorem widget_ro_slice_ok :
     checkPhdrSliceRODataAtom widgetHdrBytes 0x200 widgetRoAtom widgetPl widgetRoSlice = true :=
-  fastCheckPhdrSliceRODataAtom_sound (Eq.refl true)
+  fastCheckPhdrSliceRODataAtom_sound (by exact_refl_true)
 
 theorem widget_got0_phdr_ok :
     phdrMapsFileSlice widgetHdrBytes 3 0x208 (widgetPl.gotSlot (.sym "widget" false)) 8 4 2 = true :=
-  fastPhdrMapsFileSlice_sound (Eq.refl true)
+  fastPhdrMapsFileSlice_sound (by exact_refl_true)
 
 theorem widget_got0_bytes_ok :
     widgetGot0Slice = Obj.bytesLE 8 (widgetPl.targetBase (.sym "widget" false)) :=
@@ -398,17 +453,17 @@ theorem widget_got0_bytes_ok :
 theorem widget_rw_phdr_ok :
     phdrMapsFileSlice widgetHdrBytes 3 0x2000 (widgetPl.atomAddr widgetRwAtom.id)
       widgetRwAtom.size 6 1 = true :=
-  fastPhdrMapsFileSlice_sound (Eq.refl true)
+  fastPhdrMapsFileSlice_sound (by exact_refl_true)
 
 theorem widget_rw_realizes_ok :
     dataAtomRealizesSlice widgetRwAtom widgetPl widgetRwSlice = true :=
-  fastDataAtomRealizesSlice_sound (Eq.refl true)
+  fastDataAtomRealizesSlice_sound (by exact_refl_true)
 
 theorem widget_bss_ok :
-    checkPhdrBssDataAtom widgetHdrBytes widgetBssAtom widgetPl = true :=
-  Eq.refl true
+    checkPhdrBssDataAtom widgetHdrBytes widgetBssAtom widgetPl = true := by
+  exact_refl_true
 
-def widgetStaticEntries : Array StaticAtomEntry := #[
+meta def widgetStaticEntries : Array StaticAtomEntry := #[
   { vaddr := 0x400040#64, size := 168,
     kind := .rawRoSlice 64 ``widgetPhdrBytes ``widget_phdr_ro_ok },
   { vaddr := 0x400200#64, size := 8,
@@ -428,7 +483,7 @@ def widgetStaticEntries : Array StaticAtomEntry := #[
     kind := .bssDataAtom ``widgetBssAtom ``widget_bss_ok }
 ]
 
-def widgetStaticConfig : StaticElfConfig where
+meta def widgetStaticConfig : StaticElfConfig where
   placementConst := ``widgetPl
   hdrBytesConst := ``widgetHdrBytes
   phdrBytesConst? := some ``widgetPhdrBytes
@@ -639,7 +694,8 @@ theorem widget_phdr_valid : ParsedPhdrValid widgetHdrBytes 3 widgetPtLoads :=
   fastParsedPhdrValid_sound (by exact_refl_true)
 
 /-- Negative test: tampered `PT_LOAD` list is rejected by `fastCheckParsedPhdrValid`. -/
-example : fastCheckParsedPhdrValid widgetHdrBytes 3 [] = false := rfl
+example : fastCheckParsedPhdrValid widgetHdrBytes 3 [] = false :=
+  eq_false_of_not_eq_true (by exact_refl_true)
 
 theorem widget_phdr_ro_with_loads_ok :
     phdrMapsFileSlice widgetHdrBytes 3 64 0x400040#64 168 4 2 = true :=
@@ -732,7 +788,6 @@ def bigRoPl : LinkPlacement where
 
 section
 set_option maxRecDepth 2000
-set_option maxHeartbeats 1000000
 
 /-- Positive regression test: a `163,840`-byte (`160 KiB > 150 KiB`) ROData atom slice check
     discharges via `fastCheckRODataAtomWithLoads_sound` at `maxRecDepth 2000` (well below `65536`). -/
@@ -884,37 +939,25 @@ private theorem widget_stb_local_loc_resolves {img : ElfImage}
     (hparse : ElfImage.parse widgetElfBytes = .ok img) :
     Specs.Dsl.findSymbolAddr? img "loc" = some 0x410000#64 :=
   AtomSep.DslBridge.findSymbolAddr_of_fastCheckSymbol
-    (target := [0x6c#8, 0x6f#8, 0x63#8]) hparse (by decide)
+    (target := [0x6c#8, 0x6f#8, 0x63#8]) hparse (by exact_refl_true)
 
 /-- Global `STT_FUNC` symbol `"widget"` in `widgetElfBytes` still resolves to `0x410008`. -/
 private theorem widget_stb_global_resolves {img : ElfImage}
     (hparse : ElfImage.parse widgetElfBytes = .ok img) :
     Specs.Dsl.findSymbolAddr? img "widget" = some 0x410008#64 :=
   AtomSep.DslBridge.findSymbolAddr_of_fastCheckSymbol
-    (target := [0x77#8, 0x69#8, 0x64#8, 0x67#8, 0x65#8, 0x74#8]) hparse (by decide)
+    (target := [0x77#8, 0x69#8, 0x64#8, 0x67#8, 0x65#8, 0x74#8]) hparse (by exact_refl_true)
 
 /-- Variant of `widgetElfBytes` where entry 1 is an `STB_LOCAL` `STT_FUNC` named `"alpha"` at
     `0x410008` shadowing entry 2 (`STB_GLOBAL` `STT_FUNC` `"alpha"` at `0x410000`). -/
-def widgetShadowSymtab : List (BitVec 8) :=
-  mkSym 0 0 0 0 0 0 ++
-  mkSym 5 0x02 0 1 0x410008 4 ++
-  mkSym 5 0x12 0 1 0x410000 8 ++
-  mkSym 11 0x12 0 1 0x410008 4
+def prependWidgetShadowSymtab (t : List (BitVec 8)) : List (BitVec 8) :=
+  prependSym 0 0 0 0 0 0
+    (prependSym 5 0x02 0 1 0x410008 4
+      (prependSym 5 0x12 0 1 0x410000 8
+        (prependSym 11 0x12 0 1 0x410008 4 t)))
 
 def widgetShadowElfBytes : List (BitVec 8) :=
-  widgetHdrBytes ++
-  List.replicate (0x200 - 232) 0#8 ++
-  widgetRoSlice ++
-  widgetGot0Slice ++
-  List.replicate (0x1000 - 0x210) 0#8 ++
-  alphaCodeSlice ++
-  widgetCodeSlice ++
-  List.replicate (0x2000 - 0x100c) 0#8 ++
-  widgetRwSlice ++
-  widgetStrtab ++
-  List.replicate 4 0#8 ++
-  widgetShadowSymtab ++
-  widgetShdrs
+  mkWidgetElfVariant prependWidgetShadowSymtab widgetShdrs
 
 /-- Global-over-local precedence: when both an `STB_LOCAL` `"alpha"` (`0x410008`) and an
     `STB_GLOBAL` `"alpha"` (`0x410000`) appear in `.symtab`, `findSymbolAddr?` resolves to the
@@ -923,12 +966,12 @@ private theorem widget_global_beats_local_precedence {img : ElfImage}
     (hparse : ElfImage.parse widgetShadowElfBytes = .ok img) :
     Specs.Dsl.findSymbolAddr? img "alpha" = some 0x410000#64 :=
   AtomSep.DslBridge.findSymbolAddr_of_fastCheckSymbol
-    (target := [0x61#8, 0x6c#8, 0x70#8, 0x68#8, 0x61#8]) hparse (by decide)
+    (target := [0x61#8, 0x6c#8, 0x70#8, 0x68#8, 0x61#8]) hparse (by exact_refl_true)
 
 example :
     AtomSep.DslBridge.fastCheckSymbol widgetShadowElfBytes
-      [0x61#8, 0x6c#8, 0x70#8, 0x68#8, 0x61#8] 0x410008#64 = false := by
-  decide
+      [0x61#8, 0x6c#8, 0x70#8, 0x68#8, 0x61#8] 0x410008#64 = false :=
+  eq_false_of_not_eq_true (by exact_refl_true)
 
 /-! ## Ambiguous Local-Only Symbol Fail-Closed Regression Tests -/
 
@@ -947,34 +990,19 @@ example :
 /-- Section headers identical to `widgetShdrs`, except `.symtab` `sh_info = 3` (entries 0..2 are
     `STB_LOCAL`, entry 3 is `STB_GLOBAL`). -/
 def widgetShdrsLocal3 : List (BitVec 8) :=
-  mkShdr 0 0 0 0 0 0 0 0 0 0 ++
-  mkShdr 0 3 0 0 0x2008 20 0 0 1 0 ++
-  mkShdr 0 2 0 0 0x2020 96 1 3 8 24
-
-/-- Build a `widgetElfBytes` variant with custom `.symtab` and section headers. -/
-def mkWidgetElfVariant (symtab shdrs : List (BitVec 8)) : List (BitVec 8) :=
-  widgetHdrBytes ++
-  List.replicate (0x200 - 232) 0#8 ++
-  widgetRoSlice ++
-  widgetGot0Slice ++
-  List.replicate (0x1000 - 0x210) 0#8 ++
-  alphaCodeSlice ++
-  widgetCodeSlice ++
-  List.replicate (0x2000 - 0x100c) 0#8 ++
-  widgetRwSlice ++
-  widgetStrtab ++
-  List.replicate 4 0#8 ++
-  symtab ++
-  shdrs
+  prependShdr 0 0 0 0 0 0 0 0 0 0
+    (prependShdr 0 3 0 0 0x2008 20 0 0 1 0
+      (prependShdr 0 2 0 0 0x2020 96 1 3 8 24 []))
 
 /-- Two `STB_LOCAL` `STT_FUNC` entries named `"loc"` at distinct addresses (`0x410000`, `0x410008`)
     with no global `"loc"`, plus one `STB_GLOBAL` `"widget"` at `0x410008`. -/
 def widgetAmbigLocalElfBytes : List (BitVec 8) :=
   mkWidgetElfVariant
-    (mkSym 0 0 0 0 0 0 ++
-     mkSym 1 0x02 0 1 0x410000 4 ++
-     mkSym 1 0x02 0 1 0x410008 4 ++
-     mkSym 11 0x12 0 1 0x410008 4)
+    (fun t =>
+      prependSym 0 0 0 0 0 0
+        (prependSym 1 0x02 0 1 0x410000 4
+          (prependSym 1 0x02 0 1 0x410008 4
+            (prependSym 11 0x12 0 1 0x410008 4 t))))
     widgetShdrsLocal3
 
 /-- Ambiguous local-only symbol `"loc"` fails closed (`none`) in `findSymbolAddr?`. -/
@@ -989,7 +1017,7 @@ private theorem widget_ambig_local_fails_closed {img : ElfImage}
           (listReadU16LE widgetAmbigLocalElfBytes 60) with
        | .ok syms => syms == [("widget", 0x410008#64)]
        | .error _ => false) = true := by
-    decide +kernel
+    exact_refl_true
   rw [hsym] at hval
   have hsyms : img.symbols = [("widget", 0x410008#64)] := beq_iff_eq.mp hval
   unfold Specs.Dsl.findSymbolAddr?
@@ -1005,68 +1033,68 @@ private theorem widget_ambig_local_not_subroutineOk {α : Type} (spec : Specs.Ds
 
 example :
     AtomSep.DslBridge.fastCheckSymbol widgetAmbigLocalElfBytes
-      [0x6c#8, 0x6f#8, 0x63#8] 0x410000#64 = false := by
-  decide
+      [0x6c#8, 0x6f#8, 0x63#8] 0x410000#64 = false :=
+  eq_false_of_not_eq_true (by exact_refl_true)
 
 example :
     AtomSep.DslBridge.fastCheckSymbol widgetAmbigLocalElfBytes
-      [0x6c#8, 0x6f#8, 0x63#8] 0x410008#64 = false := by
-  decide
+      [0x6c#8, 0x6f#8, 0x63#8] 0x410008#64 = false :=
+  eq_false_of_not_eq_true (by exact_refl_true)
 
 /-- Unrelated global `"widget"` still resolves in a binary containing ambiguous local `"loc"`. -/
 private theorem widget_ambig_local_global_still_resolves {img : ElfImage}
     (hparse : ElfImage.parse widgetAmbigLocalElfBytes = .ok img) :
     Specs.Dsl.findSymbolAddr? img "widget" = some 0x410008#64 :=
   AtomSep.DslBridge.findSymbolAddr_of_fastCheckSymbol
-    (target := [0x77#8, 0x69#8, 0x64#8, 0x67#8, 0x65#8, 0x74#8]) hparse (by decide)
+    (target := [0x77#8, 0x69#8, 0x64#8, 0x67#8, 0x65#8, 0x74#8]) hparse (by exact_refl_true)
 
 /-- Two `STB_LOCAL` `STT_FUNC` entries named `"loc"` at the same address (`0x410000`) with no
     global `"loc"` remain unambiguous and resolve to `0x410000`. -/
 def widgetSameAddrLocalElfBytes : List (BitVec 8) :=
   mkWidgetElfVariant
-    (mkSym 0 0 0 0 0 0 ++
-     mkSym 1 0x02 0 1 0x410000 4 ++
-     mkSym 1 0x02 0 1 0x410000 4 ++
-     mkSym 11 0x12 0 1 0x410008 4)
+    (fun t =>
+      prependSym 0 0 0 0 0 0
+        (prependSym 1 0x02 0 1 0x410000 4
+          (prependSym 1 0x02 0 1 0x410000 4
+            (prependSym 11 0x12 0 1 0x410008 4 t))))
     widgetShdrsLocal3
 
 private theorem widget_same_addr_local_resolves {img : ElfImage}
     (hparse : ElfImage.parse widgetSameAddrLocalElfBytes = .ok img) :
     Specs.Dsl.findSymbolAddr? img "loc" = some 0x410000#64 :=
   AtomSep.DslBridge.findSymbolAddr_of_fastCheckSymbol
-    (target := [0x6c#8, 0x6f#8, 0x63#8]) hparse (by decide)
+    (target := [0x6c#8, 0x6f#8, 0x63#8]) hparse (by exact_refl_true)
 
 example :
     AtomSep.DslBridge.fastCheckSymbol widgetSameAddrLocalElfBytes
-      [0x6c#8, 0x6f#8, 0x63#8] 0x410008#64 = false := by
-  decide
+      [0x6c#8, 0x6f#8, 0x63#8] 0x410008#64 = false :=
+  eq_false_of_not_eq_true (by exact_refl_true)
 
 /-- Two `STB_LOCAL` `"alpha"` entries at distinct addresses (`0x410004`, `0x410008`) alongside an
     `STB_GLOBAL` `"alpha"` at `0x410000`: global precedence still resolves `"alpha"` to `0x410000`. -/
 def widgetGlobalOverAmbigLocalElfBytes : List (BitVec 8) :=
   mkWidgetElfVariant
-    (mkSym 0 0 0 0 0 0 ++
-     mkSym 5 0x02 0 1 0x410004 4 ++
-     mkSym 5 0x02 0 1 0x410008 4 ++
-     mkSym 5 0x12 0 1 0x410000 8)
+    (fun t =>
+      prependSym 0 0 0 0 0 0
+        (prependSym 5 0x02 0 1 0x410004 4
+          (prependSym 5 0x02 0 1 0x410008 4
+            (prependSym 5 0x12 0 1 0x410000 8 t))))
     widgetShdrsLocal3
 
 private theorem widget_global_beats_ambig_local {img : ElfImage}
     (hparse : ElfImage.parse widgetGlobalOverAmbigLocalElfBytes = .ok img) :
     Specs.Dsl.findSymbolAddr? img "alpha" = some 0x410000#64 :=
   AtomSep.DslBridge.findSymbolAddr_of_fastCheckSymbol
-    (target := [0x61#8, 0x6c#8, 0x70#8, 0x68#8, 0x61#8]) hparse (by decide)
+    (target := [0x61#8, 0x6c#8, 0x70#8, 0x68#8, 0x61#8]) hparse (by exact_refl_true)
 
 example :
     AtomSep.DslBridge.fastCheckSymbol widgetGlobalOverAmbigLocalElfBytes
-      [0x61#8, 0x6c#8, 0x70#8, 0x68#8, 0x61#8] 0x410004#64 = false := by
-  decide
+      [0x61#8, 0x6c#8, 0x70#8, 0x68#8, 0x61#8] 0x410004#64 = false :=
+  eq_false_of_not_eq_true (by exact_refl_true)
 
 example :
     AtomSep.DslBridge.fastCheckSymbol widgetGlobalOverAmbigLocalElfBytes
-      [0x61#8, 0x6c#8, 0x70#8, 0x68#8, 0x61#8] 0x410008#64 = false := by
-  decide
+      [0x61#8, 0x6c#8, 0x70#8, 0x68#8, 0x61#8] 0x410008#64 = false :=
+  eq_false_of_not_eq_true (by exact_refl_true)
 
 end ProofLib.Testing.FastElfCodecTest
-
-end

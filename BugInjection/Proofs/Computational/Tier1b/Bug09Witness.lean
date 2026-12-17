@@ -13,6 +13,7 @@ meta import LibsignalBinary.Proofs.Common.RflKernel
 public import BugInjection.Proofs.Computational.Tier1b.RoundtripRefute
 public import LibsignalBinary.Proofs.Protocol.Pqxdh1a -- proof-setup: allow-public-import
 public import BugInjection.Proofs.Computational.Tier1b.SpqrRecvNoDecaps
+public import BugInjection.Proofs.Computational.Tier1b.WitnessCommon
 public import LibsignalBinary.Proofs.Cli.MainBridge8 -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.LinkBudgets -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.LinkPureLaws -- proof-setup: allow-public-import
@@ -25,6 +26,7 @@ import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.Correctness.Crypto
 import Computational.Proofs.LibsignalCli.ConcreteX25519Group
 import Computational.Proofs.LibsignalCli.PqFirstMessageSpqr
 import Computational.Proofs.E2E.Pqxdh.FirstMessageRoundtrip
+import LibsignalBinary.Proofs.SpqrV1.InitFacts
 import LibsignalBinary.Proofs.HookDischarge.CryptoAes.Aes256Roundtrip
 import LibsignalBinary.Proofs.HookDischarge.CryptoX25519.X25519Ref
 import LibsignalBinary.Proofs.HookDischarge.CryptoX25519.MontgomeryLadder
@@ -33,8 +35,6 @@ import LibsignalBinary.Proofs.Protocol.CryptoHkdf1
 import LibsignalBinary.Proofs.Protocol.SessionBuild1
 import LibsignalBinary.Proofs.Protocol.SessionEncode1
 import LibsignalBinary.Proofs.Protocol.PoolAlloc3
-import BugInjection.Proofs.Spec.CliExec.CompHooks0RealKeccak
-import BugInjection.Proofs.Spec.CliExec.CompHooks0RealKyberDefs
 
 /-!
 # Image-Free Computational Witness for `Synthetic/Bug09` (`synthetic-zero-base-key-pqxdh`)
@@ -121,6 +121,13 @@ open LibsignalBinary.Proofs.Protocol.Pqxdh1a (
   pqxdhDeriveKeys pqxdhDeriveKeys_lengths
 )
 open BugInjection.Proofs.Computational.Tier1b.SpqrRecvNoDecaps (spqrStateNoEkSentCt1)
+open BugInjection.Proofs.Computational.Tier1b.WitnessCommon (
+  checkBlocksTerm checkBlocksTerm_sound encodeBytesField_length_le encodeUint32Field_length_le
+  handshakeProcessPrekeyEval_responder1 mut_exec_bind mut_exec_fromSessionState mut_exec_get
+  mut_exec_liftE mut_exec_modify mut_exec_onRatchet mut_exec_pure mut_exec_set
+  pqParty_responder1_in_domain preKeyMessageFields_bytes_length_le realCrypto_x25519_ne_zero
+  spqrStateNoEkSentCt1_initB
+)
 open LibsignalBinary.Proofs.Cli.ExtDepsProtocol (CliProtocolModelOps)
 open LibsignalBinary.Proofs.Cli.ExtDepsStoresSpqr (CliStoresSpqrOps)
 open LibsignalBinary.Proofs.Cli.HrmSpecs (CliHrmModelOps HrmEval)
@@ -153,11 +160,6 @@ open LibsignalBinary.Proofs.Cli.LinkBudgets (
 )
 open LibsignalBinary.Proofs.Cli.LinkPureLaws (cliProtocolFullLawsFor_holds)
 open LibsignalBinary.Proofs.Cli.Spec (pqSessionOf)
-open Symbolic.BugInjection.Proofs.CliExec.CompHooks0RealKeccak (
-  arrayGetDFast_eq keccakAbsorbFast keccakAbsorbFast_eq
-  keccakSqueezeBlocksFast keccakSqueezeBlocksFast_eq
-)
-open Symbolic.BugInjection.Proofs.CliExec.CompHooks0RealKyberDefs (parseRej12CandidatesFast)
 
 /-! ## 1. Mutated `Pqxdh::accept` Spec & `Bug09` Model Ops -/
 
@@ -269,446 +271,25 @@ uses `bug09SpqrRecvTerminates`, and substitutes `bug09BobPreDecapsOk` / `bug09Bo
 @[expose] def bug09KpkPub : List.Vector (BitVec 8) 1568 :=
   List.Vector.replicate 1568 0#8
 
-private def check4BlocksTerm (seed34 : List (BitVec 8)) : Bool :=
-  let s0 := keccakAbsorbFast 21 0x1f#8 seed34
-  let bs := keccakSqueezeBlocksFast 21 4 s0
-  decide (256 ≤ (parseRej12CandidatesFast bs).length)
-
 private theorem bug09_mat_4blk_ok :
     (List.range 4).all (fun i =>
       (List.range 4).all (fun j =>
-        check4BlocksTerm (List.replicate 32 0#8 ++ [BitVec.ofNat 8 i, BitVec.ofNat 8 j]))) =
+        checkBlocksTerm 4 (List.replicate 32 0#8 ++ [BitVec.ofNat 8 i, BitVec.ofNat 8 j]))) =
       true := by
   rfl_kernel
-
-private theorem parseRej12CandidatesFast_eq (bs : List (BitVec 8)) :
-    parseRej12CandidatesFast bs = parseRej12Candidates bs := by
-  unfold parseRej12Candidates
-  have hsz : bs.toArray.size = bs.length := rfl
-  have hg (i : Nat) : bs.toArray.getD i 0#8 = bs.getD i 0#8 :=
-    (arrayGetDFast_eq bs.toArray i 0#8).symm
-  simp only [hsz, hg]
-  suffices ∀ n (xs : List (BitVec 8)), xs.length = n →
-      parseRej12CandidatesFast xs =
-        ((List.range (xs.length / 3)).map fun t =>
-          let b0 := (xs.getD (3 * t) 0#8).toNat
-          let b1 := (xs.getD (3 * t + 1) 0#8).toNat
-          let b2 := (xs.getD (3 * t + 2) 0#8).toNat
-          let d1 := b0 + 256 * (b1 % 16)
-          let d2 := (b1 / 16) + 16 * b2
-          (if d1 < CryptoGames.MLKEM.mlkemQ then [d1] else []) ++
-            (if d2 < CryptoGames.MLKEM.mlkemQ then [d2] else [])).flatten from
-    this bs.length bs rfl
-  intro n
-  induction n using Nat.strongRecOn with
-  | ind n ih =>
-    intro xs hlen
-    rcases xs with _ | ⟨b0, _ | ⟨b1, _ | ⟨b2, rest⟩⟩⟩
-    · simp [parseRej12CandidatesFast]
-    · simp [parseRej12CandidatesFast]
-    · simp [parseRej12CandidatesFast]
-    · have hdiv : (b0 :: b1 :: b2 :: rest).length / 3 = rest.length / 3 + 1 := by
-        simp; omega
-      simp only [parseRej12CandidatesFast, hdiv, List.range_succ_eq_map, List.map_cons,
-        List.flatten_cons, List.map_map, List.append_assoc]
-      congr 2
-      rw [ih rest.length (by simp at hlen; omega) rest rfl]
-      congr 1
-
-private theorem check4BlocksTerm_sound {seed34 : List (BitVec 8)}
-    (h : check4BlocksTerm seed34 = true) :
-    Shake128SeedTerminates seed34 := by
-  unfold check4BlocksTerm at h
-  rw [decide_eq_true_eq, parseRej12CandidatesFast_eq] at h
-  have hsq : keccakSqueezeBlocksFast 21 4 (keccakAbsorbFast 21 0x1f#8 seed34) =
-      shake128FirstBlocks seed34 (1 + 3) := by
-    unfold shake128FirstBlocks
-    rw [← keccakAbsorbFast_eq, ← keccakSqueezeBlocksFast_eq 21 4]
-  rw [hsq] at h
-  exact ⟨1, h⟩
 
 /-- Certifies `Kyber1024DecapsTerminates bug09KpkSec.toList` in 4 SHAKE-128 blocks per entry. -/
 theorem bug09KpkSec_terminates : Kyber1024DecapsTerminates bug09KpkSec.toList := by
   have hrho : (bug09KpkSec.toList.drop 3072).take 32 = List.replicate 32 0#8 := by
     simp [bug09KpkSec]
   unfold Kyber1024DecapsTerminates Shake128MatrixTerminates
-  rw [hrho]
-  intro i j hi hj
+  rw [hrho]; intro i j hi hj
   have hrow := List.all_eq_true.mp bug09_mat_4blk_ok i (List.mem_range.mpr hi)
   have hent := List.all_eq_true.mp hrow j (List.mem_range.mpr hj)
-  have htake : (List.replicate 32 0#8).take 32 = List.replicate 32 0#8 := by decide
-  rw [htake]
-  exact check4BlocksTerm_sound hent
+  rw [show (List.replicate 32 0#8).take 32 = List.replicate 32 0#8 by decide]
+  exact checkBlocksTerm_sound (by decide) hent
 
 /-! ## 3. `spqrStateNoEkSentCt1` on Fresh `.b2a` `NoHeaderReceived` SPQR State -/
-
-private def initPd0 : PolynomialDecoder :=
-  { ptsNeeded := 48#32, polys := 16#32, pts := List.replicate 16 [], isComplete := false }
-
-private def initPbB (ak rk mk : Bytes) : PqRatchetStatePB V1State :=
-  { inner := some { innerState := some (.noHeaderReceived {
-      uc := some { epoch := 1#64, auth := some { rootKey := rk, macKey := mk } }
-      receivingHdr := some initPd0 }) }
-    versionNegotiation := some {
-      authKey := ak, direction := 1#32, minVersion := 1#32,
-      chainParams := some { maxJump := 0#32, maxOooKeys := 0#32 } }
-    chain := none }
-
-private theorem isEmpty_false_32 {bs : Bytes} (h : bs.length = 32) : bs.isEmpty = false := by
-  cases bs with | nil => contradiction | cons _ _ => rfl
-
-private theorem encodeBytesField_32 {tag : BitVec 32} {bs : Bytes} (h : bs.length = 32) :
-    CryptoVerification.LibsignalSpqrV1.Proto.encodeBytesField tag bs =
-      CryptoVerification.LibsignalSpqrV1.Proto.encodeKey tag .lengthDelimited ++ [0x20#8] ++ bs := by
-  simp only [CryptoVerification.LibsignalSpqrV1.Proto.encodeBytesField, isEmpty_false_32 h,
-    Bool.false_eq_true, ↓reduceIte,
-    CryptoVerification.LibsignalSpqrV1.Proto.encodeBytesUncond, h]
-  rfl
-
-private theorem takeExact_app :
-    ∀ (xs ys : Bytes),
-      CryptoVerification.LibsignalSpqrV1.Proto.takeExact xs.length (xs ++ ys) = .ok (xs, ys)
-  | [], _ => rfl
-  | _ :: xs, ys => by
-    simp [CryptoVerification.LibsignalSpqrV1.Proto.takeExact, takeExact_app xs ys,
-      Bind.bind, Except.bind]
-
-private theorem mergeBytes_32 {bs : Bytes} (h : bs.length = 32) (after : Bytes) :
-    CryptoVerification.LibsignalSpqrV1.Proto.mergeBytes .lengthDelimited
-      (0x20#8 :: (bs ++ after)) = .ok (bs, after) := by
-  unfold CryptoVerification.LibsignalSpqrV1.Proto.mergeBytes
-    CryptoVerification.LibsignalSpqrV1.Proto.checkWireType
-  have hvar : CryptoVerification.LibsignalSpqrV1.Proto.decodeVarint (0x20#8 :: (bs ++ after)) =
-      .ok (0x20#64, bs ++ after) := rfl
-  rw [hvar]; dsimp only [Bind.bind, Except.bind]
-  rw [show (0x20#64 : BitVec 64).toNat = bs.length from h.symm]
-  exact takeExact_app bs after
-
-private theorem decodeVarint_lt128 (b : BitVec 8) (rest : Bytes) (hb : b < 0x80#8) :
-    CryptoVerification.LibsignalSpqrV1.Proto.decodeVarint (b :: rest) =
-      .ok (b.zeroExtend 64, rest) := by
-  have hacc : (0#64 ||| ((b &&& 0x7f#8).zeroExtend 64 <<< 0)) = b.zeroExtend 64 := by
-    revert b hb; decide
-  change (if b < 0x80#8 then
-      Except.ok (0#64 ||| ((b &&& 0x7f#8).zeroExtend 64 <<< 0), rest) else _) = _
-  simp only [hb, ↓reduceIte, hacc]
-
-private theorem toNat_zext64_8 (b : BitVec 8) : (b.zeroExtend 64).toNat = b.toNat := by
-  revert b; decide
-
-private theorem mergeMsg_lt128 {M : Type}
-    (mf : M → BitVec 32 → CryptoVerification.LibsignalSpqrV1.Proto.WireType → Bytes → Nat →
-      Except CryptoVerification.LibsignalSpqrV1.Proto.DecodeErr (M × Bytes))
-    (m m' : M) (b : BitVec 8) (sub after : Bytes) (d d' : Nat) (hd : d = d' + 1)
-    (hb : b < 0x80#8) (hlen : sub.length = b.toNat)
-    (hloop : CryptoVerification.LibsignalSpqrV1.Proto.mergeFieldsLoop mf b.toNat m sub d' = .ok m') :
-    CryptoVerification.LibsignalSpqrV1.Proto.mergeMessage mf .lengthDelimited m
-      (b :: (sub ++ after)) d = .ok (m', after) := by
-  subst hd
-  unfold CryptoVerification.LibsignalSpqrV1.Proto.mergeMessage
-    CryptoVerification.LibsignalSpqrV1.Proto.checkWireType
-  have hwt : (CryptoVerification.LibsignalSpqrV1.Proto.WireType.lengthDelimited !=
-      CryptoVerification.LibsignalSpqrV1.Proto.WireType.lengthDelimited) = false := rfl
-  simp only [hwt, Bool.false_eq_true, ↓reduceIte, Bind.bind, Except.bind]
-  rw [decodeVarint_lt128 b (sub ++ after) hb]; dsimp only
-  rw [(toNat_zext64_8 b).trans hlen.symm, takeExact_app sub after]; dsimp only
-  rw [hlen, hloop]
-
-private theorem decode_encode_pd0 :
-    CryptoVerification.LibsignalSpqrV1.Proto.mergeFieldsLoop PolynomialDecoder.mergeField
-      36 default (PolynomialDecoder.encodeRaw initPd0) 97 = .ok initPd0 := rfl
-
-private theorem decodeState_initB (pqr0 : BitVec 256) :
-    let auth0 := Authenticator.new realCrypto.F (keyToBytes32 pqr0) 1#64
-    decodeState (spqrDeps realCrypto.F realPqxdhPrims.K)
-      ((pqxdhSpqrSession realPEParams).init .b2a pqr0) =
-      .ok (initPbB (keyToBytes32 pqr0) auth0.rootKey auth0.macKey) := by
-  intro auth0
-  have hak : (keyToBytes32 pqr0).length = 32 := by simp [keyToBytes32]
-  have hkdf64 (ikm info : Bytes) :
-      (CryptoVerification.LibsignalSpqrV1.hkdfToVecUnchecked realCrypto.F
-        (List.replicate 32 0) ikm info 64).length = 64 := by
-    unfold CryptoVerification.LibsignalSpqrV1.hkdfToVecUnchecked
-      CryptoVerification.LibsignalSpqrV1.hkdfToSliceUnchecked CryptoGames.HKDF.hkdfExpand
-    rw [show (64 + 31) / 32 = 2 by decide, List.length_take,
-      LibsignalBinary.Proofs.Protocol.CryptoHkdf1.hkdfBlocks_flatten_length]
-    decide
-  have hrk : auth0.rootKey.length = 32 := by
-    dsimp only [auth0, Authenticator.new, Authenticator.update]
-    rw [List.length_take, hkdf64]; decide
-  have hmk : auth0.macKey.length = 32 := by
-    dsimp only [auth0, Authenticator.new, Authenticator.update]
-    rw [List.length_drop, hkdf64]
-  have hInitB : (pqxdhSpqrSession realPEParams).init .b2a pqr0 =
-      (spqrDeps realCrypto.F realPqxdhPrims.K).encodeState
-        (initPbB (keyToBytes32 pqr0) auth0.rootKey auth0.macKey) := by
-    obtain ⟨st, hok, heq, _⟩ := spqrV1Init_eq realCrypto.F realPqxdhPrims.K .b2a pqr0
-    have hspqr : (pqxdhSpqrSession realPEParams).init .b2a pqr0 =
-        spqrV1Init realCrypto.F realPqxdhPrims.K .b2a pqr0 := rfl
-    rw [hspqr, heq]
-    have hdir : CryptoVerification.LibsignalSpqrV1.Direction.ofSpqrDirection .b2a = .b2a := rfl
-    have hinit : CryptoVerification.LibsignalSpqrV1.initialState
-        (spqrDeps realCrypto.F realPqxdhPrims.K)
-        (CryptoVerification.LibsignalSpqrV1.libsignalSpqrParams false .b2a pqr0) =
-        .ok ((spqrDeps realCrypto.F realPqxdhPrims.K).encodeState
-          (initPbB (keyToBytes32 pqr0) auth0.rootKey auth0.macKey)) := by
-      unfold CryptoVerification.LibsignalSpqrV1.initialState
-        CryptoVerification.LibsignalSpqrV1.libsignalSpqrParams
-        initInner CryptoVerification.LibsignalSpqrV1.SpqrApiResult.ofPanic
-      rw [hdir]; rfl
-    rw [hinit] at hok; injection hok with hst; exact hst.symm
-  rw [hInitB]
-  set ak := keyToBytes32 pqr0
-  set rk := auth0.rootKey
-  set mk := auth0.macKey
-  let authRaw := 0x0a#8 :: 0x20#8 :: (rk ++ (0x12#8 :: 0x20#8 :: mk))
-  have hAuthEnc : ProtoAuthenticator.encodeRaw { rootKey := rk, macKey := mk } = authRaw := by
-    have hk1 : CryptoVerification.LibsignalSpqrV1.Proto.encodeKey 1#32 .lengthDelimited =
-        [0x0a#8] := rfl
-    have hk2 : CryptoVerification.LibsignalSpqrV1.Proto.encodeKey 2#32 .lengthDelimited =
-        [0x12#8] := rfl
-    simp [ProtoAuthenticator.encodeRaw, encodeBytesField_32 hrk, encodeBytesField_32 hmk,
-      hk1, hk2, authRaw]
-  have hAuthLen : authRaw.length = 68 := by simp [authRaw, hrk, hmk]
-  have hAuthLoop : CryptoVerification.LibsignalSpqrV1.Proto.mergeFieldsLoop
-      ProtoAuthenticator.mergeField 68 default authRaw 96 =
-      .ok { rootKey := rk, macKey := mk } := by
-    dsimp only [authRaw]; unfold CryptoVerification.LibsignalSpqrV1.Proto.mergeFieldsLoop
-    have hk1 : CryptoVerification.LibsignalSpqrV1.Proto.decodeKey
-        (0x0a#8 :: 0x20#8 :: (rk ++ (0x12#8 :: 0x20#8 :: mk))) =
-        .ok ((1#32, .lengthDelimited), 0x20#8 :: (rk ++ (0x12#8 :: 0x20#8 :: mk))) := rfl
-    rw [hk1]; dsimp only [Bind.bind, Except.bind, ProtoAuthenticator.mergeField]
-    simp only [show (1#32 == (1#32 : BitVec 32)) = true from rfl, ↓reduceIte, mergeBytes_32 hrk]
-    unfold CryptoVerification.LibsignalSpqrV1.Proto.mergeFieldsLoop
-    have hk2 : CryptoVerification.LibsignalSpqrV1.Proto.decodeKey (0x12#8 :: 0x20#8 :: mk) =
-        .ok ((2#32, .lengthDelimited), 0x20#8 :: (mk ++ [])) := by simp [List.append_nil]; rfl
-    rw [hk2]; dsimp only [Bind.bind, Except.bind, ProtoAuthenticator.mergeField]
-    simp only [show (2#32 == (1#32 : BitVec 32)) = false from rfl,
-      show (2#32 == (2#32 : BitVec 32)) = true from rfl, Bool.false_eq_true, ↓reduceIte,
-      mergeBytes_32 hmk]
-    rfl
-  let vn : VersionNegotiationPB :=
-    { authKey := ak, direction := 1#32, minVersion := 1#32,
-      chainParams := some { maxJump := 0#32, maxOooKeys := 0#32 } }
-  let vnRaw := 0x0a#8 :: 0x20#8 :: (ak ++ [0x10#8, 0x01#8, 0x18#8, 0x01#8, 0x22#8, 0x00#8])
-  have hVnEnc : VersionNegotiationPB.encodeRaw vn = vnRaw := by
-    have hk1 : CryptoVerification.LibsignalSpqrV1.Proto.encodeKey 1#32 .lengthDelimited =
-        [0x0a#8] := rfl
-    have hdir : CryptoVerification.LibsignalSpqrV1.Proto.encodeInt32Field 2#32 1#32 =
-        [0x10#8, 0x01#8] := rfl
-    have htail : CryptoVerification.LibsignalSpqrV1.Proto.encodeInt32Field 3#32 1#32 ++
-        CryptoVerification.LibsignalSpqrV1.Proto.encodeOptMessage
-          CryptoVerification.LibsignalSpqrV1.ChainParamsPB.encodeRaw 4#32
-          (some { maxJump := 0#32, maxOooKeys := 0#32 }) = [0x18#8, 0x01#8, 0x22#8, 0x00#8] := rfl
-    simp [VersionNegotiationPB.encodeRaw, encodeBytesField_32 hak, hk1, hdir, htail, vn, vnRaw]
-  have hVnLen : vnRaw.length = 40 := by simp [vnRaw, hak]
-  have hVnLoop : CryptoVerification.LibsignalSpqrV1.Proto.mergeFieldsLoop
-      VersionNegotiationPB.mergeField 40 default vnRaw 99 = .ok vn := by
-    dsimp only [vnRaw]; unfold CryptoVerification.LibsignalSpqrV1.Proto.mergeFieldsLoop
-    have hk1 : CryptoVerification.LibsignalSpqrV1.Proto.decodeKey
-        (0x0a#8 :: 0x20#8 :: (ak ++ [0x10#8, 0x01#8, 0x18#8, 0x01#8, 0x22#8, 0x00#8])) =
-        .ok ((1#32, .lengthDelimited),
-          0x20#8 :: (ak ++ [0x10#8, 0x01#8, 0x18#8, 0x01#8, 0x22#8, 0x00#8])) := rfl
-    rw [hk1]; dsimp only [Bind.bind, Except.bind, VersionNegotiationPB.mergeField]
-    simp only [show (1#32 == (1#32 : BitVec 32)) = true from rfl, ↓reduceIte, mergeBytes_32 hak]
-    rfl
-  let ucRaw := 0x08#8 :: 0x01#8 :: 0x12#8 :: 0x44#8 :: (authRaw ++ [])
-  have hUcEnc : V1State.Unchunked.NoHeaderReceived.encodeRaw
-      { epoch := 1#64, auth := some { rootKey := rk, macKey := mk } } = ucRaw := by
-    simp [V1State.Unchunked.NoHeaderReceived.encodeRaw,
-      CryptoVerification.LibsignalSpqrV1.Proto.encodeOptMessage,
-      CryptoVerification.LibsignalSpqrV1.Proto.encodeMessage, hAuthEnc, hAuthLen, ucRaw, authRaw]
-    rfl
-  have hUcLen : ucRaw.length = 72 := by simp [ucRaw, authRaw, hrk, hmk]
-  have hUcLoop : CryptoVerification.LibsignalSpqrV1.Proto.mergeFieldsLoop
-      V1State.Unchunked.NoHeaderReceived.mergeField 72 default ucRaw 97 =
-      .ok { epoch := 1#64, auth := some { rootKey := rk, macKey := mk } } := by
-    dsimp only [ucRaw]; unfold CryptoVerification.LibsignalSpqrV1.Proto.mergeFieldsLoop
-    have hk1 : CryptoVerification.LibsignalSpqrV1.Proto.decodeKey
-        (0x08#8 :: 0x01#8 :: 0x12#8 :: 0x44#8 :: (authRaw ++ [])) =
-        .ok ((1#32, .varint), 0x01#8 :: 0x12#8 :: 0x44#8 :: (authRaw ++ [])) := rfl
-    have hm1 : V1State.Unchunked.NoHeaderReceived.mergeField default 1#32 .varint
-        (0x01#8 :: 0x12#8 :: 0x44#8 :: (authRaw ++ [])) 97 =
-        .ok ({ epoch := 1#64, auth := none }, 0x12#8 :: 0x44#8 :: (authRaw ++ [])) := rfl
-    rw [hk1]; dsimp only [Bind.bind, Except.bind]; rw [hm1]; dsimp only [Bind.bind, Except.bind]
-    unfold CryptoVerification.LibsignalSpqrV1.Proto.mergeFieldsLoop
-    have hk2 : CryptoVerification.LibsignalSpqrV1.Proto.decodeKey (0x12#8 :: 0x44#8 :: (authRaw ++ [])) =
-        .ok ((2#32, .lengthDelimited), 0x44#8 :: (authRaw ++ [])) := rfl
-    rw [hk2]; dsimp only [Bind.bind, Except.bind, V1State.Unchunked.NoHeaderReceived.mergeField,
-      CryptoVerification.LibsignalSpqrV1.Proto.mergeOptMessage, Option.getD]
-    simp only [show (2#32 == (1#32 : BitVec 32)) = false from rfl,
-      show (2#32 == (2#32 : BitVec 32)) = true from rfl, Bool.false_eq_true, ↓reduceIte]
-    rw [mergeMsg_lt128 ProtoAuthenticator.mergeField default { rootKey := rk, macKey := mk }
-      0x44#8 authRaw [] 97 96 rfl (by decide) hAuthLen hAuthLoop]
-    rfl
-  let pdRaw := PolynomialDecoder.encodeRaw initPd0
-  have hPdLen : pdRaw.length = 36 := rfl
-  let chkRaw := 0x0a#8 :: 0x48#8 :: (ucRaw ++ (0x12#8 :: 0x24#8 :: (pdRaw ++ [])))
-  have hChkEnc : V1State.Chunked.NoHeaderReceived.encodeRaw
-      { uc := some { epoch := 1#64, auth := some { rootKey := rk, macKey := mk } },
-        receivingHdr := some initPd0 } = chkRaw := by
-    simp [V1State.Chunked.NoHeaderReceived.encodeRaw,
-      CryptoVerification.LibsignalSpqrV1.Proto.encodeOptMessage,
-      CryptoVerification.LibsignalSpqrV1.Proto.encodeMessage,
-      hUcEnc, hUcLen, hPdLen, chkRaw, pdRaw]
-    rfl
-  have hChkLen : chkRaw.length = 112 := by simp [chkRaw, hUcLen, hPdLen]
-  have hChkLoop : CryptoVerification.LibsignalSpqrV1.Proto.mergeFieldsLoop
-      V1State.Chunked.NoHeaderReceived.mergeField 112 default chkRaw 98 =
-      .ok { uc := some { epoch := 1#64, auth := some { rootKey := rk, macKey := mk } },
-            receivingHdr := some initPd0 } := by
-    dsimp only [chkRaw]; unfold CryptoVerification.LibsignalSpqrV1.Proto.mergeFieldsLoop
-    have hk1 : CryptoVerification.LibsignalSpqrV1.Proto.decodeKey
-        (0x0a#8 :: 0x48#8 :: (ucRaw ++ (0x12#8 :: 0x24#8 :: (pdRaw ++ [])))) =
-        .ok ((1#32, .lengthDelimited),
-          0x48#8 :: (ucRaw ++ (0x12#8 :: 0x24#8 :: (pdRaw ++ [])))) := rfl
-    have hdef_uc : (default : V1State.Chunked.NoHeaderReceived).uc = none := rfl
-    have hdef_hdr : (default : V1State.Chunked.NoHeaderReceived).receivingHdr = none := rfl
-    rw [hk1]; dsimp only [Bind.bind, Except.bind, V1State.Chunked.NoHeaderReceived.mergeField,
-      CryptoVerification.LibsignalSpqrV1.Proto.mergeOptMessage, Option.getD]
-    simp only [hdef_uc, show (1#32 == (1#32 : BitVec 32)) = true from rfl, ↓reduceIte]
-    rw [mergeMsg_lt128 V1State.Unchunked.NoHeaderReceived.mergeField default
-      { epoch := 1#64, auth := some { rootKey := rk, macKey := mk } } 0x48#8 ucRaw
-      (0x12#8 :: 0x24#8 :: (pdRaw ++ [])) 98 97 rfl (by decide) hUcLen hUcLoop]
-    dsimp only; unfold CryptoVerification.LibsignalSpqrV1.Proto.mergeFieldsLoop
-    have hk2 : CryptoVerification.LibsignalSpqrV1.Proto.decodeKey (0x12#8 :: 0x24#8 :: (pdRaw ++ [])) =
-        .ok ((2#32, .lengthDelimited), 0x24#8 :: (pdRaw ++ [])) := rfl
-    rw [hk2]; dsimp only [Bind.bind, Except.bind, V1State.Chunked.NoHeaderReceived.mergeField,
-      CryptoVerification.LibsignalSpqrV1.Proto.mergeOptMessage, Option.getD]
-    simp only [hdef_hdr, show (2#32 == (1#32 : BitVec 32)) = false from rfl,
-      show (2#32 == (2#32 : BitVec 32)) = true from rfl, Bool.false_eq_true, ↓reduceIte]
-    rw [mergeMsg_lt128 PolynomialDecoder.mergeField default initPd0
-      0x24#8 pdRaw [] 98 97 rfl (by decide) hPdLen decode_encode_pd0]
-    rfl
-  let v1Raw := 0x32#8 :: 0x70#8 :: (chkRaw ++ [])
-  have hV1Enc : V1State.encodeRaw
-      { innerState := some (.noHeaderReceived
-          { uc := some { epoch := 1#64, auth := some { rootKey := rk, macKey := mk } },
-            receivingHdr := some initPd0 }) } = v1Raw := by
-    simp [V1State.encodeRaw, V1State.InnerState.encode,
-      CryptoVerification.LibsignalSpqrV1.Proto.encodeMessage, hChkEnc, hChkLen, v1Raw]
-    rfl
-  have hV1Len : v1Raw.length = 114 := by simp [v1Raw, hChkLen]
-  have hV1Loop : CryptoVerification.LibsignalSpqrV1.Proto.mergeFieldsLoop
-      V1State.mergeField 114 default v1Raw 99 =
-      .ok { innerState := some (.noHeaderReceived
-          { uc := some { epoch := 1#64, auth := some { rootKey := rk, macKey := mk } },
-            receivingHdr := some initPd0 }) } := by
-    dsimp only [v1Raw]; unfold CryptoVerification.LibsignalSpqrV1.Proto.mergeFieldsLoop
-    have hk1 : CryptoVerification.LibsignalSpqrV1.Proto.decodeKey (0x32#8 :: 0x70#8 :: (chkRaw ++ [])) =
-        .ok ((6#32, .lengthDelimited), 0x70#8 :: (chkRaw ++ [])) := rfl
-    have hdef : (default : V1State).innerState = none := rfl
-    rw [hk1]; dsimp only [Bind.bind, Except.bind, V1State.mergeField, V1State.InnerState.merge]
-    simp only [hdef, show ((6#32 : BitVec 32) ≥ 1#32 && (6#32 : BitVec 32) ≤ 11#32) = true from rfl,
-      show (6#32 == (1#32 : BitVec 32)) = false from rfl,
-      show (6#32 == (2#32 : BitVec 32)) = false from rfl,
-      show (6#32 == (3#32 : BitVec 32)) = false from rfl,
-      show (6#32 == (4#32 : BitVec 32)) = false from rfl,
-      show (6#32 == (5#32 : BitVec 32)) = false from rfl,
-      show (6#32 == (6#32 : BitVec 32)) = true from rfl, Bool.false_eq_true, ↓reduceIte]
-    rw [mergeMsg_lt128 V1State.Chunked.NoHeaderReceived.mergeField default
-      { uc := some { epoch := 1#64, auth := some { rootKey := rk, macKey := mk } },
-        receivingHdr := some initPd0 } 0x70#8 chkRaw [] 99 98 rfl (by decide) hChkLen hChkLoop]
-    rfl
-  let topRaw := 0x0a#8 :: 0x28#8 :: (vnRaw ++ (0x1a#8 :: 0x72#8 :: (v1Raw ++ [])))
-  have hTopEnc : (spqrDeps realCrypto.F realPqxdhPrims.K).encodeState (initPbB ak rk mk) = topRaw := by
-    simp [spqrDeps, pbToPqRatchetState, initPbB,
-      CryptoVerification.LibsignalSpqrV1.Proto.encodeState, PqRatchetState.encode,
-      PqRatchetState.encodeRaw, CryptoVerification.LibsignalSpqrV1.Proto.encodeOptMessage,
-      PqRatchetState.Inner.encode, CryptoVerification.LibsignalSpqrV1.Proto.encodeMessage,
-      hV1Enc, hV1Len, topRaw, vnRaw]
-    rfl
-  have hTopLen : topRaw.length = 158 := by simp [topRaw, vnRaw, hak, hV1Len]
-  rw [hTopEnc]
-  dsimp only [decodeState, spqrDeps, CryptoVerification.LibsignalSpqrV1.Proto.decodeState,
-    PqRatchetState.decode, CryptoVerification.LibsignalSpqrV1.Proto.decodeTopLevelMessage,
-    CryptoVerification.LibsignalSpqrV1.Proto.mergeTopLevelMessage,
-    CryptoVerification.LibsignalSpqrV1.Proto.RECURSION_LIMIT]
-  rw [show topRaw.isEmpty = false from rfl, hTopLen]
-  dsimp only [Bool.false_eq_true, ↓reduceIte, topRaw]
-  unfold CryptoVerification.LibsignalSpqrV1.Proto.mergeFieldsLoop
-  have hk1 : CryptoVerification.LibsignalSpqrV1.Proto.decodeKey
-      (0x0a#8 :: 0x28#8 :: (vnRaw ++ (0x1a#8 :: 0x72#8 :: (v1Raw ++ [])))) =
-      .ok ((1#32, .lengthDelimited), 0x28#8 :: (vnRaw ++ (0x1a#8 :: 0x72#8 :: (v1Raw ++ [])))) := rfl
-  have hdef_vn : (default : PqRatchetState).versionNegotiation = none := rfl
-  have hdef_in : (default : PqRatchetState).inner = none := rfl
-  rw [hk1]; dsimp only [Bind.bind, Except.bind, PqRatchetState.mergeField,
-    CryptoVerification.LibsignalSpqrV1.Proto.mergeOptMessage, Option.getD]
-  simp only [hdef_vn, show (1#32 == (1#32 : BitVec 32)) = true from rfl, ↓reduceIte]
-  rw [mergeMsg_lt128 VersionNegotiationPB.mergeField default vn
-    0x28#8 vnRaw (0x1a#8 :: 0x72#8 :: (v1Raw ++ [])) 100 99 rfl (by decide) hVnLen hVnLoop]
-  dsimp only; unfold CryptoVerification.LibsignalSpqrV1.Proto.mergeFieldsLoop
-  have hk2 : CryptoVerification.LibsignalSpqrV1.Proto.decodeKey (0x1a#8 :: 0x72#8 :: (v1Raw ++ [])) =
-      .ok ((3#32, .lengthDelimited), 0x72#8 :: (v1Raw ++ [])) := rfl
-  rw [hk2]; dsimp only [Bind.bind, Except.bind, PqRatchetState.mergeField,
-    PqRatchetState.Inner.merge]
-  simp only [hdef_in, show (3#32 == (1#32 : BitVec 32)) = false from rfl,
-    show (3#32 == (2#32 : BitVec 32)) = false from rfl,
-    show (3#32 == (3#32 : BitVec 32)) = true from rfl, Bool.false_eq_true, ↓reduceIte]
-  rw [mergeMsg_lt128 V1State.mergeField default
-    { innerState := some (.noHeaderReceived
-        { uc := some { epoch := 1#64, auth := some { rootKey := rk, macKey := mk } },
-          receivingHdr := some initPd0 }) }
-    0x72#8 v1Raw [] 100 99 rfl (by decide) hV1Len hV1Loop]
-  rfl
-
-/-- Fresh `.b2a` `spqrV1Init` states decode to `.noHeaderReceived`, so `spqrStateNoEkSentCt1` holds. -/
-theorem spqrStateNoEkSentCt1_initB (pqr0 : BitVec 256) :
-    spqrStateNoEkSentCt1 realCrypto.F realPqxdhPrims.K
-      ((pqxdhSpqrSession realPEParams).init .b2a pqr0) := by
-  intro statePb pb st0 hdec hinner hfrom s hs
-  rw [decodeState_initB pqr0] at hdec
-  injection hdec with hstPb
-  subst hstPb
-  dsimp only [initPbB] at hinner
-  injection hinner with hpb
-  subst hpb
-  subst hs
-  unfold States.from_pb at hfrom
-  dsimp only [States.from_pb] at hfrom
-  cases hfrom
-
-/-! ## 4. Concrete Responder `bug09StB0`, Forged Zero-Base-Key Message `bug09Msg`, & Refutation -/
-
-private theorem realCrypto_x25519_ne_zero (a b : List.Vector (BitVec 8) 32) :
-    realPEParams.C.X (clampScalar a) (realPEParams.C.pubKey (clampScalar b)) ≠
-      List.Vector.replicate 32 0#8 := by
-  intro heq
-  let kA := bytesToKey32 (clampScalar a).toList
-  let kB := bytesToKey32 b.toList
-  have hkv (v : List.Vector (BitVec 8) 32) :
-      CryptoGames.Ratchet.keyToBytesVec32 (bytesToKey32 v.toList) = v :=
-    List.Vector.eq _ _ (keyToBytes32_bytesToKey32 v.2)
-  have hX := x25519RealizesDh_realCrypto
-  have hpub : realPEParams.C.pubKey (clampScalar b) =
-      (x25519EncT (x25519Dh.dh kB x25519Dh.base)).bytes := by
-    have h1 := KeyPair_generate_publicKey hX kB
-    change (⟨realPEParams.C.pubKey (clampScalar (CryptoGames.Ratchet.keyToBytesVec32 kB))⟩ :
-      PublicKey) = _ at h1
-    rw [hkv b] at h1
-    exact congrArg PublicKey.bytes h1
-  have hdh : realPEParams.C.X (clampScalar a) (x25519EncT (x25519Dh.dh kB x25519Dh.base)).bytes =
-      (x25519EncT (x25519Dh.dh kA (x25519Dh.dh kB x25519Dh.base))).bytes := by
-    have h2 := hX.1.hook kA (x25519Dh.dh kB x25519Dh.base)
-    have hvec32 (v : List.Vector (BitVec 8) 32) :
-        CryptoGames.Ratchet.LibsignalInst.vec32 v.toList = v := by
-      apply List.Vector.eq; apply List.ext_getElem
-      · simp [CryptoGames.Ratchet.LibsignalInst.vec32]
-      · intro i hi1 hi2; simp [CryptoGames.Ratchet.LibsignalInst.vec32]
-    have hka : CryptoGames.Ratchet.LibsignalInst.vec32 (keyToBytes32 kA) = clampScalar a := by
-      dsimp only [kA]
-      rw [keyToBytes32_bytesToKey32 (List.Vector.toList_length (clampScalar a))]
-      exact hvec32 (clampScalar a)
-    have hkb_vec : CryptoGames.Ratchet.LibsignalInst.vec32 (x25519EncPt (x25519Dh.dh kB x25519Dh.base)) =
-        (x25519EncT (x25519Dh.dh kB x25519Dh.base)).bytes := hvec32 _
-    apply List.Vector.eq
-    rw [← hka, ← hkb_vec, h2]; rfl
-  rw [hpub, hdh] at heq
-  have hzero : x25519EncT (x25519Dh.dh kA (x25519Dh.dh kB x25519Dh.base)) = x25519EncT 0 :=
-    congrArg PublicKey.mk heq
-  have h0 := encT_injective hX hzero
-  rw [← x25519Dh_zero kA] at h0
-  exact dh_base_ne_zero hX kB (x25519Dh_inj kA h0)
 
 private theorem x25519Ref_zero (s : List.Vector (BitVec 8) 32) :
     x25519Ref s (List.Vector.replicate 32 0#8) = List.Vector.replicate 32 0#8 := by
@@ -768,109 +349,11 @@ def bug09StB0 : PqParty :=
 
 theorem bug09_stB0_no_session : bug09StB0.session = none := by rfl
 
-private theorem signedPreKeyRecord_encode_len_le (id : BitVec 32) (pub priv sig : List (BitVec 8))
-    (ts : BitVec 64) (hpub : pub.length ≤ 2000) (hpriv : priv.length ≤ 4000)
-    (hsig : sig.length ≤ 100) :
-    (CryptoVerification.RecordCodecs.SignedPreKeyRecordStructure.encode
-      ⟨id, pub, priv, sig, ts⟩).length ≤ 10000 := by
-  have hvl (v : BitVec 64) : (CryptoVerification.LibsignalProtoCodec.encodeVarint v).length ≤ 10 :=
-    CryptoVerification.E2E.encodeVarint_length_le v
-  have hkey (t : Nat) (wt : CryptoVerification.LibsignalProtoCodec.WireType) :
-      (CryptoVerification.LibsignalProtoCodec.encodeKey t wt).length ≤ 10 := by
-    unfold CryptoVerification.LibsignalProtoCodec.encodeKey
-    exact hvl _
-  have hbf (t : Nat) (bs : List (BitVec 8)) :
-      (CryptoVerification.RecordCodecs.encodeProto3BytesField t bs).length ≤ bs.length + 20 := by
-    unfold CryptoVerification.RecordCodecs.encodeProto3BytesField
-    split
-    · simp
-    · unfold CryptoVerification.LibsignalProtoCodec.encodeBytesField
-      have hk := hkey t .lengthDelimited
-      have hv := hvl (BitVec.ofNat 64 bs.length)
-      simp only [List.length_append]; omega
-  have hu32 (t : Nat) (v : BitVec 32) :
-      (CryptoVerification.RecordCodecs.encodeProto3Uint32Field t v).length ≤ 20 := by
-    unfold CryptoVerification.RecordCodecs.encodeProto3Uint32Field
-    split
-    · simp
-    · unfold CryptoVerification.LibsignalProtoCodec.encodeUint32Field
-      have hk := hkey t .varint
-      have hv := hvl (v.zeroExtend 64)
-      simp only [List.length_append]; omega
-  have hf64 (t : Nat) (v : BitVec 64) :
-      (CryptoVerification.RecordCodecs.encodeProto3Fixed64Field t v).length ≤ 18 := by
-    unfold CryptoVerification.RecordCodecs.encodeProto3Fixed64Field
-    split
-    · simp
-    · unfold CryptoVerification.RecordCodecs.le64Bytes
-      have hk := hkey t .sixtyFourBit
-      simp only [List.length_append, List.length_cons, List.length_nil]
-      omega
-  unfold CryptoVerification.RecordCodecs.SignedPreKeyRecordStructure.encode
-  simp only [List.length_append]
-  have h1 := hu32 1 id
-  have h2 := hbf 2 pub
-  have h3 := hbf 3 priv
-  have h4 := hbf 4 sig
-  have h5 := hf64 5 ts
-  omega
-
 /-- `bug09StB0` lies in `PqxdhPartyInSpecDomain realPEParams`. -/
-theorem bug09_stB0_in_domain : PqxdhPartyInSpecDomain realPEParams bug09StB0 := by
-  refine ⟨(fun _ _ h => by dsimp only [bug09StB0] at h; cases h), ?_,
-    by decide, by decide, by decide, by decide⟩
-  intro f hf
-  simp only [encodeDir, bug09StB0, List.cons_append, List.nil_append, List.append_nil,
-    List.map_cons, List.map_nil, List.flatten_cons, List.flatten_nil,
-    List.mem_cons, List.not_mem_nil, or_false] at hf
-  have hcap : fileCapBytes = 2097152 := rfl
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl
-  · have hvB : LibsignalBinary.Proofs.Cli.AddressParamDefs.ValidCliAddress (partyAddress .B) :=
-      validCliAddress_of_pair validAddressPair_partyAddress .B
-    have haddr_len : (CryptoVerification.SignalSession.textBytes (partyAddress .B).text).length ≤ 40 := by
-      rw [LibsignalBinary.Proofs.Cli.AddressParamDefs.textBytes_validCliAddress hvB]
-      have hle := (LibsignalBinary.Proofs.Cli.AddressParamDefs.validCliAddress_text_length hvB).2
-      simp only [bytesOfString, List.length_map, String.length_toList]; omega
-    dsimp only; exact ⟨by omega, fun _ => by omega⟩
-  · have hlen : (CryptoVerification.RecordCodecs.IdentityKeyPairStructure.encode
-        ⟨djbKey (keyPairOf realPEParams.C bug09MeB.idPriv).publicKey.bytes,
-         bug09MeB.idPriv.toList⟩).length ≤ 1000 := by
-      have hvl (v : BitVec 64) : (CryptoVerification.LibsignalProtoCodec.encodeVarint v).length ≤ 10 :=
-        CryptoVerification.E2E.encodeVarint_length_le v
-      have hkey (t : Nat) (wt : CryptoVerification.LibsignalProtoCodec.WireType) :
-          (CryptoVerification.LibsignalProtoCodec.encodeKey t wt).length ≤ 10 := by
-        unfold CryptoVerification.LibsignalProtoCodec.encodeKey
-        exact hvl _
-      have hbf (t : Nat) (bs : List (BitVec 8)) :
-          (CryptoVerification.RecordCodecs.encodeProto3BytesField t bs).length ≤ bs.length + 20 := by
-        unfold CryptoVerification.RecordCodecs.encodeProto3BytesField
-        split
-        · simp
-        · unfold CryptoVerification.LibsignalProtoCodec.encodeBytesField
-          have hk := hkey t .lengthDelimited
-          have hv := hvl (BitVec.ofNat 64 bs.length)
-          simp only [List.length_append]; omega
-      unfold CryptoVerification.RecordCodecs.IdentityKeyPairStructure.encode
-      simp only [List.length_append]
-      have hd1 : (djbKey (keyPairOf realPEParams.C bug09MeB.idPriv).publicKey.bytes).length = 33 := by
-        simp [djbKey]
-      have hd2 : bug09MeB.idPriv.toList.length = 32 := List.Vector.toList_length _
-      have h1 := hbf 1 (djbKey (keyPairOf realPEParams.C bug09MeB.idPriv).publicKey.bytes)
-      have h2 := hbf 2 bug09MeB.idPriv.toList
-      omega
-    dsimp only; exact ⟨by omega, fun _ => by omega⟩
-  · refine ⟨by decide, fun _ => by decide⟩
-  · have hlen := signedPreKeyRecord_encode_len_le 1#32
-      (djbKey (keyPairOf realPEParams.C bug09SpkPriv).publicKey.bytes)
-      bug09SpkPriv.toList (List.Vector.replicate 64 0#8).toList 0#64
-      (by simp [djbKey]) (by simp) (by simp)
-    dsimp only [signedRecordBytes]; exact ⟨by omega, fun _ => by omega⟩
-  · have hlen := signedPreKeyRecord_encode_len_le 1#32
-      (kyberKey bug09KpkPub) (0x08#8 :: bug09KpkSec.toList)
-      (List.Vector.replicate 64 0#8).toList 0#64
-      (by simp [kyberKey]) (by simp) (by simp)
-    dsimp only [kyberRecordBytes]; exact ⟨by omega, fun _ => by omega⟩
-  · refine ⟨by decide, fun _ => by decide⟩
+theorem bug09_stB0_in_domain : PqxdhPartyInSpecDomain realPEParams bug09StB0 :=
+  pqParty_responder1_in_domain .B bug09MeB 1#32
+    { priv := bug09SpkPriv, sig := List.Vector.replicate 64 0#8, timestamp := 0#64 }
+    1#32 { pub := bug09KpkPub, sec := bug09KpkSec, sig := List.Vector.replicate 64 0#8, timestamp := 0#64 }
 
 private noncomputable def bug09IdA : KeyPair := keyPairOf realCrypto bug09MeA.idPriv
 private noncomputable def bug09IdB : KeyPair := keyPairOf realCrypto bug09MeB.idPriv
@@ -963,85 +446,28 @@ theorem bug09_msg_len_le : (wirePrekey :: bug09Msg.bytes).length ≤ stdinCapByt
     rw [List.length_append, computeMac_length]
     dsimp only [CryptoGames.LibsignalSession.serializeContent, protoSignalCodec,
       CryptoVerification.LibsignalProtoCodec.encode]
-    have hvl (v : BitVec 64) : (CryptoVerification.LibsignalProtoCodec.encodeVarint v).length ≤ 10 :=
-      CryptoVerification.E2E.encodeVarint_length_le v
-    have hkey (t : Nat) (wt : CryptoVerification.LibsignalProtoCodec.WireType) :
-        (CryptoVerification.LibsignalProtoCodec.encodeKey t wt).length ≤ 10 := by
-      unfold CryptoVerification.LibsignalProtoCodec.encodeKey; exact hvl _
-    have hbf_o (t : Nat) (o : Option (List (BitVec 8))) :
-        (CryptoVerification.LibsignalProtoCodec.encodeBytesField t o).length ≤
-          (o.getD []).length + 20 := by
-      cases o with
-      | none => simp [CryptoVerification.LibsignalProtoCodec.encodeBytesField]
-      | some bs =>
-        unfold CryptoVerification.LibsignalProtoCodec.encodeBytesField
-        have hk := hkey t .lengthDelimited
-        have hv := hvl (BitVec.ofNat 64 bs.length)
-        simp only [List.length_append, Option.getD_some]; omega
     have hct : bug09Ctext.length ≤ 17 :=
       CryptoVerification.E2E.aesCbcEncrypt_length_le realCrypto.E bug09Mk.cipherKey bug09Mk.iv
         bug09Plaintext
-    have h6 := CryptoVerification.E2E.encodeBytesField_addrsE_length_le
+    have := CryptoVerification.E2E.encodeBytesField_addrsE_length_le
       CryptoVerification.LibsignalTripleRatchetRepr.uuidTryParse .A .B
-    have h4 : (CryptoVerification.LibsignalProtoCodec.encodeBytesField 4 (some bug09Ctext)).length ≤ 37 := by
-      have h := hbf_o 4 (some bug09Ctext); simp only [Option.getD_some] at h; omega
+    have := encodeBytesField_length_le 4 bug09Ctext
     have h5 : (CryptoVerification.LibsignalProtoCodec.encodeBytesField 5
         (if bug09PqMsg1.isEmpty then none else some bug09PqMsg1)).length ≤ 57 := by
-      have h := hbf_o 5 (if bug09PqMsg1.isEmpty then none else some bug09PqMsg1)
-      have h5_get : ((if bug09PqMsg1.isEmpty then none else some bug09PqMsg1).getD []).length ≤ 37 := by
-        split
-        · simp
-        · simp [bug09_spqr_spec.1]
-      omega
-    have hrk_le : (CryptoVerification.LibsignalProtoCodec.encodeBytesField 1
-        (some bug09EphA.publicKey.serialize)).length ≤ 53 := by
-      have h := hbf_o 1 (some bug09EphA.publicKey.serialize)
-      have hrk_get : (bug09EphA.publicKey.serialize).length = 33 := by simp [PublicKey.serialize]
-      simp only [Option.getD_some] at h; omega
-    have h2 : (CryptoVerification.LibsignalProtoCodec.encodeUint32Field 2 (some 0#32)).length = 2 := by
-      decide
-    have h3 : (CryptoVerification.LibsignalProtoCodec.encodeUint32Field 3 (some 0#32)).length = 2 := by
-      decide
-    simp only [List.length_cons, List.length_append, h2, h3, CryptoGames.LibsignalSession.macLength]
-    have h4' : (CryptoVerification.LibsignalProtoCodec.encodeBytesField 4
-        (some (bug09Ctext : List (BitVec 8)))).length ≤ 37 := h4
+      split
+      · simp [CryptoVerification.LibsignalProtoCodec.encodeBytesField]
+      · have := encodeBytesField_length_le 5 bug09PqMsg1; have := bug09_spqr_spec.1; omega
+    have := encodeBytesField_length_le 1 bug09EphA.publicKey.serialize
+    have : bug09EphA.publicKey.serialize.length = 33 := by simp [PublicKey.serialize]
+    have := encodeUint32Field_length_le 2 0#32
+    have := encodeUint32Field_length_le 3 0#32
+    simp only [List.length_cons, List.length_append, CryptoGames.LibsignalSession.macLength]
     omega
-  have hvl (v : BitVec 64) : (CryptoVerification.LibsignalProtoCodec.encodeVarint v).length ≤ 10 :=
-    CryptoVerification.E2E.encodeVarint_length_le v
-  have hbytes_le : bug09Msg.bytes.length ≤ 3000 := by
-    unfold PreKeyMessageFields.bytes CryptoGames.LibsignalSessionApi.ProtoPreKeySignalMessage.encode
-    dsimp only [bug09Msg]
-    have hbf (t : Nat) (bs : List (BitVec 8)) (ht : t < 16) (hbs : bs.length < 2 ^ 64) :
-        (CryptoGames.LibsignalSessionApi.Prost.bytesField t (some bs)).length ≤ bs.length + 12 := by
-      unfold CryptoGames.LibsignalSessionApi.Prost.bytesField
-      rw [List.length_append, List.length_append,
-        LibsignalBinary.Proofs.Cli.MainBridge5.prostKey_len_one (by omega),
-        LibsignalBinary.Proofs.Cli.MainBridge5.prostVarint_eq_encodeVarint hbs]
-      have := hvl (BitVec.ofNat 64 bs.length)
-      omega
-    have hu (t : Nat) (v : BitVec 32) (ht : t < 16) :
-        (CryptoGames.LibsignalSessionApi.Prost.uint32Field t (some v)).length ≤ 12 := by
-      unfold CryptoGames.LibsignalSessionApi.Prost.uint32Field
-      rw [List.length_append,
-        LibsignalBinary.Proofs.Cli.MainBridge5.prostKey_len_one (by omega),
-        LibsignalBinary.Proofs.Cli.MainBridge5.prostVarint_eq_encodeVarint (by have := v.isLt; omega)]
-      have := hvl (BitVec.ofNat 64 v.toNat)
-      omega
-    simp only [List.length_cons, List.length_append]
-    have h1 : (CryptoGames.LibsignalSessionApi.Prost.uint32Field 1 none).length = 0 := rfl
-    have hd2 : (djbKey (List.Vector.replicate 32 0#8)).length = 33 := by simp [djbKey]
-    have hd3 : (djbKey bug09IdA.publicKey.bytes).length = 33 := by simp [djbKey]
-    have hk8 : (kyberKey bug09KpkPub).length = 1569 := by simp [kyberKey]
-    have h2 := hbf 2 (djbKey (List.Vector.replicate 32 0#8)) (by decide) (by omega)
-    have h3 := hbf 3 (djbKey bug09IdA.publicKey.bytes) (by decide) (by omega)
-    have h4 := hbf 4 bug09InnerSm.serialized (by decide) (by omega)
-    have h5 := hu 5 bug09MeA.regId (by decide)
-    have h6 := hu 6 1#32 (by decide)
-    have h7 := hu 7 1#32 (by decide)
-    have h8 := hbf 8 (kyberKey bug09KpkPub) (by decide) (by omega)
-    omega
-  simp only [List.length_cons, stdinCapBytes]
-  omega
+  have hbytes_le := preKeyMessageFields_bytes_length_le bug09Msg (by
+    change bug09InnerSm.serialized.length + 2048 < 2 ^ 32; omega)
+  have hinner_eq : bug09Msg.inner = bug09InnerSm.serialized := rfl
+  rw [hinner_eq] at hbytes_le
+  simp only [List.length_cons, stdinCapBytes]; omega
 
 /-- Concrete `recv` inputs for `Bug09` (`bug09StB0` receiving `wirePrekey :: bug09Msg.bytes`). -/
 @[expose] noncomputable def bug09RecvInp : Inputs :=
@@ -1190,65 +616,23 @@ private theorem bug09_tryDecrypt_ok :
   swap
   unfold SessionState.tryDecryptFromRecord
   simp only [hver, ↓reduceIte]
-  dsimp only [st0, initializeRecipientSession, SessionState.tryDecryptWithState,
-    TripleRatchet.fromSessionState, SessionState.takeRatchetState, SessionState.takePqRatchetState,
-    TripleRatchet.decrypt, TripleRatchet.onRatchet, zoom,
+  unfold SessionState.tryDecryptWithState TripleRatchet.decrypt
+  simp only [st0, initializeRecipientSession, SessionState.new, SessionState.setSenderChain,
+    mut_exec_bind, mut_exec_fromSessionState, mut_exec_onRatchet, mut_exec_get, mut_exec_set,
+    mut_exec_modify, mut_exec_pure, mut_exec_liftE,
     RatchetState.ensureReceiverChain, RatchetState.findReceiverChainKey,
-    RatchetState.findReceiverChainIndex, List.findIdx?, List.findIdx?.go,
-    RatchetState.dhRatchetStep, RatchetState.takeRootKey,
-    RatchetState.evictReceiverChains, maxReceiverChains,
-    RatchetState.consumeMessageKey, RatchetState.advanceChain,
-    RatchetState.setReceiverChainKey,
-    SessionState.new, SessionState.setSenderChain,
-    CryptoGames.LibsignalSession.Mut.exec, ExceptT.run, StateT.run, Id.run,
-    monadLift, MonadLift.monadLift, MonadLiftT.monadLift, liftM,
-    ExceptT.lift, Functor.map, StateT.map,
-    bind, ExceptT.bind, ExceptT.mk, ExceptT.bindCont,
-    pure, ExceptT.pure, StateT.bind, StateT.pure, get, getThe, MonadStateOf.get,
-    StateT.get, set, StateT.set, modify, modifyGet, MonadStateOf.modifyGet,
-    StateT.modifyGet, CryptoGames.LibsignalSession.liftE]
-  rw [hrc1]
-  dsimp only [bind, ExceptT.bind, ExceptT.mk, ExceptT.bindCont,
-    pure, ExceptT.pure, StateT.bind, StateT.pure, StateT.map,
-    get, getThe, MonadStateOf.get, StateT.get, set, StateT.set,
-    modify, modifyGet, MonadStateOf.modifyGet, StateT.modifyGet,
-    CryptoGames.LibsignalSession.liftE]
-  rw [hrc2]
-  dsimp only [bind, ExceptT.bind, ExceptT.mk, ExceptT.bindCont,
-    pure, ExceptT.pure, StateT.bind, StateT.pure, StateT.map,
-    get, getThe, MonadStateOf.get, StateT.get, set, StateT.set,
-    modify, modifyGet, MonadStateOf.modifyGet, StateT.modifyGet,
-    CryptoGames.LibsignalSession.liftE, List.nil_append, List.length_singleton]
-  simp only [hdrop, List.drop_zero, hcnt, hsub0, maxForwardJumps, Nat.not_lt_zero,
-    RatchetState.advanceChain, ↓reduceIte]
-  dsimp only [bind, ExceptT.bind, ExceptT.mk, ExceptT.bindCont,
-    pure, ExceptT.pure, StateT.bind, StateT.pure, StateT.map,
-    get, getThe, MonadStateOf.get, StateT.get, set, StateT.set,
-    modify, modifyGet, MonadStateOf.modifyGet, StateT.modifyGet,
-    CryptoGames.LibsignalSession.liftE]
-  rw [hnext]
-  dsimp only [bind, ExceptT.bind, ExceptT.mk, ExceptT.bindCont,
-    pure, ExceptT.pure, StateT.bind, StateT.pure, StateT.map,
-    get, getThe, MonadStateOf.get, StateT.get, set, StateT.set,
-    modify, modifyGet, MonadStateOf.modifyGet, StateT.modifyGet,
-    CryptoGames.LibsignalSession.liftE, List.findIdx?.go]
-  simp only [beq_self_eq_true, ↓reduceIte]
-  dsimp only [bind, ExceptT.bind, ExceptT.mk, ExceptT.bindCont,
-    pure, ExceptT.pure, StateT.bind, StateT.pure, StateT.map,
-    get, getThe, MonadStateOf.get, StateT.get, set, StateT.set,
-    modify, modifyGet, MonadStateOf.modifyGet, StateT.modifyGet,
-    CryptoGames.LibsignalSession.liftE, List.getElem?_cons_zero, List.set]
+    RatchetState.findReceiverChainIndex, RatchetState.dhRatchetStep, RatchetState.takeRootKey,
+    RatchetState.evictReceiverChains, maxReceiverChains, RatchetState.consumeMessageKey,
+    RatchetState.advanceChain, RatchetState.setReceiverChainKey,
+    List.findIdx?, List.findIdx?.go, List.nil_append, List.length_singleton,
+    show ∀ (f : RatchetState → BitVec 256 × RatchetState) (s : RatchetState),
+      CryptoGames.LibsignalSession.Mut.exec (modifyGet f) s = (.ok (f s).1, (f s).2) from fun _ _ => rfl,
+    hrc1, hrc2, hdrop, List.drop_zero, hcnt, hsub0, maxForwardJumps, Nat.not_lt_zero, ↓reduceIte,
+    hnext, beq_self_eq_true, List.getElem?_cons_zero, List.set]
   rw [show bug09InnerSm.pqRatchet = bug09PqMsg1 from rfl]
-  simp only [hSpqrRecvPan, Bool.false_eq_true, ↓reduceIte]
-  rw [hSpqrRecv]
-  dsimp only [bind, ExceptT.bind, ExceptT.mk, ExceptT.bindCont,
-    pure, ExceptT.pure, StateT.bind, StateT.pure, StateT.map,
-    get, getThe, MonadStateOf.get, StateT.get, set, StateT.set]
+  simp only [hSpqrRecvPan, Bool.false_eq_true, ↓reduceIte, hSpqrRecv, mut_exec_bind, mut_exec_pure]
   dsimp only [bug09Mk] at hmac hcbc
-  rw [hmac]
-  simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-  rw [hcbc]
-  rfl
+  rw [hmac]; simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, hcbc]; rfl
 
 private theorem evalTryDecryptWithState_bug09_eq
     (sd : ProtoSessionData) (sm : SignalMessage) (mt : MessageType)
@@ -1300,60 +684,17 @@ private noncomputable def bug09G0 : GhostState Bytes :=
 private noncomputable def bug09BobSd : ProtoSessionData :=
   ProtoSessionData.ofSession (pqSessionOf bug09X0 bug09G0)
 
-private theorem publicKey_eta (pk : PublicKey) : PublicKey.mk pk.bytes = pk := rfl
-
-private theorem keyPair_mk_eq {pub : PublicKey} {priv : PrivateKey} {kp : KeyPair}
-    (hp : pub = kp.publicKey) (hs : priv = kp.privateKey) :
-    (⟨pub, priv⟩ : KeyPair) = kp := by
-  cases kp; subst hp; subst hs; rfl
-
-private theorem bug09SpkPriv_clamp :
-    VerifiedLibraries.Common.clampScalarBytes bug09SpkPriv.toList = bug09SpkPriv.toList := by
-  decide
-
-private theorem pqxdhSpqrSession_init_b2a_eq (k : BitVec 256) :
-    (pqxdhSpqrSession realPEParams).init .b2a k =
-      spqrV1Init realCrypto.F realPqxdhPrims.K .b2a k := rfl
-
-private theorem pqxdhSpqrSession_recv_eq :
-    (pqxdhSpqrSession realPEParams).recv =
-      (spqrV1 realCrypto.F realPqxdhPrims.K).recv := rfl
-
 private theorem spqr_recv_isPanic_false_of_v1_ok {stBs msgBs st' : Bytes}
     {salt : Option (List.Vector (BitVec 8) 32)}
     (hok : (pqxdhSpqrSession realPEParams).recv stBs msgBs = .ok (st', salt)) :
     (recv (spqrDeps realCrypto.F realPqxdhPrims.K) (spqrHkdfWith realCrypto.F) stBs msgBs).isPanic =
       false := by
-  rw [pqxdhSpqrSession_recv_eq, CryptoVerification.LibsignalSpqrV1.spqrV1_eq] at hok
+  change (spqrV1 realCrypto.F realPqxdhPrims.K).recv stBs msgBs = .ok (st', salt) at hok
+  rw [CryptoVerification.LibsignalSpqrV1.spqrV1_eq] at hok
   dsimp only [CryptoVerification.LibsignalSpqrV1.toSpqrModel] at hok
   cases hrv : recv (spqrDeps realCrypto.F realPqxdhPrims.K) (spqrHkdfWith realCrypto.F) stBs msgBs with
   | ok _ => rfl
   | error e => cases e <;> rw [hrv] at hok <;> cases hok
-
-private theorem realPEParams_C_eq : realPEParams.C = realCrypto := rfl
-
-private theorem pqxdhBobEvalWith_ok
-    (spqrInit : Bool → List (BitVec 8) → List (BitVec 8))
-    (acceptFn : PrivateKey → KeyPair → IdentityKey → PublicKey →
-      List (BitVec 8) → List (BitVec 8) → Option KeyPair →
-      Except SignalProtocolError (List (BitVec 8) × ChainKey × List (BitVec 8)))
-    (ourIk : IdentityKey) (ourIdSk : PrivateKey) (ourSpkKp : KeyPair)
-    (theirIk : IdentityKey) (theirEk : PublicKey)
-    (kpkPub kpkSec ctBs : List (BitVec 8)) (ourOpkKp : Option KeyPair)
-    (selfS : Bool) (rKp : KeyPair)
-    (res : List (BitVec 8) × ChainKey × List (BitVec 8))
-    (h : acceptFn ourIdSk ourSpkKp theirIk theirEk kpkSec ctBs ourOpkKp = .ok res) :
-    pqxdhBobEvalWith spqrInit acceptFn ourIk ourIdSk ourSpkKp theirIk theirEk
-      kpkPub kpkSec ctBs ourOpkKp selfS rKp =
-      .ok { protoSessionNew 4#8 ourIk theirIk res.1 theirEk (spqrInit selfS res.2.2) with
-            senderChain := some
-              { senderRatchetKey := rKp.publicKey.serialize
-                senderRatchetKeyPrivate := rKp.privateKey.bytes.toList
-                messageKeys := []
-                chainKey := some (.ofChainKey res.2.1) } } := by
-  rcases res with ⟨rk, ck, pqr⟩
-  unfold pqxdhBobEvalWith
-  rw [h]
 
 private theorem bug09_bob_eq {pm : PreKeySignalMessage}
     (hpm_reg : pm.registrationId = bug09Msg.regId)
@@ -1365,19 +706,14 @@ private theorem bug09_bob_eq {pm : PreKeySignalMessage}
     { bobSd0 with remoteRegistrationId := pm.registrationId,
                   localRegistrationId := bug09MeB.regId } = bug09BobSd := by
   have hdk_len := pqxdhDeriveKeys_lengths realCrypto.F bug09Secrets
-  have hrk32 : bug09Derived.1.length = 32 := hdk_len.1
-  have hck_idx : bug09Derived.2.1.index = 0#32 := hdk_len.2.1
   have haccept_ok : bug09AcceptEval realCrypto.F kyber1024Decaps bug09IdB.privateKey bug09SpkB
       ⟨bug09IdA.publicKey⟩ ⟨List.Vector.replicate 32 0#8⟩ bug09KpkSec.toList
       (kyberKey bug09KpkPub) none = .ok bug09Derived := by
     unfold bug09AcceptEval kyberKey
-    have hdh1_f : ((x25519Ref bug09SpkB.privateKey.bytes bug09IdA.publicKey.bytes).toList ==
-        List.replicate 32 0#8) = false := beq_false_of_ne bug09_dh1_ne_zero
-    simp only [hdh1_f, Bool.false_eq_true, ↓reduceIte,
+    simp only [beq_false_of_ne bug09_dh1_ne_zero, Bool.false_eq_true, ↓reduceIte,
       show ((8#8 : BitVec 8) != 8#8) = false by decide,
       show ((8#8 :: bug09KpkPub.toList).length != 1569) = false by simp]
-    unfold bug09Derived bug09Secrets
-    congr 1
+    unfold bug09Derived bug09Secrets; congr 1
   have h1 : bug09BobEval ⟨bug09IdB.publicKey⟩ bug09IdB.privateKey bug09SpkB
       pm.identityKey pm.baseKey bug09KpkPub.toList bug09KpkSec.toList
       (kyberKey bug09KpkPub) none false bug09SpkB =
@@ -1389,158 +725,56 @@ private theorem bug09_bob_eq {pm : PreKeySignalMessage}
                 senderRatchetKeyPrivate := bug09SpkB.privateKey.bytes.toList
                 messageKeys := []
                 chainKey := some (.ofChainKey bug09Derived.2.1) } } := by
-    unfold bug09BobEval
-    rw [hpm_ik, hpm_bk]
-    dsimp only [bug09Msg]
-    rw [publicKey_eta bug09IdA.publicKey]
-    exact pqxdhBobEvalWith_ok cliSpqrInitB2A (bug09AcceptEval realCrypto.F kyber1024Decaps)
-      ⟨bug09IdB.publicKey⟩ bug09IdB.privateKey bug09SpkB ⟨bug09IdA.publicKey⟩
-      ⟨List.Vector.replicate 32 0#8⟩ bug09KpkPub.toList bug09KpkSec.toList
-      (kyberKey bug09KpkPub) none false bug09SpkB bug09Derived haccept_ok
+    unfold bug09BobEval; rw [hpm_ik, hpm_bk]; dsimp only [bug09Msg]
+    rw [show (⟨bug09IdA.publicKey.bytes⟩ : PublicKey) = bug09IdA.publicKey from rfl]
+    exact (fun (d : List (BitVec 8) × ChainKey × List (BitVec 8))
+        (h : bug09AcceptEval realCrypto.F kyber1024Decaps bug09IdB.privateKey bug09SpkB
+          ⟨bug09IdA.publicKey⟩ ⟨List.Vector.replicate 32 0#8⟩ bug09KpkSec.toList
+          (kyberKey bug09KpkPub) none = .ok d) =>
+      (by rcases d with ⟨rk, ck, pqrKey⟩; unfold pqxdhBobEvalWith; rw [h] :
+        pqxdhBobEvalWith cliSpqrInitB2A (bug09AcceptEval realCrypto.F kyber1024Decaps)
+          ⟨bug09IdB.publicKey⟩ bug09IdB.privateKey bug09SpkB ⟨bug09IdA.publicKey⟩
+          ⟨List.Vector.replicate 32 0#8⟩ bug09KpkPub.toList bug09KpkSec.toList
+          (kyberKey bug09KpkPub) none false bug09SpkB =
+          .ok { protoSessionNew 4#8 ⟨bug09IdB.publicKey⟩ ⟨bug09IdA.publicKey⟩
+                  d.1 ⟨List.Vector.replicate 32 0#8⟩ (cliSpqrInitB2A false d.2.2) with
+                senderChain := some
+                  { senderRatchetKey := bug09SpkB.publicKey.serialize
+                    senderRatchetKeyPrivate := bug09SpkB.privateKey.bytes.toList
+                    messageKeys := []
+                    chainKey := some (.ofChainKey d.2.1) } })) bug09Derived haccept_ok
   refine ⟨_, h1, ?_⟩
   rw [hpm_reg, cliSpqrInitB2A_false_eq bug09Derived.2.2]
   dsimp only [bug09BobSd, ProtoSessionData.ofSession, pqSessionOf, bug09X0, bug09G0, bug09St0,
     responderRecordExtras, bug09Msg, bug09MeA, bug09MeB]
   unfold protoSessionNew initializeRecipientSession SessionState.new SessionState.setSenderChain
     LibsignalBinary.Proofs.Protocol.DefsLayout.ProtoChainData.ofSenderChain
-    LibsignalBinary.Proofs.Protocol.DefsLayout.ProtoChainKeyData.ofChainKey
-    currentVersion
+    LibsignalBinary.Proofs.Protocol.DefsLayout.ProtoChainKeyData.ofChainKey currentVersion
   simp only [Option.map_some, Option.getD_some, List.map_nil]
-  rw [pqxdhSpqrSession_init_b2a_eq,
-    show keyToBytes32 bug09Rk0 = bug09Derived.1 from keyToBytes32_bytesToKey32 hrk32,
+  rw [(fun k => (rfl : (pqxdhSpqrSession realPEParams).init .b2a k =
+        spqrV1Init realCrypto.F realPqxdhPrims.K .b2a k)) bug09Pqr0,
+    show keyToBytes32 bug09Rk0 = bug09Derived.1 from keyToBytes32_bytesToKey32 hdk_len.1,
     show bug09Derived.2.1 = ⟨bug09Ck0, 0#32⟩ by
-      cases hck : bug09Derived.2.1; dsimp only [bug09Ck0]; rw [hck] at hck_idx ⊢; exact congrArg _ hck_idx,
-    show bytesToKey32 bug09Derived.2.2 = bug09Pqr0 from rfl,
+      have hidx0 : bug09Derived.2.1.index = 0#32 := hdk_len.2.1
+      cases hck : bug09Derived.2.1
+      dsimp only [bug09Ck0]; rw [hck] at hidx0 ⊢
+      exact congrArg (ChainKey.mk _) hidx0,
     show (⟨List.Vector.replicate 32 0#8⟩ : PublicKey).serialize =
       djbKey (List.Vector.replicate 32 0#8) from rfl]
-  rfl
-
-private theorem handshakeProcessPrekeyEval_step
-    (pops : CliProtocolModelOps) (entries : Arm64.FsPath → Option Arm64.FsEntry)
-    (pm : PreKeySignalMessage) (rName lName : List (BitVec 8))
-    (spkRec kpkRec : CryptoVerification.RecordCodecs.SignedPreKeyRecordStructure)
-    (ourSpkKp : KeyPair) (kpkPub kpkSec ctBs : List (BitVec 8))
-    (ourIk : IdentityKey) (ourIdSk : PrivateKey) (bobSd0 bobSd : ProtoSessionData)
-    (localRegId : BitVec 32)
-    (hpeer : LibsignalBinary.Proofs.Cli.ExtDepsStoresLayout.evalPeerIdentity entries [] rName =
-      some none)
-    (hpm : pops.promoteMatch [] none pm.messageVersion.toNat pm.baseKey.serialize =
-      some (false, [], none))
-    (hver : pm.messageVersion = 4#8)
-    (hspk_id : pm.signedPreKeyId = 1#32)
-    (hspk : LibsignalBinary.Proofs.Cli.ExtDepsStoresLayout.evalGetSignedPreKey entries []
-      pm.signedPreKeyId = some spkRec)
-    (hspk_dec : LibsignalBinary.Proofs.Cli.ExtDepsProtocolLayout.curveKeyPairDecode
-      spkRec.publicKey spkRec.privateKey = .ok ourSpkKp)
-    (hkpk_pm : pm.kyberPayload = some ⟨1#32, ctBs⟩)
-    (hkpk : LibsignalBinary.Proofs.Cli.ExtDepsStoresLayout.evalGetKyberPreKey entries [] [] 1#32 =
-      some kpkRec)
-    (hkem : LibsignalBinary.Proofs.Cli.ExtDepsProtocol1.kemKeyPairOpt
-      kpkRec.publicKey kpkRec.privateKey = some (kpkPub, kpkSec))
-    (hopk : pm.preKeyId = none)
-    (hid : LibsignalBinary.Proofs.Cli.ExtDepsStoresLayout.evalGetIdentityKeyPair entries [] =
-      some (ourIk, ourIdSk))
-    (hself : LibsignalBinary.Proofs.Cli.ExtDepsProtocol1.isSameAccountBool
-      ourIk lName pm.identityKey rName = false)
-    (hbob : pops.bobEval ourIk ourIdSk ourSpkKp pm.identityKey pm.baseKey
-      kpkPub kpkSec ctBs none false ourSpkKp = .ok bobSd0)
-    (hreg : LibsignalBinary.Proofs.Cli.ExtDepsStoresLayout.evalGetLocalRegId entries [] =
-      some localRegId)
-    (hprev : pops.promotePrev [] none = [])
-    (hsd : { bobSd0 with remoteRegistrationId := pm.registrationId,
-                         localRegistrationId := localRegId } = bobSd) :
-    handshakeProcessPrekeyEval pops entries pm rName lName [] [] [] [] [] [] none =
-      some ([], bobSd, some (1#32, 1#32), none) := by
-  unfold handshakeProcessPrekeyEval
-  rw [hpeer]; simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-  rw [hpm]; dsimp only
-  rw [hver]; simp only [show ((4#8 : BitVec 8) == 3#8) = false by decide, Bool.false_eq_true, ↓reduceIte]
-  rw [hspk]; dsimp only
-  rw [hspk_dec]; dsimp only
-  rw [hkpk_pm]; dsimp only
-  rw [hkpk]; dsimp only
-  rw [hkem]; dsimp only
-  rw [hopk]; dsimp only
-  rw [hid]; dsimp only
-  rw [hself, hbob]; dsimp only
-  rw [hreg]; dsimp only
-  rw [hprev, hsd, hspk_id]
+  dsimp only [bug09Pqr0]; rfl
 
 private theorem bug09_hproc_eq {pm : PreKeySignalMessage}
-    (hpm_ver : pm.messageVersion = 4#8)
-    (hpm_reg : pm.registrationId = bug09Msg.regId)
-    (hpm_opk : pm.preKeyId = bug09Msg.opkId)
-    (hpm_spk : pm.signedPreKeyId = bug09Msg.spkId)
+    (hpm_ver : pm.messageVersion = 4#8) (hpm_reg : pm.registrationId = bug09Msg.regId)
+    (hpm_opk : pm.preKeyId = bug09Msg.opkId) (hpm_spk : pm.signedPreKeyId = bug09Msg.spkId)
     (hpm_kpk : pm.kyberPayload = some ⟨bug09Msg.kpkId, kyberKey bug09Msg.kyberCt⟩)
-    (hpm_bk : pm.baseKey = ⟨bug09Msg.baseKey⟩)
-    (hpm_ik : pm.identityKey = ⟨⟨bug09Msg.idPub⟩⟩) :
+    (hpm_bk : pm.baseKey = ⟨bug09Msg.baseKey⟩) (hpm_ik : pm.identityKey = ⟨⟨bug09Msg.idPub⟩⟩) :
     handshakeProcessPrekeyEval bug09ProtocolOps bug09Entries pm bug09RName bug09LName
       [] [] [] [] [] [] none = some ([], bug09BobSd, some (1#32, 1#32), none) := by
-  have hpair := validAddressPair_partyAddress
-  have hdomFor : PqxdhPartyInSpecDomainFor realPEParams (partyAddress .A) (partyAddress .B)
-      bug09StB0 :=
-    pqxdhPartyInSpecDomainFor_partyAddress_iff.mpr bug09_stB0_in_domain
-  have hstores := storesEval_pqInputsFor hpair hdomFor (cmd := .recv bug09PeerAddr) (extra := [])
-    (coins := keyToBytes32 bug09Rc) (stdin := wirePrekey :: bug09Msg.bytes)
-    (by intro _ h; cases h) (by intro _ h; cases h)
   obtain ⟨bobSd0, hbob_ok, hbob_sd⟩ := bug09_bob_eq hpm_reg hpm_bk hpm_ik
-  have hpeer : LibsignalBinary.Proofs.Cli.ExtDepsStoresLayout.evalPeerIdentity
-      bug09Entries [] bug09RName = some none := hstores.2.2.2.1
-  have hspk : LibsignalBinary.Proofs.Cli.ExtDepsStoresLayout.evalGetSignedPreKey
-      bug09Entries [] pm.signedPreKeyId =
-      some { id := 1#32, publicKey := djbKey bug09SpkB.publicKey.bytes,
-             privateKey := bug09SpkPriv.toList,
-             signature := (List.Vector.replicate 64 0#8).toList, timestamp := 0#64 } := by
-    have h := hstores.2.2.2.2.1 pm.signedPreKeyId
-    rw [hpm_spk, show bug09Msg.spkId = 1#32 from rfl] at h ⊢
-    rw [show List.lookup 1#32 bug09StB0.signed =
-        some { priv := bug09SpkPriv, sig := List.Vector.replicate 64 0#8, timestamp := 0#64 } from rfl] at h
-    dsimp only [Option.map] at h
-    rw [realPEParams_C_eq] at h
-    exact h
-  have hspk_dec : LibsignalBinary.Proofs.Cli.ExtDepsProtocolLayout.curveKeyPairDecode
-      (djbKey bug09SpkB.publicKey.bytes) bug09SpkPriv.toList = Except.ok bug09SpkB := by
-    unfold LibsignalBinary.Proofs.Cli.ExtDepsProtocolLayout.curveKeyPairDecode
-    rw [LibsignalBinary.Proofs.Cli.MainBridge5.deserialize_djbKey]
-    have hl : bug09SpkPriv.toList.length = 32 := List.Vector.toList_length _
-    simp only [hl, ↓reduceDIte, Except.ok.injEq]
-    rw [publicKey_eta]
-    apply keyPair_mk_eq
-    · rfl
-    · apply congrArg PrivateKey.mk
-      apply List.Vector.eq
-      exact bug09SpkPriv_clamp
-  have hkpk : LibsignalBinary.Proofs.Cli.ExtDepsStoresLayout.evalGetKyberPreKey
-      bug09Entries [] [] 1#32 =
-      some { id := 1#32, publicKey := kyberKey bug09KpkPub,
-             privateKey := 0x08#8 :: bug09KpkSec.toList,
-             signature := (List.Vector.replicate 64 0#8).toList, timestamp := 0#64 } := by
-    have h := hstores.2.2.2.2.2.2 1#32
-    rw [show bug09StB0.kyberOneTime = [] from rfl,
-      show List.lookup 1#32 bug09StB0.kyberLastResort =
-        some ({ pub := bug09KpkPub, sec := bug09KpkSec,
-                sig := List.Vector.replicate 64 0#8, timestamp := 0#64 }, []) from rfl] at h
-    exact h
-  have hkem : LibsignalBinary.Proofs.Cli.ExtDepsProtocol1.kemKeyPairOpt
-      (kyberKey bug09KpkPub) (0x08#8 :: bug09KpkSec.toList) =
-      some (bug09KpkPub.toList, bug09KpkSec.toList) := by
-    unfold LibsignalBinary.Proofs.Cli.ExtDepsProtocol1.kemKeyPairOpt kyberKey
-    simp [List.Vector.toList_length]
-  have hid : LibsignalBinary.Proofs.Cli.ExtDepsStoresLayout.evalGetIdentityKeyPair
-      bug09Entries [] = some (⟨bug09IdB.publicKey⟩, bug09IdB.privateKey) := by
-    have h := hstores.2.1
-    rw [show bug09StB0.me = bug09MeB from rfl, realPEParams_C_eq] at h
-    exact h
-  have hself : LibsignalBinary.Proofs.Cli.ExtDepsProtocol1.isSameAccountBool
-      ⟨bug09IdB.publicKey⟩ bug09LName pm.identityKey bug09RName = false :=
-    LibsignalBinary.Proofs.Cli.MainBridge2.isSameAccountBool_validPair hpair .B
-      ⟨bug09IdB.publicKey⟩ pm.identityKey
-  have hreg : LibsignalBinary.Proofs.Cli.ExtDepsStoresLayout.evalGetLocalRegId
-      bug09Entries [] = some bug09MeB.regId := hstores.2.2.1
-  exact handshakeProcessPrekeyEval_step bug09ProtocolOps bug09Entries pm bug09RName bug09LName
-    _ _ bug09SpkB bug09KpkPub.toList bug09KpkSec.toList (kyberKey bug09KpkPub)
-    ⟨bug09IdB.publicKey⟩ bug09IdB.privateKey bobSd0 bug09BobSd bug09MeB.regId
-    hpeer rfl hpm_ver hpm_spk hspk hspk_dec hpm_kpk hkpk hkem hpm_opk hid hself hbob_ok hreg rfl hbob_sd
+  exact handshakeProcessPrekeyEval_responder1 bug09ProtocolOps bug09StB0 bug09_stB0_in_domain
+    bug09MeB bug09SpkPriv bug09KpkPub bug09KpkSec bug09IdB bug09SpkB (kyberKey bug09KpkPub)
+    bug09Rc (wirePrekey :: bug09Msg.bytes) pm bobSd0 bug09BobSd
+    rfl rfl rfl rfl rfl hpm_ver hpm_spk hpm_kpk hpm_opk hbob_ok hbob_sd
 
 private theorem sessionTargetReady_bug09_of_clean
     (sd : ProtoSessionData) (pm : PreKeySignalMessage)
@@ -1603,7 +837,7 @@ private theorem bug09_hready {pm : PreKeySignalMessage}
     rw [h1, h2, h3,
       show bug09StB0.me = bug09MeB from rfl,
       show bug09StB0.party = .B from rfl,
-      show (⟨bug09Msg.idPub⟩ : PublicKey) = bug09IdA.publicKey from publicKey_eta bug09IdA.publicKey,
+      show (⟨bug09Msg.idPub⟩ : PublicKey) = bug09IdA.publicKey from rfl,
       show keyPairOf realCrypto bug09MeB.idPriv = bug09IdB from rfl,
       show keyPairOf realCrypto bug09SpkPriv = bug09SpkB from rfl,
       show bytesToKey32 bug09Derived.1 = bug09Rk0 from rfl,
@@ -1766,103 +1000,75 @@ private theorem bug09_htd_eq {pm : PreKeySignalMessage}
         ((pqxdhSessionParams realPEParams).expectedAddrs .B) bug09InnerSm .preKey bug09Rc bug09St0 =
       (.ok bug09Plaintext, s') := hmod_dec
   rw [LibsignalBinary.Proofs.Cli.AddressParamDefs.pqxdhSessionParamsFor_partyAddress] at htd
-  rw [hmod_dec'] at htd
-  exact htd
-
-private theorem handshakeDecPrekeyEval_step
-    (F : ShaCompress) (K : CryptoVerification.LibsignalSpqrV1.MlKem)
-    (pops : CliProtocolModelOps) (sops : CliStoresSpqrOps)
-    (entries : Arm64.FsPath → Option Arm64.FsEntry)
-    (pm : PreKeySignalMessage) (rName : List (BitVec 8)) (rDev : BitVec 8)
-    (lName : List (BitVec 8)) (lDev : BitVec 8) (tape : List (BitVec 8))
-    (bobSd sd'' : ProtoSessionData) (pt : List (BitVec 8))
-    (cOt cLr : LibsignalBinary.Proofs.Cli.HrmSpecs.DirChanges)
-    (serBs : List (BitVec 8))
-    (hload : LibsignalBinary.Proofs.Cli.ExtDepsStoresLayout.evalLoadSession
-      sops.sessDec entries [] rName rDev = some none)
-    (hproc : handshakeProcessPrekeyEval pops entries pm rName lName
-      [] [] [] [] [] [] none = some ([], bobSd, some (1#32, 1#32), none))
-    (hver : (if (bobSd.sessionVersion == 0#32) = true then 2#32 else bobSd.sessionVersion) =
-      pm.message.messageVersion.zeroExtend 32)
-    (htd : LibsignalBinary.Proofs.Cli.HandshakeTryDecrypt0.evalTryDecryptWithState
-      F K pops bobSd pm.message .preKey
-      rName (rDev.zeroExtend 32) lName (lDev.zeroExtend 32) tape = .ok (pt, sd''))
-    (hemk : LibsignalBinary.Proofs.Cli.ExtDepsStoresLayout.evalMarkKyberUsed
-      entries [] [] 1#32 1#32 pm.baseKey = (true, cOt, cLr))
-    (hser : sops.sessEnc [] (some sd'') = some serBs) :
-    handshakeDecPrekeyEval F K pops sops entries pm rName rDev lName lDev
-      [] [] [] [] [] [] [] tape =
-      .ok (pt, [], [(rName, pm.identityKey.publicKey.serialize)], cOt, cLr, [],
-        [(LibsignalBinary.Proofs.Cli.ExtDepsTypes.addressTextBytes rName rDev, serBs)]) := by
-  unfold handshakeDecPrekeyEval
-  rw [hload]; dsimp only
-  rw [hproc]; dsimp only
-  rw [hver]; simp only [bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
-  rw [htd]; dsimp only
-  rw [hemk]; dsimp only [↓reduceIte]
-  rw [hser]; rfl
-
-private theorem match_hrm_commit_ok
-    {e : LibsignalBinary.Proofs.Cli.HrmSpecs.HrmEval
-      (List (BitVec 8) ×
-       LibsignalBinary.Proofs.Cli.HrmSpecs.DirChanges ×
-       LibsignalBinary.Proofs.Cli.HrmSpecs.DirChanges ×
-       LibsignalBinary.Proofs.Cli.HrmSpecs.DirChanges ×
-       LibsignalBinary.Proofs.Cli.HrmSpecs.DirChanges ×
-       LibsignalBinary.Proofs.Cli.HrmSpecs.DirChanges ×
-       LibsignalBinary.Proofs.Cli.HrmSpecs.DirChanges)}
-    {pt : List (BitVec 8)}
-    {c1 c2 c3 c4 c5 c6 : LibsignalBinary.Proofs.Cli.HrmSpecs.DirChanges}
-    {st' : LibsignalBinary.Proofs.Cli.ExtDepsTypes.StoresState} {out : List (BitVec 8)}
-    (he : e = .ok (pt, c1, c2, c3, c4, c5, c6))
-    (hok : (match e with
-      | .panic => LibsignalBinary.Proofs.Cli.HrmSpecs.HrmEval.panic
-      | .err => LibsignalBinary.Proofs.Cli.HrmSpecs.HrmEval.err
-      | .ok (pt, c1, c2, c3, c4, c5, c6) =>
-        LibsignalBinary.Proofs.Cli.HrmSpecs.HrmEval.ok
-          (({ identityOwn := c1, identityPeers := c2, kyberOneTime := c3,
-              kyberLastResort := c4, oneTime := c5, sessions := c6 } :
-              LibsignalBinary.Proofs.Cli.ExtDepsTypes.StoresState), pt)) = .ok (st', out)) :
-    st' = { identityOwn := c1, identityPeers := c2, kyberOneTime := c3,
-            kyberLastResort := c4, oneTime := c5, sessions := c6 } := by
-  rw [he] at hok
-  injection hok with h'
-  exact (Prod.mk.inj h').1.symm
-
-private theorem cliExecEval_ne_exit1_of_hrm_ok
-    {evalOut : Outcome}
-    {e : LibsignalBinary.Proofs.Cli.HrmSpecs.HrmEval
-      (List (BitVec 8) ×
-       LibsignalBinary.Proofs.Cli.HrmSpecs.DirChanges ×
-       LibsignalBinary.Proofs.Cli.HrmSpecs.DirChanges ×
-       LibsignalBinary.Proofs.Cli.HrmSpecs.DirChanges ×
-       LibsignalBinary.Proofs.Cli.HrmSpecs.DirChanges ×
-       LibsignalBinary.Proofs.Cli.HrmSpecs.DirChanges ×
-       LibsignalBinary.Proofs.Cli.HrmSpecs.DirChanges)}
-    {fs0 : Arm64.FsState} {errFiles : String → Option (List (BitVec 8))}
-    {pt : List (BitVec 8)}
-    {c1 c2 c3 c4 c5 c6 : LibsignalBinary.Proofs.Cli.HrmSpecs.DirChanges}
-    {expFiles : String → Option (List (BitVec 8))}
-    (hcall : evalOut = match e with
-      | .panic => .aborted
-      | .err => .exited 1 [] errFiles
-      | .ok (pt, c1, c2, c3, c4, c5, c6) =>
-        .exited 0 pt (CryptoVerification.SignalSession.fsView
-          { fs0 with
-            entries := LibsignalBinary.Proofs.Cli.MainExecDefs.commitStoresEntries
-              fs0.entries
-              { identityOwn := c1, identityPeers := c2, kyberOneTime := c3,
-                kyberLastResort := c4, oneTime := c5, sessions := c6 } }))
-    (he : e = .ok (pt, c1, c2, c3, c4, c5, c6)) :
-    evalOut ≠ .exited 1 [] expFiles := by
-  rw [hcall, he]
-  intro hEq
-  injection hEq with hCode _ _
-  exact absurd hCode (by decide)
+  rw [hmod_dec'] at htd; exact htd
 
 /-- Master image-free separation theorem for `Synthetic/Bug09`: `cliExecPre` holds for
 `bug09Hops` on `bug09StB0` / `bug09Msg`, the mutated `cliExecEval` exits `0` with `[0x42#8]`,
 and clean `pqRecvPrekeyModel` exits `1`. -/
+private theorem handshakeDecPrekeyEval_step
+    (entries : Arm64.FsPath → Option Arm64.FsEntry) (pm : PreKeySignalMessage)
+    (bobSd sd1 : ProtoSessionData) (pt ser : List (BitVec 8))
+    (cOt cLr : List (List (BitVec 8) × List (BitVec 8)))
+    (hL : LibsignalBinary.Proofs.Cli.ExtDepsStoresLayout.evalLoadSession
+      bug09StoresSpqrOps.sessDec entries [] bug09RName bug09RDev = some none)
+    (hP : handshakeProcessPrekeyEval bug09ProtocolOps entries pm bug09RName bug09LName
+      [] [] [] [] [] [] none = some ([], bobSd, some (1#32, 1#32), none))
+    (hV : (if (bobSd.sessionVersion == 0#32) = true then 2#32 else bobSd.sessionVersion) =
+      pm.message.messageVersion.zeroExtend 32)
+    (hT : LibsignalBinary.Proofs.Cli.HandshakeTryDecrypt0.evalTryDecryptWithState
+      realCrypto.F realPqxdhPrims.K bug09ProtocolOps bobSd pm.message .preKey
+      bug09RName (BitVec.zeroExtend 32 bug09RDev) bug09LName (BitVec.zeroExtend 32 bug09LDev)
+      (keyToBytes32 bug09Rc) = .ok (pt, sd1))
+    (hM : LibsignalBinary.Proofs.Cli.ExtDepsStoresLayout.evalMarkKyberUsed
+      entries [] [] 1#32 1#32 pm.baseKey = (true, cOt, cLr))
+    (hS : bug09StoresSpqrOps.sessEnc [] (some sd1) = some ser) :
+    handshakeDecPrekeyEval realCrypto.F realPqxdhPrims.K bug09ProtocolOps
+      bug09StoresSpqrOps entries pm bug09RName bug09RDev bug09LName bug09LDev
+      [] [] [] [] [] [] [] (keyToBytes32 bug09Rc) =
+      .ok (pt, [], [(bug09RName, pm.identityKey.publicKey.serialize)], cOt, cLr, [],
+        [(LibsignalBinary.Proofs.Cli.ExtDepsTypes.addressTextBytes bug09RName bug09RDev, ser)]) := by
+  unfold handshakeDecPrekeyEval
+  rw [hL]; dsimp only; rw [hP]; dsimp only; rw [hV]
+  simp only [bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
+  rw [hT]; dsimp only; rw [hM]; dsimp only [↓reduceIte]; rw [hS]; rfl
+
+private theorem match_hrm_commit_ok
+    {c1 c2 c3 c4 c5 c6 : List (List (BitVec 8) × List (BitVec 8))} {pt : List (BitVec 8)}
+    {e : HrmEval (List (BitVec 8) × List (List (BitVec 8) × List (BitVec 8)) ×
+      List (List (BitVec 8) × List (BitVec 8)) × List (List (BitVec 8) × List (BitVec 8)) ×
+      List (List (BitVec 8) × List (BitVec 8)) × List (List (BitVec 8) × List (BitVec 8)) ×
+      List (List (BitVec 8) × List (BitVec 8)))}
+    {st' : LibsignalBinary.Proofs.Cli.ExtDepsTypes.StoresState} {out : List (BitVec 8)}
+    (h2 : (match e with
+      | .panic => HrmEval.panic | .err => HrmEval.err
+      | .ok (pt, c1, c2, c3, c4, c5, c6) =>
+        HrmEval.ok ({ identityOwn := c1, identityPeers := c2, kyberOneTime := c3,
+                      kyberLastResort := c4, oneTime := c5, sessions := c6 }, pt)) =
+      HrmEval.ok (st', out))
+    (h1 : e = .ok (pt, c1, c2, c3, c4, c5, c6)) :
+    st' = { identityOwn := c1, identityPeers := c2, kyberOneTime := c3,
+            kyberLastResort := c4, oneTime := c5, sessions := c6 } := by
+  subst h1; injection h2 with hp; exact (Prod.mk.inj hp).1.symm
+
+private theorem cliExecEval_ne_exit1_of_hrm_ok
+    {c1 c2 c3 c4 c5 c6 : List (List (BitVec 8) × List (BitVec 8))} {pt : List (BitVec 8)}
+    {e : HrmEval (List (BitVec 8) × List (List (BitVec 8) × List (BitVec 8)) ×
+      List (List (BitVec 8) × List (BitVec 8)) × List (List (BitVec 8) × List (BitVec 8)) ×
+      List (List (BitVec 8) × List (BitVec 8)) × List (List (BitVec 8) × List (BitVec 8)) ×
+      List (List (BitVec 8) × List (BitVec 8)))}
+    {o : Outcome} {fs0 : Arm64.FsState} {fs_err fs_exp : String → Option (List (BitVec 8))}
+    (h1 : o = match e with
+      | .panic => .aborted | .err => .exited 1 [] fs_err
+      | .ok (pt, c1, c2, c3, c4, c5, c6) =>
+        .exited 0 pt (CryptoVerification.SignalSession.fsView
+          { entries := LibsignalBinary.Proofs.Cli.MainExecDefs.commitStoresEntries fs0.entries
+              { identityOwn := c1, identityPeers := c2, kyberOneTime := c3,
+                kyberLastResort := c4, oneTime := c5, sessions := c6 },
+            stdin := fs0.stdin, fds := fs0.fds }))
+    (h2 : e = .ok (pt, c1, c2, c3, c4, c5, c6)) :
+    o ≠ .exited 1 [] fs_exp := by
+  subst h2; rw [h1]; intro hEq; injection hEq with hc; exact absurd hc (by decide)
+
 theorem bug09_recv_exec_and_ne :
     let inp := pqRecvInputs realPEParams bug09StB0 (wirePrekey :: bug09Msg.bytes) bug09Rc
     let fs0 := initFsState (cliProcessInputs inp)
@@ -1875,15 +1081,13 @@ theorem bug09_recv_exec_and_ne :
         (pqRecvPrekeyModel bug09X realPEParams bug09StB0 bug09Msg bug09Rc) := by
   intro inp fs0 cmd
   have hpair := validAddressPair_partyAddress
-  have hdomFor : PqxdhPartyInSpecDomainFor realPEParams (partyAddress .A) (partyAddress .B)
-      bug09StB0 :=
+  have hdomFor : PqxdhPartyInSpecDomainFor realPEParams (partyAddress .A) (partyAddress .B) bug09StB0 :=
     pqxdhPartyInSpecDomainFor_partyAddress_iff.mpr bug09_stB0_in_domain
   have hinp_eq : inp = pqRecvInputsFor realPEParams (partyAddress .A) (partyAddress .B)
       bug09StB0 (wirePrekey :: bug09Msg.bytes) bug09Rc :=
     (pqRecvInputsFor_partyAddress realPEParams bug09StB0 (wirePrekey :: bug09Msg.bytes) bug09Rc).symm
   have hlaws := cliProtocolFullLawsFor_holds
-  obtain ⟨pm, hparse, _, hpm_msg, _, hpm_ver, hpm_reg, hpm_opk, hpm_spk, hpm_kpk,
-      hpm_bk, hpm_ik⟩ :=
+  obtain ⟨pm, hparse, _, hpm_msg, _, hpm_ver, hpm_reg, hpm_opk, hpm_spk, hpm_kpk, hpm_bk, hpm_ik⟩ :=
     (pksmParse_canonical_bytes bug09Msg (by have := bug09_msg_inner_lt; omega)).2
       bug09InnerSm bug09_tryFrom_inner
   have hload_none : LibsignalBinary.Proofs.Cli.ExtDepsStoresLayout.evalLoadSession
@@ -1899,48 +1103,35 @@ theorem bug09_recv_exec_and_ne :
     (coins := keyToBytes32 bug09Rc) (stdin := wirePrekey :: bug09Msg.bytes)
     (by intro _ h; cases h) (by intro _ h; cases h) bug09Msg (by simp [bug09StB0, bug09Msg])
   have hmk_some : markKyberUsed bug09StB0 bug09Msg =
-      some { bug09StB0 with kyberLastResort := [(1#32, { pub := bug09KpkPub, sec := bug09KpkSec,
-                                                         sig := List.Vector.replicate 64 0#8, timestamp := 0#64 },
-        [(1#32, List.Vector.replicate 32 0#8)])] } := by
-    unfold markKyberUsed
-    dsimp only [bug09StB0, bug09Msg, List.lookup]
+      some ({ bug09StB0 with
+        kyberLastResort := [(1#32,
+          { pub := bug09KpkPub, sec := bug09KpkSec,
+            sig := List.Vector.replicate 64 0#8, timestamp := 0#64 },
+          [(1#32, List.Vector.replicate 32 0#8)])] }) := by
+    unfold markKyberUsed; dsimp only [bug09StB0, bug09Msg, List.lookup]
     simp only [beq_self_eq_true, List.length_nil, Nat.mul_zero, fileCapBytes,
       show ¬ (0 > 2097152) by decide, List.not_mem_nil, or_self, ↓reduceIte,
       List.map_cons, List.map_nil, List.nil_append]
   rw [hmk_some] at hmark_eq
   rcases hemk : LibsignalBinary.Proofs.Cli.ExtDepsStoresLayout.evalMarkKyberUsed bug09Entries [] []
       1#32 1#32 ⟨List.Vector.replicate 32 0#8⟩ with ⟨okB, cOt, cLr⟩
-  have hemk' := hemk
-  dsimp only [bug09Entries, pqRecvInputsFor] at hemk'
-  dsimp only [bug09PeerAddr] at hmark_eq
+  have hemk' := hemk; dsimp only [bug09Entries, pqRecvInputsFor] at hemk'; dsimp only [bug09PeerAddr] at hmark_eq
   rw [show bug09Msg.kpkId = 1#32 from rfl, show bug09Msg.spkId = 1#32 from rfl,
-    show bug09Msg.baseKey = List.Vector.replicate 32 0#8 from rfl] at hmark_eq
-  rw [hemk'] at hmark_eq
-  obtain ⟨hok_t, hkyb_ch⟩ := hmark_eq
-  dsimp only at hok_t hkyb_ch
-  subst hok_t
+    show bug09Msg.baseKey = List.Vector.replicate 32 0#8 from rfl, hemk'] at hmark_eq
+  obtain ⟨hok_t, hkyb_ch⟩ := hmark_eq; dsimp only at hok_t hkyb_ch; subst hok_t
   set sd'' := ProtoSessionData.ofSession (pqSessionOf bug09X0 { bug09G0 with session := s' })
   set serBs := encodeRecordStructure [] (some sd'')
-  have hbd'' : LibsignalBinary.Proofs.Cli.MainBridge3.SessionDataBounded sd'' :=
-    hready.2 bug09Plaintext sd'' htd_eq
   have hser_le : serBs.length ≤ Arm64.FS_SAFE_MAX_FILESIZE := by
-    have hpool := hlaws.sessSerBounded_of_bounded [] sd'' (Nat.zero_le _) nofun hbd''
-    have h2cap : serBs.length ≤ 2 * LibsignalBinary.Proofs.Protocol.SessionRecord1.FILE_CAP :=
-      hpool.2.2.2.1
+    have h2cap := (hlaws.sessSerBounded_of_bounded [] sd'' (Nat.zero_le _) nofun
+      (hready.2 bug09Plaintext sd'' htd_eq)).2.2.2.1
     unfold LibsignalBinary.Proofs.Protocol.SessionRecord1.FILE_CAP at h2cap
-    unfold Arm64.FS_SAFE_MAX_FILESIZE
-    omega
+    dsimp only [serBs]; unfold Arm64.FS_SAFE_MAX_FILESIZE; omega
   have hver_sd : (if (bug09BobSd.sessionVersion == 0#32) = true then 2#32 else bug09BobSd.sessionVersion) =
-      pm.message.messageVersion.zeroExtend 32 := by
-    rw [hpm_msg]; rfl
+      pm.message.messageVersion.zeroExtend 32 := by rw [hpm_msg]; rfl
   have hemk_pm : LibsignalBinary.Proofs.Cli.ExtDepsStoresLayout.evalMarkKyberUsed
-      bug09Entries [] [] 1#32 1#32 pm.baseKey = (true, cOt, cLr) := by
-    rw [hpm_bk, show bug09Msg.baseKey = List.Vector.replicate 32 0#8 from rfl]
-    exact hemk
-  have heval_ok := handshakeDecPrekeyEval_step realCrypto.F realPqxdhPrims.K bug09ProtocolOps
-    bug09StoresSpqrOps bug09Entries pm bug09RName bug09RDev bug09LName bug09LDev
-    (keyToBytes32 bug09Rc) bug09BobSd sd'' bug09Plaintext cOt cLr serBs
-    hload_none hproc_eq hver_sd htd_eq hemk_pm rfl
+      bug09Entries [] [] 1#32 1#32 pm.baseKey = (true, cOt, cLr) := by rw [hpm_bk]; exact hemk
+  have heval_ok := handshakeDecPrekeyEval_step bug09Entries pm bug09BobSd sd'' bug09Plaintext serBs
+    cOt cLr hload_none hproc_eq hver_sd htd_eq hemk_pm rfl
   have hcom := (commit_prekey_recv_fsView_for (W := realPEParams)
     (aA := partyAddress .A) (aB := partyAddress .B) (st := bug09StB0)
     (coins := keyToBytes32 bug09Rc) (stdin := wirePrekey :: bug09Msg.bytes)
@@ -1957,14 +1148,10 @@ theorem bug09_recv_exec_and_ne :
       (LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey0.handshakeDecPrekeySlots bug09ProtocolOps bug09StoresSpqrOps n)
       (LibsignalBinary.Proofs.Cli.RatchetDefs.ratchetSlots bug09ProtocolOps bug09StoresSpqrOps n))
     bug09HrmStack hpair hdomFor bug09Rc bug09_msg_len_le hparse hdom_pk
-    (fun st' out hok => by
-      have hst := match_hrm_commit_ok heval_ok hok
-      rw [hst]
-      exact hcom)
-  refine ⟨?_, ?_⟩
-  · dsimp only [fs0, cmd]; rw [hinp_eq]; exact hcall.1
-  · dsimp only [fs0, cmd]
-    rw [bug09_clean_model_none, hinp_eq]
-    exact cliExecEval_ne_exit1_of_hrm_ok hcall.2 heval_ok
+    (fun st' out hok => by rw [match_hrm_commit_ok hok heval_ok]; exact hcom)
+  refine ⟨by dsimp only [fs0, cmd]; rw [hinp_eq]; exact hcall.1, ?_⟩
+  dsimp only [fs0, cmd]; rw [bug09_clean_model_none, hinp_eq]
+  change _ ≠ Outcome.exited 1 [] _
+  exact cliExecEval_ne_exit1_of_hrm_ok hcall.2 heval_ok
 
 end BugInjection.Proofs.Computational.Tier1b.Bug09Witness

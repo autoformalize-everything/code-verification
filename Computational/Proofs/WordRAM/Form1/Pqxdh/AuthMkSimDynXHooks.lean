@@ -36,7 +36,7 @@ open Computational.Proofs.WordRAM.Form1.Pqxdh.AuthMkSimDynXEval (BLin BLin.add B
   CompHooks.qOut CompHooks.sOut FuelPoly FuelPoly.add FuelPoly.c FuelPoly.const FuelPoly.eval
   FuelPoly.kDh FuelPoly.kDh2 FuelPoly.kH FuelPoly.kHL FuelPoly.kL FuelPoly.kOn FuelPoly.kOn2
   FuelPoly.kRo FuelPoly.max FuelPoly.mk FuelPoly.mulTag FuelPoly.smul FuelPoly.zero LoopCapTag.const
-  OpHook auMkRawAns auMkRawBitsQ auMkRawTightSiteD baseOK)
+  OpHook auMkRawTightSiteD baseOK)
 open Computational.Proofs.WordRAM.Form1.Pqxdh.AuthMkSimDynXSound (BLin.eval_max_left
   BLin.eval_max_right BLin.eval_of_le BShp.join_ok_left BShp.join_ok_right BShp.le_ok CompHooksOK
   FuelPoly.eval_add FuelPoly.eval_le_max_left FuelPoly.eval_le_max_right FuelPoly.eval_mono
@@ -206,13 +206,6 @@ section CompHookDefs
   | _, .sum L M | _, .prod L M => layFlat L && layFlat M
   | _, .list _ | _, .tag _ => false
 
-/-- Sampler hook: charge `6`; index draws `≤ N`. -/
-@[expose] def auMkSOut : (s : pqPrfMkIface.smp.Samp) → BShp (pqPrfMkIface.smp.sDom s) →
-    Option (FuelPoly × BShp (pqPrfMkIface.smp.sTy s))
-  | .bool, _ => some (FuelPoly.const 6, ())
-  | .index N, _ => some (FuelPoly.const 6, some ⟨N, 0⟩)
-  | .base _, _ => some (FuelPoly.const 6, (⟨0, 0⟩ : BLin))
-
 /-- Cap on the structural bit length `(flatSer …).bits x` (byte leaves `9·len + 1`,
 one tag bit per `opt` / `sum`; `none` off the flat byte fragment). -/
 @[expose] def bcapS : (t : Ty pqAtomicSig) → BShp t → Option BLin
@@ -229,27 +222,6 @@ one tag bit per `opt` / `sum`; `none` off the flat byte fragment). -/
     | some a, some b => some ⟨1 + Nat.max a.c b.c, Nat.max a.kq b.kq⟩
     | _, _ => none
   | _, _ => none
-
-/-- Cap on the query bit length `(BitCodec.encode (toQ g x)).length`: `1` iface bit +
-`≤ 12` tag-index bits + the structural domain bits on `.inl`; the constant salt
-serializer (`≤ 16 + 6800` bits) on `.inr`. -/
-@[expose] def bcapQ : (g : pqPrfMkIface.Tag) → BShp (pqPrfMkIface.dom g) → Option BLin
-  | .inl _, sh => (bcapS _ sh).map fun b => ⟨b.c + 13, b.kq⟩
-  | .inr _, _ => some ⟨6816, 0⟩
-
-/-- Query charge from a bit cap `a` on the encoded query (`w ≤ 192`). -/
-@[expose] def auMkQFuel (g : pqPrfMkIface.Tag) (a : BLin) : FuelPoly :=
-  FuelPoly.lin (49 * a.c + 68 * auPrfMkCapG authAnsCap g + 192 + 14306) (49 * a.kq)
-
-/-- Query hook: charge from `bcapQ`, answer leaves `≤ cap/9` (flat answer layouts only). -/
-@[expose] def auMkQOut (g : pqPrfMkIface.Tag) (sh : BShp (pqPrfMkIface.dom g)) :
-    Option (FuelPoly × BShp (pqPrfMkIface.cod g)) :=
-  if layFlat (pqPrfMkAnsBridge.codLay g) then
-    (bcapQ g sh).map fun a => (auMkQFuel g a, capShp (auPrfMkCapG authAnsCap g / 9) _)
-  else none
-
-/-- **Concrete compute hooks** for raw `pqPrfMkIface`. -/
-@[expose] def auMkRawCH : CompHooks pqPrfMkIface := ⟨auMkSOut, auMkQOut⟩
 
 end CompHookDefs
 
@@ -360,33 +332,6 @@ theorem flatBits_le {w : ℕ} {lenR : Fin Computational.Proofs.WordRAM.Compile.I
   | .base .ghostSt, _, _, _, _, _, hb, _ | .base .binSt, _, _, _, _, _, hb, _ => by
       simp [bcapS] at hb
 
-theorem bcapQ_ok {w : ℕ} (hw6 : 6 ≤ w) (L : ℕ) (g : pqPrfMkIface.Tag)
-    (sh : BShp (pqPrfMkIface.dom g)) (b : BLin) (x : (pqPrfMkIface.dom g).denote)
-    (hb : bcapQ g sh = some b) (hx : BShpOK L _ sh x) :
-    (BitCodec.encode (pqPrfMkAnsBridge.toQ g x)).length ≤ b.eval L := by
-  rw [← (pqPrfMkQuerySer hw6).bits_eq g x]
-  rcases g with t | s
-  · simp only [bcapQ, Option.map_eq_some_iff] at hb
-    obtain ⟨a, ha, rfl⟩ := hb
-    show (false :: (authPTagDomSer (w := w) regQ_ge_13 t).bits x).length ≤ _
-    rcases t with p | p
-    · have hp := ptagIdx_encode_len_le p
-      have hf := flatBits_le (w := w) regQ_ge_13 L _ (ptagDom_flat p) [] sh a x ha hx
-      show (false :: (BitCodec.encode (ptagIdx p) ++
-        (flatSer (w := w) regQ_ge_13 _ (ptagDom_flat p) []).bits x)).length ≤ _
-      simp only [List.length_cons, List.length_append, BLin.eval] at hf ⊢
-      omega
-    · have hp := fmTagIdx_encode_len_le p
-      have hf := flatBits_le (w := w) regQ_ge_13 L _ (fmTagDom_flat p) [] sh a x ha hx
-      show (false :: (BitCodec.encode (fmTagIdx p) ++
-        (flatSer (w := w) regQ_ge_13 _ (fmTagDom_flat p) []).bits x)).length ≤ _
-      simp only [List.length_cons, List.length_append, BLin.eval] at hf ⊢
-      omega
-  · simp only [bcapQ, Option.some.injEq] at hb; subst hb
-    have := ((pqPrfMkQuerySer hw6).ser (.inr s)).bits_le_time x
-    have ht : ((pqPrfMkQuerySer hw6).ser (.inr s)).time x = 16 * 1 + 6800 := rfl
-    simp only [BLin.eval]; omega
-
 theorem sampleIndex_le (N : ℕ) : ∀ y ∈ support (ReductionDsl.sampleIndex N), y ≤ N := by
   intro y hy
   unfold ReductionDsl.sampleIndex at hy
@@ -395,38 +340,6 @@ theorem sampleIndex_le (N : ℕ) : ∀ y ∈ support (ReductionDsl.sampleIndex N
     obtain ⟨a, _, rfl⟩ := hy
     exact Nat.le_of_lt a.isLt
   · simp only [support_pure, Set.mem_singleton_iff] at hy; omega
-
-theorem auMkRawCH_ok (F : AuthKindFuels) (M L : ℕ) {w : ℕ} (hw6 : 6 ≤ w) (hw2 : w ≤ 192) :
-    CompHooksOK F M L auMkRawAns (auMkRawTightSiteD w) auMkRawCH := by
-  refine ⟨fun s sh r hr x _ => ?_, fun g sh r hr x hx => ?_⟩
-  · cases s with
-    | bool =>
-      simp only [auMkRawCH, auMkSOut, Option.some.injEq] at hr; subst hr
-      exact ⟨by simp [auMkRawTightSiteD, FuelPoly.eval, FuelPoly.const], fun _ _ => trivial⟩
-    | index N =>
-      simp only [auMkRawCH, auMkSOut, Option.some.injEq] at hr; subst hr
-      exact ⟨by simp [auMkRawTightSiteD, FuelPoly.eval, FuelPoly.const], fun y hy => by
-        have := sampleIndex_le N y hy
-        show y ≤ N + 0 * L; simpa using this⟩
-    | base b =>
-      simp only [auMkRawCH, auMkSOut, Option.some.injEq] at hr; subst hr
-      refine ⟨by simp [auMkRawTightSiteD, FuelPoly.eval, FuelPoly.const], fun y _ => ?_⟩
-      cases b <;> trivial
-  · simp only [auMkRawCH, auMkQOut] at hr
-    split at hr
-    · rename_i hf
-      simp only [Option.map_eq_some_iff] at hr
-      obtain ⟨a, ha, rfl⟩ := hr
-      refine ⟨?_, fun y hy => capShp_ok L _ _ y hf hy⟩
-      have hE := bcapQ_ok hw6 L g sh a x ha hx
-      show auMkRawBitsQ w g x ≤ (auMkQFuel g a).eval F M L
-      unfold auMkRawBitsQ
-      generalize (BitCodec.encode (pqPrfMkAnsBridge.toQ g x)).length = E at hE ⊢
-      have e2 : 49 * a.kq * L = 49 * (a.kq * L) := Nat.mul_assoc _ _ _
-      simp only [auMkQFuel, FuelPoly.eval, FuelPoly.lin, BLin.eval] at hE ⊢
-      rw [e2]
-      omega
-    · exact absurd hr (by simp)
 
 end CompHookSound
 

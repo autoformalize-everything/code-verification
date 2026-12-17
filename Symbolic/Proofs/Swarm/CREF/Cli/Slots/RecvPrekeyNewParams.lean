@@ -10,24 +10,13 @@ limitations under the License.
 module
 
 public import Symbolic.Proofs.Swarm.CREF.Cli.HooksBridge -- proof-setup: allow-public-import
-import Symbolic.Proofs.Swarm.CREF.Prelude
-
-/-!
-# Model Hook Bridge Re-Exports for Fresh Pre-Key Receive
-
-Specializes `ModelHookBridge` and `tryDecryptFromRecord_eq_tryDecryptFromRecordW_of_bridge`
-for fresh pre-key session decryption.
--/
 
 public section
 
 set_option autoImplicit false
 
-cref_hide_foreign_instances
-
 namespace Symbolic.Swarm.CREF.Cli.Slots
 
-cref_open
 open CryptoProofLib.Refinement (ExternInterpretation)
 open CryptoGames.LibsignalSession (SignalMessage MessageType SessionState)
 open CryptoVerification.E2E (PEParams pqxdhSpqrSession)
@@ -37,11 +26,10 @@ open Proofs.libsignal.SR (interpW)
 open DY.Libsignal.Composed.Refinement.Cli (ModelAgree)
 open Symbolic.Swarm.CREF.Cli
 
-abbrev RpkModelHookBridge : ExternInterpretation → PEParams → Prop := Symbolic.Swarm.CREF.Cli.ModelHookBridge
+abbrev RpkModelHookBridge : ExternInterpretation → PEParams → Prop := ModelHookBridge
 
 theorem rpkModelHookBridge_interpOfParams {interp : ExternInterpretation} {P : PEParams}
-    (hagree : ModelAgree interp P) :
-    RpkModelHookBridge (interpOfParams interp P) P :=
+    (hagree : ModelAgree interp P) : RpkModelHookBridge (interpOfParams interp P) P :=
   modelHookBridge_interpOfParams hagree
 
 theorem tryDecryptFromRecord_eq_tryDecryptFromRecordW_of_rpkBridge
@@ -50,7 +38,7 @@ theorem tryDecryptFromRecord_eq_tryDecryptFromRecordW_of_rpkBridge
     (st : SessionState HwBytes) :
     SessionState.tryDecryptFromRecord P.C (pqxdhSpqrSession P) expected msg ty coins st =
       Proofs.libsignal.SR.SessionState.tryDecryptFromRecordW (cryptoOf' interp)
-        (interpW interp) (Symbolic.Swarm.CREF.Cli.pureSpqrOf interp) expected msg ty coins st :=
+        (interpW interp) (pureSpqrOf interp) expected msg ty coins st :=
   tryDecryptFromRecord_eq_tryDecryptFromRecordW_of_bridge hb expected msg ty coins st
 
 end Symbolic.Swarm.CREF.Cli.Slots

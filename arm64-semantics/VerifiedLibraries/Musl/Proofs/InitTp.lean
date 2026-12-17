@@ -29,8 +29,6 @@ Verifies `init_tpAtom` (`__init_tp(td)`):
 
 set_option autoImplicit false
 
-public section
-
 namespace VerifiedLibraries.Musl
 
 open Arm64
@@ -38,13 +36,15 @@ open Arm64.Process
 open AtomSep
 open AtomSep.ObjLink
 
+public section
+
 /-- AAPCS64 contract for `__init_tp(td)`: initializes thread descriptor `td` (`200` B), sets
     `libc.can_do_threads := 1` (`__libc + 0x0`), installs `TPIDR_EL0 := td + 0xc8` frozen into
     `ErrnoOwn`, and returns `0`. -/
 @[expose] def initTpSpec (pl : LinkPlacement) (oldTp : BitVec 64)
     (tdBs libcBs : List (BitVec 8))
     (sysinfoDq : Dfrac) (sysinfoBs : List (BitVec 8)) : AbiSpec where
-  stackNeed := 16
+  stackNeed := 32
   pre := fun rb =>
     ⌜rb.x0.toNat + Pure.pthreadPrefixBytes ≤ 2 ^ 64 ∧
       tdBs.length = Pure.pthreadPrefixBytes ∧
@@ -61,6 +61,8 @@ open AtomSep.ObjLink
     ptsTo (pl.symAddr "__sysinfo") sysinfoDq sysinfoBs
 
 #derive_abi_frames initTpSpec
+
+end
 
 private theorem split_td_for_init_tp (td : BitVec 64) (bs : List (BitVec 8))
     (hlen : bs.length = Pure.pthreadPrefixBytes) :
@@ -97,6 +99,8 @@ private theorem mk_with_x0 (x0 x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x1
     MachineRegs.mk v x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16
       x17 x18 x19 x20 x21 x22 x23 x24 x25 x26 x27 x28 x29 x30 sp pstate fpsr simd := rfl
 
+public section
+
 /-- General `init_tpAtom` contract parameterized over any persistent code/callee context `ctx`. -/
 theorem init_tp_ok_of_ctx (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (ctx : SepProp) [SepPersistent ctx]
@@ -104,7 +108,7 @@ theorem init_tp_ok_of_ctx (onExit : ProcessOutcome → Prop) (pl : LinkPlacement
     (sysinfoDq : Dfrac) (sysinfoBs : List (BitVec 8))
     (hcode : ctx ⊢ CodeAtomLoaded init_tpAtom pl)
     (hset_tp : AbiCallOk onExit
-      (pl.callTarget init_tpAtom.id 0x0c (.sym "__set_thread_area" false))
+      (pl.callTarget init_tpAtom.id 0x14 (.sym "__set_thread_area" false))
       ctx (setThreadAreaSpec oldTp)) :
     AbiCallOk onExit (pl.atomAddr init_tpAtom.id) ctx
       (initTpSpec pl oldTp tdBs libcBs sysinfoDq sysinfoBs) := by
@@ -123,17 +127,17 @@ theorem init_tp_ok_of_ctx (onExit : ProcessOutcome → Prop) (pl : LinkPlacement
   have hlibc_len' : libcBs.length = 104 := hlibc_len
   have hsys_len' : sysinfoBs.length = 8 := hsys_len
   sep_apply split_td_for_init_tp
-  sym_stack_alloc 16
+  sym_stack_alloc 32
   sym_steps
   sym_call hset_tp
   apply Reaches.assert_pure (φ := rb_ret.x0 = 0#64) (by sep_cancel)
   intro hx0
   rw [hx0]
   sym_steps
-  apply step_atom_svc_set_tid_address_noReloc (atom := init_tpAtom) (pl := pl) (off := 0x3c) hcode
+  apply step_atom_svc_set_tid_address_noReloc (atom := init_tpAtom) (pl := pl) (off := 0x44) hcode
   · rfl
-  · have hpc : (pl.atomAddr init_tpAtom.id + BitVec.ofNat 64 0x3c) + 4#64 =
-        pl.atomAddr init_tpAtom.id + 64#64 := by
+  · have hpc : (pl.atomAddr init_tpAtom.id + BitVec.ofNat 64 0x44) + 4#64 =
+        pl.atomAddr init_tpAtom.id + 72#64 := by
       rw [BitVec.add_assoc]; rfl
     rw [hpc, mk_with_x0]
     sym_steps
@@ -148,7 +152,7 @@ theorem init_tp_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (oldTp : BitVec 64) (tdBs libcBs : List (BitVec 8))
     (sysinfoDq : Dfrac) (sysinfoBs : List (BitVec 8))
     (hsym_set : pl.symAddr "__set_thread_area" = pl.atomAddr set_thread_areaAtom.id)
-    (hven_set : pl.veneerAt init_tpAtom.id 0x0c = none) :
+    (hven_set : pl.veneerAt init_tpAtom.id 0x14 = none) :
     AbiCallOk onExit (pl.atomAddr init_tpAtom.id)
       (CodeAtomLoaded init_tpAtom pl ∗ CodeAtomLoaded set_thread_areaAtom pl)
       (initTpSpec pl oldTp tdBs libcBs sysinfoDq sysinfoBs) := by
@@ -165,13 +169,13 @@ theorem init_tp_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (sysinfoDq : Dfrac) (sysinfoBs : List (BitVec 8))
     (hsym : pl.symAddr "__init_tp" = pl.atomAddr init_tpAtom.id)
     (hsym_set : pl.symAddr "__set_thread_area" = pl.atomAddr set_thread_areaAtom.id)
-    (hven_set : pl.veneerAt init_tpAtom.id 0x0c = none) :
+    (hven_set : pl.veneerAt init_tpAtom.id 0x14 = none) :
     AbiCallOk onExit (pl.symAddr "__init_tp")
       (CodeAtomLoaded init_tpAtom pl ∗ CodeAtomLoaded set_thread_areaAtom pl)
       (initTpSpec pl oldTp tdBs libcBs sysinfoDq sysinfoBs) := by
   rw [hsym]
   exact init_tp_atom_ok onExit pl oldTp tdBs libcBs sysinfoDq sysinfoBs hsym_set hven_set
 
-end VerifiedLibraries.Musl
-
 end
+
+end VerifiedLibraries.Musl

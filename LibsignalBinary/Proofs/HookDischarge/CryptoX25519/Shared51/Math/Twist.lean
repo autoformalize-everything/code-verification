@@ -10,6 +10,7 @@ limitations under the License.
 module
 
 public import LibsignalBinary.Proofs.HookDischarge.CryptoX25519.Shared51.Math.Twist1 -- proof-setup: allow-public-import
+public import LibsignalBinary.UntrustedSpecs.Crypto.X25519Defs
 
 /-!
 # Cyclic Generators, Group Exponents, & Torsion on $E(\mathbb{F}_p)$ and $E_{\text{twist}}(\mathbb{F}_p)$ (`LibsignalBinary.Proofs.HookDischarge.CryptoX25519.Shared51.Math.Twist`)
@@ -172,10 +173,7 @@ theorem twOnCurve_eq_of_twToMontU_eq {P Q : EdPoint}
 
 /-! ## 2. Cyclic Generators `genE` and `genTwist` and Exact Orders -/
 
-/-- Explicit cyclic generator of $E(\mathbb{F}_p)$ of order $8 \cdot \ell$. -/
-@[expose] def genE : EdPoint :=
-  ⟨52589339963068866056883795981360143007660399534554015914666871330345211179532,
-   24812590550853470447908068216147408825700710999780120865598053715981384922836⟩
+export LibsignalBinary.UntrustedSpecs.Crypto.X25519 (genE)
 
 /-- Explicit cyclic generator of $E_{\text{twist}}(\mathbb{F}_p)$ of order $4 \cdot \ell_{\text{twist}}$. -/
 @[expose] def genTwist : EdPoint :=

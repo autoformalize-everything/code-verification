@@ -14,34 +14,21 @@ public import Computational.Proofs.ReductionDsl.OpQuerySessBij  -- proof-setup: 
 /-!
 # Rest-tag padding onto `sessPrimSpec` (untrusted, SC2)
 
-A lane whose op table covers only part of `sessPrimSpec` (FS: `ptEnc` and the symmetric ops;
-Fig8: also the group ops; ...) cannot build a wire bijection onto the full trusted primitive
-oracle directly: the uncovered `SessOp`s have no tag. This file pads the lifted interface with one
-**rest tag per uncovered `SessOp`**, generically over the table:
-
-* `sessDomTy` / `sessCodTy`: `SessOp.Dom` / `SessOp.Cod` as DSL types, with the identity
-  isomorphisms `sessDomIn`/`sessDomOut`, `sessCodOut`/`sessCodIn`.
-* `padRest pe cov`: the rest family of all `SessOp`s with `cov = false`, each a single
-  `pe`-query.
-* `SessCover pe tbl`: the data identifying the tabled ops of `tbl` with the `SessOp`s where
-  `cov = true` (queries through `pe`, answers up to an isomorphism). It is the only per-table
-  input.
-* `padPrimBij`: a `SessCover` through `TEmbed.primL` gives a `PrimBij (sessPrimSpec ℓ Pt)` of
-  `liftIface _ I tbl (noStbl I) (padRest _ c.cov)`, hence (`WireBij.lift`) a full wire bijection
-  onto `sessPrimSpec ℓ Pt + W`.
-* `coinIface` / `coinWireBij`: the coin-target variant over `unifSpec + sessPrimSpec ℓ Pt` (coins
-  through `coinEmb`, primitives through `primEmbR`) for a tag-free base interface (e.g.
-  `coinOnlyBaseIface`), giving a `WireBij (sessPrimSpec ℓ Pt)`.
-* `fsCover pe`, `fig8Cover pe`: the covers of `fsTbl` / `fig8Tbl` (for any `pe`), so the FS
-  (SC2), Fig8 (SC3) lanes get their bijections by instantiation.
+Pads a partially-covered op table (`fsTbl`, `fig8Tbl`, …) with one rest tag per uncovered
+`SessOp`, yielding `padPrimBij` (for `unifSpec + (sessPrimSpec + W)`) and `coinWireBij`
+(for `unifSpec + sessPrimSpec`).
 -/
 
 public section
 
 set_option autoImplicit false
 
-open Computational.Proofs.ReductionDsl.OpQuery (OpQTbl PrimBij PrimTag RestQ TEmbed WireBij liftIface ptag withOpQ)
-open Computational.Proofs.ReductionDsl.OpQuerySess (fig8Tbl fsTbl grpIn grpIn_grpInv grpInv grpInv_grpIn grpOut grpOutInv grpOutInv_grpOut grpOut_grpOutInv noStbl spqrIn spqrIn_spqrInv spqrInv spqrInv_spqrIn spqrOut spqrOutInv spqrOutInv_spqrOut spqrOut_spqrOutInv symIn symIn_symInv symInv symInv_symIn symOut symOutInv symOutInv_symOut symOut_symOutInv)
+open Computational.Proofs.ReductionDsl.OpQuery (OpQTbl PrimBij PrimTag RestQ TEmbed WireBij
+  liftIface ptag withOpQ)
+open Computational.Proofs.ReductionDsl.OpQuerySess (fig8Tbl fsTbl grpIn grpIn_grpInv grpInv
+  grpInv_grpIn grpOut grpOutInv grpOutInv_grpOut grpOut_grpOutInv noStbl spqrIn spqrIn_spqrInv
+  spqrInv spqrInv_spqrIn spqrOut spqrOutInv spqrOutInv_spqrOut spqrOut_spqrOutInv symIn
+  symIn_symInv symInv symInv_symIn symOut symOutInv symOutInv_symOut symOut_symOutInv)
 open CryptoGames.CKA (DHFun)
 open CryptoGames.LibsignalSession (Crypto PublicKey)
 open CryptoVerification.E2E (Bytes)
@@ -64,8 +51,7 @@ variable (ℓ : ℕ) (Pt : Type)
   | .grp o => ReductionDsl.AtomicGroupOp.dom ℓ Pt o
   | .spqr o => ReductionDsl.AtomicSpqrKemOp.dom ℓ Pt o
   | .ptEnc => PtT
-  | .ptDec => PK
-  | .curve .decEncCheck => PK
+  | .ptDec | .curve .decEncCheck => PK
   | .curve .checkRatchetKeyOnCurve => B 32
   | .samplePt => .unit
 
@@ -83,71 +69,61 @@ variable (ℓ : ℕ) (Pt : Type)
   | .sym o => symIn ℓ Pt o
   | .grp o => grpIn ℓ Pt o
   | .spqr o => spqrIn ℓ Pt o
-  | .ptEnc => id
-  | .ptDec => id
-  | .curve .decEncCheck => id
-  | .curve .checkRatchetKeyOnCurve => id
-  | .samplePt => id
+  | .ptEnc | .ptDec | .curve .decEncCheck | .curve .checkRatchetKeyOnCurve | .samplePt => id
 
 @[expose] def sessDomOut : (s : SessOp) → SessionPrim.SessOp.Dom ℓ Pt s → (sessDomTy ℓ Pt s).denote
   | .sym o => symInv ℓ Pt o
   | .grp o => grpInv ℓ Pt o
   | .spqr o => spqrInv ℓ Pt o
-  | .ptEnc => id
-  | .ptDec => id
-  | .curve .decEncCheck => id
-  | .curve .checkRatchetKeyOnCurve => id
-  | .samplePt => id
+  | .ptEnc | .ptDec | .curve .decEncCheck | .curve .checkRatchetKeyOnCurve | .samplePt => id
 
 @[expose] def sessCodOut : (s : SessOp) → SessionPrim.SessOp.Cod ℓ Pt s → (sessCodTy ℓ Pt s).denote
   | .sym o => symOut ℓ Pt o
   | .grp o => grpOut ℓ Pt o
   | .spqr o => spqrOut ℓ Pt o
-  | .ptEnc => id
-  | .ptDec => id
-  | .curve _ => id
-  | .samplePt => id
+  | .ptEnc | .ptDec | .curve _ | .samplePt => id
 
 @[expose] def sessCodIn : (s : SessOp) → (sessCodTy ℓ Pt s).denote → SessionPrim.SessOp.Cod ℓ Pt s
   | .sym o => symOutInv ℓ Pt o
   | .grp o => grpOutInv ℓ Pt o
   | .spqr o => spqrOutInv ℓ Pt o
-  | .ptEnc => id
-  | .ptDec => id
-  | .curve _ => id
-  | .samplePt => id
+  | .ptEnc | .ptDec | .curve _ | .samplePt => id
 
 theorem sessDomIn_out (s : SessOp) (x : SessionPrim.SessOp.Dom ℓ Pt s) :
     sessDomIn ℓ Pt s (sessDomOut ℓ Pt s x) = x := by
   rcases s with o | o | o | _ | _ | (_ | _) | _
-  · exact symIn_symInv ℓ Pt o x
-  · exact grpIn_grpInv ℓ Pt o x
-  · exact spqrIn_spqrInv ℓ Pt o x
-  all_goals rfl
+  all_goals first
+    | rfl
+    | exact symIn_symInv ℓ Pt o x
+    | exact grpIn_grpInv ℓ Pt o x
+    | exact spqrIn_spqrInv ℓ Pt o x
 
 theorem sessDomOut_in (s : SessOp) (x : (sessDomTy ℓ Pt s).denote) :
     sessDomOut ℓ Pt s (sessDomIn ℓ Pt s x) = x := by
   rcases s with o | o | o | _ | _ | (_ | _) | _
-  · exact symInv_symIn ℓ Pt o x
-  · exact grpInv_grpIn ℓ Pt o x
-  · exact spqrInv_spqrIn ℓ Pt o x
-  all_goals rfl
+  all_goals first
+    | rfl
+    | exact symInv_symIn ℓ Pt o x
+    | exact grpInv_grpIn ℓ Pt o x
+    | exact spqrInv_spqrIn ℓ Pt o x
 
 theorem sessCodOut_in (s : SessOp) (b : (sessCodTy ℓ Pt s).denote) :
     sessCodOut ℓ Pt s (sessCodIn ℓ Pt s b) = b := by
-  rcases s with o | o | o | _ | _ | o | _
-  · exact symOut_symOutInv ℓ Pt o b
-  · exact grpOut_grpOutInv ℓ Pt o b
-  · exact spqrOut_spqrOutInv ℓ Pt o b
-  all_goals rfl
+  rcases s with o | o | o | _ | _ | _ | _
+  all_goals first
+    | rfl
+    | exact symOut_symOutInv ℓ Pt o b
+    | exact grpOut_grpOutInv ℓ Pt o b
+    | exact spqrOut_spqrOutInv ℓ Pt o b
 
 theorem sessCodIn_out (s : SessOp) (a : SessionPrim.SessOp.Cod ℓ Pt s) :
     sessCodIn ℓ Pt s (sessCodOut ℓ Pt s a) = a := by
-  rcases s with o | o | o | _ | _ | o | _
-  · exact symOutInv_symOut ℓ Pt o a
-  · exact grpOutInv_grpOut ℓ Pt o a
-  · exact spqrOutInv_spqrOut ℓ Pt o a
-  all_goals rfl
+  rcases s with o | o | o | _ | _ | _ | _
+  all_goals first
+    | rfl
+    | exact symOutInv_symOut ℓ Pt o a
+    | exact grpOutInv_grpOut ℓ Pt o a
+    | exact spqrOutInv_spqrOut ℓ Pt o a
 
 end Ty
 
@@ -189,19 +165,19 @@ structure SessCover {O : Ops (atomicSig ℓ Pt)} (tbl : OpQTbl O T') where
 
 end Cover
 
-/-! ## The padded primitive bijection (assumption targets, `unifSpec + (sessPrimSpec + W)`) -/
+/-! ## The padded primitive bijection (`unifSpec + (sessPrimSpec + W)`) -/
 
 section PadPrim
 
 variable (ℓ : ℕ) (Pt : Type) {ι' : Type} {ιW : Type} (W : OracleSpec ιW)
   {O : Ops (atomicSig ℓ Pt)} {tbl : OpQTbl O (unifSpec + (sessPrimSpec ℓ Pt + W))}
-  (c : SessCover ℓ Pt (Computational.Proofs.ReductionDsl.OpQuery.TEmbed.primL (sessPrimSpec ℓ Pt) W) tbl)
+  (c : SessCover ℓ Pt (TEmbed.primL (sessPrimSpec ℓ Pt) W) tbl)
   (I : Iface (atomicSig ℓ Pt) (unifSpec + W))
 
 /-- `padRest` through the middle embedding. -/
 abbrev padRestL (cov : SessOp → Bool) :
     RestQ (atomicSig ℓ Pt) (unifSpec + (sessPrimSpec ℓ Pt + W)) :=
-  padRest ℓ Pt (Computational.Proofs.ReductionDsl.OpQuery.TEmbed.primL (sessPrimSpec ℓ Pt) W) cov
+  padRest ℓ Pt (TEmbed.primL (sessPrimSpec ℓ Pt) W) cov
 
 /-- The padded lifted interface. -/
 abbrev padIface : Iface (atomicSig ℓ Pt) (unifSpec + (sessPrimSpec ℓ Pt + W)) :=
@@ -221,13 +197,15 @@ abbrev PadPT : Type := PrimTag I tbl (noStbl I) (padRestL ℓ Pt W c.cov)
   if hc : c.cov q.1 = true then ⟨.inl (c.ofP q hc).1, (c.ofP q hc).2⟩
   else ⟨.inr (.inr ⟨q.1, Bool.eq_false_iff.mpr hc⟩), sessDomOut ℓ Pt q.1 q.2⟩
 
-@[expose] def padAnsBack : (g : PadPT ℓ Pt W c I) → (x : ((padIface ℓ Pt W c I).dom (ptag g)).denote) →
+@[expose] def padAnsBack : (g : PadPT ℓ Pt W c I) →
+    (x : ((padIface ℓ Pt W c I).dom (ptag g)).denote) →
     sessPrimSpec ℓ Pt (padToP ℓ Pt W c I g x) → ((padIface ℓ Pt W c I).cod (ptag g)).denote
   | .inl o, x => c.ansBack o.1 o.2 x
   | .inr (.inl ⟨_, h⟩), _ => nomatch h
   | .inr (.inr s), _ => fun a => sessCodOut ℓ Pt s.1 a
 
-@[expose] def padAnsFwd : (g : PadPT ℓ Pt W c I) → (x : ((padIface ℓ Pt W c I).dom (ptag g)).denote) →
+@[expose] def padAnsFwd : (g : PadPT ℓ Pt W c I) →
+    (x : ((padIface ℓ Pt W c I).dom (ptag g)).denote) →
     ((padIface ℓ Pt W c I).cod (ptag g)).denote → sessPrimSpec ℓ Pt (padToP ℓ Pt W c I g x)
   | .inl o, x => c.ansFwd o.1 o.2 x
   | .inr (.inl ⟨_, h⟩), _ => nomatch h
@@ -235,57 +213,41 @@ abbrev PadPT : Type := PrimTag I tbl (noStbl I) (padRestL ℓ Pt W c.cov)
 
 /-- **Padded primitive bijection**: a cover of `tbl` plus rest tags for the uncovered `SessOp`s
 are in bijection with `sessPrimSpec ℓ Pt`. -/
-@[expose] def padPrimBij : PrimBij (sessPrimSpec ℓ Pt) I tbl (noStbl I) (padRestL ℓ Pt W c.cov) where
+@[expose] def padPrimBij :
+    PrimBij (sessPrimSpec ℓ Pt) I tbl (noStbl I) (padRestL ℓ Pt W c.cov) where
   toP := padToP ℓ Pt W c I
   enc_eq := by
     rintro (o | ⟨_, h⟩ | s) x
-    · exact c.q_eq o.1 o.2 x
-    · nomatch h
-    · rfl
+    all_goals first | exact c.q_eq o.1 o.2 x | rfl | nomatch h
   ofP := padOfP ℓ Pt W c I
   ofP_toP := by
     rintro (o | ⟨_, h⟩ | ⟨s, hs⟩) x
     · have hc := c.cov_toP o.1 o.2 x
-      show padOfP ℓ Pt W c I (c.toP o.1 o.2 x) = _
-      unfold padOfP
-      rw [dite_eq_left hc, c.ofP_toP o.1 o.2 x hc]
+      change padOfP ℓ Pt W c I (c.toP o.1 o.2 x) = _
+      unfold padOfP; rw [dite_eq_left hc, c.ofP_toP o.1 o.2 x hc]
     · nomatch h
     · have hc : ¬ c.cov s = true := by simp [hs]
-      show padOfP ℓ Pt W c I ⟨s, sessDomIn ℓ Pt s x⟩ = _
-      unfold padOfP
-      rw [dite_eq_right hc]
+      change padOfP ℓ Pt W c I ⟨s, sessDomIn ℓ Pt s x⟩ = _
+      unfold padOfP; rw [dite_eq_right hc]
       exact Sigma.ext rfl (heq_of_eq (sessDomOut_in ℓ Pt s x))
-  toP_ofP := by
-    intro q
+  toP_ofP q := by
     unfold padOfP
     by_cases hc : c.cov q.1 = true
-    · rw [dite_eq_left hc]
-      exact c.toP_ofP q hc
+    · rw [dite_eq_left hc]; exact c.toP_ofP q hc
     · rw [dite_eq_right hc]
       show (⟨q.1, sessDomIn ℓ Pt q.1 (sessDomOut ℓ Pt q.1 q.2)⟩ : SessPrimQuery ℓ Pt) = q
       rw [sessDomIn_out]
   ansBack := padAnsBack ℓ Pt W c I
   dec_heq := by
     rintro (o | ⟨_, h⟩ | s) x
-    · exact c.dec_heq o.1 o.2 x
-    · nomatch h
-    · exact HEq.rfl
+    all_goals first | exact c.dec_heq o.1 o.2 x | exact HEq.rfl | nomatch h
   ansFwd := padAnsFwd ℓ Pt W c I
   back_fwd := by
     rintro (o | ⟨_, h⟩ | s) x b
-    · exact c.back_fwd o.1 o.2 x b
-    · nomatch h
-    · exact sessCodOut_in ℓ Pt s.1 b
+    all_goals first | exact c.back_fwd o.1 o.2 x b | exact sessCodOut_in ℓ Pt s.1 b | nomatch h
   fwd_back := by
     rintro (o | ⟨_, h⟩ | s) x a
-    · exact c.fwd_back o.1 o.2 x a
-    · nomatch h
-    · exact sessCodIn_out ℓ Pt s.1 a
-
-/-- **Padded wire bijection**: a `W`-bijection of `I` lifts to a `(sessPrimSpec ℓ Pt + W)`-bijection
-of the padded lifted interface. -/
-@[expose] def padWireBij (hI : WireBij W I) : WireBij (sessPrimSpec ℓ Pt + W) (padIface ℓ Pt W c I) :=
-  Computational.Proofs.ReductionDsl.OpQuery.WireBij.lift (padPrimBij ℓ Pt W c I) hI
+    all_goals first | exact c.fwd_back o.1 o.2 x a | exact sessCodIn_out ℓ Pt s.1 a | nomatch h
 
 end PadPrim
 
@@ -319,14 +281,15 @@ variable (tbl) in
 queries. -/
 abbrev coinIface (Rt : RestQ (atomicSig ℓ Pt) (unifSpec + sessPrimSpec ℓ Pt)) :
     Iface (atomicSig ℓ Pt) (unifSpec + sessPrimSpec ℓ Pt) :=
-  Computational.Proofs.ReductionDsl.OpQuery.Iface.addRest (withOpQ I (coinEmb (sessPrimSpec ℓ Pt)) tbl (noStbl I)) Rt
+  Computational.Proofs.ReductionDsl.OpQuery.Iface.addRest
+    (withOpQ I (coinEmb (sessPrimSpec ℓ Pt)) tbl (noStbl I)) Rt
 
 /-- The padded coin-target interface. -/
 abbrev padCoinIface : Iface (atomicSig ℓ Pt) (unifSpec + sessPrimSpec ℓ Pt) :=
   coinIface ℓ Pt tbl I (padRestC ℓ Pt c.cov)
 
-@[expose] def coinToQ : (g : (padCoinIface ℓ Pt c I).Tag) → ((padCoinIface ℓ Pt c I).dom g).denote →
-    SessPrimQuery ℓ Pt
+@[expose] def coinToQ : (g : (padCoinIface ℓ Pt c I).Tag) →
+    ((padCoinIface ℓ Pt c I).dom g).denote → SessPrimQuery ℓ Pt
   | .inl (.inl o), x => c.toP o.1 o.2 x
   | .inl (.inr (.inl ⟨_, h⟩)), _ => nomatch h
   | .inl (.inr (.inr g)), _ => (IsEmpty.false g).elim
@@ -337,14 +300,16 @@ abbrev padCoinIface : Iface (atomicSig ℓ Pt) (unifSpec + sessPrimSpec ℓ Pt) 
   if hc : c.cov q.1 = true then ⟨.inl (.inl (c.ofP q hc).1), (c.ofP q hc).2⟩
   else ⟨.inr ⟨q.1, Bool.eq_false_iff.mpr hc⟩, sessDomOut ℓ Pt q.1 q.2⟩
 
-@[expose] def coinAnsBack : (g : (padCoinIface ℓ Pt c I).Tag) → (x : ((padCoinIface ℓ Pt c I).dom g).denote) →
+@[expose] def coinAnsBack : (g : (padCoinIface ℓ Pt c I).Tag) →
+    (x : ((padCoinIface ℓ Pt c I).dom g).denote) →
     sessPrimSpec ℓ Pt (coinToQ ℓ Pt c I g x) → ((padCoinIface ℓ Pt c I).cod g).denote
   | .inl (.inl o), x => c.ansBack o.1 o.2 x
   | .inl (.inr (.inl ⟨_, h⟩)), _ => nomatch h
   | .inl (.inr (.inr g)), _ => (IsEmpty.false g).elim
   | .inr s, _ => fun a => sessCodOut ℓ Pt s.1 a
 
-@[expose] def coinAnsFwd : (g : (padCoinIface ℓ Pt c I).Tag) → (x : ((padCoinIface ℓ Pt c I).dom g).denote) →
+@[expose] def coinAnsFwd : (g : (padCoinIface ℓ Pt c I).Tag) →
+    (x : ((padCoinIface ℓ Pt c I).dom g).denote) →
     ((padCoinIface ℓ Pt c I).cod g).denote → sessPrimSpec ℓ Pt (coinToQ ℓ Pt c I g x)
   | .inl (.inl o), x => c.ansFwd o.1 o.2 x
   | .inl (.inr (.inl ⟨_, h⟩)), _ => nomatch h
@@ -357,53 +322,49 @@ interface's compile wire is in bijection with `sessPrimSpec ℓ Pt`. -/
   toQ := coinToQ ℓ Pt c I
   enc_eq := by
     rintro ((o | ⟨_, h⟩ | g) | s) x
-    · exact c.q_eq o.1 o.2 x
-    · nomatch h
-    · exact (IsEmpty.false g).elim
-    · rfl
+    all_goals first | exact c.q_eq o.1 o.2 x | exact (IsEmpty.false g).elim | rfl | nomatch h
   ofQ := coinOfQ ℓ Pt c I
   ofQ_toQ := by
     rintro ((o | ⟨_, h⟩ | g) | ⟨s, hs⟩) x
     · have hc := c.cov_toP o.1 o.2 x
-      show coinOfQ ℓ Pt c I (c.toP o.1 o.2 x) = _
-      unfold coinOfQ
-      rw [dite_eq_left hc, c.ofP_toP o.1 o.2 x hc]
+      change coinOfQ ℓ Pt c I (c.toP o.1 o.2 x) = _
+      unfold coinOfQ; rw [dite_eq_left hc, c.ofP_toP o.1 o.2 x hc]
     · nomatch h
     · exact (IsEmpty.false g).elim
     · have hc : ¬ c.cov s = true := by simp [hs]
-      show coinOfQ ℓ Pt c I ⟨s, sessDomIn ℓ Pt s x⟩ = _
-      unfold coinOfQ
-      rw [dite_eq_right hc]
+      change coinOfQ ℓ Pt c I ⟨s, sessDomIn ℓ Pt s x⟩ = _
+      unfold coinOfQ; rw [dite_eq_right hc]
       exact Sigma.ext rfl (heq_of_eq (sessDomOut_in ℓ Pt s x))
-  toQ_ofQ := by
-    intro q
+  toQ_ofQ q := by
     unfold coinOfQ
     by_cases hc : c.cov q.1 = true
-    · rw [dite_eq_left hc]
-      exact c.toP_ofP q hc
+    · rw [dite_eq_left hc]; exact c.toP_ofP q hc
     · rw [dite_eq_right hc]
       show (⟨q.1, sessDomIn ℓ Pt q.1 (sessDomOut ℓ Pt q.1 q.2)⟩ : SessPrimQuery ℓ Pt) = q
       rw [sessDomIn_out]
   ansBack := coinAnsBack ℓ Pt c I
   dec_heq := by
     rintro ((o | ⟨_, h⟩ | g) | s) x
-    · exact c.dec_heq o.1 o.2 x
-    · nomatch h
-    · exact (IsEmpty.false g).elim
-    · exact HEq.rfl
+    all_goals first
+      | exact c.dec_heq o.1 o.2 x
+      | exact (IsEmpty.false g).elim
+      | exact HEq.rfl
+      | nomatch h
   ansFwd := coinAnsFwd ℓ Pt c I
   back_fwd := by
     rintro ((o | ⟨_, h⟩ | g) | s) x b
-    · exact c.back_fwd o.1 o.2 x b
-    · nomatch h
-    · exact (IsEmpty.false g).elim
-    · exact sessCodOut_in ℓ Pt s.1 b
+    all_goals first
+      | exact c.back_fwd o.1 o.2 x b
+      | exact (IsEmpty.false g).elim
+      | exact sessCodOut_in ℓ Pt s.1 b
+      | nomatch h
   fwd_back := by
     rintro ((o | ⟨_, h⟩ | g) | s) x a
-    · exact c.fwd_back o.1 o.2 x a
-    · nomatch h
-    · exact (IsEmpty.false g).elim
-    · exact sessCodIn_out ℓ Pt s.1 a
+    all_goals first
+      | exact c.fwd_back o.1 o.2 x a
+      | exact (IsEmpty.false g).elim
+      | exact sessCodIn_out ℓ Pt s.1 a
+      | nomatch h
 
 end Coin
 
@@ -422,7 +383,8 @@ section Fs
 
 variable (C : Crypto) (encT : Pt → PublicKey)
 
-@[expose] def fsToP : (o : (atomicFsOps ℓ Pt C encT).Op) → ((fsTbl ℓ Pt pe C encT) o).isSome = true →
+@[expose] def fsToP : (o : (atomicFsOps ℓ Pt C encT).Op) →
+    ((fsTbl ℓ Pt pe C encT) o).isSome = true →
     ((atomicFsOps ℓ Pt C encT).dom o).denote → SessPrimQuery ℓ Pt
   | .inl _, h, _ => nomatch h
   | .inr (.inl .ptEncPk), _, x => ⟨.ptEnc, x⟩
@@ -433,21 +395,22 @@ variable (C : Crypto) (encT : Pt → PublicKey)
       ((atomicFsOps ℓ Pt C encT).dom o.1).denote
   | ⟨.sym o, x⟩, _ => ⟨⟨.inr (.inr o), rfl⟩, symInv ℓ Pt o x⟩
   | ⟨.ptEnc, x⟩, _ => ⟨⟨.inr (.inl .ptEncPk), rfl⟩, x⟩
-  | ⟨.grp _, _⟩, h => absurd h Bool.false_ne_true
-  | ⟨.spqr _, _⟩, h => absurd h Bool.false_ne_true
-  | ⟨.ptDec, _⟩, h => absurd h Bool.false_ne_true
-  | ⟨.curve _, _⟩, h => absurd h Bool.false_ne_true
-  | ⟨.samplePt, _⟩, h => absurd h Bool.false_ne_true
+  | ⟨.grp _, _⟩, h | ⟨.spqr _, _⟩, h | ⟨.ptDec, _⟩, h | ⟨.curve _, _⟩, h | ⟨.samplePt, _⟩, h =>
+    absurd h Bool.false_ne_true
 
-@[expose] def fsAnsBack : (o : (atomicFsOps ℓ Pt C encT).Op) → (h : ((fsTbl ℓ Pt pe C encT) o).isSome = true) →
-    (x : ((atomicFsOps ℓ Pt C encT).dom o).denote) → sessPrimSpec ℓ Pt (fsToP ℓ Pt pe C encT o h x) →
+@[expose] def fsAnsBack : (o : (atomicFsOps ℓ Pt C encT).Op) →
+    (h : ((fsTbl ℓ Pt pe C encT) o).isSome = true) →
+    (x : ((atomicFsOps ℓ Pt C encT).dom o).denote) →
+    sessPrimSpec ℓ Pt (fsToP ℓ Pt pe C encT o h x) →
     (((fsTbl ℓ Pt pe C encT) o).get h).raw.denote
   | .inl _, h, _ => nomatch h
   | .inr (.inl .ptEncPk), _, _ => fun a => a
   | .inr (.inr o), _, _ => fun a => symOut ℓ Pt o a
 
-@[expose] def fsAnsFwd : (o : (atomicFsOps ℓ Pt C encT).Op) → (h : ((fsTbl ℓ Pt pe C encT) o).isSome = true) →
-    (x : ((atomicFsOps ℓ Pt C encT).dom o).denote) → (((fsTbl ℓ Pt pe C encT) o).get h).raw.denote →
+@[expose] def fsAnsFwd : (o : (atomicFsOps ℓ Pt C encT).Op) →
+    (h : ((fsTbl ℓ Pt pe C encT) o).isSome = true) →
+    (x : ((atomicFsOps ℓ Pt C encT).dom o).denote) →
+    (((fsTbl ℓ Pt pe C encT) o).get h).raw.denote →
     sessPrimSpec ℓ Pt (fsToP ℓ Pt pe C encT o h x)
   | .inl _, h, _ => nomatch h
   | .inr (.inl .ptEncPk), _, _ => fun a => a
@@ -457,43 +420,27 @@ variable (C : Crypto) (encT : Pt → PublicKey)
 @[expose] def fsCover : SessCover ℓ Pt pe (fsTbl ℓ Pt pe C encT) where
   cov := fsCov
   toP := fsToP ℓ Pt pe C encT
-  cov_toP := by
-    rintro (_ | (⟨⟩ | o)) h x
-    · nomatch h
-    · rfl
-    · rfl
-  q_eq := by
-    rintro (_ | (⟨⟩ | o)) h x
-    · nomatch h
-    · rfl
-    · rfl
+  cov_toP := by rintro (_ | (⟨⟩ | o)) h x; all_goals first | rfl | nomatch h
+  q_eq := by rintro (_ | (⟨⟩ | o)) h x; all_goals first | rfl | nomatch h
   ofP := fsOfP ℓ Pt pe C encT
   ofP_toP := by
     rintro (_ | (⟨⟩ | o)) h x hc
-    · nomatch h
-    · rfl
-    · exact congrArg (Sigma.mk _) (symInv_symIn ℓ Pt o x)
+    all_goals first | rfl | exact congrArg (Sigma.mk _) (symInv_symIn ℓ Pt o x) | nomatch h
   toP_ofP := by
     rintro ⟨(o | o | o | _ | _ | o | _), x⟩ hc
-    · exact congrArg (Sigma.mk _) (symIn_symInv ℓ Pt o x)
-    all_goals first | rfl | exact absurd hc Bool.false_ne_true
+    all_goals first
+      | exact congrArg (Sigma.mk _) (symIn_symInv ℓ Pt o x)
+      | rfl
+      | exact absurd hc Bool.false_ne_true
   ansBack := fsAnsBack ℓ Pt pe C encT
-  dec_heq := by
-    rintro (_ | (⟨⟩ | o)) h x
-    · nomatch h
-    · exact HEq.rfl
-    · exact HEq.rfl
+  dec_heq := by rintro (_ | (⟨⟩ | o)) h x; all_goals first | exact HEq.rfl | nomatch h
   ansFwd := fsAnsFwd ℓ Pt pe C encT
   back_fwd := by
     rintro (_ | (⟨⟩ | o)) h x b
-    · nomatch h
-    · rfl
-    · exact symOut_symOutInv ℓ Pt o b
+    all_goals first | rfl | exact symOut_symOutInv ℓ Pt o b | nomatch h
   fwd_back := by
     rintro (_ | (⟨⟩ | o)) h x a
-    · nomatch h
-    · rfl
-    · exact symOutInv_symOut ℓ Pt o a
+    all_goals first | rfl | exact symOutInv_symOut ℓ Pt o a | nomatch h
 
 end Fs
 
@@ -522,10 +469,8 @@ variable [DecidableEq Pt] [Zero Pt] (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (e
   | ⟨.sym o, x⟩, _ => ⟨⟨.inl (.inr (.inr o)), rfl⟩, symInv ℓ Pt o x⟩
   | ⟨.grp o, x⟩, _ => ⟨⟨.inr o, rfl⟩, grpInv ℓ Pt o x⟩
   | ⟨.ptEnc, x⟩, _ => ⟨⟨.inl (.inr (.inl .ptEncPk)), rfl⟩, x⟩
-  | ⟨.spqr _, _⟩, h => absurd h Bool.false_ne_true
-  | ⟨.ptDec, _⟩, h => absurd h Bool.false_ne_true
-  | ⟨.curve _, _⟩, h => absurd h Bool.false_ne_true
-  | ⟨.samplePt, _⟩, h => absurd h Bool.false_ne_true
+  | ⟨.spqr _, _⟩, h | ⟨.ptDec, _⟩, h | ⟨.curve _, _⟩, h | ⟨.samplePt, _⟩, h =>
+    absurd h Bool.false_ne_true
 
 @[expose] def fig8AnsBack : (o : (atomicFig8Ops ℓ Pt C Dh encPt encT lam).Op) →
     (h : ((fig8Tbl ℓ Pt pe C Dh encPt encT lam) o).isSome = true) →
@@ -551,44 +496,40 @@ variable [DecidableEq Pt] [Zero Pt] (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (e
 @[expose] def fig8Cover : SessCover ℓ Pt pe (fig8Tbl ℓ Pt pe C Dh encPt encT lam) where
   cov := fig8Cov
   toP := fig8ToP ℓ Pt pe C Dh encPt encT lam
-  cov_toP := by
-    rintro ((_ | (⟨⟩ | o)) | o) h x
-    · nomatch h
-    all_goals rfl
-  q_eq := by
-    rintro ((_ | (⟨⟩ | o)) | o) h x
-    · nomatch h
-    all_goals rfl
+  cov_toP := by rintro ((_ | (⟨⟩ | o)) | o) h x; all_goals first | rfl | nomatch h
+  q_eq := by rintro ((_ | (⟨⟩ | o)) | o) h x; all_goals first | rfl | nomatch h
   ofP := fig8OfP ℓ Pt pe C Dh encPt encT lam
   ofP_toP := by
     rintro ((_ | (⟨⟩ | o)) | o) h x hc
-    · nomatch h
-    · rfl
-    · exact congrArg (Sigma.mk _) (symInv_symIn ℓ Pt o x)
-    · exact congrArg (Sigma.mk _) (grpInv_grpIn ℓ Pt o x)
+    all_goals first
+      | rfl
+      | exact congrArg (Sigma.mk _) (symInv_symIn ℓ Pt o x)
+      | exact congrArg (Sigma.mk _) (grpInv_grpIn ℓ Pt o x)
+      | nomatch h
   toP_ofP := by
     rintro ⟨(o | o | o | _ | _ | o | _), x⟩ hc
-    · exact congrArg (Sigma.mk _) (symIn_symInv ℓ Pt o x)
-    · exact congrArg (Sigma.mk _) (grpIn_grpInv ℓ Pt o x)
-    all_goals first | rfl | exact absurd hc Bool.false_ne_true
+    all_goals first
+      | exact congrArg (Sigma.mk _) (symIn_symInv ℓ Pt o x)
+      | exact congrArg (Sigma.mk _) (grpIn_grpInv ℓ Pt o x)
+      | rfl
+      | exact absurd hc Bool.false_ne_true
   ansBack := fig8AnsBack ℓ Pt pe C Dh encPt encT lam
-  dec_heq := by
-    rintro ((_ | (⟨⟩ | o)) | o) h x
-    · nomatch h
-    all_goals exact HEq.rfl
+  dec_heq := by rintro ((_ | (⟨⟩ | o)) | o) h x; all_goals first | exact HEq.rfl | nomatch h
   ansFwd := fig8AnsFwd ℓ Pt pe C Dh encPt encT lam
   back_fwd := by
     rintro ((_ | (⟨⟩ | o)) | o) h x b
-    · nomatch h
-    · rfl
-    · exact symOut_symOutInv ℓ Pt o b
-    · exact grpOut_grpOutInv ℓ Pt o b
+    all_goals first
+      | rfl
+      | exact symOut_symOutInv ℓ Pt o b
+      | exact grpOut_grpOutInv ℓ Pt o b
+      | nomatch h
   fwd_back := by
     rintro ((_ | (⟨⟩ | o)) | o) h x a
-    · nomatch h
-    · rfl
-    · exact symOutInv_symOut ℓ Pt o a
-    · exact grpOutInv_grpOut ℓ Pt o a
+    all_goals first
+      | rfl
+      | exact symOutInv_symOut ℓ Pt o a
+      | exact grpOutInv_grpOut ℓ Pt o a
+      | nomatch h
 
 end Fig8
 

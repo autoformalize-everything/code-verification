@@ -99,10 +99,7 @@ end DY.Libsignal.Composed.Refinement
 namespace DY.Libsignal.Composed.Refinement.Cli
 
 open DY
-open CryptoProofLib.Refinement (ExternInterpretation)
-open DY.Libsignal.HwEvents (MachineEvent)
 open DY.Libsignal.Composed.Refinement
-open CryptoVerification.SignalSession (Inputs Outcome)
 
 /-- Move-level CLI refinement target instantiating `CompRefinesCliMoves` with `ModelAgree` and
 `PqModelRel`. -/

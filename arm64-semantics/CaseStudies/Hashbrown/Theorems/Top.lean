@@ -10,13 +10,14 @@ limitations under the License.
 module
 
 public import CaseStudies.Hashbrown.Spec.Top
-import CaseStudies.Hashbrown.Proofs.Link
+import CaseStudies.Hashbrown.Proofs.V2.Link
 
 /-!
 # End-to-End Whole-Binary Correctness Theorem (`CaseStudies.Hashbrown.Theorems.Top`)
 
 Exports the closed, zero-`sorry` whole-binary theorem
-`hashbrown_cli_universal : HashbrownCliUniversalStmt` (`Role::Theorems`).
+`hashbrown_cli_universal : HashbrownCliUniversalStmt` (`Role::Theorems`),
+backed by stable ProofLib V2 (`CaseStudies.Hashbrown.Proofs.V2.Link`).
 -/
 
 public section
@@ -27,7 +28,7 @@ namespace CaseStudies.Hashbrown
 
 /-- End-to-end total-correctness and memory-safety theorem for `hashbrown_cli.elf`. -/
 theorem hashbrown_cli_universal : HashbrownCliUniversalStmt :=
-  _root_.CaseStudies.Hashbrown.hashbrown_cli_universal_proof
+  _root_.CaseStudies.Hashbrown.Proofs.V2.hashbrown_cli_universal_proof
 
 end CaseStudies.Hashbrown
 

@@ -17,21 +17,8 @@ public import Computational.Proofs.SessionCostedFig8.BundlesMultiFsBase  -- proo
 # SR-10: `SessOK` through the Multi-FS router (`RouterSessOK`)
 
 **Not trusted.** Generic `SessOK` transfer through the state-threading query substitution
-`BundlesMultiFsBase.substQueryComp` / `substQueryRed`, stated on `LiftReC.liftReC` (target ops
-`atomicFig8Ops`, target interface `withAtomicSmp I`):
-
-* `SessOK.liftRe_callBinary`: the `callBinaryComp` wrapper used at every substituted query site.
-* `SubstOK envMap rExpr P c Q B`: Hoare-style derivation over the *pre-substitution* program
-  `c : Comp OpsF I₁ Γ t`, with pre/post on the *substituted* environment `Env Δ` and the post on the
-  `(value, routerState)` pair; soundness `SubstOK.sessOK` gives `SessOK` of
-  `liftReC (substQueryComp mapSamp qImpl envMap rExpr c)`.
-  Query sites take a lifted `SessOK` certificate for the handler `qImpl g` on `[dom g, rStTy]`
-  (`SubstOK.query`); `SubstOK.direct` is the escape hatch for any other shape.
-* `kitSessTriple_substQueryRed`: a `KitSessTriple` for `substQueryRed rInit mapSamp qImpl R` from
-  `SessOK` of the three substituted phase bodies (the trailing re-association `ret`s are free).
-* `kitLiftC_eq_liftReC` (`rfl`): the `KitSessTriple` lift is `liftReC`.
-* Guard split `kitSessTriple_compileFsMulti{,DF}Atomic`: only the real `substQueryRed` triple is
-  needed under the router guard; the `¬guard` fallback is discharged here.
+`BundlesMultiFsBase.substQueryComp` / `substQueryRed` on `LiftReC.liftReC`:
+`SessOK.liftRe_callBinary`, `SubstOK` + `SubstOK.sessOK`, and `kitSessTriple_substQueryRed`.
 -/
 
 public section
@@ -43,18 +30,13 @@ open CryptoGames.CKA (DHFun)
 open CryptoGames.LibsignalSession (Crypto PublicKey)
 open CryptoVerification.E2E (Bytes)
 open CryptoVerification.LibsignalSpqrV1 (MlKem)
-open MainSecurity (BitCodec RAMMacros)
-open ReductionDsl (Comp CostedReduction Env Expr GameCodec Iface Ops Sig Ty Var atomicFig8Ops
-  atomicSessionOps atomicSig)
-open CryptoGames (Party)
-open CryptoGames.LibsignalSession (IdentityKey)
-open CryptoVerification.E2E.RAM (FsG)
-open ReductionDsl (fsaeadHeaderIface fig8SmCodec fig8SmCodecDF)
+open MainSecurity (BitCodec Fits RAMMacros)
+open ReductionDsl (Comp CostedReduction Env Expr GameCodec Iface Ty Var
+  atomicFig8Ops atomicSessionOps atomicSig)
 
 namespace Computational.Proofs.WordRAM.Session.RouterSessOK
 
 open Computational.Proofs.ReductionDsl.CostAlg.Work (exprWork)
-open Computational.Proofs.ReductionDsl.MacroLift (dummyRed guardRed)
 open Computational.Proofs.WordRAM.Compile.DynSites (SiteD)
 open Computational.Proofs.WordRAM.Compile.ExtAssembleC (QueryCode)
 open Computational.Proofs.WordRAM.Compile.GsuppFiniteA (GsuppFiniteAll)
@@ -64,20 +46,13 @@ open Computational.Proofs.WordRAM.Native.PqLay (aEnc)
 open Computational.Proofs.WordRAM.Session.Fig8AstOps (sessDynKit)
 open Computational.Proofs.WordRAM.Session.Fig8Compile (sessBaseIface sessReSampFn withAtomicSmp)
 open Computational.Proofs.WordRAM.Session.Fig8LiftSOK (SessOK envHd envTl envHd_cons envTl_cons)
-open Computational.Proofs.WordRAM.Session.Fig8LiftReSOK (LiftQFree LExprOK SessOK.liftRe_ret
-  SessOK.liftRe_bind SessOK.liftRe_ite SessOK.liftRe_caseOpt SessOK.liftRe_caseSum SessOK.liftRe_iter
-  SessOK.liftRe_foldM)
-open _root_.MainSecurity (Fits)
+open Computational.Proofs.WordRAM.Session.Fig8LiftReSOK (LExprOK SessOK.liftRe_ret
+  SessOK.liftRe_bind SessOK.liftRe_ite SessOK.liftRe_caseOpt SessOK.liftRe_caseSum
+  SessOK.liftRe_iter SessOK.liftRe_foldM)
 open Computational.Proofs.WordRAM.Session.LiftReC (liftReC)
-open Computational.Proofs.WordRAM.Session.SessKitSOK (KitSessTriple envTake2
- kitDummyHandle_fig8Sm kitDummyHandle_fig8SmDF)
-open Computational.Proofs.WordRAM.Session.KitLiftRe (kitLiftC)
-open Computational.Proofs.ReductionDsl.PureAuxMacroLift (compilePureAuxRed)
-open Computational.Proofs.SessionCostedFig8.BundlesAdapters (ckaToFig8Adapters ckaDFToFig8Adapters)
+open Computational.Proofs.WordRAM.Session.SessKitSOK (KitSessTriple envTake2)
 open Computational.Proofs.SessionCostedFig8.BundlesMultiFsBase (substExpr substQueryComp
-  substQueryRed callBinaryComp exprWk1 liftEnvFst liftEnv1 liftEnvFold envId1 envFst2 renId2
-  compileFsMultiAtomic compileFsMultiDFAtomic initRouterStExpr routerQueryMacro
-  fsaeadMultiAtomicIface fsMultiPureAuxBundle)
+  substQueryRed callBinaryComp exprWk1 liftEnvFst liftEnv1 liftEnvFold envId1 envFst2 renId2)
 
 /-! ## 1. Generic substitution layer -/
 
@@ -95,15 +70,18 @@ variable {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt] [Sam
     (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
       (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0))}
 
-/-- `SessOK` through `callBinaryComp m` (the substituted query-site wrapper): the handler `m` on
-`[a, b]` sees the two components of the head pair. -/
-theorem SessOK.liftRe_callBinary {Δ : List (Ty (atomicSig ℓ Pt))} {a b c : Ty (atomicSig ℓ Pt)}
-    {m : Comp (atomicFig8Ops ℓ Pt C Dh encPt encT lam) (withAtomicSmp I) [a, b] c}
+local notation "FOps" => atomicFig8Ops ℓ Pt C Dh encPt encT lam
+local notation "SO" => SessOK w enc A Wd
+local notation "LRc" => liftReC C K Dh encPt encT decT lam I hw0
+local notation "LEx" => LExprOK K decT hw0 enc Wd
+
+/-- `SessOK` through `callBinaryComp m`: the handler `m` on `[a, b]` sees the head pair. -/
+theorem SessOK.liftRe_callBinary {Δ : List (Ty (atomicSig ℓ Pt))}
+    {a b c : Ty (atomicSig ℓ Pt)} {m : Comp FOps (withAtomicSmp I) [a, b] c}
     {P : Env [a, b] → Prop} {Q : Env [a, b] → c.denote → Prop} {B : ℕ}
-    (h : SessOK w enc A Wd P (liftReC C K Dh encPt encT decT lam I hw0 m) Q B) :
-    SessOK w enc A Wd
-      (fun ρ : Env (.prod a b :: Δ) => P (.cons (envHd ρ).1 (.cons (envHd ρ).2 .nil)))
-      (liftReC C K Dh encPt encT decT lam I hw0 (callBinaryComp (Δ := Δ) m))
+    (h : SO P (LRc m) Q B) :
+    SO (fun ρ : Env (.prod a b :: Δ) => P (.cons (envHd ρ).1 (.cons (envHd ρ).2 .nil)))
+      (LRc (callBinaryComp (Δ := Δ) m))
       (fun ρ y => Q (.cons (envHd ρ).1 (.cons (envHd ρ).2 .nil)) y) B := by
   have h3 := KitLiftRe.SessOK.kitLiftC_renameM (Γ := [a, b]) (Δ := a :: b :: .prod a b :: Δ)
     (P' := fun ρ₂ : Env (a :: b :: .prod a b :: Δ) =>
@@ -112,23 +90,23 @@ theorem SessOK.liftRe_callBinary {Δ : List (Ty (atomicSig ℓ Pt))} {a b c : Ty
         envHd ρ₂ = (envHd (envTl (envTl ρ₂))).1))
     (Q' := fun ρ₂ y =>
       Q (.cons (envHd (envTl (envTl ρ₂))).1 (.cons (envHd (envTl (envTl ρ₂))).2 .nil)) y)
-    renId2 h (fun ρ₂ hp hρ₂ => by
+    renId2 h fun ρ₂ hp hρ₂ => by
       rcases ρ₂ with _ | ⟨x, _ | ⟨y, _ | ⟨pr, ρ⟩⟩⟩
       simp only [envHd_cons, envTl_cons] at hp
       obtain ⟨⟨hP, rfl⟩, rfl⟩ := hp
       refine ⟨envTake2 (.cons pr.1 (.cons pr.2 (.cons pr ρ))), hP,
-        SessKitSOK.envFitsW_envTake2 _ hρ₂, ?_, fun _ hy => hy⟩
-      intro u v
-      rcases v with _ | _ | ⟨⟨⟩⟩ <;> rfl)
+        SessKitSOK.envFitsW_envTake2 _ hρ₂, fun _ v => ?_, fun _ hy => hy⟩
+      rcases v with _ | _ | ⟨⟨⟩⟩ <;> rfl
   refine (SessOK.liftRe_bind (Bc := 0) (Bk := 0 + B)
     (Qa := fun (ρ : Env (.prod a b :: Δ)) y => y = (envHd ρ).2)
-    (SessOK.liftRe_ret _ rfl (fun _ _ _ => by simp [exprFitsW]) (fun ρ _ _ => by cases ρ; rfl)
-      (fun _ _ _ => by simp [exprWork]))
+    (SessOK.liftRe_ret _ rfl (fun _ _ _ => by simp [exprFitsW])
+      (fun ρ _ _ => by cases ρ; rfl) (fun _ _ _ => by simp [exprWork]))
     (SessOK.liftRe_bind (Bc := 0) (Bk := B)
       (Qa := fun (ρ : Env (b :: .prod a b :: Δ)) y => y = (envHd (envTl ρ)).1)
       (SessOK.liftRe_ret _ rfl (fun _ _ _ => by simp [exprFitsW])
-        (fun ρ _ _ => by rcases ρ with _ | ⟨_, _ | ⟨_, _⟩⟩; rfl) (fun _ _ _ => by simp [exprWork]))
-      h3)).conseq (fun _ h => h) (fun _ _ _ h => h) (by omega)
+        (fun ρ _ _ => by rcases ρ with _ | ⟨_, _ | ⟨_, _⟩⟩; rfl)
+        (fun _ _ _ => by simp [exprWork])) h3)).conseq
+    (fun _ h => h) (fun _ _ _ h => h) (by omega)
 
 variable {ι₁ : Type} {T₁ : OracleSpec ι₁} {I₁ : Iface (atomicSig ℓ Pt) T₁}
   {rStTy : Ty (atomicSig ℓ Pt)}
@@ -138,28 +116,22 @@ variable (K decT hw0 enc A Wd) in
 substituted environment `Env Δ`; the post is on the `(value, routerState)` pair. -/
 inductive SubstOK
     (mapSamp : ∀ (s : I₁.smp.Samp) {Δ : List (Ty (atomicSig ℓ Pt))},
-      Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ (I₁.smp.sDom s) →
-        Comp (atomicFig8Ops ℓ Pt C Dh encPt encT lam) (withAtomicSmp I) Δ (I₁.smp.sTy s))
-    (qImpl : (g : I₁.Tag) → Comp (atomicFig8Ops ℓ Pt C Dh encPt encT lam) (withAtomicSmp I)
-      [I₁.dom g, rStTy] (.prod (I₁.cod g) rStTy)) :
+      Expr FOps Δ (I₁.smp.sDom s) → Comp FOps (withAtomicSmp I) Δ (I₁.smp.sTy s))
+    (qImpl : (g : I₁.Tag) → Comp FOps (withAtomicSmp I) [I₁.dom g, rStTy] (.prod (I₁.cod g) rStTy)) :
     {Γ Δ : List (Ty (atomicSig ℓ Pt))} → {t : Ty (atomicSig ℓ Pt)} →
-      (∀ ⦃u⦄, Var Γ u → Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ u) →
-      Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ rStTy →
-      (Env Δ → Prop) → Comp (atomicFig8Ops ℓ Pt C Dh encPt encT lam) I₁ Γ t →
+      (∀ ⦃u⦄, Var Γ u → Expr FOps Δ u) → Expr FOps Δ rStTy →
+      (Env Δ → Prop) → Comp FOps I₁ Γ t →
       (Env Δ → (Ty.prod t rStTy).denote → Prop) → ℕ → Prop
   | ret {Γ Δ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
-      {envMap : ∀ ⦃u⦄, Var Γ u → Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ u}
-      {rExpr : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ rStTy}
+      {envMap : ∀ ⦃u⦄, Var Γ u → Expr FOps Δ u} {rExpr : Expr FOps Δ rStTy}
       {P : Env Δ → Prop} {Q : Env Δ → (Ty.prod t rStTy).denote → Prop} {B : ℕ}
-      {e : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Γ t} :
-      LExprOK K decT hw0 enc Wd P (.pair (substExpr envMap e) rExpr) Q B →
+      {e : Expr FOps Γ t} :
+      LEx P (.pair (substExpr envMap e) rExpr) Q B →
       SubstOK mapSamp qImpl envMap rExpr P (.ret e) Q B
   | bind {Γ Δ : List (Ty (atomicSig ℓ Pt))} {a b : Ty (atomicSig ℓ Pt)}
-      {envMap : ∀ ⦃u⦄, Var Γ u → Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ u}
-      {rExpr : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ rStTy}
+      {envMap : ∀ ⦃u⦄, Var Γ u → Expr FOps Δ u} {rExpr : Expr FOps Δ rStTy}
       {P : Env Δ → Prop} {Qb : Env Δ → (Ty.prod b rStTy).denote → Prop} {Bc Bk : ℕ}
-      {c : Comp (atomicFig8Ops ℓ Pt C Dh encPt encT lam) I₁ Γ a}
-      {k : Comp (atomicFig8Ops ℓ Pt C Dh encPt encT lam) I₁ (a :: Γ) b}
+      {c : Comp FOps I₁ Γ a} {k : Comp FOps I₁ (a :: Γ) b}
       (Qa : Env Δ → (Ty.prod a rStTy).denote → Prop) :
       SubstOK mapSamp qImpl envMap rExpr P c Qa Bc →
       SubstOK mapSamp qImpl (liftEnvFst envMap) (.snd (.var .zero))
@@ -167,41 +139,33 @@ inductive SubstOK
         (fun ρ' y => Qb (envTl ρ') y) Bk →
       SubstOK mapSamp qImpl envMap rExpr P (.bind c k) Qb (Bc + Bk)
   | ite {Γ Δ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
-      {envMap : ∀ ⦃u⦄, Var Γ u → Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ u}
-      {rExpr : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ rStTy}
+      {envMap : ∀ ⦃u⦄, Var Γ u → Expr FOps Δ u} {rExpr : Expr FOps Δ rStTy}
       {P : Env Δ → Prop} {Q : Env Δ → (Ty.prod t rStTy).denote → Prop} {Bb Bbody : ℕ}
-      {b : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Γ .bool}
-      {c d : Comp (atomicFig8Ops ℓ Pt C Dh encPt encT lam) I₁ Γ t} :
-      LExprOK K decT hw0 enc Wd P (substExpr envMap b) (fun _ _ => True) Bb →
-      SubstOK mapSamp qImpl envMap rExpr (fun ρ => P ρ ∧ (substExpr envMap b).eval ρ = true) c Q
-        Bbody →
-      SubstOK mapSamp qImpl envMap rExpr (fun ρ => P ρ ∧ (substExpr envMap b).eval ρ = false) d Q
-        Bbody →
+      {b : Expr FOps Γ .bool} {c d : Comp FOps I₁ Γ t} :
+      LEx P (substExpr envMap b) (fun _ _ => True) Bb →
+      SubstOK mapSamp qImpl envMap rExpr
+        (fun ρ => P ρ ∧ (substExpr envMap b).eval ρ = true) c Q Bbody →
+      SubstOK mapSamp qImpl envMap rExpr
+        (fun ρ => P ρ ∧ (substExpr envMap b).eval ρ = false) d Q Bbody →
       SubstOK mapSamp qImpl envMap rExpr P (.ite b c d) Q (Bb + Bbody)
   | caseOpt {Γ Δ : List (Ty (atomicSig ℓ Pt))} {a t : Ty (atomicSig ℓ Pt)}
-      {envMap : ∀ ⦃u⦄, Var Γ u → Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ u}
-      {rExpr : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ rStTy}
+      {envMap : ∀ ⦃u⦄, Var Γ u → Expr FOps Δ u} {rExpr : Expr FOps Δ rStTy}
       {P : Env Δ → Prop} {Q : Env Δ → (Ty.prod t rStTy).denote → Prop} {Be Bbody : ℕ}
-      {e : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Γ (.opt a)}
-      {n : Comp (atomicFig8Ops ℓ Pt C Dh encPt encT lam) I₁ Γ t}
-      {s : Comp (atomicFig8Ops ℓ Pt C Dh encPt encT lam) I₁ (a :: Γ) t}
+      {e : Expr FOps Γ (.opt a)} {n : Comp FOps I₁ Γ t} {s : Comp FOps I₁ (a :: Γ) t}
       (Qa : Env Δ → a.denote → Prop) :
-      LExprOK K decT hw0 enc Wd P (substExpr envMap e) (fun ρ v => ∀ x, v = some x → Qa ρ x) Be →
-      SubstOK mapSamp qImpl envMap rExpr (fun ρ => P ρ ∧ (substExpr envMap e).eval ρ = none) n Q
-        Bbody →
+      LEx P (substExpr envMap e) (fun ρ v => ∀ x, v = some x → Qa ρ x) Be →
+      SubstOK mapSamp qImpl envMap rExpr
+        (fun ρ => P ρ ∧ (substExpr envMap e).eval ρ = none) n Q Bbody →
       SubstOK mapSamp qImpl (liftEnv1 envMap) (exprWk1 rExpr)
         (fun ρ' : Env (a :: Δ) => P (envTl ρ') ∧ Qa (envTl ρ') (envHd ρ')) s
         (fun ρ' y => Q (envTl ρ') y) Bbody →
       SubstOK mapSamp qImpl envMap rExpr P (.caseOpt e n s) Q (Be + Bbody)
   | caseSum {Γ Δ : List (Ty (atomicSig ℓ Pt))} {a b t : Ty (atomicSig ℓ Pt)}
-      {envMap : ∀ ⦃u⦄, Var Γ u → Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ u}
-      {rExpr : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ rStTy}
+      {envMap : ∀ ⦃u⦄, Var Γ u → Expr FOps Δ u} {rExpr : Expr FOps Δ rStTy}
       {P : Env Δ → Prop} {Q : Env Δ → (Ty.prod t rStTy).denote → Prop} {Be Bbody : ℕ}
-      {e : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Γ (.sum a b)}
-      {l : Comp (atomicFig8Ops ℓ Pt C Dh encPt encT lam) I₁ (a :: Γ) t}
-      {r : Comp (atomicFig8Ops ℓ Pt C Dh encPt encT lam) I₁ (b :: Γ) t}
+      {e : Expr FOps Γ (.sum a b)} {l : Comp FOps I₁ (a :: Γ) t} {r : Comp FOps I₁ (b :: Γ) t}
       (Qa : Env Δ → a.denote → Prop) (Qb : Env Δ → b.denote → Prop) :
-      LExprOK K decT hw0 enc Wd P (substExpr envMap e)
+      LEx P (substExpr envMap e)
         (fun ρ v => (∀ x, v = .inl x → Qa ρ x) ∧ (∀ y, v = .inr y → Qb ρ y)) Be →
       SubstOK mapSamp qImpl (liftEnv1 envMap) (exprWk1 rExpr)
         (fun ρ' : Env (a :: Δ) => P (envTl ρ') ∧ Qa (envTl ρ') (envHd ρ')) l
@@ -211,58 +175,45 @@ inductive SubstOK
         (fun ρ' y => Q (envTl ρ') y) Bbody →
       SubstOK mapSamp qImpl envMap rExpr P (.caseSum e l r) Q (Be + Bbody)
   | sample {Γ Δ : List (Ty (atomicSig ℓ Pt))}
-      {envMap : ∀ ⦃u⦄, Var Γ u → Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ u}
-      {rExpr : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ rStTy}
+      {envMap : ∀ ⦃u⦄, Var Γ u → Expr FOps Δ u} {rExpr : Expr FOps Δ rStTy}
       {P : Env Δ → Prop} (s : I₁.smp.Samp)
       {Q : Env Δ → (Ty.prod (I₁.smp.sTy s) rStTy).denote → Prop} {Bs Br : ℕ}
-      {e : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Γ (I₁.smp.sDom s)}
-      (Qs : Env Δ → (I₁.smp.sTy s).denote → Prop) :
-      SessOK w enc A Wd P (liftReC C K Dh encPt encT decT lam I hw0 (mapSamp s (substExpr envMap e)))
-        Qs Bs →
-      LExprOK K decT hw0 enc Wd
-        (fun ρ' : Env (I₁.smp.sTy s :: Δ) => P (envTl ρ') ∧ Qs (envTl ρ') (envHd ρ'))
+      {e : Expr FOps Γ (I₁.smp.sDom s)} (Qs : Env Δ → (I₁.smp.sTy s).denote → Prop) :
+      SO P (LRc (mapSamp s (substExpr envMap e))) Qs Bs →
+      LEx (fun ρ' : Env (I₁.smp.sTy s :: Δ) => P (envTl ρ') ∧ Qs (envTl ρ') (envHd ρ'))
         (.pair (.var .zero) (exprWk1 rExpr)) (fun ρ' y => Q (envTl ρ') y) Br →
       SubstOK mapSamp qImpl envMap rExpr P (.sample s e) Q (Bs + Br)
   | query {Γ Δ : List (Ty (atomicSig ℓ Pt))}
-      {envMap : ∀ ⦃u⦄, Var Γ u → Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ u}
-      {rExpr : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ rStTy}
+      {envMap : ∀ ⦃u⦄, Var Γ u → Expr FOps Δ u} {rExpr : Expr FOps Δ rStTy}
       {P : Env Δ → Prop} (g : I₁.Tag)
       {Q : Env Δ → (Ty.prod (I₁.cod g) rStTy).denote → Prop} {Be Bq : ℕ}
-      {e : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Γ (I₁.dom g)}
+      {e : Expr FOps Γ (I₁.dom g)}
       (QPre : (I₁.dom g).denote → rStTy.denote → Prop)
       (QPost : (I₁.dom g).denote → rStTy.denote → (Ty.prod (I₁.cod g) rStTy).denote → Prop) :
-      LExprOK K decT hw0 enc Wd P (.pair (substExpr envMap e) rExpr) (fun _ v => QPre v.1 v.2) Be →
-      SessOK w enc A Wd (fun ρ : Env [I₁.dom g, rStTy] => QPre (envHd ρ) (envHd (envTl ρ)))
-        (liftReC C K Dh encPt encT decT lam I hw0 (qImpl g))
-        (fun ρ y => QPost (envHd ρ) (envHd (envTl ρ)) y) Bq →
+      LEx P (.pair (substExpr envMap e) rExpr) (fun _ v => QPre v.1 v.2) Be →
+      SO (fun ρ : Env [I₁.dom g, rStTy] => QPre (envHd ρ) (envHd (envTl ρ)))
+        (LRc (qImpl g)) (fun ρ y => QPost (envHd ρ) (envHd (envTl ρ)) y) Bq →
       (∀ ρ y, P ρ → QPost ((substExpr envMap e).eval ρ) (rExpr.eval ρ) y → Q ρ y) →
       SubstOK mapSamp qImpl envMap rExpr P (.query g e) Q (Be + Bq)
   | iter {Γ Δ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
-      {envMap : ∀ ⦃u⦄, Var Γ u → Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ u}
-      {rExpr : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ rStTy}
-      {P : Env Δ → Prop} (n : ℕ)
-      {e : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Γ t}
-      {body : Comp (atomicFig8Ops ℓ Pt C Dh encPt encT lam) I₁ (t :: Γ) t}
+      {envMap : ∀ ⦃u⦄, Var Γ u → Expr FOps Δ u} {rExpr : Expr FOps Δ rStTy}
+      {P : Env Δ → Prop} (n : ℕ) {e : Expr FOps Γ t} {body : Comp FOps I₁ (t :: Γ) t}
       (Inv : Env Δ → ℕ → (Ty.prod t rStTy).denote → Prop) {Be Bb : ℕ} :
       Fits w n →
-      LExprOK K decT hw0 enc Wd P (.pair (substExpr envMap e) rExpr) (fun ρ v => Inv ρ 0 v) Be →
+      LEx P (.pair (substExpr envMap e) rExpr) (fun ρ v => Inv ρ 0 v) Be →
       (∀ j < n, SubstOK mapSamp qImpl (liftEnvFst envMap) (.snd (.var .zero))
         (fun ρ' : Env (.prod t rStTy :: Δ) => P (envTl ρ') ∧ Inv (envTl ρ') j (envHd ρ')) body
         (fun ρ' y => Inv (envTl ρ') (j + 1) y) Bb) →
       SubstOK mapSamp qImpl envMap rExpr P (.iter n e body) (fun ρ y => Inv ρ n y) (Be + n * Bb)
   | foldM {Γ Δ : List (Ty (atomicSig ℓ Pt))} {a u : Ty (atomicSig ℓ Pt)}
-      {envMap : ∀ ⦃u⦄, Var Γ u → Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ u}
-      {rExpr : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ rStTy}
-      {P : Env Δ → Prop} (Kc : ℕ)
-      {l : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Γ (.list a)}
-      {z : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Γ u}
-      {f : Comp (atomicFig8Ops ℓ Pt C Dh encPt encT lam) I₁ (a :: u :: Γ) u}
+      {envMap : ∀ ⦃u⦄, Var Γ u → Expr FOps Δ u} {rExpr : Expr FOps Δ rStTy}
+      {P : Env Δ → Prop} (Kc : ℕ) {l : Expr FOps Γ (.list a)} {z : Expr FOps Γ u}
+      {f : Comp FOps I₁ (a :: u :: Γ) u}
       (ElemOK : Env Δ → a.denote → Prop) (Inv : Env Δ → ℕ → (Ty.prod u rStTy).denote → Prop)
       {Bl Bz Bf : ℕ} :
       Fits w Kc →
-      LExprOK K decT hw0 enc Wd P (substExpr envMap l)
-        (fun ρ (v : List a.denote) => ∀ x ∈ v.take Kc, ElemOK ρ x) Bl →
-      LExprOK K decT hw0 enc Wd P (.pair (substExpr envMap z) rExpr) (fun ρ v => Inv ρ 0 v) Bz →
+      LEx P (substExpr envMap l) (fun ρ (v : List a.denote) => ∀ x ∈ v.take Kc, ElemOK ρ x) Bl →
+      LEx P (.pair (substExpr envMap z) rExpr) (fun ρ v => Inv ρ 0 v) Bz →
       (∀ j < Kc, SubstOK mapSamp qImpl (liftEnvFold envMap) (.snd (.var (.succ .zero)))
         (fun ρ' : Env (a :: .prod u rStTy :: Δ) => P (envTl (envTl ρ')) ∧
           ElemOK (envTl (envTl ρ')) (envHd ρ') ∧ Inv (envTl (envTl ρ')) j (envHd (envTl ρ')))
@@ -270,19 +221,15 @@ inductive SubstOK
       SubstOK mapSamp qImpl envMap rExpr P (.foldM Kc l z f)
         (fun ρ y => Inv ρ (min Kc ((substExpr envMap l).eval ρ).length) y) (Bl + Bz + Kc * Bf)
   | direct {Γ Δ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
-      {envMap : ∀ ⦃u⦄, Var Γ u → Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ u}
-      {rExpr : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ rStTy}
+      {envMap : ∀ ⦃u⦄, Var Γ u → Expr FOps Δ u} {rExpr : Expr FOps Δ rStTy}
       {P : Env Δ → Prop} {Q : Env Δ → (Ty.prod t rStTy).denote → Prop} {B : ℕ}
-      {c : Comp (atomicFig8Ops ℓ Pt C Dh encPt encT lam) I₁ Γ t} :
-      SessOK w enc A Wd P
-        (liftReC C K Dh encPt encT decT lam I hw0 (substQueryComp mapSamp qImpl envMap rExpr c))
-        Q B →
+      {c : Comp FOps I₁ Γ t} :
+      SO P (LRc (substQueryComp mapSamp qImpl envMap rExpr c)) Q B →
       SubstOK mapSamp qImpl envMap rExpr P c Q B
   | conseq {Γ Δ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
-      {envMap : ∀ ⦃u⦄, Var Γ u → Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ u}
-      {rExpr : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ rStTy}
+      {envMap : ∀ ⦃u⦄, Var Γ u → Expr FOps Δ u} {rExpr : Expr FOps Δ rStTy}
       {P P' : Env Δ → Prop} {Q Q' : Env Δ → (Ty.prod t rStTy).denote → Prop} {B B' : ℕ}
-      {c : Comp (atomicFig8Ops ℓ Pt C Dh encPt encT lam) I₁ Γ t} :
+      {c : Comp FOps I₁ Γ t} :
       SubstOK mapSamp qImpl envMap rExpr P c Q B → (∀ ρ, P' ρ → P ρ) →
       (∀ ρ y, P' ρ → Q ρ y → Q' ρ y) → B ≤ B' →
       SubstOK mapSamp qImpl envMap rExpr P' c Q' B'
@@ -290,61 +237,44 @@ inductive SubstOK
 /-- **Soundness** of `SubstOK`. -/
 theorem SubstOK.sessOK
     {mapSamp : ∀ (s : I₁.smp.Samp) {Δ : List (Ty (atomicSig ℓ Pt))},
-      Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ (I₁.smp.sDom s) →
-        Comp (atomicFig8Ops ℓ Pt C Dh encPt encT lam) (withAtomicSmp I) Δ (I₁.smp.sTy s)}
-    {qImpl : (g : I₁.Tag) → Comp (atomicFig8Ops ℓ Pt C Dh encPt encT lam) (withAtomicSmp I)
-      [I₁.dom g, rStTy] (.prod (I₁.cod g) rStTy)}
+      Expr FOps Δ (I₁.smp.sDom s) → Comp FOps (withAtomicSmp I) Δ (I₁.smp.sTy s)}
+    {qImpl : (g : I₁.Tag) → Comp FOps (withAtomicSmp I) [I₁.dom g, rStTy] (.prod (I₁.cod g) rStTy)}
     {Γ Δ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
-    {envMap : ∀ ⦃u⦄, Var Γ u → Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ u}
-    {rExpr : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ rStTy}
-    {P : Env Δ → Prop} {c : Comp (atomicFig8Ops ℓ Pt C Dh encPt encT lam) I₁ Γ t}
+    {envMap : ∀ ⦃u⦄, Var Γ u → Expr FOps Δ u} {rExpr : Expr FOps Δ rStTy}
+    {P : Env Δ → Prop} {c : Comp FOps I₁ Γ t}
     {Q : Env Δ → (Ty.prod t rStTy).denote → Prop} {B : ℕ}
     (h : SubstOK K decT hw0 enc A Wd mapSamp qImpl envMap rExpr P c Q B) :
-    SessOK w enc A Wd P
-      (liftReC C K Dh encPt encT decT lam I hw0 (substQueryComp mapSamp qImpl envMap rExpr c)) Q B := by
+    SO P (LRc (substQueryComp mapSamp qImpl envMap rExpr c)) Q B := by
   induction h with
   | ret he =>
-    simp only [substQueryComp]
     exact SessOK.liftRe_ret _ he.1 (fun ρ hp hρ => (he.2 ρ hp hρ).1)
       (fun ρ hp hρ => (he.2 ρ hp hρ).2.2) (fun ρ hp hρ => (he.2 ρ hp hρ).2.1)
-  | bind Qa _ _ ihc ihk =>
-    simp only [substQueryComp]
-    exact SessOK.liftRe_bind ihc ihk
+  | bind _ _ _ ihc ihk => exact SessOK.liftRe_bind ihc ihk
   | ite hb _ _ ihc ihd =>
-    simp only [substQueryComp]
     exact SessOK.liftRe_ite _ hb.1
       (fun ρ hp hρ => ⟨(hb.2 ρ hp hρ).1, (hb.2 ρ hp hρ).2.1⟩) ihc ihd
   | caseOpt Qa he _ _ ihn ihs =>
-    simp only [substQueryComp]
     exact SessOK.liftRe_caseOpt (Qa := Qa) _ he.1
       (fun ρ hp hρ => ⟨(he.2 ρ hp hρ).1, (he.2 ρ hp hρ).2.1, (he.2 ρ hp hρ).2.2⟩) ihn ihs
   | caseSum Qa Qb he _ _ ihl ihr =>
-    simp only [substQueryComp]
     exact SessOK.liftRe_caseSum (Qa := Qa) (Qb := Qb) _ he.1
       (fun ρ hp hρ => ⟨(he.2 ρ hp hρ).1, (he.2 ρ hp hρ).2.1, (he.2 ρ hp hρ).2.2⟩) ihl ihr
-  | sample s Qs hs hr =>
-    simp only [substQueryComp]
+  | sample _ _ hs hr =>
     exact SessOK.liftRe_bind hs
       (SessOK.liftRe_ret _ hr.1 (fun ρ hp hρ => (hr.2 ρ hp hρ).1)
         (fun ρ hp hρ => (hr.2 ρ hp hρ).2.2) (fun ρ hp hρ => (hr.2 ρ hp hρ).2.1))
-  | @query Γ Δ envMap rExpr P g Q Be Bq e QPre QPost he hcall hpost =>
-    simp only [substQueryComp]
+  | @query _ Δ envMap rExpr P _ _ _ _ e QPre QPost he hcall hpost =>
     refine SessOK.liftRe_bind
       (Qa := fun ρ v => v = (Expr.pair (substExpr envMap e) rExpr).eval ρ ∧ QPre v.1 v.2)
       (SessOK.liftRe_ret _ he.1 (fun ρ hp hρ => (he.2 ρ hp hρ).1)
         (fun ρ hp hρ => ⟨rfl, (he.2 ρ hp hρ).2.2⟩) (fun ρ hp hρ => (he.2 ρ hp hρ).2.1)) ?_
-    refine (SessOK.liftRe_callBinary (Δ := Δ) hcall).conseq ?_ ?_ le_rfl
-    · rintro ρ' ⟨_, _, h⟩
-      simpa only [envHd_cons, envTl_cons] using h
-    · rintro ρ' y ⟨hp, hv, _⟩ hy
-      simp only [envHd_cons, envTl_cons] at hy
-      rw [hv] at hy
-      exact hpost _ _ hp hy
+    refine (SessOK.liftRe_callBinary (Δ := Δ) hcall).conseq
+      (by rintro ρ' ⟨_, _, h⟩; simpa only [envHd_cons, envTl_cons] using h)
+      (by rintro ρ' y ⟨hp, hv, _⟩ hy; simp only [envHd_cons, envTl_cons] at hy; rw [hv] at hy
+          exact hpost _ _ hp hy) le_rfl
   | iter n Inv hn he _ ih =>
-    simp only [substQueryComp]
     exact SessOK.liftRe_iter n _ Inv hn he.1 (fun ρ hp hρ => he.2 ρ hp hρ) ih
   | foldM Kc ElemOK Inv hK hl hz _ ihf =>
-    simp only [substQueryComp]
     exact SessOK.liftRe_foldM Kc _ _ ElemOK Inv hK hl.1 hz.1 (fun ρ hp hρ => hl.2 ρ hp hρ)
       (fun ρ hp hρ => hz.2 ρ hp hρ) ihf
   | direct h => exact h
@@ -362,9 +292,10 @@ variable {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt] [Sam
   {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
   {I : Iface (atomicSig ℓ Pt) (unifSpec + W)}
 
-/-- **`KitSessTriple` for `substQueryRed`** from `SessOK` of the three substituted phase bodies
-(stated on the pre-reassociation `((value, σ), routerState)` triples); the trailing
-re-association / projection `ret`s cost `0`. -/
+local notation "FOps" => atomicFig8Ops ℓ Pt C Dh encPt encT lam
+
+/-- **`KitSessTriple` for `substQueryRed`** from `SessOK` of the three substituted phase bodies;
+the trailing re-association / projection `ret`s cost `0`. -/
 theorem kitSessTriple_substQueryRed {hw64 : 64 ≤ w} {hw192 : w ≤ 192}
     {Ans : AnsPred (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
       (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w (by omega)))}
@@ -374,13 +305,11 @@ theorem kitSessTriple_substQueryRed {hw64 : 64 ≤ w} {hw192 : w ≤ 192}
     {κ : Type} {G : OracleSpec κ} {Cd : GameCodec (atomicSig ℓ Pt) G}
     {ι₁ : Type} {T₁ : OracleSpec ι₁} {I₁ : Iface (atomicSig ℓ Pt) T₁}
     {rStTy : Ty (atomicSig ℓ Pt)}
-    (rInit : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) [.unit] rStTy)
+    (rInit : Expr FOps [.unit] rStTy)
     (mapSamp : ∀ (s : I₁.smp.Samp) {Δ : List (Ty (atomicSig ℓ Pt))},
-      Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ (I₁.smp.sDom s) →
-        Comp (atomicFig8Ops ℓ Pt C Dh encPt encT lam) (withAtomicSmp I) Δ (I₁.smp.sTy s))
-    (qImpl : (g : I₁.Tag) → Comp (atomicFig8Ops ℓ Pt C Dh encPt encT lam) (withAtomicSmp I)
-      [I₁.dom g, rStTy] (.prod (I₁.cod g) rStTy))
-    (R : CostedReduction (atomicFig8Ops ℓ Pt C Dh encPt encT lam) I₁ G Cd .unit .unit .bool .bool)
+      Expr FOps Δ (I₁.smp.sDom s) → Comp FOps (withAtomicSmp I) Δ (I₁.smp.sTy s))
+    (qImpl : (g : I₁.Tag) → Comp FOps (withAtomicSmp I) [I₁.dom g, rStTy] (.prod (I₁.cod g) rStTy))
+    (R : CostedReduction FOps I₁ G Cd .unit .unit .bool .bool)
     (Reach : ℕ → (Ty.prod R.σ rStTy).denote → Prop) (Q_in : κ → Prop)
     (OutP : κ → Cd.R.denote → Prop) (qFuel xI xS xF : ℕ)
     (hReach : ∀ k s, k ≤ qFuel → Reach k s → ValFitsW w (aEnc ℓ Pt) (.prod R.σ rStTy) s)
@@ -405,29 +334,18 @@ theorem kitSessTriple_substQueryRed {hw64 : 64 ≤ w} {hw192 : w ≤ 192}
       qFuel xI xS xF where
   reachVal := hReach
   init := (SessOK.liftRe_bind (Bk := 0) hInit
-      (SessOK.liftRe_ret _ rfl (fun _ _ _ => by simp [exprFitsW])
-        (fun ρ hp _ => by cases ρ; exact hp.2) (fun _ _ _ => by simp [exprWork]))).conseq
+    (SessOK.liftRe_ret _ rfl (fun _ _ _ => by simp [exprFitsW])
+      (fun ρ hp _ => by cases ρ; exact hp.2) (fun _ _ _ => by simp [exprWork]))).conseq
     (fun _ h => h) (fun _ _ _ h => h) (by omega)
   handle k hk t ht := (SessOK.liftRe_bind (Bk := 0) (hHandle k hk t ht)
-      (SessOK.liftRe_ret _ rfl (fun _ _ _ => by simp [exprFitsW])
-        (fun ρ hp _ => by cases ρ; exact hp.2) (fun _ _ _ => by simp [exprWork]))).conseq
+    (SessOK.liftRe_ret _ rfl (fun _ _ _ => by simp [exprFitsW])
+      (fun ρ hp _ => by cases ρ; exact hp.2) (fun _ _ _ => by simp [exprWork]))).conseq
     (fun _ h => h) (fun _ _ _ h => h) (by omega)
   fin k hk := (SessOK.liftRe_bind (Bk := 0) (hFin k hk)
-      (SessOK.liftRe_ret _ rfl (fun _ _ _ => by simp [exprFitsW])
-        (fun _ _ _ => trivial) (fun _ _ _ => by simp [exprWork]))).conseq
+    (SessOK.liftRe_ret _ rfl (fun _ _ _ => by simp [exprFitsW])
+      (fun _ _ _ => trivial) (fun _ _ _ => by simp [exprWork]))).conseq
     (fun _ h => h) (fun _ _ _ h => h) (by omega)
 
 end Triple
-
-/-! ## 3. Guard split for `compileFsMulti{,DF}Atomic` -/
-
-section Guard
-
-variable {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-  {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
-  {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
-  {idOf : Party → IdentityKey}
-
-end Guard
 
 end Computational.Proofs.WordRAM.Session.RouterSessOK

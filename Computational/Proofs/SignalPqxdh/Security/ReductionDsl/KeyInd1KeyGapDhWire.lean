@@ -33,7 +33,10 @@ public section
 set_option autoImplicit false
 
 open SignalPqxdh SignalPqxdh.Security SignalPqxdh.Security.FgGapDh SignalPqxdh.Security.FgGapDh1Key
-open _root_.ReductionDsl hiding B PTag U32 bundleOfV bundleT bundleV dhSecretsT drKeyOfV drKeyT drKeyV hdrOfV hdrT hdrV keyIndCodec keyIndQT keyIndQenc keyIndRT keyIndRdec keyIndRenc pqPrimIface pqSigAndDdhIface sampleIndex sidT sidV
+open _root_.ReductionDsl hiding
+  B PTag U32 bundleOfV bundleT bundleV dhSecretsT drKeyOfV drKeyT drKeyV hdrOfV hdrT hdrV
+  keyIndCodec keyIndQT keyIndQenc keyIndRT keyIndRdec keyIndRenc pqPrimIface pqSigAndDdhIface
+  sampleIndex sidT sidV
 open SignalPqxdh.LegacyCosted
 open OracleSpec OracleComp
 
@@ -60,34 +63,6 @@ theorem fgKeyInd1KeyGapDhProg_totalCost_le_stepCostBudget (S : Setup) (b : Query
       _root_.SignalPqxdh.LegacyCosted.stepCostBudget S b :=
   (fgKeyInd1KeyGapDhProg_totalCost_le S b).trans (securityStepCostBudget_le_legacy S b)
 
-section TupleKeyedSyntactic
-
-private theorem tk_wrapBase2_costUB {Γ₁ Γ₂ Δ : List PT} [Ext Γ₁ Δ] [Ext Γ₂ Δ]
-    (pa : Var Γ₁ params2Ty) (sm : Var Γ₂ simTy)
-    (c : Comp pqxdhOps pqPrimIface Δ (.prod keyIndRespTy keyIndStateTy)) :
-    (wrapBase2 pa sm c).costUB = c.costUB + 30 := by
-  simp only [wrapBase2, smUpd, smMk, bindV_costUB, gPrim_costUB,
-    smFgL_costUB, smRaw_costUB, smLog_costUB, smPows_costUB, v_costUB, Comp.costUB, Expr.costUB]
-
-private theorem tk_wrapSim2_costUB {Γ₁ Δ : List PT} [Ext Γ₁ Δ]
-    (pa : Var Γ₁ params2Ty)
-    (c : Comp pqxdhOps pqGapDhIface Δ (.prod keyIndRespTy simTy)) :
-    (wrapSim2 pa c).costUB = c.costUB + 9 := rfl
-
-end TupleKeyedSyntactic
-
-section BilinearDdh
-
-set_option allowUnsafeReducibility true
-attribute [local implicit_reducible] sigAndDdhOracle gapDhDdhOracle Env.get Ext.wk
-  CostedReduction.σ fgKeyInd1KeyGapDhProg
-
-private def Ddh1KeyStep {α : Type} (m : ℕ) (Q : α → Prop)
-    (oa : OracleComp (PrimBaseSpec + sigAndDdhOracle.spec) α) : Prop :=
-  oa.IsQueryBoundP (fun q => isDdhChalQuery q = true) m ∧ ∀ x ∈ support oa, Q x
-
-end BilinearDdh
-
 theorem fgKeyInd1KeyGapDhProg_evalDist_eq (P : Primitives)
     (isValidDhTriple : Bytes → Bytes → Bytes → Bool) (pow8 : Bytes → Bytes)
     (S : Setup) (b : QueryBudget) (A : BoundedAdv (KeyIndAdversary S) b) :
@@ -109,19 +84,16 @@ theorem fgKeyInd1KeyGapDhProg_gapDhWithSignReal_eq (P : Primitives)
     (S : Setup) (b : QueryBudget) (A : BoundedAdv (KeyIndAdversary S) b) :
     GapDhWithSignReal P isValidDhTriple pow8 (fgKeyInd1KeyGapDhDslAdv S b A) =
       GapDhWithSignReal P isValidDhTriple pow8 (fgKeyInd1KeyGapDhAdv4 S b A) :=
-  congrArg ENNReal.toReal
-    (fgKeyInd1KeyGapDhProg_gapDhWithSign_eq P isValidDhTriple pow8 S b A)
+  congrArg ENNReal.toReal (fgKeyInd1KeyGapDhProg_gapDhWithSign_eq P isValidDhTriple pow8 S b A)
 
 /-- Imperfect-correctness `G3 -> G3.5` `GapDhWithSign` advantage bound over
     `fgKeyInd1KeyGapDhDslAdv`. -/
 theorem keyIndAdvG3_1Key_le_gapDhWithSignδ_dsl
     (S : Setup) (P : Primitives) (hP : CryptoWellFormedPrimitivesδ P)
-    (δ : ℝ) (hδ : KemDeltaCorrectReal P δ)
-    (b : QueryBudget) (A : BoundedAdv (KeyIndAdversary S) b) :
+    (δ : ℝ) (hδ : KemDeltaCorrectReal P δ) (b : QueryBudget) (A : BoundedAdv (KeyIndAdversary S) b) :
     Proofs.SignalPqxdh.Security.keyIndAdvG3_1Key S P A.1 ≤
       2 * (((S.N_spk_tot : ℝ) * ((S.N_id : ℝ) + (S.N_send_tot : ℝ)) +
-            (S.N_id : ℝ) * (S.N_send_tot : ℝ) +
-            (S.N_opk_tot : ℝ) * (S.N_send_opk_tot : ℝ)) *
+            (S.N_id : ℝ) * (S.N_send_tot : ℝ) + (S.N_opk_tot : ℝ) * (S.N_send_opk_tot : ℝ)) *
             GapDhWithSignReal P P.isValidDhTriple P.pow8 (fgKeyInd1KeyGapDhDslAdv S b A)) +
       kemDecapsFailureTermReal S δ := by
   rw [fgKeyInd1KeyGapDhProg_gapDhWithSignReal_eq]

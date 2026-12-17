@@ -146,26 +146,6 @@ private theorem fig8ReceiveAtomicE_cost_tight20 (T B : ℕ) {Γ : List (Ty ASig)
     Computational.Proofs.ReductionDsl.Fig8Atomic.prngUpExpr_cost,
     fsReceiveAtomicE_cost_tight20]
 
-theorem fsReceiveAtomicE_cost_tight (T B : ℕ) {Γ : List (Ty ASig)}
-    (stE : Expr AOps Γ (ReductionDsl.fsRecvStT (ℓ := ℓ) (Pt := Pt)))
-    (cE : Expr AOps Γ (fig8CtT (ℓ := ℓ) (Pt := Pt))) :
-    (fsReceiveAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (decT := decT) (lam := lam) idA idB T B stE cE).cost ≤
-      stE.cost + cE.cost + 20 * T + 3 * bits B + 16 * (ℓ / 32) + 2250000 := by
-  let _ := (inferInstance : SampleableType Pt)
-  have h := fsReceiveAtomicE_cost_tight20 C K idA idB Dh encPt encT decT lam T B stE cE
-  omega
-
-theorem fig8ReceiveAtomicE_cost_tight (T B : ℕ) {Γ : List (Ty ASig)}
-    (stE : Expr AOps Γ (ReductionDsl.fig8StT (ℓ := ℓ) (Pt := Pt)))
-    (cE : Expr AOps Γ (fig8CtT (ℓ := ℓ) (Pt := Pt))) :
-    (fig8ReceiveAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (decT := decT) (lam := lam) idA idB T B stE cE).cost ≤
-      stE.cost + cE.cost + 20 * T + 5 * bits B + 16 * (ℓ / 32) + 2400000 := by
-  let _ := (inferInstance : SampleableType Pt)
-  have h := fig8ReceiveAtomicE_cost_tight20 C K idA idB Dh encPt encT decT lam T B stE cE
-  omega
-
 theorem keptRecvAtomicE_cost_tight (T : ℕ) {Γ : List (Ty ASig)}
     (kE : Expr AOps Γ (keptT ℓ Pt))
     (cE : Expr AOps Γ (fig8CtT (ℓ := ℓ) (Pt := Pt))) :
@@ -715,13 +695,14 @@ theorem sentEvalAtomicE_cost_tight (L B_cap : ℕ) {Γ : List (Ty ASig)}
 
 /-! ## Query, cost, and description-bit bounds -/
 
+local notation "eBits" => KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits
+local notation "cBits" => atomicCompDescBits atomicSessionOpDescBits (fun _ => 8) (fun _ => 8)
+
 private theorem fwdOnAcceptC_queries (qep Lq : ℕ) {Γ : List (Ty ASig)}
-    (sE : Expr AOps Γ (simBaseT ℓ Pt))
-    (ci?E : Expr AOps Γ (.opt .nat)) (pkE : Expr AOps Γ PK)
+    (sE : Expr AOps Γ (simBaseT ℓ Pt)) (ci?E : Expr AOps Γ (.opt .nat)) (pkE : Expr AOps Γ PK)
     (qBE : Expr AOps Γ .bool) (wE : Expr AOps Γ (B 32)) (isDelE : Expr AOps Γ .bool)
     (tE iE : Expr AOps Γ .nat) (mE : Expr AOps Γ (PlainT (ℓ := ℓ) (Pt := Pt)))
-    (pq'E : Expr AOps Γ (B 32))
-    (wt : (IDF).Tag → ℕ) (ws : (IDF).smp.Samp → ℕ) :
+    (pq'E : Expr AOps Γ (B 32)) (wt : (IDF).Tag → ℕ) (ws : (IDF).smp.Samp → ℕ) :
     (fwdOnAcceptC C K Dh encPt encT decT lam qep Lq sE ci?E pkE qBE wE isDelE tE iE mE pq'E).queries
       wt ws = 0 := by
   simp [fwdOnAcceptC, Comp.queries, SimFig8State.ghostAcceptC_queries,
@@ -730,14 +711,12 @@ private theorem fwdOnAcceptC_queries (qep Lq : ℕ) {Γ : List (Ty ASig)}
 private theorem fwdProbeC_queries (Lq : ℕ) {Γ : List (Ty ASig)}
     (qBE : Expr AOps Γ .bool) (c'E : Expr AOps Γ (fig8CtT (ℓ := ℓ) (Pt := Pt)))
     (exE : Expr AOps Γ (.list (fig8CtT (ℓ := ℓ) (Pt := Pt)))) :
-    (fwdProbeC C K Dh encPt encT decT lam Lq qBE c'E exE).queries
-      (fun _ => 1) (fun _ => 0) ≤ 1 := by
+    (fwdProbeC C K Dh encPt encT decT lam Lq qBE c'E exE).queries (fun _ => 1) (fun _ => 0) ≤ 1 := by
   simp [fwdProbeC, Comp.queries]
 
 private theorem fwdEvalCKSC_queries (Lq T Kc B_cap : ℕ) {Γ : List (Ty ASig)}
     (sCE : Expr AOps Γ (simFullT ℓ Pt)) (qBE : Expr AOps Γ .bool) (wE : Expr AOps Γ (B 32))
-    (cE c'E : Expr AOps Γ (fig8CtT (ℓ := ℓ) (Pt := Pt)))
-    (wt : (IDF).Tag → ℕ) (ws : (IDF).smp.Samp → ℕ) :
+    (cE c'E : Expr AOps Γ (fig8CtT (ℓ := ℓ) (Pt := Pt))) (wt : (IDF).Tag → ℕ) (ws : (IDF).smp.Samp → ℕ) :
     (fwdEvalCKSC C K idA idB Dh encPt encT decT lam Lq T Kc B_cap sCE qBE wE cE c'E).queries
       wt ws = 0 := by
   simp [fwdEvalCKSC, Comp.queries, SimFig8Crypto.knownSeedDecryptAtomicFastC_queries]
@@ -745,17 +724,15 @@ private theorem fwdEvalCKSC_queries (Lq T Kc B_cap : ℕ) {Γ : List (Ty ASig)}
 private theorem fwdResyncC_queries (qep Lq T : ℕ) {Γ : List (Ty ASig)}
     (stE : Expr AOps Γ (dfStepT ℓ Pt)) (qBE : Expr AOps Γ .bool) (wE : Expr AOps Γ (B 32))
     (ci?E : Expr AOps Γ (.opt .nat)) (pkE : Expr AOps Γ PK) (pq'E : Expr AOps Γ (B 32))
-    (cE : Expr AOps Γ (fig8CtT (ℓ := ℓ) (Pt := Pt)))
-    (rE : Expr AOps Γ (.opt (kDecOutT ℓ Pt))) :
+    (cE : Expr AOps Γ (fig8CtT (ℓ := ℓ) (Pt := Pt))) (rE : Expr AOps Γ (.opt (kDecOutT ℓ Pt))) :
     (fwdResyncC C K idA idB Dh encPt encT decT lam qep Lq T stE qBE wE ci?E pkE pq'E cE rE).queries
       (fun _ => 1) (fun _ => 0) ≤ 1 := by
   simp [fwdResyncC, Comp.queries, fwdOnAcceptC_queries]
 
 private theorem fwdAnswerC_queries (qep Lq T : ℕ) {Γ : List (Ty ASig)}
     (stE : Expr AOps Γ (dfStepT ℓ Pt)) (qBE : Expr AOps Γ .bool) (wE : Expr AOps Γ (B 32))
-    (isDelE : Expr AOps Γ .bool) (ci?E : Expr AOps Γ (.opt .nat))
-    (pkE : Expr AOps Γ PK) (pq'E : Expr AOps Γ (B 32))
-    (c'E : Expr AOps Γ (fig8CtT (ℓ := ℓ) (Pt := Pt))) :
+    (isDelE : Expr AOps Γ .bool) (ci?E : Expr AOps Γ (.opt .nat)) (pkE : Expr AOps Γ PK)
+    (pq'E : Expr AOps Γ (B 32)) (c'E : Expr AOps Γ (fig8CtT (ℓ := ℓ) (Pt := Pt))) :
     (fwdAnswerC C K idA idB Dh encPt encT decT lam qep Lq T stE qBE wE isDelE ci?E pkE pq'E c'E).queries
       (fun _ => 1) (fun _ => 0) ≤ 1 := by
   simp [fwdAnswerC, Comp.queries, fwdOnAcceptC_queries]
@@ -766,78 +743,22 @@ private theorem fwdEvictC_queries (qep q : ℕ) {Γ : List (Ty ASig)}
     (c'E : Expr AOps Γ (fig8CtT (ℓ := ℓ) (Pt := Pt))) :
     (fwdEvictC C K idA idB Dh encPt encT decT lam qep q stE qBE wE isDelE pkE pq'E c'E).queries
       (fun _ => 1) (fun _ => 0) ≤ 1 := by
-  have hp := fwdProbeC_queries C K Dh encPt encT decT lam q
-    (Γ := dfFwdEvictInT ℓ Pt :: Γ) (.fst (.snd .v0))
-    (.snd (.snd (.snd (.snd (.snd (.snd .v0)))))) (.snd (.fst .v0))
-  have ha := fwdAnswerC_queries C K idA idB Dh encPt encT decT lam qep q (50000 * q)
-    (Γ := dfFwdEvictInT ℓ Pt :: Γ) (.fst .v0) (.fst (.snd .v0)) (.fst (.snd (.snd .v0)))
-    (.fst (.snd (.snd (.snd .v0)))) .none (.fst (.snd (.snd (.snd (.snd .v0)))))
-    (.fst (.snd (.snd (.snd (.snd (.snd .v0))))))
-    (.snd (.snd (.snd (.snd (.snd (.snd .v0))))))
-  dsimp only [fwdEvictC]
-  simp only [Comp.queries] at hp ha ⊢
-  omega
+  simp only [fwdEvictC, Comp.queries, Nat.zero_add, Nat.add_zero, Nat.max_le]
+  exact ⟨fwdProbeC_queries C K Dh encPt encT decT lam q _ _ _,
+    fwdAnswerC_queries C K idA idB Dh encPt encT decT lam qep q (50000 * q) _ _ _ _ _ _ _ _⟩
 
 private theorem fwdHookC_queries (qep q : ℕ) {Γ : List (Ty ASig)}
     (stE : Expr AOps Γ (dfStepT ℓ Pt)) (qBE : Expr AOps Γ .bool) (wE : Expr AOps Γ (B 32))
-    (isDelE : Expr AOps Γ .bool) (ci?E : Expr AOps Γ (.opt .nat))
-    (pkE : Expr AOps Γ PK) (pq'E : Expr AOps Γ (B 32))
-    (honestCE : Expr AOps Γ (.opt (fig8CtT (ℓ := ℓ) (Pt := Pt))))
+    (isDelE : Expr AOps Γ .bool) (ci?E : Expr AOps Γ (.opt .nat)) (pkE : Expr AOps Γ PK)
+    (pq'E : Expr AOps Γ (B 32)) (honestCE : Expr AOps Γ (.opt (fig8CtT (ℓ := ℓ) (Pt := Pt))))
     (c'E : Expr AOps Γ (fig8CtT (ℓ := ℓ) (Pt := Pt))) :
     (fwdHookC C K idA idB Dh encPt encT decT lam qep q stE qBE wE isDelE ci?E pkE pq'E honestCE c'E).queries
       (fun _ => 1) (fun _ => 0) ≤ 1 := by
-  let Γ1 := dfFwdInT ℓ Pt :: Γ
-  let Γ2 := fig8CtT (ℓ := ℓ) (Pt := Pt) :: Γ1
-  let Γ3 := Ty.opt (Ty.opt (kDecOutT ℓ Pt)) :: Γ2
-  let Γ4 := Ty.opt (kDecOutT ℓ Pt) :: Γ3
-  have ha1 := fwdAnswerC_queries C K idA idB Dh encPt encT decT lam qep q (50000 * q) (Γ := Γ1)
-    (.fst .v0) (.fst (.snd .v0)) (.fst (.snd (.snd .v0))) (.fst (.snd (.snd (.snd .v0))))
-    (.fst (.snd (.snd (.snd (.snd .v0))))) (.fst (.snd (.snd (.snd (.snd (.snd .v0))))))
-    (.fst (.snd (.snd (.snd (.snd (.snd (.snd .v0)))))))
-    (.snd (.snd (.snd (.snd (.snd (.snd (.snd (.snd .v0))))))))
-  have ha2 := fwdAnswerC_queries C K idA idB Dh encPt encT decT lam qep q (50000 * q) (Γ := Γ2)
-    (.fst .v1) (.fst (.snd .v1)) (.fst (.snd (.snd .v1))) (.fst (.snd (.snd (.snd .v1))))
-    (.fst (.snd (.snd (.snd (.snd .v1))))) (.fst (.snd (.snd (.snd (.snd (.snd .v1))))))
-    (.fst (.snd (.snd (.snd (.snd (.snd (.snd .v1)))))))
-    (.snd (.snd (.snd (.snd (.snd (.snd (.snd (.snd .v1))))))))
-  have hp := fwdProbeC_queries C K Dh encPt encT decT lam q (Γ := Γ3)
-    (.fst (.snd .v2)) (.snd (.snd (.snd (.snd (.snd (.snd (.snd (.snd .v2)))))))) (.snd (.fst .v2))
-  have hr := fwdResyncC_queries C K idA idB Dh encPt encT decT lam qep q (50000 * q) (Γ := Γ4)
-    (.fst .v3) (.fst (.snd .v3)) (.fst (.snd (.snd .v3)))
-    (.fst (.snd (.snd (.snd (.snd .v3))))) (.fst (.snd (.snd (.snd (.snd (.snd .v3))))))
-    (.fst (.snd (.snd (.snd (.snd (.snd (.snd .v3))))))) .v2 .v0
-  dsimp only [fwdHookC]
-  simp only [Comp.queries, fwdEvalCKSC_queries] at ha1 ha2 hp hr ⊢
-  omega
-
-omit [SampleableType Pt] in
-private theorem fwdOrElseOptE_cost {Γ : List (Ty ASig)} {a : Ty ASig}
-    (e1 e2 : Expr AOps Γ (.opt a)) :
-    (fwdOrElseOptE C K Dh encPt encT decT lam e1 e2).cost ≤ e1.cost + e2.cost + 10 := by rdsl_ub!
-
-omit [SampleableType Pt] in
-private theorem fwdOnAcceptFinishE_cost (qep Lq : ℕ) {Γ : List (Ty ASig)}
-    (sE : Expr AOps Γ (simBaseT ℓ Pt))
-    (csE : Expr AOps Γ (.list (ghostChainT ℓ Pt)))
-    (qBE : Expr AOps Γ .bool) (wE : Expr AOps Γ (B 32)) (isDelE : Expr AOps Γ .bool)
-    (tE iE : Expr AOps Γ .nat) (mE : Expr AOps Γ (PlainT (ℓ := ℓ) (Pt := Pt)))
-    (pq'E : Expr AOps Γ (B 32)) :
-    (fwdOnAcceptFinishE C K Dh encPt encT decT lam qep Lq sE csE qBE wE isDelE tE iE mE pq'E).cost ≤
-      sE.cost + csE.cost + qBE.cost + wE.cost + isDelE.cost + tE.cost + iE.cost +
-        mE.cost + pq'E.cost + 700 * Lq + bits (qep + 1) + 2500 := by
-  rdsl_ub! using [SimFig8State.cost_mInTransitE, SimFig8State.cost_mChallContainsE,
-    SimFig8State.cost_mAcceptE, SimFig8State.cost_mTrivialE, SimFig8State.cost_ssSetMirWin]
-
-omit [SampleableType Pt] in
-private theorem fwdInTE_cost (Lq : ℕ) (hℓ : ℓ < 10 ^ 6) {Γ : List (Ty ASig)}
-    (sE : Expr AOps Γ (simBaseT ℓ Pt)) (qBE : Expr AOps Γ .bool)
-    (c'E : Expr AOps Γ (fig8CtT (ℓ := ℓ) (Pt := Pt))) :
-    (fwdInTE C K Dh encPt encT decT lam Lq sE qBE c'E).cost ≤
-      sE.cost + qBE.cost + c'E.cost + 63100 * Lq + 200 := by
-  rdsl_ub_step! using [SimFig8Kept.eqFig8CAtomicE_cost, toWireAtomicE_cost,
-    SimFig8State.cost_mInTransitE]
-  have := Nat.mul_le_mul_left Lq (by omega : 5 + (ℓ / 16 + 210) + 1 ≤ 62800)
-  omega
+  simp only [fwdHookC, Comp.queries, fwdEvalCKSC_queries, Nat.zero_add, Nat.add_zero, Nat.max_le]
+  exact ⟨fwdAnswerC_queries C K idA idB Dh encPt encT decT lam qep q (50000 * q) _ _ _ _ _ _ _ _,
+    ⟨fwdProbeC_queries C K Dh encPt encT decT lam q _ _ _,
+     fwdResyncC_queries C K idA idB Dh encPt encT decT lam qep q (50000 * q) _ _ _ _ _ _ _ _⟩,
+    fwdAnswerC_queries C K idA idB Dh encPt encT decT lam qep q (50000 * q) _ _ _ _ _ _ _ _⟩
 
 private theorem fwdScAcceptUpdateE_cost (T : ℕ) {Γ : List (Ty ASig)}
     (sCE : Expr AOps Γ (simFullT ℓ Pt)) (base'E : Expr AOps Γ (simBaseT ℓ Pt))
@@ -846,63 +767,8 @@ private theorem fwdScAcceptUpdateE_cost (T : ℕ) {Γ : List (Ty ASig)}
       sCE.cost + base'E.cost + qBE.cost + cE.cost + 21 * T + 16 * (ℓ / 32) + 2600100 := by
   rdsl_ub! using [keptRecvAtomicE_cost_tight]
 
-omit [SampleableType Pt] in
-private theorem fwdMkCE_cost {Γ : List (Ty ASig)}
-    (honestCE : Expr AOps Γ (.opt (fig8CtT (ℓ := ℓ) (Pt := Pt))))
-    (tE : Expr AOps Γ .nat) (T?E : Expr AOps Γ (.opt PtT))
-    (lctE : Expr AOps Γ (lctT (ℓ := ℓ) (Pt := Pt))) :
-    (fwdMkCE C K Dh encPt encT decT lam honestCE tE T?E lctE).cost ≤
-      honestCE.cost + tE.cost + T?E.cost + lctE.cost + 60 := by
-  rdsl_ub! using [SimFig8Crypto.lctSaltEqOfLctAtomicE_cost]
-
-omit [SampleableType Pt] in
-private theorem fwdEvictedE_cost {Γ : List (Ty ASig)}
-    (honestCE : Expr AOps Γ (.opt (fig8CtT (ℓ := ℓ) (Pt := Pt))))
-    (sE : Expr AOps Γ (simBaseT ℓ Pt)) (qBE : Expr AOps Γ .bool) :
-    (fwdEvictedE C K Dh encPt encT decT lam honestCE sE qBE).cost ≤
-      honestCE.cost + sE.cost + qBE.cost + 60 := by rdsl_ub!
-
-omit [SampleableType Pt] in
-private theorem fwdSaltEqE_cost {Γ : List (Ty ASig)}
-    (honestCE : Expr AOps Γ (.opt (fig8CtT (ℓ := ℓ) (Pt := Pt))))
-    (lctE : Expr AOps Γ (lctT (ℓ := ℓ) (Pt := Pt))) :
-    (fwdSaltEqE C K Dh encPt encT decT lam honestCE lctE).cost ≤
-      honestCE.cost + lctE.cost + 35 := by
-  rdsl_ub! using [SimFig8Crypto.lctSaltEqOfLctAtomicE_cost]
-
-omit [SampleableType Pt] in
-private theorem fwdScAmbE_cost {Γ : List (Ty ASig)}
-    (sCE : Expr AOps Γ (simFullT ℓ Pt)) (qBE : Expr AOps Γ .bool) :
-    (fwdScAmbE C K Dh encPt encT decT lam sCE qBE).cost ≤ sCE.cost + qBE.cost + 260 := by
-  rdsl_ub! using [SimFig8State.cost_mInWinE, SimFig8State.cost_anyChainKeyNoneE,
-    SimFig8State.cost_ssSetAmb, SimFig8State.cost_scSetBase]
-
-omit [SampleableType Pt] in
-private theorem fwdNewGuardRejectE_cost {Γ : List (Ty ASig)}
-    (sE : Expr AOps Γ (simBaseT ℓ Pt)) (qBE : Expr AOps Γ .bool) (iE : Expr AOps Γ .nat) :
-    (fwdNewGuardRejectE C K Dh encPt encT decT lam sE qBE iE).cost ≤
-      sE.cost + qBE.cost + iE.cost + 140 := by
-  rdsl_ub! using [SimFig8State.cost_mInWinE]
-
-omit [SampleableType Pt] in
-private theorem fwdRefuseE_cost (Lq : ℕ) {Γ : List (Ty ASig)}
-    (sE : Expr AOps Γ (simBaseT ℓ Pt)) (qBE : Expr AOps Γ .bool)
-    (wE : Expr AOps Γ (B 32)) (isDelE : Expr AOps Γ .bool) :
-    (fwdRefuseE C K Dh encPt encT decT lam Lq sE qBE wE isDelE).cost ≤
-      sE.cost + qBE.cost + wE.cost + isDelE.cost + 400 * Lq + ℓ / 32 + 400 := by
-  rdsl_ub! using [SimFig8State.cost_mInTransitE, SimFig8State.cost_mSafeInjE,
-    SimFig8Crypto.injOKAtomicE_cost]
-
-omit [SampleableType Pt] in
-private theorem fwdHonestCE_cost (Lq : ℕ) {Γ : List (Ty ASig)}
-    (sE : Expr AOps Γ (simBaseT ℓ Pt)) (qBE : Expr AOps Γ .bool) (wE : Expr AOps Γ (B 32)) :
-    (fwdHonestCE C K Dh encPt encT decT lam Lq sE qBE wE).cost ≤
-      sE.cost + qBE.cost + wE.cost + 120 * Lq + 40 := by
-  rdsl_ub! using [SimFig8State.cost_sOpPure]
-
 private theorem fwdOnAcceptC_cost (qep Lq : ℕ) {Γ : List (Ty ASig)}
-    (sE : Expr AOps Γ (simBaseT ℓ Pt))
-    (ci?E : Expr AOps Γ (.opt .nat)) (pkE : Expr AOps Γ PK)
+    (sE : Expr AOps Γ (simBaseT ℓ Pt)) (ci?E : Expr AOps Γ (.opt .nat)) (pkE : Expr AOps Γ PK)
     (qBE : Expr AOps Γ .bool) (wE : Expr AOps Γ (B 32)) (isDelE : Expr AOps Γ .bool)
     (tE iE : Expr AOps Γ .nat) (mE : Expr AOps Γ (PlainT (ℓ := ℓ) (Pt := Pt)))
     (pq'E : Expr AOps Γ (B 32)) :
@@ -910,7 +776,9 @@ private theorem fwdOnAcceptC_cost (qep Lq : ℕ) {Γ : List (Ty ASig)}
       sE.cost + ci?E.cost + pkE.cost + qBE.cost + wE.cost + isDelE.cost + tE.cost +
         iE.cost + mE.cost + pq'E.cost + 700 * Lq + bits (qep + 1) + 256000 := by
   rdsl_ub! using [SimFig8State.ghostAcceptC_cost, SimFig8State.cost_pushChainE,
-    SimFig8State.modifyChainAcceptC_cost, fwdOnAcceptFinishE_cost]
+    SimFig8State.modifyChainAcceptC_cost, SimFig8State.cost_mInTransitE,
+    SimFig8State.cost_mChallContainsE, SimFig8State.cost_mAcceptE,
+    SimFig8State.cost_mTrivialE, SimFig8State.cost_ssSetMirWin]
 
 private theorem fwdProbeC_cost (Lq : ℕ) (hℓ : ℓ < 10 ^ 6) {Γ : List (Ty ASig)}
     (qBE : Expr AOps Γ .bool) (c'E : Expr AOps Γ (fig8CtT (ℓ := ℓ) (Pt := Pt)))
@@ -918,27 +786,23 @@ private theorem fwdProbeC_cost (Lq : ℕ) (hℓ : ℓ < 10 ^ 6) {Γ : List (Ty A
     (fwdProbeC C K Dh encPt encT decT lam Lq qBE c'E exE).cost ≤
       qBE.cost + c'E.cost + exE.cost + 63000 * Lq + 100100 := by
   rdsl_ub_step! using [SimFig8Kept.sameWireFig8AtomicE_cost]
-  have := Nat.mul_le_mul_left Lq (by omega : 4 + (ℓ / 16 + 180) + 1 ≤ 63000)
-  omega
+  have := Nat.mul_le_mul_left Lq (by omega : 4 + (ℓ / 16 + 180) + 1 ≤ 63000); omega
 
 private theorem fwdEvalCKSC_cost (q : ℕ) (hℓ : ℓ < 10 ^ 6) {Γ : List (Ty ASig)}
     (sCE : Expr AOps Γ (simFullT ℓ Pt)) (qBE : Expr AOps Γ .bool) (wE : Expr AOps Γ (B 32))
     (cE c'E : Expr AOps Γ (fig8CtT (ℓ := ℓ) (Pt := Pt))) :
     (fwdEvalCKSC C K idA idB Dh encPt encT decT lam q (50000 * q) (25001 * q + 25000) (2 ^ 32)
       sCE qBE wE cE c'E).cost ≤
-      sCE.cost + qBE.cost + wE.cost + cE.cost + c'E.cost +
-        2000000 * q + 7200000 := by
+      sCE.cost + qBE.cost + wE.cost + cE.cost + c'E.cost + 2000000 * q + 7200000 := by
   have hbKc := bits_le_succ_nat_local (25001 * q + 25000)
-  rdsl_ub_step! using [fwdOrElseOptE_cost, keptEvalAtomicE_cost_tight,
-    sentEvalAtomicE_cost_tight, SimFig8Crypto.knownSeedDecryptAtomicFastC_cost]
-  have := Nat.mul_le_mul_left q (by omega : ℓ / 16 + 230 ≤ 62800)
-  omega
+  rdsl_ub_step! using [keptEvalAtomicE_cost_tight, sentEvalAtomicE_cost_tight,
+    SimFig8Crypto.knownSeedDecryptAtomicFastC_cost]
+  have := Nat.mul_le_mul_left q (by omega : ℓ / 16 + 230 ≤ 62800); omega
 
 private theorem fwdResyncC_cost (qep q : ℕ) (hℓ : ℓ < 10 ^ 6) {Γ : List (Ty ASig)}
     (stE : Expr AOps Γ (dfStepT ℓ Pt)) (qBE : Expr AOps Γ .bool) (wE : Expr AOps Γ (B 32))
     (ci?E : Expr AOps Γ (.opt .nat)) (pkE : Expr AOps Γ PK) (pq'E : Expr AOps Γ (B 32))
-    (cE : Expr AOps Γ (fig8CtT (ℓ := ℓ) (Pt := Pt)))
-    (rE : Expr AOps Γ (.opt (kDecOutT ℓ Pt))) :
+    (cE : Expr AOps Γ (fig8CtT (ℓ := ℓ) (Pt := Pt))) (rE : Expr AOps Γ (.opt (kDecOutT ℓ Pt))) :
     (fwdResyncC C K idA idB Dh encPt encT decT lam qep q (50000 * q)
       stE qBE wE ci?E pkE pq'E cE rE).cost ≤
       stE.cost + qBE.cost + wE.cost + ci?E.cost + pkE.cost + pq'E.cost + cE.cost + rE.cost +
@@ -947,15 +811,16 @@ private theorem fwdResyncC_cost (qep q : ℕ) (hℓ : ℓ < 10 ^ 6) {Γ : List (
 
 private theorem fwdAnswerC_cost (qep q : ℕ) (hℓ : ℓ < 10 ^ 6) {Γ : List (Ty ASig)}
     (stE : Expr AOps Γ (dfStepT ℓ Pt)) (qBE : Expr AOps Γ .bool) (wE : Expr AOps Γ (B 32))
-    (isDelE : Expr AOps Γ .bool) (ci?E : Expr AOps Γ (.opt .nat))
-    (pkE : Expr AOps Γ PK) (pq'E : Expr AOps Γ (B 32))
-    (c'E : Expr AOps Γ (fig8CtT (ℓ := ℓ) (Pt := Pt))) :
+    (isDelE : Expr AOps Γ .bool) (ci?E : Expr AOps Γ (.opt .nat)) (pkE : Expr AOps Γ PK)
+    (pq'E : Expr AOps Γ (B 32)) (c'E : Expr AOps Γ (fig8CtT (ℓ := ℓ) (Pt := Pt))) :
     (fwdAnswerC C K idA idB Dh encPt encT decT lam qep q (50000 * q)
       stE qBE wE isDelE ci?E pkE pq'E c'E).cost ≤
       stE.cost + qBE.cost + wE.cost + isDelE.cost + ci?E.cost + pkE.cost + pq'E.cost + c'E.cost +
         1200000 * q + bits (qep + 1) + 3600000 := by
-  rdsl_ub! using [fwdInTE_cost, SimFig8Kept.defaultMcAtomicE_cost,
+  rdsl_ub_step! using [SimFig8Kept.eqFig8CAtomicE_cost, toWireAtomicE_cost,
+    SimFig8State.cost_mInTransitE, SimFig8Kept.defaultMcAtomicE_cost,
     fwdOnAcceptC_cost, fwdScAcceptUpdateE_cost]
+  have := Nat.mul_le_mul_left q (by omega : 5 + (ℓ / 16 + 210) + 1 ≤ 62800); omega
 
 private theorem fwdEvictC_cost (qep q : ℕ) (hℓ : ℓ < 10 ^ 6) {Γ : List (Ty ASig)}
     (stE : Expr AOps Γ (dfStepT ℓ Pt)) (qBE : Expr AOps Γ .bool) (wE : Expr AOps Γ (B 32))
@@ -968,9 +833,8 @@ private theorem fwdEvictC_cost (qep q : ℕ) (hℓ : ℓ < 10 ^ 6) {Γ : List (T
 
 private theorem fwdHookC_cost (qep q : ℕ) (hℓ : ℓ < 10 ^ 6) {Γ : List (Ty ASig)}
     (stE : Expr AOps Γ (dfStepT ℓ Pt)) (qBE : Expr AOps Γ .bool) (wE : Expr AOps Γ (B 32))
-    (isDelE : Expr AOps Γ .bool) (ci?E : Expr AOps Γ (.opt .nat))
-    (pkE : Expr AOps Γ PK) (pq'E : Expr AOps Γ (B 32))
-    (honestCE : Expr AOps Γ (.opt (fig8CtT (ℓ := ℓ) (Pt := Pt))))
+    (isDelE : Expr AOps Γ .bool) (ci?E : Expr AOps Γ (.opt .nat)) (pkE : Expr AOps Γ PK)
+    (pq'E : Expr AOps Γ (B 32)) (honestCE : Expr AOps Γ (.opt (fig8CtT (ℓ := ℓ) (Pt := Pt))))
     (c'E : Expr AOps Γ (fig8CtT (ℓ := ℓ) (Pt := Pt))) :
     (fwdHookC C K idA idB Dh encPt encT decT lam qep q
       stE qBE wE isDelE ci?E pkE pq'E honestCE c'E).cost ≤
@@ -978,88 +842,59 @@ private theorem fwdHookC_cost (qep q : ℕ) (hℓ : ℓ < 10 ^ 6) {Γ : List (Ty
         honestCE.cost + c'E.cost + 3200000 * q + bits (qep + 1) + 11000000 := by
   rdsl_ub_step! using [fwdAnswerC_cost, SimFig8Kept.eqFig8CAtomicE_cost, SimFig8State.cost_mSafeInjE,
     fwdEvalCKSC_cost, fwdProbeC_cost, fwdResyncC_cost]
-  simp only [add_max, max_add, Nat.max_le]
-  repeat refine ⟨?_, ?_⟩
+  simp only [add_max, max_add, Nat.max_le]; repeat refine ⟨?_, ?_⟩
   all_goals omega
 
 theorem fwdRecvNewC_queries (qep q : ℕ) :
     (fwdRecvNewC (Pt := Pt) (ℓ := ℓ) C K idA idB Dh encPt encT decT lam qep q).queries
       (fun _ => 1) (fun _ => 0) ≤ 1 := by
-  dsimp only [fwdRecvNewC]
-  simp only [Comp.queries]
-  have he := fwdEvictC_queries C K idA idB Dh encPt encT decT lam qep q
-    (Γ := [PtT (ℓ := ℓ) (Pt := Pt), dfRecvNewInT ℓ Pt])
-  have hh := fwdHookC_queries C K idA idB Dh encPt encT decT lam qep q
-    (Γ := [PtT (ℓ := ℓ) (Pt := Pt), dfRecvNewInT ℓ Pt])
+  dsimp only [fwdRecvNewC]; simp only [Comp.queries]
   refine Nat.max_le.mpr ⟨by omega, Nat.max_le.mpr ⟨by omega, Nat.max_le.mpr ⟨by omega,
-    Nat.max_le.mpr ⟨by omega, Nat.max_le.mpr ⟨he _ _ _ _ _ _ _, hh _ _ _ _ _ _ _ _ _⟩⟩⟩⟩⟩
+    Nat.max_le.mpr ⟨by omega, Nat.max_le.mpr ⟨fwdEvictC_queries C K idA idB Dh encPt encT decT lam qep q
+      _ _ _ _ _ _ _, fwdHookC_queries C K idA idB Dh encPt encT decT lam qep q _ _ _ _ _ _ _ _ _⟩⟩⟩⟩⟩
 
 theorem fwdRecvNewC_cost (qep q : ℕ) (hℓ : ℓ < 10 ^ 6) :
     (fwdRecvNewC (Pt := Pt) (ℓ := ℓ) C K idA idB Dh encPt encT decT lam qep q).cost ≤
       25000000 + 15000000 * q + 512 * bits (qep + 1) := by
-  rdsl_ub! using [fwdEvictedE_cost, fwdSaltEqE_cost, SimFig8Crypto.isZeroPtOptAtomicE_cost,
-    fwdNewGuardRejectE_cost, fwdScAmbE_cost, fwdMkCE_cost, fwdEvictC_cost, fwdHookC_cost]
+  rdsl_ub! using [SimFig8Crypto.lctSaltEqOfLctAtomicE_cost, SimFig8Crypto.isZeroPtOptAtomicE_cost,
+    SimFig8State.cost_mInWinE, SimFig8State.cost_anyChainKeyNoneE, SimFig8State.cost_ssSetAmb,
+    SimFig8State.cost_scSetBase, fwdEvictC_cost, fwdHookC_cost]
 
 private theorem hb_ell (hℓ : ℓ < 10 ^ 6) : bits ℓ ≤ 20 :=
   SimFig8State.bits_le_of_lt_pow (by omega) (by omega)
 
-omit [SampleableType Pt] in
-private theorem fwdNoneOutE_descBits_le (hℓ : ℓ < 10 ^ 6) {Γ : List (Ty ASig)}
-    (stE : Expr AOps Γ (dfStepT ℓ Pt)) :
-    KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits
-      (fwdNoneOutE C K Dh encPt encT decT lam stE) ≤
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits stE + 100 := by
-  have _ := hb_ell (ℓ := ℓ) hℓ; rdsl_ub!
-
-omit [SampleableType Pt] in
-private theorem fwdRejOutE_descBits_le (hℓ : ℓ < 10 ^ 6) {Γ : List (Ty ASig)}
-    (stE : Expr AOps Γ (dfStepT ℓ Pt)) :
-    KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits
-      (fwdRejOutE C K Dh encPt encT decT lam stE) ≤
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits stE + 100 := by
-  have _ := hb_ell (ℓ := ℓ) hℓ; rdsl_ub!
-
 private theorem bits_50k_le_budget (q qep : ℕ) :
     bits (50000 * q) ≤ 16 + bits (ratchetCostBudget q (qep + 1) + (qep + 1)) := by
   have hq := SimFig8SpqrDesc.bits_L_le_budget q qep
-  calc bits (50000 * q)
-      ≤ 16 + bits q := SimFig8SpqrDesc.bits_mul_le_add (by omega) (show 50000 ≤ 2 ^ 16 by omega)
-    _ ≤ 16 + bits (ratchetCostBudget q (qep + 1) + (qep + 1)) := by omega
+  have h1 := SimFig8SpqrDesc.bits_mul_le_add (a := 50000) (b := q) (k := 16) (by omega) (by omega)
+  omega
 
 private theorem bits_25k1_le_budget (q qep : ℕ) :
     bits (25001 * q + 25000) ≤ 16 + bits (ratchetCostBudget q (qep + 1) + (qep + 1)) := by
   have hbud := SessionProgCommon.session_cost_le_ratchetCostBudget q (qep + 1) 1 0 1 0 0
     (by omega) (by omega) (by omega) (by omega) (by omega)
-  have hle : 25001 * q + 25000 ≤ 2 ^ 15 * (ratchetCostBudget q (qep + 1) + (qep + 1)) := by omega
-  calc bits (25001 * q + 25000)
-      ≤ bits (2 ^ 15 * (ratchetCostBudget q (qep + 1) + (qep + 1))) :=
-        _root_.ReductionDsl.bits_mono hle
-    _ ≤ 15 + bits (ratchetCostBudget q (qep + 1) + (qep + 1)) :=
-        SimFig8SpqrDesc.bits_mul_le_add (by omega) (le_refl _)
-    _ ≤ 16 + bits (ratchetCostBudget q (qep + 1) + (qep + 1)) := by omega
+  have h1 := _root_.ReductionDsl.bits_mono (show 25001 * q + 25000 ≤
+    2 ^ 15 * (ratchetCostBudget q (qep + 1) + (qep + 1)) by omega)
+  have h2 := SimFig8SpqrDesc.bits_mul_le_add (a := 2 ^ 15) (k := 15) (by omega) (le_refl _)
+    (b := ratchetCostBudget q (qep + 1) + (qep + 1))
+  omega
 
 omit [SampleableType Pt] in
 private theorem fsReceiveAtomicE_descBits_tight (B0 B_cap : ℕ) {Γ : List (Ty ASig)}
     (vE : Expr AOps Γ (ReductionDsl.fsRecvStT (ℓ := ℓ) (Pt := Pt)))
     (cE : Expr AOps Γ (fig8CtT (ℓ := ℓ) (Pt := Pt))) :
-    KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits
-      (fsReceiveAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+    eBits (fsReceiveAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
         (decT := decT) (lam := lam) idA idB B0 B_cap vE cE) ≤
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits vE +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits cE +
-      6 * bits B0 + 4 * bits B_cap + 18000 := by
+      eBits vE + eBits cE + 6 * bits B0 + 4 * bits B_cap + 18000 := by
   rdsl_ub! using [SimFig8State.descBits_runFig8WithIds, SimFig8SpqrDesc.fsRecvExpr_descBits_le]
 
 omit [SampleableType Pt] in
 private theorem fig8ReceiveAtomicE_descBits_tight (B0 B_cap : ℕ) {Γ : List (Ty ASig)}
     (stE : Expr AOps Γ (ReductionDsl.fig8StT (ℓ := ℓ) (Pt := Pt)))
     (cE : Expr AOps Γ (fig8CtT (ℓ := ℓ) (Pt := Pt))) :
-    KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits
-      (fig8ReceiveAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+    eBits (fig8ReceiveAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
         (decT := decT) (lam := lam) idA idB B0 B_cap stE cE) ≤
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits stE +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits cE +
-      6 * bits B0 + 8 * bits B_cap + 23000 := by
+      eBits stE + eBits cE + 6 * bits B0 + 8 * bits B_cap + 23000 := by
   rdsl_ub! using [SimFig8State.descBits_runFig8WithIds, SimFig8SpqrDesc.ckaRecvExpr_descBits_le,
     SimFig8SpqrDesc.prngUpExpr_descBits_le, fsReceiveAtomicE_descBits_tight,
     SimFig8State.atomicTyDescBits_fig8StT]
@@ -1067,334 +902,130 @@ private theorem fig8ReceiveAtomicE_descBits_tight (B0 B_cap : ℕ) {Γ : List (T
 omit [SampleableType Pt] in
 private theorem sanAtAtomicE_descBits_tight (T : ℕ) {Γ : List (Ty ASig)}
     (tE : Expr AOps Γ .nat) (stE : Expr AOps Γ (ReductionDsl.fig8StT (ℓ := ℓ) (Pt := Pt))) :
-    KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits
-      (SimFig8Kept.sanAtAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-        (decT := decT) (lam := lam) T tE stE) ≤
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits tE +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits stE +
-      2 * bits T + 2000 := by
+    eBits (SimFig8Kept.sanAtAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+        (decT := decT) (lam := lam) T tE stE) ≤ eBits tE + eBits stE + 2 * bits T + 2000 := by
   rdsl_ub! using [SimFig8Kept.sanRSAtomicE_descBits_le, SimFig8Kept.sanGammaAtomicE_descBits_le,
     SimFig8State.atomicTyDescBits_fsRecvStT]
-
-omit [SampleableType Pt] in
-private theorem keptRecvAtomicE_descBits_tight (T : ℕ) {Γ : List (Ty ASig)}
-    (kE : Expr AOps Γ (keptT ℓ Pt)) (cE : Expr AOps Γ (fig8CtT (ℓ := ℓ) (Pt := Pt))) :
-    KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits
-      (keptRecvAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-        (decT := decT) (lam := lam) idA idB T kE cE) ≤
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits kE +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits cE +
-      16 * bits T + 45000 := by
-  rdsl_ub! using [SimFig8Kept.sanRSAtomicE_descBits_le, fsReceiveAtomicE_descBits_tight,
-    sanAtAtomicE_descBits_tight, fig8ReceiveAtomicE_descBits_tight,
-    SimFig8State.atomicTyDescBits_fig8StT, SimFig8State.atomicTyDescBits_fsRecvStT]
-
-omit [SampleableType Pt] in
-private theorem keptEvalAtomicE_descBits_tight (hℓ : ℓ < 10 ^ 6) (T B_cap : ℕ) {Γ : List (Ty ASig)}
-    (kE : Expr AOps Γ (keptT ℓ Pt)) (cE : Expr AOps Γ (fig8CtT (ℓ := ℓ) (Pt := Pt))) :
-    KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits
-      (keptEvalAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-        (decT := decT) (lam := lam) idA idB T B_cap kE cE) ≤
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits kE +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits cE +
-      16 * bits T + 12 * bits B_cap + 45000 := by
-  have _ := hb_ell (ℓ := ℓ) hℓ
-  rdsl_ub! using [SimFig8Kept.sanRSAtomicE_descBits_le, fsReceiveAtomicE_descBits_tight,
-    sanAtAtomicE_descBits_tight, fig8ReceiveAtomicE_descBits_tight]
-
-omit [SampleableType Pt] in
-private theorem sentEvalAtomicE_descBits_tight (hℓ : ℓ < 10 ^ 6) (L B_cap : ℕ) {Γ : List (Ty ASig)}
-    (sentE : Expr AOps Γ (.list (sentEntryT ℓ Pt)))
-    (cE c'E : Expr AOps Γ (fig8CtT (ℓ := ℓ) (Pt := Pt))) :
-    KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits
-      (sentEvalAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-        (decT := decT) (lam := lam) idA idB L B_cap sentE cE c'E) ≤
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits sentE +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits cE +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits c'E +
-      2 * bits L + 4 * bits B_cap + 20000 := by
-  have _ := hb_ell (ℓ := ℓ) hℓ
-  rdsl_ub! using [SimFig8Kept.eqFig8CAtomicE_descBits_le,
-    SimFig8Kept.senderToFreshVrAtomicE_descBits_le, fsReceiveAtomicE_descBits_tight]
-
-omit [SampleableType Pt] in
-private theorem fwdOrElseOptE_descBits_le {Γ : List (Ty ASig)} {a : Ty ASig}
-    (e1 e2 : Expr AOps Γ (.opt a)) :
-    KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits
-      (fwdOrElseOptE C K Dh encPt encT decT lam e1 e2) ≤
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits e1 +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits e2 + 60 := by rdsl_ub!
-
-omit [SampleableType Pt] in
-private theorem fwdOnAcceptFinishE_descBits_le (hℓ : ℓ < 10 ^ 6) (qep Lq : ℕ) {Γ : List (Ty ASig)}
-    (sE : Expr AOps Γ (simBaseT ℓ Pt)) (csE : Expr AOps Γ (.list (ghostChainT ℓ Pt)))
-    (qBE : Expr AOps Γ .bool) (wE : Expr AOps Γ (B 32)) (isDelE : Expr AOps Γ .bool)
-    (tE iE : Expr AOps Γ .nat) (mE : Expr AOps Γ (PlainT (ℓ := ℓ) (Pt := Pt)))
-    (pq'E : Expr AOps Γ (B 32)) :
-    KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits
-      (fwdOnAcceptFinishE C K Dh encPt encT decT lam qep Lq sE csE qBE wE isDelE tE iE mE pq'E) ≤
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits sE +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits csE +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits qBE +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits wE +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits isDelE +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits tE +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits iE +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits mE +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits pq'E +
-      24 * bits Lq + 2 * bits (qep + 1) + 16000 := by
-  have _ := hb_ell (ℓ := ℓ) hℓ
-  rdsl_ub! using [SimFig8State.mInTransitE_descBits_le, SimFig8State.mChallContainsE_descBits_le,
-    SimFig8State.mAcceptE_descBits_le, SimFig8State.mTrivialE_descBits_le,
-    SimFig8State.ssSetMirWin_descBits_le]
-
-omit [SampleableType Pt] in
-private theorem fwdInTE_descBits_le (Lq : ℕ) {Γ : List (Ty ASig)}
-    (sE : Expr AOps Γ (simBaseT ℓ Pt)) (qBE : Expr AOps Γ .bool)
-    (c'E : Expr AOps Γ (fig8CtT (ℓ := ℓ) (Pt := Pt))) :
-    KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits
-      (fwdInTE C K Dh encPt encT decT lam Lq sE qBE c'E) ≤
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits sE +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits qBE +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits c'E +
-      4 * bits Lq + 2200 := by
-  rdsl_ub! using [SimFig8Kept.eqFig8CAtomicE_descBits_le, toWireAtomicE_descBits_le,
-    SimFig8State.mInTransitE_descBits_le]
 
 omit [SampleableType Pt] in
 private theorem fwdScAcceptUpdateE_descBits_le (T : ℕ) {Γ : List (Ty ASig)}
     (sCE : Expr AOps Γ (simFullT ℓ Pt)) (base'E : Expr AOps Γ (simBaseT ℓ Pt))
     (qBE : Expr AOps Γ .bool) (cE : Expr AOps Γ (fig8CtT (ℓ := ℓ) (Pt := Pt))) :
-    KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits
-      (fwdScAcceptUpdateE C K idA idB Dh encPt encT decT lam T sCE base'E qBE cE) ≤
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits sCE +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits base'E +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits qBE +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits cE +
-      16 * bits T + 46000 := by
-  rdsl_ub! using [keptRecvAtomicE_descBits_tight]
-
-omit [SampleableType Pt] in
-private theorem fwdMkCE_descBits_le {Γ : List (Ty ASig)}
-    (honestCE : Expr AOps Γ (.opt (fig8CtT (ℓ := ℓ) (Pt := Pt))))
-    (tE : Expr AOps Γ .nat) (T?E : Expr AOps Γ (.opt PtT))
-    (lctE : Expr AOps Γ (lctT (ℓ := ℓ) (Pt := Pt))) :
-    KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits
-      (fwdMkCE C K Dh encPt encT decT lam honestCE tE T?E lctE) ≤
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits honestCE +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits tE +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits T?E +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits lctE + 500 := by
-  rdsl_ub! using [SimFig8Crypto.lctSaltEqOfLctAtomicE_descBits_le]
-
-omit [SampleableType Pt] in
-private theorem fwdEvictedE_descBits_le {Γ : List (Ty ASig)}
-    (honestCE : Expr AOps Γ (.opt (fig8CtT (ℓ := ℓ) (Pt := Pt))))
-    (sE : Expr AOps Γ (simBaseT ℓ Pt)) (qBE : Expr AOps Γ .bool) :
-    KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits
-      (fwdEvictedE C K Dh encPt encT decT lam honestCE sE qBE) ≤
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits honestCE +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits sE +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits qBE + 250 := by rdsl_ub!
-
-omit [SampleableType Pt] in
-private theorem fwdSaltEqE_descBits_le {Γ : List (Ty ASig)}
-    (honestCE : Expr AOps Γ (.opt (fig8CtT (ℓ := ℓ) (Pt := Pt))))
-    (lctE : Expr AOps Γ (lctT (ℓ := ℓ) (Pt := Pt))) :
-    KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits
-      (fwdSaltEqE C K Dh encPt encT decT lam honestCE lctE) ≤
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits honestCE +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits lctE + 200 := by
-  rdsl_ub! using [SimFig8Crypto.lctSaltEqOfLctAtomicE_descBits_le]
-
-omit [SampleableType Pt] in
-private theorem fwdScAmbE_descBits_le {Γ : List (Ty ASig)}
-    (sCE : Expr AOps Γ (simFullT ℓ Pt)) (qBE : Expr AOps Γ .bool) :
-    KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits
-      (fwdScAmbE C K Dh encPt encT decT lam sCE qBE) ≤
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits sCE +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits qBE + 1800 := by
-  rdsl_ub! using [SimFig8State.mInWinE_descBits_le, SimFig8State.anyChainKeyNoneE_descBits_le,
-    SimFig8State.ssSetAmb_descBits_le, SimFig8State.scSetBase_descBits_le]
-
-omit [SampleableType Pt] in
-private theorem fwdNewGuardRejectE_descBits_le {Γ : List (Ty ASig)}
-    (sE : Expr AOps Γ (simBaseT ℓ Pt)) (qBE : Expr AOps Γ .bool) (iE : Expr AOps Γ .nat) :
-    KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits
-      (fwdNewGuardRejectE C K Dh encPt encT decT lam sE qBE iE) ≤
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits sE +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits qBE +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits iE + 800 := by
-  rdsl_ub! using [SimFig8State.mInWinE_descBits_le]
+    eBits (fwdScAcceptUpdateE C K idA idB Dh encPt encT decT lam T sCE base'E qBE cE) ≤
+      eBits sCE + eBits base'E + eBits qBE + eBits cE + 16 * bits T + 46000 := by
+  rdsl_ub! using [SimFig8Kept.sanRSAtomicE_descBits_le, fsReceiveAtomicE_descBits_tight,
+    sanAtAtomicE_descBits_tight, fig8ReceiveAtomicE_descBits_tight,
+    SimFig8State.atomicTyDescBits_fig8StT, SimFig8State.atomicTyDescBits_fsRecvStT]
 
 private theorem fwdOnAcceptC_descBits_le (hℓ : ℓ < 10 ^ 6) (qep Lq : ℕ) {Γ : List (Ty ASig)}
     (sE : Expr AOps Γ (simBaseT ℓ Pt)) (ci?E : Expr AOps Γ (.opt .nat)) (pkE : Expr AOps Γ PK)
     (qBE : Expr AOps Γ .bool) (wE : Expr AOps Γ (B 32)) (isDelE : Expr AOps Γ .bool)
     (tE iE : Expr AOps Γ .nat) (mE : Expr AOps Γ (PlainT (ℓ := ℓ) (Pt := Pt)))
     (pq'E : Expr AOps Γ (B 32)) :
-    atomicCompDescBits atomicSessionOpDescBits (fun _ => 8) (fun _ => 8)
-      (fwdOnAcceptC C K Dh encPt encT decT lam qep Lq sE ci?E pkE qBE wE isDelE tE iE mE pq'E) ≤
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits sE +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits ci?E +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits pkE +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits qBE +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits wE +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits isDelE +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits tE +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits iE +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits mE +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits pq'E +
-      24 * bits Lq + 2 * bits (qep + 1) + 31000 := by
+    cBits (fwdOnAcceptC C K Dh encPt encT decT lam qep Lq sE ci?E pkE qBE wE isDelE tE iE mE pq'E) ≤
+      eBits sE + eBits ci?E + eBits pkE + eBits qBE + eBits wE + eBits isDelE + eBits tE +
+      eBits iE + eBits mE + eBits pq'E + 24 * bits Lq + 2 * bits (qep + 1) + 31000 := by
+  have _ := hb_ell (ℓ := ℓ) hℓ
   rdsl_ub! using [SimFig8State.ghostAcceptC_descBits_le, SimFig8State.pushChainE_descBits_le,
-    SimFig8State.modifyChainAcceptC_descBits_le, fwdOnAcceptFinishE_descBits_le]
+    SimFig8State.modifyChainAcceptC_descBits_le, SimFig8State.mInTransitE_descBits_le,
+    SimFig8State.mChallContainsE_descBits_le, SimFig8State.mAcceptE_descBits_le,
+    SimFig8State.mTrivialE_descBits_le, SimFig8State.ssSetMirWin_descBits_le]
 
 private theorem fwdProbeC_descBits_le (Lq : ℕ) {Γ : List (Ty ASig)}
     (qBE : Expr AOps Γ .bool) (c'E : Expr AOps Γ (fig8CtT (ℓ := ℓ) (Pt := Pt)))
     (exE : Expr AOps Γ (.list (fig8CtT (ℓ := ℓ) (Pt := Pt)))) :
-    atomicCompDescBits atomicSessionOpDescBits (fun _ => 8) (fun _ => 8)
-      (fwdProbeC C K Dh encPt encT decT lam Lq qBE c'E exE) ≤
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits qBE +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits c'E +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits exE +
-      2 * bits Lq + 1100 := by
+    cBits (fwdProbeC C K Dh encPt encT decT lam Lq qBE c'E exE) ≤
+      eBits qBE + eBits c'E + eBits exE + 2 * bits Lq + 1100 := by
   rdsl_ub! using [SimFig8Kept.sameWireFig8AtomicE_descBits_le]
 
 private theorem fwdEvalCKSC_descBits_le (hℓ : ℓ < 10 ^ 6) (Lq T Kc B_cap : ℕ) {Γ : List (Ty ASig)}
     (sCE : Expr AOps Γ (simFullT ℓ Pt)) (qBE : Expr AOps Γ .bool) (wE : Expr AOps Γ (B 32))
     (cE c'E : Expr AOps Γ (fig8CtT (ℓ := ℓ) (Pt := Pt))) :
-    atomicCompDescBits atomicSessionOpDescBits (fun _ => 8) (fun _ => 8)
-      (fwdEvalCKSC C K idA idB Dh encPt encT decT lam Lq T Kc B_cap sCE qBE wE cE c'E) ≤
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits sCE +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits qBE +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits wE +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits cE +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits c'E +
+    cBits (fwdEvalCKSC C K idA idB Dh encPt encT decT lam Lq T Kc B_cap sCE qBE wE cE c'E) ≤
+      eBits sCE + eBits qBE + eBits wE + eBits cE + eBits c'E +
       12 * bits Lq + 16 * bits T + 4 * bits Kc + 20 * bits B_cap + 83000 := by
-  rdsl_ub! using [fwdOrElseOptE_descBits_le, keptEvalAtomicE_descBits_tight,
-    sentEvalAtomicE_descBits_tight, SimFig8Crypto.knownSeedDecryptAtomicFastC_descBits_le]
+  have _ := hb_ell (ℓ := ℓ) hℓ
+  rdsl_ub! using [SimFig8Kept.sanRSAtomicE_descBits_le, fsReceiveAtomicE_descBits_tight,
+    sanAtAtomicE_descBits_tight, fig8ReceiveAtomicE_descBits_tight,
+    SimFig8Kept.eqFig8CAtomicE_descBits_le, SimFig8Kept.senderToFreshVrAtomicE_descBits_le,
+    SimFig8Crypto.knownSeedDecryptAtomicFastC_descBits_le]
 
 private theorem fwdResyncC_descBits_le (hℓ : ℓ < 10 ^ 6) (qep Lq T : ℕ) {Γ : List (Ty ASig)}
     (stE : Expr AOps Γ (dfStepT ℓ Pt)) (qBE : Expr AOps Γ .bool) (wE : Expr AOps Γ (B 32))
     (ci?E : Expr AOps Γ (.opt .nat)) (pkE : Expr AOps Γ PK) (pq'E : Expr AOps Γ (B 32))
-    (cE : Expr AOps Γ (fig8CtT (ℓ := ℓ) (Pt := Pt)))
-    (rE : Expr AOps Γ (.opt (kDecOutT ℓ Pt))) :
-    atomicCompDescBits atomicSessionOpDescBits (fun _ => 8) (fun _ => 8)
-      (fwdResyncC C K idA idB Dh encPt encT decT lam qep Lq T
-        stE qBE wE ci?E pkE pq'E cE rE) ≤
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits stE +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits qBE +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits wE +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits ci?E +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits pkE +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits pq'E +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits cE +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits rE +
-      24 * bits Lq + 16 * bits T + 2 * bits (qep + 1) + 80000 := by
+    (cE : Expr AOps Γ (fig8CtT (ℓ := ℓ) (Pt := Pt))) (rE : Expr AOps Γ (.opt (kDecOutT ℓ Pt))) :
+    cBits (fwdResyncC C K idA idB Dh encPt encT decT lam qep Lq T stE qBE wE ci?E pkE pq'E cE rE) ≤
+      eBits stE + eBits qBE + eBits wE + eBits ci?E + eBits pkE + eBits pq'E + eBits cE +
+      eBits rE + 24 * bits Lq + 16 * bits T + 2 * bits (qep + 1) + 80000 := by
   have _ := hb_ell (ℓ := ℓ) hℓ
-  rdsl_ub! using [fwdOnAcceptC_descBits_le, fwdScAcceptUpdateE_descBits_le, fwdRejOutE_descBits_le]
+  rdsl_ub! using [fwdOnAcceptC_descBits_le, fwdScAcceptUpdateE_descBits_le]
 
 private theorem fwdAnswerC_descBits_le (hℓ : ℓ < 10 ^ 6) (qep Lq T : ℕ) {Γ : List (Ty ASig)}
     (stE : Expr AOps Γ (dfStepT ℓ Pt)) (qBE : Expr AOps Γ .bool) (wE : Expr AOps Γ (B 32))
-    (isDelE : Expr AOps Γ .bool) (ci?E : Expr AOps Γ (.opt .nat))
-    (pkE : Expr AOps Γ PK) (pq'E : Expr AOps Γ (B 32))
-    (c'E : Expr AOps Γ (fig8CtT (ℓ := ℓ) (Pt := Pt))) :
-    atomicCompDescBits atomicSessionOpDescBits (fun _ => 8) (fun _ => 8)
-      (fwdAnswerC C K idA idB Dh encPt encT decT lam qep Lq T
-        stE qBE wE isDelE ci?E pkE pq'E c'E) ≤
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits stE +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits qBE +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits wE +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits isDelE +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits ci?E +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits pkE +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits pq'E +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits c'E +
-      28 * bits Lq + 16 * bits T + 2 * bits (qep + 1) + 83000 := by
+    (isDelE : Expr AOps Γ .bool) (ci?E : Expr AOps Γ (.opt .nat)) (pkE : Expr AOps Γ PK)
+    (pq'E : Expr AOps Γ (B 32)) (c'E : Expr AOps Γ (fig8CtT (ℓ := ℓ) (Pt := Pt))) :
+    cBits (fwdAnswerC C K idA idB Dh encPt encT decT lam qep Lq T stE qBE wE isDelE ci?E pkE pq'E c'E) ≤
+      eBits stE + eBits qBE + eBits wE + eBits isDelE + eBits ci?E + eBits pkE + eBits pq'E +
+      eBits c'E + 28 * bits Lq + 16 * bits T + 2 * bits (qep + 1) + 83000 := by
   have _ := hb_ell (ℓ := ℓ) hℓ
-  rdsl_ub! using [fwdInTE_descBits_le, SimFig8Kept.defaultMcAtomicE_descBits_le,
-    fwdOnAcceptC_descBits_le, fwdScAcceptUpdateE_descBits_le, fwdRejOutE_descBits_le]
+  rdsl_ub! using [SimFig8Kept.eqFig8CAtomicE_descBits_le, toWireAtomicE_descBits_le,
+    SimFig8State.mInTransitE_descBits_le, SimFig8Kept.defaultMcAtomicE_descBits_le,
+    fwdOnAcceptC_descBits_le, fwdScAcceptUpdateE_descBits_le]
 
 private theorem fwdEvictC_descBits_le (hℓ : ℓ < 10 ^ 6) (qep q : ℕ) {Γ : List (Ty ASig)}
     (stE : Expr AOps Γ (dfStepT ℓ Pt)) (qBE : Expr AOps Γ .bool) (wE : Expr AOps Γ (B 32))
     (isDelE : Expr AOps Γ .bool) (pkE : Expr AOps Γ PK) (pq'E : Expr AOps Γ (B 32))
     (c'E : Expr AOps Γ (fig8CtT (ℓ := ℓ) (Pt := Pt))) :
-    atomicCompDescBits atomicSessionOpDescBits (fun _ => 8) (fun _ => 8)
-      (fwdEvictC C K idA idB Dh encPt encT decT lam qep q stE qBE wE isDelE pkE pq'E c'E) ≤
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits stE +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits qBE +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits wE +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits isDelE +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits pkE +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits pq'E +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits c'E +
+    cBits (fwdEvictC C K idA idB Dh encPt encT decT lam qep q stE qBE wE isDelE pkE pq'E c'E) ≤
+      eBits stE + eBits qBE + eBits wE + eBits isDelE + eBits pkE + eBits pq'E + eBits c'E +
       48 * bits (ratchetCostBudget q (qep + 1) + (qep + 1)) + 87000 := by
-  have _ := hb_ell (ℓ := ℓ) hℓ
-  have hbq := SimFig8SpqrDesc.bits_L_le_budget q qep
-  have hbT := bits_50k_le_budget q qep
-  have hbe := SimFig8SpqrDesc.bits_qep1_le_budget q qep
-  rdsl_ub! using [SimFig8State.mSafeInjE_descBits_le, fwdProbeC_descBits_le,
-    fwdAnswerC_descBits_le, fwdRejOutE_descBits_le]
+  have _ := hb_ell (ℓ := ℓ) hℓ; have _ := SimFig8SpqrDesc.bits_L_le_budget q qep
+  have _ := bits_50k_le_budget q qep; have _ := SimFig8SpqrDesc.bits_qep1_le_budget q qep
+  rdsl_ub! using [SimFig8State.mSafeInjE_descBits_le, fwdProbeC_descBits_le, fwdAnswerC_descBits_le]
 
 private theorem fwdHookC_descBits_le (hℓ : ℓ < 10 ^ 6) (qep q : ℕ) {Γ : List (Ty ASig)}
     (stE : Expr AOps Γ (dfStepT ℓ Pt)) (qBE : Expr AOps Γ .bool) (wE : Expr AOps Γ (B 32))
-    (isDelE : Expr AOps Γ .bool) (ci?E : Expr AOps Γ (.opt .nat))
-    (pkE : Expr AOps Γ PK) (pq'E : Expr AOps Γ (B 32))
-    (honestCE : Expr AOps Γ (.opt (fig8CtT (ℓ := ℓ) (Pt := Pt))))
+    (isDelE : Expr AOps Γ .bool) (ci?E : Expr AOps Γ (.opt .nat)) (pkE : Expr AOps Γ PK)
+    (pq'E : Expr AOps Γ (B 32)) (honestCE : Expr AOps Γ (.opt (fig8CtT (ℓ := ℓ) (Pt := Pt))))
     (c'E : Expr AOps Γ (fig8CtT (ℓ := ℓ) (Pt := Pt))) :
-    atomicCompDescBits atomicSessionOpDescBits (fun _ => 8) (fun _ => 8)
-      (fwdHookC C K idA idB Dh encPt encT decT lam qep q
-        stE qBE wE isDelE ci?E pkE pq'E honestCE c'E) ≤
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits stE +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits qBE +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits wE +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits isDelE +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits ci?E +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits pkE +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits pq'E +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits honestCE +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits c'E +
-      200 * bits (ratchetCostBudget q (qep + 1) + (qep + 1)) + 340000 := by
-  have _ := hb_ell (ℓ := ℓ) hℓ
-  have hbq := SimFig8SpqrDesc.bits_L_le_budget q qep
-  have hbT := bits_50k_le_budget q qep
-  have hbK := bits_25k1_le_budget q qep
-  have hbe := SimFig8SpqrDesc.bits_qep1_le_budget q qep
+    cBits (fwdHookC C K idA idB Dh encPt encT decT lam qep q stE qBE wE isDelE ci?E pkE pq'E honestCE c'E) ≤
+      eBits stE + eBits qBE + eBits wE + eBits isDelE + eBits ci?E + eBits pkE + eBits pq'E +
+      eBits honestCE + eBits c'E + 200 * bits (ratchetCostBudget q (qep + 1) + (qep + 1)) + 340000 := by
+  have _ := hb_ell (ℓ := ℓ) hℓ; have _ := SimFig8SpqrDesc.bits_L_le_budget q qep
+  have _ := bits_50k_le_budget q qep; have _ := bits_25k1_le_budget q qep
+  have _ := SimFig8SpqrDesc.bits_qep1_le_budget q qep
   rdsl_ub! using [fwdAnswerC_descBits_le, SimFig8Kept.eqFig8CAtomicE_descBits_le,
     SimFig8State.mSafeInjE_descBits_le, fwdEvalCKSC_descBits_le, fwdProbeC_descBits_le,
-    fwdResyncC_descBits_le, fwdRejOutE_descBits_le]
+    fwdResyncC_descBits_le]
 
 theorem fwdRecvNewC_descBits_le (qep q : ℕ) (hℓ : ℓ < 10 ^ 6) :
-    atomicCompDescBits atomicSessionOpDescBits (fun _ => 8) (fun _ => 8)
-      (fwdRecvNewC (Pt := Pt) (ℓ := ℓ) C K idA idB Dh encPt encT decT lam qep q) ≤
+    cBits (fwdRecvNewC (Pt := Pt) (ℓ := ℓ) C K idA idB Dh encPt encT decT lam qep q) ≤
       2 ^ 19 + 2 ^ 11 * bits (ratchetCostBudget q (qep + 1) + (qep + 1)) := by
   have _ := hb_ell (ℓ := ℓ) hℓ
-  rdsl_ub! using [fwdEvictedE_descBits_le, fwdSaltEqE_descBits_le,
-    SimFig8Crypto.isZeroPtOptAtomicE_descBits_le, fwdNewGuardRejectE_descBits_le,
-    fwdScAmbE_descBits_le, fwdMkCE_descBits_le, fwdEvictC_descBits_le, fwdHookC_descBits_le,
-    fwdRejOutE_descBits_le]
+  rdsl_ub! using [SimFig8Crypto.lctSaltEqOfLctAtomicE_descBits_le,
+    SimFig8Crypto.isZeroPtOptAtomicE_descBits_le, SimFig8State.mInWinE_descBits_le,
+    SimFig8State.anyChainKeyNoneE_descBits_le, SimFig8State.ssSetAmb_descBits_le,
+    SimFig8State.scSetBase_descBits_le, fwdEvictC_descBits_le, fwdHookC_descBits_le]
 
 theorem fwdRecvSameC_queries (qep q : ℕ) :
     (fwdRecvSameC (Pt := Pt) (ℓ := ℓ) C K idA idB Dh encPt encT decT lam qep q).queries
       (fun _ => 1) (fun _ => 0) ≤ 1 := by
-  dsimp only [fwdRecvSameC]
-  simp only [Comp.queries]
-  have hh := fwdHookC_queries C K idA idB Dh encPt encT decT lam qep q
-    (Γ := [dfRecvSameInT ℓ Pt])
-  exact Nat.max_le.mpr ⟨by omega, hh _ _ _ _ _ _ _ _ _⟩
+  dsimp only [fwdRecvSameC]; simp only [Comp.queries]
+  exact Nat.max_le.mpr ⟨by omega,
+    fwdHookC_queries C K idA idB Dh encPt encT decT lam qep q _ _ _ _ _ _ _ _ _⟩
 
 theorem fwdRecvSameC_cost (qep q : ℕ) (hℓ : ℓ < 10 ^ 6) :
     (fwdRecvSameC (Pt := Pt) (ℓ := ℓ) C K idA idB Dh encPt encT decT lam qep q).cost ≤
       26000000 + 15000000 * q + 512 * bits (qep + 1) := by
   rdsl_ub! using [SimFig8State.cost_getChainDE, SimFig8State.cost_ghostRejectsE,
-    fwdMkCE_cost, fwdHookC_cost]
+    SimFig8Crypto.lctSaltEqOfLctAtomicE_cost, fwdHookC_cost]
 
 theorem fwdRecvSameC_descBits_le (qep q : ℕ) (hℓ : ℓ < 10 ^ 6) :
-    atomicCompDescBits atomicSessionOpDescBits (fun _ => 8) (fun _ => 8)
-      (fwdRecvSameC (Pt := Pt) (ℓ := ℓ) C K idA idB Dh encPt encT decT lam qep q) ≤
+    cBits (fwdRecvSameC (Pt := Pt) (ℓ := ℓ) C K idA idB Dh encPt encT decT lam qep q) ≤
       2 ^ 19 + 2 ^ 11 * bits (ratchetCostBudget q (qep + 1) + (qep + 1)) := by
   have _ := hb_ell (ℓ := ℓ) hℓ
   rdsl_ub! using [SimFig8State.getChainDE_descBits_le, SimFig8State.ghostRejectsE_descBits_le,
-    fwdMkCE_descBits_le, fwdHookC_descBits_le, fwdRejOutE_descBits_le]
+    SimFig8Crypto.lctSaltEqOfLctAtomicE_descBits_le, fwdHookC_descBits_le]
 
 theorem fwdRecvDispatchC_queries (q : ℕ)
     (newBranchC : Comp AOps IDF [dfRecvNewInT ℓ Pt] (dfRecvOutT ℓ Pt))
@@ -1404,11 +1035,9 @@ theorem fwdRecvDispatchC_queries (q : ℕ)
     (fwdRecvDispatchC (Pt := Pt) (ℓ := ℓ) C K idA idB Dh encPt encT decT lam q
       newBranchC sameBranchC).queries (fun _ => 1) (fun _ => 0) ≤ 1 := by
   dsimp only [fwdRecvDispatchC]
-  simp only [Comp.queries, SimFig8Crypto.parseRecvAtomicC_queries]
-  rw [AtomicSessionBridge.renComp_queries, AtomicSessionBridge.renComp_queries]
-  refine Nat.max_le.mpr ⟨by omega, ?_⟩
-  rw [Nat.zero_add]
-  refine Nat.max_le.mpr ⟨by omega, Nat.max_le.mpr ⟨?_, ?_⟩⟩ <;> simpa using ‹_›
+  simp only [Comp.queries, SimFig8Crypto.parseRecvAtomicC_queries,
+    AtomicSessionBridge.renComp_queries, Nat.zero_add]
+  exact Nat.max_le.mpr ⟨by omega, Nat.max_le.mpr ⟨by omega, Nat.max_le.mpr ⟨hnew, hsame⟩⟩⟩
 
 theorem fwdRecvDispatchC_cost (q : ℕ) (hℓ : ℓ < 10 ^ 6)
     (newBranchC : Comp AOps IDF [dfRecvNewInT ℓ Pt] (dfRecvOutT ℓ Pt))
@@ -1416,61 +1045,32 @@ theorem fwdRecvDispatchC_cost (q : ℕ) (hℓ : ℓ < 10 ^ 6)
     (fwdRecvDispatchC (Pt := Pt) (ℓ := ℓ) C K idA idB Dh encPt encT decT lam q
       newBranchC sameBranchC).cost ≤
       135000000 + 1000000 * q + max newBranchC.cost sameBranchC.cost := by
-  rdsl_ub! using [fwdRefuseE_cost, SimFig8Crypto.parseRecvAtomicC_cost,
-    SimFig8State.cost_findChainIdxE, fwdHonestCE_cost, AtomicSessionBridge.renComp_cost]
-
-omit [DecidableEq Pt] [Zero Pt] [SampleableType Pt] in
-private theorem singletonWk_varIdx {A : Ty ASig} {Δ : List (Ty ASig)} {u : Ty ASig}
-    (v : _root_.ReductionDsl.Var [A] u) :
-    KemFailRedLoopAndCost.varIdx (singletonWk (Δ := Δ) v) = KemFailRedLoopAndCost.varIdx v := by
-  match v with
-  | .zero => rfl
-
-omit [SampleableType Pt] in
-private theorem fwdRefuseE_descBits_le (Lq : ℕ) {Γ : List (Ty ASig)}
-    (sE : Expr AOps Γ (simBaseT ℓ Pt)) (qBE : Expr AOps Γ .bool)
-    (wE : Expr AOps Γ (B 32)) (isDelE : Expr AOps Γ .bool) :
-    KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits
-      (fwdRefuseE C K Dh encPt encT decT lam Lq sE qBE wE isDelE) ≤
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits sE +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits qBE +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits wE +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits isDelE +
-      4 * bits Lq + 2000 := by
-  rdsl_ub! using [SimFig8State.mInTransitE_descBits_le, SimFig8State.mSafeInjE_descBits_le,
-    SimFig8Crypto.injOKAtomicE_descBits_le]
-
-omit [SampleableType Pt] in
-private theorem fwdHonestCE_descBits_le (Lq : ℕ) {Γ : List (Ty ASig)}
-    (sE : Expr AOps Γ (simBaseT ℓ Pt)) (qBE : Expr AOps Γ .bool) (wE : Expr AOps Γ (B 32)) :
-    KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits
-      (fwdHonestCE C K Dh encPt encT decT lam Lq sE qBE wE) ≤
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits sE +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits qBE +
-      KemFailRedLoopAndCost.atomicExprDescBits atomicSessionOpDescBits wE +
-      2 * bits Lq + 600 := by
-  rdsl_ub! using [SimFig8State.descBits_sOpPure]
+  rdsl_ub! using [SimFig8State.cost_mInTransitE, SimFig8State.cost_mSafeInjE,
+    SimFig8Crypto.injOKAtomicE_cost, SimFig8Crypto.parseRecvAtomicC_cost,
+    SimFig8State.cost_findChainIdxE, SimFig8State.cost_sOpPure, AtomicSessionBridge.renComp_cost]
 
 theorem fwdRecvDispatchC_descBits_le (qep q : ℕ) (hℓ : ℓ < 10 ^ 6)
     (newBranchC : Comp AOps IDF [dfRecvNewInT ℓ Pt] (dfRecvOutT ℓ Pt))
     (sameBranchC : Comp AOps IDF [dfRecvSameInT ℓ Pt] (dfRecvOutT ℓ Pt)) :
-    atomicCompDescBits atomicSessionOpDescBits (fun _ => 8) (fun _ => 8)
-      (fwdRecvDispatchC (Pt := Pt) (ℓ := ℓ) C K idA idB Dh encPt encT decT lam q
+    cBits (fwdRecvDispatchC (Pt := Pt) (ℓ := ℓ) C K idA idB Dh encPt encT decT lam q
         newBranchC sameBranchC) ≤
       2 ^ 18 + 2 ^ 10 * bits (ratchetCostBudget q (qep + 1) + (qep + 1)) +
-      atomicCompDescBits atomicSessionOpDescBits (fun _ => 8) (fun _ => 8) newBranchC +
-      atomicCompDescBits atomicSessionOpDescBits (fun _ => 8) (fun _ => 8) sameBranchC := by
-  have hbq := SimFig8SpqrDesc.bits_L_le_budget q qep
-  have hrn1 := SimFig8SpqrDesc.renComp_descBits_eq atomicSessionOpDescBits
-    (fun _ => 8) (fun _ => 8) (singletonWk (A := dfRecvNewInT ℓ Pt)
-      (Δ := [parseOutT ℓ Pt, Ty.opt (parseOutT ℓ Pt), dfRecvInT ℓ Pt])) newBranchC singletonWk_varIdx
-  have hrn2 := SimFig8SpqrDesc.renComp_descBits_eq atomicSessionOpDescBits
-    (fun _ => 8) (fun _ => 8) (singletonWk (A := dfRecvSameInT ℓ Pt)
-      (Δ := [Ty.nat, parseOutT ℓ Pt, Ty.opt (parseOutT ℓ Pt), dfRecvInT ℓ Pt])) sameBranchC singletonWk_varIdx
+      cBits newBranchC + cBits sameBranchC := by
+  have _ := hb_ell (ℓ := ℓ) hℓ; have _ := SimFig8SpqrDesc.bits_L_le_budget q qep
+  have hwk : ∀ {A : Ty ASig} {Δ : List (Ty ASig)} {u : Ty ASig} (v : _root_.ReductionDsl.Var [A] u),
+      KemFailRedLoopAndCost.varIdx (singletonWk (Δ := Δ) v) = KemFailRedLoopAndCost.varIdx v :=
+    fun v => by match v with | .zero => rfl
+  have hrn1 := SimFig8SpqrDesc.renComp_descBits_eq atomicSessionOpDescBits (fun _ => 8) (fun _ => 8)
+    (singletonWk (A := dfRecvNewInT ℓ Pt) (Δ := [parseOutT ℓ Pt, Ty.opt (parseOutT ℓ Pt), dfRecvInT ℓ Pt]))
+    newBranchC hwk
+  have hrn2 := SimFig8SpqrDesc.renComp_descBits_eq atomicSessionOpDescBits (fun _ => 8) (fun _ => 8)
+    (singletonWk (A := dfRecvSameInT ℓ Pt)
+      (Δ := [Ty.nat, parseOutT ℓ Pt, Ty.opt (parseOutT ℓ Pt), dfRecvInT ℓ Pt])) sameBranchC hwk
   let _ := (inferInstance : SampleableType Pt)
-  rdsl_ub_step! keeping [AtomicSessionBridge.renComp] using [fwdRefuseE_descBits_le, fwdNoneOutE_descBits_le,
-    SimFig8Crypto.parseRecvAtomicC_descBits_le, fwdRejOutE_descBits_le,
-    SimFig8State.findChainIdxE_descBits_le, fwdHonestCE_descBits_le]
+  rdsl_ub_step! keeping [AtomicSessionBridge.renComp] using [SimFig8State.mInTransitE_descBits_le,
+    SimFig8State.mSafeInjE_descBits_le, SimFig8Crypto.injOKAtomicE_descBits_le,
+    SimFig8Crypto.parseRecvAtomicC_descBits_le, SimFig8State.findChainIdxE_descBits_le,
+    SimFig8State.descBits_sOpPure]
   rw [hrn1, hrn2]; omega
 
 end Builders

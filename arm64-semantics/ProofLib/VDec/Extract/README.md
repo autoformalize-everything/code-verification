@@ -12,7 +12,6 @@
 | [`State.lean`](State.lean) | `RWRegion` (`.init`, `.uninit`), `evalStateOps`, `evalStateFuel`, `extractState`, `evalState`, `readStateMem`, `writeRWRegions` | Disjoint read-write region evaluator supporting initialized buffers, `ptsToUninit` slots, and partial initialization. |
 | [`StateSound.lean`](StateSound.lean) | `rwRegionsOwn`, `rwBytesOwn`, `evalStateFuel_sound`, `extractState_sound` | Once-and-for-all soundness of `evalStateFuel` / `extractState` into `IRReaches` over `rwRegionsOwn ∗ regionsOwn`. |
 | [`StateBridge.lean`](StateBridge.lean) | `stateAbiSpec`, `stateVoidAbiSpec`, `statePairRelAbiSpec`, `liftFnAtom_state*_sound`, `liftFnAtom_extractState*_sound`, `abiCallOk_of_state*_spec_conseq*` | `CodeAtom → AbiCallOk` bridges for RW value, void, pair-return, and `sret` functions, with `_ctx` wrappers for `.rodata`. |
-| [`Oracle.lean`](Oracle.lean) | `evalPureFuelOracle`, `evalStateFuelOracle`, `liftFnAtom_pureOracle*_sound`, `liftFnAtom_stateOracle*_sound` | Explicit `oracle : Nat → BitVec 64` evaluators for `Op.undef64` (e.g., dead `x1` on a 2-register `None` return), quantified over all oracles. |
 | [`Monadic.lean`](Monadic.lean) | `MProg`, `MProg.bind`, `evalMProgPure`, `evalMonadicOps`, `evalMonadicFuel` | Effect tree covering memory, atomics (`readAtomic`, `writeAtomic`, `atomicRmwOp`, `casOp`, `stxrOp`), direct/indirect/tail calls, jump tables, and `allocas`. |
 | [`MonadicSound.lean`](MonadicSound.lean) | `MProgOk`, `MProgOk.bind`, `MProgOk.conseq`, `MProgOk.frame`, `MProgOk.of_evalMProgPure`, `MProgOk.ret_reclaim`, `allocasToRWRegions`, `mprog_step` | Weakest-precondition judgment over `MProg` with scoped stack-`alloca` reclamation, the `mprog_step` tactic, and soundness into `IRReaches`. |
 | [`MProgTheory.lean`](MProgTheory.lean) | `MProgOk.conseq_sub`, `MProgOk.reclaim_ptsTo*`, `MProgOk.{rw_perm,rw_swap,push_rw_*,pop_rw_*,unpack_allocas}`, `MProgOk.{load,store}_ptsTo*`, `MProgOk.readMem{,16,32,N}_ptsTo_slice_at`, `MProgOk.writeMem_ptsTo_slice_at`, `MProgOk.writeMem_ptsToUninit_keep_at`, `MProgOk.readMem{,16,32,N}_ro_mem_at` | Reusable `MProgOk` Hoare-logic, `RWRegion`/alloca, reclamation, sub-slice `ptsTo` read/write, and `base + off` RO-region combinators (exported automatically via `MonadicBridge` and `MProgAuto`). |
@@ -23,6 +22,8 @@
 | [`MonadicRefines.lean`](MonadicRefines.lean) | `doCall0`/`1`/`2`, `WellTypedRetVals`, `MProgTypedRefines`, `MProgOk.of_typedRefines`, `MProgOk.doCall0_frame_bind`, `MProgOk.doCall1_frame_bind` | Typed call wrappers and structural refinement (`MProgTypedRefines`) for transferring `MProgOk` across simplified monadic programs. |
 | [`RWArray.lean`](RWArray.lean) | `NoOvl`, `readOptU8/16/32/64/128`, `writeOptU8/16/32/64/128`, `readOptSlice_writeOptSlice_*`, `readOptU*_writeOptU*_{same,disjoint}` | Non-overlap predicates and `Option (BitVec 8)` slice/scalar read-over-write lemmas for partially initialized `RWRegion` buffers. |
 
+*(Internal ISA-neutral soundness/theory splits `SoundW.lean`, `StateSoundW.lean`, `MonadicSoundW.lean`, `MProgTheoryCore.lean`, and `MonadicRefinesCore.lean` back the corresponding modules above and are re-exported automatically.)*
+
 ## 2. Picking the Right Extractor & Bridge
 
 | Function Profile | Extractor & Core Bridge | Custom `AbiSpec` Adapter |
@@ -31,7 +32,6 @@
 | Pure / RO cyclic loop (fuel-bounded) | `evalPureFuel` + `liftFnAtom_pure_sound` / `liftFnAtom_pure_pairRel_sound` | `abiCallOk_of_pure_spec_conseq` / `abiCallOk_of_purePairRel_spec_conseq_ctx` |
 | Disjoint RW buffers/structs (no calls or `allocas`) | `extractState` / `evalStateFuel` + `liftFnAtom_extractState*_sound` / `liftFnAtom_state*_sound` | `abiCallOk_of_state_spec_conseq*` / `abiCallOk_of_stateVoid_spec_conseq_ctx` |
 | Callees, escaped stack `allocas`, atomics, `argCount = 7..8` | `evalMonadicFuel` + `MProgOk` + `liftFnAtom_monadic_sound_withMaxCalleeStack` / `liftFnAtom_monadic_abi7..8` | Takes arbitrary `abiSpec : AbiSpec` directly |
-| Uninitialized payload register (`Op.undef64`) | `evalPureFuelOracle` / `evalStateFuelOracle` + `liftFnAtom_*Oracle*_sound` | Same `pure*` / `state*` consequence wrappers |
 
 ## 3. Minimal Pure-to-`AbiCallOk` Snippet
 

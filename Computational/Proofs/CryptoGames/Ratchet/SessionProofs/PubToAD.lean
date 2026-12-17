@@ -12,6 +12,7 @@ module
 public import LibsignalBinary.Specifications.CryptoGames.FSAEAD.PubDefs
 public import LibsignalBinary.Specifications.CryptoGames.FSAEAD.Construction
 public import Computational.Proofs.CryptoGames.FSAEAD.PubProofDefs
+public import Computational.Proofs.CryptoGames.Ratchet.LibsignalShortDefs
 
 /-!
 # Public-message-to-AD reduction
@@ -19,9 +20,10 @@ public import Computational.Proofs.CryptoGames.FSAEAD.PubProofDefs
 **Checked by Lean.** No theorem of `Computational/Theorems/` unfolds a definition of this file, and
 Lean's kernel checks every proof in it: you do not need to read it to trust those theorems.
 
-Proves `CryptoGames.LibsignalSM.PubRed.pubMsg_red`: `FSAEAD.pubRed` preserves query bounds and
-associated-data classes, and reduces the FS-AEAD game of `fromAEADPRG (ae.movePubPartToAD pubOf) G maxSkip`
-to `fromAEADPRG (reassoc ae) G maxSkip` for adversaries with equal public challenge parts.
+Proves query-bound preservation (`pubRed_makesAtMostQueries`, `pubRed_adClassConst`,
+`pubRed_queryBound_transfer`) and game equality (`game_pubMsg_eq_on_gen`) reducing the FS-AEAD game
+of `fromAEADPRG (ae.movePubPartToAD pubOf) G maxSkip` to `fromAEADPRG (reassoc ae) G maxSkip` for
+adversaries with equal public challenge parts.
 -/
 
 public section
@@ -34,7 +36,8 @@ open FSAEAD AEADScheme
 
 variable {MK CK AD Pub M C : Type}
 
-@[expose] def reassoc (ae : AEADScheme MK ((ℕ × AD) × Pub) M C) : AEADScheme MK (ℕ × (AD × Pub)) M C where
+@[expose] def reassoc (ae : AEADScheme MK ((ℕ × AD) × Pub) M C) :
+    AEADScheme MK (ℕ × (AD × Pub)) M C where
   enc k a m := ae.enc k ((a.1, a.2.1), a.2.2) m
   dec k a c := ae.dec k ((a.1, a.2.1), a.2.2) c
 
@@ -47,286 +50,166 @@ local instance (priority := high) [DecidableEq Pub] [DecidableEq M] : BEq (Pub �
 
 @[expose] def mapState {SS RS : Type} (st : State SS RS (AD × Pub) M (ℕ × C)) :
     State SS RS AD (Pub × M) (ℕ × C) :=
-  { senderState := st.senderState
-    receiverState := st.receiverState
-    b := st.b
-    lastSentIdx := st.lastSentIdx
-    senderCorruptedAt := st.senderCorruptedAt
-    receiverIdx := st.receiverIdx
-    ended := st.ended
-    win := st.win
-    inTransit := st.inTransit.map mapRecord
-    challengesInTransit := st.challengesInTransit }
+  { st with inTransit := st.inTransit.map mapRecord }
 
 /-- Simulation invariant relating `pubRedImpl`'s `ended` flag to the `(AD × Pub, M)` game state. -/
 @[expose] def Inv {SS RS : Type} (pubOf : C → Option Pub) (ended : Bool)
     (st : State SS RS (AD × Pub) M (ℕ × C)) : Prop :=
   ended = st.ended ∧ ∀ r ∈ st.inTransit, pubOf r.ct.2 = some r.ad.2
 
-section StateLemmas
+abbrev fsPubMsg (ae : AEADScheme MK ((ℕ × AD) × Pub) M C) (pubOf : C → Option Pub)
+    (G : ℕ → PRGScheme CK (CK × MK)) (maxSkip : ℕ) :=
+  fromAEADPRG (ae.movePubPartToAD pubOf) G maxSkip
 
-variable {SS RS : Type}
+abbrev fsReassoc (ae : AEADScheme MK ((ℕ × AD) × Pub) M C)
+    (G : ℕ → PRGScheme CK (CK × MK)) (maxSkip : ℕ) :=
+  fromAEADPRG (reassoc ae) G maxSkip
 
-@[local simp]
-theorem mapState_ended (st : State SS RS (AD × Pub) M (ℕ × C)) :
-    (mapState st).ended = st.ended := rfl
+abbrev RState (CK MK AD M C : Type) :=
+  State (RatchetSenderState CK) (RatchetReceiverState CK MK) AD M C
 
-@[local simp]
-theorem mapState_challengesInTransit (st : State SS RS (AD × Pub) M (ℕ × C)) :
+abbrev pubOfPair (pubOf : C → Option Pub) (c : ℕ × C) : Option Pub := pubOf c.2
+
+abbrev gameImpl {K SS RS AD' M' C' : Type} [DecidableEq AD'] [DecidableEq M'] [DecidableEq C']
+    (fs : FSAEADScheme K SS RS AD' M' C') :
+    QueryImpl (unifSpec + spec SS RS AD' M' C') (StateT (State SS RS AD' M' C') ProbComp) :=
+  (QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (State SS RS AD' M' C') ProbComp) +
+    oracleImpl fs
+
+section Helpers
+
+private theorem stateT_lift_run {m : Type → Type} [Monad m] {σ α : Type} (x : m α) (s : σ) :
+    (StateT.lift x : StateT σ m α).run s = (x >>= fun a => pure (a, s)) := rfl
+
+@[local simp] private theorem mapState_ended {SS RS : Type}
+    (st : State SS RS (AD × Pub) M (ℕ × C)) : (mapState st).ended = st.ended := rfl
+
+@[local simp] private theorem mapState_challengesInTransit {SS RS : Type}
+    (st : State SS RS (AD × Pub) M (ℕ × C)) :
     (mapState st).challengesInTransit = st.challengesInTransit := rfl
 
-theorem mapState_removeFromTransit (st : State SS RS (AD × Pub) M (ℕ × C)) (i : ℕ) :
-    (mapState st).removeFromTransit i = mapState (st.removeFromTransit i) := by
-  simp only [State.removeFromTransit, mapState, List.filter_map]
-  rfl
+@[local simp] private theorem mapState_inTransit {SS RS : Type}
+    (st : State SS RS (AD × Pub) M (ℕ × C)) :
+    (mapState st).inTransit = st.inTransit.map mapRecord := rfl
 
-theorem Inv.removeFromTransit {pubOf : C → Option Pub} {ended : Bool}
+@[local simp] private theorem mapState_receiverState {SS RS : Type}
+    (st : State SS RS (AD × Pub) M (ℕ × C)) :
+    (mapState st).receiverState = st.receiverState := rfl
+
+private theorem mapState_removeFromTransit {SS RS : Type}
+    (st : State SS RS (AD × Pub) M (ℕ × C)) (i : ℕ) :
+    (mapState st).removeFromTransit i = mapState (st.removeFromTransit i) := by
+  simp only [State.removeFromTransit, mapState, List.filter_map]; rfl
+
+private theorem inv_removeFromTransit {SS RS : Type} {pubOf : C → Option Pub} {ended : Bool}
     {st : State SS RS (AD × Pub) M (ℕ × C)} (hI : Inv pubOf ended st) (i : ℕ) :
     Inv pubOf ended (st.removeFromTransit i) :=
   ⟨hI.1, fun r hr => hI.2 r (List.mem_filter.mp hr).1⟩
 
-theorem match_record_eq [DecidableEq AD] [DecidableEq Pub] [DecidableEq C]
+private theorem match_record_eq [DecidableEq AD] [DecidableEq Pub] [DecidableEq C]
     {pubOf : C → Option Pub} {r : Record (AD × Pub) M (ℕ × C)}
-    (hr : pubOf r.ct.2 = some r.ad.2) (a : AD) (p : Pub) (c : ℕ × C)
-    (hc : pubOf c.2 = some p) :
+    (hr : pubOf r.ct.2 = some r.ad.2) (a : AD) (p : Pub) (c : ℕ × C) (hc : pubOf c.2 = some p) :
     (r.ad.1 == a && r.ct == c) = (r.ad == (a, p) && r.ct == c) := by
-  rcases r with ⟨idx, ⟨a', p'⟩, msg, ct⟩
-  dsimp only at hr ⊢
-  rw [Bool.eq_iff_iff]
-  simp only [Bool.and_eq_true, beq_iff_eq]
-  constructor
-  · rintro ⟨rfl, rfl⟩
-    rw [hc] at hr
-    obtain rfl := Option.some.inj hr
-    exact ⟨rfl, rfl⟩
-  · rintro ⟨h, rfl⟩
-    obtain ⟨rfl, rfl⟩ := Prod.mk.inj h
-    exact ⟨rfl, rfl⟩
+  rcases r with ⟨idx, ⟨a', p'⟩, msg, ct⟩; dsimp only at hr ⊢
+  rw [Bool.eq_iff_iff]; simp only [Bool.and_eq_true, beq_iff_eq]
+  refine ⟨fun ⟨h1, h2⟩ => ?_, fun ⟨h1, h2⟩ => ⟨(Prod.mk.inj h1).1, h2⟩⟩
+  subst h1 h2; rw [hc] at hr; exact ⟨congrArg (a', ·) (Option.some.inj hr).symm, rfl⟩
 
-theorem find?_inTransit_none [DecidableEq AD] [DecidableEq C]
-    (pubOf : C → Option Pub) (l : List (Record (AD × Pub) M (ℕ × C)))
-    (hl : ∀ r ∈ l, pubOf r.ct.2 = some r.ad.2) (a : AD) (c : ℕ × C)
-    (hc : pubOf c.2 = none) :
+private theorem find?_inTransit_none [DecidableEq AD] [DecidableEq C] (pubOf : C → Option Pub)
+    (l : List (Record (AD × Pub) M (ℕ × C))) (hl : ∀ r ∈ l, pubOf r.ct.2 = some r.ad.2)
+    (a : AD) (c : ℕ × C) (hc : pubOf c.2 = none) :
     (l.map mapRecord).find? (fun r => r.ad == a && r.ct == c) = none := by
   rw [List.find?_eq_none]
-  intro r hr
-  rcases List.mem_map.mp hr with ⟨r₀, hr₀, rfl⟩
+  rintro r hr; obtain ⟨r₀, hr₀, rfl⟩ := List.mem_map.mp hr
   simp only [mapRecord, Bool.and_eq_true, beq_iff_eq, not_and]
-  intro _ hct
-  have h := hl r₀ hr₀
-  rw [hct, hc] at h
-  cases h
+  intro _ hct; have h := hl r₀ hr₀; rw [hct, hc] at h; cases h
 
-theorem find?_inTransit_some [DecidableEq AD] [DecidableEq Pub] [DecidableEq C]
+private theorem find?_inTransit_some [DecidableEq AD] [DecidableEq Pub] [DecidableEq C]
     (pubOf : C → Option Pub) (l : List (Record (AD × Pub) M (ℕ × C)))
     (hl : ∀ r ∈ l, pubOf r.ct.2 = some r.ad.2) (a : AD) (p : Pub) (c : ℕ × C)
     (hc : pubOf c.2 = some p) :
     (l.map mapRecord).find? (fun r => r.ad == a && r.ct == c) =
       (l.find? (fun r => r.ad == (a, p) && r.ct == c)).map mapRecord := by
-  rw [List.find?_map]
-  congr 1
+  rw [List.find?_map]; congr 1
   induction l with
   | nil => rfl
   | cons r rs ih =>
-    have hr := match_record_eq (hl r List.mem_cons_self) a p c hc
-    simp only [List.find?_cons, Function.comp_apply, mapRecord]
-    rw [hr]
-    split
-    · rfl
-    · exact ih (fun r' hr' => hl r' (List.mem_cons_of_mem r hr'))
+    simp only [List.find?_cons, Function.comp_apply, mapRecord,
+      match_record_eq (hl r List.mem_cons_self) a p c hc]
+    split; · rfl
+    · exact ih fun r' hr' => hl r' (List.mem_cons_of_mem r hr')
 
-theorem any_inTransit_none_eq_false [DecidableEq AD] [DecidableEq C]
-    (pubOf : C → Option Pub) (l : List (Record (AD × Pub) M (ℕ × C)))
-    (hl : ∀ r ∈ l, pubOf r.ct.2 = some r.ad.2) (a : AD) (c : ℕ × C)
-    (hc : pubOf c.2 = none) :
-    (l.map mapRecord).any (fun r => r.ad == a && r.ct == c) = false := by
-  rw [List.any_map, List.any_eq_false]
-  intro r hr
-  simp only [Function.comp_apply, mapRecord, Bool.and_eq_true, beq_iff_eq, not_and]
-  intro _ hct
-  have h := hl r hr
-  rw [hct, hc] at h
-  cases h
-
-theorem any_inTransit_some_eq [DecidableEq AD] [DecidableEq Pub] [DecidableEq C]
-    (pubOf : C → Option Pub) (l : List (Record (AD × Pub) M (ℕ × C)))
-    (hl : ∀ r ∈ l, pubOf r.ct.2 = some r.ad.2) (a : AD) (p : Pub) (c : ℕ × C)
-    (hc : pubOf c.2 = some p) :
-    (l.map mapRecord).any (fun r => r.ad == a && r.ct == c) =
-      l.any (fun r => r.ad == (a, p) && r.ct == c) := by
-  rw [List.any_map]
+private theorem any_eq_isSome_find? {α : Type} (l : List α) (p : α → Bool) :
+    l.any p = (l.find? p).isSome := by
   induction l with
   | nil => rfl
-  | cons r rs ih =>
-    have hr := match_record_eq (hl r List.mem_cons_self) a p c hc
-    simp only [List.any_cons, Function.comp_apply, mapRecord, hr,
-      ih (fun r' hr' => hl r' (List.mem_cons_of_mem r hr'))]
+  | cons x xs ih => cases h : p x <;> simp [h, ih]
 
-end StateLemmas
-
-section SchemeLemmas
-
-variable (ae : AEADScheme MK ((ℕ × AD) × Pub) M C) (pubOf : C → Option Pub)
-  (G : ℕ → PRGScheme CK (CK × MK)) (maxSkip : ℕ)
-
-abbrev fsPubMsg := fromAEADPRG (ae.movePubPartToAD pubOf) G maxSkip
-abbrev fsReassoc := fromAEADPRG (reassoc ae) G maxSkip
-
-theorem mapState_initState (k : CK) (b : Bool) :
-    mapState (initState (fsReassoc ae G maxSkip) k b) =
-      initState (fsPubMsg ae pubOf G maxSkip) k b := rfl
-
-theorem inv_initState (k : CK) (b : Bool) :
-    Inv pubOf false (initState (fsReassoc ae G maxSkip) k b) :=
-  ⟨rfl, fun _ h => nomatch h⟩
-
-theorem receive_pubMsg_none (v : RatchetReceiverState CK MK) (a : AD) (c : ℕ × C)
-    (hc : pubOf c.2 = none) :
+private theorem receive_pubMsg_none (ae : AEADScheme MK ((ℕ × AD) × Pub) M C)
+    (pubOf : C → Option Pub) (G : ℕ → PRGScheme CK (CK × MK)) (maxSkip : ℕ)
+    (v : RatchetReceiverState CK MK) (a : AD) (c : ℕ × C) (hc : pubOf c.2 = none) :
     (fsPubMsg ae pubOf G maxSkip).receive v a c = none := by
-  rcases c with ⟨i, e⟩
-  dsimp only at hc
+  rcases c with ⟨i, e⟩; dsimp only at hc
   simp only [fsPubMsg, fromAEADPRG, AEADScheme.movePubPartToAD, hc]
-  cases v.skippedKeys.lookup i with
-  | some key => rfl
-  | none =>
-    split_ifs <;> rfl
+  cases v.skippedKeys.lookup i with | some _ => rfl | none => split_ifs <;> rfl
 
-theorem receive_pubMsg_some (v : RatchetReceiverState CK MK) (a : AD) (p : Pub) (c : ℕ × C)
-    (hc : pubOf c.2 = some p) :
+private theorem receive_pubMsg_some (ae : AEADScheme MK ((ℕ × AD) × Pub) M C)
+    (pubOf : C → Option Pub) (G : ℕ → PRGScheme CK (CK × MK)) (maxSkip : ℕ)
+    (v : RatchetReceiverState CK MK) (a : AD) (p : Pub) (c : ℕ × C) (hc : pubOf c.2 = some p) :
     (fsPubMsg ae pubOf G maxSkip).receive v a c =
-      ((fsReassoc ae G maxSkip).receive v (a, p) c).map
-        (fun x => (x.1, x.2.1, (p, x.2.2))) := by
-  rcases c with ⟨i, e⟩
-  dsimp only at hc
+      ((fsReassoc ae G maxSkip).receive v (a, p) c).map (fun x => (x.1, x.2.1, (p, x.2.2))) := by
+  rcases c with ⟨i, e⟩; dsimp only at hc
   simp only [fsPubMsg, fsReassoc, fromAEADPRG, AEADScheme.movePubPartToAD, reassoc, hc]
   cases v.skippedKeys.lookup i with
-  | some key =>
-    simp only [Option.map_map]
-    rfl
-  | none =>
-    split_ifs
-    · rfl
-    · simp only [Option.map_map]
-      rfl
+  | some _ => simp only [Option.map_map]; rfl
+  | none => split_ifs <;> simp only [Option.map_map] <;> rfl
 
-end SchemeLemmas
+/-- Public-part admissibility predicate on FS-AEAD encryption queries. -/
+@[expose] def QueryPubOk (ok : Pub → Bool) :
+    (spec Unit Unit AD (Pub × M) (ℕ × C)).Domain → Prop
+  | .inl (.inl (.inl (.inl (.inl ⟨_, pm⟩)))) => ok pm.1 = true
+  | .inl (.inl (.inl (.inl (.inr ⟨_, pm₀, _⟩)))) => ok pm₀.1 = true
+  | _ => True
 
-section PureTransitions
+/-- Non-`encBadMsg` queries satisfy `QueryPubOk`. -/
+theorem ok_of_not_encBadMsg (ok : Pub → Bool)
+    (q : (spec (RatchetSenderState CK) (RatchetReceiverState CK MK) AD (Pub × M) (ℕ × C)).Domain)
+    (hok : ¬ encBadMsg (SS := RatchetSenderState CK) (RS := RatchetReceiverState CK MK)
+      (AD := AD) (C := ℕ × C) (fun m : Pub × M => ok m.1) (.inr q) = true) :
+    QueryPubOk ok q := by
+  rcases q with ((((⟨_, _⟩ | ⟨_, _, _⟩) | _) | _) | ⟨_, _⟩) | ⟨_, _⟩
+  · simpa [encBadMsg, QueryPubOk] using hok
+  · simp only [encBadMsg, Bool.or_eq_true, Bool.not_eq_true', not_or, Bool.not_eq_false] at hok
+    exact hok.1
+  all_goals trivial
 
-variable (ae : AEADScheme MK ((ℕ × AD) × Pub) M C) (pubOf : C → Option Pub)
+section Sim
+
+variable [DecidableEq AD] [DecidableEq Pub] [DecidableEq M] [DecidableEq C]
+  (ae : AEADScheme MK ((ℕ × AD) × Pub) M C) (pubOf : C → Option Pub)
   (G : ℕ → PRGScheme CK (CK × MK)) (maxSkip : ℕ)
 
-abbrev RState (CK MK AD M C : Type) :=
-  State (RatchetSenderState CK) (RatchetReceiverState CK MK) AD M C
-
-theorem transmit_mapState (st : RState CK MK (AD × Pub) M (ℕ × C)) (a : AD) (pm : Pub × M) :
-    transmit (fsPubMsg ae pubOf G maxSkip) (mapState st) a pm =
-      ((transmit (fsReassoc ae G maxSkip) st (a, pm.1) pm.2).1,
-        mapState (transmit (fsReassoc ae G maxSkip) st (a, pm.1) pm.2).2) := by
-  rcases pm with ⟨p, m⟩
-  unfold transmit
-  rw [mapState_ended]
-  split <;> rfl
-
-theorem challenge_mapState (st : RState CK MK (AD × Pub) M (ℕ × C))
-    (a : AD) (pm₀ pm₁ : Pub × M) (hp : pm₀.1 = pm₁.1) :
-    challenge (fsPubMsg ae pubOf G maxSkip) (mapState st) a pm₀ pm₁ =
-      ((challenge (fsReassoc ae G maxSkip) st (a, pm₀.1) pm₀.2 pm₁.2).1,
-        mapState (challenge (fsReassoc ae G maxSkip) st (a, pm₀.1) pm₀.2 pm₁.2).2) := by
-  rcases pm₀ with ⟨p₀, m₀⟩
-  rcases pm₁ with ⟨p₁, m₁⟩
-  rcases st with ⟨ss, rs, b, lsi, sca, ri, ended, win, it, cit⟩
-  dsimp only at hp
-  subst hp
-  unfold challenge
-  cases b <;> cases ended <;> cases sca <;> rfl
-
-theorem corruptSender_mapState (st : RState CK MK (AD × Pub) M (ℕ × C)) :
-    corruptSender (mapState st) = ((corruptSender st).1, mapState (corruptSender st).2) := by
-  unfold corruptSender
-  rw [mapState_ended]
-  split <;> rfl
-
-theorem corruptSender_inv (ended : Bool) (st : RState CK MK (AD × Pub) M (ℕ × C))
-    (hI : Inv pubOf ended st) : Inv pubOf ended (corruptSender st).2 := by
-  unfold corruptSender
-  split
-  · exact hI
-  · exact ⟨hI.1, hI.2⟩
-
-theorem any_isCompromised_mapState (st : RState CK MK (AD × Pub) M (ℕ × C)) :
-    (mapState st).inTransit.any (fun r => !(mapState st).isCompromised r.idx) =
-      st.inTransit.any (fun r => !st.isCompromised r.idx) := by
-  change (st.inTransit.map mapRecord).any (fun r => !st.isCompromised r.idx) = _
-  rw [List.any_map]
-  rfl
-
-theorem corruptReceiver_mapState (st : RState CK MK (AD × Pub) M (ℕ × C)) :
-    corruptReceiver (mapState st) = ((corruptReceiver st).1, mapState (corruptReceiver st).2) := by
-  unfold corruptReceiver
-  rw [any_isCompromised_mapState, mapState_ended, mapState_challengesInTransit]
-  split <;> rfl
-
-theorem corruptReceiver_inv (ended : Bool) (st : RState CK MK (AD × Pub) M (ℕ × C))
-    (hI : Inv pubOf ended st) :
-    Inv pubOf (if (corruptReceiver st).1.isSome then true else ended) (corruptReceiver st).2 := by
-  unfold corruptReceiver
-  split
-  · exact hI
-  · exact ⟨rfl, hI.2⟩
-
-theorem deliver_mapState_none [DecidableEq AD] [DecidableEq Pub] [DecidableEq M] [DecidableEq C]
-    (st : RState CK MK (AD × Pub) M (ℕ × C))
-    (hI : ∀ r ∈ st.inTransit, pubOf r.ct.2 = some r.ad.2)
-    (a : AD) (c : ℕ × C) (hc : pubOf c.2 = none) :
-    deliver (fsPubMsg ae pubOf G maxSkip) (mapState st) a c = (none, mapState st) := by
-  unfold deliver
-  have hfind : (mapState st).inTransit.find? (fun r => r.ad == a && r.ct == c) = none :=
-    find?_inTransit_none pubOf st.inTransit hI a c hc
-  rw [hfind, mapState_ended]
-  split <;> rfl
-
-theorem find?_ad_eq [DecidableEq AD] [DecidableEq Pub] [DecidableEq C]
-    {l : List (Record (AD × Pub) M (ℕ × C))} {a : AD} {p : Pub} {c : ℕ × C}
-    {r : Record (AD × Pub) M (ℕ × C)}
-    (hf : l.find? (fun r => r.ad == (a, p) && r.ct == c) = some r) :
-    r.ad = (a, p) := by
-  have hp := List.find?_some hf
-  simp only [Bool.and_eq_true, beq_iff_eq] at hp
-  exact hp.1
-
-theorem deliver_mapState_some [DecidableEq AD] [DecidableEq Pub] [DecidableEq M] [DecidableEq C]
-    (st : RState CK MK (AD × Pub) M (ℕ × C))
-    (hI : ∀ r ∈ st.inTransit, pubOf r.ct.2 = some r.ad.2)
-    (a : AD) (p : Pub) (c : ℕ × C) (hc : pubOf c.2 = some p) :
+private theorem deliver_mapState_some (st : RState CK MK (AD × Pub) M (ℕ × C))
+    (hI : ∀ r ∈ st.inTransit, pubOf r.ct.2 = some r.ad.2) (a : AD) (p : Pub) (c : ℕ × C)
+    (hc : pubOf c.2 = some p) :
     deliver (fsPubMsg ae pubOf G maxSkip) (mapState st) a c =
       (((deliver (fsReassoc ae G maxSkip) st (a, p) c).1).map (withPub p),
         mapState (deliver (fsReassoc ae G maxSkip) st (a, p) c).2) := by
   unfold deliver
-  have hfind : (mapState st).inTransit.find? (fun r => r.ad == a && r.ct == c) =
-      (st.inTransit.find? (fun r => r.ad == (a, p) && r.ct == c)).map mapRecord :=
-    find?_inTransit_some pubOf st.inTransit hI a p c hc
-  simp only [hfind, mapState_ended]
+  simp only [mapState_inTransit, find?_inTransit_some pubOf st.inTransit hI a p c hc, mapState_ended]
   split
   · rfl
   · cases hf : st.inTransit.find? (fun r => r.ad == (a, p) && r.ct == c) with
     | none => rfl
     | some r =>
-      have had : r.ad = (a, p) := find?_ad_eq hf
+      have had := List.find?_some hf; simp only [Bool.and_eq_true, beq_iff_eq] at had
       rcases r with ⟨r_idx, ⟨r_a, r_p⟩, r_msg, r_ct⟩
-      obtain ⟨ha, hp⟩ := Prod.mk.inj had
-      subst r_a r_p
+      obtain ⟨ha, hp⟩ := Prod.mk.inj had.1; subst r_a r_p
       dsimp only [Option.map, mapRecord]
-      have hrec : (fsPubMsg ae pubOf G maxSkip).receive (mapState st).receiverState a c =
-          ((fsReassoc ae G maxSkip).receive st.receiverState (a, p) c).map
-            (fun x => (x.1, x.2.1, (p, x.2.2))) :=
-        receive_pubMsg_some ae pubOf G maxSkip st.receiverState a p c hc
-      rw [hrec]
-      cases (fsReassoc ae G maxSkip).receive st.receiverState (a, p) c with
-      | none => rfl
-      | some res =>
-        rcases res with ⟨rs', i', m'⟩
-        dsimp only [Option.map, withPub]
+      rw [mapState_receiverState, receive_pubMsg_some ae pubOf G maxSkip st.receiverState a p c hc]
+      rcases (fsReassoc ae G maxSkip).receive st.receiverState (a, p) c with _ | ⟨rs', i', m'⟩
+      · rfl
+      · dsimp only [Option.map, withPub]
         have hne : ((p, m') != (p, r_msg)) = (m' != r_msg) := by
           rw [Bool.eq_iff_iff, bne_iff_ne, bne_iff_ne, ne_eq, Prod.mk.injEq, not_and]
           exact ⟨fun h => h rfl, fun h _ => h⟩
@@ -335,193 +218,179 @@ theorem deliver_mapState_some [DecidableEq AD] [DecidableEq Pub] [DecidableEq M]
             (if st.challengesInTransit.contains r_idx then none else some (p, m'))), _) = _
         cases st.challengesInTransit.contains r_idx <;> rfl
 
-theorem deliver_inv [DecidableEq AD] [DecidableEq Pub] [DecidableEq M] [DecidableEq C]
-    (ended : Bool) (st : RState CK MK (AD × Pub) M (ℕ × C)) (hI : Inv pubOf ended st)
-    (ap : AD × Pub) (c : ℕ × C) :
-    Inv pubOf ended (deliver (fsReassoc ae G maxSkip) st ap c).2 := by
-  unfold deliver
-  split
-  · exact hI
-  · split
-    · exact hI
-    · split
-      · exact ⟨hI.1, hI.2⟩
-      · exact Inv.removeFromTransit ⟨hI.1, hI.2⟩ _
-
-theorem inject_mapState_none [DecidableEq AD] [DecidableEq C]
-    (ended : Bool) (st : RState CK MK (AD × Pub) M (ℕ × C)) (hI : Inv pubOf ended st)
-    (a : AD) (c : ℕ × C) (hc : pubOf c.2 = none) :
-    inject (fsPubMsg ae pubOf G maxSkip) (mapState st) a c =
-      (if ended then none else some ReceiveResult.rejected, mapState st) := by
-  unfold inject
-  have hany : (mapState st).inTransit.any (fun r => r.ad == a && r.ct == c) = false :=
-    any_inTransit_none_eq_false pubOf st.inTransit hI.2 a c hc
-  have hrec := receive_pubMsg_none ae pubOf G maxSkip (mapState st).receiverState a c hc
-  simp only [hany, hrec, Bool.or_false, hI.1, mapState_ended]
-  split <;> rfl
-
-theorem inject_mapState_some [DecidableEq AD] [DecidableEq Pub] [DecidableEq C]
-    (st : RState CK MK (AD × Pub) M (ℕ × C))
-    (hI : ∀ r ∈ st.inTransit, pubOf r.ct.2 = some r.ad.2)
-    (a : AD) (p : Pub) (c : ℕ × C) (hc : pubOf c.2 = some p) :
-    inject (fsPubMsg ae pubOf G maxSkip) (mapState st) a c =
-      (((inject (fsReassoc ae G maxSkip) st (a, p) c).1).map (withPub p),
-        mapState (inject (fsReassoc ae G maxSkip) st (a, p) c).2) := by
-  unfold inject
-  have hany : (mapState st).inTransit.any (fun r => r.ad == a && r.ct == c) =
-      st.inTransit.any (fun r => r.ad == (a, p) && r.ct == c) :=
-    any_inTransit_some_eq pubOf st.inTransit hI a p c hc
-  have hrec : (fsPubMsg ae pubOf G maxSkip).receive (mapState st).receiverState a c =
-      ((fsReassoc ae G maxSkip).receive st.receiverState (a, p) c).map
-        (fun x => (x.1, x.2.1, (p, x.2.2))) :=
-    receive_pubMsg_some ae pubOf G maxSkip st.receiverState a p c hc
-  simp only [hany, hrec, mapState_ended]
-  split
-  · rfl
-  · cases (fsReassoc ae G maxSkip).receive st.receiverState (a, p) c with
-    | none => rfl
-    | some res =>
-      rcases res with ⟨rs', i', m'⟩
-      dsimp only [Option.map, withPub]
-      rw [← mapState_removeFromTransit]
-      rfl
-
-theorem inject_inv [DecidableEq AD] [DecidableEq Pub] [DecidableEq C]
-    (ended : Bool) (st : RState CK MK (AD × Pub) M (ℕ × C)) (hI : Inv pubOf ended st)
-    (ap : AD × Pub) (c : ℕ × C) :
-    Inv pubOf ended (inject (fsReassoc ae G maxSkip) st ap c).2 := by
-  unfold inject
-  split
-  · exact hI
-  · split
-    · exact hI
-    · exact Inv.removeFromTransit ⟨hI.1, hI.2⟩ _
-
-end PureTransitions
-
-section Sim
-
-variable [DecidableEq AD] [DecidableEq Pub] [DecidableEq M] [DecidableEq C]
-  (ae : AEADScheme MK ((ℕ × AD) × Pub) M C) (pubOf : C → Option Pub)
-  (G : ℕ → PRGScheme CK (CK × MK)) (maxSkip : ℕ)
-
-abbrev gameImpl {K SS RS AD' M' C' : Type} [DecidableEq AD'] [DecidableEq M'] [DecidableEq C']
-    (fs : FSAEADScheme K SS RS AD' M' C') :
-    QueryImpl (unifSpec + spec SS RS AD' M' C') (StateT (State SS RS AD' M' C') ProbComp) :=
-  (QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (State SS RS AD' M' C') ProbComp) +
-    oracleImpl fs
-
-theorem stateT_lift_run {m : Type → Type} [Monad m] {σ α : Type} (x : m α) (s : σ) :
-    (StateT.lift x : StateT σ m α).run s = (x >>= fun a => pure (a, s)) := rfl
-
-abbrev pubOfPair (pubOf : C → Option Pub) (c : ℕ × C) : Option Pub := pubOf c.2
-
-theorem step_corruptSender (u : Unit) (ended : Bool) (st : RState CK MK (AD × Pub) M (ℕ × C))
-    (hI : Inv pubOf ended st) :
+/-- Shared step lemma for `pubRedImpl` under a restricted public-part predicate `ok`. -/
+theorem step_inr_on_gen (ok : Pub → Bool)
+    (hpub : ∀ k a p m, ok p = true → pubOf (ae.enc k (a, p) m) = some p)
+    (q : (spec (RatchetSenderState CK) (RatchetReceiverState CK MK) AD (Pub × M) (ℕ × C)).Domain)
+    (hq : ¬ unequalPubChall (SS := RatchetSenderState CK) (RS := RatchetReceiverState CK MK)
+      (AD := AD) (C := ℕ × C) (.inr q) = true)
+    (hok : QueryPubOk ok q)
+    (ended : Bool) (st : RState CK MK (AD × Pub) M (ℕ × C)) (hI : Inv pubOf ended st) :
     ∃ ans ended' st',
       (simulateQ (gameImpl (fsReassoc ae G maxSkip))
-        ((pubRedImpl (pubOfPair pubOf) (.inr (.inl (.inl (.inl (.inr u)))))).run ended)).run st =
+        ((pubRedImpl (pubOfPair pubOf) (.inr q)).run ended)).run st =
         pure ((ans, ended'), st') ∧
-      (gameImpl (fsPubMsg ae pubOf G maxSkip)
-        (.inr (.inl (.inl (.inl (.inr u)))))).run (mapState st) =
+      (gameImpl (fsPubMsg ae pubOf G maxSkip) (.inr q)).run (mapState st) =
         pure (ans, mapState st') ∧
       Inv pubOf ended' st' := by
-  refine ⟨(corruptSender st).1, ended, (corruptSender st).2, ?_, ?_,
-    corruptSender_inv pubOf ended st hI⟩
-  · simp [pubRedImpl, corruptSenderQuery, gameImpl, oracleImpl,
+  have hcons : ∀ {a p m}, ok p = true →
+      ∀ r ∈ (⟨st.lastSentIdx + 1, (a, p), m,
+        ((fsReassoc ae G maxSkip).send st.senderState (a, p) m).2⟩ :: st.inTransit),
+      pubOf r.ct.2 = some r.ad.2 := fun hp r hr =>
+    (List.mem_cons.mp hr).elim (· ▸ hpub _ _ _ _ hp) (hI.2 r)
+  rcases q with ((((⟨a, pm⟩ | ⟨a, pm₀, pm₁⟩) | u) | u) | ⟨a, c⟩) | ⟨a, c⟩
+  · refine ⟨(transmit (fsReassoc ae G maxSkip) st (a, pm.1) pm.2).1, ended,
+      (transmit (fsReassoc ae G maxSkip) st (a, pm.1) pm.2).2,
+      by simp [pubRedImpl, transmitQuery, gameImpl, oracleImpl, transmitImpl, StateT.run_modifyGet],
+      ?_, by unfold transmit; split; exacts [hI, ⟨hI.1, hcons hok⟩]⟩
+    simp only [gameImpl, QueryImpl.add_apply_inr, oracleImpl, QueryImpl.add_apply_inl,
+      transmitImpl, StateT.run_modifyGet]
+    rcases pm with ⟨p, m⟩; unfold transmit; rw [mapState_ended]; split <;> rfl
+  · have hp : pm₀.1 = pm₁.1 := by simpa [unequalPubChall] using hq
+    refine ⟨(challenge (fsReassoc ae G maxSkip) st (a, pm₀.1) pm₀.2 pm₁.2).1, ended,
+      (challenge (fsReassoc ae G maxSkip) st (a, pm₀.1) pm₀.2 pm₁.2).2,
+      by simp [pubRedImpl, challengeQuery, gameImpl, oracleImpl, challengeImpl, StateT.run_modifyGet],
+      ?_, by unfold challenge; split; exacts [hI, ⟨hI.1, hcons hok⟩]⟩
+    simp only [gameImpl, QueryImpl.add_apply_inr, oracleImpl, QueryImpl.add_apply_inl,
+      challengeImpl, StateT.run_modifyGet]
+    rcases pm₀ with ⟨p₀, m₀⟩; rcases pm₁ with ⟨p₁, m₁⟩
+    rcases st with ⟨ss, rs, b, lsi, sca, ri, ended', win, it, cit⟩
+    dsimp only at hp; subst hp; unfold challenge; cases b <;> cases ended' <;> cases sca <;> rfl
+  · refine ⟨(corruptSender st).1, ended, (corruptSender st).2,
+      by simp [pubRedImpl, corruptSenderQuery, gameImpl, oracleImpl, corruptSenderImpl,
+        StateT.run_modifyGet],
+      ?_, by unfold corruptSender; split <;> exact ⟨hI.1, hI.2⟩⟩
+    simp only [gameImpl, QueryImpl.add_apply_inr, oracleImpl, QueryImpl.add_apply_inl,
       corruptSenderImpl, StateT.run_modifyGet]
-  · simp only [gameImpl, QueryImpl.add_apply_inr, oracleImpl, QueryImpl.add_apply_inl,
-      corruptSenderImpl, StateT.run_modifyGet, corruptSender_mapState]
-
-theorem step_corruptReceiver (u : Unit) (ended : Bool) (st : RState CK MK (AD × Pub) M (ℕ × C))
-    (hI : Inv pubOf ended st) :
-    ∃ ans ended' st',
-      (simulateQ (gameImpl (fsReassoc ae G maxSkip))
-        ((pubRedImpl (pubOfPair pubOf) (.inr (.inl (.inl (.inr u))))).run ended)).run st =
-        pure ((ans, ended'), st') ∧
-      (gameImpl (fsPubMsg ae pubOf G maxSkip)
-        (.inr (.inl (.inl (.inr u))))).run (mapState st) =
-        pure (ans, mapState st') ∧
-      Inv pubOf ended' st' := by
-  refine ⟨(corruptReceiver st).1, if (corruptReceiver st).1.isSome then true else ended,
-    (corruptReceiver st).2, ?_, ?_, corruptReceiver_inv pubOf ended st hI⟩
-  · have hrun : (pubRedImpl (SS := RatchetSenderState CK) (RS := RatchetReceiverState CK MK)
-        (AD := AD) (M := M) (pubOfPair pubOf) (.inr (.inl (.inl (.inr u))))).run ended =
-      (corruptReceiverQuery >>= fun r =>
-        pure (r, if r.isSome then true else ended)) := by
-      unfold pubRedImpl
-      simp only [StateT.run_bind, stateT_lift_run, bind_assoc]
-      refine bind_congr fun r => ?_
-      cases r <;> simp
-    rw [hrun]
-    simp [corruptReceiverQuery, gameImpl, oracleImpl, corruptReceiverImpl, StateT.run_modifyGet]
-  · simp only [gameImpl, QueryImpl.add_apply_inr, oracleImpl, QueryImpl.add_apply_inl,
-      corruptReceiverImpl, StateT.run_modifyGet, corruptReceiver_mapState]
-
-theorem step_deliver (a : AD) (c : ℕ × C) (ended : Bool)
-    (st : RState CK MK (AD × Pub) M (ℕ × C)) (hI : Inv pubOf ended st) :
-    ∃ ans ended' st',
-      (simulateQ (gameImpl (fsReassoc ae G maxSkip))
-        ((pubRedImpl (pubOfPair pubOf) (.inr (.inl (.inr (a, c))))).run ended)).run st =
-        pure ((ans, ended'), st') ∧
-      (gameImpl (fsPubMsg ae pubOf G maxSkip)
-        (.inr (.inl (.inr (a, c))))).run (mapState st) =
-        pure (ans, mapState st') ∧
-      Inv pubOf ended' st' := by
-  cases hc : pubOf c.2 with
-  | none =>
-    refine ⟨none, ended, st, ?_, ?_, hI⟩
-    · simp [pubRedImpl, pubOfPair, hc]
+    unfold corruptSender; rw [mapState_ended]; split <;> rfl
+  · refine ⟨(corruptReceiver st).1, if (corruptReceiver st).1.isSome then true else ended,
+      (corruptReceiver st).2, ?_, ?_, by unfold corruptReceiver; split; exacts [hI, ⟨rfl, hI.2⟩]⟩
+    · have hrun : (pubRedImpl (SS := RatchetSenderState CK) (RS := RatchetReceiverState CK MK)
+          (AD := AD) (M := M) (pubOfPair pubOf) (.inr (.inl (.inl (.inr u))))).run ended =
+          (corruptReceiverQuery >>= fun r => pure (r, if r.isSome then true else ended)) := by
+        unfold pubRedImpl; simp only [StateT.run_bind, stateT_lift_run, bind_assoc]
+        exact bind_congr fun r => by cases r <;> simp
+      rw [hrun]
+      simp [corruptReceiverQuery, gameImpl, oracleImpl, corruptReceiverImpl, StateT.run_modifyGet]
     · simp only [gameImpl, QueryImpl.add_apply_inr, oracleImpl, QueryImpl.add_apply_inl,
-        deliverImpl, StateT.run_modifyGet, deliver_mapState_none ae pubOf G maxSkip st hI.2 a c hc]
-  | some p =>
-    refine ⟨((deliver (fsReassoc ae G maxSkip) st (a, p) c).1).map (withPub p), ended,
-      (deliver (fsReassoc ae G maxSkip) st (a, p) c).2, ?_, ?_,
-      deliver_inv ae pubOf G maxSkip ended st hI (a, p) c⟩
-    · simp [pubRedImpl, pubOfPair, hc, deliverQuery, gameImpl, oracleImpl, deliverImpl,
-        StateT.run_modifyGet]
-    · simp only [gameImpl, QueryImpl.add_apply_inr, oracleImpl, QueryImpl.add_apply_inl,
-        deliverImpl, StateT.run_modifyGet,
-        deliver_mapState_some ae pubOf G maxSkip st hI.2 a p c hc]
+        corruptReceiverImpl, StateT.run_modifyGet]
+      unfold corruptReceiver
+      have hany : (mapState st).inTransit.any (fun r => !(mapState st).isCompromised r.idx) =
+          st.inTransit.any (fun r => !st.isCompromised r.idx) := by
+        change (st.inTransit.map mapRecord).any (fun r => !st.isCompromised r.idx) = _
+        rw [List.any_map]; rfl
+      rw [hany, mapState_ended, mapState_challengesInTransit]; split <;> rfl
+  · cases hc : pubOf c.2 with
+    | none =>
+      refine ⟨none, ended, st, by simp [pubRedImpl, pubOfPair, hc], ?_, hI⟩
+      simp only [gameImpl, QueryImpl.add_apply_inr, oracleImpl, QueryImpl.add_apply_inl,
+        deliverImpl, StateT.run_modifyGet]
+      unfold deliver
+      simp only [mapState_inTransit, find?_inTransit_none pubOf st.inTransit hI.2 a c hc,
+        mapState_ended]
+      split <;> rfl
+    | some p =>
+      refine ⟨((deliver (fsReassoc ae G maxSkip) st (a, p) c).1).map (withPub p), ended,
+        (deliver (fsReassoc ae G maxSkip) st (a, p) c).2,
+        by simp [pubRedImpl, pubOfPair, hc, deliverQuery, gameImpl, oracleImpl, deliverImpl,
+          StateT.run_modifyGet],
+        by simp only [gameImpl, QueryImpl.add_apply_inr, oracleImpl, QueryImpl.add_apply_inl,
+          deliverImpl, StateT.run_modifyGet,
+          deliver_mapState_some ae pubOf G maxSkip st hI.2 a p c hc],
+        by unfold deliver; split; · exact hI
+           split; · exact hI
+           split; exacts [⟨hI.1, hI.2⟩, inv_removeFromTransit ⟨hI.1, hI.2⟩ _]⟩
+  · cases hc : pubOf c.2 with
+    | none =>
+      refine ⟨if ended then none else some .rejected, ended, st,
+        by simp [pubRedImpl, pubOfPair, hc], ?_, hI⟩
+      simp only [gameImpl, QueryImpl.add_apply_inr, oracleImpl, injectImpl, StateT.run_modifyGet]
+      unfold inject
+      simp only [mapState_inTransit, mapState_receiverState, any_eq_isSome_find?,
+        find?_inTransit_none pubOf st.inTransit hI.2 a c hc, Option.isSome_none,
+        receive_pubMsg_none ae pubOf G maxSkip st.receiverState a c hc,
+        Bool.or_false, hI.1, mapState_ended]
+      split <;> rfl
+    | some p =>
+      refine ⟨((inject (fsReassoc ae G maxSkip) st (a, p) c).1).map (withPub p), ended,
+        (inject (fsReassoc ae G maxSkip) st (a, p) c).2,
+        by simp [pubRedImpl, pubOfPair, hc, injectQuery, gameImpl, oracleImpl, injectImpl,
+          StateT.run_modifyGet],
+        ?_, by unfold inject; split; · exact hI
+               split; exacts [hI, inv_removeFromTransit ⟨hI.1, hI.2⟩ _]⟩
+      simp only [gameImpl, QueryImpl.add_apply_inr, oracleImpl, injectImpl, StateT.run_modifyGet]
+      unfold inject
+      simp only [mapState_inTransit, mapState_receiverState, any_eq_isSome_find?,
+        find?_inTransit_some pubOf st.inTransit hI.2 a p c hc, Option.isSome_map,
+        receive_pubMsg_some ae pubOf G maxSkip st.receiverState a p c hc, mapState_ended]
+      split
+      · rfl
+      · rcases (fsReassoc ae G maxSkip).receive st.receiverState (a, p) c with _ | ⟨rs', i', m'⟩
+        · rfl
+        · dsimp only [Option.map, withPub]; rw [← mapState_removeFromTransit]; rfl
 
-theorem step_inject (a : AD) (c : ℕ × C) (ended : Bool)
-    (st : RState CK MK (AD × Pub) M (ℕ × C)) (hI : Inv pubOf ended st) :
-    ∃ ans ended' st',
-      (simulateQ (gameImpl (fsReassoc ae G maxSkip))
-        ((pubRedImpl (pubOfPair pubOf) (.inr (.inr (a, c)))).run ended)).run st =
-        pure ((ans, ended'), st') ∧
-      (gameImpl (fsPubMsg ae pubOf G maxSkip)
-        (.inr (.inr (a, c)))).run (mapState st) =
-        pure (ans, mapState st') ∧
-      Inv pubOf ended' st' := by
-  cases hc : pubOf c.2 with
-  | none =>
-    refine ⟨if ended then none else some .rejected, ended, st, ?_, ?_, hI⟩
-    · simp [pubRedImpl, pubOfPair, hc]
-    · simp only [gameImpl, QueryImpl.add_apply_inr, oracleImpl, injectImpl, StateT.run_modifyGet,
-        inject_mapState_none ae pubOf G maxSkip ended st hI a c hc]
-  | some p =>
-    refine ⟨((inject (fsReassoc ae G maxSkip) st (a, p) c).1).map (withPub p), ended,
-      (inject (fsReassoc ae G maxSkip) st (a, p) c).2, ?_, ?_,
-      inject_inv ae pubOf G maxSkip ended st hI (a, p) c⟩
-    · simp [pubRedImpl, pubOfPair, hc, injectQuery, gameImpl, oracleImpl, injectImpl,
-        StateT.run_modifyGet]
-    · simp only [gameImpl, QueryImpl.add_apply_inr, oracleImpl, injectImpl, StateT.run_modifyGet,
-        inject_mapState_some ae pubOf G maxSkip st hI.2 a p c hc]
+/-- Shared simulation equivalence for `pubRedImpl` under any zero-query predicate `badQ` ensuring
+`QueryPubOk ok` on non-`badQ` queries. -/
+theorem run_pubRed_on_gen (ok : Pub → Bool)
+    (hpub : ∀ k a p m, ok p = true → pubOf (ae.enc k (a, p) m) = some p)
+    {badQ : (unifSpec + spec (RatchetSenderState CK) (RatchetReceiverState CK MK)
+      AD (Pub × M) (ℕ × C)).Domain → Prop} [DecidablePred badQ]
+    (hbad : ∀ q, ¬ badQ (.inr q) → QueryPubOk ok q) {α : Type}
+    (oa : OracleComp
+      (unifSpec + spec (RatchetSenderState CK) (RatchetReceiverState CK MK) AD (Pub × M) (ℕ × C)) α)
+    (heq : oa.IsQueryBoundP (fun t =>
+      unequalPubChall (SS := RatchetSenderState CK) (RS := RatchetReceiverState CK MK)
+        (AD := AD) (C := ℕ × C) t = true) 0)
+    (hA : oa.IsQueryBoundP badQ 0) :
+    ∀ (ended : Bool) (st : RState CK MK (AD × Pub) M (ℕ × C)), Inv pubOf ended st →
+      (fun r => (r.1.1, mapState r.2)) <$>
+        (simulateQ (gameImpl (fsReassoc ae G maxSkip))
+          ((simulateQ (pubRedImpl (pubOfPair pubOf)) oa).run ended)).run st =
+      (simulateQ (gameImpl (fsPubMsg ae pubOf G maxSkip)) oa).run (mapState st) := by
+  induction oa using OracleComp.inductionOn with
+  | pure _ => intro _ _ _; simp
+  | query_bind t k ih =>
+    intro ended st hI
+    rw [isQueryBoundP_query_bind_iff] at heq hA
+    have ht := heq.1.resolve_right (Nat.not_lt_zero 0)
+    have hok := hA.1.resolve_right (Nat.not_lt_zero 0)
+    have hk := fun u => by simpa [ht] using heq.2 u
+    have hkA := fun u => by simpa [hok] using hA.2 u
+    simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
+      id_map, StateT.run_bind, map_bind]
+    rcases t with n | q
+    · have h1 : (simulateQ (gameImpl (fsReassoc ae G maxSkip))
+          ((pubRedImpl (SS := RatchetSenderState CK) (RS := RatchetReceiverState CK MK)
+            (AD := AD) (M := M) (pubOfPair pubOf) (.inl n)).run ended)).run st =
+          (liftM (OracleSpec.query (spec := unifSpec) n) : ProbComp (Fin (n + 1))) >>=
+            fun u => pure ((u, ended), st) := by simp [pubRedImpl, gameImpl]
+      have h2 : (gameImpl (fsPubMsg ae pubOf G maxSkip) (.inl n)).run (mapState st) =
+          (liftM (OracleSpec.query (spec := unifSpec) n) : ProbComp (Fin (n + 1))) >>=
+            fun u => pure (u, mapState st) := by simp [gameImpl]
+      rw [h1, h2, bind_assoc, bind_assoc]
+      exact bind_congr fun u => by rw [pure_bind, pure_bind]; exact ih u (hk u) (hkA u) ended st hI
+    · obtain ⟨ans, ended', st', h1, h2, hI'⟩ :=
+        step_inr_on_gen ae pubOf G maxSkip ok hpub q ht (hbad q hok) ended st hI
+      rw [h1, h2, pure_bind, pure_bind]
+      exact ih ans (hk ans) (hkA ans) ended' st' hI'
 
-theorem step_inl (n : ℕ) (ended : Bool) (st : RState CK MK (AD × Pub) M (ℕ × C)) :
-    (simulateQ (gameImpl (fsReassoc ae G maxSkip))
-      ((pubRedImpl (SS := RatchetSenderState CK) (RS := RatchetReceiverState CK MK)
-        (AD := AD) (M := M) (pubOfPair pubOf) (.inl n)).run ended)).run st =
-      (liftM (OracleSpec.query (spec := unifSpec) n) : ProbComp (Fin (n + 1))) >>=
-        fun u => pure ((u, ended), st) := by
-  simp [pubRedImpl, gameImpl]
-
-theorem step_inl_pubMsg (n : ℕ) (st : RState CK MK (AD × Pub) M (ℕ × C)) :
-    (gameImpl (fsPubMsg ae pubOf G maxSkip) (.inl n)).run (mapState st) =
-      (liftM (OracleSpec.query (spec := unifSpec) n) : ProbComp (Fin (n + 1))) >>=
-        fun u => pure (u, mapState st) := by
-  simp [gameImpl]
+theorem game_pubMsg_eq_on_gen [SampleableType CK] (ok : Pub → Bool)
+    (hpub : ∀ k a p m, ok p = true → pubOf (ae.enc k (a, p) m) = some p)
+    {badQ : (unifSpec + spec (RatchetSenderState CK) (RatchetReceiverState CK MK)
+      AD (Pub × M) (ℕ × C)).Domain → Prop} [DecidablePred badQ]
+    (hbad : ∀ q, ¬ badQ (.inr q) → QueryPubOk ok q)
+    (A : Adversary (RatchetSenderState CK) (RatchetReceiverState CK MK) AD (Pub × M) (ℕ × C))
+    (heq : EqualPubChallenges A) (hA : A.IsQueryBoundP badQ 0) :
+    game (fsPubMsg ae pubOf G maxSkip) A =
+      game (fsReassoc ae G maxSkip) (pubRed (pubOfPair pubOf) A) := by
+  unfold game pubRed
+  refine bind_congr fun b => bind_congr fun k => ?_
+  dsimp only
+  have hinit : mapState (initState (fsReassoc ae G maxSkip) k b) =
+      initState (fsPubMsg ae pubOf G maxSkip) k b := rfl
+  rw [← hinit, ← run_pubRed_on_gen ae pubOf G maxSkip ok hpub hbad A heq hA false
+      (initState (fsReassoc ae G maxSkip) k b) ⟨rfl, fun _ h => nomatch h⟩]
+  simp [gameImpl, StateT.run'_eq, map_eq_bind_pure_comp, mapState]
 
 end Sim
 
@@ -529,145 +398,89 @@ section QueryBounds
 
 variable {SS RS : Type}
 
-theorem query_eq_liftM (t : (unifSpec + spec SS RS (AD × Pub) M C).Domain) :
-    (query (spec := unifSpec + spec SS RS (AD × Pub) M C) t :
-      AdversaryComp SS RS (AD × Pub) M C _) =
-      liftM ((unifSpec + spec SS RS (AD × Pub) M C).query t) := rfl
+/-- Generic query-bound transfer across `pubRed`: every step issues at most one query, and
+non-`p` steps only issue non-`Q` queries. -/
+theorem pubRed_queryBound_transfer (pubOf : C → Option Pub)
+    {p : (unifSpec + spec SS RS AD (Pub × M) C).Domain → Prop} [DecidablePred p]
+    {Q : (unifSpec + spec SS RS (AD × Pub) M C).Domain → Prop} [DecidablePred Q]
+    (A : Adversary SS RS AD (Pub × M) C) {q : ℕ} (hq : A.IsQueryBoundP p q)
+    (hu : ∀ n, ¬ p (.inl n) → ¬ Q (.inl n))
+    (ht : ∀ a pm, ¬ p (.inr (.inl (.inl (.inl (.inl (.inl (a, pm))))))) →
+      ¬ Q (.inr (.inl (.inl (.inl (.inl (.inl ((a, pm.1), pm.2))))))))
+    (hc : ∀ a pm₀ pm₁, ¬ p (.inr (.inl (.inl (.inl (.inl (.inr (a, pm₀, pm₁))))))) →
+      ¬ Q (.inr (.inl (.inl (.inl (.inl (.inr ((a, pm₀.1), pm₀.2, pm₁.2))))))))
+    (hcs : ∀ u, ¬ p (.inr (.inl (.inl (.inl (.inr u))))) →
+      ¬ Q (.inr (.inl (.inl (.inl (.inr u))))))
+    (hcr : ∀ u, ¬ p (.inr (.inl (.inl (.inr u)))) →
+      ¬ Q (.inr (.inl (.inl (.inr u)))))
+    (hd : ∀ a c p₀, ¬ p (.inr (.inl (.inr (a, c)))) → pubOf c = some p₀ →
+      ¬ Q (.inr (.inl (.inr ((a, p₀), c)))))
+    (hi : ∀ a c p₀, ¬ p (.inr (.inr (a, c))) → pubOf c = some p₀ →
+      ¬ Q (.inr (.inr ((a, p₀), c)))) :
+    (pubRed pubOf A).IsQueryBoundP Q q := by
+  have hstep : ∀ {k : ℕ} (t : (unifSpec + spec SS RS AD (Pub × M) C).Domain)
+      (hk : ¬ p t ∨ 0 < k) (ended : Bool),
+      ((pubRedImpl pubOf t).run ended).IsQueryBoundP Q k := by
+    intro k t hk ended
+    have hq : ∀ (t' : (unifSpec + spec SS RS (AD × Pub) M C).Domain)
+        (hQ : ¬ Q t' ∨ 0 < k) {β : Type} (f : _ → β),
+        ((query (spec := unifSpec + spec SS RS (AD × Pub) M C) t' >>=
+          fun u => pure (f u)) : AdversaryComp SS RS (AD × Pub) M C β).IsQueryBoundP Q k := by
+      intro t' hQ _ f
+      change IsQueryBoundP (liftM ((unifSpec + spec SS RS (AD × Pub) M C).query t') >>=
+        fun u => pure (f u)) Q k
+      rw [isQueryBoundP_query_bind_iff]
+      exact ⟨hQ, fun _ => by simp⟩
+    rcases t with n | ((((⟨a, pm⟩ | ⟨a, pm₀, pm₁⟩) | u) | u) | ⟨a, c⟩) | ⟨a, c⟩
+    · exact hq _ (hk.imp_left (hu n)) _
+    · exact hq _ (hk.imp_left (ht a pm)) _
+    · exact hq _ (hk.imp_left (hc a pm₀ pm₁)) _
+    · exact hq _ (hk.imp_left (hcs u)) _
+    · simp only [pubRedImpl, StateT.run_bind, stateT_lift_run, bind_assoc]
+      change IsQueryBoundP (liftM ((unifSpec + spec SS RS (AD × Pub) M C).query _) >>= _) Q k
+      rw [isQueryBoundP_query_bind_iff]
+      exact ⟨hk.imp_left (hcr u), fun r => by cases r <;> simp⟩
+    · dsimp only [pubRedImpl]
+      cases hpc : pubOf c with
+      | none => simp
+      | some p₀ =>
+        simp only [stateT_lift_run, bind_assoc]
+        exact hq _ (hk.imp_left fun h => hd a c p₀ h hpc) _
+    · dsimp only [pubRedImpl]
+      cases hpc : pubOf c with
+      | none => simp [StateT.run_get]
+      | some p₀ =>
+        simp only [stateT_lift_run, bind_assoc]
+        exact hq _ (hk.imp_left fun h => hi a c p₀ h hpc) _
+  unfold pubRed; rw [StateT.run'_eq]
+  exact (isQueryBoundP_map_iff _ _ _).mpr
+    (IsQueryBoundP.simulateQ_run_of_step hq
+      (fun t _ e => hstep t (Or.inr Nat.zero_lt_one) e)
+      (fun t hnp e => hstep t (Or.inl hnp) e) false)
 
 theorem pubRed_makesAtMostQueries (pubOf : C → Option Pub)
     (A : Adversary SS RS AD (Pub × M) C) {q : ℕ}
-    (hq : MakesAtMostQueries A q) : MakesAtMostQueries (pubRed pubOf A) q := by
-  unfold MakesAtMostQueries pubRed
-  rw [StateT.run'_eq]
-  refine (isQueryBoundP_map_iff _ _ _).mpr ?_
-  refine IsQueryBoundP.simulateQ_run_of_step hq ?_ ?_ false
-  · rintro (n | o) hp ended
-    · cases hp
-    · rcases o with ((((⟨a, pm⟩ | ⟨a, pm₀, pm₁⟩) | u) | u) | ⟨a, c⟩) | ⟨a, c⟩
-      · unfold pubRedImpl
-        simp only [stateT_lift_run]
-        rw [transmitQuery, query_eq_liftM, isQueryBoundP_query_bind_iff]
-        exact ⟨Or.inr Nat.zero_lt_one, fun _ => by simp⟩
-      · unfold pubRedImpl
-        simp only [stateT_lift_run]
-        rw [challengeQuery, query_eq_liftM, isQueryBoundP_query_bind_iff]
-        exact ⟨Or.inr Nat.zero_lt_one, fun _ => by simp⟩
-      · unfold pubRedImpl
-        simp only [stateT_lift_run]
-        rw [corruptSenderQuery, query_eq_liftM, isQueryBoundP_query_bind_iff]
-        exact ⟨Or.inr Nat.zero_lt_one, fun _ => by simp⟩
-      · unfold pubRedImpl
-        simp only [StateT.run_bind, stateT_lift_run, bind_assoc]
-        rw [corruptReceiverQuery, query_eq_liftM, isQueryBoundP_query_bind_iff]
-        refine ⟨Or.inr Nat.zero_lt_one, fun r => ?_⟩
-        cases r <;> simp
-      · unfold pubRedImpl
-        dsimp only
-        cases pubOf c with
-        | none =>
-          simp
-        | some p =>
-          simp only [stateT_lift_run, bind_assoc]
-          rw [deliverQuery, query_eq_liftM, isQueryBoundP_query_bind_iff]
-          exact ⟨Or.inr Nat.zero_lt_one, fun _ => by simp⟩
-      · unfold pubRedImpl
-        dsimp only
-        cases pubOf c with
-        | none =>
-          simp [StateT.run_get]
-        | some p =>
-          simp only [stateT_lift_run, bind_assoc]
-          rw [injectQuery, query_eq_liftM, isQueryBoundP_query_bind_iff]
-          exact ⟨Or.inr Nat.zero_lt_one, fun _ => by simp⟩
-  · rintro (n | o) hnp ended
-    · unfold pubRedImpl
-      simp only [stateT_lift_run]
-      rw [query_eq_liftM, isQueryBoundP_query_bind_iff]
-      exact ⟨Or.inl (by rintro ⟨⟩), fun _ => by simp⟩
-    · exact absurd rfl hnp
+    (hq : MakesAtMostQueries A q) : MakesAtMostQueries (pubRed pubOf A) q :=
+  pubRed_queryBound_transfer pubOf A hq (fun _ _ => by rintro ⟨⟩)
+    (fun _ _ h => absurd rfl h) (fun _ _ _ h => absurd rfl h)
+    (fun _ h => absurd rfl h) (fun _ h => absurd rfl h)
+    (fun _ _ _ h _ => absurd rfl h) (fun _ _ _ h _ => absurd rfl h)
 
 theorem pubRed_adClassConst {κ : Type} [DecidableEq κ] (cls : AD → κ) (pubOf : C → Option Pub)
     (A : Adversary SS RS AD (Pub × M) C) (hcls : AllQueriesInOneADClass cls A) :
     AllQueriesInOneADClass (fun ap : AD × Pub => cls ap.1) (pubRed pubOf A) := by
   rcases hcls with ⟨k₀, hk₀⟩
-  refine ⟨k₀, ?_⟩
-  unfold pubRed
-  rw [StateT.run'_eq]
-  refine (isQueryBoundP_map_iff _ _ _).mpr ?_
-  refine IsQueryBoundP.simulateQ_run_of_step hk₀ ?_ ?_ false
-  · rintro (n | o) hp ended
-    · simp [queryADOutsideClass] at hp
-    · rcases o with ((((⟨a, pm⟩ | ⟨a, pm₀, pm₁⟩) | u) | u) | ⟨a, c⟩) | ⟨a, c⟩
-      · unfold pubRedImpl
-        simp only [stateT_lift_run]
-        rw [transmitQuery, query_eq_liftM, isQueryBoundP_query_bind_iff]
-        exact ⟨Or.inr Nat.zero_lt_one, fun _ => by simp⟩
-      · unfold pubRedImpl
-        simp only [stateT_lift_run]
-        rw [challengeQuery, query_eq_liftM, isQueryBoundP_query_bind_iff]
-        exact ⟨Or.inr Nat.zero_lt_one, fun _ => by simp⟩
-      · simp [queryADOutsideClass] at hp
-      · simp [queryADOutsideClass] at hp
-      · unfold pubRedImpl
-        dsimp only
-        cases pubOf c with
-        | none =>
-          simp
-        | some p =>
-          simp only [stateT_lift_run, bind_assoc]
-          rw [deliverQuery, query_eq_liftM, isQueryBoundP_query_bind_iff]
-          exact ⟨Or.inr Nat.zero_lt_one, fun _ => by simp⟩
-      · unfold pubRedImpl
-        dsimp only
-        cases pubOf c with
-        | none =>
-          simp [StateT.run_get]
-        | some p =>
-          simp only [stateT_lift_run, bind_assoc]
-          rw [injectQuery, query_eq_liftM, isQueryBoundP_query_bind_iff]
-          exact ⟨Or.inr Nat.zero_lt_one, fun _ => by simp⟩
-  · rintro (n | o) hnp ended
-    · unfold pubRedImpl
-      simp only [stateT_lift_run]
-      rw [query_eq_liftM, isQueryBoundP_query_bind_iff]
-      exact ⟨Or.inl (by simp [queryADOutsideClass]), fun _ => by simp⟩
-    · rcases o with ((((⟨a, pm⟩ | ⟨a, pm₀, pm₁⟩) | u) | u) | ⟨a, c⟩) | ⟨a, c⟩
-      · unfold pubRedImpl
-        simp only [stateT_lift_run]
-        rw [transmitQuery, query_eq_liftM, isQueryBoundP_query_bind_iff]
-        exact ⟨Or.inl (by simpa [queryADOutsideClass] using hnp), fun _ => by simp⟩
-      · unfold pubRedImpl
-        simp only [stateT_lift_run]
-        rw [challengeQuery, query_eq_liftM, isQueryBoundP_query_bind_iff]
-        exact ⟨Or.inl (by simpa [queryADOutsideClass] using hnp), fun _ => by simp⟩
-      · unfold pubRedImpl
-        simp only [stateT_lift_run]
-        rw [corruptSenderQuery, query_eq_liftM, isQueryBoundP_query_bind_iff]
-        exact ⟨Or.inl (by simp [queryADOutsideClass]), fun _ => by simp⟩
-      · unfold pubRedImpl
-        simp only [StateT.run_bind, stateT_lift_run, bind_assoc]
-        rw [corruptReceiverQuery, query_eq_liftM, isQueryBoundP_query_bind_iff]
-        refine ⟨Or.inl (by simp [queryADOutsideClass]), fun r => ?_⟩
-        cases r <;> simp
-      · unfold pubRedImpl
-        dsimp only
-        cases pubOf c with
-        | none =>
-          simp
-        | some p =>
-          simp only [stateT_lift_run, bind_assoc]
-          rw [deliverQuery, query_eq_liftM, isQueryBoundP_query_bind_iff]
-          exact ⟨Or.inl (by simpa [queryADOutsideClass] using hnp), fun _ => by simp⟩
-      · unfold pubRedImpl
-        dsimp only
-        cases pubOf c with
-        | none =>
-          simp [StateT.run_get]
-        | some p =>
-          simp only [stateT_lift_run, bind_assoc]
-          rw [injectQuery, query_eq_liftM, isQueryBoundP_query_bind_iff]
-          exact ⟨Or.inl (by simpa [queryADOutsideClass] using hnp), fun _ => by simp⟩
+  exact ⟨k₀, pubRed_queryBound_transfer pubOf A hk₀
+    (fun _ _ => by simp [queryADOutsideClass])
+    (fun _ _ h => by simpa [queryADOutsideClass] using h)
+    (fun _ _ _ h => by simpa [queryADOutsideClass] using h)
+    (fun _ _ => by simp [queryADOutsideClass])
+    (fun _ _ => by simp [queryADOutsideClass])
+    (fun _ _ _ h _ => by simpa [queryADOutsideClass] using h)
+    (fun _ _ _ h _ => by simpa [queryADOutsideClass] using h)⟩
 
 end QueryBounds
+
+end Helpers
 
 end CryptoGames.LibsignalSM.Proofs.PubToAD

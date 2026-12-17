@@ -15,6 +15,7 @@ import Computational.Proofs.ReductionDsl.FsAtomicBounds
 import Computational.Proofs.WordRAM.Compile.AutoAbsInt.SessionWalker
 import Computational.Proofs.WordRAM.Compile.LiftOpsOn
 import Computational.Proofs.WordRAM.Session.FsSimPubInst
+import ProofLib.Solvers
 
 /-!
 # Concrete 2-Stage Simulation Instances (`SESS-FS-6..9`) & Unconditional `congr_fs` (`SESS-FS-10`) (`Session/FsSim2Inst`, SC2)
@@ -48,7 +49,16 @@ open CryptoGames (Party)
 open CryptoGames.CBC (Plain nBlocks)
 open CryptoGames.FSAEAD.Costed (FSort fsSig fsStateSampleSort ratchetCodec ratchetQ ratchetR)
 open CryptoGames.FSAEAD.Thm5 (isLookaheadHop slotToHybridHopIndex)
-open CryptoGames.FSAEAD.Thm5.Costed (anyInTransitBody anyInTransitE anyUncompInTransitE beqBoolE callC callE challengeBody challsContainsBody challsContainsE chainFromBody chainFromC corruptReceiverDBody corruptReceiverResumeBody corruptSenderBody decIdxBody deliverBody encIdxBody findInTransitBody findInTransitE genStepKcBody genUpToBody genUpToC hsB hsChalls hsCorrAt hsCorrKey hsEnded hsInTransit hsKeysT hsLastSent hsLf hsNKeys hsRecvIdx hsSkipped hsTy hsWin hybChDoneC hybFinishAuthC hybFinishC hybHandlePostC hybHandlePreC hybResumeC initHSE injectBody isCompromisedE isSomeE kcTy maxNatE mkHS multiRedProg orE otSpecialDecC otSpecialEncC prependNewSkippedBody prgRedZeroProg recAd recCt recIdx recMatchesE recMsg recTy receiveBody removeFromTransitBody removeFromTransitE revealBody senderKeyBody skippedContainsE skippedRemoveBody skippedRemoveE slotTy stTy transmitBody withKcE withSkippedE)
+open CryptoGames.FSAEAD.Thm5.Costed (anyInTransitBody anyInTransitE anyUncompInTransitE beqBoolE
+  callC callE challengeBody challsContainsBody challsContainsE chainFromBody chainFromC
+  corruptReceiverDBody corruptReceiverResumeBody corruptSenderBody decIdxBody deliverBody
+  encIdxBody findInTransitBody findInTransitE genStepKcBody genUpToBody genUpToC hsB hsChalls
+  hsCorrAt hsCorrKey hsEnded hsInTransit hsKeysT hsLastSent hsLf hsNKeys hsRecvIdx hsSkipped
+  hsTy hsWin hybChDoneC hybFinishAuthC hybFinishC hybHandlePostC hybHandlePreC hybResumeC
+  initHSE injectBody isCompromisedE isSomeE kcTy maxNatE mkHS multiRedProg orE otSpecialDecC
+  otSpecialEncC prependNewSkippedBody prgRedZeroProg recAd recCt recIdx recMatchesE recMsg recTy
+  receiveBody removeFromTransitBody removeFromTransitE revealBody senderKeyBody skippedContainsE
+  skippedRemoveBody skippedRemoveE slotTy stTy transmitBody withKcE withSkippedE)
 open CryptoGames.LibsignalSession (Crypto IdentityKey PublicKey maxForwardJumps)
 open CryptoGames.OTCCA.Costed (idealSamplers otccaIface otccaOps)
 open CryptoGames.PRG.Costed (prgIface prgOps)
@@ -59,11 +69,20 @@ open CryptoVerification.E2E.RAM (FsPubG SessPrimArgs SlotG fsQ gameOf sessionRAM
 open CryptoVerification.LibsignalProtoCodec (protoSignalCodec)
 open CryptoVerification.LibsignalSession (LCt fsSlotCount)
 open MainSecurity (BitCodec Fits RAMWidthOK RAMWordWindow)
-open ReductionDsl (AtomicBaseUnif B BV256 Comp Env Expr Iface OTCCATag Ops PlainT Sig TwoStageCostedReduction Ty UniformSamplerTag Var atomicFsOps atomicSig coinOnlyBaseIface fig8PubAdOfV fig8PubAdT fig8PubAdV fsaeadRatchetCodec lctT lctV liftRen slotAdT slotOtccaTargetIface unifSamplers wireSaltCtT)
+open ReductionDsl (AtomicBaseUnif B BV256 Comp Env Expr Iface OTCCATag Ops PlainT Sig
+  TwoStageCostedReduction Ty UniformSamplerTag Var atomicFsOps atomicSig coinOnlyBaseIface
+  fig8PubAdOfV fig8PubAdT fig8PubAdV fsaeadRatchetCodec lctT lctV liftRen slotAdT
+  slotOtccaTargetIface unifSamplers wireSaltCtT)
 open Computational.Proofs.ReductionDsl.CostAlg.Work (exprWork)
-open Computational.Proofs.ReductionDsl.FsAtomicBundles (fsCostedRedsInst fsMultiRedAtomic fsMultiRedAuthAtomic fsPrgRedAuthAtomic fsPrgRedZeroAtomic hybBaseTy hybOpMacro hybToDen multiMacroBundle prgZeroMacroBundle)
-open Computational.Proofs.ReductionDsl.FsAtomicMacros (PureMacroBundle compWkTop1 compilePureComp compilePureExpr compilePureTwoStageRed mapPureCtx mapPureVar)
-open Computational.Proofs.ReductionDsl.FsAtomicOps (aeadKDecExpr aeadKEncExpr aeadRDecExpr aeadREncExpr chainGenExpr clampedProtoSignalCodec eqFig8PubAdExpr eqLpubExpr eqWireSaltCtExpr eqWireSignalHdrExpr idKeyLitExpr lHeaderExpr opPtEncPk opPure opSym optBytesEqExpr optPtEqExpr pkLitExpr saltOfSlotAdExpr sampleIdealComp sampleU64Comp signalEncodeSerOnlyExpr)
+open Computational.Proofs.ReductionDsl.FsAtomicBundles (fsCostedRedsInst fsMultiRedAtomic
+  fsMultiRedAuthAtomic fsPrgRedAuthAtomic fsPrgRedZeroAtomic hybBaseTy hybOpMacro hybToDen
+  multiMacroBundle prgZeroMacroBundle)
+open Computational.Proofs.ReductionDsl.FsAtomicMacros (PureMacroBundle compWkTop1
+  compilePureComp compilePureExpr compilePureTwoStageRed mapPureCtx mapPureVar)
+open Computational.Proofs.ReductionDsl.FsAtomicOps (aeadKDecExpr aeadKEncExpr aeadRDecExpr
+  aeadREncExpr chainGenExpr clampedProtoSignalCodec eqFig8PubAdExpr eqLpubExpr eqWireSaltCtExpr
+  eqWireSignalHdrExpr idKeyLitExpr lHeaderExpr opPtEncPk opPure opSym optBytesEqExpr optPtEqExpr
+  pkLitExpr saltOfSlotAdExpr sampleIdealComp sampleU64Comp signalEncodeSerOnlyExpr)
 open Computational.Proofs.ReductionDsl.MacroLift (guardTwoStageRed_pos mapTy)
 open Computational.Proofs.ReductionDsl.OpQuery (Comp.inlR guardQ qFree)
 open Computational.Proofs.ReductionDsl.OpQuerySess (noStbl)
@@ -80,8 +99,10 @@ open Computational.Proofs.WordRAM.Compile.Fits (exprFitsW_val)
 open Computational.Proofs.WordRAM.Compile.GsuppFiniteA (GsuppFiniteAll)
 open Computational.Proofs.WordRAM.Compile.GsuppFits (mem_gsupp_pure)
 open Computational.Proofs.WordRAM.Compile.InlineSignalMsgParse (atomicSignalMsgParseTbl)
-open Computational.Proofs.WordRAM.Compile.Interface (AnsPred EnvFitsW ValFitsW exprFitsW gsupp wireEval)
-open Computational.Proofs.WordRAM.Compile.LiftOpsOn (CompOps.mono TblPostOps compOps_inlR compOps_liftC exprOps_renameM)
+open Computational.Proofs.WordRAM.Compile.Interface (AnsPred EnvFitsW ValFitsW exprFitsW gsupp
+  wireEval)
+open Computational.Proofs.WordRAM.Compile.LiftOpsOn (CompOps.mono TblPostOps compOps_inlR
+  compOps_liftC exprOps_renameM)
 open Computational.Proofs.WordRAM.Compile.MacroWord.Nav (fits_mono)
 open Computational.Proofs.WordRAM.Compile.ReSamp (reSampC reSampR reSampR2)
 open Computational.Proofs.WordRAM.Compile.Spec (compFitsW)
@@ -92,19 +113,33 @@ open Computational.Proofs.WordRAM.Native.SessLayPt (sLayPt)
 open Computational.Proofs.WordRAM.Native.SessQuerySer (tyFlat)
 open Computational.Proofs.WordRAM.Session.Fig8LiftSOK (SessOK envHd envTl)
 open Computational.Proofs.WordRAM.Session.FsAssembly (fsLiftRest2 fsPadIface)
-open Computational.Proofs.WordRAM.Session.FsCodeDefs (fsCoinQC fsCompileCodeInst fsOtherXMax fsSlotAnsCap slotOtccaQC)
-open Computational.Proofs.WordRAM.Session.FsExtCode (compOps_compilePureComp compOps_reSampC fsAdvSampCode fsCoinSampCode fsEMF fsOpB fsPreOpB fsPreOpB0 fsPureOpB multiRedAuthR_ops multiRedR_ops prgRedAuthR_ops prgRedZeroR_ops)
+open Computational.Proofs.WordRAM.Session.FsCodeDefs (fsCoinQC fsCompileCodeInst fsOtherXMax
+  fsSlotAnsCap slotOtccaQC)
+open Computational.Proofs.WordRAM.Session.FsExtCode (compOps_compilePureComp compOps_reSampC
+  fsAdvSampCode fsCoinSampCode fsEMF fsOpB fsPreOpB fsPreOpB0 fsPureOpB multiRedAuthR_ops
+  multiRedR_ops prgRedAuthR_ops prgRedZeroR_ops)
 open Computational.Proofs.WordRAM.Session.FsIterSum (CompXBSum)
 open Computational.Proofs.WordRAM.Session.FsLiftCost (noOpE)
-open Computational.Proofs.WordRAM.Session.FsPhaseCodec (fsRatchetQL fsRatchetQLOfQ fsRatchetQL_adm fsRatchetQL_layEnc)
-open Computational.Proofs.WordRAM.Session.FsReSamp (FsCompileCodeR fsLiftCoin2R fsSampFn saltPrfWireSurjR slotOtccaTargetIfaceR slotOtccaWireSurjR wireOtccaSurjR)
-open Computational.Proofs.WordRAM.Session.FsSim2Base (PubQIn RatchetSizeOK RatchetTagMatch compXBSum_le_dynX_of_fsOpB exprWork_of_noOpE fits_of_lt_2pow64 fsQ_lt_pow31 gsuppFiniteAll_fsSlotPadA inOK_fsHB_of_le liftE_of_qFree pubQueryFit_encode_le qFree_of_noOpE)
-open Computational.Proofs.WordRAM.Session.FsSim2Ops (Fig8PubAdBound Fs2LiftKit SlotAdBound WireSaltCtBound coinLiftKit compXBSum_bind_of_finite eqWireSaltCtExpr_ok fig8PubAdBound_mono fig8PubAdBound_of_enc_len fsSiteOpX inlR_renameM pubQIn_challenge pubQIn_deliver pubQIn_inject pubQIn_transmit qFree_renameM sessOK_caseOpt_max sessOK_caseSum_max sessOK_drop2_top sessOK_ite_max sessOK_wk1 sessOK_wkTop1 slotAdBound_of_pub_enc_len slotLiftKit slotLiftKit_queryDec_ok slotLiftKit_queryEnc_ok valFitsW_bv256 wireSaltCtBound_24_imp_slotEnc wireSaltCtBound_mono wireSaltCtBound_slotEnc_ser_le wkTop1Ren)
+open Computational.Proofs.WordRAM.Session.FsPhaseCodec (fsRatchetQL fsRatchetQLOfQ
+  fsRatchetQL_adm fsRatchetQL_layEnc)
+open Computational.Proofs.WordRAM.Session.FsReSamp (FsCompileCodeR fsLiftCoin2R fsSampFn
+  saltPrfWireSurjR slotOtccaTargetIfaceR slotOtccaWireSurjR wireOtccaSurjR)
+open Computational.Proofs.WordRAM.Session.FsSim2Base (PubQIn RatchetSizeOK RatchetTagMatch
+  compXBSum_le_dynX_of_fsOpB exprWork_of_noOpE fits_of_lt_2pow64 fsQ_lt_pow31
+  gsuppFiniteAll_fsSlotPadA inOK_fsHB_of_le liftE_of_qFree pubQueryFit_encode_le qFree_of_noOpE)
+open Computational.Proofs.WordRAM.Session.FsSim2Ops (Fig8PubAdBound Fs2LiftKit SlotAdBound
+  WireSaltCtBound coinLiftKit compXBSum_bind_of_finite eqWireSaltCtExpr_ok fig8PubAdBound_mono
+  fig8PubAdBound_of_enc_len fsSiteOpX inlR_renameM pubQIn_challenge pubQIn_deliver pubQIn_inject
+  pubQIn_transmit qFree_renameM sessOK_caseOpt_max sessOK_caseSum_max sessOK_drop2_top
+  sessOK_ite_max sessOK_wk1 sessOK_wkTop1 slotAdBound_of_pub_enc_len slotLiftKit
+  slotLiftKit_queryDec_ok slotLiftKit_queryEnc_ok valFitsW_bv256 wireSaltCtBound_24_imp_slotEnc
+  wireSaltCtBound_mono wireSaltCtBound_slotEnc_ser_le wkTop1Ren)
 open Computational.Proofs.WordRAM.Session.FsSimBase (fsCoinPadA fsSlotPadA)
 open Computational.Proofs.WordRAM.Session.FsSimW (FsInstAdv1SimRW ReachOK2QYT)
 open Computational.Proofs.WordRAM.Session.FsSliceInst (FsCongrResidual FsSimResidual)
 open Computational.Proofs.WordRAM.Session.LinkInst (pos_of_ramWordWindow)
-open Computational.Proofs.WordRAM.Session.LinkSlices (FsSlice sessQueryMaxPub sessQueryMaxSlot sessSendMaxPub sessSendMaxSlot)
+open Computational.Proofs.WordRAM.Session.LinkSlices (FsSlice sessQueryMaxPub sessQueryMaxSlot
+  sessSendMaxPub sessSendMaxSlot)
 open Computational.Proofs.WordRAM.Session.MapsCongr (WFits)
 open Computational.Proofs.WordRAM.Session.NatFieldsFit (Ty.NatLeavesFit)
 
@@ -155,9 +190,7 @@ theorem exprExtra_of_noOpE {S : Sig} {O : Ops S} (E : ExtCode O) :
   all_goals first
     | rfl
     | exact Bool.noConfusion h
-    | (simp only [exprExtra, *, max_self, Nat.add_zero]
-       try rw [Nat.zero_add]
-       try first | exact hopt _ | exact hsum _ | exact hfold _ _ _ | exact hloop _ _)
+    | simp only [exprExtra, *, max_self, Nat.add_zero]
 
 theorem compXBSum_ret_noOpE {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
     {J : Iface S T} {A : AnsPred J} {E : ExtCode O} {EC : ExtCodeC O J}
@@ -598,7 +631,7 @@ theorem HybHsOK.mono {ℓ maxSkip qR u₁ u₂ : ℕ} {Pt : Type} (hu : u₁ ≤
     {st : (HybHsT ℓ Pt).denote} (h : HybHsOK ℓ maxSkip qR u₁ st) :
     HybHsOK ℓ maxSkip qR u₂ st := by
   rcases h with ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9⟩
-  have hmul : (maxSkip + 1) * u₁ ≤ (maxSkip + 1) * u₂ := Nat.mul_le_mul_left (maxSkip + 1) hu
+  have hmul : (maxSkip + 1) * u₁ ≤ (maxSkip + 1) * u₂ := by clear * - hu; bound_solve
   exact ⟨h1.trans hu, h2, h3.trans hmul, h4.trans hu, h5, h6.trans hu, h7, h8.trans hmul,
     fun idx hidx => (h9 idx hidx).trans hmul⟩
 
@@ -766,17 +799,9 @@ private theorem exprOps_aeadKEnc_local (idOf : Party → IdentityKey) :
 
 private theorem exprOps_aeadKDec_local (idOf : Party → IdentityKey) :
     ExprOps (fsPreOpB C encT) (aeadKDecExpr ℓ Pt C encT idOf) := by
-  have hHdr : ∀ {Γ} (x y : Expr (atomicFsOps ℓ Pt C encT) Γ ReductionDsl.wireSignalHdrT),
-      ExprOps (fsPreOpB0 C encT) x → ExprOps (fsPreOpB0 C encT) y →
-      ExprOps (fsPreOpB0 C encT) (eqWireSignalHdrExpr ℓ Pt C encT x y) := by
-    intro Γ x y hx hy
-    dsimp only [eqWireSignalHdrExpr, optBytesEqExpr, ExprOps]
-    refine ⟨⟨hx, hy⟩, ?_⟩
-    repeat' first | exact (exprOps_renameM _ _).2 trivial | refine ⟨?_, ?_⟩ | rfl | trivial
   dsimp only [aeadKDecExpr, opPure, opSym, ExprOps]
   repeat' first
     | exact ExprOps.mono (fsPreOpB0_imp_fsPreOpB_local C encT) _ (exprOps_idKeyLit_local C encT _)
-    | exact ExprOps.mono (fsPreOpB0_imp_fsPreOpB_local C encT) _ (hHdr _ _ trivial (exprOps_lHeader_local C encT _ trivial))
     | refine ⟨?_, ?_⟩ | rfl | trivial
 
 private theorem compOps_sampleIdeal_local {ι : Type} {T : OracleSpec ι}
@@ -1704,7 +1729,9 @@ theorem chainFromC_ok (hWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6)
             have hqGen : qFree K.tbl (compilePureExpr MB (CryptoGames.FSAEAD.Thm5.Costed.prgGenE aeadR (lChainPRG C.F) 1 1
                 (.pair (.add (.fst (.var (.succ .zero))) (.fst (.var .zero))) (.snd (.var .zero))) :
                 HExpr (.prod .nat (.base .ss) :: .prod .nat (.prod (.base .ss) .nat) :: Γ) (.prod (.base .ss) (.base .rs)))) = false := by
-              dsimp only [CryptoGames.FSAEAD.Thm5.Costed.prgGenE, HOps0, Ops.sum, prgOps, otccaOps, Sum.elim, compilePureExpr, mkHybMacroBundle, hybOpMacro, qFree, Expr.wkTop1, mapPureVar]; rw [qFree_renameM]; rfl
+              dsimp only [CryptoGames.FSAEAD.Thm5.Costed.prgGenE, HOps0, Ops.sum, prgOps, otccaOps, Sum.elim, compilePureExpr, mkHybMacroBundle, hybOpMacro, qFree, Expr.wkTop1, mapPureVar]
+              rw [qFree_renameM]
+              rfl
             exact liftC_ret_hyb_ok idOf K sampL queryM (liftE_ite_hyb_ok idOf K sampL queryM (Pt_t := fun _ => True) (Pt_f := fun _ => True)
               (by dsimp only [CryptoGames.FSAEAD.Thm5.Costed.prgGenE, HOps0, Ops.sum, prgOps, otccaOps, Sum.elim, compilePureExpr, mkHybMacroBundle, hybOpMacro, qFree, Expr.wkTop1, mapPureVar, Expr.v0, Expr.v1]; rw [qFree_renameM]; rfl)
               (liftE_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => ⟨trivial, trivial⟩) (fun _ _ _ => ⟨fun _ => trivial, fun _ => trivial⟩))
@@ -1968,7 +1995,11 @@ theorem decIdxBody_ok (hWin : RAMWordWindow w)
     (hPtF : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
     (hℓ : ℓ < 10 ^ 6) (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
     (mSlot : ℕ) (hmSlot : mSlot < 2 ^ 60)
-    (specialDec : Option (∀ {Δ}, HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .ct)) → HComp Δ (.opt (.base .msg)))) (hsDec : ∀ sDec, specialDec = some sDec → ∀ {Δ} (iae : HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .ct))), noOpE iae = true → ∀ {P : EnvH Δ → Prop}, (∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → IAEFit iae ρ) → HOK P (sDec iae) (fun _ _ => True) (200 * sessQueryMaxPub ℓ n + 1000 * ℓ + 2 ^ 24))
+    (specialDec : Option (∀ {Δ}, HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .ct)) →
+      HComp Δ (.opt (.base .msg)))) (hsDec : ∀ sDec, specialDec = some sDec → ∀ {Δ}
+      (iae : HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .ct))), noOpE iae = true → ∀ {P : EnvH Δ →
+      Prop}, (∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → IAEFit iae ρ) → HOK P (sDec iae)
+      (fun _ _ => True) (200 * sessQueryMaxPub ℓ n + 1000 * ℓ + 2 ^ 24))
     {Γ : List (Ty (HSig0 Pt ℓ))} :
     HOK
       (fun ρ : EnvH (.prod (.prod (.opt (Ty.base FSort.msg))
@@ -1984,7 +2015,8 @@ theorem decIdxBody_ok (hWin : RAMWordWindow w)
   have hFitM1 : Fits w (mSlot + 1) := fits_of_lt_2pow64 hWin (by omega)
   have hcap : sessQueryMaxPub ℓ n ≤ sessQueryMaxSlot ℓ n := by dsimp only [sessQueryMaxPub, sessQueryMaxSlot]; omega
   let P0 : EnvH (.prod (.prod (.opt (Ty.base FSort.msg)) (.prod .nat (.prod (Ty.base FSort.ad) (Ty.base FSort.ct)))) hsTy :: Γ) → Prop :=
-    fun ρ => (envHd ρ).1.2.1 < 2 ^ 60 ∧ (BitCodec.encode (fig8PubAdOfV (envHd ρ).1.2.2.1)).length ≤ sessQueryMaxPub ℓ n ∧ WireSaltCtBound (sessQueryMaxPub ℓ n) (envHd ρ).1.2.2.2
+    fun ρ => (envHd ρ).1.2.1 < 2 ^ 60 ∧ (BitCodec.encode (fig8PubAdOfV (envHd ρ).1.2.2.1)).length ≤ sessQueryMaxPub ℓ n ∧
+      WireSaltCtBound (sessQueryMaxPub ℓ n) (envHd ρ).1.2.2.2
   have hReal : ∀ {P' : EnvH (.prod (.prod (.opt (Ty.base FSort.msg)) (.prod .nat (.prod (Ty.base FSort.ad) (Ty.base FSort.ct)))) hsTy :: Γ) → Prop}, (∀ ρ, P' ρ → P0 ρ) →
       HOK P' (.ret (.caseOpt (.tget (hsKeysT (.snd (.var .zero))) (.sub (.fst (.snd (.fst (.var .zero)))) (.nat 1)))
         .none (.op (O := HOps0 C ℓ encT idOf) (.inr .dec)
@@ -2003,7 +2035,8 @@ theorem decIdxBody_ok (hWin : RAMWordWindow w)
   dsimp only [decIdxBody, CryptoGames.FSAEAD.Thm5.Costed.aeadDecE, Expr.v0, Expr.v1]; change HOK P0 _ _ _
   apply hybCompOK.weaken_B
   · refine hOptT idOf K sampL queryM (Bn := 0 + max 0 (350 * sessQueryMaxPub ℓ n + 2000 * ℓ + 2 ^ 27)) (Bs := 0) rfl (fun _ _ _ => trivial)
-      (hIteT idOf K sampL queryM (Bt := 0) (Bf := 350 * sessQueryMaxPub ℓ n + 2000 * ℓ + 2 ^ 27) rfl (fun _ _ _ => ⟨⟨trivial, hFit0⟩, exprFitsW_isCompromisedE idOf K sampL queryM trivial trivial⟩)
+      (hIteT idOf K sampL queryM (Bt := 0) (Bf := 350 * sessQueryMaxPub ℓ n + 2000 * ℓ +
+        2 ^ 27) rfl (fun _ _ _ => ⟨⟨trivial, hFit0⟩, exprFitsW_isCompromisedE idOf K sampL queryM trivial trivial⟩)
         (hRetT idOf K sampL queryM rfl (fun _ _ _ => trivial)) ?_)
       (hRetT idOf K sampL queryM rfl (fun _ _ _ => trivial))
     cases hSpec : specialDec with
@@ -2021,8 +2054,16 @@ theorem encIdxBody_ok (hWin : RAMWordWindow w)
     (hPtF : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
     (hℓ : ℓ < 10 ^ 6) (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
     (mSlot : ℕ) (hmSlot : mSlot < 2 ^ 60)
-    (sampleIdeal : ∀ {Δ}, HExpr Δ (.prod .nat (.base .ad)) → HComp Δ (.base .ct)) (specialEnc : Option (∀ {Δ}, HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .msg)) → HComp Δ (.base .ct)))
-    (hIdeal : ∀ {Δ} (ia : HExpr Δ (.prod .nat (.base .ad))), noOpE ia = true → ∀ {P : EnvH Δ → Prop}, (∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → IAFit ia ρ) → HOK P (sampleIdeal ia) (fun _ ct => WireSaltCtBound (fsSlotAnsCap ℓ .enc) ct) (2 ^ 44)) (hsEnc : ∀ sEnc, specialEnc = some sEnc → ∀ {Δ} (iam : HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .msg))), noOpE iam = true → ∀ {P : EnvH Δ → Prop}, (∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → IAMFit iam ρ) → HOK P (sEnc iam) (fun _ ct => WireSaltCtBound (fsSlotAnsCap ℓ .enc) ct) (2 ^ 44))
+    (sampleIdeal : ∀ {Δ}, HExpr Δ (.prod .nat (.base .ad)) → HComp Δ (.base .ct))
+      (specialEnc : Option (∀ {Δ}, HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .msg)) →
+      HComp Δ (.base .ct)))
+    (hIdeal : ∀ {Δ} (ia : HExpr Δ (.prod .nat (.base .ad))), noOpE ia = true → ∀ {P : EnvH Δ →
+      Prop}, (∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → IAFit ia ρ) → HOK P (sampleIdeal ia)
+      (fun _ ct => WireSaltCtBound (fsSlotAnsCap ℓ .enc) ct) (2 ^ 44))
+      (hsEnc : ∀ sEnc, specialEnc = some sEnc → ∀ {Δ}
+      (iam : HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .msg))), noOpE iam = true →
+      ∀ {P : EnvH Δ → Prop}, (∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → IAMFit iam ρ) → HOK P (sEnc iam)
+      (fun _ ct => WireSaltCtBound (fsSlotAnsCap ℓ .enc) ct) (2 ^ 44))
     {Γ : List (Ty (HSig0 Pt ℓ))} :
     HOK
       (fun ρ : EnvH (.prod (.prod .nat (.prod (Ty.base FSort.ad) (Ty.base FSort.msg))) hsTy :: Γ) =>
@@ -2051,7 +2092,8 @@ theorem encIdxBody_ok (hWin : RAMWordWindow w)
     · omega
   dsimp only [encIdxBody, CryptoGames.FSAEAD.Thm5.Costed.aeadEncE, Expr.v0, Expr.v1]; change HOK P0 _ _ _
   apply hybCompOK.weaken_B
-  · refine hIteT idOf K sampL queryM (Bt := 2 ^ 44) (Bf := 2 ^ 44 + 2 ^ 32) rfl (fun _ _ _ => ⟨⟨trivial, hFit0⟩, exprFitsW_isCompromisedE idOf K sampL queryM trivial trivial⟩)
+  · refine hIteT idOf K sampL queryM (Bt := 2 ^ 44) (Bf := 2 ^ 44 +
+    2 ^ 32) rfl (fun _ _ _ => ⟨⟨trivial, hFit0⟩, exprFitsW_isCompromisedE idOf K sampL queryM trivial trivial⟩)
       (hIdeal _ rfl (fun ρ hp _ => by have hp0 := hp.1; cases ρ; exact ⟨⟨trivial, trivial⟩, slotAdBound_of_pub_enc_len _ _ hp0.2⟩)) ?_
     cases hSpec : specialEnc with
     | none => exact (hReal (fun _ h => h.1)).weaken_B (by omega)
@@ -2069,7 +2111,7 @@ private theorem hybHsOK_of_genUpTo {maxSkip qR u : ℕ} {st0 st1 : (HybHsT ℓ P
     (hst0 : HybHsOK ℓ maxSkip qR u st0) (h1 : st1.1 = st0.1) (h2 : st1.2.1 = st0.2.1)
     (h3 : st1.2.2.1.1 ≤ (maxSkip + 1) * (u + 1)) (hsk : ∀ idx, st1.2.2.2.2 idx = true → idx ≤ (maxSkip + 1) * (u + 1)) :
     HybHsOK ℓ maxSkip qR (u + 1) st1 := by
-  have hmul : (maxSkip + 1) * u ≤ (maxSkip + 1) * (u + 1) := Nat.mul_le_mul_left (maxSkip + 1) (by omega)
+  have hmul : (maxSkip + 1) * u ≤ (maxSkip + 1) * (u + 1) := by clear * -; bound_solve
   exact ⟨by rw [h1]; exact hst0.1.trans (Nat.le_succ u), by rw [h1]; exact hst0.2.1, by rw [h1]; exact hst0.2.2.1.trans hmul,
     by rw [h2]; exact hst0.2.2.2.1.trans (Nat.le_succ u), by rw [h2]; exact hst0.2.2.2.2.1, by rw [h2]; exact hst0.2.2.2.2.2.1.trans (Nat.le_succ u),
     by rw [h2]; exact hst0.2.2.2.2.2.2.1, h3, hsk⟩
@@ -2080,7 +2122,11 @@ theorem receiveBody_ok (hWin : RAMWordWindow w)
     (maxSkip qR u jPos mSlot : ℕ) (la : Bool)
     (hSkip : maxSkip ≤ 25000) (hu : u < qR) (hqR : qR < 2 ^ 32)
     (hjPos : jPos < 2 ^ 60) (hmSlot : mSlot < 2 ^ 60)
-    (specialDec : Option (∀ {Δ}, HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .ct)) → HComp Δ (.opt (.base .msg)))) (hsDec : ∀ sDec, specialDec = some sDec → ∀ {Δ} (iae : HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .ct))), noOpE iae = true → ∀ {P : EnvH Δ → Prop}, (∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → IAEFit iae ρ) → HOK P (sDec iae) (fun _ _ => True) (200 * sessQueryMaxPub ℓ n + 1000 * ℓ + 2 ^ 24))
+    (specialDec : Option (∀ {Δ}, HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .ct)) →
+      HComp Δ (.opt (.base .msg)))) (hsDec : ∀ sDec, specialDec = some sDec → ∀ {Δ}
+      (iae : HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .ct))), noOpE iae = true → ∀ {P : EnvH Δ →
+      Prop}, (∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → IAEFit iae ρ) → HOK P (sDec iae)
+      (fun _ _ => True) (200 * sessQueryMaxPub ℓ n + 1000 * ℓ + 2 ^ 24))
     {Γ : List (Ty (HSig0 Pt ℓ))} :
     HOK
       (fun ρ : EnvH (.prod (.prod (.opt (Ty.base FSort.msg))
@@ -2347,13 +2393,23 @@ private theorem trChBody_ok (isCh : Bool) (hWin : RAMWordWindow w)
     (hℓ : ℓ < 10 ^ 6) (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
     (maxSkip qR u jPos mSlot : ℕ) (hSkip : maxSkip ≤ 25000) (hu : u < qR) (hqR : qR < 2 ^ 32)
     (hjPos : jPos < 2 ^ 60) (hmSlot : mSlot < 2 ^ 60)
-    (sampleIdeal : ∀ {Δ}, HExpr Δ (.prod .nat (.base .ad)) → HComp Δ (.base .ct)) (specialEnc : Option (∀ {Δ}, HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .msg)) → HComp Δ (.base .ct)))
-    (hIdeal : ∀ {Δ} (ia : HExpr Δ (.prod .nat (.base .ad))), noOpE ia = true → ∀ {P : EnvH Δ → Prop}, (∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → IAFit ia ρ) → HOK P (sampleIdeal ia) (fun _ ct => WireSaltCtBound (fsSlotAnsCap ℓ .enc) ct) (2 ^ 44)) (hsEnc : ∀ sEnc, specialEnc = some sEnc → ∀ {Δ} (iam : HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .msg))), noOpE iam = true → ∀ {P : EnvH Δ → Prop}, (∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → IAMFit iam ρ) → HOK P (sEnc iam) (fun _ ct => WireSaltCtBound (fsSlotAnsCap ℓ .enc) ct) (2 ^ 44))
+    (sampleIdeal : ∀ {Δ}, HExpr Δ (.prod .nat (.base .ad)) → HComp Δ (.base .ct))
+      (specialEnc : Option (∀ {Δ}, HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .msg)) →
+      HComp Δ (.base .ct)))
+    (hIdeal : ∀ {Δ} (ia : HExpr Δ (.prod .nat (.base .ad))), noOpE ia = true → ∀ {P : EnvH Δ →
+      Prop}, (∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → IAFit ia ρ) → HOK P (sampleIdeal ia)
+      (fun _ ct => WireSaltCtBound (fsSlotAnsCap ℓ .enc) ct) (2 ^ 44))
+      (hsEnc : ∀ sEnc, specialEnc = some sEnc → ∀ {Δ}
+      (iam : HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .msg))), noOpE iam = true →
+      ∀ {P : EnvH Δ → Prop}, (∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → IAMFit iam ρ) → HOK P (sEnc iam)
+      (fun _ ct => WireSaltCtBound (fsSlotAnsCap ℓ .enc) ct) (2 ^ 44))
     {Γ : List (Ty (HSig0 Pt ℓ))} :
     match isCh with
     | false => HOK (fun ρ : EnvH (.prod (.prod (Ty.base FSort.ad) (Ty.base FSort.msg)) stTy :: Γ) => (BitCodec.encode (fig8PubAdOfV (envHd ρ).1.1)).length ≤ sessSendMaxPub ℓ ∧ HybHsOK ℓ maxSkip qR u (envHd ρ).2.1 ∧ HybSlotOK (envHd ρ).2.2)
         (transmitBody aeadR (lChainPRG C.F) 1 1 (I₀ := I₀_hyb) (Γ := Γ) maxSkip jPos mSlot sampleIdeal specialEnc)
-        (fun _ (y : Option (ℕ × wireSaltCtT.denote) × (HybStT ℓ Pt).denote) => (∀ ic, y.1 = some ic → ic.1 < 2 ^ 64 ∧ ic.2.1.1.length ≤ 6 * ℓ + 2 ^ 20) ∧ HybHsOK ℓ maxSkip qR (u + 1) y.2.1 ∧ HybSlotOK y.2.2) (2 ^ 46)
+        (fun _ (y : Option (ℕ × wireSaltCtT.denote) × (HybStT ℓ Pt).denote) => (∀ ic, y.1 = some ic →
+          ic.1 < 2 ^ 64 ∧ ic.2.1.1.length ≤ 6 * ℓ + 2 ^ 20) ∧ HybHsOK ℓ maxSkip qR (u + 1) y.2.1 ∧
+          HybSlotOK y.2.2) (2 ^ 46)
     | true => HOK (fun ρ : EnvH (.prod (.prod (Ty.base FSort.ad) (.prod (Ty.base FSort.msg) (Ty.base FSort.msg))) stTy :: Γ) => (BitCodec.encode (fig8PubAdOfV (envHd ρ).1.1)).length ≤ sessSendMaxPub ℓ ∧ HybHsOK ℓ maxSkip qR u (envHd ρ).2.1 ∧ HybSlotOK (envHd ρ).2.2)
         (challengeBody aeadR (lChainPRG C.F) 1 1 (I₀ := I₀_hyb) (Γ := Γ) maxSkip jPos mSlot sampleIdeal specialEnc)
         (fun _ (y : Option (ℕ × wireSaltCtT.denote) × (HybStT ℓ Pt).denote) => (∀ ic, y.1 = some ic → ic.1 < 2 ^ 64 ∧ ic.2.1.1.length ≤ 6 * ℓ + 2 ^ 20) ∧ HybHsOK ℓ maxSkip qR (u + 1) y.2.1 ∧ HybSlotOK y.2.2) (2 ^ 46) := by
@@ -2368,15 +2424,19 @@ private theorem trChBody_ok (isCh : Bool) (hWin : RAMWordWindow w)
         ?_
       refine liftC_bind_hyb_ok idOf K sampL queryM (Γ := .prod (.prod (Ty.base FSort.ad) _) stTy :: Γ) (Qa := fun ρ (s' : (HybStT ℓ Pt).denote) =>
           s'.1.1 = (envHd ρ).2.1.1 ∧ s'.1.2.1 = (envHd ρ).2.1.2.1 ∧ s'.1.2.2.2 = (envHd ρ).2.1.2.2.2 ∧ s'.1.2.2.1.1 ≤ (maxSkip + 1) * (u + 1) ∧ HybSlotOK s'.2)
-        ((genUpToC_ok idOf K sampL queryM hWin hℓ hW maxSkip jPos hSkip hjPos (N := (maxSkip + 1) * u) hNu (.add (hsLastSent (.fst (.snd .v0))) (.nat 1)) rfl (.snd .v0) rfl
+        ((genUpToC_ok idOf K sampL queryM hWin hℓ hW maxSkip jPos hSkip hjPos (N :=
+          (maxSkip + 1) * u) hNu (.add (hsLastSent (.fst (.snd .v0))) (.nat 1)) rfl (.snd .v0) rfl
           (fun ρ hp _ => by cases ρ with | cons x _ => simp only [envHd_cons] at hp; let lsN : ℕ := x.2.1.1.1.1.2; have hls : lsN ≤ u := hp.1.2.1.1; exact ⟨⟨trivial, hFit1, fits_of_lt_2pow64 hWin (by change lsN + 1 < 2 ^ 64; omega)⟩, trivial, hp.1.2.1.2.2.2.2.2.2.2.1, hp.1.2.2⟩)).conseq
           (fun _ h => h) (fun ρ _ _ hs' => by cases ρ; simp only [envHd_cons]; dsimp only [Expr.v0, compilePureExpr, mkHybMacroBundle, Expr.eval, mapPureVar] at hs'; simp only [env_get_cons_zero] at hs'; exact ⟨hs'.1, hs'.2.1, hs'.2.2.1, hs'.2.2.2.1.trans (by ring_nf; exact le_rfl), hs'.2.2.2.2⟩) le_rfl)
         (liftC_bind_hyb_ok idOf K sampL queryM (Qa := fun _ (ct : wireSaltCtT.denote) => WireSaltCtBound (fsSlotAnsCap ℓ .enc) ct)
-          (liftC_callC_noOpE_ok idOf K sampL queryM rfl (Qa := fun _ (arg : (ℕ × fig8PubAdT.denote × Plain ℓ) × (HybHsT ℓ Pt).denote) => arg.1.1 < 2 ^ 60 ∧ (BitCodec.encode (fig8PubAdOfV arg.1.2.1)).length ≤ sessSendMaxPub ℓ)
+          (liftC_callC_noOpE_ok idOf K sampL queryM rfl (Qa :=
+            fun _ (arg : (ℕ × fig8PubAdT.denote × Plain ℓ) × (HybHsT ℓ Pt).denote) => arg.1.1 < 2 ^ 60 ∧
+            (BitCodec.encode (fig8PubAdOfV arg.1.2.1)).length ≤ sessSendMaxPub ℓ)
             (fun ρ1 hp1 _ => by
               cases ρ1 with | cons _ _r0 => cases _r0 with | cons x _ =>
                 simp only [envHd_cons, envTl_cons] at hp1; let lsN : ℕ := x.2.1.1.1.1.2; have hls : lsN ≤ u := hp1.1.1.2.1.1
-                dsimp only [hsLastSent, hsB, Expr.v0, Expr.v1, compilePureExpr, mkHybMacroBundle, exprFitsW, Expr.eval, mapPureVar]; simp only [env_get_cons_zero, env_get_cons_succ]
+                dsimp only [hsLastSent, hsB, Expr.v0, Expr.v1, compilePureExpr, mkHybMacroBundle, exprFitsW, Expr.eval, mapPureVar]
+                simp only [env_get_cons_zero, env_get_cons_succ]
                 have hls1 : Fits w (lsN + 1) := fits_of_lt_2pow64 hWin (by omega)
                 exact ⟨by first | exact ⟨⟨⟨trivial, hFit1, hls1⟩, trivial⟩, trivial⟩ | exact ⟨⟨⟨trivial, hFit1, hls1⟩, ⟨trivial, trivial, ite_true_left fun _ => trivial⟩⟩, trivial⟩, by change lsN + 1 < 2 ^ 60; omega, hp1.1.1.1⟩)
             ((encIdxBody_ok idOf K sampL queryM hWin hPtF hℓ hW mSlot hmSlot sampleIdeal specialEnc hIdeal hsEnc).conseq (fun _ h => h.2) (fun _ _ _ hy => hy) le_rfl))
@@ -2389,7 +2449,8 @@ private theorem trChBody_ok (isCh : Bool) (hWin : RAMWordWindow w)
                 have hlenT1 : Fits w (s'.1.2.1.1.length + 1) := fits_of_lt_2pow64 hWin (by omega)
                 have hlenC : s'.1.2.1.2.length ≤ u := by rw [hs'.2.1]; exact hst0.2.2.2.2.2.1
                 have hlenC1 : Fits w (s'.1.2.1.2.length + 1) := fits_of_lt_2pow64 hWin (by omega)
-                dsimp only [mkHS, hsB, hsLastSent, hsCorrAt, hsRecvIdx, hsEnded, hsWin, hsLf, hsInTransit, hsChalls, hsNKeys, hsKeysT, hsCorrKey, hsSkipped, Expr.v0, Expr.v1, Expr.v2, compilePureExpr, mkHybMacroBundle, exprFitsW, Expr.eval, mapPureVar]; simp only [env_get_cons_zero, env_get_cons_succ]
+                dsimp only [mkHS, hsB, hsLastSent, hsCorrAt, hsRecvIdx, hsEnded, hsWin, hsLf, hsInTransit, hsChalls, hsNKeys, hsKeysT, hsCorrKey, hsSkipped, Expr.v0, Expr.v1, Expr.v2, compilePureExpr, mkHybMacroBundle, exprFitsW, Expr.eval, mapPureVar]
+                simp only [env_get_cons_zero, env_get_cons_succ]
                 first
                 | exact ⟨⟨⟨trivial, hFit1, hls1⟩, trivial⟩, ⟨⟨⟨⟨⟨trivial, ⟨trivial, hFit1, hls1⟩⟩, ⟨trivial, trivial⟩⟩, ⟨trivial, ⟨trivial, trivial⟩⟩⟩, ⟨⟨⟨⟨⟨trivial, hFit1, hls1⟩, ⟨trivial, ⟨trivial, ⟨trivial, hFit1, hls1⟩, trivial⟩⟩⟩, trivial, hlenT1⟩, trivial⟩, ⟨⟨trivial, trivial⟩, ⟨trivial, trivial⟩⟩⟩⟩, trivial⟩⟩
                 | exact ⟨⟨⟨trivial, hFit1, hls1⟩, trivial⟩, ⟨⟨⟨⟨⟨trivial, ⟨trivial, hFit1, hls1⟩⟩, ⟨trivial, trivial⟩⟩, ⟨trivial, ⟨trivial, trivial⟩⟩⟩, ⟨⟨⟨⟨⟨trivial, hFit1, hls1⟩, ⟨trivial, ⟨⟨trivial, ite_true_left fun _ => trivial⟩, ⟨trivial, hFit1, hls1⟩, trivial⟩⟩⟩, trivial, hlenT1⟩, ⟨⟨trivial, hFit1, hls1⟩, trivial, hlenC1⟩⟩, ⟨⟨trivial, trivial⟩, ⟨trivial, trivial⟩⟩⟩⟩, trivial⟩⟩)
@@ -2415,8 +2476,16 @@ theorem transmitBody_ok (hWin : RAMWordWindow w)
     (maxSkip qR u jPos mSlot : ℕ)
     (hSkip : maxSkip ≤ 25000) (hu : u < qR) (hqR : qR < 2 ^ 32)
     (hjPos : jPos < 2 ^ 60) (hmSlot : mSlot < 2 ^ 60)
-    (sampleIdeal : ∀ {Δ}, HExpr Δ (.prod .nat (.base .ad)) → HComp Δ (.base .ct)) (specialEnc : Option (∀ {Δ}, HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .msg)) → HComp Δ (.base .ct)))
-    (hIdeal : ∀ {Δ} (ia : HExpr Δ (.prod .nat (.base .ad))), noOpE ia = true → ∀ {P : EnvH Δ → Prop}, (∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → IAFit ia ρ) → HOK P (sampleIdeal ia) (fun _ ct => WireSaltCtBound (fsSlotAnsCap ℓ .enc) ct) (2 ^ 44)) (hsEnc : ∀ sEnc, specialEnc = some sEnc → ∀ {Δ} (iam : HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .msg))), noOpE iam = true → ∀ {P : EnvH Δ → Prop}, (∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → IAMFit iam ρ) → HOK P (sEnc iam) (fun _ ct => WireSaltCtBound (fsSlotAnsCap ℓ .enc) ct) (2 ^ 44))
+    (sampleIdeal : ∀ {Δ}, HExpr Δ (.prod .nat (.base .ad)) → HComp Δ (.base .ct))
+      (specialEnc : Option (∀ {Δ}, HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .msg)) →
+      HComp Δ (.base .ct)))
+    (hIdeal : ∀ {Δ} (ia : HExpr Δ (.prod .nat (.base .ad))), noOpE ia = true → ∀ {P : EnvH Δ →
+      Prop}, (∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → IAFit ia ρ) → HOK P (sampleIdeal ia)
+      (fun _ ct => WireSaltCtBound (fsSlotAnsCap ℓ .enc) ct) (2 ^ 44))
+      (hsEnc : ∀ sEnc, specialEnc = some sEnc → ∀ {Δ}
+      (iam : HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .msg))), noOpE iam = true →
+      ∀ {P : EnvH Δ → Prop}, (∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → IAMFit iam ρ) → HOK P (sEnc iam)
+      (fun _ ct => WireSaltCtBound (fsSlotAnsCap ℓ .enc) ct) (2 ^ 44))
     {Γ : List (Ty (HSig0 Pt ℓ))} :
     HOK
       (fun ρ : EnvH (.prod (.prod (Ty.base FSort.ad) (Ty.base FSort.msg)) stTy :: Γ) =>
@@ -2434,8 +2503,16 @@ theorem challengeBody_ok (hWin : RAMWordWindow w)
     (maxSkip qR u jPos mSlot : ℕ)
     (hSkip : maxSkip ≤ 25000) (hu : u < qR) (hqR : qR < 2 ^ 32)
     (hjPos : jPos < 2 ^ 60) (hmSlot : mSlot < 2 ^ 60)
-    (sampleIdeal : ∀ {Δ}, HExpr Δ (.prod .nat (.base .ad)) → HComp Δ (.base .ct)) (specialEnc : Option (∀ {Δ}, HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .msg)) → HComp Δ (.base .ct)))
-    (hIdeal : ∀ {Δ} (ia : HExpr Δ (.prod .nat (.base .ad))), noOpE ia = true → ∀ {P : EnvH Δ → Prop}, (∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → IAFit ia ρ) → HOK P (sampleIdeal ia) (fun _ ct => WireSaltCtBound (fsSlotAnsCap ℓ .enc) ct) (2 ^ 44)) (hsEnc : ∀ sEnc, specialEnc = some sEnc → ∀ {Δ} (iam : HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .msg))), noOpE iam = true → ∀ {P : EnvH Δ → Prop}, (∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → IAMFit iam ρ) → HOK P (sEnc iam) (fun _ ct => WireSaltCtBound (fsSlotAnsCap ℓ .enc) ct) (2 ^ 44))
+    (sampleIdeal : ∀ {Δ}, HExpr Δ (.prod .nat (.base .ad)) → HComp Δ (.base .ct))
+      (specialEnc : Option (∀ {Δ}, HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .msg)) →
+      HComp Δ (.base .ct)))
+    (hIdeal : ∀ {Δ} (ia : HExpr Δ (.prod .nat (.base .ad))), noOpE ia = true → ∀ {P : EnvH Δ →
+      Prop}, (∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → IAFit ia ρ) → HOK P (sampleIdeal ia)
+      (fun _ ct => WireSaltCtBound (fsSlotAnsCap ℓ .enc) ct) (2 ^ 44))
+      (hsEnc : ∀ sEnc, specialEnc = some sEnc → ∀ {Δ}
+      (iam : HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .msg))), noOpE iam = true →
+      ∀ {P : EnvH Δ → Prop}, (∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → IAMFit iam ρ) → HOK P (sEnc iam)
+      (fun _ ct => WireSaltCtBound (fsSlotAnsCap ℓ .enc) ct) (2 ^ 44))
     {Γ : List (Ty (HSig0 Pt ℓ))} :
     HOK
       (fun ρ : EnvH (.prod (.prod (Ty.base FSort.ad) (.prod (Ty.base FSort.msg) (Ty.base FSort.msg))) stTy :: Γ) =>
@@ -2543,7 +2620,8 @@ private theorem deliverSomeBr_ok (hWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6)
     cases ρ3 with | cons im ρ2 => cases ρ2 with | cons res ρ1 => cases ρ1 with | cons r ρb => cases ρb with | cons x ρt =>
       simp only [envHd_cons, envTl_cons] at hp3
       have hChC := exprFitsW_challsContainsE idOf K sampL queryM hWin qR hqR64 (Γ := imTy :: resTy :: rcTy :: inTy :: Γ)
-        (st := .fst (.snd (.var (.succ (.succ (.succ .zero)))))) (i := recIdx (.var (.succ (.succ .zero)))) (ρ := .cons im (.cons res (.cons r (.cons x ρt)))) trivial trivial
+        (st := .fst (.snd (.var (.succ (.succ (.succ .zero)))))) (i :=
+          recIdx (.var (.succ (.succ .zero)))) (ρ := .cons im (.cons res (.cons r (.cons x ρt)))) trivial trivial
       exact ⟨⟨trivial, ⟨hChC, ite_true_left fun _ => trivial⟩⟩, ⟨(hStep im res r x ρt hρ3 hp3.1.1.1.1.2.2.2.1 hp3.1.2.2.1 hp3.2).1, trivial⟩⟩
   · intro ρ3 hp3 hρ3
     cases ρ3 with | cons im ρ2 => cases ρ2 with | cons res ρ1 => cases ρ1 with | cons r ρb => cases ρb with | cons x ρt =>
@@ -2585,7 +2663,11 @@ theorem deliverBody_ok (hWin : RAMWordWindow w)
     (maxSkip qR u jPos mSlot : ℕ) (la : Bool)
     (hSkip : maxSkip ≤ 25000) (hu : u < qR) (hqR : qR < 2 ^ 32)
     (hjPos : jPos < 2 ^ 60) (hmSlot : mSlot < 2 ^ 60)
-    (specialDec : Option (∀ {Δ}, HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .ct)) → HComp Δ (.opt (.base .msg)))) (hsDec : ∀ sDec, specialDec = some sDec → ∀ {Δ} (iae : HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .ct))), noOpE iae = true → ∀ {P : EnvH Δ → Prop}, (∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → IAEFit iae ρ) → HOK P (sDec iae) (fun _ _ => True) (200 * sessQueryMaxPub ℓ n + 1000 * ℓ + 2 ^ 24))
+    (specialDec : Option (∀ {Δ}, HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .ct)) →
+      HComp Δ (.opt (.base .msg)))) (hsDec : ∀ sDec, specialDec = some sDec → ∀ {Δ}
+      (iae : HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .ct))), noOpE iae = true → ∀ {P : EnvH Δ →
+      Prop}, (∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → IAEFit iae ρ) → HOK P (sDec iae)
+      (fun _ _ => True) (200 * sessQueryMaxPub ℓ n + 1000 * ℓ + 2 ^ 24))
     {Γ : List (Ty (HSig0 Pt ℓ))} :
     HOK
       (fun ρ : EnvH (.prod (.prod (Ty.base FSort.ad) (.prod .nat (Ty.base FSort.ct))) stTy :: Γ) =>
@@ -2687,11 +2769,14 @@ private theorem injectSomeBr_ok (hWin : RAMWordWindow w)
     have := Nat.mul_le_mul (show maxSkip + 1 ≤ 25001 by omega) (show u + 1 ≤ 2 ^ 32 by omega); omega
   intro inTy resTy imTy
   let endedE : Expr (HOps0 C ℓ encT idOf) (imTy :: resTy :: inTy :: Γ) .bool :=
-    orE (hsEnded (.fst (.snd (.var (.succ .zero))))) (.and (.bool la) (.and (.not (isCompromisedE (.fst (.snd (.var (.succ (.succ .zero))))) (.fst (.var .zero)))) (.lt (hsLastSent (.fst (.snd (.var (.succ (.succ .zero)))))) (.fst (.var .zero)))))
+    orE (hsEnded (.fst (.snd (.var (.succ .zero))))) (.and (.bool la)
+      (.and (.not (isCompromisedE (.fst (.snd (.var (.succ (.succ .zero))))) (.fst (.var .zero))))
+      (.lt (hsLastSent (.fst (.snd (.var (.succ (.succ .zero)))))) (.fst (.var .zero)))))
   let winE : Expr (HOps0 C ℓ encT idOf) (imTy :: resTy :: inTy :: Γ) .bool :=
     orE (hsWin (.fst (.snd (.var (.succ .zero))))) (.not (isCompromisedE (.fst (.snd (.var (.succ (.succ .zero))))) (.fst (.var .zero))))
   let lfE : Expr (HOps0 C ℓ encT idOf) (imTy :: resTy :: inTy :: Γ) .bool :=
-    orE (hsLf (.fst (.snd (.var (.succ .zero))))) (.and (.not (isCompromisedE (.fst (.snd (.var (.succ (.succ .zero))))) (.fst (.var .zero)))) (.lt (hsLastSent (.fst (.snd (.var (.succ (.succ .zero)))))) (.fst (.var .zero))))
+    orE (hsLf (.fst (.snd (.var (.succ .zero))))) (.and (.not (isCompromisedE (.fst (.snd (.var (.succ (.succ .zero))))) (.fst (.var .zero))))
+      (.lt (hsLastSent (.fst (.snd (.var (.succ (.succ .zero)))))) (.fst (.var .zero))))
   have hStep : ∀ (im : (mapTy (hybBaseTy (Pt := Pt) (ℓ := ℓ)) imTy).denote)
       (res : (mapTy (hybBaseTy (Pt := Pt) (ℓ := ℓ)) resTy).denote)
       (x : (mapTy (hybBaseTy (Pt := Pt) (ℓ := ℓ)) inTy).denote) (ρt : EnvH Γ),
@@ -2729,7 +2814,11 @@ theorem injectBody_ok (hWin : RAMWordWindow w)
     (maxSkip qR u jPos mSlot : ℕ) (la : Bool)
     (hSkip : maxSkip ≤ 25000) (hu : u < qR) (hqR : qR < 2 ^ 32)
     (hjPos : jPos < 2 ^ 60) (hmSlot : mSlot < 2 ^ 60)
-    (specialDec : Option (∀ {Δ}, HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .ct)) → HComp Δ (.opt (.base .msg)))) (hsDec : ∀ sDec, specialDec = some sDec → ∀ {Δ} (iae : HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .ct))), noOpE iae = true → ∀ {P : EnvH Δ → Prop}, (∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → IAEFit iae ρ) → HOK P (sDec iae) (fun _ _ => True) (200 * sessQueryMaxPub ℓ n + 1000 * ℓ + 2 ^ 24))
+    (specialDec : Option (∀ {Δ}, HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .ct)) →
+      HComp Δ (.opt (.base .msg)))) (hsDec : ∀ sDec, specialDec = some sDec → ∀ {Δ}
+      (iae : HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .ct))), noOpE iae = true → ∀ {P : EnvH Δ →
+      Prop}, (∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → IAEFit iae ρ) → HOK P (sDec iae)
+      (fun _ _ => True) (200 * sessQueryMaxPub ℓ n + 1000 * ℓ + 2 ^ 24))
     {Γ : List (Ty (HSig0 Pt ℓ))} :
     HOK
       (fun ρ : EnvH (.prod (.prod (Ty.base FSort.ad) (.prod .nat (Ty.base FSort.ct))) stTy :: Γ) =>
@@ -2827,8 +2916,17 @@ private theorem trArm_ok (hWin : RAMWordWindow w)
     (hℓ : ℓ < 10 ^ 6) (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
     (maxSkip qR m jPos mSlot : ℕ) (hSkip : maxSkip ≤ 25000) (hm : m < qR) (hqR : qR < 2 ^ 32)
     (hjPos : jPos < 2 ^ 60) (hmSlot : mSlot < 2 ^ 60)
-    (sampleIdeal : ∀ {Δ}, HExpr Δ (.prod .nat (.base .ad)) → HComp Δ (.base .ct)) (specialEnc : Option (∀ {Δ}, HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .msg)) → HComp Δ (.base .ct)))
-    (hIdeal : ∀ {Δ} (ia : HExpr Δ (.prod .nat (.base .ad))), noOpE ia = true → ∀ {P : EnvH Δ → Prop}, (∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → IAFit ia ρ) → HOK P (sampleIdeal ia) (fun _ ct => WireSaltCtBound (fsSlotAnsCap ℓ .enc) ct) (2 ^ 44)) (hsEnc : ∀ sEnc, specialEnc = some sEnc → ∀ {Δ} (iam : HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .msg))), noOpE iam = true → ∀ {P : EnvH Δ → Prop}, (∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → IAMFit iam ρ) → HOK P (sEnc iam) (fun _ ct => WireSaltCtBound (fsSlotAnsCap ℓ .enc) ct) (2 ^ 44)) {Γ : List (Ty (HSig0 Pt ℓ))} :
+    (sampleIdeal : ∀ {Δ}, HExpr Δ (.prod .nat (.base .ad)) → HComp Δ (.base .ct))
+      (specialEnc : Option (∀ {Δ}, HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .msg)) →
+      HComp Δ (.base .ct)))
+    (hIdeal : ∀ {Δ} (ia : HExpr Δ (.prod .nat (.base .ad))), noOpE ia = true → ∀ {P : EnvH Δ →
+      Prop}, (∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → IAFit ia ρ) → HOK P (sampleIdeal ia)
+      (fun _ ct => WireSaltCtBound (fsSlotAnsCap ℓ .enc) ct) (2 ^ 44))
+      (hsEnc : ∀ sEnc, specialEnc = some sEnc → ∀ {Δ}
+      (iam : HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .msg))), noOpE iam = true →
+      ∀ {P : EnvH Δ → Prop}, (∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → IAMFit iam ρ) → HOK P (sEnc iam)
+      (fun _ ct => WireSaltCtBound (fsSlotAnsCap ℓ .enc) ct) (2 ^ 44))
+      {Γ : List (Ty (HSig0 Pt ℓ))} :
     HOK
       (fun ρ : EnvH (.prod (Ty.base FSort.ad) (Ty.base FSort.msg) :: stTy :: Γ) =>
         (BitCodec.encode (fig8PubAdOfV (envHd ρ).1)).length ≤ sessSendMaxPub ℓ ∧
@@ -2846,7 +2944,8 @@ private theorem trArm_ok (hWin : RAMWordWindow w)
         (Qa := fun _ (arg : (fig8PubAdT.denote × Plain ℓ) × (HybStT ℓ Pt).denote) =>
           (BitCodec.encode (fig8PubAdOfV arg.1.1)).length ≤ sessSendMaxPub ℓ ∧ HybHsOK ℓ maxSkip qR (qR - (m + 1)) arg.2.1 ∧ HybSlotOK arg.2.2)
         (fun ρ1 hp1 _ => by cases ρ1 with | cons v ρ0 => cases ρ0 with | cons s _ => dsimp only [envHd, envTl, Expr.v0, Expr.v1, compilePureExpr, mkHybMacroBundle, Expr.eval, mapPureVar, Env.get] at hp1 ⊢; exact ⟨⟨trivial, trivial⟩, hp1.1, hp1.2.1, hp1.2.2⟩)
-        ((transmitBody_ok idOf K sampL queryM hWin hPtF hℓ hW maxSkip qR (qR - (m + 1)) jPos mSlot hSkip hu hqR hjPos hmSlot sampleIdeal specialEnc hIdeal hsEnc).conseq (fun _ h => h.2) (fun _ _ _ hy => hy) le_rfl))
+        ((transmitBody_ok idOf K sampL queryM hWin hPtF hℓ hW maxSkip qR (qR - (m + 1)) jPos mSlot hSkip hu hqR hjPos hmSlot sampleIdeal specialEnc hIdeal hsEnc).conseq (fun _ h => h.2)
+          (fun _ _ _ hy => hy) le_rfl))
       (liftC_ret_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => by exact ⟨trivial, trivial⟩) (fun ρ2 hp2 _ => by
         cases ρ2 with | cons rs _ => have hrs := hp2.2; dsimp only [envHd] at hrs; intro qTr; exact ⟨⟨Or.inr ⟨rs.1, rfl⟩, ratchetSizeOK_tr qR hrs.1⟩, hSub ▸ hrs.2.1, hrs.2.2⟩))
   · omega
@@ -2856,8 +2955,16 @@ private theorem chArm_ok (hWin : RAMWordWindow w)
     (hℓ : ℓ < 10 ^ 6) (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
     (maxSkip qR m jPos mSlot : ℕ) (hSkip : maxSkip ≤ 25000) (hm : m < qR) (hqR : qR < 2 ^ 32)
     (hjPos : jPos < 2 ^ 60) (hmSlot : mSlot < 2 ^ 60)
-    (sampleIdeal : ∀ {Δ}, HExpr Δ (.prod .nat (.base .ad)) → HComp Δ (.base .ct)) (specialEnc : Option (∀ {Δ}, HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .msg)) → HComp Δ (.base .ct)))
-    (hIdeal : ∀ {Δ} (ia : HExpr Δ (.prod .nat (.base .ad))), noOpE ia = true → ∀ {P : EnvH Δ → Prop}, (∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → IAFit ia ρ) → HOK P (sampleIdeal ia) (fun _ ct => WireSaltCtBound (fsSlotAnsCap ℓ .enc) ct) (2 ^ 44)) (hsEnc : ∀ sEnc, specialEnc = some sEnc → ∀ {Δ} (iam : HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .msg))), noOpE iam = true → ∀ {P : EnvH Δ → Prop}, (∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → IAMFit iam ρ) → HOK P (sEnc iam) (fun _ ct => WireSaltCtBound (fsSlotAnsCap ℓ .enc) ct) (2 ^ 44))
+    (sampleIdeal : ∀ {Δ}, HExpr Δ (.prod .nat (.base .ad)) → HComp Δ (.base .ct))
+      (specialEnc : Option (∀ {Δ}, HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .msg)) →
+      HComp Δ (.base .ct)))
+    (hIdeal : ∀ {Δ} (ia : HExpr Δ (.prod .nat (.base .ad))), noOpE ia = true → ∀ {P : EnvH Δ →
+      Prop}, (∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → IAFit ia ρ) → HOK P (sampleIdeal ia)
+      (fun _ ct => WireSaltCtBound (fsSlotAnsCap ℓ .enc) ct) (2 ^ 44))
+      (hsEnc : ∀ sEnc, specialEnc = some sEnc → ∀ {Δ}
+      (iam : HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .msg))), noOpE iam = true →
+      ∀ {P : EnvH Δ → Prop}, (∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → IAMFit iam ρ) → HOK P (sEnc iam)
+      (fun _ ct => WireSaltCtBound (fsSlotAnsCap ℓ .enc) ct) (2 ^ 44))
     {t1 : Ty (HSig0 Pt ℓ)} {Γ : List (Ty (HSig0 Pt ℓ))} :
     HOK
       (fun ρ : EnvH (.prod (Ty.base FSort.ad) (.prod (Ty.base FSort.msg) (Ty.base FSort.msg)) :: t1 :: stTy :: Γ) =>
@@ -2876,7 +2983,8 @@ private theorem chArm_ok (hWin : RAMWordWindow w)
         (Qa := fun _ (arg : (fig8PubAdT.denote × Plain ℓ × Plain ℓ) × (HybStT ℓ Pt).denote) =>
           (BitCodec.encode (fig8PubAdOfV arg.1.1)).length ≤ sessSendMaxPub ℓ ∧ HybHsOK ℓ maxSkip qR (qR - (m + 1)) arg.2.1 ∧ HybSlotOK arg.2.2)
         (fun ρ2 hp2 _ => by cases ρ2 with | cons v ρ1 => cases ρ1 with | cons _ ρ0 => cases ρ0 with | cons s _ => dsimp only [envHd, envTl, Expr.v0, Expr.v2, compilePureExpr, mkHybMacroBundle, Expr.eval, mapPureVar, Env.get] at hp2 ⊢; exact ⟨⟨trivial, trivial⟩, hp2.1, hp2.2.1, hp2.2.2⟩)
-        ((challengeBody_ok idOf K sampL queryM hWin hPtF hℓ hW maxSkip qR (qR - (m + 1)) jPos mSlot hSkip hu hqR hjPos hmSlot sampleIdeal specialEnc hIdeal hsEnc).conseq (fun _ h => h.2) (fun _ _ _ hy => hy) le_rfl))
+        ((challengeBody_ok idOf K sampL queryM hWin hPtF hℓ hW maxSkip qR (qR - (m + 1)) jPos mSlot hSkip hu hqR hjPos hmSlot sampleIdeal specialEnc hIdeal hsEnc).conseq (fun _ h => h.2)
+          (fun _ _ _ hy => hy) le_rfl))
       (liftC_ret_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => by exact ⟨trivial, trivial⟩) (fun ρ3 hp3 _ => by
         cases ρ3 with | cons rs _ => have hrs := hp3.2; dsimp only [envHd] at hrs; intro qCh; exact ⟨⟨Or.inr ⟨rs.1, rfl⟩, ratchetSizeOK_tr qR hrs.1⟩, hSub ▸ hrs.2.1, hrs.2.2⟩))
   · omega
@@ -2921,7 +3029,8 @@ private theorem crArm_ok (hWin : RAMWordWindow w) (maxSkip qR m : ℕ) (hm : m <
       (liftE_noOpE_hyb_ok idOf K sampL queryM rfl
         (fun ρ4 _ _ => by
           cases ρ4 with | cons v ρ3 => cases ρ3 with | cons r3 ρ2 => cases ρ2 with | cons r2 ρ1 => cases ρ1 with | cons r1 ρ0 => cases ρ0 with | cons s ρt =>
-            have hAny := exprFitsW_anyUncompInTransitE idOf K sampL queryM hWin qR hqR64 (st := .fst .v4) (ρ := .cons v (.cons r3 (.cons r2 (.cons r1 (.cons s ρt))))) trivial
+            have hAny := exprFitsW_anyUncompInTransitE idOf K sampL queryM hWin qR hqR64 (st :=
+              .fst .v4) (ρ := .cons v (.cons r3 (.cons r2 (.cons r1 (.cons s ρt))))) trivial
             dsimp only [orE, hsEnded, hsChalls, Expr.v4, compilePureExpr, mkHybMacroBundle, exprFitsW]
             repeat' first | exact trivial | exact hFit0 | exact hAny | refine ⟨?_, ?_⟩ | split)
         (fun _ _ _ => ⟨fun _ => trivial, fun _ => trivial⟩))
@@ -2939,7 +3048,11 @@ private theorem dlIjArm_ok (hWin : RAMWordWindow w)
     (maxSkip qR m jPos mSlot : ℕ) (la isIj : Bool)
     (hSkip : maxSkip ≤ 25000) (hm : m < qR) (hqR : qR < 2 ^ 32)
     (hjPos : jPos < 2 ^ 60) (hmSlot : mSlot < 2 ^ 60)
-    (specialDec : Option (∀ {Δ}, HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .ct)) → HComp Δ (.opt (.base .msg)))) (hsDec : ∀ sDec, specialDec = some sDec → ∀ {Δ} (iae : HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .ct))), noOpE iae = true → ∀ {P : EnvH Δ → Prop}, (∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → IAEFit iae ρ) → HOK P (sDec iae) (fun _ _ => True) (200 * sessQueryMaxPub ℓ n + 1000 * ℓ + 2 ^ 24))
+    (specialDec : Option (∀ {Δ}, HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .ct)) →
+      HComp Δ (.opt (.base .msg)))) (hsDec : ∀ sDec, specialDec = some sDec → ∀ {Δ}
+      (iae : HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .ct))), noOpE iae = true → ∀ {P : EnvH Δ →
+      Prop}, (∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → IAEFit iae ρ) → HOK P (sDec iae)
+      (fun _ _ => True) (200 * sessQueryMaxPub ℓ n + 1000 * ℓ + 2 ^ 24))
     {t1 t2 t3 t4 : Ty (HSig0 Pt ℓ)} {Γ : List (Ty (HSig0 Pt ℓ))} :
     HOK
       (fun ρ : EnvH (.prod (Ty.base FSort.ad) (.prod .nat (Ty.base FSort.ct)) :: t4 :: t3 :: t2 :: t1 :: stTy :: Γ) =>
@@ -2983,8 +3096,21 @@ theorem hybHandlePreC_ok (hWin : RAMWordWindow w)
     (maxSkip qR m jPos mSlot : ℕ) (la : Bool)
     (hSkip : maxSkip ≤ 25000) (hm : m < qR) (hqR : qR < 2 ^ 32)
     (hjPos : jPos < 2 ^ 60) (hmSlot : mSlot < 2 ^ 60)
-    (sampleIdeal : ∀ {Δ}, HExpr Δ (.prod .nat (.base .ad)) → HComp Δ (.base .ct)) (specialEnc : Option (∀ {Δ}, HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .msg)) → HComp Δ (.base .ct))) (specialDec : Option (∀ {Δ}, HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .ct)) → HComp Δ (.opt (.base .msg))))
-    (hIdeal : ∀ {Δ} (ia : HExpr Δ (.prod .nat (.base .ad))), noOpE ia = true → ∀ {P : EnvH Δ → Prop}, (∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → IAFit ia ρ) → HOK P (sampleIdeal ia) (fun _ ct => WireSaltCtBound (fsSlotAnsCap ℓ .enc) ct) (2 ^ 44)) (hsEnc : ∀ sEnc, specialEnc = some sEnc → ∀ {Δ} (iam : HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .msg))), noOpE iam = true → ∀ {P : EnvH Δ → Prop}, (∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → IAMFit iam ρ) → HOK P (sEnc iam) (fun _ ct => WireSaltCtBound (fsSlotAnsCap ℓ .enc) ct) (2 ^ 44)) (hsDec : ∀ sDec, specialDec = some sDec → ∀ {Δ} (iae : HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .ct))), noOpE iae = true → ∀ {P : EnvH Δ → Prop}, (∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → IAEFit iae ρ) → HOK P (sDec iae) (fun _ _ => True) (200 * sessQueryMaxPub ℓ n + 1000 * ℓ + 2 ^ 24))
+    (sampleIdeal : ∀ {Δ}, HExpr Δ (.prod .nat (.base .ad)) → HComp Δ (.base .ct))
+      (specialEnc : Option (∀ {Δ}, HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .msg)) →
+      HComp Δ (.base .ct))) (specialDec : Option (∀ {Δ}, HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .ct)) →
+      HComp Δ (.opt (.base .msg))))
+    (hIdeal : ∀ {Δ} (ia : HExpr Δ (.prod .nat (.base .ad))), noOpE ia = true → ∀ {P : EnvH Δ →
+      Prop}, (∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → IAFit ia ρ) → HOK P (sampleIdeal ia)
+      (fun _ ct => WireSaltCtBound (fsSlotAnsCap ℓ .enc) ct) (2 ^ 44))
+      (hsEnc : ∀ sEnc, specialEnc = some sEnc → ∀ {Δ}
+      (iam : HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .msg))), noOpE iam = true →
+      ∀ {P : EnvH Δ → Prop}, (∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → IAMFit iam ρ) → HOK P (sEnc iam)
+      (fun _ ct => WireSaltCtBound (fsSlotAnsCap ℓ .enc) ct) (2 ^ 44))
+      (hsDec : ∀ sDec, specialDec = some sDec → ∀ {Δ}
+      (iae : HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .ct))), noOpE iae = true → ∀ {P : EnvH Δ →
+      Prop}, (∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → IAEFit iae ρ) → HOK P (sDec iae)
+      (fun _ _ => True) (200 * sessQueryMaxPub ℓ n + 1000 * ℓ + 2 ^ 24))
     (t : (FsPubG Pt ℓ).Domain) (ht : PubQIn Pt ℓ w n t) (s : (HybStT ℓ Pt).denote)
     (hs : HybHsOK ℓ maxSkip qR (qR - (m + 1)) s.1 ∧ HybSlotOK s.2) :
     HOK
@@ -3259,8 +3385,16 @@ theorem encIdxBody_compXBSum (hWin : RAMWordWindow w)
     (hℓ : ℓ < 10 ^ 6) (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
     (hSampOps : ∀ s, CompOps (fsPreOpB C encT) (sampL s))
     (hQueryOps : ∀ g, CompOps (fsPreOpB C encT) (queryM g))
-    (mSlot : ℕ) (sampleIdeal : ∀ {Δ}, HExpr Δ (.prod .nat (.base .ad)) → HComp Δ (.base .ct)) (specialEnc : Option (∀ {Δ}, HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .msg)) → HComp Δ (.base .ct)))
-    (hIdealSum : ∀ {Δ} (ia : HExpr Δ (.prod .nat (.base .ad))), noOpE ia = true → ∀ (P : EnvH Δ → Prop), (∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → IAFit ia ρ) → ∃ X, HXBS (sampleIdeal ia) X ∧ ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → X ρ ≤ 1210000 * ℓ + 2 ^ 30) (hsEncSum : ∀ sEnc, specialEnc = some sEnc → ∀ {Δ} (iam : HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .msg))), noOpE iam = true → ∀ (P : EnvH Δ → Prop), (∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → IAMFit iam ρ) → ∃ X, HXBS (sEnc iam) X ∧ ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → X ρ ≤ 1218000 * ℓ + 2 ^ 32)
+    (mSlot : ℕ) (sampleIdeal : ∀ {Δ}, HExpr Δ (.prod .nat (.base .ad)) → HComp Δ (.base .ct))
+      (specialEnc : Option (∀ {Δ}, HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .msg)) →
+      HComp Δ (.base .ct)))
+    (hIdealSum : ∀ {Δ} (ia : HExpr Δ (.prod .nat (.base .ad))), noOpE ia = true → ∀ (P : EnvH Δ →
+      Prop), (∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → IAFit ia ρ) → ∃ X, HXBS (sampleIdeal ia) X ∧
+      ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → X ρ ≤ 1210000 * ℓ + 2 ^ 30)
+      (hsEncSum : ∀ sEnc, specialEnc = some sEnc → ∀ {Δ}
+      (iam : HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .msg))), noOpE iam = true →
+      ∀ (P : EnvH Δ → Prop), (∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → IAMFit iam ρ) →
+      ∃ X, HXBS (sEnc iam) X ∧ ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → X ρ ≤ 1218000 * ℓ + 2 ^ 32)
     {Γ : List (Ty (HSig0 Pt ℓ))} :
     ∃ X, HXBS (encIdxBody aeadR (lChainPRG C.F) 1 1 (I := IHyb) (Γ := Γ) mSlot sampleIdeal specialEnc) X ∧
       ∀ ρ : EnvH (.prod (.prod .nat (.prod (Ty.base FSort.ad) (Ty.base FSort.msg))) hsTy :: Γ),
@@ -3322,6 +3456,19 @@ private theorem exists_compXBSum_ite_ret_bind {Γ : List (Ty (HSig0 Pt ℓ))} {a
   split_ifs; · exact Nat.zero_le _
   · rw [hComb.2 ρ ⟨hp, hρ⟩]; exact hX₁ ρ hp hρ
 
+private theorem liftC_bind_hyb_sum {Γ : List (Ty (HSig0 Pt ℓ))} {a b : Ty (HSig0 Pt ℓ)}
+    {c₁ : HComp Γ a} {c₂ : HComp (a :: Γ) b} {X₁ : EnvH Γ → Nat} {X₂ : EnvH (a :: Γ) → Nat}
+    {P : EnvH Γ → Prop} (Q : EnvH Γ → (mapTy (hybBaseTy (Pt := Pt) (ℓ := ℓ)) a).denote → Prop)
+    (B₂ : Nat) (hc₁ : HXBS c₁ X₁) (hc₂ : HXBS c₂ X₂)
+    (hsupp : ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → ∀ x ∈ hybGsupp idOf K sampL queryM c₁ ρ, Q ρ x)
+    (hX₂ : ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → ∀ x, Q ρ x → X₂ (.cons x ρ) ≤ B₂) :
+    ∃ X, HXBS (.bind c₁ c₂) X ∧
+      ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → X ρ = X₁ ρ + B₂ := by
+  have hComb := compXBSum_bind_of_finite K.hfin hc₁ hc₂
+    (fun ρ => P ρ ∧ EnvFitsW w (aEnc ℓ Pt) ρ) Q (fun _ => B₂)
+    (fun ρ hp x hx => hsupp ρ hp.1 hp.2 x hx) (fun ρ hp x hq => hX₂ ρ hp.1 hp.2 x hq)
+  exact ⟨_, hComb.1, fun ρ hp hρ => hComb.2 ρ ⟨hp, hρ⟩⟩
+
 private theorem hybCompXBSum_any {Γ : List (Ty (HSig0 Pt ℓ))} {t : Ty (HSig0 Pt ℓ)}
     (hw64 : 64 ≤ w) (hSampOps : ∀ s, CompOps (fsPreOpB C encT) (sampL s))
     (hQueryOps : ∀ g, CompOps (fsPreOpB C encT) (queryM g)) (c : Comp (HOps0 C ℓ encT idOf) IHyb Γ t) :
@@ -3339,8 +3486,16 @@ private theorem trChBody_compXBSum (hWin : RAMWordWindow w)
     (hQueryOps : ∀ g, CompOps (fsPreOpB C encT) (queryM g))
     (maxSkip qR jPos mSlot : ℕ) (isCh : Bool)
     (hSkip : maxSkip ≤ 25000) (hqR : qR < 2 ^ 32) (hjPos : jPos < 2 ^ 60)
-    (sampleIdeal : ∀ {Δ}, HExpr Δ (.prod .nat (.base .ad)) → HComp Δ (.base .ct)) (specialEnc : Option (∀ {Δ}, HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .msg)) → HComp Δ (.base .ct)))
-    (hIdealSum : ∀ {Δ} (ia : HExpr Δ (.prod .nat (.base .ad))), noOpE ia = true → ∀ (P : EnvH Δ → Prop), (∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → IAFit ia ρ) → ∃ X, HXBS (sampleIdeal ia) X ∧ ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → X ρ ≤ 1210000 * ℓ + 2 ^ 30) (hsEncSum : ∀ sEnc, specialEnc = some sEnc → ∀ {Δ} (iam : HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .msg))), noOpE iam = true → ∀ (P : EnvH Δ → Prop), (∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → IAMFit iam ρ) → ∃ X, HXBS (sEnc iam) X ∧ ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → X ρ ≤ 1218000 * ℓ + 2 ^ 32)
+    (sampleIdeal : ∀ {Δ}, HExpr Δ (.prod .nat (.base .ad)) → HComp Δ (.base .ct))
+      (specialEnc : Option (∀ {Δ}, HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .msg)) →
+      HComp Δ (.base .ct)))
+    (hIdealSum : ∀ {Δ} (ia : HExpr Δ (.prod .nat (.base .ad))), noOpE ia = true → ∀ (P : EnvH Δ →
+      Prop), (∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → IAFit ia ρ) → ∃ X, HXBS (sampleIdeal ia) X ∧
+      ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → X ρ ≤ 1210000 * ℓ + 2 ^ 30)
+      (hsEncSum : ∀ sEnc, specialEnc = some sEnc → ∀ {Δ}
+      (iam : HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .msg))), noOpE iam = true →
+      ∀ (P : EnvH Δ → Prop), (∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → IAMFit iam ρ) →
+      ∃ X, HXBS (sEnc iam) X ∧ ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → X ρ ≤ 1218000 * ℓ + 2 ^ 32)
     {Γ : List (Ty (HSig0 Pt ℓ))} :
     match isCh with
     | false =>
@@ -3358,15 +3513,19 @@ private theorem trChBody_compXBSum (hWin : RAMWordWindow w)
   have hFit1 : Fits w 1 := fits_of_lt_2pow64 hWin (by decide)
   have hNu : (maxSkip + 1) * (qR - 1) + (maxSkip + 1) < 2 ^ 60 := by
     have := Nat.mul_le_mul (show maxSkip + 1 ≤ 25001 by omega) (show qR - 1 ≤ 2 ^ 32 by omega); omega
-  let inTy : Ty (HSig0 Pt ℓ) := if isCh then .prod (.prod (Ty.base FSort.ad) (.prod (Ty.base FSort.msg) (Ty.base FSort.msg))) stTy else .prod (.prod (Ty.base FSort.ad) (Ty.base FSort.msg)) stTy
+  let inTy : Ty (HSig0 Pt ℓ) := if isCh then .prod (.prod (Ty.base FSort.ad)
+    (.prod (Ty.base FSort.msg) (Ty.base FSort.msg))) stTy else .prod (.prod (Ty.base FSort.ad)
+    (Ty.base FSort.msg)) stTy
   cases isCh <;> (
     dsimp only [transmitBody, challengeBody, inTy, Bool.false_eq_true, ↓reduceIte]
     have hGenOK := genUpToC_ok idOf K sampL queryM hWin hℓ hW maxSkip jPos hSkip hjPos (N := (maxSkip + 1) * (qR - 1)) hNu
-      (P := fun ρ : EnvH (inTy :: Γ) => (BitCodec.encode (fig8PubAdOfV (envHd ρ).1.1)).length ≤ sessSendMaxPub ℓ ∧ HybHsOK ℓ maxSkip qR (qR - 1) (envHd ρ).2.1 ∧ HybSlotOK (envHd ρ).2.2)
+      (P := fun ρ : EnvH (inTy :: Γ) => (BitCodec.encode (fig8PubAdOfV (envHd ρ).1.1)).length ≤ sessSendMaxPub ℓ ∧
+        HybHsOK ℓ maxSkip qR (qR - 1) (envHd ρ).2.1 ∧ HybSlotOK (envHd ρ).2.2)
       (.add (hsLastSent (.fst (.snd .v0))) (.nat 1)) rfl (.snd .v0) rfl
       (fun ρ hp _ => by cases ρ with | cons x _ => dsimp only [envHd] at hp; let lsN : ℕ := x.2.1.1.1.1.2; have hls : lsN ≤ qR - 1 := hp.2.1.1; exact ⟨⟨trivial, hFit1, fits_of_lt_2pow64 hWin (by change lsN + 1 < 2 ^ 64; omega)⟩, trivial, hp.2.1.2.2.2.2.2.2.2.1, hp.2.2⟩)
     obtain ⟨Xgen, hGenSum, hGenLe⟩ := exists_hybCompXBSum_of_ok_hyb idOf K sampL queryM hWin.1 hSampOps hQueryOps hGenOK
-    obtain ⟨Xenc, hEncSum, hEncLe⟩ := encIdxBody_compXBSum idOf K sampL queryM hWin hPtF hℓ hW hSampOps hQueryOps mSlot sampleIdeal specialEnc hIdealSum hsEncSum (Γ := stTy :: _ :: Γ)
+    obtain ⟨Xenc, hEncSum, hEncLe⟩ := encIdxBody_compXBSum idOf K sampL queryM hWin hPtF hℓ hW hSampOps hQueryOps mSlot sampleIdeal specialEnc hIdealSum hsEncSum (Γ :=
+      stTy :: _ :: Γ)
     refine exists_compXBSum_ite_ret_bind idOf K sampL queryM (fun _ s' => ValFitsW w (aEnc ℓ Pt) (HybStT ℓ Pt) s')
       (1220000 * ℓ + 2 ^ 33) rfl rfl rfl hGenSum (liftC_callC_noOpE_hyb_sum idOf K sampL queryM rfl hEncSum)
       (fun _ hp hρ _ hs' => hybCompOK_valFitsW idOf K sampL queryM hGenOK hp hρ hs') ?_
@@ -3388,8 +3547,17 @@ theorem transmitBody_compXBSum (hWin : RAMWordWindow w)
     (hSampOps : ∀ s, CompOps (fsPreOpB C encT) (sampL s))
     (hQueryOps : ∀ g, CompOps (fsPreOpB C encT) (queryM g))
     (maxSkip qR jPos mSlot : ℕ) (hSkip : maxSkip ≤ 25000) (hqR : qR < 2 ^ 32) (hjPos : jPos < 2 ^ 60)
-    (sampleIdeal : ∀ {Δ}, HExpr Δ (.prod .nat (.base .ad)) → HComp Δ (.base .ct)) (specialEnc : Option (∀ {Δ}, HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .msg)) → HComp Δ (.base .ct)))
-    (hIdealSum : ∀ {Δ} (ia : HExpr Δ (.prod .nat (.base .ad))), noOpE ia = true → ∀ (P : EnvH Δ → Prop), (∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → IAFit ia ρ) → ∃ X, HXBS (sampleIdeal ia) X ∧ ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → X ρ ≤ 1210000 * ℓ + 2 ^ 30) (hsEncSum : ∀ sEnc, specialEnc = some sEnc → ∀ {Δ} (iam : HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .msg))), noOpE iam = true → ∀ (P : EnvH Δ → Prop), (∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → IAMFit iam ρ) → ∃ X, HXBS (sEnc iam) X ∧ ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → X ρ ≤ 1218000 * ℓ + 2 ^ 32) {Γ : List (Ty (HSig0 Pt ℓ))} :
+    (sampleIdeal : ∀ {Δ}, HExpr Δ (.prod .nat (.base .ad)) → HComp Δ (.base .ct))
+      (specialEnc : Option (∀ {Δ}, HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .msg)) →
+      HComp Δ (.base .ct)))
+    (hIdealSum : ∀ {Δ} (ia : HExpr Δ (.prod .nat (.base .ad))), noOpE ia = true → ∀ (P : EnvH Δ →
+      Prop), (∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → IAFit ia ρ) → ∃ X, HXBS (sampleIdeal ia) X ∧
+      ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → X ρ ≤ 1210000 * ℓ + 2 ^ 30)
+      (hsEncSum : ∀ sEnc, specialEnc = some sEnc → ∀ {Δ}
+      (iam : HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .msg))), noOpE iam = true →
+      ∀ (P : EnvH Δ → Prop), (∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → IAMFit iam ρ) →
+      ∃ X, HXBS (sEnc iam) X ∧ ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → X ρ ≤ 1218000 * ℓ + 2 ^ 32)
+      {Γ : List (Ty (HSig0 Pt ℓ))} :
     ∃ X, HXBS (transmitBody aeadR (lChainPRG C.F) 1 1 (I₀ := I₀_hyb) (Γ := Γ) maxSkip jPos mSlot sampleIdeal specialEnc) X ∧
       ∀ ρ : EnvH (.prod (.prod (Ty.base FSort.ad) (Ty.base FSort.msg)) stTy :: Γ),
         ((BitCodec.encode (fig8PubAdOfV (envHd ρ).1.1)).length ≤ sessSendMaxPub ℓ ∧
@@ -3403,8 +3571,17 @@ theorem challengeBody_compXBSum (hWin : RAMWordWindow w)
     (hSampOps : ∀ s, CompOps (fsPreOpB C encT) (sampL s))
     (hQueryOps : ∀ g, CompOps (fsPreOpB C encT) (queryM g))
     (maxSkip qR jPos mSlot : ℕ) (hSkip : maxSkip ≤ 25000) (hqR : qR < 2 ^ 32) (hjPos : jPos < 2 ^ 60)
-    (sampleIdeal : ∀ {Δ}, HExpr Δ (.prod .nat (.base .ad)) → HComp Δ (.base .ct)) (specialEnc : Option (∀ {Δ}, HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .msg)) → HComp Δ (.base .ct)))
-    (hIdealSum : ∀ {Δ} (ia : HExpr Δ (.prod .nat (.base .ad))), noOpE ia = true → ∀ (P : EnvH Δ → Prop), (∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → IAFit ia ρ) → ∃ X, HXBS (sampleIdeal ia) X ∧ ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → X ρ ≤ 1210000 * ℓ + 2 ^ 30) (hsEncSum : ∀ sEnc, specialEnc = some sEnc → ∀ {Δ} (iam : HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .msg))), noOpE iam = true → ∀ (P : EnvH Δ → Prop), (∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → IAMFit iam ρ) → ∃ X, HXBS (sEnc iam) X ∧ ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → X ρ ≤ 1218000 * ℓ + 2 ^ 32) {Γ : List (Ty (HSig0 Pt ℓ))} :
+    (sampleIdeal : ∀ {Δ}, HExpr Δ (.prod .nat (.base .ad)) → HComp Δ (.base .ct))
+      (specialEnc : Option (∀ {Δ}, HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .msg)) →
+      HComp Δ (.base .ct)))
+    (hIdealSum : ∀ {Δ} (ia : HExpr Δ (.prod .nat (.base .ad))), noOpE ia = true → ∀ (P : EnvH Δ →
+      Prop), (∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → IAFit ia ρ) → ∃ X, HXBS (sampleIdeal ia) X ∧
+      ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → X ρ ≤ 1210000 * ℓ + 2 ^ 30)
+      (hsEncSum : ∀ sEnc, specialEnc = some sEnc → ∀ {Δ}
+      (iam : HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .msg))), noOpE iam = true →
+      ∀ (P : EnvH Δ → Prop), (∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → IAMFit iam ρ) →
+      ∃ X, HXBS (sEnc iam) X ∧ ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → X ρ ≤ 1218000 * ℓ + 2 ^ 32)
+      {Γ : List (Ty (HSig0 Pt ℓ))} :
     ∃ X, HXBS (challengeBody aeadR (lChainPRG C.F) 1 1 (I₀ := I₀_hyb) (Γ := Γ) maxSkip jPos mSlot sampleIdeal specialEnc) X ∧
       ∀ ρ : EnvH (.prod (.prod (Ty.base FSort.ad) (.prod (Ty.base FSort.msg) (Ty.base FSort.msg))) stTy :: Γ),
         ((BitCodec.encode (fig8PubAdOfV (envHd ρ).1.1)).length ≤ sessSendMaxPub ℓ ∧
@@ -3419,8 +3596,21 @@ theorem hybHandlePreC_compXBSum (hWin : RAMWordWindow w)
     (hSampOps : ∀ s, CompOps (fsPreOpB C encT) (sampL s))
     (hQueryOps : ∀ g, CompOps (fsPreOpB C encT) (queryM g))
     (jPos mSlot : ℕ) (la : Bool) (hjPos : jPos < 2 ^ 60) (hmSlot : mSlot < 2 ^ 60)
-    (sampleIdeal : ∀ {Δ}, HExpr Δ (.prod .nat (.base .ad)) → HComp Δ (.base .ct)) (specialEnc : Option (∀ {Δ}, HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .msg)) → HComp Δ (.base .ct))) (specialDec : Option (∀ {Δ}, HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .ct)) → HComp Δ (.opt (.base .msg))))
-    (hIdealSum : ∀ {Δ} (ia : HExpr Δ (.prod .nat (.base .ad))), noOpE ia = true → ∀ (P : EnvH Δ → Prop), (∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → IAFit ia ρ) → ∃ X, HXBS (sampleIdeal ia) X ∧ ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → X ρ ≤ 1210000 * ℓ + 2 ^ 30) (hsEncSum : ∀ sEnc, specialEnc = some sEnc → ∀ {Δ} (iam : HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .msg))), noOpE iam = true → ∀ (P : EnvH Δ → Prop), (∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → IAMFit iam ρ) → ∃ X, HXBS (sEnc iam) X ∧ ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → X ρ ≤ 1218000 * ℓ + 2 ^ 32) (hsDec : ∀ sDec, specialDec = some sDec → ∀ {Δ} (iae : HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .ct))), noOpE iae = true → ∀ {P : EnvH Δ → Prop}, (∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → IAEFit iae ρ) → HOK P (sDec iae) (fun _ _ => True) (200 * sessQueryMaxPub ℓ n + 1000 * ℓ + 2 ^ 24)) :
+    (sampleIdeal : ∀ {Δ}, HExpr Δ (.prod .nat (.base .ad)) → HComp Δ (.base .ct))
+      (specialEnc : Option (∀ {Δ}, HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .msg)) →
+      HComp Δ (.base .ct))) (specialDec : Option (∀ {Δ}, HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .ct)) →
+      HComp Δ (.opt (.base .msg))))
+    (hIdealSum : ∀ {Δ} (ia : HExpr Δ (.prod .nat (.base .ad))), noOpE ia = true → ∀ (P : EnvH Δ →
+      Prop), (∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → IAFit ia ρ) → ∃ X, HXBS (sampleIdeal ia) X ∧
+      ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → X ρ ≤ 1210000 * ℓ + 2 ^ 30)
+      (hsEncSum : ∀ sEnc, specialEnc = some sEnc → ∀ {Δ}
+      (iam : HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .msg))), noOpE iam = true →
+      ∀ (P : EnvH Δ → Prop), (∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → IAMFit iam ρ) →
+      ∃ X, HXBS (sEnc iam) X ∧ ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → X ρ ≤ 1218000 * ℓ + 2 ^ 32)
+      (hsDec : ∀ sDec, specialDec = some sDec → ∀ {Δ}
+      (iae : HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .ct))), noOpE iae = true → ∀ {P : EnvH Δ →
+      Prop}, (∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → IAEFit iae ρ) → HOK P (sDec iae)
+      (fun _ _ => True) (200 * sessQueryMaxPub ℓ n + 1000 * ℓ + 2 ^ 24)) :
     ∃ XP, HXBS (hybHandlePreC aeadR (lChainPRG C.F) 1 1 (I₀ := I₀_hyb) maxForwardJumps (fsQ q) jPos mSlot la sampleIdeal specialEnc specialDec) XP ∧
       ∀ m t s, PubQIn Pt ℓ w n t → m < fsQ q → HybReach1 ℓ w maxForwardJumps (fsQ q) Pt (m + 1) s →
         XP (.cons s (.cons ((fsaeadRatchetCodec ℓ Pt).qenc t) .nil)) ≤ fsOtherXMax ℓ n q := by
@@ -3434,14 +3624,18 @@ theorem hybHandlePreC_compXBSum (hWin : RAMWordWindow w)
     let r3Ty : Ty (HSig0 Pt ℓ) := .sum .unit (.sum dlQTy dlQTy)
     let r4Ty : Ty (HSig0 Pt ℓ) := .sum dlQTy dlQTy
     dsimp only [hybHandlePreC]
-    obtain ⟨Xtr, hTrBodySum, hTrLe⟩ := transmitBody_compXBSum idOf K sampL queryM hWin hPtF hℓ hW hSampOps hQueryOps maxForwardJumps (fsQ q) jPos mSlot le_rfl hqR32 hjPos sampleIdeal specialEnc hIdealSum hsEncSum (Γ := [trQTy, stTy, ratchetQ])
-    obtain ⟨Xch, hChBodySum, hChLe⟩ := challengeBody_compXBSum idOf K sampL queryM hWin hPtF hℓ hW hSampOps hQueryOps maxForwardJumps (fsQ q) jPos mSlot le_rfl hqR32 hjPos sampleIdeal specialEnc hIdealSum hsEncSum (Γ := [chQTy, r1Ty, stTy, ratchetQ])
+    obtain ⟨Xtr, hTrBodySum, hTrLe⟩ := transmitBody_compXBSum idOf K sampL queryM hWin hPtF hℓ hW hSampOps hQueryOps maxForwardJumps (fsQ q) jPos mSlot le_rfl hqR32 hjPos sampleIdeal specialEnc hIdealSum hsEncSum (Γ :=
+      [trQTy, stTy, ratchetQ])
+    obtain ⟨Xch, hChBodySum, hChLe⟩ := challengeBody_compXBSum idOf K sampL queryM hWin hPtF hℓ hW hSampOps hQueryOps maxForwardJumps (fsQ q) jPos mSlot le_rfl hqR32 hjPos sampleIdeal specialEnc hIdealSum hsEncSum (Γ :=
+      [chQTy, r1Ty, stTy, ratchetQ])
     obtain ⟨Xcs, hCsArmSum, hCsLe⟩ := exists_hybCompXBSum_of_ok_hyb idOf K sampL queryM hWin.1 hSampOps hQueryOps
       (csArm_ok (qep := qep) (q := q) (n := n) idOf K sampL queryM hWin hℓ hW maxForwardJumps (fsQ q) 0 la hqRpos hqR32 (t1 := r1Ty) (t2 := r2Ty) (Γ := [ratchetQ]))
     obtain ⟨Xdl, hDlArmSum, hDlLe⟩ := exists_hybCompXBSum_of_ok_hyb idOf K sampL queryM hWin.1 hSampOps hQueryOps
-      (dlIjArm_ok (qep := qep) (q := q) idOf K sampL queryM hWin hPtF hℓ hW maxForwardJumps (fsQ q) 0 jPos mSlot la false le_rfl hqRpos hqR32 hjPos hmSlot specialDec hsDec (t1 := r1Ty) (t2 := r2Ty) (t3 := r3Ty) (t4 := r4Ty) (Γ := [ratchetQ]))
+      (dlIjArm_ok (qep := qep) (q := q) idOf K sampL queryM hWin hPtF hℓ hW maxForwardJumps (fsQ q) 0 jPos mSlot la false le_rfl hqRpos hqR32 hjPos hmSlot specialDec hsDec (t1 :=
+        r1Ty) (t2 := r2Ty) (t3 := r3Ty) (t4 := r4Ty) (Γ := [ratchetQ]))
     obtain ⟨Xij, hIjArmSum, hIjLe⟩ := exists_hybCompXBSum_of_ok_hyb idOf K sampL queryM hWin.1 hSampOps hQueryOps
-      (dlIjArm_ok (qep := qep) (q := q) idOf K sampL queryM hWin hPtF hℓ hW maxForwardJumps (fsQ q) 0 jPos mSlot la true le_rfl hqRpos hqR32 hjPos hmSlot specialDec hsDec (t1 := r1Ty) (t2 := r2Ty) (t3 := r3Ty) (t4 := r4Ty) (Γ := [ratchetQ]))
+      (dlIjArm_ok (qep := qep) (q := q) idOf K sampL queryM hWin hPtF hℓ hW maxForwardJumps (fsQ q) 0 jPos mSlot la true le_rfl hqRpos hqR32 hjPos hmSlot specialDec hsDec (t1 :=
+        r1Ty) (t2 := r2Ty) (t3 := r3Ty) (t4 := r4Ty) (Γ := [ratchetQ]))
     refine ⟨_, liftC_caseSum_v1_hyb_sum idOf K sampL queryM
         (liftC_bind_ret_noOpE_hyb_sum idOf K sampL queryM (liftC_callC_pair01_hyb_sum idOf K sampL queryM hTrBodySum) rfl)
         (liftC_caseSum_v0_hyb_sum idOf K sampL queryM
@@ -3924,6 +4118,9 @@ theorem otSpecialEncC_ok (hWin : RAMWordWindow w)
           (liftC_ret_noOpE_hyb_ok idOf K _ _ rfl (fun _ _ _ => trivial) (fun ρ3 hp3 _ => by cases ρ3; exact hp3.2))))
   · omega
 
+section
+attribute [local irreducible] wireEval
+
 theorem otSpecialEncC_sum (hWin : RAMWordWindow w)
     (hPtF : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
     (hℓ : ℓ < 10 ^ 6) (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
@@ -3960,19 +4157,24 @@ theorem otSpecialEncC_sum (hWin : RAMWordWindow w)
   have hCaseSum := liftC_caseOpt_noOpE_hyb_sum idOf K sL qM
     (e := (.v0 : Expr (HOps0 C ℓ encT idOf) (.opt (.base .ct) :: reqT :: Δ) (.opt (.base .ct))))
     rfl hIdSum (liftC_ret_noOpE_hyb_sum idOf K sL qM (e := (.v0 : Expr (HOps0 C ℓ encT idOf) (.base .ct :: .opt (.base .ct) :: reqT :: Δ) (.base .ct))) rfl)
-  have hComb := compXBSum_bind_of_finite K.hfin hQuerySum hCaseSum (fun ρ1 => Preq ρ1 ∧ EnvFitsW w (aEnc ℓ Pt) ρ1)
-    (fun _ oc => ValFitsW w (aEnc ℓ Pt) (.opt wireSaltCtT) oc) (fun _ => 1210000 * ℓ + 2 ^ 30)
-    (fun ρ1 hp1 oc hoc => compFitsW_val w (aEnc ℓ Pt) K.A _ ρ1 hp1.2 (hQueryOK.fits ρ1 hp1.1 hp1.2) oc hoc)
-    (fun ρ1 hp1 oc _ => by rcases oc with _ | ct; · exact hIdLe (.cons none ρ1) hp1.1 ⟨trivial, hp1.2⟩
-                           · simp only [Expr.v0, compilePureExpr, mkHybMacroBundle, Expr.eval, mapPureVar, Option.elim]; exact Nat.zero_le _)
+  obtain ⟨Xb, hBindSum, hBindEq⟩ := liftC_bind_hyb_sum idOf K sL qM (a := .opt (.base .ct)) (P := Preq)
+    (fun _ (oc : (Ty.opt wireSaltCtT).denote) => ValFitsW w (aEnc ℓ Pt) (.opt wireSaltCtT) oc) (1210000 * ℓ + 2 ^ 30)
+    hQuerySum hCaseSum
+    (fun ρ1 hp1 hρ1 oc hoc => compFitsW_val w (aEnc ℓ Pt) K.A _ ρ1 hρ1 (hQueryOK.fits ρ1 hp1 hρ1) oc hoc)
+    (fun ρ1 hp1 hρ1 oc _ => by
+      rcases oc with _ | ct
+      · exact hIdLe (.cons none ρ1) hp1 ⟨trivial, hρ1⟩
+      · simp only [Expr.v0, compilePureExpr, mkHybMacroBundle, Expr.eval, mapPureVar, Option.elim]; exact Nat.zero_le _)
   dsimp only [otSpecialEncC]
-  refine ⟨_, liftC_callC_noOpE_hyb_sum idOf K sL qM hno hComb.1, fun ρ hp hρ => ?_⟩
+  refine ⟨_, liftC_callC_noOpE_hyb_sum idOf K sL qM hno hBindSum, fun ρ hp hρ => ?_⟩
   obtain ⟨hfitE, hi, had⟩ := hiam ρ hp hρ
   let ρ1 := Env.cons ((compilePureExpr (mkHybMacroBundle C encT idOf K _ sL qM) iam).eval ρ) ρ
   have hp1 : Preq ρ1 := ⟨hp, hi, had⟩
   have hρ1 : EnvFitsW w (aEnc ℓ Pt) ρ1 := ⟨exprFitsW_val w (aEnc ℓ Pt) _ ρ hρ hfitE, hρ⟩
-  rw [hComb.2 ρ1 ⟨hp1, hρ1⟩]
+  rw [hBindEq ρ1 hp1 hρ1]
   exact (Nat.add_le_add_right (hQueryLe ρ1 hp1 hρ1) _).trans (by clear * -; omega)
+
+end
 
 theorem otSpecialDecC_ok (hWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6)
     (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
@@ -4065,7 +4267,9 @@ private theorem lift_twoStage_phases_of_mb {ℓ w n : ℕ} {Pt : Type} [BitCodec
         (mapTy (hybBaseTy (Pt := Pt) (ℓ := ℓ)) ((I₀_hyb.withSamp (unifSamplers (S := HSig0 Pt ℓ) fsStateSampleSort (fun _ => 1))).cod g))}
     (hs : s₁ = s₂) (hq : q₁ = q₂) {rIn : Ty (HSig0 Pt ℓ)}
     (pInit : Comp (HOps0 C ℓ encT idOf) (I₀_hyb.withSamp (unifSamplers (S := HSig0 Pt ℓ) fsStateSampleSort (fun _ => 1))) [rIn] (.prod .unit stTy))
-    (pPre : Comp (HOps0 C ℓ encT idOf) (I₀_hyb.withSamp (unifSamplers (S := HSig0 Pt ℓ) fsStateSampleSort (fun _ => 1))) [stTy, ratchetQ] (.sum (.prod ratchetR stTy) (.prod .unit (.prod .unit stTy))))
+    (pPre : Comp (HOps0 C ℓ encT idOf) (I₀_hyb.withSamp (unifSamplers (S :=
+      HSig0 Pt ℓ) fsStateSampleSort (fun _ => 1))) [stTy, ratchetQ] (.sum (.prod ratchetR stTy)
+      (.prod .unit (.prod .unit stTy))))
     (pCD : Comp (HOps0 C ℓ encT idOf) (I₀_hyb.withSamp (unifSamplers (S := HSig0 Pt ℓ) fsStateSampleSort (fun _ => 1))) [stTy, .bool] .unit)
     (pRes : Comp (HOps0 C ℓ encT idOf) (I₀_hyb.withSamp (unifSamplers (S := HSig0 Pt ℓ) fsStateSampleSort (fun _ => 1))) [stTy, .unit, .unit] (.prod ratchetR stTy))
     (pPost : Comp (HOps0 C ℓ encT idOf) (I₀_hyb.withSamp (unifSamplers (S := HSig0 Pt ℓ) fsStateSampleSort (fun _ => 1))) [stTy, ratchetQ] (.prod ratchetR stTy))
@@ -4085,22 +4289,34 @@ private theorem lift_twoStage_phases_of_mb {ℓ w n : ℕ} {Pt : Type} [BitCodec
 theorem coin2_lift_phases {ℓ w n : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt]
     [Zero Pt] (C : Crypto) (encT : Pt → PublicKey) (idOf : Party → IdentityKey) (hw : 0 < w)
     (pInit : Comp (HOps0 C ℓ encT idOf)
-      (Iface.withSamp (Iface.withSamp (prgIface (HSig0 Pt ℓ)) (idealSamplers (S := HSig0 Pt ℓ) (.prod .nat (.base .ad)) (.base .ct) (lIdeal C clampedProtoSignalCodec ℓ encT) 1))
+      (Iface.withSamp (Iface.withSamp (prgIface (HSig0 Pt ℓ)) (idealSamplers (S :=
+        HSig0 Pt ℓ) (.prod .nat (.base .ad)) (.base .ct)
+        (lIdeal C clampedProtoSignalCodec ℓ encT) 1))
         (unifSamplers (S := HSig0 Pt ℓ) fsStateSampleSort (fun _ => 1))) [.prod (.base FSort.ss) (.base FSort.rs)] (.prod .unit stTy))
     (pPre : Comp (HOps0 C ℓ encT idOf)
-      (Iface.withSamp (Iface.withSamp (prgIface (HSig0 Pt ℓ)) (idealSamplers (S := HSig0 Pt ℓ) (.prod .nat (.base .ad)) (.base .ct) (lIdeal C clampedProtoSignalCodec ℓ encT) 1))
+      (Iface.withSamp (Iface.withSamp (prgIface (HSig0 Pt ℓ)) (idealSamplers (S :=
+        HSig0 Pt ℓ) (.prod .nat (.base .ad)) (.base .ct)
+        (lIdeal C clampedProtoSignalCodec ℓ encT) 1))
         (unifSamplers (S := HSig0 Pt ℓ) fsStateSampleSort (fun _ => 1))) [stTy, ratchetQ] (.sum (.prod ratchetR stTy) (.prod .unit (.prod .unit stTy))))
     (pCD : Comp (HOps0 C ℓ encT idOf)
-      (Iface.withSamp (Iface.withSamp (prgIface (HSig0 Pt ℓ)) (idealSamplers (S := HSig0 Pt ℓ) (.prod .nat (.base .ad)) (.base .ct) (lIdeal C clampedProtoSignalCodec ℓ encT) 1))
+      (Iface.withSamp (Iface.withSamp (prgIface (HSig0 Pt ℓ)) (idealSamplers (S :=
+        HSig0 Pt ℓ) (.prod .nat (.base .ad)) (.base .ct)
+        (lIdeal C clampedProtoSignalCodec ℓ encT) 1))
         (unifSamplers (S := HSig0 Pt ℓ) fsStateSampleSort (fun _ => 1))) [stTy, .bool] .unit)
     (pRes : Comp (HOps0 C ℓ encT idOf)
-      (Iface.withSamp (Iface.withSamp (prgIface (HSig0 Pt ℓ)) (idealSamplers (S := HSig0 Pt ℓ) (.prod .nat (.base .ad)) (.base .ct) (lIdeal C clampedProtoSignalCodec ℓ encT) 1))
+      (Iface.withSamp (Iface.withSamp (prgIface (HSig0 Pt ℓ)) (idealSamplers (S :=
+        HSig0 Pt ℓ) (.prod .nat (.base .ad)) (.base .ct)
+        (lIdeal C clampedProtoSignalCodec ℓ encT) 1))
         (unifSamplers (S := HSig0 Pt ℓ) fsStateSampleSort (fun _ => 1))) [stTy, .unit, .unit] (.prod ratchetR stTy))
     (pPost : Comp (HOps0 C ℓ encT idOf)
-      (Iface.withSamp (Iface.withSamp (prgIface (HSig0 Pt ℓ)) (idealSamplers (S := HSig0 Pt ℓ) (.prod .nat (.base .ad)) (.base .ct) (lIdeal C clampedProtoSignalCodec ℓ encT) 1))
+      (Iface.withSamp (Iface.withSamp (prgIface (HSig0 Pt ℓ)) (idealSamplers (S :=
+        HSig0 Pt ℓ) (.prod .nat (.base .ad)) (.base .ct)
+        (lIdeal C clampedProtoSignalCodec ℓ encT) 1))
         (unifSamplers (S := HSig0 Pt ℓ) fsStateSampleSort (fun _ => 1))) [stTy, ratchetQ] (.prod ratchetR stTy))
     (pFin : Comp (HOps0 C ℓ encT idOf)
-      (Iface.withSamp (Iface.withSamp (prgIface (HSig0 Pt ℓ)) (idealSamplers (S := HSig0 Pt ℓ) (.prod .nat (.base .ad)) (.base .ct) (lIdeal C clampedProtoSignalCodec ℓ encT) 1))
+      (Iface.withSamp (Iface.withSamp (prgIface (HSig0 Pt ℓ)) (idealSamplers (S :=
+        HSig0 Pt ℓ) (.prod .nat (.base .ad)) (.base .ct)
+        (lIdeal C clampedProtoSignalCodec ℓ encT) 1))
         (unifSamplers (S := HSig0 Pt ℓ) fsStateSampleSort (fun _ => 1))) [stTy, .bool, .unit] .bool) :
     let K := coinLiftKit ℓ Pt C encT w hw n
     let MB := mkHybMacroBundle C encT idOf K _
@@ -4374,386 +4590,6 @@ theorem adv2_phases_ok {Pt : Type} [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt]
 
 end Adv2Split
 
-
-
-/-- Pure 6-phase runtime bundle (`CompXBSum` `≤ fsOtherXMax`, `compFitsW`, serializer output
-shape, and `ReachOK2QYT`) for a static 2-stage FS reduction `RL`, exported for dynamic
-`elimDynRed2` transfer in `SessionTouchedLWire`. -/
-@[expose] public def Fs2StepRuntime {ℓ : ℕ} (w n q : ℕ) {Pt : Type} [BitCodec Pt] [Zero Pt]
-    {C : Crypto} {encT : Pt → PublicKey}
-    {ι : Type} {T : OracleSpec ι} {J : Iface (atomicSig ℓ Pt) T}
-    (A : AnsPred J) (EC : Computational.Proofs.WordRAM.Compile.CompCompile.ExtCodeC
-      (atomicFsOps ℓ Pt C encT) J)
-    {rIn : Ty (atomicSig ℓ Pt)} (x : rIn.denote)
-    (RL : ReductionDsl.TwoStageCostedReduction (atomicFsOps ℓ Pt C encT) J (FsPubG Pt ℓ)
-      (fsaeadRatchetCodec ℓ Pt) rIn .unit .bool .unit .unit .bool) : Prop :=
-  ∃ (Reach1 Reach2 : ℕ → RL.σ.denote → Prop)
-    (ReachP : (FsPubG Pt ℓ).Domain → RL.π.denote → RL.σ.denote → Prop),
-    (∃ XI, CompXBSum A (fsEMF ℓ Pt C encT w (atomicSignalMsgParseTbl ℓ Pt w)) EC RL.init XI ∧
-      XI (.cons x .nil) ≤ fsOtherXMax ℓ n q) ∧
-    (∃ XP, CompXBSum A (fsEMF ℓ Pt C encT w (atomicSignalMsgParseTbl ℓ Pt w)) EC RL.handlePre XP ∧
-      ∀ k t s, PubQIn Pt ℓ w n t → k < fsQ q → Reach1 (k + 1) s →
-        XP (.cons s (.cons ((fsaeadRatchetCodec ℓ Pt).qenc t) .nil)) ≤ fsOtherXMax ℓ n q) ∧
-    (∃ XC, CompXBSum A (fsEMF ℓ Pt C encT w (atomicSignalMsgParseTbl ℓ Pt w)) EC RL.chDone XC ∧
-      ∀ k s b, k ≤ fsQ q → Reach1 k s → XC (.cons s (.cons b .nil)) ≤ fsOtherXMax ℓ n q) ∧
-    (∃ XR, CompXBSum A (fsEMF ℓ Pt C encT w (atomicSignalMsgParseTbl ℓ Pt w)) EC RL.resume XR ∧
-      ∀ t pv s y, PubQIn Pt ℓ w n t → ReachP t pv s →
-        XR (.cons s (.cons pv (.cons y .nil))) ≤ fsOtherXMax ℓ n q) ∧
-    (∃ XO, CompXBSum A (fsEMF ℓ Pt C encT w (atomicSignalMsgParseTbl ℓ Pt w)) EC RL.handlePost XO ∧
-      ∀ k t s, PubQIn Pt ℓ w n t → k < fsQ q → Reach2 (k + 1) s →
-        XO (.cons s (.cons ((fsaeadRatchetCodec ℓ Pt).qenc t) .nil)) ≤ fsOtherXMax ℓ n q) ∧
-    (∃ XF, CompXBSum A (fsEMF ℓ Pt C encT w (atomicSignalMsgParseTbl ℓ Pt w)) EC RL.finish XF ∧
-      ∀ k s b y, k ≤ fsQ q → Reach2 k s → XF (.cons s (.cons b (.cons y .nil))) ≤ fsOtherXMax ℓ n q) ∧
-    compFitsW w (aEnc ℓ Pt) A RL.init (.cons x .nil) ∧
-    (∀ k t s, PubQIn Pt ℓ w n t → k < fsQ q → Reach1 (k + 1) s →
-      compFitsW w (aEnc ℓ Pt) A RL.handlePre (.cons s (.cons ((fsaeadRatchetCodec ℓ Pt).qenc t) .nil))) ∧
-    (∀ k s b, k ≤ fsQ q → Reach1 k s → compFitsW w (aEnc ℓ Pt) A RL.chDone (.cons s (.cons b .nil))) ∧
-    (∀ t pv s y, PubQIn Pt ℓ w n t → ReachP t pv s →
-      compFitsW w (aEnc ℓ Pt) A RL.resume (.cons s (.cons pv (.cons y .nil)))) ∧
-    (∀ k t s, PubQIn Pt ℓ w n t → k < fsQ q → Reach2 (k + 1) s →
-      compFitsW w (aEnc ℓ Pt) A RL.handlePost (.cons s (.cons ((fsaeadRatchetCodec ℓ Pt).qenc t) .nil))) ∧
-    (∀ k s b y, k ≤ fsQ q → Reach2 k s →
-      compFitsW w (aEnc ℓ Pt) A RL.finish (.cons s (.cons b (.cons y .nil)))) ∧
-    (∀ k t s r s', PubQIn Pt ℓ w n t → k < fsQ q → Reach1 (k + 1) s →
-      .inl (r, s') ∈ gsupp J A
-        (wireEval RL.handlePre (.cons s (.cons ((fsaeadRatchetCodec ℓ Pt).qenc t) .nil))) →
-      RatchetTagMatch t r ∧ RatchetSizeOK ℓ (fsQ q) r) ∧
-    (∀ t pv s y v, PubQIn Pt ℓ w n t → ReachP t pv s →
-      v ∈ gsupp J A (wireEval RL.resume (.cons s (.cons pv (.cons y .nil)))) →
-      RatchetTagMatch t v.1 ∧ RatchetSizeOK ℓ (fsQ q) v.1) ∧
-    (∀ k t s v, PubQIn Pt ℓ w n t → k < fsQ q → Reach2 (k + 1) s →
-      v ∈ gsupp J A
-        (wireEval RL.handlePost (.cons s (.cons ((fsaeadRatchetCodec ℓ Pt).qenc t) .nil))) →
-      v.1 = .inl none) ∧
-    ReachOK2QYT RL A (PubQIn Pt ℓ w n) (fun _ : Unit => True)
-      Reach1 Reach2 ReachP (fsQ q) (fsQ q) x
-
-private theorem fs2StepRuntime_of_phases {Pt : Type} [BitCodec Pt] [Zero Pt]
-    {ℓ w n qep q : ℕ} {C : Crypto} {encT : Pt → PublicKey}
-    {ι : Type} {T : OracleSpec ι} {J : Iface (atomicSig ℓ Pt) T}
-    {A : AnsPred J} {EC : ExtCodeC (atomicFsOps ℓ Pt C encT) J}
-    (hWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6)
-    (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
-    (hfin : GsuppFiniteAll J A)
-    {rIn : Ty (atomicSig ℓ Pt)} {x : rIn.denote} (hx_fit : ValFitsW w (aEnc ℓ Pt) rIn x)
-    (cI : Comp (atomicFsOps ℓ Pt C encT) J [rIn] (.prod .unit (HybStT ℓ Pt)))
-    (cP : Comp (atomicFsOps ℓ Pt C encT) J [HybStT ℓ Pt, (fsaeadRatchetCodec ℓ Pt).Q] (.sum (.prod (fsaeadRatchetCodec ℓ Pt).R (HybStT ℓ Pt)) (.prod .unit (.prod .unit (HybStT ℓ Pt)))))
-    (cC : Comp (atomicFsOps ℓ Pt C encT) J [HybStT ℓ Pt, .bool] .unit)
-    (cR : Comp (atomicFsOps ℓ Pt C encT) J [HybStT ℓ Pt, .unit, .unit] (.prod (fsaeadRatchetCodec ℓ Pt).R (HybStT ℓ Pt)))
-    (cO : Comp (atomicFsOps ℓ Pt C encT) J [HybStT ℓ Pt, (fsaeadRatchetCodec ℓ Pt).Q] (.prod (fsaeadRatchetCodec ℓ Pt).R (HybStT ℓ Pt)))
-    (cF : Comp (atomicFsOps ℓ Pt C encT) J [HybStT ℓ Pt, .bool, .unit] .bool)
-    (hOps : Red2Ops (fsOpB (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT))
-      (⟨HybStT ℓ Pt, .unit, cI, cP, cC, cR, cO, cF⟩ : TwoStageCostedReduction (atomicFsOps ℓ Pt C encT) J (FsPubG Pt ℓ) (fsaeadRatchetCodec ℓ Pt) rIn .unit .bool .unit .unit .bool)) :
-    let RL : TwoStageCostedReduction (atomicFsOps ℓ Pt C encT) J (FsPubG Pt ℓ) (fsaeadRatchetCodec ℓ Pt) rIn .unit .bool .unit .unit .bool := ⟨HybStT ℓ Pt, .unit, cI, cP, cC, cR, cO, cF⟩
-    let SD := Computational.Proofs.WordRAM.Session.FsSim2Base.fsSiteD (w := w) EC
-    SessOK w (aEnc ℓ Pt) A SD (fun ρ => ρ = .cons x .nil) cI (fun _ y => HybHsOK ℓ maxForwardJumps (fsQ q) 0 y.2.1 ∧ HybSlotOK y.2.2) (fsOtherXMax ℓ n q) →
-    (∀ k t s, PubQIn Pt ℓ w n t → k < fsQ q → HybReach1 ℓ w maxForwardJumps (fsQ q) Pt (k + 1) s →
-      SessOK w (aEnc ℓ Pt) A SD (fun ρ => ρ = .cons s (.cons ((fsaeadRatchetCodec ℓ Pt).qenc t) .nil)) cP
-        (fun _ y => HybPrePost maxForwardJumps (fsQ q) k t y) (fsQ q * 2 ^ 30 + (360 * sessQueryMaxPub ℓ n + 5000 * ℓ + 2 ^ 47))) →
-    (∀ s b, SessOK w (aEnc ℓ Pt) A SD (fun ρ => ρ = .cons s (.cons b .nil)) cC (fun _ _ => True) (fsOtherXMax ℓ n q)) →
-    (∀ t pv s y, PubQIn Pt ℓ w n t → HybReachP ℓ w maxForwardJumps (fsQ q) Pt t pv s →
-      SessOK w (aEnc ℓ Pt) A SD (fun ρ => ρ = .cons s (.cons pv (.cons y .nil))) cR (fun _ v => RatchetTagMatch t v.1 ∧ RatchetSizeOK ℓ (fsQ q) v.1) (fsOtherXMax ℓ n q)) →
-    (∀ k t s, PubQIn Pt ℓ w n t → k < fsQ q → HybReach2 ℓ w Pt (k + 1) s →
-      SessOK w (aEnc ℓ Pt) A SD (fun ρ => ρ = .cons s (.cons ((fsaeadRatchetCodec ℓ Pt).qenc t) .nil)) cO (fun _ v => v.1 = .inl none) (fsOtherXMax ℓ n q)) →
-    (∀ s b y, SessOK w (aEnc ℓ Pt) A SD (fun ρ => ρ = .cons s (.cons b (.cons y .nil))) cF (fun _ _ => True) (fsOtherXMax ℓ n q)) →
-    (∃ XP, CompXBSum A (fsEMF ℓ Pt C encT w (atomicSignalMsgParseTbl ℓ Pt w)) EC cP XP ∧
-      ∀ k t s, PubQIn Pt ℓ w n t → k < fsQ q → HybReach1 ℓ w maxForwardJumps (fsQ q) Pt (k + 1) s →
-        XP (.cons s (.cons ((fsaeadRatchetCodec ℓ Pt).qenc t) .nil)) ≤ fsOtherXMax ℓ n q) →
-    ReachOK2QYT RL A (PubQIn Pt ℓ w n) (fun _ : Unit => True)
-      (HybReach1 ℓ w maxForwardJumps (fsQ q) Pt) (HybReach2 ℓ w Pt) (HybReachP ℓ w maxForwardJumps (fsQ q) Pt) (fsQ q) (fsQ q) x →
-    Fs2StepRuntime w n q A EC x RL := by
-  intro RL SD hI hP hC hR hO hF ⟨XP, hXP, hXPLe⟩ hReach
-  exact ⟨HybReach1 ℓ w maxForwardJumps (fsQ q) Pt, HybReach2 ℓ w Pt, HybReachP ℓ w maxForwardJumps (fsQ q) Pt,
-    ⟨_, compXBSum_le_dynX_of_fsOpB hWin.1 A hfin EC cI hOps.1, hI.dyn _ rfl ⟨hx_fit, trivial⟩⟩,
-    ⟨XP, hXP, hXPLe⟩,
-    ⟨_, compXBSum_le_dynX_of_fsOpB hWin.1 A hfin EC cC hOps.2.2.1, fun _ s b _ hs => (hC s b).dyn _ rfl ⟨hs.1, trivial, trivial⟩⟩,
-    ⟨_, compXBSum_le_dynX_of_fsOpB hWin.1 A hfin EC cR hOps.2.2.2.1, fun t pv s y ht hs => (hR t pv s y ht hs).dyn _ rfl ⟨hs.2.1, trivial, trivial, trivial⟩⟩,
-    ⟨_, compXBSum_le_dynX_of_fsOpB hWin.1 A hfin EC cO hOps.2.2.2.2.1, fun k t s ht hk hs => (hO k t s ht hk hs).dyn _ rfl ⟨hs, valFitsW_qenc_of_pubQIn hWin hℓ hW ht, trivial⟩⟩,
-    ⟨_, compXBSum_le_dynX_of_fsOpB hWin.1 A hfin EC cF hOps.2.2.2.2.2, fun _ s b y _ hs => (hF s b y).dyn _ rfl ⟨hs, trivial, trivial, trivial⟩⟩,
-    hI.fits _ rfl ⟨hx_fit, trivial⟩,
-    fun k t s ht hk hs => (hP k t s ht hk hs).fits _ rfl ⟨hs.1, valFitsW_qenc_of_pubQIn hWin hℓ hW ht, trivial⟩,
-    fun _ s b _ hs => (hC s b).fits _ rfl ⟨hs.1, trivial, trivial⟩,
-    fun t pv s y ht hs => (hR t pv s y ht hs).fits _ rfl ⟨hs.2.1, trivial, trivial, trivial⟩,
-    fun k t s ht hk hs => (hO k t s ht hk hs).fits _ rfl ⟨hs, valFitsW_qenc_of_pubQIn hWin hℓ hW ht, trivial⟩,
-    fun _ s b y _ hs => (hF s b y).fits _ rfl ⟨hs, trivial, trivial, trivial⟩,
-    fun k t s r s' ht hk hs hv => ((hP k t s ht hk hs).post _ rfl ⟨hs.1, valFitsW_qenc_of_pubQIn hWin hℓ hW ht, trivial⟩ (.inl (r, s')) hv).1,
-    fun t pv s y v ht hs hv => (hR t pv s y ht hs).post _ rfl ⟨hs.2.1, trivial, trivial, trivial⟩ v hv,
-    fun k t s v ht hk hs hv => (hO k t s ht hk hs).post _ rfl ⟨hs, valFitsW_qenc_of_pubQIn hWin hℓ hW ht, trivial⟩ v hv,
-    hReach⟩
-
-private theorem coin2_step_runtime_of_prog {Pt : Type} [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt]
-    [Zero Pt] [SampleableType Pt] {ℓ w n qep q m : ℕ}
-    (hWin : RAMWordWindow w) (hPtF : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
-    (C : Crypto) (idA idB : IdentityKey) (encT : Pt → PublicKey)
-    (hℓ : ℓ < 10 ^ 6) (hq32 : 2 * (q + 1) + 25002 < 2 ^ 32)
-    (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
-    (hm : m ≤ 2 * (fsQ q + maxForwardJumps + 1))
-    (pFin : Comp (HOps0 C ℓ encT (idsOf idA idB))
-      (Iface.withSamp (Iface.withSamp (prgIface (HSig0 Pt ℓ))
-        (idealSamplers (S := HSig0 Pt ℓ) (.prod .nat (.base .ad)) (.base .ct) (lIdeal C clampedProtoSignalCodec ℓ encT) 1))
-        (unifSamplers (S := HSig0 Pt ℓ) fsStateSampleSort (fun _ => 1))) [stTy, .bool, .unit] .bool)
-    (hFinOK : ∀ (s : (HybStT ℓ Pt).denote) (b : Bool) (y : Unit),
-      hybCompOK (idsOf idA idB) (coinLiftKit ℓ Pt C encT w (pos_of_ramWordWindow hWin) n)
-        (prgSampL (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT) (n := n) (pos_of_ramWordWindow hWin))
-        (prgQueryM (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT) (n := n) (pos_of_ramWordWindow hWin))
-        (fun ρ : Env (mapPureCtx (S₁ := HSig0 Pt ℓ) (hybBaseTy (Pt := Pt) (ℓ := ℓ)) [stTy, .bool, .unit]) =>
-          ρ = .cons s (.cons b (.cons y .nil))) pFin (fun _ _ => True) (fsOtherXMax ℓ n q))
-    (rInit : Comp (atomicFsOps ℓ Pt C encT) (coinOnlyBaseIface ℓ Pt) [.prod BV256 BV256] (.prod .unit (HybStT ℓ Pt)))
-    (rPre : Comp (atomicFsOps ℓ Pt C encT) (coinOnlyBaseIface ℓ Pt) [HybStT ℓ Pt, (fsaeadRatchetCodec ℓ Pt).Q]
-      (.sum (.prod (fsaeadRatchetCodec ℓ Pt).R (HybStT ℓ Pt)) (.prod .unit (.prod .unit (HybStT ℓ Pt)))))
-    (rCD : Comp (atomicFsOps ℓ Pt C encT) (coinOnlyBaseIface ℓ Pt) [HybStT ℓ Pt, .bool] .unit)
-    (rRes : Comp (atomicFsOps ℓ Pt C encT) (coinOnlyBaseIface ℓ Pt) [HybStT ℓ Pt, .unit, .unit] (.prod (fsaeadRatchetCodec ℓ Pt).R (HybStT ℓ Pt)))
-    (rPost : Comp (atomicFsOps ℓ Pt C encT) (coinOnlyBaseIface ℓ Pt) [HybStT ℓ Pt, (fsaeadRatchetCodec ℓ Pt).Q] (.prod (fsaeadRatchetCodec ℓ Pt).R (HybStT ℓ Pt)))
-    (rFin : Comp (atomicFsOps ℓ Pt C encT) (coinOnlyBaseIface ℓ Pt) [HybStT ℓ Pt, .bool, .unit] .bool)
-    (hr_eq :
-      let P0 := prgRedZeroProg (lAeadR C clampedProtoSignalCodec ℓ encT (idsOf idA idB)) (lChainPRG C.F) 1 1
-        (lIdeal C clampedProtoSignalCodec ℓ encT) 1 (fsQ q) maxForwardJumps m
-      let R_src := compilePureTwoStageRed (fsaeadRatchetCodec ℓ Pt) (prgZeroMacroBundle (Pt := Pt) C ℓ encT (idsOf idA idB)) { P0 with finish := pFin }
-      rInit = R_src.init ∧ rPre = R_src.handlePre ∧ rCD = R_src.chDone ∧ rRes = R_src.resume ∧ rPost = R_src.handlePost ∧ rFin = R_src.finish)
-    (hOps :
-      let R_atom : TwoStageCostedReduction (atomicFsOps ℓ Pt C encT) (coinOnlyBaseIface ℓ Pt) (FsPubG Pt ℓ)
-        (fsaeadRatchetCodec ℓ Pt) (.prod BV256 BV256) .unit .bool .unit .unit .bool := ⟨HybStT ℓ Pt, .unit, rInit, rPre, rCD, rRes, rPost, rFin⟩
-      Red2Ops (fsOpB (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT))
-        (fsLiftCoin2R ℓ Pt C encT w (pos_of_ramWordWindow hWin) (reSampR2 (fsSampFn ℓ Pt w (pos_of_ramWordWindow hWin)) R_atom)))
-    (rc : BitVec 256 × BitVec 256) :
-    let hw0 := pos_of_ramWordWindow hWin
-    let R_atom : TwoStageCostedReduction (atomicFsOps ℓ Pt C encT) (coinOnlyBaseIface ℓ Pt) (FsPubG Pt ℓ)
-      (fsaeadRatchetCodec ℓ Pt) (.prod BV256 BV256) .unit .bool .unit .unit .bool := ⟨HybStT ℓ Pt, .unit, rInit, rPre, rCD, rRes, rPost, rFin⟩
-    let K := coinLiftKit ℓ Pt C encT w hw0 n
-    Fs2StepRuntime w n q K.A K.EC rc (fsLiftCoin2R ℓ Pt C encT w hw0 (reSampR2 (fsSampFn ℓ Pt w hw0) R_atom)) := by
-  dsimp only at hr_eq; intro hw0 R_atom K
-  have hqR32 : fsQ q < 2 ^ 32 := lt_trans (fsQ_lt_pow31 hq32).1 (by decide)
-  have hm60 : m / 2 < 2 ^ 60 := by have : maxForwardJumps = 25000 := rfl; omega
-  let idOf := idsOf idA idB
-  let sampL := prgSampL (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT) (n := n) hw0
-  let queryM := prgQueryM (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT) (n := n) hw0
-  let P0 := prgRedZeroProg (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1
-    (lIdeal C clampedProtoSignalCodec ℓ encT) 1 (fsQ q) maxForwardJumps m
-  let RL := fsLiftCoin2R ℓ Pt C encT w hw0 (reSampR2 (fsSampFn ℓ Pt w hw0) R_atom)
-  let I_prg := (Iface.withSamp (prgIface (HSig0 Pt ℓ))
-    (idealSamplers (S := HSig0 Pt ℓ) (.prod .nat (.base .ad)) (.base .ct) (lIdeal C clampedProtoSignalCodec ℓ encT) 1)).withSamp
-    (unifSamplers (S := HSig0 Pt ℓ) fsStateSampleSort (fun _ => 1))
-  have hPh0 := coin2_lift_phases (w := w) (n := n) C encT idOf hw0 P0.init P0.handlePre P0.chDone P0.resume P0.handlePost pFin
-  have hPh : RL.init = _ ∧ RL.handlePre = _ ∧ RL.chDone = _ ∧ RL.resume = _ ∧ RL.handlePost = _ ∧ RL.finish = _ :=
-    ⟨(congrArg K.liftC hr_eq.1).trans hPh0.1, (congrArg K.liftC hr_eq.2.1).trans hPh0.2.1,
-     (congrArg K.liftC hr_eq.2.2.1).trans hPh0.2.2.1, (congrArg K.liftC hr_eq.2.2.2.1).trans hPh0.2.2.2.1,
-     (congrArg K.liftC hr_eq.2.2.2.2.1).trans hPh0.2.2.2.2.1, (congrArg K.liftC hr_eq.2.2.2.2.2).trans hPh0.2.2.2.2.2⟩
-  have hrc_fit : ValFitsW w (aEnc ℓ Pt) (.prod BV256 BV256) rc := ⟨valFitsW_bv256 hWin rc.1, valFitsW_bv256 hWin rc.2⟩
-  have hInitOK : K.ok (fun ρ => ρ = .cons rc .nil) RL.init (fun _ y => HybHsOK ℓ maxForwardJumps (fsQ q) 0 y.2.1 ∧ HybSlotOK y.2.2) (fsOtherXMax ℓ n q) := by
-    rw [hPh.1]; exact prgInit_ok (n := n) (q := q) idOf K sampL queryM hWin maxForwardJumps (fsQ q) m hm60 rc
-  have hPreOK : ∀ k t s, PubQIn Pt ℓ w n t → k < fsQ q → HybReach1 ℓ w maxForwardJumps (fsQ q) Pt (k + 1) s →
-      K.ok (fun ρ => ρ = .cons s (.cons ((fsaeadRatchetCodec ℓ Pt).qenc t) .nil)) RL.handlePre
-        (fun _ y => HybPrePost maxForwardJumps (fsQ q) k t y) (fsQ q * 2 ^ 30 + (360 * sessQueryMaxPub ℓ n + 5000 * ℓ + 2 ^ 47)) :=
-    fun k t s ht hk hs => by
-      rw [hPh.2.1]; exact hybHandlePreC_ok (qep := qep) (q := q) idOf K sampL queryM hWin hPtF hℓ hW
-        maxForwardJumps (fsQ q) k (m / 2) 0 (isLookaheadHop m) le_rfl hk hqR32 hm60 (by decide)
-        (fun ia => Comp.sample (O := HOps0 C ℓ encT idOf) (I := I_prg) (Sum.inl (Sum.inr ()) : (Empty ⊕ Unit) ⊕ UniformSamplerTag Bool) ia)
-        none none (fun ia hno _ hia => coinSampleIdeal_ok idOf hw0 hWin hPtF hℓ hW ia hno hia)
-        (fun _ h => nomatch h) (fun _ h => nomatch h) t ht s ⟨hs.2.1, hs.2.2⟩
-  have hResOK : ∀ t pv s y, PubQIn Pt ℓ w n t → HybReachP ℓ w maxForwardJumps (fsQ q) Pt t pv s →
-      K.ok (fun ρ => ρ = .cons s (.cons pv (.cons y .nil))) RL.resume (fun _ v => RatchetTagMatch t v.1 ∧ RatchetSizeOK ℓ (fsQ q) v.1) (fsOtherXMax ℓ n q) :=
-    fun t pv s y _ hp => by rw [hPh.2.2.2.1]; exact hybResumeC_ok idOf K sampL queryM hWin hℓ hq32 hW (isLookaheadHop m) t pv y s hp
-  have hPostOK : ∀ k t s, PubQIn Pt ℓ w n t → k < fsQ q → HybReach2 ℓ w Pt (k + 1) s →
-      K.ok (fun ρ => ρ = .cons s (.cons ((fsaeadRatchetCodec ℓ Pt).qenc t) .nil)) RL.handlePost (fun _ v => v.1 = .inl none) (fsOtherXMax ℓ n q) :=
-    fun _ t s _ _ _ => by rw [hPh.2.2.2.2.1]; exact hybHandlePostC_ok (n := n) (q := q) idOf K sampL queryM t s
-  obtain ⟨XP, hSum, hLe⟩ := hybHandlePreC_compXBSum idOf K sampL queryM hWin hPtF hℓ hq32 hW
-    (prgSampOps hw0) (prgQueryOps hw0) (m / 2) 0 (isLookaheadHop m) hm60 (by decide)
-    (fun ia => Comp.sample (O := HOps0 C ℓ encT idOf) (I := I_prg) (Sum.inl (Sum.inr ()) : (Empty ⊕ Unit) ⊕ UniformSamplerTag Bool) ia)
-    none none (fun ia hno P hia => coinSampleIdeal_sum idOf hw0 hWin hPtF hℓ hW ia hno P hia)
-    (fun _ h => nomatch h) (fun _ h => nomatch h)
-  exact fs2StepRuntime_of_phases hWin hℓ hW K.hfin hrc_fit RL.init RL.handlePre RL.chDone RL.resume RL.handlePost RL.finish hOps hInitOK hPreOK
-    (fun s b => by rw [hPh.2.2.1]; exact hybChDoneC_ok (n := n) (q := q) idOf K sampL queryM s b) hResOK hPostOK
-    (fun s b y => by rw [hPh.2.2.2.2.2]; exact hFinOK s b y) ⟨XP, by rw [hPh.2.1]; exact hSum, hLe⟩
-    (hyb_reachOK2QYT K hWin hℓ hW hrc_fit RL.init RL.handlePre RL.chDone RL.resume RL.handlePost RL.finish _ hInitOK hPreOK hResOK hPostOK)
-
-private theorem adv2_step_runtime_of_prog {Pt : Type} [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt]
-    [Zero Pt] [SampleableType Pt] {ℓ w n qep q : ℕ}
-    (hWin : RAMWordWindow w) (hPtF : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
-    (C : Crypto) (idA idB : IdentityKey) (encT : Pt → PublicKey)
-    (hℓ : ℓ < 10 ^ 6) (hq32 : 2 * (q + 1) + 25002 < 2 ^ 32)
-    (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n) (la : Bool)
-    (pFin : Comp (HOps0 C ℓ encT (idsOf idA idB))
-      (Iface.withSamp (otccaIface (S := HSig0 Pt ℓ) (.prod .nat (.base .ad)) (.base .msg) (.base .ct)
-        (lIdeal C clampedProtoSignalCodec ℓ encT) 1)
-        (unifSamplers (S := HSig0 Pt ℓ) fsStateSampleSort (fun _ => 1))) [stTy, .bool, .unit] .bool)
-    (hFinOK : ∀ (s : (HybStT ℓ Pt).denote) (b : Bool) (y : Unit),
-      hybCompOK (idsOf idA idB) (slotLiftKit ℓ Pt C encT w (pos_of_ramWordWindow hWin) n)
-        (slotSampL (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT) (n := n) (pos_of_ramWordWindow hWin))
-        (slotQueryM (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT) (n := n) (pos_of_ramWordWindow hWin))
-        (fun ρ : Env (mapPureCtx (S₁ := HSig0 Pt ℓ) (hybBaseTy (Pt := Pt) (ℓ := ℓ)) [stTy, .bool, .unit]) =>
-          ρ = .cons s (.cons b (.cons y .nil))) pFin (fun _ _ => True) (fsOtherXMax ℓ n q))
-    (rInit : Comp (atomicFsOps ℓ Pt C encT) (slotOtccaTargetIface ℓ Pt) [.unit] (.prod .unit (HybStT ℓ Pt)))
-    (rPre : Comp (atomicFsOps ℓ Pt C encT) (slotOtccaTargetIface ℓ Pt) [HybStT ℓ Pt, (fsaeadRatchetCodec ℓ Pt).Q]
-      (.sum (.prod (fsaeadRatchetCodec ℓ Pt).R (HybStT ℓ Pt)) (.prod .unit (.prod .unit (HybStT ℓ Pt)))))
-    (rCD : Comp (atomicFsOps ℓ Pt C encT) (slotOtccaTargetIface ℓ Pt) [HybStT ℓ Pt, .bool] .unit)
-    (rRes : Comp (atomicFsOps ℓ Pt C encT) (slotOtccaTargetIface ℓ Pt) [HybStT ℓ Pt, .unit, .unit] (.prod (fsaeadRatchetCodec ℓ Pt).R (HybStT ℓ Pt)))
-    (rPost : Comp (atomicFsOps ℓ Pt C encT) (slotOtccaTargetIface ℓ Pt) [HybStT ℓ Pt, (fsaeadRatchetCodec ℓ Pt).Q] (.prod (fsaeadRatchetCodec ℓ Pt).R (HybStT ℓ Pt)))
-    (rFin : Comp (atomicFsOps ℓ Pt C encT) (slotOtccaTargetIface ℓ Pt) [HybStT ℓ Pt, .bool, .unit] .bool)
-    (hr_eq :
-      let N := if la then fsQ q + (maxForwardJumps + 1) else fsQ q
-      let P0 := multiRedProg (lAeadR C clampedProtoSignalCodec ℓ encT (idsOf idA idB)) (lChainPRG C.F) 1 1
-        (lIdeal C clampedProtoSignalCodec ℓ encT) 1 (fsQ q) maxForwardJumps N la
-      let R_src := compilePureTwoStageRed (fsaeadRatchetCodec ℓ Pt) (multiMacroBundle (Pt := Pt) C ℓ encT (idsOf idA idB)) { P0 with finish := pFin }
-      rInit = R_src.init ∧ rPre = R_src.handlePre ∧ rCD = R_src.chDone ∧ rRes = R_src.resume ∧ rPost = R_src.handlePost ∧ rFin = R_src.finish)
-    (hOps :
-      let R_atom : TwoStageCostedReduction (atomicFsOps ℓ Pt C encT) (slotOtccaTargetIface ℓ Pt) (FsPubG Pt ℓ)
-        (fsaeadRatchetCodec ℓ Pt) .unit .unit .bool .unit .unit .bool := ⟨HybStT ℓ Pt, .unit, rInit, rPre, rCD, rRes, rPost, rFin⟩
-      Red2Ops (fsOpB (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT))
-        (fsLiftRest2 ℓ Pt C encT (SlotG Pt ℓ) (slotOtccaTargetIfaceR ℓ Pt w (pos_of_ramWordWindow hWin))
-          (reSampR2 (fsSampFn ℓ Pt w (pos_of_ramWordWindow hWin)) R_atom))) :
-    let hw0 := pos_of_ramWordWindow hWin
-    let R_atom : TwoStageCostedReduction (atomicFsOps ℓ Pt C encT) (slotOtccaTargetIface ℓ Pt) (FsPubG Pt ℓ)
-      (fsaeadRatchetCodec ℓ Pt) .unit .unit .bool .unit .unit .bool := ⟨HybStT ℓ Pt, .unit, rInit, rPre, rCD, rRes, rPost, rFin⟩
-    let A := fsSlotPadA ℓ Pt C encT w hw0 n
-    let EC : ExtCodeC (atomicFsOps ℓ Pt C encT) (fsPadIface ℓ Pt C encT (SlotG Pt ℓ) (slotOtccaTargetIfaceR ℓ Pt w hw0)) :=
-      asmExtCodeC (fsAdvSampCode ℓ Pt C encT (SlotG Pt ℓ) w hw0) (slotOtccaQC ℓ Pt C encT w hw0 n) concreteCompMapCfmCode
-    Fs2StepRuntime w n q A EC () (fsLiftRest2 ℓ Pt C encT (SlotG Pt ℓ) (slotOtccaTargetIfaceR ℓ Pt w hw0) (reSampR2 (fsSampFn ℓ Pt w hw0) R_atom)) := by
-  intro hw0 R_atom A EC
-  obtain ⟨hI, hP, hC, hR, hO, hF, hXP, hReach⟩ :=
-    adv2_phases_ok (qep := qep) hWin hPtF C idA idB encT hℓ hq32 hW la pFin hFinOK rInit rPre rCD rRes rPost rFin hr_eq
-  exact fs2StepRuntime_of_phases hWin hℓ hW (@gsuppFiniteAll_fsSlotPadA ℓ w n Pt _ ⟨0⟩ _ C encT hw0) (show ValFitsW w (aEnc ℓ Pt) .unit () from trivial) _ _ _ _ _ _ hOps hI hP hC hR hO hF hXP hReach
-
-/-- **Pure runtime projection (`Fs2StepRuntime`) for `prgRedZero` (`#35`)**. -/
-public theorem prgRedZero_step_runtime {Pt : Type} [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt]
-    [Zero Pt] [SampleableType Pt] {ℓ w n qep q : ℕ} (hWin : RAMWordWindow w)
-    (hPtF : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
-    (C : Crypto) (idA idB : IdentityKey) (encT : Pt → PublicKey)
-    (hℓ : ℓ < 10 ^ 6) (hq32 : 2 * (q + 1) + 25002 < 2 ^ 32)
-    (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
-    (m : ℕ) (hm : m ≤ 2 * (fsQ q + maxForwardJumps + 1)) (rc : BitVec 256 × BitVec 256) :
-    let hw0 := pos_of_ramWordWindow hWin
-    let R0 := fsCostedRedsInst (Pt := Pt) C protoSignalCodec ℓ encT (idsOf idA idB) (fsQ q)
-    let cd := fsCompileCodeInst ℓ Pt C idA idB encT w hw0 n q
-    Fs2StepRuntime w n q (fsCoinPadA ℓ Pt C encT w hw0 n) (cd.prgRedZero m).EC rc
-      (fsLiftCoin2R ℓ Pt C encT w hw0 (reSampR2 (fsSampFn ℓ Pt w hw0) (R0.prgRedZero m))) := by
-  intro hw0 R0 cd
-  have hOps := prgRedZeroR_ops (ℓ := ℓ) (Pt := Pt) C encT (idsOf idA idB) hw0 (fsQ q) m
-  have hR0 : R0.prgRedZero m = fsPrgRedZeroAtomic (Pt := Pt) C ℓ encT (idsOf idA idB) (fsQ q) m :=
-    guardTwoStageRed_pos ⟨hℓ, hm⟩ _ _ _ _ _
-  change Fs2StepRuntime w n q (fsCoinPadA ℓ Pt C encT w hw0 n)
-    (asmExtCodeC (fsCoinSampCode ℓ Pt C encT w hw0) (fsCoinQC ℓ Pt C encT w hw0 n)
-      concreteCompMapCfmCode) rc
-    (fsLiftCoin2R ℓ Pt C encT w hw0 (reSampR2 (fsSampFn ℓ Pt w hw0) (R0.prgRedZero m)))
-  rw [hR0] at hOps ⊢
-  exact coin2_step_runtime_of_prog (qep := qep) hWin hPtF C idA idB encT hℓ hq32 hW hm _
-    (fun s b y => hybFinishC_ok (idsOf idA idB) _ _ _ (isLookaheadHop m) s b y)
-    _ _ _ _ _ _ ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ hOps rc
-
-/-- **Pure runtime projection (`Fs2StepRuntime`) for `prgRedAuth` (`#36`)**. -/
-public theorem prgRedAuth_step_runtime {Pt : Type} [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt]
-    [Zero Pt] [SampleableType Pt] {ℓ w n qep q : ℕ} (hWin : RAMWordWindow w)
-    (hPtF : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
-    (C : Crypto) (idA idB : IdentityKey) (encT : Pt → PublicKey)
-    (hℓ : ℓ < 10 ^ 6) (hq32 : 2 * (q + 1) + 25002 < 2 ^ 32)
-    (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
-    (m : ℕ) (hm : m ≤ 2 * (fsQ q + maxForwardJumps + 1)) (rc : BitVec 256 × BitVec 256) :
-    let hw0 := pos_of_ramWordWindow hWin
-    let R0 := fsCostedRedsInst (Pt := Pt) C protoSignalCodec ℓ encT (idsOf idA idB) (fsQ q)
-    let cd := fsCompileCodeInst ℓ Pt C idA idB encT w hw0 n q
-    Fs2StepRuntime w n q (fsCoinPadA ℓ Pt C encT w hw0 n) (cd.prgRedAuth m).EC rc
-      (fsLiftCoin2R ℓ Pt C encT w hw0 (reSampR2 (fsSampFn ℓ Pt w hw0) (R0.prgRedAuth m))) := by
-  intro hw0 R0 cd
-  have hOps := prgRedAuthR_ops (ℓ := ℓ) (Pt := Pt) C encT (idsOf idA idB) hw0 (fsQ q) m
-  have hR0 : R0.prgRedAuth m = fsPrgRedAuthAtomic (Pt := Pt) C ℓ encT (idsOf idA idB) (fsQ q) m :=
-    guardTwoStageRed_pos ⟨hℓ, hm⟩ _ _ _ _ _
-  change Fs2StepRuntime w n q (fsCoinPadA ℓ Pt C encT w hw0 n)
-    (asmExtCodeC (fsCoinSampCode ℓ Pt C encT w hw0) (fsCoinQC ℓ Pt C encT w hw0 n)
-      concreteCompMapCfmCode) rc
-    (fsLiftCoin2R ℓ Pt C encT w hw0 (reSampR2 (fsSampFn ℓ Pt w hw0) (R0.prgRedAuth m)))
-  rw [hR0] at hOps ⊢
-  exact coin2_step_runtime_of_prog (qep := qep) hWin hPtF C idA idB encT hℓ hq32 hW hm _
-    (fun s b y => hybFinishAuthC_ok (idsOf idA idB) _ _ _ s b y)
-    _ _ _ _ _ _ ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ hOps rc
-
-/-- **Pure runtime projection (`Fs2StepRuntime`) for `multiRed` (`#37`)**. -/
-public theorem multiRed_step_runtime {Pt : Type} [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt]
-    [Zero Pt] [SampleableType Pt] {ℓ w n qep q : ℕ} (hWin : RAMWordWindow w)
-    (hPtF : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
-    (C : Crypto) (idA idB : IdentityKey) (encT : Pt → PublicKey)
-    (hℓ : ℓ < 10 ^ 6) (hq32 : 2 * (q + 1) + 25002 < 2 ^ 32)
-    (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n) (la : Bool) :
-    let hw0 := pos_of_ramWordWindow hWin
-    let R0 := fsCostedRedsInst (Pt := Pt) C protoSignalCodec ℓ encT (idsOf idA idB) (fsQ q)
-    let cd := fsCompileCodeInst ℓ Pt C idA idB encT w hw0 n q
-    Fs2StepRuntime w n q (fsSlotPadA ℓ Pt C encT w hw0 n) (cd.multiRed la).EC ()
-      (fsLiftRest2 ℓ Pt C encT (SlotG Pt ℓ) (slotOtccaTargetIfaceR ℓ Pt w hw0)
-        (reSampR2 (fsSampFn ℓ Pt w hw0) (R0.multiRed la))) := by
-  intro hw0 R0 cd
-  have hOps := multiRedR_ops (ℓ := ℓ) (Pt := Pt) C encT (idsOf idA idB) hw0 (fsQ q) la
-  have hR0 : R0.multiRed la = fsMultiRedAtomic (Pt := Pt) C ℓ encT (idsOf idA idB) (fsQ q) la :=
-    guardTwoStageRed_pos hℓ _ _ _ _ _
-  change Fs2StepRuntime w n q (fsSlotPadA ℓ Pt C encT w hw0 n)
-    (asmExtCodeC (fsAdvSampCode ℓ Pt C encT (SlotG Pt ℓ) w hw0)
-      (slotOtccaQC ℓ Pt C encT w hw0 n) concreteCompMapCfmCode) ()
-    (fsLiftRest2 ℓ Pt C encT (SlotG Pt ℓ) (slotOtccaTargetIfaceR ℓ Pt w hw0)
-      (reSampR2 (fsSampFn ℓ Pt w hw0) (R0.multiRed la)))
-  rw [hR0] at hOps ⊢
-  exact adv2_step_runtime_of_prog (qep := qep) hWin hPtF C idA idB encT hℓ hq32 hW la _
-    (fun s b y => hybFinishC_ok (idsOf idA idB) _ _ _ la s b y)
-    _ _ _ _ _ _ ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ hOps
-
-/-- **Pure runtime projection (`Fs2StepRuntime`) for `multiRedAuth` (`#38`)**. -/
-public theorem multiRedAuth_step_runtime {Pt : Type} [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt]
-    [Zero Pt] [SampleableType Pt] {ℓ w n qep q : ℕ} (hWin : RAMWordWindow w)
-    (hPtF : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
-    (C : Crypto) (idA idB : IdentityKey) (encT : Pt → PublicKey)
-    (hℓ : ℓ < 10 ^ 6) (hq32 : 2 * (q + 1) + 25002 < 2 ^ 32)
-    (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n) (la : Bool) :
-    let hw0 := pos_of_ramWordWindow hWin
-    let R0 := fsCostedRedsInst (Pt := Pt) C protoSignalCodec ℓ encT (idsOf idA idB) (fsQ q)
-    let cd := fsCompileCodeInst ℓ Pt C idA idB encT w hw0 n q
-    Fs2StepRuntime w n q (fsSlotPadA ℓ Pt C encT w hw0 n) (cd.multiRedAuth la).EC ()
-      (fsLiftRest2 ℓ Pt C encT (SlotG Pt ℓ) (slotOtccaTargetIfaceR ℓ Pt w hw0)
-        (reSampR2 (fsSampFn ℓ Pt w hw0) (R0.multiRedAuth la))) := by
-  intro hw0 R0 cd
-  have hOps := multiRedAuthR_ops (ℓ := ℓ) (Pt := Pt) C encT (idsOf idA idB) hw0 (fsQ q) la
-  have hR0 : R0.multiRedAuth la =
-      fsMultiRedAuthAtomic (Pt := Pt) C ℓ encT (idsOf idA idB) (fsQ q) la :=
-    guardTwoStageRed_pos hℓ _ _ _ _ _
-  change Fs2StepRuntime w n q (fsSlotPadA ℓ Pt C encT w hw0 n)
-    (asmExtCodeC (fsAdvSampCode ℓ Pt C encT (SlotG Pt ℓ) w hw0)
-      (slotOtccaQC ℓ Pt C encT w hw0 n) concreteCompMapCfmCode) ()
-    (fsLiftRest2 ℓ Pt C encT (SlotG Pt ℓ) (slotOtccaTargetIfaceR ℓ Pt w hw0)
-      (reSampR2 (fsSampFn ℓ Pt w hw0) (R0.multiRedAuth la)))
-  rw [hR0] at hOps ⊢
-  exact adv2_step_runtime_of_prog (qep := qep) hWin hPtF C idA idB encT hℓ hq32 hW la _
-    (fun s b y => hybFinishAuthC_ok (idsOf idA idB) _ _ _ s b y)
-    _ _ _ _ _ _ ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ hOps
-
-
 end Sim2Instances
-
-/-! ## 5. Zero-Strengthening `FsSimResidual → FsCongrResidual` Bridge (`#39 SESS-FS-10`) & `FsSlice` -/
-
-
-/-- Remaining 4 one-stage `C6B` simulation fields (`SESS-FS-2..5`), after `#30` (`pubRed`) and
-`#35–#39` (`prgRedZero`, `prgRedAuth`, `multiRed`, `multiRedAuth`, `congr_fs`) are all discharged. -/
-structure FsSim1Stage4RW {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt]
-    [Zero Pt] [SampleableType Pt] {idOf : Party → IdentityKey} (P : SessPrimArgs ℓ Pt)
-    (WF : WFits Pt ℓ) (w : ℕ) (hw : 0 < w) (qR : ℕ) (cd : FsCompileCodeR ℓ Pt P.C P.encT w hw)
-    (K_slot : SlotAdv Pt ℓ → Prop) : Prop where
-  slotSaltRed : ∀ j < fsSlotCount qR,
-    FsInstAdv1SimRW P WF.slot (slotOtccaWireSurjR ℓ Pt w hw)
-      (gameOf (SlotG Pt ℓ)) K_slot w qR (cd.slotSaltRed (slotToHybridHopIndex qR j))
-      (reSampR (fsSampFn ℓ Pt w hw)
-        ((fsCostedRedsInst (Pt := Pt) P.C protoSignalCodec ℓ P.encT idOf qR).slotSaltRed
-          (slotToHybridHopIndex qR j)))
-  lSaltRed : FsInstAdv1SimRW P (fun _ _ => True) (saltPrfWireSurjR ℓ Pt w hw)
-    (gameOf (SlotG Pt ℓ)) K_slot w qR cd.lSaltRed
-    (reSampR (fsSampFn ℓ Pt w hw)
-      (fsCostedRedsInst (Pt := Pt) P.C protoSignalCodec ℓ P.encT idOf qR).lSaltRed)
-  slotWireRed : ∀ j < fsSlotCount qR,
-    FsInstAdv1SimRW P WF.slot (slotOtccaWireSurjR ℓ Pt w hw)
-      (gameOf (SlotG Pt ℓ)) K_slot w qR (cd.slotWireRed (slotToHybridHopIndex qR j))
-      (reSampR (fsSampFn ℓ Pt w hw)
-        ((fsCostedRedsInst (Pt := Pt) P.C protoSignalCodec ℓ P.encT idOf qR).slotWireRed
-          (slotToHybridHopIndex qR j)))
-  lWireRed : FsInstAdv1SimRW P WF.wire (wireOtccaSurjR ℓ Pt w hw)
-    (gameOf (SlotG Pt ℓ)) K_slot w qR cd.lWireRed
-    (reSampR (fsSampFn ℓ Pt w hw)
-      (fsCostedRedsInst (Pt := Pt) P.C protoSignalCodec ℓ P.encT idOf qR).lWireRed)
-
-
-/-! ## 6. Concrete Non-Vacuity Witnesses (Regime A `w = 64` & Regime B `w = 192, n = 2 ^ 130`) -/
 
 end Computational.Proofs.WordRAM.Session.FsSim2Inst

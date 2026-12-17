@@ -1,14 +1,63 @@
 # `arm64-decompile`
 
-Deterministic AArch64-to-`LowIR` decompiler for **ProofLib V2** (`ProofLib.VDec.V2` + `ProofLib.ABI.V2` + `ProofLib.IPM`) and `ProofLib.VDec`.
+Deterministic AArch64 decompiler supporting **ProofLib V2 (ARM64 production default through V5 Iter-2)** (`--v2` / `v2 = true`, `ProofLib.VDec.V2` + `ProofLib.ABI.V2` + `ProofLib.IPM`) and **`--v4-atom-bridge` / `v4_atom_bridge = true` Cert 1+2 emission** for **ProofLib V5 (default forward-looking IR)** (and legacy V4 maintenance, backed by [`tools/vdec`](../vdec/README.md)).
 
-Reads an extracted `AtomSep.ObjLink` `*Atoms.lean` (+ companion `.bin`) file, automatically infers module paths, GPR + FP/SIMD (`v0..v7`) ABI signatures, callee/indirect call arities, cold/panic blocks, and stack-frame layout (using DWARF/`.elf`/`.o`/`.a`/`*Index.json` plus static inter-procedural and dataflow analysis), lifts functions into `VDec.IR.IRFn`, and emits standalone Lean 4 `*Decomp.lean` modules with kernel-checked `decide +kernel` translation certificates.
+Reads an extracted `AtomSep.ObjLink` `*Atoms.lean` (+ companion `.bin`) file, automatically infers module paths, GPR + FP/SIMD (`v0..v7`) ABI signatures, callee/indirect call arities, cold/panic blocks, and stack-frame layout (using DWARF/`.elf`/`.o`/`.a`/`*Index.json` plus static inter-procedural and dataflow analysis), lifts functions into kernel-checked Lean 4 certificates (`*Decomp.lean` for V2 or `*V4.lean` for ProofLib V5 / legacy V4).
 
-**ProofLib V2 guides:** [`ProofLib/VDec/V2/README.md`](../../ProofLib/VDec/V2/README.md) · [`ProofLib/VDec/V2/COOKBOOK.md`](../../ProofLib/VDec/V2/COOKBOOK.md) · [`ProofLib/VDec/V2/AGENT_MEMORY.md`](../../ProofLib/VDec/V2/AGENT_MEMORY.md)
+- **ProofLib V2 guides (ARM64 production default through V5 Iter-2):** [`ProofLib/VDec/V2/README.md`](../../ProofLib/VDec/V2/README.md) · [`ProofLib/VDec/V2/COOKBOOK.md`](../../ProofLib/VDec/V2/COOKBOOK.md) · `ProofLib/VDec/V2/AGENT_MEMORY.md`
+- **ProofLib V5 guide (default forward-looking IR — Tier 0 `MidProg` + Tier 1 `Mem2Reg`/`BufReaches`):** [`ProofLib/Arm64/V5/COOKBOOK.md`](../../ProofLib/Arm64/V5/COOKBOOK.md) · [`tools/vdec/README.md`](../vdec/README.md)
+- **ProofLib V4 guides (Shallow V4 deprecated — legacy maintenance only):** `ProofLib/Arm64/V4/AGENT_MEMORY.md` · [`ProofLib/Arm64/V4/COOKBOOK.md`](../../ProofLib/Arm64/V4/COOKBOOK.md) · [`ProofLib/Arm64/V4/README.md`](../../ProofLib/Arm64/V4/README.md)
 
 ---
 
-## ProofLib V2 Quickstart (Recommended Default)
+## ProofLib V5 / V4 Cert Emission Quickstart (`v4_atom_bridge = true`)
+
+> [!NOTE]
+> **Choosing between V2, V5, and V4:** Use **ProofLib V2** (`v2 = true`, below) as the **ARM64 production default** through V5 Iter-2. Use **`v4_atom_bridge = true`** with **ProofLib V5** Tier 0 (`MidProg`) + Tier 1 (`Mem2Reg` + `BufReaches`) ([`ProofLib/Arm64/V5/COOKBOOK.md`](../../ProofLib/Arm64/V5/COOKBOOK.md)) for new `.erased` IR proofs (scalar FP raw islands, scalar loops, NEON SIMD; planned target scope includes x86-64 and `.traced` CT). For current `.traced` CT proofs today, use [`ProofLib/Effects/README.md`](../../ProofLib/Effects/README.md) or [`ProofLib/Arm64/V4/Arm64CtBridge.lean`](../../ProofLib/Arm64/V4/Arm64CtBridge.lean). **Shallow V4** is deprecated (legacy maintenance only).
+
+Use **`--v4-atom-bridge`** (or **`v4_atom_bridge = true`** in `Proofs/Build/decompile.toml`) to emit placement-generic `ProofLib.Arm64.V4.Arm64AtomBridge` Cert 1+2 Lean 4.35 `module`s directly into `Generated/` (gitignored, `0` committed cert LOC, `0` `Arm64AtomSynth` wrappers):
+
+```toml
+# CaseStudies/<Campaign>/Proofs/Build/decompile.toml
+base_dir = "../.."
+atoms = "Generated/WidgetAtoms.lean"
+out_dir = "Generated"
+v4_atom_bridge = true
+v4_no_tpidr = true       # emit `checkAtomNoTpidr` + `*_lowerSoundNoTpidr[With]` (TLS-free atoms)
+v4_emit_with = true      # emit `*_lowerSound[NoTpidr]With` (`FrameChunksAbLayout` + symbolic callee stacks)
+
+[[fn]]
+atom = "widget_process"
+fn_name = "widgetProcess"
+args = ["x0", "x1"]
+ret = ["x0"]
+v4_callee_stacks = ["helper:32"]
+v4_dead_offsets = [0x40]
+shards = 2               # recommended for 150+ insn atoms (`Meta.lean` + private `Shard*.lean` + `Top.lean`)
+out = "WidgetProcessV4.lean"
+```
+
+Direct single-function CLI:
+
+```bash
+./tools/target/release/arm64-decompile --v4-atom-bridge \
+  --v4-no-tpidr --v4-emit-with \
+  --atoms CaseStudies/<Campaign>/Generated/WidgetAtoms.lean \
+  --atom widget_process \
+  --args x0,x1 --ret x0 \
+  --v4-callee-stack helper:32 \
+  --v4-dead-offset 0x40 \
+  --shards 2 \
+  --out CaseStudies/<Campaign>/Generated/WidgetProcessV4.lean
+```
+
+**V4 TOML & CLI options:**
+- `v4 = true` / `--v4` (core V4 `V4Fn` + Cert 1+2), **`v4_atom_bridge = true` / `--v4-atom-bridge`** (recommended: direct `Arm64AtomBridge` `*_lowerSound*` emission), `v4_no_tpidr = true` / `--v4-no-tpidr`, `v4_emit_with = true` / `--v4-emit-with`, `v4_l2 = true|false` / `--v4-no-l2`, `v4_callee_stacks = ["sym:bytes", ...]` / `--v4-callee-stack`, `v4_max_callee_stack`, `v4_dead_offsets = [0x...]` / `--v4-dead-offset`, `v4_leak_model`, `shards = N` / `--shards N`, `v4_max_block_insns` / `--v4-max-block-insns` (defaults to `64` under `v4_atom_bridge`, `0` = explicit opt-out), `--v4-wf-from-shards`, and `--v4-census`.
+- Import the generated `*V4.lean` (always emitted into `.gitignore`d `Generated/`, never committed in `Proofs/`) **privately** inside your `module` (`import CaseStudies.<Campaign>.Generated.WidgetProcessV4`) and prove with **ProofLib V5** Tier 0 (`MidProg`) + Tier 1 (`Mem2Reg` + `BufReaches`) ([`ProofLib/Arm64/V5/COOKBOOK.md`](../../ProofLib/Arm64/V5/COOKBOOK.md)); legacy V4 maintenance recipes live in [`ProofLib/Arm64/V4/COOKBOOK.md`](../../ProofLib/Arm64/V4/COOKBOOK.md#recipe-1-legacy-shallow-codeatom-proof-origins--callsummary--worldstate).
+
+---
+
+## ProofLib V2 Quickstart (`v2 = true`)
 
 ### 1. Discover & Inspect Atoms (Read-Only, Zero Files Written)
 
@@ -86,7 +135,7 @@ import CaseStudies.<Campaign>.Generated.WidgetProcessDecomp
 ## TOML Schema (`decompile.toml`)
 
 - **Top-level defaults** (inherited by every `[[fn]]` entry unless overridden):
-  - Paths & mode: `base_dir` (default `"."`, relative to the TOML file's directory), `out_dir` (default `"Generated"`), `atoms`, `mode` (`"fn"` | `"leaf"`), `atom_import`, `dwarf`, `no_dwarf`, `extra_imports`, `open`, `max_block_insns`, `noreturn_syms`.
+  - Paths & mode: `base_dir` (default `"."`, relative to the TOML file's directory), `out_dir` (default `"Generated"`), `atoms`, `mode` (`"fn"`), `atom_import`, `dwarf`, `no_dwarf`, `extra_imports`, `open`, `max_block_insns`, `noreturn_syms`.
   - **V2 & skeleton controls**: **`v2`** (default `false`; when `true`, defaults `emit_pure`/`emit_monadic`/`emit_high` to `false` and makes `emit_skeleton` & `split_arms` emit ProofLib V2 proofs), **`emit_skeleton`**, **`skeleton_out`** (relative to `out_dir`).
   - V1 extraction & lens controls: `emit_pure` (omit = auto or `false` when `v2 = true`, `true` = require, `false` = disable), `emit_monadic`, `emit_high`, `typed_calls`, `emit_lenses`, `shared_lenses`, `shared_lenses_namespace`, `layout_json`, `struct_specs`.
   - Scaling: `shards`, `split_arms` (`true` = `<Stem>Arms` next to `out`, `false` = off, or path relative to `out_dir`), `max_arms` (default `8`).
@@ -118,7 +167,7 @@ With `--v2` (and default `--mode fn`), `arm64-decompile` prints a compact infere
 
 - **Discovery & planning**: `--list` (summary table of atoms/configs), `--inspect` (single-atom or filtered-config diagnostics + ready-to-paste `v2 = true` stanza), `--plan [--roots ...] [--emit-toml <path>]` (whole-crate SCC call-graph planner), `--census`.
 - **V2 & skeleton controls**: `--v2`, `--emit-skeleton`, `--skeleton-out <path>`, `--split-arms <DIR> [--max-arms N]`, `--bv-oracle`, `--synth-invariants`.
-- **Modes & DWARF**: `--mode fn` (default) or `--mode leaf`, `--dwarf <path>` (repeatable; `.elf`/`.o`/`.a`/`*Index.json`), `--no-dwarf`, `--oracle <path>`.
+- **Modes & DWARF**: `--mode fn` (default), `--dwarf <path>` (repeatable; `.elf`/`.o`/`.a`/`*Index.json`), `--no-dwarf`, `--oracle <path>`.
 - **ABI & CFG overrides**: `--args x0,d0` (`--args ""` for 0 args), `--ret x0` / `--ret d0` / `--ret x0,x1` (`--ret ""` for void), `--call-sig name:a:r[:va:vr][:sret|:nosret]` / `atom:id_expr:a:r...`, `--indirect-sig <off>:a:r[:sret|:nosret]` / `default:a:r` / `tail:<off>:a` / `tail-default:a`, `--unreachable-block <idx,...>`, `--noreturn-sym <sym>`, `--allocas off:sz,...`, `--max-callee-stack <N>`, `--entry-offset <off>`.
 - **Output & V1 extraction controls**: `--fn-name <id>`, `--atom-import <Mod>`, `--namespace <Ns>`, `--extra-import <Mod>`, `--open <Ns>`, `--emit-pure`, `--no-pure`, `--emit-monadic`, `--emit-high`, `--typed-calls`, `--emit-lenses`, `--emit-shared-lenses`, `--shards <N>`, `-q` / `--quiet`.
 
@@ -126,13 +175,11 @@ With `--v2` (and default `--mode fn`), `arm64-decompile` prints a compact infere
 
 ## High-IR & Lens/Codec Passes (V1 Extraction)
 
-When `--emit-high` or `--emit-lenses` / `--emit-shared-lenses` is enabled (typically for V1 `VDec.Extract` or `--prove-equiv` cross-opt transfer), `arm64-decompile` runs five deterministic passes paired with `ProofLib/VDec/High/` (auto-importing only referenced Lean modules):
+When `--emit-high` or `--emit-lenses` / `--emit-shared-lenses` is enabled (typically for V1 `VDec.Extract` or `--prove-equiv` cross-opt transfer), `arm64-decompile` runs deterministic passes paired with `ProofLib/VDec/High/` (auto-importing only referenced Lean modules):
 
 - **Expression & guard normalization (`src/norm.rs` → `ProofLib.VDec.High.Norm`)**: Fixpoint normalizer over High-IR expressions and branch guards discharged in Lean via `vdec_norm`.
-- **Static `.rodata` inlining (`src/rodata_inline.rs` → `ProofLib.VDec.High.Rodata`)**: Inlines relocation-free scalar constants and contiguous indexed lookup tables into `roTableLookup{8,16,32,64}` and `RodataTablesOk`.
-- **Counted `Nat`-loop lifting (`src/nat_loops.rs` → `ProofLib.VDec.High.NatLoops`)**: Lowers counted SSA natural loops into `forRange` / `valForLoop` / `valFind` with `whileFuel_eq_forRange_{nat,affine}` bridge lemmas.
 - **Contiguous & SIMD store coalescing (`src/coalesce.rs` → `ProofLib.VDec.High.StoreCoalesce`)**: Coalesces scalar/SIMD store runs into ascending byte payloads or 8-byte word-patch windows (`writeRWRegions_coalesce_*`).
-- **DWARF5 enum/niche & `[T; N]` array recovery (`src/dwarf_enum.rs` → `ProofLib.VDec.High.EnumLens`)**: Recovers DWARF5 enums, niche ADTs, and fixed `[T; N]` arrays into `CEnumCodec` / `SingleWordNicheCodec` / `ArrayFieldLens` declarations.
+- **Struct layouts & scalar field lenses (`src/lens_emit.rs` → `ProofLib.VDec.High.Lens`)**: Emits Lean `structure`s, `FieldLens`es, `O(F)` sorted `StructSchema`s, and `StructCodec`s from DWARF or CLI struct specifications.
 
 ## Build & Test
 

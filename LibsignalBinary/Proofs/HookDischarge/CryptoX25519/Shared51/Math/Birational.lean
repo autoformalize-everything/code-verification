@@ -11,6 +11,7 @@ module
 
 public import LibsignalBinary.Proofs.HookDischarge.CryptoX25519.X25519Ref -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.HookDischarge.CryptoX25519.Shared51.Math.PointCodec -- proof-setup: allow-public-import
+public import LibsignalBinary.UntrustedSpecs.Crypto.X25519Defs
 import LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.Math.Birational
 
 /-!
@@ -84,16 +85,11 @@ private theorem lowOrderUs_eq :
 
 /-! ## 1. Montgomery Curve Definitions & Certified $\mathbb{F}_p$ Ground Facts -/
 
-/-- Montgomery Curve25519 right-hand side $u^3 + 486662 u^2 + u \bmod p$. -/
-@[expose] def montRHS (u : Nat) : Nat :=
-  fpAdd (fpAdd (fpMul (fpSq u) u) (fpMul 486662 (fpSq u))) u
+export LibsignalBinary.UntrustedSpecs.Crypto.X25519 (montRHS edToMontU)
+
 /-- Quadratic factor $u^2 + 486662 u + 1 \bmod p$ of `montRHS u = u (u^2 + 486662 u + 1)`. -/
 @[expose] def montQuad (u : Nat) : Nat :=
   fpAdd (fpAdd (fpSq u) (fpMul 486662 u)) 1
-/-- Birational map $u = (1 + y) \cdot (1 - y)^{-1} \bmod p$ from twisted Edwards to Montgomery
-    (maps `edZero = (0, 1)` to `0` since `fpInv 0 = 0`). -/
-@[expose] def edToMontU (P : EdPoint) : Nat :=
-  fpMul (fpAdd 1 P.y) (fpInv (fpSub 1 P.y))
 /-- Canonical even square root $\zeta \in \mathbb{F}_p$ of $-486664 \bmod p$
     ($\zeta^2 \equiv -486664 \pmod{p_{25519}}$). -/
 @[expose] def montSqrtMinusAPlus2 : Nat :=

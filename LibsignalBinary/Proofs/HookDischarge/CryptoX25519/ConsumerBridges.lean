@@ -11,6 +11,7 @@ module
 
 public import LibsignalBinary.Proofs.HookDischarge.CryptoX25519.X25519Ref -- proof-setup: allow-public-import
 public import LibsignalBinary.Specifications.SignalPqxdh.Model -- proof-setup: allow-public-import
+public import LibsignalBinary.UntrustedSpecs.Crypto.X25519Defs
 import LibsignalBinary.Proofs.HookDischarge.CryptoX25519.Shared51.Math.Field
 import LibsignalBinary.Proofs.HookDischarge.CryptoX25519.Shared51.Math.PointCodec
 import LibsignalBinary.Proofs.HookDischarge.CryptoX25519.Shared51.Math.Edwards
@@ -249,8 +250,7 @@ theorem x25519_congr_of_decodeU255_mod_eq (s : List (BitVec 8)) {p1 p2 : List (B
 
 /-! ### 4. Low-Order / All-Zero Shared-Secret Characterization & Non-Degeneracy -/
 
-@[expose] def isLowOrderX25519 (bs : List (BitVec 8)) : Bool :=
-  bs.length == 32 && lowOrderUs.contains (decodeU255 bs % p25519)
+export LibsignalBinary.UntrustedSpecs.Crypto.X25519 (isLowOrderX25519)
 
 theorem isLowOrderX25519_eq_nat_rec (bs : List (BitVec 8)) :
     isLowOrderX25519 bs =

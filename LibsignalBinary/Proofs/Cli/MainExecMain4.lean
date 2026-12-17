@@ -60,6 +60,7 @@ open AtomSep (SepProp SepPersistent Dfrac Entails AbiSpec AbiCallOk CodeAtomLoad
   sepConj_mono sepConj_mono_left sepConj_mono_right sepExists_elim sepExists_intro bupd_mono)
 open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
+open LibsignalBinary.Proofs.Runtime.Defs (stdioOpenTok openatCap)
 open VerifiedLibraries.MuslRust (memcpyAtom memcpy_uninit_sym_ok memcpyUninitSpec_frameX16 memcpyUninitSpec_frameX30)
 open CryptoVerification.LibsignalTripleRatchetRepr (uuidTryParse)
 open CryptoVerification.SignalSession (PrintableAsciiArg ArgvShapeOk ArgvFitsInitialStack)
@@ -485,12 +486,12 @@ theorem main_run_and_commit_at_7ac {onExit : ProcessOutcome → Prop} {pl : Link
     (herr : re entries call {} inp coinsBs = .err → ∀ (pa' sa' : Nat) (np' : BitVec 64) (tp' : List (BitVec 8)) (rb' : MachineRegs),
       pa2 - rp inp.length ≤ pa' → sa2 - rs inp.length ≤ sa' → rb'.x0 = 1#64 →
       (m.Heap pa' sa' ∗ CoinsState pl .discarded np' tp' ∗ CliHwStorageInv pl ∗
-        fdCredit 1 ∗ fsEntries .full entries ∗ stdoutStream prevOut ∗ rest) ⊢ postRes rb')
+        openatCap ∗ fsEntries .full entries ∗ stdoutStream prevOut ∗ rest) ⊢ postRes rb')
     (hok : ∀ st' out, re entries call {} inp coinsBs = .ok (st', out) →
       ∀ (pa' sa' : Nat) (np' : BitVec 64) (tp' : List (BitVec 8)) (rb' : MachineRegs),
         pa2 - (rp inp.length + COMMIT_PHYS) ≤ pa' → sa2 - (rs inp.length + COMMIT_SLOTS) ≤ sa' → rb'.x0 = 0#64 →
         (m.Heap pa' sa' ∗ CoinsState pl .discarded np' tp' ∗ CliHwStorageInv pl ∗
-          fdCredit 1 ∗ fsEntries .full (commitStoresEntries entries st') ∗ stdoutStream (prevOut ++ out) ∗ rest) ⊢ postRes rb') :
+          openatCap ∗ fsEntries .full (commitStoresEntries entries st') ∗ stdoutStream (prevOut ++ out) ∗ rest) ⊢ postRes rb') :
     Reaches onExit (pl.atomAddr mainAtom.id + 0x7ac#64)
       (ctx ∗ regsOwn rb7ac ∗ StackBelow (rb0.sp - 1248#64) (mainStackRem m rstk) ∗
         ptsToUninit (rb0.sp - 1248#64) 56 ∗ ptsTo ((rb0.sp - 1248#64) + 0x38#64) .full (leBytes64 (BitVec.ofNat 64 inCap)) ∗
@@ -500,7 +501,7 @@ theorem main_run_and_commit_at_7ac {onExit : ProcessOutcome → Prop} {pl : Link
         ptsToUninit ((rb0.sp - 1248#64) + 0xb0#64) 264 ∗ ptsToUninit ((rb0.sp - 1248#64) + 0x1b8#64) 344 ∗
         StoresOwn pl m.Block ((rb0.sp - 1248#64) + 0x310#64) .full {} ∗ ptsToUninit ((rb0.sp - 1248#64) + 0x450#64) 48 ∗
         readSavedFrame rb0 ∗ RustVecU8Buf m.Block inCap inPtr inp ∗ CoinsState pl .discarded cPtr coinsBs ∗
-        CliHwStorageInv pl ∗ MainCstrBufOwn m.Block cstrBufPtr pairs ∗ fdCredit 1 ∗ fsEntries .full entries ∗
+        CliHwStorageInv pl ∗ MainCstrBufOwn m.Block cstrBufPtr pairs ∗ openatCap ∗ fsEntries .full entries ∗
         stdoutStream prevOut ∗ m.Heap pa2 sa2 ∗ (if (re entries call {} inp coinsBs).isPanic then abortTidEnv else emp) ∗ rest)
       (fun pc' => ⌜pc' = rb0.x30⌝ ∗ AtomSep.sepExists fun rb' =>
         ⌜CalleeSavedPreserved rb0 rb'⌝ ∗ regsOwn rb' ∗ StackBelow rb0.sp (mainStackNeed m rstk) ∗ postRes rb') := by
@@ -543,7 +544,7 @@ theorem main_run_and_commit_at_7ac {onExit : ProcessOutcome → Prop} {pl : Link
     refine reaches_bupd_focus (forget_err_frame spF w40 w48 w58 htail336) (by unfold ptsToU64; sep_frame; exact Entails.rfl) (by sep_frame; exact Entails.rfl) ?_
     refine reaches_inspect_any (by sep_frame; exact Entails.rfl) fun rbB28 hrbB28 => ?_
     exact reaches_perm (main_run_err_at_b28 (rb := rbB28) (cstrBufPtr := cstrBufPtr) (stdinPtr := inPtr) (stdinCap := inCap) (pa := pa3) (sa := sa3) (stdinBs := inp) (pairs := pairs)
-      (rest := CoinsState pl .discarded np' tp' ∗ CliHwStorageInv pl ∗ fdCredit 1 ∗ fsEntries .full entries ∗ stdoutStream prevOut ∗ rest)
+      (rest := CoinsState pl .discarded np' tp' ∗ CliHwStorageInv pl ∗ openatCap ∗ fsEntries .full entries ∗ stdoutStream prevOut ∗ rest)
       deps hsp0_al hsp0_bnd hne hn_le hcin_lt (by rw [hrbB28]) (by rw [hrbB28]) (by rw [hrbB28]) (msp_inspect hsm7b0 (by rw [hrbB28]))
       (fun pa' rb' hle hr0 => herr hre pa' sa3 np' tp' rb' (Nat.le_trans hpa3 hle) hsa3 hr0)) (by sep_perm)
   | ok val =>
@@ -583,7 +584,7 @@ theorem main_run_and_commit_at_7ac {onExit : ProcessOutcome → Prop} {pl : Link
           ptsTo (spF + 0x58#64) .full (leBytes64 w58) ∗ ptsToUninit (spF + 0x60#64) 24 ∗ ptsToUninit (spF + 0x450#64) 48 ∗
           StoresRelocInv pl m.Block st' cap0 buf0 a0 b0 a1 b1 a2 b2 a3 b3 a4 b4 a5 b5 a6 b6 a7 b7 c0 c1 c2 c3 c4 c5 c6 c7 ∗
           VecHeapOwn m.Block outCap outPtr out ∗ readSavedFrame rb0 ∗ RustVecU8Buf m.Block inCap inPtr inp ∗ CoinsState pl .discarded np' tp' ∗
-          CliHwStorageInv pl ∗ MainCstrBufOwn m.Block cstrBufPtr pairs ∗ fdCredit 1 ∗ fsEntries .full entries ∗ stdoutStream prevOut ∗ m.Heap pa3 sa3 ∗ rest)
+          CliHwStorageInv pl ∗ MainCstrBufOwn m.Block cstrBufPtr pairs ∗ openatCap ∗ fsEntries .full entries ∗ stdoutStream prevOut ∗ m.Heap pa3 sa3 ∗ rest)
         hspF_al hspF_ge hspF_bnd (by rw [hrb7d4]) (by rw [hrb7d4]) (by rw [hrb7d4]) (by rw [hrb7d4])
         (by rw [hrb7d4]) (by rw [hrb7d4]) (by rw [hrb7d4]) (by rw [hrb7d4]) (by rw [hrb7d4]) (msp_inspect hsm7d4 (by rw [hrb7d4]))
         fun rb8ac hs8 h19_8 h24_8 h25_8 h29_8 hsm8 => ?_) (by sep_perm)
@@ -618,7 +619,7 @@ theorem main_run_and_commit_at_7ac {onExit : ProcessOutcome → Prop} {pl : Link
             AtomSep.ptsToUninit_add (addr := (rb0.sp - 96#64) - 0x28#64) (m := 24) (n := 16) (by decide), show ((rb0.sp - 96#64) - 0x28#64) + BitVec.ofNat 64 24 = spF + 0x470#64 by dsimp [spF]; bv_omega]
       exact reaches_perm (main_post_commit_stdout_ok (rb := rbF74) (cstrBufPtr := cstrBufPtr) (outPtr := outPtr) (stdinPtr := inPtr)
         (outCap := outCap) (stdinCap := inCap) (pa := pa3 - COMMIT_PHYS) (sa := sa3 - COMMIT_SLOTS) (out := out) (prevOut := prevOut) (stdinBs := inp) (pairs := pairs)
-        (rest := CoinsState pl .discarded np' tp' ∗ CliHwStorageInv pl ∗ fdCredit 1 ∗ fsEntries .full (commitStoresEntries entries st') ∗ rest)
+        (rest := CoinsState pl .discarded np' tp' ∗ CliHwStorageInv pl ∗ openatCap ∗ fsEntries .full (commitStoresEntries entries st') ∗ rest)
         deps hsp0_al hsp0_bnd hn_le hcin_lt hsF h19F h22F h24F h29F hsmF
         (fun pa' rb' hle hr0 => Entails.trans (by sep_perm) (hok st' out hre pa' (sa3 - COMMIT_SLOTS) np' tp' rb' (by omega) (by omega) hr0))) (by rw [hj1064]; sep_perm)
 
@@ -729,34 +730,34 @@ theorem cli_exec_main_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlace
     (entries := entries) (rawCoins? := rawCoins?) (pairs := pairs) (rest := CliHwStorageInv pl ∗ stdoutStream prevOut ∗ abortOpt)
     (postRes := cliMainPost m re rp rs v entries rawCoins? origStdin prevOut physAvail slotsAvail)
     hsp0_al hsp0_bnd hne hn_le (by omega) (by omega) hcoins_ent hs5 h29_5 h19_5 h20_5 h23_5 h24_5 hsm5
-    (fun hbad pa' sa' stdinRem rb' hpa' hsa' hr0 => by
+    (fun hbad pa' sa' rb' hpa' hsa' hr0 => by
       have hncap : ¬ ((rawCoins?.getD []).length ≤ FILE_CAP ∧ validWithinStdinCap v origStdin = true) := by
         rintro ⟨hc, hw⟩; rcases hbad with hnc | hnw; exact hnc hc; rw [hw] at hnw; cases hnw
-      dsimp only [cliMainPost]; rw [hsome]; simp only [hncap, ↓reduceDIte]; apply exI (x := pa'); apply exI (x := sa'); apply exI (x := stdinRem)
-      exact pure_sepConj_intro_left ⟨by unfold mainValidPhys; omega, by unfold mainValidSlots; omega, hr0⟩ (by sep_cancel))
-    (fun hcf hwin hvs hgt pa' sa' cPtr stdinRem rb' hpa' hsa' hr0 => by
+      dsimp only [cliMainPost]; rw [hsome]; simp only [hncap, ↓reduceDIte]; apply exI (x := pa'); apply exI (x := sa'); apply exI (x := stdioOpenTok)
+      exact pure_sepConj_intro_left ⟨by unfold mainValidPhys; omega, by unfold mainValidSlots; omega, hr0⟩ (by unfold openatCap; sep_cancel))
+    (fun hcf hwin hvs hgt pa' sa' cPtr rb' hpa' hsa' hr0 => by
       have hcap : (rawCoins?.getD []).length ≤ FILE_CAP ∧ validWithinStdinCap v origStdin = true := ⟨hcf, hwin⟩
       have hover : validIsSend v = true ∧ MAX_SEND_PLAINTEXT < origStdin.length := ⟨hvs, hgt⟩
-      dsimp only [cliMainPost]; rw [hsome]; simp only [hcap, hover]; apply exI (x := pa'); apply exI (x := sa'); apply exI (x := cPtr); apply exI (x := stdinRem)
-      exact pure_sepConj_intro_left ⟨by unfold mainValidPhys; omega, by unfold mainValidSlots; omega, hr0⟩ (by sep_cancel))
-    (fun hcf hwin hnover inCap pa2 sa2 inPtr cPtr w40 w48 w58 stdinRem rb7ac hic hpa2 hsa2 hs7 a0 a1 a2 a3 a4 a19 a20 a22 a23 a24 a29 hsm7 => ?_)) (by sep_perm)
+      dsimp only [cliMainPost]; rw [hsome]; simp only [hcap, hover]; apply exI (x := pa'); apply exI (x := sa'); apply exI (x := cPtr); apply exI (x := stdioOpenTok)
+      exact pure_sepConj_intro_left ⟨by unfold mainValidPhys; omega, by unfold mainValidSlots; omega, hr0⟩ (by unfold openatCap; sep_cancel))
+    (fun hcf hwin hnover inCap pa2 sa2 inPtr cPtr w40 w48 w58 rb7ac hic hpa2 hsa2 hs7 a0 a1 a2 a3 a4 a19 a20 a22 a23 a24 a29 hsm7 => ?_)) (by sep_perm)
   have hp_eff := effInput_cost_le rp v origStdin hwin; have hs_eff := effInput_cost_le rs v origStdin hwin
   obtain ⟨hdom, hcom_all⟩ := hrun_pre peerName peerDev hsome hcf hwin hnover
   have habort_eq : abortOpt = (if (re entries (v.toCallVal peerName peerDev) {} (validEffInput v origStdin) (rawCoins?.getD [])).isPanic then abortTidEnv else emp) := by
     dsimp only [abortOpt]; rw [hsome]; by_cases hp : (re entries (v.toCallVal peerName peerDev) {} (validEffInput v origStdin) (rawCoins?.getD [])).isPanic = true <;> simp [hcf, hwin, hnover, hp]
   refine reaches_perm (main_run_and_commit_at_7ac deps' (rb0 := rb0) (rb7ac := rb7ac) (cstrBufPtr := cstrBufPtr) (inPtr := inPtr) (cPtr := cPtr)
     (w40 := w40) (w48 := w48) (w58 := w58) (inCap := inCap) (pa2 := pa2) (sa2 := sa2) (call := v.toCallVal peerName peerDev)
-    (inp := validEffInput v origStdin) (coinsBs := rawCoins?.getD []) (prevOut := prevOut) habort (entries := entries) (pairs := pairs) (rest := stdinRem)
+    (inp := validEffInput v origStdin) (coinsBs := rawCoins?.getD []) (prevOut := prevOut) habort (entries := entries) (pairs := pairs) (rest := emp)
     (postRes := cliMainPost m re rp rs v entries rawCoins? origStdin prevOut physAvail slotsAvail)
     hsp0_al hsp0_bnd hne hn_le hic hdom (by omega) (by omega) hcom_all hs7 a0 a1 a2 a3 a4 a19 a20 a22 a23 a24 a29 hsm7
     (fun herr_re pa' sa' np' tp' rb' hpa' hsa' hr0 => by
       have hcap : (rawCoins?.getD []).length ≤ FILE_CAP ∧ validWithinStdinCap v origStdin = true := ⟨hcf, hwin⟩
-      dsimp only [cliMainPost]; rw [hsome]; simp only [hcap, hnover, ↓reduceIte]; rw [herr_re]; apply exI (x := pa'); apply exI (x := sa'); apply exI (x := np'); apply exI (x := tp'); apply exI (x := stdinRem)
-      exact pure_sepConj_intro_left ⟨by unfold mainValidPhys; omega, by unfold mainValidSlots; omega, hr0⟩ (by sep_perm))
+      dsimp only [cliMainPost]; rw [hsome]; simp only [hcap, hnover, ↓reduceIte]; rw [herr_re]; apply exI (x := pa'); apply exI (x := sa'); apply exI (x := np'); apply exI (x := tp'); apply exI (x := stdioOpenTok)
+      exact pure_sepConj_intro_left ⟨by unfold mainValidPhys; omega, by unfold mainValidSlots; omega, hr0⟩ (by unfold openatCap; sep_cancel))
     (fun st' out hok_re pa' sa' np' tp' rb' hpa' hsa' hr0 => by
       have hcap : (rawCoins?.getD []).length ≤ FILE_CAP ∧ validWithinStdinCap v origStdin = true := ⟨hcf, hwin⟩
-      dsimp only [cliMainPost]; rw [hsome]; simp only [hcap, hnover, ↓reduceIte]; rw [hok_re]; apply exI (x := pa'); apply exI (x := sa'); apply exI (x := np'); apply exI (x := tp'); apply exI (x := stdinRem)
-      exact pure_sepConj_intro_left ⟨by unfold mainValidPhys; omega, by unfold mainValidSlots; omega, hr0⟩ (by sep_perm))) (by rw [habort_eq]; sep_perm)
+      dsimp only [cliMainPost]; rw [hsome]; simp only [hcap, hnover, ↓reduceIte]; rw [hok_re]; apply exI (x := pa'); apply exI (x := sa'); apply exI (x := np'); apply exI (x := tp'); apply exI (x := stdioOpenTok)
+      exact pure_sepConj_intro_left ⟨by unfold mainValidPhys; omega, by unfold mainValidSlots; omega, hr0⟩ (by unfold openatCap; sep_cancel))) (by rw [habort_eq]; sep_perm)
 
 /-- `pl.symAddr cliMainSym` (`"main"`) satisfies `cliMainSpec` on valid `init`/`send`/`recv` command lines (`0-sorry`). -/
 theorem cli_exec_main_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]

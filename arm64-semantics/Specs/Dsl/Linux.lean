@@ -48,10 +48,10 @@ def SigStateInv (s : State) : Prop :=
   (s.sigPending &&& ~~~SIGABRT_MASK) = 0#64
 
 /-- Entry well-formedness required for AArch64 Linux user-space execution (`Program.pureMem`):
-    canonical 48-bit user virtual addresses (`UserVaMapped s.mem`) and signal-mask invariant
-    (`SigStateInv s`). -/
+    canonical 48-bit user virtual addresses (`UserVaMapped s.mem`), signal-mask invariant
+    (`SigStateInv s`), and unlimited soft resource limits (`RlimitsValid s.os.rlimits`). -/
 def WellFormedEntry (s : State) : Prop :=
-  UserVaMapped s.mem ∧ SigStateInv s
+  UserVaMapped s.mem ∧ SigStateInv s ∧ RlimitsValid s.os.rlimits
 
 /-! ## Linux Relational Specifications (`Spec`, `subroutine_ok`) -/
 
@@ -130,22 +130,24 @@ def findUniqueFuncAddrBy? (bytes : List (BitVec 8)) (pred : String → Bool) :
   let eShoff := listReadU64LE bytes 40
   let eShentsize := listReadU16LE bytes 58
   let eShnum := listReadU16LE bytes 60
-  if eShnum == 0 || eShentsize != 64 || eShoff + eShnum * 64 > fileSize then
+  if eShoff == 0 || eShnum == 0 || eShentsize != 64 || eShoff + eShnum * 64 > fileSize then
     none
   else
     let shTable := bytes.drop eShoff
     match findSymtabShdr eShnum shTable with
     | none => none
-    | some (shOffset, shSize, shLink, _shInfo, shEntsize) =>
-      if shEntsize != 24 || shSize % 24 != 0 || shOffset + shSize > fileSize || shLink ≥ eShnum then
+    | some (shFlags, shOffset, shSize, shLink, _shInfo, shEntsize) =>
+      if (shFlags &&& 0x800) != 0 || shEntsize != 24 || shSize % 24 != 0 ||
+          shOffset + shSize > fileSize || shLink ≥ eShnum then
         none
       else
         let totalEntries := shSize / 24
         let strSh := shTable.drop (shLink * 64)
         let strType := listReadU32LE strSh 4
+        let strFlags := listReadU64LE strSh 8
         let strOffset := listReadU64LE strSh 24
         let strSize := listReadU64LE strSh 32
-        if strType != 3 || strOffset + strSize > fileSize then
+        if strType != 3 || (strFlags &&& 0x800) != 0 || strOffset + strSize > fileSize then
           none
         else
           match symtabMatchingFuncAddrs (bytes.drop strOffset) strSize pred

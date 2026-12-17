@@ -1,0 +1,63 @@
+# Lake package for the ISA-agnostic trusted core definitions (`AsmCore.lean` + `AsmCore/**`).
+# It has zero dependencies so `lake build` compiles only trusted core definitions.
+# Module paths are resolved from the repository root (`srcDir = ".."`), so
+# `AsmCore.Memory` is `../AsmCore/Memory.lean`.
+name = "asm-core"
+version = "0.1.0"
+srcDir = ".."
+defaultTargets = ["AsmCore"]
+weakLeanArgs = ["-M", "12288", "-j4"]
+moreGlobalServerArgs = ["-M", "12288", "-j4"]
+
+[leanOptions]
+warningAsError = true
+autoImplicit = false
+relaxedAutoImplicit = false
+
+[[lean_lib]]
+name = "AsmCore"
+roots = ["AsmCore"]
+globs = [
+  "AsmCore.Pure.Align",
+  "AsmCore.Pure.Bytes",
+  "AsmCore.Pure.Ascii",
+  "AsmCore.Pure.FloatFormat",
+  "AsmCore.Pure.BitVecOps",
+  "AsmCore.Pure.SimdOps",
+  "AsmCore.Pure",
+  "AsmCore.Spec.AsciiNum",
+  "AsmCore.ExecStatus",
+  "AsmCore.Memory",
+  "AsmCore.Linux.State",
+  "AsmCore.Linux.Effects",
+  "AsmCore.Syscalls.Include.Errno",
+  "AsmCore.Syscalls.Include.Abi",
+  "AsmCore.Syscalls.Common",
+  "AsmCore.Syscalls.Fs.ReadWrite",
+  "AsmCore.Syscalls.Fs.ReadWritev",
+  "AsmCore.Syscalls.Fs.Open",
+  "AsmCore.Syscalls.Fs.Stat",
+  "AsmCore.Syscalls.Fs.Fcntl",
+  "AsmCore.Syscalls.Fs.Ioctl",
+  "AsmCore.Syscalls.Fs.Select",
+  "AsmCore.Syscalls.Mm.Mmap",
+  "AsmCore.Syscalls.Mm.Mprotect",
+  "AsmCore.Syscalls.Mm.Mremap",
+  "AsmCore.Syscalls.Mm.Madvise",
+  "AsmCore.Syscalls.Kernel.Exit",
+  "AsmCore.Syscalls.Kernel.Signal",
+  "AsmCore.Syscalls.Kernel.Sys",
+  "AsmCore.Syscalls.Kernel.Time",
+  "AsmCore.Syscalls.Drivers.Random",
+  "AsmCore.Syscalls",
+  "AsmCore.Process.Types",
+  "AsmCore.Process.Assumptions",
+  "AsmCore.Process.Elf64",
+  "AsmCore.Process.Machine",
+  "AsmCore.Process.Semantics",
+  "AsmCore.Surface.Ascii",
+  "AsmCore.Surface.IncludeBytes",
+  "AsmCore.Surface.FileBytes",
+  "AsmCore",
+]
+precompileModules = true

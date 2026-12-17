@@ -17,15 +17,21 @@ public import VerifiedLibraries.RustStd.Proofs.Sync.Once
 public import VerifiedLibraries.RustStd.Proofs.Builtins.Cas4Acq
 public import VerifiedLibraries.RustStd.Proofs.Builtins.Swp4Rel
 
+import ProofLib.Arm64.V4.Upper
+import ProofLib.Core.V4.Tactics
+import VerifiedLibraries.RustStd.Proofs.CcTable
+import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+import VerifiedLibraries.RustStd.Proofs.Rt.V4StepHelpers
+import VerifiedLibraries.RustStd.Proofs.Rt.CleanupV4
+import VerifiedLibraries.RustStd.Proofs.Rt.CleanupInitV4
+
 /-! # Rust `std::rt::cleanup` Closure & Vtable Shim Proofs (`Cleanup`) -/
 
 set_option autoImplicit false
-@[expose] public section
+public section
 namespace VerifiedLibraries.RustStd
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries.MuslRust
-
-attribute [local simp] onceClosureSpec_frameX16 onceClosureSpec_frameX30
-  aarch64Cas4AcqSpec_frameX16 aarch64Cas4AcqSpec_frameX30 aarch64Swp4RelSpec_frameX16 aarch64Swp4RelSpec_frameX30
+open ProofLib.V4 ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges VerifiedLibraries.RustStd.RtV4
 
 abbrev stdoutGlobalAddr (pl : LinkPlacement) : BitVec 64 :=
   pl.atomAddr rNvNtNtCsiKaSbYLw9fL_3std2io5stdio6STDOUTAtomId
@@ -44,7 +50,7 @@ abbrev dropGlueLineWriterStdoutAtomId : AtomId :=
   rINvNtCs2kXltWtc1W_4core3ptr9drop_glueINtNtNtNtCsiKaSbYLw9fL_3std2io8buffered10linewriter10LineWriterNtNtBH_5stdio9StdoutRawEEBJAtomId
 
 /-- Contract for `OnceLock<Stdout>::initialize` on `rt::cleanup`'s uninitialized `STDOUT` path. -/
-def onceLockStdoutCleanupInitSpec (pl : LinkPlacement) (initStack : Nat)
+@[expose] def onceLockStdoutCleanupInitSpec (pl : LinkPlacement) (initStack : Nat)
     (stdoutInitPre stdoutInitPost : SepProp) : AbiSpec where
   stackNeed := initStack
   pre := fun rb => ptsToU8 rb.x0 .full 0#8 ∗ ptsToU32 (stdoutGlobalAddr pl + 56#64) .full 3#32 ∗ stdoutInitPre
@@ -53,7 +59,7 @@ def onceLockStdoutCleanupInitSpec (pl : LinkPlacement) (initStack : Nat)
 #derive_abi_frames onceLockStdoutCleanupInitSpec
 
 /-- Contract for `core::ptr::drop_glue<LineWriter<StdoutRaw>>` at `stdoutGlobalAddr pl + 24#64`. -/
-def dropGlueLineWriterStdoutSpec (pl : LinkPlacement) (dropGlueStack : Nat)
+@[expose] def dropGlueLineWriterStdoutSpec (pl : LinkPlacement) (dropGlueStack : Nat)
     (lineWriterPre lineWriterPost : SepProp) : AbiSpec where
   stackNeed := dropGlueStack
   pre := fun rb => ⌜rb.x0 = stdoutGlobalAddr pl + 24#64⌝ ∗ lineWriterPre
@@ -62,7 +68,7 @@ def dropGlueLineWriterStdoutSpec (pl : LinkPlacement) (dropGlueStack : Nat)
 #derive_abi_frames dropGlueLineWriterStdoutSpec
 
 /-- Stack-pointer-independent call contract for `drop_handler(handlerVal)` at `+0x18c`. -/
-def dropHandlerCallSpec (handlerVal : BitVec 64) (dropStack : Nat) (dropPre dropPost : SepProp) : AbiSpec where
+@[expose] def dropHandlerCallSpec (handlerVal : BitVec 64) (dropStack : Nat) (dropPre dropPost : SepProp) : AbiSpec where
   stackNeed := dropStack
   pre := fun rb => ⌜rb.x0 = handlerVal⌝ ∗ dropPre
   post := fun _ _ => dropPost
@@ -70,7 +76,7 @@ def dropHandlerCallSpec (handlerVal : BitVec 64) (dropStack : Nat) (dropPre drop
 #derive_abi_frames dropHandlerCallSpec
 
 /-- Stack-pointer-independent precondition for `drop_handler(base + 4096)`. -/
-def dropHandlerActiveCallPre (pl : LinkPlacement) (tp libcAddr auxvPtr base : BitVec 64)
+@[expose] def dropHandlerActiveCallPre (pl : LinkPlacement) (tp libcAddr auxvPtr base : BitVec 64)
     (dqLse dqPanic dqRoot dqPoison dqPage dqLibc dqAuxv : Dfrac)
     (lseFlag : BitVec 8) (auxPairs : List (BitVec 64 × BitVec 64)) : SepProp :=
   let pgLen := altStackTotalPgLen auxPairs
@@ -85,7 +91,7 @@ def dropHandlerActiveCallPre (pl : LinkPlacement) (tp libcAddr auxvPtr base : Bi
   dropHandlerMutexSep pl tp dqLse dqPanic dqRoot dqPoison lseFlag
 
 /-- Postcondition for `drop_handler(base + 4096)` via `dropHandlerCallSpec`. -/
-def dropHandlerActiveCallPost (pl : LinkPlacement) (tp libcAddr auxvPtr : BitVec 64)
+@[expose] def dropHandlerActiveCallPost (pl : LinkPlacement) (tp libcAddr auxvPtr : BitVec 64)
     (dqLse dqPanic dqRoot dqPoison dqPage dqLibc dqAuxv : Dfrac)
     (lseFlag : BitVec 8) (auxPairs : List (BitVec 64 × BitVec 64)) : SepProp :=
   ptsToU64 (unixGlobalsAddr pl + 88#64) dqPage 4096#64 ∗ ptsToU64 (libcAddr + 8#64) dqLibc auxvPtr ∗
@@ -95,7 +101,7 @@ def dropHandlerActiveCallPost (pl : LinkPlacement) (tp libcAddr auxvPtr : BitVec
   dropHandlerMutexSep pl tp dqLse dqPanic dqRoot dqPoison lseFlag
 
 /-- Contract for `rtCleanupVtableShimAtom` (`FnOnce::call_once` vtable shim, `stackNeed := 32 + cs`). -/
-def rtCleanupVtableShimSpec (shimPtr optPtr : BitVec 64) (dqShim : Dfrac)
+@[expose] def rtCleanupVtableShimSpec (shimPtr optPtr : BitVec 64) (dqShim : Dfrac)
     (closureStack : Nat) (bodyPre bodyPost : SepProp) : AbiSpec where
   stackNeed := 32 + closureStack
   pre := fun rb => ⌜rb.x0 = shimPtr ∧ shimPtr.toNat % 8 = 0⌝ ∗ ptsToU64 shimPtr dqShim optPtr ∗ bodyPre
@@ -256,44 +262,126 @@ theorem drop_handler_active_call_ok {onExit : ProcessOutcome → Prop} {pl : Lin
       uninit7_disjoint_of_entails ((rb.sp - 304#64) + BitVec.ofNat 64 offS)
         (R := (rS ∗ rA) ∗ rest') (Entails.trans (sepConj_mono_left _ hboth) (Entails.of_eq (by ac_rfl)))
 
-private theorem resolve_unixGlobals (pl : LinkPlacement) (off : Int) :
-    pl.resolveTarget (.atom rNvNtNtNtCsiKaSbYLw9fL_3std3sys3pal4unix19ON_BROKEN_PIPE_USED_0AtomId 0) off =
-    unixGlobalsAddr pl + BitVec.ofInt 64 off := by simp [LinkPlacement.resolveTarget, unixGlobalsAddr]
-private theorem resolve_stdoutGlobal (pl : LinkPlacement) (off : Int) :
-    pl.resolveTarget (.atom rNvNtNtCsiKaSbYLw9fL_3std2io5stdio6STDOUTAtomId 0) off =
-    stdoutGlobalAddr pl + BitVec.ofInt 64 off := by simp [LinkPlacement.resolveTarget, stdoutGlobalAddr]
-private theorem readSlice16_word0 (a b : BitVec 64) :
-    word64OfBytesLE (AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16) 0 = a := by
-  rw [show AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b from
-    List.take_of_length_le (by simp [leBytes64]), word64OfBytesLE_append_leBytes64_zero]
-private theorem readSlice16_word8 (a b : BitVec 64) :
-    word64OfBytesLE (AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16) 8 = b := by
-  rw [show AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b from
-    List.take_of_length_le (by simp [leBytes64]), word64OfBytesLE_append_leBytes64_eight]
-  exact (List.append_nil (leBytes64 b)) ▸ word64OfBytesLE_append_leBytes64_zero b []
-private theorem sp_sub_aligned {sp : BitVec 64} (n : Nat)
-    (hn16 : n % 16 = 0) (hsp : sp.toNat % 16 = 0) (hcap : n ≤ sp.toNat) (hn_lt : n < 2 ^ 64) :
-    (sp - BitVec.ofNat 64 n).toNat % 16 = 0 := by
-  let M := 2 ^ 64; have hn_M : n < M := hn_lt
-  have hno : (BitVec.ofNat 64 n).toNat = n := by rw [BitVec.toNat_ofNat]; exact Nat.mod_eq_of_lt hn_M
-  rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by rw [hno]; exact hcap)), hno]; omega
-private theorem stdout_align_facts {s : BitVec 64} (hal : s.toNat % 8 = 0) (hbnd : s.toNat + 64 ≤ 2 ^ 64) :
-    (s + 8#64).toNat % 4 = 0 ∧ (s + 12#64).toNat % 4 = 0 ∧
-    (s + 16#64).toNat % 8 = 0 ∧ (s + 56#64).toNat % 4 = 0 := by
-  let M := 2 ^ 64; have hbM : s.toNat + 64 ≤ M := hbnd
-  have ha (k : Nat) (hk : (BitVec.ofNat 64 k).toNat = k) (hle : k ≤ 56) :
-      (s + BitVec.ofNat 64 k).toNat = s.toNat + k := by
-    rw [BitVec.toNat_add, hk]; exact Nat.mod_eq_of_lt (by omega)
-  rw [ha 8 rfl (by decide), ha 12 rfl (by decide), ha 16 rfl (by decide), ha 56 rfl (by decide)]; omega
-private theorem handler_align8 {u : BitVec 64} (hal : u.toNat % 8 = 0) (hbnd : u.toNat + 88 ≤ 2 ^ 64) :
-    (u + 80#64).toNat % 8 = 0 := by
-  let M := 2 ^ 64; have hbM : u.toNat + 88 ≤ M := hbnd
-  have ha80 : (u + 80#64).toNat = u.toNat + 80 := by
-    rw [BitVec.toNat_add, show (80#64 : BitVec 64).toNat = 80 from rfl]; exact Nat.mod_eq_of_lt (by omega)
-  rw [ha80]; omega
+private theorem cleanup_ab_rel {ab : AllocaId → BitVec 64}
+    (hAb : FrameChunksAbLayout 96
+      [.localAlloca 0 32, .saved, .saved, .saved, .localAlloca 1 8, .saved, .saved, .saved, .saved] ab) :
+    ab 0 + 32#64 + 0x1c#64 = ab 1 + 4#64 := by
+  rcases hAb with ⟨sp0, _, rfl⟩
+  simp only [frameChunksAb, frameChunkAllocaOffAux, FrameChunk.bytes]
+  change sp0 + (-96#64) + 32#64 + 28#64 = sp0 + (-40#64) + 4#64
+  bv_omega
+
+private theorem cleanup_shim_ab0_align {ab : AllocaId → BitVec 64}
+    (hAb : FrameChunksAbLayout 32 [.pad 8, .localAlloca 0 8, .saved, .saved] ab) :
+    (ab 0).toNat % 8 = 0 := by
+  rcases hAb with ⟨sp0, hsp16, rfl⟩
+  simp only [frameChunksAb, frameChunkAllocaOffAux, FrameChunk.bytes]
+  change (sp0 + (-24#64)).toNat % 8 = 0
+  bv_omega
+
+private theorem split_uninit8_at4 (a : BitVec 64) :
+    ptsToUninit a 8 =
+      (ptsToUninit a 4 ∗ ptsToUninit (a + 4#64) 1 ∗ ptsToUninit (a + 5#64) 3) := by
+  have h1 := ptsToUninit_add (addr := a) (m := 4) (n := 4) (by decide)
+  have h2 := ptsToUninit_add (addr := a + 4#64) (m := 1) (n := 3) (by decide)
+  rw [h1, h2]
+  simp only [BitVec.add_assoc]
+  rfl
+
+private theorem split_uninit32_lw (a : BitVec 64) :
+    ptsToUninit a 32 =
+      (ptsToUninit a 16 ∗ ptsToUninit (a + 16#64) 8 ∗
+        ptsToUninit (a + 24#64) 1 ∗ ptsToUninit (a + 25#64) 7) := by
+  have h1 := ptsToUninit_add (addr := a) (m := 16) (n := 16) (by decide)
+  have h2 := ptsToUninit_add (addr := a + 16#64) (m := 8) (n := 8) (by decide)
+  have h3 := ptsToUninit_add (addr := a + 24#64) (m := 1) (n := 7) (by decide)
+  rw [h1, h2, show a + 16#64 + 8#64 = a + 24#64 by bv_omega, h3]
+  simp only [BitVec.add_assoc]
+  rfl
+
+private theorem reclaim_uninit8_at4 (a : BitVec 64) (b : BitVec 8) :
+    (ptsToUninit a 4 ∗ ptsTo (a + 4#64) .full [b] ∗ ptsToUninit (a + 5#64) 3) ⊢
+      |==> ptsToUninit a 8 := by
+  rw [split_uninit8_at4 a]
+  have hu : ptsTo (a + 4#64) .full [b] ⊢ |==> ptsToUninit (a + 4#64) 1 :=
+    ptsTo_uninit_of_full (a + 4#64) [b]
+  refine Entails.trans (sepConj_mono_right _ (sepConj_mono_left _ hu)) ?_
+  refine Entails.trans (sepConj_mono_right _ (bupd_frame_r _ _)) ?_
+  exact bupd_frame_l _ _
+
+private theorem reclaim_uninit32_two16 (a : BitVec 64) (bs0 bs1 : List (BitVec 8))
+    (h0 : bs0.length = 16) (h1 : bs1.length = 16) :
+    (ptsTo a .full bs0 ∗ ptsTo (a + 16#64) .full bs1) ⊢ |==> ptsToUninit a 32 := by
+  have hu0 : ptsTo a .full bs0 ⊢ |==> ptsToUninit a 16 := h0 ▸ ptsTo_uninit_of_full a bs0
+  have hu1 : ptsTo (a + 16#64) .full bs1 ⊢ |==> ptsToUninit (a + 16#64) 16 :=
+    h1 ▸ ptsTo_uninit_of_full (a + 16#64) bs1
+  refine Entails.trans (sepConj_mono hu0 hu1) (Entails.trans (bupd_sepConj _ _) (bupd_mono ?_))
+  rw [← ptsToUninit_add (addr := a) (m := 16) (n := 16) (by decide)]
+  exact Entails.rfl
+
+private theorem merge_lw_stack16 (a : BitVec 64) (padBs : List (BitVec 8)) (hpad : padBs.length = 7) :
+    (ptsTo (a + 16#64) .full (leBytes64 0#64) ∗
+      ptsTo (a + 24#64) .full [0#8] ∗
+      ptsTo (a + 25#64) .full padBs) =
+      ptsTo (a + 16#64) .full (leBytes64 0#64 ++ [0#8] ++ padBs) := by
+  have h1 := ptsTo_append (addr := a + 24#64) (dq := .full) (bs1 := [0#8]) (bs2 := padBs) (by simp [hpad])
+  have h2 := ptsTo_append (addr := a + 16#64) (dq := .full) (bs1 := leBytes64 0#64)
+    (bs2 := [0#8] ++ padBs) (by simp [leBytes64, hpad])
+  simp only [List.length_singleton, length_leBytes64, List.append_assoc] at h1 h2 ⊢
+  rw [show a + 24#64 + 1#64 = a + 25#64 by bv_omega] at h1
+  rw [show a + 16#64 + 8#64 = a + 24#64 by bv_omega] at h2
+  rw [h2, h1]
+
+private theorem merge_lw_global32_v4 (addr : BitVec 64) (padBs : List (BitVec 8)) (hpad : padBs.length = 7) :
+    (ptsTo addr .full (leBytes64 0#64 ++ leBytes64 1#64) ∗
+      ptsTo (addr + 16#64) .full (leBytes64 0#64 ++ [0#8] ++ padBs)) ⊢
+    (∃ₛ p : List (BitVec 8), ⌜p.length = 7⌝ ∗
+      ptsTo addr .full (leBytes64 0#64 ++ leBytes64 1#64 ++ leBytes64 0#64 ++ [0#8] ++ p)) := by
+  have happ := ptsTo_append (addr := addr) (dq := .full)
+    (bs1 := leBytes64 0#64 ++ leBytes64 1#64) (bs2 := leBytes64 0#64 ++ [0#8] ++ padBs)
+    (by simp [leBytes64, hpad])
+  have hlen : (leBytes64 0#64 ++ leBytes64 1#64).length = 16 := by simp [leBytes64]
+  rw [hlen] at happ
+  rw [← happ]
+  refine Entails.trans ?_ (sepExists_intro _ padBs)
+  simp only [List.append_assoc]
+  exact pure_sepConj_intro_left hpad Entails.rfl
+
+private theorem stdout56_align_mask {s : BitVec 64} (hal : s.toNat % 8 = 0) (_hbnd : s.toNat + 64 ≤ 2 ^ 64) :
+    (s + 56#64) &&& 3#64 = 0#64 := by
+  have hmod : (s + 56#64).toNat % 4 = 0 := by bv_omega
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_and, show (3#64 : BitVec 64).toNat = 2 ^ 2 - 1 from rfl,
+    Nat.and_two_pow_sub_one_eq_mod]
+  exact hmod
+
+private theorem abiCallOk_frame_materialize_uninit {onExit : ProcessOutcome → Prop}
+    {entry : BitVec 64} {ctx : SepProp} [SepPersistent ctx] {spec : AbiSpec}
+    (addr : BitVec 64) (len : Nat)
+    (hok : AbiCallOk onExit entry ctx spec) :
+    AbiCallOk onExit entry ctx {
+      stackNeed := spec.stackNeed,
+      pre := fun rb => spec.pre rb ∗ ptsToUninit addr len,
+      post := fun rb rb' => spec.post rb rb' ∗
+        (∃ₛ bs : List (BitVec 8), ⌜bs.length = len⌝ ∗ ptsTo addr .full bs)
+    } := by
+  intro rb cap hsp hcap
+  dsimp only
+  refine Reaches.mono_pre (by sep_perm : _ ⊢ ptsToUninit addr len ∗ (ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗ spec.pre rb)) ?_
+  refine Reaches.materialize_uninit addr len fun bs hbs => ?_
+  have hframe := Reaches.frame (ptsTo addr .full bs) (hok rb cap hsp hcap)
+  refine Reaches.conseq (by sep_perm) (fun pc' => ?_) hframe
+  refine Entails.trans (by sep_perm : _ ⊢ ⌜pc' = rb.x30⌝ ∗
+      ((∃ₛ rb', ⌜CalleeSavedPreservedFor .sysv rb rb'⌝ ∗ regsOwn rb' ∗ StackBelow rb.sp cap ∗ spec.post rb rb') ∗ ptsTo addr .full bs)) ?_
+  refine sepConj_mono_right _ ?_
+  refine Entails.trans (Entails.of_eq (sepConj_comm _ _)) ?_
+  refine Entails.trans (Entails.of_eq (sepExists_sepConj_right (ptsTo addr .full bs) _)) (sepExists_mono fun rb' => ?_)
+  refine Entails.trans (by sep_perm : _ ⊢ ⌜CalleeSavedPreservedFor .sysv rb rb'⌝ ∗ regsOwn rb' ∗ StackBelow rb.sp cap ∗ (spec.post rb rb' ∗ ptsTo addr .full bs)) ?_
+  refine sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ ?_)))
+  exact Entails.trans (pure_sepConj_intro_left hbs Entails.rfl) (sepExists_intro (fun bs => ⌜bs.length = len⌝ ∗ ptsTo addr .full bs) bs)
 
 /-- Precondition for `rtCleanupClosureAtom` when `STDOUT` is uninitialized (`[stdout + 56] = 3#32`). -/
-def rtCleanupUninitPre (pl : LinkPlacement) (closurePtr optPtr handlerVal : BitVec 64)
+@[expose] def rtCleanupUninitPre (pl : LinkPlacement) (closurePtr optPtr handlerVal : BitVec 64)
     (dqCl dqHandler : Dfrac) (stdoutInitPre dropPre : SepProp) : SepProp :=
   ⌜closurePtr.toNat % 8 = 0 ∧ (stdoutGlobalAddr pl).toNat % 8 = 0 ∧
     (stdoutGlobalAddr pl).toNat + 64 ≤ 2 ^ 64 ∧ (unixGlobalsAddr pl).toNat % 8 = 0 ∧
@@ -303,13 +391,12 @@ def rtCleanupUninitPre (pl : LinkPlacement) (closurePtr optPtr handlerVal : BitV
   ptsToU32 (stdoutGlobalAddr pl + 56#64) .full 3#32 ∗ stdoutInitPre ∗ dropPre
 
 /-- Postcondition for `rtCleanupClosureAtom` when `STDOUT` is uninitialized. -/
-def rtCleanupUninitPost (pl : LinkPlacement) (closurePtr optPtr handlerVal : BitVec 64)
+@[expose] def rtCleanupUninitPost (pl : LinkPlacement) (closurePtr optPtr handlerVal : BitVec 64)
     (dqCl dqHandler : Dfrac) (stdoutInitPost dropPost : SepProp) : SepProp :=
   ptsToU64 closurePtr dqCl optPtr ∗ ptsToU8 optPtr .full 0#8 ∗
   ptsToU64 (unixGlobalsAddr pl + 80#64) dqHandler handlerVal ∗
   ptsToU32 (stdoutGlobalAddr pl + 56#64) .full 0#32 ∗ stdoutInitPost ∗ dropPost
 
-set_option maxHeartbeats 400000 in
 /-- `rtCleanupClosureAtom` proof when `STDOUT` is uninitialized (`[stdout + 56] = 3#32`). -/
 theorem rt_cleanup_closure_uninit_ok_of_deps (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (calleeCtx : SepProp) [SepPersistent calleeCtx]
@@ -326,76 +413,195 @@ theorem rt_cleanup_closure_uninit_ok_of_deps (onExit : ProcessOutcome → Prop) 
       (onceClosureSpec closurePtr (96 + Nat.max initStack dropStack)
         (rtCleanupUninitPre pl closurePtr optPtr handlerVal dqCl dqHandler stdoutInitPre dropPre)
         (rtCleanupUninitPost pl closurePtr optPtr handlerVal dqCl dqHandler stdoutInitPost dropPost)) := by
-  apply AbiCallOk.of_exact_stack; intro rb hsp
-  dsimp only [onceClosureSpec, rtCleanupUninitPre, rtCleanupUninitPost]
-  apply Reaches.assert_pure (φ := rb.x0 = closurePtr) (by sep_frame); intro hx0
-  apply Reaches.assert_pure (φ := closurePtr.toNat % 8 = 0 ∧ (stdoutGlobalAddr pl).toNat % 8 = 0 ∧
-    (stdoutGlobalAddr pl).toNat + 64 ≤ 2 ^ 64 ∧ (unixGlobalsAddr pl).toNat % 8 = 0 ∧
-    (unixGlobalsAddr pl).toNat + 88 ≤ 2 ^ 64) (by sep_frame)
-  rintro ⟨hcl_al, hstd_al, hstd_bnd, hunix_al, hunix_bnd⟩
-  apply Reaches.assert_pure (φ := 96 + Nat.max initStack dropStack ≤ rb.sp.toNat)
-    (by dsimp only [StackBelow]; sep_frame); intro hsp_cap
-  have hsp96 := sp_sub_aligned 96 (by decide) hsp (by omega) (by decide)
-  obtain ⟨_, _, _, hstd56_al⟩ := stdout_align_facts hstd_al hstd_bnd
-  have hhand_al := handler_align8 hunix_al hunix_bnd
-  rw [hx0]; sym_stack_alloc 96; sym_steps 10; sym_branch hbne_opt
-  sym_steps 2; simp only [resolve_stdoutGlobal, show (BitVec.ofInt 64 56) = 56#64 from rfl]
-  sym_steps 1; sym_branch hcbnz_once; sym_steps 1; norm_regs; sym_call hinit
-  sym_steps 1; sym_branch htbz_init; sym_steps 3; norm_regs; sym_call hdrop
-  sym_steps 6; sym_stack_free; simp only [readSlice16_word0, readSlice16_word8]; sym_ret
-
-private theorem merge_lw_stack32 (sp0 : BitVec 64) (padBs : List (BitVec 8)) (hpad : padBs.length = 7) :
-    (ptsTo sp0 .full (leBytes64 0#64 ++ leBytes64 1#64) ∗ ptsTo (sp0 + 16#64) .full (leBytes64 0#64) ∗
-      ptsTo (sp0 + 24#64) .full [0#8] ∗ ptsTo (sp0 + 25#64) .full padBs) ⊢
-    ptsTo sp0 .full ((leBytes64 0#64 ++ leBytes64 1#64) ++ (leBytes64 0#64 ++ ([0#8] ++ padBs))) := by
-  have h1 := ptsTo_append (addr := sp0 + 24#64) (dq := .full) (bs1 := [0#8]) (bs2 := padBs) (by simp [hpad])
-  rw [show sp0 + 24#64 + BitVec.ofNat 64 ([0#8] : List (BitVec 8)).length = sp0 + 25#64 by
-    simp only [List.length_singleton, BitVec.add_assoc]; rfl] at h1
-  have h2 := ptsTo_append (addr := sp0 + 16#64) (dq := .full) (bs1 := leBytes64 0#64)
-    (bs2 := [0#8] ++ padBs) (by simp [leBytes64, hpad])
-  rw [show sp0 + 16#64 + BitVec.ofNat 64 (leBytes64 0#64).length = sp0 + 24#64 by
-    simp only [length_leBytes64, BitVec.add_assoc]; rfl] at h2
-  have h3 := ptsTo_append (addr := sp0) (dq := .full) (bs1 := leBytes64 0#64 ++ leBytes64 1#64)
-    (bs2 := leBytes64 0#64 ++ ([0#8] ++ padBs)) (by simp [leBytes64, hpad])
-  rw [show sp0 + BitVec.ofNat 64 (leBytes64 0#64 ++ leBytes64 1#64).length = sp0 + 16#64 by
-    simp only [List.length_append, length_leBytes64]] at h3
-  rw [h3, h2, h1]; exact Entails.rfl
-
-private theorem merge_lw_global32 (addr : BitVec 64) (padBs : List (BitVec 8)) (hpad : padBs.length = 7) :
-    let xs := (leBytes64 0#64 ++ leBytes64 1#64) ++ (leBytes64 0#64 ++ ([0#8] ++ padBs))
-    (ptsTo addr .full (leBytes128 (word128OfBytesLE (AtomSep.Pure.readSlice xs 0 32) 0)) ∗
-      ptsTo (addr + 16#64) .full (leBytes128 (word128OfBytesLE (AtomSep.Pure.readSlice xs 0 32) 16))) ⊢
-    (∃ₛ p : List (BitVec 8), ⌜p.length = 7⌝ ∗
-      ptsTo addr .full (leBytes64 0#64 ++ leBytes64 1#64 ++ leBytes64 0#64 ++ [0#8] ++ p)) := by
-  intro xs; have hxs_len : xs.length = 32 := by simp [xs, leBytes64, hpad]
-  have hslice : AtomSep.Pure.readSlice xs 0 32 = xs := by
-    simp [AtomSep.Pure.readSlice, List.take_of_length_le (by omega : xs.length ≤ 32)]
-  have hq0 : leBytes128 (word128OfBytesLE xs 0) = leBytes64 0#64 ++ leBytes64 1#64 := by
-    rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by omega), List.drop_zero]
-    exact List.take_append_of_le_length (by simp [leBytes64])
-  have hq1 : leBytes128 (word128OfBytesLE xs 16) = leBytes64 0#64 ++ ([0#8] ++ padBs) := by
-    rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by omega),
-      show xs.drop 16 = leBytes64 0#64 ++ ([0#8] ++ padBs) by
-        dsimp only [xs]; rw [List.drop_append_of_le_length (by simp [leBytes64]),
-          List.drop_eq_nil_of_le (by simp [leBytes64]), List.nil_append],
-      List.take_of_length_le (by simp [leBytes64, hpad])]
-  rw [hslice, hq0, hq1]
-  have happ := ptsTo_append (addr := addr) (dq := .full) (bs1 := leBytes64 0#64 ++ leBytes64 1#64)
-    (bs2 := leBytes64 0#64 ++ ([0#8] ++ padBs)) (by simp [leBytes64, hpad])
-  rw [show addr + BitVec.ofNat 64 (leBytes64 0#64 ++ leBytes64 1#64).length = addr + 16#64 by
-    simp only [List.length_append, length_leBytes64]] at happ
-  rw [← happ]; refine Entails.trans ?_ (sepExists_intro _ padBs)
-  simp only [List.append_assoc]; sep_frame
-
-private theorem uninit_of_ptsTo_left {onExit : ProcessOutcome → Prop} {pc addr : BitVec 64}
-    {bs : List (BitVec 8)} {n : Nat} {P R : SepProp} {post : BitVec 64 → SepProp}
-    (hperm : P ⊢ ptsTo addr .full bs ∗ R) (hlen : bs.length = n)
-    (h : Reaches onExit pc (ptsToUninit addr n ∗ R) post) : Reaches onExit pc P post :=
-  Reaches.bupd_left (Entails.trans hperm (Entails.trans
-    (sepConj_mono_left R (hlen ▸ ptsTo_uninit_of_full addr bs)) (bupd_frame_r _ R))) h
+  let initV4 : V4CallSpec SepProp := {
+    cc := ccId_gpr 1 0,
+    pre := fun args =>
+      match args with
+      | [.int .w64 p] => ptsToU8 p .full 0#8 ∗ ptsToU32 (stdoutGlobalAddr pl + 56#64) .full 3#32 ∗ stdoutInitPre
+      | _ => ⌜False⌝,
+    post := fun args rets =>
+      match args, rets with
+      | [.int .w64 p], [] => ptsToU8 p .full 1#8 ∗ ptsToU32 (stdoutGlobalAddr pl + 56#64) .full 0#32 ∗ stdoutInitPost
+      | _, _ => ⌜False⌝
+  }
+  let dropV4 : V4CallSpec SepProp := {
+    cc := ccId_gpr 1 0,
+    pre := fun args => ⌜args = [.int .w64 handlerVal]⌝ ∗ dropPre,
+    post := fun _ _ => dropPost
+  }
+  let envCtx : Arm64EnvCtx := {
+    symAddr := fun s => if s == 0 then stdoutGlobalAddr pl else unixGlobalsAddr pl,
+    calls := fun sym cc spec =>
+      (sym = 0 ∧ cc = ccId_gpr 1 0 ∧ spec = initV4) ∨
+      (sym = 1 ∧ cc = ccId_gpr 1 0 ∧ spec = dropV4),
+    callsInd := fun _ _ _ => False
+  }
+  have hCall0 : ∀ spec : V4CallSpec SepProp, envCtx.calls 0 (ccId_gpr 1 0) spec →
+      (CodeAtomLoaded rtCleanupClosureAtom pl ∗ calleeCtx) ⊢
+        AtomSep.ABI.V2.FnSpecAt onExit (pl.atomAddr onceLockStdoutCleanupInitAtomId)
+          (V4CallSpec.toCallSpec (AtomSep.ABI.V2.CallSig.c 1 0 initStack .sysv) spec) := by
+    intro spec hc
+    rcases hc with ⟨_, _, rfl⟩ | ⟨h01, _, _⟩
+    · exact fnSpecAt_of_abiCallOk_v4 (callConvToCallSig?_cc1_0 initStack .sysv) (Nat.le_refl _)
+        (fun rb => by
+          rw [show readCallConvArgs cc1_0 rb = [.int .w64 rb.x0] from rfl]
+          dsimp only [initV4, onceLockStdoutCleanupInitSpec]; exact Entails.rfl)
+        (fun rb rb' => by
+          rw [show readCallConvArgs cc1_0 rb = [.int .w64 rb.x0] from rfl,
+              show readCallConvRets cc1_0 rb' = [] from rfl]
+          dsimp only [initV4, onceLockStdoutCleanupInitSpec]; exact Entails.rfl)
+        (AbiCallOk.mono_ctx (sepConj_elim_right _ _) hinit)
+    · nomatch h01
+  have hCall1 : ∀ spec : V4CallSpec SepProp, envCtx.calls 1 (ccId_gpr 1 0) spec →
+      (CodeAtomLoaded rtCleanupClosureAtom pl ∗ calleeCtx) ⊢
+        AtomSep.ABI.V2.FnSpecAt onExit (pl.atomAddr dropHandlerAtom.id)
+          (V4CallSpec.toCallSpec (AtomSep.ABI.V2.CallSig.c 1 0 dropStack .sysv) spec) := by
+    intro spec hc
+    rcases hc with ⟨h10, _, _⟩ | ⟨_, _, rfl⟩
+    · nomatch h10
+    · exact fnSpecAt_of_abiCallOk_v4 (callConvToCallSig?_cc1_0 dropStack .sysv) (Nat.le_refl _)
+        (fun rb => by
+          rw [show readCallConvArgs cc1_0 rb = [.int .w64 rb.x0] from rfl]
+          dsimp only [dropV4, dropHandlerCallSpec]
+          apply pure_sepConj_elim_left; intro h
+          have hx0 : rb.x0 = handlerVal := by simpa using h
+          exact pure_sepConj_intro_left hx0 Entails.rfl)
+        (fun _ _ => Entails.rfl)
+        (AbiCallOk.mono_ctx (sepConj_elim_right _ _) hdrop)
+  have hLower := rtCleanupClosureUninit_lower_l2 (envCtx := envCtx) initStack dropStack
+    (sepConj_elim_left _ _) hven_1bc hven_18c rfl rfl hCall0 hCall1
+  let v4Spec : V4CallSpec SepProp := {
+    cc := ccId_gpr 1 0,
+    pre := fun args => ⌜args = [.int .w64 closurePtr]⌝ ∗
+      rtCleanupUninitPre pl closurePtr optPtr handlerVal dqCl dqHandler stdoutInitPre dropPre,
+    post := fun _ _ =>
+      rtCleanupUninitPost pl closurePtr optPtr handlerVal dqCl dqHandler stdoutInitPost dropPost
+  }
+  refine abiCallOk_of_v4_noTpidrWith (v4Spec := v4Spec) (Nat.le_refl _)
+    (fun rb => by
+      rw [show readCallConvArgs cc1_0 rb = [.int .w64 rb.x0] from rfl]
+      dsimp only [onceClosureSpec, v4Spec]
+      apply pure_sepConj_elim_left; intro hx0
+      exact pure_sepConj_intro_left (by rw [hx0]) Entails.rfl)
+    (fun _ _ => Entails.rfl) hLower ?_
+  intro args ab hAb
+  have hAbRel := cleanup_ab_rel hAb
+  dsimp only [v4Spec, rtCleanupUninitPre, rtCleanupUninitPost, allocaRes, allocaResAux,
+    rtCleanupClosureUninit_l2, ptsToU64, ptsToU32, ptsToU8]
+  refine Entails.trans (by sep_cancel : _ ⊢
+    ⌜args = [.int .w64 closurePtr]⌝ ∗
+    ⌜closurePtr.toNat % 8 = 0 ∧ (stdoutGlobalAddr pl).toNat % 8 = 0 ∧
+      (stdoutGlobalAddr pl).toNat + 64 ≤ 2 ^ 64 ∧ (unixGlobalsAddr pl).toNat % 8 = 0 ∧
+      (unixGlobalsAddr pl).toNat + 88 ≤ 2 ^ 64⌝ ∗
+    ⌜(ab 0).toNat + 32 ≤ 2 ^ 64⌝ ∗ ⌜(ab 1).toNat + 8 ≤ 2 ^ 64⌝ ∗
+    (ptsTo closurePtr dqCl (leBytes64 optPtr) ∗ ptsTo optPtr .full [1#8] ∗
+      ptsTo (unixGlobalsAddr pl + 80#64) dqHandler (leBytes64 handlerVal) ∗
+      ptsTo (stdoutGlobalAddr pl + 56#64) .full (leBytes32 3#32) ∗
+      stdoutInitPre ∗ dropPre ∗ ptsToUninit (ab 0) 32 ∗ ptsToUninit (ab 1) 8)) ?_
+  apply pure_sepConj_elim_left; rintro rfl
+  apply pure_sepConj_elim_left; rintro ⟨_, hstd_al, hstd_bnd, _, _⟩
+  apply pure_sepConj_elim_left; intro hB0
+  apply pure_sepConj_elim_left; intro hB1
+  have hstd56_mask := stdout56_align_mask hstd_al hstd_bnd
+  rw [split_uninit8_at4 (ab 1)]
+  -- Block 0: env = [.int .w64 closurePtr]
+  apply wpBlockTerm_step_erased (blk := rtCleanupClosureUninit_l2.blocks[0]!) (hBlk := rfl)
+  apply wpOps_pure_eq (.int .w64 (ab 0 + 32#64)) rfl
+  refine Entails.trans (by sep_frame; exact Entails.rfl : _ ⊢ ptsTo closurePtr dqCl (leBytes64 optPtr) ∗ _) ?_
+  apply wpOps_load_eq closurePtr dqCl (leBytes64 optPtr) (.int .w64 optPtr) rfl rfl (decodeLE_w64 optPtr)
+  refine Entails.trans (by sep_frame; exact Entails.rfl : _ ⊢ ptsTo optPtr .full [1#8] ∗ _) ?_
+  apply wpOps_load_eq optPtr .full [1#8] (.int .w8 1#8) rfl rfl (decodeLE_w8 1#8)
+  apply wpOps_pure_eq (.int .w8 0#8) rfl
+  refine Entails.trans (by sep_frame; exact Entails.rfl : _ ⊢ ptsTo optPtr .full [1#8] ∗ _) ?_
+  apply wpOps_store_full_eq optPtr [1#8] [0#8] rfl rfl (encodeLE_w8 0#8)
+  apply wpOps_pure_eq (.int .w32 1#32) rfl
+  apply wpOps_pure_eq (.int .w32 1#32) rfl
+  apply wpOps_pure_eq (.bool false) rfl
+  apply wpOps_nil_erased (A := arm64V4Arch)
+  apply wpTerm_condBr_false [.int .w64 (ab 0 + 32#64)] rfl rfl
+  -- Block 1: env = [.int .w64 (ab 0 + 32#64)]
+  apply wpBlockTerm_step_erased (blk := rtCleanupClosureUninit_l2.blocks[1]!) (hBlk := rfl)
+  apply wpOps_pure_eq (.int .w64 0x1c#64) rfl
+  apply wpOps_pure_eq (.int .w64 (ab 1 + 4#64)) (by
+    change Val.int .w64 (ab 0 + 32#64 + 0x1c#64) = Val.int .w64 (ab 1 + 4#64); rw [hAbRel])
+  apply wpOps_pure_eq (.int .w8 0#8) rfl
+  refine Entails.trans (by sep_frame; exact Entails.rfl : _ ⊢ ptsToUninit (ab 1 + 4#64) MemW.w8.bytes ∗ _) ?_
+  apply wpOps_store_uninit_eq (ab 1 + 4#64) [0#8] rfl (encodeLE_w8 0#8)
+  apply wpOps_pure_eq (.int .w64 (stdoutGlobalAddr pl + 56#64)) rfl
+  apply wpOps_pure_eq (.int .w64 3#64) rfl
+  apply wpOps_pure_eq (.int .w64 0#64) (by
+    change Val.int .w64 ((stdoutGlobalAddr pl + 56#64) &&& 3#64) = Val.int .w64 0#64; rw [hstd56_mask])
+  apply wpOps_pure_eq (.int .w64 0#64) rfl
+  apply wpOps_pure_eq (.bool true) rfl
+  apply wpOps_assert_erased (A := arm64V4Arch) rfl
+  refine Entails.trans (by sep_frame; exact Entails.rfl : _ ⊢ ptsTo (stdoutGlobalAddr pl + 56#64) .full (leBytes32 3#32) ∗ _) ?_
+  apply wpOps_loadAtm_eq (stdoutGlobalAddr pl + 56#64) .full (leBytes32 3#32) (.int .w32 3#32) rfl rfl (decodeLE_w32 3#32)
+  apply wpOps_pure_eq (.int .w32 0#32) rfl
+  apply wpOps_pure_eq (.bool true) rfl
+  apply wpOps_nil_erased (A := arm64V4Arch)
+  apply wpTerm_condBr_true [.int .w64 (ab 0 + 32#64)] rfl rfl
+  -- Block 6: env = [.int .w64 (ab 0 + 32#64)]
+  apply wpBlockTerm_step_erased (blk := rtCleanupClosureUninit_l2.blocks[6]!) (hBlk := rfl)
+  apply wpOps_pure_eq (.int .w64 0x1c#64) rfl
+  apply wpOps_pure_eq (.int .w64 (ab 1 + 4#64)) (by
+    change Val.int .w64 (ab 0 + 32#64 + 0x1c#64) = Val.int .w64 (ab 1 + 4#64); rw [hAbRel])
+  refine Entails.trans (by
+    dsimp only [initV4, ptsToU8, ptsToU32]
+    sep_frame; exact Entails.rfl : _ ⊢ initV4.pre [.int .w64 (ab 1 + 4#64)] ∗ _) ?_
+  apply wpOps_call_eq initV4 [.int .w64 (ab 1 + 4#64)] rfl (Or.inl ⟨rfl, rfl, rfl⟩)
+  intro retInit
+  cases retInit with
+  | cons _ _ => dsimp only [initV4]; refine Entails.trans (by sep_cancel : _ ⊢ ⌜False⌝) (pure_elim False.elim)
+  | nil =>
+  dsimp only [initV4, ptsToU8, ptsToU32, List.reverse_nil, List.nil_append]
+  apply wpOps_pure_eq (.int .w64 0x1c#64) rfl
+  apply wpOps_pure_eq (.int .w64 (ab 1 + 4#64)) (by
+    change Val.int .w64 (ab 0 + 32#64 + 0x1c#64) = Val.int .w64 (ab 1 + 4#64); rw [hAbRel])
+  refine Entails.trans (by sep_frame; exact Entails.rfl : _ ⊢ ptsTo (ab 1 + 4#64) .full [1#8] ∗ _) ?_
+  apply wpOps_load_eq (ab 1 + 4#64) .full [1#8] (.int .w8 1#8) rfl rfl (decodeLE_w8 1#8)
+  apply wpOps_pure_eq (.int .w64 1#64) rfl
+  apply wpOps_pure_eq (.int .w64 1#64) rfl
+  apply wpOps_pure_eq (.int .w64 1#64) (by
+    change Val.int .w64 (1#64 &&& 1#64) = Val.int .w64 1#64; rw [BitVec.and_self])
+  apply wpOps_pure_eq (.int .w64 0#64) rfl
+  apply wpOps_pure_eq (.bool false) rfl
+  apply wpOps_nil_erased (A := arm64V4Arch)
+  apply wpTerm_condBr_false [] rfl rfl
+  -- Block 7 -> Block 4
+  apply wpBlockTerm_step_erased (blk := rtCleanupClosureUninit_l2.blocks[7]!) (hBlk := rfl)
+  apply wpOps_nil_erased (A := arm64V4Arch)
+  apply wpTerm_br_eq [] rfl
+  apply wpBlockTerm_step_erased (blk := rtCleanupClosureUninit_l2.blocks[4]!) (hBlk := rfl)
+  apply wpOps_pure_eq (.int .w64 (unixGlobalsAddr pl + 80#64)) rfl
+  apply wpOps_pure_eq (.int .w64 0xfffffffffffff000#64) rfl
+  apply wpOps_pure_eq (.int .w64 ((unixGlobalsAddr pl + 80#64) &&& 0xfffffffffffff000#64)) rfl
+  apply wpOps_pure_eq (.int .w64 (unixGlobalsAddr pl + 80#64)) rfl
+  apply wpOps_pure_eq (.int .w64 0xfff#64) rfl
+  apply wpOps_pure_eq (.int .w64 ((unixGlobalsAddr pl + 80#64) &&& 0xfff#64)) rfl
+  apply wpOps_pure_eq (.int .w64 (unixGlobalsAddr pl + 80#64)) (by
+    change Val.int .w64 (((unixGlobalsAddr pl + 80#64) &&& 0xfffffffffffff000#64) +
+      ((unixGlobalsAddr pl + 80#64) &&& 0xfff#64)) = Val.int .w64 (unixGlobalsAddr pl + 80#64)
+    rw [bv_page_lo12_add])
+  refine Entails.trans (by sep_frame; exact Entails.rfl : _ ⊢ ptsTo (unixGlobalsAddr pl + 80#64) dqHandler (leBytes64 handlerVal) ∗ _) ?_
+  apply wpOps_load_eq (unixGlobalsAddr pl + 80#64) dqHandler (leBytes64 handlerVal) (.int .w64 handlerVal) rfl rfl (decodeLE_w64 handlerVal)
+  refine Entails.trans (by sep_frame; exact Entails.rfl : _ ⊢ dropPre ∗ _) ?_
+  refine Entails.trans (sepConj_mono_left _ (by
+    dsimp only [dropV4]; exact pure_sepConj_intro_left rfl Entails.rfl :
+      dropPre ⊢ dropV4.pre [.int .w64 handlerVal])) ?_
+  apply wpOps_call_eq dropV4 [.int .w64 handlerVal] rfl (Or.inr ⟨rfl, rfl, rfl⟩)
+  intro _
+  dsimp only [dropV4]
+  apply wpOps_nil_erased (A := arm64V4Arch)
+  apply wpTerm_ret_eq [] rfl
+  refine Entails.trans (by sep_frame; exact Entails.rfl : _ ⊢ ptsTo (ab 1 + 4#64) .full [1#8] ∗ _) ?_
+  refine Entails.trans (sepConj_mono_left _ (ptsTo_uninit_of_full (ab 1 + 4#64) [1#8])) ?_
+  refine Entails.trans (bupd_frame_r _ _) (bupd_mono (by
+    refine Entails.trans ?_ (sepConj_mono_left _
+      (pure_sepConj_intro_left hB0 (sepConj_mono_right _ (pure_sepConj_intro_left hB1 Entails.rfl))))
+    sep_cancel))
 
 /-- Precondition for `rtCleanupClosureAtom` when `STDOUT` is initialized (`[stdout + 56] = 0#32`). -/
-def rtCleanupInitPre (pl : LinkPlacement) (tp tid closurePtr optPtr handlerVal : BitVec 64)
+@[expose] def rtCleanupInitPre (pl : LinkPlacement) (tp tid closurePtr optPtr handlerVal : BitVec 64)
     (dqTid dqLse dqCl dqHandler dqOnce : Dfrac) (lseFlag : BitVec 8)
     (lineWriterPre dropPre : SepProp) : SepProp :=
   ⌜closurePtr.toNat % 8 = 0 ∧ tid ≠ 0#64 ∧ (tp + currentThreadIdTlsOff pl).toNat % 8 = 0 ∧
@@ -410,7 +616,7 @@ def rtCleanupInitPre (pl : LinkPlacement) (tp tid closurePtr optPtr handlerVal :
   ErrnoOwn ∗ lineWriterPre ∗ ptsToU32 (stdoutGlobalAddr pl + 56#64) dqOnce 0#32 ∗ dropPre
 
 /-- Postcondition for `rtCleanupClosureAtom` when `STDOUT` is initialized. -/
-def rtCleanupInitPost (pl : LinkPlacement) (tp tid closurePtr optPtr handlerVal : BitVec 64)
+@[expose] def rtCleanupInitPost (pl : LinkPlacement) (tp tid closurePtr optPtr handlerVal : BitVec 64)
     (dqTid dqLse dqCl dqHandler dqOnce : Dfrac) (lseFlag : BitVec 8)
     (lineWriterPost dropPost : SepProp) : SepProp :=
   tpidrOwn .discarded tp ∗ ptsToU64 (tp + currentThreadIdTlsOff pl) dqTid tid ∗
@@ -424,7 +630,6 @@ def rtCleanupInitPost (pl : LinkPlacement) (tp tid closurePtr optPtr handlerVal 
       (leBytes64 0#64 ++ leBytes64 1#64 ++ leBytes64 0#64 ++ [0#8] ++ padBs)) ∗
   ErrnoOwn ∗ lineWriterPost ∗ ptsToU32 (stdoutGlobalAddr pl + 56#64) dqOnce 0#32 ∗ dropPost
 
-set_option maxHeartbeats 400000 in
 /-- `rtCleanupClosureAtom` proof when `STDOUT` is initialized (`[stdout + 56] = 0#32`, `tid ≠ 0#64`),
     threading `ErrnoOwn` sequentially through `drop_glue<LineWriter<StdoutRaw>>` (`+0x138`) and
     `drop_handler` (`+0x18c`). -/
@@ -455,53 +660,580 @@ theorem rt_cleanup_closure_init_ok_of_deps (onExit : ProcessOutcome → Prop) (p
       (onceClosureSpec closurePtr (96 + Nat.max dropGlueStack dropStack)
         (rtCleanupInitPre pl tp tid closurePtr optPtr handlerVal dqTid dqLse dqCl dqHandler dqOnce lseFlag lineWriterPre dropPre)
         (rtCleanupInitPost pl tp tid closurePtr optPtr handlerVal dqTid dqLse dqCl dqHandler dqOnce lseFlag lineWriterPost dropPost)) := by
-  apply AbiCallOk.of_exact_stack; intro rb hsp; dsimp only [onceClosureSpec, rtCleanupInitPre, rtCleanupInitPost]
-  apply Reaches.assert_pure (φ := rb.x0 = closurePtr) (by sep_frame); intro hx0
-  apply Reaches.assert_pure (φ := closurePtr.toNat % 8 = 0 ∧ tid ≠ 0#64 ∧
-    (tp + currentThreadIdTlsOff pl).toNat % 8 = 0 ∧ (stdoutGlobalAddr pl).toNat % 8 = 0 ∧
-    (stdoutGlobalAddr pl).toNat + 64 ≤ 2 ^ 64 ∧ (unixGlobalsAddr pl).toNat % 8 = 0 ∧
-    (unixGlobalsAddr pl).toNat + 88 ≤ 2 ^ 64) (by sep_frame)
-  rintro ⟨hcl_al, htid_ne0, htls_al, hstd_al, hstd_bnd, hunix_al, hunix_bnd⟩
-  apply Reaches.assert_pure (φ := 96 + Nat.max dropGlueStack dropStack ≤ rb.sp.toNat)
-    (by dsimp only [StackBelow]; sep_frame); intro hsp_cap
-  have hsp96 := sp_sub_aligned 96 (by decide) hsp (by omega) (by decide)
-  obtain ⟨hstd8_al, hstd12_al, hstd16_al, hstd56_al⟩ := stdout_align_facts hstd_al hstd_bnd
-  have hhand_al := handler_align8 hunix_al hunix_bnd
-  rw [hx0]; sym_stack_alloc 96; sym_steps 10
-  simp only [BitVec.add_assoc, Nat.add_sub_cancel_left]; sym_branch hbne_opt
-  sym_steps 2; simp only [resolve_stdoutGlobal pl 56, show (BitVec.ofInt 64 56) = 56#64 from rfl]
-  sym_steps 1; sym_branch hcbnz_once; sym_steps 1; sym_branch htbnz_init; sym_steps 6; sym_branch hcbz_tid
-  · exfalso; exact htid_ne0 (eq_of_beq hcbz_tid)
-  · sym_steps 3; sym_branch hbne_owner
-    · sym_steps 3; norm_regs; simp only [resolve_stdoutGlobal pl 8, show (BitVec.ofInt 64 8) = 8#64 from rfl]
-      sym_call hcas4; have hcs1 := hcs; simp only [← pure_sepConj_pure]
-      apply Reaches.assert_pure (φ := rb_ret.x0 = (0#32).zeroExtend 64) (by sep_frame)
-      intro hx0_cas4; rw [hx0_cas4]; sym_steps 1; sym_branch hbne_cas4
-      sym_steps 8; simp only [resolve_stdoutGlobal pl 12, show (BitVec.ofInt 64 12) = 12#64 from rfl]
-      sym_steps 2; sym_branch hcbnz_borrow; sym_steps 4; norm_regs
-      simp only [resolve_stdoutGlobal pl 16, show (BitVec.ofInt 64 16) = 16#64 from rfl,
-        show stdoutGlobalAddr pl + 16#64 + 8#64 = stdoutGlobalAddr pl + 24#64 by simp only [BitVec.add_assoc]; rfl]
-      sym_call hdrop_glue; have hcs2 := hcs
-      simp only [show rb.sp - 96#64 + 24#64 + 1#64 = rb.sp - 96#64 + 25#64 by simp only [BitVec.add_assoc]; rfl]
-      refine Reaches.mono_pre (P' := ptsToUninit (rb.sp - 96#64 + 25#64) 7 ∗ ?_)
-        (by sep_frame; exact Entails.rfl)
-        (Reaches.materialize_uninit (rb.sp - 96#64 + 25#64) 7 fun padBs hpad => ?_)
-      have hmerge_sp := merge_lw_stack32 (rb.sp - 96#64) padBs hpad
-      refine Reaches.mono_pre (P' := ptsTo (rb.sp - 96#64) .full
-          ((leBytes64 0#64 ++ leBytes64 1#64) ++ (leBytes64 0#64 ++ ([0#8] ++ padBs))) ∗ ?_)
-        (by refine Entails.trans ?_ (sepConj_mono_left _ hmerge_sp); sep_frame; exact Entails.rfl) ?_
-      sym_steps 9; sym_branch hbne_rc
-      refine uninit_of_ptsTo_left (addr := rb.sp - 96#64) (n := 32)
-        (by sep_frame; exact Entails.rfl) (by simp [leBytes64, hpad]) ?_
-      have hmerge_gl := merge_lw_global32 (stdoutGlobalAddr pl + 24#64) padBs hpad
-      refine Reaches.mono_pre (P' := (∃ₛ p : List (BitVec 8), ⌜p.length = 7⌝ ∗
-          ptsTo (stdoutGlobalAddr pl + 24#64) .full (leBytes64 0#64 ++ leBytes64 1#64 ++ leBytes64 0#64 ++ [0#8] ++ p)) ∗ ?_)
-        (by refine Entails.trans ?_ (sepConj_mono_left _ hmerge_gl); sep_frame; exact Entails.rfl) ?_
-      sym_steps 4; norm_regs; sym_call hswp4; have hcs3 := hcs; simp only [← pure_sepConj_pure]
-      apply Reaches.assert_pure (φ := rb_ret.x0 = (1#32).zeroExtend 64) (by sep_frame); intro hx0_swp4
-      rw [hx0_swp4]; sym_steps 1; sym_branch hbeq_swp4; sym_steps 2; norm_regs; sym_call hdrop
-      sym_steps 6; sym_stack_free; simp only [readSlice16_word0, readSlice16_word8]; sym_ret
-    · exfalso; exact htid_ne0 (bne_eq_false_iff_eq.mp hbne_owner)
+  let cas4V4 : V4CallSpec SepProp := {
+    cc := ccId_gpr 3 1,
+    pre := fun args =>
+      match args with
+      | [.int .w64 _, .int .w64 _, .int .w64 addr] =>
+          ⌜addr.toNat % 4 = 0⌝ ∗
+          ptsToU8 (pl.symAddr "__aarch64_have_lse_atomics") dqLse lseFlag ∗
+          ptsToU32 addr .full 0#32
+      | _ => ⌜False⌝,
+    post := fun args rets =>
+      match args, rets with
+      | [.int .w64 x0, .int .w64 x1, .int .w64 addr], [.int .w64 r0] =>
+          ⌜r0 = (0#32).zeroExtend 64⌝ ∗
+          ptsToU8 (pl.symAddr "__aarch64_have_lse_atomics") dqLse lseFlag ∗
+          ptsToU32 addr .full (if 0#32 == x0.truncate 32 then x1.truncate 32 else 0#32)
+      | _, _ => ⌜False⌝
+  }
+  let dropGlueV4 (padAddr : BitVec 64) : V4CallSpec SepProp := {
+    cc := ccId_gpr 1 0,
+    pre := fun args => ⌜args = [.int .w64 (stdoutGlobalAddr pl + 24#64)]⌝ ∗
+      ErrnoOwn ∗ lineWriterPre ∗ ptsToUninit padAddr 7,
+    post := fun _ rets => ⌜rets = []⌝ ∗ ptsToUninit (stdoutGlobalAddr pl + 24#64) 32 ∗
+      ErrnoOwn ∗ lineWriterPost ∗
+      (∃ₛ padBs : List (BitVec 8), ⌜padBs.length = 7⌝ ∗ ptsTo padAddr .full padBs)
+  }
+  let swp4V4 : V4CallSpec SepProp := {
+    cc := ccId_gpr 2 1,
+    pre := fun args =>
+      match args with
+      | [.int .w64 _, .int .w64 addr] =>
+          ⌜addr.toNat % 4 = 0⌝ ∗
+          ptsToU8 (pl.symAddr "__aarch64_have_lse_atomics") dqLse lseFlag ∗
+          ptsToU32 addr .full 1#32
+      | _ => ⌜False⌝,
+    post := fun args rets =>
+      match args, rets with
+      | [.int .w64 x0, .int .w64 addr], [.int .w64 r0] =>
+          ⌜r0 = (1#32).zeroExtend 64⌝ ∗
+          ptsToU8 (pl.symAddr "__aarch64_have_lse_atomics") dqLse lseFlag ∗
+          ptsToU32 addr .full (x0.truncate 32)
+      | _, _ => ⌜False⌝
+  }
+  let dropV4 : V4CallSpec SepProp := {
+    cc := ccId_gpr 1 0,
+    pre := fun args => ⌜args = [.int .w64 handlerVal]⌝ ∗
+      tpidrOwn .discarded tp ∗ ptsToU8 (pl.symAddr "__aarch64_have_lse_atomics") dqLse lseFlag ∗
+      ErrnoOwn ∗ dropPre,
+    post := fun _ _ =>
+      tpidrOwn .discarded tp ∗ ptsToU8 (pl.symAddr "__aarch64_have_lse_atomics") dqLse lseFlag ∗
+      ErrnoOwn ∗ dropPost
+  }
+  let envCtx : Arm64EnvCtx := {
+    symAddr := fun s =>
+      if s == 0 then stdoutGlobalAddr pl
+      else if s == 1 then unixGlobalsAddr pl
+      else currentThreadIdTlsOff pl,
+    calls := fun sym cc spec =>
+      (sym = 0 ∧ cc = ccId_gpr 3 1 ∧ spec = cas4V4) ∨
+      (sym = 1 ∧ cc = ccId_gpr 1 0 ∧ ∃ padAddr, spec = dropGlueV4 padAddr) ∨
+      (sym = 2 ∧ cc = ccId_gpr 2 1 ∧ spec = swp4V4) ∨
+      (sym = 3 ∧ cc = ccId_gpr 1 0 ∧ spec = dropV4),
+    callsInd := fun _ _ _ => False
+  }
+  have hCall0 : ∀ spec : V4CallSpec SepProp, envCtx.calls 0 (ccId_gpr 3 1) spec →
+      (CodeAtomLoaded rtCleanupClosureAtom pl ∗ calleeCtx) ⊢
+        AtomSep.ABI.V2.FnSpecAt onExit (pl.symAddr "__aarch64_cas4_acq")
+          (V4CallSpec.toCallSpec (AtomSep.ABI.V2.CallSig.c 3 1 0 .sysv) spec) := by
+    intro spec hc
+    rcases hc with ⟨_, _, rfl⟩ | ⟨h, _, _⟩ | ⟨h, _, _⟩ | ⟨h, _, _⟩
+    · exact fnSpecAt_of_abiCallOk_v4 (callConvToCallSig?_cc3_1 0 .sysv) (Nat.le_refl _)
+        (fun rb => by
+          rw [show readCallConvArgs cc3_1 rb = [.int .w64 rb.x0, .int .w64 rb.x1, .int .w64 rb.x2] from rfl]
+          dsimp only [cas4V4, aarch64Cas4AcqSpec]; exact Entails.rfl)
+        (fun rb rb' => by
+          rw [show readCallConvArgs cc3_1 rb = [.int .w64 rb.x0, .int .w64 rb.x1, .int .w64 rb.x2] from rfl,
+              show readCallConvRets cc3_1 rb' = [.int .w64 rb'.x0] from rfl]
+          dsimp only [cas4V4, aarch64Cas4AcqSpec]
+          apply pure_sepConj_elim_left; rintro ⟨hx0', _⟩
+          exact pure_sepConj_intro_left hx0' Entails.rfl)
+        (AbiCallOk.mono_ctx (sepConj_elim_right _ _) hcas4)
+    · nomatch h
+    · nomatch h
+    · nomatch h
+  have hCall1 : ∀ spec : V4CallSpec SepProp, envCtx.calls 1 (ccId_gpr 1 0) spec →
+      (CodeAtomLoaded rtCleanupClosureAtom pl ∗ calleeCtx) ⊢
+        AtomSep.ABI.V2.FnSpecAt onExit (pl.atomAddr dropGlueLineWriterStdoutAtomId)
+          (V4CallSpec.toCallSpec (AtomSep.ABI.V2.CallSig.c 1 0 dropGlueStack .sysv) spec) := by
+    intro spec hc
+    rcases hc with ⟨h, _, _⟩ | ⟨_, _, padAddr, rfl⟩ | ⟨h, _, _⟩ | ⟨h, _, _⟩
+    · nomatch h
+    · exact fnSpecAt_of_abiCallOk_v4 (callConvToCallSig?_cc1_0 dropGlueStack .sysv) (Nat.le_refl _)
+        (fun rb => by
+          rw [show readCallConvArgs cc1_0 rb = [.int .w64 rb.x0] from rfl]
+          dsimp only [dropGlueV4, dropGlueLineWriterStdoutSpec]
+          apply pure_sepConj_elim_left; intro h
+          have hx0 : rb.x0 = stdoutGlobalAddr pl + 24#64 := by simpa using h
+          refine Entails.trans ?_ (sepConj_mono_left _ (pure_sepConj_intro_left hx0 Entails.rfl))
+          sep_cancel)
+        (fun _ rb' => by
+          rw [show readCallConvRets cc1_0 rb' = [] from rfl]
+          dsimp only [dropGlueV4, dropGlueLineWriterStdoutSpec]
+          refine Entails.trans ?_ (pure_sepConj_intro_left rfl Entails.rfl)
+          sep_cancel)
+        (AbiCallOk.mono_ctx (sepConj_elim_right _ _)
+          (abiCallOk_frame_materialize_uninit padAddr 7 hdrop_glue))
+    · nomatch h
+    · nomatch h
+  have hCall2 : ∀ spec : V4CallSpec SepProp, envCtx.calls 2 (ccId_gpr 2 1) spec →
+      (CodeAtomLoaded rtCleanupClosureAtom pl ∗ calleeCtx) ⊢
+        AtomSep.ABI.V2.FnSpecAt onExit (pl.symAddr "__aarch64_swp4_rel")
+          (V4CallSpec.toCallSpec (AtomSep.ABI.V2.CallSig.c 2 1 0 .sysv) spec) := by
+    intro spec hc
+    rcases hc with ⟨h, _, _⟩ | ⟨h, _, _⟩ | ⟨_, _, rfl⟩ | ⟨h, _, _⟩
+    · nomatch h
+    · nomatch h
+    · exact fnSpecAt_of_abiCallOk_v4 (callConvToCallSig?_cc2_1 0 .sysv) (Nat.le_refl _)
+        (fun rb => by
+          rw [show readCallConvArgs cc2_1 rb = [.int .w64 rb.x0, .int .w64 rb.x1] from rfl]
+          dsimp only [swp4V4, aarch64Swp4RelSpec]; exact Entails.rfl)
+        (fun rb rb' => by
+          rw [show readCallConvArgs cc2_1 rb = [.int .w64 rb.x0, .int .w64 rb.x1] from rfl,
+              show readCallConvRets cc2_1 rb' = [.int .w64 rb'.x0] from rfl]
+          dsimp only [swp4V4, aarch64Swp4RelSpec]
+          apply pure_sepConj_elim_left; rintro ⟨hx0', _⟩
+          exact pure_sepConj_intro_left hx0' Entails.rfl)
+        (AbiCallOk.mono_ctx (sepConj_elim_right _ _) hswp4)
+    · nomatch h
+  have hCall3 : ∀ spec : V4CallSpec SepProp, envCtx.calls 3 (ccId_gpr 1 0) spec →
+      (CodeAtomLoaded rtCleanupClosureAtom pl ∗ calleeCtx) ⊢
+        AtomSep.ABI.V2.FnSpecAt onExit (pl.atomAddr dropHandlerAtom.id)
+          (V4CallSpec.toCallSpec (AtomSep.ABI.V2.CallSig.c 1 0 dropStack .sysv) spec) := by
+    intro spec hc
+    rcases hc with ⟨h, _, _⟩ | ⟨h, _, _⟩ | ⟨h, _, _⟩ | ⟨_, _, rfl⟩
+    · nomatch h
+    · nomatch h
+    · nomatch h
+    · exact fnSpecAt_of_abiCallOk_v4 (callConvToCallSig?_cc1_0 dropStack .sysv) (Nat.le_refl _)
+        (fun rb => by
+          rw [show readCallConvArgs cc1_0 rb = [.int .w64 rb.x0] from rfl]
+          dsimp only [dropV4, dropHandlerCallSpec]
+          apply pure_sepConj_elim_left; intro h
+          have hx0 : rb.x0 = handlerVal := by simpa using h
+          exact pure_sepConj_intro_left hx0 Entails.rfl)
+        (fun _ _ => Entails.rfl)
+        (AbiCallOk.mono_ctx (sepConj_elim_right _ _) hdrop)
+  have hLower := rtCleanupClosureInit_lower_l2 (envCtx := envCtx) dropGlueStack dropStack
+    (sepConj_elim_left _ _) hven_ec hven_138 hven_178 hven_18c rfl rfl rfl
+    hCall0 hCall1 hCall2 hCall3
+  let v4Spec : V4CallSpec SepProp := {
+    cc := ccId_gpr 1 0,
+    pre := fun args => ⌜args = [.int .w64 closurePtr]⌝ ∗
+      rtCleanupInitPre pl tp tid closurePtr optPtr handlerVal dqTid dqLse dqCl dqHandler dqOnce lseFlag lineWriterPre dropPre,
+    post := fun _ _ =>
+      rtCleanupInitPost pl tp tid closurePtr optPtr handlerVal dqTid dqLse dqCl dqHandler dqOnce lseFlag lineWriterPost dropPost
+  }
+  have hTpOk := abiCallOk_of_abiLowerSoundTermTpidrWith_withTpidr tp v4Spec hLower (by
+    intro args ab hAb
+    have hAbRel := cleanup_ab_rel hAb
+    dsimp only [v4Spec, rtCleanupInitPre, rtCleanupInitPost, allocaRes, allocaResAux,
+      rtCleanupClosureInit_l2, ptsToU64, ptsToU32, ptsToU8]
+    refine Entails.trans (by sep_cancel : _ ⊢
+      ⌜args = [.int .w64 closurePtr]⌝ ∗
+      ⌜closurePtr.toNat % 8 = 0 ∧ tid ≠ 0#64 ∧ (tp + currentThreadIdTlsOff pl).toNat % 8 = 0 ∧
+        (stdoutGlobalAddr pl).toNat % 8 = 0 ∧ (stdoutGlobalAddr pl).toNat + 64 ≤ 2 ^ 64 ∧
+        (unixGlobalsAddr pl).toNat % 8 = 0 ∧ (unixGlobalsAddr pl).toNat + 88 ≤ 2 ^ 64⌝ ∗
+      ⌜(ab 0).toNat + 32 ≤ 2 ^ 64⌝ ∗ ⌜(ab 1).toNat + 8 ≤ 2 ^ 64⌝ ∗
+      (tpidrOwn .discarded tp ∗ ptsTo (tp + currentThreadIdTlsOff pl) dqTid (leBytes64 tid) ∗
+        ptsTo (pl.symAddr "__aarch64_have_lse_atomics") dqLse [lseFlag] ∗
+        ptsTo closurePtr dqCl (leBytes64 optPtr) ∗ ptsTo optPtr .full [1#8] ∗
+        ptsTo (unixGlobalsAddr pl + 80#64) dqHandler (leBytes64 handlerVal) ∗
+        ptsTo (stdoutGlobalAddr pl) .full (leBytes64 0#64) ∗
+        ptsTo (stdoutGlobalAddr pl + 8#64) .full (leBytes32 0#32) ∗
+        ptsTo (stdoutGlobalAddr pl + 12#64) .full (leBytes32 0#32) ∗
+        ptsTo (stdoutGlobalAddr pl + 16#64) .full (leBytes64 0#64) ∗
+        ErrnoOwn ∗ lineWriterPre ∗ ptsTo (stdoutGlobalAddr pl + 56#64) dqOnce (leBytes32 0#32) ∗
+        dropPre ∗ ptsToUninit (ab 0) 32 ∗ ptsToUninit (ab 1) 8)) ?_
+    apply pure_sepConj_elim_left; rintro rfl
+    apply pure_sepConj_elim_left; rintro ⟨_, htid_ne0, _, hstd_al, hstd_bnd, _, _⟩
+    apply pure_sepConj_elim_left; intro hB0
+    apply pure_sepConj_elim_left; intro hB1
+    have hstd56_mask := stdout56_align_mask hstd_al hstd_bnd
+    have hstd8_al : (stdoutGlobalAddr pl + 8#64).toNat % 4 = 0 := by bv_omega
+    rw [split_uninit8_at4 (ab 1), split_uninit32_lw (ab 0)]
+    -- Block 0: env = [.int .w64 closurePtr]
+    apply wpBlockTerm_step_erased (blk := rtCleanupClosureInit_l2.blocks[0]!) (hBlk := rfl)
+    apply wpOps_pure_eq (.int .w64 (ab 0 + 32#64)) rfl
+    refine Entails.trans (by sep_frame; exact Entails.rfl : _ ⊢ ptsTo closurePtr dqCl (leBytes64 optPtr) ∗ _) ?_
+    apply wpOps_load_eq closurePtr dqCl (leBytes64 optPtr) (.int .w64 optPtr) rfl rfl (decodeLE_w64 optPtr)
+    refine Entails.trans (by sep_frame; exact Entails.rfl : _ ⊢ ptsTo optPtr .full [1#8] ∗ _) ?_
+    apply wpOps_load_eq optPtr .full [1#8] (.int .w8 1#8) rfl rfl (decodeLE_w8 1#8)
+    apply wpOps_pure_eq (.int .w8 0#8) rfl
+    refine Entails.trans (by sep_frame; exact Entails.rfl : _ ⊢ ptsTo optPtr .full [1#8] ∗ _) ?_
+    apply wpOps_store_full_eq optPtr [1#8] [0#8] rfl rfl (encodeLE_w8 0#8)
+    apply wpOps_pure_eq (.int .w32 1#32) rfl
+    apply wpOps_pure_eq (.int .w32 1#32) rfl
+    apply wpOps_pure_eq (.bool false) rfl
+    apply wpOps_nil_erased (A := arm64V4Arch)
+    apply wpTerm_condBr_false [.int .w64 (ab 0 + 32#64)] rfl rfl
+    -- Block 1: env = [.int .w64 (ab 0 + 32#64)]
+    apply wpBlockTerm_step_erased (blk := rtCleanupClosureInit_l2.blocks[1]!) (hBlk := rfl)
+    apply wpOps_pure_eq (.int .w64 0x1c#64) rfl
+    apply wpOps_pure_eq (.int .w64 (ab 1 + 4#64)) (by
+      change Val.int .w64 (ab 0 + 32#64 + 0x1c#64) = Val.int .w64 (ab 1 + 4#64); rw [hAbRel])
+    apply wpOps_pure_eq (.int .w8 0#8) rfl
+    refine Entails.trans (by sep_frame; exact Entails.rfl : _ ⊢ ptsToUninit (ab 1 + 4#64) MemW.w8.bytes ∗ _) ?_
+    apply wpOps_store_uninit_eq (ab 1 + 4#64) [0#8] rfl (encodeLE_w8 0#8)
+    apply wpOps_pure_eq (.int .w64 (stdoutGlobalAddr pl + 56#64)) rfl
+    apply wpOps_pure_eq (.int .w64 3#64) rfl
+    apply wpOps_pure_eq (.int .w64 0#64) (by
+      change Val.int .w64 ((stdoutGlobalAddr pl + 56#64) &&& 3#64) = Val.int .w64 0#64; rw [hstd56_mask])
+    apply wpOps_pure_eq (.int .w64 0#64) rfl
+    apply wpOps_pure_eq (.bool true) rfl
+    apply wpOps_assert_erased (A := arm64V4Arch) rfl
+    refine Entails.trans (by sep_frame; exact Entails.rfl : _ ⊢ ptsTo (stdoutGlobalAddr pl + 56#64) dqOnce (leBytes32 0#32) ∗ _) ?_
+    apply wpOps_loadAtm_eq (stdoutGlobalAddr pl + 56#64) dqOnce (leBytes32 0#32) (.int .w32 0#32) rfl rfl (decodeLE_w32 0#32)
+    apply wpOps_pure_eq (.int .w32 0#32) rfl
+    apply wpOps_pure_eq (.bool false) rfl
+    apply wpOps_nil_erased (A := arm64V4Arch)
+    apply wpTerm_condBr_false [.int .w64 (ab 0 + 32#64)] rfl rfl
+    -- Block 2: env = [.int .w64 (ab 0 + 32#64)]
+    apply wpBlockTerm_step_erased (blk := rtCleanupClosureInit_l2.blocks[2]!) (hBlk := rfl)
+    apply wpOps_pure_eq (.int .w64 0x1c#64) rfl
+    apply wpOps_pure_eq (.int .w64 (ab 1 + 4#64)) (by
+      change Val.int .w64 (ab 0 + 32#64 + 0x1c#64) = Val.int .w64 (ab 1 + 4#64); rw [hAbRel])
+    refine Entails.trans (by sep_frame; exact Entails.rfl : _ ⊢ ptsTo (ab 1 + 4#64) .full [0#8] ∗ _) ?_
+    apply wpOps_load_eq (ab 1 + 4#64) .full [0#8] (.int .w8 0#8) rfl rfl (decodeLE_w8 0#8)
+    apply wpOps_pure_eq (.int .w64 0#64) rfl
+    apply wpOps_pure_eq (.int .w64 1#64) rfl
+    apply wpOps_pure_eq (.int .w64 0#64) (by
+      change Val.int .w64 (0#64 &&& 1#64) = Val.int .w64 0#64; rw [BitVec.zero_and])
+    apply wpOps_pure_eq (.int .w64 0#64) rfl
+    apply wpOps_pure_eq (.bool false) rfl
+    apply wpOps_nil_erased (A := arm64V4Arch)
+    apply wpTerm_condBr_false [] rfl rfl
+    -- Block 3: TLS load
+    apply wpBlockTerm_step_erased (blk := rtCleanupClosureInit_l2.blocks[3]!) (hBlk := rfl)
+    apply wpOps_pure_eq (.int .w64 (currentThreadIdTlsOff pl)) (by
+      change Val.int .w64 (currentThreadIdTlsOff pl + 0#64) = Val.int .w64 (currentThreadIdTlsOff pl)
+      rw [BitVec.add_zero])
+    apply wpOps_pure_eq (.int .w64 tp) rfl
+    apply wpOps_pure_eq (.int .w64 (tp + currentThreadIdTlsOff pl)) rfl
+    refine Entails.trans (by sep_frame; exact Entails.rfl : _ ⊢ ptsTo (tp + currentThreadIdTlsOff pl) dqTid (leBytes64 tid) ∗ _) ?_
+    apply wpOps_load_eq (tp + currentThreadIdTlsOff pl) dqTid (leBytes64 tid) (.int .w64 tid) rfl rfl (decodeLE_w64 tid)
+    apply wpOps_pure_eq (.int .w64 0#64) rfl
+    apply wpOps_pure_eq (.bool false) (by
+      change Val.bool (tid == 0#64) = Val.bool false; rw [beq_false_of_ne htid_ne0])
+    apply wpOps_nil_erased (A := arm64V4Arch)
+    apply wpTerm_condBr_false [.int .w64 tid] rfl rfl
+    -- Block 4: check owner == tid
+    apply wpBlockTerm_step_erased (blk := rtCleanupClosureInit_l2.blocks[4]!) (hBlk := rfl)
+    apply wpOps_pure_eq (.int .w64 (stdoutGlobalAddr pl)) (by
+      change Val.int .w64 (stdoutGlobalAddr pl + 0#64) = Val.int .w64 (stdoutGlobalAddr pl); rw [BitVec.add_zero])
+    apply wpOps_pure_eq (.int .w64 0xfffffffffffff000#64) rfl
+    apply wpOps_pure_eq (.int .w64 (stdoutGlobalAddr pl &&& 0xfffffffffffff000#64)) rfl
+    apply wpOps_pure_eq (.int .w64 (stdoutGlobalAddr pl)) (by
+      change Val.int .w64 (stdoutGlobalAddr pl + 0#64) = Val.int .w64 (stdoutGlobalAddr pl); rw [BitVec.add_zero])
+    apply wpOps_pure_eq (.int .w64 0xfff#64) rfl
+    apply wpOps_pure_eq (.int .w64 (stdoutGlobalAddr pl &&& 0xfff#64)) rfl
+    apply wpOps_pure_eq (.int .w64 (stdoutGlobalAddr pl)) (by
+      change Val.int .w64 ((stdoutGlobalAddr pl &&& 0xfffffffffffff000#64) +
+        (stdoutGlobalAddr pl &&& 0xfff#64)) = Val.int .w64 (stdoutGlobalAddr pl)
+      rw [bv_page_lo12_add])
+    refine Entails.trans (by sep_frame; exact Entails.rfl : _ ⊢ ptsTo (stdoutGlobalAddr pl) .full (leBytes64 0#64) ∗ _) ?_
+    apply wpOps_load_eq (stdoutGlobalAddr pl) .full (leBytes64 0#64) (.int .w64 0#64) rfl rfl (decodeLE_w64 0#64)
+    apply wpOps_pure_eq (.bool true) (by
+      change Val.bool (tid != 0#64) = Val.bool true; rw [bne_iff_ne.mpr htid_ne0])
+    apply wpOps_nil_erased (A := arm64V4Arch)
+    apply wpTerm_condBr_true [.int .w64 (stdoutGlobalAddr pl &&& 0xfffffffffffff000#64), .int .w64 tid] rfl rfl
+    -- Block 7: __aarch64_cas4_acq
+    apply wpBlockTerm_step_erased (blk := rtCleanupClosureInit_l2.blocks[7]!) (hBlk := rfl)
+    apply wpOps_pure_eq (.int .w64 (stdoutGlobalAddr pl + 8#64)) rfl
+    apply wpOps_pure_eq (.int .w32 0#32) rfl
+    apply wpOps_pure_eq (.int .w32 0#32) rfl
+    apply wpOps_pure_eq (.int .w32 0#32) rfl
+    apply wpOps_pure_eq (.int .w64 0#64) rfl
+    apply wpOps_pure_eq (.int .w32 1#32) rfl
+    apply wpOps_pure_eq (.int .w64 1#64) rfl
+    refine Entails.trans (by
+      sep_frame; exact Entails.rfl : _ ⊢
+        (ptsTo (pl.symAddr "__aarch64_have_lse_atomics") dqLse [lseFlag] ∗
+         ptsTo (stdoutGlobalAddr pl + 8#64) .full (leBytes32 0#32)) ∗ _) ?_
+    refine Entails.trans (sepConj_mono_left _ (by
+      dsimp only [cas4V4, ptsToU8, ptsToU32]
+      exact pure_sepConj_intro_left hstd8_al Entails.rfl :
+        (ptsTo (pl.symAddr "__aarch64_have_lse_atomics") dqLse [lseFlag] ∗
+         ptsTo (stdoutGlobalAddr pl + 8#64) .full (leBytes32 0#32)) ⊢
+          cas4V4.pre [.int .w64 0#64, .int .w64 1#64, .int .w64 (stdoutGlobalAddr pl + 8#64)])) ?_
+    apply wpOps_call_eq cas4V4 [.int .w64 0#64, .int .w64 1#64, .int .w64 (stdoutGlobalAddr pl + 8#64)] rfl (Or.inl ⟨rfl, rfl, rfl⟩)
+    intro retVals
+    cases retVals with
+    | nil => dsimp only [cas4V4]; exact Entails.trans (sepConj_elim_right _ _) (pure_elim False.elim)
+    | cons r0 rs =>
+      cases rs with
+      | cons _ _ =>
+        cases r0 with
+        | bool _ | v128 _ =>
+          dsimp only [cas4V4]; exact Entails.trans (sepConj_elim_right _ _) (pure_elim False.elim)
+        | int w _ =>
+          cases w <;> (dsimp only [cas4V4]; exact Entails.trans (sepConj_elim_right _ _) (pure_elim False.elim))
+      | nil =>
+        cases r0 with
+        | bool _ | v128 _ =>
+          dsimp only [cas4V4]; exact Entails.trans (sepConj_elim_right _ _) (pure_elim False.elim)
+        | int w r0v =>
+          cases w with
+          | w8 | w16 | w32 =>
+            dsimp only [cas4V4]; exact Entails.trans (sepConj_elim_right _ _) (pure_elim False.elim)
+          | w64 =>
+            dsimp only [cas4V4, ptsToU8, ptsToU32]
+            refine Entails.trans (by sep_frame; exact Entails.rfl : _ ⊢ ⌜r0v = (0#32).zeroExtend 64⌝ ∗ _) ?_
+            apply pure_sepConj_elim_left; rintro rfl
+            apply wpOps_pure_eq (.int .w32 0#32) rfl
+            apply wpOps_pure_eq (.int .w32 0#32) rfl
+            apply wpOps_pure_eq (.bool false) rfl
+            apply wpOps_nil_erased (A := arm64V4Arch)
+            apply wpTerm_condBr_false [.int .w64 (stdoutGlobalAddr pl &&& 0xfffffffffffff000#64), .int .w64 tid] rfl rfl
+            -- Block 8
+            apply wpBlockTerm_step_erased (blk := rtCleanupClosureInit_l2.blocks[8]!) (hBlk := rfl)
+            apply wpOps_pure_eq (.int .w64 (stdoutGlobalAddr pl)) (by
+              change Val.int .w64 (stdoutGlobalAddr pl + 0#64) = Val.int .w64 (stdoutGlobalAddr pl); rw [BitVec.add_zero])
+            apply wpOps_pure_eq (.int .w64 0xfff#64) rfl
+            apply wpOps_pure_eq (.int .w64 (stdoutGlobalAddr pl &&& 0xfff#64)) rfl
+            apply wpOps_pure_eq (.int .w64 (stdoutGlobalAddr pl)) (by
+              change Val.int .w64 ((stdoutGlobalAddr pl &&& 0xfffffffffffff000#64) +
+                (stdoutGlobalAddr pl &&& 0xfff#64)) = Val.int .w64 (stdoutGlobalAddr pl)
+              rw [bv_page_lo12_add])
+            apply wpOps_pure_eq (.int .w32 1#32) rfl
+            apply wpOps_pure_eq (.int .w64 (stdoutGlobalAddr pl + 12#64)) rfl
+            apply wpOps_pure_eq (.int .w64 (ab 0 + 16#64)) rfl
+            apply wpOps_pure_eq (.int .w64 0#64) rfl
+            apply wpOps_pure_eq (.int .w64 (ab 0)) (by
+              change Val.int .w64 (ab 0 + 0#64) = Val.int .w64 (ab 0); rw [BitVec.add_zero])
+            apply wpOps_pure_eq (.int .w64 4#64) rfl
+            apply wpOps_pure_eq (.int .w64 (stdoutGlobalAddr pl + 16#64)) (by
+              change Val.int .w64 (stdoutGlobalAddr pl + 12#64 + 4#64) = Val.int .w64 (stdoutGlobalAddr pl + 16#64)
+              congr 1; bv_omega)
+            refine Entails.trans (by sep_frame; exact Entails.rfl : _ ⊢ ptsTo (stdoutGlobalAddr pl) .full (leBytes64 0#64) ∗ _) ?_
+            apply wpOps_store_full_eq (stdoutGlobalAddr pl) (leBytes64 0#64) (leBytes64 tid) rfl rfl (encodeLE_w64 tid)
+            refine Entails.trans (by sep_frame; exact Entails.rfl : _ ⊢ ptsToUninit (ab 0 + 16#64) MemW.w64.bytes ∗ _) ?_
+            apply wpOps_store_uninit_eq (ab 0 + 16#64) (leBytes64 0#64) rfl (encodeLE_w64 0#64)
+            refine Entails.trans (by sep_frame; exact Entails.rfl : _ ⊢ ptsTo (stdoutGlobalAddr pl + 12#64) .full (leBytes32 0#32) ∗ _) ?_
+            apply wpOps_store_full_eq (stdoutGlobalAddr pl + 12#64) (leBytes32 0#32) (leBytes32 1#32) rfl rfl (encodeLE_w32 1#32)
+            apply wpOps_pure_eq (.v128 0x00000000000000010000000000000000#128) rfl
+            have hq0_bytes : Val.encodeLE .w128 (.v128 0x00000000000000010000000000000000#128) =
+                leBytes64 0#64 ++ leBytes64 1#64 := by decide
+            refine Entails.trans (by sep_frame; exact Entails.rfl : _ ⊢ ptsToUninit (ab 0) MemW.w128.bytes ∗ _) ?_
+            apply wpOps_store_uninit_eq (ab 0) (leBytes64 0#64 ++ leBytes64 1#64) rfl hq0_bytes
+            refine Entails.trans (by sep_frame; exact Entails.rfl : _ ⊢ ptsTo (stdoutGlobalAddr pl + 16#64) .full (leBytes64 0#64) ∗ _) ?_
+            apply wpOps_load_eq (stdoutGlobalAddr pl + 16#64) .full (leBytes64 0#64) (.int .w64 0#64) rfl rfl (decodeLE_w64 0#64)
+            apply wpOps_pure_eq (.int .w64 (ab 0 + 24#64)) rfl
+            apply wpOps_pure_eq (.int .w8 0#8) rfl
+            apply wpOps_pure_eq (.int .w64 0#64) rfl
+            apply wpOps_pure_eq (.bool false) rfl
+            refine Entails.trans (by sep_frame; exact Entails.rfl : _ ⊢ ptsToUninit (ab 0 + 24#64) MemW.w8.bytes ∗ _) ?_
+            apply wpOps_store_uninit_eq (ab 0 + 24#64) [0#8] rfl (encodeLE_w8 0#8)
+            apply wpOps_nil_erased (A := arm64V4Arch)
+            apply wpTerm_condBr_false [.int .w64 (stdoutGlobalAddr pl + 12#64)] rfl rfl
+            -- Block 9
+            apply wpBlockTerm_step_erased (blk := rtCleanupClosureInit_l2.blocks[9]!) (hBlk := rfl)
+            apply wpOps_pure_eq (.int .w64 (stdoutGlobalAddr pl + 16#64)) rfl
+            apply wpOps_pure_eq (.int .w64 0xffffffffffffffff#64) rfl
+            apply wpOps_pure_eq (.int .w64 0#64) rfl
+            apply wpOps_pure_eq (.int .w64 (stdoutGlobalAddr pl + 16#64)) (by
+              change Val.int .w64 (0#64 ||| (stdoutGlobalAddr pl + 16#64)) = Val.int .w64 (stdoutGlobalAddr pl + 16#64)
+              rw [BitVec.zero_or])
+            apply wpOps_pure_eq (.int .w64 8#64) rfl
+            apply wpOps_pure_eq (.int .w64 (stdoutGlobalAddr pl + 24#64)) (by
+              change Val.int .w64 (stdoutGlobalAddr pl + 16#64 + 8#64) = Val.int .w64 (stdoutGlobalAddr pl + 24#64)
+              congr 1; bv_omega)
+            refine Entails.trans (by sep_frame; exact Entails.rfl : _ ⊢ ptsTo (stdoutGlobalAddr pl + 16#64) .full (leBytes64 0#64) ∗ _) ?_
+            apply wpOps_store_full_eq (stdoutGlobalAddr pl + 16#64) (leBytes64 0#64) (leBytes64 0xffffffffffffffff#64) rfl rfl (encodeLE_w64 0xffffffffffffffff#64)
+            refine Entails.trans (by
+              sep_frame; exact Entails.rfl : _ ⊢
+                (ErrnoOwn ∗ lineWriterPre ∗ ptsToUninit (ab 0 + 25#64) 7) ∗ _) ?_
+            refine Entails.trans (sepConj_mono_left _ (by
+              dsimp only [dropGlueV4]
+              exact pure_sepConj_intro_left rfl Entails.rfl :
+                (ErrnoOwn ∗ lineWriterPre ∗ ptsToUninit (ab 0 + 25#64) 7) ⊢
+                  (dropGlueV4 (ab 0 + 25#64)).pre [.int .w64 (stdoutGlobalAddr pl + 24#64)])) ?_
+            apply wpOps_call_eq (dropGlueV4 (ab 0 + 25#64)) [.int .w64 (stdoutGlobalAddr pl + 24#64)] rfl
+              (Or.inr (Or.inl ⟨rfl, rfl, ab 0 + 25#64, rfl⟩))
+            intro retDg
+            dsimp only [dropGlueV4]
+            refine Entails.trans (by sep_frame; exact Entails.rfl : _ ⊢ ⌜retDg = []⌝ ∗ _) ?_
+            apply pure_sepConj_elim_left; rintro rfl
+            dsimp only [List.reverse_nil, List.nil_append]
+            refine Entails.trans (by sep_frame; exact Entails.rfl : _ ⊢
+              (∃ₛ padBs : List (BitVec 8), ⌜padBs.length = 7⌝ ∗ ptsTo (ab 0 + 25#64) .full padBs) ∗ _) ?_
+            rw [sepExists_sepConj_left]
+            apply sepExists_elim; intro padBs
+            refine Entails.trans (by sep_frame; exact Entails.rfl : _ ⊢ ⌜padBs.length = 7⌝ ∗ _) ?_
+            apply pure_sepConj_elim_left; intro hpad
+            have hstack16 := merge_lw_stack16 (ab 0) padBs hpad
+            have hstack16_len : (leBytes64 0#64 ++ [0#8] ++ padBs).length = MemW.w128.bytes := by
+              simp [leBytes64, MemW.bytes, hpad]
+            have hq0_len : (leBytes64 0#64 ++ leBytes64 1#64).length = MemW.w128.bytes := by decide
+            apply wpOps_pure_eq (.int .w64 (ab 0)) (by
+              change Val.int .w64 (ab 0 + 0#64) = Val.int .w64 (ab 0); rw [BitVec.add_zero])
+            refine Entails.trans (by sep_frame; exact Entails.rfl : _ ⊢ ptsTo (ab 0) .full (leBytes64 0#64 ++ leBytes64 1#64) ∗ _) ?_
+            apply wpOps_load_eq (ab 0) .full (leBytes64 0#64 ++ leBytes64 1#64)
+              (Val.decodeLE .w128 (leBytes64 0#64 ++ leBytes64 1#64)) rfl hq0_len rfl
+            apply wpOps_pure_eq (.int .w64 16#64) rfl
+            apply wpOps_pure_eq (.int .w64 (ab 0 + 16#64)) rfl
+            refine Entails.trans (by
+              rw [← hstack16]; sep_frame; exact Entails.rfl : _ ⊢ ptsTo (ab 0 + 16#64) .full (leBytes64 0#64 ++ [0#8] ++ padBs) ∗ _) ?_
+            apply wpOps_load_eq (ab 0 + 16#64) .full (leBytes64 0#64 ++ [0#8] ++ padBs)
+              (Val.decodeLE .w128 (leBytes64 0#64 ++ [0#8] ++ padBs)) rfl hstack16_len rfl
+            apply wpOps_pure_eq (.int .w64 4#64) rfl
+            apply wpOps_pure_eq (.int .w64 (stdoutGlobalAddr pl + 16#64)) (by
+              change Val.int .w64 (stdoutGlobalAddr pl + 12#64 + 4#64) = Val.int .w64 (stdoutGlobalAddr pl + 16#64)
+              congr 1; bv_omega)
+            refine Entails.trans (by sep_frame; exact Entails.rfl : _ ⊢ ptsTo (stdoutGlobalAddr pl + 16#64) .full (leBytes64 0xffffffffffffffff#64) ∗ _) ?_
+            apply wpOps_load_eq (stdoutGlobalAddr pl + 16#64) .full (leBytes64 0xffffffffffffffff#64)
+              (.int .w64 0xffffffffffffffff#64) rfl rfl (decodeLE_w64 0xffffffffffffffff#64)
+            refine Entails.trans (by sep_frame; exact Entails.rfl : _ ⊢ ptsTo (stdoutGlobalAddr pl + 12#64) .full (leBytes32 1#32) ∗ _) ?_
+            apply wpOps_load_eq (stdoutGlobalAddr pl + 12#64) .full (leBytes32 1#32)
+              (.int .w32 1#32) rfl rfl (decodeLE_w32 1#32)
+            apply wpOps_pure_eq (.int .w64 1#64) rfl
+            apply wpOps_pure_eq (.int .w64 0#64) (by
+              change Val.int .w64 (0xffffffffffffffff#64 + 1#64) = Val.int .w64 0#64; congr 1)
+            apply wpOps_pure_eq (.int .w32 1#32) rfl
+            apply wpOps_pure_eq (.int .w32 0#32) (by
+              change Val.int .w32 (1#32 - 1#32) = Val.int .w32 0#32; congr 1)
+            apply wpOps_pure_eq (.int .w64 12#64) rfl
+            apply wpOps_pure_eq (.int .w64 (stdoutGlobalAddr pl + 24#64)) (by
+              change Val.int .w64 (stdoutGlobalAddr pl + 12#64 + 12#64) = Val.int .w64 (stdoutGlobalAddr pl + 24#64)
+              congr 1; bv_omega)
+            have hstd24_split := ptsToUninit_add (addr := stdoutGlobalAddr pl + 24#64) (m := 16) (n := 16) (by decide)
+            have hstd40 : stdoutGlobalAddr pl + 24#64 + 16#64 = stdoutGlobalAddr pl + 40#64 := by bv_omega
+            rw [hstd40] at hstd24_split
+            rw [hstd24_split]
+            refine Entails.trans (by sep_frame; exact Entails.rfl : _ ⊢ ptsToUninit (stdoutGlobalAddr pl + 24#64) MemW.w128.bytes ∗ _) ?_
+            apply wpOps_store_uninit_eq (stdoutGlobalAddr pl + 24#64) (leBytes64 0#64 ++ leBytes64 1#64) rfl
+              (Val.encodeLE_decodeLE .w128 hq0_len)
+            apply wpOps_pure_eq (.int .w64 28#64) rfl
+            apply wpOps_pure_eq (.int .w64 (stdoutGlobalAddr pl + 40#64)) (by
+              change Val.int .w64 (stdoutGlobalAddr pl + 12#64 + 28#64) = Val.int .w64 (stdoutGlobalAddr pl + 40#64)
+              congr 1; bv_omega)
+            refine Entails.trans (by sep_frame; exact Entails.rfl : _ ⊢ ptsToUninit (stdoutGlobalAddr pl + 40#64) MemW.w128.bytes ∗ _) ?_
+            apply wpOps_store_uninit_eq (stdoutGlobalAddr pl + 40#64) (leBytes64 0#64 ++ [0#8] ++ padBs) rfl
+              (Val.encodeLE_decodeLE .w128 hstack16_len)
+            apply wpOps_pure_eq (.int .w64 4#64) rfl
+            apply wpOps_pure_eq (.int .w64 (stdoutGlobalAddr pl + 16#64)) (by
+              change Val.int .w64 (stdoutGlobalAddr pl + 12#64 + 4#64) = Val.int .w64 (stdoutGlobalAddr pl + 16#64)
+              congr 1; bv_omega)
+            refine Entails.trans (by sep_frame; exact Entails.rfl : _ ⊢ ptsTo (stdoutGlobalAddr pl + 16#64) .full (leBytes64 0xffffffffffffffff#64) ∗ _) ?_
+            apply wpOps_store_full_eq (stdoutGlobalAddr pl + 16#64) (leBytes64 0xffffffffffffffff#64) (leBytes64 0#64) rfl rfl (encodeLE_w64 0#64)
+            refine Entails.trans (by sep_frame; exact Entails.rfl : _ ⊢ ptsTo (stdoutGlobalAddr pl + 12#64) .full (leBytes32 1#32) ∗ _) ?_
+            apply wpOps_store_full_eq (stdoutGlobalAddr pl + 12#64) (leBytes32 1#32) (leBytes32 0#32) rfl rfl (encodeLE_w32 0#32)
+            apply wpOps_pure_eq (.bool false) rfl
+            apply wpOps_nil_erased (A := arm64V4Arch)
+            apply wpTerm_condBr_false [] rfl rfl
+            -- Block 10: __aarch64_swp4_rel
+            apply wpBlockTerm_step_erased (blk := rtCleanupClosureInit_l2.blocks[10]!) (hBlk := rfl)
+            apply wpOps_pure_eq (.int .w64 (stdoutGlobalAddr pl)) (by
+              change Val.int .w64 (stdoutGlobalAddr pl + 0#64) = Val.int .w64 (stdoutGlobalAddr pl); rw [BitVec.add_zero])
+            apply wpOps_pure_eq (.int .w32 0#32) rfl
+            apply wpOps_pure_eq (.int .w32 0#32) rfl
+            apply wpOps_pure_eq (.int .w32 0#32) rfl
+            apply wpOps_pure_eq (.int .w64 0#64) rfl
+            apply wpOps_pure_eq (.int .w64 8#64) rfl
+            apply wpOps_pure_eq (.int .w64 (stdoutGlobalAddr pl + 8#64)) rfl
+            apply wpOps_pure_eq (.int .w64 0#64) rfl
+            refine Entails.trans (by sep_frame; exact Entails.rfl : _ ⊢ ptsTo (stdoutGlobalAddr pl) .full (leBytes64 tid) ∗ _) ?_
+            apply wpOps_store_full_eq (stdoutGlobalAddr pl) (leBytes64 tid) (leBytes64 0#64) rfl rfl (encodeLE_w64 0#64)
+            refine Entails.trans (by
+              sep_frame; exact Entails.rfl : _ ⊢
+                (ptsTo (pl.symAddr "__aarch64_have_lse_atomics") dqLse [lseFlag] ∗
+                 ptsTo (stdoutGlobalAddr pl + 8#64) .full (leBytes32 1#32)) ∗ _) ?_
+            refine Entails.trans (sepConj_mono_left _ (by
+              dsimp only [swp4V4, ptsToU8, ptsToU32]
+              exact pure_sepConj_intro_left hstd8_al Entails.rfl :
+                (ptsTo (pl.symAddr "__aarch64_have_lse_atomics") dqLse [lseFlag] ∗
+                 ptsTo (stdoutGlobalAddr pl + 8#64) .full (leBytes32 1#32)) ⊢
+                  swp4V4.pre [.int .w64 0#64, .int .w64 (stdoutGlobalAddr pl + 8#64)])) ?_
+            apply wpOps_call_eq swp4V4 [.int .w64 0#64, .int .w64 (stdoutGlobalAddr pl + 8#64)] rfl
+              (Or.inr (Or.inr (Or.inl ⟨rfl, rfl, rfl⟩)))
+            intro retVals2
+            cases retVals2 with
+            | nil => dsimp only [swp4V4]; exact Entails.trans (sepConj_elim_right _ _) (pure_elim False.elim)
+            | cons r1 rs1 =>
+              cases rs1 with
+              | cons _ _ =>
+                cases r1 with
+                | bool _ | v128 _ =>
+                  dsimp only [swp4V4]; exact Entails.trans (sepConj_elim_right _ _) (pure_elim False.elim)
+                | int w _ =>
+                  cases w <;> (dsimp only [swp4V4]; exact Entails.trans (sepConj_elim_right _ _) (pure_elim False.elim))
+              | nil =>
+                cases r1 with
+                | bool _ | v128 _ =>
+                  dsimp only [swp4V4]; exact Entails.trans (sepConj_elim_right _ _) (pure_elim False.elim)
+                | int w1 r1v =>
+                  cases w1 with
+                  | w8 | w16 | w32 =>
+                    dsimp only [swp4V4]; exact Entails.trans (sepConj_elim_right _ _) (pure_elim False.elim)
+                  | w64 =>
+                    dsimp only [swp4V4, ptsToU8, ptsToU32]
+                    refine Entails.trans (by sep_frame; exact Entails.rfl : _ ⊢ ⌜r1v = (1#32).zeroExtend 64⌝ ∗ _) ?_
+                    apply pure_sepConj_elim_left; rintro rfl
+                    apply wpOps_pure_eq (.int .w32 1#32) rfl
+                    apply wpOps_pure_eq (.int .w32 2#32) rfl
+                    apply wpOps_pure_eq (.bool false) rfl
+                    apply wpOps_nil_erased (A := arm64V4Arch)
+                    apply wpTerm_condBr_false [] rfl rfl
+                    -- Block 11: drop_handler
+                    apply wpBlockTerm_step_erased (blk := rtCleanupClosureInit_l2.blocks[11]!) (hBlk := rfl)
+                    apply wpOps_pure_eq (.int .w64 (unixGlobalsAddr pl + 80#64)) rfl
+                    apply wpOps_pure_eq (.int .w64 0xfffffffffffff000#64) rfl
+                    apply wpOps_pure_eq (.int .w64 ((unixGlobalsAddr pl + 80#64) &&& 0xfffffffffffff000#64)) rfl
+                    apply wpOps_pure_eq (.int .w64 (unixGlobalsAddr pl + 80#64)) rfl
+                    apply wpOps_pure_eq (.int .w64 0xfff#64) rfl
+                    apply wpOps_pure_eq (.int .w64 ((unixGlobalsAddr pl + 80#64) &&& 0xfff#64)) rfl
+                    apply wpOps_pure_eq (.int .w64 (unixGlobalsAddr pl + 80#64)) (by
+                      change Val.int .w64 (((unixGlobalsAddr pl + 80#64) &&& 0xfffffffffffff000#64) +
+                        ((unixGlobalsAddr pl + 80#64) &&& 0xfff#64)) = Val.int .w64 (unixGlobalsAddr pl + 80#64)
+                      rw [bv_page_lo12_add])
+                    refine Entails.trans (by sep_frame; exact Entails.rfl : _ ⊢ ptsTo (unixGlobalsAddr pl + 80#64) dqHandler (leBytes64 handlerVal) ∗ _) ?_
+                    apply wpOps_load_eq (unixGlobalsAddr pl + 80#64) dqHandler (leBytes64 handlerVal) (.int .w64 handlerVal) rfl rfl (decodeLE_w64 handlerVal)
+                    refine Entails.trans (by
+                      sep_frame; exact Entails.rfl : _ ⊢
+                        (tpidrOwn .discarded tp ∗ ptsTo (pl.symAddr "__aarch64_have_lse_atomics") dqLse [lseFlag] ∗
+                         ErrnoOwn ∗ dropPre) ∗ _) ?_
+                    refine Entails.trans (sepConj_mono_left _ (by
+                      dsimp only [dropV4, ptsToU8]; exact pure_sepConj_intro_left rfl Entails.rfl :
+                        (tpidrOwn .discarded tp ∗ ptsTo (pl.symAddr "__aarch64_have_lse_atomics") dqLse [lseFlag] ∗
+                         ErrnoOwn ∗ dropPre) ⊢ dropV4.pre [.int .w64 handlerVal])) ?_
+                    apply wpOps_call_eq dropV4 [.int .w64 handlerVal] rfl
+                      (Or.inr (Or.inr (Or.inr ⟨rfl, rfl, rfl⟩)))
+                    intro _
+                    dsimp only [dropV4, ptsToU8]
+                    apply wpOps_nil_erased (A := arm64V4Arch)
+                    apply wpTerm_ret_eq [] rfl
+                    have hgl32 := merge_lw_global32_v4 (stdoutGlobalAddr pl + 24#64) padBs hpad
+                    rw [show stdoutGlobalAddr pl + 24#64 + 16#64 = stdoutGlobalAddr pl + 40#64 by bv_omega] at hgl32
+                    have hreclaim0 := reclaim_uninit32_two16 (ab 0) (leBytes64 0#64 ++ leBytes64 1#64)
+                      (leBytes64 0#64 ++ [0#8] ++ padBs) hq0_len hstack16_len
+                    have hreclaimBoth :
+                        ((ptsTo (ab 0) .full (leBytes64 0#64 ++ leBytes64 1#64) ∗
+                            ptsTo (ab 0 + 16#64) .full (leBytes64 0#64 ++ [0#8] ++ padBs)) ∗
+                          ptsTo (ab 1 + 4#64) .full [0#8]) ⊢
+                        |==> (ptsToUninit (ab 0) 32 ∗ ptsToUninit (ab 1 + 4#64) 1) :=
+                      Entails.trans (sepConj_mono hreclaim0 (ptsTo_uninit_of_full (ab 1 + 4#64) [0#8])) (bupd_sepConj _ _)
+                    refine Entails.trans (by
+                      sep_frame; exact Entails.rfl : _ ⊢
+                        ((ptsTo (ab 0) .full (leBytes64 0#64 ++ leBytes64 1#64) ∗
+                            ptsTo (ab 0 + 16#64) .full (leBytes64 0#64 ++ [0#8] ++ padBs)) ∗
+                          ptsTo (ab 1 + 4#64) .full [0#8]) ∗ _) ?_
+                    refine Entails.trans (sepConj_mono_left _ hreclaimBoth) ?_
+                    refine Entails.trans (bupd_frame_r _ _) (bupd_mono (by
+                      rw [← split_uninit32_lw (ab 0)]
+                      refine Entails.trans ?_ (sepConj_mono_left _
+                        (pure_sepConj_intro_left hB0 (sepConj_mono_right _ (pure_sepConj_intro_left hB1 Entails.rfl))))
+                      refine Entails.trans (by
+                        sep_frame; exact Entails.rfl : _ ⊢
+                          (ptsTo (stdoutGlobalAddr pl + 24#64) .full (leBytes64 0#64 ++ leBytes64 1#64) ∗
+                            ptsTo (stdoutGlobalAddr pl + 40#64) .full (leBytes64 0#64 ++ [0#8] ++ padBs)) ∗ _) ?_
+                      refine Entails.trans (sepConj_mono_left _ hgl32) ?_
+                      sep_cancel)))
+  refine AbiCallOk.conseq ?_ ?_ ?_ hTpOk
+  · exact Nat.le_refl _
+  · intro rb
+    dsimp only [onceClosureSpec, v4Spec]
+    rw [show readCallConvArgs cc1_0 rb = [.int .w64 rb.x0] from rfl]
+    apply pure_sepConj_elim_left; intro hx0
+    refine Entails.trans ?_ (sepConj_mono_right _ (pure_sepConj_intro_left (by rw [hx0]) Entails.rfl))
+    have hdup : tpidrOwn .discarded tp = (tpidrOwn .discarded tp ∗ tpidrOwn .discarded tp) :=
+      pers_dup (tpidrOwn .discarded tp)
+    dsimp only [rtCleanupInitPre]
+    rw [hdup]
+    sep_cancel
+  · intro _ _
+    dsimp only [onceClosureSpec, v4Spec]
+    sep_cancel
 
 /-- `rtCleanupVtableShimAtom` proof forwarding any `onceClosureSpec` on `rtCleanupClosureAtom`. -/
 theorem rt_cleanup_vtable_shim_ok_of_closure (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
@@ -515,17 +1247,50 @@ theorem rt_cleanup_vtable_shim_ok_of_closure (onExit : ProcessOutcome → Prop) 
     AbiCallOk onExit (pl.atomAddr rtCleanupVtableShimAtom.id)
       (CodeAtomLoaded rtCleanupVtableShimAtom pl ∗ calleeCtx)
       (rtCleanupVtableShimSpec shimPtr optPtr dqShim closureStack bodyPre bodyPost) := by
-  apply AbiCallOk.of_exact_stack; intro rb hsp; dsimp only [rtCleanupVtableShimSpec]
-  apply Reaches.assert_pure (φ := rb.x0 = shimPtr ∧ shimPtr.toNat % 8 = 0) (by sep_frame); rintro ⟨hx0, hshim_al⟩
-  apply Reaches.assert_pure (φ := 32 + closureStack ≤ rb.sp.toNat) (by dsimp only [StackBelow]; sep_frame)
-  intro hsp_cap; have hsp32 := sp_sub_aligned 32 (by decide) hsp (by omega) (by decide)
-  have hslot_al : (rb.sp - 32#64 + 8#64).toNat % 8 = 0 := by
-    let M := 2 ^ 64; have hsp_M : rb.sp.toNat < M := rb.sp.isLt
-    have hsub : (rb.sp - 32#64).toNat = rb.sp.toNat - 32 := by
-      rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by change 32 ≤ rb.sp.toNat; omega))]; rfl
-    rw [BitVec.toNat_add, hsub, show (8#64 : BitVec 64).toNat = 8 from rfl,
-      Nat.mod_eq_of_lt (show rb.sp.toNat - 32 + 8 < M by omega)]; omega
-  have hcall := hclosure (rb.sp - 32#64 + 8#64) hslot_al
-  rw [hx0]; sym_stack_alloc 32; sym_steps 6; norm_regs; sym_call hcall; sym_steps 2; sym_stack_free; sym_ret
+  let callV4 (closurePtr : BitVec 64) : V4CallSpec SepProp := {
+    cc := ccId_gpr 1 0,
+    pre := fun args => ⌜args = [.int .w64 closurePtr]⌝ ∗ ptsToU64 closurePtr .full optPtr ∗ bodyPre,
+    post := fun _ _ => ptsToU64 closurePtr .full optPtr ∗ bodyPost
+  }
+  let envCtx : Arm64EnvCtx := {
+    symAddr := fun _ => 0#64,
+    calls := fun sym cc spec =>
+      sym = 0 ∧ cc = ccId_gpr 1 0 ∧ ∃ closurePtr : BitVec 64, closurePtr.toNat % 8 = 0 ∧ spec = callV4 closurePtr,
+    callsInd := fun _ _ _ => False
+  }
+  have hCall : ∀ spec : V4CallSpec SepProp, envCtx.calls 0 (ccId_gpr 1 0) spec →
+      (CodeAtomLoaded rtCleanupVtableShimAtom pl ∗ calleeCtx) ⊢
+        AtomSep.ABI.V2.FnSpecAt onExit (pl.atomAddr rtCleanupClosureAtom.id)
+          (V4CallSpec.toCallSpec (AtomSep.ABI.V2.CallSig.c 1 0 closureStack .sysv) spec) := by
+    rintro spec ⟨_, _, closurePtr, hAl, rfl⟩
+    exact fnSpecAt_of_abiCallOk_v4 (callConvToCallSig?_cc1_0 closureStack .sysv) (Nat.le_refl _)
+      (fun rb => by
+        rw [show readCallConvArgs cc1_0 rb = [.int .w64 rb.x0] from rfl]
+        dsimp only [callV4, onceClosureSpec]
+        apply pure_sepConj_elim_left; intro h
+        have hx0 : rb.x0 = closurePtr := by simpa using h
+        exact pure_sepConj_intro_left hx0 Entails.rfl)
+      (fun _ _ => Entails.rfl)
+      (AbiCallOk.mono_ctx (sepConj_elim_right _ _) (hclosure closurePtr hAl))
+  have hLower := rtCleanupVtableShim_lower_l2 (envCtx := envCtx) closureStack
+    (sepConj_elim_left _ _) hven_18 hCall
+  let v4Spec : V4CallSpec SepProp := {
+    cc := ccId_gpr 1 0,
+    pre := fun args => ⌜args = [.int .w64 shimPtr]⌝ ∗ ptsToU64 shimPtr dqShim optPtr ∗ bodyPre,
+    post := fun _ _ => ptsToU64 shimPtr dqShim optPtr ∗ bodyPost
+  }
+  refine abiCallOk_of_v4_noTpidrWith (v4Spec := v4Spec) (Nat.le_refl _)
+    (fun rb => by
+      rw [show readCallConvArgs cc1_0 rb = [.int .w64 rb.x0] from rfl]
+      dsimp only [rtCleanupVtableShimSpec, v4Spec]
+      apply pure_sepConj_elim_left; rintro ⟨hx0, _⟩
+      exact pure_sepConj_intro_left (by rw [hx0]) Entails.rfl)
+    (fun _ _ => Entails.rfl) hLower ?_
+  intro args ab hAb
+  have hAl := cleanup_shim_ab0_align hAb
+  dsimp only [v4Spec]
+  refine Entails.trans (by sep_cancel : _ ⊢ ⌜args = [.int .w64 shimPtr]⌝ ∗ ((ptsToU64 shimPtr dqShim optPtr ∗ bodyPre) ∗ allocaRes rtCleanupVtableShim_l2.allocas ab)) ?_
+  apply pure_sepConj_elim_left; rintro rfl
+  exact rtCleanupVtableShim_wpFn (envCtx := envCtx) (ab := ab) ⟨rfl, rfl, ab 0, hAl, rfl⟩
 end VerifiedLibraries.RustStd
 end

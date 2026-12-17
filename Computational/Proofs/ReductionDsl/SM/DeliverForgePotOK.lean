@@ -11,14 +11,13 @@ module
 
 import Computational.Proofs.ReductionDsl.SM.RedFSPotOK
 public import Computational.Proofs.ReductionDsl.SM.DeliverForge -- proof-setup: allow-public-import
-import Computational.Proofs.ReductionDsl.Notation
 public import Computational.Proofs.ReductionDsl.SM.RedFSPotOKHooks -- proof-setup: allow-public-import
 
 /-!
-# Potential-Based FS-AEAD Query Bounds for `DeliverForge`
+# Potential-Based Query Bounds for `DeliverForge` (`deliverForgeEC`, `implECDF`)
 
-Proves the `min (2 * q) (q + 2)` total query bound and `q` decryption query bound for
-`redFSAuthDFProg` over `SM.specDF`.
+Provides unified `EngineCombSpec` step bounds for `deliverForgeEC` and `implECDF`, plus the
+`hooksFSC` instantiation.
 -/
 
 namespace Computational.Proofs.ReductionDsl.SM.DeliverForgePotOK
@@ -28,26 +27,94 @@ public section
 set_option autoImplicit false
 
 open OracleSpec OracleComp
-open _root_.ReductionDsl (Ty Env Expr Comp CostedReduction isGameQuery)
-open _root_.CryptoGames.CKA (ckaSMQDF ckaHdrCtTy)
+open _root_.ReductionDsl (Ty Iface Env Expr Comp isGameQuery)
+open _root_.CryptoGames.CKA (ckaSig ckaOps ckaSMQDF ckaHdrCtTy)
 open _root_.CryptoGames.PRFPRNG (prngSig prngOps)
-open _root_.CryptoGames.SM (pGet otherE)
+open _root_.CryptoGames.SM (orE_eval)
 open _root_.CryptoGames.SM.Engine
-  (ConfigEC Policy modeCfgEC
-   cGsSt esG esH esMk esSetG esSetH
-   vRecvC commitEC deliverForgeEC implECDF
-   eval_bind eval_bind_ret)
-open _root_.CryptoGames.SM.Construction
-  (Header PartyState Mode
-   fsEsTy hooksFSC initFSEStateC fsHdrDecWt
-   redFSAuthDFProg redFSAuthDFProg_totalQueries)
-open Computational.Proofs.ReductionDsl.SM.RedFSPotOKHooks
-  (fsEsInv fsPot pGet_eval_st_fs fsVpInv_pGet cGsSetWin_st_fs
-   PotOKInvFS potInvFS_ret potInvFS_ite potInvFS_caseOpt potInvFS_caseSum
-   vRecvC_hooksFSC_potOKInv)
-open Computational.Proofs.ReductionDsl.SM.RedFSPotOK
-  (fsEsInv_of_st_eq commitEC_hooksFSC_potOKInv implEC_hooksFSC_potOKInv initFSEStateC_potOKInv
-   costedReduction_makesAtMostQueries_fs costedReduction_makesAtMostDecQueries_fs)
+  (HooksC ConfigEC Policy vpTblTy esTy esAbort deliverForgeEC implECDF eval_bind eval_bind_ret)
+open _root_.CryptoGames.SM.Construction (Header Mode fsEsTy hooksFSC)
+open Computational.Proofs.ReductionDsl.SM.PotOKEngine
+  (PotOKInv potInv_ret potInv_ite potInv_caseOpt potInv_caseSum
+   esPairInv combPot EngineCombSpec hPot_of_comb
+   vRecvInjectTail_comb_potOKInv implEC_comb_potOKInv)
+open Computational.Proofs.ReductionDsl.SM.RedFSPotOKHooks (fsEsInv fsPot PotOKInvFS)
+open Computational.Proofs.ReductionDsl.SM.RedFSPotOK (hooksFSC_combSpec)
+
+section GenericDFPotOK
+
+variable
+  {KC Γ CCoins T I KR RSt K SS RS M E : Type}
+  {ckaInitA ckaInitB : KC → Γ} {ckaSend : Γ → CCoins → Γ × T × I} {ckaReceive : Γ → T → Γ × I}
+  {prngInit : KR → RSt} {prngUp : RSt → I → RSt × K}
+  {fsInitSender : K → SS} {fsInitReceiver : K → RS}
+  {fsSend : SS → Header T → M → SS × E} {fsReceive : RS → Header T → E → Option (RS × ℕ × M)}
+  {eqT : T → T → Bool} {eqI : I → I → Bool} {eqM : M → M → Bool} {eqE : E → E → Bool}
+  {lam : I} {defaultE : E}
+
+local notation "S_cka" => ckaSig KC Γ CCoins T I KR RSt K SS RS M E
+local notation "OO_cka" =>
+  ckaOps ckaInitA ckaInitB ckaSend ckaReceive prngInit prngUp
+    fsInitSender fsInitReceiver fsSend fsReceive eqT eqI eqM eqE lam defaultE
+local notation "hdrCtTy" => ckaHdrCtTy KC Γ CCoins T I KR RSt K SS RS M E
+
+variable
+  {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
+  {I' : Iface (ckaSig KC Γ CCoins T I KR RSt K SS RS M E) (unifSpec + TSpec)}
+  {P : (unifSpec + TSpec).Domain → Prop} [DecidablePred P]
+  {γvT svT ssvT rsvT hsT : Ty (ckaSig KC Γ CCoins T I KR RSt K SS RS M E)}
+  {H : HooksC (ckaOps ckaInitA ckaInitB ckaSend ckaReceive prngInit prngUp
+    fsInitSender fsInitReceiver fsSend fsReceive eqT eqI eqM eqE lam defaultE)
+    I' γvT svT ssvT rsvT hsT}
+
+local notation "vpTbl" => @vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT
+
+theorem deliverForgeEC_comb_potOKInv {vpInv : (vpTbl).denote → Prop} {hPot : hsT.denote → ℕ}
+    {vpPot : (vpTbl).denote → ℕ} {commitNeed : (vpTbl).denote → (vpTbl).denote → ℕ}
+    (hH : EngineCombSpec P H vpInv hPot vpPot commitNeed) (L Δ qep : ℕ) (cfg : ConfigEC OO_cka)
+    {Γ' : List (Ty S_cka)} (esE : Expr OO_cka Γ' (esTy vpTbl hsT))
+    (argE : Expr OO_cka Γ' (.prod .bool (.prod hdrCtTy hdrCtTy)))
+    (ρ : Env Γ') (m : ℕ) (hInv : esPairInv vpInv (esE.eval ρ)) :
+    PotOKInv P (fun x => esPairInv vpInv x.2) (fun x => m + combPot hPot vpPot x.2)
+      ((deliverForgeEC H L Δ qep cfg esE argE).eval ρ) (1 + m + combPot hPot vpPot (esE.eval ρ)) := by
+  unfold deliverForgeEC; rw [eval_bind_ret]
+  refine potInv_ite
+    (fun _ => potInv_ret (by simpa [Expr.eval, Expr.v0] using hInv)
+      (by simp only [Expr.eval, Expr.v0, Env.get_cons_zero]; omega)) fun hNot => ?_
+  have hab : (esE.eval ρ).2.2 = false := by
+    simp [orE_eval, esAbort, Expr.eval, Expr.v0] at hNot; exact hNot.1
+  refine potInv_caseOpt
+    (fun _ => potInv_ret (by simpa [Expr.eval, Expr.v0] using hInv)
+      (by simp only [Expr.eval, Expr.v0, Env.get_cons_zero]; omega))
+    (fun r1 _ => potInv_ite
+      (fun _ => potInv_ret (by simpa [Expr.eval, Expr.v1] using hInv)
+        (by simp only [Expr.eval, Expr.v1, Env.get_cons_succ, Env.get_cons_zero]; omega))
+      (fun _ => vRecvInjectTail_comb_potOKInv hH L (.fst (Expr.v1 (O := OO_cka))) (.fst (.snd .v1))
+        (.snd (.snd (.snd .v1))) (.cons r1 (.cons (esE.eval ρ, argE.eval ρ) ρ)) m
+        (by simpa [Expr.eval, Expr.v1] using hInv) (by simpa [Expr.eval, Expr.v1] using hab)
+        (fun _ => rfl) (fun _ _ => rfl) (fun _ _ _ => rfl) (fun _ _ _ => rfl)))
+
+theorem implECDF_comb_potOKInv {vpInv : (vpTbl).denote → Prop} {hPot : hsT.denote → ℕ}
+    {vpPot : (vpTbl).denote → ℕ} {commitNeed : (vpTbl).denote → (vpTbl).denote → ℕ}
+    (hH : EngineCombSpec P H vpInv hPot vpPot commitNeed) (L Δ qep maxSkip : ℕ)
+    (cfg : ConfigEC OO_cka) (π : Policy) {Γ' : List (Ty S_cka)}
+    (esE : Expr OO_cka Γ' (esTy vpTbl hsT))
+    (qE : Expr OO_cka Γ' (ckaSMQDF KC Γ CCoins T I KR RSt K SS RS M E))
+    (ρ : Env Γ') (m : ℕ) (hInv : esPairInv vpInv (esE.eval ρ)) :
+    PotOKInv P (fun x => esPairInv vpInv x.2) (fun x => m + combPot hPot vpPot x.2)
+      ((implECDF H L Δ qep maxSkip cfg π esE qE).eval ρ) (1 + m + combPot hPot vpPot (esE.eval ρ)) := by
+  unfold implECDF; rw [eval_bind_ret]
+  refine potInv_caseSum (fun _ _ => ?_) (fun _ _ => ?_)
+  · exact (eval_bind _ _ _).symm ▸ PotOKInv.bindPot
+      (implEC_comb_potOKInv hH L Δ qep maxSkip cfg π (.fst (Expr.v1 (O := OO_cka))) .v0 _ m
+        (by simpa [Expr.eval, Expr.v1] using hInv))
+      (fun _ h' => potInv_ret (by simpa [Expr.eval, Expr.v0] using h') (by simp [Expr.eval, Expr.v0]))
+  · exact (eval_bind _ _ _).symm ▸ PotOKInv.bindPot
+      (deliverForgeEC_comb_potOKInv hH L Δ qep cfg (.fst (Expr.v1 (O := OO_cka))) .v0 _ m
+        (by simpa [Expr.eval, Expr.v1] using hInv))
+      (fun _ h' => potInv_ret (by simpa [Expr.eval, Expr.v0] using h') (by simp [Expr.eval, Expr.v0]))
+
+end GenericDFPotOK
 
 section DeliverForgeFsPotOK
 
@@ -78,146 +145,8 @@ theorem deliverForgeEC_hooksFSC_potOKInv (L B Δcka qep : ℕ) (mo : Mode) (j : 
       (fun x => m + fsPot (KC := KC) (Γ := Γ) (CCoins := CCoins) (KR := KR) (M := M) x.2)
       ((deliverForgeEC (hooksFSC (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
           (sampI := sampI) (sampK := sampK) L B Δcka mo j) L (2 + Δcka) qep cfg esE argE).eval ρ)
-      (1 + m + fsPot (KC := KC) (Γ := Γ) (CCoins := CCoins) (KR := KR) (M := M) (esE.eval ρ)) := by
-  unfold deliverForgeEC; rw [eval_bind_ret]
-  refine potInvFS_ite
-    (fun _ => potInvFS_ret (by simpa [Expr.eval, Expr.v0] using hInv)
-      (by simp only [Expr.eval, Expr.v0, Env.get_cons_zero]; omega))
-    (fun _ => ?_)
-  refine potInvFS_caseOpt
-    (fun _ => potInvFS_ret (by simpa [Expr.eval, Expr.v0] using hInv)
-      (by simp only [Expr.eval, Expr.v0, Env.get_cons_zero]; omega))
-    (fun r1 _ => potInvFS_ite
-      (fun _ => potInvFS_ret (by simpa [Expr.eval, Expr.v1] using hInv)
-        (by simp only [Expr.eval, Expr.v1, Env.get_cons_succ, Env.get_cons_zero]; omega))
-      (fun _ => ?_))
-  rw [eval_bind]
-  have hRecv := vRecvC_hooksFSC_potOKInv (sampKR := sampKR) (sampKC := sampKC)
-    (sampCCoins := sampCCoins) (sampI := sampI) (sampK := sampK)
-    L B Δcka mo j (esH (.fst (Expr.v1 (O := OO)))) (esG (.fst .v1))
-    (.fst (.snd .v1)) (pGet (cGsSt (esG (.fst .v1))) (.fst (.snd .v1)))
-    (.snd (.snd (.snd .v1))) .none
-    (.cons r1 (.cons (esE.eval ρ, argE.eval ρ) ρ)) m
-    (by
-      simp only [pGet_eval_st_fs, cGsSt, esG, Expr.eval, Expr.v1,
-        Env.get_cons_zero, Env.get_cons_succ]
-      exact fsVpInv_pGet mo.tStar (esE.eval ρ).1.1 (argE.eval ρ).1 hInv)
-  simp only [esH, Expr.eval, Expr.v1, Env.get_cons_zero, Env.get_cons_succ] at hRecv
-  refine PotOKInvFS.bindPot hRecv (fun recvOut hRecvInv => ?_)
-  refine potInvFS_caseOpt
-    (fun _ => potInvFS_ret (by simpa [fsEsInv, esMk, esG, Expr.eval, Expr.v2] using hInv)
-      (by simp [fsPot, esMk, Expr.eval, Expr.v0]))
-    (fun resIn hSome => ?_)
-  simp only [Expr.eval, Expr.v0, Env.get_cons_zero] at hSome
-  refine potInvFS_caseOpt
-    (fun _ => potInvFS_ret
-      (by simpa [fsEsInv, esSetH, esMk, esG, Expr.eval, Expr.v0, Expr.v3] using hInv)
-      (by simp [fsPot, esSetH, esMk, Expr.eval, Expr.v0, Expr.v1]))
-    (fun tup hInSome => ?_)
-  simp only [Expr.eval, Expr.v0, Env.get_cons_zero] at hInSome
-  refine potInvFS_ite
-    (fun _ => potInvFS_ret
-      (by simpa [fsEsInv, esSetH, esMk, esG, Expr.eval, Expr.v0, Expr.v4] using hInv)
-      (by simp [fsPot, esSetH, esMk, Expr.eval, Expr.v0, Expr.v2]))
-    (fun _ => potInvFS_ite (fun _ => ?_) (fun _ => ?_))
-  · rw [eval_bind]
-    have hCom := commitEC_hooksFSC_potOKInv (sampKR := sampKR) (sampKC := sampKC)
-      (sampCCoins := sampCCoins) (sampI := sampI) (sampK := sampK)
-      L B Δcka mo j (esSetH (.fst (Expr.v4 (O := OO))) (.snd .v2))
-      (esG (.fst .v4)) (.fst (.snd .v4)) (pGet (cGsSt (esG (.fst .v4))) (.fst (.snd .v4)))
-      (.fst .v0) (.pair (otherE (.fst (.snd .v4)))
-        (.pair (.fst (.snd .v0)) (.fst (.snd (.snd .v0)))))
-      (.cons tup (.cons resIn (.cons recvOut (.cons r1 (.cons (esE.eval ρ, argE.eval ρ) ρ))))) m
-      (by simpa [fsEsInv, esSetH, esMk, esG, Expr.eval, Expr.v0, Expr.v4] using hInv)
-      (by simpa [fsEsInv, esG, Expr.eval, Expr.v4] using hInv)
-      (by simpa [Expr.eval, Expr.v0, Env.get_cons_zero] using hRecvInv tup (by rw [hSome, hInSome]))
-    simp only [fsPot, esSetH, esMk, Expr.eval, Expr.v0, Expr.v2, Env.get_cons_zero, Env.get_cons_succ] at hCom
-    refine PotOKInvFS.bindPot hCom (fun comOut hComInv => ?_)
-    refine potInvFS_caseOpt
-      (fun _ => potInvFS_ret (by simpa [Expr.eval, Expr.v0] using hComInv.1)
-        (by simp [fsPot, Expr.eval, Expr.v0]))
-      (fun s_acc hs_acc => ?_)
-    simp only [Expr.eval, Expr.v0, Env.get_cons_zero] at hs_acc
-    refine potInvFS_ret ?_ (by simp [fsPot, esSetG, esMk, esH, Expr.eval, Expr.v0, Expr.v1])
-    simpa [fsEsInv, esSetG, esMk, Expr.eval, Expr.v0] using hComInv.2 s_acc hs_acc
-  · refine potInvFS_ret ?_
-      (by simp [fsPot, esSetG, esSetH, esMk, esH, Expr.eval, Expr.v0, Expr.v2])
-    refine fsEsInv_of_st_eq ?_ hInv
-    simp only [esSetG, esSetH, esMk, Expr.eval, Expr.v0, Env.get_cons_zero]
-    split
-    · simp [cGsSetWin_st_fs, esG, Expr.eval, Expr.v4]
-    · simp [esG, Expr.eval, Expr.v4]
-
-theorem implECDF_hooksFSC_potOKInv (L B Δcka qep maxSkip : ℕ) (mo : Mode) (j : ℕ)
-    (cfg : ConfigEC OO) (π : Policy)
-    {Γ' : List (Ty S)} (esE : Expr OO Γ' esTyFS)
-    (qE : Expr OO Γ' (ckaSMQDF KC Γ CCoins T I KR RSt K SS RS M E))
-    (ρ : Env Γ') (m : ℕ) (hInv : fsEsInv mo.tStar (esE.eval ρ)) :
-    PotOKInvFS P_fs (fun x => fsEsInv mo.tStar x.2)
-      (fun x => m + fsPot (KC := KC) (Γ := Γ) (CCoins := CCoins) (KR := KR) (M := M) x.2)
-      ((implECDF (hooksFSC (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-          (sampI := sampI) (sampK := sampK) L B Δcka mo j)
-        L (2 + Δcka) qep maxSkip cfg π esE qE).eval ρ)
-      (1 + m + fsPot (KC := KC) (Γ := Γ) (CCoins := CCoins) (KR := KR) (M := M) (esE.eval ρ)) := by
-  unfold implECDF; rw [eval_bind_ret]
-  refine potInvFS_caseSum (fun _ _ => ?_) (fun _ _ => ?_)
-  · rw [eval_bind]
-    exact PotOKInvFS.bindPot
-      (implEC_hooksFSC_potOKInv L B Δcka qep maxSkip mo j cfg π (.fst (Expr.v1 (O := OO))) .v0 _ m
-        (by simpa [Expr.eval, Expr.v1] using hInv))
-      (fun _ h' => potInvFS_ret (by simpa [Expr.eval, Expr.v0] using h')
-        (by simp [Expr.eval, Expr.v0]))
-  · rw [eval_bind]
-    exact PotOKInvFS.bindPot
-      (deliverForgeEC_hooksFSC_potOKInv L B Δcka qep mo j cfg (.fst (Expr.v1 (O := OO))) .v0 _ m
-        (by simpa [Expr.eval, Expr.v1] using hInv))
-      (fun _ h' => potInvFS_ret (by simpa [Expr.eval, Expr.v0] using h')
-        (by simp [Expr.eval, Expr.v0]))
-
-theorem redFSAuthDFProg_makesAtMostQueries (L B Δcka qep maxSkip : ℕ) (j : ℕ)
-    (tL : Option ℕ) (t q : ℕ)
-    (A : OracleComp (unifSpec + _root_.CryptoGames.SM.specDF (PartyState Γ T RSt SS RS) M CCoins (Header T × E)) Bool)
-    (hA : A.IsQueryBoundP (· matches .inr _) q) :
-    CryptoGames.FSAEAD.MakesAtMostQueries
-      ((redFSAuthDFProg (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend)
-          (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
-          (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-          (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-          (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-          (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-          (sampI := sampI) (sampK := sampK)
-          L B Δcka qep maxSkip j tL t).eval (fun _ => A) ())
-      (min (2 * q) (q + 2)) := by
-  refine costedReduction_makesAtMostQueries_fs _ (fsEsInv t) fsPot q A
-    (hA.of_imp (fun x hx => by cases x <;> [cases hx; rfl]))
-    (redFSAuthDFProg_totalQueries L B Δcka qep maxSkip j tL t q) ?_ ?_
-    (by simp [redFSAuthDFProg, Comp.queries])
-  · dsimp only [redFSAuthDFProg]; rw [eval_bind]
-    exact (PotOKInvFS.bindPot (initFSEStateC_potOKInv L ⟨true, tL, t⟩ j (.bool false) _ q)
-      (fun _ hes => potInvFS_ret (by simpa [Expr.eval, Expr.v0] using hes)
-        (by simp [Expr.eval, Expr.v0]))).mono (by omega)
-  · intro m qv sv hsv
-    exact implECDF_hooksFSC_potOKInv L B Δcka qep maxSkip ⟨true, tL, t⟩ j
-      (modeCfgEC OO ⟨true, tL, t⟩) (⟨true, tL, t⟩ : Mode).policy .v0 .v1
-      (.cons sv (.cons qv .nil)) m hsv
-
-theorem redFSAuthDFProg_makesAtMostDecQueries (L B Δcka qep maxSkip : ℕ) (j : ℕ)
-    (tL : Option ℕ) (t q : ℕ)
-    (A : OracleComp (unifSpec + _root_.CryptoGames.SM.specDF (PartyState Γ T RSt SS RS) M CCoins (Header T × E)) Bool)
-    (hA : A.IsQueryBoundP (· matches .inr _) q) :
-    CryptoGames.FSAEAD.MakesAtMostDecQueries
-      ((redFSAuthDFProg (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend)
-          (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
-          (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-          (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-          (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-          (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-          (sampI := sampI) (sampK := sampK)
-          L B Δcka qep maxSkip j tL t).eval (fun _ => A) ())
-      q :=
-  costedReduction_makesAtMostDecQueries_fs _ q A
-    (hA.of_imp (fun x hx => by cases x <;> [cases hx; rfl]))
-    (by simp [CostedReduction.totalQueries, redFSAuthDFProg, Comp.queries])
+      (1 + m + fsPot (KC := KC) (Γ := Γ) (CCoins := CCoins) (KR := KR) (M := M) (esE.eval ρ)) :=
+  hPot_of_comb (deliverForgeEC_comb_potOKInv (hooksFSC_combSpec L B Δcka mo j) L (2 + Δcka) qep cfg esE argE ρ m hInv)
 
 end DeliverForgeFsPotOK
 

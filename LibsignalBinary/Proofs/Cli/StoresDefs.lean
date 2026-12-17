@@ -39,6 +39,7 @@ namespace LibsignalBinary.Proofs.Cli.StoresDefs
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
+open LibsignalBinary.Proofs.Runtime.Defs (openatCap)
 open AtomSep (
   SepProp Dfrac AbiSpec emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit
   fdCredit fsEntries ValidRelFilePath cStringOfBytes
@@ -606,13 +607,13 @@ pad + `SPE` at `+8..+56` + `16` B tail on `Err`. -/
     ptsToUninit sretPtr 48 ∗
     DirOwn m.Block dirPtr pathPtr dirBytes.length dqDir changed ∗
     ptsTo pathPtr dqPath dirBytes ∗ ptsTo namePtr dqName nameBytes ∗
-    fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap physAvail slotsAvail
+    openatCap ∗ fsEntries dqFs entries ∗ m.Heap physAvail slotsAvail
   post := fun _ _ =>
     ResultNeg2AnyErrOwn m.Block 24 (RustVecU8Own m.Block) sretPtr .full
       (dirGetOpt entries dirBytes changed nameBytes) ∗
     DirOwn m.Block dirPtr pathPtr dirBytes.length dqDir changed ∗
     ptsTo pathPtr dqPath dirBytes ∗ ptsTo namePtr dqName nameBytes ∗
-    fdCredit 1 ∗ fsEntries dqFs entries ∗
+    openatCap ∗ fsEntries dqFs entries ∗
     m.Heap (physAvail - DIR_GET_PHYS) (slotsAvail - DIR_GET_SLOTS)
 
 #derive_abi_frames dirGetSpec

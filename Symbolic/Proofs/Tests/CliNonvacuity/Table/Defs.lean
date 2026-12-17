@@ -11,20 +11,7 @@ module
 
 public import Symbolic.Proofs.Tests.CliNonvacuity.SessionEval -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Tests.CliNonvacuity.Table.MkTerm -- proof-setup: allow-public-import
-import DY.Bytes.Basic
 import DY.ALaCarte.Basic
-import DY.Actions.Random
-import DY.EquationalTheory.Literal
-import DY.EquationalTheory.Concat
-import DY.EquationalTheory.DiffieHellman
-import DY.EquationalTheory.KdfExtract
-import DY.EquationalTheory.Sign
-import Symbolic.Specifications.Model.EquationalTheory.SymEnc
-import Symbolic.Specifications.Model.EquationalTheory.Trunc
-import Symbolic.Specifications.Model.EquationalTheory.X25519
-import Symbolic.Specifications.Model.EquationalTheory.Kem
-import Symbolic.Specifications.Model.EquationalTheory.Spqr
-import Symbolic.Specifications.Model.EquationalTheory.TrWireMsg
 import Symbolic.Proofs.Swarm.CREF.Initiate.PostTrace
 import Symbolic.Proofs.Swarm.CREF.SendWire.WhisperPureA
 import Symbolic.Proofs.Swarm.CREF.TR.G1.SpqrRkForgedMac
@@ -99,15 +86,13 @@ inductive BinTree (α : Type) where
 theorem btGet_mem {α : Type} {d : Nat} {tr : BinTree α} {k : Nat} {v : α}
     (h : btGet d tr k = some v) : v ∈ btToList tr := by
   induction tr generalizing d k with
-  | empty => unfold btGet at h; cases h
-  | leaf a => unfold btGet at h; injection h with h; subst h; exact List.mem_singleton.mpr rfl
+  | empty => simp [btGet] at h
+  | leaf a => simp [btGet] at h; subst h; exact List.mem_singleton.mpr rfl
   | branch lo hi ihlo ihhi =>
-    unfold btGet at h
     cases d with
     | zero => cases h
     | succ d' =>
-      dsimp only at h
-      split at h
+      dsimp only [btGet] at h; split at h
       · exact List.mem_append_left _ (ihlo h)
       · exact List.mem_append_right _ (ihhi h)
 
@@ -138,26 +123,10 @@ inductive NodeSkel where
 
 @[expose] def skelChildren : NodeSkel → List Nat
   | .rnd _ _ | .lit _ => []
-  | .cat l r => [l, r]
-  | .dhPk s => [s]
-  | .dh p s => [p, s]
-  | .kdf a b => [a, b]
-  | .sym k iv m => [k, iv, m]
-  | .tr8 a => [a]
-  | .var k _ _ => [k]
-  | .kemPk s => [s]
-  | .kemEnc p e => [p, e]
-  | .kemSS p e => [p, e]
-  | .vk s => [s]
-  | .sig s n m => [s, n, m]
-  | .sInit a p => [a, p]
-  | .sSendSt a b => [a, b]
-  | .sSendK a b => [a, b]
-  | .sSendM a b => [a, b]
-  | .sRecvSt a b => [a, b]
-  | .sRecvK a b => [a, b]
-  | .sChain a p idx => [a, p, idx]
-  | .trW _ rk _ _ ct pq _ => [rk, ct, pq]
+  | .dhPk s | .tr8 s | .var s _ _ | .kemPk s | .vk s => [s]
+  | .cat a b | .dh a b | .kdf a b | .kemEnc a b | .kemSS a b | .sInit a b
+  | .sSendSt a b | .sSendK a b | .sSendM a b | .sRecvSt a b | .sRecvK a b => [a, b]
+  | .sym a b c | .sig a b c | .sChain a b c | .trW _ a _ _ b c _ => [a, b, c]
 
 @[expose] def skelTerm (tOf : Nat → DY.Bytes) : NodeSkel → DY.Bytes
   | .rnd ts sz => tRnd ts sz
@@ -183,9 +152,9 @@ inductive NodeSkel where
   | .sChain a p idx => tSChain (tOf a) (tOf p) (tOf idx)
   | .trW ver rk cnt pcnt ct pq ev => tTrW ver (tOf rk) cnt pcnt (tOf ct) (tOf pq) ev
 
-@[expose] def skelEval (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    (selfTerm : DY.Bytes) (bOf : Nat → HwBytes) : NodeSkel → HwBytes × Bool
-  | .rnd ts sz => if sz = 0 then ([], false) else (g.σ ts sz, true)
+@[expose] def skelEvalAddr (i : ExternInterpretation) (S : OpaqueSymbolSemantics)
+    (σ : Nat → Nat → HwBytes) (addr : HwBytes) (bOf : Nat → HwBytes) : NodeSkel → HwBytes × Bool
+  | .rnd ts sz => if sz = 0 then ([], false) else (σ ts sz, true)
   | .lit bs => (bs, true)
   | .cat l r => (bOf l ++ bOf r, true)
   | .dhPk s => ((i x25519PublicKeySymbol [clamp (bOf s)]).getD [], true)
@@ -211,9 +180,13 @@ inductive NodeSkel where
   | .sRecvK a b => (spqrKeyBytes (S.recvKey (bOf a) (bOf b)), false)
   | .sChain a p idx => (spqrKeyBytes (S.chainKey (bOf a) (bOf p) (bOf idx)), false)
   | .trW ver rk cnt pcnt ct pq ev =>
-    (trWireBytes (g.addr selfTerm) ev
+    (trWireBytes addr ev
       { version := ver.toNat, ratchetKey := bOf rk, counter := cnt.toNat,
         previousCounter := pcnt.toNat, ciphertext := bOf ct } (bOf pq), true)
+
+@[expose] def skelEval (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
+    (selfTerm : DY.Bytes) (bOf : Nat → HwBytes) (sk : NodeSkel) : HwBytes × Bool :=
+  skelEvalAddr i S g.σ (g.addr selfTerm) bOf sk
 
 section Certifier
 unseal DY.Bytes
@@ -221,21 +194,18 @@ unseal DY.Bytes
 private theorem ofByteArray_litOf_aux (bs : HwBytes) :
     ofByteArray ⟨(bs.map UInt8.ofBitVec).toArray⟩ = bs := by
   simp only [ofByteArray, List.map_map]
-  induction bs with
-  | nil => rfl
-  | cons b rest ih =>
-    simp [Function.comp, ih]
+  induction bs with | nil => rfl | cons _ _ ih => simp [Function.comp, ih]
 
-local macro "skstep" fn:term "," ct:term : tactic =>
+local macro "skstep" fn:term : tactic =>
   `(tactic| (
     intro hchild
-    simp only [skelTerm, skelEval, skelChildren, gamma',
+    simp only [skelTerm, skelEval, skelEvalAddr, skelChildren, gamma',
       tRnd, tLit, tCat, tDhPk, tDh, tKdf, tSym, tTr8, tVar,
       tKemPk, tKemEnc, tKemSS, tVk, tSig,
       tSInit, tSSendSt, tSSendK, tSSendM, tSRecvSt, tSRecvK, tSChain, tTrW,
       DY.Libsignal.Composed.Refinement.litOf] at hchild ⊢
     simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq] at hchild
-    rw [DY.Bytes.rec_eq $fn $ct _]
+    rw [DY.Bytes.rec_eq $fn (concretizeAll _ _ _) _]
     simp only [concretizeRandom, concretizeLit, concretizeConcat, concretizeDhPk, concretizeDh,
       concretizeKdf, concretizeSym, concretizeTrunc, concretizeVariant,
       concretizeKemPk, concretizeKemEncap, concretizeKemSS, concretizeVk, concretizeSign,
@@ -259,28 +229,28 @@ theorem skelEval_spec (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g 
       (skelChildren sk).flatMap (fun c => (gamma' i S g (tOf c)).memo) := by
   revert hchild
   cases sk with
-  | rnd ts sz => skstep (concretizeRandom g), (concretizeAll i S g)
-  | lit bs => skstep concretizeLit, (concretizeAll i S g)
-  | cat l r => skstep concretizeConcat, (concretizeAll i S g)
-  | dhPk s => skstep (concretizeDhPk i), (concretizeAll i S g)
-  | dh p s => skstep (concretizeDh i), (concretizeAll i S g)
-  | kdf a b => skstep (concretizeKdf i), (concretizeAll i S g)
-  | sym k iv m => skstep (concretizeSym i), (concretizeAll i S g)
-  | tr8 a => skstep concretizeTrunc, (concretizeAll i S g)
-  | var k t v => skstep (concretizeVariant i), (concretizeAll i S g)
-  | kemPk s => skstep (concretizeKemPk S), (concretizeAll i S g)
-  | kemEnc p e => skstep (concretizeKemEncap i), (concretizeAll i S g)
-  | kemSS p e => skstep (concretizeKemSS i S), (concretizeAll i S g)
-  | vk s => skstep (concretizeVk S), (concretizeAll i S g)
-  | sig s n m => skstep (concretizeSign S), (concretizeAll i S g)
-  | sInit a p => skstep (concretizeSpqrInit S), (concretizeAll i S g)
-  | sSendSt a b => skstep (concretizeSpqrSendState S), (concretizeAll i S g)
-  | sSendK a b => skstep (concretizeSpqrSendKey S), (concretizeAll i S g)
-  | sSendM a b => skstep (concretizeSpqrSendMsg S), (concretizeAll i S g)
-  | sRecvSt a b => skstep (concretizeSpqrRecvState S), (concretizeAll i S g)
-  | sRecvK a b => skstep (concretizeSpqrRecvKey S), (concretizeAll i S g)
-  | sChain a p idx => skstep (concretizeSpqrChainKey S), (concretizeAll i S g)
-  | trW ver rk cnt pcnt ct pq ev => skstep (concretizeTrWire g), (concretizeAll i S g)
+  | rnd => skstep (concretizeRandom g)
+  | lit => skstep concretizeLit
+  | cat => skstep concretizeConcat
+  | dhPk => skstep (concretizeDhPk i)
+  | dh => skstep (concretizeDh i)
+  | kdf => skstep (concretizeKdf i)
+  | sym => skstep (concretizeSym i)
+  | tr8 => skstep concretizeTrunc
+  | var => skstep (concretizeVariant i)
+  | kemPk => skstep (concretizeKemPk S)
+  | kemEnc => skstep (concretizeKemEncap i)
+  | kemSS => skstep (concretizeKemSS i S)
+  | vk => skstep (concretizeVk S)
+  | sig => skstep (concretizeSign S)
+  | sInit => skstep (concretizeSpqrInit S)
+  | sSendSt => skstep (concretizeSpqrSendState S)
+  | sSendK => skstep (concretizeSpqrSendKey S)
+  | sSendM => skstep (concretizeSpqrSendMsg S)
+  | sRecvSt => skstep (concretizeSpqrRecvState S)
+  | sRecvK => skstep (concretizeSpqrRecvKey S)
+  | sChain => skstep (concretizeSpqrChainKey S)
+  | trW => skstep (concretizeTrWire g)
 
 structure CertNode where
   rank : Nat
@@ -290,24 +260,20 @@ structure CertNode where
   hasMemo : Bool
 
 @[expose] def lookupTerm (d : Nat) (full : BinTree CertNode) (k : Nat) : DY.Bytes :=
-  match btGet d full k with
-  | some n => n.term
-  | none => tRnd 0 0
+  (btGet d full k).map CertNode.term |>.getD (tRnd 0 0)
 
 @[expose] def lookupBytes (d : Nat) (full : BinTree CertNode) (k : Nat) : HwBytes :=
-  match btGet d full k with
-  | some n => n.bytes
-  | none => []
+  (btGet d full k).map CertNode.bytes |>.getD []
 
-@[expose] def btMapTerm : BinTree CertNode → BinTree DY.Bytes
+@[expose] def btMap {α β : Type} (f : α → β) : BinTree α → BinTree β
   | .empty => .empty
-  | .leaf n => .leaf n.term
-  | .branch lo hi => .branch (btMapTerm lo) (btMapTerm hi)
+  | .leaf n => .leaf (f n)
+  | .branch lo hi => .branch (btMap f lo) (btMap f hi)
 
-@[expose] def btMapSkelTerm (d : Nat) (full : BinTree CertNode) : BinTree CertNode → BinTree DY.Bytes
-  | .empty => .empty
-  | .leaf n => .leaf (skelTerm (lookupTerm d full) n.skel)
-  | .branch lo hi => .branch (btMapSkelTerm d full lo) (btMapSkelTerm d full hi)
+@[expose] def btMapTerm : BinTree CertNode → BinTree DY.Bytes := btMap CertNode.term
+
+@[expose] def btMapSkelTerm (d : Nat) (full : BinTree CertNode) : BinTree CertNode → BinTree DY.Bytes :=
+  btMap fun n => skelTerm (lookupTerm d full) n.skel
 
 theorem btMapTerm_branch {d : Nat} {full lo hi : BinTree CertNode}
     (hlo : btMapTerm lo = btMapSkelTerm d full lo)
@@ -320,48 +286,52 @@ theorem btMapTerm_eq_imp (d : Nat) (full : BinTree CertNode) :
       btMapTerm sub = btMapSkelTerm d full sub →
       ∀ n ∈ btToList sub, n.term = skelTerm (lookupTerm d full) n.skel
   | .empty, _, _, hn => nomatch hn
-  | .leaf n0, h, n, hn => by
-    rw [List.mem_singleton.mp hn]
-    injection h
+  | .leaf _, h, _, hn => by rw [List.mem_singleton.mp hn]; injection h
   | .branch lo hi, h, n, hn => by
     injection h with hlo hhi
-    rcases List.mem_append.mp hn with h1 | h2
-    · exact btMapTerm_eq_imp d full lo hlo n h1
-    · exact btMapTerm_eq_imp d full hi hhi n h2
+    exact (List.mem_append.mp hn).elim (btMapTerm_eq_imp d full lo hlo n) (btMapTerm_eq_imp d full hi hhi n)
+
+@[expose] def btAll {α : Type} (p : α → Bool) : BinTree α → Bool
+  | .empty => true
+  | .leaf n => p n
+  | .branch lo hi => btAll p lo && btAll p hi
+
+private theorem btAll_mem {α : Type} {p : α → Bool} :
+    ∀ {sub : BinTree α}, btAll p sub = true → ∀ n ∈ btToList sub, p n = true
+  | .empty, _, _, hn => nomatch hn
+  | .leaf _, h, _, hn => List.mem_singleton.mp hn ▸ h
+  | .branch lo hi, h, n, hn => by
+    simp only [btAll, Bool.and_eq_true] at h
+    exact (List.mem_append.mp hn).elim (btAll_mem h.1 n) (btAll_mem h.2 n)
+
+@[expose] def checkNodeBytesGen (i : ExternInterpretation) (S : OpaqueSymbolSemantics)
+    (σ : Nat → Nat → HwBytes) (addrOf : CertNode → HwBytes)
+    (d : Nat) (full : BinTree CertNode) (n : CertNode) : Bool :=
+  (skelChildren n.skel).all (fun c =>
+    match btGet d full c with | some nc => Nat.blt nc.rank n.rank | none => false) &&
+  let r := skelEvalAddr i S σ (addrOf n) (lookupBytes d full) n.skel
+  (n.bytes == r.1) && (n.hasMemo == r.2)
 
 @[expose] def checkNodeBytes (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
     (d : Nat) (full : BinTree CertNode) (n : CertNode) : Bool :=
-  (skelChildren n.skel).all (fun c =>
-    match btGet d full c with
-    | some nc => Nat.blt nc.rank n.rank
-    | none => false) &&
-  let r := skelEval i S g n.term (lookupBytes d full) n.skel
-  (n.bytes == r.1) && (n.hasMemo == r.2)
+  checkNodeBytesGen i S g.σ (fun x => g.addr x.term) d full n
 
 @[expose] def checkSubBytes (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    (d : Nat) (full : BinTree CertNode) : BinTree CertNode → Bool
-  | .empty => true
-  | .leaf n => checkNodeBytes i S g d full n
-  | .branch lo hi => checkSubBytes i S g d full lo && checkSubBytes i S g d full hi
+    (d : Nat) (full : BinTree CertNode) : BinTree CertNode → Bool :=
+  btAll (checkNodeBytes i S g d full)
 
 theorem checkSubBytes_branch {i : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost}
     {d : Nat} {full lo hi : BinTree CertNode}
     (hlo : checkSubBytes i S g d full lo = true)
     (hhi : checkSubBytes i S g d full hi = true) :
     checkSubBytes i S g d full (.branch lo hi) = true := by
-  simp [checkSubBytes, hlo, hhi]
+  simp [checkSubBytes, btAll]; exact ⟨hlo, hhi⟩
 
 theorem checkSubBytes_all (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    (d : Nat) (full : BinTree CertNode) :
-    ∀ (sub : BinTree CertNode), checkSubBytes i S g d full sub = true →
-      ∀ n ∈ btToList sub, checkNodeBytes i S g d full n = true
-  | .empty, _, _, hn => nomatch hn
-  | .leaf _, h, n, hn => by rw [List.mem_singleton.mp hn]; exact h
-  | .branch lo hi, h, n, hn => by
-    simp only [checkSubBytes, Bool.and_eq_true] at h
-    rcases List.mem_append.mp hn with h1 | h2
-    · exact checkSubBytes_all i S g d full lo h.1 n h1
-    · exact checkSubBytes_all i S g d full hi h.2 n h2
+    (d : Nat) (full : BinTree CertNode) (sub : BinTree CertNode)
+    (h : checkSubBytes i S g d full sub = true) :
+    ∀ n ∈ btToList sub, checkNodeBytes i S g d full n = true :=
+  btAll_mem h
 
 @[expose] def IdTreeSound (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
     (d : Nat) (full : BinTree CertNode) : Prop :=
@@ -375,42 +345,76 @@ theorem checkSubBytes_all (i : ExternInterpretation) (S : OpaqueSymbolSemantics)
 private theorem idTreeSound_rec (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
     (d : Nat) (full : BinTree CertNode)
     (hw : ∀ n ∈ btToList full, n.term = skelTerm (lookupTerm d full) n.skel)
-    (hc : ∀ n ∈ btToList full, checkNodeBytes i S g d full n = true)
-    (rk : Nat) :
+    (hc : ∀ n ∈ btToList full, checkNodeBytes i S g d full n = true) (rk : Nat) :
     ∀ n ∈ btToList full, n.rank = rk →
       (∀ c ∈ skelChildren n.skel, ∃ nc, btGet d full c = some nc ∧ nc.rank < n.rank) ∧
       n.bytes = (gamma' i S g n.term).bytes ∧
       (gamma' i S g n.term).memo =
         (if n.hasMemo then [(n.term, (gamma' i S g n.term).shape, n.bytes)] else []) ++
         (skelChildren n.skel).flatMap (fun c => (gamma' i S g (lookupTerm d full c)).memo) :=
-  Nat.strongRecOn rk fun rk ih n hn hrk => by
+  Nat.strongRecOn rk fun _ ih n hn hrk => by
     have hcn := hc n hn
-    unfold checkNodeBytes at hcn
-    simp only [Bool.and_eq_true, beq_iff_eq] at hcn
+    simp only [checkNodeBytes, checkNodeBytesGen, Bool.and_eq_true, beq_iff_eq] at hcn
     obtain ⟨hkids, hbytes, hmemo⟩ := hcn
     have hkids' : ∀ c ∈ skelChildren n.skel,
-        ∃ nc, btGet d full c = some nc ∧ nc.rank < n.rank := by
-      intro c hc_in
+        ∃ nc, btGet d full c = some nc ∧ nc.rank < n.rank := fun c hc_in => by
       have hck := List.all_eq_true.mp hkids c hc_in
       cases hgc : btGet d full c with
       | none => rw [hgc] at hck; cases hck
-      | some nc =>
-        rw [hgc] at hck
-        exact ⟨nc, rfl, Nat.blt_eq.mp hck⟩
+      | some nc => rw [hgc] at hck; exact ⟨nc, rfl, Nat.blt_eq.mp hck⟩
     have hchild : ∀ c ∈ skelChildren n.skel,
-        lookupBytes d full c = (gamma' i S g (lookupTerm d full c)).bytes := by
-      intro c hc_in
+        lookupBytes d full c = (gamma' i S g (lookupTerm d full c)).bytes := fun c hc_in => by
       obtain ⟨nc, hgc, hlt⟩ := hkids' c hc_in
-      unfold lookupBytes lookupTerm
-      rw [hgc]
+      simp only [lookupBytes, lookupTerm, hgc, Option.map_some, Option.getD_some]
       exact (ih nc.rank (hrk ▸ hlt) nc (btGet_mem hgc) rfl).2.1
     have htw := hw n hn
     obtain ⟨hbs, hms⟩ := skelEval_spec i S g (lookupTerm d full) (lookupBytes d full) n.skel hchild
-    refine ⟨hkids', ?_, ?_⟩
-    · rw [hbytes, htw, hbs]
-    · rw [hmemo, hbytes]
-      conv_lhs => rw [htw]
-      rw [hms, ← htw]
+    refine ⟨hkids', by rw [hbytes, htw, ← hbs]; rfl, ?_⟩
+    rw [hmemo, hbytes]; conv_lhs => rw [htw]
+    simpa only [skelEval, ← htw] using hms
+
+@[expose] def checkNodeBytesWith (i : ExternInterpretation) (S : OpaqueSymbolSemantics)
+    (σ : Nat → Nat → HwBytes) (addrOf : Nat → HwBytes)
+    (d : Nat) (full : BinTree CertNode) (n : CertNode) : Bool :=
+  checkNodeBytesGen i S σ (fun x => addrOf x.rank) d full n
+
+@[expose] def checkSubBytesWith (i : ExternInterpretation) (S : OpaqueSymbolSemantics)
+    (σ : Nat → Nat → HwBytes) (addrOf : Nat → HwBytes)
+    (d : Nat) (full : BinTree CertNode) : BinTree CertNode → Bool :=
+  btAll (checkNodeBytesWith i S σ addrOf d full)
+
+theorem checkSubBytesWith_branch {i : ExternInterpretation} {S : OpaqueSymbolSemantics}
+    {σ : Nat → Nat → HwBytes} {addrOf : Nat → HwBytes}
+    {d : Nat} {full lo hi : BinTree CertNode}
+    (hlo : checkSubBytesWith i S σ addrOf d full lo = true)
+    (hhi : checkSubBytesWith i S σ addrOf d full hi = true) :
+    checkSubBytesWith i S σ addrOf d full (.branch lo hi) = true := by
+  simp [checkSubBytesWith, btAll]; exact ⟨hlo, hhi⟩
+
+@[expose] def trWLeaves : BinTree CertNode → List CertNode
+  | .empty => []
+  | .leaf n => match n.skel with | .trW .. => [n] | _ => []
+  | .branch lo hi => trWLeaves lo ++ trWLeaves hi
+
+theorem checkSubBytes_of_with {i : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost}
+    {addrOf : Nat → HwBytes} {d : Nat} {full : BinTree CertNode} :
+    ∀ {sub : BinTree CertNode},
+      checkSubBytesWith i S g.σ addrOf d full sub = true →
+      (∀ n ∈ trWLeaves sub, addrOf n.rank = g.addr n.term) →
+      checkSubBytes i S g d full sub = true
+  | .empty, _, _ => rfl
+  | .leaf n, hc, haddr => by
+    have hev : skelEvalAddr i S g.σ (addrOf n.rank) (lookupBytes d full) n.skel =
+        skelEvalAddr i S g.σ (g.addr n.term) (lookupBytes d full) n.skel := by
+      cases hsk : n.skel <;> simp [skelEvalAddr]
+      rw [haddr n (by simp [trWLeaves, hsk])]
+    simpa [checkSubBytes, checkSubBytesWith, btAll, checkNodeBytes, checkNodeBytesWith,
+      checkNodeBytesGen, hev] using hc
+  | .branch .., hc, haddr => by
+    simp only [checkSubBytesWith, btAll, Bool.and_eq_true] at hc
+    simp only [trWLeaves, List.mem_append] at haddr
+    exact checkSubBytes_branch (checkSubBytes_of_with hc.1 fun n hn => haddr n (.inl hn))
+      (checkSubBytes_of_with hc.2 fun n hn => haddr n (.inr hn))
 
 theorem idTreeSound_of_cert {i : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost}
     {d : Nat} {full : BinTree CertNode}
@@ -450,37 +454,28 @@ theorem tableLookup_spec {ct : CertTable} {b : DY.Bytes} {id : Nat} {n : CertNod
   generalize trieBucket ct.hashTrie (hashTermNat 4 b) = bs at h
   induction bs with
   | nil => cases h
-  | cons id0 rest ih =>
+  | cons id0 _ ih =>
     dsimp only [hashBucketLookup] at h
     cases hg : btGet ct.depth ct.idTree id0 with
     | none => rw [hg] at h; exact ih h
     | some n0 =>
-      rw [hg] at h
-      dsimp only at h
+      rw [hg] at h; dsimp only at h
       split at h
       · next hcond =>
-        injection h with hp
-        injection hp with hid hn
-        subst hid; subst hn
-        exact ⟨hg, Subtype.ext (beqBareOptFast_true 256 b.val n0.term.val (beq_iff_eq.mp hcond))⟩
+        cases h; exact ⟨hg, Subtype.ext (beqBareOptFast_true 256 b.val n.term.val (beq_iff_eq.mp hcond))⟩
       · exact ih h
 
 @[expose] def tableGamma (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
     (ct : CertTable) (b : DY.Bytes) : HwBytes :=
-  match tableLookup ct b with
-  | some (_, n) => n.bytes
-  | none => gamma i S g b
+  match tableLookup ct b with | some (_, n) => n.bytes | none => gamma i S g b
 
 theorem gamma_eq_tableGamma {i : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost}
     {ct : CertTable} (hs : IdTreeSound i S g ct.depth ct.idTree) :
-    gamma i S g = tableGamma i S g ct := by
-  funext b
+    gamma i S g = tableGamma i S g ct := funext fun b => by
   unfold tableGamma
   cases hl : tableLookup ct b with
   | none => rfl
-  | some p =>
-    obtain ⟨hg, rfl⟩ := tableLookup_spec hl
-    exact ((hs p.2 (btGet_mem hg)).2.1).symm
+  | some p => obtain ⟨hg, rfl⟩ := tableLookup_spec hl; exact ((hs p.2 (btGet_mem hg)).2.1).symm
 
 structure MemoRec where
   id : Nat
@@ -514,31 +509,30 @@ structure MemoRec where
 
 theorem seenSound_empty (i : ExternInterpretation) (S : OpaqueSymbolSemantics)
     (g : Ghost) (d : Nat) (full : BinTree CertNode) (depth : Nat) :
-    SeenSound i S g d full (emptyTrie depth) [] := by
-  refine ⟨(fun _ h => nomatch h), fun k hk => ?_⟩
-  exfalso
-  induction depth with
-  | zero => cases hk
-  | succ n ih =>
-    simp only [emptyTrie, trieToList, List.mem_append, or_self] at hk
-    exact ih hk
+    SeenSound i S g d full (emptyTrie depth) [] :=
+  ⟨fun _ h => False.elim (List.not_mem_nil h), fun _ hk => by
+    exfalso; induction depth with
+    | zero => cases hk
+    | succ _ ih => exact ih (by simpa [emptyTrie, trieToList] using hk)⟩
+
+private theorem mem_trieToList_of_bucket_any {t : Trie Nat} {k : Nat}
+    (h : (trieBucket t k).any (Nat.beq k) = true) : k ∈ trieToList t := by
+  obtain ⟨_, hbuck, heq⟩ := List.any_eq_true.mp h
+  exact trieBucket_mem_toList t k (Nat.beq_eq.mp heq ▸ hbuck)
 
 private theorem collectFromId_step {i : ExternInterpretation} {S : OpaqueSymbolSemantics}
     {g : Ghost} {d : Nat} {full : BinTree CertNode} {fuel : Nat}
     (ih : ∀ st nid, SeenSound i S g d full st.1 st.2 →
       let st' := collectFromId d full fuel st nid
       SeenSound i S g d full st'.1 st'.2 ∧
-      (∀ k ∈ trieToList st.1, k ∈ trieToList st'.1) ∧
-      (∀ r ∈ st.2, r ∈ st'.2)) :
+      (∀ k ∈ trieToList st.1, k ∈ trieToList st'.1) ∧ (∀ r ∈ st.2, r ∈ st'.2)) :
     ∀ (cs : List Nat) (st : Trie Nat × List MemoRec),
       SeenSound i S g d full st.1 st.2 →
       let st' := cs.foldl (collectFromId d full fuel) st
       SeenSound i S g d full st'.1 st'.2 ∧
-      (∀ k ∈ trieToList st.1, k ∈ trieToList st'.1) ∧
-      (∀ r ∈ st.2, r ∈ st'.2)
-  | [], _, hst => ⟨hst, fun _ h => h, fun _ h => h⟩
+      (∀ k ∈ trieToList st.1, k ∈ trieToList st'.1) ∧ (∀ r ∈ st.2, r ∈ st'.2)
+  | [], _, hst => ⟨hst, fun _ => id, fun _ => id⟩
   | c :: cs, st, hst => by
-    dsimp only [List.foldl_cons]
     obtain ⟨hs1, hkm1, hrm1⟩ := ih st c hst
     obtain ⟨hs2, hkm2, hrm2⟩ := collectFromId_step ih cs _ hs1
     exact ⟨hs2, fun k hk => hkm2 k (hkm1 k hk), fun r hr => hrm2 r (hrm1 r hr)⟩
@@ -549,64 +543,43 @@ theorem collectFromId_sound {i : ExternInterpretation} {S : OpaqueSymbolSemantic
       SeenSound i S g d full st.1 st.2 →
       let st' := collectFromId d full fuel st nid
       SeenSound i S g d full st'.1 st'.2 ∧
-      (∀ k ∈ trieToList st.1, k ∈ trieToList st'.1) ∧
-      (∀ r ∈ st.2, r ∈ st'.2)
-  | 0, _, _, hst => ⟨hst, fun _ h => h, fun _ h => h⟩
+      (∀ k ∈ trieToList st.1, k ∈ trieToList st'.1) ∧ (∀ r ∈ st.2, r ∈ st'.2)
+  | 0, _, _, hst => ⟨hst, fun _ => id, fun _ => id⟩
   | fuel + 1, (seen, acc), nid, hst => by
     dsimp only [collectFromId]
-    split
-    · exact ⟨hst, fun _ h => h, fun _ h => h⟩
-    · cases hg : btGet d full nid with
-      | none => exact ⟨hst, fun _ h => h, fun _ h => h⟩
-      | some n =>
-        dsimp only
-        obtain ⟨hs1, hkm1, hrm1⟩ :=
-          collectFromId_step (collectFromId_sound hfull fuel) (skelChildren n.skel) (seen, acc) hst
-        set st1 := (skelChildren n.skel).foldl (collectFromId d full fuel) (seen, acc)
-        split
-        · next hall =>
-          rw [forceTrieOnce_eq]
-          dsimp only
-          have hlt_id : lookupTerm d full nid = n.term := by unfold lookupTerm; rw [hg]
-          obtain ⟨_, _, hnmemo⟩ := hfull n (btGet_mem hg)
-          have hrm_acc' : ∀ r ∈ st1.2,
-              r ∈ (if n.hasMemo then ⟨nid, n.term, n.bytes⟩ :: st1.2 else st1.2) := by
-            intro r hr; split <;> simp [hr]
-          refine ⟨⟨?_, ?_⟩,
-            fun k hk => (mem_trieToList_insert st1.1 nid nid k).mpr (Or.inr (hkm1 k hk)),
-            fun r hr => hrm_acc' r (hrm1 r hr)⟩
-          · intro r hr
-            cases hhm : n.hasMemo with
-            | false =>
-              rw [hhm] at hr; simp only [Bool.false_eq_true, ↓reduceIte] at hr
-              exact hs1.1 r hr
-            | true =>
-              rw [hhm] at hr; simp only [↓reduceIte, List.mem_cons] at hr
-              rcases hr with rfl | hr'
-              · refine ⟨hlt_id, n.term, ?_⟩
-                rw [hnmemo, hhm]; simp
-              · exact hs1.1 r hr'
-          · intro k hk m hm
-            rcases (mem_trieToList_insert st1.1 nid nid k).mp hk with hknid | hk'
-            · subst k
-              rw [hlt_id, hnmemo, List.mem_append] at hm
-              rcases hm with hself | hkids
-              · cases hhm : n.hasMemo with
-                | false => rw [hhm] at hself; simp at hself
-                | true =>
-                  rw [hhm] at hself
-                  simp only [↓reduceIte, List.mem_singleton] at hself
-                  subst hself
-                  exact ⟨⟨nid, n.term, n.bytes⟩, by simp, rfl⟩
-              · obtain ⟨c, hc_in, hmc⟩ := List.mem_flatMap.mp hkids
-                have hc_any := List.all_eq_true.mp hall c hc_in
-                obtain ⟨c', hc_buck, hc_eq⟩ := List.any_eq_true.mp hc_any
-                rw [← Nat.beq_eq.mp hc_eq] at hc_buck
-                obtain ⟨r, hr, hrm⟩ := hs1.2 c (trieBucket_mem_toList st1.1 c hc_buck) m hmc
-                exact ⟨r, hrm_acc' r hr, hrm⟩
-            · obtain ⟨r, hr, hrm⟩ := hs1.2 k hk' m hm
-              exact ⟨r, hrm_acc' r hr, hrm⟩
-        · exact ⟨hs1, hkm1, hrm1⟩
+    split; · exact ⟨hst, fun _ => id, fun _ => id⟩
+    cases hg : btGet d full nid with
+    | none => exact ⟨hst, fun _ => id, fun _ => id⟩
+    | some n =>
+      dsimp only
+      obtain ⟨hs1, hkm1, hrm1⟩ :=
+        collectFromId_step (collectFromId_sound hfull fuel) (skelChildren n.skel) (seen, acc) hst
+      set st1 := (skelChildren n.skel).foldl (collectFromId d full fuel) (seen, acc)
+      split; swap; · exact ⟨hs1, hkm1, hrm1⟩
+      next hall =>
+      rw [forceTrieOnce_eq]; dsimp only
+      have hlt_id : lookupTerm d full nid = n.term := by simp [lookupTerm, hg]
+      obtain ⟨_, _, hnmemo⟩ := hfull n (btGet_mem hg)
+      have hrm_acc' : ∀ r ∈ st1.2,
+          r ∈ (if n.hasMemo then ⟨nid, n.term, n.bytes⟩ :: st1.2 else st1.2) :=
+        fun _ hr => by split <;> simp [hr]
+      refine ⟨⟨fun r hr => ?_, fun k hk m hm => ?_⟩,
+        fun k hk => (mem_trieToList_insert st1.1 nid nid k).mpr (.inr (hkm1 k hk)),
+        fun r hr => hrm_acc' r (hrm1 r hr)⟩
+      · cases hhm : n.hasMemo <;> simp only [hhm, Bool.false_eq_true, ↓reduceIte, List.mem_cons] at hr
+        · exact hs1.1 r hr
+        · exact hr.elim (fun h => h ▸ ⟨hlt_id, n.term, by rw [hnmemo, hhm]; simp⟩) (hs1.1 r)
+      · rcases (mem_trieToList_insert st1.1 nid nid k).mp hk with rfl | hk'
+        · rw [hlt_id, hnmemo, List.mem_append] at hm
+          rcases hm with hself | hkids
+          · cases hhm : n.hasMemo <;> simp only [hhm, Bool.false_eq_true, ↓reduceIte, List.not_mem_nil,
+              List.mem_singleton] at hself
+            exact ⟨⟨k, n.term, n.bytes⟩, by simp, hself.symm⟩
+          · obtain ⟨c, hc_in, hmc⟩ := List.mem_flatMap.mp hkids
+            obtain ⟨r, hr, hrm⟩ :=
+              hs1.2 c (mem_trieToList_of_bucket_any (List.all_eq_true.mp hall c hc_in)) m hmc
+            exact ⟨r, hrm_acc' r hr, hrm⟩
+        · obtain ⟨r, hr, hrm⟩ := hs1.2 k hk' m hm; exact ⟨r, hrm_acc' r hr, hrm⟩
 
 @[expose] def resolveAndCollect (ct : CertTable) :
     List DY.Bytes → Trie Nat × List MemoRec → Option (Trie Nat × List MemoRec)
@@ -616,47 +589,36 @@ theorem collectFromId_sound {i : ExternInterpretation} {S : OpaqueSymbolSemantic
     | none => none
     | some (id, _) =>
       let st' := collectFromId ct.depth ct.idTree 128 st id
-      if (trieBucket st'.1 id).any (Nat.beq id) then
-        resolveAndCollect ct bs st'
-      else none
+      if (trieBucket st'.1 id).any (Nat.beq id) then resolveAndCollect ct bs st' else none
 
 theorem resolveAndCollect_sound {i : ExternInterpretation} {S : OpaqueSymbolSemantics}
     {g : Ghost} {ct : CertTable} (hfull : IdTreeSound i S g ct.depth ct.idTree) :
     ∀ {bs : List DY.Bytes} {st st' : Trie Nat × List MemoRec},
       SeenSound i S g ct.depth ct.idTree st.1 st.2 →
       resolveAndCollect ct bs st = some st' →
-      SeenSound i S g ct.depth ct.idTree st'.1 st'.2 ∧
-      (∀ r ∈ st.2, r ∈ st'.2) ∧
+      SeenSound i S g ct.depth ct.idTree st'.1 st'.2 ∧ (∀ r ∈ st.2, r ∈ st'.2) ∧
       (∀ b ∈ bs, ∀ m ∈ (gamma' i S g b).memo,
         ∃ r ∈ st'.2, (r.term, (gamma' i S g r.term).shape, r.bytes) = m)
-  | [], _, _, hst, hres => by
-    injection hres with heq; subst heq
-    exact ⟨hst, fun _ h => h, fun _ h => nomatch h⟩
+  | [], _, _, hst, hres => by cases hres; exact ⟨hst, fun _ => id, fun _ h => nomatch h⟩
   | b :: bs, st, st', hst, hres => by
     dsimp only [resolveAndCollect] at hres
     cases hl : tableLookup ct b with
     | none => rw [hl] at hres; cases hres
     | some p =>
-      rw [hl] at hres
-      dsimp only at hres
+      rw [hl] at hres; dsimp only at hres
       set st1 := collectFromId ct.depth ct.idTree 128 st p.1
-      split at hres
-      · next hin =>
-        obtain ⟨hs1, _, hrm1⟩ := collectFromId_sound hfull 128 st p.1 hst
-        obtain ⟨hs2, hrm2, hall2⟩ := resolveAndCollect_sound hfull hs1 hres
-        refine ⟨hs2, fun r hr => hrm2 r (hrm1 r hr), fun b0 hb0 m hm => ?_⟩
-        rcases List.mem_cons.mp hb0 with rfl | hb0'
-        · obtain ⟨hg, rfl⟩ := tableLookup_spec hl
-          have hlt : lookupTerm ct.depth ct.idTree p.1 = p.2.term := by
-            unfold lookupTerm; rw [hg]
-          obtain ⟨k', hk_buck, hk_eq⟩ := List.any_eq_true.mp hin
-          rw [← Nat.beq_eq.mp hk_eq] at hk_buck
-          have hm' : m ∈ (gamma' i S g (lookupTerm ct.depth ct.idTree p.1)).memo := by
-            rw [hlt]; exact hm
-          obtain ⟨r, hr, hrm⟩ := hs1.2 p.1 (trieBucket_mem_toList st1.1 p.1 hk_buck) m hm'
-          exact ⟨r, hrm2 r hr, hrm⟩
-        · exact hall2 b0 hb0' m hm
-      · cases hres
+      split at hres; swap; · cases hres
+      next hin =>
+      obtain ⟨hs1, _, hrm1⟩ := collectFromId_sound hfull 128 st p.1 hst
+      obtain ⟨hs2, hrm2, hall2⟩ := resolveAndCollect_sound hfull hs1 hres
+      refine ⟨hs2, fun r hr => hrm2 r (hrm1 r hr), fun b0 hb0 m hm => ?_⟩
+      rcases List.mem_cons.mp hb0 with rfl | hb0'
+      · obtain ⟨hg, rfl⟩ := tableLookup_spec hl
+        have hm' : m ∈ (gamma' i S g (lookupTerm ct.depth ct.idTree p.1)).memo := by
+          simpa [lookupTerm, hg] using hm
+        obtain ⟨r, hr, hrm⟩ := hs1.2 p.1 (mem_trieToList_of_bucket_any hin) m hm'
+        exact ⟨r, hrm2 r hr, hrm⟩
+      · exact hall2 b0 hb0' m hm
 
 end Certifier
 

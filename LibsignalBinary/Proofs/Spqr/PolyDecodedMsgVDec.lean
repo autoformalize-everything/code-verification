@@ -2830,7 +2830,7 @@ private theorem ir_main_loop_from_26 {onExit : ProcessOutcome → Prop} {pl : Li
             obtain ⟨pFin, hok0⟩ := hok
             have hinterp_ok := lagrangeInterpolate_eq_ok (pts := ptsSlice) (by omega)
               (by rw [hpts_len]; have := hmax_nec idx hidx16; dsimp [MAX_MALLOC_REQ] at hmax ⊢; omega)
-            rw [PolyDecoder.decodedMessageLoop.eq_def] at hok0
+            rw [PolyDecoder.decodedMessageLoop] at hok0
             dsimp only at hok0
             have hpts_x : dec.pts[x % 16]? = some (dec.pts[idx]'hidx_pts) := hpts_get
             have hpl_x : polys[x % 16]? = some (polys[idx]'hidx_pl) := hpl_opt
@@ -2878,7 +2878,7 @@ private theorem ir_main_loop_from_26 {onExit : ProcessOutcome → Prop} {pl : Li
           have hok_c : ∃ pFin, dec.decodedMessageLoop pointsVecs (x + 1) rem polys
               (out ++ u16ToBeBytes (polyComputeAtVal pCached target.x).value) = .ok (pFin, outFin) := by
             obtain ⟨pFin, hok1⟩ := hok
-            rw [PolyDecoder.decodedMessageLoop.eq_def] at hok1
+            rw [PolyDecoder.decodedMessageLoop] at hok1
             dsimp only at hok1
             have hpts_x : dec.pts[x % 16]? = some (dec.pts[idx]'hidx_pts) := hpts_get
             have hpl_x : polys[x % 16]? = some (polys[idx]'hidx_pl) := hpl_opt
@@ -3034,7 +3034,7 @@ private theorem ir_main_loop_from_26 {onExit : ProcessOutcome → Prop} {pl : Li
               have hbs_ok : (dec.pts[idx]'hidx_pts).binarySearch target = .ok bIdx := by
                 rw [hbs_eq, ite_eq_left hhit]
               have hvec_b : (dec.pts[idx]'hidx_pts).vec[bIdx]? = some ptB := List.getElem?_eq_getElem hb_lt
-              rw [PolyDecoder.decodedMessageLoop.eq_def] at hok1
+              rw [PolyDecoder.decodedMessageLoop] at hok1
               dsimp only at hok1
               have hpts_x : dec.pts[x % 16]? = some (dec.pts[idx]'hidx_pts) := hpts_get
               have ht_eq : ({ x := GF16.new (BitVec.ofNat 16 (x / 16)), y := GF16.ZERO } : Pt) = target := rfl

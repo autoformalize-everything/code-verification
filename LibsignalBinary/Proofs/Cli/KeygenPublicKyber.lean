@@ -265,7 +265,7 @@ private theorem trunc32_zext64_32 (v : BitVec 32) :
 private theorem decimalBytes_eq_parse (n : Nat) :
     decimalBytes n = LibsignalBinary.Proofs.Cli.ParseDefs.decimalBytes n := by
   induction n using Nat.strong_induction_on with
-  | h m ih =>
+  | ind m ih =>
     unfold decimalBytes
     by_cases h9 : m ≤ 9
     · rw [decimalBytes_le_nine h9]; simp [h9]

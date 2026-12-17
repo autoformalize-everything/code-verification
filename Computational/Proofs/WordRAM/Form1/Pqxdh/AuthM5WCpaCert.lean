@@ -15,7 +15,6 @@ import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KC
 import Computational.Proofs.WordRAM.Compile.PqMFAuthM5CpaStats
 import Computational.Proofs.WordRAM.Form1.Pqxdh.AuthElimClosed
 import Computational.Proofs.WordRAM.Form1.Pqxdh.AuthM5WBase
-import Computational.Proofs.WordRAM.Form1.Pqxdh.AuthM5WCpaHonest
 import Computational.Proofs.WordRAM.Form1.Pqxdh.AuthM5WCpaIntBase
 import Computational.Proofs.WordRAM.Form1.Pqxdh.AuthM5WCpaSim
 
@@ -46,12 +45,11 @@ open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KCpa
 open Computational.Proofs.WordRAM.Compile.PqMFAuthM5CpaStats (cpaM5H_inRange)
 open Computational.Proofs.WordRAM.Form1.Pqxdh.AuthElimClosed (runEqD2_of_primElim0_forget)
 open Computational.Proofs.WordRAM.Form1.Pqxdh.AuthM5WBase (authM5_cpa_adv_eq)
-open Computational.Proofs.WordRAM.Form1.Pqxdh.AuthM5WCpaHonest (auCpaM5_hChooseLen)
 open Computational.Proofs.WordRAM.Form1.Pqxdh.AuthM5WCpaIntBase (au_cpaM5_fuels_ok
   authM5CpaRed authM5CpaRed_of_ge64 authM5Cpa_rawStats authM5Cpa_tight)
 open Computational.Proofs.WordRAM.Form1.Pqxdh.AuthM5WInterface (AuthM5CpaCert authM5_res2_of_raw)
 open Computational.Proofs.WordRAM.Form1.Pqxdh.AuthM5WCpaSim (auCpaM5_chainHonest_closed
-  auCpaM5_kernelSim2Q_closed auCpaM5_queryCap_closed)
+  auCpaM5_hChooseLen auCpaM5_kernelSim2Q_closed auCpaM5_queryCap_closed)
 
 /-- **Closed Audit-M5 Arm 9 (`cpa`)**: `aeadCpaM5_1KeyKindProg` Word-RAM certificate
 (`0` open hypotheses). -/
@@ -63,7 +61,7 @@ def authM5CpaCert_closed (S : Setup) : AuthM5CpaCert S where
     obtain ⟨h1, h2, h3, h4⟩ := au_cpaM5_fuels_ok S b hs
     obtain ⟨hCh, hHon⟩ := auCpaM5_chainHonest_closed S b hs
     exact authM5_res2_of_raw (authM5Cpa_rawStats hs)
-      ⟨h1, h2, h3, h4, hCh, hHon, auCpaM5_queryCap_closed S b hs⟩
+      ⟨h1, h2, h3, h4, hCh, hHon, (auCpaM5_queryCap_closed S b hs).queryCaps⟩
   adv_eq b w n hs A hFit P hP hSpqr :=
     authM5_cpa_adv_eq hs.1 (aeadCpaM5_1KeyKindProg S b) (aeadCpaM5_1KeyKindProgH S b)
       (cpaM5H_inRange S b) (aeadCpaM5_1KeyKindProgH_q_prim S b) hP hSpqr

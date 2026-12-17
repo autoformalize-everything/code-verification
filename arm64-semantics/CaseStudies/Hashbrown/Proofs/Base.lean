@@ -13,7 +13,6 @@ public import ProofLib
 public import CaseStudies.Hashbrown.Spec.Top
 public import CaseStudies.Hashbrown.Generated.HashbrownAtoms
 public import CaseStudies.Hashbrown.Proofs.Pure.Defs
-public import CaseStudies.Hashbrown.Proofs.SimdStep
 public import VerifiedLibraries.Mallocng.Proofs.Iface
 public import VerifiedLibraries.RustStd.Proofs.Iface
 public import VerifiedLibraries.RustStd.Proofs.TableAllocBase
@@ -87,17 +86,17 @@ abbrev bytesEqAtom : CodeAtom := rNvCsgSBH4q8JdHO_13hashbrown_cli8bytes_eqAtom
 abbrev printU64Atom : CodeAtom := rNvCsgSBH4q8JdHO_13hashbrown_cli9print_u64Atom
 abbrev langStartVtableDataAtom : ObjDataAtom := lanon_d36d2eed9b662d3db7870aca30fd1475_0Atom
 
--- `std_stderr` code & data atoms
+-- `VerifiedLibraries.RustStd` `Stderr` code & data atoms
 abbrev stderrWriteAllAtom : CodeAtom :=
-  rNvXso_NtNtCsiKaSbYLw9fL_3std2io5stdioNtB5_6StderrNtB7_5Write9write_allAtom
+  VerifiedLibraries.RustStd.rNvXso_NtNtCsiKaSbYLw9fL_3std2io5stdioNtB5_6StderrNtB7_5Write9write_allAtom
 abbrev stderrRefWriteAllAtom : CodeAtom :=
-  rNvXsp_NtNtCsiKaSbYLw9fL_3std2io5stdioRNtB5_6StderrNtB7_5Write9write_allAtom
+  VerifiedLibraries.RustStd.rNvXsp_NtNtCsiKaSbYLw9fL_3std2io5stdioRNtB5_6StderrNtB7_5Write9write_allAtom
 abbrev unixStderrWriteAllAtom : CodeAtom :=
-  rNvYNtNtNtNtCsiKaSbYLw9fL_3std3sys5stdio4unix6StderrNtNtBa_2io5Write9write_allBaAtom
+  VerifiedLibraries.RustStd.std_fs_env_io_rNvYNtNtNtNtCsiKaSbYLw9fL_3std3sys5stdio4unix6StderrNtNtBa_2io5Write9write_allBaAtom
 abbrev dropIoErrorAtom : CodeAtom :=
-  rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNtNtNtB4_2io5error5ErrorECsiKaSbYLw9fL_3stdAtom
+  VerifiedLibraries.RustStd.rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNtNtNtB4_2io5error5ErrorECsiKaSbYLw9fL_3stdAtom
 abbrev stderrInstanceDataAtom : ObjDataAtom :=
-  rNvNvNtNtCsiKaSbYLw9fL_3std2io5stdio6stderr8INSTANCEAtom
+  VerifiedLibraries.RustStd.rNvNvNtNtCsiKaSbYLw9fL_3std2io5stdio6stderr8INSTANCEAtom
 
 -- Symbol names
 abbrev reserveRehashSym : String :=
@@ -303,10 +302,14 @@ structure HashbrownAppPlacement (pl : LinkPlacement) : Prop where
   ven_hb_with_cap_shim : pl.veneerAt hbWithCapacityAtom.id 0xb8 = none := by decide
   ven_hb_with_cap_alloc : pl.veneerAt hbWithCapacityAtom.id 0xc4 = none := by decide
   ven_hb_with_cap_memset : pl.veneerAt hbWithCapacityAtom.id 0xf4 = none := by decide
+  ven_hb_with_cap_ovf : pl.veneerAt hbWithCapacityAtom.id 0x100 = none := by decide
+  ven_hb_with_cap_err : pl.veneerAt hbWithCapacityAtom.id 0x114 = none := by decide
   ven_rehash_shim : pl.veneerAt reserveRehashAtom.id 0x29c = none := by decide
   ven_rehash_alloc : pl.veneerAt reserveRehashAtom.id 0x2a8 = none := by decide
   ven_rehash_memset : pl.veneerAt reserveRehashAtom.id 0x2d8 = none := by decide
+  ven_rehash_cap_ovf : pl.veneerAt reserveRehashAtom.id 0x3f4 = none := by decide
   ven_rehash_dealloc : pl.veneerAt reserveRehashAtom.id 0x420 = none := by decide
+  ven_rehash_alloc_err : pl.veneerAt reserveRehashAtom.id 0x434 = none := by decide
   ven_rehash_memmove : pl.veneerAt reserveRehashAtom.id 0x464 = none := by decide
   ven_closure_bt : pl.veneerAt langStartClosureAtom.id 0xc = none := by decide
   ven_vtable_bt : pl.veneerAt langStartVtableShimAtom.id 0xc = none := by decide

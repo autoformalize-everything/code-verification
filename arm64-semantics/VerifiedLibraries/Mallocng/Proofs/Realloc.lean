@@ -9,38 +9,122 @@ limitations under the License.
 
 module
 
-public import VerifiedLibraries.Mallocng.Proofs.ReallocEntry
-public import VerifiedLibraries.Mallocng.Proofs.ReallocInPlace
-public import VerifiedLibraries.Mallocng.Proofs.ReallocMremap
+public import VerifiedLibraries.Mallocng.Proofs.ReallocBase
 public import VerifiedLibraries.Mallocng.Proofs.ReallocFallback
+import VerifiedLibraries.Mallocng.Proofs.ReallocEntry
+import VerifiedLibraries.Mallocng.Proofs.ReallocInPlace
+import VerifiedLibraries.Mallocng.Proofs.ReallocMremapA
+import VerifiedLibraries.Mallocng.Proofs.ReallocMremap
+import VerifiedLibraries.Mallocng.Proofs.ShallowHelpers
+import ProofLib.Core.V4.Tactics
+import ProofLib.Arm64.V4.Arm64ErasedSteps
 
 /-!
 # Top-Level `__libc_realloc` and `realloc` Verification (`Realloc`)
 
-Composes all `VerifiedLibraries/Mallocng` `realloc` proof shards (`stackNeed := 4960`):
-1. `libc_realloc_null_sym_ok` & `realloc_null_sym_ok`: `realloc(NULL, req)` (`reallocNullNonOomSpec`).
-2. `libc_realloc_grow_sym_ok` & `realloc_grow_sym_ok`: `realloc(ptr, newReq)` (`reallocGrowSpec`)
+Composes all ProofLib V4 `VerifiedLibraries/Mallocng` `realloc` proofs (`stackNeed := 4960`):
+1. `realloc_wrap_v4_ok` / `realloc_wrap_v4_noTpidr_ok`: V4 tail-call wrapper lifting across `reallocAtom`.
+2. `libc_realloc_null_sym_ok` & `realloc_null_sym_ok`: `realloc(NULL, req)` (`reallocNullNonOomSpec`).
+3. `libc_realloc_grow_sym_ok` & `realloc_grow_sym_ok`: `realloc(ptr, newReq)` (`reallocGrowSpec`)
    across in-place slack resize, `MMAP_SC` same-page / `mremap(MREMAP_MAYMOVE)` resize, and
    `__libc_malloc_impl + memcpy + __libc_free` fallback.
-3. `libc_realloc_full_sym_ok` & `realloc_full_sym_ok`: specialized fully-initialized buffer contract
+4. `libc_realloc_full_sym_ok` & `realloc_full_sym_ok`: specialized fully-initialized buffer contract
    (`reallocFullSpec`, `oldReq = bs.length`).
 -/
-
-@[expose] public section
 
 set_option autoImplicit false
 
 namespace VerifiedLibraries.Mallocng
 
+open VerifiedLibraries.Mallocng.CcTable
+open VerifiedLibraries.Mallocng.ShallowHelpers
+
 open Arm64
 open Arm64.Process
 open AtomSep
 open AtomSep.ObjLink
+open ProofLib.V4
+open ProofLib.V4.Tactics
+open ProofLib.Arm64.V4
+open ProofLib.Arm64.V4.ErasedSteps
 open VerifiedLibraries.MuslRust
+open VerifiedLibraries.Mallocng.ReallocV4
 
-private theorem stepPull_top {A B P R1 R2 : SepProp}
-    (h1 : P ⊢ A ∗ R1) (h2 : R1 ⊢ B ∗ R2) : P ⊢ A ∗ B ∗ R2 :=
-  Entails.trans h1 (sepConj_mono_right A h2)
+/-! ## 1. Internal V4 Context & `tpidr` Helpers -/
+
+private theorem mallocngHeapPAt_dup_tpidr (vg : VaGranularity) (P : HeapStatePred) (γ : GName)
+    (pl : LinkPlacement) (pa sa : Nat) :
+    MallocngHeapPAt vg P γ pl pa sa ⊢
+      ∃ₛ tp : BitVec 64, tpidrOwn .discarded tp ∗ MallocngHeapPAt vg P γ pl pa sa := by
+  rw [MallocngHeapPAt_eq_errno_sep]
+  refine Entails.trans (sepConj_mono_left _ errnoOwn_dup_tpidr) ?_
+  rw [sepExists_sepConj_left]
+  exact sepExists_mono fun _ => by sep_frame
+
+private theorem mallocngHeapAt_dup_tpidr (vg : VaGranularity) (γ : GName)
+    (pl : LinkPlacement) (pa sa : Nat) :
+    MallocngHeapAt vg γ pl pa sa ⊢
+      ∃ₛ tp : BitVec 64, tpidrOwn .discarded tp ∗ MallocngHeapAt vg γ pl pa sa := by
+  rw [← MallocngHeapPAt_true_fn_eq]
+  exact mallocngHeapPAt_dup_tpidr vg (fun _ _ _ _ _ => True) γ pl pa sa
+
+private theorem mallocngHeapP_dup_tpidr (P : HeapStatePred) (γ : GName)
+    (pl : LinkPlacement) (pa sa : Nat) :
+    MallocngHeapP P γ pl pa sa ⊢
+      ∃ₛ tp : BitVec 64, tpidrOwn .discarded tp ∗ MallocngHeapP P γ pl pa sa := by
+  rw [← MallocngHeapPAt_gib64]
+  exact mallocngHeapPAt_dup_tpidr .gib64 P γ pl pa sa
+
+private theorem mallocngHeap_dup_tpidr (γ : GName) (pl : LinkPlacement) (pa sa : Nat) :
+    MallocngHeap γ pl pa sa ⊢
+      ∃ₛ tp : BitVec 64, tpidrOwn .discarded tp ∗ MallocngHeap γ pl pa sa := by
+  rw [← MallocngHeapAt_gib64]
+  exact mallocngHeapAt_dup_tpidr .gib64 γ pl pa sa
+
+private theorem sep_dup_tpidr_of_right {A B : SepProp}
+    (hB : B ⊢ ∃ₛ tp : BitVec 64, tpidrOwn .discarded tp ∗ B) :
+    (A ∗ B) ⊢ ∃ₛ tp : BitVec 64, tpidrOwn .discarded tp ∗ (A ∗ B) := by
+  refine Entails.trans (sepConj_mono_right A hB) ?_
+  rw [sepExists_sepConj_right]
+  exact sepExists_mono fun _ => by sep_frame
+
+private theorem abiCallOk_with_pers_pre {onExit : ProcessOutcome → Prop}
+    {entry : BitVec 64} {ctx P : SepProp} [SepPersistent ctx]
+    {spec : AbiSpec} (hP : ctx ⊢ P)
+    (hok : AbiCallOk onExit entry ctx
+      { stackNeed := spec.stackNeed, pre := fun rb => P ∗ spec.pre rb, post := spec.post }) :
+    AbiCallOk onExit entry ctx spec := by
+  apply AbiCallOk.of_exact_stack; intro rb hsp
+  refine Reaches.mono_pre ?_ (hok rb spec.stackNeed hsp (Nat.le_refl _))
+  dsimp only
+  refine Entails.trans (sepConj_mono_left _ (Entails.of_eq (pers_dup ctx))) ?_
+  refine Entails.trans (sepConj_mono_left _ (sepConj_mono_right _ hP)) (by sep_frame)
+
+private theorem elim_pure_4th {A B C D Q : SepProp} {φ : Prop}
+    (h : φ → (A ∗ B ∗ C ∗ D ⊢ Q)) : (A ∗ B ∗ C ∗ (⌜φ⌝ ∗ D)) ⊢ Q := by
+  have heq : (A ∗ B ∗ C ∗ (⌜φ⌝ ∗ D)) = (⌜φ⌝ ∗ (A ∗ B ∗ C ∗ D)) := by sep_perm
+  rw [heq]; exact pure_sepConj_elim_left h
+
+/-! ## 2. Public Rebudgeting, Spec Contracts, & V4 `realloc` Tail-Call Wrapper -/
+
+public section
+
+theorem mmapAllocPageBytes_le_maxLargeVmaBytes_of_maxMallocReqAt {vg : VaGranularity} {req : Nat}
+    (h : req ≤ maxMallocReqAt vg) :
+    Pure.mmapAllocPageBytes req 4080 ≤ vg.maxLargeVmaBytes := by
+  cases vg <;>
+    (unfold maxMallocReqAt VaGranularity.maxLargeVmaBytes VaGranularity.maxVmaBytes
+      VaGranularity.mib64LargeMaxVmaBytes Pure.MAX_MALLOC_REQ
+      Pure.mmapAllocPageBytes Arm64.Process.pageAlignUp Arm64.Obj.pageSize at *;
+     dsimp only at *; omega)
+
+theorem mmapAllocPageBytes_le_maxVmaBytes_of_maxMallocReqAt {vg : VaGranularity} {req : Nat}
+    (hvg : vg ≠ .mib64) (h : req ≤ maxMallocReqAt vg) :
+    Pure.mmapAllocPageBytes req 4080 ≤ vg.maxVmaBytes := by
+  cases vg with
+  | mib64 => exact absurd rfl hvg
+  | gib64 | gib2 | gib1 | mib512 | mib256 =>
+    exact mmapAllocPageBytes_le_maxLargeVmaBytes_of_maxMallocReqAt h
 
 /-- Rebudgets `(pa1, sa1)` into `(pa2, sa2)` across `(physExtra, slotsExtra)` inside `MallocngHeapCorePAt`. -/
 theorem MallocngHeapCorePAt_rebudget {vg : VaGranularity} {P Q : HeapStatePred} {γ : GName}
@@ -68,7 +152,7 @@ theorem MallocngHeapPAt_rebudget {vg : VaGranularity} {P Q : HeapStatePred} {γ 
   exact sepConj_mono_right ErrnoOwn (MallocngHeapCorePAt_rebudget himp)
 
 /-- Granularity-parameterized `realloc(NULL, req)` contract stepping `heapIn → heapOut`. -/
-def reallocNullStepSpecAt (vg : VaGranularity) (heapIn heapOut : Nat → Nat → SepProp)
+@[expose] def reallocNullStepSpecAt (vg : VaGranularity) (heapIn heapOut : Nat → Nat → SepProp)
     (block : BitVec 64 → Nat → SepProp) (physAvail slotsAvail : Nat) (stackNeed : Nat := 0) : AbiSpec where
   stackNeed := stackNeed
   pre := (reallocNullNonOomSpecAt vg heapIn block physAvail slotsAvail stackNeed).pre
@@ -83,7 +167,7 @@ def reallocNullStepSpecAt (vg : VaGranularity) (heapIn heapOut : Nat → Nat →
 
 /-- Granularity-parameterized `realloc(ptr, newReq)` contract stepping `heapIn → heapOut`
     (`newReq ≤ maxMallocReqAt vg`). -/
-def reallocGrowStepSpecAt (vg : VaGranularity) (heapIn heapOut : Nat → Nat → SepProp)
+@[expose] def reallocGrowStepSpecAt (vg : VaGranularity) (heapIn heapOut : Nat → Nat → SepProp)
     (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64) (bs : List (BitVec 8))
     (oldReq physAvail slotsAvail : Nat) (stackNeed : Nat := 0) : AbiSpec where
   stackNeed := stackNeed
@@ -100,7 +184,7 @@ def reallocGrowStepSpecAt (vg : VaGranularity) (heapIn heapOut : Nat → Nat →
 
 /-- Slot-gated `realloc(ptr, newReq)` contract stepping `heapIn → heapOut`, gated directly on
     `newReq ≤ Pure.MAX_MALLOC_REQ ∧ Pure.mmapAllocPageBytes newReq 4080 ≤ vg.maxLargeVmaBytes`. -/
-def reallocGrowSlotStepSpecAt (vg : VaGranularity) (heapIn heapOut : Nat → Nat → SepProp)
+@[expose] def reallocGrowSlotStepSpecAt (vg : VaGranularity) (heapIn heapOut : Nat → Nat → SepProp)
     (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64) (bs : List (BitVec 8))
     (oldReq physAvail slotsAvail : Nat) (stackNeed : Nat := 0) : AbiSpec where
   stackNeed := stackNeed
@@ -117,7 +201,7 @@ def reallocGrowSlotStepSpecAt (vg : VaGranularity) (heapIn heapOut : Nat → Nat
 #derive_abi_frames reallocGrowSlotStepSpecAt
 
 /-- Fixed-`newReq` slot-gated `realloc(ptr, newReq)` contract stepping `heapIn → heapOut`. -/
-def reallocGrowReqStepSpecAt (vg : VaGranularity) (heapIn heapOut : Nat → Nat → SepProp)
+@[expose] def reallocGrowReqStepSpecAt (vg : VaGranularity) (heapIn heapOut : Nat → Nat → SepProp)
     (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64) (bs : List (BitVec 8))
     (oldReq newReq physAvail slotsAvail : Nat) (stackNeed : Nat := 0) : AbiSpec where
   stackNeed := stackNeed
@@ -133,7 +217,7 @@ def reallocGrowReqStepSpecAt (vg : VaGranularity) (heapIn heapOut : Nat → Nat 
 #derive_abi_frames reallocGrowReqStepSpecAt
 
 /-- Granularity-parameterized fully-initialized `realloc(ptr, newReq)` contract (`oldReq = bs.length`). -/
-def reallocFullSpecAt (vg : VaGranularity) (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
+@[expose] def reallocFullSpecAt (vg : VaGranularity) (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
     (ptr : BitVec 64) (bs : List (BitVec 8)) (physAvail slotsAvail : Nat) (stackNeed : Nat := 0) : AbiSpec where
   stackNeed := stackNeed
   pre := fun rb =>
@@ -150,31 +234,212 @@ def reallocFullSpecAt (vg : VaGranularity) (heap : Nat → Nat → SepProp) (blo
 
 #derive_abi_frames reallocFullSpecAt
 
-/-- Lifts any `AbiCallOk` contract on `__libc_realloc` across the 1-instruction `reallocAtom`
-    tail-jump wrapper (`0x0: b __libc_realloc`). -/
-private theorem realloc_wrap_sym_ok {onExit : ProcessOutcome → Prop}
+/-- Lifts any 2-arg/1-ret `AbiCallOk` contract on `__libc_realloc` across the 1-instruction
+    `reallocAtom` tail-jump wrapper (`0x0: b __libc_realloc`) via ProofLib V4 (`ReallocV4.realloc_lower_l2`)
+    for any precondition yielding persistent `tpidrOwn .discarded tp` (e.g. via `ErrnoOwn`). -/
+theorem realloc_wrap_v4_ok {onExit : ProcessOutcome → Prop}
     {ctx : SepProp} [SepPersistent ctx] {pl : LinkPlacement}
     {spec : AbiSpec} (hpl : MallocngPlacement pl)
     (hcode_wrap : ctx ⊢ CodeAtomLoaded reallocAtom pl)
+    (hPreSplit : ∀ rb, spec.pre rb ⊢ ∃ₛ tp : BitVec 64, tpidrOwn .discarded tp ∗ spec.pre rb)
+    (hPreOnly01 : ∀ rb1 rb2 : MachineRegs, rb1.x0 = rb2.x0 → rb1.x1 = rb2.x1 → spec.pre rb1 ⊢ spec.pre rb2)
+    (hPostOnly0 : ∀ rb1 rb2 rb1' rb2' : MachineRegs,
+      rb1.x0 = rb2.x0 → rb1.x1 = rb2.x1 → rb1'.x0 = rb2'.x0 → spec.post rb1 rb1' ⊢ spec.post rb2 rb2')
     (hok : AbiCallOk onExit (pl.symAddr "__libc_realloc") ctx spec) :
     AbiCallOk onExit (pl.symAddr "realloc") ctx spec := by
   rw [hpl.sym_realloc]
-  apply AbiCallOk.of_exact_stack
-  intro rb0 hsp0
-  have hpc0 : pl.atomAddr reallocAtom.id = pl.atomAddr reallocAtom.id + BitVec.ofNat 64 0 := by
-    simp
-  rw [hpc0]
-  have hcs0 : CalleeSavedPreserved rb0 rb0 :=
-    ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-     rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-  refine Reaches.mono_pre
-    (show (ctx ∗ regsOwn rb0 ∗ StackBelow rb0.sp spec.stackNeed ∗ spec.pre rb0) ⊢
-      (ctx ∗ regsOwn rb0 ∗ StackBelow rb0.sp spec.stackNeed ∗ spec.pre rb0 ∗ emp) by sep_frame) ?_
-  refine step_atom_tail_jump26_conseq (atom := reallocAtom) (pl := pl) (off := 0x0)
-    (rb0 := rb0) (rb := rb0) (cap := spec.stackNeed) (spec := spec) (R := emp)
-    hcode_wrap rfl rfl rfl rfl (by decide) (by decide) rfl hcs0 hsp0 (Nat.le_refl _)
-    (by simp [LinkPlacement.callTarget, hpl.ven_realloc, LinkPlacement.targetBase]; exact hok)
-    fun rb' _hcs' => by sep_frame
+  let v4Spec := v4SpecOfAbiSpec1 ccLibcRealloc cc2_1 spec
+  let envCtx : Arm64EnvCtx := {
+    symAddr := fun _ => 0#64
+    calls := fun sym cc s => sym = symLibcRealloc ∧ cc = ccLibcRealloc ∧ s = v4Spec
+    callsInd := fun _ _ _ => False
+  }
+  have hLower := ReallocV4.realloc_lower_l2 onExit pl ctx envCtx spec.stackNeed hpl hcode_wrap
+    (fun s ⟨_, _, hs⟩ => by
+      subst hs
+      exact fnSpecAt_v4SpecOfAbiSpec1 ccLibcRealloc (callConvToCallSig?_cc2_1 spec.stackNeed) rfl (Nat.le_refl _) rfl
+        (fun rb => hPreOnly01 _ _ rfl rfl)
+        (fun rb rb' => hPostOnly0 _ _ _ _ rfl rfl rfl)
+        hok)
+  let _ := hPreSplit
+  refine abiCallOk_of_v4_noTpidrWith_rb (post := fun rb rets => v4Spec.post (readCallConvArgs cc2_1 rb) rets)
+    (Nat.le_refl _) (fun rb rb' _ => ?_) hLower ?_
+  · dsimp only [v4Spec, v4SpecOfAbiSpec1]
+    refine sepExists_elim fun rv => pure_sepConj_elim_left fun hEq => ?_
+    have hrv : rb'.x0 = rv := by injection hEq with h1; injection h1
+    subst hrv
+    exact hPostOnly0 _ _ _ _ rfl rfl rfl
+  · intro rb ab _hab
+    have hCall : envCtx.calls symLibcRealloc ccLibcRealloc v4Spec := ⟨rfl, rfl, rfl⟩
+    wp_erased_enter_l2
+    apply ErasedSteps.wpOps_nil_erased
+    refine Entails.trans ?_
+      (wpTerm_tailCall_erased _ _ _ _ _ _ _ _ _ _ emp hCall fun rets => ?_)
+    · have hPreEq : v4Spec.pre (envGetList (readCallConvArgs cc2_1 rb).reverse [1, 0]) =
+          spec.pre (writeCallConvLocs {} cc2_1.argLocs (readCallConvArgs cc2_1 rb)) := rfl
+      rw [hPreEq]
+      refine Entails.trans (by sep_frame : (spec.pre rb ∗ allocaRes realloc_l2.allocas ab) ⊢ spec.pre rb ∗ emp) ?_
+      exact sepConj_mono_left emp (hPreOnly01 _ _ rfl rfl)
+    · have hPostEq : v4Spec.post (envGetList (readCallConvArgs cc2_1 rb).reverse [1, 0]) rets =
+          v4Spec.post (readCallConvArgs cc2_1 rb) rets := rfl
+      have halloc : allocaRes realloc_l2.allocas ab = emp := rfl
+      rw [hPostEq, halloc]
+      refine Entails.trans ?_ (bupd_intro _)
+      sep_frame
+
+/-- Lifts any `SepNoTpidr` 2-arg/1-ret `AbiCallOk` contract on `__libc_realloc` across
+    `reallocAtom` via ProofLib V4 (`ReallocV4.realloc_lower_l2` + `abiCallOk_of_v4_noTpidr`). -/
+theorem realloc_wrap_v4_noTpidr_ok {onExit : ProcessOutcome → Prop}
+    {ctx : SepProp} [SepPersistent ctx] {pl : LinkPlacement}
+    {spec : AbiSpec} [∀ rb, SepNoTpidr (spec.pre rb)] [∀ rb rb', SepNoTpidr (spec.post rb rb')]
+    (hpl : MallocngPlacement pl)
+    (hcode_wrap : ctx ⊢ CodeAtomLoaded reallocAtom pl)
+    (hPreOnly01 : ∀ rb1 rb2 : MachineRegs, rb1.x0 = rb2.x0 → rb1.x1 = rb2.x1 → spec.pre rb1 ⊢ spec.pre rb2)
+    (hPostOnly0 : ∀ rb1 rb2 rb1' rb2' : MachineRegs,
+      rb1.x0 = rb2.x0 → rb1.x1 = rb2.x1 → rb1'.x0 = rb2'.x0 → spec.post rb1 rb1' ⊢ spec.post rb2 rb2')
+    (hok : AbiCallOk onExit (pl.symAddr "__libc_realloc") ctx spec) :
+    AbiCallOk onExit (pl.symAddr "realloc") ctx spec := by
+  rw [hpl.sym_realloc]
+  let v4Spec := v4SpecOfAbiSpec1 ccLibcRealloc cc2_1 spec
+  let envCtx : Arm64EnvCtx := {
+    symAddr := fun _ => 0#64
+    calls := fun sym cc s => sym = symLibcRealloc ∧ cc = ccLibcRealloc ∧ s = v4Spec
+    callsInd := fun _ _ _ => False
+  }
+  have hLower := ReallocV4.realloc_lower_l2 onExit pl ctx envCtx spec.stackNeed hpl hcode_wrap
+    (fun s ⟨_, _, hs⟩ => by
+      subst hs
+      exact fnSpecAt_v4SpecOfAbiSpec1 ccLibcRealloc (callConvToCallSig?_cc2_1 spec.stackNeed) rfl (Nat.le_refl _) rfl
+        (fun rb => hPreOnly01 _ _ rfl rfl)
+        (fun rb rb' => hPostOnly0 _ _ _ _ rfl rfl rfl)
+        hok)
+  refine abiCallOk_of_v4_noTpidrWith_rb (post := fun rb rets => v4Spec.post (readCallConvArgs cc2_1 rb) rets)
+    (Nat.le_refl _) (fun rb rb' _ => ?_) hLower ?_
+  · dsimp only [v4Spec, v4SpecOfAbiSpec1]
+    refine sepExists_elim fun rv => pure_sepConj_elim_left fun hEq => ?_
+    have hrv : rb'.x0 = rv := by injection hEq with h1; injection h1
+    subst hrv
+    exact hPostOnly0 _ _ _ _ rfl rfl rfl
+  · intro rb ab _hab
+    have hCall : envCtx.calls symLibcRealloc ccLibcRealloc v4Spec := ⟨rfl, rfl, rfl⟩
+    wp_erased_enter_l2
+    apply ErasedSteps.wpOps_nil_erased
+    refine Entails.trans ?_
+      (wpTerm_tailCall_erased _ _ _ _ _ _ _ _ _ _ emp hCall fun rets => ?_)
+    · have hPreEq : v4Spec.pre (envGetList (readCallConvArgs cc2_1 rb).reverse [1, 0]) =
+          spec.pre (writeCallConvLocs {} cc2_1.argLocs (readCallConvArgs cc2_1 rb)) := rfl
+      rw [hPreEq]
+      refine Entails.trans (by sep_frame : (spec.pre rb ∗ allocaRes realloc_l2.allocas ab) ⊢ spec.pre rb ∗ emp) ?_
+      exact sepConj_mono_left emp (hPreOnly01 _ _ rfl rfl)
+    · have hPostEq : v4Spec.post (envGetList (readCallConvArgs cc2_1 rb).reverse [1, 0]) rets =
+          v4Spec.post (readCallConvArgs cc2_1 rb) rets := rfl
+      have halloc : allocaRes realloc_l2.allocas ab = emp := rfl
+      rw [hPostEq, halloc]
+      refine Entails.trans ?_ (bupd_intro _)
+      sep_frame
+
+end
+
+/-! ## 3. Private Spec-Family Wrappers Around `realloc_wrap_v4_ok` -/
+
+private theorem realloc_wrap_null_at_ok {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
+    {ctx : SepProp} [SepPersistent ctx] {pl : LinkPlacement}
+    {heap : Nat → Nat → SepProp} {block : BitVec 64 → Nat → SepProp} {pa sa sn : Nat}
+    (hpl : MallocngPlacement pl) (hcode_wrap : ctx ⊢ CodeAtomLoaded reallocAtom pl)
+    (hHeapSplit : heap pa sa ⊢ ∃ₛ tp : BitVec 64, tpidrOwn .discarded tp ∗ heap pa sa)
+    (hok : AbiCallOk onExit (pl.symAddr "__libc_realloc") ctx
+      (reallocNullNonOomSpecAt vg heap block pa sa sn)) :
+    AbiCallOk onExit (pl.symAddr "realloc") ctx
+      (reallocNullNonOomSpecAt vg heap block pa sa sn) :=
+  realloc_wrap_v4_ok hpl hcode_wrap
+    (fun _ => sep_dup_tpidr_of_right hHeapSplit)
+    (fun _ _ h0 h1 => by dsimp only [reallocNullNonOomSpecAt]; rw [h0, h1]; exact Entails.rfl)
+    (fun _ _ _ _ _ h1 h0' => by dsimp only [reallocNullNonOomSpecAt, reallocNullNonOomSpec]; rw [h1, h0']; exact Entails.rfl)
+    hok
+
+private theorem realloc_wrap_grow_req_ok {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
+    {ctx : SepProp} [SepPersistent ctx] {pl : LinkPlacement}
+    {heapIn heapOut : Nat → Nat → SepProp} {block : BitVec 64 → Nat → SepProp}
+    {ptr : BitVec 64} {bs : List (BitVec 8)} {oldReq newReq pa sa sn : Nat}
+    (hpl : MallocngPlacement pl) (hcode_wrap : ctx ⊢ CodeAtomLoaded reallocAtom pl)
+    (hHeapSplit : heapIn pa sa ⊢ ∃ₛ tp : BitVec 64, tpidrOwn .discarded tp ∗ heapIn pa sa)
+    (hok : AbiCallOk onExit (pl.symAddr "__libc_realloc") ctx
+      (reallocGrowReqStepSpecAt vg heapIn heapOut block ptr bs oldReq newReq pa sa sn)) :
+    AbiCallOk onExit (pl.symAddr "realloc") ctx
+      (reallocGrowReqStepSpecAt vg heapIn heapOut block ptr bs oldReq newReq pa sa sn) :=
+  realloc_wrap_v4_ok hpl hcode_wrap
+    (fun _ => sep_dup_tpidr_of_right (sep_dup_tpidr_of_right (sep_dup_tpidr_of_right (sep_dup_tpidr_of_right hHeapSplit))))
+    (fun _ _ h0 h1 => by dsimp only [reallocGrowReqStepSpecAt]; rw [h0, h1]; exact Entails.rfl)
+    (fun _ _ _ _ _ h1 h0' => by dsimp only [reallocGrowReqStepSpecAt, reallocGrowSpec]; rw [h1, h0']; exact Entails.rfl)
+    hok
+
+private theorem realloc_wrap_grow_slot_ok {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
+    {ctx : SepProp} [SepPersistent ctx] {pl : LinkPlacement}
+    {heapIn heapOut : Nat → Nat → SepProp} {block : BitVec 64 → Nat → SepProp}
+    {ptr : BitVec 64} {bs : List (BitVec 8)} {oldReq pa sa sn : Nat}
+    (hpl : MallocngPlacement pl) (hcode_wrap : ctx ⊢ CodeAtomLoaded reallocAtom pl)
+    (hHeapSplit : heapIn pa sa ⊢ ∃ₛ tp : BitVec 64, tpidrOwn .discarded tp ∗ heapIn pa sa)
+    (hok : AbiCallOk onExit (pl.symAddr "__libc_realloc") ctx
+      (reallocGrowSlotStepSpecAt vg heapIn heapOut block ptr bs oldReq pa sa sn)) :
+    AbiCallOk onExit (pl.symAddr "realloc") ctx
+      (reallocGrowSlotStepSpecAt vg heapIn heapOut block ptr bs oldReq pa sa sn) :=
+  realloc_wrap_v4_ok hpl hcode_wrap
+    (fun _ => sep_dup_tpidr_of_right (sep_dup_tpidr_of_right (sep_dup_tpidr_of_right (sep_dup_tpidr_of_right hHeapSplit))))
+    (fun _ _ h0 h1 => by dsimp only [reallocGrowSlotStepSpecAt]; rw [h0, h1]; exact Entails.rfl)
+    (fun _ _ _ _ _ h1 h0' => by dsimp only [reallocGrowSlotStepSpecAt, reallocGrowSpec]; rw [h1, h0']; exact Entails.rfl)
+    hok
+
+private theorem realloc_wrap_grow_step_ok {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
+    {ctx : SepProp} [SepPersistent ctx] {pl : LinkPlacement}
+    {heapIn heapOut : Nat → Nat → SepProp} {block : BitVec 64 → Nat → SepProp}
+    {ptr : BitVec 64} {bs : List (BitVec 8)} {oldReq pa sa sn : Nat}
+    (hpl : MallocngPlacement pl) (hcode_wrap : ctx ⊢ CodeAtomLoaded reallocAtom pl)
+    (hHeapSplit : heapIn pa sa ⊢ ∃ₛ tp : BitVec 64, tpidrOwn .discarded tp ∗ heapIn pa sa)
+    (hok : AbiCallOk onExit (pl.symAddr "__libc_realloc") ctx
+      (reallocGrowStepSpecAt vg heapIn heapOut block ptr bs oldReq pa sa sn)) :
+    AbiCallOk onExit (pl.symAddr "realloc") ctx
+      (reallocGrowStepSpecAt vg heapIn heapOut block ptr bs oldReq pa sa sn) :=
+  realloc_wrap_v4_ok hpl hcode_wrap
+    (fun _ => sep_dup_tpidr_of_right (sep_dup_tpidr_of_right (sep_dup_tpidr_of_right (sep_dup_tpidr_of_right hHeapSplit))))
+    (fun _ _ h0 h1 => by dsimp only [reallocGrowStepSpecAt, reallocGrowSpecAt]; rw [h0, h1]; exact Entails.rfl)
+    (fun _ _ _ _ _ h1 h0' => by dsimp only [reallocGrowStepSpecAt, reallocGrowSpecAt, reallocGrowSpec]; rw [h1, h0']; exact Entails.rfl)
+    hok
+
+private theorem realloc_wrap_grow_at_ok {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
+    {ctx : SepProp} [SepPersistent ctx] {pl : LinkPlacement}
+    {heap : Nat → Nat → SepProp} {block : BitVec 64 → Nat → SepProp}
+    {ptr : BitVec 64} {bs : List (BitVec 8)} {oldReq pa sa sn : Nat}
+    (hpl : MallocngPlacement pl) (hcode_wrap : ctx ⊢ CodeAtomLoaded reallocAtom pl)
+    (hHeapSplit : heap pa sa ⊢ ∃ₛ tp : BitVec 64, tpidrOwn .discarded tp ∗ heap pa sa)
+    (hok : AbiCallOk onExit (pl.symAddr "__libc_realloc") ctx
+      (reallocGrowSpecAt vg heap block ptr bs oldReq pa sa sn)) :
+    AbiCallOk onExit (pl.symAddr "realloc") ctx
+      (reallocGrowSpecAt vg heap block ptr bs oldReq pa sa sn) :=
+  realloc_wrap_v4_ok hpl hcode_wrap
+    (fun _ => sep_dup_tpidr_of_right (sep_dup_tpidr_of_right (sep_dup_tpidr_of_right (sep_dup_tpidr_of_right hHeapSplit))))
+    (fun _ _ h0 h1 => by dsimp only [reallocGrowSpecAt]; rw [h0, h1]; exact Entails.rfl)
+    (fun _ _ _ _ _ h1 h0' => by dsimp only [reallocGrowSpecAt, reallocGrowSpec]; rw [h1, h0']; exact Entails.rfl)
+    hok
+
+private theorem realloc_wrap_full_at_ok {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
+    {ctx : SepProp} [SepPersistent ctx] {pl : LinkPlacement}
+    {heap : Nat → Nat → SepProp} {block : BitVec 64 → Nat → SepProp}
+    {ptr : BitVec 64} {bs : List (BitVec 8)} {pa sa sn : Nat}
+    (hpl : MallocngPlacement pl) (hcode_wrap : ctx ⊢ CodeAtomLoaded reallocAtom pl)
+    (hHeapSplit : heap pa sa ⊢ ∃ₛ tp : BitVec 64, tpidrOwn .discarded tp ∗ heap pa sa)
+    (hok : AbiCallOk onExit (pl.symAddr "__libc_realloc") ctx
+      (reallocFullSpecAt vg heap block ptr bs pa sa sn)) :
+    AbiCallOk onExit (pl.symAddr "realloc") ctx
+      (reallocFullSpecAt vg heap block ptr bs pa sa sn) :=
+  realloc_wrap_v4_ok hpl hcode_wrap
+    (fun _ => sep_dup_tpidr_of_right (sep_dup_tpidr_of_right (sep_dup_tpidr_of_right hHeapSplit)))
+    (fun _ _ h0 h1 => by dsimp only [reallocFullSpecAt]; rw [h0, h1]; exact Entails.rfl)
+    (fun _ _ _ _ _ h1 h0' => by dsimp only [reallocFullSpecAt, reallocFullSpec]; rw [h1, h0']; exact Entails.rfl)
+    hok
+
+/-! ## 4. Public `NULL`, Grow, & Full-Buffer Contracts -/
+
+public section
 
 /-- Granularity-parameterized `__libc_realloc(NULL, req)` over `MallocngHeapPAt vg P`. -/
 theorem libc_realloc_null_p_sym_ok_at {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
@@ -187,7 +452,8 @@ theorem libc_realloc_null_p_sym_ok_at {vg : VaGranularity} {onExit : ProcessOutc
       (reallocNullNonOomSpecAt vg (MallocngHeapPAt vg P γ pl) (MallocngBlock γ) physAvail slotsAvail 4960) := by
   rw [hpl.sym_libc_realloc]
   exact libc_realloc_null_atom_ok_at (MallocngHeapPAt vg P γ pl) (MallocngBlock γ)
-    physAvail slotsAvail hpl hcode_lr (h_malloc physAvail slotsAvail)
+    physAvail slotsAvail hpl hcode_lr (mallocngHeapPAt_dup_tpidr vg P γ pl physAvail slotsAvail)
+    (h_malloc physAvail slotsAvail)
 
 /-- Granularity-parameterized `realloc(NULL, req)` over `MallocngHeapPAt vg P`. -/
 theorem realloc_null_p_sym_ok_at {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
@@ -199,7 +465,8 @@ theorem realloc_null_p_sym_ok_at {vg : VaGranularity} {onExit : ProcessOutcome �
     (physAvail slotsAvail : Nat) :
     AbiCallOk onExit (pl.symAddr "realloc") ctx
       (reallocNullNonOomSpecAt vg (MallocngHeapPAt vg P γ pl) (MallocngBlock γ) physAvail slotsAvail 4960) :=
-  realloc_wrap_sym_ok hpl hcode_wrap (libc_realloc_null_p_sym_ok_at hpl hcode_lr h_malloc physAvail slotsAvail)
+  realloc_wrap_null_at_ok hpl hcode_wrap (mallocngHeapPAt_dup_tpidr vg P γ pl physAvail slotsAvail)
+    (libc_realloc_null_p_sym_ok_at hpl hcode_lr h_malloc physAvail slotsAvail)
 
 /-- Granularity-parameterized `__libc_realloc(NULL, req)` over `MallocngHeapAt vg`. -/
 theorem libc_realloc_null_sym_ok_at {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
@@ -212,7 +479,8 @@ theorem libc_realloc_null_sym_ok_at {vg : VaGranularity} {onExit : ProcessOutcom
       (reallocNullNonOomSpecAt vg (MallocngHeapAt vg γ pl) (MallocngBlock γ) physAvail slotsAvail 4960) := by
   rw [hpl.sym_libc_realloc]
   exact libc_realloc_null_atom_ok_at (MallocngHeapAt vg γ pl) (MallocngBlock γ)
-    physAvail slotsAvail hpl hcode_lr (h_malloc physAvail slotsAvail)
+    physAvail slotsAvail hpl hcode_lr (mallocngHeapAt_dup_tpidr vg γ pl physAvail slotsAvail)
+    (h_malloc physAvail slotsAvail)
 
 /-- Granularity-parameterized `realloc(NULL, req)` over `MallocngHeapAt vg`. -/
 theorem realloc_null_sym_ok_at {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
@@ -224,7 +492,8 @@ theorem realloc_null_sym_ok_at {vg : VaGranularity} {onExit : ProcessOutcome →
     (physAvail slotsAvail : Nat) :
     AbiCallOk onExit (pl.symAddr "realloc") ctx
       (reallocNullNonOomSpecAt vg (MallocngHeapAt vg γ pl) (MallocngBlock γ) physAvail slotsAvail 4960) :=
-  realloc_wrap_sym_ok hpl hcode_wrap (libc_realloc_null_sym_ok_at hpl hcode_lr h_malloc physAvail slotsAvail)
+  realloc_wrap_null_at_ok hpl hcode_wrap (mallocngHeapAt_dup_tpidr vg γ pl physAvail slotsAvail)
+    (libc_realloc_null_sym_ok_at hpl hcode_lr h_malloc physAvail slotsAvail)
 
 /-- Fixed-`newReq` in-place slack-resize preservation obligation (`P → R`) exposing `st.allocTable`. -/
 abbrev ReallocInplaceReqStepAt (vg : VaGranularity) (P R : HeapStatePred)
@@ -285,7 +554,8 @@ theorem libc_realloc_null_p_sym_ok {onExit : ProcessOutcome → Prop}
     AbiCallOk onExit (pl.symAddr "__libc_realloc") ctx
       (reallocNullNonOomSpec (MallocngHeapP P γ pl) (MallocngBlock γ) physAvail slotsAvail 4960) := by
   rw [hpl.sym_libc_realloc]
-  exact libc_realloc_null_atom_ok (MallocngHeapP P γ pl) (MallocngBlock γ) physAvail slotsAvail hpl hcode_lr (h_malloc physAvail slotsAvail)
+  exact libc_realloc_null_atom_ok (MallocngHeapP P γ pl) (MallocngBlock γ) physAvail slotsAvail hpl hcode_lr
+    (mallocngHeapP_dup_tpidr P γ pl physAvail slotsAvail) (h_malloc physAvail slotsAvail)
 
 /-- Generalized symbol-level `AbiCallOk` for `realloc(NULL, req)` over `MallocngHeapP P`. -/
 theorem realloc_null_p_sym_ok {onExit : ProcessOutcome → Prop}
@@ -296,7 +566,8 @@ theorem realloc_null_p_sym_ok {onExit : ProcessOutcome → Prop}
       (mallocNonOomSpec (MallocngHeapP P γ pl) (MallocngBlock γ) pa sa 4880)) (physAvail slotsAvail : Nat) :
     AbiCallOk onExit (pl.symAddr "realloc") ctx
       (reallocNullNonOomSpec (MallocngHeapP P γ pl) (MallocngBlock γ) physAvail slotsAvail 4960) :=
-  realloc_wrap_sym_ok hpl hcode_wrap (libc_realloc_null_p_sym_ok hpl hcode_lr h_malloc physAvail slotsAvail)
+  realloc_wrap_null_at_ok (vg := .gib64) hpl hcode_wrap (mallocngHeapP_dup_tpidr P γ pl physAvail slotsAvail)
+    (libc_realloc_null_p_sym_ok hpl hcode_lr h_malloc physAvail slotsAvail)
 
 /-- Symbol-level `AbiCallOk` for `__libc_realloc(NULL, req)` (`stackNeed := 4960`). -/
 @[fn_spec "__libc_realloc"]
@@ -308,7 +579,8 @@ theorem libc_realloc_null_sym_ok {onExit : ProcessOutcome → Prop}
     AbiCallOk onExit (pl.symAddr "__libc_realloc") ctx
       (reallocNullNonOomSpec (MallocngHeap γ pl) (MallocngBlock γ) physAvail slotsAvail 4960) := by
   rw [hpl.sym_libc_realloc]
-  exact libc_realloc_null_atom_ok (MallocngHeap γ pl) (MallocngBlock γ) physAvail slotsAvail hpl hcode_lr (h_malloc physAvail slotsAvail)
+  exact libc_realloc_null_atom_ok (MallocngHeap γ pl) (MallocngBlock γ) physAvail slotsAvail hpl hcode_lr
+    (mallocngHeap_dup_tpidr γ pl physAvail slotsAvail) (h_malloc physAvail slotsAvail)
 
 /-- Symbol-level `AbiCallOk` for `realloc(NULL, req)` (`stackNeed := 4960`). -/
 @[fn_spec "realloc"]
@@ -320,7 +592,8 @@ theorem realloc_null_sym_ok {onExit : ProcessOutcome → Prop}
       (mallocNonOomSpec (MallocngHeap γ pl) (MallocngBlock γ) pa sa 4880)) (physAvail slotsAvail : Nat) :
     AbiCallOk onExit (pl.symAddr "realloc") ctx
       (reallocNullNonOomSpec (MallocngHeap γ pl) (MallocngBlock γ) physAvail slotsAvail 4960) :=
-  realloc_wrap_sym_ok hpl hcode_wrap (libc_realloc_null_sym_ok hpl hcode_lr h_malloc physAvail slotsAvail)
+  realloc_wrap_null_at_ok (vg := .gib64) hpl hcode_wrap (mallocngHeap_dup_tpidr γ pl physAvail slotsAvail)
+    (libc_realloc_null_sym_ok hpl hcode_lr h_malloc physAvail slotsAvail)
 
 /-- Universal-`newReq` in-place slack-resize preservation obligation (`P → R`). -/
 abbrev ReallocInplaceStepAt (vg : VaGranularity) (P R : HeapStatePred)
@@ -366,7 +639,8 @@ abbrev ReallocMremapStepAt (vg : VaGranularity) (P R : HeapStatePred)
       slotsExtra
 
 /-- Master fixed-`newReq` symbol-level `AbiCallOk` for `__libc_realloc(ptr, newReq)` at granularity `vg`,
-    gated on `Pure.mmapAllocPageBytes newReq 4080 ≤ vg.maxVmaBytes` and stepping `P → Q → R`. -/
+    gated on `Pure.mmapAllocPageBytes newReq 4080 ≤ vg.maxLargeVmaBytes` and stepping `P → Q → R`,
+    proved end-to-end via ProofLib V4 (`ReallocV4.libc_realloc_lower_l2`). -/
 theorem libc_realloc_grow_req_pqr_sym_ok_at {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
     {ctx : SepProp} [SepPersistent ctx] {P Q R : HeapStatePred} {γ : GName} {pl : LinkPlacement}
     (hpl : MallocngPlacement pl) (deps : MallocngDepsIfaceAt vg onExit pl)
@@ -397,70 +671,148 @@ theorem libc_realloc_grow_req_pqr_sym_ok_at {vg : VaGranularity} {onExit : Proce
     AbiCallOk onExit (pl.symAddr "__libc_realloc") ctx
       (reallocGrowReqStepSpecAt vg (MallocngHeapPAt vg P γ pl) (MallocngHeapPAt vg R γ pl)
         (MallocngBlock γ) ptr bs oldReq newReq physAvail slotsAvail 4960) := by
-  rw [hpl.sym_libc_realloc]; apply AbiCallOk.of_exact_stack; intro rb0 hsp0
-  change Reaches onExit (pl.atomAddr libc_reallocAtom.id) _
-    (reallocGrowGenRetPost (MallocngHeapPAt vg R γ pl) γ rb0 ptr bs oldReq physAvail slotsAvail)
-  dsimp only [reallocGrowReqStepSpecAt]
-  apply Reaches.assert_pure
-    (φ := rb0.x0 = ptr ∧ rb0.x1.toNat = newReq ∧ ptr ≠ 0#64 ∧ bs.length ≤ oldReq ∧
-      oldReq ≤ newReq ∧ 1 ≤ newReq ∧ newReq ≤ Pure.MAX_MALLOC_REQ ∧
-      Pure.mmapAllocPageBytes newReq 4080 ≤ vg.maxLargeVmaBytes ∧
-      Pure.reallocPhysCost newReq ≤ physAvail ∧ Pure.reallocSlotsCost newReq ≤ slotsAvail)
-    (by sep_frame)
-  rintro ⟨hx0, hx1, hptr_nz, hlen_bs, hle_grow, hnew_lo, hnew_hi, hnew_slot, hphys_avail, hslots_avail⟩
-  rw [stackBelow_split_bottom (Nat.le_refl 4960)]
-  apply Reaches.assert_pure (φ := 4960 ≤ rb0.sp.toNat) (by sep_frame); intro hsp_bound
-  rw [← stackBelow_split_bottom (Nat.le_refl 4960)]
-  refine Reaches.mono_pre (by sep_frame)
-    (step_realloc_entry_to_158_p_at (vg := vg) (P := P) (newReq := newReq) hpl hcode_lr hsc_ro
-      hsp0 hsp_bound hx0 hx1 hptr_nz hnew_lo hnew_hi
-      fun st physExtra slotsExtra retiredIds allocId info gPos idx hgPos hidx off rb4
-        hinv hcap hP htbl hsl hptr hptr_al hptr_64 hinfo_ptr hinfo_req
-        hf4 hx0_4 hx1_4 hx2_4 hx3_4 hx4_4 hx6_4 hx7_4 hx19_4 hx21_4 hx22_4 => ?_)
-  have hgw := inv_groups_wf hinv _ (List.getElem_mem hgPos)
-  have hsf := Pure.reallocSlotFacts_of_userAlloc hgw hidx hsl
-  have hfb := fun (rb' : MachineRegs)
-      (hf' : ReallocFrame rb0 rb') (hx19' : rb'.x19 = ptr)
-      (hx21' : rb'.x21 = BitVec.ofNat 64 newReq) (hx23' : rb'.x23 = ptr + BitVec.ofNat 64 oldReq) =>
-    step_realloc_fallback_260_pqr_at (retiredIds := retiredIds) hpl deps hR_mono hcode_lr
-      hdeps_ctx h_malloc h_free hsp0 hsp_bound hinv hcap hP hgPos hidx hsl hptr hptr_nz
-      hptr_al hptr_64 hinfo_ptr hinfo_req hnew_lo hnew_hi hlen_bs hle_grow hx1
-      hphys_avail hslots_avail hf' hx19' hx21' hx23'
-  refine Reaches.mono_pre
-    (stepPull_top (by sep_frame; exact Entails.rfl) (stepPull_top (by sep_frame; exact Entails.rfl)
-      (stepPull_top (by sep_frame; exact Entails.rfl) (stepPull_top (by sep_frame; exact Entails.rfl)
-        (stepPull_top (by sep_frame; exact Entails.rfl) (stepPull_top (by sep_frame; exact Entails.rfl)
-          (by sep_frame; exact Entails.rfl)))))))
-    (step_realloc_slack_158_to_1cc_at (vg := vg) hcode_lr hinv hgPos hidx hsl hptr hnew_lo hnew_hi
-      hf4 hx0_4 hx1_4 hx2_4 hx3_4 hx4_4 hx6_4 hx7_4 hx19_4 hx21_4 hx22_4
-      (fun rb1d0 hfit_max hnew_thr hf1d0 hx3_1 hx4_1 hx5_1 hx6_1 hx19_1 _ hx21_1 _ hx23_1 _ => ?_)
-      (fun rb324 _ hf324 hx0_3 hx1_3 hx2_3 hx6_3 hx7_3 hx19_3 hx20_3 hx21_3 hx22_3 hx23_3 hx24_3 => ?_))
-  · refine step_realloc_sizeToClass_1d0_to_25c hpl hcode_lr hdeb_ro hsc_ro
-      hnew_lo hnew_thr hsf.sc_cases hf1d0 hx6_1 hx21_1
-      (fun rb2cc hsc48 hf2cc hx3_c hx4_c hx5_c hx19_c hx21_c _ _ _ => ?_)
-      (fun rb260 hf260 hx19_f hx21_f hx23_f =>
-        Reaches.mono_pre (by sep_frame) (hfb rb260 hf260 (hx19_f.trans hx19_1) hx21_f (hx23_f.trans hx23_1)))
-    exact Reaches.mono_pre (by sep_frame)
-      (step_realloc_inplace_2cc_p_at (vg := vg) (P := R) (slotsExtra := slotsExtra)
-        (retiredIds := retiredIds) (info := info) hcode_lr hsp0 hsp_bound hinv hcap
-        (hPR_inplace st physExtra slotsExtra allocId info gPos idx off hgPos hidx
-          hinv hcap hP htbl hinfo_ptr hinfo_req hptr hsl hsc48 hle_grow hfit_max hnew_thr
-          hphys_avail hslots_avail)
-        hgPos hidx hsl hsc48 hptr hptr_nz hptr_al hlen_bs hle_grow hfit_max hnew_thr hx1 hphys_avail
-        hf2cc (hx3_c.trans hx3_1) (hx4_c.trans hx4_1) (hx5_c.trans hx5_1) (hx19_c.trans hx19_1) hx21_c)
-  · refine Reaches.mono_pre (by sep_frame)
-      (step_realloc_mremap_324_p_at (vg := vg) (P := R) (slotsExtra := slotsExtra)
-        (retiredIds := retiredIds) (info := info) hpl deps hcode_lr hdeps_ctx hsp0 hsp_bound
-        hinv hcap hR_mono hgPos hidx hsl
-        (fun hidx0 newBase newPages hsl0 hsc63 hmp_le hnp_eq hthr hmin hal hva =>
-          have hlast0 := (hgw.2.2.2.2.2.2.2.2.2.1 hsc63).1
-          have hidx0_eq : idx = 0 := by have := hsf.slots_len; omega
-          hPR_mremap st physExtra slotsExtra allocId info gPos off hgPos hidx0 newBase newPages
-            hinv hcap hP htbl hinfo_ptr hinfo_req (hidx0_eq ▸ hptr) hsl0 hsc63 hmp_le hnp_eq
-            hle_grow hthr hnew_hi hnew_slot hphys_avail hslots_avail hmin hal hva)
-        hptr hlen_bs hle_grow hnew_hi hnew_slot hx1 hphys_avail hslots_avail hf324
-        hx0_3 hx1_3 hx2_3 hx6_3 hx7_3 hx19_3 hx20_3 hx21_3 hx22_3 hx23_3 hx24_3 hfb
-        (hva_guard st physExtra slotsExtra hinv hcap hP))
+  rw [hpl.sym_libc_realloc]
+  let roPair : SepProp := RODataAtomLoaded malloc_size_classesAtom pl ∗ RODataAtomLoaded debruijn32_5048Atom pl
+  have hro_pair : ctx ⊢ roPair := Entails.trans (Entails.of_eq (pers_dup ctx)) (sepConj_mono hsc_ro hdeb_ro)
+  refine abiCallOk_with_pers_pre hro_pair ?_
+  let malV4 := v4SpecOfAbiSpec1 ccMallocImpl cc1_1
+    (mallocReqStepSpec (MallocngHeapPAt vg P γ pl) (MallocngHeapPAt vg Q γ pl)
+      (MallocngBlock γ) newReq physAvail slotsAvail 4880)
+  let mcpV4 := v4SpecOfAbiSpec1 ccMemcpy cc3_1 (memcpyVecPrefixSpec bs oldReq)
+  let freV4 := v4SpecOfAbiSpec0 ccLibcFree cc1_0
+    (freeBlockVecPrefixSpec (MallocngHeapPAt vg Q γ pl) (MallocngHeapPAt vg R γ pl)
+      (MallocngBlock γ) ptr bs oldReq
+      (physAvail - Pure.mallocPhysCost newReq) (slotsAvail - Pure.mallocSlotsCost newReq) 1680)
+  let envCtx : Arm64EnvCtx := {
+    symAddr := fun sym =>
+      if sym == symMallocContext then pl.symAddr "__malloc_context"
+      else if sym == symSizeClasses then pl.symAddr "__malloc_size_classes"
+      else pl.atomAddr debruijn32_5048Atom.id
+    calls := fun sym cc s =>
+      (sym = symMallocImpl ∧ cc = ccMallocImpl ∧ s = malV4) ∨
+      (sym = symMemcpy ∧ cc = ccMemcpy ∧ s = mcpV4) ∨
+      (sym = symLibcFree ∧ cc = ccLibcFree ∧ s = freV4) ∨
+      (sym = symMremap ∧ cc = ccMremap ∧
+        ∃ metaAddr activeByte remSlack off' uninitReq kRem,
+          s = v4SpecOfAbiSpec1 ccMremap cc4_1
+            (mremapMmapPrefixSpecAt vg metaAddr activeByte remSlack off' uninitReq kRem bs))
+    callsInd := fun _ _ _ => False
+  }
+  have hSymCtx : envCtx.symAddr symMallocContext = pl.atomAddr malloc_contextAtom.id := hpl.sym_malloc_context
+  have hSymSc : envCtx.symAddr symSizeClasses = pl.atomAddr malloc_size_classesAtom.id := hpl.sym_size_classes
+  have hSymDeb : envCtx.symAddr symDebruijn5048 = pl.atomAddr debruijn32_5048Atom.id := rfl
+  have hLower := ReallocV4.libc_realloc_lower_l2 onExit pl ctx envCtx hpl hcode_lr
+    (fun s h => by
+      rcases h with ⟨_, _, rfl⟩ | ⟨h0, _⟩ | ⟨h0, _⟩ | ⟨h0, _⟩
+      · exact fnSpecAt_v4SpecOfAbiSpec1 ccMallocImpl (callConvToCallSig?_cc1_1 4880) rfl (Nat.le_refl _) rfl
+          (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) h_malloc
+      · exact absurd h0 (by decide)
+      · exact absurd h0 (by decide)
+      · exact absurd h0 (by decide))
+    (fun s h => by
+      rcases h with ⟨h0, _⟩ | ⟨_, _, rfl⟩ | ⟨h0, _⟩ | ⟨h0, _⟩
+      · exact absurd h0 (by decide)
+      · exact fnSpecAt_v4SpecOfAbiSpec1 ccMemcpy (callConvToCallSig?_cc3_1 0) rfl (Nat.le_refl _) rfl
+          (fun _ => Entails.rfl) (fun _ _ => Entails.rfl)
+          (AbiCallOk.mono_ctx hdeps_ctx (memcpyVecPrefix_ok_at deps bs oldReq))
+      · exact absurd h0 (by decide)
+      · exact absurd h0 (by decide))
+    (fun s h => by
+      rcases h with ⟨h0, _⟩ | ⟨h0, _⟩ | ⟨_, _, rfl⟩ | ⟨h0, _⟩
+      · exact absurd h0 (by decide)
+      · exact absurd h0 (by decide)
+      · exact fnSpecAt_v4SpecOfAbiSpec0 ccLibcFree (callConvToCallSig?_cc1_0 1680) rfl (Nat.le_refl _) rfl
+          (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) (freeBlockVecPrefix_ok h_free)
+      · exact absurd h0 (by decide))
+    (fun s h => by
+      rcases h with ⟨h0, _⟩ | ⟨h0, _⟩ | ⟨h0, _⟩ | ⟨_, _, metaAddr, activeByte, remSlack, off', uninitReq, kRem, rfl⟩
+      · exact absurd h0 (by decide)
+      · exact absurd h0 (by decide)
+      · exact absurd h0 (by decide)
+      · exact fnSpecAt_v4SpecOfAbiSpec1 ccMremap (callConvToCallSig?_cc4_1 144) rfl (Nat.le_refl _) rfl
+          (fun _ => Entails.rfl) (fun _ _ => Entails.rfl)
+          (mremapMmapPrefix_ok_at hpl deps hdeps_ctx metaAddr activeByte remSlack off' uninitReq kRem bs))
+    (fun s h => by
+      rcases h with ⟨h0, _⟩ | ⟨h0, _⟩ | ⟨h0, _⟩ | ⟨h0, _⟩ <;> exact absurd h0 (by decide))
+    rfl rfl rfl
+  refine abiCallOk_of_v4_noTpidrWith_rb
+    (post := fun rb rets =>
+      ⌜rb.x1.toNat = newReq⌝ ∗
+        reallocGrowV4Post (MallocngHeapPAt vg R γ pl) γ bs oldReq newReq physAvail slotsAvail rets)
+    (Nat.le_refl _)
+    (fun rb rb' _ => ?_) hLower ?_
+  · refine pure_sepConj_elim_left fun hx1 => ?_
+    unfold reallocGrowV4Post
+    refine sepExists_elim fun retPtr => pure_sepConj_elim_left fun ⟨hEq, hnz, hal, hva, h64⟩ => ?_
+    have hret : rb'.x0 = retPtr := by injection hEq with h1; injection h1
+    subst hret
+    dsimp only [reallocGrowReqStepSpecAt, reallocGrowSpec]
+    rw [hx1]
+    exact pure_sepConj_intro_left ⟨hnz, hal, hva, h64⟩ (by sep_frame)
+  · intro rb ab _hab
+    dsimp only [reallocGrowReqStepSpecAt, roPair]
+    refine Entails.trans (show _ ⊢
+        ⌜rb.x0 = ptr ∧ rb.x1.toNat = newReq ∧ ptr ≠ 0#64 ∧ bs.length ≤ oldReq ∧ oldReq ≤ newReq ∧
+          1 ≤ newReq ∧ newReq ≤ Pure.MAX_MALLOC_REQ ∧
+          Pure.mmapAllocPageBytes newReq 4080 ≤ vg.maxLargeVmaBytes ∧
+          Pure.reallocPhysCost newReq ≤ physAvail ∧ Pure.reallocSlotsCost newReq ≤ slotsAvail⌝ ∗
+        (RODataAtomLoaded malloc_size_classesAtom pl ∗ RODataAtomLoaded debruijn32_5048Atom pl ∗
+          ptsTo ptr .full bs ∗ ptsToUninit (ptr + BitVec.ofNat 64 bs.length) (oldReq - bs.length) ∗
+          MallocngBlock γ ptr oldReq ∗ MallocngHeapPAt vg P γ pl physAvail slotsAvail) by sep_frame) ?_
+    refine pure_sepConj_elim_left fun
+      ⟨hx0, hx1, hptr_nz, hlen_bs, hle_grow, hnew_lo, hnew_hi, hnew_slot, hphys_avail, hslots_avail⟩ => ?_
+    have hargs : readCallConvArgs cc2_1 rb = [Val.int .w64 ptr, Val.int .w64 (BitVec.ofNat 64 newReq)] := by
+      change [Val.int .w64 rb.x0, Val.int .w64 rb.x1] = _
+      rw [hx0, ← hx1, BitVec.ofNat_toNat, BitVec.setWidth_eq]
+    rw [hargs]
+    have hPostWrap :
+        ∀ rets,
+          |==> (allocaRes libc_realloc_l2.allocas ab ∗
+            reallocGrowV4Post (MallocngHeapPAt vg R γ pl) γ bs oldReq newReq physAvail slotsAvail rets) ⊢
+          |==> (allocaRes libc_realloc_l2.allocas ab ∗
+            (⌜rb.x1.toNat = newReq⌝ ∗
+              reallocGrowV4Post (MallocngHeapPAt vg R γ pl) γ bs oldReq newReq physAvail slotsAvail rets)) :=
+      fun _ => bupd_mono (sepConj_mono_right _ (pure_sepConj_intro_left hx1 Entails.rfl))
+    have hCallMalloc : envCtx.calls symMallocImpl ccMallocImpl malV4 := Or.inl ⟨rfl, rfl, rfl⟩
+    have hCallMemcpy : envCtx.calls symMemcpy ccMemcpy mcpV4 := Or.inr (Or.inl ⟨rfl, rfl, rfl⟩)
+    have hCallFree : envCtx.calls symLibcFree ccLibcFree freV4 := Or.inr (Or.inr (Or.inl ⟨rfl, rfl, rfl⟩))
+    have hCallMremap : ∀ (metaAddr : BitVec 64) (activeByte : BitVec 8) (remSlack off' uninitReq kRem : Nat),
+        envCtx.calls symMremap ccMremap
+          (v4SpecOfAbiSpec1 ccMremap cc4_1
+            (mremapMmapPrefixSpecAt vg metaAddr activeByte remSlack off' uninitReq kRem bs)) :=
+      fun metaAddr activeByte remSlack off' uninitReq kRem =>
+        Or.inr (Or.inr (Or.inr ⟨rfl, rfl, metaAddr, activeByte, remSlack, off', uninitReq, kRem, rfl⟩))
+    dsimp only [wpFnTerm]
+    refine Entails.trans ?_
+      (wpBlockTerm_mono arm64V4Arch .erased envCtx { tlsBase := 0#64 } libc_realloc_l2 ab
+        hPostWrap (fun _ => Entails.rfl) (fun _ _ h => h) 0 _)
+    refine Entails.trans (by sep_frame)
+      (wp_realloc_entry_to_21_p_at (vg := vg) (F := RODataAtomLoaded debruijn32_5048Atom pl)
+        hSymCtx hSymSc hptr_nz hnew_hi ?_)
+    intro st physExtra slotsExtra retiredIds allocId info gPos idx hgPos hidx off
+      g remSlack offset16 flags hinv hcap hP htbl hsl hptr hptr_al hptr_64 hinfo_ptr hinfo_req
+    refine Entails.trans (by sep_frame)
+      (wp_realloc_21_pqr_at hSymSc hSymDeb hR_mono hCallMalloc hCallMemcpy hCallFree
+        hinv hcap hP hgPos hidx hsl hptr hptr_nz hptr_al hptr_64 hinfo_ptr hinfo_req
+        hnew_lo hnew_hi hlen_bs hle_grow hphys_avail hslots_avail
+        (fun hsc hfit hnew_thr =>
+          hPR_inplace st physExtra slotsExtra allocId info gPos idx off hgPos hidx
+            hinv hcap hP htbl hinfo_ptr hinfo_req hptr hsl hsc hle_grow hfit hnew_thr
+            hphys_avail hslots_avail)
+        (fun _hor =>
+          wp_realloc_mremap_45_pqr_at hR_mono hCallMalloc hCallMemcpy hCallFree hCallMremap
+            hinv hcap hP hgPos hidx hsl hptr hptr_nz hptr_al hptr_64 hinfo_ptr hinfo_req
+            (fun hidx0 newBase newPages hsl0 hsc63 hmp_le hnew_pg hnew_thr hnb_min hnb_pg hnb_va => by
+              have hgw := inv_groups_wf hinv (st.groups[gPos]'hgPos) (List.getElem_mem hgPos)
+              have hsf := Pure.reallocSlotFacts_of_userAlloc hgw hidx hsl
+              obtain ⟨hlast0, _, _⟩ := hgw.2.2.2.2.2.2.2.2.2.1 hsc63
+              have hidx_eq0 : idx = 0 := by have := hsf.slots_len; omega
+              subst hidx_eq0
+              exact hPR_mremap st physExtra slotsExtra allocId info gPos off hgPos hidx0 newBase newPages
+                hinv hcap hP htbl hinfo_ptr hinfo_req hptr hsl0 hsc63 hmp_le hnew_pg
+                hle_grow hnew_thr hnew_hi hnew_slot hphys_avail hslots_avail hnb_min hnb_pg hnb_va)
+            hlen_bs hle_grow hnew_lo hnew_hi hnew_slot hphys_avail hslots_avail
+            (hva_guard st physExtra slotsExtra hinv hcap hP)))
 
 /-- Fixed-`newReq` symbol-level `AbiCallOk` for `realloc(ptr, newReq)` at granularity `vg`,
     gated on `Pure.mmapAllocPageBytes newReq 4080 ≤ vg.maxLargeVmaBytes` and stepping `P → Q → R`. -/
@@ -494,7 +846,7 @@ theorem realloc_grow_req_pqr_sym_ok_at {vg : VaGranularity} {onExit : ProcessOut
     AbiCallOk onExit (pl.symAddr "realloc") ctx
       (reallocGrowReqStepSpecAt vg (MallocngHeapPAt vg P γ pl) (MallocngHeapPAt vg R γ pl)
         (MallocngBlock γ) ptr bs oldReq newReq physAvail slotsAvail 4960) :=
-  realloc_wrap_sym_ok hpl hcode_wrap
+  realloc_wrap_grow_req_ok hpl hcode_wrap (mallocngHeapPAt_dup_tpidr vg P γ pl physAvail slotsAvail)
     (libc_realloc_grow_req_pqr_sym_ok_at hpl deps hR_mono hcode_lr hsc_ro hdeb_ro hdeps_ctx
       ptr bs oldReq newReq physAvail slotsAvail h_malloc h_free hPR_inplace hPR_mremap hva_guard)
 
@@ -599,7 +951,7 @@ theorem realloc_grow_slot_pqr_sym_ok_at {vg : VaGranularity} {onExit : ProcessOu
     AbiCallOk onExit (pl.symAddr "realloc") ctx
       (reallocGrowSlotStepSpecAt vg (MallocngHeapPAt vg P γ pl) (MallocngHeapPAt vg R γ pl)
         (MallocngBlock γ) ptr bs oldReq physAvail slotsAvail 4960) :=
-  realloc_wrap_sym_ok hpl hcode_wrap
+  realloc_wrap_grow_slot_ok hpl hcode_wrap (mallocngHeapPAt_dup_tpidr vg P γ pl physAvail slotsAvail)
     (libc_realloc_grow_slot_pqr_sym_ok_at hpl deps hR_mono hcode_lr hsc_ro hdeb_ro hdeps_ctx
       h_malloc h_free ptr bs oldReq physAvail slotsAvail hPR_inplace hPR_mremap hva_guard)
 
@@ -670,7 +1022,7 @@ theorem realloc_grow_slot_sym_ok_at {vg : VaGranularity} {onExit : ProcessOutcom
     AbiCallOk onExit (pl.symAddr "realloc") ctx
       (reallocGrowSlotStepSpecAt vg (MallocngHeapAt vg γ pl) (MallocngHeapAt vg γ pl)
         (MallocngBlock γ) ptr bs oldReq physAvail slotsAvail 4960) :=
-  realloc_wrap_sym_ok hpl hcode_wrap
+  realloc_wrap_grow_slot_ok hpl hcode_wrap (mallocngHeapAt_dup_tpidr vg γ pl physAvail slotsAvail)
     (libc_realloc_grow_slot_sym_ok_at hpl deps hcode_lr hsc_ro hdeb_ro hdeps_ctx
       h_malloc h_free ptr bs oldReq physAvail slotsAvail hva_guard)
 
@@ -774,7 +1126,7 @@ theorem realloc_grow_pqr_sym_ok_at {vg : VaGranularity} {onExit : ProcessOutcome
     AbiCallOk onExit (pl.symAddr "realloc") ctx
       (reallocGrowStepSpecAt vg (MallocngHeapPAt vg P γ pl) (MallocngHeapPAt vg R γ pl)
         (MallocngBlock γ) ptr bs oldReq physAvail slotsAvail 4960) :=
-  realloc_wrap_sym_ok hpl hcode_wrap
+  realloc_wrap_grow_step_ok hpl hcode_wrap (mallocngHeapPAt_dup_tpidr vg P γ pl physAvail slotsAvail)
     (libc_realloc_grow_pqr_sym_ok_at hpl deps hR_mono hcode_lr hsc_ro hdeb_ro hdeps_ctx
       h_malloc h_free ptr bs oldReq physAvail slotsAvail hPR_inplace hPR_mremap hva_guard)
 
@@ -840,8 +1192,9 @@ theorem realloc_grow_pq_sym_ok_at {vg : VaGranularity} {onExit : ProcessOutcome 
         first | trivial | assumption | omega) :
     AbiCallOk onExit (pl.symAddr "realloc") ctx
       (reallocGrowSpecAt vg (MallocngHeapPAt vg P γ pl) (MallocngBlock γ) ptr bs oldReq physAvail slotsAvail 4960) :=
-  realloc_wrap_sym_ok hpl hcode_wrap (libc_realloc_grow_pq_sym_ok_at hpl deps hP_mono hcode_lr hsc_ro
-    hdeb_ro hdeps_ctx h_malloc h_free ptr bs oldReq physAvail slotsAvail hP_inplace hP_mremap hva_guard)
+  realloc_wrap_grow_at_ok hpl hcode_wrap (mallocngHeapPAt_dup_tpidr vg P γ pl physAvail slotsAvail)
+    (libc_realloc_grow_pq_sym_ok_at hpl deps hP_mono hcode_lr hsc_ro
+      hdeb_ro hdeps_ctx h_malloc h_free ptr bs oldReq physAvail slotsAvail hP_inplace hP_mremap hva_guard)
 
 /-- Granularity-parameterized `__libc_realloc(ptr, newReq)` over `MallocngHeapPAt vg P`. -/
 theorem libc_realloc_grow_p_sym_ok_at {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
@@ -905,8 +1258,9 @@ theorem realloc_grow_p_sym_ok_at {vg : VaGranularity} {onExit : ProcessOutcome �
         first | trivial | assumption | omega) :
     AbiCallOk onExit (pl.symAddr "realloc") ctx
       (reallocGrowSpecAt vg (MallocngHeapPAt vg P γ pl) (MallocngBlock γ) ptr bs oldReq physAvail slotsAvail 4960) :=
-  realloc_wrap_sym_ok hpl hcode_wrap (libc_realloc_grow_p_sym_ok_at hpl deps hP_mono hcode_lr hsc_ro
-    hdeb_ro hdeps_ctx h_malloc h_free ptr bs oldReq physAvail slotsAvail hP_inplace hP_mremap hva_guard)
+  realloc_wrap_grow_at_ok hpl hcode_wrap (mallocngHeapPAt_dup_tpidr vg P γ pl physAvail slotsAvail)
+    (libc_realloc_grow_p_sym_ok_at hpl deps hP_mono hcode_lr hsc_ro
+      hdeb_ro hdeps_ctx h_malloc h_free ptr bs oldReq physAvail slotsAvail hP_inplace hP_mremap hva_guard)
 
 /-- Granularity-parameterized `__libc_realloc(ptr, newReq)` over `MallocngHeapAt vg`. -/
 theorem libc_realloc_grow_sym_ok_at {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
@@ -964,7 +1318,7 @@ theorem realloc_grow_sym_ok_at {vg : VaGranularity} {onExit : ProcessOutcome →
         first | trivial | assumption | omega) :
     AbiCallOk onExit (pl.symAddr "realloc") ctx
       (reallocGrowSpecAt vg (MallocngHeapAt vg γ pl) (MallocngBlock γ) ptr bs oldReq physAvail slotsAvail 4960) :=
-  realloc_wrap_sym_ok hpl hcode_wrap
+  realloc_wrap_grow_at_ok hpl hcode_wrap (mallocngHeapAt_dup_tpidr vg γ pl physAvail slotsAvail)
     (libc_realloc_grow_sym_ok_at hpl deps hcode_lr hsc_ro hdeb_ro hdeps_ctx h_malloc h_free ptr bs oldReq physAvail slotsAvail hva_guard)
 
 /-- Granularity-parameterized fully-initialized `__libc_realloc(ptr, newReq)` (`oldReq = bs.length`). -/
@@ -1022,7 +1376,7 @@ theorem realloc_full_sym_ok_at {vg : VaGranularity} {onExit : ProcessOutcome →
         first | trivial | assumption | omega) :
     AbiCallOk onExit (pl.symAddr "realloc") ctx
       (reallocFullSpecAt vg (MallocngHeapAt vg γ pl) (MallocngBlock γ) ptr bs physAvail slotsAvail 4960) :=
-  realloc_wrap_sym_ok hpl hcode_wrap
+  realloc_wrap_full_at_ok hpl hcode_wrap (mallocngHeapAt_dup_tpidr vg γ pl physAvail slotsAvail)
     (libc_realloc_full_sym_ok_at hpl deps hcode_lr hsc_ro hdeb_ro hdeps_ctx h_malloc h_free ptr bs physAvail slotsAvail hva_guard)
 
 theorem mallocngHeapAt_with_bound (vg : VaGranularity) (γ : GName) (pl : LinkPlacement) (pa sa : Nat) :
@@ -1034,11 +1388,6 @@ theorem mallocngHeapAt_with_bound (vg : VaGranularity) (γ : GName) (pl : LinkPl
   refine Entails.trans ?_ (sepExists_intro _ st); refine Entails.trans ?_ (sepExists_intro _ pe)
   refine Entails.trans ?_ (sepExists_intro _ se); refine Entails.trans ?_ (sepExists_intro _ retiredIds)
   exact pure_sepConj_intro_left ⟨hinv, hcap⟩ Entails.rfl
-
-private theorem elim_pure_4th {A B C D Q : SepProp} {φ : Prop}
-    (h : φ → (A ∗ B ∗ C ∗ D ⊢ Q)) : (A ∗ B ∗ C ∗ (⌜φ⌝ ∗ D)) ⊢ Q := by
-  have heq : (A ∗ B ∗ C ∗ (⌜φ⌝ ∗ D)) = (⌜φ⌝ ∗ (A ∗ B ∗ C ∗ D)) := by ac_rfl
-  rw [heq]; exact pure_sepConj_elim_left h
 
 theorem mmapAllocPageBytes_le_slotBytes_of_reallocPhysCost {vg : VaGranularity} {n pa : Nat}
     (hp : Pure.reallocPhysCost n ≤ pa) (hcap : pa ≤ vg.slotBytes) :
@@ -1161,7 +1510,7 @@ theorem realloc_grow_fullrange_sym_ok_at {vg : VaGranularity} {onExit : ProcessO
       physAvail ≤ vg.slotBytes := by intro hne; exact absurd rfl hne) :
     AbiCallOk onExit (pl.symAddr "realloc") ctx
       (reallocGrowSpec (MallocngHeapAt vg γ pl) (MallocngBlock γ) ptr bs oldReq physAvail slotsAvail 4960) :=
-  realloc_wrap_sym_ok hpl hcode_wrap
+  realloc_wrap_grow_at_ok (vg := .gib64) hpl hcode_wrap (mallocngHeapAt_dup_tpidr vg γ pl physAvail slotsAvail)
     (libc_realloc_grow_fullrange_sym_ok_at hpl deps hcode_lr hsc_ro hdeb_ro hdeps_ctx
       h_malloc h_free ptr bs oldReq physAvail slotsAvail hpa_slot)
 
@@ -1205,8 +1554,9 @@ theorem realloc_grow_pq_sym_ok {onExit : ProcessOutcome → Prop}
     (hP_mremap : ReallocMremapStepAt .gib64 P P oldReq physAvail slotsAvail) :
     AbiCallOk onExit (pl.symAddr "realloc") ctx
       (reallocGrowSpec (MallocngHeapP P γ pl) (MallocngBlock γ) ptr bs oldReq physAvail slotsAvail 4960) :=
-  realloc_wrap_sym_ok hpl hcode_wrap (libc_realloc_grow_pq_sym_ok hpl deps hP_mono hcode_lr hsc_ro
-    hdeb_ro hdeps_ctx h_malloc h_free ptr bs oldReq physAvail slotsAvail hP_inplace hP_mremap)
+  realloc_wrap_grow_at_ok (vg := .gib64) hpl hcode_wrap (mallocngHeapP_dup_tpidr P γ pl physAvail slotsAvail)
+    (libc_realloc_grow_pq_sym_ok hpl deps hP_mono hcode_lr hsc_ro
+      hdeb_ro hdeps_ctx h_malloc h_free ptr bs oldReq physAvail slotsAvail hP_inplace hP_mremap)
 
 /-- Generalized symbol-level `AbiCallOk` for `__libc_realloc(ptr, newReq)` over `MallocngHeapP P`. -/
 theorem libc_realloc_grow_p_sym_ok {onExit : ProcessOutcome → Prop}
@@ -1243,8 +1593,9 @@ theorem realloc_grow_p_sym_ok {onExit : ProcessOutcome → Prop}
     (hP_mremap : ReallocMremapStepAt .gib64 P P oldReq physAvail slotsAvail) :
     AbiCallOk onExit (pl.symAddr "realloc") ctx
       (reallocGrowSpec (MallocngHeapP P γ pl) (MallocngBlock γ) ptr bs oldReq physAvail slotsAvail 4960) :=
-  realloc_wrap_sym_ok hpl hcode_wrap (libc_realloc_grow_p_sym_ok hpl deps hP_mono hcode_lr hsc_ro
-    hdeb_ro hdeps_ctx h_malloc h_free ptr bs oldReq physAvail slotsAvail hP_inplace hP_mremap)
+  realloc_wrap_grow_at_ok (vg := .gib64) hpl hcode_wrap (mallocngHeapP_dup_tpidr P γ pl physAvail slotsAvail)
+    (libc_realloc_grow_p_sym_ok hpl deps hP_mono hcode_lr hsc_ro
+      hdeb_ro hdeps_ctx h_malloc h_free ptr bs oldReq physAvail slotsAvail hP_inplace hP_mremap)
 
 /-- Symbol-level `AbiCallOk` for `__libc_realloc(ptr, newReq)` (`reallocGrowSpec`, `stackNeed := 4960`). -/
 @[fn_spec "__libc_realloc"]
@@ -1282,7 +1633,7 @@ theorem realloc_grow_sym_ok {onExit : ProcessOutcome → Prop}
     (ptr : BitVec 64) (bs : List (BitVec 8)) (oldReq physAvail slotsAvail : Nat) :
     AbiCallOk onExit (pl.symAddr "realloc") ctx
       (reallocGrowSpec (MallocngHeap γ pl) (MallocngBlock γ) ptr bs oldReq physAvail slotsAvail 4960) :=
-  realloc_wrap_sym_ok hpl hcode_wrap
+  realloc_wrap_grow_at_ok (vg := .gib64) hpl hcode_wrap (mallocngHeap_dup_tpidr γ pl physAvail slotsAvail)
     (libc_realloc_grow_sym_ok hpl deps hcode_lr hsc_ro hdeb_ro hdeps_ctx h_malloc h_free ptr bs oldReq physAvail slotsAvail)
 
 /-- Specialized `__libc_realloc(ptr, newReq)` contract for a fully-initialized buffer (`oldReq = bs.length`). -/
@@ -1321,9 +1672,9 @@ theorem realloc_full_sym_ok {onExit : ProcessOutcome → Prop}
     (ptr : BitVec 64) (bs : List (BitVec 8)) (physAvail slotsAvail : Nat) :
     AbiCallOk onExit (pl.symAddr "realloc") ctx
       (reallocFullSpec (MallocngHeap γ pl) (MallocngBlock γ) ptr bs physAvail slotsAvail 4960) :=
-  realloc_wrap_sym_ok hpl hcode_wrap
+  realloc_wrap_full_at_ok (vg := .gib64) hpl hcode_wrap (mallocngHeap_dup_tpidr γ pl physAvail slotsAvail)
     (libc_realloc_full_sym_ok hpl deps hcode_lr hsc_ro hdeb_ro hdeps_ctx h_malloc h_free ptr bs physAvail slotsAvail)
 
-end VerifiedLibraries.Mallocng
-
 end
+
+end VerifiedLibraries.Mallocng

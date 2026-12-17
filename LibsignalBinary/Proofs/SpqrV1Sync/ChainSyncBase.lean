@@ -9,6 +9,7 @@ limitations under the License.
 
 module
 
+public import LibsignalBinary.UntrustedSpecs.SpqrV1.SyncSendDefs
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.Assemble
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.Chain
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.Top
@@ -24,96 +25,6 @@ used by `ChainSync`.
 -/
 
 public section
-
-namespace CryptoVerification.SpqrV1Sync.ChainSync
-
-open CryptoVerification.LibsignalSpqrV1
-open CryptoGames.HMAC (toBEBytes)
-open CryptoGames.LibsignalSession (ShaCompress)
-
-/-- Default chain parameters serialized to protobuf (`max_jump = 25000`, `max_ooo_keys = 2000`). -/
-abbrev dparams : ChainParamsPB := ChainParams.default.intoPb
-
-/-- 32 zero bytes, used as the HKDF salt in `Chain.new` and `nextKeyInternal`. -/
-abbrev zeros32 : Bytes := List.replicate 32 0#8
-
-/-- 64-byte HKDF output derived when stepping the chain counter from `i` to `i + 1`. -/
-@[expose] def stepGen (F : ShaCompress) (next : Bytes) (i : ℕ) : Bytes :=
-  spqrHkdfWith F zeros32 next (toBEBytes 4 (BitVec.ofNat 32 (i + 1)) ++ chainNextInfo) 64
-
-/-- Chain value `next` of a direction started at `seed` after `n` derived keys. -/
-@[expose] def nextAt (F : ShaCompress) (seed : Bytes) : ℕ → Bytes
-  | 0 => seed
-  | n + 1 => (stepGen F (nextAt F seed n) n).take 32
-
-/-- Message key at 1-based index `n + 1` of a direction started at `seed`. -/
-@[expose] def keyAt (F : ShaCompress) (seed : Bytes) (n : ℕ) : Bytes :=
-  ((stepGen F (nextAt F seed n) n).drop 32).take 32
-
-/-- 96-byte epoch generator for chain epoch `e`, incorporating `secret (e + 1)` at each step. -/
-@[expose] def genAt (F : ShaCompress) (authKey : Bytes) (secret : ℕ → Bytes) : ℕ → Bytes
-  | 0 => spqrHkdfWith F zeros32 authKey chainStartInfo 96
-  | e + 1 => spqrHkdfWith F ((genAt F authKey secret e).take 32) (secret (e + 1)) chainAddEpochInfo 96
-
-/-- Directional 32-byte slice of a 96-byte epoch generator (`a2b` at `[32..64]`, `b2a` at `[64..96]`). -/
-@[expose] def seedOf (dir : Direction) (g : Bytes) : Bytes :=
-  match dir with
-  | .a2b => (g.drop 32).take 32
-  | .b2a => (g.drop 64).take 32
-
-/-- Initial 32-byte directional seed for `dir` in chain epoch `e`. -/
-abbrev seedAt (F : ShaCompress) (authKey : Bytes) (secret : ℕ → Bytes) (dir : Direction) (e : ℕ) :
-    Bytes :=
-  seedOf dir (genAt F authKey secret e)
-
-/-- Invariant on a send direction that has derived `n` keys from `seed`. -/
-structure SendDirOk (F : ShaCompress) (seed : Bytes) (n : ℕ) (d : ChainEpochDirection) : Prop where
-  hctr : d.ctr.toNat = n
-  hnext : d.next = nextAt F seed n
-
-/-- 36-byte `KeyHistory` entry encoding 4-byte big-endian index `j` followed by 32-byte key `k`. -/
-@[expose] def histEntry (j : ℕ) (k : Bytes) : Bytes :=
-  toBEBytes 4 (BitVec.ofNat 32 j) ++ k
-
-/-- `KeyHistory` representation invariant: `h` stores `keyAt F seed (j - 1)` for each `j ∈ S`
-with no duplicate indices. -/
-@[expose] def HistRepr (F : ShaCompress) (seed : Bytes) (S : Finset ℕ) (h : KeyHistory) : Prop :=
-  ∃ L : List ℕ, L.Nodup ∧ L.toFinset = S ∧
-    h.data = (L.map fun j => histEntry j (keyAt F seed (j - 1))).flatten
-
-/-- Honest receive-direction invariant for accepted index set `R ⊆ [1, ∞)`: `ctr = R.sup id`,
-`next = nextAt F seed ctr`, and `prev` represents a set `S` of skipped indices below `ctr`
-containing every skipped index `j` with `ctr ≤ j + 2000`. -/
-structure RecvDirOk (F : ShaCompress) (seed : Bytes) (R : Finset ℕ) (d : ChainEpochDirection) :
-    Prop where
-  hpos : ∀ j ∈ R, 1 ≤ j
-  hctr : d.ctr.toNat = R.sup id
-  hnext : d.next = nextAt F seed d.ctr.toNat
-  hprev : ∃ S : Finset ℕ, HistRepr F seed S d.prev ∧
-    (∀ j ∈ S, 1 ≤ j ∧ j < d.ctr.toNat ∧ j ∉ R) ∧
-    (∀ j, 1 ≤ j → j < d.ctr.toNat → j ∉ R → d.ctr.toNat ≤ j + 2000 → j ∈ S)
-
-/-- Honest symmetric-chain invariant over ghost epoch secrets `secret`, per-epoch send counts
-`sendCtr`, and per-epoch received index sets `recvSet`. Links cover `[sendEpoch - 1, currentEpoch]`,
-active send directions satisfy `SendDirOk`, and kept receive directions satisfy `RecvDirOk`. -/
-structure ChainOk (F : ShaCompress) (authKey : Bytes) (dir : Direction) (secret : ℕ → Bytes)
-    (sendCtr : ℕ → ℕ) (recvSet : ℕ → Finset ℕ) (ch : Chain) : Prop where
-  hdir : ch.dir = dir
-  hparams : ch.params = dparams
-  hsend_le : ch.sendEpoch.toNat ≤ ch.currentEpoch.toNat
-  hroot : ch.nextRoot = (genAt F authKey secret ch.currentEpoch.toNat).take 32
-  hlen : ch.links.length = ch.currentEpoch.toNat - (ch.sendEpoch.toNat - 1) + 1
-  hsendDir : ∀ e, ch.sendEpoch.toNat ≤ e → e ≤ ch.currentEpoch.toNat →
-    ∃ l, ch.links[e - (ch.sendEpoch.toNat - 1)]? = some l ∧
-      SendDirOk F (seedAt F authKey secret dir e) (sendCtr e) l.send
-  hsendOld : ∀ l, 1 ≤ ch.sendEpoch.toNat → ch.links[0]? = some l → l.send.next = []
-  hrecvDir : ∀ e, ch.sendEpoch.toNat - 1 ≤ e → e ≤ ch.currentEpoch.toNat →
-    ∃ l, ch.links[e - (ch.sendEpoch.toNat - 1)]? = some l ∧
-      RecvDirOk F (seedAt F authKey secret dir.switch e) (recvSet e) l.recv
-  hfreshSend : ∀ e, ch.currentEpoch.toNat < e → sendCtr e = 0
-  hfreshRecv : ∀ e, ch.currentEpoch.toNat < e → recvSet e = ∅
-
-end CryptoVerification.SpqrV1Sync.ChainSync
 
 namespace LibsignalBinary.Proofs.SpqrV1Sync.ChainSyncBase
 

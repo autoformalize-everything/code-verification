@@ -403,31 +403,31 @@ variable {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
   (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
   (lam : Pt) (qep q : ℕ)
 
-theorem dfSendStepC_queries {Γ : List (Ty (atomicSig ℓ Pt))}
-    (stE : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ (dfSendCorrStateT ℓ Pt))
-    (qE : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ .bool)
-    (m0E : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ PlainT)
-    (chalE : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ (.opt PlainT))
-    (rE : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ (.opt BV512)) :
+local notation "ASig" => atomicSig ℓ Pt
+local notation "AOps" => atomicSessionOps ℓ Pt C K Dh encPt encT decT lam
+local notation "eBits" => atomicExprDescBits atomicSessionOpDescBits
+local notation "cBits" => atomicCompDescBits atomicSessionOpDescBits (fun _ => 8) (fun _ => 8)
+
+theorem dfSendStepC_queries {Γ : List (Ty ASig)}
+    (stE : Expr AOps Γ (dfSendCorrStateT ℓ Pt)) (qE : Expr AOps Γ .bool)
+    (m0E : Expr AOps Γ PlainT) (chalE : Expr AOps Γ (.opt PlainT))
+    (rE : Expr AOps Γ (.opt BV512)) :
     (dfSendStepC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam) idA idB qep stE qE m0E chalE rE).queries
       (fun _ => 1) (fun _ => 0) ≤ 1 := by
   simp [dfSendStepC, dfDrawSendCoinsC, Comp.queries, mkPubAtomicC_queries]
 
-theorem dfCorrStepC_queries {Γ : List (Ty (atomicSig ℓ Pt))}
-    (stE : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ (dfSendCorrStateT ℓ Pt))
-    (qE : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ .bool) :
+theorem dfCorrStepC_queries {Γ : List (Ty ASig)}
+    (stE : Expr AOps Γ (dfSendCorrStateT ℓ Pt)) (qE : Expr AOps Γ .bool) :
     (dfCorrStepC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam) idA idB q stE qE).queries
       (fun _ => 1) (fun _ => 0) ≤ 1 := by
   simp [dfCorrStepC, Comp.queries]
 
 omit [SampleableType Pt] in
-private theorem dfPostCorrStateE_cost {Γ : List (Ty (atomicSig ℓ Pt))}
-    (stE : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ (dfSendCorrStateT ℓ Pt))
-    (qE : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ .bool)
-    (fig8stE : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ
-      (fig8StT (ℓ := ℓ) (Pt := Pt))) :
+private theorem dfPostCorrStateE_cost {Γ : List (Ty ASig)}
+    (stE : Expr AOps Γ (dfSendCorrStateT ℓ Pt)) (qE : Expr AOps Γ .bool)
+    (fig8stE : Expr AOps Γ (fig8StT (ℓ := ℓ) (Pt := Pt))) :
     (dfPostCorrStateE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam) idA idB q stE qE fig8stE).cost ≤
       stE.cost + qE.cost + fig8stE.cost + 1630000 + 25002000 * q := by
@@ -436,32 +436,11 @@ private theorem dfPostCorrStateE_cost {Γ : List (Ty (atomicSig ℓ Pt))}
     SimFig8State.cost_sOpPtEnc, SimFig8State.cost_sOpGrp]
 
 omit [SampleableType Pt] in
-private theorem dfIdxPredU32E_cost {Γ : List (Ty (atomicSig ℓ Pt))}
-    (idxE : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ .nat) :
-    (dfIdxPredU32E (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (decT := decT) (lam := lam) idxE).cost ≤ idxE.cost + 50 := by
-  rdsl_ub! using [SimFig8State.cost_sOpPure]
-
-private theorem dfDrawSendCoinsC_cost {Γ : List (Ty (atomicSig ℓ Pt))}
-    (rE : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ (.opt BV512)) :
-    (dfDrawSendCoinsC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (decT := decT) (lam := lam) rE).cost ≤ rE.cost + 50 := by
-  dsimp only [dfDrawSendCoinsC, fig8SmIfaceDF, _root_.ReductionDsl.atomicSamplers,
-    _root_.ReductionDsl.unifSamplers, _root_.ReductionDsl.AtomicUnifBase.cost,
-    Expr.v0, Expr.v1, Comp.cost, Expr.cost]
-  omega
-
-omit [SampleableType Pt] in
-private theorem dfPostSendStateE_cost (hℓ : ℓ < 10 ^ 6) {Γ : List (Ty (atomicSig ℓ Pt))}
-    (stE : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ (dfSendCorrStateT ℓ Pt))
-    (s1E : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ (simMirT ℓ Pt))
-    (qE : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ .bool)
-    (m0E : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ PlainT)
-    (isChallE : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ .bool)
-    (pq'E : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ (B 32))
-    (pnE : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ U32)
-    (cE : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ
-      (fig8CtT (ℓ := ℓ) (Pt := Pt))) :
+theorem dfPostSendStateE_cost (hℓ : ℓ < 10 ^ 6) {Γ : List (Ty ASig)}
+    (stE : Expr AOps Γ (dfSendCorrStateT ℓ Pt)) (s1E : Expr AOps Γ (simMirT ℓ Pt))
+    (qE : Expr AOps Γ .bool) (m0E : Expr AOps Γ PlainT) (isChallE : Expr AOps Γ .bool)
+    (pq'E : Expr AOps Γ (B 32)) (pnE : Expr AOps Γ U32)
+    (cE : Expr AOps Γ (fig8CtT (ℓ := ℓ) (Pt := Pt))) :
     (dfPostSendStateE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam) idA idB stE s1E qE m0E isChallE pq'E pnE cE).cost ≤
       stE.cost + s1E.cost + qE.cost + m0E.cost + isChallE.cost + pq'E.cost + pnE.cost +
@@ -469,12 +448,10 @@ private theorem dfPostSendStateE_cost (hℓ : ℓ < 10 ^ 6) {Γ : List (Ty (atom
   rdsl_ub! using [SimFig8WireSnap.toWireAtomicE_cost, SimFig8State.cost_mRecordE,
     SimFig8Kept.keptSendAtomicE_cost]
 
-theorem dfSendStepC_cost (hℓ : ℓ < 10 ^ 6) {Γ : List (Ty (atomicSig ℓ Pt))}
-    (stE : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ (dfSendCorrStateT ℓ Pt))
-    (qE : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ .bool)
-    (m0E : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ PlainT)
-    (chalE : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ (.opt PlainT))
-    (rE : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ (.opt BV512)) :
+theorem dfSendStepC_cost (hℓ : ℓ < 10 ^ 6) {Γ : List (Ty ASig)}
+    (stE : Expr AOps Γ (dfSendCorrStateT ℓ Pt)) (qE : Expr AOps Γ .bool)
+    (m0E : Expr AOps Γ PlainT) (chalE : Expr AOps Γ (.opt PlainT))
+    (rE : Expr AOps Γ (.opt BV512)) :
     (dfSendStepC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam) idA idB qep stE qE m0E chalE rE).cost ≤
       stE.cost + qE.cost + m0E.cost + chalE.cost + rE.cost +
@@ -483,16 +460,20 @@ theorem dfSendStepC_cost (hℓ : ℓ < 10 ^ 6) {Γ : List (Ty (atomicSig ℓ Pt)
     _root_.ReductionDsl.bits_mono (Nat.le_succ qep)
   have hab : ∀ {Δ}, (optBytesLitE (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
       (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Δ)
-      (paramsV1 C K idA idB).addrAB).cost ≤ 36 + 34 :=
+      (paramsV1 C K idA idB).addrAB).cost ≤ 70 :=
     fun {_} => SimFig8WireSnap.optBytesLitE_cost _ 36
       (SimFig8Crypto.serializedPartyAddresses_len_le_36 .A .B)
+  have hdc : ∀ {Δ} (e : Expr AOps Δ (.opt BV512)), (dfDrawSendCoinsC e).cost ≤ e.cost + 50 :=
+    fun e => by
+      dsimp only [dfDrawSendCoinsC, fig8SmIfaceDF, _root_.ReductionDsl.atomicSamplers,
+        _root_.ReductionDsl.unifSamplers, _root_.ReductionDsl.AtomicUnifBase.cost,
+        Expr.v0, Expr.v1, Comp.cost, Expr.cost]; omega
   rdsl_ub! using [SimFig8State.cost_mNoBobEpoch0E, SimFig8State.cost_mEpMgmtE,
-    SimFig8State.cost_mSafeChE, dfDrawSendCoinsC_cost, dfIdxPredU32E_cost,
+    SimFig8State.cost_mSafeChE, hdc, SimFig8State.cost_sOpPure,
     SimFig8WireSnap.mkPubAtomicC_cost, hab, dfPostSendStateE_cost]
 
-theorem dfCorrStepC_cost (hℓ : ℓ < 10 ^ 6) {Γ : List (Ty (atomicSig ℓ Pt))}
-    (stE : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ (dfSendCorrStateT ℓ Pt))
-    (qE : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ .bool) :
+theorem dfCorrStepC_cost (hℓ : ℓ < 10 ^ 6) {Γ : List (Ty ASig)}
+    (stE : Expr AOps Γ (dfSendCorrStateT ℓ Pt)) (qE : Expr AOps Γ .bool) :
     (dfCorrStepC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam) idA idB q stE qE).cost ≤
       stE.cost + qE.cost + 20000000 + 30000000 * q := by
@@ -500,142 +481,70 @@ theorem dfCorrStepC_cost (hℓ : ℓ < 10 ^ 6) {Γ : List (Ty (atomicSig ℓ Pt)
   rdsl_ub! using [SimFig8State.cost_mCorrAllowedFastE, SimFig8State.cost_mInWinE,
     SimFig8State.cost_mNoSpkCorrE, dfPostCorrStateE_cost]
 
-private theorem bits_25000_mul_le (n : ℕ) :
-    _root_.ReductionDsl.bits (25000 * n) ≤ _root_.ReductionDsl.bits (n + 1) + 15 := by
-  apply Computational.Proofs.Game.PromotedCostedReds.SimFig8State.bits_le_of_lt_pow (by omega)
-  have hn : n + 1 < 2 ^ _root_.ReductionDsl.bits (n + 1) := by
-    unfold _root_.ReductionDsl.bits
-    simpa using Nat.lt_pow_succ_log_self (by omega : 1 < 2) (n + 1)
-  have hp : 2 ^ (_root_.ReductionDsl.bits (n + 1) + 15) =
-      2 ^ _root_.ReductionDsl.bits (n + 1) * 32768 := by
-    rw [Nat.pow_add]
-  omega
-
 omit [SampleableType Pt] in
-private theorem dfPostCorrStateE_descBits_le {Γ : List (Ty (atomicSig ℓ Pt))}
-    (stE : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ (dfSendCorrStateT ℓ Pt))
-    (qE : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ .bool)
-    (fig8stE : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ
-      (fig8StT (ℓ := ℓ) (Pt := Pt))) :
-    atomicExprDescBits atomicSessionOpDescBits
-      (dfPostCorrStateE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+private theorem dfPostCorrStateE_descBits_le {Γ : List (Ty ASig)}
+    (stE : Expr AOps Γ (dfSendCorrStateT ℓ Pt)) (qE : Expr AOps Γ .bool)
+    (fig8stE : Expr AOps Γ (fig8StT (ℓ := ℓ) (Pt := Pt))) :
+    eBits (dfPostCorrStateE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
         (decT := decT) (lam := lam) idA idB q stE qE fig8stE) ≤
-      atomicExprDescBits atomicSessionOpDescBits stE +
-      atomicExprDescBits atomicSessionOpDescBits qE +
-      atomicExprDescBits atomicSessionOpDescBits fig8stE +
-      52 * _root_.ReductionDsl.bits (q + 1) + 75000 := by
+      eBits stE + eBits qE + eBits fig8stE + 52 * _root_.ReductionDsl.bits (q + 1) + 75000 := by
   have _ : _root_.ReductionDsl.bits q ≤ _root_.ReductionDsl.bits (q + 1) :=
     _root_.ReductionDsl.bits_mono (Nat.le_succ q)
-  have _ := bits_25000_mul_le q
+  have _ : _root_.ReductionDsl.bits (25000 * q) ≤ _root_.ReductionDsl.bits (q + 1) + 15 := by
+    apply SimFig8State.bits_le_of_lt_pow (by omega)
+    have hn : q + 1 < 2 ^ _root_.ReductionDsl.bits (q + 1) := by
+      unfold _root_.ReductionDsl.bits
+      simpa using Nat.lt_pow_succ_log_self (by omega : 1 < 2) (q + 1)
+    rw [Nat.pow_add]; omega
   rdsl_ub! using [SimFig8State.revealSpkChainsE_descBits_le, SimFig8State.toGhostE_descBits_le,
     SimFig8State.mAfterCorrFastE_descBits_le, SimFig8Kept.keptOfStAtomicE_descBits_le,
     SimFig8State.descBits_sOpPtEnc, SimFig8State.descBits_sOpGrp]
 
 omit [SampleableType Pt] in
-private theorem fig8SendStepAtomicE_descBits_tight (B_cl : ℕ) {Γ : List (Ty (atomicSig ℓ Pt))}
-    (stE : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ (fig8StT (ℓ := ℓ) (Pt := Pt)))
-    (mcOptE : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ
-      (.opt (.prod (.prod (lpubT (ℓ := ℓ) (Pt := Pt)) PlainT) BV256))) :
-    atomicExprDescBits atomicSessionOpDescBits
-      (Computational.Proofs.Game.PromotedCostedReds.SimFig8Kept.fig8SendStepAtomicE
-        (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-        (decT := decT) (lam := lam) idA idB B_cl stE mcOptE) ≤
-      atomicExprDescBits atomicSessionOpDescBits stE +
-      atomicExprDescBits atomicSessionOpDescBits mcOptE +
-        8 * _root_.ReductionDsl.bits B_cl + 25000 := by
-  rdsl_ub! using [SimFig8Kept.defaultMcAtomicE_descBits_le, SimFig8State.descBits_runFig8WithIds,
-    SimFig8SpqrDesc.ckaSendExpr_descBits_le, SimFig8SpqrDesc.prngUpExpr_descBits_le,
-    SimFig8SpqrDesc.defaultEExpr_descBits_le, SimFig8SpqrDesc.fsSendExpr_descBits_le]
-
-omit [SampleableType Pt] in
-private theorem keptSendAtomicE_descBits_tight {Γ : List (Ty (atomicSig ℓ Pt))}
-    (kE : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ (keptT ℓ Pt)) :
-    atomicExprDescBits atomicSessionOpDescBits
-      (keptSendAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-        (decT := decT) (lam := lam) idA idB kE) ≤
-      atomicExprDescBits atomicSessionOpDescBits kE + 30000 := by
-  rdsl_ub! using [fig8SendStepAtomicE_descBits_tight]
-
-omit [SampleableType Pt] in
-private theorem dfIdxPredU32E_descBits_le {Γ : List (Ty (atomicSig ℓ Pt))}
-    (idxE : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ .nat) :
-    atomicExprDescBits atomicSessionOpDescBits
-      (dfIdxPredU32E (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-        (decT := decT) (lam := lam) idxE) ≤
-      atomicExprDescBits atomicSessionOpDescBits idxE + 300 := by
-  rdsl_ub! using [SimFig8State.descBits_sOpPure]
-
-private theorem dfDrawSendCoinsC_descBits_le {Γ : List (Ty (atomicSig ℓ Pt))}
-    (rE : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ (.opt BV512)) :
-    atomicCompDescBits atomicSessionOpDescBits (fun _ => 8) (fun _ => 8)
-      (dfDrawSendCoinsC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-        (decT := decT) (lam := lam) rE) ≤
-      atomicExprDescBits atomicSessionOpDescBits rE + 200 := by
-  rdsl_ub!
-
-omit [SampleableType Pt] in
-private theorem dfPostSendStateE_descBits_le {Γ : List (Ty (atomicSig ℓ Pt))}
-    (stE : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ (dfSendCorrStateT ℓ Pt))
-    (s1E : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ (simMirT ℓ Pt))
-    (qE : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ .bool)
-    (m0E : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ PlainT)
-    (isChallE : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ .bool)
-    (pq'E : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ (B 32))
-    (pnE : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ U32)
-    (cE : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ
-      (fig8CtT (ℓ := ℓ) (Pt := Pt))) :
-    atomicExprDescBits atomicSessionOpDescBits
-      (dfPostSendStateE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+theorem dfPostSendStateE_descBits_le {Γ : List (Ty ASig)}
+    (stE : Expr AOps Γ (dfSendCorrStateT ℓ Pt)) (s1E : Expr AOps Γ (simMirT ℓ Pt))
+    (qE : Expr AOps Γ .bool) (m0E : Expr AOps Γ PlainT) (isChallE : Expr AOps Γ .bool)
+    (pq'E : Expr AOps Γ (B 32)) (pnE : Expr AOps Γ U32)
+    (cE : Expr AOps Γ (fig8CtT (ℓ := ℓ) (Pt := Pt))) :
+    eBits (dfPostSendStateE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
         (decT := decT) (lam := lam) idA idB stE s1E qE m0E isChallE pq'E pnE cE) ≤
-      atomicExprDescBits atomicSessionOpDescBits stE +
-      atomicExprDescBits atomicSessionOpDescBits s1E +
-      atomicExprDescBits atomicSessionOpDescBits qE +
-      atomicExprDescBits atomicSessionOpDescBits m0E +
-      atomicExprDescBits atomicSessionOpDescBits isChallE +
-      atomicExprDescBits atomicSessionOpDescBits pq'E +
-      atomicExprDescBits atomicSessionOpDescBits pnE +
-      atomicExprDescBits atomicSessionOpDescBits cE + 35000 := by
-  rdsl_ub! using [SimFig8WireSnap.toWireAtomicE_descBits_le, SimFig8State.mRecordE_descBits_le,
-    keptSendAtomicE_descBits_tight]
+      eBits stE + eBits s1E + eBits qE + eBits m0E + eBits isChallE +
+      eBits pq'E + eBits pnE + eBits cE + 35000 := by
+  have hks : ∀ {Δ} (kE : Expr AOps Δ (keptT ℓ Pt)),
+      eBits (keptSendAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+        (decT := decT) (lam := lam) idA idB kE) ≤ eBits kE + 30000 := fun kE => by
+    rdsl_ub! using [SimFig8Kept.defaultMcAtomicE_descBits_le, SimFig8State.descBits_runFig8WithIds,
+      SimFig8SpqrDesc.ckaSendExpr_descBits_le, SimFig8SpqrDesc.prngUpExpr_descBits_le,
+      SimFig8SpqrDesc.defaultEExpr_descBits_le, SimFig8SpqrDesc.fsSendExpr_descBits_le]
+  rdsl_ub! using [SimFig8WireSnap.toWireAtomicE_descBits_le, SimFig8State.mRecordE_descBits_le, hks]
 
-theorem dfSendStepC_descBits_le (hℓ : ℓ < 10 ^ 6) {Γ : List (Ty (atomicSig ℓ Pt))}
-    (stE : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ (dfSendCorrStateT ℓ Pt))
-    (qE : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ .bool)
-    (m0E : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ PlainT)
-    (chalE : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ (.opt PlainT))
-    (rE : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ (.opt BV512)) :
-    atomicCompDescBits atomicSessionOpDescBits (fun _ => 8) (fun _ => 8)
-      (dfSendStepC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+theorem dfSendStepC_descBits_le (hℓ : ℓ < 10 ^ 6) {Γ : List (Ty ASig)}
+    (stE : Expr AOps Γ (dfSendCorrStateT ℓ Pt)) (qE : Expr AOps Γ .bool)
+    (m0E : Expr AOps Γ PlainT) (chalE : Expr AOps Γ (.opt PlainT))
+    (rE : Expr AOps Γ (.opt BV512)) :
+    cBits (dfSendStepC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
         (decT := decT) (lam := lam) idA idB qep stE qE m0E chalE rE) ≤
-      8 * (atomicExprDescBits atomicSessionOpDescBits stE +
-           atomicExprDescBits atomicSessionOpDescBits qE +
-           atomicExprDescBits atomicSessionOpDescBits m0E +
-           atomicExprDescBits atomicSessionOpDescBits chalE +
-           atomicExprDescBits atomicSessionOpDescBits rE) +
+      8 * (eBits stE + eBits qE + eBits m0E + eBits chalE + eBits rE) +
         2 ^ 18 + 2 ^ 10 * _root_.ReductionDsl.bits (ratchetCostBudget q (qep + 1) + (qep + 1)) := by
   let _ := hℓ
   have _ : _root_.ReductionDsl.bits qep ≤
       _root_.ReductionDsl.bits (ratchetCostBudget q (qep + 1) + (qep + 1)) :=
     Nat.le_trans (_root_.ReductionDsl.bits_mono (Nat.le_succ qep))
       (KemFailRedLoopAndCost.bits_qep_le_ratchetCostBudget q (qep + 1))
-  have hab : ∀ {Δ}, atomicExprDescBits atomicSessionOpDescBits
-      (optBytesLitE (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Δ)
-        (paramsV1 C K idA idB).addrAB) ≤ 1100 :=
+  have hab : ∀ {Δ}, eBits (optBytesLitE (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
+      (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Δ)
+      (paramsV1 C K idA idB).addrAB) ≤ 1100 :=
     fun {_} => SimFig8WireSnap.optBytesLitE_descBits_le _
       (fun v hv => Nat.le_trans (SimFig8Crypto.serializedPartyAddresses_len_le_36 .A .B v hv) (by omega))
   rdsl_ub! using [SimFig8State.mNoBobEpoch0E_descBits_le, SimFig8State.mEpMgmtE_descBits_le,
-    SimFig8State.mSafeChE_descBits_le, dfDrawSendCoinsC_descBits_le, dfIdxPredU32E_descBits_le,
+    SimFig8State.mSafeChE_descBits_le, SimFig8State.descBits_sOpPure,
     SimFig8WireSnap.mkPubAtomicC_descBits_le, hab, dfPostSendStateE_descBits_le]
 
-theorem dfCorrStepC_descBits_le (hℓ : ℓ < 10 ^ 6) {Γ : List (Ty (atomicSig ℓ Pt))}
-    (stE : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ (dfSendCorrStateT ℓ Pt))
-    (qE : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ .bool) :
-    atomicCompDescBits atomicSessionOpDescBits (fun _ => 8) (fun _ => 8)
-      (dfCorrStepC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+theorem dfCorrStepC_descBits_le (hℓ : ℓ < 10 ^ 6) {Γ : List (Ty ASig)}
+    (stE : Expr AOps Γ (dfSendCorrStateT ℓ Pt)) (qE : Expr AOps Γ .bool) :
+    cBits (dfCorrStepC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
         (decT := decT) (lam := lam) idA idB q stE qE) ≤
-      8 * (atomicExprDescBits atomicSessionOpDescBits stE +
-           atomicExprDescBits atomicSessionOpDescBits qE) +
+      8 * (eBits stE + eBits qE) +
         2 ^ 18 + 2 ^ 10 * _root_.ReductionDsl.bits (ratchetCostBudget q (qep + 1) + (qep + 1)) := by
   let _ := hℓ
   have _ : _root_.ReductionDsl.bits (q + 1) ≤

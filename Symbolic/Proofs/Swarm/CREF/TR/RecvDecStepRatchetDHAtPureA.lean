@@ -10,43 +10,33 @@ limitations under the License.
 module
 
 public import Symbolic.Proofs.Swarm.CREF.TR.RecvDecStepSkippedG1LeavesPure -- proof-setup: allow-public-import
-public import Symbolic.Proofs.Swarm.CREF.TR.G1.HonestSpine -- proof-setup: allow-public-import
-import DY.Bytes.Basic
+public import Symbolic.Proofs.Swarm.CREF.TR.G1.HonestSpineRkCore -- proof-setup: allow-public-import
+public import Symbolic.Proofs.Swarm.CREF.RelPure -- proof-setup: allow-public-import
+public import Symbolic.Proofs.Swarm.CREF.Xpl.StepsMix -- proof-setup: allow-public-import
 import DY.Trace.Basic
 import DY.Trace.Monad
 import DY.Trace.Manipulation
-import DY.ALaCarte.Basic
 import DY.Actions.Network
 import DY.Actions.PersistentLocalState
 import DY.Actions.PersistentGlobalState
 import DY.Actions.ProtocolEvent
-import DY.Actions.Random
-import Symbolic.Proofs.Swarm.COMPOSED.CompHsClass
 import Symbolic.Proofs.Swarm.COMPOSED.CompInv
-import Symbolic.Proofs.Swarm.COMPOSED.CompPubInv
-import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.RecvDecStepCommonPureA
-import Symbolic.Proofs.Swarm.CREF.Initiate.InitRej
+import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.AcceptNewRecTieSeedEqPure
 import Symbolic.Proofs.Swarm.CREF.ModelBridge
 import Symbolic.Proofs.Swarm.CREF.Prelude
 import Symbolic.Proofs.Swarm.CREF.TR.G1.CanonLocal
+import Symbolic.Proofs.Swarm.CREF.TR.G1.HonestSkelLocal
 import Symbolic.Proofs.Swarm.CREF.TR.G1.HonestSpineRk
-import Symbolic.Proofs.Swarm.CREF.TR.G1.OneSidedPeelDefs
-import Symbolic.Proofs.Swarm.CREF.TROpen
 import Symbolic.Proofs.Swarm.CREF.TR.Leaks -- shake: keep
 import Symbolic.Proofs.Swarm.CREF.TR.PQGamma -- shake: keep
 import Symbolic.Proofs.Swarm.CREF.TR.PQModelRunNil -- shake: keep
-import DyLeanLemmas.DY.Bytes.Basic
 import DyLeanLemmas.DY.Trace.Basic
 import DyLeanLemmas.DY.Trace.Monad
 import DyLeanLemmas.DY.Trace.Manipulation
-import DyLeanLemmas.DY.ALaCarte.Basic
 import DyLeanLemmas.DY.Actions.Network
 import DyLeanLemmas.DY.Actions.PersistentLocalState
 import DyLeanLemmas.DY.Actions.PersistentGlobalState
 import DyLeanLemmas.DY.Actions.ProtocolEvent
-import DyLeanLemmas.DY.Actions.Random
-public import Symbolic.Proofs.Swarm.CREF.TR.SpqrSemDef -- proof-setup: allow-public-import
-public import Symbolic.Proofs.Swarm.CREF.Xpl.StepsMix -- proof-setup: allow-public-import
 
 /-!
 # DH-Ratchet Single-Explanation Receive Step Helpers
@@ -58,20 +48,19 @@ public section
 
 cref_hide_foreign_instances
 set_option autoImplicit false
-set_option linter.unusedSimpArgs false
-set_option linter.unusedVariables false
 
 namespace Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepAtPure
-open Symbolic.Swarm.CREF.TR hiding at?_append_of_lt gamma_concat gamma_dhPk getLocalState_fst leValue_leBytes length_leBytes newRandoms_append_rnd p25519_lt p25519_pos runMoves_append runTrace_append runTrace_snoc runVis_append runVis_snoc run_bind_fst run_bind_snd uOf_leBytes uOf_lt
+open Symbolic.Swarm.CREF.TR hiding at?_append_of_lt gamma_concat gamma_dhPk getLocalState_fst
+  leValue_leBytes length_leBytes newRandoms_append_rnd p25519_lt p25519_pos runMoves_append
+  runTrace_append runTrace_snoc runVis_append runVis_snoc run_bind_fst run_bind_snd uOf_leBytes uOf_lt
 open Symbolic.Swarm.CREF.CliPure.TR.RecvDecStep hiding SpqrSem StEntry TREntry
 open DY.Libsignal.Composed (ComposedEvent)
 open DY.Libsignal.Composed.Refinement (isAliceDone)
-open DY.Libsignal.PQXDH (PQXDHEvent PQXDHState pqxdhIkm)
+open DY.Libsignal.PQXDH (PQXDHEvent PQXDHState)
 open DY.PersistentLocalState (LocalState)
 open DY.ProtocolEvent (logEvent_eq_1)
 open Symbolic.Swarm.COMPOSED.CompInv (AliceSlot)
 open Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepPure (purePinCoins)
-open Symbolic.Swarm.CREF.TR.G1.ShapeModKem (KemLeaf shape_concat_inj shape_kemLeaf_ne_concat)
 open Symbolic.Swarm.CREF.TR.G1.SpineIkm (DhHole)
 open Symbolic.Swarm.TRREF.GrowthRecordPure (pureSpqr)
 
@@ -87,44 +76,50 @@ open CryptoGames CryptoGames.HMAC CryptoGames.HKDF
 open CryptoGames.LibsignalSession CryptoGames.LibsignalSessionApi
 open CryptoVerification
 open CryptoVerification.LibsignalTripleRatchet CryptoVerification.LibsignalProtoCodec
-open CryptoVerification.E2E CryptoVerification.E2E.InMem CryptoVerification.E2E.Record CryptoVerification.E2E.RecordX
+open CryptoVerification.E2E CryptoVerification.E2E.InMem CryptoVerification.E2E.Record
 open CryptoVerification.E2E.Bin (Role evalOpen inMemAnswers)
 open CryptoVerification.E2E.Pqxdh.WireEntries.SymP3 (RecvWireGhost)
 open CryptoProofLib.Refinement (ExternInterpretation)
 open Proofs.libsignal.RngG
 open Proofs.libsignal.Hooks2 (cryptoOf')
 open Proofs.libsignal.SR (messageDecryptSignalW)
-open Proofs.libsignal.RngG.R3 Proofs.libsignal.RngG.CliPure.R3 Symbolic.Swarm.CREF Symbolic.Swarm.CREF.CliPure Symbolic.Swarm.CREF.CliPureRcv Symbolic.Swarm.CREF.CliPure.TR Symbolic.Swarm.CREF.CliPureRcv.TR
+open Proofs.libsignal.RngG.R3 Proofs.libsignal.RngG.CliPure.R3 Symbolic.Swarm.CREF
+  Symbolic.Swarm.CREF.CliPure Symbolic.Swarm.CREF.CliPureRcv Symbolic.Swarm.CREF.CliPure.TR
+  Symbolic.Swarm.CREF.CliPureRcv.TR
 open Symbolic.Swarm.CREF.TR.RecvDec (trDhRatchetState at?_append_of_lt getMessageSentAt_attackerSend
   getLocalState_attackerSend matchedPrefix_attackerSend matchedPrefix_step_decrypt_ratchet)
 open Symbolic.Swarm.CREF.TR.FreshSigma hiding TREntry StEntry
 open Symbolic.Swarm.TRREF.SpqrSemOf (spqrModelOf)
 
-theorem attackerKnows_monotonic_fk2 {tr₁ tr₂ : ExecTrace} {b : DY.Bytes}
-    (hle : tr₁ ≤ tr₂) (h : b.AttackerKnows tr₁) : b.AttackerKnows tr₂ :=
-  DY.Bytes.AttackerKnows_le b tr₁ tr₂ hle h
-
 theorem matchedPrefix_decrypt_ratchet_two_attackerSend_at
     {interpretation : ExternInterpretation} {r₀ : ProtocolSetup} {S : SpqrSem}
-    {who : List Participant}
-    {g' : Ghost} {ms₁ : List Move} {evs acc : List MachineEvent}
+    {who : List Participant} {g' : Ghost} {ms₁ : List Move} {evs acc : List MachineEvent}
     {p : Participant} {stateIdx : Nat} {spqrMsgIdx : UInt32} {st : TRState} {c' : RecvChain}
     {t seed key pqSalt ptTerm spqr' : DY.Bytes} {msg : TRSignalMsg} {body rngBytes outPt : HwBytes}
     (hmp : MatchedPrefix interpretation r₀ S who g' ms₁ (acc ++ evs))
-    (hpqSalt_kn : pqSalt.AttackerKnows (runTraceMoves r₀ ms₁)) (ht_kn : t.AttackerKnows (runTraceMoves r₀ ms₁))
+    (hpqSalt_kn : pqSalt.AttackerKnows (runTraceMoves r₀ ms₁))
+    (ht_kn : t.AttackerKnows (runTraceMoves r₀ ms₁))
     (hcur : isCurrentSnapshot (runTraceMoves r₀ ms₁) stateIdx = true)
-    (hst : ((PersistentLocalState.getLocalState p stateIdx : Traceful TRState).run (runTraceMoves r₀ ms₁)).1 = some st)
+    (hst : ((PersistentLocalState.getLocalState p stateIdx : Traceful TRState).run
+      (runTraceMoves r₀ ms₁)).1 = some st)
     (hparse : parseTrSignalMsg t = some msg) (hver : msg.version = messageVersion)
-    (hfind : findRecvChain st.recv msg.ratchetKey = none) (hlow : x25519LowOrder msg.ratchetKey = false)
-    (hcons : consumeMessageKey (trDhRatchetState st msg.ratchetKey ((runTraceMoves r₀ ms₁).length + 2)).2 msg.counter = some (seed, c'))
-    (hspqr : Spqr.spqrRecv (trDhRatchetState st msg.ratchetKey ((runTraceMoves r₀ ms₁).length + 2)).1.spqr msg.pqRatchet spqrMsgIdx = some (spqr', key))
+    (hfind : findRecvChain st.recv msg.ratchetKey = none)
+    (hlow : x25519LowOrder msg.ratchetKey = false)
+    (hcons : consumeMessageKey
+      (trDhRatchetState st msg.ratchetKey ((runTraceMoves r₀ ms₁).length + 2)).2 msg.counter =
+        some (seed, c'))
+    (hspqr : Spqr.spqrRecv
+      (trDhRatchetState st msg.ratchetKey ((runTraceMoves r₀ ms₁).length + 2)).1.spqr
+      msg.pqRatchet spqrMsgIdx = some (spqr', key))
     (hmac_eq : msg.mac = computeMac (trMsgKeys pqSalt seed).macKey
       (trDhRatchetState st msg.ratchetKey ((runTraceMoves r₀ ms₁).length + 2)).1.peerIk
       (trDhRatchetState st msg.ratchetKey ((runTraceMoves r₀ ms₁).length + 2)).1.myIk msg.wire)
-    (hdec : DY.SymEnc.symDec (trMsgKeys pqSalt seed).cipherKey (trMsgKeys pqSalt seed).iv msg.ciphertext = some ptTerm)
+    (hdec : DY.SymEnc.symDec (trMsgKeys pqSalt seed).cipherKey (trMsgKeys pqSalt seed).iv
+      msg.ciphertext = some ptTerm)
     (ht_gam : gamma interpretation S g' t = body)
     (hrng_gam : gamma interpretation S g' (randTerm ((runTraceMoves r₀ ms₁).length + 2) 32) = rngBytes)
-    (hpt_gam : gamma interpretation S g' ptTerm = outPt) (hwho : who[callCount (runVis r₀ ms₁)]? = some p)
+    (hpt_gam : gamma interpretation S g' ptTerm = outPt)
+    (hwho : who[callCount (runVis r₀ ms₁)]? = some p)
     (ht_rep : t ∈ recvRepresentations interpretation r₀ S g' ms₁ body) :
     MatchedPrefix interpretation r₀ S who g' (ms₁ ++ [.attackerSend pqSalt, .attackerSend t,
         .decrypt p stateIdx ((runTraceMoves r₀ ms₁).length + 1) (runTraceMoves r₀ ms₁).length spqrMsgIdx false])
@@ -134,77 +129,68 @@ theorem matchedPrefix_decrypt_ratchet_two_attackerSend_at
   let ms_a2 := ms_a1 ++ [Move.attackerSend t]
   have htr_a1 : runTraceMoves r₀ ms_a1 = tr₀.append (⟨pqSalt⟩ : Network.ExecEntryT) := by
     rw [runTrace_snoc]
-    simp only [Move.next, Move.act, DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1, DY.Traceful.mk_eq_1,
-      DY.Traceful.run_eq_1]
-    rfl
-  have htr_a2 : runTraceMoves r₀ ms_a2 = (tr₀.append (⟨pqSalt⟩ : Network.ExecEntryT)).append (⟨t⟩ : Network.ExecEntryT) := by
+    simp only [Move.next, Move.act, DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1,
+      DY.Traceful.mk_eq_1, DY.Traceful.run_eq_1]; rfl
+  have htr_a2 : runTraceMoves r₀ ms_a2 =
+      (tr₀.append (⟨pqSalt⟩ : Network.ExecEntryT)).append (⟨t⟩ : Network.ExecEntryT) := by
     rw [runTrace_snoc, htr_a1]
-    simp only [Move.next, Move.act, DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1, DY.Traceful.mk_eq_1,
-      DY.Traceful.run_eq_1]
-    rfl
+    simp only [Move.next, Move.act, DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1,
+      DY.Traceful.mk_eq_1, DY.Traceful.run_eq_1]; rfl
   have hlen_a2 : (runTraceMoves r₀ ms_a2).length = tr₀.length + 2 := by
-    rw [htr_a2]
-    simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2, Nat.add_assoc]
-  have hmp1 := matchedPrefix_attackerSend hmp hpqSalt_kn
+    rw [htr_a2]; simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2, Nat.add_assoc]
   have ht_kn1 : t.AttackerKnows (runTraceMoves r₀ ms_a1) := by
-    rw [htr_a1]; exact attackerKnows_monotonic_fk2 (Trace.append_le tr₀ _) ht_kn
-  have hmp2 := matchedPrefix_attackerSend hmp1 ht_kn1
+    rw [htr_a1]; exact DY.Bytes.AttackerKnows_le _ _ _ (Trace.append_le tr₀ _) ht_kn
+  have hmp2 := matchedPrefix_attackerSend (matchedPrefix_attackerSend hmp hpqSalt_kn) ht_kn1
   have hwho2 : who[callCount (runVis r₀ ms_a2)]? = some p := by
     have hv : runVis r₀ ms_a2 = runVis r₀ ms₁ := by
       change runVis r₀ ((ms₁ ++ [Move.attackerSend pqSalt]) ++ [Move.attackerSend t]) = runVis r₀ ms₁
-      rw [runVis_snoc, vis_attackerSend_nil, List.append_nil, runVis_snoc, vis_attackerSend_nil, List.append_nil]
-    rw [hv]; exact hwho
+      rw [runVis_snoc, vis_attackerSend_nil, List.append_nil,
+          runVis_snoc, vis_attackerSend_nil, List.append_nil]
+    rwa [hv]
+  have ht_kn2 : t.AttackerKnows (runTraceMoves r₀ ms_a2) := by
+    rw [htr_a2]; exact DY.Bytes.AttackerKnows_le _ _ _ (Trace.append_le _ _) (by rwa [← htr_a1])
   have ht_rep2 : t ∈ recvRepresentations interpretation r₀ S g' ms_a2 body :=
-    ⟨by rw [htr_a2]; exact attackerKnows_monotonic_fk2 (Trace.append_le _ _) (by rw [← htr_a1]; exact ht_kn1), ht_rep.2⟩
+    ⟨ht_kn2, ht_rep.2⟩
   have hcur2 : isCurrentSnapshot (runTraceMoves r₀ ms_a2) stateIdx = true := by
-    rw [htr_a2, isCurrentSnapshot_append_non_st _ _ rfl, isCurrentSnapshot_append_non_st _ _ rfl]; exact hcur
-  have hst2 : ((PersistentLocalState.getLocalState p stateIdx : Traceful TRState).run (runTraceMoves r₀ ms_a2)).1 = some st := by
-    rw [runTrace_snoc, getLocalState_attackerSend, runTrace_snoc, getLocalState_attackerSend]; exact hst
+    rw [htr_a2, isCurrentSnapshot_append_non_st _ _ rfl, isCurrentSnapshot_append_non_st _ _ rfl]
+    exact hcur
+  have hst2 : ((PersistentLocalState.getLocalState p stateIdx : Traceful TRState).run
+      (runTraceMoves r₀ ms_a2)).1 = some st := by
+    rw [runTrace_snoc, getLocalState_attackerSend, runTrace_snoc, getLocalState_attackerSend]
+    exact hst
   have hmsg2 : (runTraceMoves r₀ ms_a2).getMessageSentAt (tr₀.length + 1) = some t := by
     have hl1 : tr₀.length + 1 = (tr₀.append (⟨pqSalt⟩ : Network.ExecEntryT)).length := by
       simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
     rw [runTrace_snoc, htr_a1, hl1]; exact getMessageSentAt_attackerSend _ t
   have hpqSalt2 : ((((runTraceMoves r₀ ms_a2).append (⟨32⟩ : DY.Random.ExecEntryT)).append
       (⟨key⟩ : Network.ExecEntryT)).at? tr₀.length : Option Network.ExecEntryT) = some ⟨pqSalt⟩ := by
-    rw [htr_a2, RecvDec.at?_append_of_lt _ _ (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega),
-        RecvDec.at?_append_of_lt _ _ (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega),
-        RecvDec.at?_append_of_lt _ _ (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega)]
+    rw [htr_a2]
+    repeat rw [RecvDec.at?_append_of_lt _ _
+      (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega)]
     exact Trace.at?_append tr₀ (⟨pqSalt⟩ : Network.ExecEntryT)
-  have hcons2 : consumeMessageKey (trDhRatchetState st msg.ratchetKey (runTraceMoves r₀ ms_a2).length).2 msg.counter = some (seed, c') := by
-    rw [hlen_a2]; exact hcons
-  have hspqr2 : Spqr.spqrRecv (trDhRatchetState st msg.ratchetKey (runTraceMoves r₀ ms_a2).length).1.spqr msg.pqRatchet spqrMsgIdx = some (spqr', key) := by
-    rw [hlen_a2]; exact hspqr
-  have hmac2 : msg.mac = computeMac (trMsgKeys pqSalt seed).macKey
-      (trDhRatchetState st msg.ratchetKey (runTraceMoves r₀ ms_a2).length).1.peerIk
-      (trDhRatchetState st msg.ratchetKey (runTraceMoves r₀ ms_a2).length).1.myIk msg.wire := by rw [hlen_a2]; exact hmac_eq
-  have hrng2 : gamma interpretation S g' (randTerm (runTraceMoves r₀ ms_a2).length 32) = rngBytes := by rw [hlen_a2]; exact hrng_gam
   have hstep := matchedPrefix_step_decrypt_ratchet hmp2 hcur2 hst2 hmsg2 hparse hver hfind hlow
-    hcons2 hspqr2 hpqSalt2 hmac2 hdec ht_gam hrng2 hpt_gam hwho2 ht_rep2
-  have hms_eq : ms_a2 ++ [Move.decrypt p stateIdx (tr₀.length + 1) tr₀.length spqrMsgIdx false] =
-      ms₁ ++ [.attackerSend pqSalt, .attackerSend t, .decrypt p stateIdx (tr₀.length + 1) tr₀.length spqrMsgIdx false] := by
-    simp only [ms_a2, ms_a1, List.append_assoc, List.cons_append, List.nil_append]
-  have hevs_eq : (acc ++ evs) ++ [.recv (wireWhisperTag :: body), .rng rngBytes, .accept outPt] =
-      acc ++ (evs ++ [.recv (wireWhisperTag :: body)] ++ [.rng rngBytes] ++ [.accept outPt]) := by
-    simp only [List.append_assoc, List.cons_append, List.nil_append]
-  rw [← hms_eq, ← hevs_eq]; exact hstep
+    (hlen_a2.symm ▸ hcons) (hlen_a2.symm ▸ hspqr) hpqSalt2 (hlen_a2.symm ▸ hmac_eq) hdec ht_gam
+    (hlen_a2.symm ▸ hrng_gam) hpt_gam hwho2 ht_rep2
+  simpa only [ms_a2, ms_a1, List.append_assoc, List.cons_append, List.nil_append] using hstep
 
 theorem evalRecvWireWithCoinsW_ratchetDH_inv_at
-    (interpretation : ExternInterpretation) (body rngBytes : HwBytes) (r : StateAndMessage) (g_rw : RecvWireGhost)
-    (m : SignalMessage) (newPqrState : HwBytes) (pqrKey : HKDF.Salt)
-    (hwire : g_rw.wireBytes = wireWhisperTag :: body) (htry : SignalMessage.tryFrom protoSignalCodec body = .ok m)
+    (interpretation : ExternInterpretation) (body rngBytes : HwBytes) (r : StateAndMessage)
+    (g_rw : RecvWireGhost) (m : SignalMessage) (newPqrState : HwBytes) (pqrKey : HKDF.Salt)
+    (hwire : g_rw.wireBytes = wireWhisperTag :: body)
+    (htry : SignalMessage.tryFrom protoSignalCodec body = .ok m)
     (hrc_none : ∀ rc ∈ g_rw.sess.state.receiverChains, rc.senderRatchetKey ≠ m.senderRatchetKey)
-    (hrecv_spqr : (Symbolic.Swarm.TRREF.SpqrSemOf.spqrModelOf interpretation).recv
+    (hrecv_spqr : (spqrModelOf interpretation).recv
       g_rw.sess.state.pqRatchetState m.pqRatchet = .ok (newPqrState, pqrKey))
-    (heval : PureRecvEval.pureEvalRecvWireWithCoinsW (cryptoOf' interpretation) (Proofs.libsignal.SR.interpW interpretation)
-      (Symbolic.Swarm.TRREF.SpqrSemOf.spqrModelOf interpretation) g_rw
+    (heval : PureRecvEval.pureEvalRecvWireWithCoinsW (cryptoOf' interpretation)
+      (Proofs.libsignal.SR.interpW interpretation) (spqrModelOf interpretation) g_rw
       (purePinCoins (some rngBytes)) = some (r.state, r.message)) :
     ∃ (role : Role) (remIk : IdentityKey) (ck ck_adv ck_next : ChainKey)
-      (r1 r_adv r2 : RatchetState) (mkGen : MessageKeyGenerator) (st' : SessionState (List (BitVec 8))),
+      (r1 r_adv r2 : RatchetState) (mkGen : MessageKeyGenerator) (st' : SessionState HwBytes),
       Role.ofWho g_rw.who = some role ∧ g_rw.sess.state.version.toNat = m.messageVersion.toNat ∧
       g_rw.sess.state.remoteIdentity = some remIk ∧
-      (Proofs.libsignal.RngG.R3.ratchetStateOf g_rw.sess.state).findReceiverChainKey m.senderRatchetKey = .ok none ∧
-      Mut.exec (RatchetState.dhRatchetStep (cryptoOf' interpretation) m.senderRatchetKey (purePinCoins (some rngBytes)))
-        (Proofs.libsignal.RngG.R3.ratchetStateOf g_rw.sess.state) = (.ok ck, r1) ∧
+      (ratchetStateOf g_rw.sess.state).findReceiverChainKey m.senderRatchetKey = .ok none ∧
+      Mut.exec (RatchetState.dhRatchetStep (cryptoOf' interpretation) m.senderRatchetKey
+        (purePinCoins (some rngBytes))) (ratchetStateOf g_rw.sess.state) = (.ok ck, r1) ∧
       ¬ (m.counter < ck.index) ∧ (m.counter - ck.index).toNat ≤ r1.maxForwardJumps ∧
       Mut.exec (RatchetState.advanceChain (cryptoOf' interpretation).F m.senderRatchetKey m.counter
         (m.counter - ck.index).toNat ck) r1 = (.ok ck_adv, r_adv) ∧
@@ -220,308 +206,104 @@ theorem evalRecvWireWithCoinsW_ratchetDH_inv_at
       st' = { g_rw.sess.state with
         rootKey := r2.rootKey, previousCounter := r2.previousCounter, senderChain := r2.senderChain,
         receiverChains := r2.receiverChains, pqRatchetState := newPqrState, pendingPreKey := false } ∧
-      r.state = CryptoVerification.E2E.Record.encodeRecord
+      r.state = encodeRecord
         ⟨some { g_rw.sess with state := st', pendingPreKey := none, pendingKyberPreKey := none }⟩ := by
   unfold PureRecvEval.pureEvalRecvWireWithCoinsW at heval
   rw [hwire] at heval; simp only [wireWhisperTag] at heval; rw [htry] at heval; dsimp only at heval
   rcases hrole : Role.ofWho g_rw.who with _ | role; · simp [evalOpen, hrole] at heval
-  have hopen : evalOpen g_rw.who g_rw.sess = some (role, g_rw.sess) := by simp [evalOpen, hrole]
-  rw [hopen] at heval; dsimp only at heval
-  rcases hres : (messageDecryptSignalW (cryptoOf' interpretation) (Proofs.libsignal.SR.interpW interpretation)
-      (pureSpqr (Symbolic.Swarm.TRREF.SpqrSemOf.spqrModelOf interpretation)) PureRecvEval.pureSerializeRole
-      (inMemAnswers g_rw.sess) m role.peer role (purePinCoins (some rngBytes))) with ⟨res, calls⟩
-  rw [hres] at heval; dsimp only at heval; rcases res with e | ptB; · simp at heval
-  simp only [Option.some.injEq, Prod.mk.injEq] at heval; obtain ⟨hst_enc, hpt⟩ := heval; subst hpt
-  have h1 : (messageDecryptSignalW (cryptoOf' interpretation) (Proofs.libsignal.SR.interpW interpretation)
-      (pureSpqr (Symbolic.Swarm.TRREF.SpqrSemOf.spqrModelOf interpretation)) PureRecvEval.pureSerializeRole
-      (inMemAnswers g_rw.sess) m role.peer role (purePinCoins (some rngBytes))).1 = .ok r.message := by rw [hres]
-  obtain ⟨st', hdec, _hrid, hstore⟩ :=
-    PureRecvEval.storedSession_of_decryptOk (cryptoOf' interpretation) (Proofs.libsignal.SR.interpW interpretation)
-      (pureSpqr (Symbolic.Swarm.TRREF.SpqrSemOf.spqrModelOf interpretation)) PureRecvEval.pureSerializeRole m
-      role.peer role (purePinCoins (some rngBytes)) g_rw.sess r.message h1
-  have hcalls2 : (messageDecryptSignalW (cryptoOf' interpretation) (Proofs.libsignal.SR.interpW interpretation)
-      (pureSpqr (Symbolic.Swarm.TRREF.SpqrSemOf.spqrModelOf interpretation)) PureRecvEval.pureSerializeRole
-      (inMemAnswers g_rw.sess) m role.peer role (purePinCoins (some rngBytes))).2 = calls := by rw [hres]
+  rw [show evalOpen g_rw.who g_rw.sess = some (role, g_rw.sess) by simp [evalOpen, hrole]] at heval
+  dsimp only at heval
+  rcases hres : messageDecryptSignalW (cryptoOf' interpretation)
+      (Proofs.libsignal.SR.interpW interpretation) (pureSpqr (spqrModelOf interpretation))
+      PureRecvEval.pureSerializeRole (inMemAnswers g_rw.sess) m role.peer role
+      (purePinCoins (some rngBytes)) with ⟨res, calls⟩
+  rw [hres] at heval; dsimp only at heval; rcases res with _ | ptB; · simp at heval
+  simp only [Option.some.injEq, Prod.mk.injEq] at heval; obtain ⟨hst_enc, rfl⟩ := heval
+  obtain ⟨st', hdec, _, hstore⟩ := PureRecvEval.storedSession_of_decryptOk
+    (cryptoOf' interpretation) (Proofs.libsignal.SR.interpW interpretation)
+    (pureSpqr (spqrModelOf interpretation)) PureRecvEval.pureSerializeRole m
+    role.peer role (purePinCoins (some rngBytes)) g_rw.sess r.message (by rw [hres])
+  have hcalls2 : (messageDecryptSignalW (cryptoOf' interpretation)
+      (Proofs.libsignal.SR.interpW interpretation) (pureSpqr (spqrModelOf interpretation))
+      PureRecvEval.pureSerializeRole (inMemAnswers g_rw.sess) m role.peer role
+      (purePinCoins (some rngBytes))).2 = calls := by rw [hres]
   rw [hcalls2] at hstore
-  obtain ⟨remIk, r2, mkGen, newPqrState', pqrKey', hVer, hRem, hSpqr', hDec, hSt', hBr⟩ := Proofs.libsignal.RngG.R3.decryptW_ok_branch hdec
-  have hspqr_eq : (pureSpqr (Symbolic.Swarm.TRREF.SpqrSemOf.spqrModelOf interpretation)).recv
+  obtain ⟨remIk, r2, mkGen, _, _, hVer, hRem, hSpqr', hDec, hSt', hBr⟩ := decryptW_ok_branch hdec
+  have hspqr_eq : (pureSpqr (spqrModelOf interpretation)).recv
       g_rw.sess.state.pqRatchetState m.pqRatchet =
-      (Symbolic.Swarm.TRREF.SpqrSemOf.spqrModelOf interpretation).recv g_rw.sess.state.pqRatchetState m.pqRatchet := rfl
-  rw [hspqr_eq, hrecv_spqr] at hSpqr'; simp only [Except.ok.injEq, Prod.mk.injEq] at hSpqr'; obtain ⟨rfl, rfl⟩ := hSpqr'
+      (spqrModelOf interpretation).recv g_rw.sess.state.pqRatchetState m.pqRatchet := rfl
+  rw [hspqr_eq, hrecv_spqr] at hSpqr'
+  simp only [Except.ok.injEq, Prod.mk.injEq] at hSpqr'; obtain ⟨rfl, rfl⟩ := hSpqr'
   cases hBr with
-  | skipped ck' hFind _hLt _hTake _hMac =>
-    obtain ⟨ci', rc', _hci', hrc', hsrk', _hck'⟩ := Proofs.libsignal.RngG.CliPure.R3.findReceiverChainKey_ok_some _ _ _ hFind
-    exact absurd hsrk' (hrc_none rc' (List.mem_of_getElem? hrc'))
-  | existing ck' _ck_adv _ck_next _r_adv hFind _hNotLt _hJump _hAdv _hNext _hSet _hMkGen _hMac =>
-    obtain ⟨ci', rc', _hci', hrc', hsrk', _hck'⟩ := Proofs.libsignal.RngG.CliPure.R3.findReceiverChainKey_ok_some _ _ _ hFind
+  | skipped _ hFind | existing _ _ _ _ hFind =>
+    obtain ⟨_, rc', _, hrc', hsrk', _⟩ := findReceiverChainKey_ok_some _ _ _ hFind
     exact absurd hsrk' (hrc_none rc' (List.mem_of_getElem? hrc'))
   | ratchet ck ck_adv ck_next r1 r_adv hFind hDh hNotLt hJump hAdv hNext hSet hMkGen hMac =>
     exact ⟨role, remIk, ck, ck_adv, ck_next, r1, r_adv, r2, mkGen, st',
       rfl, hVer, hRem, hFind, hDh, hNotLt, hJump, hAdv, hNext, hSet, hMkGen, hMac, hDec, hSt',
       by rw [← hst_enc, hstore]⟩
 
-unseal DY.Bytes in
-private instance (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction (concretizeRandom g) (concretizeAll interpretation S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-
-theorem gamma_randTerm32_at (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) (idx : Nat) :
-    gamma interpretation S g (randTerm idx 32) = g.σ idx 32 := by
-  unfold gamma gamma' randTerm
-  show ((({ timestamp := idx, size := 32 } : DY.Random.Random DY.Bytes).pack).rec (concretizeAll interpretation S g)).bytes = _
-  rw [DY.Bytes.rec_eq (concretizeRandom g) (concretizeAll interpretation S g)]; rfl
-
-unseal DY.Bytes in
-theorem shape_randTerm32_at (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) (idx : Nat) :
-    (gamma' interpretation S g (randTerm idx 32)).shape = randTerm idx 32 := by
-  unfold gamma' randTerm
-  show ((({ timestamp := idx, size := 32 } : DY.Random.Random DY.Bytes).pack).rec (concretizeAll interpretation S g)).shape = _
-  rw [DY.Bytes.rec_eq (concretizeRandom g) (concretizeAll interpretation S g)]; rfl
-
-theorem kemEncap_snd_eq_of_alice_bob (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    {T : ExecTrace} (hreach : T.Reachable DY.Libsignal.Composed.reachability)
-    (hσ32 : ∀ t, AliceSlot T t → (g.σ (t + 1) 32).length = 32)
-    {pA pB pB' pA' : Participant}
-    {ikA ikB spk pqpk ek ct ikB' ikA' spk' pqpk' ek' ct' pk₁ e₁ pk₂ e₂ : DY.Bytes}
-    {opk opk' : Option DY.Bytes}
-    {keys keys' : DY.Libsignal.PQXDH.HandshakeKeys} {jA jB : Nat}
-    (hevA : T.EventLoggedAt (DY.Libsignal.PQXDH.PQXDHEvent.AliceDone pA pB ikA ikB spk pqpk opk ek ct keys) jA)
-    (hevB : T.EventLoggedAt (DY.Libsignal.PQXDH.PQXDHEvent.BobDone pB' pA' ikB' ikA' spk' pqpk' opk' ek' ct' keys') jB)
-    (hct₁ : ct = (DY.PQKem.kemEncap pk₁ e₁).1) (hct₂ : ct' = (DY.PQKem.kemEncap pk₂ e₂).1)
-    (hsh : (gamma' interpretation S g (DY.PQKem.kemEncap pk₁ e₁).2).shape =
-      (gamma' interpretation S g (DY.PQKem.kemEncap pk₂ e₂).2).shape) :
-    (DY.PQKem.kemEncap pk₁ e₁).2 = (DY.PQKem.kemEncap pk₂ e₂).2 := by
-  have hinv := Symbolic.Swarm.COMPOSED.CompInv.spqrInv_of_reachable T hreach
-  obtain ⟨t, sA, rfl, hSlot, _, _, _, hAgree, _⟩ := hinv.aliceDone pA pB ikA ikB spk pqpk opk ek ct keys jA hevA
-  have hct_alice : ct = (DY.PQKem.kemEncap pqpk (randTerm (t + 1) 32)).1 :=
-    congrArg Prod.fst hAgree
-  obtain ⟨rfl, rfl⟩ := Stage1Kyber.kemEncap_fst_inj (hct₁.symm.trans hct_alice)
-  have h32 : (gamma interpretation S g (randTerm (t + 1) 32)).length = 32 := by
-    rw [gamma_randTerm32_at]; exact hσ32 t hSlot
-  obtain ⟨pk₂', e₂', heq₂, _, _, hsh_e₂⟩ :=
-    Stage1Kyber.eq_kemSS_of_shape_eq_kemSS_len32 interpretation S g h32 hsh.symm
-  obtain ⟨rfl, rfl⟩ := Stage1Kyber.kemEncap_snd_inj heq₂
-  rw [shape_randTerm32_at] at hsh_e₂
-  have he₂_eq : e₂ = randTerm (t + 1) 32 :=
-    (Stage1Kyber.shape_eq_randTerm_iff interpretation S g e₂ (by omega)).mp hsh_e₂
-  subst he₂_eq
-  have hctB_ak : (DY.PQKem.kemEncap pk₂ (randTerm (t + 1) 32)).1.AttackerKnows T := by
-    rw [← hct₂]
-    exact (Symbolic.Swarm.CREF.TR.G1.Spine.bobDone_ct_pqpk_attackerKnows_of_reachable hreach hevB).1
-  rcases Symbolic.Swarm.CREF.TR.G1.Spine.kemEncap_fst_attackerKnows_inv hreach hctB_ak with
-    hcoins_ak | ⟨t', a', b', ikA'', ikB'', spk'', pqpk'', opk'', ek'', ct'', keys'', hevA', rfl, hrnd_eq⟩
-  · exact False.elim (Symbolic.Swarm.COMPOSED.CompInv.not_pub_coins_of_spqrInv hinv hSlot
-      (Symbolic.Swarm.COMPOSED.CompInv.pub_of_knows hinv hcoins_ak))
-  · have ht_eq : t + 1 = t' + 1 := (Stage1Kyber.randTerm_inj hrnd_eq).1
-    have ht_eq' : t' + 5 = t + 5 := by omega
-    rw [ht_eq'] at hevA'
-    have hev_eq := Symbolic.Swarm.COMPOSED.CompInv.BundleVerifyHelpers.evAt_unique hevA hevA'
-    injection hev_eq with _ _ _ _ _ hpqpk_eq
-    subst hpqpk_eq; rfl
-
-private theorem kemLeaf_eq_of_alice_bob
-    (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    {T : ExecTrace} (hreach : T.Reachable DY.Libsignal.Composed.reachability)
-    (hσ32 : ∀ t, AliceSlot T t → (g.σ (t + 1) 32).length = 32)
-    {pA pB pB' pA' : Participant}
-    {ikA ikB spk pqpk ek ct ikB' ikA' spk' pqpk' ek' ct' ss₁ ss₂ aA bA cA : DY.Bytes}
-    {opk opk' dA : Option DY.Bytes}
-    {keys keys' : DY.Libsignal.PQXDH.HandshakeKeys} {jA jB : Nat}
-    (hevA : T.EventLoggedAt (DY.Libsignal.PQXDH.PQXDHEvent.AliceDone pA pB ikA ikB spk pqpk opk ek ct keys) jA)
-    (hevB : T.EventLoggedAt (DY.Libsignal.PQXDH.PQXDHEvent.BobDone pB' pA' ikB' ikA' spk' pqpk' opk' ek' ct' keys') jB)
-    (hct₁ : (∃ pk₁ e₁, ct = (DY.PQKem.kemEncap pk₁ e₁).1 ∧ ss₁ = (DY.PQKem.kemEncap pk₁ e₁).2) ∨
-      (∃ sk₁, ss₁ = DY.PQKem.kemRejKey sk₁ ct))
-    (hct₂ : (∃ pk₂ e₂, ct' = (DY.PQKem.kemEncap pk₂ e₂).1 ∧ ss₂ = (DY.PQKem.kemEncap pk₂ e₂).2) ∨
-      (∃ sk₂, ss₂ = DY.PQKem.kemRejKey sk₂ ct'))
-    (hkeysA : keys = DY.Libsignal.PQXDH.pqxdhKdf (pqxdhIkm aA bA cA dA ss₁))
-    (hsh : (gamma' interpretation S g ss₁).shape = (gamma' interpretation S g ss₂).shape) :
-    ss₁ = ss₂ := by
-  have hinv := Symbolic.Swarm.COMPOSED.CompInv.spqrInv_of_reachable T hreach
-  obtain ⟨t, sA, rfl, hSlot, _, _, _, hAgree, _⟩ := hinv.aliceDone pA pB ikA ikB spk pqpk opk ek ct keys jA hevA
-  have hkeys_alice : ∃ (a' b' c' : DY.Bytes) (d' : Option DY.Bytes),
-      keys = DY.Libsignal.PQXDH.pqxdhKdf (pqxdhIkm a' b' c' d' (DY.PQKem.kemEncap pqpk (randTerm (t + 1) 32)).2) := by
-    change (ct, keys) = DY.Libsignal.PQXDH.aliceAgreement sA (randTerm t 32) ikB spk pqpk opk
-      (randTerm (t + 1) 32) at hAgree
-    rcases hk : DY.PQKem.kemEncap pqpk (randTerm (t + 1) 32) with ⟨c₀, s₀⟩
-    unfold DY.Libsignal.PQXDH.aliceAgreement at hAgree
-    rw [hk] at hAgree
-    exact ⟨_, _, _, _, (Prod.mk.inj hAgree).2⟩
-  obtain ⟨a', b', c', d', hkeys_alice⟩ := hkeys_alice
-  have h32 : (gamma interpretation S g (randTerm (t + 1) 32)).length = 32 := by
-    rw [gamma_randTerm32_at]; exact hσ32 t hSlot
-  rcases hct₁ with ⟨pk₁, e₁, hct₁', rfl⟩ | ⟨sk₁, rfl⟩
-  · rcases hct₂ with ⟨pk₂, e₂, hct₂', rfl⟩ | ⟨sk₂, rfl⟩
-    · exact kemEncap_snd_eq_of_alice_bob interpretation S g hreach hσ32 hevA hevB hct₁' hct₂' hsh
-    · exfalso
-      have hct_alice : ct = (DY.PQKem.kemEncap pqpk (randTerm (t + 1) 32)).1 :=
-        congrArg Prod.fst hAgree
-      obtain ⟨rfl, rfl⟩ := Stage1Kyber.kemEncap_fst_inj (hct₁'.symm.trans hct_alice)
-      obtain ⟨pk', e', heq, _⟩ := Stage1Kyber.eq_kemSS_of_shape_eq_kemSS_len32 interpretation S g h32 hsh.symm
-      have hnone := (Stage1Kyber.view?_kemRejKey_disjoint sk₂ ct').2.2.2.2.2.2.2.2.2.1
-      rw [heq, Stage1Kyber.kemEncap_snd_eq_pack, Stage1Kyber.view_kemSS_pack] at hnone
-      cases hnone
-  · exfalso
-    have hikm_eq : _ = _ := (Symbolic.Swarm.CREF.TR.G1.kdfExtract_injective
-      (Symbolic.Swarm.CREF.TR.G1.kdfExtract_injective (congrArg DY.Libsignal.PQXDH.HandshakeKeys.rk
-        (hkeysA.symm.trans hkeys_alice))).1).2
-    have hsh_ikm := congrArg (fun z => (gamma' interpretation S g z).shape) hikm_eq
-    unfold pqxdhIkm at hsh_ikm
-    obtain ⟨_, h1⟩ := shape_concat_inj interpretation S g hsh_ikm
-    obtain ⟨_, h2⟩ := shape_concat_inj interpretation S g h1
-    obtain ⟨_, h3⟩ := shape_concat_inj interpretation S g h2
-    obtain ⟨_, h4⟩ := shape_concat_inj interpretation S g h3
-    have hsh_ss : (gamma' interpretation S g (DY.PQKem.kemRejKey sk₁ ct)).shape =
-        (gamma' interpretation S g (DY.PQKem.kemEncap pqpk (randTerm (t + 1) 32)).2).shape := by
-      revert h4
-      cases dA <;> cases d' <;> intro h4
-      · exact h4
-      · exact False.elim (shape_kemLeaf_ne_concat interpretation S g (.inr ⟨sk₁, ct, rfl⟩) h4)
-      · exact False.elim (shape_kemLeaf_ne_concat interpretation S g (.inl ⟨_, _, rfl⟩) h4.symm)
-      · exact (shape_concat_inj interpretation S g h4).2
-    obtain ⟨pk', e', heq, _⟩ := Stage1Kyber.eq_kemSS_of_shape_eq_kemSS_len32 interpretation S g h32 hsh_ss
-    have hnone := (Stage1Kyber.view?_kemRejKey_disjoint sk₁ ct).2.2.2.2.2.2.2.2.2.1
-    rw [heq, Stage1Kyber.kemEncap_snd_eq_pack, Stage1Kyber.view_kemSS_pack] at hnone
-    cases hnone
-
-theorem ikm_eq_of_peel_at (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    {T : ExecTrace} (hreach : T.Reachable DY.Libsignal.Composed.reachability)
-    (hσ32 : ∀ t, AliceSlot T t → (g.σ (t + 1) 32).length = 32)
-    {u₀ v₀ : DY.Bytes} (hhole : ∀ d₁ d₂ : DY.Bytes, Symbolic.Swarm.CREF.TR.G1.SpineIkm.Peel u₀ v₀ d₁ d₂ → DhHole d₁ →
-      DhHole d₂ →
-      (gamma' interpretation S g d₁).shape = (gamma' interpretation S g d₂).shape → d₁ = d₂) :
-    ∀ (c c' : Bool) (m₁ m₂ : DY.Bytes), Symbolic.Swarm.CREF.TR.G1.SpineIkm.PeelKdf u₀ v₀ m₁ m₂ →
-      Symbolic.Swarm.CREF.TR.G1.Spine.LoggedIkmR T c m₁ →
-      Symbolic.Swarm.CREF.TR.G1.Spine.LoggedIkmR T c' m₂ →
-      (c ^^ c') = true →
-      (gamma' interpretation S g m₁).shape = (gamma' interpretation S g m₂).shape → m₁ = m₂ := by
-  intro c c' m₁ m₂ hP hm₁ hm₂ hp h
-  have hpeel : ∀ {ss₁ a₁ b₁ c₁ : DY.Bytes} {d₁ : Option DY.Bytes}
-      {ss₂ a₂ b₂ c₂ : DY.Bytes} {d₂ : Option DY.Bytes},
-      KemLeaf ss₁ →
-      KemLeaf ss₂ →
-      Symbolic.Swarm.CREF.TR.G1.SpineIkm.PeelKdf u₀ v₀ (pqxdhIkm a₁ b₁ c₁ d₁ ss₁) (pqxdhIkm a₂ b₂ c₂ d₂ ss₂) →
-      DhHole a₁ →
-      DhHole b₁ →
-      DhHole c₁ →
-      (∀ x, d₁ = some x → DhHole x) →
-      DhHole a₂ →
-      DhHole b₂ →
-      DhHole c₂ →
-      (∀ x, d₂ = some x → DhHole x) →
-      ((gamma' interpretation S g ss₁).shape = (gamma' interpretation S g ss₂).shape → ss₁ = ss₂) →
-      (gamma' interpretation S g (pqxdhIkm a₁ b₁ c₁ d₁ ss₁)).shape =
-      (gamma' interpretation S g (pqxdhIkm a₂ b₂ c₂ d₂ ss₂)).shape →
-      pqxdhIkm a₁ b₁ c₁ d₁ ss₁ = pqxdhIkm a₂ b₂ c₂ d₂ ss₂ := by
-    intro ss₁ a₁ b₁ c₁ d₁ ss₂ a₂ b₂ c₂ d₂ hk₁ hk₂ hP' ha₁ hb₁ hc₁ hd₁ ha₂ hb₂ hc₂ hd₂ hleaf hsh
-    unfold pqxdhIkm at hsh
-    obtain ⟨_, h1⟩ := shape_concat_inj interpretation S g hsh
-    obtain ⟨sha, h2⟩ := shape_concat_inj interpretation S g h1
-    obtain ⟨shb, h3⟩ := shape_concat_inj interpretation S g h2
-    obtain ⟨she, h4⟩ := shape_concat_inj interpretation S g h3
-    have ha : a₁ = a₂ := hhole _ _ (.ikmDh1 hP'.peel) ha₁ ha₂ sha
-    have hb : b₁ = b₂ := hhole _ _ (.ikmDh2 hP'.peel) hb₁ hb₂ shb
-    have he : c₁ = c₂ := hhole _ _ (.ikmDh3 hP'.peel) hc₁ hc₂ she
-    subst ha hb he
-    cases d₁ with
-    | none =>
-      cases d₂ with
-      | none => rw [hleaf h4]
-      | some v₂ =>
-        exact False.elim (shape_kemLeaf_ne_concat interpretation S g hk₁ h4)
-    | some v₁ =>
-      cases d₂ with
-      | none =>
-        exact False.elim (shape_kemLeaf_ne_concat interpretation S g hk₂ h4.symm)
-      | some v₂ =>
-        obtain ⟨shd, hss⟩ := shape_concat_inj interpretation S g h4
-        have hd : v₁ = v₂ := hhole _ _ (.ikmDh4 hP'.peel) (hd₁ v₁ rfl) (hd₂ v₂ rfl) shd
-        subst hd
-        rw [hleaf hss]
-  have hk_of : ∀ {ct s : DY.Bytes}, ((∃ pk e, ct = (DY.PQKem.kemEncap pk e).1 ∧ s = (DY.PQKem.kemEncap pk e).2) ∨
-        ∃ sk, s = DY.PQKem.kemRejKey sk ct) →
-      KemLeaf s := by
-    rintro _ _ (⟨pk, e, _, rfl⟩ | ⟨sk, rfl⟩)
-    · exact .inl ⟨pk, e, rfl⟩
-    · exact .inr ⟨sk, _, rfl⟩
-  cases c <;> cases c'
-  · cases hp
-  · obtain ⟨evA, ⟨jA, ⟨evA'⟩, hatA, rfl⟩, hdA⟩ := hm₁
-    obtain ⟨evB, ⟨jB, ⟨evB'⟩, hatB, rfl⟩, hdB⟩ := hm₂
-    cases evA' <;> try exact hdA.elim
-    cases evB' <;> try exact hdB.elim
-    obtain ⟨ss₁, a₁, b₁, c₁, d₁, hct₁, rfl, hkeysA, ha₁, hb₁, hc₁, hd₁⟩ := hdA
-    obtain ⟨ss₂, a₂, b₂, c₂, d₂, hct₂, rfl, _, ha₂, hb₂, hc₂, hd₂⟩ := hdB
-    exact hpeel (hk_of hct₁) (hk_of hct₂) hP ha₁ hb₁ hc₁ hd₁ ha₂ hb₂ hc₂ hd₂
-      (kemLeaf_eq_of_alice_bob interpretation S g hreach hσ32
-        (by rwa [DY.Trace.EventLoggedAt_eq_1])
-        (by rwa [DY.Trace.EventLoggedAt_eq_1]) hct₁ hct₂ hkeysA) h
-  · obtain ⟨evB, ⟨jB, ⟨evB'⟩, hatB, rfl⟩, hdB⟩ := hm₁
-    obtain ⟨evA, ⟨jA, ⟨evA'⟩, hatA, rfl⟩, hdA⟩ := hm₂
-    cases evB' <;> try exact hdB.elim
-    cases evA' <;> try exact hdA.elim
-    obtain ⟨ss₁, a₁, b₁, c₁, d₁, hct₁, rfl, _, ha₁, hb₁, hc₁, hd₁⟩ := hdB
-    obtain ⟨ss₂, a₂, b₂, c₂, d₂, hct₂, rfl, hkeysA, ha₂, hb₂, hc₂, hd₂⟩ := hdA
-    exact hpeel (hk_of hct₁) (hk_of hct₂) hP ha₁ hb₁ hc₁ hd₁ ha₂ hb₂ hc₂ hd₂
-      (fun hss => (kemLeaf_eq_of_alice_bob interpretation S g hreach hσ32
-        (by rwa [DY.Trace.EventLoggedAt_eq_1])
-        (by rwa [DY.Trace.EventLoggedAt_eq_1]) hct₂ hct₁ hkeysA hss.symm).symm) h
-  · cases hp
+theorem gamma_randTerm32_at (interpretation : ExternInterpretation)
+    (S : OpaqueSymbolSemantics) (g : Ghost) (idx : Nat) :
+    gamma interpretation S g (randTerm idx 32) = g.σ idx 32 :=
+  Symbolic.Swarm.CREF.TR.gamma_rand interpretation S g idx 32
 
 theorem honestSkelUniq_of_reachable_compat
-    (interpretation : ExternInterpretation) (r : ProtocolSetup) (S : OpaqueSymbolSemantics) (g : Ghost) (ms : List Move)
-    (hreach : (runTraceMoves r ms).Reachable reachability)
+    (interpretation : ExternInterpretation) (r : ProtocolSetup) (S : OpaqueSymbolSemantics)
+    (g : Ghost) (ms : List Move) (hreach : (runTraceMoves r ms).Reachable reachability)
     (hσ32 : ∀ t, AliceSlot (runTraceMoves r ms) t → (g.σ (t + 1) 32).length = 32)
     {st_s st₀ : TRState} (hst_s : st_s ∈ availableStates r (runTraceMoves r ms))
     (hst₀ : st₀ ∈ availableStates r (runTraceMoves r ms))
     {msg₀ : TRSignalMsg} {mkSeed : DY.Bytes} (hseed : recvSeed st₀ msg₀ = some mkSeed)
-    (hshape : (gamma' interpretation S g (kdfCk st_s.cks).2).shape = (gamma' interpretation S g mkSeed).shape) :
-    (kdfCk st_s.cks).2 = mkSeed :=
-  let hhole := fun d₁ d₂ hP hd₁ (_ : DhHole d₂)
-      (_ : (gamma' interpretation S g d₁).shape = (gamma' interpretation S g d₂).shape) =>
-    Symbolic.Swarm.CREF.TR.G1.Spine.hdh_of_spineRk interpretation S g
-      (Symbolic.Swarm.CREF.TR.G1.Spine.ikAt_spkAt_false (runTraceMoves r ms))
-      (Symbolic.Swarm.CREF.TR.G1.Spine.ekAt_ikAt_false (runTraceMoves r ms))
-      (Symbolic.Swarm.CREF.TR.G1.Spine.ekAt_spkAt_false (runTraceMoves r ms))
-      (Symbolic.Swarm.CREF.TR.G1.Spine.ekAt_opkAt_false (runTraceMoves r ms))
-      (fun _ _ h => Symbolic.Swarm.CREF.TR.G1.Spine.loggedIkmRk_roleHoles h)
-      rfl
-      (Symbolic.Swarm.CREF.TR.G1.Spine.spineRk_send_runTrace hst_s)
-      (Symbolic.Swarm.CREF.TR.G1.Spine.spineRk_recvSeed_runTrace hst₀ hseed)
-      hshape d₁ d₂ hP hd₁
-  Symbolic.Swarm.CREF.TR.G1.Spine.seed_eq_of_shape_eq_peel interpretation r S g ms hst_s hst₀ hseed
-    hhole (ikm_eq_of_peel_at interpretation S g hreach hσ32 hhole) hshape
+    (hshape : (gamma' interpretation S g (kdfCk st_s.cks).2).shape =
+      (gamma' interpretation S g mkSeed).shape) :
+    (kdfCk st_s.cks).2 = mkSeed := by
+  have hKem32 : Symbolic.Swarm.CREF.TR.G1.Spine.AliceKemLen32 interpretation S g
+      (runTraceMoves r ms) := by
+    intro t a b ikA ikB spk pqpk opk ek ct keys hev
+    have hinv := Symbolic.Swarm.COMPOSED.CompInv.spqrInv_of_reachable _ hreach
+    obtain ⟨t', _, htEq, hSlot, _⟩ := hinv.aliceDone a b ikA ikB spk pqpk opk ek ct keys (t + 5) hev
+    have ht : t' = t := by omega
+    rw [ht] at hSlot; rw [gamma_randTerm32_at]; exact hσ32 t hSlot
+  exact Symbolic.Swarm.CREF.TR.G1.SkelLocal.seed_eq_of_holes interpretation r S g ms
+    hst_s hst₀ hseed
+    (fun d₁ d₂ hP hd₁ _ _ =>
+      Symbolic.Swarm.CREF.TR.G1.Spine.hdh_of_spineRk interpretation S g
+        (Symbolic.Swarm.CREF.TR.G1.Spine.ikAt_spkAt_false _)
+        (Symbolic.Swarm.CREF.TR.G1.Spine.ekAt_ikAt_false _)
+        (Symbolic.Swarm.CREF.TR.G1.Spine.ekAt_spkAt_false _)
+        (Symbolic.Swarm.CREF.TR.G1.Spine.ekAt_opkAt_false _)
+        (fun _ _ h => Symbolic.Swarm.CREF.TR.G1.Spine.loggedIkmRk_roleHoles h)
+        rfl (Symbolic.Swarm.CREF.TR.G1.Spine.spineRk_send_runTrace hst_s)
+        (Symbolic.Swarm.CREF.TR.G1.Spine.spineRk_recvSeed_runTrace hst₀ hseed)
+        hshape d₁ d₂ hP hd₁)
+    (Symbolic.Swarm.CREF.TR.G1.Spine.kemCanonPeel_of_aliceKemLen32 interpretation S g
+      hreach hKem32 _ _)
+    hshape
 
 section AliceCoinsLen32
-
 open Symbolic.Swarm.CREF.XplSteps
 
 @[expose] def NoAliceDoneFrom (n : Nat) (t : ExecTrace) : Prop :=
   ∀ i ev, n ≤ i → t.getEventAt PQXDHEvent i = some ev → isAliceDone ev = false
 
-@[expose] def NoAliceDone {α : Type} (x : Traceful α) : Prop := ∀ tr, NoAliceDoneFrom tr.length (x.run tr).2.val
+@[expose] def NoAliceDone {α : Type} (x : Traceful α) : Prop :=
+  ∀ tr, NoAliceDoneFrom tr.length (x.run tr).2.val
 
 theorem noAliceDone_of_quiet {α : Type} {x : Traceful α} (hx : XQuiet x) : NoAliceDone x := by
   intro tr i ev hi hev
   have hnone := (hx tr i hi).2.1
-  simp only [DY.Trace.getEventAt_eq_1] at hev
-  rw [hnone] at hev; cases hev
-
-theorem noAliceDoneFrom_trans {n : Nat} {t t' : ExecTrace} (hle : t ≤ t')
-    (h1 : NoAliceDoneFrom n t) (h2 : NoAliceDoneFrom t.length t') : NoAliceDoneFrom n t' := by
-  intro i ev hi hev
-  by_cases hlt : i < t.length
-  · refine h1 i ev hi ?_
-    simp only [DY.Trace.getEventAt_eq_1] at hev ⊢
-    rwa [← xat?_le_eq hle hlt]
-  · exact h2 i ev (by omega) hev
+  simp only [DY.Trace.getEventAt_eq_1] at hev; rw [hnone] at hev; cases hev
 
 theorem noAliceDone_bind {α β : Type} {x : Traceful α} {f : α → Traceful β}
     (hx : NoAliceDone x) (hf : ∀ a, NoAliceDone (f a)) : NoAliceDone (x >>= f) := by
-  intro tr
-  rw [xrun_bind_snd]
-  split
-  · exact noAliceDoneFrom_trans (xrun_le _ _) (hx tr) (hf _ _)
+  intro tr; rw [xrun_bind_snd]; split
+  · intro i ev hi hev
+    by_cases hlt : i < (x.run tr).2.val.length
+    · refine hx tr i ev hi ?_
+      simp only [DY.Trace.getEventAt_eq_1] at hev ⊢
+      rwa [← xat?_le_eq (xrun_le _ _) hlt]
+    · exact hf _ _ i ev (by omega) hev
   · exact hx tr
 
 theorem noAliceDone_append {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e : E)
@@ -530,8 +312,6 @@ theorem noAliceDone_append {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e
       isAliceDone x.ev = false) :
     NoAliceDoneFrom tr.length (tr.append e) := by
   intro i ev hi hev
-  have hlt : tr.length < (tr.append e).length := by
-    simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega
   rcases Nat.lt_or_ge tr.length i with hgt | hle
   · have hn := (xnone_of_ge (t := tr.append e) (i := i)
       (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega)).2.1
@@ -550,53 +330,43 @@ theorem NoAliceDoneFrom.elim {n : Nat} {t : ExecTrace} (h : NoAliceDoneFrom n t)
 attribute [irreducible] NoAliceDoneFrom
 
 theorem noAliceDone_logEvent_pq (ev : PQXDHEvent) (h : isAliceDone ev = false) :
-    NoAliceDone (DY.ProtocolEvent.logEvent ev : Traceful Unit) := by
-  intro tr
+    NoAliceDone (DY.ProtocolEvent.logEvent ev : Traceful Unit) := fun tr => by
   simp only [logEvent_eq_1, DY.appendEntry_eq_1, DY.Traceful.mk_eq_1, DY.Traceful.run_eq_1]
   refine noAliceDone_append tr (⟨ev⟩ : DY.ProtocolEvent.ExecEntryT PQXDHEvent) fun x hx => ?_
   rw [DY.Trace.at?_append] at hx; injection hx with hx'; cases hx'; exact h
 
-theorem noAliceDone_logEvent_tr (ev : TREvent) : NoAliceDone (DY.ProtocolEvent.logEvent ev : Traceful Unit) := by
-  intro tr
-  simp only [logEvent_eq_1, DY.appendEntry_eq_1, DY.Traceful.mk_eq_1, DY.Traceful.run_eq_1]
-  refine noAliceDone_append tr (⟨ev⟩ : DY.ProtocolEvent.ExecEntryT TREvent) fun x hx => ?_
-  have hlt : tr.length < (tr.append (⟨ev⟩ : DY.ProtocolEvent.ExecEntryT TREvent)).length := by
-    simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega
-  simp only [DY.Trace.at?, hlt, ↓reduceDIte, xtrace_append_at_length] at hx; cases hx
+private theorem noAliceDone_append_nonPQ {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e : E)
+    (hnone : (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) :
+      Option (DY.ProtocolEvent.ExecEntryT PQXDHEvent)) = none := by rfl) :
+    NoAliceDoneFrom tr.length (tr.append e) :=
+  noAliceDone_append tr e fun _ hx => by
+    have hlt : tr.length < (tr.append e).length := by
+      simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega
+    simp only [DY.Trace.at?, hlt, ↓reduceDIte, xtrace_append_at_length, hnone] at hx; cases hx
 
-theorem noAliceDone_logEvent_c (ev : ComposedEvent) : NoAliceDone (DY.ProtocolEvent.logEvent ev : Traceful Unit) := by
-  intro tr
+theorem noAliceDone_logEvent_tr (ev : TREvent) :
+    NoAliceDone (DY.ProtocolEvent.logEvent ev : Traceful Unit) := fun tr => by
   simp only [logEvent_eq_1, DY.appendEntry_eq_1, DY.Traceful.mk_eq_1, DY.Traceful.run_eq_1]
-  refine noAliceDone_append tr (⟨ev⟩ : DY.ProtocolEvent.ExecEntryT ComposedEvent) fun x hx => ?_
-  have hlt : tr.length < (tr.append (⟨ev⟩ : DY.ProtocolEvent.ExecEntryT ComposedEvent)).length := by
-    simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega
-  simp only [DY.Trace.at?, hlt, ↓reduceDIte, xtrace_append_at_length] at hx; cases hx
+  exact noAliceDone_append_nonPQ tr (⟨ev⟩ : DY.ProtocolEvent.ExecEntryT TREvent)
+
+theorem noAliceDone_logEvent_c (ev : ComposedEvent) :
+    NoAliceDone (DY.ProtocolEvent.logEvent ev : Traceful Unit) := fun tr => by
+  simp only [logEvent_eq_1, DY.appendEntry_eq_1, DY.Traceful.mk_eq_1, DY.Traceful.run_eq_1]
+  exact noAliceDone_append_nonPQ tr (⟨ev⟩ : DY.ProtocolEvent.ExecEntryT ComposedEvent)
 
 theorem noAliceDone_storeTR (p : Participant) (st : TRState) :
-    NoAliceDone (DY.PersistentLocalState.storeLocalState p st) := by
-  unfold NoAliceDone; intro tr
-  simp only [DY.PersistentLocalState.storeLocalState_eq_1, DY.PersistentGlobalState.storeGlobalState_eq_1,
-    DY.appendEntry_eq_1,
-    DY.Traceful.run_mk]
-  refine noAliceDone_append tr (⟨⟨p, st⟩⟩ : DY.PersistentGlobalState.State.ExecEntryT
-      (LocalState TRState)) fun x hx => ?_
-  have hlt : tr.length < (tr.append (⟨⟨p, st⟩⟩ : DY.PersistentGlobalState.State.ExecEntryT
-      (LocalState TRState))).length := by
-    simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega
-  simp only [DY.Trace.at?, hlt, ↓reduceDIte, xtrace_append_at_length] at hx; cases hx
+    NoAliceDone (DY.PersistentLocalState.storeLocalState p st) := fun tr => by
+  simp only [DY.PersistentLocalState.storeLocalState_eq_1,
+    DY.PersistentGlobalState.storeGlobalState_eq_1, DY.appendEntry_eq_1, DY.Traceful.run_mk]
+  exact noAliceDone_append_nonPQ tr
+    (⟨⟨p, st⟩⟩ : DY.PersistentGlobalState.State.ExecEntryT (LocalState TRState))
 
 theorem noAliceDone_storePQ (p : Participant) (st : PQXDHState) :
-    NoAliceDone (DY.PersistentLocalState.storeLocalState p st) := by
-  unfold NoAliceDone; intro tr
-  simp only [DY.PersistentLocalState.storeLocalState_eq_1, DY.PersistentGlobalState.storeGlobalState_eq_1,
-    DY.appendEntry_eq_1,
-    DY.Traceful.run_mk]
-  refine noAliceDone_append tr (⟨⟨p, st⟩⟩ : DY.PersistentGlobalState.State.ExecEntryT
-      (LocalState PQXDHState)) fun x hx => ?_
-  have hlt : tr.length < (tr.append (⟨⟨p, st⟩⟩ : DY.PersistentGlobalState.State.ExecEntryT
-      (LocalState PQXDHState))).length := by
-    simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega
-  simp only [DY.Trace.at?, hlt, ↓reduceDIte, xtrace_append_at_length] at hx; cases hx
+    NoAliceDone (DY.PersistentLocalState.storeLocalState p st) := fun tr => by
+  simp only [DY.PersistentLocalState.storeLocalState_eq_1,
+    DY.PersistentGlobalState.storeGlobalState_eq_1, DY.appendEntry_eq_1, DY.Traceful.run_mk]
+  exact noAliceDone_append_nonPQ tr
+    (⟨⟨p, st⟩⟩ : DY.PersistentGlobalState.State.ExecEntryT (LocalState PQXDHState))
 
 end AliceCoinsLen32
 end Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepAtPure

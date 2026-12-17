@@ -9,53 +9,17 @@ limitations under the License.
 
 module
 
-public import Computational.Proofs.WordRAM.Session.RedFSAuthPkg  -- proof-setup: allow-public-import RedFSAuthCoreCert and SrcROutOK appear in exported signatures
+public import Computational.Proofs.WordRAM.Session.RedFSAuthPkg  -- proof-setup: allow-public-import RedFSAuthCoreCert, isWireOnly, and SrcROutOK appear in exported signatures
 public import Computational.Proofs.WordRAM.Session.RouterSubstExt  -- proof-setup: allow-public-import SubstSrcOK and fsMultiSampMacro_subst_sessOK appear in exported statements
 import Computational.Proofs.WordRAM.Session.Fig8AstOps
 import Computational.Proofs.WordRAM.Session.Fig8ExtCode
-import Computational.Proofs.WordRAM.Session.Fig8SimHCost
-import Computational.Proofs.WordRAM.Session.OuterDFSimHooks
-import Computational.Proofs.WordRAM.Session.AtomicT1
 
 /-!
 # `#47 redFSAuth` Body Discharges (`Session/RedFSAuthBody`, C7B-FS)
 
-**Not trusted.** Layers directly on top of **`RedFSAuthPkg`** (`201b4864e9`) and dual-approved
-KIT SR-10 cp1 **`RouterSubstExt`** (`5671f339c2`) to discharge the non-query/pure parts of
-`redFSAuthMultiBucketProg`:
-
-* **§1 `sessDynKit` dynamic weight lemmas & concrete `bSplit` bound**:
-  * `sessDynKit_wf_pure_le`: explicit bound `Wd.f (.inl (.inl (.inl (.inl p)))) x ≤ 1377 * (p.cost + p.ioW x)`
-  * `exprWork_idKeyLitExpr_le`: closed constant bound (`≤ 2 ^ 19`) for `idKeyLitExpr` under `sessDynKit.W.f`
-  * **`exprWork_fig8SplitIn_le`**: discharges **`bSplit ≤ 2 ^ 20`** (`≤ fig8XI ℓ q` for all `ℓ, q`!)
-  * `sessDynKit_ws_eq_6` / `sessDynKit_wq_eq`: direct weights for sampler/query sites.
-* **§2 Generic op-free expression lift (`noOpExpr`)**:
-  * `noOpExpr : Expr O Γ t → Bool` (all non-`.op` constructors: arithmetic, pairs, sums, options,
-    `letE`, `ite`, `foldrB`, `anyB`, `findB`, `mapB`, `tconst`, `tget`, `tset`).
-  * Unconditionally proves **`noOpExpr_liftQFree`**, **`noOpExpr_exprWork_zero`**,
-    **`noOpExpr_renameM`**, **`noOpExpr_substExpr`**, **`noOpExpr_compilePureAuxExpr`**, and
-    **`exprFitsW_substExpr`** (preserving `exprFitsW` through arbitrary `substExpr` maps!).
-* **§3 Complete `redFSAuthMultiBucketProg.finish` discharge (`bFinish = 0 ≤ fig8XF`!)**:
-  * `redFSAuth_finish_substOK`: discharges `Comp.wkTop3 (compilePureAuxComp M R.finish)` at
-    **ZERO dynamic work (`0`!)** for **both** `la = true` and `la = false`, requiring ONLY
-    `Fits w (q + 1)` and `∀ l, tL = some l → Fits w (l + 3)` (guaranteed automatically from
-    `RAMWidthOK` and `tL ∈ admissibleLastLeakGuesses 3 (qep' + 1)` with `qep' ≤ q + 5`!).
-* **§4 Closed pure body helpers (`rangeListBucketC`, `fsMultiBucketAuthCommitC`, samplers)**:
-  * `rangeListBucketC_substSrcOK` (`0` extra work, `iter L` returning `[L - 1, ..., 0]`).
-  * `fsMultiBucketAuthCommitC_substSrcOK` (`0` extra work).
-  * `fsMultiSamp_kr_kc_sessOK`: `fsMultiSampMacro_subst_sessOK` sampler certificates at
-    `Wd.s = 6` (`bv256` & `bool`).
-* **§5 Complete `redFSAuthMultiBucketProg.handle` `.ch` arm & 5-arm split**:
-  * Peels `(es0, winEp0, q0) ← return (st.1, st.2, qArg)` and all 4 nested `caseSum q0`
-    dispatches inside `SubstOK` with **`0` overhead**.
-  * **Discharges the `.ch` arm (`tq = .inl (.inl (.inl (.inr _)))`) outright at `0` work**
-    (returns `.inl (.inl (.inl (.inr none)))`, preserves `Reach`, `srcROutOK_ch_none`).
-  * Splits the remaining 4 live arms (`tr`, `dl`, `ij`, `cr`) cleanly into `RedFSAuthLiveCert`.
-* **§6 `RedFSAuthLiveCert → RedFSAuthCoreCert → SessAdvUnliftSimHoles`**:
-  * Tighter residual obligation leaving ONLY `init` + the 4 live `handle` arms (`tr`/`dl`/`ij`/`cr`),
-    parametric in `xI`, `xS`, `xF`, and KIT's `routerQueryMacro_sessOK` cert.
-* **§7 Concrete Regime A (`w = 64, n = 2 ^ 20`) & Regime B (`w = 192, n = 2 ^ 130`) satisfiability
-  witnesses**.
+**Not trusted.** Discharges `sessDynKit` dynamic weights (`bSplit ≤ 2 ^ 20`), `noOpExpr` and
+`exprFitsW_substExpr` structural lemmas, `redFSAuth_finish_substOK` (`0 ≤ fig8XF`),
+`rangeListBucketC_substOK` (`0` work), `.ch` arm discharge (`0 ≤ xS`), and `RedFSAuth4ArmCert`.
 -/
 
 public section
@@ -64,22 +28,22 @@ set_option autoImplicit false
 
 open OracleComp OracleSpec
 open CryptoGames (Party)
-open CryptoGames.CKA (CKASamp DHFun)
+open CryptoGames.CKA (DHFun)
 open CryptoGames.LibsignalSession (Crypto IdentityKey PublicKey maxForwardJumps)
 open CryptoGames.PRFPRNG (FSHdrTag)
 open CryptoGames.SM (admissibleLastLeakGuesses)
 open CryptoGames.SM.Construction (healEpoch)
-open CryptoVerification.E2E (Bytes idsOf v1SessionRedsHaltedClamped)
-open CryptoVerification.E2E.RAM (Fig8G FsG gameOf sessionRAMTimeMax)
+open CryptoVerification.E2E (Bytes idsOf)
+open CryptoVerification.E2E.RAM (Fig8G FsG)
 open CryptoVerification.LibsignalSpqrV1 (MlKem)
-open MainSecurity (BitCodec Fits LawfulBitCodec RAMMacros RAMWidthOK RAMWordWindow)
-open ReductionDsl (Comp CostedReduction Env Expr Iface IdKey Ty Var atomicFig8Ops
-  atomicSessionOps atomicSig fig8SmCodec fsaeadHeaderIface)
+open MainSecurity (BitCodec Fits LawfulBitCodec RAMMacros RAMWordWindow)
+open ReductionDsl (Comp Env Expr IdKey Iface Ty Var atomicFig8Ops atomicSessionOps atomicSig
+  fig8SmCodec fsaeadHeaderIface)
 
 namespace Computational.Proofs.WordRAM.Session.RedFSAuthBody
 
-open Computational.Proofs.CryptoGames.SM.Theorem8.BucketPRNGAuthDefs (fsMultiBucketAuthCommitC
-  rangeListBucketC redFSAuthMultiBucketProg)
+open Computational.Proofs.CryptoGames.SM.Theorem8.BucketPRNGAuthDefs (rangeListBucketC
+  redFSAuthMultiBucketProg)
 open Computational.Proofs.ReductionDsl.CostAlg.Work (exprWork)
 open Computational.Proofs.ReductionDsl.Fig8Atomic (idKeyLitExpr)
 open Computational.Proofs.ReductionDsl.MacroLift (mapTy)
@@ -93,53 +57,46 @@ open Computational.Proofs.SessionCostedFig8.BundlesMultiFsBase (envFst2 envId1 e
 open Computational.Proofs.WordRAM.Compile.DynSites (SiteD)
 open Computational.Proofs.WordRAM.Compile.ExtAssembleC (QueryCode)
 open Computational.Proofs.WordRAM.Compile.GsuppFiniteA (GsuppFiniteAll)
-open Computational.Proofs.WordRAM.Compile.Interface (AnsPred EnvFitsW ValFitsW exprFitsW)
+open Computational.Proofs.WordRAM.Compile.Interface (AnsPred ValFitsW exprFitsW)
 open Computational.Proofs.WordRAM.Compile.ReSamp (reSampI)
 open Computational.Proofs.WordRAM.Native.PqLay (aEnc)
 open Computational.Proofs.WordRAM.Session.Fig8AstOps (sessDynKit)
 open Computational.Proofs.WordRAM.Session.Fig8Compile (sessBaseIface sessReSampFn withAtomicSmp)
-open Computational.Proofs.WordRAM.Session.Fig8LiftCostsClamped (SessAdvUnliftSimHoles)
 open Computational.Proofs.WordRAM.Session.Fig8LiftReSOK (LExprOK LiftQFree liftReX)
-open Computational.Proofs.WordRAM.Session.Fig8LiftSOK (SessOK envHd envHd_cons envTl envTl_cons)
-open Computational.Proofs.WordRAM.Session.Fig8RedParamsInst (fig8PhaseCostCap fig8RedParamsInst
-  fig8XF fig8XI fig8XS fsQC)
+open Computational.Proofs.WordRAM.Session.Fig8LiftSOK (envHd envHd_cons envTl envTl_cons)
+open Computational.Proofs.WordRAM.Session.Fig8RedParamsInst (fsQC)
 open Computational.Proofs.WordRAM.Session.Fig8SimAssembler (fig8QinOf)
 open Computational.Proofs.WordRAM.Session.Fig8SimCertOfPkg (fsCertAns)
-open Computational.Proofs.WordRAM.Session.Fig8WireBij (fsaeadHeaderWireBij)
-open Computational.Proofs.WordRAM.Session.LiftReC (liftReC)
 open Computational.Proofs.WordRAM.Session.LinkInst (pos_of_ramWordWindow)
-open Computational.Proofs.WordRAM.Session.LinkSlices (sessionClassesAbs sharedWF_fs)
 open Computational.Proofs.WordRAM.Session.RedFSAuthAdapters (fsCertAns_gsuppFiniteAll)
 open Computational.Proofs.WordRAM.Session.RedFSAuthPkg (FsMultiCkaRed RedFSAuthCoreCert
- exprWork_fig8SplitIn srcROutOK_ch_none)
+  exprWork_fig8SplitIn srcROutOK_ch_none)
 open Computational.Proofs.WordRAM.Session.RedFSAuthPosts (SrcROutOK)
 open Computational.Proofs.WordRAM.Session.RouterSessOK (SubstOK)
-open Computational.Proofs.WordRAM.Session.RouterSubstExt (SubstSrcOK)
 
-/-! ## §1. `sessDynKit` dynamic weights & concrete `fig8SplitIn` work bound (`bSplit ≤ 2 ^ 20`) -/
+export RedFSAuthPkg (isWireOnly isWireOnly_renameM isWireOnly_substExpr exprFitsW_of_isWireOnly)
+export RedFSAuthPkg (isWireOnly_envFst2 isWireOnly_liftEnvFst isWireOnly_liftEnv1
+  lExprOK_substPair_wire)
+
+/-! ## §1. `sessDynKit` Dynamic Weights & `fig8SplitIn` Work Bound (`bSplit ≤ 2 ^ 20`) -/
 
 section DynWeights
 
 variable {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-  {ιW : Type} {W : OracleSpec ιW}
-  {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
+  {ιW : Type} {W : OracleSpec ιW} {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
   {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
   {I : Iface (atomicSig ℓ Pt) (unifSpec + W)}
 
-/-- Direct per-op weight of `(sessDynKit ...).W.f` on pure `AtomicPureOp` ops. -/
+local notation "SBaseI" => sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I
+local notation "SReI(" h ")" => reSampI SBaseI (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w h)
+
 theorem sessDynKit_wf_pure_le (hw64 : 64 ≤ w) (hw192 : w ≤ 192)
-    {Ans : AnsPred (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
-      (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w (by omega)))}
-    (hfin : GsuppFiniteAll (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
-      (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w (by omega))) Ans)
-    (qc : QueryCode (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I))
-    (p : ReductionDsl.AtomicPureOp)
+    {Ans : AnsPred (SReI(by omega))} (hfin : GsuppFiniteAll (SReI(by omega)) Ans)
+    (qc : QueryCode SBaseI) (p : ReductionDsl.AtomicPureOp)
     (x : ((atomicFig8Ops ℓ Pt C Dh encPt encT lam).dom (.inl (.inl p))).denote) :
     (sessDynKit hw64 hw192 RAMMacros.none hfin qc).W.f (.inl (.inl (.inl (.inl p)))) x ≤
-      1377 * ((atomicSessionOps ℓ Pt C K Dh encPt encT decT lam).cost
-        (.inl (.inl (.inl (.inl p)))) +
-        (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam).ioW
-          (.inl (.inl (.inl (.inl p)))) x) := by
+      1377 * ((atomicSessionOps ℓ Pt C K Dh encPt encT decT lam).cost (.inl (.inl (.inl (.inl p)))) +
+        (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam).ioW (.inl (.inl (.inl (.inl p)))) x) := by
   have hio := Computational.Proofs.WordRAM.Session.Fig8AstOps.sessPureOpSz_le_ioW
     (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
     (decT := decT) (lam := lam) hw64 (.inl (.inl (.inl (.inl p)))) x
@@ -148,27 +105,14 @@ theorem sessDynKit_wf_pure_le (hw64 : 64 ≤ w) (hw192 : w ≤ 192)
         (.inl (.inl (.inl (.inl p)))) x) ≤ _
   omega
 
-/-- Constant sampler dynamic weight of `sessDynKit.W.s` (`= 6`). -/
 theorem sessDynKit_ws_eq_6 (hw64 : 64 ≤ w) (hw192 : w ≤ 192)
-    {Ans : AnsPred (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
-      (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w (by omega)))}
-    (hfin : GsuppFiniteAll (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
-      (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w (by omega))) Ans)
-    (qc : QueryCode (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I))
-    (s' : (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
-      (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w (by omega))).smp.Samp)
-    (x : _) :
-    (sessDynKit hw64 hw192 RAMMacros.none hfin qc).W.s s' x = 6 :=
-  rfl
+    {Ans : AnsPred (SReI(by omega))} (hfin : GsuppFiniteAll (SReI(by omega)) Ans)
+    (qc : QueryCode SBaseI) (s' : (SReI(by omega)).smp.Samp) (x : _) :
+    (sessDynKit hw64 hw192 RAMMacros.none hfin qc).W.s s' x = 6 := rfl
 
-/-- Closed constant work bound on **`idKeyLitExpr`** under `(sessDynKit ...).W.f` (`≤ 2 ^ 19`). -/
 theorem exprWork_idKeyLitExpr_le (hw64 : 64 ≤ w) (hw192 : w ≤ 192)
-    {Ans : AnsPred (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
-      (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w (by omega)))}
-    (hfin : GsuppFiniteAll (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
-      (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w (by omega))) Ans)
-    (qc : QueryCode (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I))
-    {Γ : List (Ty (atomicSig ℓ Pt))} (ik : IdentityKey) (ρ : Env Γ) :
+    {Ans : AnsPred (SReI(by omega))} (hfin : GsuppFiniteAll (SReI(by omega)) Ans)
+    (qc : QueryCode SBaseI) {Γ : List (Ty (atomicSig ℓ Pt))} (ik : IdentityKey) (ρ : Env Γ) :
     exprWork (fun o x => (sessDynKit hw64 hw192 RAMMacros.none hfin qc).W.f (.inl (.inl o)) x)
       (idKeyLitExpr ℓ Pt C Dh encPt encT lam (Γ := Γ) ik) ρ ≤ 2 ^ 19 := by
   have hpbLen : (CryptoVerification.E2E.vecU8 ik.publicKey.bytes).length = 32 := by
@@ -183,31 +127,16 @@ theorem exprWork_idKeyLitExpr_le (hw64 : 64 ≤ w) (hw192 : w ≤ 192)
     ReductionDsl.Ty.io, atomicSig, ReductionDsl.AtomicSort.io, Sum.elim, hpbLen,
     PNat.val_ofNat] at h1 h2
   have h1' : (sessDynKit hw64 hw192 RAMMacros.none hfin qc).W.f
-      (.inl (.inl (.inl (.inl (.pbytesLit 32 (CryptoVerification.E2E.vecU8 ik.publicKey.bytes))))))
-      () ≤ 1377 * 70 := h1.trans (by norm_num)
+      (.inl (.inl (.inl (.inl (.pbytesLit 32 (CryptoVerification.E2E.vecU8 ik.publicKey.bytes)))))) () ≤
+      1377 * 70 := h1.trans (by norm_num)
   have h2' : (sessDynKit hw64 hw192 RAMMacros.none hfin qc).W.f
-      (.inl (.inl (.inl (.inl .idKeyOfPbytes))))
-      (CryptoVerification.E2E.vecU8 ik.publicKey.bytes) ≤ 1377 * 40 := h2.trans (by norm_num)
-  have hsum : 0 + 1377 * 70 + 1377 * 40 ≤ 2 ^ 19 := by norm_num
-  have hgoal :
-      0 + (sessDynKit hw64 hw192 RAMMacros.none hfin qc).W.f
-          (.inl (.inl (.inl (.inl (.pbytesLit 32
-            (CryptoVerification.E2E.vecU8 ik.publicKey.bytes)))))) () +
-        (sessDynKit hw64 hw192 RAMMacros.none hfin qc).W.f
-          (.inl (.inl (.inl (.inl .idKeyOfPbytes))))
-          (CryptoVerification.E2E.vecU8 ik.publicKey.bytes) ≤ 2 ^ 19 := by
-    exact (Nat.add_le_add (Nat.add_le_add_left h1' 0) h2').trans hsum
-  exact hgoal
+      (.inl (.inl (.inl (.inl .idKeyOfPbytes)))) (CryptoVerification.E2E.vecU8 ik.publicKey.bytes) ≤
+      1377 * 40 := h2.trans (by norm_num)
+  exact (Nat.add_le_add (Nat.add_le_add_left h1' 0) h2').trans (by norm_num)
 
-/-- **Discharged closed constant bound on `fig8SplitIn`**: under `(sessDynKit ...).W.f`,
-`exprWork … (fig8SplitIn …) ρ ≤ 2 ^ 20` (**≪ `fig8XI ℓ q`** for every `ℓ, q`!). -/
 theorem exprWork_fig8SplitIn_le (hw64 : 64 ≤ w) (hw192 : w ≤ 192)
-    {Ans : AnsPred (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
-      (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w (by omega)))}
-    (hfin : GsuppFiniteAll (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
-      (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w (by omega))) Ans)
-    (qc : QueryCode (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I))
-    (idOf : Party → IdentityKey) (ρ : Env [.unit]) :
+    {Ans : AnsPred (SReI(by omega))} (hfin : GsuppFiniteAll (SReI(by omega)) Ans)
+    (qc : QueryCode SBaseI) (idOf : Party → IdentityKey) (ρ : Env [.unit]) :
     exprWork (fun o x => (sessDynKit hw64 hw192 RAMMacros.none hfin qc).W.f (.inl (.inl o)) x)
       (fig8SplitIn ℓ Pt C Dh encPt encT idOf lam) ρ ≤ 2 ^ 20 := by
   rw [exprWork_fig8SplitIn]
@@ -217,14 +146,11 @@ theorem exprWork_fig8SplitIn_le (hw64 : 64 ≤ w) (hw192 : w ≤ 192)
 
 end DynWeights
 
-/-! ## §2. Generic op-free expression lift (`noOpExpr`) & `exprFitsW_substExpr` -/
+/-! ## §2. Op-Free Expressions (`noOpExpr`) & `exprFitsW_substExpr` -/
 
 section NoOpExpr
 
-/-- Syntactic test: `e` contains **zero** `.op` nodes anywhere inside it (allows arithmetic, pairs,
-sums, options, booleans, lists, bounded loops `findB`/`anyB`/`mapB`/`foldrB`, and tables
-`tconst`/`tget`/`tset`). Every `noOpExpr` is unconditionally `LiftQFree` and incurs **0** operator
-work (`exprWork = 0`). -/
+/-- Syntactic test: `e` contains zero `.op` nodes anywhere inside it. -/
 @[expose] def noOpExpr {S : ReductionDsl.Sig} {O : ReductionDsl.Ops S} :
     {Γ : List (Ty S)} → {t : Ty S} → Expr O Γ t → Bool
   | _, _, .var _ | _, _, .unit | _, _, .bool _ | _, _, .nat _ | _, _, .none | _, _, .nil => true
@@ -240,28 +166,40 @@ work (`exprWork = 0`). -/
   | _, _, .foldrB _ a b c | _, _, .tset a b c => noOpExpr a && noOpExpr b && noOpExpr c
 
 theorem noOpExpr_renameM {S : ReductionDsl.Sig} {O : ReductionDsl.Ops S}
-    {Γ Δ : List (Ty S)} (ren : ∀ ⦃u⦄, Var Γ u → Var Δ u)
-    {t : Ty S} (e : Expr O Γ t) :
+    {Γ Δ : List (Ty S)} (ren : ∀ ⦃u⦄, Var Γ u → Var Δ u) {t : Ty S} (e : Expr O Γ t) :
     noOpExpr (e.renameM ren) = noOpExpr e := by
   induction e generalizing Δ with
   | var _ | unit | bool _ | nat _ | none | nil | op _ _ => rfl
   | mulK _ _ ih | divK _ _ ih | modK _ _ ih | not _ ih | fst _ ih | snd _ ih
-  | inl _ ih | inr _ ih | some _ ih | len _ ih | tconst _ ih =>
-    exact ih ren
+  | inl _ ih | inr _ ih | some _ ih | len _ ih | tconst _ ih => exact ih ren
   | add _ _ iha ihb | sub _ _ iha ihb | lt _ _ iha ihb | eqN _ _ iha ihb
   | and _ _ iha ihb | pair _ _ iha ihb | cons _ _ iha ihb | take _ _ iha ihb
-  | appendL _ _ _ iha ihb | tget _ _ iha ihb =>
-    simp [Expr.renameM, noOpExpr, iha ren, ihb ren]
+  | appendL _ _ _ iha ihb | tget _ _ iha ihb => simp only [Expr.renameM, noOpExpr, iha ren, ihb ren]
   | letE _ _ iha ihb | findB _ _ _ iha ihb | anyB _ _ _ iha ihb | mapB _ _ _ iha ihb =>
-    simp [Expr.renameM, noOpExpr, iha ren, ihb _]
+    simp only [Expr.renameM, noOpExpr, iha ren, ihb _]
   | ite _ _ _ iha ihb ihc | tset _ _ _ iha ihb ihc =>
-    simp [Expr.renameM, noOpExpr, iha ren, ihb ren, ihc ren]
-  | caseOpt _ _ _ iha ihb ihc =>
-    simp [Expr.renameM, noOpExpr, iha ren, ihb ren, ihc _]
-  | caseSum _ _ _ iha ihb ihc =>
-    simp [Expr.renameM, noOpExpr, iha ren, ihb _, ihc _]
-  | foldrB _ _ _ _ iha ihb ihc =>
-    simp [Expr.renameM, noOpExpr, iha ren, ihb ren, ihc _]
+    simp only [Expr.renameM, noOpExpr, iha ren, ihb ren, ihc ren]
+  | caseOpt _ _ _ iha ihb ihc => simp only [Expr.renameM, noOpExpr, iha ren, ihb ren, ihc _]
+  | caseSum _ _ _ iha ihb ihc => simp only [Expr.renameM, noOpExpr, iha ren, ihb _, ihc _]
+  | foldrB _ _ _ _ iha ihb ihc => simp only [Expr.renameM, noOpExpr, iha ren, ihb ren, ihc _]
+
+theorem noOpExpr_envFst2 {S : ReductionDsl.Sig} {O : ReductionDsl.Ops S} {a b r : Ty S} :
+    ∀ ⦃u⦄ (v : Var [a, b] u), noOpExpr (envFst2 (O := O) (a := a) (b := b) (r := r) v) = true
+  | _, .zero | _, .succ .zero => rfl
+
+theorem noOpExpr_liftEnvFst {S : ReductionDsl.Sig} {O : ReductionDsl.Ops S}
+    {a rStTy : Ty S} {Γ Δ : List (Ty S)} {envMap : ∀ ⦃u⦄, Var Γ u → Expr O Δ u}
+    (henv : ∀ ⦃u⦄ (v : Var Γ u), noOpExpr (envMap v) = true) :
+    ∀ ⦃u⦄ (v : Var (a :: Γ) u), noOpExpr (liftEnvFst (rStTy := rStTy) envMap v) = true
+  | _, .zero => rfl
+  | _, .succ v' => (noOpExpr_renameM _ _).trans (henv v')
+
+theorem noOpExpr_liftEnv1 {S : ReductionDsl.Sig} {O : ReductionDsl.Ops S}
+    {a : Ty S} {Γ Δ : List (Ty S)} {envMap : ∀ ⦃u⦄, Var Γ u → Expr O Δ u}
+    (henv : ∀ ⦃u⦄ (v : Var Γ u), noOpExpr (envMap v) = true) :
+    ∀ ⦃u⦄ (v : Var (a :: Γ) u), noOpExpr (liftEnv1 envMap v) = true
+  | _, .zero => rfl
+  | _, .succ v' => (noOpExpr_renameM _ _).trans (henv v')
 
 theorem noOpExpr_substExpr {S : ReductionDsl.Sig} {O : ReductionDsl.Ops S}
     {Γ Δ : List (Ty S)} (envMap : ∀ ⦃u⦄, Var Γ u → Expr O Δ u)
@@ -273,56 +211,37 @@ theorem noOpExpr_substExpr {S : ReductionDsl.Sig} {O : ReductionDsl.Ops S}
   | unit | bool _ | nat _ | none | nil => rfl
   | op _ _ => cases he
   | mulK _ _ ih | divK _ _ ih | modK _ _ ih | not _ ih | fst _ ih | snd _ ih
-  | inl _ ih | inr _ ih | some _ ih | len _ ih | tconst _ ih =>
-    exact ih envMap henv he
+  | inl _ ih | inr _ ih | some _ ih | len _ ih | tconst _ ih => exact ih envMap henv he
   | add _ _ iha ihb | sub _ _ iha ihb | lt _ _ iha ihb | eqN _ _ iha ihb
   | and _ _ iha ihb | pair _ _ iha ihb | cons _ _ iha ihb | take _ _ iha ihb
   | appendL _ _ _ iha ihb | tget _ _ iha ihb =>
-    simp only [noOpExpr, Bool.and_eq_true] at he
-    simp only [substExpr, noOpExpr, Bool.and_eq_true]
-    exact ⟨iha envMap henv he.1, ihb envMap henv he.2⟩
+    rw [noOpExpr, Bool.and_eq_true] at he
+    simp only [substExpr, noOpExpr, iha envMap henv he.1, ihb envMap henv he.2, Bool.and_self]
   | letE _ _ iha ihb | findB _ _ _ iha ihb | anyB _ _ _ iha ihb | mapB _ _ _ iha ihb =>
-    simp only [noOpExpr, Bool.and_eq_true] at he
-    simp only [substExpr, noOpExpr, Bool.and_eq_true]
-    refine ⟨iha envMap henv he.1, ihb (liftEnv1 envMap) (fun u v => ?_) he.2⟩
-    cases v with
-    | zero => rfl
-    | succ v' => exact (noOpExpr_renameM _ _).trans (henv v')
+    rw [noOpExpr, Bool.and_eq_true] at he
+    simp only [substExpr, noOpExpr, iha envMap henv he.1,
+      ihb _ (noOpExpr_liftEnv1 henv) he.2, Bool.and_self]
   | ite _ _ _ iha ihb ihc | tset _ _ _ iha ihb ihc =>
-    simp only [noOpExpr, Bool.and_eq_true] at he
-    simp only [substExpr, noOpExpr, Bool.and_eq_true]
-    exact ⟨⟨iha envMap henv he.1.1, ihb envMap henv he.1.2⟩, ihc envMap henv he.2⟩
+    rw [noOpExpr, Bool.and_eq_true, Bool.and_eq_true] at he
+    simp only [substExpr, noOpExpr, iha envMap henv he.1.1, ihb envMap henv he.1.2,
+      ihc envMap henv he.2, Bool.and_self]
   | caseOpt _ _ _ iha ihb ihc =>
-    simp only [noOpExpr, Bool.and_eq_true] at he
-    simp only [substExpr, noOpExpr, Bool.and_eq_true]
-    refine ⟨⟨iha envMap henv he.1.1, ihb envMap henv he.1.2⟩,
-      ihc (liftEnv1 envMap) (fun u v => ?_) he.2⟩
-    cases v with
-    | zero => rfl
-    | succ v' => exact (noOpExpr_renameM _ _).trans (henv v')
+    rw [noOpExpr, Bool.and_eq_true, Bool.and_eq_true] at he
+    simp only [substExpr, noOpExpr, iha envMap henv he.1.1, ihb envMap henv he.1.2,
+      ihc _ (noOpExpr_liftEnv1 henv) he.2, Bool.and_self]
   | caseSum _ _ _ iha ihb ihc =>
-    simp only [noOpExpr, Bool.and_eq_true] at he
-    simp only [substExpr, noOpExpr, Bool.and_eq_true]
-    refine ⟨⟨iha envMap henv he.1.1, ihb (liftEnv1 envMap) (fun u v => ?_) he.1.2⟩,
-      ihc (liftEnv1 envMap) (fun u v => ?_) he.2⟩
-    · cases v with
-      | zero => rfl
-      | succ v' => exact (noOpExpr_renameM _ _).trans (henv v')
-    · cases v with
-      | zero => rfl
-      | succ v' => exact (noOpExpr_renameM _ _).trans (henv v')
+    rw [noOpExpr, Bool.and_eq_true, Bool.and_eq_true] at he
+    simp only [substExpr, noOpExpr, iha envMap henv he.1.1,
+      ihb _ (noOpExpr_liftEnv1 henv) he.1.2, ihc _ (noOpExpr_liftEnv1 henv) he.2, Bool.and_self]
   | foldrB _ _ _ _ iha ihb ihc =>
-    simp only [noOpExpr, Bool.and_eq_true] at he
-    simp only [substExpr, noOpExpr, Bool.and_eq_true]
-    exact ⟨⟨iha envMap henv he.1.1, ihb envMap henv he.1.2⟩,
-      ihc (liftEnv2 envMap) (fun u v => by
-        cases v with
-        | zero => rfl
-        | succ v' =>
-          cases v' with
-          | zero => rfl
-          | succ v'' => exact (noOpExpr_renameM _ _).trans ((noOpExpr_renameM _ _).trans (henv v'')))
-        he.2⟩
+    rw [noOpExpr, Bool.and_eq_true, Bool.and_eq_true] at he
+    simp only [substExpr, noOpExpr, iha envMap henv he.1.1, ihb envMap henv he.1.2,
+      ihc (liftEnv2 envMap) (fun _ v => by
+        rcases v with _ | _ | v''
+        · rfl
+        · rfl
+        · exact (noOpExpr_renameM _ _).trans ((noOpExpr_renameM _ _).trans (henv v''))) he.2,
+      Bool.and_self]
 
 theorem noOpExpr_compilePureAuxExpr {S₁ S₂ : ReductionDsl.Sig}
     {O₁ : ReductionDsl.Ops S₁} {O₂ : ReductionDsl.Ops S₂}
@@ -334,20 +253,17 @@ theorem noOpExpr_compilePureAuxExpr {S₁ S₂ : ReductionDsl.Sig}
   | var _ | unit | bool _ | nat _ | none | nil => rfl
   | op _ _ => cases he
   | mulK _ _ ih | divK _ _ ih | modK _ _ ih | not _ ih | fst _ ih | snd _ ih
-  | inl _ ih | inr _ ih | some _ ih | len _ ih | tconst _ ih =>
-    exact ih he
+  | inl _ ih | inr _ ih | some _ ih | len _ ih | tconst _ ih => exact ih he
   | add _ _ iha ihb | sub _ _ iha ihb | lt _ _ iha ihb | eqN _ _ iha ihb
   | and _ _ iha ihb | pair _ _ iha ihb | letE _ _ iha ihb | cons _ _ iha ihb | take _ _ iha ihb
   | appendL _ _ _ iha ihb | findB _ _ _ iha ihb | anyB _ _ _ iha ihb | mapB _ _ _ iha ihb
   | tget _ _ iha ihb =>
-    simp only [noOpExpr, Bool.and_eq_true] at he
-    simp only [compilePureAuxExpr, noOpExpr, Bool.and_eq_true]
-    exact ⟨iha he.1, ihb he.2⟩
+    rw [noOpExpr, Bool.and_eq_true] at he
+    simp only [compilePureAuxExpr, noOpExpr, iha he.1, ihb he.2, Bool.and_self]
   | ite _ _ _ iha ihb ihc | caseOpt _ _ _ iha ihb ihc | caseSum _ _ _ iha ihb ihc
   | foldrB _ _ _ _ iha ihb ihc | tset _ _ _ iha ihb ihc =>
-    simp only [noOpExpr, Bool.and_eq_true] at he
-    simp only [compilePureAuxExpr, noOpExpr, Bool.and_eq_true]
-    exact ⟨⟨iha he.1.1, ihb he.1.2⟩, ihc he.2⟩
+    rw [noOpExpr, Bool.and_eq_true, Bool.and_eq_true] at he
+    simp only [compilePureAuxExpr, noOpExpr, iha he.1.1, ihb he.1.2, ihc he.2, Bool.and_self]
 
 theorem exprWork_of_noOpExpr {S : ReductionDsl.Sig} {O : ReductionDsl.Ops S}
     (opW : (o : O.Op) → (O.dom o).denote → ℕ)
@@ -357,56 +273,41 @@ theorem exprWork_of_noOpExpr {S : ReductionDsl.Sig} {O : ReductionDsl.Ops S}
   | var _ | unit | bool _ | nat _ | none | nil => rfl
   | op _ _ => cases he
   | mulK _ _ ih | divK _ _ ih | modK _ _ ih | not _ ih | fst _ ih | snd _ ih
-  | inl _ ih | inr _ ih | some _ ih | len _ ih | tconst _ ih =>
-    exact ih he ρ
+  | inl _ ih | inr _ ih | some _ ih | len _ ih | tconst _ ih => exact ih he ρ
   | add _ _ iha ihb | sub _ _ iha ihb | lt _ _ iha ihb | eqN _ _ iha ihb
   | and _ _ iha ihb | pair _ _ iha ihb | cons _ _ iha ihb | take _ _ iha ihb
   | appendL _ _ _ iha ihb | tget _ _ iha ihb =>
-    simp only [noOpExpr, Bool.and_eq_true] at he
-    simp [exprWork, iha he.1 ρ, ihb he.2 ρ]
+    rw [noOpExpr, Bool.and_eq_true] at he; simp [exprWork, iha he.1 ρ, ihb he.2 ρ]
   | letE _ _ iha ihb =>
-    simp only [noOpExpr, Bool.and_eq_true] at he
-    simp [exprWork, iha he.1 ρ, ihb he.2 (.cons _ ρ)]
+    rw [noOpExpr, Bool.and_eq_true] at he; simp [exprWork, iha he.1 ρ, ihb he.2 (.cons _ ρ)]
   | ite _ _ _ iha ihb ihc | tset _ _ _ iha ihb ihc =>
-    simp only [noOpExpr, Bool.and_eq_true] at he
+    rw [noOpExpr, Bool.and_eq_true, Bool.and_eq_true] at he
     simp [exprWork, iha he.1.1 ρ, ihb he.1.2 ρ, ihc he.2 ρ]
   | caseOpt a _ _ iha ihb ihc =>
-    simp only [noOpExpr, Bool.and_eq_true] at he
+    rw [noOpExpr, Bool.and_eq_true, Bool.and_eq_true] at he
     simp only [exprWork, iha he.1.1 ρ, Nat.zero_add]
-    cases a.eval ρ with
-    | none => exact ihb he.1.2 ρ
-    | some x => exact ihc he.2 (.cons x ρ)
+    cases a.eval ρ with | none => exact ihb he.1.2 ρ | some x => exact ihc he.2 (.cons x ρ)
   | caseSum a _ _ iha ihb ihc =>
-    simp only [noOpExpr, Bool.and_eq_true] at he
+    rw [noOpExpr, Bool.and_eq_true, Bool.and_eq_true] at he
     simp only [exprWork, iha he.1.1 ρ, Nat.zero_add]
-    cases a.eval ρ with
-    | inl x => exact ihb he.1.2 (.cons x ρ)
-    | inr y => exact ihc he.2 (.cons y ρ)
+    cases a.eval ρ with | inl x => exact ihb he.1.2 (.cons x ρ) | inr y => exact ihc he.2 (.cons y ρ)
   | findB K a _ iha ihb | anyB K a _ iha ihb | mapB K a _ iha ihb =>
-    simp only [noOpExpr, Bool.and_eq_true] at he
+    rw [noOpExpr, Bool.and_eq_true] at he
     have hl := Computational.Proofs.ReductionDsl.CostAlg.Work.loopX_le_mul K 0 (a.eval ρ)
-      (fun x => Nat.le_of_eq (ihb he.2 (.cons x ρ)))
-    have ha := iha he.1 ρ
-    simp only [exprWork, Nat.mul_zero] at hl ⊢; omega
+      fun x => Nat.le_of_eq (ihb he.2 (.cons x ρ))
+    have ha := iha he.1 ρ; simp only [exprWork, Nat.mul_zero] at hl ⊢; omega
   | foldrB K a z f iha ihb ihc =>
-    simp only [noOpExpr, Bool.and_eq_true] at he
-    have ha := iha he.1.1 ρ
-    have hz := ihb he.1.2 ρ
-    have hf : ∀ xs init,
-        Computational.Proofs.ReductionDsl.CostAlg.Work.foldrX
-          (fun x acc => f.eval (.cons x (.cons acc ρ)))
-          (fun x acc => exprWork opW f (.cons x (.cons acc ρ))) xs init = 0 := by
-      intro xs init
-      induction xs with
+    rw [noOpExpr, Bool.and_eq_true, Bool.and_eq_true] at he
+    have hf : ∀ xs init, Computational.Proofs.ReductionDsl.CostAlg.Work.foldrX
+        (fun x acc => f.eval (.cons x (.cons acc ρ)))
+        (fun x acc => exprWork opW f (.cons x (.cons acc ρ))) xs init = 0 := by
+      intro xs init; induction xs with
       | nil => rfl
-      | cons x xs ihx =>
-        simp only [Computational.Proofs.ReductionDsl.CostAlg.Work.foldrX]
-        rw [ihx, ihc he.2]
-    simp only [exprWork, ha, hz, hf]
+      | cons x xs ihx => simp only [Computational.Proofs.ReductionDsl.CostAlg.Work.foldrX]; rw [ihx, ihc he.2]
+    simp only [exprWork, iha he.1.1 ρ, ihb he.1.2 ρ, hf]
 
 theorem liftQFree_of_noOpExpr {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
-    {ιW : Type} {W : OracleSpec ιW}
-    {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
+    {ιW : Type} {W : OracleSpec ιW} {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
     {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
     {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
     (e : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Γ t) (he : noOpExpr e = true) :
@@ -415,24 +316,32 @@ theorem liftQFree_of_noOpExpr {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
   | var _ | unit | bool _ | nat _ | none | nil => rfl
   | op _ _ => cases he
   | mulK _ _ ih | divK _ _ ih | modK _ _ ih | not _ ih | fst _ ih | snd _ ih
-  | inl _ ih | inr _ ih | some _ ih | len _ ih | tconst _ ih =>
-    exact ih he
+  | inl _ ih | inr _ ih | some _ ih | len _ ih | tconst _ ih => exact ih he
   | add _ _ iha ihb | sub _ _ iha ihb | lt _ _ iha ihb | eqN _ _ iha ihb
   | and _ _ iha ihb | pair _ _ iha ihb | letE _ _ iha ihb | cons _ _ iha ihb | take _ _ iha ihb
   | appendL _ _ _ iha ihb | findB _ _ _ iha ihb | anyB _ _ _ iha ihb | mapB _ _ _ iha ihb
   | tget _ _ iha ihb =>
-    simp only [noOpExpr, Bool.and_eq_true] at he
-    have h1 := iha he.1; have h2 := ihb he.2
-    simp only [LiftQFree, liftReX, Fig8Compile.inlOpsE, ReductionDsl.OpQuery.qFree,
-      Bool.and_eq_true] at h1 h2 ⊢
-    exact ⟨h1, h2⟩
+    rw [noOpExpr, Bool.and_eq_true] at he
+    simp only [LiftQFree, liftReX, Fig8Compile.inlOpsE, ReductionDsl.OpQuery.qFree, Bool.and_eq_true]
+    exact ⟨iha he.1, ihb he.2⟩
   | ite _ _ _ iha ihb ihc | caseOpt _ _ _ iha ihb ihc | caseSum _ _ _ iha ihb ihc
   | foldrB _ _ _ _ iha ihb ihc | tset _ _ _ iha ihb ihc =>
-    simp only [noOpExpr, Bool.and_eq_true] at he
-    have h1 := iha he.1.1; have h2 := ihb he.1.2; have h3 := ihc he.2
-    simp only [LiftQFree, liftReX, Fig8Compile.inlOpsE, ReductionDsl.OpQuery.qFree,
-      Bool.and_eq_true] at h1 h2 h3 ⊢
-    exact ⟨⟨h1, h2⟩, h3⟩
+    rw [noOpExpr, Bool.and_eq_true, Bool.and_eq_true] at he
+    simp only [LiftQFree, liftReX, Fig8Compile.inlOpsE, ReductionDsl.OpQuery.qFree, Bool.and_eq_true]
+    exact ⟨⟨iha he.1.1, ihb he.1.2⟩, ihc he.2⟩
+
+theorem noOpExpr_of_isWireOnly {S : ReductionDsl.Sig} {O : ReductionDsl.Ops S}
+    {Γ : List (Ty S)} {t : Ty S} (e : Expr O Γ t) (he : isWireOnly e = true) :
+    noOpExpr e = true := by
+  induction e with
+  | var _ | unit | none | bool _ => rfl
+  | fst _ ih | snd _ ih | inl _ ih | inr _ ih | some _ ih | not _ ih => exact ih he
+  | pair _ _ iha ihb | and _ _ iha ihb | letE _ _ iha ihb =>
+    rw [isWireOnly, Bool.and_eq_true] at he; simp only [noOpExpr, iha he.1, ihb he.2, Bool.and_self]
+  | ite _ _ _ iha ihb ihc | caseOpt _ _ _ iha ihb ihc | caseSum _ _ _ iha ihb ihc =>
+    rw [isWireOnly, Bool.and_eq_true, Bool.and_eq_true] at he
+    simp only [noOpExpr, iha he.1.1, ihb he.1.2, ihc he.2, Bool.and_self]
+  | _ => cases he
 
 theorem exprFitsW_renameM {S : ReductionDsl.Sig} {O : ReductionDsl.Ops S} (w : ℕ)
     (enc : (b : S.Base) → S.den b → List Bool)
@@ -444,32 +353,28 @@ theorem exprFitsW_renameM {S : ReductionDsl.Sig} {O : ReductionDsl.Ops S} (w : �
   | var _ | unit | bool _ | none | nil | nat _ => simp [Expr.renameM, exprFitsW]
   | fst _ ih | snd _ ih | inl _ ih | inr _ ih | some _ ih | not _ ih | len _ ih | tconst _ ih =>
     exact ih ren ρ₁ ρ₂ hEnv
-  | mulK k a ih =>
-    simp only [Expr.renameM, exprFitsW, ih ren ρ₁ ρ₂ hEnv, Expr.renameM_eval a hEnv]
-  | divK k a ih | modK k a ih =>
-    simp only [Expr.renameM, exprFitsW, ih ren ρ₁ ρ₂ hEnv]
+  | mulK _ a ih => simp only [Expr.renameM, exprFitsW, ih ren ρ₁ ρ₂ hEnv, Expr.renameM_eval a hEnv]
+  | divK _ _ ih | modK _ _ ih => simp only [Expr.renameM, exprFitsW, ih ren ρ₁ ρ₂ hEnv]
   | add a b iha ihb =>
     simp only [Expr.renameM, exprFitsW, iha ren ρ₁ ρ₂ hEnv, ihb ren ρ₁ ρ₂ hEnv,
       Expr.renameM_eval a hEnv, Expr.renameM_eval b hEnv]
   | sub _ _ iha ihb | lt _ _ iha ihb | eqN _ _ iha ihb | and _ _ iha ihb
   | pair _ _ iha ihb | take _ _ iha ihb | appendL _ _ _ iha ihb | tget _ _ iha ihb =>
     simp only [Expr.renameM, exprFitsW, iha ren ρ₁ ρ₂ hEnv, ihb ren ρ₁ ρ₂ hEnv]
-  | cons a b iha ihb =>
-    simp only [Expr.renameM, exprFitsW, iha ren ρ₁ ρ₂ hEnv, ihb ren ρ₁ ρ₂ hEnv,
-      Expr.renameM_eval b hEnv]
-  | op o a ih =>
-    simp only [Expr.renameM, exprFitsW, ih ren ρ₁ ρ₂ hEnv, Expr.renameM_eval a hEnv]
-  | ite c a b ihc iha ihb =>
+  | cons _ b iha ihb =>
+    simp only [Expr.renameM, exprFitsW, iha ren ρ₁ ρ₂ hEnv, ihb ren ρ₁ ρ₂ hEnv, Expr.renameM_eval b hEnv]
+  | op _ a ih => simp only [Expr.renameM, exprFitsW, ih ren ρ₁ ρ₂ hEnv, Expr.renameM_eval a hEnv]
+  | ite c _ _ ihc iha ihb =>
     simp only [Expr.renameM, exprFitsW, ihc ren ρ₁ ρ₂ hEnv, Expr.renameM_eval c hEnv]
     cases c.eval ρ₁ <;> simp [iha ren ρ₁ ρ₂ hEnv, ihb ren ρ₁ ρ₂ hEnv]
-  | caseOpt e n s ihe ihn ihs =>
+  | caseOpt e _ _ ihe ihn ihs =>
     simp only [Expr.renameM, exprFitsW, ihe ren ρ₁ ρ₂ hEnv, Expr.renameM_eval e hEnv]
     cases e.eval ρ₁ with
     | none => simp [ihn ren ρ₁ ρ₂ hEnv]
     | some x =>
       exact and_congr_right fun _ => ihs _ (.cons x ρ₁) (.cons x ρ₂) fun _ v => by
         cases v with | zero => rfl | succ v' => exact hEnv v'
-  | caseSum e l r ihe ihl ihr =>
+  | caseSum e _ _ ihe ihl ihr =>
     simp only [Expr.renameM, exprFitsW, ihe ren ρ₁ ρ₂ hEnv, Expr.renameM_eval e hEnv]
     cases e.eval ρ₁ with
     | inl x =>
@@ -478,182 +383,39 @@ theorem exprFitsW_renameM {S : ReductionDsl.Sig} {O : ReductionDsl.Ops S} (w : �
     | inr y =>
       exact and_congr_right fun _ => ihr _ (.cons y ρ₁) (.cons y ρ₂) fun _ v => by
         cases v with | zero => rfl | succ v' => exact hEnv v'
-  | letE e b ihe ihb =>
+  | letE e _ ihe ihb =>
     simp only [Expr.renameM, exprFitsW, ihe ren ρ₁ ρ₂ hEnv, Expr.renameM_eval e hEnv]
     exact and_congr_right fun _ => ihb _ (.cons _ ρ₁) (.cons _ ρ₂) fun _ v => by
       cases v with | zero => rfl | succ v' => exact hEnv v'
-  | findB K l p ihl ihp | anyB K l p ihl ihp | mapB K l p ihl ihp =>
+  | findB _ l _ ihl ihp | anyB _ l _ ihl ihp | mapB _ l _ ihl ihp =>
     simp only [Expr.renameM, exprFitsW, ihl ren ρ₁ ρ₂ hEnv, Expr.renameM_eval l hEnv]
     exact and_congr_right fun _ => and_congr_right fun _ => forall₂_congr fun x _ =>
       ihp _ (.cons x ρ₁) (.cons x ρ₂) fun _ v => by
         cases v with | zero => rfl | succ v' => exact hEnv v'
-  | foldrB K l z f ihl ihz ihf =>
+  | foldrB _ l z f ihl ihz ihf =>
     simp only [Expr.renameM, exprFitsW, ihl ren ρ₁ ρ₂ hEnv, ihz ren ρ₁ ρ₂ hEnv,
       Expr.renameM_eval l hEnv, Expr.renameM_eval z hEnv]
     refine and_congr_right fun _ => and_congr_right fun _ => and_congr_right fun _ =>
       forall₃_congr fun j x _ => ?_
+    have hE2 : ∀ {t' u' : Ty S} {y : t'.denote} {a : u'.denote} ⦃w'⦄ (v : Var (t' :: u' :: _) w'),
+        (Env.cons y (.cons a ρ₂)).get (ReductionDsl.liftRen (ReductionDsl.liftRen ren) v) =
+          (Env.cons y (.cons a ρ₁)).get v := by
+      intro _ _ _ _ _ v; rcases v with _ | _ | v'' <;> first | rfl | exact hEnv v''
     have hfold : ∀ (xs : List _) acc,
         xs.foldr (fun y a => (f.renameM (ReductionDsl.liftRen (ReductionDsl.liftRen ren))).eval
           (.cons y (.cons a ρ₂))) acc =
         xs.foldr (fun y a => f.eval (.cons y (.cons a ρ₁))) acc := by
-      intro xs acc
-      induction xs with
+      intro xs acc; induction xs with
       | nil => rfl
-      | cons y xs ihx =>
-        simp only [List.foldr_cons, ihx]
-        exact Expr.renameM_eval f fun _ v => by
-          cases v with
-          | zero => rfl
-          | succ v' => cases v' with | zero => rfl | succ v'' => exact hEnv v''
-    rw [hfold]
-    exact ihf _ (.cons x (.cons _ ρ₁)) (.cons x (.cons _ ρ₂)) fun _ v => by
-      cases v with
-      | zero => rfl
-      | succ v' => cases v' with | zero => rfl | succ v'' => exact hEnv v''
-  | tset m i a ihm ihi iha =>
-    simp only [Expr.renameM, exprFitsW, ihm ren ρ₁ ρ₂ hEnv, ihi ren ρ₁ ρ₂ hEnv, iha ren ρ₁ ρ₂ hEnv]
-
-/-- General `exprFitsW` transport across **`substExpr`**: if every variable expression `envMap v`
-fits at `ρ`, then `exprFitsW w enc e (evalEnvMap envMap ρ) → exprFitsW w enc (substExpr envMap e) ρ`! -/
-theorem exprFitsW_substExpr {S : ReductionDsl.Sig} {O : ReductionDsl.Ops S} (w : ℕ)
-    (enc : (b : S.Base) → S.den b → List Bool)
-    {Γ Δ : List (Ty S)} (envMap : ∀ ⦃u⦄, Var Γ u → Expr O Δ u)
-    {t : Ty S} (e : Expr O Γ t) (ρ : Env Δ)
-    (henv : ∀ ⦃u⦄ (v : Var Γ u), exprFitsW w enc (envMap v) ρ)
-    (he : exprFitsW w enc e (evalEnvMap envMap ρ)) :
-    exprFitsW w enc (substExpr envMap e) ρ := by
-  induction e generalizing Δ with
-  | var v => exact henv v
-  | unit | bool _ | none | nil => trivial
-  | nat _ => exact he
-  | fst _ ih | snd _ ih | inl _ ih | inr _ ih | some _ ih | not _ ih | len _ ih | tconst _ ih =>
-    exact ih envMap ρ henv he
-  | mulK _ a ih =>
-    simp only [substExpr, exprFitsW, substExpr_eval]
-    exact ⟨he.1, ih envMap ρ henv he.2.1, he.2.2⟩
-  | divK _ a ih | modK _ a ih =>
-    exact ⟨he.1, ih envMap ρ henv he.2⟩
-  | add _ _ iha ihb =>
-    simp only [substExpr, exprFitsW, substExpr_eval]
-    exact ⟨iha envMap ρ henv he.1, ihb envMap ρ henv he.2.1, he.2.2⟩
-  | sub _ _ iha ihb | lt _ _ iha ihb | eqN _ _ iha ihb | and _ _ iha ihb
-  | pair _ _ iha ihb | take _ _ iha ihb | tget _ _ iha ihb =>
-    exact ⟨iha envMap ρ henv he.1, ihb envMap ρ henv he.2⟩
-  | appendL _ _ _ iha ihb =>
-    exact ⟨he.1, iha envMap ρ henv he.2.1, ihb envMap ρ henv he.2.2⟩
-  | cons _ _ iha ihb =>
-    simp only [substExpr, exprFitsW, substExpr_eval]
-    exact ⟨iha envMap ρ henv he.1, ihb envMap ρ henv he.2.1, he.2.2⟩
-  | op _ _ ih =>
-    simp only [substExpr, exprFitsW, substExpr_eval]
-    exact ⟨ih envMap ρ henv he.1, he.2.1, he.2.2⟩
-  | ite c _ _ ihc iha ihb =>
-    simp only [substExpr, exprFitsW, substExpr_eval]
-    refine ⟨ihc envMap ρ henv he.1, ?_⟩
-    cases hc : c.eval (evalEnvMap envMap ρ)
-    · simpa [hc] using ihb envMap ρ henv (by simpa [hc] using he.2)
-    · simpa [hc] using iha envMap ρ henv (by simpa [hc] using he.2)
-  | caseOpt a _ _ iha ihn ihs =>
-    simp only [substExpr, exprFitsW, substExpr_eval]
-    refine ⟨iha envMap ρ henv he.1, ?_⟩
-    cases ha : a.eval (evalEnvMap envMap ρ) with
-    | none => exact ihn envMap ρ henv (by simpa [ha] using he.2)
-    | some x =>
-      exact ihs (liftEnv1 envMap) (.cons x ρ) (fun _ v => match v with
-        | .zero => trivial
-        | .succ v' =>
-          (exprFitsW_renameM w enc _ (envMap v') ρ (.cons x ρ) (fun _ _ => rfl)).mpr (henv v'))
-        (by
-          rw [Computational.Proofs.SessionCostedFig8.BundlesMultiFsBase.evalEnvMap_liftEnv1]
-          simpa [ha] using he.2)
-  | caseSum a _ _ iha ihl ihr =>
-    simp only [substExpr, exprFitsW, substExpr_eval]
-    refine ⟨iha envMap ρ henv he.1, ?_⟩
-    cases ha : a.eval (evalEnvMap envMap ρ) with
-    | inl x =>
-      exact ihl (liftEnv1 envMap) (.cons x ρ) (fun _ v => match v with
-        | .zero => trivial
-        | .succ v' =>
-          (exprFitsW_renameM w enc _ (envMap v') ρ (.cons x ρ) (fun _ _ => rfl)).mpr (henv v'))
-        (by
-          rw [Computational.Proofs.SessionCostedFig8.BundlesMultiFsBase.evalEnvMap_liftEnv1]
-          simpa [ha] using he.2)
-    | inr y =>
-      exact ihr (liftEnv1 envMap) (.cons y ρ) (fun _ v => match v with
-        | .zero => trivial
-        | .succ v' =>
-          (exprFitsW_renameM w enc _ (envMap v') ρ (.cons y ρ) (fun _ _ => rfl)).mpr (henv v'))
-        (by
-          rw [Computational.Proofs.SessionCostedFig8.BundlesMultiFsBase.evalEnvMap_liftEnv1]
-          simpa [ha] using he.2)
-  | letE a _ iha ihb =>
-    simp only [substExpr, exprFitsW, substExpr_eval]
-    refine ⟨iha envMap ρ henv he.1, ihb (liftEnv1 envMap) (.cons _ ρ) (fun _ v => match v with
-      | .zero => trivial
-      | .succ v' =>
-        (exprFitsW_renameM w enc _ (envMap v') ρ (.cons _ ρ) (fun _ _ => rfl)).mpr (henv v')) ?_⟩
-    rw [Computational.Proofs.SessionCostedFig8.BundlesMultiFsBase.evalEnvMap_liftEnv1]
-    exact he.2
-  | findB K l p ihl ihp | anyB K l p ihl ihp | mapB K l p ihl ihp =>
-    simp only [substExpr, exprFitsW, substExpr_eval]
-    refine ⟨he.1, ihl envMap ρ henv he.2.1, fun x hx => ?_⟩
-    exact ihp (liftEnv1 envMap) (.cons x ρ) (fun _ v => match v with
-      | .zero => trivial
-      | .succ v' =>
-        (exprFitsW_renameM w enc _ (envMap v') ρ (.cons x ρ) (fun _ _ => rfl)).mpr (henv v'))
-      (by
-        rw [Computational.Proofs.SessionCostedFig8.BundlesMultiFsBase.evalEnvMap_liftEnv1]
-        exact he.2.2 x hx)
-  | foldrB K l z f ihl ihz ihf =>
-    simp only [substExpr, exprFitsW, substExpr_eval]
-    refine ⟨he.1, ihl envMap ρ henv he.2.1, ihz envMap ρ henv he.2.2.1, fun j x hx => ?_⟩
-    have hfn :
-        (fun y a => f.eval (evalEnvMap (liftEnv2 envMap) (.cons y (.cons a ρ)))) =
-        (fun y a => f.eval (.cons y (.cons a (evalEnvMap envMap ρ)))) := by
-      funext y a
-      rw [evalEnvMap_liftEnv2]
-    rw [hfn]
-    refine ihf (liftEnv2 envMap) (.cons x (.cons _ ρ)) (fun _ v => ?_) (by
-      simp only [evalEnvMap_liftEnv2]
-      exact he.2.2.2 j x hx)
-    cases v with
-    | zero => trivial
-    | succ v' =>
-      cases v' with
-      | zero => trivial
-      | succ v'' =>
-        exact (exprFitsW_renameM w enc _ (exprWk1 (envMap v'')) (.cons _ ρ) (.cons x (.cons _ ρ))
-          (fun _ _ => rfl)).mpr
-          ((exprFitsW_renameM w enc _ (envMap v'') ρ (.cons _ ρ) (fun _ _ => rfl)).mpr (henv v''))
+      | cons y xs ihx => simp only [List.foldr_cons, ihx]; exact Expr.renameM_eval f hE2
+    rw [hfold]; exact ihf _ (.cons x (.cons _ ρ₁)) (.cons x (.cons _ ρ₂)) hE2
   | tset _ _ _ ihm ihi iha =>
-    exact ⟨ihm envMap ρ henv he.1, ihi envMap ρ henv he.2.1, iha envMap ρ henv he.2.2⟩
-
-theorem noOpExpr_envFst2 {S : ReductionDsl.Sig} {O : ReductionDsl.Ops S} {a b r : Ty S} :
-    ∀ ⦃u⦄ (v : Var [a, b] u), noOpExpr (envFst2 (O := O) (a := a) (b := b) (r := r) v) = true
-  | _, .zero => rfl
-  | _, .succ .zero => rfl
-
-theorem noOpExpr_liftEnvFst {S : ReductionDsl.Sig} {O : ReductionDsl.Ops S}
-    {a rStTy : Ty S} {Γ Δ : List (Ty S)}
-    {envMap : ∀ ⦃u⦄, Var Γ u → Expr O Δ u}
-    (henv : ∀ ⦃u⦄ (v : Var Γ u), noOpExpr (envMap v) = true) :
-    ∀ ⦃u⦄ (v : Var (a :: Γ) u), noOpExpr (liftEnvFst (rStTy := rStTy) envMap v) = true
-  | _, .zero => rfl
-  | _, .succ v' => (noOpExpr_renameM _ _).trans (henv v')
-
-theorem noOpExpr_liftEnv1 {S : ReductionDsl.Sig} {O : ReductionDsl.Ops S}
-    {a : Ty S} {Γ Δ : List (Ty S)}
-    {envMap : ∀ ⦃u⦄, Var Γ u → Expr O Δ u}
-    (henv : ∀ ⦃u⦄ (v : Var Γ u), noOpExpr (envMap v) = true) :
-    ∀ ⦃u⦄ (v : Var (a :: Γ) u), noOpExpr (liftEnv1 envMap v) = true
-  | _, .zero => rfl
-  | _, .succ v' => (noOpExpr_renameM _ _).trans (henv v')
+    simp only [Expr.renameM, exprFitsW, ihm ren ρ₁ ρ₂ hEnv, ihi ren ρ₁ ρ₂ hEnv, iha ren ρ₁ ρ₂ hEnv]
 
 theorem exprFitsW_envFst2 {S : ReductionDsl.Sig} {O : ReductionDsl.Ops S} (w : ℕ)
     (enc : (b : S.Base) → S.den b → List Bool) {a b r : Ty S} (ρ : Env [.prod a r, b]) :
     ∀ ⦃u⦄ (v : Var [a, b] u), exprFitsW w enc (envFst2 (O := O) (r := r) v) ρ
-  | _, .zero => trivial
-  | _, .succ .zero => trivial
+  | _, .zero | _, .succ .zero => trivial
 
 theorem exprFitsW_liftEnvFst {S : ReductionDsl.Sig} {O : ReductionDsl.Ops S} (w : ℕ)
     (enc : (b : S.Base) → S.den b → List Bool) {a rStTy : Ty S} {Γ Δ : List (Ty S)}
@@ -661,8 +423,7 @@ theorem exprFitsW_liftEnvFst {S : ReductionDsl.Sig} {O : ReductionDsl.Ops S} (w 
     (henv : ∀ ⦃u⦄ (v : Var Γ u), exprFitsW w enc (envMap v) ρ) :
     ∀ ⦃u⦄ (v : Var (a :: Γ) u), exprFitsW w enc (liftEnvFst (rStTy := rStTy) envMap v) (.cons x ρ)
   | _, .zero => trivial
-  | _, .succ v' =>
-    (exprFitsW_renameM w enc _ (envMap v') ρ (.cons x ρ) (fun _ _ => rfl)).mpr (henv v')
+  | _, .succ v' => (exprFitsW_renameM w enc _ (envMap v') ρ (.cons x ρ) (fun _ _ => rfl)).mpr (henv v')
 
 theorem exprFitsW_liftEnv1 {S : ReductionDsl.Sig} {O : ReductionDsl.Ops S} (w : ℕ)
     (enc : (b : S.Base) → S.den b → List Bool) {a : Ty S} {Γ Δ : List (Ty S)}
@@ -670,11 +431,77 @@ theorem exprFitsW_liftEnv1 {S : ReductionDsl.Sig} {O : ReductionDsl.Ops S} (w : 
     (henv : ∀ ⦃u⦄ (v : Var Γ u), exprFitsW w enc (envMap v) ρ) :
     ∀ ⦃u⦄ (v : Var (a :: Γ) u), exprFitsW w enc (liftEnv1 envMap v) (.cons x ρ)
   | _, .zero => trivial
-  | _, .succ v' =>
-    (exprFitsW_renameM w enc _ (envMap v') ρ (.cons x ρ) (fun _ _ => rfl)).mpr (henv v')
+  | _, .succ v' => (exprFitsW_renameM w enc _ (envMap v') ρ (.cons x ρ) (fun _ _ => rfl)).mpr (henv v')
 
-/-- One-liner `LExprOK` at budget **`0`** for `.pair (substExpr envMap e) rExpr` whenever `e`,
-`envMap`, and `rExpr` are all op-free (`noOpExpr = true`). -/
+theorem exprFitsW_substExpr {S : ReductionDsl.Sig} {O : ReductionDsl.Ops S} (w : ℕ)
+    (enc : (b : S.Base) → S.den b → List Bool)
+    {Γ Δ : List (Ty S)} (envMap : ∀ ⦃u⦄, Var Γ u → Expr O Δ u)
+    {t : Ty S} (e : Expr O Γ t) (ρ : Env Δ)
+    (henv : ∀ ⦃u⦄ (v : Var Γ u), exprFitsW w enc (envMap v) ρ)
+    (he : exprFitsW w enc e (evalEnvMap envMap ρ)) : exprFitsW w enc (substExpr envMap e) ρ := by
+  induction e generalizing Δ with
+  | var v => exact henv v
+  | unit | bool _ | none | nil => trivial
+  | nat _ => exact he
+  | fst _ ih | snd _ ih | inl _ ih | inr _ ih | some _ ih | not _ ih | len _ ih | tconst _ ih =>
+    exact ih envMap ρ henv he
+  | mulK _ _ ih => simp only [substExpr, exprFitsW, substExpr_eval]; exact ⟨he.1, ih envMap ρ henv he.2.1, he.2.2⟩
+  | divK _ _ ih | modK _ _ ih => exact ⟨he.1, ih envMap ρ henv he.2⟩
+  | add _ _ iha ihb | cons _ _ iha ihb =>
+    simp only [substExpr, exprFitsW, substExpr_eval]; exact ⟨iha envMap ρ henv he.1, ihb envMap ρ henv he.2.1, he.2.2⟩
+  | sub _ _ iha ihb | lt _ _ iha ihb | eqN _ _ iha ihb | and _ _ iha ihb
+  | pair _ _ iha ihb | take _ _ iha ihb | tget _ _ iha ihb =>
+    exact ⟨iha envMap ρ henv he.1, ihb envMap ρ henv he.2⟩
+  | appendL _ _ _ iha ihb => exact ⟨he.1, iha envMap ρ henv he.2.1, ihb envMap ρ henv he.2.2⟩
+  | op _ _ ih => simp only [substExpr, exprFitsW, substExpr_eval]; exact ⟨ih envMap ρ henv he.1, he.2.1, he.2.2⟩
+  | ite c _ _ ihc iha ihb =>
+    simp only [substExpr, exprFitsW, substExpr_eval]; refine ⟨ihc envMap ρ henv he.1, ?_⟩
+    cases hc : c.eval (evalEnvMap envMap ρ)
+    · simpa [hc] using ihb envMap ρ henv (by simpa [hc] using he.2)
+    · simpa [hc] using iha envMap ρ henv (by simpa [hc] using he.2)
+  | caseOpt a _ _ iha ihn ihs =>
+    simp only [substExpr, exprFitsW, substExpr_eval]; refine ⟨iha envMap ρ henv he.1, ?_⟩
+    cases ha : a.eval (evalEnvMap envMap ρ) with
+    | none => exact ihn envMap ρ henv (by simpa [ha] using he.2)
+    | some x =>
+      exact ihs (liftEnv1 envMap) (.cons x ρ) (exprFitsW_liftEnv1 w enc henv)
+        (by rw [evalEnvMap_liftEnv1]; simpa [ha] using he.2)
+  | caseSum a _ _ iha ihl ihr =>
+    simp only [substExpr, exprFitsW, substExpr_eval]; refine ⟨iha envMap ρ henv he.1, ?_⟩
+    cases ha : a.eval (evalEnvMap envMap ρ) with
+    | inl x =>
+      exact ihl (liftEnv1 envMap) (.cons x ρ) (exprFitsW_liftEnv1 w enc henv)
+        (by rw [evalEnvMap_liftEnv1]; simpa [ha] using he.2)
+    | inr y =>
+      exact ihr (liftEnv1 envMap) (.cons y ρ) (exprFitsW_liftEnv1 w enc henv)
+        (by rw [evalEnvMap_liftEnv1]; simpa [ha] using he.2)
+  | letE _ _ iha ihb =>
+    simp only [substExpr, exprFitsW, substExpr_eval]
+    refine ⟨iha envMap ρ henv he.1, ihb (liftEnv1 envMap) (.cons _ ρ) (exprFitsW_liftEnv1 w enc henv) ?_⟩
+    rw [evalEnvMap_liftEnv1]; exact he.2
+  | findB _ _ _ ihl ihp | anyB _ _ _ ihl ihp | mapB _ _ _ ihl ihp =>
+    simp only [substExpr, exprFitsW, substExpr_eval]
+    refine ⟨he.1, ihl envMap ρ henv he.2.1, fun x hx =>
+      ihp (liftEnv1 envMap) (.cons x ρ) (exprFitsW_liftEnv1 w enc henv)
+        (by rw [evalEnvMap_liftEnv1]; exact he.2.2 x hx)⟩
+  | foldrB _ _ _ f ihl ihz ihf =>
+    simp only [substExpr, exprFitsW, substExpr_eval]
+    refine ⟨he.1, ihl envMap ρ henv he.2.1, ihz envMap ρ henv he.2.2.1, fun j x hx => ?_⟩
+    have hfn : (fun y a => f.eval (evalEnvMap (liftEnv2 envMap) (.cons y (.cons a ρ)))) =
+        (fun y a => f.eval (.cons y (.cons a (evalEnvMap envMap ρ)))) := by
+      funext y a; rw [evalEnvMap_liftEnv2]
+    rw [hfn]
+    refine ihf (liftEnv2 envMap) (.cons x (.cons _ ρ)) (fun _ v => ?_)
+      (by simp only [evalEnvMap_liftEnv2]; exact he.2.2.2 j x hx)
+    match v with
+    | .zero | .succ .zero => trivial
+    | .succ (.succ v'') =>
+      exact (exprFitsW_renameM w enc _ (exprWk1 (envMap v'')) (.cons _ ρ) (.cons x (.cons _ ρ))
+        (fun _ _ => rfl)).mpr
+        ((exprFitsW_renameM w enc _ (envMap v'') ρ (.cons _ ρ) (fun _ _ => rfl)).mpr (henv v''))
+  | tset _ _ _ ihm ihi iha =>
+    exact ⟨ihm envMap ρ henv he.1, ihi envMap ρ henv he.2.1, iha envMap ρ henv he.2.2⟩
+
 theorem lExprOK_pair_noOp {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
     [SampleableType Pt] {ιW : Type} {W : OracleSpec ιW}
     {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
@@ -692,8 +519,7 @@ theorem lExprOK_pair_noOp {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq P
     (heNo : noOpExpr e = true) (hrNo : noOpExpr rExpr = true)
     (hFit : ∀ ρ, P ρ →
       (∀ ⦃u⦄ (v : Var Γ u), exprFitsW w (aEnc ℓ Pt) (envMap v) ρ) ∧
-      exprFitsW w (aEnc ℓ Pt) e (evalEnvMap envMap ρ) ∧
-      exprFitsW w (aEnc ℓ Pt) rExpr ρ)
+      exprFitsW w (aEnc ℓ Pt) e (evalEnvMap envMap ρ) ∧ exprFitsW w (aEnc ℓ Pt) rExpr ρ)
     (hPost : ∀ ρ, P ρ → Q ρ (e.eval (evalEnvMap envMap ρ), rExpr.eval ρ)) :
     LExprOK K decT hw0 (aEnc ℓ Pt) Wd P (.pair (substExpr envMap e) rExpr) Q 0 := by
   have hp : noOpExpr (.pair (substExpr envMap e) rExpr) = true :=
@@ -704,219 +530,36 @@ theorem lExprOK_pair_noOp {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq P
     by rw [exprWork_of_noOpExpr _ _ hp ρ], ?_⟩
   simpa [Expr.eval, substExpr_eval] using hPost ρ hP
 
-/-- Pure wiring/structural AST test: contains zero operators, tables, arithmetic, or loops, so
-`exprFitsW` holds unconditionally for ALL environments `ρ` without inspecting `envMap`! -/
-@[expose] def isWireOnly {S : ReductionDsl.Sig} {O : ReductionDsl.Ops S} :
-    {Γ : List (Ty S)} → {t : Ty S} → Expr O Γ t → Bool
-  | _, _, .var _ => true
-  | _, _, .unit => true
-  | _, _, .none => true
-  | _, _, .bool _ => true
-  | _, _, .fst e => isWireOnly e
-  | _, _, .snd e => isWireOnly e
-  | _, _, .inl e => isWireOnly e
-  | _, _, .inr e => isWireOnly e
-  | _, _, .some e => isWireOnly e
-  | _, _, .not e => isWireOnly e
-  | _, _, .pair a b => isWireOnly a && isWireOnly b
-  | _, _, .and a b => isWireOnly a && isWireOnly b
-  | _, _, .ite c t f => isWireOnly c && isWireOnly t && isWireOnly f
-  | _, _, .caseOpt e n s => isWireOnly e && isWireOnly n && isWireOnly s
-  | _, _, .caseSum e l r => isWireOnly e && isWireOnly l && isWireOnly r
-  | _, _, .letE e b => isWireOnly e && isWireOnly b
-  | _, _, _ => false
-
-theorem isWireOnly_renameM {S : ReductionDsl.Sig} {O : ReductionDsl.Ops S}
-    {Γ Δ : List (Ty S)} (ren : ∀ ⦃u⦄, Var Γ u → Var Δ u)
-    {t : Ty S} (e : Expr O Γ t) :
-    isWireOnly (e.renameM ren) = isWireOnly e := by
-  induction e generalizing Δ with
-  | var _ | unit | none | bool _ => rfl
-  | fst _ ih | snd _ ih | inl _ ih | inr _ ih | some _ ih | not _ ih => exact ih ren
-  | pair _ _ iha ihb | and _ _ iha ihb => simp [Expr.renameM, isWireOnly, iha ren, ihb ren]
-  | ite _ _ _ ihc iht ihf => simp [Expr.renameM, isWireOnly, ihc ren, iht ren, ihf ren]
-  | caseOpt _ _ _ ihe ihn ihs => simp [Expr.renameM, isWireOnly, ihe ren, ihn ren, ihs _]
-  | caseSum _ _ _ ihe ihl ihr => simp [Expr.renameM, isWireOnly, ihe ren, ihl _, ihr _]
-  | letE _ _ ihe ihb => simp [Expr.renameM, isWireOnly, ihe ren, ihb _]
-  | _ => rfl
-
-theorem isWireOnly_substExpr {S : ReductionDsl.Sig} {O : ReductionDsl.Ops S}
-    {Γ Δ : List (Ty S)}
-    (envMap : ∀ ⦃u⦄, Var Γ u → Expr O Δ u)
-    (henv : ∀ ⦃u⦄ (v : Var Γ u), isWireOnly (envMap v) = true)
-    {t : Ty S} (e : Expr O Γ t) (he : isWireOnly e = true) :
-    isWireOnly (substExpr envMap e) = true := by
-  induction e generalizing Δ with
-  | var v => exact henv v
-  | unit | none | bool _ => rfl
-  | fst _ ih | snd _ ih | inl _ ih | inr _ ih | some _ ih | not _ ih => exact ih envMap henv he
-  | pair _ _ iha ihb | and _ _ iha ihb =>
-    simp only [isWireOnly, Bool.and_eq_true] at he
-    simp only [substExpr, isWireOnly, Bool.and_eq_true]
-    exact ⟨iha envMap henv he.1, ihb envMap henv he.2⟩
-  | ite _ _ _ ihc iht ihf =>
-    simp only [isWireOnly, Bool.and_eq_true] at he
-    simp only [substExpr, isWireOnly, Bool.and_eq_true]
-    exact ⟨⟨ihc envMap henv he.1.1, iht envMap henv he.1.2⟩, ihf envMap henv he.2⟩
-  | caseOpt _ _ _ ihe ihn ihs =>
-    simp only [isWireOnly, Bool.and_eq_true] at he
-    simp only [substExpr, isWireOnly, Bool.and_eq_true]
-    refine ⟨⟨ihe envMap henv he.1.1, ihn envMap henv he.1.2⟩, ihs (liftEnv1 envMap) ?_ he.2⟩
-    intro u v; cases v with
-    | zero => rfl
-    | succ v' => exact (isWireOnly_renameM _ _).trans (henv v')
-  | caseSum _ _ _ ihe ihl ihr =>
-    simp only [isWireOnly, Bool.and_eq_true] at he
-    simp only [substExpr, isWireOnly, Bool.and_eq_true]
-    refine ⟨⟨ihe envMap henv he.1.1, ihl (liftEnv1 envMap) ?_ he.1.2⟩,
-      ihr (liftEnv1 envMap) ?_ he.2⟩
-    · intro u v; cases v with
-      | zero => rfl
-      | succ v' => exact (isWireOnly_renameM _ _).trans (henv v')
-    · intro u v; cases v with
-      | zero => rfl
-      | succ v' => exact (isWireOnly_renameM _ _).trans (henv v')
-  | letE _ _ ihe ihb =>
-    simp only [isWireOnly, Bool.and_eq_true] at he
-    simp only [substExpr, isWireOnly, Bool.and_eq_true]
-    refine ⟨ihe envMap henv he.1, ihb (liftEnv1 envMap) ?_ he.2⟩
-    intro u v; cases v with
-    | zero => rfl
-    | succ v' => exact (isWireOnly_renameM _ _).trans (henv v')
-  | _ => cases he
-
-theorem exprFitsW_of_isWireOnly {S : ReductionDsl.Sig} {O : ReductionDsl.Ops S}
-    (w : ℕ) (enc : (b : S.Base) → S.den b → List Bool)
-    {Γ : List (Ty S)} {t : Ty S} (e : Expr O Γ t) (he : isWireOnly e = true) (ρ : Env Γ) :
-    exprFitsW w enc e ρ := by
-  induction e with
-  | var _ | unit | none | bool _ => trivial
-  | fst _ ih | snd _ ih | inl _ ih | inr _ ih | some _ ih | not _ ih => exact ih he ρ
-  | pair _ _ iha ihb | and _ _ iha ihb =>
-    simp only [isWireOnly, Bool.and_eq_true] at he
-    exact ⟨iha he.1 ρ, ihb he.2 ρ⟩
-  | ite _ _ _ ihc iht ihf =>
-    simp only [isWireOnly, Bool.and_eq_true] at he
-    refine ⟨ihc he.1.1 ρ, ?_⟩
-    cases _ : Expr.eval _ ρ <;> [exact ihf he.2 ρ; exact iht he.1.2 ρ]
-  | caseOpt _ _ _ ihe ihn ihs =>
-    simp only [isWireOnly, Bool.and_eq_true] at he
-    refine ⟨ihe he.1.1 ρ, ?_⟩
-    cases _ : Expr.eval _ ρ with
-    | none => exact ihn he.1.2 ρ
-    | some a => exact ihs he.2 (.cons a ρ)
-  | caseSum _ _ _ ihe ihl ihr =>
-    simp only [isWireOnly, Bool.and_eq_true] at he
-    refine ⟨ihe he.1.1 ρ, ?_⟩
-    cases _ : Expr.eval _ ρ with
-    | inl a => exact ihl he.1.2 (.cons a ρ)
-    | inr b => exact ihr he.2 (.cons b ρ)
-  | letE _ _ ihe ihb =>
-    simp only [isWireOnly, Bool.and_eq_true] at he
-    exact ⟨ihe he.1 ρ, ihb he.2 (.cons _ ρ)⟩
-  | _ => cases he
-
-theorem noOpExpr_of_isWireOnly {S : ReductionDsl.Sig} {O : ReductionDsl.Ops S}
-    {Γ : List (Ty S)} {t : Ty S} (e : Expr O Γ t) (he : isWireOnly e = true) :
-    noOpExpr e = true := by
-  induction e with
-  | var _ | unit | none | bool _ => rfl
-  | fst _ ih | snd _ ih | inl _ ih | inr _ ih | some _ ih | not _ ih => exact ih he
-  | pair _ _ iha ihb | and _ _ iha ihb | letE _ _ iha ihb =>
-    simp only [isWireOnly, Bool.and_eq_true] at he
-    simp only [noOpExpr, Bool.and_eq_true]
-    exact ⟨iha he.1, ihb he.2⟩
-  | ite _ _ _ iha ihb ihc | caseOpt _ _ _ iha ihb ihc | caseSum _ _ _ iha ihb ihc =>
-    simp only [isWireOnly, Bool.and_eq_true] at he
-    simp only [noOpExpr, Bool.and_eq_true]
-    exact ⟨⟨iha he.1.1, ihb he.1.2⟩, ihc he.2⟩
-  | _ => cases he
-
-theorem isWireOnly_envFst2 {S : ReductionDsl.Sig} {O : ReductionDsl.Ops S} {a b r : Ty S} :
-    ∀ ⦃u⦄ (v : Var [a, b] u), isWireOnly (envFst2 (O := O) (a := a) (b := b) (r := r) v) = true
-  | _, .zero => rfl
-  | _, .succ .zero => rfl
-
-theorem isWireOnly_liftEnvFst {S : ReductionDsl.Sig} {O : ReductionDsl.Ops S}
-    {a rStTy : Ty S} {Γ Δ : List (Ty S)} {envMap : ∀ ⦃u⦄, Var Γ u → Expr O Δ u}
-    (henv : ∀ ⦃u⦄ (v : Var Γ u), isWireOnly (envMap v) = true) :
-    ∀ ⦃u⦄ (v : Var (a :: Γ) u), isWireOnly (liftEnvFst (rStTy := rStTy) envMap v) = true
-  | _, .zero => rfl
-  | _, .succ v' => (isWireOnly_renameM _ _).trans (henv v')
-
-theorem isWireOnly_liftEnv1 {S : ReductionDsl.Sig} {O : ReductionDsl.Ops S}
-    {a : Ty S} {Γ Δ : List (Ty S)} {envMap : ∀ ⦃u⦄, Var Γ u → Expr O Δ u}
-    (henv : ∀ ⦃u⦄ (v : Var Γ u), isWireOnly (envMap v) = true) :
-    ∀ ⦃u⦄ (v : Var (a :: Γ) u), isWireOnly (liftEnv1 envMap v) = true
-  | _, .zero => rfl
-  | _, .succ v' => (isWireOnly_renameM _ _).trans (henv v')
-
-theorem lExprOK_substPair_wire {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt]
-    [Zero Pt] [SampleableType Pt] {ιW : Type} {W : OracleSpec ιW}
-    {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
-    {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
-    {I : Iface (atomicSig ℓ Pt) (unifSpec + W)} {hw0 : 0 < w}
-    {Wd : SiteD (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
-      (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
-        (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0))}
-    {Γ Δ : List (Ty (atomicSig ℓ Pt))} {t rStTy : Ty (atomicSig ℓ Pt)}
-    {envMap : ∀ ⦃u⦄, Var Γ u → Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ u}
-    {e : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Γ t}
-    {rExpr : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ rStTy}
-    {P : Env Δ → Prop} {Q : Env Δ → (Ty.prod t rStTy).denote → Prop}
-    (henv : ∀ ⦃u⦄ (v : Var Γ u), isWireOnly (envMap v) = true)
-    (he : isWireOnly e = true) (hr : isWireOnly rExpr = true)
-    (hQ : ∀ ρ, P ρ → Q ρ ((substExpr envMap e).eval ρ, rExpr.eval ρ)) :
-    LExprOK K decT hw0 (aEnc ℓ Pt) Wd P (.pair (substExpr envMap e) rExpr) Q 0 := by
-  have hp : isWireOnly (.pair (substExpr envMap e) rExpr) = true :=
-    (Bool.and_eq_true _ _).mpr ⟨isWireOnly_substExpr envMap henv e he, hr⟩
-  have hpNo : noOpExpr (.pair (substExpr envMap e) rExpr) = true :=
-    noOpExpr_of_isWireOnly _ hp
-  exact ⟨liftQFree_of_noOpExpr _ hpNo, fun ρ hP _ =>
-    ⟨exprFitsW_of_isWireOnly w (aEnc ℓ Pt) _ hp ρ,
-     by rw [exprWork_of_noOpExpr _ _ hpNo ρ], hQ ρ hP⟩⟩
-
-theorem env_get_zero {S : ReductionDsl.Sig} {a : Ty S} {Γ : List (Ty S)}
-    (ρ : Env (a :: Γ)) : ρ.get .zero = envHd ρ := by
-  rcases ρ with _ | ⟨x, ρ'⟩
-  rfl
+theorem env_get_zero {S : ReductionDsl.Sig} {a : Ty S} {Γ : List (Ty S)} (ρ : Env (a :: Γ)) :
+    ρ.get .zero = envHd ρ := by rcases ρ with _ | ⟨x, ρ'⟩; rfl
 
 theorem env_get_succ {S : ReductionDsl.Sig} {a b : Ty S} {Γ : List (Ty S)}
     (ρ : Env (a :: Γ)) (v : Var Γ b) : ρ.get (.succ v) = (envTl ρ).get v := by
-  rcases ρ with _ | ⟨x, ρ'⟩
-  rfl
+  rcases ρ with _ | ⟨x, ρ'⟩; rfl
 
 end NoOpExpr
 
-/-! ## §3. Complete `redFSAuthMultiBucketProg.finish` discharge (`bFinish = 0 ≤ fig8XF`!) -/
+/-! ## §3. `redFSAuthMultiBucketProg.finish` Discharge (`0 ≤ fig8XF`) -/
 
 section FinishDischarge
 
 open _root_.CryptoGames.SM.Engine (cAuthOKE cCanonE cGsCorrs cGsLeaks cGsTy cGsWin esAbort esG
-  optNatLit optNatLit_eval)
+  optNatLit)
 open _root_.CryptoGames.SM (boolEq healedByE leN ltOptE maxN optNatEqE receiverOfE senderOfE
   validGuessE)
 
-/-- `exprFitsW` for **any** `compilePureAuxExpr` of **`optNatLit tL`** (pure, zero ops). -/
 theorem exprFitsW_optNatLit {S : ReductionDsl.Sig} {O : ReductionDsl.Ops S} (w : ℕ)
     (enc : (b : S.Base) → S.den b → List Bool) {Γ : List (Ty S)} (tL : Option ℕ) (ρ : Env Γ)
     (hL : ∀ l, tL = some l → Fits w l) :
     exprFitsW w enc (optNatLit (O' := O) (Γ' := Γ) tL) ρ := by
-  cases tL with
-  | none => trivial
-  | some l => exact hL l rfl
+  cases tL with | none => trivial | some l => exact hL l rfl
 
-/-- Minimal arithmetic width guarantee under which **`redFSAuthMultiBucketProg.finish`** fits a
-`w`-bit word **for EVERY state `st` (no leak/corr list assumptions at all!)**: `2 < 2 ^ w`,
-`L < 2 ^ w`, and if `tL = some l` then `l + 3 < 2 ^ w`. -/
 structure RedFSAuthFinishBudget (w L : ℕ) (tL : Option ℕ) : Prop where
   twoFits : Fits w 2
   threeFits : Fits w 3
   lFits : Fits w L
   tLFits : ∀ l, tL = some l → Fits w (l + 3)
 
-/-- Automatic derivation of `RedFSAuthFinishBudget` from `64 ≤ w`, `qep' ≤ q + 5`,
-`tL ∈ admissibleLastLeakGuesses 3 (qep' + 1)`, and `q + 9 < 2 ^ w`. -/
 theorem redFSAuthFinishBudget_of_bounds {w q qep' : ℕ} {tL : Option ℕ}
     (hw64 : 64 ≤ w) (hq : Fits w (q + 9)) (hqep' : qep' ≤ q + 5)
     (htL : tL ∈ admissibleLastLeakGuesses (2 + 1) (qep' + 1)) :
@@ -924,51 +567,35 @@ theorem redFSAuthFinishBudget_of_bounds {w q qep' : ℕ} {tL : Option ℕ}
   have hpow : 2 ^ 64 ≤ 2 ^ w := Nat.pow_le_pow_right (by decide) hw64
   have hq' : q + 9 < 2 ^ w := hq
   refine ⟨lt_of_lt_of_le (by norm_num) hpow, lt_of_lt_of_le (by norm_num) hpow,
-    by unfold Fits; omega, ?_⟩
-  intro l hEq
+    by unfold Fits; omega, fun l hEq => ?_⟩
   subst hEq
-  have hl : l ≤ qep' + 1 := by
-    have hmem : (some l : Option ℕ) ∈ admissibleLastLeakGuesses (2 + 1) (qep' + 1) := htL
-    simp only [admissibleLastLeakGuesses, Finset.mem_insert, Finset.mem_image, Finset.mem_range,
-      reduceCtorEq, false_or] at hmem
-    obtain ⟨m, hm, hmeq⟩ := hmem
-    cases hmeq
-    omega
-  unfold Fits
-  omega
+  have hmem : (some l : Option ℕ) ∈ admissibleLastLeakGuesses (2 + 1) (qep' + 1) := htL
+  simp only [admissibleLastLeakGuesses, Finset.mem_insert, Finset.mem_image, Finset.mem_range,
+    reduceCtorEq, false_or] at hmem
+  obtain ⟨m, hm, hmeq⟩ := hmem; cases hmeq; unfold Fits; omega
 
-/-- Generic `noOpExpr` for `cAuthOKE` (zero `.op` nodes!). -/
-private theorem noOpExpr_cAuthOKE
-    {KC Γ CCoins T I KR RSt K SS RS M E : Type}
+private theorem noOpExpr_cAuthOKE {KC Γ CCoins T I KR RSt K SS RS M E : Type}
     {O : ReductionDsl.Ops (CryptoGames.CKA.ckaSig KC Γ CCoins T I KR RSt K SS RS M E)}
     {vpT : Ty (CryptoGames.CKA.ckaSig KC Γ CCoins T I KR RSt K SS RS M E)}
     {Γ' : List (Ty (CryptoGames.CKA.ckaSig KC Γ CCoins T I KR RSt K SS RS M E))}
-    (L Δ : ℕ) (tL : Expr O Γ' (.opt .nat))
-    (tStar : Expr O Γ' .nat) (s : Expr O Γ' (cGsTy vpT))
+    (L Δ : ℕ) (tL : Expr O Γ' (.opt .nat)) (tStar : Expr O Γ' .nat) (s : Expr O Γ' (cGsTy vpT))
     (htL : noOpExpr tL = true) (htS : noOpExpr tStar = true) (hs : noOpExpr s = true) :
     noOpExpr (cAuthOKE L Δ tL tStar s) = true := by
   unfold cAuthOKE cCanonE validGuessE healedByE optNatEqE receiverOfE
   simp [Expr.v0, Expr.v1, Expr.v2, noOpExpr, htL, htS, hs, cGsLeaks, cGsCorrs, leN, maxN,
     ltOptE, boolEq]
 
-/-- Generic `exprFitsW` for **`compilePureAuxExpr M (cAuthOKE L 3 (optNatLit tL) tStar s)`** —
-completely invariant over `M` and independent of any table/list contents! -/
-private theorem exprFitsW_compilePureAux_cAuthOKE
-    {KC Γ CCoins T I KR RSt K SS RS M' E : Type}
+private theorem exprFitsW_compilePureAux_cAuthOKE {KC Γ CCoins T I KR RSt K SS RS M' E : Type}
     {S₂ : ReductionDsl.Sig}
     {O₁ : ReductionDsl.Ops (CryptoGames.CKA.ckaSig KC Γ CCoins T I KR RSt K SS RS M' E)}
-    {O₂ : ReductionDsl.Ops S₂} {ι₁ : Type}
-    {T₁ : OracleSpec ι₁}
+    {O₂ : ReductionDsl.Ops S₂} {ι₁ : Type} {T₁ : OracleSpec ι₁}
     {I₁ : Iface (CryptoGames.CKA.ckaSig KC Γ CCoins T I KR RSt K SS RS M' E) T₁}
-    {I₂ : Iface S₂ T₁} {auxT : Ty S₂}
-    (M : PureAuxBundle _ S₂ O₁ O₂ I₁ I₂ auxT)
+    {I₂ : Iface S₂ T₁} {auxT : Ty S₂} (M : PureAuxBundle _ S₂ O₁ O₂ I₁ I₂ auxT)
     (w : ℕ) (enc : (b : S₂.Base) → S₂.den b → List Bool)
     {vpT : Ty (CryptoGames.CKA.ckaSig KC Γ CCoins T I KR RSt K SS RS M' E)}
     {Γ' : List (Ty (CryptoGames.CKA.ckaSig KC Γ CCoins T I KR RSt K SS RS M' E))}
-    (L : ℕ) (tL : Option ℕ)
-    (tStar : Expr O₁ Γ' .nat) (s : Expr O₁ Γ' (cGsTy vpT))
-    (ρ : Env (ReductionDsl.MacroLift.mapCtx M.fSort auxT Γ'))
-    (hB : RedFSAuthFinishBudget w L tL)
+    (L : ℕ) (tL : Option ℕ) (tStar : Expr O₁ Γ' .nat) (s : Expr O₁ Γ' (cGsTy vpT))
+    (ρ : Env (ReductionDsl.MacroLift.mapCtx M.fSort auxT Γ')) (hB : RedFSAuthFinishBudget w L tL)
     (htS : exprFitsW w enc (compilePureAuxExpr M tStar) ρ)
     (hs : exprFitsW w enc (compilePureAuxExpr M s) ρ) :
     exprFitsW w enc (compilePureAuxExpr M (cAuthOKE L 3 (optNatLit tL) tStar s)) ρ := by
@@ -976,62 +603,45 @@ private theorem exprFitsW_compilePureAux_cAuthOKE
     cases tL with
     | none => trivial
     | some l =>
-      have h3 := hB.tLFits l rfl
-      simp only [optNatLit, compilePureAuxExpr, exprFitsW]
+      have h3 := hB.tLFits l rfl; simp only [optNatLit, compilePureAuxExpr, exprFitsW]
       unfold Fits at h3 ⊢; omega
   have htLEv : (compilePureAuxExpr M (optNatLit (O' := O₁) (Γ' := Γ') tL)).eval ρ = tL := by
     cases tL <;> rfl
   unfold cAuthOKE cCanonE validGuessE healedByE optNatEqE receiverOfE
     cGsLeaks cGsCorrs leN maxN ltOptE boolEq
   have h1 : Fits w 1 := Nat.lt_of_le_of_lt (by decide : 1 ≤ 2) hB.twoFits
-  have htwo := hB.twoFits
-  have hthree := hB.threeFits
-  have hL := hB.lFits
+  have htwo := hB.twoFits; have hthree := hB.threeFits; have hL := hB.lFits
   simp only [Expr.v0, Expr.v1, Expr.v2, leN, ReductionDsl.MacroLift.mapVarAux,
     compilePureAuxExpr, exprFitsW, Expr.eval, ReductionDsl.Env.get, htLEv,
     htLF, htS, hs, htwo, hthree, hL, h1, and_true, true_and, ite_self]
-  refine ⟨⟨⟨?_, ?_⟩, ?_⟩, ?_⟩
-  · cases tL with
-    | none => trivial
-    | some l => exact hB.tLFits l rfl
-  · refine ⟨fun _ _ _ => ?_, ?_⟩
-    · split
-      · cases List.foldr _ none _ <;> trivial
-      · trivial
-    · cases List.foldr _ none _ <;> cases tL <;> trivial
-  · intro _ _
-    cases tL <;> trivial
-  · intro _ _
-    cases tL <;> trivial
+  refine ⟨⟨⟨?_, ?_⟩, fun _ _ => by cases tL <;> trivial⟩, fun _ _ => by cases tL <;> trivial⟩
+  · cases tL with | none => trivial | some l => exact hB.tLFits l rfl
+  · refine ⟨fun _ _ _ => ?_, by cases List.foldr _ none _ <;> cases tL <;> trivial⟩
+    split
+    · cases List.foldr _ none _ <;> trivial
+    · trivial
 
-/-- Opaque-`M` core of `redFSAuth_finish_substOK` (zero unfolding of `fsMultiPureAuxBundle`!). -/
-private theorem redFSAuth_finish_substOK_aux {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt]
-    [Zero Pt] [SampleableType Pt]
-    {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
-    {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
-    {idOf : Party → IdentityKey} {hw0 : 0 < w}
-    {Ans : AnsPred (reSampI (sessBaseIface ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam
-        (fsaeadHeaderIface ℓ Pt))
-      (sessReSampFn ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) w hw0))}
-    {Wd : SiteD (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
-      (reSampI (sessBaseIface ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt))
-        (sessReSampFn ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) w hw0))}
+variable {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+  {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
+  {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
+  {idOf : Party → IdentityKey} {hw0 : 0 < w}
+
+local notation "FOps" => atomicFig8Ops ℓ Pt C Dh encPt encT lam
+local notation "FsReI" =>
+  reSampI (sessBaseIface ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt))
+    (sessReSampFn ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) w hw0)
+
+private theorem redFSAuth_finish_substOK_aux
+    {Ans : AnsPred FsReI} {Wd : SiteD (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) FsReI}
     {qep' qR B0 : ℕ}
     (M : PureAuxBundle _ (atomicSig ℓ Pt)
       (Computational.Proofs.SessionCostedFig8.BundlesCompilers.fig8CkaOpsShallow
-        ℓ Pt C Dh encPt encT idOf lam B0)
-      (atomicFig8Ops ℓ Pt C Dh encPt encT lam)
-      _ (fsaeadMultiAtomicIface ℓ Pt qep' qR B0) (.prod IdKey IdKey))
+        ℓ Pt C Dh encPt encT idOf lam B0) FOps _ (fsaeadMultiAtomicIface ℓ Pt qep' qR B0) (.prod IdKey IdKey))
     (adσ : Ty (atomicSig ℓ Pt))
-    (mapSamp : ∀ (s : (fsaeadMultiAtomicIface ℓ Pt qep' qR B0).smp.Samp)
-        {Δ : List (Ty (atomicSig ℓ Pt))},
-      Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ
-        ((fsaeadMultiAtomicIface ℓ Pt qep' qR B0).smp.sDom s) →
-        Comp (atomicFig8Ops ℓ Pt C Dh encPt encT lam)
-          (withAtomicSmp (fsaeadHeaderIface ℓ Pt)) Δ
-          ((fsaeadMultiAtomicIface ℓ Pt qep' qR B0).smp.sTy s))
-    (qImpl : (g : FSHdrTag) → Comp (atomicFig8Ops ℓ Pt C Dh encPt encT lam)
-      (withAtomicSmp (fsaeadHeaderIface ℓ Pt))
+    (mapSamp : ∀ (s : (fsaeadMultiAtomicIface ℓ Pt qep' qR B0).smp.Samp) {Δ : List (Ty (atomicSig ℓ Pt))},
+      Expr FOps Δ ((fsaeadMultiAtomicIface ℓ Pt qep' qR B0).smp.sDom s) →
+        Comp FOps (withAtomicSmp (fsaeadHeaderIface ℓ Pt)) Δ ((fsaeadMultiAtomicIface ℓ Pt qep' qR B0).smp.sTy s))
+    (qImpl : (g : FSHdrTag) → Comp FOps (withAtomicSmp (fsaeadHeaderIface ℓ Pt))
       [(fsaeadMultiAtomicIface ℓ Pt qep' qR B0).dom g, routerStTy ℓ Pt]
       (.prod ((fsaeadMultiAtomicIface ℓ Pt qep' qR B0).cod g) (routerStTy ℓ Pt)))
     (la gMain par : Bool) (q maxSkip : ℕ) (tL : Option ℕ)
@@ -1041,107 +651,69 @@ private theorem redFSAuth_finish_substOK_aux {ℓ w : ℕ} {Pt : Type} [BitCodec
     let env3 := liftEnvFst (a := mapTy M.fSort R.σ) (rStTy := routerStTy ℓ Pt)
       (liftEnvFst (a := .bool) (rStTy := routerStTy ℓ Pt)
         (liftEnvFst (a := .prod IdKey IdKey) (rStTy := routerStTy ℓ Pt)
-          (envFst2 (O := atomicFig8Ops ℓ Pt C Dh encPt encT lam)
-            (a := adσ) (b := .bool) (r := routerStTy ℓ Pt))))
+          (envFst2 (O := FOps) (a := adσ) (b := .bool) (r := routerStTy ℓ Pt))))
     ∀ {P : _ → Prop},
       SubstOK K decT hw0 (aEnc ℓ Pt) Ans Wd mapSamp qImpl env3 (.snd (.var .zero))
         P (Comp.wkTop3 (compilePureAuxComp M R.finish)) (fun _ _ => True) 0 := by
   intro R env3 P
-  have hE0 := noOpExpr_envFst2 (O := atomicFig8Ops ℓ Pt C Dh encPt encT lam)
-    (a := adσ) (b := .bool) (r := routerStTy ℓ Pt)
-  have hE1 := noOpExpr_liftEnvFst (a := .prod IdKey IdKey) (rStTy := routerStTy ℓ Pt) hE0
-  have hE2 := noOpExpr_liftEnvFst (a := .bool) (rStTy := routerStTy ℓ Pt) hE1
-  have hE3 := noOpExpr_liftEnvFst (a := mapTy M.fSort R.σ) (rStTy := routerStTy ℓ Pt) hE2
+  have hE3 := noOpExpr_liftEnvFst (a := mapTy M.fSort R.σ) (rStTy := routerStTy ℓ Pt)
+    (noOpExpr_liftEnvFst (a := .bool) (rStTy := routerStTy ℓ Pt)
+      (noOpExpr_liftEnvFst (a := .prod IdKey IdKey) (rStTy := routerStTy ℓ Pt)
+        (noOpExpr_envFst2 (O := FOps) (a := adσ) (b := .bool) (r := routerStTy ℓ Pt))))
   have hE4 := noOpExpr_liftEnvFst (a := mapTy M.fSort R.σ) (rStTy := routerStTy ℓ Pt) hE3
   have hFit3 : ∀ ρ, ∀ ⦃u⦄ (v : Var _ u), exprFitsW w (aEnc ℓ Pt) (env3 v) ρ := by
-    intro ρ
-    rcases ρ with _ | ⟨x3, _ | ⟨x2, _ | ⟨x1, ρ0⟩⟩⟩
-    exact exprFitsW_liftEnvFst w (aEnc ℓ Pt)
-      (exprFitsW_liftEnvFst w (aEnc ℓ Pt)
-        (exprFitsW_liftEnvFst w (aEnc ℓ Pt) (exprFitsW_envFst2 w (aEnc ℓ Pt) ρ0)))
+    intro ρ; rcases ρ with _ | ⟨x3, _ | ⟨x2, _ | ⟨x1, ρ0⟩⟩⟩
+    exact exprFitsW_liftEnvFst w (aEnc ℓ Pt) (exprFitsW_liftEnvFst w (aEnc ℓ Pt)
+      (exprFitsW_liftEnvFst w (aEnc ℓ Pt) (exprFitsW_envFst2 w (aEnc ℓ Pt) ρ0)))
+  have hRet4 : ∀ {e : Expr FOps _ .bool} {P4 : Env _ → Prop},
+      noOpExpr e = true → (∀ ρ, exprFitsW w (aEnc ℓ Pt) e ρ) →
+      SubstOK K decT hw0 (aEnc ℓ Pt) Ans Wd mapSamp qImpl (liftEnvFst (rStTy := routerStTy ℓ Pt) env3)
+        (.snd (.var .zero)) P4 (.ret e) (fun _ _ => True) 0 := fun heNo heFit =>
+    .ret (lExprOK_pair_noOp hE4 heNo rfl (fun ρ _ => ⟨by
+      rcases ρ with _ | ⟨x4, _ | ⟨x3, _ | ⟨x2, _ | ⟨x1, ρ0⟩⟩⟩⟩
+      exact exprFitsW_liftEnvFst w (aEnc ℓ Pt) (hFit3 (.cons x3 (.cons x2 (.cons x1 ρ0)))),
+      heFit _, trivial⟩) (fun _ _ => trivial))
   dsimp only [R, redFSAuthMultiBucketProg, compilePureAuxComp, Comp.wkTop3, Comp.renameM]
   refine SubstOK.bind (Bc := 0) (Bk := 0) (fun _ _ => True)
     (.ret (lExprOK_pair_noOp (rExpr := .snd (.var .zero)) hE3 rfl rfl
       (fun ρ _ => ⟨hFit3 ρ, ⟨trivial, trivial⟩, trivial⟩) (fun _ _ => trivial))) ?_
-  have h0 : Fits w 0 := Nat.lt_of_le_of_lt (Nat.zero_le 2) hBud.twoFits
   refine SubstOK.ite (Bb := 0) (Bbody := 0)
-    ⟨rfl, fun _ _ _ => ⟨trivial, Nat.zero_le _, trivial⟩⟩
-    (.ret (lExprOK_pair_noOp (rExpr := .snd (.var .zero)) hE4 rfl rfl
-      (fun ρ _ => ⟨by
-        rcases ρ with _ | ⟨x4, _ | ⟨x3, _ | ⟨x2, _ | ⟨x1, ρ0⟩⟩⟩⟩
-        exact exprFitsW_liftEnvFst w (aEnc ℓ Pt) (hFit3 (.cons x3 (.cons x2 (.cons x1 ρ0)))),
-        trivial, trivial⟩)
-      (fun _ _ => trivial)))
+    ⟨rfl, fun _ _ _ => ⟨trivial, Nat.zero_le _, trivial⟩⟩ (hRet4 rfl fun _ => trivial)
     (.caseOpt (Be := 0) (Bbody := 0) (fun _ _ => True)
-      ⟨rfl, fun _ _ _ => ⟨trivial, Nat.zero_le _, fun _ _ => trivial⟩⟩
-      (.ret (lExprOK_pair_noOp (rExpr := .snd (.var .zero)) hE4 rfl rfl
-        (fun ρ _ => ⟨by
-          rcases ρ with _ | ⟨x4, _ | ⟨x3, _ | ⟨x2, _ | ⟨x1, ρ0⟩⟩⟩⟩
-          exact exprFitsW_liftEnvFst w (aEnc ℓ Pt) (hFit3 (.cons x3 (.cons x2 (.cons x1 ρ0)))),
-          trivial, trivial⟩)
-        (fun _ _ => trivial)))
+      ⟨rfl, fun _ _ _ => ⟨trivial, Nat.zero_le _, fun _ _ => trivial⟩⟩ (hRet4 rfl fun _ => trivial)
       (.ret (lExprOK_pair_noOp (rExpr := exprWk1 (.snd (.var .zero))) (noOpExpr_liftEnv1 hE4) ?_ rfl
         (fun ρ _ => ⟨by
           rcases ρ with _ | ⟨tw, _ | ⟨x4, _ | ⟨x3, _ | ⟨x2, _ | ⟨x1, ρ0⟩⟩⟩⟩⟩
           exact exprFitsW_liftEnv1 w (aEnc ℓ Pt)
             (exprFitsW_liftEnvFst w (aEnc ℓ Pt) (hFit3 (.cons x3 (.cons x2 (.cons x1 ρ0))))),
-          ?_, trivial⟩)
-        (fun _ _ => trivial))))
+          ?_, trivial⟩) (fun _ _ => trivial))))
   · refine (noOpExpr_renameM _ _).trans (noOpExpr_compilePureAuxExpr M _ ?_)
-    simp only [Expr.v0, Expr.v1, noOpExpr, esAbort, esG, senderOfE, cGsWin, Bool.and_true,
-      Bool.true_and]
+    simp only [Expr.v0, Expr.v1, noOpExpr, esAbort, esG, senderOfE, cGsWin, Bool.and_true, Bool.true_and]
     cases par <;> exact noOpExpr_cAuthOKE _ _ _ _ _ (by cases tL <;> rfl) rfl rfl
   · have h1 : Fits w 1 := Nat.lt_of_le_of_lt (by decide : 1 ≤ 2) hBud.twoFits
     rcases ρ with _ | ⟨tw, _ | ⟨x4, _ | ⟨x3, _ | ⟨x2, _ | ⟨x1, ρ0⟩⟩⟩⟩⟩
     refine (exprFitsW_renameM w (aEnc ℓ Pt) _ _
       (.cons tw (.cons x4.1 (.cons x3.1 (.cons x2.1 (.cons x1.1 .nil))))) _ ?_).mpr ?_
-    · intro _ v
-      rcases v with _ | _ | _ | _ | _ | v5
-      · rfl
-      · rfl
-      · rfl
-      · rfl
-      · rfl
-      · nomatch v5
-    · refine ⟨⟨⟨trivial, trivial⟩, ?_⟩, ?_⟩
-      · exact exprFitsW_compilePureAux_cAuthOKE M w (aEnc ℓ Pt) (q + 1) tL (.var .zero)
-          (.fst (.fst (.var (.succ .zero)))) _ hBud trivial trivial
-      · refine ⟨trivial, ?_⟩
-        cases par <;> exact ⟨⟨hBud.twoFits, trivial⟩, h1⟩
+    · intro _ v; rcases v with _ | _ | _ | _ | _ | v5 <;> first | rfl | nomatch v5
+    · refine ⟨⟨⟨trivial, trivial⟩, exprFitsW_compilePureAux_cAuthOKE M w (aEnc ℓ Pt) (q + 1) tL
+        (.var .zero) (.fst (.fst (.var (.succ .zero)))) _ hBud trivial trivial⟩, trivial, ?_⟩
+      cases par <;> exact ⟨⟨hBud.twoFits, trivial⟩, h1⟩
 
-/-- **COMPLETE `redFSAuthMultiBucketProg.finish` `SubstOK` discharge (`bCore = 0 ≤ fig8XF`!)**:
-discharges the ENTIRE `finish` phase inside `compilePureAuxRed` + `substQueryRed` for BOTH
-`la = true` and `la = false`, arbitrary `(q, qep', B0, tL, gMain, par)`, using **ZERO** extra
-dynamic work! -/
-theorem redFSAuth_finish_substOK {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
-    [SampleableType Pt]
-    {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
-    {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
-    {idOf : Party → IdentityKey} {hw0 : 0 < w}
-    {Ans : AnsPred (reSampI (sessBaseIface ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam
-        (fsaeadHeaderIface ℓ Pt))
-      (sessReSampFn ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) w hw0))}
-    {Wd : SiteD (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
-      (reSampI (sessBaseIface ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt))
-        (sessReSampFn ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) w hw0))}
+theorem redFSAuth_finish_substOK
+    {Ans : AnsPred FsReI} {Wd : SiteD (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) FsReI}
     (stage la gMain par : Bool) (sIdx q qep' qR B0 maxSkip : ℕ) (tL : Option ℕ)
-    (hBud : RedFSAuthFinishBudget w (q + 1) tL)
-    {P : _ → Prop} :
+    (hBud : RedFSAuthFinishBudget w (q + 1) tL) {P : _ → Prop} :
     let M := fsMultiPureAuxBundle ℓ Pt C Dh encPt encT idOf lam qep' qR B0 ($ᵗ (BitVec 256))
     let R := redFSAuthMultiBucketProg (q + 1) B0 1 qep' maxSkip gMain la tL par
-    let mapSamp : ∀ (s : (fsaeadMultiAtomicIface ℓ Pt qep' qR B0).smp.Samp)
-        {Δ : List (Ty (atomicSig ℓ Pt))},
-        Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ
-          ((fsaeadMultiAtomicIface ℓ Pt qep' qR B0).smp.sDom s) →
-          Comp (atomicFig8Ops ℓ Pt C Dh encPt encT lam)
-            (withAtomicSmp (fsaeadHeaderIface ℓ Pt)) Δ
-            ((fsaeadMultiAtomicIface ℓ Pt qep' qR B0).smp.sTy s) :=
+    let mapSamp : ∀ (s : (fsaeadMultiAtomicIface ℓ Pt qep' qR B0).smp.Samp) {Δ : List (Ty (atomicSig ℓ Pt))},
+        Expr FOps Δ ((fsaeadMultiAtomicIface ℓ Pt qep' qR B0).smp.sDom s) →
+          Comp FOps (withAtomicSmp (fsaeadHeaderIface ℓ Pt)) Δ ((fsaeadMultiAtomicIface ℓ Pt qep' qR B0).smp.sTy s) :=
       fun s {_} e => Comp.sample (I := fsaeadHeaderIface ℓ Pt) s e
     let qImpl := routerQueryMacro ℓ Pt C Dh encPt encT (idOf := idOf) (lam := lam) stage la sIdx qR
     let env3 := liftEnvFst (a := mapTy (fSortCKA ℓ Pt) R.σ) (rStTy := routerStTy ℓ Pt)
       (liftEnvFst (a := .bool) (rStTy := routerStTy ℓ Pt)
         (liftEnvFst (a := .prod IdKey IdKey) (rStTy := routerStTy ℓ Pt)
-          (envFst2 (O := atomicFig8Ops ℓ Pt C Dh encPt encT lam)
+          (envFst2 (O := FOps)
             (a := (compilePureAuxRed M (ckaToFig8Adapters ℓ Pt C Dh encPt encT idOf lam) R).σ)
             (b := .bool) (r := routerStTy ℓ Pt))))
     SubstOK K decT hw0 (aEnc ℓ Pt) Ans Wd mapSamp qImpl env3 (.snd (.var .zero))
@@ -1150,52 +722,27 @@ theorem redFSAuth_finish_substOK {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [Decida
     (fsMultiPureAuxBundle ℓ Pt C Dh encPt encT idOf lam qep' qR B0 ($ᵗ (BitVec 256)))
     _ _ _ la gMain par q maxSkip tL hBud
 
-end FinishDischarge
-
-/-! ## §4. Pure loop (`rangeListBucketC`) & commit (`fsMultiBucketAuthCommitC`) certificates (`b = 0`) -/
-
-section PureBodyHelpers
-
-variable {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-  {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
-  {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
-  {idOf : Party → IdentityKey} {hw0 : 0 < w}
-
-/-- **`rangeListBucketC L` (`[L - 1, ..., 0]`)** inside `SubstOK` (**ZERO** extra dynamic work!):
-requires ONLY `Fits w L` (`L = q + 1 < 2 ^ w`). -/
 theorem rangeListBucketC_substOK
-    {Ans : AnsPred (reSampI (sessBaseIface ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam
-        (fsaeadHeaderIface ℓ Pt))
-      (sessReSampFn ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) w hw0))}
-    {Wd : SiteD (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
-      (reSampI (sessBaseIface ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt))
-        (sessReSampFn ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) w hw0))}
+    {Ans : AnsPred FsReI} {Wd : SiteD (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) FsReI}
     (stage la : Bool) (sIdx qep' qR B0 L : ℕ) (hL : Fits w L)
     {Γ' : List _} {Δ : List (Ty (atomicSig ℓ Pt))}
-    (envMap : ∀ ⦃u⦄, Var _ u → Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ u)
-    (rExpr : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ (routerStTy ℓ Pt))
-    {P : Env Δ → Prop}
-    (hrNo : noOpExpr rExpr = true)
+    (envMap : ∀ ⦃u⦄, Var _ u → Expr FOps Δ u) (rExpr : Expr FOps Δ (routerStTy ℓ Pt))
+    {P : Env Δ → Prop} (hrNo : noOpExpr rExpr = true)
     (hrFit : ∀ ρ, P ρ → exprFitsW w (aEnc ℓ Pt) rExpr ρ) :
     let M := fsMultiPureAuxBundle ℓ Pt C Dh encPt encT idOf lam qep' qR B0 ($ᵗ (BitVec 256))
-    let mapSamp : ∀ (s : (fsaeadMultiAtomicIface ℓ Pt qep' qR B0).smp.Samp)
-        {Δ : List (Ty (atomicSig ℓ Pt))},
-        Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ
-          ((fsaeadMultiAtomicIface ℓ Pt qep' qR B0).smp.sDom s) →
-          Comp (atomicFig8Ops ℓ Pt C Dh encPt encT lam)
-            (withAtomicSmp (fsaeadHeaderIface ℓ Pt)) Δ
-            ((fsaeadMultiAtomicIface ℓ Pt qep' qR B0).smp.sTy s) :=
+    let mapSamp : ∀ (s : (fsaeadMultiAtomicIface ℓ Pt qep' qR B0).smp.Samp) {Δ : List (Ty (atomicSig ℓ Pt))},
+        Expr FOps Δ ((fsaeadMultiAtomicIface ℓ Pt qep' qR B0).smp.sDom s) →
+          Comp FOps (withAtomicSmp (fsaeadHeaderIface ℓ Pt)) Δ ((fsaeadMultiAtomicIface ℓ Pt qep' qR B0).smp.sTy s) :=
       fun s {_} e => Comp.sample (I := fsaeadHeaderIface ℓ Pt) s e
     let qImpl := routerQueryMacro ℓ Pt C Dh encPt encT (idOf := idOf) (lam := lam) stage la sIdx qR
     SubstOK K decT hw0 (aEnc ℓ Pt) Ans Wd mapSamp qImpl envMap rExpr P
       (compilePureAuxComp M (rangeListBucketC L (Γ' := Γ')))
       (fun ρ v => v.1.length = L ∧ (∀ k ∈ v.1, k < L) ∧ v.2 = rExpr.eval ρ) 0 := by
   intro M mapSamp qImpl
-  have h0 : Fits w 0 := Nat.pos_of_ne_zero (by intro h; have : L < 0 := h ▸ hL; omega)
+  have h0 : Fits w 0 := Nat.pos_of_ne_zero fun h => by have : L < 0 := h ▸ hL; omega
   have h1 : Fits w 1 := by
-    have : 0 < 2 ^ w := Nat.two_pow_pos w
     by_cases hL0 : L = 0
-    · unfold Fits; exact Nat.one_lt_two_pow (Nat.ne_of_gt hw0)
+    · exact Nat.one_lt_two_pow (Nat.ne_of_gt hw0)
     · unfold Fits at hL ⊢; omega
   dsimp only [rangeListBucketC, compilePureAuxComp]
   refine (SubstOK.bind (Bc := 0) (Bk := 0)
@@ -1207,112 +754,82 @@ theorem rangeListBucketC_substOK
       hL
       ⟨liftQFree_of_noOpExpr _ (by simp [compilePureAuxExpr, substExpr, noOpExpr, hrNo]),
         fun ρ hP _ => by
-          refine ⟨⟨⟨h0, trivial⟩, hrFit ρ hP⟩, ?_, ⟨rfl, rfl, ?_, rfl⟩⟩
-          · exact le_of_eq (exprWork_of_noOpExpr _ _
-              (by simp [compilePureAuxExpr, substExpr, noOpExpr, hrNo]) ρ)
-          · intro k hk
-            simp [Expr.eval, substExpr, compilePureAuxExpr] at hk⟩
+          refine ⟨⟨⟨h0, trivial⟩, hrFit ρ hP⟩,
+            le_of_eq (exprWork_of_noOpExpr _ _ (by simp [compilePureAuxExpr, substExpr, noOpExpr, hrNo]) ρ),
+            ⟨rfl, rfl, fun k hk => by simp [Expr.eval, substExpr, compilePureAuxExpr] at hk, rfl⟩⟩⟩
       fun j hj => .ret
         ⟨liftQFree_of_noOpExpr _ (by
-          simp [Expr.v0, ReductionDsl.MacroLift.mapVarAux, compilePureAuxExpr, substExpr,
-            liftEnvFst, noOpExpr]),
+          simp [Expr.v0, ReductionDsl.MacroLift.mapVarAux, compilePureAuxExpr, substExpr, liftEnvFst, noOpExpr]),
          fun ρ' hp _ => by
           rcases ρ' with _ | ⟨⟨⟨jVal, xs⟩, rVal⟩, ρ⟩
           obtain ⟨_, hj1, hlen, hmem, hr⟩ := hp
-          dsimp only [envHd_cons, envTl_cons] at hj1 hlen hmem hr
-          subst hj1
+          dsimp only [envHd_cons, envTl_cons] at hj1 hlen hmem hr; subst hj1
           have hFitsJ1 : Fits w (jVal + 1) := by unfold Fits at hL ⊢; omega
           have hFitsLen : Fits w (xs.length + 1) := by unfold Fits at hL ⊢; omega
-          refine ⟨⟨⟨⟨trivial, h1, hFitsJ1⟩, ⟨trivial, trivial, hFitsLen⟩⟩, trivial⟩, ?_,
+          refine ⟨⟨⟨⟨trivial, h1, hFitsJ1⟩, ⟨trivial, trivial, hFitsLen⟩⟩, trivial⟩,
+            le_of_eq (exprWork_of_noOpExpr _ _ (by
+              simp [Expr.v0, ReductionDsl.MacroLift.mapVarAux, compilePureAuxExpr, substExpr, liftEnvFst, noOpExpr]) _),
             ⟨rfl, congrArg (· + 1) hlen, fun k hk => by
               rcases List.mem_cons.mp hk with rfl | hk'
               · exact Nat.lt_succ_self k
-              · exact Nat.lt_succ_of_lt (hmem k hk'), hr⟩⟩
-          exact le_of_eq (exprWork_of_noOpExpr _ _
-            (by simp [Expr.v0, ReductionDsl.MacroLift.mapVarAux, compilePureAuxExpr, substExpr,
-              liftEnvFst, noOpExpr]) _)⟩)
+              · exact Nat.lt_succ_of_lt (hmem k hk'), hr⟩⟩⟩)
     (.ret ⟨liftQFree_of_noOpExpr _ (by
-        simp [Expr.v0, ReductionDsl.MacroLift.mapVarAux, compilePureAuxExpr, substExpr,
-          liftEnvFst, noOpExpr]),
+        simp [Expr.v0, ReductionDsl.MacroLift.mapVarAux, compilePureAuxExpr, substExpr, liftEnvFst, noOpExpr]),
       fun ρ' hp _ => by
         rcases ρ' with _ | ⟨⟨⟨_, xs⟩, rVal⟩, ρ⟩
         obtain ⟨_, _, hlen, hmem, hr⟩ := hp
         dsimp only [envHd_cons, envTl_cons] at hlen hmem hr
-        refine ⟨⟨trivial, trivial⟩, ?_, ⟨hlen, hmem, hr⟩⟩
-        exact le_of_eq (exprWork_of_noOpExpr _ _
-          (by simp [Expr.v0, ReductionDsl.MacroLift.mapVarAux, compilePureAuxExpr, substExpr,
-            liftEnvFst, noOpExpr]) _)⟩)).conseq
-    (fun _ h => h) (fun _ _ _ h => h) (by omega)
+        exact ⟨⟨trivial, trivial⟩, le_of_eq (exprWork_of_noOpExpr _ _ (by
+          simp [Expr.v0, ReductionDsl.MacroLift.mapVarAux, compilePureAuxExpr, substExpr, liftEnvFst, noOpExpr]) _),
+          ⟨hlen, hmem, hr⟩⟩⟩)).conseq (fun _ h => h) (fun _ _ _ h => h) (by omega)
 
-end PureBodyHelpers
+end FinishDischarge
 
-/-! ## §5. Parametric `.ch` arm discharge & `RedFSAuthLiveCert` -/
+/-! ## §4. `.ch` Arm Discharge & `RedFSAuth4ArmCert` -/
 
 section LiveCert
 
-/-- Vacuous `SubstOK` under any contradictory precondition (`∀ ρ, ¬ P ρ`), at **arbitrary** budget `B`
-without unfolding `c`! -/
-theorem SubstOK.of_false {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
-    [SampleableType Pt] {ιW : Type} {W : OracleSpec ιW}
-    {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
-    {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
-    {I : Iface (atomicSig ℓ Pt) (unifSpec + W)} {hw0 : 0 < w}
-    {enc : (b : (atomicSig ℓ Pt).Base) → (atomicSig ℓ Pt).den b → List Bool}
-    {Ans : AnsPred (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
-      (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0))}
-    {Wd : SiteD (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
-      (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
-        (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0))}
-    {ι₁ : Type} {T₁ : OracleSpec ι₁} {I₁ : Iface (atomicSig ℓ Pt) T₁}
-    {rStTy : Ty (atomicSig ℓ Pt)}
+variable {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+  {ιW : Type} {W : OracleSpec ιW} {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
+  {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
+  {I : Iface (atomicSig ℓ Pt) (unifSpec + W)} {hw0 : 0 < w}
+
+local notation "FOps" => atomicFig8Ops ℓ Pt C Dh encPt encT lam
+local notation "SReI" =>
+  reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
+    (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0)
+
+theorem SubstOK.of_false {enc : (b : (atomicSig ℓ Pt).Base) → (atomicSig ℓ Pt).den b → List Bool}
+    {Ans : AnsPred SReI} {Wd : SiteD (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) SReI}
+    {ι₁ : Type} {T₁ : OracleSpec ι₁} {I₁ : Iface (atomicSig ℓ Pt) T₁} {rStTy : Ty (atomicSig ℓ Pt)}
     {mapSamp : ∀ (s : I₁.smp.Samp) {Δ : List (Ty (atomicSig ℓ Pt))},
-      Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ (I₁.smp.sDom s) →
-        Comp (atomicFig8Ops ℓ Pt C Dh encPt encT lam) (withAtomicSmp I) Δ (I₁.smp.sTy s)}
-    {qImpl : (g : I₁.Tag) → Comp (atomicFig8Ops ℓ Pt C Dh encPt encT lam) (withAtomicSmp I)
-      [I₁.dom g, rStTy] (.prod (I₁.cod g) rStTy)}
+      Expr FOps Δ (I₁.smp.sDom s) → Comp FOps (withAtomicSmp I) Δ (I₁.smp.sTy s)}
+    {qImpl : (g : I₁.Tag) → Comp FOps (withAtomicSmp I) [I₁.dom g, rStTy] (.prod (I₁.cod g) rStTy)}
     {Γ Δ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
-    {envMap : ∀ ⦃u⦄, Var Γ u → Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ u}
-    {rExpr : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ rStTy}
-    {P : Env Δ → Prop} (hFalse : ∀ ρ, ¬ P ρ)
-    (c : Comp (atomicFig8Ops ℓ Pt C Dh encPt encT lam) I₁ Γ t)
+    {envMap : ∀ ⦃u⦄, Var Γ u → Expr FOps Δ u} {rExpr : Expr FOps Δ rStTy}
+    {P : Env Δ → Prop} (hFalse : ∀ ρ, ¬ P ρ) (c : Comp FOps I₁ Γ t)
     {Q : Env Δ → (Ty.prod t rStTy).denote → Prop} (B : ℕ) :
     SubstOK K decT hw0 enc Ans Wd mapSamp qImpl envMap rExpr P c Q B :=
   .direct ⟨fun ρ hp => (hFalse ρ hp).elim, fun ρ hp => (hFalse ρ hp).elim,
     fun ρ hp => (hFalse ρ hp).elim⟩
 
-/-- Exact `.ch`-arm evaluation of `fig8AdaptQ` on `(fig8SmCodec ℓ Pt).qenc`. -/
-private theorem fig8AdaptQ_qenc_ch {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
-    {C : Crypto} {Dh : DHFun (BitVec 256) Pt}
-    {encPt : Pt → Bytes} {encT : Pt → PublicKey} {lam : Pt}
-    (p : Party) (m0 m1 : CryptoGames.Ratchet.LibsignalInst.LibsignalMsgPublicPart ×
-      CryptoGames.CBC.Plain ℓ) (r : Option (BitVec 256)) :
-    ∃ xCh, (fig8AdaptQ ℓ Pt C Dh encPt encT lam).eval
-      (.cons ((fig8SmCodec ℓ Pt).qenc (.inl (.inl (.inl (.inr (p, m0, m1, r)))))) .nil) =
-      .inl (.inl (.inl (.inr xCh))) :=
-  ⟨_, rfl⟩
-
-/-- Generic 5-arm `handle` shell with opaque `cTr, cDl, cIj, cCr` sibling arms so Lean never unfolds
-or compiles the other 4 arms when discharging `.ch`! -/
+/-- Generic 5-arm `handle` shell with opaque sibling arms. -/
 @[expose] def mkHandle5Arm {S : ReductionDsl.Sig} {O : ReductionDsl.Ops S}
     {ι : Type} {T : OracleSpec ι} {I : Iface S T}
     {esT q0T q1T q2T q3T q4T r0T r1T r2T r3T r4T : Ty S}
-    (cTr : Comp O I
-      [q0T, .sum q0T q1T, .sum (.sum q0T q1T) q2T, .sum (.sum (.sum q0T q1T) q2T) q3T,
+    (cTr : Comp O I [q0T, .sum q0T q1T, .sum (.sum q0T q1T) q2T, .sum (.sum (.sum q0T q1T) q2T) q3T,
         .prod esT (.prod (.opt .nat) (.sum (.sum (.sum (.sum q0T q1T) q2T) q3T) q4T)),
         .prod esT (.opt .nat), .sum (.sum (.sum (.sum q0T q1T) q2T) q3T) q4T]
       (.prod (.sum (.sum (.sum (.sum r0T (.opt r1T)) r2T) r3T) r4T) (.prod esT (.opt .nat))))
-    (cDl : Comp O I
-      [q2T, .sum (.sum q0T q1T) q2T, .sum (.sum (.sum q0T q1T) q2T) q3T,
+    (cDl : Comp O I [q2T, .sum (.sum q0T q1T) q2T, .sum (.sum (.sum q0T q1T) q2T) q3T,
         .prod esT (.prod (.opt .nat) (.sum (.sum (.sum (.sum q0T q1T) q2T) q3T) q4T)),
         .prod esT (.opt .nat), .sum (.sum (.sum (.sum q0T q1T) q2T) q3T) q4T]
       (.prod (.sum (.sum (.sum (.sum r0T (.opt r1T)) r2T) r3T) r4T) (.prod esT (.opt .nat))))
-    (cIj : Comp O I
-      [q3T, .sum (.sum (.sum q0T q1T) q2T) q3T,
+    (cIj : Comp O I [q3T, .sum (.sum (.sum q0T q1T) q2T) q3T,
         .prod esT (.prod (.opt .nat) (.sum (.sum (.sum (.sum q0T q1T) q2T) q3T) q4T)),
         .prod esT (.opt .nat), .sum (.sum (.sum (.sum q0T q1T) q2T) q3T) q4T]
       (.prod (.sum (.sum (.sum (.sum r0T (.opt r1T)) r2T) r3T) r4T) (.prod esT (.opt .nat))))
-    (cCr : Comp O I
-      [q4T,
+    (cCr : Comp O I [q4T,
         .prod esT (.prod (.opt .nat) (.sum (.sum (.sum (.sum q0T q1T) q2T) q3T) q4T)),
         .prod esT (.opt .nat), .sum (.sum (.sum (.sum q0T q1T) q2T) q3T) q4T]
       (.prod (.sum (.sum (.sum (.sum r0T (.opt r1T)) r2T) r3T) r4T) (.prod esT (.opt .nat)))) :
@@ -1322,8 +839,7 @@ or compiles the other 4 arms when discharging `.ch`! -/
     (.caseSum (.snd (.snd (.var .zero)))
       (.caseSum (.var .zero)
         (.caseSum (.var .zero)
-          (.caseSum (.var .zero)
-            cTr
+          (.caseSum (.var .zero) cTr
             (.ret (.pair (.inl (.inl (.inl (.inr .none))))
               (.pair (.fst (.var (.succ (.succ (.succ (.succ .zero))))))
                 (.fst (.snd (.var (.succ (.succ (.succ (.succ .zero)))))))))))
@@ -1331,33 +847,18 @@ or compiles the other 4 arms when discharging `.ch`! -/
         cIj)
       cCr)
 
-theorem substOK_caseSum_wire {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt]
-    [Zero Pt] [SampleableType Pt] {ιW : Type} {W : OracleSpec ιW}
-    {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
-    {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
-    {I : Iface (atomicSig ℓ Pt) (unifSpec + W)} {hw0 : 0 < w}
-    {Ans : AnsPred (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
-      (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0))}
-    {Wd : SiteD (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
-      (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
-        (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0))}
-    {ι₁ : Type} {T₁ : OracleSpec ι₁} {I₁ : Iface (atomicSig ℓ Pt) T₁}
-    {rStTy : Ty (atomicSig ℓ Pt)}
+theorem substOK_caseSum_wire
+    {Ans : AnsPred SReI} {Wd : SiteD (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) SReI}
+    {ι₁ : Type} {T₁ : OracleSpec ι₁} {I₁ : Iface (atomicSig ℓ Pt) T₁} {rStTy : Ty (atomicSig ℓ Pt)}
     {mapSamp : ∀ (s : I₁.smp.Samp) {Δ : List (Ty (atomicSig ℓ Pt))},
-      Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ (I₁.smp.sDom s) →
-        Comp (atomicFig8Ops ℓ Pt C Dh encPt encT lam) (withAtomicSmp I) Δ (I₁.smp.sTy s)}
-    {qImpl : (g : I₁.Tag) → Comp (atomicFig8Ops ℓ Pt C Dh encPt encT lam) (withAtomicSmp I)
-      [I₁.dom g, rStTy] (.prod (I₁.cod g) rStTy)}
+      Expr FOps Δ (I₁.smp.sDom s) → Comp FOps (withAtomicSmp I) Δ (I₁.smp.sTy s)}
+    {qImpl : (g : I₁.Tag) → Comp FOps (withAtomicSmp I) [I₁.dom g, rStTy] (.prod (I₁.cod g) rStTy)}
     {Γ Δ : List (Ty (atomicSig ℓ Pt))} {a b t : Ty (atomicSig ℓ Pt)}
-    {envMap : ∀ ⦃u⦄, Var Γ u → Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ u}
-    {rExpr : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ rStTy}
-    {P : Env Δ → Prop} {e : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Γ (.sum a b)}
-    {l : Comp (atomicFig8Ops ℓ Pt C Dh encPt encT lam) I₁ (a :: Γ) t}
-    {r : Comp (atomicFig8Ops ℓ Pt C Dh encPt encT lam) I₁ (b :: Γ) t}
-    {Q : Env Δ → (Ty.prod t rStTy).denote → Prop}
+    {envMap : ∀ ⦃u⦄, Var Γ u → Expr FOps Δ u} {rExpr : Expr FOps Δ rStTy}
+    {P : Env Δ → Prop} {e : Expr FOps Γ (.sum a b)} {l : Comp FOps I₁ (a :: Γ) t}
+    {r : Comp FOps I₁ (b :: Γ) t} {Q : Env Δ → (Ty.prod t rStTy).denote → Prop}
     (PL : Env Δ → a.denote → Prop) (PR : Env Δ → b.denote → Prop) (Bbody : ℕ)
-    (henv : ∀ ⦃u⦄ (v : Var Γ u), isWireOnly (envMap v) = true)
-    (he : isWireOnly e = true)
+    (henv : ∀ ⦃u⦄ (v : Var Γ u), isWireOnly (envMap v) = true) (he : isWireOnly e = true)
     (hBranch : ∀ ρ, P ρ →
       (∀ x, (substExpr envMap e).eval ρ = .inl x → PL ρ x) ∧
       (∀ y, (substExpr envMap e).eval ρ = .inr y → PR ρ y))
@@ -1365,40 +866,22 @@ theorem substOK_caseSum_wire {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableE
       (fun ρ' => P (envTl ρ') ∧ PL (envTl ρ') (envHd ρ')) l (fun ρ' v => Q (envTl ρ') v) Bbody)
     (hr : SubstOK K decT hw0 (aEnc ℓ Pt) Ans Wd mapSamp qImpl (liftEnv1 envMap) (exprWk1 rExpr)
       (fun ρ' => P (envTl ρ') ∧ PR (envTl ρ') (envHd ρ')) r (fun ρ' v => Q (envTl ρ') v) Bbody) :
-    SubstOK K decT hw0 (aEnc ℓ Pt) Ans Wd mapSamp qImpl envMap rExpr P
-      (.caseSum e l r) Q Bbody := by
-  have hs : isWireOnly (substExpr envMap e) = true := isWireOnly_substExpr envMap henv e he
-  have hsNo : noOpExpr (substExpr envMap e) = true := noOpExpr_of_isWireOnly _ hs
-  exact SubstOK.conseq
-    (SubstOK.caseSum (Be := 0) (Bbody := Bbody) PL PR
-      ⟨liftQFree_of_noOpExpr _ hsNo, fun ρ hp _ =>
-        ⟨exprFitsW_of_isWireOnly w (aEnc ℓ Pt) _ hs ρ,
-         by rw [exprWork_of_noOpExpr _ _ hsNo ρ], hBranch ρ hp⟩⟩
-      hl hr)
-    (fun _ h => h) (fun _ _ _ h => h) (Nat.zero_add Bbody).le
+    SubstOK K decT hw0 (aEnc ℓ Pt) Ans Wd mapSamp qImpl envMap rExpr P (.caseSum e l r) Q Bbody := by
+  have hs := isWireOnly_substExpr envMap henv e he
+  have hsNo := noOpExpr_of_isWireOnly _ hs
+  exact SubstOK.conseq (SubstOK.caseSum (Be := 0) (Bbody := Bbody) PL PR
+    ⟨liftQFree_of_noOpExpr _ hsNo, fun ρ hp _ =>
+      ⟨exprFitsW_of_isWireOnly w (aEnc ℓ Pt) _ hs ρ, by rw [exprWork_of_noOpExpr _ _ hsNo ρ],
+        hBranch ρ hp⟩⟩ hl hr) (fun _ h => h) (fun _ _ _ h => h) (Nat.zero_add Bbody).le
 
-/-- Completely polymorphic 5-arm `.ch` (`arm 1`) `SubstOK` discharge over abstract source signature
-`S₀` and opaque sibling arms (`< 500` heartbeats!). -/
-private theorem mkHandle5Arm_ch_substOK {ℓ w : ℕ} {Pt : Type} [BitCodec Pt]
-    [DecidableEq Pt] [Zero Pt] [SampleableType Pt] {ιW : Type} {W : OracleSpec ιW}
-    {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
-    {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
-    {I : Iface (atomicSig ℓ Pt) (unifSpec + W)} {hw0 : 0 < w}
-    {Ans : AnsPred (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
-      (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0))}
-    {Wd : SiteD (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
-      (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
-        (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0))}
-    {S₀ : ReductionDsl.Sig} {O₀ : ReductionDsl.Ops S₀}
-    {ι₀ : Type} {T₀ : OracleSpec ι₀} {I₀ : Iface S₀ T₀} {I₁ : Iface (atomicSig ℓ Pt) T₀}
-    {auxT rStTy adσ bQ : Ty (atomicSig ℓ Pt)}
-    (M : PureAuxBundle S₀ (atomicSig ℓ Pt) O₀ (atomicFig8Ops ℓ Pt C Dh encPt encT lam)
-      I₀ I₁ auxT)
+private theorem mkHandle5Arm_ch_substOK
+    {Ans : AnsPred SReI} {Wd : SiteD (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) SReI}
+    {S₀ : ReductionDsl.Sig} {O₀ : ReductionDsl.Ops S₀} {ι₀ : Type} {T₀ : OracleSpec ι₀}
+    {I₀ : Iface S₀ T₀} {I₁ : Iface (atomicSig ℓ Pt) T₀} {auxT rStTy adσ bQ : Ty (atomicSig ℓ Pt)}
+    (M : PureAuxBundle S₀ (atomicSig ℓ Pt) O₀ FOps I₀ I₁ auxT)
     (mapSamp : ∀ (s : I₁.smp.Samp) {Δ : List (Ty (atomicSig ℓ Pt))},
-      Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ (I₁.smp.sDom s) →
-        Comp (atomicFig8Ops ℓ Pt C Dh encPt encT lam) (withAtomicSmp I) Δ (I₁.smp.sTy s))
-    (qImpl : (g : I₁.Tag) → Comp (atomicFig8Ops ℓ Pt C Dh encPt encT lam) (withAtomicSmp I)
-      [I₁.dom g, rStTy] (.prod (I₁.cod g) rStTy))
+      Expr FOps Δ (I₁.smp.sDom s) → Comp FOps (withAtomicSmp I) Δ (I₁.smp.sTy s))
+    (qImpl : (g : I₁.Tag) → Comp FOps (withAtomicSmp I) [I₁.dom g, rStTy] (.prod (I₁.cod g) rStTy))
     {esT q0T q1T q2T q3T q4T r0T r1T r2T r3T r4T : Ty S₀}
     (cTr : Comp O₀ I₀ _ _) (cDl : Comp O₀ I₀ _ _) (cIj : Comp O₀ I₀ _ _) (cCr : Comp O₀ I₀ _ _)
     (axVal : auxT.denote) (xCh : (mapTy M.fSort q1T).denote)
@@ -1409,362 +892,213 @@ private theorem mkHandle5Arm_ch_substOK {ℓ w : ℕ} {Pt : Type} [BitCodec Pt]
     let qSumT : Ty S₀ := .sum (.sum (.sum (.sum q0T q1T) q2T) q3T) q4T
     let rSumT : Ty S₀ := .sum (.sum (.sum (.sum r0T (.opt r1T)) r2T) r3T) r4T
     let cH := mkHandle5Arm (esT := esT) (q0T := q0T) (q1T := q1T) (q2T := q2T) (q3T := q3T)
-      (q4T := q4T) (r0T := r0T) (r1T := r1T) (r2T := r2T) (r3T := r3T) (r4T := r4T)
-      cTr cDl cIj cCr
+      (q4T := q4T) (r0T := r0T) (r1T := r1T) (r2T := r2T) (r3T := r3T) (r4T := r4T) cTr cDl cIj cCr
     let env3 := liftEnvFst (a := mapTy M.fSort (.prod esT (.opt .nat))) (rStTy := rStTy)
       (liftEnvFst (a := mapTy M.fSort qSumT) (rStTy := rStTy)
-        (liftEnvFst (a := auxT) (rStTy := rStTy)
-          (envFst2 (O := atomicFig8Ops ℓ Pt C Dh encPt encT lam)
-            (a := adσ) (b := bQ) (r := rStTy))))
+        (liftEnvFst (a := auxT) (rStTy := rStTy) (envFst2 (O := FOps) (a := adσ) (b := bQ) (r := rStTy))))
     SubstOK K decT hw0 (aEnc ℓ Pt) Ans Wd mapSamp qImpl env3 (.snd (.var .zero))
-      (fun ρ =>
-        Pre (((envHd ρ).1, (envHd (envTl (envTl ρ))).1), (envHd ρ).2) ∧
-        (envHd (envTl ρ)).1 = .inl (.inl (.inl (.inr xCh))) ∧
-        (envHd (envTl (envTl ρ))).1 = axVal)
+      (fun ρ => Pre (((envHd ρ).1, (envHd (envTl (envTl ρ))).1), (envHd ρ).2) ∧
+        (envHd (envTl ρ)).1 = .inl (.inl (.inl (.inr xCh))) ∧ (envHd (envTl (envTl ρ))).1 = axVal)
       (Comp.wkTop3 (compilePureAuxComp M cH))
-      (fun _ (v : (Ty.prod (.prod (mapTy M.fSort rSumT) (mapTy M.fSort (.prod esT (.opt .nat))))
-          rStTy).denote) =>
+      (fun _ (v : (Ty.prod (.prod (mapTy M.fSort rSumT) (mapTy M.fSort (.prod esT (.opt .nat)))) rStTy).denote) =>
         Post ((v.1.2, axVal), v.2) ∧ QOut v.1.1) 0 := by
   intro qSumT rSumT cH env3
-  have hW0 := isWireOnly_envFst2 (O := atomicFig8Ops ℓ Pt C Dh encPt encT lam)
-    (a := adσ) (b := bQ) (r := rStTy)
-  have hW1 := isWireOnly_liftEnvFst (a := auxT) (rStTy := rStTy) hW0
-  have hW2 := isWireOnly_liftEnvFst (a := mapTy M.fSort qSumT) (rStTy := rStTy) hW1
-  have hW3 := isWireOnly_liftEnvFst (a := mapTy M.fSort (.prod esT (.opt .nat)))
-    (rStTy := rStTy) hW2
+  have hW3 := isWireOnly_liftEnvFst (a := mapTy M.fSort (.prod esT (.opt .nat))) (rStTy := rStTy)
+    (isWireOnly_liftEnvFst (a := mapTy M.fSort qSumT) (rStTy := rStTy)
+      (isWireOnly_liftEnvFst (a := auxT) (rStTy := rStTy)
+        (isWireOnly_envFst2 (O := FOps) (a := adσ) (b := bQ) (r := rStTy))))
   dsimp only [mapTy, qSumT, rSumT, cH, mkHandle5Arm, compilePureAuxComp, compilePureAuxExpr,
     Comp.wkTop3, Comp.renameM, Expr.renameM, ReductionDsl.liftRen, ReductionDsl.MacroLift.mapVarAux]
   refine SubstOK.bind (Bc := 0) (Bk := 0)
-    (fun ρ v =>
-      v.1.1 = (envHd ρ).1.1 ∧ v.1.2.1 = (envHd ρ).1.2 ∧
+    (fun ρ v => v.1.1 = (envHd ρ).1.1 ∧ v.1.2.1 = (envHd ρ).1.2 ∧
       v.1.2.2 = .inl (.inl (.inl (.inr xCh))) ∧ v.2 = (envHd ρ).2)
-    (.ret (lExprOK_substPair_wire (rExpr := .snd (.var .zero)) hW3 rfl rfl
-      (fun ρ hp => by
-        simp only [mapTy, qSumT, env3, substExpr, liftEnvFst, exprWk1, Expr.renameM, Expr.eval,
-          env_get_succ, env_get_zero]
-        exact ⟨trivial, trivial, hp.2.1, trivial⟩))) ?_
+    (.ret (lExprOK_substPair_wire (rExpr := .snd (.var .zero)) hW3 rfl rfl fun ρ hp => by
+      simp only [mapTy, qSumT, env3, substExpr, liftEnvFst, exprWk1, Expr.renameM, Expr.eval,
+        env_get_succ, env_get_zero]; exact ⟨trivial, trivial, hp.2.1, trivial⟩)) ?_
   refine substOK_caseSum_wire (fun _ y1 => y1 = Sum.inl (Sum.inl (Sum.inr xCh))) (fun _ _ => False) 0
-    (isWireOnly_liftEnvFst hW3) rfl
-    (fun ρ1 hp1 =>
-      ⟨(fun x hx => by
-        simp only [substExpr, liftEnvFst, Expr.eval, env_get_zero] at hx
-        rw [hp1.2.2.2.1] at hx
-        cases hx; rfl),
-       (fun y hy => by
-        simp only [substExpr, liftEnvFst, Expr.eval, env_get_zero] at hy
-        rw [hp1.2.2.2.1] at hy
-        cases hy)⟩)
+    (isWireOnly_liftEnvFst hW3) rfl (fun ρ1 hp1 =>
+      ⟨fun x hx => by simp only [substExpr, liftEnvFst, Expr.eval, env_get_zero] at hx; rw [hp1.2.2.2.1] at hx; cases hx; rfl,
+       fun y hy => by simp only [substExpr, liftEnvFst, Expr.eval, env_get_zero] at hy; rw [hp1.2.2.2.1] at hy; cases hy⟩)
     ?_ (SubstOK.of_false (fun _ h => h.2) _ 0)
   refine substOK_caseSum_wire (fun _ y2 => y2 = Sum.inl (Sum.inr xCh)) (fun _ _ => False) 0
-    (isWireOnly_liftEnv1 (isWireOnly_liftEnvFst hW3)) rfl
-    (fun ρ2 hp2 =>
-      ⟨(fun x hx => by
-        simp only [substExpr, liftEnv1, Expr.eval, env_get_zero] at hx
-        rw [hp2.2] at hx
-        cases hx; rfl),
-       (fun y hy => by
-        simp only [substExpr, liftEnv1, Expr.eval, env_get_zero] at hy
-        rw [hp2.2] at hy
-        cases hy)⟩)
+    (isWireOnly_liftEnv1 (isWireOnly_liftEnvFst hW3)) rfl (fun ρ2 hp2 =>
+      ⟨fun x hx => by simp only [substExpr, liftEnv1, Expr.eval, env_get_zero] at hx; rw [hp2.2] at hx; cases hx; rfl,
+       fun y hy => by simp only [substExpr, liftEnv1, Expr.eval, env_get_zero] at hy; rw [hp2.2] at hy; cases hy⟩)
     ?_ (SubstOK.of_false (fun _ h => h.2) _ 0)
   refine substOK_caseSum_wire (fun _ y3 => y3 = Sum.inr xCh) (fun _ _ => False) 0
-    (isWireOnly_liftEnv1 (isWireOnly_liftEnv1 (isWireOnly_liftEnvFst hW3))) rfl
-    (fun ρ3 hp3 =>
-      ⟨(fun x hx => by
-        simp only [substExpr, liftEnv1, Expr.eval, env_get_zero] at hx
-        rw [hp3.2] at hx
-        cases hx; rfl),
-       (fun y hy => by
-        simp only [substExpr, liftEnv1, Expr.eval, env_get_zero] at hy
-        rw [hp3.2] at hy
-        cases hy)⟩)
+    (isWireOnly_liftEnv1 (isWireOnly_liftEnv1 (isWireOnly_liftEnvFst hW3))) rfl (fun ρ3 hp3 =>
+      ⟨fun x hx => by simp only [substExpr, liftEnv1, Expr.eval, env_get_zero] at hx; rw [hp3.2] at hx; cases hx; rfl,
+       fun y hy => by simp only [substExpr, liftEnv1, Expr.eval, env_get_zero] at hy; rw [hp3.2] at hy; cases hy⟩)
     ?_ (SubstOK.of_false (fun _ h => h.2) _ 0)
   refine substOK_caseSum_wire (fun _ _ => False) (fun _ _ => True) 0
-    (isWireOnly_liftEnv1 (isWireOnly_liftEnv1 (isWireOnly_liftEnv1
-      (isWireOnly_liftEnvFst hW3)))) rfl
-    (fun ρ4 hp4 =>
-      ⟨(fun x hx => by
-        simp only [substExpr, liftEnv1, Expr.eval, env_get_zero] at hx
-        rw [hp4.2] at hx
-        cases hx),
-       fun _ _ => trivial⟩)
-    (SubstOK.of_false (fun _ h => h.2) _ 0) ?_
-  exact .ret (lExprOK_substPair_wire
-    (rExpr := exprWk1 (exprWk1 (exprWk1 (exprWk1 (.snd (.var .zero))))))
-    (isWireOnly_liftEnv1 (isWireOnly_liftEnv1 (isWireOnly_liftEnv1
-      (isWireOnly_liftEnv1 (isWireOnly_liftEnvFst hW3))))) rfl rfl
-    (fun ρ5 hp5 => by
+    (isWireOnly_liftEnv1 (isWireOnly_liftEnv1 (isWireOnly_liftEnv1 (isWireOnly_liftEnvFst hW3)))) rfl
+    (fun ρ4 hp4 => ⟨(fun x hx => by simp only [substExpr, liftEnv1, Expr.eval, env_get_zero] at hx; rw [hp4.2] at hx; cases hx),
+      fun _ _ => trivial⟩) (SubstOK.of_false (fun _ h => h.2) _ 0) ?_
+  exact .ret (lExprOK_substPair_wire (rExpr := exprWk1 (exprWk1 (exprWk1 (exprWk1 (.snd (.var .zero))))))
+    (isWireOnly_liftEnv1 (isWireOnly_liftEnv1 (isWireOnly_liftEnv1 (isWireOnly_liftEnv1 (isWireOnly_liftEnvFst hW3)))))
+    rfl rfl fun ρ5 hp5 => by
       dsimp only [mapTy, qSumT, substExpr, liftEnv1, liftEnvFst, exprWk1]
       simp only [Expr.renameM, Expr.eval, env_get_succ, env_get_zero]
       obtain ⟨⟨⟨⟨⟨⟨hPre, _, hAx⟩, hesEq, hwinEq, _, hrEq⟩, _⟩, _⟩, _⟩, _⟩ := hp5
       have hSt : ((envHd (envTl (envTl (envTl (envTl ρ5))))).1.1,
           (envHd (envTl (envTl (envTl (envTl ρ5))))).1.2.1) =
-          (envHd (envTl (envTl (envTl (envTl (envTl ρ5)))))).1 :=
-        Prod.ext hesEq hwinEq
-      refine ⟨?_, hOut⟩
-      rw [hSt, hrEq, ← hAx]
-      exact hStep _ hPre))
+          (envHd (envTl (envTl (envTl (envTl (envTl ρ5)))))).1 := Prod.ext hesEq hwinEq
+      refine ⟨?_, hOut⟩; rw [hSt, hrEq, ← hAx]; exact hStep _ hPre)
 
-/-- **COMPLETE `.ch`-ARM `SubstOK` DISCHARGE (`bCore = 0 ≤ xS`!)** for
-`redFSAuthMultiBucketProg.handle`: returns `.inl (.inl (.inl (.inr none)))` and preserves state `(es0, winEp0)`
-and router state `r` verbatim with **ZERO** dynamic work! -/
-theorem redFSAuth_handle_ch_substOK {ℓ w n q : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt]
-    [Zero Pt] [SampleableType Pt]
-    {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
-    {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
-    {idOf : Party → IdentityKey} {hw0 : 0 < w}
-    {Ans : AnsPred (reSampI (sessBaseIface ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam
-        (fsaeadHeaderIface ℓ Pt))
-      (sessReSampFn ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) w hw0))}
-    {Wd : SiteD (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
-      (reSampI (sessBaseIface ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt))
-        (sessReSampFn ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) w hw0))}
+end LiveCert
+
+section LiveCertApi
+
+variable {ℓ w n q : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+  {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
+  {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
+
+local notation "FOps" => atomicFig8Ops ℓ Pt C Dh encPt encT lam
+local notation "FsReI(" h ")" =>
+  reSampI (sessBaseIface ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt))
+    (sessReSampFn ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) w h)
+
+theorem redFSAuth_handle_ch_substOK {idOf : Party → IdentityKey} {hw0 : 0 < w}
+    {Ans : AnsPred (FsReI(hw0))}
+    {Wd : SiteD (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) (FsReI(hw0))}
     (stage la gMain par : Bool) (sIdx qep' qR B0 maxSkip : ℕ) (tL : Option ℕ)
     (Pre Post : ((mapTy (fSortCKA ℓ Pt)
         (redFSAuthMultiBucketProg (q + 1) B0 1 qep' maxSkip gMain la tL par).σ).denote ×
       (IdentityKey × IdentityKey)) × (routerStTy ℓ Pt).denote → Prop)
-    (hStep : ∀ sr, Pre sr → Post sr)
-    (p : Party) (m0 m1 : CryptoGames.Ratchet.LibsignalInst.LibsignalMsgPublicPart ×
-      CryptoGames.CBC.Plain ℓ) (rOpt : Option (BitVec 256)) :
+    (hStep : ∀ sr, Pre sr → Post sr) (p : Party)
+    (m0 m1 : CryptoGames.Ratchet.LibsignalInst.LibsignalMsgPublicPart × CryptoGames.CBC.Plain ℓ)
+    (rOpt : Option (BitVec 256)) :
     let M := fsMultiPureAuxBundle ℓ Pt C Dh encPt encT idOf lam qep' qR B0 ($ᵗ (BitVec 256))
     let R := redFSAuthMultiBucketProg (q + 1) B0 1 qep' maxSkip gMain la tL par
     let tq : (Fig8G Pt ℓ).Domain := .inl (.inl (.inl (.inr (p, m0, m1, rOpt))))
-    let mapSamp : ∀ (s : (fsaeadMultiAtomicIface ℓ Pt qep' qR B0).smp.Samp)
-        {Δ : List (Ty (atomicSig ℓ Pt))},
-        Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ
-          ((fsaeadMultiAtomicIface ℓ Pt qep' qR B0).smp.sDom s) →
-          Comp (atomicFig8Ops ℓ Pt C Dh encPt encT lam)
-            (withAtomicSmp (fsaeadHeaderIface ℓ Pt)) Δ
-            ((fsaeadMultiAtomicIface ℓ Pt qep' qR B0).smp.sTy s) :=
+    let mapSamp : ∀ (s : (fsaeadMultiAtomicIface ℓ Pt qep' qR B0).smp.Samp) {Δ : List (Ty (atomicSig ℓ Pt))},
+        Expr FOps Δ ((fsaeadMultiAtomicIface ℓ Pt qep' qR B0).smp.sDom s) →
+          Comp FOps (withAtomicSmp (fsaeadHeaderIface ℓ Pt)) Δ ((fsaeadMultiAtomicIface ℓ Pt qep' qR B0).smp.sTy s) :=
       fun s {_} e => Comp.sample (I := fsaeadHeaderIface ℓ Pt) s e
     let qImpl := routerQueryMacro ℓ Pt C Dh encPt encT (idOf := idOf) (lam := lam) stage la sIdx qR
     let env3 := liftEnvFst (a := mapTy (fSortCKA ℓ Pt) R.σ) (rStTy := routerStTy ℓ Pt)
       (liftEnvFst (a := fig8SrcQT ℓ Pt) (rStTy := routerStTy ℓ Pt)
         (liftEnvFst (a := .prod IdKey IdKey) (rStTy := routerStTy ℓ Pt)
-          (envFst2 (O := atomicFig8Ops ℓ Pt C Dh encPt encT lam)
-            (a := (compilePureAuxRed M (ckaToFig8Adapters ℓ Pt C Dh encPt encT idOf lam) R).σ)
+          (envFst2 (O := FOps) (a := (compilePureAuxRed M (ckaToFig8Adapters ℓ Pt C Dh encPt encT idOf lam) R).σ)
             (b := (fig8SmCodec ℓ Pt).Q) (r := routerStTy ℓ Pt))))
     SubstOK K decT hw0 (aEnc ℓ Pt) Ans Wd mapSamp qImpl env3 (.snd (.var .zero))
-      (fun ρ =>
-        Pre (((envHd ρ).1, (envHd (envTl (envTl ρ))).1), (envHd ρ).2) ∧
-        (envHd (envTl ρ)).1 = (fig8AdaptQ ℓ Pt C Dh encPt encT lam).eval
-          (.cons ((fig8SmCodec ℓ Pt).qenc tq) .nil) ∧
+      (fun ρ => Pre (((envHd ρ).1, (envHd (envTl (envTl ρ))).1), (envHd ρ).2) ∧
+        (envHd (envTl ρ)).1 = (fig8AdaptQ ℓ Pt C Dh encPt encT lam).eval (.cons ((fig8SmCodec ℓ Pt).qenc tq) .nil) ∧
         (envHd (envTl (envTl ρ))).1 = (idOf .A, idOf .B))
       (Comp.wkTop3 (compilePureAuxComp M R.handle))
-      (fun _ (v : (Ty.prod (.prod (fig8SrcRT ℓ Pt) (mapTy (fSortCKA ℓ Pt) R.σ))
-          (routerStTy ℓ Pt)).denote) =>
+      (fun _ (v : (Ty.prod (.prod (fig8SrcRT ℓ Pt) (mapTy (fSortCKA ℓ Pt) R.σ)) (routerStTy ℓ Pt)).denote) =>
         Post ((v.1.2, (idOf .A, idOf .B)), v.2) ∧
-        SrcROutOK (ℓ := ℓ) (Pt := Pt)
-          (48 * ℓ + 2 ^ 26) (2 * n + 48 * ℓ + 2 ^ 26) (48 * ℓ + 2 ^ 28 * (q + 2))
-          tq v.1.1) 0 := by
+        SrcROutOK (ℓ := ℓ) (Pt := Pt) (48 * ℓ + 2 ^ 26) (2 * n + 48 * ℓ + 2 ^ 26)
+          (48 * ℓ + 2 ^ 28 * (q + 2)) tq v.1.1) 0 := by
   intro M R tq mapSamp qImpl env3
-  obtain ⟨xCh, hChEq⟩ := fig8AdaptQ_qenc_ch (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (lam := lam) p m0 m1 rOpt
-  obtain ⟨cTr, cDl, cIj, cCr, hEqH⟩ :
-      ∃ cTr cDl cIj cCr, R.handle = mkHandle5Arm cTr cDl cIj cCr := ⟨_, _, _, _, rfl⟩
-  have hMain := mkHandle5Arm_ch_substOK (K := K) (decT := decT) (hw0 := hw0) (Ans := Ans)
-    (Wd := Wd) (adσ := (compilePureAuxRed M (ckaToFig8Adapters ℓ Pt C Dh encPt encT idOf lam) R).σ)
+  obtain ⟨xCh, hChEq⟩ : ∃ xCh, (fig8AdaptQ ℓ Pt C Dh encPt encT lam).eval
+      (.cons ((fig8SmCodec ℓ Pt).qenc tq) .nil) = .inl (.inl (.inl (.inr xCh))) := ⟨_, rfl⟩
+  obtain ⟨cTr, cDl, cIj, cCr, hEqH⟩ : ∃ cTr cDl cIj cCr, R.handle = mkHandle5Arm cTr cDl cIj cCr :=
+    ⟨_, _, _, _, rfl⟩
+  have hMain := mkHandle5Arm_ch_substOK (K := K) (decT := decT) (hw0 := hw0) (Ans := Ans) (Wd := Wd)
+    (adσ := (compilePureAuxRed M (ckaToFig8Adapters ℓ Pt C Dh encPt encT idOf lam) R).σ)
     (bQ := (fig8SmCodec ℓ Pt).Q) M mapSamp qImpl cTr cDl cIj cCr (idOf .A, idOf .B) xCh
-    Pre Post hStep
-    (SrcROutOK (ℓ := ℓ) (Pt := Pt)
-      (48 * ℓ + 2 ^ 26) (2 * n + 48 * ℓ + 2 ^ 26) (48 * ℓ + 2 ^ 28 * (q + 2)) tq)
-    (srcROutOK_ch_none _ _ _ p m0 m1 rOpt)
-  dsimp only at hMain
-  rw [← hEqH] at hMain
+    Pre Post hStep (SrcROutOK (ℓ := ℓ) (Pt := Pt) (48 * ℓ + 2 ^ 26) (2 * n + 48 * ℓ + 2 ^ 26)
+      (48 * ℓ + 2 ^ 28 * (q + 2)) tq) (srcROutOK_ch_none _ _ _ p m0 m1 rOpt)
+  dsimp only at hMain; rw [← hEqH] at hMain
   exact hMain.conseq (fun ρ hp => ⟨hp.1, hp.2.1.trans hChEq, hp.2.2⟩) (fun _ _ _ hq => hq) le_rfl
 
-/-- Strictly smaller residual core obligation for `#47 redFSAuth` once `bSplit` (`≤ 2 ^ 20`),
-**`finish`** (`0 ≤ fig8XF`), **`hLay3`**, **`hGen`**, `hOps`, `hPrimA`, `hChDflt`, `hChWFit`,
-`guardRed`, `clampFig8CostedReds`, and **`ckaToFig8Adapters`** peeling are ALL discharged! -/
-structure RedFSAuthLiveCert {ℓ w n q : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
-    [SampleableType Pt] (hWin : RAMWordWindow w) (hLawfulPt : LawfulBitCodec Pt)
+/-- Shared residual certificate body parameterized by an arm filter `ArmP`. -/
+abbrev FsAuthCertBody (hWin : RAMWordWindow w) (hLawfulPt : LawfulBitCodec Pt)
+    (idA idB : IdentityKey) (stage la : Bool) (j qep' : ℕ) (tL : Option ℕ) (t xI xS : ℕ)
+    (needMono : Bool) (ArmP : (Fig8G Pt ℓ).Domain → Prop) : Prop :=
+  let hw0 : 0 < w := pos_of_ramWordWindow hWin
+  let Ans := fsCertAns (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT lam w n q
+  let hfin : GsuppFiniteAll (FsReI(hw0)) Ans :=
+    fsCertAns_gsuppFiniteAll (ℓ := ℓ) (n := n) (q := q) hw0 hLawfulPt C K Dh encPt encT decT lam
+  let qc := fsQC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT lam w hw0 n q
+  let Wd := (sessDynKit hWin.1 hWin.2 RAMMacros.none (A := Ans) hfin qc).W
+  let B0 := (q + 1) * (maxForwardJumps + 1)
+  let sIdx := (q + 1) * (t - healEpoch tL) + j
+  let qR := min (2 * q) (q + 2)
+  let idOf := idsOf idA idB
+  let M := fsMultiPureAuxBundle ℓ Pt C Dh encPt encT idOf lam qep' qR B0 ($ᵗ (BitVec 256))
+  let R := redFSAuthMultiBucketProg (q + 1) B0 1 qep' maxForwardJumps (decide (j = 0)) la tL
+    (decide (Party.senderOf t == .A))
+  let mapSamp : ∀ (s : (fsaeadMultiAtomicIface ℓ Pt qep' qR B0).smp.Samp) {Δ : List (Ty (atomicSig ℓ Pt))},
+      Expr FOps Δ ((fsaeadMultiAtomicIface ℓ Pt qep' qR B0).smp.sDom s) →
+        Comp FOps (withAtomicSmp (fsaeadHeaderIface ℓ Pt)) Δ ((fsaeadMultiAtomicIface ℓ Pt qep' qR B0).smp.sTy s) :=
+    fun s {_} e => Comp.sample (I := fsaeadHeaderIface ℓ Pt) s e
+  let qImpl := routerQueryMacro ℓ Pt C Dh encPt encT (idOf := idOf) (lam := lam) stage la sIdx qR
+  ∃ (Reach : ℕ → ((mapTy (fSortCKA ℓ Pt) R.σ).denote × (IdentityKey × IdentityKey)) ×
+        (routerStTy ℓ Pt).denote → Prop)
+    (rInitPred : (routerStTy ℓ Pt).denote → Prop) (bInit : ℕ),
+    (2 ^ 20 + bInit ≤ xI) ∧
+    (rInitPred (fun _ => (false, none), fun _ => (false, none))) ∧
+    (∀ k s r, k ≤ q → Reach k (s, r) →
+      ValFitsW w (aEnc ℓ Pt) (.prod (.prod (mapTy (fSortCKA ℓ Pt) R.σ) (.prod IdKey IdKey)) (routerStTy ℓ Pt))
+        (s, r) ∧ s.2 = (idOf .A, idOf .B)) ∧
+    (needMono = true → ∀ k < q, ∀ sr, Reach (k + 1) sr → Reach k sr) ∧
+    (SubstOK K decT hw0 (aEnc ℓ Pt) Ans Wd mapSamp qImpl
+      (liftEnvFst (a := .unit) (rStTy := routerStTy ℓ Pt)
+        (liftEnvFst (a := .prod IdKey IdKey) (rStTy := routerStTy ℓ Pt)
+          (liftEnvFst (a := .prod .unit (.prod IdKey IdKey)) (rStTy := routerStTy ℓ Pt)
+            (envId1 (O := FOps) (a := .unit)))))
+      (.snd (.var .zero))
+      (fun ρ => (envHd (envTl ρ)).1 = (idOf .A, idOf .B) ∧ rInitPred (envHd ρ).2)
+      (Comp.wkTop2 (compilePureAuxComp M R.init))
+      (fun _ (v : (Ty.prod (.prod .unit (mapTy (fSortCKA ℓ Pt) R.σ)) (routerStTy ℓ Pt)).denote) =>
+        Reach q ((v.1.2, (idOf .A, idOf .B)), v.2)) bInit) ∧
+    (∀ k < q, ∀ tq, fig8QinOf Pt ℓ w n tq → ArmP tq →
+      SubstOK K decT hw0 (aEnc ℓ Pt) Ans Wd mapSamp qImpl
+        (liftEnvFst (a := mapTy (fSortCKA ℓ Pt) R.σ) (rStTy := routerStTy ℓ Pt)
+          (liftEnvFst (a := fig8SrcQT ℓ Pt) (rStTy := routerStTy ℓ Pt)
+            (liftEnvFst (a := .prod IdKey IdKey) (rStTy := routerStTy ℓ Pt)
+              (envFst2 (O := FOps)
+                (a := (compilePureAuxRed M (ckaToFig8Adapters ℓ Pt C Dh encPt encT idOf lam) R).σ)
+                (b := (fig8SmCodec ℓ Pt).Q) (r := routerStTy ℓ Pt)))))
+        (.snd (.var .zero))
+        (fun ρ => Reach (k + 1) (((envHd ρ).1, (envHd (envTl (envTl ρ))).1), (envHd ρ).2) ∧
+          (envHd (envTl ρ)).1 = (fig8AdaptQ ℓ Pt C Dh encPt encT lam).eval (.cons ((fig8SmCodec ℓ Pt).qenc tq) .nil) ∧
+          (envHd (envTl (envTl ρ))).1 = (idOf .A, idOf .B))
+        (Comp.wkTop3 (compilePureAuxComp M R.handle))
+        (fun _ (v : (Ty.prod (.prod (fig8SrcRT ℓ Pt) (mapTy (fSortCKA ℓ Pt) R.σ)) (routerStTy ℓ Pt)).denote) =>
+          Reach k ((v.1.2, (idOf .A, idOf .B)), v.2) ∧
+          SrcROutOK (ℓ := ℓ) (Pt := Pt) (48 * ℓ + 2 ^ 26) (2 * n + 48 * ℓ + 2 ^ 26)
+            (48 * ℓ + 2 ^ 28 * (q + 2)) tq v.1.1) xS)
+
+structure RedFSAuthLiveCert (hWin : RAMWordWindow w) (hLawfulPt : LawfulBitCodec Pt)
     (C : Crypto) (K : MlKem) (idA idB : IdentityKey) (Dh : DHFun (BitVec 256) Pt)
     (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt)
-    (stage la : Bool) (j qep' : ℕ) (tL : Option ℕ) (t : ℕ)
-    (xI xS : ℕ) : Prop where
-  spec :
-    let hw0 : 0 < w := pos_of_ramWordWindow hWin
-    let Ans := fsCertAns (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT lam w n q
-    let hfin : GsuppFiniteAll
-        (reSampI (sessBaseIface ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt))
-          (sessReSampFn ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) w hw0))
-        Ans :=
-      fsCertAns_gsuppFiniteAll (ℓ := ℓ) (n := n) (q := q) hw0 hLawfulPt C K Dh encPt encT decT lam
-    let qc := fsQC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT lam w hw0 n q
-    let Wd := (sessDynKit hWin.1 hWin.2 RAMMacros.none (A := Ans) hfin qc).W
-    let B0 := (q + 1) * (maxForwardJumps + 1)
-    let sIdx := (q + 1) * (t - healEpoch tL) + j
-    let qR := min (2 * q) (q + 2)
-    let idOf := idsOf idA idB
-    let M := fsMultiPureAuxBundle ℓ Pt C Dh encPt encT idOf lam qep' qR B0 ($ᵗ (BitVec 256))
-    let R := redFSAuthMultiBucketProg (q + 1) B0 1 qep' maxForwardJumps (decide (j = 0)) la tL
-      (decide (Party.senderOf t == .A))
-    let mapSamp : ∀ (s : (fsaeadMultiAtomicIface ℓ Pt qep' qR B0).smp.Samp)
-        {Δ : List (Ty (atomicSig ℓ Pt))},
-        Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ
-          ((fsaeadMultiAtomicIface ℓ Pt qep' qR B0).smp.sDom s) →
-          Comp (atomicFig8Ops ℓ Pt C Dh encPt encT lam)
-            (withAtomicSmp (fsaeadHeaderIface ℓ Pt)) Δ
-            ((fsaeadMultiAtomicIface ℓ Pt qep' qR B0).smp.sTy s) :=
-      fun s {_} e => Comp.sample (I := fsaeadHeaderIface ℓ Pt) s e
-    let qImpl := routerQueryMacro ℓ Pt C Dh encPt encT (idOf := idOf) (lam := lam) stage la sIdx qR
-    ∃ (Reach : ℕ → ((mapTy (fSortCKA ℓ Pt) R.σ).denote × (IdentityKey × IdentityKey)) ×
-          (routerStTy ℓ Pt).denote → Prop)
-      (rInitPred : (routerStTy ℓ Pt).denote → Prop)
-      (bInit : ℕ),
-      (2 ^ 20 + bInit ≤ xI) ∧
-      (rInitPred (fun _ => (false, none), fun _ => (false, none))) ∧
-      (∀ k s r, k ≤ q → Reach k (s, r) →
-        ValFitsW w (aEnc ℓ Pt)
-          (.prod (.prod (mapTy (fSortCKA ℓ Pt) R.σ) (.prod IdKey IdKey)) (routerStTy ℓ Pt))
-          (s, r) ∧
-        s.2 = (idOf .A, idOf .B)) ∧
-      (SubstOK K decT hw0 (aEnc ℓ Pt) Ans Wd mapSamp qImpl
-        (liftEnvFst (a := .unit) (rStTy := routerStTy ℓ Pt)
-          (liftEnvFst (a := .prod IdKey IdKey) (rStTy := routerStTy ℓ Pt)
-            (liftEnvFst (a := .prod .unit (.prod IdKey IdKey)) (rStTy := routerStTy ℓ Pt)
-              (envId1 (O := atomicFig8Ops ℓ Pt C Dh encPt encT lam) (a := .unit)))))
-        (.snd (.var .zero))
-        (fun ρ => (envHd (envTl ρ)).1 = (idOf .A, idOf .B) ∧ rInitPred (envHd ρ).2)
-        (Comp.wkTop2 (compilePureAuxComp M R.init))
-        (fun _ (v : (Ty.prod (.prod .unit (mapTy (fSortCKA ℓ Pt) R.σ)) (routerStTy ℓ Pt)).denote) =>
-          Reach q ((v.1.2, (idOf .A, idOf .B)), v.2)) bInit) ∧
-      (∀ k < q, ∀ tq, fig8QinOf Pt ℓ w n tq →
-        SubstOK K decT hw0 (aEnc ℓ Pt) Ans Wd mapSamp qImpl
-          (liftEnvFst (a := mapTy (fSortCKA ℓ Pt) R.σ) (rStTy := routerStTy ℓ Pt)
-            (liftEnvFst (a := fig8SrcQT ℓ Pt) (rStTy := routerStTy ℓ Pt)
-              (liftEnvFst (a := .prod IdKey IdKey) (rStTy := routerStTy ℓ Pt)
-                (envFst2 (O := atomicFig8Ops ℓ Pt C Dh encPt encT lam)
-                  (a := (compilePureAuxRed M (ckaToFig8Adapters ℓ Pt C Dh encPt encT idOf lam) R).σ)
-                  (b := (fig8SmCodec ℓ Pt).Q) (r := routerStTy ℓ Pt)))))
-          (.snd (.var .zero))
-          (fun ρ =>
-            Reach (k + 1) (((envHd ρ).1, (envHd (envTl (envTl ρ))).1), (envHd ρ).2) ∧
-            (envHd (envTl ρ)).1 = (fig8AdaptQ ℓ Pt C Dh encPt encT lam).eval
-              (.cons ((fig8SmCodec ℓ Pt).qenc tq) .nil) ∧
-            (envHd (envTl (envTl ρ))).1 = (idOf .A, idOf .B))
-          (Comp.wkTop3 (compilePureAuxComp M R.handle))
-          (fun _ (v : (Ty.prod (.prod (fig8SrcRT ℓ Pt) (mapTy (fSortCKA ℓ Pt) R.σ))
-              (routerStTy ℓ Pt)).denote) =>
-            Reach k ((v.1.2, (idOf .A, idOf .B)), v.2) ∧
-            SrcROutOK (ℓ := ℓ) (Pt := Pt)
-              (48 * ℓ + 2 ^ 26) (2 * n + 48 * ℓ + 2 ^ 26) (48 * ℓ + 2 ^ 28 * (q + 2))
-              tq v.1.1) xS)
+    (stage la : Bool) (j qep' : ℕ) (tL : Option ℕ) (t xI xS : ℕ) : Prop where
+  spec : FsAuthCertBody (ℓ := ℓ) (w := w) (n := n) (q := q) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
+    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) hWin hLawfulPt idA idB stage la
+    j qep' tL t xI xS false (fun _ => True)
 
-/-- Strictly smaller **4-live-arm** residual core obligation for `#47 redFSAuth`:
-**`.ch` arm (`0 ≤ xS`), `finish` (`0 ≤ fig8XF`), `bSplit` (`≤ 2 ^ 20`), `hCost`, `hqFits`,
-`hLay3`, `hGen`, `hOps`, `hPrimA`, `hChDflt`, `hChWFit`, `guardRed`, `clamp`, AND `ckaToFig8Adapters`
-ARE ALL DISCHARGED!** Only `init` + the 4 live `handle` query constructors (`tr`, `dl`, `ij`, `cr`)
-remain! -/
-structure RedFSAuth4ArmCert {ℓ w n q : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
-    [SampleableType Pt] (hWin : RAMWordWindow w) (hLawfulPt : LawfulBitCodec Pt)
+structure RedFSAuth4ArmCert (hWin : RAMWordWindow w) (hLawfulPt : LawfulBitCodec Pt)
     (C : Crypto) (K : MlKem) (idA idB : IdentityKey) (Dh : DHFun (BitVec 256) Pt)
     (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt)
-    (stage la : Bool) (j qep' : ℕ) (tL : Option ℕ) (t : ℕ)
-    (xI xS : ℕ) : Prop where
-  spec :
-    let hw0 : 0 < w := pos_of_ramWordWindow hWin
-    let Ans := fsCertAns (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT lam w n q
-    let hfin : GsuppFiniteAll
-        (reSampI (sessBaseIface ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt))
-          (sessReSampFn ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) w hw0))
-        Ans :=
-      fsCertAns_gsuppFiniteAll (ℓ := ℓ) (n := n) (q := q) hw0 hLawfulPt C K Dh encPt encT decT lam
-    let qc := fsQC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT lam w hw0 n q
-    let Wd := (sessDynKit hWin.1 hWin.2 RAMMacros.none (A := Ans) hfin qc).W
-    let B0 := (q + 1) * (maxForwardJumps + 1)
-    let sIdx := (q + 1) * (t - healEpoch tL) + j
-    let qR := min (2 * q) (q + 2)
-    let idOf := idsOf idA idB
-    let M := fsMultiPureAuxBundle ℓ Pt C Dh encPt encT idOf lam qep' qR B0 ($ᵗ (BitVec 256))
-    let R := redFSAuthMultiBucketProg (q + 1) B0 1 qep' maxForwardJumps (decide (j = 0)) la tL
-      (decide (Party.senderOf t == .A))
-    let mapSamp : ∀ (s : (fsaeadMultiAtomicIface ℓ Pt qep' qR B0).smp.Samp)
-        {Δ : List (Ty (atomicSig ℓ Pt))},
-        Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ
-          ((fsaeadMultiAtomicIface ℓ Pt qep' qR B0).smp.sDom s) →
-          Comp (atomicFig8Ops ℓ Pt C Dh encPt encT lam)
-            (withAtomicSmp (fsaeadHeaderIface ℓ Pt)) Δ
-            ((fsaeadMultiAtomicIface ℓ Pt qep' qR B0).smp.sTy s) :=
-      fun s {_} e => Comp.sample (I := fsaeadHeaderIface ℓ Pt) s e
-    let qImpl := routerQueryMacro ℓ Pt C Dh encPt encT (idOf := idOf) (lam := lam) stage la sIdx qR
-    ∃ (Reach : ℕ → ((mapTy (fSortCKA ℓ Pt) R.σ).denote × (IdentityKey × IdentityKey)) ×
-          (routerStTy ℓ Pt).denote → Prop)
-      (rInitPred : (routerStTy ℓ Pt).denote → Prop)
-      (bInit : ℕ),
-      (2 ^ 20 + bInit ≤ xI) ∧
-      (rInitPred (fun _ => (false, none), fun _ => (false, none))) ∧
-      (∀ k s r, k ≤ q → Reach k (s, r) →
-        ValFitsW w (aEnc ℓ Pt)
-          (.prod (.prod (mapTy (fSortCKA ℓ Pt) R.σ) (.prod IdKey IdKey)) (routerStTy ℓ Pt))
-          (s, r) ∧
-        s.2 = (idOf .A, idOf .B)) ∧
-      (∀ k < q, ∀ sr, Reach (k + 1) sr → Reach k sr) ∧
-      (SubstOK K decT hw0 (aEnc ℓ Pt) Ans Wd mapSamp qImpl
-        (liftEnvFst (a := .unit) (rStTy := routerStTy ℓ Pt)
-          (liftEnvFst (a := .prod IdKey IdKey) (rStTy := routerStTy ℓ Pt)
-            (liftEnvFst (a := .prod .unit (.prod IdKey IdKey)) (rStTy := routerStTy ℓ Pt)
-              (envId1 (O := atomicFig8Ops ℓ Pt C Dh encPt encT lam) (a := .unit)))))
-        (.snd (.var .zero))
-        (fun ρ => (envHd (envTl ρ)).1 = (idOf .A, idOf .B) ∧ rInitPred (envHd ρ).2)
-        (Comp.wkTop2 (compilePureAuxComp M R.init))
-        (fun _ (v : (Ty.prod (.prod .unit (mapTy (fSortCKA ℓ Pt) R.σ)) (routerStTy ℓ Pt)).denote) =>
-          Reach q ((v.1.2, (idOf .A, idOf .B)), v.2)) bInit) ∧
-      (∀ k < q, ∀ tq, fig8QinOf Pt ℓ w n tq →
-        (∀ p m0 m1 rOpt, tq ≠ .inl (.inl (.inl (.inr (p, m0, m1, rOpt))))) →
-        SubstOK K decT hw0 (aEnc ℓ Pt) Ans Wd mapSamp qImpl
-          (liftEnvFst (a := mapTy (fSortCKA ℓ Pt) R.σ) (rStTy := routerStTy ℓ Pt)
-            (liftEnvFst (a := fig8SrcQT ℓ Pt) (rStTy := routerStTy ℓ Pt)
-              (liftEnvFst (a := .prod IdKey IdKey) (rStTy := routerStTy ℓ Pt)
-                (envFst2 (O := atomicFig8Ops ℓ Pt C Dh encPt encT lam)
-                  (a := (compilePureAuxRed M (ckaToFig8Adapters ℓ Pt C Dh encPt encT idOf lam) R).σ)
-                  (b := (fig8SmCodec ℓ Pt).Q) (r := routerStTy ℓ Pt)))))
-          (.snd (.var .zero))
-          (fun ρ =>
-            Reach (k + 1) (((envHd ρ).1, (envHd (envTl (envTl ρ))).1), (envHd ρ).2) ∧
-            (envHd (envTl ρ)).1 = (fig8AdaptQ ℓ Pt C Dh encPt encT lam).eval
-              (.cons ((fig8SmCodec ℓ Pt).qenc tq) .nil) ∧
-            (envHd (envTl (envTl ρ))).1 = (idOf .A, idOf .B))
-          (Comp.wkTop3 (compilePureAuxComp M R.handle))
-          (fun _ (v : (Ty.prod (.prod (fig8SrcRT ℓ Pt) (mapTy (fSortCKA ℓ Pt) R.σ))
-              (routerStTy ℓ Pt)).denote) =>
-            Reach k ((v.1.2, (idOf .A, idOf .B)), v.2) ∧
-            SrcROutOK (ℓ := ℓ) (Pt := Pt)
-              (48 * ℓ + 2 ^ 26) (2 * n + 48 * ℓ + 2 ^ 26) (48 * ℓ + 2 ^ 28 * (q + 2))
-              tq v.1.1) xS)
+    (stage la : Bool) (j qep' : ℕ) (tL : Option ℕ) (t xI xS : ℕ) : Prop where
+  spec : FsAuthCertBody (ℓ := ℓ) (w := w) (n := n) (q := q) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
+    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) hWin hLawfulPt idA idB stage la
+    j qep' tL t xI xS true (fun tq => ∀ p m0 m1 rOpt, tq ≠ .inl (.inl (.inl (.inr (p, m0, m1, rOpt)))))
 
-/-- Lift `RedFSAuth4ArmCert` directly to **`RedFSAuthLiveCert`**, discharging `.ch` at **`0 ≤ xS`**! -/
-theorem RedFSAuth4ArmCert.toLiveCert {ℓ w n q : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt]
-    [Zero Pt] [SampleableType Pt] {hWin : RAMWordWindow w} {hLawfulPt : LawfulBitCodec Pt}
-    {C : Crypto} {K : MlKem} {idA idB : IdentityKey} {Dh : DHFun (BitVec 256) Pt}
-    {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
-    {stage la : Bool} {j qep' : ℕ} {tL : Option ℕ} {t xI xS : ℕ}
+theorem RedFSAuth4ArmCert.toLiveCert {hWin : RAMWordWindow w} {hLawfulPt : LawfulBitCodec Pt}
+    {idA idB : IdentityKey} {stage la : Bool} {j qep' : ℕ} {tL : Option ℕ} {t xI xS : ℕ}
     (h4 : RedFSAuth4ArmCert (ℓ := ℓ) (w := w) (n := n) (q := q) hWin hLawfulPt C K idA idB
       Dh encPt encT decT lam stage la j qep' tL t xI xS) :
     RedFSAuthLiveCert (ℓ := ℓ) (w := w) (n := n) (q := q) hWin hLawfulPt C K idA idB
       Dh encPt encT decT lam stage la j qep' tL t xI xS := by
   refine ⟨?_⟩
   obtain ⟨Reach, rInitPred, bInit, hBLe, hInitR, hValAux, hMono, hInit, h4Arms⟩ := h4.spec
-  refine ⟨Reach, rInitPred, bInit, hBLe, hInitR, hValAux, hInit, ?_⟩
-  intro k hk tq hQin
+  refine ⟨Reach, rInitPred, bInit, hBLe, hInitR, hValAux, (fun h => by cases h), hInit, fun k hk tq hQin _ => ?_⟩
   rcases tq with (((⟨p, m, rOpt⟩ | ⟨p, m0, m1, rOpt⟩) | ⟨p, c⟩) | ⟨p, c⟩) | p
-  · exact h4Arms k hk _ hQin (fun _ _ _ _ h => by cases h)
-  · exact (redFSAuth_handle_ch_substOK stage la (decide (j = 0))
-      (decide (Party.senderOf t == .A)) ((q + 1) * (t - healEpoch tL) + j) qep'
-      (min (2 * q) (q + 2)) ((q + 1) * (maxForwardJumps + 1)) maxForwardJumps tL
-      (Reach (k + 1)) (Reach k) (hMono k hk) p m0 m1 rOpt).conseq
+  · exact h4Arms k hk _ hQin fun _ _ _ _ h => by cases h
+  · exact (redFSAuth_handle_ch_substOK stage la (decide (j = 0)) (decide (Party.senderOf t == .A))
+      ((q + 1) * (t - healEpoch tL) + j) qep' (min (2 * q) (q + 2)) ((q + 1) * (maxForwardJumps + 1))
+      maxForwardJumps tL (Reach (k + 1)) (Reach k) (hMono rfl k hk) p m0 m1 rOpt).conseq
       (fun _ h => h) (fun _ _ _ h => h) (Nat.zero_le xS)
-  · exact h4Arms k hk _ hQin (fun _ _ _ _ h => by cases h)
-  · exact h4Arms k hk _ hQin (fun _ _ _ _ h => by cases h)
-  · exact h4Arms k hk _ hQin (fun _ _ _ _ h => by cases h)
+  · exact h4Arms k hk _ hQin fun _ _ _ _ h => by cases h
+  · exact h4Arms k hk _ hQin fun _ _ _ _ h => by cases h
+  · exact h4Arms k hk _ hQin fun _ _ _ _ h => by cases h
 
-/-- Lift `RedFSAuthLiveCert` directly to **`RedFSAuthCoreCert`**, discharging **`bSplit = 2 ^ 20`**
-(`exprWork_fig8SplitIn_le`) AND **`finish` at budget `0`** (`redFSAuth_finish_substOK`)! -/
-theorem RedFSAuthLiveCert.toCoreCert {ℓ w n q : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt]
-    [Zero Pt] [SampleableType Pt] {hWin : RAMWordWindow w} {hLawfulPt : LawfulBitCodec Pt}
-    {C : Crypto} {K : MlKem} {idA idB : IdentityKey} {Dh : DHFun (BitVec 256) Pt}
-    {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
-    {stage la : Bool} {j qep' : ℕ} {tL : Option ℕ} {t xI xS : ℕ}
+theorem RedFSAuthLiveCert.toCoreCert {hWin : RAMWordWindow w} {hLawfulPt : LawfulBitCodec Pt}
+    {idA idB : IdentityKey} {stage la : Bool} {j qep' : ℕ} {tL : Option ℕ} {t xI xS : ℕ}
     (hqep' : qep' ≤ q + 5) (hqFits : Fits w (q + 9))
     (htL : tL ∈ admissibleLastLeakGuesses (2 + 1) (qep' + 1))
     (hLive : RedFSAuthLiveCert (ℓ := ℓ) (w := w) (n := n) (q := q) hWin hLawfulPt C K idA idB
@@ -1772,16 +1106,15 @@ theorem RedFSAuthLiveCert.toCoreCert {ℓ w n q : ℕ} {Pt : Type} [BitCodec Pt]
     RedFSAuthCoreCert (ℓ := ℓ) (w := w) (n := n) (q := q) hWin hLawfulPt C K idA idB Dh encPt
       encT decT lam stage la j qep' tL t xI xS 0 := by
   refine ⟨?_⟩
-  obtain ⟨Reach, rInitPred, bInit, hBLe, hInitR, hValAux, hInit, hHandle⟩ := hLive.spec
-  refine ⟨Reach, rInitPred, 2 ^ 20, bInit, hBLe, ?_, hInitR, hValAux, hInit, hHandle, ?_⟩
-  · intro ρ
-    exact exprWork_fig8SplitIn_le hWin.1 hWin.2 _ _ (idsOf idA idB) ρ
-  · intro k _
-    exact redFSAuth_finish_substOK stage la (decide (j = 0)) (decide (Party.senderOf t == .A))
+  obtain ⟨Reach, rInitPred, bInit, hBLe, hInitR, hValAux, _, hInit, hHandle⟩ := hLive.spec
+  exact ⟨Reach, rInitPred, 2 ^ 20, bInit, hBLe,
+    fun ρ => exprWork_fig8SplitIn_le hWin.1 hWin.2 _ _ (idsOf idA idB) ρ,
+    hInitR, hValAux, hInit, fun k hk tq hQin => hHandle k hk tq hQin trivial,
+    fun k _ => redFSAuth_finish_substOK stage la (decide (j = 0)) (decide (Party.senderOf t == .A))
       ((q + 1) * (t - healEpoch tL) + j) q qep' (min (2 * q) (q + 2))
       ((q + 1) * (maxForwardJumps + 1)) maxForwardJumps tL
-      (redFSAuthFinishBudget_of_bounds hWin.1 hqFits hqep' htL)
+      (redFSAuthFinishBudget_of_bounds hWin.1 hqFits hqep' htL)⟩
 
-end LiveCert
+end LiveCertApi
 
 end Computational.Proofs.WordRAM.Session.RedFSAuthBody

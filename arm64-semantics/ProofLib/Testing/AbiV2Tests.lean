@@ -48,8 +48,8 @@ theorem test_universal_frames :
 theorem test_fnSpecAt_persistent (onExit : ProcessOutcome → Prop) (addr : BitVec 64) :
     FnSpecAt onExit addr addOneSpec ⊢
       (FnSpecAt onExit addr addOneSpec ∗ FnSpecAt onExit addr addOneSpec) := by
-  iIntros #hfn
-  iFrame
+  ipm intro pers hfn
+  ipm frame
 
 /-- 3. Seamless V1 ↔ V2 bijection (`AbiCallOk ↔ (ctx ⊢ FnSpecAt ...)`). -/
 theorem test_v1_v2_roundtrip (onExit : ProcessOutcome → Prop) (entry : BitVec 64)
@@ -62,9 +62,9 @@ theorem test_v1_v2_roundtrip (onExit : ProcessOutcome → Prop) (entry : BitVec 
 theorem test_no_veneers_emp (atom : CodeAtom) (pl : LinkPlacement)
     (hno : ∀ off, pl.veneerAt atom.id off = none) :
     CodeAtomLoaded atom pl ⊢ (CodeAtomLoaded atom pl ∗ AtomVeneersLoaded atom pl) := by
-  iIntros #hcode
-  iDestruct (atomVeneersLoaded_of_noVeneers hno) as #hven
-  iFrame
+  ipm intro pers hcode
+  ipm have pers hven by atomVeneersLoaded_of_noVeneers hno
+  ipm frame
 
 /-- 5. Transparent veneer transport inside IPM without mentioning `x16`. -/
 theorem test_veneer_transport (onExit : ProcessOutcome → Prop)

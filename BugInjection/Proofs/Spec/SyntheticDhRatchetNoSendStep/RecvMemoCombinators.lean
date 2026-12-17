@@ -12,6 +12,7 @@ module
 public import BugInjection.Proofs.Spec.SyntheticDhRatchetNoSendStep.RecvDagData
 public import BugInjection.Proofs.Spec.RealPrims.CryptoEval -- proof-setup: allow-public-import
 public import BugInjection.Proofs.Spec.RealPrims.KyberEval -- proof-setup: allow-public-import
+import BugInjection.Proofs.Spec.Common.RealDagTermKit
 
 /-!
 # Real-Primitive Symbolic-SPQR Safe-Memo Combinators (`RecvMemoCombinators.lean`)
@@ -42,6 +43,8 @@ open Symbolic.BugInjection.Proofs.CliExec.CompHooks0RealKyberLits
   (compKyberCt0 compKyberE0 compKyberPk compKyberSs0)
 open Symbolic.BugInjection.Proofs.RealPrims.CryptoEval
   (hmacSha256Fast aesCbcEncryptFast x25519PubBytesFast x25519DhBytesFast)
+open Symbolic.BugInjection.Proofs.Common.RealDagTermKit
+  (notAnyAi_of_noAiSuffix notAnyAi_of_noStrictAiSuffix not_memoCollisionOn_of_dag3Way_split)
 open Symbolic.BugInjection.Proofs.SyntheticDhRatchetNoSendStep.DefsI0 (dhAesPt0)
 open Symbolic.BugInjection.Proofs.SyntheticDhRatchetNoSendStep.RecvDagDefs
   (DagOp dagPairwiseOk dagPairwiseOk_eq_of_ai)
@@ -76,16 +79,11 @@ def bOfFor (_real : Bool) : Nat → HwBytes := bytesOfReal
 
 theorem bOfFor_eq_bytesOf (real : Bool) {id : Nat} (hid : id < zPrkId) :
     bOfFor real id = bytesOf id := by
+  have hne : ∀ k, zPrkId ≤ k → (id == k) = false := fun k hk => beq_false_of_ne (by omega)
   unfold bOfFor bytesOfReal
-  have h1 : (id == zPrkId) = false := beq_false_of_ne (by unfold zPrkId at hid ⊢; omega)
-  have h2 : (id == zCkeyId) = false := beq_false_of_ne (by unfold zPrkId at hid; unfold zCkeyId; omega)
-  have h3 : (id == zWmki2Id) = false := beq_false_of_ne (by unfold zPrkId at hid; unfold zWmki2Id; omega)
-  have h4 : (id == zMkeyId) = false := beq_false_of_ne (by unfold zPrkId at hid; unfold zMkeyId; omega)
-  have h5 : (id == zWmki3Id) = false := beq_false_of_ne (by unfold zPrkId at hid; unfold zWmki3Id; omega)
-  have h6 : (id == zIvId) = false := beq_false_of_ne (by unfold zPrkId at hid; unfold zIvId; omega)
-  have h7 : (id == zFmacId) = false := beq_false_of_ne (by unfold zPrkId at hid; unfold zFmacId; omega)
-  have h8 : (id == zMacId) = false := beq_false_of_ne (by unfold zPrkId at hid; unfold zMacId; omega)
-  simp [h1, h2, h3, h4, h5, h6, h7, h8]
+  simp [hne zPrkId (by decide), hne zCkeyId (by decide), hne zWmki2Id (by decide),
+    hne zMkeyId (by decide), hne zWmki3Id (by decide), hne zIvId (by decide),
+    hne zFmacId (by decide), hne zMacId (by decide)]
 
 def InterpMode (real : Bool) (interp : ExternInterpretation) : Prop :=
   if real then RealPrimsMatch interp else False
@@ -234,36 +232,13 @@ theorem notAnyAiNodeBytesFor_ne {real : Bool} {bs : HwBytes}
 
 theorem notAnyAiNodeBytesFor_of_noAiSuffixFor {real : Bool} {sfx bs : HwBytes}
     (h : noAiSuffixFor real sfx = true) (hsfx : sfx <:+ bs) :
-    notAnyAiNodeBytesFor real bs = true := by
-  rw [notAnyAiNodeBytesFor, List.all_eq_true]
-  intro id hid
-  have hall := List.all_eq_true.mp h id hid
-  cases hai : (opOf id).isAI
-  · simp
-  · simp only [hai, Bool.not_true, Bool.false_or, Bool.not_eq_true'] at hall ⊢
-    rw [beq_eq_false_iff_ne]
-    rintro rfl
-    obtain ⟨l, heq⟩ := hsfx
-    have hle : sfx.length ≤ (bOfFor real id).length := by rw [← heq]; simp
-    have hdrop : (bOfFor real id).drop ((bOfFor real id).length - sfx.length) = sfx := by
-      rw [← heq, show (l ++ sfx).length - sfx.length = l.length by simp, List.drop_left]
-    simp [hle, hdrop] at hall
+    notAnyAiNodeBytesFor real bs = true :=
+  notAnyAi_of_noAiSuffix h hsfx
 
 theorem notAnyAiNodeBytesFor_of_noStrictAiSuffixFor {real : Bool} {sfx bs : HwBytes}
     (h : noStrictAiSuffixFor real sfx = true) (hlt : sfx.length < bs.length) (hsfx : sfx <:+ bs) :
-    notAnyAiNodeBytesFor real bs = true := by
-  rw [notAnyAiNodeBytesFor, List.all_eq_true]
-  intro id hid
-  have hall := List.all_eq_true.mp h id hid
-  cases hai : (opOf id).isAI
-  · simp
-  · simp only [hai, Bool.not_true, Bool.false_or, Bool.not_eq_true'] at hall ⊢
-    rw [beq_eq_false_iff_ne]
-    rintro rfl
-    obtain ⟨l, heq⟩ := hsfx
-    have hdrop : (bOfFor real id).drop ((bOfFor real id).length - sfx.length) = sfx := by
-      rw [← heq, show (l ++ sfx).length - sfx.length = l.length by simp, List.drop_left]
-    simp [hlt, hdrop] at hall
+    notAnyAiNodeBytesFor real bs = true :=
+  notAnyAi_of_noStrictAiSuffix h hlt hsfx
 
 def SafeEntryFor (real : Bool) (pts : List DY.Bytes) (x : DY.Bytes × DY.Bytes × HwBytes) : Prop :=
   (x.1 ∈ pts ∧ x.2.2 = dhAesPt0) ∨
@@ -302,47 +277,6 @@ theorem termAtFor_congr {real : Bool} {interp : ExternInterpretation}
     TermAtFor real interp S g pts t₁ id :=
   heq ▸ h
 
-private theorem safeEntryFor_pair_no_collision {real : Bool}
-    {pts : List DY.Bytes} {known : DY.Bytes → Prop}
-    {x₁ x₂ : DY.Bytes × DY.Bytes × HwBytes}
-    (hs₁ : SafeEntryFor real pts x₁) (hs₂ : SafeEntryFor real pts x₂)
-    (hsh : x₁.2.1 ≠ x₂.2.1)
-    (hinj : assumedInjective x₁.1 = true ∨ assumedInjective x₂.1 = true)
-    (hpt₁ : x₁.1 ∈ pts → x₂.1 ∉ pts ∧ assumedInjective x₂.1 = true ∧ ¬ known x₂.1)
-    (hpt₂ : x₂.1 ∈ pts → x₁.1 ∉ pts ∧ assumedInjective x₁.1 = true ∧ ¬ known x₁.1)
-    (hbytes : x₁.2.2 = x₂.2.2) : False := by
-  rcases hs₁ with ⟨hm₁, hb₁⟩ | ⟨hn₁, hsfx₁⟩ | ⟨id₁, hid₁, hsh₁, hb₁, hai₁⟩
-  · rcases hs₂ with ⟨hm₂, _⟩ | ⟨hn₂, _⟩ | ⟨id₂, hid₂, _, hb₂, hai₂⟩
-    · exact (hpt₁ hm₁).1 hm₂
-    · have ha₂ := (hpt₁ hm₁).2.1; rw [hn₂] at ha₂; cases ha₂
-    · have hai := hai₂ (hpt₁ hm₁).2.1
-      have hno := ai_not_pt_for real hid₂ hai
-      exact hno (hb₂.symm.trans (hbytes.symm.trans hb₁))
-  · have ha₂ : assumedInjective x₂.1 = true := by
-      rcases hinj with h1 | h2
-      · rw [hn₁] at h1; cases h1
-      · exact h2
-    rcases hs₂ with ⟨hm₂, _⟩ | ⟨hn₂, _⟩ | ⟨id₂, hid₂, _, hb₂, hai₂⟩
-    · have ha₁ := (hpt₂ hm₂).2.1; rw [hn₁] at ha₁; cases ha₁
-    · rw [hn₂] at ha₂; cases ha₂
-    · exact notAnyAiNodeBytesFor_ne hsfx₁ hid₂ (hai₂ ha₂) (hbytes.trans hb₂)
-  · rcases hs₂ with ⟨hm₂, hb₂⟩ | ⟨hn₂, hsfx₂⟩ | ⟨id₂, hid₂, hsh₂, hb₂, hai₂⟩
-    · have hai := hai₁ (hpt₂ hm₂).2.1
-      have hno := ai_not_pt_for real hid₁ hai
-      exact hno (hb₁.symm.trans (hbytes.trans hb₂))
-    · have ha₁ : assumedInjective x₁.1 = true := by
-        rcases hinj with h1 | h2
-        · exact h1
-        · rw [hn₂] at h2; cases h2
-      exact notAnyAiNodeBytesFor_ne hsfx₂ hid₁ (hai₁ ha₁) (hbytes.symm.trans hb₁)
-    · have hai_or : (opOf id₁).isAI = true ∨ (opOf id₂).isAI = true := by
-        rcases hinj with h1 | h2
-        · exact Or.inl (hai₁ h1)
-        · exact Or.inr (hai₂ h2)
-      have hid_eq := dagPairwiseOk_eq_of_ai_for real hid₁ hid₂ hai_or
-        (hb₁.symm.trans (hbytes.trans hb₂))
-      exact hsh (hsh₁.trans (hid_eq ▸ hsh₂.symm))
-
 theorem not_memoCollisionOn_of_safeMemoFor
     {real : Bool} {interp : ExternInterpretation}
     {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost}
@@ -356,24 +290,11 @@ theorem not_memoCollisionOn_of_safeMemoFor
     (hsec : ∀ t ∈ storedSecrets tr, SafeMemoFor real interp S g pts t)
     (hpt_safe : ∀ t ∈ pts, SafeMemoFor real interp S g pts t)
     (hnew : ∀ t ∈ newTerms, SafeMemoFor real interp S g pts t) :
-    ¬ MemoCollisionOn interp r S g known tr vis newTerms [] := by
-  rintro ⟨x₁, hx₁_raw, x₂, hx₂_raw, hsh, hinj, hpt₁, hpt₂, hbytes⟩
-  rw [hpts, List.append_nil] at hpt₁ hpt₂
-  obtain ⟨t₁, ht₁, hmx₁⟩ := List.mem_flatMap.mp hx₁_raw
-  have hs₁ : SafeEntryFor real pts x₁ := hnew t₁ ht₁ x₁ hmx₁
-  have hs₂ : SafeEntryFor real pts x₂ := by
-    rcases List.mem_append.mp hx₂_raw with hx₂_pref | hx₂_new
-    · obtain ⟨t₂, ht₂, hmx₂⟩ := List.mem_flatMap.mp hx₂_pref
-      dsimp only [prefixTerms, principalTerms] at ht₂
-      rw [hpts] at ht₂
-      simp only [List.mem_append, List.mem_map] at ht₂
-      rcases ht₂ with ((hsnd | ⟨ls, hls, rfl⟩) | hsc) | hpt
-      · exact hsend t₂ hsnd x₂ hmx₂
-      · exact hsts ls hls x₂ hmx₂
-      · exact hsec t₂ hsc x₂ hmx₂
-      · exact hpt_safe t₂ hpt x₂ hmx₂
-    · obtain ⟨t₂, ht₂, hmx₂⟩ := List.mem_flatMap.mp hx₂_new
-      exact hnew t₂ ht₂ x₂ hmx₂
-  exact safeEntryFor_pair_no_collision hs₁ hs₂ hsh hinj hpt₁ hpt₂ hbytes
+    ¬ MemoCollisionOn interp r S g known tr vis newTerms [] :=
+  not_memoCollisionOn_of_dag3Way_split
+    (fun {_} hid hai {_} hpt heq => ai_not_pt_for real hid hai (heq.symm.trans hpt))
+    (fun {_} hid hai {_} hni => notAnyAiNodeBytesFor_ne hni hid hai)
+    (fun _ hi _ hj hai hb => dagPairwiseOk_eq_of_ai_for real hi hj hai hb)
+    hpts hsend hsts hsec hpt_safe hnew
 
 end Symbolic.BugInjection.Proofs.SyntheticDhRatchetNoSendStep.RecvMemoCombinators

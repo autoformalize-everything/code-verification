@@ -304,10 +304,24 @@ def RedInv {K V : Type} : RbTree K V → Prop
   | .node .black l _ _ r => RedInv l ∧ RedInv r
   | .node .red l _ _ r => l.isBlackRoot = true ∧ r.isBlackRoot = true ∧ RedInv l ∧ RedInv r
 
+@[simp] theorem redInv_nil {K V : Type} : RedInv (RbTree.nil : RbTree K V) ↔ True := Iff.rfl
+
+@[simp] theorem redInv_node_black {K V : Type} (l : RbTree K V) (k : K) (v : V) (r : RbTree K V) :
+    RedInv (RbTree.node .black l k v r) ↔ RedInv l ∧ RedInv r := Iff.rfl
+
+@[simp] theorem redInv_node_red {K V : Type} (l : RbTree K V) (k : K) (v : V) (r : RbTree K V) :
+    RedInv (RbTree.node .red l k v r) ↔ l.isBlackRoot = true ∧ r.isBlackRoot = true ∧ RedInv l ∧ RedInv r :=
+  Iff.rfl
+
 /-- Uniform black-height invariant: left and right subtrees have equal `blackHeight`. -/
 def BhInv {K V : Type} : RbTree K V → Prop
   | .nil => True
   | .node _ l _ _ r => l.blackHeight = r.blackHeight ∧ BhInv l ∧ BhInv r
+
+@[simp] theorem bhInv_nil {K V : Type} : BhInv (RbTree.nil : RbTree K V) ↔ True := Iff.rfl
+
+@[simp] theorem bhInv_node {K V : Type} (c : RBColor) (l : RbTree K V) (k : K) (v : V) (r : RbTree K V) :
+    BhInv (RbTree.node c l k v r) ↔ l.blackHeight = r.blackHeight ∧ BhInv l ∧ BhInv r := Iff.rfl
 
 /-- Full red-black tree invariant: black root, no red-red edges, uniform black height. -/
 @[expose] def RbInv {K V : Type} (t : RbTree K V) : Prop :=

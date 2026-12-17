@@ -154,114 +154,22 @@ theorem initialize_bob_session_pqxdh_sym_of_ctx_ok {onExit : ProcessOutcome → 
 /-- Closed end-to-end terminating `AbiCallOk` contract for `ratchet::initialize_bob_session`
 (`P123`) with `<Pqxdh as Handshake>::accept` (`P122`) discharged directly via
 `Pqxdh3.pqxdh_accept_sym_ok`. -/
-theorem initialize_bob_session_pqxdh_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx] {Rep : EdPointRep}
-    (F : ShaCompress) (kyberDecaps : List (BitVec 8) → List (BitVec 8) → List (BitVec 8))
-    (spqrInitB2A : Bool → List (BitVec 8) → List (BitVec 8))
-    (m : MallocngIface onExit pl)
-    (sretPtr paramsPtr ctBoxPtr ourRatchetKpPtr : BitVec 64) (dqP dqCt dqRkp : Dfrac)
-    (ourIk : IdentityKey) (ourIdSk : PrivateKey) (ourSpkKp : KeyPair)
-    (theirIk : IdentityKey) (theirEk : PublicKey)
-    (kpkPub kpkSec ctBs : List (BitVec 8))
-    (ourOpkKp : Option KeyPair) (selfSess : Bool) (ourRatchetKp : KeyPair)
-    (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat)
-    (hpl : ProtocolPlacementCore pl) (hplCanon : ProtocolPqxdhCanonPlacement pl)
-    (rt : RuntimeSatisfiesModule pl)
-    (hextCrypto : ProtocolExtCrypto onExit pl ctx m.Heap F Rep kyberDecaps)
-    (hextSupp : ProtocolExtSupplement onExit pl ctx kyberDecaps)
-    (hcore : ctx ⊢ ProtocolCoreCtx pl)
-    (hcrypto : ctx ⊢ ProtocolCryptoCtx pl)
-    (hsess : ctx ⊢ ProtocolSessionCoreCtx pl)
-    (hrat : ctx ⊢ ProtocolRatchetPqxdhCtx pl)
-    (hdrop : ctx ⊢ ProtocolAllocDropCtx pl)
-    (hcanonCtx : ctx ⊢ ProtocolPqxdhCanonCtx pl)
-    (hro : ctx ⊢ ProtocolMergedRoCtx pl)
-    (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx)
-    (hspqr : ProtocolExtSpqr onExit pl ctx m spqrInitB2A)
-    (hmemset : AbiCallOk onExit (pl.symAddr "memset") ctx memsetUninitSpec)
-    (hcanon : ∀ pkPtr dq pk,
-      AbiCallOk onExit (pl.atomAddr publicKeyIsCanonicalAtom.id) ctx
-        (publicKeyIsCanonicalSpec pkPtr dq pk))
-    (hpn : pqxdhAcceptPhysNeed + initBobPostAcceptPhysNeed ≤ physNeed := by omega)
-    (hsln : pqxdhAcceptSlotsNeed + initBobPostAcceptSlotsNeed ≤ slotsNeed := by omega)
-    (hsn :
-      768 + Nat.max (4944 + pqxdhAcceptSubStack m) (initBobPostAcceptSubStack m) ≤ stackNeed := by
-      omega)
-    (bobPre : IdentityKey → PrivateKey → KeyPair → IdentityKey → PublicKey →
-      List (BitVec 8) → Option KeyPair → Prop := fun _ _ _ _ _ _ _ => True) :
-    AbiCallOk onExit (pl.symAddr initializeBobSessionSym) ctx
-      (initializeBobSessionSpec m.Heap m.Block pqxdhBobPreDecapsOk
-        (pqxdhBobEval F kyberDecaps spqrInitB2A)
-        sretPtr paramsPtr ctBoxPtr ourRatchetKpPtr dqP dqCt dqRkp
-        ourIk ourIdSk ourSpkKp theirIk theirEk kpkPub kpkSec ctBs
-        ourOpkKp selfSess ourRatchetKp
-        physAvail slotsAvail physNeed slotsNeed stackNeed bobPre) :=
-  initialize_bob_session_pqxdh_sym_of_ctx_ok F kyberDecaps spqrInitB2A m
-    sretPtr paramsPtr ctBoxPtr ourRatchetKpPtr dqP dqCt dqRkp
-    ourIk ourIdSk ourSpkKp theirIk theirEk kpkPub kpkSec ctBs ourOpkKp selfSess ourRatchetKp
-    physAvail slotsAvail physNeed slotsNeed stackNeed
-    hpl hplCanon rt hextCrypto hextSupp hcore hcrypto hsess
-    (Entails.trans hrat protocolRatchetPqxdhCtx_to_pqxdhAccept)
-    (Entails.trans hrat protocolRatchetPqxdhCtx_to_initBobSession)
-    hdrop hcanonCtx hro hrt hm hspqr hmemset hcanon hpn hsln hsn bobPre
-
-/-- Closed end-to-end `SampleNttStuckPost` divergence contract from focused contexts. -/
-theorem initialize_bob_session_pqxdh_stuck_of_ctx {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx] {heap : Nat → Nat → SepProp} {Rep : EdPointRep}
-    (F : ShaCompress) (kyberDecaps : List (BitVec 8) → List (BitVec 8) → List (BitVec 8))
-    (m : MallocngIface onExit pl)
-    (hpl : ProtocolPlacementCore pl)
-    (hplCanon : ProtocolPqxdhCanonPlacement pl)
-    (hextCrypto : ProtocolExtCrypto onExit pl ctx heap F Rep kyberDecaps)
-    (hextSupp : ProtocolExtSupplement onExit pl ctx kyberDecaps)
-    (hacc : ctx ⊢ ProtocolPqxdhAcceptCtx pl)
-    (hbob : ctx ⊢ ProtocolInitBobSessionCtx pl)
-    (hcore : ctx ⊢ ProtocolCoreCtx pl)
-    (hdrop : ctx ⊢ ProtocolAllocDropCtx pl)
-    (hcanonCtx : ctx ⊢ ProtocolPqxdhCanonCtx pl)
-    (hro : ctx ⊢ ProtocolMergedRoCtx pl)
-    (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx)
-    (hcanon : ∀ pkPtr dq pk,
-      AbiCallOk onExit (pl.atomAddr publicKeyIsCanonicalAtom.id) ctx
-        (publicKeyIsCanonicalSpec pkPtr dq pk))
-    (callPhys callSlots callStack : Nat)
-    (hpn : pqxdhAcceptPhysNeed ≤ callPhys := by omega)
-    (hsln : pqxdhAcceptSlotsNeed ≤ callSlots := by omega)
-    (hsn : 768 + (4944 + pqxdhAcceptSubStack m) ≤ callStack := by omega)
-    (rb : MachineRegs)
-    (sretPtr paramsPtr ctBoxPtr ourRatchetKpPtr : BitVec 64) (dqP dqCt dqRkp : Dfrac)
-    (ourIk : IdentityKey) (ourIdSk : PrivateKey) (ourSpkKp : KeyPair)
-    (theirIk : IdentityKey) (theirEk : PublicKey)
-    (kpkPub kpkSec ctBs : List (BitVec 8))
-    (ourOpkKp : Option KeyPair) (selfSess : Bool) (ourRatchetKp : KeyPair)
-    (physAvail slotsAvail cap : Nat)
-    (hsp : rb.sp.toNat % 16 = 0) (hcap : callStack ≤ cap)
-    (hx8 : rb.x8 = sretPtr) (hx0 : rb.x0 = paramsPtr) (hx1 : rb.x1 = ourRatchetKpPtr)
-    (hsretAl : sretPtr.toNat % 8 = 0) (hsret344 : sretPtr.toNat + 344 ≤ 2 ^ 64)
-    (hpre_ok : pqxdhBobPreDecapsOk ourIk ourIdSk ourSpkKp theirIk theirEk ctBs ourOpkKp = true)
-    (hdiv : ¬ Kyber1024DecapsTerminates kpkSec)
-    (hpa : callPhys ≤ physAvail) (hsa : callSlots ≤ slotsAvail) :
-    Reaches onExit (pl.symAddr initializeBobSessionSym)
-      (ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗
-        ptsToUninit sretPtr 344 ∗
-        RecipientParamsOwn m.Block paramsPtr ctBoxPtr dqP
-          ourIk ourIdSk ourSpkKp theirIk theirEk kpkPub kpkSec ourOpkKp selfSess ∗
-        RustBoxSliceOwn m.Block ctBoxPtr dqCt ctBs ∗
-        KeyPairAt ourRatchetKpPtr dqRkp ourRatchetKp ∗
-        m.Heap physAvail slotsAvail)
-      (SampleNttStuckPost pl) :=
-  Pqxdh4.initialize_bob_session_stuck_of_ctx m hpl hbob
-    pqxdhAcceptPhysNeed pqxdhAcceptSlotsNeed (4944 + pqxdhAcceptSubStack m)
-    callPhys callSlots callStack hpn hsln hsn rb
-    sretPtr paramsPtr ctBoxPtr ourRatchetKpPtr dqP dqCt dqRkp
-    ourIk ourIdSk ourSpkKp theirIk theirEk kpkPub kpkSec ctBs ourOpkKp selfSess ourRatchetKp
-    physAvail slotsAvail cap
-    (fun rbAcc sretAccPtr capAcc hspAcc hcapAcc hx8Acc hx0Acc halAcc h104Acc hpreAcc hdivAcc hpaAcc hsaAcc =>
-      Pqxdh3.pqxdh_accept_sym_stuck_of_ctx F kyberDecaps m rbAcc sretAccPtr paramsPtr ctBoxPtr dqP dqCt
-        ourIk ourIdSk ourSpkKp theirIk theirEk kpkPub kpkSec ctBs ourOpkKp selfSess
-        physAvail slotsAvail capAcc hpl hplCanon hextCrypto hextSupp hacc hcore hdrop hcanonCtx hro hrt hm
-        hcanon hspAcc hcapAcc hx8Acc hx0Acc halAcc h104Acc hpreAcc hdivAcc hpaAcc hsaAcc)
-    hsp hcap hx8 hx0 hx1 hsretAl hsret344 hpre_ok hdiv hpa hsa
+abbrev initialize_bob_session_pqxdh_sym_ok :=
+  fun {onExit} {pl} {ctx} [SepPersistent ctx] {Rep} F kyberDecaps spqrInitB2A m
+      sretPtr paramsPtr ctBoxPtr ourRatchetKpPtr dqP dqCt dqRkp
+      ourIk ourIdSk ourSpkKp theirIk theirEk kpkPub kpkSec ctBs
+      ourOpkKp selfSess ourRatchetKp
+      physAvail slotsAvail physNeed slotsNeed stackNeed
+      hpl hplCanon rt hextCrypto hextSupp hcore hcrypto hsess
+      (hrat : ctx ⊢ ProtocolRatchetPqxdhCtx pl) =>
+    @initialize_bob_session_pqxdh_sym_of_ctx_ok onExit pl ctx _ Rep F kyberDecaps spqrInitB2A m
+      sretPtr paramsPtr ctBoxPtr ourRatchetKpPtr dqP dqCt dqRkp
+      ourIk ourIdSk ourSpkKp theirIk theirEk kpkPub kpkSec ctBs
+      ourOpkKp selfSess ourRatchetKp
+      physAvail slotsAvail physNeed slotsNeed stackNeed
+      hpl hplCanon rt hextCrypto hextSupp hcore hcrypto hsess
+      (Entails.trans hrat protocolRatchetPqxdhCtx_to_pqxdhAccept)
+      (Entails.trans hrat protocolRatchetPqxdhCtx_to_initBobSession)
 
 /-- Closed end-to-end `SampleNttStuckPost` divergence contract for `ratchet::initialize_bob_session`
 (`P123`) with `<Pqxdh as Handshake>::accept` (`P122`) discharged directly via

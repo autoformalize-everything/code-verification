@@ -19,6 +19,8 @@ public import VerifiedLibraries.Libcxx.Proofs.Runtime.StringGrow
 public import VerifiedLibraries.Libcxx.Proofs.Runtime.StringAppendFill
 public import VerifiedLibraries.Libcxx.Proofs.Runtime.StringAssignExt
 public import VerifiedLibraries.Libcxx.Proofs.Runtime.StringReserveAppend
+public import VerifiedLibraries.Libcxx.Proofs.Runtime.ToString
+public import VerifiedLibraries.Libcxx.Proofs.Runtime.StdExcept
 public import VerifiedLibraries.CxxAbi.Proofs.Iface
 
 import ProofLib.Sep.Tactics
@@ -1207,6 +1209,177 @@ def mkLibcxxStringGrowIface {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
     {pl : LinkPlacement} (hpl : LibcxxStringGrowPlacement pl) (cxx : CxxAbiIface onExit pl) :
     (mkLibcxxStringGrowIface hpl cxx).deleteStackNeed = cxx.deleteStackNeed := by
   rcases hpl with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _⟩
+  rfl
+
+/-! ### `std::to_string` (`__base_10_u32`, `to_string(int)`, `to_string(unsigned long)`) -/
+
+/-- Decidable placement requirements for the verified `libc++` `std::to_string` atoms
+    (`__itoa::__base_10_u32`, `to_string(int)`, `to_string(unsigned long)`) and the
+    `__digits_base_10` `.rodata` table. -/
+@[expose] def LibcxxToStringPlacement (pl : LinkPlacement) : Prop :=
+  pl.symAddr "_ZNSt3__16__itoa16__digits_base_10E" = pl.atomAddr std_1_itoa_digits_base_10Atom.id ∧
+  pl.symAddr "_ZNSt3__16__itoa13__base_10_u32B9nqn220108EPcj" = pl.atomAddr std_1_itoa_base_10_u32Atom.id ∧
+  pl.symAddr "_ZNSt3__19to_stringEi" = pl.atomAddr std_1_to_stringAtom.id ∧
+  pl.symAddr "_ZNSt3__19to_stringEm" = pl.atomAddr string_std_1_to_string_s137Atom.id ∧
+  pl.undefWeak "_ZNSt3__16__itoa13__base_10_u32B9nqn220108EPcj" = false ∧
+  pl.veneerAt std_1_to_stringAtom.id 0x84 = none ∧
+  pl.veneerAt std_1_to_stringAtom.id 0xe4 = none ∧
+  pl.veneerAt string_std_1_to_string_s137Atom.id 0x2c = none ∧
+  pl.veneerAt string_std_1_to_string_s137Atom.id 0x68 = none ∧
+  pl.veneerAt string_std_1_to_string_s137Atom.id 0x184 = none
+
+/-- Persistent loaded code and `.rodata` atoms for `std::to_string`. -/
+@[expose] def LibcxxToStringLoadedAtoms (pl : LinkPlacement) : SepProp :=
+  CodeAtomLoaded std_1_itoa_base_10_u32Atom pl ∗
+  RODataAtomLoaded std_1_itoa_digits_base_10Atom pl ∗
+  CodeAtomLoaded std_1_to_stringAtom pl ∗
+  CodeAtomLoaded string_std_1_to_string_s137Atom pl
+
+instance instSepPersistentLibcxxToStringLoadedAtoms (pl : LinkPlacement) :
+    SepPersistent (LibcxxToStringLoadedAtoms pl) := by
+  dsimp only [LibcxxToStringLoadedAtoms]; infer_instance
+
+instance instSepNoStopLibcxxToStringLoadedAtoms (pl : LinkPlacement) :
+    SepNoStop (LibcxxToStringLoadedAtoms pl) := by
+  dsimp only [LibcxxToStringLoadedAtoms]; infer_instance
+
+/-- Existential interface for `libc++` `std::to_string` (`__base_10_u32`, `to_string(int)`,
+    `to_string(unsigned long)`), keeping `memcpy` parametric. -/
+structure LibcxxToStringIface (onExit : ProcessOutcome → Prop) (pl : LinkPlacement) where
+  Ctx : SepProp
+  ctx_persist : SepPersistent Ctx
+  base10_u32_ok :
+    ∀ (val : BitVec 32),
+      AbiCallOk onExit (pl.symAddr "_ZNSt3__16__itoa13__base_10_u32B9nqn220108EPcj") Ctx
+        (base10U32Spec val)
+  to_string_int_ok :
+    ∀ {ctx : SepProp} [SepPersistent ctx] (val : BitVec 32),
+      (ctx ⊢ Ctx) →
+      AbiCallOk onExit (pl.symAddr "memcpy") ctx (memcpyUninitSpec .full (Pure.decimalBytesInt32 val)) →
+      AbiCallOk onExit (pl.symAddr "_ZNSt3__19to_stringEi") ctx (toStringIntSpec val).toAbiSpec
+  to_string_size_ok :
+    ∀ {ctx : SepProp} [SepPersistent ctx] (val : BitVec 64),
+      (ctx ⊢ Ctx) →
+      AbiCallOk onExit (pl.symAddr "memcpy") ctx (memcpyUninitSpec .full (Pure.decimalBytesNat val.toNat)) →
+      AbiCallOk onExit (pl.symAddr "_ZNSt3__19to_stringEm") ctx (toStringSizeSpec val).toAbiSpec
+
+/-- Construct `LibcxxToStringIface` from `LibcxxToStringPlacement pl`. -/
+def mkLibcxxToStringIface {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    (hpl : LibcxxToStringPlacement pl) : LibcxxToStringIface onExit pl :=
+  let ⟨hs_tbl, hs_b10, hs_int, hs_sz, hnw_b10, hv_i_b10, hv_i_mc, hv_s_b10_1, hv_s_b10_2, hv_s_mc⟩ := hpl
+  let fullCtx : SepProp := LibcxxToStringLoadedAtoms pl
+  haveI : SepPersistent fullCtx := inferInstance
+  have hcode_b10 : fullCtx ⊢ CodeAtomLoaded std_1_itoa_base_10_u32Atom pl := sep_take_l
+  have hro_tbl : fullCtx ⊢ RODataAtomLoaded std_1_itoa_digits_base_10Atom pl :=
+    sep_take_r sep_take_l
+  have hcode_int : fullCtx ⊢ CodeAtomLoaded std_1_to_stringAtom pl :=
+    sep_take_r (sep_take_r sep_take_l)
+  have hcode_sz : fullCtx ⊢ CodeAtomLoaded string_std_1_to_string_s137Atom pl :=
+    sep_take_r (sep_take_r (sep_take_r (Entails.refl _)))
+  { Ctx := fullCtx
+    ctx_persist := inferInstance
+    base10_u32_ok := fun val =>
+      libcxx_base10_u32_sym_ok hs_b10 hcode_b10 hro_tbl hs_tbl val
+    to_string_int_ok := fun {_} _ val hctx hmc =>
+      libcxx_to_string_int_sym_ok hs_int (Entails.trans hctx hcode_int)
+        hv_i_b10 hv_i_mc hnw_b10 hs_b10 (Entails.trans hctx hcode_b10)
+        (Entails.trans hctx hro_tbl) hs_tbl val hmc
+    to_string_size_ok := fun {_} _ val hctx hmc =>
+      libcxx_to_string_size_sym_ok hs_sz (Entails.trans hctx hcode_sz)
+        hv_s_b10_1 hv_s_b10_2 hv_s_mc hnw_b10 hs_b10 (Entails.trans hctx hcode_b10)
+        (Entails.trans hctx hro_tbl) hs_tbl val hmc }
+
+@[simp] theorem mkLibcxxToStringIface_ctx {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    (hpl : LibcxxToStringPlacement pl) :
+    (mkLibcxxToStringIface (onExit := onExit) hpl).Ctx = LibcxxToStringLoadedAtoms pl := by
+  rcases hpl with ⟨_, _, _, _, _, _, _, _, _, _⟩
+  rfl
+
+/-! ### `<stdexcept>` / `<exception>` (`what`, `~exception`, `runtime_error` copy ctor) -/
+
+/-- Decidable placement requirements for the verified `libc++` `<stdexcept>` / `<exception>`
+    atoms (`runtime_error::what`, `logic_error::what`, `exception::~exception`, and
+    `runtime_error(const runtime_error&)`). -/
+@[expose] def LibcxxStdExceptPlacement (pl : LinkPlacement) : Prop :=
+  pl.symAddr "_ZNKSt13runtime_error4whatEv" = pl.atomAddr std_runtime_error_whatAtom.id ∧
+  pl.symAddr "_ZNKSt11logic_error4whatEv" = pl.atomAddr std_logic_error_whatAtom.id ∧
+  pl.symAddr "_ZNSt9exceptionD2Ev" = pl.atomAddr std_bad_typeid_bad_typeidAtom.id ∧
+  pl.symAddr "_ZNSt9exceptionD1Ev" = pl.atomAddr std_bad_typeid_bad_typeidAtom.id ∧
+  pl.symAddr "_ZNSt13runtime_errorC2ERKS_" = pl.atomAddr stdexcept_std_runtime_error_runtime_error_s7Atom.id ∧
+  pl.symAddr "_ZNSt13runtime_errorC1ERKS_" = pl.atomAddr stdexcept_std_runtime_error_runtime_error_s7Atom.id
+
+/-- Persistent loaded code atoms for `<stdexcept>` / `<exception>`. -/
+@[expose] def LibcxxStdExceptLoadedAtoms (pl : LinkPlacement) : SepProp :=
+  CodeAtomLoaded std_runtime_error_whatAtom pl ∗
+  CodeAtomLoaded std_logic_error_whatAtom pl ∗
+  CodeAtomLoaded std_bad_typeid_bad_typeidAtom pl ∗
+  CodeAtomLoaded stdexcept_std_runtime_error_runtime_error_s7Atom pl
+
+instance instSepPersistentLibcxxStdExceptLoadedAtoms (pl : LinkPlacement) :
+    SepPersistent (LibcxxStdExceptLoadedAtoms pl) := by
+  dsimp only [LibcxxStdExceptLoadedAtoms]; infer_instance
+
+instance instSepNoStopLibcxxStdExceptLoadedAtoms (pl : LinkPlacement) :
+    SepNoStop (LibcxxStdExceptLoadedAtoms pl) := by
+  dsimp only [LibcxxStdExceptLoadedAtoms]; infer_instance
+
+/-- Existential interface for `libc++` `<stdexcept>` / `<exception>` runtime atoms. -/
+structure LibcxxStdExceptIface (onExit : ProcessOutcome → Prop) (pl : LinkPlacement) where
+  Ctx : SepProp
+  ctx_persist : SepPersistent Ctx
+  runtime_error_what_ok :
+    ∀ (dq : Dfrac) (msgPtr : BitVec 64),
+      AbiCallOk onExit (pl.symAddr "_ZNKSt13runtime_error4whatEv") Ctx
+        (runtimeErrorWhatSpec dq msgPtr).toAbiSpec
+  logic_error_what_ok :
+    ∀ (dq : Dfrac) (msgPtr : BitVec 64),
+      AbiCallOk onExit (pl.symAddr "_ZNKSt11logic_error4whatEv") Ctx
+        (logicErrorWhatSpec dq msgPtr).toAbiSpec
+  exception_dtor_d2_ok :
+    AbiCallOk onExit (pl.symAddr "_ZNSt9exceptionD2Ev") Ctx exceptionDtorSpec.toAbiSpec
+  exception_dtor_d1_ok :
+    AbiCallOk onExit (pl.symAddr "_ZNSt9exceptionD1Ev") Ctx exceptionDtorSpec.toAbiSpec
+  runtime_error_copy_ctor_c2_ok :
+    ∀ (block : BitVec 64 → Nat → SepProp) (dqSrc : Dfrac) (msgPtr : BitVec 64)
+      (rc : BitVec 32) (bs : List (BitVec 8)),
+      AbiCallOk onExit (pl.symAddr "_ZNSt13runtime_errorC2ERKS_") Ctx
+        (runtimeErrorCopyCtorSpec pl block dqSrc msgPtr rc bs).toAbiSpec
+  runtime_error_copy_ctor_c1_ok :
+    ∀ (block : BitVec 64 → Nat → SepProp) (dqSrc : Dfrac) (msgPtr : BitVec 64)
+      (rc : BitVec 32) (bs : List (BitVec 8)),
+      AbiCallOk onExit (pl.symAddr "_ZNSt13runtime_errorC1ERKS_") Ctx
+        (runtimeErrorCopyCtorSpec pl block dqSrc msgPtr rc bs).toAbiSpec
+
+/-- Construct `LibcxxStdExceptIface` from `LibcxxStdExceptPlacement pl`. -/
+def mkLibcxxStdExceptIface {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    (hpl : LibcxxStdExceptPlacement pl) : LibcxxStdExceptIface onExit pl :=
+  let ⟨hs_rw, hs_lw, hs_d2, hs_d1, hs_c2, hs_c1⟩ := hpl
+  let fullCtx : SepProp := LibcxxStdExceptLoadedAtoms pl
+  haveI : SepPersistent fullCtx := inferInstance
+  have hcode_rw : fullCtx ⊢ CodeAtomLoaded std_runtime_error_whatAtom pl := sep_take_l
+  have hcode_lw : fullCtx ⊢ CodeAtomLoaded std_logic_error_whatAtom pl :=
+    sep_take_r sep_take_l
+  have hcode_ex : fullCtx ⊢ CodeAtomLoaded std_bad_typeid_bad_typeidAtom pl :=
+    sep_take_r (sep_take_r sep_take_l)
+  have hcode_cp : fullCtx ⊢ CodeAtomLoaded stdexcept_std_runtime_error_runtime_error_s7Atom pl :=
+    sep_take_r (sep_take_r (sep_take_r (Entails.refl _)))
+  { Ctx := fullCtx
+    ctx_persist := inferInstance
+    runtime_error_what_ok := fun dq msgPtr =>
+      std_runtime_error_what_sym_ok dq msgPtr hs_rw hcode_rw
+    logic_error_what_ok := fun dq msgPtr =>
+      std_logic_error_what_sym_ok dq msgPtr hs_lw hcode_lw
+    exception_dtor_d2_ok := std_exception_dtor_d2_sym_ok hs_d2 hcode_ex
+    exception_dtor_d1_ok := std_exception_dtor_d1_sym_ok hs_d1 hcode_ex
+    runtime_error_copy_ctor_c2_ok := fun block dqSrc msgPtr rc bs =>
+      std_runtime_error_copy_ctor_c2_sym_ok block dqSrc msgPtr rc bs hs_c2 hcode_cp
+    runtime_error_copy_ctor_c1_ok := fun block dqSrc msgPtr rc bs =>
+      std_runtime_error_copy_ctor_c1_sym_ok block dqSrc msgPtr rc bs hs_c1 hcode_cp }
+
+@[simp] theorem mkLibcxxStdExceptIface_ctx {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    (hpl : LibcxxStdExceptPlacement pl) :
+    (mkLibcxxStdExceptIface (onExit := onExit) hpl).Ctx = LibcxxStdExceptLoadedAtoms pl := by
+  rcases hpl with ⟨_, _, _, _, _, _⟩
   rfl
 
 end VerifiedLibraries.Libcxx

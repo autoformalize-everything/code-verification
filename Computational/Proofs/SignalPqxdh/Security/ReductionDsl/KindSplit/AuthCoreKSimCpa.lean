@@ -144,7 +144,6 @@ private theorem cpa_pauseInv_of_online {S : Setup} {b : QueryBudget} {c : Fin 4 
   refine ⟨hInv.counter_inv.bump t hroom,
       by omega, ?_, by rw [show bumpPred (authSimPred S) c t 0 - 1 = c 0 by omega, hc1, hc2]; exact hPay⟩
   rw [show bumpPred (authSimPred S) c t 0 - 1 = c 0 by omega, hc1, hc2]
-  change AuthFixedShadowAt S b (c 0) (c 0 + c 1) (c 0 + c 2) (cpaShadowFixed s'₁)
   rw [hShEq]; exact hInv.shadow_ok
 
 set_option linter.unusedSimpArgs false in
@@ -605,7 +604,7 @@ private theorem cpaSendSlotB_noOpk_ren4 (S : Setup) (K : ℕ) (allowPause : Bool
       (Γ₃ := [FHT, .nat, .nat, cpaStTy, authQueryTy]) (Γ₄ := Δ) (Δ := Δ) .zero .zero .zero .zero := by
   cases allowPause <;> rfl
 
-attribute [local irreducible] AuthCoreKArms.cpaSendSlotKB cpaSendSlotB
+attribute [local irreducible] AuthCoreKArms.cpaSendSlotKB cpaSendSlotB syncRoBothC
 
 set_option linter.constructorNameAsVariable false in
 set_option maxHeartbeats 800000 in
@@ -743,8 +742,17 @@ private theorem cpaSendPostArm_sim (S : Setup) (b : QueryBudget) (opk : Bool) {n
           (.cons s' ρ)) hSh hRo hRt (hValPost _ hout) rfl
       erw [hSync, pure_bind, mem_support_pure_iff] at hp'; subst hp'; exact hSh'
 
+private theorem cpa_caseSum_v0_inl {A B R : AT} {Γ : List AT}
+    (l : CA (A :: .sum A B :: Γ) R) (r : CA (B :: .sum A B :: Γ) R)
+    (a : A.denote) (ρ : Env Γ) :
+    (Comp.caseSum .v0 l r).eval (.cons (Sum.inl a) ρ) = l.eval (.cons a (.cons (Sum.inl a) ρ)) := rfl
+
+private theorem cpa_caseSum_v0_inr {A B R : AT} {Γ : List AT}
+    (l : CA (A :: .sum A B :: Γ) R) (r : CA (B :: .sum A B :: Γ) R)
+    (b : B.denote) (ρ : Env Γ) :
+    (Comp.caseSum .v0 l r).eval (.cons (Sum.inr b) ρ) = r.eval (.cons b (.cons (Sum.inr b) ρ)) := rfl
+
 set_option linter.constructorNameAsVariable false in
-set_option maxHeartbeats 600000 in
 set_option maxRecDepth 4096 in
 private theorem cpaSendPreArm_sim (S : Setup) (b : QueryBudget) (opk : Bool) {nOn nRo nRoot : ℕ} {Γ : List AT}
     (s' : CSS.denote) (xA : (embedTy sendQTy).denote) (ρ : Env Γ)
@@ -768,56 +776,87 @@ private theorem cpaSendPreArm_sim (S : Setup) (b : QueryBudget) (opk : Bool) {nO
       (fun p => .ret (.inr (.pair (.fst (v p)) (.pair (.fst (.snd (v p))) (.pair (v idx) (.snd (.snd (v p)))))))))
     (fun out => match out with | .inl d => Sum.inl (d.1, (s0.1, d.2)) | .inr p => Sum.inr (p.1, (p.2.1, (s0.1, p.2.2))))
     (fun out => by cases out <;> rfl)
-  dsimp only [cpaSendPreArmC, Comp.eval]; rw [hStep1]
   have hEmbedS : embedVal FHT s0.2.2 = s'.1.2.2 := embedVal_projVal FHT s'.1.2.2
   have hBaseEq : embedVal authStateTy s0.2.2.1.1 = s'.1.2.2.1.1 := embedVal_projVal authStateTy s'.1.2.2.1.1
   let CPTy := embedTy cpaPreTy
+  set m := (cpaSendSlotB0 S b.q_total opk true).eval
+    (.cons s0.1 (.cons s0.2.1 (.cons s0.2.2 (.cons (projVal sendQTy xA) .nil))))
+  set f : cpaSlotSendResTy.denote → cpaPreTy.denote :=
+    fun out => match out with | .inl d => Sum.inl (d.1, (s0.1, d.2)) | .inr p => Sum.inr (p.1, (p.2.1, (s0.1, p.2.2)))
+  set K : CA (CPTy :: authSendQAtomicTy :: CSS :: Γ) (.sum (.prod (authCodec S).R CSS) cpaPrePauseOutAtomicTy) :=
+    .caseSum .v0
+      (.bind (syncRoBothC (AuthKindFuels.ofBudget S b).K_cap (fixedRoCacheE (.snd (.snd (.snd .v0))))
+          (fixedRootRoCacheE (.snd (.snd (.snd .v0)))) (.snd .v3))
+        (.ret (.inl (.pair (.fst .v1) (.pair (.snd .v1) .v0)))))
+      (.ret (.inr (.pair (.fst .v0) (.pair (.fst (.snd .v0)) (.pair (.snd (.snd .v0)) (.snd .v3))))))
+  have hArmEval : (cpaSendPreArmC S b opk).eval (.cons xA (.cons s' ρ)) =
+      m >>= fun out => K.eval (.cons (embedVal cpaPreTy (f out)) (.cons xA (.cons s' ρ))) := by
+    dsimp only [cpaSendPreArmC, Comp.eval]
+    rw [hStep1, Functor.map_map, map_eq_bind_pure_comp, bind_assoc]
+    simp only [pure_bind, Function.comp_def]; rfl
+  have hInlEval : ∀ d0, CpaSendSlotPost nOn true s0.2.2 (.inl d0) →
+      ∃ avls' : roBothAvlTy.denote,
+        K.eval (.cons (embedVal cpaPreTy (f (.inl d0))) (.cons xA (.cons s' ρ))) =
+          pure (Sum.inl ((embedVal (.prod authRespTy cpaStTy) (d0.1, (s0.1, d0.2))).1,
+            ((embedVal (.prod authRespTy cpaStTy) (d0.1, (s0.1, d0.2))).2, avls')) :
+            (((authCodec S).R.prod CSS).sum cpaPrePauseOutAtomicTy).denote) ∧
+        AuthFixedShadowAt S b (nOn + 1) (nRo + 1) (nRoot + 1)
+          ((embedVal (.prod authRespTy cpaStTy) (d0.1, (s0.1, d0.2))).2.2.2, avls') := by
+    intro d0 hPost
+    let dA := embedVal (.prod authRespTy cpaStTy) (d0.1, (s0.1, d0.2))
+    obtain ⟨avls', hSync, hSh'⟩ := cpaSendInlShadow_sync S b true s' d0 (.snd .v3)
+      (.cons (t := CPTy) (Sum.inl dA) (.cons xA (.cons s' ρ))) hSh hRo hRt hPost rfl
+    refine ⟨avls', ?_, hSh'⟩
+    have hEmbInl : embedVal cpaPreTy (f (.inl d0)) = Sum.inl dA := rfl
+    rw [hEmbInl]; dsimp only [K]; rw [cpa_caseSum_v0_inl]
+    dsimp only [Comp.eval]
+    have hSync' : (syncRoBothC (I := pqAuthPrimIface) (AuthKindFuels.ofBudget S b).K_cap
+        (fixedRoCacheE (.snd (.snd (.snd .v0)))) (fixedRootRoCacheE (.snd (.snd (.snd .v0))))
+        (.snd .v3)).eval (.cons dA (.cons (t := CPTy) (Sum.inl dA) (.cons xA (.cons s' ρ)))) = pure avls' :=
+      hSync
+    rw [hSync', pure_bind]; rfl
+  have hInrEval : ∀ p0,
+      K.eval (.cons (embedVal cpaPreTy (f (.inr p0))) (.cons xA (.cons s' ρ))) =
+        pure (Sum.inr (embedVal cpaChOutTy p0.1,
+          (embedVal cpaPayloadTy p0.2.1, (embedVal cpaStTy (s0.1, p0.2.2), s'.2))) :
+          (((authCodec S).R.prod CSS).sum cpaPrePauseOutAtomicTy).denote) := by
+    intro p0
+    let pA := embedVal (.prod cpaChOutTy (.prod cpaPayloadTy cpaStTy)) (p0.1, (p0.2.1, (s0.1, p0.2.2)))
+    have hEmbInr : embedVal cpaPreTy (f (.inr p0)) = Sum.inr pA := rfl
+    rw [hEmbInr]; dsimp only [K]; rw [cpa_caseSum_v0_inr]; rfl
   refine ⟨?_, fun vOut s'₁ hmem => ?_, fun c_out p' s'₁ hmem => ?_⟩
-  · conv_rhs => rw [Functor.map_map, map_eq_bind_pure_comp]
-    conv_lhs => rw [Functor.map_map]; erw [bind_map_left, map_bind]
-    refine bind_congr_of_support _ _ _ fun out hout => ?_
+  · rw [hArmEval, map_bind, Functor.map_map, map_eq_bind_pure_comp]
+    refine bind_congr_of_support m _ _ fun out hout => ?_
     cases out with
     | inl d0 =>
-      let dA := embedVal (.prod authRespTy cpaStTy) (d0.1, (s0.1, d0.2))
-      obtain ⟨_, hSync, _⟩ := cpaSendInlShadow_sync S b true s' d0 (.snd .v3) (.cons (t := CPTy) (Sum.inl dA)
-          (.cons xA (.cons s' ρ))) hSh hRo hRt (hValPost _ hout) rfl
-      change forgetPreOut id forgetCpa <$> (_ >>= _) = _; erw [hSync, pure_bind, map_pure]; rfl
-    | inr _ => erw [map_pure]; rfl
-  · rw [Functor.map_map] at hmem; erw [bind_map_left, mem_support_bind_iff] at hmem
+      obtain ⟨avls', hEv, _⟩ := hInlEval d0 (hValPost _ hout)
+      rw [hEv, map_pure]; rfl
+    | inr p0 =>
+      rw [hInrEval p0, map_pure]; rfl
+  · rw [hArmEval, mem_support_bind_iff] at hmem
     rcases hmem with ⟨out, hout, hmem'⟩
     cases out with
     | inl d0 =>
-      let dA := embedVal (.prod authRespTy cpaStTy) (d0.1, (s0.1, d0.2))
-      obtain ⟨_, hSync, hSh'⟩ := cpaSendInlShadow_sync S b true s' d0 (.snd .v3) (.cons (t := CPTy) (Sum.inl dA)
-          (.cons xA (.cons s' ρ))) hSh hRo hRt (hValPost _ hout) rfl
-      change Sum.inl (vOut, s'₁) ∈ support (_ >>= _) at hmem'; erw [hSync, pure_bind, mem_support_pure_iff] at hmem'
+      obtain ⟨avls', hEv, hSh'⟩ := hInlEval d0 (hValPost _ hout)
+      rw [hEv, mem_support_pure_iff] at hmem'
       rcases Prod.mk.inj (Sum.inl.inj hmem') with ⟨_, rfl⟩; exact hSh'
-    | inr _ => erw [mem_support_pure_iff] at hmem'; nomatch hmem'
-  · rw [Functor.map_map] at hmem; erw [bind_map_left, mem_support_bind_iff] at hmem
+    | inr p0 =>
+      rw [hInrEval p0, mem_support_pure_iff] at hmem'; nomatch hmem'
+  · rw [hArmEval, mem_support_bind_iff] at hmem
     rcases hmem with ⟨out, hout, hmem'⟩
     cases out with
     | inl d0 =>
-      let dA := embedVal (.prod authRespTy cpaStTy) (d0.1, (s0.1, d0.2))
-      obtain ⟨_, hSync, _⟩ := cpaSendInlShadow_sync S b true s' d0 (.snd .v3) (.cons (t := CPTy) (Sum.inl dA)
-          (.cons xA (.cons s' ρ))) hSh hRo hRt (hValPost _ hout) rfl
-      change Sum.inr (c_out, p', s'₁) ∈ support (_ >>= _) at hmem'
-      erw [hSync, pure_bind, mem_support_pure_iff] at hmem'
-      nomatch hmem'
+      obtain ⟨avls', hEv, _⟩ := hInlEval d0 (hValPost _ hout)
+      rw [hEv, mem_support_pure_iff] at hmem'; nomatch hmem'
     | inr p0 =>
       rcases hValPost _ hout with ⟨_, hFhstEq, hPlRo, hPlRt⟩
-      erw [mem_support_pure_iff] at hmem'
+      rw [hInrEval p0, mem_support_pure_iff] at hmem'
       rcases Prod.mk.inj (Sum.inr.inj hmem') with ⟨_, hpRest⟩; rcases Prod.mk.inj hpRest with ⟨rfl, rfl⟩
       have hShEq : cpaShadowFixed (embedVal cpaStTy (s0.1, p0.2.2), s'.2) = cpaShadowFixed s' := by
         change (embedVal FHT p0.2.2.2, s'.2) = (s'.1.2.2, s'.2); rw [hFhstEq, hEmbedS]
       exact ⟨hShEq,
-        by dsimp only [Expr.eval, Expr.v0, Expr.v3, Env.get]
-           change cpaPayloadRoCache (embedVal cpaPayloadTy p0.2.1) = atomRoCache (cpaShadowFixed (embedVal cpaStTy
-               (s0.1, p0.2.2), s'.2)).1.1.1
-           rw [cpaPayloadRoCache_embedVal, hPlRo, ← atomRoCache_embedVal, hBaseEq, hShEq]; rfl,
-        by dsimp only [Expr.eval, Expr.v0, Expr.v3, Env.get]
-           change cpaPayloadRootRoCache (embedVal cpaPayloadTy p0.2.1) = atomRootRoCache (cpaShadowFixed
-               (embedVal cpaStTy (s0.1, p0.2.2), s'.2)).1.1.1
-           rw [cpaPayloadRootRoCache_embedVal, hPlRt, ← atomRootRoCache_embedVal, hBaseEq, hShEq]; rfl⟩
+        by rw [cpaPayloadRoCache_embedVal, hPlRo, ← atomRoCache_embedVal, hBaseEq, hShEq]; rfl,
+        by rw [cpaPayloadRootRoCache_embedVal, hPlRt, ← atomRootRoCache_embedVal, hBaseEq, hShEq]; rfl⟩
 
 set_option linter.constructorNameAsVariable false in
 private theorem cpa_hInit (S : Setup) (b : QueryBudget) (x : Ty.unit.denote) :
@@ -1179,8 +1218,40 @@ private theorem cpaOldHandlePost_eval (S : Setup) (b : QueryBudget) (s' : CSS.de
 
 attribute [local irreducible] roFixedShadowArmC roRootFixedShadowArmC
 
+private theorem initPrin1KeyFixedKB_ren2 (F : AuthKindFuels) :
+    compRename (ren2 (.succ .zero) .zero) (step2 (fun a b => initPrin1KeyFixedKB F a b)) =
+      initPrin1KeyFixedKB F (Γ₁ := [FHT, .prod FHT .nat]) (Γ₂ := [.nat, FHT, .prod FHT .nat])
+        (Δ := [.nat, FHT, .prod FHT .nat]) .zero .zero := rfl
+
+private theorem corruptFixedKB_ren2 (F : AuthKindFuels) :
+    compRename (ren2 (.succ .zero) .zero) (step2 (fun a b => corruptFixedKB F a b)) =
+      corruptFixedKB F (Γ₁ := [FHT, .prod FHT .nat]) (Γ₂ := [.nat, FHT, .prod FHT .nat])
+        (Δ := [.nat, FHT, .prod FHT .nat]) .zero .zero := rfl
+
+private theorem genSpkFixedKB_ren2 (F : AuthKindFuels) :
+    compRename (ren2 (.succ .zero) .zero) (step2 (fun a b => genSpkFixedKB F a b)) =
+      genSpkFixedKB F (Γ₁ := [FHT, .prod FHT (.prod .nat .nat)])
+        (Γ₂ := [.prod .nat .nat, FHT, .prod FHT (.prod .nat .nat)])
+        (Δ := [.prod .nat .nat, FHT, .prod FHT (.prod .nat .nat)]) .zero .zero := rfl
+
+private theorem genOpkFixedKB_ren2 (F : AuthKindFuels) :
+    compRename (ren2 (.succ .zero) .zero) (step2 (fun a b => genOpkFixedKB F a b)) =
+      genOpkFixedKB F (Γ₁ := [FHT, .prod FHT (.prod .nat (.prod .nat .nat))])
+        (Γ₂ := [.prod .nat (.prod .nat .nat), FHT, .prod FHT (.prod .nat (.prod .nat .nat))])
+        (Δ := [.prod .nat (.prod .nat .nat), FHT, .prod FHT (.prod .nat (.prod .nat .nat))]) .zero .zero := rfl
+
+private theorem registerFixedKB_ren2 :
+    compRename (ren2 (.succ .zero) .zero) (step2 (fun a b => registerFixedKB a b)) =
+      registerFixedKB (Γ₁ := [FHT, .prod FHT (B 32)]) (Γ₂ := [B 32, FHT, .prod FHT (B 32)])
+        (Δ := [B 32, FHT, .prod FHT (B 32)]) .zero .zero := rfl
+
+private theorem registerFixedKB_step2_eq :
+    step2 (fun a b => registerFixedKB a b) = step2 (fun a b => registerFixedB a b) := rfl
+
+attribute [local irreducible] initPrin1KeyFixedKB corruptFixedKB genSpkFixedKB genOpkFixedKB registerFixedKB
+  initPrin1KeyFixedB corruptFixedB genSpkFixedB genOpkFixedB registerFixedB roFixedB roRootFixedB cpaBaseArmC
+
 set_option linter.constructorNameAsVariable false in
-set_option maxHeartbeats 600000 in
 set_option maxRecDepth 4096 in
 private theorem cpa_hPost (S : Setup) (b : QueryBudget) (c : Fin 4 → ℕ) (s' : CSS.denote) (t : AuthQuery S)
     (_hc : ∀ j, c j ≤ authSimBounds b j) (hroom : ∀ j, authSimPred S j t → c j + 1 ≤ authSimBounds b j)
@@ -1194,21 +1265,29 @@ private theorem cpa_hPost (S : Setup) (b : QueryBudget) (c : Fin 4 → ℕ) (s' 
   generalize (Env.cons ((authCodec S).qenc t) .nil : Env [(authCodec S).Q]) = ρ0
   cases t with
   | initPrin u =>
-    exact cpa_hPost_base S b (fun f x => initPrin1KeyFixedKB F f x) (fun f x => initPrin1KeyFixedB b.q_total f x) rfl c s' (.initPrin u) u.val ρ0
+    dsimp only [dispatchAuthQByQuery, cpaPostStepValEval]
+    exact cpa_hPost_base S b (fun f x => initPrin1KeyFixedKB F f x) (fun f x => initPrin1KeyFixedB b.q_total f x)
+      (initPrin1KeyFixedKB_ren2 F) c s' (.initPrin u) u.val ρ0
       trivial (fun h => nomatch h) (fun h => nomatch h) hroom hInv fun hOnB =>
       AuthCoreKSimArmsFixed.initPrinFixedShadowB_sim tlAuthPrim (fun c => c) (fun _ _ _ h => h) (fun _ _ y hy => ⟨y,
           hy, rfl⟩) S b (cpaShadowFixed s') u.val hInv.shadow_ok hOnB
   | corruptIK u =>
-    exact cpa_hPost_base S b (fun f x => corruptFixedKB F f x) (fun f x => corruptFixedB b.q_total f x) rfl c s' (.corruptIK u) u.val ρ0
+    dsimp only [dispatchAuthQByQuery, cpaPostStepValEval]
+    exact cpa_hPost_base S b (fun f x => corruptFixedKB F f x) (fun f x => corruptFixedB b.q_total f x)
+      (corruptFixedKB_ren2 F) c s' (.corruptIK u) u.val ρ0
       trivial (fun h => nomatch h) (fun h => nomatch h) hroom hInv fun hOnB =>
       AuthCoreKSimArmsFixed.corruptFixedShadowB_sim tlAuthPrim (fun c => c) (fun _ _ _ h => h) (fun _ _ y hy => ⟨y, hy, rfl⟩) S b (cpaShadowFixed s') u.val hInv.shadow_ok hOnB
   | genSPK u j =>
-    exact cpa_hPost_base S b (fun f x => genSpkFixedKB F f x) (fun f x => genSpkFixedB b.q_total f x) rfl c s' (.genSPK u j) (u.val, j.val) ρ0
+    dsimp only [dispatchAuthQByQuery, cpaPostStepValEval]
+    exact cpa_hPost_base S b (fun f x => genSpkFixedKB F f x) (fun f x => genSpkFixedB b.q_total f x)
+      (genSpkFixedKB_ren2 F) c s' (.genSPK u j) (u.val, j.val) ρ0
       trivial (fun h => nomatch h) (fun h => nomatch h) hroom hInv fun hOnB =>
       AuthCoreKSimArmsFixed.genSpkFixedShadowB_sim tlAuthPrim (fun c => c) (fun _ _ _ h => h) (fun _ _ y hy => ⟨y, hy,
           rfl⟩) S b (cpaShadowFixed s') (u.val, j.val) hInv.shadow_ok hOnB
   | genOPK u j o =>
-    exact cpa_hPost_base S b (fun f x => genOpkFixedKB F f x) (fun f x => genOpkFixedB b.q_total f x) rfl c s' (.genOPK u j o) (u.val, (j.val, o.val)) ρ0
+    dsimp only [dispatchAuthQByQuery, cpaPostStepValEval]
+    exact cpa_hPost_base S b (fun f x => genOpkFixedKB F f x) (fun f x => genOpkFixedB b.q_total f x)
+      (genOpkFixedKB_ren2 F) c s' (.genOPK u j o) (u.val, (j.val, o.val)) ρ0
       trivial (fun h => nomatch h) (fun h => nomatch h) hroom hInv fun hOnB =>
       AuthCoreKSimArmsFixed.genOpkFixedShadowB_sim tlAuthPrim (fun c => c) (fun _ _ _ h => h) (fun _ _ y hy => ⟨y, hy,
           rfl⟩) S b (cpaShadowFixed s') (u.val, (j.val, o.val)) hInv.shadow_ok hOnB
@@ -1219,6 +1298,7 @@ private theorem cpa_hPost (S : Setup) (b : QueryBudget) (c : Fin 4 → ℕ) (s' 
     have hProj := projVal_embedVal sendQTy (u.val, (i.val, (bundleV bu, (m0, m1))))
     generalize embedVal sendQTy (u.val, (i.val, (bundleV bu, (m0, m1)))) = xA at hProj ⊢
     obtain ⟨hArm1, hArm2⟩ := cpaSendPostArm_sim S b true s' xA ρ0 hInv.shadow_ok hOnB hRoB hRtB
+    generalize (cpaSendPostArmC S b true).eval (.cons xA (.cons s' ρ0)) = mArm at hArm1 hArm2 ⊢
     exact ⟨by rw [hProj] at hArm1; exact hArm1, fun p hp => hLift1 (hArm2 p hp)⟩
   | sendNoOPK u i bu m0 m1 =>
     dsimp only [dispatchAuthQByQuery, cpaPostStepValEval]
@@ -1227,6 +1307,7 @@ private theorem cpa_hPost (S : Setup) (b : QueryBudget) (c : Fin 4 → ℕ) (s' 
     have hProj := projVal_embedVal sendQTy (u.val, (i.val, (bundleV bu, (m0, m1))))
     generalize embedVal sendQTy (u.val, (i.val, (bundleV bu, (m0, m1)))) = xA at hProj ⊢
     obtain ⟨hArm1, hArm2⟩ := cpaSendPostArm_sim S b false s' xA ρ0 hInv.shadow_ok hOnB hRoB hRtB
+    generalize (cpaSendPostArmC S b false).eval (.cons xA (.cons s' ρ0)) = mArm at hArm1 hArm2 ⊢
     exact ⟨by rw [hProj] at hArm1; exact hArm1, fun p hp => hLift1 (hArm2 p hp)⟩
   | recvOPK k j o msg =>
     dsimp only [dispatchAuthQByQuery, cpaPostStepValEval]
@@ -1282,13 +1363,15 @@ private theorem cpa_hPost (S : Setup) (b : QueryBudget) (c : Fin 4 → ℕ) (s' 
     change p ∈ support (pure ((Sum.inl () : (authCodec S).R.denote), s') : OracleComp PrimBaseSpec _) at hp
     erw [mem_support_pure_iff] at hp; subst hp; exact hLift3 hInv.shadow_ok
   | registerKey sk =>
-    exact cpa_hPost_base S b (fun f x => registerFixedKB f x) (fun f x => registerFixedB f x) rfl c s' (.registerKey sk) sk ρ0
+    dsimp only [dispatchAuthQByQuery, cpaPostStepValEval]
+    exact cpa_hPost_base S b (fun f x => registerFixedKB f x) (fun f x => registerFixedB f x)
+      registerFixedKB_ren2 c s' (.registerKey sk) sk ρ0
       trivial (fun h => nomatch h) (fun h => nomatch h) hroom hInv fun _ =>
-      ⟨rfl, AuthCoreKSimArmsFixed.registerFixedShadowB_sim tlAuthPrim (fun c => c) (fun _ _ y hy => ⟨y, hy, rfl⟩) S b
+      ⟨congrArg (fun c => (mapComp tlAuthPrim c).eval _) registerFixedKB_step2_eq,
+        AuthCoreKSimArmsFixed.registerFixedShadowB_sim tlAuthPrim (fun c => c) (fun _ _ y hy => ⟨y, hy, rfl⟩) S b
           (cpaShadowFixed s') sk hInv.shadow_ok⟩
 
 set_option linter.constructorNameAsVariable false in
-set_option maxHeartbeats 400000 in
 set_option maxRecDepth 4096 in
 private theorem cpa_hPre (S : Setup) (b : QueryBudget) (c : Fin 4 → ℕ) (s' : CSS.denote) (t : AuthQuery S)
     (hc : ∀ j, c j ≤ authSimBounds b j) (hroom : ∀ j, authSimPred S j t → c j + 1 ≤ authSimBounds b j)
@@ -1361,12 +1444,14 @@ private theorem cpa_hPre (S : Setup) (b : QueryBudget) (c : Fin 4 → ℕ) (s' :
   | sendOPK u i bu m0 m1 =>
     obtain ⟨hOnB, hRoB, hRtB, hLift1, _, _⟩ :=
       cpa_online_step_arith c (.sendOPK u i bu m0 m1) hInv.counter_inv trivial (fun h => nomatch h) (fun h => nomatch h) hroom
-    rw [hPreDisp, hRhs]; dsimp only [dispatchAuthQByQuery, cpaPreStepValEval]
+    rw [hPreDisp, hRhs]; dsimp only [dispatchAuthQByQuery, cpaPreStepValEval, aeadCpa1KeyKindProg]
     have hProj := projVal_embedVal sendQTy (u.val, (i.val, (bundleV bu, (m0, m1))))
     generalize embedVal sendQTy (u.val, (i.val, (bundleV bu, (m0, m1)))) = xA at hProj ⊢
     obtain ⟨hArmEq, hInl, hInr⟩ := cpaSendPreArm_sim S b true s' xA (.cons ((authCodec S).qenc
         (.sendOPK u i bu m0 m1)) .nil) hInv.shadow_ok hOnB hRoB hRtB
     rw [hProj] at hArmEq
+    generalize (cpaSendPreArmC S b true).eval (.cons xA (.cons s' (.cons ((authCodec S).qenc
+        (.sendOPK u i bu m0 m1)) .nil))) = mArm at hArmEq hInl hInr ⊢
     refine ⟨hArmEq, fun vOut s'₁ hM => hLift1 (hInl vOut s'₁ hM), fun c_out p' s'₁ hM => ?_⟩
     obtain ⟨hShEq, hPay⟩ := hInr c_out p' s'₁ hM
     exact cpa_pauseInv_of_online hInv hShEq trivial (fun h => nomatch h) (fun h => nomatch h) hroom ⟨hPay.ro_eq,
@@ -1374,12 +1459,14 @@ private theorem cpa_hPre (S : Setup) (b : QueryBudget) (c : Fin 4 → ℕ) (s' :
   | sendNoOPK u i bu m0 m1 =>
     obtain ⟨hOnB, hRoB, hRtB, hLift1, _, _⟩ :=
       cpa_online_step_arith c (.sendNoOPK u i bu m0 m1) hInv.counter_inv trivial (fun h => nomatch h) (fun h => nomatch h) hroom
-    rw [hPreDisp, hRhs]; dsimp only [dispatchAuthQByQuery, cpaPreStepValEval]
+    rw [hPreDisp, hRhs]; dsimp only [dispatchAuthQByQuery, cpaPreStepValEval, aeadCpa1KeyKindProg]
     have hProj := projVal_embedVal sendQTy (u.val, (i.val, (bundleV bu, (m0, m1))))
     generalize embedVal sendQTy (u.val, (i.val, (bundleV bu, (m0, m1)))) = xA at hProj ⊢
     obtain ⟨hArmEq, hInl, hInr⟩ := cpaSendPreArm_sim S b false s' xA (.cons ((authCodec S).qenc
         (.sendNoOPK u i bu m0 m1)) .nil) hInv.shadow_ok hOnB hRoB hRtB
     rw [hProj] at hArmEq
+    generalize (cpaSendPreArmC S b false).eval (.cons xA (.cons s' (.cons ((authCodec S).qenc
+        (.sendNoOPK u i bu m0 m1)) .nil))) = mArm at hArmEq hInl hInr ⊢
     refine ⟨hArmEq, fun vOut s'₁ hM => hLift1 (hInl vOut s'₁ hM), fun c_out p' s'₁ hM => ?_⟩
     obtain ⟨hShEq, hPay⟩ := hInr c_out p' s'₁ hM
     exact cpa_pauseInv_of_online hInv hShEq trivial (fun h => nomatch h) (fun h => nomatch h) hroom ⟨hPay.ro_eq,

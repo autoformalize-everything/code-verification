@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib.Logic.SepProp
+public import ProofLib.Core.Dfrac
 public import ProofLib.Pure.Bytes
 public import ProofLib.VDec.IR.Syntax
 public meta import Lean
@@ -29,7 +29,7 @@ set_option autoImplicit false
 
 namespace VDec.Extract
 
-open Arm64 AtomSep VDec.IR
+open AsmCore AtomSep VDec.IR
 
 /-- A read-only memory region: base address paired with its byte contents. -/
 abbrev ReadRegion := BitVec 64 × List (BitVec 8)
@@ -105,12 +105,12 @@ abbrev SepRegion := BitVec 64 × Dfrac × List (BitVec 8)
   | .loadPair64 addrIdx :: rest, env => do
       let bs ← readMemRegions16 mem (envGet env addrIdx).as64
       evalPureOps symAddr mem rest
-        (.i64 (Arm64.word64OfBytesLE (bs.drop 8) 0) ::
-         .i64 (Arm64.word64OfBytesLE (bs.take 8) 0) :: env)
+        (.i64 (AsmCore.word64OfBytesLE (bs.drop 8) 0) ::
+         .i64 (AsmCore.word64OfBytesLE (bs.take 8) 0) :: env)
   | .loadD addrIdx :: rest, env => do
       let bs ← readMemRegions mem (envGet env addrIdx).as64 .X64
       evalPureOps symAddr mem rest
-        (.v128 ((Arm64.word64OfBytesLE bs 0).zeroExtend 128) :: env)
+        (.v128 ((AsmCore.word64OfBytesLE bs 0).zeroExtend 128) :: env)
   | _, _ => none
 
 /-- Linear lookup in a `Term.switch` case table keyed by concrete 64-bit scrutinee values. -/
@@ -385,8 +385,8 @@ theorem evalPureOps_loadPair64_step {symAddr : SymId → BitVec 64} {mem : List 
     evalPureOps symAddr mem (.loadPair64 addrIdx :: rest) env =
       (readMemRegions16 mem (envGet env addrIdx).as64).bind fun bs =>
         evalPureOps symAddr mem rest
-          (.i64 (Arm64.word64OfBytesLE (bs.drop 8) 0) ::
-           .i64 (Arm64.word64OfBytesLE (bs.take 8) 0) :: env) := rfl
+          (.i64 (AsmCore.word64OfBytesLE (bs.drop 8) 0) ::
+           .i64 (AsmCore.word64OfBytesLE (bs.take 8) 0) :: env) := rfl
 
 /-- One-step 64-bit SIMD-load (`LDR D`) equation for `evalPureOps` (`O(1)` in the kernel). -/
 theorem evalPureOps_loadD_step {symAddr : SymId → BitVec 64} {mem : List ReadRegion}
@@ -394,7 +394,7 @@ theorem evalPureOps_loadD_step {symAddr : SymId → BitVec 64} {mem : List ReadR
     evalPureOps symAddr mem (.loadD addrIdx :: rest) env =
       (readMemRegions mem (envGet env addrIdx).as64 .X64).bind fun bs =>
         evalPureOps symAddr mem rest
-          (.v128 ((Arm64.word64OfBytesLE bs 0).zeroExtend 128) :: env) := rfl
+          (.v128 ((AsmCore.word64OfBytesLE bs 0).zeroExtend 128) :: env) := rfl
 
 /-- Base equation for `evalPureOps` on an empty operation list. -/
 theorem evalPureOps_nil {symAddr : SymId → BitVec 64} {mem : List ReadRegion} {env : List Val} :
@@ -523,7 +523,7 @@ namespace Meta
 
 /-- Classify a `let`-bound Lean type into its `Val` constructor name (`i64`/`i32`/`v128`/`flags`). -/
 meta def classifyValTy (ty : Expr) : Option Name :=
-  if ty.isConstOf ``Arm64.PState then
+  if ty.isConstOf ``AsmCore.PState then
     some ``VDec.IR.Val.flags
   else if ty.isAppOfArity ``BitVec 1 then
     match ty.appArg!.nat? with
@@ -723,7 +723,7 @@ meta def reduceEvalCond (env cond : Expr) : MetaM Expr := do
       match args[1]!.nat? with
       | some idx =>
           match listConsGet? env idx with
-          | some v => mkApp2 (mkConst ``Arm64.ConditionHolds) args[0]! (mkApp (mkConst ``VDec.IR.Val.asFlags) v)
+          | some v => mkApp2 (mkConst ``AsmCore.ConditionHolds) args[0]! (mkApp (mkConst ``VDec.IR.Val.asFlags) v)
           | none => mkApp2 (mkConst ``VDec.IR.evalCond) env cond
       | none => mkApp2 (mkConst ``VDec.IR.evalCond) env cond
     else if (fn.isConstOf ``VDec.IR.Cond.eqZero64 || fn.isConstOf ``VDec.IR.Cond.neZero64 ||

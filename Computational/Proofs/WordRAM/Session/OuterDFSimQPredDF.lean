@@ -25,17 +25,9 @@ import Computational.Proofs.WordRAM.Session.OuterDFSimQFitAssemble
 /-!
 # #52 DF `hStepQPred` glue (`OuterDFSimQPredDF`)
 
-**Not trusted** (`Computational/Proofs/` only).
-
-Generic, target-agnostic glue for the #52 DF consumer split of `hStepQFit` into a length-only
-`sessChalQDom` premise plus a separate `hStepQPred` (mirroring H-A's #51 F8 split):
-
-* §1 `dfStepHaltedC_compQFit_minQep`: the length-only `hStepQFit` at the clamped
-  `min qep (q + 4)` from ADV's `dfStepHaltedC_compQFit`.
-* §2 `compQFit_and`: conjunction of two `compQFit` query predicates (pointwise implication).
-* §3 `queriesIn_liftSessReC`, `compQFit_liftSessReC_of_queriesIn_gen`: a static challenger tag set
-  `V` of `c` lifts across `liftSessReC`.
-* §4 `compQFit_liftSessReC_caseSum2`: tag-wise arm combinator for `dfStepHaltedC`.
+**Not trusted** (`Computational/Proofs/` only). Generic glue for the #52 DF split of `hStepQFit`:
+`dfStepHaltedC_compQFit_minQep`, `compQFit_and`, `compQFit_liftSessReC_of_queriesIn_gen`, and
+`compQFit_liftSessReC_caseSum2`.
 -/
 
 public section
@@ -55,7 +47,7 @@ open Computational.Proofs.Game.PromotedCostedReds.SimDeliverForgeHaltedBase (dfH
   dfStepHaltedC)
 open Computational.Proofs.ReductionDsl.OpQuery (TEmbed liftC qFree)
 open Computational.Proofs.ReductionDsl.OpQuerySess (sessTblL)
-open Computational.Proofs.WordRAM.Compile.CodeSizeDepth (CompOps)
+open Computational.Proofs.WordRAM.Compile.CodeSizeDepth (CompOps ExprOps)
 open Computational.Proofs.WordRAM.Compile.CompCompileOn (QueriesIn)
 open Computational.Proofs.WordRAM.Compile.CompileSim (compQFit)
 open Computational.Proofs.WordRAM.Compile.Interface (AnsPred)
@@ -79,50 +71,28 @@ namespace Computational.Proofs.WordRAM.Session.OuterDFSimQPredDF
 
 /-! ## §1. Length-only `hStepQFit` at the clamped `min qep (q + 4)` -/
 
-/-- `sessionRAMTimeMax` is monotone in `qep`. -/
-theorem sessionRAMTimeMax_mono_qep' {ℓ q n qep₁ qep₂ : ℕ} (hle : qep₁ ≤ qep₂) :
-    sessionRAMTimeMax ℓ qep₁ q n ≤ sessionRAMTimeMax ℓ qep₂ q n := by
-  have hlog0 : Nat.log 2 qep₁ ≤ Nat.log 2 qep₂ := Nat.log_mono_right hle
-  have hlog1 : Nat.log 2 (qep₁ + 1) ≤ Nat.log 2 (qep₂ + 1) :=
-    Nat.log_mono_right (Nat.add_le_add_right hle 1)
-  have hRatch : CryptoVerification.E2E.ratchetCostBudgetN (q + 2) (qep₁ + 1) ≤
-      CryptoVerification.E2E.ratchetCostBudgetN (q + 2) (qep₂ + 1) := by
-    unfold CryptoVerification.E2E.ratchetCostBudgetN
-    exact Nat.mul_le_mul_left _ (Nat.add_le_add_left (Nat.add_le_add_right hlog1 1) _)
-  have hAdap : CryptoVerification.E2E.ratchetFsAdapterBudgetN (q + 2) (qep₁ + 1) ≤
-      CryptoVerification.E2E.ratchetFsAdapterBudgetN (q + 2) (qep₂ + 1) := by
-    unfold CryptoVerification.E2E.ratchetFsAdapterBudgetN
-    exact Nat.add_le_add_left (Nat.mul_le_mul_left _ (Nat.add_le_add_right hlog1 1)) _
-  have hFs : CryptoVerification.E2E.fsRatchetCostBudgetN (q + 2) (qep₁ + 1) ≤
-      CryptoVerification.E2E.fsRatchetCostBudgetN (q + 2) (qep₂ + 1) := by
-    unfold CryptoVerification.E2E.fsRatchetCostBudgetN
-    exact min_le_min hRatch
-      (Nat.add_le_add_left (Nat.mul_le_mul_left _ (Nat.add_le_add_left (Nat.add_le_add_right hlog1 1) _)) _)
-  have hSpk : CryptoVerification.E2E.spkHopBudgetN q qep₁ ℓ ≤
-      CryptoVerification.E2E.spkHopBudgetN q qep₂ ℓ := by
-    unfold CryptoVerification.E2E.spkHopBudgetN
-    exact min_le_min (Nat.add_le_add_left (Nat.mul_le_mul_left _ (Nat.add_le_add_right hlog0 1)) _)
-      (Nat.mul_le_mul_left _ (Nat.add_le_add_right
-        (Nat.add_le_add_left (Nat.mul_le_mul_left _ (Nat.add_le_add_right hlog0 1)) _) _))
-  unfold sessionRAMTimeMax MainSecurity.ramTime
-  exact Nat.add_le_add_right
-    (Nat.add_le_add_right (Nat.mul_le_mul_left _ (Nat.add_le_add_right
-      (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add hRatch hAdap) hFs) hSpk) _)) _) _
-
 /-- `RAMWidthOK w (2 * sessionRAMTimeMax ℓ · q n) n` is antitone in `qep`. -/
 theorem ramWidthOK_mono_qep' {ℓ w n q qep₁ qep₂ : ℕ} (hle : qep₁ ≤ qep₂)
     (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep₂ q n) n) :
     RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep₁ q n) n := by
+  have hlog0 : Nat.log 2 qep₁ ≤ Nat.log 2 qep₂ := Nat.log_mono_right hle
+  have hlog1 : Nat.log 2 (qep₁ + 1) ≤ Nat.log 2 (qep₂ + 1) :=
+    Nat.log_mono_right (Nat.add_le_add_right hle 1)
+  have hm : sessionRAMTimeMax ℓ qep₁ q n ≤ sessionRAMTimeMax ℓ qep₂ q n := by
+    unfold sessionRAMTimeMax MainSecurity.ramTime CryptoVerification.E2E.fsRatchetCostBudgetN
+      CryptoVerification.E2E.ratchetCostBudgetN CryptoVerification.E2E.ratchetFsAdapterBudgetN
+      CryptoVerification.E2E.spkHopBudgetN
+    gcongr
   unfold RAMWidthOK at hW ⊢
-  have hm := sessionRAMTimeMax_mono_qep' (ℓ := ℓ) (q := q) (n := n) hle
-  have hlog := Nat.log_mono_right (b := 2) (Nat.mul_le_mul_right (w + 1)
-    (Nat.add_le_add_right (Nat.add_le_add_right (Nat.mul_le_mul_left 2 hm) n) 1))
+  have hlog : Nat.log 2 ((2 * sessionRAMTimeMax ℓ qep₁ q n + n + 1) * (w + 1)) ≤
+      Nat.log 2 ((2 * sessionRAMTimeMax ℓ qep₂ q n + n + 1) * (w + 1)) := by
+    apply Nat.log_mono_right; gcongr
   omega
 
 /-- **#52 `hStepQFit` (length-only) at the clamped `min qep (q + 4)`.** -/
 theorem dfStepHaltedC_compQFit_minQep {ℓ w n qep q k : ℕ} {Pt : Type} [BitCodec Pt] [Inhabited Pt]
-    [DecidableEq Pt] [Zero Pt] [SampleableType Pt] (hWin : RAMWordWindow w) (hLawfulPt : LawfulBitCodec Pt)
-    (hPtF : ∃ kPt ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = kPt)
+    [DecidableEq Pt] [Zero Pt] [SampleableType Pt] (hWin : RAMWordWindow w)
+    (hLawfulPt : LawfulBitCodec Pt) (hPtF : ∃ kPt ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = kPt)
     (hnMin : sessionWireMin ≤ n) (hℓ : ℓ < 10 ^ 6) (hq32 : 2 * (q + 1) + 25002 < 2 ^ 32)
     (hk : k < q) (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n) (hqep : Fits w (qep + 1))
     (C : Crypto) (K : MlKem) (idA idB : IdentityKey) (Dh : DHFun (BitVec 256) Pt)
@@ -141,99 +111,41 @@ theorem dfStepHaltedC_compQFit_minQep {ℓ w n qep q k : ℕ} {Pt : Type} [BitCo
       (.cons s (.cons ((e2eSessionCodec ℓ Pt).qenc inp) .nil)) :=
   Computational.Proofs.WordRAM.Session.OuterDFSimQFitAssemble.dfStepHaltedC_compQFit
     hWin hLawfulPt hPtF hnMin hℓ hq32 hk (ramWidthOK_mono_qep' (Nat.min_le_left _ _) hW)
-    (Computational.Proofs.WordRAM.Compile.Phase.fits_mono (Nat.add_le_add_right (Nat.min_le_left _ _) 1) hqep)
+    (Computational.Proofs.WordRAM.Compile.Phase.fits_mono
+      (Nat.add_le_add_right (Nat.min_le_left _ _) 1) hqep)
     C K idA idB Dh encPt encT decT lam inp hQ s hReach hHon
 
-/-! ## §2. Conjunction of `compQFit` query predicates -/
-
-section CompQFitAnd
-
-variable {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I : Iface S T}
+/-! ## §2. Conjunction of `compQFit` & `liftSessReC` Tag-Set / Dispatcher Combinators -/
 
 /-- `compQFit` for two query predicates gives `compQFit` for any predicate implied by both. -/
-theorem compQFit_and (A : AnsPred I) {Q₁ Q₂ Q : ∀ g : I.Tag, (I.dom g).denote → Prop}
-    (hQ : ∀ g x, Q₁ g x → Q₂ g x → Q g x) : ∀ {Γ : List (Ty S)} {t : Ty S} (c : Comp O I Γ t) (ρ : Env Γ),
-      compQFit A Q₁ c ρ → compQFit A Q₂ c ρ → compQFit A Q c ρ := by
-  intro Γ t c
+theorem compQFit_and {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I : Iface S T}
+    (A : AnsPred I) {Q₁ Q₂ Q : ∀ g : I.Tag, (I.dom g).denote → Prop}
+    (hQ : ∀ g x, Q₁ g x → Q₂ g x → Q g x) {Γ t} (c : Comp O I Γ t) (ρ : Env Γ)
+    (h₁ : compQFit A Q₁ c ρ) (h₂ : compQFit A Q₂ c ρ) : compQFit A Q c ρ := by
   induction c with
-  | ret _ | sample _ _ => exact fun _ _ _ => trivial
-  | query _ _ => exact fun _ h₁ h₂ => hQ _ _ h₁ h₂
-  | bind _ _ ihc ihk => exact fun ρ h₁ h₂ => ⟨ihc ρ h₁.1 h₂.1, fun x hx => ihk _ (h₁.2 x hx) (h₂.2 x hx)⟩
-  | ite b _ _ ihc ihd =>
-    intro ρ h₁ h₂
-    simp only [compQFit] at h₁ h₂ ⊢
-    split
-    · next hb => rw [hb] at h₁ h₂; exact ihc ρ h₁ h₂
-    · next hb => simp only [hb] at h₁ h₂; exact ihd ρ h₁ h₂
-  | caseOpt e _ _ ihn ihs =>
-    intro ρ h₁ h₂
-    simp only [compQFit] at h₁ h₂ ⊢
-    rcases hx : e.eval ρ with _ | x <;> rw [hx] at h₁ h₂
-    · exact ihn ρ h₁ h₂
-    · exact ihs _ h₁ h₂
-  | caseSum e _ _ ihl ihr =>
-    intro ρ h₁ h₂
-    simp only [compQFit] at h₁ h₂ ⊢
-    rcases hx : e.eval ρ with x | x <;> rw [hx] at h₁ h₂
-    · exact ihl _ h₁ h₂
-    · exact ihr _ h₁ h₂
-  | iter _ _ _ ihb => exact fun _ h₁ h₂ j hj a ha => ihb _ (h₁ j hj a ha) (h₂ j hj a ha)
-  | findM _ _ _ ihp | anyM _ _ _ ihp | mapM _ _ _ ihp | consumeFirstM _ _ _ _ ihp =>
-    exact fun _ h₁ h₂ x hx => ihp _ (h₁ x hx) (h₂ x hx)
-  | foldM _ _ _ _ ihf =>
-    exact fun _ h₁ h₂ j hj x hx acc hacc => ihf _ (h₁ j hj x hx acc hacc) (h₂ j hj x hx acc hacc)
-
-end CompQFitAnd
-
-/-! ## §3. Static challenger tag sets across `liftSessReC` -/
-
-private theorem queriesIn_dropSamplePtC {ℓ : ℕ} {Pt : Type} [SampleableType Pt]
-    {O : Ops (atomicSig ℓ Pt)} {ι : Type} {T : OracleSpec ι} {J : Iface (atomicSig ℓ Pt) T} (U : J.Tag → Prop) :
-    ∀ {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
-      (c : Comp O (withAtomicSmp J) Γ t) (h : noSamp isSamplePt c = true),
-      QueriesIn (I := withAtomicSmp J) U c → QueriesIn (I := withBaseSmp J) U (dropSamplePtC c h)
-  | _, _, .ret _, _, _ => trivial
-  | _, _, .query _ _, _, hc => hc
-  | _, _, .sample s _, h, _ => by rcases s with _ | _ | (_ | _ | _ | _) <;> trivial
-  | _, _, .bind c k, h, hc => by
-      simp only [noSamp, Bool.and_eq_true] at h
-      exact ⟨queriesIn_dropSamplePtC U c h.1 hc.1, queriesIn_dropSamplePtC U k h.2 hc.2⟩
-  | _, _, .ite _ c d, h, hc | _, _, .caseOpt _ c d, h, hc | _, _, .caseSum _ c d, h, hc => by
-      simp only [noSamp, Bool.and_eq_true] at h
-      exact ⟨queriesIn_dropSamplePtC U c h.1 hc.1, queriesIn_dropSamplePtC U d h.2 hc.2⟩
-  | _, _, .iter _ _ body, h, hc | _, _, .findM _ _ body, h, hc | _, _, .anyM _ _ body, h, hc
-  | _, _, .mapM _ _ body, h, hc | _, _, .consumeFirstM _ _ body _, h, hc
-  | _, _, .foldM _ _ _ body, h, hc => queriesIn_dropSamplePtC U body h hc
-
-private theorem exprOps_true {S : Sig} {O : Ops S} : ∀ {Γ : List (Ty S)} {t : Ty S} (e : Expr O Γ t),
-      Computational.Proofs.WordRAM.Compile.CodeSizeDepth.ExprOps (fun _ => True) e
-  | _, _, .var _ | _, _, .unit | _, _, .bool _ | _, _, .nat _ | _, _, .none | _, _, .nil => trivial
-  | _, _, .op _ a => ⟨trivial, exprOps_true a⟩
-  | _, _, .mulK _ a | _, _, .divK _ a | _, _, .modK _ a | _, _, .not a | _, _, .fst a
-  | _, _, .snd a | _, _, .inl a | _, _, .inr a | _, _, .some a | _, _, .len a
-  | _, _, .tconst a => exprOps_true a
-  | _, _, .add a b | _, _, .sub a b | _, _, .lt a b | _, _, .eqN a b | _, _, .and a b
-  | _, _, .pair a b | _, _, .cons a b | _, _, .take a b | _, _, .appendL _ a b
-  | _, _, .findB _ a b | _, _, .anyB _ a b | _, _, .mapB _ a b | _, _, .tget a b
-  | _, _, .letE a b => ⟨exprOps_true a, exprOps_true b⟩
-  | _, _, .ite a b c | _, _, .caseOpt a b c | _, _, .caseSum a b c | _, _, .foldrB _ a b c
-  | _, _, .tset a b c => ⟨exprOps_true a, exprOps_true b, exprOps_true c⟩
-
-private theorem compOps_true {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I : Iface S T} :
-    ∀ {Γ : List (Ty S)} {t : Ty S} (c : Comp O I Γ t), CompOps (fun _ => True) c
-  | _, _, .ret e | _, _, .sample _ e | _, _, .query _ e => exprOps_true e
-  | _, _, .bind c k => ⟨compOps_true c, compOps_true k⟩
-  | _, _, .ite b c d | _, _, .caseOpt b c d | _, _, .caseSum b c d =>
-      ⟨exprOps_true b, compOps_true c, compOps_true d⟩
-  | _, _, .iter _ e body | _, _, .findM _ e body | _, _, .anyM _ e body | _, _, .mapM _ e body =>
-      ⟨exprOps_true e, compOps_true body⟩
-  | _, _, .consumeFirstM _ l p mk => ⟨exprOps_true l, compOps_true p, exprOps_true mk⟩
-  | _, _, .foldM _ l z f => ⟨exprOps_true l, exprOps_true z, compOps_true f⟩
+  | ret _ | sample _ _ => trivial
+  | query _ _ => exact hQ _ _ h₁ h₂
+  | bind _ _ i1 i2 => exact ⟨i1 ρ h₁.1 h₂.1, fun x hx => i2 _ (h₁.2 x hx) (h₂.2 x hx)⟩
+  | ite b _ _ i1 i2 =>
+      simp only [compQFit] at h₁ h₂ ⊢
+      cases hb : b.eval ρ <;> simp only [hb, Bool.false_eq_true, ↓reduceIte] at h₁ h₂ ⊢
+      · exact i2 ρ h₁ h₂
+      · exact i1 ρ h₁ h₂
+  | caseOpt e _ _ i1 i2 =>
+      simp only [compQFit] at h₁ h₂ ⊢
+      cases hx : e.eval ρ <;> rw [hx] at h₁ h₂ <;> [exact i1 ρ h₁ h₂; exact i2 _ h₁ h₂]
+  | caseSum e _ _ i1 i2 =>
+      simp only [compQFit] at h₁ h₂ ⊢
+      cases hx : e.eval ρ <;> rw [hx] at h₁ h₂ <;> [exact i1 _ h₁ h₂; exact i2 _ h₁ h₂]
+  | iter _ _ _ ih => exact fun j hj a ha => ih _ (h₁ j hj a ha) (h₂ j hj a ha)
+  | findM _ _ _ ih | anyM _ _ _ ih | mapM _ _ _ ih | consumeFirstM _ _ _ _ ih =>
+      exact fun x hx => ih _ (h₁ x hx) (h₂ x hx)
+  | foldM _ _ _ _ ih => exact fun j hj x hx a ha => ih _ (h₁ j hj x hx a ha) (h₂ j hj x hx a ha)
 
 /-- Lift of a challenger tag set `V` to the base interface: `True` off challenger tags. -/
 @[expose] def liftTagSet {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    {ιW : Type} {W : OracleSpec ιW} {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt} {encPt : Pt → Bytes}
-    {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
+    {ιW : Type} {W : OracleSpec ιW} {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
+    {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
     {I : Iface (atomicSig ℓ Pt) (unifSpec + W)} (V : I.Tag → Prop) :
     (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I).Tag → Prop
   | .inr (.inr g₀) => V g₀
@@ -241,90 +153,72 @@ private theorem compOps_true {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec �
 
 section AutoVars
 
-variable {ℓ : ℕ} {w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+variable {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
   {ιW : Type} {W : OracleSpec ιW}
+  (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
+  (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt)
 
 local notation "sSig" => atomicSig ℓ Pt
+local notation "sOps" => atomicSessionOps ℓ Pt C K Dh encPt encT decT lam
+local notation "sBaseI" => sessBaseIface ℓ Pt W C K Dh encPt encT decT lam
+local notation "sReI" J:arg hw0:arg =>
+  reSampI (sBaseI J) (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam J w hw0)
+local notation "lSess" => liftSessReC C K Dh encPt encT decT lam
 
-/-- **Static challenger tag set across `liftSessReC`.** -/
-theorem queriesIn_liftSessReC
-    (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt)
-    {I : Iface (sSig) (unifSpec + W)} (hw0 : 0 < w) (V : I.Tag → Prop)
-    {Γ : List (Ty (sSig))} {t : Ty (sSig)}
-    (c : Comp (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) (withAtomicSmp I) Γ t)
-    (hc : QueriesIn (I := withAtomicSmp I) V c) :
-    QueriesIn (I := reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
-        (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0))
-      (liftTagSet (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) V)
-      (liftSessReC C K Dh encPt encT decT lam I hw0 c) := by
-  let U := liftTagSet (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) V
+/-- **`compQFit` across `liftSessReC` for any pointwise query predicate** that is `True` on
+primitive/sampler tags and holds (for every argument) on a static challenger tag set `V` of `c`. -/
+theorem compQFit_liftSessReC_of_queriesIn_gen {I : Iface sSig (unifSpec + W)} (hw0 : 0 < w)
+    (A : AnsPred (sReI I hw0)) (Qd : ∀ g : (sBaseI I).Tag, ((sBaseI I).dom g).denote → Prop)
+    (V : I.Tag → Prop)
+    (hOff : ∀ g x, liftTagSet (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+      (decT := decT) (lam := lam) V g → Qd g x)
+    {Γ t} (c : Comp sOps (withAtomicSmp I) Γ t) (hc : QueriesIn (I := withAtomicSmp I) V c)
+    (ρ : Env Γ) : compQFit A Qd (lSess I hw0 c) ρ := by
+  have hDrop : ∀ {ιW' : Type} {W' : OracleSpec ιW'} {J : Iface sSig (unifSpec + W')}
+      (U : J.Tag → Prop) {Γ t} (c : Comp sOps (withAtomicSmp J) Γ t)
+      (h : noSamp isSamplePt c = true),
+      QueriesIn (I := withAtomicSmp J) U c → QueriesIn (I := withBaseSmp J) U (dropSamplePtC c h) := by
+    intro _ _ J U Γ t c; induction c with
+    | sample s _ => intro _ _; rcases s with _ | _ | (_ | _ | _ | _) <;> trivial
+    | _ => intro h hc; simp only [noSamp, dropSamplePtC, QueriesIn] at h hc ⊢; try simp_all
+  have hOps : CompOps (fun _ => True) c := by
+    have he : ∀ {Γ t} (e : Expr sOps Γ t), ExprOps (fun _ => True) e := fun e => by
+      induction e <;> simp_all [ExprOps]
+    clear hc ρ; induction c <;> simp_all [CompOps]
+  let U := liftTagSet (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+    (decT := decT) (lam := lam) V
   have hlift : QueriesIn (I := sessPtIface ℓ Pt W C K Dh encPt encT decT lam I) U
       (liftC (withAtomicSmp I) (TEmbed.mid (sessPrimSpec ℓ Pt) W)
         (sessTblL ℓ Pt W C K Dh encPt encT decT lam) (ptStbl ℓ Pt W I) c) :=
     Computational.Proofs.WordRAM.Compile.LiftOpsOn.queriesIn_liftC (U := U) (fun _ _ => trivial) c
       (Computational.Proofs.WordRAM.Compile.LiftOpsOn.CompOps.mono
-        (Q := fun o => ∀ (h : (sessTblL ℓ Pt W C K Dh encPt encT decT lam o).isSome = true), U (Sum.inl ⟨o, h⟩))
-        (fun _ _ _ => trivial) c (compOps_true c)) hc
-  have hdrop := queriesIn_dropSamplePtC (J := sessPtIface ℓ Pt W C K Dh encPt encT decT lam I)
-    U _ (noSamplePt_liftC W I (sessTblL ℓ Pt W C K Dh encPt encT decT lam) c) hlift
-  exact (queriesIn_reSampC _ U _).mpr hdrop
+        (Q := fun o => ∀ (h : (sessTblL ℓ Pt W C K Dh encPt encT decT lam o).isSome = true),
+          U (.inl ⟨o, h⟩)) (fun _ _ _ => trivial) c hOps) hc
+  have hq : QueriesIn (I := sReI I hw0) U (lSess I hw0 c) :=
+    (queriesIn_reSampC _ U _).mpr
+      (hDrop (J := sessPtIface ℓ Pt W C K Dh encPt encT decT lam I) U _
+        (noSamplePt_liftC W I _ c) hlift)
+  exact Computational.Proofs.WordRAM.Form1.LeafAllWalk.compQFit_mono A hOff _ ρ
+    (Computational.Proofs.WordRAM.Compile.CanonQueries.compQFit_of_queriesIn _ (A := A) _ ρ hq)
 
-/-- **`compQFit` across `liftSessReC` for any pointwise query predicate** that is `True` on
-primitive/sampler tags and holds (for every argument) on a static challenger tag set `V` of `c`. -/
-theorem compQFit_liftSessReC_of_queriesIn_gen
-    (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt)
-    {I : Iface (sSig) (unifSpec + W)} (hw0 : 0 < w)
-    (A : AnsPred (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
-      (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0)))
-    (Qd : ∀ g : (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I).Tag,
-      ((sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I).dom g).denote → Prop)
-    (V : I.Tag → Prop)
-    (hOff : ∀ g x, liftTagSet (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (decT := decT) (lam := lam) V g → Qd g x)
-    {Γ : List (Ty (sSig))} {t : Ty (sSig)}
-    (c : Comp (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) (withAtomicSmp I) Γ t)
-    (hc : QueriesIn (I := withAtomicSmp I) V c) (ρ : Env Γ) :
-    compQFit A Qd (liftSessReC C K Dh encPt encT decT lam I hw0 c) ρ :=
-  Computational.Proofs.WordRAM.Form1.LeafAllWalk.compQFit_mono A (fun g x h => hOff g x h) _ ρ
-    (Computational.Proofs.WordRAM.Compile.CanonQueries.compQFit_of_queriesIn _ (A := A) _ ρ
-      (queriesIn_liftSessReC C K Dh encPt encT decT lam hw0 V c hc))
-
-/-! ## §4. Tag-wise arm combinator for `dfStepHaltedC` -/
-
-/-- **Tag-wise arm combinator** for a lifted two-level dispatcher
-`.caseSum e l (.caseSum (.var .zero) r cr)` (the shape of `dfStepHaltedC`). -/
-theorem compQFit_liftSessReC_caseSum2
-    (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt)
-    {I : Iface (sSig) (unifSpec + W)} (hw0 : 0 < w)
-    (A : AnsPred (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
-      (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0)))
-    (Qd : ∀ g : (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I).Tag,
-      ((sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I).dom g).denote → Prop)
-    {Γ : List (Ty (sSig))} {a b d t : Ty (sSig)}
-    (e : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ (.sum a (.sum b d)))
-    (l : Comp (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) (withAtomicSmp I) (a :: Γ) t)
-    (r : Comp (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) (withAtomicSmp I) (b :: .sum b d :: Γ) t)
-    (cr : Comp (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) (withAtomicSmp I) (d :: .sum b d :: Γ) t)
+/-- **Tag-wise arm combinator** for `.caseSum e l (.caseSum (.var .zero) r cr)`. -/
+theorem compQFit_liftSessReC_caseSum2 {I : Iface sSig (unifSpec + W)} (hw0 : 0 < w)
+    (A : AnsPred (sReI I hw0)) (Qd : ∀ g : (sBaseI I).Tag, ((sBaseI I).dom g).denote → Prop)
+    {Γ a b d t} (e : Expr sOps Γ (.sum a (.sum b d))) (l : Comp sOps (withAtomicSmp I) (a :: Γ) t)
+    (r : Comp sOps (withAtomicSmp I) (b :: .sum b d :: Γ) t)
+    (cr : Comp sOps (withAtomicSmp I) (d :: .sum b d :: Γ) t)
     (he : qFree (sessTblL ℓ Pt W C K Dh encPt encT decT lam) e = true) (ρ : Env Γ)
-    (hl : ∀ x, e.eval ρ = .inl x → compQFit A Qd (liftSessReC C K Dh encPt encT decT lam I hw0 l) (.cons x ρ))
-    (hr : ∀ y, e.eval ρ = .inr (.inl y) → compQFit A Qd (liftSessReC C K Dh encPt encT decT lam I hw0 r)
-      (.cons y (.cons (Sum.inl y) ρ)))
-    (hcr : ∀ z, e.eval ρ = .inr (.inr z) → compQFit A Qd (liftSessReC C K Dh encPt encT decT lam I hw0 cr)
-      (.cons z (.cons (Sum.inr z) ρ))) :
-    compQFit A Qd (liftSessReC C K Dh encPt encT decT lam I hw0
-      (.caseSum e l (.caseSum (.var .zero) r cr))) ρ := by
-  rw [liftSessReC_caseSum_qFree C K Dh encPt encT decT lam I hw0 e _ _ he]
-  dsimp only [compQFit]
-  rcases hx : e.eval ρ with x | v
+    (hl : ∀ x, e.eval ρ = .inl x → compQFit A Qd (lSess I hw0 l) (.cons x ρ))
+    (hr : ∀ y, e.eval ρ = .inr (.inl y) → compQFit A Qd (lSess I hw0 r) (.cons y (.cons (.inl y) ρ)))
+    (hcr : ∀ z, e.eval ρ = .inr (.inr z) → compQFit A Qd (lSess I hw0 cr) (.cons z (.cons (.inr z) ρ))) :
+    compQFit A Qd (lSess I hw0 (.caseSum e l (.caseSum (.var .zero) r cr))) ρ := by
+  rw [liftSessReC_caseSum_qFree C K Dh encPt encT decT lam I hw0 e _ _ he]; dsimp only [compQFit]
+  rcases hx : e.eval ρ with x | (y | z)
   · exact hl x hx
   · rw [liftSessReC_caseSum_qFree C K Dh encPt encT decT lam I hw0 (.var .zero) _ _ rfl]
-    dsimp only [compQFit]
-    rcases v with y | z
-    · exact hr y hx
-    · exact hcr z hx
+    exact hr y hx
+  · rw [liftSessReC_caseSum_qFree C K Dh encPt encT decT lam I hw0 (.var .zero) _ _ rfl]
+    exact hcr z hx
 
 end AutoVars
 

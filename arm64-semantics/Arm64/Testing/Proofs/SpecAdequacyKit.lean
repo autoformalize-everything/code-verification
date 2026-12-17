@@ -1161,9 +1161,8 @@ theorem stackStore_spec_adequacy {codeLoaded : Memory → Prop} {entry : BitVec 
     initial `State` with `Memory.empty`. -/
 theorem wellFormedEntry_satisfiable_proof :
     ∃ s₀ : State, WellFormedEntry s₀ ∧ s₀.status = .Running ∧ s₀.spAligned = true := by
-  refine ⟨{ sp := 0x10000#64, os := {} }, ⟨?_, ?_⟩, rfl, by decide⟩
-  · intro a hm; simp [Mem.empty, Mem.perm] at hm
-  · exact ⟨by decide, by decide⟩
+  refine ⟨{ sp := 0x10000#64, os := {} }, ⟨?_, ⟨by decide, by decide⟩, ⟨rfl, rfl, rfl⟩⟩, rfl, by decide⟩
+  intro a hm; simp [Mem.empty, Mem.perm] at hm
 
 /-- Memory holding a single `RET` instruction (`0xd65f03c0`) mapped `Perm.rx` at `0x1000#64`. -/
 @[expose] def retOnlyMem : Memory :=
@@ -1202,7 +1201,7 @@ theorem badRet_not_subroutine_ok_proof
       os := {} }
   have haapcs : AapcsEntry s₀ 0x1000#64 := ⟨rfl, rfl, by decide⟩
   have hwf : WellFormedEntry s₀ := by
-    refine ⟨fun a hm => ?_, by decide, by decide⟩
+    refine ⟨fun a hm => ?_, ⟨by decide, by decide⟩, ⟨rfl, rfl, rfl⟩⟩
     by_cases h0 : a = 0x1000#64
     · subst h0; decide
     · by_cases h1 : a = 0x1001#64

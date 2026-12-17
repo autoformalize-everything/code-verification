@@ -264,7 +264,7 @@
               <span class="tag tag-verified">Computational/Theorems/Main.lean</span>
             </div>
             <p>
-              While <code>cliPqExp</code> intentionally bounds classical X25519 game security (<code>DEV-PQ19</code>, where classical DH1–DH3 remain secure), our headline ELF theorem <code>libsignal_cli_pq_secure_elf_binary</code> conjoins <code>cliPqExp</code> with Lemma 4 (<code>CliSpecPqxdh</code>). Lemma 4 specifies the exact hybrid <code>HKDF(0xFF<sup>32</sup> &Vert; DH &Vert; KEM_SS)</code> key derivation using the ML-KEM-1024 hook <code>W.Q.K</code>, catching the mutant already on Alice&rsquo;s <code>init</code> session file and first <code>send</code> ciphertext!
+              While <code>cliPqExp</code> intentionally bounds classical X25519 game security (<code>DEV-PQ19</code>, where classical DH1–DH3 remain secure), Lemma 4 (<code>libsignal_cli_pq_binary_correct</code> / <code>CliSpecPqxdh</code>) specifies the exact hybrid <code>HKDF(0xFF<sup>32</sup> &Vert; DH &Vert; KEM_SS)</code> key derivation using the ML-KEM-1024 hook <code>W.Q.K</code>, catching the mutant already on Alice&rsquo;s <code>init</code> session file and first <code>send</code> ciphertext (kernel-proved Tier 1a in <code>BugInjection/Mutants/Synthetic/Bug10/DisproofComputational.lean</code>; post-quantum HNDL companions live in <code>Computational/Proofs/Hndl/</code>).
             </p>
           </div>
         </div>
@@ -280,7 +280,7 @@
           </div>
           <div class="proof-layer-card layer-binary">
             <div class="proof-layer-label"><span>Comp Lemma 4 (<code>CliSpecPqxdh</code>)</span><span class="tag tag-verified">Caught</span></div>
-            <p>Directly falsifies <code>CliSpecPqxdh</code> and <code>libsignal_cli_pq_secure_elf_binary</code> on Call 0 (<code>init</code>) and Call 1 (<code>send</code>).</p>
+            <p>Directly falsifies <code>CliSpecPqxdh</code> and <code>libsignal_cli_pq_binary_correct</code> on Call 0 (<code>init</code>) and Call 1 (<code>send</code>).</p>
           </div>
         </div>
 
@@ -289,7 +289,7 @@
           <div class="tech-details-body">
             <ul>
               <li><strong>Symbolic PQXDH &amp; HNDL specs:</strong> <code>pqxdhIkm</code> and <code>aliceHandshake</code> in <code>Symbolic/Specifications/Model/PQXDH.lean</code>; <code>HNDLQuery</code> in <code>Symbolic/Specifications/Security/Model.lean</code>.</li>
-              <li><strong>Computational Main Theorem &amp; DEV-PQ19:</strong> <code>libsignal_cli_pq_binary_correct</code> and <code>libsignal_cli_pq_secure_elf_binary</code> in <code>Computational/Theorems/Main.lean</code>; scope note <code>DEV-PQ19</code> in <code>Computational/docs/DEVIATIONS.md</code>.</li>
+              <li><strong>Computational Main Theorems &amp; DEV-PQ19:</strong> <code>libsignal_cli_pq_binary_correct</code>, <code>libsignal_cli_pq_secure_standard_model</code>, and <code>libsignal_cli_pq_secure_random_oracle_hkdf</code> in <code>Computational/Theorems/Main.lean</code>; scope note <code>DEV-PQ19</code> in <code>Computational/docs/DEVIATIONS.md</code>.</li>
               <li><strong>Specification-level refutation &amp; artifacts:</strong> Registered in <code>BugInjection/Mutants/Synthetic/bugs.toml</code> (<code>BugInjection/Mutants/Synthetic/Bug10/Witness.lean</code>, <code>BugInjection/Mutants/Synthetic/Bug10/NonVacuity.lean</code>, <code>BugInjection/Mutants/Synthetic/Bug10/DisproofSymbolic.lean</code>), with <code>0 sorry</code> specification-level refutation in <code>BugInjection/Proofs/Spec/SyntheticPqxdhKemSsOmitted/Top.lean</code>.</li>
             </ul>
           </div>

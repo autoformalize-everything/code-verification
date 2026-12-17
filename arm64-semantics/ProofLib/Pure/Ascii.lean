@@ -9,13 +9,13 @@ limitations under the License.
 
 module
 
-public import Arm64.Trusted.Pure.Ascii
+public import AsmCore.Pure.Ascii
 
 /-!
 # Pure ASCII Range, Case-Mapping, and Lookup-Table Lemmas (`ProofLib.Pure.Ascii`)
 
-- **Layer / Role**: Untrusted pure proof library (`ProofLib.Pure`, `Init` + `Arm64.Trusted.Pure`
-  only).
+- **Layer / Role**: Untrusted pure proof library (`ProofLib.Pure`, `Init` + `AsmCore.Pure`
+  only — zero ISA-specific imports).
 - **Purpose**: Pure ASCII character range-check equivalences (8-bit and 32-bit unsigned wrapping
   subtraction idioms emitted by optimizing compilers), ASCII case conversion (`asciiToUpper`) via
   subtraction and bitmasking (`- 0x20`, `&&& 0xdf`), and 256-entry byte lookup-table indexing
@@ -23,6 +23,14 @@ public import Arm64.Trusted.Pure.Ascii
 -/
 
 @[expose] public section
+
+namespace Arm64
+export AsmCore (
+  natToDigits10Aux natToDigits10 formatDecimalNat formatDecimalInt
+  parseDecimalNat parseDecimalUInt parseDecimalU64 parseDecimalU32
+  parseDecimalInt parseDecimalSInt parseDecimalI64
+)
+end Arm64
 
 namespace AtomSep.Pure
 

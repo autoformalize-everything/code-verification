@@ -16,13 +16,17 @@ public import VerifiedLibraries.MuslRust.Proofs.Startup.InitDummy
 public import VerifiedLibraries.MuslRust.Proofs.Startup.ExitFini
 public import VerifiedLibraries.MuslRust.Proofs.Startup.StdioExit
 public import VerifiedLibraries.MuslRust.Proofs.Startup.UnderExit
+import VerifiedLibraries.MuslRust.Proofs.V4.ShallowHelpers
+import VerifiedLibraries.MuslRust.Proofs.V4.ExitV4
+import ProofLib.Arm64.V4.Upper
+import ProofLib.Core.V4.Tactics
 
 /-!
 # MuslRust `exit` Proof (`VerifiedLibraries.MuslRust.Proofs.Startup.Exit`)
 
 Verifies GCC-compiled `exit_exitAtom` (`exit(status)`: 32-byte frame, `bl __funcs_on_exit`,
 `bl __libc_exit_fini` [1-entry `.fini_array` + `_fini`], `bl __stdio_exit` [untouched stdio
-shutdown], `mov w0, w19`, `bl _Exit` [`SYS_exit_group`]), providing:
+shutdown], `mov w0, w19`, `bl _Exit` [`SYS_exit_group`]) via ProofLib V4 (`ExitV4`), providing:
 - `MuslRustExitPlacement`: `by decide`-defaulted symbol, veneer, and `.fini_array` placement bundle,
 - `exit_reaches`: direct `Reaches` theorem for arbitrary continuations `post`, and
 - `@[fn_spec "exit"] exit_sym_ok`: non-returning `AbiCallOk` contract (`exitRustSpec`,
@@ -31,11 +35,13 @@ shutdown], `mov w0, w19`, `bl _Exit` [`SYS_exit_group`]), providing:
 
 set_option autoImplicit false
 
-@[expose] public section
-
 namespace VerifiedLibraries.MuslRust
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
+open ProofLib.V4 ProofLib.V4.Shallow ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
+open VerifiedLibraries.MuslRust.V4
+
+public section
 
 /-- Pure symbol-resolution, veneer-absence, and 1-entry `.fini_array` bounds for `exit` and its
     teardown callees on `pl : LinkPlacement`. Every field defaults to `by decide`. -/
@@ -70,7 +76,7 @@ structure MuslRustExitPlacement (pl : LinkPlacement) : Prop where
   ven_under_exit : pl.veneerAt exit_exitAtom.id 0x20 = none := by decide
 
 /-- Persistent code, GOT, `.fini_array`, and `libc.need_locks` context required by `exit`. -/
-def exitRustCtx (pl : LinkPlacement) (fnFini0 : BitVec 64) : SepProp :=
+@[expose] def exitRustCtx (pl : LinkPlacement) (fnFini0 : BitVec 64) : SepProp :=
   CodeAtomLoaded exit_exitAtom pl ∗
   CodeAtomLoaded funcs_on_exitAtom pl ∗
   CodeAtomLoaded exitAtom pl ∗
@@ -82,7 +88,7 @@ instance instSepPersistentExitRustCtx (pl : LinkPlacement) (fnFini0 : BitVec 64)
   unfold exitRustCtx; infer_instance
 
 /-- Non-returning AAPCS64 contract for `exit(status)` (`stackNeed := 32 + max (32 + sFini) 48`). -/
-def exitRustSpec (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
+@[expose] def exitRustSpec (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (sFini : Nat) (QFini0 : SepProp)
     (dqOfl dqStdin dqStdout dqStderr dqFile : Dfrac)
     (fPtr : BitVec 64) (fileBs : List (BitVec 8))
@@ -91,7 +97,7 @@ def exitRustSpec (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
   stackNeed := 32 + Nat.max (32 + sFini) 48
   pre := fun rb =>
     ⌜∀ fs : FsState, fs.entries = entries →
-      onExit { exitCode := (rb.x0.truncate 32).signExtend 64,
+      onExit { exitCode := (rb.x0.truncate 32).signExtend 64 &&& 0xff#64,
                signal := none,
                stdout := outBytes,
                stderr := errBytes,
@@ -104,6 +110,95 @@ def exitRustSpec (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
   post := fun _ _ => ⌜False⌝
 
 #derive_abi_frames exitRustSpec
+
+end -- public section
+
+private theorem sp_sub32_mod16 {sp : BitVec 64} (hsp : sp.toNat % 16 = 0) :
+    (sp - 32#64).toNat % 16 = 0 := by
+  rw [BitVec.toNat_sub]
+  change (2 ^ 64 - 32 + sp.toNat) % 2 ^ 64 % 16 = 0
+  omega
+
+/-- Full whole-atom V4 `wpFnTerm` proof for `exit_exit_l2` (ready for direct lowering once a
+    `tpidr`-free bridge is used on arbitrary `QFini0 : SepProp`). -/
+private theorem exit_exit_l2_wp {onExit : ProcessOutcome → Prop}
+    {pl : LinkPlacement} {envCtx : Arm64EnvCtx} {tp : BitVec 64} {ab : AllocaId → BitVec 64}
+    {post tailPost : List Val → SepProp}
+    {x0 : BitVec 64} {QFini0 QFini1 : SepProp}
+    {dqOfl dqStdin dqStdout dqStderr dqFile : Dfrac}
+    {fPtr : BitVec 64} {fileBs : List (BitVec 8)}
+    {outBytes errBytes : List (BitVec 8)}
+    {dqFs : Dfrac} {entries : FsPath → Option FsEntry}
+    {specFuncs specFini specStdio specUExit : V4CallSpec SepProp}
+    (hCallFuncs : envCtx.calls 0 0 specFuncs)
+    (hFuncsPre : emp ⊢ specFuncs.pre [])
+    (hFuncsPost : specFuncs.post [] [] ⊢ emp)
+    (hFuncsNonNil : ∀ r rs, specFuncs.post [] (r :: rs) ⊢ ⌜False⌝)
+    (hCallFini : envCtx.calls 1 0 specFini)
+    (hFiniPre : QFini0 ⊢ specFini.pre [])
+    (hFiniPost : specFini.post [] [] ⊢ QFini1)
+    (hFiniNonNil : ∀ r rs, specFini.post [] (r :: rs) ⊢ ⌜False⌝)
+    (hCallStdio : envCtx.calls 2 0 specStdio)
+    (hStdioPre :
+      StdioExitUntouchedGlobals pl dqOfl dqStdin dqStdout dqStderr dqFile fPtr fileBs ⊢
+        specStdio.pre [])
+    (hStdioPost : specStdio.post [] [] ⊢ emp)
+    (hStdioNonNil : ∀ r rs, specStdio.post [] (r :: rs) ⊢ ⌜False⌝)
+    (hCallUExit : envCtx.calls 3 2 specUExit)
+    (hUExitPre :
+      (stdoutStream outBytes ∗ stderrStream errBytes ∗ fsEntries dqFs entries) ⊢
+        specUExit.pre [.int .w64 (BitVec.zeroExtend 64 (x0.truncate 32))])
+    (hUExitPost : ∀ rets,
+      specUExit.post [.int .w64 (BitVec.zeroExtend 64 (x0.truncate 32))] rets ⊢ ⌜False⌝) :
+    (QFini0 ∗ StdioExitUntouchedGlobals pl dqOfl dqStdin dqStdout dqStderr dqFile fPtr fileBs ∗
+      stdoutStream outBytes ∗ stderrStream errBytes ∗ fsEntries dqFs entries) ⊢
+      wpFnTerm arm64V4Arch .erased envCtx { tlsBase := tp } exit_exit_l2 ab
+        post tailPost (fun out _ => onExit out) [.int .w64 x0] := by
+  wp_erased_enter
+  wp_erased_pure
+  -- Call 0: `__funcs_on_exit`
+  refine wpOps_call_void_erased (A := arm64V4Arch) (spec := specFuncs) hCallFuncs
+    (F := QFini0 ∗ StdioExitUntouchedGlobals pl dqOfl dqStdin dqStdout dqStderr dqFile fPtr fileBs ∗
+      stdoutStream outBytes ∗ stderrStream errBytes ∗ fsEntries dqFs entries)
+    (postBody := emp)
+    (Entails.trans (by sep_perm : _ ⊢ emp ∗ _) (sepConj_mono_left _ hFuncsPre))
+    hFuncsPost hFuncsNonNil ?_
+  refine Entails.trans (by sep_perm : (emp ∗ _) ⊢ _) ?_
+  -- Call 1: `__libc_exit_fini`
+  refine wpOps_call_void_erased (A := arm64V4Arch) (spec := specFini) hCallFini
+    (F := StdioExitUntouchedGlobals pl dqOfl dqStdin dqStdout dqStderr dqFile fPtr fileBs ∗
+      stdoutStream outBytes ∗ stderrStream errBytes ∗ fsEntries dqFs entries)
+    (postBody := QFini1)
+    (sepConj_mono_left _ hFiniPre)
+    hFiniPost hFiniNonNil ?_
+  -- Call 2: `__stdio_exit`
+  change (QFini1 ∗ _) ⊢ _
+  refine wpOps_call_void_erased (A := arm64V4Arch) (spec := specStdio) hCallStdio
+    (F := QFini1 ∗ stdoutStream outBytes ∗ stderrStream errBytes ∗ fsEntries dqFs entries)
+    (postBody := emp)
+    (Entails.trans (by sep_perm) (sepConj_mono_left _ hStdioPre))
+    hStdioPost hStdioNonNil ?_
+  change (emp ∗ _) ⊢ _
+  -- `mov w0, w19`
+  wp_erased_pure
+  -- Call 3: `_Exit` (postcondition `⌜False⌝`)
+  have hTrunc :
+      BitVec.zeroExtend 64
+        (BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.truncate 32 x0))) =
+      BitVec.zeroExtend 64 (x0.truncate 32) := by
+    simp
+  refine wpOps_call_erased_rule arm64V4Arch envCtx { tlsBase := tp } ab (fun out _ => onExit out)
+    (spec := specUExit) hCallUExit (F := QFini1) ?_ ?_
+  · simp only [envGetList, envGet, List.map_cons, List.map_nil, List.getD,
+      List.getElem?_cons_zero, Option.getD_some, BitVec.zero_or, hTrunc]
+    refine Entails.trans
+      (Q := (stdoutStream outBytes ∗ stderrStream errBytes ∗ fsEntries dqFs entries) ∗ QFini1)
+      (by sep_perm) ?_
+    exact sepConj_mono_left QFini1 hUExitPre
+  · intro rets
+    simp only [envGetList, envGet, List.map_cons, List.map_nil, List.getD,
+      List.getElem?_cons_zero, Option.getD_some, BitVec.zero_or, hTrunc]
+    exact Entails.trans (sepConj_mono_left QFini1 (hUExitPost rets)) (pure_sepConj_elim_left False.elim)
 
 private theorem exit_reaches_exact {onExit : ProcessOutcome → Prop}
     {ctx R : SepProp} [SepPersistent ctx]
@@ -128,7 +223,7 @@ private theorem exit_reaches_exact {onExit : ProcessOutcome → Prop}
     (hlock : AbiCallOk onExit (pl.symAddr "__lock") ctx
       (lockNoopSpec (pl.symAddr "__libc") .discarded))
     (hexit : ∀ fs : FsState, fs.entries = entries →
-      onExit { exitCode := (rb.x0.truncate 32).signExtend 64,
+      onExit { exitCode := (rb.x0.truncate 32).signExtend 64 &&& 0xff#64,
                signal := none, stdout := outBytes, stderr := errBytes, fs := fs }) :
     Reaches onExit (pl.atomAddr exit_exitAtom.id)
       (ctx ∗ regsOwn rb ∗ StackBelow rb.sp (32 + Nat.max (32 + sFini) 48) ∗
@@ -148,51 +243,187 @@ private theorem exit_reaches_exact {onExit : ProcessOutcome → Prop}
     Entails.trans hr3 (sepConj_elim_left _ _)
   have hstdio_ctx : ctx ⊢ stdioExitRustCtx pl :=
     Entails.trans hr3 (sepConj_elim_right _ _)
-  have hcall_fini := libc_exit_fini_sym_ok hpl.exit_fini_sym hfini_ctx
-    hpl.fini_sym hpl.fall_fini hpl.ndef_fini hpl.ven_fini rfl hpl.fini_array_end
-    hpl.fini_array_bound hs0 hx30_0 hfn0 hpre0 hpost0
-  have hcall_stdio := stdio_exit_sym_ok
-    (dqOfl := dqOfl) (dqStdin := dqStdin) (dqStdout := dqStdout)
-    (dqStderr := dqStderr) (dqFile := dqFile)
-    hpl.stdio_exit_sym hstdio_ctx
-    hpl.ofl_lock_sym hpl.ven_ofl_lock hpl.ven_lock
-    hpl.ndef_stdin hpl.ven_close_stdin hpl.ndef_stdout hpl.ven_close_stdout
-    hpl.ndef_stderr hpl.ven_close_stderr hf_ne huntouched hlock
-  have _ := hpl.ven_funcs
-  have _ := hpl.ndef_funcs
-  have _ := hpl.ven_exit_fini
-  have _ := hpl.ndef_exit_fini
-  have _ := hpl.ven_stdio_exit
-  have _ := hpl.ndef_stdio_exit
-  have _ := hpl.ven_under_exit
-  have hdup : ctx ⊢
-      ctx ∗ CodeAtomLoaded exit_exitAtom pl ∗
-      CodeAtomLoaded funcs_on_exitAtom pl ∗
-      CodeAtomLoaded exitAtom pl := by
-    have hsub : ctx ⊢
-        CodeAtomLoaded exit_exitAtom pl ∗
-        CodeAtomLoaded funcs_on_exitAtom pl ∗
-        CodeAtomLoaded exitAtom pl := by
-      conv => lhs; rw [pers_dup ctx]
-      refine Entails.trans (sepConj_mono hcode_self ?_) Entails.rfl
-      conv => lhs; rw [pers_dup ctx]
-      exact sepConj_mono hcode_funcs hcode_uexit
-    conv => lhs; rw [pers_dup ctx]
-    exact sepConj_mono_right ctx hsub
-  refine Reaches.mono_pre (sepConj_mono_left _ hdup) ?_
-  sym_stack_alloc 32
-  sym_steps
-  sym_call (funcs_on_exit_sym_ok hpl.funcs_sym)
-  sym_call hcall_fini
-  sym_call hcall_stdio
-  sym_steps
-  have hexit0 : ∀ fs : FsState, fs.entries = entries →
-      onExit { exitCode := ((BitVec.zeroExtend 64 (BitVec.truncate 32 rb.x0)).truncate 32).signExtend 64,
+  have hcall_funcs : AbiCallOk onExit (pl.callTarget exit_exitAtom.id 0x10 (.sym "__funcs_on_exit" true))
+      ctx dummyNoopSpec := by
+    simp only [LinkPlacement.callTarget, hpl.ven_funcs, LinkPlacement.targetBase]
+    exact (funcs_on_exit_sym_ok hpl.funcs_sym).mono_ctx hcode_funcs
+  have hcall_fini : AbiCallOk onExit (pl.callTarget exit_exitAtom.id 0x14 (.sym "__libc_exit_fini" true))
+      ctx (libcExitFiniRustSpec sFini QFini0 QFini1) := by
+    simp only [LinkPlacement.callTarget, hpl.ven_exit_fini, LinkPlacement.targetBase]
+    exact libc_exit_fini_sym_ok hpl.exit_fini_sym hfini_ctx
+      hpl.fini_sym hpl.fall_fini hpl.ndef_fini hpl.ven_fini rfl hpl.fini_array_end
+      hpl.fini_array_bound hs0 hx30_0 hfn0 hpre0 hpost0
+  have hcall_stdio : AbiCallOk onExit (pl.callTarget exit_exitAtom.id 0x18 (.sym "__stdio_exit" true))
+      ctx (stdioExitRustSpec pl dqOfl dqStdin dqStdout dqStderr dqFile fPtr fileBs) := by
+    simp only [LinkPlacement.callTarget, hpl.ven_stdio_exit, LinkPlacement.targetBase]
+    exact stdio_exit_sym_ok
+      (dqOfl := dqOfl) (dqStdin := dqStdin) (dqStdout := dqStdout)
+      (dqStderr := dqStderr) (dqFile := dqFile)
+      hpl.stdio_exit_sym hstdio_ctx
+      hpl.ofl_lock_sym hpl.ven_ofl_lock hpl.ven_lock
+      hpl.ndef_stdin hpl.ven_close_stdin hpl.ndef_stdout hpl.ven_close_stdout
+      hpl.ndef_stderr hpl.ven_close_stderr hf_ne huntouched hlock
+  have hcall_uexit : AbiCallOk onExit (pl.callTarget exit_exitAtom.id 0x20 (.sym "_Exit" false))
+      ctx (underExitSpec onExit outBytes errBytes dqFs entries) := by
+    simp only [LinkPlacement.callTarget, hpl.ven_under_exit, LinkPlacement.targetBase]
+    exact (under_exit_sym_ok outBytes errBytes dqFs entries hpl.under_exit_sym).mono_ctx hcode_uexit
+  -- Stage 1 (`+0x00..+0x0c`): V4 prologue lowering (`exit_exit_prologue_reaches_v4`), framing `QFini0` outside `tpidrOwn`
+  let base := pl.atomAddr exit_exitAtom.id
+  let capRem := Nat.max (32 + sFini) 48
+  let Frame0 :=
+    ctx ∗ QFini0 ∗ StdioExitUntouchedGlobals pl dqOfl dqStdin dqStdout dqStderr dqFile fPtr fileBs ∗
+      stdoutStream outBytes ∗ stderrStream errBytes ∗ fsEntries dqFs entries ∗ R
+  have hPrologue := Reaches.frame (R := Frame0)
+    (exit_exit_prologue_reaches_v4 (onExit := onExit) pl rb (32 + capRem) hsp (Nat.le_add_right 32 capRem))
+  have hDupCtx : ctx ⊢ ctx ∗ CodeAtomLoaded exit_exitAtom pl :=
+    Entails.trans (Entails.of_eq (pers_dup ctx)) (sepConj_mono_right ctx hcode_self)
+  refine Reaches.mono_pre
+    (P' := (CodeAtomLoaded exit_exitAtom pl ∗ regsOwn rb ∗ StackBelow rb.sp (32 + capRem)) ∗ Frame0)
+    (by
+      dsimp only [Frame0, capRem]
+      refine Entails.trans (sepConj_mono_left _ hDupCtx) ?_
+      sep_perm)
+    (Reaches.bind hPrologue fun pc1 => ?_)
+  refine Reaches.mono_pre
+    (P' := ⌜pc1 = base + 0x10#64⌝ ∗
+      (∃ₛ rb1 : MachineRegs,
+        ⌜rb1.sp = rb.sp - 32#64 ∧ rb1.x19 = BitVec.zeroExtend 64 (rb.x0.truncate 32)⌝ ∗
+        regsOwn rb1 ∗ StackBelow (rb.sp - 32#64) capRem) ∗ Frame0)
+    (by
+      have hSub : 32 + capRem - 32 = capRem := Nat.add_sub_cancel_left 32 capRem
+      rw [hSub]; sep_perm)
+    (Reaches.pure_left fun hPc1 => ?_)
+  subst hPc1
+  simp only [sepExists_sepConj_left]
+  refine Reaches.exists_left fun rb1 => ?_
+  refine Reaches.mono_pre
+    (P' := ⌜rb1.sp = rb.sp - 32#64 ∧ rb1.x19 = BitVec.zeroExtend 64 (rb.x0.truncate 32)⌝ ∗
+      (regsOwn rb1 ∗ StackBelow (rb.sp - 32#64) capRem ∗ Frame0))
+    (by sep_perm)
+    (Reaches.pure_left fun ⟨hSp1, hX19_1⟩ => ?_)
+  refine Reaches.mono_pre
+    (P' := ctx ∗ regsOwn rb1 ∗ StackBelow rb1.sp capRem ∗ emp ∗
+      (QFini0 ∗ StdioExitUntouchedGlobals pl dqOfl dqStdin dqStdout dqStderr dqFile fPtr fileBs ∗
+        stdoutStream outBytes ∗ stderrStream errBytes ∗ fsEntries dqFs entries ∗ R))
+    (by rw [hSp1]; dsimp only [Frame0]; sep_perm) ?_
+  -- `+0x10`: `bl __funcs_on_exit`
+  have hSp1Al : rb1.sp.toNat % 16 = 0 := by rw [hSp1]; exact sp_sub32_mod16 hsp
+  have hStepFuncs := step_atom_call26 (atom := exit_exitAtom) (pl := pl) (off := 0x10)
+    (r := { offset := 0x10, kind := .call26, target := .sym "__funcs_on_exit" true, addend := 0 })
+    (cap := capRem) (spec := dummyNoopSpec) (flavor := .sysv)
+    hcode_self rfl rfl rfl (by simpa [LinkPlacement.isUndefWeakTarget] using hpl.ndef_funcs)
+    rfl rfl hSp1Al (Nat.zero_le capRem) hcall_funcs (R :=
+      QFini0 ∗ StdioExitUntouchedGlobals pl dqOfl dqStdin dqStdout dqStderr dqFile fPtr fileBs ∗
+        stdoutStream outBytes ∗ stderrStream errBytes ∗ fsEntries dqFs entries ∗ R)
+    (post := post)
+  refine hStepFuncs fun rb2 hCs2 => ?_
+  have hAdd14 : (base + 0x10#64) + 4#64 = base + 0x14#64 := by bv_omega
+  rw [hAdd14]
+  have hSp2 : rb2.sp = rb1.sp := hCs2.sp_eq
+  have hX19_2 : rb2.x19 = rb1.x19 := hCs2.x19_eq
+  have hSp2Al : rb2.sp.toNat % 16 = 0 := by rw [hSp2]; exact hSp1Al
+  -- `+0x14`: `bl __libc_exit_fini`
+  refine Reaches.mono_pre
+    (P' := ctx ∗ regsOwn rb2 ∗ StackBelow rb2.sp capRem ∗ QFini0 ∗
+      (StdioExitUntouchedGlobals pl dqOfl dqStdin dqStdout dqStderr dqFile fPtr fileBs ∗
+        stdoutStream outBytes ∗ stderrStream errBytes ∗ fsEntries dqFs entries ∗ R))
+    (by rw [hSp2]; dsimp only [dummyNoopSpec]; sep_perm) ?_
+  have hStepFini := step_atom_call26 (atom := exit_exitAtom) (pl := pl) (off := 0x14)
+    (r := { offset := 0x14, kind := .call26, target := .sym "__libc_exit_fini" true, addend := 0 })
+    (cap := capRem) (spec := libcExitFiniRustSpec sFini QFini0 QFini1) (flavor := .sysv)
+    hcode_self rfl rfl rfl (by simpa [LinkPlacement.isUndefWeakTarget] using hpl.ndef_exit_fini)
+    rfl rfl hSp2Al (Nat.le_max_left (32 + sFini) 48) hcall_fini (R :=
+      StdioExitUntouchedGlobals pl dqOfl dqStdin dqStdout dqStderr dqFile fPtr fileBs ∗
+        stdoutStream outBytes ∗ stderrStream errBytes ∗ fsEntries dqFs entries ∗ R)
+    (post := post)
+  refine hStepFini fun rb3 hCs3 => ?_
+  have hAdd18 : (base + 0x14#64) + 4#64 = base + 0x18#64 := by bv_omega
+  rw [hAdd18]
+  have hSp3 : rb3.sp = rb2.sp := hCs3.sp_eq
+  have hX19_3 : rb3.x19 = rb2.x19 := hCs3.x19_eq
+  have hSp3Al : rb3.sp.toNat % 16 = 0 := by rw [hSp3]; exact hSp2Al
+  -- `+0x18`: `bl __stdio_exit`
+  refine Reaches.mono_pre
+    (P' := ctx ∗ regsOwn rb3 ∗ StackBelow rb3.sp capRem ∗
+      StdioExitUntouchedGlobals pl dqOfl dqStdin dqStdout dqStderr dqFile fPtr fileBs ∗
+      (QFini1 ∗ stdoutStream outBytes ∗ stderrStream errBytes ∗ fsEntries dqFs entries ∗ R))
+    (by rw [hSp3]; dsimp only [libcExitFiniRustSpec]; sep_perm) ?_
+  have hStepStdio := step_atom_call26 (atom := exit_exitAtom) (pl := pl) (off := 0x18)
+    (r := { offset := 0x18, kind := .call26, target := .sym "__stdio_exit" true, addend := 0 })
+    (cap := capRem) (spec := stdioExitRustSpec pl dqOfl dqStdin dqStdout dqStderr dqFile fPtr fileBs) (flavor := .sysv)
+    hcode_self rfl rfl rfl (by simpa [LinkPlacement.isUndefWeakTarget] using hpl.ndef_stdio_exit)
+    rfl rfl hSp3Al (Nat.le_max_right (32 + sFini) 48) hcall_stdio (R :=
+      QFini1 ∗ stdoutStream outBytes ∗ stderrStream errBytes ∗ fsEntries dqFs entries ∗ R)
+    (post := post)
+  refine hStepStdio fun rb4 hCs4 => ?_
+  have hAdd1c : (base + 0x18#64) + 4#64 = base + 0x1c#64 := by bv_omega
+  rw [hAdd1c]
+  have hSp4 : rb4.sp = rb3.sp := hCs4.sp_eq
+  have hX19_4 : rb4.x19 = rb3.x19 := hCs4.x19_eq
+  -- `+0x1c`: `mov w0, w19` via V4 `exit_exit_mov_w0_w19_reaches_v4`
+  let Frame4 :=
+    ctx ∗ StackBelow rb3.sp capRem ∗
+      (stdioExitRustSpec pl dqOfl dqStdin dqStdout dqStderr dqFile fPtr fileBs).post
+        { rb3 with x30 := base + 0x1c#64 } rb4 ∗
+      QFini1 ∗ stdoutStream outBytes ∗ stderrStream errBytes ∗ fsEntries dqFs entries ∗ R
+  have hMov := Reaches.frame (R := Frame4) (exit_exit_mov_w0_w19_reaches_v4 (onExit := onExit) pl rb4)
+  refine Reaches.mono_pre
+    (P' := (CodeAtomLoaded exit_exitAtom pl ∗ regsOwn rb4) ∗ Frame4)
+    (by
+      dsimp only [Frame4]
+      refine Entails.trans (sepConj_mono_left _ hDupCtx) ?_
+      sep_perm)
+    (Reaches.bind hMov fun pc5 => ?_)
+  refine Reaches.mono_pre
+    (P' := ⌜pc5 = base + 0x20#64⌝ ∗
+      (∃ₛ rb5 : MachineRegs,
+        ⌜rb5.sp = rb4.sp ∧ rb5.x0 = BitVec.zeroExtend 64 (rb4.x19.truncate 32)⌝ ∗
+        regsOwn rb5) ∗ Frame4)
+    (by sep_perm)
+    (Reaches.pure_left fun hPc5 => ?_)
+  subst hPc5
+  simp only [sepExists_sepConj_left]
+  refine Reaches.exists_left fun rb5 => ?_
+  refine Reaches.mono_pre
+    (P' := ⌜rb5.sp = rb4.sp ∧ rb5.x0 = BitVec.zeroExtend 64 (rb4.x19.truncate 32)⌝ ∗
+      (regsOwn rb5 ∗ Frame4))
+    (by sep_perm)
+    (Reaches.pure_left fun ⟨hSp5, hX0_5⟩ => ?_)
+  have hSp5Eq : rb5.sp = rb3.sp := hSp5.trans hSp4
+  have hSp5Al : rb5.sp.toNat % 16 = 0 := by rw [hSp5Eq]; exact hSp3Al
+  have hX0_eq : rb5.x0.truncate 32 = rb.x0.truncate 32 := by
+    rw [hX0_5, hX19_4, hX19_3, hX19_2, hX19_1]
+    simp
+  have hexit5 : ∀ fs : FsState, fs.entries = entries →
+      onExit { exitCode := (rb5.x0.truncate 32).signExtend 64 &&& 0xff#64,
                signal := none, stdout := outBytes, stderr := errBytes, fs := fs } := by
-    simpa using hexit
-  sym_call (under_exit_sym_ok outBytes errBytes dqFs entries hpl.under_exit_sym)
-  refine Reaches.mono_pre (P' := ⌜False⌝ ∗ emp) ?hpre (Reaches.pure_left False.elim)
-  case hpre => sep_cancel
+    rw [hX0_eq]; exact hexit
+  -- `+0x20`: `bl _Exit` (postcondition `⌜False⌝`)
+  refine Reaches.mono_pre
+    (P' := ctx ∗ regsOwn rb5 ∗ StackBelow rb5.sp capRem ∗
+      (underExitSpec onExit outBytes errBytes dqFs entries).pre
+        { rb5 with x30 := (base + 0x20#64) + 4#64 } ∗
+      ((stdioExitRustSpec pl dqOfl dqStdin dqStdout dqStderr dqFile fPtr fileBs).post
+        { rb3 with x30 := base + 0x1c#64 } rb4 ∗ QFini1 ∗ R))
+    (by
+      rw [hSp5Eq]
+      dsimp only [Frame4, underExitSpec]
+      refine Entails.trans ?_
+        (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
+          (sepConj_mono_left _ (pure_sepConj_intro_left hexit5 (Entails.refl _))))))
+      sep_perm) ?_
+  have hStepUExit := step_atom_call26 (atom := exit_exitAtom) (pl := pl) (off := 0x20)
+    (r := { offset := 0x20, kind := .call26, target := .sym "_Exit" false, addend := 0 })
+    (cap := capRem) (spec := underExitSpec onExit outBytes errBytes dqFs entries) (flavor := .sysv)
+    hcode_self rfl rfl rfl rfl rfl rfl hSp5Al (Nat.zero_le capRem) hcall_uexit
+    (R := (stdioExitRustSpec pl dqOfl dqStdin dqStdout dqStderr dqFile fPtr fileBs).post
+      { rb3 with x30 := base + 0x1c#64 } rb4 ∗ QFini1 ∗ R)
+    (post := post)
+  refine hStepUExit fun _ _ => ?_
+  dsimp only [underExitSpec]
+  refine Reaches.mono_pre (P' := ⌜False⌝ ∗ _) (by sep_perm) (Reaches.pure_left False.elim)
+
+public section
 
 /-- `exit_exitAtom` (`exit`) runs `__funcs_on_exit`, `__libc_exit_fini`, `__stdio_exit`, and
     `_Exit`, terminating with exit code `(rb.x0.truncate 32).signExtend 64`. -/
@@ -220,7 +451,7 @@ theorem exit_reaches {onExit : ProcessOutcome → Prop}
     (hlock : AbiCallOk onExit (pl.symAddr "__lock") ctx
       (lockNoopSpec (pl.symAddr "__libc") .discarded))
     (hexit : ∀ fs : FsState, fs.entries = entries →
-      onExit { exitCode := (rb.x0.truncate 32).signExtend 64,
+      onExit { exitCode := (rb.x0.truncate 32).signExtend 64 &&& 0xff#64,
                signal := none, stdout := outBytes, stderr := errBytes, fs := fs }) :
     Reaches onExit (pl.atomAddr exit_exitAtom.id)
       (ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗
@@ -271,12 +502,12 @@ theorem exit_atom_ok {onExit : ProcessOutcome → Prop}
   have hperm :
       (ctx ∗ regsOwn rb ∗ StackBelow rb.sp (32 + Nat.max (32 + sFini) 48) ∗
         (⌜∀ fs : FsState, fs.entries = entries →
-            onExit { exitCode := (rb.x0.truncate 32).signExtend 64,
+            onExit { exitCode := (rb.x0.truncate 32).signExtend 64 &&& 0xff#64,
                      signal := none, stdout := outBytes, stderr := errBytes, fs := fs }⌝ ∗
           QFini0 ∗ StdioExitUntouchedGlobals pl dqOfl dqStdin dqStdout dqStderr dqFile fPtr fileBs ∗
           stdoutStream outBytes ∗ stderrStream errBytes ∗ fsEntries dqFs entries)) ⊢
       (⌜∀ fs : FsState, fs.entries = entries →
-          onExit { exitCode := (rb.x0.truncate 32).signExtend 64,
+          onExit { exitCode := (rb.x0.truncate 32).signExtend 64 &&& 0xff#64,
                    signal := none, stdout := outBytes, stderr := errBytes, fs := fs }⌝ ∗
         (ctx ∗ regsOwn rb ∗ StackBelow rb.sp (32 + Nat.max (32 + sFini) 48) ∗
           QFini0 ∗ StdioExitUntouchedGlobals pl dqOfl dqStdin dqStdout dqStderr dqFile fPtr fileBs ∗
@@ -313,6 +544,6 @@ theorem exit_sym_ok {onExit : ProcessOutcome → Prop}
   rw [hpl.exit_sym]
   exact exit_atom_ok hpl hctx hs0 hx30_0 hfn0 hpre0 hpost0 hf_ne huntouched hlock
 
-end VerifiedLibraries.MuslRust
+end -- public section
 
-end
+end VerifiedLibraries.MuslRust

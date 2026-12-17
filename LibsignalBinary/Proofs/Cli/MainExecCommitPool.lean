@@ -44,6 +44,7 @@ namespace LibsignalBinary.Proofs.Cli.MainExecCommitPool
 
 open Arm64 ProofLib
 open Arm64.Process (ProcessOutcome)
+open LibsignalBinary.Proofs.Runtime.Defs (openatCap)
 open AtomSep (
   SepProp SepPersistent Entails GName MachineRegs StackBelow
   ReachesAt emp ptsToUninit regsOwn fdCredit fsEntries
@@ -209,7 +210,7 @@ theorem stores_commit_deserHeap0_ok
         ptsToUninit (spF + 0x58#64) 8 ∗
         ptsToUninit ((rb0.sp - 96#64) - 0x28#64) 24 ∗
         StoresOwn pl (MallocngBlock γ) (spF + 0x1c8#64) .full st ∗
-        fdCredit 1 ∗ fsEntries .full entries ∗
+        openatCap ∗ fsEntries .full entries ∗
         DeserHeap0 γ pl gid0 ma0 m0 paFloor saFloor remPhys remSlots6400)
       (∃ₛ rb1 : MachineRegs,
         ⌜rb1.sp = spF ∧ rb1.x19 = cstrBufPtr ∧ rb1.x22 = 0#64 ∧
@@ -221,7 +222,7 @@ theorem stores_commit_deserHeap0_ok
         ptsToUninit (spF + 0x58#64) 8 ∗
         ptsToUninit ((rb0.sp - 96#64) - 0x28#64) 24 ∗
         ptsToUninit (spF + 0x1c8#64) 320 ∗
-        fdCredit 1 ∗ fsEntries .full (commitStoresEntries entries st) ∗
+        openatCap ∗ fsEntries .full (commitStoresEntries entries st) ∗
         DeserHeap0 γ pl gid0 ma0 m0 paFloor saFloor
           (remPhys - totalStoresEntries st * COMMIT_POOL_ENTRY_PHYS)
           (remSlots6400 - totalStoresEntries st * COMMIT_POOL_ENTRY_SLOTS6400)) := by

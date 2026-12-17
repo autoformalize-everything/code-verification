@@ -5,10 +5,10 @@
 // Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Lean 4 pretty-printer emitting `MachCFG`, `LeafHints`, `IRFn`, and `decide +kernel` certificates.
+//! Lean 4 pretty-printer emitting `FnMachCFG`, `FnHints`, `IRFn`, and `decide +kernel` certificates.
 
 use crate::atoms::TargetRef;
-use crate::cfg::{IrTy, LeafHints, MachCfg};
+use crate::cfg::IrTy;
 use crate::decode::{
     AddrMode, AddSubOp, AtomicOp, BitfieldOp, CondCode, CondSelectOp, DataProc1Op, DataProc2Op,
     DataProc3Op, ExtendType, Instr, LogicalOp, MemWidth, MoveWideOp, Reg, RegWidth, ShiftType,
@@ -1274,228 +1274,6 @@ pub struct EmitConfig<'a> {
     pub extra_opens: &'a [String],
 }
 
-/// Emit a complete, standalone Lean 4 module with `MachCFG`, `LeafHints`, `IRFn`, and
-/// `checkLeafDecompiled ... = true := by decide +kernel`.
-pub fn emit_lean_module(
-    cfg_emit: &EmitConfig<'_>,
-    mach: &MachCfg,
-    hints: &LeafHints,
-    ir: &IrFn,
-) -> String {
-    let mut s = String::new();
-    let mut seen_imps: Vec<&str> = vec![
-        "ProofLib.VDec.Lift.LeafSound",
-        cfg_emit.atom_import.trim(),
-    ];
-    let mut extra_imp_block = String::new();
-    for imp in cfg_emit.extra_imports {
-        let trimmed = imp.trim();
-        if !trimmed.is_empty() && !seen_imps.contains(&trimmed) {
-            seen_imps.push(trimmed);
-            writeln!(extra_imp_block, "public import {}", trimmed).unwrap();
-        }
-    }
-    let mut opens: Vec<&str> = vec!["Arm64", "AtomSep", "AtomSep.ObjLink", "VDec.IR", "VDec.Lift"];
-    for ns in cfg_emit.extra_opens {
-        let trimmed = ns.trim();
-        if !trimmed.is_empty() && !opens.contains(&trimmed) {
-            opens.push(trimmed);
-        }
-    }
-    let open_line = opens.join(" ");
-
-    writeln!(
-        s,
-        r#"/-
-Copyright 2026 Google LLC
-
-All code is licensed under the Apache License, Version 2.0 (the "Apache 2.0"); you may not use this file except in compliance with the Apache 2.0 license. You may obtain a copy of the License at https://www.apache.org/licenses/LICENSE-2.0
-
-Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the specific language governing permissions and
-limitations under the License.
--/
-
-module
-
-public import ProofLib.VDec.Lift.LeafSound
-public import {atom_import}
-{extra_imp_block}
-/-!
-# Decompiled `LowIR` + Translation Certificate for `{fn_name}` (`{debug_name}`)
-
-Auto-generated deterministically by `tools/arm64-decompile`.
-Translation soundness is certified by the Lean kernel via `decide +kernel`
-against `VDec.Lift.checkLeafDecompiled` and composes with `VDec.Lift.liftLeafAtom_sound`.
--/
-
-public section
-
-set_option autoImplicit false
-set_option linter.unusedVariables false
-
-namespace {ns}
-
-open {open_line}
-"#,
-        atom_import = cfg_emit.atom_import,
-        extra_imp_block = extra_imp_block,
-        fn_name = cfg_emit.fn_name,
-        debug_name = cfg_emit.debug_name,
-        ns = cfg_emit.namespace,
-        open_line = open_line,
-    )
-    .unwrap();
-
-    // 1. MachCFG
-    writeln!(s, "@[expose] def {}MachCFG : MachCFG :=", cfg_emit.fn_name).unwrap();
-    writeln!(s, "  {{ entry := {},", mach.entry).unwrap();
-    writeln!(s, "    blocks := [").unwrap();
-    for (bi, b) in mach.blocks.iter().enumerate() {
-        writeln!(s, "      -- Block {} (+0x{:x})", bi, b.start_off).unwrap();
-        writeln!(s, "      {{ startOff := {},", b.start_off).unwrap();
-        writeln!(s, "        insts := [").unwrap();
-        for (ii, inst) in b.insts.iter().enumerate() {
-            let comma = if ii + 1 < b.insts.len() { "," } else { "" };
-            writeln!(s, "          {}{}", fmt_instr(*inst), comma).unwrap();
-        }
-        writeln!(s, "        ],").unwrap();
-        writeln!(s, "        term := {} }}", fmt_instr(b.term)).unwrap();
-        if bi + 1 < mach.blocks.len() {
-            s.pop(); // newline
-            writeln!(s, ",").unwrap();
-        }
-    }
-    writeln!(s, "    ] }}\n").unwrap();
-
-    // 2. LeafHints
-    writeln!(s, "@[expose] def {}Hints : LeafHints :=", cfg_emit.fn_name).unwrap();
-    writeln!(s, "  {{ blockIns := [").unwrap();
-    for (bi, bin) in hints.block_ins.iter().enumerate() {
-        let regs_str = bin
-            .regs
-            .iter()
-            .map(|(r, ty)| format!("({}, {})", fmt_reg(*r), fmt_ir_ty(*ty)))
-            .collect::<Vec<_>>()
-            .join(", ");
-        let comma = if bi + 1 < hints.block_ins.len() { "," } else { "" };
-        writeln!(
-            s,
-            "      {{ regs := [{}], hasFlags := {} }}{}",
-            regs_str, bin.has_flags, comma
-        )
-        .unwrap();
-    }
-    let ret_str = hints
-        .ret_regs
-        .iter()
-        .map(|(r, ty)| format!("({}, {})", fmt_reg(*r), fmt_ir_ty(*ty)))
-        .collect::<Vec<_>>()
-        .join(", ");
-    writeln!(s, "    ],").unwrap();
-    writeln!(s, "    retRegs := [{}] }}\n", ret_str).unwrap();
-
-    // 3. IRFn (with SSA comments!)
-    writeln!(s, "@[expose] def {}IR : IRFn :=", cfg_emit.fn_name).unwrap();
-    writeln!(s, "  {{ name := \"{}\",", "").unwrap();
-    writeln!(s, "    entry := {},", ir.entry).unwrap();
-    writeln!(
-        s,
-        "    params := [{}],",
-        ir.params
-            .iter()
-            .map(|t| fmt_param_ty(*t))
-            .collect::<Vec<_>>()
-            .join(", ")
-    )
-    .unwrap();
-    writeln!(
-        s,
-        "    retTys := [{}],",
-        ir.ret_tys
-            .iter()
-            .map(|t| fmt_param_ty(*t))
-            .collect::<Vec<_>>()
-            .join(", ")
-    )
-    .unwrap();
-    writeln!(s, "    allocas := [],").unwrap();
-    writeln!(s, "    blocks := [").unwrap();
-    for (bi, blk) in ir.blocks.iter().enumerate() {
-        let bin = &hints.block_ins[bi];
-        let param_comment = bin
-            .regs
-            .iter()
-            .enumerate()
-            .map(|(idx, (r, _))| {
-                if let Reg::Gpr(g) = r {
-                    format!("%{}=x{}", idx, g)
-                } else {
-                    format!("%{}", idx)
-                }
-            })
-            .collect::<Vec<_>>()
-            .join(", ");
-        writeln!(
-            s,
-            "      -- Block {} ({})",
-            blk.id,
-            if param_comment.is_empty() {
-                "no params".to_string()
-            } else {
-                param_comment
-            }
-        )
-        .unwrap();
-        writeln!(
-            s,
-            "      {{ params := [{}],",
-            blk.params
-                .iter()
-                .map(|t| fmt_param_ty(*t))
-                .collect::<Vec<_>>()
-                .join(", ")
-        )
-        .unwrap();
-        writeln!(s, "        ops := [").unwrap();
-        let mut ssa_id = blk.params.len();
-        for (oi, op) in blk.ops.iter().enumerate() {
-            let comma = if oi + 1 < blk.ops.len() { "," } else { "" };
-            let tag = match op {
-                Op::Store { .. } => "-- effect".to_string(),
-                _ => {
-                    let cur = ssa_id;
-                    ssa_id += 1;
-                    format!("-- %{}", cur)
-                }
-            };
-            writeln!(s, "          {}{}  {}", fmt_op(op), comma, tag).unwrap();
-        }
-        writeln!(s, "        ],").unwrap();
-        writeln!(s, "        term := {} }}", fmt_term(&blk.term)).unwrap();
-        if bi + 1 < ir.blocks.len() {
-            s.pop();
-            writeln!(s, ",").unwrap();
-        }
-    }
-    writeln!(s, "    ] }}\n").unwrap();
-
-    // 4. Kernel-checked translation & allBlockIn64 certificates!
-    writeln!(
-        s,
-        "theorem {}_decompiled :\n    checkLeafDecompiled {} {}MachCFG {}Hints {}IR = true := by\n  decide +kernel\n",
-        cfg_emit.fn_name, cfg_emit.atom_expr, cfg_emit.fn_name, cfg_emit.fn_name, cfg_emit.fn_name
-    )
-    .unwrap();
-    writeln!(
-        s,
-        "theorem {}_all64 : {}Hints.allBlockIn64 = true := by\n  decide +kernel\n",
-        cfg_emit.fn_name, cfg_emit.fn_name
-    )
-    .unwrap();
-    writeln!(s, "end {}", cfg_emit.namespace).unwrap();
-    s
-}
-
 pub(crate) fn fmt_int(v: i64) -> String {
     if v < 0 {
         format!("({})", v)
@@ -1906,7 +1684,7 @@ fn fmt_byte_list(bs: &[u8]) -> String {
 /// `<fn>PureFuelBlk*`/`<fn>PureFuel` for cyclic) together with O(N) translation-validation
 /// theorems.
 /// Optional high-level / lens emission settings layered above `--mode fn` / `--emit-pure`.
-/// When all optional flags are `false`, output is 100% byte-identical to Wave 3–6 `--emit-pure`.
+/// When all optional flags are `false`, output is 100% byte-identical to default `--emit-pure`.
 #[derive(Debug, Clone, Default)]
 pub struct FnEmitOptions<'a> {
     pub emit_pure: bool,
@@ -1914,7 +1692,6 @@ pub struct FnEmitOptions<'a> {
     pub emit_high: bool,
     pub emit_lenses: bool,
     pub dwarf_hints: Option<&'a crate::dwarf_hints::DwarfHints>,
-    pub rodata: Option<&'a crate::atoms::RodataStore>,
     pub atom_relocs: Option<&'a [crate::atoms::ParsedReloc]>,
     pub atom_namespace: Option<&'a str>,
 }
@@ -2044,30 +1821,12 @@ fn fold_forall2_zipidx_cons_balanced(
 /// Fold per-shard `(start_block_idx, shard_lift_thm)` pairs into a balanced
 /// `ListForall2.append_zipIdx` tree so `Top` never unfolds `O(N)` `m.blocks.zipIdx 0`.
 fn fold_forall2_zipidx_shards(items: &[(usize, String)]) -> String {
-    match items.len() {
-        0 => ".nil".to_string(),
-        1 => items[0].1.clone(),
-        n => {
-            let mid = n / 2;
-            let k2 = items[mid].0;
-            format!(
-                "(ListForall2.append_zipIdx {} {} {})",
-                k2,
-                fold_forall2_zipidx_shards(&items[..mid]),
-                fold_forall2_zipidx_shards(&items[mid..])
-            )
-        }
-    }
+    vdec_core::sharding::fold_forall2_zipidx_shards(items)
 }
 
 /// Auto-emit module-level `set_option maxRecDepth` when a function exceeds 256 blocks.
 fn auto_max_rec_depth_line(block_count: usize) -> String {
-    if block_count > 256 {
-        let depth = (block_count * 16).max(4096);
-        format!("set_option maxRecDepth {}\n", depth)
-    } else {
-        String::new()
-    }
+    vdec_core::sharding::auto_max_rec_depth_line(block_count)
 }
 
 /// Emit compact, zero-extra-import `<fn>_noVen` and `<fn>_noVen_at` veneer-absence helper
@@ -2194,7 +1953,6 @@ pub fn emit_fn_lean_module_with_options(
         let high_opts = crate::high_emit::HighEmitOptions {
             hints: dwarf_hints,
             emit_lenses: opts.emit_lenses,
-            rodata: opts.rodata.map(|r| (r, mach.sym_sigs.as_slice())),
             typed_calls: false,
         };
         crate::high_emit::emit_high_section(cfg_emit.fn_name, ir, &high_opts)?
@@ -2691,45 +2449,8 @@ pub struct ShardedLeanOutput {
 }
 
 fn partition_blocks_balanced(mach: &FnMachCfg, num_shards: usize) -> Vec<Vec<usize>> {
-    let n = mach.blocks.len();
-    if n == 0 || num_shards <= 1 {
-        return vec![(0..n).collect()];
-    }
-    let k = num_shards.min(n);
     let weights: Vec<usize> = mach.blocks.iter().map(|b| b.insts.len() + 1).collect();
-    let total: usize = weights.iter().sum();
-    let mut shards: Vec<Vec<usize>> = Vec::with_capacity(k);
-    let mut bi = 0usize;
-    let mut rem_weight = total;
-    for s_idx in 0..k {
-        let rem_shards = k - s_idx;
-        let target = rem_weight.div_ceil(rem_shards);
-        let mut cur = Vec::new();
-        let mut cur_w = 0usize;
-        while bi < n {
-            let rem_blocks = n - bi;
-            if !cur.is_empty() && rem_shards > 1 && (cur_w >= target || rem_blocks < rem_shards) {
-                break;
-            }
-            cur.push(bi);
-            cur_w += weights[bi];
-            bi += 1;
-            if rem_shards > 1 && n - bi < rem_shards - 1 {
-                break;
-            }
-        }
-        rem_weight = rem_weight.saturating_sub(cur_w);
-        if !cur.is_empty() {
-            shards.push(cur);
-        }
-    }
-    while bi < n {
-        if let Some(last) = shards.last_mut() {
-            last.push(bi);
-        }
-        bi += 1;
-    }
-    shards
+    vdec_core::sharding::partition_blocks_balanced(&weights, num_shards)
 }
 
 fn sym_val_uses_atom_ref(sv: &SymVal) -> bool {
@@ -3038,7 +2759,6 @@ pub fn emit_fn_lean_sharded_with_module(
         let high_opts = crate::high_emit::HighEmitOptions {
             hints: dwarf_hints,
             emit_lenses: opts.emit_lenses,
-            rodata: opts.rodata.map(|r| (r, mach.sym_sigs.as_slice())),
             typed_calls: false,
         };
         crate::high_emit::emit_high_section(cfg_emit.fn_name, ir, &high_opts)?
@@ -3696,7 +3416,6 @@ mod tests {
                 emit_high: false,
                 emit_lenses: false,
                 dwarf_hints: None,
-                rodata: None,
                 atom_relocs: None,
                 ..Default::default()
             },
@@ -3717,8 +3436,8 @@ mod tests {
     }
 
     #[test]
-    fn high_emit_threads_rodata_and_adds_norm_and_conditional_imports() {
-        use crate::atoms::{RodataStore, TargetRef};
+    fn high_emit_adds_norm_and_omits_unused_optional_imports() {
+        use crate::atoms::TargetRef;
         use crate::fn_lift::CallSig;
 
         let blk0 = FnMachBlock {
@@ -3798,59 +3517,6 @@ mod tests {
             extra_opens: &[],
         };
 
-        let mut store = RodataStore::default();
-        store.insert_rodata("kConst", vec![0x2a, 0x00, 0x00, 0x00]);
-
-        // With rodata: Norm + Rodata imported, NatLoops/StoreCoalesce omitted.
-        let unsharded_ro = emit_fn_lean_module_with_options(
-            &cfg_emit,
-            &bytes,
-            &mach,
-            &hints,
-            &ir,
-            &FnEmitOptions {
-                emit_pure: true,
-                emit_monadic: false,
-                emit_high: true,
-                emit_lenses: false,
-                dwarf_hints: None,
-                rodata: Some(&store),
-                atom_relocs: None,
-                ..Default::default()
-            },
-        )
-        .unwrap();
-        assert!(unsharded_ro.contains("public import ProofLib.VDec.High.Norm"));
-        assert!(unsharded_ro.contains("public import ProofLib.VDec.High.Rodata"));
-        assert!(!unsharded_ro.contains("public import ProofLib.VDec.High.NatLoops"));
-        assert!(!unsharded_ro.contains("public import ProofLib.VDec.High.StoreCoalesce"));
-        assert!(unsharded_ro.contains("VDec.High.RodataTablesOk"));
-
-        // Sharded path with rodata also threads rodata and emits conditional imports in top.
-        let sharded_ro = emit_fn_lean_sharded_with_options(
-            &cfg_emit,
-            &bytes,
-            &mach,
-            &hints,
-            &ir,
-            &FnEmitOptions {
-                emit_pure: true,
-                emit_monadic: false,
-                emit_high: true,
-                emit_lenses: false,
-                dwarf_hints: None,
-                rodata: Some(&store),
-                atom_relocs: None,
-                ..Default::default()
-            },
-            1,
-        )
-        .unwrap();
-        assert!(sharded_ro.top.contains("public import ProofLib.VDec.High.Norm"));
-        assert!(sharded_ro.top.contains("public import ProofLib.VDec.High.Rodata"));
-        assert!(sharded_ro.top.contains("VDec.High.RodataTablesOk"));
-
-        // Without rodata: Norm imported, Rodata omitted, zero RodataTablesOk.
         let unsharded_plain = emit_fn_lean_module_with_options(
             &cfg_emit,
             &bytes,
@@ -3863,15 +3529,34 @@ mod tests {
                 emit_high: true,
                 emit_lenses: false,
                 dwarf_hints: None,
-                rodata: None,
                 atom_relocs: None,
                 ..Default::default()
             },
         )
         .unwrap();
         assert!(unsharded_plain.contains("public import ProofLib.VDec.High.Norm"));
-        assert!(!unsharded_plain.contains("public import ProofLib.VDec.High.Rodata"));
-        assert!(!unsharded_plain.contains("RodataTablesOk"));
+        assert!(!unsharded_plain.contains("public import ProofLib.VDec.High.StoreCoalesce"));
+
+        let sharded_plain = emit_fn_lean_sharded_with_options(
+            &cfg_emit,
+            &bytes,
+            &mach,
+            &hints,
+            &ir,
+            &FnEmitOptions {
+                emit_pure: true,
+                emit_monadic: false,
+                emit_high: true,
+                emit_lenses: false,
+                dwarf_hints: None,
+                atom_relocs: None,
+                ..Default::default()
+            },
+            1,
+        )
+        .unwrap();
+        assert!(sharded_plain.top.contains("public import ProofLib.VDec.High.Norm"));
+        assert!(!sharded_plain.top.contains("public import ProofLib.VDec.High.StoreCoalesce"));
     }
 
     #[test]
@@ -3978,7 +3663,6 @@ mod tests {
                 emit_high: false,
                 emit_lenses: false,
                 dwarf_hints: None,
-                rodata: None,
                 atom_relocs: Some(&relocs),
                 ..Default::default()
             },
@@ -4048,7 +3732,6 @@ mod tests {
                 emit_high: false,
                 emit_lenses: false,
                 dwarf_hints: None,
-                rodata: None,
                 atom_relocs: Some(&[]),
                 ..Default::default()
             },
@@ -4131,7 +3814,6 @@ mod tests {
             emit_high: false,
             emit_lenses: false,
             dwarf_hints: None,
-            rodata: None,
             atom_relocs: None,
             ..Default::default()
         };
@@ -4310,7 +3992,6 @@ mod tests {
             emit_high: false,
             emit_lenses: false,
             dwarf_hints: None,
-            rodata: None,
             atom_relocs: Some(&relocs),
             ..Default::default()
         };

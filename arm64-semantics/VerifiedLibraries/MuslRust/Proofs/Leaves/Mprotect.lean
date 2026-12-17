@@ -11,13 +11,12 @@ module
 
 public import VerifiedLibraries.MuslRust.Proofs.Contracts
 public import VerifiedLibraries.MuslRust.Generated.MuslRustAtoms
-import VerifiedLibraries.MuslRust.Proofs.Pure.Mem
-import VerifiedLibraries.MuslRust.Proofs.Leaves.SyscallRet
+import VerifiedLibraries.MuslRust.Proofs.V4.VmSyscallsV4
 
 /-!
 # MuslRust `mprotect` Proofs (`VerifiedLibraries.MuslRust.Proofs.Leaves.Mprotect`)
 
-Verifies `mprotectAtom` against:
+Verifies `mprotectAtom` via ProofLib V4 (`mprotect_v4_generic`) against:
 - `mprotectUninitToProtNoneSpec` (`PROT_NONE = 0` over `ptsToUninit`)
 - `mprotectProtNoneToUninitSpec` (`PROT_READ | PROT_WRITE = 3` promoting `protNoneRange` + `physMem`)
 - `mprotectZeroSpec` (`len = 0`, no-op `SYS_mprotect`)
@@ -33,137 +32,28 @@ open Arm64
 open Arm64.Process
 open AtomSep
 open AtomSep.ObjLink
+open VerifiedLibraries.MuslRust.V4
 
-private theorem with_atom_svc_word {onExit : ProcessOutcome → Prop}
-    {Q : SepProp} (atom : CodeAtom) {pl : LinkPlacement} (off : Nat)
-    {post : BitVec 64 → SepProp}
-    (hk :
-      (CodeAtomLoaded atom pl ⊢
-        codeAt (pl.atomAddr atom.id + BitVec.ofNat 64 off) (Arm64.leBytes32 svc0InstrWord)) →
-      (pl.atomAddr atom.id + BitVec.ofNat 64 off).toNat % 4 = 0 →
-      Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off) (CodeAtomLoaded atom pl ∗ Q) post)
-    (hoff_align : off % 4 = 0 := by decide)
-    (hoff_bound : off + 4 ≤ atom.bytes.length := by decide)
-    (hnone : relocSiteAt atom.relocs off = none := by decide)
-    (halign_atom : Nat.max atom.align 4 % 4 = 0 := by decide)
-    (hw : Arm64.word32OfBytesLE atom.bytes off = svc0InstrWord := by decide) :
-    Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off) (CodeAtomLoaded atom pl ∗ Q) post := by
-  have hw0 :=
-    codeAtomLoaded_word_noReloc (atom := atom) (pl := pl) hoff_align hoff_bound hnone halign_atom
-  have hpure : (CodeAtomLoaded atom pl ∗ Q) ⊢ ⌜(pl.atomAddr atom.id + BitVec.ofNat 64 off).toNat % 4 = 0⌝ :=
-    Entails.trans (sepConj_elim_left _ Q) (Entails.trans hw0 (sepConj_elim_left _ _))
-  have hcode :
-      CodeAtomLoaded atom pl ⊢
-        codeAt (pl.atomAddr atom.id + BitVec.ofNat 64 off) (Arm64.leBytes32 svc0InstrWord) := by
-    rw [← hw]
-    exact Entails.trans hw0 (sepConj_elim_right _ _)
-  exact Reaches.assert_pure hpure (hk hcode)
+private theorem pageAlignUp_ofNat_eq {n : Nat} (hle : Arm64.pageAlignUp n ≤ USER_VA_LIMIT) :
+    Arm64.pageAlignUp (BitVec.ofNat 64 (Arm64.pageAlignUp n)).toNat = Arm64.pageAlignUp n := by
+  have hlt : Arm64.pageAlignUp n < 2 ^ 64 := by
+    have : USER_VA_LIMIT < 2 ^ 64 := by decide
+    omega
+  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt]
+  unfold Arm64.pageAlignUp PAGE_SIZE
+  omega
 
-private theorem reaches_perm_svc {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
-    {ctx P R rest : SepProp} {rb : MachineRegs} {post : BitVec 64 → SepProp}
-    (hperm : ctx ∗ regsOwn rb ∗ rest ⊢ ctx ∗ regsOwn rb ∗ P ∗ R)
-    (h : Reaches onExit pc (ctx ∗ regsOwn rb ∗ P ∗ R) post) :
-    Reaches onExit pc (ctx ∗ regsOwn rb ∗ rest) post :=
-  Reaches.mono_pre hperm h
+private theorem toNat_pageAlignUp_pos {n : Nat} (hpos : 0 < n)
+    (hle : Arm64.pageAlignUp n ≤ USER_VA_LIMIT) :
+    0 < (BitVec.ofNat 64 (Arm64.pageAlignUp n)).toNat := by
+  have hlt : Arm64.pageAlignUp n < 2 ^ 64 := by
+    have : USER_VA_LIMIT < 2 ^ 64 := by decide
+    omega
+  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt]
+  unfold Arm64.pageAlignUp PAGE_SIZE
+  omega
 
-private theorem reaches_perm_svc2 {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
-    {ctx P1 P2 R rest : SepProp} {rb : MachineRegs} {post : BitVec 64 → SepProp}
-    (hperm : ctx ∗ regsOwn rb ∗ rest ⊢ ctx ∗ regsOwn rb ∗ P1 ∗ P2 ∗ R)
-    (h : Reaches onExit pc (ctx ∗ regsOwn rb ∗ P1 ∗ P2 ∗ R) post) :
-    Reaches onExit pc (ctx ∗ regsOwn rb ∗ rest) post :=
-  Reaches.mono_pre hperm h
-
-private theorem extract_pre_pure {ctx : SepProp} {rb : MachineRegs} {cap : Nat} {φ : Prop}
-    {rest : SepProp} :
-    (ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗ (⌜φ⌝ ∗ rest)) ⊢
-    (⌜φ⌝ ∗ (ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗ rest)) := by
-  sep_perm
-
-private theorem atomAddr_add_off_add4 (pl : LinkPlacement) (id : AtomId) (off : BitVec 64) :
-    pl.atomAddr id + off + 4#64 = pl.atomAddr id + (off + 4#64) :=
-  BitVec.add_assoc _ _ _
-
-private theorem pgLen_toNat_eq {addr len : BitVec 64}
-    (hlim : addr.toNat + Arm64.pageAlignUp len.toNat ≤ USER_VA_LIMIT) :
-    (BitVec.ofNat 64 (Arm64.pageAlignUp len.toNat)).toNat = Arm64.pageAlignUp len.toNat := by
-  have hpow : USER_VA_LIMIT < 2 ^ 64 := by decide
-  rw [BitVec.toNat_ofNat]
-  exact Nat.mod_eq_of_lt (by omega)
-
-private theorem pgLen_idem (n : Nat) :
-    Arm64.pageAlignUp (Arm64.pageAlignUp n) = Arm64.pageAlignUp n :=
-  Pure.pageAlignUp_idem n
-
-private theorem pgLen_pos {n : Nat} (hn : 0 < n) : 0 < Arm64.pageAlignUp n :=
-  Nat.lt_of_lt_of_le hn (AtomSep.Pure.le_pageAlignUp n)
-
-/-! ### 1. `mprotectUninitToProtNoneSpec` -/
-
-private theorem mprotect_uninit_to_protNone_aux (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
-    (dqLibc : Dfrac) {calleeCtx : SepProp} [SepPersistent calleeCtx]
-    (hret : AbiCallOk onExit (pl.symAddr "__syscall_ret")
-      (CodeAtomLoaded mprotectAtom pl ∗ calleeCtx) syscallRetOkSpec)
-    (hven : pl.veneerAt mprotectAtom.id 0x3c = none) :
-    AbiCallOk onExit (pl.atomAddr mprotectAtom.id)
-      (CodeAtomLoaded mprotectAtom pl ∗ calleeCtx)
-      (mprotectUninitToProtNoneSpec (pl.symAddr "__libc") dqLibc) := by
-  apply AbiCallOk.of_exact_stack
-  intro rb hsp
-  refine Reaches.mono_pre extract_pre_pure ?_
-  apply Reaches.pure_left
-  rintro ⟨hpg, hlen_pos, hlim, hprot32⟩
-  change Reaches onExit (pl.atomAddr mprotectAtom.id)
-      ((CodeAtomLoaded mprotectAtom pl ∗ calleeCtx) ∗
-        regsOwn rb ∗ StackBelow rb.sp 48 ∗
-        (ptsTo (pl.symAddr "__libc" + 0x30#64) dqLibc (leBytes64 4096#64) ∗
-          ptsToUninit rb.x0 (Arm64.pageAlignUp rb.x1.toNat)))
-      (fun pc' => ⌜pc' = rb.x30⌝ ∗
-        ∃ₛ rb', ⌜CalleeSavedPreserved rb rb'⌝ ∗
-          regsOwn rb' ∗ StackBelow rb.sp 48 ∗
-          (mprotectUninitToProtNoneSpec (pl.symAddr "__libc") dqLibc).post rb rb')
-  dsimp only [mprotectUninitToProtNoneSpec, ptsToU64]
-  sym_stack_alloc 16
-  sym_steps
-  rw [Pure.mprotect_aligned_len_eq' hpg hlim, Pure.and_negPageMask_eq_self hpg]
-  have hx2_ext :
-      (rb.x2 &&& BitVec.ofNat 64 (Nat.shiftLeft 1 32 - 1)) |||
-        ((if rb.x2.getLsbD 31 = true then BitVec.ofNat 64 (2 ^ 64 - 1) else 0#64) &&&
-          ~~~BitVec.ofNat 64 (Nat.shiftLeft 1 32 - 1)) = MMAP_PROT_NONE := by
-    rw [Pure.sbfm_sxtw32_of_truncate hprot32]; decide
-  have hpg_tonat : (BitVec.ofNat 64 (Arm64.pageAlignUp rb.x1.toNat)).toNat =
-      Arm64.pageAlignUp rb.x1.toNat := pgLen_toNat_eq hlim
-  have hpg_idem :
-      Arm64.pageAlignUp (BitVec.ofNat 64 (Arm64.pageAlignUp rb.x1.toNat)).toNat =
-        Arm64.pageAlignUp rb.x1.toNat := by
-    rw [hpg_tonat]; exact pgLen_idem rb.x1.toNat
-  refine with_atom_svc_word mprotectAtom 0x38 fun hcode halign => ?_
-  refine reaches_perm_svc
-    (P := ptsToUninit rb.x0 (Arm64.pageAlignUp (BitVec.ofNat 64 (Arm64.pageAlignUp rb.x1.toNat)).toNat))
-    (R := calleeCtx ∗ StackBelow (rb.sp - 16#64) 32 ∗
-      ptsTo (rb.sp - 16#64) .full (leBytes64 rb.x29 ++ leBytes64 rb.x30) ∗
-      ptsTo (pl.symAddr "__libc" + 0x30#64) dqLibc (leBytes64 4096#64))
-    (by rw [hpg_idem]; sep_perm) ?_
-  apply Reaches.step_sys_mprotect_uninit_to_protNone_in_ctx hcode halign
-  · rfl
-  · exact hx2_ext
-  · exact hpg
-  · change 0 < (BitVec.ofNat 64 (Arm64.pageAlignUp rb.x1.toNat)).toNat
-    rw [hpg_tonat]; exact pgLen_pos hlen_pos
-  · change rb.x0.toNat + Arm64.pageAlignUp (BitVec.ofNat 64 (Arm64.pageAlignUp rb.x1.toNat)).toNat ≤ USER_VA_LIMIT
-    rw [hpg_idem]; exact hlim
-  dsimp only
-  have hpg_idem' :
-      Arm64.pageAlignUp (BitVec.ofNat 64 (Process.pageAlignUp rb.x1.toNat)).toNat =
-        Arm64.pageAlignUp rb.x1.toNat := hpg_idem
-  rw [hpg_idem', atomAddr_add_off_add4]
-  have h0_lt : (0#64 : BitVec 64) < syscallErrThreshold := by decide
-  sym_call hret
-  apply Reaches.assert_pure (φ := rb_ret.x0 = 0#64) (by sep_frame)
-  intro hx0
-  rw [hx0]
-  sym_steps
-  sym_stack_free
-  sym_ret
+/-! ### 1. `mprotect` `ptsToUninit` → `protNoneRange` (`PROT_NONE`) -/
 
 /-- `mprotectAtom` satisfies `mprotectUninitToProtNoneSpec`. -/
 theorem mprotect_uninit_to_protNone_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
@@ -173,11 +63,30 @@ theorem mprotect_uninit_to_protNone_atom_ok (onExit : ProcessOutcome → Prop) (
     AbiCallOk onExit (pl.atomAddr mprotectAtom.id)
       (CodeAtomLoaded mprotectAtom pl ∗ CodeAtomLoaded syscall_retAtom pl)
       (mprotectUninitToProtNoneSpec (pl.symAddr "__libc") dqLibc) := by
-  have hret0 := syscall_ret_sym_fast_ok (onExit := onExit) (pl := pl) hsym_ret
-  have hret := AbiCallOk.mono_ctx
-    (ctx' := CodeAtomLoaded mprotectAtom pl ∗ CodeAtomLoaded syscall_retAtom pl)
-    (sepConj_elim_right _ _) hret0
-  exact mprotect_uninit_to_protNone_aux onExit pl dqLibc hret hven
+  refine mprotect_v4_generic pl dqLibc (mprotectUninitToProtNoneSpec (pl.symAddr "__libc") dqLibc)
+    (φ := fun rb => rb.x0.toNat % PAGE_SIZE = 0 ∧ 0 < rb.x1.toNat ∧
+      rb.x0.toNat + Arm64.pageAlignUp rb.x1.toNat ≤ USER_VA_LIMIT ∧
+      rb.x2.truncate 32 = 0#32)
+    (preR := fun rb => ptsToUninit rb.x0 (Arm64.pageAlignUp rb.x1.toNat))
+    (postR := fun rb => protNoneRange rb.x0 (Arm64.pageAlignUp rb.x1.toNat))
+    (prot32 := fun _ => 0#32)
+    hsym_ret hven (Nat.le_refl _)
+    (fun _ => by dsimp only [mprotectUninitToProtNoneSpec]; sep_perm)
+    (fun _ ⟨hpg, _, hlim, hprot⟩ => ⟨hpg, hlim, hprot⟩)
+    (fun _ _ => inferInstance)
+    (fun _ _ => inferInstance)
+    (fun _ _ _ => by dsimp only [mprotectUninitToProtNoneSpec]; sep_perm)
+    (fun pc0 rb rbE hpc ⟨hpg, hpos, hlim, _⟩ hx8 hx0 hx1 hx2 => by
+      have hsz : Arm64.pageAlignUp rb.x1.toNat = Arm64.pageAlignUp rbE.x1.toNat := by
+        rw [hx1]; exact pageAlignUp_ofNat_eq (Nat.le_trans (Nat.le_add_left _ _) hlim)
+      have hpos' : 0 < rb.x1.toNat := by
+        rw [hx1]; exact toNat_pageAlignUp_pos hpos (Nat.le_trans (Nat.le_add_left _ _) hlim)
+      have hstep := Reaches.step_sys_mprotect_uninit_to_protNone (onExit := onExit) (pc := pc0)
+        (rb := rb) hpc hx8 (by simpa [MMAP_PROT_NONE] using hx2) (by rw [hx0]; exact hpg)
+        hpos' (by rw [hx0, hsz]; exact hlim)
+      dsimp only at hstep
+      rw [hx0, hsz] at hstep
+      exact Reaches.mono_pre (by sep_perm) (Reaches.mono_post (fun _ => by sep_perm) hstep))
 
 @[fn_spec "mprotect"]
 theorem mprotect_uninit_to_protNone_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -191,75 +100,7 @@ theorem mprotect_uninit_to_protNone_sym_ok {onExit : ProcessOutcome → Prop} {p
   rw [hsym]
   exact mprotect_uninit_to_protNone_atom_ok onExit pl dqLibc hsym_ret hven
 
-/-! ### 2. `mprotectProtNoneToUninitSpec` -/
-
-private theorem mprotect_protNone_to_uninit_aux (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
-    (dqLibc : Dfrac) {calleeCtx : SepProp} [SepPersistent calleeCtx]
-    (hret : AbiCallOk onExit (pl.symAddr "__syscall_ret")
-      (CodeAtomLoaded mprotectAtom pl ∗ calleeCtx) syscallRetOkSpec)
-    (hven : pl.veneerAt mprotectAtom.id 0x3c = none) :
-    AbiCallOk onExit (pl.atomAddr mprotectAtom.id)
-      (CodeAtomLoaded mprotectAtom pl ∗ calleeCtx)
-      (mprotectProtNoneToUninitSpec (pl.symAddr "__libc") dqLibc) := by
-  apply AbiCallOk.of_exact_stack
-  intro rb hsp
-  refine Reaches.mono_pre extract_pre_pure ?_
-  apply Reaches.pure_left
-  rintro ⟨hpg, hlen_pos, hlim, hprot32⟩
-  change Reaches onExit (pl.atomAddr mprotectAtom.id)
-      ((CodeAtomLoaded mprotectAtom pl ∗ calleeCtx) ∗
-        regsOwn rb ∗ StackBelow rb.sp 48 ∗
-        (ptsTo (pl.symAddr "__libc" + 0x30#64) dqLibc (leBytes64 4096#64) ∗
-          protNoneRange rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗
-          physMem (Arm64.pageAlignUp rb.x1.toNat)))
-      (fun pc' => ⌜pc' = rb.x30⌝ ∗
-        ∃ₛ rb', ⌜CalleeSavedPreserved rb rb'⌝ ∗
-          regsOwn rb' ∗ StackBelow rb.sp 48 ∗
-          (mprotectProtNoneToUninitSpec (pl.symAddr "__libc") dqLibc).post rb rb')
-  dsimp only [mprotectProtNoneToUninitSpec, ptsToU64]
-  sym_stack_alloc 16
-  sym_steps
-  rw [Pure.mprotect_aligned_len_eq' hpg hlim, Pure.and_negPageMask_eq_self hpg]
-  have hx2_ext :
-      (rb.x2 &&& BitVec.ofNat 64 (Nat.shiftLeft 1 32 - 1)) |||
-        ((if rb.x2.getLsbD 31 = true then BitVec.ofNat 64 (2 ^ 64 - 1) else 0#64) &&&
-          ~~~BitVec.ofNat 64 (Nat.shiftLeft 1 32 - 1)) = MMAP_PROT_RW := by
-    rw [Pure.sbfm_sxtw32_of_truncate hprot32]; decide
-  have hpg_tonat : (BitVec.ofNat 64 (Arm64.pageAlignUp rb.x1.toNat)).toNat =
-      Arm64.pageAlignUp rb.x1.toNat := pgLen_toNat_eq hlim
-  have hpg_idem :
-      Arm64.pageAlignUp (BitVec.ofNat 64 (Arm64.pageAlignUp rb.x1.toNat)).toNat =
-        Arm64.pageAlignUp rb.x1.toNat := by
-    rw [hpg_tonat]; exact pgLen_idem rb.x1.toNat
-  refine with_atom_svc_word mprotectAtom 0x38 fun hcode halign => ?_
-  refine reaches_perm_svc2
-    (P1 := protNoneRange rb.x0 (Arm64.pageAlignUp (BitVec.ofNat 64 (Arm64.pageAlignUp rb.x1.toNat)).toNat))
-    (P2 := physMem (Arm64.pageAlignUp (BitVec.ofNat 64 (Arm64.pageAlignUp rb.x1.toNat)).toNat))
-    (R := calleeCtx ∗ StackBelow (rb.sp - 16#64) 32 ∗
-      ptsTo (rb.sp - 16#64) .full (leBytes64 rb.x29 ++ leBytes64 rb.x30) ∗
-      ptsTo (pl.symAddr "__libc" + 0x30#64) dqLibc (leBytes64 4096#64))
-    (by rw [hpg_idem]; sep_perm) ?_
-  apply Reaches.step_sys_mprotect_protNone_to_uninit_in_ctx hcode halign
-  · rfl
-  · exact hx2_ext
-  · exact hpg
-  · change 0 < (BitVec.ofNat 64 (Arm64.pageAlignUp rb.x1.toNat)).toNat
-    rw [hpg_tonat]; exact pgLen_pos hlen_pos
-  · change rb.x0.toNat + Arm64.pageAlignUp (BitVec.ofNat 64 (Arm64.pageAlignUp rb.x1.toNat)).toNat ≤ USER_VA_LIMIT
-    rw [hpg_idem]; exact hlim
-  dsimp only
-  have hpg_idem' :
-      Arm64.pageAlignUp (BitVec.ofNat 64 (Process.pageAlignUp rb.x1.toNat)).toNat =
-        Arm64.pageAlignUp rb.x1.toNat := hpg_idem
-  rw [hpg_idem', atomAddr_add_off_add4]
-  have h0_lt : (0#64 : BitVec 64) < syscallErrThreshold := by decide
-  sym_call hret
-  apply Reaches.assert_pure (φ := rb_ret.x0 = 0#64) (by sep_frame)
-  intro hx0
-  rw [hx0]
-  sym_steps
-  sym_stack_free
-  sym_ret
+/-! ### 2. `mprotect` `protNoneRange` → `ptsToUninit` (`PROT_READ | PROT_WRITE`) -/
 
 /-- `mprotectAtom` satisfies `mprotectProtNoneToUninitSpec`. -/
 theorem mprotect_protNone_to_uninit_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
@@ -269,11 +110,31 @@ theorem mprotect_protNone_to_uninit_atom_ok (onExit : ProcessOutcome → Prop) (
     AbiCallOk onExit (pl.atomAddr mprotectAtom.id)
       (CodeAtomLoaded mprotectAtom pl ∗ CodeAtomLoaded syscall_retAtom pl)
       (mprotectProtNoneToUninitSpec (pl.symAddr "__libc") dqLibc) := by
-  have hret0 := syscall_ret_sym_fast_ok (onExit := onExit) (pl := pl) hsym_ret
-  have hret := AbiCallOk.mono_ctx
-    (ctx' := CodeAtomLoaded mprotectAtom pl ∗ CodeAtomLoaded syscall_retAtom pl)
-    (sepConj_elim_right _ _) hret0
-  exact mprotect_protNone_to_uninit_aux onExit pl dqLibc hret hven
+  refine mprotect_v4_generic pl dqLibc (mprotectProtNoneToUninitSpec (pl.symAddr "__libc") dqLibc)
+    (φ := fun rb => rb.x0.toNat % PAGE_SIZE = 0 ∧ 0 < rb.x1.toNat ∧
+      rb.x0.toNat + Arm64.pageAlignUp rb.x1.toNat ≤ USER_VA_LIMIT ∧
+      rb.x2.truncate 32 = 3#32)
+    (preR := fun rb => protNoneRange rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗
+      physMem (Arm64.pageAlignUp rb.x1.toNat))
+    (postR := fun rb => ptsToUninit rb.x0 (Arm64.pageAlignUp rb.x1.toNat))
+    (prot32 := fun _ => 3#32)
+    hsym_ret hven (Nat.le_refl _)
+    (fun _ => by dsimp only [mprotectProtNoneToUninitSpec]; sep_perm)
+    (fun _ ⟨hpg, _, hlim, hprot⟩ => ⟨hpg, hlim, hprot⟩)
+    (fun _ _ => inferInstance)
+    (fun _ _ => inferInstance)
+    (fun _ _ _ => by dsimp only [mprotectProtNoneToUninitSpec]; sep_perm)
+    (fun pc0 rb rbE hpc ⟨hpg, hpos, hlim, _⟩ hx8 hx0 hx1 hx2 => by
+      have hsz : Arm64.pageAlignUp rb.x1.toNat = Arm64.pageAlignUp rbE.x1.toNat := by
+        rw [hx1]; exact pageAlignUp_ofNat_eq (Nat.le_trans (Nat.le_add_left _ _) hlim)
+      have hpos' : 0 < rb.x1.toNat := by
+        rw [hx1]; exact toNat_pageAlignUp_pos hpos (Nat.le_trans (Nat.le_add_left _ _) hlim)
+      have hstep := Reaches.step_sys_mprotect_protNone_to_uninit (onExit := onExit) (pc := pc0)
+        (rb := rb) hpc hx8 (by simpa [MMAP_PROT_RW] using hx2) (by rw [hx0]; exact hpg)
+        hpos' (by rw [hx0, hsz]; exact hlim)
+      dsimp only at hstep
+      rw [hx0, hsz] at hstep
+      exact Reaches.mono_pre (by sep_perm) (Reaches.mono_post (fun _ => by sep_perm) hstep))
 
 @[fn_spec "mprotect"]
 theorem mprotect_protNone_to_uninit_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -312,57 +173,31 @@ theorem mprotect_zero_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlace
     AbiCallOk onExit (pl.atomAddr mprotectAtom.id)
       (CodeAtomLoaded mprotectAtom pl ∗ CodeAtomLoaded syscall_retAtom pl)
       (mprotectZeroSpec (pl.symAddr "__libc") dqLibc) := by
-  have hret0 := syscall_ret_sym_fast_ok (onExit := onExit) (pl := pl) hsym_ret
-  have hret := AbiCallOk.mono_ctx
-    (ctx' := CodeAtomLoaded mprotectAtom pl ∗ CodeAtomLoaded syscall_retAtom pl)
-    (sepConj_elim_right _ _) hret0
-  apply AbiCallOk.of_exact_stack
-  intro rb hsp
-  refine Reaches.mono_pre extract_pre_pure ?_
-  apply Reaches.pure_left
-  rintro ⟨hpg, hlen0, hlim, hprot32⟩
-  change Reaches onExit (pl.atomAddr mprotectAtom.id)
-      ((CodeAtomLoaded mprotectAtom pl ∗ CodeAtomLoaded syscall_retAtom pl) ∗
-        regsOwn rb ∗ StackBelow rb.sp 48 ∗
-        ptsTo (pl.symAddr "__libc" + 0x30#64) dqLibc (leBytes64 4096#64))
-      (fun pc' => ⌜pc' = rb.x30⌝ ∗
-        ∃ₛ rb', ⌜CalleeSavedPreserved rb rb'⌝ ∗
-          regsOwn rb' ∗ StackBelow rb.sp 48 ∗
-          (mprotectZeroSpec (pl.symAddr "__libc") dqLibc).post rb rb')
-  dsimp only [mprotectZeroSpec, ptsToU64]
-  sym_stack_alloc 16
-  sym_steps
-  have hlim0 : rb.x0.toNat + Arm64.pageAlignUp rb.x1.toNat ≤ USER_VA_LIMIT := by
-    rw [hlen0]; change rb.x0.toNat + 0 ≤ USER_VA_LIMIT; omega
-  rw [Pure.mprotect_aligned_len_eq' hpg hlim0, Pure.and_negPageMask_eq_self hpg]
-  have hx1_zero : BitVec.ofNat 64 (Arm64.pageAlignUp rb.x1.toNat) = 0#64 := by
-    rw [hlen0]; rfl
-  have hx2_ext :
-      (rb.x2 &&& BitVec.ofNat 64 (Nat.shiftLeft 1 32 - 1)) |||
-        ((if rb.x2.getLsbD 31 = true then BitVec.ofNat 64 (2 ^ 64 - 1) else 0#64) &&&
-          ~~~BitVec.ofNat 64 (Nat.shiftLeft 1 32 - 1)) = MMAP_PROT_NONE ∨
-      (rb.x2 &&& BitVec.ofNat 64 (Nat.shiftLeft 1 32 - 1)) |||
-        ((if rb.x2.getLsbD 31 = true then BitVec.ofNat 64 (2 ^ 64 - 1) else 0#64) &&&
-          ~~~BitVec.ofNat 64 (Nat.shiftLeft 1 32 - 1)) = MMAP_PROT_RW := by
-    rcases hprot32 with h0 | h3
-    · left; rw [Pure.sbfm_sxtw32_of_truncate h0]; decide
-    · right; rw [Pure.sbfm_sxtw32_of_truncate h3]; decide
-  refine with_atom_svc_word mprotectAtom 0x38 fun hcode halign => ?_
-  apply Reaches.step_sys_mprotect_zero_in_ctx hcode halign
-  · rfl
-  · exact hx2_ext
-  · exact hpg
-  · exact hx1_zero
-  · exact hlim
-  rw [atomAddr_add_off_add4]
-  have h0_lt : (0#64 : BitVec 64) < syscallErrThreshold := by decide
-  sym_call hret
-  apply Reaches.assert_pure (φ := rb_ret.x0 = 0#64) (by sep_frame)
-  intro hx0
-  rw [hx0]
-  sym_steps
-  sym_stack_free
-  sym_ret
+  refine mprotect_v4_generic pl dqLibc (mprotectZeroSpec (pl.symAddr "__libc") dqLibc)
+    (φ := fun rb => rb.x0.toNat % PAGE_SIZE = 0 ∧ rb.x1 = 0#64 ∧
+      rb.x0.toNat ≤ USER_VA_LIMIT ∧ (rb.x2.truncate 32 = 0#32 ∨ rb.x2.truncate 32 = 3#32))
+    (preR := fun _ => emp)
+    (postR := fun _ => emp)
+    (prot32 := fun rb => rb.x2.truncate 32)
+    hsym_ret hven (Nat.le_refl _)
+    (fun _ => by dsimp only [mprotectZeroSpec]; sep_perm)
+    (fun _ ⟨hpg, hlen0, hlim, _⟩ => by
+      refine ⟨hpg, ?_, rfl⟩
+      rw [hlen0]
+      have h0 : Arm64.pageAlignUp (0#64 : BitVec 64).toNat = 0 := rfl
+      rw [h0]; omega)
+    (fun _ _ => inferInstance)
+    (fun _ _ => inferInstance)
+    (fun _ _ _ => by dsimp only [mprotectZeroSpec]; sep_perm)
+    (fun pc0 rb rbE hpc ⟨hpg, hlen0, hlim, hprot⟩ hx8 hx0 hx1 hx2 => by
+      have hx1_zero : rb.x1 = 0#64 := by rw [hx1, hlen0]; rfl
+      have hprot' : rb.x2 = MMAP_PROT_NONE ∨ rb.x2 = MMAP_PROT_RW := by
+        rcases hprot with h0 | h3
+        · left; rw [hx2, h0]; rfl
+        · right; rw [hx2, h3]; rfl
+      have hstep := Reaches.step_sys_mprotect_zero (onExit := onExit) (pc := pc0)
+        (rb := rb) hpc hx8 hprot' (by rw [hx0]; exact hpg) hx1_zero (by rw [hx0]; exact hlim)
+      exact Reaches.mono_pre (by sep_perm) (Reaches.mono_post (fun _ => by sep_perm) hstep))
 
 @[fn_spec "mprotect"]
 theorem mprotect_zero_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}

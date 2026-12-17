@@ -20,11 +20,20 @@ public import ProofLib.Solvers.ListSumLemmas
 public import ProofLib.Solvers.ListSum
 public import ProofLib.Solvers.EncCursorLemmas
 public import ProofLib.Solvers.EncCursor
+public import ProofLib.Solvers.BoundSolveLemmas
+public import ProofLib.Solvers.BoundSolve
+public import ProofLib.Solvers.BitSchemaLemmas
+public import ProofLib.Solvers.BitSchema
+public import ProofLib.Solvers.SupportSolveLemmas
+public import ProofLib.Solvers.SupportSolve
 public meta import ProofLib.Solvers.ListSlice
 public meta import ProofLib.Solvers.NatAlgebra
 public meta import ProofLib.Solvers.CondNorm
 public meta import ProofLib.Solvers.ListSum
 public meta import ProofLib.Solvers.EncCursor
+public meta import ProofLib.Solvers.BoundSolve
+public meta import ProofLib.Solvers.BitSchema
+public meta import ProofLib.Solvers.SupportSolve
 
 /-!
 # Deterministic Pure Solvers Umbrella (`ProofLib.Solvers`)
@@ -46,4 +55,12 @@ public meta import ProofLib.Solvers.EncCursor
     `flatMap`, `take`, `drop`, and `length` (`list_sum_solve`).
   - `ProofLib.Solvers.EncCursor`: relational `Specs.Codec.Enc` combinator & prefix-cursor
     wire-framing solver (`enc_cursor_norm`, `enc_cursor_solve`, `cursor_solve`).
+  - `ProofLib.Solvers.BoundSolve`: deterministic `Nat` monotone-inequality & `2^k` budget
+    solver (`bound_norm`, `bound_solve`, `@[bound_simp]`).
+  - `ProofLib.Solvers.BitSchema`: declarative prefix-free bit/byte wire schema combinators
+    (`BitSchema`) and roundtrip/uniqueness/length solver (`bit_schema_norm`, `bit_schema_solve`,
+    `@[bit_schema_simp]`).
+  - `ProofLib.Solvers.SupportSolve`: meta-level support-membership & invariant-propagation
+    solver over open Lean terms (`supp_norm`, `supp_solve`, `supp_solve!`, `@[supp_simp]`,
+    `@[supp_inv]`).
 -/

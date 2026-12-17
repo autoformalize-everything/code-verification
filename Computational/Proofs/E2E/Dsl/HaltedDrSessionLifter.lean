@@ -27,15 +27,14 @@ namespace Computational.Proofs.E2E.Dsl.HaltedDrSessionLifter
 
 open OracleSpec OracleComp
 open _root_.ReductionDsl (Sig Ty Var Env Ops Iface Expr Comp UniformSamplerTag
-  atomicSig atomicE2EOps atomicBaseSamplers AtomicBaseUnif
-  AtomicPureOp AtomicCurveCheckOp AtomicSymOp AtomicSpqrKemOp AtomicPqxdhOp
+  atomicSig atomicE2EOps atomicBaseSamplers AtomicPureOp AtomicCurveCheckOp AtomicSpqrKemOp
   bits iterM findML anyML mapML consumeFirstML foldML)
 open CryptoGames.LibsignalSession (Crypto PublicKey)
 open CryptoVerification.LibsignalSpqrV1 (MlKem)
 open CryptoVerification.E2E.Costed (E2EPureOp E2ECurveCheckOp E2ECryptoOp E2EUnifBase
   e2eSig e2eOps e2eSamplers)
 open Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge
-  (liftSort liftTy liftCtx liftVal liftVal_heq liftTy_denote_eq liftVar liftEnv liftEnv_get
+  (liftTy liftCtx liftVal liftVal_heq liftTy_denote_eq liftVar liftEnv liftEnv_get
    readProstVarint_eq splitSpqrPrev_eq)
 open Computational.Proofs.E2E.Dsl.PqxdhSimTypes (stepAIface)
 open Computational.Proofs.E2E.Dsl.DrSessionSim (E2ECoinSamplers e2eStepACoinSamplers)
@@ -82,9 +81,32 @@ open Computational.Proofs.E2E.Dsl.DrSessionSim (E2ECoinSamplers e2eStepACoinSamp
   | .decEncCheck => .decEncCheck
   | .checkRatchetKeyOnCurve => .checkRatchetKeyOnCurve
 
-@[expose] def liftE2EOp {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives} {C : Crypto} {K : MlKem}
-    {decT : PublicKey → Option Pt} {encT : Pt → PublicKey} :
-    (e2eOps ℓ P C K decT encT).Op → (atomicE2EOps ℓ P C K decT encT).Op
+section CastExpr
+
+variable {S₀ : Sig} {O : Ops S₀} {Γ : List (Ty S₀)} {t u : Ty S₀}
+
+@[expose] def castExprTy (h : t = u) (e : Expr O Γ t) : Expr O Γ u := h ▸ e
+
+@[simp] theorem castExprTy_cost (h : t = u) (e : Expr O Γ t) :
+    (castExprTy h e).cost = e.cost := by cases h; rfl
+
+@[simp] theorem castExprTy_size (h : t = u) (e : Expr O Γ t) :
+    (castExprTy h e).size = e.size := by cases h; rfl
+
+private theorem castExprTy_eval_heq (h : t = u) (e : Expr O Γ t) (ρ : Env Γ) :
+    HEq ((castExprTy h e).eval ρ) (e.eval ρ) := by cases h; rfl
+
+end CastExpr
+
+section OpAndExprLift
+
+variable {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives} {C : Crypto} {K : MlKem}
+  {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
+
+local notation "EOps" => e2eOps ℓ P C K decT encT
+local notation "AOps" => atomicE2EOps ℓ P C K decT encT
+
+@[expose] def liftE2EOp : Ops.Op EOps → Ops.Op AOps
   | .inl o => .inl (.inl (liftPureOp o))
   | .inr (.inl cc) => .inl (.inr (liftCurveCheckOp cc))
   | .inr (.inr c) =>
@@ -108,69 +130,26 @@ open Computational.Proofs.E2E.Dsl.DrSessionSim (E2ECoinSamplers e2eStepACoinSamp
     | .spqrChainAddEpoch => .inr (.inr (.inr (.inl .spqrChainAddEpoch)))
     | .spqrChainNextKey => .inr (.inr (.inr (.inl .spqrChainNextKey)))
 
-@[simp] theorem liftE2EOp_dom {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives}
-    {C : Crypto} {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
-    (o : (e2eOps ℓ P C K decT encT).Op) :
-    (atomicE2EOps ℓ P C K decT encT).dom (liftE2EOp (Pt := Pt) o) =
-      liftTy (Pt := Pt) ((e2eOps ℓ P C K decT encT).dom o) := by
-  rcases o with o | cc | c
-  · cases o <;> rfl
-  · cases cc <;> rfl
-  · cases c <;> rfl
+@[simp] theorem liftE2EOp_dom (o : Ops.Op EOps) :
+    Ops.dom AOps (liftE2EOp (Pt := Pt) o) = liftTy (Pt := Pt) (Ops.dom EOps o) := by
+  rcases o with o | cc | c <;> first | cases o <;> rfl | cases cc <;> rfl | cases c <;> rfl
 
-@[simp] theorem liftE2EOp_cod {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives}
-    {C : Crypto} {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
-    (o : (e2eOps ℓ P C K decT encT).Op) :
-    (atomicE2EOps ℓ P C K decT encT).cod (liftE2EOp (Pt := Pt) o) =
-      liftTy (Pt := Pt) ((e2eOps ℓ P C K decT encT).cod o) := by
-  rcases o with o | cc | c
-  · cases o <;> rfl
-  · cases cc <;> rfl
-  · cases c <;> rfl
+@[simp] theorem liftE2EOp_cod (o : Ops.Op EOps) :
+    Ops.cod AOps (liftE2EOp (Pt := Pt) o) = liftTy (Pt := Pt) (Ops.cod EOps o) := by
+  rcases o with o | cc | c <;> first | cases o <;> rfl | cases cc <;> rfl | cases c <;> rfl
 
-@[simp] theorem liftE2EOp_cost {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives}
-    {C : Crypto} {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
-    (o : (e2eOps ℓ P C K decT encT).Op) :
-    (atomicE2EOps ℓ P C K decT encT).cost (liftE2EOp (Pt := Pt) o) =
-      (e2eOps ℓ P C K decT encT).cost o := by
-  rcases o with o | cc | c
-  · cases o <;> rfl
-  · cases cc <;> rfl
-  · cases c <;> rfl
+@[simp] theorem liftE2EOp_cost (o : Ops.Op EOps) :
+    Ops.cost AOps (liftE2EOp (Pt := Pt) o) = Ops.cost EOps o := by
+  rcases o with o | cc | c <;> first | cases o <;> rfl | cases cc <;> rfl | cases c <;> rfl
 
-private theorem liftE2EOp_opSize {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives}
-    {C : Crypto} {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
-    (o : (e2eOps ℓ P C K decT encT).Op) :
-    (atomicE2EOps ℓ P C K decT encT).opSize (liftE2EOp (Pt := Pt) o) =
-      (e2eOps ℓ P C K decT encT).opSize o := by
-  rcases o with o | cc | c
-  · cases o <;> rfl
-  · cases cc <;> rfl
-  · cases c <;> rfl
-
-@[expose] def castExprTy {S₀ : Sig} {O : Ops S₀} {Γ : List (Ty S₀)} {t u : Ty S₀}
-    (h : t = u) (e : Expr O Γ t) : Expr O Γ u :=
-  h ▸ e
-
-@[simp] theorem castExprTy_cost {S₀ : Sig} {O : Ops S₀} {Γ : List (Ty S₀)} {t u : Ty S₀}
-    (h : t = u) (e : Expr O Γ t) : (castExprTy h e).cost = e.cost := by
-  cases h; rfl
-
-@[simp] theorem castExprTy_size {S₀ : Sig} {O : Ops S₀} {Γ : List (Ty S₀)} {t u : Ty S₀}
-    (h : t = u) (e : Expr O Γ t) : (castExprTy h e).size = e.size := by
-  cases h; rfl
-
-private theorem castExprTy_eval_heq {S₀ : Sig} {O : Ops S₀} {Γ : List (Ty S₀)} {t u : Ty S₀}
-    (h : t = u) (e : Expr O Γ t) (ρ : Env Γ) :
-    HEq ((castExprTy h e).eval ρ) (e.eval ρ) := by
-  cases h; rfl
+private theorem liftE2EOp_opSize (o : Ops.Op EOps) :
+    Ops.opSize AOps (liftE2EOp (Pt := Pt) o) = Ops.opSize EOps o := by
+  rcases o with o | cc | c <;> first | cases o <;> rfl | cases cc <;> rfl | cases c <;> rfl
 
 /-- Lift an `e2eOps` expression into `atomicE2EOps`. -/
-@[expose] def liftE2EExpr {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives} {C : Crypto} {K : MlKem}
-    {decT : PublicKey → Option Pt} {encT : Pt → PublicKey} :
+@[expose] def liftE2EExpr :
     {Γ : List (Ty (e2eSig ℓ))} → {t : Ty (e2eSig ℓ)} →
-    Expr (e2eOps ℓ P C K decT encT) Γ t →
-    Expr (atomicE2EOps ℓ P C K decT encT) (liftCtx (Pt := Pt) Γ) (liftTy (Pt := Pt) t)
+    Expr EOps Γ t → Expr AOps (liftCtx (Pt := Pt) Γ) (liftTy (Pt := Pt) t)
   | _, _, .var v => .var (liftVar v)
   | _, _, .unit => .unit
   | _, _, .bool b => .bool b
@@ -212,21 +191,17 @@ private theorem castExprTy_eval_heq {S₀ : Sig} {O : Ops S₀} {Γ : List (Ty S
   | _, _, .tget m i => .tget (liftE2EExpr m) (liftE2EExpr i)
   | _, _, .tset m i v => .tset (liftE2EExpr m) (liftE2EExpr i) (liftE2EExpr v)
 
-@[simp] theorem liftE2EExpr_cost {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives}
-    {C : Crypto} {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey} :
+@[simp] theorem liftE2EExpr_cost :
     {Γ : List (Ty (e2eSig ℓ))} → {t : Ty (e2eSig ℓ)} →
-    (e : Expr (e2eOps ℓ P C K decT encT) Γ t) →
-    (liftE2EExpr (Pt := Pt) e).cost = e.cost := by
-  intro Γ t e
-  induction e <;> simp_all [liftE2EExpr, Expr.cost]
+    (e : Expr EOps Γ t) → (liftE2EExpr (Pt := Pt) e).cost = e.cost := by
+  intro Γ t e; induction e <;> simp_all [liftE2EExpr, Expr.cost]
 
-@[simp] theorem liftE2EExpr_size {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives}
-    {C : Crypto} {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey} :
+@[simp] theorem liftE2EExpr_size :
     {Γ : List (Ty (e2eSig ℓ))} → {t : Ty (e2eSig ℓ)} →
-    (e : Expr (e2eOps ℓ P C K decT encT) Γ t) →
-    (liftE2EExpr (Pt := Pt) e).size = e.size := by
-  intro Γ t e
-  induction e <;> simp_all [liftE2EExpr, Expr.size, liftE2EOp_opSize]
+    (e : Expr EOps Γ t) → (liftE2EExpr (Pt := Pt) e).size = e.size := by
+  intro Γ t e; induction e <;> simp_all [liftE2EExpr, Expr.size, liftE2EOp_opSize]
+
+end OpAndExprLift
 
 private theorem list_find_map {α β : Type} (g : α → β) (q : β → Bool) (p : α → Bool)
     (hpq : ∀ x, q (g x) = p x) : ∀ xs : List α, (xs.map g).find? q = (xs.find? p).map g
@@ -254,204 +229,203 @@ private theorem list_foldr_map_eq {α β γ δ : Type} (g : α → β) (h : γ �
   | [] => rfl
   | x :: xs => by simp only [List.map_cons, List.foldr_cons, list_foldr_map_eq g h f' f hf z xs, hf x]
 
-private theorem e2eParseOptPreKeyId_eq :
-    ReductionDsl.e2eParseOptPreKeyId = Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eParseOptPreKeyId := by
-  funext xs; cases xs with
-  | nil => rfl
-  | cons b rest =>
-    dsimp only [ReductionDsl.e2eParseOptPreKeyId, Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eParseOptPreKeyId]
-    rw [readProstVarint_eq]
-
-private theorem e2eParseUint32Field_eq :
-    ReductionDsl.e2eParseUint32Field = Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eParseUint32Field := by
-  funext kb xs; cases xs with
-  | nil => rfl
-  | cons k rest =>
-    dsimp only [ReductionDsl.e2eParseUint32Field, Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eParseUint32Field]
-    rw [readProstVarint_eq]
-
-private theorem e2eParseDjbKeyField_eq :
-    ReductionDsl.e2eParseDjbKeyField = Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eParseDjbKeyField := rfl
-
-private theorem e2eParseInnerMsgField_eq :
-    ReductionDsl.e2eParseInnerMsgField = Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eParseInnerMsgField := by
-  funext xs; cases xs with
-  | nil => rfl
-  | cons b rest =>
-    by_cases h : b = 0x22#8
-    · subst h; simp [ReductionDsl.e2eParseInnerMsgField,
-        Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eParseInnerMsgField, readProstVarint_eq]
-    · simp [ReductionDsl.e2eParseInnerMsgField,
-        Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eParseInnerMsgField, h]
-
-private theorem e2eParseKyberCtField_eq :
-    ReductionDsl.e2eParseKyberCtField = Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eParseKyberCtField := rfl
-
-private theorem e2eDecodePreKeyRaw_eq :
-    ReductionDsl.e2eDecodePreKeyRaw = Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eDecodePreKeyRaw := by
-  funext c; rcases c with _ | ⟨t, _ | ⟨v, proto⟩⟩
-  · rfl
-  · rfl
-  · dsimp only [ReductionDsl.e2eDecodePreKeyRaw, Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eDecodePreKeyRaw]
-    rw [e2eParseOptPreKeyId_eq, e2eParseDjbKeyField_eq, e2eParseInnerMsgField_eq,
-        e2eParseUint32Field_eq, e2eParseKyberCtField_eq]
+section OpEquivHelpers
 
 private theorem e2eDecodePreKeyMsg_eq :
-    ReductionDsl.e2eDecodePreKeyMsg = Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eDecodePreKeyMsg := by
+    ReductionDsl.e2eDecodePreKeyMsg =
+      Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eDecodePreKeyMsg := by
+  have hOpt : ReductionDsl.e2eParseOptPreKeyId =
+      Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eParseOptPreKeyId := by
+    funext xs; cases xs with
+    | nil => rfl
+    | cons _ _ =>
+      dsimp only [ReductionDsl.e2eParseOptPreKeyId,
+        Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eParseOptPreKeyId]
+      rw [readProstVarint_eq]
+  have hU32 : ReductionDsl.e2eParseUint32Field =
+      Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eParseUint32Field := by
+    funext _ xs; cases xs with
+    | nil => rfl
+    | cons _ _ =>
+      dsimp only [ReductionDsl.e2eParseUint32Field,
+        Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eParseUint32Field]
+      rw [readProstVarint_eq]
+  have hInner : ReductionDsl.e2eParseInnerMsgField =
+      Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eParseInnerMsgField := by
+    funext xs; cases xs with
+    | nil => rfl
+    | cons b _ =>
+      by_cases h : b = 0x22#8 <;>
+        simp [ReductionDsl.e2eParseInnerMsgField,
+          Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eParseInnerMsgField,
+          readProstVarint_eq, h]
   funext c
-  dsimp only [ReductionDsl.e2eDecodePreKeyMsg, Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eDecodePreKeyMsg]
-  rw [e2eDecodePreKeyRaw_eq]; rfl
-
-private theorem e2eHdrOfPreKeyMsg_eq :
-    ReductionDsl.e2eHdrOfPreKeyMsg = Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eHdrOfPreKeyMsg := rfl
-
-private theorem e2eExpectedPreKeyMsg_eq :
-    ReductionDsl.e2eExpectedPreKeyMsg = Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eExpectedPreKeyMsg := rfl
-
-private theorem e2eWireInnerBytes_eq :
-    ReductionDsl.e2eWireInnerBytes = Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eWireInnerBytes := by
-  funext c
-  dsimp only [ReductionDsl.e2eWireInnerBytes, Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eWireInnerBytes]
-  rw [e2eDecodePreKeyMsg_eq]; rfl
-
-private theorem e2ePartneredInnerBytes_eq :
-    ReductionDsl.e2ePartneredInnerBytes = Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2ePartneredInnerBytes := by
-  funext bobAcc regIdA sessionHdr c
-  dsimp only [ReductionDsl.e2ePartneredInnerBytes, Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2ePartneredInnerBytes]
-  rw [e2eDecodePreKeyMsg_eq, e2eExpectedPreKeyMsg_eq, e2eHdrOfPreKeyMsg_eq]; rfl
-
-private theorem spqrParamsToV_eq {ℓ : ℕ} {Pt : Type} (p : CryptoVerification.LibsignalSpqrV1.ChainParamsPB) :
-    ReductionDsl.spqrParamsToV (ℓ := ℓ) (Pt := Pt) p =
-      Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.spqrParamsToV (ℓ := ℓ) p := rfl
-
-private theorem spqrVnToV_eq {ℓ : ℕ} {Pt : Type} (vn : CryptoVerification.LibsignalSpqrV1.VersionNegotiationPB) :
-    ReductionDsl.spqrVnToV (ℓ := ℓ) (Pt := Pt) vn =
-      Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.spqrVnToV (ℓ := ℓ) vn := rfl
-
-private theorem spqrVnOfV_eq {ℓ : ℕ} {Pt : Type}
-    (v : (Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.spqrVnT (ℓ := ℓ)).denote) :
-    ReductionDsl.spqrVnOfV (ℓ := ℓ) (Pt := Pt) v =
-      Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.spqrVnOfV (ℓ := ℓ) v := rfl
-
-private theorem spqrDirToV_eq {ℓ : ℕ} {Pt : Type} (d : CryptoVerification.LibsignalSpqrV1.EpochDirectionPB) :
-    ReductionDsl.spqrDirToV (ℓ := ℓ) (Pt := Pt) d =
-      Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.spqrDirToV (ℓ := ℓ) d := by
-  dsimp only [ReductionDsl.spqrDirToV, Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.spqrDirToV]
-  rw [splitSpqrPrev_eq]
+  dsimp only [ReductionDsl.e2eDecodePreKeyMsg,
+    Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eDecodePreKeyMsg]
+  rcases c with _ | ⟨_, _ | ⟨_, _⟩⟩
+  · rfl
+  · rfl
+  · dsimp only [ReductionDsl.e2eDecodePreKeyRaw,
+      Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eDecodePreKeyRaw]
+    rw [hOpt, hInner, hU32]; rfl
 
 private theorem spqrChainToV_eq {ℓ : ℕ} {Pt : Type} (c : CryptoVerification.LibsignalSpqrV1.ChainPB) :
     ReductionDsl.spqrChainToV (ℓ := ℓ) (Pt := Pt) c =
       Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.spqrChainToV (ℓ := ℓ) c := by
-  dsimp only [ReductionDsl.spqrChainToV, Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.spqrChainToV]
   have hd : ReductionDsl.spqrDirToV (ℓ := ℓ) (Pt := Pt) =
-      Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.spqrDirToV (ℓ := ℓ) := funext spqrDirToV_eq
+      Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.spqrDirToV (ℓ := ℓ) := by
+    funext d
+    dsimp only [ReductionDsl.spqrDirToV,
+      Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.spqrDirToV]
+    rw [splitSpqrPrev_eq]
   have hp : ReductionDsl.spqrParamsToV (ℓ := ℓ) (Pt := Pt) =
-      Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.spqrParamsToV (ℓ := ℓ) := funext spqrParamsToV_eq
+      Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.spqrParamsToV (ℓ := ℓ) := rfl
+  dsimp only [ReductionDsl.spqrChainToV,
+    Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.spqrChainToV]
   rw [hd, hp]
-
-private theorem spqrChainOfV_eq {ℓ : ℕ} {Pt : Type}
-    (v : (Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.spqrChainT (ℓ := ℓ)).denote) :
-    ReductionDsl.spqrChainOfV (ℓ := ℓ) (Pt := Pt) v =
-      Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.spqrChainOfV (ℓ := ℓ) v := rfl
-
-private theorem e2eRecordExtras_eq :
-    ReductionDsl.e2eRecordExtras = Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eRecordExtras := by
-  funext regIdA regIdB bobRemoteRegId hdr p; cases p <;> rfl
-
-private theorem partyToBool_eq :
-    @ReductionDsl.partyToBool = @Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.partyToBool := by
-  funext p; cases p <;> rfl
-
-private theorem boolToParty_eq :
-    @ReductionDsl.boolToParty = @Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.boolToParty := by
-  funext b; cases b <;> rfl
 
 private theorem heq_app_of_heq_fn {A' A B' B : Type} {f' : A' → B'} {f : A → B}
     (hA : A' = A) (hB : B' = B) (hf : HEq f' f) {x' : A'} {x : A} (hx : HEq x' x) :
-    HEq (f' x') (f x) := by
-  subst hA; subst hB; cases hf; cases hx; rfl
+    HEq (f' x') (f x) := by subst hA; subst hB; cases hf; cases hx; rfl
 
-set_option maxHeartbeats 800000 in
-private theorem liftPureOp_eval_fn_heq {ℓ : ℕ} {Pt : Type} (o : E2EPureOp) :
+private theorem liftPureOp_eval_fn_heq_wire {ℓ : ℕ} {Pt : Type} {o : E2EPureOp}
+    (h : o = .parsePreKeyWire ∨ o = .partneredInnerBytes ∨ o = .wireInnerBytes ∨ o = .wrapPreKeyWire) :
+    HEq (AtomicPureOp.eval ℓ Pt (liftPureOp o))
+        (Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.E2EPureOp.eval ℓ o) := by
+  rcases h with rfl | rfl | rfl | rfl
+  · apply heq_of_eq; funext x
+    dsimp only [liftPureOp, AtomicPureOp.eval,
+      Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.E2EPureOp.eval,
+      ReductionDsl.hdrV, Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.hdrV]
+    rw [e2eDecodePreKeyMsg_eq]; rfl
+  · apply heq_of_eq; funext ⟨_, _, _, _⟩
+    dsimp only [liftPureOp, AtomicPureOp.eval,
+      Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.E2EPureOp.eval,
+      ReductionDsl.hdrOfV, Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.hdrOfV,
+      ReductionDsl.e2ePartneredInnerBytes,
+      Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2ePartneredInnerBytes]
+    rw [e2eDecodePreKeyMsg_eq]; rfl
+  · apply heq_of_eq; funext x
+    dsimp only [liftPureOp, AtomicPureOp.eval,
+      Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.E2EPureOp.eval,
+      ReductionDsl.e2eWireInnerBytes,
+      Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eWireInnerBytes]
+    rw [e2eDecodePreKeyMsg_eq]; rfl
+  · apply heq_of_eq; funext ⟨_, _, _⟩; rfl
+
+private theorem liftPureOp_eval_fn_heq_state {ℓ : ℕ} {Pt : Type} {o : E2EPureOp}
+    (h : o = .spqrStateSplit ∨ o = .spqrStateJoin ∨ o = .checkShortCiphertext ∨
+      o = .splitWhisperWire ∨ o = .ghostStateSplit ∨ o = .ghostStateJoin ∨
+      o = .encodeSessionRecord) :
+    HEq (AtomicPureOp.eval ℓ Pt (liftPureOp o))
+        (Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.E2EPureOp.eval ℓ o) := by
+  rcases h with rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · apply heq_of_eq; funext x
+    dsimp only [liftPureOp, AtomicPureOp.eval,
+      Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.E2EPureOp.eval,
+      ReductionDsl.spqrSplitEval,
+      Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.spqrSplitEval]
+    have hvn : ReductionDsl.spqrVnToV (ℓ := ℓ) (Pt := Pt) =
+        Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.spqrVnToV (ℓ := ℓ) := rfl
+    have hch : ReductionDsl.spqrChainToV (ℓ := ℓ) (Pt := Pt) =
+        Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.spqrChainToV (ℓ := ℓ) :=
+      funext spqrChainToV_eq
+    rw [hvn, hch]
+    cases CryptoVerification.LibsignalSpqrV1.Proto.spqrDecodeState x <;> rfl
+  · apply heq_of_eq; funext ⟨v1?, _, _⟩
+    dsimp only [liftPureOp, AtomicPureOp.eval,
+      Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.E2EPureOp.eval,
+      ReductionDsl.spqrJoinEval,
+      Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.spqrJoinEval]
+    have hvn : ReductionDsl.spqrVnOfV (ℓ := ℓ) (Pt := Pt) =
+        Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.spqrVnOfV (ℓ := ℓ) := rfl
+    have hch : ReductionDsl.spqrChainOfV (ℓ := ℓ) (Pt := Pt) =
+        Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.spqrChainOfV (ℓ := ℓ) := rfl
+    rw [hvn, hch]; cases v1? <;> rfl
+  · apply heq_of_eq; funext ⟨_, inner?⟩
+    dsimp only [liftPureOp, AtomicPureOp.eval,
+      Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.E2EPureOp.eval]
+    cases inner? <;> rfl
+  · apply heq_of_eq; funext x
+    dsimp only [liftPureOp, AtomicPureOp.eval,
+      Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.E2EPureOp.eval]
+    cases x <;> rfl
+  · apply heq_of_eq; funext x
+    have hp : @ReductionDsl.partyToBool =
+        @Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.partyToBool := by
+      funext p; cases p <;> rfl
+    dsimp only [liftPureOp, AtomicPureOp.eval,
+      Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.E2EPureOp.eval,
+      ReductionDsl.ghostSplitEval,
+      Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.ghostSplitEval]
+    rw [hp]
+  · apply heq_of_eq; funext ⟨_, _, _, _, _, _, _, _, _, _, _, _⟩
+    have hb : @ReductionDsl.boolToParty =
+        @Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.boolToParty := by
+      funext b; cases b <;> rfl
+    dsimp only [liftPureOp, AtomicPureOp.eval,
+      Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.E2EPureOp.eval,
+      ReductionDsl.ghostJoinEval,
+      Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.ghostJoinEval]
+    rw [hb]
+  · apply heq_of_eq; funext ⟨⟨_, _, _, _⟩, _⟩
+    have he : ReductionDsl.e2eRecordExtras =
+        Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eRecordExtras := by
+      funext _ _ _ _ p; cases p <;> rfl
+    dsimp only [liftPureOp, AtomicPureOp.eval,
+      Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.E2EPureOp.eval,
+      ReductionDsl.e2eEncodeSessionRecord,
+      Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eEncodeSessionRecord,
+      ReductionDsl.hdrOfV, Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.hdrOfV]
+    rw [he]
+
+private theorem liftPureOp_eval_fn_heq_lo {ℓ : ℕ} {Pt : Type} (o : E2EPureOp) (h : o.ctorIdx < 40) :
+    HEq (AtomicPureOp.eval ℓ Pt (liftPureOp o))
+        (Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.E2EPureOp.eval ℓ o) := by
+  cases o <;> first
+    | (dsimp only [E2EPureOp.ctorIdx] at h; exact absurd h (by decide))
+    | (apply heq_of_eq; dsimp only [liftPureOp, AtomicPureOp.eval,
+        Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.E2EPureOp.eval]; rfl)
+
+private theorem liftPureOp_eval_fn_heq_mid {ℓ : ℕ} {Pt : Type} (o : E2EPureOp)
+    (h1 : 40 ≤ o.ctorIdx) (h2 : o.ctorIdx < 70) :
+    HEq (AtomicPureOp.eval ℓ Pt (liftPureOp o))
+        (Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.E2EPureOp.eval ℓ o) := by
+  cases o <;> first
+    | (dsimp only [E2EPureOp.ctorIdx] at h1; exact absurd h1 (by decide))
+    | (dsimp only [E2EPureOp.ctorIdx] at h2; exact absurd h2 (by decide))
+    | (apply heq_of_eq; dsimp only [liftPureOp, AtomicPureOp.eval,
+        Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.E2EPureOp.eval]; rfl)
+
+private theorem liftPureOp_eval_fn_heq_hi {ℓ : ℕ} {Pt : Type} (o : E2EPureOp) (h : 70 ≤ o.ctorIdx) :
     HEq (AtomicPureOp.eval ℓ Pt (liftPureOp o))
         (Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.E2EPureOp.eval ℓ o) := by
   cases o
-  case parsePreKeyWire =>
-    apply heq_of_eq; funext x
-    dsimp only [liftPureOp, AtomicPureOp.eval, Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.E2EPureOp.eval,
-      ReductionDsl.hdrV, Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.hdrV]
-    rw [e2eDecodePreKeyMsg_eq, e2eHdrOfPreKeyMsg_eq]
-  case partneredInnerBytes =>
-    apply heq_of_eq; funext ⟨bobAcc, regIdA, hdr, c⟩
-    dsimp only [liftPureOp, AtomicPureOp.eval, Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.E2EPureOp.eval,
-      ReductionDsl.hdrOfV, Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.hdrOfV]
-    rw [e2ePartneredInnerBytes_eq]
-  case wireInnerBytes =>
-    apply heq_of_eq; funext x
-    dsimp only [liftPureOp, AtomicPureOp.eval, Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.E2EPureOp.eval]
-    rw [e2eWireInnerBytes_eq]
-  case wrapPreKeyWire =>
-    apply heq_of_eq; funext ⟨regIdA, hdr, inner⟩
-    dsimp only [liftPureOp, AtomicPureOp.eval, Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.E2EPureOp.eval,
-      ReductionDsl.hdrOfV, Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.hdrOfV]
-    rw [e2eExpectedPreKeyMsg_eq]
-  case spqrStateSplit =>
-    apply heq_of_eq; funext x
-    dsimp only [liftPureOp, AtomicPureOp.eval, Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.E2EPureOp.eval,
-      ReductionDsl.spqrSplitEval, Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.spqrSplitEval]
-    have hvn : ReductionDsl.spqrVnToV (ℓ := ℓ) (Pt := Pt) =
-        Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.spqrVnToV (ℓ := ℓ) := funext spqrVnToV_eq
-    have hch : ReductionDsl.spqrChainToV (ℓ := ℓ) (Pt := Pt) =
-        Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.spqrChainToV (ℓ := ℓ) := funext spqrChainToV_eq
-    rw [hvn, hch]
-    cases CryptoVerification.LibsignalSpqrV1.Proto.spqrDecodeState x <;> rfl
-  case spqrStateJoin =>
-    apply heq_of_eq; funext ⟨v1?, vn?, ch?⟩
-    dsimp only [liftPureOp, AtomicPureOp.eval, Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.E2EPureOp.eval,
-      ReductionDsl.spqrJoinEval, Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.spqrJoinEval]
-    have hvn : ReductionDsl.spqrVnOfV (ℓ := ℓ) (Pt := Pt) =
-        Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.spqrVnOfV (ℓ := ℓ) := funext spqrVnOfV_eq
-    have hch : ReductionDsl.spqrChainOfV (ℓ := ℓ) (Pt := Pt) =
-        Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.spqrChainOfV (ℓ := ℓ) := funext spqrChainOfV_eq
-    rw [hvn, hch]
-    cases v1? <;> rfl
-  case checkShortCiphertext =>
-    apply heq_of_eq; funext ⟨c, inner?⟩
-    dsimp only [liftPureOp, AtomicPureOp.eval, Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.E2EPureOp.eval]
-    cases inner? <;> rfl
-  case splitWhisperWire =>
-    apply heq_of_eq; funext x
-    dsimp only [liftPureOp, AtomicPureOp.eval, Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.E2EPureOp.eval]
-    cases x <;> rfl
-  case ghostStateSplit =>
-    apply heq_of_eq; funext x
-    dsimp only [liftPureOp, AtomicPureOp.eval, Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.E2EPureOp.eval,
-      ReductionDsl.ghostSplitEval, Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.ghostSplitEval]
-    rw [partyToBool_eq]
-  case ghostStateJoin =>
-    apply heq_of_eq; funext ⟨isB, ver, locId, remId?, rk, prevCtr, pend, ep, cEps, sc?, rcs, pqSt⟩
-    dsimp only [liftPureOp, AtomicPureOp.eval, Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.E2EPureOp.eval,
-      ReductionDsl.ghostJoinEval, Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.ghostJoinEval]
-    rw [boolToParty_eq]
-  case encodeSessionRecord =>
-    apply heq_of_eq; funext ⟨⟨regIdA, regIdB, bobRemoteRegId, hdrV0⟩, g⟩
-    dsimp only [liftPureOp, AtomicPureOp.eval, Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.E2EPureOp.eval,
-      ReductionDsl.e2eEncodeSessionRecord, Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eEncodeSessionRecord,
-      ReductionDsl.hdrOfV, Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.hdrOfV]
-    rw [e2eRecordExtras_eq]
-  all_goals
-    apply heq_of_eq
-    dsimp only [liftPureOp, AtomicPureOp.eval,
-      Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.E2EPureOp.eval]
-    rfl
+  case parsePreKeyWire => exact liftPureOp_eval_fn_heq_wire (Or.inl rfl)
+  case partneredInnerBytes => exact liftPureOp_eval_fn_heq_wire (Or.inr (Or.inl rfl))
+  case wireInnerBytes => exact liftPureOp_eval_fn_heq_wire (Or.inr (Or.inr (Or.inl rfl)))
+  case wrapPreKeyWire => exact liftPureOp_eval_fn_heq_wire (Or.inr (Or.inr (Or.inr rfl)))
+  case spqrStateSplit => exact liftPureOp_eval_fn_heq_state (Or.inl rfl)
+  case spqrStateJoin => exact liftPureOp_eval_fn_heq_state (Or.inr (Or.inl rfl))
+  case checkShortCiphertext => exact liftPureOp_eval_fn_heq_state (Or.inr (Or.inr (Or.inl rfl)))
+  case splitWhisperWire => exact liftPureOp_eval_fn_heq_state (Or.inr (Or.inr (Or.inr (Or.inl rfl))))
+  case ghostStateSplit => exact liftPureOp_eval_fn_heq_state (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl rfl)))))
+  case ghostStateJoin => exact liftPureOp_eval_fn_heq_state (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl rfl))))))
+  case encodeSessionRecord => exact liftPureOp_eval_fn_heq_state (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr rfl))))))
+  all_goals first
+    | (dsimp only [E2EPureOp.ctorIdx] at h; exact absurd h (by decide))
+    | (apply heq_of_eq; dsimp only [liftPureOp, AtomicPureOp.eval,
+        Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.E2EPureOp.eval]; rfl)
 
-private theorem liftCurveCheckOp_eval_fn_heq {ℓ : ℕ} {Pt : Type}
-    {decT : PublicKey → Option Pt} {encT : Pt → PublicKey} (cc : E2ECurveCheckOp) :
-    HEq ((ReductionDsl.atomicCurveCheckOps ℓ decT encT).eval (liftCurveCheckOp cc))
-        ((Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eCurveCheckOps ℓ decT encT).eval cc) := by
-  cases cc <;> rfl
+private theorem liftPureOp_eval_fn_heq {ℓ : ℕ} {Pt : Type} (o : E2EPureOp) :
+    HEq (AtomicPureOp.eval ℓ Pt (liftPureOp o))
+        (Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.E2EPureOp.eval ℓ o) := by
+  by_cases h1 : o.ctorIdx < 40
+  · exact liftPureOp_eval_fn_heq_lo o h1
+  · by_cases h2 : o.ctorIdx < 70
+    · exact liftPureOp_eval_fn_heq_mid o (Nat.le_of_not_lt h1) h2
+    · exact liftPureOp_eval_fn_heq_hi o (Nat.le_of_not_lt h2)
 
-set_option maxHeartbeats 400000 in
 private theorem liftCryptoOp_eval_fn_heq {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives}
     {C : Crypto} {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
     (c : E2ECryptoOp) :
@@ -465,14 +439,14 @@ private theorem liftCryptoOp_eval_fn_heq {ℓ : ℕ} {Pt : Type} {P : SignalPqxd
       Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.E2ECryptoOp.eval,
       ReductionDsl.spqrChainFromVnEval,
       Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.spqrChainFromVnEval]
-    rw [spqrVnOfV_eq]
+    have hvn : ReductionDsl.spqrVnOfV (ℓ := ℓ) (Pt := Pt) vn =
+        Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.spqrVnOfV (ℓ := ℓ) vn := rfl
+    rw [hvn]
     cases CryptoVerification.LibsignalSpqrV1.chainFromVersionNegotiation
       (CryptoVerification.LibsignalSpqrV1.spqrHkdfWith C.F)
       (Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.spqrVnOfV (ℓ := ℓ) vn) with
     | error _ => rfl
-    | ok c0 =>
-      dsimp only
-      exact congrArg some (spqrChainToV_eq c0.intoPb)
+    | ok c0 => exact congrArg some (spqrChainToV_eq c0.intoPb)
   case spqrChainAddEpoch =>
     dsimp only [atomicE2EOps, Ops.sum, liftE2EOp, ReductionDsl.atomicSpqrKemOps]
     apply heq_of_eq; funext ⟨ch, ep, sec⟩
@@ -480,39 +454,36 @@ private theorem liftCryptoOp_eval_fn_heq {ℓ : ℕ} {Pt : Type} {P : SignalPqxd
       Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.E2ECryptoOp.eval,
       ReductionDsl.spqrChainAddEpochEval,
       Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.spqrChainAddEpochEval]
-    rw [spqrChainOfV_eq]
+    have hch : ReductionDsl.spqrChainOfV (ℓ := ℓ) (Pt := Pt) ch =
+        Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.spqrChainOfV (ℓ := ℓ) ch := rfl
+    rw [hch]
     cases CryptoVerification.LibsignalSpqrV1.Chain.fromPb
       (Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.spqrChainOfV (ℓ := ℓ) ch) with
     | error _ => rfl
     | ok c0 =>
       dsimp only
-      cases c0.addEpoch
-          (CryptoVerification.LibsignalSpqrV1.spqrHkdfWith C.F)
+      cases c0.addEpoch (CryptoVerification.LibsignalSpqrV1.spqrHkdfWith C.F)
           ⟨ep, CryptoGames.HMAC.keyToBytes32 sec⟩ with
       | error _ => rfl
-      | ok c1 =>
-        dsimp only
-        exact congrArg (Prod.mk false) (congrArg some (spqrChainToV_eq c1.intoPb))
-  all_goals rfl
+      | ok c1 => exact congrArg (Prod.mk false) (congrArg some (spqrChainToV_eq c1.intoPb))
+  all_goals exact HEq.rfl
 
 private theorem liftE2EOp_eval_heq {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives}
     {C : Crypto} {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
     (o : (e2eOps ℓ P C K decT encT).Op)
     (x' : ((atomicE2EOps ℓ P C K decT encT).dom (liftE2EOp (Pt := Pt) o)).denote)
-    (x : ((e2eOps ℓ P C K decT encT).dom o).denote)
-    (hx : HEq x' x) :
+    (x : ((e2eOps ℓ P C K decT encT).dom o).denote) (hx : HEq x' x) :
     HEq ((atomicE2EOps ℓ P C K decT encT).eval (liftE2EOp (Pt := Pt) o) x')
         ((e2eOps ℓ P C K decT encT).eval o x) := by
-  refine heq_app_of_heq_fn
-    (by rw [liftE2EOp_dom, liftTy_denote_eq])
-    (by rw [liftE2EOp_cod, liftTy_denote_eq])
-    ?_ hx
+  refine heq_app_of_heq_fn (by rw [liftE2EOp_dom, liftTy_denote_eq])
+    (by rw [liftE2EOp_cod, liftTy_denote_eq]) ?_ hx
   rcases o with o | cc | c
   · exact liftPureOp_eval_fn_heq o
-  · exact liftCurveCheckOp_eval_fn_heq cc
+  · cases cc <;> rfl
   · exact liftCryptoOp_eval_fn_heq c
 
-set_option maxHeartbeats 400000 in
+end OpEquivHelpers
+
 theorem liftE2EExpr_eval {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives}
     {C : Crypto} {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey} :
     {Γ : List (Ty (e2eSig ℓ))} → {t : Ty (e2eSig ℓ)} →
@@ -522,49 +493,26 @@ theorem liftE2EExpr_eval {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives}
   induction e with
   | var v => intro ρ; exact liftEnv_get ρ v
   | unit | bool _ | nat _ | none | nil => intro _; rfl
-  | add a b iha ihb => intro ρ; simp only [liftE2EExpr, Expr.eval, iha ρ, ihb ρ]; rfl
-  | sub a b iha ihb => intro ρ; simp only [liftE2EExpr, Expr.eval, iha ρ, ihb ρ]; rfl
-  | mulK _ a iha => intro ρ; simp only [liftE2EExpr, Expr.eval, iha ρ]; rfl
-  | divK _ a iha => intro ρ; simp only [liftE2EExpr, Expr.eval, iha ρ]; rfl
-  | modK _ a iha => intro ρ; simp only [liftE2EExpr, Expr.eval, iha ρ]; rfl
-  | lt a b iha ihb => intro ρ; simp only [liftE2EExpr, Expr.eval, iha ρ, ihb ρ]; rfl
-  | eqN a b iha ihb => intro ρ; simp only [liftE2EExpr, Expr.eval, iha ρ, ihb ρ]; rfl
-  | not a iha => intro ρ; simp only [liftE2EExpr, Expr.eval, iha ρ]; rfl
-  | and a b iha ihb => intro ρ; simp only [liftE2EExpr, Expr.eval, iha ρ, ihb ρ]; rfl
-  | ite c a b ihc iha ihb =>
-    intro ρ
-    simp only [liftE2EExpr, Expr.eval, ihc ρ]
-    cases c.eval ρ
-    · exact ihb ρ
-    · exact iha ρ
-  | pair a b iha ihb => intro ρ; simp only [liftE2EExpr, Expr.eval, iha ρ, ihb ρ]; rfl
-  | fst a iha =>
+  | mulK _ _ ih | divK _ _ ih | modK _ _ ih | not _ ih | inl _ ih | inr _ ih | some _ ih
+  | tconst _ ih =>
+    intro ρ; simp only [liftE2EExpr, Expr.eval, ih ρ]; rfl
+  | add _ _ ih1 ih2 | sub _ _ ih1 ih2 | lt _ _ ih1 ih2 | eqN _ _ ih1 ih2 | and _ _ ih1 ih2
+  | pair _ _ ih1 ih2 | cons _ _ ih1 ih2 | tget _ _ ih1 ih2 =>
+    intro ρ; simp only [liftE2EExpr, Expr.eval, ih1 ρ, ih2 ρ]; rfl
+  | fst a iha | snd a iha =>
     intro ρ; simp only [liftE2EExpr, Expr.eval, iha ρ]; rcases a.eval ρ with ⟨_, _⟩; rfl
-  | snd a iha =>
-    intro ρ; simp only [liftE2EExpr, Expr.eval, iha ρ]; rcases a.eval ρ with ⟨_, _⟩; rfl
-  | inl a iha => intro ρ; simp only [liftE2EExpr, Expr.eval, iha ρ]; rfl
-  | inr a iha => intro ρ; simp only [liftE2EExpr, Expr.eval, iha ρ]; rfl
-  | some a iha => intro ρ; simp only [liftE2EExpr, Expr.eval, iha ρ]; rfl
-  | caseOpt e n s ihe ihn ihs =>
-    intro ρ
-    simp only [liftE2EExpr, Expr.eval, ihe ρ]
-    rcases e.eval ρ with _ | x
-    · exact ihn ρ
-    · exact ihs (.cons x ρ)
-  | caseSum e l r ihe ihl ihr =>
-    intro ρ
-    simp only [liftE2EExpr, Expr.eval, ihe ρ]
-    rcases e.eval ρ with x | y
-    · exact ihl (.cons x ρ)
-    · exact ihr (.cons y ρ)
-  | letE e b ihe ihb =>
-    intro ρ
-    simp only [liftE2EExpr, Expr.eval, ihe ρ]
-    exact ihb (.cons (e.eval ρ) ρ)
+  | ite c _ _ ihc iha ihb =>
+    intro ρ; simp only [liftE2EExpr, Expr.eval, ihc ρ]; cases c.eval ρ <;> [exact ihb ρ; exact iha ρ]
+  | caseOpt e _ _ ihe ihn ihs =>
+    intro ρ; simp only [liftE2EExpr, Expr.eval, ihe ρ]
+    rcases e.eval ρ with _ | x <;> [exact ihn ρ; exact ihs (.cons x ρ)]
+  | caseSum e _ _ ihe ihl ihr =>
+    intro ρ; simp only [liftE2EExpr, Expr.eval, ihe ρ]
+    rcases e.eval ρ with x | y <;> [exact ihl (.cons x ρ); exact ihr (.cons y ρ)]
+  | letE e _ ihe ihb =>
+    intro ρ; simp only [liftE2EExpr, Expr.eval, ihe ρ]; exact ihb (.cons (e.eval ρ) ρ)
   | op o a iha =>
-    intro ρ
-    dsimp only [liftE2EExpr]
-    apply eq_of_heq
+    intro ρ; dsimp only [liftE2EExpr]; apply eq_of_heq
     have h1 := castExprTy_eval_heq (liftE2EOp_cod (Pt := Pt) o)
       (.op (liftE2EOp (Pt := Pt) o)
         (castExprTy (liftE2EOp_dom (Pt := Pt) o).symm (liftE2EExpr (Pt := Pt) a)))
@@ -572,47 +520,31 @@ theorem liftE2EExpr_eval {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives}
     have hdom := (castExprTy_eval_heq (liftE2EOp_dom (Pt := Pt) o).symm
       (liftE2EExpr (Pt := Pt) a) (liftEnv (Pt := Pt) ρ)).trans
       ((heq_of_eq (iha ρ)).trans (liftVal_heq (Pt := Pt) (a.eval ρ)))
-    have h2 := liftE2EOp_eval_heq (Pt := Pt) o _ (a.eval ρ) hdom
-    exact (h1.trans h2).trans (liftVal_heq (Pt := Pt) ((e2eOps ℓ P C K decT encT).eval o (a.eval ρ))).symm
-  | cons x l ihx ihl => intro ρ; simp only [liftE2EExpr, Expr.eval, ihx ρ, ihl ρ]; rfl
-  | len l ihl => intro ρ; simp only [liftE2EExpr, Expr.eval, ihl ρ, liftVal, List.length_map]
-  | take n l ihn ihl =>
+    exact (h1.trans (liftE2EOp_eval_heq (Pt := Pt) o _ (a.eval ρ) hdom)).trans
+      (liftVal_heq (Pt := Pt) ((e2eOps ℓ P C K decT encT).eval o (a.eval ρ))).symm
+  | len _ ihl => intro ρ; simp only [liftE2EExpr, Expr.eval, ihl ρ, liftVal, List.length_map]
+  | take _ _ ihn ihl =>
     intro ρ; simp only [liftE2EExpr, Expr.eval, ihn ρ, ihl ρ, liftVal, List.map_take]
-  | appendL Kb a b iha ihb =>
-    intro ρ
-    simp only [liftE2EExpr, Expr.eval, iha ρ, ihb ρ, liftVal, ← List.map_append, List.map_take]
+  | appendL _ _ _ iha ihb =>
+    intro ρ; simp only [liftE2EExpr, Expr.eval, iha ρ, ihb ρ, liftVal, ← List.map_append, List.map_take]
   | findB Kb l p ihl ihp =>
-    intro ρ
-    simp only [liftE2EExpr, Expr.eval, ihl ρ, liftVal, ← List.map_take]
-    exact list_find_map liftVal (fun y => (liftE2EExpr p).eval (.cons y (liftEnv ρ)))
-      (fun x => p.eval (.cons x ρ)) (fun x => ihp (.cons x ρ)) ((l.eval ρ).take Kb)
+    intro ρ; simp only [liftE2EExpr, Expr.eval, ihl ρ, liftVal, ← List.map_take]
+    exact list_find_map liftVal _ (fun x => p.eval (.cons x ρ)) (fun x => ihp (.cons x ρ)) ((l.eval ρ).take Kb)
   | anyB Kb l p ihl ihp =>
-    intro ρ
-    simp only [liftE2EExpr, Expr.eval, ihl ρ, liftVal, ← List.map_take]
-    exact list_any_map_eq liftVal (fun y => (liftE2EExpr p).eval (.cons y (liftEnv ρ)))
-      (fun x => p.eval (.cons x ρ)) (fun x => ihp (.cons x ρ)) ((l.eval ρ).take Kb)
+    intro ρ; simp only [liftE2EExpr, Expr.eval, ihl ρ, liftVal, ← List.map_take]
+    exact list_any_map_eq liftVal _ (fun x => p.eval (.cons x ρ)) (fun x => ihp (.cons x ρ)) ((l.eval ρ).take Kb)
   | mapB Kb l f ihl ihf =>
-    intro ρ
-    simp only [liftE2EExpr, Expr.eval, ihl ρ, liftVal, ← List.map_take]
-    exact list_map_map_eq liftVal liftVal (fun y => (liftE2EExpr f).eval (.cons y (liftEnv ρ)))
-      (fun x => f.eval (.cons x ρ)) (fun x => ihf (.cons x ρ)) ((l.eval ρ).take Kb)
+    intro ρ; simp only [liftE2EExpr, Expr.eval, ihl ρ, liftVal, ← List.map_take]
+    exact list_map_map_eq liftVal liftVal _ (fun x => f.eval (.cons x ρ)) (fun x => ihf (.cons x ρ)) ((l.eval ρ).take Kb)
   | foldrB Kb l z f ihl ihz ihf =>
-    intro ρ
-    simp only [liftE2EExpr, Expr.eval, ihl ρ, ihz ρ]
+    intro ρ; simp only [liftE2EExpr, Expr.eval, ihl ρ, ihz ρ]
     change (((l.eval ρ).map liftVal).take Kb).foldr _ (liftVal (z.eval ρ)) = _
     rw [← List.map_take]
-    exact list_foldr_map_eq liftVal liftVal
-      (fun y acc => (liftE2EExpr f).eval (.cons y (.cons acc (liftEnv ρ))))
-      (fun x acc => f.eval (.cons x (.cons acc ρ)))
-      (fun x acc => ihf (.cons x (.cons acc ρ)))
-      (z.eval ρ) ((l.eval ρ).take Kb)
-  | tconst a iha => intro ρ; simp only [liftE2EExpr, Expr.eval, iha ρ]; rfl
-  | tget m i ihm ihi => intro ρ; simp only [liftE2EExpr, Expr.eval, ihm ρ, ihi ρ]; rfl
-  | tset m i a ihm ihi iha =>
-    intro ρ
-    simp only [liftE2EExpr, Expr.eval, ihm ρ, ihi ρ, iha ρ]
-    funext j
-    by_cases hj : j = i.eval ρ <;> simp [hj, liftVal]
+    exact list_foldr_map_eq liftVal liftVal _ (fun x acc => f.eval (.cons x (.cons acc ρ)))
+      (fun x acc => ihf (.cons x (.cons acc ρ))) (z.eval ρ) ((l.eval ρ).take Kb)
+  | tset _ i _ ihm ihi iha =>
+    intro ρ; simp only [liftE2EExpr, Expr.eval, ihm ρ, ihi ρ, iha ρ]
+    funext j; by_cases hj : j = i.eval ρ <;> simp [hj, liftVal]
 
 @[expose] def emptyTargetE2EIface (ℓ : ℕ) : Iface (e2eSig ℓ) unifSpec where
   fwdU n := query (spec := unifSpec) n
@@ -625,162 +557,27 @@ theorem liftE2EExpr_eval {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives}
   qCost := Empty.elim
   smp := e2eSamplers ℓ
 
-@[expose] def stepACoinSamplers (ℓ : ℕ) (P : SignalPqxdh.Primitives) (C : Crypto) (K : MlKem)
-    {Pt : Type} (decT : PublicKey → Option Pt) (encT : Pt → PublicKey) :
-    E2ECoinSamplers ℓ P C K decT encT (stepAIface ℓ (emptyTargetE2EIface ℓ)) :=
-  e2eStepACoinSamplers ℓ P C K decT encT (emptyTargetE2EIface ℓ)
-
-@[expose] def liftSampleComp {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives}
-    {C : Crypto} {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
-    {ι : Type} {T : OracleSpec ι} :
-    (I : Iface (atomicSig ℓ Pt) T) →
-    (hsmp : I.smp = atomicBaseSamplers ℓ Pt) →
-    {Γ : List (Ty (atomicSig ℓ Pt))} →
-    (s : UniformSamplerTag E2EUnifBase) →
-    Expr (atomicE2EOps ℓ P C K decT encT) Γ .unit →
-    Comp (atomicE2EOps ℓ P C K decT encT) I Γ
-      (liftTy (Pt := Pt) ((e2eSamplers ℓ).sTy s))
-  | ⟨fwdU, uCost, Tag, dom, cod, enc, dec, qCost, _⟩, rfl, _, .bool, a =>
-    .sample (I := ⟨fwdU, uCost, Tag, dom, cod, enc, dec, qCost, atomicBaseSamplers ℓ Pt⟩) .bool a
-  | ⟨fwdU, uCost, Tag, dom, cod, enc, dec, qCost, _⟩, rfl, _, .index N, a =>
-    .sample (I := ⟨fwdU, uCost, Tag, dom, cod, enc, dec, qCost, atomicBaseSamplers ℓ Pt⟩) (.index N) a
-  | ⟨fwdU, uCost, Tag, dom, cod, enc, dec, qCost, _⟩, rfl, _, .base .bv256, a =>
-    .sample (I := ⟨fwdU, uCost, Tag, dom, cod, enc, dec, qCost, atomicBaseSamplers ℓ Pt⟩)
-      (.base .bv256) a
-  | ⟨fwdU, uCost, Tag, dom, cod, enc, dec, qCost, _⟩, rfl, _, .base .bv512, a =>
-    .sample (I := ⟨fwdU, uCost, Tag, dom, cod, enc, dec, qCost, atomicBaseSamplers ℓ Pt⟩)
-      (.base .bv512) a
-
-private theorem liftSampleComp_queries_zero {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives}
-    {C : Crypto} {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
-    {ι : Type} {T : OracleSpec ι} (I : Iface (atomicSig ℓ Pt) T)
-    (hsmp : I.smp = atomicBaseSamplers ℓ Pt) {Γ : List (Ty (atomicSig ℓ Pt))}
-    (s : UniformSamplerTag E2EUnifBase)
-    (a : Expr (atomicE2EOps ℓ P C K decT encT) Γ .unit) (w : I.Tag → ℕ) :
-    (liftSampleComp I hsmp s a).queries w (fun _ => 0) = 0 := by
-  rcases I with ⟨fwdU, uCost, Tag, dom, cod, enc, dec, qCost, smp⟩
-  dsimp only at hsmp; subst hsmp
-  rcases s with _ | N | (_ | _) <;> rfl
-
-private theorem liftSampleComp_cost {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives}
-    {C : Crypto} {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
-    {ι : Type} {T : OracleSpec ι} (I : Iface (atomicSig ℓ Pt) T)
-    (hsmp : I.smp = atomicBaseSamplers ℓ Pt) {Γ : List (Ty (atomicSig ℓ Pt))}
-    (s : UniformSamplerTag E2EUnifBase)
-    (a : Expr (atomicE2EOps ℓ P C K decT encT) Γ .unit) :
-    (liftSampleComp I hsmp s a).cost = a.cost + (e2eSamplers ℓ).sCost s := by
-  rcases I with ⟨fwdU, uCost, Tag, dom, cod, enc, dec, qCost, smp⟩
-  dsimp only at hsmp; subst hsmp
-  rcases s with _ | N | (_ | _) <;> rfl
-
-private theorem liftSampleComp_size {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives}
-    {C : Crypto} {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
-    {ι : Type} {T : OracleSpec ι} (I : Iface (atomicSig ℓ Pt) T)
-    (hsmp : I.smp = atomicBaseSamplers ℓ Pt) {Γ : List (Ty (atomicSig ℓ Pt))}
-    (s : UniformSamplerTag E2EUnifBase)
-    (a : Expr (atomicE2EOps ℓ P C K decT encT) Γ .unit) :
-    (liftSampleComp I hsmp s a).size = a.size + 1 := by
-  rcases I with ⟨fwdU, uCost, Tag, dom, cod, enc, dec, qCost, smp⟩
-  dsimp only at hsmp; subst hsmp
-  rcases s with _ | N | (_ | _) <;> rfl
-
-/-- Lift a coin-only `e2eOps` computation into any `atomicSig ℓ Pt` interface with `atomicBaseSamplers`. -/
-@[expose] def liftE2ECoinComp {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives}
-    {C : Crypto} {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
-    {ι : Type} {T : OracleSpec ι} (I : Iface (atomicSig ℓ Pt) T)
-    (hsmp : I.smp = atomicBaseSamplers ℓ Pt) :
-    {Γ : List (Ty (e2eSig ℓ))} → {t : Ty (e2eSig ℓ)} →
-    Comp (e2eOps ℓ P C K decT encT) (stepAIface ℓ (emptyTargetE2EIface ℓ)) Γ t →
-    Comp (atomicE2EOps ℓ P C K decT encT) I (liftCtx (Pt := Pt) Γ) (liftTy (Pt := Pt) t)
-  | _, _, .ret e => .ret (liftE2EExpr e)
-  | _, _, .bind c k => .bind (liftE2ECoinComp I hsmp c) (liftE2ECoinComp I hsmp k)
-  | _, _, .ite b t f => .ite (liftE2EExpr b) (liftE2ECoinComp I hsmp t) (liftE2ECoinComp I hsmp f)
-  | _, _, .caseOpt e n s =>
-    .caseOpt (liftE2EExpr e) (liftE2ECoinComp I hsmp n) (liftE2ECoinComp I hsmp s)
-  | _, _, .caseSum e l r =>
-    .caseSum (liftE2EExpr e) (liftE2ECoinComp I hsmp l) (liftE2ECoinComp I hsmp r)
-  | _, _, .query q _ => Empty.elim q
-  | _, _, .sample s a => liftSampleComp I hsmp s (liftE2EExpr a)
-  | _, _, .iter K init step =>
-    .iter K (liftE2EExpr init) (liftE2ECoinComp I hsmp step)
-  | _, _, .findM K xs p => .findM K (liftE2EExpr xs) (liftE2ECoinComp I hsmp p)
-  | _, _, .anyM K xs p => .anyM K (liftE2EExpr xs) (liftE2ECoinComp I hsmp p)
-  | _, _, .mapM K xs f => .mapM K (liftE2EExpr xs) (liftE2ECoinComp I hsmp f)
-  | _, _, .consumeFirstM K xs p mk =>
-    .consumeFirstM K (liftE2EExpr xs) (liftE2ECoinComp I hsmp p) (liftE2EExpr mk)
-  | _, _, .foldM K xs init step =>
-    .foldM K (liftE2EExpr xs) (liftE2EExpr init) (liftE2ECoinComp I hsmp step)
-
-@[simp] theorem liftE2ECoinComp_queries_zero {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives}
-    {C : Crypto} {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
-    {ι : Type} {T : OracleSpec ι} (I : Iface (atomicSig ℓ Pt) T)
-    (hsmp : I.smp = atomicBaseSamplers ℓ Pt) (w : I.Tag → ℕ) :
-    {Γ : List (Ty (e2eSig ℓ))} → {t : Ty (e2eSig ℓ)} →
-    (c : Comp (e2eOps ℓ P C K decT encT) (stepAIface ℓ (emptyTargetE2EIface ℓ)) Γ t) →
-    (liftE2ECoinComp (Pt := Pt) I hsmp c).queries w (fun _ => 0) = 0 := by
-  intro Γ t c
-  induction c with
-  | ret _ => rfl
-  | bind _ _ ih1 ih2 | ite _ _ _ ih1 ih2 | caseOpt _ _ _ ih1 ih2 | caseSum _ _ _ ih1 ih2 =>
-    simp [liftE2ECoinComp, Comp.queries, ih1, ih2]
-  | query q _ => exact Empty.elim q
-  | sample s a => exact liftSampleComp_queries_zero I hsmp s (liftE2EExpr a) w
-  | iter _ _ _ ih | findM _ _ _ ih | anyM _ _ _ ih | mapM _ _ _ ih
-  | consumeFirstM _ _ _ _ ih | foldM _ _ _ _ ih =>
-    simp [liftE2ECoinComp, Comp.queries, ih]
-
-@[simp] theorem liftE2ECoinComp_cost {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives}
-    {C : Crypto} {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
-    {ι : Type} {T : OracleSpec ι} (I : Iface (atomicSig ℓ Pt) T)
-    (hsmp : I.smp = atomicBaseSamplers ℓ Pt) :
-    {Γ : List (Ty (e2eSig ℓ))} → {t : Ty (e2eSig ℓ)} →
-    (c : Comp (e2eOps ℓ P C K decT encT) (stepAIface ℓ (emptyTargetE2EIface ℓ)) Γ t) →
-    (liftE2ECoinComp (Pt := Pt) I hsmp c).cost = c.cost := by
-  intro Γ t c
-  induction c with
-  | query q _ => exact Empty.elim q
-  | sample s a =>
-    dsimp only [liftE2ECoinComp, Comp.cost, stepAIface]
-    rw [liftSampleComp_cost I hsmp s (liftE2EExpr a), liftE2EExpr_cost]
-  | _ => simp_all [liftE2ECoinComp, Comp.cost]
-
-@[simp] theorem liftE2ECoinComp_size {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives}
-    {C : Crypto} {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
-    {ι : Type} {T : OracleSpec ι} (I : Iface (atomicSig ℓ Pt) T)
-    (hsmp : I.smp = atomicBaseSamplers ℓ Pt) :
-    {Γ : List (Ty (e2eSig ℓ))} → {t : Ty (e2eSig ℓ)} →
-    (c : Comp (e2eOps ℓ P C K decT encT) (stepAIface ℓ (emptyTargetE2EIface ℓ)) Γ t) →
-    (liftE2ECoinComp (Pt := Pt) I hsmp c).size = c.size := by
-  intro Γ t c
-  induction c with
-  | query q _ => exact Empty.elim q
-  | sample s a =>
-    dsimp only [liftE2ECoinComp, Comp.size]
-    rw [liftSampleComp_size I hsmp s (liftE2EExpr a), liftE2EExpr_size]
-  | _ => simp_all [liftE2ECoinComp, Comp.size]
-
 private theorem stepAIface_emptyTarget_liftP_eq {ℓ : ℕ} {α : Type} (p : ProbComp α) :
-    (stepAIface ℓ (emptyTargetE2EIface ℓ)).liftP p = p := by
-  unfold Iface.liftP stepAIface emptyTargetE2EIface
-  exact simulateQ_id' p
+    (stepAIface ℓ (emptyTargetE2EIface ℓ)).liftP p = p :=
+  simulateQ_id' p
 
-private theorem iterM_liftP_eq {S₀ : Sig} {ι : Type} {T : OracleSpec ι} (I : Iface S₀ T)
-    {α β : Type} (g : α → β) (f' : β → OracleComp T β) (f : α → ProbComp α)
-    (hf : ∀ a, f' (g a) = I.liftP (g <$> f a)) :
+section CoinCompLiftHelpers
+
+variable {S₀ : Sig} {ι : Type} {T : OracleSpec ι} (I : Iface S₀ T)
+
+private theorem iterM_liftP_eq {α β : Type} (g : α → β) (f' : β → OracleComp T β)
+    (f : α → ProbComp α) (hf : ∀ a, f' (g a) = I.liftP (g <$> f a)) :
     ∀ (n : ℕ) (a : α), iterM f' n (g a) = I.liftP (g <$> iterM f n a)
-  | 0, a => by unfold iterM Iface.liftP; simp
+  | 0, _ => by unfold iterM Iface.liftP; simp
   | n + 1, a => by
     simp only [iterM, hf a, Iface.liftP, map_eq_bind_pure_comp, Function.comp_def,
       simulateQ_bind, simulateQ_pure, bind_assoc, pure_bind]
     refine bind_congr fun a' => ?_
-    have ih := iterM_liftP_eq I g f' f hf n a'
-    simp only [Iface.liftP, map_eq_bind_pure_comp, Function.comp_def,
-      simulateQ_bind, simulateQ_pure] at ih
-    exact ih
+    simpa only [Iface.liftP, map_eq_bind_pure_comp, Function.comp_def,
+      simulateQ_bind, simulateQ_pure] using iterM_liftP_eq g f' f hf n a'
 
-private theorem findML_liftP_eq {S₀ : Sig} {ι : Type} {T : OracleSpec ι} (I : Iface S₀ T)
-    {α β : Type} (g : α → β) (q : β → OracleComp T Bool) (p : α → ProbComp Bool)
-    (hpq : ∀ x, q (g x) = I.liftP (p x)) :
+private theorem findML_liftP_eq {α β : Type} (g : α → β) (q : β → OracleComp T Bool)
+    (p : α → ProbComp Bool) (hpq : ∀ x, q (g x) = I.liftP (p x)) :
     ∀ xs : List α, findML q (xs.map g) = I.liftP (Option.map g <$> findML p xs)
   | [] => by unfold findML Iface.liftP; simp
   | x :: xs => by
@@ -788,42 +585,36 @@ private theorem findML_liftP_eq {S₀ : Sig} {ι : Type} {T : OracleSpec ι} (I 
       Function.comp_def, simulateQ_bind, bind_assoc]
     refine bind_congr fun b => ?_
     cases b
-    · have ih := findML_liftP_eq I g q p hpq xs
-      simp only [Iface.liftP, map_eq_bind_pure_comp, Function.comp_def] at ih
-      simpa using ih
+    · have ih := findML_liftP_eq g q p hpq xs
+      simp only [Iface.liftP, map_eq_bind_pure_comp, Function.comp_def, simulateQ_bind, simulateQ_pure] at ih ⊢
+      exact ih
     · simp
 
-private theorem anyML_liftP_eq {S₀ : Sig} {ι : Type} {T : OracleSpec ι} (I : Iface S₀ T)
-    {α β : Type} (g : α → β) (q : β → OracleComp T Bool) (p : α → ProbComp Bool)
-    (hpq : ∀ x, q (g x) = I.liftP (p x)) :
+private theorem anyML_liftP_eq {α β : Type} (g : α → β) (q : β → OracleComp T Bool)
+    (p : α → ProbComp Bool) (hpq : ∀ x, q (g x) = I.liftP (p x)) :
     ∀ xs : List α, anyML q (xs.map g) = I.liftP (anyML p xs)
   | [] => by unfold anyML Iface.liftP; simp
   | x :: xs => by
     simp only [List.map_cons, anyML, hpq x, Iface.liftP, simulateQ_bind]
     refine bind_congr fun b => ?_
     cases b
-    · have ih := anyML_liftP_eq I g q p hpq xs
-      dsimp only [Iface.liftP] at ih
-      simpa using ih
+    · simpa [Iface.liftP] using anyML_liftP_eq g q p hpq xs
     · simp
 
-private theorem mapML_liftP_eq {S₀ : Sig} {ι : Type} {T : OracleSpec ι} (I : Iface S₀ T)
-    {α β γ δ : Type} (g : α → β) (h : γ → δ) (f' : β → OracleComp T δ) (f : α → ProbComp γ)
-    (hf : ∀ x, f' (g x) = I.liftP (h <$> f x)) :
+private theorem mapML_liftP_eq {α β γ δ : Type} (g : α → β) (h : γ → δ)
+    (f' : β → OracleComp T δ) (f : α → ProbComp γ) (hf : ∀ x, f' (g x) = I.liftP (h <$> f x)) :
     ∀ xs : List α, mapML f' (xs.map g) = I.liftP (List.map h <$> mapML f xs)
   | [] => by unfold mapML Iface.liftP; simp
   | x :: xs => by
     simp only [List.map_cons, mapML, hf x, Iface.liftP, map_eq_bind_pure_comp,
       Function.comp_def, simulateQ_bind, simulateQ_pure, bind_assoc, pure_bind]
-    refine bind_congr fun y => ?_
-    have ih := mapML_liftP_eq I g h f' f hf xs
+    refine bind_congr fun _ => ?_
+    have ih := mapML_liftP_eq g h f' f hf xs
     simp only [Iface.liftP, map_eq_bind_pure_comp, Function.comp_def,
       simulateQ_bind, simulateQ_pure] at ih
-    rw [ih, bind_assoc]
-    simp
+    rw [ih, bind_assoc]; simp
 
-private theorem consumeFirstML_liftP_eq {S₀ : Sig} {ι : Type} {T : OracleSpec ι}
-    (I : Iface S₀ T) {α β : Type} (g : α → β)
+private theorem consumeFirstML_liftP_eq {α β : Type} (g : α → β)
     (q : β → OracleComp T Bool) (p : α → ProbComp Bool) (mk' : β → β) (mk : α → α)
     (hpq : ∀ x, q (g x) = I.liftP (p x)) (hmk : ∀ x, mk' (g x) = g (mk x)) :
     ∀ xs : List α, consumeFirstML q mk' (xs.map g) =
@@ -834,35 +625,119 @@ private theorem consumeFirstML_liftP_eq {S₀ : Sig} {ι : Type} {T : OracleSpec
       Function.comp_def, simulateQ_bind, bind_assoc]
     refine bind_congr fun b => ?_
     cases b
-    · have ih := consumeFirstML_liftP_eq I g q p mk' mk hpq hmk xs
+    · have ih := consumeFirstML_liftP_eq g q p mk' mk hpq hmk xs
       simp only [Iface.liftP, map_eq_bind_pure_comp, Function.comp_def,
         simulateQ_bind, simulateQ_pure] at ih
-      simp only [Bool.false_eq_true, ↓reduceIte]
-      rw [ih]
-      simp
+      simp only [Bool.false_eq_true, ↓reduceIte]; rw [ih]; simp
     · rw [hmk x]; simp
 
-private theorem foldML_liftP_eq {S₀ : Sig} {ι : Type} {T : OracleSpec ι} (I : Iface S₀ T)
-    {α β γ δ : Type} (g : α → β) (h : γ → δ)
+private theorem foldML_liftP_eq {α β γ δ : Type} (g : α → β) (h : γ → δ)
     (f' : β → δ → OracleComp T δ) (f : α → γ → ProbComp γ)
     (hf : ∀ x acc, f' (g x) (h acc) = I.liftP (h <$> f x acc)) :
     ∀ (xs : List α) (z : γ), foldML f' (h z) (xs.map g) = I.liftP (h <$> foldML f z xs)
-  | [], z => by unfold foldML Iface.liftP; simp
+  | [], _ => by unfold foldML Iface.liftP; simp
   | x :: xs, z => by
     simp only [List.map_cons, foldML, hf x z, Iface.liftP, map_eq_bind_pure_comp,
       Function.comp_def, simulateQ_bind, simulateQ_pure, bind_assoc, pure_bind]
     refine bind_congr fun z' => ?_
-    have ih := foldML_liftP_eq I g h f' f hf xs z'
-    simp only [Iface.liftP, map_eq_bind_pure_comp, Function.comp_def,
-      simulateQ_bind, simulateQ_pure] at ih
-    exact ih
+    simpa only [Iface.liftP, map_eq_bind_pure_comp, Function.comp_def,
+      simulateQ_bind, simulateQ_pure] using foldML_liftP_eq g h f' f hf xs z'
 
-private theorem liftSampleComp_eval {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives}
-    {C : Crypto} {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
-    {ι : Type} {T : OracleSpec ι} (I : Iface (atomicSig ℓ Pt) T)
+end CoinCompLiftHelpers
+
+section CoinCompLift
+
+variable {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives} {C : Crypto} {K : MlKem}
+  {decT : PublicKey → Option Pt} {encT : Pt → PublicKey} {ι : Type} {T : OracleSpec ι}
+
+local notation "EOps" => e2eOps ℓ P C K decT encT
+local notation "AOps" => atomicE2EOps ℓ P C K decT encT
+
+@[expose] def liftSampleComp :
+    (I : Iface (atomicSig ℓ Pt) T) → (hsmp : I.smp = atomicBaseSamplers ℓ Pt) →
+    {Γ : List (Ty (atomicSig ℓ Pt))} → (s : UniformSamplerTag E2EUnifBase) →
+    Expr AOps Γ .unit → Comp AOps I Γ (liftTy (Pt := Pt) ((e2eSamplers ℓ).sTy s))
+  | ⟨fwdU, uCost, Tag, dom, cod, enc, dec, qCost, _⟩, rfl, _, .bool, a =>
+    .sample (I := ⟨fwdU, uCost, Tag, dom, cod, enc, dec, qCost, atomicBaseSamplers ℓ Pt⟩) .bool a
+  | ⟨fwdU, uCost, Tag, dom, cod, enc, dec, qCost, _⟩, rfl, _, .index N, a =>
+    .sample (I := ⟨fwdU, uCost, Tag, dom, cod, enc, dec, qCost, atomicBaseSamplers ℓ Pt⟩) (.index N) a
+  | ⟨fwdU, uCost, Tag, dom, cod, enc, dec, qCost, _⟩, rfl, _, .base .bv256, a =>
+    .sample (I := ⟨fwdU, uCost, Tag, dom, cod, enc, dec, qCost, atomicBaseSamplers ℓ Pt⟩) (.base .bv256) a
+  | ⟨fwdU, uCost, Tag, dom, cod, enc, dec, qCost, _⟩, rfl, _, .base .bv512, a =>
+    .sample (I := ⟨fwdU, uCost, Tag, dom, cod, enc, dec, qCost, atomicBaseSamplers ℓ Pt⟩) (.base .bv512) a
+
+private theorem liftSampleComp_props (I : Iface (atomicSig ℓ Pt) T)
+    (hsmp : I.smp = atomicBaseSamplers ℓ Pt) {Γ : List (Ty (atomicSig ℓ Pt))}
+    (s : UniformSamplerTag E2EUnifBase) (a : Expr AOps Γ .unit) (w : I.Tag → ℕ) :
+    (liftSampleComp I hsmp s a).queries w (fun _ => 0) = 0 ∧
+    (liftSampleComp I hsmp s a).cost = a.cost + (e2eSamplers ℓ).sCost s ∧
+    (liftSampleComp I hsmp s a).size = a.size + 1 := by
+  rcases I with ⟨fwdU, uCost, Tag, dom, cod, enc, dec, qCost, smp⟩
+  dsimp only at hsmp; subst hsmp
+  rcases s with _ | N | (_ | _) <;> exact ⟨rfl, rfl, rfl⟩
+
+/-- Lift a coin-only `e2eOps` computation into any `atomicSig ℓ Pt` interface with `atomicBaseSamplers`. -/
+@[expose] def liftE2ECoinComp (I : Iface (atomicSig ℓ Pt) T) (hsmp : I.smp = atomicBaseSamplers ℓ Pt) :
+    {Γ : List (Ty (e2eSig ℓ))} → {t : Ty (e2eSig ℓ)} →
+    Comp EOps (stepAIface ℓ (emptyTargetE2EIface ℓ)) Γ t →
+    Comp AOps I (liftCtx (Pt := Pt) Γ) (liftTy (Pt := Pt) t)
+  | _, _, .ret e => .ret (liftE2EExpr e)
+  | _, _, .bind c k => .bind (liftE2ECoinComp I hsmp c) (liftE2ECoinComp I hsmp k)
+  | _, _, .ite b t f => .ite (liftE2EExpr b) (liftE2ECoinComp I hsmp t) (liftE2ECoinComp I hsmp f)
+  | _, _, .caseOpt e n s => .caseOpt (liftE2EExpr e) (liftE2ECoinComp I hsmp n) (liftE2ECoinComp I hsmp s)
+  | _, _, .caseSum e l r => .caseSum (liftE2EExpr e) (liftE2ECoinComp I hsmp l) (liftE2ECoinComp I hsmp r)
+  | _, _, .query q _ => Empty.elim q
+  | _, _, .sample s a => liftSampleComp I hsmp s (liftE2EExpr a)
+  | _, _, .iter K init step => .iter K (liftE2EExpr init) (liftE2ECoinComp I hsmp step)
+  | _, _, .findM K xs p => .findM K (liftE2EExpr xs) (liftE2ECoinComp I hsmp p)
+  | _, _, .anyM K xs p => .anyM K (liftE2EExpr xs) (liftE2ECoinComp I hsmp p)
+  | _, _, .mapM K xs f => .mapM K (liftE2EExpr xs) (liftE2ECoinComp I hsmp f)
+  | _, _, .consumeFirstM K xs p mk =>
+    .consumeFirstM K (liftE2EExpr xs) (liftE2ECoinComp I hsmp p) (liftE2EExpr mk)
+  | _, _, .foldM K xs init step =>
+    .foldM K (liftE2EExpr xs) (liftE2EExpr init) (liftE2ECoinComp I hsmp step)
+
+@[simp] theorem liftE2ECoinComp_queries_zero (I : Iface (atomicSig ℓ Pt) T)
+    (hsmp : I.smp = atomicBaseSamplers ℓ Pt) (w : I.Tag → ℕ) :
+    {Γ : List (Ty (e2eSig ℓ))} → {t : Ty (e2eSig ℓ)} →
+    (c : Comp EOps (stepAIface ℓ (emptyTargetE2EIface ℓ)) Γ t) →
+    (liftE2ECoinComp (Pt := Pt) I hsmp c).queries w (fun _ => 0) = 0 := by
+  intro Γ t c
+  induction c with
+  | ret _ => rfl
+  | query q _ => exact Empty.elim q
+  | sample s a => exact (liftSampleComp_props I hsmp s (liftE2EExpr a) w).1
+  | _ => simp_all [liftE2ECoinComp, Comp.queries]
+
+@[simp] theorem liftE2ECoinComp_cost (I : Iface (atomicSig ℓ Pt) T)
+    (hsmp : I.smp = atomicBaseSamplers ℓ Pt) :
+    {Γ : List (Ty (e2eSig ℓ))} → {t : Ty (e2eSig ℓ)} →
+    (c : Comp EOps (stepAIface ℓ (emptyTargetE2EIface ℓ)) Γ t) →
+    (liftE2ECoinComp (Pt := Pt) I hsmp c).cost = c.cost := by
+  intro Γ t c
+  induction c with
+  | query q _ => exact Empty.elim q
+  | sample s a =>
+    dsimp only [liftE2ECoinComp, Comp.cost, stepAIface]
+    rw [(liftSampleComp_props I hsmp s (liftE2EExpr a) (fun _ => 0)).2.1, liftE2EExpr_cost]
+  | _ => simp_all [liftE2ECoinComp, Comp.cost]
+
+@[simp] theorem liftE2ECoinComp_size (I : Iface (atomicSig ℓ Pt) T)
+    (hsmp : I.smp = atomicBaseSamplers ℓ Pt) :
+    {Γ : List (Ty (e2eSig ℓ))} → {t : Ty (e2eSig ℓ)} →
+    (c : Comp EOps (stepAIface ℓ (emptyTargetE2EIface ℓ)) Γ t) →
+    (liftE2ECoinComp (Pt := Pt) I hsmp c).size = c.size := by
+  intro Γ t c
+  induction c with
+  | query q _ => exact Empty.elim q
+  | sample s a =>
+    dsimp only [liftE2ECoinComp, Comp.size]
+    rw [(liftSampleComp_props I hsmp s (liftE2EExpr a) (fun _ => 0)).2.2, liftE2EExpr_size]
+  | _ => simp_all [liftE2ECoinComp, Comp.size]
+
+private theorem liftSampleComp_eval (I : Iface (atomicSig ℓ Pt) T)
     (hsmp : I.smp = atomicBaseSamplers ℓ Pt) {Γ : List (Ty (e2eSig ℓ))}
-    (s : UniformSamplerTag E2EUnifBase)
-    (a : Expr (e2eOps ℓ P C K decT encT) Γ .unit) (ρ : Env Γ) :
+    (s : UniformSamplerTag E2EUnifBase) (a : Expr EOps Γ .unit) (ρ : Env Γ) :
     (liftSampleComp (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
       I hsmp s (liftE2EExpr a)).eval (liftEnv (Pt := Pt) ρ) =
       I.liftP (liftVal (Pt := Pt) <$>
@@ -875,239 +750,180 @@ private theorem liftSampleComp_eval {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Pri
       (Iface.liftP ⟨fwdU, uCost, Tag, dom, cod, enc, dec, qCost, atomicBaseSamplers ℓ Pt⟩)
       (id_map _).symm
 
-set_option maxHeartbeats 400000 in
-theorem liftE2ECoinComp_eval {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives}
-    {C : Crypto} {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
-    {ι : Type} {T : OracleSpec ι} (I : Iface (atomicSig ℓ Pt) T)
+theorem liftE2ECoinComp_eval (I : Iface (atomicSig ℓ Pt) T)
     (hsmp : I.smp = atomicBaseSamplers ℓ Pt) :
     {Γ : List (Ty (e2eSig ℓ))} → {t : Ty (e2eSig ℓ)} →
-    (c : Comp (e2eOps ℓ P C K decT encT) (stepAIface ℓ (emptyTargetE2EIface ℓ)) Γ t) →
-    (ρ : Env Γ) →
+    (c : Comp EOps (stepAIface ℓ (emptyTargetE2EIface ℓ)) Γ t) → (ρ : Env Γ) →
     (liftE2ECoinComp (Pt := Pt) I hsmp c).eval (liftEnv (Pt := Pt) ρ) =
       I.liftP (liftVal (Pt := Pt) <$> c.eval ρ) := by
   intro Γ t c
   induction c with
-  | ret e =>
-    intro ρ
-    dsimp only [liftE2ECoinComp, Comp.eval]
-    rw [liftE2EExpr_eval e ρ]
-    unfold Iface.liftP; simp
-  | bind c k ihc ihk =>
+  | ret e => intro ρ; dsimp only [liftE2ECoinComp, Comp.eval]; rw [liftE2EExpr_eval e ρ]; unfold Iface.liftP; simp
+  | bind _ _ ihc ihk =>
     intro ρ
     simp only [liftE2ECoinComp, Comp.eval, ihc ρ, Iface.liftP, map_eq_bind_pure_comp,
       Function.comp_def, simulateQ_bind, simulateQ_pure, bind_assoc, pure_bind]
     refine bind_congr fun x => ?_
-    have ihx : (liftE2ECoinComp I hsmp k).eval (.cons (liftVal x) (liftEnv ρ)) =
-        I.liftP (liftVal <$> k.eval (.cons x ρ)) := ihk (.cons x ρ)
-    simp only [Iface.liftP, map_eq_bind_pure_comp, Function.comp_def,
-      simulateQ_bind, simulateQ_pure] at ihx
-    exact ihx
-  | ite b t f iht ihf =>
-    intro ρ
-    simp only [liftE2ECoinComp, Comp.eval, liftE2EExpr_eval b ρ]
-    cases b.eval ρ
-    · exact ihf ρ
-    · exact iht ρ
-  | caseOpt e n s ihn ihs =>
-    intro ρ
-    simp only [liftE2ECoinComp, Comp.eval, liftE2EExpr_eval e ρ]
-    rcases e.eval ρ with _ | x
-    · exact ihn ρ
-    · exact ihs (.cons x ρ)
-  | caseSum e l r ihl ihr =>
-    intro ρ
-    simp only [liftE2ECoinComp, Comp.eval, liftE2EExpr_eval e ρ]
-    rcases e.eval ρ with x | y
-    · exact ihl (.cons x ρ)
-    · exact ihr (.cons y ρ)
+    simpa only [liftEnv, Iface.liftP, map_eq_bind_pure_comp, Function.comp_def,
+      simulateQ_bind, simulateQ_pure] using ihk (.cons x ρ)
+  | ite b _ _ iht ihf =>
+    intro ρ; simp only [liftE2ECoinComp, Comp.eval, liftE2EExpr_eval b ρ]
+    cases b.eval ρ <;> [exact ihf ρ; exact iht ρ]
+  | caseOpt e _ _ ihn ihs =>
+    intro ρ; simp only [liftE2ECoinComp, Comp.eval, liftE2EExpr_eval e ρ]
+    rcases e.eval ρ with _ | x <;> [exact ihn ρ; exact ihs (.cons x ρ)]
+  | caseSum e _ _ ihl ihr =>
+    intro ρ; simp only [liftE2ECoinComp, Comp.eval, liftE2EExpr_eval e ρ]
+    rcases e.eval ρ with x | y <;> [exact ihl (.cons x ρ); exact ihr (.cons y ρ)]
   | query q _ => exact Empty.elim q
   | sample s a => intro ρ; exact liftSampleComp_eval I hsmp s a ρ
   | iter K init step ih =>
-    intro ρ
-    simp only [liftE2ECoinComp, Comp.eval, liftE2EExpr_eval init ρ]
-    exact iterM_liftP_eq I liftVal
-      (fun y => (liftE2ECoinComp I hsmp step).eval (.cons y (liftEnv ρ)))
-      (fun x => step.eval (.cons x ρ))
-      (fun x => ih (.cons x ρ))
-      K (init.eval ρ)
+    intro ρ; simp only [liftE2ECoinComp, Comp.eval, liftE2EExpr_eval init ρ]
+    exact iterM_liftP_eq I liftVal _ (fun x => step.eval (.cons x ρ)) (fun x => ih (.cons x ρ)) K (init.eval ρ)
   | findM K xs p ih =>
-    intro ρ
-    simp only [liftE2ECoinComp, Comp.eval, liftE2EExpr_eval xs ρ, liftVal, ← List.map_take]
-    exact findML_liftP_eq I liftVal
-      (fun y => (liftE2ECoinComp I hsmp p).eval (.cons y (liftEnv ρ)))
-      (fun x => p.eval (.cons x ρ))
-      (fun x => (ih (.cons x ρ)).trans (congrArg I.liftP (id_map _)))
-      ((xs.eval ρ).take K)
+    intro ρ; simp only [liftE2ECoinComp, Comp.eval, liftE2EExpr_eval xs ρ, liftVal, ← List.map_take]
+    exact findML_liftP_eq I liftVal _ (fun x => p.eval (.cons x ρ))
+      (fun x => (ih (.cons x ρ)).trans (congrArg I.liftP (id_map _))) ((xs.eval ρ).take K)
   | anyM K xs p ih =>
-    intro ρ
-    simp only [liftE2ECoinComp, Comp.eval, liftE2EExpr_eval xs ρ, liftVal, ← List.map_take]
-    exact (anyML_liftP_eq I liftVal
-      (fun y => (liftE2ECoinComp I hsmp p).eval (.cons y (liftEnv ρ)))
-      (fun x => p.eval (.cons x ρ))
-      (fun x => (ih (.cons x ρ)).trans (congrArg I.liftP (id_map _)))
-      ((xs.eval ρ).take K)).trans (congrArg I.liftP (id_map _).symm)
+    intro ρ; simp only [liftE2ECoinComp, Comp.eval, liftE2EExpr_eval xs ρ, liftVal, ← List.map_take]
+    exact (anyML_liftP_eq I liftVal _ (fun x => p.eval (.cons x ρ))
+      (fun x => (ih (.cons x ρ)).trans (congrArg I.liftP (id_map _))) ((xs.eval ρ).take K)).trans
+      (congrArg I.liftP (id_map _).symm)
   | mapM K xs f ih =>
-    intro ρ
-    simp only [liftE2ECoinComp, Comp.eval, liftE2EExpr_eval xs ρ, liftVal, ← List.map_take]
-    exact mapML_liftP_eq I liftVal liftVal
-      (fun y => (liftE2ECoinComp I hsmp f).eval (.cons y (liftEnv ρ)))
-      (fun x => f.eval (.cons x ρ))
-      (fun x => ih (.cons x ρ))
-      ((xs.eval ρ).take K)
+    intro ρ; simp only [liftE2ECoinComp, Comp.eval, liftE2EExpr_eval xs ρ, liftVal, ← List.map_take]
+    exact mapML_liftP_eq I liftVal liftVal _ (fun x => f.eval (.cons x ρ))
+      (fun x => ih (.cons x ρ)) ((xs.eval ρ).take K)
   | consumeFirstM K xs p mk ih =>
-    intro ρ
-    simp only [liftE2ECoinComp, Comp.eval, liftE2EExpr_eval xs ρ, liftVal, ← List.map_take]
-    exact consumeFirstML_liftP_eq I liftVal
-      (fun y => (liftE2ECoinComp I hsmp p).eval (.cons y (liftEnv ρ)))
-      (fun x => p.eval (.cons x ρ))
-      (fun y => (liftE2EExpr mk).eval (.cons y (liftEnv ρ)))
-      (fun x => mk.eval (.cons x ρ))
+    intro ρ; simp only [liftE2ECoinComp, Comp.eval, liftE2EExpr_eval xs ρ, liftVal, ← List.map_take]
+    exact consumeFirstML_liftP_eq I liftVal _ (fun x => p.eval (.cons x ρ)) _ (fun x => mk.eval (.cons x ρ))
       (fun x => (ih (.cons x ρ)).trans (congrArg I.liftP (id_map _)))
-      (fun x => liftE2EExpr_eval mk (.cons x ρ))
-      ((xs.eval ρ).take K)
+      (fun x => liftE2EExpr_eval mk (.cons x ρ)) ((xs.eval ρ).take K)
   | foldM K xs init step ih =>
-    intro ρ
-    simp only [liftE2ECoinComp, Comp.eval, liftE2EExpr_eval xs ρ, liftE2EExpr_eval init ρ]
+    intro ρ; simp only [liftE2ECoinComp, Comp.eval, liftE2EExpr_eval xs ρ, liftE2EExpr_eval init ρ]
     change foldML _ (liftVal (init.eval ρ)) (((xs.eval ρ).map liftVal).take K) = _
     rw [← List.map_take]
-    exact foldML_liftP_eq I liftVal liftVal
-      (fun y acc => (liftE2ECoinComp I hsmp step).eval (.cons y (.cons acc (liftEnv ρ))))
-      (fun x acc => step.eval (.cons x (.cons acc ρ)))
-      (fun x acc => ih (.cons x (.cons acc ρ)))
-      ((xs.eval ρ).take K) (init.eval ρ)
+    exact foldML_liftP_eq I liftVal liftVal _ (fun x acc => step.eval (.cons x (.cons acc ρ)))
+      (fun x acc => ih (.cons x (.cons acc ρ))) ((xs.eval ρ).take K) (init.eval ρ)
 
-theorem liftE2ECoinComp_eval_prob {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives}
-    {C : Crypto} {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
-    {ι : Type} {T : OracleSpec ι} (I : Iface (atomicSig ℓ Pt) T)
-    (hsmp : I.smp = atomicBaseSamplers ℓ Pt)
-    {Γ : List (Ty (e2eSig ℓ))} {t : Ty (e2eSig ℓ)}
-    (c : Comp (e2eOps ℓ P C K decT encT) (stepAIface ℓ (emptyTargetE2EIface ℓ)) Γ t)
+theorem liftE2ECoinComp_eval_prob (I : Iface (atomicSig ℓ Pt) T)
+    (hsmp : I.smp = atomicBaseSamplers ℓ Pt) {Γ : List (Ty (e2eSig ℓ))} {t : Ty (e2eSig ℓ)}
+    (c : Comp EOps (stepAIface ℓ (emptyTargetE2EIface ℓ)) Γ t)
     (ρ : Env Γ) (m : ProbComp t.denote)
     (hc : c.eval ρ = (stepAIface ℓ (emptyTargetE2EIface ℓ)).liftP m) :
     (liftE2ECoinComp (Pt := Pt) I hsmp c).eval (liftEnv (Pt := Pt) ρ) =
       I.liftP (liftVal (Pt := Pt) <$> m) := by
   rw [liftE2ECoinComp_eval I hsmp c ρ, hc, stepAIface_emptyTarget_liftP_eq]
 
+end CoinCompLift
+
 /-! ## Bounded list combinators -/
 
-@[expose] def atomicListGetOptE {S₀ : Sig} {O : Ops S₀} {Γ : List (Ty S₀)} {t : Ty S₀}
-    (K : ℕ) (lE : Expr O Γ (.list t)) (iE : Expr O Γ .nat) : Expr O Γ (.opt t) :=
+section BoundedListCombinators
+
+variable {S₀ : Sig} {O : Ops S₀} {Γ : List (Ty S₀)} {t : Ty S₀}
+
+@[expose] def atomicListGetOptE (K : ℕ) (lE : Expr O Γ (.list t)) (iE : Expr O Γ .nat) :
+    Expr O Γ (.opt t) :=
   .letE (.pair lE iE) (.letE (.len (.fst .v0)) (.snd
     (.foldrB K (.fst .v1) (.pair (.nat 0) .none)
       (.pair (.add (.fst .v1) (.nat 1))
         (.ite (.eqN (.add (.add (.fst .v1) (.nat 1)) (.snd .v3)) .v2) (.some .v0) (.snd .v1))))))
 
-@[expose] def atomicListSetE {S₀ : Sig} {O : Ops S₀} {Γ : List (Ty S₀)} {t : Ty S₀}
-    (K : ℕ) (lE : Expr O Γ (.list t)) (iE : Expr O Γ .nat) (xE : Expr O Γ t) : Expr O Γ (.list t) :=
+@[expose] def atomicListSetE (K : ℕ) (lE : Expr O Γ (.list t)) (iE : Expr O Γ .nat) (xE : Expr O Γ t) :
+    Expr O Γ (.list t) :=
   .letE (.pair lE (.pair iE xE)) (.letE (.len (.fst .v0)) (.snd
     (.foldrB K (.fst .v1) (.pair (.nat 0) .nil)
       (.pair (.add (.fst .v1) (.nat 1))
         (.cons (.ite (.eqN (.add (.add (.fst .v1) (.nat 1)) (.fst (.snd .v3))) .v2)
           (.snd (.snd .v3)) .v0) (.snd .v1))))))
 
-private def foldGetStep {α : Type} (L i : ℕ) (x : α) (acc : ℕ × Option α) : ℕ × Option α :=
-  (acc.1 + 1, if decide (acc.1 + 1 + i = L) = true then some x else acc.2)
+private theorem foldr_idx_fst {α β : Type} (g : ℕ → α → β → β) (z : β) :
+    ∀ xs : List α, (xs.foldr (fun x acc => (acc.1 + 1, g acc.1 x acc.2)) (0, z)).1 = xs.length
+  | [] => rfl
+  | _ :: xs => by simp [foldr_idx_fst g z xs]
 
-private theorem foldGetStep_fst {α : Type} (L i : ℕ) :
-    ∀ (xs : List α), (xs.foldr (foldGetStep L i) (0, none)).1 = xs.length
-  | [] => rfl | _ :: xs => by simp [foldGetStep, foldGetStep_fst L i xs]
-
-private theorem foldGetStep_snd {α : Type} (L i : ℕ) :
+private theorem foldr_get_snd {α : Type} (L i : ℕ) :
     ∀ (xs : List α) (off : ℕ), off + xs.length = L →
-      (xs.foldr (foldGetStep L i) (0, none)).2 = if off ≤ i then xs[i - off]? else none
+      (xs.foldr (fun x (acc : ℕ × Option α) =>
+        (acc.1 + 1, if decide (acc.1 + 1 + i = L) = true then some x else acc.2)) (0, none)).2 =
+        if off ≤ i then xs[i - off]? else none
   | [], _, _ => by split_ifs <;> rfl
   | x :: xs, off, hL => by
     simp only [List.length_cons] at hL
-    simp only [List.foldr_cons, foldGetStep, foldGetStep_fst L i xs,
-      foldGetStep_snd L i xs (off + 1) (by omega)]
+    rw [List.foldr_cons,
+      foldr_idx_fst (g := fun a x b => if decide (a + 1 + i = L) = true then some x else b),
+      foldr_get_snd L i xs (off + 1) (by omega)]
     by_cases hi : i = off
-    · subst hi; have hcond : xs.length + 1 + i = L := (by omega); simp [hcond]
-    · have hcond : ¬(xs.length + 1 + i = L) := by omega
-      simp only [decide_eq_false hcond, Bool.false_eq_true, ↓reduceIte]
+    · subst hi; simp [show xs.length + 1 + i = L by omega]
+    · simp only [decide_eq_false (show ¬(xs.length + 1 + i = L) by omega), Bool.false_eq_true, ↓reduceIte]
       by_cases hle : off ≤ i
-      · have hle' : off + 1 ≤ i := by omega
-        have hsub : i - off = (i - (off + 1)) + 1 := (by omega); simp [hle, hle', hsub]
-      · have hle' : ¬(off + 1 ≤ i) := (by omega); simp [hle, hle']
+      · simp [hle, show off + 1 ≤ i by omega, show i - off = (i - (off + 1)) + 1 by omega]
+      · simp [hle, show ¬(off + 1 ≤ i) by omega]
 
-private theorem env_get_zero' {S₀ : Sig} {Γ : List (Ty S₀)} {τ : Ty S₀}
-    (x : τ.denote) (ρ : Env Γ) : Env.get (.cons x ρ) .zero = x := rfl
+private theorem foldr_set_snd {α : Type} (L i : ℕ) (val : α) :
+    ∀ (xs : List α) (off : ℕ), off + xs.length = L →
+      (xs.foldr (fun x (acc : ℕ × List α) =>
+        (acc.1 + 1, (if decide (acc.1 + 1 + i = L) = true then val else x) :: acc.2)) (0, [])).2 =
+        if off ≤ i then xs.set (i - off) val else xs
+  | [], _, _ => by split_ifs <;> rfl
+  | x :: xs, off, hL => by
+    simp only [List.length_cons] at hL
+    rw [List.foldr_cons,
+      foldr_idx_fst (g := fun a x b => (if decide (a + 1 + i = L) = true then val else x) :: b),
+      foldr_set_snd L i val xs (off + 1) (by omega)]
+    by_cases hi : i = off
+    · subst hi; simp [show xs.length + 1 + i = L by omega, show ¬(i + 1 ≤ i) by omega]
+    · simp only [decide_eq_false (show ¬(xs.length + 1 + i = L) by omega), Bool.false_eq_true, ↓reduceIte]
+      by_cases hle : off ≤ i
+      · simp [hle, show off + 1 ≤ i by omega, show i - off = (i - (off + 1)) + 1 by omega]
+      · simp [hle, show ¬(off + 1 ≤ i) by omega]
 
-private theorem env_get_succ' {S₀ : Sig} {Γ : List (Ty S₀)} {σ τ : Ty S₀}
-    (x : σ.denote) (ρ : Env Γ) (i : Var Γ τ) : Env.get (.cons x ρ) (.succ i) = Env.get ρ i := rfl
+private theorem env_get_zero' {τ : Ty S₀} (x : τ.denote) (ρ : Env Γ) :
+    Env.get (.cons x ρ) .zero = x := rfl
 
-theorem atomicListGetOptE_eval {S₀ : Sig} {O : Ops S₀} {Γ : List (Ty S₀)} {t : Ty S₀}
-    (K : ℕ) (lE : Expr O Γ (.list t)) (iE : Expr O Γ .nat) (ρ : Env Γ)
+private theorem env_get_succ' {σ τ : Ty S₀} (x : σ.denote) (ρ : Env Γ) (i : Var Γ τ) :
+    Env.get (.cons x ρ) (.succ i) = Env.get ρ i := rfl
+
+theorem atomicListGetOptE_eval (K : ℕ) (lE : Expr O Γ (.list t)) (iE : Expr O Γ .nat) (ρ : Env Γ)
     (hlen : (lE.eval ρ).length ≤ K) :
     (atomicListGetOptE K lE iE).eval ρ = (lE.eval ρ)[iE.eval ρ]? := by
-  have htake : (lE.eval ρ).take K = lE.eval ρ := List.take_of_length_le hlen
-  dsimp only [atomicListGetOptE, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.eval,
-    env_get_zero', env_get_succ']; rw [htake]
-  exact foldGetStep_snd (lE.eval ρ).length (iE.eval ρ) (lE.eval ρ) 0 (Nat.zero_add _)
+  dsimp only [atomicListGetOptE, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.eval, env_get_zero', env_get_succ']
+  rw [List.take_of_length_le hlen]
+  exact foldr_get_snd (lE.eval ρ).length (iE.eval ρ) (lE.eval ρ) 0 (Nat.zero_add _)
 
-private def foldSetStep {α : Type} (L i : ℕ) (val : α) (x : α) (acc : ℕ × List α) : ℕ × List α :=
-  (acc.1 + 1, (if decide (acc.1 + 1 + i = L) = true then val else x) :: acc.2)
-
-private theorem foldSetStep_fst {α : Type} (L i : ℕ) (val : α) :
-    ∀ (xs : List α), (xs.foldr (foldSetStep L i val) (0, [])).1 = xs.length
-  | [] => rfl | _ :: xs => by simp [foldSetStep, foldSetStep_fst L i val xs]
-
-private theorem foldSetStep_snd {α : Type} (L i : ℕ) (val : α) :
-    ∀ (xs : List α) (off : ℕ), off + xs.length = L →
-      (xs.foldr (foldSetStep L i val) (0, [])).2 = if off ≤ i then xs.set (i - off) val else xs
-  | [], _, _ => by split_ifs <;> rfl
-  | x :: xs, off, hL => by
-    simp only [List.length_cons] at hL
-    simp only [List.foldr_cons, foldSetStep, foldSetStep_fst L i val xs,
-      foldSetStep_snd L i val xs (off + 1) (by omega)]
-    by_cases hi : i = off
-    · subst hi; have hcond : xs.length + 1 + i = L := by omega
-      have hnle : ¬(i + 1 ≤ i) := (by omega); simp [hcond, hnle]
-    · have hcond : ¬(xs.length + 1 + i = L) := by omega
-      simp only [decide_eq_false hcond, Bool.false_eq_true, ↓reduceIte]
-      by_cases hle : off ≤ i
-      · have hle' : off + 1 ≤ i := by omega
-        have hsub : i - off = (i - (off + 1)) + 1 := (by omega); simp [hle, hle', hsub]
-      · have hle' : ¬(off + 1 ≤ i) := (by omega); simp [hle, hle']
-
-theorem atomicListSetE_eval {S₀ : Sig} {O : Ops S₀} {Γ : List (Ty S₀)} {t : Ty S₀}
-    (K : ℕ) (lE : Expr O Γ (.list t)) (iE : Expr O Γ .nat) (xE : Expr O Γ t) (ρ : Env Γ)
-    (hlen : (lE.eval ρ).length ≤ K) :
+theorem atomicListSetE_eval (K : ℕ) (lE : Expr O Γ (.list t)) (iE : Expr O Γ .nat)
+    (xE : Expr O Γ t) (ρ : Env Γ) (hlen : (lE.eval ρ).length ≤ K) :
     (atomicListSetE K lE iE xE).eval ρ = (lE.eval ρ).set (iE.eval ρ) (xE.eval ρ) := by
-  have htake : (lE.eval ρ).take K = lE.eval ρ := List.take_of_length_le hlen
-  dsimp only [atomicListSetE, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.eval,
-    env_get_zero', env_get_succ']; rw [htake]
-  exact foldSetStep_snd (lE.eval ρ).length (iE.eval ρ) (xE.eval ρ) (lE.eval ρ) 0 (Nat.zero_add _)
+  dsimp only [atomicListSetE, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.eval, env_get_zero', env_get_succ']
+  rw [List.take_of_length_le hlen]
+  exact foldr_set_snd (lE.eval ρ).length (iE.eval ρ) (xE.eval ρ) (lE.eval ρ) 0 (Nat.zero_add _)
 
-theorem atomicListGetOptE_cost {S₀ : Sig} {O : Ops S₀} {Γ : List (Ty S₀)} {t : Ty S₀}
-    (K : ℕ) (lE : Expr O Γ (.list t)) (iE : Expr O Γ .nat) :
+theorem atomicListGetOptE_cost (K : ℕ) (lE : Expr O Γ (.list t)) (iE : Expr O Γ .nat) :
     (atomicListGetOptE K lE iE).cost ≤ lE.cost + iE.cost + 18 * K + 15 := by
   dsimp only [atomicListGetOptE, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.cost]
   have hb0 : bits 0 = 1 := rfl; have hb1 : bits 1 = 1 := rfl; rw [hb0, hb1]
-  have hmul :
-      K * (1 + 1 + 1 + 1 + (1 + 1 + 1 + 1 + (1 + 1) + 1 + 1 + 1 + max (1 + 1) (1 + 1) + 1) + 1 + 1) ≤
-        K * 18 := Nat.mul_le_mul_left K (by decide)
+  have hmul : K * (1 + 1 + 1 + 1 + (1 + 1 + 1 + 1 + (1 + 1) + 1 + 1 + 1 + max (1 + 1) (1 + 1) + 1) + 1 + 1) ≤
+      K * 18 := Nat.mul_le_mul_left K (by decide)
   omega
 
-theorem atomicListSetE_cost {S₀ : Sig} {O : Ops S₀} {Γ : List (Ty S₀)} {t : Ty S₀}
-    (K : ℕ) (lE : Expr O Γ (.list t)) (iE : Expr O Γ .nat) (xE : Expr O Γ t) :
+theorem atomicListSetE_cost (K : ℕ) (lE : Expr O Γ (.list t)) (iE : Expr O Γ .nat) (xE : Expr O Γ t) :
     (atomicListSetE K lE iE xE).cost ≤ lE.cost + iE.cost + xE.cost + 23 * K + 15 := by
   dsimp only [atomicListSetE, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.cost]
   have hb0 : bits 0 = 1 := rfl; have hb1 : bits 1 = 1 := rfl; rw [hb0, hb1]
-  have hmul :
-      K * (1 + 1 + 1 + 1 + (1 + 1 + 1 + 1 + (1 + 1 + 1) + 1 + 1 + 1 + max (1 + 1 + 1) 1 + 1 + (1 + 1) + 1) + 1 + 1) ≤
-        K * 23 := Nat.mul_le_mul_left K (by decide)
+  have hmul : K * (1 + 1 + 1 + 1 + (1 + 1 + 1 + 1 + (1 + 1 + 1) + 1 + 1 + 1 + max (1 + 1 + 1) 1 + 1 + (1 + 1) + 1) + 1 + 1) ≤
+      K * 23 := Nat.mul_le_mul_left K (by decide)
   omega
 
-theorem atomicListGetOptE_size {S₀ : Sig} {O : Ops S₀} {Γ : List (Ty S₀)} {t : Ty S₀}
-    (K : ℕ) (lE : Expr O Γ (.list t)) (iE : Expr O Γ .nat) :
+theorem atomicListGetOptE_size (K : ℕ) (lE : Expr O Γ (.list t)) (iE : Expr O Γ .nat) :
     (atomicListGetOptE K lE iE).size ≤ lE.size + iE.size + 40 + bits K := by
   dsimp only [atomicListGetOptE, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.size]
   have hb0 : bits 0 = 1 := rfl; have hb1 : bits 1 = 1 := rfl; rw [hb0, hb1]; omega
 
-theorem atomicListSetE_size {S₀ : Sig} {O : Ops S₀} {Γ : List (Ty S₀)} {t : Ty S₀}
-    (K : ℕ) (lE : Expr O Γ (.list t)) (iE : Expr O Γ .nat) (xE : Expr O Γ t) :
+theorem atomicListSetE_size (K : ℕ) (lE : Expr O Γ (.list t)) (iE : Expr O Γ .nat) (xE : Expr O Γ t) :
     (atomicListSetE K lE iE xE).size ≤ lE.size + iE.size + xE.size + 45 + bits K := by
   dsimp only [atomicListSetE, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.size]
   have hb0 : bits 0 = 1 := rfl; have hb1 : bits 1 = 1 := rfl; rw [hb0, hb1]; omega
+
+end BoundedListCombinators
 
 end Computational.Proofs.E2E.Dsl.HaltedDrSessionLifter

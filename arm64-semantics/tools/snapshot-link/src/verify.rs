@@ -49,7 +49,7 @@ use object::elf::{
 use object::read::elf::{ElfFile64, FileHeader, ProgramHeader};
 use crate::pinned_layout::LinkedImage;
 use object::{Endianness, Object, ObjectSection, ObjectSymbol, SectionFlags};
-use rust_obj2lean::trusted_common::{ObjObject, SymBind, SymKind, SymSection};
+use elf2lean::trusted_common::{ObjObject, SymBind, SymKind, SymSection};
 use std::collections::{HashMap, HashSet};
 
 /// Result of [`check_images`].

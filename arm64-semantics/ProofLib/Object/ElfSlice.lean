@@ -10,10 +10,10 @@ limitations under the License.
 module
 
 public import ProofLib.Object.Types
+public import ProofLib.Object.ElfSliceCore
+public import ProofLib.Object.ElfSliceRelocCore
 public import Arm64.Trusted.Process.Loader
-public meta import Lean
-public meta import Arm64.Trusted.Surface.IncludeBytes
-public meta import ProofLib.Object.Types
+public meta import ProofLib.Object.ElfSliceRelocCore
 
 /-!
 # Soundness Bridges for `AtomSep.ObjLink` ELF64 Slice & Relocation Checkers (`ProofLib.Object.ElfSlice`)
@@ -35,862 +35,33 @@ public section
 
 namespace AtomSep.ObjLink
 
-/-! ## 1. Interval Disjointness & Bounds (`rangesDisjointIn_sound`) -/
+/-! ## 1–2. ISA-Agnostic Interval Disjointness & AArch64 `PT_LOAD` Soundness Wrappers -/
 
-/-- Propositional non-overlap of two `(base, len)` intervals in `Nat` address order. -/
-def IntervalDisjoint (x y : BitVec 64 × Nat) : Prop :=
-  x.1.toNat + x.2 ≤ y.1.toNat ∨ y.1.toNat + y.2 ≤ x.1.toNat
-
-private theorem intervalDisjoint_symm {x y : BitVec 64 × Nat} (h : IntervalDisjoint x y) :
-    IntervalDisjoint y x :=
-  h.symm
-
-private theorem mergeIntervals_perm (xs ys : List (BitVec 64 × Nat)) :
-    (mergeIntervals xs ys).Perm (xs ++ ys) := by
-  induction xs generalizing ys with
-  | nil => simp [mergeIntervals]
-  | cons x xs' ih_xs =>
-    induction ys with
-    | nil =>
-      simp [mergeIntervals, mergeIntervalsRight]
-    | cons y ys' ih_ys =>
-      simp only [mergeIntervals, mergeIntervalsRight]
-      split
-      · exact List.Perm.cons x (ih_xs (y :: ys'))
-      · have hstep :
-            (y :: mergeIntervalsRight x xs' (mergeIntervals xs') ys').Perm
-              (y :: ((x :: xs') ++ ys')) := by
-          apply List.Perm.cons y
-          simpa [mergeIntervals] using ih_ys
-        exact hstep.trans List.perm_middle.symm
-
-private theorem mergeAdjacentPairs_flatten_perm :
-    ∀ (runs : List (List (BitVec 64 × Nat))),
-      (mergeAdjacentPairs runs).flatten.Perm runs.flatten
-  | [] => List.Perm.nil
-  | [r] => by simp [mergeAdjacentPairs]
-  | r1 :: r2 :: rest => by
-    simp only [mergeAdjacentPairs, List.flatten_cons]
-    have h12 := mergeIntervals_perm r1 r2
-    have hrest := mergeAdjacentPairs_flatten_perm rest
-    simpa [List.append_assoc] using h12.append hrest
-
-private theorem mergeAllRuns_perm :
-    ∀ (fuel : Nat) (runs : List (List (BitVec 64 × Nat))),
-      (mergeAllRuns fuel runs).Perm runs.flatten
-  | _, [] => by simp [mergeAllRuns]
-  | _, [r] => by simp [mergeAllRuns]
-  | 0, _ :: _ :: _ => by simp [mergeAllRuns]
-  | fuel + 1, r1 :: r2 :: rest => by
-    simp only [mergeAllRuns]
-    exact (mergeAllRuns_perm fuel (mergeAdjacentPairs (r1 :: r2 :: rest))).trans
-      (mergeAdjacentPairs_flatten_perm (r1 :: r2 :: rest))
-
-private theorem flatten_map_singleton :
-    ∀ (ivs : List (BitVec 64 × Nat)), (ivs.map (fun x => [x])).flatten = ivs
-  | [] => rfl
-  | x :: xs => by simp [flatten_map_singleton xs]
-
-private theorem sortIntervals_perm (ivs : List (BitVec 64 × Nat)) :
-    (sortIntervals ivs).Perm ivs := by
-  unfold sortIntervals
-  simpa [flatten_map_singleton] using mergeAllRuns_perm ivs.length (ivs.map (fun x => [x]))
-
-private theorem sortedIntervalsOk_tail {bound : Nat} :
-    ∀ (x : BitVec 64 × Nat) (rest : List (BitVec 64 × Nat)),
-      sortedIntervalsOk bound (x :: rest) = true → sortedIntervalsOk bound rest = true
-  | (_, _), [], _ => rfl
-  | (_, _), (_, _) :: _, h => by
-    simp only [sortedIntervalsOk, Bool.and_eq_true] at h
-    exact h.2
-
-private theorem sortedIntervalsOk_head {bound : Nat} :
-    ∀ (x : BitVec 64 × Nat) (rest : List (BitVec 64 × Nat)),
-      sortedIntervalsOk bound (x :: rest) = true →
-        x.1.toNat + x.2 ≤ bound ∧ ∀ y ∈ rest, x.1.toNat + x.2 ≤ y.1.toNat
-  | (a, len₁), [], h => by
-    simp only [sortedIntervalsOk, decide_eq_true_eq] at h
-    exact ⟨h, by intro _ hy; cases hy⟩
-  | (a, len₁), (b, len₂) :: rest', h => by
-    simp only [sortedIntervalsOk, Bool.and_eq_true, decide_eq_true_eq] at h
-    obtain ⟨hab, htail⟩ := h
-    obtain ⟨hb_bound, hb_all⟩ := sortedIntervalsOk_head (b, len₂) rest' htail
-    refine ⟨by dsimp at hb_bound ⊢; omega, ?_⟩
-    intro y hy
-    rcases List.mem_cons.mp hy with rfl | hy'
-    · exact hab
-    · have hby := hb_all y hy'
-      dsimp at hby ⊢
-      omega
-
-private theorem sortedIntervalsOk_all_and_pairwise {bound : Nat} :
-    ∀ (xs : List (BitVec 64 × Nat)),
-      sortedIntervalsOk bound xs = true →
-        (∀ x ∈ xs, x.1.toNat + x.2 ≤ bound) ∧ xs.Pairwise IntervalDisjoint
-  | [], _ => ⟨(by intro _ hx; cases hx), List.Pairwise.nil⟩
-  | x :: rest, h => by
-    obtain ⟨hx_bound, hx_le⟩ := sortedIntervalsOk_head x rest h
-    obtain ⟨hrest_bound, hrest_pw⟩ :=
-      sortedIntervalsOk_all_and_pairwise rest (sortedIntervalsOk_tail x rest h)
-    refine ⟨?_, List.Pairwise.cons ?_ hrest_pw⟩
-    · intro y hy
-      rcases List.mem_cons.mp hy with rfl | hy'
-      · exact hx_bound
-      · exact hrest_bound y hy'
-    · intro y hy
-      exact Or.inl (hx_le y hy)
-
-/-- Linear `O(n)` soundness of `sortedIntervalsOk` on pre-sorted interval lists (avoiding sorting). -/
-theorem sortedIntervalsOk_sound {ivs : List (BitVec 64 × Nat)} {bound : Nat}
-    (h : sortedIntervalsOk bound ivs = true) :
-    (∀ x ∈ ivs, x.1.toNat + x.2 ≤ bound) ∧
-    (∀ (i j : Nat) (hi : i < ivs.length) (hj : j < ivs.length),
-      i ≠ j → IntervalDisjoint ivs[i] ivs[j]) := by
-  obtain ⟨hall, hpw⟩ := sortedIntervalsOk_all_and_pairwise ivs h
-  refine ⟨hall, ?_⟩
-  intro i j hi hj hne
-  rcases Nat.lt_or_gt_of_ne hne with hij | hji
-  · exact List.pairwise_iff_getElem.mp hpw i j hi hj hij
-  · exact intervalDisjoint_symm (List.pairwise_iff_getElem.mp hpw j i hj hi hji)
-
-/-- Soundness of `rangesDisjointIn`: every interval fits below `bound` and distinct list entries
-    have non-overlapping `Nat` ranges. -/
-theorem rangesDisjointIn_sound {ivs : List (BitVec 64 × Nat)} {bound : Nat}
-    (h : rangesDisjointIn ivs bound = true) :
-    (∀ x ∈ ivs, x.1.toNat + x.2 ≤ bound) ∧
-    (∀ (i j : Nat) (hi : i < ivs.length) (hj : j < ivs.length),
-      i ≠ j → IntervalDisjoint ivs[i] ivs[j]) := by
-  unfold rangesDisjointIn at h
-  obtain ⟨hall_sorted, hpw_sorted⟩ := sortedIntervalsOk_all_and_pairwise (sortIntervals ivs) h
-  have hperm := sortIntervals_perm ivs
-  have hall : ∀ x ∈ ivs, x.1.toNat + x.2 ≤ bound := by
-    intro x hx
-    exact hall_sorted x (hperm.mem_iff.mpr hx)
-  have hpw : ivs.Pairwise IntervalDisjoint :=
-    (hperm.pairwise_iff (fun hxy => intervalDisjoint_symm hxy)).mp hpw_sorted
-  refine ⟨hall, ?_⟩
-  intro i j hi hj hne
-  rcases Nat.lt_or_gt_of_ne hne with hij | hji
-  · exact List.pairwise_iff_getElem.mp hpw i j hi hj hij
-  · exact intervalDisjoint_symm (List.pairwise_iff_getElem.mp hpw j i hj hi hji)
-
-/-- Pointwise 64-bit address disjointness for distinct intervals when `bound ≤ 2 ^ 64`. -/
-theorem rangesDisjointIn_addr_ne {ivs : List (BitVec 64 × Nat)} {bound : Nat}
-    (h : rangesDisjointIn ivs bound = true) (hbound : bound ≤ 2 ^ 64)
-    {i j : Nat} (hi : i < ivs.length) (hj : j < ivs.length) (hne : i ≠ j)
-    {k₁ k₂ : Nat} (hk₁ : k₁ < ivs[i].2) (hk₂ : k₂ < ivs[j].2) :
-    ivs[i].1 + BitVec.ofNat 64 k₁ ≠ ivs[j].1 + BitVec.ofNat 64 k₂ := by
-  obtain ⟨hall, hdisj⟩ := rangesDisjointIn_sound h
-  have hbi : ivs[i].1.toNat + ivs[i].2 ≤ bound := hall ivs[i] (List.getElem_mem hi)
-  have hbj : ivs[j].1.toNat + ivs[j].2 ≤ bound := hall ivs[j] (List.getElem_mem hj)
-  have hrel := hdisj i j hi hj hne
-  intro heq
-  have hnat := congrArg BitVec.toNat heq
-  have hm1 : (ivs[i].1 + BitVec.ofNat 64 k₁).toNat = ivs[i].1.toNat + k₁ := by
-    rw [BitVec.toNat_add, BitVec.toNat_ofNat]
-    have : k₁ < 2 ^ 64 := by omega
-    rw [Nat.mod_eq_of_lt this, Nat.mod_eq_of_lt (by omega)]
-  have hm2 : (ivs[j].1 + BitVec.ofNat 64 k₂).toNat = ivs[j].1.toNat + k₂ := by
-    rw [BitVec.toNat_add, BitVec.toNat_ofNat]
-    have : k₂ < 2 ^ 64 := by omega
-    rw [Nat.mod_eq_of_lt this, Nat.mod_eq_of_lt (by omega)]
-  rw [hm1, hm2] at hnat
-  unfold IntervalDisjoint at hrel
-  rcases hrel with hle | hle <;> omega
-
-/-! ## 2. ELF64 `PT_LOAD` & `ElfImage.parse` / `ElfImage.loadState` Soundness -/
-
-private theorem except_ite_error_ok {ε α : Type} {P : Prop} [Decidable P]
-    {msg : ε} {k : Except ε α} {v : α}
-    (h : (if P then Except.error msg else k) = Except.ok v) :
-    ¬P ∧ k = Except.ok v := by
-  by_cases hp : P
-  · simp [hp] at h
-  · simp [hp] at h
-    exact ⟨hp, h⟩
-
-private theorem except_bind_ok {ε α β : Type} {m : Except ε α} {f : α → Except ε β} {v : β}
-    (h : (m >>= f) = Except.ok v) :
-    ∃ x, m = Except.ok x ∧ f x = Except.ok v := by
-  cases m with
-  | error e => simp [Bind.bind, Except.bind] at h
-  | ok x => exact ⟨x, rfl, h⟩
-
-private theorem listReadU16LE_drop (bs : List (BitVec 8)) (off : Nat) :
-    Arm64.Process.listReadU16LE bs off = Arm64.Process.listReadU16LE (bs.drop off) 0 := by
-  simp [Arm64.Process.listReadU16LE]
-
-private theorem listReadU32LE_drop (bs : List (BitVec 8)) (off : Nat) :
-    Arm64.Process.listReadU32LE bs off = Arm64.Process.listReadU32LE (bs.drop off) 0 := by
-  simp [Arm64.Process.listReadU32LE, Arm64.Process.listReadU16LE, List.drop_drop]
-
-private theorem listReadU64LE_drop (bs : List (BitVec 8)) (off : Nat) :
-    Arm64.Process.listReadU64LE bs off = Arm64.Process.listReadU64LE (bs.drop off) 0 := by
-  simp [Arm64.Process.listReadU64LE, Arm64.Process.listReadU32LE, Arm64.Process.listReadU16LE,
-    List.drop_drop, Nat.add_comm, Nat.add_left_comm]
-
-private theorem listReadU16LE_take_zero (xs : List (BitVec 8)) {k : Nat} (hk : 2 ≤ k) :
-    Arm64.Process.listReadU16LE (xs.take k) 0 = Arm64.Process.listReadU16LE xs 0 := by
-  rcases xs with _ | ⟨b0, _ | ⟨b1, rest⟩⟩
-  · simp [Arm64.Process.listReadU16LE]
-  · rw [List.take_of_length_le (by simp; omega)]
-  · obtain ⟨m, rfl⟩ : ∃ m, k = m + 2 := ⟨k - 2, by omega⟩
-    simp [Arm64.Process.listReadU16LE]
-
-private theorem listReadU32LE_take_zero (xs : List (BitVec 8)) {k : Nat} (hk : 4 ≤ k) :
-    Arm64.Process.listReadU32LE (xs.take k) 0 = Arm64.Process.listReadU32LE xs 0 := by
-  rcases xs with _ | ⟨b0, _ | ⟨b1, _ | ⟨b2, _ | ⟨b3, rest⟩⟩⟩⟩
-  · simp [Arm64.Process.listReadU32LE]
-  · rw [List.take_of_length_le (by simp; omega)]
-  · rw [List.take_of_length_le (by simp; omega)]
-  · rw [List.take_of_length_le (by simp; omega)]
-  · obtain ⟨m, rfl⟩ : ∃ m, k = m + 4 := ⟨k - 4, by omega⟩
-    simp [Arm64.Process.listReadU32LE]
-
-private theorem listReadU64LE_take_zero (xs : List (BitVec 8)) {k : Nat} (hk : 8 ≤ k) :
-    Arm64.Process.listReadU64LE (xs.take k) 0 = Arm64.Process.listReadU64LE xs 0 := by
-  rcases xs with _ | ⟨b0, _ | ⟨b1, _ | ⟨b2, _ | ⟨b3, _ | ⟨b4, _ | ⟨b5, _ | ⟨b6, _ | ⟨b7, rest⟩⟩⟩⟩⟩⟩⟩⟩
-  · simp [Arm64.Process.listReadU64LE]
-  · rw [List.take_of_length_le (by simp; omega)]
-  · rw [List.take_of_length_le (by simp; omega)]
-  · rw [List.take_of_length_le (by simp; omega)]
-  · rw [List.take_of_length_le (by simp; omega)]
-  · rw [List.take_of_length_le (by simp; omega)]
-  · rw [List.take_of_length_le (by simp; omega)]
-  · rw [List.take_of_length_le (by simp; omega)]
-  · obtain ⟨m, rfl⟩ : ∃ m, k = m + 8 := ⟨k - 8, by omega⟩
-    simp [Arm64.Process.listReadU64LE]
-
-private theorem listReadU16LE_take (bs : List (BitVec 8)) {off n : Nat} (h : off + 2 ≤ n) :
-    Arm64.Process.listReadU16LE (bs.take n) off = Arm64.Process.listReadU16LE bs off := by
-  rw [listReadU16LE_drop, List.drop_take, listReadU16LE_take_zero (bs.drop off) (by omega),
-    ← listReadU16LE_drop]
-
-private theorem listReadU32LE_take (bs : List (BitVec 8)) {off n : Nat} (h : off + 4 ≤ n) :
-    Arm64.Process.listReadU32LE (bs.take n) off = Arm64.Process.listReadU32LE bs off := by
-  rw [listReadU32LE_drop, List.drop_take, listReadU32LE_take_zero (bs.drop off) (by omega),
-    ← listReadU32LE_drop]
-
-private theorem listReadU64LE_take (bs : List (BitVec 8)) {off n : Nat} (h : off + 8 ≤ n) :
-    Arm64.Process.listReadU64LE (bs.take n) off = Arm64.Process.listReadU64LE bs off := by
-  rw [listReadU64LE_drop, List.drop_take, listReadU64LE_take_zero (bs.drop off) (by omega),
-    ← listReadU64LE_drop]
-
-private theorem mem_insertRegionSorted (r x : Arm64.Snapshot.Region)
-    (rs : List Arm64.Snapshot.Region) :
-    x ∈ Arm64.Process.insertRegionSorted r rs ↔ x = r ∨ x ∈ rs := by
-  induction rs with
-  | nil => simp [Arm64.Process.insertRegionSorted]
-  | cons q qs ih =>
-    simp only [Arm64.Process.insertRegionSorted]
-    split
-    · simp
-    · simp [ih, or_left_comm]
-
-private theorem parseProgramHeader_subset {bytes : List (BitVec 8)} {fileSize : Nat}
-    {ph : List (BitVec 8)} {ePhoff ePhBytes : Nat} {accRegs regs' : List Arm64.Snapshot.Region}
-    {accPhdr phdr' : BitVec 64} {accMax mx' : Nat}
-    (h : Arm64.Process.parseProgramHeader bytes fileSize ph ePhoff ePhBytes accRegs accPhdr accMax =
-      Except.ok (regs', phdr', mx')) :
-    ∀ r ∈ accRegs, r ∈ regs' := by
-  unfold Arm64.Process.parseProgramHeader at h
-  dsimp only at h
-  cases h0 : (Arm64.Process.listReadU32LE ph 0 == 0)
-  · simp only [h0, Bool.false_eq_true, ↓reduceIte] at h
-    cases h2 : (Arm64.Process.listReadU32LE ph 0 == 2)
-    · simp only [h2, Bool.false_eq_true, ↓reduceIte] at h
-      cases h3 : (Arm64.Process.listReadU32LE ph 0 == 3)
-      · simp only [h3, Bool.false_eq_true, ↓reduceIte] at h
-        cases h6 : (Arm64.Process.listReadU32LE ph 0 == 6)
-        · simp only [h6, Bool.false_eq_true, ↓reduceIte] at h
-          cases hgs : (Arm64.Process.listReadU32LE ph 0 == 0x6474e551)
-          · simp only [hgs, Bool.false_eq_true, ↓reduceIte] at h
-            cases hign : (Arm64.Process.listReadU32LE ph 0 == 4 ||
-                Arm64.Process.listReadU32LE ph 0 == 7 ||
-                Arm64.Process.listReadU32LE ph 0 == 0x6474e550 ||
-                Arm64.Process.listReadU32LE ph 0 == 0x6474e552 ||
-                Arm64.Process.listReadU32LE ph 0 == 0x6474e553 ||
-                Arm64.Process.listReadU32LE ph 0 == 0x70000002)
-            · simp only [hign, Bool.false_eq_true, ↓reduceIte] at h
-              cases h1 : (Arm64.Process.listReadU32LE ph 0 == 1)
-              · simp only [h1, Bool.false_eq_true, ↓reduceIte] at h
-                cases h
-              · simp only [h1, ↓reduceIte] at h
-                cases hm0 : (Arm64.Process.listReadU64LE ph 40 == 0)
-                · simp only [hm0, Bool.false_eq_true, ↓reduceIte] at h
-                  obtain ⟨_, h⟩ := except_ite_error_ok h
-                  obtain ⟨_, h⟩ := except_ite_error_ok h
-                  obtain ⟨_, h⟩ := except_ite_error_ok h
-                  obtain ⟨_, h⟩ := except_ite_error_ok h
-                  obtain ⟨_, h⟩ := except_ite_error_ok h
-                  obtain ⟨_, h⟩ := except_ite_error_ok h
-                  obtain ⟨_, h⟩ := except_ite_error_ok h
-                  obtain ⟨_, h⟩ := except_ite_error_ok h
-                  simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at h
-                  obtain ⟨rfl, _, _⟩ := h
-                  exact fun r hr => (mem_insertRegionSorted _ r accRegs).mpr (Or.inr hr)
-                · simp only [hm0, ↓reduceIte, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at h
-                  obtain ⟨rfl, _, _⟩ := h; exact fun _ hr => hr
-            · simp only [hign, ↓reduceIte, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at h
-              obtain ⟨rfl, _, _⟩ := h; exact fun _ hr => hr
-          · simp only [hgs, ↓reduceIte] at h
-            cases hgx : ((Arm64.Process.listReadU32LE ph 4 &&& 1) != 0)
-            · simp only [hgx, Bool.false_eq_true, ↓reduceIte, pure, Except.pure, Except.ok.injEq,
-                Prod.mk.injEq] at h
-              obtain ⟨rfl, _, _⟩ := h; exact fun _ hr => hr
-            · simp only [hgx, ↓reduceIte] at h; cases h
-        · simp only [h6, ↓reduceIte, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at h
-          obtain ⟨rfl, _, _⟩ := h; exact fun _ hr => hr
-      · simp only [h3, ↓reduceIte] at h; cases h
-    · simp only [h2, ↓reduceIte] at h; cases h
-  · simp only [h0, ↓reduceIte, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at h
-    obtain ⟨rfl, _, _⟩ := h; exact fun _ hr => hr
-
-private theorem parseProgramHeaders_subset {bytes : List (BitVec 8)} {fileSize ePhoff ePhBytes : Nat} :
-    ∀ (n : Nat) (phTable : List (BitVec 8)) (accRegs regs : List Arm64.Snapshot.Region)
-      (accPhdr phdr : BitVec 64) (accMax mx : Nat),
-      Arm64.Process.parseProgramHeaders bytes fileSize ePhoff ePhBytes n phTable accRegs accPhdr accMax =
-        Except.ok (regs, phdr, mx) →
-      ∀ r ∈ accRegs, r ∈ regs
-  | 0, _, accRegs, regs, _, _, _, _, h => by
-    simp only [Arm64.Process.parseProgramHeaders, pure, Except.pure, Except.ok.injEq,
-      Prod.mk.injEq] at h
-    obtain ⟨rfl, _, _⟩ := h
-    exact fun _ hr => hr
-  | n + 1, phTable, accRegs, regs, accPhdr, phdr, accMax, mx, h => by
-    simp only [Arm64.Process.parseProgramHeaders] at h
-    obtain ⟨⟨regs1, phdr1, mx1⟩, h1, h2⟩ := except_bind_ok h
-    have hsub1 := parseProgramHeader_subset h1
-    have hsub2 := parseProgramHeaders_subset n (phTable.drop 56) regs1 regs phdr1 phdr mx1 mx h2
-    exact fun r hr => hsub2 r (hsub1 r hr)
-
-/-- Extracted segment data for a validated `PT_LOAD` program header with `p_memsz > 0`. -/
-private structure ParsedPtLoad (bytes : List (BitVec 8)) (ph : List (BitVec 8))
-    (reg : Arm64.Snapshot.Region) : Prop where
-  pFlags_eq : reg.perm =
-    { r := (Arm64.Process.listReadU32LE ph 4 &&& 4) != 0
-      w := (Arm64.Process.listReadU32LE ph 4 &&& 2) != 0
-      x := (Arm64.Process.listReadU32LE ph 4 &&& 1) != 0 }
-  pOffset_bound :
-    Arm64.Process.listReadU64LE ph 8 + Arm64.Process.listReadU64LE ph 32 ≤ bytes.length
-  pFilesz_le_pMemsz :
-    Arm64.Process.listReadU64LE ph 32 ≤ Arm64.Process.listReadU64LE ph 40
-  pVaddr_ge_page :
-    Arm64.Obj.pageSize ≤ Arm64.Process.listReadU64LE ph 16
-  congruent :
-    Arm64.Process.listReadU64LE ph 16 % Arm64.Obj.pageSize =
-      Arm64.Process.listReadU64LE ph 8 % Arm64.Obj.pageSize
-  pageEnd_bound :
-    Arm64.Process.pageAlignUp
-      (Arm64.Process.listReadU64LE ph 16 + Arm64.Process.listReadU64LE ph 40) ≤ 2 ^ 48
-  start_eq :
-    reg.start = BitVec.ofNat 64 (Arm64.Process.pageAlignDown (Arm64.Process.listReadU64LE ph 16))
-  bytes_eq :
-    let pOffset := Arm64.Process.listReadU64LE ph 8
-    let pVaddr := Arm64.Process.listReadU64LE ph 16
-    let pFilesz := Arm64.Process.listReadU64LE ph 32
-    let pMemsz := Arm64.Process.listReadU64LE ph 40
-    let pageStart := Arm64.Process.pageAlignDown pVaddr
-    let lead := pVaddr - pageStart
-    let pageEnd := Arm64.Process.pageAlignUp (pVaddr + pMemsz)
-    let regionSize := pageEnd - pageStart
-    reg.bytes =
-      if pFilesz == pMemsz then
-        let fileStart := pOffset - lead
-        let avail := Nat.min regionSize (bytes.length - fileStart)
-        let fileBytes := (bytes.drop fileStart).take avail
-        let padLen := regionSize - avail
-        if padLen == 0 then fileBytes else fileBytes ++ List.replicate padLen 0#8
-      else if pFilesz > 0 then
-        let fileStart := pOffset - lead
-        let fileLen := (pOffset + pFilesz) - fileStart
-        let fileBytes := (bytes.drop fileStart).take fileLen
-        let tailLen := pageEnd - (pVaddr + pFilesz)
-        if tailLen == 0 then fileBytes else fileBytes ++ List.replicate tailLen 0#8
-      else
-        List.replicate regionSize 0#8
-
-private theorem parseProgramHeader_ptLoad_ok {bytes : List (BitVec 8)} {ph : List (BitVec 8)}
-    {ePhoff ePhBytes : Nat} {accRegs regs' : List Arm64.Snapshot.Region}
-    {accPhdr phdr' : BitVec 64} {accMax mx' : Nat}
-    (h : Arm64.Process.parseProgramHeader bytes bytes.length ph ePhoff ePhBytes accRegs accPhdr accMax =
-      Except.ok (regs', phdr', mx'))
-    (htype : Arm64.Process.listReadU32LE ph 0 = 1)
-    (hmemsz : Arm64.Process.listReadU64LE ph 40 > 0) :
-    ∃ reg ∈ regs', ParsedPtLoad bytes ph reg := by
-  unfold Arm64.Process.parseProgramHeader at h
-  have hnot0 : (Arm64.Process.listReadU32LE ph 0 == 0) = false := by simp [htype]
-  have hnot2 : (Arm64.Process.listReadU32LE ph 0 == 2) = false := by simp [htype]
-  have hnot3 : (Arm64.Process.listReadU32LE ph 0 == 3) = false := by simp [htype]
-  have hnot6 : (Arm64.Process.listReadU32LE ph 0 == 6) = false := by simp [htype]
-  have hnotGs : (Arm64.Process.listReadU32LE ph 0 == 0x6474e551) = false := by simp [htype]
-  have hnotIgn :
-      ((Arm64.Process.listReadU32LE ph 0 == 4 || Arm64.Process.listReadU32LE ph 0 == 7 ||
-        Arm64.Process.listReadU32LE ph 0 == 0x6474e550 || Arm64.Process.listReadU32LE ph 0 == 0x6474e552 ||
-        Arm64.Process.listReadU32LE ph 0 == 0x6474e553 || Arm64.Process.listReadU32LE ph 0 == 0x70000002)) = false := by
-    simp [htype]
-  have his1 : (Arm64.Process.listReadU32LE ph 0 == 1) = true := by simp [htype]
-  have hm0 : (Arm64.Process.listReadU64LE ph 40 == 0) = false := beq_eq_false_iff_ne.mpr (by omega)
-  simp only [hnot0, hnot2, hnot3, hnot6, hnotGs, hnotIgn, his1, hm0, Bool.false_eq_true, ↓reduceIte] at h
-  obtain ⟨hg1, h⟩ := except_ite_error_ok h
-  obtain ⟨hg2, h⟩ := except_ite_error_ok h
-  obtain ⟨hg3, h⟩ := except_ite_error_ok h
-  obtain ⟨hg4, h⟩ := except_ite_error_ok h
-  obtain ⟨_, h⟩ := except_ite_error_ok h
-  obtain ⟨_, h⟩ := except_ite_error_ok h
-  obtain ⟨_, h⟩ := except_ite_error_ok h
-  obtain ⟨hg8, h⟩ := except_ite_error_ok h
-  simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at h
-  obtain ⟨hregs, _, _⟩ := h
-  subst hregs
-  refine ⟨_, (mem_insertRegionSorted _ _ accRegs).mpr (Or.inl rfl), ?_⟩
-  refine ⟨rfl, by omega, by omega, by omega, ?_, by omega, rfl, rfl⟩
-  simp only [Bool.not_eq_true, bne_eq_false_iff_eq] at hg4
-  exact hg4
-
-private theorem parseProgramHeaders_find {bytes : List (BitVec 8)} {ePhoff ePhBytes : Nat}
-    {pred : List (BitVec 8) → Bool}
-    (hpred_take : ∀ (ph : List (BitVec 8)) (m : Nat), 56 ≤ m → pred (ph.take m) = pred ph)
-    (hpred_ptLoad : ∀ (ph : List (BitVec 8)), pred ph = true →
-      Arm64.Process.listReadU32LE ph 0 = 1 ∧ Arm64.Process.listReadU64LE ph 40 > 0) :
-    ∀ (n : Nat) (phElf : List (BitVec 8)) (m : Nat)
-      (accRegs regs : List Arm64.Snapshot.Region) (accPhdr phdr : BitVec 64) (accMax mx : Nat),
-      56 * n ≤ m →
-      anyProgramHeader pred n (phElf.take m) = true →
-      Arm64.Process.parseProgramHeaders bytes bytes.length ePhoff ePhBytes n phElf accRegs accPhdr accMax =
-        Except.ok (regs, phdr, mx) →
-      ∃ ph reg, pred ph = true ∧ reg ∈ regs ∧ ParsedPtLoad bytes ph reg
-  | 0, _, _, _, _, _, _, _, _, _, hany, _ => by
-    simp [anyProgramHeader] at hany
-  | n + 1, phElf, m, accRegs, regs, accPhdr, phdr, accMax, mx, hlen, hany, hparse => by
-    simp only [anyProgramHeader, Bool.or_eq_true] at hany
-    simp only [Arm64.Process.parseProgramHeaders] at hparse
-    obtain ⟨⟨regs1, phdr1, mx1⟩, h1, h2⟩ := except_bind_ok hparse
-    rcases hany with hhead | htail
-    · rw [hpred_take phElf m (by omega)] at hhead
-      obtain ⟨htype, hmemsz⟩ := hpred_ptLoad phElf hhead
-      obtain ⟨reg, hmem1, hpt⟩ := parseProgramHeader_ptLoad_ok h1 htype hmemsz
-      have hmem := parseProgramHeaders_subset n (phElf.drop 56) regs1 regs phdr1 phdr mx1 mx h2 reg hmem1
-      exact ⟨phElf, reg, hhead, hmem, hpt⟩
-    · rw [List.drop_take] at htail
-      exact parseProgramHeaders_find hpred_take hpred_ptLoad n (phElf.drop 56) (m - 56)
-        regs1 regs phdr1 phdr mx1 mx (by omega) htail h2
-
-private theorem elfImage_parse_ok_extract {elfBytes : List (BitVec 8)}
-    {img : Arm64.Process.ElfImage}
-    (hparse : Arm64.Process.ElfImage.parse elfBytes = Except.ok img) :
-    ∃ phdrVaddr maxEnd,
-      Arm64.Process.parseProgramHeaders elfBytes elfBytes.length
-        (Arm64.Process.listReadU64LE elfBytes 32)
-        (Arm64.Process.listReadU16LE elfBytes 56 * 56)
-        (Arm64.Process.listReadU16LE elfBytes 56)
-        (elfBytes.drop (Arm64.Process.listReadU64LE elfBytes 32)) [] 0#64 0 =
-          Except.ok (img.segments, phdrVaddr, maxEnd) ∧
-      img.WellFormed = true := by
-  unfold Arm64.Process.ElfImage.parse at hparse
-  dsimp only at hparse
-  obtain ⟨_, hparse⟩ := except_ite_error_ok hparse
-  obtain ⟨_, hparse⟩ := except_ite_error_ok hparse
-  obtain ⟨_, hparse⟩ := except_ite_error_ok hparse
-  obtain ⟨_, hparse⟩ := except_ite_error_ok hparse
-  obtain ⟨_, hparse⟩ := except_ite_error_ok hparse
-  obtain ⟨_, hparse⟩ := except_ite_error_ok hparse
-  obtain ⟨_, hparse⟩ := except_ite_error_ok hparse
-  obtain ⟨_, hparse⟩ := except_ite_error_ok hparse
-  obtain ⟨_, hparse⟩ := except_ite_error_ok hparse
-  obtain ⟨_, hparse⟩ := except_ite_error_ok hparse
-  obtain ⟨⟨regions, phdrVaddr, maxEnd⟩, hphdrs, hparse⟩ := except_bind_ok hparse
-  obtain ⟨symbols, _, hparse⟩ := except_bind_ok hparse
-  obtain ⟨hnwf, hparse⟩ := except_ite_error_ok hparse
-  simp only [pure, Except.pure, Except.ok.injEq] at hparse
-  subst hparse
-  simp only [Bool.not_eq_true, Bool.not_eq_false'] at hnwf
-  exact ⟨phdrVaddr, maxEnd, hphdrs, hnwf⟩
-
-private theorem regionsDisjointAndAligned_tail {r : Arm64.Snapshot.Region} :
-    ∀ {rs : List Arm64.Snapshot.Region},
-      Arm64.Process.regionsDisjointAndAligned (r :: rs) = true →
-      Arm64.Process.regionsDisjointAndAligned rs = true
-  | [], _ => rfl
-  | _ :: _, h => by
-    simp only [Arm64.Process.regionsDisjointAndAligned, Bool.and_eq_true] at h
-    exact h.2
-
-private theorem regionsDisjointAndAligned_head :
-    ∀ (r : Arm64.Snapshot.Region) (rs : List Arm64.Snapshot.Region),
-      Arm64.Process.regionsDisjointAndAligned (r :: rs) = true →
-      Arm64.Process.regionAlignedValid r = true ∧
-        ∀ q ∈ rs, r.start.toNat + r.bytes.length ≤ q.start.toNat
-  | r, [], h => by
-    simp only [Arm64.Process.regionsDisjointAndAligned] at h
-    exact ⟨h, by intro _ hq; cases hq⟩
-  | r, q :: qs, h => by
-    simp only [Arm64.Process.regionsDisjointAndAligned, Bool.and_eq_true, decide_eq_true_eq] at h
-    obtain ⟨⟨hval, hrq⟩, htail⟩ := h
-    obtain ⟨hqval, hqall⟩ := regionsDisjointAndAligned_head q qs htail
-    simp only [Arm64.Process.regionAlignedValid, Bool.and_eq_true, decide_eq_true_eq] at hqval
-    have hqpos : q.bytes.length > 0 := hqval.1.1.1.1.2
-    refine ⟨hval, ?_⟩
-    intro z hz
-    rcases List.mem_cons.mp hz with rfl | hz'
-    · exact hrq
-    · have hqz := hqall z hz'
-      omega
-
-private theorem bv64_sub_toNat_lt_iff {a start : BitVec 64} {len : Nat}
-    (hbound : start.toNat + len ≤ 2 ^ 64) :
-    (a - start).toNat < len ↔ start.toNat ≤ a.toNat ∧ a.toNat < start.toNat + len := by
-  have ha : a.toNat < 2 ^ 64 := a.isLt
-  have hs : start.toNat < 2 ^ 64 := start.isLt
-  rw [BitVec.toNat_sub]
-  omega
-
-private theorem loadCellAt_of_mem_segments {reg : Arm64.Snapshot.Region} {a : BitVec 64}
-    (extra : List Arm64.Snapshot.Region) :
-    ∀ (segs : List Arm64.Snapshot.Region),
-      Arm64.Process.regionsDisjointAndAligned segs = true →
-      reg ∈ segs →
-      (hlo : reg.start.toNat ≤ a.toNat) →
-      (hhi : a.toNat < reg.start.toNat + reg.bytes.length) →
-      ∃ vm : Arm64.LinuxVmMeta,
-        vm.lazyFree = false ∧
-        Arm64.Snapshot.loadCellAt (segs ++ extra) a =
-          some (some (reg.perm, vm), reg.bytes[a.toNat - reg.start.toNat]'(by omega))
-  | [], _, hmem, _, _ => by cases hmem
-  | q :: qs, hdisj, hmem, hlo, hhi => by
-    obtain ⟨hqval, hqle⟩ := regionsDisjointAndAligned_head q qs hdisj
-    have hqbound : q.start.toNat + q.bytes.length ≤ 2 ^ 64 := by
-      simp only [Arm64.Process.regionAlignedValid, Bool.and_eq_true, decide_eq_true_eq] at hqval
-      have : q.start.toNat + q.bytes.length ≤ 2 ^ 48 := hqval.1.1.2
-      omega
-    rcases List.mem_cons.mp hmem with hreg_eq | hmem'
-    · subst hreg_eq
-      have hlt : (a - reg.start).toNat < reg.bytes.length :=
-        (bv64_sub_toNat_lt_iff hqbound).mpr ⟨hlo, hhi⟩
-      have heq_idx : (a - reg.start).toNat = a.toNat - reg.start.toNat := by
-        have := reg.start.isLt
-        have := a.isLt
-        rw [BitVec.toNat_sub]
-        omega
-      let vm : Arm64.LinuxVmMeta :=
-        { lazyFree := false
-          anon := if (a - reg.start).toNat < reg.nonAnonLen then false else true }
-      refine ⟨vm, rfl, ?_⟩
-      unfold Arm64.Snapshot.loadCellAt
-      rw [List.cons_append, List.findSome?_cons]
-      simp only [hlt, ↓reduceDIte]
-      simp [vm, heq_idx]
-    · have hq_end : q.start.toNat + q.bytes.length ≤ reg.start.toNat := hqle reg hmem'
-      have hnlt : ¬((a - q.start).toNat < q.bytes.length) := by
-        rw [bv64_sub_toNat_lt_iff hqbound]
-        omega
-      have hstep : Arm64.Snapshot.loadCellAt ((q :: qs) ++ extra) a =
-          Arm64.Snapshot.loadCellAt (qs ++ extra) a := by
-        unfold Arm64.Snapshot.loadCellAt
-        rw [List.cons_append, List.findSome?_cons]
-        simp only [hnlt, ↓reduceDIte]
-      rw [hstep]
-      exact loadCellAt_of_mem_segments extra qs (regionsDisjointAndAligned_tail hdisj) hmem' hlo hhi
-
-private theorem mapZero_cells_of_some
-    {f : BitVec 64 → Option (Option (Arm64.Perm × Arm64.LinuxVmMeta) × BitVec 8)}
-    {base : BitVec 64} {len : Nat} {a : BitVec 64}
-    {pv : Arm64.Perm × Arm64.LinuxVmMeta} {b : BitVec 8}
-    (hf : f a = some (some pv, b)) :
-    (Arm64.Mem.mapZero ⟨f⟩ base len).cells a = some (some pv, b) := by
-  simp [Arm64.Mem.mapZero, Arm64.Mem.perm, hf]
-
-private theorem loadState_cell_of_mem_segments {img : Arm64.Process.ElfImage}
+private theorem arm64_loadState_memLoaded {img : Arm64.Process.ElfImage}
     {inputs : Arm64.Process.ProcessInputs} {s0 : Arm64.State}
-    {reg : Arm64.Snapshot.Region} {a : BitVec 64}
-    (hload : img.loadState inputs = Except.ok s0)
-    (hmem : reg ∈ img.segments)
-    (hlo : reg.start.toNat ≤ a.toNat)
-    (hhi : a.toNat < reg.start.toNat + reg.bytes.length) :
-    reg.start.toNat + reg.bytes.length ≤ img.brkStart.toNat ∧
-    s0.mem.perm a = some reg.perm ∧
-    s0.mem.isLazyFree a = false ∧
-    s0.mem.read8 a = reg.bytes[a.toNat - reg.start.toNat]'(by omega) := by
+    (hload : img.loadState inputs = Except.ok s0) :
+    ElfMemLoadedFor Arm64.Process.arm64ElfCfg img inputs s0.mem := by
   unfold Arm64.Process.ElfImage.loadState at hload
   cases hnwf : img.WellFormed
   · simp [hnwf, Bind.bind, Except.bind] at hload
   · cases hdirs : (inputs.dirs.any (fun d => Arm64.hasLeadingSlash d || Arm64.hasDotDot d))
     · cases hfiles : (inputs.files.any (fun (p, bs) =>
-          Arm64.hasLeadingSlash p || Arm64.hasDotDot p || !decide (bs.length ≤ Arm64.MAX_LFS_FILESIZE)))
+          Arm64.hasLeadingSlash p || Arm64.hasDotDot p ||
+            !decide (bs.length ≤ Arm64.MAX_LFS_FILESIZE)))
       · simp only [hnwf, hdirs, hfiles, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hload
-        obtain ⟨⟨sp, stackRegion⟩, _, hs0⟩ := except_bind_ok hload
-        simp only [pure, Except.pure, Except.ok.injEq] at hs0
-        have hmem_eq : s0.mem =
-            Arm64.Mem.mapZero ⟨Arm64.Snapshot.loadCellAt (img.segments ++ [stackRegion])⟩
-              (BitVec.ofNat 64 (inputs.init.stackTop.toNat - inputs.init.stackSize))
-              inputs.init.stackSize := by
-          rw [← hs0]
-        simp only [Arm64.Process.ElfImage.WellFormed, Bool.and_eq_true, List.all_eq_true,
-          decide_eq_true_eq] at hnwf
-        have hdisj : Arm64.Process.regionsDisjointAndAligned img.segments = true := hnwf.1.1.1.2
-        have hbrk : reg.start.toNat + reg.bytes.length ≤ img.brkStart.toNat := hnwf.2 reg hmem
-        obtain ⟨vm, hlazy, hcell⟩ :=
-          loadCellAt_of_mem_segments [stackRegion] img.segments hdisj hmem hlo hhi
-        have hm_cells := mapZero_cells_of_some (base := BitVec.ofNat 64 (inputs.init.stackTop.toNat - inputs.init.stackSize))
-          (len := inputs.init.stackSize) hcell
-        rw [hmem_eq]
-        refine ⟨hbrk, ?_, ?_, ?_⟩
-        · simp [Arm64.Mem.perm, hm_cells]
-        · simp [Arm64.Mem.isLazyFree, hm_cells, hlazy]
-        · simp [Arm64.Mem.read8, hm_cells]
+        cases hstk : Arm64.Process.buildInitialStack img inputs with
+        | error _ => simp [hstk, Bind.bind, Except.bind] at hload
+        | ok pair =>
+          rcases pair with ⟨sp, stackRegion⟩
+          simp only [hstk, Bind.bind, Except.bind, pure, Except.pure] at hload
+          have hite : ∀ {α : Type} {c : Bool} {e : String} {x : Except String α} {y : α},
+              (if c = true then Except.error e else x) = Except.ok y → x = Except.ok y := by
+            intro _ c _ _ _ h; cases c <;> simp_all
+          replace hload := hite (hite hload)
+          injection hload with hs0
+          exact ⟨hnwf, stackRegion, _, _, by rw [← hs0]⟩
       · simp [hnwf, hdirs, hfiles, Bind.bind, Except.bind] at hload
     · simp [hnwf, hdirs, Bind.bind, Except.bind] at hload
-
-/-- Read a contiguous byte slice `bs` from `m` when pointwise `read8` matches `bs[i]`. -/
-theorem readBytes_eq_of_read8 (m : Arm64.Memory) (base : BitVec 64) (bs : List (BitVec 8))
-    (h : ∀ (i : Nat) (hi : i < bs.length), m.read8 (base + BitVec.ofNat 64 i) = bs[i]) :
-    m.readBytes base bs.length = bs := by
-  induction bs generalizing base with
-  | nil => rfl
-  | cons b rest ih =>
-    simp only [List.length_cons, Arm64.Mem.readBytes]
-    have h0 : m.read8 base = b := by
-      have := h 0 (by simp)
-      simpa using this
-    have hrest : m.readBytes (base + 1#64) rest.length = rest := by
-      apply ih
-      intro i hi
-      have hstep := h (i + 1) (by simp; omega)
-      have haddr : base + 1#64 + BitVec.ofNat 64 i = base + BitVec.ofNat 64 (i + 1) := by
-        rw [BitVec.add_assoc]
-        congr 1
-        apply BitVec.eq_of_toNat_eq
-        simp [Nat.add_comm]
-      rw [haddr]
-      simpa using hstep
-    rw [h0, hrest]
-
-/-- Pointwise `read8` agreement over `slice` lifts to 32-bit little-endian `read32` at `off`. -/
-theorem read32_eq_word32OfBytesLE (m : Arm64.Memory) (base : BitVec 64)
-    (slice : List (BitVec 8)) (off : Nat)
-    (hread : ∀ (i : Nat) (hi : i < slice.length), m.read8 (base + BitVec.ofNat 64 i) = slice[i])
-    (hoff : off + 4 ≤ slice.length) :
-    m.read32 (base + BitVec.ofNat 64 off) = Arm64.word32OfBytesLE slice off := by
-  have hbyte : ∀ (k : Nat), k < 4 →
-      m.read8 (base + BitVec.ofNat 64 off + BitVec.ofNat 64 k) = slice.getD (off + k) 0#8 := by
-    intro k hk
-    have haddr : base + BitVec.ofNat 64 off + BitVec.ofNat 64 k =
-        base + BitVec.ofNat 64 (off + k) := by
-      rw [BitVec.add_assoc]
-      congr 1
-      apply BitVec.eq_of_toNat_eq
-      simp [BitVec.toNat_add, Nat.add_mod_mod, Nat.mod_add_mod]
-    rw [haddr, hread (off + k) (by omega), List.getD_eq_getElem?_getD,
-      List.getElem?_eq_getElem (by omega)]
-    rfl
-  have h0 : m.read8 (base + BitVec.ofNat 64 off + 0#64) = slice.getD (off + 0) 0#8 := hbyte 0 (by omega)
-  have h1 : m.read8 (base + BitVec.ofNat 64 off + 1#64) = slice.getD (off + 1) 0#8 := hbyte 1 (by omega)
-  have h2 : m.read8 (base + BitVec.ofNat 64 off + 2#64) = slice.getD (off + 2) 0#8 := hbyte 2 (by omega)
-  have h3 : m.read8 (base + BitVec.ofNat 64 off + 3#64) = slice.getD (off + 3) 0#8 := hbyte 3 (by omega)
-  unfold Arm64.Mem.read32 Arm64.word32OfBytesLE
-  dsimp only
-  rw [h0, h1, h2, h3]
-  simp only [Nat.add_zero]
-
-private theorem bv32_append4_bytes (hi : BitVec 32) (b3 b2 b1 b0 : BitVec 8) :
-    hi ++ b3 ++ b2 ++ b1 ++ b0 = hi ++ (b3 ++ b2 ++ b1 ++ b0) := by
-  ext i hlt
-  simp only [BitVec.getElem_append]
-  by_cases h0 : i < 8
-  · have h32 : i < 32 := by omega
-    simp [h0, h32]
-  · by_cases h1 : i < 16
-    · have h32 : i < 32 := by omega
-      have h1' : i - 8 < 8 := by omega
-      simp [h0, h1', h32]
-    · by_cases h2 : i < 24
-      · have h32 : i < 32 := by omega
-        have hn1 : ¬(i - 8 < 8) := by omega
-        have h2' : i - 8 - 8 < 8 := by omega
-        simp [h0, hn1, h2', h32]
-      · by_cases h3 : i < 32
-        · have hn1 : ¬(i - 8 < 8) := by omega
-          have hn2 : ¬(i - 8 - 8 < 8) := by omega
-          have h3' : i - 8 - 8 - 8 < 8 := by omega
-          simp [h0, hn1, hn2, h3, h3']
-        · have hn1 : ¬(i - 8 < 8) := by omega
-          have hn2 : ¬(i - 8 - 8 < 8) := by omega
-          have hn3 : ¬(i - 8 - 8 - 8 < 8) := by omega
-          have hidx : i - 8 - 8 - 8 - 8 = i - 32 := by omega
-          simp [h0, hn1, hn2, hn3, h3, hidx]
-
-private theorem bv_append8_eq_word64 (b7 b6 b5 b4 b3 b2 b1 b0 : BitVec 8) :
-    b7 ++ b6 ++ b5 ++ b4 ++ b3 ++ b2 ++ b1 ++ b0 =
-      (b7 ++ b6 ++ b5 ++ b4) ++ (b3 ++ b2 ++ b1 ++ b0) :=
-  bv32_append4_bytes (b7 ++ b6 ++ b5 ++ b4) b3 b2 b1 b0
-
-/-- Pointwise `read8` agreement over `slice` lifts to 64-bit little-endian `read64` at `off`. -/
-theorem read64_eq_word64OfBytesLE (m : Arm64.Memory) (base : BitVec 64)
-    (slice : List (BitVec 8)) (off : Nat)
-    (hread : ∀ (i : Nat) (hi : i < slice.length), m.read8 (base + BitVec.ofNat 64 i) = slice[i])
-    (hoff : off + 8 ≤ slice.length) :
-    m.read64 (base + BitVec.ofNat 64 off) = Arm64.word64OfBytesLE slice off := by
-  have hbyte : ∀ (k : Nat), k < 8 →
-      m.read8 (base + BitVec.ofNat 64 off + BitVec.ofNat 64 k) = slice.getD (off + k) 0#8 := by
-    intro k hk
-    have haddr : base + BitVec.ofNat 64 off + BitVec.ofNat 64 k =
-        base + BitVec.ofNat 64 (off + k) := by
-      rw [BitVec.add_assoc]
-      congr 1
-      apply BitVec.eq_of_toNat_eq
-      simp [BitVec.toNat_add, Nat.add_mod_mod, Nat.mod_add_mod]
-    rw [haddr, hread (off + k) (by omega), List.getD_eq_getElem?_getD,
-      List.getElem?_eq_getElem (by omega)]
-    rfl
-  have h0 : m.read8 (base + BitVec.ofNat 64 off + 0#64) = slice.getD (off + 0) 0#8 := hbyte 0 (by omega)
-  have h1 : m.read8 (base + BitVec.ofNat 64 off + 1#64) = slice.getD (off + 1) 0#8 := hbyte 1 (by omega)
-  have h2 : m.read8 (base + BitVec.ofNat 64 off + 2#64) = slice.getD (off + 2) 0#8 := hbyte 2 (by omega)
-  have h3 : m.read8 (base + BitVec.ofNat 64 off + 3#64) = slice.getD (off + 3) 0#8 := hbyte 3 (by omega)
-  have h4 : m.read8 (base + BitVec.ofNat 64 off + 4#64) = slice.getD (off + 4) 0#8 := hbyte 4 (by omega)
-  have h5 : m.read8 (base + BitVec.ofNat 64 off + 5#64) = slice.getD (off + 5) 0#8 := hbyte 5 (by omega)
-  have h6 : m.read8 (base + BitVec.ofNat 64 off + 6#64) = slice.getD (off + 6) 0#8 := hbyte 6 (by omega)
-  have h7 : m.read8 (base + BitVec.ofNat 64 off + 7#64) = slice.getD (off + 7) 0#8 := hbyte 7 (by omega)
-  unfold Arm64.Mem.read64 Arm64.word64OfBytesLE Arm64.word32OfBytesLE
-  dsimp only
-  rw [h0, h1, h2, h3, h4, h5, h6, h7, bv_append8_eq_word64]
-  simp only [Nat.add_zero, Nat.add_assoc]
-
-private theorem parsedPtLoad_lead_le {elfBytes ph : List (BitVec 8)} {reg : Arm64.Snapshot.Region}
-    (hpt : ParsedPtLoad elfBytes ph reg) :
-    Arm64.Process.listReadU64LE ph 16 - Arm64.Process.pageAlignDown (Arm64.Process.listReadU64LE ph 16) ≤
-      Arm64.Process.listReadU64LE ph 8 := by
-  have hcong := hpt.congruent
-  have hlead_eq :
-      Arm64.Process.listReadU64LE ph 16 -
-        Arm64.Process.pageAlignDown (Arm64.Process.listReadU64LE ph 16) =
-      Arm64.Process.listReadU64LE ph 16 % Arm64.Obj.pageSize := by
-    unfold Arm64.Process.pageAlignDown Arm64.Obj.pageSize; omega
-  rw [hlead_eq, hcong]
-  exact Nat.mod_le (Arm64.Process.listReadU64LE ph 8) Arm64.Obj.pageSize
-
-private theorem parsedPtLoad_geom {elfBytes ph : List (BitVec 8)} {reg : Arm64.Snapshot.Region}
-    (hpt : ParsedPtLoad elfBytes ph reg) :
-    let pOffset := Arm64.Process.listReadU64LE ph 8
-    let pVaddr := Arm64.Process.listReadU64LE ph 16
-    let pFilesz := Arm64.Process.listReadU64LE ph 32
-    let pMemsz := Arm64.Process.listReadU64LE ph 40
-    let pageStart := Arm64.Process.pageAlignDown pVaddr
-    let lead := pVaddr - pageStart
-    let pageEnd := Arm64.Process.pageAlignUp (pVaddr + pMemsz)
-    let regionSize := pageEnd - pageStart
-    pageStart ≤ pVaddr ∧
-    lead ≤ pOffset ∧
-    pVaddr + pMemsz ≤ pageEnd ∧
-    pageEnd ≤ 2 ^ 48 ∧
-    reg.start.toNat = pageStart ∧
-    reg.bytes.length = regionSize ∧
-    (∀ (idx : Nat), idx < lead + pFilesz → idx < reg.bytes.length → pFilesz > 0 →
-      reg.bytes.getD idx 0#8 = elfBytes.getD ((pOffset - lead) + idx) 0#8) ∧
-    (∀ (idx : Nat), lead + pFilesz ≤ idx → idx < reg.bytes.length → pFilesz < pMemsz →
-      reg.bytes.getD idx 0#8 = 0#8) := by
-  dsimp only
-  have hoff_bound := hpt.pOffset_bound
-  have hfsz_msz := hpt.pFilesz_le_pMemsz
-  have hlead_le_off := parsedPtLoad_lead_le hpt
-  have hpg_end_bound := hpt.pageEnd_bound
-  have hstart_eq := hpt.start_eq
-  have hbytes := hpt.bytes_eq
-  dsimp only at hbytes
-  generalize Arm64.Process.listReadU64LE ph 8 = pOffset at *
-  generalize Arm64.Process.listReadU64LE ph 16 = pVaddr at *
-  generalize Arm64.Process.listReadU64LE ph 32 = pFilesz at *
-  generalize Arm64.Process.listReadU64LE ph 40 = pMemsz at *
-  have hpgStart_le : Arm64.Process.pageAlignDown pVaddr ≤ pVaddr := by
-    unfold Arm64.Process.pageAlignDown Arm64.Obj.pageSize; omega
-  have hpgEnd_ge : pVaddr + pMemsz ≤ Arm64.Process.pageAlignUp (pVaddr + pMemsz) := by
-    unfold Arm64.Process.pageAlignUp Arm64.Obj.pageSize; omega
-  generalize Arm64.Process.pageAlignDown pVaddr = pageStart at *
-  generalize hlead_def : pVaddr - pageStart = lead at *
-  generalize Arm64.Process.pageAlignUp (pVaddr + pMemsz) = pageEnd at *
-  generalize hrs_def : pageEnd - pageStart = regionSize at *
-  have hreg_start_nat : reg.start.toNat = pageStart := by
-    rw [hstart_eq, BitVec.toNat_ofNat]
-    exact Nat.mod_eq_of_lt (by omega)
-  have hreg_len : reg.bytes.length = regionSize := by
-    have hb := hbytes
-    by_cases hfm : pFilesz = pMemsz
-    · simp only [beq_iff_eq.mpr hfm, ↓reduceIte] at hb
-      have hav1 : Nat.min regionSize (elfBytes.length - (pOffset - lead)) ≤ regionSize :=
-        Nat.min_le_left _ _
-      have hav2 : Nat.min regionSize (elfBytes.length - (pOffset - lead)) ≤
-          elfBytes.length - (pOffset - lead) := Nat.min_le_right _ _
-      generalize Nat.min regionSize (elfBytes.length - (pOffset - lead)) = avail at *
-      have hfb_len : ((elfBytes.drop (pOffset - lead)).take avail).length = avail := by
-        rw [List.length_take, List.length_drop]; omega
-      by_cases hpad : regionSize - avail = 0
-      · simp only [beq_iff_eq.mpr hpad, ↓reduceIte] at hb
-        rw [hb, hfb_len]; omega
-      · simp only [beq_eq_false_iff_ne.mpr hpad, Bool.false_eq_true, ↓reduceIte] at hb
-        rw [hb, List.length_append, hfb_len, List.length_replicate]; omega
-    · by_cases hpos : pFilesz > 0
-      · simp only [beq_eq_false_iff_ne.mpr hfm, Bool.false_eq_true, hpos, ↓reduceIte] at hb
-        have hfb_len : ((elfBytes.drop (pOffset - lead)).take
-            ((pOffset + pFilesz) - (pOffset - lead))).length = lead + pFilesz := by
-          rw [List.length_take, List.length_drop]; omega
-        by_cases htail : pageEnd - (pVaddr + pFilesz) = 0
-        · simp only [beq_iff_eq.mpr htail, ↓reduceIte] at hb
-          rw [hb, hfb_len]; omega
-        · simp only [beq_eq_false_iff_ne.mpr htail, Bool.false_eq_true, ↓reduceIte] at hb
-          rw [hb, List.length_append, hfb_len, List.length_replicate]; omega
-      · simp only [beq_eq_false_iff_ne.mpr hfm, hpos, Bool.false_eq_true, ↓reduceIte] at hb
-        rw [hb, List.length_replicate]
-  refine ⟨hpgStart_le, hlead_le_off, hpgEnd_ge, hpg_end_bound, hreg_start_nat, hreg_len, ?_, ?_⟩
-  · intro idx hidx hreg hpos
-    have helf_lt : (pOffset - lead) + idx < elfBytes.length := by omega
-    rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hreg, Option.getD_some,
-      List.getD_eq_getElem?_getD, List.getElem?_eq_getElem helf_lt, Option.getD_some]
-    have hb := hbytes
-    by_cases hfm : pFilesz = pMemsz
-    · simp only [beq_iff_eq.mpr hfm, ↓reduceIte] at hb
-      have hav_gt : idx < Nat.min regionSize (elfBytes.length - (pOffset - lead)) :=
-        Nat.lt_min.mpr ⟨by omega, by omega⟩
-      have hav2 : Nat.min regionSize (elfBytes.length - (pOffset - lead)) ≤
-          elfBytes.length - (pOffset - lead) := Nat.min_le_right _ _
-      generalize Nat.min regionSize (elfBytes.length - (pOffset - lead)) = avail at *
-      have hfb_len : ((elfBytes.drop (pOffset - lead)).take avail).length = avail := by
-        rw [List.length_take, List.length_drop]; omega
-      by_cases hpad : regionSize - avail = 0
-      · simp only [beq_iff_eq.mpr hpad, ↓reduceIte] at hb
-        conv => lhs; congr; rw [hb]
-        simp [List.getElem_take, List.getElem_drop]
-      · simp only [beq_eq_false_iff_ne.mpr hpad, Bool.false_eq_true, ↓reduceIte] at hb
-        conv => lhs; congr; rw [hb]
-        rw [List.getElem_append_left (by rw [hfb_len]; exact hav_gt)]
-        simp [List.getElem_take, List.getElem_drop]
-    · simp only [beq_eq_false_iff_ne.mpr hfm, Bool.false_eq_true, hpos, ↓reduceIte] at hb
-      have hfb_len : ((elfBytes.drop (pOffset - lead)).take
-          ((pOffset + pFilesz) - (pOffset - lead))).length = lead + pFilesz := by
-        rw [List.length_take, List.length_drop]; omega
-      by_cases htail : pageEnd - (pVaddr + pFilesz) = 0
-      · simp only [beq_iff_eq.mpr htail, ↓reduceIte] at hb
-        conv => lhs; congr; rw [hb]
-        simp [List.getElem_take, List.getElem_drop]
-      · simp only [beq_eq_false_iff_ne.mpr htail, Bool.false_eq_true, ↓reduceIte] at hb
-        conv => lhs; congr; rw [hb]
-        rw [List.getElem_append_left (by rw [hfb_len]; exact hidx)]
-        simp [List.getElem_take, List.getElem_drop]
-  · intro idx hge hreg hlt_fm
-    rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hreg, Option.getD_some]
-    have hfm : pFilesz ≠ pMemsz := by omega
-    have hb := hbytes
-    by_cases hpos : pFilesz > 0
-    · have htail : pageEnd - (pVaddr + pFilesz) ≠ 0 := by omega
-      simp only [beq_eq_false_iff_ne.mpr hfm, Bool.false_eq_true, hpos,
-        beq_eq_false_iff_ne.mpr htail, ↓reduceIte] at hb
-      have hfb_len : ((elfBytes.drop (pOffset - lead)).take
-          ((pOffset + pFilesz) - (pOffset - lead))).length = lead + pFilesz := by
-        rw [List.length_take, List.length_drop]; omega
-      conv => lhs; congr; rw [hb]
-      rw [List.getElem_append_right (by rw [hfb_len]; exact hge)]
-      simp
-    · simp only [beq_eq_false_iff_ne.mpr hfm, hpos, Bool.false_eq_true, ↓reduceIte] at hb
-      conv => lhs; congr; rw [hb]
-      simp
 
 /-- Any slice validated by `phdrMapsFileSlice` against a parsed `ElfImage` has exact length `len`. -/
 theorem phdrMapsFileSlice_slice_length {elfBytes : List (BitVec 8)} {img : Arm64.Process.ElfImage}
@@ -900,45 +71,8 @@ theorem phdrMapsFileSlice_slice_length {elfBytes : List (BitVec 8)} {img : Arm64
     (hhdr : hdrBytes = elfBytes.take (64 + 56 * ePhnum))
     (hslice : slice = (elfBytes.drop fileOff).take len)
     (hcheck : phdrMapsFileSlice hdrBytes ePhnum fileOff vaddr len wantFlags forbidFlags = true) :
-    slice.length = len := by
-  unfold phdrMapsFileSlice elf64HeaderOk at hcheck
-  simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hcheck
-  obtain ⟨hhdr_ok, hany⟩ := hcheck
-  have hhdr_len : hdrBytes.length ≥ 64 + 56 * ePhnum := hhdr_ok.1.1.1.1.1.1.1.1.1.1.1.1
-  have helf_ge : 64 + 56 * ePhnum ≤ elfBytes.length := by
-    rw [hhdr, List.length_take] at hhdr_len; omega
-  have hphoff_elf : Arm64.Process.listReadU64LE elfBytes 32 = 64 := by
-    rw [← listReadU64LE_take elfBytes (n := 64 + 56 * ePhnum) (by omega), ← hhdr]
-    exact hhdr_ok.1.1.2
-  have hphnum_elf : Arm64.Process.listReadU16LE elfBytes 56 = ePhnum := by
-    rw [← listReadU16LE_take elfBytes (n := 64 + 56 * ePhnum) (by omega), ← hhdr]
-    exact hhdr_ok.2
-  obtain ⟨phdrVaddr, maxEnd, hphdrs, _⟩ := elfImage_parse_ok_extract hparse
-  rw [hphoff_elf, hphnum_elf] at hphdrs
-  rw [hhdr, List.drop_take] at hany
-  have hpred_take : ∀ (ph : List (BitVec 8)) (m : Nat), 56 ≤ m →
-      phdrEntryMapsFileSlice fileOff vaddr len wantFlags forbidFlags (ph.take m) =
-      phdrEntryMapsFileSlice fileOff vaddr len wantFlags forbidFlags ph := by
-    intro ph m hm; unfold phdrEntryMapsFileSlice
-    rw [listReadU32LE_take ph (by omega), listReadU32LE_take ph (by omega),
-      listReadU64LE_take ph (by omega), listReadU64LE_take ph (by omega),
-      listReadU64LE_take ph (by omega), listReadU64LE_take ph (by omega)]
-  have hpred_pt : ∀ (ph : List (BitVec 8)),
-      phdrEntryMapsFileSlice fileOff vaddr len wantFlags forbidFlags ph = true →
-      Arm64.Process.listReadU32LE ph 0 = 1 ∧ Arm64.Process.listReadU64LE ph 40 > 0 := by
-    intro ph hp; unfold phdrEntryMapsFileSlice at hp
-    simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hp
-    exact ⟨hp.1.1.1.1.1.1.1, hp.1.1.1.1.2⟩
-  obtain ⟨ph, _, hph_ok, _, hpt⟩ :=
-    parseProgramHeaders_find hpred_take hpred_pt ePhnum (elfBytes.drop 64) (56 * ePhnum)
-      [] img.segments 0#64 phdrVaddr 0 maxEnd (by omega) (by simpa using hany) hphdrs
-  unfold phdrEntryMapsFileSlice at hph_ok
-  simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hph_ok
-  have hoff_bound := hpt.pOffset_bound
-  have hlen_fsz := hph_ok.1.1.2
-  have hfoff := hph_ok.2
-  rw [hslice, List.length_take, List.length_drop]
-  omega
+    slice.length = len :=
+  phdrMapsFileSlice_slice_length_for (eMachine := 183) hparse hhdr hslice hcheck
 
 /-- General soundness of `phdrMapsFileSlice` against `ElfImage.parse` and `ElfImage.loadState`. -/
 theorem phdrMapsFileSlice_sound {elfBytes : List (BitVec 8)} {img : Arm64.Process.ElfImage}
@@ -964,104 +98,9 @@ theorem phdrMapsFileSlice_sound {elfBytes : List (BitVec 8)} {img : Arm64.Proces
             x := (pFlags &&& 1) != 0 } ∧
         s0.mem.isLazyFree a = false ∧
         s0.mem.read8 a = slice[i]'(by
-          rw [phdrMapsFileSlice_slice_length hparse hhdr hslice hcheck]; exact hi) := by
-  have hslice_len : slice.length = len :=
-    phdrMapsFileSlice_slice_length hparse hhdr hslice hcheck
-  unfold phdrMapsFileSlice elf64HeaderOk at hcheck
-  simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hcheck
-  obtain ⟨hhdr_ok, hany⟩ := hcheck
-  have hhdr_len : hdrBytes.length ≥ 64 + 56 * ePhnum := hhdr_ok.1.1.1.1.1.1.1.1.1.1.1.1
-  have helf_ge : 64 + 56 * ePhnum ≤ elfBytes.length := by
-    rw [hhdr, List.length_take] at hhdr_len; omega
-  have hphoff_elf : Arm64.Process.listReadU64LE elfBytes 32 = 64 := by
-    rw [← listReadU64LE_take elfBytes (n := 64 + 56 * ePhnum) (by omega), ← hhdr]
-    exact hhdr_ok.1.1.2
-  have hphnum_elf : Arm64.Process.listReadU16LE elfBytes 56 = ePhnum := by
-    rw [← listReadU16LE_take elfBytes (n := 64 + 56 * ePhnum) (by omega), ← hhdr]
-    exact hhdr_ok.2
-  obtain ⟨phdrVaddr, maxEnd, hphdrs, hwf⟩ := elfImage_parse_ok_extract hparse
-  rw [hphoff_elf, hphnum_elf] at hphdrs
-  rw [hhdr, List.drop_take] at hany
-  have hpred_take : ∀ (ph : List (BitVec 8)) (m : Nat), 56 ≤ m →
-      phdrEntryMapsFileSlice fileOff vaddr len wantFlags forbidFlags (ph.take m) =
-      phdrEntryMapsFileSlice fileOff vaddr len wantFlags forbidFlags ph := by
-    intro ph m hm; unfold phdrEntryMapsFileSlice
-    rw [listReadU32LE_take ph (by omega), listReadU32LE_take ph (by omega),
-      listReadU64LE_take ph (by omega), listReadU64LE_take ph (by omega),
-      listReadU64LE_take ph (by omega), listReadU64LE_take ph (by omega)]
-  have hpred_pt : ∀ (ph : List (BitVec 8)),
-      phdrEntryMapsFileSlice fileOff vaddr len wantFlags forbidFlags ph = true →
-      Arm64.Process.listReadU32LE ph 0 = 1 ∧ Arm64.Process.listReadU64LE ph 40 > 0 := by
-    intro ph hp; unfold phdrEntryMapsFileSlice at hp
-    simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hp
-    exact ⟨hp.1.1.1.1.1.1.1, hp.1.1.1.1.2⟩
-  obtain ⟨ph, reg, hph_ok, hreg_mem, hpt⟩ :=
-    parseProgramHeaders_find hpred_take hpred_pt ePhnum (elfBytes.drop 64) (56 * ePhnum)
-      [] img.segments 0#64 phdrVaddr 0 maxEnd (by omega) (by simpa using hany) hphdrs
-  unfold phdrEntryMapsFileSlice at hph_ok
-  simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hph_ok
-  obtain ⟨hpgStart_le, hlead_le_off, hpgEnd_ge, hpg_end_bound, hreg_start_nat, hreg_len,
-    hreg_file_byte, _⟩ := parsedPtLoad_geom hpt
-  have hflags_eq := hpt.pFlags_eq
-  have hoff_bound := hpt.pOffset_bound
-  have hwant := hph_ok.1.1.1.1.1.1.2
-  have hforbid := hph_ok.1.1.1.1.1.2
-  have hpv_le := hph_ok.1.1.1.2
-  have hlen_fsz := hph_ok.1.1.2
-  have hfsz_msz := hph_ok.1.2
-  have hfoff := hph_ok.2
-  clear hphdrs hhdr_ok hany hph_ok hpt
-  generalize Arm64.Process.listReadU32LE ph 4 = pFlags at *
-  generalize Arm64.Process.listReadU64LE ph 8 = pOffset at *
-  generalize Arm64.Process.listReadU64LE ph 16 = pVaddr at *
-  generalize Arm64.Process.listReadU64LE ph 32 = pFilesz at *
-  generalize Arm64.Process.listReadU64LE ph 40 = pMemsz at *
-  generalize Arm64.Process.pageAlignDown pVaddr = pageStart at *
-  generalize hlead_def : pVaddr - pageStart = lead at *
-  generalize Arm64.Process.pageAlignUp (pVaddr + pMemsz) = pageEnd at *
-  generalize hrs_def : pageEnd - pageStart = regionSize at *
-  simp only [Arm64.Process.ElfImage.WellFormed, Bool.and_eq_true, List.all_eq_true,
-    decide_eq_true_eq] at hwf
-  have hreg_brk : reg.start.toNat + reg.bytes.length ≤ img.brkStart.toNat := hwf.2 reg hreg_mem
-  have hvaddr_brk : vaddr.toNat + len ≤ img.brkStart.toNat := by
-    rw [hreg_start_nat, hreg_len] at hreg_brk; omega
-  have hpointwise : ∀ (i : Nat) (hi : i < len),
-      let a := vaddr + BitVec.ofNat 64 i
-      s0.mem.perm a = some
-        { r := (pFlags &&& 4) != 0
-          w := (pFlags &&& 2) != 0
-          x := (pFlags &&& 1) != 0 } ∧
-      s0.mem.isLazyFree a = false ∧
-      s0.mem.read8 a = slice[i]'(by rw [hslice_len]; exact hi) := by
-    intro i hi
-    dsimp only
-    let a := vaddr + BitVec.ofNat 64 i
-    have ha_nat : a.toNat = vaddr.toNat + i := by
-      change (vaddr + BitVec.ofNat 64 i).toNat = vaddr.toNat + i
-      rw [BitVec.toNat_add, BitVec.toNat_ofNat]
-      omega
-    have hlo : reg.start.toNat ≤ a.toNat := by rw [hreg_start_nat, ha_nat]; omega
-    have hhi : a.toNat < reg.start.toNat + reg.bytes.length := by
-      rw [hreg_start_nat, hreg_len, ha_nat]; omega
-    obtain ⟨_, hperm, hlazy, hread⟩ := loadState_cell_of_mem_segments hload hreg_mem hlo hhi
-    rw [hflags_eq] at hperm
-    refine ⟨hperm, hlazy, ?_⟩
-    have hgetD_reg : reg.bytes[a.toNat - reg.start.toNat]'(by omega) =
-        reg.bytes.getD (a.toNat - reg.start.toNat) 0#8 := by
-      rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by omega)]; rfl
-    rw [hread, hgetD_reg, hreg_file_byte (a.toNat - reg.start.toNat)
-      (by rw [ha_nat, hreg_start_nat]; omega) (by omega) (by omega)]
-    have hfile_eq : (pOffset - lead) + (a.toNat - reg.start.toNat) = fileOff + i := by
-      rw [ha_nat, hreg_start_nat]; omega
-    rw [hfile_eq, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by omega)]
-    subst hslice
-    simp only [Option.getD_some, List.getElem_take, List.getElem_drop]
-  have hread_bytes : s0.mem.readBytes vaddr len = slice := by
-    rw [← hslice_len]
-    apply readBytes_eq_of_read8
-    intro i hi
-    exact (hpointwise i (by omega)).2.2
-  exact ⟨hvaddr_brk, hslice_len, hread_bytes, pFlags, hwant, hforbid, hpointwise⟩
+          rw [phdrMapsFileSlice_slice_length hparse hhdr hslice hcheck]; exact hi) :=
+  phdrMapsFileSlice_sound_for (eMachine := 183) hparse (arm64_loadState_memLoaded hload)
+    hhdr hslice hcheck
 
 /-- RX (`PF_R | PF_X`, non-`PF_W`: `wantFlags = 5, forbidFlags = 2`) soundness of `phdrMapsFileSlice`. -/
 theorem phdrMapsFileSlice_rx_sound {elfBytes : List (BitVec 8)} {img : Arm64.Process.ElfImage}
@@ -1081,28 +120,9 @@ theorem phdrMapsFileSlice_rx_sound {elfBytes : List (BitVec 8)} {img : Arm64.Pro
       s0.mem.isLazyFree a = false ∧
       s0.mem.read8 a = slice[i]'(by
         have := (phdrMapsFileSlice_sound hparse hload hhdr hslice hcheck).2.1
-        omega) := by
-  obtain ⟨hbrk, hlen, hrb, pFlags, hwant, hforbid, hpt⟩ :=
-    phdrMapsFileSlice_sound hparse hload hhdr hslice hcheck
-  have hr4 : pFlags &&& 4 = 4 := by
-    calc pFlags &&& 4 = pFlags &&& (5 &&& 4) := rfl
-      _ = (pFlags &&& 5) &&& 4 := (Nat.and_assoc pFlags 5 4).symm
-      _ = 5 &&& 4 := by rw [hwant]
-      _ = 4 := rfl
-  have hx1 : pFlags &&& 1 = 1 := by
-    calc pFlags &&& 1 = pFlags &&& (5 &&& 1) := rfl
-      _ = (pFlags &&& 5) &&& 1 := (Nat.and_assoc pFlags 5 1).symm
-      _ = 5 &&& 1 := by rw [hwant]
-      _ = 1 := rfl
-  have hperm_eq :
-      ({ r := (pFlags &&& 4) != 0, w := (pFlags &&& 2) != 0, x := (pFlags &&& 1) != 0 } : Arm64.Perm) =
-      Arm64.Perm.rx := by
-    rw [hr4, hforbid, hx1]
-    rfl
-  refine ⟨hbrk, hlen, hrb, ?_⟩
-  intro i hi
-  obtain ⟨hp, hl, hb⟩ := hpt i hi
-  exact ⟨hp.trans (congrArg some hperm_eq), hl, hb⟩
+        omega) :=
+  phdrMapsFileSlice_rx_sound_for (eMachine := 183) hparse (arm64_loadState_memLoaded hload)
+    hhdr hslice hcheck
 
 /-- Read-only (`PF_R`, non-`PF_W`: `wantFlags = 4, forbidFlags = 2`) soundness of `phdrMapsFileSlice`,
     covering both dedicated `PF_R` segments (`Perm.ro`) and `--no-rosegment` `PF_R | PF_X` segments (`Perm.rx`). -/
@@ -1124,23 +144,9 @@ theorem phdrMapsFileSlice_ro_sound {elfBytes : List (BitVec 8)} {img : Arm64.Pro
       s0.mem.isLazyFree a = false ∧
       s0.mem.read8 a = slice[i]'(by
         have := (phdrMapsFileSlice_sound hparse hload hhdr hslice hcheck).2.1
-        omega) := by
-  obtain ⟨hbrk, hlen, hrb, pFlags, hwant, hforbid, hpt⟩ :=
-    phdrMapsFileSlice_sound hparse hload hhdr hslice hcheck
-  refine ⟨hbrk, hlen, hrb, ?_⟩
-  intro i hi
-  dsimp only
-  obtain ⟨hp, hl, hb⟩ := hpt i hi
-  rw [hwant, hforbid] at hp
-  cases hx : ((pFlags &&& 1) != 0)
-  · rw [hx] at hp
-    have hp' : s0.mem.perm (vaddr + BitVec.ofNat 64 i) = some .ro := hp
-    refine ⟨Or.inl hp', ?_, hl, hb⟩
-    simp [Arm64.Mem.Frozen, hp', Arm64.Perm.ro, Arm64.Perm.frozen]
-  · rw [hx] at hp
-    have hp' : s0.mem.perm (vaddr + BitVec.ofNat 64 i) = some .rx := hp
-    refine ⟨Or.inr hp', ?_, hl, hb⟩
-    simp [Arm64.Mem.Frozen, hp', Arm64.Perm.rx, Arm64.Perm.frozen]
+        omega) :=
+  phdrMapsFileSlice_ro_sound_for (eMachine := 183) hparse (arm64_loadState_memLoaded hload)
+    hhdr hslice hcheck
 
 /-- Strict `PF_R` (`wantFlags = 4, forbidFlags = 3`, excluding `PF_W | PF_X`) soundness of `phdrMapsFileSlice`. -/
 theorem phdrMapsFileSlice_ro_strict_sound {elfBytes : List (BitVec 8)} {img : Arm64.Process.ElfImage}
@@ -1160,28 +166,9 @@ theorem phdrMapsFileSlice_ro_strict_sound {elfBytes : List (BitVec 8)} {img : Ar
       s0.mem.isLazyFree a = false ∧
       s0.mem.read8 a = slice[i]'(by
         have := (phdrMapsFileSlice_sound hparse hload hhdr hslice hcheck).2.1
-        omega) := by
-  obtain ⟨hbrk, hlen, hrb, pFlags, hwant, hforbid, hpt⟩ :=
-    phdrMapsFileSlice_sound hparse hload hhdr hslice hcheck
-  have hw0 : pFlags &&& 2 = 0 := by
-    calc pFlags &&& 2 = pFlags &&& (3 &&& 2) := rfl
-      _ = (pFlags &&& 3) &&& 2 := (Nat.and_assoc pFlags 3 2).symm
-      _ = 0 &&& 2 := by rw [hforbid]
-      _ = 0 := rfl
-  have hx0 : pFlags &&& 1 = 0 := by
-    calc pFlags &&& 1 = pFlags &&& (3 &&& 1) := rfl
-      _ = (pFlags &&& 3) &&& 1 := (Nat.and_assoc pFlags 3 1).symm
-      _ = 0 &&& 1 := by rw [hforbid]
-      _ = 0 := rfl
-  have hperm_eq :
-      ({ r := (pFlags &&& 4) != 0, w := (pFlags &&& 2) != 0, x := (pFlags &&& 1) != 0 } : Arm64.Perm) =
-      Arm64.Perm.ro := by
-    rw [hwant, hw0, hx0]
-    rfl
-  refine ⟨hbrk, hlen, hrb, ?_⟩
-  intro i hi
-  obtain ⟨hp, hl, hb⟩ := hpt i hi
-  exact ⟨hp.trans (congrArg some hperm_eq), hl, hb⟩
+        omega) :=
+  phdrMapsFileSlice_ro_strict_sound_for (eMachine := 183) hparse (arm64_loadState_memLoaded hload)
+    hhdr hslice hcheck
 
 /-- RW (`PF_R | PF_W`, non-`PF_X`: `wantFlags = 6, forbidFlags = 1`) soundness of `phdrMapsFileSlice`. -/
 theorem phdrMapsFileSlice_rw_sound {elfBytes : List (BitVec 8)} {img : Arm64.Process.ElfImage}
@@ -1201,28 +188,9 @@ theorem phdrMapsFileSlice_rw_sound {elfBytes : List (BitVec 8)} {img : Arm64.Pro
       s0.mem.isLazyFree a = false ∧
       s0.mem.read8 a = slice[i]'(by
         have := (phdrMapsFileSlice_sound hparse hload hhdr hslice hcheck).2.1
-        omega) := by
-  obtain ⟨hbrk, hlen, hrb, pFlags, hwant, hforbid, hpt⟩ :=
-    phdrMapsFileSlice_sound hparse hload hhdr hslice hcheck
-  have hr4 : pFlags &&& 4 = 4 := by
-    calc pFlags &&& 4 = pFlags &&& (6 &&& 4) := rfl
-      _ = (pFlags &&& 6) &&& 4 := (Nat.and_assoc pFlags 6 4).symm
-      _ = 6 &&& 4 := by rw [hwant]
-      _ = 4 := rfl
-  have hw2 : pFlags &&& 2 = 2 := by
-    calc pFlags &&& 2 = pFlags &&& (6 &&& 2) := rfl
-      _ = (pFlags &&& 6) &&& 2 := (Nat.and_assoc pFlags 6 2).symm
-      _ = 6 &&& 2 := by rw [hwant]
-      _ = 2 := rfl
-  have hperm_eq :
-      ({ r := (pFlags &&& 4) != 0, w := (pFlags &&& 2) != 0, x := (pFlags &&& 1) != 0 } : Arm64.Perm) =
-      Arm64.Perm.rw := by
-    rw [hr4, hw2, hforbid]
-    rfl
-  refine ⟨hbrk, hlen, hrb, ?_⟩
-  intro i hi
-  obtain ⟨hp, hl, hb⟩ := hpt i hi
-  exact ⟨hp.trans (congrArg some hperm_eq), hl, hb⟩
+        omega) :=
+  phdrMapsFileSlice_rw_sound_for (eMachine := 183) hparse (arm64_loadState_memLoaded hload)
+    hhdr hslice hcheck
 
 /-- Soundness of `checkPhdrBssDataAtom` against `ElfImage.parse` and `ElfImage.loadState`:
     every byte of the `.bss` atom is mapped `Perm.rw`, non-`lazyFree`, and zero-initialized. -/
@@ -1241,121 +209,8 @@ theorem checkPhdrBssDataAtom_sound {elfBytes : List (BitVec 8)} {img : Arm64.Pro
       let a := base + BitVec.ofNat 64 i
       s0.mem.perm a = some .rw ∧
       s0.mem.isLazyFree a = false ∧
-      s0.mem.read8 a = 0#8 := by
-  dsimp only
-  unfold checkPhdrBssDataAtom elf64HeaderOk at hcheck
-  simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hcheck
-  let nHdr := Arm64.Process.listReadU16LE hdrBytes 56
-  let base := pl.atomAddr atom.id
-  have halign : base.toNat % Nat.max atom.align 1 = 0 := hcheck.1.1.1.2
-  have hhok := hcheck.1.2
-  have hany : anyProgramHeader (phdrEntryMapsBssRange base atom.size) nHdr (hdrBytes.drop 64) = true :=
-    hcheck.2
-  have hhdr_len : hdrBytes.length ≥ 64 + 56 * nHdr := hhok.1.1.1.1.1.1.1.1.1.1.1.1
-  have hnHdr_pos : nHdr > 0 := hhok.1.1.1.1.1.1.1.1.1.1.1.2
-  have hphoff_hdr : Arm64.Process.listReadU64LE hdrBytes 32 = 64 := hhok.1.1.2
-  have hn_le : nHdr ≤ ePhnum ∧ 64 + 56 * nHdr ≤ elfBytes.length := by
-    rw [hhdr, List.length_take] at hhdr_len
-    omega
-  have hphoff_elf : Arm64.Process.listReadU64LE elfBytes 32 = 64 := by
-    rw [← listReadU64LE_take elfBytes (n := 64 + 56 * ePhnum) (by omega), ← hhdr]
-    exact hphoff_hdr
-  have hphnum_elf : Arm64.Process.listReadU16LE elfBytes 56 = nHdr := by
-    rw [← listReadU16LE_take elfBytes (n := 64 + 56 * ePhnum) (by omega), ← hhdr]
-  obtain ⟨phdrVaddr, maxEnd, hphdrs, hwf⟩ := elfImage_parse_ok_extract hparse
-  rw [hphoff_elf, hphnum_elf] at hphdrs
-  rw [hhdr, List.drop_take] at hany
-  have hpred_take : ∀ (ph : List (BitVec 8)) (m : Nat), 56 ≤ m →
-      phdrEntryMapsBssRange base atom.size (ph.take m) =
-      phdrEntryMapsBssRange base atom.size ph := by
-    intro ph m hm
-    unfold phdrEntryMapsBssRange
-    rw [listReadU32LE_take ph (by omega), listReadU32LE_take ph (by omega),
-      listReadU64LE_take ph (by omega), listReadU64LE_take ph (by omega),
-      listReadU64LE_take ph (by omega)]
-  have hpred_pt : ∀ (ph : List (BitVec 8)),
-      phdrEntryMapsBssRange base atom.size ph = true →
-      Arm64.Process.listReadU32LE ph 0 = 1 ∧ Arm64.Process.listReadU64LE ph 40 > 0 := by
-    intro ph hp
-    unfold phdrEntryMapsBssRange at hp
-    simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hp
-    exact ⟨hp.1.1.1.1.1.1, hp.1.1.1.2⟩
-  obtain ⟨ph, reg, hph_ok, hreg_mem, hpt⟩ :=
-    parseProgramHeaders_find hpred_take hpred_pt nHdr (elfBytes.drop 64) (56 * ePhnum)
-      [] img.segments 0#64 phdrVaddr 0 maxEnd (by omega) (by simpa using hany) hphdrs
-  unfold phdrEntryMapsBssRange at hph_ok
-  simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hph_ok
-  obtain ⟨hpgStart_le, _, hpgEnd_ge, hpg_end_bound, hreg_start_nat, hreg_len, _, hreg_zero⟩ :=
-    parsedPtLoad_geom hpt
-  have hflags_eq := hpt.pFlags_eq
-  have hwant := hph_ok.1.1.1.1.1.2
-  have hforbid := hph_ok.1.1.1.1.2
-  have hfsz_le := hph_ok.1.2
-  have hmsz_ge := hph_ok.2
-  clear hparse hphdrs hhok hany hph_ok hpt
-  generalize Arm64.Process.listReadU32LE ph 4 = pFlags at *
-  generalize Arm64.Process.listReadU64LE ph 16 = pVaddr at *
-  generalize Arm64.Process.listReadU64LE ph 32 = pFilesz at *
-  generalize Arm64.Process.listReadU64LE ph 40 = pMemsz at *
-  generalize Arm64.Process.pageAlignDown pVaddr = pageStart at *
-  generalize hlead_def : pVaddr - pageStart = lead at *
-  generalize Arm64.Process.pageAlignUp (pVaddr + pMemsz) = pageEnd at *
-  generalize hrs_def : pageEnd - pageStart = regionSize at *
-  simp only [Arm64.Process.ElfImage.WellFormed, Bool.and_eq_true, List.all_eq_true,
-    decide_eq_true_eq] at hwf
-  have hreg_brk : reg.start.toNat + reg.bytes.length ≤ img.brkStart.toNat := hwf.2 reg hreg_mem
-  have hbase_brk : base.toNat + atom.size ≤ img.brkStart.toNat := by
-    rw [hreg_start_nat, hreg_len] at hreg_brk
-    omega
-  have hr4 : pFlags &&& 4 = 4 := by
-    calc pFlags &&& 4 = pFlags &&& (6 &&& 4) := rfl
-      _ = (pFlags &&& 6) &&& 4 := (Nat.and_assoc pFlags 6 4).symm
-      _ = 6 &&& 4 := by rw [hwant]
-      _ = 4 := rfl
-  have hw2 : pFlags &&& 2 = 2 := by
-    calc pFlags &&& 2 = pFlags &&& (6 &&& 2) := rfl
-      _ = (pFlags &&& 6) &&& 2 := (Nat.and_assoc pFlags 6 2).symm
-      _ = 6 &&& 2 := by rw [hwant]
-      _ = 2 := rfl
-  have hrwx : reg.perm = Arm64.Perm.rw := by
-    rw [hflags_eq]
-    change ({ r := (pFlags &&& 4) != 0, w := (pFlags &&& 2) != 0, x := (pFlags &&& 1) != 0 } : Arm64.Perm) =
-      Arm64.Perm.rw
-    rw [hr4, hw2, hforbid]
-    rfl
-  have hpointwise : ∀ (i : Nat) (hi : i < atom.size),
-      let a := base + BitVec.ofNat 64 i
-      s0.mem.perm a = some .rw ∧
-      s0.mem.isLazyFree a = false ∧
-      s0.mem.read8 a = 0#8 := by
-    intro i hi
-    dsimp only
-    let a := base + BitVec.ofNat 64 i
-    have ha_nat : a.toNat = base.toNat + i := by
-      change (base + BitVec.ofNat 64 i).toNat = base.toNat + i
-      rw [BitVec.toNat_add, BitVec.toNat_ofNat]
-      omega
-    have hlo : reg.start.toNat ≤ a.toNat := by rw [hreg_start_nat, ha_nat]; omega
-    have hhi : a.toNat < reg.start.toNat + reg.bytes.length := by
-      rw [hreg_start_nat, hreg_len, ha_nat]; omega
-    obtain ⟨_, hperm, hlazy, hread⟩ := loadState_cell_of_mem_segments hload hreg_mem hlo hhi
-    rw [hrwx] at hperm
-    refine ⟨hperm, hlazy, ?_⟩
-    have hgetD_reg : reg.bytes[a.toNat - reg.start.toNat]'(by omega) =
-        reg.bytes.getD (a.toNat - reg.start.toNat) 0#8 := by
-      rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by omega)]; rfl
-    rw [hread, hgetD_reg]
-    exact hreg_zero (a.toNat - reg.start.toNat)
-      (by rw [ha_nat, hreg_start_nat]; omega) (by omega) (by omega)
-  have hread_bytes : s0.mem.readBytes base atom.size = List.replicate atom.size 0#8 := by
-    have hrep_len : (List.replicate atom.size 0#8).length = atom.size := List.length_replicate
-    conv => lhs; rw [← hrep_len]
-    apply readBytes_eq_of_read8
-    intro i hi
-    rw [List.getElem_replicate]
-    exact (hpointwise i (by omega)).2.2
-  exact ⟨hbase_brk, halign, hread_bytes, hpointwise⟩
-
+      s0.mem.read8 a = 0#8 :=
+  checkPhdrBssDataAtomFor_sound hparse (arm64_loadState_memLoaded hload) hhdr hcheck
 
 /-! ## 3. Per-Offset Instruction Extraction (`codeAtomRealizesSlice`) -/
 
@@ -1366,16 +221,6 @@ private theorem drop_drop_eq {α : Type} : ∀ (a b : Nat) (xs : List α),
   | a + 1, b, _ :: xs => by
     simp only [List.drop_succ_cons, Nat.succ_add]
     exact drop_drop_eq a b xs
-
-private theorem getD_drop (xs : List (BitVec 8)) (off k : Nat) :
-    (xs.drop off).getD k 0#8 = xs.getD (off + k) 0#8 := by
-  simp only [List.getD_eq_getElem?_getD, List.getElem?_drop]
-
-/-- Reading a 32-bit little-endian word at `k` from `xs.drop off` equals reading at `off + k`. -/
-theorem word32OfBytesLE_drop (xs : List (BitVec 8)) (off k : Nat) :
-    Arm64.word32OfBytesLE (xs.drop off) k = Arm64.word32OfBytesLE xs (off + k) := by
-  unfold Arm64.word32OfBytesLE
-  simp only [getD_drop, Nat.add_assoc]
 
 private theorem word32OfBytesLE_drop_zero (xs : List (BitVec 8)) (off : Nat) :
     Arm64.word32OfBytesLE (xs.drop off) 0 = Arm64.word32OfBytesLE xs off := by
@@ -1431,20 +276,8 @@ theorem tlsIeInRangeBV_iff (target : BitVec 64) :
 
 /-- Any `RelocSite` returned by `relocSiteAt relocs off` belongs to `relocs` at offset `off`. -/
 theorem relocSiteAt_some {relocs : List RelocSite} {off : Nat} {r : RelocSite}
-    (h : relocSiteAt relocs off = some r) : r ∈ relocs ∧ r.offset = off := by
-  unfold relocSiteAt at h
-  induction relocs with
-  | nil => cases h
-  | cons hd tl ih =>
-    simp only [List.find?] at h
-    cases heq : (hd.offset == off)
-    · rw [heq] at h
-      obtain ⟨hmem, hoff⟩ := ih h
-      exact ⟨List.mem_cons.mpr (Or.inr hmem), hoff⟩
-    · rw [heq] at h
-      injection h with hr
-      subst hr
-      exact ⟨List.mem_cons.mpr (Or.inl rfl), beq_iff_eq.mp heq⟩
+    (h : relocSiteAt relocs off = some r) : r ∈ relocs ∧ r.offset = off :=
+  relocSiteAtFor_some (arch := arm64RelocArch) h
 
 /-- Unpack `relaxableAdrpAddAt atom off = some (rd, r1)` into its `off` and `off + 4` relocations. -/
 theorem relaxableAdrpAddAt_some {atom : CodeAtom} {off : Nat} {rd : BitVec 32} {r1 : RelocSite}
@@ -2196,72 +1029,12 @@ theorem codeAtomRealizesSlice_singleReloc {atom : CodeAtom} {pl : LinkPlacement}
 
 /-! ## 4. Data-Atom, Veneer, & Combined `checkPhdrSlice*` Soundness -/
 
-private theorem listGetByte_take (bs : List (BitVec 8)) {off n : Nat} (h : off < n) :
-    Arm64.Process.listGetByte (bs.take n) off = Arm64.Process.listGetByte bs off := by
-  unfold Arm64.Process.listGetByte
-  rw [List.drop_take]
-  obtain ⟨m, hm⟩ : ∃ m, n - off = m + 1 := ⟨n - off - 1, by omega⟩
-  rw [hm]
-  cases bs.drop off <;> rfl
-
-private theorem anyProgramHeader_take (p : List (BitVec 8) → Bool)
-    (hp : ∀ (ph : List (BitVec 8)) (m : Nat), 56 ≤ m → p (ph.take m) = p ph) :
-    ∀ (n : Nat) (tbl : List (BitVec 8)),
-      anyProgramHeader p n (tbl.take (56 * n)) = anyProgramHeader p n tbl
-  | 0, _ => rfl
-  | n + 1, tbl => by
-    unfold anyProgramHeader
-    have hhead : p (tbl.take (56 * (n + 1))) = p tbl := hp tbl (56 * (n + 1)) (by omega)
-    have hdrop : (tbl.take (56 * (n + 1))).drop 56 = (tbl.drop 56).take (56 * n) := by
-      rw [List.drop_take]
-      congr 1
-    rw [hhead, hdrop, anyProgramHeader_take p hp n (tbl.drop 56)]
-
 private theorem phdrMapsFileSlice_take_exact {hdrBytes : List (BitVec 8)}
     {nHdr fileOff : Nat} {vaddr : BitVec 64} {len wf ff : Nat}
     (h : phdrMapsFileSlice hdrBytes nHdr fileOff vaddr len wf ff = true) :
     hdrBytes.length ≥ 64 + 56 * nHdr ∧
-    phdrMapsFileSlice (hdrBytes.take (64 + 56 * nHdr)) nHdr fileOff vaddr len wf ff = true := by
-  unfold phdrMapsFileSlice at h ⊢
-  simp only [Bool.and_eq_true] at h ⊢
-  obtain ⟨hhdr, hany⟩ := h
-  have hhdr_u := hhdr
-  unfold elf64HeaderOk at hhdr_u
-  simp only [Bool.and_eq_true, and_assoc, decide_eq_true_eq] at hhdr_u
-  have hlen : hdrBytes.length ≥ 64 + 56 * nHdr := hhdr_u.1
-  have hn_pos : nHdr > 0 := hhdr_u.2.1
-  refine ⟨hlen, ?_, ?_⟩
-  · unfold elf64HeaderOk at hhdr ⊢
-    conv =>
-      lhs
-      rw [List.length_take, Nat.min_eq_left hlen,
-        decide_eq_true (Nat.le_refl _), ← decide_eq_true hlen,
-        listGetByte_take hdrBytes (by omega),
-        listGetByte_take hdrBytes (by omega),
-        listGetByte_take hdrBytes (by omega),
-        listGetByte_take hdrBytes (by omega),
-        listGetByte_take hdrBytes (by omega),
-        listGetByte_take hdrBytes (by omega),
-        listReadU16LE_take hdrBytes (by omega),
-        listReadU16LE_take hdrBytes (by omega),
-        listReadU64LE_take hdrBytes (by omega),
-        listReadU16LE_take hdrBytes (by omega),
-        listReadU16LE_take hdrBytes (by omega)]
-    exact hhdr
-  · have hdrop : (hdrBytes.take (64 + 56 * nHdr)).drop 64 = (hdrBytes.drop 64).take (56 * nHdr) := by
-      rw [List.drop_take]
-      congr 1
-      omega
-    have hp : ∀ (ph : List (BitVec 8)) (m : Nat), 56 ≤ m →
-        phdrEntryMapsFileSlice fileOff vaddr len wf ff (ph.take m) =
-        phdrEntryMapsFileSlice fileOff vaddr len wf ff ph := by
-      intro ph m hm
-      unfold phdrEntryMapsFileSlice
-      rw [listReadU32LE_take ph (by omega), listReadU32LE_take ph (by omega),
-        listReadU64LE_take ph (by omega), listReadU64LE_take ph (by omega),
-        listReadU64LE_take ph (by omega), listReadU64LE_take ph (by omega)]
-    rw [hdrop, anyProgramHeader_take _ hp nHdr (hdrBytes.drop 64)]
-    exact hany
+    phdrMapsFileSlice (hdrBytes.take (64 + 56 * nHdr)) nHdr fileOff vaddr len wf ff = true :=
+  phdrMapsFileSlice_take_exact_for (eMachine := 183) h
 
 /-- Soundness of the combined `checkPhdrSliceCodeAtom` witness checker against `ElfImage.parse`
     and `ElfImage.loadState`. -/
@@ -2334,50 +1107,8 @@ theorem dataAtomRealizesSlice_bounds {atom : ObjDataAtom} {pl : LinkPlacement}
     (h : dataAtomRealizesSlice atom pl slice = true) :
     slice.length = atom.size ∧
     (pl.atomAddr atom.id).toNat % Nat.max atom.align 1 = 0 ∧
-    (pl.atomAddr atom.id).toNat + atom.size ≤ 2 ^ 48 := by
-  unfold dataAtomRealizesSlice at h
-  simp only [Bool.and_eq_true, and_assoc, beq_iff_eq, decide_eq_true_eq] at h
-  exact ⟨h.1, h.2.1, h.2.2.1⟩
-
-private theorem headD_drop_eq_getD : ∀ (cur : Nat) (xs : List (BitVec 8)),
-    (xs.drop cur).headD 0#8 = xs.getD cur 0#8
-  | 0, [] => rfl
-  | 0, _ :: _ => rfl
-  | _ + 1, [] => by simp only [List.drop_nil, List.headD_nil, List.getD_nil]
-  | k + 1, _ :: tl => by
-    simp only [List.drop_succ_cons, headD_drop_eq_getD k tl, List.getD_cons_succ]
-
-private theorem tail_drop_eq : ∀ (cur : Nat) (xs : List (BitVec 8)),
-    (xs.drop cur).tail = xs.drop (cur + 1)
-  | 0, [] => rfl
-  | 0, _ :: _ => rfl
-  | _ + 1, [] => rfl
-  | k + 1, _ :: tl => by simp only [List.drop_succ_cons, tail_drop_eq k tl]
-
-private theorem dataAtomRealizesBytes_noRelocs_loop (atom : ObjDataAtom) (pl : LinkPlacement)
-    (slice : List (BitVec 8)) (hnorel : atom.relocs = []) :
-    ∀ (fuel cur i : Nat),
-      cur + fuel = atom.size →
-      cur ≤ i →
-      i < atom.size →
-      dataAtomRealizesBytes atom pl (pl.atomAddr atom.id) fuel cur
-        (atom.bytes.drop cur) (slice.drop cur) = true →
-      slice.getD i 0#8 = atom.bytes.getD i 0#8
-  | 0, cur, i, hsum, hle, hlt, _ => by omega
-  | fuel + 1, cur, i, hsum, hle, hlt, hloop => by
-    unfold dataAtomRealizesBytes at hloop
-    have hnge : ¬(cur ≥ atom.size) := by omega
-    simp only [hnge, ↓reduceIte] at hloop
-    have hrel_none : relocSiteAt atom.relocs cur = none := by
-      rw [hnorel]; rfl
-    rw [hrel_none] at hloop
-    dsimp only at hloop
-    rw [headD_drop_eq_getD, headD_drop_eq_getD, tail_drop_eq, tail_drop_eq] at hloop
-    simp only [Bool.and_eq_true, beq_iff_eq] at hloop
-    by_cases heq : i = cur
-    · subst heq; exact hloop.1
-    · exact dataAtomRealizesBytes_noRelocs_loop atom pl slice hnorel fuel (cur + 1) i
-        (by omega) (by omega) hlt hloop.2
+    (pl.atomAddr atom.id).toNat + atom.size ≤ 2 ^ 48 :=
+  dataAtomRealizesSliceFor_bounds (dataAtomRealizesSlice_eq_for atom pl slice ▸ h)
 
 /-- When `atom.relocs = []`, `dataAtomRealizesSlice` implies every byte of `slice` equals
     `atom.bytes.getD i 0#8` (raw initializers zero-padded to `atom.size`). -/
@@ -2388,17 +1119,8 @@ theorem dataAtomRealizesSlice_noRelocs {atom : ObjDataAtom} {pl : LinkPlacement}
     slice.length = atom.size ∧
     ∀ (i : Nat) (hi : i < atom.size),
       slice[i]'(by rw [(dataAtomRealizesSlice_bounds hreal).1]; exact hi) =
-        atom.bytes.getD i 0#8 := by
-  have hslice_len := (dataAtomRealizesSlice_bounds hreal).1
-  unfold dataAtomRealizesSlice at hreal
-  simp only [Bool.and_eq_true, and_assoc] at hreal
-  have hloop := hreal.2.2.2
-  refine ⟨hslice_len, ?_⟩
-  intro i hi
-  have hgetD := dataAtomRealizesBytes_noRelocs_loop atom pl slice hnorel atom.size 0 i
-    (by omega) (by omega) hi (by simpa only [List.drop_zero] using hloop)
-  rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by omega)] at hgetD
-  exact hgetD
+        atom.bytes.getD i 0#8 :=
+  dataAtomRealizesSliceFor_noRelocs (dataAtomRealizesSlice_eq_for atom pl slice ▸ hreal) hnorel
 
 /-- When `atom.relocs = []` and `atom.bytes.length = atom.size`, `slice = atom.bytes`. -/
 theorem dataAtomRealizesSlice_noRelocs_eq {atom : ObjDataAtom} {pl : LinkPlacement}
@@ -2406,13 +1128,8 @@ theorem dataAtomRealizesSlice_noRelocs_eq {atom : ObjDataAtom} {pl : LinkPlaceme
     (hreal : dataAtomRealizesSlice atom pl slice = true)
     (hnorel : atom.relocs = [])
     (hlen : atom.bytes.length = atom.size) :
-    slice = atom.bytes := by
-  obtain ⟨hslice_len, hpt⟩ := dataAtomRealizesSlice_noRelocs hreal hnorel
-  apply List.ext_getElem (by omega)
-  intro i hi1 hi2
-  have h := hpt i (by omega)
-  rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi2] at h
-  exact h
+    slice = atom.bytes :=
+  dataAtomRealizesSliceFor_noRelocs_eq (dataAtomRealizesSlice_eq_for atom pl slice ▸ hreal) hnorel hlen
 
 /-- Soundness of the combined `checkPhdrSliceRODataAtom` witness checker against `ElfImage.parse`
     and `ElfImage.loadState`. -/
@@ -2439,37 +1156,22 @@ theorem checkPhdrSliceRODataAtom_sound {elfBytes : List (BitVec 8)} {img : Arm64
       s0.mem.isLazyFree a = false ∧
       s0.mem.read8 a = slice[i]'(by
         have := (dataAtomRealizesSlice_bounds (by
-          unfold checkPhdrSliceRODataAtom at hcheck
+          rw [dataAtomRealizesSlice_eq_for]
+          unfold checkPhdrSliceRODataAtom checkPhdrSliceRODataAtomFor at hcheck
           simp only [Bool.and_eq_true] at hcheck
           exact hcheck.2)).1
         omega) := by
-  dsimp only
-  unfold checkPhdrSliceRODataAtom at hcheck
-  simp only [Bool.and_eq_true, and_assoc] at hcheck
-  obtain ⟨hro, hphdr, hreal⟩ := hcheck
-  obtain ⟨hslice_len, halign, _⟩ := dataAtomRealizesSlice_bounds hreal
-  obtain ⟨hhdr_len, hphdr_exact⟩ := phdrMapsFileSlice_take_exact hphdr
-  let nHdr := Arm64.Process.listReadU16LE hdrBytes 56
-  have htake_eq : hdrBytes.take (64 + 56 * nHdr) = elfBytes.take (64 + 56 * nHdr) := by
-    have hhdr_len' : (elfBytes.take (64 + 56 * ePhnum)).length ≥ 64 + 56 * nHdr := by
-      rw [← hhdr]; exact hhdr_len
-    have hle : 64 + 56 * nHdr ≤ 64 + 56 * ePhnum := by
-      rw [List.length_take] at hhdr_len'
-      omega
-    rw [hhdr, List.take_take, Nat.min_eq_left hle]
-  obtain ⟨hbrk, _, hrb, hpt⟩ :=
-    phdrMapsFileSlice_ro_sound hparse hload htake_eq hslice hphdr_exact
-  exact ⟨hro, hbrk, halign, hslice_len, hreal, hrb, hpt⟩
+  obtain ⟨h1, h2, h3, h4, h5, h6, h7⟩ :=
+    checkPhdrSliceRODataAtomFor_sound hparse (arm64_loadState_memLoaded hload) hhdr hslice hcheck
+  exact ⟨h1, h2, h3, h4, (dataAtomRealizesSlice_eq_for atom pl slice).trans h5, h6, h7⟩
 
 /-- Byte width of a supported data-section relocation (`8` for `.abs64`, `4` for `.abs32`/`.prel32`). -/
-def dataRelocWidth : Arm64.Obj.RelocKind → Nat
-  | .abs64 => 8
-  | .abs32 | .prel32 => 4
-  | _ => 0
+abbrev dataRelocWidth : Arm64.Obj.RelocKind → Nat :=
+  dataRelocWidthFor arm64RelocArch
 
 /-- Computable check whether byte offset `off` lies strictly inside an earlier data relocation in `atom`. -/
-def isInsideDataReloc (atom : ObjDataAtom) (off : Nat) : Bool :=
-  atom.relocs.any fun r => decide (r.offset < off ∧ off < r.offset + dataRelocWidth r.kind)
+abbrev isInsideDataReloc (atom : ObjDataAtom) (off : Nat) : Bool :=
+  isInsideDataRelocFor arm64RelocArch atom off
 
 /-- Propositional characterization of a data-section relocation `r` at `off`. -/
 def DataRelocProp (atom : ObjDataAtom) (pl : LinkPlacement) (slice : List (BitVec 8))
@@ -2487,85 +1189,6 @@ def DataRelocProp (atom : ObjDataAtom) (pl : LinkPlacement) (slice : List (BitVe
     (slice.drop off).take 4 = Arm64.leBytes32 ((t - pc).setWidth 32)
   | _ => False
 
-private theorem dataAtomRealizesBytes_extract (atom : ObjDataAtom) (pl : LinkPlacement)
-    (slice : List (BitVec 8)) {off : Nat}
-    (hnot_in : isInsideDataReloc atom off = false) :
-    ∀ (fuel cur : Nat),
-      atom.size ≤ cur + fuel →
-      cur ≤ off →
-      off < atom.size →
-      dataAtomRealizesBytes atom pl (pl.atomAddr atom.id) fuel cur
-        (atom.bytes.drop cur) (slice.drop cur) = true →
-      match relocSiteAt atom.relocs off with
-      | some r => DataRelocProp atom pl slice off r
-      | none => slice.getD off 0#8 = atom.bytes.getD off 0#8
-  | 0, cur, hfuel, hle, hlt, _ => by omega
-  | fuel + 1, cur, hfuel, hle, hlt, hloop => by
-    have hnot_in' : ∀ r ∈ atom.relocs, ¬(r.offset < off ∧ off < r.offset + dataRelocWidth r.kind) := by
-      unfold isInsideDataReloc at hnot_in
-      simp only [List.any_eq_false, decide_eq_true_eq] at hnot_in
-      exact hnot_in
-    unfold dataAtomRealizesBytes at hloop
-    have hnge : ¬(cur ≥ atom.size) := by omega
-    simp only [hnge, ↓reduceIte] at hloop
-    cases hrel : relocSiteAt atom.relocs cur with
-    | none =>
-      rw [hrel] at hloop
-      dsimp only at hloop
-      rw [headD_drop_eq_getD, headD_drop_eq_getD, tail_drop_eq, tail_drop_eq] at hloop
-      simp only [Bool.and_eq_true, beq_iff_eq] at hloop
-      by_cases heq : off = cur
-      · subst heq
-        rw [hrel]
-        exact hloop.1
-      · exact dataAtomRealizesBytes_extract atom pl slice hnot_in fuel (cur + 1)
-          (by omega) (by omega) hlt hloop.2
-    | some r =>
-      rw [hrel] at hloop
-      dsimp only at hloop
-      obtain ⟨hmem, hoff_r⟩ := relocSiteAt_some hrel
-      have hskip := hnot_in' r hmem
-      cases hk : r.kind <;> rw [hk] at hloop hskip <;> dsimp only at hloop <;> try cases hloop
-      · -- .prel32
-        rw [drop_drop_eq, drop_drop_eq] at hloop
-        simp only [Bool.and_eq_true, and_assoc, decide_eq_true_eq, prel32InRangeBV_iff, beq_iff_eq] at hloop
-        by_cases heq : off = cur
-        · subst heq
-          rw [hrel]
-          unfold DataRelocProp
-          dsimp only
-          rw [hk]
-          exact ⟨hloop.1, hloop.2.1, hloop.2.2.1⟩
-        · have hge4 : cur + 4 ≤ off := by simp only [dataRelocWidth] at hskip; omega
-          exact dataAtomRealizesBytes_extract atom pl slice hnot_in fuel (cur + 4)
-            (by omega) hge4 hlt hloop.2.2.2
-      · -- .abs64
-        rw [drop_drop_eq, drop_drop_eq] at hloop
-        simp only [Bool.and_eq_true, and_assoc, decide_eq_true_eq, beq_iff_eq] at hloop
-        by_cases heq : off = cur
-        · subst heq
-          rw [hrel]
-          unfold DataRelocProp
-          dsimp only
-          rw [hk]
-          exact ⟨hloop.1, hloop.2.1⟩
-        · have hge8 : cur + 8 ≤ off := by simp only [dataRelocWidth] at hskip; omega
-          exact dataAtomRealizesBytes_extract atom pl slice hnot_in fuel (cur + 8)
-            (by omega) hge8 hlt hloop.2.2
-      · -- .abs32
-        rw [drop_drop_eq, drop_drop_eq] at hloop
-        simp only [Bool.and_eq_true, and_assoc, decide_eq_true_eq, beq_iff_eq] at hloop
-        by_cases heq : off = cur
-        · subst heq
-          rw [hrel]
-          unfold DataRelocProp
-          dsimp only
-          rw [hk]
-          exact ⟨hloop.1, hloop.2.1⟩
-        · have hge4 : cur + 4 ≤ off := by simp only [dataRelocWidth] at hskip; omega
-          exact dataAtomRealizesBytes_extract atom pl slice hnot_in fuel (cur + 4)
-            (by omega) hge4 hlt hloop.2.2
-
 /-- Per-offset data-relocation extraction when `relocSiteAt atom.relocs off = some r`
     and `off` does not lie strictly inside an earlier multi-byte data relocation. -/
 theorem dataAtomRealizesSlice_reloc {atom : ObjDataAtom} {pl : LinkPlacement}
@@ -2575,12 +1198,10 @@ theorem dataAtomRealizesSlice_reloc {atom : ObjDataAtom} {pl : LinkPlacement}
     (hrel : relocSiteAt atom.relocs off = some r)
     (hnot_in : isInsideDataReloc atom off = false) :
     DataRelocProp atom pl slice off r := by
-  unfold dataAtomRealizesSlice at hreal
-  simp only [Bool.and_eq_true, and_assoc] at hreal
-  have hext := dataAtomRealizesBytes_extract atom pl slice hnot_in atom.size 0
-    (by omega) (by omega) hoff (by simpa only [List.drop_zero] using hreal.2.2.2)
-  rw [hrel] at hext
-  exact hext
+  have h := dataAtomRealizesSliceFor_reloc (arch := arm64RelocArch)
+    (dataAtomRealizesSlice_eq_for atom pl slice ▸ hreal) hoff hrel hnot_in
+  rcases r with ⟨_, kind, _, _⟩
+  cases kind <;> exact h
 
 /-- Per-offset raw-byte extraction when `relocSiteAt atom.relocs off = none`
     and `off` does not lie strictly inside an earlier multi-byte data relocation. -/
@@ -2591,15 +1212,9 @@ theorem dataAtomRealizesSlice_byte {atom : ObjDataAtom} {pl : LinkPlacement}
     (hnone : relocSiteAt atom.relocs off = none)
     (hnot_in : isInsideDataReloc atom off = false) :
     slice[off]'(by rw [(dataAtomRealizesSlice_bounds hreal).1]; exact hoff) =
-      atom.bytes.getD off 0#8 := by
-  have hslice_len := (dataAtomRealizesSlice_bounds hreal).1
-  unfold dataAtomRealizesSlice at hreal
-  simp only [Bool.and_eq_true, and_assoc] at hreal
-  have hext := dataAtomRealizesBytes_extract atom pl slice hnot_in atom.size 0
-    (by omega) (by omega) hoff (by simpa only [List.drop_zero] using hreal.2.2.2)
-  rw [hnone] at hext
-  rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by omega)] at hext
-  exact hext
+      atom.bytes.getD off 0#8 :=
+  dataAtomRealizesSliceFor_byte (arch := arm64RelocArch)
+    (dataAtomRealizesSlice_eq_for atom pl slice ▸ hreal) hoff hnone hnot_in
 
 /-- Soundness of `veneerRealizesSlice`: characterizes either an 8-byte-aligned 16-byte
     `__AArch64AbsLongThunk` or an in-range 4-byte `B targetAddr` trampoline. -/
@@ -2614,78 +1229,34 @@ theorem veneerRealizesSlice_sound {veneerAddr targetAddr : BitVec 64} {slice : L
 
 /-! ## 5. Subrange Realization & Byte-Slice Bridges (`codeAtomRangeRealizesSlice`) -/
 
-/-- Exact length of `(xs.drop start).take len` whenever `start + len ≤ xs.length`. -/
-theorem length_drop_take_of_le {α : Type _} (xs : List α) {start len : Nat}
-    (h : start + len ≤ xs.length) :
-    ((xs.drop start).take len).length = len := by
-  rw [List.length_take, List.length_drop]
-  omega
-
-/-- Reading a 32-bit little-endian word inside `xs.take len` when `off + 4 ≤ len`. -/
-theorem word32OfBytesLE_take (xs : List (BitVec 8)) {len off : Nat} (h : off + 4 ≤ len) :
-    Arm64.word32OfBytesLE (xs.take len) off = Arm64.word32OfBytesLE xs off := by
-  have hget : ∀ k : Nat, off + k < len → (xs.take len).getD (off + k) 0#8 = xs.getD (off + k) 0#8 := by
-    intro k hk
-    simp only [List.getD_eq_getElem?_getD, List.getElem?_take_of_lt hk]
-  unfold Arm64.word32OfBytesLE
-  rw [show off = off + 0 from rfl]
-  rw [hget 0 (by omega), show (off + 0) + 1 = off + 1 by omega, hget 1 (by omega),
-      show (off + 0) + 2 = off + 2 by omega, hget 2 (by omega),
-      show (off + 0) + 3 = off + 3 by omega, hget 3 (by omega)]
-
-/-- Reading a 32-bit little-endian word from `(xs.drop start).take len` when `off + 4 ≤ len`. -/
-theorem word32OfBytesLE_drop_take (xs : List (BitVec 8)) {start len off : Nat}
-    (h : off + 4 ≤ len) :
-    Arm64.word32OfBytesLE ((xs.drop start).take len) off =
-      Arm64.word32OfBytesLE xs (start + off) := by
-  rw [word32OfBytesLE_take _ h, word32OfBytesLE_drop]
-
 /-- On a full parent `CodeAtom` (`startOff ≤ endOff ≤ atom.bytes.length`), `rangeBytes` equals
     `(atom.bytes.drop startOff).take (endOff - startOff)`. -/
 theorem CodeAtom.rangeBytes_of_full (atom : CodeAtom) {startOff endOff : Nat}
     (h1 : startOff ≤ endOff) (h2 : endOff ≤ atom.bytes.length) :
-    atom.rangeBytes startOff endOff = (atom.bytes.drop startOff).take (endOff - startOff) := by
-  unfold CodeAtom.rangeBytes
-  by_cases hpos : 0 < startOff
-  · have hne : (atom.bytes.length == endOff - startOff) = false :=
-      beq_false_of_ne (by omega)
-    simp [hpos, hne]
-  · have hz : startOff = 0 := by omega
-    subst hz
-    simp
+    atom.rangeBytes startOff endOff = (atom.bytes.drop startOff).take (endOff - startOff) :=
+  codeRangeBytesFor_of_full arm64RelocArch atom h1 h2
 
 /-- On a pre-sliced sub-atom (`atom.bytes.length = endOff - startOff` with `startOff ≤ endOff`),
     `rangeBytes` equals `atom.bytes`. -/
 theorem CodeAtom.rangeBytes_of_presliced (atom : CodeAtom) {startOff endOff : Nat}
     (h1 : startOff ≤ endOff) (h2 : atom.bytes.length = endOff - startOff) :
-    atom.rangeBytes startOff endOff = atom.bytes := by
-  unfold CodeAtom.rangeBytes
-  by_cases hpos : 0 < startOff
-  · simp [hpos, h2]
-  · have hz : startOff = 0 := by omega
-    subst hz
-    simp only [Nat.lt_irrefl, decide_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte,
-      List.drop_zero, Nat.sub_zero]
-    exact List.take_of_length_le (by omega)
+    atom.rangeBytes startOff endOff = atom.bytes :=
+  codeRangeBytesFor_of_presliced arm64RelocArch atom h1 h2
 
 /-- On a full parent `CodeAtom`, `wordAtRange` at `off ∈ [startOff, endOff - 4]` reads `atom.bytes` at `off`. -/
 @[simp] theorem wordAtRange_eq_word32OfBytesLE_of_full (atom : CodeAtom)
     {startOff endOff off : Nat}
     (hstart : startOff ≤ off) (hoff : off + 4 ≤ endOff) (hend : endOff ≤ atom.bytes.length) :
-    atom.wordAtRange startOff endOff off = Arm64.word32OfBytesLE atom.bytes off := by
-  unfold CodeAtom.wordAtRange
-  rw [CodeAtom.rangeBytes_of_full atom (by omega) hend,
-      word32OfBytesLE_drop_take atom.bytes (by omega),
-      Nat.add_sub_of_le hstart]
+    atom.wordAtRange startOff endOff off = Arm64.word32OfBytesLE atom.bytes off :=
+  wordAtRange_eq_word32OfBytesLE_of_full_for arm64RelocArch atom hstart hoff hend
 
 /-- On a pre-sliced sub-atom (`atom.bytes.length = endOff - startOff`), `wordAtRange` reads
     `atom.bytes` at `off - startOff`. -/
 @[simp] theorem wordAtRange_eq_word32OfBytesLE_of_presliced (atom : CodeAtom)
     {startOff endOff off : Nat}
     (h1 : startOff ≤ endOff) (h2 : atom.bytes.length = endOff - startOff) :
-    atom.wordAtRange startOff endOff off = Arm64.word32OfBytesLE atom.bytes (off - startOff) := by
-  unfold CodeAtom.wordAtRange
-  rw [CodeAtom.rangeBytes_of_presliced atom h1 h2]
+    atom.wordAtRange startOff endOff off = Arm64.word32OfBytesLE atom.bytes (off - startOff) :=
+  wordAtRange_eq_word32OfBytesLE_of_presliced_for arm64RelocArch atom h1 h2
 
 /-- Computable check that `[startOff, endOff)` is a 4-byte-aligned subrange of `atom` that does
     not split a 2-word `ADRP+ADD` or GOT relaxation pair at `startOff` or `endOff`. -/
@@ -3540,9 +2111,9 @@ theorem codeAtomRangeRealizesSlice_singleReloc {atom : CodeAtom} {pl : LinkPlace
       exact hrem
     · have hk : (endOff - off) / 4 = ((endOff - off) / 4 - 2) + 2 := by omega
       have hb8 : startOff ≤ off ∧ off + 8 ≤ endOff := by omega
-      unfold relaxableAdrpAddAtRange CodeAtom.wordAtRange at hn_a
-      unfold relaxableGotPairAtRange CodeAtom.wordAtRange at hn_g
-      unfold relaxableTlsIePairAtRange CodeAtom.wordAtRange at hn_t
+      unfold relaxableAdrpAddAtRange CodeAtom.wordAtRange codeWordAtRangeFor at hn_a
+      unfold relaxableGotPairAtRange CodeAtom.wordAtRange codeWordAtRangeFor at hn_g
+      unfold relaxableTlsIePairAtRange CodeAtom.wordAtRange codeWordAtRangeFor at hn_t
       rw [decide_eq_true hb8] at hn_a hn_g hn_t
       simp only [↓reduceIte] at hn_a hn_g hn_t
       rw [hk] at hrem
@@ -3601,7 +2172,7 @@ theorem codeAtomRangeRealizesSlice_adrpAdd {atom : CodeAtom} {pl : LinkPlacement
         show (off - startOff) + 4 = off + 4 - startOff by omega,
         word32OfBytesLE_drop_zero subSlice,
         word32OfBytesLE_drop subSlice] at hrem
-    unfold CodeAtom.wordAtRange at hpair
+    unfold CodeAtom.wordAtRange codeWordAtRangeFor at hpair
     rw [hpair] at hrem; dsimp only at hrem
     simp only [Bool.and_eq_true, Bool.or_eq_true, and_assoc, beq_iff_eq,
       adrpInRangeBV_iff, adrInRangeBV_iff] at hrem
@@ -3669,7 +2240,7 @@ theorem codeAtomRangeRealizesSlice_gotPair {atom : CodeAtom} {pl : LinkPlacement
         show (off - startOff) + 4 = off + 4 - startOff by omega,
         word32OfBytesLE_drop_zero subSlice,
         word32OfBytesLE_drop subSlice] at hrem
-    unfold CodeAtom.wordAtRange at hn_a hpair
+    unfold CodeAtom.wordAtRange codeWordAtRangeFor at hn_a hpair
     rw [hn_a, hpair] at hrem; dsimp only at hrem
     simp only [Bool.and_eq_true, Bool.or_eq_true, and_assoc, or_assoc, beq_iff_eq,
       adrpInRangeBV_iff, lo12AlignedBV_iff, adrInRangeBV_iff] at hrem
@@ -3744,7 +2315,7 @@ theorem codeAtomRangeRealizesSlice_tlsIePair {atom : CodeAtom} {pl : LinkPlaceme
         show (off - startOff) + 4 = off + 4 - startOff by omega,
         word32OfBytesLE_drop_zero subSlice,
         word32OfBytesLE_drop subSlice] at hrem
-    unfold CodeAtom.wordAtRange at hn_a hn_g hpair
+    unfold CodeAtom.wordAtRange codeWordAtRangeFor at hn_a hn_g hpair
     rw [hn_a, hn_g, hpair] at hrem; dsimp only at hrem
     simp only [Bool.and_eq_true, Bool.or_eq_true, and_assoc, beq_iff_eq, bne_iff_ne,
       adrpInRangeBV_iff, lo12AlignedBV_iff, tlsIeInRangeBV_iff] at hrem
@@ -3926,27 +2497,6 @@ theorem codeAtomRangeRealizesSlice_maskDeadSyms {atom : CodeAtom} {pl : LinkPlac
     codeRangeRealizesWords_maskDeadSyms atom.id atom.relocs pl dead (pl.atomAddr atom.id) hno]
   rfl
 
-private theorem dataAtomRealizesBytes_maskDeadSyms (atom : ObjDataAtom) (pl : LinkPlacement)
-    (dead : List String) (base : BitVec 64)
-    (hno : noDeadSymRelocs dead atom.relocs = true) :
-    ∀ (fuel off : Nat) (atomRest sliceRest : List (BitVec 8)),
-      dataAtomRealizesBytes atom (maskDeadSyms pl dead) base fuel off atomRest sliceRest =
-        dataAtomRealizesBytes atom pl base fuel off atomRest sliceRest
-  | 0, _, _, _ => rfl
-  | fuel + 1, off, atomRest, sliceRest => by
-    simp only [dataAtomRealizesBytes]
-    split
-    · rfl
-    · cases hrel : relocSiteAt atom.relocs off with
-      | none =>
-        rw [dataAtomRealizesBytes_maskDeadSyms atom pl dead base hno fuel (off + 1)]
-      | some r =>
-        obtain ⟨hmem, _⟩ := relocSiteAt_some hrel
-        have hno1 := List.all_eq_true.mp hno r hmem
-        simp only [maskDeadSyms_resolveTarget_of_noDead pl dead r.target r.addend hno1]
-        cases r.kind <;>
-          simp only [dataAtomRealizesBytes_maskDeadSyms atom pl dead base hno fuel]
-
 /-- `dataAtomRealizesSlice` is invariant under `maskDeadSyms` when no relocation in `atom`
     references any symbol in `dead`. -/
 theorem dataAtomRealizesSlice_maskDeadSyms {atom : ObjDataAtom} {pl : LinkPlacement}
@@ -3954,10 +2504,8 @@ theorem dataAtomRealizesSlice_maskDeadSyms {atom : ObjDataAtom} {pl : LinkPlacem
     (hno : noDeadSymRelocs dead atom.relocs = true) :
     dataAtomRealizesSlice atom (maskDeadSyms pl dead) slice =
       dataAtomRealizesSlice atom pl slice := by
-  unfold dataAtomRealizesSlice
-  simp only [maskDeadSyms_atomAddr,
-    dataAtomRealizesBytes_maskDeadSyms atom pl dead (pl.atomAddr atom.id) hno]
-  rfl
+  rw [dataAtomRealizesSlice_eq_for, dataAtomRealizesSlice_eq_for]
+  exact dataAtomRealizesSliceFor_maskDeadSyms hno
 
 private theorem singleRelocRealizesWord_rebindSym {callerId canonId : AtomId}
     {pl : LinkPlacement} {pc : BitVec 64} {off : Nat} {w0 wElf : BitVec 32} {r : RelocSite}
@@ -4172,206 +2720,4 @@ theorem codeAtomRealizesSlice_sliceSubAtom_noReloc {parent sub : CodeAtom}
     exact codeAtomRealizesSlice_noReloc hreal (by omega) (by omega) hnone
 
 end AtomSep.ObjLink
-end
-
-/-! ## 6. Compile-Time Byte-Slice Extractor (`slice_atom_bytes%`) -/
-
-@[expose] public meta section
-
-namespace AtomSep.ObjLink
-
-open Lean Meta Elab Term
-
-namespace SliceAtomBytesImpl
-
-/-- Run a `MetaM` action with elevated `maxRecDepth` so large `CodeAtom` byte lists unfold cleanly. -/
-def withSliceRecDepth {α : Type} (k : MetaM α) : MetaM α :=
-  withOptions (fun o => maxRecDepth.set o (Nat.max (maxRecDepth.get o) 131072)) k
-
-/-- Fast syntactic `Nat` decoder before falling back to `whnf`. -/
-partial def evalNatFast? (e : Expr) : Option Nat :=
-  let c := e.cleanupAnnotations
-  match c.rawNatLit? with
-  | some n => some n
-  | none =>
-    if c.isConstOf ``Nat.zero then some 0
-    else if c.isAppOfArity ``Nat.succ 1 then (evalNatFast? (c.getArg! 0)).map (· + 1)
-    else if c.isAppOfArity ``OfNat.ofNat 3 then evalNatFast? (c.getArg! 1)
-    else none
-
-/-- Evaluate a compile-time `Nat` expression, unfolding `abbrev` / `@[expose]` / local constants. -/
-partial def evalGroundNat (label : String) (e0 : Expr) : MetaM Nat :=
-  withSliceRecDepth do
-    if let some n := evalNatFast? e0 then
-      return n
-    let mut e := (← instantiateMVars e0).cleanupAnnotations
-    let env ← getEnv
-    for _ in [0 : 32] do
-      if let some n := evalNatFast? e then
-        return n
-      let fn := e.getAppFn
-      if let .const nm lvls := fn then
-        if let some (.defnInfo dval) := env.find? nm then
-          e := (dval.value.instantiateLevelParams dval.levelParams lvls).beta e.getAppArgs
-          continue
-      break
-    let w ← withTransparency .all <| whnf e
-    if let some n := evalNatFast? w then
-      return n
-    throwError "slice_atom_bytes%: expected concrete `{label} : Nat`, got `{e0}`"
-
-/-- Decode a single ground `BitVec 8` element in `BitVec.ofNat`, `BitVec.ofFin`, or `OfNat.ofNat` form. -/
-def decodeGroundByte (e0 : Expr) : MetaM UInt8 := do
-  let c := e0.cleanupAnnotations
-  if c.isAppOfArity ``BitVec.ofNat 2 then
-    if let some n := evalNatFast? (c.getArg! 1) then
-      return (n % 256).toUInt8
-  if c.isAppOfArity ``OfNat.ofNat 3 then
-    if let some n := evalNatFast? (c.getArg! 1) then
-      return (n % 256).toUInt8
-  if c.isAppOfArity ``BitVec.ofFin 2 then
-    let fk := (c.getArg! 1).cleanupAnnotations
-    if fk.isAppOfArity ``Fin.mk 3 then
-      if let some n := evalNatFast? (fk.getArg! 1) then
-        return (n % 256).toUInt8
-    if fk.isAppOfArity ``OfNat.ofNat 3 then
-      if let some n := evalNatFast? (fk.getArg! 1) then
-        return (n % 256).toUInt8
-  let w ← withSliceRecDepth <| withTransparency .all <| whnf c
-  let wc := w.cleanupAnnotations
-  if wc.isAppOfArity ``BitVec.ofFin 2 then
-    let fk ← withSliceRecDepth <| withTransparency .all <| whnf (wc.getArg! 1)
-    let fkc := fk.cleanupAnnotations
-    if fkc.isAppOfArity ``Fin.mk 3 then
-      let n ← evalGroundNat "byte" (fkc.getArg! 1)
-      return (n % 256).toUInt8
-  if wc.isAppOfArity ``BitVec.ofNat 2 then
-    let n ← evalGroundNat "byte" (wc.getArg! 1)
-    return (n % 256).toUInt8
-  if wc.isAppOfArity ``OfNat.ofNat 3 then
-    let n ← evalGroundNat "byte" (wc.getArg! 1)
-    return (n % 256).toUInt8
-  let toNatW ← withSliceRecDepth <| withTransparency .all <|
-    whnf (mkApp2 (mkConst ``BitVec.toNat) (mkNatLit 8) wc)
-  if let some n := evalNatFast? toNatW then
-    return (n % 256).toUInt8
-  throwError "slice_atom_bytes%: non-constant byte element `{e0}`"
-
-/-- Unfold top-level constant definitions (including `abbrev`, `@[expose]`, and local `def`s) on `e`. -/
-def unfoldConstHeadOnce? (e : Expr) : MetaM (Option Expr) := do
-  let c := e.cleanupAnnotations
-  if let .const nm lvls := c.getAppFn then
-    if let some (.defnInfo dval) := (← getEnv).find? nm then
-      return some ((dval.value.instantiateLevelParams dval.levelParams lvls).beta c.getAppArgs)
-  return none
-
-/-- Extract the `List (BitVec 8)` payload expression from a `CodeAtom`, `ObjDataAtom`, or `List (BitVec 8)`. -/
-def resolveSliceSourceBytes (src0 : Expr) : MetaM Expr := do
-  let ty ← withSliceRecDepth <| withTransparency .all <| whnf (← inferType src0)
-  if ty.isConstOf ``CodeAtom then
-    let mut cur := src0
-    for _ in [0 : 16] do
-      let c := cur.cleanupAnnotations
-      if c.isAppOfArity ``CodeAtom.mk 4 then
-        return c.getArg! 2
-      if let some next ← unfoldConstHeadOnce? c then
-        cur := next
-      else
-        break
-    return mkApp (mkConst ``CodeAtom.bytes) cur
-  if ty.isConstOf ``ObjDataAtom then
-    let mut cur := src0
-    for _ in [0 : 16] do
-      let c := cur.cleanupAnnotations
-      if c.isAppOfArity ``ObjDataAtom.mk 5 then
-        return c.getArg! 3
-      if let some next ← unfoldConstHeadOnce? c then
-        cur := next
-      else
-        break
-    return mkApp (mkConst ``ObjDataAtom.bytes) cur
-  if ty.isAppOfArity ``List 1 then
-    return src0
-  throwError "slice_atom_bytes%: expected `CodeAtom`, `ObjDataAtom`, or `List (BitVec 8)`, got expression of type `{ty}`"
-
-/-- Iteratively stream a ground `List (BitVec 8)` spine in `O(1)` stack depth and extract `[start, start + len)`. -/
-def extractByteSlice (bytesRoot : Expr) (start len : Nat) : MetaM ByteArray := do
-  let mut work : Array Expr := #[bytesRoot]
-  let mut idx : Nat := 0
-  let mut out : ByteArray := ByteArray.emptyWithCapacity len
-  let endIdx := start + len
-  while !work.isEmpty do
-    let top0 := work.back!
-    work := work.pop
-    let cur := top0.cleanupAnnotations
-    if cur.isAppOfArity ``List.nil 1 then
-      continue
-    if cur.isAppOfArity ``List.cons 3 then
-      let hd := cur.getArg! 1
-      let tl := cur.getArg! 2
-      work := work.push tl
-      if start ≤ idx && idx < endIdx then
-        let b ← decodeGroundByte hd
-        out := out.push b
-      else if idx == 0 then
-        let _ ← decodeGroundByte hd
-      idx := idx + 1
-      continue
-    if cur.isAppOfArity ``HAppend.hAppend 6 then
-      work := work.push (cur.getArg! 5)
-      work := work.push (cur.getArg! 4)
-      continue
-    if cur.isAppOfArity ``List.append 3 then
-      work := work.push (cur.getArg! 2)
-      work := work.push (cur.getArg! 1)
-      continue
-    if let some next ← unfoldConstHeadOnce? cur then
-      work := work.push next
-      continue
-    let w ← withSliceRecDepth <| withTransparency .all <| whnf cur
-    let wc := w.cleanupAnnotations
-    if wc == cur then
-      throwError "slice_atom_bytes%: byte list did not reduce to `List.cons`/`List.nil` at index {idx}: `{cur}`"
-    work := work.push wc
-  if endIdx > idx then
-    throwError "slice_atom_bytes%: requested byte range [{start}, {endIdx}) exceeds source byte length {idx}"
-  return out
-
-/-- `bs` as a `List (BitVec 8)` term of bounded depth: `List.flatten` of literals of at most
-    4096 bytes each, definitionally equal to `IncludeBytes.toListExpr bs` without exceeding
-    kernel recursion depth on multi-page regions. -/
-def toChunkedListExpr (bs : ByteArray) : Expr :=
-  let chunk := 4096
-  if bs.size ≤ chunk then Arm64.IncludeBytes.toListExpr bs else
-  let bv8 := mkApp (mkConst ``BitVec) (mkNatLit 8)
-  let chunks := (List.range ((bs.size + chunk - 1) / chunk)).map fun k =>
-    Arm64.IncludeBytes.toListExpr (bs.extract (k * chunk) ((k + 1) * chunk))
-  mkApp2 (mkConst ``List.flatten [Level.zero]) bv8
-    (Arm64.IncludeBytes.listExpr (mkApp (mkConst ``List [Level.zero]) bv8) chunks)
-
-end SliceAtomBytesImpl
-
-/-- Compile-time byte-slice extractor `slice_atom_bytes% <atomOrBytes> <startByte> <byteLen>`:
-    evaluates `(bytes.drop startByte).take byteLen` at elaboration time—unfolding `abbrev` and
-    exposed constants and decoding `OfNat.ofNat`, `BitVec.ofNat`, and `BitVec.ofFin` byte
-    forms—and splices the resulting `List (BitVec 8)` literal directly into the term. -/
-syntax (name := sliceAtomBytes) "slice_atom_bytes% " term:max ppSpace term:max ppSpace term:max : term
-
-@[term_elab sliceAtomBytes]
-def elabSliceAtomBytes : TermElab := fun stx _ => do
-  match stx with
-  | `(slice_atom_bytes% $srcStx:term $startStx:term $lenStx:term) =>
-    let startExpr ← elabTerm startStx (some (mkConst ``Nat))
-    let lenExpr ← elabTerm lenStx (some (mkConst ``Nat))
-    let srcExpr ← elabTerm srcStx none
-    synthesizeSyntheticMVarsNoPostponing
-    let start ← SliceAtomBytesImpl.evalGroundNat "startByte" (← instantiateMVars startExpr)
-    let len ← SliceAtomBytesImpl.evalGroundNat "byteLen" (← instantiateMVars lenExpr)
-    let bytesExpr ← SliceAtomBytesImpl.resolveSliceSourceBytes (← instantiateMVars srcExpr)
-    let sliceBa ← SliceAtomBytesImpl.extractByteSlice bytesExpr start len
-    return SliceAtomBytesImpl.toChunkedListExpr sliceBa
-  | _ => throwUnsupportedSyntax
-
-end AtomSep.ObjLink
-
 end

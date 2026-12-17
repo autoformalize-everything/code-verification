@@ -9,9 +9,9 @@ limitations under the License.
 
 module
 
-public import LibsignalBinary.Proofs.SpecLemmas.LibsignalE2E.PqxdhModelLink -- shake: keep -- proof-setup: allow-public-import
-import LibsignalBinary.Proofs.SpecLemmas.SignalPqxdh.Model -- shake: keep
-public import LibsignalBinary.Proofs.SpqrV1.InitFacts -- shake: keep -- proof-setup: allow-public-import
+public import LibsignalBinary.UntrustedSpecs.E2E.Pqxdh
+public import LibsignalBinary.UntrustedSpecs.SpqrV1.Init
+import LibsignalBinary.UntrustedSpecs.Crypto.AeadCbc
 import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.Correctness.Crypto -- shake: keep
 public import Computational.Proofs.LegacySpec.Session.StatementComposed -- shake: keep
 public import Computational.Proofs.LegacySpec.Game.StatementBinaryHarnessCore -- shake: keep
@@ -20,7 +20,6 @@ import Computational.Proofs.SpecLemmas.Session.StatementComposed -- shake: keep
 import Computational.Proofs.SpecLemmas.Assumptions.KemCorrect -- shake: keep
 import Computational.Proofs.SpecLemmas.SignalPqxdh.Assumptions -- shake: keep
 import Computational.Proofs.SpecLemmas.Pqxdh.Security.BoundProofDefs -- shake: keep
-import LibsignalBinary.Proofs.CryptoGames.AEAD.CBCProof.CBCDec -- shake: keep
 import VCVio.EvalDist.Monad.Basic -- shake: keep
 
 /-!
@@ -44,6 +43,10 @@ namespace CryptoVerification.E2E
 open CryptoGames CryptoGames.LibsignalSM Ratchet LibsignalInst LibsignalSession
   HMAC HKDF CBC LibsignalAead SM CKA
 open CryptoGames.LibsignalSM.Proofs.Correctness
+open LibsignalBinary.UntrustedSpecs.E2E.Pqxdh (modelPrims_sha512_eq_ref modelPrims_sigVerify_eq_ref
+  modelPrims_isCanonical_eq_ref modelPrims_hkdfDerive96_eq_ref modelPrims_rootCreateChain_eq_ref
+  modelPrims_chainKdfSeed_eq_ref modelPrims_chainKdfNext_eq_ref modelPrims_deriveMsgKeys_eq_ref
+  modelPrims_aeadEnc_eq_ref modelPrims_aeadDec_eq_ref)
 
 theorem toU8_ofU8 (bs : List UInt8) : toU8 (ofU8 bs) = bs := by
   induction bs with
@@ -104,7 +107,7 @@ theorem blockToBytesLE_bytesToBlock' (bs : List (BitVec 8)) (h : bs.length = 16)
     _ | ⟨b8, _ | ⟨b9, _ | ⟨b10, _ | ⟨b11, _ | ⟨b12, _ | ⟨b13, _ | ⟨b14,
     _ | ⟨b15, _ | ⟨_, _⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩
   all_goals try (simp at h)
-  rw [blockToBytesLE_eq_list, CBC.bytesToBlock_16_eq]
+  rw [blockToBytesLE_eq_list, LibsignalBinary.UntrustedSpecs.Crypto.AeadCbc.bytesToBlock_16_eq]
   have step {w : Nat} (x : BitVec w) (y : BitVec 8) (s k : Nat) (hk : k = 8 + s) :
       (x ++ y).extractLsb' k 8 = x.extractLsb' s 8 := by
     subst hk; exact extractLsb'_append_left x y s 8
@@ -167,15 +170,15 @@ theorem modelPrims_aesBlock_corr (X : UnreachedPqxdhPrimitives) (W : PEParams)
   set key' := LibsignalAesCbc.bytesToKey (ofU8 (SignalPqxdh.fitBytesRef 32 k))
   set encBlk := W.C.E key' (CBC.bytesToBlock (ofU8 (SignalPqxdh.fitBytesRef 16 blk)))
   have hlen1 : (toU8 (CBC.blockToBytesLE encBlk)).length = 16 := by simp [CBC.blockToBytesLE]
-  rw [SignalPqxdh.fitBytesRef_of_length_eq hlen1, ofU8_toU8, CBC.bytesToBlock_blockToBytesLE,
-    hAes, SignalPqxdh.fitBytesRef_of_length_eq hblk,
+  rw [LibsignalBinary.UntrustedSpecs.E2E.Pqxdh.fitBytesRef_of_length_eq hlen1, ofU8_toU8, LibsignalBinary.UntrustedSpecs.Crypto.AeadCbc.bytesToBlock_blockToBytesLE,
+    hAes, LibsignalBinary.UntrustedSpecs.E2E.Pqxdh.fitBytesRef_of_length_eq hblk,
     blockToBytesLE_bytesToBlock' (ofU8 blk) (by simp [hblk]), toU8_ofU8]
 
 theorem modelPrims_aead_roundtrip (X : UnreachedPqxdhPrimitives) (W : PEParams)
     (hAes : ∀ key blk, W.C.D key (W.C.E key blk) = blk)
     (mk : SignalPqxdh.MessageKeys) (ad pt : List UInt8) :
     (modelPrims X W).aeadDec mk ad ((modelPrims X W).aeadEnc mk ad pt) = some pt :=
-  SignalPqxdh.aes256CbcHmac_roundtrip (modelPrims X W)
+  LibsignalBinary.UntrustedSpecs.E2E.Pqxdh.aes256CbcHmac_roundtrip (modelPrims X W)
     (modelPrims_aesEncBlock_len X W) (modelPrims_aesBlock_corr X W hAes) mk ad pt
 
 @[simp] theorem ofU8_word256ToBytes (w : BitVec 256) :
@@ -361,7 +364,7 @@ theorem modelPrims_x25519Base_len (X : UnreachedPqxdhPrimitives) (W : PEParams) 
     ((modelPrims X W).x25519Base k).length = 32 := by simp [modelPrims, blockLevelPrims]
 
 theorem modelPrims_sha512_len (X : UnreachedPqxdhPrimitives) (W : PEParams) (m : List UInt8) :
-    ((modelPrims X W).sha512 m).length = 64 := SignalPqxdh.sha512Ref_length (blockLevelPrims X W) m
+    ((modelPrims X W).sha512 m).length = 64 := LibsignalBinary.UntrustedSpecs.E2E.Pqxdh.sha512Ref_length (blockLevelPrims X W) m
 
 theorem modelPrims_scalarFromBytesModOrder_len (X : UnreachedPqxdhPrimitives) (W : PEParams) (b : List UInt8) :
     ((modelPrims X W).scalarFromBytesModOrder b).length = 32 := by
@@ -541,7 +544,7 @@ theorem modelPrims_canon_base_of_len32 (X : UnreachedPqxdhPrimitives) (W : PEPar
     (e : List UInt8) :
     (modelPrims X W).isCanonical ((modelPrims X W).x25519Base e) = true := by
   rw [← modelPrims_x25519Base_clamp X W e]
-  exact hcanon (SignalPqxdh.clampScalar25519 e) (SignalPqxdh.clampScalar25519_length e)
+  exact hcanon (SignalPqxdh.clampScalar25519 e) (LibsignalBinary.UntrustedSpecs.E2E.Pqxdh.clampScalar25519_length e)
 
 theorem modelPrims_x25519_pow8_congr_of_len32 (X : UnreachedPqxdhPrimitives) (W : PEParams)
     (hcongr : ∀ a pk1 pk2 : List UInt8, a.length = 32 → pk1.length = 32 → pk2.length = 32 →
@@ -551,7 +554,7 @@ theorem modelPrims_x25519_pow8_congr_of_len32 (X : UnreachedPqxdhPrimitives) (W 
     (modelPrims X W).x25519 a pk1 = (modelPrims X W).x25519 a pk2 := by
   rw [← modelPrims_x25519_clamp X W a pk1, ← modelPrims_x25519_clamp X W a pk2]
   exact hcongr (SignalPqxdh.clampScalar25519 a) pk1 pk2
-    (SignalPqxdh.clampScalar25519_length a) h1 h2 hpow
+    (LibsignalBinary.UntrustedSpecs.E2E.Pqxdh.clampScalar25519_length a) h1 h2 hpow
 
 theorem modelPrims_pow8_base_len_of_len32 (X : UnreachedPqxdhPrimitives) (W : PEParams)
     (hlen : ∀ p e : List UInt8, e.length = 32 →
@@ -559,12 +562,12 @@ theorem modelPrims_pow8_base_len_of_len32 (X : UnreachedPqxdhPrimitives) (W : PE
     (p e : List UInt8) (hpow : X.pow8 p = X.pow8 ((modelPrims X W).x25519Base e)) :
     p.length = 32 := by
   rw [← modelPrims_x25519Base_clamp X W e] at hpow
-  exact hlen p (SignalPqxdh.clampScalar25519 e) (SignalPqxdh.clampScalar25519_length e) hpow
+  exact hlen p (SignalPqxdh.clampScalar25519 e) (LibsignalBinary.UntrustedSpecs.E2E.Pqxdh.clampScalar25519_length e) hpow
 
 theorem modelPrims_onCurveKey_x25519Base (X : UnreachedPqxdhPrimitives) (W : PEParams)
     (a : List UInt8) :
     SignalPqxdh.onCurveKey (modelPrims X W) ((modelPrims X W).x25519Base a) :=
-  Or.inr ⟨SignalPqxdh.clampScalar25519 a, SignalPqxdh.clampScalar25519_length a,
+  Or.inr ⟨SignalPqxdh.clampScalar25519 a, LibsignalBinary.UntrustedSpecs.E2E.Pqxdh.clampScalar25519_length a,
     by rw [modelPrims_x25519Base_clamp]⟩
 
 theorem modelPrims_ddh_symm (X : UnreachedPqxdhPrimitives) (W : PEParams)
@@ -659,7 +662,7 @@ theorem modelPrims_ddh_consistent_left (X : UnreachedPqxdhPrimitives) (W : PEPar
             (modelPrims X W).x25519Base (SignalPqxdh.clampScalar25519 a') := by
         rw [modelPrims_x25519Base_clamp, modelPrims_x25519Base_clamp, hbase]
       have hx := hcongr (SignalPqxdh.clampScalar25519 a) (SignalPqxdh.clampScalar25519 a') pk
-        (SignalPqxdh.clampScalar25519_length a) (SignalPqxdh.clampScalar25519_length a')
+        (LibsignalBinary.UntrustedSpecs.E2E.Pqxdh.clampScalar25519_length a) (LibsignalBinary.UntrustedSpecs.E2E.Pqxdh.clampScalar25519_length a')
         honCurve hbase'
       rw [modelPrims_x25519_clamp, modelPrims_x25519_clamp] at hx
       rw [hpow, ← hx]
@@ -670,7 +673,7 @@ theorem modelPrims_ddh_consistent_left (X : UnreachedPqxdhPrimitives) (W : PEPar
           (modelPrims X W).x25519 c ((modelPrims X W).x25519 a pk) := by
         rw [← modelPrims_x25519_clamp X W a pk]
         exact (hassoc c d (SignalPqxdh.clampScalar25519 a) pk hc hd
-          (SignalPqxdh.clampScalar25519_length a) honCurve h1').symm
+          (LibsignalBinary.UntrustedSpecs.E2E.Pqxdh.clampScalar25519_length a) honCurve h1').symm
       rw [hd_eq] at h2
       have hp := hinj c ((modelPrims X W).pow8 z) ((modelPrims X W).x25519 a pk)
         hc (hpow8Len z) (modelPrims_x25519_len X W a pk) h2
@@ -680,7 +683,7 @@ theorem modelPrims_ddh_consistent_left (X : UnreachedPqxdhPrimitives) (W : PEPar
     · have hd_eq : (modelPrims X W).x25519 d ((modelPrims X W).x25519Base a) =
           (modelPrims X W).x25519 c ((modelPrims X W).x25519 a pk) := by
         rw [hcomm d a, ← h1, ← modelPrims_x25519_clamp X W a ((modelPrims X W).x25519 c pk),
-            hact (SignalPqxdh.clampScalar25519 a) c pk (SignalPqxdh.clampScalar25519_length a) hc
+            hact (SignalPqxdh.clampScalar25519 a) c pk (LibsignalBinary.UntrustedSpecs.E2E.Pqxdh.clampScalar25519_length a) hc
               honCurve,
             modelPrims_x25519_clamp]
       rw [hd_eq] at h2

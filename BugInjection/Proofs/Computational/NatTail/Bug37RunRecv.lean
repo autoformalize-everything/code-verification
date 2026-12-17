@@ -74,6 +74,7 @@ open CryptoVerification.LibsignalProtoCodec (protoSignalCodec)
 open CryptoVerification.LibsignalTripleRatchetRepr (uuidTryParse)
 open LibsignalBinary.Proofs.Runtime.Defs (
   utf8Validate FromUtf8ResultOwn fromUtf8Spec_frameX16 fromUtf8Spec_frameX30
+  openatCap
 )
 open LibsignalBinary.Proofs.Runtime.Spec (RuntimeLoadedCtx)
 open LibsignalBinary.Proofs.Runtime.Utf8Step (from_utf8_sym_ok)
@@ -476,7 +477,7 @@ private theorem bug37_run_dispatch_01f8 {onExit : ProcessOutcome → Prop} {pl :
         CliCallOwn m.Block callPtr .full (.recv rName rDev) ∗
         StoresOwn pl m.Block storesPtr .full st ∗ ptsTo inputPtr dqIn (2#8 :: body) ∗
         CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗
-        fdCredit 1 ∗ fsEntries .full entries ∗ m.Heap paCur saCur ∗ abortEnv)
+        openatCap ∗ fsEntries .full entries ∗ m.Heap paCur saCur ∗ abortEnv)
       post := by
   have hrb : rb = { rb with sp := spF, x19 := storesPtr, x20 := sretPtr, x21 := BitVec.ofNat 64 lCap,
                             x23 := inputPtr, x24 := BitVec.ofNat 64 (2#8 :: body).length,

@@ -1,0 +1,6 @@
+# Pins the Rust toolchain used by `elf2lean` and `VerifiedLibraries/RustStd`
+# (`[[sysroot_objects]]`, `CaseStudies/Hashbrown`).
+# Must match `.github/workflows/ci.yml` (`1.98.1`).
+[toolchain]
+channel = "1.98.1"
+targets = ["aarch64-unknown-linux-musl", "aarch64-unknown-linux-gnu"]

@@ -23,8 +23,8 @@ use crate::{Cli, StubMode};
 use clap::Parser;
 use object::{Architecture, BinaryFormat, Endianness, Object, SectionKind};
 use crate::pinned_layout;
-use rust_obj2lean::trusted_common::{ExternDecl, ExternKind};
-use rust_obj2lean::untrusted_driver;
+use elf2lean::trusted_common::{ExternDecl, ExternKind};
+use elf2lean::untrusted_driver;
 use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -477,7 +477,7 @@ fn link_images_extracts_rlib_branch_stubs_and_traps_unbranched_panics() {
     if !have_link_tools() {
         return;
     }
-    let zig = rust_obj2lean::untrusted_driver::find_zig_binary("snapshot-link-test").unwrap();
+    let zig = elf2lean::untrusted_driver::find_zig_binary("snapshot-link-test").unwrap();
     let dir = tempfile::tempdir().unwrap();
     let raw_probe = "_ZN6widget5probe17h0000000000000001E";
     let raw_panic = "_ZN4core9panicking9panic_fmt17h0000000000000002E";
@@ -579,7 +579,7 @@ fn link_images_extracts_rlib_branch_stubs_and_traps_unbranched_panics() {
             .success()
     );
 
-    let o = rust_obj2lean::trusted_extractor::parse_object(
+    let o = elf2lean::trusted_extractor::parse_object(
         "alpha",
         std::fs::read(dir.path().join("img.o")).unwrap(),
     )
@@ -1399,7 +1399,7 @@ fn fixture_obj(
     obj.write().unwrap()
 }
 
-/// The image `rust-obj2lean` would export for the single object `bytes` with extern functions
+/// The image `elf2lean` would export for the single object `bytes` with extern functions
 /// `externs`.
 fn fixture_image_with(
     name: &str,
@@ -1407,7 +1407,7 @@ fn fixture_image_with(
     externs: &[&str],
     page_separate_data: bool,
 ) -> Image {
-    let o = rust_obj2lean::trusted_extractor::parse_object(name, bytes).unwrap();
+    let o = elf2lean::trusted_extractor::parse_object(name, bytes).unwrap();
     let externs: Vec<ExternDecl> = externs
         .iter()
         .map(|n| ExternDecl {
@@ -1553,7 +1553,7 @@ fn extern_function_defined_as_data_by_another_image_is_rejected() {
 fn have_link_tools() -> bool {
     let ok = tool("LLD", "ld.lld").is_ok()
         && tool("LLVM_OBJCOPY", "llvm-objcopy").is_ok()
-        && rust_obj2lean::untrusted_driver::find_zig_binary("snapshot-link tests").is_ok();
+        && elf2lean::untrusted_driver::find_zig_binary("snapshot-link tests").is_ok();
     if !ok {
         let required = std::env::var("REQUIRE_PROC_SNAPSHOT").as_deref() == Ok("1")
             || std::env::var("REQUIRE_SNAPSHOT_LINK_TOOLS").as_deref() == Ok("1");
@@ -1834,7 +1834,7 @@ fn check_host_link_tools(test_name: &str) -> bool {
             return false;
         }
     }
-    if let Err(e) = untrusted_driver::resolve_zig("0.16.0") {
+    if let Err(e) = untrusted_driver::resolve_zig("0.17.1") {
         assert!(!required, "{test_name}: {e:#}");
         eprintln!("skipping {test_name}: {e:#}");
         return false;
@@ -1931,7 +1931,7 @@ obj_name = "tinyImage"
 title = "Tiny image exercising musl native objects"
 {flag_line}
 [native_compiler]
-zig_version = "0.16.0"
+zig_version = "0.17.1"
 
 [[native_objects]]
 name = "lib"
@@ -1978,7 +1978,7 @@ lemma_allowlist = ["exercise_musl_prims", "main"]
 
 #[test]
 fn unknown_branch_stubs_rejected_in_run_before_linking() {
-    if let Err(e) = untrusted_driver::resolve_zig("0.16.0") {
+    if let Err(e) = untrusted_driver::resolve_zig("0.17.1") {
         let required = std::env::var("REQUIRE_SNAPSHOT_LINK_TOOLS").as_deref() == Ok("1")
             || std::env::var("REQUIRE_PROC_SNAPSHOT").as_deref() == Ok("1");
         assert!(
@@ -2243,9 +2243,9 @@ fn link_and_verify_asm_pagesep(
     perturb: u64,
 ) -> (pinned_layout::LinkedImage, Vec<u8>) {
     use crate::pinned_layout::{ARM64_NOP_WORD, DataLayout, link_with_layout};
-    use rust_obj2lean::trusted_common::{SecKind, SymBind, SymSection};
-    use rust_obj2lean::trusted_extractor::parse_object_with;
-    use rust_obj2lean::untrusted_driver::find_zig_binary;
+    use elf2lean::trusted_common::{SecKind, SymBind, SymSection};
+    use elf2lean::trusted_extractor::parse_object_with;
+    use elf2lean::untrusted_driver::find_zig_binary;
 
     let tmp = tempfile::tempdir().unwrap();
     let work = tmp.path();
@@ -2572,7 +2572,7 @@ fn two_images_with_rodata_rwdata_bss_and_got_have_disjoint_segments() {
         return;
     }
     let build_rich_image = |tag_name: &str, sym_prefix: &str| -> Image {
-        let zig = rust_obj2lean::untrusted_driver::find_zig_binary("snapshot-link-test").unwrap();
+        let zig = elf2lean::untrusted_driver::find_zig_binary("snapshot-link-test").unwrap();
         let tmp = tempfile::tempdir().unwrap();
         let asm = format!(
             r#"
@@ -2773,7 +2773,7 @@ fn verify_pagesep_truncated_p_filesz_reports_single_error_per_region() {
             .success()
     );
     let objs = vec![
-        rust_obj2lean::trusted_extractor::parse_object_with(
+        elf2lean::trusted_extractor::parse_object_with(
             "test.o",
             std::fs::read(&obj_path).unwrap(),
             None,
@@ -3179,7 +3179,7 @@ fn std_binary_reproducible_across_tempdirs_passes_checks_and_runs_in_qemu() {
 
     // Also link the same `std` binary crate alongside a pre-verified `--config` image, exercising
     // fixed-VA image placement, `stubs.o` allocator bridge emission, and `check_images` + `check_std_elf`.
-    if untrusted_driver::resolve_zig("0.16.0").is_ok() {
+    if untrusted_driver::resolve_zig("0.17.1").is_ok() {
         let dir_img = std_test_tempdir("snap_std_with_img_");
         std::fs::write(
             dir_img.path().join("lib.c"),
@@ -3189,7 +3189,7 @@ fn std_binary_reproducible_across_tempdirs_passes_checks_and_runs_in_qemu() {
         let img_cfg = dir_img.path().join("translation.toml");
         std::fs::write(
             &img_cfg,
-            "obj_name = \"helperLib\"\ntitle = \"Helper lib\"\npage_separate_data = true\n[native_compiler]\nzig_version = \"0.16.0\"\n[[native_objects]]\nname = \"lib\"\nsource = \"lib.c\"\nc_flags = [\"-fno-builtin\"]\n[[externs]]\nname = \"memcpy\"\nkind = \"func\"\n[[targets]]\nname = \"helper_lib\"\nlean_file = \"Out.lean\"\nsub_namespace = \"HelperLib\"\nprog_name = \"helperLibBin\"\ntitle = \"Helper lib\"\nlemma_allowlist = [\"helper_copy\"]\n",
+            "obj_name = \"helperLib\"\ntitle = \"Helper lib\"\npage_separate_data = true\n[native_compiler]\nzig_version = \"0.17.1\"\n[[native_objects]]\nname = \"lib\"\nsource = \"lib.c\"\nc_flags = [\"-fno-builtin\"]\n[[externs]]\nname = \"memcpy\"\nkind = \"func\"\n[[targets]]\nname = \"helper_lib\"\nlean_file = \"Out.lean\"\nsub_namespace = \"HelperLib\"\nprog_name = \"helperLibBin\"\ntitle = \"Helper lib\"\nlemma_allowlist = [\"helper_copy\"]\n",
         )
         .unwrap();
         let manifest =
@@ -3231,7 +3231,7 @@ fn std_binary_reproducible_across_tempdirs_passes_checks_and_runs_in_qemu() {
 #[test]
 fn pinned_layout_models_alloc_note_as_rodata_and_rejects_writable_note() {
     use object::elf;
-    use rust_obj2lean::trusted_common::{
+    use elf2lean::trusted_common::{
         ObjObject, ObjSection, ObjSymbol, SymBind, SymKind, SymSection,
     };
 
@@ -3266,7 +3266,6 @@ fn pinned_layout_models_alloc_note_as_rodata_and_rejects_writable_note() {
                 file_offset: 0,
                 bytes: code.clone(),
                 relocs: vec![],
-                is_rel: false,
                 elf_index: 1,
             },
             ObjSection {
@@ -3280,7 +3279,6 @@ fn pinned_layout_models_alloc_note_as_rodata_and_rejects_writable_note() {
                 file_offset: 0,
                 bytes: note.clone(),
                 relocs: vec![],
-                is_rel: false,
                 elf_index: 2,
             },
         ],

@@ -744,70 +744,49 @@ private theorem ast_snapOptBytesLitE_le {ι : Type} {T : OracleSpec ι} {I : Ifa
     simp [decide_eq_true (by omega : v.length ≤ 128)]
 
 omit [DecidableEq Pt] [Zero Pt] [SampleableType Pt] in
+private theorem liftRen_eq_local {S : Sig} {a : Ty S} {Γ Δ : List (Ty S)}
+    (f : ∀ {u}, Var Γ u → Var Δ u) :
+    (fun ⦃u⦄ (v : Var (a :: Γ) u) =>
+      Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.liftRen f v) =
+    ReductionDsl.liftRen (fun ⦃_⦄ w => f w) := by
+  funext u v; rcases v with _ | w' <;> rfl
+
+omit [DecidableEq Pt] [Zero Pt] [SampleableType Pt] in
+private theorem renExpr_eq_renameM_local {S : Sig} {O : Ops S} {Γ Δ : List (Ty S)} {t : Ty S}
+    (f : ∀ {u}, Var Γ u → Var Δ u) (e : Expr O Γ t) :
+    Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.renExpr f e =
+      e.renameM (fun ⦃_⦄ v => f v) := by
+  induction e generalizing Δ <;>
+    simp only [Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.renExpr,
+      Expr.renameM, liftRen_eq_local, *]
+
+omit [DecidableEq Pt] [Zero Pt] [SampleableType Pt] in
+private theorem renComp_eq_renameM_local {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
+    {I : Iface S T} {Γ Δ : List (Ty S)} {t : Ty S}
+    (f : ∀ {u}, Var Γ u → Var Δ u) (c : Comp O I Γ t) :
+    Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.renComp f c =
+      c.renameM (fun ⦃_⦄ v => f v) := by
+  induction c generalizing Δ <;>
+    simp only [Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.renComp,
+      Comp.renameM, renExpr_eq_renameM_local, liftRen_eq_local, *]
+
+omit [DecidableEq Pt] [Zero Pt] [SampleableType Pt] in
 private theorem astExprM_renExpr_local {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
-    {I : Iface S T} (sp : AstCostSpec S O I) :
-    ∀ {Γ Δ : List (Ty S)} {t : Ty S} (f : ∀ {u}, Var Γ u → Var Δ u) (e : Expr O Γ t),
-      astExprM sp (Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.renExpr f e) =
-        astExprM sp e
-  | _, _, _, _, .var _ | _, _, _, _, .unit | _, _, _, _, .bool _
-  | _, _, _, _, .nat _ | _, _, _, _, .none | _, _, _, _, .nil => rfl
-  | _, _, _, f, .op _ a | _, _, _, f, .not a | _, _, _, f, .fst a | _, _, _, f, .snd a
-  | _, _, _, f, .inl a | _, _, _, f, .inr a | _, _, _, f, .some a | _, _, _, f, .len a
-  | _, _, _, f, .tconst a | _, _, _, f, .mulK _ a | _, _, _, f, .divK _ a | _, _, _, f, .modK _ a => by
-      dsimp only [Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.renExpr, astExprM]
-      rw [astExprM_renExpr_local sp f a]
-  | _, _, _, f, .add a b | _, _, _, f, .sub a b | _, _, _, f, .lt a b | _, _, _, f, .eqN a b
-  | _, _, _, f, .and a b | _, _, _, f, .pair a b | _, _, _, f, .cons a b | _, _, _, f, .take a b
-  | _, _, _, f, .tget a b | _, _, _, f, .appendL _ a b => by
-      dsimp only [Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.renExpr, astExprM]
-      rw [astExprM_renExpr_local sp f a, astExprM_renExpr_local sp f b]
-  | _, _, _, f, .letE a b | _, _, _, f, .findB _ a b | _, _, _, f, .anyB _ a b | _, _, _, f, .mapB _ a b => by
-      dsimp only [Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.renExpr, astExprM]
-      rw [astExprM_renExpr_local sp f a, astExprM_renExpr_local sp _ b]
-  | _, _, _, f, .ite a b c | _, _, _, f, .tset a b c => by
-      dsimp only [Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.renExpr, astExprM]
-      rw [astExprM_renExpr_local sp f a, astExprM_renExpr_local sp f b, astExprM_renExpr_local sp f c]
-  | _, _, _, f, .caseOpt a b c => by
-      dsimp only [Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.renExpr, astExprM]
-      rw [astExprM_renExpr_local sp f a, astExprM_renExpr_local sp f b, astExprM_renExpr_local sp _ c]
-  | _, _, _, f, .caseSum a b c => by
-      dsimp only [Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.renExpr, astExprM]
-      rw [astExprM_renExpr_local sp f a, astExprM_renExpr_local sp _ b, astExprM_renExpr_local sp _ c]
-  | _, _, _, f, .foldrB _ a b c => by
-      dsimp only [Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.renExpr, astExprM]
-      rw [astExprM_renExpr_local sp f a, astExprM_renExpr_local sp f b, astExprM_renExpr_local sp _ c]
+    {I : Iface S T} (sp : AstCostSpec S O I) {Γ Δ : List (Ty S)} {t : Ty S}
+    (f : ∀ {u}, Var Γ u → Var Δ u) (e : Expr O Γ t) :
+    astExprM sp (Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.renExpr f e) =
+      astExprM sp e := by
+  rw [renExpr_eq_renameM_local]
+  exact Computational.Proofs.WordRAM.Compile.Auto.AstMetric.astExprM_renameM sp _ e
 
 omit [DecidableEq Pt] [Zero Pt] [SampleableType Pt] in
 private theorem astCompM_renComp_local {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
-    {I : Iface S T} (sp : AstCostSpec S O I) :
-    ∀ {Γ Δ : List (Ty S)} {t : Ty S} (f : ∀ {u}, Var Γ u → Var Δ u) (c : Comp O I Γ t),
-      astCompM sp (Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.renComp f c) =
-        astCompM sp c
-  | _, _, _, f, .ret e | _, _, _, f, .sample _ e | _, _, _, f, .query _ e => by
-      dsimp only [Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.renComp, astCompM]
-      rw [astExprM_renExpr_local sp f e]
-  | _, _, _, f, .bind c k => by
-      dsimp only [Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.renComp, astCompM]
-      rw [astCompM_renComp_local sp f c, astCompM_renComp_local sp _ k]
-  | _, _, _, f, .ite e c d => by
-      dsimp only [Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.renComp, astCompM]
-      rw [astExprM_renExpr_local sp f e, astCompM_renComp_local sp f c, astCompM_renComp_local sp f d]
-  | _, _, _, f, .caseOpt e c d => by
-      dsimp only [Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.renComp, astCompM]
-      rw [astExprM_renExpr_local sp f e, astCompM_renComp_local sp f c, astCompM_renComp_local sp _ d]
-  | _, _, _, f, .caseSum e c d => by
-      dsimp only [Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.renComp, astCompM]
-      rw [astExprM_renExpr_local sp f e, astCompM_renComp_local sp _ c, astCompM_renComp_local sp _ d]
-  | _, _, _, f, .iter _ e b | _, _, _, f, .findM _ e b | _, _, _, f, .anyM _ e b
-  | _, _, _, f, .mapM _ e b => by
-      dsimp only [Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.renComp, astCompM]
-      rw [astExprM_renExpr_local sp f e, astCompM_renComp_local sp _ b]
-  | _, _, _, f, .consumeFirstM _ l p mk => by
-      dsimp only [Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.renComp, astCompM]
-      rw [astExprM_renExpr_local sp f l, astCompM_renComp_local sp _ p, astExprM_renExpr_local sp _ mk]
-  | _, _, _, f, .foldM _ l z b => by
-      dsimp only [Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.renComp, astCompM]
-      rw [astExprM_renExpr_local sp f l, astExprM_renExpr_local sp f z, astCompM_renComp_local sp _ b]
+    {I : Iface S T} (sp : AstCostSpec S O I) {Γ Δ : List (Ty S)} {t : Ty S}
+    (f : ∀ {u}, Var Γ u → Var Δ u) (c : Comp O I Γ t) :
+    astCompM sp (Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.renComp f c) =
+      astCompM sp c := by
+  rw [renComp_eq_renameM_local]
+  exact Computational.Proofs.WordRAM.Compile.Auto.AstMetric.astCompM_renameM sp _ c
 
 omit [SampleableType Pt] in
 private theorem astExprM_liftFig8Expr_badOp {ι : Type} {T : OracleSpec ι} {I : Iface ASig T} :
@@ -946,38 +925,225 @@ local macro "setup_sess_ast_hyps " I:term ", " idA:ident ", " idB:ident : tactic
         (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (I := $I) (Γ := Γ)
         (paramsV1 C K $idA $idB).addrBA (serializedPartyAddresses_len_le_36 .B .A)))
 
-set_option maxRecDepth 4096 in
-set_option maxHeartbeats 1600000 in
+private theorem ast_simFig8HaltedStepSendC (idA idB : IdentityKey) (qep q : ℕ) :
+    astCompM (badOpSpec (O := AOps) (fig8SmIface ℓ Pt) sessOkOpB)
+      (Computational.Proofs.Game.PromotedCostedReds.SimFig8Halted.simFig8HaltedStepSendC
+        (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+        (decT := decT) (lam := lam) idA idB qep q) ≤ 0 := by
+  setup_sess_ast_hyps (fig8SmIface ℓ Pt), idA, idB
+  have hRE2 := fun {Γ Δ : List (Ty ASig)} {t : Ty ASig} (f : ∀ {u}, Var Γ u → Var Δ u)
+      (e : Expr AOps Γ t) =>
+    astExprM_renExpr_local (badOpSpec (O := AOps) (ReductionDsl.coinOnlyIface ℓ Pt) sessOkOpB) f e
+  have hRC2 := fun {Γ Δ : List (Ty ASig)} {t : Ty ASig} (f : ∀ {u}, Var Γ u → Var Δ u)
+      (c : Comp AOps (ReductionDsl.coinOnlyIface ℓ Pt) Γ t) =>
+    astCompM_renComp_local (badOpSpec (O := AOps) (ReductionDsl.coinOnlyIface ℓ Pt) sessOkOpB) f c
+  have hLC := fun {Γ : List (Ty ASig)} {t : Ty ASig}
+      (c : Comp AOps (ReductionDsl.coinOnlyIface ℓ Pt) Γ t) =>
+    astCompM_liftCoinToFig8C_badOp (C := C) (K := K) (Dh := Dh)
+      (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) c
+  auto_ast
+
+private theorem ast_simFig8StepCorrC (idA idB : IdentityKey) (q : ℕ) :
+    astCompM (badOpSpec (O := AOps) (fig8SmIface ℓ Pt) sessOkOpB)
+      (Computational.Proofs.Game.PromotedCostedReds.SimFig8StepCorr.simFig8StepCorrC
+        (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+        (decT := decT) (lam := lam) idA idB q) ≤ 0 := by
+  setup_sess_ast_hyps (fig8SmIface ℓ Pt), idA, idB
+  auto_ast
+
+private theorem ast_semFwdHookAtomicC (idA idB : IdentityKey) (L qep B_cap T Kc : ℕ)
+    {Γ : List (Ty ASig)} (inpE) :
+    astCompM (badOpSpec (O := AOps) (fig8SmIface ℓ Pt) sessOkOpB)
+      (Computational.Proofs.Game.PromotedCostedReds.SimFig8StepRecvSameCost.semFwdHookAtomicC
+        (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
+        idA idB L qep B_cap T Kc (Γ := Γ) inpE) ≤
+      astExprM (badOpSpec (O := AOps) (fig8SmIface ℓ Pt) sessOkOpB) inpE := by
+  setup_sess_ast_hyps (fig8SmIface ℓ Pt), idA, idB
+  auto_ast
+
+private theorem ast_simFig8RecvHookC (idA idB : IdentityKey) (qep q : ℕ) :
+    let fwdSpec := Computational.Proofs.Game.PromotedCostedReds.SimFig8StepRecvSame.simFig8FwdHookSpec
+      (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep q
+    let sameSpec := Computational.Proofs.Game.PromotedCostedReds.SimFig8StepRecvSame.simFig8RecvSameSpec
+      (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep q
+    let newSpec := Computational.Proofs.Game.PromotedCostedReds.SimFig8StepRecvNew.simFig8RecvNewSpec_of_fwd
+      C K Dh encPt encT decT lam idA idB qep q
+      fwdSpec.comp fwdSpec.hq fwdSpec.hcost fwdSpec.hdesc fwdSpec.heval
+    astCompM (badOpSpec (O := AOps) (fig8SmIface ℓ Pt) sessOkOpB)
+      (Computational.Proofs.Game.PromotedCostedReds.SimFig8StepRecvNewCost.recvHookOfBranchesC
+        (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
+        idA idB q sameSpec.comp newSpec.comp) ≤ 0 := by
+  dsimp only [
+    Computational.Proofs.Game.PromotedCostedReds.SimFig8StepRecvSame.simFig8FwdHookSpec,
+    Computational.Proofs.Game.PromotedCostedReds.SimFig8StepRecvSame.simFig8RecvSameSpec,
+    Computational.Proofs.Game.PromotedCostedReds.SimFig8StepRecvNew.simFig8RecvNewSpec_of_fwd]
+  setup_sess_ast_hyps (fig8SmIface ℓ Pt), idA, idB
+  have hFwd := fun (L qep' B_cap T Kc : ℕ) {Γ : List (Ty ASig)} inpE =>
+    ast_semFwdHookAtomicC (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+      (encT := encT) (decT := decT) (lam := lam) idA idB L qep' B_cap T Kc (Γ := Γ) inpE
+  auto_ast
+
+private theorem ast_simHaltedStepDispatchC (q : ℕ) (cSend cCorr cRecv)
+    (hSend : astCompM (badOpSpec (O := AOps) (fig8SmIface ℓ Pt) sessOkOpB) cSend ≤ 0)
+    (hCorr : astCompM (badOpSpec (O := AOps) (fig8SmIface ℓ Pt) sessOkOpB) cCorr ≤ 0)
+    (hRecv : astCompM (badOpSpec (O := AOps) (fig8SmIface ℓ Pt) sessOkOpB) cRecv ≤ 0) :
+    astCompM (badOpSpec (O := AOps) (fig8SmIface ℓ Pt) sessOkOpB)
+      (Computational.Proofs.Game.PromotedCostedReds.SimFig8Halted.simHaltedStepDispatchC
+        (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
+        (I' := fig8SmIface ℓ Pt) q cSend cCorr cRecv) ≤ 0 := by
+  have hRE1 := fun {Γ Δ : List (Ty ASig)} {t : Ty ASig} (f : ∀ {u}, Var Γ u → Var Δ u) (e : Expr AOps Γ t) =>
+    astExprM_renExpr_local (badOpSpec (O := AOps) (fig8SmIface ℓ Pt) sessOkOpB) f e
+  have hRC1 := fun {Γ Δ : List (Ty ASig)} {t : Ty ASig} (f : ∀ {u}, Var Γ u → Var Δ u) (c : Comp AOps (fig8SmIface ℓ Pt) Γ t) =>
+    astCompM_renComp_local (badOpSpec (O := AOps) (fig8SmIface ℓ Pt) sessOkOpB) f c
+  auto_ast
+
 theorem compAllOps_simFig8HaltedRawStepC (idA idB : IdentityKey) (qep q : ℕ) :
     compAllOps sessOkOpB (simFig8HaltedRawStepC (Pt := Pt) ℓ C K idA idB Dh encPt encT decT
       lam qep q) = true :=
   (compAllOps_eq_true_iff sessOkOpB _).2 <|
-    compOps_of_badOp_zero sessOkOpB _ <| by
-      dsimp only [simFig8HaltedRawStepC,
-        Computational.Proofs.Game.PromotedCostedReds.SimFig8StepRecvSame.simFig8FwdHookSpec,
-        Computational.Proofs.Game.PromotedCostedReds.SimFig8StepRecvSame.simFig8RecvSameSpec,
-        Computational.Proofs.Game.PromotedCostedReds.SimFig8StepRecvNew.simFig8RecvNewSpec_of_fwd]
-      setup_sess_ast_hyps (fig8SmIface ℓ Pt), idA, idB
-      have hRE2 := fun {Γ Δ : List (Ty ASig)} {t : Ty ASig} (f : ∀ {u}, Var Γ u → Var Δ u) (e : Expr AOps Γ t) =>
-        astExprM_renExpr_local (badOpSpec (O := AOps) (ReductionDsl.coinOnlyIface ℓ Pt) sessOkOpB) f e
-      have hRC2 := fun {Γ Δ : List (Ty ASig)} {t : Ty ASig} (f : ∀ {u}, Var Γ u → Var Δ u)
-          (c : Comp AOps (ReductionDsl.coinOnlyIface ℓ Pt) Γ t) =>
-        astCompM_renComp_local (badOpSpec (O := AOps) (ReductionDsl.coinOnlyIface ℓ Pt) sessOkOpB) f c
-      have hLC := fun {Γ : List (Ty ASig)} {t : Ty ASig} (c : Comp AOps (ReductionDsl.coinOnlyIface ℓ Pt) Γ t) =>
-        astCompM_liftCoinToFig8C_badOp (C := C) (K := K) (Dh := Dh)
-          (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) c
-      auto_ast
+    compOps_of_badOp_zero sessOkOpB _ <|
+      ast_simHaltedStepDispatchC q _ _ _
+        (ast_simFig8HaltedStepSendC (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
+          (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB qep q)
+        (ast_simFig8StepCorrC (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
+          (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB q)
+        (ast_simFig8RecvHookC (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
+          (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB qep q)
 
-set_option maxRecDepth 4096 in
-set_option maxHeartbeats 3200000 in
+private theorem ast_dfSendStepHaltedC (idA idB : IdentityKey) (qep q : ℕ)
+    {Γ : List (Ty ASig)} (stE qE m0E chalE rOptE) :
+    astCompM (badOpSpec (O := AOps) (fig8SmIfaceDF ℓ Pt) sessOkOpB)
+      (Computational.Proofs.Game.PromotedCostedReds.SimDeliverForgeHaltedBase.dfSendStepHaltedC
+        (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
+        idA idB qep q (Γ := Γ) stE qE m0E chalE rOptE) ≤
+      astExprM (badOpSpec (O := AOps) (fig8SmIfaceDF ℓ Pt) sessOkOpB) stE +
+        astExprM (badOpSpec (O := AOps) (fig8SmIfaceDF ℓ Pt) sessOkOpB) qE +
+        astExprM (badOpSpec (O := AOps) (fig8SmIfaceDF ℓ Pt) sessOkOpB) m0E +
+        astExprM (badOpSpec (O := AOps) (fig8SmIfaceDF ℓ Pt) sessOkOpB) chalE +
+        astExprM (badOpSpec (O := AOps) (fig8SmIfaceDF ℓ Pt) sessOkOpB) rOptE := by
+  setup_sess_ast_hyps (fig8SmIfaceDF ℓ Pt), idA, idB
+  auto_ast
+
+attribute [local irreducible]
+  Computational.Proofs.Game.PromotedCostedReds.SimDeliverForgeHaltedBase.dfSendStepHaltedC
+
+private theorem ast_fwdHookC (idA idB : IdentityKey) (qep q : ℕ)
+    {Γ : List (Ty ASig)} (stE qBE wE isDelE ci?E pkE pq'E honestCE c'E) :
+    astCompM (badOpSpec (O := AOps) (fig8SmIfaceDF ℓ Pt) sessOkOpB)
+      (Computational.Proofs.Game.PromotedCostedReds.SimDeliverForgeStepRecvFwdCost.fwdHookC
+        C K idA idB Dh encPt encT decT lam qep q (Γ := Γ)
+        stE qBE wE isDelE ci?E pkE pq'E honestCE c'E) ≤
+      astExprM (badOpSpec (O := AOps) (fig8SmIfaceDF ℓ Pt) sessOkOpB) stE +
+        astExprM (badOpSpec (O := AOps) (fig8SmIfaceDF ℓ Pt) sessOkOpB) qBE +
+        astExprM (badOpSpec (O := AOps) (fig8SmIfaceDF ℓ Pt) sessOkOpB) wE +
+        astExprM (badOpSpec (O := AOps) (fig8SmIfaceDF ℓ Pt) sessOkOpB) isDelE +
+        astExprM (badOpSpec (O := AOps) (fig8SmIfaceDF ℓ Pt) sessOkOpB) ci?E +
+        astExprM (badOpSpec (O := AOps) (fig8SmIfaceDF ℓ Pt) sessOkOpB) pkE +
+        astExprM (badOpSpec (O := AOps) (fig8SmIfaceDF ℓ Pt) sessOkOpB) pq'E +
+        astExprM (badOpSpec (O := AOps) (fig8SmIfaceDF ℓ Pt) sessOkOpB) honestCE +
+        astExprM (badOpSpec (O := AOps) (fig8SmIfaceDF ℓ Pt) sessOkOpB) c'E := by
+  setup_sess_ast_hyps (fig8SmIfaceDF ℓ Pt), idA, idB
+  auto_ast
+
+private theorem ast_fwdEvictC (idA idB : IdentityKey) (qep q : ℕ)
+    {Γ : List (Ty ASig)} (stE qBE wE isDelE pkE pq'E c'E) :
+    astCompM (badOpSpec (O := AOps) (fig8SmIfaceDF ℓ Pt) sessOkOpB)
+      (Computational.Proofs.Game.PromotedCostedReds.SimDeliverForgeStepRecvFwdCost.fwdEvictC
+        C K idA idB Dh encPt encT decT lam qep q (Γ := Γ)
+        stE qBE wE isDelE pkE pq'E c'E) ≤
+      astExprM (badOpSpec (O := AOps) (fig8SmIfaceDF ℓ Pt) sessOkOpB) stE +
+        astExprM (badOpSpec (O := AOps) (fig8SmIfaceDF ℓ Pt) sessOkOpB) qBE +
+        astExprM (badOpSpec (O := AOps) (fig8SmIfaceDF ℓ Pt) sessOkOpB) wE +
+        astExprM (badOpSpec (O := AOps) (fig8SmIfaceDF ℓ Pt) sessOkOpB) isDelE +
+        astExprM (badOpSpec (O := AOps) (fig8SmIfaceDF ℓ Pt) sessOkOpB) pkE +
+        astExprM (badOpSpec (O := AOps) (fig8SmIfaceDF ℓ Pt) sessOkOpB) pq'E +
+        astExprM (badOpSpec (O := AOps) (fig8SmIfaceDF ℓ Pt) sessOkOpB) c'E := by
+  setup_sess_ast_hyps (fig8SmIfaceDF ℓ Pt), idA, idB
+  auto_ast
+
+attribute [local irreducible]
+  Computational.Proofs.Game.PromotedCostedReds.SimDeliverForgeStepRecvFwdCost.fwdHookC
+  Computational.Proofs.Game.PromotedCostedReds.SimDeliverForgeStepRecvFwdCost.fwdEvictC
+
+private theorem ast_ite_le {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
+    {I : Iface S T} {ok : O.Op → Bool} {Γ : List (Ty S)} {t : Ty S}
+    {b : Expr O Γ .bool} {c d : Comp O I Γ t}
+    (hb : astExprM (badOpSpec I ok) b ≤ 0)
+    (hc : astCompM (badOpSpec I ok) c ≤ 0)
+    (hd : astCompM (badOpSpec I ok) d ≤ 0) :
+    astCompM (badOpSpec I ok) (.ite b c d) ≤ 0 := by
+  dsimp only [astCompM, badOpSpec] at hb hc hd ⊢; omega
+
+private theorem ast_caseOpt_le {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
+    {I : Iface S T} {ok : O.Op → Bool} {Γ : List (Ty S)} {a t : Ty S}
+    {e : Expr O Γ (.opt a)} {n : Comp O I Γ t} {s : Comp O I (a :: Γ) t}
+    (he : astExprM (badOpSpec I ok) e ≤ 0)
+    (hn : astCompM (badOpSpec I ok) n ≤ 0)
+    (hs : astCompM (badOpSpec I ok) s ≤ 0) :
+    astCompM (badOpSpec I ok) (.caseOpt e n s) ≤ 0 := by
+  dsimp only [astCompM, badOpSpec] at he hn hs ⊢; omega
+
+private theorem ast_ret_le {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
+    {I : Iface S T} {ok : O.Op → Bool} {Γ : List (Ty S)} {t : Ty S}
+    {e : Expr O Γ t} (he : astExprM (badOpSpec I ok) e ≤ 0) :
+    astCompM (badOpSpec I ok) (.ret e) ≤ 0 := by
+  dsimp only [astCompM, badOpSpec] at he ⊢; omega
+
+private theorem ast_fwdRecvNewC (idA idB : IdentityKey) (qep q : ℕ) :
+    astCompM (badOpSpec (O := AOps) (fig8SmIfaceDF ℓ Pt) sessOkOpB)
+      (Computational.Proofs.Game.PromotedCostedReds.SimDeliverForgeStepRecvFwdCost.fwdRecvNewC
+        C K idA idB Dh encPt encT decT lam qep q) ≤ 0 := by
+  setup_sess_ast_hyps (fig8SmIfaceDF ℓ Pt), idA, idB
+  unfold Computational.Proofs.Game.PromotedCostedReds.SimDeliverForgeStepRecvFwdCost.fwdRecvNewC
+  refine ast_ite_le (by auto_ast) (ast_ret_le (by auto_ast))
+    (ast_ite_le (by auto_ast) (ast_ret_le (by auto_ast))
+      (ast_ite_le (by auto_ast) (ast_ret_le (by auto_ast))
+        (ast_caseOpt_le (by auto_ast) (ast_ret_le (by auto_ast))
+          (ast_ite_le (by auto_ast)
+            ((ast_fwdEvictC (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+              (encT := encT) (decT := decT) (lam := lam) idA idB qep q _ _ _ _ _ _ _).trans (by auto_ast))
+            ((ast_fwdHookC (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+              (encT := encT) (decT := decT) (lam := lam) idA idB qep q _ _ _ _ _ _ _ _ _).trans (by auto_ast))))))
+
+private theorem ast_fwdRecvSameC (idA idB : IdentityKey) (qep q : ℕ) :
+    astCompM (badOpSpec (O := AOps) (fig8SmIfaceDF ℓ Pt) sessOkOpB)
+      (Computational.Proofs.Game.PromotedCostedReds.SimDeliverForgeStepRecvFwdCost.fwdRecvSameC
+        C K idA idB Dh encPt encT decT lam qep q) ≤ 0 := by
+  setup_sess_ast_hyps (fig8SmIfaceDF ℓ Pt), idA, idB
+  unfold Computational.Proofs.Game.PromotedCostedReds.SimDeliverForgeStepRecvFwdCost.fwdRecvSameC
+  exact ast_ite_le (by auto_ast) (ast_ret_le (by auto_ast))
+    ((ast_fwdHookC (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+      (encT := encT) (decT := decT) (lam := lam) idA idB qep q _ _ _ _ _ _ _ _ _).trans (by auto_ast))
+
+attribute [local irreducible]
+  Computational.Proofs.Game.PromotedCostedReds.SimDeliverForgeStepRecvFwdCost.fwdRecvNewC
+  Computational.Proofs.Game.PromotedCostedReds.SimDeliverForgeStepRecvFwdCost.fwdRecvSameC
+
+private theorem ast_dfRecvHookC (idA idB : IdentityKey) (qep q : ℕ) :
+    astCompM (badOpSpec (O := AOps) (fig8SmIfaceDF ℓ Pt) sessOkOpB)
+      (Computational.Proofs.Game.PromotedCostedReds.SimDeliverForgeStepRecvFwd.dfRecvHookC
+        C K idA idB Dh encPt encT decT lam qep q) ≤ 0 := by
+  setup_sess_ast_hyps (fig8SmIfaceDF ℓ Pt), idA, idB
+  have hNew := ast_fwdRecvNewC (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
+    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB qep q
+  have hSame := ast_fwdRecvSameC (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
+    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB qep q
+  auto_ast
+
+attribute [local irreducible]
+  Computational.Proofs.Game.PromotedCostedReds.SimDeliverForgeStepRecvFwd.dfRecvHookC
+
 theorem compAllOps_dfStepHaltedC (idA idB : IdentityKey) (qep q : ℕ) :
     compAllOps sessOkOpB (dfStepHaltedC (Pt := Pt) ℓ C K idA idB Dh encPt encT decT
       lam qep q) = true :=
   (compAllOps_eq_true_iff sessOkOpB _).2 <|
     compOps_of_badOp_zero sessOkOpB _ <| by
-      dsimp only [dfStepHaltedC,
-        Computational.Proofs.Game.PromotedCostedReds.SimDeliverForgeStepSendCorr.simDeliverForgeSendCorrSpec]
       setup_sess_ast_hyps (fig8SmIfaceDF ℓ Pt), idA, idB
+      have hSend := fun {Γ : List (Ty ASig)} stE qE m0E chalE rOptE =>
+        ast_dfSendStepHaltedC (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+          (encT := encT) (decT := decT) (lam := lam) idA idB qep q (Γ := Γ) stE qE m0E chalE rOptE
+      have hRecv := ast_dfRecvHookC (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
+        (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB qep q
       auto_ast
 
 /-! ### Top-level `RedOps` & `RedGenOK1` closers on `v1SessionRedsHaltedClamped` -/

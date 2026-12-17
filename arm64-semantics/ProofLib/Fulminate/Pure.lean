@@ -46,6 +46,8 @@ partial def resolveAtomSymbol (e : Expr) : MetaM (Option String) := do
       match e.getAppFn, e.getAppArgs with
       | .const `AtomSep.ObjLink.CodeAtom.id _, #[base] => base
       | .const `AtomSep.ObjLink.ObjDataAtom.id _, #[base] => base
+      | .const `AtomSep.ObjLink.CodeAtomFor.id _, #[_, base] => base
+      | .const `AtomSep.ObjLink.ObjDataAtomFor.id _, #[_, base] => base
       | _, _ => e
   -- Check if `inner` reduces to `AtomId.mk unit idx` or a `CodeAtom` / `ObjDataAtom` const.
   if let .const cName _ := inner.getAppFn then
@@ -61,6 +63,14 @@ partial def resolveAtomSymbol (e : Expr) : MetaM (Option String) := do
       | .const `AtomSep.ObjLink.ObjDataAtom.mk _, args =>
         if h : 1 < args.size then
           if let some s ← evalStringConst? args[1] then
+            if !s.isEmpty then return some s
+      | .const `AtomSep.ObjLink.CodeAtomFor.mk _, args =>
+        if h : 2 < args.size then
+          if let some s ← evalStringConst? args[2] then
+            if !s.isEmpty then return some s
+      | .const `AtomSep.ObjLink.ObjDataAtomFor.mk _, args =>
+        if h : 2 < args.size then
+          if let some s ← evalStringConst? args[2] then
             if !s.isEmpty then return some s
       | _, _ => pure ()
     -- Fallback: strip trailing `Atom` from short declaration name.

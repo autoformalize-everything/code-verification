@@ -53,7 +53,7 @@ Choose between the **standalone CRT** entry points (when `--gc-sections` drops `
 - `MuslCrtInitialResourcesAt g img.brkStart inputs AppWritableInit` (default `g = .gib64` via `MuslCrtInitialResources`) delivers `vaSlotsAt g`, `brkOwn`, `physMem`, `fdCredit`, standard streams, and `AppWritableInit` to `main`.
 - `musl_crt_elfRunsTo_brk` additionally carves `brkUnmapped img.brkStart.toNat STACK_BASE_MIN` into `MuslCrtInitialResourcesBrk` for deterministic zero-filled `SYS_brk` allocation.
 - **Common proof obligations** shared across `musl_execve_start_reaches` and `musl_crt_elfRunsTo*`:
-  - Stack budget: `max 480 (48 + max 48 (mainSpec inputs).stackNeed) ≤ 0x5ff000` (inside Linux's `6 MiB` runtime stack floor).
+  - Stack budget: `max 480 (48 + max 48 (mainSpec inputs).stackNeed) ≤ 0x5fe000` (inside Linux's `6 MiB` runtime stack floor).
   - Non-TLS ELF header check: `hno_tls : ∀ i < phnum, word32OfBytesLE phdrBytes (56 * i) ≠ 7#32` (no `PT_TLS` segment; binaries with `PT_TLS` use [`VerifiedLibraries.MuslRust`](../MuslRust/README.md)).
   - Frame preservation: `(mainSpec inputs).FrameX30` so `_start → __libc_start_main_stage2` returns cleanly into `exit(ret)`.
   - Stdio wiring: obtain `stdio := muslRuntimeStdioIface onExit pl hpl` and discharge `ctx ⊢ stdio.Ctx` via `MuslRuntimeCtx_stdio` / `muslRuntimeStdioIface_ctx`.

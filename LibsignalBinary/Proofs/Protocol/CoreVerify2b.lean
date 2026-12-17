@@ -810,11 +810,20 @@ theorem verify_sig_from_2d8_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
   sym_block to 0x324
   set blkFin := pref112 ++ sha512BitLen128BE (128 * nblk + pos)
   have hblkFin_len : blkFin.length = 128 := by simp [blkFin, hpref112]
+  have hpair32_tail :
+      leBytes128 (word128OfBytesLE (pref112.drop 96 ++ sha512BitLen128BE (128 * nblk + pos)) 0) ++
+        leBytes128 (word128OfBytesLE (pref112.drop 96 ++ sha512BitLen128BE (128 * nblk + pos)) 16) =
+      pref112.drop 96 ++ sha512BitLen128BE (128 * nblk + pos) := by
+    have hl : (pref112.drop 96 ++ sha512BitLen128BE (128 * nblk + pos)).length = 32 := by simp [hpref112]
+    have hd : ((pref112.drop 96 ++ sha512BitLen128BE (128 * nblk + pos)).drop 16).length ≤ 16 := by simp [hl]
+    rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by omega),
+        AtomSep.Pure.leBytes128_word128OfBytesLE (by omega),
+        List.drop_zero, List.take_of_length_le hd, List.take_append_drop]
   rw [readSlice_pair32 64 (by simp [hpref112]), readSlice_pair32 0 (by simp [hpref112]),
-      readSlice_pair32 0 (by simp [hpref112]),
-      readSlice_pair32 32 (by simp [hpref112]), List.drop_zero,
-      List.take_of_length_le (by simp [hpref112] :
-        (pref112.drop 96 ++ sha512BitLen128BE (128 * nblk + pos)).length ≤ 32)]
+      readSlice_pair32 32 (by simp [hpref112]),
+      AtomSep.Pure.readSlice_zero_exact (by simp [sha512BitLen128BE, toBEBytes_8_length] :
+        (sha512BitLen128BE (128 * nblk + pos)).length = 16),
+      hpair32_tail, List.drop_zero]
   have ha1040 : sp + 1040#64 = (sp + 1008#64) + 32#64 := by dsimp [sp]; bv_omega
   have ha1072 : sp + 1072#64 = (sp + 1008#64) + 64#64 := by dsimp [sp]; bv_omega
   have ha1104 : sp + 1104#64 = (sp + 1008#64) + 96#64 := by dsimp [sp]; bv_omega

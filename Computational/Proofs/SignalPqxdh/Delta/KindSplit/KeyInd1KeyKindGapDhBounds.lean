@@ -123,94 +123,29 @@ theorem fgKeyInd1KeyGapDhKindAtomicProg_q_sig (S : Setup) (b : QueryBudget) :
     (fgKeyInd1KeyGapDhKindAtomicProg S b).totalQueries
       chalIfaceSigQueryWeight samplerZeroQueryWeight b.q_total ≤ 2 * b.q_total := by
   have hInit : (gdh1KeyKindInitC S b).queries chalIfaceSigQueryWeight samplerZeroQueryWeight ≤ 0 := by
-    unfold gdh1KeyKindInitC
-    simp only [Comp.queries, Nat.add_zero, samplerZeroQueryWeight_eq]
-    refine (mapComp_queries_le tlSigDdhKeyInd lcSigW lcZeroWS chalIfaceSigQueryWeight tlSigDdhKeyInd_sigW _).trans
-        ?_
+    unfold gdh1KeyKindInitC; simp only [Comp.queries, Nat.add_zero, samplerZeroQueryWeight_eq]
+    refine (mapComp_queries_le tlSigDdhKeyInd lcSigW lcZeroWS chalIfaceSigQueryWeight tlSigDdhKeyInd_sigW _).trans ?_
     simp [gdh1KeyKindBaseInit, letV_queries, bindV_queries, liftGdhComp_queries_sig, Comp.queries]
   have hFin : (gdh1KeyKindFinishC S b).queries chalIfaceSigQueryWeight samplerZeroQueryWeight ≤ 0 := by
-    unfold gdh1KeyKindFinishC runAt2
-    simp only [Comp.queries, compRename_queries, Nat.zero_add]
+    unfold gdh1KeyKindFinishC runAt2; simp only [Comp.queries, compRename_queries, Nat.zero_add]
     exact (liftGdhAtomic_sig_zero (gdhFinishK S (keyIndKFuelsOfBudget S b))).le
   have hH : (gdh1KeyKindHandleC S b).queries chalIfaceSigQueryWeight samplerZeroQueryWeight ≤ 2 := by
-    unfold gdh1KeyKindHandleC
-    dsimp only
+    unfold gdh1KeyKindHandleC; dsimp only
     apply dispatchKeyIndQ_queries_le (wS := samplerZeroQueryWeight)
-    · exact (liftSigDdhNoFgArm_queries_le S _ _ lcSigW _ tlSigDdhKeyInd_sigW).trans (by simp [gdhKindInitPrinLeg,
-                                                                                        initPrin1KeyActiveGdhB,
-                                                                                        letV_queries,
-                                                                                        bindV_queries,
-                                                                                        liftGdhComp_queries_sig,
-                                                                                        Comp.queries])
-    · exact (liftSigDdhNoFgArm_queries_le S _ _ lcSigW _ tlSigDdhKeyInd_sigW).trans (by simp [gdhWrapDelegNoFgLeg,
-                                                                                        letV_queries,
-                                                                                        bindV_queries,
-                                                                                        liftGdhComp_queries_sig,
-                                                                                        Comp.queries])
-    · exact (liftSigDdhNoFgArm_queries_le S _ _ lcSigW _ tlSigDdhKeyInd_sigW).trans (by simp [gdhKindGenSpkLeg,
-                                                                                        genSpk1KeyActiveGdhB,
-                                                                                        letV_queries,
-                                                                                        bindV_queries,
-                                                                                        caseOptV_queries,
-                                                                                        liftGdhComp_queries_sig,
-                                                                                        _root_.SignalPqxdh.Security.ReductionDsl.KeyInd1KeyGapDh.sigChalQ_dsl_queries_sig,
-                                                                                        Comp.queries])
-    · exact (liftSigDdhNoFgArm_queries_le S _ _ lcSigW _ tlSigDdhKeyInd_sigW).trans (by simp [gdhKindGenOpkLeg,
-                                                                                        genOpkActiveGdhB,
-                                                                                        letV_queries,
-                                                                                        bindV_queries,
-                                                                                        liftGdhComp_queries_sig,
-                                                                                        Comp.queries])
-    · exact (liftSigDdhSessArm_queries_le S _ _ lcSigW _ tlSigDdhKeyInd_sigW).trans (by simp [
-                                                                                        gdhKindInitiateSessLeg,
-                                                                                        letV_queries,
-                                                                                        bindV_queries,
-                                                                                        liftGdhComp_queries_sig,
-                                                                                        Comp.queries])
-    · exact (liftSigDdhSessArm_queries_le S _ _ lcSigW _ tlSigDdhKeyInd_sigW).trans (by simp [
-                                                                                        gdhKindInitiateSessLeg,
-                                                                                        letV_queries,
-                                                                                        bindV_queries,
-                                                                                        liftGdhComp_queries_sig,
-                                                                                        Comp.queries])
-    · exact (liftSigDdhSessArm_queries_le S _ _ lcSigW _ tlSigDdhKeyInd_sigW).trans (by simp [
-                                                                                        gdhKindAcceptOpkSessLeg,
-                                                                                        letV_queries,
-                                                                                        bindV_queries,
-                                                                                        liftGdhComp_queries_sig,
-                                                                                        Comp.queries])
-    · exact (liftSigDdhSessArm_queries_le S _ _ lcSigW _ tlSigDdhKeyInd_sigW).trans (by simp [
-                                                                                        gdhKindAcceptNoOpkSessLeg,
-                                                                                        letV_queries,
-                                                                                        bindV_queries,
-                                                                                        liftGdhComp_queries_sig,
-                                                                                        Comp.queries])
-    · exact (liftSigDdhNoFgArm_queries_le S _ _ lcSigW _ tlSigDdhKeyInd_sigW).trans (by simp [gdhWrapDelegNoFgLeg,
-                                                                                        letV_queries,
-                                                                                        bindV_queries,
-                                                                                        liftGdhComp_queries_sig,
-                                                                                        Comp.queries])
-    · rw [gdhKindRoArm_sigQueries]
-      omega
-    · simp [Comp.queries]
-    · exact (liftSigDdhNoFgArm_queries_le S _ _ lcSigW _ tlSigDdhKeyInd_sigW).trans (by simp [gdhWrapDelegNoFgLeg,
-                                                                                        letV_queries,
-                                                                                        bindV_queries,
-                                                                                        liftGdhComp_queries_sig,
-                                                                                        Comp.queries])
-    · exact (liftSigDdhNoFgArm_queries_le S _ _ lcSigW _ tlSigDdhKeyInd_sigW).trans (by simp [gdhWrapDelegNoFgLeg,
-                                                                                        letV_queries,
-                                                                                        bindV_queries,
-                                                                                        liftGdhComp_queries_sig,
-                                                                                        Comp.queries])
-    · exact (liftSigDdhNoFgArm_queries_le S _ _ lcSigW _ tlSigDdhKeyInd_sigW).trans (by simp [gdhWrapDelegNoFgLeg,
-                                                                                        letV_queries,
-                                                                                        bindV_queries,
-                                                                                        liftGdhComp_queries_sig,
-                                                                                        Comp.queries])
-  have hMul := Nat.mul_le_mul_left b.q_total hH
-  dsimp only [CostedReduction.totalQueries, fgKeyInd1KeyGapDhKindAtomicProg]
-  omega
+    case h10 => rw [gdhKindRoArm_sigQueries]; omega
+    case h11 => simp [Comp.queries]
+    case h5 | h6 | h7 | h8 =>
+      refine (liftSigDdhSessArm_queries_le S _ _ lcSigW _ tlSigDdhKeyInd_sigW).trans ?_
+      simp [gdhKindInitiateSessLeg, gdhKindAcceptOpkSessLeg, gdhKindAcceptNoOpkSessLeg,
+        letV_queries, bindV_queries, liftGdhComp_queries_sig, Comp.queries]
+    all_goals
+      refine (liftSigDdhNoFgArm_queries_le S _ _ lcSigW _ tlSigDdhKeyInd_sigW).trans ?_
+      simp [gdhKindInitPrinLeg, initPrin1KeyActiveGdhB, gdhWrapDelegNoFgLeg, gdhKindGenSpkLeg,
+        genSpk1KeyActiveGdhB, gdhKindGenOpkLeg, genOpkActiveGdhB, letV_queries, bindV_queries, caseOptV_queries,
+        liftGdhComp_queries_sig, _root_.SignalPqxdh.Security.ReductionDsl.KeyInd1KeyGapDh.sigChalQ_dsl_queries_sig,
+        Comp.queries]
+  have := Nat.mul_le_mul_left b.q_total hH
+  dsimp only [CostedReduction.totalQueries, fgKeyInd1KeyGapDhKindAtomicProg]; omega
 
 set_option linter.unusedSimpArgs false in
 theorem fgKeyInd1KeyGapDhKindAtomicProg_q_ddh (S : Setup) (b : QueryBudget) :
@@ -218,10 +153,8 @@ theorem fgKeyInd1KeyGapDhKindAtomicProg_q_ddh (S : Setup) (b : QueryBudget) :
       chalIfaceDdhQueryWeight samplerZeroQueryWeight b.q_total ≤
       4 * b.q_total ^ 2 + b.q_total + S.N_dh + S.N_sess_tot := by
   have hInit : (gdh1KeyKindInitC S b).queries chalIfaceDdhQueryWeight samplerZeroQueryWeight ≤ 0 := by
-    unfold gdh1KeyKindInitC
-    simp only [Comp.queries, Nat.add_zero, samplerZeroQueryWeight_eq]
-    refine (mapComp_queries_le tlSigDdhKeyInd lcDdhW lcZeroWS chalIfaceDdhQueryWeight tlSigDdhKeyInd_ddhW _).trans
-        ?_
+    unfold gdh1KeyKindInitC; simp only [Comp.queries, Nat.add_zero, samplerZeroQueryWeight_eq]
+    refine (mapComp_queries_le tlSigDdhKeyInd lcDdhW lcZeroWS chalIfaceDdhQueryWeight tlSigDdhKeyInd_ddhW _).trans ?_
     simp [gdh1KeyKindBaseInit, letV_queries, bindV_queries, liftGdhComp_queries_ddh,
       initParams1KeyKindC_queries_zero, gPrim_sBool_queries_wsZero, Comp.queries]
   have hfOn : (keyIndKFuelsOfBudget S b).kOn ≤ b.q_total := Nat.min_le_right _ _
@@ -231,8 +164,7 @@ theorem fgKeyInd1KeyGapDhKindAtomicProg_q_ddh (S : Setup) (b : QueryBudget) :
   have hfOnS : min (keyIndKFuelsOfBudget S b).kOn S.N_sess_tot ≤ S.N_sess_tot := Nat.min_le_right _ _
   have hFin : (gdh1KeyKindFinishC S b).queries chalIfaceDdhQueryWeight samplerZeroQueryWeight ≤
       b.q_total + S.N_dh + S.N_sess_tot := by
-    unfold gdh1KeyKindFinishC runAt2
-    simp only [Comp.queries, compRename_queries, Nat.zero_add]
+    unfold gdh1KeyKindFinishC runAt2; simp only [Comp.queries, compRename_queries, Nat.zero_add]
     refine (liftGdhAtomic_ddh_le (gdhFinishK S (keyIndKFuelsOfBudget S b))).trans ?_
     simp only [gdhFinishK, extractMode0KC,
       _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.logFindC,
@@ -246,114 +178,66 @@ theorem fgKeyInd1KeyGapDhKindAtomicProg_q_ddh (S : Setup) (b : QueryBudget) :
       gPrim_queries_wDdhGdh, Comp.queries, Nat.mul_one, Nat.mul_zero,
       Nat.add_zero, Nat.zero_add, Nat.max_zero, max_self]; omega
   have hH : (gdh1KeyKindHandleC S b).queries chalIfaceDdhQueryWeight samplerZeroQueryWeight ≤ 4 * b.q_total := by
-    unfold gdh1KeyKindHandleC
-    dsimp only
+    unfold gdh1KeyKindHandleC; dsimp only
     apply dispatchKeyIndQ_queries_le (wS := samplerZeroQueryWeight)
-    · exact (liftSigDdhNoFgArm_queries_le S _ _ lcDdhW _ tlSigDdhKeyInd_ddhW).trans (by simp [gdhKindInitPrinLeg,
-                                                                                        initPrin1KeyActiveGdhB,
-                                                                                        letV_queries,
-                                                                                        bindV_queries,
-                                                                                        liftGdhComp_queries_ddh,
-                                                                                        gPrim_queries_wDdhGdh,
-                                                                                        Comp.queries])
-    · exact (liftSigDdhNoFgArm_queries_le S _ _ lcDdhW _ tlSigDdhKeyInd_ddhW).trans (by simp [gdhWrapDelegNoFgLeg,
-                                                                                        wrapBase2, letV_queries,
-                                                                                        bindV_queries,
-                                                                                        liftGdhComp_queries_ddh,
-                                                                                        gPrim_queries_wDdhGdh,
-                                                                                        Comp.queries])
-    · exact (liftSigDdhNoFgArm_queries_le S _ _ lcDdhW _ tlSigDdhKeyInd_ddhW).trans (by simp [gdhKindGenSpkLeg,
-                                                                                        genSpk1KeyActiveGdhB,
-                                                                                        genSpkGdhActiveB,
-                                                                                        letV_queries,
-                                                                                        bindV_queries,
-                                                                                        caseOptV_queries,
-                                                                                        liftGdhComp_queries_ddh,
-                                                                                        _root_.SignalPqxdh.Security.ReductionDsl.KeyInd1KeyGapDh.sigChalQ_dsl_queries_ddh,
-                                                                                        gPrim_queries_wDdhGdh,
-                                                                                        Comp.queries])
-    · exact (liftSigDdhNoFgArm_queries_le S _ _ lcDdhW _ tlSigDdhKeyInd_ddhW).trans (by simp [gdhKindGenOpkLeg,
-                                                                                        genOpkActiveGdhB,
-                                                                                        letV_queries,
-                                                                                        bindV_queries,
-                                                                                        liftGdhComp_queries_ddh,
-                                                                                        gPrim_queries_wDdhGdh,
-                                                                                        Comp.queries])
-    · exact (liftSigDdhSessArm_queries_le S _ _ lcDdhW _ tlSigDdhKeyInd_ddhW).trans
-        (by
-          simp only [gdhKindInitiateSessLeg, initiateGdhActiveShadowInnerB, letV_queries, bindV_queries,
-              caseOptV_queries, liftGdhComp_queries_ddh, gPrim_queries_wDdhGdh, computePosC_chal,
-              computeOptPosInitC_chal, mkSecretPosC_chal, fgPatchShadowC_chal, chooseInitRandC_chal, Comp.queries]
-          omega)
-    · exact (liftSigDdhSessArm_queries_le S _ _ lcDdhW _ tlSigDdhKeyInd_ddhW).trans
-        (by
-          simp only [gdhKindInitiateSessLeg, initiateGdhActiveShadowInnerB, letV_queries, bindV_queries,
-              caseOptV_queries, liftGdhComp_queries_ddh, gPrim_queries_wDdhGdh, computePosC_chal,
-              computeOptPosInitC_chal, mkSecretPosC_chal, fgPatchShadowC_chal, chooseInitRandC_chal, Comp.queries]
-          omega)
-    · exact (liftSigDdhSessArm_queries_le S _ _ lcDdhW _ tlSigDdhKeyInd_ddhW).trans
-        (by
-          simp only [gdhKindAcceptOpkSessLeg, acceptOpkGdh2ShadowB,
-              Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndGapDhK.acceptOpkGdhCoreShadowB,
-              finishAcceptGdhC, letV_queries, bindV_queries, caseOptV_queries, liftGdhComp_queries_ddh,
-              gPrim_queries_wDdhGdh, computePosC_chal, mkSecretPosC_chal, fgPatchShadowC_chal,
-              _root_.SignalPqxdh.Security.ReductionDsl.KeyIndGapDh.chooseRespRandC_chal, Comp.queries]
-          omega)
-    · exact (liftSigDdhSessArm_queries_le S _ _ lcDdhW _ tlSigDdhKeyInd_ddhW).trans
-        (by
-          simp only [gdhKindAcceptNoOpkSessLeg, acceptNoOpkGdhShadowB, finishAcceptGdhC, letV_queries,
-              bindV_queries, caseOptV_queries, liftGdhComp_queries_ddh, gPrim_queries_wDdhGdh, computePosC_chal,
-              mkSecretPosC_chal, fgPatchShadowC_chal,
-              _root_.SignalPqxdh.Security.ReductionDsl.KeyIndGapDh.chooseRespRandC_chal, Comp.queries]
-          omega)
-    · exact (liftSigDdhNoFgArm_queries_le S _ _ lcDdhW _ tlSigDdhKeyInd_ddhW).trans (by simp [gdhWrapDelegNoFgLeg,
-                                                                                        wrapBase2, letV_queries,
-                                                                                        bindV_queries,
-                                                                                        liftGdhComp_queries_ddh,
-                                                                                        gPrim_queries_wDdhGdh,
-                                                                                        Comp.queries])
-    · exact (gdhKindRoArm_ddhQueries_le S _).trans (by omega)
-    · simp [Comp.queries]
-    · exact (liftSigDdhNoFgArm_queries_le S _ _ lcDdhW _ tlSigDdhKeyInd_ddhW).trans (by simp [gdhWrapDelegNoFgLeg,
-                                                                                        wrapBase2, letV_queries,
-                                                                                        bindV_queries,
-                                                                                        liftGdhComp_queries_ddh,
-                                                                                        gPrim_queries_wDdhGdh,
-                                                                                        Comp.queries])
-    · exact (liftSigDdhNoFgArm_queries_le S _ _ lcDdhW _ tlSigDdhKeyInd_ddhW).trans (by simp [gdhWrapDelegNoFgLeg,
-                                                                                        wrapSim2, registerGdhB,
-                                                                                        letV_queries,
-                                                                                        bindV_queries,
-                                                                                        liftGdhComp_queries_ddh,
-                                                                                        gPrim_queries_wDdhGdh,
-                                                                                        Comp.queries])
-    · exact (liftSigDdhNoFgArm_queries_le S _ _ lcDdhW _ tlSigDdhKeyInd_ddhW).trans (by simp [gdhWrapDelegNoFgLeg,
-                                                                                        wrapBase2, letV_queries,
-                                                                                        bindV_queries,
-                                                                                        liftGdhComp_queries_ddh,
-                                                                                        gPrim_queries_wDdhGdh,
-                                                                                        Comp.queries])
-  have hMul := Nat.mul_le_mul_left b.q_total hH
-  dsimp only [CostedReduction.totalQueries, fgKeyInd1KeyGapDhKindAtomicProg]
-  nlinarith
+    case h10 => exact (gdhKindRoArm_ddhQueries_le S _).trans (by omega)
+    case h11 => simp [Comp.queries]
+    case h5 | h6 | h7 | h8 =>
+      refine (liftSigDdhSessArm_queries_le S _ _ lcDdhW _ tlSigDdhKeyInd_ddhW).trans ?_
+      simp only [gdhKindInitiateSessLeg, initiateGdhActiveShadowInnerB, gdhKindAcceptOpkSessLeg,
+        acceptOpkGdh2ShadowB, gdhKindAcceptNoOpkSessLeg, acceptNoOpkGdhShadowB, finishAcceptGdhC,
+        Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndGapDhK.acceptOpkGdhCoreShadowB,
+        letV_queries, bindV_queries, caseOptV_queries, liftGdhComp_queries_ddh, gPrim_queries_wDdhGdh,
+        computePosC_chal, computeOptPosInitC_chal, mkSecretPosC_chal, fgPatchShadowC_chal,
+        chooseInitRandC_chal, _root_.SignalPqxdh.Security.ReductionDsl.KeyIndGapDh.chooseRespRandC_chal,
+        Comp.queries]; omega
+    all_goals
+      refine (liftSigDdhNoFgArm_queries_le S _ _ lcDdhW _ tlSigDdhKeyInd_ddhW).trans ?_
+      simp only [gdhKindInitPrinLeg, initPrin1KeyActiveGdhB, gdhWrapDelegNoFgLeg, wrapBase2, wrapSim2,
+        gdhKindGenSpkLeg, genSpk1KeyActiveGdhB, genSpkGdhActiveB, gdhKindGenOpkLeg, genOpkActiveGdhB,
+        registerGdhB, letV_queries, bindV_queries, caseOptV_queries, liftGdhComp_queries_ddh,
+        _root_.SignalPqxdh.Security.ReductionDsl.KeyInd1KeyGapDh.sigChalQ_dsl_queries_ddh,
+        gPrim_queries_wDdhGdh, Comp.queries]; omega
+  have := Nat.mul_le_mul_left b.q_total hH
+  dsimp only [CostedReduction.totalQueries, fgKeyInd1KeyGapDhKindAtomicProg]; nlinarith
+
+set_option linter.unusedSimpArgs false in
+private theorem gdhSessLegs_primUB (S : Setup)
+    (f : Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndGapDhK.KeyIndKFuels) :
+    (∀ hasOpk, (gdhKindInitiateSessLeg S f hasOpk).queriesUB lcPrimW lcZeroWS ≤
+      160 + 76 * min f.kOn S.N_dh + 16 * min f.kOn S.N_sess_tot) ∧
+    (gdhKindAcceptOpkSessLeg S f).queriesUB lcPrimW lcZeroWS ≤
+      160 + 76 * min f.kOn S.N_dh + 16 * min f.kOn S.N_sess_tot ∧
+    (gdhKindAcceptNoOpkSessLeg S f).queriesUB lcPrimW lcZeroWS ≤
+      160 + 76 * min f.kOn S.N_dh + 16 * min f.kOn S.N_sess_tot := by
+  refine ⟨fun hasOpk => ?_, ?_, ?_⟩
+  all_goals
+    simp only [gdhKindInitiateSessLeg, initiateGdhActiveShadowInnerB, gdhKindAcceptOpkSessLeg, acceptOpkGdh2ShadowB,
+      gdhKindAcceptNoOpkSessLeg, acceptNoOpkGdhShadowB, finishAcceptGdhC,
+      Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndGapDhK.acceptOpkGdhCoreShadowB,
+      letV_queriesUB, bindV_queriesUB, caseOptV_queriesUB, findMV_queriesUB, liftGdhComp_primUB,
+      gPrim_queriesUB_wPrimGdh, isGameSpkC_primUB, isGameOpkC_primUB, partnerC_primUB, honestPeerC_primUB,
+      koskBundleOkPowsC_primUB, koskSenderOkPowsC_primUB, resolveSigPkC_primUB, lookupSpkSkC_primUB,
+      checkProvC_primUB, findHonestC_primUB, chooseInitRandC_primUB, chooseRespRandC_primUB, computePosC_primUB,
+      computeOptPosInitC_primUB, mkSecretPosC_primUB, mkPairPosC_primUB, ddhEqC_primUB, ddhEqOptC_primUB,
+      fgPatchShadowC_primUB, sBytes32_queriesUB, sDrKey96_queriesUB, qX25519_queriesUB, qX25519Base_queriesUB,
+      qIsCanonical_queriesUB, qPow8_queriesUB, qSigVerify_queriesUB, qKemEncaps_queriesUB, qKemDecaps_queriesUB,
+      Comp.queriesUB]; omega
 
 set_option linter.unusedSimpArgs false in
 theorem fgKeyInd1KeyGapDhKindAtomicProg_q_prim (S : Setup) (b : QueryBudget) :
     (fgKeyInd1KeyGapDhKindAtomicProg S b).totalQueries
       chalIfacePrimQueryWeight samplerZeroQueryWeight b.q_total ≤ primQueryBudget S b := by
   have hInit : (gdh1KeyKindInitC S b).queries chalIfacePrimQueryWeight samplerZeroQueryWeight ≤ 0 := by
-    unfold gdh1KeyKindInitC
-    simp only [Comp.queries, Nat.add_zero, samplerZeroQueryWeight_eq]
-    refine (mapComp_queries_le tlSigDdhKeyInd lcPrimW lcZeroWS chalIfacePrimQueryWeight tlSigDdhKeyInd_primW
-        _).trans ?_
+    unfold gdh1KeyKindInitC; simp only [Comp.queries, Nat.add_zero, samplerZeroQueryWeight_eq]
+    refine (mapComp_queries_le tlSigDdhKeyInd lcPrimW lcZeroWS chalIfacePrimQueryWeight tlSigDdhKeyInd_primW _).trans ?_
     simp [gdh1KeyKindBaseInit, letV_queries, bindV_queries, liftGdhComp_queries_prim,
       initParams1KeyKindC_queries_zero, gPrim_sBool_queries_wsZero, Comp.queries]
   have hfOnD : min (keyIndKFuelsOfBudget S b).kOn S.N_dh ≤ S.N_dh := Nat.min_le_right _ _
   have hfOnS : min (keyIndKFuelsOfBudget S b).kOn S.N_sess_tot ≤ S.N_sess_tot := Nat.min_le_right _ _
   have hFin : (gdh1KeyKindFinishC S b).queries chalIfacePrimQueryWeight samplerZeroQueryWeight ≤
       3 * S.N_dh + S.N_sess_tot := by
-    unfold gdh1KeyKindFinishC runAt2
-    simp only [Comp.queries, compRename_queries, Nat.zero_add]
+    unfold gdh1KeyKindFinishC runAt2; simp only [Comp.queries, compRename_queries, Nat.zero_add]
     refine (liftGdhAtomic_primUB_le (gdhFinishK S (keyIndKFuelsOfBudget S b))).trans ?_
     simp only [gdhFinishK, extractMode0KC,
       _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.logFindC,
@@ -366,111 +250,29 @@ theorem fgKeyInd1KeyGapDhKindAtomicProg_q_prim (S : Setup) (b : QueryBudget) :
       _root_.SignalPqxdh.Security.ReductionDsl.KeyIndGapDh.foldMV_queriesUB,
       _root_.SignalPqxdh.Security.ReductionDsl.KeyIndGapDh.ddhQ_queriesUB_wPrimGdh,
       gPrim_queriesUB_wPrimGdh, qPow8_queriesUB, qX25519_queriesUB, Comp.queriesUB]; linarith
+  obtain ⟨hSInit, hS7, hS8⟩ := gdhSessLegs_primUB S (keyIndKFuelsOfBudget S b)
   have hH : (gdh1KeyKindHandleC S b).queries chalIfacePrimQueryWeight samplerZeroQueryWeight ≤
       160 + 76 * S.N_dh + 16 * S.N_sess_tot := by
-    unfold gdh1KeyKindHandleC
-    dsimp only
+    unfold gdh1KeyKindHandleC; dsimp only
     apply dispatchKeyIndQ_queries_le (wS := samplerZeroQueryWeight)
-    · exact (liftSigDdhNoFgArm_primUB_le S _ _).trans
-        (by
-          simp only [gdhKindInitPrinLeg, initPrin1KeyActiveGdhB, letV_queriesUB, bindV_queriesUB,
-              liftGdhComp_primUB, gPrim_queriesUB_wPrimGdh, sBytes32_queriesUB, sRandom64_queriesUB,
-              qX25519Base_queriesUB, qPow8_queriesUB, qSigSign_queriesUB, qKemKeyGen_queriesUB, Comp.queriesUB]
-          omega)
-    · exact (liftSigDdhNoFgArm_primUB_le S _ _).trans
-        (by
-          simp only [gdhWrapDelegNoFgLeg, corruptB, loc_wrapBase2_primUB, letV_queriesUB, bindV_queriesUB,
-              caseOptV_queriesUB, liftGdhComp_primUB, gPrim_queriesUB_wPrimGdh, Comp.queriesUB]
-          omega)
-    · exact (liftSigDdhNoFgArm_primUB_le S _ _).trans
-        (by
-          simp only [gdhKindGenSpkLeg, genSpk1KeyActiveGdhB, genSpkGdhActiveB, letV_queriesUB, bindV_queriesUB,
-              caseOptV_queriesUB, liftGdhComp_primUB, gPrim_queriesUB_wPrimGdh, sigChalQ_dsl_primUB,
-              sBytes32_queriesUB, sRandom64_queriesUB, qX25519Base_queriesUB, qPow8_queriesUB, qSigSign_queriesUB,
-              qKemKeyGen_queriesUB, Comp.queriesUB]
-          omega)
-    · exact (liftSigDdhNoFgArm_primUB_le S _ _).trans
-        (by
-          simp only [gdhKindGenOpkLeg, genOpkActiveGdhB, letV_queriesUB, bindV_queriesUB, liftGdhComp_primUB,
-              gPrim_queriesUB_wPrimGdh, sBytes32_queriesUB, qX25519Base_queriesUB, qKemKeyGen_queriesUB,
-              Comp.queriesUB]
-          omega)
-    · exact (liftSigDdhSessArm_primUB_le S _ _).trans
-        (by
-          simp only [gdhKindInitiateSessLeg, initiateGdhActiveShadowInnerB, letV_queriesUB, bindV_queriesUB,
-              caseOptV_queriesUB, findMV_queriesUB, liftGdhComp_primUB, gPrim_queriesUB_wPrimGdh,
-              isGameSpkC_primUB, isGameOpkC_primUB, partnerC_primUB, honestPeerC_primUB, koskBundleOkPowsC_primUB,
-              resolveSigPkC_primUB, lookupSpkSkC_primUB, checkProvC_primUB, findHonestC_primUB,
-              chooseInitRandC_primUB, computePosC_primUB, computeOptPosInitC_primUB, mkSecretPosC_primUB,
-              mkPairPosC_primUB, ddhEqC_primUB, ddhEqOptC_primUB, fgPatchShadowC_primUB, sBytes32_queriesUB,
-              sDrKey96_queriesUB, qX25519_queriesUB, qX25519Base_queriesUB, qIsCanonical_queriesUB,
-              qSigVerify_queriesUB, qKemEncaps_queriesUB, Comp.queriesUB]
-          linarith)
-    · exact (liftSigDdhSessArm_primUB_le S _ _).trans
-        (by
-          simp only [gdhKindInitiateSessLeg, initiateGdhActiveShadowInnerB, letV_queriesUB, bindV_queriesUB,
-              caseOptV_queriesUB, findMV_queriesUB, liftGdhComp_primUB, gPrim_queriesUB_wPrimGdh,
-              isGameSpkC_primUB, isGameOpkC_primUB, partnerC_primUB, honestPeerC_primUB, koskBundleOkPowsC_primUB,
-              resolveSigPkC_primUB, lookupSpkSkC_primUB, checkProvC_primUB, findHonestC_primUB,
-              chooseInitRandC_primUB, computePosC_primUB, computeOptPosInitC_primUB, mkSecretPosC_primUB,
-              mkPairPosC_primUB, ddhEqC_primUB, ddhEqOptC_primUB, fgPatchShadowC_primUB, sBytes32_queriesUB,
-              sDrKey96_queriesUB, qX25519_queriesUB, qX25519Base_queriesUB, qIsCanonical_queriesUB,
-              qSigVerify_queriesUB, qKemEncaps_queriesUB, Comp.queriesUB]
-          linarith)
-    · exact (liftSigDdhSessArm_primUB_le S _ _).trans
-        (by
-          simp only [gdhKindAcceptOpkSessLeg, acceptOpkGdh2ShadowB,
-              Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndGapDhK.acceptOpkGdhCoreShadowB,
-              finishAcceptGdhC, letV_queriesUB, bindV_queriesUB, caseOptV_queriesUB, findMV_queriesUB,
-              liftGdhComp_primUB, gPrim_queriesUB_wPrimGdh, isGameSpkC_primUB, isGameOpkC_primUB, partnerC_primUB,
-              honestPeerC_primUB, koskSenderOkPowsC_primUB, lookupSpkSkC_primUB, checkProvC_primUB,
-              findHonestC_primUB, chooseRespRandC_primUB, computePosC_primUB, mkSecretPosC_primUB,
-              mkPairPosC_primUB, ddhEqC_primUB, ddhEqOptC_primUB, fgPatchShadowC_primUB, sBytes32_queriesUB,
-              sDrKey96_queriesUB, qX25519_queriesUB, qX25519Base_queriesUB, qIsCanonical_queriesUB,
-              qSigVerify_queriesUB, qKemDecaps_queriesUB, Comp.queriesUB]
-          linarith)
-    · exact (liftSigDdhSessArm_primUB_le S _ _).trans
-        (by
-          simp only [gdhKindAcceptNoOpkSessLeg, acceptNoOpkGdhShadowB, finishAcceptGdhC, letV_queriesUB,
-              bindV_queriesUB, caseOptV_queriesUB, findMV_queriesUB, liftGdhComp_primUB, gPrim_queriesUB_wPrimGdh,
-              isGameSpkC_primUB, isGameOpkC_primUB, partnerC_primUB, honestPeerC_primUB, koskSenderOkPowsC_primUB,
-              lookupSpkSkC_primUB, checkProvC_primUB, findHonestC_primUB, chooseRespRandC_primUB,
-              computePosC_primUB, mkSecretPosC_primUB, mkPairPosC_primUB, ddhEqC_primUB, ddhEqOptC_primUB,
-              fgPatchShadowC_primUB, sBytes32_queriesUB, sDrKey96_queriesUB, qX25519_queriesUB,
-              qX25519Base_queriesUB, qIsCanonical_queriesUB, qSigVerify_queriesUB, qKemDecaps_queriesUB,
-              Comp.queriesUB]
-          linarith)
-    · exact (liftSigDdhNoFgArm_primUB_le S _ _).trans
-        (by
-          simp only [gdhWrapDelegNoFgLeg, testB, loc_wrapBase2_primUB, letV_queriesUB, bindV_queriesUB,
-              caseOptV_queriesUB, liftGdhComp_primUB, gPrim_queriesUB_wPrimGdh, Comp.queriesUB]
-          omega)
-    · exact (gdhKindRoArm_primQueries_le S _).trans (by omega)
-    · simp [Comp.queries]
-    · exact (liftSigDdhNoFgArm_primUB_le S _ _).trans
-        (by
-          simp only [gdhWrapDelegNoFgLeg, revealB, loc_wrapBase2_primUB, letV_queriesUB, bindV_queriesUB,
-              caseOptV_queriesUB, liftGdhComp_primUB, gPrim_queriesUB_wPrimGdh, Comp.queriesUB]
-          omega)
-    · exact (liftSigDdhNoFgArm_primUB_le S _ _).trans
-        (by
-          simp only [gdhWrapDelegNoFgLeg, registerGdhB, loc_wrapSim2_primUB, letV_queriesUB, bindV_queriesUB,
-              caseOptV_queriesUB, liftGdhComp_primUB, gPrim_queriesUB_wPrimGdh, qPow8_queriesUB,
-              qX25519Base_queriesUB, Comp.queriesUB]
-          omega)
-    · exact (liftSigDdhNoFgArm_primUB_le S _ _).trans
-        (by
-          simp only [gdhWrapDelegNoFgLeg, revealSpkB, loc_wrapBase2_primUB, letV_queriesUB, bindV_queriesUB,
-              caseOptV_queriesUB, liftGdhComp_primUB, gPrim_queriesUB_wPrimGdh, Comp.queriesUB]
-          omega)
-  have hMul := Nat.mul_le_mul_left b.q_total hH
-  have hTot : (fgKeyInd1KeyGapDhKindAtomicProg S b).totalQueries chalIfacePrimQueryWeight samplerZeroQueryWeight
-      b.q_total ≤
-      b.q_total * (160 + 76 * S.N_dh + 16 * S.N_sess_tot) + (3 * S.N_dh + S.N_sess_tot) := by
-    dsimp only [CostedReduction.totalQueries, fgKeyInd1KeyGapDhKindAtomicProg]
-    omega
-  unfold primQueryBudget
-  nlinarith
+    case h10 => exact (gdhKindRoArm_primQueries_le S _).trans (by omega)
+    case h11 => simp [Comp.queries]
+    case h5 => exact (liftSigDdhSessArm_primUB_le S _ _).trans ((hSInit true).trans (by omega))
+    case h6 => exact (liftSigDdhSessArm_primUB_le S _ _).trans ((hSInit false).trans (by omega))
+    case h7 => exact (liftSigDdhSessArm_primUB_le S _ _).trans (hS7.trans (by omega))
+    case h8 => exact (liftSigDdhSessArm_primUB_le S _ _).trans (hS8.trans (by omega))
+    all_goals
+      refine (liftSigDdhNoFgArm_primUB_le S _ _).trans ?_
+      simp only [gdhKindInitPrinLeg, initPrin1KeyActiveGdhB, gdhWrapDelegNoFgLeg, gdhKindGenSpkLeg,
+        genSpk1KeyActiveGdhB, genSpkGdhActiveB, gdhKindGenOpkLeg, genOpkActiveGdhB,
+        corruptB, testB, revealB, registerGdhB, revealSpkB,
+        loc_wrapBase2_primUB, loc_wrapSim2_primUB, letV_queriesUB, bindV_queriesUB, caseOptV_queriesUB,
+        liftGdhComp_primUB, gPrim_queriesUB_wPrimGdh, sigChalQ_dsl_primUB,
+        sBytes32_queriesUB, sRandom64_queriesUB, qX25519Base_queriesUB, qPow8_queriesUB,
+        qSigSign_queriesUB, qKemKeyGen_queriesUB, Comp.queriesUB]; omega
+  have := Nat.mul_le_mul_left b.q_total hH
+  dsimp only [CostedReduction.totalQueries, fgKeyInd1KeyGapDhKindAtomicProg]
+  unfold primQueryBudget; nlinarith
 
 end QueryBounds
 

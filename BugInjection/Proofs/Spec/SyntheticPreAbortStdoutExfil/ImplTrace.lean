@@ -51,7 +51,6 @@ set_option maxRecDepth 200000
 open Arm64.Process (ElfImage ProcessExitsWith ProcessOutcome)
 open CryptoGames.MLKEM (
   Mlkem768FromSeedTerminates Poly Shake128MatrixTerminates Shake128SeedTerminates
-  parseRej12Candidates shake128FirstBlocks
 )
 open CryptoGames.SHA3 (sha3_512List)
 open CryptoVerification.SignalSession (
@@ -71,13 +70,11 @@ open Symbolic.BugInjection.Proofs.RealPrims.AbortStdoutExfilBridge (
   not_signalSessionSecureReal_pa_of_unmatched
 )
 open Symbolic.BugInjection.Proofs.CliExec.CompHooks0RealKeccak (
-  arrayGetDFast arrayGetDFast_eq forceArrayBV64_eq forceListBV8_eq forceListNat_eq
-  keccakAbsorbFast keccakAbsorbFast_eq keccakExtractRateFast keccakF1600Fast
-  keccakSqueezeBlocksFast keccakSqueezeBlocksFast_eq sha3_512Fast_eq
+  arrayGetDFast forceListBV8_eq sha3_512Fast_eq
 )
 open Symbolic.BugInjection.Proofs.CliExec.CompHooks0RealKyberDefs (
-  checkMatrixRowFast checkSampleNttEntry forceMatrix_eq forcePolyVec_eq parseRej12CandidatesFast
-  sampleNttFast
+  checkMatrixRowFast checkSampleNttEntry forceMatrix_eq forcePolyVec_eq
+  sampleNttFast sampleNttFast_snd_terminates
 )
 open Symbolic.BugInjection.Proofs.CliExec.CompHooks0RealMlkemDefs (
   checkMlkemRowGivenMat mlkem768KeyPairGivenMat
@@ -137,99 +134,6 @@ private theorem paInp1_eq_sendInpOf (files0 : List (String × HwBytes)) :
 
 /-! ## 2. Zero-Keccak Proof of `Mlkem768FromSeedTerminates ⟨mlkemSeed0, mlkemSeed0_length⟩` -/
 
-private theorem parseRej12CandidatesFast_eq_local (bs : List (BitVec 8)) :
-    parseRej12CandidatesFast bs = parseRej12Candidates bs := by
-  unfold parseRej12Candidates
-  have hsz : bs.toArray.size = bs.length := rfl
-  have hg (i : Nat) : bs.toArray.getD i 0#8 = bs.getD i 0#8 :=
-    (arrayGetDFast_eq bs.toArray i 0#8).symm
-  simp only [hsz, hg]
-  suffices ∀ n (xs : List (BitVec 8)), xs.length = n →
-      parseRej12CandidatesFast xs =
-        ((List.range (xs.length / 3)).map fun t =>
-          let b0 := (xs.getD (3 * t) 0#8).toNat
-          let b1 := (xs.getD (3 * t + 1) 0#8).toNat
-          let b2 := (xs.getD (3 * t + 2) 0#8).toNat
-          let d1 := b0 + 256 * (b1 % 16)
-          let d2 := (b1 / 16) + 16 * b2
-          (if d1 < CryptoGames.MLKEM.mlkemQ then [d1] else []) ++
-            (if d2 < CryptoGames.MLKEM.mlkemQ then [d2] else [])).flatten from
-    this bs.length bs rfl
-  intro n
-  induction n using Nat.strongRecOn with
-  | ind n ih =>
-    intro xs hlen
-    rcases xs with _ | ⟨b0, _ | ⟨b1, _ | ⟨b2, rest⟩⟩⟩
-    · simp [parseRej12CandidatesFast]
-    · simp [parseRej12CandidatesFast]
-    · simp [parseRej12CandidatesFast]
-    · have hdiv : (b0 :: b1 :: b2 :: rest).length / 3 = rest.length / 3 + 1 := by simp; omega
-      simp only [parseRej12CandidatesFast, hdiv, List.range_succ_eq_map, List.map_cons,
-        List.flatten_cons, List.map_map, List.append_assoc]
-      congr 2
-      rw [ih rest.length (by simp at hlen; omega) rest rfl]
-      congr 1
-
-private theorem sampleNttFast_snd_terminates {seed34 : List (BitVec 8)}
-    (hok : (sampleNttFast seed34).2 = true) :
-    Shake128SeedTerminates seed34 := by
-  unfold sampleNttFast at hok
-  simp only [forceArrayBV64_eq, forceListBV8_eq, forceListNat_eq,
-    parseRej12CandidatesFast_eq_local] at hok
-  set s0 := keccakAbsorbFast 21 0x1f#8 seed34
-  have hs3 : keccakExtractRateFast 21 s0 ++
-      (keccakExtractRateFast 21 (keccakF1600Fast s0) ++
-        keccakExtractRateFast 21 (keccakF1600Fast (keccakF1600Fast s0))) =
-      shake128FirstBlocks seed34 3 := by
-    unfold shake128FirstBlocks
-    rw [← keccakAbsorbFast_eq, ← keccakSqueezeBlocksFast_eq 21 3 s0]
-    simp only [keccakSqueezeBlocksFast, forceArrayBV64_eq]
-  have hs4 : keccakExtractRateFast 21 s0 ++
-      (keccakExtractRateFast 21 (keccakF1600Fast s0) ++
-        (keccakExtractRateFast 21 (keccakF1600Fast (keccakF1600Fast s0)) ++
-          keccakExtractRateFast 21 (keccakF1600Fast (keccakF1600Fast (keccakF1600Fast s0))))) =
-      shake128FirstBlocks seed34 4 := by
-    unfold shake128FirstBlocks
-    rw [← keccakAbsorbFast_eq, ← keccakSqueezeBlocksFast_eq 21 4 s0]
-    simp only [keccakSqueezeBlocksFast, forceArrayBV64_eq]
-  have hs5 : keccakExtractRateFast 21 s0 ++
-      (keccakExtractRateFast 21 (keccakF1600Fast s0) ++
-        (keccakExtractRateFast 21 (keccakF1600Fast (keccakF1600Fast s0)) ++
-          (keccakExtractRateFast 21 (keccakF1600Fast (keccakF1600Fast (keccakF1600Fast s0))) ++
-            keccakExtractRateFast 21
-              (keccakF1600Fast (keccakF1600Fast (keccakF1600Fast (keccakF1600Fast s0))))))) =
-      shake128FirstBlocks seed34 5 := by
-    unfold shake128FirstBlocks
-    rw [← keccakAbsorbFast_eq, ← keccakSqueezeBlocksFast_eq 21 5 s0]
-    simp only [keccakSqueezeBlocksFast, forceArrayBV64_eq]
-  have hs6 : keccakExtractRateFast 21 s0 ++
-      (keccakExtractRateFast 21 (keccakF1600Fast s0) ++
-        (keccakExtractRateFast 21 (keccakF1600Fast (keccakF1600Fast s0)) ++
-          (keccakExtractRateFast 21 (keccakF1600Fast (keccakF1600Fast (keccakF1600Fast s0))) ++
-            (keccakExtractRateFast 21
-              (keccakF1600Fast (keccakF1600Fast (keccakF1600Fast (keccakF1600Fast s0)))) ++
-              keccakExtractRateFast 21
-                (keccakF1600Fast
-                  (keccakF1600Fast (keccakF1600Fast (keccakF1600Fast (keccakF1600Fast s0))))))))) =
-      shake128FirstBlocks seed34 6 := by
-    unfold shake128FirstBlocks
-    rw [← keccakAbsorbFast_eq, ← keccakSqueezeBlocksFast_eq 21 6 s0]
-    simp only [keccakSqueezeBlocksFast, forceArrayBV64_eq]
-  rw [hs3, hs4, hs5, hs6] at hok
-  by_cases h3 : 256 ≤ (parseRej12Candidates (shake128FirstBlocks seed34 3)).length
-  · exact ⟨0, h3⟩
-  · simp only [h3, ↓reduceIte] at hok
-    by_cases h4 : 256 ≤ (parseRej12Candidates (shake128FirstBlocks seed34 4)).length
-    · exact ⟨1, h4⟩
-    · simp only [h4, ↓reduceIte] at hok
-      by_cases h5 : 256 ≤ (parseRej12Candidates (shake128FirstBlocks seed34 5)).length
-      · exact ⟨2, h5⟩
-      · simp only [h5, ↓reduceIte] at hok
-        by_cases h6 : 256 ≤ (parseRej12Candidates (shake128FirstBlocks seed34 6)).length
-        · exact ⟨3, h6⟩
-        · simp only [h6, ↓reduceIte] at hok
-          cases hok
-
 private theorem checkSampleNttEntry_terminates {seed34 : List (BitVec 8)} {exp : Poly}
     (h : checkSampleNttEntry seed34 exp = true) :
     Shake128SeedTerminates seed34 := by
@@ -238,8 +142,7 @@ private theorem checkSampleNttEntry_terminates {seed34 : List (BitVec 8)} {exp :
   rw [hsn] at h
   cases ok with
   | false => cases h
-  | true =>
-    exact sampleNttFast_snd_terminates (by rw [hsn])
+  | true => exact sampleNttFast_snd_terminates (by rw [hsn])
 
 private theorem checkMatrixRowFast_terminates {k r : Nat} {rho : List (BitVec 8)}
     {transpose : Bool} {rowExp : Array Poly}
@@ -251,11 +154,8 @@ private theorem checkMatrixRowFast_terminates {k r : Nat} {rho : List (BitVec 8)
   unfold checkMatrixRowFast at h
   rw [forceListBV8_eq] at h
   rcases (Bool.and_eq_true _ _).mp h with ⟨_, hall⟩
-  have hc_mem : c ∈ List.range k := List.mem_range.mpr hc
-  have hent := List.all_eq_true.mp hall c hc_mem
-  cases transpose with
-  | false => exact checkSampleNttEntry_terminates hent
-  | true => exact checkSampleNttEntry_terminates hent
+  have hent := List.all_eq_true.mp hall c (List.mem_range.mpr hc)
+  cases transpose <;> exact checkSampleNttEntry_terminates hent
 
 private theorem mlkem768FromSeedTerminates_of_rows (seed : List.Vector (BitVec 8) 64)
     {aMat : Array (Array Poly)} {rhoLit dkExp : List (BitVec 8)}

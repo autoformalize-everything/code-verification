@@ -14,10 +14,7 @@ public import BugInjection.Mutants.Natural.Bug05.Witness
 public import BugInjection.Proofs.Spec.Common.RealPrimsImplHalf
 public import BugInjection.Proofs.Spec.Cheval26SmallSubgroupHighBitComp443.ImplTrace
 public import BugInjection.Proofs.Spec.Natural05KemCiphertextPrefixSlice.Defs
-import BugInjection.Proofs.Spec.Cheval26SmallSubgroupHighBitComp443.CliBridge
-import BugInjection.Proofs.Spec.Common443.CliCoinSplitClose
-import BugInjection.Proofs.Spec.Common443.CompRX0SS38
-import BugInjection.Proofs.Spec.Common443.CompSmallSubgroupTrace
+import BugInjection.Proofs.Spec.Common.ImplTraceRealKit
 
 /-!
 # Real-Primitive Direct-ELF 3-Call CLI Implementation Trace Builder for `N05KemCiphertextPrefixSliceCli`
@@ -37,47 +34,24 @@ set_option maxRecDepth 200000
 namespace Symbolic.BugInjection.Proofs.Natural05KemCiphertextPrefixSlice.ImplTrace
 
 open Arm64.Process (ElfImage)
-open CryptoGames.LibsignalSession (SignalMessage)
-open CryptoVerification.LibsignalProtoCodec (protoSignalCodec)
 open CryptoVerification.SignalSession (CliElfAddrs Inputs Outcome cliRunElf filesOf)
 open DY.Libsignal (HwBytes)
-open DY.Libsignal.HwEvents (CliEvent)
-open DY.Libsignal.Composed.Refinement (PqFromHonest parsePreKeyWire sentBody)
-open DY.Libsignal.Composed.Refinement.Cli
-  (BobCallAllowed CliTraces FilesBounded HonestBundleDir InputsFor StdinBounded ValidCall
-   bundleBlob realCliHooks runEventOf runInput scrub)
+open DY.Libsignal.Composed.Refinement.Cli (bundleBlob runEventOf runInput)
 open DY.Libsignal.TripleRatchet.Refinement (wireWhisperTag)
 open Symbolic.BugInjection (cliCompShapeReal hexBytes)
+open Symbolic.BugInjection.Proofs.Common.ImplTraceRealKit
+  (pqFromHonest_ssC1Out_of_pqRatchetMatches pqRatchetMatches
+   ss_impl_half_real_pinned_three_calls_head_ne)
 open Symbolic.BugInjection.Proofs.Common.RealPrimsImplHalf
-  (CliSetupMatchesRealPinned RealPubKeysMatchTable ValidRealCall0Files after_alice_mkTurn_real
-   bobFiles_real_eq cliSetupMatchesRealPinned_of_plausible cliSetupMatchesReal_satisfiable
-   commonFiles_alice_real_eq compRecordsReal compRecordsReal_wf_of_plausible
-   honestPublicBundle_real_eq initTurn_real_eq_ssMkTurn realAliceBaseFiles_eq_ssAliceBaseFiles
-   realBobBaseFiles_eq_ssBobBaseFiles realBundle_eq_ssBundle realPubKeysMatchTable_hb
-   ssInp0_eq_mkInp ssInp1_eq_mkInp ssInp2_eq_mkInp validRealCall0Files_alice_records_ne_none
-   validRealCall0Files_cliFilePath validRealCall0Files_of_validCall0Files
-   validRealCall0Files_scrub_bounded validRealCall0Files_scrub_cliFilePath)
-open Symbolic.BugInjection.Proofs.Common443.CliCoinSplitClose (cliCoins0_length)
-open Symbolic.BugInjection.Proofs.Common443.CompRX0SS38 (bunBytes bunBytes_eq)
-open Symbolic.BugInjection.Proofs.Common443.CompSmallSubgroupTrace
-  (bundleFast sentWireBytes sentWireBytes_eq sentWireFast)
-open Symbolic.BugInjection.Proofs.Cheval26SmallSubgroupHighBitComp443.CliBridge
-  (cliEvents evInit evRecv evSend)
+  (CliSetupMatchesRealPinned RealPubKeysMatchTable ValidRealCall0Files realPubKeysMatchTable_hb
+   validRealCall0Files_of_validCall0Files)
+open Symbolic.BugInjection.Proofs.Common443.CompSmallSubgroupTrace (bundleFast)
+open Symbolic.BugInjection.Proofs.Cheval26SmallSubgroupHighBitComp443.CliBridge (evRecv)
 open Symbolic.BugInjection.Proofs.Cheval26SmallSubgroupHighBitComp443.ImplTrace
-  (ValidCall0Files ValidCall1Files acceptMsg40_eq_ssC2Out cB_eq_ssC1Coins checkRecvStdinBounded
-   cliCoins0_eq_ssC0Coins invertsGuarded_of_noInverts mkTurn ptB_eq_ssC1Pt
-   rngMsg39_eq_ssC2Coins scrubList scrub_filesOf_eq_filesOf_scrubList sentWirePlant_eq_ssC1Out
-   sentWireSS_eq_ssC1Out ssAliceBaseFiles ssBobBaseFiles ssBundle ssC0Coins ssC1Coins ssC1Out
-   ssC1Pt ssC2Coins ssC2Out ssCall0 ssCall1 ssCall2 ssInp0 ssInp1 ssInp2 ssOut0 ssOut1 ssOut2
-   stdinBounded_recv_of_check)
+  (ValidCall0Files ValidCall1Files acceptMsg40_eq_ssC2Out rngMsg39_eq_ssC2Coins ssBundle ssC2Coins
+   ssC2Out ssCall2 ssInp0 ssInp1 ssInp2 ssOut0 ssOut1 ssOut2)
 open Symbolic.BugInjection.Proofs.Natural05KemCiphertextPrefixSlice.Defs
   (cliEventsN05_eq msg38N05Fast msg38_n05 msg38_n05_eq_fast msg38_n05_props setup trace)
-open Symbolic.Proofs.Tests.Refinement.Cli
-  (CliFilePath bobPreKeyFiles_bounded bobPreKeyFiles_cliFilePath bundleFiles_cliFilePath
-   commonFiles_alice_bounded commonFiles_alice_cliFilePath commonFiles_bob_bounded
-   commonFiles_bob_cliFilePath filesBounded_of_cliFilePaths honestBundleDir_honestPublicBundle
-   honestBundleDir_to_flat_and_honest initDirs_alice_no_session inputsFor_of_cliFilePaths
-   parseBundleFiles_of_honestBundleDir)
 
 @[expose] def n05C2Msg : HwBytes := msg38N05Fast
 
@@ -98,63 +72,16 @@ private theorem n05Bundle_blob_eq : bundleBlob (ssBundle setup) = bundleFast := 
   decide +kernel
 
 private theorem n05C2Msg_head_ne_whisper : n05C2Msg.head? ≠ some wireWhisperTag := by
-  unfold n05C2Msg
-  rw [← msg38_n05_eq_fast]
-  exact msg38_n05_props.2.1
+  unfold n05C2Msg; rw [← msg38_n05_eq_fast]; exact msg38_n05_props.2.1
 
-private def n05PqRatchetMatches : Bool :=
-  match sentBody sentWireFast, parsePreKeyWire n05C2Msg with
-  | some b0, some q =>
-    match SignalMessage.tryFrom protoSignalCodec b0,
-          SignalMessage.tryFrom protoSignalCodec q.message with
-    | .ok m0, .ok m1 => decide (m0.pqRatchet = m1.pqRatchet)
-    | _, _ => false
-  | _, _ => false
-
-private theorem n05PqRatchetMatches_ok : n05PqRatchetMatches = true := by
+private theorem n05PqRatchetMatches_ok : pqRatchetMatches n05C2Msg = true := by
   decide +kernel
-
-private theorem n05_pqFromHonest :
-    ∀ q, parsePreKeyWire n05C2Msg = some q →
-      PqFromHonest (sentBody sentWireBytes).toList q.message := by
-  intro q hq
-  have hok := n05PqRatchetMatches_ok
-  unfold n05PqRatchetMatches at hok
-  rw [hq] at hok
-  cases hsb : sentBody sentWireFast with
-  | none => rw [hsb] at hok; nomatch hok
-  | some b0 =>
-    rw [hsb] at hok
-    dsimp only at hok
-    cases hm0 : SignalMessage.tryFrom protoSignalCodec b0 with
-    | error _ => rw [hm0] at hok; nomatch hok
-    | ok m0 =>
-      rw [hm0] at hok
-      cases hm1 : SignalMessage.tryFrom protoSignalCodec q.message with
-      | error _ => rw [hm1] at hok; nomatch hok
-      | ok m1 =>
-        rw [hm1] at hok
-        have hpq : m0.pqRatchet = m1.pqRatchet := of_decide_eq_true hok
-        intro m hm
-        rw [hm1] at hm
-        injection hm with hm_eq
-        subst hm_eq
-        refine ⟨b0, ?_, m0, hm0, hpq⟩
-        rw [sentWireBytes_eq]
-        change b0 ∈ (sentBody sentWireFast).toList
-        rw [hsb]
-        exact List.mem_singleton_self b0
 
 attribute [local irreducible] Symbolic.BugInjection.hexBytes in
 private theorem n05_ev2_eq :
     runEventOf (ssCall2 n05C2Msg ssC2Coins) (some (0, ssC2Out)) = evRecv msg38_n05 := by
   unfold runEventOf runInput ssCall2 evRecv n05C2Msg
-  rw [← msg38_n05_eq_fast, rngMsg39_eq_ssC2Coins, acceptMsg40_eq_ssC2Out]
-  rfl
-
-private theorem n05_cliEvents_eq :
-    [CliEvent.run evInit, .run evSend, .run (evRecv msg38_n05)] = trace :=
-  cliEventsN05_eq
+  rw [← msg38_n05_eq_fast, rngMsg39_eq_ssC2Coins, acceptMsg40_eq_ssC2Out]; rfl
 
 /-- Real-primitive direct-ELF `ImplHalf` for `N05KemCiphertextPrefixSliceCli` from
 `ValidRealCall0Files` and three concrete CLI runs. -/
@@ -166,145 +93,13 @@ theorem impl_half_real_of_three_calls_validReal
     (hRun1 : cliRunElf H addrs (n05Inp1 files0) = some (n05Out1 files1))
     (hRun2 : cliRunElf H addrs n05Inp2 = some (n05Out2 files2)) :
     (cliCompShapeReal addrs).ImplHalf
-      (CliSetupMatchesRealPinned setup) H trace := by
-  have hPlaus : setup.Plausible := by decide +kernel
-  have hPub : RealPubKeysMatchTable setup := realPubKeysMatchTable_n05
-  have hSpkId : setup.spkId = 7 := rfl
-  have hKpkId : setup.kpkId = 9 := rfl
-  have hwOpk : setup.withOpk = false := rfl
-  have hStdin2 : checkRecvStdinBounded n05C2Msg = true := by decide +kernel
-  obtain ⟨⟨interp, _⟩, _, _, hc, hReal⟩ := cliSetupMatchesReal_satisfiable setup hPlaus
-  let r := compRecordsReal interp setup
-  have hFits : CliSetupMatchesRealPinned setup (interp, realCliHooks) r :=
-    cliSetupMatchesRealPinned_of_plausible setup hPlaus hc hReal
-  have hwf := compRecordsReal_wf_of_plausible interp setup hPlaus
-  refine ⟨(interp, realCliHooks), r, hFits, ⟨hc, hReal⟩, ?_, ?_⟩
-  · rw [← n05_cliEvents_eq]
-    have hHonBun : HonestBundleDir interp r (ssBundle setup) := by
-      rw [← realBundle_eq_ssBundle hPub, ← honestPublicBundle_real_eq hPlaus hReal]
-      exact honestBundleDir_honestPublicBundle hc.1 hwf
-    have hAliceFp : ∀ x ∈ ssAliceBaseFiles setup, CliFilePath x.1 := by
-      rw [← realAliceBaseFiles_eq_ssAliceBaseFiles hPub, ← commonFiles_alice_real_eq hPlaus hReal]
-      exact commonFiles_alice_cliFilePath interp r
-    have hBobFp : ∀ x ∈ ssBobBaseFiles setup, CliFilePath x.1 := by
-      rw [← realBobBaseFiles_eq_ssBobBaseFiles hPub,
-        ← bobFiles_real_eq hPlaus hReal hSpkId hKpkId hwOpk]
-      intro x hx
-      rcases List.mem_append.mp hx with h1 | h2
-      · exact commonFiles_bob_cliFilePath hwf.1 x h1
-      · exact bobPreKeyFiles_cliFilePath hwOpk hSpkId hKpkId x h2
-    have hAliceBd : FilesBounded (filesOf (ssAliceBaseFiles setup)) := by
-      rw [← realAliceBaseFiles_eq_ssAliceBaseFiles hPub, ← commonFiles_alice_real_eq hPlaus hReal]
-      exact filesBounded_of_cliFilePaths (commonFiles_alice_cliFilePath interp r)
-        (commonFiles_alice_bounded hc.1 hwf)
-    have hBobBd : FilesBounded (filesOf (ssBobBaseFiles setup)) := by
-      rw [← realBobBaseFiles_eq_ssBobBaseFiles hPub,
-        ← bobFiles_real_eq hPlaus hReal hSpkId hKpkId hwOpk]
-      apply filesBounded_of_cliFilePaths
-      · intro x hx
-        rcases List.mem_append.mp hx with h1 | h2
-        · exact commonFiles_bob_cliFilePath hwf.1 x h1
-        · exact bobPreKeyFiles_cliFilePath hwOpk hSpkId hKpkId x h2
-      · intro x hx
-        rcases List.mem_append.mp hx with h1 | h2
-        · exact commonFiles_bob_bounded hc.1 hwf x h1
-        · exact bobPreKeyFiles_bounded hc.1 hwf hwOpk x h2
-    let t0 := mkTurn (filesOf (ssAliceBaseFiles setup)) (filesOf (ssBobBaseFiles setup)) [] false
-    rw [initTurn_real_eq_ssMkTurn hPlaus hReal hPub hSpkId hKpkId hwOpk]
-    have hVal0 : ValidCall interp r t0 (ssCall0 setup) := by
-      have hNoSess0 : t0.records r "alice" = none := by
-        dsimp only [t0]
-        rw [← initTurn_real_eq_ssMkTurn hPlaus hReal hPub hSpkId hKpkId hwOpk]
-        exact initDirs_alice_no_session interp r
-      have hc0Len : ssC0Coins.length = 192 := cliCoins0_length
-      dsimp only [ValidCall, StdinBounded, BobCallAllowed, ssCall0, t0]
-      exact ⟨hc0Len, trivial, by simpa [mkTurn] using hAliceBd, (fun h => nomatch h),
-        rfl, rfl, rfl, rfl, hNoSess0, honestBundleDir_to_flat_and_honest hHonBun⟩
-    have hInp0 : InputsFor (ssCall0 setup) (t0.dirs "alice") (ssInp0 setup) := by
-      rw [ssInp0_eq_mkInp]
-      exact inputsFor_of_cliFilePaths (ssCall0 setup) (ssAliceBaseFiles setup) hAliceFp
-        (bundleFiles_cliFilePath (ssBundle setup))
-        (by rw [← realAliceBaseFiles_eq_ssAliceBaseFiles hPub,
-              ← commonFiles_alice_real_eq hPlaus hReal]
-            exact commonFiles_alice_bounded hc.1 hwf)
-        (fun x hx => ((honestBundleDir_to_flat_and_honest hHonBun).1 x hx).2)
-        (by have hc0Len : ssC0Coins.length = 192 := cliCoins0_length; dsimp only [ssCall0]; omega)
-    have hEv0 : runEventOf (ssCall0 setup) (some (0, [])) = evInit := by
-      have hpbf := parseBundleFiles_of_honestBundleDir hHonBun
-      have hbunEq : bunBytes = bundleFast := by rw [bunBytes_eq]; rfl
-      unfold runEventOf runInput ssCall0 evInit
-      dsimp only
-      rw [hpbf, Option.map_some, Option.getD_some, n05Bundle_blob_eq, ← hbunEq,
-        cliCoins0_eq_ssC0Coins]
-      rfl
-    let t1 := mkTurn (filesOf (scrubList files0)) (filesOf (ssBobBaseFiles setup)) [] false
-    have hAfter0 : t0.after r (ssCall0 setup) 0 [] (filesOf files0) = t1 := by
-      rw [after_alice_mkTurn_real (r := r) rfl rfl,
-        scrub_filesOf_eq_filesOf_scrubList (validRealCall0Files_cliFilePath hValidR0)]
-      rfl
-    have hVal1 : ValidCall interp r t1 ssCall1 := by
-      have hc1Len : ssC1Coins.length = 64 := by decide +kernel
-      have hptLen : ssC1Pt.length < 2 ^ 32 := by decide +kernel
-      dsimp only [ValidCall, StdinBounded, BobCallAllowed, ssCall1, t1, mkTurn]
-      exact ⟨hc1Len, hptLen,
-        validRealCall0Files_scrub_bounded hValidR0,
-        (fun h => nomatch h), Or.inl rfl, rfl, rfl, by decide,
-        validRealCall0Files_alice_records_ne_none hValidR0 rfl (filesOf (ssBobBaseFiles setup)) [] false⟩
-    have hInp1 : InputsFor ssCall1 (t1.dirs "alice") (ssInp1 files0) := by
-      rw [ssInp1_eq_mkInp]
-      exact inputsFor_of_cliFilePaths ssCall1 (scrubList files0)
-        (validRealCall0Files_scrub_cliFilePath hValidR0) (fun _ h => nomatch h)
-        (fun x hx => by
-          have hv := hValidR0
-          unfold ValidRealCall0Files at hv
-          simp only [Bool.and_eq_true] at hv
-          exact of_decide_eq_true (List.all_eq_true.mp hv.1.2 x hx))
-        (fun _ h => nomatch h)
-        (by change ssC1Coins.length < 2 ^ 31; decide +kernel)
-    have hEv1 : runEventOf ssCall1 (some (0, ssC1Out)) = evSend := by
-      unfold runEventOf runInput ssCall1 evSend
-      rw [ptB_eq_ssC1Pt, cB_eq_ssC1Coins, sentWirePlant_eq_ssC1Out]
-      rfl
-    let t2 := mkTurn (scrub (filesOf files1)) (filesOf (ssBobBaseFiles setup))
-      (sentBody ssC1Out).toList false
-    have hAfter1 : t1.after r ssCall1 0 ssC1Out (filesOf files1) = t2 :=
-      after_alice_mkTurn_real (r := r) rfl rfl
-    have hVal2 : ValidCall interp r t2 (ssCall2 n05C2Msg ssC2Coins) := by
-      have hba : ("bob" : String) ≠ "alice" := by decide
-      have hc2Len : ssC2Coins.length = 32 := by decide +kernel
-      dsimp only [ValidCall, BobCallAllowed, ssCall2, t2]
-      refine ⟨hc2Len, stdinBounded_recv_of_check hStdin2,
-        by simpa [mkTurn, hba] using hBobBd, (fun h => nomatch h),
-        Or.inr rfl, rfl, rfl, Or.inr ⟨rfl, Or.inl n05C2Msg_head_ne_whisper, ?_⟩⟩
-      intro q hq
-      have hPq2' := n05_pqFromHonest q hq
-      rw [sentWireSS_eq_ssC1Out] at hPq2'
-      exact hPq2'
-    have hba : ("bob" : String) ≠ "alice" := by decide
-    have hInp2 : InputsFor (ssCall2 n05C2Msg ssC2Coins) (t2.dirs "bob")
-        (ssInp2 setup n05C2Msg ssC2Coins) := by
-      dsimp only [t2, mkTurn]
-      simp only [hba, ↓reduceIte]
-      rw [ssInp2_eq_mkInp]
-      exact inputsFor_of_cliFilePaths (ssCall2 n05C2Msg ssC2Coins) (ssBobBaseFiles setup) hBobFp
-        (fun _ h => nomatch h)
-        (by rw [← realBobBaseFiles_eq_ssBobBaseFiles hPub,
-              ← bobFiles_real_eq hPlaus hReal hSpkId hKpkId hwOpk]
-            intro x hx
-            exact (List.mem_append.mp hx).elim
-              (commonFiles_bob_bounded hc.1 hwf x)
-              (bobPreKeyFiles_bounded hc.1 hwf hwOpk x))
-        (fun _ h => nomatch h)
-        (by change ssC2Coins.length < 2 ^ 31; decide +kernel)
-    rw [← hEv0, ← hEv1, ← n05_ev2_eq]
-    refine CliTraces.step (leaks := []) (fun _ h => nomatch h) hVal0 hInp0 hRun0 ?_
-    rw [hAfter0]
-    refine CliTraces.step (leaks := []) (fun _ h => nomatch h) hVal1 hInp1 hRun1 ?_
-    rw [hAfter1]
-    refine CliTraces.step (leaks := []) (fun _ h => nomatch h) hVal2 hInp2 hRun2 ?_
-    exact CliTraces.done _
-  · rw [← n05_cliEvents_eq]
-    exact invertsGuarded_of_noInverts rfl
+      (CliSetupMatchesRealPinned setup) H trace :=
+  ss_impl_half_real_pinned_three_calls_head_ne
+    (w := setup) (by decide +kernel) realPubKeysMatchTable_n05 rfl rfl n05Bundle_blob_eq
+    n05C2Msg_head_ne_whisper (by decide +kernel)
+    (pqFromHonest_ssC1Out_of_pqRatchetMatches n05PqRatchetMatches_ok)
+    n05_ev2_eq cliEventsN05_eq H addrs files0 (filesOf files1) (filesOf files2)
+    hValidR0 hRun0 hRun1 hRun2
 
 /-- Real-primitive direct-ELF `ImplHalf` for `N05KemCiphertextPrefixSliceCli` from `ValidCall0Files`
 and three concrete CLI runs. -/

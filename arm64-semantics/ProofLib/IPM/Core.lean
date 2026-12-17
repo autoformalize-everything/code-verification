@@ -9,27 +9,22 @@ limitations under the License.
 
 module
 
-public import ProofLib.Logic.Core
-public import ProofLib.Logic.SepProp
-public import ProofLib.Logic.World
+public import ProofLib.Core.Dfrac
 
 /-!
-# Deterministic Iris Proof Mode Core (`ProofLib.IPM.Core`)
+# Architecture-Neutral Deterministic Iris Proof Mode Core (`ProofLib.IPM.Core`)
 
-- **Layer / Role**: Untrusted verification infrastructure (`Role::Proof`, `0` TCB edits).
+- **Layer / Role**: Untrusted verification infrastructure (`Role::Proof`, zero ISA-specific imports).
 - **Design**:
   - `IpmLogic Prop_` abstracts the BI connectives, persistence, basic updates, and byte-slice
-    `ptsTo`/`ptsToUninit` laws over any sealed separation-logic carrier (`AtomSep.SepProp` or
-    other ISA separation-logic carriers), so `Env`, `EnvsEntails`, `ElimBupd`, `ElimUninit`,
-    framing rules, and byte-slice focusing are proved once and shared across target architectures.
+    `ptsTo`/`ptsToUninit` laws over any sealed separation-logic carrier, so `Env`, `EnvsEntails`,
+    `ElimBupd`, `ElimUninit`, `ElimModal`, `CombineSepAs`, framing rules, and byte-slice focusing
+    are proved once and shared across target architectures.
   - Balanced named hypothesis environment `Env Prop_` (`empty | leaf name P | node l r`) so
     extracting, replacing, or framing any named hypothesis in a 100-atom context emits an
     `O(log n)` kernel proof term without `ac_rfl` or quadratic typeclass search.
   - `EnvsEntails Δp Δs Q := (□ Δp.interp ∗ Δs.interp) ⊢ Q` represents the IPM proof state over
-    any sealed `IpmLogic` carrier without unfolding `SepProp`.
-  - `WpAt` embeds `AtomSep.Reaches` as a first-class `AtomSep.SepProp` (`reaches_iff_wpAt`), and
-    `ElimBupd` / `ElimUninit` unify view-shift and uninit-materialization elimination across
-    `|==>`, `ExecAt`, `WpAt`, and `VDec.V2` weakest preconditions.
+    any sealed `IpmLogic` carrier.
 -/
 
 public section
@@ -38,7 +33,7 @@ set_option autoImplicit false
 
 namespace AtomSep.IPM
 
-open Arm64 Arm64.Process AtomSep
+open AtomSep
 
 /-! ## 0. Architecture-Neutral Separation-Logic Algebra (`IpmLogic`) -/
 
@@ -111,6 +106,7 @@ class IpmLogic (Prop_ : Type) where
   pers_sepConj : ∀ (P Q : Prop_), pers (sepConj P Q) = sepConj (pers P) (pers Q)
   pers_dup_box : ∀ (P : Prop_), pers P = sepConj (pers P) (pers P)
   pers_eq_self : ∀ (P : Prop_), Persistent P → pers P = P
+  persistent_of_pers_eq : ∀ (P : Prop_), pers P = P → Persistent P
   -- Basic update modality
   bupd_intro : ∀ (P : Prop_), Entails P (bupd P)
   bupd_mono : ∀ {P Q : Prop_}, Entails P Q → Entails (bupd P) (bupd Q)
@@ -132,6 +128,19 @@ class IpmLogic (Prop_ : Type) where
       sepConj (ptsToUninit addr n) (ptsToUninit (addr + BitVec.ofNat 64 n) m)
   ptsToUninit_length_le : ∀ (addr : BitVec 64) (n : Nat),
     Entails (ptsToUninit addr n) (pure (n ≤ 2 ^ 64))
+  -- User virtual-address limit & memory lifecycle laws
+  vaLimit : Nat
+  vaLimit_lt : vaLimit < 2 ^ 64
+  ptsTo_va_bound : ∀ {addr : BitVec 64} {dq : Dfrac} {bs : List (BitVec 8)},
+    bs ≠ [] → Entails (ptsTo addr dq bs) (pure (addr.toNat + bs.length ≤ vaLimit))
+  ptsToUninit_va_bound : ∀ {addr : BitVec 64} {n : Nat},
+    0 < n → Entails (ptsToUninit addr n) (pure (addr.toNat + n ≤ vaLimit))
+  ptsTo_uninit_of_full : ∀ (addr : BitVec 64) (bs : List (BitVec 8)),
+    Entails (ptsTo addr .full bs) (bupd (ptsToUninit addr bs.length))
+  ptsTo_persist : ∀ (addr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8)),
+    Entails (ptsTo addr dq bs) (bupd (ptsTo addr .discarded bs))
+  ptsTo_discarded_pers : ∀ (addr : BitVec 64) (bs : List (BitVec 8)),
+    Persistent (ptsTo addr .discarded bs)
 
 namespace IpmLogic
 
@@ -187,72 +196,7 @@ theorem bupd_frame_l (P Q : Prop_) :
 
 end IpmLogic
 
-/-- `IpmLogic` instance for sealed AArch64 `AtomSep.SepProp`. -/
-@[reducible] instance instIpmLogicAtomSep : IpmLogic AtomSep.SepProp where
-  Entails := AtomSep.Entails
-  emp := AtomSep.emp
-  pure := AtomSep.pure
-  sepConj := AtomSep.sepConj
-  sepImp := AtomSep.sepImp
-  sepAnd := AtomSep.sepAnd
-  sepOr := AtomSep.sepOr
-  pers := AtomSep.pers
-  bupd := AtomSep.bupd
-  sepExistsT := fun Φ => AtomSep.sepExists Φ
-  sepForallT := fun Φ => AtomSep.sepForall Φ
-  Persistent := AtomSep.SepPersistent
-  ptsTo := AtomSep.ptsTo
-  ptsToUninit := AtomSep.ptsToUninit
-  entails_refl := AtomSep.Entails.refl
-  entails_trans := AtomSep.Entails.trans
-  entails_antisymm := AtomSep.Entails.antisymm
-  sepConj_assoc := AtomSep.sepConj_assoc
-  sepConj_comm := AtomSep.sepConj_comm
-  emp_sepConj := AtomSep.emp_sepConj
-  sepConj_mono := AtomSep.sepConj_mono
-  sepConj_elim_left := AtomSep.sepConj_elim_left
-  pure_true := AtomSep.pure_true
-  pure_intro := AtomSep.pure_intro
-  pure_elim := AtomSep.pure_elim
-  pure_sepConj_elim_left := AtomSep.pure_sepConj_elim_left
-  pure_sepConj_intro_left := AtomSep.pure_sepConj_intro_left
-  assert_pure_left := AtomSep.assert_pure_left
-  sepImp_intro := AtomSep.sepImp_intro
-  sepImp_elim := AtomSep.sepImp_elim
-  sepAnd_intro := AtomSep.sepAnd_intro
-  sepAnd_elim_left := AtomSep.sepAnd_elim_left
-  sepAnd_elim_right := AtomSep.sepAnd_elim_right
-  sepOr_intro_left := AtomSep.sepOr_intro_left
-  sepOr_intro_right := AtomSep.sepOr_intro_right
-  sepOr_elim := AtomSep.sepOr_elim
-  sepOr_sepConj_left := AtomSep.sepOr_sepConj_left
-  sepOr_sepConj_right := AtomSep.sepOr_sepConj_right
-  sepExistsT_intro := fun Φ x => AtomSep.sepExists_intro Φ x
-  sepExistsT_elim := fun h => AtomSep.sepExists_elim h
-  sepExistsT_sepConj_left := fun Φ Q => AtomSep.sepExists_sepConj_left Φ Q
-  sepForallT_intro := fun h => AtomSep.sepForall_intro h
-  sepForallT_elim := fun Φ x => AtomSep.sepForall_elim Φ x
-  pers_elim := AtomSep.pers_elim
-  pers_mono := AtomSep.pers_mono
-  pers_idem := AtomSep.pers_idem
-  pers_emp := AtomSep.pers_emp
-  pers_pure := AtomSep.pers_pure
-  pers_sepConj := AtomSep.pers_sepConj
-  pers_dup_box := AtomSep.pers_dup_box
-  pers_eq_self := fun P h => @AtomSep.pers_eq_self P h
-  bupd_intro := AtomSep.bupd_intro
-  bupd_mono := AtomSep.bupd_mono
-  bupd_idemp := fun P => AtomSep.Entails.of_eq (AtomSep.bupd_trans P)
-  bupd_frame_r := AtomSep.bupd_frame_r
-  bupd_sepConj := AtomSep.bupd_sepConj
-  ptsTo_nil := AtomSep.ptsTo_nil
-  ptsTo_append := AtomSep.ptsTo_append
-  ptsTo_length_le := AtomSep.ptsTo_length_le
-  ptsToUninit_zero := AtomSep.ptsToUninit_zero
-  ptsToUninit_add := AtomSep.ptsToUninit_add
-  ptsToUninit_length_le := AtomSep.ptsToUninit_length_le
-
-/-! ## 1. Goal Modality Typeclasses (`ElimBupd`, `ElimUninit`) & `AtomSep.IPM.WpAt` -/
+/-! ## 1. Goal Modality Typeclasses (`ElimBupd`, `ElimUninit`, `ElimModal`, `CombineSepAs`, `IsPersistent`) -/
 
 /-- `Q` absorbs a basic update / view shift (`|==> Q ⊢ Q`). -/
 class ElimBupd {Prop_ : Type} [L : IpmLogic Prop_] (Q : Prop_) : Prop where
@@ -264,16 +208,46 @@ class ElimUninit {Prop_ : Type} [L : IpmLogic Prop_] (Q : Prop_) : Prop where
     (∀ bs : List (BitVec 8), bs.length = len → L.Entails (L.sepConj (L.ptsTo addr .full bs) P) Q) →
     L.Entails (L.sepConj (L.ptsToUninit addr len) P) Q
 
+/-- Open typeclass witnessing `L.Persistent P` in any polymorphic `IpmLogic Prop_`. -/
+class IsPersistent {Prop_ : Type} [L : IpmLogic Prop_] (P : Prop_) : Prop where
+  persistent : L.Persistent P
+
+instance instIsPersistentEmp {Prop_ : Type} [L : IpmLogic Prop_] :
+    IsPersistent (L := L) L.emp where
+  persistent := L.persistent_of_pers_eq L.emp L.pers_emp
+
+instance instIsPersistentPure {Prop_ : Type} [L : IpmLogic Prop_] (φ : Prop) :
+    IsPersistent (L := L) (L.pure φ) where
+  persistent := L.persistent_of_pers_eq (L.pure φ) (L.pers_pure φ)
+
+instance instIsPersistentPers {Prop_ : Type} [L : IpmLogic Prop_] (P : Prop_) :
+    IsPersistent (L := L) (L.pers P) where
+  persistent := L.persistent_of_pers_eq (L.pers P) (L.pers_idem P)
+
+instance instIsPersistentSepConj {Prop_ : Type} [L : IpmLogic Prop_] (P Q : Prop_)
+    [hp : IsPersistent (L := L) P] [hq : IsPersistent (L := L) Q] :
+    IsPersistent (L := L) (L.sepConj P Q) where
+  persistent := L.persistent_of_pers_eq (L.sepConj P Q) (by
+    rw [L.pers_sepConj, L.pers_eq_self P hp.persistent, L.pers_eq_self Q hq.persistent])
+
+instance instIsPersistentPtsToDiscarded {Prop_ : Type} [L : IpmLogic Prop_]
+    (addr : BitVec 64) (bs : List (BitVec 8)) :
+    IsPersistent (L := L) (L.ptsTo addr .discarded bs) where
+  persistent := L.ptsTo_discarded_pers addr bs
+
+theorem IsPersistent.pers_eq_self {Prop_ : Type} [L : IpmLogic Prop_] (P : Prop_)
+    [hp : IsPersistent (L := L) P] : L.pers P = P :=
+  L.pers_eq_self P hp.persistent
+
+theorem IsPersistent.dup {Prop_ : Type} [L : IpmLogic Prop_] (P : Prop_)
+    [hp : IsPersistent (L := L) P] : L.Entails P (L.sepConj P P) := by
+  have h := L.pers_dup_box P
+  rw [L.pers_eq_self P hp.persistent] at h
+  exact IpmLogic.entails_of_eq h
+
 instance instElimBupdBupd {Prop_ : Type} [L : IpmLogic Prop_] (Q : Prop_) :
     ElimBupd (L.bupd Q) where
   elim_bupd := L.bupd_idemp Q
-
-instance instElimBupdBupdAtomSep (Q : AtomSep.SepProp) : ElimBupd (|==> Q) where
-  elim_bupd := Entails.of_eq (bupd_trans Q)
-
-instance instElimBupdExecAt (onExit : ProcessOutcome → Prop) (pc : BitVec 64) :
-    ElimBupd (ExecAt onExit pc) where
-  elim_bupd := ExecAt.bupd
 
 instance instElimBupdSepImp {Prop_ : Type} [L : IpmLogic Prop_] (P Q : Prop_) [ElimBupd Q] :
     ElimBupd (L.sepImp P Q) where
@@ -282,26 +256,12 @@ instance instElimBupdSepImp {Prop_ : Type} [L : IpmLogic Prop_] (P Q : Prop_) [E
     exact L.entails_trans (L.bupd_frame_r (L.sepImp P Q) P)
       (L.entails_trans (L.bupd_mono (IpmLogic.sepImp_mp P Q)) ElimBupd.elim_bupd)
 
-instance instElimBupdSepImpAtomSep (P Q : AtomSep.SepProp) [ElimBupd Q] : ElimBupd (P -∗ Q) :=
-  instElimBupdSepImp (Prop_ := AtomSep.SepProp) P Q
-
 instance instElimBupdSepForallT {Prop_ : Type} [L : IpmLogic Prop_] {α : Type}
     (Φ : α → Prop_) [∀ x, ElimBupd (Φ x)] :
     ElimBupd (L.sepForallT Φ) where
   elim_bupd := by
     apply L.sepForallT_intro; intro x
     exact L.entails_trans (L.bupd_mono (L.sepForallT_elim Φ x)) ElimBupd.elim_bupd
-
-instance instElimBupdSepForall {α : Sort _} (Φ : α → AtomSep.SepProp) [∀ x, ElimBupd (Φ x)] :
-    ElimBupd (∀ₛ x, Φ x) where
-  elim_bupd := by
-    apply sepForall_intro; intro x
-    exact Entails.trans (bupd_mono (sepForall_elim Φ x))
-      (ElimBupd.elim_bupd (Prop_ := AtomSep.SepProp) (Q := Φ x))
-
-instance instElimUninitExecAt (onExit : ProcessOutcome → Prop) (pc : BitVec 64) :
-    ElimUninit (ExecAt onExit pc) where
-  elim_uninit addr len _ h := ExecAt.materialize_uninit addr len h
 
 instance instElimUninitSepImp {Prop_ : Type} [L : IpmLogic Prop_] (A Q : Prop_) [ElimUninit Q] :
     ElimUninit (L.sepImp A Q) where
@@ -311,9 +271,6 @@ instance instElimUninitSepImp {Prop_ : Type} [L : IpmLogic Prop_] (A Q : Prop_) 
     refine ElimUninit.elim_uninit addr len (L.sepConj P A) fun bs hbs => ?_
     rw [← L.sepConj_assoc]
     exact L.sepImp_elim (h bs hbs)
-
-instance instElimUninitSepImpAtomSep (A Q : AtomSep.SepProp) [ElimUninit Q] : ElimUninit (A -∗ Q) :=
-  instElimUninitSepImp (Prop_ := AtomSep.SepProp) A Q
 
 /-- Open Rocq-IPM-style modality elimination class: a spatial hypothesis `P` can be eliminated
     into `P'` when proving goal `Q`. Unifies `|==>` updates (`ElimBupd`) and domain-specific
@@ -327,10 +284,6 @@ instance instElimModalBupd {Prop_ : Type} [L : IpmLogic Prop_] (P Q : Prop_) [El
   elim_modal {R} h :=
     L.entails_trans (IpmLogic.bupd_frame_r P R) (L.entails_trans (L.bupd_mono h) ElimBupd.elim_bupd)
 
-instance instElimModalBupdAtomSep (P Q : AtomSep.SepProp) [ElimBupd Q] :
-    ElimModal (|==> P) P Q :=
-  instElimModalBupd (Prop_ := AtomSep.SepProp) P Q
-
 /-- Open Rocq-IPM-style hypothesis combination class: `P1 ∗ P2` combines into `Q`.
     Defaults to `L.sepConj P1 P2` at low priority; domain libraries (e.g., `ProofLib.IPM.Memory`)
     register instances to merge adjacent `ptsToUninit` or `ptsTo` slices automatically. -/
@@ -341,95 +294,6 @@ class CombineSepAs {Prop_ : Type} [L : IpmLogic Prop_]
 instance (priority := low - 1) instCombineSepAsDefault {Prop_ : Type} [L : IpmLogic Prop_]
     (P1 P2 : Prop_) : CombineSepAs P1 P2 (L.sepConj P1 P2) where
   combine_sep_as := L.entails_refl _
-
-instance (priority := low) instCombineSepAsDefaultAtomSep (P1 P2 : AtomSep.SepProp) :
-    CombineSepAs P1 P2 (P1 ∗ P2) where
-  combine_sep_as := Entails.rfl
-
-/-- First-class `AtomSep.SepProp`-valued machine weakest precondition equivalent to `AtomSep.Reaches`. -/
-@[expose] def WpAt (onExit : ProcessOutcome → Prop) (pc : BitVec 64)
-    (post : BitVec 64 → AtomSep.SepProp) : AtomSep.SepProp :=
-  (∀ₛ pc', post pc' -∗ ExecAt onExit pc') -∗ ExecAt onExit pc
-
-instance instElimBupdWpAt (onExit : ProcessOutcome → Prop) (pc : BitVec 64)
-    (post : BitVec 64 → AtomSep.SepProp) : ElimBupd (WpAt onExit pc post) := by
-  unfold WpAt; infer_instance
-
-instance instElimUninitWpAt (onExit : ProcessOutcome → Prop) (pc : BitVec 64)
-    (post : BitVec 64 → AtomSep.SepProp) : ElimUninit (WpAt onExit pc post) := by
-  unfold WpAt; infer_instance
-
-/-- Exact equivalence between `AtomSep.Reaches` and `P ⊢ WpAt onExit pc post`. -/
-theorem reaches_iff_wpAt {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
-    {P : AtomSep.SepProp} {post : BitVec 64 → AtomSep.SepProp} :
-    Reaches onExit pc P post ↔ (P ⊢ WpAt onExit pc post) := by
-  rw [Reaches.iff_execAt]
-  constructor
-  · intro h; exact sepImp_intro h
-  · intro h; exact sepImp_elim h
-
-theorem reaches_of_wpAt {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
-    {P : AtomSep.SepProp} {post : BitVec 64 → AtomSep.SepProp}
-    (h : P ⊢ WpAt onExit pc post) : Reaches onExit pc P post :=
-  reaches_iff_wpAt.mpr h
-
-theorem wpAt_of_reaches {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
-    {P : AtomSep.SepProp} {post : BitVec 64 → AtomSep.SepProp}
-    (h : Reaches onExit pc P post) : P ⊢ WpAt onExit pc post :=
-  reaches_iff_wpAt.mp h
-
-theorem wpAt_mono {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
-    {post1 post2 : BitVec 64 → AtomSep.SepProp}
-    (hpost : ∀ pc', post1 pc' ⊢ post2 pc') :
-    WpAt onExit pc post1 ⊢ WpAt onExit pc post2 := by
-  unfold WpAt
-  refine sepImp_mono ?_ Entails.rfl
-  apply sepForall_intro; intro pc'
-  exact Entails.trans (sepForall_elim _ pc') (sepImp_mono (hpost pc') Entails.rfl)
-
-theorem wpAt_wand {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
-    {post1 post2 : BitVec 64 → AtomSep.SepProp} :
-    (WpAt onExit pc post1 ∗ (∀ₛ pc', post1 pc' -∗ post2 pc')) ⊢ WpAt onExit pc post2 := by
-  unfold WpAt
-  apply sepImp_intro
-  rw [sepConj_assoc]
-  refine Entails.trans (sepConj_mono_right _ ?_) (sepImp_mp _ _)
-  apply sepForall_intro; intro pc'
-  apply sepImp_intro
-  rw [sepConj_assoc, sepConj_comm (∀ₛ pc', post2 pc' -∗ ExecAt onExit pc') _, ← sepConj_assoc]
-  refine Entails.trans (sepConj_mono_left _ (Entails.trans (sepConj_mono_left _ (sepForall_elim _ pc')) (sepImp_mp _ _))) ?_
-  rw [sepConj_comm]
-  exact Entails.trans (sepConj_mono_left _ (sepForall_elim _ pc')) (sepImp_mp _ _)
-
-theorem wpAt_frame {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
-    {post : BitVec 64 → AtomSep.SepProp} (R : AtomSep.SepProp) :
-    (WpAt onExit pc post ∗ R) ⊢ WpAt onExit pc (fun pc' => post pc' ∗ R) := by
-  refine Entails.trans (sepConj_mono_right _ ?_) wpAt_wand
-  apply sepForall_intro; intro pc'
-  apply sepImp_intro
-  rw [sepConj_comm]
-  exact Entails.rfl
-
-theorem wpAt_bind {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
-    {post1 post2 : BitVec 64 → AtomSep.SepProp} :
-    (WpAt onExit pc post1 ∗ (∀ₛ pc', post1 pc' -∗ WpAt onExit pc' post2)) ⊢
-      WpAt onExit pc post2 := by
-  unfold WpAt
-  apply sepImp_intro
-  rw [sepConj_assoc]
-  refine Entails.trans (sepConj_mono_right _ ?_) (sepImp_mp _ _)
-  apply sepForall_intro; intro pc'
-  apply sepImp_intro
-  rw [sepConj_assoc, sepConj_comm (∀ₛ pc', post2 pc' -∗ ExecAt onExit pc') _, ← sepConj_assoc]
-  refine Entails.trans
-    (sepConj_mono_left _
-      (Entails.trans (sepConj_mono_left _ (sepForall_elim _ pc')) (sepImp_mp _ _))) ?_
-  exact sepImp_mp _ _
-
-theorem wpAt_refl {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
-    (post : BitVec 64 → AtomSep.SepProp) :
-    post pc ⊢ WpAt onExit pc post :=
-  wpAt_of_reaches (Reaches.refl_post onExit pc post)
 
 /-! ## 2. Balanced Named Hypothesis Environment (`Env`) -/
 
@@ -518,6 +382,31 @@ theorem Env.split_node {l l1 l2 r r1 r2 : Env Prop_}
     (hr : r.interp = L.sepConj r1.interp r2.interp) :
     (Env.node l r).interp = L.sepConj (Env.mkNode l1 r1).interp (Env.mkNode l2 r2).interp := by
   simp only [Env.interp, Env.interp_mkNode, hl, hr]
+  rw [L.sepConj_assoc, ← L.sepConj_assoc l2.interp r1.interp r2.interp,
+      L.sepConj_comm l2.interp r1.interp, L.sepConj_assoc r1.interp l2.interp r2.interp,
+      ← L.sepConj_assoc]
+
+/-- `O(1)` join equalities avoiding `Env.mkNode` pattern matching during `splitEnvCtxBy`. -/
+theorem Env.join_empty_left (r : Env Prop_) :
+    r.interp = L.sepConj (Env.empty : Env Prop_).interp r.interp := by
+  simp [Env.interp, L.emp_sepConj]
+
+theorem Env.join_empty_right (l : Env Prop_) :
+    l.interp = L.sepConj l.interp (Env.empty : Env Prop_).interp := by
+  simp [Env.interp, IpmLogic.sepConj_emp]
+
+theorem Env.join_node (l r : Env Prop_) :
+    (Env.node l r).interp = L.sepConj l.interp r.interp := rfl
+
+/-- Partition step on `Env.node` emitting concrete `Env.empty`/`Env.node` outputs directly
+    (zero `Env.mkNode` terms, avoiding `O(2^N)` `isDefEq` reduction blowup on nested splits). -/
+theorem Env.split_node_clean {l l1 l2 r r1 r2 lr1 lr2 : Env Prop_}
+    (hl : l.interp = L.sepConj l1.interp l2.interp)
+    (hr : r.interp = L.sepConj r1.interp r2.interp)
+    (h1 : lr1.interp = L.sepConj l1.interp r1.interp)
+    (h2 : lr2.interp = L.sepConj l2.interp r2.interp) :
+    (Env.node l r).interp = L.sepConj lr1.interp lr2.interp := by
+  simp only [Env.interp, hl, hr, h1, h2]
   rw [L.sepConj_assoc, ← L.sepConj_assoc l2.interp r1.interp r2.interp,
       L.sepConj_comm l2.interp r1.interp, L.sepConj_assoc r1.interp l2.interp r2.interp,
       ← L.sepConj_assoc]
@@ -773,6 +662,13 @@ theorem elim_spatial_box (name : String) {Δp Δs Δs' : Env Prop_} {P Q : Prop_
   rw [Env.interp_mkNode, Env.interp] at h
   rw [hpull, ← L.sepConj_assoc, ← L.pers_sepConj]
   exact h
+
+theorem elim_spatial_box_sepConj (n1 n2 : String) {Δp Δs Δs' : Env Prop_} {P1 P2 Q : Prop_}
+    (hpull : Δs.interp = L.sepConj (L.pers (L.sepConj P1 P2)) Δs'.interp)
+    (h : EnvsEntails Δp (Env.mkNode (Env.mkNode Δs' (.leaf n1 (L.pers P1))) (.leaf n2 (L.pers P2))) Q) :
+    EnvsEntails Δp Δs Q := by
+  rw [L.pers_sepConj] at hpull
+  exact elim_spatial_sepConj n1 n2 hpull h
 
 theorem elim_spatial_persistentG (name : String) {Δp Δs Δs' : Env Prop_} {P Q : Prop_}
     (hp : L.Persistent P)
@@ -1505,145 +1401,7 @@ theorem copy_pers_wand_pure (name : String) {Δp Δp' Δs : Env Prop_} {φ : Pro
 
 end GenericRules
 
-/-! ### `AtomSep.SepProp` Specializations (Zero-Friction Backwards Compatibility) -/
 
-theorem start_reaches {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
-    {P : AtomSep.SepProp} {post : BitVec 64 → AtomSep.SepProp} (name : String)
-    (h : EnvsEntails .empty (.leaf name P) (WpAt onExit pc post)) :
-    Reaches onExit pc P post :=
-  reaches_of_wpAt (start_entails name h)
-
-theorem forall_intro {α : Sort _} {Δp Δs : Env AtomSep.SepProp} {Φ : α → AtomSep.SepProp}
-    (h : ∀ x, EnvsEntails Δp Δs (Φ x)) : EnvsEntails Δp Δs (∀ₛ x, Φ x) :=
-  forall_introG AtomSep.sepForall (fun h' => AtomSep.sepForall_intro h') h
-
-theorem exists_intro {α : Sort _} {Δp Δs : Env AtomSep.SepProp} {Φ : α → AtomSep.SepProp} (x : α)
-    (h : EnvsEntails Δp Δs (Φ x)) : EnvsEntails Δp Δs (∃ₛ x, Φ x) :=
-  exists_introG AtomSep.sepExists AtomSep.sepExists_intro x h
-
-theorem wand_intro_pers (name : String) {Δp Δs : Env AtomSep.SepProp} {P Q : AtomSep.SepProp}
-    [hp : SepPersistent P]
-    (h : EnvsEntails (Env.mkNode Δp (.leaf name P)) Δs Q) :
-    EnvsEntails Δp Δs (P -∗ Q) :=
-  wand_intro_persG name hp h
-
-theorem elim_spatial_exists {α : Sort _} (name : String) {Δp Δs Δs' : Env AtomSep.SepProp}
-    {Φ : α → AtomSep.SepProp} {Q : AtomSep.SepProp}
-    (hpull : Δs.interp = (∃ₛ x, Φ x) ∗ Δs'.interp)
-    (h : ∀ x, EnvsEntails Δp (Env.mkNode Δs' (.leaf name (Φ x))) Q) :
-    EnvsEntails Δp Δs Q :=
-  elim_spatial_existsG AtomSep.sepExists (fun h' => AtomSep.sepExists_elim h')
-    AtomSep.sepExists_sepConj_left name hpull h
-
-theorem elim_spatial_persistent (name : String) {Δp Δs Δs' : Env AtomSep.SepProp}
-    {P Q : AtomSep.SepProp} [hp : SepPersistent P]
-    (hpull : Δs.interp = P ∗ Δs'.interp)
-    (h : EnvsEntails (Env.mkNode Δp (.leaf name P)) Δs' Q) :
-    EnvsEntails Δp Δs Q :=
-  elim_spatial_persistentG name hp hpull h
-
-theorem elim_spatial_forall {α : Sort _} (name : String) {Δp Δs Δs' : Env AtomSep.SepProp}
-    {Φ : α → AtomSep.SepProp} {Q : AtomSep.SepProp}
-    (hpull : Δs.interp = (∀ₛ x, Φ x) ∗ Δs'.interp) (x : α)
-    (h : EnvsEntails Δp (Env.mkNode Δs' (.leaf name (Φ x))) Q) :
-    EnvsEntails Δp Δs Q :=
-  elim_spatial_forallG AtomSep.sepForall AtomSep.sepForall_elim name hpull x h
-
-theorem copy_pers_forall {α : Sort _} (name : String) {Δp Δp' Δs : Env AtomSep.SepProp}
-    {Φ : α → AtomSep.SepProp} {Q : AtomSep.SepProp}
-    (hpull : Δp.interp = (∀ₛ x, Φ x) ∗ Δp'.interp) (x : α)
-    (h : EnvsEntails (Env.mkNode Δp (.leaf name (Φ x))) Δs Q) :
-    EnvsEntails Δp Δs Q :=
-  copy_pers_forallG AtomSep.sepForall AtomSep.sepForall_elim name hpull x h
-
-/-- Focus a sub-slice `[off, off + len)` out of `AtomSep.ptsTo base .full bs`. -/
-theorem ptsTo_focus_wand {base : BitVec 64} {bs : List (BitVec 8)} {off len endOff : Nat}
-    (hend : off + len = endOff) (hbound : off + len ≤ bs.length) :
-    ptsTo base .full bs ⊢
-      ptsTo (base + BitVec.ofNat 64 off) .full ((bs.drop off).take len) ∗
-      (∀ₛ bs' : List (BitVec 8), ⌜bs'.length = len⌝ -∗
-        ptsTo (base + BitVec.ofNat 64 off) .full bs' -∗
-        ptsTo base .full (bs.take off ++ bs' ++ bs.drop endOff)) :=
-  ptsTo_focus_wandG (Prop_ := AtomSep.SepProp) hend hbound
-
-/-- Offset-0 specialized version of `ptsTo_focus_wand`. -/
-theorem ptsTo_focus_zero_wand {base : BitVec 64} {bs : List (BitVec 8)} {len : Nat}
-    (hbound : len ≤ bs.length) :
-    ptsTo base .full bs ⊢
-      ptsTo base .full (bs.take len) ∗
-      (∀ₛ bs' : List (BitVec 8), ⌜bs'.length = len⌝ -∗
-        ptsTo base .full bs' -∗
-        ptsTo base .full (bs' ++ bs.drop len)) :=
-  ptsTo_focus_zero_wandG (Prop_ := AtomSep.SepProp) hbound
-
-/-- Read-only / polymorphic-`Dfrac` sub-slice focusing for `AtomSep.ptsTo`. -/
-theorem ptsTo_focus_ro_wand {base : BitVec 64} {dq : Dfrac} {bs : List (BitVec 8)}
-    {off len : Nat} (hbound : off + len ≤ bs.length) :
-    ptsTo base dq bs ⊢
-      ptsTo (base + BitVec.ofNat 64 off) dq ((bs.drop off).take len) ∗
-      (ptsTo (base + BitVec.ofNat 64 off) dq ((bs.drop off).take len) -∗ ptsTo base dq bs) :=
-  ptsTo_focus_ro_wandG (Prop_ := AtomSep.SepProp) hbound
-
-/-- Offset-0 specialized read-only slice focusing for `AtomSep.ptsTo`. -/
-theorem ptsTo_focus_ro_zero_wand {base : BitVec 64} {dq : Dfrac} {bs : List (BitVec 8)}
-    {len : Nat} (hbound : len ≤ bs.length) :
-    ptsTo base dq bs ⊢
-      ptsTo base dq (bs.take len) ∗
-      (ptsTo base dq (bs.take len) -∗ ptsTo base dq bs) :=
-  ptsTo_focus_ro_zero_wandG (Prop_ := AtomSep.SepProp) hbound
-
-/-- Single-byte read-only focusing exposing `[bs[off]]` directly. -/
-theorem ptsTo_focus_byte_ro {base : BitVec 64} {dq : Dfrac} {bs : List (BitVec 8)}
-    {off : Nat} (hlt : off < bs.length) :
-    ptsTo base dq bs ⊢
-      ptsTo (base + BitVec.ofNat 64 off) dq [bs[off]] ∗
-      (ptsTo (base + BitVec.ofNat 64 off) dq [bs[off]] -∗ ptsTo base dq bs) :=
-  ptsTo_focus_byte_roG (Prop_ := AtomSep.SepProp) hlt
-
-/-- Single-byte read-write focusing exposing `[bs[off]]` directly and restoring `bs.set off b`. -/
-theorem ptsTo_focus_byte_rw {base : BitVec 64} {bs : List (BitVec 8)}
-    {off : Nat} (hlt : off < bs.length) :
-    ptsTo base .full bs ⊢
-      ptsTo (base + BitVec.ofNat 64 off) .full [bs[off]] ∗
-      (∀ₛ b : BitVec 8,
-        ptsTo (base + BitVec.ofNat 64 off) .full [b] -∗
-        ptsTo base .full (bs.set off b)) :=
-  ptsTo_focus_byte_rwG (Prop_ := AtomSep.SepProp) hlt
-
-/-- Offset-0 single-byte read-only focusing exposing `[bs[0]]` directly at `base`. -/
-theorem ptsTo_focus_byte_ro_zero {base : BitVec 64} {dq : Dfrac} {bs : List (BitVec 8)}
-    (hlt : 0 < bs.length) :
-    ptsTo base dq bs ⊢
-      ptsTo base dq [bs[0]] ∗ (ptsTo base dq [bs[0]] -∗ ptsTo base dq bs) :=
-  ptsTo_focus_byte_ro_zeroG (Prop_ := AtomSep.SepProp) hlt
-
-/-- Offset-0 single-byte read-write focusing exposing `[bs[0]]` directly at `base`. -/
-theorem ptsTo_focus_byte_rw_zero {base : BitVec 64} {bs : List (BitVec 8)}
-    (hlt : 0 < bs.length) :
-    ptsTo base .full bs ⊢
-      ptsTo base .full [bs[0]] ∗
-      (∀ₛ b : BitVec 8, ptsTo base .full [b] -∗ ptsTo base .full (bs.set 0 b)) :=
-  ptsTo_focus_byte_rw_zeroG (Prop_ := AtomSep.SepProp) hlt
-
-/-- Split a non-empty `AtomSep.ptsTo addr dq (b :: rest)` into its head byte and tail buffer. -/
-theorem ptsTo_cons_eq (addr : BitVec 64) (dq : Dfrac) (b : BitVec 8) (rest : List (BitVec 8))
-    (hlen : rest.length + 1 ≤ 2 ^ 64) :
-    ptsTo addr dq (b :: rest) = ptsTo addr dq [b] ∗ ptsTo (addr + 1#64) dq rest :=
-  ptsTo_cons_eqG (Prop_ := AtomSep.SepProp) addr dq b rest hlen
-
-/-- Persistent/read-only sub-slice projection (drops the restoration wand). -/
-theorem ptsTo_focus_ro_pers {base : BitVec 64} {dq : Dfrac} {bs : List (BitVec 8)}
-    {off len : Nat} (hbound : off + len ≤ bs.length) :
-    ptsTo base dq bs ⊢ ptsTo (base + BitVec.ofNat 64 off) dq ((bs.drop off).take len) :=
-  ptsTo_focus_ro_persG (Prop_ := AtomSep.SepProp) hbound
-
-/-- Offset-0 persistent/read-only sub-slice projection (drops the restoration wand). -/
-theorem ptsTo_focus_ro_zero_pers {base : BitVec 64} {dq : Dfrac} {bs : List (BitVec 8)}
-    {len : Nat} (hbound : len ≤ bs.length) :
-    ptsTo base dq bs ⊢ ptsTo base dq (bs.take len) :=
-  ptsTo_focus_ro_zero_persG (Prop_ := AtomSep.SepProp) hbound
-
-/-- Generic `ElimModal` elimination on a spatial hypothesis `h : P` into `h' : P'`. -/
 theorem elim_spatial_modal {Prop_ : Type} [L : IpmLogic Prop_]
     (name : String) {Δp Δs Δs' : Env Prop_} {P P' Q : Prop_}
     [ElimModal P P' Q]
@@ -1678,8 +1436,6 @@ theorem combine_spatial_as {Prop_ : Type} [L : IpmLogic Prop_]
 class HasPersAndSep (Prop_ : Type) [L : IpmLogic Prop_] : Prop where
   pers_and_eq_sepConj : ∀ (P Q : Prop_), L.sepAnd (L.pers P) Q = L.sepConj (L.pers P) Q
 
-instance instHasPersAndSepAtomSep : HasPersAndSep AtomSep.SepProp where
-  pers_and_eq_sepConj := fun P Q => AtomSep.pers_and_eq_sepConj (□ P) Q
 
 /-- Non-consuming persistent projection from a spatial hypothesis `h : P` via `he : P ⊢ R`
     where `hp : L.Persistent R`. Keeps `h : P` intact and adds `R` to `Δp`. -/
@@ -1703,13 +1459,6 @@ theorem elim_spatial_borrow_persG {Prop_ : Type} [L : IpmLogic Prop_] [H : HasPe
   rw [hpull] at h
   exact h
 
-/-- AArch64-concrete wrapper for `elim_spatial_borrow_persG`. -/
-theorem elim_spatial_borrow_pers (name : String) {Δp Δs Δs' : Env AtomSep.SepProp}
-    {P R Q : AtomSep.SepProp} [hp : SepPersistent R]
-    (hpull : Δs.interp = P ∗ Δs'.interp) (he : P ⊢ R)
-    (h : EnvsEntails (Env.mkNode Δp (.leaf name R)) Δs Q) :
-    EnvsEntails Δp Δs Q :=
-  elim_spatial_borrow_persG name hp hpull he h
 
 /-- Split a separating conjunction `P ∗ Q` when `P` is `□ P'` (using only `Δp` for the left). -/
 theorem pers_sepConj_intro {Prop_ : Type} [L : IpmLogic Prop_]
@@ -1804,120 +1553,50 @@ theorem copy_pers_wand_mp_spatial {Prop_ : Type} [L : IpmLogic Prop_]
   rw [L.sepConj_comm R Δs'.interp]
   exact h
 
-/-- Focus an uninitialized sub-slice `[off, off + len)` out of `ptsToUninit base cap`,
-    yielding `ptsToUninit (base + off) len` and a restoration wand back to `ptsToUninit base cap`. -/
-theorem ptsToUninit_focus_wand {base : BitVec 64} {cap off len : Nat}
-    (hbound : off + len ≤ cap) :
-    ptsToUninit base cap ⊢
-      ptsToUninit (base + BitVec.ofNat 64 off) len ∗
-      (ptsToUninit (base + BitVec.ofNat 64 off) len -∗ ptsToUninit base cap) := by
-  refine Entails.trans (assert_pure_left (ptsToUninit_length_le base cap)) ?_
-  refine pure_sepConj_elim_left fun hcap64 => ?_
-  have hcapEq : cap = off + (len + (cap - (off + len))) := by omega
-  have h1 := ptsToUninit_add (addr := base) (m := off) (n := len + (cap - (off + len))) (by omega)
-  have h2 := ptsToUninit_add (addr := base + BitVec.ofNat 64 off) (m := len)
-    (n := cap - (off + len)) (by omega)
-  have heq : ptsToUninit base cap =
-      ptsToUninit (base + BitVec.ofNat 64 off) len ∗
-      (ptsToUninit base off ∗
-       ptsToUninit (base + BitVec.ofNat 64 off + BitVec.ofNat 64 len) (cap - (off + len))) := by
-    calc ptsToUninit base cap
-      _ = ptsToUninit base (off + (len + (cap - (off + len)))) := congrArg (ptsToUninit base) hcapEq
-      _ = ptsToUninit base off ∗
-            ptsToUninit (base + BitVec.ofNat 64 off) (len + (cap - (off + len))) := h1
-      _ = ptsToUninit base off ∗
-            (ptsToUninit (base + BitVec.ofNat 64 off) len ∗
-             ptsToUninit (base + BitVec.ofNat 64 off + BitVec.ofNat 64 len) (cap - (off + len))) := by
-            rw [h2]
-      _ = _ := by rw [sepConj_left_comm]
-  rw [heq]
-  refine sepConj_mono_right _ ?_
-  apply sepImp_intro
-  rw [sepConj_comm]
-  exact Entails.rfl
 
-/-- Offset-0 specialized version of `ptsToUninit_focus_wand` avoiding `+ 0#64` noise. -/
-theorem ptsToUninit_focus_zero_wand {base : BitVec 64} {cap len : Nat}
+/-- Focus an uninitialized sub-slice `[off, off + len)` out of `L.ptsToUninit base cap`,
+    yielding `L.ptsToUninit (base + off) len` and a restoration wand back to `L.ptsToUninit base cap`. -/
+theorem ptsToUninit_focus_wandG {Prop_ : Type} [L : IpmLogic Prop_]
+    {base : BitVec 64} {cap off len : Nat}
+    (hbound : off + len ≤ cap) :
+    L.Entails (L.ptsToUninit base cap)
+      (L.sepConj (L.ptsToUninit (base + BitVec.ofNat 64 off) len)
+        (L.sepImp (L.ptsToUninit (base + BitVec.ofNat 64 off) len) (L.ptsToUninit base cap))) := by
+  refine L.entails_trans (L.assert_pure_left (L.ptsToUninit_length_le base cap)) ?_
+  refine L.pure_sepConj_elim_left fun hcap64 => ?_
+  have hcapEq : cap = off + (len + (cap - (off + len))) := by omega
+  have h1 := L.ptsToUninit_add (addr := base) (n := off) (m := len + (cap - (off + len))) (by omega)
+  have h2 := L.ptsToUninit_add (addr := base + BitVec.ofNat 64 off) (n := len)
+    (m := cap - (off + len)) (by omega)
+  have heq : L.ptsToUninit base cap =
+      L.sepConj (L.ptsToUninit (base + BitVec.ofNat 64 off) len)
+        (L.sepConj (L.ptsToUninit base off)
+          (L.ptsToUninit (base + BitVec.ofNat 64 off + BitVec.ofNat 64 len) (cap - (off + len)))) := by
+    calc L.ptsToUninit base cap
+      _ = L.ptsToUninit base (off + (len + (cap - (off + len)))) := congrArg (L.ptsToUninit base) hcapEq
+      _ = L.sepConj (L.ptsToUninit base off)
+            (L.ptsToUninit (base + BitVec.ofNat 64 off) (len + (cap - (off + len)))) := h1
+      _ = L.sepConj (L.ptsToUninit base off)
+            (L.sepConj (L.ptsToUninit (base + BitVec.ofNat 64 off) len)
+              (L.ptsToUninit (base + BitVec.ofNat 64 off + BitVec.ofNat 64 len) (cap - (off + len)))) := by
+            rw [h2]
+      _ = _ := by rw [IpmLogic.sepConj_left_comm]
+  rw [heq]
+  refine IpmLogic.sepConj_mono_right _ ?_
+  apply L.sepImp_intro
+  rw [L.sepConj_comm]
+  exact L.entails_refl _
+
+/-- Offset-0 specialized version of `ptsToUninit_focus_wandG` avoiding `+ 0#64` noise. -/
+theorem ptsToUninit_focus_zero_wandG {Prop_ : Type} [L : IpmLogic Prop_]
+    {base : BitVec 64} {cap len : Nat}
     (hbound : len ≤ cap) :
-    ptsToUninit base cap ⊢
-      ptsToUninit base len ∗
-      (ptsToUninit base len -∗ ptsToUninit base cap) := by
-  have h := ptsToUninit_focus_wand (base := base) (cap := cap) (off := 0) (len := len)
+    L.Entails (L.ptsToUninit base cap)
+      (L.sepConj (L.ptsToUninit base len)
+        (L.sepImp (L.ptsToUninit base len) (L.ptsToUninit base cap))) := by
+  have h := ptsToUninit_focus_wandG (L := L) (base := base) (cap := cap) (off := 0) (len := len)
     (by simpa using hbound)
   simpa only [show BitVec.ofNat 64 0 = 0#64 from rfl, BitVec.add_zero] using h
-
-/-- Reclaim exclusive `ptsToU8 addr .full v` into `ptsToUninit addr 1` via `|==>`. -/
-theorem ptsToU8_uninit_of_full (addr : BitVec 64) (v : BitVec 8) :
-    ptsToU8 addr .full v ⊢ |==> ptsToUninit addr 1 :=
-  ptsTo_uninit_of_full addr [v]
-
-/-- Reclaim exclusive `ptsToU16 addr .full v` into `ptsToUninit addr 2` via `|==>`. -/
-theorem ptsToU16_uninit_of_full (addr : BitVec 64) (v : BitVec 16) :
-    ptsToU16 addr .full v ⊢ |==> ptsToUninit addr 2 := by
-  simpa only [ptsToU16, length_leBytes16] using ptsTo_uninit_of_full addr (leBytes16 v)
-
-/-- Reclaim exclusive `ptsToU32 addr .full v` into `ptsToUninit addr 4` via `|==>`. -/
-theorem ptsToU32_uninit_of_full (addr : BitVec 64) (v : BitVec 32) :
-    ptsToU32 addr .full v ⊢ |==> ptsToUninit addr 4 := by
-  simpa only [ptsToU32, length_leBytes32] using ptsTo_uninit_of_full addr (leBytes32 v)
-
-/-- Reclaim exclusive `ptsToU64 addr .full v` into `ptsToUninit addr 8` via `|==>`. -/
-theorem ptsToU64_uninit_of_full (addr : BitVec 64) (v : BitVec 64) :
-    ptsToU64 addr .full v ⊢ |==> ptsToUninit addr 8 := by
-  simpa only [ptsToU64, length_leBytes64] using ptsTo_uninit_of_full addr (leBytes64 v)
-
-/-- Reclaim exclusive `ptsToU128 addr .full v` into `ptsToUninit addr 16` via `|==>`. -/
-theorem ptsToU128_uninit_of_full (addr : BitVec 64) (v : BitVec 128) :
-    ptsToU128 addr .full v ⊢ |==> ptsToUninit addr 16 := by
-  simpa only [ptsToU128, length_leBytes128] using ptsTo_uninit_of_full addr (leBytes128 v)
-
-/-- Merge two adjacent `ptsToUninit` ranges into `ptsToUninit a1 outCap`, automatically deriving
-    `outCap ≤ 2 ^ 64` from `ptsToUninit_length_le` / `ptsToUninit_va_bound`. -/
-theorem ptsToUninit_merge_entails {a1 a2 : BitVec 64} {n1 n2 outCap : Nat}
-    (haddr : a1 + BitVec.ofNat 64 n1 = a2)
-    (hsum : n1 + n2 = outCap) :
-    (ptsToUninit a1 n1 ∗ ptsToUninit a2 n2) ⊢ ptsToUninit a1 outCap := by
-  subst haddr; subst hsum
-  by_cases h1 : n1 = 0
-  · subst h1
-    refine Entails.trans (assert_pure_left
-      (Entails.trans (sepConj_elim_right _ _) (ptsToUninit_length_le _ n2))) ?_
-    refine pure_sepConj_elim_left fun h64 => ?_
-    exact Entails.of_eq (ptsToUninit_add (by omega)).symm
-  · by_cases h2 : n2 = 0
-    · subst h2
-      refine Entails.trans (assert_pure_left
-        (Entails.trans (sepConj_elim_left _ _) (ptsToUninit_length_le _ n1))) ?_
-      refine pure_sepConj_elim_left fun h64 => ?_
-      exact Entails.of_eq (ptsToUninit_add (by omega)).symm
-    · have hp1 : (ptsToUninit a1 n1 ∗ ptsToUninit (a1 + BitVec.ofNat 64 n1) n2) ⊢
-          ⌜a1.toNat + n1 ≤ USER_VA_LIMIT⌝ :=
-        Entails.trans (sepConj_elim_left _ _) (ptsToUninit_va_bound (by omega))
-      have hp2 : (ptsToUninit a1 n1 ∗ ptsToUninit (a1 + BitVec.ofNat 64 n1) n2) ⊢
-          ⌜(a1 + BitVec.ofNat 64 n1).toNat + n2 ≤ USER_VA_LIMIT⌝ :=
-        Entails.trans (sepConj_elim_right _ _) (ptsToUninit_va_bound (by omega))
-      refine Entails.trans (assert_pure_left hp1) ?_
-      refine pure_sepConj_elim_left fun hv1 => ?_
-      refine Entails.trans (assert_pure_left hp2) ?_
-      refine pure_sepConj_elim_left fun hv2 => ?_
-      have h64 : n1 + n2 ≤ 2 ^ 64 := by
-        simp only [USER_VA_LIMIT] at hv1 hv2
-        omega
-      exact Entails.of_eq (ptsToUninit_add h64).symm
-
-/-- Merge two adjacent spatial `ptsToUninit` hypotheses in `Δs` into one `ptsToUninit a1 outCap` leaf. -/
-theorem merge_spatial_uninit (name : String) {Δp Δs Δs1 Δs2 : Env AtomSep.SepProp}
-    {a1 a2 : BitVec 64} {n1 n2 outCap : Nat} {Q : AtomSep.SepProp}
-    (hpull1 : Δs.interp = ptsToUninit a1 n1 ∗ Δs1.interp)
-    (hpull2 : Δs1.interp = ptsToUninit a2 n2 ∗ Δs2.interp)
-    (haddr : a1 + BitVec.ofNat 64 n1 = a2)
-    (hsum : n1 + n2 = outCap)
-    (h : EnvsEntails Δp (Env.mkNode Δs2 (.leaf name (ptsToUninit a1 outCap))) Q) :
-    EnvsEntails Δp Δs Q := by
-  refine combine_spatial "__merge_uninit" hpull1 hpull2 ?_
-  refine elim_spatial_entails name
-    (by rw [Env.interp_mkNode, Env.interp]; exact AtomSep.sepConj_comm Δs2.interp _)
-    (ptsToUninit_merge_entails haddr hsum) h
 
 end EnvsEntails
 

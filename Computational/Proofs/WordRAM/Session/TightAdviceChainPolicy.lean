@@ -22,30 +22,8 @@ import Computational.Proofs.WordRAM.Session.SessStaticCapNumCheck
 
 Decouples the 8-hop banked Session chain engines (`BankedSessionChain` and `PrefixChainEnvGuard`)
 from the legacy `11500 * len` relocation slope in `BankedChainStages.step1MkCode_instrBits` /
-`step2MkCodeG_instrBits`:
-
-1. **`StageRelocPolicy` (`§1`)**:
-   * Packages any 1-stage / 2-stage instruction-bit bound (`cost1`, `cost2`) for
-     `BankedChainStages.step1MkCode` and `BankedChainStages.step2MkCodeG` whose signature matches
-     **both** `BankedChainStages.step{1,2}MkCode*_instrBits` (`StageRelocPolicy.legacy11500`) and
-     `RelocTight.step{1,2}MkCode*_instrBits_tight` (`relocTransducer{1,2}BitsTight`) 1-to-1.
-   * Wraps `step1AdvSub` and `step2AdvSubShared` via `advSubWhereWithBits`, replacing only
-     `instrBitsBound` / `hInstrBits` and keeping `comp`, `mkCode`, `codeLen`, `numCallers`,
-     `mkRetTargets`, `entryOff`, `qRetOff`, `aInLen`, `timeBudget`, and `SubMatchesSkel`
-     **definitionally identical**.
-2. **`SessRelocBudget P` & `SessRedsRelocCapsAt P B` (`§2`)**:
-   * Generalized tiered budget over any `P : StageRelocPolicy`, separating per-stage Adv tiers
-     (`XS`, `S`, `M1`, `M2`, `L`) from coin-close caps (`coin1_M1_I`, `coin1_M2_I`, `coin2_S_I`)
-     so plugging in a tighter `step1`/`step2` policy drops the 8-hop Adv path without coin-close
-     overhead inflating Adv tiers.
-   * Losslessly embeds any `B : SessChainBudget` (`SessRelocBudget.ofSessChainBudget B`) and
-     `SessRedsStaticCapsAt B` (`SessRedsRelocCapsAt.ofStaticCaps`), as well as the legacy `2 ^ 60`
-     uniform cap directly from `SessionRedsPhaseSpecs` (`SessRedsRelocCapsAt.ofPhaseSpecs`).
-3. **Slope-Parametric Budget Lifting (`SessSlopeBudget`, `§3`)**:
-   * Parameterizes `SessChainBudget`'s `11500` slope by an arbitrary `slopeStep : ℕ`.
-   * Proves `SessSlopeBudget.tight35_5372` (`D_sess = 2 ^ 35`, using the exact same `(B, L)` tier
-     caps as `SessChainBudget.tight36`) and `SessSlopeBudget.tight33_450_feas` (`D_sess = 2 ^ 33`
-     once site-aware `RelocTight` + tight coin-length caps are supplied).
+`step2MkCodeG_instrBits` via `StageRelocPolicy`, `SessRelocBudget P`, `SessRedsRelocCapsAt P B`,
+and `SessSlopeBudget`.
 -/
 
 public section
@@ -77,12 +55,10 @@ open Computational.Proofs.WordRAM.Session.TightAdviceBudget (Red1StaticCap Red2S
 
 namespace Computational.Proofs.WordRAM.Session.TightAdviceChainPolicy
 
-/-! ## §1. Pluggable `StageRelocPolicy` & Definitional `AdvSubWhere` Bit-Bound Wrapper -/
+/-! ## §1. Pluggable `StageRelocPolicy` & Definitional `AdvSubWhere` Bit-Bound Combinators -/
 
 /-- Pluggable per-stage relocation bit-cost policy for `BankedChainStages.step1MkCode` and
-`BankedChainStages.step2MkCodeG`. Matches the exact signatures of both
-`BankedChainStages.step{1,2}MkCode*_instrBits` (`StageRelocPolicy.legacy11500`) and
-`RelocTight.step{1,2}MkCode*_instrBits_tight`. -/
+`BankedChainStages.step2MkCodeG`. -/
 structure StageRelocPolicy where
   /-- Per-transducer relocation bit cost for a 1-stage `OracleRAMTransducer`. -/
   cost1 : OracleRAMTransducer → ℕ
@@ -155,138 +131,94 @@ structure StageRelocPolicy where
     have h0 := step1MkCode_instrBits j G_geom subCodeLen subEntryOff subQRetOff subNumCallers
       subBitsBound subMkCode hE hQ hC hB R hr₀ inMode paMode qFuel hQF hIn b q h m f
       hEnd hQUp hHD hMid hFlt
-    dsimp only [red1Bits, red1Len]
-    omega
+    dsimp only [red1Bits, red1Len]; omega
   hStep2 := fun sharedFuel {_ _ _} j G_geom subCodeLen subEntryOff subQRetOff subNumCallers
       subBitsBound subMkCode hE hQ hC hB R hr₀ inMode paMode qF1 qF2 hQF1 hQF2 hIn b q h m f
       hEnd hQUp hHD hMid hFlt => by
     have h0 := step2MkCodeG_instrBits sharedFuel j G_geom subCodeLen subEntryOff subQRetOff
       subNumCallers subBitsBound subMkCode hE hQ hC hB R hr₀ inMode paMode qF1 qF2 hQF1 hQF2 hIn
       b q h m f hEnd hQUp hHD hMid hFlt
-    dsimp only [red2Bits, red2Len]
-    omega
+    dsimp only [red2Bits, red2Len]; omega
 
-/-- Replace only `instrBitsBound` / `hInstrBits` on an `AdvSubWhere`, leaving `comp`, `mkCode`,
-`codeLen`, `numCallers`, `mkRetTargets`, `entryOff`, `qRetOff`, `aInLen`, and `timeBudget`
-definitionally unchanged. -/
-@[expose] def advSubWhereWithBits {ιP₀ ιP ιG ιOut : Type}
-    {Prim : OracleSpec ιP₀} {bPrim : Prim.Domain → ℕ}
-    {Prim_amb : OracleSpec ιP} {bAmb : Prim_amb.Domain → ℕ}
-    {spec_out : OracleSpec ιOut} {ansOut : spec_out.Domain → ℕ}
-    {mode : CapMode} {clsP : Fin 4 → spec_out.Domain → Bool}
-    [BitCodec Prim.Domain] [BitCodec (Σ q : Prim.Domain, Prim.Range q)]
-    [BitCodec Prim_amb.Domain] [BitCodec (Σ q : Prim_amb.Domain, Prim_amb.Range q)]
-    [BitCodec spec_out.Domain] [BitCodec (Σ q : spec_out.Domain, spec_out.Range q)]
-    {AE : AmbEnv Prim bPrim Prim_amb bAmb spec_out ansOut mode clsP}
-    {G : OracleSpec ιG} [BitCodec G.Domain] [BitCodec (Σ q : G.Domain, G.Range q)]
-    {ansG : G.Domain → ℕ} {n_G : ℕ} {qPred : G.Domain → Prop} {aIn : Type} [BitCodec aIn]
-    {r_A w slotWords : ℕ} {initP0 : (ℕ → ℕ) → (Fin r_A → ℕ) → Prop} {depth : ℕ}
-    (sub : AdvSubWhere (G := G) AE ansG n_G qPred aIn r_A w slotWords initP0 depth)
-    (newBound : ℕ)
-    (hNew : ∀ basePC qUpPC hDonePC midPrimPC faultPC,
-      basePC + sub.codeLen + 10 < immCapC →
-      qUpPC < immCapC → hDonePC < immCapC → midPrimPC < immCapC → faultPC < immCapC →
-      ((sub.mkCode basePC qUpPC hDonePC midPrimPC faultPC).map ramInstrBits).sum ≤ newBound) :
-    AdvSubWhere (G := G) AE ansG n_G qPred aIn r_A w slotWords initP0 depth :=
-  { sub with instrBitsBound := newBound, hInstrBits := hNew }
+section Step1Combinators
 
-theorem advSubWhereWithBits_comp {ιP₀ ιP ιG ιOut : Type}
-    {Prim : OracleSpec ιP₀} {bPrim : Prim.Domain → ℕ}
-    {Prim_amb : OracleSpec ιP} {bAmb : Prim_amb.Domain → ℕ}
-    {spec_out : OracleSpec ιOut} {ansOut : spec_out.Domain → ℕ}
-    {mode : CapMode} {clsP : Fin 4 → spec_out.Domain → Bool}
-    [BitCodec Prim.Domain] [BitCodec (Σ q : Prim.Domain, Prim.Range q)]
-    [BitCodec Prim_amb.Domain] [BitCodec (Σ q : Prim_amb.Domain, Prim_amb.Range q)]
-    [BitCodec spec_out.Domain] [BitCodec (Σ q : spec_out.Domain, spec_out.Range q)]
-    {AE : AmbEnv Prim bPrim Prim_amb bAmb spec_out ansOut mode clsP}
-    {G : OracleSpec ιG} [BitCodec G.Domain] [BitCodec (Σ q : G.Domain, G.Range q)]
-    {ansG : G.Domain → ℕ} {n_G : ℕ} {qPred : G.Domain → Prop} {aIn : Type} [BitCodec aIn]
-    {r_A w slotWords : ℕ} {initP0 : (ℕ → ℕ) → (Fin r_A → ℕ) → Prop} {depth : ℕ}
-    (sub : AdvSubWhere (G := G) AE ansG n_G qPred aIn r_A w slotWords initP0 depth)
-    (newBound : ℕ) (hNew) :
-    (advSubWhereWithBits sub newBound hNew).comp = sub.comp := rfl
+variable (P : StageRelocPolicy) {ιP ιA ιG ιW ιOut ιT : Type}
+  {Prim : OracleSpec ιP} {Prim_amb : OracleSpec ιA}
+  {G_in : OracleSpec ιG} {G_out : OracleSpec ιW}
+  {spec_out : OracleSpec ιOut} {T : OracleSpec ιT}
+  [BitCodec Prim.Domain] [BitCodec (Σ q : Prim.Domain, Prim.Range q)]
+  [BitCodec Prim_amb.Domain] [BitCodec (Σ q : Prim_amb.Domain, Prim_amb.Range q)]
+  [BitCodec G_in.Domain] [BitCodec (Σ q : G_in.Domain, G_in.Range q)]
+  [BitCodec G_out.Domain] [BitCodec (Σ q : G_out.Domain, G_out.Range q)]
+  [BitCodec spec_out.Domain] [BitCodec (Σ q : spec_out.Domain, spec_out.Range q)]
+  {bPrim : Prim.Domain → ℕ} {bAmb : Prim_amb.Domain → ℕ}
+  {ansOut : spec_out.Domain → ℕ} {mode : CapMode} {clsP : Fin 4 → spec_out.Domain → Bool}
+  {AE : AmbEnv Prim bPrim Prim_amb bAmb spec_out ansOut mode clsP}
+  {ansG_in : G_in.Domain → ℕ} {n_in : ℕ} {qPredIn : G_in.Domain → Prop}
+  {ansG_out : G_out.Domain → ℕ} {n_out nAns_out : ℕ} {qPredOut : G_out.Domain → Prop}
+  {outIn In aIn : Type} [BitCodec outIn] [BitCodec aIn]
+  {r_A w slotWords : ℕ} {initP0 : (ℕ → ℕ) → (Fin r_A → ℕ) → Prop}
+  (j : Fin 8) (G_geom : BankGeom w slotWords)
+  (sub : AdvSubWhere AE ansG_in n_in qPredIn aIn r_A w slotWords initP0 j.val)
+  (hSubCallers : sub.numCallers + 3 < immCapC)
+  (R : OracleRAMTransducer) (hr₀ : R.r ≤ 256)
+  (ws : TransducerWireSpec G_in (Prim + G_out) T In aIn Bool Bool)
+  (outInLen : ℕ) (toIn : outIn → In) (inMode : StageInMode) (paMode : PassAInMode)
+  (qFuel : ℕ) (Q_init Q_step Q_fin : PhaseQSpec) {Inv : ℕ → RAMSnapshot R.r → Prop}
+  (S : Step1Spec AE ansG_in n_in ansG_out n_out nAns_out qPredOut j G_geom sub R hr₀ ws
+    outInLen toIn inMode paMode qFuel Q_init Q_step Q_fin Inv)
 
-theorem advSubWhereWithBits_timeBudget {ιP₀ ιP ιG ιOut : Type}
-    {Prim : OracleSpec ιP₀} {bPrim : Prim.Domain → ℕ}
-    {Prim_amb : OracleSpec ιP} {bAmb : Prim_amb.Domain → ℕ}
-    {spec_out : OracleSpec ιOut} {ansOut : spec_out.Domain → ℕ}
-    {mode : CapMode} {clsP : Fin 4 → spec_out.Domain → Bool}
-    [BitCodec Prim.Domain] [BitCodec (Σ q : Prim.Domain, Prim.Range q)]
-    [BitCodec Prim_amb.Domain] [BitCodec (Σ q : Prim_amb.Domain, Prim_amb.Range q)]
-    [BitCodec spec_out.Domain] [BitCodec (Σ q : spec_out.Domain, spec_out.Range q)]
-    {AE : AmbEnv Prim bPrim Prim_amb bAmb spec_out ansOut mode clsP}
-    {G : OracleSpec ιG} [BitCodec G.Domain] [BitCodec (Σ q : G.Domain, G.Range q)]
-    {ansG : G.Domain → ℕ} {n_G : ℕ} {qPred : G.Domain → Prop} {aIn : Type} [BitCodec aIn]
-    {r_A w slotWords : ℕ} {initP0 : (ℕ → ℕ) → (Fin r_A → ℕ) → Prop} {depth : ℕ}
-    (sub : AdvSubWhere (G := G) AE ansG n_G qPred aIn r_A w slotWords initP0 depth)
-    (newBound : ℕ) (hNew) :
-    (advSubWhereWithBits sub newBound hNew).timeBudget = sub.timeBudget := rfl
+/-- Policy-equipped 1-stage `AdvSubWhere` combinator: identical to `BankedChainStages.step1AdvSub`
+on every field except `instrBitsBound`, which uses `P.cost1 R`. -/
+@[expose] def StageRelocPolicy.step1AdvSub :
+    AdvSubWhere AE ansG_out n_out qPredOut outIn r_A w slotWords initP0 (j.val + 1) :=
+  { Computational.Proofs.WordRAM.Link.BankedChainStages.step1AdvSub j G_geom sub hSubCallers R
+      hr₀ ws outInLen toIn inMode paMode qFuel Q_init Q_step Q_fin S with
+    instrBitsBound := sub.instrBitsBound + P.cost1 R +
+      500 * stageInCodeLen w inMode + 500 * passAInCodeLen paMode + 125000
+    hInstrBits := fun basePC qUpPC hDonePC midPrimPC faultPC hEnd hQUp hHD hMid hFlt =>
+      P.hStep1 j G_geom sub.codeLen sub.entryOff sub.qRetOff sub.numCallers
+        sub.instrBitsBound sub.mkCode sub.hEntryOff sub.hQRetOff hSubCallers sub.hInstrBits
+        R hr₀ inMode paMode qFuel S.hQFuelSmall S.hInSmall basePC qUpPC hDonePC midPrimPC faultPC
+        hEnd hQUp hHD hMid hFlt }
 
-theorem advSubWhereWithBits_codeLen {ιP₀ ιP ιG ιOut : Type}
-    {Prim : OracleSpec ιP₀} {bPrim : Prim.Domain → ℕ}
-    {Prim_amb : OracleSpec ιP} {bAmb : Prim_amb.Domain → ℕ}
-    {spec_out : OracleSpec ιOut} {ansOut : spec_out.Domain → ℕ}
-    {mode : CapMode} {clsP : Fin 4 → spec_out.Domain → Bool}
-    [BitCodec Prim.Domain] [BitCodec (Σ q : Prim.Domain, Prim.Range q)]
-    [BitCodec Prim_amb.Domain] [BitCodec (Σ q : Prim_amb.Domain, Prim_amb.Range q)]
-    [BitCodec spec_out.Domain] [BitCodec (Σ q : spec_out.Domain, spec_out.Range q)]
-    {AE : AmbEnv Prim bPrim Prim_amb bAmb spec_out ansOut mode clsP}
-    {G : OracleSpec ιG} [BitCodec G.Domain] [BitCodec (Σ q : G.Domain, G.Range q)]
-    {ansG : G.Domain → ℕ} {n_G : ℕ} {qPred : G.Domain → Prop} {aIn : Type} [BitCodec aIn]
-    {r_A w slotWords : ℕ} {initP0 : (ℕ → ℕ) → (Fin r_A → ℕ) → Prop} {depth : ℕ}
-    (sub : AdvSubWhere (G := G) AE ansG n_G qPred aIn r_A w slotWords initP0 depth)
-    (newBound : ℕ) (hNew) :
-    (advSubWhereWithBits sub newBound hNew).codeLen = sub.codeLen := rfl
+theorem StageRelocPolicy.step1AdvSub_comp :
+    (P.step1AdvSub j G_geom sub hSubCallers R hr₀ ws outInLen toIn inMode paMode qFuel
+      Q_init Q_step Q_fin S).comp =
+    (Computational.Proofs.WordRAM.Link.BankedChainStages.step1AdvSub j G_geom sub hSubCallers R
+      hr₀ ws outInLen toIn inMode paMode qFuel Q_init Q_step Q_fin S).comp := rfl
 
-theorem advSubWhereWithBits_numCallers {ιP₀ ιP ιG ιOut : Type}
-    {Prim : OracleSpec ιP₀} {bPrim : Prim.Domain → ℕ}
-    {Prim_amb : OracleSpec ιP} {bAmb : Prim_amb.Domain → ℕ}
-    {spec_out : OracleSpec ιOut} {ansOut : spec_out.Domain → ℕ}
-    {mode : CapMode} {clsP : Fin 4 → spec_out.Domain → Bool}
-    [BitCodec Prim.Domain] [BitCodec (Σ q : Prim.Domain, Prim.Range q)]
-    [BitCodec Prim_amb.Domain] [BitCodec (Σ q : Prim_amb.Domain, Prim_amb.Range q)]
-    [BitCodec spec_out.Domain] [BitCodec (Σ q : spec_out.Domain, spec_out.Range q)]
-    {AE : AmbEnv Prim bPrim Prim_amb bAmb spec_out ansOut mode clsP}
-    {G : OracleSpec ιG} [BitCodec G.Domain] [BitCodec (Σ q : G.Domain, G.Range q)]
-    {ansG : G.Domain → ℕ} {n_G : ℕ} {qPred : G.Domain → Prop} {aIn : Type} [BitCodec aIn]
-    {r_A w slotWords : ℕ} {initP0 : (ℕ → ℕ) → (Fin r_A → ℕ) → Prop} {depth : ℕ}
-    (sub : AdvSubWhere (G := G) AE ansG n_G qPred aIn r_A w slotWords initP0 depth)
-    (newBound : ℕ) (hNew) :
-    (advSubWhereWithBits sub newBound hNew).numCallers = sub.numCallers := rfl
+theorem StageRelocPolicy.step1AdvSub_timeBudget :
+    (P.step1AdvSub j G_geom sub hSubCallers R hr₀ ws outInLen toIn inMode paMode qFuel
+      Q_init Q_step Q_fin S).timeBudget =
+    (Computational.Proofs.WordRAM.Link.BankedChainStages.step1AdvSub j G_geom sub hSubCallers R
+      hr₀ ws outInLen toIn inMode paMode qFuel Q_init Q_step Q_fin S).timeBudget := rfl
 
-theorem advSubWhereWithBits_aInLen {ιP₀ ιP ιG ιOut : Type}
-    {Prim : OracleSpec ιP₀} {bPrim : Prim.Domain → ℕ}
-    {Prim_amb : OracleSpec ιP} {bAmb : Prim_amb.Domain → ℕ}
-    {spec_out : OracleSpec ιOut} {ansOut : spec_out.Domain → ℕ}
-    {mode : CapMode} {clsP : Fin 4 → spec_out.Domain → Bool}
-    [BitCodec Prim.Domain] [BitCodec (Σ q : Prim.Domain, Prim.Range q)]
-    [BitCodec Prim_amb.Domain] [BitCodec (Σ q : Prim_amb.Domain, Prim_amb.Range q)]
-    [BitCodec spec_out.Domain] [BitCodec (Σ q : spec_out.Domain, spec_out.Range q)]
-    {AE : AmbEnv Prim bPrim Prim_amb bAmb spec_out ansOut mode clsP}
-    {G : OracleSpec ιG} [BitCodec G.Domain] [BitCodec (Σ q : G.Domain, G.Range q)]
-    {ansG : G.Domain → ℕ} {n_G : ℕ} {qPred : G.Domain → Prop} {aIn : Type} [BitCodec aIn]
-    {r_A w slotWords : ℕ} {initP0 : (ℕ → ℕ) → (Fin r_A → ℕ) → Prop} {depth : ℕ}
-    (sub : AdvSubWhere (G := G) AE ansG n_G qPred aIn r_A w slotWords initP0 depth)
-    (newBound : ℕ) (hNew) :
-    (advSubWhereWithBits sub newBound hNew).aInLen = sub.aInLen := rfl
+theorem StageRelocPolicy.step1AdvSub_codeLen :
+    (P.step1AdvSub j G_geom sub hSubCallers R hr₀ ws outInLen toIn inMode paMode qFuel
+      Q_init Q_step Q_fin S).codeLen =
+    (Computational.Proofs.WordRAM.Link.BankedChainStages.step1AdvSub j G_geom sub hSubCallers R
+      hr₀ ws outInLen toIn inMode paMode qFuel Q_init Q_step Q_fin S).codeLen := rfl
 
-theorem advSubWhereWithBits_instrBitsBound {ιP₀ ιP ιG ιOut : Type}
-    {Prim : OracleSpec ιP₀} {bPrim : Prim.Domain → ℕ}
-    {Prim_amb : OracleSpec ιP} {bAmb : Prim_amb.Domain → ℕ}
-    {spec_out : OracleSpec ιOut} {ansOut : spec_out.Domain → ℕ}
-    {mode : CapMode} {clsP : Fin 4 → spec_out.Domain → Bool}
-    [BitCodec Prim.Domain] [BitCodec (Σ q : Prim.Domain, Prim.Range q)]
-    [BitCodec Prim_amb.Domain] [BitCodec (Σ q : Prim_amb.Domain, Prim_amb.Range q)]
-    [BitCodec spec_out.Domain] [BitCodec (Σ q : spec_out.Domain, spec_out.Range q)]
-    {AE : AmbEnv Prim bPrim Prim_amb bAmb spec_out ansOut mode clsP}
-    {G : OracleSpec ιG} [BitCodec G.Domain] [BitCodec (Σ q : G.Domain, G.Range q)]
-    {ansG : G.Domain → ℕ} {n_G : ℕ} {qPred : G.Domain → Prop} {aIn : Type} [BitCodec aIn]
-    {r_A w slotWords : ℕ} {initP0 : (ℕ → ℕ) → (Fin r_A → ℕ) → Prop} {depth : ℕ}
-    (sub : AdvSubWhere (G := G) AE ansG n_G qPred aIn r_A w slotWords initP0 depth)
-    (newBound : ℕ) (hNew) :
-    (advSubWhereWithBits sub newBound hNew).instrBitsBound = newBound := rfl
+theorem StageRelocPolicy.step1AdvSub_numCallers :
+    (P.step1AdvSub j G_geom sub hSubCallers R hr₀ ws outInLen toIn inMode paMode qFuel
+      Q_init Q_step Q_fin S).numCallers =
+    (Computational.Proofs.WordRAM.Link.BankedChainStages.step1AdvSub j G_geom sub hSubCallers R
+      hr₀ ws outInLen toIn inMode paMode qFuel Q_init Q_step Q_fin S).numCallers := rfl
 
-theorem subMatchesSkel_advSubWhereWithBits_congr
+theorem StageRelocPolicy.step1AdvSub_aInLen :
+    (P.step1AdvSub j G_geom sub hSubCallers R hr₀ ws outInLen toIn inMode paMode qFuel
+      Q_init Q_step Q_fin S).aInLen = outInLen := rfl
+
+theorem StageRelocPolicy.step1AdvSub_instrBitsBound :
+    (P.step1AdvSub j G_geom sub hSubCallers R hr₀ ws outInLen toIn inMode paMode qFuel
+      Q_init Q_step Q_fin S).instrBitsBound =
+    sub.instrBitsBound + P.cost1 R +
+      500 * stageInCodeLen w inMode + 500 * passAInCodeLen paMode + 125000 := rfl
+
+end Step1Combinators
+
+private theorem subMatchesSkel_withBits_congr
     {ιP₀ ιP₁ ιP₂ ιG ιOut₁ ιOut₂ : Type}
     {Prim : OracleSpec ιP₀} {bPrim : Prim.Domain → ℕ}
     {Prim_amb₁ : OracleSpec ιP₁} {bAmb₁ : Prim_amb₁.Domain → ℕ}
@@ -310,229 +242,8 @@ theorem subMatchesSkel_advSubWhereWithBits_congr
     {sub₂ : AdvSubWhere (G := G) AE₂ ansG n_G qPred aIn r_A w slotWords initP0₂ depth}
     {b₁ b₂ : ℕ} {h₁ h₂}
     (h : SubMatchesSkel (skelOfAdvSub sub₁) sub₂) :
-    SubMatchesSkel (skelOfAdvSub (advSubWhereWithBits sub₁ b₁ h₁))
-      (advSubWhereWithBits sub₂ b₂ h₂) := h
-
-/-- Policy-equipped 1-stage `AdvSubWhere` combinator: identical to `BankedChainStages.step1AdvSub`
-on every field except `instrBitsBound`, which uses `P.cost1 R`. -/
-@[expose] def StageRelocPolicy.step1AdvSub (P : StageRelocPolicy) {ιP ιA ιG ιW ιOut ιT : Type}
-    {Prim : OracleSpec ιP} {Prim_amb : OracleSpec ιA}
-    {G_in : OracleSpec ιG} {G_out : OracleSpec ιW}
-    {spec_out : OracleSpec ιOut} {T : OracleSpec ιT}
-    [BitCodec Prim.Domain] [BitCodec (Σ q : Prim.Domain, Prim.Range q)]
-    [BitCodec Prim_amb.Domain] [BitCodec (Σ q : Prim_amb.Domain, Prim_amb.Range q)]
-    [BitCodec G_in.Domain] [BitCodec (Σ q : G_in.Domain, G_in.Range q)]
-    [BitCodec G_out.Domain] [BitCodec (Σ q : G_out.Domain, G_out.Range q)]
-    [BitCodec spec_out.Domain] [BitCodec (Σ q : spec_out.Domain, spec_out.Range q)]
-    {bPrim : Prim.Domain → ℕ} {bAmb : Prim_amb.Domain → ℕ}
-    {ansOut : spec_out.Domain → ℕ} {mode : CapMode} {clsP : Fin 4 → spec_out.Domain → Bool}
-    {AE : AmbEnv Prim bPrim Prim_amb bAmb spec_out ansOut mode clsP}
-    {ansG_in : G_in.Domain → ℕ} {n_in : ℕ} {qPredIn : G_in.Domain → Prop}
-    {ansG_out : G_out.Domain → ℕ} {n_out nAns_out : ℕ} {qPredOut : G_out.Domain → Prop}
-    {outIn In aIn : Type} [BitCodec outIn] [BitCodec aIn]
-    {r_A w slotWords : ℕ}
-    {initP0 : (ℕ → ℕ) → (Fin r_A → ℕ) → Prop}
-    (j : Fin 8) (G_geom : BankGeom w slotWords)
-    (sub : AdvSubWhere AE ansG_in n_in qPredIn aIn r_A w slotWords initP0 j.val)
-    (hSubCallers : sub.numCallers + 3 < immCapC)
-    (R : OracleRAMTransducer) (hr₀ : R.r ≤ 256)
-    (ws : TransducerWireSpec G_in (Prim + G_out) T In aIn Bool Bool)
-    (outInLen : ℕ) (toIn : outIn → In)
-    (inMode : StageInMode) (paMode : PassAInMode)
-    (qFuel : ℕ) (Q_init Q_step Q_fin : PhaseQSpec)
-    {Inv : ℕ → RAMSnapshot R.r → Prop}
-    (S : Step1Spec AE ansG_in n_in ansG_out n_out nAns_out qPredOut j G_geom sub R hr₀ ws
-      outInLen toIn inMode paMode qFuel Q_init Q_step Q_fin Inv) :
-    AdvSubWhere AE ansG_out n_out qPredOut outIn r_A w slotWords initP0 (j.val + 1) :=
-  advSubWhereWithBits
-    (Computational.Proofs.WordRAM.Link.BankedChainStages.step1AdvSub j G_geom sub hSubCallers R
-      hr₀ ws outInLen toIn inMode paMode qFuel Q_init Q_step Q_fin S)
-    (sub.instrBitsBound + P.cost1 R +
-      500 * stageInCodeLen w inMode + 500 * passAInCodeLen paMode + 125000)
-    (fun basePC qUpPC hDonePC midPrimPC faultPC hEnd hQUp hHD hMid hFlt =>
-      P.hStep1 j G_geom sub.codeLen sub.entryOff sub.qRetOff sub.numCallers
-        sub.instrBitsBound sub.mkCode sub.hEntryOff sub.hQRetOff hSubCallers sub.hInstrBits
-        R hr₀ inMode paMode qFuel S.hQFuelSmall S.hInSmall basePC qUpPC hDonePC midPrimPC faultPC
-        hEnd hQUp hHD hMid hFlt)
-
-theorem StageRelocPolicy.step1AdvSub_comp (P : StageRelocPolicy) {ιP ιA ιG ιW ιOut ιT : Type}
-    {Prim : OracleSpec ιP} {Prim_amb : OracleSpec ιA}
-    {G_in : OracleSpec ιG} {G_out : OracleSpec ιW}
-    {spec_out : OracleSpec ιOut} {T : OracleSpec ιT}
-    [BitCodec Prim.Domain] [BitCodec (Σ q : Prim.Domain, Prim.Range q)]
-    [BitCodec Prim_amb.Domain] [BitCodec (Σ q : Prim_amb.Domain, Prim_amb.Range q)]
-    [BitCodec G_in.Domain] [BitCodec (Σ q : G_in.Domain, G_in.Range q)]
-    [BitCodec G_out.Domain] [BitCodec (Σ q : G_out.Domain, G_out.Range q)]
-    [BitCodec spec_out.Domain] [BitCodec (Σ q : spec_out.Domain, spec_out.Range q)]
-    {bPrim : Prim.Domain → ℕ} {bAmb : Prim_amb.Domain → ℕ}
-    {ansOut : spec_out.Domain → ℕ} {mode : CapMode} {clsP : Fin 4 → spec_out.Domain → Bool}
-    {AE : AmbEnv Prim bPrim Prim_amb bAmb spec_out ansOut mode clsP}
-    {ansG_in : G_in.Domain → ℕ} {n_in : ℕ} {qPredIn : G_in.Domain → Prop}
-    {ansG_out : G_out.Domain → ℕ} {n_out nAns_out : ℕ} {qPredOut : G_out.Domain → Prop}
-    {outIn In aIn : Type} [BitCodec outIn] [BitCodec aIn]
-    {r_A w slotWords : ℕ} {initP0 : (ℕ → ℕ) → (Fin r_A → ℕ) → Prop}
-    (j : Fin 8) (G_geom : BankGeom w slotWords)
-    (sub : AdvSubWhere AE ansG_in n_in qPredIn aIn r_A w slotWords initP0 j.val)
-    (hSubCallers : sub.numCallers + 3 < immCapC)
-    (R : OracleRAMTransducer) (hr₀ : R.r ≤ 256)
-    (ws : TransducerWireSpec G_in (Prim + G_out) T In aIn Bool Bool)
-    (outInLen : ℕ) (toIn : outIn → In) (inMode : StageInMode) (paMode : PassAInMode)
-    (qFuel : ℕ) (Q_init Q_step Q_fin : PhaseQSpec) {Inv : ℕ → RAMSnapshot R.r → Prop}
-    (S : Step1Spec AE ansG_in n_in ansG_out n_out nAns_out qPredOut j G_geom sub R hr₀ ws
-      outInLen toIn inMode paMode qFuel Q_init Q_step Q_fin Inv) :
-    (P.step1AdvSub j G_geom sub hSubCallers R hr₀ ws outInLen toIn inMode paMode qFuel
-      Q_init Q_step Q_fin S).comp =
-    (Computational.Proofs.WordRAM.Link.BankedChainStages.step1AdvSub j G_geom sub hSubCallers R
-      hr₀ ws outInLen toIn inMode paMode qFuel Q_init Q_step Q_fin S).comp := rfl
-
-theorem StageRelocPolicy.step1AdvSub_timeBudget (P : StageRelocPolicy) {ιP ιA ιG ιW ιOut ιT : Type}
-    {Prim : OracleSpec ιP} {Prim_amb : OracleSpec ιA}
-    {G_in : OracleSpec ιG} {G_out : OracleSpec ιW}
-    {spec_out : OracleSpec ιOut} {T : OracleSpec ιT}
-    [BitCodec Prim.Domain] [BitCodec (Σ q : Prim.Domain, Prim.Range q)]
-    [BitCodec Prim_amb.Domain] [BitCodec (Σ q : Prim_amb.Domain, Prim_amb.Range q)]
-    [BitCodec G_in.Domain] [BitCodec (Σ q : G_in.Domain, G_in.Range q)]
-    [BitCodec G_out.Domain] [BitCodec (Σ q : G_out.Domain, G_out.Range q)]
-    [BitCodec spec_out.Domain] [BitCodec (Σ q : spec_out.Domain, spec_out.Range q)]
-    {bPrim : Prim.Domain → ℕ} {bAmb : Prim_amb.Domain → ℕ}
-    {ansOut : spec_out.Domain → ℕ} {mode : CapMode} {clsP : Fin 4 → spec_out.Domain → Bool}
-    {AE : AmbEnv Prim bPrim Prim_amb bAmb spec_out ansOut mode clsP}
-    {ansG_in : G_in.Domain → ℕ} {n_in : ℕ} {qPredIn : G_in.Domain → Prop}
-    {ansG_out : G_out.Domain → ℕ} {n_out nAns_out : ℕ} {qPredOut : G_out.Domain → Prop}
-    {outIn In aIn : Type} [BitCodec outIn] [BitCodec aIn]
-    {r_A w slotWords : ℕ} {initP0 : (ℕ → ℕ) → (Fin r_A → ℕ) → Prop}
-    (j : Fin 8) (G_geom : BankGeom w slotWords)
-    (sub : AdvSubWhere AE ansG_in n_in qPredIn aIn r_A w slotWords initP0 j.val)
-    (hSubCallers : sub.numCallers + 3 < immCapC)
-    (R : OracleRAMTransducer) (hr₀ : R.r ≤ 256)
-    (ws : TransducerWireSpec G_in (Prim + G_out) T In aIn Bool Bool)
-    (outInLen : ℕ) (toIn : outIn → In) (inMode : StageInMode) (paMode : PassAInMode)
-    (qFuel : ℕ) (Q_init Q_step Q_fin : PhaseQSpec) {Inv : ℕ → RAMSnapshot R.r → Prop}
-    (S : Step1Spec AE ansG_in n_in ansG_out n_out nAns_out qPredOut j G_geom sub R hr₀ ws
-      outInLen toIn inMode paMode qFuel Q_init Q_step Q_fin Inv) :
-    (P.step1AdvSub j G_geom sub hSubCallers R hr₀ ws outInLen toIn inMode paMode qFuel
-      Q_init Q_step Q_fin S).timeBudget =
-    (Computational.Proofs.WordRAM.Link.BankedChainStages.step1AdvSub j G_geom sub hSubCallers R
-      hr₀ ws outInLen toIn inMode paMode qFuel Q_init Q_step Q_fin S).timeBudget := rfl
-
-theorem StageRelocPolicy.step1AdvSub_codeLen (P : StageRelocPolicy) {ιP ιA ιG ιW ιOut ιT : Type}
-    {Prim : OracleSpec ιP} {Prim_amb : OracleSpec ιA}
-    {G_in : OracleSpec ιG} {G_out : OracleSpec ιW}
-    {spec_out : OracleSpec ιOut} {T : OracleSpec ιT}
-    [BitCodec Prim.Domain] [BitCodec (Σ q : Prim.Domain, Prim.Range q)]
-    [BitCodec Prim_amb.Domain] [BitCodec (Σ q : Prim_amb.Domain, Prim_amb.Range q)]
-    [BitCodec G_in.Domain] [BitCodec (Σ q : G_in.Domain, G_in.Range q)]
-    [BitCodec G_out.Domain] [BitCodec (Σ q : G_out.Domain, G_out.Range q)]
-    [BitCodec spec_out.Domain] [BitCodec (Σ q : spec_out.Domain, spec_out.Range q)]
-    {bPrim : Prim.Domain → ℕ} {bAmb : Prim_amb.Domain → ℕ}
-    {ansOut : spec_out.Domain → ℕ} {mode : CapMode} {clsP : Fin 4 → spec_out.Domain → Bool}
-    {AE : AmbEnv Prim bPrim Prim_amb bAmb spec_out ansOut mode clsP}
-    {ansG_in : G_in.Domain → ℕ} {n_in : ℕ} {qPredIn : G_in.Domain → Prop}
-    {ansG_out : G_out.Domain → ℕ} {n_out nAns_out : ℕ} {qPredOut : G_out.Domain → Prop}
-    {outIn In aIn : Type} [BitCodec outIn] [BitCodec aIn]
-    {r_A w slotWords : ℕ} {initP0 : (ℕ → ℕ) → (Fin r_A → ℕ) → Prop}
-    (j : Fin 8) (G_geom : BankGeom w slotWords)
-    (sub : AdvSubWhere AE ansG_in n_in qPredIn aIn r_A w slotWords initP0 j.val)
-    (hSubCallers : sub.numCallers + 3 < immCapC)
-    (R : OracleRAMTransducer) (hr₀ : R.r ≤ 256)
-    (ws : TransducerWireSpec G_in (Prim + G_out) T In aIn Bool Bool)
-    (outInLen : ℕ) (toIn : outIn → In) (inMode : StageInMode) (paMode : PassAInMode)
-    (qFuel : ℕ) (Q_init Q_step Q_fin : PhaseQSpec) {Inv : ℕ → RAMSnapshot R.r → Prop}
-    (S : Step1Spec AE ansG_in n_in ansG_out n_out nAns_out qPredOut j G_geom sub R hr₀ ws
-      outInLen toIn inMode paMode qFuel Q_init Q_step Q_fin Inv) :
-    (P.step1AdvSub j G_geom sub hSubCallers R hr₀ ws outInLen toIn inMode paMode qFuel
-      Q_init Q_step Q_fin S).codeLen =
-    (Computational.Proofs.WordRAM.Link.BankedChainStages.step1AdvSub j G_geom sub hSubCallers R
-      hr₀ ws outInLen toIn inMode paMode qFuel Q_init Q_step Q_fin S).codeLen := rfl
-
-theorem StageRelocPolicy.step1AdvSub_numCallers (P : StageRelocPolicy) {ιP ιA ιG ιW ιOut ιT : Type}
-    {Prim : OracleSpec ιP} {Prim_amb : OracleSpec ιA}
-    {G_in : OracleSpec ιG} {G_out : OracleSpec ιW}
-    {spec_out : OracleSpec ιOut} {T : OracleSpec ιT}
-    [BitCodec Prim.Domain] [BitCodec (Σ q : Prim.Domain, Prim.Range q)]
-    [BitCodec Prim_amb.Domain] [BitCodec (Σ q : Prim_amb.Domain, Prim_amb.Range q)]
-    [BitCodec G_in.Domain] [BitCodec (Σ q : G_in.Domain, G_in.Range q)]
-    [BitCodec G_out.Domain] [BitCodec (Σ q : G_out.Domain, G_out.Range q)]
-    [BitCodec spec_out.Domain] [BitCodec (Σ q : spec_out.Domain, spec_out.Range q)]
-    {bPrim : Prim.Domain → ℕ} {bAmb : Prim_amb.Domain → ℕ}
-    {ansOut : spec_out.Domain → ℕ} {mode : CapMode} {clsP : Fin 4 → spec_out.Domain → Bool}
-    {AE : AmbEnv Prim bPrim Prim_amb bAmb spec_out ansOut mode clsP}
-    {ansG_in : G_in.Domain → ℕ} {n_in : ℕ} {qPredIn : G_in.Domain → Prop}
-    {ansG_out : G_out.Domain → ℕ} {n_out nAns_out : ℕ} {qPredOut : G_out.Domain → Prop}
-    {outIn In aIn : Type} [BitCodec outIn] [BitCodec aIn]
-    {r_A w slotWords : ℕ} {initP0 : (ℕ → ℕ) → (Fin r_A → ℕ) → Prop}
-    (j : Fin 8) (G_geom : BankGeom w slotWords)
-    (sub : AdvSubWhere AE ansG_in n_in qPredIn aIn r_A w slotWords initP0 j.val)
-    (hSubCallers : sub.numCallers + 3 < immCapC)
-    (R : OracleRAMTransducer) (hr₀ : R.r ≤ 256)
-    (ws : TransducerWireSpec G_in (Prim + G_out) T In aIn Bool Bool)
-    (outInLen : ℕ) (toIn : outIn → In) (inMode : StageInMode) (paMode : PassAInMode)
-    (qFuel : ℕ) (Q_init Q_step Q_fin : PhaseQSpec) {Inv : ℕ → RAMSnapshot R.r → Prop}
-    (S : Step1Spec AE ansG_in n_in ansG_out n_out nAns_out qPredOut j G_geom sub R hr₀ ws
-      outInLen toIn inMode paMode qFuel Q_init Q_step Q_fin Inv) :
-    (P.step1AdvSub j G_geom sub hSubCallers R hr₀ ws outInLen toIn inMode paMode qFuel
-      Q_init Q_step Q_fin S).numCallers =
-    (Computational.Proofs.WordRAM.Link.BankedChainStages.step1AdvSub j G_geom sub hSubCallers R
-      hr₀ ws outInLen toIn inMode paMode qFuel Q_init Q_step Q_fin S).numCallers := rfl
-
-theorem StageRelocPolicy.step1AdvSub_aInLen (P : StageRelocPolicy) {ιP ιA ιG ιW ιOut ιT : Type}
-    {Prim : OracleSpec ιP} {Prim_amb : OracleSpec ιA}
-    {G_in : OracleSpec ιG} {G_out : OracleSpec ιW}
-    {spec_out : OracleSpec ιOut} {T : OracleSpec ιT}
-    [BitCodec Prim.Domain] [BitCodec (Σ q : Prim.Domain, Prim.Range q)]
-    [BitCodec Prim_amb.Domain] [BitCodec (Σ q : Prim_amb.Domain, Prim_amb.Range q)]
-    [BitCodec G_in.Domain] [BitCodec (Σ q : G_in.Domain, G_in.Range q)]
-    [BitCodec G_out.Domain] [BitCodec (Σ q : G_out.Domain, G_out.Range q)]
-    [BitCodec spec_out.Domain] [BitCodec (Σ q : spec_out.Domain, spec_out.Range q)]
-    {bPrim : Prim.Domain → ℕ} {bAmb : Prim_amb.Domain → ℕ}
-    {ansOut : spec_out.Domain → ℕ} {mode : CapMode} {clsP : Fin 4 → spec_out.Domain → Bool}
-    {AE : AmbEnv Prim bPrim Prim_amb bAmb spec_out ansOut mode clsP}
-    {ansG_in : G_in.Domain → ℕ} {n_in : ℕ} {qPredIn : G_in.Domain → Prop}
-    {ansG_out : G_out.Domain → ℕ} {n_out nAns_out : ℕ} {qPredOut : G_out.Domain → Prop}
-    {outIn In aIn : Type} [BitCodec outIn] [BitCodec aIn]
-    {r_A w slotWords : ℕ} {initP0 : (ℕ → ℕ) → (Fin r_A → ℕ) → Prop}
-    (j : Fin 8) (G_geom : BankGeom w slotWords)
-    (sub : AdvSubWhere AE ansG_in n_in qPredIn aIn r_A w slotWords initP0 j.val)
-    (hSubCallers : sub.numCallers + 3 < immCapC)
-    (R : OracleRAMTransducer) (hr₀ : R.r ≤ 256)
-    (ws : TransducerWireSpec G_in (Prim + G_out) T In aIn Bool Bool)
-    (outInLen : ℕ) (toIn : outIn → In) (inMode : StageInMode) (paMode : PassAInMode)
-    (qFuel : ℕ) (Q_init Q_step Q_fin : PhaseQSpec) {Inv : ℕ → RAMSnapshot R.r → Prop}
-    (S : Step1Spec AE ansG_in n_in ansG_out n_out nAns_out qPredOut j G_geom sub R hr₀ ws
-      outInLen toIn inMode paMode qFuel Q_init Q_step Q_fin Inv) :
-    (P.step1AdvSub j G_geom sub hSubCallers R hr₀ ws outInLen toIn inMode paMode qFuel
-      Q_init Q_step Q_fin S).aInLen = outInLen := rfl
-
-theorem StageRelocPolicy.step1AdvSub_instrBitsBound (P : StageRelocPolicy)
-    {ιP ιA ιG ιW ιOut ιT : Type}
-    {Prim : OracleSpec ιP} {Prim_amb : OracleSpec ιA}
-    {G_in : OracleSpec ιG} {G_out : OracleSpec ιW}
-    {spec_out : OracleSpec ιOut} {T : OracleSpec ιT}
-    [BitCodec Prim.Domain] [BitCodec (Σ q : Prim.Domain, Prim.Range q)]
-    [BitCodec Prim_amb.Domain] [BitCodec (Σ q : Prim_amb.Domain, Prim_amb.Range q)]
-    [BitCodec G_in.Domain] [BitCodec (Σ q : G_in.Domain, G_in.Range q)]
-    [BitCodec G_out.Domain] [BitCodec (Σ q : G_out.Domain, G_out.Range q)]
-    [BitCodec spec_out.Domain] [BitCodec (Σ q : spec_out.Domain, spec_out.Range q)]
-    {bPrim : Prim.Domain → ℕ} {bAmb : Prim_amb.Domain → ℕ}
-    {ansOut : spec_out.Domain → ℕ} {mode : CapMode} {clsP : Fin 4 → spec_out.Domain → Bool}
-    {AE : AmbEnv Prim bPrim Prim_amb bAmb spec_out ansOut mode clsP}
-    {ansG_in : G_in.Domain → ℕ} {n_in : ℕ} {qPredIn : G_in.Domain → Prop}
-    {ansG_out : G_out.Domain → ℕ} {n_out nAns_out : ℕ} {qPredOut : G_out.Domain → Prop}
-    {outIn In aIn : Type} [BitCodec outIn] [BitCodec aIn]
-    {r_A w slotWords : ℕ} {initP0 : (ℕ → ℕ) → (Fin r_A → ℕ) → Prop}
-    (j : Fin 8) (G_geom : BankGeom w slotWords)
-    (sub : AdvSubWhere AE ansG_in n_in qPredIn aIn r_A w slotWords initP0 j.val)
-    (hSubCallers : sub.numCallers + 3 < immCapC)
-    (R : OracleRAMTransducer) (hr₀ : R.r ≤ 256)
-    (ws : TransducerWireSpec G_in (Prim + G_out) T In aIn Bool Bool)
-    (outInLen : ℕ) (toIn : outIn → In) (inMode : StageInMode) (paMode : PassAInMode)
-    (qFuel : ℕ) (Q_init Q_step Q_fin : PhaseQSpec) {Inv : ℕ → RAMSnapshot R.r → Prop}
-    (S : Step1Spec AE ansG_in n_in ansG_out n_out nAns_out qPredOut j G_geom sub R hr₀ ws
-      outInLen toIn inMode paMode qFuel Q_init Q_step Q_fin Inv) :
-    (P.step1AdvSub j G_geom sub hSubCallers R hr₀ ws outInLen toIn inMode paMode qFuel
-      Q_init Q_step Q_fin S).instrBitsBound =
-    sub.instrBitsBound + P.cost1 R +
-      500 * stageInCodeLen w inMode + 500 * passAInCodeLen paMode + 125000 := rfl
+    SubMatchesSkel (skelOfAdvSub { sub₁ with instrBitsBound := b₁, hInstrBits := h₁ })
+      { sub₂ with instrBitsBound := b₂, hInstrBits := h₂ } := h
 
 theorem StageRelocPolicy.subMatchesSkel_step1_congr (P : StageRelocPolicy)
     {ιP ιA₁ ιA₂ ιG ιW ιOut₁ ιOut₂ ιT : Type}
@@ -556,8 +267,7 @@ theorem StageRelocPolicy.subMatchesSkel_step1_congr (P : StageRelocPolicy)
     {ansG_in : G_in.Domain → ℕ} {n_in : ℕ} {qPredIn : G_in.Domain → Prop}
     {ansG_out : G_out.Domain → ℕ} {n_out nAns_out : ℕ} {qPredOut : G_out.Domain → Prop}
     {outIn In aIn : Type} [BitCodec outIn] [BitCodec aIn]
-    {r_A w slotWords : ℕ}
-    {initP0₁ initP0₂ : (ℕ → ℕ) → (Fin r_A → ℕ) → Prop}
+    {r_A w slotWords : ℕ} {initP0₁ initP0₂ : (ℕ → ℕ) → (Fin r_A → ℕ) → Prop}
     {j : Fin 8} {G_geom : BankGeom w slotWords}
     {sub₁ : AdvSubWhere AE₁ ansG_in n_in qPredIn aIn r_A w slotWords initP0₁ j.val}
     {sub₂ : AdvSubWhere AE₂ ansG_in n_in qPredIn aIn r_A w slotWords initP0₂ j.val}
@@ -580,259 +290,92 @@ theorem StageRelocPolicy.subMatchesSkel_step1_congr (P : StageRelocPolicy)
       (skelOfAdvSub (P.step1AdvSub j G_geom sub₁ hSubCallers₁ R hr₀ ws outInLen toIn₁ inMode paMode
         qFuel Q_init Q_step Q_fin S₁))
       (P.step1AdvSub j G_geom sub₂ hSubCallers₂ R hr₀ ws outInLen toIn₂ inMode paMode
-        qFuel Q_init Q_step Q_fin S₂) := subMatchesSkel_advSubWhereWithBits_congr h
+        qFuel Q_init Q_step Q_fin S₂) := subMatchesSkel_withBits_congr h
+
+section Step2Combinators
+
+variable (P : StageRelocPolicy) {ιP ιA ιG ιW ιOut ιT : Type}
+  {Prim : OracleSpec ιP} {Prim_amb : OracleSpec ιA}
+  {G_in : OracleSpec ιG} {G_out : OracleSpec ιW}
+  {spec_out : OracleSpec ιOut} {T : OracleSpec ιT}
+  [BitCodec Prim.Domain] [BitCodec (Σ q : Prim.Domain, Prim.Range q)]
+  [BitCodec Prim_amb.Domain] [BitCodec (Σ q : Prim_amb.Domain, Prim_amb.Range q)]
+  [BitCodec G_in.Domain] [BitCodec (Σ q : G_in.Domain, G_in.Range q)]
+  [BitCodec G_out.Domain] [BitCodec (Σ q : G_out.Domain, G_out.Range q)]
+  [BitCodec spec_out.Domain] [BitCodec (Σ q : spec_out.Domain, spec_out.Range q)]
+  {bPrim : Prim.Domain → ℕ} {bAmb : Prim_amb.Domain → ℕ}
+  {ansOut : spec_out.Domain → ℕ} {mode : CapMode} {clsP : Fin 4 → spec_out.Domain → Bool}
+  {AE : AmbEnv Prim bPrim Prim_amb bAmb spec_out ansOut mode clsP}
+  {ansG_in : G_in.Domain → ℕ} {n_in nAns_in : ℕ} {qPredIn : G_in.Domain → Prop}
+  {ansG_out : G_out.Domain → ℕ} {n_out nAns_out : ℕ} {qPredOut : G_out.Domain → Prop}
+  {outIn In aIn : Type} [BitCodec outIn] [BitCodec aIn]
+  {r_A w slotWords : ℕ} {initP0 : (ℕ → ℕ) → (Fin r_A → ℕ) → Prop}
+  (j : Fin 8) (G_geom : BankGeom w slotWords)
+  (sub : AdvSubWhere AE ansG_in n_in qPredIn aIn r_A w slotWords initP0 j.val)
+  (hSubCallers : sub.numCallers + 6 < immCapC)
+  (R : TwoStageRAMTransducer) (hr₀ : R.r ≤ 256)
+  (ws : TwoStageWireSpec G_in (Prim + G_out) (Prim + G_out) T In Unit Unit aIn Bool Bool)
+  (outInLen : ℕ) (toIn : outIn → In) (inMode : StageInMode) (paMode : PassAInMode)
+  (qFuel : ℕ) (Q_init Q_pre Q_res Q_post Q_cd Q_fin : PhaseQSpec)
+  {InvPre : ℕ → RAMSnapshot R.r → Prop} {InvPost : ℕ → RAMSnapshot R.r → Prop}
+  {InvFin : RAMSnapshot R.r → Prop}
+  (S : Step2Spec AE ansG_in n_in nAns_in ansG_out n_out nAns_out qPredOut j G_geom sub R hr₀ ws
+    outInLen toIn inMode paMode qFuel qFuel Q_init Q_pre Q_res Q_post Q_cd Q_fin
+    InvPre InvPost InvFin)
 
 /-- Policy-equipped shared-fuel 2-stage `AdvSubWhere` combinator: identical to
 `BankedChainStages.step2AdvSubShared` on every field except `instrBitsBound`, which uses
 `P.cost2 R`. -/
-@[expose] def StageRelocPolicy.step2AdvSubShared (P : StageRelocPolicy)
-    {ιP ιA ιG ιW ιOut ιT : Type}
-    {Prim : OracleSpec ιP} {Prim_amb : OracleSpec ιA}
-    {G_in : OracleSpec ιG} {G_out : OracleSpec ιW}
-    {spec_out : OracleSpec ιOut} {T : OracleSpec ιT}
-    [BitCodec Prim.Domain] [BitCodec (Σ q : Prim.Domain, Prim.Range q)]
-    [BitCodec Prim_amb.Domain] [BitCodec (Σ q : Prim_amb.Domain, Prim_amb.Range q)]
-    [BitCodec G_in.Domain] [BitCodec (Σ q : G_in.Domain, G_in.Range q)]
-    [BitCodec G_out.Domain] [BitCodec (Σ q : G_out.Domain, G_out.Range q)]
-    [BitCodec spec_out.Domain] [BitCodec (Σ q : spec_out.Domain, spec_out.Range q)]
-    {bPrim : Prim.Domain → ℕ} {bAmb : Prim_amb.Domain → ℕ}
-    {ansOut : spec_out.Domain → ℕ} {mode : CapMode} {clsP : Fin 4 → spec_out.Domain → Bool}
-    {AE : AmbEnv Prim bPrim Prim_amb bAmb spec_out ansOut mode clsP}
-    {ansG_in : G_in.Domain → ℕ} {n_in nAns_in : ℕ} {qPredIn : G_in.Domain → Prop}
-    {ansG_out : G_out.Domain → ℕ} {n_out nAns_out : ℕ} {qPredOut : G_out.Domain → Prop}
-    {outIn In aIn : Type} [BitCodec outIn] [BitCodec aIn]
-    {r_A w slotWords : ℕ}
-    {initP0 : (ℕ → ℕ) → (Fin r_A → ℕ) → Prop}
-    (j : Fin 8) (G_geom : BankGeom w slotWords)
-    (sub : AdvSubWhere AE ansG_in n_in qPredIn aIn r_A w slotWords initP0 j.val)
-    (hSubCallers : sub.numCallers + 6 < immCapC)
-    (R : TwoStageRAMTransducer) (hr₀ : R.r ≤ 256)
-    (ws : TwoStageWireSpec G_in (Prim + G_out) (Prim + G_out) T In Unit Unit aIn Bool Bool)
-    (outInLen : ℕ) (toIn : outIn → In)
-    (inMode : StageInMode) (paMode : PassAInMode)
-    (qFuel : ℕ) (Q_init Q_pre Q_res Q_post Q_cd Q_fin : PhaseQSpec)
-    {InvPre : ℕ → RAMSnapshot R.r → Prop}
-    {InvPost : ℕ → RAMSnapshot R.r → Prop}
-    {InvFin : RAMSnapshot R.r → Prop}
-    (S : Step2Spec AE ansG_in n_in nAns_in ansG_out n_out nAns_out qPredOut j G_geom sub R hr₀ ws
-      outInLen toIn inMode paMode qFuel qFuel Q_init Q_pre Q_res Q_post Q_cd Q_fin
-      InvPre InvPost InvFin) :
+@[expose] def StageRelocPolicy.step2AdvSubShared :
     AdvSubWhere AE ansG_out n_out qPredOut outIn r_A w slotWords initP0 (j.val + 1) :=
-  advSubWhereWithBits
-    (Computational.Proofs.WordRAM.Link.BankedChainStages.step2AdvSubShared j G_geom sub hSubCallers
-      R hr₀ ws outInLen toIn inMode paMode qFuel Q_init Q_pre Q_res Q_post Q_cd Q_fin S)
-    (sub.instrBitsBound + P.cost2 R +
-      500 * stageInCodeLen w inMode + 500 * passAInCodeLen paMode + 200000)
-    (fun basePC qUpPC hDonePC midPrimPC faultPC hEnd hQUp hHD hMid hFlt =>
+  { Computational.Proofs.WordRAM.Link.BankedChainStages.step2AdvSubShared j G_geom sub hSubCallers
+      R hr₀ ws outInLen toIn inMode paMode qFuel Q_init Q_pre Q_res Q_post Q_cd Q_fin S with
+    instrBitsBound := sub.instrBitsBound + P.cost2 R +
+      500 * stageInCodeLen w inMode + 500 * passAInCodeLen paMode + 200000
+    hInstrBits := fun basePC qUpPC hDonePC midPrimPC faultPC hEnd hQUp hHD hMid hFlt =>
       P.hStep2 true j G_geom sub.codeLen sub.entryOff sub.qRetOff sub.numCallers
         sub.instrBitsBound sub.mkCode sub.hEntryOff sub.hQRetOff hSubCallers sub.hInstrBits
         R hr₀ inMode paMode qFuel qFuel S.hQFuel1Small S.hQFuel2Small S.hInSmall basePC qUpPC
-        hDonePC midPrimPC faultPC hEnd hQUp hHD hMid hFlt)
+        hDonePC midPrimPC faultPC hEnd hQUp hHD hMid hFlt }
 
-theorem StageRelocPolicy.step2AdvSubShared_comp (P : StageRelocPolicy)
-    {ιP ιA ιG ιW ιOut ιT : Type}
-    {Prim : OracleSpec ιP} {Prim_amb : OracleSpec ιA}
-    {G_in : OracleSpec ιG} {G_out : OracleSpec ιW}
-    {spec_out : OracleSpec ιOut} {T : OracleSpec ιT}
-    [BitCodec Prim.Domain] [BitCodec (Σ q : Prim.Domain, Prim.Range q)]
-    [BitCodec Prim_amb.Domain] [BitCodec (Σ q : Prim_amb.Domain, Prim_amb.Range q)]
-    [BitCodec G_in.Domain] [BitCodec (Σ q : G_in.Domain, G_in.Range q)]
-    [BitCodec G_out.Domain] [BitCodec (Σ q : G_out.Domain, G_out.Range q)]
-    [BitCodec spec_out.Domain] [BitCodec (Σ q : spec_out.Domain, spec_out.Range q)]
-    {bPrim : Prim.Domain → ℕ} {bAmb : Prim_amb.Domain → ℕ}
-    {ansOut : spec_out.Domain → ℕ} {mode : CapMode} {clsP : Fin 4 → spec_out.Domain → Bool}
-    {AE : AmbEnv Prim bPrim Prim_amb bAmb spec_out ansOut mode clsP}
-    {ansG_in : G_in.Domain → ℕ} {n_in nAns_in : ℕ} {qPredIn : G_in.Domain → Prop}
-    {ansG_out : G_out.Domain → ℕ} {n_out nAns_out : ℕ} {qPredOut : G_out.Domain → Prop}
-    {outIn In aIn : Type} [BitCodec outIn] [BitCodec aIn]
-    {r_A w slotWords : ℕ} {initP0 : (ℕ → ℕ) → (Fin r_A → ℕ) → Prop}
-    (j : Fin 8) (G_geom : BankGeom w slotWords)
-    (sub : AdvSubWhere AE ansG_in n_in qPredIn aIn r_A w slotWords initP0 j.val)
-    (hSubCallers : sub.numCallers + 6 < immCapC)
-    (R : TwoStageRAMTransducer) (hr₀ : R.r ≤ 256)
-    (ws : TwoStageWireSpec G_in (Prim + G_out) (Prim + G_out) T In Unit Unit aIn Bool Bool)
-    (outInLen : ℕ) (toIn : outIn → In) (inMode : StageInMode) (paMode : PassAInMode)
-    (qFuel : ℕ) (Q_init Q_pre Q_res Q_post Q_cd Q_fin : PhaseQSpec)
-    {InvPre : ℕ → RAMSnapshot R.r → Prop} {InvPost : ℕ → RAMSnapshot R.r → Prop}
-    {InvFin : RAMSnapshot R.r → Prop}
-    (S : Step2Spec AE ansG_in n_in nAns_in ansG_out n_out nAns_out qPredOut j G_geom sub R hr₀ ws
-      outInLen toIn inMode paMode qFuel qFuel Q_init Q_pre Q_res Q_post Q_cd Q_fin
-      InvPre InvPost InvFin) :
+theorem StageRelocPolicy.step2AdvSubShared_comp :
     (P.step2AdvSubShared j G_geom sub hSubCallers R hr₀ ws outInLen toIn inMode paMode qFuel
       Q_init Q_pre Q_res Q_post Q_cd Q_fin S).comp =
     (Computational.Proofs.WordRAM.Link.BankedChainStages.step2AdvSubShared j G_geom sub hSubCallers
       R hr₀ ws outInLen toIn inMode paMode qFuel Q_init Q_pre Q_res Q_post Q_cd Q_fin S).comp := rfl
 
-theorem StageRelocPolicy.step2AdvSubShared_timeBudget (P : StageRelocPolicy)
-    {ιP ιA ιG ιW ιOut ιT : Type}
-    {Prim : OracleSpec ιP} {Prim_amb : OracleSpec ιA}
-    {G_in : OracleSpec ιG} {G_out : OracleSpec ιW}
-    {spec_out : OracleSpec ιOut} {T : OracleSpec ιT}
-    [BitCodec Prim.Domain] [BitCodec (Σ q : Prim.Domain, Prim.Range q)]
-    [BitCodec Prim_amb.Domain] [BitCodec (Σ q : Prim_amb.Domain, Prim_amb.Range q)]
-    [BitCodec G_in.Domain] [BitCodec (Σ q : G_in.Domain, G_in.Range q)]
-    [BitCodec G_out.Domain] [BitCodec (Σ q : G_out.Domain, G_out.Range q)]
-    [BitCodec spec_out.Domain] [BitCodec (Σ q : spec_out.Domain, spec_out.Range q)]
-    {bPrim : Prim.Domain → ℕ} {bAmb : Prim_amb.Domain → ℕ}
-    {ansOut : spec_out.Domain → ℕ} {mode : CapMode} {clsP : Fin 4 → spec_out.Domain → Bool}
-    {AE : AmbEnv Prim bPrim Prim_amb bAmb spec_out ansOut mode clsP}
-    {ansG_in : G_in.Domain → ℕ} {n_in nAns_in : ℕ} {qPredIn : G_in.Domain → Prop}
-    {ansG_out : G_out.Domain → ℕ} {n_out nAns_out : ℕ} {qPredOut : G_out.Domain → Prop}
-    {outIn In aIn : Type} [BitCodec outIn] [BitCodec aIn]
-    {r_A w slotWords : ℕ} {initP0 : (ℕ → ℕ) → (Fin r_A → ℕ) → Prop}
-    (j : Fin 8) (G_geom : BankGeom w slotWords)
-    (sub : AdvSubWhere AE ansG_in n_in qPredIn aIn r_A w slotWords initP0 j.val)
-    (hSubCallers : sub.numCallers + 6 < immCapC)
-    (R : TwoStageRAMTransducer) (hr₀ : R.r ≤ 256)
-    (ws : TwoStageWireSpec G_in (Prim + G_out) (Prim + G_out) T In Unit Unit aIn Bool Bool)
-    (outInLen : ℕ) (toIn : outIn → In) (inMode : StageInMode) (paMode : PassAInMode)
-    (qFuel : ℕ) (Q_init Q_pre Q_res Q_post Q_cd Q_fin : PhaseQSpec)
-    {InvPre : ℕ → RAMSnapshot R.r → Prop} {InvPost : ℕ → RAMSnapshot R.r → Prop}
-    {InvFin : RAMSnapshot R.r → Prop}
-    (S : Step2Spec AE ansG_in n_in nAns_in ansG_out n_out nAns_out qPredOut j G_geom sub R hr₀ ws
-      outInLen toIn inMode paMode qFuel qFuel Q_init Q_pre Q_res Q_post Q_cd Q_fin
-      InvPre InvPost InvFin) :
+theorem StageRelocPolicy.step2AdvSubShared_timeBudget :
     (P.step2AdvSubShared j G_geom sub hSubCallers R hr₀ ws outInLen toIn inMode paMode qFuel
       Q_init Q_pre Q_res Q_post Q_cd Q_fin S).timeBudget =
     (Computational.Proofs.WordRAM.Link.BankedChainStages.step2AdvSubShared j G_geom sub hSubCallers
       R hr₀ ws outInLen toIn inMode paMode qFuel Q_init Q_pre Q_res Q_post Q_cd Q_fin
       S).timeBudget := rfl
 
-theorem StageRelocPolicy.step2AdvSubShared_codeLen (P : StageRelocPolicy)
-    {ιP ιA ιG ιW ιOut ιT : Type}
-    {Prim : OracleSpec ιP} {Prim_amb : OracleSpec ιA}
-    {G_in : OracleSpec ιG} {G_out : OracleSpec ιW}
-    {spec_out : OracleSpec ιOut} {T : OracleSpec ιT}
-    [BitCodec Prim.Domain] [BitCodec (Σ q : Prim.Domain, Prim.Range q)]
-    [BitCodec Prim_amb.Domain] [BitCodec (Σ q : Prim_amb.Domain, Prim_amb.Range q)]
-    [BitCodec G_in.Domain] [BitCodec (Σ q : G_in.Domain, G_in.Range q)]
-    [BitCodec G_out.Domain] [BitCodec (Σ q : G_out.Domain, G_out.Range q)]
-    [BitCodec spec_out.Domain] [BitCodec (Σ q : spec_out.Domain, spec_out.Range q)]
-    {bPrim : Prim.Domain → ℕ} {bAmb : Prim_amb.Domain → ℕ}
-    {ansOut : spec_out.Domain → ℕ} {mode : CapMode} {clsP : Fin 4 → spec_out.Domain → Bool}
-    {AE : AmbEnv Prim bPrim Prim_amb bAmb spec_out ansOut mode clsP}
-    {ansG_in : G_in.Domain → ℕ} {n_in nAns_in : ℕ} {qPredIn : G_in.Domain → Prop}
-    {ansG_out : G_out.Domain → ℕ} {n_out nAns_out : ℕ} {qPredOut : G_out.Domain → Prop}
-    {outIn In aIn : Type} [BitCodec outIn] [BitCodec aIn]
-    {r_A w slotWords : ℕ} {initP0 : (ℕ → ℕ) → (Fin r_A → ℕ) → Prop}
-    (j : Fin 8) (G_geom : BankGeom w slotWords)
-    (sub : AdvSubWhere AE ansG_in n_in qPredIn aIn r_A w slotWords initP0 j.val)
-    (hSubCallers : sub.numCallers + 6 < immCapC)
-    (R : TwoStageRAMTransducer) (hr₀ : R.r ≤ 256)
-    (ws : TwoStageWireSpec G_in (Prim + G_out) (Prim + G_out) T In Unit Unit aIn Bool Bool)
-    (outInLen : ℕ) (toIn : outIn → In) (inMode : StageInMode) (paMode : PassAInMode)
-    (qFuel : ℕ) (Q_init Q_pre Q_res Q_post Q_cd Q_fin : PhaseQSpec)
-    {InvPre : ℕ → RAMSnapshot R.r → Prop} {InvPost : ℕ → RAMSnapshot R.r → Prop}
-    {InvFin : RAMSnapshot R.r → Prop}
-    (S : Step2Spec AE ansG_in n_in nAns_in ansG_out n_out nAns_out qPredOut j G_geom sub R hr₀ ws
-      outInLen toIn inMode paMode qFuel qFuel Q_init Q_pre Q_res Q_post Q_cd Q_fin
-      InvPre InvPost InvFin) :
+theorem StageRelocPolicy.step2AdvSubShared_codeLen :
     (P.step2AdvSubShared j G_geom sub hSubCallers R hr₀ ws outInLen toIn inMode paMode qFuel
       Q_init Q_pre Q_res Q_post Q_cd Q_fin S).codeLen =
     (Computational.Proofs.WordRAM.Link.BankedChainStages.step2AdvSubShared j G_geom sub hSubCallers
       R hr₀ ws outInLen toIn inMode paMode qFuel Q_init Q_pre Q_res Q_post Q_cd Q_fin
       S).codeLen := rfl
 
-theorem StageRelocPolicy.step2AdvSubShared_numCallers (P : StageRelocPolicy)
-    {ιP ιA ιG ιW ιOut ιT : Type}
-    {Prim : OracleSpec ιP} {Prim_amb : OracleSpec ιA}
-    {G_in : OracleSpec ιG} {G_out : OracleSpec ιW}
-    {spec_out : OracleSpec ιOut} {T : OracleSpec ιT}
-    [BitCodec Prim.Domain] [BitCodec (Σ q : Prim.Domain, Prim.Range q)]
-    [BitCodec Prim_amb.Domain] [BitCodec (Σ q : Prim_amb.Domain, Prim_amb.Range q)]
-    [BitCodec G_in.Domain] [BitCodec (Σ q : G_in.Domain, G_in.Range q)]
-    [BitCodec G_out.Domain] [BitCodec (Σ q : G_out.Domain, G_out.Range q)]
-    [BitCodec spec_out.Domain] [BitCodec (Σ q : spec_out.Domain, spec_out.Range q)]
-    {bPrim : Prim.Domain → ℕ} {bAmb : Prim_amb.Domain → ℕ}
-    {ansOut : spec_out.Domain → ℕ} {mode : CapMode} {clsP : Fin 4 → spec_out.Domain → Bool}
-    {AE : AmbEnv Prim bPrim Prim_amb bAmb spec_out ansOut mode clsP}
-    {ansG_in : G_in.Domain → ℕ} {n_in nAns_in : ℕ} {qPredIn : G_in.Domain → Prop}
-    {ansG_out : G_out.Domain → ℕ} {n_out nAns_out : ℕ} {qPredOut : G_out.Domain → Prop}
-    {outIn In aIn : Type} [BitCodec outIn] [BitCodec aIn]
-    {r_A w slotWords : ℕ} {initP0 : (ℕ → ℕ) → (Fin r_A → ℕ) → Prop}
-    (j : Fin 8) (G_geom : BankGeom w slotWords)
-    (sub : AdvSubWhere AE ansG_in n_in qPredIn aIn r_A w slotWords initP0 j.val)
-    (hSubCallers : sub.numCallers + 6 < immCapC)
-    (R : TwoStageRAMTransducer) (hr₀ : R.r ≤ 256)
-    (ws : TwoStageWireSpec G_in (Prim + G_out) (Prim + G_out) T In Unit Unit aIn Bool Bool)
-    (outInLen : ℕ) (toIn : outIn → In) (inMode : StageInMode) (paMode : PassAInMode)
-    (qFuel : ℕ) (Q_init Q_pre Q_res Q_post Q_cd Q_fin : PhaseQSpec)
-    {InvPre : ℕ → RAMSnapshot R.r → Prop} {InvPost : ℕ → RAMSnapshot R.r → Prop}
-    {InvFin : RAMSnapshot R.r → Prop}
-    (S : Step2Spec AE ansG_in n_in nAns_in ansG_out n_out nAns_out qPredOut j G_geom sub R hr₀ ws
-      outInLen toIn inMode paMode qFuel qFuel Q_init Q_pre Q_res Q_post Q_cd Q_fin
-      InvPre InvPost InvFin) :
+theorem StageRelocPolicy.step2AdvSubShared_numCallers :
     (P.step2AdvSubShared j G_geom sub hSubCallers R hr₀ ws outInLen toIn inMode paMode qFuel
       Q_init Q_pre Q_res Q_post Q_cd Q_fin S).numCallers =
     (Computational.Proofs.WordRAM.Link.BankedChainStages.step2AdvSubShared j G_geom sub hSubCallers
       R hr₀ ws outInLen toIn inMode paMode qFuel Q_init Q_pre Q_res Q_post Q_cd Q_fin
       S).numCallers := rfl
 
-theorem StageRelocPolicy.step2AdvSubShared_aInLen (P : StageRelocPolicy)
-    {ιP ιA ιG ιW ιOut ιT : Type}
-    {Prim : OracleSpec ιP} {Prim_amb : OracleSpec ιA}
-    {G_in : OracleSpec ιG} {G_out : OracleSpec ιW}
-    {spec_out : OracleSpec ιOut} {T : OracleSpec ιT}
-    [BitCodec Prim.Domain] [BitCodec (Σ q : Prim.Domain, Prim.Range q)]
-    [BitCodec Prim_amb.Domain] [BitCodec (Σ q : Prim_amb.Domain, Prim_amb.Range q)]
-    [BitCodec G_in.Domain] [BitCodec (Σ q : G_in.Domain, G_in.Range q)]
-    [BitCodec G_out.Domain] [BitCodec (Σ q : G_out.Domain, G_out.Range q)]
-    [BitCodec spec_out.Domain] [BitCodec (Σ q : spec_out.Domain, spec_out.Range q)]
-    {bPrim : Prim.Domain → ℕ} {bAmb : Prim_amb.Domain → ℕ}
-    {ansOut : spec_out.Domain → ℕ} {mode : CapMode} {clsP : Fin 4 → spec_out.Domain → Bool}
-    {AE : AmbEnv Prim bPrim Prim_amb bAmb spec_out ansOut mode clsP}
-    {ansG_in : G_in.Domain → ℕ} {n_in nAns_in : ℕ} {qPredIn : G_in.Domain → Prop}
-    {ansG_out : G_out.Domain → ℕ} {n_out nAns_out : ℕ} {qPredOut : G_out.Domain → Prop}
-    {outIn In aIn : Type} [BitCodec outIn] [BitCodec aIn]
-    {r_A w slotWords : ℕ} {initP0 : (ℕ → ℕ) → (Fin r_A → ℕ) → Prop}
-    (j : Fin 8) (G_geom : BankGeom w slotWords)
-    (sub : AdvSubWhere AE ansG_in n_in qPredIn aIn r_A w slotWords initP0 j.val)
-    (hSubCallers : sub.numCallers + 6 < immCapC)
-    (R : TwoStageRAMTransducer) (hr₀ : R.r ≤ 256)
-    (ws : TwoStageWireSpec G_in (Prim + G_out) (Prim + G_out) T In Unit Unit aIn Bool Bool)
-    (outInLen : ℕ) (toIn : outIn → In) (inMode : StageInMode) (paMode : PassAInMode)
-    (qFuel : ℕ) (Q_init Q_pre Q_res Q_post Q_cd Q_fin : PhaseQSpec)
-    {InvPre : ℕ → RAMSnapshot R.r → Prop} {InvPost : ℕ → RAMSnapshot R.r → Prop}
-    {InvFin : RAMSnapshot R.r → Prop}
-    (S : Step2Spec AE ansG_in n_in nAns_in ansG_out n_out nAns_out qPredOut j G_geom sub R hr₀ ws
-      outInLen toIn inMode paMode qFuel qFuel Q_init Q_pre Q_res Q_post Q_cd Q_fin
-      InvPre InvPost InvFin) :
+theorem StageRelocPolicy.step2AdvSubShared_aInLen :
     (P.step2AdvSubShared j G_geom sub hSubCallers R hr₀ ws outInLen toIn inMode paMode qFuel
       Q_init Q_pre Q_res Q_post Q_cd Q_fin S).aInLen = outInLen := rfl
 
-theorem StageRelocPolicy.step2AdvSubShared_instrBitsBound (P : StageRelocPolicy)
-    {ιP ιA ιG ιW ιOut ιT : Type}
-    {Prim : OracleSpec ιP} {Prim_amb : OracleSpec ιA}
-    {G_in : OracleSpec ιG} {G_out : OracleSpec ιW}
-    {spec_out : OracleSpec ιOut} {T : OracleSpec ιT}
-    [BitCodec Prim.Domain] [BitCodec (Σ q : Prim.Domain, Prim.Range q)]
-    [BitCodec Prim_amb.Domain] [BitCodec (Σ q : Prim_amb.Domain, Prim_amb.Range q)]
-    [BitCodec G_in.Domain] [BitCodec (Σ q : G_in.Domain, G_in.Range q)]
-    [BitCodec G_out.Domain] [BitCodec (Σ q : G_out.Domain, G_out.Range q)]
-    [BitCodec spec_out.Domain] [BitCodec (Σ q : spec_out.Domain, spec_out.Range q)]
-    {bPrim : Prim.Domain → ℕ} {bAmb : Prim_amb.Domain → ℕ}
-    {ansOut : spec_out.Domain → ℕ} {mode : CapMode} {clsP : Fin 4 → spec_out.Domain → Bool}
-    {AE : AmbEnv Prim bPrim Prim_amb bAmb spec_out ansOut mode clsP}
-    {ansG_in : G_in.Domain → ℕ} {n_in nAns_in : ℕ} {qPredIn : G_in.Domain → Prop}
-    {ansG_out : G_out.Domain → ℕ} {n_out nAns_out : ℕ} {qPredOut : G_out.Domain → Prop}
-    {outIn In aIn : Type} [BitCodec outIn] [BitCodec aIn]
-    {r_A w slotWords : ℕ} {initP0 : (ℕ → ℕ) → (Fin r_A → ℕ) → Prop}
-    (j : Fin 8) (G_geom : BankGeom w slotWords)
-    (sub : AdvSubWhere AE ansG_in n_in qPredIn aIn r_A w slotWords initP0 j.val)
-    (hSubCallers : sub.numCallers + 6 < immCapC)
-    (R : TwoStageRAMTransducer) (hr₀ : R.r ≤ 256)
-    (ws : TwoStageWireSpec G_in (Prim + G_out) (Prim + G_out) T In Unit Unit aIn Bool Bool)
-    (outInLen : ℕ) (toIn : outIn → In) (inMode : StageInMode) (paMode : PassAInMode)
-    (qFuel : ℕ) (Q_init Q_pre Q_res Q_post Q_cd Q_fin : PhaseQSpec)
-    {InvPre : ℕ → RAMSnapshot R.r → Prop} {InvPost : ℕ → RAMSnapshot R.r → Prop}
-    {InvFin : RAMSnapshot R.r → Prop}
-    (S : Step2Spec AE ansG_in n_in nAns_in ansG_out n_out nAns_out qPredOut j G_geom sub R hr₀ ws
-      outInLen toIn inMode paMode qFuel qFuel Q_init Q_pre Q_res Q_post Q_cd Q_fin
-      InvPre InvPost InvFin) :
+theorem StageRelocPolicy.step2AdvSubShared_instrBitsBound :
     (P.step2AdvSubShared j G_geom sub hSubCallers R hr₀ ws outInLen toIn inMode paMode qFuel
       Q_init Q_pre Q_res Q_post Q_cd Q_fin S).instrBitsBound =
     sub.instrBitsBound + P.cost2 R +
       500 * stageInCodeLen w inMode + 500 * passAInCodeLen paMode + 200000 := rfl
+
+end Step2Combinators
 
 theorem StageRelocPolicy.subMatchesSkel_step2Shared_congr (P : StageRelocPolicy)
     {ιP ιA₁ ιA₂ ιG ιW ιOut₁ ιOut₂ ιT : Type}
@@ -856,8 +399,7 @@ theorem StageRelocPolicy.subMatchesSkel_step2Shared_congr (P : StageRelocPolicy)
     {ansG_in : G_in.Domain → ℕ} {n_in nAns_in : ℕ} {qPredIn : G_in.Domain → Prop}
     {ansG_out : G_out.Domain → ℕ} {n_out nAns_out : ℕ} {qPredOut : G_out.Domain → Prop}
     {outIn In aIn : Type} [BitCodec outIn] [BitCodec aIn]
-    {r_A w slotWords : ℕ}
-    {initP0₁ initP0₂ : (ℕ → ℕ) → (Fin r_A → ℕ) → Prop}
+    {r_A w slotWords : ℕ} {initP0₁ initP0₂ : (ℕ → ℕ) → (Fin r_A → ℕ) → Prop}
     {j : Fin 8} {G_geom : BankGeom w slotWords}
     {sub₁ : AdvSubWhere AE₁ ansG_in n_in qPredIn aIn r_A w slotWords initP0₁ j.val}
     {sub₂ : AdvSubWhere AE₂ ansG_in n_in qPredIn aIn r_A w slotWords initP0₂ j.val}
@@ -887,7 +429,7 @@ theorem StageRelocPolicy.subMatchesSkel_step2Shared_congr (P : StageRelocPolicy)
         paMode qFuel Q_init Q_pre Q_res Q_post Q_cd Q_fin S₁))
       (P.step2AdvSubShared j G_geom sub₂ hSubCallers₂ R hr₀ ws outInLen toIn₂ inMode
         paMode qFuel Q_init Q_pre Q_res Q_post Q_cd Q_fin S₂) :=
-  subMatchesSkel_advSubWhereWithBits_congr h
+  subMatchesSkel_withBits_congr h
 
 /-- Exact total instruction length of `refuseCorrB0Transducer` (`10 + 389 + 6 = 405`). -/
 theorem refuseCorrB0Transducer_len_eq (M : RefuseParams) :
@@ -918,8 +460,7 @@ theorem refuseCorrB0Transducer_len_eq (M : RefuseParams) :
   red2Bits R ≤ capB ∧ red2Bits R + 10000 * red2Len R ≤ capCoinI
 
 /-- Policy-parametric tiered budget for the 8-hop banked Session chain (`BankedSessionChain` and
-`PrefixChainEnvGuard`), decoupling Adv-stage costs (`P.cost1`/`P.cost2`) from coin-close costs
-(`coin1_M1_I`, `coin1_M2_I`, `coin2_S_I`). -/
+`PrefixChainEnvGuard`), decoupling Adv-stage costs (`P.cost1`/`P.cost2`) from coin-close costs. -/
 structure SessRelocBudget (P : StageRelocPolicy) where
   D_sess : ℕ
   codeSlack : ℕ
@@ -939,8 +480,7 @@ structure SessRelocBudget (P : StageRelocPolicy) where
   coin2_S_I : ℕ
   hRefuseCode : 5 * 1048576 + 10000 ≤ codeSlack
   hRefuseInstr : ∀ R : OracleRAMTransducer,
-    red1Bits R < 1048576 → red1Len R ≤ 405 →
-    P.cost1 R + 127000 ≤ refuseInstr
+    red1Bits R < 1048576 → red1Len R ≤ 405 → P.cost1 R + 127000 ≤ refuseInstr
   hCodeMax : 5 * tierL_B + 120 + 60 + 24 + 10000 ≤ codeSlack
   hCodeImm : 8 * codeSlack + 4 * 2 ^ 192 + 50000 < immCapC
   hCodeImmCoin : 7 * codeSlack + 5 * tierL_B + 4 * 2 ^ 192 + 50000 < immCapC
@@ -968,62 +508,38 @@ structure SessRelocBudget (P : StageRelocPolicy) where
   B.refuseInstr + B.tierM1_I + B.tierXS_I + B.tierL_I
 
 theorem SessRelocBudget.codeLen_le {P : StageRelocPolicy} (B : SessRelocBudget P) {bits : ℕ}
-    (hb : bits ≤ B.tierL_B) :
-    5 * bits + 120 + 60 + 24 + 10000 ≤ B.codeSlack := by
-  have h := B.hCodeMax
-  omega
+    (hb : bits ≤ B.tierL_B) : 5 * bits + 120 + 60 + 24 + 10000 ≤ B.codeSlack := by
+  have := B.hCodeMax; omega
 
 theorem SessRelocBudget.closeAdv_l2_le {P : StageRelocPolicy} (B : SessRelocBudget P) {acc : ℕ}
     (h : acc ≤ B.maxInstr) :
     150000 + acc + 500 * (515 + 2 * 65) + 800 + 2 ^ 21 ≤ B.D_sess := by
-  have hm := B.hCloseAdv
-  unfold SessRelocBudget.maxInstr at h
-  omega
+  have := B.hCloseAdv; unfold SessRelocBudget.maxInstr at h; omega
 
 theorem SessRelocBudget.closeAdv_l3_le {P : StageRelocPolicy} (B : SessRelocBudget P) {acc : ℕ}
     (h : acc ≤ B.maxInstr) :
     160000 + acc + 500 * (515 + 2 * 59) + 800 + 1090000 ≤ B.D_sess := by
-  have hm := B.hCloseAdv
-  unfold SessRelocBudget.maxInstr at h
-  omega
+  have := B.hCloseAdv; unfold SessRelocBudget.maxInstr at h; omega
 
 theorem SessRelocBudget.closeCoin1_l2_le_M1 {P : StageRelocPolicy} (B : SessRelocBudget P)
     {acc cI : ℕ} (hAcc : acc ≤ B.refuseInstr) (hC : cI ≤ B.coin1_M1_I) :
     150000 + acc + cI + 500 * 60 + 500 * (525 + 2 * 65) + 30000 + 2 ^ 21 ≤ B.D_sess := by
-  have hm := B.hCloseCoin1_M1
-  omega
+  have := B.hCloseCoin1_M1; omega
 
 theorem SessRelocBudget.closeCoin1_l2_le_M2 {P : StageRelocPolicy} (B : SessRelocBudget P)
     {acc cI : ℕ} (hAcc : acc = 0) (hC : cI ≤ B.coin1_M2_I) :
     150000 + acc + cI + 500 * 60 + 500 * (525 + 2 * 65) + 30000 + 2 ^ 21 ≤ B.D_sess := by
-  have hm := B.hCloseCoin1_M2
-  omega
-
-theorem SessRelocBudget.closeCoin1_l3_le_M1 {P : StageRelocPolicy} (B : SessRelocBudget P)
-    {acc cI : ℕ} (hAcc : acc ≤ B.refuseInstr) (hC : cI ≤ B.coin1_M1_I) :
-    160000 + acc + cI + 500 * 60 + 500 * (525 + 2 * 59) + 30000 + 1090000 ≤ B.D_sess := by
-  have hm := B.hCloseCoin1_M1
-  omega
-
-theorem SessRelocBudget.closeCoin1_l3_le_M2 {P : StageRelocPolicy} (B : SessRelocBudget P)
-    {acc cI : ℕ} (hAcc : acc = 0) (hC : cI ≤ B.coin1_M2_I) :
-    160000 + acc + cI + 500 * 60 + 500 * (525 + 2 * 59) + 30000 + 1090000 ≤ B.D_sess := by
-  have hm := B.hCloseCoin1_M2
-  omega
+  have := B.hCloseCoin1_M2; omega
 
 theorem SessRelocBudget.closeCoin2_l2_le {P : StageRelocPolicy} (B : SessRelocBudget P)
     {acc cI : ℕ} (hAcc : acc ≤ B.fsDepth4Max + B.tierXS_I) (hC : cI ≤ B.coin2_S_I) :
     150000 + acc + cI + 500 * 60 + 500 * (615 + 2 * 65) + 60000 + 2 ^ 21 ≤ B.D_sess := by
-  have hm := B.hCloseCoin2_S
-  unfold SessRelocBudget.fsDepth4Max at hAcc
-  omega
+  have := B.hCloseCoin2_S; unfold SessRelocBudget.fsDepth4Max at hAcc; omega
 
 theorem SessRelocBudget.closeCoin2_l3_le {P : StageRelocPolicy} (B : SessRelocBudget P)
     {acc cI : ℕ} (hAcc : acc ≤ B.fsDepth4Max + B.tierXS_I) (hC : cI ≤ B.coin2_S_I) :
     160000 + acc + cI + 500 * 60 + 500 * (615 + 2 * 59) + 60000 + 1090000 ≤ B.D_sess := by
-  have hm := B.hCloseCoin2_S
-  unfold SessRelocBudget.fsDepth4Max at hAcc
-  omega
+  have := B.hCloseCoin2_S; unfold SessRelocBudget.fsDepth4Max at hAcc; omega
 
 /-- Lossless embedding of any `SessChainBudget` into `SessRelocBudget .legacy11500`. -/
 @[expose] def SessRelocBudget.ofSessChainBudget (B : SessChainBudget) :
@@ -1046,9 +562,7 @@ theorem SessRelocBudget.closeCoin2_l3_le {P : StageRelocPolicy} (B : SessRelocBu
   coin2_S_I := B.tierS_I
   hRefuseCode := B.hRefuseCode
   hRefuseInstr := fun R hB hL => by
-    have h0 := B.hRefuseInstr
-    dsimp only [StageRelocPolicy.legacy11500]
-    omega
+    have := B.hRefuseInstr; dsimp only [StageRelocPolicy.legacy11500]; omega
   hCodeMax := B.hCodeMax
   hCodeImm := B.hCodeImm
   hCodeImmCoin := B.hCodeImmCoin
@@ -1060,8 +574,7 @@ theorem SessRelocBudget.closeCoin2_l3_le {P : StageRelocPolicy} (B : SessRelocBu
     have h := B.closeCoin1_l2_le (acc := 0) (cI := B.tierM2_I)
       (by have := B.hMono_I; unfold SessChainBudget.maxInstr; omega)
     omega
-  hCloseCoin2_S := B.closeCoin2_l2_le (by
-    unfold SessChainBudget.maxInstr; omega)
+  hCloseCoin2_S := B.closeCoin2_l2_le (by unfold SessChainBudget.maxInstr; omega)
 
 /-- **Policy-parametric 34-reduction static cap bundle (`SessRedsRelocCapsAt`)** matching the exact
 index guards of `SessionRedsPhaseSpecs` and `SessRedsStaticCapsAt`. -/
@@ -1125,93 +638,83 @@ structure SessRedsRelocCapsAt (P : StageRelocPolicy) (B : SessRelocBudget P) (qe
     tL ∈ admissibleLastLeakGuesses 4 (qep + 2) → t ∈ Finset.Ico (healEpoch tL) (qep + 3) →
     j < q → Red1RelocCap P B.tierL_B B.tierL_I (D.B_fs_u stage la j tL par t)
 
-private theorem red1RelocCap_legacy_of_static {capB capL capI : ℕ} {R : OracleRAMTransducer}
-    (hStep : capB + 11500 * capL + 500 * 60 + 500 * 24 + 200000 ≤ capI)
-    (h : Red1StaticCap capB capL R) :
-    Red1RelocCap .legacy11500 capB capI R := by
-  refine ⟨h.1, ?_⟩
-  dsimp only [StageRelocPolicy.legacy11500]
-  have h1 := h.1; have h2 := h.2; omega
-
-private theorem red1CoinCap_of_static {capB capL capI : ℕ} {R : OracleRAMTransducer}
-    (hStep : capB + 11500 * capL + 500 * 60 + 500 * 24 + 200000 ≤ capI)
-    (h : Red1StaticCap capB capL R) :
-    Red1CoinCap capB capI R :=
-  ⟨h.1, SessChainBudget.coinInstr_le hStep h.1 h.2⟩
-
-private theorem red2RelocCap_legacy_of_static {capB capL capI : ℕ} {R : TwoStageRAMTransducer}
-    (hStep : capB + 11500 * capL + 500 * 60 + 500 * 24 + 200000 ≤ capI)
-    (h : Red2StaticCap capB capL R) :
-    Red2RelocCap .legacy11500 capB capI R := by
-  refine ⟨h.1, ?_⟩
-  dsimp only [StageRelocPolicy.legacy11500]
-  have h1 := h.1; have h2 := h.2; omega
-
-private theorem red2CoinCap_of_static {capB capL capI : ℕ} {R : TwoStageRAMTransducer}
-    (hStep : capB + 11500 * capL + 500 * 60 + 500 * 24 + 200000 ≤ capI)
-    (h : Red2StaticCap capB capL R) :
-    Red2CoinCap capB capI R :=
-  ⟨h.1, SessChainBudget.coinInstr_le hStep h.1 h.2⟩
+private theorem mapStaticCaps {B₀ : SessChainBudget} {P : StageRelocPolicy}
+    {B : SessRelocBudget P} {qep q : ℕ} {D : SessionRAMReds}
+    (fXS : ∀ {R}, Red1StaticCap B₀.tierXS_B B₀.tierXS_L R → Red1RelocCap P B.tierXS_B B.tierXS_I R)
+    (fM1 : ∀ {R}, Red1StaticCap B₀.tierM1_B B₀.tierM1_L R → Red1RelocCap P B.tierM1_B B.tierM1_I R)
+    (fM2 : ∀ {R}, Red1StaticCap B₀.tierM2_B B₀.tierM2_L R → Red1RelocCap P B.tierM2_B B.tierM2_I R)
+    (fL : ∀ {R}, Red1StaticCap B₀.tierL_B B₀.tierL_L R → Red1RelocCap P B.tierL_B B.tierL_I R)
+    (fC1M1 : ∀ {R}, Red1StaticCap B₀.tierM1_B B₀.tierM1_L R → Red1CoinCap B.tierM1_B B.coin1_M1_I R)
+    (fC1M2 : ∀ {R}, Red1StaticCap B₀.tierM2_B B₀.tierM2_L R → Red1CoinCap B.tierM2_B B.coin1_M2_I R)
+    (fS2 : ∀ {R}, Red2StaticCap B₀.tierS_B B₀.tierS_L R → Red2RelocCap P B.tierS_B B.tierS_I R)
+    (fC2S : ∀ {R}, Red2StaticCap B₀.tierS_B B₀.tierS_L R → Red2CoinCap B.tierS_B B.coin2_S_I R)
+    (hCaps : SessRedsStaticCapsAt B₀ qep q D) : SessRedsRelocCapsAt P B qep q D where
+  spkLeakRed := fM1 hCaps.spkLeakRed
+  spkLeakRedU := fXS hCaps.spkLeakRedU
+  hop2PrgRedK j hj := fC1M2 (hCaps.hop2PrgRedK j hj)
+  hop2PrfRedK j hj := fM2 (hCaps.hop2PrfRedK j hj)
+  challSim := fXS hCaps.challSim
+  privRedB i hi := fXS (hCaps.privRedB i hi)
+  redCKAAuth tL htL := fM1 (hCaps.redCKAAuth tL htL)
+  redPRNGAuth tL t htL ht := fM1 (hCaps.redPRNGAuth tL t htL ht)
+  redFSAuth s la j tL t htL ht hj := fM1 (hCaps.redFSAuth s la j tL t htL ht hj)
+  redCKAPriv tL i hi htL := fM1 (hCaps.redCKAPriv tL i hi htL)
+  redCKAPrivU tL i hi htL := fM1 (hCaps.redCKAPrivU tL i hi htL)
+  redPRNGPriv tL i hi htL := fM1 (hCaps.redPRNGPriv tL i hi htL)
+  redFSPriv i hi := fM1 (hCaps.redFSPriv i hi)
+  redFSPrivCoin i hi := fM1 (hCaps.redFSPrivCoin i hi)
+  pubRed := fXS hCaps.pubRed
+  prgRedZero m hm := fC2S (hCaps.prgRedZero m hm)
+  multiRed la := fS2 (hCaps.multiRed la)
+  slotSaltRed m hm := fXS (hCaps.slotSaltRed m hm)
+  lSaltRed := fXS hCaps.lSaltRed
+  slotWireRed m hm := fXS (hCaps.slotWireRed m hm)
+  lWireRed := fXS hCaps.lWireRed
+  prgRedAuth m hm := fC2S (hCaps.prgRedAuth m hm)
+  multiRedAuth la := fS2 (hCaps.multiRedAuth la)
+  simFig8 := fM1 hCaps.simFig8
+  simDeliverForge := fM1 hCaps.simDeliverForge
+  epoch0Red := fC1M1 hCaps.epoch0Red
+  uniformStartRed := fC1M1 hCaps.uniformStartRed
+  challSimDF := fXS hCaps.challSimDF
+  B_cka tL t ht hAdm := fM1 (hCaps.B_cka tL t ht hAdm)
+  B_prng tL t ht hAdm := fM1 (hCaps.B_prng tL t ht hAdm)
+  B_fs s la j tL t hj ht hAdm := fM2 (hCaps.B_fs s la j tL t hj ht hAdm)
+  B_cka_u tL par htL := fM1 (hCaps.B_cka_u tL par htL)
+  B_prng_u tL par t htL ht := fM1 (hCaps.B_prng_u tL par t htL ht)
+  B_fs_u s la j tL par t htL ht hj := fL (hCaps.B_fs_u s la j tL par t htL ht hj)
 
 /-- Lift any `SessRedsStaticCapsAt B qep q D` directly to
 `SessRedsRelocCapsAt .legacy11500 (SessRelocBudget.ofSessChainBudget B) qep q D`. -/
 theorem SessRedsRelocCapsAt.ofStaticCaps {B : SessChainBudget} {qep q : ℕ} {D : SessionRAMReds}
     (hCaps : SessRedsStaticCapsAt B qep q D) :
-    SessRedsRelocCapsAt .legacy11500 (SessRelocBudget.ofSessChainBudget B) qep q D where
-  spkLeakRed := red1RelocCap_legacy_of_static B.hM1_step hCaps.spkLeakRed
-  spkLeakRedU := red1RelocCap_legacy_of_static B.hXS_step hCaps.spkLeakRedU
-  hop2PrgRedK j hj := red1CoinCap_of_static B.hM2_step (hCaps.hop2PrgRedK j hj)
-  hop2PrfRedK j hj := red1RelocCap_legacy_of_static B.hM2_step (hCaps.hop2PrfRedK j hj)
-  challSim := red1RelocCap_legacy_of_static B.hXS_step hCaps.challSim
-  privRedB i hi := red1RelocCap_legacy_of_static B.hXS_step (hCaps.privRedB i hi)
-  redCKAAuth tL htL := red1RelocCap_legacy_of_static B.hM1_step (hCaps.redCKAAuth tL htL)
-  redPRNGAuth tL t htL ht := red1RelocCap_legacy_of_static B.hM1_step (hCaps.redPRNGAuth tL t htL ht)
-  redFSAuth s la j tL t htL ht hj :=
-    red1RelocCap_legacy_of_static B.hM1_step (hCaps.redFSAuth s la j tL t htL ht hj)
-  redCKAPriv tL i hi htL := red1RelocCap_legacy_of_static B.hM1_step (hCaps.redCKAPriv tL i hi htL)
-  redCKAPrivU tL i hi htL := red1RelocCap_legacy_of_static B.hM1_step (hCaps.redCKAPrivU tL i hi htL)
-  redPRNGPriv tL i hi htL := red1RelocCap_legacy_of_static B.hM1_step (hCaps.redPRNGPriv tL i hi htL)
-  redFSPriv i hi := red1RelocCap_legacy_of_static B.hM1_step (hCaps.redFSPriv i hi)
-  redFSPrivCoin i hi := red1RelocCap_legacy_of_static B.hM1_step (hCaps.redFSPrivCoin i hi)
-  pubRed := red1RelocCap_legacy_of_static B.hXS_step hCaps.pubRed
-  prgRedZero m hm := red2CoinCap_of_static B.hS_step (hCaps.prgRedZero m hm)
-  multiRed la := red2RelocCap_legacy_of_static B.hS_step (hCaps.multiRed la)
-  slotSaltRed m hm := red1RelocCap_legacy_of_static B.hXS_step (hCaps.slotSaltRed m hm)
-  lSaltRed := red1RelocCap_legacy_of_static B.hXS_step hCaps.lSaltRed
-  slotWireRed m hm := red1RelocCap_legacy_of_static B.hXS_step (hCaps.slotWireRed m hm)
-  lWireRed := red1RelocCap_legacy_of_static B.hXS_step hCaps.lWireRed
-  prgRedAuth m hm := red2CoinCap_of_static B.hS_step (hCaps.prgRedAuth m hm)
-  multiRedAuth la := red2RelocCap_legacy_of_static B.hS_step (hCaps.multiRedAuth la)
-  simFig8 := red1RelocCap_legacy_of_static B.hM1_step hCaps.simFig8
-  simDeliverForge := red1RelocCap_legacy_of_static B.hM1_step hCaps.simDeliverForge
-  epoch0Red := red1CoinCap_of_static B.hM1_step hCaps.epoch0Red
-  uniformStartRed := red1CoinCap_of_static B.hM1_step hCaps.uniformStartRed
-  challSimDF := red1RelocCap_legacy_of_static B.hXS_step hCaps.challSimDF
-  B_cka tL t ht hAdm := red1RelocCap_legacy_of_static B.hM1_step (hCaps.B_cka tL t ht hAdm)
-  B_prng tL t ht hAdm := red1RelocCap_legacy_of_static B.hM1_step (hCaps.B_prng tL t ht hAdm)
-  B_fs s la j tL t hj ht hAdm :=
-    red1RelocCap_legacy_of_static B.hM2_step (hCaps.B_fs s la j tL t hj ht hAdm)
-  B_cka_u tL par htL := red1RelocCap_legacy_of_static B.hM1_step (hCaps.B_cka_u tL par htL)
-  B_prng_u tL par t htL ht :=
-    red1RelocCap_legacy_of_static B.hM1_step (hCaps.B_prng_u tL par t htL ht)
-  B_fs_u s la j tL par t htL ht hj :=
-    red1RelocCap_legacy_of_static B.hL_step (hCaps.B_fs_u s la j tL par t htL ht hj)
+    SessRedsRelocCapsAt .legacy11500 (SessRelocBudget.ofSessChainBudget B) qep q D :=
+  have mk1 : ∀ {b l i : ℕ} {R : OracleRAMTransducer},
+      b + 11500 * l + 500 * 60 + 500 * 24 + 200000 ≤ i →
+      Red1StaticCap b l R → Red1RelocCap .legacy11500 b i R := fun hs h =>
+    ⟨h.1, by dsimp only [StageRelocPolicy.legacy11500]; have := h.1; have := h.2; omega⟩
+  have mk2 : ∀ {b l i : ℕ} {R : TwoStageRAMTransducer},
+      b + 11500 * l + 500 * 60 + 500 * 24 + 200000 ≤ i →
+      Red2StaticCap b l R → Red2RelocCap .legacy11500 b i R := fun hs h =>
+    ⟨h.1, by dsimp only [StageRelocPolicy.legacy11500]; have := h.1; have := h.2; omega⟩
+  mapStaticCaps (mk1 B.hXS_step) (mk1 B.hM1_step) (mk1 B.hM2_step) (mk1 B.hL_step)
+    (fun h => ⟨h.1, SessChainBudget.coinInstr_le B.hM1_step h.1 h.2⟩)
+    (fun h => ⟨h.1, SessChainBudget.coinInstr_le B.hM2_step h.1 h.2⟩)
+    (mk2 B.hS_step) (fun h => ⟨h.1, SessChainBudget.coinInstr_le B.hS_step h.1 h.2⟩) hCaps
 
-/-- Extract the uniform `SessChainBudget.legacy60` static caps directly from any
-`SessionRedsPhaseSpecs` bundle (zero extra hypotheses for backwards compatibility). -/
-theorem sessRedsStaticCapsAt_legacy60_of_phaseSpecs {ℓ : ℕ} {Pt : Type}
+/-- Lift `SessionRedsPhaseSpecs` directly to `SessRedsRelocCapsAt` at `.legacy60`. -/
+theorem SessRedsRelocCapsAt.ofPhaseSpecs {ℓ : ℕ} {Pt : Type}
     [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
     {w n_red qep q nAns_sess : ℕ}
     {primImpl : QueryImpl (SessionPrim.sessPrimSpec ℓ Pt) ProbComp}
     {D : SessionRAMReds} {bPrim : (SessionPrim.sessPrimSpec ℓ Pt).Domain → ℕ}
     (hSpecs : SessionRedsPhaseSpecs ℓ Pt w n_red qep q primImpl D nAns_sess bPrim) :
-    SessRedsStaticCapsAt .legacy60 qep q D := by
+    SessRedsRelocCapsAt .legacy11500 (SessRelocBudget.ofSessChainBudget .legacy60) qep q D := by
   have mk1 : ∀ {R : OracleRAMTransducer},
       ramProgramBits R.initP + ramProgramBits R.handleP + ramProgramBits R.finishP ≤ sessProgBitsCap →
       R.initP.length + R.handleP.length + R.finishP.length ≤ sessProgLenCap →
       Red1StaticCap (2 ^ 55) (2 ^ 42) R := fun hb hl =>
-    ⟨le_trans hb (by unfold sessProgBitsCap; decide),
-     le_trans hl (by unfold sessProgLenCap; decide)⟩
+    ⟨le_trans hb (by unfold sessProgBitsCap; decide), le_trans hl (by unfold sessProgLenCap; decide)⟩
   have mk2 : ∀ {R : TwoStageRAMTransducer},
       ramProgramBits R.initP + ramProgramBits R.handlePreP + ramProgramBits R.resumeP +
         ramProgramBits R.handlePostP + ramProgramBits R.chDoneP + ramProgramBits R.finishP ≤
@@ -1219,9 +722,8 @@ theorem sessRedsStaticCapsAt_legacy60_of_phaseSpecs {ℓ : ℕ} {Pt : Type}
       R.initP.length + R.handlePreP.length + R.resumeP.length +
         R.handlePostP.length + R.chDoneP.length + R.finishP.length ≤ sessProgLenCap →
       Red2StaticCap (2 ^ 55) (2 ^ 42) R := fun hb hl =>
-    ⟨le_trans hb (by unfold sessProgBitsCap; decide),
-     le_trans hl (by unfold sessProgLenCap; decide)⟩
-  exact
+    ⟨le_trans hb (by unfold sessProgBitsCap; decide), le_trans hl (by unfold sessProgLenCap; decide)⟩
+  exact SessRedsRelocCapsAt.ofStaticCaps
     { spkLeakRed := mk1 hSpecs.spkLeakRed.hProgBits hSpecs.spkLeakRed.hProgLen
       spkLeakRedU := mk1 hSpecs.spkLeakRedU.hProgBits hSpecs.spkLeakRedU.hProgLen
       hop2PrgRedK := fun j hj =>
@@ -1282,275 +784,20 @@ theorem sessRedsStaticCapsAt_legacy60_of_phaseSpecs {ℓ : ℕ} {Pt : Type}
         mk1 (hSpecs.B_fs_u s la j tL par t htL ht hj).hProgBits
           (hSpecs.B_fs_u s la j tL par t htL ht hj).hProgLen }
 
-/-- Lift `SessionRedsPhaseSpecs` directly to `SessRedsRelocCapsAt` at `.legacy60`. -/
-theorem SessRedsRelocCapsAt.ofPhaseSpecs {ℓ : ℕ} {Pt : Type}
-    [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    {w n_red qep q nAns_sess : ℕ}
-    {primImpl : QueryImpl (SessionPrim.sessPrimSpec ℓ Pt) ProbComp}
-    {D : SessionRAMReds} {bPrim : (SessionPrim.sessPrimSpec ℓ Pt).Domain → ℕ}
-    (hSpecs : SessionRedsPhaseSpecs ℓ Pt w n_red qep q primImpl D nAns_sess bPrim) :
-    SessRedsRelocCapsAt .legacy11500 (SessRelocBudget.ofSessChainBudget .legacy60) qep q D :=
-  SessRedsRelocCapsAt.ofStaticCaps (sessRedsStaticCapsAt_legacy60_of_phaseSpecs hSpecs)
+/-! ## §3. `RelocTight` `2 ^ 33` (`1` GiB) Budget Instantiation -/
 
-/-! ## §3. Slope-Parametric Budgets (`SessSlopeBudget`) & `RelocTight`-Ready Instantiations -/
-
-/-- Slope-parametric generalization of `SessChainBudget`: replaces the hardcoded `11500` slope in
-`hRefuseInstr` / `h*_step` with an arbitrary `slopeStep : ℕ` (e.g., `5372` for site-free
-`RelocTight` or `~450` for site-aware `RelocTight`), while keeping separate `10000 * len` coin-close
-bounds `coin1_M1_I`, `coin1_M2_I`, `coin2_S_I` for `BankedChainLinkers.closeCoin{1,2}`. -/
-structure SessSlopeBudget (slopeStep : ℕ) where
-  D_sess : ℕ
-  codeSlack : ℕ
-  refuseInstr : ℕ
-  tierXS_B : ℕ
-  tierXS_L : ℕ
-  tierXS_I : ℕ
-  tierS_B : ℕ
-  tierS_L : ℕ
-  tierS_I : ℕ
-  tierM1_B : ℕ
-  tierM1_L : ℕ
-  tierM1_I : ℕ
-  tierM2_B : ℕ
-  tierM2_L : ℕ
-  tierM2_I : ℕ
-  tierL_B : ℕ
-  tierL_L : ℕ
-  tierL_I : ℕ
-  coin1_M1_I : ℕ
-  coin1_M2_I : ℕ
-  coin2_S_I : ℕ
-  hRefuseCode : 5 * 1048576 + 10000 ≤ codeSlack
-  hRefuseInstr : 1048576 + slopeStep * 405 + 127000 ≤ refuseInstr
-  hXS_step : tierXS_B + slopeStep * tierXS_L + 500 * 60 + 500 * 24 + 200000 ≤ tierXS_I
-  hS_step : tierS_B + slopeStep * tierS_L + 500 * 60 + 500 * 24 + 200000 ≤ tierS_I
-  hM1_step : tierM1_B + slopeStep * tierM1_L + 500 * 60 + 500 * 24 + 200000 ≤ tierM1_I
-  hM2_step : tierM2_B + slopeStep * tierM2_L + 500 * 60 + 500 * 24 + 200000 ≤ tierM2_I
-  hL_step : tierL_B + slopeStep * tierL_L + 500 * 60 + 500 * 24 + 200000 ≤ tierL_I
-  hCoin1_M1 : tierM1_B + 10000 * tierM1_L ≤ coin1_M1_I
-  hCoin1_M2 : tierM2_B + 10000 * tierM2_L ≤ coin1_M2_I
-  hCoin2_S : tierS_B + 10000 * tierS_L ≤ coin2_S_I
-  hCodeMax : 5 * tierL_B + 120 + 60 + 24 + 10000 ≤ codeSlack
-  hCodeImm : 8 * codeSlack + 4 * 2 ^ 192 + 50000 < immCapC
-  hCodeImmCoin : 7 * codeSlack + 5 * tierL_B + 4 * 2 ^ 192 + 50000 < immCapC
-  hMono_B : tierXS_B ≤ tierS_B ∧ tierS_B ≤ tierM1_B ∧ tierM1_B ≤ tierM2_B ∧ tierM2_B ≤ tierL_B
-  hMono_I : tierXS_I ≤ tierS_I ∧ tierS_I ≤ tierM1_I ∧ tierM1_I ≤ tierM2_I ∧ tierM2_I ≤ tierL_I
-  hCloseAdv :
-    150000 +
-      (refuseInstr + tierM1_I + tierXS_I + tierL_I + tierXS_I + tierS_I + tierXS_I + tierXS_I) +
-      500 * (515 + 2 * 65) + 800 + 2 ^ 21 ≤ D_sess
-  hCloseCoin1_M1 :
-    150000 + refuseInstr + coin1_M1_I + 500 * 60 + 500 * (525 + 2 * 65) + 30000 + 2 ^ 21 ≤ D_sess
-  hCloseCoin1_M2 :
-    150000 + coin1_M2_I + 500 * 60 + 500 * (525 + 2 * 65) + 30000 + 2 ^ 21 ≤ D_sess
-  hCloseCoin2_S :
-    150000 + (refuseInstr + tierM1_I + tierXS_I + tierL_I + tierXS_I) + coin2_S_I +
-      500 * 60 + 500 * (615 + 2 * 65) + 60000 + 2 ^ 21 ≤ D_sess
-
-/-- Convert a `SessSlopeBudget slopeStep` into a `SessRelocBudget P` for any `StageRelocPolicy P`
-satisfying linear slope bounds `P.cost1 R ≤ red1Bits R + slopeStep * red1Len R` and
-`P.cost2 R ≤ red2Bits R + slopeStep * red2Len R`. -/
-@[expose] def SessSlopeBudget.toRelocBudget {slopeStep : ℕ} (S : SessSlopeBudget slopeStep)
-    (P : StageRelocPolicy)
-    (hSlope1 : ∀ R : OracleRAMTransducer, P.cost1 R ≤ red1Bits R + slopeStep * red1Len R) :
-    SessRelocBudget P where
-  D_sess := S.D_sess
-  codeSlack := S.codeSlack
-  refuseInstr := S.refuseInstr
-  tierXS_B := S.tierXS_B
-  tierXS_I := S.tierXS_I
-  tierS_B := S.tierS_B
-  tierS_I := S.tierS_I
-  tierM1_B := S.tierM1_B
-  tierM1_I := S.tierM1_I
-  tierM2_B := S.tierM2_B
-  tierM2_I := S.tierM2_I
-  tierL_B := S.tierL_B
-  tierL_I := S.tierL_I
-  coin1_M1_I := S.coin1_M1_I
-  coin1_M2_I := S.coin1_M2_I
-  coin2_S_I := S.coin2_S_I
-  hRefuseCode := S.hRefuseCode
-  hRefuseInstr := fun R hB hL => by
-    have h1 := hSlope1 R
-    have h2 : slopeStep * red1Len R ≤ slopeStep * 405 := Nat.mul_le_mul_left slopeStep hL
-    have h3 := S.hRefuseInstr
-    omega
-  hCodeMax := S.hCodeMax
-  hCodeImm := S.hCodeImm
-  hCodeImmCoin := S.hCodeImmCoin
-  hMono_B := S.hMono_B
-  hMono_I := S.hMono_I
-  hCloseAdv := S.hCloseAdv
-  hCloseCoin1_M1 := S.hCloseCoin1_M1
-  hCloseCoin1_M2 := S.hCloseCoin1_M2
-  hCloseCoin2_S := S.hCloseCoin2_S
-
-/-- Lift a `SessRedsStaticCapsAt B` bundle to `SessRedsRelocCapsAt P (S.toRelocBudget P hSlope1)`
-whenever each `(tier*_B, tier*_L)` of `B` is dominated by `S` (e.g., identical `(B, L)` caps at a
-tighter relocation slope `slopeStep < 11500`!). -/
-theorem SessSlopeBudget.liftStaticCaps {slopeStep : ℕ} (S : SessSlopeBudget slopeStep)
-    (P : StageRelocPolicy)
-    (hSlope1 : ∀ R : OracleRAMTransducer, P.cost1 R ≤ red1Bits R + slopeStep * red1Len R)
-    (hSlope2 : ∀ R : TwoStageRAMTransducer, P.cost2 R ≤ red2Bits R + slopeStep * red2Len R)
-    {B : SessChainBudget} {qep q : ℕ} {D : SessionRAMReds}
-    (hXS : B.tierXS_B ≤ S.tierXS_B ∧ B.tierXS_L ≤ S.tierXS_L)
-    (hS : B.tierS_B ≤ S.tierS_B ∧ B.tierS_L ≤ S.tierS_L)
-    (hM1 : B.tierM1_B ≤ S.tierM1_B ∧ B.tierM1_L ≤ S.tierM1_L)
-    (hM2 : B.tierM2_B ≤ S.tierM2_B ∧ B.tierM2_L ≤ S.tierM2_L)
-    (hL : B.tierL_B ≤ S.tierL_B ∧ B.tierL_L ≤ S.tierL_L)
-    (hCaps : SessRedsStaticCapsAt B qep q D) :
-    SessRedsRelocCapsAt P (S.toRelocBudget P hSlope1) qep q D := by
-  have mk1 : ∀ {b₀ l₀ b l capI : ℕ} {R : OracleRAMTransducer},
-      b₀ ≤ b → l₀ ≤ l →
-      b + slopeStep * l + 500 * 60 + 500 * 24 + 200000 ≤ capI →
-      Red1StaticCap b₀ l₀ R → Red1RelocCap P b capI R := fun {_ _ b l _} {R} hb hl hStep hR => by
-    have hs := hSlope1 R
-    have hm : slopeStep * red1Len R ≤ slopeStep * l := Nat.mul_le_mul_left slopeStep (hR.2.trans hl)
-    have hrb : red1Bits R ≤ b := hR.1.trans hb
-    exact ⟨hrb, by omega⟩
-  have mk1C : ∀ {b₀ l₀ b l capI : ℕ} {R : OracleRAMTransducer},
-      b₀ ≤ b → l₀ ≤ l → b + 10000 * l ≤ capI →
-      Red1StaticCap b₀ l₀ R → Red1CoinCap b capI R := fun {_ _ b l _} {R} hb hl hC hR => by
-    have hrb : red1Bits R ≤ b := hR.1.trans hb
-    have hrl : red1Len R ≤ l := hR.2.trans hl
-    exact ⟨hrb, by omega⟩
-  have mk2 : ∀ {b₀ l₀ b l capI : ℕ} {R : TwoStageRAMTransducer},
-      b₀ ≤ b → l₀ ≤ l →
-      b + slopeStep * l + 500 * 60 + 500 * 24 + 200000 ≤ capI →
-      Red2StaticCap b₀ l₀ R → Red2RelocCap P b capI R := fun {_ _ b l _} {R} hb hl hStep hR => by
-    have hs := hSlope2 R
-    have hm : slopeStep * red2Len R ≤ slopeStep * l := Nat.mul_le_mul_left slopeStep (hR.2.trans hl)
-    have hrb : red2Bits R ≤ b := hR.1.trans hb
-    exact ⟨hrb, by omega⟩
-  have mk2C : ∀ {b₀ l₀ b l capI : ℕ} {R : TwoStageRAMTransducer},
-      b₀ ≤ b → l₀ ≤ l → b + 10000 * l ≤ capI →
-      Red2StaticCap b₀ l₀ R → Red2CoinCap b capI R := fun {_ _ b l _} {R} hb hl hC hR => by
-    have hrb : red2Bits R ≤ b := hR.1.trans hb
-    have hrl : red2Len R ≤ l := hR.2.trans hl
-    exact ⟨hrb, by omega⟩
-  exact
-    { spkLeakRed := mk1 hM1.1 hM1.2 S.hM1_step hCaps.spkLeakRed
-      spkLeakRedU := mk1 hXS.1 hXS.2 S.hXS_step hCaps.spkLeakRedU
-      hop2PrgRedK := fun j hj => mk1C hM2.1 hM2.2 S.hCoin1_M2 (hCaps.hop2PrgRedK j hj)
-      hop2PrfRedK := fun j hj => mk1 hM2.1 hM2.2 S.hM2_step (hCaps.hop2PrfRedK j hj)
-      challSim := mk1 hXS.1 hXS.2 S.hXS_step hCaps.challSim
-      privRedB := fun i hi => mk1 hXS.1 hXS.2 S.hXS_step (hCaps.privRedB i hi)
-      redCKAAuth := fun tL htL => mk1 hM1.1 hM1.2 S.hM1_step (hCaps.redCKAAuth tL htL)
-      redPRNGAuth := fun tL t htL ht => mk1 hM1.1 hM1.2 S.hM1_step (hCaps.redPRNGAuth tL t htL ht)
-      redFSAuth := fun s la j tL t htL ht hj =>
-        mk1 hM1.1 hM1.2 S.hM1_step (hCaps.redFSAuth s la j tL t htL ht hj)
-      redCKAPriv := fun tL i hi htL => mk1 hM1.1 hM1.2 S.hM1_step (hCaps.redCKAPriv tL i hi htL)
-      redCKAPrivU := fun tL i hi htL => mk1 hM1.1 hM1.2 S.hM1_step (hCaps.redCKAPrivU tL i hi htL)
-      redPRNGPriv := fun tL i hi htL => mk1 hM1.1 hM1.2 S.hM1_step (hCaps.redPRNGPriv tL i hi htL)
-      redFSPriv := fun i hi => mk1 hM1.1 hM1.2 S.hM1_step (hCaps.redFSPriv i hi)
-      redFSPrivCoin := fun i hi => mk1 hM1.1 hM1.2 S.hM1_step (hCaps.redFSPrivCoin i hi)
-      pubRed := mk1 hXS.1 hXS.2 S.hXS_step hCaps.pubRed
-      prgRedZero := fun m hm => mk2C hS.1 hS.2 S.hCoin2_S (hCaps.prgRedZero m hm)
-      multiRed := fun la => mk2 hS.1 hS.2 S.hS_step (hCaps.multiRed la)
-      slotSaltRed := fun m hm => mk1 hXS.1 hXS.2 S.hXS_step (hCaps.slotSaltRed m hm)
-      lSaltRed := mk1 hXS.1 hXS.2 S.hXS_step hCaps.lSaltRed
-      slotWireRed := fun m hm => mk1 hXS.1 hXS.2 S.hXS_step (hCaps.slotWireRed m hm)
-      lWireRed := mk1 hXS.1 hXS.2 S.hXS_step hCaps.lWireRed
-      prgRedAuth := fun m hm => mk2C hS.1 hS.2 S.hCoin2_S (hCaps.prgRedAuth m hm)
-      multiRedAuth := fun la => mk2 hS.1 hS.2 S.hS_step (hCaps.multiRedAuth la)
-      simFig8 := mk1 hM1.1 hM1.2 S.hM1_step hCaps.simFig8
-      simDeliverForge := mk1 hM1.1 hM1.2 S.hM1_step hCaps.simDeliverForge
-      epoch0Red := mk1C hM1.1 hM1.2 S.hCoin1_M1 hCaps.epoch0Red
-      uniformStartRed := mk1C hM1.1 hM1.2 S.hCoin1_M1 hCaps.uniformStartRed
-      challSimDF := mk1 hXS.1 hXS.2 S.hXS_step hCaps.challSimDF
-      B_cka := fun tL t ht hAdm => mk1 hM1.1 hM1.2 S.hM1_step (hCaps.B_cka tL t ht hAdm)
-      B_prng := fun tL t ht hAdm => mk1 hM1.1 hM1.2 S.hM1_step (hCaps.B_prng tL t ht hAdm)
-      B_fs := fun s la j tL t hj ht hAdm =>
-        mk1 hM2.1 hM2.2 S.hM2_step (hCaps.B_fs s la j tL t hj ht hAdm)
-      B_cka_u := fun tL par htL => mk1 hM1.1 hM1.2 S.hM1_step (hCaps.B_cka_u tL par htL)
-      B_prng_u := fun tL par t htL ht =>
-        mk1 hM1.1 hM1.2 S.hM1_step (hCaps.B_prng_u tL par t htL ht)
-      B_fs_u := fun s la j tL par t htL ht hj =>
-        mk1 hL.1 hL.2 S.hL_step (hCaps.B_fs_u s la j tL par t htL ht hj) }
-
-/-- **Immediate `D_sess = 2 ^ 35` (`34.36` GiB → `4` GiB) budget on the EXACT same `(B, L)` tier
-caps as `SessChainBudget.tight36`** once `RelocTight`'s site-free slope `5372 * len` is plugged in
-(ZERO new per-reduction proofs required!). -/
-@[expose] def SessSlopeBudget.tight35_5372 : SessSlopeBudget 5372 where
-  D_sess := 2 ^ 35
-  codeSlack := 2 ^ 58
-  refuseInstr := 3500000
-  tierXS_B := 100000000
-  tierXS_L := 140000
-  tierXS_I := 860000000
-  tierS_B := 180000000
-  tierS_L := 300000
-  tierS_I := 1800000000
-  tierM1_B := 900000000
-  tierM1_L := 1560000
-  tierM1_I := 9300000000
-  tierM2_B := 1400000000
-  tierM2_L := 2600000
-  tierM2_I := 15400000000
-  tierL_B := 1700000000
-  tierL_L := 3250000
-  tierL_I := 19200000000
-  coin1_M1_I := 16500000000
-  coin1_M2_I := 27400000000
-  coin2_S_I := 3180000000
-  hRefuseCode := by norm_num
-  hRefuseInstr := by norm_num
-  hXS_step := by norm_num
-  hS_step := by norm_num
-  hM1_step := by norm_num
-  hM2_step := by norm_num
-  hL_step := by norm_num
-  hCoin1_M1 := by norm_num
-  hCoin1_M2 := by norm_num
-  hCoin2_S := by norm_num
-  hCodeMax := by norm_num
-  hCodeImm := by norm_num [immCapC]
-  hCodeImmCoin := by norm_num [immCapC]
-  hMono_B := by norm_num
-  hMono_I := by norm_num
-  hCloseAdv := by norm_num
-  hCloseCoin1_M1 := by norm_num
-  hCloseCoin1_M2 := by norm_num
-  hCloseCoin2_S := by norm_num
-
-/-- **1-line `tight36 → 2 ^ 35` lift** for any `StageRelocPolicy` with slope `≤ 5372`
-(e.g. `RelocTight.step{1,2}MkCode*_instrBits_tight`): reuses `SessRedsStaticCapsAt .tight36`
-verbatim with zero additional per-reduction proofs! -/
-theorem SessSlopeBudget.liftTight36_to_tight35 (P : StageRelocPolicy)
-    (hSlope1 : ∀ R : OracleRAMTransducer, P.cost1 R ≤ red1Bits R + 5372 * red1Len R)
-    (hSlope2 : ∀ R : TwoStageRAMTransducer, P.cost2 R ≤ red2Bits R + 5372 * red2Len R)
-    {qep q : ℕ} {D : SessionRAMReds}
-    (hCaps : SessRedsStaticCapsAt .tight36 qep q D) :
-    SessRedsRelocCapsAt P (SessSlopeBudget.tight35_5372.toRelocBudget P hSlope1) qep q D :=
-  SessSlopeBudget.tight35_5372.liftStaticCaps P hSlope1 hSlope2
-    ⟨le_rfl, le_rfl⟩ ⟨le_rfl, le_rfl⟩ ⟨le_rfl, le_rfl⟩ ⟨le_rfl, le_rfl⟩ ⟨le_rfl, le_rfl⟩ hCaps
-
-/-- **Target `D_sess = 2 ^ 33` (`1` GiB) feasibility budget** under site-aware `RelocTight`
-(`cost ≤ bits + 450 * len` on `step1`/`step2`), assuming coin-close caps (`coin1_M1_I`, `coin1_M2_I`,
-`coin2_S_I`) fit under `8.5` Gbits (e.g., `hop2PrgRedK` / `epoch0Red` / `uniformStartRed` at
-`≤ 800k` instrs or with a tight coin closer): the entire 8-hop Adv path fits in `< 2 ^ 32.2`
-(`~5.2` Gbits < `2 ^ 33 = 8.59` Gbits)! -/
+/-- **Target `D_sess = 2 ^ 33` (`1` GiB) feasibility budget** under site-aware `RelocTight`. -/
 @[expose] def SessRelocBudget.mkTight33 (P : StageRelocPolicy)
     (hRefuse : ∀ R : OracleRAMTransducer,
       red1Bits R < 1048576 → red1Len R ≤ 405 → P.cost1 R + 127000 ≤ 3500000) :
     SessRelocBudget P where
-  D_sess := 2 ^ 33
-  codeSlack := 2 ^ 58
-  refuseInstr := 3500000
-  tierXS_B := 100000000
-  tierXS_I := 170000000
-  tierS_B := 180000000
-  tierS_I := 320000000
-  tierM1_B := 900000000
-  tierM1_I := 1620000000
-  tierM2_B := 1400000000
-  tierM2_I := 2600000000
-  tierL_B := 1700000000
-  tierL_I := 3200000000
-  coin1_M1_I := 8500000000
-  coin1_M2_I := 8500000000
-  coin2_S_I := 3200000000
+  D_sess := 2 ^ 33; codeSlack := 2 ^ 58; refuseInstr := 3500000
+  tierXS_B := 100000000; tierXS_I := 170000000
+  tierS_B := 180000000; tierS_I := 320000000
+  tierM1_B := 900000000; tierM1_I := 1620000000
+  tierM2_B := 1400000000; tierM2_I := 2600000000
+  tierL_B := 1700000000; tierL_I := 3200000000
+  coin1_M1_I := 8500000000; coin1_M2_I := 8500000000; coin2_S_I := 3200000000
   hRefuseCode := by norm_num
   hRefuseInstr := hRefuse
   hCodeMax := by norm_num

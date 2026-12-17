@@ -21,7 +21,7 @@
 #     outer `crates/con-ron/src/driver.rs`, `0` diff and `0` untracked files in
 #     `crates/con-ron-core`). The toolchain's bundled `con-ron` hardcodes a `1 GiB` worker stack
 #     that overflows on deep ARM64 separation-logic term DAGs;
-#   - `COMPARATOR_OLEAN_EXPORT`: parallel Rust `sdiehl/olean-export` (`v0.6.0`, `unsafe_code =
+#   - `COMPARATOR_OLEAN_EXPORT`: parallel Rust `sdiehl/olean-export` (`v0.9.1`, `unsafe_code =
 #     "deny"`, plus 1-line `comparator/patches/olean-export-mdata.patch` emitting `"data":{}` on
 #     `mdata` records as required by `LeanExport.Parse`);
 #   - `COMPARATOR_NANO_LEAN`: `sdiehl/nano-lean` (`nl-fast` `v0.4.1`, `unsafe_code = "deny"`, used
@@ -36,11 +36,11 @@
 # Usage: comparator/install-tools.sh [--no-nl-fast] [OUT_DIR]
 set -euo pipefail
 
-COMPARATOR_TOOLCHAIN='leanprover/lean4:v4.35.0'
+COMPARATOR_TOOLCHAIN='leanprover/lean4:v4.36.0'
 # leanprover/con-ron (unmodified Aeneas-verified `crates/con-ron-core`, 2^62 loop fuel).
 CON_RON_REV='de06320fcdce1ee999bb7a751725e5840d54c3fe'
-# sdiehl/olean-export, tag v0.6.0.
-OLEAN_EXPORT_REV='eaaf5f36938ab29feae336fe4e5a6ebe5a27ccfc'
+# sdiehl/olean-export, tag v0.9.1 (supports Lean 4.26..=4.36).
+OLEAN_EXPORT_REV='053e3d6adba388f9601b9f07a939307a528b0a17'
 # sdiehl/nano-lean, tag v0.4.1.
 NANO_LEAN_REV='f77c168c02c57becb204242bf6e977d4d33425db'
 
@@ -220,7 +220,7 @@ if [[ -n "$(git -C "$out/con-ron-src" status --porcelain -- crates/con-ron-core)
   exit 1
 fi
 
-# 2. `olean-export` v0.6.0 (`unsafe_code = "deny"`) + 1-line `mdata` `"data":{}` JSON format fix.
+# 2. `olean-export` v0.9.1 (`unsafe_code = "deny"`) + 1-line `mdata` `"data":{}` JSON format fix.
 fetch_rev https://github.com/sdiehl/olean-export.git "$OLEAN_EXPORT_REV" "$out/olean-export-src"
 git -C "$out/olean-export-src" apply --check "$repo_root/comparator/patches/olean-export-mdata.patch"
 git -C "$out/olean-export-src" apply "$repo_root/comparator/patches/olean-export-mdata.patch"

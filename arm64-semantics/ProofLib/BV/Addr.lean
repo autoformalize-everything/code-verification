@@ -291,6 +291,236 @@ private def affExprToExpr {wBits : Nat} (wLit : Expr) : MetaAff wBits → Expr
   | .sub a b => mkApp3 (mkConst ``AffExpr.sub) wLit (affExprToExpr wLit a) (affExprToExpr wLit b)
   | .neg a => mkApp2 (mkConst ``AffExpr.neg) wLit (affExprToExpr wLit a)
 
+/-- Return `true` if `e` contains `BitVec` operations whose default-transparency `isDefEq`
+    can explode on symbolic (`FVar`) operands (`BitVec.add` → `Fin.add` → `Nat.mod` → `Nat.rec`). -/
+def hasBvArithOp (e : Expr) : Bool :=
+  let rec go (cur : Expr) : Bool :=
+    if cur.isAppOf ``BitVec.add || cur.isAppOf ``BitVec.sub ||
+       cur.isAppOf ``BitVec.mul || cur.isAppOf ``BitVec.udiv ||
+       cur.isAppOf ``BitVec.umod || cur.isAppOf ``BitVec.neg ||
+       cur.isAppOf ``BitVec.ofNat || cur.isAppOf ``BitVec.toNat ||
+       cur.isAppOf ``BitVec.and || cur.isAppOf ``BitVec.or ||
+       cur.isAppOf ``BitVec.xor || cur.isAppOf ``BitVec.not ||
+       cur.isAppOf ``BitVec.shiftLeft || cur.isAppOf ``BitVec.ushiftRight ||
+       cur.isAppOf ``BitVec.sshiftRight || cur.isAppOf ``BitVec.setWidth ||
+       cur.isAppOf ``BitVec.signExtend || cur.isAppOf ``BitVec.extractLsb' then
+      true
+    else if (cur.isAppOfArity ``HAdd.hAdd 6 || cur.isAppOfArity ``HSub.hSub 6 ||
+             cur.isAppOfArity ``HMul.hMul 6 || cur.isAppOfArity ``HDiv.hDiv 6 ||
+             cur.isAppOfArity ``HMod.hMod 6 || cur.isAppOfArity ``HAnd.hAnd 6 ||
+             cur.isAppOfArity ``HOr.hOr 6 || cur.isAppOfArity ``HXor.hXor 6 ||
+             cur.isAppOfArity ``HShiftLeft.hShiftLeft 6 ||
+             cur.isAppOfArity ``HShiftRight.hShiftRight 6) &&
+            (cur.getArg! 2).cleanupAnnotations.isAppOf ``BitVec then
+      true
+    else if (cur.isAppOfArity ``Neg.neg 3 || cur.isAppOfArity ``Complement.complement 3) &&
+            (cur.getArg! 0).cleanupAnnotations.isAppOf ``BitVec then
+      true
+    else
+      match cur with
+      | .app f x => go f || go x
+      | .lam _ d b _ => go d || go b
+      | .forallE _ d b _ => go d || go b
+      | .letE _ t v b _ => go t || go v || go b
+      | .mdata _ inner => go inner
+      | .proj _ _ inner => go inner
+      | _ => false
+  go e
+
+/-- Run default-transparency `isDefEq a b` under a tight local `maxRecDepth` delta so
+    elevated file-level `maxRecDepth` settings never cause multi-second reductions. -/
+private def isDefEqCapped (a b : Expr) (budget : Nat) : MetaM Bool := do
+  let ctx ← readThe Core.Context
+  let localMax :=
+    if ctx.maxRecDepth == 0 then ctx.currRecDepth + budget
+    else Nat.min ctx.maxRecDepth (ctx.currRecDepth + budget)
+  if ctx.maxRecDepth != 0 && ctx.currRecDepth >= localMax then
+    return false
+  let s ← saveState
+  let ok ←
+    MonadRuntimeException.tryCatchRuntimeEx
+      (withTheReader Core.Context (fun c => { c with maxRecDepth := localMax }) do
+        try isDefEq a b catch _ => return false)
+      (fun ex => do
+        if ex.isInterrupt then throw ex
+        return false)
+  if ok then
+    return true
+  restoreState s
+  return false
+
+/-- True if `nm` is a core arithmetic/bitvector/typeclass constant that must never be unfolded
+    during structural `tryFastRfl?` descent. -/
+private def isProtectedBvHead (nm : Name) : Bool :=
+  let s := nm.toString
+  s.startsWith "BitVec." || s.startsWith "Fin." || s.startsWith "Nat." ||
+  s.startsWith "Int." || s.startsWith "UInt" || s.startsWith "HAdd." ||
+  s.startsWith "HSub." || s.startsWith "HMul." || s.startsWith "HDiv." ||
+  s.startsWith "HMod." || s.startsWith "HAnd." || s.startsWith "HOr." ||
+  s.startsWith "HXor." || s.startsWith "HShiftLeft." || s.startsWith "HShiftRight." ||
+  s.startsWith "Neg." || s.startsWith "Complement." || s.startsWith "OfNat." ||
+  s.startsWith "Add." || s.startsWith "Sub." || s.startsWith "Mul." ||
+  s.startsWith "Div." || s.startsWith "Mod." || s.startsWith "LE." ||
+  s.startsWith "LT." || s.startsWith "BEq." || s.startsWith "Decidable." ||
+  nm == ``Eq
+
+/-- Unfold a single non-recursive, non-`BitVec` user `def` at the head of `e`, if any. -/
+private def tryUnfoldUserDef? (e : Expr) : MetaM (Option Expr) := do
+  let fn := e.getAppFn
+  let some nm := fn.constName? | return none
+  if isProtectedBvHead nm then return none
+  let env ← getEnv
+  let some (.defnInfo info) := env.find? nm | return none
+  if (info.value.find? (·.isConstOf nm)).isSome then return none
+  withTransparency .default (unfoldDefinition? e)
+
+/-- Reduce closed ground control-flow wrappers (`let`, `ite`/`dite`/`cond` with closed condition,
+    and matcher applications with closed discriminants) without ever unfolding symbolic `BitVec`
+    arithmetic (`BitVec.add`/`Nat.mod`/`Nat.rec`). -/
+private partial def peelGroundControl (e : Expr) (fuel : Nat := 32) : MetaM Expr := do
+  if fuel == 0 then return e
+  let e := e.cleanupAnnotations
+  if !e.hasFVar then
+    return e
+  match e with
+  | .letE _ _ v b _ =>
+    peelGroundControl (b.instantiate1 v) (fuel - 1)
+  | _ =>
+    if e.isAppOfArity ``ite 5 then
+      let c := e.getArg! 1
+      let dec := e.getArg! 2
+      if !c.hasFVar && !dec.hasFVar then
+        let decBool := mkApp2 (mkConst ``decide) c dec
+        if ← isDefEqCapped decBool (mkConst ``Bool.true) 128 then
+          return ← peelGroundControl (e.getArg! 3) (fuel - 1)
+        if ← isDefEqCapped decBool (mkConst ``Bool.false) 128 then
+          return ← peelGroundControl (e.getArg! 4) (fuel - 1)
+    else if e.isAppOfArity ``dite 5 then
+      let c := e.getArg! 1
+      let dec := e.getArg! 2
+      if !c.hasFVar && !dec.hasFVar then
+        let decBool := mkApp2 (mkConst ``decide) c dec
+        if ← isDefEqCapped decBool (mkConst ``Bool.true) 128 then
+          let hTrue := mkApp3 (mkConst ``of_decide_eq_true) c dec (← mkEqRefl (mkConst ``Bool.true))
+          return ← peelGroundControl ((e.getArg! 3).beta #[hTrue]) (fuel - 1)
+        if ← isDefEqCapped decBool (mkConst ``Bool.false) 128 then
+          let hFalse := mkApp3 (mkConst ``of_decide_eq_false) c dec (← mkEqRefl (mkConst ``Bool.false))
+          return ← peelGroundControl ((e.getArg! 4).beta #[hFalse]) (fuel - 1)
+    else if e.isAppOfArity ``cond 4 then
+      let b := e.getArg! 1
+      if !b.hasFVar then
+        if ← isDefEqCapped b (mkConst ``Bool.true) 128 then
+          return ← peelGroundControl (e.getArg! 2) (fuel - 1)
+        if ← isDefEqCapped b (mkConst ``Bool.false) 128 then
+          return ← peelGroundControl (e.getArg! 3) (fuel - 1)
+    if let some matcherApp ← matchMatcherApp? e then
+      if matcherApp.discrs.all (!·.hasFVar) then
+        let ctx ← readThe Core.Context
+        let localMax :=
+          if ctx.maxRecDepth == 0 then ctx.currRecDepth + 128
+          else Nat.min ctx.maxRecDepth (ctx.currRecDepth + 128)
+        if ctx.maxRecDepth == 0 || ctx.currRecDepth < localMax then
+          let reduced? ←
+            MonadRuntimeException.tryCatchRuntimeEx
+              (withTheReader Core.Context (fun c => { c with maxRecDepth := localMax }) do
+                try reduceMatcher? e catch _ => return .notMatcher)
+              (fun ex => do
+                if ex.isInterrupt then throw ex
+                return .notMatcher)
+          if let .reduced e' := reduced? then
+            return ← peelGroundControl e' (fuel - 1)
+    return e
+
+/-- Structural `BitVec`-safe definitional equality check:
+    1. Syntactic `a == b` or reducible `isDefEq a b`.
+    2. Capped default-transparency `isDefEq` for closed ground subterms (`!a.hasFVar && !b.hasFVar`)
+       or subterms without `BitVec` ops (`!hasBvArithOp a && !hasBvArithOp b`).
+    3. Closed ground control-flow peeling (`let`, closed-condition `ite`/`dite`/`cond`, and
+       closed-discriminant matchers) followed by congruence descent across matching application
+       spines (handling e.g. `unfold Arm64.evalBitfield` and `x ||| 0x80...#64 =?= x ||| MASK`
+       without ever unfolding `BitVec.add`/`BitVec.or`/`Nat.mod`/`Nat.rec`).
+    4. Bounded 1-step unfolding of non-recursive, non-`BitVec` user `def`s when heads differ. -/
+private partial def isFastDefEq (a b : Expr) (depth : Nat := 8) (unfoldFuel : Nat := 2) :
+    MetaM Bool := do
+  if a == b then return true
+  let s ← saveState
+  if ← withTransparency .reducible (isDefEq a b) then
+    return true
+  restoreState s
+  if !a.hasFVar && !b.hasFVar then
+    return ← isDefEqCapped a b 256
+  if !hasBvArithOp a && !hasBvArithOp b then
+    return ← isDefEqCapped a b 128
+  if depth == 0 then return false
+  let a' ← peelGroundControl a
+  let b' ← peelGroundControl b
+  if a' != a || b' != b then
+    if a' == b' then return true
+    let sP ← saveState
+    if ← withTransparency .reducible (isDefEq a' b') then
+      return true
+    restoreState sP
+    if !a'.hasFVar && !b'.hasFVar then
+      return ← isDefEqCapped a' b' 256
+    if !hasBvArithOp a' && !hasBvArithOp b' then
+      return ← isDefEqCapped a' b' 128
+  if a'.isApp && b'.isApp then
+    let fa := a'.getAppFn
+    let fb := b'.getAppFn
+    let argsA := a'.getAppArgs
+    let argsB := b'.getAppArgs
+    if argsA.size == argsB.size then
+      let sHead ← saveState
+      let sameHead ←
+        if fa == fb then pure true
+        else withTransparency .reducible (isDefEq fa fb)
+      if sameHead then
+        let mut allEq := true
+        for i in [:argsA.size] do
+          if !(← isFastDefEq argsA[i]! argsB[i]! (depth - 1) unfoldFuel) then
+            allEq := false
+            break
+        if allEq then
+          return true
+      restoreState sHead
+  if unfoldFuel > 0 then
+    if let some aUnf ← tryUnfoldUserDef? a' then
+      if ← isFastDefEq aUnf b' (depth - 1) (unfoldFuel - 1) then
+        return true
+    if let some bUnf ← tryUnfoldUserDef? b' then
+      if ← isFastDefEq a' bUnf (depth - 1) (unfoldFuel - 1) then
+        return true
+  return false
+
+/-- Fast, `BitVec`-safe reflexivity check for `Eq` goals:
+    1. Syntactic equality `lhs == rhs` and reducible-transparency `isDefEq lhs rhs`
+       (never unfolds `BitVec.add`/`Nat.mod`/`Nat.rec` and never triggers `MVarId.applyRfl`).
+    2. Structural congruence over matching application spines plus capped default-transparency
+       `isDefEq` on closed ground or non-`BitVec` subterms and bounded non-`BitVec` user `def`s. -/
+def tryFastRfl? (mvarId : MVarId) : MetaM Bool := do
+  mvarId.withContext do
+    let tgt0 := (← instantiateMVars (← mvarId.getType)).cleanupAnnotations
+    let tgt ←
+      if tgt0.isAppOfArity ``Eq 3 then
+        pure tgt0
+      else
+        withTransparency .reducible (whnf tgt0)
+    let some (_, lhs, rhs) := tgt.eq? | return false
+    let s ← saveState
+    if ← isFastDefEq lhs rhs then
+      mvarId.assign (← mkEqRefl lhs)
+      return true
+    restoreState s
+    return false
+
+/-- Try closing the main goal with `tryFastRfl?`, leaving goals unchanged on failure. -/
+def tryFastRflGoal? : TacticM Bool := do
+  let g ← getMainGoal
+  if ← tryFastRfl? g then
+    replaceMainGoal []
+    return true
+  return false
+
 /-- Fast-path Stage 0: prove `lhs = rhs` on `BitVec w` (concrete `w`) via `AffExpr.eq_of_norm_eq`
     when both sides normalize to the exact same affine combination (`< 1 ms`, zero `LCtx` scan). -/
 def tryCloseBvAffineEq? (mvarId : MVarId) : MetaM Bool := do
@@ -357,32 +587,47 @@ def hasSpatialDisqualifyingConst (ty : Expr) : Bool :=
   (ty.find? fun sub =>
     match sub.constName? with
     | some nm =>
-      nm.toString.startsWith "AtomSep.SepProp" ||
-      nm.toString.startsWith "AtomSep.Reaches" ||
-      nm.toString.startsWith "AtomSep.ExecAt" ||
-      nm.toString.startsWith "AtomSep.StackBelow" ||
-      nm.toString.startsWith "AtomSep.CalleeSavedPreserved" ||
-      nm.toString.startsWith "AtomSep.AbiSpec" ||
-      nm.toString.startsWith "AtomSep.AbiCallOk" ||
-      nm.toString.startsWith "AtomSep.MachineRegs.mk" ||
-      nm.toString.startsWith "AtomSep.MachineRegs.read" ||
-      nm.toString.startsWith "AtomSep.MachineRegs.write" ||
-      nm.toString.startsWith "AtomSep.MachineRegs.set" ||
-      nm.toString.startsWith "AtomSep.MachineRegs.orFpsr" ||
-      nm.toString.startsWith "AtomSep.MachineRegs.simd" ||
-      nm.toString.startsWith "AtomSep.SimdRegs.mk" ||
-      nm.toString.startsWith "AtomSep.SimdRegs.read" ||
-      nm.toString.startsWith "AtomSep.SimdRegs.write" ||
-      nm.toString.startsWith "AtomSep.ObjLink.CodeAtom" ||
-      nm.toString.startsWith "AtomSep.ObjLink.ObjDataAtom" ||
-      nm.toString.startsWith "AtomSep.ObjLink.RODataAtom" ||
-      nm.toString.startsWith "AtomSep.ObjLink.RWDataAtom" ||
-      nm.toString.startsWith "AtomSep.ObjLink.BssDataAtom" ||
-      nm.toString.startsWith "AtomSep.ObjLink.LinkPlacement.veneerAt" ||
-      nm.toString.startsWith "AtomSep.ObjLink.LinkPlacement.reloc" ||
-      nm.toString.startsWith "AtomSep.ptsTo" ||
-      nm.toString.startsWith "Arm64.Obj" ||
-      nm.toString.startsWith "Arm64.Process"
+      let s := nm.toString
+      s.startsWith "AtomSep.SepProp" ||
+      s.startsWith "AtomSep.Entails" ||
+      s.startsWith "AtomSep.sepConj" ||
+      s.startsWith "AtomSep.bupd" ||
+      s.startsWith "AtomSep.Reaches" ||
+      s.startsWith "AtomSep.WpAt" ||
+      s.startsWith "AtomSep.ExecAt" ||
+      s.startsWith "AtomSep.IPM." ||
+      s.startsWith "AtomSep.ABI.V2." ||
+      s.startsWith "AtomSep.StackBelow" ||
+      s.startsWith "AtomSep.CalleeSavedPreserved" ||
+      s.startsWith "AtomSep.AbiSpec" ||
+      s.startsWith "AtomSep.AbiCallOk" ||
+      s.startsWith "AtomSep.MachineRegs.mk" ||
+      s.startsWith "AtomSep.MachineRegs.read" ||
+      s.startsWith "AtomSep.MachineRegs.write" ||
+      s.startsWith "AtomSep.MachineRegs.set" ||
+      s.startsWith "AtomSep.MachineRegs.orFpsr" ||
+      s.startsWith "AtomSep.MachineRegs.simd" ||
+      s.startsWith "AtomSep.SimdRegs.mk" ||
+      s.startsWith "AtomSep.SimdRegs.read" ||
+      s.startsWith "AtomSep.SimdRegs.write" ||
+      s.startsWith "AtomSep.ObjLink.CodeAtom" ||
+      s.startsWith "AtomSep.ObjLink.ObjDataAtom" ||
+      s.startsWith "AtomSep.ObjLink.RODataAtom" ||
+      s.startsWith "AtomSep.ObjLink.RWDataAtom" ||
+      s.startsWith "AtomSep.ObjLink.BssDataAtom" ||
+      s.startsWith "AtomSep.ObjLink.LinkPlacement.veneerAt" ||
+      s.startsWith "AtomSep.ObjLink.LinkPlacement.reloc" ||
+      s.startsWith "AtomSep.ptsTo" ||
+      s.startsWith "Arm64.Obj" ||
+      s.startsWith "Arm64.Process" ||
+      s.startsWith "VDec.IR." ||
+      s.startsWith "VDec.Lift." ||
+      s.startsWith "VDec.V2." ||
+      s.startsWith "VDec.V4." ||
+      s.startsWith "ProofLib.V4." ||
+      s.startsWith "ProofLib.Core.V4." ||
+      s.startsWith "ProofLib.Arm64.V4." ||
+      s.startsWith "ProofLib.Arm64.V5."
     | none => false).isSome
 
 /-- True if `ty` contains non-arithmetic spatial/program-logic/list constants that should never be
@@ -538,17 +783,17 @@ def pruneRelevantBvContext (mvarId : MVarId) (maxHyps : Nat := 32) (maxHops : Na
     let lctx ← getLCtx
     let tgt ← instantiateMVars (← mvarId.getType)
     let goalFVars ← collectClosedFVars lctx #[tgt]
-    let mut totalProps : Nat := 0
+    let mut totalNonSpatialProps : Nat := 0
     let mut cands : Array (FVarId × Expr × Array FVarId) := #[]
     for decl in lctx do
       if decl.isImplementationDetail then continue
       let ty ← instantiateMVars decl.type
       if ← isProp ty then
-        totalProps := totalProps + 1
-        if !ty.hasExprMVar && !ty.isConstOf ``True &&
-            exprSizeBounded ty 800 ≤ 800 && !hasSpatialDisqualifyingConst ty then
-          let fvs ← directFVars ty
-          cands := cands.push (decl.fvarId, ty, fvs)
+        if !ty.isConstOf ``True && !hasSpatialDisqualifyingConst ty then
+          totalNonSpatialProps := totalNonSpatialProps + 1
+          if !ty.hasExprMVar && exprSizeBounded ty 800 ≤ 800 then
+            let fvs ← directFVars ty
+            cands := cands.push (decl.fvarId, ty, fvs)
 
     let mut keep : FVarIdSet := {}
     let mut active := goalFVars
@@ -596,9 +841,30 @@ def pruneRelevantBvContext (mvarId : MVarId) (maxHyps : Nat := 32) (maxHops : Na
           for x in fvs do active := active.insert x
       if !changed || keep.size >= maxHyps then break
 
-    return (keep, decide (keep.size < totalProps))
+    return (keep, decide (keep.size < totalNonSpatialProps))
   let mvarPruned ← pruneGoalContext mvarId keep
   return (mvarPruned, didDropProp)
+
+/-- Strip spatial, program-logic, and VDec hypotheses (`hasSpatialDisqualifyingConst`) while
+    keeping **all** pure `Prop` hypotheses (no 32-hyp or AST-size cap). Used by `bv_solve`'s
+    full-context fallback so `bv_omega` and `grind` never scan giant spatial/VDec terms. -/
+def pruneSpatialOnlyContext (mvarId : MVarId) : MetaM MVarId := do
+  let keep? ← mvarId.withContext do
+    let tgt ← instantiateMVars (← mvarId.getType)
+    if hasSpatialDisqualifyingConst tgt then
+      return none
+    let lctx ← getLCtx
+    let mut keep : FVarIdSet := {}
+    for decl in lctx do
+      if decl.isImplementationDetail then continue
+      let ty ← instantiateMVars decl.type
+      if ← isProp ty then
+        if !ty.isConstOf ``True && !hasSpatialDisqualifyingConst ty then
+          keep := keep.insert decl.fvarId
+    return some keep
+  match keep? with
+  | none => return mvarId
+  | some keep => pruneGoalContext mvarId keep
 
 /-- Core context-pruned `bv_addr` / `bv_omega_goal` tactic. -/
 def bvAddrCore (explicitTerms? : Option (Array (TSyntax `term)) := none) : TacticM Unit := do
@@ -628,7 +894,7 @@ def bvAddrCore (explicitTerms? : Option (Array (TSyntax `term)) := none) : Tacti
     replaceMainGoal [mvarPruned]
     if ← tryCapped 10000 (do
         let g ← getMainGoal
-        if ← tryCloseBvAffineEq? g then setGoals [] else throwError "not affine") then
+        if (← tryFastRfl? g) || (← tryCloseBvAffineEq? g) then setGoals [] else throwError "not affine") then
       return
     closePrunedWithBvOmega
     return
@@ -637,17 +903,13 @@ def bvAddrCore (explicitTerms? : Option (Array (TSyntax `term)) := none) : Tacti
   evalTactic (← `(tactic| intros))
   if (← getGoals).isEmpty then return
 
-  -- Stage 0: Zero-`LCtx` reflective affine `BitVec w` normalizer (`< 1 ms`)
+  -- Stage 0: Fast `BitVec`-safe `rfl` + zero-`LCtx` reflective affine `BitVec w` normalizer (`< 1 ms`)
   if ← tryCapped 10000 (do
       let g ← getMainGoal
-      if ← tryCloseBvAffineEq? g then
+      if (← tryFastRfl? g) || (← tryCloseBvAffineEq? g) then
         setGoals []
       else
-        let tgt ← g.withContext do instantiateMVars (← g.getType)
-        if tgt.cleanupAnnotations.isAppOfArity ``Eq 3 then
-          evalTactic (← `(tactic| rfl))
-        else
-          throwError "not eq") then
+        throwError "not affine/rfl") then
     return
 
   -- Stage 1: Zero-`Prop`-hyp `bv_omega` (`< 2 ms`, completely immune to crowded contexts)

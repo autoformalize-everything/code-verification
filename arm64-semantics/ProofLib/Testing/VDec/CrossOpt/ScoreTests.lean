@@ -129,7 +129,8 @@ private theorem widgetScore_zone_range_eq (zone16 : BitVec 16) :
       !(decide (zone16.toInt < -1440 ∨ 1440 < zone16.toInt)) := by
   rw [condHolds_ls_subPState]
   have htr32 : (zone16.signExtend 64).truncate 32 = zone16.signExtend 32 := by
-    simp [BitVec.truncate]
+    ext i hi
+    simp [BitVec.truncate, BitVec.getElem_signExtend, show i < 64 by omega]
   have hse : (zone16.signExtend 32).truncate 16 = zone16 := by
     apply BitVec.eq_of_getElem_eq
     intro i hi

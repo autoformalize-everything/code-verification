@@ -4842,7 +4842,7 @@ mod tests {
     }
 
     /// Compile C source with `clang --target=aarch64-linux-musl -O2 -g -c` and lift the requested
-    /// functions via `rust-obj2lean` + `fn_lift`, returning `(IrFn, DwarfHints)` for each function.
+    /// functions via `elf2lean` + `fn_lift`, returning `(IrFn, DwarfHints)` for each function.
     fn compile_and_lift_c(
         c_src: &str,
         fn_specs: &[(&str, &[u8], &[u8])],
@@ -4879,18 +4879,18 @@ mod tests {
         }
 
         let elf_bytes = fs::read(&o_path).unwrap();
-        let obj = rust_obj2lean::trusted_extractor::parse_c_object("loops.o", elf_bytes)
+        let obj = elf2lean::trusted_extractor::parse_c_object("loops.o", elf_bytes)
             .expect("parse_c_object");
-        let bundle = rust_obj2lean::untrusted_atoms::extract::extract_atoms_from_objects(
+        let bundle = elf2lean::untrusted_atoms::extract::extract_atoms_from_objects(
             &[obj],
-            &rust_obj2lean::untrusted_atoms::extract::ExtractOptions::default(),
+            &elf2lean::untrusted_atoms::extract::ExtractOptions::default(),
         )
         .expect("extract_atoms_from_objects");
-        let emit_opts = rust_obj2lean::untrusted_atoms::emit::EmitAtomsOptions {
+        let emit_opts = elf2lean::untrusted_atoms::emit::EmitAtomsOptions {
             namespace: Some("InvSynthTest".to_string()),
             ..Default::default()
         };
-        let emitted = rust_obj2lean::untrusted_atoms::emit::emit_atoms_module(&emit_opts, &bundle);
+        let emitted = elf2lean::untrusted_atoms::emit::emit_atoms_module(&emit_opts, &bundle);
         let atoms = parse_atoms_str(&emitted.lean_src).expect("parse_atoms_str");
         let no_indirect = IndirectSigs::default();
         let mut results = Vec::with_capacity(fn_specs.len());

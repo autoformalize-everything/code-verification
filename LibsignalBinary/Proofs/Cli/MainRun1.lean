@@ -69,7 +69,7 @@ open VerifiedLibraries.RustStd (rustNoAllocShimSym rustAllocSym rustDeallocSym)
 open CryptoGames.LibsignalSession (ShaCompress)
 open CryptoVerification.LibsignalSpqrV1 (MlKem)
 open CryptoVerification.LibsignalTripleRatchetRepr (pniPrefix pniPrefix_word tryParseHyphenated serviceIdParse uuidTryParse)
-open LibsignalBinary.Proofs.Runtime.Defs (fromUtf8Sym)
+open LibsignalBinary.Proofs.Runtime.Defs (fromUtf8Sym openatCap)
 open LibsignalBinary.Proofs.Runtime.Spec (RuntimeLoadedCtx)
 open LibsignalBinary.Proofs.Protocol.DefsLayout (vecNoneNicheWord speTagBaseWord RustVecU8Own)
 open LibsignalBinary.Proofs.Cli.Coins (CoinsState)
@@ -160,7 +160,7 @@ theorem run_init_some_0654_at {onExit : ProcessOutcome → Prop} {pl : LinkPlace
         ptsTo lPtr .full lName ∗ VecU8Tail m.Block lCap lPtr .full lName ∗
         ptsToUninit sretPtr 344 ∗ CliCallOwn m.Block callPtr .full (.init rName rDev bundleDir) ∗
         StoresOwn pl m.Block storesPtr .full st ∗ ptsTo inputPtr dqIn input ∗
-        CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ fdCredit 1 ∗
+        CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ openatCap ∗
         fsEntries dqFs entries ∗ m.Heap paCur saCur ∗
         (if (cliRunEval hops entries (.init rName rDev bundleDir) st input tape).isPanic then abortEnv else emp))
       (∃ₛ rb1 : MachineRegs, ⌜rb1.sp = spF ∧ RunSimdSaved rb0 rb1⌝ ∗
@@ -478,7 +478,7 @@ theorem run_early_err_0104 {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
         ptsToUninit sretPtr 344 ∗ CliCallOwn m.Block callPtr .full call ∗
         StoresOwn pl m.Block storesPtr .full st ∗ ptsTo inputPtr dqIn input ∗
         CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗
-        fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap paCur saCur)
+        openatCap ∗ fsEntries dqFs entries ∗ m.Heap paCur saCur)
       (AbiRetPost rb0 ((remCap + 10736) + 96)
         (RunSpecPost m sretPtr callPtr storesPtr inputPtr dqIn dqFs dqTape entries input
           (physAvail - cliRunPhys ops hops input.length)
@@ -554,7 +554,7 @@ theorem run_early_err_0104 {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
             RawHeapBuf m.Block bCap bPtr ∗ CliRunResultOwn pl m.Block sretPtr none ∗
             ptsToUninit storesPtr 320 ∗ ptsTo inputPtr dqIn input ∗
             CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗
-            fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap paCur saCur)
+            openatCap ∗ fsEntries dqFs entries ∗ m.Heap paCur saCur)
           (AbiRetPost rb0 ((remCap + 10736) + 96)
             (RunSpecPost m sretPtr callPtr storesPtr inputPtr dqIn dqFs dqTape entries input
               (physAvail - cliRunPhys ops hops input.length)
@@ -716,7 +716,7 @@ theorem run_dispatch_01f8_none {onExit : ProcessOutcome → Prop} {pl : LinkPlac
         ptsToUninit sretPtr 344 ∗ CliCallOwn m.Block callPtr .full call ∗
         StoresOwn pl m.Block storesPtr .full st ∗ ptsTo inputPtr dqIn input ∗
         CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗
-        fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap paCur saCur)
+        openatCap ∗ fsEntries dqFs entries ∗ m.Heap paCur saCur)
       (AbiRetPost rb0 ((remCap + 10736) + 96)
         (RunSpecPost m sretPtr callPtr storesPtr inputPtr dqIn dqFs dqTape entries input
           (physAvail - cliRunPhys ops hops input.length)

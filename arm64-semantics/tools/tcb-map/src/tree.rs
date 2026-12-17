@@ -430,7 +430,7 @@ impl TreeReport {
         for f in &self.root.direct_files {
             if matches!(
                 f.name.as_str(),
-                "Arm64.lean" | "ProofLib.lean" | "lakefile.lean" | "lean-toolchain"
+                "AsmCore.lean" | "Arm64.lean" | "ProofLib.lean" | "lakefile.lean" | "lean-toolchain"
             ) {
                 let _ = writeln!(
                     out,

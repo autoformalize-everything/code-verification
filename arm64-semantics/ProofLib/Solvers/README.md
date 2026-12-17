@@ -121,3 +121,43 @@ Reach for **`enc_cursor_norm`** when you only want to unfold combinators, cancel
 Do **not** use `enc_cursor_solve` for:
 - Separation-logic read/write buffer framing (`SliceCursorOwn` / `BufMutSliceOwn` — use [`../Codec/README.md`](../Codec/README.md) and `sep_frame`)
 - Pure non-cursor byte-slice coalescing or `writeSlice`/`List.set` goals (use `list_solve` above)
+
+---
+
+## 6. `bound_solve` & `bound_norm` ([`BoundSolve.lean`](BoundSolve.lean), [`BoundSolveLemmas.lean`](BoundSolveLemmas.lean))
+
+### When to Reach for `bound_solve` / `bound_norm`
+
+Reach for **`bound_solve`** (or **`bound_solve [extra, ...]`**, or non-failing **`bound_norm`**) whenever your goal is a `Nat` monotone inequality or power-of-two capacity/budget obligation:
+
+- **Monotone congruence over nonlinear & structural ops**: `+`, `*`, `-` (left-mono / right-anti), `Nat.pow`, `Nat.div` (positive divisor), `min`, `max`, and `Nat.log2`
+- **`2 ^ k` power normalization & product-vs-`2 ^ K` bounds** without expanding large `2 ^ 60` / `2 ^ 256` literals: e.g. `2 ^ a * 2 ^ b ≤ 2 ^ c`, `(q + 1) * 25001 < 2 ^ 60` from `2 * (q + 1) + 25002 < 2 ^ 32`, `2 ^ 58 < 2 ^ 60`, `u + 1 < 2 ^ 60` from `(u + 1) * (25000 + 1) < 2 ^ 60`
+- **Automatic upper/lower bound harvesting**: harvests `BitVec.isLt`, `Fin.isLt`, `List.length_filter_le`, `min`/`max`, `Nat.div_le_self`, `1 ≤ 2 ^ k`, and `Nat.log2_le_self`, discharging leaves via `omega`, `list_sum_solve`, `nat_divmod`, or `nat_ring`
+- **Extensibility**: tag exact length/capacity equations with `@[bound_simp]` or pass local defs/lemmas via `bound_solve [myCap, myLen]`
+
+---
+
+## 7. `BitSchema`, `bit_schema_solve`, & `bit_schema_norm` ([`BitSchema.lean`](BitSchema.lean), [`BitSchemaLemmas.lean`](BitSchemaLemmas.lean))
+
+### When to Reach for `BitSchema` / `bit_schema_solve`
+
+Reach for **`BitSchema`** combinators and **`bit_schema_solve`** (or **`bit_schema_solve [extra, ...]`**) whenever building or verifying prefix-free bit (`Bool`) or byte (`BitVec 8`) wire formats:
+
+- **Proved-once combinators**: `unit`, `atom`, `bool`, `byte`, `bitVec`, `fixedNat`, `framedBits`, `framedNat`, `prod`, `option` (`bitOption`/`byteOption`), `sum` (`bitSum`/`byteSum`), `listDelim` (`bitList`), `listPrefixed`, `fixedVec`, `iso`, `refine`
+- **Automatic roundtrips & prefix uniqueness**: `s.decode (s.encode x ++ rest) = some (x, rest)`, chained `s₁.encode a₁ ++ s₂.encode b₁ ++ r₁ = s₁.encode a₂ ++ s₂.encode b₂ ++ r₂ → a₁ = a₂ ∧ b₁ = b₂ ∧ r₁ = r₂`, and `s.encode x = s.encode y → x = y`
+- **Exact & bounded encoded lengths**: `FixedLen`, `BoundLen`, `(encode x).length ≤ ...`, bridging seamlessly with `bound_solve`, `cursor_solve`, `list_sum_solve`, and `list_solve`
+- **Extensibility**: tag downstream codec length/encode rules with `@[bit_schema_simp]`
+
+---
+
+## 8. `supp_solve`, `supp_solve!`, & `supp_norm` ([`SupportSolve.lean`](SupportSolve.lean), [`SupportSolveLemmas.lean`](SupportSolveLemmas.lean))
+
+### When to Reach for `supp_solve` / `supp_solve!` / `supp_norm`
+
+Reach for **`supp_solve`** (no speculative splitting), **`supp_solve!`** (linear-chain-budgeted branch splitting), or non-failing **`supp_norm`** (each accepting optional `[extra, ...]`) whenever your goal involves support-membership or invariant propagation over open Lean monadic terms:
+
+- **Open-term monadic inversion** (no closed AST reification): iteratively decomposes `bind` / `pure` / `map` / `StateT` / `Option` / `Except` / `List` / `Sum` / `Prod` support hypotheses and goals via `@[supp_simp]`
+- **Automatic invariant propagation (`@[supp_inv]`)**: transfers local universal invariants (`∀ y ∈ supp c, P y`) and globally registered `@[supp_inv]` transfer lemmas forward across `bind` chains
+- **Linear-chain-budgeted branch pruning (`supp_solve!`)**: splits `ite`/`dite`/`cond`/`match` guards in support hypotheses, pruning dead `none`/`error`/contradictory branches immediately without consuming branching budget so long `do`-block guard chains avoid exponential blowup
+- **Leaf discharge**: integrates `cond_norm`/`cond_solve`, `bound_solve`, `list_solve`, `list_sum_solve`, `enc_cursor_solve`, `solve_by_elim`, and `omega`
+- **Extensibility**: downstream frameworks (e.g. `OracleComp.support`, `gsupp`, `supportWhere`, `MemWFRun`) register their rules via `@[supp_simp]` and `@[supp_inv]`

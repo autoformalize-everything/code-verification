@@ -60,10 +60,6 @@ open CryptoGames.HMAC (toBEBytes)
 
 /-! ## 1. Tight receive-history invariant `RecvSmallTight` (`≤ 79236 = 2201 * 36`) -/
 
-/-- Every receive history of the chain has at most `2201 * 36 = 79236` bytes. -/
-@[expose] def RecvSmallTight (ch : Chain) : Prop :=
-  ∀ l ∈ ch.links, l.recv.prev.data.length ≤ 79236
-
 theorem RecvSmallTight.toRecvSmall {ch : Chain} (h : RecvSmallTight ch) : RecvSmall ch :=
   fun l hl => Nat.lt_of_le_of_lt (h l hl) (by decide)
 
@@ -671,29 +667,6 @@ theorem tsz_rawChain_tight_le (F : ShaCompress) (authKey : Bytes) (dir : Directi
   omega
 
 /-! ## 2. Tight polynomial-decoder and braid invariants (`DecWFTight`, `BOkTight`) -/
-
-/-- A `DecWF` polynomial decoder in which each polynomial `j`'s stored keys `≥ necessaryPoints j`
-number at most `necessaryPoints j`, bounding total stored points per polynomial by
-`2 * necessaryPoints j`. -/
-@[expose] def DecWFTight (n : ℕ) (d : PolyDecoder) : Prop :=
-  DecWF n d ∧
-    ∀ j (hj : j < d.pts.length),
-      (((d.pts[j]).vec.map fun pt => pt.x.value.toNat).toFinset.filter
-        (d.necessaryPoints j ≤ ·)).card ≤ d.necessaryPoints j
-
-/-- Arm-by-arm tight decoder conjunct supplementing `BOk`. -/
-@[expose] def DecTightOnly {F : ShaCompress} : St F → Prop
-  | .headerSent s => DecWFTight 480 s.receiving_ct1
-  | .ekSentCt1Received s => DecWFTight 80 s.receiving_ct2
-  | .noHeaderReceived s => DecWFTight 48 s.receiving_hdr
-  | .headerReceived s => DecWFTight 576 s.receiving_ek
-  | .ct1Sampled s => DecWFTight 576 s.receiving_ek
-  | .ct1Acknowledged s => DecWFTight 576 s.receiving_ek
-  | _ => True
-
-/-- Tight well-formed braid state (`BOk` + `DecTightOnly`), bounding `rawV1State` by `46880` B. -/
-@[expose] def BOkTight {F : ShaCompress} (st : St F) : Prop :=
-  BOk st ∧ DecTightOnly st
 
 private abbrev tbPtKey (pt : Pt) : ℕ := pt.x.value.toNat
 

@@ -1198,10 +1198,10 @@ fn package_passes() {
     );
     assert!(!rendered.contains("Examples/"), "{rendered}");
     assert!(
-        rendered.contains("tools/rust-obj2lean/src/")
-            && rendered.contains("tools/rust-obj2lean/src/trusted_common/")
-            && rendered.contains("tools/rust-obj2lean/src/untrusted_atoms/")
-            && rendered.contains("tools/rust-obj2lean/src/tests.rs"),
+        rendered.contains("tools/elf2lean/src/")
+            && rendered.contains("tools/elf2lean/src/trusted_common/")
+            && rendered.contains("tools/elf2lean/src/untrusted_atoms/")
+            && rendered.contains("tools/elf2lean/src/tests.rs"),
         "{rendered}"
     );
 }
@@ -1276,18 +1276,22 @@ fn trust_category_classification() {
         ("Arm64/Trusted/Surface/Abi.lean", Some(Tcb)),
         ("Arm64/Trusted/Surface/Ascii.lean", Some(Tcb)),
         ("Arm64/Trusted/Surface/CType.lean", Some(Tcb)),
-        ("tools/rust-obj2lean/src/trusted_common/mod.rs", Some(Tcb)),
-        ("tools/rust-obj2lean/src/trusted_extractor/mod.rs", Some(Tcb)),
-        ("tools/rust-obj2lean/src/trusted_extractor/extracted_obj.rs", Some(Tcb)),
-        ("tools/rust-obj2lean/src/untrusted_atoms/mod.rs", Some(Proof)),
+        ("tools/elf2lean/src/trusted_common/mod.rs", Some(Tcb)),
+        ("tools/elf2lean/src/trusted_extractor/mod.rs", Some(Tcb)),
+        ("tools/elf2lean/src/trusted_extractor/extracted_obj.rs", Some(Tcb)),
+        ("tools/elf2lean/src/untrusted_atoms/mod.rs", Some(Proof)),
         ("tools/arm64-decompile/src/lib.rs", Some(Proof)),
         ("tools/arm64-decompile/src/main.rs", Some(Proof)),
         ("tools/arm64-decompile/Cargo.toml", Some(Proof)),
         ("tools/arm64-decompile/tests/lib_api.rs", Some(Proof)),
+        ("tools/vdec/vdec-core/src/lib.rs", Some(Proof)),
+        ("tools/vdec/vdec-core/Cargo.toml", Some(Proof)),
+        ("tools/vdec/vdec-arm64/src/lib.rs", Some(Proof)),
+        ("tools/vdec/vdec-arm64/Cargo.toml", Some(Proof)),
         ("tools/bv-smt/src/lib.rs", Some(Proof)),
         ("tools/bv-smt/src/main.rs", Some(Proof)),
         ("tools/bv-smt/Cargo.toml", Some(Proof)),
-        ("tools/rust-obj2lean/src/lib.rs", Some(Tcb)),
+        ("tools/elf2lean/src/lib.rs", Some(Tcb)),
         ("tools/arm64-verification-engine/src/lib.rs", None),
         ("tools/proc-snapshot/src/untrusted_foo.rs", Some(Infra)),
         ("tools/snapshot-link/src/main.rs", Some(Infra)),
@@ -1332,13 +1336,13 @@ fn trust_category_classification() {
         ("tools/unicorn-aarch64/Cargo.toml", Some(Testing)),
         ("tools/tcb-map/src/lib.rs", Some(Testing)),
         ("tools/tcb-map/Cargo.toml", Some(Testing)),
-        ("tools/rust-obj2lean/src/untrusted_dwarf/tests.rs", Some(Testing)),
-        ("tools/rust-obj2lean/src/tests.rs", Some(Testing)),
-        ("tools/rust-obj2lean/src/untrusted_atoms/tests.rs", Some(Testing)),
-        ("tools/rust-obj2lean/src/trusted_common/reloc_tests.rs", Some(Testing)),
-        ("tools/rust-obj2lean/src/trusted_extractor/test_util.rs", Some(Testing)),
-        ("tools/rust-obj2lean/src/trusted_common/attestation.rs", Some(Tcb)),
-        ("tools/rust-obj2lean/src/trusted_common/testsuite.rs", Some(Tcb)),
+        ("tools/elf2lean/src/untrusted_dwarf/tests.rs", Some(Testing)),
+        ("tools/elf2lean/src/tests.rs", Some(Testing)),
+        ("tools/elf2lean/src/untrusted_atoms/tests.rs", Some(Testing)),
+        ("tools/elf2lean/src/trusted_common/reloc_tests.rs", Some(Testing)),
+        ("tools/elf2lean/src/trusted_extractor/test_util.rs", Some(Testing)),
+        ("tools/elf2lean/src/trusted_common/attestation.rs", Some(Tcb)),
+        ("tools/elf2lean/src/trusted_common/testsuite.rs", Some(Tcb)),
         ("scripts/tcb-map", Some(Testing)),
         ("scripts/dev/check-trust-guards.sh", Some(Testing)),
         ("evals/tools/lean_ide/EVAL.txtpb", Some(Testing)),
@@ -1366,28 +1370,34 @@ fn trust_category_classification() {
         ("CaseStudies/Widget/Generated/WidgetObj.data.bin", Some(Proof)),
         ("CaseStudies/Widget/Generated/WidgetCode.lean", Some(Proof)),
         ("CaseStudies/Widget/Generated/WidgetElfFacts.lean", Some(Proof)),
-        ("tools/rust-obj2lean/src/untrusted_atoms/elf_placement.rs", Some(Proof)),
+        ("tools/elf2lean/src/untrusted_atoms/elf_placement.rs", Some(Proof)),
         // Infra
         ("tools/dev/repo-common/src/discovery.rs", Some(Infra)),
-        ("tools/rust-obj2lean/src/untrusted_dwarf/mod.rs", Some(Infra)),
-        ("tools/rust-obj2lean/src/untrusted_index/mod.rs", Some(Infra)),
+        ("tools/elf2lean/src/untrusted_dwarf/mod.rs", Some(Infra)),
+        ("tools/elf2lean/src/untrusted_index/mod.rs", Some(Infra)),
         ("tools/dev/arm-asl-extract/src/lib.rs", Some(Infra)),
         ("tools/dev/repo-lints/src/lib.rs", Some(Infra)),
         ("tools/dev/repo-lints/Cargo.toml", Some(Infra)),
         ("tools/dev/ci-tools/src/main.rs", Some(Infra)),
         ("tools/dev/spec-oracle/src/lib.rs", Some(Infra)),
-        ("tools/rust-obj2lean/src/main.rs", Some(Infra)),
-        ("tools/rust-obj2lean/src/untrusted_driver/mod.rs", Some(Infra)),
-        ("tools/rust-obj2lean/src/untrusted_driver/pipeline.rs", Some(Infra)),
+        ("tools/elf2lean/src/main.rs", Some(Infra)),
+        ("tools/elf2lean/src/untrusted_driver/mod.rs", Some(Infra)),
+        ("tools/elf2lean/src/untrusted_driver/pipeline.rs", Some(Infra)),
         ("lakefile.lean", Some(Infra)),
         (".githooks/pre-push", Some(Infra)),
         ("lake-manifest.json", Some(Infra)),
+        ("AsmCore/lakefile.toml", Some(Infra)),
+        ("AsmCore/lake-manifest.json", Some(Infra)),
         ("Arm64/lakefile.toml", Some(Infra)),
         ("Arm64/lake-manifest.json", Some(Infra)),
         ("Arm64/Testing/lakefile.toml", Some(Infra)),
         ("Arm64/Testing/lake-manifest.json", Some(Infra)),
         ("ProofLib/lakefile.toml", Some(Infra)),
         ("ProofLib/lake-manifest.json", Some(Infra)),
+        ("ProofLib/Core/lakefile.toml", Some(Infra)),
+        ("ProofLib/Core/lake-manifest.json", Some(Infra)),
+        ("ProofLib/Arm64/lakefile.toml", Some(Infra)),
+        ("ProofLib/Arm64/lake-manifest.json", Some(Infra)),
         ("CaseStudies/Widget/lakefile.lean", Some(Infra)),
         ("CaseStudies/Widget/ci.toml", Some(Infra)),
         ("lean-toolchain", Some(Infra)),
@@ -1399,13 +1409,13 @@ fn trust_category_classification() {
         ("scripts/ci/build-shard.sh", Some(Infra)),
         ("scripts/Scratch.lean", Some(Infra)),
         ("docs/scratch/Site1.lean", Some(Infra)),
-        ("tools/rust-obj2lean/Cargo.toml", Some(Infra)),
+        ("tools/elf2lean/Cargo.toml", Some(Infra)),
         // Doc
         ("README.md", Some(Doc)),
         ("docs/guides/module-map.md", Some(Doc)),
         ("Arm64/Trusted/README.md", Some(Doc)),
         ("CaseStudies/Widget/Implementation/README.md", Some(Doc)),
-        ("tools/rust-obj2lean/README.md", Some(Doc)),
+        ("tools/elf2lean/README.md", Some(Doc)),
         ("tools/arm64-decompile/README.md", Some(Doc)),
         ("tools/tcb-map/README.md", Some(Doc)),
         // Unknown / fail-closed
@@ -1438,17 +1448,17 @@ fn trust_tree_mixed_and_homogeneous_leaves_and_json() {
             300,
         ),
         ("CaseStudies/Widget/Testing/Audit.lean".to_string(), 30),
-        ("tools/rust-obj2lean/src/lib.rs".to_string(), 40),
-        ("tools/rust-obj2lean/src/main.rs".to_string(), 20),
+        ("tools/elf2lean/src/lib.rs".to_string(), 40),
+        ("tools/elf2lean/src/main.rs".to_string(), 20),
         (
-            "tools/rust-obj2lean/src/trusted_common/mod.rs".to_string(),
+            "tools/elf2lean/src/trusted_common/mod.rs".to_string(),
             80,
         ),
         (
-            "tools/rust-obj2lean/src/untrusted_atoms/mod.rs".to_string(),
+            "tools/elf2lean/src/untrusted_atoms/mod.rs".to_string(),
             120,
         ),
-        ("tools/rust-obj2lean/src/tests.rs".to_string(), 70),
+        ("tools/elf2lean/src/tests.rs".to_string(), 70),
         ("tools/tcb-map/src/lib.rs".to_string(), 90),
     ]);
     assert!(report.violations.is_empty(), "{:#?}", report.violations);
@@ -1473,12 +1483,12 @@ fn trust_tree_mixed_and_homogeneous_leaves_and_json() {
         "[mixed: case-studies-tcb + proof + testing]"
     );
     assert_eq!(
-        report.root.subdirs["tools"].subdirs["rust-obj2lean"].subdirs["src"].tag(),
+        report.root.subdirs["tools"].subdirs["elf2lean"].subdirs["src"].tag(),
         "[mixed: tcb + proof + testing + infra]"
     );
     let rendered = report.render();
     assert!(
-        rendered.contains("tools/rust-obj2lean/src/lib.rs") && rendered.contains("[infra]"),
+        rendered.contains("tools/elf2lean/src/lib.rs") && rendered.contains("[infra]"),
         "{rendered}"
     );
 
@@ -1549,7 +1559,7 @@ fn tcb_rust_import_allows_module_declarations_and_external_crates() {
               use crate::trusted_common::{ObjObject, RelocType};\n\
               use sha2::Sha256;\n\
               pub fn f(x: &ObjObject) -> usize { x.sections.len() }\n";
-    let v = check_source("tools/rust-obj2lean/src/lib.rs", ok, &["repo_common", "spec_oracle"]);
+    let v = check_source("tools/elf2lean/src/lib.rs", ok, &["repo_common", "spec_oracle"]);
     assert!(v.is_empty(), "{v:?}");
 }
 
@@ -1565,7 +1575,7 @@ fn tcb_rust_import_rejects_untrusted_modules_and_non_tcb_crates() {
                pub fn t2() { let _ = self::reloc_tests::helper(); }\n\
                pub fn ok() { let _ = repo_common_like::thing; }\n";
     let v = check_source(
-        "tools/rust-obj2lean/src/trusted_extractor/mod.rs",
+        "tools/elf2lean/src/trusted_extractor/mod.rs",
         bad,
         &["repo_common"],
     );
@@ -1587,7 +1597,7 @@ fn tcb_rust_import_workspace_crates_follow_classify_path() {
     use crate::tcb_rust_import::workspace_crates;
     let paths = [
         "tools/dev/repo-common/Cargo.toml".to_string(),
-        "tools/rust-obj2lean/Cargo.toml".to_string(),
+        "tools/elf2lean/Cargo.toml".to_string(),
         "tools/proc-snapshot/Cargo.toml".to_string(),
         "tools/dev/spec-oracle/Cargo.toml".to_string(),
         "tools/Cargo.toml".to_string(),
@@ -1597,9 +1607,9 @@ fn tcb_rust_import_workspace_crates_follow_classify_path() {
     assert_eq!(
         workspace_crates(&paths),
         vec![
+            ("elf2lean".to_string(), true),
             ("proc_snapshot".to_string(), false),
             ("repo_common".to_string(), false),
-            ("rust_obj2lean".to_string(), true),
             ("spec_oracle".to_string(), false),
         ]
     );
@@ -1608,7 +1618,7 @@ fn tcb_rust_import_workspace_crates_follow_classify_path() {
 #[test]
 fn tcb_rust_import_repo_is_clean() {
     let root = crate::discovery::default_repo_root();
-    if !root.join("tools/rust-obj2lean/src/lib.rs").exists() {
+    if !root.join("tools/elf2lean/src/lib.rs").exists() {
         return;
     }
     let v = crate::tcb_rust_import::check(&root).unwrap();
@@ -1628,11 +1638,17 @@ fn spec_allowlists_have_no_stale_entries() {
         .iter()
         .map(|s| (*s).to_string())
         .collect();
-    for entry in fs::read_dir(root.join("Arm64/Trusted/Surface")).unwrap() {
-        let entry = entry.unwrap();
-        let name = entry.file_name().to_string_lossy().to_string();
-        if name.ends_with(".lean") {
-            allowed_paths.push(format!("Arm64/Trusted/Surface/{name}"));
+    for surface_dir in ["AsmCore/Surface", "Arm64/Trusted/Surface"] {
+        let dir = root.join(surface_dir);
+        if !dir.is_dir() {
+            continue;
+        }
+        for entry in fs::read_dir(&dir).unwrap() {
+            let entry = entry.unwrap();
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name.ends_with(".lean") {
+                allowed_paths.push(format!("{surface_dir}/{name}"));
+            }
         }
     }
     for path in allowed_paths {
@@ -1641,7 +1657,8 @@ fn spec_allowlists_have_no_stale_entries() {
             full.exists(),
             "stale allowlist entry `{path}`: file does not exist; remove it from SPEC_MACRO_SYNTAX_ALLOWLIST"
         );
-        let code = strip_comments_and_strings(&fs::read_to_string(&full).unwrap());
+        let source = fs::read_to_string(&full).unwrap();
+        let code = strip_comments_and_strings(&source);
         let has_spec_line_rule = crate::policy::LINE_RULES
             .iter()
             .filter(|r| matches!(r.scope, crate::policy::Scope::SpecNonSurface))
@@ -1654,9 +1671,13 @@ fn spec_allowlists_have_no_stale_entries() {
                     .iter()
                     .any(|(n, _)| *n == a.name || *n == base)
             });
+        let reexports_asm_core_surface = path.starts_with("Arm64/Trusted/Surface/")
+            && crate::lex::extract_imports_from_str(&code, &source)
+                .iter()
+                .any(|e| e.imported.starts_with("AsmCore.Surface."));
         assert!(
-            has_spec_line_rule || has_spec_attr,
-            "`{path}` is permitted to define macros/syntax/notations, so it must actually use one (move pure definitions to `Arm64/Trusted/Spec/` or remove stale `SPEC_MACRO_SYNTAX_ALLOWLIST` entries)"
+            has_spec_line_rule || has_spec_attr || reexports_asm_core_surface,
+            "`{path}` is permitted to define macros/syntax/notations, so it must actually use one or re-export `AsmCore.Surface.*` (move pure definitions to `Spec/` or remove stale `SPEC_MACRO_SYNTAX_ALLOWLIST` entries)"
         );
     }
     assert!(
@@ -1687,8 +1708,10 @@ fn spec_allowlists_have_no_stale_entries() {
 #[test]
 fn surface_macro_exemption_is_direct_children_only() {
     use crate::policy::is_spec_macro_syntax_allowed;
+    assert!(is_spec_macro_syntax_allowed("AsmCore/Surface/Ascii.lean"));
     assert!(is_spec_macro_syntax_allowed("Arm64/Trusted/Surface/Ascii.lean"));
     // Nested files would escape the non-recursive self-audit above, so they are never exempt.
+    assert!(!is_spec_macro_syntax_allowed("AsmCore/Surface/Sub/X.lean"));
     assert!(!is_spec_macro_syntax_allowed("Arm64/Trusted/Surface/Sub/X.lean"));
     assert!(!is_spec_macro_syntax_allowed("Arm64/Trusted/Surface/"));
     assert!(!is_spec_macro_syntax_allowed("Arm64/Trusted/Surface/README.md"));
@@ -1696,13 +1719,19 @@ fn surface_macro_exemption_is_direct_children_only() {
     assert!(!is_spec_macro_syntax_allowed("CaseStudies/Alpha/Spec/Surface/X.lean"));
     // The real tree has no nested `Surface/` directories (keep it that way).
     let root = crate::discovery::default_repo_root();
-    for entry in fs::read_dir(root.join("Arm64/Trusted/Surface")).unwrap() {
-        let entry = entry.unwrap();
-        assert!(
-            !entry.file_type().unwrap().is_dir(),
-            "`Arm64/Trusted/Surface/{}` is a directory; surface macro modules must be direct children",
-            entry.file_name().to_string_lossy()
-        );
+    for surface_dir in ["AsmCore/Surface", "Arm64/Trusted/Surface"] {
+        let dir = root.join(surface_dir);
+        if !dir.is_dir() {
+            continue;
+        }
+        for entry in fs::read_dir(&dir).unwrap() {
+            let entry = entry.unwrap();
+            assert!(
+                !entry.file_type().unwrap().is_dir(),
+                "`{surface_dir}/{}` is a directory; surface macro modules must be direct children",
+                entry.file_name().to_string_lossy()
+            );
+        }
     }
 }
 
@@ -2197,6 +2226,8 @@ fn trusted_tcb_directory_classification_fails_closed_on_unclassified_modules() {
 
     for core in [
         "Arm64.Trusted.ISA.Syntax",
+        "Arm64.Trusted.SystemISA",
+        "Arm64.Trusted.SystemISA.Semantics",
         "Arm64.Trusted.Process.Types",
         "Arm64.Trusted.Syscalls",
         "Arm64.Trusted.Syscalls.Include.Uapi",
@@ -2283,7 +2314,7 @@ fn no_case_studies_excludes_case_study_paths_from_tree_and_totals() {
     assert!(is_case_study_path("tools/proc-snapshot/src/lib.rs"));
     assert!(!is_case_study_path("Arm64/Trusted/ISA/Syntax.lean"));
     assert!(!is_case_study_path("ProofLib/SepLogic.lean"));
-    assert!(!is_case_study_path("tools/rust-obj2lean/src/lib.rs"));
+    assert!(!is_case_study_path("tools/elf2lean/src/lib.rs"));
 
     let entries = vec![
         (
@@ -2413,8 +2444,8 @@ fn canonical_convention_table_in_readme_and_policy_matches_live_classifier() {
             );
             match tier_raw {
                 None => assert!(
-                    !(cls.lib == Lib::Arm64 && cls.role == Role::Spec),
-                    "`Arm64:Spec` row `{sample_path}` must specify its `TrustedTcbTier`"
+                    !(matches!(cls.lib, Lib::AsmCore | Lib::Arm64) && cls.role == Role::Spec),
+                    "`AsmCore:Spec` / `Arm64:Spec` row `{sample_path}` must specify its `TrustedTcbTier`"
                 ),
                 Some("(`CoreInitOnly`)") => assert_eq!(
                     classify_trusted_tcb_module(&mod_name),
@@ -2444,6 +2475,7 @@ fn specs_codec_modules_and_layering() {
         "Specs.Dsl",
         "Specs.Dsl.SepLogic",
         "Specs.Dsl.Core",
+        "Specs.Dsl.Ct",
         "Specs.Dsl.Linux",
         "Specs.Dsl.RustAbi",
         "Specs.Dsl.Types",
@@ -2508,7 +2540,6 @@ fn specs_codec_modules_and_layering() {
         Lib::Equivalence,
         Lib::Arm64Testing,
         Lib::VerifiedLibraries,
-        Lib::FormalRfcs,
         Lib::Examples,
         Lib::Testing,
         Lib::Theorems,
@@ -2821,6 +2852,7 @@ fn whole_process_no_library_specs_blocks_dsl_and_list_sync() {
             "Specs.Dsl",
             "Specs.Dsl.Abi",
             "Specs.Dsl.Core",
+            "Specs.Dsl.Ct",
             "Specs.Dsl.Linux",
             "Specs.Dsl.RustAbi",
             "Specs.Dsl.RustDemangle",
@@ -2849,20 +2881,12 @@ fn whole_process_no_library_specs_blocks_dsl_and_list_sync() {
             "CaseStudies/Alpha/Spec/Top.lean",
             "import Specs.Dsl\ndef ok := 1\n",
         ),
-        (
-            "FormalRfcs/Widget/Spec/Top.lean",
-            "import Specs.Dsl.SepLogic\ndef bad := 1\n",
-        ),
     ])
     .unwrap();
     let v = ws.check_whole_process_no_library_specs();
     assert!(
         has(&v, "CaseStudies/Hashbrown/Spec/Top.lean", policy::WHOLE_PROCESS_NO_LIBRARY_SPECS_RULE),
         "expected whole-process violation for Hashbrown: {v:#?}"
-    );
-    assert!(
-        has(&v, "FormalRfcs/Widget/Spec/Top.lean", policy::WHOLE_PROCESS_NO_LIBRARY_SPECS_RULE),
-        "expected whole-process violation for FormalRfcs: {v:#?}"
     );
     assert!(
         !v.iter().any(|x| x.path == "CaseStudies/Alpha/Spec/Top.lean"),
@@ -2937,123 +2961,7 @@ fn whole_process_packages_and_library_spec_modules_match_live_repo() {
 }
 
 #[test]
-fn formal_rfcs_model_modules_are_classified() {
-    use crate::policy::classify_path;
-    let cases = [
-        ("FormalRfcs.Common.Spec.Cli", Lib::FormalRfcs, Role::Spec),
-        ("FormalRfcs.Common.Spec", Lib::FormalRfcs, Role::Spec),
-        ("FormalRfcs.Widget.Spec", Lib::FormalRfcs, Role::Spec),
-        ("FormalRfcs.Widget.Spec.Top", Lib::FormalRfcs, Role::Spec),
-        (
-            "FormalRfcs.Common.Proofs.Basic",
-            Lib::FormalRfcs,
-            Role::Proof,
-        ),
-        (
-            "FormalRfcs.Widget.Proofs.Basic",
-            Lib::FormalRfcs,
-            Role::Proof,
-        ),
-        (
-            "FormalRfcs.Common.Testing.CliExamples",
-            Lib::Testing,
-            Role::Test,
-        ),
-        ("FormalRfcs.Widget.Testing", Lib::Testing, Role::Test),
-        (
-            "FormalRfcs.Widget.Testing.Audit.Fixtures",
-            Lib::Testing,
-            Role::Fixture,
-        ),
-    ];
-    for (module, lib, role) in cases {
-        assert_eq!(
-            classify(module),
-            Some(ModuleClass { lib, role }),
-            "{module}"
-        );
-    }
-    assert!(discovery::is_spec_path("FormalRfcs/Common/Spec/Cli.lean"));
-    assert!(discovery::is_spec_path("FormalRfcs/Widget/Spec/Top.lean"));
-    assert!(!discovery::is_spec_path(
-        "FormalRfcs/Widget/Proofs/Basic.lean"
-    ));
-    // Fail closed: no umbrella modules, stray subdirectories, or `Common` implementation packages.
-    for unknown in [
-        "FormalRfcs",
-        "FormalRfcs.Widget",
-        "FormalRfcs.Common",
-        "FormalRfcs.Common.Helpers",
-        "FormalRfcs.Common.Alpha.Spec",
-        "FormalRfcs.Testing.Foo",
-        "FormalRfcs.Common.Drivers.Foo",
-    ] {
-        assert_eq!(classify(unknown), None, "{unknown}");
-    }
-    assert_eq!(classify_path("FormalRfcs/stray.txt"), None);
-    assert_eq!(classify_path("FormalRfcs/Widget/notes.txt"), None);
-}
-
-#[test]
-fn formal_rfcs_implementation_packages_are_classified_like_case_studies() {
-    use crate::policy::{TrustCategory, classify_path};
-    // Every `CaseStudies/Alpha/<rest>` classifies exactly like `FormalRfcs/Widget/Alpha/<rest>`.
-    let rests = [
-        "",
-        ".Spec",
-        ".Spec.Top",
-        ".Proofs.Main",
-        ".Witness.Foo",
-        ".Generated",
-        ".Generated.AlphaPlacedObj",
-        ".Generated.AlphaElfObj",
-        ".Generated.AlphaCode",
-        ".Theorems",
-        ".Theorems.Top",
-        ".Testing.SpecAudit",
-        ".Testing.Audit.Fixtures",
-        ".Stray",
-        ".Implementation.Foo",
-    ];
-    for rest in rests {
-        let cs = format!("CaseStudies.Alpha{rest}");
-        let fr = format!("FormalRfcs.Widget.Alpha{rest}");
-        assert_eq!(classify(&fr), classify(&cs), "{fr} vs {cs}");
-        assert_eq!(is_generated(&fr), is_generated(&cs), "{fr}");
-        assert_eq!(
-            discovery::is_testing_module(&fr),
-            discovery::is_testing_module(&cs),
-            "{fr}"
-        );
-    }
-    assert_eq!(
-        classify("FormalRfcs.Widget.Alpha.Spec.Top").map(|c| c.lib),
-        Some(Lib::Examples)
-    );
-    assert_eq!(
-        classify_path("FormalRfcs/Widget/Alpha/Spec/Top.lean"),
-        Some(TrustCategory::CaseStudiesTcb)
-    );
-    assert_eq!(
-        discovery::standalone_package_of("FormalRfcs.Widget.Alpha.Proofs.Main").as_deref(),
-        Some("FormalRfcs.Widget.Alpha")
-    );
-    assert_eq!(
-        discovery::standalone_package_of("CaseStudies.Alpha.Spec").as_deref(),
-        Some("CaseStudies.Alpha")
-    );
-    for none in [
-        "FormalRfcs.Widget.Spec.Top",
-        "FormalRfcs.Common.Spec.Cli",
-        "VerifiedLibraries.Gamma.Spec",
-        "ProofLib.Core",
-    ] {
-        assert_eq!(discovery::standalone_package_of(none), None, "{none}");
-    }
-}
-
-#[test]
-fn discover_campaign_package_dirs_finds_case_studies_and_formal_rfc_implementations() {
+fn discover_campaign_package_dirs_finds_case_studies() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     for (rel, contents) in [
@@ -3061,23 +2969,6 @@ fn discover_campaign_package_dirs_finds_case_studies_and_formal_rfc_implementati
         ("CaseStudies/Beta/lakefile.toml", "name = \"beta\"\n"),
         ("CaseStudies/_template/lakefile.lean", "package t\n"),
         ("CaseStudies/NoLake/Spec.lean", "def x := 1\n"),
-        ("FormalRfcs/lakefile.toml", "name = \"formal-rfcs\"\n"),
-        ("FormalRfcs/Common/Spec/Cli.lean", "def x := 1\n"),
-        ("FormalRfcs/Common/Alpha/lakefile.toml", "name = \"bad\"\n"),
-        ("FormalRfcs/Widget/Spec/Top.lean", "def y := 1\n"),
-        (
-            "FormalRfcs/Widget/Alpha/lakefile.toml",
-            "name = \"widget-alpha\"\n",
-        ),
-        (
-            "FormalRfcs/Widget/Beta/lakefile.lean",
-            "package widgetBeta\n",
-        ),
-        (
-            "FormalRfcs/Widget/Testing/lakefile.toml",
-            "name = \"bad\"\n",
-        ),
-        ("FormalRfcs/Widget/NoLake/Spec/Top.lean", "def z := 1\n"),
     ] {
         let p = root.join(rel);
         fs::create_dir_all(p.parent().unwrap()).unwrap();
@@ -3090,298 +2981,6 @@ fn discover_campaign_package_dirs_finds_case_studies_and_formal_rfc_implementati
             "CaseStudies/Beta".to_string(),
         ]
     );
-}
-
-#[test]
-fn formal_rfcs_package_layering_and_isolation() {
-    let v = check(&[
-        ("Arm64.lean", "def a := 1\n"),
-        (
-            "ProofLib/Core.lean",
-            "import Arm64\ntheorem p : True := trivial\n",
-        ),
-        (
-            "VerifiedLibraries/Gamma/Spec.lean",
-            "import Arm64\ndef gs := 1\n",
-        ),
-        ("Equivalence/Spec/Basic.lean", "import Arm64\ndef es := 1\n"),
-        ("Arm64/Testing/Helper.lean", "import Arm64\ndef th := 1\n"),
-        (
-            "FormalRfcs/Common/Spec/Cli.lean",
-            "import Arm64\nimport VerifiedLibraries.Gamma.Spec\ndef cli := 1\n",
-        ),
-        (
-            "FormalRfcs/Widget/Spec/Top.lean",
-            "import FormalRfcs.Common.Spec.Cli\ndef top := 1\n",
-        ),
-        (
-            "FormalRfcs/Widget/Spec/BadProof.lean",
-            "import FormalRfcs.Widget.Proofs.Basic\ndef bad := 1\n",
-        ),
-        (
-            "FormalRfcs/Widget/Proofs/Basic.lean",
-            "import FormalRfcs.Widget.Spec.Top\nimport ProofLib.Core\ntheorem b : True := trivial\n",
-        ),
-        (
-            "FormalRfcs/Widget/Proofs/BadUp.lean",
-            "import Equivalence.Spec.Basic\nimport Arm64.Testing.Helper\nimport CaseStudies.Alpha.Spec\nimport FormalRfcs.Widget.Alpha.Spec\ntheorem u : True := trivial\n",
-        ),
-        (
-            "FormalRfcs/Common/Testing/CliExamples.lean",
-            "import FormalRfcs.Common.Spec.Cli\ntheorem ex : True := trivial\n",
-        ),
-        (
-            "FormalRfcs/Widget/Alpha/Spec.lean",
-            "import FormalRfcs.Widget.Spec.Top\ndef aspec := 1\n",
-        ),
-        (
-            "FormalRfcs/Widget/Alpha/Proofs/Core.lean",
-            "import FormalRfcs.Widget.Alpha.Spec\nimport FormalRfcs.Widget.Proofs.Basic\ntheorem ac : True := trivial\n",
-        ),
-        (
-            "FormalRfcs/Widget/Alpha/Proofs/Sibling.lean",
-            "import FormalRfcs.Widget.Beta.Spec\ntheorem sib : True := trivial\n",
-        ),
-        (
-            "FormalRfcs/Widget/Beta/Spec.lean",
-            "import FormalRfcs.Widget.Spec.Top\ndef bspec := 1\n",
-        ),
-        (
-            "VerifiedLibraries/Gamma/Proofs/BadUp.lean",
-            "import FormalRfcs.Widget.Spec.Top\ntheorem g : True := trivial\n",
-        ),
-        (
-            "ProofLib/BadUp.lean",
-            "import FormalRfcs.Widget.Spec.Top\ntheorem pl : True := trivial\n",
-        ),
-        (
-            "Arm64/Testing/BadUp.lean",
-            "import FormalRfcs.Widget.Spec.Top\ntheorem at1 : True := trivial\n",
-        ),
-        (
-            "CaseStudies/Alpha/Spec.lean",
-            "import FormalRfcs.Widget.Spec.Top\ndef csa := 1\n",
-        ),
-        (
-            "CaseStudies/Alpha/Proofs/Core.lean",
-            "import FormalRfcs.Widget.Proofs.Basic\nimport FormalRfcs.Widget.Alpha.Spec\ntheorem cs : True := trivial\n",
-        ),
-    ]);
-    for ok in [
-        "FormalRfcs/Common/Spec/Cli.lean",
-        "FormalRfcs/Widget/Spec/Top.lean",
-        "FormalRfcs/Widget/Proofs/Basic.lean",
-        "FormalRfcs/Common/Testing/CliExamples.lean",
-        "FormalRfcs/Widget/Alpha/Spec.lean",
-        "FormalRfcs/Widget/Alpha/Proofs/Core.lean",
-        "FormalRfcs/Widget/Beta/Spec.lean",
-        "CaseStudies/Alpha/Spec.lean",
-    ] {
-        assert!(!v.iter().any(|x| x.path == ok), "{ok}: {v:#?}");
-    }
-    assert!(has(
-        &v,
-        "FormalRfcs/Widget/Spec/BadProof.lean",
-        "may only import Spec modules"
-    ));
-    // `FormalRfcs` may not import `Equivalence`, `Arm64Testing`, or case studies / implementation
-    // packages (`Examples`).
-    assert_eq!(
-        v.iter()
-            .filter(
-                |x| x.path == "FormalRfcs/Widget/Proofs/BadUp.lean" && x.rule.contains("layering")
-            )
-            .count(),
-        4,
-        "{v:#?}"
-    );
-    assert!(has(
-        &v,
-        "VerifiedLibraries/Gamma/Proofs/BadUp.lean",
-        "layering"
-    ));
-    assert!(has(&v, "ProofLib/BadUp.lean", "layering"));
-    assert!(has(&v, "Arm64/Testing/BadUp.lean", "layering"));
-    // Per-implementation packages are pairwise independent, from each other and from case studies.
-    assert!(has(
-        &v,
-        "FormalRfcs/Widget/Alpha/Proofs/Sibling.lean",
-        "package-isolation:"
-    ));
-    assert!(has(
-        &v,
-        "CaseStudies/Alpha/Proofs/Core.lean",
-        "package-isolation:"
-    ));
-    assert_eq!(
-        v.iter()
-            .filter(|x| x.path == "CaseStudies/Alpha/Proofs/Core.lean")
-            .count(),
-        1,
-        "{v:#?}"
-    );
-}
-
-#[test]
-fn formal_rfcs_trusted_impl_imports_are_own_rfc_only() {
-    let v = check(&[
-        ("Arm64.lean", "def a := 1\n"),
-        (
-            "Arm64/Trusted/Surface/FileBytes.lean",
-            "import Arm64\ndef fb := 1\n",
-        ),
-        (
-            "ProofLib/Core.lean",
-            "import Arm64\ntheorem p : True := trivial\n",
-        ),
-        (
-            "FormalRfcs/Common/Spec/Cli.lean",
-            "import Arm64\ndef cli := 1\n",
-        ),
-        (
-            "FormalRfcs/Widget/Spec/Top.lean",
-            "import FormalRfcs.Common.Spec.Cli\ndef top := 1\n",
-        ),
-        (
-            "FormalRfcs/Gadget/Spec/Top.lean",
-            "import FormalRfcs.Common.Spec.Cli\ndef gtop := 1\n",
-        ),
-        (
-            "FormalRfcs/Widget/Alpha/Spec/Top.lean",
-            "import Arm64.Trusted.Surface.FileBytes\nimport Std\nimport FormalRfcs.Common.Spec.Cli\nimport FormalRfcs.Widget.Spec.Top\ndef aspec := 1\n",
-        ),
-        (
-            "FormalRfcs/Widget/Alpha/Proofs/Main.lean",
-            "import FormalRfcs.Widget.Alpha.Spec.Top\nimport ProofLib.Core\ntheorem am : True := trivial\n",
-        ),
-        (
-            "FormalRfcs/Widget/Alpha/Theorems/Top.lean",
-            "import FormalRfcs.Widget.Alpha.Spec.Top\nimport FormalRfcs.Widget.Alpha.Proofs.Main\ntheorem at1 : True := trivial\n",
-        ),
-        (
-            "FormalRfcs/Widget/Beta/Spec/Top.lean",
-            "import FormalRfcs.Gadget.Spec.Top\ndef bspec := 1\n",
-        ),
-        (
-            "FormalRfcs/Widget/Beta/Theorems/Top.lean",
-            "import FormalRfcs.Gadget.Spec.Top\nimport FormalRfcs.Widget.Beta.Spec.Top\ntheorem bt : True := trivial\n",
-        ),
-        (
-            "FormalRfcs/Widget/Beta/Proofs/Main.lean",
-            "import FormalRfcs.Gadget.Spec.Top\ntheorem bp : True := trivial\n",
-        ),
-        (
-            "FormalRfcs/Widget/Alpha/Proofs/CrossImpl.lean",
-            "import FormalRfcs.Widget.Beta.Proofs.Main\ntheorem ci : True := trivial\n",
-        ),
-    ]);
-    for ok in [
-        "FormalRfcs/Widget/Alpha/Spec/Top.lean",
-        "FormalRfcs/Widget/Alpha/Proofs/Main.lean",
-        "FormalRfcs/Widget/Alpha/Theorems/Top.lean",
-    ] {
-        assert!(!v.iter().any(|x| x.path == ok), "{ok}: {v:#?}");
-    }
-    // A trusted implementation module may not import another RFC's `Spec`.
-    for bad in [
-        "FormalRfcs/Widget/Beta/Spec/Top.lean",
-        "FormalRfcs/Widget/Beta/Theorems/Top.lean",
-    ] {
-        assert!(
-            has(
-                &v,
-                bad,
-                "package-isolation: trusted formal RFC implementation module"
-            ),
-            "{bad}: {v:#?}"
-        );
-    }
-    // Untrusted `Proofs`/`Testing` modules in an implementation may not import another RFC or a
-    // sibling implementation's `Proofs`.
-    assert!(
-        has(
-            &v,
-            "FormalRfcs/Widget/Beta/Proofs/Main.lean",
-            "package-isolation:"
-        ),
-        "{v:#?}"
-    );
-    assert!(
-        has(
-            &v,
-            "FormalRfcs/Widget/Alpha/Proofs/CrossImpl.lean",
-            "package-isolation:"
-        ),
-        "{v:#?}"
-    );
-
-    // F3: RFC-level (`FormalRfcs/<Rfc>/{Spec,Proofs,Testing}/**`) and `FormalRfcs/Common/**`
-    // modules also obey cross-RFC, implementation, and case-study isolation, while
-    // `CaseStudies/<Pkg>/Spec/** -> FormalRfcs/<Rfc>/Spec/**` remains allowed.
-    let v_f3 = check(&[
-        ("Arm64.lean", "def a := 1\n"),
-        (
-            "FormalRfcs/Common/Spec/Cli.lean",
-            "import Arm64\ndef cli := 1\n",
-        ),
-        (
-            "FormalRfcs/Common/Spec/BadDown.lean",
-            "import FormalRfcs.Ogg.Spec.Dump\ndef bd := 1\n",
-        ),
-        (
-            "FormalRfcs/Ogg/Spec/Dump.lean",
-            "import FormalRfcs.Common.Spec.Cli\ndef oggDump := 1\n",
-        ),
-        (
-            "FormalRfcs/Cbor/Spec/Dump.lean",
-            "import FormalRfcs.Common.Spec.Cli\ndef cborDump := 1\n",
-        ),
-        (
-            "FormalRfcs/Deflate/Spec/Zlib.lean",
-            "import FormalRfcs.Common.Spec.Cli\ndef deflateZlib := 1\n",
-        ),
-        (
-            "FormalRfcs/Ogg/Spec/CrossRfc.lean",
-            "import FormalRfcs.Cbor.Spec.Dump\ndef x := 1\n",
-        ),
-        (
-            "FormalRfcs/Ogg/Libogg/Proofs/Main.lean",
-            "import FormalRfcs.Ogg.Spec.Dump\ntheorem m : True := trivial\n",
-        ),
-        (
-            "CaseStudies/Zlib/Spec/ZlibFormat.lean",
-            "import FormalRfcs.Deflate.Spec.Zlib\ndef zf := 1\n",
-        ),
-        (
-            "CaseStudies/Zlib/Proofs/Main.lean",
-            "import CaseStudies.Zlib.Spec.ZlibFormat\ntheorem zm : True := trivial\n",
-        ),
-        (
-            "FormalRfcs/Ogg/Testing/BadImpl.lean",
-            "import FormalRfcs.Ogg.Libogg.Proofs.Main\ntheorem bi : True := trivial\n",
-        ),
-        (
-            "FormalRfcs/Ogg/Testing/BadCaseStudy.lean",
-            "import CaseStudies.Zlib.Proofs.Main\ntheorem bcs : True := trivial\n",
-        ),
-    ]);
-    assert!(
-        !v_f3
-            .iter()
-            .any(|x| x.path == "CaseStudies/Zlib/Spec/ZlibFormat.lean"),
-        "expected CaseStudies.Zlib.Spec.ZlibFormat -> FormalRfcs.Deflate.Spec.Zlib to pass: {v_f3:#?}"
-    );
-    for bad in [
-        "FormalRfcs/Common/Spec/BadDown.lean",
-        "FormalRfcs/Ogg/Spec/CrossRfc.lean",
-        "FormalRfcs/Ogg/Testing/BadImpl.lean",
-        "FormalRfcs/Ogg/Testing/BadCaseStudy.lean",
-    ] {
-        assert!(
-            has(&v_f3, bad, "package-isolation:"),
-            "expected package-isolation violation in `{bad}`: {v_f3:#?}"
-        );
-    }
 }
 
 #[test]
@@ -3529,6 +3128,137 @@ fn vendored_third_party_classification_and_import_guards() {
         ),
         "expected Workspace::load to scan vendored Iris files for unsafe: {loaded_v:#?}"
     );
+}
+
+#[test]
+fn asm_core_and_split_prooflib_layering_and_classification() {
+    use crate::policy::{TrustCategory, TrustedTcbTier, classify_path, classify_trusted_tcb_module};
+
+    // Classification
+    assert_eq!(
+        classify("AsmCore"),
+        Some(ModuleClass {
+            lib: Lib::AsmCore,
+            role: Role::Spec
+        })
+    );
+    assert_eq!(
+        classify("AsmCore.Memory"),
+        Some(ModuleClass {
+            lib: Lib::AsmCore,
+            role: Role::Spec
+        })
+    );
+    assert_eq!(
+        classify("ProofLib.Core.Pkg"),
+        Some(ModuleClass {
+            lib: Lib::ProofLib,
+            role: Role::Proof
+        })
+    );
+    assert_eq!(
+        classify("ProofLib.Arm64.Pkg"),
+        Some(ModuleClass {
+            lib: Lib::ProofLib,
+            role: Role::Proof
+        })
+    );
+    assert_eq!(
+        classify("ProofLib.Core.Testing.PolyIpmTests"),
+        Some(ModuleClass {
+            lib: Lib::Testing,
+            role: Role::Test
+        })
+    );
+    assert_eq!(
+        classify("ProofLib.Arm64.Testing.FastExec.UnitTests"),
+        Some(ModuleClass {
+            lib: Lib::Testing,
+            role: Role::Test
+        })
+    );
+
+    // Trusted TCB tiers
+    assert_eq!(
+        classify_trusted_tcb_module("AsmCore.Memory"),
+        Some(TrustedTcbTier::CoreInitOnly)
+    );
+    assert_eq!(
+        classify_trusted_tcb_module("AsmCore.Process.Semantics"),
+        Some(TrustedTcbTier::CoreInitOnly)
+    );
+    assert_eq!(
+        classify_trusted_tcb_module("AsmCore.Surface.Ascii"),
+        Some(TrustedTcbTier::SurfaceMacro)
+    );
+    assert_eq!(
+        classify_trusted_tcb_module("AsmCore"),
+        Some(TrustedTcbTier::SurfaceMacro)
+    );
+    assert_eq!(classify_trusted_tcb_module("AsmCore.Unknown"), None);
+
+    // Path categories (both pre-split Stage 1 and split Stage 2 ProofLib layouts)
+    assert_eq!(classify_path("AsmCore/lakefile.toml"), Some(TrustCategory::Infra));
+    assert_eq!(
+        classify_path("AsmCore/lake-manifest.json"),
+        Some(TrustCategory::Infra)
+    );
+    assert_eq!(classify_path("ProofLib/lakefile.toml"), Some(TrustCategory::Infra));
+    assert_eq!(
+        classify_path("ProofLib/lake-manifest.json"),
+        Some(TrustCategory::Infra)
+    );
+    assert_eq!(
+        classify_path("ProofLib/Core/lakefile.toml"),
+        Some(TrustCategory::Infra)
+    );
+    assert_eq!(
+        classify_path("ProofLib/Core/lake-manifest.json"),
+        Some(TrustCategory::Infra)
+    );
+    assert_eq!(
+        classify_path("ProofLib/Arm64/lakefile.toml"),
+        Some(TrustCategory::Infra)
+    );
+    assert_eq!(
+        classify_path("ProofLib/Arm64/lake-manifest.json"),
+        Some(TrustCategory::Infra)
+    );
+    assert_eq!(
+        classify_path("tools/vdec-ir/src/lib.rs"),
+        Some(TrustCategory::Proof)
+    );
+
+    // DAG: AsmCore <- Arm64 <- Specs <- ProofLib
+    assert!(Lib::AsmCore.may_import(Lib::AsmCore));
+    assert!(Lib::Arm64.may_import(Lib::AsmCore));
+    assert!(!Lib::AsmCore.may_import(Lib::Arm64));
+    assert!(Lib::Specs.may_import(Lib::AsmCore));
+    assert!(Lib::Specs.may_import(Lib::Arm64));
+    assert!(!Lib::AsmCore.may_import(Lib::Specs));
+    assert!(Lib::ProofLib.may_import(Lib::AsmCore));
+    assert!(!Lib::AsmCore.may_import(Lib::ProofLib));
+    assert!(Lib::Arm64Testing.may_import(Lib::AsmCore));
+    assert!(Lib::Equivalence.may_import(Lib::AsmCore));
+    assert!(Lib::Theorems.may_import(Lib::AsmCore));
+
+    // Engine closure counts both AsmCore and Arm64 modules.
+    let ws = Workspace::from_sources([
+        ("AsmCore/Memory.lean", "def mem := 0\n"),
+        (
+            "Arm64/Trusted/ISA/Syntax.lean",
+            "import AsmCore.Memory\ndef a64 := 0\n",
+        ),
+        (
+            "CaseStudies/Alpha/Spec/Top.lean",
+            "import Arm64.Trusted.ISA.Syntax\ndef s := 0\n",
+        ),
+    ])
+    .unwrap();
+    let alpha_closure = ws.whole_process_trusted_closure("Alpha");
+    assert!(alpha_closure.contains_key("AsmCore.Memory"));
+    assert!(alpha_closure.contains_key("Arm64.Trusted.ISA.Syntax"));
+    assert_eq!(ws.engine_closure_lines(alpha_closure.keys()), (2, 3));
 }
 
 #[test]

@@ -42,7 +42,8 @@ open Arm64
 open Arm64.Process (ProcessOutcome)
 open AtomSep (SepProp SepPersistent Dfrac MachineRegs AbiSpec AbiCallOk CalleeSavedPreserved
   OPEN_AUX_MASK OPEN_WRONLY_CREAT_TRUNC_BASE ValidRelFilePath cStringOfBytes updateFsEntries
-  ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit fdOwn fdCredit fsEntries emp)
+  ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit fdOwn fdCredit fsEntries stdinStream emp
+  sepConj_mono_right sepExists_intro)
 open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.MuslRust (ErrnoOwn)
 open VerifiedLibraries.Mallocng (MallocngIface)
@@ -555,6 +556,24 @@ consumes `fdOwn fd .full entry`, restores `fdCredit 1`, and returns `0#64` (`sta
     ⌜rb'.x0 = 0#64⌝ ∗
     fdCredit 1
 
+/-- Open-stdio token (`∃ₛ rem, stdinStream rem`), witnessing `stdioClosed = 0#3` across
+`openat`/`close` pairs as required by `arm64-semantics` `#2298`'s `execOpenat` guard. -/
+@[expose] def stdioOpenTok : SepProp :=
+  ∃ₛ rem : List (BitVec 8), stdinStream rem
+
+/-- Combined `openat` capability: one free dynamic file-descriptor slot (`fdCredit 1`) together
+with an open batch `stdin` stream (`stdioOpenTok`). -/
+@[expose] def openatCap : SepProp :=
+  fdCredit 1 ∗ stdioOpenTok
+
+theorem stdioOpenTok_intro (rem : List (BitVec 8)) :
+    stdinStream rem ⊢ stdioOpenTok :=
+  sepExists_intro stdinStream rem
+
+theorem openatCap_intro (rem : List (BitVec 8)) :
+    fdCredit 1 ∗ stdinStream rem ⊢ openatCap :=
+  sepConj_mono_right (fdCredit 1) (stdioOpenTok_intro rem)
+
 /-- Contract for musl `open(pathPtr, flags, mode)` opening an existing relative file read-only
 (`flags &&& ~~~OPEN_AUX_MASK = 0#32`, handling both `O_CLOEXEC` set and clear; `stackNeed := 112`). -/
 @[expose] def muslOpenRdonlySpec (pathPtr : BitVec 64) (dqFs dqPath : Dfrac)
@@ -568,7 +587,7 @@ consumes `fdOwn fd .full entry`, restores `fdCredit 1`, and returns `0#64` (`sta
       ValidRelFilePath (cStringOfBytes pathBytes) ∧
       entries (normalizePath (cStringOfBytes pathBytes)) = some (.file content) ∧
       ancestorWalkErrno? { entries := entries } (cStringOfBytes pathBytes) = none⌝ ∗
-    fdCredit 1 ∗
+    openatCap ∗
     fsEntries dqFs entries ∗
     ptsTo pathPtr dqPath (pathBytes ++ [0#8])
   post := fun rb rb' =>
@@ -579,6 +598,7 @@ consumes `fdOwn fd .full entry`, restores `fdCredit 1`, and returns `0#64` (`sta
       fdOwn (BitVec.ofNat 64 fd) .full
         { path := cStringOfBytes pathBytes, accMode := .rdonly, append := false,
           cloexec := (rb.x1.truncate 32 &&& O_CLOEXEC_W32) != 0#32, offset := 0 } ∗
+      stdioOpenTok ∗
       fsEntries dqFs entries ∗
       ptsTo pathPtr dqPath (pathBytes ++ [0#8])
 
@@ -595,13 +615,13 @@ consumes `fdOwn fd .full entry`, restores `fdCredit 1`, and returns `0#64` (`sta
       ValidRelFilePath (cStringOfBytes pathBytes) ∧
       entries (normalizePath (cStringOfBytes pathBytes)) = none ∧
       ancestorWalkErrno? { entries := entries } (cStringOfBytes pathBytes) = none⌝ ∗
-    fdCredit 1 ∗
+    openatCap ∗
     fsEntries dqFs entries ∗
     ptsTo pathPtr dqPath (pathBytes ++ [0#8]) ∗
     ErrnoOwn
   post := fun _ rb' =>
     ⌜rb'.x0 = -1#64⌝ ∗
-    fdCredit 1 ∗
+    openatCap ∗
     fsEntries dqFs entries ∗
     ptsTo pathPtr dqPath (pathBytes ++ [0#8]) ∗
     ErrnoOwn
@@ -620,7 +640,7 @@ truncating a relative file (`mode &&& 0600 == 0600`; `stackNeed := 112`). -/
       ValidRelFilePath (cStringOfBytes pathBytes) ∧
       entries (normalizePath (cStringOfBytes pathBytes)) ≠ some .dir ∧
       ancestorWalkErrno? { entries := entries } (cStringOfBytes pathBytes) = none⌝ ∗
-    fdCredit 1 ∗
+    openatCap ∗
     fsEntries .full entries ∗
     ptsTo pathPtr dqPath (pathBytes ++ [0#8])
   post := fun rb rb' =>
@@ -631,6 +651,7 @@ truncating a relative file (`mode &&& 0600 == 0600`; `stackNeed := 112`). -/
       fdOwn (BitVec.ofNat 64 fd) .full
         { path := cStringOfBytes pathBytes, accMode := .wronly, append := false,
           cloexec := (rb.x1.truncate 32 &&& O_CLOEXEC_W32) != 0#32, offset := 0 } ∗
+      stdioOpenTok ∗
       fsEntries .full
         (updateFsEntries entries (normalizePath (cStringOfBytes pathBytes)) (some (.file []))) ∗
       ptsTo pathPtr dqPath (pathBytes ++ [0#8])

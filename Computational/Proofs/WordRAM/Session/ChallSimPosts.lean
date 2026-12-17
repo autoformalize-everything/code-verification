@@ -11,112 +11,67 @@ module
 
 public import Computational.Proofs.WordRAM.Session.Fig8SimBridge  -- proof-setup: allow-public-import Fig8ROutBound and fig8SmRTSer appear in exported theorems
 public import Computational.Proofs.WordRAM.Session.Fig8ChallCodecs  -- proof-setup: allow-public-import fig8ChalAnsA_at appears in exported theorems
-public import Computational.Proofs.WordRAM.Session.LinkSlices  -- proof-setup: allow-public-import sharedWF_f8 and fig8AnsCap appear in exported theorems
+public import Computational.Proofs.WordRAM.Session.LinkSlices  -- proof-setup: allow-public-import fig8AnsCap appears in exported theorems
 
 /-!
-# `challSim` / `privRedB` output post-conditions (`ChallSimPosts`, C7B)
+# `challSim` / `privRedB` output post-conditions (`ChallSimPosts`)
 
-**Not trusted.** Non-DF analogue of `ChallSimDFPosts`: converts the `Fig8G` answer predicate
-`fig8ChalAnsA_at w capPrim (fig8AnsCap ℓ q n) capNat` (or `sharedWF_f8`) into `Fig8RMatch` and
-`Fig8ROutBound`, including the challenge-message masking step inside `simDeliverC`
-(`some (.inr (t', i', m))` → `some (.inr (t', i', none))`).
+**Not trusted.** Converts `fig8ChalAnsA_at` into `Fig8ROutBound` (including challenge-message
+masking in `simDeliverC` and the `.cr` tail condition).
 -/
 
 public section
 
 set_option autoImplicit false
 
+open CryptoGames.CBC (Plain)
 open CryptoGames.CKA (DHFun)
 open CryptoGames.LibsignalSession (Crypto PublicKey)
+open CryptoGames.Ratchet.LibsignalInst (LibsignalMsgPublicPart)
 open CryptoGames.SM (RecvResult)
 open CryptoVerification.E2E (Bytes)
-open CryptoVerification.E2E.RAM (Fig8G)
 open CryptoVerification.LibsignalSpqrV1 (MlKem)
 open MainSecurity (BitCodec)
-open ReductionDsl (PlainT fig8CtOfV fig8CtT fig8SmCodec fig8SmIface fig8StOfV fig8StT lpubOfV lpubT
-  smRrDec smRrT)
+open ReductionDsl (PlainT fig8CtOfV fig8CtT fig8SmIface fig8StOfV fig8StT lpubOfV lpubT smRrDec
+  smRrT)
 
 namespace Computational.Proofs.WordRAM.Session.ChallSimPosts
 
 open Computational.Proofs.WordRAM.Session.Fig8ChallCodecs (fig8ChalAnsA_at)
-open Computational.Proofs.WordRAM.Session.Fig8ExtCode (sessWireAnsA)
-open Computational.Proofs.WordRAM.Session.Fig8PhaseCodecs (Fig8RMatch fig8SmRTSer
-  fig8SmRTSer_bits_arm0 fig8SmRTSer_bits_arm1 fig8SmRTSer_bits_arm2)
-open Computational.Proofs.WordRAM.Session.Fig8SimBridge (Fig8ROutBound fig8ROutBound_inl_none
-  fig8ROutBound_inr_inl_none fig8ROutBound_inr_inr_none)
-open Computational.Proofs.WordRAM.Session.Fig8WireBij (fig8AnsFwd fig8OfQ fig8SmWireBij)
-open Computational.Proofs.WordRAM.Session.LinkSlices (fig8AnsCap sharedWF_f8)
+open Computational.Proofs.WordRAM.Session.Fig8PhaseCodecs (fig8SmRTSer fig8SmRTSer_bits_arm0
+  fig8SmRTSer_bits_arm1 fig8SmRTSer_bits_arm2)
+open Computational.Proofs.WordRAM.Session.Fig8SimBridge (Fig8ROutBound)
+open Computational.Proofs.WordRAM.Session.LinkSlices (fig8AnsCap)
 
-/-! ## 1. Arm-wise `Fig8ROutBound` from `BitCodec.encode` lengths -/
-
-/-- Replacing the message payload of `some (.accepted t' i' m)` with `none` cannot increase the
-`BitCodec.encode` length (used when `simDeliverC` masks a challenge message). -/
 theorem encode_opt_recvResult_mask_le {M : Type} [BitCodec M] (t' i' : ℕ) (m : Option M) :
     (BitCodec.encode (some (RecvResult.accepted t' i' (none : Option M)))).length ≤
       (BitCodec.encode (some (RecvResult.accepted t' i' m))).length := by
   cases m with
   | none => exact le_rfl
-  | some x =>
+  | some _ =>
       change (false :: _).length ≤ (false :: _).length
-      simp only [BitCodec.encode, List.length_cons, List.length_append, List.length_nil]
-      omega
+      simp only [BitCodec.encode, List.length_cons, List.length_append, List.length_nil]; omega
 
-/-- Arm-1 bit length is non-increasing when `m` is masked to `none`. -/
-theorem fig8SmRTSer_arm1_mask_le {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] (t' i' : ℕ)
-    (m : Option ((lpubT (ℓ := ℓ) (Pt := Pt)).denote × (PlainT (ℓ := ℓ) (Pt := Pt)).denote)) :
-    ((fig8SmRTSer (ℓ := ℓ) (Pt := Pt) w).bits (.inr (.inl (some (.inr (t', i', none)))))).length ≤
-      ((fig8SmRTSer (ℓ := ℓ) (Pt := Pt) w).bits (.inr (.inl (some (.inr (t', i', m)))))).length := by
-  rw [fig8SmRTSer_bits_arm1, fig8SmRTSer_bits_arm1]
-  simpa only [Option.map_some, smRrDec, Option.map_none] using
-    encode_opt_recvResult_mask_le t' i' (m.map fun (pv, p) => (lpubOfV pv, p))
-
-/-- `Fig8ROutBound` on arm 0 from `BitCodec.encode` length `≤ 48 * ℓ + 2 ^ 26`. -/
-theorem fig8ROutBound_arm0_of_len {ℓ w n q : ℕ} {Pt : Type} [BitCodec Pt]
-    (ct? : Option (fig8CtT (ℓ := ℓ) (Pt := Pt)).denote)
-    (h : (BitCodec.encode (ct?.map fig8CtOfV)).length ≤ 48 * ℓ + 2 ^ 26) :
-    Fig8ROutBound (ℓ := ℓ) (Pt := Pt) w n q (.inl ct?) := by
-  show ((fig8SmRTSer (ℓ := ℓ) (Pt := Pt) w).bits (.inl ct?)).length ≤ 48 * ℓ + 2 ^ 26
-  rw [fig8SmRTSer_bits_arm0]
-  exact h
-
-/-- `Fig8ROutBound` on arm 1 from `BitCodec.encode` length `≤ 2 * n + 48 * ℓ + 2 ^ 26`. -/
-theorem fig8ROutBound_arm1_of_len {ℓ w n q : ℕ} {Pt : Type} [BitCodec Pt]
-    (rr? : Option (smRrT (.prod (lpubT (ℓ := ℓ) (Pt := Pt)) PlainT)).denote)
-    (h : (BitCodec.encode (rr?.map (smRrDec fun (pv, m) => (lpubOfV pv, m)))).length ≤
-      2 * n + 48 * ℓ + 2 ^ 26) :
-    Fig8ROutBound (ℓ := ℓ) (Pt := Pt) w n q (.inr (.inl rr?)) := by
-  show ((fig8SmRTSer (ℓ := ℓ) (Pt := Pt) w).bits (.inr (.inl rr?))).length ≤
-    2 * n + 48 * ℓ + 2 ^ 26
-  rw [fig8SmRTSer_bits_arm1]
-  exact h
-
-/-- `Fig8ROutBound` on arm 1 is preserved when masking the accepted message to `none`. -/
 theorem fig8ROutBound_arm1_mask {ℓ w n q : ℕ} {Pt : Type} [BitCodec Pt] (t' i' : ℕ)
     (m : Option ((lpubT (ℓ := ℓ) (Pt := Pt)).denote × (PlainT (ℓ := ℓ) (Pt := Pt)).denote))
     (h : Fig8ROutBound (ℓ := ℓ) (Pt := Pt) w n q (.inr (.inl (some (.inr (t', i', m)))))) :
-    Fig8ROutBound (ℓ := ℓ) (Pt := Pt) w n q (.inr (.inl (some (.inr (t', i', none))))) :=
-  le_trans (fig8SmRTSer_arm1_mask_le (ℓ := ℓ) (Pt := Pt) (w := w) t' i' m) h
+    Fig8ROutBound (ℓ := ℓ) (Pt := Pt) w n q (.inr (.inl (some (.inr (t', i', none))))) := by
+  have hle : ((fig8SmRTSer (ℓ := ℓ) (Pt := Pt) w).bits
+        (.inr (.inl (some (.inr (t', i', none)))))).length ≤
+      ((fig8SmRTSer (ℓ := ℓ) (Pt := Pt) w).bits
+        (.inr (.inl (some (.inr (t', i', m)))))).length := by
+    rw [fig8SmRTSer_bits_arm1, fig8SmRTSer_bits_arm1]
+    simpa only [Option.map_some, smRrDec, Option.map_none] using
+      encode_opt_recvResult_mask_le t' i' (m.map fun (pv, p) => (lpubOfV pv, p))
+  exact le_trans hle h
 
-/-- `Fig8ROutBound` on arm 1 for `some (.inl ())` (rejected delivery/injection). -/
 theorem fig8ROutBound_arm1_rejected {ℓ w n q : ℕ} {Pt : Type} [BitCodec Pt] :
     Fig8ROutBound (ℓ := ℓ) (Pt := Pt) w n q (.inr (.inl (some (.inl ())))) := by
-  apply fig8ROutBound_arm1_of_len
+  show ((fig8SmRTSer (ℓ := ℓ) (Pt := Pt) w).bits (.inr (.inl (some (.inl ()))))).length ≤ _
+  rw [fig8SmRTSer_bits_arm1]
   have h1 : (BitCodec.encode (some (RecvResult.rejected :
-      RecvResult (CryptoGames.Ratchet.LibsignalInst.LibsignalMsgPublicPart ×
-        CryptoGames.CBC.Plain ℓ)))).length = 2 := rfl
+      RecvResult (LibsignalMsgPublicPart × Plain ℓ)))).length = 2 := rfl
   exact h1.le.trans (by omega)
-
-/-- `Fig8ROutBound` on arm 2 from `BitCodec.encode` length `≤ 48 * ℓ + 2 ^ 28 * (q + 2)`. -/
-theorem fig8ROutBound_arm2_of_len {ℓ w n q : ℕ} {Pt : Type} [BitCodec Pt]
-    (st? : Option (fig8StT (ℓ := ℓ) (Pt := Pt)).denote)
-    (h : (BitCodec.encode (st?.map fig8StOfV)).length ≤ 48 * ℓ + 2 ^ 28 * (q + 2)) :
-    Fig8ROutBound (ℓ := ℓ) (Pt := Pt) w n q (.inr (.inr st?)) := by
-  show ((fig8SmRTSer (ℓ := ℓ) (Pt := Pt) w).bits (.inr (.inr st?))).length ≤
-    48 * ℓ + 2 ^ 28 * (q + 2)
-  rw [fig8SmRTSer_bits_arm2]
-  exact h
-
-/-! ## 2. Direct projections from `fig8ChalAnsA_at` at `fig8AnsCap ℓ q n` -/
 
 section FromChalAns
 
@@ -125,54 +80,48 @@ variable {ℓ w n q capPrim capNat : ℕ} {Pt : Type} [BitCodec Pt] [Inhabited P
   {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
   {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
 
-/-- `fig8ChalAnsA_at` on `.tr` yields `Fig8ROutBound` on arm 0. -/
 theorem fig8ROutBound_of_ans_tr
     {x : ((fig8SmIface ℓ Pt).dom .tr).denote} {y : ((fig8SmIface ℓ Pt).cod .tr).denote}
     (h : fig8ChalAnsA_at (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam) w capPrim (fig8AnsCap ℓ q n) capNat (.inr (.inr .tr)) x y) :
     Fig8ROutBound (ℓ := ℓ) (Pt := Pt) w n q (.inl y) := by
-  apply fig8ROutBound_arm0_of_len
+  show ((fig8SmRTSer (ℓ := ℓ) (Pt := Pt) w).bits (.inl y)).length ≤ _
+  rw [fig8SmRTSer_bits_arm0]
   have hl : (BitCodec.encode (y.map fig8CtOfV)).length ≤ fig8AnsCap ℓ q n .tr := h.1
-  dsimp only [fig8AnsCap] at hl
-  omega
+  dsimp only [fig8AnsCap] at hl; omega
 
-/-- `fig8ChalAnsA_at` on `.ch` yields `Fig8ROutBound` on arm 0. -/
 theorem fig8ROutBound_of_ans_ch
     {x : ((fig8SmIface ℓ Pt).dom .ch).denote} {y : ((fig8SmIface ℓ Pt).cod .ch).denote}
     (h : fig8ChalAnsA_at (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam) w capPrim (fig8AnsCap ℓ q n) capNat (.inr (.inr .ch)) x y) :
     Fig8ROutBound (ℓ := ℓ) (Pt := Pt) w n q (.inl y) := by
-  apply fig8ROutBound_arm0_of_len
+  show ((fig8SmRTSer (ℓ := ℓ) (Pt := Pt) w).bits (.inl y)).length ≤ _
+  rw [fig8SmRTSer_bits_arm0]
   have hl : (BitCodec.encode (y.map fig8CtOfV)).length ≤ fig8AnsCap ℓ q n .ch := h.1
-  dsimp only [fig8AnsCap] at hl
-  omega
+  dsimp only [fig8AnsCap] at hl; omega
 
-/-- `fig8ChalAnsA_at` on `.dl` yields `Fig8ROutBound` on arm 1. -/
 theorem fig8ROutBound_of_ans_dl
     {x : ((fig8SmIface ℓ Pt).dom .dl).denote} {y : ((fig8SmIface ℓ Pt).cod .dl).denote}
     (h : fig8ChalAnsA_at (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam) w capPrim (fig8AnsCap ℓ q n) capNat (.inr (.inr .dl)) x y) :
     Fig8ROutBound (ℓ := ℓ) (Pt := Pt) w n q (.inr (.inl y)) := by
-  apply fig8ROutBound_arm1_of_len
+  show ((fig8SmRTSer (ℓ := ℓ) (Pt := Pt) w).bits (.inr (.inl y))).length ≤ _
+  rw [fig8SmRTSer_bits_arm1]
   have hl : (BitCodec.encode (y.map (smRrDec fun (pv, m) => (lpubOfV pv, m)))).length ≤
       fig8AnsCap ℓ q n .dl := h.1
-  dsimp only [fig8AnsCap] at hl
-  exact hl.trans (by omega)
+  dsimp only [fig8AnsCap] at hl; exact hl.trans (by omega)
 
-/-- `fig8ChalAnsA_at` on `.ij` yields `Fig8ROutBound` on arm 1. -/
 theorem fig8ROutBound_of_ans_ij
     {x : ((fig8SmIface ℓ Pt).dom .ij).denote} {y : ((fig8SmIface ℓ Pt).cod .ij).denote}
     (h : fig8ChalAnsA_at (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam) w capPrim (fig8AnsCap ℓ q n) capNat (.inr (.inr .ij)) x y) :
     Fig8ROutBound (ℓ := ℓ) (Pt := Pt) w n q (.inr (.inl y)) := by
-  apply fig8ROutBound_arm1_of_len
+  show ((fig8SmRTSer (ℓ := ℓ) (Pt := Pt) w).bits (.inr (.inl y))).length ≤ _
+  rw [fig8SmRTSer_bits_arm1]
   have hl : (BitCodec.encode (y.map (smRrDec fun (pv, m) => (lpubOfV pv, m)))).length ≤
       fig8AnsCap ℓ q n .ij := h.1
-  dsimp only [fig8AnsCap] at hl
-  exact hl.trans (by omega)
+  dsimp only [fig8AnsCap] at hl; exact hl.trans (by omega)
 
-/-- `fig8ChalAnsA_at` on `.cr` yields `Fig8ROutBound` on arm 2 and the `tcur` tail condition of
-`Fig8RMatch` (`∀ k > tc, vrTbl k = none`). -/
 theorem fig8ROutBound_and_tail_of_ans_cr
     {x : ((fig8SmIface ℓ Pt).dom .cr).denote} {y : ((fig8SmIface ℓ Pt).cod .cr).denote}
     (h : fig8ChalAnsA_at (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
@@ -182,16 +131,14 @@ theorem fig8ROutBound_and_tail_of_ans_cr
         y = some (p, (rk, (vs?, (vrTbl, (γv, (cur?, tc)))))) →
         ∀ k > tc, vrTbl k = none := by
   refine ⟨?_, ?_⟩
-  · apply fig8ROutBound_arm2_of_len
+  · show ((fig8SmRTSer (ℓ := ℓ) (Pt := Pt) w).bits (.inr (.inr y))).length ≤ _
+    rw [fig8SmRTSer_bits_arm2]
     have hl : (BitCodec.encode (y.map fig8StOfV)).length ≤ fig8AnsCap ℓ q n .cr := h.1
     exact hl.trans (Nat.le_add_left _ _)
   · rintro p rk vs? vrTbl γv cur? tc rfl k hk
     have ht := h.2.2.2 (fig8StOfV (p, (rk, (vs?, (vrTbl, (γv, (cur?, tc))))))) rfl k hk
-    dsimp only [fig8StOfV] at ht
-    exact Option.map_eq_none_iff.mp ht
+    dsimp only [fig8StOfV] at ht; exact Option.map_eq_none_iff.mp ht
 
 end FromChalAns
-
-/-! ## 3. Generic `sharedWF_f8 → Fig8ROutBound` mirror of `ChallSimDFPosts` -/
 
 end Computational.Proofs.WordRAM.Session.ChallSimPosts

@@ -17,25 +17,42 @@ top-level repository directory or file; all other modules are treated as externa
 
 1. `Symbolic.*` and symbolic `BugInjection.*` modules import only `Symbolic.*`, symbolic
    `BugInjection.*`, `LibsignalBinary.*`, `GeneratedLean.*`, `DyLeanLemmas.*`, and external
-   packages (never `Computational.*` or computational `BugInjection.*`). Computational
-   bug-injection modules (`BugInjection/Framework/Computational*.lean`,
-   `BugInjection/Proofs/Computational/**`, and `BugInjection/**/DisproofComputational.lean`) may
-   import `Computational.*` (checked by `Computational/scripts/check_computational_deps.py`) and
-   other computational `BugInjection.*` modules, and must not import `Symbolic.*` or symbolic
-   `BugInjection.*` modules.
+   packages (never `Computational.*` or computational `BugInjection.*`). Furthermore, `Symbolic.*`
+   modules may import only `LibsignalBinary.Specifications.*` and `LibsignalBinary.UntrustedSpecs.*`
+   from `LibsignalBinary` (never `LibsignalBinary.Proofs.*` or other internal `LibsignalBinary`
+   modules). Computational
+   bug-injection modules split into three roles:
+   - `BugInjection/Framework/Computational*.lean` (trusted computational disproof predicates):
+     may import `Computational.Specifications.*`, `LibsignalBinary.Specifications.*`, and other
+     computational framework modules;
+   - `BugInjection/**/DisproofComputational.lean` (thin statement-only disproof wrappers): may
+     import only `BugInjection.Framework.Computational*`, `Computational.Specifications.*`,
+     `LibsignalBinary.Specifications.*`, `GeneratedLean.BugInjectionMutant`, and (privately)
+     carrier modules under `BugInjection.Proofs.Computational.*` (never `LibsignalBinary.Proofs.*`,
+     `ProofLib.*`, `BugInjection.Proofs.{Binary,Spec}.*`, or on-demand `Call<k>` modules);
+   - `BugInjection/Proofs/Computational/**` (untrusted disproof proof tree): may import
+     `Computational.{Specifications,Proofs}.*`, other computational `BugInjection.*` modules, and
+     symbolic-free shared binary carriers (`BugInjection/Proofs/Binary/`, `DirectElfCompat`,
+     `BugInjection/Proofs/Spec/CliExec/`), and must not reach `Symbolic.*`.
 2. `LibsignalBinary.*` imports only `LibsignalBinary.*`, `GeneratedLean.*`, `DyLeanLemmas.*`, and
-   external packages (never `Symbolic.*` or `BugInjection.*`).
+   external packages (never `Symbolic.*` or `BugInjection.*`). In addition,
+   `LibsignalBinary.UntrustedSpecs.*` modules may privately `import LibsignalBinary.Proofs.*` for
+   theorem proofs, but never `public import` proofs, tests, or machine-code modules
+   (`LibsignalBinary.Proofs.*`, `LibsignalBinary.SpecAudit`, `Arm64.Legacy.*`, `GeneratedLean.*`,
+   `ProofLib.*`, `VerifiedLibraries.*`, or any `Proofs`/`Tests` component), and
+   `LibsignalBinary/UntrustedSpecs/**/*Defs.lean` may not import those modules even privately.
 3. Modules outside `Symbolic/` and `BugInjection/` do not import `Symbolic.*` or `BugInjection.*`,
    except `comparator/` (`COMPARATOR_DIRS`).
 4. The local import closure of `STATEMENT_ROOTS` contains no computational or CryptoGames module
    (`CRYPTO_GAMES`).
-5. The local import closure of `HEADLINE_ROOTS` contains no proof, test, bug-injection, bridge,
-   theorem, spec-audit, or computational module (`HEADLINE_FORBIDDEN`, or any `Proofs`/`Tests`
-   component).
-6. `Symbolic/Theorems/*.lean` modules do not `public import` proof, test, bug-injection, or bridge
-   modules (`THEOREM_PUBLIC_FORBIDDEN`, or any `Proofs` component), and
-   `comparator/ComparatorChallenge/Symbolic/*.lean` modules do not import proof, test,
-   bug-injection, bridge, theorem, or computational modules.
+5. The local import closure of `HEADLINE_ROOTS` contains no proof, untrusted-spec, test,
+   bug-injection, bridge, theorem, spec-audit, or computational module (`HEADLINE_FORBIDDEN`, or
+   any `Proofs`/`Tests` component).
+6. `Symbolic/Theorems/*.lean` modules do not `public import` proof, untrusted-spec, test,
+   bug-injection, or bridge modules (`THEOREM_PUBLIC_FORBIDDEN`, or any `Proofs` component),
+   `BugInjection/**/DisproofComputational.lean` wrappers do not `public import` any `Proofs` module,
+   and `comparator/ComparatorChallenge/Symbolic/*.lean` modules do not import proof,
+   untrusted-spec, test, bug-injection, bridge, theorem, or computational modules.
 
 Rules 1 and 2 also report local `Symbolic.*`, `LibsignalBinary.*`, and `DyLeanLemmas.*` imports
 with no source file.
@@ -99,6 +116,7 @@ HEADLINE_FORBIDDEN = (
     "DyLeanLemmas",
     "Symbolic.Theorems",
     "LibsignalBinary.Proofs",
+    "LibsignalBinary.UntrustedSpecs",
     "LibsignalBinary.SpecAudit",
     "Computational",
 )
@@ -108,6 +126,7 @@ THEOREM_PUBLIC_FORBIDDEN = (
     "BugInjection",
     "DyLeanLemmas",
     "LibsignalBinary.Proofs",
+    "LibsignalBinary.UntrustedSpecs",
     "Computational.Proofs",
 )
 # Gitignored per-call aggregators (`Call<k>.lean`) and checkpoint directories (`Call<k>/`)
@@ -594,14 +613,21 @@ def main(argv=None):
     def is_comp_bug_injection_framework(rel):
         return rel.startswith("BugInjection/Framework/Computational")
 
+    def is_comp_bug_injection_disproof(rel):
+        return rel.startswith("BugInjection/") and rel.endswith("/DisproofComputational.lean")
+
+    def is_sym_bug_injection_disproof(rel):
+        return rel.startswith("BugInjection/") and rel.endswith("/DisproofSymbolic.lean")
+
     def is_comp_bug_injection_proof(rel):
-        return (
-            rel.startswith("BugInjection/Proofs/Computational/")
-            or (rel.startswith("BugInjection/") and rel.endswith("/DisproofComputational.lean"))
-        )
+        return rel.startswith("BugInjection/Proofs/Computational/")
 
     def is_comp_bug_injection(rel):
-        return is_comp_bug_injection_framework(rel) or is_comp_bug_injection_proof(rel)
+        return (
+            is_comp_bug_injection_framework(rel)
+            or is_comp_bug_injection_disproof(rel)
+            or is_comp_bug_injection_proof(rel)
+        )
 
     def is_shared_binary_carrier(rel):
         return (
@@ -644,6 +670,32 @@ def main(argv=None):
                     violations[1].append(f"{f}: imports {k} module {imp}")
                 elif k != "external" and imp not in path_of:
                     violations[1].append(f"{f}: imports {imp}, which has no source file")
+            elif t == BUG_INJECTION and is_comp_bug_injection_disproof(f):
+                if k == SYMBOLIC or (
+                    k == BUG_INJECTION
+                    and imp in path_of
+                    and not (
+                        is_comp_bug_injection_framework(path_of[imp])
+                        or is_comp_bug_injection_proof(path_of[imp])
+                    )
+                ):
+                    violations[1].append(f"{f}: imports {k} module {imp}")
+                elif k == BINARY and not under(imp, ("LibsignalBinary.Specifications",)):
+                    violations[1].append(
+                        f"{f}: imports non-specification {BINARY} module {imp}"
+                    )
+                elif k == "external" and imp != "GeneratedLean.BugInjectionMutant":
+                    violations[1].append(
+                        f"{f}: imports forbidden external/proof module {imp}"
+                    )
+                elif imp in path_of and reaches_symbolic_chain(imp) is not None:
+                    chain = reaches_symbolic_chain(imp)
+                    violations[1].append(
+                        f"{f}: transitively imports {SYMBOLIC} module {chain[-1]} "
+                        f"via {' -> '.join(chain)}"
+                    )
+                elif k != "external" and imp not in path_of:
+                    violations[1].append(f"{f}: imports {imp}, which has no source file")
             elif t == BUG_INJECTION and is_comp_bug_injection_proof(f):
                 if k == SYMBOLIC or (
                     k == BUG_INJECTION
@@ -672,11 +724,48 @@ def main(argv=None):
                         ):
                             continue
                     violations[1].append(f"{f}: imports {imp}, which has no source file")
+            elif t == BUG_INJECTION and is_sym_bug_injection_disproof(f):
+                if k == "computational":
+                    violations[1].append(f"{f}: imports {k} module {imp}")
+                elif k == SYMBOLIC and not under(imp, ("Symbolic.Specifications",)):
+                    violations[1].append(
+                        f"{f}: imports non-specification {SYMBOLIC} module {imp}"
+                    )
+                elif k == BINARY and not under(imp, ("LibsignalBinary.Specifications",)):
+                    violations[1].append(
+                        f"{f}: imports non-specification {BINARY} module {imp}"
+                    )
+                elif k == BUG_INJECTION and imp in path_of:
+                    imp_rel = path_of[imp]
+                    ok_bi = (
+                        (imp_rel.startswith("BugInjection/") and imp_rel.endswith("/Witness.lean"))
+                        or imp_rel.startswith("BugInjection/Proofs/Binary/")
+                        or (
+                            imp_rel.startswith("BugInjection/Framework/")
+                            and not is_comp_bug_injection_framework(imp_rel)
+                        )
+                    )
+                    if not ok_bi:
+                        violations[1].append(f"{f}: imports {k} module {imp}")
+                elif k == "external" and imp != "GeneratedLean.BugInjectionMutant":
+                    violations[1].append(
+                        f"{f}: imports forbidden external/proof module {imp}"
+                    )
+                elif k != "external" and imp not in path_of:
+                    violations[1].append(f"{f}: imports {imp}, which has no source file")
             elif t in (SYMBOLIC, BUG_INJECTION):
                 if k == "computational" or (
                     k == BUG_INJECTION and imp in path_of and is_comp_bug_injection(path_of[imp])
                 ):
                     violations[1].append(f"{f}: imports {k} module {imp}")
+                elif t == SYMBOLIC and k == BINARY and not under(
+                    imp, ("LibsignalBinary.Specifications", "LibsignalBinary.UntrustedSpecs")
+                ):
+                    violations[1].append(
+                        f"{f}: imports forbidden {BINARY} module {imp} "
+                        "(Symbolic.* may import only LibsignalBinary.Specifications.* or "
+                        "LibsignalBinary.UntrustedSpecs.*)"
+                    )
                 elif k != "external" and imp not in path_of:
                     decl_info = declared_calls.get(imp)
                     if decl_info is not None:
@@ -752,6 +841,30 @@ def main(argv=None):
                     violations[2].append(f"{f}: imports {imp}, which has no source file")
             elif k in (SYMBOLIC, BUG_INJECTION) and not f.startswith(COMPARATOR_DIRS):
                 violations[3].append(f"{f}: imports {imp}")
+        if under(mod, ("LibsignalBinary.UntrustedSpecs",)):
+            for imp in public_imports_of[mod]:
+                if (
+                    under(imp, ("LibsignalBinary.Proofs", "LibsignalBinary.SpecAudit", "Arm64.Legacy"))
+                    or top(imp) in (GENERATED, "ProofLib", "VerifiedLibraries")
+                    or has_component(imp, ("Proofs", "Tests"))
+                ):
+                    violations[2].append(
+                        f"{f}: public imports {imp} "
+                        "(LibsignalBinary.UntrustedSpecs.* may not publicly import proofs or "
+                        "machine-code modules)"
+                    )
+            if f.endswith("Defs.lean"):
+                for imp in imports_of[mod]:
+                    if (
+                        under(imp, ("LibsignalBinary.Proofs", "LibsignalBinary.SpecAudit", "Arm64.Legacy"))
+                        or top(imp) in (GENERATED, "ProofLib", "VerifiedLibraries")
+                        or has_component(imp, ("Proofs", "Tests"))
+                    ):
+                        violations[2].append(
+                            f"{f}: imports {imp} "
+                            "(LibsignalBinary.UntrustedSpecs/*Defs.lean must stay proof-free and "
+                            "machine-code-free)"
+                        )
 
     # Rule 4: local import closure of `STATEMENT_ROOTS`.
     parent, missing_roots = _bfs_closure(STATEMENT_ROOTS, path_of, imports_of)
@@ -769,12 +882,21 @@ def main(argv=None):
         if under(m, HEADLINE_FORBIDDEN) or has_component(m, ("Proofs", "Tests")):
             violations[5].append(f"{m} is in the closure: {_format_chain(m, headline_parent)}")
 
-    # Rule 6: `Symbolic/Theorems/*.lean` `public import`s and comparator challenge imports.
+    # Rule 6: `Symbolic/Theorems/*.lean` and `DisproofComputational.lean` `public import`s,
+    # plus comparator challenge imports.
     theorem_mods = [m for m in sorted(public_imports_of) if under(m, ("Symbolic.Theorems",))]
     for mod in theorem_mods:
         f = path_of[mod]
         for imp in public_imports_of[mod]:
             if under(imp, THEOREM_PUBLIC_FORBIDDEN) or has_component(imp, ("Proofs",)):
+                violations[6].append(f"{f}: public imports {imp}")
+    disproof_comp_mods = [
+        m for m in sorted(public_imports_of) if is_comp_bug_injection_disproof(path_of[m])
+    ]
+    for mod in disproof_comp_mods:
+        f = path_of[mod]
+        for imp in public_imports_of[mod]:
+            if has_component(imp, ("Proofs", "Tests")) or top(imp) == "ProofLib":
                 violations[6].append(f"{f}: public imports {imp}")
     challenge_mods = [
         m

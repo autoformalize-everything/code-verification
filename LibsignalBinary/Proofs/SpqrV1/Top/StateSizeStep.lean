@@ -598,7 +598,6 @@ private theorem Poly.serialize_length (p : Poly) :
     p.serialize.length = 2 * p.coefficients.length :=
   flatMap_u16ToBeBytes_length p.coefficients
 
-@[expose] def pointRaw (pt : Point) : Nat := 2 * pt.value.length + 22
 def polyRaw (p : Poly) : Nat := 2 * p.coefficients.length + 22
 
 private theorem map_intoPb_encoder_pts (pts : List Point) :

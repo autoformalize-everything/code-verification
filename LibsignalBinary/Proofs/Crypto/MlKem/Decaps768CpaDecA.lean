@@ -202,7 +202,7 @@ theorem exit_subAtom_clean {onExit : ProcessOutcome → Prop} {pl plSub : LinkPl
 theorem word32OfBytesLE_of_slice4 {bs s4 : List (BitVec 8)} {off : Nat}
     (hs : s4 = (bs.drop off).take 4) :
     Arm64.word32OfBytesLE bs off = Arm64.word32OfBytesLE s4 0 := by
-  subst hs; rw [Arm64.word32OfBytesLE.eq_1, Arm64.word32OfBytesLE.eq_1]
+  subst hs; unfold Arm64.word32OfBytesLE
   simp [List.getD_eq_getElem?_getD, List.getElem?_drop]
 
 /-! ## 2. `v - w` Subtraction & Barrett Loop (`+0x37e4 -> +0x388c`) -/

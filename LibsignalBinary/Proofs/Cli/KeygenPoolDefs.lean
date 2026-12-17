@@ -74,7 +74,7 @@ open LibsignalBinary.Proofs.Protocol.PoolAlloc5d (
   poolAllocSlots6400 DeserPoolBPred deserPoolPredCore_init
 )
 open LibsignalBinary.Proofs.Protocol.PoolAlloc5c1 (
-  DeserPoolHeap DeserHeap0 mkDeserPoolIface deserPoolHeap_absorb deserHeap0_mono
+  DeserPoolHeap DeserHeap0 mkDeserPoolIface mkDeserPoolIface_ctx deserPoolHeap_absorb deserHeap0_mono
 )
 open LibsignalBinary.Proofs.Protocol.PoolAlloc5c1a (
   rdlAllocDeserReqSpec rdlReallocDeserReqSpec
@@ -235,10 +235,15 @@ theorem rust_dealloc_deserHeap0_sym_ok {onExit : ProcessOutcome → Prop} {pl : 
       (rustDeallocDeserSpec γ pl ptr req gid0 ma0 m0 paFloor saFloor remPhys remSlots6400) := by
   let mPool := mkDeserPoolIface hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ
     gid0 ma0 m0 paFloor saFloor 0 0 remPhys remSlots6400
-  have hmPool : ctx ⊢ mPool.Ctx := hm
+  have hmPool : ctx ⊢ mPool.Ctx := by
+    dsimp only [mPool]; rw [mkDeserPoolIface_ctx]; exact hm
   have hraw := rust_dealloc_block_in_runtime_ctx mPool ptr req 0 0 hplR hrt hmPool
   refine AbiCallOk.conseq (spec := freeBlockBudgetSpec mPool.Heap mPool.Block ptr req 0 0 mPool.freeStackNeed)
-    (Nat.le_refl _) (fun _ => Entails.rfl) (fun _ _ => ?_) hraw
+    (Nat.le_refl _)
+    (fun _ => by
+      dsimp only [freeBlockBudgetSpec, rustDeallocDeserSpec, mPool, mkDeserPoolIface, DeserHeap0]
+      exact Entails.rfl)
+    (fun _ _ => ?_) hraw
   dsimp only [freeBlockBudgetSpec, rustDeallocDeserSpec, mPool, mkDeserPoolIface]
   exact deserPoolHeap_absorb γ pl (Nat.zero_le _) (Nat.zero_le _)
 

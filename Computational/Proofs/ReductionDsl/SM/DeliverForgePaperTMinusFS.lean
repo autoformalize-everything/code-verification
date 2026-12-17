@@ -30,6 +30,7 @@ Proves `SMVRInv`, `FSEngineInv`, `fsClamp`, and query-bound lemmas for `injectEB
 public section
 
 set_option autoImplicit false
+set_option linter.unusedSectionVars false
 
 open ReductionDsl OracleSpec OracleComp
 open CryptoGames CryptoGames.CKA CryptoGames.PRFPRNG CryptoGames.FSAEAD CryptoGames.SM
@@ -45,141 +46,18 @@ local notation "hdrTy" => ckaHdrTy KC Γ CCoins T I KR RSt K SS RS M E
 local notation "hdrCtTy" => ckaHdrCtTy KC Γ CCoins T I KR RSt K SS RS M E
 local notation "psTy" => ckaPsTy KC Γ CCoins T I KR RSt K SS RS M E
 local notation "rrTy" => ckaRrTy KC Γ CCoins T I KR RSt K SS RS M E
-
-private theorem b1Tail_support [DecidableEq T] [DecidableEq M] [DecidableEq E] [Inhabited E]
-    {ι : Type} {TSpec : OracleSpec.{0, 0} ι} {γV σV ssV rsV HS : Type}
-    (hk : Hooks TSpec HS Γ T RSt SS RS M E CCoins γV σV ssV rsV)
-    {tStar : ℕ} (cfg : Config M)
-    (es : EState (VP γV T σV ssV rsV) M (Header T × E) HS)
-    (P : Party) (c : Header T × E) (badT : ℕ → Prop) [DecidablePred badT]
-    (Inv : EState (VP γV T σV ssV rsV) M (Header T × E) HS → Prop)
-    (hSameG : ∀ {vrRes h'},
-      (vrRes, h') ∈ support ((vRecv hk es.g P (es.g.st P) c none).run es.h) →
-      Inv { es with h := h' } ∧ Inv { es with h := h', abort := true } ∧
-        Inv { es with g := { es.g with win := true }, h := h' })
-    (hCommit : ∀ {h' st' t' i' m' cmRes es''},
-      (some (some (st', t', i', m')), h') ∈ support ((vRecv hk es.g P (es.g.st P) c none).run es.h) →
-      (cmRes, es'') ∈ support ((commitE hk es.g P (es.g.st P) st' ⟨P.other, t', i'⟩).run { es with h := h' }) →
-      Inv (match cmRes with | none => es'' | some s₁ => { es'' with g := s₁ })) :
-    ∀ res ∈ support (((do
-      match ← liftH (vRecv hk es.g P (es.g.st P) c none) with
-      | none => abortE; return (none : Option (RecvResult M))
-      | some none => return some .rejected
-      | some (some (st', t', i', m')) =>
-        if badT t' then return some .rejected
-        let pos : SM.Pos := ⟨P.other, t', i'⟩
-        if DeliverForge.trivB1 tStar es.g pos then
-          match ← commitE hk es.g P (es.g.st P) st' pos with
-          | none => return none
-          | some s₁ => modify fun es => { es with g := s₁ }; return some (.accepted t' i' (some m'))
-        else
-          if cfg.injectFull t' then modify fun es => { es with g := { es.g with win := true } }
-          return some .rejected) :
-        EM TSpec γV T σV ssV rsV M E HS (Option (RecvResult M))).run es),
-      Inv res.2 := by
-  intro ⟨out, es'⟩ hmem
-  unfold abortE at hmem
-  rw [run_liftH_bind, mem_support_bind_iff] at hmem
-  obtain ⟨⟨vrRes, h'⟩, hvr, hmem⟩ := hmem
-  have ⟨h1, h2, h3⟩ := hSameG hvr
-  rcases vrRes with _ | _ | ⟨st', t', i', m'⟩
-  · simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind,
-      support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-    rcases hmem with ⟨_, rfl⟩; exact h2
-  · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-    rcases hmem with ⟨_, rfl⟩; exact h1
-  · by_cases hb : badT t'
-    · simp only [hb, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff,
-        Prod.mk.injEq] at hmem
-      rcases hmem with ⟨_, rfl⟩; exact h1
-    · simp only [hb, ↓reduceIte] at hmem
-      by_cases htriv : DeliverForge.trivB1 tStar es.g ⟨P.other, t', i'⟩
-      · simp only [htriv, ↓reduceIte, StateT.run_bind, mem_support_bind_iff] at hmem
-        obtain ⟨⟨cmRes, es''⟩, hcm, hmem⟩ := hmem
-        have hc := hCommit hvr hcm
-        rcases cmRes with _ | s₁
-        · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-          rcases hmem with ⟨_, rfl⟩; exact hc
-        · simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind,
-            support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-          rcases hmem with ⟨_, rfl⟩; exact hc
-      · simp only [htriv, Bool.false_eq_true, ↓reduceIte] at hmem
-        by_cases hf : cfg.injectFull t' <;>
-          (simp only [hf, ↓reduceIte, Bool.false_eq_true, StateT.run_bind, StateT.run_modify,
-             StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff,
-             Prod.mk.injEq] at hmem; rcases hmem with ⟨_, rfl⟩)
-        · exact h3
-        · exact h1
-
-private theorem injectEB1_support [DecidableEq T] [DecidableEq M] [DecidableEq E] [Inhabited E]
-    {ι : Type} {TSpec : OracleSpec.{0, 0} ι} {γV σV ssV rsV HS : Type}
-    (hk : Hooks TSpec HS Γ T RSt SS RS M E CCoins γV σV ssV rsV)
-    {qep tStar : ℕ} (cfg : Config M)
-    (es : EState (VP γV T σV ssV rsV) M (Header T × E) HS) (P : Party) (c : Header T × E)
-    (Inv : EState (VP γV T σV ssV rsV) M (Header T × E) HS → Prop)
-    (hInit : Inv es)
-    (hSameG : ∀ {vrRes h'},
-      (vrRes, h') ∈ support ((vRecv hk es.g P (es.g.st P) c none).run es.h) →
-      Inv { es with h := h' } ∧ Inv { es with h := h', abort := true } ∧
-        Inv { es with g := { es.g with win := true }, h := h' })
-    (hCommit : ∀ {h' st' t' i' m' cmRes es''},
-      (some (some (st', t', i', m')), h') ∈ support ((vRecv hk es.g P (es.g.st P) c none).run es.h) →
-      (cmRes, es'') ∈ support ((commitE hk es.g P (es.g.st P) st' ⟨P.other, t', i'⟩).run { es with h := h' }) →
-      Inv (match cmRes with | none => es'' | some s₁ => { es'' with g := s₁ })) :
-    ∀ res ∈ support ((DeliverForge.injectEB1 hk qep tStar cfg (P, c)).run es), Inv res.2 := by
-  intro res hmem
-  unfold DeliverForge.injectEB1 at hmem
-  simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
-  by_cases href : (es.abort || es.g.win || (es.g.inTransit P.other c).isSome || !(es.g.safeInj 2))
-  · simp only [href, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-    subst hmem; exact hInit
-  · simp only [href, Bool.false_eq_true, ↓reduceIte] at hmem
-    exact b1Tail_support hk cfg es P c (fun t' => qep + 1 < t') Inv hSameG hCommit res hmem
-
-private theorem deliverForgeEB1_support [DecidableEq T] [DecidableEq M] [DecidableEq E] [Inhabited E]
-    {ι : Type} {TSpec : OracleSpec.{0, 0} ι} {γV σV ssV rsV HS : Type}
-    (hk : Hooks TSpec HS Γ T RSt SS RS M E CCoins γV σV ssV rsV)
-    {qep tStar : ℕ} (cfg : Config M)
-    (es : EState (VP γV T σV ssV rsV) M (Header T × E) HS) (P : Party) (c c' : Header T × E)
-    (Inv : EState (VP γV T σV ssV rsV) M (Header T × E) HS → Prop)
-    (hInit : Inv es)
-    (hSameG : ∀ {vrRes h'},
-      (vrRes, h') ∈ support ((vRecv hk es.g P (es.g.st P) c' none).run es.h) →
-      Inv { es with h := h' } ∧ Inv { es with h := h', abort := true } ∧
-        Inv { es with g := { es.g with win := true }, h := h' })
-    (hCommit : ∀ {h' st' t' i' m' cmRes es''},
-      (some (some (st', t', i', m')), h') ∈ support ((vRecv hk es.g P (es.g.st P) c' none).run es.h) →
-      (cmRes, es'') ∈ support ((commitE hk es.g P (es.g.st P) st' ⟨P.other, t', i'⟩).run { es with h := h' }) →
-      Inv (match cmRes with | none => es'' | some s₁ => { es'' with g := s₁ })) :
-    ∀ res ∈ support ((DeliverForge.deliverForgeEB1 hk qep tStar cfg (P, c, c')).run es), Inv res.2 := by
-  intro res hmem
-  unfold DeliverForge.deliverForgeEB1 at hmem
-  simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
-  by_cases hab : (es.abort || es.g.win)
-  · simp only [hab, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-    subst hmem; exact hInit
-  · simp only [hab, Bool.false_eq_true, ↓reduceIte] at hmem
-    rcases htr : es.g.inTransit P.other c with _ | r
-    · simp only [htr, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-      subst hmem; exact hInit
-    · simp only [htr] at hmem
-      by_cases hbad : ((es.g.inTransit P.other c').isSome || es.g.comp.contains r.pos || c.1 != c'.1)
-      · simp only [hbad, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-        subst hmem; exact hInit
-      · simp only [hbad, Bool.false_eq_true, ↓reduceIte] at hmem
-        exact b1Tail_support hk cfg es P c' (fun t' => (decide (qep + 1 < t') || t' != r.pos.epoch) = true)
-          Inv hSameG hCommit res hmem
+local macro "vpT'" a:term:max b:term:max c:term:max d:term:max : term =>
+  `(@vpTblTy KC Γ CCoins T I KR RSt K SS RS M E $a $b $c $d)
 
 private theorem b1_vrInv_commit [DecidableEq T] [DecidableEq M] [DecidableEq E] [Inhabited E]
     {ι : Type} {TSpec : OracleSpec.{0, 0} ι} {γV σV ssV rsV HS : Type} {VROkStep : ℕ → rsV → Prop}
     (hk : Hooks TSpec HS Γ T RSt SS RS M E CCoins γV σV ssV rsV) (hVRHk : HooksVRInv VROkStep hk)
-    {L B q : ℕ} (es : EState (VP γV T σV ssV rsV) M (Header T × E) HS)
-    (P : Party) (c : Header T × E)
+    {L B q : ℕ} (es : EState (VP γV T σV ssV rsV) M (Header T × E) HS) (P : Party) (c : Header T × E)
     (hInv : SMEngineInv L B (q + 1) es.g) (hVR : SMVRInv VROkStep B (q + 1) es.g)
-    {h' st' t' i' m' cmRes es''}
+    {st' t' i' m' h' cmRes es''}
     (hvr : (some (some (st', t', i', m')), h') ∈ support ((vRecv hk es.g P (es.g.st P) c none).run es.h))
     (hcm : (cmRes, es'') ∈ support ((commitE hk es.g P (es.g.st P) st' ⟨P.other, t', i'⟩).run { es with h := h' })) :
-    SMVRInv VROkStep B q (match cmRes with | none => es'' | some s₁ => { es'' with g := s₁ }).g := by
+    match cmRes with | none => SMVRInv VROkStep B q es''.g | some s₁ => SMVRInv VROkStep B q s₁ := by
   have hVRQ := SMVRInv.mono (VROkStep := VROkStep) hVRHk.mono (Nat.le_succ q) hVR
   have hBq : B - (q + 1) + 1 = B - q := by have := hInv.trans_le; omega
   have hSt'VR : ∀ t₀ v₀, st'.vR t₀ = some v₀ → VROkStep (B - q) v₀ := by
@@ -187,71 +65,6 @@ private theorem b1_vrInv_commit [DecidableEq T] [DecidableEq M] [DecidableEq E] 
   have ⟨hEs'', hAcc⟩ := commitE_vrInv hk hVRHk { es with h := h' } es.g P (es.g.st P)
     st' ⟨P.other, t', i'⟩ hVRQ hVRQ hSt'VR (cmRes, es'') hcm
   cases cmRes with | none => exact hEs'' | some s₁ => exact hAcc s₁ rfl
-
-theorem injectEB1_vrInv [DecidableEq T] [DecidableEq M] [DecidableEq E] [Inhabited E]
-    {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
-    {γV σV ssV rsV HS : Type}
-    {VROkStep : ℕ → rsV → Prop}
-    (hk : Hooks TSpec HS Γ T RSt SS RS M E CCoins γV σV ssV rsV)
-    (hVRHk : HooksVRInv VROkStep hk)
-    {L B q qep tStar : ℕ} (cfg : Config M)
-    (es : EState (VP γV T σV ssV rsV) M (Header T × E) HS)
-    (arg : Party × (Header T × E))
-    (hInv : SMEngineInv L B (q + 1) es.g)
-    (hVR : SMVRInv VROkStep B (q + 1) es.g) :
-    ∀ res ∈ support ((DeliverForge.injectEB1 hk qep tStar cfg arg).run es),
-      SMVRInv VROkStep B q res.2.g := by
-  rcases arg with ⟨P, c⟩
-  have hVRQ := SMVRInv.mono (VROkStep := VROkStep) hVRHk.mono (Nat.le_succ q) hVR
-  exact injectEB1_support hk cfg es P c (fun e => SMVRInv VROkStep B q e.g) hVRQ
-    (fun _ => ⟨hVRQ, hVRQ, hVRQ⟩) (fun hvr hcm => b1_vrInv_commit hk hVRHk es P c hInv hVR hvr hcm)
-
-theorem deliverForgeEB1_vrInv [DecidableEq T] [DecidableEq M] [DecidableEq E] [Inhabited E]
-    {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
-    {γV σV ssV rsV HS : Type}
-    {VROkStep : ℕ → rsV → Prop}
-    (hk : Hooks TSpec HS Γ T RSt SS RS M E CCoins γV σV ssV rsV)
-    (hVRHk : HooksVRInv VROkStep hk)
-    {L B q qep tStar : ℕ} (cfg : Config M)
-    (es : EState (VP γV T σV ssV rsV) M (Header T × E) HS)
-    (arg : Party × (Header T × E) × (Header T × E))
-    (hInv : SMEngineInv L B (q + 1) es.g)
-    (hVR : SMVRInv VROkStep B (q + 1) es.g) :
-    ∀ res ∈ support ((DeliverForge.deliverForgeEB1 hk qep tStar cfg arg).run es),
-      SMVRInv VROkStep B q res.2.g := by
-  rcases arg with ⟨P, c, c'⟩
-  have hVRQ := SMVRInv.mono (VROkStep := VROkStep) hVRHk.mono (Nat.le_succ q) hVR
-  exact deliverForgeEB1_support hk cfg es P c c' (fun e => SMVRInv VROkStep B q e.g) hVRQ
-    (fun _ => ⟨hVRQ, hVRQ, hVRQ⟩) (fun hvr hcm => b1_vrInv_commit hk hVRHk es P c' hInv hVR hvr hcm)
-
-theorem injectEB1_b_eq [DecidableEq T] [DecidableEq M] [DecidableEq E] [Inhabited E]
-    {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
-    {γV σV ssV rsV HS : Type}
-    (hk : Hooks TSpec HS Γ T RSt SS RS M E CCoins γV σV ssV rsV)
-    {qep tStar : ℕ} (cfg : Config M)
-    (es : EState (VP γV T σV ssV rsV) M (Header T × E) HS)
-    (arg : Party × (Header T × E)) :
-    ∀ res ∈ support ((DeliverForge.injectEB1 hk qep tStar cfg arg).run es), res.2.g.b = es.g.b := by
-  rcases arg with ⟨P, c⟩
-  exact injectEB1_support hk cfg es P c (fun e => e.g.b = es.g.b) rfl (fun _ => ⟨rfl, rfl, rfl⟩)
-    fun {_ st' t' i' _ cmRes es''} _ hcm => by
-      have ⟨h1, h2⟩ := commitE_b_eq hk _ es.g P (es.g.st P) st' ⟨P.other, t', i'⟩ (cmRes, es'') hcm
-      cases cmRes with | none => exact h1 | some s₁ => exact h2 s₁ rfl
-
-theorem deliverForgeEB1_b_eq [DecidableEq T] [DecidableEq M] [DecidableEq E] [Inhabited E]
-    {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
-    {γV σV ssV rsV HS : Type}
-    (hk : Hooks TSpec HS Γ T RSt SS RS M E CCoins γV σV ssV rsV)
-    {qep tStar : ℕ} (cfg : Config M)
-    (es : EState (VP γV T σV ssV rsV) M (Header T × E) HS)
-    (arg : Party × (Header T × E) × (Header T × E)) :
-    ∀ res ∈ support ((DeliverForge.deliverForgeEB1 hk qep tStar cfg arg).run es),
-      res.2.g.b = es.g.b := by
-  rcases arg with ⟨P, c, c'⟩
-  exact deliverForgeEB1_support hk cfg es P c c' (fun e => e.g.b = es.g.b) rfl (fun _ => ⟨rfl, rfl, rfl⟩)
-    fun {_ st' t' i' _ cmRes es''} _ hcm => by
-      have ⟨h1, h2⟩ := commitE_b_eq hk _ es.g P (es.g.st P) st' ⟨P.other, t', i'⟩ (cmRes, es'') hcm
-      cases cmRes with | none => exact h1 | some s₁ => exact h2 s₁ rfl
 
 /-- Unified `b1 : Bool` shallow `inject` handler (`b1 = true` uses `trivB1 tStar` with `Δ = 2`,
 `b1 = false` uses `s.trivial Δ pos`). -/
@@ -277,8 +90,8 @@ theorem deliverForgeEB1_b_eq [DecidableEq T] [DecidableEq M] [DecidableEq E] [In
 section UnifiedCostedHandlers
 
 variable
-  {ckaInitA : KC → Γ} {ckaInitB : KC → Γ} {ckaSend : Γ → CCoins → Γ × T × I}
-  {ckaReceive : Γ → T → Γ × I} {prngInit : KR → RSt} {prngUp : RSt → I → RSt × K}
+  {ckaInitA ckaInitB : KC → Γ} {ckaSend : Γ → CCoins → Γ × T × I} {ckaReceive : Γ → T → Γ × I}
+  {prngInit : KR → RSt} {prngUp : RSt → I → RSt × K}
   {fsInitSender : K → SS} {fsInitReceiver : K → RS}
   {fsSend : SS → Header T → M → SS × E} {fsReceive : RS → Header T → E → Option (RS × ℕ × M)}
   {eqT : T → T → Bool} {eqI : I → I → Bool} {eqM : M → M → Bool} {eqE : E → E → Bool}
@@ -287,186 +100,172 @@ variable
 local notation "OO" =>
   ckaOps ckaInitA ckaInitB ckaSend ckaReceive prngInit prngUp
     fsInitSender fsInitReceiver fsSend fsReceive eqT eqI eqM eqE lam defaultE
+local macro "Ex" g:term:max t:term:max : term => `(Expr OO $g $t)
+local macro "ET'" a:term:max b:term:max c:term:max d:term:max h:term:max : term =>
+  `(esTy (vpT' $a $b $c $d) $h)
 
 @[expose] def injectECGen
     {ι : Type} {TSpec : OracleSpec.{0, 0} ι} {I' : Iface S (unifSpec + TSpec)}
-    {γvT svT ssvT rsvT hsT : Ty S}
-    (b1 : Bool) (hk : HooksC OO I' γvT svT ssvT rsvT hsT)
+    {γvT svT ssvT rsvT hsT : Ty S} (b1 : Bool) (hk : HooksC OO I' γvT svT ssvT rsvT hsT)
     (L Δ qep tStar : ℕ) (cfg : ConfigEC OO)
-    {Γ'} (es : Expr OO Γ'
-      (esTy (@vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT) hsT))
-    (arg : Expr OO Γ' (.prod .bool hdrCtTy)) :
-    Comp OO I' Γ'
-      (.prod (.opt rrTy)
-        (esTy (@vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT) hsT)) :=
+    {Γ'} (es : Ex Γ' (ET' γvT svT ssvT rsvT hsT)) (arg : Ex Γ' (.prod .bool hdrCtTy)) :
+    Comp OO I' Γ' (.prod (.opt rrTy) (ET' γvT svT ssvT rsvT hsT)) :=
   if b1 then injectECB1 hk L qep tStar cfg es arg else injectEC hk L Δ qep cfg es arg
 
 @[expose] def deliverForgeECGen
     {ι : Type} {TSpec : OracleSpec.{0, 0} ι} {I' : Iface S (unifSpec + TSpec)}
-    {γvT svT ssvT rsvT hsT : Ty S}
-    (b1 : Bool) (hk : HooksC OO I' γvT svT ssvT rsvT hsT)
+    {γvT svT ssvT rsvT hsT : Ty S} (b1 : Bool) (hk : HooksC OO I' γvT svT ssvT rsvT hsT)
     (L Δ qep tStar : ℕ) (cfg : ConfigEC OO)
-    {Γ'} (es : Expr OO Γ'
-      (esTy (@vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT) hsT))
-    (arg : Expr OO Γ' (.prod .bool (.prod hdrCtTy hdrCtTy))) :
-    Comp OO I' Γ'
-      (.prod (.opt rrTy)
-        (esTy (@vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT) hsT)) :=
+    {Γ'} (es : Ex Γ' (ET' γvT svT ssvT rsvT hsT)) (arg : Ex Γ' (.prod .bool (.prod hdrCtTy hdrCtTy))) :
+    Comp OO I' Γ' (.prod (.opt rrTy) (ET' γvT svT ssvT rsvT hsT)) :=
   if b1 then deliverForgeECB1 hk L qep tStar cfg es arg else deliverForgeEC hk L Δ qep cfg es arg
 
-theorem injectECGen_eval {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
-    {I' : Iface S (unifSpec + TSpec)} {γvT svT ssvT rsvT hsT : Ty S} {HS : Type}
-    [DecidableEq T] [DecidableEq M] [DecidableEq E] [Inhabited E]
-    (b1 : Bool) (hsEncFn : HS → hsT.denote) (HBounded : HS → Prop) {HBoundedPost : HS → Prop}
-    {VROk : rsvT.denote → Prop}
-    (hkC : HooksC OO I' γvT svT ssvT rsvT hsT)
-    (hk : Hooks TSpec HS Γ T RSt SS RS M E CCoins
-      γvT.denote svT.denote ssvT.denote rsvT.denote)
-    (hHk : HooksCAgrees hsEncFn HBounded (HBoundedPost := HBoundedPost) (VROk := VROk) hkC hk)
-    (L Δ qep tStar : ℕ) (cfgC : ConfigEC OO) (cfg : Config M)
-    (hCfg : ConfigECAgrees cfgC cfg)
-    (heqT : eqT = (· == ·))
-    (heqE : eqE = (· == ·))
-    {Γ'} (esE : Expr OO Γ'
-      (esTy (@vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT) hsT))
-    (argE : Expr OO Γ' (.prod .bool hdrCtTy))
-    (ρ : Env Γ')
-    (es : EState (VP γvT.denote T svT.denote ssvT.denote rsvT.denote) M (Header T × E) HS)
-    (P : Party) (c : Header T × E)
-    (hHB : HBounded es.h) (hBound : SMStateBoundedEngine L es.g)
+section GenEval
+
+variable {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
+  {I' : Iface (ckaSig KC Γ CCoins T I KR RSt K SS RS M E) (unifSpec + TSpec)}
+  {γvT svT ssvT rsvT hsT : Ty (ckaSig KC Γ CCoins T I KR RSt K SS RS M E)} {HS : Type}
+  [DecidableEq T] [DecidableEq M] [DecidableEq E] [Inhabited E]
+  (b1 : Bool) (hsEncFn : HS → hsT.denote) (HBounded : HS → Prop) {HBoundedPost : HS → Prop}
+  {VROk : rsvT.denote → Prop}
+  (hkC : HooksC (ckaOps ckaInitA ckaInitB ckaSend ckaReceive prngInit prngUp
+    fsInitSender fsInitReceiver fsSend fsReceive eqT eqI eqM eqE lam defaultE)
+    I' γvT svT ssvT rsvT hsT)
+  (hk : Hooks TSpec HS Γ T RSt SS RS M E CCoins γvT.denote svT.denote ssvT.denote rsvT.denote)
+  (hHk : HooksCAgrees hsEncFn HBounded (HBoundedPost := HBoundedPost) (VROk := VROk) hkC hk)
+  (L Δ qep tStar : ℕ)
+  (cfgC : ConfigEC (ckaOps ckaInitA ckaInitB ckaSend ckaReceive prngInit prngUp
+    fsInitSender fsInitReceiver fsSend fsReceive eqT eqI eqM eqE lam defaultE))
+  (cfg : Config M) (hCfg : ConfigECAgrees cfgC cfg)
+  (heqT : eqT = (· == ·)) (heqE : eqE = (· == ·))
+local notation "ET" => ET' γvT svT ssvT rsvT hsT
+local notation "ESv" => EState (VP γvT.denote T svT.denote ssvT.denote rsvT.denote) M (Header T × E) HS
+
+include hHk hCfg heqT heqE
+
+theorem injectECGen_eval {Γ'} (esE : Ex Γ' ET) (argE : Ex Γ' (.prod .bool hdrCtTy)) (ρ : Env Γ')
+    (es : ESv) (P : Party) (c : Header T × E) (hHB : HBounded es.h) (hBound : SMStateBoundedEngine L es.g)
     (hVR : ∀ t v, (es.g.st P).vR t = some v → VROk v)
-    (hes : esE.eval ρ = esEnc vpTblEnc hsEncFn es)
-    (harg : argE.eval ρ = (partyEnc P, c)) :
+    (hes : esE.eval ρ = esEnc vpTblEnc hsEncFn es) (harg : argE.eval ρ = (partyEnc P, c)) :
     (injectECGen b1 hkC L Δ qep tStar cfgC esE argE).eval ρ =
       Prod.map (Option.map smRrEnc) (esEnc vpTblEnc hsEncFn) <$>
         (injectEGen b1 hk Δ qep tStar cfg (P, c)).run es := by
   cases b1
-  · exact injectEC_eval hsEncFn HBounded hkC hk hHk L Δ qep cfgC cfg hCfg heqT heqE
-      esE argE ρ es P c hHB hBound hVR hes harg
-  · exact injectECB1_eval hsEncFn HBounded hkC hk hHk L qep tStar cfgC cfg hCfg heqT heqE
-      esE argE ρ es P c hHB hBound hVR hes harg
+  · exact injectEC_eval hsEncFn HBounded hkC hk hHk L Δ qep cfgC cfg hCfg heqT heqE esE argE ρ es P c hHB hBound hVR hes harg
+  · exact injectECB1_eval hsEncFn HBounded hkC hk hHk L qep tStar cfgC cfg hCfg heqT heqE esE argE ρ es P c hHB hBound hVR hes harg
 
-theorem deliverForgeECGen_eval {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
-    {I' : Iface S (unifSpec + TSpec)} {γvT svT ssvT rsvT hsT : Ty S} {HS : Type}
-    [DecidableEq T] [DecidableEq M] [DecidableEq E] [Inhabited E]
-    (b1 : Bool) (hsEncFn : HS → hsT.denote) (HBounded : HS → Prop) {HBoundedPost : HS → Prop}
-    {VROk : rsvT.denote → Prop}
-    (hkC : HooksC OO I' γvT svT ssvT rsvT hsT)
-    (hk : Hooks TSpec HS Γ T RSt SS RS M E CCoins
-      γvT.denote svT.denote ssvT.denote rsvT.denote)
-    (hHk : HooksCAgrees hsEncFn HBounded (HBoundedPost := HBoundedPost) (VROk := VROk) hkC hk)
-    (L Δ qep tStar : ℕ) (cfgC : ConfigEC OO) (cfg : Config M)
-    (hCfg : ConfigECAgrees cfgC cfg)
-    (heqT : eqT = (· == ·))
-    (heqE : eqE = (· == ·))
-    {Γ'} (esE : Expr OO Γ'
-      (esTy (@vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT) hsT))
-    (argE : Expr OO Γ' (.prod .bool (.prod hdrCtTy hdrCtTy)))
-    (ρ : Env Γ')
-    (es : EState (VP γvT.denote T svT.denote ssvT.denote rsvT.denote) M (Header T × E) HS)
-    (P : Party) (c c' : Header T × E)
+theorem deliverForgeECGen_eval {Γ'} (esE : Ex Γ' ET) (argE : Ex Γ' (.prod .bool (.prod hdrCtTy hdrCtTy)))
+    (ρ : Env Γ') (es : ESv) (P : Party) (c c' : Header T × E)
     (hHB : HBounded es.h) (hBound : SMStateBoundedEngine L es.g)
     (hVR : ∀ t v, (es.g.st P).vR t = some v → VROk v)
-    (hes : esE.eval ρ = esEnc vpTblEnc hsEncFn es)
-    (harg : argE.eval ρ = (partyEnc P, c, c')) :
+    (hes : esE.eval ρ = esEnc vpTblEnc hsEncFn es) (harg : argE.eval ρ = (partyEnc P, c, c')) :
     (deliverForgeECGen b1 hkC L Δ qep tStar cfgC esE argE).eval ρ =
       Prod.map (Option.map smRrEnc) (esEnc vpTblEnc hsEncFn) <$>
         (deliverForgeEGen b1 hk Δ qep tStar cfg (P, c, c')).run es := by
   cases b1
-  · exact deliverForgeEC_eval hsEncFn HBounded hkC hk hHk L Δ qep cfgC cfg hCfg heqT heqE
-      esE argE ρ es P c c' hHB hBound hVR hes harg
-  · exact deliverForgeECB1_eval hsEncFn HBounded hkC hk hHk L qep tStar cfgC cfg hCfg heqT heqE
-      esE argE ρ es P c c' hHB hBound hVR hes harg
+  · exact deliverForgeEC_eval hsEncFn HBounded hkC hk hHk L Δ qep cfgC cfg hCfg heqT heqE esE argE ρ es P c c' hHB hBound hVR hes harg
+  · exact deliverForgeECB1_eval hsEncFn HBounded hkC hk hHk L qep tStar cfgC cfg hCfg heqT heqE esE argE ρ es P c c' hHB hBound hVR hes harg
+
+end GenEval
 
 end UnifiedCostedHandlers
 
-theorem injectEGen_inv [DecidableEq T] [DecidableEq M] [DecidableEq E] [Inhabited E]
-    {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
-    {γV σV ssV rsV HS : Type}
-    (b1 : Bool) (hk : Hooks TSpec HS Γ T RSt SS RS M E CCoins γV σV ssV rsV)
-    {L B q Δ qep tStar : ℕ} (cfg : Config M)
-    (es : EState (VP γV T σV ssV rsV) M (Header T × E) HS)
-    (arg : Party × (Header T × E))
-    (hInv : SMEngineInv L B (q + 1) es.g) :
+section GenSupport
+
+variable [DecidableEq T] [DecidableEq M] [DecidableEq E] [Inhabited E]
+  {ι : Type} {TSpec : OracleSpec.{0, 0} ι} {γV σV ssV rsV HS : Type}
+
+local notation "ES'" => EState (VP γV T σV ssV rsV) M (Header T × E) HS
+
+section GenB1
+
+variable (b1 : Bool) (hk : Hooks TSpec HS Γ T RSt SS RS M E CCoins γV σV ssV rsV)
+
+theorem injectEGen_inv {L B q Δ qep tStar : ℕ} (cfg : Config M) (es : ES')
+    (arg : Party × (Header T × E)) (hInv : SMEngineInv L B (q + 1) es.g) :
     ∀ res ∈ support ((injectEGen b1 hk Δ qep tStar cfg arg).run es),
       SMEngineInv L B q res.2.g := by
   cases b1
   · exact injectE_inv hk cfg es arg hInv
   · exact injectEB1_inv hk cfg es arg hInv
 
-theorem deliverForgeEGen_inv [DecidableEq T] [DecidableEq M] [DecidableEq E] [Inhabited E]
-    {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
-    {γV σV ssV rsV HS : Type}
-    (b1 : Bool) (hk : Hooks TSpec HS Γ T RSt SS RS M E CCoins γV σV ssV rsV)
-    {L B q Δ qep tStar : ℕ} (cfg : Config M)
-    (es : EState (VP γV T σV ssV rsV) M (Header T × E) HS)
-    (arg : Party × (Header T × E) × (Header T × E))
-    (hInv : SMEngineInv L B (q + 1) es.g) :
+theorem deliverForgeEGen_inv {L B q Δ qep tStar : ℕ} (cfg : Config M) (es : ES')
+    (arg : Party × (Header T × E) × (Header T × E)) (hInv : SMEngineInv L B (q + 1) es.g) :
     ∀ res ∈ support ((deliverForgeEGen b1 hk Δ qep tStar cfg arg).run es),
       SMEngineInv L B q res.2.g := by
   cases b1
   · exact deliverForgeE_inv hk cfg es arg hInv
   · exact deliverForgeEB1_inv hk cfg es arg hInv
 
-theorem injectEGen_vrInv [DecidableEq T] [DecidableEq M] [DecidableEq E] [Inhabited E]
-    {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
-    {γV σV ssV rsV HS : Type}
-    {VROkStep : ℕ → rsV → Prop}
-    (b1 : Bool) (hk : Hooks TSpec HS Γ T RSt SS RS M E CCoins γV σV ssV rsV)
-    (hVRHk : HooksVRInv VROkStep hk)
-    {L B q Δ qep tStar : ℕ} (cfg : Config M)
-    (es : EState (VP γV T σV ssV rsV) M (Header T × E) HS)
-    (arg : Party × (Header T × E))
-    (hInv : SMEngineInv L B (q + 1) es.g)
-    (hVR : SMVRInv VROkStep B (q + 1) es.g) :
-    ∀ res ∈ support ((injectEGen b1 hk Δ qep tStar cfg arg).run es),
-      SMVRInv VROkStep B q res.2.g := by
-  cases b1
-  · exact implEDFShifted_vrInv (maxSkip := 0) (Δ := Δ) (qep := qep) hk hVRHk 0 cfg
-      (⟨true, none, 0⟩ : Mode).policy es (.inl (.inl (.inr arg))) hInv hVR
-  · exact injectEB1_vrInv hk hVRHk cfg es arg hInv hVR
-
-theorem deliverForgeEGen_vrInv [DecidableEq T] [DecidableEq M] [DecidableEq E] [Inhabited E]
-    {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
-    {γV σV ssV rsV HS : Type}
-    {VROkStep : ℕ → rsV → Prop}
-    (b1 : Bool) (hk : Hooks TSpec HS Γ T RSt SS RS M E CCoins γV σV ssV rsV)
-    (hVRHk : HooksVRInv VROkStep hk)
-    {L B q Δ qep tStar : ℕ} (cfg : Config M)
-    (es : EState (VP γV T σV ssV rsV) M (Header T × E) HS)
-    (arg : Party × (Header T × E) × (Header T × E))
-    (hInv : SMEngineInv L B (q + 1) es.g)
-    (hVR : SMVRInv VROkStep B (q + 1) es.g) :
-    ∀ res ∈ support ((deliverForgeEGen b1 hk Δ qep tStar cfg arg).run es),
-      SMVRInv VROkStep B q res.2.g := by
-  cases b1
-  · exact deliverForgeE_vrInv hk hVRHk cfg es arg hInv hVR
-  · exact deliverForgeEB1_vrInv hk hVRHk cfg es arg hInv hVR
-
-theorem injectEGen_b_eq [DecidableEq T] [DecidableEq M] [DecidableEq E] [Inhabited E]
-    {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
-    {γV σV ssV rsV HS : Type}
-    (b1 : Bool) (hk : Hooks TSpec HS Γ T RSt SS RS M E CCoins γV σV ssV rsV)
-    {Δ qep tStar : ℕ} (cfg : Config M)
-    (es : EState (VP γV T σV ssV rsV) M (Header T × E) HS)
+theorem injectEGen_b_eq {Δ qep tStar : ℕ} (cfg : Config M) (es : ES')
     (arg : Party × (Header T × E)) :
     ∀ res ∈ support ((injectEGen b1 hk Δ qep tStar cfg arg).run es), res.2.g.b = es.g.b := by
   cases b1
   · exact injectE_b_eq hk cfg es arg
-  · exact injectEB1_b_eq hk cfg es arg
+  · rcases arg with ⟨P, c⟩
+    exact injectEB1_support hk cfg es P c (fun e => e.g.b = es.g.b) rfl
+      (fun _ _ w => by cases w <;> rfl)
+      fun {st' t' i' _ h' cmRes es''} _ hcm => by
+        have ⟨h1, h2⟩ := commitE_b_eq hk _ es.g P (es.g.st P) st' ⟨P.other, t', i'⟩ (cmRes, es'') hcm
+        cases cmRes with | none => exact h1 | some s₁ => exact h2 s₁ rfl
 
-theorem deliverForgeEGen_b_eq [DecidableEq T] [DecidableEq M] [DecidableEq E] [Inhabited E]
-    {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
-    {γV σV ssV rsV HS : Type}
-    (b1 : Bool) (hk : Hooks TSpec HS Γ T RSt SS RS M E CCoins γV σV ssV rsV)
-    {Δ qep tStar : ℕ} (cfg : Config M)
-    (es : EState (VP γV T σV ssV rsV) M (Header T × E) HS)
+theorem deliverForgeEGen_b_eq {Δ qep tStar : ℕ} (cfg : Config M) (es : ES')
     (arg : Party × (Header T × E) × (Header T × E)) :
     ∀ res ∈ support ((deliverForgeEGen b1 hk Δ qep tStar cfg arg).run es),
       res.2.g.b = es.g.b := by
   cases b1
   · exact deliverForgeE_b_eq hk cfg es arg
-  · exact deliverForgeEB1_b_eq hk cfg es arg
+  · rcases arg with ⟨P, c, c'⟩
+    exact deliverForgeEB1_support hk cfg es P c c' (fun e => e.g.b = es.g.b) rfl
+      (fun _ _ w => by cases w <;> rfl)
+      fun {st' t' i' _ h' cmRes es''} _ hcm => by
+        have ⟨h1, h2⟩ := commitE_b_eq hk _ es.g P (es.g.st P) st' ⟨P.other, t', i'⟩ (cmRes, es'') hcm
+        cases cmRes with | none => exact h1 | some s₁ => exact h2 s₁ rfl
+
+end GenB1
+
+section GenVR
+
+variable {VROkStep : ℕ → rsV → Prop}
+  (b1 : Bool) (hk : Hooks TSpec HS Γ T RSt SS RS M E CCoins γV σV ssV rsV)
+  (hVRHk : HooksVRInv VROkStep hk)
+
+include hVRHk
+
+theorem injectEGen_vrInv {L B q Δ qep tStar : ℕ} (cfg : Config M) (es : ES')
+    (arg : Party × (Header T × E))
+    (hInv : SMEngineInv L B (q + 1) es.g) (hVR : SMVRInv VROkStep B (q + 1) es.g) :
+    ∀ res ∈ support ((injectEGen b1 hk Δ qep tStar cfg arg).run es),
+      SMVRInv VROkStep B q res.2.g := by
+  cases b1
+  · exact implEDFShifted_vrInv (maxSkip := 0) (Δ := Δ) (qep := qep) hk hVRHk 0 cfg
+      (⟨true, none, 0⟩ : Mode).policy es (.inl (.inl (.inr arg))) hInv hVR
+  · rcases arg with ⟨P, c⟩
+    have hVRQ := SMVRInv.mono (VROkStep := VROkStep) hVRHk.mono (Nat.le_succ q) hVR
+    exact injectEB1_support hk cfg es P c (fun e => SMVRInv VROkStep B q e.g) hVRQ
+      (fun _ _ w => by cases w <;> exact hVRQ)
+      (fun {_ _ _ _ _ cmRes _} hvr hcm => by
+        have h := b1_vrInv_commit hk hVRHk es P c hInv hVR hvr hcm
+        cases cmRes <;> exact h)
+
+theorem deliverForgeEGen_vrInv {L B q Δ qep tStar : ℕ} (cfg : Config M) (es : ES')
+    (arg : Party × (Header T × E) × (Header T × E))
+    (hInv : SMEngineInv L B (q + 1) es.g) (hVR : SMVRInv VROkStep B (q + 1) es.g) :
+    ∀ res ∈ support ((deliverForgeEGen b1 hk Δ qep tStar cfg arg).run es),
+      SMVRInv VROkStep B q res.2.g := by
+  cases b1
+  · exact deliverForgeE_vrInv hk hVRHk cfg es arg hInv hVR
+  · rcases arg with ⟨P, c, c'⟩
+    have hVRQ := SMVRInv.mono (VROkStep := VROkStep) hVRHk.mono (Nat.le_succ q) hVR
+    exact deliverForgeEB1_support hk cfg es P c c' (fun e => SMVRInv VROkStep B q e.g) hVRQ
+      (fun _ _ w => by cases w <;> exact hVRQ)
+      (fun {_ _ _ _ _ cmRes _} hvr hcm => by
+        have h := b1_vrInv_commit hk hVRHk es P c' hInv hVR hvr hcm
+        cases cmRes <;> exact h)
+
+end GenVR
+
+end GenSupport
 
 end CryptoGames.SM.Engine
 
@@ -476,182 +275,89 @@ open Engine Engine.RedPRNG CKA PRFPRNG
 
 variable {KC Γ CCoins T I KR RSt K SS RS M E : Type}
 
-@[simp] theorem injectEB1_hooksFSL_eq [DecidableEq T] [DecidableEq I] [DecidableEq M]
-    [DecidableEq E] [Inhabited E] [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (L qep tStar : ℕ) (cfg : Config M) (Δcka : ℕ) (mo : Mode) (j : ℕ) :
+local notation "FSES" =>
+  EState (VP Γ T RSt (Option SS) (Option RS)) M (Header T × E) (FSState T RSt K I SS RS E)
+
+section FSHooksB1
+
+variable [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E] [Inhabited E]
+  [SampleableType CCoins] [SampleableType I] [SampleableType K]
+
+@[simp] theorem injectEB1_hooksFSL_eq (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR RSt I K)
+    (fs : FSAEADScheme K SS RS (Header T) M E) (L qep tStar : ℕ) (cfg : Config M) (Δcka : ℕ) (mo : Mode) (j : ℕ) :
     DeliverForge.injectEB1 (hooksFSL cka prng fs L Δcka mo j) qep tStar cfg =
       DeliverForge.injectEB1 (hooksFS cka prng fs Δcka mo j) qep tStar cfg := by
   funext q; unfold DeliverForge.injectEB1; rw [vRecv_hooksFSL_eq, commitE_hooksFSL_eq]
 
-@[simp] theorem deliverForgeEB1_hooksFSL_eq [DecidableEq T] [DecidableEq I] [DecidableEq M]
-    [DecidableEq E] [Inhabited E] [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (L qep tStar : ℕ) (cfg : Config M) (Δcka : ℕ) (mo : Mode) (j : ℕ) :
+@[simp] theorem deliverForgeEB1_hooksFSL_eq (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR RSt I K)
+    (fs : FSAEADScheme K SS RS (Header T) M E) (L qep tStar : ℕ) (cfg : Config M) (Δcka : ℕ) (mo : Mode) (j : ℕ) :
     DeliverForge.deliverForgeEB1 (hooksFSL cka prng fs L Δcka mo j) qep tStar cfg =
       DeliverForge.deliverForgeEB1 (hooksFS cka prng fs Δcka mo j) qep tStar cfg := by
   funext q; unfold DeliverForge.deliverForgeEB1; rw [vRecv_hooksFSL_eq, commitE_hooksFSL_eq]
 
-@[simp] theorem injectEGen_hooksFSL_eq [DecidableEq T] [DecidableEq I] [DecidableEq M]
-    [DecidableEq E] [Inhabited E] [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (b1 : Bool) (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (L Δ qep tStar : ℕ) (cfg : Config M) (Δcka : ℕ) (mo : Mode) (j : ℕ) :
+section GenFSHooksB1
+variable (b1 : Bool) (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR RSt I K)
+  (fs : FSAEADScheme K SS RS (Header T) M E)
+local notation "hkFS" => hooksFS cka prng fs
+
+@[simp] theorem injectEGen_hooksFSL_eq (L Δ qep tStar : ℕ) (cfg : Config M) (Δcka : ℕ) (mo : Mode) (j : ℕ) :
     injectEGen b1 (hooksFSL cka prng fs L Δcka mo j) Δ qep tStar cfg =
-      injectEGen b1 (hooksFS cka prng fs Δcka mo j) Δ qep tStar cfg := by
+      injectEGen b1 (hkFS Δcka mo j) Δ qep tStar cfg := by
   cases b1 <;> simp [injectEGen]
 
-@[simp] theorem deliverForgeEGen_hooksFSL_eq [DecidableEq T] [DecidableEq I] [DecidableEq M]
-    [DecidableEq E] [Inhabited E] [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (b1 : Bool) (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (L Δ qep tStar : ℕ) (cfg : Config M) (Δcka : ℕ) (mo : Mode) (j : ℕ) :
+@[simp] theorem deliverForgeEGen_hooksFSL_eq (L Δ qep tStar : ℕ) (cfg : Config M) (Δcka : ℕ) (mo : Mode) (j : ℕ) :
     deliverForgeEGen b1 (hooksFSL cka prng fs L Δcka mo j) Δ qep tStar cfg =
-      deliverForgeEGen b1 (hooksFS cka prng fs Δcka mo j) Δ qep tStar cfg := by
-  cases b1
-  · simp only [deliverForgeEGen, Bool.false_eq_true, ↓reduceIte, deliverForgeE_hooksFSL_eq]
-  · simp [deliverForgeEGen]
+      deliverForgeEGen b1 (hkFS Δcka mo j) Δ qep tStar cfg := by
+  cases b1 <;> simp [deliverForgeEGen, deliverForgeE_hooksFSL_eq]
 
-private theorem b1_fs_inv_steps [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E]
-    [Inhabited E] [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    {L B q : ℕ} (Δcka : ℕ) (mo : Mode) (j : ℕ)
-    (es : EState (VP Γ T RSt (Option SS) (Option RS)) M (Header T × E) (FSState T RSt K I SS RS E))
-    (P : Party) (c : Header T × E) (hInv : FSEngineInv L B (q + 1) es) :
-    (∀ {vrRes h'},
-      (vrRes, h') ∈ support ((vRecv (hooksFS cka prng fs Δcka mo j) es.g P (es.g.st P) c none).run es.h) →
-      (SMEngineInv L B q es.g → FSEngineInv L B q { es with h := h' }) ∧
-      (SMEngineInv L B q es.g → FSEngineInv L B q { es with h := h', abort := true }) ∧
-      (SMEngineInv L B q { es.g with win := true } → FSEngineInv L B q { es with g := { es.g with win := true }, h := h' })) ∧
-    (∀ {h' st' t' i' m' cmRes es''},
-      (some (some (st', t', i', m')), h') ∈ support ((vRecv (hooksFS cka prng fs Δcka mo j) es.g P (es.g.st P) c none).run es.h) →
-      (cmRes, es'') ∈ support ((commitE (hooksFS cka prng fs Δcka mo j) es.g P (es.g.st P) st' ⟨P.other, t', i'⟩).run { es with h := h' }) →
-      SMEngineInv L B q (match cmRes with | none => es'' | some s₁ => { es'' with g := s₁ }).g →
-        FSEngineInv L B q (match cmRes with | none => es'' | some s₁ => { es'' with g := s₁ })) := by
-  have hInvQ := hInv.mono (Nat.le_succ q)
-  refine ⟨fun {_ h'} hvr => ?_, fun hvr hcm => ?_⟩
-  · have hPres := vRecv_fs_preserve cka prng fs Δcka mo j es.g P (es.g.st P) c none es.h
-      (hInv.vR_none_of_gt P) _ hvr
-    dsimp only at hPres
-    have mk : ∀ (g' : SM.GameState (VP Γ T RSt (Option SS) (Option RS)) M (Header T × E)) (ab' : Bool),
-        (∀ Q, (g'.st Q).tcur + q ≤ B) → (∀ Q t, (g'.st Q).tcur < t → (g'.st Q).vR t = none) →
-        SMEngineInv L B q g' → FSEngineInv L B q { g := g', h := h', abort := ab' } := fun _ _ ht hv hSm =>
-      ⟨hSm, by dsimp only; have := hInv.table_le; have := hPres.1; omega,
-        by dsimp only; have := hInv.sessions_le; have := hPres.2.1; omega,
-        by dsimp only; have := hInv.fsTrans_le; have := hPres.2.2.1; omega, ht, hv⟩
-    exact ⟨mk _ _ hInvQ.tcur_le hInvQ.vR_none_of_gt, mk _ _ hInvQ.tcur_le hInvQ.vR_none_of_gt,
-      mk _ _ hInvQ.tcur_le hInvQ.vR_none_of_gt⟩
-  · have hPres := vRecv_fs_preserve cka prng fs Δcka mo j es.g P (es.g.st P) c none es.h
-      (hInv.vR_none_of_gt P) _ hvr
-    dsimp only at hPres
-    rw [commitE_fs_eq, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hcm
-    rcases hcm with ⟨rfl, rfl⟩
-    intro hSm
-    have hst' := hPres.2.2.2 _ _ _ _ rfl
-    refine ⟨hSm, by dsimp only; have := hInv.table_le; have := hPres.1; omega,
-      by dsimp only; have := hInv.sessions_le; have := hPres.2.1; omega,
-      by dsimp only; have := hInv.fsTrans_le; have := hPres.2.2.1; omega, fun Q => ?_, fun Q t ht => ?_⟩
-    · dsimp only [SM.GameState.accept]
-      by_cases hQ : Q = P
-      · subst hQ; simp only [Function.update_self]; have := hInv.tcur_le Q; have := hst'.1; omega
-      · simp only [Function.update_of_ne hQ]; exact hInvQ.tcur_le Q
-    · dsimp only [SM.GameState.accept] at ht ⊢
-      by_cases hQ : Q = P
-      · subst hQ; simp only [Function.update_self] at ht ⊢; exact hst'.2 t ht
-      · simp only [Function.update_of_ne hQ] at ht ⊢; exact hInv.vR_none_of_gt Q t ht
-
-theorem injectEB1_fs_inv [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E]
-    [Inhabited E] [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    {L B q qep tStar : ℕ} (cfg : Config M) (Δcka : ℕ) (mo : Mode) (j : ℕ)
-    (es : EState (VP Γ T RSt (Option SS) (Option RS)) M (Header T × E)
-      (FSState T RSt K I SS RS E))
-    (arg : Party × (Header T × E))
-    (hInv : FSEngineInv L B (q + 1) es) :
-    ∀ res ∈ support
-        ((DeliverForge.injectEB1 (hooksFS cka prng fs Δcka mo j) qep tStar cfg arg).run es),
-      FSEngineInv L B q res.2 := by
-  rcases arg with ⟨P, c⟩
-  have ⟨h1, h2⟩ := b1_fs_inv_steps cka prng fs Δcka mo j es P c hInv
-  intro res hmem
-  exact injectEB1_support (hooksFS cka prng fs Δcka mo j) cfg es P c
-    (fun e => SMEngineInv L B q e.g → FSEngineInv L B q e) (fun _ => hInv.mono (Nat.le_succ q))
-    (fun hvr => h1 hvr) (fun {h' st' t' i' m' cmRes es''} hvr hcm => by
-      have hh := h2 hvr hcm; cases cmRes <;> exact hh) res hmem
-    (injectEB1_inv (hooksFS cka prng fs Δcka mo j) cfg es (P, c) hInv.sm res hmem)
-
-theorem deliverForgeEB1_fs_inv [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E]
-    [Inhabited E] [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    {L B q qep tStar : ℕ} (cfg : Config M) (Δcka : ℕ) (mo : Mode) (j : ℕ)
-    (es : EState (VP Γ T RSt (Option SS) (Option RS)) M (Header T × E)
-      (FSState T RSt K I SS RS E))
-    (arg : Party × (Header T × E) × (Header T × E))
-    (hInv : FSEngineInv L B (q + 1) es) :
-    ∀ res ∈ support
-      ((DeliverForge.deliverForgeEB1 (hooksFS cka prng fs Δcka mo j) qep tStar cfg arg).run es),
-      FSEngineInv L B q res.2 := by
-  rcases arg with ⟨P, c, c'⟩
-  have ⟨h1, h2⟩ := b1_fs_inv_steps cka prng fs Δcka mo j es P c' hInv
-  intro res hmem
-  exact deliverForgeEB1_support (hooksFS cka prng fs Δcka mo j) cfg es P c c'
-    (fun e => SMEngineInv L B q e.g → FSEngineInv L B q e) (fun _ => hInv.mono (Nat.le_succ q))
-    (fun hvr => h1 hvr) (fun {h' st' t' i' m' cmRes es''} hvr hcm => by
-      have hh := h2 hvr hcm; cases cmRes <;> exact hh) res hmem
-    (deliverForgeEB1_inv (hooksFS cka prng fs Δcka mo j) cfg es (P, c, c') hInv.sm res hmem)
-
-theorem injectEGen_fs_inv [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E]
-    [Inhabited E] [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (b1 : Bool) (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    {L B q Δ qep tStar : ℕ} (cfg : Config M) (Δcka : ℕ) (mo : Mode) (j : ℕ)
-    (es : EState (VP Γ T RSt (Option SS) (Option RS)) M (Header T × E)
-      (FSState T RSt K I SS RS E))
-    (arg : Party × (Header T × E))
-    (hInv : FSEngineInv L B (q + 1) es) :
-    ∀ res ∈ support ((injectEGen b1 (hooksFS cka prng fs Δcka mo j) Δ qep tStar cfg arg).run es),
-      FSEngineInv L B q res.2 := by
+theorem injectEGen_fs_inv {L B q Δ qep tStar : ℕ} (cfg : Config M) (Δcka : ℕ) (mo : Mode) (j : ℕ)
+    (es : FSES) (arg : Party × (Header T × E)) (hInv : FSEngineInv L B (q + 1) es) :
+    ∀ res ∈ support ((injectEGen b1 (hkFS Δcka mo j) Δ qep tStar cfg arg).run es), FSEngineInv L B q res.2 := by
   cases b1
   · exact injectE_fs_inv cka prng fs cfg Δcka mo j es arg hInv
-  · exact injectEB1_fs_inv cka prng fs cfg Δcka mo j es arg hInv
+  · rcases arg with ⟨P, c⟩; have ⟨h1, h2⟩ := fs_inv_of_vRecv_commit cka prng fs Δcka mo j es P c hInv
+    intro res hmem
+    exact injectEB1_support (hkFS Δcka mo j) cfg es P c
+      (fun e => SMEngineInv L B q e.g → FSEngineInv L B q e) (fun _ => hInv.mono (Nat.le_succ q))
+      (fun hvr ab w => h1 hvr ab w) (fun {_ _ _ _ _ cmRes _} hvr hcm => by cases cmRes <;> exact h2 hvr hcm) res hmem
+      (injectEB1_inv (hkFS Δcka mo j) cfg es (P, c) hInv.sm res hmem)
 
-theorem deliverForgeEGen_fs_inv [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E]
-    [Inhabited E] [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (b1 : Bool) (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    {L B q Δ qep tStar : ℕ} (cfg : Config M) (Δcka : ℕ) (mo : Mode) (j : ℕ)
-    (es : EState (VP Γ T RSt (Option SS) (Option RS)) M (Header T × E)
-      (FSState T RSt K I SS RS E))
-    (arg : Party × (Header T × E) × (Header T × E))
-    (hInv : FSEngineInv L B (q + 1) es) :
-    ∀ res ∈ support
-      ((deliverForgeEGen b1 (hooksFS cka prng fs Δcka mo j) Δ qep tStar cfg arg).run es),
-      FSEngineInv L B q res.2 := by
+theorem deliverForgeEGen_fs_inv {L B q Δ qep tStar : ℕ} (cfg : Config M) (Δcka : ℕ) (mo : Mode) (j : ℕ)
+    (es : FSES) (arg : Party × (Header T × E) × (Header T × E)) (hInv : FSEngineInv L B (q + 1) es) :
+    ∀ res ∈ support ((deliverForgeEGen b1 (hkFS Δcka mo j) Δ qep tStar cfg arg).run es), FSEngineInv L B q res.2 := by
   cases b1
   · exact deliverForgeE_fs_inv cka prng fs cfg Δcka mo j es arg hInv
-  · exact deliverForgeEB1_fs_inv cka prng fs cfg Δcka mo j es arg hInv
+  · rcases arg with ⟨P, c, c'⟩; have ⟨h1, h2⟩ := fs_inv_of_vRecv_commit cka prng fs Δcka mo j es P c' hInv
+    intro res hmem
+    exact deliverForgeEB1_support (hkFS Δcka mo j) cfg es P c c'
+      (fun e => SMEngineInv L B q e.g → FSEngineInv L B q e) (fun _ => hInv.mono (Nat.le_succ q))
+      (fun hvr ab w => h1 hvr ab w) (fun {_ _ _ _ _ cmRes _} hvr hcm => by cases cmRes <;> exact h2 hvr hcm) res hmem
+      (deliverForgeEB1_inv (hkFS Δcka mo j) cfg es (P, c, c') hInv.sm res hmem)
+
+end GenFSHooksB1
+
+end FSHooksB1
 
 section FromAEADPRGB1
 
 variable {MK C : Type}
 
-theorem injectEB1_fsClamp_eq [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq C]
-    [Inhabited C] [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR RSt I K)
-    (ae : AEADScheme MK (ℕ × Header T) M C)
-    (G : ℕ → PRGScheme K (K × MK)) (maxSkip B B_q q Δcka qep tStar : ℕ)
-    (cfg : Config M) (mo : Mode) (j : ℕ)
-    (hB : (B_q + 1) * (maxSkip + 1) ≤ B)
-    (es : EState (VP Γ T RSt (Option (FSAEAD.RatchetSenderState K))
-      (Option (FSAEAD.RatchetReceiverState K MK))) M (Header T × (ℕ × C))
-      (FSState T RSt K I (FSAEAD.RatchetSenderState K)
-        (FSAEAD.RatchetReceiverState K MK) (ℕ × C)))
-    (arg : Party × (Header T × (ℕ × C)))
+local notation "AEADFSES" =>
+  EState (VP Γ T RSt (Option (FSAEAD.RatchetSenderState K))
+    (Option (FSAEAD.RatchetReceiverState K MK))) M (Header T × (ℕ × C))
+    (FSState T RSt K I (FSAEAD.RatchetSenderState K)
+      (FSAEAD.RatchetReceiverState K MK) (ℕ × C))
+
+section AEADClampExt
+
+variable [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq C] [Inhabited C]
+  [SampleableType CCoins] [SampleableType I] [SampleableType K]
+  (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR RSt I K)
+  (ae : AEADScheme MK (ℕ × Header T) M C) (G : ℕ → PRGScheme K (K × MK))
+
+theorem injectEB1_fsClamp_eq (maxSkip B B_q q Δcka qep tStar : ℕ)
+    (cfg : Config M) (mo : Mode) (j : ℕ) (hB : (B_q + 1) * (maxSkip + 1) ≤ B)
+    (es : AEADFSES) (arg : Party × (Header T × (ℕ × C)))
     (hVR : SMVRInv (FSVROkStep maxSkip) B_q (q + 1) es.g)
     (hExt : FSVROkStep maxSkip (B_q - (q + 1)) (es.h.ext.map Prod.snd)) :
     (DeliverForge.injectEB1
@@ -662,8 +368,7 @@ theorem injectEB1_fsClamp_eq [DecidableEq T] [DecidableEq I] [DecidableEq M] [De
         qep tStar cfg arg).run es := by
   have hkB : (B_q - (q + 1) + 1) * (maxSkip + 1) ≤ B :=
     (Nat.mul_le_mul_right _ (Nat.add_le_add_right (Nat.sub_le _ _) 1)).trans hB
-  rcases arg with ⟨P, c⟩
-  unfold DeliverForge.injectEB1
+  rcases arg with ⟨P, c⟩; unfold DeliverForge.injectEB1
   simp only [StateT.run_bind, StateT.run_get, pure_bind]
   by_cases href : (es.abort || es.g.win || (es.g.inTransit P.other c).isSome || !(es.g.safeInj 2))
   · simp [href]
@@ -671,18 +376,9 @@ theorem injectEB1_fsClamp_eq [DecidableEq T] [DecidableEq I] [DecidableEq M] [De
     rw [vRecv_fsClamp_eq cka prng ae G maxSkip B (B_q - (q + 1)) Δcka mo j hkB
       es.g P (es.g.st P) c none es.h (hVR P) hExt]; rfl
 
-theorem deliverForgeEB1_fsClamp_eq [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq C]
-    [Inhabited C] [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR RSt I K)
-    (ae : AEADScheme MK (ℕ × Header T) M C)
-    (G : ℕ → PRGScheme K (K × MK)) (maxSkip B B_q q Δcka qep tStar : ℕ)
-    (cfg : Config M) (mo : Mode) (j : ℕ)
-    (hB : (B_q + 1) * (maxSkip + 1) ≤ B)
-    (es : EState (VP Γ T RSt (Option (FSAEAD.RatchetSenderState K))
-      (Option (FSAEAD.RatchetReceiverState K MK))) M (Header T × (ℕ × C))
-      (FSState T RSt K I (FSAEAD.RatchetSenderState K)
-        (FSAEAD.RatchetReceiverState K MK) (ℕ × C)))
-    (arg : Party × (Header T × (ℕ × C)) × (Header T × (ℕ × C)))
+theorem deliverForgeEB1_fsClamp_eq (maxSkip B B_q q Δcka qep tStar : ℕ)
+    (cfg : Config M) (mo : Mode) (j : ℕ) (hB : (B_q + 1) * (maxSkip + 1) ≤ B)
+    (es : AEADFSES) (arg : Party × (Header T × (ℕ × C)) × (Header T × (ℕ × C)))
     (hVR : SMVRInv (FSVROkStep maxSkip) B_q (q + 1) es.g)
     (hExt : FSVROkStep maxSkip (B_q - (q + 1)) (es.h.ext.map Prod.snd)) :
     (DeliverForge.deliverForgeEB1
@@ -693,8 +389,7 @@ theorem deliverForgeEB1_fsClamp_eq [DecidableEq T] [DecidableEq I] [DecidableEq 
         qep tStar cfg arg).run es := by
   have hkB : (B_q - (q + 1) + 1) * (maxSkip + 1) ≤ B :=
     (Nat.mul_le_mul_right _ (Nat.add_le_add_right (Nat.sub_le _ _) 1)).trans hB
-  rcases arg with ⟨P, c, c'⟩
-  unfold DeliverForge.deliverForgeEB1
+  rcases arg with ⟨P, c, c'⟩; unfold DeliverForge.deliverForgeEB1
   simp only [StateT.run_bind, StateT.run_get, pure_bind]
   by_cases hab : (es.abort || es.g.win)
   · simp only [hab, ↓reduceIte]
@@ -708,19 +403,10 @@ theorem deliverForgeEB1_fsClamp_eq [DecidableEq T] [DecidableEq I] [DecidableEq 
         rw [vRecv_fsClamp_eq cka prng ae G maxSkip B (B_q - (q + 1)) Δcka mo j hkB
           es.g P (es.g.st P) c' none es.h (hVR P) hExt]; rfl
 
-private theorem b1_ext_snd_commit [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq C]
-    [Inhabited C] [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR RSt I K)
-    (ae : AEADScheme MK (ℕ × Header T) M C) (G : ℕ → PRGScheme K (K × MK))
-    (maxSkip k Δcka : ℕ) (mo : Mode) (j : ℕ)
-    (es : EState (VP Γ T RSt (Option (FSAEAD.RatchetSenderState K))
-      (Option (FSAEAD.RatchetReceiverState K MK))) M (Header T × (ℕ × C))
-      (FSState T RSt K I (FSAEAD.RatchetSenderState K)
-        (FSAEAD.RatchetReceiverState K MK) (ℕ × C)))
+private theorem b1_ext_snd_commit (maxSkip k Δcka : ℕ) (mo : Mode) (j : ℕ) (es : AEADFSES)
     (P : Party) (c : Header T × (ℕ × C))
     (hVR : ∀ P t₀ v, (es.g.st P).vR t₀ = some v → FSVROkStep maxSkip k v)
-    (hExt : FSVROkStep maxSkip k (es.h.ext.map Prod.snd))
-    {h' st' t' i' m' cmRes es''}
+    (hExt : FSVROkStep maxSkip k (es.h.ext.map Prod.snd)) {st' t' i' m' h' cmRes es''}
     (hvr : (some (some (st', t', i', m')), h') ∈ support
       ((vRecv (hooksFS cka prng (FSAEAD.fromAEADPRG ae G maxSkip) Δcka mo j) es.g P (es.g.st P) c none).run es.h))
     (hcm : (cmRes, es'') ∈ support
@@ -730,17 +416,8 @@ private theorem b1_ext_snd_commit [DecidableEq T] [DecidableEq I] [DecidableEq M
   rw [commitE_fs_eq, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hcm
   rcases hcm with ⟨rfl, rfl⟩; exact hExt'
 
-theorem injectEB1_ext_snd [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq C]
-    [Inhabited C] [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR RSt I K)
-    (ae : AEADScheme MK (ℕ × Header T) M C)
-    (G : ℕ → PRGScheme K (K × MK)) (maxSkip k Δcka qep tStar : ℕ)
-    (cfg : Config M) (mo : Mode) (j : ℕ)
-    (es : EState (VP Γ T RSt (Option (FSAEAD.RatchetSenderState K))
-      (Option (FSAEAD.RatchetReceiverState K MK))) M (Header T × (ℕ × C))
-      (FSState T RSt K I (FSAEAD.RatchetSenderState K)
-        (FSAEAD.RatchetReceiverState K MK) (ℕ × C)))
-    (arg : Party × (Header T × (ℕ × C)))
+theorem injectEB1_ext_snd (maxSkip k Δcka qep tStar : ℕ) (cfg : Config M) (mo : Mode) (j : ℕ)
+    (es : AEADFSES) (arg : Party × (Header T × (ℕ × C)))
     (hVR : ∀ P t₀ v, (es.g.st P).vR t₀ = some v → FSVROkStep maxSkip k v)
     (hExt : FSVROkStep maxSkip k (es.h.ext.map Prod.snd)) :
     ∀ res ∈ support
@@ -751,21 +428,13 @@ theorem injectEB1_ext_snd [DecidableEq T] [DecidableEq I] [DecidableEq M] [Decid
   rcases arg with ⟨P, c⟩
   exact injectEB1_support _ cfg es P c (fun e => FSVROkStep maxSkip (k + 1) (e.h.ext.map Prod.snd))
     (hExt.mono (Nat.le_succ k))
-    (fun hvr => let h := vRecv_ext_snd cka prng ae G maxSkip k Δcka mo j es.g P (es.g.st P) c none es.h (hVR P) hExt _ hvr; ⟨h, h, h⟩)
-    (fun {h' st' t' i' m' cmRes es''} hvr hcm => by
+    (fun hvr _ w => by
+      cases w <;> exact vRecv_ext_snd cka prng ae G maxSkip k Δcka mo j es.g P (es.g.st P) c none es.h (hVR P) hExt _ hvr)
+    (fun {_ _ _ _ _ cmRes _} hvr hcm => by
       cases cmRes <;> (dsimp only; exact b1_ext_snd_commit cka prng ae G maxSkip k Δcka mo j es P c hVR hExt hvr hcm))
 
-theorem deliverForgeEB1_ext_snd [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq C]
-    [Inhabited C] [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR RSt I K)
-    (ae : AEADScheme MK (ℕ × Header T) M C)
-    (G : ℕ → PRGScheme K (K × MK)) (maxSkip k Δcka qep tStar : ℕ)
-    (cfg : Config M) (mo : Mode) (j : ℕ)
-    (es : EState (VP Γ T RSt (Option (FSAEAD.RatchetSenderState K))
-      (Option (FSAEAD.RatchetReceiverState K MK))) M (Header T × (ℕ × C))
-      (FSState T RSt K I (FSAEAD.RatchetSenderState K)
-        (FSAEAD.RatchetReceiverState K MK) (ℕ × C)))
-    (arg : Party × (Header T × (ℕ × C)) × (Header T × (ℕ × C)))
+theorem deliverForgeEB1_ext_snd (maxSkip k Δcka qep tStar : ℕ) (cfg : Config M) (mo : Mode) (j : ℕ)
+    (es : AEADFSES) (arg : Party × (Header T × (ℕ × C)) × (Header T × (ℕ × C)))
     (hVR : ∀ P t₀ v, (es.g.st P).vR t₀ = some v → FSVROkStep maxSkip k v)
     (hExt : FSVROkStep maxSkip k (es.h.ext.map Prod.snd)) :
     ∀ res ∈ support
@@ -776,98 +445,53 @@ theorem deliverForgeEB1_ext_snd [DecidableEq T] [DecidableEq I] [DecidableEq M] 
   rcases arg with ⟨P, c, c'⟩
   exact deliverForgeEB1_support _ cfg es P c c' (fun e => FSVROkStep maxSkip (k + 1) (e.h.ext.map Prod.snd))
     (hExt.mono (Nat.le_succ k))
-    (fun hvr => let h := vRecv_ext_snd cka prng ae G maxSkip k Δcka mo j es.g P (es.g.st P) c' none es.h (hVR P) hExt _ hvr; ⟨h, h, h⟩)
-    (fun {h' st' t' i' m' cmRes es''} hvr hcm => by
+    (fun hvr _ w => by
+      cases w <;> exact vRecv_ext_snd cka prng ae G maxSkip k Δcka mo j es.g P (es.g.st P) c' none es.h (hVR P) hExt _ hvr)
+    (fun {_ _ _ _ _ cmRes _} hvr hcm => by
       cases cmRes <;> (dsimp only; exact b1_ext_snd_commit cka prng ae G maxSkip k Δcka mo j es P c' hVR hExt hvr hcm))
 
-private theorem qb_b1Tail_one
-    {Q : (ReductionsQueries.RSpec SS RS T M E).Domain → Prop} [DecidablePred Q]
-    (hQu : ∀ u, ¬ Q (.inl u))
-    [DecidableEq M] [DecidableEq T] [DecidableEq E] [DecidableEq I] [Inhabited E]
-    [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka tStar : ℕ)
-    (cfg : Config M) (mo : Mode) (j : ℕ)
-    (es : EState (VP Γ T RSt (Option SS) (Option RS)) M (Header T × E) (FSState T RSt K I SS RS E))
-    (P : Party) (c : Header T × E) (badT : ℕ → Prop) [DecidablePred badT] :
-    ReductionsQueries.QB Q
-      ((do
-        match ← liftH (vRecv (hooksFS cka prng fs Δcka mo j) es.g P (es.g.st P) c none) with
-        | none => abortE; return (none : Option (RecvResult M))
-        | some none => return some .rejected
-        | some (some (st', t', i', m')) =>
-          if badT t' then return some .rejected
-          else if DeliverForge.trivB1 tStar es.g ⟨P.other, t', i'⟩ then
-            match ← commitE (hooksFS cka prng fs Δcka mo j) es.g P (es.g.st P) st' ⟨P.other, t', i'⟩ with
-            | none => return none
-            | some s₁ => modify fun es => { es with g := s₁ }; return some (.accepted t' i' (some m'))
-          else
-            if cfg.injectFull t' then modify fun es => { es with g := { es.g with win := true } }
-            return some .rejected) :
-        EM (FSAEAD.spec SS RS (Header T) M E) Γ T RSt (Option SS) (Option RS) M E
-          (FSState T RSt K I SS RS E) (Option (RecvResult M))) 1 := by
-  refine ReductionsQueries.qb_bind_r
-    (ReductionsQueries.qb_liftH (ReductionsQueries.qb_vRecv_one hQu cka prng fs Δcka mo j es.g P (es.g.st P) c none))
-    fun res => ?_
-  rcases res with _ | _ | ⟨st', t', i', m'⟩
-  · exact ReductionsQueries.qb_bind0 ReductionsQueries.qb_abortE fun _ => ReductionsQueries.qb_pure none 0
-  · exact ReductionsQueries.qb_pure (some RecvResult.rejected) 0
-  · dsimp only; split_ifs
-    · exact ReductionsQueries.qb_pure (some RecvResult.rejected) 0
-    · refine ReductionsQueries.qb_bind0
-        (ReductionsQueries.qb_commitE cka prng fs Δcka mo j es.g P (es.g.st P) st' ⟨P.other, t', i'⟩)
-        fun s₁? => ?_
-      cases s₁? with
-      | none => exact ReductionsQueries.qb_pure none 0
-      | some _ => exact ReductionsQueries.qb_bind0 (ReductionsQueries.qb_modify _) fun _ => ReductionsQueries.qb_pure _ 0
-    · exact ReductionsQueries.qb_bind0 (ReductionsQueries.qb_modify _) fun _ => ReductionsQueries.qb_pure _ 0
-    · exact ReductionsQueries.qb_pure (some RecvResult.rejected) 0
+end AEADClampExt
 
-theorem qb_injectEB1_one
-    {Q : (ReductionsQueries.RSpec SS RS T M E).Domain → Prop} [DecidablePred Q]
-    (hQu : ∀ u, ¬ Q (.inl u))
-    [DecidableEq M] [DecidableEq T] [DecidableEq E] [DecidableEq I] [Inhabited E]
-    [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka qep tStar : ℕ)
-    (cfg : Config M) (mo : Mode) (j : ℕ)
+section QBB1
+
+open ReductionsQueries
+
+variable {Q : (RSpec SS RS T M E).Domain → Prop} [DecidablePred Q] (hQu : ∀ u, ¬ Q (.inl u))
+  [DecidableEq M] [DecidableEq T] [DecidableEq E] [DecidableEq I] [Inhabited E]
+  [SampleableType CCoins] [SampleableType I] [SampleableType K]
+  (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR RSt I K)
+  (fs : FSAEADScheme K SS RS (Header T) M E)
+
+include hQu
+
+theorem qb_injectEB1_one (Δcka qep tStar : ℕ) (cfg : Config M) (mo : Mode) (j : ℕ)
     (q : Party × (Header T × E)) :
-    ReductionsQueries.QB Q
-      (DeliverForge.injectEB1 (hooksFS cka prng fs Δcka mo j) qep tStar cfg q) 1 := by
+    QB Q (DeliverForge.injectEB1 (hooksFS cka prng fs Δcka mo j) qep tStar cfg q) 1 := by
   rcases q with ⟨P, c⟩; unfold DeliverForge.injectEB1
-  refine ReductionsQueries.qb_bind0 ReductionsQueries.qb_get fun es => ?_
+  refine qb_bind0 qb_get fun es => ?_
   dsimp only; split_ifs
-  · exact ReductionsQueries.qb_pure none 1
-  · have hq := qb_b1Tail_one hQu cka prng fs Δcka tStar cfg mo j es P c (fun t' => qep + 1 < t')
-    dsimp only at hq
-    convert hq using 1
-    congr 1; funext x; rcases x with _ | _ | ⟨_, _, _, _⟩ <;> rfl
+  · exact qb_pure none 1
+  · have hq := qb_vRecv_tail_one hQu cka prng fs Δcka cfg mo j es P c (fun t' => qep + 1 < t')
+      (DeliverForge.trivB1 tStar es.g)
+    dsimp only at hq; convert hq using 1; congr 1; funext x; rcases x with _ | _ | ⟨_, _, _, _⟩ <;> rfl
 
-theorem qb_deliverForgeEB1_one
-    {Q : (ReductionsQueries.RSpec SS RS T M E).Domain → Prop} [DecidablePred Q]
-    (hQu : ∀ u, ¬ Q (.inl u))
-    [DecidableEq M] [DecidableEq T] [DecidableEq E] [DecidableEq I] [Inhabited E]
-    [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR RSt I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka qep tStar : ℕ)
-    (cfg : Config M) (mo : Mode) (j : ℕ)
+theorem qb_deliverForgeEB1_one (Δcka qep tStar : ℕ) (cfg : Config M) (mo : Mode) (j : ℕ)
     (q : Party × (Header T × E) × (Header T × E)) :
-    ReductionsQueries.QB Q
-      (DeliverForge.deliverForgeEB1 (hooksFS cka prng fs Δcka mo j) qep tStar cfg q) 1 := by
+    QB Q (DeliverForge.deliverForgeEB1 (hooksFS cka prng fs Δcka mo j) qep tStar cfg q) 1 := by
   rcases q with ⟨P, c, c'⟩; unfold DeliverForge.deliverForgeEB1
-  refine ReductionsQueries.qb_bind0 ReductionsQueries.qb_get fun es => ?_
+  refine qb_bind0 qb_get fun es => ?_
   dsimp only; split_ifs
-  · exact ReductionsQueries.qb_pure none 1
+  · exact qb_pure none 1
   · cases htr : es.g.inTransit P.other c with
-    | none => exact ReductionsQueries.qb_pure none 1
+    | none => exact qb_pure none 1
     | some r =>
       dsimp only; split_ifs
-      · exact ReductionsQueries.qb_pure none 1
-      · have hq := qb_b1Tail_one hQu cka prng fs Δcka tStar cfg mo j es P c'
-          (fun t' => (decide (qep + 1 < t') || t' != r.pos.epoch) = true)
-        dsimp only at hq
-        convert hq using 1
-        congr 1; funext x; rcases x with _ | _ | ⟨_, _, _, _⟩ <;> rfl
+      · exact qb_pure none 1
+      · have hq := qb_vRecv_tail_one hQu cka prng fs Δcka cfg mo j es P c'
+          (fun t' => (decide (qep + 1 < t') || t' != r.pos.epoch) = true) (DeliverForge.trivB1 tStar es.g)
+        dsimp only at hq; convert hq using 1; congr 1; funext x; rcases x with _ | _ | ⟨_, _, _, _⟩ <;> rfl
+
+end QBB1
 
 end FromAEADPRGB1
 

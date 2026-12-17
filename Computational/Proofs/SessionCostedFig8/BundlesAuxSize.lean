@@ -25,7 +25,8 @@ public import Computational.Proofs.SessionCostedFig8.BundlesAdapters -- proof-se
 public import Computational.Proofs.SessionCostedFig8.BundlesCompilers -- proof-setup: allow-public-import
 
 /-!
-# `QuerySubsumes` Lift Helpers and Weighted AST Size Bounds (`compSizeW`) for Figure 8 (`SM`)-/
+# `QuerySubsumes` Lift Helpers and Weighted AST Size Bounds (`compSizeW`) for Figure 8 (`SM`)
+-/
 
 namespace Computational.Proofs.SessionCostedFig8.BundlesAuxSize
 
@@ -35,61 +36,32 @@ set_option autoImplicit false
 set_option linter.dupNamespace false
 
 open OracleSpec OracleComp
-open _root_.ReductionDsl (Sig Ty Ops Iface Env Expr Comp CostedReduction bits
-  UniformSamplerTag AtomicUnifBase SMTag SMTagDF CKATag PRNGTag FSAEADTag
-  atomicSig atomicFig8Ops BV256 IdKey PlainT PtT
-  ckaStT ckaStV ckaStOfV fsSendStT fsSendStV fsSendStOfV fsRecvStT fsRecvStV fsRecvStOfV
-  lpubT lpubV lpubOfV lctT lctV lctOfV fig8StT fig8StV fig8StOfV fig8CtT fig8CtV fig8CtOfV
-  smRrT smRrEnc smRrDec fsRrEnc
-  fig8SmIface fig8SmIfaceDF fig8SmCodec fig8SmCodecDF
-  ckaTargetIface prngTargetIface fsaeadHeaderIface)
-open Computational.Proofs.ReductionDsl.MacroLift (mapTy toVal callMacroAux callMacroAux_size
-  guardRed)
-open Computational.Proofs.ReductionDsl.PureAuxMacroLift (CoinSimEquiv PureAuxAdapters
-  PureAuxBundle coinSimEquiv_liftP callPureMacroAux compilePureAuxExpr compilePureAuxComp
-  callAdaptR compilePureAuxRed bits_mono)
-open Computational.Proofs.ReductionDsl.Fig8Atomic (dhSchemeFb fsAtomicB
-  idKeyLitExpr idKeyLitExpr_cost idKeyLitExpr_size
-  partyToBool_eq_partyEnc boolToParty_eq_partyDec
-  ckaStOfV_ckaStV fsSendStOfV_fsSendStV fsRecvStOfV_fsRecvStV
-  lpubOfV_lpubV lctOfV_lctV fig8StOfV_fig8StV fig8CtOfV_fig8CtV
-  eqPtExpr eqPtExpr_eval eqPtExpr_size eqMExpr eqMExpr_eval eqMExpr_size
-  eqEExpr eqEExpr_eval eqEExpr_size
-  defaultEExpr defaultEExpr_eval defaultEExpr_size lamIExpr lamIExpr_eval lamIExpr_size
-  smEqCtExpr smEqCtExpr_eval smEqCtExpr_size smBlankExpr smBlankExpr_eval smBlankExpr_size
-  ckaInitAExpr ckaInitAExpr_eval ckaInitAExpr_size
-  ckaInitBExpr ckaInitBExpr_eval ckaInitBExpr_size
-  ckaSendExpr ckaSendExpr_eval ckaSendExpr_size ckaRecvExpr ckaRecvExpr_eval ckaRecvExpr_size
-  prngInitExpr prngInitExpr_eval prngInitExpr_size prngUpExpr prngUpExpr_eval prngUpExpr_size
-  fsInitSendExpr fsInitSendExpr_size fsInitRecvExpr fsInitRecvExpr_eval fsInitRecvExpr_size
-  fsSendExpr fsSendExpr_eval fsSendExpr_size fsRecvExpr fsRecvExpr_eval fsRecvExpr_size)
+open _root_.ReductionDsl (Sig Ty Ops Iface Expr Comp CostedReduction bits fsaeadHeaderIface)
+open Computational.Proofs.ReductionDsl.MacroLift (toVal callMacroAux_size)
+open Computational.Proofs.ReductionDsl.PureAuxMacroLift (PureAuxAdapters PureAuxBundle
+  callPureMacroAux compilePureAuxExpr compilePureAuxComp callAdaptR compilePureAuxRed)
+open Computational.Proofs.ReductionDsl.Fig8Atomic (eqPtExpr_size eqMExpr_size eqEExpr_size
+  defaultEExpr_size lamIExpr_size smEqCtExpr_size smBlankExpr_size ckaInitAExpr_size
+  ckaInitBExpr_size ckaSendExpr_size ckaRecvExpr_size prngInitExpr_size prngUpExpr_size
+  fsInitSendExpr_size fsInitRecvExpr_size fsSendExpr_size fsRecvExpr_size)
 open Computational.Proofs.SessionCostedFig8.QuerySubsumes (QuerySubsumes)
 open CryptoGames (Party)
 open CryptoGames.CBC (Plain)
-open CryptoGames.CKA (DHFun CKASort ckaSig CKAOp ckaOps ckaSchemeOps CKASamp ckaSamplers ckaIface
-  ckaSMCodec ckaSMCodecDF ckaPsTy ckaPsDec)
-open CryptoGames.PRFPRNG (prngSig prngIface fsaeadHeaderAdIface FSHdrTag fsHdrRrEnc)
+open CryptoGames.CKA (DHFun CKAOp CKASamp)
+open CryptoGames.PRFPRNG (fsaeadHeaderAdIface)
 open CryptoGames.FSAEAD (RatchetSenderState RatchetReceiverState)
-open CryptoGames.Ratchet (rootPRNG)
-open CryptoGames.Ratchet.LibsignalInst (LibsignalMsgPublicPart LibsignalCiphertextWithSalt32 lPubOf)
-open CryptoGames.Ratchet.LibsignalSim (Fig8St Fig8C)
-open CryptoGames.LibsignalSession (Crypto IdentityKey PublicKey SignalMessageProtoCodec
-  maxForwardJumps)
-open CryptoGames.LibsignalSM (lBlank)
-open CryptoGames.SM (SMSort smSig SMOp smOps SMSamp smIface smIfaceDF smCodec smCodecDF
-  partyEnc partyDec)
-open CryptoVerification.LibsignalSession (Fig8CostedReds)
-
-open Computational.Proofs.SessionCostedFig8.BundlesAdapters (fig8MsgT fSortSM toDenSM fSortCKA toDenCKA fig8SrcQT fig8SrcRT fig8SrcQDFT fig8SrcRDFT fig8SplitIn fig8SplitIn_eval fig8SplitIn_cost fig8SplitIn_size fig8AdaptQ fig8AdaptQ_cost fig8AdaptQ_size fig8AdaptR fig8AdaptR_cost fig8AdaptR_size fig8AdaptQDF fig8AdaptQDF_cost fig8AdaptQDF_size fig8AdaptRDF fig8AdaptRDF_cost fig8AdaptRDF_size smToFig8Adapters smDFToFig8Adapters ckaToFig8Adapters ckaDFToFig8Adapters fig8AdaptQ_eval_sm fig8AdaptR_eval_sm fig8AdaptQDF_eval_sm fig8AdaptRDF_eval_sm fig8AdaptQ_eval_cka fig8AdaptR_eval_cka fig8AdaptQDF_eval_cka fig8AdaptRDF_eval_cka)
-open Computational.Proofs.SessionCostedFig8.BundlesCompilers (sampBV256Atomic fig8SmOpsShallow smOpMacro smSampMacro smDFSampMacro smPureAuxBundle smDFPureAuxBundle fig8CkaOpsShallow ckaOpMacro ckaSampMacro prngSampMacro fsSampMacro ckaPureAuxBundle prngPureAuxBundle fsPureAuxBundle smRrEnc_eq_toVal_smRrEnc fsRrEnc_eq_toVal_fsHdrRrEnc sampBV256Atomic_evalDistEq smOpMacro_eval smPureAuxBundle_samp_eval smDFPureAuxBundle_samp_eval smPureAuxBundle_query_eval smDFPureAuxBundle_query_eval ckaOpMacro_eval ckaPureAuxBundle_samp_eval_atomic ckaPureAuxBundle_samp_coinSimEquiv prngPureAuxBundle_samp_eval_atomic prngPureAuxBundle_samp_coinSimEquiv fsPureAuxBundle_samp_eval_atomic fsPureAuxBundle_samp_coinSimEquiv ckaPureAuxBundle_query_eval prngPureAuxBundle_query_eval fsPureAuxBundle_query_eval compileSmAtomic compileSmDFAtomic compileCkaAtomic compileCkaDFAtomic compilePrngAtomic compilePrngDFAtomic compileFsAtomic compileFsDFAtomic)
+open CryptoGames.Ratchet.LibsignalInst (LibsignalMsgPublicPart LibsignalCiphertextWithSalt32)
+open CryptoGames.LibsignalSession (Crypto IdentityKey PublicKey)
+open CryptoGames.SM (SMOp SMSamp)
+open Computational.Proofs.SessionCostedFig8.BundlesAdapters (fSortCKA toDenCKA)
+open Computational.Proofs.SessionCostedFig8.BundlesCompilers (smOpMacro ckaOpMacro fsPureAuxBundle)
 
 section QuerySubsumesLiftP
 
 private theorem liftP_congr {ι : Type} {T : OracleSpec.{0, 0} ι} {S₁' S₂' : Sig}
     (I₂ : Iface S₂' T) (I₁ : Iface S₁' T) (hFwdU : ∀ n, I₂.fwdU n = I₁.fwdU n)
     {α : Type} (p : ProbComp α) : I₂.liftP p = I₁.liftP p := by
-  unfold Iface.liftP
-  rw [funext hFwdU]
+  unfold Iface.liftP; rw [funext hFwdU]
 
 private theorem querySubsumes_pure_liftP_of_mem_support
     {κ : Type} {G : OracleSpec.{0, 0} κ} {S₁' : Sig}
@@ -99,35 +71,28 @@ private theorem querySubsumes_pure_liftP_of_mem_support
     QuerySubsumes (pure (f y) : OracleComp (unifSpec + G) γ) (f <$> I₁.liftP p₂) := by
   induction p₂ using OracleComp.inductionOn with
   | pure b =>
-    simp only [support_pure, Set.mem_singleton_iff] at hy
-    subst hy
-    simp only [Iface.liftP, simulateQ_pure, map_pure]
-    exact .ret (f y)
+    simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy
+    simp only [Iface.liftP, simulateQ_pure, map_pure]; exact .ret (f y)
   | query_bind n mx ih =>
-    rw [mem_support_bind_iff] at hy
-    obtain ⟨u, _, hy⟩ := hy
+    rw [mem_support_bind_iff] at hy; obtain ⟨u, _, hy⟩ := hy
     have hStep : f <$> I₁.liftP (liftM (OracleSpec.query n) >>= mx) =
-        liftM (OracleSpec.query (spec := unifSpec + G) (.inl n)) >>= fun v => f <$> I₁.liftP (mx v) := by
-      simp [Iface.liftP, hFwd₁, map_bind]
-    rw [hStep]
-    exact .coin_r _ n _ u (ih u hy)
+        liftM (OracleSpec.query (spec := unifSpec + G) (.inl n)) >>= fun v =>
+          f <$> I₁.liftP (mx v) := by simp [Iface.liftP, hFwd₁, map_bind]
+    rw [hStep]; exact .coin_r _ n _ u (ih u hy)
 
 private theorem querySubsumes_liftP_of_forall_mem_support
     {κ : Type} {G : OracleSpec.{0, 0} κ} {S₂' : Sig}
     (I₂ : Iface S₂' (unifSpec + G))
     (hFwd₂ : ∀ n, I₂.fwdU n = liftM (OracleSpec.query (spec := unifSpec + G) (.inl n)))
-    {β γ : Type} (f : β → γ) (p₁ : ProbComp β)
-    {oa₂ : OracleComp (unifSpec + G) γ}
+    {β γ : Type} (f : β → γ) (p₁ : ProbComp β) {oa₂ : OracleComp (unifSpec + G) γ}
     (h : ∀ x ∈ support p₁, QuerySubsumes (pure (f x)) oa₂) :
     QuerySubsumes (f <$> I₂.liftP p₁) oa₂ := by
   induction p₁ using OracleComp.inductionOn with
-  | pure b =>
-    simp only [Iface.liftP, simulateQ_pure, map_pure]
-    exact h b (by simp)
+  | pure b => simp only [Iface.liftP, simulateQ_pure, map_pure]; exact h b (by simp)
   | query_bind n mx ih =>
     have hStep : f <$> I₂.liftP (liftM (OracleSpec.query n) >>= mx) =
-        liftM (OracleSpec.query (spec := unifSpec + G) (.inl n)) >>= fun u => f <$> I₂.liftP (mx u) := by
-      simp [Iface.liftP, hFwd₂, map_bind]
+        liftM (OracleSpec.query (spec := unifSpec + G) (.inl n)) >>= fun u =>
+          f <$> I₂.liftP (mx u) := by simp [Iface.liftP, hFwd₂, map_bind]
     rw [hStep]
     exact .coin_l n _ oa₂ fun u => ih u fun x hx =>
       h x (by rw [mem_support_bind_iff]; exact ⟨u, by simp, hx⟩)
@@ -143,48 +108,28 @@ theorem querySubsumes_liftP_of_support_subset
     querySubsumes_pure_liftP_of_mem_support I₁ hFwd₁ id p₂ (hsup x hx)
   rwa [id_map] at h
 
+local notation "FsIf" ℓ:arg Pt:arg => fsaeadHeaderAdIface (BitVec 256)
+  (CryptoGames.CKA.DDH.State (BitVec 256) Pt) (BitVec 256) Pt Pt (BitVec 256) (BitVec 256)
+  (BitVec 256) (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
+  (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
+  ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ Pt) ($ᵗ (BitVec 256))
+
 theorem fsPureAuxBundle_samp_querySubsumes
     (ℓ : ℕ) (Pt : Type) [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
     (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → List (BitVec 8))
     (encT : Pt → PublicKey) (idOf : Party → IdentityKey) (lam : Pt)
-    (B0 : ℕ) (s : CKASamp)
-    (z : ((fsaeadHeaderAdIface (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
-      (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
-      (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-      (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
-      ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ Pt) ($ᵗ (BitVec 256))).smp.sDom s).denote) :
+    (B0 : ℕ) (s : CKASamp) (z : ((FsIf ℓ Pt).smp.sDom s).denote) :
     QuerySubsumes
       (((fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256))).sampMacro s).eval
         (.cons (toVal (fSortCKA ℓ Pt) (toDenCKA ℓ Pt) _ z) (.cons (idOf .A, idOf .B) .nil)))
-      (toVal (fSortCKA ℓ Pt) (toDenCKA ℓ Pt)
-        ((fsaeadHeaderAdIface (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
-          (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
-          (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-          (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
-          ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ Pt) ($ᵗ (BitVec 256))).smp.sTy s) <$>
-        (fsaeadHeaderAdIface (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
-          (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
-          (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-          (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
-          ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ Pt) ($ᵗ (BitVec 256))).liftP
-          ((fsaeadHeaderAdIface (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
-            (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
-            (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-            (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
-            ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ Pt) ($ᵗ (BitVec 256))).smp.samp s z)) := by
+      (toVal (fSortCKA ℓ Pt) (toDenCKA ℓ Pt) ((FsIf ℓ Pt).smp.sTy s) <$>
+        (FsIf ℓ Pt).liftP ((FsIf ℓ Pt).smp.samp s z)) := by
   cases s with
   | bit | i =>
-    apply QuerySubsumes.of_eq
-    exact (liftP_congr (fsaeadHeaderIface ℓ Pt) _ (fun _ => rfl) _).trans (id_map _).symm
+    exact QuerySubsumes.of_eq ((liftP_congr (fsaeadHeaderIface ℓ Pt) _ (fun _ => rfl) _).trans (id_map _).symm)
   | kr | kc | ccoins | k =>
-    exact
-      querySubsumes_liftP_of_support_subset (fsaeadHeaderIface ℓ Pt)
-        (fsaeadHeaderAdIface (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
-          (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
-          (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-          (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
-          ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ Pt) ($ᵗ (BitVec 256)))
-        (fun _ => rfl) (fun _ => rfl) (fun _ _ => by simp)
+    exact querySubsumes_liftP_of_support_subset (fsaeadHeaderIface ℓ Pt) (FsIf ℓ Pt)
+      (fun _ => rfl) (fun _ => rfl) (fun _ _ => by simp)
 
 end QuerySubsumesLiftP
 
@@ -257,23 +202,10 @@ theorem compilePureAuxExpr_size_le {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : O
     {Γ : List (Ty S₁)} {t : Ty S₁} (e : Expr O₁ Γ t) :
     (compilePureAuxExpr M e).size ≤ exprSizeW opS e := by
   induction e with
-  | var _ | unit | bool _ | nat _ | none | nil =>
-    simp only [compilePureAuxExpr, Expr.size, exprSizeW]; omega
-  | add _ _ ih1 ih2 | sub _ _ ih1 ih2 | lt _ _ ih1 ih2 | eqN _ _ ih1 ih2 | and _ _ ih1 ih2
-  | pair _ _ ih1 ih2 | cons _ _ ih1 ih2 | take _ _ ih1 ih2 | appendL _ _ _ ih1 ih2
-  | tget _ _ ih1 ih2 | letE _ _ ih1 ih2 =>
-    simp only [compilePureAuxExpr, Expr.size, exprSizeW]; omega
-  | mulK _ _ ih | divK _ _ ih | modK _ _ ih | not _ ih | fst _ ih | snd _ ih
-  | inl _ ih | inr _ ih | some _ ih | len _ ih | tconst _ ih =>
-    simp only [compilePureAuxExpr, Expr.size, exprSizeW]; omega
-  | ite _ _ _ ihc iha ihb | caseOpt _ _ _ ihc iha ihb | caseSum _ _ _ ihc iha ihb
-  | foldrB _ _ _ _ ihc iha ihb | tset _ _ _ ihc iha ihb =>
-    simp only [compilePureAuxExpr, Expr.size, exprSizeW]; omega
-  | op o _ iha =>
-    have ho := hOp o
+  | op o _ _ =>
+    have := hOp o
     simp only [compilePureAuxExpr, Expr.size, callPureMacroAux_size, exprSizeW]; omega
-  | findB _ _ _ ihl ihp | anyB _ _ _ ihl ihp | mapB _ _ _ ihl ihp =>
-    simp only [compilePureAuxExpr, Expr.size, exprSizeW]; omega
+  | _ => simp only [compilePureAuxExpr, Expr.size, exprSizeW]; omega
 
 theorem compilePureAuxComp_size_le {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂}
     {ι : Type} {T : OracleSpec ι} {I₁ : Iface S₁ T} {I₂ : Iface S₂ T} {auxT : Ty S₂}
@@ -286,31 +218,21 @@ theorem compilePureAuxComp_size_le {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : O
     (compilePureAuxComp M c).size ≤ compSizeW opS sS qS c := by
   induction c with
   | ret e =>
-    have he := compilePureAuxExpr_size_le M opS hOp e
+    have := compilePureAuxExpr_size_le M opS hOp e
     simp only [compilePureAuxComp, Comp.size, compSizeW]; omega
-  | bind _ _ ihc ihk =>
-    simp only [compilePureAuxComp, Comp.size, compSizeW]; omega
-  | ite b _ _ ihc ihd | caseOpt b _ _ ihc ihd | caseSum b _ _ ihc ihd =>
-    have hb := compilePureAuxExpr_size_le M opS hOp b
+  | bind _ _ _ _ => simp only [compilePureAuxComp, Comp.size, compSizeW]; omega
+  | ite b _ _ _ _ | caseOpt b _ _ _ _ | caseSum b _ _ _ _
+  | iter _ b _ _ | findM _ b _ _ | anyM _ b _ _ | mapM _ b _ _ =>
+    have := compilePureAuxExpr_size_le M opS hOp b
     simp only [compilePureAuxComp, Comp.size, compSizeW]; omega
   | sample s e =>
-    have he := compilePureAuxExpr_size_le M opS hOp e
-    have hs := hSamp s
+    have := compilePureAuxExpr_size_le M opS hOp e; have := hSamp s
     simp only [compilePureAuxComp, Comp.size, callMacroAux_size, compSizeW]; omega
   | query g e =>
-    have he := compilePureAuxExpr_size_le M opS hOp e
-    have hq := hQuery g
+    have := compilePureAuxExpr_size_le M opS hOp e; have := hQuery g
     simp only [compilePureAuxComp, Comp.size, callMacroAux_size, compSizeW]; omega
-  | iter _ e _ ihb | findM _ e _ ihb | anyM _ e _ ihb | mapM _ e _ ihb =>
-    have he := compilePureAuxExpr_size_le M opS hOp e
-    simp only [compilePureAuxComp, Comp.size, compSizeW]; omega
-  | consumeFirstM _ l _ mk ihp =>
-    have hl := compilePureAuxExpr_size_le M opS hOp l
-    have hmk := compilePureAuxExpr_size_le M opS hOp mk
-    simp only [compilePureAuxComp, Comp.size, compSizeW]; omega
-  | foldM _ l z _ ihf =>
-    have hl := compilePureAuxExpr_size_le M opS hOp l
-    have hz := compilePureAuxExpr_size_le M opS hOp z
+  | consumeFirstM _ a _ b _ | foldM _ a b _ _ =>
+    have := compilePureAuxExpr_size_le M opS hOp a; have := compilePureAuxExpr_size_le M opS hOp b
     simp only [compilePureAuxComp, Comp.size, compSizeW]; omega
 
 theorem compilePureAuxRed_size_le {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂}
@@ -333,71 +255,7 @@ theorem compilePureAuxRed_size_le {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Op
   have hh := compilePureAuxComp_size_le M opS sS qS hOp hSamp hQuery R.handle
   have hf := compilePureAuxComp_size_le M opS sS qS hOp hSamp hQuery R.finish
   simp only [CostedReduction.size, compilePureAuxRed, Comp.size, Comp.renameM_size,
-    Expr.renameM_size, callAdaptR_size, Expr.size]
-  omega
-
-theorem exprSizeW_le_mul_size {S : Sig} {O : Ops S} (opS : O.Op → ℕ)
-    (K : ℕ) (hK : 2 ≤ K) (hOp : ∀ o, opS o ≤ K)
-    {Γ : List (Ty S)} {t : Ty S} (e : Expr O Γ t) :
-    exprSizeW opS e ≤ K * e.size := by
-  induction e with
-  | var _ | unit | bool _ | none | nil =>
-    simp only [exprSizeW, Expr.size]; omega
-  | nat _ =>
-    simp only [exprSizeW, Expr.size]; nlinarith
-  | add _ _ ih1 ih2 | sub _ _ ih1 ih2 | lt _ _ ih1 ih2 | eqN _ _ ih1 ih2 | and _ _ ih1 ih2
-  | pair _ _ ih1 ih2 | cons _ _ ih1 ih2 | take _ _ ih1 ih2 | appendL _ _ _ ih1 ih2
-  | tget _ _ ih1 ih2 | letE _ _ ih1 ih2 =>
-    simp only [exprSizeW, Expr.size]; nlinarith
-  | mulK k _ ih | divK k _ ih | modK k _ ih =>
-    have hk := _root_.ReductionDsl.one_le_bits k
-    simp only [exprSizeW, Expr.size]; nlinarith
-  | not _ ih | fst _ ih | snd _ ih
-  | inl _ ih | inr _ ih | some _ ih | len _ ih | tconst _ ih =>
-    simp only [exprSizeW, Expr.size]; nlinarith
-  | ite _ _ _ ihc iha ihb | caseOpt _ _ _ ihc iha ihb | caseSum _ _ _ ihc iha ihb
-  | foldrB _ _ _ _ ihc iha ihb | tset _ _ _ ihc iha ihb =>
-    simp only [exprSizeW, Expr.size]; nlinarith
-  | op o _ iha =>
-    have ho := hOp o
-    simp only [exprSizeW, Expr.size]; nlinarith
-  | findB _ _ _ ihl ihp | anyB _ _ _ ihl ihp | mapB _ _ _ ihl ihp =>
-    simp only [exprSizeW, Expr.size]; nlinarith
-
-theorem compSizeW_le_mul_size {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I : Iface S T}
-    (opS : O.Op → ℕ) (sS : I.smp.Samp → ℕ) (qS : I.Tag → ℕ)
-    (K : ℕ) (hK : 2 ≤ K)
-    (hOp : ∀ o, opS o ≤ K) (hSamp : ∀ s, sS s ≤ K) (hQuery : ∀ g, qS g ≤ K)
-    {Γ : List (Ty S)} {t : Ty S} (c : Comp O I Γ t) :
-    compSizeW opS sS qS c ≤ K * c.size := by
-  induction c with
-  | ret e =>
-    have he := exprSizeW_le_mul_size opS K hK hOp e
-    simp only [compSizeW, Comp.size]; nlinarith
-  | bind _ _ ihc ihk =>
-    simp only [compSizeW, Comp.size]; nlinarith
-  | ite b _ _ ihc ihd | caseOpt b _ _ ihc ihd | caseSum b _ _ ihc ihd =>
-    have hb := exprSizeW_le_mul_size opS K hK hOp b
-    simp only [compSizeW, Comp.size]; nlinarith
-  | sample s e =>
-    have he := exprSizeW_le_mul_size opS K hK hOp e
-    have hs := hSamp s
-    simp only [compSizeW, Comp.size]; nlinarith
-  | query g e =>
-    have he := exprSizeW_le_mul_size opS K hK hOp e
-    have hq := hQuery g
-    simp only [compSizeW, Comp.size]; nlinarith
-  | iter _ e _ ihb | findM _ e _ ihb | anyM _ e _ ihb | mapM _ e _ ihb =>
-    have he := exprSizeW_le_mul_size opS K hK hOp e
-    simp only [compSizeW, Comp.size]; nlinarith
-  | consumeFirstM _ l _ mk ihp =>
-    have hl := exprSizeW_le_mul_size opS K hK hOp l
-    have hmk := exprSizeW_le_mul_size opS K hK hOp mk
-    simp only [compSizeW, Comp.size]; nlinarith
-  | foldM _ l z _ ihf =>
-    have hl := exprSizeW_le_mul_size opS K hK hOp l
-    have hz := exprSizeW_le_mul_size opS K hK hOp z
-    simp only [compSizeW, Comp.size]; nlinarith
+    Expr.renameM_size, callAdaptR_size, Expr.size]; omega
 
 @[expose] def smOpS : SMOp → ℕ := fun _ => 125
 @[expose] def smSampS : SMSamp → ℕ := fun _ => 10
@@ -414,34 +272,31 @@ theorem smOpMacro_size_le (ℓ : ℕ) (Pt : Type) [DecidableEq Pt] [Zero Pt]
     (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → List (BitVec 8))
     (encT : Pt → PublicKey) (lam : Pt) (o : SMOp) :
     (smOpMacro ℓ Pt C Dh encPt encT lam o).size + 1 ≤ smOpS o := by
-  have h1 := eqMExpr_size ℓ Pt C Dh encPt encT lam
-  have h2 := smEqCtExpr_size ℓ Pt C Dh encPt encT lam
-  have h3 := smBlankExpr_size ℓ Pt C Dh encPt encT lam
+  have := eqMExpr_size ℓ Pt C Dh encPt encT lam
+  have := smEqCtExpr_size ℓ Pt C Dh encPt encT lam
+  have := smBlankExpr_size ℓ Pt C Dh encPt encT lam
   cases o <;> simp only [smOpMacro, smOpS, Expr.size] <;> omega
 
 theorem ckaOpMacro_size_le (ℓ : ℕ) (Pt : Type) [DecidableEq Pt] [Zero Pt]
     (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → List (BitVec 8))
     (encT : Pt → PublicKey) (idOf : Party → IdentityKey) (lam : Pt) (B0 : ℕ) (o : CKAOp) :
     (ckaOpMacro ℓ Pt C Dh encPt encT idOf lam B0 o).size + 1 ≤ ckaOpS B0 o := by
-  have h1 := ckaInitAExpr_size ℓ Pt C Dh encPt encT lam
-  have h2 := ckaInitBExpr_size ℓ Pt C Dh encPt encT lam
-  have h3 := ckaSendExpr_size ℓ Pt C Dh encPt encT lam
-  have h4 := ckaRecvExpr_size ℓ Pt C Dh encPt encT lam
-  have h5 := prngInitExpr_size ℓ Pt C Dh encPt encT lam
-  have h6 := prngUpExpr_size ℓ Pt C Dh encPt encT lam
-  have h7 := fsInitSendExpr_size ℓ Pt C Dh encPt encT lam
-  have h8 := fsInitRecvExpr_size ℓ Pt C Dh encPt encT lam
-  have h9 := fsSendExpr_size ℓ Pt C Dh encPt encT lam
-  have h10 := eqPtExpr_size ℓ Pt C Dh encPt encT lam
-  have h11 := eqMExpr_size ℓ Pt C Dh encPt encT lam
-  have h12 := eqEExpr_size ℓ Pt C Dh encPt encT lam
-  have h13 := lamIExpr_size ℓ Pt C Dh encPt encT lam
-  have h14 := defaultEExpr_size ℓ Pt C Dh encPt encT lam
   cases o with
-  | fsReceive B =>
-    have h15 := fsRecvExpr_size ℓ Pt C Dh encPt encT lam B0 B
-    simp only [ckaOpMacro, ckaOpS]; omega
-  | _ => simp only [ckaOpMacro, ckaOpS]; omega
+  | ckaInitA => have := ckaInitAExpr_size ℓ Pt C Dh encPt encT lam; simp only [ckaOpMacro, ckaOpS]; omega
+  | ckaInitB => have := ckaInitBExpr_size ℓ Pt C Dh encPt encT lam; simp only [ckaOpMacro, ckaOpS]; omega
+  | ckaSend => have := ckaSendExpr_size ℓ Pt C Dh encPt encT lam; simp only [ckaOpMacro, ckaOpS]; omega
+  | ckaReceive => have := ckaRecvExpr_size ℓ Pt C Dh encPt encT lam; simp only [ckaOpMacro, ckaOpS]; omega
+  | prngInit => have := prngInitExpr_size ℓ Pt C Dh encPt encT lam; simp only [ckaOpMacro, ckaOpS]; omega
+  | prngUp => have := prngUpExpr_size ℓ Pt C Dh encPt encT lam; simp only [ckaOpMacro, ckaOpS]; omega
+  | fsInitSender => have := fsInitSendExpr_size ℓ Pt C Dh encPt encT lam; simp only [ckaOpMacro, ckaOpS]; omega
+  | fsInitReceiver => have := fsInitRecvExpr_size ℓ Pt C Dh encPt encT lam; simp only [ckaOpMacro, ckaOpS]; omega
+  | fsSend => have := fsSendExpr_size ℓ Pt C Dh encPt encT lam; simp only [ckaOpMacro, ckaOpS]; omega
+  | fsReceive B => have := fsRecvExpr_size ℓ Pt C Dh encPt encT lam B0 B; simp only [ckaOpMacro, ckaOpS]; omega
+  | eqT | eqI => have := eqPtExpr_size ℓ Pt C Dh encPt encT lam; simp only [ckaOpMacro, ckaOpS]; omega
+  | eqM => have := eqMExpr_size ℓ Pt C Dh encPt encT lam; simp only [ckaOpMacro, ckaOpS]; omega
+  | eqE => have := eqEExpr_size ℓ Pt C Dh encPt encT lam; simp only [ckaOpMacro, ckaOpS]; omega
+  | lamI => have := lamIExpr_size ℓ Pt C Dh encPt encT lam; simp only [ckaOpMacro, ckaOpS]; omega
+  | defaultE => have := defaultEExpr_size ℓ Pt C Dh encPt encT lam; simp only [ckaOpMacro, ckaOpS]; omega
 
 end PureAuxSize
 

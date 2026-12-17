@@ -302,7 +302,10 @@ theorem commitAllocSlotUserAlloc_inv {sc req off : Nat} {st' : MallocngState} {g
       subst hidx0_eq
       dsimp only [newG]
       rw [hfr0]
-      refine ⟨rfl, ?_, hoff_le, hfit_new,
+      refine ⟨rfl, ?_,
+        ⟨fun h63 => False.elim (by dsimp only [rawG, mkRootMmapGroup, MMAP_SC] at h63; omega),
+         fun _ => Nat.lt_of_le_of_lt hoff_le (Nat.lt_of_lt_of_le (by decide : 255 < 292) (sizeClassUnits_ge_of_ge28 hsc48 hsc28))⟩,
+        hfit_new,
         fun hge => False.elim (by omega),
         fun h63 => False.elim (by dsimp only [rawG, mkRootMmapGroup, MMAP_SC] at h63; omega)⟩
       simp [st'', commitUserAllocState, insertRootMmapGroupState]

@@ -9,21 +9,13 @@ limitations under the License.
 
 module
 
-public import LibsignalBinary.Proofs.Cli.AddressParamDefs -- proof-setup: allow-public-import
-public import LibsignalBinary.Proofs.Cli.Spec -- proof-setup: allow-public-import
-public import LibsignalBinary.Proofs.SignalSession.SessionCap.PqSessionCap -- proof-setup: allow-public-import
-public import Symbolic.Specifications.Refinement.ElfBinding
+public import LibsignalBinary.UntrustedSpecs.Cli.SpecDefs
+public import LibsignalBinary.UntrustedSpecs.SignalSession.PqSessionDefs
 public import Symbolic.Proofs.DyWP.Init -- proof-setup: allow-public-import
-public import Symbolic.Proofs.Keygen.PqPartyInvN -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Keygen.SlotEnv -- proof-setup: allow-public-import
-public import Symbolic.Proofs.Swarm.CREF.Cli.DirBridgeAux -- proof-setup: allow-public-import
-import LibsignalBinary.Proofs.SignalSession.Cli.Parity.FilesExtParity
+import LibsignalBinary.UntrustedSpecs.SignalSession.PqSession
 import Symbolic.Proofs.Refinement.Composed.Cli.ParD3PureGates
-import Symbolic.Proofs.Refinement.Composed.Cli.PksmParseEquiv
-import Symbolic.Proofs.Swarm.CREF.Cli.DirInvBridge
-import Symbolic.Proofs.Swarm.CREF.Cli.RecordBridge
-import Symbolic.Proofs.Swarm.CREF.Cli.RecordBridgeAux
-import Symbolic.Proofs.Swarm.CREF.TR.RecordBytesInj
+import Symbolic.Proofs.Refinement.Composed.Cli.SDet.FilesOfAlg
 
 /-!
 # Parametric Filesystem, Directory, `scrubDir`, and `PartyInvFor` Engine (`DyWP.FsBootEnv`)
@@ -46,7 +38,6 @@ public section
 namespace Symbolic.Proofs.DyWP.FsBootEnv
 
 open CryptoGames.LibsignalSession (GhostState IdentityKey)
-open CryptoGames.MLKEM (toByteVec)
 open CryptoProofLib.Refinement (ExternInterpretation)
 open CryptoVerification.E2E (
   PEParams PreKeyBundleFields PreKeyMessageFields RecordExtras UnreachedPqxdhPrimitives
@@ -54,29 +45,29 @@ open CryptoVerification.E2E (
 )
 open CryptoVerification.SignalSession (
   Address Cmd DirReadEquiv FsReadEquiv Inputs InputsFsValid Outcome OutcomeDirReadEquiv
-  PqKyberKey PqParty PqSessionMatches addressFile baseKeysBytes baseKeysFile bundleDir
-  cliProcessInputs coinsFile fileCapBytes filesOf identityKeyPairFile isBaseKeysPath isPublicPath
-  kyberRecordBytes lastResortKyberPreKeyFile oneTimeKyberPreKeyFile oneTimePreKeyFile
-  oneTimeRecordBytes partyDirs pqInitModel realPEParams registrationIdFile sessionFile
-  signedPreKeyFile stdioPaths textBytes
+  PqKyberKey PqParty PqSessionMatches baseKeysBytes baseKeysFile bundleDir cliProcessInputs
+  coinsFile fileCapBytes filesOf isBaseKeysPath isPublicPath kyberRecordBytes
+  lastResortKyberPreKeyFile oneTimeKyberPreKeyFile oneTimePreKeyFile oneTimeRecordBytes partyDirs
+  pqInitModel realPEParams sessionFile signedPreKeyFile stdioPaths textBytes
 )
 open DY (Participant)
 open DY.Libsignal (HwBytes)
-open DY.Libsignal.Composed.Refinement (PreKeyFields ecKey parsePreKey parsePreKeyWire recordBytes vec32)
+open DY.Libsignal.Composed.Refinement (PreKeyFields parsePreKey parsePreKeyWire)
 open DY.Libsignal.Composed.Refinement.Cli (
-  DirectorySnapshot PqFieldsMatch ValidCliAddress addrOfPair peerOfPair preKeyOfBody?
-  sessionPathOfPair
+  DirectorySnapshot ValidCliAddress addrOfPair peerOfPair preKeyOfBody?
+)
+open DY.Libsignal.Composed.Refinement.Cli.SDet (
+  filesFold pFold pFold_isSome_of_mem setDirs setDirs_entries
 )
 open DY.Libsignal.Composed.Refinement.Keygen (
   BobCallAllowedKg CliCallKg CliTurnKg FilesBoundedKg FilesVisibleKg InputsForKg KeygenSetup
   KeygenSetupWF PreKeyNoMatchKg bundleFromPublic samePath scrubDir
 )
 open DY.Libsignal.Rust (EligibleForSessionPromotion)
-open LibsignalBinary.Proofs.Cli.AddressParamDefs (
-  PqxdhPartyInSpecDomainFor ReachablePqxdhSessionFor addrOfParty encodeDirFor pqInitModelFor
-  pqInputsFor pqRecvInputsFor pqSendInputsFor
+open LibsignalBinary.UntrustedSpecs.Cli (
+  BundleFilesFlatRaw IsFsTwin PqxdhPartyInSpecDomainFor ReachablePqxdhSessionFor addrOfParty
+  encodeDirFor pqInitModelFor pqInputsFor pqRecvInputsFor pqSendInputsFor
 )
-open LibsignalBinary.Proofs.Cli.Spec (BundleFilesFlatRaw IsFsTwin)
 open Symbolic.Proofs.Keygen.PqPartyInvN (
   coinsOfParty dirReadEquiv_symm dirReadEquiv_trans encodeDirForAddrs encodeDirForAddrs_norm_nodup
   isPublicPath_false_of_head_ne normalizePath_identityFile_of_valid
@@ -85,80 +76,44 @@ open Symbolic.Proofs.Keygen.PqPartyInvN (
 )
 open Symbolic.Proofs.Keygen.SlotEnv (PartyInvFor PqBobInvFor)
 open Symbolic.Swarm.CREF.Cli (
-  RegularFileList encodeRecordX_ne_nil filesOf_append_of_regular filesOf_eq_none_of_forall_ne
-  filesOf_eq_optFold filesOf_eq_some_of_mem_nodup normalizePath_dir_nat_suf regularFile_root
-  regularFile_two
+  RegularFileList filesOf_append_of_regular filesOf_eq_none_of_forall_ne filesOf_eq_optFold
+  filesOf_eq_some_of_mem_nodup regularFile_root regularFile_two
 )
 
 /-! ## 1. Canonical Path Normalization Lemmas (`@[dylean_slot_simps]`) -/
 
 @[dylean_slot_simps]
 theorem norm_signedPreKeyFile (i : BitVec 32) :
-    Arm64.normalizePath (signedPreKeyFile i) = ["signed-pre-keys", toString i.toNat] := by
-  simpa [signedPreKeyFile] using normalizePath_dir_nat_suf
-    (d := "signed-pre-keys") (suf := "") i.toNat (by decide) (by decide) (by decide) (by decide)
+    Arm64.normalizePath (signedPreKeyFile i) = ["signed-pre-keys", toString i.toNat] :=
+  DY.Libsignal.Composed.Refinement.Cli.SDet.norm_signedPreKeyFile i
 
 @[dylean_slot_simps]
 theorem norm_oneTimePreKeyFile (i : BitVec 32) :
-    Arm64.normalizePath (oneTimePreKeyFile i) = ["one-time-pre-keys", toString i.toNat] := by
-  simpa [oneTimePreKeyFile] using normalizePath_dir_nat_suf
-    (d := "one-time-pre-keys") (suf := "") i.toNat (by decide) (by decide) (by decide) (by decide)
+    Arm64.normalizePath (oneTimePreKeyFile i) = ["one-time-pre-keys", toString i.toNat] :=
+  DY.Libsignal.Composed.Refinement.Cli.SDet.norm_oneTimePreKeyFile i
 
 @[dylean_slot_simps]
 theorem norm_oneTimeKyberPreKeyFile (i : BitVec 32) :
     Arm64.normalizePath (oneTimeKyberPreKeyFile i) =
-      ["one-time-kyber-pre-keys", toString i.toNat] := by
-  simpa [oneTimeKyberPreKeyFile] using normalizePath_dir_nat_suf
-    (d := "one-time-kyber-pre-keys") (suf := "") i.toNat
-    (by decide) (by decide) (by decide) (by decide)
+      ["one-time-kyber-pre-keys", toString i.toNat] :=
+  DY.Libsignal.Composed.Refinement.Cli.SDet.norm_oneTimeKyberPreKeyFile i
 
 @[dylean_slot_simps]
 theorem norm_lastResortKyberPreKeyFile (i : BitVec 32) :
     Arm64.normalizePath (lastResortKyberPreKeyFile i) =
-      ["last-resort-kyber-pre-keys", toString i.toNat] := by
-  simpa [lastResortKyberPreKeyFile] using normalizePath_dir_nat_suf
-    (d := "last-resort-kyber-pre-keys") (suf := "") i.toNat
-    (by decide) (by decide) (by decide) (by decide)
+      ["last-resort-kyber-pre-keys", toString i.toNat] :=
+  DY.Libsignal.Composed.Refinement.Cli.SDet.norm_lastResortKyberPreKeyFile i
 
 @[dylean_slot_simps]
 theorem norm_baseKeysFile (i : BitVec 32) :
     Arm64.normalizePath (baseKeysFile i) =
-      ["last-resort-kyber-pre-keys", toString i.toNat ++ ".base-keys"] := by
-  simpa [baseKeysFile] using normalizePath_dir_nat_suf
-    (d := "last-resort-kyber-pre-keys") (suf := ".base-keys") i.toNat
-    (by decide) (by decide) (by decide) (by decide)
-
-theorem samePath_baseKeysFile_coinsFile (id : BitVec 32) :
-    samePath (baseKeysFile id) coinsFile = false := by
-  unfold samePath
-  rw [norm_baseKeysFile, show Arm64.normalizePath coinsFile = ["coins"] by decide]; rfl
-
-theorem head_baseKeysFile_ne_bundleDir (id : BitVec 32) :
-    ((Arm64.normalizePath (baseKeysFile id)).head? == some bundleDir) = false := by
-  rw [norm_baseKeysFile]; rfl
+      ["last-resort-kyber-pre-keys", toString i.toNat ++ ".base-keys"] :=
+  DY.Libsignal.Composed.Refinement.Cli.SDet.norm_baseKeysFile i
 
 /-! ## 2. `initFsState` Entry Characterization & `fsReadEquiv_of_dirReadEquiv_dirs` -/
 
 private def dirsFold (dirs : List String) (a : Arm64.FsState) : Arm64.FsState :=
-  dirs.foldl (fun fs d => (Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath d)).foldl
-    (fun acc pref => acc.setEntry pref (some .dir)) fs) a
-
-private def filesFold (files : List (String × HwBytes)) (a : Arm64.FsState) : Arm64.FsState :=
-  files.foldl (fun fs (p, bs) =>
-    (((Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath p)).dropLast).foldl
-      (fun acc pref => acc.setEntry pref (some .dir)) fs).setFile p (some (.file bs))) a
-
-private theorem dirsFold_cons (d : String) (ds : List String) (a : Arm64.FsState) :
-    dirsFold (d :: ds) a =
-      dirsFold ds ((Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath d)).foldl
-        (fun acc pref => acc.setEntry pref (some .dir)) a) := rfl
-
-private theorem filesFold_cons (p : String) (bs : HwBytes) (rest : List (String × HwBytes))
-    (a : Arm64.FsState) :
-    filesFold ((p, bs) :: rest) a =
-      filesFold rest
-        ((((Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath p)).dropLast).foldl
-          (fun acc pref => acc.setEntry pref (some .dir)) a).setFile p (some (.file bs))) := rfl
+  dirs.foldl (fun fs d => setDirs (Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath d)) fs) a
 
 private theorem initFsState_cliProcessInputs_files (i : Inputs) (p : String) :
     (Arm64.Process.initFsState (cliProcessInputs i)).files p =
@@ -167,85 +122,52 @@ private theorem initFsState_cliProcessInputs_files (i : Inputs) (p : String) :
 
 private theorem dropLast_map {α β : Type} (f : α → β) :
     ∀ l : List α, (l.map f).dropLast = l.dropLast.map f
-  | [] => rfl
-  | [_] => rfl
+  | [] | [_] => rfl
   | x :: y :: rest => by
-    simp only [List.map_cons, List.dropLast_cons_of_ne_nil (by simp : y :: rest ≠ [])]
-    rw [List.dropLast_cons_of_ne_nil (by simp : (f y :: List.map f rest) ≠ [])]
+    simp only [List.map_cons, List.dropLast_cons_of_ne_nil (List.cons_ne_nil _ _)]
     exact congrArg (f x :: ·) (dropLast_map f (y :: rest))
 
-private theorem nonEmptyPrefixes_dropLast_props : ∀ (p q : Arm64.FsPath),
-    q ∈ (Arm64.FsPath.nonEmptyPrefixes p).dropLast → q ≠ [] ∧ q <+: p ∧ q.length < p.length
-  | [], _, h => by simp [Arm64.FsPath.nonEmptyPrefixes] at h
-  | [_], _, h => by simp [Arm64.FsPath.nonEmptyPrefixes] at h
-  | s :: t :: rest, q, h => by
+private theorem nonEmptyPrefixes_dropLast_iff : ∀ (p q : Arm64.FsPath),
+    q ∈ (Arm64.FsPath.nonEmptyPrefixes p).dropLast ↔ q ≠ [] ∧ q <+: p ∧ q.length < p.length
+  | [], _ => by simp [Arm64.FsPath.nonEmptyPrefixes]
+  | [_], q => by
+    simp only [Arm64.FsPath.nonEmptyPrefixes, List.map_nil, List.dropLast_singleton,
+      List.not_mem_nil, false_iff]
+    rintro ⟨hq, _, hlt⟩; cases q <;> simp at hq hlt
+  | s :: t :: rest, q => by
     have hmap_ne : ((Arm64.FsPath.nonEmptyPrefixes (t :: rest)).map (s :: ·)) ≠ [] := by
       simp [Arm64.FsPath.nonEmptyPrefixes]
-    unfold Arm64.FsPath.nonEmptyPrefixes at h
-    rw [List.dropLast_cons_of_ne_nil hmap_ne, dropLast_map] at h
-    simp only [List.mem_cons, List.mem_map] at h
-    rcases h with rfl | ⟨q', hq', rfl⟩
-    · exact ⟨by simp, ⟨t :: rest, rfl⟩, by simp⟩
-    · obtain ⟨_, hpre, hlt⟩ := nonEmptyPrefixes_dropLast_props (t :: rest) q' hq'
-      rcases hpre with ⟨suf, hsuf⟩
-      exact ⟨by simp, ⟨suf, by simp [← hsuf]⟩, by simp only [List.length_cons] at hlt ⊢; omega⟩
-
-private theorem mem_nonEmptyPrefixes_dropLast_of_prefix : ∀ (p q : Arm64.FsPath),
-    q ≠ [] → q <+: p → q.length < p.length →
-    q ∈ (Arm64.FsPath.nonEmptyPrefixes p).dropLast
-  | [], _, _, _, hlt => by simp at hlt
-  | [_], q, hq, _, hlt => by
-    rcases q with _ | ⟨_, _⟩
-    · exact absurd rfl hq
-    · simp at hlt
-  | s :: t :: rest, q, hq, hpre, hlt => by
-    have hmap_ne : ((Arm64.FsPath.nonEmptyPrefixes (t :: rest)).map (s :: ·)) ≠ [] := by
-      simp [Arm64.FsPath.nonEmptyPrefixes]
-    unfold Arm64.FsPath.nonEmptyPrefixes
-    rw [List.dropLast_cons_of_ne_nil hmap_ne, dropLast_map]
+    rw [Arm64.FsPath.nonEmptyPrefixes, List.dropLast_cons_of_ne_nil hmap_ne, dropLast_map]
     simp only [List.mem_cons, List.mem_map]
-    rcases q with _ | ⟨x, xs⟩
-    · exact absurd rfl hq
-    · rcases hpre with ⟨suf, hsuf⟩
-      simp only [List.cons_append, List.cons.injEq] at hsuf
-      rcases hsuf with ⟨rfl, hsuf'⟩
-      cases xs with
-      | nil => exact Or.inl rfl
-      | cons y ys =>
-        refine Or.inr ⟨y :: ys, mem_nonEmptyPrefixes_dropLast_of_prefix (t :: rest) (y :: ys)
-          (by simp) ⟨suf, hsuf'⟩ (by simp at hlt ⊢; omega), rfl⟩
+    constructor
+    · rintro (rfl | ⟨q', hq', rfl⟩)
+      · exact ⟨by simp, ⟨t :: rest, rfl⟩, by simp⟩
+      · obtain ⟨_, ⟨suf, hsuf⟩, hlt⟩ := (nonEmptyPrefixes_dropLast_iff (t :: rest) q').mp hq'
+        exact ⟨by simp, ⟨suf, by simp [← hsuf]⟩, by simp at hlt ⊢; omega⟩
+    · rintro ⟨hq, ⟨suf, hsuf⟩, hlt⟩
+      rcases q with _ | ⟨x, _ | ⟨y, ys⟩⟩
+      · exact absurd rfl hq
+      · injection hsuf with hx _; exact Or.inl (by rw [hx])
+      · injection hsuf with hx hrest
+        exact Or.inr ⟨y :: ys, (nonEmptyPrefixes_dropLast_iff (t :: rest) (y :: ys)).mpr
+          ⟨by simp, ⟨suf, hrest⟩, by simp at hlt ⊢; omega⟩, by rw [hx]⟩
 
-private theorem setEntry_dir_foldl_eq (ps : List Arm64.FsPath) (a : Arm64.FsState)
-    (q : Arm64.FsPath) :
-    (ps.foldl (fun acc pref => acc.setEntry pref (some .dir)) a).entries q =
-      if q ∈ ps then some .dir else a.entries q := by
-  induction ps generalizing a with
-  | nil => simp
-  | cons p ps ih =>
-    rw [List.foldl_cons, ih]
-    by_cases hmem : q ∈ ps
-    · simp [hmem]
-    · simp only [hmem, ↓reduceIte, List.mem_cons, or_false, Arm64.FsState.setEntry]
-      by_cases hqp : q = p
-      · subst hqp; simp
-      · simp [hqp]
+private def fileStep (a : Arm64.FsState) (kv : String × HwBytes) : Arm64.FsState :=
+  (setDirs (Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath kv.1)).dropLast a).setFile
+    kv.1 (some (.file kv.2))
 
-private theorem filesFold_step_entries (p : String) (bs : HwBytes) (a : Arm64.FsState)
-    (q : Arm64.FsPath) :
-    ((((Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath p)).dropLast).foldl
-      (fun acc pref => acc.setEntry pref (some .dir)) a).setFile p (some (.file bs))).entries q =
-      if q = Arm64.normalizePath p then some (.file bs)
-      else if q ∈ (Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath p)).dropLast then some .dir
+private theorem fileStep_entries (kv : String × HwBytes) (a : Arm64.FsState) (q : Arm64.FsPath) :
+    (fileStep a kv).entries q =
+      if q = Arm64.normalizePath kv.1 then some (.file kv.2)
+      else if q ∈ (Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath kv.1)).dropLast then some .dir
       else a.entries q := by
-  change (if q == Arm64.normalizePath p then some (.file bs)
-    else (((Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath p)).dropLast).foldl
-      (fun acc pref => acc.setEntry pref (some .dir)) a).entries q) = _
-  rw [setEntry_dir_foldl_eq]
-  by_cases hq : q = Arm64.normalizePath p <;> simp [hq]
+  change (if q == Arm64.normalizePath kv.1 then some (.file kv.2)
+    else (setDirs (Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath kv.1)).dropLast a).entries q) = _
+  rw [setDirs_entries]; by_cases hq : q = Arm64.normalizePath kv.1 <;> simp [hq]
 
 private theorem empty_fs_entries_ne_nil (q : Arm64.FsPath) (hq : q ≠ []) :
     ({} : Arm64.FsState).entries q = none := by
-  show (if q.isEmpty then some (Arm64.FsEntry.dir) else none) = none
+  show (if q.isEmpty then some Arm64.FsEntry.dir else none) = none
   simp [List.isEmpty_eq_false_iff.mpr hq]
 
 private theorem filesFold_entries_vs_empty (files : List (String × HwBytes)) (q : Arm64.FsPath)
@@ -258,18 +180,13 @@ private theorem filesFold_entries_vs_empty (files : List (String × HwBytes)) (q
   induction files with
   | nil => intro a; simp only [filesFold, List.foldl_nil, empty_fs_entries_ne_nil q hq]
   | cons kv rest ih =>
-    rcases kv with ⟨p, bs⟩; intro a
-    rw [filesFold_cons, filesFold_cons]
-    have ih1 := ih ((((Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath p)).dropLast).foldl
-      (fun acc pref => acc.setEntry pref (some .dir)) a).setFile p (some (.file bs)))
-    have ih0 := ih ((((Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath p)).dropLast).foldl
-      (fun acc pref => acc.setEntry pref (some .dir)) ({} : Arm64.FsState)).setFile p (some (.file bs)))
-    rw [ih1, ih0]
+    intro a
+    change (filesFold rest (fileStep a kv)).entries q =
+      match (filesFold rest (fileStep {} kv)).entries q with | some e => some e | none => a.entries q
+    rw [ih (fileStep a kv), ih (fileStep {} kv)]
     cases (filesFold rest {}).entries q with
-    | some e => rfl
-    | none =>
-      rw [filesFold_step_entries, filesFold_step_entries, empty_fs_entries_ne_nil q hq]
-      split_ifs <;> rfl
+    | some _ => rfl
+    | none => rw [fileStep_entries, fileStep_entries, empty_fs_entries_ne_nil q hq]; split_ifs <;> rfl
 
 private theorem filesFold_dir_exists_strict_ext (files : List (String × HwBytes))
     {q : Arm64.FsPath} (hq : q ≠ [])
@@ -279,24 +196,19 @@ private theorem filesFold_dir_exists_strict_ext (files : List (String × HwBytes
       a.entries q ≠ some .dir → (filesFold l a).entries q = some .dir →
       ∃ f ∈ l, q <+: Arm64.normalizePath f.1 ∧ q.length < (Arm64.normalizePath f.1).length := by
     intro l; induction l with
-    | nil => intro a ha h; exact absurd h ha
+    | nil => exact fun _ ha h => absurd h ha
     | cons kv rest ih =>
-      rcases kv with ⟨p, bs⟩; intro a ha h; rw [filesFold_cons] at h
-      let step := (((Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath p)).dropLast).foldl
-        (fun acc pref => acc.setEntry pref (some .dir)) a).setFile p (some (.file bs))
-      by_cases hstep : step.entries q = some .dir
-      · rw [filesFold_step_entries] at hstep
-        split_ifs at hstep with h1 h2
+      intro a ha h; change (filesFold rest (fileStep a kv)).entries q = some .dir at h
+      by_cases hstep : (fileStep a kv).entries q = some .dir
+      · rw [fileStep_entries] at hstep; split_ifs at hstep with _ h2
         · cases hstep
-        · obtain ⟨_, hpre, hlt⟩ := nonEmptyPrefixes_dropLast_props (Arm64.normalizePath p) q h2
-          exact ⟨(p, bs), List.mem_cons_self .., hpre, hlt⟩
+        · obtain ⟨_, hpre, hlt⟩ := (nonEmptyPrefixes_dropLast_iff _ q).mp h2
+          exact ⟨kv, List.mem_cons_self .., hpre, hlt⟩
         · exact absurd hstep ha
-      · obtain ⟨f, hf, hpre, hlt⟩ := ih step hstep h
-        exact ⟨f, List.mem_cons_of_mem _ hf, hpre, hlt⟩
+      · obtain ⟨f, hf, hpre, hlt⟩ := ih _ hstep h; exact ⟨f, List.mem_cons_of_mem _ hf, hpre, hlt⟩
   exact hgen files {} (by rw [empty_fs_entries_ne_nil q hq]; simp) hdir
 
-private theorem filesFold_maximal_is_file (files : List (String × HwBytes))
-    {q : Arm64.FsPath}
+private theorem filesFold_maximal_is_file (files : List (String × HwBytes)) {q : Arm64.FsPath}
     (hmem : ∃ f ∈ files, Arm64.normalizePath f.1 = q)
     (hnoext : ∀ g ∈ files, q ∉ (Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath g.1)).dropLast) :
     ∃ bs, (filesFold files {}).entries q = some (.file bs) := by
@@ -305,78 +217,59 @@ private theorem filesFold_maximal_is_file (files : List (String × HwBytes))
       (∀ g ∈ l, q ∉ (Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath g.1)).dropLast) →
       ∃ bs, (filesFold l a).entries q = some (.file bs) := by
     intro l; induction l with
-    | nil =>
-      intro a ha _
-      rcases ha with h | ⟨_, hf, _⟩
-      · exact h
-      · cases hf
+    | nil => rintro _ (h | ⟨_, hf, _⟩) _; exact h; cases hf
     | cons kv rest ih =>
-      rcases kv with ⟨p, bs⟩; intro a ha hno; rw [filesFold_cons]
-      have hnp := hno (p, bs) (List.mem_cons_self ..)
-      have hno_rest : ∀ g ∈ rest, q ∉ (Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath g.1)).dropLast :=
-        fun g hg => hno g (List.mem_cons_of_mem _ hg)
-      let step := (((Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath p)).dropLast).foldl
-        (fun acc pref => acc.setEntry pref (some .dir)) a).setFile p (some (.file bs))
-      have hstep_e : step.entries q = if q = Arm64.normalizePath p then some (.file bs) else a.entries q := by
-        rw [filesFold_step_entries]; simp [hnp]
-      by_cases hqp : q = Arm64.normalizePath p
-      · exact ih step (Or.inl ⟨bs, by rw [hstep_e]; simp [hqp]⟩) hno_rest
-      · apply ih step _ hno_rest
-        rcases ha with ⟨bs0, hbs0⟩ | ⟨f, hf, hfq⟩
-        · exact Or.inl ⟨bs0, by rw [hstep_e]; simp [hqp, hbs0]⟩
-        · rcases List.mem_cons.mp hf with rfl | hf'
-          · exact absurd hfq.symm hqp
-          · exact Or.inr ⟨f, hf', hfq⟩
+      intro a ha hno; change ∃ bs, (filesFold rest (fileStep a kv)).entries q = some (.file bs)
+      have hst : (fileStep a kv).entries q =
+          if q = Arm64.normalizePath kv.1 then some (.file kv.2) else a.entries q := by
+        rw [fileStep_entries]; simp [hno kv (List.mem_cons_self ..)]
+      refine ih _ ?_ (fun g hg => hno g (List.mem_cons_of_mem _ hg))
+      by_cases hqp : q = Arm64.normalizePath kv.1
+      · exact Or.inl ⟨kv.2, by rw [hst]; simp [hqp]⟩
+      · rcases ha with ⟨bs0, hbs0⟩ | ⟨f, hf, hfq⟩
+        · exact Or.inl ⟨bs0, by rw [hst]; simp [hqp, hbs0]⟩
+        · exact (List.mem_cons.mp hf).elim (fun h => absurd (h ▸ hfq).symm hqp) (fun hf' => .inr ⟨f, hf', hfq⟩)
   exact hgen files {} (Or.inr hmem) hnoext
+
+private theorem exists_longest_mem {α : Type} (P : α → Prop) (sz : α → Nat) :
+    ∀ {l : List α}, (∃ x ∈ l, P x) → ∃ m ∈ l, P m ∧ ∀ y ∈ l, P y → sz y ≤ sz m
+  | [], ⟨_, h, _⟩ => nomatch h
+  | x :: xs, hex => by
+    by_cases hxs : ∃ y ∈ xs, P y
+    · obtain ⟨m, hm, hPm, hmax⟩ := exists_longest_mem P sz hxs
+      by_cases hx : P x ∧ sz m < sz x
+      · exact ⟨x, List.mem_cons_self .., hx.1, fun y hy hPy =>
+          (List.mem_cons.mp hy).elim (fun h => h ▸ Nat.le_refl _)
+            (fun h => Nat.le_trans (hmax y h hPy) (Nat.le_of_lt hx.2))⟩
+      · exact ⟨m, List.mem_cons_of_mem _ hm, hPm, fun y hy hPy =>
+          (List.mem_cons.mp hy).elim (fun h => by subst h; by_contra hgt; exact hx ⟨hPy, by omega⟩)
+            (hmax y · hPy)⟩
+    · obtain ⟨y, hy, hPy⟩ := hex
+      rcases List.mem_cons.mp hy with rfl | hy'
+      · exact ⟨y, List.mem_cons_self .., hPy, fun z hz hPz =>
+          (List.mem_cons.mp hz).elim (fun h => h ▸ Nat.le_refl _)
+            (fun h => absurd ⟨z, h, hPz⟩ hxs)⟩
+      · exact absurd ⟨y, hy', hPy⟩ hxs
 
 private theorem exists_filesOf_below_of_entries_dir {files : List (String × HwBytes)}
     (hvis : FilesVisibleKg files) {q : Arm64.FsPath}
     (hq : q ≠ []) (hdir : (filesFold files {}).entries q = some .dir) :
     ∃ p' bs, q <+: Arm64.normalizePath p' ∧ q.length < (Arm64.normalizePath p').length ∧
       filesOf files p' = some bs := by
-  obtain ⟨f0, hf0, hpre0, hlt0⟩ := filesFold_dir_exists_strict_ext files hq hdir
-  have hmax : ∀ (S : List (String × HwBytes)),
-      (∃ f ∈ S, q <+: Arm64.normalizePath f.1 ∧ q.length < (Arm64.normalizePath f.1).length) →
-      ∃ fm ∈ S, q <+: Arm64.normalizePath fm.1 ∧ q.length < (Arm64.normalizePath fm.1).length ∧
-        ∀ g ∈ S, q <+: Arm64.normalizePath g.1 →
-          (Arm64.normalizePath g.1).length ≤ (Arm64.normalizePath fm.1).length := by
-    intro S; induction S with
-    | nil => rintro ⟨_, h, _⟩; cases h
-    | cons x xs ih =>
-      intro hex
-      by_cases hxs : ∃ f ∈ xs, q <+: Arm64.normalizePath f.1 ∧ q.length < (Arm64.normalizePath f.1).length
-      · obtain ⟨fm, hfm_mem, hfm_pre, hfm_lt, hfm_max⟩ := ih hxs
-        by_cases hx_ok : q <+: Arm64.normalizePath x.1 ∧
-            (Arm64.normalizePath fm.1).length < (Arm64.normalizePath x.1).length
-        · refine ⟨x, List.mem_cons_self .., hx_ok.1, by omega, fun g hg hgp => ?_⟩
-          rcases List.mem_cons.mp hg with rfl | hg'
-          · exact Nat.le_refl _
-          · exact Nat.le_trans (hfm_max g hg' hgp) (Nat.le_of_lt hx_ok.2)
-        · refine ⟨fm, List.mem_cons_of_mem _ hfm_mem, hfm_pre, hfm_lt, fun g hg hgp => ?_⟩
-          rcases List.mem_cons.mp hg with rfl | hg'
-          · by_contra hgt; exact hx_ok ⟨hgp, by omega⟩
-          · exact hfm_max g hg' hgp
-      · obtain ⟨f, hf, hpre, hlt⟩ := hex
-        rcases List.mem_cons.mp hf with rfl | hf'
-        · refine ⟨f, List.mem_cons_self .., hpre, hlt, fun g hg hgp => ?_⟩
-          rcases List.mem_cons.mp hg with rfl | hg'
-          · exact Nat.le_refl _
-          · by_cases hltg : q.length < (Arm64.normalizePath g.1).length
-            · exact absurd ⟨g, hg', hgp, hltg⟩ hxs
-            · omega
-        · exact absurd ⟨f, hf', hpre, hlt⟩ hxs
-  obtain ⟨fm, hfm_mem, hfm_pre, hfm_lt, hfm_max⟩ := hmax files ⟨f0, hf0, hpre0, hlt0⟩
+  obtain ⟨fm, hfm_mem, ⟨hfm_pre, hfm_lt⟩, hfm_max⟩ := exists_longest_mem
+    (fun f : String × HwBytes => q <+: Arm64.normalizePath f.1 ∧ q.length < (Arm64.normalizePath f.1).length)
+    (fun f => (Arm64.normalizePath f.1).length) (filesFold_dir_exists_strict_ext files hq hdir)
   have hnoext : ∀ g ∈ files,
       Arm64.normalizePath fm.1 ∉ (Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath g.1)).dropLast := by
     intro g hg hdrop
-    obtain ⟨_, hpg, hltg⟩ := nonEmptyPrefixes_dropLast_props (Arm64.normalizePath g.1) _ hdrop
-    have hle := hfm_max g hg (List.IsPrefix.trans hfm_pre hpg); omega
+    obtain ⟨_, hpg, hltg⟩ := (nonEmptyPrefixes_dropLast_iff _ _).mp hdrop
+    have hle := hfm_max g hg ⟨List.IsPrefix.trans hfm_pre hpg, by omega⟩; omega
   obtain ⟨bs, hbs⟩ := filesFold_maximal_is_file files ⟨fm, hfm_mem, rfl⟩ hnoext
   have hfm_vis := hvis fm hfm_mem
   refine ⟨fm.1, bs, hfm_pre, hfm_lt, ?_⟩
   unfold filesOf CryptoVerification.SignalSession.fsView
-  simp only [hfm_vis.2.1, ↓reduceIte, Arm64.FsState.files, Arm64.FsState.getEntry]
-  simp only [List.isEmpty_eq_false_iff.mpr hfm_vis.1, Bool.false_eq_true, ↓reduceIte]
+  simp only [hfm_vis.2.1, ↓reduceIte, Arm64.FsState.files, Arm64.FsState.getEntry,
+    List.isEmpty_eq_false_iff.mpr hfm_vis.1, Bool.false_eq_true]
   change (match (filesFold files {}).entries (Arm64.normalizePath fm.1) with
     | some (.file bs) => some bs | _ => none) = some bs
   rw [hbs]
@@ -395,23 +288,21 @@ private theorem dirsFold_entries {dirs : List String}
     intro ds; induction ds with
     | nil => intro a; simp [dirsFold]
     | cons d ds ih =>
-      intro a; rw [dirsFold_cons, ih, setEntry_dir_foldl_eq]
+      intro a; simp only [dirsFold, List.foldl_cons] at ih ⊢; rw [ih, setDirs_entries]
       by_cases h1 : ∃ d' ∈ ds, q ∈ Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath d')
       · simp [h1]
       · by_cases h0 : q ∈ Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath d) <;> simp [h1, h0]
   rw [hfold]
   have hiff : (∃ d ∈ dirs, q ∈ Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath d)) ↔
-      q ∈ dirs.map Arm64.normalizePath := by
-    constructor
-    · rintro ⟨d, hd, hq'⟩; exact hp d hd q hq'
-    · intro hq'; obtain ⟨d, hd, rfl⟩ := List.mem_map.mp hq'; exact ⟨d, hd, hself d hd⟩
+      q ∈ dirs.map Arm64.normalizePath :=
+    ⟨fun ⟨d, hd, hq'⟩ => hp d hd q hq',
+     fun hq' => let ⟨d, hd, heq⟩ := List.mem_map.mp hq'; ⟨d, hd, heq ▸ hself d hd⟩⟩
   by_cases hm : q ∈ dirs.map Arm64.normalizePath
   · simp only [hiff.mpr hm, hm, or_true, ↓reduceIte]
-  · have hnm : ¬ ∃ d ∈ dirs, q ∈ Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath d) :=
-      fun h => hm (hiff.mp h)
-    simp only [hnm, hm, or_false, ↓reduceIte]
-    show (if q.isEmpty then some (Arm64.FsEntry.dir) else none) =
-      if q = [] then some (Arm64.FsEntry.dir) else none
+  · simp only [show ¬ ∃ d ∈ dirs, q ∈ Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath d) from
+      fun h => hm (hiff.mp h), hm, or_false, ↓reduceIte]
+    show (if q.isEmpty then some Arm64.FsEntry.dir else none) =
+      if q = [] then some Arm64.FsEntry.dir else none
     cases q <;> rfl
 
 private theorem filesOf_eq_fileOfEntry_filesFold (files : List (String × HwBytes)) (p : String)
@@ -422,8 +313,8 @@ private theorem filesOf_eq_fileOfEntry_filesFold (files : List (String × HwByte
       | some (.file bs) => some bs
       | _ => none := by
   unfold filesOf CryptoVerification.SignalSession.fsView
-  simp only [hnstd, ↓reduceIte, Arm64.FsState.files, Arm64.FsState.getEntry]
-  simp only [List.isEmpty_eq_false_iff.mpr hne, Bool.false_eq_true, ↓reduceIte]; rfl
+  simp only [hnstd, ↓reduceIte, Arm64.FsState.files, Arm64.FsState.getEntry,
+    List.isEmpty_eq_false_iff.mpr hne, Bool.false_eq_true]; rfl
 
 private theorem filesFold_not_file_of_forall_ne (l : List (String × HwBytes)) (q : Arm64.FsPath)
     (hne_l : ∀ f ∈ l, Arm64.normalizePath f.1 ≠ q) :
@@ -432,19 +323,21 @@ private theorem filesFold_not_file_of_forall_ne (l : List (String × HwBytes)) (
       ∀ a : Arm64.FsState, (∀ bs0, a.entries q ≠ some (.file bs0)) →
         ∀ bs1, (filesFold l a).entries q ≠ some (.file bs1) := by
     intro l; induction l with
-    | nil => intro _ a ha bs1; exact ha bs1
+    | nil => exact fun _ _ ha => ha
     | cons kv rest ih =>
       intro hne' a ha
-      apply ih (fun x hx => hne' x (List.mem_cons_of_mem _ hx))
-      intro bs0; rw [filesFold_step_entries]
-      have hne_kv : q ≠ Arm64.normalizePath kv.1 := (hne' kv (List.mem_cons_self ..)).symm
-      simp only [hne_kv, ↓reduceIte]
-      split_ifs
-      · intro hc; cases hc
+      refine ih (fun x hx => hne' x (List.mem_cons_of_mem _ hx)) (fileStep a kv) fun bs0 => ?_
+      rw [fileStep_entries, ite_eq_right (fun h => absurd h.symm (hne' kv (List.mem_cons_self ..)))]
+      split_ifs; · intro hc; cases hc
       · exact ha bs0
   refine hgen l hne_l {} fun bs0 => ?_
-  show (if q.isEmpty then some (Arm64.FsEntry.dir) else none) ≠ some (Arm64.FsEntry.file bs0)
+  show (if q.isEmpty then some Arm64.FsEntry.dir else none) ≠ some (Arm64.FsEntry.file bs0)
   split <;> simp
+
+private theorem norm_baseKeysFile_not_mem_stdio (id : BitVec 32) :
+    Arm64.normalizePath (baseKeysFile id) ∉ stdioPaths.map Arm64.normalizePath := fun hm => by
+  have h1 : ∀ q ∈ stdioPaths.map Arm64.normalizePath, q.length = 1 := by decide
+  have := h1 _ hm; rw [norm_baseKeysFile] at this; simp at this
 
 theorem fsReadEquiv_of_dirReadEquiv_dirs
     {dirs : List String} {ref i : Inputs}
@@ -459,136 +352,78 @@ theorem fsReadEquiv_of_dirReadEquiv_dirs
     FsReadEquiv
       (Arm64.Process.initFsState (cliProcessInputs ref))
       (Arm64.Process.initFsState (cliProcessInputs i)) := by
-  have hdirs_fold : ∀ q : Arm64.FsPath,
-      (dirsFold dirs {}).entries q =
-        if q = [] ∨ q ∈ dirs.map Arm64.normalizePath then some .dir else none := by
-    rcases hdirs_cases with rfl | rfl <;> exact dirsFold_entries (by decide) (by decide)
-  have hlr_in_dirs : ["last-resort-kyber-pre-keys"] ∈ dirs.map Arm64.normalizePath := by
-    rcases hdirs_cases with rfl | rfl <;> decide
-  have hdirs_len_or_pub : ∀ q ∈ dirs.map Arm64.normalizePath,
-      q.length = 1 ∨ q.head? = some "public" := by
-    rcases hdirs_cases with rfl | rfl <;> decide
-  have hstd_not_dirs : ∀ q ∈ stdioPaths.map Arm64.normalizePath,
-      q ∉ dirs.map Arm64.normalizePath := by
-    rcases hdirs_cases with rfl | rfl <;> decide
+  have ⟨hdirs_fold, hlr_in_dirs, hdirs_len_or_pub, hstd_not_dirs⟩ :
+      (∀ q : Arm64.FsPath, (dirsFold dirs {}).entries q =
+        if q = [] ∨ q ∈ dirs.map Arm64.normalizePath then some .dir else none) ∧
+      ["last-resort-kyber-pre-keys"] ∈ dirs.map Arm64.normalizePath ∧
+      (∀ q ∈ dirs.map Arm64.normalizePath, q.length = 1 ∨ q.head? = some "public") ∧
+      (∀ q ∈ stdioPaths.map Arm64.normalizePath, q ∉ dirs.map Arm64.normalizePath) := by
+    rcases hdirs_cases with rfl | rfl <;> exact ⟨dirsFold_entries (by decide) (by decide), by decide, by decide, by decide⟩
   have href_not_dir : ∀ {q : Arm64.FsPath}, q ≠ [] → q ∉ dirs.map Arm64.normalizePath →
-      (filesFold ref.files {}).entries q ≠ some .dir := by
-    intro q hq hnd hdir
-    obtain ⟨f, hf, hpre, hlt⟩ := filesFold_dir_exists_strict_ext ref.files hq hdir
-    exact hnd (hpref_in f hf q (mem_nonEmptyPrefixes_dropLast_of_prefix _ q hq hpre hlt))
+      (filesFold ref.files {}).entries q ≠ some .dir := fun hq hnd hdir =>
+    let ⟨f, hf, hpre, hlt⟩ := filesFold_dir_exists_strict_ext ref.files hq hdir
+    hnd (hpref_in f hf _ ((nonEmptyPrefixes_dropLast_iff _ _).mpr ⟨hq, hpre, hlt⟩))
   have hno_extra_dir_i : ∀ q : Arm64.FsPath, q ≠ [] →
       q ∉ dirs.map Arm64.normalizePath → q.head? ≠ some "public" →
       (filesFold i.files {}).entries q ≠ some .dir := by
     intro q hq hnd hnpub hdir
     obtain ⟨p', bs', hpre', hlt', hfo_i⟩ := exists_filesOf_below_of_entries_dir hvis hq hdir
     have hnpub' : isPublicPath p' = false := by
-      unfold isPublicPath
-      rcases q with _ | ⟨q0, qs⟩
+      rcases q with _ | ⟨q0, qs⟩; · exact absurd rfl hq
+      rcases hpre' with ⟨suf, hsuf⟩
+      exact isPublicPath_false_of_head_ne (by rw [← hsuf]; rfl) (fun h => hnpub (by simp [h]))
+    have hnbk' : ¬ isBaseKeysPath p' := fun ⟨id, heq⟩ => by
+      have hnp := heq.trans (norm_baseKeysFile id); rw [hnp] at hpre' hlt'
+      rcases q with _ | ⟨q0, _ | ⟨_, _⟩⟩
       · exact absurd rfl hq
-      · rcases hpre' with ⟨suf, hsuf⟩; rw [← hsuf]
-        have hq0 : q0 ≠ "public" := fun h => hnpub (by simp [h])
-        simp [hq0]
-    have hnbk' : ¬ isBaseKeysPath p' := by
-      rintro ⟨id, heq⟩
-      have hnp : Arm64.normalizePath p' =
-          ["last-resort-kyber-pre-keys", toString id.toNat ++ ".base-keys"] := by
-        rw [heq]; exact norm_baseKeysFile id
-      rw [hnp] at hpre' hlt'
-      rcases q with _ | ⟨q0, qs⟩
-      · exact absurd rfl hq
-      · rcases qs with _ | ⟨q1, qs'⟩
-        · rcases hpre' with ⟨suf, hsuf⟩
-          simp only [List.cons_append, List.nil_append, List.cons.injEq] at hsuf
-          have hq0 : q0 = "last-resort-kyber-pre-keys" := hsuf.1
-          subst hq0; exact hnd hlr_in_dirs
-        · simp at hlt'
-    have hfo_ref : filesOf ref.files p' = some bs' := by rw [hdeq.1 p' hnpub' hnbk']; exact hfo_i
-    obtain ⟨f, hf, hfp, _⟩ := Symbolic.Swarm.CREF.Cli.mem_of_filesOf_eq_some hreg hfo_ref
-    have hq_dl : q ∈ (Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath f.1)).dropLast := by
-      rw [hfp]; exact mem_nonEmptyPrefixes_dropLast_of_prefix (Arm64.normalizePath p') q hq hpre' hlt'
-    exact hnd (hpref_in f hf q hq_dl)
+      · rcases hpre' with ⟨_, hsuf⟩; simp only [List.cons_append, List.cons.injEq] at hsuf
+        exact hnd (hsuf.1 ▸ hlr_in_dirs)
+      · simp at hlt'
+    obtain ⟨f, hf, hfp, _⟩ := Symbolic.Swarm.CREF.Cli.mem_of_filesOf_eq_some hreg
+      ((hdeq.1 p' hnpub' hnbk').trans hfo_i)
+    exact hnd (hpref_in f hf q (by rw [hfp]; exact (nonEmptyPrefixes_dropLast_iff _ _).mpr ⟨hq, hpre', hlt'⟩))
+  have hnone_of : ∀ (fs : List (String × HwBytes)) (q : Arm64.FsPath),
+      (filesFold fs {}).entries q ≠ some .dir → (∀ bs, (filesFold fs {}).entries q ≠ some (.file bs)) →
+      (filesFold fs {}).entries q = none := fun fs q hnd hnf => by
+    cases h : (filesFold fs {}).entries q with
+    | none => rfl | some e => cases e with | dir => exact absurd h hnd | file bs => exact absurd h (hnf bs)
   constructor
   · intro p hnpub hnbk
     rw [initFsState_cliProcessInputs_files, initFsState_cliProcessInputs_files, href_dirs, hi_dirs]
-    by_cases hemp : (Arm64.normalizePath p).isEmpty = true
-    · simp [hemp]
-    · have hne : Arm64.normalizePath p ≠ [] := fun h => hemp (by simp [h])
-      simp only [hemp, Bool.false_eq_true, ↓reduceIte]
-      rw [filesFold_entries_vs_empty ref.files _ hne, filesFold_entries_vs_empty i.files _ hne]
-      have hnpub_hd : (Arm64.normalizePath p).head? ≠ some "public" := by
-        unfold isPublicPath at hnpub
-        cases hnp : Arm64.normalizePath p with
-        | nil => simp
-        | cons x xs =>
-          rw [hnp] at hnpub; simp only [List.head?_cons]
-          intro hx; injection hx with hx'; subst hx'; simp at hnpub
-      by_cases hstd : Arm64.normalizePath p ∈ stdioPaths.map Arm64.normalizePath
-      · have hnotdir := hstd_not_dirs _ hstd
-        have hnone_ref : (filesFold ref.files {}).entries (Arm64.normalizePath p) = none := by
-          cases h : (filesFold ref.files {}).entries (Arm64.normalizePath p) with
-          | none => rfl
-          | some e =>
-            cases e with
-            | dir => exact absurd h (href_not_dir hne hnotdir)
-            | file bs =>
-              exact absurd h (filesFold_not_file_of_forall_ne ref.files _
-                (fun f hf he => (hreg f hf).2.1 (he ▸ hstd)) bs)
-        have hnone_i : (filesFold i.files {}).entries (Arm64.normalizePath p) = none := by
-          cases h : (filesFold i.files {}).entries (Arm64.normalizePath p) with
-          | none => rfl
-          | some e =>
-            cases e with
-            | dir => exact absurd h (hno_extra_dir_i _ hne hnotdir hnpub_hd)
-            | file bs =>
-              exact absurd h (filesFold_not_file_of_forall_ne i.files _
-                (fun f hf he => (hvis f hf).2.1 (he ▸ hstd)) bs)
-        rw [hnone_ref, hnone_i]
-      · have hfo_eq : filesOf ref.files p = filesOf i.files p := hdeq.1 p hnpub hnbk
-        rw [filesOf_eq_fileOfEntry_filesFold ref.files p hstd hne,
-            filesOf_eq_fileOfEntry_filesFold i.files p hstd hne] at hfo_eq
-        cases href_e : (filesFold ref.files {}).entries (Arm64.normalizePath p) with
-        | some e1 =>
-          cases e1 with
-          | file bs1 =>
-            rw [href_e] at hfo_eq
-            cases hi_e : (filesFold i.files {}).entries (Arm64.normalizePath p) with
-            | none => rw [hi_e] at hfo_eq; cases hfo_eq
-            | some e2 =>
-              cases e2 with
-              | dir => rw [hi_e] at hfo_eq; cases hfo_eq
-              | file bs2 => rw [hi_e] at hfo_eq; injection hfo_eq with hbs; subst hbs; rfl
-          | dir =>
-            rw [href_e] at hfo_eq
-            have hpd : Arm64.normalizePath p ∈ dirs.map Arm64.normalizePath := by
-              by_contra hnd; exact href_not_dir hne hnd href_e
-            cases hi_e : (filesFold i.files {}).entries (Arm64.normalizePath p) with
-            | none => rw [hdirs_fold]; simp [hpd]
-            | some e2 =>
-              cases e2 with
-              | dir => rfl
-              | file bs2 => rw [hi_e] at hfo_eq; cases hfo_eq
-        | none =>
-          rw [href_e] at hfo_eq
-          cases hi_e : (filesFold i.files {}).entries (Arm64.normalizePath p) with
-          | none => rfl
-          | some e2 =>
-            cases e2 with
-            | file bs2 => rw [hi_e] at hfo_eq; cases hfo_eq
-            | dir =>
-              have hpd : Arm64.normalizePath p ∈ dirs.map Arm64.normalizePath := by
-                by_contra hnd; exact hno_extra_dir_i _ hne hnd hnpub_hd hi_e
-              rw [hdirs_fold]; simp [hpd]
+    by_cases hemp : (Arm64.normalizePath p).isEmpty = true; · simp [hemp]
+    have hne : Arm64.normalizePath p ≠ [] := fun h => hemp (by simp [h])
+    simp only [hemp, Bool.false_eq_true, ↓reduceIte]
+    rw [filesFold_entries_vs_empty ref.files _ hne, filesFold_entries_vs_empty i.files _ hne]
+    have hnpub_hd : (Arm64.normalizePath p).head? ≠ some "public" := by
+      unfold isPublicPath at hnpub; cases hnp : Arm64.normalizePath p with
+      | nil => simp | cons _ _ => rw [hnp] at hnpub; rintro h; cases Option.some.inj h; simp at hnpub
+    by_cases hstd : Arm64.normalizePath p ∈ stdioPaths.map Arm64.normalizePath
+    · have hnd := hstd_not_dirs _ hstd
+      rw [hnone_of ref.files _ (href_not_dir hne hnd)
+            (filesFold_not_file_of_forall_ne ref.files _ fun f hf he => (hreg f hf).2.1 (he ▸ hstd)),
+          hnone_of i.files _ (hno_extra_dir_i _ hne hnd hnpub_hd)
+            (filesFold_not_file_of_forall_ne i.files _ fun f hf he => (hvis f hf).2.1 (he ▸ hstd))]
+    · have hfo_eq := hdeq.1 p hnpub hnbk
+      rw [filesOf_eq_fileOfEntry_filesFold ref.files p hstd hne,
+          filesOf_eq_fileOfEntry_filesFold i.files p hstd hne] at hfo_eq
+      rcases href_e : (filesFold ref.files {}).entries (Arm64.normalizePath p) with _ | (bs1 | _) <;>
+        rcases hi_e : (filesFold i.files {}).entries (Arm64.normalizePath p) with _ | (bs2 | _) <;>
+        rw [href_e, hi_e] at hfo_eq <;> try (cases hfo_eq; done)
+      · have hpd : Arm64.normalizePath p ∈ dirs.map Arm64.normalizePath :=
+          by_contra fun hnd => hno_extra_dir_i _ hne hnd hnpub_hd hi_e
+        rw [hdirs_fold]; simp [hpd]
+      · injection hfo_eq with hbs; subst hbs; rfl
+      · have hpd : Arm64.normalizePath p ∈ dirs.map Arm64.normalizePath :=
+          by_contra fun hnd => href_not_dir hne hnd href_e
+        rw [hdirs_fold]; simp [hpd]
   · intro id
     have hbk_norm := norm_baseKeysFile id
     have hne : Arm64.normalizePath (baseKeysFile id) ≠ [] := by rw [hbk_norm]; simp
-    have hnd : Arm64.normalizePath (baseKeysFile id) ∉ dirs.map Arm64.normalizePath := by
-      intro hm; rcases hdirs_len_or_pub _ hm with h1 | h2 <;> (rw [hbk_norm] at *; simp at *)
+    have hnd : Arm64.normalizePath (baseKeysFile id) ∉ dirs.map Arm64.normalizePath := fun hm => by
+      rcases hdirs_len_or_pub _ hm with h1 | h2 <;> (rw [hbk_norm] at *; simp at *)
     have hnpub_hd : (Arm64.normalizePath (baseKeysFile id)).head? ≠ some "public" := by
       rw [hbk_norm]; simp
-    have hstd : Arm64.normalizePath (baseKeysFile id) ∉ stdioPaths.map Arm64.normalizePath := by
-      rw [hbk_norm]; intro hm
-      have : ∀ q ∈ stdioPaths.map Arm64.normalizePath, q.length = 1 := by decide
-      have h1 := this _ hm; simp at h1
+    have hstd := norm_baseKeysFile_not_mem_stdio id
     rw [initFsState_cliProcessInputs_files, initFsState_cliProcessInputs_files, href_dirs, hi_dirs]
     simp only [List.isEmpty_eq_false_iff.mpr hne, Bool.false_eq_true, ↓reduceIte]
     rw [filesFold_entries_vs_empty ref.files _ hne,
@@ -597,32 +432,18 @@ theorem fsReadEquiv_of_dirReadEquiv_dirs
     have hget := hdeq.2 id
     rw [filesOf_eq_fileOfEntry_filesFold ref.files _ hstd hne,
         filesOf_eq_fileOfEntry_filesFold i.files _ hstd hne] at hget
-    cases href_e : (filesFold ref.files {}).entries (Arm64.normalizePath (baseKeysFile id)) with
-    | none =>
-      rw [href_e] at hget
-      cases hi_e : (filesFold i.files {}).entries (Arm64.normalizePath (baseKeysFile id)) with
-      | none => exact Or.inl rfl
-      | some e2 =>
-        cases e2 with
-        | dir => exact absurd hi_e (hno_extra_dir_i _ hne hnd hnpub_hd)
-        | file bs2 =>
-          rw [hi_e] at hget; dsimp only [Option.getD] at hget
-          exact Or.inr ⟨Or.inl rfl, Or.inr (by rw [← hget])⟩
-    | some e1 =>
-      cases e1 with
-      | dir => exact absurd href_e (href_not_dir hne hnd)
-      | file bs1 =>
-        rw [href_e] at hget
-        cases hi_e : (filesFold i.files {}).entries (Arm64.normalizePath (baseKeysFile id)) with
-        | none =>
-          rw [hi_e] at hget; dsimp only [Option.getD] at hget
-          exact Or.inr ⟨Or.inr (by rw [hget]), Or.inl rfl⟩
-        | some e2 =>
-          cases e2 with
-          | dir => exact absurd hi_e (hno_extra_dir_i _ hne hnd hnpub_hd)
-          | file bs2 =>
-            rw [hi_e] at hget; dsimp only [Option.getD] at hget
-            exact Or.inl (by rw [hget])
+    rcases href_e : (filesFold ref.files {}).entries (Arm64.normalizePath (baseKeysFile id)) with
+      _ | (bs1 | _) <;>
+    rcases hi_e : (filesFold i.files {}).entries (Arm64.normalizePath (baseKeysFile id)) with
+      _ | (bs2 | _) <;>
+    rw [href_e, hi_e] at hget <;>
+    first
+    | exact absurd href_e (href_not_dir hne hnd)
+    | exact absurd hi_e (hno_extra_dir_i _ hne hnd hnpub_hd)
+    | exact Or.inl rfl
+    | exact Or.inl (by simpa using hget)
+    | exact Or.inr ⟨Or.inl rfl, Or.inr (by simpa using hget.symm)⟩
+    | exact Or.inr ⟨Or.inr (by simpa using hget), Or.inl rfl⟩
 
 /-! ## 3. `RegularFileList`, `DirReadEquiv`, & `IsFsTwin` Bridges -/
 
@@ -630,10 +451,10 @@ theorem reachablePqxdhSessionWithAddrs_of_for
     {W : PEParams} {aA aB : Address} {me : CryptoVerification.E2E.LocalIdentity}
     {x : RecordExtras} {g : GhostState HwBytes}
     (h : ReachablePqxdhSessionFor W aA aB me x g) :
-    LibsignalBinary.Proofs.SignalSession.SessionCap.PqSessionCap.ReachablePqxdhSessionWithAddrs W
-      (LibsignalBinary.Proofs.Cli.AddressParamDefs.serializedAddressesFor
+    LibsignalBinary.UntrustedSpecs.SignalSession.ReachablePqxdhSessionWithAddrs W
+      (LibsignalBinary.UntrustedSpecs.Cli.serializedAddressesFor
         CryptoVerification.LibsignalTripleRatchetRepr.uuidTryParse aA aB)
-      (LibsignalBinary.Proofs.Cli.AddressParamDefs.serializedAddressesFor
+      (LibsignalBinary.UntrustedSpecs.Cli.serializedAddressesFor
         CryptoVerification.LibsignalTripleRatchetRepr.uuidTryParse aB aA)
       me x g := by
   induction h with
@@ -644,10 +465,10 @@ theorem reachablePqxdhSessionWithAddrs_of_for
 
 theorem textBytes_validCliAddress_le_fileCap {a : Address} (ha : ValidCliAddress a) :
     (textBytes a.text).length ≤ fileCapBytes := by
-  rw [LibsignalBinary.Proofs.Cli.AddressParamDefs.textBytes_validCliAddress ha]
+  rw [LibsignalBinary.UntrustedSpecs.Cli.textBytes_validCliAddress ha]
   have hlen : (Arm64.Process.bytesOfString a.text).length = a.text.length := by
     simp [Arm64.Process.bytesOfString, String.length_toList]
-  have hle := (LibsignalBinary.Proofs.Cli.AddressParamDefs.validCliAddress_text_length ha).2
+  have hle := (LibsignalBinary.UntrustedSpecs.Cli.validCliAddress_text_length ha).2
   unfold fileCapBytes; omega
 
 theorem addrOfParty_eq_addrOfPair {ks : KeygenSetup} {p : Participant} {st : PqParty}
@@ -671,40 +492,57 @@ theorem wfPqFor_of_partyInvFor_cap {interp : ExternInterpretation}
     · exact hwf.2.1.1
     · exact hwf.2.1.2.1
   have hcap :=
-    LibsignalBinary.Proofs.SignalSession.SessionCap.PqSessionCap.encodeDirWithAddrs_nonBaseKeys_length_le_fileCapBytes_of_textLen
+    LibsignalBinary.UntrustedSpecs.SignalSession.encodeDirWithAddrs_nonBaseKeys_length_le_fileCapBytes_of_textLen
       realPEParams (addrOfParty ks.aliceAddr ks.bobAddr st.party)
       (addrOfParty ks.aliceAddr ks.bobAddr st.party.other)
       (textBytes_validCliAddress_le_fileCap hmy_valid)
-      (LibsignalBinary.Proofs.Cli.AddressParamDefs.serializedAddressesFor
+      (LibsignalBinary.UntrustedSpecs.Cli.serializedAddressesFor
         CryptoVerification.LibsignalTripleRatchetRepr.uuidTryParse ks.aliceAddr ks.bobAddr)
-      (LibsignalBinary.Proofs.Cli.AddressParamDefs.serializedAddressesFor
+      (LibsignalBinary.UntrustedSpecs.Cli.serializedAddressesFor
         CryptoVerification.LibsignalTripleRatchetRepr.uuidTryParse ks.bobAddr ks.aliceAddr) st
       (fun x g hsess => by
         obtain ⟨⟨g₀, hR₀, _, hs₀⟩, _⟩ := hP.session_reach x g hsess
         exact ⟨g₀, reachablePqxdhSessionWithAddrs_of_for hR₀, hs₀⟩)
   intro f hf hnbk; apply hcap f _ hnbk
   unfold encodeDirForAddrs at hf
-  unfold LibsignalBinary.Proofs.SignalSession.SessionCap.PqSessionCap.encodeDirWithAddrs
+  unfold LibsignalBinary.UntrustedSpecs.SignalSession.encodeDirWithAddrs
   simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false, List.mem_map,
     List.mem_flatten, or_assoc] at hf ⊢
-  rcases hf with rfl | rfl | rfl | h | h | h | h | h | h
-  · left; rw [Symbolic.Swarm.CREF.Cli.cliTextBytes_eq_signalTextBytes]
-  · right; left; rfl
-  · right; right; left; rfl
-  · right; right; right; left; exact h
-  · right; right; right; right; left; exact h
-  · right; right; right; right; right; left; exact h
-  · right; right; right; right; right; right; left; exact h
-  · right; right; right; right; right; right; right; left; exact h
-  · right; right; right; right; right; right; right; right
-    rcases h with ⟨l, ⟨⟨i, k, seen⟩, hmem, rfl⟩, hl⟩
-    refine ⟨_, ⟨(i, k, seen), hmem, rfl⟩, ?_⟩
+  rcases hf with rfl | rfl | rfl | h | h | h | h | h | ⟨_, ⟨⟨i, k, seen⟩, hmem, rfl⟩, hl⟩
+  · exact Or.inl (by rw [Symbolic.Swarm.CREF.Cli.cliTextBytes_eq_signalTextBytes])
+  case inr.inr.inr.inr.inr.inr.inr.inr =>
+    refine Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
+      ⟨_, ⟨(i, k, seen), hmem, rfl⟩, ?_⟩)))))))
     rcases List.mem_cons.mp hl with rfl | hl'
     · exact List.mem_cons_self ..
-    · split_ifs at hl'
-      · cases hl'
-      · rw [List.mem_singleton.mp hl']
-        exact List.mem_cons_of_mem _ (List.mem_singleton.mpr rfl)
+    · split_ifs at hl'; · cases hl'
+      rw [List.mem_singleton.mp hl']; exact List.mem_cons_of_mem _ (List.mem_singleton.mpr rfl)
+  all_goals repeat (first | left; rfl | left; exact h | right)
+
+private theorem encodeDirFor_norm_cases (W : PEParams) (aA aB : Address) {st : PqParty}
+    (hpeer : ValidCliAddress (addrOfParty aA aB st.party.other))
+    {f : String × HwBytes} (hf : f ∈ encodeDirFor W aA aB st) :
+    Arm64.normalizePath f.1 ∈ ([["address"], ["identity-key-pair"], ["registration-id"]] : List Arm64.FsPath) ∨
+    ∃ d ∈ (["identities", "sessions", "signed-pre-keys", "one-time-pre-keys",
+      "one-time-kyber-pre-keys", "last-resort-kyber-pre-keys"] : List String),
+      ∃ s, Arm64.normalizePath f.1 = [d, s] := by
+  unfold encodeDirFor at hf
+  simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false, List.mem_map,
+    List.mem_flatten, or_assoc] at hf
+  rcases hf with rfl | rfl | rfl | h | h | ⟨⟨i, _⟩, _, rfl⟩ | ⟨⟨i, _⟩, _, rfl⟩ |
+      ⟨⟨i, _⟩, _, rfl⟩ | ⟨_, ⟨⟨i, _, _⟩, _, rfl⟩, hl⟩ <;>
+    try exact Or.inl (by dsimp only; decide)
+  · cases hp : st.peerId <;> simp [hp] at h; subst h
+    exact Or.inr ⟨"identities", by decide, _, normalizePath_identityFile_of_valid hpeer⟩
+  · cases hs : st.session <;> simp [hs] at h; subst h
+    exact Or.inr ⟨"sessions", by decide, _, normalizePath_sessionFile_of_valid hpeer⟩
+  · exact Or.inr ⟨"signed-pre-keys", by decide, _, norm_signedPreKeyFile i⟩
+  · exact Or.inr ⟨"one-time-pre-keys", by decide, _, norm_oneTimePreKeyFile i⟩
+  · exact Or.inr ⟨"one-time-kyber-pre-keys", by decide, _, norm_oneTimeKyberPreKeyFile i⟩
+  · rcases List.mem_cons.mp hl with rfl | hl'
+    · exact Or.inr ⟨"last-resort-kyber-pre-keys", by decide, _, norm_lastResortKyberPreKeyFile i⟩
+    · rw [List.mem_singleton.mp hl']
+      exact Or.inr ⟨"last-resort-kyber-pre-keys", by decide, _, norm_baseKeysFile i⟩
 
 theorem regularFileList_encodeDirFor (W : PEParams) (aA aB : Address) (st : PqParty)
     (hpeer : ValidCliAddress (addrOfParty aA aB st.party.other)) :
@@ -713,90 +551,60 @@ theorem regularFileList_encodeDirFor (W : PEParams) (aA aB : Address) (st : PqPa
       ∀ pref ∈ (Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath f.1)).dropLast,
         pref ∈ partyDirs.map Arm64.normalizePath := by
   have h1 : ∀ f ∈ encodeDirFor W aA aB st,
-      (Arm64.normalizePath f.1 ≠ [] ∧
-       Arm64.normalizePath f.1 ∉ stdioPaths.map Arm64.normalizePath ∧
-       (∀ d ∈ Symbolic.Swarm.CREF.Cli.topFileDirs, Arm64.normalizePath f.1 ≠ [d]) ∧
-       (∀ pref ∈ (Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath f.1)).dropLast,
-         ∃ d ∈ Symbolic.Swarm.CREF.Cli.topFileDirs, pref = [d])) ∧
-      (∀ pref ∈ (Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath f.1)).dropLast,
-        pref ∈ partyDirs.map Arm64.normalizePath) := by
-    intro f hf; unfold encodeDirFor at hf
-    simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false, List.mem_map,
-      List.mem_flatten, or_assoc] at hf
-    rcases hf with rfl | rfl | rfl | h | h | h | h | h | h
-    · refine ⟨regularFile_root (by decide) (by decide) (by decide) (by decide) _ (List.mem_singleton.mpr rfl),
-        fun pref hp => by simp [addressFile, Arm64.normalizePath, Arm64.splitSlash, Arm64.splitSlash.go, Arm64.FsPath.nonEmptyPrefixes] at hp⟩
-    · refine ⟨regularFile_root (by decide) (by decide) (by decide) (by decide) _ (List.mem_singleton.mpr rfl),
-        fun pref hp => by simp [identityKeyPairFile, Arm64.normalizePath, Arm64.splitSlash, Arm64.splitSlash.go, Arm64.FsPath.nonEmptyPrefixes] at hp⟩
-    · refine ⟨regularFile_root (by decide) (by decide) (by decide) (by decide) _ (List.mem_singleton.mpr rfl),
-        fun pref hp => by simp [registrationIdFile, Arm64.normalizePath, Arm64.splitSlash, Arm64.splitSlash.go, Arm64.FsPath.nonEmptyPrefixes] at hp⟩
-    · cases hp : st.peerId with
-      | none => simp [hp] at h
-      | some _ =>
-        simp only [hp, List.mem_singleton] at h; subst h
-        have hnp := normalizePath_identityFile_of_valid hpeer
-        refine ⟨regularFile_two hnp (by decide) _ (List.mem_singleton.mpr rfl), fun pref hpr => ?_⟩
-        rw [hnp] at hpr; simp [Arm64.FsPath.nonEmptyPrefixes] at hpr; subst hpr; decide
-    · cases hs : st.session with
-      | none => simp [hs] at h
-      | some _ =>
-        simp only [hs, List.mem_singleton] at h; subst h
-        have hnp := normalizePath_sessionFile_of_valid hpeer
-        refine ⟨regularFile_two hnp (by decide) _ (List.mem_singleton.mpr rfl), fun pref hpr => ?_⟩
-        rw [hnp] at hpr; simp [Arm64.FsPath.nonEmptyPrefixes] at hpr; subst hpr; decide
-    · rcases h with ⟨⟨i, _⟩, _, rfl⟩
-      have hnp := norm_signedPreKeyFile i
-      refine ⟨regularFile_two hnp (by decide) _ (List.mem_singleton.mpr rfl), fun pref hpr => ?_⟩
-      rw [hnp] at hpr; simp [Arm64.FsPath.nonEmptyPrefixes] at hpr; subst hpr; decide
-    · rcases h with ⟨⟨i, _⟩, _, rfl⟩
-      have hnp := norm_oneTimePreKeyFile i
-      refine ⟨regularFile_two hnp (by decide) _ (List.mem_singleton.mpr rfl), fun pref hpr => ?_⟩
-      rw [hnp] at hpr; simp [Arm64.FsPath.nonEmptyPrefixes] at hpr; subst hpr; decide
-    · rcases h with ⟨⟨i, _⟩, _, rfl⟩
-      have hnp := norm_oneTimeKyberPreKeyFile i
-      refine ⟨regularFile_two hnp (by decide) _ (List.mem_singleton.mpr rfl), fun pref hpr => ?_⟩
-      rw [hnp] at hpr; simp [Arm64.FsPath.nonEmptyPrefixes] at hpr; subst hpr; decide
-    · rcases h with ⟨l, ⟨⟨i, _, _⟩, _, rfl⟩, hl⟩
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at hl
-      rcases hl with rfl | rfl
-      · have hnp := norm_lastResortKyberPreKeyFile i
-        refine ⟨regularFile_two hnp (by decide) _ (List.mem_singleton.mpr rfl), fun pref hpr => ?_⟩
-        rw [hnp] at hpr; simp [Arm64.FsPath.nonEmptyPrefixes] at hpr; subst hpr; decide
-      · have hnp := norm_baseKeysFile i
-        refine ⟨regularFile_two hnp (by decide) _ (List.mem_singleton.mpr rfl), fun pref hpr => ?_⟩
-        rw [hnp] at hpr; simp [Arm64.FsPath.nonEmptyPrefixes] at hpr; subst hpr; decide
-  exact ⟨fun f hf => (h1 f hf).1, fun f hf => (h1 f hf).2⟩
+      RegularFileList [f] ∧
+      ∀ pref ∈ (Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath f.1)).dropLast,
+        pref ∈ partyDirs.map Arm64.normalizePath := fun f hf => by
+    rcases encodeDirFor_norm_cases W aA aB hpeer hf with hroot | ⟨d, hd, s, hnp⟩
+    · simp only [List.mem_cons, List.not_mem_nil, or_false] at hroot
+      rcases hroot with hnp | hnp | hnp <;>
+        exact ⟨fun g hg => by
+            rw [List.mem_singleton.mp hg, hnp]; exact ⟨by decide, by decide, by decide, by simp [Arm64.FsPath.nonEmptyPrefixes]⟩,
+          fun pref hp => by rw [hnp] at hp; simp [Arm64.FsPath.nonEmptyPrefixes] at hp⟩
+    · have htop : d ∈ Symbolic.Swarm.CREF.Cli.topFileDirs ∧ [d] ∈ partyDirs.map Arm64.normalizePath := by
+        simp only [List.mem_cons, List.not_mem_nil, or_false] at hd
+        rcases hd with rfl | rfl | rfl | rfl | rfl | rfl <;> exact ⟨by decide, by decide⟩
+      refine ⟨regularFile_two hnp htop.1, fun pref hpr => ?_⟩
+      rw [hnp] at hpr; simp only [Arm64.FsPath.nonEmptyPrefixes, List.map_cons, List.map_nil,
+        List.dropLast_cons_of_ne_nil (List.cons_ne_nil _ _), List.dropLast_singleton,
+        List.mem_singleton] at hpr
+      exact hpr ▸ htop.2
+  exact ⟨fun f hf => (h1 f hf).1 f (List.mem_singleton.mpr rfl), fun f hf => (h1 f hf).2⟩
 
 theorem regularFileList_coins (bs : HwBytes) :
     RegularFileList [(coinsFile, bs)] ∧
     ∀ f ∈ [(coinsFile, bs)],
       ∀ pref ∈ (Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath f.1)).dropLast,
-        pref ∈ partyDirs.map Arm64.normalizePath := by
-  refine ⟨regularFile_root (by decide) (by decide) (by decide) (by decide), ?_⟩
-  intro f hf pref hp
-  rw [List.mem_singleton.mp hf] at hp
-  simp [coinsFile, Arm64.normalizePath, Arm64.splitSlash, Arm64.splitSlash.go, Arm64.FsPath.nonEmptyPrefixes] at hp
+        pref ∈ partyDirs.map Arm64.normalizePath :=
+  ⟨regularFile_root (by decide) (by decide) (by decide) (by decide),
+   fun _ hf _ hp => by
+     rw [List.mem_singleton.mp hf] at hp
+     exact (List.not_mem_nil ((by decide :
+       (Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath coinsFile)).dropLast = []) ▸ hp)).elim⟩
+
+private theorem regularFileList_of_bundle_paths {files : List (String × HwBytes)}
+    (h1 : ∀ f ∈ files, ∃ nm, Arm64.normalizePath f.1 = [bundleDir, nm]) :
+    RegularFileList files ∧
+    (∀ f ∈ files, ∀ pref ∈ (Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath f.1)).dropLast,
+      pref ∈ (partyDirs ++ [bundleDir]).map Arm64.normalizePath) ∧
+    (∀ id : BitVec 32, filesOf files (baseKeysFile id) = none) := by
+  have hreg : RegularFileList files := fun f hf =>
+    let ⟨_, hnp⟩ := h1 f hf; regularFile_two hnp (by decide) _ (List.mem_singleton.mpr rfl)
+  refine ⟨hreg, fun f hf pref hp => ?_, fun id => filesOf_eq_none_of_forall_ne hreg fun f hf heq => ?_⟩
+  · obtain ⟨_, hnp⟩ := h1 f hf; rw [hnp] at hp
+    simp only [Arm64.FsPath.nonEmptyPrefixes, List.map_cons, List.map_nil,
+      List.dropLast_cons_of_ne_nil (List.cons_ne_nil _ _), List.dropLast_singleton,
+      List.mem_singleton] at hp
+    subst hp; decide
+  · obtain ⟨_, hnp⟩ := h1 f hf; rw [norm_baseKeysFile, hnp] at heq
+    exact absurd (List.cons.inj heq).1 (by decide)
 
 theorem regularFileList_of_bundleFilesFlat {files : List (String × HwBytes)}
     (hflat : BundleFilesFlatRaw files) :
     RegularFileList files ∧
     (∀ f ∈ files, ∀ pref ∈ (Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath f.1)).dropLast,
       pref ∈ (partyDirs ++ [bundleDir]).map Arm64.normalizePath) ∧
-    (∀ id : BitVec 32, filesOf files (baseKeysFile id) = none) := by
-  have hreg : RegularFileList files := fun f hf => by
-    obtain ⟨⟨nm, hnp⟩, _⟩ := hflat f hf
-    exact regularFile_two hnp (by decide) _ (List.mem_singleton.mpr rfl)
-  refine ⟨hreg, ?_, ?_⟩
-  · intro f hf pref hp
-    obtain ⟨⟨nm, hnp⟩, _⟩ := hflat f hf; rw [hnp] at hp
-    simp only [Arm64.FsPath.nonEmptyPrefixes, List.map_cons, List.map_nil,
-      List.dropLast_cons_of_ne_nil (List.cons_ne_nil _ _), List.dropLast_singleton,
-      List.mem_singleton] at hp
-    subst hp; decide
-  · intro id
-    refine filesOf_eq_none_of_forall_ne hreg fun f hf heq => ?_
-    obtain ⟨⟨nm, hnp⟩, _⟩ := hflat f hf
-    rw [norm_baseKeysFile, hnp] at heq; exact absurd (List.cons.inj heq).1 (by decide)
+    (∀ id : BitVec 32, filesOf files (baseKeysFile id) = none) :=
+  regularFileList_of_bundle_paths fun f hf => (hflat f hf).1
 
 theorem regularFileList_bundleFromPublic (d : DirectorySnapshot)
     (kpkChoice : Sum Unit Nat) (opkChoice : Option Nat) :
@@ -805,60 +613,25 @@ theorem regularFileList_bundleFromPublic (d : DirectorySnapshot)
       ∃ nm, Arm64.normalizePath f.1 = [bundleDir, nm]) ∧
     ∀ id : BitVec 32, filesOf (bundleFromPublic d kpkChoice opkChoice) (baseKeysFile id) = none := by
   have h1 : ∀ f ∈ bundleFromPublic d kpkChoice opkChoice,
-      ∃ nm, Arm64.normalizePath f.1 = [bundleDir, nm] := by
-    intro f hf; unfold bundleFromPublic at hf
-    cases opkChoice with
-    | none =>
-      simp only [List.append_nil, List.mem_cons, List.not_mem_nil, or_false] at hf
-      rcases hf with h | h | h | h <;> (rw [h]; dsimp only)
-      · exact ⟨"identity-key", by decide⟩
-      · exact ⟨"registration-id", by decide⟩
-      · exact ⟨"signed-pre-key", by decide⟩
-      · exact ⟨"kyber-pre-key", by decide⟩
-    | some oid =>
-      simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hf
-      rcases hf with (h | h | h | h) | h <;> (rw [h]; dsimp only)
-      · exact ⟨"identity-key", by decide⟩
-      · exact ⟨"registration-id", by decide⟩
-      · exact ⟨"signed-pre-key", by decide⟩
-      · exact ⟨"kyber-pre-key", by decide⟩
-      · exact ⟨"one-time-pre-key", by decide⟩
-  have hreg : RegularFileList (bundleFromPublic d kpkChoice opkChoice) := fun f hf => by
-    obtain ⟨nm, hnp⟩ := h1 f hf; exact regularFile_two hnp (by decide) _ (List.mem_singleton.mpr rfl)
-  refine ⟨hreg, h1, fun id => filesOf_eq_none_of_forall_ne hreg fun f hf heq => ?_⟩
-  obtain ⟨nm, hnp⟩ := h1 f hf; rw [norm_baseKeysFile, hnp] at heq
-  exact absurd (List.cons.inj heq).1 (by decide)
+      ∃ nm, Arm64.normalizePath f.1 = [bundleDir, nm] := fun f hf => by
+    unfold bundleFromPublic at hf
+    rcases List.mem_append.mp hf with hbase | htail
+    · simp only [List.mem_cons, List.not_mem_nil, or_false] at hbase
+      rcases hbase with rfl | rfl | rfl | rfl
+      · exact ⟨"identity-key", by dsimp only; decide⟩
+      · exact ⟨"registration-id", by dsimp only; decide⟩
+      · exact ⟨"signed-pre-key", by dsimp only; decide⟩
+      · exact ⟨"kyber-pre-key", by dsimp only; decide⟩
+    · cases opkChoice with
+      | none => cases htail
+      | some _ => rw [List.mem_singleton.mp htail]; exact ⟨"one-time-pre-key", by dsimp only; decide⟩
+  have hbp := regularFileList_of_bundle_paths h1
+  exact ⟨hbp.1, h1, hbp.2.2⟩
 
 theorem regularFileList_encodeDirForAddrs (W : PEParams) (myAddr : Address)
     {peerAddr : Address} (hpeer : ValidCliAddress peerAddr) (st : PqParty) :
-    RegularFileList (encodeDirForAddrs W myAddr peerAddr st) := by
-  intro f hf; unfold encodeDirForAddrs at hf
-  simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false, List.mem_map,
-    List.mem_flatten, or_assoc] at hf
-  rcases hf with rfl | rfl | rfl | h | h | h | h | h | h
-  · exact regularFile_root (by decide) (by decide) (by decide) (by decide) _ (List.mem_singleton.mpr rfl)
-  · exact regularFile_root (by decide) (by decide) (by decide) (by decide) _ (List.mem_singleton.mpr rfl)
-  · exact regularFile_root (by decide) (by decide) (by decide) (by decide) _ (List.mem_singleton.mpr rfl)
-  · cases hp : st.peerId with
-    | none => simp [hp] at h
-    | some _ =>
-      simp only [hp, List.mem_singleton] at h; subst h
-      exact regularFile_two (normalizePath_identityFile_of_valid hpeer) (by decide) _ (List.mem_singleton.mpr rfl)
-  · cases hs : st.session with
-    | none => simp [hs] at h
-    | some _ =>
-      simp only [hs, List.mem_singleton] at h; subst h
-      exact regularFile_two (normalizePath_sessionFile_of_valid hpeer) (by decide) _ (List.mem_singleton.mpr rfl)
-  · rcases h with ⟨⟨i, _⟩, _, rfl⟩; exact regularFile_two (norm_signedPreKeyFile i) (by decide) _ (List.mem_singleton.mpr rfl)
-  · rcases h with ⟨⟨i, _⟩, _, rfl⟩; exact regularFile_two (norm_oneTimePreKeyFile i) (by decide) _ (List.mem_singleton.mpr rfl)
-  · rcases h with ⟨⟨i, _⟩, _, rfl⟩; exact regularFile_two (norm_oneTimeKyberPreKeyFile i) (by decide) _ (List.mem_singleton.mpr rfl)
-  · rcases h with ⟨l, ⟨⟨i, _, seen⟩, _, rfl⟩, hl⟩
-    rcases List.mem_cons.mp hl with rfl | hl'
-    · exact regularFile_two (norm_lastResortKyberPreKeyFile i) (by decide) _ (List.mem_singleton.mpr rfl)
-    · split_ifs at hl'
-      · cases hl'
-      · rw [List.mem_singleton.mp hl']
-        exact regularFile_two (norm_baseKeysFile i) (by decide) _ (List.mem_singleton.mpr rfl)
+    RegularFileList (encodeDirForAddrs W myAddr peerAddr st) :=
+  Symbolic.Proofs.Keygen.PqPartyInvN.regularFileList_encodeDirForAddrs W myAddr hpeer st
 
 theorem dirReadEquiv_encodeDirFor_encodeDirForAddrs
     (W : PEParams) (aA aB : Address) (st : PqParty)
@@ -871,7 +644,7 @@ theorem dirReadEquiv_encodeDirFor_encodeDirForAddrs
         (addrOfParty aA aB st.party.other) st)) := by
   have hreg2 := regularFileList_encodeDirForAddrs W (addrOfParty aA aB st.party) hpeer st
   cases hseen : seen with
-  | cons hd tl =>
+  | cons _ _ =>
     have heq : encodeDirFor W aA aB st =
         encodeDirForAddrs W (addrOfParty aA aB st.party) (addrOfParty aA aB st.party.other) st := by
       unfold encodeDirFor encodeDirForAddrs
@@ -888,55 +661,50 @@ theorem dirReadEquiv_encodeDirFor_encodeDirForAddrs
       regularFile_two (norm_baseKeysFile 1#32) (by decide)
     rw [heq]; constructor
     · intro p _ hnbk
-      rw [filesOf_append_of_regular hreg2 hreg_bk p]
-      have hnone : filesOf [(baseKeysFile 1#32, [])] p = none :=
-        filesOf_eq_none_of_forall_ne hreg_bk fun f hf heq_p => by
-          rw [List.mem_singleton.mp hf] at heq_p; exact hnbk ⟨1#32, heq_p⟩
-      rw [hnone, Option.none_or]
+      rw [filesOf_append_of_regular hreg2 hreg_bk p,
+        filesOf_eq_none_of_forall_ne hreg_bk (fun f hf heq_p => hnbk ⟨1#32, by rw [List.mem_singleton.mp hf] at heq_p; exact heq_p⟩),
+        Option.none_or]
     · intro i
       rw [filesOf_append_of_regular hreg2 hreg_bk (baseKeysFile i)]
       have hnone2 : filesOf (encodeDirForAddrs W (addrOfParty aA aB st.party)
           (addrOfParty aA aB st.party.other) st) (baseKeysFile i) = none := by
-        apply filesOf_eq_none_of_forall_ne hreg2
-        intro f hf heq_p; rw [norm_baseKeysFile] at heq_p
+        refine filesOf_eq_none_of_forall_ne hreg2 fun f hf heq_p => ?_
+        have hhd_i : (Arm64.normalizePath (baseKeysFile i)).head? = some "last-resort-kyber-pre-keys" := by
+          rw [norm_baseKeysFile]; rfl
+        have hhd_f := heq_p ▸ hhd_i
         unfold encodeDirForAddrs at hf; rw [hklr, hseen] at hf
         simp only [List.isEmpty_nil, ↓reduceIte, List.map_cons, List.map_nil, List.flatten_cons,
           List.flatten_nil, List.append_nil, List.mem_append, List.mem_cons, List.not_mem_nil,
           or_false, List.mem_map, or_assoc] at hf
-        rcases hf with rfl | rfl | rfl | h | h | h | h | h | rfl
-        · dsimp only at heq_p; rw [show Arm64.normalizePath addressFile = ["address"] by decide] at heq_p; simp at heq_p
-        · dsimp only at heq_p; rw [show Arm64.normalizePath identityKeyPairFile = ["identity-key-pair"] by decide] at heq_p; simp at heq_p
-        · dsimp only at heq_p; rw [show Arm64.normalizePath registrationIdFile = ["registration-id"] by decide] at heq_p; simp at heq_p
-        · cases hp' : st.peerId with
-          | none => simp [hp'] at h
-          | some _ => simp only [hp', List.mem_singleton] at h; subst h; rw [normalizePath_identityFile_of_valid hpeer] at heq_p; simp at heq_p
-        · cases hs : st.session with
-          | none => simp [hs] at h
-          | some _ => simp only [hs, List.mem_singleton] at h; subst h; rw [normalizePath_sessionFile_of_valid hpeer] at heq_p; simp at heq_p
-        · rcases h with ⟨⟨j, _⟩, _, rfl⟩; rw [norm_signedPreKeyFile] at heq_p; simp at heq_p
-        · rcases h with ⟨⟨j, _⟩, _, rfl⟩; rw [norm_oneTimePreKeyFile] at heq_p; simp at heq_p
-        · rcases h with ⟨⟨j, _⟩, _, rfl⟩; rw [norm_oneTimeKyberPreKeyFile] at heq_p; simp at heq_p
-        · have hne_lr := Symbolic.Swarm.CREF.Cli.baseKeysFile_norm_ne_lr 1#32 i
-          rw [norm_baseKeysFile] at hne_lr; exact hne_lr heq_p.symm
+        rcases hf with rfl | rfl | rfl | h | h | ⟨⟨j, _⟩, _, rfl⟩ | ⟨⟨j, _⟩, _, rfl⟩ |
+            ⟨⟨j, _⟩, _, rfl⟩ | rfl <;>
+          try (dsimp only at hhd_f; exact absurd hhd_f (by decide))
+        · cases hp' : st.peerId <;> simp [hp'] at h; subst h; simp [normalizePath_identityFile_of_valid hpeer] at hhd_f
+        · cases hs : st.session <;> simp [hs] at h; subst h; simp [normalizePath_sessionFile_of_valid hpeer] at hhd_f
+        · simp [norm_signedPreKeyFile] at hhd_f
+        · simp [norm_oneTimePreKeyFile] at hhd_f
+        · simp [norm_oneTimeKyberPreKeyFile] at hhd_f
+        · exact Symbolic.Swarm.CREF.Cli.baseKeysFile_norm_ne_lr 1#32 i heq_p.symm
       rw [hnone2]
       by_cases hi : Arm64.normalizePath (baseKeysFile i) = Arm64.normalizePath (baseKeysFile 1#32)
       · rw [filesOf_eq_optFold hreg_bk]; simp [hi]
-      · have hnone_bk : filesOf [(baseKeysFile 1#32, [])] (baseKeysFile i) = none :=
-          filesOf_eq_none_of_forall_ne hreg_bk fun f hf heq_p => by
-            rw [List.mem_singleton.mp hf] at heq_p; exact hi heq_p
-        rw [hnone_bk]; rfl
+      · rw [filesOf_eq_none_of_forall_ne hreg_bk (fun f hf heq_p => hi (by rw [List.mem_singleton.mp hf] at heq_p; exact heq_p))]; rfl
+
+section PqInputsBridge
+variable (W : PEParams) (aA aB : Address) {st : PqParty} {d : DirectorySnapshot}
+  {c : CliCallKg} {i : Inputs} {k : PqKyberKey}
+  {seen : List (BitVec 32 × List.Vector (BitVec 8) 32)}
+  (hpeer : ValidCliAddress (addrOfParty aA aB st.party.other))
+  (hklr : st.kyberLastResort = [(1#32, k, seen)])
+  (hdeq_d : DirReadEquiv d
+    (filesOf (encodeDirForAddrs W (addrOfParty aA aB st.party)
+      (addrOfParty aA aB st.party.other) st)))
+  (hin : InputsForKg c d i)
+include hpeer hklr hdeq_d hin
 
 theorem dirReadEquiv_and_isFsTwin_pqInputsFor_of_inputsForKg
-    (W : PEParams) (aA aB : Address) {st : PqParty} {d : DirectorySnapshot}
-    {c : CliCallKg} {i : Inputs} {cmd : Cmd} {refExtra : List (String × HwBytes)}
-    {coins stdin : HwBytes} {k : PqKyberKey} {seen : List (BitVec 32 × List.Vector (BitVec 8) 32)}
-    (hpeer : ValidCliAddress (addrOfParty aA aB st.party.other))
-    (hklr : st.kyberLastResort = [(1#32, k, seen)])
-    (hdeq_d : DirReadEquiv d
-      (filesOf (encodeDirForAddrs W (addrOfParty aA aB st.party)
-        (addrOfParty aA aB st.party.other) st)))
-    (hin : InputsForKg c d i) (hcmd_eq : c.cmd = cmd)
-    (hdir_init : ∀ peer dir, c.cmd = .init peer dir → dir = bundleDir)
+    {cmd : Cmd} {refExtra : List (String × HwBytes)} {coins stdin : HwBytes}
+    (hcmd_eq : c.cmd = cmd) (hdir_init : ∀ peer dir, c.cmd = .init peer dir → dir = bundleDir)
     (hstdin_eq : c.stdin = stdin) (hcoins_eq : c.coins = coins)
     (hreg_refExtra : RegularFileList refExtra)
     (hpref_refExtra : ∀ f ∈ refExtra,
@@ -952,26 +720,19 @@ theorem dirReadEquiv_and_isFsTwin_pqInputsFor_of_inputsForKg
   have hargv : i.argv = ref.argv := by rw [hin.1, hcmd_eq]; rfl
   have hstdin : i.stdin = ref.stdin := by rw [hin.2.2.1, hstdin_eq]; rfl
   have hdirs_cases : ref.dirs = partyDirs ∨ ref.dirs = partyDirs ++ [bundleDir] := by
-    have h1 : ∀ c₀ : Cmd, (∀ peer dir, c₀ = .init peer dir → dir = bundleDir) →
-        (partyDirs ++ match c₀ with | .init _ dir => [dir] | _ => []) = partyDirs ∨
-        (partyDirs ++ match c₀ with | .init _ dir => [dir] | _ => []) = partyDirs ++ [bundleDir] := by
-      intro c₀ hc₀
-      cases c₀ with
-      | init peer dir => exact Or.inr (by rw [hc₀ peer dir rfl])
-      | keygen _ _ | send _ | recv _ => exact Or.inl (by simp)
-    exact h1 cmd (fun peer dir hc => hdir_init peer dir (hcmd_eq.trans hc))
+    dsimp only [ref, pqInputsFor]
+    cases hc : cmd with
+    | init peer dir => exact Or.inr (by rw [hdir_init peer dir (hcmd_eq.trans hc)])
+    | keygen _ _ | send _ | recv _ => exact Or.inl (by simp)
   have hi_dirs : i.dirs = ref.dirs := by rw [hin.2.1, hcmd_eq]; rfl
   obtain ⟨hreg_ed, hpref_ed⟩ := regularFileList_encodeDirFor W aA aB st hpeer
   obtain ⟨hreg_c, hpref_c⟩ := regularFileList_coins coins
   have hreg_ref : RegularFileList ref.files := (hreg_ed.append hreg_refExtra).append hreg_c
-  have hpref_sub : ∀ q ∈ partyDirs.map Arm64.normalizePath, q ∈ ref.dirs.map Arm64.normalizePath := by
-    intro q hq; rcases hdirs_cases with h | h <;> rw [h]
-    · exact hq
-    · simp only [List.map_append, List.mem_append]; exact Or.inl hq
+  have hpref_sub : ∀ q ∈ partyDirs.map Arm64.normalizePath, q ∈ ref.dirs.map Arm64.normalizePath := fun q hq =>
+    hdirs_cases.elim (· ▸ hq) (fun h => by rw [h, List.map_append]; exact List.mem_append_left _ hq)
   have hpref_ref : ∀ f ∈ ref.files,
       ∀ pref ∈ (Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath f.1)).dropLast,
-        pref ∈ ref.dirs.map Arm64.normalizePath := by
-    intro f hf pref hp
+        pref ∈ ref.dirs.map Arm64.normalizePath := fun f hf pref hp => by
     simp only [ref, pqInputsFor, List.mem_append] at hf
     rcases hf with (h1 | h2) | h3
     · exact hpref_sub pref (hpref_ed f h1 pref hp)
@@ -997,14 +758,11 @@ theorem dirReadEquiv_and_isFsTwin_pqInputsFor_of_inputsForKg
       · simp [filesOf, CryptoVerification.SignalSession.fsView, List.mem_map_of_mem hstd]
       · rw [href_fo p, hi_fo p hstd, hdeq_ed.1 p hnpub hnbk]
     · intro id
-      have hstd : baseKeysFile id ∉ stdioPaths := by
-        intro hm
-        have h1 : ∀ q ∈ stdioPaths.map Arm64.normalizePath, q.length = 1 := by decide
-        have := h1 _ (List.mem_map_of_mem hm); rw [norm_baseKeysFile] at this; simp at this
+      have hstd : baseKeysFile id ∉ stdioPaths := fun hm =>
+        norm_baseKeysFile_not_mem_stdio id (List.mem_map_of_mem hm)
       have hcoins_none : filesOf [(coinsFile, coins)] (baseKeysFile id) = none :=
         filesOf_eq_none_of_forall_ne hreg_c fun f hf heq => by
-          rw [List.mem_singleton.mp hf] at heq
-          rw [norm_baseKeysFile, show Arm64.normalizePath coinsFile = ["coins"] by decide] at heq
+          rw [List.mem_singleton.mp hf, norm_baseKeysFile, show Arm64.normalizePath coinsFile = ["coins"] by decide] at heq
           simp at heq
       rw [href_fo, hi_fo _ hstd, hcoins_none, hbun_bk_none id, Option.none_or, Option.none_or]
       exact hdeq_ed.2 id
@@ -1012,16 +770,8 @@ theorem dirReadEquiv_and_isFsTwin_pqInputsFor_of_inputsForKg
     fsReadEquiv_of_dirReadEquiv_dirs hdirs_cases rfl hi_dirs hreg_ref hpref_ref hin.2.2.2.2 hdeq_files⟩
 
 theorem isFsTwin_pqInputsFor_of_inputsForKg
-    (W : PEParams) (aA aB : Address) {st : PqParty} {d : DirectorySnapshot}
-    {c : CliCallKg} {i : Inputs} {cmd : Cmd} {refExtra : List (String × HwBytes)}
-    {coins stdin : HwBytes} {k : PqKyberKey} {seen : List (BitVec 32 × List.Vector (BitVec 8) 32)}
-    (hpeer : ValidCliAddress (addrOfParty aA aB st.party.other))
-    (hklr : st.kyberLastResort = [(1#32, k, seen)])
-    (hdeq_d : DirReadEquiv d
-      (filesOf (encodeDirForAddrs W (addrOfParty aA aB st.party)
-        (addrOfParty aA aB st.party.other) st)))
-    (hin : InputsForKg c d i) (hcmd_eq : c.cmd = cmd)
-    (hdir_init : ∀ peer dir, c.cmd = .init peer dir → dir = bundleDir)
+    {cmd : Cmd} {refExtra : List (String × HwBytes)} {coins stdin : HwBytes}
+    (hcmd_eq : c.cmd = cmd) (hdir_init : ∀ peer dir, c.cmd = .init peer dir → dir = bundleDir)
     (hstdin_eq : c.stdin = stdin) (hcoins_eq : c.coins = coins)
     (hreg_refExtra : RegularFileList refExtra)
     (hpref_refExtra : ∀ f ∈ refExtra,
@@ -1034,44 +784,42 @@ theorem isFsTwin_pqInputsFor_of_inputsForKg
   (dirReadEquiv_and_isFsTwin_pqInputsFor_of_inputsForKg W aA aB hpeer hklr hdeq_d hin hcmd_eq
     hdir_init hstdin_eq hcoins_eq hreg_refExtra hpref_refExtra hreg_cbun hbun_eq hbun_bk_none).2
 
+private theorem dirReadEquiv_and_isFsTwin_noExtra
+    {cmd : Cmd} {coins stdin : HwBytes} (hcmd : c.cmd = cmd)
+    (hnot_init : ∀ peer dir, cmd ≠ .init peer dir)
+    (hbun : c.bundle = []) (hstdin : c.stdin = stdin) (hcoins : c.coins = coins) :
+    DirReadEquiv (filesOf (pqInputsFor W aA aB st cmd [] coins stdin).files) (filesOf i.files) ∧
+    IsFsTwin (pqInputsFor W aA aB st cmd [] coins stdin) i :=
+  dirReadEquiv_and_isFsTwin_pqInputsFor_of_inputsForKg W aA aB hpeer hklr hdeq_d hin
+    (cmd := cmd) (refExtra := []) (coins := coins) (stdin := stdin) hcmd
+    (fun peer dir hc => (hnot_init peer dir (hcmd.symm.trans hc)).elim) hstdin hcoins
+    (by rintro _ ⟨⟩) (by rintro _ ⟨⟩) (hbun ▸ by rintro _ ⟨⟩) (by rw [hbun])
+    (fun _ => filesOf_eq_none_of_forall_ne (by rintro _ ⟨⟩) (by rintro _ ⟨⟩))
+
+theorem isFsTwin_pqInputsFor_noExtra
+    {cmd : Cmd} {coins stdin : HwBytes} (hcmd : c.cmd = cmd)
+    (hnot_init : ∀ peer dir, cmd ≠ .init peer dir)
+    (hbun : c.bundle = []) (hstdin : c.stdin = stdin) (hcoins : c.coins = coins) :
+    IsFsTwin (pqInputsFor W aA aB st cmd [] coins stdin) i :=
+  (dirReadEquiv_and_isFsTwin_noExtra W aA aB hpeer hklr hdeq_d hin hcmd hnot_init hbun hstdin hcoins).2
+
 /-- Specialized `DirReadEquiv ∧ FsReadEquiv` for `pqSendInputsFor` (`c.bundle = []`). -/
 theorem fsReadEquiv_pqSendInputsFor_of_inputsForKg
-    (W : PEParams) (aA aB : Address) {st : PqParty} {d : DirectorySnapshot}
-    {c : CliCallKg} {i : Inputs} {pt : HwBytes} {sc : List.Vector (BitVec 8) 64}
-    {k : PqKyberKey} {seen : List (BitVec 32 × List.Vector (BitVec 8) 32)}
-    (hpeer : ValidCliAddress (addrOfParty aA aB st.party.other))
-    (hklr : st.kyberLastResort = [(1#32, k, seen)])
-    (hdeq_d : DirReadEquiv d
-      (filesOf (encodeDirForAddrs W (addrOfParty aA aB st.party)
-        (addrOfParty aA aB st.party.other) st)))
-    (hin : InputsForKg c d i)
+    {pt : HwBytes} {sc : List.Vector (BitVec 8) 64}
     (hcmd : c.cmd = .send (addrOfParty aA aB st.party.other))
-    (hbun : c.bundle = []) (hstdin : c.stdin = pt)
-    (hcoins : c.coins = sc.toList) :
+    (hbun : c.bundle = []) (hstdin : c.stdin = pt) (hcoins : c.coins = sc.toList) :
     let ref := pqSendInputsFor W aA aB st pt sc
     DirReadEquiv (filesOf ref.files) (filesOf i.files) ∧
     FsReadEquiv
       (Arm64.Process.initFsState (cliProcessInputs ref))
-      (Arm64.Process.initFsState (cliProcessInputs i)) := by
-  have h := dirReadEquiv_and_isFsTwin_pqInputsFor_of_inputsForKg W aA aB (cmd := .send (addrOfParty aA aB st.party.other))
-    (refExtra := []) (coins := sc.toList) (stdin := pt) hpeer hklr hdeq_d hin hcmd
-    (fun _ _ h => by rw [hcmd] at h; cases h) hstdin hcoins
-    (fun _ h => by cases h) (fun _ h => by cases h)
-    (by rw [hbun]; exact fun _ h => by cases h) (by rw [hbun])
-    (fun _ => filesOf_eq_none_of_forall_ne (fun _ h => by cases h) (fun _ h => by cases h))
-  exact ⟨h.1, h.2.2.2.2⟩
+      (Arm64.Process.initFsState (cliProcessInputs i)) :=
+  let h := dirReadEquiv_and_isFsTwin_noExtra W aA aB hpeer hklr hdeq_d hin hcmd
+    (fun _ _ h => nomatch h) hbun hstdin hcoins
+  ⟨h.1, h.2.2.2.2⟩
 
 /-- Specialized `DirReadEquiv ∧ FsReadEquiv` for `pqRecvInputsFor` (`c.bundle = []`). -/
 theorem fsReadEquiv_pqRecvInputsFor_of_inputsForKg
-    (W : PEParams) (aA aB : Address) {st : PqParty} {d : DirectorySnapshot}
-    {c : CliCallKg} {i : Inputs} {wire : HwBytes} {rc : BitVec 256}
-    {k : PqKyberKey} {seen : List (BitVec 32 × List.Vector (BitVec 8) 32)}
-    (hpeer : ValidCliAddress (addrOfParty aA aB st.party.other))
-    (hklr : st.kyberLastResort = [(1#32, k, seen)])
-    (hdeq_d : DirReadEquiv d
-      (filesOf (encodeDirForAddrs W (addrOfParty aA aB st.party)
-        (addrOfParty aA aB st.party.other) st)))
-    (hin : InputsForKg c d i)
+    {wire : HwBytes} {rc : BitVec 256}
     (hcmd : c.cmd = .recv (addrOfParty aA aB st.party.other))
     (hbun : c.bundle = []) (hstdin : c.stdin = wire)
     (hcoins : c.coins = CryptoGames.HMAC.keyToBytes32 rc) :
@@ -1079,14 +827,12 @@ theorem fsReadEquiv_pqRecvInputsFor_of_inputsForKg
     DirReadEquiv (filesOf ref.files) (filesOf i.files) ∧
     FsReadEquiv
       (Arm64.Process.initFsState (cliProcessInputs ref))
-      (Arm64.Process.initFsState (cliProcessInputs i)) := by
-  have h := dirReadEquiv_and_isFsTwin_pqInputsFor_of_inputsForKg W aA aB (cmd := .recv (addrOfParty aA aB st.party.other))
-    (refExtra := []) (coins := CryptoGames.HMAC.keyToBytes32 rc) (stdin := wire) hpeer hklr hdeq_d hin hcmd
-    (fun _ _ h => by rw [hcmd] at h; cases h) hstdin hcoins
-    (fun _ h => by cases h) (fun _ h => by cases h)
-    (by rw [hbun]; exact fun _ h => by cases h) (by rw [hbun])
-    (fun _ => filesOf_eq_none_of_forall_ne (fun _ h => by cases h) (fun _ h => by cases h))
-  exact ⟨h.1, h.2.2.2.2⟩
+      (Arm64.Process.initFsState (cliProcessInputs i)) :=
+  let h := dirReadEquiv_and_isFsTwin_noExtra W aA aB hpeer hklr hdeq_d hin hcmd
+    (fun _ _ h => nomatch h) hbun hstdin hcoins
+  ⟨h.1, h.2.2.2.2⟩
+
+end PqInputsBridge
 
 /-! ## 4. `scrubDir` Preservation Across Reject, Accept, & No-Match Pre-Key -/
 
@@ -1096,130 +842,56 @@ theorem peerId_eq_of_trusts {st : PqParty} {pk remote : IdentityKey}
   unfold PqParty.trusts at ht; rw [hp] at ht
   exact (beq_iff_eq.mp (by simpa using ht)).symm
 
-theorem filesOf_encodeDirFor_coins_none (W : PEParams) (aA aB : Address) (st : PqParty)
-    (hpeer : ValidCliAddress (addrOfParty aA aB st.party.other))
-    {p : String} (hp : samePath p coinsFile = true) :
+private theorem filesOf_encodeDirFor_none_of_scrubbed (W : PEParams) (aA aB : Address) (st : PqParty)
+    (hpeer : ValidCliAddress (addrOfParty aA aB st.party.other)) {p : String}
+    (hp : samePath p coinsFile = true ∨ (Arm64.normalizePath p).head? = some bundleDir) :
     filesOf (encodeDirFor W aA aB st) p = none := by
-  have hreg := (regularFileList_encodeDirFor W aA aB st hpeer).1
-  have hpc : Arm64.normalizePath p = ["coins"] := (beq_iff_eq.mp hp).trans (by decide)
-  apply filesOf_eq_none_of_forall_ne hreg
-  intro f hf heq; rw [hpc] at heq; unfold encodeDirFor at hf
-  simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false, List.mem_map,
-    List.mem_flatten, or_assoc] at hf
-  rcases hf with rfl | rfl | rfl | h | h | h | h | h | h
-  · dsimp only at heq; exact absurd heq (by decide)
-  · dsimp only at heq; exact absurd heq (by decide)
-  · dsimp only at heq; exact absurd heq (by decide)
-  · cases hp' : st.peerId with
-    | none => simp [hp'] at h
-    | some _ => simp only [hp', List.mem_singleton] at h; subst h; rw [normalizePath_identityFile_of_valid hpeer] at heq; simp at heq
-  · cases hs : st.session with
-    | none => simp [hs] at h
-    | some _ => simp only [hs, List.mem_singleton] at h; subst h; rw [normalizePath_sessionFile_of_valid hpeer] at heq; simp at heq
-  · rcases h with ⟨⟨i, _⟩, _, rfl⟩; rw [norm_signedPreKeyFile] at heq; simp at heq
-  · rcases h with ⟨⟨i, _⟩, _, rfl⟩; rw [norm_oneTimePreKeyFile] at heq; simp at heq
-  · rcases h with ⟨⟨i, _⟩, _, rfl⟩; rw [norm_oneTimeKyberPreKeyFile] at heq; simp at heq
-  · rcases h with ⟨l, ⟨⟨i, _, _⟩, _, rfl⟩, hl⟩
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hl
-    rcases hl with rfl | rfl
-    · rw [norm_lastResortKyberPreKeyFile] at heq; simp at heq
-    · rw [norm_baseKeysFile] at heq; simp at heq
+  refine filesOf_eq_none_of_forall_ne (regularFileList_encodeDirFor W aA aB st hpeer).1 fun f hf heq => ?_
+  rcases hp with hsc | hsb
+  · have hpc : Arm64.normalizePath p = ["coins"] := (beq_iff_eq.mp hsc).trans (by decide)
+    rw [hpc] at heq
+    rcases encodeDirFor_norm_cases W aA aB hpeer hf with hroot | ⟨_, _, _, hnp⟩
+    · rw [← heq] at hroot; exact absurd hroot (by decide)
+    · rw [hnp] at heq; cases heq
+  · have hhd : (Arm64.normalizePath f.1).head? = some bundleDir := heq ▸ hsb
+    rcases encodeDirFor_norm_cases W aA aB hpeer hf with hroot | ⟨d, hd, _, hnp⟩
+    · simp only [List.mem_cons, List.not_mem_nil, or_false] at hroot
+      rcases hroot with hnp | hnp | hnp <;> (rw [hnp] at hhd; exact absurd hhd (by decide))
+    · rw [hnp] at hhd; cases Option.some.inj hhd; exact absurd hd (by decide)
 
-theorem filesOf_encodeDirFor_bundle_none (W : PEParams) (aA aB : Address) (st : PqParty)
-    (hpeer : ValidCliAddress (addrOfParty aA aB st.party.other))
-    {p : String} (hp : (Arm64.normalizePath p).head? = some bundleDir) :
-    filesOf (encodeDirFor W aA aB st) p = none := by
-  have hreg := (regularFileList_encodeDirFor W aA aB st hpeer).1
-  apply filesOf_eq_none_of_forall_ne hreg
-  intro f hf heq
-  have hhd : (Arm64.normalizePath f.1).head? = some bundleDir := heq ▸ hp
-  unfold encodeDirFor at hf
-  simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false, List.mem_map,
-    List.mem_flatten, or_assoc] at hf
-  rcases hf with rfl | rfl | rfl | h | h | h | h | h | h
-  · dsimp only at hhd; exact absurd hhd (by decide)
-  · dsimp only at hhd; exact absurd hhd (by decide)
-  · dsimp only at hhd; exact absurd hhd (by decide)
-  · cases hp' : st.peerId with
-    | none => simp [hp'] at h
-    | some _ => simp only [hp', List.mem_singleton] at h; subst h; rw [normalizePath_identityFile_of_valid hpeer] at hhd; exact absurd (Option.some.inj hhd) (by decide)
-  · cases hs : st.session with
-    | none => simp [hs] at h
-    | some _ => simp only [hs, List.mem_singleton] at h; subst h; rw [normalizePath_sessionFile_of_valid hpeer] at hhd; exact absurd (Option.some.inj hhd) (by decide)
-  · rcases h with ⟨⟨i, _⟩, _, rfl⟩; rw [norm_signedPreKeyFile] at hhd; exact absurd (Option.some.inj hhd) (by decide)
-  · rcases h with ⟨⟨i, _⟩, _, rfl⟩; rw [norm_oneTimePreKeyFile] at hhd; exact absurd (Option.some.inj hhd) (by decide)
-  · rcases h with ⟨⟨i, _⟩, _, rfl⟩; rw [norm_oneTimeKyberPreKeyFile] at hhd; exact absurd (Option.some.inj hhd) (by decide)
-  · rcases h with ⟨l, ⟨⟨i, _, _⟩, _, rfl⟩, hl⟩
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hl
-    rcases hl with rfl | rfl
-    · rw [norm_lastResortKyberPreKeyFile] at hhd; exact absurd (Option.some.inj hhd) (by decide)
-    · rw [norm_baseKeysFile] at hhd; exact absurd (Option.some.inj hhd) (by decide)
+private theorem filesOf_eq_none_of_not_samePath_coins {bs : HwBytes} {p : String}
+    (h : samePath p coinsFile = false) : filesOf [(coinsFile, bs)] p = none :=
+  filesOf_eq_none_of_forall_ne (regularFileList_coins bs).1 fun _ hf heq =>
+    absurd (beq_iff_eq.mpr (List.mem_singleton.mp hf ▸ heq)) (by simpa [samePath] using h)
 
-theorem filesOf_eq_none_of_not_samePath_coins {bs : HwBytes} {p : String}
-    (h : samePath p coinsFile = false) :
-    filesOf [(coinsFile, bs)] p = none := by
-  apply filesOf_eq_none_of_forall_ne (regularFileList_coins bs).1
-  intro f hf heq; rw [List.mem_singleton.mp hf] at heq
-  exact absurd (beq_iff_eq.mpr heq) (by simpa [samePath] using h)
-
-theorem filesOf_bundle_none_of_head_ne {files : List (String × HwBytes)}
+private theorem filesOf_bundle_none_of_head_ne {files : List (String × HwBytes)}
     (hreg : RegularFileList files)
     (hhead : ∀ f ∈ files, (Arm64.normalizePath f.1).head? = some bundleDir)
     {p : String} (hp : (Arm64.normalizePath p).head? ≠ some bundleDir) :
     filesOf files p = none :=
   filesOf_eq_none_of_forall_ne hreg fun f hf heq => hp (heq ▸ hhead f hf)
 
-theorem filesOf_eq_none_of_same_paths {l₁ l₂ : List (String × HwBytes)}
-    (hreg₁ : RegularFileList l₁) (hreg₂ : RegularFileList l₂)
-    (hpaths : ∀ f ∈ l₁, ∃ g ∈ l₂, Arm64.normalizePath f.1 = Arm64.normalizePath g.1)
-    {p : String} (hnone : filesOf l₂ p = none) :
-    filesOf l₁ p = none := by
-  by_cases hstd : Arm64.normalizePath p ∈ stdioPaths.map Arm64.normalizePath
-  · simp [filesOf, CryptoVerification.SignalSession.fsView, hstd]
-  · apply filesOf_eq_none_of_forall_ne hreg₁
-    intro f hf heq; obtain ⟨g, hg, hfg⟩ := hpaths f hf
-    have hmem_fold : ∀ (init : Option HwBytes) (l : List (String × HwBytes)),
-        (∃ x ∈ l, Arm64.normalizePath p = Arm64.normalizePath x.1) →
-        (l.foldl (fun acc x =>
-          if Arm64.normalizePath p == Arm64.normalizePath x.1 then some x.2 else acc) init).isSome = true := by
-      intro init l; induction l generalizing init with
-      | nil => rintro ⟨_, h, _⟩; cases h
-      | cons hd tl ih =>
-        rintro ⟨x, hx, hxp⟩; simp only [List.foldl_cons]
-        rcases List.mem_cons.mp hx with rfl | hxt
-        · simp only [beq_iff_eq.mpr hxp, ↓reduceIte]
-          have hsome : ∀ (l' : List (String × HwBytes)) (v : HwBytes),
-              (l'.foldl (fun acc x =>
-                if Arm64.normalizePath p == Arm64.normalizePath x.1 then some x.2 else acc) (some v)).isSome = true := by
-            intro l'; induction l' with
-            | nil => intro _; rfl
-            | cons a tl' ih2 => intro v; simp only [List.foldl_cons]; split_ifs <;> [exact ih2 a.2; exact ih2 v]
-          exact hsome tl x.2
-        · exact ih _ ⟨x, hxt, hxp⟩
-    have hsome := hmem_fold none l₂ ⟨g, hg, heq.trans hfg⟩
-    rw [← filesOf_eq_optFold hreg₂ p, hnone] at hsome; cases hsome
+private theorem head_of_isPublicPath {p : String} (hpub : isPublicPath p = true) :
+    (Arm64.normalizePath p).head? = some "public" := by
+  unfold isPublicPath at hpub; split at hpub
+  · rename_i heq; rw [heq]; rfl
+  · cases hpub
 
-theorem scrubDir_public_eq_of_outcome
+private theorem scrubDir_public_eq_of_outcome
     {d files : DirectorySnapshot} {c : CliCallKg} {i : Inputs}
     (hin : InputsForKg c d i) (hreg_cbun : RegularFileList c.bundle)
     (hhead_cbun : ∀ f ∈ c.bundle, (Arm64.normalizePath f.1).head? = some bundleDir)
     (hpub_out : ∀ path, isPublicPath path = true → files path = filesOf i.files path) :
     ∀ path, isPublicPath path = true → scrubDir files path = d path := by
   intro path hpub
-  have hhd : (Arm64.normalizePath path).head? = some "public" := by
-    unfold isPublicPath at hpub; split at hpub
-    · rename_i heq; rw [heq]; rfl
-    · cases hpub
-  have hsc : samePath path coinsFile = false := by
-    unfold samePath; rw [show Arm64.normalizePath coinsFile = ["coins"] by decide]
-    cases h : Arm64.normalizePath path with
-    | nil => rw [h] at hhd; cases hhd
-    | cons x xs => rw [h] at hhd; injection hhd with hx; subst hx; rfl
+  have hhd := head_of_isPublicPath hpub
+  have hsc : samePath path coinsFile = false := beq_false_of_ne fun heq => by
+    have := congrArg List.head? (heq.trans (by decide : Arm64.normalizePath coinsFile = ["coins"]))
+    rw [hhd] at this; exact absurd (Option.some.inj this) (by decide)
   have hsb : ((Arm64.normalizePath path).head? == some bundleDir) = false := by rw [hhd]; rfl
-  have hstd : path ∉ stdioPaths := by
-    intro hm
-    have h1 : ∀ q ∈ stdioPaths.map Arm64.normalizePath, q.head? ≠ some "public" := by decide
-    exact h1 _ (List.mem_map_of_mem hm) hhd
+  have hstd : path ∉ stdioPaths := fun hm =>
+    (by decide : ∀ q ∈ stdioPaths.map Arm64.normalizePath, q.head? ≠ some "public")
+      _ (List.mem_map_of_mem hm) hhd
   unfold scrubDir; simp only [hsc, hsb, Bool.or_false, Bool.false_eq_true, ↓reduceIte]
   rw [hpub_out path hpub, hin.2.2.2.1 path hstd]
   unfold DY.Libsignal.Composed.Refinement.Keygen.CliCallKg.extra
@@ -1227,6 +899,52 @@ theorem scrubDir_public_eq_of_outcome
       filesOf_eq_none_of_not_samePath_coins hsc,
       filesOf_bundle_none_of_head_ne hreg_cbun hhead_cbun (by rw [hhd]; decide),
       Option.none_or, Option.none_or]
+
+private theorem filesOf_pqInputsFor_clean
+    (W : PEParams) (aA aB : Address) {st : PqParty} (cmd : Cmd)
+    {refExtra : List (String × HwBytes)} {coins stdin : HwBytes}
+    (hreg_ed : RegularFileList (encodeDirFor W aA aB st))
+    (hreg_refExtra : RegularFileList refExtra)
+    (hhead_refExtra : ∀ f ∈ refExtra, (Arm64.normalizePath f.1).head? = some bundleDir)
+    {p : String} (hsc : samePath p coinsFile = false)
+    (hsb : (Arm64.normalizePath p).head? ≠ some bundleDir) :
+    filesOf (pqInputsFor W aA aB st cmd refExtra coins stdin).files p =
+      filesOf (encodeDirFor W aA aB st) p := by
+  change filesOf (encodeDirFor W aA aB st ++ refExtra ++ [(coinsFile, coins)]) p = _
+  rw [filesOf_append_of_regular (hreg_ed.append hreg_refExtra) (regularFileList_coins coins).1 p,
+      filesOf_append_of_regular hreg_ed hreg_refExtra p,
+      filesOf_eq_none_of_not_samePath_coins hsc,
+      filesOf_bundle_none_of_head_ne hreg_refExtra hhead_refExtra hsb,
+      Option.none_or, Option.none_or]
+
+private theorem dirReadEquiv_scrubDir_encodeDirFor
+    (W : PEParams) (aA aB : Address) {st' : PqParty}
+    {refOut files : DirectorySnapshot}
+    (hpeer' : ValidCliAddress (addrOfParty aA aB st'.party.other))
+    (hdeq_out : DirReadEquiv refOut files)
+    (hclean : ∀ p, samePath p coinsFile = false →
+      (Arm64.normalizePath p).head? ≠ some bundleDir →
+      refOut p = filesOf (encodeDirFor W aA aB st') p) :
+    DirReadEquiv (scrubDir files) (filesOf (encodeDirFor W aA aB st')) := by
+  constructor
+  · intro p hnpub hnbk; unfold scrubDir
+    by_cases hsc : samePath p coinsFile = true
+    · simp only [hsc, Bool.true_or, ↓reduceIte]
+      exact (filesOf_encodeDirFor_none_of_scrubbed W aA aB st' hpeer' (.inl hsc)).symm
+    · have hscF := Bool.eq_false_iff.mpr hsc
+      by_cases hsb : ((Arm64.normalizePath p).head? == some bundleDir) = true
+      · simp only [hscF, hsb, Bool.false_or, ↓reduceIte]
+        exact (filesOf_encodeDirFor_none_of_scrubbed W aA aB st' hpeer' (.inr (beq_iff_eq.mp hsb))).symm
+      · have hsbF := Bool.eq_false_iff.mpr hsb
+        simp only [hscF, hsbF, Bool.or_self, Bool.false_eq_true, ↓reduceIte]
+        rw [← hdeq_out.1 p hnpub hnbk, hclean p hscF (beq_eq_false_iff_ne.mp hsbF)]
+  · intro id
+    have hscF : samePath (baseKeysFile id) coinsFile = false := by
+      unfold samePath; rw [norm_baseKeysFile, show Arm64.normalizePath coinsFile = ["coins"] by decide]; rfl
+    have hsbF : ((Arm64.normalizePath (baseKeysFile id)).head? == some bundleDir) = false := by
+      rw [norm_baseKeysFile]; rfl
+    unfold scrubDir; simp only [hscF, hsbF, Bool.or_self, Bool.false_eq_true, ↓reduceIte]
+    rw [← hdeq_out.2 id, hclean _ hscF (beq_eq_false_iff_ne.mp hsbF)]
 
 theorem scrubDir_after_reject
     (W : PEParams) (aA aB : Address) {st : PqParty}
@@ -1250,53 +968,75 @@ theorem scrubDir_after_reject
     code = c₁ ∧ DirReadEquiv (scrubDir files) d ∧
     ∀ path, isPublicPath path = true → scrubDir files path = d path := by
   obtain ⟨hcode, _, hdeq_out, hpub_out⟩ := hodeq
-  have hreg_ed := (regularFileList_encodeDirFor W aA aB st hpeer).1
-  have hreg_c := (regularFileList_coins coins).1
-  have hdeq_scrub_ed : DirReadEquiv (scrubDir files) (filesOf (encodeDirFor W aA aB st)) := by
-    constructor
-    · intro p hnpub hnbk; unfold scrubDir
-      by_cases hsc : samePath p coinsFile = true
-      · simp only [hsc, Bool.true_or, ↓reduceIte]; exact (filesOf_encodeDirFor_coins_none W aA aB st hpeer hsc).symm
-      · have hscF := Bool.eq_false_iff.mpr hsc
-        by_cases hsb : ((Arm64.normalizePath p).head? == some bundleDir) = true
-        · simp only [hscF, hsb, Bool.false_or, ↓reduceIte]
-          exact (filesOf_encodeDirFor_bundle_none W aA aB st hpeer (beq_iff_eq.mp hsb)).symm
-        · have hsbF := Bool.eq_false_iff.mpr hsb
-          simp only [hscF, hsbF, Bool.or_self, Bool.false_eq_true, ↓reduceIte]
-          rw [← hdeq_out.1 p hnpub hnbk]
-          change filesOf (encodeDirFor W aA aB st ++ refExtra ++ [(coinsFile, coins)]) p = _
-          rw [filesOf_append_of_regular (hreg_ed.append hreg_refExtra) hreg_c p,
-              filesOf_append_of_regular hreg_ed hreg_refExtra p,
-              filesOf_eq_none_of_not_samePath_coins hscF,
-              filesOf_bundle_none_of_head_ne hreg_refExtra hhead_refExtra (beq_eq_false_iff_ne.mp hsbF),
-              Option.none_or, Option.none_or]
-    · intro id
-      have hscF := samePath_baseKeysFile_coinsFile id
-      have hsbF := head_baseKeysFile_ne_bundleDir id
-      unfold scrubDir; simp only [hscF, hsbF, Bool.or_self, Bool.false_eq_true, ↓reduceIte]
-      rw [← hdeq_out.2 id]
-      change (filesOf (encodeDirFor W aA aB st ++ refExtra ++ [(coinsFile, coins)]) _).getD [] = _
-      rw [filesOf_append_of_regular (hreg_ed.append hreg_refExtra) hreg_c,
-          filesOf_append_of_regular hreg_ed hreg_refExtra,
-          filesOf_eq_none_of_not_samePath_coins hscF,
-          filesOf_bundle_none_of_head_ne hreg_refExtra hhead_refExtra (beq_eq_false_iff_ne.mp hsbF),
-          Option.none_or, Option.none_or]
+  have hdeq_scrub := dirReadEquiv_scrubDir_encodeDirFor W aA aB hpeer hdeq_out fun _ hsc hsb =>
+    filesOf_pqInputsFor_clean W aA aB cmd (regularFileList_encodeDirFor W aA aB st hpeer).1
+      hreg_refExtra hhead_refExtra hsc hsb
   exact ⟨hcode.symm,
-    dirReadEquiv_trans
-      (dirReadEquiv_trans hdeq_scrub_ed (dirReadEquiv_encodeDirFor_encodeDirForAddrs W aA aB st hpeer hklr))
-      (dirReadEquiv_symm hdeq_d),
+    dirReadEquiv_trans (dirReadEquiv_trans hdeq_scrub
+      (dirReadEquiv_encodeDirFor_encodeDirForAddrs W aA aB st hpeer hklr)) (dirReadEquiv_symm hdeq_d),
     scrubDir_public_eq_of_outcome hin hreg_cbun hhead_cbun fun p hp => (hpub_out p hp).2⟩
 
-theorem scrubDir_after_ok
-    (W : PEParams) (aA aB : Address) {st st' : PqParty}
+theorem scrubDir_after_reject_noExtra
+    (W : PEParams) (aA aB : Address) {st : PqParty}
     {d files : DirectorySnapshot} {c : CliCallKg} {i : Inputs} {cmd : Cmd}
-    {refExtra : List (String × HwBytes)} {coins stdin expOut : HwBytes} {code : Nat} {out : HwBytes}
-    {k' : PqKyberKey} {seen' : List (BitVec 32 × List.Vector (BitVec 8) 32)}
+    {coins stdin : HwBytes} {c₁ code : Nat} {out : HwBytes}
+    {k : PqKyberKey} {seen : List (BitVec 32 × List.Vector (BitVec 8) 32)}
     (hpeer : ValidCliAddress (addrOfParty aA aB st.party.other))
-    (hparty_eq : st'.party = st.party) (hklr' : st'.kyberLastResort = [(1#32, k', seen')])
+    (hklr : st.kyberLastResort = [(1#32, k, seen)])
+    (hdeq_d : DirReadEquiv d
+      (filesOf (encodeDirForAddrs W (addrOfParty aA aB st.party)
+        (addrOfParty aA aB st.party.other) st)))
+    (hin : InputsForKg c d i) (hbun : c.bundle = [])
+    (hodeq : OutcomeDirReadEquiv
+      (filesOf (pqInputsFor W aA aB st cmd [] coins stdin).files)
+      (filesOf i.files)
+      (.exited c₁ [] (filesOf (pqInputsFor W aA aB st cmd [] coins stdin).files))
+      (.exited code out files)) :
+    code = c₁ ∧ DirReadEquiv (scrubDir files) d ∧
+    ∀ path, isPublicPath path = true → scrubDir files path = d path :=
+  scrubDir_after_reject W aA aB hpeer hklr hdeq_d hin (fun _ h => by cases h) (fun _ h => by cases h)
+    (hbun ▸ fun _ h => by cases h) (hbun ▸ fun _ h => by cases h) hodeq
+
+private theorem filesOf_pqInputsFor_append_clean
+    (W : PEParams) (aA aB : Address) {st st' : PqParty} (cmd : Cmd)
+    {refExtra : List (String × HwBytes)} {coins stdin : HwBytes}
+    (hreg_ed : RegularFileList (encodeDirFor W aA aB st))
+    (hreg_ed' : RegularFileList (encodeDirFor W aA aB st'))
     (hsame_paths : ∀ f ∈ encodeDirFor W aA aB st,
       ∃ f' ∈ encodeDirFor W aA aB st', Arm64.normalizePath f.1 = Arm64.normalizePath f'.1)
-    (hin : InputsForKg c d i) (hreg_refExtra : RegularFileList refExtra)
+    (hreg_refExtra : RegularFileList refExtra)
+    (hhead_refExtra : ∀ f ∈ refExtra, (Arm64.normalizePath f.1).head? = some bundleDir)
+    {p : String} (hsc : samePath p coinsFile = false)
+    (hsb : (Arm64.normalizePath p).head? ≠ some bundleDir) :
+    filesOf ((pqInputsFor W aA aB st cmd refExtra coins stdin).files ++ encodeDirFor W aA aB st') p =
+      filesOf (encodeDirFor W aA aB st') p := by
+  change filesOf ((encodeDirFor W aA aB st ++ refExtra ++ [(coinsFile, coins)]) ++ encodeDirFor W aA aB st') p = _
+  rw [filesOf_append_of_regular ((hreg_ed.append hreg_refExtra).append (regularFileList_coins coins).1) hreg_ed' p]
+  change (filesOf (encodeDirFor W aA aB st') p).or
+    (filesOf (pqInputsFor W aA aB st cmd refExtra coins stdin).files p) = _
+  rw [filesOf_pqInputsFor_clean W aA aB cmd hreg_ed hreg_refExtra hhead_refExtra hsc hsb]
+  cases h' : filesOf (encodeDirFor W aA aB st') p with
+  | some _ => rfl
+  | none =>
+    refine filesOf_eq_none_of_forall_ne hreg_ed fun f hf heq => ?_
+    obtain ⟨g, hg, hfg⟩ := hsame_paths f hf
+    have hsome := pFold_isSome_of_mem hg (heq.trans hfg)
+    unfold pFold at hsome; rw [← filesOf_eq_optFold hreg_ed' p, h'] at hsome; cases hsome
+
+section ScrubAfterOk
+variable (W : PEParams) (aA aB : Address) {st st' : PqParty}
+  {d files : DirectorySnapshot} {c : CliCallKg} {i : Inputs}
+  {expOut : HwBytes} {code : Nat} {out : HwBytes}
+  {k' : PqKyberKey} {seen' : List (BitVec 32 × List.Vector (BitVec 8) 32)}
+  (hpeer : ValidCliAddress (addrOfParty aA aB st.party.other))
+  (hparty_eq : st'.party = st.party) (hklr' : st'.kyberLastResort = [(1#32, k', seen')])
+  (hsame_paths : ∀ f ∈ encodeDirFor W aA aB st,
+    ∃ f' ∈ encodeDirFor W aA aB st', Arm64.normalizePath f.1 = Arm64.normalizePath f'.1)
+  (hin : InputsForKg c d i)
+include hpeer hparty_eq hklr' hsame_paths hin
+
+theorem scrubDir_after_ok {cmd : Cmd} {refExtra : List (String × HwBytes)} {coins stdin : HwBytes}
+    (hreg_refExtra : RegularFileList refExtra)
     (hhead_refExtra : ∀ f ∈ refExtra, (Arm64.normalizePath f.1).head? = some bundleDir)
     (hreg_cbun : RegularFileList c.bundle)
     (hhead_cbun : ∀ f ∈ c.bundle, (Arm64.normalizePath f.1).head? = some bundleDir)
@@ -1311,55 +1051,30 @@ theorem scrubDir_after_ok
         (addrOfParty aA aB st'.party.other) st')) ∧
     ∀ path, isPublicPath path = true → scrubDir files path = d path := by
   obtain ⟨hcode, hout, hdeq_out, hpub_out⟩ := hodeq
-  have hpeer' : ValidCliAddress (addrOfParty aA aB st'.party.other) := by rw [hparty_eq]; exact hpeer
-  have hreg_ed := (regularFileList_encodeDirFor W aA aB st hpeer).1
-  have hreg_ed' := (regularFileList_encodeDirFor W aA aB st' hpeer').1
-  have hreg_c := (regularFileList_coins coins).1
-  have hmerge : ∀ p, samePath p coinsFile = false →
-      (Arm64.normalizePath p).head? ≠ some bundleDir →
-      filesOf ((pqInputsFor W aA aB st cmd refExtra coins stdin).files ++ encodeDirFor W aA aB st') p =
-      filesOf (encodeDirFor W aA aB st') p := fun p hsc hsb => by
-    change filesOf ((encodeDirFor W aA aB st ++ refExtra ++ [(coinsFile, coins)]) ++ encodeDirFor W aA aB st') p = _
-    rw [filesOf_append_of_regular ((hreg_ed.append hreg_refExtra).append hreg_c) hreg_ed' p,
-        filesOf_append_of_regular (hreg_ed.append hreg_refExtra) hreg_c p,
-        filesOf_append_of_regular hreg_ed hreg_refExtra p,
-        filesOf_eq_none_of_not_samePath_coins hsc,
-        filesOf_bundle_none_of_head_ne hreg_refExtra hhead_refExtra hsb,
-        Option.none_or, Option.none_or]
-    cases h' : filesOf (encodeDirFor W aA aB st') p with
-    | some v => rfl
-    | none => exact filesOf_eq_none_of_same_paths hreg_ed hreg_ed' hsame_paths h'
-  have hdeq_scrub_ed' : DirReadEquiv (scrubDir files) (filesOf (encodeDirFor W aA aB st')) := by
-    constructor
-    · intro p hnpub hnbk; unfold scrubDir
-      by_cases hsc : samePath p coinsFile = true
-      · simp only [hsc, Bool.true_or, ↓reduceIte]; exact (filesOf_encodeDirFor_coins_none W aA aB st' hpeer' hsc).symm
-      · have hscF := Bool.eq_false_iff.mpr hsc
-        by_cases hsb : ((Arm64.normalizePath p).head? == some bundleDir) = true
-        · simp only [hscF, hsb, Bool.false_or, ↓reduceIte]
-          exact (filesOf_encodeDirFor_bundle_none W aA aB st' hpeer' (beq_iff_eq.mp hsb)).symm
-        · have hsbF := Bool.eq_false_iff.mpr hsb
-          simp only [hscF, hsbF, Bool.or_self, Bool.false_eq_true, ↓reduceIte]
-          rw [← hdeq_out.1 p hnpub hnbk, hmerge p hscF (beq_eq_false_iff_ne.mp hsbF)]
-    · intro id
-      have hscF := samePath_baseKeysFile_coinsFile id
-      have hsbF := head_baseKeysFile_ne_bundleDir id
-      unfold scrubDir; simp only [hscF, hsbF, Bool.or_self, Bool.false_eq_true, ↓reduceIte]
-      rw [← hdeq_out.2 id, hmerge _ hscF (beq_eq_false_iff_ne.mp hsbF)]
+  have hpeer' : ValidCliAddress (addrOfParty aA aB st'.party.other) := hparty_eq.symm ▸ hpeer
+  have hdeq_scrub := dirReadEquiv_scrubDir_encodeDirFor W aA aB hpeer' hdeq_out fun _ hsc hsb =>
+    filesOf_pqInputsFor_append_clean W aA aB cmd (regularFileList_encodeDirFor W aA aB st hpeer).1
+      (regularFileList_encodeDirFor W aA aB st' hpeer').1 hsame_paths hreg_refExtra hhead_refExtra hsc hsb
   exact ⟨hcode.symm, hout.symm,
-    dirReadEquiv_trans hdeq_scrub_ed' (dirReadEquiv_encodeDirFor_encodeDirForAddrs W aA aB st' hpeer' hklr'),
+    dirReadEquiv_trans hdeq_scrub (dirReadEquiv_encodeDirFor_encodeDirForAddrs W aA aB st' hpeer' hklr'),
     scrubDir_public_eq_of_outcome hin hreg_cbun hhead_cbun fun p hp => (hpub_out p hp).2⟩
 
-theorem scrubDir_after_nomatch_ok
-    (W : PEParams) (aA aB : Address) {st st' : PqParty}
-    {d files : DirectorySnapshot} {c : CliCallKg} {i : Inputs}
-    {body expOut : HwBytes} {rc : BitVec 256} {code : Nat} {out : HwBytes}
-    {k' : PqKyberKey} {seen' : List (BitVec 32 × List.Vector (BitVec 8) 32)} {o₁ : Outcome}
-    (hpeer : ValidCliAddress (addrOfParty aA aB st.party.other))
-    (hparty_eq : st'.party = st.party) (hklr' : st'.kyberLastResort = [(1#32, k', seen')])
-    (hsame_paths : ∀ f ∈ encodeDirFor W aA aB st,
-      ∃ f' ∈ encodeDirFor W aA aB st', Arm64.normalizePath f.1 = Arm64.normalizePath f'.1)
-    (hin : InputsForKg c d i) (hbun : c.bundle = [])
+theorem scrubDir_after_ok_noExtra {cmd : Cmd} {coins stdin : HwBytes} (hbun : c.bundle = [])
+    (hodeq : OutcomeDirReadEquiv
+      (filesOf (pqInputsFor W aA aB st cmd [] coins stdin).files)
+      (filesOf i.files)
+      (.exited 0 expOut (filesOf ((pqInputsFor W aA aB st cmd [] coins stdin).files ++ encodeDirFor W aA aB st')))
+      (.exited code out files)) :
+    code = 0 ∧ out = expOut ∧
+    DirReadEquiv (scrubDir files)
+      (filesOf (encodeDirForAddrs W (addrOfParty aA aB st'.party)
+        (addrOfParty aA aB st'.party.other) st')) ∧
+    ∀ path, isPublicPath path = true → scrubDir files path = d path :=
+  scrubDir_after_ok W aA aB hpeer hparty_eq hklr' hsame_paths hin (fun _ h => by cases h)
+    (fun _ h => by cases h) (hbun ▸ fun _ h => by cases h) (hbun ▸ fun _ h => by cases h) hodeq
+
+theorem scrubDir_after_nomatch_ok {body : HwBytes} {rc : BitVec 256} {o₁ : Outcome}
+    (hbun : c.bundle = [])
     (hagree : Outcome.AgreeExcept (sessionFile (addrOfParty aA aB st.party.other)) o₁
       (.exited 0 expOut (filesOf ((pqRecvInputsFor W aA aB st (wirePrekey :: body) rc).files ++ encodeDirFor W aA aB st'))))
     (hodeq : OutcomeDirReadEquiv
@@ -1374,71 +1089,59 @@ theorem scrubDir_after_nomatch_ok
   cases o₁ with
   | aborted => cases hagree
   | exited c₁ out₁ fs₁ =>
-    obtain ⟨hc₁, hout₁, hfs₁⟩ := hagree; subst hc₁; subst hout₁
+    obtain ⟨rfl, rfl, hfs₁⟩ := hagree
     obtain ⟨hcode, hout, hdeq_out, hpub_out⟩ := hodeq
-    have hpeer' : ValidCliAddress (addrOfParty aA aB st'.party.other) := by rw [hparty_eq]; exact hpeer
-    have hreg_ed := (regularFileList_encodeDirFor W aA aB st hpeer).1
-    have hreg_ed' := (regularFileList_encodeDirFor W aA aB st' hpeer').1
-    have hreg_c := (regularFileList_coins (CryptoGames.HMAC.keyToBytes32 rc)).1
+    have hpeer' : ValidCliAddress (addrOfParty aA aB st'.party.other) := hparty_eq.symm ▸ hpeer
     let sp := sessionFile (addrOfParty aA aB st.party.other)
     let d₀ : DirectorySnapshot := fun p =>
       if samePath p sp then filesOf (encodeDirFor W aA aB st') p else scrubDir files p
-    have hmerge : ∀ p, samePath p coinsFile = false →
-        (Arm64.normalizePath p).head? ≠ some bundleDir →
-        filesOf ((pqRecvInputsFor W aA aB st (wirePrekey :: body) rc).files ++ encodeDirFor W aA aB st') p =
-        filesOf (encodeDirFor W aA aB st') p := fun p hsc _ => by
-      change filesOf ((encodeDirFor W aA aB st ++ [] ++ [(coinsFile, CryptoGames.HMAC.keyToBytes32 rc)]) ++ encodeDirFor W aA aB st') p = _
-      simp only [List.append_nil]
-      rw [filesOf_append_of_regular (hreg_ed.append hreg_c) hreg_ed' p,
-          filesOf_append_of_regular hreg_ed hreg_c p, filesOf_eq_none_of_not_samePath_coins hsc, Option.none_or]
-      cases h' : filesOf (encodeDirFor W aA aB st') p with
-      | some _ => rfl
-      | none => exact filesOf_eq_none_of_same_paths hreg_ed hreg_ed' hsame_paths h'
+    have hsp_np := normalizePath_sessionFile_of_valid hpeer
+    have hfs_eq : ∀ p, samePath p sp = false →
+        fs₁ p = filesOf ((pqRecvInputsFor W aA aB st (wirePrekey :: body) rc).files ++ encodeDirFor W aA aB st') p :=
+      fun p hsp => hfs₁ p (beq_eq_false_iff_ne.mp hsp)
+    have hclean := fun p hsc hsb => filesOf_pqInputsFor_append_clean W aA aB
+      (.recv (addrOfParty aA aB st.party.other))
+      (stdin := wirePrekey :: body) (coins := CryptoGames.HMAC.keyToBytes32 rc)
+      (regularFileList_encodeDirFor W aA aB st hpeer).1
+      (regularFileList_encodeDirFor W aA aB st' hpeer').1 hsame_paths
+      (fun _ h => (List.not_mem_nil h).elim) (fun _ h => (List.not_mem_nil h).elim) (p := p) hsc hsb
     have hdeq_d₀ : DirReadEquiv d₀ (filesOf (encodeDirFor W aA aB st')) := by
-      constructor
-      · intro p hnpub hnbk; dsimp only [d₀]
+      let ref' : DirectorySnapshot := fun p =>
+        if samePath p sp then filesOf (encodeDirFor W aA aB st') p else fs₁ p
+      have hdeq_ref : DirReadEquiv ref' (fun p => if samePath p sp then filesOf (encodeDirFor W aA aB st') p else files p) :=
+        ⟨fun p hnpub hnbk => by dsimp only [ref']; split_ifs <;> first | rfl | exact hdeq_out.1 p hnpub hnbk,
+         fun id => by
+           have hne : Arm64.normalizePath (baseKeysFile id) ≠ Arm64.normalizePath sp := by rw [norm_baseKeysFile, hsp_np]; simp
+           simp only [ref', samePath, beq_false_of_ne hne, Bool.false_eq_true, ↓reduceIte]; exact hdeq_out.2 id⟩
+      have hd₀_scrub : d₀ = scrubDir (fun p => if samePath p sp then filesOf (encodeDirFor W aA aB st') p else files p) := by
+        funext p; dsimp only [d₀]; unfold scrubDir
         by_cases hsp : samePath p sp = true
+        · simp only [hsp, ↓reduceIte]
+          have hscF : samePath p coinsFile = false := beq_false_of_ne fun heq => by
+            have := (beq_iff_eq.mp hsp).symm.trans (heq.trans (by decide : Arm64.normalizePath coinsFile = ["coins"]))
+            rw [hsp_np] at this; exact absurd (List.cons.inj this).1 (by decide)
+          have hsbF : ((Arm64.normalizePath p).head? == some bundleDir) = false := by
+            rw [beq_iff_eq.mp hsp, hsp_np]; rfl
+          simp [hscF, hsbF]
         · simp [hsp]
-        · have hspF := Bool.eq_false_iff.mpr hsp
-          simp only [hspF, Bool.false_eq_true, ↓reduceIte]
-          have hne_sp : Arm64.normalizePath p ≠ Arm64.normalizePath sp := beq_eq_false_iff_ne.mp hspF
-          unfold scrubDir
-          by_cases hsc : samePath p coinsFile = true
-          · simp only [hsc, Bool.true_or, ↓reduceIte]; exact (filesOf_encodeDirFor_coins_none W aA aB st' hpeer' hsc).symm
-          · have hscF := Bool.eq_false_iff.mpr hsc
-            by_cases hsb : ((Arm64.normalizePath p).head? == some bundleDir) = true
-            · simp only [hscF, hsb, Bool.false_or, ↓reduceIte]
-              exact (filesOf_encodeDirFor_bundle_none W aA aB st' hpeer' (beq_iff_eq.mp hsb)).symm
-            · have hsbF := Bool.eq_false_iff.mpr hsb
-              simp only [hscF, hsbF, Bool.or_self, Bool.false_eq_true, ↓reduceIte]
-              rw [← hdeq_out.1 p hnpub hnbk, hfs₁ p hne_sp, hmerge p hscF (beq_eq_false_iff_ne.mp hsbF)]
-      · intro id
-        have hsp_np := normalizePath_sessionFile_of_valid hpeer
-        have hne_sp : Arm64.normalizePath (baseKeysFile id) ≠ Arm64.normalizePath sp := by
-          rw [norm_baseKeysFile, hsp_np]; simp
-        have hspF : samePath (baseKeysFile id) sp = false := beq_false_of_ne hne_sp
-        have hscF := samePath_baseKeysFile_coinsFile id
-        have hsbF := head_baseKeysFile_ne_bundleDir id
-        dsimp only [d₀]
-        simp only [hspF, Bool.false_eq_true, ↓reduceIte, scrubDir, hscF, hsbF, Bool.or_self]
-        rw [← hdeq_out.2 id, hfs₁ _ hne_sp, hmerge _ hscF (beq_eq_false_iff_ne.mp hsbF)]
-    have hpub_d₀ : ∀ path, isPublicPath path = true → d₀ path = d path := by
-      intro path hpub
-      have hhd : (Arm64.normalizePath path).head? = some "public" := by
-        unfold isPublicPath at hpub; split at hpub
-        · rename_i heq; rw [heq]; rfl
-        · cases hpub
-      have hsp_np := normalizePath_sessionFile_of_valid hpeer
-      have hspF : samePath path sp = false :=
-        beq_false_of_ne fun heq => by
-          have := congrArg List.head? heq; rw [hhd, hsp_np] at this; exact absurd (Option.some.inj this) (by decide)
-      dsimp only [d₀]; simp only [hspF, Bool.false_eq_true, ↓reduceIte]
-      exact scrubDir_public_eq_of_outcome hin (by rw [hbun]; exact fun _ h => by cases h)
-        (by rw [hbun]; exact fun _ h => by cases h) (fun p hp => (hpub_out p hp).2) path hpub
-    exact ⟨hcode.symm, hout.symm, d₀,
+      rw [hd₀_scrub]
+      refine dirReadEquiv_scrubDir_encodeDirFor W aA aB hpeer' hdeq_ref fun p hsc hsb => ?_
+      dsimp only [ref']; by_cases hsp : samePath p sp = true
+      · simp [hsp]
+      · have hspF := Bool.eq_false_iff.mpr hsp; simp only [hspF, Bool.false_eq_true, ↓reduceIte]
+        rw [hfs_eq p hspF]; exact hclean p hsc hsb
+    refine ⟨hcode.symm, hout.symm, d₀,
       fun q hq => by dsimp only [d₀, sp]; simp only [hq, Bool.false_eq_true, ↓reduceIte],
       dirReadEquiv_trans hdeq_d₀ (dirReadEquiv_encodeDirFor_encodeDirForAddrs W aA aB st' hpeer' hklr'),
-      hpub_d₀⟩
+      fun path hpub => ?_⟩
+    have hspF : samePath path sp = false := beq_false_of_ne fun heq => by
+      have := congrArg List.head? heq; rw [head_of_isPublicPath hpub, hsp_np] at this
+      exact absurd (Option.some.inj this) (by decide)
+    dsimp only [d₀]; simp only [hspF, Bool.false_eq_true, ↓reduceIte]
+    exact scrubDir_public_eq_of_outcome hin (by rw [hbun]; exact fun _ h => (List.not_mem_nil h).elim)
+      (by rw [hbun]; exact fun _ h => (List.not_mem_nil h).elim) (fun p hp => (hpub_out p hp).2) path hpub
+
+end ScrubAfterOk
 
 theorem same_paths_of_session_update (W : PEParams) (aA aB : Address) (st st' : PqParty)
     (hp : st'.party = st.party) (hpid : st'.peerId = st.peerId)
@@ -1449,45 +1152,37 @@ theorem same_paths_of_session_update (W : PEParams) (aA aB : Address) (st st' : 
     (hklr : st'.kyberLastResort.map Prod.fst = st.kyberLastResort.map Prod.fst) :
     ∀ f ∈ encodeDirFor W aA aB st,
       ∃ f' ∈ encodeDirFor W aA aB st', Arm64.normalizePath f.1 = Arm64.normalizePath f'.1 := by
+  have hfst : ∀ {α : Type} {l₁ l₂ : List (BitVec 32 × α)} {j : BitVec 32} {v : α},
+      l₂.map Prod.fst = l₁.map Prod.fst → (j, v) ∈ l₁ → ∃ v', (j, v') ∈ l₂ := fun heq hm => by
+    obtain ⟨⟨_, v'⟩, hm', hj⟩ := List.mem_map.mp (heq ▸ List.mem_map.mpr ⟨_, hm, rfl⟩)
+    dsimp only at hj; subst hj; exact ⟨v', hm'⟩
   intro f hf; unfold encodeDirFor at hf ⊢
   simp only [hp, hpid, List.mem_append, List.mem_cons, List.not_mem_nil, or_false,
     List.mem_map, List.mem_flatten, or_assoc] at hf ⊢
-  rcases hf with rfl | rfl | rfl | h | h | h | h | h | h
+  rcases hf with rfl | rfl | rfl | h | h | ⟨⟨j, k⟩, hm, rfl⟩ | ⟨⟨j, k⟩, hm, rfl⟩ |
+      ⟨⟨j, k⟩, hm, rfl⟩ | ⟨_, ⟨⟨j, k, s⟩, hm, rfl⟩, hl⟩
   · exact ⟨_, Or.inl rfl, rfl⟩
   · exact ⟨_, Or.inr (Or.inl rfl), rfl⟩
   · exact ⟨_, Or.inr (Or.inr (Or.inl rfl)), rfl⟩
-  · exact ⟨f, Or.inr (Or.inr (Or.inr (Or.inl h))), rfl⟩
-  · rcases hsess with hs0 | hs1
-    · rw [hs0] at h; cases h
-    · cases hs' : st'.session with
-      | none => rw [hs'] at hs1; cases hs1
-      | some xg' =>
-        cases hs0 : st.session with
-        | none => rw [hs0] at h; cases h
-        | some xg =>
-          rw [hs0] at h; simp only [List.mem_singleton] at h; subst h
-          exact ⟨_, Or.inr (Or.inr (Or.inr (Or.inr (Or.inl (List.mem_singleton.mpr rfl))))), rfl⟩
-  · rcases h with ⟨⟨j, k⟩, hmem, rfl⟩
-    obtain ⟨⟨j', k'⟩, hmem', hj'⟩ := List.mem_map.mp (hsig ▸ List.mem_map.mpr ⟨(j, k), hmem, rfl⟩)
-    dsimp only at hj'; subst hj'
-    exact ⟨_, Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨(j', k'), hmem', rfl⟩))))), rfl⟩
-  · rcases h with ⟨⟨j, k⟩, hmem, rfl⟩
-    obtain ⟨⟨j', k'⟩, hmem', hj'⟩ := List.mem_map.mp (hot ▸ List.mem_map.mpr ⟨(j, k), hmem, rfl⟩)
-    dsimp only at hj'; subst hj'
-    exact ⟨_, Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨(j', k'), hmem', rfl⟩)))))), rfl⟩
-  · rcases h with ⟨⟨j, k⟩, hmem, rfl⟩
-    obtain ⟨⟨j', k'⟩, hmem', hj'⟩ := List.mem_map.mp (hkot ▸ List.mem_map.mpr ⟨(j, k), hmem, rfl⟩)
-    dsimp only at hj'; subst hj'
-    exact ⟨_, Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨(j', k'), hmem', rfl⟩))))))), rfl⟩
-  · rcases h with ⟨l, ⟨⟨j, k, s⟩, hmem, rfl⟩, hl⟩
-    obtain ⟨⟨j', k', s'⟩, hmem', hj'⟩ := List.mem_map.mp (hklr ▸ List.mem_map.mpr ⟨(j, k, s), hmem, rfl⟩)
-    dsimp only at hj'; subst hj'
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hl
-    rcases hl with rfl | rfl
+  · exact ⟨f, by tauto, rfl⟩
+  · cases hs0 : st.session <;> simp [hs0] at h
+    rcases hsess with h0 | h1; · rw [hs0] at h0; cases h0
+    cases hs' : st'.session with
+    | none => simp [hs'] at h1
+    | some _ => exact ⟨_, by simp only [List.mem_singleton]; exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inl rfl)))), by rw [h]⟩
+  · obtain ⟨k', hm'⟩ := hfst hsig hm
+    exact ⟨_, Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨(j, k'), hm', rfl⟩))))), rfl⟩
+  · obtain ⟨k', hm'⟩ := hfst hot hm
+    exact ⟨_, Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨(j, k'), hm', rfl⟩)))))), rfl⟩
+  · obtain ⟨k', hm'⟩ := hfst hkot hm
+    exact ⟨_, Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨(j, k'), hm', rfl⟩))))))), rfl⟩
+  · obtain ⟨⟨k', s'⟩, hm'⟩ := hfst hklr hm
+    rcases List.mem_cons.mp hl with rfl | hl'
     · exact ⟨_, Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
-        ⟨_, ⟨(j', k', s'), hmem', rfl⟩, List.mem_cons_self ..⟩))))))), rfl⟩
-    · exact ⟨_, Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
-        ⟨_, ⟨(j', k', s'), hmem', rfl⟩, List.mem_cons_of_mem _ (List.mem_singleton.mpr rfl)⟩))))))), rfl⟩
+        ⟨_, ⟨(j, k', s'), hm', rfl⟩, List.mem_cons_self ..⟩))))))), rfl⟩
+    · rw [List.mem_singleton.mp hl']
+      exact ⟨_, Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
+        ⟨_, ⟨(j, k', s'), hm', rfl⟩, List.mem_cons_of_mem _ (List.mem_singleton.mpr rfl)⟩))))))), rfl⟩
 
 /-! ## 5. `PartyInvFor`, `PqBobInvFor`, & Pre-Key Promotion Helpers -/
 
@@ -1503,53 +1198,8 @@ theorem same_paths_of_session_update (W : PEParams) (aA aB : Address) (st st' : 
 theorem partyInvFor_records_eq {interp : ExternInterpretation} {P : PEParams}
     {ks : KeygenSetup} (hwf : KeygenSetupWF ks) {accepted : List HwBytes} {t : CliTurnKg}
     {p : Participant} {st : PqParty} (h : PartyInvFor interp P ks accepted p st (t.dirs p)) :
-    t.records ks p = st.session.map fun (x, g) => encodeRecordUnderExtras (fun _ => x) g := by
-  have hpeer := validCliAddress_of_peerOfPair hwf p
-  let myAddr := addrOfPair ks.alice ks.aliceAddr ks.bobAddr p
-  obtain ⟨hsig, hot, hkot, hklr⟩ := Symbolic.Proofs.Keygen.SlotEnv.partyInvFor_keys_nodup hwf h
-  have hnd := encodeDirForAddrs_norm_nodup P myAddr hpeer st hsig hot hkot hklr
-  have hreg := regularFileList_encodeDirForAddrs P myAddr hpeer st
-  have hsh : (Arm64.normalizePath (sessionPathOfPair ks.alice ks.aliceAddr ks.bobAddr p)).head? =
-      some "sessions" := by
-    unfold sessionPathOfPair; rw [normalizePath_sessionFile_of_valid hpeer]; rfl
-  have hdir_eq : t.dirs p (sessionPathOfPair ks.alice ks.aliceAddr ks.bobAddr p) =
-      filesOf (encodeDirForAddrs P myAddr (peerOfPair ks.alice ks.aliceAddr ks.bobAddr p) st)
-        (sessionPathOfPair ks.alice ks.aliceAddr ks.bobAddr p) :=
-    h.dir_read_equiv.1 _ (isPublicPath_false_of_head_ne hsh (by decide))
-      (not_isBaseKeysPath_of_head_ne hsh (by decide))
-  unfold CliTurnKg.records; rw [hdir_eq]
-  cases hsess : st.session with
-  | some xg =>
-    rcases xg with ⟨x, g⟩
-    have hmem_s : (sessionPathOfPair ks.alice ks.aliceAddr ks.bobAddr p,
-        encodeRecordUnderExtras (fun _ => x) g) ∈
-        encodeDirForAddrs P myAddr (peerOfPair ks.alice ks.aliceAddr ks.bobAddr p) st := by
-      unfold encodeDirForAddrs sessionPathOfPair; simp [hsess]
-    rw [filesOf_eq_some_of_mem_nodup hreg hnd hmem_s rfl]; simp [encodeRecordX_ne_nil x g]
-  | none =>
-    have hnone : filesOf (encodeDirForAddrs P myAddr (peerOfPair ks.alice ks.aliceAddr ks.bobAddr p) st)
-        (sessionPathOfPair ks.alice ks.aliceAddr ks.bobAddr p) = none := by
-      apply filesOf_eq_none_of_forall_ne hreg
-      intro f hf heq
-      have hne_sess : (Arm64.normalizePath f.1).head? ≠ some "sessions" := by
-        unfold encodeDirForAddrs at hf
-        simp only [hsess, List.mem_append, List.mem_cons, List.not_mem_nil, or_false, List.mem_map,
-          List.mem_flatten, or_assoc] at hf
-        rcases hf with rfl | rfl | rfl | hf | hf | hf | hf | hf
-        · dsimp only; decide
-        · dsimp only; decide
-        · dsimp only; decide
-        · cases hpid : st.peerId <;> simp [hpid] at hf
-          subst hf; rw [normalizePath_identityFile_of_valid hpeer]; simp
-        · obtain ⟨⟨i, _⟩, _, rfl⟩ := hf; rw [norm_signedPreKeyFile]; simp
-        · obtain ⟨⟨i, _⟩, _, rfl⟩ := hf; rw [norm_oneTimePreKeyFile]; simp
-        · obtain ⟨⟨i, _⟩, _, rfl⟩ := hf; rw [norm_oneTimeKyberPreKeyFile]; simp
-        · obtain ⟨l, ⟨⟨i, _, seen⟩, _, rfl⟩, hl⟩ := hf
-          cases List.mem_cons.mp hl with
-          | inl h => subst h; rw [norm_lastResortKyberPreKeyFile]; simp
-          | inr h => cases hse : seen.isEmpty <;> simp [hse] at h; subst h; rw [norm_baseKeysFile]; simp
-      exact hne_sess (by rw [← heq, hsh])
-    rw [hnone]; rfl
+    t.records ks p = st.session.map fun (x, g) => encodeRecordUnderExtras (fun _ => x) g :=
+  Symbolic.Proofs.Keygen.SlotEnv.records_of_partyInvFor hwf h
 
 theorem partyInvFor_update_session {interp : ExternInterpretation} {P : PEParams}
     {ks : KeygenSetup} {accepted : List HwBytes} {p : Participant}
@@ -1654,50 +1304,38 @@ theorem bobDir_of_step_same_keys
     have hnd' := encodeDirForAddrs_norm_nodup realPEParams myB hpeer st' hsig0 hot0 hkot0 hklr0
     have hregB := regularFileList_encodeDirForAddrs realPEParams myB hpeer stB
     have hreg' := regularFileList_encodeDirForAddrs realPEParams myB hpeer st'
+    have hslot_ne : ∀ (path : String) (dir : String) (bs : HwBytes),
+        (Arm64.normalizePath path).head? = some dir →
+        dir ≠ "public" → dir ≠ "last-resort-kyber-pre-keys" → bs ≠ [] →
+        (path, bs) ∈ encodeDirForAddrs realPEParams myB peerB stB →
+        (path, []) ∈ encodeDirForAddrs realPEParams myB peerB st' → False :=
+      fun path _ bs hhd hnp hnb hne hmemB hmem' => by
+        have hfo_eq := hdeq_stB_st'.1 path (isPublicPath_false_of_head_ne hhd hnp)
+          (not_isBaseKeysPath_of_head_ne hhd hnb)
+        rw [filesOf_eq_some_of_mem_nodup hregB hndB hmemB rfl,
+            filesOf_eq_some_of_mem_nodup hreg' hnd' hmem' rfl] at hfo_eq
+        exact hne (Option.some.inj hfo_eq)
     constructor
     · intro kidx hkidx ⟨ky, hky⟩; refine ⟨st, hB₀, ?_⟩
-      have hhd : (Arm64.normalizePath (oneTimeKyberPreKeyFile (BitVec.ofNat 32 (kidx + 2)))).head? =
-          some "one-time-kyber-pre-keys" := by rw [norm_oneTimeKyberPreKeyFile]; rfl
-      have hmemB : (oneTimeKyberPreKeyFile (BitVec.ofNat 32 (kidx + 2)),
-          kyberRecordBytes (BitVec.ofNat 32 (kidx + 2)) ky) ∈ encodeDirForAddrs realPEParams myB peerB stB := by
-        unfold encodeDirForAddrs; simp only [List.mem_append, List.mem_map]
-        exact Or.inl (Or.inr ⟨_, List.mem_of_getElem? hky, rfl⟩)
-      have hfoB := filesOf_eq_some_of_mem_nodup hregB hndB hmemB rfl
-      have hfo_eq := hdeq_stB_st'.1 _ (isPublicPath_false_of_head_ne hhd (by decide))
-        (not_isBaseKeysPath_of_head_ne hhd (by decide))
       have hkot0_e := hP₀.kyberOneTime_entries
       simp only [coinsOfParty, Ne.symm hwf.1, ↓reduceIte] at hkot0_e
-      rcases hkot0_e kidx hkidx with hsome0 | hnone0
-      · exact ⟨_, hsome0⟩
-      · exfalso
-        have hmem' : (oneTimeKyberPreKeyFile (BitVec.ofNat 32 (kidx + 2)), []) ∈
-            encodeDirForAddrs realPEParams myB peerB st' := by
-          unfold encodeDirForAddrs; simp only [List.mem_append, List.mem_map]
-          exact Or.inl (Or.inr ⟨_, List.mem_of_getElem? hnone0, rfl⟩)
-        rw [hfoB, filesOf_eq_some_of_mem_nodup hreg' hnd' hmem' rfl] at hfo_eq
-        exact Symbolic.Proofs.Keygen.PqPartyInvN.kyberRecordBytes_ne_nil _ _ (Option.some.inj hfo_eq)
+      exact (hkot0_e kidx hkidx).elim (⟨_, ·⟩) fun hnone0 =>
+        (hslot_ne (oneTimeKyberPreKeyFile (BitVec.ofNat 32 (kidx + 2))) "one-time-kyber-pre-keys"
+          (kyberRecordBytes (BitVec.ofNat 32 (kidx + 2)) ky)
+          (by rw [norm_oneTimeKyberPreKeyFile]; rfl) (by decide) (by decide)
+          (Symbolic.Proofs.Keygen.PqPartyInvN.kyberRecordBytes_ne_nil _ _)
+          (by unfold encodeDirForAddrs; simp only [List.mem_append, List.mem_map]; exact .inl (.inr ⟨_, List.mem_of_getElem? hky, rfl⟩))
+          (by unfold encodeDirForAddrs; simp only [List.mem_append, List.mem_map]; exact .inl (.inr ⟨_, List.mem_of_getElem? hnone0, rfl⟩))).elim
     · intro oidx hoidx ⟨sk, hsk⟩; refine ⟨st, hB₀, ?_⟩
-      have hhd : (Arm64.normalizePath (oneTimePreKeyFile (BitVec.ofNat 32 (oidx + 1)))).head? =
-          some "one-time-pre-keys" := by rw [norm_oneTimePreKeyFile]; rfl
-      have hmemB : (oneTimePreKeyFile (BitVec.ofNat 32 (oidx + 1)),
-          oneTimeRecordBytes realPEParams.C (BitVec.ofNat 32 (oidx + 1)) sk) ∈
-          encodeDirForAddrs realPEParams myB peerB stB := by
-        unfold encodeDirForAddrs; simp only [List.mem_append, List.mem_map]
-        exact Or.inl (Or.inl (Or.inr ⟨_, List.mem_of_getElem? hsk, rfl⟩))
-      have hfoB := filesOf_eq_some_of_mem_nodup hregB hndB hmemB rfl
-      have hfo_eq := hdeq_stB_st'.1 _ (isPublicPath_false_of_head_ne hhd (by decide))
-        (not_isBaseKeysPath_of_head_ne hhd (by decide))
       have hot0_e := hP₀.oneTime_entries
       simp only [coinsOfParty, Ne.symm hwf.1, ↓reduceIte] at hot0_e
-      rcases hot0_e oidx hoidx with hsome0 | hnone0
-      · exact ⟨_, hsome0⟩
-      · exfalso
-        have hmem' : (oneTimePreKeyFile (BitVec.ofNat 32 (oidx + 1)), []) ∈
-            encodeDirForAddrs realPEParams myB peerB st' := by
-          unfold encodeDirForAddrs; simp only [List.mem_append, List.mem_map]
-          exact Or.inl (Or.inl (Or.inr ⟨_, List.mem_of_getElem? hnone0, rfl⟩))
-        rw [hfoB, filesOf_eq_some_of_mem_nodup hreg' hnd' hmem' rfl] at hfo_eq
-        exact Symbolic.Swarm.CREF.Cli.oneTimeRecordBytes_ne_nil realPEParams.C _ sk (Option.some.inj hfo_eq)
+      exact (hot0_e oidx hoidx).elim (⟨_, ·⟩) fun hnone0 =>
+        (hslot_ne (oneTimePreKeyFile (BitVec.ofNat 32 (oidx + 1))) "one-time-pre-keys"
+          (oneTimeRecordBytes realPEParams.C (BitVec.ofNat 32 (oidx + 1)) sk)
+          (by rw [norm_oneTimePreKeyFile]; rfl) (by decide) (by decide)
+          (Symbolic.Swarm.CREF.Cli.oneTimeRecordBytes_ne_nil realPEParams.C _ sk)
+          (by unfold encodeDirForAddrs; simp only [List.mem_append, List.mem_map]; exact .inl (.inl (.inr ⟨_, List.mem_of_getElem? hsk, rfl⟩)))
+          (by unfold encodeDirForAddrs; simp only [List.mem_append, List.mem_map]; exact .inl (.inl (.inr ⟨_, List.mem_of_getElem? hnone0, rfl⟩)))).elim
   · have hB₀ : PqBobInvFor interp realPEParams ks accepted t.bobOff stB (t.dirs ks.bob) := by
       rw [hbo_after] at hB'; simpa [CliTurnKg.after, Ne.symm hcb] using hB'
     exact ⟨fun _ _ h => ⟨stB, hB₀, h⟩, fun _ _ h => ⟨stB, hB₀, h⟩⟩

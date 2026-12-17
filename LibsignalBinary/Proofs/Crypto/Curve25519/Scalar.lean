@@ -40,25 +40,20 @@ open LibsignalBinary.Generated.Crypto (
   rNvXs_NtNtNtCs2kXltWtc1W_4core4iter8adapters3revINtB4_3RevINtNtB6_3map3MapINtNtNtBa_3ops5range5RangejENCNvMsm_NtCsk1SDsd9Puwl_16curve25519_dalek6scalarNtB1K_6Scalar7bits_le0EENtNtNtB8_6traits8iterator8Iterator3nthB1MAtom
   rNvMs2_NtNtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial3u646scalarNtB5_8Scalar5214montgomery_mulAtom
   rINvCs7kxhSvIOAtE_6subtle9black_boxhECsk1SDsd9Puwl_16curve25519_dalekAtom
+  rNvMNtCsk1SDsd9Puwl_16curve25519_dalek6scalarNtB2_6Scalar25from_bytes_mod_order_wideAtom
+  rNvMsm_NtCsk1SDsd9Puwl_16curve25519_dalek6scalarNtB5_6Scalar6reduceAtom
+  rNvMNtCsk1SDsd9Puwl_16curve25519_dalek6scalarNtB2_6Scalar20from_bytes_mod_orderAtom
 )
 open LibsignalBinary.Proofs.Crypto.Curve25519.Field51Base (subtleBlackBoxU8Sym)
-open LibsignalBinary.Proofs.Crypto.Curve25519.Scalar52Base (Scalar52)
-open LibsignalBinary.Proofs.Crypto.Curve25519.Scalar52Mont (
-  scalar52MontgomeryMulSym scalar52MontgomeryMulSpec scalar52_montgomery_mul_atom_ok
-)
-open LibsignalBinary.Proofs.Crypto.Curve25519.ScalarRecode (
-  scalarAsRadix16Spec scalar_as_radix_16_atom_ok
-  scalarBitsLeRevNthSpec scalar_bits_le_rev_nth_atom_ok
-)
+open LibsignalBinary.Proofs.Crypto.Curve25519.Scalar52Mont (scalar52MontgomeryMulSym)
 open LibsignalBinary.Proofs.Crypto.Curve25519.ScalarWide (
   scalarFromBytesModOrderWideSym ScalarWideLoadedCtx ScalarWidePlacement
-  scalarFromBytesModOrderWideSpec scalarFromBytesModOrderWideStackSpec
-  scalar_from_bytes_mod_order_wide_sym_ok scalar_from_bytes_mod_order_wide_sym_stack_ok
+  scalarFromBytesModOrderWideStackSpec scalar_from_bytes_mod_order_wide_sym_stack_ok
 )
 open LibsignalBinary.Proofs.Crypto.Curve25519.ScalarReduce (
   scalarReduceSym scalarFromBytesModOrderSym ScalarReduceLoadedCtx ScalarReducePlacement
-  scalarReduceSpec scalarFromBytesModOrderSpec scalarFromBytesModOrderUninitSpec
-  scalar_reduce_sym_ok scalar_from_bytes_mod_order_sym_ok scalar_from_bytes_mod_order_uninit_ok
+  scalarFromBytesModOrderSpec scalarFromBytesModOrderUninitSpec
+  scalar_from_bytes_mod_order_sym_ok scalar_from_bytes_mod_order_uninit_ok
 )
 
 /-- Mangled symbol name for `<curve25519_dalek::scalar::Scalar>::as_radix_16`. -/
@@ -73,87 +68,50 @@ open LibsignalBinary.Proofs.Crypto.Curve25519.ScalarReduce (
 structure ScalarPlacement (pl : LinkPlacement) : Prop where
   sym_as_radix_16 :
     pl.symAddr scalarAsRadix16Sym =
-      pl.atomAddr
-        rNvMsm_NtCsk1SDsd9Puwl_16curve25519_dalek6scalarNtB5_6Scalar11as_radix_16Atom.id := by
-    decide
+      pl.atomAddr rNvMsm_NtCsk1SDsd9Puwl_16curve25519_dalek6scalarNtB5_6Scalar11as_radix_16Atom.id := by decide
   sym_bits_le_rev_nth :
     pl.symAddr scalarBitsLeRevNthSym =
-      pl.atomAddr
-        rNvXs_NtNtNtCs2kXltWtc1W_4core4iter8adapters3revINtB4_3RevINtNtB6_3map3MapINtNtNtBa_3ops5range5RangejENCNvMsm_NtCsk1SDsd9Puwl_16curve25519_dalek6scalarNtB1K_6Scalar7bits_le0EENtNtNtB8_6traits8iterator8Iterator3nthB1MAtom.id := by
-    decide
+      pl.atomAddr rNvXs_NtNtNtCs2kXltWtc1W_4core4iter8adapters3revINtB4_3RevINtNtB6_3map3MapINtNtNtBa_3ops5range5RangejENCNvMsm_NtCsk1SDsd9Puwl_16curve25519_dalek6scalarNtB1K_6Scalar7bits_le0EENtNtNtB8_6traits8iterator8Iterator3nthB1MAtom.id := by decide
   sym_mont_mul :
     pl.symAddr scalar52MontgomeryMulSym =
-      pl.atomAddr
-        rNvMs2_NtNtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial3u646scalarNtB5_8Scalar5214montgomery_mulAtom.id := by
-    decide
+      pl.atomAddr rNvMs2_NtNtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial3u646scalarNtB5_8Scalar5214montgomery_mulAtom.id := by decide
   sym_black_box :
     pl.symAddr subtleBlackBoxU8Sym =
-      pl.atomAddr
-        rINvCs7kxhSvIOAtE_6subtle9black_boxhECsk1SDsd9Puwl_16curve25519_dalekAtom.id := by
-    decide
+      pl.atomAddr rINvCs7kxhSvIOAtE_6subtle9black_boxhECsk1SDsd9Puwl_16curve25519_dalekAtom.id := by decide
   sym_wide :
     pl.symAddr scalarFromBytesModOrderWideSym =
-      pl.atomAddr
-        LibsignalBinary.Generated.Crypto.rNvMNtCsk1SDsd9Puwl_16curve25519_dalek6scalarNtB2_6Scalar25from_bytes_mod_order_wideAtom.id := by
-    decide
+      pl.atomAddr rNvMNtCsk1SDsd9Puwl_16curve25519_dalek6scalarNtB2_6Scalar25from_bytes_mod_order_wideAtom.id := by decide
   sym_reduce :
     pl.symAddr scalarReduceSym =
-      pl.atomAddr
-        LibsignalBinary.Generated.Crypto.rNvMsm_NtCsk1SDsd9Puwl_16curve25519_dalek6scalarNtB5_6Scalar6reduceAtom.id := by
-    decide
+      pl.atomAddr rNvMsm_NtCsk1SDsd9Puwl_16curve25519_dalek6scalarNtB5_6Scalar6reduceAtom.id := by decide
   sym_from_bytes_mod_order :
     pl.symAddr scalarFromBytesModOrderSym =
-      pl.atomAddr
-        LibsignalBinary.Generated.Crypto.rNvMNtCsk1SDsd9Puwl_16curve25519_dalek6scalarNtB2_6Scalar20from_bytes_mod_orderAtom.id := by
-    decide
+      pl.atomAddr rNvMNtCsk1SDsd9Puwl_16curve25519_dalek6scalarNtB2_6Scalar20from_bytes_mod_orderAtom.id := by decide
   ven_wide_1f0 :
-    pl.veneerAt
-      LibsignalBinary.Generated.Crypto.rNvMNtCsk1SDsd9Puwl_16curve25519_dalek6scalarNtB2_6Scalar25from_bytes_mod_order_wideAtom.id
-      0x1f0 = none := by
-    decide
+    pl.veneerAt rNvMNtCsk1SDsd9Puwl_16curve25519_dalek6scalarNtB2_6Scalar25from_bytes_mod_order_wideAtom.id 0x1f0 = none := by decide
   ven_wide_218 :
-    pl.veneerAt
-      LibsignalBinary.Generated.Crypto.rNvMNtCsk1SDsd9Puwl_16curve25519_dalek6scalarNtB2_6Scalar25from_bytes_mod_order_wideAtom.id
-      0x218 = none := by
-    decide
+    pl.veneerAt rNvMNtCsk1SDsd9Puwl_16curve25519_dalek6scalarNtB2_6Scalar25from_bytes_mod_order_wideAtom.id 0x218 = none := by decide
   ven_wide_2dc :
-    pl.veneerAt
-      LibsignalBinary.Generated.Crypto.rNvMNtCsk1SDsd9Puwl_16curve25519_dalek6scalarNtB2_6Scalar25from_bytes_mod_order_wideAtom.id
-      0x2dc = none := by
-    decide
+    pl.veneerAt rNvMNtCsk1SDsd9Puwl_16curve25519_dalek6scalarNtB2_6Scalar25from_bytes_mod_order_wideAtom.id 0x2dc = none := by decide
   ven_mont_4a4 :
-    pl.veneerAt
-      rNvMs2_NtNtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial3u646scalarNtB5_8Scalar5214montgomery_mulAtom.id
-      0x4a4 = none := by
-    decide
+    pl.veneerAt rNvMs2_NtNtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial3u646scalarNtB5_8Scalar5214montgomery_mulAtom.id 0x4a4 = none := by decide
   ven_reduce :
-    pl.veneerAt
-      LibsignalBinary.Generated.Crypto.rNvMsm_NtCsk1SDsd9Puwl_16curve25519_dalek6scalarNtB5_6Scalar6reduceAtom.id
-      0x554 = none := by
-    decide
+    pl.veneerAt rNvMsm_NtCsk1SDsd9Puwl_16curve25519_dalek6scalarNtB5_6Scalar6reduceAtom.id 0x554 = none := by decide
   ven_from_bytes_mod_order :
-    pl.veneerAt
-      LibsignalBinary.Generated.Crypto.rNvMNtCsk1SDsd9Puwl_16curve25519_dalek6scalarNtB2_6Scalar20from_bytes_mod_orderAtom.id
-      0x8 = none := by
-    decide
+    pl.veneerAt rNvMNtCsk1SDsd9Puwl_16curve25519_dalek6scalarNtB2_6Scalar20from_bytes_mod_orderAtom.id 0x8 = none := by decide
 
 theorem ScalarPlacement.toWide {pl : LinkPlacement} (hpl : ScalarPlacement pl) :
     ScalarWidePlacement pl :=
-  { sym_wide := hpl.sym_wide
-    sym_mont_mul := hpl.sym_mont_mul
-    sym_black_box := hpl.sym_black_box
-    ven_wide_1f0 := hpl.ven_wide_1f0
-    ven_wide_218 := hpl.ven_wide_218
-    ven_wide_2dc := hpl.ven_wide_2dc
+  { sym_wide := hpl.sym_wide, sym_mont_mul := hpl.sym_mont_mul,
+    sym_black_box := hpl.sym_black_box, ven_wide_1f0 := hpl.ven_wide_1f0,
+    ven_wide_218 := hpl.ven_wide_218, ven_wide_2dc := hpl.ven_wide_2dc,
     ven_mont_4a4 := hpl.ven_mont_4a4 }
 
 theorem ScalarPlacement.toReduce {pl : LinkPlacement} (hpl : ScalarPlacement pl) :
     ScalarReducePlacement pl :=
-  { sym_black_box := hpl.sym_black_box
-    sym_reduce := hpl.sym_reduce
-    sym_from_bytes_mod_order := hpl.sym_from_bytes_mod_order
-    ven_reduce := hpl.ven_reduce
-    ven_from_bytes_mod_order := hpl.ven_from_bytes_mod_order }
+  { sym_black_box := hpl.sym_black_box, sym_reduce := hpl.sym_reduce,
+    sym_from_bytes_mod_order := hpl.sym_from_bytes_mod_order,
+    ven_reduce := hpl.ven_reduce, ven_from_bytes_mod_order := hpl.ven_from_bytes_mod_order }
 
 /-- Unified persistent loaded `.text` and `.rodata` context for all live `Scalar` / `Scalar52`
     entry points. -/
@@ -166,63 +124,13 @@ theorem ScalarPlacement.toReduce {pl : LinkPlacement} (hpl : ScalarPlacement pl)
 
 instance instSepPersistentScalarLoadedCtx (pl : LinkPlacement) :
     SepPersistent (ScalarLoadedCtx pl) := by
-  unfold ScalarLoadedCtx
-  infer_instance
+  unfold ScalarLoadedCtx; infer_instance
 
 private theorem abiCallOk_mono_ctx {onExit : ProcessOutcome → Prop} {entry : BitVec 64}
     {ctx ctx' : SepProp} {spec : AbiSpec} (h : ctx ⊢ ctx')
     (hok : AbiCallOk onExit entry ctx' spec) : AbiCallOk onExit entry ctx spec := by
   intro rb cap hsp hle
   exact Reaches.mono_pre (AtomSep.sepConj_mono_left _ h) (hok rb cap hsp hle)
-
-theorem scalar_as_radix_16_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx]
-    (hpl : ScalarPlacement pl) (hctx : ctx ⊢ ScalarLoadedCtx pl)
-    (outPtr inPtr : BitVec 64) (dqIn : Dfrac) (bs : List (BitVec 8)) :
-    AbiCallOk onExit (pl.symAddr scalarAsRadix16Sym) ctx
-      (scalarAsRadix16Spec outPtr inPtr dqIn bs) := by
-  rw [hpl.sym_as_radix_16]
-  refine abiCallOk_mono_ctx (Entails.trans hctx ?_)
-    (scalar_as_radix_16_atom_ok onExit pl outPtr inPtr dqIn bs)
-  unfold ScalarLoadedCtx
-  sep_cancel
-
-theorem scalar_bits_le_rev_nth_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx]
-    (hpl : ScalarPlacement pl) (hctx : ctx ⊢ ScalarLoadedCtx pl)
-    (iterPtr scalarPtr : BitVec 64) (dq0 dqBs : Dfrac)
-    (startIdx endIdx n : Nat) (bs : List (BitVec 8)) :
-    AbiCallOk onExit (pl.symAddr scalarBitsLeRevNthSym) ctx
-      (scalarBitsLeRevNthSpec iterPtr scalarPtr dq0 dqBs startIdx endIdx n bs) := by
-  rw [hpl.sym_bits_le_rev_nth]
-  refine abiCallOk_mono_ctx (Entails.trans hctx ?_)
-    (scalar_bits_le_rev_nth_atom_ok onExit pl iterPtr scalarPtr dq0 dqBs startIdx endIdx n bs)
-  unfold ScalarLoadedCtx
-  sep_cancel
-
-theorem scalar52_montgomery_mul_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx]
-    (hpl : ScalarPlacement pl) (hctx : ctx ⊢ ScalarLoadedCtx pl)
-    (outPtr aPtr bPtr : BitVec 64) (dqA dqB : Dfrac) (a b : Scalar52) :
-    AbiCallOk onExit (pl.symAddr scalar52MontgomeryMulSym) ctx
-      (scalar52MontgomeryMulSpec outPtr aPtr bPtr dqA dqB a b) := by
-  rw [hpl.sym_mont_mul]
-  refine abiCallOk_mono_ctx (Entails.trans hctx ?_)
-    (scalar52_montgomery_mul_atom_ok onExit pl outPtr aPtr bPtr dqA dqB a b
-      hpl.ven_mont_4a4 hpl.sym_black_box)
-  unfold ScalarLoadedCtx ScalarWideLoadedCtx
-  sep_cancel
-
-theorem scalar_reduce_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx]
-    (hpl : ScalarPlacement pl) (hctx : ctx ⊢ ScalarLoadedCtx pl)
-    (outPtr inPtr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8)) :
-    AbiCallOk onExit (pl.symAddr scalarReduceSym) ctx
-      (scalarReduceSpec outPtr inPtr dq bs) := by
-  refine abiCallOk_mono_ctx (Entails.trans hctx ?_)
-    (scalar_reduce_sym_ok onExit pl outPtr inPtr dq bs hpl.toReduce)
-  unfold ScalarLoadedCtx
-  sep_cancel
 
 theorem scalar_from_bytes_mod_order_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
@@ -232,8 +140,7 @@ theorem scalar_from_bytes_mod_order_ok {onExit : ProcessOutcome → Prop} {pl : 
       (scalarFromBytesModOrderSpec inPtr sretPtr dq bs) := by
   refine abiCallOk_mono_ctx (Entails.trans hctx ?_)
     (scalar_from_bytes_mod_order_sym_ok onExit pl inPtr sretPtr dq bs hpl.toReduce)
-  unfold ScalarLoadedCtx
-  sep_cancel
+  unfold ScalarLoadedCtx; sep_cancel
 
 theorem scalar_from_bytes_mod_order_uninit_sym_ok {onExit : ProcessOutcome → Prop}
     {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
@@ -245,18 +152,7 @@ theorem scalar_from_bytes_mod_order_uninit_sym_ok {onExit : ProcessOutcome → P
   refine abiCallOk_mono_ctx (Entails.trans hctx ?_)
     (scalar_from_bytes_mod_order_uninit_ok onExit pl stackNeed inPtr sretPtr bs hlen hstack
       hpl.toReduce)
-  unfold ScalarLoadedCtx
-  sep_cancel
-
-theorem scalar_from_bytes_mod_order_wide_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx]
-    (hpl : ScalarPlacement pl) (hctx : ctx ⊢ ScalarLoadedCtx pl)
-    (inPtr sretPtr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8)) :
-    AbiCallOk onExit (pl.symAddr scalarFromBytesModOrderWideSym) ctx
-      (scalarFromBytesModOrderWideSpec inPtr sretPtr dq bs) :=
-  scalar_from_bytes_mod_order_wide_sym_ok hpl.toWide
-    (Entails.trans hctx (by unfold ScalarLoadedCtx; sep_cancel))
-    inPtr sretPtr dq bs
+  unfold ScalarLoadedCtx; sep_cancel
 
 theorem scalar_from_bytes_mod_order_wide_stack_ok {onExit : ProcessOutcome → Prop}
     {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]

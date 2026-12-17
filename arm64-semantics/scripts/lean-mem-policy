@@ -18,9 +18,9 @@
 # for this host.
 #
 # Default (no flag, or `--mem`):
-#   $LEAN_MAX_MEM_MB                     if set and positive (exported by `lean-ide run`);
+#   max(4096, $LEAN_MAX_MEM_MB)          if set and positive (exported by `lean-ide run`);
 #   12288                                if $CI / $GITHUB_ACTIONS is set, or MemAvailable is unknown;
-#   clamp(0.4 * (MemAvailable - 8 GiB), 12 GiB, 32 GiB) otherwise.
+#   clamp(0.4 * (MemAvailable - 8 GiB), 12 GiB, 16 GiB) otherwise.
 #
 # `--jobs` / `-j` / `--threads` / `-t`:
 #   In Lake 5.0.0 (`leanprover/lean4:v4.34.0`), `lake` has no `-j` CLI flag; instead `lake`
@@ -57,7 +57,7 @@ Flags / Options:
   -j, --jobs, -t, --threads Print adaptive Lake build concurrency (for LEAN_NUM_THREADS)
   --env                     Print `export LEAN_MAX_MEM_MB=... LAKE_JOBS=... LEAN_NUM_THREADS=...`
   -h, --help                Show this help message and exit
-  LEAN_MAX_MEM_MB=<MiB>     Override the computed MiB cap directly
+  LEAN_MAX_MEM_MB=<MiB>     Override the computed MiB cap directly (clamped to >= 4096)
   LAKE_JOBS=<N>             Override the computed Lake build job concurrency
   LEAN_MEM_AVAILABLE_KB=<K> Override MemAvailable (KiB) from /proc/meminfo
   LEAN_FILE_NR_FREE=<F>     Override free file handles (or `none` to skip cap)
@@ -93,8 +93,14 @@ avail=${LEAN_MEM_AVAILABLE_KB:-$(awk '/^MemAvailable:/ {print $2; exit}' /proc/m
 
 compute_mem_mb() {
   case "${LEAN_MAX_MEM_MB:-}" in
-    '' | *[!0-9]* | 0) ;;
-    *) echo "$LEAN_MAX_MEM_MB"; return ;;
+    '' | *[!0-9]*) ;;
+    *)
+      n=$(awk -v v="$LEAN_MAX_MEM_MB" 'BEGIN { n = int(v); if (n > 0) print (n < 4096 ? 4096 : n) }')
+      if [ -n "$n" ]; then
+        echo "$n"
+        return
+      fi
+      ;;
   esac
   if [ "$is_ci" -eq 1 ]; then
     echo 12288
@@ -105,7 +111,7 @@ compute_mem_mb() {
   esac
   awk -v a="$avail" 'BEGIN {
     r = 8 * 1024 * 1024; s = a > r ? int((a - r) * 4 / 10 / 1024) : 0
-    if (s < 12288) s = 12288; if (s > 32768) s = 32768; print s }'
+    if (s < 12288) s = 12288; if (s > 16384) s = 16384; print s }'
 }
 
 compute_jobs() {

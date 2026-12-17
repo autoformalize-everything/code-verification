@@ -86,57 +86,21 @@ theorem states_from_pb_wf {F : ShaCompress} {pb : V1State}
   rcases hpb : pb.innerState with _ | inner <;> rw [hpb] at h
   · cases h
   · cases inner with
-    | keysUnsampled s =>
+    | keysUnsampled _ | keysSampled _ | ct1Received _ | ekReceivedCt1Sampled _ | ct2Sampled _ =>
       rcases except_map_ok h with ⟨_, _, rfl⟩; trivial
-    | keysSampled s =>
-      rcases except_map_ok h with ⟨_, _, rfl⟩; trivial
-    | headerSent s =>
+    | headerSent s | ekSentCt1Received s | noHeaderReceived s
+    | headerReceived s | ct1Sampled s | ct1Acknowledged s =>
       rcases except_map_ok h with ⟨out, hs, rfl⟩
-      unfold CryptoVerification.LibsignalSpqrV1.Chunked.SendEk.HeaderSent.from_pb at hs
-      cases hdec : decoderFromPbStateDecode spqrPolyApi s.receivingCt1 <;>
-        (dsimp +zetaDelta only [Bind.bind, Except.bind, pure, Except.pure] at hs
-         rw [hdec] at hs
-         repeat (first | (cases hs; try exact decoderFromPbStateDecode_wf hdec) | split at hs))
-    | ct1Received s =>
-      rcases except_map_ok h with ⟨_, _, rfl⟩; trivial
-    | ekSentCt1Received s =>
-      rcases except_map_ok h with ⟨out, hs, rfl⟩
-      unfold CryptoVerification.LibsignalSpqrV1.Chunked.SendEk.EkSentCt1Received.from_pb at hs
-      cases hdec : decoderFromPbStateDecode spqrPolyApi s.receivingCt2 <;>
-        (dsimp +zetaDelta only [Bind.bind, Except.bind, pure, Except.pure] at hs
-         rw [hdec] at hs
-         repeat (first | (cases hs; try exact decoderFromPbStateDecode_wf hdec) | split at hs))
-    | noHeaderReceived s =>
-      rcases except_map_ok h with ⟨out, hs, rfl⟩
-      unfold CryptoVerification.LibsignalSpqrV1.Chunked.SendCt.NoHeaderReceived.from_pb at hs
-      cases hdec : decoderFromPbStateDecode spqrPolyApi s.receivingHdr <;>
-        (dsimp +zetaDelta only [Bind.bind, Except.bind, pure, Except.pure] at hs
-         rw [hdec] at hs
-         repeat (first | (cases hs; try exact decoderFromPbStateDecode_wf hdec) | split at hs))
-    | headerReceived s =>
-      rcases except_map_ok h with ⟨out, hs, rfl⟩
-      unfold CryptoVerification.LibsignalSpqrV1.Chunked.SendCt.HeaderReceived.from_pb at hs
-      cases hdec : decoderFromPbStateDecode spqrPolyApi s.receivingEk <;>
-        (dsimp +zetaDelta only [Bind.bind, Except.bind, pure, Except.pure] at hs
-         rw [hdec] at hs
-         repeat (first | (cases hs; try exact decoderFromPbStateDecode_wf hdec) | split at hs))
-    | ct1Sampled s =>
-      rcases except_map_ok h with ⟨out, hs, rfl⟩
-      unfold CryptoVerification.LibsignalSpqrV1.Chunked.SendCt.Ct1Sampled.from_pb at hs
-      cases hdec : decoderFromPbStateDecode spqrPolyApi s.receivingEk <;>
-        (dsimp +zetaDelta only [Bind.bind, Except.bind, pure, Except.pure] at hs
-         rw [hdec] at hs
-         repeat (first | (cases hs; try exact decoderFromPbStateDecode_wf hdec) | split at hs))
-    | ekReceivedCt1Sampled s =>
-      rcases except_map_ok h with ⟨_, _, rfl⟩; trivial
-    | ct1Acknowledged s =>
-      rcases except_map_ok h with ⟨out, hs, rfl⟩
-      unfold CryptoVerification.LibsignalSpqrV1.Chunked.SendCt.Ct1Acknowledged.from_pb at hs
-      cases hdec : decoderFromPbStateDecode spqrPolyApi s.receivingEk <;>
-        (dsimp +zetaDelta only [Bind.bind, Except.bind, pure, Except.pure] at hs
-         rw [hdec] at hs
-         repeat (first | (cases hs; try exact decoderFromPbStateDecode_wf hdec) | split at hs))
-    | ct2Sampled s =>
-      rcases except_map_ok h with ⟨_, _, rfl⟩; trivial
+      dsimp +zetaDelta only [StatesWf,
+        CryptoVerification.LibsignalSpqrV1.Chunked.SendEk.HeaderSent.from_pb,
+        CryptoVerification.LibsignalSpqrV1.Chunked.SendEk.EkSentCt1Received.from_pb,
+        CryptoVerification.LibsignalSpqrV1.Chunked.SendCt.NoHeaderReceived.from_pb,
+        CryptoVerification.LibsignalSpqrV1.Chunked.SendCt.HeaderReceived.from_pb,
+        CryptoVerification.LibsignalSpqrV1.Chunked.SendCt.Ct1Sampled.from_pb,
+        CryptoVerification.LibsignalSpqrV1.Chunked.SendCt.Ct1Acknowledged.from_pb,
+        Bind.bind, Except.bind, pure, Except.pure
+      ] at hs ⊢
+      repeat (any_goals first | split at hs | cases hs)
+      all_goals exact decoderFromPbStateDecode_wf (by assumption)
 
 end LibsignalBinary.Proofs.Spqr.StatesFromPbWf

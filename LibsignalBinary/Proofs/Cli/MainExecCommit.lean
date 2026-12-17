@@ -45,6 +45,7 @@ namespace LibsignalBinary.Proofs.Cli.MainExecCommit
 
 open Arm64 ProofLib
 open Arm64.Process (ProcessOutcome)
+open LibsignalBinary.Proofs.Runtime.Defs (openatCap)
 open AtomSep (SepProp SepPersistent Dfrac Entails AbiCallOk CodeAtomLoaded MachineRegs StackBelow
   Reaches ReachesAt emp ptsTo ptsToU64 ptsToUninit ptsTo_append regsOwn fdCredit fsEntries
   cStringOfBytes updateFsEntries sepExists_intro sepExists_elim pure_sepConj_elim_left
@@ -311,7 +312,7 @@ private theorem main_commit_nonempty_tail_gen {onExit : ProcessOutcome → Prop}
     (hx23 : rb.x23 = BitVec.ofNat 64 cap2) (hx25 : rb.x25 = BitVec.ofNat 64 (dirBytes.length + 1))
     (hx26 : rb.x26 = x26v) (hx27 : rb.x27 = elemPtr + 40#64) :
     ReachesAt onExit (pl.atomAddr mainAtom.id + 0x974#64) (pl.atomAddr mainAtom.id + 0x9ac#64)
-      (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - 1248#64) E.remCap ∗ fdCredit 1 ∗
+      (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - 1248#64) E.remCap ∗ openatCap ∗
         fsEntries .full entries ∗ ptsTo ((rb0.sp - 1248#64) + 0x48#64) .full (leBytes64 kPtr) ∗
         ptsTo (elemPtr + 8#64) .full (leBytes64 kPtr ++ leBytes64 (BitVec.ofNat 64 k.length)) ∗
         ptsTo (elemPtr + 32#64) .full (leBytes64 vPtr ++ leBytes64 (BitVec.ofNat 64 v.length)) ∗
@@ -322,7 +323,7 @@ private theorem main_commit_nonempty_tail_gen {onExit : ProcessOutcome → Prop}
       (∃ₛ rb' : MachineRegs,
         ⌜NonemptyLoopRegs rb0 (rb0.sp - 1248#64) cstrBufPtr totalLen pairsLen dirBytes.length rb' ∧
           rb'.x26 = x26v ∧ rb'.x27 = elemPtr + 40#64⌝ ∗
-        regsOwn rb' ∗ StackBelow (rb0.sp - 1248#64) E.remCap ∗ fdCredit 1 ∗
+        regsOwn rb' ∗ StackBelow (rb0.sp - 1248#64) E.remCap ∗ openatCap ∗
         fsEntries .full (updateFsEntries entries (normalizePath (cStringOfBytes (dirEffectivePath dirBytes k))) (some (.file v))) ∗
         ptsToUninit ((rb0.sp - 1248#64) + 0x48#64) 8 ∗
         (RustVecU8Own E.alloc.Block elemPtr .full k ∗ RustVecU8Own E.alloc.Block (elemPtr + 24#64) .full v) ∗
@@ -399,7 +400,7 @@ private theorem main_commit_nonempty_tail_gen {onExit : ProcessOutcome → Prop}
       ⟨⟨by rw [hrbE], by rw [hrbE], by rw [hrbE], by rw [hrbE], by rw [hrbE], by rw [hrbE],
         by rw [hrbE]; exact hsimd_fr⟩, by rw [hrbE], by rw [hrbE]⟩ ?_
     refine Entails.trans (by sep_perm : _ ⊢
-      ctx ∗ regsOwn rbE ∗ StackBelow (rb0.sp - 1248#64) E.remCap ∗ fdCredit 1 ∗
+      ctx ∗ regsOwn rbE ∗ StackBelow (rb0.sp - 1248#64) E.remCap ∗ openatCap ∗
       fsEntries .full (updateFsEntries entries (normalizePath (cStringOfBytes (dirEffectivePath dirBytes k))) (some (.file v))) ∗
       ptsToUninit ((rb0.sp - 1248#64) + 0x48#64) 8 ∗
       (ptsTo (elemPtr + 8#64) .full (leBytes64 kPtr) ∗
@@ -433,7 +434,7 @@ private theorem main_commit_nonempty_one_gen {onExit : ProcessOutcome → Prop} 
     (hregs : NonemptyLoopRegs rb0 (rb0.sp - 1248#64) cstrBufPtr totalLen pairsLen dirBytes.length rb)
     (hx26 : rb.x26 = x26v) (hx27 : rb.x27 = elemPtr + 40#64) :
     ReachesAt onExit (pl.atomAddr mainAtom.id + 0x900#64) (pl.atomAddr mainAtom.id + 0x9ac#64)
-      (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - 1248#64) E.remCap ∗ fdCredit 1 ∗
+      (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - 1248#64) E.remCap ∗ openatCap ∗
         fsEntries .full entries ∗ ptsTo ((rb0.sp - 1248#64) + 0x40#64) .full (leBytes64 pathPtr) ∗
         ptsToUninit ((rb0.sp - 1248#64) + 0x48#64) 8 ∗ ptsToUninit ((rb0.sp - 96#64) - 0x28#64) 24 ∗
         (RustVecU8Own E.alloc.Block elemPtr .full k ∗ RustVecU8Own E.alloc.Block (elemPtr + 24#64) .full v) ∗
@@ -441,7 +442,7 @@ private theorem main_commit_nonempty_one_gen {onExit : ProcessOutcome → Prop} 
       (∃ₛ rb' : MachineRegs,
         ⌜NonemptyLoopRegs rb0 (rb0.sp - 1248#64) cstrBufPtr totalLen pairsLen dirBytes.length rb' ∧
           rb'.x26 = x26v ∧ rb'.x27 = elemPtr + 40#64⌝ ∗
-        regsOwn rb' ∗ StackBelow (rb0.sp - 1248#64) E.remCap ∗ fdCredit 1 ∗
+        regsOwn rb' ∗ StackBelow (rb0.sp - 1248#64) E.remCap ∗ openatCap ∗
         fsEntries .full (updateFsEntries entries (normalizePath (cStringOfBytes (dirEffectivePath dirBytes k))) (some (.file v))) ∗
         ptsTo ((rb0.sp - 1248#64) + 0x40#64) .full (leBytes64 pathPtr) ∗
         ptsToUninit ((rb0.sp - 1248#64) + 0x48#64) 8 ∗ ptsToUninit ((rb0.sp - 96#64) - 0x28#64) 24 ∗
@@ -586,7 +587,7 @@ private theorem main_commit_nonempty_one_gen {onExit : ProcessOutcome → Prop} 
     have hfin : ∀ (rbFin : MachineRegs),
         NonemptyLoopRegs rb0 (rb0.sp - 1248#64) cstrBufPtr totalLen pairsLen dirBytes.length rbFin →
         rbFin.x26 = x26v → rbFin.x27 = elemPtr + 40#64 →
-        (regsOwn rbFin ∗ StackBelow (rb0.sp - 1248#64) E.remCap ∗ fdCredit 1 ∗
+        (regsOwn rbFin ∗ StackBelow (rb0.sp - 1248#64) E.remCap ∗ openatCap ∗
           fsEntries .full (updateFsEntries entries (normalizePath (cStringOfBytes (dirEffectivePath dirBytes k))) (some (.file v))) ∗
           ptsToUninit ((rb0.sp - 1248#64) + 0x48#64) 8 ∗
           (RustVecU8Own E.alloc.Block elemPtr .full k ∗ RustVecU8Own E.alloc.Block (elemPtr + 24#64) .full v) ∗
@@ -596,7 +597,7 @@ private theorem main_commit_nonempty_one_gen {onExit : ProcessOutcome → Prop} 
           ∃ₛ rb' : MachineRegs,
             ⌜NonemptyLoopRegs rb0 (rb0.sp - 1248#64) cstrBufPtr totalLen pairsLen dirBytes.length rb' ∧
               rb'.x26 = x26v ∧ rb'.x27 = elemPtr + 40#64⌝ ∗
-            regsOwn rb' ∗ StackBelow (rb0.sp - 1248#64) E.remCap ∗ fdCredit 1 ∗
+            regsOwn rb' ∗ StackBelow (rb0.sp - 1248#64) E.remCap ∗ openatCap ∗
             fsEntries .full (updateFsEntries entries (normalizePath (cStringOfBytes (dirEffectivePath dirBytes k))) (some (.file v))) ∗
             ptsTo ((rb0.sp - 1248#64) + 0x40#64) .full (leBytes64 pathPtr) ∗
             ptsToUninit ((rb0.sp - 1248#64) + 0x48#64) 8 ∗ ptsToUninit ((rb0.sp - 96#64) - 0x28#64) 24 ∗
@@ -606,7 +607,7 @@ private theorem main_commit_nonempty_one_gen {onExit : ProcessOutcome → Prop} 
       refine Entails.trans ?_ (sepExists_intro _ rbFin)
       refine pure_sepConj_intro_left ⟨hregsFin, hx26Fin, hx27Fin⟩ ?_
       exact Entails.trans (by sep_perm : _ ⊢ ctx ∗ (regsOwn rbFin ∗ StackBelow (rb0.sp - 1248#64) E.remCap ∗
-        fdCredit 1 ∗ fsEntries .full (updateFsEntries entries (normalizePath (cStringOfBytes (dirEffectivePath dirBytes k))) (some (.file v))) ∗
+        openatCap ∗ fsEntries .full (updateFsEntries entries (normalizePath (cStringOfBytes (dirEffectivePath dirBytes k))) (some (.file v))) ∗
         ptsTo ((rb0.sp - 1248#64) + 0x40#64) .full (leBytes64 pathPtr) ∗
         ptsToUninit ((rb0.sp - 1248#64) + 0x48#64) 8 ∗ ptsToUninit ((rb0.sp - 96#64) - 0x28#64) 24 ∗
         (RustVecU8Own E.alloc.Block elemPtr .full k ∗ RustVecU8Own E.alloc.Block (elemPtr + 24#64) .full v) ∗
@@ -708,13 +709,13 @@ theorem main_commit_dir_nonempty_loop_gen {onExit : ProcessOutcome → Prop} {pl
       NonemptyLoopRegs rb0 (rb0.sp - 1248#64) cstrBufPtr totalLen pairsLen dirBytes.length rb →
       rb.x26 = BitVec.ofNat 64 (48 * (kv :: rest).length) → rb.x27 = elemPtr + 40#64 →
       ReachesAt onExit (pl.atomAddr mainAtom.id + 0x900#64) (pl.atomAddr mainAtom.id + 0xa70#64)
-        (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - 1248#64) E.remCap ∗ fdCredit 1 ∗
+        (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - 1248#64) E.remCap ∗ openatCap ∗
           fsEntries .full entries ∗ ptsTo ((rb0.sp - 1248#64) + 0x40#64) .full (leBytes64 pathPtr) ∗
           ptsToUninit ((rb0.sp - 1248#64) + 0x48#64) 8 ∗ ptsToUninit ((rb0.sp - 96#64) - 0x28#64) 24 ∗
           DirEntrySliceOwn E.alloc.Block elemPtr .full (kv :: rest) ∗ E.alloc.Heap pa sa)
         (∃ₛ rb' : MachineRegs,
           ⌜NonemptyLoopRegs rb0 (rb0.sp - 1248#64) cstrBufPtr totalLen pairsLen dirBytes.length rb'⌝ ∗
-          regsOwn rb' ∗ StackBelow (rb0.sp - 1248#64) E.remCap ∗ fdCredit 1 ∗
+          regsOwn rb' ∗ StackBelow (rb0.sp - 1248#64) E.remCap ∗ openatCap ∗
           fsEntries .full (commitDirChanges dirBytes entries (kv :: rest)) ∗
           ptsTo ((rb0.sp - 1248#64) + 0x40#64) .full (leBytes64 pathPtr) ∗
           ptsToUninit ((rb0.sp - 1248#64) + 0x48#64) 8 ∗ ptsToUninit ((rb0.sp - 96#64) - 0x28#64) 24 ∗
@@ -818,13 +819,13 @@ theorem main_commit_dir_nonempty_loop {onExit : ProcessOutcome → Prop} {pl : L
       NonemptyLoopRegs rb0 (rb0.sp - 1248#64) cstrBufPtr totalLen pairsLen dirBytes.length rb →
       rb.x26 = BitVec.ofNat 64 (48 * (kv :: rest).length) → rb.x27 = elemPtr + 40#64 →
       ReachesAt onExit (pl.atomAddr mainAtom.id + 0x900#64) (pl.atomAddr mainAtom.id + 0xa70#64)
-        (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - 1248#64) (mainStackRem m rstk) ∗ fdCredit 1 ∗
+        (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - 1248#64) (mainStackRem m rstk) ∗ openatCap ∗
           fsEntries .full entries ∗ ptsTo ((rb0.sp - 1248#64) + 0x40#64) .full (leBytes64 pathPtr) ∗
           ptsToUninit ((rb0.sp - 1248#64) + 0x48#64) 8 ∗ ptsToUninit ((rb0.sp - 96#64) - 0x28#64) 24 ∗
           DirEntrySliceOwn m.Block elemPtr .full (kv :: rest) ∗ m.Heap pa sa)
         (∃ₛ rb' : MachineRegs,
           ⌜NonemptyLoopRegs rb0 (rb0.sp - 1248#64) cstrBufPtr totalLen pairsLen dirBytes.length rb'⌝ ∗
-          regsOwn rb' ∗ StackBelow (rb0.sp - 1248#64) (mainStackRem m rstk) ∗ fdCredit 1 ∗
+          regsOwn rb' ∗ StackBelow (rb0.sp - 1248#64) (mainStackRem m rstk) ∗ openatCap ∗
           fsEntries .full (commitDirChanges dirBytes entries (kv :: rest)) ∗
           ptsTo ((rb0.sp - 1248#64) + 0x40#64) .full (leBytes64 pathPtr) ∗
           ptsToUninit ((rb0.sp - 1248#64) + 0x48#64) 8 ∗ ptsToUninit ((rb0.sp - 96#64) - 0x28#64) 24 ∗

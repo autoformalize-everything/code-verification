@@ -33,10 +33,10 @@ public section
 namespace LibsignalBinary.Proofs.Runtime.StartupCli.Defs
 
 open Arm64
-open Arm64.Process (ProcessInputs alignUp16 packCStringList)
+open Arm64.Process (ProcessInputs)
 open AtomSep (Dfrac SepProp SepPersistent AbiSpec emp ptsTo ptsToU64 ptsToU32 tpidrOwn)
 open AtomSep.ObjLink (LinkPlacement BssDataAtomInit)
-open AtomSep.Process (platformCStringBytes execveEnvpPtr execveAuxvPtr)
+open AtomSep.Process (execveEnvpPtr execveAuxvPtr)
 open VerifiedLibraries.MuslRust (ErrnoOwn LibcPostInitCtx libcAtom sysinfoAtom
   default_stacksizeAtom main_tlsAtom builtin_tlsAtom
   initLibcRustGlobalsInit initLibcRustGlobalsPost stage2StackNeed)
@@ -46,135 +46,90 @@ open LibsignalBinary.Proofs.Runtime.Defs (cstrPaddedPtsTo)
 /-! ## 1. Transparent `execve(2)` Stack Geometry & `TransparentExecveStackLayout` -/
 
 /-- Total byte length of NUL-terminated byte strings in `strs`. -/
-@[expose] def cstrTotalBytes : List (List (BitVec 8)) → Nat
-  | [] => 0
-  | s :: ss => (s.length + 1) + cstrTotalBytes ss
+abbrev cstrTotalBytes : List (List (BitVec 8)) → Nat :=
+  AtomSep.Process.cstrTotalBytes
 
 /-- Concatenated NUL-terminated byte strings for `strs`. -/
-@[expose] def cstrFlatBytes : List (List (BitVec 8)) → List (BitVec 8)
-  | [] => []
-  | s :: ss => (s ++ [0#8]) ++ cstrFlatBytes ss
+abbrev cstrFlatBytes : List (List (BitVec 8)) → List (BitVec 8) :=
+  AtomSep.Process.cstrFlatBytes
 
 /-- Virtual addresses of each NUL-terminated string when packed sequentially from `baseAddr + off`. -/
-@[expose] def cstrAddrsFrom (baseAddr : BitVec 64) (off : Nat) :
-    List (List (BitVec 8)) → List (BitVec 64)
-  | [] => []
-  | s :: ss => (baseAddr + BitVec.ofNat 64 off) :: cstrAddrsFrom baseAddr (off + (s.length + 1)) ss
+abbrev cstrAddrsFrom : BitVec 64 → Nat → List (List (BitVec 8)) → List (BitVec 64) :=
+  AtomSep.Process.cstrAddrsFrom
 
-/-- Byte length of the upper string/seed/platform block `[infoBase, stackTop)` before 16B align. -/
-@[expose] def transparentUpperRawLen (inputs : ProcessInputs) : Nat :=
-  platformCStringBytes.length +
-  inputs.argv.foldl (fun n s => n + s.length + 1) 0 +
-  inputs.envp.foldl (fun n s => n + s.length + 1) 0 +
-  (inputs.execfn ++ [0#8]).length + (List.replicate 8 0#8).length
-
-/-- Total byte length `16 + alignUp16 (transparentUpperRawLen inputs)` of `[infoBase, stackTop)`. -/
-@[expose] def transparentInfoLen (inputs : ProcessInputs) : Nat :=
-  16 + alignUp16 (transparentUpperRawLen inputs)
+/-- Total byte length of `[infoBase, stackTop)`. -/
+abbrev transparentInfoLen (inputs : ProcessInputs) : Nat :=
+  AtomSep.Process.execveInfoLen inputs
 
 /-- Natural-number start `stackTop - transparentInfoLen inputs` of the upper info block. -/
-@[expose] def transparentInfoBaseNat (inputs : ProcessInputs) : Nat :=
-  inputs.init.stackTop.toNat - transparentInfoLen inputs
+abbrev transparentInfoBaseNat (inputs : ProcessInputs) : Nat :=
+  AtomSep.Process.execveInfoBaseNat inputs
 
 /-- Base address of the upper info block (also the `AT_RANDOM` 16-byte buffer address). -/
-@[expose] def transparentRandomAddr (inputs : ProcessInputs) : BitVec 64 :=
-  BitVec.ofNat 64 (transparentInfoBaseNat inputs)
+abbrev transparentRandomAddr (inputs : ProcessInputs) : BitVec 64 :=
+  AtomSep.Process.execveRandomAddr inputs
 
 /-- Address of the `"aarch64\0"` `AT_PLATFORM` string in the initial stack frame. -/
-@[expose] def transparentPlatformAddr (inputs : ProcessInputs) : BitVec 64 :=
-  transparentRandomAddr inputs +
-    BitVec.ofNat 64 (16 + (alignUp16 (transparentUpperRawLen inputs) - transparentUpperRawLen inputs))
+abbrev transparentPlatformAddr (inputs : ProcessInputs) : BitVec 64 :=
+  AtomSep.Process.execvePlatformAddr inputs
 
 /-- Base address of the packed `argv` C-strings in the initial stack frame. -/
-@[expose] def transparentArgvStrBase (inputs : ProcessInputs) : BitVec 64 :=
-  transparentPlatformAddr inputs + 8#64
+abbrev transparentArgvStrBase (inputs : ProcessInputs) : BitVec 64 :=
+  AtomSep.Process.execveArgvStrBase inputs
 
 /-- Deterministic `argv[0..argc-1]` C-string pointers placed on the initial stack. -/
-@[expose] def transparentArgvAddrs (inputs : ProcessInputs) : List (BitVec 64) :=
-  (packCStringList (transparentArgvStrBase inputs) inputs.argv).2.2
+abbrev transparentArgvAddrs (inputs : ProcessInputs) : List (BitVec 64) :=
+  AtomSep.Process.execveArgvAddrs inputs
 
 /-- Base address of the packed `envp` C-strings in the initial stack frame. -/
-@[expose] def transparentEnvpStrBase (inputs : ProcessInputs) : BitVec 64 :=
-  transparentArgvStrBase inputs +
-    BitVec.ofNat 64 (packCStringList (transparentArgvStrBase inputs) inputs.argv).1
+abbrev transparentEnvpStrBase (inputs : ProcessInputs) : BitVec 64 :=
+  AtomSep.Process.execveEnvpStrBase inputs
 
 /-- Deterministic `envp[0..envc-1]` C-string pointers placed on the initial stack. -/
-@[expose] def transparentEnvpAddrs (inputs : ProcessInputs) : List (BitVec 64) :=
-  (packCStringList (transparentEnvpStrBase inputs) inputs.envp).2.2
+abbrev transparentEnvpAddrs (inputs : ProcessInputs) : List (BitVec 64) :=
+  AtomSep.Process.execveEnvpAddrs inputs
 
 /-- Deterministic `AT_EXECFN` C-string pointer placed on the initial stack. -/
-@[expose] def transparentExecfnAddr (inputs : ProcessInputs) : BitVec 64 :=
-  transparentEnvpStrBase inputs +
-    BitVec.ofNat 64 (packCStringList (transparentEnvpStrBase inputs) inputs.envp).1
+abbrev transparentExecfnAddr (inputs : ProcessInputs) : BitVec 64 :=
+  AtomSep.Process.execveExecfnAddr inputs
 
 /-- Fixed 18 non-null Linux AArch64 auxiliary-vector `(tag, val)` entries emitted by `Loader`. -/
-@[expose] def transparentFixedAuxvEntries (inputs : ProcessInputs)
+abbrev transparentFixedAuxvEntries (inputs : ProcessInputs)
     (phdrAddr : BitVec 64) (phent phnum : Nat) (entryAddr : BitVec 64) :
     List (BitVec 64 × BitVec 64) :=
-  [ (Arm64.Process.AuxvTag.phdr,     phdrAddr)
-  , (Arm64.Process.AuxvTag.phent,    BitVec.ofNat 64 phent)
-  , (Arm64.Process.AuxvTag.phnum,    BitVec.ofNat 64 phnum)
-  , (Arm64.Process.AuxvTag.pagesz,   BitVec.ofNat 64 Obj.pageSize)
-  , (Arm64.Process.AuxvTag.base,     0#64)
-  , (Arm64.Process.AuxvTag.flags,    0#64)
-  , (Arm64.Process.AuxvTag.entry,    entryAddr)
-  , (Arm64.Process.AuxvTag.uid,      inputs.init.auxv.uid)
-  , (Arm64.Process.AuxvTag.euid,     inputs.init.auxv.euid)
-  , (Arm64.Process.AuxvTag.gid,      inputs.init.auxv.gid)
-  , (Arm64.Process.AuxvTag.egid,     inputs.init.auxv.egid)
-  , (Arm64.Process.AuxvTag.platform, transparentPlatformAddr inputs)
-  , (Arm64.Process.AuxvTag.hwcap,    inputs.init.auxv.hwcap)
-  , (Arm64.Process.AuxvTag.clktck,   100#64)
-  , (Arm64.Process.AuxvTag.secure,   inputs.init.auxv.secure)
-  , (Arm64.Process.AuxvTag.random,   transparentRandomAddr inputs)
-  , (Arm64.Process.AuxvTag.hwcap2,   inputs.init.auxv.hwcap2)
-  , (Arm64.Process.AuxvTag.execfn,   transparentExecfnAddr inputs) ]
+  AtomSep.Process.execveFixedAuxvEntries inputs phdrAddr phent phnum entryAddr
 
 /-- All non-null `(tag, val)` auxiliary-vector entries preceding the terminal `(AT_NULL, 0)` pair. -/
-@[expose] def transparentAuxvEntries (inputs : ProcessInputs)
+abbrev transparentAuxvEntries (inputs : ProcessInputs)
     (phdrAddr : BitVec 64) (phent phnum : Nat) (entryAddr : BitVec 64) :
     List (BitVec 64 × BitVec 64) :=
-  transparentFixedAuxvEntries inputs phdrAddr phent phnum entryAddr ++ inputs.init.auxv.extra
+  AtomSep.Process.execveAuxvEntries inputs phdrAddr phent phnum entryAddr
 
-/-- Number of 64-bit words in the `[sp, infoBase)` descriptor table (always even). -/
-@[expose] def transparentTableWordCount (inputs : ProcessInputs) : Nat :=
-  let unpadded := 3 + inputs.argv.length + inputs.envp.length +
-    2 * (19 + inputs.init.auxv.extra.length)
-  if unpadded % 2 == 0 then unpadded else unpadded + 1
+/-- Number of unpadded 64-bit words in the `[sp, infoBase)` descriptor table. -/
+abbrev transparentTableWordCount (inputs : ProcessInputs) : Nat :=
+  AtomSep.Process.execveTableWordCount inputs
 
 /-- Natural-number initial stack pointer `sp` built by `buildInitialStack`. -/
-@[expose] def transparentInitialSpNat (inputs : ProcessInputs) : Nat :=
-  transparentInfoBaseNat inputs - 8 * transparentTableWordCount inputs
+abbrev transparentInitialSpNat (inputs : ProcessInputs) : Nat :=
+  AtomSep.Process.execveInitialSpNat inputs
 
 /-- Initial 16-byte-aligned user stack pointer `sp` built by `buildInitialStack`. -/
-@[expose] def transparentInitialSp (inputs : ProcessInputs) : BitVec 64 :=
-  BitVec.ofNat 64 (transparentInitialSpNat inputs)
+abbrev transparentInitialSp (inputs : ProcessInputs) : BitVec 64 :=
+  AtomSep.Process.execveInitialSp inputs
 
 /-- Sequence of 64-bit table words at `[sp, infoBase)`. -/
-@[expose] def transparentTableWords (inputs : ProcessInputs)
+abbrev transparentTableWords (inputs : ProcessInputs)
     (phdrAddr : BitVec 64) (phent phnum : Nat) (entryAddr : BitVec 64) : List (BitVec 64) :=
-  let hdr := [BitVec.ofNat 64 inputs.argv.length] ++ transparentArgvAddrs inputs ++ [0#64] ++
-    transparentEnvpAddrs inputs ++ [0#64]
-  let auxPairs := transparentAuxvEntries inputs phdrAddr phent phnum entryAddr ++ [(Arm64.Process.AuxvTag.null, 0#64)]
-  let auxWords := auxPairs.flatMap fun (t, v) => [t, v]
-  let unpadded := hdr ++ auxWords
-  if unpadded.length % 2 == 0 then unpadded else unpadded ++ [0#64]
+  AtomSep.Process.execveTableWords inputs phdrAddr phent phnum entryAddr
 
 /-- Upper info-block byte payload at `[infoBase, stackTop)`. -/
-@[expose] def transparentInfoBytes (inputs : ProcessInputs) : List (BitVec 8) :=
-  let raw := transparentUpperRawLen inputs
-  let pad := alignUp16 raw - raw
-  let argvBytes := (packCStringList (transparentArgvStrBase inputs) inputs.argv).2.1
-  let envpBytes := (packCStringList (transparentEnvpStrBase inputs) inputs.envp).2.1
-  inputs.init.auxv.randomBytes ++ List.replicate pad 0#8 ++
-    platformCStringBytes ++ argvBytes ++ envpBytes ++
-    (inputs.execfn ++ [0#8]) ++ List.replicate 8 0#8
+abbrev transparentInfoBytes (inputs : ProcessInputs) : List (BitVec 8) :=
+  AtomSep.Process.execveInfoBytes inputs
 
 /-- Complete initialized byte payload at `[sp, stackTop)` built by `buildInitialStack`. -/
-@[expose] def transparentFrameBytes (inputs : ProcessInputs)
+abbrev transparentFrameBytes (inputs : ProcessInputs)
     (phdrAddr : BitVec 64) (phent phnum : Nat) (entryAddr : BitVec 64) : List (BitVec 8) :=
-  (transparentTableWords inputs phdrAddr phent phnum entryAddr).flatMap (Obj.bytesLE 8) ++
-    transparentInfoBytes inputs
+  AtomSep.Process.execveFrameBytes inputs phdrAddr phent phnum entryAddr
 
 /-- User `argv[1..argc-1]` `(argPtr, argBytes)` pairs placed on the initial stack. -/
 @[expose] def transparentArgvPairs (inputs : ProcessInputs) : List (BitVec 64 × List (BitVec 8)) :=
@@ -204,15 +159,9 @@ instance instSepPersistentArgvCstrsOwn (argvPtr : BitVec 64)
 
 /-- Transparent persistent separation-logic layout of the initial Linux AArch64 `execve(2)`
     user stack frame `[sp, stackTop)` populated by `ElfImage.loadState`. -/
-@[expose] def TransparentExecveStackLayout (sp : BitVec 64) (inputs : ProcessInputs)
+abbrev TransparentExecveStackLayout (sp : BitVec 64) (inputs : ProcessInputs)
     (phdrAddr : BitVec 64) (phent phnum : Nat) (entryAddr : BitVec 64) : SepProp :=
-  ⌜inputs.Valid ∧ sp = transparentInitialSp inputs⌝ ∗
-    ptsTo sp .discarded (transparentFrameBytes inputs phdrAddr phent phnum entryAddr)
-
-instance instSepPersistentTransparentExecveStackLayout (sp : BitVec 64) (inputs : ProcessInputs)
-    (phdrAddr : BitVec 64) (phent phnum : Nat) (entryAddr : BitVec 64) :
-    SepPersistent (TransparentExecveStackLayout sp inputs phdrAddr phent phnum entryAddr) := by
-  unfold TransparentExecveStackLayout; infer_instance
+  AtomSep.Process.ExecveStackLayout sp inputs phdrAddr phent phnum entryAddr
 
 /-! ## 2. `td->tid`-Persisting `MuslRust` Startup Contracts -/
 

@@ -11,7 +11,6 @@ module
 
 public import VerifiedLibraries.Mallocng -- proof-setup: allow-public-import
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.Model -- proof-setup: allow-public-import
-public import LibsignalBinary.Proofs.Protocol.DefsLayout -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.SpqrSendExtSpqrSpecs -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.SpqrSendExtDeps -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.SpqrSendPureBridge -- proof-setup: allow-public-import
@@ -19,10 +18,9 @@ public import LibsignalBinary.Proofs.Cli.SpqrSendPureBridge -- proof-setup: allo
 /-!
 # Pure `sendAfterStates` Branch & Budget Lemmas for `0x0c00..0x1004` (`Cli.SpqrSendChainPure`)
 
-Proves `0-sorry` pure `sendAfterStates` branch/non-panic lemmas, `Chain::from_pb` /
-`chain_from_version_negotiation` link-count lemmas, branch-exact heap/stack cost definitions, and
-BitVec branch-condition equivalences for `spqrSendCoinsAtom` (`0x0c00..0x1004`) in
-[LibsignalBinary](../../../README.md).
+Proves `0-sorry` pure `sendAfterStates` branch/non-panic lemmas, `chain_from_version_negotiation`
+link-count lemmas, and branch-exact heap/stack cost definitions for `spqrSendCoinsAtom`
+(`0x0c00..0x1004`) in [LibsignalBinary](../../../README.md).
 -/
 
 set_option autoImplicit false
@@ -40,27 +38,15 @@ open CryptoVerification.LibsignalSpqrV1 (
   ChainEpoch Chain ChainPB VersionNegotiationPB PqRatchetState
   V1Send Send SpqrApiResult SpqrApiError
   spqrPolyApi spqrAuthApi spqrDeps spqrHkdfWith
-  pqRatchetStateToPb chainFromVersionNegotiation sendAfterStates send sendPanicsPureB
+  pqRatchetStateToPb chainFromVersionNegotiation sendAfterStates
 )
-open LibsignalBinary.Proofs.Protocol.DefsLayout (vecNoneNicheWord)
 open LibsignalBinary.Proofs.Cli.SpqrSendExtSpqrSpecs (optAllocPhysCost optAllocSlotsCost)
 open LibsignalBinary.Proofs.Cli.SpqrSendExtDeps (CliSpqrSendBudgets)
 open LibsignalBinary.Proofs.Cli.SpqrSendPureBridge (
-  message_serialize_cons_one sendAfterStates_no_panic encodeState_spqrDeps_eq
+  message_serialize_cons_one encodeState_spqrDeps_eq
 )
 
 /-! ## 1. Pure `sendAfterStates` Branch & Non-Panic Lemmas -/
-
-theorem sendAfterStates_no_panic_of_fst {F : ShaCompress} {K : MlKem}
-    {stateBs padded : List (BitVec 8)} {stPb : PqRatchetState}
-    {sOut : V1Send spqrPolyApi (spqrAuthApi F)}
-    (heq : (send (spqrDeps F K) (spqrHkdfWith F) stateBs padded).1 =
-      sendAfterStates (spqrDeps F K) (spqrHkdfWith F) (pqRatchetStateToPb stPb)
-        sOut.msg sOut.key sOut.state)
-    (hnp : sendPanicsPureB (spqrDeps F K) (spqrHkdfWith F) stateBs padded = false) :
-    ∀ p, sendAfterStates (spqrDeps F K) (spqrHkdfWith F) (pqRatchetStateToPb stPb)
-      sOut.msg sOut.key sOut.state ≠ .error (.panic p) :=
-  sendAfterStates_no_panic (Prod.ext heq rfl) hnp
 
 private theorem serialize_tail_ok (F : ShaCompress) (K : MlKem)
     (vn : Option VersionNegotiationPB) (sOut : V1Send spqrPolyApi (spqrAuthApi F))
@@ -86,13 +72,11 @@ private theorem serialize_tail_ok (F : ShaCompress) (K : MlKem)
   obtain ⟨tl, hcons⟩ := message_serialize_cons_one sOut.msg index
   have hms : (spqrDeps F K).msgSerialize sOut.msg index = sOut.msg.serialize index := rfl
   rw [hms]
-  generalize hs : sOut.msg.serialize index = bs at hcons ⊢
-  subst hcons
+  generalize hs : sOut.msg.serialize index = bs at hcons ⊢; subst hcons
   have hv1 : ((1#8 : BitVec 8) != Version.v1.toU8) = false := by decide
   simp only [hv1, Bool.false_eq_true, ↓reduceIte]
   have henc := encodeState_spqrDeps_eq F K sOut.state.into_pb vn chainPb
-  dsimp only [spqrDeps] at henc ⊢
-  rw [henc]
+  dsimp only [spqrDeps] at henc ⊢; rw [henc]
 
 theorem sendAfterStates_chainFromPb_err {F : ShaCompress} {K : MlKem}
     {stPb : PqRatchetState} {sOut : V1Send spqrPolyApi (spqrAuthApi F)}
@@ -129,23 +113,18 @@ theorem sendAfterStates_vn_le_zero {F : ShaCompress} {K : MlKem}
             key := none } := by
   cases hkey : sOut.key with
   | some es =>
-    exfalso
-    apply hnp .sendKeySomeWithoutChain
+    exfalso; apply hnp .sendKeySomeWithoutChain
     unfold sendAfterStates pqRatchetStateToPb
     simp [hch, hvn, hle, hkey, Bind.bind, Except.bind, Pure.pure, Except.pure]
   | none =>
-    refine ⟨rfl, ?_⟩
-    unfold sendAfterStates
+    refine ⟨rfl, ?_⟩; unfold sendAfterStates
     have hpb_ch : (pqRatchetStateToPb stPb).chain = none := by simp [pqRatchetStateToPb, hch]
     have hpb_vn : (pqRatchetStateToPb stPb).versionNegotiation = some vn := by
       simp [pqRatchetStateToPb, hvn]
     rw [hpb_ch, hpb_vn]
     dsimp only [spqrDeps, Bind.bind, Except.bind, Pure.pure, Except.pure, Option.isNone]
-    rw [hle]
-    try dsimp only
-    have hser := serialize_tail_ok F K (some vn) sOut 0#32 [] none
-    dsimp only [spqrDeps] at hser
-    exact hser
+    rw [hle]; try dsimp only
+    exact serialize_tail_ok F K (some vn) sOut 0#32 [] none
 
 theorem sendAfterStates_chainFromVn_err {F : ShaCompress} {K : MlKem}
     {stPb : PqRatchetState} {sOut : V1Send spqrPolyApi (spqrAuthApi F)}
@@ -167,116 +146,71 @@ theorem sendAfterStates_chainFromVn_err {F : ShaCompress} {K : MlKem}
     Version.v0.toI32.slt vn.minVersion = true ∧
     chainFromVersionNegotiation (spqrHkdfWith F) vn = .ok ch0)
 
+private def sendAfterChain1Pure (F : ShaCompress) (vn : Option VersionNegotiationPB)
+    (sOut : V1Send spqrPolyApi (spqrAuthApi F)) (ch1 : Chain) : SpqrApiResult Send :=
+  if sOut.msg.epoch == 0#64 then Except.error (.panic .sendEpochUnderflow)
+  else match SpqrApiResult.ofChainResult
+      (Chain.sendKey (spqrHkdfWith F) ch1 (sOut.msg.epoch - 1#64)) with
+    | .error e => .error e
+    | .ok (chain2, (idx, mk)) =>
+      Except.ok
+        { state := CryptoVerification.LibsignalSpqrV1.Proto.encodeState
+            { inner := some (.v1 sOut.state.into_pb)
+              versionNegotiation := vn
+              chain := some chain2.intoPb }
+          msg := sOut.msg.serialize idx
+          key := if mk.isEmpty then none else some mk }
+
+local macro "close_after_chain1" F:ident K:ident vn:term:max sOut:ident ch:ident : tactic =>
+  `(tactic| (
+    dsimp only
+    unfold sendAfterChain1Pure
+    have he : (spqrDeps $F $K).msgEpoch ($sOut).msg = ($sOut).msg.epoch := rfl
+    rw [he]
+    split
+    · rfl
+    · cases Chain.sendKey (spqrHkdfWith $F) $ch (($sOut).msg.epoch - 1#64) with
+      | error ce => cases ce <;> rfl
+      | ok p =>
+        rcases p with ⟨chain2, idx, mk⟩
+        exact serialize_tail_ok $F $K $vn $sOut idx mk (some chain2.intoPb)))
+
 private theorem sendAfterStates_eq_after_chain0 {F : ShaCompress} {K : MlKem}
     {stPb : PqRatchetState} {sOut : V1Send spqrPolyApi (spqrAuthApi F)} {ch0 : Chain}
     (hc0 : Chain0Reached F stPb ch0) :
     sendAfterStates (spqrDeps F K) (spqrHkdfWith F) (pqRatchetStateToPb stPb)
       sOut.msg sOut.key sOut.state =
     (match sOut.key with
-     | none =>
-       if sOut.msg.epoch == 0#64 then
-         Except.error (.panic .sendEpochUnderflow)
-       else
-         match SpqrApiResult.ofChainResult
-           (Chain.sendKey (spqrHkdfWith F) ch0 (sOut.msg.epoch - 1#64)) with
-         | .error e => .error e
-         | .ok (chain2, (idx, mk)) =>
-           Except.ok
-             { state := CryptoVerification.LibsignalSpqrV1.Proto.encodeState
-                 { inner := some (.v1 sOut.state.into_pb)
-                   versionNegotiation := stPb.versionNegotiation
-                   chain := some chain2.intoPb }
-               msg := sOut.msg.serialize idx
-               key := if mk.isEmpty then none else some mk }
+     | none => sendAfterChain1Pure F stPb.versionNegotiation sOut ch0
      | some es =>
        match Chain.addEpoch (spqrHkdfWith F) ch0 es with
        | .error cp => .error (.panic (.chain cp))
-       | .ok ch1 =>
-         if sOut.msg.epoch == 0#64 then
-           Except.error (.panic .sendEpochUnderflow)
-         else
-           match SpqrApiResult.ofChainResult
-             (Chain.sendKey (spqrHkdfWith F) ch1 (sOut.msg.epoch - 1#64)) with
-           | .error e => .error e
-           | .ok (chain2, (idx, mk)) =>
-             Except.ok
-               { state := CryptoVerification.LibsignalSpqrV1.Proto.encodeState
-                   { inner := some (.v1 sOut.state.into_pb)
-                     versionNegotiation := stPb.versionNegotiation
-                     chain := some chain2.intoPb }
-                 msg := sOut.msg.serialize idx
-                 key := if mk.isEmpty then none else some mk }) := by
+       | .ok ch1 => sendAfterChain1Pure F stPb.versionNegotiation sOut ch1) := by
   unfold sendAfterStates
   have hpb_vn : (pqRatchetStateToPb stPb).versionNegotiation = stPb.versionNegotiation := rfl
   rcases hc0 with ⟨cPb, hch, hfp⟩ | ⟨hch, vn, hvn, hgt, hcv⟩
   · have hpb_ch : (pqRatchetStateToPb stPb).chain = some cPb := by simp [pqRatchetStateToPb, hch]
     rw [hpb_ch, hpb_vn]
-    dsimp only [spqrDeps, CryptoVerification.LibsignalSpqrV1.SpqrApiResult.ofError,
+    dsimp only [CryptoVerification.LibsignalSpqrV1.SpqrApiResult.ofError,
       CryptoVerification.LibsignalSpqrV1.SpqrApiResult.ofChainPanic,
       Bind.bind, Except.bind, Pure.pure, Except.pure]
-    rw [hfp]
-    cases sOut.key with
-    | none =>
-      dsimp only
-      split
-      · rfl
-      · cases Chain.sendKey (spqrHkdfWith F) ch0 (sOut.msg.epoch - 1#64) with
-        | error ce => cases ce <;> rfl
-        | ok p =>
-          rcases p with ⟨chain2, idx, mk⟩
-          have hser := serialize_tail_ok F K stPb.versionNegotiation sOut idx mk (some chain2.intoPb)
-          dsimp only [spqrDeps] at hser
-          exact hser
+    rw [hfp]; dsimp only; cases sOut.key with
+    | none => close_after_chain1 F K stPb.versionNegotiation sOut ch0
     | some es =>
-      dsimp only
-      cases Chain.addEpoch (spqrHkdfWith F) ch0 es with
+      dsimp only; cases Chain.addEpoch (spqrHkdfWith F) ch0 es with
       | error _ => rfl
-      | ok ch1 =>
-        dsimp only
-        split
-        · rfl
-        · cases Chain.sendKey (spqrHkdfWith F) ch1 (sOut.msg.epoch - 1#64) with
-          | error ce => cases ce <;> rfl
-          | ok p =>
-            rcases p with ⟨chain2, idx, mk⟩
-            have hser := serialize_tail_ok F K stPb.versionNegotiation sOut idx mk (some chain2.intoPb)
-            dsimp only [spqrDeps] at hser
-            exact hser
+      | ok ch1 => close_after_chain1 F K stPb.versionNegotiation sOut ch1
   · have hpb_ch : (pqRatchetStateToPb stPb).chain = none := by simp [pqRatchetStateToPb, hch]
     rw [hpb_ch, hpb_vn, hvn]
-    dsimp only [spqrDeps, CryptoVerification.LibsignalSpqrV1.SpqrApiResult.ofError,
+    dsimp only [CryptoVerification.LibsignalSpqrV1.SpqrApiResult.ofError,
       CryptoVerification.LibsignalSpqrV1.SpqrApiResult.ofChainPanic,
       Bind.bind, Except.bind, Pure.pure, Except.pure]
-    rw [hgt]
-    simp only [↓reduceIte]
-    rw [hcv]
-    cases sOut.key with
-    | none =>
-      dsimp only
-      split
-      · rfl
-      · cases Chain.sendKey (spqrHkdfWith F) ch0 (sOut.msg.epoch - 1#64) with
-        | error ce => cases ce <;> rfl
-        | ok p =>
-          rcases p with ⟨chain2, idx, mk⟩
-          have hser := serialize_tail_ok F K (some vn) sOut idx mk (some chain2.intoPb)
-          dsimp only [spqrDeps] at hser
-          exact hser
+    rw [hgt]; simp only [↓reduceIte]; rw [hcv]; dsimp only; cases sOut.key with
+    | none => close_after_chain1 F K (some vn) sOut ch0
     | some es =>
-      dsimp only
-      cases Chain.addEpoch (spqrHkdfWith F) ch0 es with
+      dsimp only; cases Chain.addEpoch (spqrHkdfWith F) ch0 es with
       | error _ => rfl
-      | ok ch1 =>
-        dsimp only
-        split
-        · rfl
-        · cases Chain.sendKey (spqrHkdfWith F) ch1 (sOut.msg.epoch - 1#64) with
-          | error ce => cases ce <;> rfl
-          | ok p =>
-            rcases p with ⟨chain2, idx, mk⟩
-            have hser := serialize_tail_ok F K (some vn) sOut idx mk (some chain2.intoPb)
-            dsimp only [spqrDeps] at hser
-            exact hser
+      | ok ch1 => close_after_chain1 F K (some vn) sOut ch1
 
 theorem addEpoch_ok_of_chain0 {F : ShaCompress} {K : MlKem}
     {stPb : PqRatchetState} {sOut : V1Send spqrPolyApi (spqrAuthApi F)}
@@ -289,19 +223,13 @@ theorem addEpoch_ok_of_chain0 {F : ShaCompress} {K : MlKem}
   have heq := sendAfterStates_eq_after_chain0 (K := K) (sOut := sOut) hc0
   cases hadd : Chain.addEpoch (spqrHkdfWith F) ch0 es with
   | error cp =>
-    exfalso
-    apply hnp (.chain cp)
-    rw [heq, hkey]
-    dsimp only
-    rw [hadd]
+    exfalso; apply hnp (.chain cp); rw [heq, hkey]; dsimp only; rw [hadd]
   | ok ch1 =>
     refine ⟨ch1, rfl, ?_⟩
     unfold Chain.addEpoch at hadd
     split at hadd <;> [contradiction; skip]
     split at hadd <;> [contradiction; skip]
-    injection hadd with hch1
-    rw [← hch1]
-    simp
+    injection hadd with hch1; rw [← hch1]; simp
 
 /-- Witness that `sendAfterStates` reached `ch1` after optional `Chain::add_epoch`. -/
 @[expose] def Chain1Reached (F : ShaCompress) (stPb : PqRatchetState)
@@ -337,147 +265,60 @@ theorem sendKey_step_of_chain1 {F : ShaCompress} {K : MlKem}
   have heq1 :
       sendAfterStates (spqrDeps F K) (spqrHkdfWith F) (pqRatchetStateToPb stPb)
         sOut.msg sOut.key sOut.state =
-      (if sOut.msg.epoch == 0#64 then
-         Except.error (.panic .sendEpochUnderflow)
-       else
-         match SpqrApiResult.ofChainResult
-           (Chain.sendKey (spqrHkdfWith F) ch1 (sOut.msg.epoch - 1#64)) with
-         | .error e => .error e
-         | .ok (chain2, (idx, mk)) =>
-           Except.ok
-             { state := CryptoVerification.LibsignalSpqrV1.Proto.encodeState
-                 { inner := some (.v1 sOut.state.into_pb)
-                   versionNegotiation := stPb.versionNegotiation
-                   chain := some chain2.intoPb }
-               msg := sOut.msg.serialize idx
-               key := if mk.isEmpty then none else some mk }) := by
-    rw [heq]
-    cases hkey : sOut.key with
+      sendAfterChain1Pure F stPb.versionNegotiation sOut ch1 := by
+    rw [heq]; cases hkey : sOut.key with
     | none => rw [hkey] at hstep1; subst hstep1; rfl
-    | some es =>
-      rw [hkey] at hstep1
-      dsimp only at hstep1 ⊢
-      rw [hstep1]
+    | some es => rw [hkey] at hstep1; dsimp only at hstep1 ⊢; rw [hstep1]
   have hep : sOut.msg.epoch ≠ 0#64 := by
-    intro h0
-    apply hnp .sendEpochUnderflow
-    rw [heq1, h0]; rfl
+    intro h0; apply hnp .sendEpochUnderflow; rw [heq1, sendAfterChain1Pure, h0]; rfl
   have hep_f : (sOut.msg.epoch == 0#64) = false := beq_false_of_ne hep
   refine ⟨hep, ?_⟩
   cases hsk : Chain.sendKey (spqrHkdfWith F) ch1 (sOut.msg.epoch - 1#64) with
   | error ce =>
     cases ce with
-    | err err =>
-      left
-      refine ⟨err, rfl, ?_⟩
-      rw [heq1, hep_f, hsk]; rfl
-    | panic cp =>
-      exfalso
-      apply hnp (.chain cp)
-      rw [heq1, hep_f, hsk]; rfl
+    | err err => left; exact ⟨err, rfl, by rw [heq1, sendAfterChain1Pure, hep_f, hsk]; rfl⟩
+    | panic cp => exfalso; apply hnp (.chain cp); rw [heq1, sendAfterChain1Pure, hep_f, hsk]; rfl
   | ok res =>
-    rcases res with ⟨ch2, idx, msgKey⟩
-    right
-    refine ⟨ch2, idx, msgKey, rfl, ?_, ?_⟩
-    · unfold Chain.sendKey at hsk
-      split at hsk <;> [contradiction; skip]
-      cases heidx : ch1.epochIdx (sOut.msg.epoch - 1#64) with
-      | error _ =>
-        simp [heidx, CryptoVerification.LibsignalSpqrV1.ChainResult.ofError,
-          Bind.bind, Except.bind] at hsk
-      | ok idx0 =>
-        simp only [heidx, CryptoVerification.LibsignalSpqrV1.ChainResult.ofError,
-          Bind.bind, Except.bind] at hsk
-        have hlen1 :
-            (if ch1.sendEpoch != (sOut.msg.epoch - 1#64) then
-               let dropCount := idx0 - CryptoVerification.LibsignalSpqrV1.EPOCHS_TO_KEEP_PRIOR_TO_SEND_EPOCH
-               let epochIndex' := idx0 - dropCount
-               ({ ch1 with sendEpoch := sOut.msg.epoch - 1#64
-                           links := CryptoVerification.LibsignalSpqrV1.Chain.clearSendNextPrefix
-                             epochIndex' (ch1.links.drop dropCount) }, epochIndex')
-             else (ch1, idx0)).1.links.length ≤ ch1.links.length := by
-          split
-          · have hclr : ∀ k (ls : List ChainEpoch),
-                (CryptoVerification.LibsignalSpqrV1.Chain.clearSendNextPrefix k ls).length = ls.length := by
-              intro k ls
-              induction k generalizing ls with
-              | zero => simp [CryptoVerification.LibsignalSpqrV1.Chain.clearSendNextPrefix]
-              | succ k' ih =>
-                cases ls with
-                | nil => simp [CryptoVerification.LibsignalSpqrV1.Chain.clearSendNextPrefix]
-                | cons hd tl =>
-                  simp [CryptoVerification.LibsignalSpqrV1.Chain.clearSendNextPrefix, ih]
-            simp [hclr]
-          · exact Nat.le_refl _
-        generalize hp1 : (if ch1.sendEpoch != (sOut.msg.epoch - 1#64) then _ else (ch1, idx0)) = p1 at hsk hlen1
-        rcases p1 with ⟨self1, eIdx⟩
-        dsimp only at hsk hlen1
-        cases hget : self1.links[eIdx]? with
-        | none => rw [hget] at hsk; contradiction
-        | some link =>
-          rw [hget] at hsk
-          cases hn : link.send.nextKey (spqrHkdfWith F) with
-          | error _ =>
-            simp [hn, CryptoVerification.LibsignalSpqrV1.ChainResult.ofPanic] at hsk
-          | ok nk =>
-            simp only [hn, CryptoVerification.LibsignalSpqrV1.ChainResult.ofPanic,
-              Pure.pure, Except.pure] at hsk
-            injection hsk with hpair
-            injection hpair with hch2 _
-            rw [← hch2]
-            simpa using hlen1
-    · rw [heq1, hep_f, hsk]; rfl
-
-theorem linksFromPb_length_eq {pbs : List CryptoVerification.LibsignalSpqrV1.ChainEpochPB}
-    {links : List ChainEpoch} (h : Chain.linksFromPb pbs = .ok links) :
-    links.length = pbs.length := by
-  induction pbs generalizing links with
-  | nil =>
-    simp only [Chain.linksFromPb, Except.ok.injEq] at h
-    subst h; rfl
-  | cons ep rest ih =>
-    unfold Chain.linksFromPb at h
-    cases hs : ep.send with
-    | none => simp [hs, Bind.bind, Except.bind] at h
-    | some s =>
-      simp only [hs, Bind.bind, Except.bind] at h
-      cases hsf : CryptoVerification.LibsignalSpqrV1.ChainEpochDirection.fromPb s with
-      | error _ => simp [hsf] at h
-      | ok cs =>
-        simp only [hsf] at h
-        cases hr : ep.recv with
-        | none => simp [hr] at h
-        | some r =>
-          simp only [hr] at h
-          cases hrf : CryptoVerification.LibsignalSpqrV1.ChainEpochDirection.fromPb r with
-          | error _ => simp [hrf] at h
-          | ok cr =>
-            simp only [hrf] at h
-            cases htl : Chain.linksFromPb rest with
-            | error _ => simp [htl] at h
-            | ok tl =>
-              simp only [htl, Pure.pure, Except.pure, Except.ok.injEq] at h
-              subst h
-              simp [ih htl]
-
-theorem chainFromPb_links_len {cPb : ChainPB} {ch0 : Chain}
-    (h : Chain.fromPb cPb = .ok ch0) :
-    ch0.links.length = cPb.links.length := by
-  unfold Chain.fromPb at h
-  cases hd : Direction.fromI32? cPb.direction with
-  | none => simp [hd, Bind.bind, Except.bind] at h
-  | some dir =>
-    simp only [hd, Bind.bind, Except.bind] at h
-    cases hl : Chain.linksFromPb cPb.links with
-    | error _ => simp [hl] at h
-    | ok links =>
-      simp only [hl] at h
-      cases hp : cPb.params with
-      | none => simp [hp] at h
-      | some params =>
-        simp only [hp, Pure.pure, Except.pure, Except.ok.injEq] at h
-        subst h
-        exact linksFromPb_length_eq hl
+    rcases res with ⟨ch2, idx, msgKey⟩; right
+    refine ⟨ch2, idx, msgKey, rfl, ?_, by rw [heq1, sendAfterChain1Pure, hep_f, hsk]; rfl⟩
+    unfold Chain.sendKey at hsk
+    split at hsk <;> [contradiction; skip]
+    cases heidx : ch1.epochIdx (sOut.msg.epoch - 1#64) with
+    | error _ =>
+      simp [heidx, CryptoVerification.LibsignalSpqrV1.ChainResult.ofError, Bind.bind, Except.bind] at hsk
+    | ok idx0 =>
+      simp only [heidx, CryptoVerification.LibsignalSpqrV1.ChainResult.ofError, Bind.bind, Except.bind] at hsk
+      have hlen1 :
+          (if ch1.sendEpoch != (sOut.msg.epoch - 1#64) then
+             let dropCount := idx0 - CryptoVerification.LibsignalSpqrV1.EPOCHS_TO_KEEP_PRIOR_TO_SEND_EPOCH
+             let epochIndex' := idx0 - dropCount
+             ({ ch1 with sendEpoch := sOut.msg.epoch - 1#64
+                         links := CryptoVerification.LibsignalSpqrV1.Chain.clearSendNextPrefix
+                           epochIndex' (ch1.links.drop dropCount) }, epochIndex')
+           else (ch1, idx0)).1.links.length ≤ ch1.links.length := by
+        split
+        · have hclr : ∀ k (ls : List ChainEpoch),
+              (CryptoVerification.LibsignalSpqrV1.Chain.clearSendNextPrefix k ls).length = ls.length := by
+            intro k ls; induction k generalizing ls with
+            | zero => simp [CryptoVerification.LibsignalSpqrV1.Chain.clearSendNextPrefix]
+            | succ k' ih =>
+              cases ls with
+              | nil => simp [CryptoVerification.LibsignalSpqrV1.Chain.clearSendNextPrefix]
+              | cons _ _ => simp [CryptoVerification.LibsignalSpqrV1.Chain.clearSendNextPrefix, ih]
+          simp [hclr]
+        · exact Nat.le_refl _
+      generalize hp1 : (if ch1.sendEpoch != (sOut.msg.epoch - 1#64) then _ else (ch1, idx0)) = p1 at hsk hlen1
+      rcases p1 with ⟨self1, eIdx⟩; dsimp only at hsk hlen1
+      cases hget : self1.links[eIdx]? with
+      | none => rw [hget] at hsk; contradiction
+      | some link =>
+        rw [hget] at hsk
+        cases hn : link.send.nextKey (spqrHkdfWith F) with
+        | error _ => simp [hn, CryptoVerification.LibsignalSpqrV1.ChainResult.ofPanic] at hsk
+        | ok nk =>
+          simp only [hn, CryptoVerification.LibsignalSpqrV1.ChainResult.ofPanic,
+            Pure.pure, Except.pure] at hsk
+          injection hsk with hpair; injection hpair with hch2 _; rw [← hch2]; simpa using hlen1
 
 theorem chainFromVn_links_len {hkdf : CryptoVerification.LibsignalSpqrV1.HkdfFn}
     {vn : VersionNegotiationPB} {ch0 : Chain}
@@ -491,21 +332,15 @@ theorem chainFromVn_links_len {hkdf : CryptoVerification.LibsignalSpqrV1.HkdfFn}
     cases hp : vn.chainParams with
     | none => simp [hp] at h
     | some params =>
-      simp only [hp] at h
-      unfold Chain.new at h
-      dsimp only at h
-      injection h with hch0
-      rw [← hch0]
-      rfl
+      simp only [hp] at h; unfold Chain.new at h; dsimp only at h
+      injection h with hch0; rw [← hch0]; rfl
 
 /-! ## 2. Branch-Exact Heap & Stack Budgets (`0x0c00..0x1004` & `0x1188..0x11fc`) -/
 
 @[expose] def sendAfterChain0Cost (F : ShaCompress)
     (addEpochCost : Nat → Nat) (sendKeyCost : Nat) (intoPbCost : Nat → Nat)
     (tailCost : Nat) (sOut : V1Send spqrPolyApi (spqrAuthApi F)) (ch0 : Chain) : Nat :=
-  let addCost := match sOut.key with
-    | none => 0
-    | some _ => addEpochCost ch0.links.length
+  let addCost := match sOut.key with | none => 0 | some _ => addEpochCost ch0.links.length
   addCost + sendKeyCost +
   let ch1? : Option Chain := match sOut.key with
     | none => some ch0
@@ -539,8 +374,7 @@ theorem chainFromVn_links_len {hkdf : CryptoVerification.LibsignalSpqrV1.HkdfFn}
         | .ok ch0 =>
           sendAfterChain0Cost F B.chainAddEpochPhys B.chainSendKeyPhys optAllocPhysCost
             tailPhys sOut ch0
-      else
-        tailPhys
+      else tailPhys
 
 @[expose] def sendChainSlotsNeed (F : ShaCompress) (B : CliSpqrSendBudgets)
     (encodeSlotsNeed : Nat) (stPb : PqRatchetState)
@@ -564,8 +398,7 @@ theorem chainFromVn_links_len {hkdf : CryptoVerification.LibsignalSpqrV1.HkdfFn}
         | .ok ch0 =>
           sendAfterChain0Cost F B.chainAddEpochSlots B.chainSendKeySlots optAllocSlotsCost
             tailSlots sOut ch0
-      else
-        tailSlots
+      else tailSlots
 
 /-- Callee stack budget covering every external/local `BL` in `0x0c00..0x1004` & `0x1188..0x11fc`. -/
 @[expose] def sendChainCalleeStack {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -576,43 +409,5 @@ theorem chainFromVn_links_len {hkdf : CryptoVerification.LibsignalSpqrV1.HkdfFn}
         (Nat.max B.chainAddEpochStack
           (Nat.max B.chainSendKeyStack
             (Nat.max B.msgSerializeStack B.statesIntoPbStack)))))
-
-theorem sendChainCalleeStack_bounds {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {m : MallocngIface onExit pl} {B : CliSpqrSendBudgets} {calleeStack : Nat}
-    (h : sendChainCalleeStack m B ≤ calleeStack) :
-    256 + m.freeStackNeed ≤ calleeStack ∧
-    352 + m.mallocStackNeed + m.freeStackNeed ≤ calleeStack ∧
-    64 + m.freeStackNeed ≤ calleeStack ∧
-    32 + m.freeStackNeed ≤ calleeStack ∧
-    m.freeStackNeed ≤ calleeStack ∧
-    B.chainFromVnStack ≤ calleeStack ∧
-    B.chainAddEpochStack ≤ calleeStack ∧
-    B.chainSendKeyStack ≤ calleeStack ∧
-    B.msgSerializeStack ≤ calleeStack ∧
-    B.statesIntoPbStack ≤ calleeStack := by
-  unfold sendChainCalleeStack at h
-  simp only [Nat.max_le] at h
-  omega
-
-/-! ## 3. BitVec Branch Conditions (`cmn x23, #1`, `cmp w8, #0`) -/
-
-theorem ofNat64_ne_niche {n : Nat} (hn : n < 2 ^ 63) :
-    BitVec.ofNat 64 n ≠ vecNoneNicheWord := by
-  intro h
-  have h1 := congrArg BitVec.toNat h
-  simp only [vecNoneNicheWord, BitVec.toNat_ofNat] at h1
-  have hm : n % 2 ^ 64 = n := Nat.mod_eq_of_lt (by omega)
-  rw [hm] at h1
-  omega
-
-theorem slt_zero_i32_iff (v : BitVec 32) :
-    Version.v0.toI32.slt v = !(v.sle 0#32) := by
-  change decide ((0#32).toInt < v.toInt) = !decide (v.toInt ≤ (0#32).toInt)
-  rw [show (0#32 : BitVec 32).toInt = 0 from rfl]
-  by_cases h : (0 : Int) < v.toInt
-  · have hle : ¬ v.toInt ≤ 0 := by omega
-    simp [h, hle]
-  · have hle : v.toInt ≤ 0 := by omega
-    simp [h, hle]
 
 end LibsignalBinary.Proofs.Cli.SpqrSendChainPure

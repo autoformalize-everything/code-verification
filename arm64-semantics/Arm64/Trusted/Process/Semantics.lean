@@ -9,6 +9,7 @@ limitations under the License.
 
 module
 
+public import AsmCore.Process.Semantics
 public import Arm64.Trusted.Process.Loader
 public import Arm64.Trusted.Process.Assumptions
 public import Arm64.Trusted.Syscalls
@@ -18,15 +19,14 @@ public import Arm64.Trusted.Linux.Effects
 # Whole-Binary ELF Process Semantics & Safety/Correctness Specifications (`Arm64.Trusted.Process.Semantics`)
 
 - **Layer / Role**: `Arm64` Trusted Computing Base (`Role::Spec`, definitions only, 0 theorems).
-- **Purpose & Key Exports**: Process-level termination and safety relations over `Arm64.Step` /
-  `Arm64.Steps` / `Arm64.StepsTrace` / `Arm64.StepReachesTrace` (`Program.pureWithSvc`,
-  `Program.pureMem`, `ProcessTerminatedOutcome`, `ProcessExitsWith`, `ProcessExitsWithTrace`,
-  partial-correctness `ProcessPartialRunsTo`, and demonic total-correctness `ProcessRunsTo`) and
-  the top-level whole-binary specifications over raw
-  ELF bytes, an input precondition `pre`, a relational postcondition `post`, and an optional
-  effect-trace postcondition `tracePost` (defaulting to `True` so trace-unaware specifications are
-  unaffected): total `ElfRunsTo` (with the wrappers `ElfCorrect` (exit `0`) and `ElfSafe` (exit `0`,
-  trivial `post`)) and partial `ElfPartialRunsTo` (no termination claim).
+- **Purpose & Key Exports**: Defines `Program.pureWithSvc` / `Program.pureMem`, instantiates
+  `AsmCore.Process.Machine` for AArch64 Linux (`arm64Machine`, with `Arm64.Effect`, `Arm64.Steps`,
+  `Arm64.StepsTrace`, and demonic `Arm64.StepReachesTrace`), and re-exports process-level and
+  whole-binary specifications (`ProcessTerminatedOutcome`, `ProcessExitsWith`,
+  `ProcessExitsWithTrace`, partial-correctness `ProcessPartialRunsTo`, demonic total-correctness
+  `ProcessRunsTo`, `ElfRunsTo`, `ElfPartialRunsTo`, per-point server responsiveness
+  `Responsive`, `ElfCorrect`, `ElfSafe`) with optional effect-trace postcondition `tracePost` and
+  every-step property `always` (both defaulting to `True`) and all default arguments preserved.
 - **When to read**: Read when auditing a whole-binary theorem statement (`ElfRunsTo`,
   `ElfPartialRunsTo`, `ElfCorrect`, `ElfSafe`). Proof rules, per-image stepping stones, and
   executable runners live in `ProofLib/Process.lean`.
@@ -65,12 +65,28 @@ abbrev Program.pureMem : Program := Program.pureWithSvc Syscall.standard
 
 namespace Process
 
+/-- Linux AArch64 instantiation of the ISA-agnostic `AsmCore.Process.Machine` interface. -/
+abbrev arm64Machine : AsmCore.Process.Machine where
+  State := Arm64.State
+  Program := Arm64.Program
+  defaultProg := Program.pureMem
+  Step := Arm64.Step
+  Steps := Arm64.Steps
+  StepReaches := Arm64.StepReaches
+  Effect := Arm64.Effect
+  StepsTrace := Arm64.StepsTrace
+  StepReachesTrace := Arm64.StepReachesTrace
+  statusOf := fun s => s.status
+  osOf := fun s => s.os
+  parseElf := ElfImage.parse
+  loadState := fun img inputs => img.loadState inputs
+  inputsValid := ProcessInputs.Valid
+
 /-- State `sf` has terminated normally (`SYS_exit` / `SYS_exit_group` with `signal = none`) or
     by fatal signal (`ExecStatus.Signaled sig` with `exitCode = 128 + sig.toNat` and
     `signal = some sig.toNat`), yielding observable outcome `out`. -/
-def ProcessTerminatedOutcome (sf : State) (out : ProcessOutcome) : Prop :=
-  (∃ code, sf.status = .Exited code ∧ out = ProcessOutcome.ofState code sf) ∨
-  (∃ sig, sf.status = .Signaled sig ∧ out = ProcessOutcome.ofSignal sig sf)
+abbrev ProcessTerminatedOutcome (sf : State) (out : ProcessOutcome) : Prop :=
+  AsmCore.Process.ProcessTerminatedOutcome arm64Machine sf out
 
 /-- Execution of `prog` from initial state `s0` reaches a terminated state `sf` (`.Exited` or
     `.Signaled`) whose observable outcome (`exitCode`, `signal`, `stdout`, `stderr`, `fs`) is
@@ -84,108 +100,69 @@ def ProcessExitsWith (prog : Program) (s0 : State) (out : ProcessOutcome) : Prop
     reaches a terminated state `sf` (`.Exited` or `.Signaled`) whose observable outcome
     (`exitCode`, `signal`, `stdout`, `stderr`, `fs`) is `out` and whose emitted effect trace is
     `tr`. -/
-def ProcessExitsWithTrace (prog : Program) (s0 : State) (out : ProcessOutcome)
+abbrev ProcessExitsWithTrace (prog : Program) (s0 : State) (out : ProcessOutcome)
     (tr : List Effect) : Prop :=
-  ∃ sf,
-    StepsTrace prog s0 sf tr ∧
-    ProcessTerminatedOutcome sf out
+  AsmCore.Process.ProcessExitsWith arm64Machine prog s0 out tr
 
-/-- Partial correctness (step safety) of the process run of `prog` from initial state `s0`: every
-    state `s'` reachable from `s0` under `StepsTrace prog` with effect trace `tr` either
-    - has terminated (`ProcessTerminatedOutcome s' out`, `.Exited` or `.Signaled`) with
-      `post out` and `tracePost out tr` (default `True`),
-    - has stopped with virtual or physical memory exhaustion (`.OutOfMemory` in
-      `brk`/`mmap`/`mprotect`/`mremap`) and satisfies `oom s'` (default `False`), or
-    - is `.Running` and can take a valid `Step prog` transition.
-    In particular, no reachable state ever faults (`.Exception`), halts on unmapped/undecodable
-    memory (`.Halted`), or hits a hook panic (`.Panicked`), and every terminated outcome satisfies
-    `post` and `tracePost`. This makes **no termination claim**: a run that never stops satisfies
-    it as long as it never gets stuck, so `post`, `oom`, and `tracePost` constrain only the runs
-    that do stop. -/
-def ProcessPartialRunsTo (prog : Program) (s0 : State)
+/-- Partial correctness (step safety) of the process run of `prog` from initial state `s0`. -/
+abbrev ProcessPartialRunsTo (prog : Program) (s0 : State)
     (post : ProcessOutcome → Prop)
     (oom : State → Prop := fun _ => False)
-    (tracePost : ProcessOutcome → List Effect → Prop := fun _ _ => True) : Prop :=
-  ∀ s' tr, StepsTrace prog s0 s' tr →
-    (∃ out, ProcessTerminatedOutcome s' out ∧ post out ∧ tracePost out tr) ∨
-    (s'.status = .OutOfMemory ∧ oom s') ∨
-    (s'.status = .Running ∧ ∃ s'', Step prog s' s'')
+    (tracePost : ProcessOutcome → List Effect → Prop := fun _ _ => True)
+    (always : State → List Effect → Prop := fun _ _ => True) : Prop :=
+  AsmCore.Process.ProcessPartialRunsTo arm64Machine prog s0 post oom tracePost always
+
+/-- Responsiveness at `(s, tr)` (`AsmCore.Process.Responsive`): every request `req` accepted by
+    `requestReady s tr` is handled (`requestHandled s tr req`) on every execution branch of `prog`
+    in finitely many steps. Use as (part of) `always` in `ProcessPartialRunsTo` /
+    `ElfPartialRunsTo`. -/
+abbrev Responsive (prog : Program) {Request : Type}
+    (requestReady : State → List Effect → Request → Prop)
+    (requestHandled : State → List Effect → Request → State → List Effect → Prop)
+    (s : State) (tr : List Effect) : Prop :=
+  AsmCore.Process.Responsive arm64Machine prog requestReady requestHandled s tr
 
 /-- Total correctness (demonic reachability, `StepReachesTrace`) of the process run of `prog` from
-    initial state `s0`: every execution branch terminates in finitely many `Step prog` transitions
-    with accumulated effect trace `tr` at a state `sf` that either has terminated
-    (`ProcessTerminatedOutcome sf out`, `.Exited` or `.Signaled`) with `post out` and
-    `tracePost out tr` (default `True`), or has stopped with virtual or physical memory exhaustion
-    (`.OutOfMemory`) satisfying `oom sf` (default `False`), without ever faulting, halting on
-    unmapped memory, getting stuck, or diverging. -/
-def ProcessRunsTo (prog : Program) (s0 : State)
+    initial state `s0`. -/
+abbrev ProcessRunsTo (prog : Program) (s0 : State)
     (post : ProcessOutcome → Prop)
     (oom : State → Prop := fun _ => False)
     (tracePost : ProcessOutcome → List Effect → Prop := fun _ _ => True) : Prop :=
-  StepReachesTrace prog (fun sf tr =>
-    (∃ out, ProcessTerminatedOutcome sf out ∧ post out ∧ tracePost out tr) ∨
-    (sf.status = .OutOfMemory ∧ oom sf)) s0 []
+  AsmCore.Process.ProcessRunsTo arm64Machine prog s0 post oom tracePost
 
-/-- Whole-binary specification over raw ELF64 `ET_EXEC` bytes:
-    1. `elfBytes` parses (`ElfImage.parse`) to a `WellFormed` static image `img`, unconditionally
-       (even if `pre` is unsatisfiable), and
-    2. for **every** `inputs : ProcessInputs` satisfying `pre inputs`, loading `img` with `inputs`
-       succeeds (`img.loadState inputs = .ok s0`) and the run of `prog` from `s0` satisfies
-       `ProcessRunsTo prog s0 (post inputs) (oom inputs) (tracePost inputs)`.
-    `post`, `oom`, and `tracePost` (default `True`) relate the outcome and emitted effect trace to
-    the inputs. Passing a minimal syscall bundle (`(prog := Program.stdioCli)`, `Program.fileIo`)
-    keeps unused syscall families out of the statement's constant closure. -/
-def ElfRunsTo (elfBytes : List (BitVec 8))
+/-- Whole-binary specification over raw AArch64 ELF64 `ET_EXEC` bytes. -/
+abbrev ElfRunsTo (elfBytes : List (BitVec 8))
     (pre : ProcessInputs → Prop)
     (post : ProcessInputs → ProcessOutcome → Prop)
     (oom : ProcessInputs → State → Prop := fun _ _ => False)
     (prog : Program := Program.pureMem)
     (tracePost : ProcessInputs → ProcessOutcome → List Effect → Prop := fun _ _ _ => True) : Prop :=
-  ∃ img,
-    ElfImage.parse elfBytes = .ok img ∧
-    ∀ inputs, pre inputs →
-      ∃ s0, img.loadState inputs = .ok s0 ∧
-        ProcessRunsTo prog s0 (post inputs) (oom inputs) (tracePost inputs)
+  AsmCore.Process.ElfRunsTo arm64Machine elfBytes pre post oom prog tracePost
 
-/-- Whole-binary **partial-correctness** specification: `ElfRunsTo` with `ProcessPartialRunsTo` in
-    place of `ProcessRunsTo`. `elfBytes` parses to a `WellFormed` image `img` unconditionally, and
-    for every `inputs` satisfying `pre inputs`, loading succeeds and every reachable state is
-    terminated with `post inputs` and `tracePost inputs`, out of memory with `oom inputs`, or
-    `.Running` with a next step. It makes **no termination claim**: it holds vacuously of the
-    outcome for runs that diverge. -/
-def ElfPartialRunsTo (elfBytes : List (BitVec 8))
+/-- Whole-binary **partial-correctness** specification over raw AArch64 ELF64 `ET_EXEC` bytes. -/
+abbrev ElfPartialRunsTo (elfBytes : List (BitVec 8))
     (pre : ProcessInputs → Prop)
     (post : ProcessInputs → ProcessOutcome → Prop)
     (oom : ProcessInputs → State → Prop := fun _ _ => False)
     (prog : Program := Program.pureMem)
-    (tracePost : ProcessInputs → ProcessOutcome → List Effect → Prop := fun _ _ _ => True) : Prop :=
-  ∃ img,
-    ElfImage.parse elfBytes = .ok img ∧
-    ∀ inputs, pre inputs →
-      ∃ s0, img.loadState inputs = .ok s0 ∧
-        ProcessPartialRunsTo prog s0 (post inputs) (oom inputs) (tracePost inputs)
+    (tracePost : ProcessInputs → ProcessOutcome → List Effect → Prop := fun _ _ _ => True)
+    (always : ProcessInputs → State → List Effect → Prop := fun _ _ _ => True) : Prop :=
+  AsmCore.Process.ElfPartialRunsTo arm64Machine elfBytes pre post oom prog tracePost always
 
-/-- Whole-binary functional correctness: `ElfRunsTo` where every run with at least
-    `minPhysMem inputs` bytes of initial dynamic physical memory
-    (`inputs.init.physMemAvail ≥ minPhysMem inputs`, default `fun _ => 2 ^ 30` = `1 GiB`) exits
-    normally with status `0` (`out.exitCode = 0#64 ∧ out.signal = none`), satisfies
-    `post inputs out`, and never runs out of memory. -/
+/-- Whole-binary functional correctness over raw AArch64 ELF64 `ET_EXEC` bytes. -/
 abbrev ElfCorrect (elfBytes : List (BitVec 8))
     (pre : ProcessInputs → Prop)
     (post : ProcessInputs → ProcessOutcome → Prop)
     (prog : Program := Program.pureMem)
     (minPhysMem : ProcessInputs → Nat := fun _ => 2 ^ 30) : Prop :=
-  ElfRunsTo elfBytes
-    (fun inputs => inputs.init.physMemAvail ≥ minPhysMem inputs ∧ pre inputs)
-    (fun inputs out => out.exitCode = 0#64 ∧ out.signal = none ∧ post inputs out)
-    (oom := fun _ _ => False) (prog := prog)
+  AsmCore.Process.ElfCorrect arm64Machine elfBytes pre post prog minPhysMem
 
-/-- Whole-binary safety and clean exit: `ElfCorrect` with a trivial postcondition. -/
+/-- Whole-binary safety and clean exit over raw AArch64 ELF64 `ET_EXEC` bytes. -/
 abbrev ElfSafe (elfBytes : List (BitVec 8))
     (pre : ProcessInputs → Prop := ProcessInputs.Valid)
     (prog : Program := Program.pureMem)
     (minPhysMem : ProcessInputs → Nat := fun _ => 2 ^ 30) : Prop :=
-  ElfCorrect elfBytes pre (fun _ _ => True) (prog := prog) (minPhysMem := minPhysMem)
+  AsmCore.Process.ElfSafe arm64Machine elfBytes pre prog minPhysMem
 
 end Process
 

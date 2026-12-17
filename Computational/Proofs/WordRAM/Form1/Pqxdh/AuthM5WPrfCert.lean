@@ -23,19 +23,8 @@ import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KS
 import Computational.Proofs.WordRAM.Compile.PqMFAuthM5PrfDefs
 import Computational.Proofs.WordRAM.Compile.PqMFAuthM5PrfStatsSend
 import Computational.Proofs.WordRAM.Compile.PqMFAuthM5PrfStatsSlot
-import Computational.Proofs.WordRAM.Form1.Pqxdh.AuthM5WPrfCkRecvDynX
-import Computational.Proofs.WordRAM.Form1.Pqxdh.AuthM5WPrfCkRecvShape
-import Computational.Proofs.WordRAM.Form1.Pqxdh.AuthM5WPrfCkSendDynX
-import Computational.Proofs.WordRAM.Form1.Pqxdh.AuthM5WPrfCkSendShape
 import Computational.Proofs.WordRAM.Form1.Pqxdh.AuthM5WPrfCore
 import Computational.Proofs.WordRAM.Form1.Pqxdh.AuthM5WPrfCoreStatic
-import Computational.Proofs.WordRAM.Form1.Pqxdh.AuthM5WPrfDynXBase
-import Computational.Proofs.WordRAM.Form1.Pqxdh.AuthM5WPrfHonest
-import Computational.Proofs.WordRAM.Form1.Pqxdh.AuthM5WPrfHonestBase
-import Computational.Proofs.WordRAM.Form1.Pqxdh.AuthM5WPrfMkRecvDynX
-import Computational.Proofs.WordRAM.Form1.Pqxdh.AuthM5WPrfMkRecvShape
-import Computational.Proofs.WordRAM.Form1.Pqxdh.AuthM5WPrfMkSendDynX
-import Computational.Proofs.WordRAM.Form1.Pqxdh.AuthM5WPrfMkSendShape
 import Computational.Proofs.WordRAM.Form1.Pqxdh.AuthM5WPrfShapeBase
 
 /-!
@@ -95,51 +84,17 @@ open Computational.Proofs.WordRAM.Compile.PqMFAuthM5PrfStatsSend (ckSendH_inRang
 open Computational.Proofs.WordRAM.Compile.PqMFAuthM5PrfStatsSlot (ckRecvH_inRange mkRecvH_inRange)
 open Computational.Proofs.WordRAM.Form1.Pqxdh.AuthM5WInterface (AuthM5CkRecvCert AuthM5CkSendCert
   AuthM5MkRecvCert AuthM5MkSendCert)
-open Computational.Proofs.WordRAM.Form1.Pqxdh.AuthM5WPrfCkRecvDynX (m5CkRecv_handle_exactX_off
-  m5CkRecv_handle_exactX_on)
-open Computational.Proofs.WordRAM.Form1.Pqxdh.AuthM5WPrfCkRecvShape (m5CkRecv_finish_ok
-  m5CkRecv_handle_ok m5CkRecv_init_ok)
-open Computational.Proofs.WordRAM.Form1.Pqxdh.AuthM5WPrfCkSendDynX (m5CkSend_handle_exactX_off
-  m5CkSend_handle_exactX_on)
-open Computational.Proofs.WordRAM.Form1.Pqxdh.AuthM5WPrfCkSendShape (m5CkSend_finish_ok
-  m5CkSend_handle_ok m5CkSend_init_ok)
-open Computational.Proofs.WordRAM.Form1.Pqxdh.AuthM5WPrfCore (M5CkArmPack M5MkArmPack)
-open Computational.Proofs.WordRAM.Form1.Pqxdh.AuthM5WPrfCoreStatic
-  (canonM5CkRecv_costAtS_off_le canonM5CkRecv_costAtS_on_le canonM5CkRecv_handle_kind1_guarded
-   canonM5CkSend_costAtS_off_le canonM5CkSend_costAtS_on_le canonM5CkSend_handle_kind1_guarded
-   canonM5MkRecv_costAtS_off_le canonM5MkRecv_costAtS_on_le canonM5MkRecv_handle_kind1_guarded
-   canonM5MkSend_costAtS_off_le canonM5MkSend_costAtS_on_le canonM5MkSend_handle_kind1_guarded
-   m5CkRecv_compReq_le m5CkRecv_hp_fix_le m5CkSend_compReq_le m5CkSend_hp_fix_le
-   m5MkRecv_compReq_le m5MkRecv_hp_fix_le m5MkRecv_wireRedR_queryCaps
-   m5MkSend_compReq_le m5MkSend_hp_fix_le m5MkSend_wireRedR_queryCaps)
-open Computational.Proofs.WordRAM.Form1.Pqxdh.AuthM5WPrfDynXBase (m5CkRecv_finish_exactX
-  m5CkRecv_init_exactX m5CkSend_finish_exactX m5CkSend_init_exactX m5MkRecv_finish_exactX
-  m5MkRecv_init_exactX m5MkSend_finish_exactX m5MkSend_init_exactX)
-open Computational.Proofs.WordRAM.Form1.Pqxdh.AuthM5WPrfHonest (M5CkRecvHonStTop M5CkSendHonStTop
-  m5CkRecv_stHon_init m5CkRecv_stHon_step m5CkSend_stHon_init m5CkSend_stHon_step
-  m5MkRecv_stHon_init m5MkRecv_stHon_step m5MkSend_stHon_init m5MkSend_stHon_step)
-open Computational.Proofs.WordRAM.Form1.Pqxdh.AuthM5WPrfHonestBase (m5MkSendHonSt m5SlotHonSt)
-open Computational.Proofs.WordRAM.Form1.Pqxdh.AuthM5WPrfMkRecvDynX (m5MkRecv_handle_exactX_off
-  m5MkRecv_handle_exactX_on)
-open Computational.Proofs.WordRAM.Form1.Pqxdh.AuthM5WPrfMkRecvShape (m5MkRecv_finish_ok
-  m5MkRecv_handle_ok m5MkRecv_init_ok)
-open Computational.Proofs.WordRAM.Form1.Pqxdh.AuthM5WPrfMkSendDynX (m5MkSend_handle_exactX_off
-  m5MkSend_handle_exactX_on)
-open Computational.Proofs.WordRAM.Form1.Pqxdh.AuthM5WPrfMkSendShape (m5MkSend_finish_ok
-  m5MkSend_handle_ok m5MkSend_init_ok)
-open Computational.Proofs.WordRAM.Form1.Pqxdh.AuthM5WPrfShapeBase (M5CkRecvReach M5CkSendReach
-  M5MkRecvReach M5MkSendReach)
+open Computational.Proofs.WordRAM.Form1.Pqxdh.AuthM5WPrfCore (M5PrfArmPack ckFlavor mkFlavor)
+open Computational.Proofs.WordRAM.Form1.Pqxdh.AuthM5WPrfCoreStatic (m5CkRecvStatic m5CkSendStatic
+  m5MkRecvStatic m5MkRecv_wireRedR_queryCaps m5MkSendStatic m5MkSend_wireRedR_queryCaps)
+open Computational.Proofs.WordRAM.Form1.Pqxdh.AuthM5WPrfShapeBase (m5CkRecvShape m5CkSendShape
+  m5MkRecvShape m5MkSendShape)
 
-private noncomputable def m5CkSendPack (S : Setup) : M5CkArmPack S where
+private noncomputable def m5CkSendPack (S : Setup) : M5PrfArmPack ckFlavor S where
   P0 := prfCkSend1KeyKindProg S
   PH := prfCkSend1KeyKindProgH S
   sp := m5CkSendSplitNums S
-  L1 := 42781
-  L2 := 3392551
-  L3 := 49526
-  W_sum := 225000000
-  Q_raw := 995
-  H_raw := 998
+  L1 := 42781; L2 := 3392551; L3 := 49526; W_sum := 225000000; Q_raw := 995; H_raw := 998
   hL1 := by decide
   hL2 := by decide
   hL3 := by decide
@@ -154,42 +109,24 @@ private noncomputable def m5CkSendPack (S : Setup) : M5CkArmPack S where
   red_of_ge64 b {_} hw n := m5CkSendRed_of_ge64 S b hw n
   rawStats hs := m5CkSend_rawStats hs
   tight hs := m5CkSend_tight hs
-  inRange := ckSendH_inRange S
-  q_prim := prfCkSend1KeyKindProgH_q_prim S
   redGenOK b {_ _} hs := canonM5CkSend_redGenOK1HT S b hs
   fuels_ok b {_ _} hs := m5CkSend_fuels_ok S b hs
-  hp_fix_le b {_} hw := m5CkSend_hp_fix_le S b hw
   hp_split_le b := (m5CkSendSplitOK S b).split_le
-  compReq_le b {_} hw := m5CkSend_compReq_le S b hw
-  costAtS_on_le := canonM5CkSend_costAtS_on_le S
-  costAtS_off_le := canonM5CkSend_costAtS_off_le S
   init_queries_zero := canonM5CkSend_init_queries_zero S
   finish_queries_le := canonM5CkSend_finish_queries_le S
   handle_queries_le := canonM5CkSend_handle_queries_le S
-  handle_kind1_guarded := canonM5CkSend_handle_kind1_guarded S
-  Reach b {_} _ n c s := M5CkSendReach S b n c s
-  HonSt b {_} hw := @M5CkSendHonStTop S b _ hw
-  init_ok := m5CkSend_init_ok
-  init_exactX := m5CkSend_init_exactX
-  handle_ok := m5CkSend_handle_ok
-  handle_exactX_on := m5CkSend_handle_exactX_on
-  handle_exactX_off := m5CkSend_handle_exactX_off
-  finish_ok := m5CkSend_finish_ok
-  finish_exactX := m5CkSend_finish_exactX
-  stHon_init b {_} hw := m5CkSend_stHon_init S b hw
-  stHon_step b {_ _} hw := m5CkSend_stHon_step S b hw
-  elim_eq b P A a c := prfCkSend1KeyKindProgH_elim P S b (fun _ => A.1.run) a c
+  wireRedR_queryCaps := by
+    intro _ _ _ hs _ hAdv _ x _ j
+    exact M5PrfArmPack.ck_wireRedR_queryCaps hs (prfCkSend1KeyKindProgH S _)
+      (prfCkSend1KeyKindProgH_q_prim S _) hAdv x j
+  stat := m5CkSendStatic S
+  shape := m5CkSendShape S
 
-private noncomputable def m5CkRecvPack (S : Setup) : M5CkArmPack S where
+private noncomputable def m5CkRecvPack (S : Setup) : M5PrfArmPack ckFlavor S where
   P0 := prfCkRecv1KeyKindProg S
   PH := prfCkRecv1KeyKindProgH S
   sp := m5CkRecvSplitNums S
-  L1 := 42781
-  L2 := 3813171
-  L3 := 14026
-  W_sum := 241000000
-  Q_raw := 1020
-  H_raw := 1023
+  L1 := 42781; L2 := 3813171; L3 := 14026; W_sum := 241000000; Q_raw := 1020; H_raw := 1023
   hL1 := by decide
   hL2 := by decide
   hL3 := by decide
@@ -204,42 +141,24 @@ private noncomputable def m5CkRecvPack (S : Setup) : M5CkArmPack S where
   red_of_ge64 b {_} hw n := m5CkRecvRed_of_ge64 S b hw n
   rawStats hs := m5CkRecv_rawStats hs
   tight hs := m5CkRecv_tight hs
-  inRange := ckRecvH_inRange S
-  q_prim := prfCkRecv1KeyKindProgH_q_prim S
   redGenOK b {_ _} hs := canonM5CkRecv_redGenOK1HT S b hs
   fuels_ok b {_ _} hs := m5CkRecv_fuels_ok S b hs
-  hp_fix_le b {_} hw := m5CkRecv_hp_fix_le S b hw
   hp_split_le b := (m5CkRecvSplitOK S b).split_le
-  compReq_le b {_} hw := m5CkRecv_compReq_le S b hw
-  costAtS_on_le := canonM5CkRecv_costAtS_on_le S
-  costAtS_off_le := canonM5CkRecv_costAtS_off_le S
   init_queries_zero := canonM5CkRecv_init_queries_zero S
   finish_queries_le := canonM5CkRecv_finish_queries_le S
   handle_queries_le := canonM5CkRecv_handle_queries_le S
-  handle_kind1_guarded := canonM5CkRecv_handle_kind1_guarded S
-  Reach b {_} _ n c s := M5CkRecvReach S b n c s
-  HonSt b {_} hw := @M5CkRecvHonStTop S b _ hw
-  init_ok := m5CkRecv_init_ok
-  init_exactX := m5CkRecv_init_exactX
-  handle_ok := m5CkRecv_handle_ok
-  handle_exactX_on := m5CkRecv_handle_exactX_on
-  handle_exactX_off := m5CkRecv_handle_exactX_off
-  finish_ok := m5CkRecv_finish_ok
-  finish_exactX := m5CkRecv_finish_exactX
-  stHon_init b {_} hw := m5CkRecv_stHon_init S b hw
-  stHon_step b {_ _} hw := m5CkRecv_stHon_step S b hw
-  elim_eq b P A a c := prfCkRecv1KeyKindProgH_elim P S b (fun _ => A.1.run) a c
+  wireRedR_queryCaps := by
+    intro _ _ _ hs _ hAdv _ x _ j
+    exact M5PrfArmPack.ck_wireRedR_queryCaps hs (prfCkRecv1KeyKindProgH S _)
+      (prfCkRecv1KeyKindProgH_q_prim S _) hAdv x j
+  stat := m5CkRecvStatic S
+  shape := m5CkRecvShape S
 
-private noncomputable def m5MkSendPack (S : Setup) : M5MkArmPack S where
+private noncomputable def m5MkSendPack (S : Setup) : M5PrfArmPack mkFlavor S where
   P0 := prfMkSend1KeyKindProg S
   PH := prfMkSend1KeyKindProgH S
   sp := m5MkSendSplitNums S
-  L1 := 45781
-  L2 := 3914551
-  L3 := 52151
-  W_sum := 247000000
-  Q_raw := 1075
-  H_raw := 1078
+  L1 := 45781; L2 := 3914551; L3 := 52151; W_sum := 247000000; Q_raw := 1075; H_raw := 1078
   hL1 := by decide
   hL2 := by decide
   hL3 := by decide
@@ -254,44 +173,22 @@ private noncomputable def m5MkSendPack (S : Setup) : M5MkArmPack S where
   red_of_ge64 b {_} hw n := m5MkSendRed_of_ge64 S b hw n
   rawStats hs := m5MkSend_rawStats hs
   tight hs := m5MkSend_tight hs
-  inRange := mkSendH_inRange S
-  q_prim := prfMkSend1KeyKindProgH_q_prim S
-  q_prf_P0 b A := (pqxdhAuth1KeyKind_mkSend_bounded S b A).1
-  wireRedR_queryCaps := m5MkSend_wireRedR_queryCaps
   redGenOK b {_ _} hs := canonM5MkSend_redGenOK1HT S b hs
   fuels_ok b {_ _} hs := m5MkSend_fuels_ok S b hs
-  hp_fix_le b {_} hw := m5MkSend_hp_fix_le S b hw
   hp_split_le b := (m5MkSendSplitOK S b).split_le
-  compReq_le b {_} hw := m5MkSend_compReq_le S b hw
-  costAtS_on_le := canonM5MkSend_costAtS_on_le S
-  costAtS_off_le := canonM5MkSend_costAtS_off_le S
   init_queries_zero := canonM5MkSend_init_queries_zero S
   finish_queries_le := canonM5MkSend_finish_queries_le S
   handle_queries_le := canonM5MkSend_handle_queries_le S
-  handle_kind1_guarded := canonM5MkSend_handle_kind1_guarded S
-  Reach b {_} _ n c s := M5MkSendReach S b n c s
-  HonSt _ {_} _ := m5MkSendHonSt
-  init_ok := m5MkSend_init_ok
-  init_exactX := m5MkSend_init_exactX
-  handle_ok := m5MkSend_handle_ok
-  handle_exactX_on := m5MkSend_handle_exactX_on
-  handle_exactX_off := m5MkSend_handle_exactX_off
-  finish_ok := m5MkSend_finish_ok
-  finish_exactX := m5MkSend_finish_exactX
-  stHon_init b {_} hw := m5MkSend_stHon_init S b hw
-  stHon_step b {_ _} hw := m5MkSend_stHon_step S b hw
-  elim_eq b P A := prfMkSend1KeyKindProgH_elim P S b (fun _ => A.1.run)
+  wireRedR_queryCaps := by
+    intro _ _ _ hs _ hAdv hOK u _ j; cases u; exact m5MkSend_wireRedR_queryCaps hs hAdv hOK j
+  stat := m5MkSendStatic S
+  shape := m5MkSendShape S
 
-private noncomputable def m5MkRecvPack (S : Setup) : M5MkArmPack S where
+private noncomputable def m5MkRecvPack (S : Setup) : M5PrfArmPack mkFlavor S where
   P0 := prfMkRecv1KeyKindProg S
   PH := prfMkRecv1KeyKindProgH S
   sp := m5MkRecvSplitNums S
-  L1 := 45781
-  L2 := 3988171
-  L3 := 14026
-  W_sum := 248500000
-  Q_raw := 1020
-  H_raw := 1023
+  L1 := 45781; L2 := 3988171; L3 := 14026; W_sum := 248500000; Q_raw := 1020; H_raw := 1023
   hL1 := by decide
   hL2 := by decide
   hL3 := by decide
@@ -306,52 +203,41 @@ private noncomputable def m5MkRecvPack (S : Setup) : M5MkArmPack S where
   red_of_ge64 b {_} hw n := m5MkRecvRed_of_ge64 S b hw n
   rawStats hs := m5MkRecv_rawStats hs
   tight hs := m5MkRecv_tight hs
-  inRange := mkRecvH_inRange S
-  q_prim := prfMkRecv1KeyKindProgH_q_prim S
-  q_prf_P0 b A := (pqxdhAuth1KeyKind_mkRecv_bounded S b A).1
-  wireRedR_queryCaps := m5MkRecv_wireRedR_queryCaps
   redGenOK b {_ _} hs := canonM5MkRecv_redGenOK1HT S b hs
   fuels_ok b {_ _} hs := m5MkRecv_fuels_ok S b hs
-  hp_fix_le b {_} hw := m5MkRecv_hp_fix_le S b hw
   hp_split_le b := (m5MkRecvSplitOK S b).split_le
-  compReq_le b {_} hw := m5MkRecv_compReq_le S b hw
-  costAtS_on_le := canonM5MkRecv_costAtS_on_le S
-  costAtS_off_le := canonM5MkRecv_costAtS_off_le S
   init_queries_zero := canonM5MkRecv_init_queries_zero S
   finish_queries_le := canonM5MkRecv_finish_queries_le S
   handle_queries_le := canonM5MkRecv_handle_queries_le S
-  handle_kind1_guarded := canonM5MkRecv_handle_kind1_guarded S
-  Reach b {_} _ n c s := M5MkRecvReach S b n c s
-  HonSt _ {_} _ := m5SlotHonSt
-  init_ok := m5MkRecv_init_ok
-  init_exactX := m5MkRecv_init_exactX
-  handle_ok := m5MkRecv_handle_ok
-  handle_exactX_on := m5MkRecv_handle_exactX_on
-  handle_exactX_off := m5MkRecv_handle_exactX_off
-  finish_ok := m5MkRecv_finish_ok
-  finish_exactX := m5MkRecv_finish_exactX
-  stHon_init b {_} hw := m5MkRecv_stHon_init S b hw
-  stHon_step b {_ _} hw := m5MkRecv_stHon_step S b hw
-  elim_eq b P A := prfMkRecv1KeyKindProgH_elim P S b (fun _ => A.1.run)
+  wireRedR_queryCaps := by
+    intro _ _ _ hs _ hAdv hOK u _ j; cases u; exact m5MkRecv_wireRedR_queryCaps hs hAdv hOK j
+  stat := m5MkRecvStatic S
+  shape := m5MkRecvShape S
 
 /-- **Closed Audit-M5 Arm 5 (`ckSend`)**: `prfCkSend1KeyKindProg` Word-RAM certificate
 (`0` open hypotheses). -/
 noncomputable def authM5CkSendCert_closed (S : Setup) : AuthM5CkSendCert S :=
-  (m5CkSendPack S).toCkSendCert (fun _ _ => rfl)
+  (m5CkSendPack S).toCkSendCert (ckSendH_inRange S) (prfCkSend1KeyKindProgH_q_prim S)
+    (fun b P A a c => prfCkSend1KeyKindProgH_elim P S b (fun _ => A.1.run) a c) (fun _ _ => rfl)
 
 /-- **Closed Audit-M5 Arm 6 (`ckRecv`)**: `prfCkRecv1KeyKindProg` Word-RAM certificate
 (`0` open hypotheses). -/
 noncomputable def authM5CkRecvCert_closed (S : Setup) : AuthM5CkRecvCert S :=
-  (m5CkRecvPack S).toCkRecvCert (fun _ _ => rfl)
+  (m5CkRecvPack S).toCkRecvCert (ckRecvH_inRange S) (prfCkRecv1KeyKindProgH_q_prim S)
+    (fun b P A a c => prfCkRecv1KeyKindProgH_elim P S b (fun _ => A.1.run) a c) (fun _ _ => rfl)
 
 /-- **Closed Audit-M5 Arm 7 (`mkSend`)**: `prfMkSend1KeyKindProg` Word-RAM certificate
 (`0` open hypotheses). -/
 noncomputable def authM5MkSendCert_closed (S : Setup) : AuthM5MkSendCert S :=
-  (m5MkSendPack S).toMkSendCert (fun _ _ => rfl)
+  (m5MkSendPack S).toMkSendCert (mkSendH_inRange S) (prfMkSend1KeyKindProgH_q_prim S)
+    (fun b A => (pqxdhAuth1KeyKind_mkSend_bounded S b A).1)
+    (fun b P A => prfMkSend1KeyKindProgH_elim P S b (fun _ => A.1.run)) (fun _ _ => rfl)
 
 /-- **Closed Audit-M5 Arm 8 (`mkRecv`)**: `prfMkRecv1KeyKindProg` Word-RAM certificate
 (`0` open hypotheses). -/
 noncomputable def authM5MkRecvCert_closed (S : Setup) : AuthM5MkRecvCert S :=
-  (m5MkRecvPack S).toMkRecvCert (fun _ _ => rfl)
+  (m5MkRecvPack S).toMkRecvCert (mkRecvH_inRange S) (prfMkRecv1KeyKindProgH_q_prim S)
+    (fun b A => (pqxdhAuth1KeyKind_mkRecv_bounded S b A).1)
+    (fun b P A => prfMkRecv1KeyKindProgH_elim P S b (fun _ => A.1.run)) (fun _ _ => rfl)
 
 end Computational.Proofs.WordRAM.Form1.Pqxdh.AuthM5WPrfCert

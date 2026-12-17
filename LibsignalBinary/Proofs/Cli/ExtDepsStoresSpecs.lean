@@ -34,6 +34,7 @@ namespace LibsignalBinary.Proofs.Cli.ExtDepsStoresSpecs
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
+open LibsignalBinary.Proofs.Runtime.Defs (openatCap)
 open AtomSep (
   SepProp Dfrac AbiSpec ptsToUninit fdCredit fsEntries
 )
@@ -201,7 +202,7 @@ abbrev getKyberPreKeySpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
     BoxedFuture24AddrOwn m.Block futPtr selfPtr addrPtr 0#8 ∗
     DirOwn m.Block selfPtr (pl.atomAddr cst8Atom.id) 8 dqDir changed ∗
     CliAddressRef m.Block addrPtr dqAddr nameBytes devId ∗
-    fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap physAvail slotsAvail
+    openatCap ∗ fsEntries dqFs entries ∗ m.Heap physAvail slotsAvail
   post := fun _ _ =>
     ∃ₛ pa sa : Nat,
       ⌜physAvail - physNeed ≤ pa ∧ slotsAvail - slotsNeed ≤ sa⌝ ∗
@@ -210,7 +211,7 @@ abbrev getKyberPreKeySpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
       BoxedFuture24AddrOwn m.Block futPtr selfPtr addrPtr 1#8 ∗
       DirOwn m.Block selfPtr (pl.atomAddr cst8Atom.id) 8 dqDir changed ∗
       CliAddressRef m.Block addrPtr dqAddr nameBytes devId ∗
-      fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa sa
+      openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa sa
 
 @[expose] def storeSessionPollSpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (m : MallocngIface onExit pl)
@@ -262,14 +263,14 @@ abbrev getKyberPreKeySpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
     ptsToUninit sretPtr 72 ∗
     BoxedFuture16SelfOwn m.Block futPtr selfPtr 0#8 ∗
     DirOwn m.Block selfPtr 1#64 0 dqOwn chOwn ∗
-    fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap physAvail slotsAvail
+    openatCap ∗ fsEntries dqFs entries ∗ m.Heap physAvail slotsAvail
   post := fun _ _ =>
     ∃ₛ pa sa : Nat,
       ⌜physAvail - physNeed ≤ pa ∧ slotsAvail - slotsNeed ≤ sa⌝ ∗
       PollReadyIdentityKeyPairResultOwn m.Block sretPtr (evalGetIdentityKeyPair entries chOwn) ∗
       BoxedFuture16SelfOwn m.Block futPtr selfPtr 1#8 ∗
       DirOwn m.Block selfPtr 1#64 0 dqOwn chOwn ∗
-      fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa sa
+      openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa sa
 
 @[expose] def getLocalRegistrationIdPollSpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (m : MallocngIface onExit pl)
@@ -285,14 +286,14 @@ abbrev getKyberPreKeySpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
     ptsToUninit sretPtr 48 ∗
     BoxedFuture16SelfOwn m.Block futPtr selfPtr 0#8 ∗
     DirOwn m.Block selfPtr 1#64 0 dqOwn chOwn ∗
-    fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap physAvail slotsAvail
+    openatCap ∗ fsEntries dqFs entries ∗ m.Heap physAvail slotsAvail
   post := fun _ _ =>
     ∃ₛ pa sa : Nat,
       ⌜physAvail - physNeed ≤ pa ∧ slotsAvail - slotsNeed ≤ sa⌝ ∗
       PollReadyU32ResultOwn m.Block sretPtr (evalGetLocalRegId entries chOwn) ∗
       BoxedFuture16SelfOwn m.Block futPtr selfPtr 1#8 ∗
       DirOwn m.Block selfPtr 1#64 0 dqOwn chOwn ∗
-      fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa sa
+      openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa sa
 
 @[expose] def saveIdentityPollSpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (m : MallocngIface onExit pl)
@@ -314,7 +315,7 @@ abbrev getKyberPreKeySpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
       (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full chPeers ∗
     CliAddressRef m.Block addrPtr dqAddr nameBytes devId ∗
     IdentityKeyAt keyPtr dqKey ik ∗
-    fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap physAvail slotsAvail
+    openatCap ∗ fsEntries dqFs entries ∗ m.Heap physAvail slotsAvail
   post := fun _ _ =>
     ∃ₛ pa sa : Nat,
       ⌜physAvail - physNeed ≤ pa ∧ slotsAvail - slotsNeed ≤ sa⌝ ∗
@@ -332,7 +333,7 @@ abbrev getKyberPreKeySpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
       BoxedFuture32Ptr3Own m.Block futPtr selfPtr addrPtr keyPtr 1#8 ∗
       CliAddressRef m.Block addrPtr dqAddr nameBytes devId ∗
       IdentityKeyAt keyPtr dqKey ik ∗
-      fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa sa
+      openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa sa
 
 @[expose] def isTrustedIdentityPollSpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (m : MallocngIface onExit pl)
@@ -354,7 +355,7 @@ abbrev getKyberPreKeySpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
       (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 dqPeers chPeers ∗
     CliAddressRef m.Block addrPtr dqAddr nameBytes devId ∗
     IdentityKeyAt keyPtr dqKey ik ∗
-    fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap physAvail slotsAvail
+    openatCap ∗ fsEntries dqFs entries ∗ m.Heap physAvail slotsAvail
   post := fun _ _ =>
     ∃ₛ pa sa : Nat,
       ⌜physAvail - physNeed ≤ pa ∧ slotsAvail - slotsNeed ≤ sa⌝ ∗
@@ -366,7 +367,7 @@ abbrev getKyberPreKeySpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
         (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 dqPeers chPeers ∗
       CliAddressRef m.Block addrPtr dqAddr nameBytes devId ∗
       IdentityKeyAt keyPtr dqKey ik ∗
-      fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa sa
+      openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa sa
 
 @[expose] def getIdentityPollSpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (m : MallocngIface onExit pl)
@@ -386,7 +387,7 @@ abbrev getKyberPreKeySpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
     DirOwn m.Block (selfPtr + 40#64)
       (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 dqPeers chPeers ∗
     CliAddressRef m.Block addrPtr dqAddr nameBytes devId ∗
-    fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap physAvail slotsAvail
+    openatCap ∗ fsEntries dqFs entries ∗ m.Heap physAvail slotsAvail
   post := fun _ _ =>
     ∃ₛ pa sa : Nat,
       ⌜physAvail - physNeed ≤ pa ∧ slotsAvail - slotsNeed ≤ sa⌝ ∗
@@ -395,7 +396,7 @@ abbrev getKyberPreKeySpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
       DirOwn m.Block (selfPtr + 40#64)
         (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 dqPeers chPeers ∗
       CliAddressRef m.Block addrPtr dqAddr nameBytes devId ∗
-      fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa sa
+      openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa sa
 
 @[expose] def getSignedPreKeyPollSpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (m : MallocngIface onExit pl)
@@ -413,7 +414,7 @@ abbrev getKyberPreKeySpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
     BoxedFuture16IdOwn m.Block futPtr selfPtr id 0#8 ∗
     DirOwn m.Block selfPtr
       (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_46Atom.id) 15 dqDir changed ∗
-    fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap physAvail slotsAvail
+    openatCap ∗ fsEntries dqFs entries ∗ m.Heap physAvail slotsAvail
   post := fun _ _ =>
     ∃ₛ pa sa : Nat,
       ⌜physAvail - physNeed ≤ pa ∧ slotsAvail - slotsNeed ≤ sa⌝ ∗
@@ -421,7 +422,7 @@ abbrev getKyberPreKeySpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
       BoxedFuture16IdOwn m.Block futPtr selfPtr id 1#8 ∗
       DirOwn m.Block selfPtr
         (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_46Atom.id) 15 dqDir changed ∗
-      fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa sa
+      openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa sa
 
 @[expose] def getPreKeyPollSpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (m : MallocngIface onExit pl)
@@ -438,7 +439,7 @@ abbrev getKyberPreKeySpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
     BoxedFuture16IdOwn m.Block futPtr selfPtr id 0#8 ∗
     DirOwn m.Block selfPtr
       (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_47Atom.id) 17 dqDir changed ∗
-    fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap physAvail slotsAvail
+    openatCap ∗ fsEntries dqFs entries ∗ m.Heap physAvail slotsAvail
   post := fun _ _ =>
     ∃ₛ pa sa : Nat,
       ⌜physAvail - physNeed ≤ pa ∧ slotsAvail - slotsNeed ≤ sa⌝ ∗
@@ -446,7 +447,7 @@ abbrev getKyberPreKeySpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
       BoxedFuture16IdOwn m.Block futPtr selfPtr id 1#8 ∗
       DirOwn m.Block selfPtr
         (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_47Atom.id) 17 dqDir changed ∗
-      fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa sa
+      openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa sa
 
 @[expose] def removePreKeyPollSpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (m : MallocngIface onExit pl)
@@ -465,7 +466,7 @@ abbrev getKyberPreKeySpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
     BoxedFuture16IdOwn m.Block futPtr selfPtr id 0#8 ∗
     DirOwn m.Block selfPtr
       (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_47Atom.id) 17 .full changed ∗
-    fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap physAvail slotsAvail
+    openatCap ∗ fsEntries dqFs entries ∗ m.Heap physAvail slotsAvail
   post := fun _ _ =>
     let fn := decimalBytes id.toNat
     ∃ₛ pa sa : Nat,
@@ -485,7 +486,7 @@ abbrev getKyberPreKeySpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
            (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_47Atom.id) 17 .full
            (dirUpsert changed fn [])) ∗
       BoxedFuture16IdOwn m.Block futPtr selfPtr id 1#8 ∗
-      fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa sa
+      openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa sa
 
 @[expose] def getKyberPreKeyPollSpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (m : MallocngIface onExit pl)
@@ -509,7 +510,7 @@ abbrev getKyberPreKeySpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
       (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_48Atom.id) 23 dqOt chOt ∗
     DirOwn m.Block (selfPtr + 40#64)
       (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_49Atom.id) 26 dqLr chLr ∗
-    fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap physAvail slotsAvail
+    openatCap ∗ fsEntries dqFs entries ∗ m.Heap physAvail slotsAvail
   post := fun _ _ =>
     ∃ₛ pa sa : Nat,
       ⌜physAvail - physNeed ≤ pa ∧ slotsAvail - slotsNeed ≤ sa⌝ ∗
@@ -519,7 +520,7 @@ abbrev getKyberPreKeySpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
         (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_48Atom.id) 23 dqOt chOt ∗
       DirOwn m.Block (selfPtr + 40#64)
         (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_49Atom.id) 26 dqLr chLr ∗
-      fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa sa
+      openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa sa
 
 @[expose] def markKyberPreKeyUsedPollSpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (m : MallocngIface onExit pl)
@@ -546,7 +547,7 @@ abbrev getKyberPreKeySpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
     DirOwn m.Block (selfPtr + 40#64)
       (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_49Atom.id) 26 .full chLr ∗
     PublicKeyAt baseKeyPtr dqBk baseKey ∗
-    fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap physAvail slotsAvail
+    openatCap ∗ fsEntries dqFs entries ∗ m.Heap physAvail slotsAvail
   post := fun _ _ =>
     let (ok, chOt', chLr') := evalMarkKyberUsed entries chOt chLr id signedId baseKey
     ∃ₛ pa sa : Nat,
@@ -558,7 +559,7 @@ abbrev getKyberPreKeySpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
       DirOwn m.Block (selfPtr + 40#64)
         (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_49Atom.id) 26 .full chLr' ∗
       PublicKeyAt baseKeyPtr dqBk baseKey ∗
-      fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa sa
+      openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa sa
 
 #derive_abi_frames loadSessionPollSpec storeSessionPollSpec getIdentityKeyPairPollSpec getLocalRegistrationIdPollSpec saveIdentityPollSpec isTrustedIdentityPollSpec getIdentityPollSpec getSignedPreKeyPollSpec getPreKeyPollSpec removePreKeyPollSpec getKyberPreKeyPollSpec markKyberPreKeyUsedPollSpec
 

@@ -10,6 +10,7 @@ limitations under the License.
 module
 
 public import Arm64.Trusted.Process
+meta import Arm64.Trusted.Process
 
 /-!
 # `MADV_FREE`, `MADV_WIPEONFORK`, `MADV_KEEPONFORK`, & Invalid-Advice `madvise` Regression Tests
@@ -44,8 +45,9 @@ theorem execMadvise_invalid_behavior_einval (s : State)
        (!BitVec.ult adv 8#64 && BitVec.ult adv 26#64) ||
        (!BitVec.ult adv 100#64 && BitVec.ult adv 104#64)) = false) :
     execMadvise s = (s.writeReg64 .x0 (-EINVAL)).advancePC := by
-  unfold execMadvise
-  dsimp only at hinv ⊢
+  unfold execMadvise AsmCore.execMadvise
+  dsimp only [arm64Abi, arm64Args, applySyscallResult] at ⊢
+  dsimp only [CpuState.readReg32] at hinv
   rw [hinv]
   rfl
 
@@ -94,13 +96,14 @@ theorem execMadvise_wipeonfork_and_keeponfork (s : State)
     rw [decide_eq_true hlen_bound, decide_eq_true hsum_lt64]
     simp [hal]
   have hlen_beq : ((s.readReg64 .x1).toNat == 0) = false := beq_eq_false_iff_ne.mpr (by omega)
-  have hlim48_f : (!decide ((s.readReg64 .x0).toNat + size ≤ 2 ^ 48)) = false := by
-    rw [decide_eq_true hfit]; rfl
+  have hlim48_f : (!decide ((s.readReg64 .x0).toNat + size ≤ (BitVec.ofNat 64 USER_VA_LIMIT).toNat)) = false := by
+    have hva : (BitVec.ofNat 64 USER_VA_LIMIT).toNat = 2 ^ 48 := by decide
+    rw [hva, decide_eq_true hfit]; rfl
   refine ⟨fun hw han => ?_, fun hw hna => ?_, fun hk => ?_⟩
-  · unfold execMadvise
-    have hr32 : (s.readReg32 .x2).signExtend 64 = MADV_WIPEONFORK := by
-      change ((s.readReg64 .x2).truncate 32).signExtend 64 = _; rw [hw]; decide
-    dsimp only [size] at heinval_f hlim48_f han ⊢
+  · unfold execMadvise AsmCore.execMadvise
+    have hr32 : ((s.readReg64 .x2).truncate 32).signExtend 64 = MADV_WIPEONFORK := by
+      rw [hw]; decide
+    dsimp only [arm64Abi, arm64Args, applySyscallResult, size] at heinval_f hlim48_f han ⊢
     rw [hunt, hr32]
     have hv : (BitVec.ult MADV_WIPEONFORK 5#64 ||
       (!BitVec.ult MADV_WIPEONFORK 8#64 && BitVec.ult MADV_WIPEONFORK 26#64) ||
@@ -117,10 +120,11 @@ theorem execMadvise_wipeonfork_and_keeponfork (s : State)
     have hwf : (MADV_WIPEONFORK == MADV_WIPEONFORK) = true := by decide
     simp only [hv, hm, heinval_f, hlen_beq, hlim48_f, hfrz, hmap, han, hdn, hfr, hwf,
       Bool.not_true, Bool.and_false, Bool.or_false, Bool.false_eq_true, ↓reduceIte]
-  · unfold execMadvise
-    have hr32 : (s.readReg32 .x2).signExtend 64 = MADV_WIPEONFORK := by
-      change ((s.readReg64 .x2).truncate 32).signExtend 64 = _; rw [hw]; decide
-    dsimp only [size] at heinval_f hlim48_f hna ⊢
+    rfl
+  · unfold execMadvise AsmCore.execMadvise
+    have hr32 : ((s.readReg64 .x2).truncate 32).signExtend 64 = MADV_WIPEONFORK := by
+      rw [hw]; decide
+    dsimp only [arm64Abi, arm64Args, applySyscallResult, size] at heinval_f hlim48_f hna ⊢
     rw [hunt, hr32]
     have hv : (BitVec.ult MADV_WIPEONFORK 5#64 ||
       (!BitVec.ult MADV_WIPEONFORK 8#64 && BitVec.ult MADV_WIPEONFORK 26#64) ||
@@ -138,10 +142,11 @@ theorem execMadvise_wipeonfork_and_keeponfork (s : State)
     simp only [hv, hm, heinval_f, hlen_beq, hlim48_f, hfrz, hmap, hna, hdn, hfr, hwf,
       Bool.not_true, Bool.not_false, Bool.and_true, Bool.or_false,
       Bool.false_eq_true, ↓reduceIte]
-  · unfold execMadvise
-    have hr32 : (s.readReg32 .x2).signExtend 64 = MADV_KEEPONFORK := by
-      change ((s.readReg64 .x2).truncate 32).signExtend 64 = _; rw [hk]; decide
-    dsimp only [size] at heinval_f hlim48_f ⊢
+    rfl
+  · unfold execMadvise AsmCore.execMadvise
+    have hr32 : ((s.readReg64 .x2).truncate 32).signExtend 64 = MADV_KEEPONFORK := by
+      rw [hk]; decide
+    dsimp only [arm64Abi, arm64Args, applySyscallResult, size] at heinval_f hlim48_f ⊢
     rw [hunt, hr32]
     have hv : (BitVec.ult MADV_KEEPONFORK 5#64 ||
       (!BitVec.ult MADV_KEEPONFORK 8#64 && BitVec.ult MADV_KEEPONFORK 26#64) ||
@@ -158,6 +163,7 @@ theorem execMadvise_wipeonfork_and_keeponfork (s : State)
     have hwf : (MADV_KEEPONFORK == MADV_WIPEONFORK) = false := by decide
     simp only [hv, hm, heinval_f, hlen_beq, hlim48_f, hfrz, hmap, hdn, hfr, hwf,
       Bool.not_true, Bool.or_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+    rfl
 
 /-- Executable check of `execMadvise`, `execBrk`, and `execMmapAt` across file-backed `.data`
     (`nonAnonLen = 4096`), `.bss` tail, stack, `brk`, and anonymous `mmap` pages, including upfront

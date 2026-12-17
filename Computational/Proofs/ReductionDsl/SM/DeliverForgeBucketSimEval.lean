@@ -82,6 +82,12 @@ theorem corrEPaperBucket_eq_corrEPaper {ι : Type} {TSpec : OracleSpec.{0, 0} ι
   · simp only [href, Bool.false_eq_true, ↓reduceIte, noDoomPolicy_leakDoom,
       noDoomPolicy_corrDoom, Bool.or_self]; rfl
 
+private theorem epMgmt_win_eq {VPt : Type} {Δ qep : ℕ}
+    {g s₁ : GameState VPt M (Header T × E)} {P : Party} {b : Bool}
+    (hep : g.epMgmt Δ qep P b = some s₁) : s₁.win = g.win := by
+  unfold GameState.epMgmt at hep
+  split_ifs at hep <;> cases hep <;> simp [GameState.leak]
+
 theorem transmitEBucket_win_eq {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
     {γV σV ssV rsV HS : Type} [Inhabited E]
     (hk : Hooks TSpec HS Γ T RSt SS RS M E CCoins γV σV ssV rsV) (Δ qep : ℕ)
@@ -93,36 +99,20 @@ theorem transmitEBucket_win_eq {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
   intro ⟨out, es'⟩ hmem
   unfold DeliverForge.transmitEBucket abortE at hmem
   simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
-  by_cases hab : (es.abort || es.g.win)
-  · simp only [hab, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff,
-      Prod.mk.injEq] at hmem
+  split_ifs at hmem
+  · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
     rcases hmem with ⟨_, rfl⟩; rfl
-  · simp only [hab, Bool.false_eq_true, ↓reduceIte] at hmem
-    rcases hep : es.g.epMgmt Δ qep P r.isSome with _ | s₁
+  · rcases hep : es.g.epMgmt Δ qep P r.isSome with _ | s₁
     · simp only [hep, StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
       rcases hmem with ⟨_, rfl⟩; rfl
     · simp only [hep, run_liftH_bind, mem_support_bind_iff] at hmem
       obtain ⟨⟨vsRes, h'⟩, _, hmem⟩ := hmem
-      have hw1 : s₁.win = es.g.win := by
-        unfold GameState.epMgmt at hep
-        by_cases h1 : P.sendsIn (es.g.epoch P + 1)
-        · by_cases h2 : qep < es.g.epoch P + 1
-          · simp [h1, h2] at hep
-          · simp only [h1, h2, ↓reduceIte, Option.some.injEq] at hep
-            subst hep
-            by_cases h3 : (r.isSome && !(es.g.safeCh Δ P)) = true <;> simp [h3, GameState.leak]
-        · by_cases h2 : qep < es.g.epoch P
-          · simp [h1, h2] at hep
-          · simp only [h1, Bool.false_eq_true, h2, ↓reduceIte, Option.some.injEq] at hep
-            subst hep; rfl
-      rcases vsRes with _ | ⟨st', ct⟩
-      · simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind,
-          support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-        rcases hmem with ⟨_, rfl⟩; rfl
-      · simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind,
-          support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-        rcases hmem with ⟨_, rfl⟩
-        simp [GameState.record, hw1]
+      rcases vsRes with _ | ⟨st', ct⟩ <;>
+        (simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind,
+            support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
+         rcases hmem with ⟨_, rfl⟩)
+      · rfl
+      · simp [GameState.record, epMgmt_win_eq hep]
 
 theorem deliverE_win_eq_of_deliverWin_false {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
     {γV σV ssV rsV HS : Type} [DecidableEq T] [DecidableEq M] [DecidableEq E]
@@ -179,30 +169,6 @@ theorem deliverE_win_eq_of_deliverWin_false {ι : Type} {TSpec : OracleSpec.{0, 
             StateT.run_modify, StateT.run_pure, pure_bind, support_pure,
             Set.mem_singleton_iff, Prod.mk.injEq] at hmem
           rcases hmem with ⟨_, rfl⟩; exact hcmWin.2 s₁ rfl
-
-theorem corrEBucket_win_eq {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
-    {γV σV ssV rsV HS : Type}
-    (hk : Hooks TSpec HS Γ T RSt SS RS M E CCoins γV σV ssV rsV)
-    (es : EState (VP γV T σV ssV rsV) M (Header T × E) HS) (P : Party) :
-    ∀ res ∈ support ((DeliverForge.corrEBucket hk P).run es),
-      res.2.g.win = es.g.win := by
-  intro ⟨out, es'⟩ hmem
-  unfold DeliverForge.corrEBucket abortE at hmem
-  simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
-  by_cases href : (es.abort || es.g.win || !(es.g.corrAllowed P))
-  · simp only [href, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff,
-      Prod.mk.injEq] at hmem
-    rcases hmem with ⟨_, rfl⟩; rfl
-  · simp only [href, Bool.false_eq_true, ↓reduceIte, run_liftH_bind,
-      mem_support_bind_iff] at hmem
-    obtain ⟨⟨revRes, h'⟩, _, hmem⟩ := hmem
-    rcases revRes with _ | st
-    · simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind,
-        support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-      rcases hmem with ⟨_, rfl⟩; rfl
-    · simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind,
-        support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-      rcases hmem with ⟨_, rfl⟩; simp [GameState.afterCorr, GameState.leak]
 
 theorem corrEPaperBucket_win_eq {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
     {γV σV ssV rsV HS : Type}
@@ -265,18 +231,8 @@ theorem implEDFPaperBucketRaw_inv [DecidableEq T] [DecidableEq M] [DecidableEq E
     (hInv : SMEngineInv L B (q + 1) es.g) :
     ∀ res ∈ support ((DeliverForge.implEDFPaperBucketRaw hk Δ qep maxSkip cfg (.inr t)).run es),
       SMEngineInv L B q res.2.g := by
-  rcases t with ((((⟨P, m, r⟩ | ⟨P, m₀, m₁, r⟩) | ⟨P, c⟩) | ⟨P, c⟩) | P) | arg
-  · change ∀ res ∈ support ((DeliverForge.transmitEBucket hk Δ qep (P, m, r)).run es), _
-    rw [transmitEBucket_eq_transmitE]
-    exact transmitE_inv hk noDoomPolicy es (P, m, r) hInv
-  · intro ⟨out, es'⟩ hmem
-    change (out, es') ∈ support ((DeliverForge.challEBucket (P, m₀, m₁, r)).run es) at hmem
-    simp only [DeliverForge.challEBucket, StateT.run_pure, support_pure,
-      Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-    rcases hmem with ⟨_, rfl⟩
-    exact hInv.mono (Nat.le_succ q)
-  · exact deliverE_inv hk cfg es (P, c) hInv
-  · exact injectE_inv hk cfg es (P, c) hInv
+  rcases t with (t4 | P) | arg
+  · exact implEDFBucketRaw_inv hk cfg es (.inl (.inl t4)) hInv
   · change ∀ res ∈ support ((DeliverForge.corrEPaperBucket hk P).run es), _
     rw [corrEPaperBucket_eq_corrEPaper]
     exact corrEPaper_inv hk noDoomPolicy es P hInv
@@ -329,21 +285,8 @@ theorem implEDFPaperBucketRaw_vrInv [DecidableEq T] [DecidableEq M] [DecidableEq
     (hVR : SMVRInv VROkStep B (q + 1) es.g) :
     ∀ res ∈ support ((DeliverForge.implEDFPaperBucketRaw hk Δ qep maxSkip cfg (.inr t)).run es),
       SMVRInv VROkStep B q res.2.g := by
-  rcases t with ((((⟨P, m, r⟩ | ⟨P, m₀, m₁, r⟩) | ⟨P, c⟩) | ⟨P, c⟩) | P) | arg
-  · change ∀ res ∈ support ((DeliverForge.transmitEBucket hk Δ qep (P, m, r)).run es), _
-    rw [transmitEBucket_eq_transmitE]
-    exact implE_vrInv hk hVRHk (maxSkip := maxSkip) cfg noDoomPolicy es
-      (.inl (.inl (.inl (.inl (P, m, r))))) hInv hVR
-  · intro ⟨out, es'⟩ hmem
-    change (out, es') ∈ support ((DeliverForge.challEBucket (P, m₀, m₁, r)).run es) at hmem
-    simp only [DeliverForge.challEBucket, StateT.run_pure, support_pure,
-      Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-    rcases hmem with ⟨_, rfl⟩
-    exact SMVRInv.mono (VROkStep := VROkStep) hVRHk.mono (Nat.le_succ q) hVR
-  · exact implE_vrInv hk hVRHk (Δ := Δ) (qep := qep) cfg noDoomPolicy es
-      (.inl (.inl (.inr (P, c)))) hInv hVR
-  · exact implE_vrInv hk hVRHk (maxSkip := maxSkip) cfg noDoomPolicy es
-      (.inl (.inr (P, c))) hInv hVR
+  rcases t with (t4 | P) | arg
+  · exact implEDFBucketRaw_vrInv hk hVRHk cfg es (.inl (.inl t4)) hInv hVR
   · change ∀ res ∈ support ((DeliverForge.corrEPaperBucket hk P).run es), _
     rw [corrEPaperBucket_eq_corrEPaper]
     exact implEDFPaper_vrInv hk hVRHk (Δ := Δ) (qep := qep) (maxSkip := maxSkip) cfg noDoomPolicy es
@@ -384,17 +327,8 @@ theorem implEDFPaperBucketRaw_b_eq [DecidableEq T] [DecidableEq M] [DecidableEq 
     (t : (SM.specDF (PartyState Γ T RSt SS RS) M CCoins (Header T × E)).Domain) :
     ∀ res ∈ support ((DeliverForge.implEDFPaperBucketRaw hk Δ qep maxSkip cfg (.inr t)).run es),
       res.2.g.b = es.g.b := by
-  rcases t with ((((⟨P, m, r⟩ | ⟨P, m₀, m₁, r⟩) | ⟨P, c⟩) | ⟨P, c⟩) | P) | arg
-  · change ∀ res ∈ support ((DeliverForge.transmitEBucket hk Δ qep (P, m, r)).run es), _
-    rw [transmitEBucket_eq_transmitE]
-    exact transmitE_b_eq hk noDoomPolicy es (P, m, r)
-  · intro ⟨out, es'⟩ hmem
-    change (out, es') ∈ support ((DeliverForge.challEBucket (P, m₀, m₁, r)).run es) at hmem
-    simp only [DeliverForge.challEBucket, StateT.run_pure, support_pure,
-      Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-    rcases hmem with ⟨_, rfl⟩; rfl
-  · exact deliverE_b_eq hk cfg es (P, c)
-  · exact injectE_b_eq hk cfg es (P, c)
+  rcases t with (t4 | P) | arg
+  · exact implEDFBucketRaw_b_eq hk cfg es (.inl (.inl t4))
   · change ∀ res ∈ support ((DeliverForge.corrEPaperBucket hk P).run es), _
     rw [corrEPaperBucket_eq_corrEPaper]
     exact corrEPaper_b_eq hk noDoomPolicy es P
@@ -422,34 +356,6 @@ local notation "hdrTy" => ckaHdrTy KC Γ CCoins T I KR RSt K SS RS M E
 local notation "hdrCtTy" => ckaHdrCtTy KC Γ CCoins T I KR RSt K SS RS M E
 local notation "psTy" => ckaPsTy KC Γ CCoins T I KR RSt K SS RS M E
 local notation "rrTy" => ckaRrTy KC Γ CCoins T I KR RSt K SS RS M E
-
-private theorem eval_caseSum_inl {S' : Sig} {O' : Ops S'} {ι : Type} {spec : OracleSpec ι}
-    {I' : Iface S' spec} {Γ' : List (Ty S')} {a b c : Ty S'}
-    {e : Expr O' Γ' (.sum a b)} {lb : Comp O' I' (a :: Γ') c} {rb : Comp O' I' (b :: Γ') c}
-    {ρ : Env Γ'} {v : a.denote} (h : e.eval ρ = .inl v) :
-    (Comp.caseSum e lb rb).eval ρ = lb.eval (.cons v ρ) := by
-  simp [Comp.eval, h]
-
-private theorem eval_caseSum_inr {S' : Sig} {O' : Ops S'} {ι : Type} {spec : OracleSpec ι}
-    {I' : Iface S' spec} {Γ' : List (Ty S')} {a b c : Ty S'}
-    {e : Expr O' Γ' (.sum a b)} {lb : Comp O' I' (a :: Γ') c} {rb : Comp O' I' (b :: Γ') c}
-    {ρ : Env Γ'} {v : b.denote} (h : e.eval ρ = .inr v) :
-    (Comp.caseSum e lb rb).eval ρ = rb.eval (.cons v ρ) := by
-  simp [Comp.eval, h]
-
-private theorem eval_caseOpt_none {S' : Sig} {O' : Ops S'} {ι : Type} {spec : OracleSpec ι}
-    {I' : Iface S' spec} {Γ' : List (Ty S')} {a c : Ty S'}
-    {e : Expr O' Γ' (.opt a)} {nb : Comp O' I' Γ' c} {sb : Comp O' I' (a :: Γ') c}
-    {ρ : Env Γ'} (h : e.eval ρ = none) :
-    (Comp.caseOpt e nb sb).eval ρ = nb.eval ρ := by
-  simp [Comp.eval, h]
-
-private theorem eval_caseOpt_some {S' : Sig} {O' : Ops S'} {ι : Type} {spec : OracleSpec ι}
-    {I' : Iface S' spec} {Γ' : List (Ty S')} {a c : Ty S'}
-    {e : Expr O' Γ' (.opt a)} {nb : Comp O' I' Γ' c} {sb : Comp O' I' (a :: Γ') c}
-    {ρ : Env Γ'} {v : a.denote} (h : e.eval ρ = some v) :
-    (Comp.caseOpt e nb sb).eval ρ = sb.eval (.cons v ρ) := by
-  simp [Comp.eval, h]
 
 @[expose, reducible] def bucketHandleDFByCorrC
     {ι : Type} {TSpec : OracleSpec.{0, 0} ι} {I' : Iface S (unifSpec + TSpec)}
@@ -537,120 +443,196 @@ abbrev bucketHandleDFPaperC
     (q : Expr OO Γ' (ckaSMQDF KC Γ CCoins T I KR RSt K SS RS M E)) :=
   bucketHandleDFByCorrC (fun s0 p0 => cCorrAllowedPaperE L s0 p0) hkC L Δ qep maxSkip cfgC st q
 
-def bucketFinishE
-    {ι : Type} {TSpec : OracleSpec.{0, 0} ι} {I' : Iface S (unifSpec + TSpec)}
-    {γvT svT ssvT rsvT hsT : Ty S}
-    (L Δ : ℕ) (tL : Option ℕ)
-    {Γ'} (st : Expr OO Γ'
-      (.prod (esTy (@vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT) hsT)
-        (.opt .nat))) :
-    Comp OO I' Γ' .bool :=
-  rdsl do
-    (es0, winEp0) ← return (st.1, st.2)
-    match winEp0 with
-    | none => return false
-    | some tWin =>
-      return ((!(esAbort es0) && cGsWin (esG es0)) &&
-        cAuthOKE (raw L) (raw Δ) (optNatLit (raw tL)) tWin (esG es0))
-
-theorem bucketFinishE_eval {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
+theorem rdecDF_bucketTransmit_branch_eval {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
     {I' : Iface S (unifSpec + TSpec)} {γvT svT ssvT rsvT hsT : Ty S} {HS : Type}
-    [DecidableEq M]
-    (hsEncFn : HS → hsT.denote)
-    (L Δ : ℕ) (tL : Option ℕ)
-    {Γ'} (st : Expr OO Γ'
-      (.prod (esTy (@vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT) hsT)
-        (.opt .nat)))
-    (ρ : Env Γ')
+    [DecidableEq T] [DecidableEq M] [DecidableEq E] [Inhabited E] (hDefaultE : defaultE = default)
+    (hsEncFn : HS → hsT.denote) (HBounded : HS → Prop) {HBoundedPost : HS → Prop}
+    {VROk : rsvT.denote → Prop} (hkC : HooksC OO I' γvT svT ssvT rsvT hsT)
+    (hk : Hooks TSpec HS Γ T RSt SS RS M E CCoins γvT.denote svT.denote ssvT.denote rsvT.denote)
+    (hHk : HooksCAgrees hsEncFn HBounded (HBoundedPost := HBoundedPost) (VROk := VROk) hkC hk)
+    (L Δ qep : ℕ) {Γ_t : List (Ty S)} {τ₁ τ₂ τ₃ τ₄ : Ty S}
     (es : EState (VP γvT.denote T svT.denote ssvT.denote rsvT.denote) M (Header T × E) HS)
-    (winEp : Option ℕ)
-    (hLeaks : es.g.leaks.length ≤ L) (hCorrs : es.g.corrs.length ≤ L)
-    (hst : st.eval ρ = (esEnc vpTblEnc hsEncFn es, winEp)) :
-    (bucketFinishE (I' := I') L Δ tL st).eval ρ =
-      pure (DeliverForge.authOutBucket Δ tL (es, winEp)) := by
-  unfold bucketFinishE DeliverForge.authOutBucket authOut
-  rw [eval_bind_ret]
-  have h0 : (Expr.pair (.fst st) (.snd st)).eval ρ = (esEnc vpTblEnc hsEncFn es, winEp) := by
-    simp [Expr.eval, hst]
-  rw [h0]; clear h0
-  rw [eval_caseOpt]
-  rcases winEp with _ | tWin
-  · rfl
-  · set ρ₂ := Env.cons (t := .nat) tWin
-      (Env.cons
-        (t := .prod (esTy (@vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT) hsT)
-          (.opt .nat))
-        (esEnc vpTblEnc hsEncFn es, some tWin) ρ)
-    change (Comp.ret _).eval ρ₂ = _
-    rw [eval_ret]
-    congr 1
-    have hAuth := cAuthOKE_eval (vpEncFn := vpTblEnc) (O' := OO) L Δ
-      (optNatLit tL) .v0 (esG (.fst .v1)) ρ₂ es.g hLeaks hCorrs rfl
-    have htL : (optNatLit (O' := OO) tL).eval ρ₂ = tL := by cases tL <;> rfl
-    have hAb : (esAbort (O' := OO) (.fst .v1)).eval ρ₂ = es.abort := rfl
-    have hW : (cGsWin (O' := OO) (esG (.fst .v1))).eval ρ₂ = es.g.win := rfl
-    have hV0 : (Expr.v0 (O := OO)).eval ρ₂ = tWin := rfl
-    simp only [Expr.eval, hAb, hW, hAuth, htL, hV0, Bool.and_assoc]
+    (winEp : Option ℕ) (P : Party) (m : M) (r : Option CCoins)
+    (hHB : HBounded es.h) (hBound : SMStateBoundedEngine L es.g) (winIfFlip : Option ℕ)
+    (ρ_tr : Env (.prod .bool (.prod (.base CKASort.msg) (.opt (.base CKASort.ccoins))) ::
+      .prod .bool (.prod (.base CKASort.msg) (.opt (.base CKASort.ccoins))) :: τ₁ :: τ₂ :: τ₃ :: τ₄ ::
+      .prod (esTy (@vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT) hsT)
+        (.prod (.opt .nat) (ckaSMQDF KC Γ CCoins T I KR RSt K SS RS M E)) :: Γ_t))
+    (hP : (Expr.fst (Expr.v0 (O := OO))).eval ρ_tr = partyEnc P)
+    (hM : (Expr.fst (.snd (Expr.v0 (O := OO)))).eval ρ_tr = m)
+    (hR : (Expr.snd (.snd (Expr.v0 (O := OO)))).eval ρ_tr = r)
+    (hEs : (Expr.fst (Expr.v6 (O := OO))).eval ρ_tr = esEnc vpTblEnc hsEncFn es)
+    (hW : (Expr.fst (.snd (Expr.v6 (O := OO)))).eval ρ_tr = winEp) :
+    ((fun p => ((ckaSMCodecDF KC Γ CCoins T I KR RSt K SS RS M E).rdec
+        (.inl (.inl (.inl (.inl (.inl (P, m, r)))))) p.1, p.2)) <$>
+      (Comp.ite (O := OO) (I := I') (orE (esAbort (.fst .v6)) (cGsWin (esG (.fst .v6))))
+        (.ret (.pair (.inl (.inl (.inl (.inl (.inl .none))))) (.pair (.fst .v6) (.fst (.snd .v6)))))
+        (.caseOpt (cEpMgmtE Δ qep (esG (.fst .v6)) (.fst .v0) (isSomeE (.snd (.snd .v0))))
+          (.ret (.pair (.inl (.inl (.inl (.inl (.inl .none))))) (.pair (.fst .v6) (.fst (.snd .v6)))))
+          (.bind (vSendC hkC (esH (.fst .v7)) .v0 (.fst .v1) (pGet (cGsSt .v0) (.fst .v1))
+              (.fst (.snd .v1)) .none (.snd (.snd .v1)))
+            (.caseOpt (.fst .v0)
+              (.ret (.pair (.inl (.inl (.inl (.inl (.inl .none)))))
+                (.pair (esMk (esG (.fst (.var (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ .zero)))))))))))
+                    (.snd .v0) (.bool true))
+                  (.fst (.snd (.var (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ .zero))))))))))))))
+              (.ret (.pair (.inl (.inl (.inl (.inl (.inl (.some (.snd .v0)))))))
+                (.pair (esMk (cRecordE L Δ .v2 (.fst .v3) (.fst .v0)
+                  (.pair (.pair (.fst .v3) (.pair (pGet (cGsEpoch .v2) (.fst .v3))
+                      (.add (pGet (cGsIdx .v2) (.fst .v3)) (.nat 1))))
+                    (.pair (.fst (.snd .v3)) (.snd .v0))) (.bool false))
+                  (.snd .v1) (esAbort (.fst (.var (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ .zero)))))))))))))
+                  (.fst (.snd (.var (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ .zero))))))))))))))))))).eval ρ_tr) =
+      Prod.map id (Prod.map (esEnc vpTblEnc hsEncFn) id) <$>
+        (do let (r_1, s') ← (DeliverForge.transmitEBucket hk Δ qep (P, m, r)).run es
+            pure (r_1, s', if (!es.g.win && s'.g.win) = true then winIfFlip else winEp)) := by
+  have hSelfNoFlip : (!es.g.win && es.g.win) = false := by cases es.g.win <;> rfl
+  have hAbEval : (esAbort (O' := OO) (.fst .v6)).eval ρ_tr = es.abort := by
+    rw [esAbort, snd_eval, snd_eval, hEs]; rfl
+  have hGEval : (esG (O' := OO) (.fst .v6)).eval ρ_tr = cGsEnc vpTblEnc es.g := by
+    rw [esG, fst_eval, hEs]; rfl
+  have hWinEval : (cGsWin (O' := OO) (esG (.fst .v6))).eval ρ_tr = es.g.win := by
+    unfold cGsWin; simp only [Expr.eval, hGEval]; rfl
+  rw [eval_ite, orE_eval, hAbEval, hWinEval]
+  unfold DeliverForge.transmitEBucket abortE; rw [StateT.run_bind, StateT.run_get, pure_bind]
+  by_cases hab : (es.abort || es.g.win)
+  · simp only [hab, ↓reduceIte, eval_ret, StateT.run_pure, pure_bind, map_pure,
+      hSelfNoFlip, Bool.false_eq_true, pair_eval, inl_eval, hEs, hW]; rfl
+  · simp only [hab, Bool.false_eq_true, ↓reduceIte]
+    rw [eval_caseOpt, cEpMgmtE_eval vpTblEnc (O' := OO) Δ qep _ _ _ _ es.g P hGEval hP,
+      show (isSomeE (O' := OO) (.snd (.snd .v0))).eval ρ_tr = r.isSome by
+        unfold isSomeE; dsimp only [Expr.eval]; rw [show (Expr.v0.eval ρ_tr).2.2 = r from hR]
+        cases r <;> rfl]
+    rcases hep : es.g.epMgmt Δ qep P r.isSome with _ | s₁
+    · simp only [Option.map_none, eval_ret, StateT.run_pure, pure_bind, map_pure,
+        hSelfNoFlip, Bool.false_eq_true, ↓reduceIte, pair_eval, inl_eval, hEs, hW]; rfl
+    · simp only [Option.map_some]
+      have hP' : (ρ_tr.get .zero).1 = partyEnc P := hP
+      have hM' : (ρ_tr.get .zero).2.1 = m := hM
+      rw [eval_bind, vSendC_eval hDefaultE hsEncFn HBounded hkC hk hHk
+        (esH (O' := OO) (.fst .v7)) .v0 (.fst .v1) (pGet (cGsSt .v0) (.fst .v1))
+        (.fst (.snd .v1)) .none (.snd (.snd .v1))
+        (Env.cons (cGsEnc vpTblEnc s₁) ρ_tr) es.h s₁ P (s₁.st P) m none r hHB
+        (by unfold esH; rw [fst_eval, snd_eval]; exact congrArg (fun x => x.2.1) hEs) rfl hP
+        (by simp [pGet, cGsSt, Expr.eval, Expr.v0, Expr.v1, hP', cGsEnc]; cases P <;> rfl) hM rfl hR,
+        bind_map_left, map_bind, run_liftH_bind, bind_assoc, map_bind]
+      refine bind_congr fun ⟨vsRes, h'⟩ => ?_
+      rcases vsRes with _ | ⟨st', ct⟩
+      · dsimp only [Option.map_none, Prod.map_apply, id_eq]; rw [eval_caseOpt_none rfl]
+        simp only [eval_ret, StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind,
+          map_pure, hSelfNoFlip, Bool.false_eq_true, ↓reduceIte, esMk, pair_eval, inl_eval]
+        have hG8 : (esG (O' := OO) (.fst (.var (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ .zero))))))))))).eval
+            (Env.cons (t := .prod (.opt (.prod (@vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT) hdrCtTy)) hsT)
+              (none, hsEncFn h') (Env.cons (cGsEnc vpTblEnc s₁) ρ_tr)) = cGsEnc vpTblEnc es.g := hGEval
+        have hW8 : (Expr.fst (.snd (Expr.var (O := OO) (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ .zero))))))))))).eval
+            (Env.cons (t := .prod (.opt (.prod (@vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT) hdrCtTy)) hsT)
+              (none, hsEncFn h') (Env.cons (cGsEnc vpTblEnc s₁) ρ_tr)) = winEp := hW
+        rw [hG8, hW8]; rfl
+      · dsimp only [Option.map_some, Prod.map_apply, id_eq]; rw [eval_caseOpt_some rfl]
+        have hNoFlip : (!es.g.win && (s₁.record Δ P st' ⟨⟨P, s₁.epoch P, s₁.idx P + 1⟩, m, ct⟩ false).win) = false := by
+          simp [GameState.record, epMgmt_win_eq hep]
+        simp only [eval_ret, map_pure, StateT.run_bind, StateT.run_modify, StateT.run_pure,
+          pure_bind, hNoFlip, Bool.false_eq_true, ↓reduceIte, esMk, pair_eval]
+        set ρ_out := Env.cons (t := .prod (@vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT) hdrCtTy) (vpTblEnc st', ct)
+          (Env.cons (t := .prod (.opt (.prod (@vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT) hdrCtTy)) hsT)
+            (some (vpTblEnc st', ct), hsEncFn h') (Env.cons (cGsEnc vpTblEnc s₁) ρ_tr))
+        rw [cRecordE_eval vpTblEnc (O' := OO) L Δ .v2 (.fst .v3) (.fst .v0) _ (.bool false) ρ_out
+          s₁ P st' ⟨⟨P, s₁.epoch P, s₁.idx P + 1⟩, m, ct⟩ ((epMgmt_lists_eq hep).2.2.1 ▸ hBound.comp_le) rfl hP rfl
+          (by simp [ρ_out, pGet, cGsEpoch, cGsIdx, Expr.eval, Expr.v0, Expr.v2, Expr.v3, hP', hM', cGsEnc]; cases P <;> rfl)]
+        have hA9 : (esAbort (O' := OO) (.fst (.var (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ .zero)))))))))))).eval ρ_out = es.abort := hAbEval
+        have hW9 : (Expr.fst (.snd (Expr.var (O := OO) (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ .zero)))))))))))).eval ρ_out = winEp := hW
+        rw [hA9, hW9]; rfl
 
-def bucketFinishPaperE
-    {ι : Type} {TSpec : OracleSpec.{0, 0} ι} {I' : Iface S (unifSpec + TSpec)}
-    {γvT svT ssvT rsvT hsT : Ty S}
-    (L Δ : ℕ) (tL : Option ℕ)
-    {Γ'} (st : Expr OO Γ'
-      (.prod (esTy (@vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT) hsT)
-        (.opt .nat))) :
-    Comp OO I' Γ' .bool :=
-  rdsl do
-    (es0, winEp0) ← return (st.1, st.2)
-    match winEp0 with
-    | none => return false
-    | some tWin =>
-      return (((!(esAbort es0) && cGsWin (esG es0)) &&
-        cAuthOKE (raw L) (raw Δ) (optNatLit (raw tL)) tWin (esG es0)) &&
-        optNatEqE (cGsTL (esG es0)) (optNatLit (raw tL)))
-
-theorem bucketFinishPaperE_eval {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
+theorem rdecDF_bucketCorrByFn_branch_eval {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
     {I' : Iface S (unifSpec + TSpec)} {γvT svT ssvT rsvT hsT : Ty S} {HS : Type}
-    [DecidableEq M]
-    (hsEncFn : HS → hsT.denote)
-    (L Δ : ℕ) (tL : Option ℕ)
-    {Γ'} (st : Expr OO Γ'
-      (.prod (esTy (@vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT) hsT)
-        (.opt .nat)))
-    (ρ : Env Γ')
+    [DecidableEq T] [DecidableEq M] [DecidableEq E] [Inhabited E]
+    (L : ℕ)
+    (corrAllowedFnE : ∀ {Γ'},
+      Expr OO Γ' (cGsTy (@vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT)) →
+      Expr OO Γ' .bool → Expr OO Γ' .bool)
+    (hsEncFn : HS → hsT.denote) (HBounded : HS → Prop) {HBoundedPost : HS → Prop}
+    {VROk : rsvT.denote → Prop} (hkC : HooksC OO I' γvT svT ssvT rsvT hsT)
+    (hk : Hooks TSpec HS Γ T RSt SS RS M E CCoins γvT.denote svT.denote ssvT.denote rsvT.denote)
+    (corrImpl : QueryImpl (Party →ₒ Option (PartyState Γ T RSt SS RS))
+      (EM TSpec γvT.denote T svT.denote ssvT.denote rsvT.denote M E HS))
+    (corrAllowedFn :
+      GameState (VP γvT.denote T svT.denote ssvT.denote rsvT.denote) M (Header T × E) → Party → Bool)
+    (hCorrAllowedE : ∀ {Γ'}
+      (gE : Expr OO Γ' (cGsTy (@vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT)))
+      (pE : Expr OO Γ' .bool) (ρ : Env Γ')
+      (g : GameState (VP γvT.denote T svT.denote ssvT.denote rsvT.denote) M (Header T × E)) (P : Party),
+      SMStateBoundedEngine L g → gE.eval ρ = cGsEnc vpTblEnc g → pE.eval ρ = partyEnc P →
+      (corrAllowedFnE gE pE).eval ρ = corrAllowedFn g P)
+    (hCorrImpl : ∀ P, corrImpl P = do
+      let es ← get
+      if es.abort || es.g.win || !(corrAllowedFn es.g P) then return none
+      let s₁ := es.g.afterCorr P
+      match ← liftH (hk.reveal es.g P (es.g.st P)) with
+      | none => abortE; return none
+      | some st => modify fun es => { es with g := s₁ }; return some st)
+    (hHk : HooksCAgrees hsEncFn HBounded (HBoundedPost := HBoundedPost) (VROk := VROk) hkC hk)
+    {Γ_t : List (Ty S)} {τ₁ : Ty S}
     (es : EState (VP γvT.denote T svT.denote ssvT.denote rsvT.denote) M (Header T × E) HS)
-    (winEp : Option ℕ)
-    (hLeaks : es.g.leaks.length ≤ L) (hCorrs : es.g.corrs.length ≤ L)
-    (hst : st.eval ρ = (esEnc vpTblEnc hsEncFn es, winEp)) :
-    (bucketFinishPaperE (I' := I') L Δ tL st).eval ρ =
-      pure (DeliverForge.authOutBucket Δ tL (es, winEp) && (es.g.tL == tL)) := by
-  unfold bucketFinishPaperE DeliverForge.authOutBucket authOut
-  rw [eval_bind_ret]
-  have h0 : (Expr.pair (.fst st) (.snd st)).eval ρ = (esEnc vpTblEnc hsEncFn es, winEp) := by
-    simp [Expr.eval, hst]
-  rw [h0]; clear h0
-  rcases winEp with _ | tWin
-  · rw [eval_caseOpt_none rfl]; rfl
-  · rw [eval_caseOpt_some rfl]
-    set ρ₂ := Env.cons (t := .nat) tWin
-      (Env.cons
-        (t := .prod (esTy (@vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT) hsT)
-          (.opt .nat))
-        (esEnc vpTblEnc hsEncFn es, some tWin) ρ)
-    change (Comp.ret _).eval ρ₂ = _
-    rw [eval_ret]
-    congr 1
-    have hAuth := cAuthOKE_eval (vpEncFn := vpTblEnc) (O' := OO) L Δ
-      (optNatLit tL) .v0 (esG (.fst .v1)) ρ₂ es.g hLeaks hCorrs rfl
-    have htL : (optNatLit (O' := OO) tL).eval ρ₂ = tL := by cases tL <;> rfl
-    have hAb : (esAbort (O' := OO) (.fst .v1)).eval ρ₂ = es.abort := rfl
-    have hW : (cGsWin (O' := OO) (esG (.fst .v1))).eval ρ₂ = es.g.win := rfl
-    have hTL : (cGsTL (O' := OO) (esG (.fst .v1))).eval ρ₂ = es.g.tL := rfl
-    have hV0 : (Expr.v0 (O := OO)).eval ρ₂ = tWin := rfl
-    have hEqTL : (optNatEqE (O' := OO) (cGsTL (esG (.fst .v1))) (optNatLit tL)).eval ρ₂ =
-        (es.g.tL == tL) := by
-      simp [optNatEqE_eval, hTL, htL]
-    simp only [Expr.eval, hAb, hW, hAuth, htL, hV0, hEqTL, Bool.and_assoc]
+    (winEp : Option ℕ) (P : Party) (hHB : HBounded es.h) (hBound : SMStateBoundedEngine L es.g)
+    (winIfFlip : Option ℕ)
+    (ρ_c : Env (.bool :: τ₁ ::
+      .prod (esTy (@vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT) hsT)
+        (.prod (.opt .nat) (ckaSMQDF KC Γ CCoins T I KR RSt K SS RS M E)) :: Γ_t))
+    (hP : (Expr.v0 (O := OO)).eval ρ_c = partyEnc P)
+    (hEs : (Expr.fst (Expr.v2 (O := OO))).eval ρ_c = esEnc vpTblEnc hsEncFn es)
+    (hW : (Expr.fst (.snd (Expr.v2 (O := OO)))).eval ρ_c = winEp) :
+    ((fun p => ((ckaSMCodecDF KC Γ CCoins T I KR RSt K SS RS M E).rdec (.inl (.inr P)) p.1, p.2)) <$>
+      (Comp.ite (O := OO) (I := I')
+        (orE (esAbort (.fst .v2)) (orE (cGsWin (esG (.fst .v2))) (.not (corrAllowedFnE (esG (.fst .v2)) .v0))))
+        (.ret (.pair (.inl (.inr .none)) (.pair (.fst .v2) (.fst (.snd .v2)))))
+        (.bind (hkC.reveal (esH (.fst .v2)) (esG (.fst .v2)) .v0 (pGet (cGsSt (esG (.fst .v2))) .v0))
+          (.caseOpt (.fst .v0)
+            (.ret (.pair (.inl (.inr .none)) (.pair (esMk (esG (.fst .v3)) (.snd .v0) (.bool true)) (.fst (.snd .v3)))))
+            (.ret (.pair (.inl (.inr (.some .v0))) (.pair (esMk (cAfterCorrE L (esG (.fst .v4)) .v2) (.snd .v1) (esAbort (.fst .v4))) (.fst (.snd .v4)))))))).eval ρ_c) =
+      Prod.map id (Prod.map (esEnc vpTblEnc hsEncFn) id) <$>
+        (do let (r_1, s') ← (corrImpl P).run es
+            pure (r_1, s', if (!es.g.win && s'.g.win) = true then winIfFlip else winEp)) := by
+  have hSelfNoFlip : (!es.g.win && es.g.win) = false := by cases es.g.win <;> rfl
+  have hAbEval : (esAbort (O' := OO) (.fst .v2)).eval ρ_c = es.abort := by
+    rw [esAbort, snd_eval, snd_eval, hEs]; rfl
+  have hGEval : (esG (O' := OO) (.fst .v2)).eval ρ_c = cGsEnc vpTblEnc es.g := by
+    rw [esG, fst_eval, hEs]; rfl
+  have hWinEval : (cGsWin (O' := OO) (esG (.fst .v2))).eval ρ_c = es.g.win := by
+    unfold cGsWin; simp only [Expr.eval, hGEval]; rfl
+  rw [eval_ite, orE_eval, orE_eval, not_eval, hAbEval, hWinEval,
+    hCorrAllowedE _ _ _ es.g P hBound hGEval hP, ← Bool.or_assoc, hCorrImpl P]
+  unfold abortE; rw [StateT.run_bind, StateT.run_get, pure_bind]
+  by_cases href : (es.abort || es.g.win || !(corrAllowedFn es.g P))
+  · simp only [href, ↓reduceIte, eval_ret, StateT.run_pure, pure_bind, map_pure,
+      hSelfNoFlip, Bool.false_eq_true, pair_eval, inl_eval, inr_eval, hEs, hW]; rfl
+  · simp only [href, Bool.false_eq_true, ↓reduceIte, eval_bind]
+    rw [hHk.reveal_eval _ _ _ _ _ es.h es.g P (es.g.st P) hHB
+        (by rw [esH, fst_eval, snd_eval, hEs]; rfl) hGEval hP
+        (by simp [pGet, cGsSt, Expr.eval, hGEval, hP, cGsEnc]; cases P <;> rfl),
+      bind_map_left, map_bind, run_liftH_bind, bind_assoc, map_bind]
+    refine bind_congr fun ⟨revRes, h'⟩ => ?_
+    rcases revRes with _ | stOut
+    · dsimp only [Option.map_none, Prod.map_apply, id_eq]; rw [eval_caseOpt_none rfl]
+      simp only [eval_ret, StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind,
+        map_pure, hSelfNoFlip, Bool.false_eq_true, ↓reduceIte, esMk, pair_eval, inl_eval, inr_eval]
+      have hG3 : (esG (O' := OO) (.fst .v3)).eval
+          (Env.cons (t := .prod (.opt psTy) hsT) (none, hsEncFn h') ρ_c) = cGsEnc vpTblEnc es.g := hGEval
+      have hW3 : (Expr.fst (.snd (Expr.v3 (O := OO)))).eval
+          (Env.cons (t := .prod (.opt psTy) hsT) (none, hsEncFn h') ρ_c) = winEp := hW
+      rw [hG3, hW3]; rfl
+    · dsimp only [Option.map_some, Prod.map_apply, id_eq]; rw [eval_caseOpt_some rfl]
+      have hNoFlip : (!es.g.win && (es.g.afterCorr P).win) = false := by
+        simp [GameState.afterCorr, GameState.leak]
+      simp only [eval_ret, map_pure, StateT.run_bind, StateT.run_modify, StateT.run_pure,
+        pure_bind, hNoFlip, Bool.false_eq_true, ↓reduceIte, esMk, pair_eval]
+      set ρ_out := Env.cons (ckaPsEnc stOut)
+        (Env.cons (t := .prod (.opt psTy) hsT) (some (ckaPsEnc stOut), hsEncFn h') ρ_c)
+      rw [cAfterCorrE_eval vpTblEnc (O' := OO) L (esG (.fst .v4)) .v2 ρ_out es.g P
+        hBound.trans_le hBound.comp_u hGEval hP]
+      have hA4 : (esAbort (O' := OO) (.fst .v4)).eval ρ_out = es.abort := hAbEval
+      have hW4 : (Expr.fst (.snd (Expr.v4 (O := OO)))).eval ρ_out = winEp := hW
+      rw [hA4, hW4]; dsimp only [ρ_out, Expr.eval, Expr.v0, Env.get_cons_zero, Option.map_some]
+      simp only [ckaPsDec_ckaPsEnc]; rfl
 
 theorem rdecDF_bucketHandleDFByCorrC_eval {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
     {I' : Iface S (unifSpec + TSpec)} {γvT svT ssvT rsvT hsT : Ty S} {HS : Type}
@@ -734,158 +716,58 @@ theorem rdecDF_bucketHandleDFByCorrC_eval {ι : Type} {TSpec : OracleSpec.{0, 0}
   have hSelfNoFlip : (!es.g.win && es.g.win) = false := by cases es.g.win <;> rfl
   unfold bucketHandleDFByCorrC DeliverForge.withWinEpDF
   dsimp only [StateT.run_mk]
-  rw [eval_bind_ret]
-  have h0 : (Expr.pair (.fst st) (.pair (.snd st) qE)).eval ρ =
+  rw [eval_bind_ret,
+    show (Expr.pair (.fst st) (.pair (.snd st) qE)).eval ρ =
       (esEnc vpTblEnc hsEncFn es, winEp,
-       (ckaSMCodecDF KC Γ CCoins T I KR RSt K SS RS M E).qenc q) := by
-    simp [Expr.eval, hst, hq]
-  rw [h0]; clear h0
+       (ckaSMCodecDF KC Γ CCoins T I KR RSt K SS RS M E).qenc q) by simp [Expr.eval, hst, hq]]
   rcases q with ((((⟨P, m, r⟩ | ⟨P, m₀, m₁, r⟩) | ⟨P, c⟩) | ⟨P, c⟩) | P) | ⟨P, c, c'⟩
-  · -- `.transmit`
-    rw [eval_caseSum_inl rfl, eval_caseSum_inl rfl, eval_caseSum_inl rfl,
-      eval_caseSum_inl rfl, eval_caseSum_inl rfl, eval_bind_ret, eval_ite, orE_eval]
-    change ((fun p => _) <$> (if (es.abort || es.g.win) = true then _ else _)) =
-      Prod.map id (Prod.map (esEnc vpTblEnc hsEncFn) id) <$>
-        (do
-          let (r_1, s') ← (DeliverForge.transmitEBucket hk Δ qep (P, m, r)).run es
-          pure (r_1, s', if (!es.g.win && s'.g.win) = true then none else winEp))
-    unfold DeliverForge.transmitEBucket abortE
-    rw [StateT.run_bind, StateT.run_get, pure_bind]
-    by_cases hab : (es.abort || es.g.win)
-    · simp only [hab, ↓reduceIte, eval_ret, StateT.run_pure, pure_bind, map_pure,
-        hSelfNoFlip, Bool.false_eq_true]
-      rfl
-    · simp only [hab, Bool.false_eq_true, ↓reduceIte]
-      rw [eval_caseOpt, cEpMgmtE_eval vpTblEnc (O' := OO) Δ qep _ _ _ _ es.g P rfl rfl]
-      have hR : ∀ {Γ''} (e : Expr OO Γ'' (.opt (.base CKASort.ccoins))) (ρ'' : Env Γ''),
-          e.eval ρ'' = r → (isSomeE e).eval ρ'' = r.isSome := by
-        intro Γ'' e ρ'' hr; unfold isSomeE; dsimp only [Expr.eval]; rw [hr]; cases r <;> rfl
-      rw [hR _ _ rfl]; clear hR
-      rcases hep : es.g.epMgmt Δ qep P r.isSome with _ | s₁
-      · simp only [Option.map_none, eval_ret, StateT.run_pure, pure_bind, map_pure,
-          hSelfNoFlip, Bool.false_eq_true, ↓reduceIte]
-        rfl
-      · simp only [Option.map_some]
-        have hw1 : s₁.win = es.g.win := by
-          unfold GameState.epMgmt at hep
-          by_cases h1 : P.sendsIn (es.g.epoch P + 1)
-          · by_cases h2 : qep < es.g.epoch P + 1
-            · simp [h1, h2] at hep
-            · simp only [h1, h2, ↓reduceIte, Option.some.injEq] at hep
-              subst hep
-              by_cases h3 : (r.isSome && !(es.g.safeCh Δ P)) = true <;> simp [h3, GameState.leak]
-          · by_cases h2 : qep < es.g.epoch P
-            · simp [h1, h2] at hep
-            · simp only [h1, Bool.false_eq_true, h2, ↓reduceIte, Option.some.injEq] at hep
-              subst hep; rfl
-        rw [eval_bind, vSendC_eval hDefaultE hsEncFn HBounded hkC hk hHk
-          _ _ _ _ _ _ _ _ es.h s₁ P (s₁.st P) m none r hHB
-          rfl rfl rfl (by cases P <;> rfl) rfl rfl rfl]
-        rw [bind_map_left, map_bind, run_liftH_bind, bind_assoc, map_bind]
-        refine bind_congr fun ⟨vsRes, h'⟩ => ?_
-        rcases vsRes with _ | ⟨st', ct⟩
-        · dsimp only [Option.map_none, Prod.map_apply, id_eq]
-          rw [eval_caseOpt_none rfl]
-          simp only [eval_ret, StateT.run_bind, StateT.run_modify, StateT.run_pure,
-            pure_bind, map_pure, hSelfNoFlip, Bool.false_eq_true, ↓reduceIte]
-          rfl
-        · dsimp only [Option.map_some, Prod.map_apply, id_eq]
-          rw [eval_caseOpt_some rfl]
-          have hNoFlip : (!es.g.win &&
-              (s₁.record Δ P st' ⟨⟨P, s₁.epoch P, s₁.idx P + 1⟩, m, ct⟩ false).win) = false := by
-            simp [GameState.record, hw1]
-          simp only [eval_ret, map_pure, StateT.run_bind, StateT.run_modify, StateT.run_pure,
-            pure_bind, hNoFlip, Bool.false_eq_true, ↓reduceIte, esMk, pair_eval]
-          rw [cRecordE_eval vpTblEnc (O' := OO) L Δ _ _ _ _ _ _ s₁ P st'
-            ⟨⟨P, s₁.epoch P, s₁.idx P + 1⟩, m, ct⟩
-            ((epMgmt_lists_eq hep).2.2.1 ▸ hBound.comp_le)
-            rfl rfl rfl (by cases P <;> rfl)]
-          rfl
-  · -- `.chall`
-    rw [eval_caseSum_inl rfl, eval_caseSum_inl rfl, eval_caseSum_inl rfl,
+  · rw [eval_caseSum_inl rfl, eval_caseSum_inl rfl, eval_caseSum_inl rfl,
+      eval_caseSum_inl rfl, eval_caseSum_inl rfl, eval_bind_ret]
+    exact rdecDF_bucketTransmit_branch_eval hDefaultE hsEncFn HBounded hkC hk hHk L Δ qep
+      es winEp P m r hHB hBound none _ rfl rfl rfl rfl rfl
+  · rw [eval_caseSum_inl rfl, eval_caseSum_inl rfl, eval_caseSum_inl rfl,
       eval_caseSum_inl rfl, eval_caseSum_inr rfl]
     change _ = Prod.map id (Prod.map (esEnc vpTblEnc hsEncFn) id) <$>
-      (do
-        let (r_1, s') ← (DeliverForge.challEBucket (P, m₀, m₁, r)).run es
-        pure (r_1, s', if (!es.g.win && s'.g.win) = true then none else winEp))
+      (do let (r_1, s') ← (DeliverForge.challEBucket (P, m₀, m₁, r)).run es
+          pure (r_1, s', if (!es.g.win && s'.g.win) = true then none else winEp))
     simp only [DeliverForge.challEBucket, eval_ret, StateT.run_pure, pure_bind, map_pure,
-      hSelfNoFlip, Bool.false_eq_true, ↓reduceIte]
-    rfl
-  · -- `.deliver`
-    rw [eval_caseSum_inl rfl, eval_caseSum_inl rfl, eval_caseSum_inl rfl,
-      eval_caseSum_inr rfl, eval_bind]
-    rw [deliverEC_eval hsEncFn HBounded hkC hk hHk L maxSkip cfgC cfg hCfg heqT heqM heqE
-          _ _ _ es P c hHB hBound (hVR P) rfl rfl]
+      hSelfNoFlip, Bool.false_eq_true, ↓reduceIte]; rfl
+  · rw [eval_caseSum_inl rfl, eval_caseSum_inl rfl, eval_caseSum_inl rfl,
+      eval_caseSum_inr rfl, eval_bind,
+      deliverEC_eval hsEncFn HBounded hkC hk hHk L maxSkip cfgC cfg hCfg heqT heqM heqE
+        _ _ _ es P c hHB hBound (hVR P) rfl rfl]
     change _ = Prod.map id (Prod.map (esEnc vpTblEnc hsEncFn) id) <$>
-      (do
-        let (r_1, s') ← (deliverE hk maxSkip cfg (P, c)).run es
-        pure (r_1, s', if (!es.g.win && s'.g.win) = true then none else winEp))
+      (do let (r_1, s') ← (deliverE hk maxSkip cfg (P, c)).run es
+          pure (r_1, s', if (!es.g.win && s'.g.win) = true then none else winEp))
     simp only [map_eq_bind_pure_comp, bind_assoc, pure_bind, Function.comp_apply]
     refine OracleComp.bind_congr_of_forall_mem_support
       ((deliverE hk maxSkip cfg (P, c)).run es) fun ⟨out, es'⟩ hmem => ?_
-    have hwinEq := deliverE_win_eq_of_deliverWin_false hk cfg hCfgWin es (P, c) (out, es') hmem
-    have hNoFlip : (!es.g.win && es'.g.win) = false := by rw [hwinEq]; cases es.g.win <;> rfl
+    have hNoFlip : (!es.g.win && es'.g.win) = false := by
+      rw [deliverE_win_eq_of_deliverWin_false hk cfg hCfgWin es (P, c) (out, es') hmem]
+      cases es.g.win <;> rfl
     rcases out with _ | (_ | m') <;>
       simp only [eval_ret, pure_bind, hNoFlip, Bool.false_eq_true, ↓reduceIte] <;> rfl
-  · -- `.inject`
-    rw [eval_caseSum_inl rfl, eval_caseSum_inl rfl, eval_caseSum_inr rfl, eval_bind]
-    rw [injectEC_eval hsEncFn HBounded hkC hk hHk L Δ qep cfgC cfg hCfg heqT heqE
-          _ _ _ es P c hHB hBound (hVR P) rfl rfl]
+  · rw [eval_caseSum_inl rfl, eval_caseSum_inl rfl, eval_caseSum_inr rfl, eval_bind,
+      injectEC_eval hsEncFn HBounded hkC hk hHk L Δ qep cfgC cfg hCfg heqT heqE
+        _ _ _ es P c hHB hBound (hVR P) rfl rfl]
     change _ = Prod.map id (Prod.map (esEnc vpTblEnc hsEncFn) id) <$>
-      (do
-        let (r_1, s') ← (injectE hk Δ qep cfg (P, c)).run es
-        pure (r_1, s', if (!es.g.win && s'.g.win) = true then some c.1.1 else winEp))
+      (do let (r_1, s') ← (injectE hk Δ qep cfg (P, c)).run es
+          pure (r_1, s', if (!es.g.win && s'.g.win) = true then some c.1.1 else winEp))
     simp only [map_eq_bind_pure_comp, bind_assoc, pure_bind, Function.comp_apply]
     refine bind_congr fun ⟨out, es'⟩ => ?_
-    rcases out with _ | (_ | m') <;>
-      (simp only [eval_ret, pure_bind, Function.comp_apply]; rfl)
-  · -- `.corr`
-    rw [eval_caseSum_inl rfl, eval_caseSum_inr rfl, eval_ite, orE_eval, orE_eval, not_eval,
-      hCorrAllowedE _ _ _ es.g P hBound rfl rfl]
-    change ((fun p => _) <$>
-      (if (es.abort || (es.g.win || !corrAllowedFn es.g P)) = true then _ else _)) =
-      Prod.map id (Prod.map (esEnc vpTblEnc hsEncFn) id) <$>
-        (do
-          let (r_1, s') ← (corrImpl P).run es
-          pure (r_1, s', if (!es.g.win && s'.g.win) = true then none else winEp))
-    rw [← Bool.or_assoc, hCorrImpl P]
-    unfold abortE
-    rw [StateT.run_bind, StateT.run_get, pure_bind]
-    by_cases href : (es.abort || es.g.win || !(corrAllowedFn es.g P))
-    · simp only [href, ↓reduceIte, eval_ret, StateT.run_pure, pure_bind, map_pure,
-        hSelfNoFlip, Bool.false_eq_true]
-      rfl
-    · simp only [href, Bool.false_eq_true, ↓reduceIte, eval_bind]
-      rw [hHk.reveal_eval _ _ _ _ _ es.h es.g P (es.g.st P) hHB rfl rfl rfl (by cases P <;> rfl),
-        bind_map_left, map_bind, run_liftH_bind, bind_assoc, map_bind]
-      refine bind_congr fun ⟨revRes, h'⟩ => ?_
-      rcases revRes with _ | stOut
-      · dsimp only [Option.map_none, Prod.map_apply, id_eq]
-        rw [eval_caseOpt_none rfl]
-        simp only [eval_ret, StateT.run_bind, StateT.run_modify, StateT.run_pure,
-          pure_bind, map_pure, hSelfNoFlip, Bool.false_eq_true, ↓reduceIte]
-        rfl
-      · dsimp only [Option.map_some, Prod.map_apply, id_eq]
-        rw [eval_caseOpt_some rfl]
-        have hNoFlip : (!es.g.win && (es.g.afterCorr P).win) = false := by
-          simp [GameState.afterCorr, GameState.leak]
-        simp only [eval_ret, map_pure, StateT.run_bind, StateT.run_modify, StateT.run_pure,
-          pure_bind, hNoFlip, Bool.false_eq_true, ↓reduceIte, esMk, pair_eval]
-        rw [cAfterCorrE_eval vpTblEnc (O' := OO) L _ _ _ es.g P
-          hBound.trans_le hBound.comp_u rfl rfl]
-        simp [Expr.eval, Expr.v0, Expr.v1, Expr.v4, esAbort, esEnc]
-  · -- `.deliverForge`
-    rw [eval_caseSum_inr rfl, eval_bind]
-    rw [deliverForgeEC_eval hsEncFn HBounded hkC hk hHk L Δ qep cfgC cfg hCfg heqT heqE
-          _ _ _ es P c c' hHB hBound (hVR P) rfl rfl]
+    rcases out with _ | (_ | m') <;> (simp only [eval_ret, pure_bind, Function.comp_apply]; rfl)
+  · rw [eval_caseSum_inl rfl, eval_caseSum_inr rfl]
+    exact rdecDF_bucketCorrByFn_branch_eval L corrAllowedFnE hsEncFn HBounded hkC hk
+      corrImpl corrAllowedFn hCorrAllowedE hCorrImpl hHk es winEp P hHB hBound none _ rfl rfl rfl
+  · rw [eval_caseSum_inr rfl, eval_bind,
+      deliverForgeEC_eval hsEncFn HBounded hkC hk hHk L Δ qep cfgC cfg hCfg heqT heqE
+        _ _ _ es P c c' hHB hBound (hVR P) rfl rfl]
     change _ = Prod.map id (Prod.map (esEnc vpTblEnc hsEncFn) id) <$>
-      (do
-        let (r_1, s') ← (deliverForgeE hk Δ qep cfg (P, c, c')).run es
-        pure (r_1, s', if (!es.g.win && s'.g.win) = true then some c'.1.1 else winEp))
+      (do let (r_1, s') ← (deliverForgeE hk Δ qep cfg (P, c, c')).run es
+          pure (r_1, s', if (!es.g.win && s'.g.win) = true then some c'.1.1 else winEp))
     simp only [map_eq_bind_pure_comp, bind_assoc, pure_bind, Function.comp_apply]
     refine bind_congr fun ⟨out, es'⟩ => ?_
-    rcases out with _ | (_ | m') <;>
-      (simp only [eval_ret, pure_bind, Function.comp_apply]; rfl)
+    rcases out with _ | (_ | m') <;> (simp only [eval_ret, pure_bind, Function.comp_apply]; rfl)
 
 theorem rdecDF_bucketHandleDFC_eval {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
     {I' : Iface S (unifSpec + TSpec)} {γvT svT ssvT rsvT hsT : Ty S} {HS : Type}
@@ -949,7 +831,7 @@ theorem rdecDF_bucketHandleDFPaperC_eval {ι : Type} {TSpec : OracleSpec.{0, 0} 
     (fun _ => rfl) hsEncFn HBounded hHk Δ qep maxSkip cfgC cfg hCfg hCfgWin
     heqT heqM heqE st qE ρ es winEp q hHB hBound hVR hst hq
 
-private theorem mem_support_withWinEpDF {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
+theorem mem_support_withWinEpDF {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
     {St Msg Coins C S' : Type} (ctEpoch : C → ℕ) (hasWin : S' → Bool)
     (impl : QueryImpl (unifSpec + SM.specDF St Msg Coins C) (StateT S' (TComp TSpec)))
     (q : (unifSpec + SM.specDF St Msg Coins C).Domain)
@@ -1021,79 +903,34 @@ theorem simulateQ_withWinEpDF_vr_eq {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
         ∀ res ∈ support ((simulateQ
             (DeliverForge.withWinEpDF (fun c : Header T × E => c.1.1)
               (fun es => es.g.win) rawImpl) oa).run (es, winEp)),
-          HBoundedStep 0 res.2.1.h ∧ SMEngineInv L B 0 res.2.1.g ∧ res.2.1.g.b = es.g.b := by
-  intro α oa
-  induction oa using OracleComp.inductionOn with
-  | pure a =>
-    intro qAdv _ es winEp hHB hInv _
-    refine ⟨by simp [simulateQ_pure, Prod.map], ?_⟩
-    intro res hmem
-    simp only [simulateQ_pure, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-    subst hmem
-    exact ⟨hHbMono (Nat.zero_le qAdv) hHB, hInv.mono (Nat.zero_le qAdv), rfl⟩
-  | query_bind q mx ih =>
-    intro qAdv hq es winEp hHB hInv hVR
-    rw [isQueryBoundP_query_bind_iff] at hq
-    rw [run_simulateQ_query_bind, run_simulateQ_query_bind]
-    cases q with
-    | inl n =>
-      have hCoinL :
-          ((handlerImpl (C := ckaSMCodecDF KC Γ CCoins T I KR RSt K SS RS M E) handleComp)
-            (.inl n)).run (esEnc vpTblEnc hsEncFn es, winEp) =
-          (fun u => (u, (esEnc vpTblEnc hsEncFn es, winEp))) <$>
-            query (spec := unifSpec + TSpec) (.inl n) := by
-        simp [handlerImpl, hU, StateT.run_lift, map_eq_bind_pure_comp]
-      have hCoinR :
-          ((DeliverForge.withWinEpDF (fun c : Header T × E => c.1.1)
-            (fun es => es.g.win) rawImpl) (.inl n)).run (es, winEp) =
-          (fun u => (u, (es, winEp))) <$> query (spec := unifSpec + TSpec) (.inl n) := by
-        have hw : (!es.g.win && es.g.win) = false := by cases es.g.win <;> rfl
-        unfold DeliverForge.withWinEpDF
-        dsimp only [StateT.run_mk]
-        simp only [hRawInl n, coinsE, StateT.run_lift, map_eq_bind_pure_comp,
-          bind_assoc, pure_bind, hw, Bool.false_eq_true, ↓reduceIte]
-        rfl
-      rw [hCoinL, hCoinR, bind_map_left, bind_map_left, map_bind]
-      refine ⟨bind_congr fun u => (ih u (hq.2 u) es winEp hHB hInv hVR).1, ?_⟩
-      intro res hmem
-      rw [mem_support_bind_iff] at hmem
-      obtain ⟨u, _, hmem⟩ := hmem
-      exact (ih u (hq.2 u) es winEp hHB hInv hVR).2 res hmem
-    | inr t =>
-      have hpos : 0 < qAdv := hq.1.resolve_left (by simp [isGameQuery])
-      obtain ⟨m, rfl⟩ : ∃ m, qAdv = m + 1 := ⟨qAdv - 1, by omega⟩
-      have hqm : ∀ u, (mx u).IsQueryBoundP
-          (isGameQuery (G := SM.specDF (PartyState Γ T RSt SS RS) M CCoins (Header T × E))) m := by
-        intro u; simpa [isGameQuery] using hq.2 u
-      have hVRB : ∀ P t₀ v, (es.g.st P).vR t₀ = some v → VROkStep B v :=
-        fun P t₀ v hv => hVRHk.mono (Nat.sub_le B (m + 1)) (hVR P t₀ v hv)
-      have hStep :
-          ((handlerImpl (C := ckaSMCodecDF KC Γ CCoins T I KR RSt K SS RS M E) handleComp)
-            (.inr t)).run (esEnc vpTblEnc hsEncFn es, winEp) =
-          Prod.map id (Prod.map (esEnc vpTblEnc hsEncFn) id) <$>
-            ((DeliverForge.withWinEpDF (fun c : Header T × E => c.1.1)
-              (fun es => es.g.win) rawImpl) (.inr t)).run (es, winEp) := by
-        simp only [handlerImpl, StateT.run_mk,
-          ← hStepEval es winEp t hHB hInv.toBoundedEngine hVRB,
-          map_eq_bind_pure_comp, Function.comp_def]
-      rw [hStep, bind_map_left, map_bind]
-      refine ⟨OracleComp.bind_congr_of_forall_mem_support _ fun ⟨u, es₁, winEp₁⟩ hmem => ?_, ?_⟩
-      · have hmemRaw := mem_support_withWinEpDF (fun c : Header T × E => c.1.1)
-          (fun es => es.g.win) rawImpl (.inr t) es winEp u es₁ winEp₁ hmem
-        exact (ih u (hqm u) es₁ winEp₁
-          (hHbStep t es hHB hInv.toBoundedEngine (u, es₁) hmemRaw)
-          (hRawInv es t hInv (u, es₁) hmemRaw)
-          (hRawVrInv es t hInv hVR (u, es₁) hmemRaw)).1
-      · intro res hmem
-        rw [mem_support_bind_iff] at hmem
-        obtain ⟨⟨u, es₁, winEp₁⟩, hmem₁, hmem₂⟩ := hmem
-        have hmemRaw := mem_support_withWinEpDF (fun c : Header T × E => c.1.1)
-          (fun es => es.g.win) rawImpl (.inr t) es winEp u es₁ winEp₁ hmem₁
-        obtain ⟨hHB₂, hInv₂, hb₂⟩ := (ih u (hqm u) es₁ winEp₁
-          (hHbStep t es hHB hInv.toBoundedEngine (u, es₁) hmemRaw)
-          (hRawInv es t hInv (u, es₁) hmemRaw)
-          (hRawVrInv es t hInv hVR (u, es₁) hmemRaw)).2 res hmem₂
-        exact ⟨hHB₂, hInv₂, hb₂.trans (hRawBEq es t (u, es₁) hmemRaw)⟩
+          HBoundedStep 0 res.2.1.h ∧ SMEngineInv L B 0 res.2.1.g ∧ res.2.1.g.b = es.g.b :=
+  fun {_ _ _} hoa es₀ winEp₀ hHB₀ hInv₀ hVR₀ =>
+    let hGen := simulateQ_handlerImpl_eval_generic
+      (C := ckaSMCodecDF KC Γ CCoins T I KR RSt K SS RS M E)
+      (St := EState (VP γvT.denote T svT.denote ssvT.denote rsvT.denote) M (Header T × E) HS × Option ℕ)
+      (Prod.map (esEnc vpTblEnc hsEncFn) id)
+      (fun q s => HBoundedStep q s.1.h ∧ SMEngineInv L B q s.1.g ∧
+        SMVRInv VROkStep B q s.1.g ∧ s.1.g.b = es₀.g.b)
+      (fun {q} {_} h => ⟨hHbMono (Nat.zero_le q) h.1, h.2.1.mono (Nat.zero_le q),
+        fun P t₀ v hv => hVRHk.mono (Nat.sub_le_sub_left (Nat.zero_le q) B) (h.2.2.1 P t₀ v hv),
+        h.2.2.2⟩)
+      handleComp
+      (DeliverForge.withWinEpDF (fun c : Header T × E => c.1.1) (fun es => es.g.win) rawImpl)
+      (fun n s => by
+        have hw : (!s.1.g.win && s.1.g.win) = false := by cases s.1.g.win <;> rfl
+        unfold DeliverForge.withWinEpDF; dsimp only [StateT.run_mk]
+        simp only [hRawInl n, coinsE, StateT.run_lift, map_eq_bind_pure_comp, bind_assoc,
+          pure_bind, hw, Bool.false_eq_true, ↓reduceIte, hU n]; rfl)
+      (fun m s t h => hStepEval s.1 s.2 t h.1 h.2.1.toBoundedEngine
+        (fun P t₀ v hv => hVRHk.mono (Nat.sub_le B (m + 1)) (h.2.2.1 P t₀ v hv)))
+      (fun _ s t u s₁ h hmem =>
+        have hRaw := mem_support_withWinEpDF _ _ rawImpl (.inr t) s.1 s.2 u s₁.1 s₁.2 hmem
+        ⟨hHbStep t s.1 h.1 h.2.1.toBoundedEngine (u, s₁.1) hRaw,
+         hRawInv s.1 t h.2.1 (u, s₁.1) hRaw,
+         hRawVrInv s.1 t h.2.1 h.2.2.1 (u, s₁.1) hRaw,
+         (hRawBEq s.1 t (u, s₁.1) hRaw).trans h.2.2.2⟩)
+      hoa (es₀, winEp₀) ⟨hHB₀, hInv₀, hVR₀, rfl⟩
+    ⟨hGen.1, fun res hm => let h := hGen.2 res hm; ⟨h.1, h.2.1, h.2.2.2⟩⟩
 
 theorem simulateQ_implEDFBucket_vr_eq {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
     {I' : Iface S (unifSpec + TSpec)} {γvT svT ssvT rsvT hsT : Ty S} {HS : Type}

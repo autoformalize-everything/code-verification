@@ -32,12 +32,12 @@ open _root_.CryptoGames.CKA (DHFun)
 open _root_.CryptoGames.GuardedSafe (GuardedSafePost)
 open _root_.CryptoGames.LibsignalSession (Crypto IdentityKey PublicKey GhostState Params)
 open _root_.CryptoGames.Ratchet.LibsignalInst (LibsignalMsgPublicPart)
-open _root_.CryptoGames.Ratchet.LibsignalSim (Fig8St Fig8C mkPub)
+open _root_.CryptoGames.Ratchet.LibsignalSim (Fig8St Fig8C mkPub toWire scPostSendPure)
 open _root_.CryptoGames.Ratchet.LibsignalSimC (LibsignalToModularSchemeSimState initSimC)
 open _root_.CryptoGames.SM.Construction.DeliverForge
   (AdversaryCompDF transmitQueryDF challQueryDF corrQueryDF)
 open _root_.CryptoGames.LibsignalSM.Proofs.Refinement
-  (KemFailTrackState initKemFailTrack)
+  (KemFailTrackState initKemFailTrack stepKemFailSend)
 open _root_.CryptoGames.LibsignalSM.Proofs.SessionShort.SimAndSM
   (SimShortInv simShortInv_initSim simShortInv_record epMgmt_trans_eq)
 open _root_.CryptoVerification.LibsignalSpqrV1 (MlKem)
@@ -60,59 +60,35 @@ private theorem isQueryBoundP_semSendTrackHalted_atomicShort
     (sC : LibsignalToModularSchemeSimState PQ Pt ℓ) (ex : List (Fig8C Pt))
     (tr : KemFailTrackState P.C.F) (R : Party) (m₀ : Plain ℓ)
     (chal : Option (Plain ℓ)) (r : Option (BitVec 512)) :
-    IsQueryBoundP
-      (semSendTrackHalted P K Dh encPt encT lam qep sC ex tr R m₀ chal r)
+    IsQueryBoundP (semSendTrackHalted P K Dh encPt encT lam qep sC ex tr R m₀ chal r)
       (QAtomicShortDF Pt ℓ) 0 := by
   let Q := QAtomicShortDF Pt ℓ
   have hQu : ∀ n, ¬ Q (.inl n) := fun _ h => nomatch h
   unfold semSendTrackHalted
-  split
+  split; · exact isQueryBoundP_pure Q _ 0
+  rcases sC.base.mir.epMgmt 3 qep R r.isSome with _ | s₁; · exact isQueryBoundP_pure Q _ 0
+  dsimp only; split; · exact isQueryBoundP_pure Q _ 0
+  generalize ($ᵗ (BitVec 512) : ProbComp (BitVec 512)) = p512
+  generalize ($ᵗ (BitVec 256) : ProbComp (BitVec 256)) = p256
+  rw [← Nat.zero_add 0]
+  refine isQueryBoundP_bind (by
+    rcases r with _ | rq
+    · exact isQueryBoundP_liftProb_zero hQu p512
+    · exact isQueryBoundP_pure Q rq 0) fun rq _ => ?_
+  split; · exact isQueryBoundP_pure Q _ 0
+  rw [← Nat.zero_add 0]
+  refine isQueryBoundP_bind (by
+    rcases r with _ | _
+    · exact isQueryBoundP_pure Q none 0
+    · rw [isQueryBoundP_map_iff]; exact isQueryBoundP_liftProb_zero hQu p256) fun rc _ => ?_
+  rcases hmk : mkPub (P := P) sC.base R rq
+      (if s₁.epoch R ≠ sC.base.mir.epoch R then BitVec.ofNat 32 (sC.base.mir.idx R - 1) else sC.base.pn R) with
+    _ | ⟨pq', pub⟩
   · exact isQueryBoundP_pure Q _ 0
-  · rcases sC.base.mir.epMgmt 3 qep R r.isSome with _ | s₁
-    · exact isQueryBoundP_pure Q _ 0
-    · dsimp only
-      split
-      · exact isQueryBoundP_pure Q _ 0
-      · generalize ($ᵗ (BitVec 512) : ProbComp (BitVec 512)) = p512
-        generalize ($ᵗ (BitVec 256) : ProbComp (BitVec 256)) = p256
-        have hrq : IsQueryBoundP
-            (match r with
-            | some rq => pure rq
-            | none => (liftM p512 :
-                AdversaryCompDF (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ)
-                  (BitVec 256) (Fig8C Pt) (BitVec 512))) Q 0 := by
-          rcases r with _ | rq
-          · exact isQueryBoundP_liftProb_zero hQu p512
-          · exact isQueryBoundP_pure Q rq 0
-        rw [← Nat.zero_add 0]
-        refine isQueryBoundP_bind hrq fun rq _ => ?_
-        split
-        · exact isQueryBoundP_pure Q _ 0
-        · have hrc : IsQueryBoundP
-              (match r with
-              | some _ => some <$> (liftM p256 :
-                  AdversaryCompDF (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ)
-                    (BitVec 256) (Fig8C Pt) (BitVec 256))
-              | none => pure none) Q 0 := by
-            rcases r with _ | _
-            · exact isQueryBoundP_pure Q none 0
-            · simp only [isQueryBoundP_map_iff]
-              exact isQueryBoundP_liftProb_zero hQu p256
-          rw [← Nat.zero_add 0]
-          refine isQueryBoundP_bind hrc fun rc _ => ?_
-          rcases hmk : mkPub (P := P) sC.base R rq
-              (if s₁.epoch R ≠ sC.base.mir.epoch R then
-                BitVec.ofNat 32 (sC.base.mir.idx R - 1) else sC.base.pn R) with _ | ⟨pq', pub⟩
-          · exact isQueryBoundP_pure Q _ 0
-          · dsimp only
-            have hshort : atomicShortPubB pub = true :=
-              atomicShortPubB_mkPub hL sC.base R rq _ hmk
-            rw [← Nat.add_zero 0]
-            refine isQueryBoundP_bind ?_ fun res _ => ?_
-            · rcases chal with _ | m₁
-              · exact (isQueryBoundP_query_iff Q _ 0).2 (by simp [Q, QAtomicShortDF, badSendMsgDF, hshort])
-              · exact (isQueryBoundP_query_iff Q _ 0).2 (by simp [Q, QAtomicShortDF, badSendMsgDF, hshort])
-            · rcases res with _ | c <;> exact isQueryBoundP_pure Q _ 0
+  · dsimp only; have hshort := atomicShortPubB_mkPub hL sC.base R rq _ hmk
+    rw [← Nat.add_zero 0]; refine isQueryBoundP_bind ?_ fun res _ => by rcases res with _ | c <;> exact isQueryBoundP_pure Q _ 0
+    rcases chal with _ | m₁ <;>
+      exact (isQueryBoundP_query_iff Q _ 0).2 (by simp [Q, QAtomicShortDF, badSendMsgDF, hshort])
 
 theorem simDeliverForgeClampSanTrackHalted_sendAtomicShortDF
     {Pt : Type} [DecidableEq Pt] [Zero Pt]
@@ -126,52 +102,32 @@ theorem simDeliverForgeClampSanTrackHalted_sendAtomicShortDF
         qep B T Kc Bsk A) := by
   let P := paramsV1 C K idA idB
   have hL := atomicLengthsOk_paramsIdsWithSpqr_v1 C K idA idB ℓ hℓ
-  have hDl : DlBound Pt ℓ (QAtomicShortDF Pt ℓ) 0 :=
-    fun _ _ => (isQueryBoundP_query_iff (QAtomicShortDF Pt ℓ) _ 0).2 fun h => nomatch h
-  have hIj : IjBound Pt ℓ (QAtomicShortDF Pt ℓ) 0 :=
-    fun _ _ => (isQueryBoundP_query_iff (QAtomicShortDF Pt ℓ) _ 0).2 fun h => nomatch h
-  have hDf : DfBound Pt ℓ (QAtomicShortDF Pt ℓ) 0 :=
-    fun _ _ _ => (isQueryBoundP_query_iff (QAtomicShortDF Pt ℓ) _ 0).2 fun h => nomatch h
-  have hCr : ∀ R, IsQueryBoundP (corrQueryDF
-      (St := Fig8St Pt) (Msg := LibsignalMsgPublicPart × Plain ℓ)
-      (Coins := BitVec 256) (C := Fig8C Pt) R) (QAtomicShortDF Pt ℓ) 0 :=
-    fun _ => (isQueryBoundP_query_iff (QAtomicShortDF Pt ℓ) _ 0).2 fun h => nomatch h
-  unfold SendMsgsOkDF simDeliverForgeClampSanTrackHalted
-  change IsQueryBoundP _ (QAtomicShortDF Pt ℓ) 0
+  have hDl : DlBound Pt ℓ (QAtomicShortDF Pt ℓ) 0 := fun _ _ => (isQueryBoundP_query_iff _ _ 0).2 fun h => nomatch h
+  have hIj : IjBound Pt ℓ (QAtomicShortDF Pt ℓ) 0 := fun _ _ => (isQueryBoundP_query_iff _ _ 0).2 fun h => nomatch h
+  have hDf : DfBound Pt ℓ (QAtomicShortDF Pt ℓ) 0 := fun _ _ _ => (isQueryBoundP_query_iff _ _ 0).2 fun h => nomatch h
+  have hCr : ∀ R, IsQueryBoundP (corrQueryDF (St := Fig8St Pt)
+      (Msg := LibsignalMsgPublicPart × Plain ℓ) (Coins := BitVec 256) (C := Fig8C Pt) R)
+      (QAtomicShortDF Pt ℓ) 0 := fun _ => (isQueryBoundP_query_iff _ _ 0).2 fun h => nomatch h
+  unfold SendMsgsOkDF simDeliverForgeClampSanTrackHalted; change IsQueryBoundP _ (QAtomicShortDF Pt ℓ) 0
   rw [← Nat.zero_add 0]
   refine isQueryBoundP_bind
     (isQueryBoundP_liftProb_zero (fun _ h => nomatch h) ($ᵗ (BitVec 256))) fun pqrKey _ => ?_
-  rw [StateT.run'_eq]
-  refine (isQueryBoundP_map_iff _ _ _).mpr ?_
+  rw [StateT.run'_eq]; refine (isQueryBoundP_map_iff _ _ _).mpr ?_
   refine CryptoGames.LibsignalSM.Proofs.QueryBounds.isQueryBoundP_simulateQ_run_zero A
     (fun t ⟨⟨sC, ex⟩, tr⟩ => ?_) _
   rcases t with (n | ((((⟨R, m, r⟩ | ⟨R, m₀, m₁, r⟩) | ⟨R, w⟩) | ⟨R, w⟩) | R))
-  · dsimp only [simDeliverForgeOracleSanTrackHalted, StateT.lift, StateT.run, StateT.mk]
-    rw [← Nat.add_zero 0]
-    exact isQueryBoundP_bind
-      ((isQueryBoundP_query_iff (QAtomicShortDF Pt ℓ) (.inl n) 0).2 fun h => nomatch h)
-      fun u _ => isQueryBoundP_pure (QAtomicShortDF Pt ℓ) (u, ((sC, ex), tr)) 0
-  · exact isQueryBoundP_semSendTrackHalted_atomicShort P hL K Dh encPt encT lam qep
-      sC ex tr R m none r
-  · exact isQueryBoundP_semSendTrackHalted_atomicShort P hL K Dh encPt encT lam qep
-      sC ex tr R m₀ (some m₁) r
-  · dsimp only [simDeliverForgeOracleSanTrackHalted, StateT.run, StateT.mk]
-    rw [← Nat.add_zero 0]
-    exact isQueryBoundP_bind
-      (isQueryBoundP_semRecvHookS P Dh encPt encT decT lam T Kc qep B hDl hIj hDf
-        sC ex R w true)
-      fun ⟨rr, s'⟩ _ => isQueryBoundP_pure (QAtomicShortDF Pt ℓ) _ 0
-  · dsimp only [simDeliverForgeOracleSanTrackHalted, StateT.run, StateT.mk]
-    rw [← Nat.add_zero 0]
-    exact isQueryBoundP_bind
-      (isQueryBoundP_semRecvHookS P Dh encPt encT decT lam T Kc qep B hDl hIj hDf
-        sC ex R w false)
-      fun ⟨rr, s'⟩ _ => isQueryBoundP_pure (QAtomicShortDF Pt ℓ) _ 0
-  · dsimp only [simDeliverForgeOracleSanTrackHalted, StateT.run, StateT.mk]
-    rw [← Nat.add_zero 0]
-    exact isQueryBoundP_bind
-      (isQueryBoundP_semCorrHookTGB P Dh encT Bsk hCr sC ex R)
-      fun ⟨rr, s'⟩ _ => isQueryBoundP_pure (QAtomicShortDF Pt ℓ) _ 0
+  · dsimp only [simDeliverForgeOracleSanTrackHalted, StateT.lift, StateT.run, StateT.mk]; rw [← Nat.add_zero 0]
+    exact isQueryBoundP_bind ((isQueryBoundP_query_iff (spec := DFSpec Pt ℓ) _ (.inl n) 0).2 fun h => nomatch h)
+      fun _ _ => isQueryBoundP_pure _ _ 0
+  · exact isQueryBoundP_semSendTrackHalted_atomicShort P hL K Dh encPt encT lam qep sC ex tr R m none r
+  · exact isQueryBoundP_semSendTrackHalted_atomicShort P hL K Dh encPt encT lam qep sC ex tr R m₀ (some m₁) r
+  all_goals dsimp only [simDeliverForgeOracleSanTrackHalted, StateT.run, StateT.mk]; rw [← Nat.add_zero 0]
+  · exact isQueryBoundP_bind (isQueryBoundP_semRecvHookS P Dh encPt encT decT lam T Kc qep B hDl hIj hDf
+      sC ex R w true) fun ⟨_, _⟩ _ => isQueryBoundP_pure _ _ 0
+  · exact isQueryBoundP_bind (isQueryBoundP_semRecvHookS P Dh encPt encT decT lam T Kc qep B hDl hIj hDf
+      sC ex R w false) fun ⟨_, _⟩ _ => isQueryBoundP_pure _ _ 0
+  · exact isQueryBoundP_bind (isQueryBoundP_semCorrHookTGB P Dh encT Bsk hCr sC ex R)
+      fun ⟨_, _⟩ _ => isQueryBoundP_pure _ _ 0
 
 private theorem guardedSafePost_semSendTrackHalted
     {PQ Pt : Type} [Inhabited PQ] [DecidableEq Pt] [Zero Pt] {ℓ : ℕ}
@@ -180,75 +136,44 @@ private theorem guardedSafePost_semSendTrackHalted
     (sC : LibsignalToModularSchemeSimState PQ Pt ℓ) (ex : List (Fig8C Pt))
     (tr : KemFailTrackState P.C.F) (hs : SimShortInv sC.base)
     (Q : Party) (m₀ : Plain ℓ) (chal : Option (Plain ℓ)) (r : Option (BitVec 512)) :
-    GuardedSafePost (dfResp Pt ℓ) (dfLong Pt ℓ)
-      (fun p => True ∧ SimShortInv p.2.1.1.base)
+    GuardedSafePost (dfResp Pt ℓ) (dfLong Pt ℓ) (fun p => True ∧ SimShortInv p.2.1.1.base)
       (semSendTrackHalted P K Dh encPt encT lam qep sC ex tr Q m₀ chal r) := by
   unfold semSendTrackHalted
-  split
+  split; · exact GuardedSafePost.pure ⟨trivial, hs⟩
+  rcases hEp : sC.base.mir.epMgmt 3 qep Q r.isSome with _ | s₁
   · exact GuardedSafePost.pure ⟨trivial, hs⟩
-  · rcases hEp : sC.base.mir.epMgmt 3 qep Q r.isSome with _ | s₁
-    · exact GuardedSafePost.pure ⟨trivial, hs⟩
-    · dsimp only
-      split
+  dsimp only; split; · exact GuardedSafePost.pure ⟨trivial, hs⟩
+  refine (show GuardedSafePost (dfResp Pt ℓ) (dfLong Pt ℓ) (fun _ => True) _ by
+    rcases r with _ | rq
+    · exact GuardedSafePost.liftComp_unif hQu_smDFRecvLong ($ᵗ BitVec 512)
+    · exact GuardedSafePost.pure trivial).bind fun rq _ => ?_
+  split; · exact GuardedSafePost.pure ⟨trivial, hs⟩
+  refine (show GuardedSafePost (dfResp Pt ℓ) (dfLong Pt ℓ) (fun _ => True) _ by
+    rcases r with _ | _
+    · exact GuardedSafePost.pure trivial
+    · exact (GuardedSafePost.liftComp_unif hQu_smDFRecvLong ($ᵗ BitVec 256)).map
+        (R := fun _ => True) some fun _ _ => trivial).bind fun rc _ => ?_
+  let pn := if s₁.epoch Q ≠ sC.base.mir.epoch Q then BitVec.ofNat 32 (sC.base.mir.idx Q - 1) else sC.base.pn Q
+  rcases mkPub (P := P) sC.base Q rq pn with _ | ⟨pq', pub⟩
+  · exact GuardedSafePost.pure ⟨trivial, hs⟩
+  · dsimp only; have htr₁ : s₁.trans = sC.base.mir.trans := epMgmt_trans_eq hEp
+    have hq : GuardedSafePost (dfResp Pt ℓ) (dfLong Pt ℓ)
+        (fun res => ∀ c, res = some c → c.2.2.1.1.length + 8 < 2 ^ 32)
+        (match chal with
+          | none => transmitQueryDF Q (pub, m₀) rc
+          | some m₁ => challQueryDF Q (pub, m₀) (pub, m₁) rc) := by
+      rcases chal with _ | m₁
+      · unfold transmitQueryDF
+        exact GuardedSafePost.query (spec := DFSpec Pt ℓ) (RespOk := dfResp Pt ℓ) (Q := dfLong Pt ℓ)
+          (t := .inr (.inl (.inl (.inl (.inl (.inl (Q, (pub, m₀), rc))))))) not_false
+      · unfold challQueryDF
+        exact GuardedSafePost.query (spec := DFSpec Pt ℓ) (RespOk := dfResp Pt ℓ) (Q := dfLong Pt ℓ)
+          (t := .inr (.inl (.inl (.inl (.inl (.inr (Q, (pub, m₀), (pub, m₁), rc))))))) not_false
+    exact hq.bind fun res hres => by
+      rcases res with _ | c
       · exact GuardedSafePost.pure ⟨trivial, hs⟩
-      · have hrq : GuardedSafePost (dfResp Pt ℓ) (dfLong Pt ℓ) (fun _ => True)
-            (match r with
-            | some rq => pure rq
-            | none => (liftM ($ᵗ (BitVec 512) : ProbComp (BitVec 512)) :
-                AdversaryCompDF (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ)
-                  (BitVec 256) (Fig8C Pt) (BitVec 512))) := by
-          rcases r with _ | rq
-          · exact GuardedSafePost.liftComp_unif hQu_smDFRecvLong ($ᵗ BitVec 512)
-          · exact GuardedSafePost.pure trivial
-        refine hrq.bind fun rq _ => ?_
-        split
-        · exact GuardedSafePost.pure ⟨trivial, hs⟩
-        · have hrc : GuardedSafePost (dfResp Pt ℓ) (dfLong Pt ℓ) (fun _ => True)
-              (match r with
-              | some _ => some <$> (liftM ($ᵗ (BitVec 256) : ProbComp (BitVec 256)) :
-                  AdversaryCompDF (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ)
-                    (BitVec 256) (Fig8C Pt) (BitVec 256))
-              | none => pure none) := by
-            rcases r with _ | _
-            · exact GuardedSafePost.pure trivial
-            · exact (GuardedSafePost.liftComp_unif hQu_smDFRecvLong ($ᵗ BitVec 256)).map
-                (R := fun _ => True) some fun _ _ => trivial
-          refine hrc.bind fun rc _ => ?_
-          let pn := if s₁.epoch Q ≠ sC.base.mir.epoch Q then
-            BitVec.ofNat 32 (sC.base.mir.idx Q - 1) else sC.base.pn Q
-          rcases mkPub (P := P) sC.base Q rq pn with _ | ⟨pq', pub⟩
-          · exact GuardedSafePost.pure ⟨trivial, hs⟩
-          · dsimp only
-            have htr₁ : s₁.trans = sC.base.mir.trans := epMgmt_trans_eq hEp
-            rcases chal with _ | m₁
-            · dsimp only
-              have hq : GuardedSafePost (dfResp Pt ℓ) (dfLong Pt ℓ)
-                  (fun res : Option (Fig8C Pt) => ∀ c, res = some c → c.2.2.1.1.length + 8 < 2 ^ 32)
-                  (transmitQueryDF (St := Fig8St Pt) (Msg := LibsignalMsgPublicPart × Plain ℓ)
-                    (Coins := BitVec 256) (C := Fig8C Pt) Q (pub, m₀) rc) := by
-                unfold transmitQueryDF
-                exact GuardedSafePost.query (spec := DFSpec Pt ℓ) (RespOk := dfResp Pt ℓ)
-                  (Q := dfLong Pt ℓ)
-                  (t := .inr (.inl (.inl (.inl (.inl (.inl (Q, (pub, m₀), rc))))))) not_false
-              refine hq.bind fun res hres => ?_
-              rcases res with _ | c
-              · exact GuardedSafePost.pure ⟨trivial, hs⟩
-              · have hrec := simShortInv_record hs htr₁ Q m₀ false pq' pn c (hres c rfl)
-                exact GuardedSafePost.pure ⟨trivial, hrec.1, hrec.2⟩
-            · dsimp only
-              have hq : GuardedSafePost (dfResp Pt ℓ) (dfLong Pt ℓ)
-                  (fun res : Option (Fig8C Pt) => ∀ c, res = some c → c.2.2.1.1.length + 8 < 2 ^ 32)
-                  (challQueryDF (St := Fig8St Pt) (Msg := LibsignalMsgPublicPart × Plain ℓ)
-                    (Coins := BitVec 256) (C := Fig8C Pt) Q (pub, m₀) (pub, m₁) rc) := by
-                unfold challQueryDF
-                exact GuardedSafePost.query (spec := DFSpec Pt ℓ) (RespOk := dfResp Pt ℓ)
-                  (Q := dfLong Pt ℓ)
-                  (t := .inr (.inl (.inl (.inl (.inl (.inr (Q, (pub, m₀), (pub, m₁), rc))))))) not_false
-              refine hq.bind fun res hres => ?_
-              rcases res with _ | c
-              · exact GuardedSafePost.pure ⟨trivial, hs⟩
-              · have hrec := simShortInv_record hs htr₁ Q m₀ true pq' pn c (hres c rfl)
-                exact GuardedSafePost.pure ⟨trivial, hrec.1, hrec.2⟩
+      · have hrec := simShortInv_record hs htr₁ Q m₀ chal.isSome pq' pn c (hres c rfl)
+        exact GuardedSafePost.pure ⟨trivial, hrec.1, hrec.2⟩
 
 theorem simDeliverForgeClampSanTrackHalted_guardedSMDFShort
     {PQ Pt : Type} [Inhabited PQ] [DecidableEq Pt] [Zero Pt] {ℓ : ℕ}
@@ -261,8 +186,7 @@ theorem simDeliverForgeClampSanTrackHalted_guardedSMDFShort
   unfold GuardedSMDFShort simDeliverForgeClampSanTrackHalted
   refine (GuardedSafePost.liftComp_unif hQu_smDFRecvLong ($ᵗ BitVec 256)).bind fun pqrKey _ => ?_
   rw [StateT.run'_eq]
-  have hsim : GuardedSafePost (dfResp Pt ℓ) (dfLong Pt ℓ)
-      (fun r => SimShortInv r.2.1.1.base)
+  have hsim : GuardedSafePost (dfResp Pt ℓ) (dfLong Pt ℓ) (fun r => SimShortInv r.2.1.1.base)
       ((simulateQ (simDeliverForgeOracleSanTrackHalted P K Dh encPt encT decT lam qep B T Kc Bsk)
         A).run ((initSimC (P.spqr.init .a2b pqrKey) (P.spqr.init .b2a pqrKey), []),
           initKemFailTrack P.C.F pqrKey)) := by
@@ -271,23 +195,17 @@ theorem simDeliverForgeClampSanTrackHalted_guardedSMDFShort
         KemFailTrackState P.C.F => SimShortInv p.1.1.base)
       (GuardedSafePost.true_of_false A) ?_ (simShortInv_initSim _ _)
     rintro (n | ((((⟨Q, m, r⟩ | ⟨Q, m₀, m₁, r⟩) | ⟨Q, w⟩) | ⟨Q, w⟩) | Q)) _ ⟨⟨sC, ex⟩, tr⟩ hs
-    · show GuardedSafePost (dfResp Pt ℓ) (dfLong Pt ℓ)
-        (fun p => True ∧ SimShortInv p.2.1.1.base)
-        (query (spec := DFSpec Pt ℓ) (.inl n) >>= fun a => pure (a, ((sC, ex), tr)))
-      exact (GuardedSafePost.query (hQu_smDFRecvLong n)).bind fun _ _ =>
+    · exact (GuardedSafePost.query (spec := DFSpec Pt ℓ) (hQu_smDFRecvLong n)).bind fun _ _ =>
         GuardedSafePost.pure ⟨trivial, hs⟩
     · exact guardedSafePost_semSendTrackHalted P K Dh encPt encT lam qep sC ex tr hs Q m none r
-    · exact guardedSafePost_semSendTrackHalted P K Dh encPt encT lam qep sC ex tr hs Q m₀
-        (some m₁) r
-    · dsimp only [simDeliverForgeOracleSanTrackHalted, StateT.run, StateT.mk]
-      exact (dfSafePost_semRecvHookS P Dh encPt encT decT lam T Kc qep B sC ex hs
-        Q w true).bind fun ⟨rr, s'⟩ ⟨_, hs'⟩ => GuardedSafePost.pure ⟨trivial, hs'⟩
-    · dsimp only [simDeliverForgeOracleSanTrackHalted, StateT.run, StateT.mk]
-      exact (dfSafePost_semRecvHookS P Dh encPt encT decT lam T Kc qep B sC ex hs
-        Q w false).bind fun ⟨rr, s'⟩ ⟨_, hs'⟩ => GuardedSafePost.pure ⟨trivial, hs'⟩
-    · dsimp only [simDeliverForgeOracleSanTrackHalted, StateT.run, StateT.mk]
-      exact (dfSafePost_semCorrHookTGB P Dh encT Bsk sC ex hs Q).bind
-        fun ⟨rr, s'⟩ ⟨_, hs'⟩ => GuardedSafePost.pure ⟨trivial, hs'⟩
+    · exact guardedSafePost_semSendTrackHalted P K Dh encPt encT lam qep sC ex tr hs Q m₀ (some m₁) r
+    all_goals dsimp only [simDeliverForgeOracleSanTrackHalted, StateT.run, StateT.mk]
+    · exact (dfSafePost_semRecvHookS P Dh encPt encT decT lam T Kc qep B sC ex hs Q w true).bind
+        fun ⟨_, _⟩ ⟨_, hs'⟩ => GuardedSafePost.pure ⟨trivial, hs'⟩
+    · exact (dfSafePost_semRecvHookS P Dh encPt encT decT lam T Kc qep B sC ex hs Q w false).bind
+        fun ⟨_, _⟩ ⟨_, hs'⟩ => GuardedSafePost.pure ⟨trivial, hs'⟩
+    · exact (dfSafePost_semCorrHookTGB P Dh encT Bsk sC ex hs Q).bind
+        fun ⟨_, _⟩ ⟨_, hs'⟩ => GuardedSafePost.pure ⟨trivial, hs'⟩
   exact hsim.map (R := fun _ => True) Prod.fst fun _ _ => trivial
 
 end Computational.Proofs.Game.PromotedCostedReds.SimDeliverForgeHaltedShort

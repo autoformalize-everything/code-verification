@@ -481,7 +481,13 @@ theorem runMatches_clean2_real {iw : cliCompShape.Interp} {r : ProtocolSetup}
     by rw [htr2, vis_m2Clean 64 (runWrapped ev2_m2), vis_m2Clean 64 true], inp2, [rngEntry (randTerm 38 32)], [out2],
     by rw [vis_m2Clean]; rfl, ?_, ?_, ?_, by dsimp only [ev2_m2]; rw [htr2, out1M2Raw_eq]; exact hx,
     by rw [htr2]; simp [DY.Libsignal.Composed.Refinement.PathFaithfulAt, bobDoneBaseKeys_t6Clean, m2Clean]⟩
-  · refine ⟨rfl, ?_⟩; dsimp only [ev2_m2, inp2]; rw [out1M2Raw_eq]; refine ⟨hx.2.2.2.1, p1Of true, parse_out1Of true, ?_⟩
+  · refine ⟨rfl, ?_⟩
+    dsimp only [ev2_m2, inp2]
+    rw [out1M2Raw_eq]
+    have hEq :
+        Symbolic.BugInjection.Proofs.SyntheticRecvCommon.Clean2BobStart7003.out1Of true =
+          out1M2Bytes := by decide +kernel
+    refine ⟨hx.2.2.2.1, p1Of true, hEq ▸ parse_out1Of true, ?_⟩
     simp only [Bool.false_eq_true, ↓reduceIte]; decide +kernel
   · refine ⟨[coins2Bytes], (fun p hp => by rcases List.mem_singleton.mp hp with rfl; decide +kernel),
       (by dsimp [ev2_m2]; rw [coins2Raw_eq, List.append_nil]), .cons ⟨rfl, ?_⟩ .nil⟩

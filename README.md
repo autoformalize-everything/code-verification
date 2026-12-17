@@ -45,10 +45,10 @@ For the full trusted computing base, specification deviations, and comparisons w
 ```text
 ├── Computational/     # Computational (game-based) security specs, proofs, and headline theorems
 ├── Symbolic/          # Symbolic (Dolev–Yao) model, binary refinement, proofs, and theorems
-├── BugInjection/      # Bug-injection disproofs (33 proved bugs across historical, synthetic, and natural suites)
+├── BugInjection/      # Bug-injection disproofs (33 symbolic + 42 computational proved across historical, synthetic, and natural suites)
 ├── LibsignalBinary/   # Shared AArch64 binary specs, pure protocol models, and machine-code proofs
 ├── comparator/        # Challenge statements, configs, and replay scripts for `lake comparator`
-├── arm64-semantics/   # Formal AArch64 ISA/process semantics, separation logic, and rust-obj2lean
+├── arm64-semantics/   # Formal AArch64 ISA/process semantics, separation logic, and elf2lean
 ├── third_party/       # Official libsignal crates (v0.105.4 + spqr v1.6.0) and libsignal-cli CLI
 ├── scripts/           # Stock rust-lld CLI ELF builder (cli-elf-stock) and trusted-closure audit scripts
 └── docs/              # Paper-to-code map, symbolic paper differences, and bug-injection catalogs
@@ -58,7 +58,7 @@ For the full trusted computing base, specification deviations, and comparisons w
 
 ### Prerequisites
 
-- **Lean 4** via [`elan`](https://github.com/leanprover/elan) (`lean-toolchain` pins `leanprover/lean4:v4.35.0`).
+- **Lean 4** via [`elan`](https://github.com/leanprover/elan) (`lean-toolchain` pins `leanprover/lean4:v4.36.0`).
 - **Rust `1.98.1`** (pinned in [`rust-toolchain.toml`](rust-toolchain.toml); `.GeneratedLean/` depends on the exact `rustc` output, so do not override the pin) with cross-compilation targets, `rust-src`, and LLVM tools:
   ```bash
   rustup toolchain install 1.98.1 \

@@ -211,44 +211,38 @@ private theorem nonRandom_assumedInjective_real
         exact hooks_encaps_drop_length realCliHooks pkVec eVec
       omega
 
-theorem not_nextEventCollides_send_real
+/-- Legacy `MemoCollisionOn` refutation for any `.send` event of `EvictedChainSkippedKeyCli.trace`
+when `g.σ (runTrace r ss).length 32 = ev0.input`. -/
+theorem not_memoCollisionOn_send_evicted_real
     {interp : ExternInterpretation} {W : CryptoVerification.SignalSession.CliHooks}
     (r : ProtocolSetup) (S : OpaqueSymbolSemantics) (g : Ghost)
     (ss : List Step) (vis : List VisEntry)
-    (evs₁ : List CliEvent) (ev : RunEvent) (evs₂ : List CliEvent)
+    (evs₁ : List CliEvent) (ev0 : RunEvent) (evs₂ : List CliEvent)
     (hfit : Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.DefsReal.evictedCompFitsReal (interp, W) r)
-    (hsplit : Symbolic.BugInjection.Synthetic.Witnesses.EvictedChainSkippedKeyCli.trace = evs₁ ++ .run ev :: evs₂)
+    (hsplit : Symbolic.BugInjection.Synthetic.Witnesses.EvictedChainSkippedKeyCli.trace = evs₁ ++ .run ev0 :: evs₂)
     (hex : Explains interp r S g ss vis evs₁)
-    (hsend : ∃ peer, ev.cmd = .send peer) :
-    ¬ NextEventCollides interp r S g ss vis evs₁ ev := by
+    (hsend : ∃ peer, ev0.cmd = .send peer)
+    (hsigma : g.σ (runTrace r ss).length 32 = ev0.input) :
+    ¬ MemoCollisionOn interp r S g (fun u => u.AttackerKnows (runTrace r ss))
+        (runTrace r ss) vis [randTerm (runTrace r ss).length 32]
+        [randTerm (runTrace r ss).length 32] := by
   have hwf : ProtocolSetupWF r := hfit.1.1.1
   have hc : ExternContractsHoldCli interp := hfit.1.2.1
   have hReal : RealPrimsMatch interp := hfit.1.2.2
   obtain ⟨⟨hlen_pos, hlen_lt8⟩, hno_infix⟩ := evicted_send_input_facts hsplit hsend
-  obtain ⟨peer, hcmd⟩ := hsend
-  unfold NextEventCollides
-  rw [hcmd]
-  rintro ⟨heme, hghosts⟩
+  intro hmcol
   let tr := runTrace r ss
-  have hgpt : gamma interp S g (randTerm tr.length 32) = ev.input := by
-    unfold BytesMatchEntry ptEntryAt at heme
-    dsimp only [List.map] at heme
-    exact List.head_eq_of_cons_eq heme.2
-  have hg_mem : g ∈ PrefixExplainingGhosts interp r S g ss evs₁ :=
-    ⟨rfl, vis, hex⟩
-  have hmcol := hghosts g hg_mem
-  unfold MemoCollisionOn ptEntryAt at hmcol
+  unfold MemoCollisionOn at hmcol
   simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil] at hmcol
   obtain ⟨x₁, hx₁_new, x₂, hx₂_terms, hsh_ne, _, hx₁_pts_imp, _, hbytes_eq⟩ := hmcol
-  have ⟨hmemo_pt, hgam_pt_σ⟩ := gamma'_randTerm_32 interp S g tr.length
+  have ⟨hmemo_pt, _⟩ := gamma'_randTerm_32 interp S g tr.length
   rw [hmemo_pt] at hx₁_new
   rcases List.mem_singleton.mp hx₁_new with rfl
   have hx₁_in_pts :
       randTerm tr.length 32 ∈ plaintextTerms vis ++ [randTerm tr.length 32] :=
     List.mem_append_right _ (List.mem_singleton.mpr rfl)
   obtain ⟨hx₂_not_pts, hx₂_inj, hx₂_not_known⟩ := hx₁_pts_imp hx₁_in_pts
-  have hb_sigma : g.σ tr.length 32 = ev.input := hgam_pt_σ.symm.trans hgpt
-  have hx₂_bytes : x₂.2.2 = ev.input := hbytes_eq.symm.trans hb_sigma
+  have hx₂_bytes : x₂.2.2 = ev0.input := hbytes_eq.symm.trans hsigma
   have hx₂_in_pre :
       x₂ ∈ (prefixTerms r tr vis).flatMap (fun t => (gamma' interp S g t).memo) := by
     rcases List.mem_append.mp hx₂_terms with hpre | hnew
@@ -260,13 +254,13 @@ theorem not_nextEventCollides_send_real
   rcases x₂ with ⟨u, sh, v⟩
   dsimp only at hx₂_not_pts hx₂_inj hx₂_not_known hx₂_bytes
   cases hx₂_bytes
-  obtain ⟨hgam_u, hss32⟩ := memo_entry_inv interp S g t₀ u sh ev.input hx₂_memo
+  obtain ⟨hgam_u, hss32⟩ := memo_entry_inv interp S g t₀ u sh ev0.input hx₂_memo
   have htrunc_row : Trunc8RowOK tr (u, sh, gamma interp S g u) := by
     rw [← hgam_u]
-    exact prefixTerms_trunc8OK hex ht₀ (u, sh, ev.input) hx₂_memo
+    exact prefixTerms_trunc8OK hex ht₀ (u, sh, ev0.input) hx₂_memo
   have hreal_row : RealRowOK interp S g tr (u, sh, gamma interp S g u) := by
     rw [← hgam_u]
-    exact prefixTerms_realRowOK hwf hex ht₀ (u, sh, ev.input) hx₂_memo
+    exact prefixTerms_realRowOK hwf hex ht₀ (u, sh, ev0.input) hx₂_memo
   have hlen_u_pos : 0 < (gamma interp S g u).length := hgam_u ▸ hlen_pos
   have hlen_u_lt8 : (gamma interp S g u).length < 8 := hgam_u ▸ hlen_lt8
   obtain ⟨rnd, hview, hsz_ne⟩ :=
@@ -274,24 +268,24 @@ theorem not_nextEventCollides_send_real
       hx₂_inj hx₂_not_known hss32 htrunc_row hreal_row hlen_u_pos hlen_u_lt8
   have hpack_u : u = rnd.pack := pack_of_view_eq_some hview
   obtain ⟨hgam_rnd, hrnd_eq⟩ := gamma_randTerm_of_ne_zero interp S g rnd hsz_ne
-  have hb_eq_σ : ev.input = g.σ rnd.timestamp rnd.size := by
+  have hb_eq_σ : ev0.input = g.σ rnd.timestamp rnd.size := by
     rw [hgam_u, hpack_u, hgam_rnd]
   have hu_eq_rand : u = randTerm rnd.timestamp rnd.size := hpack_u.trans hrnd_eq
   have hNe : r.alice ≠ r.bob := hwf.1
   have hrnd : RandAt tr rnd.timestamp rnd.size :=
-    prefixTerms_termRandAt hex ht₀ u sh ev.input rnd hx₂_memo hview
+    prefixTerms_termRandAt hex ht₀ u sh ev0.input rnd hx₂_memo hview
   by_cases hsetup : rnd.timestamp < (setupTrace r).length
   · have hrnd_s : RandAt (setupTrace r) rnd.timestamp rnd.size :=
       randAt_of_le_of_lt (runSteps_le ss _) hsetup hrnd
     have hsetup_mem := randAt_setupTrace_mem_setupRandomsAt hNe hrnd_s
     have hfresh_eq : g.σ rnd.timestamp rnd.size = r.fresh rnd.timestamp rnd.size :=
       hex.1.1 (rnd.timestamp, rnd.size) hsetup_mem
-    have hfresh_b : ev.input = r.fresh rnd.timestamp rnd.size :=
+    have hfresh_b : ev0.input = r.fresh rnd.timestamp rnd.size :=
       hb_eq_σ.trans hfresh_eq
     have hfresh_len : (r.fresh rnd.timestamp rnd.size).length = rnd.size :=
       hwf.2.1 (rnd.timestamp, rnd.size) hsetup_mem
     have hge32 : 32 ≤ rnd.size := setupRandomsAt_size_ge_32 hNe hsetup_mem
-    have hlen_eq : ev.input.length = rnd.size := by
+    have hlen_eq : ev0.input.length = rnd.size := by
       rw [hfresh_b, hfresh_len]
     omega
   · rcases matchesEvents_coinDrawn_infix hsz_ne hex.2.2.2 (Nat.not_lt.mp hsetup) hrnd with
@@ -300,7 +294,7 @@ theorem not_nextEventCollides_send_real
     · exact hx₂_not_pts (List.mem_append_left _ (hu_eq_rand ▸ hpt_mem))
     · have hlen32 : (g.σ rnd.timestamp rnd.size).length = rnd.size :=
         hex.2.1.1 v_rng hv_mem hv_kind rnd.timestamp rnd.size hsz_ne hv_term
-      have hlen_eq : ev.input.length = rnd.size := by
+      have hlen_eq : ev0.input.length = rnd.size := by
         rw [hb_eq_σ, hlen32]
       omega
     · unfold BytesMatchEntry at hbme
@@ -308,8 +302,31 @@ theorem not_nextEventCollides_send_real
       dsimp only [List.map] at hbme
       have hp_eq : gamma interp S g (randTerm rnd.timestamp rnd.size) = p :=
         List.head_eq_of_cons_eq hbme.2
-      have hb_eq_p : ev.input = p := by
+      have hb_eq_p : ev0.input = p := by
         rw [hgam_u, hu_eq_rand, hp_eq]
       exact hno_infix rEv hrEv_mem (hb_eq_p ▸ hp_infix)
+
+theorem not_nextEventCollides_send_real
+    {interp : ExternInterpretation} {W : CryptoVerification.SignalSession.CliHooks}
+    (r : ProtocolSetup) (S : OpaqueSymbolSemantics) (g : Ghost)
+    (ss : List Step) (vis : List VisEntry)
+    (evs₁ : List CliEvent) (ev : RunEvent) (evs₂ : List CliEvent)
+    (hfit : Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.DefsReal.evictedCompFitsReal (interp, W) r)
+    (hsplit : Symbolic.BugInjection.Synthetic.Witnesses.EvictedChainSkippedKeyCli.trace = evs₁ ++ .run ev :: evs₂)
+    (hex : Explains interp r S g ss vis evs₁)
+    (hsend : ∃ peer, ev.cmd = .send peer) :
+    ¬ NextEventCollides interp r S g ss vis evs₁ ev := by
+  obtain ⟨peer, hcmd⟩ := hsend
+  unfold NextEventCollides
+  rw [hcmd]
+  rintro ⟨heme, hghosts⟩
+  have hgpt : gamma interp S g (randTerm (runTrace r ss).length 32) = ev.input := by
+    unfold BytesMatchEntry ptEntryAt at heme
+    dsimp only [List.map] at heme
+    exact List.head_eq_of_cons_eq heme.2
+  have hsig : g.σ (runTrace r ss).length 32 = ev.input :=
+    (gamma'_randTerm_32 interp S g (runTrace r ss).length).2.symm.trans hgpt
+  exact not_memoCollisionOn_send_evicted_real r S g ss vis evs₁ ev evs₂
+    hfit hsplit hex ⟨peer, hcmd⟩ hsig (hghosts g ⟨rfl, vis, hex⟩)
 
 end Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.PtNoCollisionReal

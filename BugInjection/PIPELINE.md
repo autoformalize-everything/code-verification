@@ -1,7 +1,7 @@
 # Bug-Injection Build, Replay, A-LINK, and Checkpoint Pipeline
 
 This page documents the internal build, host-replay, provenance, and ARM64 checkpoint mechanics
-behind the 33 proved disproofs indexed in [`README.md`](README.md).
+behind the 33 symbolic and 42 computational proved disproofs indexed in [`README.md`](README.md).
 
 ## Running the Pipeline
 
@@ -11,9 +11,16 @@ stock `ld.lld` CLI ELF toolchain (`scripts/cli-elf-stock --stdbin`: `rustc 1.98.
 `gcc-ld/ld.lld` and `zig 0.16.0` pinned in
 `third_party/libsignal/libsignal-session/cli-elf/stock/inputs_stock_stdbin.lock`). The Python
 driver (`scripts/bug_injection.py` and `scripts/bug_injection_ckpt.py`) is an internal
-orchestration script not included in the public export; the Lean witnesses, non-vacuity checks,
-spec-half proofs, binary carriers, manifests, and Rust diffs/harness are all included in this
-repository.
+orchestration script not included in the public export. While the Lean witnesses, non-vacuity
+checks, spec-half proofs (`Proofs/Spec/`), binary carriers (`Proofs/Binary/`), computational
+disproof proofs (`Proofs/Computational/`), manifests, and Rust diffs/harness are included in this
+repository, the gitignored `BaseLines*`, `BaseCheck*`, `Call*`, and `Stage1Carve.lean` /
+`Stage2{a,b}Carve.lean` shards as well as the per-mutant `GeneratedLean.BugInjectionMutant*`
+overlays (`BugInjectionMutant`, `BugInjectionMutantImage`, `BugInjectionMutantAtoms`,
+`BugInjectionMutantPlacement`) require the internal `scripts/bug_injection.py` driver to
+materialize and elaborate (`BugInjectionDisproofs` is excluded from default `lake build` and
+`comparator`). In the public export without that driver, the default `lake build` verifies
+`Framework/`, `NonVacuity.lean`, and `Proofs/Spec/`.
 
 ```bash
 lake exe cache get
@@ -22,7 +29,9 @@ python3 scripts/bug_injection.py check --strict-witnesses  # offline SHA-256, sc
 python3 scripts/bug_injection.py verify-patches            # check diffs against upstream / v0.105.4
 python3 scripts/bug_injection.py run                       # replay witnesses on mutant & clean host builds
 python3 scripts/bug_injection.py gen-ckpt <bug>            # materialize base shards & execution checkpoints
-python3 scripts/bug_injection.py disproof                  # build mutant ELFs and kernel-check disproofs
+python3 scripts/bug_injection.py disproof                         # build mutant ELFs and check symbolic disproofs
+python3 scripts/bug_injection.py disproof --kind computational    # build mutant ELFs and check computational disproofs
+python3 scripts/bug_injection.py disproof --kind both             # run both symbolic and computational disproofs
 ```
 
 - **`run`** builds the host replayer (`third_party/libsignal/bug-injection/harness/`) against both
@@ -40,9 +49,12 @@ python3 scripts/bug_injection.py disproof                  # build mutant ELFs a
   (`scripts/cli-elf-stock --stdbin --build --unpinned --repo-root <staged>`), verifies A-LINK
   provenance on the mutant output (below), pins `mutantCliElfBytes` in
   `GeneratedLean.BugInjectionMutant` and `mutantCliElfAddrs` in
-  `GeneratedLean.BugInjectionMutantImage` (asserting `mutantCliElfSha256 != cleanCliElfSha256`,
-  plus `sessionCodeSha256 != cleanCodeSha256` whenever `patch_target == "libsignal"`), and
-  elaborates `<Bug>/DisproofSymbolic.lean` under `CV_BUG_INJECTION=<bug>`. All build artifacts live under
+  `GeneratedLean.BugInjectionMutantImage` (plus `GeneratedLean.BugInjectionMutantAtoms` and
+  `GeneratedLean.BugInjectionMutantPlacement` for computational ELF carving when
+  `--kind computational` or `--kind both` is selected, asserting
+  `mutantCliElfSha256 != cleanCliElfSha256`, plus `sessionCodeSha256 != cleanCodeSha256` whenever
+  `patch_target == "libsignal"`), and elaborates `<Bug>/DisproofSymbolic.lean` and/or
+  `<Bug>/DisproofComputational.lean` under `CV_BUG_INJECTION=<bug>`. All build artifacts live under
   the gitignored `.lake/bug-injection/`, and `#guard` checks reject unpatched or mismatched ELF
   images; nothing in the default `lake build` imports mutant overlays.
 
@@ -99,12 +111,16 @@ from `cli-elf/stock/m4_stock.lock`:
 ## Proof Structure and Checkpoints
 
 Every proved mutant is kernel-refuted in its `CV_BUG_INJECTION=<bug>` build, with
-`#print axioms disproof` depending only on `[propext, Classical.choice, Quot.sound]`. Each
-`<Bug>/DisproofSymbolic.lean` delegates to a carrier theorem in `Proofs/Binary/<Carrier>.lean`:
+`#print axioms` depending only on `[propext, Classical.choice, Quot.sound]`. Each
+`<Bug>/DisproofSymbolic.lean` delegates to a carrier theorem in `Proofs/Binary/<Carrier>.lean`,
+and each `<Bug>/DisproofComputational.lean` delegates to proofs under `Proofs/Computational/`
+(`41/42` proving Tier 1a `BinaryRefinementRefuted`, plus `Mutants/Synthetic/Bug05` proving Tier 2
+`GameAdvantageRefuted` / `BenchmarkGuaranteeRefuted` under `BenchmarkSampleNttRare` alongside
+unconditional Tier 1a):
 
 - **Specification proofs `(S)` and direct-ELF execution guards** build in the default
   `BugInjection` Lake library (`Proofs/Spec/`).
-- **Binary execution proofs `(I)`** evaluate `ElfImage.parse mutantCliElfBytes` and
+- **Symbolic binary execution proofs `(I)`** evaluate `ElfImage.parse mutantCliElfBytes` and
   `resolveCliElfAddrs mutantCliElfBytes mutantCliElfImage` in the kernel
   (`Proofs/Binary/MutantParse.lean` via `Proofs/Spec/CliExec/FastResolveCliElf.lean`), prove
   `ElfFullValidElf` (`Proofs/Binary/<Bug>/Base*.lean` via
@@ -113,14 +129,21 @@ Every proved mutant is kernel-refuted in its `CV_BUG_INJECTION=<bug>` build, wit
   planned at prove-time from `Proofs/Binary/<Bug>/calls_spec.json` and `bug_config.json`
   (synthesizing `.lake/bug-injection/<bug>/ckpt_chunk_plan.json`), and combine `(S)` and `(I)` in
   `Proofs/Binary/<Bug>/Nodes*.lean`.
-- **Checkpoints**: `Base.lean`, `BaseFull.lean`, `BaseData.lean`, `BaseScalarsHooks.lean`,
-  `BaseTail.lean` (in `depth4` mode), `calls_spec.json`, and `bug_config.json` are tracked in git,
-  while `Proofs/Binary/<Bug>/BaseLines{0..15}.lean`, `Proofs/Binary/<Bug>/BaseCheck{0..15}.lean`,
-  `Proofs/Binary/<Bug>/Call<k>.lean` aggregators, and `Proofs/Binary/<Bug>/Call<k>/{C*,Ckpt*}.lean`
-  chunk files are gitignored and materialized on demand at prove-time by
-  `scripts/bug_injection.py gen-ckpt` (using `Proofs/Binary/CkptDump/{BasePlaced,RunPlaced}.lean`
-  and `scripts/bug_injection_ckpt.py`, which enforces a pure-expression token allowlist and runs
-  `check_axiom_tactics` and `sorry`/template checks before `rfl_kernel` verification).
+- **Computational ELF-carving proofs** (`Proofs/Computational/`, 272 files) statically carve
+  `mutantCliElfBytes` against `GeneratedLean.BugInjectionMutantAtoms` and
+  `GeneratedLean.BugInjectionMutantPlacement`, verify the patched machine-code atom(s) alongside
+  reused clean `LibsignalBinary` contracts, and drive the whole-process CLI invocation to refute
+  `CliPqxdhBinaryCorrect` (Tier 1a) or `ConcreteCliGuarantee` (Tier 2 on `Synthetic/Bug05`).
+- **Checkpoints and generated carve shards**: `Base.lean`, `BaseFull.lean`, `BaseData.lean`,
+  `BaseScalarsHooks.lean`, `BaseTail.lean` (in `depth4` mode), `calls_spec.json`, and
+  `bug_config.json` are tracked in git, while `Proofs/Binary/<Bug>/BaseLines{0..15}.lean`,
+  `Proofs/Binary/<Bug>/BaseCheck{0..15}.lean`, `Proofs/Binary/<Bug>/Stage1Carve.lean`,
+  `Proofs/Binary/<Bug>/Stage2{a,b}Carve.lean`, `Proofs/Binary/<Bug>/Call<k>.lean` aggregators, and
+  `Proofs/Binary/<Bug>/Call<k>/{C*,Ckpt*}.lean` chunk files are gitignored and materialized on
+  demand at prove-time by `scripts/bug_injection.py gen-ckpt` (using
+  `Proofs/Binary/CkptDump/{BasePlaced,RunPlaced}.lean` and `scripts/bug_injection_ckpt.py`, which
+  enforces a pure-expression token allowlist and runs `check_axiom_tactics` and `sorry`/template
+  checks before `rfl_kernel` verification).
 
 ### Adding a Bug
 

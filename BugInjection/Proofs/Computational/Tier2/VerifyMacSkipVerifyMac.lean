@@ -1065,7 +1065,7 @@ theorem mutant_verify_mac_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPl
             sep_rw [hmerge_sa]
             sym_steps
             sep_rw [← hmerge_sa]
-            rw [read_pair64_lo saBuf 36#64, read_pair64_hi saBuf 36#64]
+            try rw [read_pair64_lo saBuf 36#64, read_pair64_hi saBuf 36#64]
             have hcap_bb : 16 ≤ stackNeed - 224 := by
               have : verifyMacStackNeed m ≤ stackNeed := hstk_ge
               unfold verifyMacStackNeed at this; omega

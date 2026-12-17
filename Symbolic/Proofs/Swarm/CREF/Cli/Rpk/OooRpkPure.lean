@@ -10,16 +10,14 @@ limitations under the License.
 module
 
 public import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.SessionPrimsPure -- proof-setup: allow-public-import
-public import Symbolic.Proofs.Swarm.CREF.RecvPrekeyProm.BobKyberNonePure -- proof-setup: allow-public-import
 public import Symbolic.Proofs.SR.ModelW -- proof-setup: allow-public-import
-import Symbolic.Proofs.Swarm.CREF.Initiate.Is1aRunPure
 import Symbolic.Proofs.RngG.R3ModelInv
 import Symbolic.Proofs.Swarm.CREF.Grow.PqInit
 import Symbolic.Proofs.Swarm.CREF.Prelude
-import Symbolic.Proofs.Swarm.CREF.OooPure
+public import Symbolic.Proofs.Swarm.CREF.OooPure -- proof-setup: allow-public-import
 import Symbolic.Proofs.Swarm.CREF.TR.RecordBytesInj
 import Symbolic.Proofs.Swarm.TRREF.EncodeRecordPqInj
-import Symbolic.Proofs.Swarm.TRREF.GrowthRecvPure.TopPure
+import Symbolic.Proofs.Swarm.TRREF.GrowthRecvPure.BranchesBPure
 public import Symbolic.Proofs.Swarm.CREF.TR.PureCanon -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Swarm.SHARED.SpqrBytesDefs
 public import Symbolic.Proofs.Swarm.TRREF.SpqrSemOf -- proof-setup: allow-public-import

@@ -10,12 +10,13 @@ limitations under the License.
 module
 
 public import Symbolic.Proofs.Swarm.CREF.Cli.DirInvBridge -- proof-setup: allow-public-import
+import LibsignalBinary.UntrustedSpecs.Cli.AddressParams
 
 /-!
 # PQXDH Directory Provisioning and Clear-Session Bridges
 
 Establishes `PqDirInv` for provisioned directories (`initPqParty`, `pqDirInv_init`) and proves its
-preservation under session clearing (`pqPartyInv_clear_same`, `pqDirInv_clear`).
+preservation under session clearing (`pqDirInv_clear`).
 -/
 
 public section
@@ -32,35 +33,46 @@ open CryptoProofLib.Refinement (ExternInterpretation)
 open CryptoGames CryptoGames.LibsignalSession CryptoGames.LibsignalSessionApi
 open CryptoVerification.E2E
 open CryptoVerification.SignalSession
-open LibsignalBinary.Proofs.Cli.AddressParamDefs (
-  addrOfParty encodeDirFor validAddressPair_partyAddress
-)
+open LibsignalBinary.UntrustedSpecs.Cli
+  (addrOfParty addrOfParty_partyAddress encodeDirFor encodeDirFor_partyAddress
+   validAddressPair_partyAddress)
 open Symbolic.Swarm.TRREF.SpqrSemOf (bytesToVec)
 
 /-! ## Initial directory provisioning -/
 
 /-- Initial `PqParty` state provisioned by `initDirs interp r p`. -/
-@[expose] def initPqParty (interp : ExternInterpretation) (r : ProtocolSetup) (p : Participant) : PqParty :=
+@[expose] def initPqParty (interp : ExternInterpretation) (r : ProtocolSetup)
+    (p : Participant) : PqParty :=
   { party := partyOf r p
     me := ⟨bytesToVec 32 (idSecret r p), regIdOf r p⟩
     peerId := some ⟨⟨bytesToVec 32 (pubBytes interp (peerIdSecret r p))⟩⟩
     session := none
     signed := if p = r.alice then [] else
-      [(r.spkId, ⟨bytesToVec 32 (secretBytes r 2), bytesToVec 64 (r.opaqueBytes (setupPublic r 5)), 0⟩)]
+      [(r.spkId, ⟨bytesToVec 32 (secretBytes r 2),
+        bytesToVec 64 (r.opaqueBytes (setupPublic r 5)), 0⟩)]
     oneTime := if p = r.alice then [] else
       if r.withOpk then [(r.opkId, some (bytesToVec 32 (secretBytes r 6)))] else []
     kyberOneTime := []
     kyberLastResort := if p = r.alice then [] else
-      [(r.kpkId, ⟨bytesToVec 1568 (r.opaqueBytes (setupPublic r 6)), bytesToVec 3168 (r.kyberSecB.drop 1),
+      [(r.kpkId, ⟨bytesToVec 1568 (r.opaqueBytes (setupPublic r 6)),
+        bytesToVec 3168 (r.kyberSecB.drop 1),
         bytesToVec 64 (r.opaqueBytes (setupPublic r 7)), 0⟩, [])] }
+
+private theorem norm_ne_of_head_ne {p q : String} {hp hq : String}
+    (h1 : (Arm64.normalizePath p).head? = some hp)
+    (h2 : (Arm64.normalizePath q).head? = some hq) (hne : hp ≠ hq) :
+    Arm64.normalizePath p ≠ Arm64.normalizePath q := fun h =>
+  hne (Option.some.inj (h1.symm.trans ((congrArg List.head? h).trans h2)))
 
 theorem pqDirInv_init {interp : ExternInterpretation} {P : PEParams} {r : ProtocolSetup}
     (hr : ProtocolSetupWF r) (hagree : ModelAgree interp P) :
     PqDirInv interp P r (CliTurn.init (initDirs interp r)) [] := by
   have hidA := bytesToVec_toList_of_len (idSecret_length hr r.alice)
   have hidB := bytesToVec_toList_of_len (idSecret_length hr r.bob)
-  have hpidA := bytesToVec_toList_of_len (pubBytes_length_of_modelAgree hagree (peerIdSecret_length hr r.alice))
-  have hpidB := bytesToVec_toList_of_len (pubBytes_length_of_modelAgree hagree (peerIdSecret_length hr r.bob))
+  have hpidA := bytesToVec_toList_of_len
+    (pubBytes_length_of_modelAgree hagree (peerIdSecret_length hr r.alice))
+  have hpidB := bytesToVec_toList_of_len
+    (pubBytes_length_of_modelAgree hagree (peerIdSecret_length hr r.bob))
   have hsec2 := bytesToVec_toList_of_len (secretBytes_2_length hr)
   have hop5 : (bytesToVec 64 (r.opaqueBytes (setupPublic r 5))).toList =
       r.opaqueBytes (setupPublic r 5) := bytesToVec_toList_of_len hr.2.2.2.1
@@ -68,24 +80,24 @@ theorem pqDirInv_init {interp : ExternInterpretation} {P : PEParams} {r : Protoc
       r.opaqueBytes (setupPublic r 6) := bytesToVec_toList_of_len hr.2.2.2.2.1
   have hop7 : (bytesToVec 64 (r.opaqueBytes (setupPublic r 7))).toList =
       r.opaqueBytes (setupPublic r 7) := bytesToVec_toList_of_len hr.2.2.2.2.2.1
-  have hksec_drop : (r.kyberSecB.drop 1).length = 3168 := by simp [hr.2.2.2.2.2.2.1]
   have hksec : 0x08#8 :: (bytesToVec 3168 (r.kyberSecB.drop 1)).toList =
       DY.Libsignal.Composed.Refinement.kyberKey (r.kyberSecB.drop 1) := by
-    rw [bytesToVec_toList_of_len hksec_drop]; rfl
+    rw [bytesToVec_toList_of_len (by simp [hr.2.2.2.2.2.2.1])]; rfl
   refine ⟨⟨initPqParty interp r r.alice, ?_⟩, ⟨initPqParty interp r r.bob, ?_⟩,
     fun p ha hb => by simp [CliTurn.init, initDirs, ha, hb]⟩
   · refine ⟨rfl, rfl, rfl, fun _ => by simp [initPqParty], fun h => absurd rfl h,
       (fun _ _ hs => by cases hs), ?_⟩
-    simp only [CliTurn.init, initDirs, ↓reduceIte]
-    congr 1
+    simp only [CliTurn.init, initDirs, ↓reduceIte]; congr 1
     unfold commonFiles encodeDir initPqParty
     rw [ecKey_pubBytes_eq_djbKey_keyPairOf hagree (idSecret_length hr r.alice)]
-    simp only [↓reduceIte, cliTextBytes_eq_signalTextBytes, addrOf_eq_addrE, peerNameOf_eq_nameE_other,
-      hidA, IdentityKey.serialize, PublicKey.serialize, djbKey, ecKey, hpidA,
-      List.map_nil, List.flatten_nil, List.append_nil, List.cons_append, List.nil_append]; rfl
-  · refine ⟨rfl, rfl, rfl, fun h => absurd h.symm hr.1, fun _ => ?_, (fun _ _ hs => by cases hs), ?_⟩
-    · refine ⟨by simp [initPqParty, hr.1.symm], rfl, ?_, ⟨[], by simp [initPqParty, hr.1.symm],
-        by simp, by simp⟩⟩
+    simp only [↓reduceIte, cliTextBytes_eq_signalTextBytes, addrOf_eq_addrE,
+      peerNameOf_eq_nameE_other, hidA, IdentityKey.serialize, PublicKey.serialize, djbKey,
+      ecKey, hpidA, List.map_nil, List.flatten_nil, List.append_nil, List.cons_append,
+      List.nil_append]; rfl
+  · refine ⟨rfl, rfl, rfl, fun h => absurd h.symm hr.1, fun _ => ?_,
+      (fun _ _ hs => by cases hs), ?_⟩
+    · refine ⟨by simp [initPqParty, hr.1.symm], rfl, ?_,
+        ⟨[], by simp [initPqParty, hr.1.symm], by simp, by simp⟩⟩
       cases hop : r.withOpk
       · exact Or.inl ⟨rfl, by simp [initPqParty, hr.1.symm, hop]⟩
       · exact Or.inr ⟨rfl, Or.inl (by simp [initPqParty, hr.1.symm, hop])⟩
@@ -103,10 +115,11 @@ theorem pqDirInv_init {interp : ExternInterpretation} {P : PEParams} {r : Protoc
         simp only [cliTextBytes_eq_signalTextBytes, addrOf_eq_addrE, peerNameOf_eq_nameE_other,
           hidB, IdentityKey.serialize, PublicKey.serialize, djbKey, ecKey, hpidB]; rfl
       have hspk_eq : CryptoVerification.RecordCodecs.SignedPreKeyRecordStructure.encode
-          ⟨r.spkId, ecKey (pubBytes interp (secretBytes r 2)), secretBytes r 2, r.opaqueBytes (setupPublic r 5), 0⟩ =
+          ⟨r.spkId, ecKey (pubBytes interp (secretBytes r 2)), secretBytes r 2,
+            r.opaqueBytes (setupPublic r 5), 0⟩ =
           signedRecordBytes P.C r.spkId
             ⟨bytesToVec 32 (secretBytes r 2), bytesToVec 64 (r.opaqueBytes (setupPublic r 5)), 0⟩ := by
-        unfold signedRecordBytes
+        unfold signedRecordBytes; dsimp only
         rw [ecKey_pubBytes_eq_djbKey_keyPairOf hagree (secretBytes_2_length hr), hsec2, hop5]
       have hkyb_eq : CryptoVerification.RecordCodecs.SignedPreKeyRecordStructure.encode
           ⟨r.kpkId, DY.Libsignal.Composed.Refinement.kyberKey (r.opaqueBytes (setupPublic r 6)),
@@ -115,7 +128,7 @@ theorem pqDirInv_init {interp : ExternInterpretation} {P : PEParams} {r : Protoc
           kyberRecordBytes r.kpkId ⟨bytesToVec 1568 (r.opaqueBytes (setupPublic r 6)),
              bytesToVec 3168 (r.kyberSecB.drop 1),
              bytesToVec 64 (r.opaqueBytes (setupPublic r 7)), 0⟩ := by
-        unfold kyberRecordBytes CryptoVerification.E2E.kyberKey
+        unfold kyberRecordBytes CryptoVerification.E2E.kyberKey; dsimp only
         rw [hop6, hksec, hop7]; rfl
       cases hop : r.withOpk
       · congr 1
@@ -134,19 +147,15 @@ theorem pqDirInv_init {interp : ExternInterpretation} {P : PEParams} {r : Protoc
               bytesToVec_toList_of_len (secretBytes_6_length hr hop)]
         funext path
         have hreg1 := regularFileList_encodeDir P (initPqParty interp r r.bob)
-        have hreg2 : RegularFileList (commonFiles interp r r.bob ++ bobPreKeyFiles interp r) := by
-          intro f hf
-          have hmem : f ∈ encodeDir P (initPqParty interp r r.bob) := by
+        have hreg2 : RegularFileList (commonFiles interp r r.bob ++ bobPreKeyFiles interp r) :=
+          fun f hf => hreg1 f (by
             unfold bobPreKeyFiles ProtocolSetup.spkSecBytes ProtocolSetup.spkSigTerm
               ProtocolSetup.pqpkPubTerm ProtocolSetup.pqpkSigTerm ProtocolSetup.opkSecBytes at hf
-            rw [hc] at hf
-            unfold encodeDir initPqParty
+            rw [hc] at hf; unfold encodeDir initPqParty
             simp only [hr.1.symm, hop, ↓reduceIte, hspk_eq, hkyb_eq, hopk_eq, baseKeysBytes,
               List.map_cons, List.map_nil, List.flatten_cons, List.flatten_nil,
-              List.cons_append, List.nil_append, List.mem_cons,
-              List.not_mem_nil, or_false] at hf ⊢
-            tauto
-          exact hreg1 f hmem
+              List.cons_append, List.nil_append, List.mem_cons, List.not_mem_nil, or_false] at hf ⊢
+            tauto)
         rw [filesOf_eq_optFold hreg2, filesOf_eq_optFold hreg1, hc]
         unfold bobPreKeyFiles ProtocolSetup.spkSecBytes ProtocolSetup.spkSigTerm
           ProtocolSetup.pqpkPubTerm ProtocolSetup.pqpkSigTerm ProtocolSetup.opkSecBytes
@@ -156,115 +165,44 @@ theorem pqDirInv_init {interp : ExternInterpretation} {P : PEParams} {r : Protoc
           List.cons_append, List.nil_append, List.foldl_cons, List.foldl_nil]
         by_cases hop_p : (Arm64.normalizePath path == Arm64.normalizePath (oneTimePreKeyFile r.opkId)) = true
         · have hp_eq := eq_of_beq hop_p
-          have ha : Arm64.normalizePath (oneTimePreKeyFile r.opkId) =
-              ["one-time-pre-keys", toString r.opkId.toNat ++ ""] := by
-            simpa [oneTimePreKeyFile] using normalizePath_dir_nat_suf
-              (d := "one-time-pre-keys") (suf := "") r.opkId.toNat
-              (by decide) (by decide) (by decide) (by decide)
-          have h1 : (Arm64.normalizePath path == Arm64.normalizePath (lastResortKyberPreKeyFile r.kpkId)) = false := by
-            apply beq_false_of_ne; rw [hp_eq]; intro heq
-            have hb : Arm64.normalizePath (lastResortKyberPreKeyFile r.kpkId) =
-                ["last-resort-kyber-pre-keys", toString r.kpkId.toNat ++ ""] := by
-              simpa [lastResortKyberPreKeyFile] using normalizePath_dir_nat_suf
-                (d := "last-resort-kyber-pre-keys") (suf := "") r.kpkId.toNat
-                (by decide) (by decide) (by decide) (by decide)
-            rw [ha, hb] at heq
-            exact absurd (List.cons.inj heq).1 (by decide)
-          have h2 : (Arm64.normalizePath path == Arm64.normalizePath (baseKeysFile r.kpkId)) = false := by
-            apply beq_false_of_ne; rw [hp_eq]; intro heq
-            have hb : Arm64.normalizePath (baseKeysFile r.kpkId) =
-                ["last-resort-kyber-pre-keys", toString r.kpkId.toNat ++ ".base-keys"] := by
-              simpa [baseKeysFile] using normalizePath_dir_nat_suf
-                (d := "last-resort-kyber-pre-keys") (suf := ".base-keys") r.kpkId.toNat
-                (by decide) (by decide) (by decide) (by decide)
-            rw [ha, hb] at heq
-            exact absurd (List.cons.inj heq).1 (by decide)
+          have hhd_opk : (Arm64.normalizePath (oneTimePreKeyFile r.opkId)).head? =
+              some "one-time-pre-keys" := by
+            simpa [oneTimePreKeyFile] using head_norm_dir_nat_suf "one-time-pre-keys" ""
+              r.opkId.toNat (by decide) (by decide) (by decide) (by decide)
+          have h1 : (Arm64.normalizePath path == Arm64.normalizePath (lastResortKyberPreKeyFile r.kpkId)) = false :=
+            beq_false_of_ne (hp_eq ▸ norm_ne_of_head_ne hhd_opk (by
+              simpa [lastResortKyberPreKeyFile] using head_norm_dir_nat_suf "last-resort-kyber-pre-keys" ""
+                r.kpkId.toNat (by decide) (by decide) (by decide) (by decide)) (by decide))
+          have h2 : (Arm64.normalizePath path == Arm64.normalizePath (baseKeysFile r.kpkId)) = false :=
+            beq_false_of_ne (hp_eq ▸ norm_ne_of_head_ne hhd_opk (by
+              simpa [baseKeysFile] using head_norm_dir_nat_suf "last-resort-kyber-pre-keys" ".base-keys"
+                r.kpkId.toNat (by decide) (by decide) (by decide) (by decide)) (by decide))
           simp [hop_p, h1, h2]
         · simp [hop_p]
 
 /-! ## Clear-session preservation -/
 
-theorem filesOf_congr_samePath_of_regular {files : List (String × HwBytes)}
-    (hreg : RegularFileList files) {p q : String} (hsp : SamePath p q = true) :
-    filesOf files p = filesOf files q := by
-  have hnorm : Arm64.normalizePath p = Arm64.normalizePath q := beq_iff_eq.mp hsp
-  rw [filesOf_eq_optFold hreg, filesOf_eq_optFold hreg, hnorm]
-
-private theorem encodeDirFor_clear_session_foldl (P : PEParams) (aA aB : Address) (st : PqParty)
-    (x : RecordExtras) (g : GhostState HwBytes) (hsess : st.session = some (x, g)) (path : String)
-    (hne : (Arm64.normalizePath path ==
-      Arm64.normalizePath (sessionFile (addrOfParty aA aB st.party.other))) = false) :
-    (encodeDirFor P aA aB st).foldl
-      (fun acc f => if Arm64.normalizePath path == Arm64.normalizePath f.1 then some f.2 else acc)
-      none =
-    (encodeDirFor P aA aB { st with session := none }).foldl
-      (fun acc f => if Arm64.normalizePath path == Arm64.normalizePath f.1 then some f.2 else acc)
-      none := by
-  unfold encodeDirFor
-  simp only [hsess, List.append_assoc, List.foldl_append, List.foldl_cons, List.foldl_nil,
-    hne, Bool.false_eq_true, ↓reduceIte]
-
-private theorem encodeDirFor_none_session_head_ne (P : PEParams) {aA aB : Address}
-    (hv : LibsignalBinary.Proofs.Cli.AddressParamDefs.ValidAddressPair aA aB)
-    (st : PqParty) (hsess : st.session = none) :
-    ∀ f ∈ encodeDirFor P aA aB st, (Arm64.normalizePath f.1).head? ≠ some "sessions" := by
-  intro f hf; unfold encodeDirFor at hf
-  rw [hsess] at hf
-  simp only [List.append_nil, List.mem_append, List.mem_cons, List.not_mem_nil, or_false,
-    List.mem_map, List.mem_flatten, or_assoc] at hf
-  rcases hf with rfl | rfl | rfl | h | ⟨⟨i, _⟩, _, rfl⟩ | ⟨⟨i, _⟩, _, rfl⟩ | ⟨⟨i, _⟩, _, rfl⟩ |
-    ⟨l, ⟨⟨i, _, _⟩, _, rfl⟩, hl⟩
-  · dsimp only; decide
-  · dsimp only; decide
-  · dsimp only; decide
-  · cases hp : st.peerId with
-    | none => simp [hp] at h
-    | some _ =>
-      simp only [hp, List.mem_singleton] at h; subst h
-      dsimp only
-      rw [normalizePath_identityFile_of_valid (validCliAddress_addrOfParty hv _)]; simp
-  · rw [show (Arm64.normalizePath (signedPreKeyFile i)).head? = some "signed-pre-keys" by
-      simpa [signedPreKeyFile] using head_norm_dir_nat_suf "signed-pre-keys" "" i.toNat
-        (by decide) (by decide) (by decide) (by decide)]
-    decide
-  · rw [show (Arm64.normalizePath (oneTimePreKeyFile i)).head? = some "one-time-pre-keys" by
-      simpa [oneTimePreKeyFile] using head_norm_dir_nat_suf "one-time-pre-keys" "" i.toNat
-        (by decide) (by decide) (by decide) (by decide)]
-    decide
-  · rw [show (Arm64.normalizePath (oneTimeKyberPreKeyFile i)).head? = some "one-time-kyber-pre-keys" by
-      simpa [oneTimeKyberPreKeyFile] using head_norm_dir_nat_suf "one-time-kyber-pre-keys" "" i.toNat
-        (by decide) (by decide) (by decide) (by decide)]
-    decide
-  · simp only [List.mem_cons, List.not_mem_nil, or_false] at hl
-    rcases hl with rfl | rfl
-    · rw [show (Arm64.normalizePath (lastResortKyberPreKeyFile i)).head? =
-          some "last-resort-kyber-pre-keys" by
-        simpa [lastResortKyberPreKeyFile] using head_norm_dir_nat_suf "last-resort-kyber-pre-keys" ""
-          i.toNat (by decide) (by decide) (by decide) (by decide)]
-      decide
-    · rw [show (Arm64.normalizePath (baseKeysFile i)).head? = some "last-resort-kyber-pre-keys" by
-        simpa [baseKeysFile] using head_norm_dir_nat_suf "last-resort-kyber-pre-keys" ".base-keys"
-          i.toNat (by decide) (by decide) (by decide) (by decide)]
-      decide
-
-theorem filesOf_clear_session_encodeDirFor (P : PEParams) {aA aB : Address}
-    (hv : LibsignalBinary.Proofs.Cli.AddressParamDefs.ValidAddressPair aA aB) (st : PqParty) :
-    (fun path => if SamePath path (sessionFile (addrOfParty aA aB st.party.other))
-      then none else filesOf (encodeDirFor P aA aB st) path) =
-    filesOf (encodeDirFor P aA aB { st with session := none }) := by
-  let st₀ : PqParty := { st with session := none }
+private theorem pqPartyInv_clear_same {interp : ExternInterpretation} {P : PEParams}
+    {r : ProtocolSetup} {accepted : List HwBytes} {p : Participant} {st : PqParty}
+    {d : DirectorySnapshot} (h : PqPartyInv interp P r accepted p st d) :
+    PqPartyInv interp P r accepted p { st with session := none }
+      (fun path => if SamePath path (sessionPathOf r p) then none else d path) := by
+  have hv := validAddressPair_partyAddress
+  obtain ⟨hsig, hot, hkot, hklr⟩ := pqPartyInv_store_bounds h
+  refine ⟨h.party_eq, h.me_eq, h.peerId_eq, h.alice_stores, h.bob_stores,
+    (fun _ _ hs => by cases hs), ?_⟩
+  rw [h.dir_eq, ← encodeDirFor_partyAddress, ← encodeDirFor_partyAddress,
+    sessionPathOf_eq_sessionFile, ← h.party_eq]
   funext path
-  cases hsp : SamePath path (sessionFile (addrOfParty aA aB st.party.other)) with
+  cases hsp : SamePath path (sessionFile (partyAddress st.party.other)) with
   | true =>
-    simp only [↓reduceIte]
-    symm
-    apply not_mem_encodeDirFor_head_ne hv
-    intro f hf heq
-    have hnorm : Arm64.normalizePath path =
-        Arm64.normalizePath (sessionFile (addrOfParty aA aB st.party.other)) := beq_iff_eq.mp hsp
+    simp only [↓reduceIte]; symm
+    refine not_mem_encodeDirFor_head_ne hv fun f hf heq => ?_
     have hsh : (Arm64.normalizePath path).head? = some "sessions" := by
-      rw [hnorm, normalizePath_sessionFile_of_valid (validCliAddress_addrOfParty hv _)]; rfl
-    exact encodeDirFor_none_session_head_ne P hv st₀ rfl f hf (heq.symm.trans hsh)
+      rw [beq_iff_eq.mp hsp, ← addrOfParty_partyAddress,
+        normalizePath_sessionFile_of_valid (validCliAddress_addrOfParty hv _)]; rfl
+    exact encodeDirFor_none_session_head_ne P hv (st := { st with session := none })
+      hsig hot hkot hklr rfl f hf (heq.symm.trans hsh)
   | false =>
     simp only [Bool.false_eq_true, ↓reduceIte]
     cases hsess : st.session with
@@ -272,29 +210,12 @@ theorem filesOf_clear_session_encodeDirFor (P : PEParams) {aA aB : Address}
       have heq : ({ st with session := none } : PqParty) = st := by cases st; cases hsess; rfl
       rw [heq]
     | some xg =>
-      rcases xg with ⟨x, g⟩
       rw [filesOf_eq_optFold (regularFileList_encodeDirFor P hv st),
-          filesOf_eq_optFold (regularFileList_encodeDirFor P hv st₀)]
-      exact encodeDirFor_clear_session_foldl P aA aB st x g hsess path hsp
-
-theorem pqPartyInvFor_clear_same {interp : ExternInterpretation} {P : PEParams}
-    {aA aB : Address} {r : ProtocolSetup} {accepted : List HwBytes} {p : Participant}
-    {st : PqParty} {d : DirectorySnapshot} (hv : LibsignalBinary.Proofs.Cli.AddressParamDefs.ValidAddressPair aA aB)
-    (h : PqPartyInvFor interp P aA aB r accepted p st d) :
-    PqPartyInvFor interp P aA aB r accepted p { st with session := none }
-      (fun path => if SamePath path (sessionPathOfPair r.alice aA aB p) then none else d path) := by
-  refine ⟨h.party_eq, h.me_eq, h.peerId_eq, h.alice_stores, h.bob_stores, (fun _ _ hs => by cases hs), ?_⟩
-  rw [h.dir_eq, sessionPathOfPair_eq_sessionFile, ← h.party_eq]
-  exact filesOf_clear_session_encodeDirFor P hv st
-
-theorem pqPartyInv_clear_same {interp : ExternInterpretation} {P : PEParams} {r : ProtocolSetup}
-    {accepted : List HwBytes} {p : Participant} {st : PqParty} {d : DirectorySnapshot}
-    (h : PqPartyInv interp P r accepted p st d) :
-    PqPartyInv interp P r accepted p { st with session := none }
-      (fun path => if SamePath path (sessionPathOf r p) then none else d path) := by
-  rw [← sessionPathOfPair_partyAddress]
-  exact pqPartyInvFor_partyAddress_iff.mp
-    (pqPartyInvFor_clear_same validAddressPair_partyAddress (pqPartyInvFor_partyAddress_iff.mpr h))
+          filesOf_eq_optFold (regularFileList_encodeDirFor P hv { st with session := none })]
+      unfold SamePath at hsp
+      unfold encodeDirFor
+      simp only [hsess, addrOfParty_partyAddress, List.append_assoc, List.foldl_append,
+        List.foldl_cons, List.foldl_nil, hsp, Bool.false_eq_true, ↓reduceIte]
 
 theorem pqDirInv_clear {interp : ExternInterpretation} {P : PEParams} {r : ProtocolSetup}
     {accepted : List HwBytes} {t : CliTurn} (p : Participant)
@@ -303,37 +224,31 @@ theorem pqDirInv_clear {interp : ExternInterpretation} {P : PEParams} {r : Proto
   obtain ⟨⟨stA, hA⟩, ⟨stB, hB⟩, hother⟩ := hinv
   by_cases hpA : p = r.alice
   · subst hpA
-    refine ⟨⟨{ stA with session := none }, ?_⟩, ⟨stB, ?_⟩, fun q hqa hqb => ?_⟩
-    · simpa [CliTurn.clearSession] using pqPartyInv_clear_same hA
-    · simpa [CliTurn.clearSession, hr.1, hr.1.symm] using hB
-    · simp [CliTurn.clearSession, hqa, hother q hqa hqb]
+    exact ⟨⟨{ stA with session := none }, by simpa [CliTurn.clearSession] using pqPartyInv_clear_same hA⟩,
+      ⟨stB, by simpa [CliTurn.clearSession, hr.1, hr.1.symm] using hB⟩,
+      fun q hqa hqb => by simp [CliTurn.clearSession, hqa, hother q hqa hqb]⟩
   · by_cases hpB : p = r.bob
     · subst hpB
-      refine ⟨⟨stA, ?_⟩, ⟨{ stB with session := none }, ?_⟩, fun q hqa hqb => ?_⟩
-      · simpa [CliTurn.clearSession, hr.1] using hA
-      · have hbo' : (t.clearSession r r.bob).bobOff = false := by simp [CliTurn.clearSession]
-        rw [hbo']; unfold PqBobInv
-        simp only [Bool.false_eq_true, ↓reduceIte, CliTurn.clearSession]
-        unfold PqBobInv at hB
-        cases hbo : t.bobOff
-        · rw [hbo] at hB
-          exact pqPartyInv_clear_same hB
-        · rw [hbo] at hB
-          rcases hB with ⟨d₀, hB₀, hag⟩
-          have hd_eq : (fun path => if SamePath path (sessionPathOf r r.bob) then none else t.dirs r.bob path) =
-              (fun path => if SamePath path (sessionPathOf r r.bob) then none else d₀ path) := by
-            funext path
-            cases hsp : SamePath path (sessionPathOf r r.bob)
-            · simp [hag path hsp]
-            · simp
-          rw [hd_eq]
-          exact pqPartyInv_clear_same hB₀
-      · simp [CliTurn.clearSession, hqb, hother q hqa hqb]
-    · refine ⟨⟨stA, ?_⟩, ⟨stB, ?_⟩, fun q hqa hqb => ?_⟩
-      · simpa [CliTurn.clearSession, Ne.symm hpA] using hA
-      · simpa [CliTurn.clearSession, hpB, Ne.symm hpB] using hB
-      · by_cases hqp : q = p
-        · subst hqp; funext path; simp [CliTurn.clearSession, hother q hqa hqb]
-        · simp [CliTurn.clearSession, hqp, hother q hqa hqb]
+      refine ⟨⟨stA, by simpa [CliTurn.clearSession, hr.1] using hA⟩,
+        ⟨{ stB with session := none }, ?_⟩,
+        fun q hqa hqb => by simp [CliTurn.clearSession, hqb, hother q hqa hqb]⟩
+      rw [show (t.clearSession r r.bob).bobOff = false by simp [CliTurn.clearSession]]
+      unfold PqBobInv at hB ⊢
+      simp only [Bool.false_eq_true, ↓reduceIte, CliTurn.clearSession]
+      cases hbo : t.bobOff
+      · rw [hbo] at hB; exact pqPartyInv_clear_same hB
+      · rw [hbo] at hB; rcases hB with ⟨d₀, hB₀, hag⟩
+        have hd_eq : (fun path => if SamePath path (sessionPathOf r r.bob) then none else t.dirs r.bob path) =
+            (fun path => if SamePath path (sessionPathOf r r.bob) then none else d₀ path) := by
+          funext path; cases hsp : SamePath path (sessionPathOf r r.bob) with
+          | false => simp [hag path hsp]
+          | true => simp
+        rw [hd_eq]; exact pqPartyInv_clear_same hB₀
+    · refine ⟨⟨stA, by simpa [CliTurn.clearSession, Ne.symm hpA] using hA⟩,
+        ⟨stB, by simpa [CliTurn.clearSession, hpB, Ne.symm hpB] using hB⟩,
+        fun q hqa hqb => ?_⟩
+      by_cases hqp : q = p
+      · subst hqp; funext path; simp [CliTurn.clearSession, hother q hqa hqb]
+      · simp [CliTurn.clearSession, hqp, hother q hqa hqb]
 
 end Symbolic.Swarm.CREF.Cli

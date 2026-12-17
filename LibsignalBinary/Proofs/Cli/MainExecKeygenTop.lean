@@ -150,6 +150,7 @@ open CryptoVerification.SignalSession (
   partyAddress partyDirs pqKeygenDirs pqKeygenInputs pqKeygenInputsFor realPEParams
 )
 open LibsignalBinary.Proofs.SignalSession.Cli.Parity (LoadableFile)
+open LibsignalBinary.Proofs.Runtime.Defs (openatCap openatCap_intro)
 open LibsignalBinary.Proofs.Runtime.Spec (RuntimeSatisfiesModule RuntimeLoadedCtx)
 open LibsignalBinary.Proofs.Runtime.StartupCli.Defs (
   transparentAuxvEntries transparentRandomAddr transparentArgvPairs
@@ -398,7 +399,7 @@ theorem sampleNttStuckAdequacyKeygen_holds (elf : ElfImage) (pl : LinkPlacement)
     (sepConj_mono_right (fullStateWorldAt .gib2 s0)
       (stopAllowed_entails_sampleNttExcuseCtxKeygen _ pl))
     hexec
-  rcases elf_loadState_adequacy_or_stop_at .gib2 htop hload hexec' with
+  rcases elf_loadState_adequacy_or_stop_at .gib2 htop rfl hload hexec' with
     hruns | ⟨u, hsteps, hrun_u, hdiv⟩
   · obtain ⟨_, _, _, hd0⟩ := stepReachesTrace_exists_done_kg hruns
     rcases hd0 with ⟨_, _, ⟨o0, hPo0, _⟩, _⟩ | ⟨_, hfalse⟩
@@ -1050,7 +1051,7 @@ private noncomputable def cliMainKeygenSpec {onExit : ProcessOutcome → Prop} {
       entries (Arm64.normalizePath "address") = none ∧
       CommitStoresValidBounded KEYGEN_MAX_COMMIT_ENTRIES entries st'⌝ ∗
     CliArgvCstrsOwn (argv0Ptr + 8#64) pairs ∗
-    CoinsGlobalsOwn pl 1#64 0 ∗ CliHwStorageInv pl ∗ fdCredit 1 ∗
+    CoinsGlobalsOwn pl 1#64 0 ∗ CliHwStorageInv pl ∗ openatCap ∗
     fsEntries .full entries ∗ stdoutStream [] ∗ m.Heap (2 ^ 30) 130800
   post := fun _ rbOut =>
     let st' := keygenStoresFinal (bytesOfString addr.name) (BitVec.ofNat 8 addr.device) n coinsBs
@@ -1111,7 +1112,7 @@ private theorem cli_exec_main_keygen_atom_ok {onExit : ProcessOutcome → Prop} 
   refine reaches_perm (main_parse_keygen_ok deps' (rb0 := rb0) (argv0Ptr := argv0Ptr)
     addr.text (toString n) meName meDev (BitVec.ofNat 32 n)
     (pairs := pairs) (physAvail := 2 ^ 30) (slotsAvail := 130800)
-    (rest := CoinsGlobalsOwn pl 1#64 0 ∗ CliHwStorageInv pl ∗ fdCredit 1 ∗
+    (rest := CoinsGlobalsOwn pl 1#64 0 ∗ CliHwStorageInv pl ∗ openatCap ∗
       fsEntries .full entries ∗ stdoutStream [])
     (postRes := fun rbOut => ⌜rbOut.x0 = 0#64⌝ ∗ stdoutStream [] ∗
       fsEntries .full (commitStoresEntries entries st'))
@@ -1255,7 +1256,7 @@ private theorem cli_exec_main_keygen_atom_ok {onExit : ProcessOutcome → Prop} 
           (cPtr + BitVec.ofNat 64 (Nat.min (keygenCoinsOff n) coinsBs.length))
           (coinsBs.drop (keygenCoinsOff n)) ∗
         CliHwStorageInv pl ∗ Sha256HwStorageInv pl ∗ Sha512HwStorageInv pl ∗
-        MainCstrBufOwn (MallocngBlock γ) cstrBufPtr pairs ∗ fdCredit 1 ∗ fsEntries .full entries ∗ stdoutStream [] ∗
+        MainCstrBufOwn (MallocngBlock γ) cstrBufPtr pairs ∗ openatCap ∗ fsEntries .full entries ∗ stdoutStream [] ∗
         DeserHeap0 γ pl gid0 ma0 m0 paFloor saFloor
           (KEYGEN_REM_PHYS - poolAllocPhys 7 - PRELUDE_POOL_PHYS - n * ITER_POOL_PHYS)
           (KEYGEN_REM_SLOTS6400 - poolAllocSlots6400 7 - PRELUDE_POOL_SLOTS6400 - n * ITER_POOL_SLOTS6400))
@@ -1377,7 +1378,7 @@ private theorem cli_exec_main_keygen_atom_ok {onExit : ProcessOutcome → Prop} 
         CoinsState pl .discarded
           (cPtr + BitVec.ofNat 64 (Nat.min (keygenCoinsOff n) coinsBs.length))
           (coinsBs.drop (keygenCoinsOff n)) ∗
-        CliHwStorageInv pl ∗ fdCredit 1 ∗ fsEntries .full (commitStoresEntries entries st'))
+        CliHwStorageInv pl ∗ openatCap ∗ fsEntries .full (commitStoresEntries entries st'))
       deps' hsp0_al hsp0_bnd (hpairs_len ▸ (by decide : 3 ≤ 2048))
         (Nat.pow_pos (by decide : 0 < 2)) hsF h19F h22F h24F h29F hsmF
       (fun pa' rb' _ hr0 =>
@@ -1730,9 +1731,10 @@ theorem cli_keygen_mainStep_of_nonProtocol
         haddr, hn, hcoins_ent, hcoins_cap, hdir_read, haddr_none, hcommit⟩ ?_
     refine Entails.trans (by sep_cancel : _ ⊢
       CliArgvCstrsOwn (execveArgvPtr s0.sp + 8#64) pairs ∗ CoinsGlobalsOwn pl 1#64 0 ∗
-        AesHwStorageInv pl ∗ SpqrWritableInit pl ∗ fdCredit 1 ∗
+        AesHwStorageInv pl ∗ SpqrWritableInit pl ∗ (fdCredit 1 ∗ stdinStream inp.stdin) ∗
         fsEntries .full fs0.entries ∗ stdoutStream [] ∗ m.Heap (2 ^ 30) 130800) ?_
     sep_rw [spqrOnceStorageInv_of_init pl]
+    sep_rw [openatCap_intro inp.stdin]
     have hhw : (AesHwStorageInv pl ∗ LibsignalBinary.Proofs.Spqr.Gf16Accel.SpqrOnceStorageInv pl) ⊢
         CliHwStorageInv pl := by
       unfold CliHwStorageInv; exact Entails.rfl
@@ -1887,9 +1889,10 @@ private theorem main_keygen_exec_core
         haddr, hn, hcoins_ent, hcoins_cap, hdir_read, haddr_none, hcommit⟩ ?_
     refine Entails.trans (by sep_cancel : _ ⊢
       CliArgvCstrsOwn (execveArgvPtr s0.sp + 8#64) pairs ∗ CoinsGlobalsOwn pl 1#64 0 ∗
-        AesHwStorageInv pl ∗ SpqrWritableInit pl ∗ fdCredit 1 ∗
+        AesHwStorageInv pl ∗ SpqrWritableInit pl ∗ (fdCredit 1 ∗ stdinStream inp.stdin) ∗
         fsEntries .full fs0.entries ∗ stdoutStream [] ∗ m.Heap (2 ^ 30) 130800) ?_
     sep_rw [spqrOnceStorageInv_of_init pl]
+    sep_rw [openatCap_intro inp.stdin]
     have hhw : (AesHwStorageInv pl ∗ LibsignalBinary.Proofs.Spqr.Gf16Accel.SpqrOnceStorageInv pl) ⊢
         CliHwStorageInv pl := by
       unfold CliHwStorageInv; exact Entails.rfl

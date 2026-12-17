@@ -14,7 +14,7 @@ public import Computational.Proofs.LibsignalCli.StatementPqSecure
 import Computational.Proofs.E2E.ComposedBinaryLinkV1
 import Computational.Proofs.SpecLemmas.Assumptions.KemCorrect
 import Computational.Tests.NonVacuity.KeyInd1KeyRoNonVac
-import LibsignalBinary.Proofs.SignalSession.PqModelRun
+import LibsignalBinary.UntrustedSpecs.SignalSession.PqSession
 
 /-!
 # Joint Hypothesis Satisfiability for `LibsignalCliPqSecure`
@@ -37,6 +37,7 @@ open CryptoGames CryptoGames.LibsignalSM Ratchet LibsignalInst LibsignalSession 
   CryptoVerification.LibsignalSession CryptoVerification.LibsignalSpqrV1
   CryptoVerification.SignalSession
 open SignalPqxdh SpecTests.SignalPqxdh
+open LibsignalBinary.UntrustedSpecs.SignalSession (cliSpecPq_pqModelRun)
 
 private theorem k255_encaps1_isSome (pk : List (BitVec 8)) (r : List.Vector (BitVec 8) 32) :
     (K255.encaps1 pk r).isSome = true := rfl

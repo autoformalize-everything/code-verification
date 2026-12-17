@@ -35,17 +35,17 @@ set_option autoImplicit false
 
 namespace SignalPqxdh.Security.ReductionDsl.AuthHs
 
-open _root_.ReductionDsl hiding B PTag U32 bundleOfV bundleT bundleV dhSecretsT drKeyOfV drKeyT drKeyV hdrOfV hdrT hdrV keyIndCodec keyIndQT keyIndQenc keyIndRT keyIndRdec keyIndRenc pqPrimIface pqSigAndDdhIface sampleIndex sidT sidV
+open _root_.ReductionDsl hiding
+  B PTag U32 bundleOfV bundleT bundleV dhSecretsT drKeyOfV drKeyT drKeyV hdrOfV hdrT hdrV
+  keyIndCodec keyIndQT keyIndQenc keyIndRT keyIndRdec keyIndRenc pqPrimIface pqSigAndDdhIface
+  sampleIndex sidT sidV
 open SignalPqxdh SignalPqxdh.LegacyCosted SignalPqxdh.Security SignalPqxdh.Security.ReductionDsl
 open OracleSpec OracleComp
 open scoped ENNReal
 
 section Dispatch
-
 variable (S : Setup) (K : Nat) {Γ₁ Γ₂ Γ₃ Δ : List (Ty pqSig)} [h₁ : Ext Γ₁ Δ] [h₂ : Ext Γ₂ Δ]
-  [h₃ : Ext Γ₃ Δ] (env : Env Δ) (st : FgAuthSimState S) (U V : Bytes) (useDh1 : Bool)
-  (t sIdx : Nat)
-
+  [h₃ : Ext Γ₃ Δ] (env : Env Δ) (st : FgAuthSimState S) (U V : Bytes) (useDh1 : Bool) (t sIdx : Nat)
 end Dispatch
 
 /-- With `k` game queries still allowed, every state list has at most `K - k` entries. -/
@@ -64,85 +64,67 @@ end Dispatch
   k + st.rawRoCache.length ≤ K ∧
   k + st.advKeyPows.length ≤ K
 
-theorem AgInv.mono {S : Setup} (K k : Nat) (st : FgAuthSimState S) (h : AgInv K (k + 1) st) :
-    AgInv K k st := by
-  simp only [AgInv] at h ⊢; omega
-
-theorem AgInv.of_grow {S : Setup} (K k : Nat) (st st' : FgAuthSimState S)
-    (h : AgInv K (k + 1) st) (hg : AGrow st st') : AgInv K k st' := by
-  simp only [AgInv, AGrow] at h hg ⊢; omega
-
-theorem AgInv.empty (S : Setup) (K : Nat) (secb : Bool) :
-    AgInv K K (FgAuthSimState.empty S secb) := by
-  simp only [AgInv, FgAuthSimState.empty, AuthState.empty, List.length_nil, Nat.add_zero,
-    Nat.le_refl, and_self]
-
-theorem AgInv.bnd {S : Setup} (K k : Nat) (st : FgAuthSimState S) (h : AgInv K k st) :
-    AgBnd K st := by
+theorem AgInv.mono {S : Setup} (K k : Nat) (st : FgAuthSimState S) (h : AgInv K (k + 1) st) : AgInv K k st := by
+  simp only [AgInv] at h ⊢
+  omega
+theorem AgInv.of_grow {S : Setup} (K k : Nat) (st st' : FgAuthSimState S) (h : AgInv K (k + 1) st)
+    (hg : AGrow st st') :
+    AgInv K k st' := by
+  simp only [AgInv, AGrow] at h hg ⊢
+  omega
+theorem AgInv.empty (S : Setup) (K : Nat) (secb : Bool) : AgInv K K (FgAuthSimState.empty S secb) := by
+  simp only [AgInv, FgAuthSimState.empty, AuthState.empty, List.length_nil, Nat.add_zero, Nat.le_refl, and_self]
+theorem AgInv.bnd {S : Setup} (K k : Nat) (st : FgAuthSimState S) (h : AgInv K k st) : AgBnd K st := by
   simp only [AgInv] at h
-  exact ⟨⟨by omega, by omega, by omega, by omega, by omega, by omega, by omega, by omega, by omega,
-    by omega, by omega⟩, by omega, by omega⟩
-
-theorem agEmbedPrim_eq {ι : Type} {spec : OracleSpec.{0, 0} ι} {α : Type}
-    (mx : OracleComp PrimBaseSpec α) :
+  exact ⟨⟨by omega, by omega, by omega, by omega, by omega, by omega, by omega, by omega, by omega, by omega,
+    by omega⟩, by omega, by omega⟩
+theorem agEmbedPrim_eq {ι : Type} {spec : OracleSpec.{0, 0} ι} {α : Type} (mx : OracleComp PrimBaseSpec α) :
     FgGapDh.embedPrim (spec := spec) mx = Security.embedPrim (spec := spec) mx := rfl
-
-theorem agValToAuthResp_authRespToVal (r : AuthResponse) :
-    valToAuthResp (authRespToVal r) = r := valToAuthResp_authRespToVal r
+theorem agValToAuthResp_authRespToVal (r : AuthResponse) : valToAuthResp (authRespToVal r) = r :=
+  valToAuthResp_authRespToVal r
 
 /-- `AgInv` strengthened with `respRecs` length tracking for `K`-clamped extraction. -/
 def AgInvResp {S : Setup} (K k : Nat) (st : FgAuthSimState S) : Prop :=
   AgInv K k st ∧ k + st.respRecs.length ≤ K
 
-theorem AgInvResp.mono {S : Setup} (K k : Nat) (st : FgAuthSimState S)
-    (h : AgInvResp K (k + 1) st) : AgInvResp K k st :=
+theorem AgInvResp.mono {S : Setup} (K k : Nat) (st : FgAuthSimState S) (h : AgInvResp K (k + 1) st) :
+    AgInvResp K k st :=
   ⟨h.1.mono, by have := h.2; omega⟩
-
-theorem AgInvResp.of_grow {S : Setup} (K k : Nat) (st st' : FgAuthSimState S)
-    (h : AgInvResp K (k + 1) st) (hg : AGrow st st')
-    (hr : st'.respRecs.length ≤ st.respRecs.length + 1) : AgInvResp K k st' :=
+theorem AgInvResp.of_grow {S : Setup} (K k : Nat) (st st' : FgAuthSimState S) (h : AgInvResp K (k + 1) st)
+    (hg : AGrow st st') (hr : st'.respRecs.length ≤ st.respRecs.length + 1) : AgInvResp K k st' :=
   ⟨AgInv.of_grow K k st st' h.1 hg, by have := h.2; omega⟩
-
-theorem AgInvResp.empty (S : Setup) (K : Nat) (secb : Bool) :
-    AgInvResp K K (FgAuthSimState.empty S secb) :=
+theorem AgInvResp.empty (S : Setup) (K : Nat) (secb : Bool) : AgInvResp K K (FgAuthSimState.empty S secb) :=
   ⟨AgInv.empty S K secb, by simp [FgAuthSimState.empty]⟩
-
-theorem AgInvResp.bnd {S : Setup} (K k : Nat) (st : FgAuthSimState S) (h : AgInvResp K k st) :
-    AgBnd K st := h.1.bnd
+theorem AgInvResp.bnd {S : Setup} (K k : Nat) (st : FgAuthSimState S) (h : AgInvResp K k st) : AgBnd K st := h.1.bnd
 
 open _root_.SignalPqxdh.Security.FgGapDh (sampleIndexRange)
 
-private theorem simulateQ_unifGdh {α : Type} (P : Primitives)
-    (ddhImpl : QueryImpl gapDhOracleSpec ProbComp) (mx : ProbComp α) :
+private theorem simulateQ_unifGdh {α : Type} (P : Primitives) (ddhImpl : QueryImpl gapDhOracleSpec ProbComp)
+    (mx : ProbComp α) :
     simulateQ (primBaseImpl P + ddhImpl) (unifGdh mx) = mx := by
   unfold unifGdh FgGapDh.embedUnif
   rw [agEmbedPrim_eq]
   unfold _root_.SignalPqxdh.Security.embedPrim
   induction mx using OracleComp.inductionOn with
-  | pure a =>
-    simp [simulateQ_pure]
-  | query_bind k cont ih =>
+  | pure _ => simp [simulateQ_pure]
+  | query_bind _ _ ih =>
     rw [liftComp_bind, liftComp_query]
     simp [primBaseImpl]
     exact bind_congr ih
 
-private theorem evalDist_sampleIndexRange_bind_singleton {N : ℕ} (hN : 0 < N)
-    (g : ℕ → ProbComp Bool) (z : Bool) :
-    𝒟[sampleIndexRange N >>= g] {z} =
-      ∑ k ∈ Finset.range N, 𝒟[g k] {z} * (N : ℝ≥0∞)⁻¹ := by
+private theorem evalDist_sampleIndexRange_bind_singleton {N : ℕ} (hN : 0 < N) (g : ℕ → ProbComp Bool) (z : Bool) :
+    𝒟[sampleIndexRange N >>= g] {z} = ∑ k ∈ Finset.range N, 𝒟[g k] {z} * (N : ℝ≥0∞)⁻¹ := by
   let : NeZero N := ⟨Nat.ne_of_gt hN⟩
   let : MeasurableSpace (Fin N) := ⊤
   simp only [sampleIndexRange, hN, ↓reduceDIte, bind_assoc, pure_bind]
   rw [evalDist_bind_of_discrete,
-    MeasureTheory.Measure.bind_apply (MeasurableSet.singleton z)
-      (Measurable.of_discrete).aemeasurable,
+    MeasureTheory.Measure.bind_apply (MeasurableSet.singleton z) (Measurable.of_discrete).aemeasurable,
     MeasureTheory.lintegral_fintype]
   simp_rw [SampleableType.evalDist_uniformSample_singleton, Fintype.card_fin]
   exact Fin.sum_univ_eq_sum_range (fun k => 𝒟[g k] {z} * (N : ℝ≥0∞)⁻¹) N
 
 private theorem sum_range_mul_div_mod_ennreal (M N : ℕ) (g : ℕ → ℕ → ℝ≥0∞) :
-    ∑ k ∈ Finset.range (M * N), g (k / N) (k % N) =
-      ∑ i ∈ Finset.range M, ∑ j ∈ Finset.range N, g i j := by
+    ∑ k ∈ Finset.range (M * N), g (k / N) (k % N) = ∑ i ∈ Finset.range M, ∑ j ∈ Finset.range N, g i j := by
   induction M with
   | zero => simp
   | succ m ih =>
@@ -151,16 +133,12 @@ private theorem sum_range_mul_div_mod_ennreal (M N : ℕ) (g : ℕ → ℕ → �
     refine Finset.sum_congr rfl fun j hj => ?_
     rw [Finset.mem_range] at hj
     have hPos : 0 < N := by omega
-    rw [Nat.add_comm (m * N) j, Nat.add_mul_div_right j m hPos, Nat.div_eq_of_lt hj,
-      Nat.zero_add, Nat.add_mul_mod_self_right, Nat.mod_eq_of_lt hj]
+    rw [Nat.add_comm (m * N) j, Nat.add_mul_div_right j m hPos, Nat.div_eq_of_lt hj, Nat.zero_add,
+      Nat.add_mul_mod_self_right, Nat.mod_eq_of_lt hj]
 
-private theorem mul_evalDist_sampleIndexRange {N : ℕ} (hN : 0 < N)
-    (f : ℕ → ProbComp Bool) (z : Bool) :
-    (N : ℝ≥0∞) * 𝒟[sampleIndexRange N >>= f] {z} =
-      ∑ i ∈ Finset.range N, 𝒟[f i] {z} := by
-  have hN0 : (N : ℝ≥0∞) ≠ 0 := Nat.cast_ne_zero.mpr (Nat.ne_of_gt hN)
-  have hNtop : (N : ℝ≥0∞) ≠ ⊤ := ENNReal.natCast_ne_top N
-  rw [evalDist_sampleIndexRange_bind_singleton hN, ← Finset.sum_mul,
-    ← mul_assoc, mul_comm (N : ℝ≥0∞), mul_assoc, ENNReal.mul_inv_cancel hN0 hNtop, mul_one]
+private theorem mul_evalDist_sampleIndexRange {N : ℕ} (hN : 0 < N) (f : ℕ → ProbComp Bool) (z : Bool) :
+    (N : ℝ≥0∞) * 𝒟[sampleIndexRange N >>= f] {z} = ∑ i ∈ Finset.range N, 𝒟[f i] {z} := by
+  rw [evalDist_sampleIndexRange_bind_singleton hN, ← Finset.sum_mul, ← mul_assoc, mul_comm (N : ℝ≥0∞), mul_assoc,
+    ENNReal.mul_inv_cancel (Nat.cast_ne_zero.mpr (Nat.ne_of_gt hN)) (ENNReal.natCast_ne_top N), mul_one]
 
 end SignalPqxdh.Security.ReductionDsl.AuthHs

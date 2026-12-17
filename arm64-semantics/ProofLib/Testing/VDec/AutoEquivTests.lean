@@ -84,6 +84,7 @@ private theorem readMemRegions_single_u64 (addr val : BitVec 64) (dq : Dfrac) :
     readMemRegions (sepRegionsToMem [(addr, dq, Arm64.leBytes64 val)]) addr .X64 =
       some (Arm64.leBytes64 val) := by
   simp [sepRegionsToMem, readMemRegions, AtomSep.Pure.leBytes64_length]
+  rfl
 
 private theorem writeRWRegions_single_u64 (addr oldVal newVal : BitVec 64) :
     writeRWRegions [RWRegion.init addr (Arm64.leBytes64 oldVal)] addr (Arm64.leBytes64 newVal) =

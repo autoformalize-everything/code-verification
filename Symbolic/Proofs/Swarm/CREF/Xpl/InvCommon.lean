@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Symbolic.Proofs.Swarm.CREF.Xpl.Faithful -- proof-setup: allow-public-import
+public import Symbolic.Proofs.Swarm.CREF.BobRecBaseKeyMono -- proof-setup: allow-public-import
 import Mathlib.Data.List.Forall2
 public import Symbolic.Proofs.SpecLemmas.Refinement.Composed.ModelTraces -- proof-setup: allow-public-import
 import Symbolic.Proofs.Swarm.CREF.Prelude
@@ -372,5 +372,98 @@ theorem xpl_oneMove {interpretation : ExternInterpretation} {r : ProtocolSetup} 
   rw [← xpl_runTrace_eq] at hanc'
   exact xpl_oneMove_aux δ (runTraceMoves r ms₀) blk
     (xpl_movesFrom_of δ _ (fun m hm => hs m (List.mem_append_right _ hm)) hanc') hB.matched hne htail
+
+/-! ## Whisper Receive-Block Inversion -/
+
+open DY.Libsignal.TripleRatchet.Refinement (wireWhisperTag)
+
+/-- Event shape of a whisper `recv_wire` call: `recv (wireWhisperTag :: body)` followed by `rng` or
+`accept` events with total length at most `3`. -/
+structure RecvBlockShape (blk : List MachineEvent) : Prop where
+  head : ∃ body, blk.head? = some (.recv (wireWhisperTag :: body))
+  tail : ∀ e ∈ blk.tail, eventKind e = .rng ∨ eventKind e = .accept
+  len : blk.length ≤ 3
+
+/-- Step conclusion for a whisper `recv_wire` block: a move acting for `p` (or nobody) that either
+satisfies `RecvKind` or has `NoSessionEffect`, and satisfies `DecryptBy p` when `blk` accepts. -/
+@[expose] def RecvStep (p : Participant) (blk : List MachineEvent) (tr : ExecTrace) (m : Move) : Prop :=
+  ActorIn p m ∧ (RecvKind m ∨ NoSessionEffect tr m) ∧ ((∃ e ∈ blk, eventKind e = .accept) → DecryptBy p m)
+
+theorem xpl_parsePreKeyWire_whisper (body : HwBytes) : parsePreKeyWire (wireWhisperTag :: body) = none := rfl
+
+theorem xpl_opkMatches_whisper {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
+    {g : Ghost} (body : HwBytes) (ts : List DY.Bytes) :
+    ¬ PreKeyRecvOpkMatches interpretation r S g (wireWhisperTag :: body) ts := by
+  intro h; unfold PreKeyRecvOpkMatches at h
+  split at h <;> first | (obtain ⟨⟨_, hp, _⟩, _⟩ := h; cases hp) | exact h
+
+theorem xpl_bobStart_head {b a : Participant} {kh : PQXDH.BobKeyHandles} {regIdxA : Nat}
+    {mh : PQXDH.PreKeyMsgHandles} {pqIdx : Nat} {spqrMsgIdx : UInt32} {n : Nat} {tr : ExecTrace} :
+    ((Move.bobStart b a kh regIdxA mh pqIdx spqrMsgIdx (n + 1)).vis tr).head?.map VisEntry.layout =
+      some .preKeyRecv := by
+  rw [xpl_vis_eq]; simp only [xpl_ownVis, bobVis, List.cons_append, List.take_succ_cons, List.head?_cons, Option.map_some]
+
+/-- `Move.bobStart` cannot match a whisper-tagged `recv` head event. -/
+theorem xpl_bobStart_not_whisper {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
+    {g : Ghost} {b a : Participant} {kh : PQXDH.BobKeyHandles} {regIdxA : Nat}
+    {mh : PQXDH.PreKeyMsgHandles} {pqIdx : Nat} {spqrMsgIdx : UInt32} {shown : Nat}
+    {tr : ExecTrace} {body : HwBytes} {t : List MachineEvent}
+    (hm : List.Forall₂ (EventMatchesEntry interpretation r S g) (.recv (wireWhisperTag :: body) :: t)
+      ((Move.bobStart b a kh regIdxA mh pqIdx spqrMsgIdx shown).vis tr)) : False := by
+  obtain ⟨v', _, hv', _, hvl⟩ := xpl_forall₂_cons_left hm
+  cases shown with
+  | zero =>
+    have h0 := xpl_vis_eq (Move.bobStart b a kh regIdxA mh pqIdx spqrMsgIdx 0) tr
+    simp only [xpl_ownVis, List.take_zero, List.nil_append] at h0
+    have h1 := xpl_exposures_kind (by rw [← h0, hvl]; exact List.mem_cons_self ..)
+    rw [← hv'.1] at h1; cases h1
+  | succ n =>
+    have hlay := xpl_bobStart_head (b := b) (a := a) (kh := kh) (regIdxA := regIdxA) (mh := mh)
+      (pqIdx := pqIdx) (spqrMsgIdx := spqrMsgIdx) (n := n) (tr := tr)
+    rw [hvl] at hlay; simp only [List.head?_cons, Option.map_some, Option.some.injEq] at hlay
+    have h2 := hv'.2; simp only [hlay, eventBytes] at h2
+    exact xpl_opkMatches_whisper body _ h2
+
+/-- Single-move inversion for a whisper `recv_wire` block. -/
+theorem xplStep_recv {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost}
+    {p : Participant} {blk : List MachineEvent} {m : Move} {tr : ExecTrace}
+    (hs : m.isSetup = false) (ha : m.LogsSessionCompletion tr)
+    (hm : List.Forall₂ (EventMatchesEntry interpretation r S g) blk (m.vis tr))
+    (hshape : RecvBlockShape blk) (hact : ActorIn p m) : RecvStep p blk tr m := by
+  obtain ⟨body, hb⟩ := hshape.head
+  cases blk with
+  | nil => simp at hb
+  | cons e₀ t =>
+    simp only [List.head?_cons, Option.some.injEq] at hb; subst hb
+    obtain ⟨v, hv, hvk, _⟩ := xpl_head_entry hm rfl
+    have hrk := xpl_recvHeadKind m tr hv hvk
+    have hlen : (m.vis tr).length ≤ 3 := by rw [← xpl_forall₂_length hm]; exact hshape.len
+    refine ⟨hact, ?_, ?_⟩
+    · cases m
+      case aliceStart => exact .inr (noSessionEffect_aliceStart_short ha (by omega))
+      case bobStart => exact (xpl_bobStart_not_whisper hm).elim
+      case decrypt | decryptSkipped | reject => exact .inl trivial
+      all_goals exact False.elim hrk
+    · rintro ⟨e, he, hek⟩
+      obtain ⟨w, hw, hew⟩ := xpl_forall₂_mem_left hm e he
+      rcases xpl_accept_by m tr hw (by rw [xpl_kind_of_matches hew, hek]) hact with h | h
+      · cases m <;> simp only [BobStartBy] at h; exact (xpl_bobStart_not_whisper hm).elim
+      · exact h
+
+/-- Call-block inversion for a whisper `recv_wire` block. -/
+theorem xplInv_recv {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
+    {who : List Participant} {g : Ghost} {ms₀ δ : List Move} {acc blk : List MachineEvent} {p : Participant}
+    (hB : XplBlock interpretation r S who g ms₀ δ acc blk)
+    (hf : DeltaFaithful p (runTraceMoves r ms₀) δ) (hshape : RecvBlockShape blk) :
+    OneMove (RecvStep p blk) (runTraceMoves r ms₀) δ := by
+  obtain ⟨_, hb⟩ := hshape.head
+  have hne : blk ≠ [] := by rintro rfl; simp at hb
+  have hhead : ∀ e ∈ blk.head?, eventKind e = .recv ∨ eventKind e = .pt := fun e he => by
+    rw [hb, Option.mem_def, Option.some.injEq] at he; subst he; exact .inl rfl
+  have htail : ∀ e ∈ blk.tail, eventKind e ≠ .recv ∧ eventKind e ≠ .pt ∧ eventKind e ≠ .leak := fun e he => by
+    rcases hshape.tail e he with h | h <;> rw [h] <;> decide
+  obtain ⟨pre, m, post, rfl, hpre, ⟨hs, ha, hm⟩, hpost⟩ := xpl_oneMove hB hhead hne htail
+  exact ⟨pre, m, post, rfl, hpre,
+    xplStep_recv hs ha hm hshape (actorIn_of_vis_ne_nil hf (vis_ne_nil_of_forall₂ hm hne)), hpost⟩
 
 end Symbolic.Swarm.CREF

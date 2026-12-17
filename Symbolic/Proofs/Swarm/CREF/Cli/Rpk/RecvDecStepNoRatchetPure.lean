@@ -11,17 +11,17 @@ module
 
 public import Symbolic.Proofs.Swarm.CREF.TR.RecvDec -- proof-setup: allow-public-import
 public import Symbolic.Proofs.RngG.R3ModelInv -- proof-setup: allow-public-import
+import LibsignalBinary.UntrustedSpecs.Wire.ConsumeMessageKey
 import DY.Trace.Basic
 import DY.Trace.Monad
 import DY.Trace.Manipulation
 import DY.ALaCarte.Basic
 import DY.Actions.Network
-public import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.RecvDecStepCommonPureA -- proof-setup: allow-public-import
+public import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.AcceptNewRecTieSeedEqPure -- proof-setup: allow-public-import
 import Symbolic.Proofs.RngG.R3SetRecv
 import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.RecvDecStepCommonPure
 import Symbolic.Proofs.Swarm.CREF.ModelBridge
 import Symbolic.Proofs.Swarm.CREF.Prelude
-import Symbolic.Proofs.Swarm.CREF.TROpen
 import DyLeanLemmas.DY.Trace.Basic
 import DyLeanLemmas.DY.Trace.Monad
 import DyLeanLemmas.DY.Trace.Manipulation
@@ -128,7 +128,7 @@ theorem stateRel_and_consumeMessageKey_of_existing_tr
   have hCkIdx : ck.index = c.index.toBitVec := by rw [hck]
   have hIdxLe : c.index ≤ msgCounter := by rw [uint32_ofBitVec_le_iff, ← hCkIdx]; exact hLe
   have hn_eq : (counter - ck.index).toNat = msgCounter.toNat - c.index.toNat := by
-    have hadd := index_toNat_add_sub_eq ck counter hLe
+    have hadd := LibsignalBinary.UntrustedSpecs.Wire.ConsumeMessageKey.index_toNat_add_sub_eq ck counter hLe
     change ck.index.toNat + (counter - ck.index).toNat = msgCounter.toNat at hadd
     have hck_nat : ck.index.toNat = c.index.toNat := by rw [hCkIdx]; rfl
     omega
@@ -178,7 +178,7 @@ theorem stateRel_and_consumeMessageKey_of_existing_tr
         have hbv : k.counter = counter := congrArg UInt32.toBitVec hEqCnt
         exact congrArg BitVec.toNat (hjCnt.symm.trans hbv)
       have hadd : c.index.toBitVec.toNat + n = counter.toNat := by
-        have h := index_toNat_add_sub_eq ck counter hLe; rwa [hn_eq, hCkIdx] at h
+        have h := LibsignalBinary.UntrustedSpecs.Wire.ConsumeMessageKey.index_toNat_add_sub_eq ck counter hLe; rwa [hn_eq, hCkIdx] at h
       have hlt32 : c.index.toBitVec.toNat + j < 2 ^ 32 := by have := counter.isLt; omega
       have htoNat : (c.index.toBitVec + BitVec.ofNat 32 j).toNat = c.index.toBitVec.toNat + j := by
         rw [BitVec.toNat_add, BitVec.toNat_ofNat]; omega

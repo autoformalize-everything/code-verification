@@ -14,12 +14,7 @@ public import Computational.Proofs.SignalPqxdh.AtomicLift -- proof-setup: allow-
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KeyInd1KeySigProg -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KeyInd1KeyGapDh -- proof-setup: allow-public-import
 
-/-!
-# `QueriesIn` through the PQXDH lifting / renaming combinators (`PqQueriesInLift`)
-
-Untrusted. `QueriesIn` transport lemmas for the recursive `Comp → Comp` combinators used by the
-PQXDH kind-split reductions, for use as `qin_tac [...]` lift lemmas.
--/
+/-! # `QueriesIn` through the PQXDH lifting / renaming combinators (`PqQueriesInLift`) -/
 
 public section
 
@@ -28,10 +23,20 @@ set_option autoImplicit false
 namespace Computational.Proofs.WordRAM.Compile.PqQueriesInLift
 
 open OracleSpec
-open _root_.ReductionDsl (Sig Ty Ops Comp Iface Var)
-open Computational.Proofs.WordRAM.Compile.CompCompileOn (QueriesIn)
+open _root_.ReductionDsl (Sig Ty Ops Comp Iface Var pqAtomicSig pqAtomicOps)
+open _root_.SignalPqxdh.LegacyCosted (pqSig pqxdhOps pqPrimIface pqChalIface pqGapDhIface
+  pqSigAndDdhIface ChallengerOracle PSamp pqSamplers)
+open CompCompileOn (QueriesIn)
 open Computational.Proofs.SignalPqxdh.AtomicLift (compRename mapSamp mapSampH mapComp TagLift AtomicIface)
-open _root_.ReductionDsl (pqAtomicSig pqAtomicOps)
+
+local macro "qin_ind " c:ident h:ident g:ident qtac:tacticSeq : tactic =>
+  `(tactic| induction $c:ident with
+    | ret _ | sample _ _ => trivial
+    | query $g:ident _ => $qtac:tacticSeq
+    | bind _ _ ih1 ih2 | ite _ _ _ ih1 ih2 | caseOpt _ _ _ ih1 ih2 | caseSum _ _ _ ih1 ih2 =>
+        exact ⟨ih1 ($h:ident).1, ih2 ($h:ident).2⟩
+    | iter _ _ _ ih | findM _ _ _ ih | anyM _ _ _ ih | mapM _ _ _ ih
+    | consumeFirstM _ _ _ _ ih | foldM _ _ _ _ ih => exact ih $h:ident)
 
 theorem qin_compRename {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I : Iface S T}
     {U : I.Tag → Prop} {Γ Δ : List (Ty S)} {t : Ty S} {ξ : ∀ {a}, Var Γ a → Var Δ a}
@@ -39,73 +44,52 @@ theorem qin_compRename {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I 
   induction c generalizing Δ with
   | ret _ | sample _ _ => trivial
   | query _ _ => exact h
-  | bind _ _ ih1 ih2 | ite _ _ _ ih1 ih2 | caseOpt _ _ _ ih1 ih2 | caseSum _ _ _ ih1 ih2 => exact ⟨ih1 h.1, ih2 h.2⟩
-  | iter _ _ _ ih | findM _ _ _ ih | anyM _ _ _ ih | mapM _ _ _ ih | consumeFirstM _ _ _ _ ih | foldM _ _ _ _ ih => exact ih h
+  | bind _ _ ih1 ih2 | ite _ _ _ ih1 ih2 | caseOpt _ _ _ ih1 ih2 | caseSum _ _ _ ih1 ih2 =>
+      exact ⟨ih1 h.1, ih2 h.2⟩
+  | iter _ _ _ ih | findM _ _ _ ih | anyM _ _ _ ih | mapM _ _ _ ih
+  | consumeFirstM _ _ _ _ ih | foldM _ _ _ _ ih => exact ih h
 
 theorem qin_mapSamp {ι : Type} {T : OracleSpec ι} (A : AtomicIface T) {U : A.toIface.Tag → Prop}
-    {Γ : List (Ty pqAtomicSig)} (s : SignalPqxdh.LegacyCosted.PSamp) :
-    QueriesIn U (mapSamp A (Γ := Γ) s) := by
+    {Γ : List (Ty pqAtomicSig)} (s : PSamp) : QueriesIn U (mapSamp A (Γ := Γ) s) := by
   cases s <;> simp only [mapSamp, QueriesIn, and_self]
 
-theorem qin_mapSampH {ι : Type} {T : OracleSpec ι}
-    {I : Iface SignalPqxdh.LegacyCosted.pqSig T} (A : AtomicIface T) {U : A.toIface.Tag → Prop}
-    (hsmp : I.smp = SignalPqxdh.LegacyCosted.pqSamplers)
-    {Γ : List (Ty pqAtomicSig)} (s : I.smp.Samp) :
-    QueriesIn U (mapSampH A hsmp (Γ := Γ) s) := by
+theorem qin_mapSampH {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T} (A : AtomicIface T)
+    {U : A.toIface.Tag → Prop} (hsmp : I.smp = pqSamplers)
+    {Γ : List (Ty pqAtomicSig)} (s : I.smp.Samp) : QueriesIn U (mapSampH A hsmp (Γ := Γ) s) := by
   revert hsmp s; rcases I with ⟨_, _, _, _, _, _, _, _, smp⟩; intro hsmp; cases hsmp; exact qin_mapSamp A
 
-theorem qin_mapComp {ι : Type} {T : OracleSpec ι}
-    {I : Iface SignalPqxdh.LegacyCosted.pqSig T} {A : AtomicIface T} (tl : TagLift I A)
-    {U : A.toIface.Tag → Prop} {Γ : List (Ty SignalPqxdh.LegacyCosted.pqSig)}
-    {t : Ty SignalPqxdh.LegacyCosted.pqSig} {c : Comp SignalPqxdh.LegacyCosted.pqxdhOps I Γ t}
+theorem qin_mapComp {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T} {A : AtomicIface T}
+    (tl : TagLift I A) {U : A.toIface.Tag → Prop} {Γ : List (Ty pqSig)} {t : Ty pqSig}
+    {c : Comp pqxdhOps I Γ t}
     (h : QueriesIn (fun g => ∀ (Γ' : List (Ty pqAtomicSig)) e,
-      QueriesIn U (tl.mapQuery (Γ := Γ') g e)) c) :
-    QueriesIn U (mapComp tl c) := by
+      QueriesIn U (tl.mapQuery (Γ := Γ') g e)) c) : QueriesIn U (mapComp tl c) := by
   induction c with
   | ret _ => trivial
   | sample s _ => exact qin_mapSampH A tl.hsmp s
   | query _ _ => exact h _ _
-  | bind _ _ ih1 ih2 | ite _ _ _ ih1 ih2 | caseOpt _ _ _ ih1 ih2 | caseSum _ _ _ ih1 ih2 => exact ⟨ih1 h.1, ih2 h.2⟩
-  | iter _ _ _ ih | findM _ _ _ ih | anyM _ _ _ ih | mapM _ _ _ ih | consumeFirstM _ _ _ _ ih | foldM _ _ _ _ ih => exact ih h
+  | bind _ _ ih1 ih2 | ite _ _ _ ih1 ih2 | caseOpt _ _ _ ih1 ih2 | caseSum _ _ _ ih1 ih2 =>
+      exact ⟨ih1 h.1, ih2 h.2⟩
+  | iter _ _ _ ih | findM _ _ _ ih | anyM _ _ _ ih | mapM _ _ _ ih
+  | consumeFirstM _ _ _ _ ih | foldM _ _ _ _ ih => exact ih h
 
-open _root_.SignalPqxdh.LegacyCosted (pqxdhOps pqPrimIface pqChalIface pqGapDhIface pqSigAndDdhIface
-  ChallengerOracle) in
 theorem qin_liftBase {C : ChallengerOracle} {U : (pqChalIface C).Tag → Prop}
-    {Γ : List (Ty SignalPqxdh.LegacyCosted.pqSig)} {t : Ty SignalPqxdh.LegacyCosted.pqSig}
-    {c : Comp pqxdhOps pqPrimIface Γ t} (h : QueriesIn (fun g => U (Sum.inl g)) c) :
+    {Γ : List (Ty pqSig)} {t : Ty pqSig} {c : Comp pqxdhOps pqPrimIface Γ t}
+    (h : QueriesIn (fun g => U (Sum.inl g)) c) :
     QueriesIn U (SignalPqxdh.Security.ReductionDsl.KeyInd.liftBase (C := C) c) := by
-  induction c with
-  | ret _ | sample _ _ => trivial
-  | query _ _ => exact h
-  | bind _ _ ih1 ih2 | ite _ _ _ ih1 ih2 | caseOpt _ _ _ ih1 ih2 | caseSum _ _ _ ih1 ih2 => exact ⟨ih1 h.1, ih2 h.2⟩
-  | iter _ _ _ ih | findM _ _ _ ih | anyM _ _ _ ih | mapM _ _ _ ih | consumeFirstM _ _ _ _ ih | foldM _ _ _ _ ih => exact ih h
+  qin_ind c h g (exact h)
 
-open _root_.SignalPqxdh.LegacyCosted (pqxdhOps pqGapDhIface pqSigAndDdhIface) in
 /-- The tag image of `liftGdhToSigDdh` / `liftGdhComp`. -/
 @[expose] def gdhSigImg : pqGapDhIface.Tag → pqSigAndDdhIface.Tag
-  | Sum.inl t => Sum.inl t
-  | Sum.inr () => Sum.inr (Sum.inr ())
+  | Sum.inl t => Sum.inl t | Sum.inr () => Sum.inr (Sum.inr ())
 
-open _root_.SignalPqxdh.LegacyCosted (pqxdhOps pqGapDhIface pqSigAndDdhIface) in
-theorem qin_liftGdhToSigDdh {U : pqSigAndDdhIface.Tag → Prop}
-    {Γ : List (Ty SignalPqxdh.LegacyCosted.pqSig)} {t : Ty SignalPqxdh.LegacyCosted.pqSig}
+theorem qin_liftGdhToSigDdh {U : pqSigAndDdhIface.Tag → Prop} {Γ : List (Ty pqSig)} {t : Ty pqSig}
     {c : Comp pqxdhOps pqGapDhIface Γ t} (h : QueriesIn (fun g => U (gdhSigImg g)) c) :
     QueriesIn U (SignalPqxdh.Security.ReductionDsl.KeyInd.liftGdhToSigDdh c) := by
-  induction c with
-  | ret _ | sample _ _ => trivial
-  | query g _ => rcases g with g | ⟨⟩ <;> exact h
-  | bind _ _ ih1 ih2 | ite _ _ _ ih1 ih2 | caseOpt _ _ _ ih1 ih2 | caseSum _ _ _ ih1 ih2 => exact ⟨ih1 h.1, ih2 h.2⟩
-  | iter _ _ _ ih | findM _ _ _ ih | anyM _ _ _ ih | mapM _ _ _ ih | consumeFirstM _ _ _ _ ih | foldM _ _ _ _ ih => exact ih h
+  qin_ind c h g (rcases g with g | ⟨⟩ <;> exact h)
 
-open _root_.SignalPqxdh.LegacyCosted (pqxdhOps pqGapDhIface pqSigAndDdhIface) in
-theorem qin_liftGdhComp {U : pqSigAndDdhIface.Tag → Prop}
-    {Γ : List (Ty SignalPqxdh.LegacyCosted.pqSig)} {t : Ty SignalPqxdh.LegacyCosted.pqSig}
+theorem qin_liftGdhComp {U : pqSigAndDdhIface.Tag → Prop} {Γ : List (Ty pqSig)} {t : Ty pqSig}
     {c : Comp pqxdhOps pqGapDhIface Γ t} (h : QueriesIn (fun g => U (gdhSigImg g)) c) :
     QueriesIn U (SignalPqxdh.Security.ReductionDsl.KeyInd1KeyGapDh.liftGdhComp c) := by
-  induction c with
-  | ret _ | sample _ _ => trivial
-  | query g _ => rcases g with g | ⟨⟩ <;> exact h
-  | bind _ _ ih1 ih2 | ite _ _ _ ih1 ih2 | caseOpt _ _ _ ih1 ih2 | caseSum _ _ _ ih1 ih2 => exact ⟨ih1 h.1, ih2 h.2⟩
-  | iter _ _ _ ih | findM _ _ _ ih | anyM _ _ _ ih | mapM _ _ _ ih | consumeFirstM _ _ _ _ ih | foldM _ _ _ _ ih => exact ih h
+  qin_ind c h g (rcases g with g | ⟨⟩ <;> exact h)
 
 end Computational.Proofs.WordRAM.Compile.PqQueriesInLift

@@ -814,7 +814,11 @@ noncomputable def liftFnShiftImm_run {pl : LinkPlacement} {lay : FrameLayout} {c
       have hz : amt = 0 := beq_iff_eq.mp hamt
       subst hz
       refine (FnPureRun.refl lay callees rb0 st rb).map fun env' _ raw hlt hget => ⟨hlt, ?_⟩
-      cases w <;> cases sh <;> simpa [Arm64.shiftVal, trunc32_zext64] using hget
+      have hsh32 : ∀ (x : BitVec 32) (op : Arm64.ShiftType), Arm64.shift32 x op 0 = x := by
+        intro x op; cases op <;> (ext i hi; simp [Arm64.shift32, BitVec.sshiftRight, hi])
+      have hsh64 : ∀ (x : BitVec 64) (op : Arm64.ShiftType), Arm64.shift64 x op 0 = x := by
+        intro x op; cases op <;> (ext i hi; simp [Arm64.shift64, BitVec.sshiftRight, hi])
+      cases w <;> simpa [Arm64.shiftVal, trunc32_zext64, hsh32, hsh64] using hget
     · have hf : (amt == 0) = false := Bool.eq_false_iff.mpr hamt
       simp only [hf, Bool.false_eq_true, ↓reduceIte] at h
       cases w <;> cases sh <;> simp only [Option.some.injEq] at h

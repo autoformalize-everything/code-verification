@@ -10,8 +10,6 @@ limitations under the License.
 module
 
 public import LibsignalBinary.Specifications.SignalSession.CliElf
-public import Symbolic.Specifications.Refinement.ElfBinding
-public import Symbolic.Specifications.Security.Binary
 public import Symbolic.Specifications.Security.Readable
 import Symbolic.Proofs.Keygen.RefinementKeygen
 import Symbolic.Proofs.Readable.HeadlineEquiv

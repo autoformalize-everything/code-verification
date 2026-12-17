@@ -16,8 +16,9 @@ public import LibsignalBinary.Proofs.Crypto.Curve25519.Field51Base
 import LibsignalBinary.Proofs.Crypto.Curve25519.SubtleCtEq
 import ProofLib.VDec.Lift.AbiBridge
 import ProofLib.VDec.IR.Tactics
+import LibsignalBinary.Proofs.Crypto.Curve25519.ScalarLowIR
 import GeneratedLean.VDec.Scalar52MontMulDecomp
-meta import ProofLib.VDec.IR.Tactics
+meta import LibsignalBinary.Proofs.Crypto.Curve25519.ScalarLowIR
 
 /-!
 # Verification of `Scalar52::montgomery_mul` (`LibsignalBinary.Proofs.Crypto.Curve25519.Scalar52Mont`)
@@ -43,9 +44,9 @@ open LibsignalBinary.Generated.Crypto (
   rINvCs7kxhSvIOAtE_6subtle9black_boxhECsk1SDsd9Puwl_16curve25519_dalekAtom)
 open LibsignalBinary.Proofs.Crypto.Curve25519.Scalar52Base (
   Scalar52 Scalar52Limbs52 Scalar52Canonical scalar52Val scalar52Bytes scalar52PtsTo
-  ptsTo_scalar52Bytes_eq pow2_260 rInvModL pair128 pair128_mul_umulh pair128_adds_adc
-  pair128_adds_adc_cross pair128_extr52_lsr52 pair128_eq_mod52_add_div52 pair128_ubfx20_lsl44
-  extr52_toNat_of_lt bv64_and_mask52_toNat montgomery_limb_zero_mod52
+  ptsTo_scalar52Bytes_eq pow2_260 rInvModL pair128 mask52_lt scalar52_cells_eq
+  pair128_mul_lt pair128_mul_comm_lt pair128_mul_const_lt pair128_ubfx20_lsl44_lt
+  adc_step_lt adc_step_cross_lt mont_div52_col split52_col pair128_split52_last
   cios_montgomery_mod_spec condSubL_spec montgomery_out_eq_mod d2_sub_norm uxtb_uxtb_eq)
 open LibsignalBinary.Proofs.Crypto.Curve25519.Field51Base (subtleBlackBoxU8Sym subtleBlackBoxU8Spec)
 open LibsignalBinary.Proofs.Crypto.Curve25519.SubtleCtEq (subtle_black_box_u8_atom_ok)
@@ -54,10 +55,8 @@ open GeneratedLean.VDec.Scalar52MontMulDecomp (
   scalar52MontMulMachCFG scalar52MontMulHints scalar52MontMulIR
   scalar52MontMul_ir_0 scalar52MontMul_ir_1 scalar52MontMul_ir_2
   scalar52MontMul_decompiled scalar52MontMul_all64)
-open VDec.IR (IRFn BasicBlock CalleeEnv AllocaId BlockId Val PureOp Op IRReaches wpOps wpTerm
-  evalPureOp envGetList envGet allocasUninit sepPure_intro wpOps_pure_intro_eq wpOps_pure_left
-  wpOps_loadPair64_pair wpOps_load64_at wpOps_call1 wpOps_storePair64_uninit_at
-  wpOps_store64_uninit)
+open VDec.IR (IRFn CalleeEnv Val wpOps envGetList envGet allocasUninit sepPure_intro wpOps_conseq wpOps_pure_left
+  wpOps_loadPair64_pair wpOps_load64_at wpOps_call1 wpOps_storePair64_uninit_at wpOps_store64_uninit)
 open VDec.Lift (calleeEnvOfList abiCallSpec CalleeAbiEnv calleeAbiEnv_1 calleeEntryOk_abi
   liftFnAtom_abi_sound_withMaxCalleeStack irFnOk_abi3)
 
@@ -88,328 +87,7 @@ computes canonical `out = a * b * R⁻¹ mod L` (`R = 2^260`), requiring 256 byt
 
 #derive_abi_frames scalar52MontgomeryMulSpec
 
-/-! ## 1. `LowIR` Pure-Op & 128-Bit CIOS Arithmetic Helpers -/
-
-private theorem irReaches_step_env {fn : IRFn} {callees : CalleeEnv} {ab : AllocaId → BitVec 64}
-    {post tailPost : List Val → SepProp} {bid : BlockId} {args env : List Val} {P : SepProp} {blk : BasicBlock}
-    (hblk : fn.blocks[bid]? = some blk) (henv : args.reverse = env)
-    (h : wpOps callees ab blk.ops env P
-      (fun e Q => wpTerm callees
-        (fun nextBid nextArgs P' => IRReaches fn callees ab post nextBid nextArgs P' tailPost)
-        (fun rv Q' => Q' ⊢ post rv) blk.term e Q fn.allocas ab (fun rv Q' => Q' ⊢ tailPost rv))) :
-    IRReaches fn callees ab post bid args P tailPost := by
-  subst henv; exact IRReaches.step hblk h
-
-private theorem wpOps_pure_bind64 {callees : CalleeEnv} {ab : AllocaId → BitVec 64}
-    {op : PureOp} {args : List Nat} {rest : List Op} {env : List Val}
-    {P : SepProp} {k : List Val → SepProp → Prop} {rhs : BitVec 64}
-    (heq : evalPureOp callees.symAddr ab op (envGetList env args) = .i64 rhs)
-    (h : ∀ v : BitVec 64, v = rhs → wpOps callees ab rest (.i64 v :: env) P k) :
-    wpOps callees ab (.pure op args :: rest) env P k :=
-  wpOps_pure_intro_eq heq (h rhs rfl)
-
-private theorem wpOps_pure_val {callees : CalleeEnv} {ab : AllocaId → BitVec 64}
-    {op : PureOp} {args : List Nat} {rest : List Op} {env : List Val}
-    {P : SepProp} {k : List Val → SepProp → Prop} {v : Val}
-    (heq : evalPureOp callees.symAddr ab op (envGetList env args) = v)
-    (h : wpOps callees ab rest (v :: env) P k) :
-    wpOps callees ab (.pure op args :: rest) env P k :=
-  wpOps_pure_intro_eq heq h
-
-private theorem ubfm64_20_51_eq (x : BitVec 64) :
-    Arm64.evalBitfield .W64 .UBFM 0#64 x 20 51 = (x >>> 20) &&& 0xffff_ffff#64 := by
-  have h1 : (Arm64.BitfieldOp.UBFM == Arm64.BitfieldOp.UBFM) = true := rfl
-  have h2 : (51 : Nat) ≥ 20 := by decide
-  simp [Arm64.evalBitfield, h1, h2]
-
-private theorem eq_i64_of_eq {a b : BitVec 64} (h : a = b) : Val.i64 a = Val.i64 b := congrArg Val.i64 h
-private theorem eq_i32_of_eq {a b : BitVec 32} (h : a = b) : Val.i32 a = Val.i32 b := congrArg Val.i32 h
-private theorem bv64_zero_or (x : BitVec 64) : 0#64 ||| x = x := BitVec.zero_or
-private theorem bv64_and_lit (a b c : BitVec 64) (h : (a &&& b == c) = true) : a &&& b = c := beq_iff_eq.mp h
-private theorem bv64_or_lit (a b c : BitVec 64) (h : (a ||| b == c) = true) : a ||| b = c := beq_iff_eq.mp h
-private theorem bv32_and_lit (a b c : BitVec 32) (h : (a &&& b == c) = true) : a &&& b = c := beq_iff_eq.mp h
-private theorem bv32_or_lit (a b c : BitVec 32) (h : (a ||| b == c) = true) : a ||| b = c := beq_iff_eq.mp h
-private theorem bv_zext32_lit (a : BitVec 32) (c : BitVec 64)
-    (h : (a.zeroExtend 64 == c) = true) : a.zeroExtend 64 = c := beq_iff_eq.mp h
-
-private theorem mask52_lt (w : BitVec 64) : (w &&& 0x000f_ffff_ffff_ffff#64).toNat < 2 ^ 52 := by
-  rw [bv64_and_mask52_toNat]; exact Nat.mod_lt _ (by decide)
-
-private theorem scalar52_cells_eq (p : BitVec 64) (dq : Dfrac) (s : Scalar52) :
-    (ptsToU64 p dq s.l0 ∗ ptsToU64 (p + 8#64) dq s.l1 ∗ ptsToU64 (p + 16#64) dq s.l2 ∗
-     ptsToU64 (p + 24#64) dq s.l3 ∗ ptsToU64 (p + 32#64) dq s.l4) = ptsTo p dq (scalar52Bytes s) := by
-  rw [ptsTo_scalar52Bytes_eq]; rfl
-
-private theorem pair128_mul_lt {hi lo x y : BitVec 64}
-    (hx : x.toNat < 2 ^ 52) (hy : y.toNat < 2 ^ 52)
-    (hhi : hi = ((x.zeroExtend 128 * y.zeroExtend 128) >>> 64).truncate 64) (hlo : lo = x * y) :
-    pair128 hi lo = x.toNat * y.toNat ∧ x.toNat * y.toNat < 2 ^ 104 :=
-  ⟨by subst hhi; subst hlo; exact pair128_mul_umulh x y,
-   calc x.toNat * y.toNat < 2 ^ 52 * 2 ^ 52 := Nat.mul_lt_mul_of_lt_of_lt hx hy
-     _ = 2 ^ 104 := by decide⟩
-
-private theorem pair128_mul_comm_lt {hi lo x y : BitVec 64}
-    (hx : x.toNat < 2 ^ 52) (hy : y.toNat < 2 ^ 52)
-    (hhi : hi = ((y.zeroExtend 128 * x.zeroExtend 128) >>> 64).truncate 64) (hlo : lo = y * x) :
-    pair128 hi lo = x.toNat * y.toNat ∧ x.toNat * y.toNat < 2 ^ 104 := by
-  have ⟨h, b⟩ := pair128_mul_lt hy hx hhi hlo; rw [Nat.mul_comm] at h b; exact ⟨h, b⟩
-
-private theorem pair128_mul_const_lt {hi lo x c : BitVec 64} {cN : Nat}
-    (hx : x.toNat < 2 ^ 52)
-    (hhi : hi = ((x.zeroExtend 128 * c.zeroExtend 128) >>> 64).truncate 64) (hlo : lo = x * c)
-    (hc : c.toNat = cN := by decide) (hcb : cN < 2 ^ 52 := by decide) :
-    pair128 hi lo = x.toNat * cN ∧ x.toNat * cN < 2 ^ 104 :=
-  ⟨by subst hhi; subst hlo; rw [pair128_mul_umulh, hc],
-   calc x.toNat * cN < 2 ^ 52 * 2 ^ 52 := Nat.mul_lt_mul_of_lt_of_lt hx hcb
-     _ = 2 ^ 104 := by decide⟩
-
-private theorem pair128_ubfx20_lsl44_lt {hi lo n w : BitVec 64}
-    (hn : n = w &&& 0x000f_ffff_ffff_ffff#64)
-    (hhi : hi = (w >>> 20) &&& 0xffff_ffff#64) (hlo : lo = w <<< 44) :
-    pair128 hi lo = n.toNat * 0x100000000000 ∧ n.toNat * 0x100000000000 < 2 ^ 104 := by
-  have hlt : n.toNat < 2 ^ 52 := by rw [hn]; exact mask52_lt _
-  refine ⟨by rw [hhi, hlo, hn]; exact pair128_ubfx20_lsl44 w, ?_⟩
-  calc n.toNat * 0x100000000000 < 2 ^ 52 * 2 ^ 52 := Nat.mul_lt_mul_of_lt_of_lt hlt (by omega)
-    _ = 2 ^ 104 := by decide
-
-private theorem adc_step_lt {hi lo hi1 lo1 hi2 lo2 : BitVec 64} {A B M1 M2 : Nat}
-    (h1 : pair128 hi1 lo1 = A) (h2 : pair128 hi2 lo2 = B)
-    (hb1 : A < M1) (hb2 : B < M2) (hm : M1 + M2 ≤ 2 ^ 128 := by decide)
-    (hs : hi = AtomSep.adcVal hi1 hi2 (AtomSep.addPState lo1 lo2).c) (hl : lo = lo1 + lo2) :
-    pair128 hi lo = A + B ∧ A + B < M1 + M2 := by
-  have hlt : A + B < M1 + M2 := Nat.add_lt_add hb1 hb2
-  refine ⟨?_, hlt⟩; subst hs; subst hl; rw [← h1, ← h2]
-  exact pair128_adds_adc hi1 lo1 hi2 lo2 (by rw [h1, h2]; exact Nat.lt_of_lt_of_le hlt hm)
-
-private theorem adc_step_cross_lt {hi lo hi1 lo1 hi2 lo2 : BitVec 64} {A B M1 M2 : Nat}
-    (h1 : pair128 hi2 lo1 = A) (h2 : pair128 hi1 lo2 = B)
-    (hb1 : A < M1) (hb2 : B < M2) (hm : M1 + M2 ≤ 2 ^ 128 := by decide)
-    (hs : hi = AtomSep.adcVal hi1 hi2 (AtomSep.addPState lo1 lo2).c) (hl : lo = lo1 + lo2) :
-    pair128 hi lo = A + B ∧ A + B < M1 + M2 := by
-  have hlt : A + B < M1 + M2 := Nat.add_lt_add hb1 hb2
-  refine ⟨?_, hlt⟩; subst hs; subst hl; rw [← h1, ← h2]
-  exact pair128_adds_adc_cross hi1 lo1 hi2 lo2 (by rw [h1, h2]; exact Nat.lt_of_lt_of_le hlt hm)
-
-private theorem mont_div52_col {hi0 lo0 hiS loS qhi qlo n w : BitVec 64} {A M1 M2 : Nat}
-    (hA : pair128 hi0 lo0 = A) (hn : n = w &&& 0x000f_ffff_ffff_ffff#64) (hw : w = lo0 * 0x51da312547e1b#64)
-    (hqhi : qhi = hiS >>> 52) (hqlo : qlo = ((hiS ++ loS : BitVec 128) >>> 52).truncate 64)
-    (hS : pair128 hiS loS = n.toNat * 0x2631a5cf5d3ed + A)
-    (hb1 : A < M1) (hb2 : n.toNat * 0x2631a5cf5d3ed < M2) (hm : M1 + M2 ≤ 2 ^ 108 := by decide) :
-    pair128 qhi qlo * 2 ^ 52 = A + n.toNat * 0x2631a5cf5d3ed ∧ pair128 qhi qlo < 2 ^ 56 := by
-  subst hqhi; subst hqlo
-  have hmod := montgomery_limb_zero_mod52 hi0 lo0
-  have hsum : pair128 hiS loS =
-      pair128 hi0 lo0 + ((lo0 * 0x51da312547e1b#64) &&& 0x000f_ffff_ffff_ffff#64).toNat * 0x2631a5cf5d3ed := by
-    rw [hA, ← hw, ← hn]; omega
-  have heq : pair128 (hiS >>> 52) (((hiS ++ loS : BitVec 128) >>> 52).truncate 64) * 2 ^ 52 =
-      A + n.toNat * 0x2631a5cf5d3ed := by
-    rw [pair128_extr52_lsr52, hsum, hA, ← hw, ← hn]; omega
-  exact ⟨heq, by have := Nat.add_lt_add hb1 hb2; omega⟩
-
-private theorem split52_col {hi lo u qhi qlo : BitVec 64} {A M : Nat}
-    (hA : pair128 hi lo = A) (hu : u = lo &&& 0x000f_ffff_ffff_ffff#64)
-    (hqhi : qhi = hi >>> 52) (hqlo : qlo = ((hi ++ lo : BitVec 128) >>> 52).truncate 64)
-    (hb : A < M) (hm : M ≤ 2 ^ 108 := by decide) :
-    u.toNat + pair128 qhi qlo * 2 ^ 52 = A ∧ pair128 qhi qlo < 2 ^ 56 := by
-  have heq : u.toNat + pair128 qhi qlo * 2 ^ 52 = A := by
-    subst hu; subst hqhi; subst hqlo
-    rw [pair128_extr52_lsr52, ← pair128_eq_mod52_add_div52, hA]
-  exact ⟨heq, by omega⟩
-
-private theorem pair128_split52_last {hi lo u3 u4 : BitVec 64}
-    (hu3 : u3 = lo &&& 0x000f_ffff_ffff_ffff#64)
-    (hu4 : u4 = ((hi ++ lo : BitVec 128) >>> 52).truncate 64)
-    (hbnd : pair128 hi lo < 2 ^ 116) : u3.toNat + u4.toNat * 2 ^ 52 = pair128 hi lo := by
-  subst hu3; subst hu4; rw [extr52_toNat_of_lt hi lo hbnd, ← pair128_eq_mod52_add_div52]
-
-/-! ## 2. Straight-Line `LowIR` Pure-Op Binder -/
-
-open Lean Meta Elab Tactic
-
-private meta partial def getNatLit? (e : Expr) : Option Nat :=
-  match e.cleanupAnnotations with
-  | .lit (.natVal n) => some n
-  | e => if e.isConstOf ``Nat.zero then some 0
-    else if e.isAppOfArity ``Nat.succ 1 then (getNatLit? e.appArg!).map (· + 1)
-    else if e.isAppOfArity ``OfNat.ofNat 3 then getNatLit? (e.getArg! 1) else none
-
-private meta def getBvLit? (w : Nat) (e : Expr) : Option Nat :=
-  let e := e.cleanupAnnotations
-  if (e.isAppOfArity ``BitVec.ofNat 2 && getNatLit? (e.getArg! 0) == some w) || e.isAppOfArity ``OfNat.ofNat 3 then
-    (getNatLit? (e.getArg! 1)).map (· % (2 ^ w)) else none
-
-private meta partial def flattenEnv (e : Expr) : List Expr :=
-  let e := e.cleanupAnnotations
-  if e.isAppOfArity ``List.cons 3 then e.getArg! 1 :: flattenEnv (e.getArg! 2)
-  else if e.isAppOfArity ``List.reverse 2 then (flattenEnv (e.getArg! 1)).reverse else []
-
-private meta partial def getNatList? (e : Expr) : Option (List Nat) :=
-  let e := e.cleanupAnnotations
-  if e.isAppOfArity ``List.nil 1 then some []
-  else if e.isAppOfArity ``List.cons 3 then
-    match getNatLit? (e.getArg! 1), getNatList? (e.getArg! 2) with
-    | some n, some r => some (n :: r) | _, _ => none
-  else none
-
-private meta partial def unfoldLets (e : Expr) : Expr :=
-  match e.cleanupAnnotations with
-  | .letE _ _ v b _ => unfoldLets (b.instantiate1 (unfoldLets v))
-  | .app f a => .app (unfoldLets f) (unfoldLets a)
-  | e => e
-
-private meta def mkBv (w n : Nat) : Expr := mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit w) (mkNatLit n)
-private meta def mkRefl (ty e : Expr) : Expr := mkApp2 (mkConst ``Eq.refl [1]) ty e
-private meta def mkTrueRefl : Expr := mkRefl (mkConst ``Bool) (mkConst ``Bool.true)
-
-private meta def stepBindPureOne (bTag idx : Nat) : TacticM Bool := withMainContext do
-  let g ← getMainGoal
-  let gTy := (← instantiateMVars (← g.getType)).cleanupAnnotations
-  if !gTy.isAppOfArity ``VDec.IR.wpOps 6 then return false
-  let callees := gTy.getArg! 0; let ab := gTy.getArg! 1
-  let ops := (gTy.getArg! 2).cleanupAnnotations
-  let env := gTy.getArg! 3; let P := gTy.getArg! 4; let k := gTy.getArg! 5
-  if !ops.isAppOfArity ``List.cons 3 then return false
-  let op := (ops.getArg! 1).cleanupAnnotations; let rest := ops.getArg! 2
-  if !op.isAppOfArity ``VDec.IR.Op.pure 2 then return false
-  let po := (op.getArg! 0).cleanupAnnotations; let argsE := op.getArg! 1
-  let some idxs := getNatList? argsE | return false
-  let envList := flattenEnv env; let vals := idxs.map fun i => envList[i]!
-  let valTy := mkConst ``VDec.IR.Val; let bv64Ty := mkApp (mkConst ``BitVec) (mkNatLit 64)
-  let mkCons (v : Expr) := mkApp3 (mkConst ``List.cons [0]) valTy v env
-  let finishVal (v heq : Expr) : TacticM Bool := do
-    let next ← mkFreshExprSyntheticOpaqueMVar (mkApp6 (mkConst ``VDec.IR.wpOps) callees ab rest (mkCons v) P k)
-    g.assign (mkAppN (mkConst ``wpOps_pure_val) #[callees, ab, po, argsE, rest, env, P, k, v, heq, next])
-    setGoals [next.mvarId!]; return true
-  let finishBind64 (rhs heq : Expr) : TacticM Bool := do
-    let vName := Name.mkSimple s!"v{bTag}_{idx}"; let hvName := Name.mkSimple s!"hv{bTag}_{idx}"
-    let nextTy ← withLocalDeclD vName bv64Ty fun v =>
-      withLocalDeclD hvName (mkApp3 (mkConst ``Eq [1]) bv64Ty v rhs) fun hv =>
-        mkForallFVars #[v, hv] (mkApp6 (mkConst ``VDec.IR.wpOps) callees ab rest
-          (mkCons (mkApp (mkConst ``VDec.IR.Val.i64) v)) P k)
-    let next ← mkFreshExprSyntheticOpaqueMVar nextTy
-    g.assign (mkAppN (mkConst ``wpOps_pure_bind64) #[callees, ab, po, argsE, rest, env, P, k, rhs, heq, next])
-    let (_, g') ← next.mvarId!.introN 2 [vName, hvName]; setGoals [g']; return true
-  let un (ctor fallback : Name) (v : Expr) : Expr :=
-    let vc := v.cleanupAnnotations; if vc.isAppOfArity ctor 1 then vc.appArg! else mkApp (mkConst fallback) v
-  let un64 := un ``VDec.IR.Val.i64 ``VDec.IR.Val.as64
-  let un32 := un ``VDec.IR.Val.i32 ``VDec.IR.Val.as32
-  let foldLit (w : Nat) (valCtor eqLem litLem opName : Name) (fn : Nat → Nat → Nat) (a b : Expr) : TacticM (Option Bool) := do
-    let (some an, some bn) := (getBvLit? w a, getBvLit? w b) | return none
-    let c := mkBv w (fn an bn)
-    return some (← finishVal (mkApp (mkConst valCtor) c)
-      (mkApp3 (mkConst eqLem) (← mkAppM opName #[a, b]) c (mkApp4 (mkConst litLem) a b c mkTrueRefl)))
-  if po.isAppOfArity ``VDec.IR.PureOp.const64 1 then
-    let v := mkApp (mkConst ``VDec.IR.Val.i64) po.appArg!; return ← finishVal v (mkRefl valTy v)
-  if po.isAppOfArity ``VDec.IR.PureOp.const32 1 then
-    let v := mkApp (mkConst ``VDec.IR.Val.i32) po.appArg!; return ← finishVal v (mkRefl valTy v)
-  if po.isConstOf ``VDec.IR.PureOp.and64 then
-    let a := un64 vals[0]!; let b := un64 vals[1]!
-    if let some r ← foldLit 64 ``VDec.IR.Val.i64 ``eq_i64_of_eq ``bv64_and_lit ``HAnd.hAnd (· &&& ·) a b then return r
-    let rhs ← mkAppM ``HAnd.hAnd #[a, b]; return ← finishBind64 rhs (mkRefl valTy (mkApp (mkConst ``VDec.IR.Val.i64) rhs))
-  if po.isConstOf ``VDec.IR.PureOp.or64 then
-    let a := un64 vals[0]!; let b := un64 vals[1]!
-    if let some r ← foldLit 64 ``VDec.IR.Val.i64 ``eq_i64_of_eq ``bv64_or_lit ``HOr.hOr (· ||| ·) a b then return r
-    if getBvLit? 64 a == some 0 then
-      return ← finishVal (mkApp (mkConst ``VDec.IR.Val.i64) b)
-        (mkApp3 (mkConst ``eq_i64_of_eq) (← mkAppM ``HOr.hOr #[a, b]) b (mkApp (mkConst ``bv64_zero_or) b))
-    let rhs ← mkAppM ``HOr.hOr #[a, b]; return ← finishBind64 rhs (mkRefl valTy (mkApp (mkConst ``VDec.IR.Val.i64) rhs))
-  if po.isConstOf ``VDec.IR.PureOp.and32 then
-    if let some r ← foldLit 32 ``VDec.IR.Val.i32 ``eq_i32_of_eq ``bv32_and_lit ``HAnd.hAnd (· &&& ·) (un32 vals[0]!) (un32 vals[1]!) then return r
-  if po.isConstOf ``VDec.IR.PureOp.or32 then
-    if let some r ← foldLit 32 ``VDec.IR.Val.i32 ``eq_i32_of_eq ``bv32_or_lit ``HOr.hOr (· ||| ·) (un32 vals[0]!) (un32 vals[1]!) then return r
-  if po.isConstOf ``VDec.IR.PureOp.zext32to64 then
-    let a := un32 vals[0]!
-    if let some an := getBvLit? 32 a then
-      let c := mkBv 64 an
-      return ← finishVal (mkApp (mkConst ``VDec.IR.Val.i64) c)
-        (mkApp3 (mkConst ``eq_i64_of_eq) (mkApp3 (mkConst ``BitVec.zeroExtend) (mkNatLit 32) (mkNatLit 64) a) c
-          (mkApp3 (mkConst ``bv_zext32_lit) a c mkTrueRefl))
-  if po.isConstOf ``VDec.IR.PureOp.addFlags64 then
-    let v := mkApp (mkConst ``VDec.IR.Val.flags) (mkApp3 (mkConst ``AtomSep.addPState) (mkNatLit 64) (un64 vals[0]!) (un64 vals[1]!))
-    return ← finishVal v (mkRefl valTy v)
-  if po.isAppOfArity ``VDec.IR.PureOp.ubfm64 2 && getNatLit? (po.getArg! 0) == some 20 && getNatLit? (po.getArg! 1) == some 51 then
-    let x := un64 vals[0]!
-    let lhs := mkAppN (mkConst ``Arm64.evalBitfield)
-      #[mkConst ``Arm64.RegWidth.W64, mkConst ``Arm64.BitfieldOp.UBFM, mkBv 64 0, x, mkNatLit 20, mkNatLit 51]
-    let rhs ← mkAppM ``HAnd.hAnd #[← mkAppM ``HShiftRight.hShiftRight #[x, mkNatLit 20], mkBv 64 0xffffffff]
-    return ← finishBind64 rhs (mkApp3 (mkConst ``eq_i64_of_eq) lhs rhs (mkApp (mkConst ``ubfm64_20_51_eq) x))
-  let rhs? : Option Expr ←
-    if po.isConstOf ``VDec.IR.PureOp.add64 then pure (some (← mkAppM ``HAdd.hAdd #[un64 vals[0]!, un64 vals[1]!]))
-    else if po.isConstOf ``VDec.IR.PureOp.sub64 then pure (some (← mkAppM ``HSub.hSub #[un64 vals[0]!, un64 vals[1]!]))
-    else if po.isConstOf ``VDec.IR.PureOp.mul64 then pure (some (← mkAppM ``HMul.hMul #[un64 vals[0]!, un64 vals[1]!]))
-    else if po.isConstOf ``VDec.IR.PureOp.umulh then
-      let p ← mkAppM ``HMul.hMul #[mkApp3 (mkConst ``BitVec.zeroExtend) (mkNatLit 64) (mkNatLit 128) (un64 vals[0]!),
-                                   mkApp3 (mkConst ``BitVec.zeroExtend) (mkNatLit 64) (mkNatLit 128) (un64 vals[1]!)]
-      pure (some (mkApp3 (mkConst ``BitVec.truncate) (mkNatLit 128) (mkNatLit 64) (← mkAppM ``HShiftRight.hShiftRight #[p, mkNatLit 64])))
-    else if po.isConstOf ``VDec.IR.PureOp.adc64 then
-      let ps := un ``VDec.IR.Val.flags ``VDec.IR.Val.asFlags vals[2]!
-      pure (some (mkApp4 (mkConst ``AtomSep.adcVal) (mkNatLit 64) (un64 vals[0]!) (un64 vals[1]!) (mkApp (mkConst ``Arm64.PState.c) ps)))
-    else if po.isAppOfArity ``VDec.IR.PureOp.extr64 1 then
-      let app ← mkAppM ``HAppend.hAppend #[un64 vals[0]!, un64 vals[1]!]
-      pure (some (mkApp3 (mkConst ``BitVec.truncate) (mkNatLit 128) (mkNatLit 64)
-        (← mkAppM ``HShiftRight.hShiftRight #[app, mkNatLit ((getNatLit? po.appArg!).get! % 64)])))
-    else if po.isAppOfArity ``VDec.IR.PureOp.lsr64Imm 1 then
-      pure (some (← mkAppM ``HShiftRight.hShiftRight #[un64 vals[0]!, mkNatLit ((getNatLit? po.appArg!).get! % 64)]))
-    else if po.isAppOfArity ``VDec.IR.PureOp.shl64Imm 1 then
-      pure (some (← mkAppM ``HShiftLeft.hShiftLeft #[un64 vals[0]!, mkNatLit ((getNatLit? po.appArg!).get! % 64)]))
-    else if po.isAppOfArity ``VDec.IR.PureOp.asr64Imm 1 then
-      pure (some (mkApp3 (mkConst ``BitVec.sshiftRight) (mkNatLit 64) (un64 vals[0]!) (mkNatLit ((getNatLit? po.appArg!).get! % 64))))
-    else if po.isConstOf ``VDec.IR.PureOp.zext8to64 then
-      pure (some (mkApp3 (mkConst ``BitVec.zeroExtend) (mkNatLit 8) (mkNatLit 64)
-        (mkApp3 (mkConst ``BitVec.truncate) (mkNatLit 64) (mkNatLit 8) (un64 vals[0]!))))
-    else pure none
-  if let some rhs := rhs? then return ← finishBind64 rhs (mkRefl valTy (mkApp (mkConst ``VDec.IR.Val.i64) rhs))
-  return false
-
-local elab "ir_enter_rev " blkId:ident : tactic => withMainContext do
-  let g ← getMainGoal
-  let gTy := (← instantiateMVars (← g.getType)).cleanupAnnotations
-  let (fn, callees, ab, post, tailPost, bidE, args, P) ←
-    if gTy.isAppOfArity ``VDec.IR.IRReaches 8 then
-      pure (gTy.getArg! 0, gTy.getArg! 1, gTy.getArg! 2, gTy.getArg! 3,
-            gTy.getArg! 7, gTy.getArg! 4, gTy.getArg! 5, gTy.getArg! 6)
-    else if gTy.isAppOfArity ``VDec.IR.IRReachesCore 8 then
-      pure (gTy.getArg! 0, gTy.getArg! 1, gTy.getArg! 2, gTy.getArg! 3,
-            gTy.getArg! 4, gTy.getArg! 5, gTy.getArg! 6, gTy.getArg! 7)
-    else
-      throwError "ir_enter_rev: expected IRReaches or IRReachesCore goal, got {gTy}"
-  let valTy := mkConst ``VDec.IR.Val
-  let listValTy := mkApp (mkConst ``List [0]) valTy
-  let sepPropTy := mkConst ``AtomSep.SepProp
-  let envE := (flattenEnv args).reverse.foldr (fun v acc => mkApp3 (mkConst ``List.cons [0]) valTy v acc)
-    (mkApp (mkConst ``List.nil [0]) valTy)
-  let blkConst := mkConst (← resolveGlobalConstNoOverload blkId)
-  let blkVal := unfoldLets (← getConstInfo blkConst.constName!).value!
-  let onJ ← withLocalDeclD `nextBid (mkConst ``VDec.IR.BlockId) fun nextBid =>
-    withLocalDeclD `nextArgs listValTy fun nextArgs =>
-    withLocalDeclD `P' sepPropTy fun P' =>
-      mkLambdaFVars #[nextBid, nextArgs, P']
-        (mkAppN (mkConst ``VDec.IR.IRReaches) #[fn, callees, ab, post, nextBid, nextArgs, P', tailPost])
-  let onR ← withLocalDeclD `rv listValTy fun rv =>
-    withLocalDeclD `Q sepPropTy fun Q =>
-      mkLambdaFVars #[rv, Q] (mkApp2 (mkConst ``AtomSep.Entails) Q (mkApp post rv))
-  let onTailR ← withLocalDeclD `rv listValTy fun rv =>
-    withLocalDeclD `Q sepPropTy fun Q =>
-      mkLambdaFVars #[rv, Q] (mkApp2 (mkConst ``AtomSep.Entails) Q (mkApp tailPost rv))
-  let fnAllocas := mkApp (mkConst ``VDec.IR.IRFn.allocas) fn
-  let k ← withLocalDeclD `e listValTy fun e =>
-    withLocalDeclD `Q sepPropTy fun Q =>
-      mkLambdaFVars #[e, Q]
-        (mkAppN (mkConst ``VDec.IR.wpTerm) #[callees, onJ, onR, blkVal.getArg! 2, e, Q, fnAllocas, ab, onTailR])
-  let hblk := mkRefl (mkApp (mkConst ``Option [0]) (mkConst ``VDec.IR.BasicBlock))
-    (mkApp2 (mkConst ``Option.some [0]) (mkConst ``VDec.IR.BasicBlock) blkConst)
-  let next ← mkFreshExprSyntheticOpaqueMVar (mkApp6 (mkConst ``VDec.IR.wpOps) callees ab (blkVal.getArg! 1) envE P k)
-  g.assign (mkAppN (mkConst ``irReaches_step_env)
-    #[fn, callees, ab, post, tailPost, bidE, args, envE, P, blkConst, hblk, mkRefl listValTy envE, next])
-  setGoals [next.mvarId!]
-
-local elab "ir_bind_pure " bTag:num startIdx:num : tactic => do
-  let mut idx := startIdx.getNat; let b := bTag.getNat
-  for _ in [0:300] do
-    if !(← stepBindPureOne b idx) then break
-    idx := idx + 1
-
-/-! ## 3. Atom Proof -/
+/-! ## 1. Atom Proof -/
 
 private theorem mont_relocs_eq :
     rNvMs2_NtNtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial3u646scalarNtB5_8Scalar5214montgomery_mulAtom.relocs =
@@ -452,16 +130,16 @@ theorem scalar52_montgomery_mul_atom_ok (onExit : ProcessOutcome → Prop) (pl :
   apply irFnOk_abi3; intro ab a0 a1 a2
   dsimp only [scalar52MontgomeryMulSpec, IRFn.allocas, IRFn.entry, allocasUninit]
   ir_enter_rev scalar52MontMul_ir_0
-  apply wpOps.conseq (Q := ⌜a0 = outPtr ∧ a1 = aPtr ∧ a2 = bPtr ∧
+  apply wpOps_conseq (P2 := ⌜a0 = outPtr ∧ a1 = aPtr ∧ a2 = bPtr ∧
       Scalar52Limbs52 a ∧ Scalar52Limbs52 b ∧ scalar52Val a * scalar52Val b < pow2_260 * edOrderL⌝ ∗
     (ptsToUninit outPtr 40 ∗ ptsTo aPtr dqA (scalar52Bytes a) ∗ ptsTo bPtr dqB (scalar52Bytes b))) (by sep_cancel)
   apply wpOps_pure_left; intro ⟨h0, h1, h2, ha, hb, hab_lt⟩; subst a0; subst a1; subst a2
-  apply wpOps.conseq (Q :=
+  refine wpOps_conseq (P2 :=
     ptsToUninit outPtr 16 ∗ ptsToUninit (outPtr + 16#64) 16 ∗ ptsToUninit (outPtr + 32#64) 8 ∗
     ptsToU64 aPtr dqA a.l0 ∗ ptsToU64 (aPtr + 8#64) dqA a.l1 ∗
     ptsToU64 (aPtr + 16#64) dqA a.l2 ∗ ptsToU64 (aPtr + 24#64) dqA a.l3 ∗ ptsToU64 (aPtr + 32#64) dqA a.l4 ∗
     ptsToU64 bPtr dqB b.l0 ∗ ptsToU64 (bPtr + 8#64) dqB b.l1 ∗
-    ptsToU64 (bPtr + 16#64) dqB b.l2 ∗ ptsToU64 (bPtr + 24#64) dqB b.l3 ∗ ptsToU64 (bPtr + 32#64) dqB b.l4)
+    ptsToU64 (bPtr + 16#64) dqB b.l2 ∗ ptsToU64 (bPtr + 24#64) dqB b.l3 ∗ ptsToU64 (bPtr + 32#64) dqB b.l4) ?_ ?_
   · rw [ptsTo_scalar52Bytes_eq, ptsTo_scalar52Bytes_eq]; unfold scalar52PtsTo
     rw [ptsToUninit_add (addr := outPtr) (m := 16) (n := 24) (by omega),
         ptsToUninit_add (addr := outPtr + 16#64) (m := 16) (n := 8) (by omega)]

@@ -636,7 +636,7 @@ private theorem remove_len_sub36 (self : KeyHistory) (i : Nat) (params : ChainPa
 private theorem gcLoop_len_le {self prevGc : KeyHistory} {h : List (BitVec 8)} {params : ChainParamsPB} {i : Nat}
     (hgc : self.gcLoop h params i = .ok prevGc) : prevGc.data.length ≤ self.data.length := by
   induction hk : self.data.length - i using Nat.strong_induction_on generalizing i self with
-  | h d ihd =>
+  | ind d ihd =>
     unfold KeyHistory.gcLoop at hgc; split at hgc
     · split at hgc; · cases hgc
       · dsimp only at hgc; split at hgc
@@ -648,7 +648,7 @@ private theorem gcLoop_len_le {self prevGc : KeyHistory} {h : List (BitVec 8)} {
 private theorem getLoop_len_le {self self' : KeyHistory} {idx : BitVec 32} {w key : List (BitVec 8)} {params : ChainParamsPB} {i : Nat}
     (hgl : self.getLoop idx w params i = .ok (self', key)) : self'.data.length ≤ self.data.length := by
   induction hk : self.data.length - i using Nat.strong_induction_on generalizing i with
-  | h d ihd =>
+  | ind d ihd =>
     unfold KeyHistory.getLoop at hgl; split at hgl
     · dsimp only at hgl; split at hgl
       · cases hgl; exact remove_len_le self i params
@@ -799,7 +799,7 @@ private theorem vdec_gc_loop_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
         (ptsToU64 (linkPtr + 0x60#64) .full (BitVec.ofNat 64 self.data.length) ∗ PrevBufOwn m.Block capP prevPtr self.data ∗
           ptsToU32 (ab 0) .full (rev32U32 horizon) ∗ ptsToUninit (ab 0 + 4#64) 36 ∗ Frame) tailPost := by
   intro k; induction k using Nat.strong_induction_on with
-  | h k ih =>
+  | ind k ih =>
     intro i self hk hilt hlen_le hgc
     have hcapP_ne0 : capP ≠ 0 := by omega
     have hi4_le : i + 4 ≤ self.data.length := by
@@ -1486,10 +1486,10 @@ public theorem chain_recv_key_atom_ok {onExit : ProcessOutcome → Prop} {pl : L
   rcases args with _ | ⟨sretArg, _ | ⟨selfArg, _ | ⟨epArg, _ | ⟨idxArg, _ | _⟩⟩⟩⟩
   · exact IRReaches.conseq (by dsimp only [abiCallSpec, VDec.Lift.abiCallPre, VDec.Lift.packArgsAux, Option.elim]; sep_perm) (IRReaches.pure_left False.elim)
   · cases sretArg <;> exact IRReaches.conseq (by dsimp only [abiCallSpec, VDec.Lift.abiCallPre, VDec.Lift.packArgsAux, Option.elim]; sep_perm) (IRReaches.pure_left False.elim)
-  · cases sretArg <;> (try cases selfArg) <;> exact IRReaches.conseq (by dsimp only [abiCallSpec, VDec.Lift.abiCallPre, VDec.Lift.packArgsAux, Option.elim]; sep_perm) (IRReaches.pure_left False.elim)
-  · cases sretArg <;> (try cases selfArg) <;> (try cases epArg) <;> exact IRReaches.conseq (by dsimp only [abiCallSpec, VDec.Lift.abiCallPre, VDec.Lift.packArgsAux, Option.elim]; sep_perm) (IRReaches.pure_left False.elim)
+  · cases sretArg <;> cases selfArg <;> exact IRReaches.conseq (by dsimp only [abiCallSpec, VDec.Lift.abiCallPre, VDec.Lift.packArgsAux, Option.elim]; sep_perm) (IRReaches.pure_left False.elim)
+  · cases sretArg <;> cases selfArg <;> cases epArg <;> exact IRReaches.conseq (by dsimp only [abiCallSpec, VDec.Lift.abiCallPre, VDec.Lift.packArgsAux, Option.elim]; sep_perm) (IRReaches.pure_left False.elim)
   case cons.cons.cons.cons.cons =>
-    cases sretArg <;> (try cases selfArg) <;> (try cases epArg) <;> (try cases idxArg) <;> exact IRReaches.conseq (by dsimp only [abiCallSpec, VDec.Lift.abiCallPre, VDec.Lift.packArgsAux, Option.elim]; sep_perm) (IRReaches.pure_left False.elim)
+    cases sretArg <;> cases selfArg <;> cases epArg <;> cases idxArg <;> exact IRReaches.conseq (by dsimp only [abiCallSpec, VDec.Lift.abiCallPre, VDec.Lift.packArgsAux, Option.elim]; sep_perm) (IRReaches.pure_left False.elim)
   cases sretArg <;> try exact IRReaches.conseq (by dsimp only [abiCallSpec, VDec.Lift.abiCallPre, VDec.Lift.packArgsAux, Option.elim]; sep_perm) (IRReaches.pure_left False.elim)
   cases selfArg <;> try exact IRReaches.conseq (by dsimp only [abiCallSpec, VDec.Lift.abiCallPre, VDec.Lift.packArgsAux, Option.elim]; sep_perm) (IRReaches.pure_left False.elim)
   cases epArg <;> try exact IRReaches.conseq (by dsimp only [abiCallSpec, VDec.Lift.abiCallPre, VDec.Lift.packArgsAux, Option.elim]; sep_perm) (IRReaches.pure_left False.elim)

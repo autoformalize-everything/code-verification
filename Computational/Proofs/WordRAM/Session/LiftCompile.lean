@@ -18,31 +18,17 @@ public import Computational.Proofs.IntermediateSpecs.MainSecurity.RAMNative  -- 
 /-!
 # Lift-and-compile: op-as-query lift + `compileRedB` + wire transport (SC2)
 
-Untrusted, proofs only. Generic composition used by every Session/Composition family:
-
-1. `liftRed I Emb tbl stbl R` (SC7′) rewrites the DSL reduction `R` over `I` (target `T`) into a
-   reduction over `I' := withOpQ I Emb tbl stbl` (target `T'`), sending tabled ops/samplers to
-   `T'`-queries;
-2. `compileRedB` compiles it to a word-RAM transducer over the compile wire `wireSpec I'`;
-3. `WireTransport` re-indexes the compile wire onto the trusted challenger spec `S'` along a
-   `WireIso (wireSpec I') S'`.
-
-Main results:
-* `liftCompileB_capQ_eq`: under a capped trusted game, the trusted RAM `eval` simulated through
-  `implT ∘ₛ ans` equals the DSL `R.eval` simulated through `implT`.
-* `liftCompileB_eval_eq_stateful`: the uncapped stateful-challenger form.
-* `liftCompileB_bounded`: `RAMTransducerBounded` on the trusted wire at
-  `ramBudget w n (ramTime c qFuel n)`.
+Untrusted, proofs only. Composes `liftRed`/`liftRed2`, `compileRedB`/`compileRed2B`, and
+`WireTransport` along a `WireIso (wireSpec (withOpQ I Emb tbl stbl)) S'`.
 -/
 
 public section
 
 set_option autoImplicit false
 
-open MainSecurity (BitCodec LawfulBitCodec CanonBitCodec OracleRAMTransducer RAMMacros RAMSnapshot
-  RAMHandleChainHaltsWithin RAMTransducerBounded TargetWireBridge TransducerWireSpec
-  TwoStageWireSpec TwoStageRAMBudget RAMTwoStageBounded RAMStage1ChainHaltsWithin)
-open MainSecurity.RAMBound (ramBudget ramTime adviceBudget ramTimeK ramQueryIOK ramTime0)
+open MainSecurity (BitCodec RAMMacros RAMSnapshot TargetWireBridge TransducerWireSpec
+  TwoStageWireSpec)
+open MainSecurity.RAMBound (ramTime ramTimeK ramQueryIOK ramTime0)
 open _root_.ReductionDsl (Sig Ty Ops Iface GameCodec CostedReduction TwoStageCostedReduction)
 open Computational.Proofs.ReductionDsl.OpQuery (TEmbed OpQTbl SampQTbl withOpQ liftRed AnsOK
   simulateQ_liftRed_eval liftRed2 simulateQ_liftRed2_eval1 simulateQ_liftRed2_eval2)
@@ -50,42 +36,44 @@ open Computational.Proofs.WordRAM.Compile.Interface (numRegs wireSpec wireBridge
 open Computational.Proofs.WordRAM.Compile.ExprCompile (ExtCode)
 open Computational.Proofs.WordRAM.Compile.CompCompile (ExtCodeC)
 open Computational.Proofs.WordRAM.Compile.CompileRed (RedCode)
-open Computational.Proofs.WordRAM.Compile.CompileSim (compileRedB RedHolesRB AllGameQueries
-  compileRedB_eval_eqR_stateful compileRedB_time_le_ramTime phaseOverhead)
-open Computational.Proofs.WordRAM.Compile.GuardInv (AnswersInSInv)
+open Computational.Proofs.WordRAM.Compile.CompileSim (compileRedB RedHolesRB AllGameQueries)
 open _root_.MainSecurity (capQ)
 open Computational.Proofs.WordRAM.Form1.QueryCapTransfer (compileRedB_capQ_game_eq)
 open Computational.Proofs.WordRAM.Form1.QueryCapTransfer2 (compileRed2B_capQ_game_eq)
 open Computational.Proofs.WordRAM.Compile.CompileRed2 (RedCode2)
 open Computational.Proofs.WordRAM.Compile.CompileSim2 (compileRed2B RedHoles2NYB)
 open Computational.Proofs.WordRAM.Session.WireTransport (WireIso eval_transport
-  ramTransducerBounded_transport eval1_transport eval2_transport ramTwoStageBounded_transport)
+  eval1_transport eval2_transport)
 
 namespace Computational.Proofs.WordRAM.Session.LiftCompile
 
 open OracleComp OracleSpec
 
-/-! ## 1. The compile-wire bridge as a `TargetWireBridge` -/
-
-section Bridge
-
-variable {S : Sig} {ι : Type} {T : OracleSpec ι}
+/-! ## 1. Compile-wire bridge & time comparison -/
 
 /-- `wireBridge I` packaged as a trusted-shape `TargetWireBridge`. -/
-@[expose] def wireBridgeT (I : Iface S T) : TargetWireBridge (wireSpec I) T where
+@[expose] def wireBridgeT {S : Sig} {ι : Type} {T : OracleSpec ι} (I : Iface S T) :
+    TargetWireBridge (wireSpec I) T where
   fwdUnif := I.fwdU
-  fwdChal := fun gx => I.dec gx.1 gx.2 <$> (liftM (T.query (I.enc gx.1 gx.2)) : OracleComp T _)
+  fwdChal := fun gx =>
+    I.dec gx.1 gx.2 <$> (liftM (T.query (I.enc gx.1 gx.2)) : OracleComp T _)
 
-theorem wireBridgeT_toQueryImpl (I : Iface S T) :
+theorem wireBridgeT_toQueryImpl {S : Sig} {ι : Type} {T : OracleSpec ι} (I : Iface S T) :
     (wireBridgeT I).toQueryImpl = wireBridge I := by
   funext t
-  rcases t with u | ⟨g, x⟩ <;> rfl
+  rcases t with _ | ⟨_, _⟩ <;> rfl
 
-end Bridge
+/-- The compiler's internal `ramTime` is below the trusted `RAMBound.ramTime`. -/
+theorem compileSim_ramTime_le (c q n : Nat) :
+    Computational.Proofs.WordRAM.Compile.CompileSim.ramTime c q n ≤ ramTime c q n := by
+  simp only [Computational.Proofs.WordRAM.Compile.CompileSim.ramTime, ramTime, ramTimeK,
+    ramQueryIOK, ramTime0]
+  generalize (q + 1) * (n + 1) = X
+  omega
 
-/-! ## 2. Eval equality -/
+/-! ## 2. One- and two-stage eval equality -/
 
-section Eval
+section Lifted
 
 variable {S : Sig} {O : Ops S} {ι ι' : Type} {T : OracleSpec ι} {T' : OracleSpec ι'}
   {I : Iface S T} {Emb : TEmbed T T'} {tbl : OpQTbl O T'} {stbl : SampQTbl I T'}
@@ -93,7 +81,11 @@ variable {S : Sig} {O : Ops S} {ι ι' : Type} {T : OracleSpec ι} {T' : OracleS
   [BitCodec (Σ g : (withOpQ I Emb tbl stbl).Tag, ((withOpQ I Emb tbl stbl).dom g).denote)]
   [BitCodec (Σ q : (Σ g : (withOpQ I Emb tbl stbl).Tag, ((withOpQ I Emb tbl stbl).dom g).denote),
     (wireSpec (withOpQ I Emb tbl stbl)).Range q)]
-  {ιS' : Type} {S' : OracleSpec ιS'} [BitCodec S'.Domain] [BitCodec (Σ q : S'.Domain, S'.Range q)]
+
+section OneStage
+
+variable {ιS' : Type} {S' : OracleSpec ιS'} [BitCodec S'.Domain]
+  [BitCodec (Σ q : S'.Domain, S'.Range q)]
 
 /-- Bridge compatibility of a trusted wire with the compile wire of `I'`, along `e`. -/
 @[expose] def BridgeCompat (e : WireIso (wireSpec (withOpQ I Emb tbl stbl)) S')
@@ -114,8 +106,7 @@ theorem liftCompileB_eval_wire {B w : Nat} {M : RAMMacros} {E : ExtCode O}
   eval_transport e _ w M wt _ Adv x qFuel fun q => by
     rw [hcompat q, wireBridgeT_toQueryImpl]
 
-/-- **Lift-and-compile, capped game equality.** Under a capped trusted target implementation
-`implT ∘ₛ ans`, the trusted RAM transducer agrees with the DSL reduction `R` under `implT`. -/
+/-- **Lift-and-compile, capped game equality.** -/
 theorem liftCompileB_capQ_eq {B w : Nat} {M : RAMMacros}
     {enc : (b : S.Base) → S.den b → List Bool} {A : AnsPred (withOpQ I Emb tbl stbl)}
     {Q_in : G.Domain → Prop} {E : ExtCode O} {EC : ExtCodeC O (withOpQ I Emb tbl stbl)}
@@ -148,77 +139,15 @@ theorem liftCompileB_capQ_eq {B w : Nat} {M : RAMMacros}
       (wireBridgeT_toQueryImpl _) Adv hQ hG (implT ∘ₛ ans) ps b d hd himpl hY,
     QueryImpl.simulateQ_compose, simulateQ_liftRed_eval hA]
 
-/-- **Lift-and-compile, stateful challenger equality** (no cap). -/
-theorem liftCompileB_eval_eq_stateful {B w : Nat} {M : RAMMacros}
-    {enc : (b : S.Base) → S.den b → List Bool} {A : AnsPred (withOpQ I Emb tbl stbl)}
-    {Q_in : G.Domain → Prop} {E : ExtCode O} {EC : ExtCodeC O (withOpQ I Emb tbl stbl)}
-    (R : CostedReduction O I G Cd rIn aIn aOut out) (rc : RedCode)
-    (e : WireIso (wireSpec (withOpQ I Emb tbl stbl)) S')
-    (wt : TransducerWireSpec G S' T' rIn.denote aIn.denote aOut.denote out.denote)
-    (hcompat : BridgeCompat e wt.bridge)
-    (InvN : Nat → RAMSnapshot numRegs → R.σ.denote → Prop) (Reach : Nat → R.σ.denote → Prop)
-    (x : rIn.denote) (qFuel : Nat)
-    (h : RedHolesRB B w M enc A Q_in E EC (liftRed I Emb tbl stbl R) rc
-      (wt.withBridge (wireBridgeT (withOpQ I Emb tbl stbl))) InvN Reach x qFuel)
-    (hB : 28 ≤ B) (hw : 23 * w + 30 ≤ 128 * B)
-    (Adv : aIn.denote → OracleComp (unifSpec + G) aOut.denote)
-    (hQ : ∀ a, IsQueryBoundP (Adv a) (fun q => q.isRight = true) qFuel)
-    (hG : ∀ a, AllGameQueries Q_in (Adv a))
-    {ans : QueryImpl T' (OracleComp T)} (hA : AnsOK I Emb tbl stbl ans)
-    {ιo : Type} {spec' : OracleSpec ιo} {σ : Type}
-    (chal : QueryImpl T (StateT σ (OracleComp spec'))) (Inv : σ → Prop)
-    (hAns : AnswersInSInv ((chal ∘ₛ ans) ∘ₛ wireBridge (withOpQ I Emb tbl stbl)) A Inv)
-    (s : σ) (hs : Inv s) :
-    (simulateQ (chal ∘ₛ ans)
-        ((compileRedB B w E EC (liftRed I Emb tbl stbl R) rc).eval w M wt Adv x qFuel)).run s =
-      (simulateQ chal (R.eval Adv x)).run s := by
-  rw [liftCompileB_eval_wire R rc e wt hcompat Adv x qFuel,
-    compileRedB_eval_eqR_stateful (liftRed I Emb tbl stbl R) rc _ InvN Reach x qFuel h hB hw
-      (wireBridgeT_toQueryImpl _) Adv hQ hG (chal ∘ₛ ans) Inv hAns s hs,
-    QueryImpl.simulateQ_compose, simulateQ_liftRed_eval hA]
-
-end Eval
-
-/-! ## 3. Bounded-ness on the trusted wire -/
-
-section Bounded
-
-variable {S : Sig} {O : Ops S} {ι ι' : Type} {T : OracleSpec ι} {T' : OracleSpec ι'}
-  {I : Iface S T} {Emb : TEmbed T T'} {tbl : OpQTbl O T'} {stbl : SampQTbl I T'}
-  {κ : Type} {G : OracleSpec κ} {Cd : GameCodec S G} {rIn aIn aOut out : Ty S}
-  [BitCodec (Σ g : (withOpQ I Emb tbl stbl).Tag, ((withOpQ I Emb tbl stbl).dom g).denote)]
-  [BitCodec (Σ q : (Σ g : (withOpQ I Emb tbl stbl).Tag, ((withOpQ I Emb tbl stbl).dom g).denote),
-    (wireSpec (withOpQ I Emb tbl stbl)).Range q)]
-  {ιS' : Type} {S' : OracleSpec ιS'} [BitCodec S'.Domain] [BitCodec (Σ q : S'.Domain, S'.Range q)]
-
-/-- The compiler's internal `ramTime` is below the trusted `RAMBound.ramTime`. -/
-theorem compileSim_ramTime_le (c q n : Nat) :
-    Computational.Proofs.WordRAM.Compile.CompileSim.ramTime c q n ≤ ramTime c q n := by
-  simp only [Computational.Proofs.WordRAM.Compile.CompileSim.ramTime, ramTime, ramTimeK,
-    ramQueryIOK, ramTime0]
-  generalize (q + 1) * (n + 1) = X
-  omega
-
-end Bounded
-
-/-! ## 4. Two-stage variant (D-11) -/
+end OneStage
 
 section TwoStage
 
-variable {S : Sig} {O : Ops S} {ι ι' : Type} {T : OracleSpec ι} {T' : OracleSpec ι'}
-  {I : Iface S T} {Emb : TEmbed T T'} {tbl : OpQTbl O T'} {stbl : SampQTbl I T'}
-  {κ : Type} {G : OracleSpec κ} {Cd : GameCodec S G} {rIn aIn aOut ch rIn2 out : Ty S}
-  [BitCodec (Σ g : (withOpQ I Emb tbl stbl).Tag, ((withOpQ I Emb tbl stbl).dom g).denote)]
-  [BitCodec (Σ q : (Σ g : (withOpQ I Emb tbl stbl).Tag, ((withOpQ I Emb tbl stbl).dom g).denote),
-    (wireSpec (withOpQ I Emb tbl stbl)).Range q)]
-  {ιS₁ ιS₂ : Type} {S₁ : OracleSpec ιS₁} {S₂ : OracleSpec ιS₂}
+variable {ch rIn2 : Ty S} {ιS₁ ιS₂ : Type} {S₁ : OracleSpec ιS₁} {S₂ : OracleSpec ιS₂}
   [BitCodec S₁.Domain] [BitCodec (Σ q : S₁.Domain, S₁.Range q)]
   [BitCodec S₂.Domain] [BitCodec (Σ q : S₂.Domain, S₂.Range q)]
 
-/-- **Lift-and-compile, two-stage capped game equality.** Stage 1 and every Stage-2 call of the
-trusted two-stage RAM transducer are capped separately; under `implT ∘ₛ ans` they agree with the DSL
-stages of `R` under `implT`, inside any continuation `Φ` observing Stage 2 only through
-`simulateQ implT` on `YOK` inputs. -/
+/-- **Lift-and-compile, two-stage capped game equality.** -/
 theorem liftCompile2B_capQ_game_eq {B w : Nat} {M : RAMMacros}
     {enc : (b : S.Base) → S.den b → List Bool} {A : AnsPred (withOpQ I Emb tbl stbl)}
     {Q_in : G.Domain → Prop} {YOK : rIn2.denote → Prop} {E : ExtCode O}
@@ -285,10 +214,10 @@ theorem liftCompile2B_capQ_game_eq {B w : Nat} {M : RAMMacros}
   simp only [h1, h2]
   refine key.trans ?_
   rw [QueryImpl.simulateQ_compose, simulateQ_liftRed2_eval1 hA]
-  refine bind_congr fun o => ?_
-  simp only [simulateQ_liftRed2_eval2 hA]
-  rfl
+  exact bind_congr fun _ => by simp only [simulateQ_liftRed2_eval2 hA]; rfl
 
 end TwoStage
+
+end Lifted
 
 end Computational.Proofs.WordRAM.Session.LiftCompile

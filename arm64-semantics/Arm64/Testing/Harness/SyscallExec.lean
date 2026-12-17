@@ -117,7 +117,9 @@ def execMmapWith (cand : BitVec 64) (s : State) : State :=
       s.setStatus (.Exception "MAP_FIXED on frozen memory")
     else
       let reclaimed := s.mem.countRw addr size
-      execMmapAt s addr size prot (s.mem.unmapNonFrozen addr size) reclaimed
+      let oldMapped := s.mem.countPerm (fun p => p.mapped) addr size
+      let oldData := s.mem.countDataRw s.os.isStackByte addr size
+      execMmapAt s addr size prot (s.mem.unmapNonFrozen addr size) reclaimed oldMapped oldData
   else
     let size := pageAlignUp len
     match sanitizeMmapAddr s.mem cand size with
@@ -167,35 +169,56 @@ def execMremapWith (cand : BitVec 64 := defaultMmapCandidate)
       s.setStatus (.Exception "unmodeled mremap on non-anonymous memory")
     else if refusal == some .efault then
       (s.writeReg64 Reg.x0 EFAULT_RET).advancePC
-    else if flags == 0#64 then
-      if decide (newAligned ≤ oldAligned) then
-        let mem' := s.mem.remapRw oldAddr oldAligned oldAddr newAligned
-        (((s.setMem mem').setPhysMemAvail
-          (s.physMemAvail + oldAligned - newAligned)).writeReg64
-          Reg.x0 oldAddr).advancePC
-      else if !decide (oldAddr.toNat + newAligned ≤ USER_VA_LIMIT) ||
-          !s.mem.canMap (oldAddr + BitVec.ofNat 64 oldAligned) (newAligned - oldAligned) then
-        (s.writeReg64 Reg.x0 (-ENOMEM)).advancePC
-      else if !decide (newAligned ≤ s.physMemAvail + oldAligned) then
-        s.setStatus .OutOfMemory
-      else
-        let mem' := s.mem.remapRw oldAddr oldAligned oldAddr newAligned
-        (((s.setMem mem').setPhysMemAvail
-          (s.physMemAvail + oldAligned - newAligned)).writeReg64
-          Reg.x0 oldAddr).advancePC
     else
-      let mUnmapped := s.mem.unmapNonFrozen oldAddr oldAligned
-      match sanitizeMmapAddr mUnmapped cand newAligned with
-      | none =>
-        (s.writeReg64 Reg.x0 (-ENOMEM)).advancePC
-      | some newBase =>
-        if !decide (newAligned ≤ s.physMemAvail + oldAligned) then
+      let isStackVma := s.os.isStackByte oldAddr
+      if flags == 0#64 then
+        if decide (newAligned ≤ oldAligned) then
+          let shrink := oldAligned - newAligned
+          let shrinkData := s.mem.countDataRw s.os.isStackByte (oldAddr + BitVec.ofNat 64 newAligned) shrink
+          let mem' := s.mem.remapRw oldAddr oldAligned oldAddr newAligned
+          let os' := ((s.os.setPhysMemAvail (s.os.physMemAvail + oldAligned - newAligned)).setVmAccounting
+            (s.os.totalVm - shrink) (s.os.dataVm - shrinkData)).clearStackRange (oldAddr + BitVec.ofNat 64 newAligned) shrink
+          applySyscallResult s (AsmCore.SyscallResult.retVal mem' os' oldAddr)
+        else if !decide (oldAddr.toNat + newAligned ≤ USER_VA_LIMIT) ||
+            !s.mem.canMap (oldAddr + BitVec.ofNat 64 oldAligned) (newAligned - oldAligned) then
+          (s.writeReg64 Reg.x0 (-ENOMEM)).advancePC
+        else if s.os.rlimitAsExceeded (newAligned - oldAligned) ||
+            (!isStackVma && s.os.rlimitDataExceeded (newAligned - oldAligned)) then
+          (s.writeReg64 Reg.x0 (-ENOMEM)).advancePC
+        else if !decide (newAligned ≤ s.os.physMemAvail + oldAligned) then
           s.setStatus .OutOfMemory
         else
-          let mem' := s.mem.remapRw oldAddr oldAligned newBase newAligned
-          (((s.setMem mem').setPhysMemAvail
-            (s.physMemAvail + oldAligned - newAligned)).writeReg64
-            Reg.x0 newBase).advancePC
+          let delta := newAligned - oldAligned
+          let dataDelta := if isStackVma then 0 else delta
+          let mem' := s.mem.remapRw oldAddr oldAligned oldAddr newAligned
+          let os' := ((s.os.setPhysMemAvail (s.os.physMemAvail + oldAligned - newAligned)).setVmAccounting
+            (s.os.totalVm + delta) (s.os.dataVm + dataDelta)).remapStackRange oldAddr oldAligned oldAddr newAligned isStackVma
+          applySyscallResult s (AsmCore.SyscallResult.retVal mem' os' oldAddr)
+      else if decide (oldAligned < newAligned) &&
+          (s.os.rlimitAsExceeded (newAligned - oldAligned) ||
+            (!isStackVma && s.os.rlimitDataExceeded (newAligned - oldAligned))) then
+        (s.writeReg64 Reg.x0 (-ENOMEM)).advancePC
+      else
+        let mUnmapped := s.mem.unmapNonFrozen oldAddr oldAligned
+        let newTotal :=
+          if decide (oldAligned ≤ newAligned) then s.os.totalVm + (newAligned - oldAligned)
+          else s.os.totalVm - (oldAligned - newAligned)
+        let newData :=
+          if decide (oldAligned ≤ newAligned) then
+            s.os.dataVm + (if isStackVma then 0 else newAligned - oldAligned)
+          else
+            s.os.dataVm - s.mem.countDataRw s.os.isStackByte (oldAddr + BitVec.ofNat 64 newAligned) (oldAligned - newAligned)
+        match sanitizeMmapAddr mUnmapped cand newAligned with
+        | none =>
+          (s.writeReg64 Reg.x0 (-ENOMEM)).advancePC
+        | some newBase =>
+          if !decide (newAligned ≤ s.os.physMemAvail + oldAligned) then
+            s.setStatus .OutOfMemory
+          else
+            let mem' := s.mem.remapRw oldAddr oldAligned newBase newAligned
+            let os' := ((s.os.setPhysMemAvail (s.os.physMemAvail + oldAligned - newAligned)).setVmAccounting
+              newTotal newData).remapStackRange oldAddr oldAligned newBase newAligned isStackVma
+            applySyscallResult s (AsmCore.SyscallResult.retVal mem' os' newBase)
 
 /-- Default deterministic executable `mremap` handler (`defaultMmapCandidate`, no refusal). -/
 def execMremapDefault (s : State) : State :=
@@ -586,8 +609,9 @@ private theorem pageAlignUp_pos_and_aligned {len : Nat} (hlen : len ≠ 0) :
 /-- `execMmapWith cand` is a sound deterministic witness of `execMmapRel`. -/
 theorem execMmapWith_rel (cand : BitVec 64) (s : State) :
     execMmapRel s (execMmapWith cand s) := by
-  unfold execMmapRel execMmapWith
-  dsimp only
+  unfold execMmapRel AsmCore.execMmapRel execMmapWith
+  dsimp only [arm64Abi, arm64Args]
+  rw [show (BitVec.ofNat 64 USER_VA_LIMIT).toNat = 2 ^ 48 from rfl]
   cases ((s.readReg64 Reg.x2 != MMAP_PROT_RW && s.readReg64 Reg.x2 != MMAP_PROT_NONE) ||
       (s.readReg64 Reg.x3 != MMAP_FLAGS_PRIVATE_ANON &&
         s.readReg64 Reg.x3 != MMAP_FLAGS_PRIVATE_ANON_STACK &&
@@ -613,16 +637,18 @@ theorem execMmapWith_rel (cand : BitVec 64) (s : State) :
         · simp only [Bool.false_eq_true, ↓reduceIte]
           cases (!s.mem.allPerm (fun p => !p.frozen) (s.readReg64 Reg.x0)
               (pageAlignUp (s.readReg64 Reg.x1).toNat)) <;>
-            simp only [Bool.false_eq_true, ↓reduceIte]
-        · simp only [↓reduceIte]
-    · simp only [↓reduceIte]
-  · simp only [↓reduceIte]
+            (simp only [Bool.false_eq_true, ↓reduceIte]; rfl)
+        · simp only [↓reduceIte]; rfl
+    · simp only [↓reduceIte]; rfl
+  · simp only [↓reduceIte]; rfl
 
 /-- `execMremapWith cand refusal` is a sound deterministic witness of `execMremapRel`. -/
 theorem execMremapWith_rel (cand : BitVec 64) (refusal : Option MremapRefusal) (s : State) :
     execMremapRel s (execMremapWith cand refusal s) := by
-  unfold execMremapRel execMremapWith
-  dsimp only
+  unfold execMremapRel AsmCore.execMremapRel execMremapWith
+  dsimp only [arm64Abi, arm64Args]
+  rw [show (BitVec.ofNat 64 USER_VA_LIMIT).toNat = USER_VA_LIMIT from rfl,
+      show s.os.physMemAvail = s.physMemAvail from rfl]
   cases (s.readReg64 Reg.x3 != 0#64 && s.readReg64 Reg.x3 != MREMAP_MAYMOVE)
   · simp only [Bool.false_eq_true, ↓reduceIte]
     cases hbad : ((untaggedAddr (s.readReg64 Reg.x0)).toNat % PAGE_SIZE != 0 ||
@@ -658,15 +684,24 @@ theorem execMremapWith_rel (cand : BitVec 64) (refusal : Option MremapRefusal) (
                       refine Or.inr ?_
                       cases (s.readReg64 Reg.x3 == 0#64)
                       · simp only [Bool.false_eq_true, ↓reduceIte]
-                        have ⟨hszPos, hszAlign⟩ := pageAlignUp_pos_and_aligned hnewNe
-                        cases hs : sanitizeMmapAddr
-                            (s.mem.unmapNonFrozen (untaggedAddr (s.readReg64 Reg.x0))
-                              (pageAlignUp (s.readReg64 Reg.x1).toNat))
-                            cand (pageAlignUp (s.readReg64 Reg.x2).toNat) with
-                        | none =>
-                          exact Or.inr ⟨sanitizeMmapAddr_none_not_valid _ _ _ hszPos hszAlign hs, rfl⟩
-                        | some newBase =>
-                          exact Or.inl ⟨newBase, sanitizeMmapAddr_some_valid _ _ _ _ hs, rfl⟩
+                        cases (decide (pageAlignUp (s.readReg64 Reg.x1).toNat < pageAlignUp (s.readReg64 Reg.x2).toNat) &&
+                            (s.os.rlimitAsExceeded (pageAlignUp (s.readReg64 Reg.x2).toNat - pageAlignUp (s.readReg64 Reg.x1).toNat) ||
+                              (!s.os.isStackByte (untaggedAddr (s.readReg64 Reg.x0)) &&
+                                s.os.rlimitDataExceeded (pageAlignUp (s.readReg64 Reg.x2).toNat - pageAlignUp (s.readReg64 Reg.x1).toNat))))
+                        · simp only [Bool.false_eq_true, ↓reduceIte]
+                          have ⟨hszPos, hszAlign⟩ := pageAlignUp_pos_and_aligned hnewNe
+                          cases hs : sanitizeMmapAddr
+                              (s.mem.unmapNonFrozen (untaggedAddr (s.readReg64 Reg.x0))
+                                (pageAlignUp (s.readReg64 Reg.x1).toNat))
+                              cand (pageAlignUp (s.readReg64 Reg.x2).toNat) with
+                          | none =>
+                            exact Or.inr ⟨sanitizeMmapAddr_none_not_valid _ _ _ hszPos hszAlign hs, rfl⟩
+                          | some newBase =>
+                            refine Or.inl ⟨newBase, sanitizeMmapAddr_some_valid _ _ _ _ hs, ?_⟩
+                            cases (!decide (pageAlignUp (s.readReg64 Reg.x2).toNat ≤
+                                s.physMemAvail + pageAlignUp (s.readReg64 Reg.x1).toNat)) <;>
+                              (simp only [Bool.false_eq_true, ↓reduceIte]; try rfl)
+                        · simp only [↓reduceIte]; rfl
                       · simp only [↓reduceIte]
                         cases (decide (pageAlignUp (s.readReg64 Reg.x2).toNat ≤
                             pageAlignUp (s.readReg64 Reg.x1).toNat))
@@ -678,16 +713,21 @@ theorem execMremapWith_rel (cand : BitVec 64) (refusal : Option MremapRefusal) (
                                 (pageAlignUp (s.readReg64 Reg.x2).toNat -
                                   pageAlignUp (s.readReg64 Reg.x1).toNat))
                           · simp only [Bool.false_eq_true, ↓reduceIte]
-                            cases (!decide (pageAlignUp (s.readReg64 Reg.x2).toNat ≤
-                                s.physMemAvail + pageAlignUp (s.readReg64 Reg.x1).toNat)) <;>
-                              simp only [Bool.false_eq_true, ↓reduceIte]
-                          · simp only [↓reduceIte]
+                            cases (s.os.rlimitAsExceeded (pageAlignUp (s.readReg64 Reg.x2).toNat - pageAlignUp (s.readReg64 Reg.x1).toNat) ||
+                                (!s.os.isStackByte (untaggedAddr (s.readReg64 Reg.x0)) &&
+                                  s.os.rlimitDataExceeded (pageAlignUp (s.readReg64 Reg.x2).toNat - pageAlignUp (s.readReg64 Reg.x1).toNat)))
+                            · simp only [Bool.false_eq_true, ↓reduceIte]
+                              cases (!decide (pageAlignUp (s.readReg64 Reg.x2).toNat ≤
+                                  s.physMemAvail + pageAlignUp (s.readReg64 Reg.x1).toNat)) <;>
+                                (simp only [Bool.false_eq_true, ↓reduceIte]; try rfl)
+                            · simp only [↓reduceIte]; rfl
+                          · simp only [↓reduceIte]; rfl
                         · simp only [↓reduceIte]
-                    · simp only [↓reduceIte]; exact Or.inl trivial
-                  · simp only [↓reduceIte]
-                · simp only [↓reduceIte]
-              · simp only [↓reduceIte]
-            · simp only [↓reduceIte]
+                    · simp only [↓reduceIte]; exact Or.inl rfl
+                  · simp only [↓reduceIte]; rfl
+                · simp only [↓reduceIte]; rfl
+              · simp only [↓reduceIte]; rfl
+            · simp only [↓reduceIte]; rfl
           · simp only [↓reduceIte]
             cases (!decide ((untaggedAddr (s.readReg64 Reg.x0)).toNat < USER_VA_LIMIT) ||
                 s.mem.canMap (untaggedAddr (s.readReg64 Reg.x0)) PAGE_SIZE)
@@ -696,34 +736,36 @@ theorem execMremapWith_rel (cand : BitVec 64) (refusal : Option MremapRefusal) (
               · simp only [Bool.false_eq_true, ↓reduceIte]
                 cases (decide (pageAlignUp (s.readReg64 Reg.x2).toNat <
                     pageAlignUp (s.readReg64 Reg.x1).toNat)) <;>
-                  simp only [Bool.false_eq_true, ↓reduceIte]
-              · simp only [↓reduceIte]
-            · simp only [↓reduceIte]
-        · simp only [↓reduceIte]; exact Or.inl trivial
-      · simp only [↓reduceIte]
-    · simp only [↓reduceIte]
-  · simp only [↓reduceIte]
+                  (simp only [Bool.false_eq_true, ↓reduceIte]; rfl)
+              · simp only [↓reduceIte]; rfl
+            · simp only [↓reduceIte]; rfl
+        · simp only [↓reduceIte]; exact Or.inl rfl
+      · simp only [↓reduceIte]; rfl
+    · simp only [↓reduceIte]; rfl
+  · simp only [↓reduceIte]; rfl
 
 /-- `execClockGettimeWith ts` is a sound deterministic witness of `execClockGettimeRel`. -/
 theorem execClockGettimeWith_rel (ts : Timespec) (s : State) :
     execClockGettimeRel s (execClockGettimeWith ts s) := by
-  unfold execClockGettimeRel execClockGettimeWith
-  by_cases h1 : (s.readReg32 Reg.x0).toNat > 7
-  · simp only [h1, ↓reduceIte]
+  unfold execClockGettimeRel AsmCore.execClockGettimeRel execClockGettimeWith
+  dsimp only [CpuState.readReg32]
+  by_cases h1 : ((s.readReg64 Reg.x0).truncate 32).toNat > 7
+  · simp only [h1, ↓reduceIte]; rfl
   · simp only [h1, ↓reduceIte]
     cases !s.mem.canWrite (s.readReg64 Reg.x1) 16
     · simp only [Bool.false_eq_true, ↓reduceIte]; exact ⟨ts, rfl⟩
-    · simp only [↓reduceIte]
+    · simp only [↓reduceIte]; rfl
 
 /-- `execGetrandomWith byteFn` is a sound deterministic witness of `execGetrandomRel`. -/
 theorem execGetrandomWith_rel (byteFn : Nat → BitVec 8) (s : State) :
     execGetrandomRel s (execGetrandomWith byteFn s) := by
-  unfold execGetrandomRel execGetrandomWith
-  cases h1 : (((s.readReg32 Reg.x2) &&& ~~~GRND_KNOWN_MASK) != 0#32 ||
-      ((s.readReg32 Reg.x2) &&& (GRND_RANDOM ||| GRND_INSECURE)) == (GRND_RANDOM ||| GRND_INSECURE))
-  · simp only [h1, Bool.false_eq_true, ↓reduceIte]
+  unfold execGetrandomRel AsmCore.execGetrandomRel execGetrandomWith
+  dsimp only [CpuState.readReg32]
+  cases (((s.readReg64 Reg.x2).truncate 32 &&& ~~~GRND_KNOWN_MASK) != 0#32 ||
+      ((s.readReg64 Reg.x2).truncate 32 &&& (GRND_RANDOM ||| GRND_INSECURE)) == (GRND_RANDOM ||| GRND_INSECURE))
+  · simp only [Bool.false_eq_true, ↓reduceIte]
     by_cases h2 : (s.readReg64 Reg.x1).toNat > MAX_RW_COUNT
-    · simp only [h2, ↓reduceIte]
+    · simp only [h2, ↓reduceIte]; rfl
     · simp only [h2, ↓reduceIte]
       cases (s.readReg64 Reg.x1 == 0#64)
       · simp only [Bool.false_eq_true, ↓reduceIte]
@@ -733,86 +775,89 @@ theorem execGetrandomWith_rel (byteFn : Nat → BitVec 8) (s : State) :
             by simp only [List.length_map, List.length_range], rfl⟩
         · simp only [↓reduceIte]
           cases !s.mem.canWrite (s.readReg64 Reg.x0) 1 <;>
-            simp only [Bool.false_eq_true, ↓reduceIte]
+            simp only [Bool.false_eq_true, ↓reduceIte] <;> rfl
       · simp only [↓reduceIte]
+        have hva : arm64Abi.userVaLimit.toNat = USER_VA_LIMIT := rfl
+        rw [hva]
         cases !decide ((s.readReg64 Reg.x0).toNat ≤ USER_VA_LIMIT) <;>
-          simp only [Bool.false_eq_true, ↓reduceIte]
-  · simp only [h1, ↓reduceIte]
+          simp only [Bool.false_eq_true, ↓reduceIte] <;> rfl
+  · simp only [↓reduceIte]; rfl
 
 /-- `execSchedGetaffinityWith s choice` is a sound deterministic witness of
     `execSchedGetaffinityRel`. -/
 theorem execSchedGetaffinityWith_rel (choice : SchedAffinityChoice) (s : State) :
     execSchedGetaffinityRel s (execSchedGetaffinityWith s choice) := by
-  unfold execSchedGetaffinityRel execSchedGetaffinityWith
-  dsimp only
-  cases hlen : ((s.readReg32 Reg.x1 * 8#32) == 0#32 || (s.readReg32 Reg.x1 &&& 7#32) != 0#32)
+  unfold execSchedGetaffinityRel AsmCore.execSchedGetaffinityRel execSchedGetaffinityWith
+  dsimp only [arm64Abi, arm64Args, CpuState.readReg32]
+  rw [show (BitVec.ofNat 64 USER_VA_LIMIT).toNat = USER_VA_LIMIT from rfl]
+  cases hlen : (((s.readReg64 Reg.x1).truncate 32 * 8#32) == 0#32 || ((s.readReg64 Reg.x1).truncate 32 &&& 7#32) != 0#32)
   · simp only [Bool.false_eq_true, ↓reduceIte]
-    have hmulPos : ¬ (s.readReg32 Reg.x1 * 8#32).toNat < 1 := by
+    have hmulPos : ¬ ((s.readReg64 Reg.x1).truncate 32 * 8#32).toNat < 1 := by
       simp only [Bool.or_eq_false_iff, beq_eq_false_iff_ne, bne_eq_false_iff_eq] at hlen
-      have hne : (s.readReg32 Reg.x1 * 8#32).toNat ≠ 0 := fun h0 =>
+      have hne : ((s.readReg64 Reg.x1).truncate 32 * 8#32).toNat ≠ 0 := fun h0 =>
         hlen.1 (BitVec.eq_of_toNat_eq (by simpa using h0))
       omega
     cases choice with
     | refuseEnomem =>
       refine ⟨1, by omega, by omega, ?_⟩
       simp only [hmulPos, ↓reduceIte]
-      exact Or.inl trivial
+      exact Or.inl rfl
     | refuseEperm =>
       refine ⟨1, by omega, by omega, ?_⟩
       simp only [hmulPos, ↓reduceIte]
       refine Or.inr ?_
-      cases (s.readReg32 Reg.x0).slt 0#32
+      cases ((s.readReg64 Reg.x0).truncate 32).slt 0#32
       · simp only [Bool.false_eq_true, ↓reduceIte]
-        cases (s.readReg32 Reg.x0 != 0#32 && s.readReg32 Reg.x0 != 1#32)
-        · simp only [Bool.false_eq_true, ↓reduceIte]; exact Or.inl trivial
-        · simp only [↓reduceIte]
-      · simp only [↓reduceIte]
+        cases ((s.readReg64 Reg.x0).truncate 32 != 0#32 && (s.readReg64 Reg.x0).truncate 32 != 1#32)
+        · simp only [Bool.false_eq_true, ↓reduceIte]; exact Or.inl rfl
+        · simp only [↓reduceIte]; rfl
+      · simp only [↓reduceIte]; rfl
     | singleCpu0 =>
       refine ⟨1, by omega, by omega, ?_⟩
       simp only [hmulPos, ↓reduceIte]
       refine Or.inr ?_
-      cases (s.readReg32 Reg.x0).slt 0#32
+      cases ((s.readReg64 Reg.x0).truncate 32).slt 0#32
       · simp only [Bool.false_eq_true, ↓reduceIte]
-        cases (s.readReg32 Reg.x0 != 0#32 && s.readReg32 Reg.x0 != 1#32)
+        cases ((s.readReg64 Reg.x0).truncate 32 != 0#32 && (s.readReg64 Reg.x0).truncate 32 != 1#32)
         · simp only [Bool.false_eq_true, ↓reduceIte]
           refine Or.inr ?_
           have hcpusz : ((1 + 63) / 64) * 8 = 8 := rfl
           simp only [hcpusz]
-          cases (!decide ((s.readReg64 Reg.x2).toNat + min (s.readReg32 Reg.x1).toNat 8 ≤ USER_VA_LIMIT) ||
-              !s.mem.canWrite (s.readReg64 Reg.x2) (min (s.readReg32 Reg.x1).toNat 8))
+          cases (!decide ((s.readReg64 Reg.x2).toNat + min ((s.readReg64 Reg.x1).truncate 32).toNat 8 ≤ USER_VA_LIMIT) ||
+              !s.mem.canWrite (s.readReg64 Reg.x2) (min ((s.readReg64 Reg.x1).truncate 32).toNat 8))
           · simp only [Bool.false_eq_true, ↓reduceIte]; exact ⟨[1#64], rfl⟩
           · simp only [↓reduceIte]
-            cases (!decide ((s.readReg64 Reg.x2).toNat + min (s.readReg32 Reg.x1).toNat 8 ≤ USER_VA_LIMIT) ||
+            cases (!decide ((s.readReg64 Reg.x2).toNat + min ((s.readReg64 Reg.x1).truncate 32).toNat 8 ≤ USER_VA_LIMIT) ||
                 !s.mem.canWrite (s.readReg64 Reg.x2) 1) <;>
-              simp only [Bool.false_eq_true, ↓reduceIte]
-        · simp only [↓reduceIte]
-      · simp only [↓reduceIte]
+              (simp only [Bool.false_eq_true, ↓reduceIte]; rfl)
+        · simp only [↓reduceIte]; rfl
+      · simp only [↓reduceIte]; rfl
     | hostMask rawNr words =>
       let nr := max 1 (min 8192 rawNr)
       refine ⟨nr, by dsimp [nr]; omega, by dsimp [nr]; omega, ?_⟩
       dsimp only [nr]
-      by_cases hlt : (s.readReg32 Reg.x1 * 8#32).toNat < max 1 (min 8192 rawNr)
-      · simp only [hlt, ↓reduceIte]
+      by_cases hlt : ((s.readReg64 Reg.x1).truncate 32 * 8#32).toNat < max 1 (min 8192 rawNr)
+      · simp only [hlt, ↓reduceIte]; rfl
       · simp only [hlt, ↓reduceIte]
         refine Or.inr ?_
-        cases (s.readReg32 Reg.x0).slt 0#32
+        cases ((s.readReg64 Reg.x0).truncate 32).slt 0#32
         · simp only [Bool.false_eq_true, ↓reduceIte]
-          cases (s.readReg32 Reg.x0 != 0#32 && s.readReg32 Reg.x0 != 1#32)
+          cases ((s.readReg64 Reg.x0).truncate 32 != 0#32 && (s.readReg64 Reg.x0).truncate 32 != 1#32)
           · simp only [Bool.false_eq_true, ↓reduceIte]
             refine Or.inr ?_
             cases (!decide ((s.readReg64 Reg.x2).toNat +
-                  min (s.readReg32 Reg.x1).toNat ((max 1 (min 8192 rawNr) + 63) / 64 * 8) ≤ USER_VA_LIMIT) ||
+                  min ((s.readReg64 Reg.x1).truncate 32).toNat ((max 1 (min 8192 rawNr) + 63) / 64 * 8) ≤ USER_VA_LIMIT) ||
                 !s.mem.canWrite (s.readReg64 Reg.x2)
-                  (min (s.readReg32 Reg.x1).toNat ((max 1 (min 8192 rawNr) + 63) / 64 * 8)))
+                  (min ((s.readReg64 Reg.x1).truncate 32).toNat ((max 1 (min 8192 rawNr) + 63) / 64 * 8)))
             · simp only [Bool.false_eq_true, ↓reduceIte]; exact ⟨words, rfl⟩
             · simp only [↓reduceIte]
               cases (!decide ((s.readReg64 Reg.x2).toNat +
-                    min (s.readReg32 Reg.x1).toNat ((max 1 (min 8192 rawNr) + 63) / 64 * 8) ≤ USER_VA_LIMIT) ||
+                    min ((s.readReg64 Reg.x1).truncate 32).toNat ((max 1 (min 8192 rawNr) + 63) / 64 * 8) ≤ USER_VA_LIMIT) ||
                   !s.mem.canWrite (s.readReg64 Reg.x2) 1) <;>
-                simp only [Bool.false_eq_true, ↓reduceIte]
-          · simp only [↓reduceIte]
-        · simp only [↓reduceIte]
-  · simp only [↓reduceIte]
+                (simp only [Bool.false_eq_true, ↓reduceIte]; rfl)
+          · simp only [↓reduceIte]; rfl
+        · simp only [↓reduceIte]; rfl
+  · simp only [↓reduceIte]; rfl
 
 /-- `execSchedGetaffinityDefault` is a sound deterministic witness of `execSchedGetaffinityRel`. -/
 theorem execSchedGetaffinityDefault_rel (s : State) :

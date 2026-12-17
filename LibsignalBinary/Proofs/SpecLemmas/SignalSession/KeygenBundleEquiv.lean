@@ -129,8 +129,8 @@ private theorem toString_one : toString (1 : Nat) = "1" := by
   simp [h1, hd1]
 
 private theorem splitSlash_go_cons_ne {c : Char} (cur cs : List Char) (hc : c ≠ '/') :
-    Arm64.splitSlash.go cur (c :: cs) = Arm64.splitSlash.go (c :: cur) cs := by
-  conv_lhs => unfold Arm64.splitSlash.go
+    AsmCore.splitSlash.go cur (c :: cs) = AsmCore.splitSlash.go (c :: cur) cs := by
+  conv_lhs => unfold AsmCore.splitSlash.go
   split
   · contradiction
   · rename_i cs' heq
@@ -142,12 +142,12 @@ private theorem splitSlash_go_cons_ne {c : Char} (cur cs : List Char) (hc : c �
     rfl
 
 private theorem splitSlash_go_slash (cur cs : List Char) :
-    Arm64.splitSlash.go cur ('/' :: cs) = String.ofList cur.reverse :: Arm64.splitSlash.go [] cs := by
-  conv_lhs => unfold Arm64.splitSlash.go
+    AsmCore.splitSlash.go cur ('/' :: cs) = String.ofList cur.reverse :: AsmCore.splitSlash.go [] cs := by
+  conv_lhs => unfold AsmCore.splitSlash.go
   rfl
 
 private theorem splitSlash_go_prefix (cur pref rest : List Char) (h : ∀ c ∈ pref, c ≠ '/') :
-    Arm64.splitSlash.go cur (pref ++ rest) = Arm64.splitSlash.go (pref.reverse ++ cur) rest := by
+    AsmCore.splitSlash.go cur (pref ++ rest) = AsmCore.splitSlash.go (pref.reverse ++ cur) rest := by
   induction pref generalizing cur with
   | nil => rfl
   | cons c tl ih =>
@@ -156,9 +156,9 @@ private theorem splitSlash_go_prefix (cur pref rest : List Char) (h : ∀ c ∈ 
     simp [List.reverse_cons, List.append_assoc]
 
 private theorem splitSlash_go_no_slash (cur cs : List Char) (h : ∀ c ∈ cs, c ≠ '/') :
-    Arm64.splitSlash.go cur cs = [String.ofList (cur.reverse ++ cs)] := by
+    AsmCore.splitSlash.go cur cs = [String.ofList (cur.reverse ++ cs)] := by
   induction cs generalizing cur with
-  | nil => simp [Arm64.splitSlash.go]
+  | nil => simp [AsmCore.splitSlash.go]
   | cons c tl ih =>
     rw [splitSlash_go_cons_ne cur tl (h c List.mem_cons_self),
       ih (c :: cur) (fun x hx => h x (List.mem_cons_of_mem c hx))]
@@ -197,7 +197,8 @@ private theorem normalizePath_public_sub_nat (sub : String)
     have hsl : "/".toList = ['/'] := by decide
     rw [hpub, hsl]
     simp only [List.append_assoc, List.cons_append, List.nil_append]
-    rw [splitSlash_go_prefix [] "public".toList _ (by decide), splitSlash_go_slash,
+    rw [splitSlash_go_prefix [] "public".toList _ (fun _ hc h => absurd (h ▸ hc) (by decide)),
+      splitSlash_go_slash,
       splitSlash_go_prefix [] sub.toList _ hsub_slash, splitSlash_go_slash,
       splitSlash_go_no_slash [] (toString a).toList hslash]
     simp only [List.append_nil, List.reverse_nil, List.nil_append, List.reverse_reverse,
@@ -212,13 +213,15 @@ private theorem normalizePath_public_sub_nat (sub : String)
 private theorem normalizePath_opk_lt102 {a : Nat} (_ha : a < 102) :
     Arm64.normalizePath ("public/one-time-pre-keys/" ++ toString a) =
       ["public", "one-time-pre-keys", toString a] := by
-  have h := normalizePath_public_sub_nat "one-time-pre-keys" (by decide) (by decide) a
+  have h := normalizePath_public_sub_nat "one-time-pre-keys"
+    (fun _ hc h => absurd (h ▸ hc) (by decide)) (by decide) a
   exact h
 
 private theorem normalizePath_kot_lt102 {a : Nat} (_ha : a < 102) :
     Arm64.normalizePath ("public/one-time-kyber-pre-keys/" ++ toString a) =
       ["public", "one-time-kyber-pre-keys", toString a] := by
-  have h := normalizePath_public_sub_nat "one-time-kyber-pre-keys" (by decide) (by decide) a
+  have h := normalizePath_public_sub_nat "one-time-kyber-pre-keys"
+    (fun _ hc h => absurd (h ▸ hc) (by decide)) (by decide) a
   exact h
 
 private theorem list_range_split {n : Nat} (j : Fin n) :

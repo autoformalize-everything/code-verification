@@ -38,8 +38,8 @@ open DY.Libsignal.PQXDH.Refinement (bundleBlob bundleU32 bundleSplitId bundleSpl
 export DY.Libsignal.PQXDH.Refinement (bundleBlob bundleU32 bundleSplitId bundleSplitSigned
   parseEcKey parseKyberKey parseBundleFiles)
 open DY.Libsignal.TripleRatchet.Refinement (wireWhisperTag)
-open CryptoVerification.SignalSession (Inputs Outcome CliRun Cmd PublicBundle filesOf stdioPaths partyDirs
-  bundleDir coinsFile oneTimePreKeyFile)
+open CryptoVerification.SignalSession
+  (Inputs Outcome CliRun Cmd filesOf stdioPaths partyDirs bundleDir coinsFile oneTimePreKeyFile)
 
 /-- Parameters of a single `signal-session` CLI invocation. -/
 structure CliCall where

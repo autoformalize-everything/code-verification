@@ -570,7 +570,7 @@ theorem AgreeInv.bind {σ Coins α β : Type} {good : List Coins → Prop} {Inv 
       have hxInv : Inv x.1.2 x.2 := hm_inv.pres_inv s gLog hinv x hx
       by_cases hxg : good x.2
       · exact (Set.indicator_of_mem (show x ∈ G from ⟨hxInv, hxg⟩) (F k)).symm
-      · rw [Set.indicator_of_notMem fun h => hxg h.2]
+      · rw [Set.indicator_of_notMem (show x ∉ G from fun h => hxg h.2)]
         exact prEvent_eq_zero_of_forall_mem_support _ _ fun z hz ⟨_, hg⟩ =>
           (hk_b x.1.1).pres_bad x.1.2 x.2 hxg z hz hg
     have hF_ae₁ := hF_ae (.inl hm.pres₁) (hm.pres₁.pres_inv s gLog hinv) (fun a => (hk a).pres₁) m₁ hm.pres₁

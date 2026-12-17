@@ -12,7 +12,6 @@ module
 public import LibsignalBinary.Specifications.SignalSession.CliBinaryPq
 public import BugInjection.Mutants.Synthetic.Bug05.Witness
 public import BugInjection.Proofs.Spec.Common.KeygenImplHalf
-public import BugInjection.Proofs.Spec.CliExec.ElfFullSpecPlacedCore
 public import BugInjection.Proofs.Spec.CliExec.ElfFullSpecDirect
 public import GeneratedLean.BugInjectionMutant
 public import GeneratedLean.BugInjectionMutantImage
@@ -41,8 +40,7 @@ open Symbolic.BugInjection.Synthetic.Witnesses.VerifyMacSkipCli (keygenSetup)
 open Symbolic.BugInjection.Proofs.Common.KeygenImplHalf (
   bundleFromPublicList impl_half_keygen_of_3_calls runEventOfFastKg
 )
-open Symbolic.BugInjection.Proofs.CliExec.ElfFullSpecPlacedCore (ElfFullSpecPlaced)
-open Symbolic.BugInjection.Proofs.CliExec.ElfFullSpecDirect (ElfFullValidElf)
+open Symbolic.BugInjection.Proofs.CliExec.ElfFullSpecDirect (ElfFullSpecPlaced ElfFullValidElf)
 open Symbolic.BugInjection.Disproofs.Impl.VerifyMacSkip.Files (
   vmsFastKgInpA vmsKgFilesA vmsFastKgInpB vmsKgFilesB
   vmsFastInp0 vmsFiles0 vmsFastInp1 vmsFiles1 vmsFastOut1 vmsFastInp2 vmsFiles2 vmsFastOut2

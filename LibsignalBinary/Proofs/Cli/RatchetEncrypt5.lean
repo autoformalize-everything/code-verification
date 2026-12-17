@@ -80,6 +80,7 @@ open LibsignalBinary.Proofs.Runtime.Defs (
   TimespecVal TimespecMemOwn DurationResultOwn systemTimeAddPure
   durationSinceOkSpec_frameX16 durationSinceOkSpec_frameX30
   systemTimeAddSpec_frameX16 systemTimeAddSpec_frameX30
+  openatCap
 )
 open LibsignalBinary.Proofs.Runtime.Spec (RuntimeLoadedCtx)
 open LibsignalBinary.Proofs.Protocol.Placement (maxLogLevelFilterSym)
@@ -590,13 +591,13 @@ theorem otrSessionAfter_props {onExit : ProcessOutcome → Prop} {pl : LinkPlace
       CliAddressOwn m.Block remotePtr dqR rName rDev ∗ CliAddressOwn m.Block localPtr dqL lName lDev ∗
       DirOwn m.Block idPtr 1#64 0 .full c1 ∗ DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full c2 ∗
       DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full c3 ∗ CoinsState pl dqTape np' tp' ∗ CliHwStorageInv pl ∗
-      fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa2 sa2 ∗ Frame ⊢ Out
+      openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa2 sa2 ∗ Frame ⊢ Out
   | .ok (cmOut, c1, c2, c3) => ∀ (pa2 sa2 : Nat) (np' : BitVec 64) (tp' : List (BitVec 8)), paOrig ≤ pa2 → saOrig ≤ sa2 →
       PollReadyCiphertextResultOwn m.Block sretPtr (some cmOut) ∗ ptsTo ptPtr dqPt ptext ∗
       CliAddressOwn m.Block remotePtr dqR rName rDev ∗ CliAddressOwn m.Block localPtr dqL lName lDev ∗
       DirOwn m.Block idPtr 1#64 0 .full c1 ∗ DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full c2 ∗
       DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full c3 ∗ CoinsState pl dqTape np' tp' ∗ CliHwStorageInv pl ∗
-      fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa2 sa2 ∗ Frame ⊢ Out
+      openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa2 sa2 ∗ Frame ⊢ Out
 
 @[expose] def ratchetEncFromUnack
     (F : ShaCompress) (K : MlKem) (pops : CliProtocolModelOps) (sops : CliStoresSpqrOps)
@@ -630,7 +631,7 @@ abbrev StoresDirSep {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (m : MallocngIface onExit pl) (idPtr sessPtr : BitVec 64) (chIdOwn chIdPeers chSess : DirChanges) : SepProp :=
   DirOwn m.Block idPtr 1#64 0 .full chIdOwn ∗
   DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full chIdPeers ∗
-  DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗ fdCredit 1
+  DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗ openatCap
 
 private def TrustFinishPost {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} (m : MallocngIface onExit pl)
     (paOrig saOrig : Nat) (sretPtr remotePtr sessPtr idPtr : BitVec 64) (dqR dqFs : Dfrac) (entries : FsPath → Option FsEntry)
@@ -1416,7 +1417,7 @@ private theorem otr_panic_or_ok_split {otr : OutgoingTripleRatchet (List (BitVec
 private theorem rejoin_finish_hwand {sretPtr ptPtr remotePtr localPtr sessPtr idPtr np' : BitVec 64}
     {dqPt dqR dqL dqFs dqTape : Dfrac} {entries : FsPath → Option FsEntry} {ptext rName lName tp' : List (BitVec 8)}
     {rDev lDev : BitVec 8} {c1 c2 c3 : DirChanges} {pa2 sa2 : Nat} {res : Option CiphertextMessageVal}
-    (hq : PollReadyCiphertextResultOwn m.Block sretPtr res ∗ ptsTo ptPtr dqPt ptext ∗ CliAddressOwn m.Block remotePtr dqR rName rDev ∗ CliAddressOwn m.Block localPtr dqL lName lDev ∗ DirOwn m.Block idPtr 1#64 0 .full c1 ∗ DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full c2 ∗ DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full c3 ∗ CoinsState pl dqTape np' tp' ∗ CliHwStorageInv pl ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa2 sa2 ∗ Frame ⊢ Out) :
+    (hq : PollReadyCiphertextResultOwn m.Block sretPtr res ∗ ptsTo ptPtr dqPt ptext ∗ CliAddressOwn m.Block remotePtr dqR rName rDev ∗ CliAddressOwn m.Block localPtr dqL lName lDev ∗ DirOwn m.Block idPtr 1#64 0 .full c1 ∗ DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full c2 ∗ DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full c3 ∗ CoinsState pl dqTape np' tp' ∗ CliHwStorageInv pl ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa2 sa2 ∗ Frame ⊢ Out) :
     PollReadyCiphertextResultOwn m.Block sretPtr res ∗ CliAddressRef m.Block remotePtr dqR rName rDev ∗ StoresDirSep m idPtr sessPtr c1 c2 c3 ∗ fsEntries dqFs entries ∗ m.Heap pa2 sa2 ∗ ((CliAddressRef m.Block remotePtr dqR rName rDev -∗ CliAddressOwn m.Block remotePtr dqR rName rDev) ∗ ptsTo ptPtr dqPt ptext ∗ CliAddressOwn m.Block localPtr dqL lName lDev ∗ CoinsState pl dqTape np' tp' ∗ CliHwStorageInv pl ∗ Frame) ⊢ Out := by
   refine Entails.trans (by sep_perm : _ ⊢ ((CliAddressRef m.Block remotePtr dqR rName rDev -∗ CliAddressOwn m.Block remotePtr dqR rName rDev) ∗ CliAddressRef m.Block remotePtr dqR rName rDev) ∗ (PollReadyCiphertextResultOwn m.Block sretPtr res ∗ ptsTo ptPtr dqPt ptext ∗ CliAddressOwn m.Block localPtr dqL lName lDev ∗ StoresDirSep m idPtr sessPtr c1 c2 c3 ∗ CoinsState pl dqTape np' tp' ∗ CliHwStorageInv pl ∗ fsEntries dqFs entries ∗ m.Heap pa2 sa2 ∗ Frame)) ?_
   exact Entails.trans (sepConj_mono_left _ (sepImp_mp _ _)) (Entails.trans (by dsimp only [StoresDirSep]; sep_perm) hq)

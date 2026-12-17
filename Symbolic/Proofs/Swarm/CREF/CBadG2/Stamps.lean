@@ -11,30 +11,18 @@ module
 
 public import Symbolic.Proofs.Swarm.CREF.CBadG2.Frame -- proof-setup: allow-public-import
 import DY.Trace.Basic
-import DY.Trace.Monad
-import DY.Trace.Manipulation
 import DY.Actions.Network
-import DY.Actions.PersistentLocalState
-import DY.Actions.PersistentGlobalState
 import DY.Actions.ProtocolEvent
-import DY.Actions.Random
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Symbolic.Proofs.SpecLemmas.Refinement.Composed.ModelTraces
 import Symbolic.Proofs.Swarm.CREF.CBadG2.StampsReach
 import Symbolic.Proofs.Swarm.CREF.ModelBridge
 public import Symbolic.Proofs.Swarm.CREF.ModelMono -- proof-setup: allow-public-import
 import Symbolic.Proofs.Swarm.CREF.Prelude
+import DyLeanLemmas.DY.Actions.Network
+import DyLeanLemmas.DY.Actions.ProtocolEvent
 import Symbolic.Proofs.Swarm.CREF.TR.PQGamma
 import Symbolic.Proofs.Swarm.CREF.TR.PQModelRunNil
-import VCVio.Prelude.Core
 import DyLeanLemmas.DY.Trace.Basic
-import DyLeanLemmas.DY.Trace.Monad
-import DyLeanLemmas.DY.Trace.Manipulation
-import DyLeanLemmas.DY.Actions.Network
-import DyLeanLemmas.DY.Actions.PersistentLocalState
-import DyLeanLemmas.DY.Actions.PersistentGlobalState
-import DyLeanLemmas.DY.Actions.ProtocolEvent
-import DyLeanLemmas.DY.Actions.Random
 import Symbolic.Proofs.Swarm.CREF.TR.FreshSigmaHead
 
 /-!
@@ -55,26 +43,18 @@ namespace Symbolic.Swarm.CREF
 cref_open
 open CryptoProofLib.Refinement (ExternInterpretation)
 open DY.Libsignal.HwEvents (MachineEvent)
-open DY.Libsignal.TripleRatchet (TRState TREvent TRSignalMsg trMsgKeys)
-open DY.Libsignal.TripleRatchet (computeMac consumeMessageKey recvChainFor skippedSeeds RecvChain)
+open DY.Libsignal.TripleRatchet (TRState TREvent TRSignalMsg trMsgKeys
+  computeMac consumeMessageKey recvChainFor skippedSeeds RecvChain)
 open Symbolic.Swarm.CREF.TR.FreshSigma (StampsLt StateStampsLt VisStampsLt TraceEntriesLt
-  PQEventStampsLt PQEvEntry TREntry TRSignalMsgStampsLt ChainStampsLt visStampsLt_of_terms
-  stampsLt_rand_of_lt stampsLt_parseTrSignalMsg stampsLt_trMsgKeys stampsLt_computeMac
-  stampsLt_symDec stampsLt_kdfCk stampsLt_chainKeyAt stampsLt_recvChainFor
-  stampsLt_consumeMessageKey setupTrace_le_runTrace traceEntriesLt_knows traceEntriesLt_at?_tr
-  traceEntriesLt_at?_pqev traceEntriesLt_of_reachable)
+  TREntry TRSignalMsgStampsLt ChainStampsLt stampsLt_rand_of_lt stampsLt_parseTrSignalMsg
+  stampsLt_trMsgKeys stampsLt_computeMac stampsLt_symDec stampsLt_kdfCk stampsLt_chainKeyAt
+  stampsLt_recvChainFor stampsLt_consumeMessageKey traceEntriesLt_knows traceEntriesLt_at?_tr
+  traceEntriesLt_of_reachable)
 
 /-! ## Visible-trace and setup stamp bounds -/
 
-private theorem cbadG2_visOf_visStampsLt {i : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost}
-    {ts : Nat} (m : Move) (tr : ExecTrace) (hs : OpkNetOK tr) {T : ExecTrace} (hle : m.next tr ≤ T)
-    (hlen : T.length ≤ ts) (htr : TraceEntriesLt i S g ts T)
-    {v : VisEntry} (hv : v ∈ m.vis tr) :
-    VisStampsLt i S g ts v :=
-  _root_.Symbolic.Swarm.CREF.TR.FreshSigma.visOf_visStampsLt m tr hs hle hlen htr hv
-
-private theorem cbadG2_runMoves_visStampsLt {i : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost}
-    {ts : Nat} :
+private theorem cbadG2_runMoves_visStampsLt {i : ExternInterpretation} {S : OpaqueSymbolSemantics}
+    {g : Ghost} {ts : Nat} :
     ∀ (L : List Move) (tr : ExecTrace), OpkNetOK tr → (runMoves L tr).1.length ≤ ts →
       TraceEntriesLt i S g ts (runMoves L tr).1 →
       ∀ v ∈ (runMoves L tr).2, VisStampsLt i S g ts v
@@ -82,38 +62,35 @@ private theorem cbadG2_runMoves_visStampsLt {i : ExternInterpretation} {S : Opaq
   | m :: ms, tr, hs, hlen, htr, v, hv => by
     simp only [runMoves] at hv hlen htr
     rcases List.mem_append.mp hv with hm | hms
-    · exact cbadG2_visOf_visStampsLt m tr hs (runMoves_le ms (m.next tr)) hlen htr hm
+    · exact TR.FreshSigma.visOf_visStampsLt m tr hs (runMoves_le ms (m.next tr)) hlen htr hm
     · exact cbadG2_runMoves_visStampsLt ms (m.next tr) (hs.next m) hlen htr v hms
 
-theorem cbadG2_runVis_visStampsLt {i : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost} {ts : Nat}
-    {r₀ : ProtocolSetup} {ms : List Move} (hrun : ModelRun r₀ ms) (hts : (runTraceMoves r₀ ms).length ≤ ts)
+theorem cbadG2_runVis_visStampsLt {i : ExternInterpretation} {S : OpaqueSymbolSemantics}
+    {g : Ghost} {ts : Nat} {r₀ : ProtocolSetup} {ms : List Move}
+    (hrun : ModelRun r₀ ms) (hts : (runTraceMoves r₀ ms).length ≤ ts)
     {v : VisEntry} (hv : v ∈ runVis r₀ ms) :
     VisStampsLt i S g ts v :=
   cbadG2_runMoves_visStampsLt (r₀.setupMove :: ms) DY.Trace.nil opkNetOK_nil hts
     (traceEntriesLt_of_reachable i S g ts hrun.2.2.1.1 hts) v hv
 
-theorem cbadG2_fst_lt_of_mem_setupRandomsAt {r : ProtocolSetup} (hNe : r.alice ≠ r.bob) {p : Nat × Nat}
-    (hp : p ∈ setupRandomsAt r) : p.1 < (setupTrace r).length := by
+theorem cbadG2_fst_lt_of_mem_setupRandomsAt {r : ProtocolSetup} (hNe : r.alice ≠ r.bob)
+    {p : Nat × Nat} (hp : p ∈ setupRandomsAt r) : p.1 < (setupTrace r).length := by
   have hlen : (setupTrace r).length = if r.withOpk then 26 else 22 := by
     rw [TR.setupTrace_eq r hNe]
     cases r.withOpk <;>
-      simp only [↓reduceIte, Bool.false_eq_true, TR.setupTr5, TR.setupTr4, TR.setupTr3, TR.setupTr2,
-        TR.setupTr1, DY.Trace.append_eq_1, DY.Trace.length_eq_2,
-        DY.Trace.length_eq_1]
+      simp only [↓reduceIte, Bool.false_eq_true, TR.setupTr5, TR.setupTr4, TR.setupTr3,
+        TR.setupTr2, TR.setupTr1, DY.Trace.append_eq_1, DY.Trace.length_eq_2, DY.Trace.length_eq_1]
   rw [TR.setupRandomsAt_eq r hNe] at hp; rw [hlen]
-  rcases p with ⟨p1, p2⟩
-  cases hOpk : r.withOpk <;> simp_all <;> omega
+  rcases p with ⟨p1, p2⟩; cases hOpk : r.withOpk <;> simp_all <;> omega
 
-private theorem cbadG2_setupTrace_length_pos (r : ProtocolSetup) : 0 < (setupTrace r).length :=
-  _root_.Symbolic.Swarm.CREF.TR.FreshSigma.setupTrace_length_pos r
-
-theorem cbadG2_stampsLt_setupPublic {i : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost}
-    {r₀ : ProtocolSetup} {ms : List Move} {ts : Nat} (hts : (runTraceMoves r₀ ms).length ≤ ts)
+theorem cbadG2_stampsLt_setupPublic {i : ExternInterpretation} {S : OpaqueSymbolSemantics}
+    {g : Ghost} {r₀ : ProtocolSetup} {ms : List Move} {ts : Nat}
+    (hts : (runTraceMoves r₀ ms).length ≤ ts)
     (htr : TraceEntriesLt i S g ts (runTraceMoves r₀ ms)) (k : Nat) :
     StampsLt i S g ts (setupPublic r₀ k) := by
   have hsetup_le : (setupTrace r₀).length ≤ ts :=
     Nat.le_trans (DY.Trace.length_le _ _ (Refinement.setupTrace_le_runTrace r₀ ms)) hts
-  have hpos := cbadG2_setupTrace_length_pos r₀
+  have hpos := TR.FreshSigma.setupTrace_length_pos r₀
   unfold setupPublic
   rcases hget : (setupSent r₀)[k]? with _ | t
   · exact stampsLt_rand_of_lt i S g 0 (by omega)
@@ -123,18 +100,18 @@ theorem cbadG2_stampsLt_setupPublic {i : ExternInterpretation} {S : OpaqueSymbol
 
 section Closure
 
-variable {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost}
-  {ms : List Move} {n : Nat}
+variable {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
+  {g : Ghost} {ms : List Move} {n : Nat}
 
-theorem cbadG2_stampsLt_skippedSeeds {c : RecvChain} {ctr : UInt32} (hc : ChainStampsLt interpretation S g n c) :
-    ∀ u ∈ skippedSeeds c ctr, StampsLt interpretation S g n u := by
-  intro u hu
-  unfold skippedSeeds at hu
+theorem cbadG2_stampsLt_skippedSeeds {c : RecvChain} {ctr : UInt32}
+    (hc : ChainStampsLt interpretation S g n c) :
+    ∀ u ∈ skippedSeeds c ctr, StampsLt interpretation S g n u := fun u hu => by
   obtain ⟨j, -, rfl⟩ := List.mem_map.mp hu
   exact (stampsLt_kdfCk (stampsLt_chainKeyAt j hc.2)).2
 
 theorem cbadG2_stampsLt_saltTerms {peerIk myIk : DY.Bytes} {msg : TRSignalMsg}
-    {seed salt : DY.Bytes} (hpeer : StampsLt interpretation S g n peerIk) (hmy : StampsLt interpretation S g n myIk)
+    {seed salt : DY.Bytes} (hpeer : StampsLt interpretation S g n peerIk)
+    (hmy : StampsLt interpretation S g n myIk)
     (hmsg : TRSignalMsgStampsLt interpretation S g n msg)
     (hseed : StampsLt interpretation S g n seed) (hsalt : StampsLt interpretation S g n salt) :
     ∀ u ∈ [(trMsgKeys salt seed).cipherKey, (trMsgKeys salt seed).macKey, (trMsgKeys salt seed).iv,
@@ -152,21 +129,18 @@ theorem cbadG2_stampsLt_saltTerms {peerIk myIk : DY.Bytes} {msg : TRSignalMsg}
   · cases hdec : DY.SymEnc.symDec (trMsgKeys salt seed).cipherKey (trMsgKeys salt seed).iv msg.ciphertext with
     | none => rw [hdec] at hu; cases hu
     | some m =>
-      rw [hdec] at hu
-      obtain rfl := Option.some.inj (Option.mem_toList.mp hu)
+      rw [hdec] at hu; obtain rfl := Option.some.inj (Option.mem_toList.mp hu)
       exact stampsLt_symDec hdec hmsg.2.2.2.1
 
 theorem cbadG2_stampsLt_getMessageSentAt_of_entries {tr : ExecTrace}
     (htr : TraceEntriesLt interpretation S g n tr) {k : Nat} {u : DY.Bytes}
     (hu : tr.getMessageSentAt k = some u) : StampsLt interpretation S g n u := by
   simp only [DY.Trace.getMessageSentAt_eq_1] at hu
-  cases h' : (tr.at? k : Option Network.ExecEntryT) with
-  | none => simp [h'] at hu
-  | some e =>
-    have hlt := TR.FreshSigma.traceEntriesLt_at?_net htr h'
-    cases e; simp [h'] at hu; subst hu; exact hlt
+  rcases h' : (tr.at? k : Option Network.ExecEntryT) with _ | ⟨e⟩ <;> simp [h'] at hu
+  subst hu; exact TR.FreshSigma.traceEntriesLt_at?_net htr h'
 
-theorem cbadG2_stampsLt_skippedLogged_of_entries {tr : ExecTrace} (htr : TraceEntriesLt interpretation S g n tr) :
+theorem cbadG2_stampsLt_skippedLogged_of_entries {tr : ExecTrace}
+    (htr : TraceEntriesLt interpretation S g n tr) :
     ∀ i s pk ctr seed rIdx src, i < tr.length →
       tr.getEventAt TREvent i = some (.SkippedKeyStored s pk ctr seed rIdx src) →
       StampsLt interpretation S g n seed ∧ StampsLt interpretation S g n pk := by
@@ -174,22 +148,16 @@ theorem cbadG2_stampsLt_skippedLogged_of_entries {tr : ExecTrace} (htr : TraceEn
   simp only [DY.Trace.getEventAt_eq_1] at hget
   rcases he : (tr.at? i : Option TREntry) with _ | ⟨⟨ev⟩⟩ <;> rw [he] at hget
   · cases hget
-  · injection hget with hEq; subst hEq
-    exact traceEntriesLt_at?_tr htr he
+  · injection hget with hEq; subst hEq; exact traceEntriesLt_at?_tr htr he
 
 theorem cbadG2_getMessageSentAt_le {tr tr' : ExecTrace} (hle : tr ≤ tr') {k : Nat} {u : DY.Bytes}
     (hu : tr.getMessageSentAt k = some u) : tr'.getMessageSentAt k = some u := by
   simp only [DY.Trace.getMessageSentAt_eq_1] at hu ⊢
-  cases h' : (tr.at? k : Option Network.ExecEntryT) with
-  | none => simp [h'] at hu
-  | some e =>
-    rw [h'] at hu
-    have h2 : (tr'.at? k : Option Network.ExecEntryT) = some e := by
-      have h1 := DY.Trace.at?_le (EntryT := Network.ExecEntryT) tr tr' k hle
-      rw [h'] at h1
-      exact h1
-    rw [h2]
-    exact hu
+  rcases h' : (tr.at? k : Option Network.ExecEntryT) with _ | e
+  · simp [h'] at hu
+  · rw [h'] at hu
+    have h1 := DY.Trace.at?_le (EntryT := Network.ExecEntryT) tr tr' k hle
+    rw [h'] at h1; rw [h1]; exact hu
 
 theorem cbadG2_honestKeysFrom_sent : ∀ (ms : List Move) (tr : ExecTrace) (u : DY.Bytes),
     u ∈ honestKeysFrom tr ms → ∃ k, (runMoves ms tr).1.getMessageSentAt k = some u
@@ -198,14 +166,12 @@ theorem cbadG2_honestKeysFrom_sent : ∀ (ms : List Move) (tr : ExecTrace) (u : 
     unfold honestKeysFrom at hu
     rcases List.mem_append.mp hu with hu | hu
     · refine ⟨tr.length + 2, cbadG2_getMessageSentAt_le (runMoves_le ms (m.next tr)) ?_⟩
-      cases m <;> simp at hu
-      all_goals exact hu
+      cases m <;> simp at hu; all_goals exact hu
     · exact cbadG2_honestKeysFrom_sent ms (m.next tr) u hu
 
-theorem cbadG2_stampsLt_honestSalts_of_entries (htr : TraceEntriesLt interpretation S g n (runTraceMoves r ms)) :
-    ∀ s ∈ honestSalts r ms, StampsLt interpretation S g n s := by
-  intro s hs
-  unfold honestSalts at hs
+theorem cbadG2_stampsLt_honestSalts_of_entries
+    (htr : TraceEntriesLt interpretation S g n (runTraceMoves r ms)) :
+    ∀ s ∈ honestSalts r ms, StampsLt interpretation S g n s := fun s hs => by
   rcases List.mem_cons.mp hs with rfl | hs
   · exact TR.FreshSigma.stampsLt_zeroKey interpretation S g n
   · obtain ⟨k, hk⟩ := cbadG2_honestKeysFrom_sent ms (setupTrace r) s hs
@@ -214,25 +180,21 @@ theorem cbadG2_stampsLt_honestSalts_of_entries (htr : TraceEntriesLt interpretat
 theorem cbadG2_stateStampsLt_availableStates {tr : ExecTrace}
     (htr : TraceEntriesLt interpretation S g n tr) {st : TRState}
     (hst : st ∈ availableStates r tr) : StateStampsLt interpretation S g n st := by
-  unfold availableStates at hst
   obtain ⟨ls, hls, rfl⟩ := List.mem_map.mp hst
-  unfold storedStates DY.ExecTrace.getLocalStateAt at hls
   obtain ⟨j, _, he⟩ := List.mem_filterMap.mp hls
-  simp only [Option.map_eq_some_iff] at he
-  obtain ⟨e, hat, rfl⟩ := he
+  obtain ⟨e, hat, rfl⟩ := Option.map_eq_some_iff.mp he
   exact TR.FreshSigma.traceEntriesLt_at?_st htr hat
 
 theorem cbadG2_stampsLt_ownKeys {tr : ExecTrace}
-    (hstates : ∀ st ∈ availableStates r tr, StateStampsLt interpretation S g n st) (st : TRState) {msg : TRSignalMsg}
-    (hmsg : TRSignalMsgStampsLt interpretation S g n msg) :
-    ∀ k ∈ ownKeys r tr st msg, StampsLt interpretation S g n k := by
-  intro k hk
-  unfold ownKeys at hk
+    (hstates : ∀ st ∈ availableStates r tr, StateStampsLt interpretation S g n st) (st : TRState)
+    {msg : TRSignalMsg} (hmsg : TRSignalMsgStampsLt interpretation S g n msg) :
+    ∀ k ∈ ownKeys r tr st msg, StampsLt interpretation S g n k := fun k hk => by
   obtain ⟨st', hst', rfl⟩ := List.mem_map.mp hk
-  have hst'' := hstates st' (List.mem_filter.mp hst').1
-  exact (TR.FreshSigma.stampsLt_spqrRecvKey_pack interpretation S g n _).mpr ⟨hst''.2.2.2.2.2.1, hmsg.2.2.2.2⟩
+  exact (TR.FreshSigma.stampsLt_spqrRecvKey_pack interpretation S g n _).mpr
+    ⟨(hstates st' (List.mem_filter.mp hst').1).2.2.2.2.2.1, hmsg.2.2.2.2⟩
 
-theorem cbadG2_stampsLt_whisperTrials {tr : ExecTrace} (htr : TraceEntriesLt interpretation S g n tr)
+theorem cbadG2_stampsLt_whisperTrials {tr : ExecTrace}
+    (htr : TraceEntriesLt interpretation S g n tr)
     (hstates : ∀ st ∈ availableStates r tr, StateStampsLt interpretation S g n st)
     {msg : TRSignalMsg} (hmsg : TRSignalMsgStampsLt interpretation S g n msg) :
     ∀ ctx ∈ whisperTrials interpretation r S g tr msg, StampsLt interpretation S g n ctx.peerIk ∧
@@ -241,75 +203,54 @@ theorem cbadG2_stampsLt_whisperTrials {tr : ExecTrace} (htr : TraceEntriesLt int
       (∀ k ∈ ctx.ownSalts, StampsLt interpretation S g n k) ∧
       (∀ seed, ctx.seed? = some seed → StampsLt interpretation S g n seed) := by
   have hsk := cbadG2_stampsLt_skippedLogged_of_entries htr
-  intro ctx hctx
-  unfold whisperTrials at hctx
-  split at hctx
-  · obtain ⟨st, hst_mem, hctx_st⟩ := List.mem_flatMap.mp hctx
-    have hst := hstates st hst_mem
-    have hown := cbadG2_stampsLt_ownKeys hstates st hmsg
-    rcases List.mem_append.mp hctx_st with hchain | hskip
-    · obtain ⟨c, hc_mem, hctx_c⟩ := List.mem_map.mp hchain
-      have hc : ChainStampsLt interpretation S g n c := by
-        rcases List.mem_append.mp hc_mem with hc_filt | hc_fresh
-        · exact hst.2.2.2.2.2.2 c (List.mem_of_mem_filter hc_filt)
-        · have hrc : recvChainFor st.toDRState msg.ratchetKey = some (c, true) := by
-            unfold recvChainFor
-            unfold DY.Libsignal.TripleRatchet.recvHalfStep at hc_fresh
-            cases hfind : DY.Libsignal.TripleRatchet.findRecvChain st.recv msg.ratchetKey with
-            | some _ => simp [hfind] at hc_fresh
-            | none =>
-              cases hlo : DY.Libsignal.TripleRatchet.x25519LowOrder msg.ratchetKey with
-              | true => simp [hfind, hlo] at hc_fresh
-              | false =>
-                simp only [hfind, hlo, Bool.false_eq_true, ↓reduceIte, List.mem_singleton] at hc_fresh ⊢
-                subst hc_fresh; rfl
-          exact stampsLt_recvChainFor hst hmsg.2.2.1 hrc
-      revert hctx_c
-      cases hcm : consumeMessageKey c msg.counter with
-      | none =>
-        dsimp only; intro hEq; subst hEq
-        refine ⟨hst.2.1, hst.1, ?_, ?_, ?_⟩
-        · intro u hu; rcases List.mem_singleton.mp hu with rfl; exact hc.2
-        · intro _ hk; cases hk
-        · intro _ hs; cases hs
-      | some sc =>
-        rcases sc with ⟨seed, c'⟩
-        dsimp only; intro hEq; subst hEq
-        obtain ⟨hseed, hc'⟩ := stampsLt_consumeMessageKey hc hcm
-        refine ⟨hst.2.1, hst.1, ?_, hown, ?_⟩
-        · intro u hu
-          simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hu
-          rcases hu with (rfl | rfl) | hu
-          · exact hc.2
-          · exact hc'.2
-          · exact cbadG2_stampsLt_skippedSeeds hc u hu
-        · intro seed' hs; injection hs with hs'; subst hs'; exact hseed
-    · obtain ⟨idx, hidx_mem, hctx_idx⟩ := List.mem_filterMap.mp hskip
-      have hlt : idx < tr.length := List.mem_range.mp hidx_mem
-      revert hctx_idx
-      cases hget : tr.getEventAt TREvent idx with
-      | none => intro h; cases h
-      | some ev =>
-        cases ev with
-        | SkippedKeyStored s pk ctr seed rIdx src =>
-          dsimp only
-          by_cases hhit : (TripleRatchet.findRecvChain st.toDRState.recv pk).isSome ∧
-              gamma interpretation S g pk = gamma interpretation S g msg.ratchetKey ∧
-              ctr = msg.counter
-          · simp only [hhit]
-            intro hEq; injection hEq with hEq'; subst hEq'
-            have hseed_pk := hsk idx s pk ctr seed rIdx src hlt hget
-            refine ⟨hst.2.1, hst.1, ?_, ?_, ?_⟩
-            · intro _ hu; cases hu
-            · intro k hk
-              by_cases hs : st.sessionInfo s.me = s
-              · simp only [hs, ↓reduceIte] at hk; exact hown k hk
-              · simp only [hs, ↓reduceIte] at hk; cases hk
-            · intro seed' hs; injection hs with hs'; subst hs'; exact hseed_pk.1
-          · simp only [hhit, ↓reduceIte]
-            intro h; cases h
-        | _ => intro h; cases h
-  · cases hctx
+  intro ctx hctx; unfold whisperTrials at hctx; split at hctx; swap; · cases hctx
+  obtain ⟨st, hst_mem, hctx_st⟩ := List.mem_flatMap.mp hctx
+  have hst := hstates st hst_mem
+  have hown := cbadG2_stampsLt_ownKeys hstates st hmsg
+  rcases List.mem_append.mp hctx_st with hchain | hskip
+  · obtain ⟨c, hc_mem, hctx_c⟩ := List.mem_map.mp hchain
+    have hc : ChainStampsLt interpretation S g n c := by
+      rcases List.mem_append.mp hc_mem with hc_filt | hc_fresh
+      · exact hst.2.2.2.2.2.2 c (List.mem_filter.mp hc_filt).1
+      · refine stampsLt_recvChainFor (b := true) hst hmsg.2.2.1 ?_
+        unfold recvChainFor; unfold DY.Libsignal.TripleRatchet.recvHalfStep at hc_fresh
+        cases hfind : DY.Libsignal.TripleRatchet.findRecvChain st.recv msg.ratchetKey with
+        | some _ => simp [hfind] at hc_fresh
+        | none =>
+          cases hlo : DY.Libsignal.TripleRatchet.x25519LowOrder msg.ratchetKey with
+          | true => simp [hfind, hlo] at hc_fresh
+          | false =>
+            simp only [hfind, hlo, Bool.false_eq_true, ↓reduceIte, List.mem_singleton] at hc_fresh ⊢
+            subst hc_fresh; rfl
+    revert hctx_c; cases hcm : consumeMessageKey c msg.counter with
+    | none =>
+      dsimp only; rintro rfl
+      exact ⟨hst.2.1, hst.1, fun _ hu => List.mem_singleton.mp hu ▸ hc.2,
+        (fun _ h => nomatch h), (fun _ h => nomatch h)⟩
+    | some sc =>
+      rcases sc with ⟨seed, c'⟩; dsimp only; rintro rfl
+      obtain ⟨hseed, hc'⟩ := stampsLt_consumeMessageKey hc hcm
+      refine ⟨hst.2.1, hst.1, fun u hu => ?_, hown, fun _ hs => Option.some.inj hs ▸ hseed⟩
+      simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hu
+      rcases hu with (rfl | rfl) | hu
+      · exact hc.2
+      · exact hc'.2
+      · exact cbadG2_stampsLt_skippedSeeds hc u hu
+  · obtain ⟨idx, hidx_mem, hctx_idx⟩ := List.mem_filterMap.mp hskip
+    have hlt := List.mem_range.mp hidx_mem
+    revert hctx_idx; rcases hget : tr.getEventAt TREvent idx with _ | ev
+    · intro h; cases h
+    · cases ev with
+      | SkippedKeyStored s pk ctr seed rIdx src =>
+        dsimp only; split_ifs with hhit
+        · intro hEq; injection hEq with hEq'; subst hEq'
+          exact ⟨hst.2.1, hst.1, (fun _ h => nomatch h), hown,
+            fun _ hs => Option.some.inj hs ▸ (hsk idx s pk ctr seed rIdx src hlt hget).1⟩
+        · intro hEq; injection hEq with hEq'; subst hEq'
+          exact ⟨hst.2.1, hst.1, (fun _ h => nomatch h), (fun _ h => nomatch h),
+            fun _ hs => Option.some.inj hs ▸ (hsk idx s pk ctr seed rIdx src hlt hget).1⟩
+        · intro h; cases h
+      | _ => intro h; cases h
 
 /-! ## Assembly on matched prefixes -/
 
@@ -324,19 +265,15 @@ theorem cbadG2_stamps_of_base (htr : TraceEntriesLt interpretation S g n (runTra
   have htrials := fun (msg : TRSignalMsg) (hmsg : TRSignalMsgStampsLt interpretation S g n msg) =>
     cbadG2_stampsLt_whisperTrials (r := r) htr hstates hmsg
   refine ⟨htr, hvis, hpre, hbob, hstates, hsalts, cbadG2_stampsLt_skippedLogged_of_entries htr,
-    fun st _ hmsg => cbadG2_stampsLt_ownKeys hstates st hmsg,
-    htrials, ?_⟩
-  intro t msg ht hp u hu
+    fun st _ hmsg => cbadG2_stampsLt_ownKeys hstates st hmsg, htrials, fun t msg ht hp u hu => ?_⟩
   have hmsg := stampsLt_parseTrSignalMsg ht hp
   rcases List.mem_cons.mp hu with rfl | hu
   · exact ht
   · obtain ⟨ctx, hctx, hu_ctx⟩ := List.mem_flatMap.mp hu
     have htr_ctx := htrials msg hmsg ctx hctx
-    unfold trialTerms at hu_ctx
     rcases List.mem_append.mp hu_ctx with hu_ex | hu_rest
     · exact htr_ctx.2.2.1 u hu_ex
-    · revert hu_rest
-      cases hseed_eq : ctx.seed? with
+    · revert hu_rest; cases hseed_eq : ctx.seed? with
       | none => intro h; cases h
       | some seed =>
         dsimp only; intro hu_flat
@@ -347,20 +284,18 @@ theorem cbadG2_stamps_of_base (htr : TraceEntriesLt interpretation S g n (runTra
 /-- Every prefix `ms.take i` of a `MatchedPrefix` satisfies `CBadStamps` at
 `n ≥ (runTraceMoves r ms).length`. -/
 theorem cbadG2_stamps_of_matched_take {who : List Participant} {τ : List MachineEvent}
-    (hmp : MatchedPrefix interpretation r S who g ms τ) (hn : (runTraceMoves r ms).length ≤ n) (i : Nat) :
+    (hmp : MatchedPrefix interpretation r S who g ms τ)
+    (hn : (runTraceMoves r ms).length ≤ n) (i : Nat) :
     CBadStamps interpretation r S g (ms.take i) n := by
-  have hrun : ModelRun r ms := hmp.2.1
-  have hreach : (runTraceMoves r (ms.take i)).Reachable reachability := hrun.2.2.1.2.2 i
+  have hrun := hmp.2.1
+  have hreach := hrun.2.2.1.2.2 i
   have hle : (runTraceMoves r (ms.take i)).length ≤ n := by
     have h := DY.Trace.length_le _ _ (runTrace_le_append r (ms.take i) (ms.drop i))
-    rw [List.take_append_drop] at h
-    omega
-  have hvis : ∀ v ∈ runVis r (ms.take i), VisStampsLt interpretation S g n v := by
-    intro v hv
+    rw [List.take_append_drop] at h; omega
+  have hvis : ∀ v ∈ runVis r (ms.take i), VisStampsLt interpretation S g n v := fun v hv => by
     refine cbadG2_runVis_visStampsLt hrun hn ?_
     have h := runVis_append r (ms.take i) (ms.drop i)
-    rw [List.take_append_drop] at h
-    rw [h]; exact List.mem_append_left _ hv
+    rw [List.take_append_drop] at h; rw [h]; exact List.mem_append_left _ hv
   exact cbadG2_stamps_of_base (traceEntriesLt_of_reachable interpretation S g n hreach hle) hvis
     (cbadG2_stampsLt_prefixTerms interpretation S g r hreach hle hvis)
     (cbadG2_stampsLt_bobDoneBaseKeys_of_reachable interpretation S g hreach hle)
@@ -377,8 +312,8 @@ theorem cbadG2_stampsLt_getMessageSentAt (h : CBadStamps interpretation r S g ms
   cbadG2_stampsLt_getMessageSentAt_of_entries h.entries hu
 
 theorem cbadG2_stampsLt_bobDoneBaseKeys_take {who : List Participant} {τ : List MachineEvent}
-    (hmp : MatchedPrefix interpretation r S who g ms τ) (hn : (runTraceMoves r ms).length ≤ n) (i : Nat)
-    {ek : DY.Bytes} (hek : ek ∈ bobDoneBaseKeys (runTraceMoves r (ms.take i))) :
+    (hmp : MatchedPrefix interpretation r S who g ms τ) (hn : (runTraceMoves r ms).length ≤ n)
+    (i : Nat) {ek : DY.Bytes} (hek : ek ∈ bobDoneBaseKeys (runTraceMoves r (ms.take i))) :
     StampsLt interpretation S g n ek :=
   (cbadG2_stamps_of_matched_take hmp hn i).bobBaseKeys ek hek
 

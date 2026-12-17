@@ -10,34 +10,13 @@ limitations under the License.
 module
 
 public import Computational.Proofs.WordRAM.Compile.Touched.ExprComp -- proof-setup: allow-public-import
-public import Computational.Proofs.WordRAM.Compile.Touched.NativePhase -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Compile.Touched.Inline.EncodeSessionRecord -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Compile.Touched.Inline.SpqrStateSplitOKT -- proof-setup: allow-public-import
+public import Computational.Proofs.WordRAM.Compile.Touched.NativePhase -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Form1.Composition.PureifyOps97 -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Session.OuterDFSimRedOps -- proof-setup: allow-public-import
 
-/-!
-# Complete `97 / 97` Macro-Free Pure-Op & Session SPQR `ExtOKOnT` Closers (`WireFormats97`)
-
-Untrusted, strictly additive sidecar (`Compile/Touched/WireFormats97.lean`) closing:
-1. **`compFullEMF97_extOKOnT_cap` & `compFullEMF97_extOKOnT`**: unconditional `ExtOKOnT` across all
-   `97 / 97` constructors of `AtomicPureOp` (`opSize ≤ compOpSizeCap = 2 ^ 25`, in particular
-   `opSize ≤ reductionSizeBudget = 2 ^ 24`) on `PureifyOps97.compFullEMF97` at `64 ≤ w`, `28 ≤ B`,
-   combining `ExprComp.compFullEMF_extOKOnT_cap_closed` with
-   `Inline.EncodeSessionRecord.atomicEncodeSessionRecordTbl_OKT` and
-   `Inline.SpqrStateSplitOKT.atomicSpqrStateSplitTbl_OKT` (`spqrStateSplitOp_OKT`).
-2. **`sessSpqrPureEMF97_extOKOnT`, `sessSpqrExtCode_extOKOnT`, & `compileComp_of_exprGenHT`**:
-   unconditional `ExtOKOnT` on `inlineE ((compMFTbl ℓ Pt w).orElse extraTbl)` (and specialized to
-   `atomicSpqrStateSplitTbl ℓ Pt w`), `ExtOKOnT (fun _ => False)` on `sessPureExtCode` and
-   `sessSpqrExtCode`, 4-layer `ExtCode.sumInl` `GenOKT` transport (`compileExpr_sumInl_genOKT`,
-   `compileExpr_sessLiftExtCode_genOKT`, `compileExpr_sessPureExtCode_okT`,
-   `compileExpr_sessSpqrExtCode_okT`, `sessSpqrExtCode_extOKOnT`), and `GenOKCHT` computation
-   compilation (`compileComp_of_exprGenHT`, `compileComp_sessPureExtCode_okHT`,
-   `compileComp_sessSpqrExtCode_okHT`) at `64 ≤ w`.
-3. **Machine-checked Regime A (`w = 64, n = 2 ^ 20`) and Regime B (`w = 192, n = 2 ^ 130`)
-   satisfiability witnesses** (`wireFormats97_witness_regimeA_w64`,
-   `wireFormats97_witness_regimeB_w192_n130`).
--/
+/-! # `97 / 97` Macro-Free Pure-Op & Session SPQR `ExtOKOnT` Closers (`WireFormats97`) -/
 
 public section
 
@@ -45,117 +24,44 @@ set_option autoImplicit false
 
 namespace Computational.Proofs.WordRAM.Compile.Touched.WireFormats97
 
-open OracleComp OracleSpec
-open _root_.MainSecurity (BitCodec RAMMacros RAMWidthOK)
+open OracleSpec
+open _root_.MainSecurity (BitCodec RAMMacros)
 open _root_.ReductionDsl (Sig Ty Env Ops Expr Comp Iface AtomicPureOp atomicSig atomicPureOps
-  atomicSessionOps reductionSizeBudget)
+  atomicSessionOps)
 open CryptoGames.CKA (DHFun)
 open CryptoGames.LibsignalSession (Crypto PublicKey)
 open CryptoVerification.E2E (Bytes)
 open CryptoVerification.LibsignalSpqrV1 (MlKem)
-open Computational.Proofs.WordRAM.Compile.Interface (AnsPred exprFitsW wireSpec)
-open Computational.Proofs.WordRAM.Compile.Phase (Hmax LayoutOK)
-open Computational.Proofs.WordRAM.Compile.CodeSizeDepth (ExprOps CompOps)
-open Computational.Proofs.WordRAM.Compile.ExprCompile (ExtCode compileExpr exprLen exprReq
-  exprExtra)
-open Computational.Proofs.WordRAM.Compile.CompCompile (ExtCodeC CompXB compileComp compLen compReq)
-open Computational.Proofs.WordRAM.Compile.CompCompileOn (QueriesIn)
-open Computational.Proofs.WordRAM.Compile.InlineOps (InlineOp InlineTbl)
-open Computational.Proofs.WordRAM.Compile.InlineBlobEq (inlineE)
-open Computational.Proofs.WordRAM.Compile.CompMFTable (compMFTbl compEMF compMFOpB
-  compMFOpB_covers)
-open Computational.Proofs.WordRAM.Compile.InlineEncodeSessionRecord (encodeSessionRecordOp
-  atomicEncodeSessionRecordTbl)
-open Computational.Proofs.WordRAM.Compile.InlineSpqrStateSplit (spqrStateSplitOp
-  atomicSpqrStateSplitTbl atomicSpqrStateSplitTbl_covers_spqrStateSplit)
-open Computational.Proofs.WordRAM.Compile.MacroWord.Ser (sEnc)
-open Computational.Proofs.WordRAM.Native.PqLay (aEnc)
-open Computational.Proofs.WordRAM.Native.PqPhaseCodec (NatWidthOK)
-open Computational.Proofs.WordRAM.Native.SessQuerySer (sEnc_eq_aEnc)
-open Computational.Proofs.WordRAM.Form1.Composition.PureifyOps (IsInlOp exprUnInl exprUnInl_eval
-  exprUnInl_cost exprOps_exprUnInl compOpSizeCap)
-open Computational.Proofs.WordRAM.Form1.Composition.PureifyOps97 (compExtraPureTbl97
-  compExtraPureTbl97_covers_uncovered compFullTbl97 compFullEMF97)
-open Computational.Proofs.WordRAM.Session.FsExtCode (ExtCode.sumInl compileExpr_sumInl_eq
-  exprLen_sumInl_eq exprReq_sumInl_eq exprExtra_sumInl_eq exprFitsW_exprUnInl
-  exprOps_isInlOp_of_sumElim)
-open Computational.Proofs.WordRAM.Session.SpkExtCode (sessLiftExtCode sessPureExtCode
-  sessLiftOpPred)
-open Computational.Proofs.WordRAM.Session.OuterDFSimRedOps (pureOkOpB sessSpqrExtCode)
-open Computational.Proofs.WordRAM.Compile.Touched.Basic (GenOKT InlineOp.OKT InlineTbl.OKT
-  InlineTbl.orElse_OKT ExtOKOnT)
-open Computational.Proofs.WordRAM.Compile.Touched.RunOrHalt (CompOKGHT_ret GenOKCHT ExtOKCHaltOn)
-open Computational.Proofs.WordRAM.Compile.Touched.CompLoops (genCHT_bind)
-open Computational.Proofs.WordRAM.Compile.Touched.Inline.MFTables (extOKOnT_mono_pred
-  compMFTbl_OKT compFullTbl_OKT)
-open Computational.Proofs.WordRAM.Compile.Touched.Inline.EncodeSessionRecord (
-  encodeSessionRecordOp_OKT atomicEncodeSessionRecordTbl_OKT)
-open Computational.Proofs.WordRAM.Compile.Touched.Inline.SpqrStateSplitOKT (
-  spqrStateSplitOp_OKT atomicSpqrStateSplitTbl_OKT)
-open Computational.Proofs.WordRAM.Compile.Touched.ExprComp (loopBase_extOKOnT inlineE_extOKOnT
-  compileExpr_okOnT compEMF_extOKOnT_opB_closed compFullEMF_extOKOnT_cap_closed
-  compFullEMF_extOKOnT_closed)
+open Interface (AnsPred wireSpec)
+open CodeSizeDepth (ExprOps CompOps)
+open ExprCompile (ExtCode compileExpr exprLen exprReq exprExtra)
+open CompCompile (ExtCodeC CompXB compileComp compLen compReq)
+open CompCompileOn (QueriesIn)
+open InlineOps (InlineTbl)
+open InlineBlobEq (inlineE)
+open CompMFTable (compMFTbl compEMF compMFOpB compMFOpB_covers)
+open InlineSpqrStateSplit (atomicSpqrStateSplitTbl atomicSpqrStateSplitTbl_covers_spqrStateSplit)
+open MacroWord.Ser (sEnc)
+open Native.PqLay (aEnc)
+open Native.SessQuerySer (sEnc_eq_aEnc)
+open Form1.Composition.PureifyOps (IsInlOp exprUnInl_eval exprUnInl_cost exprOps_exprUnInl)
+open Form1.Composition.PureifyOps97 (compExtraPureTbl97)
+open Session.FsExtCode (ExtCode.sumInl compileExpr_sumInl_eq exprLen_sumInl_eq exprReq_sumInl_eq
+  exprExtra_sumInl_eq exprFitsW_exprUnInl exprOps_isInlOp_of_sumElim)
+open Session.SpkExtCode (sessLiftExtCode sessPureExtCode sessLiftOpPred)
+open Session.OuterDFSimRedOps (pureOkOpB sessSpqrExtCode)
+open Touched.Basic (GenOKT InlineTbl.OKT InlineTbl.orElse_OKT ExtOKOnT)
+open Touched.RunOrHalt (CompOKGHT_ret GenOKCHT ExtOKCHaltOn)
+open Touched.CompLoops (genCHT_bind)
+open Inline.MFTables (extOKOnT_mono_pred compMFTbl_OKT)
+open Inline.EncodeSessionRecord (atomicEncodeSessionRecordTbl_OKT)
+open Inline.SpqrStateSplitOKT (atomicSpqrStateSplitTbl_OKT)
+open ExprComp (inlineE_extOKOnT compileExpr_okOnT compEMF_extOKOnT_opB_closed)
 
-/-! ## 1. Unconditional `97 / 97` `InlineTbl.OKT` and `ExtOKOnT` for `compFullEMF97` -/
-
-section All97PureOps
-
-variable (ℓ : Nat) (Pt : Type) [BitCodec Pt]
-
-/-- Re-export witness combining `spqrStateSplitOp_OKT` and `encodeSessionRecordOp_OKT` at `64 ≤ w`. -/
-theorem extraOps97_OKT (w B : Nat) (hw : 64 ≤ w) :
-    InlineOp.OKT w (@sEnc (atomicSig ℓ Pt) _) B (spqrStateSplitOp ℓ Pt w) ∧
-    InlineOp.OKT w (@sEnc (atomicSig ℓ Pt) _) B (encodeSessionRecordOp ℓ Pt w) :=
-  ⟨spqrStateSplitOp_OKT ℓ Pt w B hw, encodeSessionRecordOp_OKT ℓ Pt w B hw⟩
-
-/-- Unconditional `InlineTbl.OKT` for `compExtraPureTbl97` (`.spqrStateSplit` +
-`.encodeSessionRecord`) at `64 ≤ w`. -/
-theorem compExtraPureTbl97_OKT (w B : Nat) (hw : 64 ≤ w) :
+theorem compExtraPureTbl97_OKT (ℓ : Nat) (Pt : Type) [BitCodec Pt] (w B : Nat) (hw : 64 ≤ w) :
     InlineTbl.OKT w (@sEnc (atomicSig ℓ Pt) _) B (compExtraPureTbl97 ℓ Pt w) :=
   InlineTbl.orElse_OKT (atomicSpqrStateSplitTbl_OKT ℓ Pt w B hw)
     (atomicEncodeSessionRecordTbl_OKT ℓ Pt w B hw)
-
-/-- Unconditional `InlineTbl.OKT` for `compFullTbl97` across all `97 / 97` pure ops at `64 ≤ w`. -/
-theorem compFullTbl97_OKT (w B : Nat) (hw : 64 ≤ w) :
-    InlineTbl.OKT w (@sEnc (atomicSig ℓ Pt) _) B (compFullTbl97 ℓ Pt w) :=
-  compFullTbl_OKT ℓ Pt w B hw (compExtraPureTbl97 ℓ Pt w) (compExtraPureTbl97_OKT ℓ Pt w B hw)
-
-/-- **Unconditional `97 / 97` macro-free `ExtOKOnT`** across all `AtomicPureOp`s with
-`opSize ≤ compOpSizeCap` (`2 ^ 25`), at any `M : RAMMacros` (in particular `RAMMacros.none`). -/
-theorem compFullEMF97_extOKOnT_cap (w B : Nat) (hw : 64 ≤ w) (hB : 28 ≤ B) (M : RAMMacros) :
-    ExtOKOnT (fun o => (atomicPureOps ℓ Pt).opSize o ≤ compOpSizeCap)
-      w M (@sEnc (atomicSig ℓ Pt) _) B (compFullEMF97 ℓ Pt w) :=
-  compFullEMF_extOKOnT_cap_closed ℓ Pt w B hw hB M (compExtraPureTbl97 ℓ Pt w)
-    (compExtraPureTbl97_OKT ℓ Pt w B hw) (compExtraPureTbl97_covers_uncovered ℓ Pt w)
-
-/-- **Unconditional `97 / 97` macro-free `ExtOKOnT`** across all `AtomicPureOp`s with
-`opSize ≤ reductionSizeBudget` (`2 ^ 24`), at any `M : RAMMacros` (in particular
-`RAMMacros.none`). -/
-theorem compFullEMF97_extOKOnT (w B : Nat) (hw : 64 ≤ w) (hB : 28 ≤ B) (M : RAMMacros) :
-    ExtOKOnT (fun o => (atomicPureOps ℓ Pt).opSize o ≤ reductionSizeBudget)
-      w M (@sEnc (atomicSig ℓ Pt) _) B (compFullEMF97 ℓ Pt w) :=
-  compFullEMF_extOKOnT_closed ℓ Pt w B hw hB M (compExtraPureTbl97 ℓ Pt w)
-    (compExtraPureTbl97_OKT ℓ Pt w B hw) (compExtraPureTbl97_covers_uncovered ℓ Pt w)
-
-/-- `compFullEMF97_extOKOnT_cap` transported to `aEnc ℓ Pt` via `sEnc_eq_aEnc`. -/
-theorem compFullEMF97_extOKOnT_cap_aEnc (w B : Nat) (hw : 64 ≤ w) (hB : 28 ≤ B) (M : RAMMacros) :
-    ExtOKOnT (fun o => (atomicPureOps ℓ Pt).opSize o ≤ compOpSizeCap)
-      w M (aEnc ℓ Pt) B (compFullEMF97 ℓ Pt w) := by
-  rw [← sEnc_eq_aEnc ℓ Pt]
-  exact compFullEMF97_extOKOnT_cap ℓ Pt w B hw hB M
-
-/-- `compFullEMF97_extOKOnT` transported to `aEnc ℓ Pt` via `sEnc_eq_aEnc`. -/
-theorem compFullEMF97_extOKOnT_aEnc (w B : Nat) (hw : 64 ≤ w) (hB : 28 ≤ B) (M : RAMMacros) :
-    ExtOKOnT (fun o => (atomicPureOps ℓ Pt).opSize o ≤ reductionSizeBudget)
-      w M (aEnc ℓ Pt) B (compFullEMF97 ℓ Pt w) := by
-  rw [← sEnc_eq_aEnc ℓ Pt]
-  exact compFullEMF97_extOKOnT ℓ Pt w B hw hB M
-
-end All97PureOps
-
-/-! ## 2. `ExtCode.sumInl` Transport & Session `sessSpqrExtCode` / `sessPureExtCode` `ExtOKOnT` -/
-
-section SessionSpqrTouched
 
 theorem compileExpr_sumInl_genOKT {S : Sig} {O₁ O₂ : Ops S} {P₁ : O₁.Op → Prop}
     {w B : Nat} {M : RAMMacros} {enc : (b : S.Base) → S.den b → List Bool}
@@ -185,103 +91,32 @@ variable {ℓ : Nat} {Pt : Type} [DecidableEq Pt] [Zero Pt]
   {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt} {encPt : Pt → Bytes}
   {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
 
-theorem compileExpr_sessLiftExtCode_genOKT {P₀ : AtomicPureOp → Prop} {w B : Nat} {M : RAMMacros}
-    {enc : (b : (atomicSig ℓ Pt).Base) → (atomicSig ℓ Pt).den b → List Bool}
+local notation "ATy" => Ty (atomicSig ℓ Pt)
+local notation "SessOps" => atomicSessionOps ℓ Pt C K Dh encPt encT decT lam
+local notation "SessLift" => sessLiftExtCode ℓ Pt C K Dh encPt encT decT lam
+local notation "SessPure" => sessPureExtCode ℓ Pt C K Dh encPt encT decT lam
+local notation "SessSpqr" => sessSpqrExtCode C K Dh encPt encT decT lam
+
+private theorem compileExpr_sessLiftExtCode_genOKT {P₀ : AtomicPureOp → Prop} {w B : Nat}
+    {M : RAMMacros} {enc : (b : (atomicSig ℓ Pt).Base) → (atomicSig ℓ Pt).den b → List Bool}
     (E₀ : ExtCode (atomicPureOps ℓ Pt))
-    (hExpr₀ : ∀ {Γ' : List (Ty (atomicSig ℓ Pt))} {t' : Ty (atomicSig ℓ Pt)}
-      (e₀ : Expr (atomicPureOps ℓ Pt) Γ' t'), ExprOps P₀ e₀ →
-        GenOKT w M enc B (compileExpr w E₀ e₀) (exprLen E₀ e₀) (exprReq E₀ e₀)
-          (exprExtra E₀ e₀) e₀)
-    {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
-    (e : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ t)
-    (he : ExprOps (sessLiftOpPred P₀) e) :
-    GenOKT w M enc B
-      (compileExpr w (sessLiftExtCode ℓ Pt C K Dh encPt encT decT lam E₀) e)
-      (exprLen (sessLiftExtCode ℓ Pt C K Dh encPt encT decT lam E₀) e)
-      (exprReq (sessLiftExtCode ℓ Pt C K Dh encPt encT decT lam E₀) e)
-      (exprExtra (sessLiftExtCode ℓ Pt C K Dh encPt encT decT lam E₀) e) e :=
+    (hExpr₀ : ∀ {Γ' : List ATy} {t' : ATy} (e₀ : Expr (atomicPureOps ℓ Pt) Γ' t'), ExprOps P₀ e₀ →
+      GenOKT w M enc B (compileExpr w E₀ e₀) (exprLen E₀ e₀) (exprReq E₀ e₀) (exprExtra E₀ e₀) e₀)
+    {Γ : List ATy} {t : ATy} (e : Expr SessOps Γ t) (he : ExprOps (sessLiftOpPred P₀) e) :
+    GenOKT w M enc B (compileExpr w (SessLift E₀) e) (exprLen (SessLift E₀) e)
+      (exprReq (SessLift E₀) e) (exprExtra (SessLift E₀) e) e :=
   compileExpr_sumInl_genOKT _ (fun _ h3 => compileExpr_sumInl_genOKT _
     (fun _ h2 => compileExpr_sumInl_genOKT _
       (fun _ h1 => compileExpr_sumInl_genOKT E₀ hExpr₀ _ h1) _ h2) _ h3) e he
 
-theorem sessInlineExtCode_extOKOnT_false {w B : Nat} {M : RAMMacros}
-    {enc : (b : (atomicSig ℓ Pt).Base) → (atomicSig ℓ Pt).den b → List Bool}
-    (tbl : InlineTbl (atomicPureOps ℓ Pt)) (hB : 28 ≤ B) :
-    ExtOKOnT (fun _ => False) w M enc B
-      (sessLiftExtCode ℓ Pt C K Dh encPt encT decT lam (inlineE tbl)) :=
-  let h0 := loopBase_extOKOnT (O := atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
-    (w := w) (M := M) (enc := enc) hB
-  { findB_ok := h0.findB_ok, anyB_ok := h0.anyB_ok, mapB_ok := h0.mapB_ok,
-    foldrB_ok := h0.foldrB_ok, op_ok := fun _ _ _ _ _ _ h _ => h.elim }
-
-end SessVars
-
-theorem sessPureExtCode_extOKOnT_false {ℓ : Nat} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
-    {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt} {encPt : Pt → Bytes}
-    {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
-    {w B : Nat} {M : RAMMacros}
-    {enc : (b : (atomicSig ℓ Pt).Base) → (atomicSig ℓ Pt).den b → List Bool} (hB : 28 ≤ B) :
-    ExtOKOnT (fun _ => False) w M enc B (sessPureExtCode ℓ Pt C K Dh encPt encT decT lam w) :=
-  sessInlineExtCode_extOKOnT_false (compMFTbl ℓ Pt w) hB
-
-theorem sessSpqrExtCode_extOKOnT_false {ℓ : Nat} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
-    {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt} {encPt : Pt → Bytes}
-    {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
-    {w B : Nat} {M : RAMMacros}
-    {enc : (b : (atomicSig ℓ Pt).Base) → (atomicSig ℓ Pt).den b → List Bool}
-    (extraTbl : InlineTbl (atomicPureOps ℓ Pt)) (hB : 28 ≤ B) :
-    ExtOKOnT (fun _ => False) w M enc B
-      (sessSpqrExtCode (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT lam w extraTbl) :=
-  sessInlineExtCode_extOKOnT_false ((compMFTbl ℓ Pt w).orElse extraTbl) hB
-
-theorem sessSpqrPureTbl_OKT (ℓ : Nat) (Pt : Type) [BitCodec Pt] (w B : Nat) (hw : 64 ≤ w)
-    (extraTbl : InlineTbl (atomicPureOps ℓ Pt))
-    (hextra : InlineTbl.OKT w (@sEnc (atomicSig ℓ Pt) _) B extraTbl) :
-    InlineTbl.OKT w (@sEnc (atomicSig ℓ Pt) _) B ((compMFTbl ℓ Pt w).orElse extraTbl) :=
-  InlineTbl.orElse_OKT (compMFTbl_OKT ℓ Pt w B hw) hextra
-
-theorem sessSpqrPureTbl97_OKT (ℓ : Nat) (Pt : Type) [BitCodec Pt] (w B : Nat) (hw : 64 ≤ w) :
-    InlineTbl.OKT w (@sEnc (atomicSig ℓ Pt) _) B
-      ((compMFTbl ℓ Pt w).orElse (atomicSpqrStateSplitTbl ℓ Pt w)) :=
-  sessSpqrPureTbl_OKT ℓ Pt w B hw _ (atomicSpqrStateSplitTbl_OKT ℓ Pt w B hw)
-
-theorem sessSpqrPureEMF_extOKOnT (ℓ : Nat) (Pt : Type) [BitCodec Pt] (w B : Nat)
-    (hw64 : 64 ≤ w) (hB : 28 ≤ B) (M : RAMMacros)
-    (extraTbl : InlineTbl (atomicPureOps ℓ Pt))
-    (hOKT : InlineTbl.OKT w (@sEnc (atomicSig ℓ Pt) _) B extraTbl)
-    (hCov : extraTbl.Covers .spqrStateSplit) :
-    ExtOKOnT (fun o => pureOkOpB o = true) w M (@sEnc (atomicSig ℓ Pt) _) B
-      (inlineE ((compMFTbl ℓ Pt w).orElse extraTbl)) :=
-  extOKOnT_mono_pred
-    (inlineE_extOKOnT _ (sessSpqrPureTbl_OKT ℓ Pt w B hw64 extraTbl hOKT) hB)
-    fun o hp => by
-      by_cases hs : o = .spqrStateSplit
-      · subst hs; exact InlineTbl.orElse_covers (Or.inr hCov)
-      · exact InlineTbl.orElse_covers (Or.inl (compMFOpB_covers ℓ Pt w hw64 o
-          (by cases o <;> first | exact absurd rfl hs | exact hp)))
-
-theorem sessSpqrPureEMF97_extOKOnT (ℓ : Nat) (Pt : Type) [BitCodec Pt] (w B : Nat)
-    (hw64 : 64 ≤ w) (hB : 28 ≤ B) (M : RAMMacros) :
-    ExtOKOnT (fun o => pureOkOpB o = true) w M (@sEnc (atomicSig ℓ Pt) _) B
-      (inlineE ((compMFTbl ℓ Pt w).orElse (atomicSpqrStateSplitTbl ℓ Pt w))) :=
-  sessSpqrPureEMF_extOKOnT ℓ Pt w B hw64 hB M _
-    (atomicSpqrStateSplitTbl_OKT ℓ Pt w B hw64)
-    (atomicSpqrStateSplitTbl_covers_spqrStateSplit ℓ Pt w)
-
 section SessBCVars
-variable {ℓ : Nat} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
-  {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt} {encPt : Pt → Bytes}
-  {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
+variable [BitCodec Pt]
 
 theorem compileExpr_sessPureExtCode_okT {w B : Nat} {M : RAMMacros} (hw64 : 64 ≤ w) (hB : 28 ≤ B)
-    (hw : 23 * w + 30 ≤ 128 * B) {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
-    (e : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ t)
+    (hw : 23 * w + 30 ≤ 128 * B) {Γ : List ATy} {t : ATy} (e : Expr SessOps Γ t)
     (he : ExprOps (sessLiftOpPred (fun o => compMFOpB o = true)) e) :
-    GenOKT w M (aEnc ℓ Pt) B
-      (compileExpr w (sessPureExtCode ℓ Pt C K Dh encPt encT decT lam w) e)
-      (exprLen (sessPureExtCode ℓ Pt C K Dh encPt encT decT lam w) e)
-      (exprReq (sessPureExtCode ℓ Pt C K Dh encPt encT decT lam w) e)
-      (exprExtra (sessPureExtCode ℓ Pt C K Dh encPt encT decT lam w) e) e := by
+    GenOKT w M (aEnc ℓ Pt) B (compileExpr w (SessPure w) e) (exprLen (SessPure w) e)
+      (exprReq (SessPure w) e) (exprExtra (SessPure w) e) e := by
   rw [← sEnc_eq_aEnc ℓ Pt]
   exact compileExpr_sessLiftExtCode_genOKT (compEMF ℓ Pt w)
     (fun e₀ he₀ => compileExpr_okOnT _ (compEMF_extOKOnT_opB_closed ℓ Pt w B hw64 hB M) hB hw e₀ he₀) e he
@@ -289,33 +124,36 @@ theorem compileExpr_sessPureExtCode_okT {w B : Nat} {M : RAMMacros} (hw64 : 64 �
 theorem compileExpr_sessSpqrExtCode_okT {w B : Nat} {M : RAMMacros} (hw64 : 64 ≤ w) (hB : 28 ≤ B)
     (hw : 23 * w + 30 ≤ 128 * B) (extraTbl : InlineTbl (atomicPureOps ℓ Pt))
     (hOKT : InlineTbl.OKT w (@sEnc (atomicSig ℓ Pt) _) B extraTbl)
-    (hCov : extraTbl.Covers .spqrStateSplit)
-    {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
-    (e : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ t)
+    (hCov : extraTbl.Covers .spqrStateSplit) {Γ : List ATy} {t : ATy} (e : Expr SessOps Γ t)
     (he : ExprOps (sessLiftOpPred (fun o => pureOkOpB o = true)) e) :
-    GenOKT w M (aEnc ℓ Pt) B
-      (compileExpr w (sessSpqrExtCode C K Dh encPt encT decT lam w extraTbl) e)
-      (exprLen (sessSpqrExtCode C K Dh encPt encT decT lam w extraTbl) e)
-      (exprReq (sessSpqrExtCode C K Dh encPt encT decT lam w extraTbl) e)
-      (exprExtra (sessSpqrExtCode C K Dh encPt encT decT lam w extraTbl) e) e := by
+    GenOKT w M (aEnc ℓ Pt) B (compileExpr w (SessSpqr w extraTbl) e) (exprLen (SessSpqr w extraTbl) e)
+      (exprReq (SessSpqr w extraTbl) e) (exprExtra (SessSpqr w extraTbl) e) e := by
   rw [← sEnc_eq_aEnc ℓ Pt]
+  have hEMF : ExtOKOnT (fun o => pureOkOpB o = true) w M (@sEnc (atomicSig ℓ Pt) _) B
+      (inlineE ((compMFTbl ℓ Pt w).orElse extraTbl)) :=
+    extOKOnT_mono_pred
+      (inlineE_extOKOnT _ (InlineTbl.orElse_OKT (compMFTbl_OKT ℓ Pt w B hw64) hOKT) hB)
+      fun o hp => by
+        by_cases hs : o = .spqrStateSplit
+        · subst hs; exact InlineTbl.orElse_covers (Or.inr hCov)
+        · exact InlineTbl.orElse_covers (Or.inl (compMFOpB_covers ℓ Pt w hw64 o
+            (by cases o <;> first | exact absurd rfl hs | exact hp)))
   exact compileExpr_sessLiftExtCode_genOKT _
-    (fun e₀ he₀ => compileExpr_okOnT _ (sessSpqrPureEMF_extOKOnT ℓ Pt w B hw64 hB M extraTbl hOKT hCov) hB hw e₀ he₀) e he
+    (fun e₀ he₀ => compileExpr_okOnT _ hEMF hB hw e₀ he₀) e he
 
 theorem sessSpqrExtCode_extOKOnT {w B : Nat} {M : RAMMacros} (hw64 : 64 ≤ w) (hB : 28 ≤ B)
-    (hw : 23 * w + 30 ≤ 128 * B) {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
-    (e : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ t)
+    (hw : 23 * w + 30 ≤ 128 * B) {Γ : List ATy} {t : ATy} (e : Expr SessOps Γ t)
     (he : ExprOps (sessLiftOpPred (fun o => pureOkOpB o = true)) e) :
     GenOKT w M (aEnc ℓ Pt) B
-      (compileExpr w (sessSpqrExtCode C K Dh encPt encT decT lam w (atomicSpqrStateSplitTbl ℓ Pt w)) e)
-      (exprLen (sessSpqrExtCode C K Dh encPt encT decT lam w (atomicSpqrStateSplitTbl ℓ Pt w)) e)
-      (exprReq (sessSpqrExtCode C K Dh encPt encT decT lam w (atomicSpqrStateSplitTbl ℓ Pt w)) e)
-      (exprExtra (sessSpqrExtCode C K Dh encPt encT decT lam w (atomicSpqrStateSplitTbl ℓ Pt w)) e) e :=
-  compileExpr_sessSpqrExtCode_okT hw64 hB hw _
-    (atomicSpqrStateSplitTbl_OKT ℓ Pt w B hw64)
+      (compileExpr w (SessSpqr w (atomicSpqrStateSplitTbl ℓ Pt w)) e)
+      (exprLen (SessSpqr w (atomicSpqrStateSplitTbl ℓ Pt w)) e)
+      (exprReq (SessSpqr w (atomicSpqrStateSplitTbl ℓ Pt w)) e)
+      (exprExtra (SessSpqr w (atomicSpqrStateSplitTbl ℓ Pt w)) e) e :=
+  compileExpr_sessSpqrExtCode_okT hw64 hB hw _ (atomicSpqrStateSplitTbl_OKT ℓ Pt w B hw64)
     (atomicSpqrStateSplitTbl_covers_spqrStateSplit ℓ Pt w) e he
 
 end SessBCVars
+end SessVars
 
 theorem compileComp_of_exprGenHT {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
     {I : Iface S T} [BitCodec (Σ g : I.Tag, (I.dom g).denote)]
@@ -333,20 +171,36 @@ theorem compileComp_of_exprGenHT {S : Sig} {O : Ops S} {ι : Type} {T : OracleSp
   induction hX with
   | ret e X h =>
     intro hO _; obtain ⟨hl, time, hb, ok⟩ := hExpr e hO
-    exact ⟨hl, time, fun ρ => by have := hb ρ; have := h ρ; simp only [Comp.cost, Nat.mul_add, Nat.mul_one]; omega,
+    exact ⟨hl, time, fun ρ => by
+      have := hb ρ; have := h ρ; simp only [Comp.cost, Nat.mul_add, Nat.mul_one]; omega,
       fun p offs dst room o hr hblk => CompOKGHT_ret P e (ok p offs dst room o hr hblk)⟩
-  | bind c k _ _ _ _ _ h ihc ihk => exact fun hO hQ => genCHT_bind P c k (ihc hO.1 hQ.1) (ihk hO.2 hQ.2) h (by omega)
-  | ite b c d _ _ _ _ _ h ihc ihd => exact fun hO hQ => (hEC.ite_ok b c d _ _ _ _ _ _ _ _ _ _ _ _ (hExpr b hO.1) (ihc hO.2.1 hQ.1) (ihd hO.2.2 hQ.2)).mono_X h
-  | caseOpt e n s _ _ _ _ _ h ihn ihs => exact fun hO hQ => (hEC.caseOpt_ok e n s _ _ _ _ _ _ _ _ _ _ _ _ (hExpr e hO.1) (ihn hO.2.1 hQ.1) (ihs hO.2.2 hQ.2)).mono_X h
-  | caseSum e l r _ _ _ _ _ h ihl ihr => exact fun hO hQ => (hEC.caseSum_ok e l r _ _ _ _ _ _ _ _ _ _ _ _ (hExpr e hO.1) (ihl hO.2.1 hQ.1) (ihr hO.2.2 hQ.2)).mono_X h
+  | bind c k _ _ _ _ _ h ihc ihk =>
+    exact fun hO hQ => genCHT_bind P c k (ihc hO.1 hQ.1) (ihk hO.2 hQ.2) h (by omega)
+  | ite b c d _ _ _ _ _ h ihc ihd =>
+    exact fun hO hQ =>
+      (hEC.ite_ok b c d _ _ _ _ _ _ _ _ _ _ _ _ (hExpr b hO.1) (ihc hO.2.1 hQ.1) (ihd hO.2.2 hQ.2)).mono_X h
+  | caseOpt e n s _ _ _ _ _ h ihn ihs =>
+    exact fun hO hQ =>
+      (hEC.caseOpt_ok e n s _ _ _ _ _ _ _ _ _ _ _ _ (hExpr e hO.1) (ihn hO.2.1 hQ.1) (ihs hO.2.2 hQ.2)).mono_X h
+  | caseSum e l r _ _ _ _ _ h ihl ihr =>
+    exact fun hO hQ =>
+      (hEC.caseSum_ok e l r _ _ _ _ _ _ _ _ _ _ _ _ (hExpr e hO.1) (ihl hO.2.1 hQ.1) (ihr hO.2.2 hQ.2)).mono_X h
   | sample s e _ h => exact fun hO _ => (hEC.sample_ok s e _ _ _ _ (hExpr e hO)).mono_X h
   | query g e _ h => exact fun hO hQ => (hEC.query_ok g e _ _ _ _ hQ (hExpr e hO)).mono_X h
-  | iter n e body _ Y _ _ hY h ihb => exact fun hO hQ => (hEC.iter_ok n e body _ _ _ _ _ _ _ _ Y (hExpr e hO.1) (ihb hO.2 hQ) hY).mono_X h
-  | findM K l p _ _ _ h ihp => exact fun hO hQ => (hEC.findM_ok K l p _ _ _ _ _ _ _ _ (hExpr l hO.1) (ihp hO.2 hQ)).mono_X h
-  | anyM K l p _ _ _ h ihp => exact fun hO hQ => (hEC.anyM_ok K l p _ _ _ _ _ _ _ _ (hExpr l hO.1) (ihp hO.2 hQ)).mono_X h
-  | mapM K l f _ _ _ h ihf => exact fun hO hQ => (hEC.mapM_ok K l f _ _ _ _ _ _ _ _ (hExpr l hO.1) (ihf hO.2 hQ)).mono_X h
-  | consumeFirstM K l p mk _ _ _ h ihp => exact fun hO hQ => (hEC.consumeFirstM_ok K l p mk _ _ _ _ _ _ _ _ _ _ _ _ (hExpr l hO.1) (ihp hO.2.1 hQ) (hExpr mk hO.2.2)).mono_X h
-  | foldM K l z f _ Y _ _ hY h ihf => exact fun hO hQ => (hEC.foldM_ok K l z f _ _ _ _ _ _ _ _ _ _ _ _ Y (hExpr l hO.1) (hExpr z hO.2.1) (ihf hO.2.2 hQ) hY).mono_X h
+  | iter n e body _ Y _ _ hY h ihb =>
+    exact fun hO hQ => (hEC.iter_ok n e body _ _ _ _ _ _ _ _ Y (hExpr e hO.1) (ihb hO.2 hQ) hY).mono_X h
+  | findM K l p _ _ _ h ihp =>
+    exact fun hO hQ => (hEC.findM_ok K l p _ _ _ _ _ _ _ _ (hExpr l hO.1) (ihp hO.2 hQ)).mono_X h
+  | anyM K l p _ _ _ h ihp =>
+    exact fun hO hQ => (hEC.anyM_ok K l p _ _ _ _ _ _ _ _ (hExpr l hO.1) (ihp hO.2 hQ)).mono_X h
+  | mapM K l f _ _ _ h ihf =>
+    exact fun hO hQ => (hEC.mapM_ok K l f _ _ _ _ _ _ _ _ (hExpr l hO.1) (ihf hO.2 hQ)).mono_X h
+  | consumeFirstM K l p mk _ _ _ h ihp =>
+    exact fun hO hQ =>
+      (hEC.consumeFirstM_ok K l p mk _ _ _ _ _ _ _ _ _ _ _ _ (hExpr l hO.1) (ihp hO.2.1 hQ) (hExpr mk hO.2.2)).mono_X h
+  | foldM K l z f _ Y _ _ hY h ihf =>
+    exact fun hO hQ =>
+      (hEC.foldM_ok K l z f _ _ _ _ _ _ _ _ _ _ _ _ Y (hExpr l hO.1) (hExpr z hO.2.1) (ihf hO.2.2 hQ) hY).mono_X h
 
 section SessCompVars
 variable {ℓ : Nat} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
@@ -356,115 +210,38 @@ variable {ℓ : Nat} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
   [BitCodec (Σ g : I.Tag, (I.dom g).denote)]
   [BitCodec (Σ q : (Σ g : I.Tag, (I.dom g).denote), (wireSpec I).Range q)]
 
+local notation "ATy" => Ty (atomicSig ℓ Pt)
+local notation "SessOps" => atomicSessionOps ℓ Pt C K Dh encPt encT decT lam
+local notation "SessPure" => sessPureExtCode ℓ Pt C K Dh encPt encT decT lam
+local notation "SessSpqr" => sessSpqrExtCode C K Dh encPt encT decT lam
+
 theorem compileComp_sessPureExtCode_okHT (P : ∀ q : (wireSpec I).Domain, (wireSpec I).Range q → Prop)
-    {w B : Nat} {M : RAMMacros} {A : AnsPred I} {Uq : I.Tag → Prop}
-    (EC : ExtCodeC (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) I)
-    (hEC : ExtOKCHaltOn P Uq w M (aEnc ℓ Pt) A B (sessPureExtCode ℓ Pt C K Dh encPt encT decT lam w) EC)
+    {w B : Nat} {M : RAMMacros} {A : AnsPred I} {Uq : I.Tag → Prop} (EC : ExtCodeC SessOps I)
+    (hEC : ExtOKCHaltOn P Uq w M (aEnc ℓ Pt) A B (SessPure w) EC)
     (hw64 : 64 ≤ w) (hB : 28 ≤ B) (hw : 23 * w + 30 ≤ 128 * B)
-    {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
-    {cm : Comp (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) I Γ t} {X : Env Γ → Nat}
-    (hX : CompXB A (sessPureExtCode ℓ Pt C K Dh encPt encT decT lam w) EC cm X)
+    {Γ : List ATy} {t : ATy} {cm : Comp SessOps I Γ t} {X : Env Γ → Nat}
+    (hX : CompXB A (SessPure w) EC cm X)
     (hO : CompOps (sessLiftOpPred (fun o => compMFOpB o = true)) cm) (hQ : QueriesIn Uq cm) :
-    GenOKCHT P w M (aEnc ℓ Pt) A B
-      (compileComp w (sessPureExtCode ℓ Pt C K Dh encPt encT decT lam w) EC cm)
-      (compLen (sessPureExtCode ℓ Pt C K Dh encPt encT decT lam w) EC cm)
-      (compReq (sessPureExtCode ℓ Pt C K Dh encPt encT decT lam w) EC cm) X cm :=
-  compileComp_of_exprGenHT P _ EC (fun e he => compileExpr_sessPureExtCode_okT hw64 hB hw e he) hEC hB hX hO hQ
+    GenOKCHT P w M (aEnc ℓ Pt) A B (compileComp w (SessPure w) EC cm)
+      (compLen (SessPure w) EC cm) (compReq (SessPure w) EC cm) X cm :=
+  compileComp_of_exprGenHT P _ EC (fun e he => compileExpr_sessPureExtCode_okT hw64 hB hw e he)
+    hEC hB hX hO hQ
 
 theorem compileComp_sessSpqrExtCode_okHT (P : ∀ q : (wireSpec I).Domain, (wireSpec I).Range q → Prop)
     {w B : Nat} {M : RAMMacros} {A : AnsPred I} {Uq : I.Tag → Prop}
     (extraTbl : InlineTbl (atomicPureOps ℓ Pt))
-    (hOKT : InlineTbl.OKT w (@sEnc (atomicSig ℓ Pt) _) B extraTbl) (hCov : extraTbl.Covers .spqrStateSplit)
-    (EC : ExtCodeC (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) I)
-    (hEC : ExtOKCHaltOn P Uq w M (aEnc ℓ Pt) A B (sessSpqrExtCode C K Dh encPt encT decT lam w extraTbl) EC)
+    (hOKT : InlineTbl.OKT w (@sEnc (atomicSig ℓ Pt) _) B extraTbl)
+    (hCov : extraTbl.Covers .spqrStateSplit) (EC : ExtCodeC SessOps I)
+    (hEC : ExtOKCHaltOn P Uq w M (aEnc ℓ Pt) A B (SessSpqr w extraTbl) EC)
     (hw64 : 64 ≤ w) (hB : 28 ≤ B) (hw : 23 * w + 30 ≤ 128 * B)
-    {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
-    {cm : Comp (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) I Γ t} {X : Env Γ → Nat}
-    (hX : CompXB A (sessSpqrExtCode C K Dh encPt encT decT lam w extraTbl) EC cm X)
+    {Γ : List ATy} {t : ATy} {cm : Comp SessOps I Γ t} {X : Env Γ → Nat}
+    (hX : CompXB A (SessSpqr w extraTbl) EC cm X)
     (hO : CompOps (sessLiftOpPred (fun o => pureOkOpB o = true)) cm) (hQ : QueriesIn Uq cm) :
-    GenOKCHT P w M (aEnc ℓ Pt) A B
-      (compileComp w (sessSpqrExtCode C K Dh encPt encT decT lam w extraTbl) EC cm)
-      (compLen (sessSpqrExtCode C K Dh encPt encT decT lam w extraTbl) EC cm)
-      (compReq (sessSpqrExtCode C K Dh encPt encT decT lam w extraTbl) EC cm) X cm :=
+    GenOKCHT P w M (aEnc ℓ Pt) A B (compileComp w (SessSpqr w extraTbl) EC cm)
+      (compLen (SessSpqr w extraTbl) EC cm) (compReq (SessSpqr w extraTbl) EC cm) X cm :=
   compileComp_of_exprGenHT P _ EC
     (fun e he => compileExpr_sessSpqrExtCode_okT hw64 hB hw extraTbl hOKT hCov e he) hEC hB hX hO hQ
 
 end SessCompVars
-
-end SessionSpqrTouched
-
-/-! ## 3. Machine-Checked Regime A (`w = 64, n = 2 ^ 20`) & Regime B (`w = 192, n = 2 ^ 130`) Witnesses -/
-
-section SatisfiabilityWitnesses
-
-/-- **Regime A (`w = 64, n = 2 ^ 20`) non-vacuous satisfiability witness** for `WireFormats97`:
-simultaneously discharges `64 ≤ w`, `28 ≤ 35`, `23 * w + 30 ≤ 128 * 35`, `RAMWidthOK 64 T n`,
-`NatWidthOK 64 HB Δ n tS`, `LayoutOK`, `Hmax + tS ≤ bankSize ≤ 2 ^ 64`, `97 / 97` pure-op
-`ExtOKOnT` on `compFullEMF97` (`RAMMacros.none`), and `pureOkOpB` `ExtOKOnT` on Session's SPQR
-inline table (`RAMMacros.none`). -/
-theorem wireFormats97_witness_regimeA_w64 :
-    ∃ (w n T FB HB dst room Δ tS bankSize : Nat),
-      w = 64 ∧
-      n = 2 ^ 20 ∧
-      64 ≤ w ∧
-      28 ≤ 35 ∧
-      23 * w + 30 ≤ 128 * 35 ∧
-      RAMWidthOK w T n ∧
-      NatWidthOK w HB Δ n tS ∧
-      LayoutOK FB HB dst room ∧
-      Hmax HB Δ n + tS ≤ bankSize ∧
-      bankSize ≤ 2 ^ w ∧
-      ExtOKOnT (fun o => (atomicPureOps 0 (BitVec 256)).opSize o ≤ compOpSizeCap)
-        w RAMMacros.none (@sEnc (atomicSig 0 (BitVec 256)) _) 35
-        (compFullEMF97 0 (BitVec 256) w) ∧
-      ExtOKOnT (fun o => pureOkOpB o = true)
-        w RAMMacros.none (@sEnc (atomicSig 0 (BitVec 256)) _) 35
-        (inlineE ((compMFTbl 0 (BitVec 256) w).orElse
-          (atomicSpqrStateSplitTbl 0 (BitVec 256) w))) :=
-  ⟨64, 2 ^ 20, 2 ^ 40, 2 ^ 18, 2 ^ 20, 4, 256, 2 ^ 20, 2 ^ 20, 2 ^ 50,
-    rfl, rfl, le_rfl, by decide, by decide,
-    by unfold RAMWidthOK; exact Nat.succ_le_of_lt (Nat.log_lt_of_lt_pow (by decide) (by decide)),
-    ⟨by decide, by simp [_root_.MainSecurity.Fits, Hmax]⟩,
-    ⟨by decide, by decide, by decide⟩,
-    by simp [Hmax],
-    by decide,
-    compFullEMF97_extOKOnT_cap 0 (BitVec 256) 64 35 le_rfl (by decide) RAMMacros.none,
-    sessSpqrPureEMF97_extOKOnT 0 (BitVec 256) 64 35 le_rfl (by decide) RAMMacros.none⟩
-
-/-- **Regime B (`w = 192, n = 2 ^ 130`) non-vacuous satisfiability witness** for `WireFormats97`:
-simultaneously discharges `64 ≤ w`, `28 ≤ 35`, `23 * w + 30 ≤ 128 * 35` (`4446 ≤ 4480`),
-`RAMWidthOK 192 T n`, `NatWidthOK 192 HB Δ n tS`, `LayoutOK`, `Hmax + tS ≤ bankSize ≤ 2 ^ 192`,
-`97 / 97` pure-op `ExtOKOnT` on `compFullEMF97` (`RAMMacros.none`), and `pureOkOpB` `ExtOKOnT` on
-Session's SPQR inline table (`RAMMacros.none`). -/
-theorem wireFormats97_witness_regimeB_w192_n130 :
-    ∃ (w n T FB HB dst room Δ tS bankSize : Nat),
-      w = 192 ∧
-      n = 2 ^ 130 ∧
-      64 ≤ w ∧
-      28 ≤ 35 ∧
-      23 * w + 30 ≤ 128 * 35 ∧
-      RAMWidthOK w T n ∧
-      NatWidthOK w HB Δ n tS ∧
-      LayoutOK FB HB dst room ∧
-      Hmax HB Δ n + tS ≤ bankSize ∧
-      bankSize ≤ 2 ^ w ∧
-      ExtOKOnT (fun o => (atomicPureOps 0 (BitVec 256)).opSize o ≤ compOpSizeCap)
-        w RAMMacros.none (@sEnc (atomicSig 0 (BitVec 256)) _) 35
-        (compFullEMF97 0 (BitVec 256) w) ∧
-      ExtOKOnT (fun o => pureOkOpB o = true)
-        w RAMMacros.none (@sEnc (atomicSig 0 (BitVec 256)) _) 35
-        (inlineE ((compMFTbl 0 (BitVec 256) w).orElse
-          (atomicSpqrStateSplitTbl 0 (BitVec 256) w))) :=
-  ⟨192, 2 ^ 130, 2 ^ 170, 2 ^ 132, 2 ^ 136, 4, 256, 2 ^ 24, 2 ^ 24, 2 ^ 180,
-    rfl, rfl, by decide, by decide, by decide,
-    by unfold RAMWidthOK; exact Nat.succ_le_of_lt (Nat.log_lt_of_lt_pow (by decide) (by decide)),
-    ⟨by decide, by simp [_root_.MainSecurity.Fits, Hmax]⟩,
-    ⟨by decide, by decide, by decide⟩,
-    by simp [Hmax],
-    by decide,
-    compFullEMF97_extOKOnT_cap 0 (BitVec 256) 192 35 (by decide) (by decide) RAMMacros.none,
-    sessSpqrPureEMF97_extOKOnT 0 (BitVec 256) 192 35 (by decide) (by decide) RAMMacros.none⟩
-
-end SatisfiabilityWitnesses
 
 end Computational.Proofs.WordRAM.Compile.Touched.WireFormats97

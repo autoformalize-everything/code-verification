@@ -57,6 +57,7 @@ namespace LibsignalBinary.Proofs.Cli.RatchetDecrypt3
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
+open LibsignalBinary.Proofs.Runtime.Defs (openatCap)
 open AtomSep (AbiCallOk Dfrac CalleeSavedPreserved MachineRegs SepProp SepPersistent StackBelow
   Entails Reaches emp emp_sepConj sepConj_emp sepConj_assoc sepConj_mono_left sepConj_mono_right
   pure_sepConj_elim_left pure_sepConj_intro_left sepExists_intro
@@ -697,14 +698,14 @@ private theorem dec_save_and_store_from_2188 {onExit : ProcessOutcome → Prop} 
         DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full
           (dirUpsert chIdPeers rName remoteIk.publicKey.serialize) ∗
         DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full (dirUpsert chSess (addressTextBytes rName rDev) serBs) ∗
-        fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa' sa' ∗ Frame ⊢ Out)
+        openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa' sa' ∗ Frame ⊢ Out)
     (hwandErr : ∀ (pa' sa' : Nat) (c2 c3 : DirChanges), sops.sessEnc [] (some sd'') = none →
       paOrig ≤ pa' → saOrig ≤ sa' →
       PollReadyVecResultOwn m.Block sretPtr none ∗ CliAddressRef m.Block remotePtr dqR rName rDev ∗
         DirOwn m.Block idPtr 1#64 0 .full chIdOwn ∗
         DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full c2 ∗
         DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full c3 ∗
-        fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa' sa' ∗ Frame ⊢ Out) :
+        openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa' sa' ∗ Frame ⊢ Out) :
     let spF := rb0.sp - 3856#64
     Reaches onExit (pl.atomAddr decryptSignalAtom.id + 0x2188#64)
       (ctx ∗ regsOwn rb ∗ StackBelow spF rem ∗ ptsToUninit sretPtr 48 ∗
@@ -719,7 +720,7 @@ private theorem dec_save_and_store_from_2188 {onExit : ProcessOutcome → Prop} 
         DirOwn m.Block idPtr 1#64 0 .full chIdOwn ∗
         DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full chIdPeers ∗
         DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗
-        fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa sa ∗ Frame)
+        openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa sa ∗ Frame)
       (DecExitPost rb0 rem Out) := by
   intro spF; have hspF_al : spF.toNat % 16 = 0 := by dsimp only [spF]; bv_omega
   have hs610_al : (spF + 0x610#64).toNat % 8 = 0 := by dsimp only [spF]; bv_omega
@@ -893,7 +894,7 @@ private theorem dec_save_and_store_from_2188 {onExit : ProcessOutcome → Prop} 
           DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full
             (dirUpsert chIdPeers rName remoteIk.publicKey.serialize) ∗
           DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full (dirUpsert chSess (addressTextBytes rName rDev) serBs) ∗
-          fdCredit 1 ∗ fsEntries dqFs entries ∗ Frame)
+          openatCap ∗ fsEntries dqFs entries ∗ Frame)
         hpl hctx hs.runtimeCtx hm hsp0 hf_le (by omega) hsret_al hsret_48 rfl rfl rfl rfl (simdV10To15Eq_upd hsF)
         (by refine Entails.trans (by sep_perm) (hwandOk pa2 sa2 serBs hsess (by omega) (by omega))))
   | none =>
@@ -935,7 +936,7 @@ private theorem dec_save_and_store_from_2188 {onExit : ProcessOutcome → Prop} 
               DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full
                 (dirUpsert chIdPeers rName remoteIk.publicKey.serialize) ∗
               DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗
-              fdCredit 1 ∗ fsEntries dqFs entries ∗ Frame)
+              openatCap ∗ fsEntries dqFs entries ∗ Frame)
             hpl hctx hs.runtimeCtx hm hsp0 hf_le (by omega) hsret_al hsret_48 hl40 rfl rfl rfl hwSpe.2 hbfi
             (simdV10To15Eq_upd hsF)
             (by rw [show rErr.x25 = wSpe from rfl]
@@ -946,7 +947,7 @@ private theorem dec_save_and_store_from_2188 {onExit : ProcessOutcome → Prop} 
                   DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full
                     (dirUpsert chIdPeers rName remoteIk.publicKey.serialize) ∗
                   DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗
-                  fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa2 sa2 ∗ Frame
+                  openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa2 sa2 ∗ Frame
                 refine Entails.trans (by dsimp only [rest]; sep_perm : _ ⊢
                   ((ptsToU64 sretPtr .full wSpe ∗ ptsTo (sretPtr + 8#64) .full bs40) ∗
                     ((ptsToU64 sretPtr .full wSpe ∗ ptsTo (sretPtr + 8#64) .full bs40) -∗ SignalProtocolErrorAnyOwn m.Block sretPtr .full)) ∗ rest) ?_
@@ -1064,7 +1065,7 @@ theorem dec_store_tail_from_07bc {onExit : ProcessOutcome → Prop} {pl : LinkPl
             DirOwn m.Block idPtr 1#64 0 .full chIdOwn ∗
             DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full chIdPeers ∗
             DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗
-            fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa' sa' ∗ Frame ⊢ Out
+            openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa' sa' ∗ Frame ⊢ Out
       | some peerOpt =>
         let trusted := match peerOpt with | none => true | some known => known == remoteIk
         if !trusted then
@@ -1073,7 +1074,7 @@ theorem dec_store_tail_from_07bc {onExit : ProcessOutcome → Prop} {pl : LinkPl
               DirOwn m.Block idPtr 1#64 0 .full chIdOwn ∗
               DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full chIdPeers ∗
               DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗
-              fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa' sa' ∗ Frame ⊢ Out
+              openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa' sa' ∗ Frame ⊢ Out
         else
           match sops.sessEnc [] (some sd'') with
           | none =>
@@ -1082,7 +1083,7 @@ theorem dec_store_tail_from_07bc {onExit : ProcessOutcome → Prop} {pl : LinkPl
                 DirOwn m.Block idPtr 1#64 0 .full chIdOwn ∗
                 DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full c2 ∗
                 DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full c3 ∗
-                fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa' sa' ∗ Frame ⊢ Out
+                openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa' sa' ∗ Frame ⊢ Out
           | some serBs =>
             ∀ (pa' sa' : Nat), paOrig ≤ pa' → saOrig ≤ sa' →
               PollReadyVecResultOwn m.Block sretPtr (some pt) ∗ CliAddressRef m.Block remotePtr dqR rName rDev ∗
@@ -1090,7 +1091,7 @@ theorem dec_store_tail_from_07bc {onExit : ProcessOutcome → Prop} {pl : LinkPl
                 DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full
                   (dirUpsert chIdPeers rName remoteIk.publicKey.serialize) ∗
                 DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full (dirUpsert chSess (addressTextBytes rName rDev) serBs) ∗
-                fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa' sa' ∗ Frame ⊢ Out) :
+                openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa' sa' ∗ Frame ⊢ Out) :
     let spF := rb0.sp - 3856#64
     Reaches onExit (pl.atomAddr decryptSignalAtom.id + 0x07bc#64)
       (ctx ∗ regsOwn rb ∗ StackBelow spF rem ∗ ptsToUninit sretPtr 48 ∗
@@ -1108,7 +1109,7 @@ theorem dec_store_tail_from_07bc {onExit : ProcessOutcome → Prop} {pl : LinkPl
         DirOwn m.Block idPtr 1#64 0 .full chIdOwn ∗
         DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full chIdPeers ∗
         DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗
-        fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa sa ∗ Frame)
+        openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa sa ∗ Frame)
       (DecExitPost rb0 rem Out) := by
   intro spF; have hspF_al : spF.toNat % 16 = 0 := by dsimp only [spF]; bv_omega
   have hs610_al : (spF + 0x610#64).toNat % 8 = 0 := by dsimp only [spF]; bv_omega
@@ -1237,7 +1238,7 @@ theorem dec_store_tail_from_07bc {onExit : ProcessOutcome → Prop} {pl : LinkPl
                 DirOwn m.Block idPtr 1#64 0 .full chIdOwn ∗
                 DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full chIdPeers ∗
                 DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗
-                fdCredit 1 ∗ fsEntries dqFs entries ∗ Frame)
+                openatCap ∗ fsEntries dqFs entries ∗ Frame)
               hpl hctx hs.runtimeCtx hm hsp0 hf_le (by omega) hsret_al hsret_48 hl40 rfl rfl rfl hwSpe.2 hbfi
               (simdV10To15Eq_upd hsD)
               (by rw [show rErr.x25 = wSpe from rfl]; have hwE := hwand paT saT (by omega) (by omega)
@@ -1246,7 +1247,7 @@ theorem dec_store_tail_from_07bc {onExit : ProcessOutcome → Prop} {pl : LinkPl
                     DirOwn m.Block idPtr 1#64 0 .full chIdOwn ∗
                     DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full chIdPeers ∗
                     DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗
-                    fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap paT saT ∗ Frame
+                    openatCap ∗ fsEntries dqFs entries ∗ m.Heap paT saT ∗ Frame
                   refine Entails.trans (by dsimp only [rest]; sep_perm : _ ⊢
                     ((ptsToU64 sretPtr .full wSpe ∗ ptsTo (sretPtr + 8#64) .full (b0 :: b1 :: b2 :: b3 :: rest36)) ∗
                       ((ptsToU64 sretPtr .full wSpe ∗ ptsTo (sretPtr + 8#64) .full (b0 :: b1 :: b2 :: b3 :: rest36)) -∗
@@ -1305,7 +1306,7 @@ theorem dec_store_tail_from_07bc {onExit : ProcessOutcome → Prop} {pl : LinkPl
             (Frame := DirOwn m.Block idPtr 1#64 0 .full chIdOwn ∗
               DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full chIdPeers ∗
               DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗
-              fdCredit 1 ∗ fsEntries dqFs entries ∗ Frame)
+              openatCap ∗ fsEntries dqFs entries ∗ Frame)
             hpl hctx hs.runtime hs.runtimeCtx hm hsp0 hf_le (by omega) hsret_al hsret_48
             hrem_ne hrem_al hrName_le (by omega) (by omega) rfl rfl rfl (simdV10To15Eq_upd hsD)
             fun pa' sa' hpa' hsa' => Entails.trans (by sep_perm) (hwand pa' sa' (by omega) (by omega)))

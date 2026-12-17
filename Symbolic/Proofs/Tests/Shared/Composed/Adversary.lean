@@ -10,54 +10,16 @@ limitations under the License.
 module
 
 public import Symbolic.Proofs.Tests.Shared.Composed.HonestSession -- proof-setup: allow-public-import
-import Init.Data.String.Defs
-import DY.Bytes.Basic
-import DY.ALaCarte.Basic
-import DY.ALaCarte.Ordering
-import DY.Trace.Basic
-import DY.Trace.Monad
-import DY.Trace.Manipulation
-import DY.Trace.BaseAttackerKnowledge
-import DY.Actions.Network
-import DY.Actions.PersistentLocalState
-import DY.Actions.PersistentGlobalState
-import DY.Actions.ProtocolEvent
-import DY.Actions.Random
-import DY.Bytes.AttackerKnowledge
-import DY.EquationalTheory.Literal
-import DY.EquationalTheory.Concat
-import DY.EquationalTheory.DiffieHellman
-import DY.EquationalTheory.KdfExtract
-import DY.EquationalTheory.Sign
-import Symbolic.Specifications.Model.EquationalTheory.SymEnc
-import Symbolic.Specifications.Model.EquationalTheory.Trunc
-import Symbolic.Specifications.Model.EquationalTheory.X25519
-import Symbolic.Specifications.Model.EquationalTheory.Kem
-import Symbolic.Specifications.Model.EquationalTheory.Spqr
-import Symbolic.Specifications.Model.EquationalTheory.TrWireMsg
 import Symbolic.Proofs.Tests.Shared.Composed.PrunedSpecLemmas
-import DyLeanLemmas.DY.Bytes.Basic
-import DyLeanLemmas.DY.ALaCarte.Basic
-import DyLeanLemmas.DY.Trace.Basic
-import DyLeanLemmas.DY.Trace.Monad
-import DyLeanLemmas.DY.Trace.Manipulation
-import DyLeanLemmas.DY.Trace.BaseAttackerKnowledge
-import DyLeanLemmas.DY.Actions.Network
-import DyLeanLemmas.DY.Actions.PersistentLocalState
-import DyLeanLemmas.DY.Actions.PersistentGlobalState
-import DyLeanLemmas.DY.Actions.ProtocolEvent
-import DyLeanLemmas.DY.Actions.Random
-import DyLeanLemmas.DY.Bytes.AttackerKnowledge
 import DyLeanLemmas.DY.EquationalTheory.KdfExtract
 import DyLeanLemmas.DY.EquationalTheory.Sign
 
 /-!
 # Shared Adversarial Combinators, Knowledge Lemmas, and Witness Traces
 
-Defines symbolic `Runs` combinators, trace builders, and reachability wrappers for PQXDH and
-Triple Ratchet adversary and compromise transitions in `DY.Libsignal.Composed.reachability`,
-establishes `AttackerKnows` derivation lemmas for `HandshakeKeys` and forged bundles or prekey
-messages, and constructs concrete reachable compromise witness traces.
+Defines symbolic `Runs` combinators, trace builders, reachability wrappers, `AttackerKnows`
+derivation lemmas, parametric `bobFinishTr` / `PqWit` witness constructors, and concrete
+reachable compromise witness bundles for the composed PQXDH + Triple Ratchet protocol.
 -/
 
 public section
@@ -66,159 +28,122 @@ set_option autoImplicit false
 
 namespace Symbolic.Proofs.Tests.Shared.Composed.Adversary
 
-open Symbolic.Proofs.DyWP.ComposedWP (append1_ev_at append2_ev_at append2_snd_at append_len at?_append_at at?_mono bytesToLiteral_spqrSendMsg evIdxOf evIdxOf_append_ev evIdxOf_append_ev_false evIdxOf_append_non evIdxOf_nil eventLoggedAt_mono eventLoggedAt_of_at? isCanonicalKey_dhPk isCurrentSnapshot_append_self le_append2 le_append_of_le mem_evIdxOf messageSentAt_of_at? normalizeX25519Key_dhPk not_logged_of_evIdxOf someEventB_of_at? someEventB_of_evIdxOf_nil x25519LowOrder_dhPk)
-open Symbolic.Proofs.Tests.Shared.Composed.HonestSession (bh1 cA0 cBOpk cB'Opk coins0Opk dhsAOpk
-  dhsB1 evIdx evIdx_t4_false ikA ikB isCompromise key0Opk keys1 keysOpk kh1 khOpk length_wTrOpk
-  m0Opk mem_evIdx mhOpk noCompromise_idx noCompromise_of_evIdx noCompromise_opk_idx not_logged
-  o1 oOpk opkB pqm0Opk pqNonce pqskB recv7Opk seedB0Opk seedB0Opk_eq spkB spkNonce stA0 stA0Opk
-  stB00 stB00Opk stB0'Opk t1 t1_eq t1_length t2 t2_eq t2_length t3 t3_eq t3_length t4 t4_eq
-  t4_facts t4_ikA_at t4_ikB_at t4Opk t4Opk_length t4_length t4_reach t5 t5Opk t5Opk_length
-  t5Opk_le_wTrOpk t5_aliceDone_at t5_length t5_reach t5_stA0_at t6 t6Opk t6Opk_length t6Opk_reach
-  t7 t7Opk t8 t8_bobDone_at t8_length t8_reach wTrOpk wTrOpk_bobDone_at wTrOpk_reach wTr_le_facts)
+open Symbolic.Proofs.DyWP.ComposedWP (append1_ev_at append2_ev_at append2_snd_at append_len
+  at?_append_at at?_mono bytesToLiteral_spqrSendMsg evIdxOf evIdxOf_append_ev
+  evIdxOf_append_ev_false evIdxOf_append_non evIdxOf_nil eventLoggedAt_mono eventLoggedAt_of_at?
+  isCanonicalKey_dhPk isCurrentSnapshot_append_self le_append2 le_append_of_le mem_evIdxOf
+  messageSentAt_of_at? normalizeX25519Key_dhPk not_logged_of_evIdxOf someEventB_of_at?
+  someEventB_of_evIdxOf_nil x25519LowOrder_dhPk)
+open Symbolic.Proofs.Tests.Shared.Composed.HonestSession (bh1 coins0Opk dhsAOpk evIdx
+  evIdx_t4_false ikA ikB isCompromise key0Opk keys1 keysOpk kh1 khOpk m0Opk mem_evIdx mhOpk
+  not_logged o1 oOpk opkB pqm0Opk pqskB recv7Opk seedB0Opk_eq spkB stA0Opk t1_eq t2_eq t3_eq t4
+  t4_eq t4_facts t4_ikA_at t4_ikB_at t4Opk t4Opk_length t4_length t4_reach t5 t5Opk t5Opk_length
+  t5_aliceDone_at t5_length t5_reach t6 t6Opk t6Opk_length t6Opk_reach t7 t8 t8_bobDone_at
+  t8_length t8_reach wTr_le_facts)
 open Symbolic.Proofs.Tests.Shared.Composed.PrunedSpecLemmas (spqrRecv_init_agree)
-open Symbolic.Proofs.Tests.Shared.Composed.Runs (EvC EvP EvT NetE RndE Runs Runs.aliceStart
-  Runs.aliceStartOpk Runs.bobStart Runs.bobStartOpk Runs.exposeCkr Runs.exposeCks Runs.exposeDhs
-  Runs.exposeRk Runs.exposeSkipped Runs.exposeSpqr Runs.genPQPrekey Runs.genSignedPrekey
-  Runs.getKey Runs.logEvent Runs.messageEncrypt Runs.receiveMessage Runs.registerIdentity
-  Runs.guardTrace Runs.requireTracePredicate Runs.sendMessage StP StT agree_comm aliceOut
-  aliceOutOpk aliceOutOpt aliceSt aliceStart_reachable aliceTr aliceTrOpk aliceTrOpt aliceTrOpt_le
-  bobAgreement_honest bobAgreement_honest_opk bobOut bobSt0 bobStart_reachable breakDH_reachable
+open Symbolic.Proofs.Tests.Shared.Composed.Runs (EvC EvP EvT NetE RndE Runs StP StT agree_comm
+  aliceOut aliceOutOpt aliceSt aliceStart_reachable aliceTr aliceTrOpk aliceTrOpt aliceTrOpt_le
+  bobAgreement_honest bobAgreement_honest_opk bobSt0 bobStart_reachable breakDH_reachable
   breakKEM_reachable compromiseIK_reachable compromiseOPK_reachable compromisePQSPK_reachable
   compromiseSPK_reachable createChain_comm dec_ok encMsg encSig encTr encTr_le encTr_msg_at
   encTr_pq_at encTr_pq_pre evIdxOf_aliceTrOpt_false evIdxOf_encTr_pq exposeCkrTr exposeCksTr
-  exposeDhsTr exposeKey_reachable exposeRkTr exposeSkippedTr exposeSkipped_reachable exposeSpqrTr
-  exposeSpqr_reachable genOneTimePrekeyTr genPQPrekeyTr genSignedPrekeyTr invertDH_reachable
-  invertKEM_reachable kemDecap_kemEncap mac_ok messageEncrypt_reachable parse_encMsg ratchetState
-  reach_of_runs recvSt registerCorruptIdentity_reachable registerIdentityTr rnd runs_cast
-  sendMessage_reachable skipTr skipTr_zero)
+  exposeDhsTr exposeKey_reachable exposeRkTr exposeSkippedTr exposeSkipped_reachable
+  genOneTimePrekeyTr genPQPrekeyTr genSignedPrekeyTr invertDH_reachable invertKEM_reachable
+  kemDecap_kemEncap mac_ok messageEncrypt_reachable parse_encMsg ratchetState reach_of_runs recvSt
+  registerCorruptIdentity_reachable registerIdentityTr rnd runs_cast sendMessage_reachable
+  skipTr_zero)
 open DY DY.Comparse DY.DiffieHellman DY.PQKem DY.Literal DY.Concat DY.Libsignal DY.Libsignal.Composed
-open TripleRatchet (RecvChain SessionInfo KeyDir KeyComponent SignalMsg hmac kdfCk chainKeyAt
-  createChain x25519LowOrder computeMac messageVersion maxReceiverChains maxForwardJumps u32Max
-  lit litByte hkdfBlock1 hkdfBlock2 hkdfBlock3 zeroSalt consumeMessageKey
-  findRecvChain setRecvChain recvChainFor TRState TREvent TRSignalMsg spqrA2B spqrB2A trMsgKeys
-  trHonestWireMsg parseTrSignalMsg)
-open PQXDH (PQXDHState PQXDHEvent KeyKind HandshakeKeys BundleHandles BobKeyHandles
-  PreKeyMsgHandles serializedIk AliceHandshakeOut BobHandshakeOut aliceAgreement bobAgreement
-  pqxdhKdf pqxdhIkm pqxdhLabel discontinuity agree isCanonicalKey encodeEC encodeKEM NoCompromise
-  HonestRun KeyKnown IsHandshakeBlock LoggedBefore SessionStateExposed errToOption)
-
+open TripleRatchet (RecvChain SessionInfo hmac kdfCk createChain maxReceiverChains u32Max lit
+  hkdfBlock1 hkdfBlock2 hkdfBlock3 findRecvChain setRecvChain TRState TREvent spqrA2B spqrB2A)
+open PQXDH (PQXDHEvent HandshakeKeys BundleHandles BobKeyHandles PreKeyMsgHandles serializedIk
+  AliceHandshakeOut aliceAgreement bobAgreement pqxdhKdf pqxdhIkm isCanonicalKey encodeEC encodeKEM
+  IsHandshakeBlock LoggedBefore SessionStateExposed)
 open Bytes.AttackerKnows (prove)
 
 /-! ## Adversary and Compromise Transition Wrappers -/
 
 theorem sendAttacker_reach {tr : ExecTrace} (h : tr.Reachable reachability) {b : Bytes}
-    (hb : b.AttackerKnows tr) : (tr.append (NetE b)).Reachable reachability :=
-  sendMessage_reachable h hb
+    (hb : b.AttackerKnows tr) : (tr.append (NetE b)).Reachable reachability := sendMessage_reachable h hb
 
-@[expose] def regCorruptTr (tr : ExecTrace) (p : Participant) (ik : Bytes) : ExecTrace :=
+private def regCorruptTr (tr : ExecTrace) (p : Participant) (ik : Bytes) : ExecTrace :=
   (tr.append (EvP (.IdentityRegistered p (dhPk ik) (Signature.vk ik) false))).append
     (EvP (.CompromisedIK p (dhPk ik)))
 
-theorem Runs.registerCorruptIdentity {tr : ExecTrace} {p : Participant} {skIdx : Nat} {ik : Bytes}
-    (hunreg : (!PQXDH.isRegisteredB tr p) = true) (hnet : tr.at? skIdx = some (NetE ik)) :
-    Runs (PQXDH.registerCorruptIdentity p skIdx) tr () (regCorruptTr tr p ik) := by
-  unfold PQXDH.registerCorruptIdentity
-  exact Runs.bind (Runs.requireTracePredicate hunreg) (Runs.bind (Runs.receiveMessage hnet)
-    (Runs.bind (Runs.logEvent _ _) (Runs.logEvent _ _)))
-
-theorem regCorruptTr_reach {tr : ExecTrace} {p : Participant} {skIdx : Nat} {ik : Bytes}
+private theorem regCorruptTr_reach {tr : ExecTrace} {p : Participant} {skIdx : Nat} {ik : Bytes}
     (hr : tr.Reachable reachability) (hunreg : (!PQXDH.isRegisteredB tr p) = true)
     (hnet : tr.at? skIdx = some (NetE ik)) : (regCorruptTr tr p ik).Reachable reachability :=
-  reach_of_runs (Runs.registerCorruptIdentity hunreg hnet) (registerCorruptIdentity_reachable hr)
+  reach_of_runs (x := PQXDH.registerCorruptIdentity p skIdx)
+    (by unfold PQXDH.registerCorruptIdentity
+        exact Runs.bind (Runs.requireTracePredicate hunreg)
+          (Runs.bind (Runs.receiveMessage hnet) (Runs.bind (Runs.logEvent _ _) (Runs.logEvent _ _))))
+    (registerCorruptIdentity_reachable hr)
 
 @[expose] def compIkTr (tr : ExecTrace) (p : Participant) (ik : Bytes) : ExecTrace :=
   (tr.append (EvP (.CompromisedIK p (dhPk ik)))).append (NetE ik)
-theorem Runs.compromiseIK {tr : ExecTrace} {p : Participant} {idx : Nat} {ik : Bytes}
-    (hst : tr.at? idx = some (StP p { kind := .identity, sk := ik })) :
-    Runs (PQXDH.compromiseIK p idx) tr (tr.length + 1) (compIkTr tr p ik) := by
-  unfold PQXDH.compromiseIK
-  exact runs_cast (Runs.bind (Runs.getKey hst) (Runs.bind (Runs.logEvent _ _) (Runs.sendMessage _ _))) (append_len _ _) rfl
+private def compSpkTr (tr : ExecTrace) (b : Participant) (spk : Bytes) : ExecTrace :=
+  (tr.append (EvP (.CompromisedSPK b (dhPk spk)))).append (NetE spk)
+private def compPqTr (tr : ExecTrace) (b : Participant) (pqsk : Bytes) : ExecTrace :=
+  (tr.append (EvP (.CompromisedPQSPK b (kemPk pqsk)))).append (NetE pqsk)
+private def compOpkTr (tr : ExecTrace) (b : Participant) (opk : Bytes) : ExecTrace :=
+  (tr.append (EvP (.CompromisedOPK b (dhPk opk)))).append (NetE opk)
+@[expose] def breakDHTr (tr : ExecTrace) : ExecTrace := tr.append (EvP .BrokenDH)
+private def breakKEMTr (tr : ExecTrace) : ExecTrace := tr.append (EvP .BrokenKEM)
+@[expose] def invertTr (tr : ExecTrace) (sk : Bytes) : ExecTrace := tr.append (NetE sk)
+
 theorem compIkTr_reach {tr : ExecTrace} {p : Participant} {idx : Nat} {ik : Bytes}
     (hr : tr.Reachable reachability) (hst : tr.at? idx = some (StP p { kind := .identity, sk := ik })) :
     (compIkTr tr p ik).Reachable reachability :=
-  reach_of_runs (Runs.compromiseIK hst) (compromiseIK_reachable hr)
+  reach_of_runs (runs_cast (Runs.bind (Runs.getKey hst) (Runs.bind (Runs.logEvent _ _) (Runs.sendMessage _ _)))
+    (append_len _ _) rfl) (compromiseIK_reachable hr)
 
-@[expose] def compSpkTr (tr : ExecTrace) (b : Participant) (spk : Bytes) : ExecTrace :=
-  (tr.append (EvP (.CompromisedSPK b (dhPk spk)))).append (NetE spk)
-theorem Runs.compromiseSPK {tr : ExecTrace} {b : Participant} {idx : Nat} {spk : Bytes}
-    (hst : tr.at? idx = some (StP b { kind := .signedPrekey, sk := spk })) :
-    Runs (PQXDH.compromiseSPK b idx) tr (tr.length + 1) (compSpkTr tr b spk) := by
-  unfold PQXDH.compromiseSPK
-  exact runs_cast (Runs.bind (Runs.getKey hst) (Runs.bind (Runs.logEvent _ _) (Runs.sendMessage _ _))) (append_len _ _) rfl
-theorem compSpkTr_reach {tr : ExecTrace} {b : Participant} {idx : Nat} {spk : Bytes}
+private theorem compSpkTr_reach {tr : ExecTrace} {b : Participant} {idx : Nat} {spk : Bytes}
     (hr : tr.Reachable reachability) (hst : tr.at? idx = some (StP b { kind := .signedPrekey, sk := spk })) :
     (compSpkTr tr b spk).Reachable reachability :=
-  reach_of_runs (Runs.compromiseSPK hst) (compromiseSPK_reachable hr)
+  reach_of_runs (runs_cast (Runs.bind (Runs.getKey hst) (Runs.bind (Runs.logEvent _ _) (Runs.sendMessage _ _)))
+    (append_len _ _) rfl) (compromiseSPK_reachable hr)
 
-@[expose] def compPqTr (tr : ExecTrace) (b : Participant) (pqsk : Bytes) : ExecTrace :=
-  (tr.append (EvP (.CompromisedPQSPK b (kemPk pqsk)))).append (NetE pqsk)
-theorem Runs.compromisePQSPK {tr : ExecTrace} {b : Participant} {idx : Nat} {pqsk : Bytes}
-    (hst : tr.at? idx = some (StP b { kind := .pqPrekey, sk := pqsk })) :
-    Runs (PQXDH.compromisePQSPK b idx) tr (tr.length + 1) (compPqTr tr b pqsk) := by
-  unfold PQXDH.compromisePQSPK
-  exact runs_cast (Runs.bind (Runs.getKey hst) (Runs.bind (Runs.logEvent _ _) (Runs.sendMessage _ _))) (append_len _ _) rfl
-theorem compPqTr_reach {tr : ExecTrace} {b : Participant} {idx : Nat} {pqsk : Bytes}
+private theorem compPqTr_reach {tr : ExecTrace} {b : Participant} {idx : Nat} {pqsk : Bytes}
     (hr : tr.Reachable reachability) (hst : tr.at? idx = some (StP b { kind := .pqPrekey, sk := pqsk })) :
     (compPqTr tr b pqsk).Reachable reachability :=
-  reach_of_runs (Runs.compromisePQSPK hst) (compromisePQSPK_reachable hr)
+  reach_of_runs (runs_cast (Runs.bind (Runs.getKey hst) (Runs.bind (Runs.logEvent _ _) (Runs.sendMessage _ _)))
+    (append_len _ _) rfl) (compromisePQSPK_reachable hr)
 
-def compOpkTr (tr : ExecTrace) (b : Participant) (opk : Bytes) : ExecTrace :=
-  (tr.append (EvP (.CompromisedOPK b (dhPk opk)))).append (NetE opk)
-theorem Runs.compromiseOPK {tr : ExecTrace} {b : Participant} {idx : Nat} {opk : Bytes}
-    (hst : tr.at? idx = some (StP b { kind := .oneTimePrekey, sk := opk }))
-    (hguard : (!PQXDH.opkUsedB tr b (dhPk opk)) = true) :
-    Runs (PQXDH.compromiseOPK b idx) tr (tr.length + 1) (compOpkTr tr b opk) := by
-  unfold PQXDH.compromiseOPK
-  exact runs_cast (Runs.bind (Runs.getKey hst) (Runs.bind (Runs.requireTracePredicate hguard)
-    (Runs.bind (Runs.logEvent _ _) (Runs.sendMessage _ _)))) (append_len _ _) rfl
-theorem compOpkTr_reach {tr : ExecTrace} {b : Participant} {idx : Nat} {opk : Bytes}
+private theorem compOpkTr_reach {tr : ExecTrace} {b : Participant} {idx : Nat} {opk : Bytes}
     (hr : tr.Reachable reachability) (hst : tr.at? idx = some (StP b { kind := .oneTimePrekey, sk := opk }))
-    (hguard : (!PQXDH.opkUsedB tr b (dhPk opk)) = true) :
-    (compOpkTr tr b opk).Reachable reachability :=
-  reach_of_runs (Runs.compromiseOPK hst hguard) (compromiseOPK_reachable hr)
+    (hguard : (!PQXDH.opkUsedB tr b (dhPk opk)) = true) : (compOpkTr tr b opk).Reachable reachability :=
+  reach_of_runs (runs_cast (Runs.bind (Runs.getKey hst)
+    (Runs.bind (Runs.requireTracePredicate hguard) (Runs.bind (Runs.logEvent _ _) (Runs.sendMessage _ _))))
+    (append_len _ _) rfl) (compromiseOPK_reachable hr)
 
-@[expose] def breakDHTr (tr : ExecTrace) : ExecTrace := tr.append (EvP .BrokenDH)
-theorem Runs.breakDH (tr : ExecTrace) : Runs PQXDH.breakDH tr () (breakDHTr tr) := Runs.logEvent tr PQXDHEvent.BrokenDH
-theorem breakDHTr_reach {tr : ExecTrace} (hr : tr.Reachable reachability) : (breakDHTr tr).Reachable reachability :=
-  reach_of_runs (Runs.breakDH tr) (breakDH_reachable hr)
+theorem breakDHTr_reach {tr : ExecTrace} (hr : tr.Reachable reachability) :
+    (breakDHTr tr).Reachable reachability :=
+  reach_of_runs (Runs.logEvent tr PQXDHEvent.BrokenDH) (breakDH_reachable hr)
 
-@[expose] def breakKEMTr (tr : ExecTrace) : ExecTrace := tr.append (EvP .BrokenKEM)
-theorem Runs.breakKEM (tr : ExecTrace) : Runs PQXDH.breakKEM tr () (breakKEMTr tr) := Runs.logEvent tr PQXDHEvent.BrokenKEM
-theorem breakKEMTr_reach {tr : ExecTrace} (hr : tr.Reachable reachability) : (breakKEMTr tr).Reachable reachability :=
-  reach_of_runs (Runs.breakKEM tr) (breakKEM_reachable hr)
+private theorem breakKEMTr_reach {tr : ExecTrace} (hr : tr.Reachable reachability) :
+    (breakKEMTr tr).Reachable reachability :=
+  reach_of_runs (Runs.logEvent tr PQXDHEvent.BrokenKEM) (breakKEM_reachable hr)
 
-@[expose] def invertTr (tr : ExecTrace) (sk : Bytes) : ExecTrace := tr.append (NetE sk)
-abbrev invertDHTr := invertTr
-abbrev invertKEMTr := invertTr
-
-theorem Runs.invertDH {tr : ExecTrace} {pkIdx : Nat} {sk : Bytes}
-    (hbr : PQXDH.brokenDHB tr = true) (hpk : tr.at? pkIdx = some (NetE (dhPk sk))) :
-    Runs (PQXDH.invertDH pkIdx) tr tr.length (invertTr tr sk) := by
+theorem invertDH_reach_sk {tr : ExecTrace} {pkIdx : Nat} {sk : Bytes}
+    (hr : tr.Reachable reachability) (hbr : PQXDH.brokenDHB tr = true)
+    (hpk : tr.at? pkIdx = some (NetE (dhPk sk))) : (invertTr tr sk).Reachable reachability := by
   have hsk : PQXDH.extractDhSecretKey (X25519.normalizeX25519Key (dhPk sk)) = some sk := by
     rw [normalizeX25519Key_dhPk]; simp only [PQXDH.extractDhSecretKey, dhPk, BytesView.view_pack]
+  refine reach_of_runs (a := tr.length) (x := PQXDH.invertDH pkIdx) ?_ (invertDH_reachable hr)
   unfold PQXDH.invertDH
   refine Runs.bind (Runs.requireTracePredicate hbr) (Runs.bind (Runs.receiveMessage hpk) ?_)
   rw [hsk]; exact Runs.sendMessage _ _
 
-theorem invertDH_reach_sk {tr : ExecTrace} {pkIdx : Nat} {sk : Bytes}
-    (hr : tr.Reachable reachability) (hbr : PQXDH.brokenDHB tr = true)
-    (hpk : tr.at? pkIdx = some (NetE (dhPk sk))) : (invertTr tr sk).Reachable reachability :=
-  reach_of_runs (Runs.invertDH hbr hpk) (invertDH_reachable hr)
-
-theorem Runs.invertKEM {tr : ExecTrace} {pkIdx : Nat} {sk : Bytes}
-    (hbr : PQXDH.brokenKEMB tr = true) (hpk : tr.at? pkIdx = some (NetE (kemPk sk))) :
-    Runs (PQXDH.invertKEM pkIdx) tr tr.length (invertTr tr sk) := by
-  have hsk : PQKem.invertKemPublicKey (kemPk sk) = some sk := by simp only [PQKem.invertKemPublicKey, kemPk, BytesView.view_pack]
+private theorem invertKEM_reach_sk {tr : ExecTrace} {pkIdx : Nat} {sk : Bytes}
+    (hr : tr.Reachable reachability) (hbr : PQXDH.brokenKEMB tr = true)
+    (hpk : tr.at? pkIdx = some (NetE (kemPk sk))) : (invertTr tr sk).Reachable reachability := by
+  have hsk : PQKem.invertKemPublicKey (kemPk sk) = some sk := by
+    simp only [PQKem.invertKemPublicKey, kemPk, BytesView.view_pack]
+  refine reach_of_runs (a := tr.length) (x := PQXDH.invertKEM pkIdx) ?_ (invertKEM_reachable hr)
   unfold PQXDH.invertKEM
   refine Runs.bind (Runs.requireTracePredicate hbr) (Runs.bind (Runs.receiveMessage hpk) ?_)
   rw [hsk]
   exact Runs.bind ⟨by dsimp only [liftM, monadLift, MonadLift.monadLift]; rw [Traceful.run_mk],
     by dsimp only [liftM, monadLift, MonadLift.monadLift]; rw [Traceful.run_mk]⟩ (Runs.sendMessage _ _)
-
-theorem invertKEM_reach_sk {tr : ExecTrace} {pkIdx : Nat} {sk : Bytes}
-    (hr : tr.Reachable reachability) (hbr : PQXDH.brokenKEMB tr = true)
-    (hpk : tr.at? pkIdx = some (NetE (kemPk sk))) : (invertTr tr sk).Reachable reachability :=
-  reach_of_runs (Runs.invertKEM hbr hpk) (invertKEM_reachable hr)
 
 theorem exposeRk_reach {tr : ExecTrace} {me : Participant} {stH : Nat} {st : TRState}
     (hr : tr.Reachable reachability) (hst : tr.at? stH = some (StT me st)) :
@@ -232,15 +157,14 @@ theorem exposeCks_reach {tr : ExecTrace} {me : Participant} {stH : Nat} {st : TR
 theorem exposeCkr_reach {tr : ExecTrace} {me : Participant} {stH : Nat} {st : TRState}
     {pk : Bytes} {c : RecvChain} (hr : tr.Reachable reachability)
     (hst : tr.at? stH = some (StT me st)) (hfind : findRecvChain st.recv pk = some c) :
-    (exposeCkrTr tr me st c).Reachable reachability := reach_of_runs (Runs.exposeCkr hst hfind) (exposeKey_reachable hr)
-theorem exposeSpqr_reach {tr : ExecTrace} {me : Participant} {stH : Nat} {st : TRState}
-    (hr : tr.Reachable reachability) (hst : tr.at? stH = some (StT me st)) :
-    (exposeSpqrTr tr me st).Reachable reachability := reach_of_runs (Runs.exposeSpqr hst) (exposeSpqr_reachable hr)
+    (exposeCkrTr tr me st c).Reachable reachability :=
+  reach_of_runs (Runs.exposeCkr hst hfind) (exposeKey_reachable hr)
 theorem exposeSkipped_reach {tr : ExecTrace} {skH : Nat} {s : SessionInfo} {pk : Bytes}
     {n : UInt32} {seed : Bytes} {rIdx srcIdx : Nat} (hr : tr.Reachable reachability)
     (hsk : tr.at? skH = some (EvT (.SkippedKeyStored s pk n seed rIdx srcIdx)))
     (hunused : (!TripleRatchet.receiverKeyUsedB tr s seed n rIdx) = true) :
-    (exposeSkippedTr tr s seed n rIdx).Reachable reachability := reach_of_runs (Runs.exposeSkipped hsk hunused) (exposeSkipped_reachable hr)
+    (exposeSkippedTr tr s seed n rIdx).Reachable reachability :=
+  reach_of_runs (Runs.exposeSkipped hsk hunused) (exposeSkipped_reachable hr)
 
 /-! ## Attacker-Knowledge Combinators and Handshake Key Derivations -/
 
@@ -250,82 +174,95 @@ theorem ak_lit {tr : ExecTrace} (b : ByteArray) : Bytes.AttackerKnows (literalTo
   Literal.attacker_knows_literalToBytes b tr
 theorem ak_concat {tr : ExecTrace} {a b : Bytes} (ha : a.AttackerKnows tr) (hb : b.AttackerKnows tr) :
     (concat a b).AttackerKnows tr := Concat.attacker_knows_concat a b tr ha hb
-theorem ak_trunc8 {tr : ExecTrace} {a : Bytes} (ha : a.AttackerKnows tr) :
+private theorem ak_trunc8 {tr : ExecTrace} {a : Bytes} (ha : a.AttackerKnows tr) :
     (Trunc.trunc8 a).AttackerKnows tr := prove Trunc.trunc8.attackerKnowledge _ tr ⟨a, rfl, ha⟩
 theorem ak_dhPk {tr : ExecTrace} {sk : Bytes} (hsk : sk.AttackerKnows tr) :
     (dhPk sk).AttackerKnows tr := DiffieHellman.attacker_knows_dhPk sk tr hsk
-theorem ak_dh {tr : ExecTrace} {pk sk : Bytes} (hpk : pk.AttackerKnows tr) (hsk : sk.AttackerKnows tr) :
+private theorem ak_dh {tr : ExecTrace} {pk sk : Bytes} (hpk : pk.AttackerKnows tr) (hsk : sk.AttackerKnows tr) :
     (DiffieHellman.dh pk sk).AttackerKnows tr := DiffieHellman.attacker_knows_dh pk sk tr hpk hsk
-theorem ak_agree {tr : ExecTrace} {skA skB : Bytes} (hpkA : (dhPk skA).AttackerKnows tr) (hskB : skB.AttackerKnows tr) :
-    (agree (dhPk skB) skA).AttackerKnows tr := by rw [agree_comm skB skA]; unfold PQXDH.agree; rw [normalizeX25519Key_dhPk]; exact ak_dh hpkA hskB
-theorem ak_agree_direct {tr : ExecTrace} {skA skB : Bytes} (hpkB : (dhPk skB).AttackerKnows tr) (hskA : skA.AttackerKnows tr) :
-    (agree (dhPk skB) skA).AttackerKnows tr := by unfold PQXDH.agree; rw [normalizeX25519Key_dhPk]; exact ak_dh hpkB hskA
-theorem ak_kemPk {tr : ExecTrace} {sk : Bytes} (hsk : sk.AttackerKnows tr) :
+private theorem ak_agree {tr : ExecTrace} {skA skB : Bytes} (hpkA : (dhPk skA).AttackerKnows tr)
+    (hskB : skB.AttackerKnows tr) : (PQXDH.agree (dhPk skB) skA).AttackerKnows tr := by
+  rw [agree_comm skB skA]; unfold PQXDH.agree; rw [normalizeX25519Key_dhPk]; exact ak_dh hpkA hskB
+private theorem ak_agree_direct {tr : ExecTrace} {skA skB : Bytes} (hpkB : (dhPk skB).AttackerKnows tr)
+    (hskA : skA.AttackerKnows tr) : (PQXDH.agree (dhPk skB) skA).AttackerKnows tr := by
+  unfold PQXDH.agree; rw [normalizeX25519Key_dhPk]; exact ak_dh hpkB hskA
+private theorem ak_kemPk {tr : ExecTrace} {sk : Bytes} (hsk : sk.AttackerKnows tr) :
     (kemPk sk).AttackerKnows tr := prove PQKem.kemPk.attackerKnowledge _ tr ⟨sk, rfl, hsk⟩
-theorem ak_kemEncap_ct {tr : ExecTrace} {pk e : Bytes} (hpk : pk.AttackerKnows tr) (he : e.AttackerKnows tr) :
-    (kemEncap pk e).1.AttackerKnows tr := prove PQKem.kemEncapCipher.attackerKnowledge _ tr ⟨pk, e, (kemEncap pk e).2, rfl, hpk, he⟩
-theorem ak_kemEncap_ss {tr : ExecTrace} {pk e : Bytes} (hpk : pk.AttackerKnows tr) (he : e.AttackerKnows tr) :
-    (kemEncap pk e).2.AttackerKnows tr := prove PQKem.kemEncapSS.attackerKnowledge _ tr ⟨pk, e, (kemEncap pk e).1, rfl, hpk, he⟩
-theorem ak_kemDecap_ss {tr : ExecTrace} {sk e : Bytes} (hsk : sk.AttackerKnows tr) (hct : (kemEncap (kemPk sk) e).1.AttackerKnows tr) :
-    (kemEncap (kemPk sk) e).2.AttackerKnows tr := prove PQKem.kemDecap.attackerKnowledge _ tr ⟨sk, (kemEncap (kemPk sk) e).1, (kemDecap_kemEncap sk e).symm, hsk, hct⟩
-theorem ak_sign {tr : ExecTrace} {sk n m : Bytes} (hsk : sk.AttackerKnows tr) (hn : n.AttackerKnows tr) (hm : m.AttackerKnows tr) :
-    (Signature.sign sk n m).AttackerKnows tr := prove Signature.sign.attackerKnowledge _ tr (by rw [DY.Signature.sign.attackerKnowledge_pred]; exact ⟨sk, n, m, rfl, hsk, hn, hm⟩)
+private theorem ak_kemEncap_ct {tr : ExecTrace} {pk e : Bytes} (hpk : pk.AttackerKnows tr)
+    (he : e.AttackerKnows tr) : (kemEncap pk e).1.AttackerKnows tr :=
+  prove PQKem.kemEncapCipher.attackerKnowledge _ tr ⟨pk, e, (kemEncap pk e).2, rfl, hpk, he⟩
+private theorem ak_kemEncap_ss {tr : ExecTrace} {pk e : Bytes} (hpk : pk.AttackerKnows tr)
+    (he : e.AttackerKnows tr) : (kemEncap pk e).2.AttackerKnows tr :=
+  prove PQKem.kemEncapSS.attackerKnowledge _ tr ⟨pk, e, (kemEncap pk e).1, rfl, hpk, he⟩
+private theorem ak_kemDecap_ss {tr : ExecTrace} {sk e : Bytes} (hsk : sk.AttackerKnows tr)
+    (hct : (kemEncap (kemPk sk) e).1.AttackerKnows tr) : (kemEncap (kemPk sk) e).2.AttackerKnows tr :=
+  prove PQKem.kemDecap.attackerKnowledge _ tr ⟨sk, (kemEncap (kemPk sk) e).1, (kemDecap_kemEncap sk e).symm, hsk, hct⟩
+theorem ak_sign {tr : ExecTrace} {sk n m : Bytes} (hsk : sk.AttackerKnows tr)
+    (hn : n.AttackerKnows tr) (hm : m.AttackerKnows tr) : (Signature.sign sk n m).AttackerKnows tr :=
+  prove Signature.sign.attackerKnowledge _ tr
+    (by rw [DY.Signature.sign.attackerKnowledge_pred]; exact ⟨sk, n, m, rfl, hsk, hn, hm⟩)
 theorem ak_hmac {tr : ExecTrace} {k m : Bytes} (hk : k.AttackerKnows tr) (hm : m.AttackerKnows tr) :
     (hmac k m).AttackerKnows tr := KdfExtract.attacker_knows_kdfExtract k m tr hk hm
-theorem ak_symEnc {tr : ExecTrace} {k iv m : Bytes} (hk : k.AttackerKnows tr) (hiv : iv.AttackerKnows tr) (hm : m.AttackerKnows tr) :
-    (SymEnc.symEnc k iv m).AttackerKnows tr := prove SymEnc.symEnc.attackerKnowledge _ tr ⟨k, iv, m, rfl, hk, hiv, hm⟩
+private theorem ak_symEnc {tr : ExecTrace} {k iv m : Bytes} (hk : k.AttackerKnows tr)
+    (hiv : iv.AttackerKnows tr) (hm : m.AttackerKnows tr) : (SymEnc.symEnc k iv m).AttackerKnows tr :=
+  prove SymEnc.symEnc.attackerKnowledge _ tr ⟨k, iv, m, rfl, hk, hiv, hm⟩
 
-set_option synthInstance.maxHeartbeats 100000 in
-theorem ak_spqrInit {tr : ExecTrace} {authKey params : Bytes} (hk : authKey.AttackerKnows tr) (hp : params.AttackerKnows tr) :
-    (Spqr.spqrInit authKey params).AttackerKnows tr := prove Spqr.spqrInit.attackerKnowledge _ tr ⟨authKey, params, rfl, hk, hp⟩
-set_option synthInstance.maxHeartbeats 100000 in
-theorem ak_spqrSendKey {tr : ExecTrace} {st coins : Bytes} (hst : st.AttackerKnows tr) (hc : coins.AttackerKnows tr) :
-    (Spqr.spqrSend st coins).2.1.AttackerKnows tr := prove Spqr.spqrSendKey.attackerKnowledge _ tr ⟨st, coins, rfl, hst, hc⟩
-set_option synthInstance.maxHeartbeats 100000 in
-theorem ak_spqrSendMsg {tr : ExecTrace} {st coins : Bytes} (hst : st.AttackerKnows tr) (hc : coins.AttackerKnows tr) :
-    (Spqr.spqrSend st coins).2.2.AttackerKnows tr := prove Spqr.spqrSendMsg.attackerKnowledge _ tr ⟨st, coins, rfl, hst, hc⟩
-set_option synthInstance.maxHeartbeats 100000 in
-theorem ak_trWireMsg {tr : ExecTrace} (v : UInt8) {rk : Bytes} (n pn : UInt32) {ct pq : Bytes}
-    (enc : TrWire.EncodingVariation) (hrk : rk.AttackerKnows tr) (hct : ct.AttackerKnows tr) (hpq : pq.AttackerKnows tr) :
-    (TrWire.trWireMsg v rk n pn ct pq enc).AttackerKnows tr :=
-  prove TrWire.trWireMsg.attackerKnowledge _ tr ⟨⟨v, rk, n, pn, ct, pq, enc⟩, rfl, hrk, hct, hpq⟩
+private theorem prove_of_step {SubF₁ SubF₂ : Type → Type}
+    (att₁ : SubAttackerKnowledge SubF₁) (att₂ : SubAttackerKnowledge SubF₂)
+    [hstep : AttackerKnowledge.HasStep att₁ att₂] [hhas : AttackerKnowledge.Has att₂]
+    {b : Bytes} {tr : ExecTrace} (h : att₁.pred (Bytes.AttackerKnows · tr) b) : b.AttackerKnows tr :=
+  letI : AttackerKnowledge.Has att₁ := ⟨fun p b' hb => hhas.pf p b' (hstep.pf p b' hb)⟩
+  prove att₁ b tr h
 
-theorem ak_hkdf1 {tr : ExecTrace} {prk info : Bytes} (hp : prk.AttackerKnows tr) (hi : info.AttackerKnows tr) :
-    (hkdfBlock1 prk info).AttackerKnows tr := ak_hmac hp (ak_concat hi (ak_lit _))
-theorem ak_hkdf2 {tr : ExecTrace} {prk info : Bytes} (hp : prk.AttackerKnows tr) (hi : info.AttackerKnows tr) :
-    (hkdfBlock2 prk info).AttackerKnows tr := ak_hmac hp (ak_concat (ak_hkdf1 hp hi) (ak_concat hi (ak_lit _)))
-theorem ak_hkdf3 {tr : ExecTrace} {prk info : Bytes} (hp : prk.AttackerKnows tr) (hi : info.AttackerKnows tr) :
-    (hkdfBlock3 prk info).AttackerKnows tr := ak_hmac hp (ak_concat (ak_hkdf2 hp hi) (ak_concat hi (ak_lit _)))
-theorem ak_chain_rk {tr : ExecTrace} {rk sk pk : Bytes} (hrk : rk.AttackerKnows tr) (hpk : (dhPk pk).AttackerKnows tr) (hsk : sk.AttackerKnows tr) :
-    (createChain rk (dhPk pk) sk).1.AttackerKnows tr := by
+theorem ak_spqrInit {tr : ExecTrace} {authKey params : Bytes} (hk : authKey.AttackerKnows tr)
+    (hp : params.AttackerKnows tr) : (Spqr.spqrInit authKey params).AttackerKnows tr :=
+  prove_of_step Spqr.spqrInit.attackerKnowledge Spqr.attackerKnowledge ⟨authKey, params, rfl, hk, hp⟩
+private theorem ak_spqrSendKey {tr : ExecTrace} {st coins : Bytes} (hst : st.AttackerKnows tr)
+    (hc : coins.AttackerKnows tr) : (Spqr.spqrSend st coins).2.1.AttackerKnows tr :=
+  prove_of_step Spqr.spqrSendKey.attackerKnowledge Spqr.attackerKnowledge ⟨st, coins, rfl, hst, hc⟩
+private theorem ak_spqrSendMsg {tr : ExecTrace} {st coins : Bytes} (hst : st.AttackerKnows tr)
+    (hc : coins.AttackerKnows tr) : (Spqr.spqrSend st coins).2.2.AttackerKnows tr :=
+  prove_of_step Spqr.spqrSendMsg.attackerKnowledge Spqr.attackerKnowledge ⟨st, coins, rfl, hst, hc⟩
+private theorem ak_trWireMsg {tr : ExecTrace} (v : UInt8) {rk : Bytes} (n pn : UInt32) {ct pq : Bytes}
+    (enc : TrWire.EncodingVariation) (hrk : rk.AttackerKnows tr) (hct : ct.AttackerKnows tr)
+    (hpq : pq.AttackerKnows tr) : (TrWire.trWireMsg v rk n pn ct pq enc).AttackerKnows tr :=
+  prove_of_step TrWire.trWireMsg.attackerKnowledge TrWire.attackerKnowledge ⟨⟨v, rk, n, pn, ct, pq, enc⟩, rfl, hrk, hct, hpq⟩
+
+private theorem ak_hkdf1 {tr : ExecTrace} {prk info : Bytes} (hp : prk.AttackerKnows tr)
+    (hi : info.AttackerKnows tr) : (hkdfBlock1 prk info).AttackerKnows tr := ak_hmac hp (ak_concat hi (ak_lit _))
+private theorem ak_hkdf2 {tr : ExecTrace} {prk info : Bytes} (hp : prk.AttackerKnows tr)
+    (hi : info.AttackerKnows tr) : (hkdfBlock2 prk info).AttackerKnows tr :=
+  ak_hmac hp (ak_concat (ak_hkdf1 hp hi) (ak_concat hi (ak_lit _)))
+private theorem ak_hkdf3 {tr : ExecTrace} {prk info : Bytes} (hp : prk.AttackerKnows tr)
+    (hi : info.AttackerKnows tr) : (hkdfBlock3 prk info).AttackerKnows tr :=
+  ak_hmac hp (ak_concat (ak_hkdf2 hp hi) (ak_concat hi (ak_lit _)))
+private theorem ak_chain_rk {tr : ExecTrace} {rk sk pk : Bytes} (hrk : rk.AttackerKnows tr)
+    (hpk : (dhPk pk).AttackerKnows tr) (hsk : sk.AttackerKnows tr) : (createChain rk (dhPk pk) sk).1.AttackerKnows tr := by
   unfold createChain DY.X25519.agree; rw [normalizeX25519Key_dhPk]; exact ak_hkdf1 (ak_hmac hrk (ak_dh hpk hsk)) (ak_lit _)
-theorem ak_chain_ck {tr : ExecTrace} {rk sk pk : Bytes} (hrk : rk.AttackerKnows tr) (hpk : (dhPk pk).AttackerKnows tr) (hsk : sk.AttackerKnows tr) :
-    (createChain rk (dhPk pk) sk).2.AttackerKnows tr := by
+theorem ak_chain_ck {tr : ExecTrace} {rk sk pk : Bytes} (hrk : rk.AttackerKnows tr)
+    (hpk : (dhPk pk).AttackerKnows tr) (hsk : sk.AttackerKnows tr) : (createChain rk (dhPk pk) sk).2.AttackerKnows tr := by
   unfold createChain DY.X25519.agree; rw [normalizeX25519Key_dhPk]; exact ak_hkdf2 (ak_hmac hrk (ak_dh hpk hsk)) (ak_lit _)
-theorem ak_chain_rk_comm {tr : ExecTrace} {rk s1 s2 : Bytes} (hrk : rk.AttackerKnows tr) (hpk2 : (dhPk s2).AttackerKnows tr) (hs1 : s1.AttackerKnows tr) :
+theorem ak_chain_rk_comm {tr : ExecTrace} {rk s1 s2 : Bytes} (hrk : rk.AttackerKnows tr)
+    (hpk2 : (dhPk s2).AttackerKnows tr) (hs1 : s1.AttackerKnows tr) :
     (createChain rk (dhPk s1) s2).1.AttackerKnows tr :=
   (congrArg (fun p : Bytes × Bytes => p.1.AttackerKnows tr) (createChain_comm rk s1 s2)).mpr (ak_chain_rk hrk hpk2 hs1)
-theorem ak_chain_ck_comm {tr : ExecTrace} {rk s1 s2 : Bytes} (hrk : rk.AttackerKnows tr) (hpk2 : (dhPk s2).AttackerKnows tr) (hs1 : s1.AttackerKnows tr) :
+theorem ak_chain_ck_comm {tr : ExecTrace} {rk s1 s2 : Bytes} (hrk : rk.AttackerKnows tr)
+    (hpk2 : (dhPk s2).AttackerKnows tr) (hs1 : s1.AttackerKnows tr) :
     (createChain rk (dhPk s1) s2).2.AttackerKnows tr :=
   (congrArg (fun p : Bytes × Bytes => p.2.AttackerKnows tr) (createChain_comm rk s1 s2)).mpr (ak_chain_ck hrk hpk2 hs1)
-theorem ak_seed {tr : ExecTrace} {ck : Bytes} (hck : ck.AttackerKnows tr) : (kdfCk ck).2.AttackerKnows tr := ak_hmac hck (ak_lit _)
+theorem ak_seed {tr : ExecTrace} {ck : Bytes} (hck : ck.AttackerKnows tr) :
+    (kdfCk ck).2.AttackerKnows tr := ak_hmac hck (ak_lit _)
 
 theorem ak_encMsg {tr : ExecTrace} {st : TRState} {coins pq m : Bytes}
-    (hcks : st.cks.AttackerKnows tr) (hdhs : (dhPk st.dhs).AttackerKnows tr)
-    (hspqr : st.spqr.AttackerKnows tr) (hikS : st.myIk.AttackerKnows tr) (hikR : st.peerIk.AttackerKnows tr)
-    (hc : coins.AttackerKnows tr) (hpq : pq.AttackerKnows tr) (hm : m.AttackerKnows tr) :
-    (encMsg st coins pq m).AttackerKnows tr := by
-  have hpqM := ak_spqrSendMsg hspqr hc
-  have hprk := ak_hmac hpq (ak_seed hcks)
-  let keys := trMsgKeys pq (kdfCk st.cks).2
-  have hct : (SymEnc.symEnc keys.cipherKey keys.iv m).AttackerKnows tr :=
-    ak_symEnc (ak_hkdf1 hprk (ak_lit _)) (ak_hkdf3 hprk (ak_lit _)) hm
-  have hwire : (trHonestWireMsg (dhPk st.dhs) st.ns st.pn
-      (SymEnc.symEnc keys.cipherKey keys.iv m) (Spqr.spqrSend st.spqr coins).2.2).AttackerKnows tr :=
-    ak_trWireMsg _ _ _ _ hdhs hct hpqM
-  exact ak_concat hwire (ak_trunc8 (ak_hmac (ak_hkdf2 hprk (ak_lit _)) (ak_concat hikS (ak_concat hikR hwire))))
+    (hcks : st.cks.AttackerKnows tr) (hdhs : (dhPk st.dhs).AttackerKnows tr) (hspqr : st.spqr.AttackerKnows tr)
+    (hikS : st.myIk.AttackerKnows tr) (hikR : st.peerIk.AttackerKnows tr) (hc : coins.AttackerKnows tr)
+    (hpq : pq.AttackerKnows tr) (hm : m.AttackerKnows tr) : (encMsg st coins pq m).AttackerKnows tr :=
+  let hprk := ak_hmac hpq (ak_seed hcks)
+  let hwire := ak_trWireMsg _ _ _ _ hdhs (ak_symEnc (ak_hkdf1 hprk (ak_lit _)) (ak_hkdf3 hprk (ak_lit _)) hm)
+    (ak_spqrSendMsg hspqr hc)
+  ak_concat hwire (ak_trunc8 (ak_hmac (ak_hkdf2 hprk (ak_lit _)) (ak_concat hikS (ak_concat hikR hwire))))
 
-theorem ak_pqxdhIkm {tr : ExecTrace} {dh1 dh2 dh3 ss : Bytes} {dh4 : Option Bytes}
+private theorem ak_pqxdhIkm {tr : ExecTrace} {dh1 dh2 dh3 ss : Bytes} {dh4 : Option Bytes}
     (h1 : dh1.AttackerKnows tr) (h2 : dh2.AttackerKnows tr) (h3 : dh3.AttackerKnows tr)
     (h4 : match dh4 with | none => True | some d => d.AttackerKnows tr) (hss : ss.AttackerKnows tr) :
     (pqxdhIkm dh1 dh2 dh3 dh4 ss).AttackerKnows tr := by
@@ -333,60 +270,33 @@ theorem ak_pqxdhIkm {tr : ExecTrace} {dh1 dh2 dh3 ss : Bytes} {dh4 : Option Byte
   | none => exact ak_concat (ak_lit _) (ak_concat h1 (ak_concat h2 (ak_concat h3 hss)))
   | some _ => exact ak_concat (ak_lit _) (ak_concat h1 (ak_concat h2 (ak_concat h3 (ak_concat h4 hss))))
 
-theorem ak_pqxdhKdf_rk {tr : ExecTrace} {ikm : Bytes} (hikm : ikm.AttackerKnows tr) : (pqxdhKdf ikm).rk.AttackerKnows tr := ak_hkdf1 (ak_hmac (ak_lit _) hikm) (ak_lit _)
-theorem ak_pqxdhKdf_ck {tr : ExecTrace} {ikm : Bytes} (hikm : ikm.AttackerKnows tr) : (pqxdhKdf ikm).ck.AttackerKnows tr := ak_hkdf2 (ak_hmac (ak_lit _) hikm) (ak_lit _)
-theorem ak_pqxdhKdf_pqr {tr : ExecTrace} {ikm : Bytes} (hikm : ikm.AttackerKnows tr) : (pqxdhKdf ikm).pqr.AttackerKnows tr := ak_hkdf3 (ak_hmac (ak_lit _) hikm) (ak_lit _)
-theorem ak_pqxdhKdf_block {tr : ExecTrace} {ikm : Bytes} (hikm : ikm.AttackerKnows tr) {k : Bytes} (hk : IsHandshakeBlock (pqxdhKdf ikm) k) : k.AttackerKnows tr := by
+private theorem ak_pqxdhKdf_block {tr : ExecTrace} {ikm : Bytes} (hikm : ikm.AttackerKnows tr)
+    {k : Bytes} (hk : IsHandshakeBlock (pqxdhKdf ikm) k) : k.AttackerKnows tr := by
   rcases hk with rfl | rfl | rfl
-  · exact ak_pqxdhKdf_rk hikm
-  · exact ak_pqxdhKdf_ck hikm
-  · exact ak_pqxdhKdf_pqr hikm
-theorem ak_pqxdhRk {tr : ExecTrace} {dh1 dh2 dh3 ss : Bytes} (h1 : dh1.AttackerKnows tr) (h2 : dh2.AttackerKnows tr) (h3 : dh3.AttackerKnows tr) (hss : ss.AttackerKnows tr) :
-    (pqxdhKdf (pqxdhIkm dh1 dh2 dh3 none ss)).rk.AttackerKnows tr := ak_pqxdhKdf_rk (ak_pqxdhIkm h1 h2 h3 trivial hss)
-theorem ak_pqxdhCk {tr : ExecTrace} {dh1 dh2 dh3 ss : Bytes} (h1 : dh1.AttackerKnows tr) (h2 : dh2.AttackerKnows tr) (h3 : dh3.AttackerKnows tr) (hss : ss.AttackerKnows tr) :
-    (pqxdhKdf (pqxdhIkm dh1 dh2 dh3 none ss)).ck.AttackerKnows tr := ak_pqxdhKdf_ck (ak_pqxdhIkm h1 h2 h3 trivial hss)
-theorem ak_pqxdhPqr {tr : ExecTrace} {dh1 dh2 dh3 ss : Bytes} (h1 : dh1.AttackerKnows tr) (h2 : dh2.AttackerKnows tr) (h3 : dh3.AttackerKnows tr) (hss : ss.AttackerKnows tr) :
-    (pqxdhKdf (pqxdhIkm dh1 dh2 dh3 none ss)).pqr.AttackerKnows tr := ak_pqxdhKdf_pqr (ak_pqxdhIkm h1 h2 h3 trivial hss)
+  · exact ak_hkdf1 (ak_hmac (ak_lit _) hikm) (ak_lit _)
+  · exact ak_hkdf2 (ak_hmac (ak_lit _) hikm) (ak_lit _)
+  · exact ak_hkdf3 (ak_hmac (ak_lit _) hikm) (ak_lit _)
 
-theorem ak_aliceAgreement_ikm_of_responderSecrets {tr : ExecTrace}
+private theorem ak_aliceAgreement_block_of_responderSecrets {tr : ExecTrace}
     {ikA ek ikB spkSk pqSk e : Bytes} {opkSk : Option Bytes}
-    (hikA : (dhPk ikA).AttackerKnows tr) (hek : (dhPk ek).AttackerKnows tr)
-    (hikB : ikB.AttackerKnows tr) (hspk : spkSk.AttackerKnows tr) (hpq : pqSk.AttackerKnows tr)
-    (hopk : match opkSk with | none => True | some sk => sk.AttackerKnows tr)
-    (hct : (kemEncap (kemPk pqSk) e).1.AttackerKnows tr) :
-    (pqxdhIkm (agree (dhPk spkSk) ikA) (agree (dhPk ikB) ek) (agree (dhPk spkSk) ek)
-      ((opkSk.map dhPk).map (agree · ek)) (kemEncap (kemPk pqSk) e).2).AttackerKnows tr :=
-  ak_pqxdhIkm (ak_agree hikA hspk) (ak_agree hek hikB) (ak_agree hek hspk)
-    (by cases opkSk with | none => trivial | some _ => exact ak_agree hek hopk) (ak_kemDecap_ss hpq hct)
-
-theorem ak_aliceAgreement_block_of_responderSecrets {tr : ExecTrace}
-    {ikA ek ikB spkSk pqSk e : Bytes} {opkSk : Option Bytes}
-    (hikA : (dhPk ikA).AttackerKnows tr) (hek : (dhPk ek).AttackerKnows tr)
-    (hikB : ikB.AttackerKnows tr) (hspk : spkSk.AttackerKnows tr) (hpq : pqSk.AttackerKnows tr)
+    (hikA : (dhPk ikA).AttackerKnows tr) (hek : (dhPk ek).AttackerKnows tr) (hikB : ikB.AttackerKnows tr)
+    (hspk : spkSk.AttackerKnows tr) (hpq : pqSk.AttackerKnows tr)
     (hopk : match opkSk with | none => True | some sk => sk.AttackerKnows tr)
     (hct : (kemEncap (kemPk pqSk) e).1.AttackerKnows tr) {k : Bytes}
     (hk : IsHandshakeBlock (aliceAgreement ikA ek (dhPk ikB) (dhPk spkSk) (kemPk pqSk) (opkSk.map dhPk) e).2 k) :
     k.AttackerKnows tr :=
-  ak_pqxdhKdf_block (ak_aliceAgreement_ikm_of_responderSecrets hikA hek hikB hspk hpq hopk hct) hk
+  ak_pqxdhKdf_block (ak_pqxdhIkm (ak_agree hikA hspk) (ak_agree hek hikB) (ak_agree hek hspk)
+    (by cases opkSk with | none => trivial | some _ => exact ak_agree hek hopk) (ak_kemDecap_ss hpq hct)) hk
 
-theorem ak_aliceAgreement_ikm_of_initiatorSecrets {tr : ExecTrace}
-    {ikA ek ikB spkSk pqSk e : Bytes} {opkSk : Option Bytes} (hikA : ikA.AttackerKnows tr) (hek : ek.AttackerKnows tr)
-    (hikB : (dhPk ikB).AttackerKnows tr) (hspk : (dhPk spkSk).AttackerKnows tr) (hpq : pqSk.AttackerKnows tr)
-    (hopk : match opkSk with | none => True | some sk => (dhPk sk).AttackerKnows tr)
-    (hct : (kemEncap (kemPk pqSk) e).1.AttackerKnows tr) :
-    (pqxdhIkm (agree (dhPk spkSk) ikA) (agree (dhPk ikB) ek) (agree (dhPk spkSk) ek)
-      ((opkSk.map dhPk).map (agree · ek)) (kemEncap (kemPk pqSk) e).2).AttackerKnows tr :=
-  ak_pqxdhIkm (ak_agree_direct hspk hikA) (ak_agree_direct hikB hek) (ak_agree_direct hspk hek)
-    (by cases opkSk with | none => trivial | some _ => exact ak_agree_direct hopk hek) (ak_kemDecap_ss hpq hct)
-
-theorem ak_aliceAgreement_block_of_initiatorSecrets {tr : ExecTrace}
-    {ikA ek ikB spkSk pqSk e : Bytes} {opkSk : Option Bytes} (hikA : ikA.AttackerKnows tr) (hek : ek.AttackerKnows tr)
-    (hikB : (dhPk ikB).AttackerKnows tr) (hspk : (dhPk spkSk).AttackerKnows tr) (hpq : pqSk.AttackerKnows tr)
-    (hopk : match opkSk with | none => True | some sk => (dhPk sk).AttackerKnows tr)
+private theorem ak_aliceAgreement_block_of_initiatorSecrets {tr : ExecTrace}
+    {ikA ek ikB spkSk pqSk e : Bytes} {opkSk : Option Bytes} (hikA : ikA.AttackerKnows tr)
+    (hek : ek.AttackerKnows tr) (hikB : (dhPk ikB).AttackerKnows tr) (hspk : (dhPk spkSk).AttackerKnows tr)
+    (hpq : pqSk.AttackerKnows tr) (hopk : match opkSk with | none => True | some sk => (dhPk sk).AttackerKnows tr)
     (hct : (kemEncap (kemPk pqSk) e).1.AttackerKnows tr) {k : Bytes}
     (hk : IsHandshakeBlock (aliceAgreement ikA ek (dhPk ikB) (dhPk spkSk) (kemPk pqSk) (opkSk.map dhPk) e).2 k) :
     k.AttackerKnows tr :=
-  ak_pqxdhKdf_block (ak_aliceAgreement_ikm_of_initiatorSecrets hikA hek hikB hspk hpq hopk hct) hk
+  ak_pqxdhKdf_block (ak_pqxdhIkm (ak_agree_direct hspk hikA) (ak_agree_direct hikB hek) (ak_agree_direct hspk hek)
+    (by cases opkSk with | none => trivial | some _ => exact ak_agree_direct hopk hek) (ak_kemDecap_ss hpq hct)) hk
 
 /-! ## Forged-Bundle `aliceStart` and Forged-Message-0 `bobStart` -/
 
@@ -399,43 +309,26 @@ abbrev advEntropy : Bytes := lit "adv-kem-encap-entropy-32-bytes-1"
 abbrev advDhsA : Bytes := lit "adv-ratchet-secret-32-bytes-0001"
 abbrev advCoins : Bytes := lit "adv-spqr-send-coins-64-bytes-001-padding-for-spqr-encap-coins-01"
 abbrev advPlain : Bytes := lit "adv-initial-plaintext-32-bytes-1"
+abbrev advIkA : Bytes := ikA
+abbrev advIkB : Bytes := ikB
+abbrev advSpkB : Bytes := spkB
+abbrev advPqskB : Bytes := pqskB
+abbrev advSetup : ExecTrace := t4
 
 @[expose] def forgedBundlePrefix (tr : ExecTrace) (ikB : Bytes) : ExecTrace :=
   (((tr.append (NetE (dhPk advSpkSk))).append
     (NetE (Signature.sign ikB advSpkNonce (encodeEC (dhPk advSpkSk))))).append
-    (NetE (kemPk advPqSk))).append
-    (NetE (Signature.sign ikB advPqNonce (encodeKEM (kemPk advPqSk))))
+    (NetE (kemPk advPqSk))).append (NetE (Signature.sign ikB advPqNonce (encodeKEM (kemPk advPqSk))))
 
-def forgedBundleHandles (tr : ExecTrace) : BundleHandles :=
+private def forgedBundleHandles (tr : ExecTrace) : BundleHandles :=
   let n := tr.length; { spk := n, spkSig := n + 1, pqpk := n + 2, pqpkSig := n + 3, opk := none }
-
-theorem forgedBundlePrefix_reach {tr : ExecTrace} {ikB : Bytes} {ikIdx : Nat} (hr : tr.Reachable reachability)
-    (h1 : (tr.append (NetE (dhPk advSpkSk))).at? ikIdx = some (NetE ikB))
-    (h3 : (((tr.append (NetE (dhPk advSpkSk))).append
-      (NetE (Signature.sign ikB advSpkNonce (encodeEC (dhPk advSpkSk))))).append
-      (NetE (kemPk advPqSk))).at? ikIdx = some (NetE ikB)) :
-    (forgedBundlePrefix tr ikB).Reachable reachability :=
-  sendAttacker_reach (sendAttacker_reach (sendAttacker_reach (sendAttacker_reach hr (ak_dhPk (ak_lit _)))
-    (ak_sign (ak_net h1) (ak_lit _) (ak_concat (ak_lit _) (ak_dhPk (ak_lit _))))) (ak_kemPk (ak_lit _)))
-    (ak_sign (ak_net h3) (ak_lit _) (ak_concat (ak_lit _) (ak_kemPk (ak_lit _))))
-
-theorem Runs.aliceStart_forged {tr : ExecTrace} {a b : Participant} {idH regB : Nat}
-    {ikA ikB : Bytes} {honest : Bool}
-    (hid : (forgedBundlePrefix tr ikB).at? idH = some (StP a { kind := .identity, sk := ikA }))
-    (hreg : (forgedBundlePrefix tr ikB).at? regB = some (EvP (.IdentityRegistered b (dhPk ikB) (Signature.vk ikB) honest)))
-    (hspk : (forgedBundlePrefix tr ikB).at? tr.length = some (NetE (dhPk advSpkSk)))
-    (hspkSig : (forgedBundlePrefix tr ikB).at? (tr.length + 1) = some (NetE (Signature.sign ikB advSpkNonce (encodeEC (dhPk advSpkSk)))))
-    (hpq : (forgedBundlePrefix tr ikB).at? (tr.length + 2) = some (NetE (kemPk advPqSk)))
-    (hpqSig : (forgedBundlePrefix tr ikB).at? (tr.length + 3) = some (NetE (Signature.sign ikB advPqNonce (encodeKEM (kemPk advPqSk))))) :
-    Runs (Composed.aliceStart a b idH regB (forgedBundleHandles tr)) (forgedBundlePrefix tr ikB)
-      ((forgedBundlePrefix tr ikB).length + 8)
-      (aliceTr (forgedBundlePrefix tr ikB) a b ikA (dhPk ikB) (dhPk advSpkSk) (kemPk advPqSk)) :=
-  Runs.aliceStart hid hreg hspk hspkSig hpq hpqSig (Signature.verify_sign _ _ _) (Signature.verify_sign _ _ _) rfl (x25519LowOrder_dhPk advSpkSk)
 
 abbrev forgedBobKeys (ikA ikB spkB pqskB : Bytes) : HandshakeKeys :=
   (aliceAgreement ikA advEkSk (dhPk ikB) (dhPk spkB) (kemPk pqskB) none advEntropy).2
 abbrev forgedBobCt (ikA ikB spkB pqskB : Bytes) : Bytes :=
   (aliceAgreement ikA advEkSk (dhPk ikB) (dhPk spkB) (kemPk pqskB) none advEntropy).1
+abbrev advForgedBobKeys : HandshakeKeys := forgedBobKeys advIkA advIkB advSpkB advPqskB
+abbrev advForgedBobCt : Bytes := forgedBobCt advIkA advIkB advSpkB advPqskB
 
 @[expose] def stFakeMsg0 (ikAPk ikBPk spkPk : Bytes) (keys : HandshakeKeys) : TRState :=
   { peer := "bob", myIk := serializedIk ikAPk, peerIk := serializedIk ikBPk,
@@ -445,111 +338,94 @@ abbrev forgedBobCt (ikA ikB spkB pqskB : Bytes) : Bytes :=
     recv := [{ ratchetKey := spkPk, chainKey := keys.ck, index := 0, rIdx := 1 }],
     spqr := Spqr.spqrInit keys.pqr spqrA2B }
 
-@[expose] def forgedSpqrKey (keys : HandshakeKeys) : Bytes := (Spqr.spqrSend (Spqr.spqrInit keys.pqr spqrA2B) advCoins).2.1
-@[expose] def forgedSpqrMsg (keys : HandshakeKeys) : Bytes := (Spqr.spqrSend (Spqr.spqrInit keys.pqr spqrA2B) advCoins).2.2
+@[expose] def forgedSpqrKey (keys : HandshakeKeys) : Bytes :=
+  (Spqr.spqrSend (Spqr.spqrInit keys.pqr spqrA2B) advCoins).2.1
+@[expose] def forgedSpqrMsg (keys : HandshakeKeys) : Bytes :=
+  (Spqr.spqrSend (Spqr.spqrInit keys.pqr spqrA2B) advCoins).2.2
 @[expose] def forgedPreKeyStage2 (tr : ExecTrace) (ikA ikB spkB pqskB : Bytes) : ExecTrace :=
   (tr.append (NetE (dhPk advEkSk))).append (NetE (forgedBobCt ikA ikB spkB pqskB))
 @[expose] def forgedPreKeyPrefix (tr : ExecTrace) (ikA ikB spkB pqskB : Bytes) : ExecTrace :=
   let keys := forgedBobKeys ikA ikB spkB pqskB
   (forgedPreKeyStage2 tr ikA ikB spkB pqskB).append
     (NetE (encMsg (stFakeMsg0 (dhPk ikA) (dhPk ikB) (dhPk spkB) keys) advCoins (forgedSpqrKey keys) advPlain))
-def forgedMsgHandles (tr : ExecTrace) : PreKeyMsgHandles := let n := tr.length; { ek := n, ct := n + 1, msg := n + 2 }
 
-theorem ak_forgedBobKeys_ikm {tr : ExecTrace} {ikA ikB spkB pqskB : Bytes}
-    (hdh1 : (agree (dhPk spkB) ikA).AttackerKnows tr) (hikB : (dhPk ikB).AttackerKnows tr)
-    (hspk : (dhPk spkB).AttackerKnows tr) (hpq : (kemPk pqskB).AttackerKnows tr) :
-    (pqxdhIkm (agree (dhPk spkB) ikA) (agree (dhPk ikB) advEkSk) (agree (dhPk spkB) advEkSk)
-      none (kemEncap (kemPk pqskB) advEntropy).2).AttackerKnows tr :=
-  ak_pqxdhIkm hdh1 (ak_agree_direct hikB (ak_lit _)) (ak_agree_direct hspk (ak_lit _)) trivial (ak_kemEncap_ss hpq (ak_lit _))
-
-theorem ak_forgedBobKeys_block {tr : ExecTrace} {ikA ikB spkB pqskB : Bytes}
-    (hdh1 : (agree (dhPk spkB) ikA).AttackerKnows tr) (hikB : (dhPk ikB).AttackerKnows tr)
-    (hspk : (dhPk spkB).AttackerKnows tr) (hpq : (kemPk pqskB).AttackerKnows tr)
-    {k : Bytes} (hk : IsHandshakeBlock (forgedBobKeys ikA ikB spkB pqskB) k) : k.AttackerKnows tr :=
-  ak_pqxdhKdf_block (ak_forgedBobKeys_ikm hdh1 hikB hspk hpq) hk
-
-theorem forgedPreKeyPrefix_reach {tr : ExecTrace} {ikA ikB spkB pqskB : Bytes}
-    {pqIdx ikAIdx ikBIdx spkIdx : Nat} (hr : tr.Reachable reachability)
-    (hpq1 : (tr.append (NetE (dhPk advEkSk))).at? pqIdx = some (NetE (kemPk pqskB)))
-    (hdh1 : (agree (dhPk spkB) ikA).AttackerKnows (forgedPreKeyStage2 tr ikA ikB spkB pqskB))
-    (hikA2 : (forgedPreKeyStage2 tr ikA ikB spkB pqskB).at? ikAIdx = some (NetE (dhPk ikA)))
-    (hikB2 : (forgedPreKeyStage2 tr ikA ikB spkB pqskB).at? ikBIdx = some (NetE (dhPk ikB)))
-    (hspk2 : (forgedPreKeyStage2 tr ikA ikB spkB pqskB).at? spkIdx = some (NetE (dhPk spkB)))
-    (hpq2 : (forgedPreKeyStage2 tr ikA ikB spkB pqskB).at? pqIdx = some (NetE (kemPk pqskB))) :
-    (forgedPreKeyPrefix tr ikA ikB spkB pqskB).Reachable reachability := by
-  have hikm := ak_forgedBobKeys_ikm hdh1 (ak_net hikB2) (ak_net hspk2) (ak_net hpq2)
-  let keys := forgedBobKeys ikA ikB spkB pqskB
-  let st := stFakeMsg0 (dhPk ikA) (dhPk ikB) (dhPk spkB) keys
-  have hspqr : st.spqr.AttackerKnows (forgedPreKeyStage2 tr ikA ikB spkB pqskB) :=
-    ak_spqrInit (ak_pqxdhKdf_pqr hikm) (ak_lit _)
-  exact sendAttacker_reach (sendAttacker_reach (sendAttacker_reach hr (ak_dhPk (ak_lit _)))
-    (ak_kemEncap_ct (ak_net hpq1) (ak_lit _)))
-    (ak_encMsg (ak_chain_ck (ak_pqxdhKdf_rk hikm) (ak_net hspk2) (ak_lit _)) (ak_dhPk (ak_lit _)) hspqr
-      (ak_concat (ak_lit _) (ak_net hikA2)) (ak_concat (ak_lit _) (ak_net hikB2))
-      (ak_lit _) (ak_spqrSendKey hspqr (ak_lit _)) (ak_lit _))
+@[expose] def bobFinishTr (trPre : ExecTrace) (b a : Participant) (ikB spkB pqskB : Bytes)
+    (opkPk : Option Bytes) (ikAPk ek ct : Bytes) (keys : HandshakeKeys)
+    (stS : TRState) (dhsA m0 coins0 key0 pqm0 : Bytes) : ExecTrace :=
+  let stB00 := bobSt0 a ikB spkB ikAPk keys (encSig stS coins0 key0 m0)
+  let rc := ratchetState stB00 (dhPk dhsA) (rnd trPre.length 32)
+  let c' : RecvChain := { rc.2 with chainKey := (kdfCk rc.2.chainKey).1, index := 1 }
+  let stOut : TRState := { rc.1 with recv := [c'], spqr := recvSt (Spqr.spqrInit keys.pqr spqrB2A) pqm0 }
+  let tr0 := (trPre.append (RndE 32)).append (NetE key0)
+  let tr1 := match opkPk with | none => tr0 | some opkP => tr0.append (EvP (.OPKUsed b opkP))
+  let tr5 := (((tr1.append (EvP (.BobDone b a (dhPk ikB) ikAPk (dhPk spkB) (kemPk pqskB) opkPk ek ct keys))).append
+      (EvT (.DHRatchet b rc.1.peer (dhPk dhsA) (dhPk rc.1.dhs)))).append
+      (EvT (.HonestDH (rc.1.sessionInfo b) rc.1.dhs (rc.1.rIdx - 2)))).append
+      (EvC (.HandshakeSession (rc.1.sessionInfo b) tr1.length))
+  ((tr5.append (EvT (.Received b rc.1.peer (dhPk dhsA) 0 m0))).append
+    (EvT (.MessageKey (rc.1.sessionInfo b) .receiver (kdfCk rc.2.chainKey).2 key0 0 rc.2.rIdx (tr5.length + 2)))).append
+    (StT b stOut)
 
 @[expose] def forgedBobStartTr (trPre : ExecTrace) (b a : Participant) (ikA ikB spkB pqskB : Bytes) : ExecTrace :=
   let keys := forgedBobKeys ikA ikB spkB pqskB
-  let stS := stFakeMsg0 (dhPk ikA) (dhPk ikB) (dhPk spkB) keys
-  let pqKey := forgedSpqrKey keys; let pqm := forgedSpqrMsg keys
-  let sig := encSig stS advCoins pqKey advPlain
-  let stB00 := bobSt0 a ikB spkB (dhPk ikA) keys sig
-  let st' := (ratchetState stB00 (dhPk advDhsA) (rnd trPre.length 32)).1
-  let c := (ratchetState stB00 (dhPk advDhsA) (rnd trPre.length 32)).2
-  let c' : RecvChain := { c with chainKey := (kdfCk c.chainKey).1, index := 1 }
-  let stOut : TRState := { st' with recv := [c'], spqr := recvSt (Spqr.spqrInit keys.pqr spqrB2A) pqm }
-  let o := bobOut ikB spkB pqskB (dhPk ikA) (dhPk advEkSk) (forgedBobCt ikA ikB spkB pqskB) keys
-  let tr1 := (trPre.append (RndE 32)).append (NetE pqKey)
-  let tr5 := (((tr1.append (EvP (.BobDone b a o.ikB o.ikA o.spk o.pqpk o.opk o.ek o.ct o.keys))).append
-      (EvT (.DHRatchet b st'.peer (dhPk advDhsA) (dhPk st'.dhs)))).append
-      (EvT (.HonestDH (st'.sessionInfo b) st'.dhs (st'.rIdx - 2)))).append
-      (EvC (.HandshakeSession (st'.sessionInfo b) tr1.length))
-  ((tr5.append (EvT (.Received b st'.peer (dhPk advDhsA) 0 advPlain))).append
-    (EvT (.MessageKey (st'.sessionInfo b) .receiver (kdfCk c.chainKey).2 pqKey 0 c.rIdx (tr5.length + 2)))).append
-    (StT b stOut)
+  bobFinishTr trPre b a ikB spkB pqskB none (dhPk ikA) (dhPk advEkSk) (forgedBobCt ikA ikB spkB pqskB) keys
+    (stFakeMsg0 (dhPk ikA) (dhPk ikB) (dhPk spkB) keys) advDhsA advPlain advCoins
+    (forgedSpqrKey keys) (forgedSpqrMsg keys)
 
-theorem Runs.bobStart_forged {tr : ExecTrace} {b a : Participant} {kh : BobKeyHandles} {regA : Nat}
-    {ikA ikB spkB pqskB : Bytes} {honest : Bool}
-    (hik : (forgedPreKeyPrefix tr ikA ikB spkB pqskB).at? kh.ik = some (StP b { kind := .identity, sk := ikB }))
-    (hspk : (forgedPreKeyPrefix tr ikA ikB spkB pqskB).at? kh.spk = some (StP b { kind := .signedPrekey, sk := spkB }))
-    (hpqk : (forgedPreKeyPrefix tr ikA ikB spkB pqskB).at? kh.pqspk = some (StP b { kind := .pqPrekey, sk := pqskB }))
-    (hopk : kh.opk = none)
-    (hreg : (forgedPreKeyPrefix tr ikA ikB spkB pqskB).at? regA = some (EvP (.IdentityRegistered a (dhPk ikA) (Signature.vk ikA) honest)))
-    (hek : (forgedPreKeyPrefix tr ikA ikB spkB pqskB).at? tr.length = some (NetE (dhPk advEkSk)))
-    (hct : (forgedPreKeyPrefix tr ikA ikB spkB pqskB).at? (tr.length + 1) = some (NetE (forgedBobCt ikA ikB spkB pqskB)))
-    (hmsg : (forgedPreKeyPrefix tr ikA ikB spkB pqskB).at? (tr.length + 2) =
-      some (NetE (encMsg (stFakeMsg0 (dhPk ikA) (dhPk ikB) (dhPk spkB) (forgedBobKeys ikA ikB spkB pqskB))
-        advCoins (forgedSpqrKey (forgedBobKeys ikA ikB spkB pqskB)) advPlain)))
-    (hpq : (((forgedPreKeyPrefix tr ikA ikB spkB pqskB).append (RndE 32)).append
-      (NetE (forgedSpqrKey (forgedBobKeys ikA ikB spkB pqskB)))).at? (tr.length + 4) =
-      some (NetE (forgedSpqrKey (forgedBobKeys ikA ikB spkB pqskB)))) :
-    Runs (Composed.bobStart b a kh regA (forgedMsgHandles tr) (tr.length + 4) 1)
-      (forgedPreKeyPrefix tr ikA ikB spkB pqskB)
-      ((forgedPreKeyPrefix tr ikA ikB spkB pqskB).length + 8)
-      (forgedBobStartTr (forgedPreKeyPrefix tr ikA ikB spkB pqskB) b a ikA ikB spkB pqskB) := by
-  let keys := forgedBobKeys ikA ikB spkB pqskB
-  let stS := stFakeMsg0 (dhPk ikA) (dhPk ikB) (dhPk spkB) keys
-  let pqKey := forgedSpqrKey keys; let pqm := forgedSpqrMsg keys
-  let sig := encSig stS advCoins pqKey advPlain
-  let stB00 := bobSt0 a ikB spkB (dhPk ikA) keys sig
-  let st' := (ratchetState stB00 (dhPk advDhsA) (rnd (forgedPreKeyPrefix tr ikA ikB spkB pqskB).length 32)).1
-  let c := (ratchetState stB00 (dhPk advDhsA) (rnd (forgedPreKeyPrefix tr ikA ikB spkB pqskB).length 32)).2
-  let c' : RecvChain := { c with chainKey := (kdfCk c.chainKey).1, index := 1 }
-  let stOut : TRState := { st' with recv := [c'], spqr := recvSt (Spqr.spqrInit keys.pqr spqrB2A) pqm }
-  have hseed : (kdfCk stS.cks).2 = (kdfCk c.chainKey).2 := by
-    show (kdfCk (createChain keys.rk (dhPk spkB) advDhsA).2).2 = (kdfCk (createChain keys.rk (dhPk advDhsA) spkB).2).2
-    rw [createChain_comm keys.rk advDhsA spkB]
-  exact runs_cast (Runs.bobStart (keys := keys) (msg := sig) (t := encMsg stS advCoins pqKey advPlain)
-    (st' := st') (c := c) (c' := c') (seed := (kdfCk c.chainKey).2) (pq := pqKey) (m := advPlain)
-    hik hspk hpqk hopk hreg hek hct (isCanonicalKey_dhPk advEkSk) (bobAgreement_honest ikA advEkSk ikB spkB pqskB advEntropy)
-    hmsg (parse_encMsg _ _ _ _) rfl (x25519LowOrder_dhPk advDhsA) rfl rfl
-    (spqrRecv_init_agree keys.pqr advCoins pqm .b2a (bytesToLiteral_spqrSendMsg _ _)) hpq
-    (mac_ok hseed rfl rfl) (dec_ok hseed) (stOut := stOut)
-    (by simp [setRecvChain, st', ratchetState, c', c, stB00, bobSt0, maxReceiverChains, stOut]))
-    (by rw [skipTr_zero _ _ _ _ _ _ rfl]; dy_trace_simp)
-    (by rw [skipTr_zero _ _ _ _ _ _ rfl]; dsimp only [forgedBobStartTr]; dy_trace_simp; rfl)
+theorem bobFinish_reach {trPre : ExecTrace} {b a : Participant} {kh : BobKeyHandles}
+    {regA : Nat} {mh : PreKeyMsgHandles} {pqIdx : Nat} {ikB spkB pqskB ikAPk ek ct : Bytes}
+    {opkSk : Option Bytes} {keys : HandshakeKeys} {stS : TRState} {dhsA m0 coins0 key0 pqm0 : Bytes}
+    {honest : Bool} (hr : trPre.Reachable reachability)
+    (hik : trPre.at? kh.ik = some (StP b { kind := .identity, sk := ikB }))
+    (hspk : trPre.at? kh.spk = some (StP b { kind := .signedPrekey, sk := spkB }))
+    (hpqk : trPre.at? kh.pqspk = some (StP b { kind := .pqPrekey, sk := pqskB }))
+    (hopk : match kh.opk, opkSk with
+      | none, none => True
+      | some oi, some sk => trPre.at? oi = some (StP b { kind := .oneTimePrekey, sk })
+      | _, _ => False)
+    (hreg : ∃ vk, trPre.at? regA = some (EvP (.IdentityRegistered a ikAPk vk honest)))
+    (hek : trPre.at? mh.ek = some (NetE ek)) (hct : trPre.at? mh.ct = some (NetE ct))
+    (hcan : isCanonicalKey ek = true)
+    (hagree : bobAgreement ikB spkB pqskB opkSk ikAPk ek ct = some keys)
+    (hmsg : trPre.at? mh.msg = some (NetE (encMsg stS coins0 key0 m0)))
+    (hdhs : stS.dhs = dhsA) (hns : stS.ns = 0)
+    (hmyIk : stS.myIk = serializedIk ikAPk) (hpeerIk : stS.peerIk = serializedIk (dhPk ikB))
+    (hspqr : Spqr.spqrSend stS.spqr coins0 = ((Spqr.spqrSend stS.spqr coins0).1, key0, pqm0))
+    (hrecv : Spqr.spqrRecv (Spqr.spqrInit keys.pqr spqrB2A) pqm0 1 =
+      some (recvSt (Spqr.spqrInit keys.pqr spqrB2A) pqm0, key0))
+    (hpq : ((trPre.append (RndE 32)).append (NetE key0)).at? pqIdx = some (NetE key0))
+    (hseed : (kdfCk stS.cks).2 = (kdfCk (ratchetState (bobSt0 a ikB spkB ikAPk keys (encSig stS coins0 key0 m0))
+      (dhPk dhsA) (rnd trPre.length 32)).2.chainKey).2)
+    (hunused : ∀ sk, opkSk = some sk →
+      (!PQXDH.opkUsedB ((trPre.append (RndE 32)).append (NetE key0)) b (dhPk sk)) = true := by
+      intro _ h; nomatch h) :
+    (bobFinishTr trPre b a ikB spkB pqskB (match opkSk with | none => none | some sk => some (dhPk sk))
+      ikAPk ek ct keys stS dhsA m0 coins0 key0 pqm0).Reachable reachability := by
+  obtain ⟨vk, hreg'⟩ := hreg
+  let stB00 := bobSt0 a ikB spkB ikAPk keys (encSig stS coins0 key0 m0)
+  let rc := ratchetState stB00 (dhPk dhsA) (rnd trPre.length 32)
+  let c' : RecvChain := { rc.2 with chainKey := (kdfCk rc.2.chainKey).1, index := 1 }
+  let stOut : TRState := { rc.1 with recv := [c'], spqr := recvSt (Spqr.spqrInit keys.pqr spqrB2A) pqm0 }
+  have hpqm : (Spqr.spqrSend stS.spqr coins0).2.2 = pqm0 := by rw [hspqr]
+  have hrk : (encSig stS coins0 key0 m0).ratchetKey = dhPk dhsA := by simp [encSig, hdhs]
+  have hcnt : (encSig stS coins0 key0 m0).counter = 0 := by simp [encSig, hns]
+  have hhs := Runs.bobHandshakeOpt (opkSk := opkSk) hik hspk hpqk hopk hreg' hek hct hcan hagree
+  have hrun := Runs.bobStart_of_hs (opkSk := opkSk) (kh := kh) (mh := mh) (keys := keys)
+    (msg := encSig stS coins0 key0 m0) (t := encMsg stS coins0 key0 m0) (st' := rc.1) (c := rc.2) (c' := c')
+    (seed := (kdfCk rc.2.chainKey).2) (pq := key0) (m := m0) hhs hmsg (parse_encMsg _ _ _ _) rfl
+    (hrk ▸ x25519LowOrder_dhPk dhsA) (by rw [hrk]) (by rw [hcnt]; rfl)
+    (by simpa [encSig, hpqm, rc, ratchetState, stB00, bobSt0] using hrecv) hpq
+    (mac_ok hseed (by rw [hmyIk]; rfl) (by rw [hpeerIk]; rfl)) (dec_ok hseed)
+    (by cases opkSk with | none => trivial | some sk => exact hunused sk rfl) (stOut := stOut)
+    (by simp [setRecvChain, rc, ratchetState, c', stB00, bobSt0, maxReceiverChains, stOut])
+  exact reach_of_runs (runs_cast hrun rfl
+    (by cases opkSk <;> (
+          rw [skipTr_zero _ _ _ _ _ _ (by simp [hcnt, rc, ratchetState])]
+          dsimp only [bobFinishTr, Runs.bobOutOpt, Runs.ComposedRuns.bobOutOpt, Option.map]
+          simp only [hrk, hcnt, dylean_trace_simps, UInt32.toNat_zero, Nat.zero_sub, Nat.add_zero, Nat.add_assoc]; rfl)))
+    (bobStart_reachable hr)
 
-/-! ## Event-Filtering Helpers and Concrete Witness Traces -/
+/-! ## Event-Filtering Helpers and `PqWit` Bundle -/
 
 abbrev isCompIK : PQXDHEvent → Bool := fun | .CompromisedIK .. => true | _ => false
 abbrev isCompIkOf (p : Participant) : PQXDHEvent → Bool := fun | .CompromisedIK p' _ => p' == p | _ => false
@@ -558,6 +434,15 @@ abbrev isCompPQ : PQXDHEvent → Bool := fun | .CompromisedPQSPK .. => true | _ 
 abbrev isCompOPK : PQXDHEvent → Bool := fun | .CompromisedOPK .. => true | _ => false
 abbrev isBrokenDH : PQXDHEvent → Bool := fun | .BrokenDH => true | _ => false
 abbrev isBrokenKEM : PQXDHEvent → Bool := fun | .BrokenKEM => true | _ => false
+abbrev isAliceDoneAny : PQXDHEvent → Bool := fun | .AliceDone .. => true | _ => false
+
+theorem isCompIK_imp : ∀ e, isCompIK e = true → isCompromise e = true := fun e h => by cases e <;> first | rfl | nomatch h
+theorem isCompIkOf_imp (a : Participant) : ∀ e, isCompIkOf a e = true → isCompromise e = true := fun e h => by cases e <;> first | rfl | nomatch h
+theorem isCompSPK_imp : ∀ e, isCompSPK e = true → isCompromise e = true := fun e h => by cases e <;> first | rfl | nomatch h
+theorem isCompPQ_imp : ∀ e, isCompPQ e = true → isCompromise e = true := fun e h => by cases e <;> first | rfl | nomatch h
+theorem isCompOPK_imp : ∀ e, isCompOPK e = true → isCompromise e = true := fun e h => by cases e <;> first | rfl | nomatch h
+theorem isBrokenDH_imp : ∀ e, isBrokenDH e = true → isCompromise e = true := fun e h => by cases e <;> first | rfl | nomatch h
+theorem isBrokenKEM_imp : ∀ e, isBrokenKEM e = true → isCompromise e = true := fun e h => by cases e <;> first | rfl | nomatch h
 
 @[expose] def isAnyTRExposure : TREvent → Bool
   | .ExposedDHs .. | .ExposedRK .. | .ExposedCKs .. | .ExposedCKr .. | .ExposedMK .. | .ExposedSpqr .. => true
@@ -567,32 +452,70 @@ abbrev isBrokenKEM : PQXDHEvent → Bool := fun | .BrokenKEM => true | _ => fals
 
 theorem mem_trEvIdx {tr : ExecTrace} {p : TREvent → Bool} {e : TREvent} {i : Nat}
     (h : tr.EventLoggedAt e i) (hp : p e = true) : i ∈ trEvIdx tr p := mem_evIdxOf h hp
-
 theorem not_tr_logged {tr : ExecTrace} {p : TREvent → Bool} (hidx : trEvIdx tr p = [])
     {e : TREvent} (hp : p e = true) : ¬ tr.EventLogged e := not_logged_of_evIdxOf hidx hp
 
-theorem not_sessionStateExposed_of_no_trExposure {tr : ExecTrace}
-    (hidx : trEvIdx tr isAnyTRExposure = []) (keys : HandshakeKeys) (k : Bytes) :
-    ¬ SessionStateExposed tr keys k := by
+private theorem not_sessionStateExposed_of_no_trExposure {tr : ExecTrace}
+    (hidx : trEvIdx tr isAnyTRExposure = []) (keys : HandshakeKeys) (k : Bytes) : ¬ SessionStateExposed tr keys k := by
   rintro ⟨s, j, _, _, ⟨_, sp, r, h⟩ | ⟨_, n, r, h⟩ | ⟨_, n, r, h⟩ | ⟨_, r, h⟩⟩
   · exact not_tr_logged hidx (e := .ExposedSpqr s sp r) rfl h
   · exact not_tr_logged hidx (e := .ExposedCKr s keys.ck n r) rfl h
   · exact not_tr_logged hidx (e := .ExposedCKs s keys.ck n r) rfl h
   · exact not_tr_logged hidx (e := .ExposedRK s keys.rk r) rfl h
 
-theorem logged_after_of_singleton {tr : ExecTrace} {p : PQXDHEvent → Bool}
-    {e : PQXDHEvent} {i k : Nat} (hidx : evIdx tr p = [k]) (hp : p e = true)
-    (hik : i < k) : ∀ j, tr.EventLoggedAt e j → i < j := by
-  intro j hj; have hm := mem_evIdx hj hp; rw [hidx, List.mem_singleton] at hm; omega
+theorem logged_after_of_singleton {tr : ExecTrace} {p : PQXDHEvent → Bool} {e : PQXDHEvent} {i k : Nat}
+    (hidx : evIdx tr p = [k]) (hp : p e = true) (hik : i < k) : ∀ j, tr.EventLoggedAt e j → i < j :=
+  fun _ hj => by have hm := mem_evIdx hj hp; rw [hidx, List.mem_singleton] at hm; omega
 
-theorem not_loggedBefore_of_singleton {tr : ExecTrace} {p : PQXDHEvent → Bool}
-    {e : PQXDHEvent} {i k : Nat} (hidx : evIdx tr p = [k]) (hp : p e = true)
-    (hik : i ≤ k) : ¬ LoggedBefore e i tr := by
-  rintro ⟨j, hj, hlt⟩; have hm := mem_evIdx hj hp; rw [hidx, List.mem_singleton] at hm; omega
+theorem not_loggedBefore_of_singleton {tr : ExecTrace} {p : PQXDHEvent → Bool} {e : PQXDHEvent} {i k : Nat}
+    (hidx : evIdx tr p = [k]) (hp : p e = true) (hik : i ≤ k) : ¬ LoggedBefore e i tr :=
+  fun ⟨_, hj, _⟩ => by have hm := mem_evIdx hj hp; rw [hidx, List.mem_singleton] at hm; omega
 
-theorem not_loggedBefore_of_none {tr : ExecTrace} {p : PQXDHEvent → Bool}
-    {e : PQXDHEvent} {i : Nat} (hidx : evIdx tr p = []) (hp : p e = true) :
-    ¬ LoggedBefore e i tr := fun ⟨j, hj, _⟩ => not_logged hidx hp ⟨j, hj⟩
+theorem not_loggedBefore_of_none {tr : ExecTrace} {p : PQXDHEvent → Bool} {e : PQXDHEvent} {i : Nat}
+    (hidx : evIdx tr p = []) (hp : p e = true) : ¬ LoggedBefore e i tr := fun ⟨j, hj, _⟩ => not_logged hidx hp ⟨j, hj⟩
+
+theorem not_gap_lt_of_singleton {tr : ExecTrace} {p : PQXDHEvent → Bool} {e : PQXDHEvent} {g i j k : Nat}
+    (hj : tr.EventLoggedAt e j) (hidx : evIdx tr p = [k]) (hp : p e = true) (hg : i - k ≤ g) : ¬ j + g < i := by
+  have hm := mem_evIdx hj hp; rw [hidx, List.mem_singleton] at hm; omega
+
+theorem not_atOrAfter_of_singleton {tr : ExecTrace} {p : PQXDHEvent → Bool} {e : PQXDHEvent} {i j k : Nat}
+    (hj : tr.EventLoggedAt e j) (hidx : evIdx tr p = [k]) (hp : p e = true) (hki : k < i) : ¬ i ≤ j := by
+  have hm := mem_evIdx hj hp; rw [hidx, List.mem_singleton] at hm; omega
+
+private theorem evIdx_comp_list {tr : ExecTrace} {p : PQXDHEvent → Bool}
+    (hp : ∀ e, p e = true → isCompromise e = true) (l : List (Nat × PQXDHEvent))
+    (hidx : evIdx tr isCompromise = l.map Prod.fst) (hevs : ∀ x ∈ l, tr.EventLoggedAt x.2 x.1) :
+    evIdx tr p = (l.filter (fun x => p x.2)).map Prod.fst := by
+  have hfilt : evIdx tr p = (evIdx tr isCompromise).filter fun i =>
+      match tr.getEventAt PQXDHEvent i with | some e => p e | none => false := by
+    dsimp only [evIdx, evIdxOf]; rw [List.filter_filter]; congr 1; funext i
+    cases tr.getEventAt PQXDHEvent i with | none => rfl | some e => cases hc : p e <;> simp_all
+  rw [hfilt, hidx]; clear hidx hfilt
+  induction l with
+  | nil => rfl
+  | cons x xs ih =>
+    simp only [List.map_cons, List.filter_cons, (DY.Trace.EventLoggedAt_eq_getEventAt _ _ _).mp (hevs x (.head _))]
+    cases p x.2 <;> simp [ih fun y hy => hevs y (.tail _ hy)]
+
+structure PqWit (tr : ExecTrace) (compEvs : List (Nat × PQXDHEvent)) : Prop where
+  reach : tr.Reachable reachability
+  compIdx : evIdx tr isCompromise = compEvs.map Prod.fst
+  compLogged : ∀ x ∈ compEvs, tr.EventLoggedAt x.2 x.1
+  trExpNil : trEvIdx tr isAnyTRExposure = []
+
+theorem PqWit.evIdx_eq {tr : ExecTrace} {l : List (Nat × PQXDHEvent)} (w : PqWit tr l)
+    {p : PQXDHEvent → Bool} (hp : ∀ e, p e = true → isCompromise e = true) :
+    evIdx tr p = (l.filter (fun x => p x.2)).map Prod.fst := evIdx_comp_list hp l w.compIdx w.compLogged
+
+theorem PqWit.no_ev {tr : ExecTrace} {l : List (Nat × PQXDHEvent)} (w : PqWit tr l)
+    {p : PQXDHEvent → Bool} (hp : ∀ e, p e = true → isCompromise e = true)
+    (hnil : (l.filter (fun x => p x.2)).map Prod.fst = [] := by rfl)
+    {e : PQXDHEvent} (he : p e = true := by rfl) : ¬ tr.EventLogged e :=
+  not_logged ((w.evIdx_eq hp).trans hnil) he
+
+theorem PqWit.noSSE {tr : ExecTrace} {l : List (Nat × PQXDHEvent)} (w : PqWit tr l)
+    (keys : HandshakeKeys) (k : Bytes) : ¬ SessionStateExposed tr keys k :=
+  not_sessionStateExposed_of_no_trExposure w.trExpNil keys k
 
 /-! ### Shared Index, Prefix, and Parametric Witness Helpers -/
 
@@ -600,64 +523,73 @@ theorem trEvIdx_encTr (tr : ExecTrace) (me : Participant) (stH : Nat) (st : TRSt
     trEvIdx (encTr tr me stH st pq) isAnyTRExposure = trEvIdx tr isAnyTRExposure := by
   change evIdxOf TREvent _ _ = _; dsimp only [encTr]; dy_ev_peel; rfl
 
-theorem trEvIdx_aliceTrOpt (tr : ExecTrace) (a b : Participant) (ikA ikBPk spkPk pqPk : Bytes) (opkPk : Option Bytes) :
-    trEvIdx (aliceTrOpt tr a b ikA ikBPk spkPk pqPk opkPk) isAnyTRExposure = trEvIdx tr isAnyTRExposure := by
+private theorem trEvIdx_aliceTrOpt (tr : ExecTrace) (a b : Participant) (ikA ikBPk spkPk pqPk : Bytes)
+    (opkPk : Option Bytes) : trEvIdx (aliceTrOpt tr a b ikA ikBPk spkPk pqPk opkPk) isAnyTRExposure =
+      trEvIdx tr isAnyTRExposure := by
   change evIdxOf TREvent _ _ = _; dsimp only [aliceTrOpt]; dy_ev_peel; rfl
 
-theorem trEvIdx_t4 : trEvIdx t4 isAnyTRExposure = [] := by
+private theorem trEvIdx_t4 : trEvIdx t4 isAnyTRExposure = [] := by
   change evIdxOf TREvent t4 isAnyTRExposure = []
-  rw [t4_eq]; dsimp only [genPQPrekeyTr]; dy_ev_peel
-  rw [t3_eq]; dsimp only [genSignedPrekeyTr]; dy_ev_peel
-  rw [t2_eq]; dsimp only [registerIdentityTr]; dy_ev_peel
-  rw [t1_eq]; dsimp only [registerIdentityTr]; dy_ev_peel
+  rw [t4_eq]; dsimp only [genPQPrekeyTr]; dy_ev_peel; rw [t3_eq]; dsimp only [genSignedPrekeyTr]; dy_ev_peel
+  rw [t2_eq]; dsimp only [registerIdentityTr]; dy_ev_peel; rw [t1_eq]; dsimp only [registerIdentityTr]; dy_ev_peel
   exact evIdxOf_nil TREvent _
 
-theorem trEvIdx_t5 : trEvIdx t5 isAnyTRExposure = [] := by
+private theorem trEvIdx_t5 : trEvIdx t5 isAnyTRExposure = [] := by
   dsimp only [t5, aliceTr]; rw [trEvIdx_aliceTrOpt]; exact trEvIdx_t4
 
 theorem trEvIdx_t8 : trEvIdx t8 isAnyTRExposure = [] := by
-  change evIdxOf TREvent t8 isAnyTRExposure = []
-  dsimp only [t8]; dy_ev_peel
-  dsimp only [t7, t6]; exact (trEvIdx_encTr _ _ _ _ _).trans ((trEvIdx_encTr _ _ _ _ _).trans trEvIdx_t5)
+  change evIdxOf TREvent t8 isAnyTRExposure = []; dsimp only [t8]; dy_ev_peel; dsimp only [t7, t6]
+  exact (trEvIdx_encTr _ _ _ _ _).trans ((trEvIdx_encTr _ _ _ _ _).trans trEvIdx_t5)
 
-theorem evIdx_t4_comp : evIdx t4 isCompromise = [] :=
-  evIdx_t4_false isCompromise (fun _ _ _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl)
+private theorem evIdx_t4_comp : evIdx t4 isCompromise = [] := evIdx_t4_false isCompromise
 
-theorem evIdx_t5_comp : evIdx t5 isCompromise = [] := by
-  change evIdxOf PQXDHEvent t5 isCompromise = []
-  dsimp only [t5, aliceTr]; rw [evIdxOf_aliceTrOpt_false _ _ _ _ _ _ _ _ _ (fun _ _ _ _ _ _ _ _ => rfl)]; exact evIdx_t4_comp
+private theorem evIdx_t5_comp : evIdx t5 isCompromise = [] := by
+  change evIdxOf PQXDHEvent t5 isCompromise = []; dsimp only [t5, aliceTr]
+  rw [evIdxOf_aliceTrOpt_false (p := isCompromise)]; exact evIdx_t4_comp
 
 theorem evIdx_t8_comp : evIdx t8 isCompromise = [] := by
-  change evIdxOf PQXDHEvent t8 isCompromise = []
-  dsimp only [t8]; dy_ev_peel; dsimp only [t7, t6]; rw [evIdxOf_encTr_pq, evIdxOf_encTr_pq]; exact evIdx_t5_comp
+  change evIdxOf PQXDHEvent t8 isCompromise = []; dsimp only [t8]; dy_ev_peel; dsimp only [t7, t6]
+  rw [evIdxOf_encTr_pq, evIdxOf_encTr_pq]; exact evIdx_t5_comp
 
-private theorem evIdx_append_ev_net (tr : ExecTrace) (ev : PQXDHEvent) (x : Bytes) (p : PQXDHEvent → Bool) (hp : p ev = true) :
-    evIdx ((tr.append (EvP ev)).append (NetE x)) p = evIdx tr p ++ [tr.length] := by
-  change evIdxOf PQXDHEvent _ _ = _; rw [evIdxOf_append_non _ _ _ rfl, evIdxOf_append_ev, hp]; rfl
+theorem evIdx_bobFinishTr {trPre : ExecTrace} {b a : Participant} {ikB spkB pqskB : Bytes}
+    {opkPk : Option Bytes} {ikAPk ek ct : Bytes} {keys : HandshakeKeys}
+    {stS : TRState} {dhsA m0 coins0 key0 pqm0 : Bytes} {p : PQXDHEvent → Bool}
+    (hb : ∀ ikB' ikA' spk' pq' opk' ek' ct' ks',
+      p (.BobDone b a ikB' ikA' spk' pq' opk' ek' ct' ks') = false := by intros; rfl)
+    (ho : ∀ opkP, opkPk = some opkP → p (.OPKUsed b opkP) = false := by intro _ h; cases h <;> rfl) :
+    evIdx (bobFinishTr trPre b a ikB spkB pqskB opkPk ikAPk ek ct keys stS dhsA m0 coins0 key0 pqm0) p =
+      evIdx trPre p := by
+  change evIdxOf PQXDHEvent _ _ = _; dsimp only [bobFinishTr]; dy_ev_peel
+  rw [evIdxOf_append_ev_false _ _ _ (hb _ _ _ _ _ _ _ _)]
+  cases opkPk with
+  | none => dy_ev_peel; rfl
+  | some opkP => rw [evIdxOf_append_ev_false _ _ _ (ho opkP rfl)]; dy_ev_peel; rfl
 
-private theorem evIdx_append_net (tr : ExecTrace) (x : Bytes) (p : PQXDHEvent → Bool) :
-    evIdx (tr.append (NetE x)) p = evIdx tr p := evIdxOf_append_non _ _ _ rfl
+private theorem trEvIdx_bobFinishTr {trPre : ExecTrace} {b a : Participant} {ikB spkB pqskB : Bytes}
+    {opkPk : Option Bytes} {ikAPk ek ct : Bytes} {keys : HandshakeKeys}
+    {stS : TRState} {dhsA m0 coins0 key0 pqm0 : Bytes} :
+    trEvIdx (bobFinishTr trPre b a ikB spkB pqskB opkPk ikAPk ek ct keys stS dhsA m0 coins0 key0 pqm0)
+        isAnyTRExposure = trEvIdx trPre isAnyTRExposure := by
+  change evIdxOf TREvent _ _ = _; dsimp only [bobFinishTr]; dy_ev_peel; cases opkPk <;> (dy_ev_peel; rfl)
 
-private theorem evIdxOf_t4_comp : evIdxOf PQXDHEvent t4 isCompromise = [] := evIdx_t4_comp
+theorem bobFinish_bobDone {trPre : ExecTrace} {b a : Participant} {ikB spkB pqskB : Bytes}
+    {opkPk : Option Bytes} {ikAPk ek ct : Bytes} {keys : HandshakeKeys}
+    {stS : TRState} {dhsA m0 coins0 key0 pqm0 : Bytes} {i : Nat}
+    (hi : trPre.length + (match opkPk with | none => 2 | some _ => 3) = i) :
+    (bobFinishTr trPre b a ikB spkB pqskB opkPk ikAPk ek ct keys stS dhsA m0 coins0 key0 pqm0).EventLoggedAt
+      (PQXDHEvent.BobDone b a (dhPk ikB) ikAPk (dhPk spkB) (kemPk pqskB) opkPk ek ct keys) i := by
+  subst hi; dsimp only [bobFinishTr]; cases opkPk <;> exact eventLoggedAt_of_at? (by dy_at [])
 
-private theorem evIdx_forgedBobStartTr_false (trPre : ExecTrace) (b a : Participant) (ikA ikB spkB pqskB : Bytes) (p : PQXDHEvent → Bool)
-    (hp : ∀ ikB' ikA' spk' pq' opk' ek' ct' ks', p (.BobDone b a ikB' ikA' spk' pq' opk' ek' ct' ks') = false) :
-    evIdx (forgedBobStartTr trPre b a ikA ikB spkB pqskB) p = evIdx trPre p := by
-  change evIdxOf PQXDHEvent _ _ = _; dsimp only [forgedBobStartTr]; dy_ev_peel
-  rw [evIdxOf_append_ev_false _ _ _ (hp _ _ _ _ _ _ _ _)]; dy_ev_peel; rfl
+theorem evIdx_aliceTrOpt_true (tr : ExecTrace) (a b : Participant) (ikA ikBPk spkPk pqPk : Bytes)
+    (opkPk : Option Bytes) (p : PQXDHEvent → Bool)
+    (hp : ∀ ikA' ikB' spk' pq' opk' ek' ct' ks',
+      p (.AliceDone a b ikA' ikB' spk' pq' opk' ek' ct' ks') = true := by intros; rfl) :
+    evIdx (aliceTrOpt tr a b ikA ikBPk spkPk pqPk opkPk) p = evIdx tr p ++ [tr.length + 5] := by
+  dsimp only [evIdx, aliceTrOpt]; dy_ev_peel
+  rw [evIdxOf_append_ev, hp, Bool.cond_true]; dy_ev_peel; simp only [dylean_trace_simps]
 
-private theorem trEvIdx_forgedBobStartTr (trPre : ExecTrace) (b a : Participant) (ikA ikB spkB pqskB : Bytes) :
-    trEvIdx (forgedBobStartTr trPre b a ikA ikB spkB pqskB) isAnyTRExposure = trEvIdx trPre isAnyTRExposure := by
-  change evIdxOf TREvent _ _ = _; dsimp only [forgedBobStartTr]; dy_ev_peel; rfl
-
-private theorem at?_idx_eq {E : Type} [ExecTraceTypes.Has E] {tr : ExecTrace} {i j : Nat} {x : E}
-    (h : tr.at? i = some x) (hij : i = j) : tr.at? j = some x := hij ▸ h
-
-private theorem eventLoggedAt_idx_eq {Ev : Type} [ExecTraceTypes.Has (ProtocolEvent.ExecEntryT Ev)]
-    {tr : ExecTrace} {ev : Ev} {i j : Nat} (h : tr.EventLoggedAt ev i) (hij : i = j) :
-    tr.EventLoggedAt ev j := hij ▸ h
-
-private theorem aliceTrOpt_facts (tr : ExecTrace) (a b : Participant) (ikA ikBPk spkPk pqPk : Bytes) (opkPk : Option Bytes) :
+theorem aliceTrOpt_facts (tr : ExecTrace) (a b : Participant) (ikA ikBPk spkPk pqPk : Bytes)
+    (opkPk : Option Bytes) :
     let o := aliceOutOpt tr ikA ikBPk spkPk pqPk opkPk
     (aliceTrOpt tr a b ikA ikBPk spkPk pqPk opkPk).at? (tr.length + 3) = some (NetE o.ek) ∧
     (aliceTrOpt tr a b ikA ikBPk spkPk pqPk opkPk).at? (tr.length + 4) = some (NetE o.ct) ∧
@@ -665,743 +597,571 @@ private theorem aliceTrOpt_facts (tr : ExecTrace) (a b : Participant) (ikA ikBPk
       (PQXDHEvent.AliceDone a b o.ikA o.ikB o.spk o.pqpk o.opk o.ek o.ct o.keys) (tr.length + 5) ∧
     (aliceTrOpt tr a b ikA ikBPk spkPk pqPk opkPk).at? (tr.length + 8) =
       some (StT a (aliceSt b o (rnd (tr.length + 2) 32))) := by
-  dsimp only [aliceTrOpt]; refine ⟨by dy_at [], by dy_at [], eventLoggedAt_of_at? (by dy_at []), by dy_at []⟩
+  dsimp only [aliceTrOpt]; exact ⟨by dy_at [], by dy_at [], eventLoggedAt_of_at? (by dy_at []), by dy_at []⟩
 
-private theorem forgedBundle_entries (tr : ExecTrace) (ikB : Bytes) : tr ≤ forgedBundlePrefix tr ikB ∧
-    (forgedBundlePrefix tr ikB).at? tr.length = some (NetE (dhPk advSpkSk)) ∧
-    (forgedBundlePrefix tr ikB).at? (tr.length + 1) = some (NetE (Signature.sign ikB advSpkNonce (encodeEC (dhPk advSpkSk)))) ∧
-    (forgedBundlePrefix tr ikB).at? (tr.length + 2) = some (NetE (kemPk advPqSk)) ∧
-    (forgedBundlePrefix tr ikB).at? (tr.length + 3) = some (NetE (Signature.sign ikB advPqNonce (encodeKEM (kemPk advPqSk)))) := by
-  dsimp only [forgedBundlePrefix]; exact ⟨by dy_le, by dy_at [], by dy_at [], by dy_at [], by dy_at []⟩
+private theorem evIdx_append_ev_net (tr : ExecTrace) (ev : PQXDHEvent) (x : Bytes)
+    (p : PQXDHEvent → Bool) (hp : p ev = true) :
+    evIdx ((tr.append (EvP ev)).append (NetE x)) p = evIdx tr p ++ [tr.length] := by
+  change evIdxOf PQXDHEvent _ _ = _; rw [evIdxOf_append_non _ _ _ rfl, evIdxOf_append_ev, hp]; rfl
 
-private theorem forgedPreKey_entries (tr : ExecTrace) (ikA ikB spkB pqskB : Bytes) :
-    tr ≤ forgedPreKeyStage2 tr ikA ikB spkB pqskB ∧
-    forgedPreKeyStage2 tr ikA ikB spkB pqskB ≤ forgedPreKeyPrefix tr ikA ikB spkB pqskB ∧
-    (forgedPreKeyPrefix tr ikA ikB spkB pqskB).at? tr.length = some (NetE (dhPk advEkSk)) ∧
-    (forgedPreKeyPrefix tr ikA ikB spkB pqskB).at? (tr.length + 1) = some (NetE (forgedBobCt ikA ikB spkB pqskB)) ∧
-    (forgedPreKeyPrefix tr ikA ikB spkB pqskB).at? (tr.length + 2) =
-      some (NetE (encMsg (stFakeMsg0 (dhPk ikA) (dhPk ikB) (dhPk spkB) (forgedBobKeys ikA ikB spkB pqskB))
-        advCoins (forgedSpqrKey (forgedBobKeys ikA ikB spkB pqskB)) advPlain)) ∧
-    (((forgedPreKeyPrefix tr ikA ikB spkB pqskB).append (RndE 32)).append
-      (NetE (forgedSpqrKey (forgedBobKeys ikA ikB spkB pqskB)))).at? (tr.length + 4) =
-      some (NetE (forgedSpqrKey (forgedBobKeys ikA ikB spkB pqskB))) := by
-  dsimp only [forgedPreKeyPrefix, forgedPreKeyStage2]
-  exact ⟨by dy_le, Trace.append_le _ _, by dy_at [], by dy_at [], by dy_at [], by dy_at []⟩
-
-private theorem forgedBobStartTr_done_at (trPre : ExecTrace) (b a : Participant) (ikA ikB spkB pqskB : Bytes)
-    {i : Nat} (hi : trPre.length + 2 = i) :
-    (forgedBobStartTr trPre b a ikA ikB spkB pqskB).EventLoggedAt
-      (PQXDHEvent.BobDone b a (dhPk ikB) (dhPk ikA) (dhPk spkB) (kemPk pqskB)
-        none (dhPk advEkSk) (forgedBobCt ikA ikB spkB pqskB) (forgedBobKeys ikA ikB spkB pqskB)) i := by
-  subst hi; dsimp only [forgedBobStartTr, bobOut]; exact eventLoggedAt_of_at? (by dy_at [])
+private theorem at?_idx_eq {E : Type} [ExecTraceTypes.Has E] {tr : ExecTrace} {i j : Nat} {x : E}
+    (h : tr.at? i = some x) (hij : i = j) : tr.at? j = some x := hij ▸ h
+private theorem eventLoggedAt_idx_eq {Ev : Type} [ExecTraceTypes.Has (ProtocolEvent.ExecEntryT Ev)]
+    {tr : ExecTrace} {ev : Ev} {i j : Nat} (h : tr.EventLoggedAt ev i) (hij : i = j) : tr.EventLoggedAt ev j := hij ▸ h
 
 private theorem t4_le_t5 : t4 ≤ t5 := aliceTrOpt_le _ _ _ _ _ _ _ _
+private theorem t4_le_t8 : t4 ≤ t8 := Trace.le_trans _ _ _ t4_le_t5 wTr_le_facts.1
 private theorem t5_ek_at : t5.at? 25 = some (NetE (dhPk (rnd t4.length 32))) := by
   have h := (aliceTrOpt_facts t4 "alice" "bob" ikA (dhPk ikB) (dhPk spkB) (kemPk pqskB) none).1; rwa [t4_length] at h
 private theorem t5_ct_at : t5.at? 26 = some (NetE (kemEncap (kemPk pqskB) (rnd (t4.length + 1) 32)).1) := by
   have h := (aliceTrOpt_facts t4 "alice" "bob" ikA (dhPk ikB) (dhPk spkB) (kemPk pqskB) none).2.1; rwa [t4_length] at h
 
-/-- Parametric reachability & key-knowledge for forged-bundle Alice witnesses (`trIKB`, `trBrokenDHA`). -/
-private theorem forgedBundle_alice_core {base : ExecTrace} (hr : base.Reachable reachability)
-    (h4 : t4 ≤ base) (hik : base.at? 23 = some (NetE ikB)) :
-    let pre := forgedBundlePrefix base ikB
+private theorem forgedBundle_alice_core {ev0 : PQXDHEvent}
+    (hr : ((t4.append (EvP ev0)).append (NetE ikB)).Reachable reachability) (hc : isCompromise ev0 = true) :
+    let pre := forgedBundlePrefix ((t4.append (EvP ev0)).append (NetE ikB)) ikB
     let tr := aliceTr pre "alice" "bob" ikA (dhPk ikB) (dhPk advSpkSk) (kemPk advPqSk)
-    tr.Reachable reachability ∧
-    ∀ {k}, IsHandshakeBlock (aliceOut pre ikA (dhPk ikB) (dhPk advSpkSk) (kemPk advPqSk)).keys k → k.AttackerKnows tr := by
+    let o := aliceOut pre ikA (dhPk ikB) (dhPk advSpkSk) (kemPk advPqSk)
+    PqWit tr [(22, ev0)] ∧
+    tr.EventLoggedAt (PQXDHEvent.AliceDone "alice" "bob" (dhPk ikA) (dhPk ikB) (dhPk advSpkSk)
+      (kemPk advPqSk) none o.ek o.ct o.keys) 33 ∧
+    ∀ {k}, IsHandshakeBlock o.keys k → k.AttackerKnows tr := by
+  let base := (t4.append (EvP ev0)).append (NetE ikB)
+  have h4 : t4 ≤ base := by dsimp only [base]; dy_le
+  have hik : base.at? 23 = some (NetE ikB) := append2_snd_at _ _ _ (by rw [t4_length])
+  have hlen : base.length = 24 := by dsimp only [base]; simp only [dylean_trace_simps, t4_length]
   obtain ⟨_, ha4, hb6, _, _, _, _, _, _, _⟩ := t4_facts
-  obtain ⟨hleF, hspk, hspkSig, hpq, hpqSig⟩ := forgedBundle_entries base ikB
+  have hleF : base ≤ forgedBundlePrefix base ikB := by dsimp only [forgedBundlePrefix]; dy_le
   have h4_pre : t4 ≤ forgedBundlePrefix base ikB := Trace.le_trans _ _ _ h4 hleF
-  have rf := forgedBundlePrefix_reach (ikIdx := 23) hr (at?_mono (Trace.append_le _ _) hik) (at?_mono (by dy_le) hik)
-  refine ⟨reach_of_runs (Runs.aliceStart_forged (idH := 4) (regB := 6) (honest := true)
-    (at?_mono h4_pre ha4) (at?_mono h4_pre hb6) hspk hspkSig hpq hpqSig) (aliceStart_reachable rf), fun hk => ?_⟩
-  have hb_tr : base ≤ aliceTr (forgedBundlePrefix base ikB) "alice" "bob" ikA (dhPk ikB) (dhPk advSpkSk) (kemPk advPqSk) :=
-    Trace.le_trans _ _ _ hleF (aliceTrOpt_le _ _ _ _ _ _ _ _)
+  have rf : (forgedBundlePrefix base ikB).Reachable reachability :=
+    sendAttacker_reach (sendAttacker_reach (sendAttacker_reach (sendAttacker_reach hr (ak_dhPk (ak_lit _)))
+      (ak_sign (ak_net (at?_mono (Trace.append_le _ _) hik)) (ak_lit _) (ak_concat (ak_lit _) (ak_dhPk (ak_lit _)))))
+      (ak_kemPk (ak_lit _)))
+      (ak_sign (ak_net (at?_mono (by dy_le) hik)) (ak_lit _) (ak_concat (ak_lit _) (ak_kemPk (ak_lit _))))
+  have hreach : (aliceTr (forgedBundlePrefix base ikB) "alice" "bob" ikA (dhPk ikB)
+      (dhPk advSpkSk) (kemPk advPqSk)).Reachable reachability :=
+    reach_of_runs (Runs.aliceStart (idH := 4) (regB := 6) (h := forgedBundleHandles base) (honest := true)
+      (at?_mono h4_pre ha4) (at?_mono h4_pre hb6)
+      (by dsimp only [forgedBundlePrefix, forgedBundleHandles]; dy_at [])
+      (by dsimp only [forgedBundlePrefix, forgedBundleHandles]; dy_at [])
+      (by dsimp only [forgedBundlePrefix, forgedBundleHandles]; dy_at [])
+      (by dsimp only [forgedBundlePrefix, forgedBundleHandles]; dy_at [])
+      (Signature.verify_sign _ _ _) (Signature.verify_sign _ _ _) rfl (x25519LowOrder_dhPk advSpkSk))
+      (aliceStart_reachable rf)
+  have hb_tr : base ≤ aliceTr (forgedBundlePrefix base ikB) "alice" "bob" ikA (dhPk ikB)
+      (dhPk advSpkSk) (kemPk advPqSk) := Trace.le_trans _ _ _ hleF (aliceTrOpt_le _ _ _ _ _ _ _ _)
   have af := aliceTrOpt_facts (forgedBundlePrefix base ikB) "alice" "bob" ikA (dhPk ikB) (dhPk advSpkSk) (kemPk advPqSk) none
-  exact ak_aliceAgreement_block_of_responderSecrets (opkSk := none)
-    (ak_net (at?_mono (Trace.le_trans _ _ _ h4 hb_tr) t4_ikA_at)) (ak_net af.1) (ak_net (at?_mono hb_tr hik))
-    (ak_lit _) (ak_lit _) trivial (ak_net af.2.1) hk
+  refine ⟨⟨hreach, ?_, fun x hx => by rw [List.mem_singleton.mp hx]; exact eventLoggedAt_mono hb_tr (append2_ev_at _ _ _ t4_length), ?_⟩,
+    eventLoggedAt_idx_eq af.2.2.1 (by dsimp only [forgedBundlePrefix]; simp only [dylean_trace_simps, hlen]),
+    fun hk => ak_aliceAgreement_block_of_responderSecrets (opkSk := none)
+      (ak_net (at?_mono (Trace.le_trans _ _ _ h4 hb_tr) t4_ikA_at)) (ak_net af.1) (ak_net (at?_mono hb_tr hik))
+      (ak_lit _) (ak_lit _) trivial (ak_net af.2.1) hk⟩
+  · change evIdxOf PQXDHEvent _ _ = _; dsimp only [aliceTr, forgedBundlePrefix]
+    rw [evIdxOf_aliceTrOpt_false (p := isCompromise)]; dy_ev_peel
+    rw [evIdxOf_append_ev, hc]; change evIdx t4 isCompromise ++ [t4.length] = _
+    rw [evIdx_t4_comp, t4_length]; rfl
+  · dsimp only [aliceTr, forgedBundlePrefix]; rw [trEvIdx_aliceTrOpt]
+    change evIdxOf TREvent _ _ = _; dy_ev_peel; exact trEvIdx_t4
 
-/-- Parametric reachability & key-knowledge for forged-prekey Bob witnesses (`trIKA`, `trSPKB`, `trBrokenDHB`). -/
-private theorem forgedPreKey_bob_core {base : ExecTrace} (hr : base.Reachable reachability) (h4 : t4 ≤ base)
-    (hdh1 : (agree (dhPk spkB) ikA).AttackerKnows (forgedPreKeyStage2 base ikA ikB spkB pqskB))
-    (hdh1_tr : (agree (dhPk spkB) ikA).AttackerKnows (forgedBobStartTr (forgedPreKeyPrefix base ikA ikB spkB pqskB) "bob" "alice" ikA ikB spkB pqskB)) :
-    let pre := forgedPreKeyPrefix base ikA ikB spkB pqskB
+private theorem forgedPreKey_bob_core {ev0 : PQXDHEvent} {sk : Bytes}
+    (hr : ((t4.append (EvP ev0)).append (NetE sk)).Reachable reachability)
+    (hc : isCompromise ev0 = true) (hna : isAliceDoneAny ev0 = false)
+    (hdh1 : ∀ {tr'}, (t4.append (EvP ev0)).append (NetE sk) ≤ tr' → t4 ≤ tr' →
+      (PQXDH.agree (dhPk spkB) ikA).AttackerKnows tr') :
+    let pre := forgedPreKeyPrefix ((t4.append (EvP ev0)).append (NetE sk)) ikA ikB spkB pqskB
     let tr := forgedBobStartTr pre "bob" "alice" ikA ikB spkB pqskB
-    tr.Reachable reachability ∧ ∀ {k}, IsHandshakeBlock (forgedBobKeys ikA ikB spkB pqskB) k → k.AttackerKnows tr := by
+    PqWit tr [(22, ev0)] ∧
+    tr.EventLoggedAt (PQXDHEvent.BobDone "bob" "alice" (dhPk ikB) (dhPk ikA) (dhPk spkB)
+      (kemPk pqskB) none (dhPk advEkSk) advForgedBobCt advForgedBobKeys) 29 ∧
+    (∀ {k}, IsHandshakeBlock advForgedBobKeys k → k.AttackerKnows tr) ∧
+    evIdx tr isAliceDoneAny = [] := by
+  let base := (t4.append (EvP ev0)).append (NetE sk)
+  have h4 : t4 ≤ base := by dsimp only [base]; dy_le
+  have hlen : base.length = 24 := by dsimp only [base]; simp only [dylean_trace_simps, t4_length]
   obtain ⟨ha1, _, _, hb9, hs13, hs14, _, hp19, hp20, _⟩ := t4_facts
-  obtain ⟨hleS2, hlePre, hek, hct, hmsg, hpq⟩ := forgedPreKey_entries base ikA ikB spkB pqskB
+  have hleS2 : base ≤ forgedPreKeyStage2 base ikA ikB spkB pqskB := by dsimp only [forgedPreKeyStage2]; dy_le
   have h4_s2 : t4 ≤ forgedPreKeyStage2 base ikA ikB spkB pqskB := Trace.le_trans _ _ _ h4 hleS2
-  have h4_pre : t4 ≤ forgedPreKeyPrefix base ikA ikB spkB pqskB := Trace.le_trans _ _ _ h4_s2 hlePre
-  have rf := forgedPreKeyPrefix_reach (pqIdx := 20) (ikAIdx := 2) (ikBIdx := 7) (spkIdx := 14) hr
-    (at?_mono (le_append_of_le h4 _) hp20) hdh1
-    (at?_mono h4_s2 t4_ikA_at) (at?_mono h4_s2 t4_ikB_at) (at?_mono h4_s2 hs14) (at?_mono h4_s2 hp20)
+  have h4_pre : t4 ≤ forgedPreKeyPrefix base ikA ikB spkB pqskB := Trace.le_trans _ _ _ h4_s2 (Trace.append_le _ _)
+  have hb_tr : base ≤ forgedBobStartTr (forgedPreKeyPrefix base ikA ikB spkB pqskB) "bob" "alice" ikA ikB spkB pqskB :=
+    Trace.le_trans _ _ _ (Trace.le_trans _ _ _ hleS2 (Trace.append_le _ _)) (by dsimp only [forgedBobStartTr, bobFinishTr]; dy_le)
   have h4_tr : t4 ≤ forgedBobStartTr (forgedPreKeyPrefix base ikA ikB spkB pqskB) "bob" "alice" ikA ikB spkB pqskB :=
-    Trace.le_trans _ _ _ h4_pre (by dsimp only [forgedBobStartTr]; dy_le)
-  exact ⟨reach_of_runs (Runs.bobStart_forged (kh := kh1) (regA := 1) (honest := true)
-    (at?_mono h4_pre hb9) (at?_mono h4_pre hs13) (at?_mono h4_pre hp19) rfl (at?_mono h4_pre ha1) hek hct hmsg hpq) (bobStart_reachable rf),
-    fun hk => ak_forgedBobKeys_block hdh1_tr (ak_net (at?_mono h4_tr t4_ikB_at)) (ak_net (at?_mono h4_tr hs14)) (ak_net (at?_mono h4_tr hp20)) hk⟩
+    Trace.le_trans _ _ _ h4 hb_tr
+  have hikm : (pqxdhIkm (PQXDH.agree (dhPk spkB) ikA) (PQXDH.agree (dhPk ikB) advEkSk)
+      (PQXDH.agree (dhPk spkB) advEkSk) none (kemEncap (kemPk pqskB) advEntropy).2).AttackerKnows
+      (forgedPreKeyStage2 base ikA ikB spkB pqskB) :=
+    ak_pqxdhIkm (hdh1 hleS2 h4_s2) (ak_agree_direct (ak_net (at?_mono h4_s2 t4_ikB_at)) (ak_lit _))
+      (ak_agree_direct (ak_net (at?_mono h4_s2 hs14)) (ak_lit _)) trivial (ak_kemEncap_ss (ak_net (at?_mono h4_s2 hp20)) (ak_lit _))
+  have hspqr : (stFakeMsg0 (dhPk ikA) (dhPk ikB) (dhPk spkB) advForgedBobKeys).spqr.AttackerKnows
+      (forgedPreKeyStage2 base ikA ikB spkB pqskB) := ak_spqrInit (ak_pqxdhKdf_block hikm (.inr (.inr rfl))) (ak_lit _)
+  have rf : (forgedPreKeyPrefix base ikA ikB spkB pqskB).Reachable reachability :=
+    sendAttacker_reach (sendAttacker_reach (sendAttacker_reach hr (ak_dhPk (ak_lit _)))
+      (ak_kemEncap_ct (ak_net (at?_mono (le_append_of_le h4 _) hp20)) (ak_lit _)))
+      (ak_encMsg (ak_chain_ck (ak_pqxdhKdf_block hikm (.inl rfl)) (ak_net (at?_mono h4_s2 hs14)) (ak_lit _))
+        (ak_dhPk (ak_lit _)) hspqr (ak_concat (ak_lit _) (ak_net (at?_mono h4_s2 t4_ikA_at)))
+        (ak_concat (ak_lit _) (ak_net (at?_mono h4_s2 t4_ikB_at))) (ak_lit _) (ak_spqrSendKey hspqr (ak_lit _)) (ak_lit _))
+  have hreach := bobFinish_reach (opkSk := none) (kh := kh1) (regA := 1) (honest := true)
+    (mh := { ek := base.length, ct := base.length + 1, msg := base.length + 2 }) (pqIdx := base.length + 4)
+    (stS := stFakeMsg0 (dhPk ikA) (dhPk ikB) (dhPk spkB) advForgedBobKeys)
+    (key0 := forgedSpqrKey advForgedBobKeys) (pqm0 := forgedSpqrMsg advForgedBobKeys) rf
+    (at?_mono h4_pre hb9) (at?_mono h4_pre hs13) (at?_mono h4_pre hp19) trivial ⟨_, at?_mono h4_pre ha1⟩
+    (by dsimp only [forgedPreKeyPrefix, forgedPreKeyStage2]; dy_at [])
+    (by dsimp only [forgedPreKeyPrefix, forgedPreKeyStage2]; dy_at []) (isCanonicalKey_dhPk _)
+    (bobAgreement_honest ikA advEkSk ikB spkB pqskB advEntropy)
+    (by dsimp only [forgedPreKeyPrefix, forgedPreKeyStage2]; dy_at []) rfl rfl rfl rfl rfl
+    (spqrRecv_init_agree advForgedBobKeys.pqr advCoins (forgedSpqrMsg advForgedBobKeys) .b2a (bytesToLiteral_spqrSendMsg _ _))
+    (by dsimp only [forgedPreKeyPrefix, forgedPreKeyStage2]; dy_at [])
+    (by show (kdfCk (createChain advForgedBobKeys.rk (dhPk spkB) advDhsA).2).2 =
+          (kdfCk (createChain advForgedBobKeys.rk (dhPk advDhsA) spkB).2).2; rw [createChain_comm advForgedBobKeys.rk advDhsA spkB])
+  refine ⟨⟨hreach, ?_, fun x hx => by rw [List.mem_singleton.mp hx]; exact eventLoggedAt_mono hb_tr (append2_ev_at _ _ _ t4_length), ?_⟩,
+    bobFinish_bobDone (by dsimp only [forgedPreKeyPrefix, forgedPreKeyStage2]; simp only [dylean_trace_simps, t4_length]),
+    fun hk => ak_pqxdhKdf_block (ak_pqxdhIkm (hdh1 hb_tr h4_tr) (ak_agree_direct (ak_net (at?_mono h4_tr t4_ikB_at)) (ak_lit _))
+      (ak_agree_direct (ak_net (at?_mono h4_tr hs14)) (ak_lit _)) trivial (ak_kemEncap_ss (ak_net (at?_mono h4_tr hp20)) (ak_lit _))) hk,
+    ?_⟩
+  · dsimp only [forgedBobStartTr]; rw [evIdx_bobFinishTr (opkPk := none) (p := isCompromise)]
+    change evIdxOf PQXDHEvent _ _ = _; dsimp only [forgedPreKeyPrefix, forgedPreKeyStage2]; dy_ev_peel
+    rw [evIdxOf_append_ev, hc]; change evIdx t4 isCompromise ++ [t4.length] = _
+    rw [evIdx_t4_comp, t4_length]; rfl
+  · dsimp only [forgedBobStartTr]; rw [trEvIdx_bobFinishTr]
+    change evIdxOf TREvent _ _ = _; dsimp only [forgedPreKeyPrefix, forgedPreKeyStage2, base]; dy_ev_peel
+    exact trEvIdx_t4
+  · dsimp only [forgedBobStartTr]; rw [evIdx_bobFinishTr (opkPk := none) (p := isAliceDoneAny)]
+    change evIdxOf PQXDHEvent _ _ = _; dsimp only [forgedPreKeyPrefix, forgedPreKeyStage2, base]; dy_ev_peel
+    rw [evIdxOf_append_ev_false _ _ _ hna]; exact evIdx_t4_false _
 
-/-- Parametric reachability & key-knowledge for `(compPqTr / invertTr (breakKEMTr)) (compSpkTr (compIkTr base))`. -/
-private theorem respComp_pq_core {base : ExecTrace} (hr : base.Reachable reachability) (h4 : t4 ≤ base) :
-    (compPqTr (compSpkTr (compIkTr base "bob" ikB) "bob" spkB) "bob" pqskB).Reachable reachability := by
-  obtain ⟨_, _, _, hb9, hs13, _, _, hp19, _, _⟩ := t4_facts
-  have r1 := compIkTr_reach (idx := 9) hr (at?_mono h4 hb9)
-  have r2 := compSpkTr_reach (idx := 13) r1 (at?_mono (le_append2 h4 _ _) hs13)
-  exact compPqTr_reach (idx := 19) r2 (at?_mono (le_append2 (le_append2 h4 _ _) _ _) hp19)
-
-private theorem respComp_kem_core {base : ExecTrace} (hr : base.Reachable reachability) (h4 : t4 ≤ base) :
-    (invertTr (breakKEMTr (compSpkTr (compIkTr base "bob" ikB) "bob" spkB)) pqskB).Reachable reachability := by
-  obtain ⟨_, _, _, hb9, hs13, _, _, _, hp20, _⟩ := t4_facts
-  have r1 := compIkTr_reach (idx := 9) hr (at?_mono h4 hb9)
-  have r2 := compSpkTr_reach (idx := 13) r1 (at?_mono (le_append2 h4 _ _) hs13)
-  exact invertKEM_reach_sk (pkIdx := 20) (breakKEMTr_reach r2) (someEventB_of_at? (Trace.at?_append _ _) rfl)
-    (at?_mono (le_append_of_le (le_append2 (le_append2 h4 _ _) _ _) _) hp20)
-
-private theorem respComp_knows {base : ExecTrace} {ek e : Bytes} {opkSk : Option Bytes}
-    {tr : ExecTrace} (h4 : t4 ≤ tr) (hek : (dhPk ek).AttackerKnows tr)
-    (hct : (kemEncap (kemPk pqskB) e).1.AttackerKnows tr)
-    (hopk : match opkSk with | none => True | some sk => sk.AttackerKnows tr)
-    (hstep : tr = compPqTr (compSpkTr (compIkTr base "bob" ikB) "bob" spkB) "bob" pqskB ∨
-             tr = invertTr (breakKEMTr (compSpkTr (compIkTr base "bob" ikB) "bob" spkB)) pqskB)
-    {k : Bytes} (hk : IsHandshakeBlock (aliceAgreement ikA ek (dhPk ikB) (dhPk spkB) (kemPk pqskB) (opkSk.map dhPk) e).2 k) :
-    k.AttackerKnows tr := by
-  rcases hstep with rfl | rfl <;>
-    exact ak_aliceAgreement_block_of_responderSecrets (opkSk := opkSk) (ak_net (at?_mono h4 t4_ikA_at)) hek
-      (ak_net (at?_mono (by dy_le) (append2_snd_at _ _ _ rfl)))
-      (ak_net (at?_mono (by dy_le) (append2_snd_at _ _ _ rfl)))
-      (ak_net (append2_snd_at _ _ _ rfl)) hopk hct hk
-
-abbrev advIkA : Bytes := ikA
-abbrev advIkB : Bytes := ikB
-abbrev advSpkB : Bytes := spkB
-abbrev advPqskB : Bytes := pqskB
-abbrev advSetup1 : ExecTrace := t1
-abbrev advSetup2 : ExecTrace := t2
-abbrev advSetup3 : ExecTrace := t3
-abbrev advSetup : ExecTrace := t4
-abbrev advBh : BundleHandles := bh1
-abbrev advKh : BobKeyHandles := kh1
-abbrev advSetup_reach : advSetup.Reachable reachability := t4_reach
-
-/-! ### Witness Traces `trIKB` and `trBrokenDHA` -/
+/-! ### Witness Traces `trIKB`, `trBrokenDHA`, `trIKA`, `trSPKB`, `trBrokenDHB` -/
 
 @[expose] def trIKB_pre : ExecTrace := forgedBundlePrefix (compIkTr advSetup "bob" advIkB) advIkB
 @[expose] def trIKB : ExecTrace := aliceTr trIKB_pre "alice" "bob" advIkA (dhPk advIkB) (dhPk advSpkSk) (kemPk advPqSk)
 abbrev trIKB_out : AliceHandshakeOut := aliceOut trIKB_pre advIkA (dhPk advIkB) (dhPk advSpkSk) (kemPk advPqSk)
 
-theorem trIKB_reach : trIKB.Reachable reachability :=
-  (forgedBundle_alice_core (compIkTr_reach (idx := 9) advSetup_reach t4_facts.2.2.2.1) (by dsimp only [compIkTr]; dy_le)
-    (append2_snd_at _ _ _ (by rw [t4_length]))).1
-theorem trIKB_aliceDone :
-    trIKB.EventLoggedAt (PQXDHEvent.AliceDone "alice" "bob" (dhPk advIkA) (dhPk advIkB) (dhPk advSpkSk) (kemPk advPqSk) none trIKB_out.ek trIKB_out.ct trIKB_out.keys) 33 :=
-  eventLoggedAt_idx_eq (aliceTrOpt_facts trIKB_pre "alice" "bob" advIkA (dhPk advIkB) (dhPk advSpkSk) (kemPk advPqSk) none).2.2.1
-    (by dsimp only [trIKB_pre, forgedBundlePrefix, compIkTr, advSetup]; simp only [dylean_trace_simps, t4_length])
-theorem trIKB_compIK : trIKB.EventLoggedAt (PQXDHEvent.CompromisedIK "bob" (dhPk advIkB)) 22 :=
-  eventLoggedAt_mono (Trace.le_trans _ _ _ (forgedBundle_entries _ _).1 (aliceTrOpt_le _ _ _ _ _ _ _ _)) (append2_ev_at _ _ _ t4_length)
-theorem trIKB_compromise_indices : evIdx trIKB isCompromise = [22] := by
-  change evIdxOf PQXDHEvent _ _ = _; dsimp only [trIKB, aliceTr, trIKB_pre, forgedBundlePrefix]
-  rw [evIdxOf_aliceTrOpt_false _ _ _ _ _ _ _ _ _ (fun _ _ _ _ _ _ _ _ => rfl)]; dy_ev_peel
-  dsimp only [compIkTr, advSetup]; rw [evIdxOf_append_non _ _ _ rfl, evIdxOf_append_ev, show isCompromise _ = true from rfl, evIdxOf_t4_comp, t4_length]; rfl
-theorem trIKB_trExposure_indices : trEvIdx trIKB isAnyTRExposure = [] := by
-  dsimp only [trIKB, aliceTr, trIKB_pre, forgedBundlePrefix, compIkTr, advSetup]
-  rw [trEvIdx_aliceTrOpt]; change evIdxOf TREvent _ _ = _; dy_ev_peel; exact trEvIdx_t4
-theorem trIKB_no_sessionStateExposed (k : Bytes) : ¬ SessionStateExposed trIKB trIKB_out.keys k :=
-  not_sessionStateExposed_of_no_trExposure trIKB_trExposure_indices _ k
-theorem trIKB_knows_block {k : Bytes} (hk : IsHandshakeBlock trIKB_out.keys k) : k.AttackerKnows trIKB :=
-  (forgedBundle_alice_core (compIkTr_reach (idx := 9) advSetup_reach t4_facts.2.2.2.1) (by dsimp only [compIkTr]; dy_le)
-    (append2_snd_at _ _ _ (by rw [t4_length]))).2 hk
+theorem witIKB_bundle :
+    PqWit trIKB [(22, .CompromisedIK "bob" (dhPk advIkB))] ∧
+    trIKB.EventLoggedAt (PQXDHEvent.AliceDone "alice" "bob" (dhPk advIkA) (dhPk advIkB)
+      (dhPk advSpkSk) (kemPk advPqSk) none trIKB_out.ek trIKB_out.ct trIKB_out.keys) 33 ∧
+    ∀ {k}, IsHandshakeBlock trIKB_out.keys k → k.AttackerKnows trIKB :=
+  forgedBundle_alice_core (compIkTr_reach (idx := 9) t4_reach t4_facts.2.2.2.1) rfl
 
-@[expose] def trBrokenDHA_pre : ExecTrace := forgedBundlePrefix (invertTr (breakDHTr advSetup) advIkB) advIkB
-@[expose] def trBrokenDHA : ExecTrace := aliceTr trBrokenDHA_pre "alice" "bob" advIkA (dhPk advIkB) (dhPk advSpkSk) (kemPk advPqSk)
+def trBrokenDHA_pre : ExecTrace := forgedBundlePrefix (invertTr (breakDHTr advSetup) advIkB) advIkB
+def trBrokenDHA : ExecTrace := aliceTr trBrokenDHA_pre "alice" "bob" advIkA (dhPk advIkB) (dhPk advSpkSk) (kemPk advPqSk)
 abbrev trBrokenDHA_out : AliceHandshakeOut := aliceOut trBrokenDHA_pre advIkA (dhPk advIkB) (dhPk advSpkSk) (kemPk advPqSk)
 
-private theorem trBrokenDHA_base_reach : (invertTr (breakDHTr advSetup) advIkB).Reachable reachability :=
-  invertDH_reach_sk (pkIdx := 7) (breakDHTr_reach advSetup_reach) (someEventB_of_at? (Trace.at?_append _ _) rfl) (at?_mono (Trace.append_le _ _) t4_ikB_at)
-
-theorem trBrokenDHA_reach : trBrokenDHA.Reachable reachability :=
-  (forgedBundle_alice_core trBrokenDHA_base_reach (by dsimp only [invertTr, breakDHTr]; dy_le) (append2_snd_at _ _ _ (by rw [t4_length]))).1
-theorem trBrokenDHA_aliceDone :
-    trBrokenDHA.EventLoggedAt (PQXDHEvent.AliceDone "alice" "bob" (dhPk advIkA) (dhPk advIkB) (dhPk advSpkSk) (kemPk advPqSk) none trBrokenDHA_out.ek trBrokenDHA_out.ct trBrokenDHA_out.keys) 33 :=
-  eventLoggedAt_idx_eq (aliceTrOpt_facts trBrokenDHA_pre "alice" "bob" advIkA (dhPk advIkB) (dhPk advSpkSk) (kemPk advPqSk) none).2.2.1
-    (by dsimp only [trBrokenDHA_pre, forgedBundlePrefix, invertTr, breakDHTr, advSetup]; simp only [dylean_trace_simps, t4_length])
-theorem trBrokenDHA_brokenDH : trBrokenDHA.EventLoggedAt PQXDHEvent.BrokenDH 22 :=
-  eventLoggedAt_mono (Trace.le_trans _ _ _ (Trace.append_le _ _) (Trace.le_trans _ _ _ (forgedBundle_entries _ _).1 (aliceTrOpt_le _ _ _ _ _ _ _ _))) (append1_ev_at _ _ t4_length)
-theorem trBrokenDHA_compromise_indices : evIdx trBrokenDHA isCompromise = [22] := by
-  change evIdxOf PQXDHEvent _ _ = _; dsimp only [trBrokenDHA, aliceTr, trBrokenDHA_pre, forgedBundlePrefix]
-  rw [evIdxOf_aliceTrOpt_false _ _ _ _ _ _ _ _ _ (fun _ _ _ _ _ _ _ _ => rfl)]; dy_ev_peel
-  dsimp only [invertTr, breakDHTr, advSetup]; rw [evIdxOf_append_non _ _ _ rfl, evIdxOf_append_ev, show isCompromise _ = true from rfl, evIdxOf_t4_comp, t4_length]; rfl
-theorem trBrokenDHA_trExposure_indices : trEvIdx trBrokenDHA isAnyTRExposure = [] := by
-  dsimp only [trBrokenDHA, aliceTr, trBrokenDHA_pre, forgedBundlePrefix, invertTr, breakDHTr, advSetup]
-  rw [trEvIdx_aliceTrOpt]; change evIdxOf TREvent _ _ = _; dy_ev_peel; exact trEvIdx_t4
-theorem trBrokenDHA_no_sessionStateExposed (k : Bytes) : ¬ SessionStateExposed trBrokenDHA trBrokenDHA_out.keys k :=
-  not_sessionStateExposed_of_no_trExposure trBrokenDHA_trExposure_indices _ k
-theorem trBrokenDHA_knows_block {k : Bytes} (hk : IsHandshakeBlock trBrokenDHA_out.keys k) : k.AttackerKnows trBrokenDHA :=
-  (forgedBundle_alice_core trBrokenDHA_base_reach (by dsimp only [invertTr, breakDHTr]; dy_le) (append2_snd_at _ _ _ (by rw [t4_length]))).2 hk
-
-/-! ### Witness Traces `trIKA`, `trSPKB`, and `trBrokenDHB` -/
-
-abbrev advForgedBobKeys : HandshakeKeys := forgedBobKeys advIkA advIkB advSpkB advPqskB
-abbrev advForgedBobCt : Bytes := forgedBobCt advIkA advIkB advSpkB advPqskB
+theorem witBrokenDHA_bundle :
+    PqWit trBrokenDHA [(22, .BrokenDH)] ∧
+    trBrokenDHA.EventLoggedAt (PQXDHEvent.AliceDone "alice" "bob" (dhPk advIkA) (dhPk advIkB)
+      (dhPk advSpkSk) (kemPk advPqSk) none trBrokenDHA_out.ek trBrokenDHA_out.ct trBrokenDHA_out.keys) 33 ∧
+    ∀ {k}, IsHandshakeBlock trBrokenDHA_out.keys k → k.AttackerKnows trBrokenDHA :=
+  forgedBundle_alice_core (invertDH_reach_sk (pkIdx := 7) (breakDHTr_reach t4_reach)
+    (someEventB_of_at? (Trace.at?_append _ _) rfl) (at?_mono (Trace.append_le _ _) t4_ikB_at)) rfl
 
 @[expose] def trIKA_pre : ExecTrace := forgedPreKeyPrefix (compIkTr advSetup "alice" advIkA) advIkA advIkB advSpkB advPqskB
 @[expose] def trIKA : ExecTrace := forgedBobStartTr trIKA_pre "bob" "alice" advIkA advIkB advSpkB advPqskB
 
-private theorem trIKA_core : trIKA.Reachable reachability ∧ ∀ {k}, IsHandshakeBlock advForgedBobKeys k → k.AttackerKnows trIKA := by
-  have h4c : t4 ≤ compIkTr advSetup "alice" advIkA := by dsimp only [compIkTr]; dy_le
-  have hle := (forgedPreKey_entries (compIkTr advSetup "alice" advIkA) advIkA advIkB advSpkB advPqskB).1
-  have hc_tr : compIkTr advSetup "alice" advIkA ≤ trIKA :=
-    Trace.le_trans _ _ _ (Trace.le_trans _ _ _ hle (Trace.append_le _ _)) (by dsimp only [trIKA, forgedBobStartTr]; dy_le)
-  exact forgedPreKey_bob_core (compIkTr_reach (idx := 4) advSetup_reach t4_facts.2.1) h4c
-    (ak_agree_direct (ak_net (at?_mono (Trace.le_trans _ _ _ h4c hle) t4_facts.2.2.2.2.2.1)) (ak_net (at?_mono hle (append2_snd_at _ _ _ rfl))))
-    (ak_agree_direct (ak_net (at?_mono (Trace.le_trans _ _ _ h4c hc_tr) t4_facts.2.2.2.2.2.1)) (ak_net (at?_mono hc_tr (append2_snd_at _ _ _ rfl))))
+theorem witIKA_bundle :
+    PqWit trIKA [(22, .CompromisedIK "alice" (dhPk advIkA))] ∧
+    trIKA.EventLoggedAt (PQXDHEvent.BobDone "bob" "alice" (dhPk advIkB) (dhPk advIkA)
+      (dhPk advSpkB) (kemPk advPqskB) none (dhPk advEkSk) advForgedBobCt advForgedBobKeys) 29 ∧
+    (∀ {k}, IsHandshakeBlock advForgedBobKeys k → k.AttackerKnows trIKA) ∧ evIdx trIKA isAliceDoneAny = [] :=
+  forgedPreKey_bob_core (compIkTr_reach (idx := 4) t4_reach t4_facts.2.1) rfl rfl
+    (fun hle h4 => ak_agree_direct (ak_net (at?_mono h4 t4_facts.2.2.2.2.2.1)) (ak_net (at?_mono hle (append2_snd_at _ _ _ rfl))))
 
-theorem trIKA_reach : trIKA.Reachable reachability := trIKA_core.1
-theorem trIKA_bobDone :
-    trIKA.EventLoggedAt (PQXDHEvent.BobDone "bob" "alice" (dhPk advIkB) (dhPk advIkA) (dhPk advSpkB) (kemPk advPqskB) none (dhPk advEkSk) advForgedBobCt advForgedBobKeys) 29 :=
-  forgedBobStartTr_done_at _ _ _ _ _ _ _ (by dsimp only [trIKA_pre, forgedPreKeyPrefix, forgedPreKeyStage2, compIkTr, advSetup]; simp only [dylean_trace_simps, t4_length])
-theorem trIKA_compIK : trIKA.EventLoggedAt (PQXDHEvent.CompromisedIK "alice" (dhPk advIkA)) 22 :=
-  eventLoggedAt_mono (by dsimp only [trIKA, trIKA_pre, forgedBobStartTr, forgedPreKeyPrefix, forgedPreKeyStage2]; dy_le) (append2_ev_at _ _ _ t4_length)
-theorem trIKA_compromise_indices : evIdx trIKA isCompromise = [22] := by
-  dsimp only [trIKA]; rw [evIdx_forgedBobStartTr_false _ _ _ _ _ _ _ _ (fun _ _ _ _ _ _ _ _ => rfl)]
-  change evIdxOf PQXDHEvent _ _ = _; dsimp only [trIKA_pre, forgedPreKeyPrefix, forgedPreKeyStage2]; dy_ev_peel
-  dsimp only [compIkTr, advSetup]; rw [evIdxOf_append_non _ _ _ rfl, evIdxOf_append_ev, show isCompromise _ = true from rfl, evIdxOf_t4_comp, t4_length]; rfl
-theorem trIKA_trExposure_indices : trEvIdx trIKA isAnyTRExposure = [] := by
-  dsimp only [trIKA]; rw [trEvIdx_forgedBobStartTr]; change evIdxOf TREvent _ _ = _
-  dsimp only [trIKA_pre, forgedPreKeyPrefix, forgedPreKeyStage2, compIkTr, advSetup]; dy_ev_peel; exact trEvIdx_t4
-theorem trIKA_no_sessionStateExposed (k : Bytes) : ¬ SessionStateExposed trIKA advForgedBobKeys k :=
-  not_sessionStateExposed_of_no_trExposure trIKA_trExposure_indices _ k
-theorem trIKA_knows_block {k : Bytes} (hk : IsHandshakeBlock advForgedBobKeys k) : k.AttackerKnows trIKA := trIKA_core.2 hk
+private def trSPKB_pre : ExecTrace := forgedPreKeyPrefix (compSpkTr advSetup "bob" advSpkB) advIkA advIkB advSpkB advPqskB
+def trSPKB : ExecTrace := forgedBobStartTr trSPKB_pre "bob" "alice" advIkA advIkB advSpkB advPqskB
 
-@[expose] def trSPKB_pre : ExecTrace := forgedPreKeyPrefix (compSpkTr advSetup "bob" advSpkB) advIkA advIkB advSpkB advPqskB
-@[expose] def trSPKB : ExecTrace := forgedBobStartTr trSPKB_pre "bob" "alice" advIkA advIkB advSpkB advPqskB
+theorem witSPKB_bundle :
+    PqWit trSPKB [(22, .CompromisedSPK "bob" (dhPk advSpkB))] ∧
+    trSPKB.EventLoggedAt (PQXDHEvent.BobDone "bob" "alice" (dhPk advIkB) (dhPk advIkA)
+      (dhPk advSpkB) (kemPk advPqskB) none (dhPk advEkSk) advForgedBobCt advForgedBobKeys) 29 ∧
+    (∀ {k}, IsHandshakeBlock advForgedBobKeys k → k.AttackerKnows trSPKB) ∧ evIdx trSPKB isAliceDoneAny = [] :=
+  forgedPreKey_bob_core (compSpkTr_reach (idx := 13) t4_reach t4_facts.2.2.2.2.1) rfl rfl
+    (fun hle h4 => ak_agree (ak_net (at?_mono h4 t4_ikA_at)) (ak_net (at?_mono hle (append2_snd_at _ _ _ rfl))))
 
-private theorem trSPKB_core : trSPKB.Reachable reachability ∧ ∀ {k}, IsHandshakeBlock advForgedBobKeys k → k.AttackerKnows trSPKB := by
-  have h4c : t4 ≤ compSpkTr advSetup "bob" advSpkB := by dsimp only [compSpkTr]; dy_le
-  have hle := (forgedPreKey_entries (compSpkTr advSetup "bob" advSpkB) advIkA advIkB advSpkB advPqskB).1
-  have hc_tr : compSpkTr advSetup "bob" advSpkB ≤ trSPKB :=
-    Trace.le_trans _ _ _ (Trace.le_trans _ _ _ hle (Trace.append_le _ _)) (by dsimp only [trSPKB, forgedBobStartTr]; dy_le)
-  exact forgedPreKey_bob_core (compSpkTr_reach (idx := 13) advSetup_reach t4_facts.2.2.2.2.1) h4c
-    (ak_agree (ak_net (at?_mono (Trace.le_trans _ _ _ h4c hle) t4_ikA_at)) (ak_net (at?_mono hle (append2_snd_at _ _ _ rfl))))
-    (ak_agree (ak_net (at?_mono (Trace.le_trans _ _ _ h4c hc_tr) t4_ikA_at)) (ak_net (at?_mono hc_tr (append2_snd_at _ _ _ rfl))))
+private def trBrokenDHB_pre : ExecTrace := forgedPreKeyPrefix (invertTr (breakDHTr advSetup) advIkA) advIkA advIkB advSpkB advPqskB
+def trBrokenDHB : ExecTrace := forgedBobStartTr trBrokenDHB_pre "bob" "alice" advIkA advIkB advSpkB advPqskB
 
-theorem trSPKB_reach : trSPKB.Reachable reachability := trSPKB_core.1
-theorem trSPKB_bobDone :
-    trSPKB.EventLoggedAt (PQXDHEvent.BobDone "bob" "alice" (dhPk advIkB) (dhPk advIkA) (dhPk advSpkB) (kemPk advPqskB) none (dhPk advEkSk) advForgedBobCt advForgedBobKeys) 29 :=
-  forgedBobStartTr_done_at _ _ _ _ _ _ _ (by dsimp only [trSPKB_pre, forgedPreKeyPrefix, forgedPreKeyStage2, compSpkTr, advSetup]; simp only [dylean_trace_simps, t4_length])
-theorem trSPKB_compSPK : trSPKB.EventLoggedAt (PQXDHEvent.CompromisedSPK "bob" (dhPk advSpkB)) 22 :=
-  eventLoggedAt_mono (by dsimp only [trSPKB, trSPKB_pre, forgedBobStartTr, forgedPreKeyPrefix, forgedPreKeyStage2]; dy_le) (append2_ev_at _ _ _ t4_length)
-theorem trSPKB_compromise_indices : evIdx trSPKB isCompromise = [22] := by
-  dsimp only [trSPKB]; rw [evIdx_forgedBobStartTr_false _ _ _ _ _ _ _ _ (fun _ _ _ _ _ _ _ _ => rfl)]
-  change evIdxOf PQXDHEvent _ _ = _; dsimp only [trSPKB_pre, forgedPreKeyPrefix, forgedPreKeyStage2]; dy_ev_peel
-  dsimp only [compSpkTr, advSetup]; rw [evIdxOf_append_non _ _ _ rfl, evIdxOf_append_ev, show isCompromise _ = true from rfl, evIdxOf_t4_comp, t4_length]; rfl
-theorem trSPKB_trExposure_indices : trEvIdx trSPKB isAnyTRExposure = [] := by
-  dsimp only [trSPKB]; rw [trEvIdx_forgedBobStartTr]; change evIdxOf TREvent _ _ = _
-  dsimp only [trSPKB_pre, forgedPreKeyPrefix, forgedPreKeyStage2, compSpkTr, advSetup]; dy_ev_peel; exact trEvIdx_t4
-theorem trSPKB_no_sessionStateExposed (k : Bytes) : ¬ SessionStateExposed trSPKB advForgedBobKeys k :=
-  not_sessionStateExposed_of_no_trExposure trSPKB_trExposure_indices _ k
-theorem trSPKB_knows_block {k : Bytes} (hk : IsHandshakeBlock advForgedBobKeys k) : k.AttackerKnows trSPKB := trSPKB_core.2 hk
+theorem witBrokenDHB_bundle :
+    PqWit trBrokenDHB [(22, .BrokenDH)] ∧
+    trBrokenDHB.EventLoggedAt (PQXDHEvent.BobDone "bob" "alice" (dhPk advIkB) (dhPk advIkA)
+      (dhPk advSpkB) (kemPk advPqskB) none (dhPk advEkSk) advForgedBobCt advForgedBobKeys) 29 ∧
+    (∀ {k}, IsHandshakeBlock advForgedBobKeys k → k.AttackerKnows trBrokenDHB) ∧ evIdx trBrokenDHB isAliceDoneAny = [] :=
+  forgedPreKey_bob_core (invertDH_reach_sk (pkIdx := 2) (breakDHTr_reach t4_reach)
+      (someEventB_of_at? (Trace.at?_append _ _) rfl) (at?_mono (Trace.append_le _ _) t4_ikA_at)) rfl rfl
+    (fun hle h4 => ak_agree_direct (ak_net (at?_mono h4 t4_facts.2.2.2.2.2.1)) (ak_net (at?_mono hle (append2_snd_at _ _ _ rfl))))
 
-@[expose] def trBrokenDHB_pre : ExecTrace := forgedPreKeyPrefix (invertTr (breakDHTr advSetup) advIkA) advIkA advIkB advSpkB advPqskB
-@[expose] def trBrokenDHB : ExecTrace := forgedBobStartTr trBrokenDHB_pre "bob" "alice" advIkA advIkB advSpkB advPqskB
+/-! ### Full-Session Helper, `trAlias`, and Split-Compromise `trR2` -/
 
-private theorem trBrokenDHB_core : trBrokenDHB.Reachable reachability ∧ ∀ {k}, IsHandshakeBlock advForgedBobKeys k → k.AttackerKnows trBrokenDHB := by
-  have h4i : t4 ≤ invertTr (breakDHTr advSetup) advIkA := by dsimp only [invertTr, breakDHTr]; dy_le
-  have hle := (forgedPreKey_entries (invertTr (breakDHTr advSetup) advIkA) advIkA advIkB advSpkB advPqskB).1
-  have hi_tr : invertTr (breakDHTr advSetup) advIkA ≤ trBrokenDHB :=
-    Trace.le_trans _ _ _ (Trace.le_trans _ _ _ hle (Trace.append_le _ _)) (by dsimp only [trBrokenDHB, forgedBobStartTr]; dy_le)
-  have ri := invertDH_reach_sk (pkIdx := 2) (breakDHTr_reach advSetup_reach) (someEventB_of_at? (Trace.at?_append _ _) rfl) (at?_mono (Trace.append_le _ _) t4_ikA_at)
-  exact forgedPreKey_bob_core ri h4i
-    (ak_agree_direct (ak_net (at?_mono (Trace.le_trans _ _ _ h4i hle) t4_facts.2.2.2.2.2.1)) (ak_net (at?_mono hle (append2_snd_at _ _ _ rfl))))
-    (ak_agree_direct (ak_net (at?_mono (Trace.le_trans _ _ _ h4i hi_tr) t4_facts.2.2.2.2.2.1)) (ak_net (at?_mono hi_tr (append2_snd_at _ _ _ rfl))))
+private def fullSessionTr (base : ExecTrace) (peer : Participant) : ExecTrace :=
+  let tA := aliceTr base "alice" peer ikA (dhPk ikB) (dhPk spkB) (kemPk pqskB)
+  let o := aliceOut base ikA (dhPk ikB) (dhPk spkB) (kemPk pqskB)
+  let dhsA := rnd (base.length + 2) 32
+  let stA0 := aliceSt peer o dhsA
+  let m0 := rnd tA.length 32
+  let coins0 := rnd (tA.length + 1) 32
+  let key0 := (Spqr.spqrSend stA0.spqr coins0).2.1
+  let pqm0 := (Spqr.spqrSend stA0.spqr coins0).2.2
+  let tE := encTr tA "alice" (base.length + 8) stA0 key0
+  bobFinishTr tE "bob" "alice" ikB spkB pqskB none (dhPk ikA) o.ek o.ct o.keys stA0 dhsA m0 coins0 key0 pqm0
 
-theorem trBrokenDHB_reach : trBrokenDHB.Reachable reachability := trBrokenDHB_core.1
-theorem trBrokenDHB_bobDone :
-    trBrokenDHB.EventLoggedAt (PQXDHEvent.BobDone "bob" "alice" (dhPk advIkB) (dhPk advIkA) (dhPk advSpkB) (kemPk advPqskB) none (dhPk advEkSk) advForgedBobCt advForgedBobKeys) 29 :=
-  forgedBobStartTr_done_at _ _ _ _ _ _ _ (by dsimp only [trBrokenDHB_pre, forgedPreKeyPrefix, forgedPreKeyStage2, invertTr, breakDHTr, advSetup]; simp only [dylean_trace_simps, t4_length])
-theorem trBrokenDHB_brokenDH : trBrokenDHB.EventLoggedAt PQXDHEvent.BrokenDH 22 :=
-  eventLoggedAt_mono (by dsimp only [trBrokenDHB, trBrokenDHB_pre, forgedBobStartTr, forgedPreKeyPrefix, forgedPreKeyStage2, invertTr]; dy_le) (append1_ev_at _ _ t4_length)
-theorem trBrokenDHB_compromise_indices : evIdx trBrokenDHB isCompromise = [22] := by
-  dsimp only [trBrokenDHB]; rw [evIdx_forgedBobStartTr_false _ _ _ _ _ _ _ _ (fun _ _ _ _ _ _ _ _ => rfl)]
-  change evIdxOf PQXDHEvent _ _ = _; dsimp only [trBrokenDHB_pre, forgedPreKeyPrefix, forgedPreKeyStage2]; dy_ev_peel
-  dsimp only [invertTr, breakDHTr, advSetup]; rw [evIdxOf_append_non _ _ _ rfl, evIdxOf_append_ev, show isCompromise _ = true from rfl, evIdxOf_t4_comp, t4_length]; rfl
-theorem trBrokenDHB_trExposure_indices : trEvIdx trBrokenDHB isAnyTRExposure = [] := by
-  dsimp only [trBrokenDHB]; rw [trEvIdx_forgedBobStartTr]; change evIdxOf TREvent _ _ = _
-  dsimp only [trBrokenDHB_pre, forgedPreKeyPrefix, forgedPreKeyStage2, invertTr, breakDHTr, advSetup]; dy_ev_peel; exact trEvIdx_t4
-theorem trBrokenDHB_no_sessionStateExposed (k : Bytes) : ¬ SessionStateExposed trBrokenDHB advForgedBobKeys k :=
-  not_sessionStateExposed_of_no_trExposure trBrokenDHB_trExposure_indices _ k
-theorem trBrokenDHB_knows_block {k : Bytes} (hk : IsHandshakeBlock advForgedBobKeys k) : k.AttackerKnows trBrokenDHB := trBrokenDHB_core.2 hk
+private theorem evIdx_fullSessionTr (base : ExecTrace) (peer : Participant) (p : PQXDHEvent → Bool)
+    (ha : ∀ ikA' ikB' spk' pq' opk' ek' ct' ks',
+      p (.AliceDone "alice" peer ikA' ikB' spk' pq' opk' ek' ct' ks') = false := by intros; rfl)
+    (hb : ∀ ikB' ikA' spk' pq' opk' ek' ct' ks',
+      p (.BobDone "bob" "alice" ikB' ikA' spk' pq' opk' ek' ct' ks') = false := by intros; rfl) :
+    evIdx (fullSessionTr base peer) p = evIdx base p := by
+  dsimp only [fullSessionTr]; rw [evIdx_bobFinishTr (opkPk := none) hb (fun _ h => nomatch h)]
+  change evIdxOf PQXDHEvent _ _ = _; rw [evIdxOf_encTr_pq]; dsimp only [aliceTr]
+  exact evIdxOf_aliceTrOpt_false _ _ _ _ _ _ _ _ _ ha
 
-/-! ### Witness Trace `trAlias` -/
+private theorem fullSession_core {base : ExecTrace} (peer : Participant) {regB : Nat} {honest : Bool}
+    (hr : base.Reachable reachability) (h4 : t4 ≤ base)
+    (hregB : base.at? regB = some (EvP (.IdentityRegistered peer (dhPk ikB) (Signature.vk ikB) honest))) :
+    let o := aliceOut base ikA (dhPk ikB) (dhPk spkB) (kemPk pqskB)
+    let tr := fullSessionTr base peer
+    tr.Reachable reachability ∧
+    tr.EventLoggedAt (PQXDHEvent.AliceDone "alice" peer (dhPk ikA) (dhPk ikB) (dhPk spkB)
+      (kemPk pqskB) none o.ek o.ct o.keys) (base.length + 5) ∧
+    tr.EventLoggedAt (PQXDHEvent.BobDone "bob" "alice" (dhPk ikB) (dhPk ikA) (dhPk spkB)
+      (kemPk pqskB) none o.ek o.ct o.keys) (base.length + 18) ∧
+    base ≤ tr ∧ tr.length = base.length + 25 ∧
+    evIdx tr isCompromise = evIdx base isCompromise ∧ trEvIdx tr isAnyTRExposure = trEvIdx base isAnyTRExposure ∧
+    tr.at? (base.length + 3) = some (NetE o.ek) ∧ tr.at? (base.length + 4) = some (NetE o.ct) := by
+  obtain ⟨ha1, ha4, _, hb9, hs13, hs14, hs15, hp19, hp20, hp21⟩ := t4_facts
+  let tA := aliceTr base "alice" peer ikA (dhPk ikB) (dhPk spkB) (kemPk pqskB)
+  let o := aliceOut base ikA (dhPk ikB) (dhPk spkB) (kemPk pqskB)
+  let dhsA := rnd (base.length + 2) 32
+  let stA0 := aliceSt peer o dhsA
+  let m0 := rnd tA.length 32
+  let coins0 := rnd (tA.length + 1) 32
+  let key0 := (Spqr.spqrSend stA0.spqr coins0).2.1
+  let pqm0 := (Spqr.spqrSend stA0.spqr coins0).2.2
+  let tE := encTr tA "alice" (base.length + 8) stA0 key0
+  have rA : tA.Reachable reachability := reach_of_runs (Runs.aliceStart (idH := 4) (regB := regB) (h := bh1)
+    (honest := honest) (at?_mono h4 ha4) hregB (at?_mono h4 hs14) (at?_mono h4 hs15) (at?_mono h4 hp20)
+    (at?_mono h4 hp21) (Signature.verify_sign _ _ _) (Signature.verify_sign _ _ _) rfl (x25519LowOrder_dhPk spkB))
+    (aliceStart_reachable hr)
+  have af := aliceTrOpt_facts base "alice" peer ikA (dhPk ikB) (dhPk spkB) (kemPk pqskB) none
+  have rE : tE.Reachable reachability := reach_of_runs (Runs.messageEncrypt (tr := tA) (stH := base.length + 8)
+    (pqH := tA.length + 2) (st := stA0) (pq := key0) af.2.2.2 (show (0 : UInt32) ≠ u32Max by decide)
+    (encTr_pq_pre tA stA0 key0 rfl rfl))
+    (messageEncrypt_reachable rA (by dsimp only [tA, aliceTr, aliceTrOpt]; exact isCurrentSnapshot_append_self _ _ _ (by dy_trace_simp)))
+  have hAE : tA ≤ tE := encTr_le _ _ _ _ _
+  have h4E : t4 ≤ tE := Trace.le_trans _ _ _ h4 (Trace.le_trans _ _ _ (aliceTrOpt_le _ _ _ _ _ _ _ _) hAE)
+  have rB := bobFinish_reach (opkSk := none) (kh := kh1) (regA := 1) (honest := true)
+    (mh := { ek := base.length + 3, ct := base.length + 4, msg := tA.length + 6 }) (pqIdx := tA.length + 2) rE
+    (at?_mono h4E hb9) (at?_mono h4E hs13) (at?_mono h4E hp19) trivial ⟨_, at?_mono h4E ha1⟩
+    (at?_mono hAE af.1) (at?_mono hAE af.2.1) (isCanonicalKey_dhPk _)
+    (bobAgreement_honest ikA (rnd base.length 32) ikB spkB pqskB (rnd (base.length + 1) 32))
+    (encTr_msg_at tA "alice" (base.length + 8) stA0 coins0 key0 m0 rfl rfl rfl) rfl rfl rfl rfl rfl
+    (spqrRecv_init_agree o.keys.pqr coins0 pqm0 .b2a (bytesToLiteral_spqrSendMsg _ _))
+    (at?_mono (by dy_le) (encTr_pq_at tA "alice" (base.length + 8) stA0 key0 key0 rfl rfl))
+    (by show (kdfCk (createChain o.keys.rk (dhPk spkB) dhsA).2).2 =
+          (kdfCk (createChain o.keys.rk (dhPk dhsA) spkB).2).2; rw [createChain_comm o.keys.rk dhsA spkB])
+  have hAtr : tA ≤ fullSessionTr base peer := Trace.le_trans _ _ _ hAE (by dsimp only [fullSessionTr, bobFinishTr]; dy_le)
+  refine ⟨rB, eventLoggedAt_mono hAtr af.2.2.1, bobFinish_bobDone (by dsimp only [tE, encTr]; dy_trace_simp),
+    Trace.le_trans _ _ _ (aliceTrOpt_le _ _ _ _ _ _ _ _) hAtr, by dsimp only [fullSessionTr, bobFinishTr]; dy_trace_simp,
+    evIdx_fullSessionTr base peer isCompromise,
+    ?_, at?_mono hAtr af.1, at?_mono hAtr af.2.1⟩
+  dsimp only [fullSessionTr]; rw [trEvIdx_bobFinishTr, trEvIdx_encTr]; exact trEvIdx_aliceTrOpt _ _ _ _ _ _ _ _
 
-@[expose] def trAlias1 : ExecTrace := compIkTr t4 "bob" ikB
-@[expose] def trAlias2 : ExecTrace := regCorruptTr trAlias1 "carol" ikB
-@[expose] def trAlias3 : ExecTrace := aliceTr trAlias2 "alice" "carol" ikA (dhPk ikB) (dhPk spkB) (kemPk pqskB)
+private def trAlias1 : ExecTrace := compIkTr t4 "bob" ikB
+def trAlias2 : ExecTrace := regCorruptTr trAlias1 "carol" ikB
 abbrev trAlias_out : AliceHandshakeOut := aliceOut trAlias2 ikA (dhPk ikB) (dhPk spkB) (kemPk pqskB)
 abbrev trAlias_keys : HandshakeKeys := trAlias_out.keys
-abbrev trAlias_dhsA : Bytes := rnd 28 32
-@[expose] def trAlias_stA0 : TRState := aliceSt "carol" trAlias_out trAlias_dhsA
-abbrev trAlias_m0 : Bytes := rnd 35 32
-abbrev trAlias_coins0 : Bytes := rnd 36 32
-@[expose] def trAlias_key0 : Bytes := (Spqr.spqrSend trAlias_stA0.spqr trAlias_coins0).2.1
-def trAlias_pqm0 : Bytes := (Spqr.spqrSend trAlias_stA0.spqr trAlias_coins0).2.2
-@[expose] def trAlias4 : ExecTrace := encTr trAlias3 "alice" 34 trAlias_stA0 trAlias_key0
-def trAlias_mh : PreKeyMsgHandles := { ek := 29, ct := 30, msg := 41 }
-abbrev trAlias_dhsB1 : Bytes := rnd 42 32
-def trAlias_stB00 : TRState := bobSt0 "alice" ikB spkB (dhPk ikA) trAlias_keys (encSig trAlias_stA0 trAlias_coins0 trAlias_key0 trAlias_m0)
-@[expose] def trAlias_stB0' : TRState := (ratchetState trAlias_stB00 (dhPk trAlias_dhsA) trAlias_dhsB1).1
-def trAlias_cB : RecvChain := (ratchetState trAlias_stB00 (dhPk trAlias_dhsA) trAlias_dhsB1).2
-def trAlias_cB' : RecvChain := { trAlias_cB with chainKey := (kdfCk trAlias_cB.chainKey).1, index := 1 }
-@[expose] def trAlias_seedB0 : Bytes := (kdfCk trAlias_cB.chainKey).2
-@[expose] def trAlias_stB1 : TRState := { trAlias_stB0' with recv := [trAlias_cB'], spqr := recvSt (Spqr.spqrInit trAlias_keys.pqr spqrB2A) trAlias_pqm0 }
+def trAlias : ExecTrace := fullSessionTr trAlias2 "carol"
 
-@[expose] def trAlias : ExecTrace :=
-  let tr1 := (trAlias4.append (RndE 32)).append (NetE trAlias_key0)
-  let tr5 := (((tr1.append (EvP (.BobDone "bob" "alice" (dhPk ikB) (dhPk ikA) (dhPk spkB)
-      (kemPk pqskB) none trAlias_out.ek trAlias_out.ct trAlias_keys))).append
-      (EvT (.DHRatchet "bob" "alice" (dhPk trAlias_dhsA) (dhPk trAlias_dhsB1)))).append
-      (EvT (.HonestDH (trAlias_stB0'.sessionInfo "bob") trAlias_dhsB1 0))).append
-      (EvC (.HandshakeSession (trAlias_stB0'.sessionInfo "bob") 44))
-  ((tr5.append (EvT (.Received "bob" "alice" (dhPk trAlias_dhsA) 0 trAlias_m0))).append
-    (EvT (.MessageKey (trAlias_stB0'.sessionInfo "bob") .receiver trAlias_seedB0 trAlias_key0 0 2 50))).append
-    (StT "bob" trAlias_stB1)
-
-theorem trAlias_seedB0_eq : (kdfCk trAlias_stA0.cks).2 = trAlias_seedB0 := by
-  show (kdfCk (createChain trAlias_keys.rk (dhPk spkB) trAlias_dhsA).2).2 = (kdfCk (createChain trAlias_keys.rk (dhPk trAlias_dhsA) spkB).2).2
-  rw [createChain_comm trAlias_keys.rk trAlias_dhsA spkB]
-
-theorem trAlias_reach : trAlias.Reachable reachability := by
-  obtain ⟨ha1, ha4, _, hb9, hs13, hs14, hs15, hp19, hp20, hp21⟩ := t4_facts
-  have hl1 : trAlias1.length = 24 := by dsimp only [trAlias1, compIkTr]; simp only [dylean_trace_simps, t4_length]
-  have hl2 : trAlias2.length = 26 := by dsimp only [trAlias2, regCorruptTr]; simp only [dylean_trace_simps, hl1]
-  have hl3 : trAlias3.length = 35 := by dsimp only [trAlias3, aliceTr]; simp only [dylean_trace_simps, hl2]
-  have hl4 : trAlias4.length = 42 := by dsimp only [trAlias4]; simp only [dylean_trace_simps, hl3]
-  have r1 := compIkTr_reach (idx := 9) t4_reach hb9
+theorem witAlias_bundle :
+    PqWit trAlias [(22, .CompromisedIK "bob" (dhPk ikB)), (25, .CompromisedIK "carol" (dhPk ikB))] ∧
+    trAlias.EventLoggedAt (PQXDHEvent.AliceDone "alice" "carol" (dhPk ikA) (dhPk ikB) (dhPk spkB)
+      (kemPk pqskB) none trAlias_out.ek trAlias_out.ct trAlias_keys) 31 ∧
+    trAlias.EventLoggedAt (PQXDHEvent.BobDone "bob" "alice" (dhPk ikB) (dhPk ikA) (dhPk spkB)
+      (kemPk pqskB) none trAlias_out.ek trAlias_out.ct trAlias_keys) 44 := by
+  have r1 := compIkTr_reach (idx := 9) t4_reach t4_facts.2.2.2.1
   have hunreg : (!PQXDH.isRegisteredB trAlias1 "carol") = true := by
     unfold PQXDH.isRegisteredB; rw [someEventB_of_evIdxOf_nil]; rfl
-    dsimp only [trAlias1, compIkTr]; dy_ev_peel
-    rw [t4_eq]; dsimp only [genPQPrekeyTr]; dy_ev_peel
-    rw [t3_eq]; dsimp only [genSignedPrekeyTr]; dy_ev_peel
-    rw [t2_eq]; dsimp only [registerIdentityTr]; dy_ev_peel
-    rw [t1_eq]; dsimp only [registerIdentityTr]; dy_ev_peel; exact evIdxOf_nil _ _
-  have r2 := regCorruptTr_reach (skIdx := 23) r1 hunreg (append2_snd_at _ _ _ (by rw [t4_length]))
-  have h4_2 : t4 ≤ trAlias2 := by dsimp only [trAlias2, regCorruptTr, trAlias1, compIkTr]; dy_le
-  have r3 : trAlias3.Reachable reachability := reach_of_runs
-    (Runs.aliceStart (idH := 4) (regB := 24) (h := bh1) (honest := false)
-      (at?_mono h4_2 ha4) (by dsimp only [trAlias2, regCorruptTr]; dy_at [hl1])
-      (at?_mono h4_2 hs14) (at?_mono h4_2 hs15) (at?_mono h4_2 hp20) (at?_mono h4_2 hp21)
-      (Signature.verify_sign _ _ _) (Signature.verify_sign _ _ _) rfl (x25519LowOrder_dhPk spkB)) (aliceStart_reachable r2)
-  have af := aliceTrOpt_facts trAlias2 "alice" "carol" ikA (dhPk ikB) (dhPk spkB) (kemPk pqskB) none
-  have hst34 : trAlias3.at? 34 = some (StT "alice" trAlias_stA0) := by
-    have h := af.2.2.2; rw [hl2] at h; exact h
-  have r4 : trAlias4.Reachable reachability := reach_of_runs
-    (Runs.messageEncrypt (tr := trAlias3) (stH := 34) (pqH := 37) (st := trAlias_stA0) (pq := trAlias_key0)
-      hst34 (by decide) (encTr_pq_pre trAlias3 trAlias_stA0 trAlias_key0 (by rw [hl3]; rfl) (by rw [hl3])))
-    (messageEncrypt_reachable r3 (hcur := by dsimp only [trAlias3, aliceTr, aliceTrOpt]; exact isCurrentSnapshot_append_self _ _ _ (by simp only [dylean_trace_simps, hl2])))
-  have h3_4 : trAlias3 ≤ trAlias4 := encTr_le _ _ _ _ _
-  have h4_4 : t4 ≤ trAlias4 := Trace.le_trans _ _ _ (Trace.le_trans _ _ _ h4_2 (aliceTrOpt_le _ _ _ _ _ _ _ _)) h3_4
-  have hset : setRecvChain trAlias_stB0'.recv trAlias_cB' = [trAlias_cB'] := by
-    simp [setRecvChain, trAlias_stB0', ratchetState, trAlias_cB', trAlias_cB, trAlias_stB00, bobSt0, maxReceiverChains]
-  exact reach_of_runs (runs_cast (Runs.bobStart (kh := kh1) (mh := trAlias_mh) (keys := trAlias_keys)
-    (msg := encSig trAlias_stA0 trAlias_coins0 trAlias_key0 trAlias_m0) (t := encMsg trAlias_stA0 trAlias_coins0 trAlias_key0 trAlias_m0)
-    (st' := trAlias_stB0') (c := trAlias_cB) (c' := trAlias_cB') (seed := trAlias_seedB0) (pq := trAlias_key0) (m := trAlias_m0)
-    (at?_mono h4_4 hb9) (at?_mono h4_4 hs13) (at?_mono h4_4 hp19) rfl (at?_mono h4_4 ha1)
-    (at?_mono h3_4 (at?_idx_eq af.1 (by dsimp only [trAlias_mh]; rw [hl2])))
-    (at?_mono h3_4 (at?_idx_eq af.2.1 (by dsimp only [trAlias_mh]; rw [hl2])))
-    (isCanonicalKey_dhPk _) (bobAgreement_honest ikA (rnd trAlias2.length 32) ikB spkB pqskB (rnd (trAlias2.length + 1) 32))
-    (encTr_msg_at trAlias3 "alice" 34 trAlias_stA0 trAlias_coins0 trAlias_key0 trAlias_m0 (by rw [hl3]) (by rw [hl3]) (by rw [hl3]; rfl))
-    (parse_encMsg _ _ _ _) rfl (x25519LowOrder_dhPk trAlias_dhsA) (by rw [hl4]; rfl) rfl
-    (spqrRecv_init_agree trAlias_keys.pqr trAlias_coins0 trAlias_pqm0 .b2a (bytesToLiteral_spqrSendMsg _ _))
-    (at?_mono (by dy_le) (encTr_pq_at trAlias3 "alice" 34 trAlias_stA0 trAlias_key0 trAlias_key0 (by rw [hl3]; rfl) (by rw [hl3])))
-    (mac_ok trAlias_seedB0_eq rfl rfl) (dec_ok trAlias_seedB0_eq) (stOut := trAlias_stB1) (by rw [hset]; rfl))
-    (by rw [skipTr_zero _ _ _ _ _ _ rfl])
-    (by rw [skipTr_zero _ _ _ _ _ _ rfl]; dsimp only [trAlias]; simp only [dylean_trace_simps, hl4]; rfl)) (bobStart_reachable r4)
+    dsimp only [trAlias1, compIkTr]; dy_ev_peel; rw [t4_eq]; dsimp only [genPQPrekeyTr]; dy_ev_peel
+    rw [t3_eq]; dsimp only [genSignedPrekeyTr]; dy_ev_peel; rw [t2_eq]; dsimp only [registerIdentityTr]; dy_ev_peel
+    rw [t1_eq]; dsimp only [registerIdentityTr]; dy_ev_peel; exact evIdxOf_nil PQXDHEvent _
+  have hl1 : trAlias1.length = 24 := by dsimp only [trAlias1, compIkTr]; simp only [dylean_trace_simps, t4_length]
+  have hl2 : trAlias2.length = 26 := by dsimp only [trAlias2, regCorruptTr]; simp only [dylean_trace_simps, hl1]
+  have r2 : trAlias2.Reachable reachability :=
+    regCorruptTr_reach (skIdx := 23) r1 hunreg (append2_snd_at _ _ _ (by rw [t4_length]))
+  have hf := fullSession_core (base := trAlias2) "carol" (regB := 24) (honest := false) r2
+    (by dsimp only [trAlias2, regCorruptTr, trAlias1, compIkTr]; dy_le)
+    (at?_mono (Trace.append_le _ _) (at?_append_at _ _ hl1))
+  refine ⟨⟨hf.1, ?_, fun x hx => ?_, ?_⟩,
+    eventLoggedAt_idx_eq hf.2.1 (by rw [hl2]), eventLoggedAt_idx_eq hf.2.2.1 (by rw [hl2])⟩
+  · dsimp only [trAlias]; rw [hf.2.2.2.2.2.1]; change evIdxOf PQXDHEvent _ _ = _; dsimp only [trAlias2, regCorruptTr]
+    rw [evIdxOf_append_ev, show isCompromise (.CompromisedIK "carol" (dhPk ikB)) = true from rfl]; dy_ev_peel
+    rw [show evIdxOf PQXDHEvent trAlias1 isCompromise = [22] from
+      (evIdx_append_ev_net _ _ _ _ rfl).trans (by rw [evIdx_t4_comp, t4_length]; rfl)]
+    simp only [dylean_trace_simps, hl1]; rfl
+  · simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
+    rcases hx with rfl | rfl
+    · exact eventLoggedAt_mono (Trace.le_trans _ _ _ (by dsimp only [trAlias2, regCorruptTr]; dy_le) hf.2.2.2.1)
+        (append2_ev_at _ _ _ t4_length)
+    · exact eventLoggedAt_mono hf.2.2.2.1 (eventLoggedAt_of_at? (append2_snd_at _ _ _ (by rw [hl1])))
+  · dsimp only [trAlias]; rw [hf.2.2.2.2.2.2.1]; change evIdxOf TREvent _ _ = _
+    dsimp only [trAlias2, regCorruptTr, trAlias1, compIkTr]; dy_ev_peel; exact trEvIdx_t4
 
-private theorem trAlias3_le_trAlias : trAlias3 ≤ trAlias := Trace.le_trans _ _ _ (encTr_le _ _ _ _ _) (by dsimp only [trAlias]; dy_le)
-private theorem trAlias2_le_trAlias : trAlias2 ≤ trAlias := Trace.le_trans _ _ _ (aliceTrOpt_le _ _ _ _ _ _ _ _) trAlias3_le_trAlias
-
-theorem trAlias_aliceDone :
-    trAlias.EventLoggedAt (PQXDHEvent.AliceDone "alice" "carol" (dhPk ikA) (dhPk ikB) (dhPk spkB) (kemPk pqskB) none trAlias_out.ek trAlias_out.ct trAlias_keys) 31 :=
-  eventLoggedAt_mono trAlias3_le_trAlias
-    (eventLoggedAt_idx_eq (aliceTrOpt_facts trAlias2 "alice" "carol" ikA (dhPk ikB) (dhPk spkB) (kemPk pqskB) none).2.2.1
-      (by dsimp only [trAlias2, regCorruptTr, trAlias1, compIkTr]; simp only [dylean_trace_simps, t4_length]))
-abbrev trAlias_aliceDone_carol := trAlias_aliceDone
-theorem trAlias_bobDone :
-    trAlias.EventLoggedAt (PQXDHEvent.BobDone "bob" "alice" (dhPk ikB) (dhPk ikA) (dhPk spkB) (kemPk pqskB) none trAlias_out.ek trAlias_out.ct trAlias_keys) 44 :=
-  eventLoggedAt_of_at? (by
-    have hl4 : trAlias4.length = 42 := by dsimp only [trAlias4, trAlias3, aliceTr, trAlias2, regCorruptTr, trAlias1, compIkTr]; simp only [dylean_trace_simps, t4_length]
-    dsimp only [trAlias]; dy_at [hl4])
-theorem trAlias_compIK : trAlias.EventLoggedAt (PQXDHEvent.CompromisedIK "bob" (dhPk ikB)) 22 :=
-  eventLoggedAt_mono (Trace.le_trans _ _ _ (by dsimp only [trAlias2, regCorruptTr]; dy_le) trAlias2_le_trAlias) (append2_ev_at _ _ _ t4_length)
-theorem trAlias_regCarol : trAlias.EventLoggedAt (PQXDHEvent.IdentityRegistered "carol" (dhPk ikB) (Signature.vk ikB) false) 24 :=
-  eventLoggedAt_mono trAlias2_le_trAlias (append2_ev_at _ _ _ (by dsimp only [trAlias1, compIkTr]; simp only [dylean_trace_simps, t4_length]))
-abbrev isAliceDoneBob : PQXDHEvent → Bool := fun | .AliceDone "alice" "bob" .. => true | _ => false
-theorem trAlias_aliceDoneBob_indices : evIdx trAlias isAliceDoneBob = [] := by
-  change evIdxOf PQXDHEvent _ _ = _; dsimp only [trAlias]; dy_ev_peel
-  dsimp only [trAlias4]; rw [evIdxOf_encTr_pq]
-  dsimp only [trAlias3, aliceTr]; rw [evIdxOf_aliceTrOpt_false _ _ _ _ _ _ _ _ _ (fun _ _ _ _ _ _ _ _ => rfl)]
-  dsimp only [trAlias2, regCorruptTr, trAlias1, compIkTr]; dy_ev_peel
-  exact evIdx_t4_false _ (fun _ _ _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl)
-theorem trAlias_no_aliceDone_bob (ikA' ikB' spk' pqpk' : Bytes) (opk' : Option Bytes) (ek' ct' : Bytes) (keys' : HandshakeKeys) :
+theorem trAlias_no_aliceDone_bob (ikA' ikB' spk' pqpk' : Bytes) (opk' : Option Bytes)
+    (ek' ct' : Bytes) (keys' : HandshakeKeys) :
     ¬ trAlias.EventLogged (PQXDHEvent.AliceDone "alice" "bob" ikA' ikB' spk' pqpk' opk' ek' ct' keys') :=
-  not_logged trAlias_aliceDoneBob_indices rfl
-theorem trAlias_compIK_carol : trAlias.EventLoggedAt (PQXDHEvent.CompromisedIK "carol" (dhPk ikB)) 25 :=
-  eventLoggedAt_mono trAlias2_le_trAlias (eventLoggedAt_of_at? (append2_snd_at _ _ _ (by dsimp only [trAlias1, compIkTr]; simp only [dylean_trace_simps, t4_length])))
-theorem trAlias_compromise_indices : evIdx trAlias isCompromise = [22, 25] := by
-  change evIdxOf PQXDHEvent _ _ = _; dsimp only [trAlias]; dy_ev_peel
-  dsimp only [trAlias4]; rw [evIdxOf_encTr_pq]
-  dsimp only [trAlias3, aliceTr]; rw [evIdxOf_aliceTrOpt_false _ _ _ _ _ _ _ _ _ (fun _ _ _ _ _ _ _ _ => rfl)]
-  dsimp only [trAlias2, regCorruptTr]; rw [evIdxOf_append_ev, show isCompromise (.CompromisedIK "carol" (dhPk ikB)) = true from rfl]
-  dy_ev_peel; dsimp only [trAlias1, compIkTr]
-  rw [evIdxOf_append_non _ _ _ rfl, evIdxOf_append_ev, show isCompromise _ = true from rfl, evIdxOf_t4_comp]; simp only [dylean_trace_simps, t4_length]; rfl
-theorem trAlias_trExposure_indices : trEvIdx trAlias isAnyTRExposure = [] := by
-  change evIdxOf TREvent _ _ = _; dsimp only [trAlias]; dy_ev_peel
-  dsimp only [trAlias4]; rw [show evIdxOf TREvent (encTr _ _ _ _ _) _ = trEvIdx trAlias3 isAnyTRExposure from trEvIdx_encTr _ _ _ _ _]
-  dsimp only [trAlias3, aliceTr]; rw [trEvIdx_aliceTrOpt]; change evIdxOf TREvent _ _ = _
-  dsimp only [trAlias2, regCorruptTr, trAlias1, compIkTr]; dy_ev_peel; exact trEvIdx_t4
+  not_logged (p := fun | .AliceDone "alice" "bob" .. => true | _ => false) (by
+    rw [show trAlias = fullSessionTr trAlias2 "carol" from rfl,
+      evIdx_fullSessionTr trAlias2 "carol" (fun | .AliceDone "alice" "bob" .. => true | _ => false)]
+    change evIdxOf PQXDHEvent _ _ = _; dsimp only [trAlias2, regCorruptTr, trAlias1, compIkTr]; dy_ev_peel
+    exact evIdx_t4_false _) rfl
 
-/-! ## Post-Exchange Compromise Witness Traces on Honest Sessions -/
+@[expose] def trR2_base : ExecTrace := compIkTr t4 "bob" ikB
+abbrev trR2_out : AliceHandshakeOut := aliceOut trR2_base ikA (dhPk ikB) (dhPk spkB) (kemPk pqskB)
+abbrev trR2_keys : HandshakeKeys := trR2_out.keys
+def trR2 : ExecTrace := compPqTr (compSpkTr (fullSessionTr trR2_base "bob") "bob" spkB) "bob" pqskB
 
-/-! ### `trThm7Case1_pq` and `trThm7Case1_kem` -/
+theorem witR2_bundle :
+    PqWit trR2 [(22, .CompromisedIK "bob" (dhPk ikB)), (49, .CompromisedSPK "bob" (dhPk spkB)),
+      (51, .CompromisedPQSPK "bob" (kemPk pqskB))] ∧
+    trR2.EventLoggedAt (PQXDHEvent.BobDone "bob" "alice" (dhPk ikB) (dhPk ikA) (dhPk spkB)
+      (kemPk pqskB) none trR2_out.ek trR2_out.ct trR2_keys) 42 ∧
+    ∀ {k}, IsHandshakeBlock trR2_keys k → k.AttackerKnows trR2 := by
+  have h4_b : t4 ≤ trR2_base := by dsimp only [trR2_base, compIkTr]; dy_le
+  have hlb : trR2_base.length = 24 := by dsimp only [trR2_base, compIkTr]; simp only [dylean_trace_simps, t4_length]
+  have r1 : trR2_base.Reachable reachability := compIkTr_reach (idx := 9) t4_reach t4_facts.2.2.2.1
+  have hf := fullSession_core (base := trR2_base) "bob" (regB := 6) (honest := true) r1 h4_b (at?_mono h4_b t4_facts.2.2.1)
+  have hl4 : (fullSessionTr trR2_base "bob").length = 49 := by rw [hf.2.2.2.2.1, hlb]
+  have h4_4 : t4 ≤ fullSessionTr trR2_base "bob" := Trace.le_trans _ _ _ h4_b hf.2.2.2.1
+  have r6 := compPqTr_reach (idx := 19) (compSpkTr_reach (idx := 13) hf.1 (at?_mono h4_4 t4_facts.2.2.2.2.1))
+    (at?_mono (le_append2 h4_4 _ _) t4_facts.2.2.2.2.2.2.2.1)
+  have h4_tr : fullSessionTr trR2_base "bob" ≤ trR2 := by dsimp only [trR2, compPqTr, compSpkTr]; dy_le
+  refine ⟨⟨r6, ?_, fun x hx => ?_, ?_⟩, eventLoggedAt_mono h4_tr (eventLoggedAt_idx_eq hf.2.2.1 (by rw [hlb])),
+    fun hk => ak_aliceAgreement_block_of_responderSecrets (opkSk := none)
+      (ak_net (at?_mono (Trace.le_trans _ _ _ h4_4 h4_tr) t4_ikA_at)) (ak_net (at?_mono h4_tr hf.2.2.2.2.2.2.2.1))
+      (ak_net (at?_mono (Trace.le_trans _ _ _ hf.2.2.2.1 h4_tr) (append2_snd_at _ _ _ rfl)))
+      (ak_net (at?_mono (by dsimp only [trR2, compPqTr]; dy_le) (append2_snd_at _ _ _ rfl)))
+      (ak_net (append2_snd_at _ _ _ rfl)) trivial (ak_net (at?_mono h4_tr hf.2.2.2.2.2.2.2.2)) hk⟩
+  · dsimp only [trR2, compPqTr, compSpkTr]
+    rw [evIdx_append_ev_net _ _ _ _ rfl, evIdx_append_ev_net _ _ _ _ rfl, hf.2.2.2.2.2.1]
+    simp only [dylean_trace_simps, hl4]; dsimp only [trR2_base, compIkTr]
+    rw [evIdx_append_ev_net _ _ _ _ rfl, evIdx_t4_comp, t4_length]; rfl
+  · simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
+    rcases hx with rfl | rfl | rfl
+    · exact eventLoggedAt_mono (Trace.le_trans _ _ _ hf.2.2.2.1 h4_tr) (append2_ev_at _ _ _ t4_length)
+    · exact eventLoggedAt_mono (by dsimp only [trR2, compPqTr]; dy_le) (append2_ev_at _ _ _ hl4)
+    · exact append2_ev_at _ _ _ (by dsimp only [compSpkTr]; simp only [dylean_trace_simps, hl4])
+  · change evIdxOf TREvent _ _ = _; dsimp only [trR2, compPqTr, compSpkTr]; dy_ev_peel
+    exact hf.2.2.2.2.2.2.1.trans (by change evIdxOf TREvent _ _ = _; dsimp only [trR2_base, compIkTr]; dy_ev_peel; exact trEvIdx_t4)
 
-@[expose] def trThm7Case1_pq : ExecTrace := compPqTr (compSpkTr (compIkTr t5 "bob" ikB) "bob" spkB) "bob" pqskB
-theorem trThm7Case1_pq_reach : trThm7Case1_pq.Reachable reachability := respComp_pq_core t5_reach t4_le_t5
-theorem trThm7Case1_pq_aliceDone : trThm7Case1_pq.EventLoggedAt (PQXDHEvent.AliceDone "alice" "bob" (dhPk ikA) (dhPk ikB) (dhPk spkB) (kemPk pqskB) none o1.ek o1.ct keys1) 27 :=
-  eventLoggedAt_mono (by dsimp only [trThm7Case1_pq, compPqTr, compSpkTr, compIkTr]; dy_le) t5_aliceDone_at
-theorem trThm7Case1_pq_compIK : trThm7Case1_pq.EventLoggedAt (PQXDHEvent.CompromisedIK "bob" (dhPk ikB)) 31 :=
-  eventLoggedAt_mono (by dsimp only [trThm7Case1_pq, compPqTr, compSpkTr]; dy_le) (append2_ev_at _ _ _ t5_length)
-theorem trThm7Case1_pq_compSPK : trThm7Case1_pq.EventLoggedAt (PQXDHEvent.CompromisedSPK "bob" (dhPk spkB)) 33 :=
-  eventLoggedAt_mono (by dsimp only [trThm7Case1_pq, compPqTr]; dy_le) (append2_ev_at _ _ _ (by dsimp only [compIkTr]; simp only [dylean_trace_simps, t5_length]))
-theorem trThm7Case1_pq_compPQ : trThm7Case1_pq.EventLoggedAt (PQXDHEvent.CompromisedPQSPK "bob" (kemPk pqskB)) 35 :=
-  append2_ev_at _ _ _ (by dsimp only [compSpkTr, compIkTr]; simp only [dylean_trace_simps, t5_length])
-theorem trThm7Case1_pq_compromise_indices : evIdx trThm7Case1_pq isCompromise = [31, 33, 35] := by
-  dsimp only [trThm7Case1_pq, compPqTr, compSpkTr, compIkTr]
-  rw [evIdx_append_ev_net _ _ _ _ rfl, evIdx_append_ev_net _ _ _ _ rfl, evIdx_append_ev_net _ _ _ _ rfl, evIdx_t5_comp]; simp only [dylean_trace_simps, t5_length]; rfl
-theorem trThm7Case1_pq_trExposure_indices : trEvIdx trThm7Case1_pq isAnyTRExposure = [] := by
-  change evIdxOf TREvent _ _ = _; dsimp only [trThm7Case1_pq, compPqTr, compSpkTr, compIkTr]; dy_ev_peel; exact trEvIdx_t5
-theorem trThm7Case1_pq_no_sessionStateExposed (k : Bytes) : ¬ SessionStateExposed trThm7Case1_pq keys1 k :=
-  not_sessionStateExposed_of_no_trExposure trThm7Case1_pq_trExposure_indices _ k
-theorem trThm7Case1_pq_knows_block {k : Bytes} (hk : IsHandshakeBlock keys1 k) : k.AttackerKnows trThm7Case1_pq :=
-  have h5 : t5 ≤ trThm7Case1_pq := by dsimp only [trThm7Case1_pq, compPqTr, compSpkTr, compIkTr]; dy_le
-  respComp_knows (opkSk := none) (Trace.le_trans _ _ _ t4_le_t5 h5) (ak_net (at?_mono h5 t5_ek_at)) (ak_net (at?_mono h5 t5_ct_at)) trivial (.inl rfl) hk
+/-! ## Post-Exchange Compromise Witness Bundles on Honest Sessions -/
 
-def trThm7Case1_kem : ExecTrace := invertTr (breakKEMTr (compSpkTr (compIkTr t5 "bob" ikB) "bob" spkB)) pqskB
-theorem trThm7Case1_kem_reach : trThm7Case1_kem.Reachable reachability := respComp_kem_core t5_reach t4_le_t5
-theorem trThm7Case1_kem_aliceDone : trThm7Case1_kem.EventLoggedAt (PQXDHEvent.AliceDone "alice" "bob" (dhPk ikA) (dhPk ikB) (dhPk spkB) (kemPk pqskB) none o1.ek o1.ct keys1) 27 :=
-  eventLoggedAt_mono (by dsimp only [trThm7Case1_kem, invertTr, breakKEMTr, compSpkTr, compIkTr]; dy_le) t5_aliceDone_at
-theorem trThm7Case1_kem_compIK : trThm7Case1_kem.EventLoggedAt (PQXDHEvent.CompromisedIK "bob" (dhPk ikB)) 31 :=
-  eventLoggedAt_mono (by dsimp only [trThm7Case1_kem, invertTr, breakKEMTr, compSpkTr]; dy_le) (append2_ev_at _ _ _ t5_length)
-theorem trThm7Case1_kem_compSPK : trThm7Case1_kem.EventLoggedAt (PQXDHEvent.CompromisedSPK "bob" (dhPk spkB)) 33 :=
-  eventLoggedAt_mono (by dsimp only [trThm7Case1_kem, invertTr, breakKEMTr]; dy_le) (append2_ev_at _ _ _ (by dsimp only [compIkTr]; simp only [dylean_trace_simps, t5_length]))
-theorem trThm7Case1_kem_brokenKEM : trThm7Case1_kem.EventLoggedAt PQXDHEvent.BrokenKEM 35 :=
-  append2_ev_at _ _ _ (by dsimp only [compSpkTr, compIkTr]; simp only [dylean_trace_simps, t5_length])
-theorem trThm7Case1_kem_compromise_indices : evIdx trThm7Case1_kem isCompromise = [31, 33, 35] := by
-  dsimp only [trThm7Case1_kem, invertTr, breakKEMTr, compSpkTr, compIkTr]
-  rw [evIdx_append_ev_net _ _ _ _ rfl, evIdx_append_ev_net _ _ _ _ rfl, evIdx_append_ev_net _ _ _ _ rfl, evIdx_t5_comp]; simp only [dylean_trace_simps, t5_length]; rfl
-theorem trThm7Case1_kem_trExposure_indices : trEvIdx trThm7Case1_kem isAnyTRExposure = [] := by
-  change evIdxOf TREvent _ _ = _; dsimp only [trThm7Case1_kem, invertTr, breakKEMTr, compSpkTr, compIkTr]; dy_ev_peel; exact trEvIdx_t5
-theorem trThm7Case1_kem_no_sessionStateExposed (k : Bytes) : ¬ SessionStateExposed trThm7Case1_kem keys1 k :=
-  not_sessionStateExposed_of_no_trExposure trThm7Case1_kem_trExposure_indices _ k
-theorem trThm7Case1_kem_knows_block {k : Bytes} (hk : IsHandshakeBlock keys1 k) : k.AttackerKnows trThm7Case1_kem :=
-  have h5 : t5 ≤ trThm7Case1_kem := by dsimp only [trThm7Case1_kem, invertTr, breakKEMTr, compSpkTr, compIkTr]; dy_le
-  respComp_knows (opkSk := none) (Trace.le_trans _ _ _ t4_le_t5 h5) (ak_net (at?_mono h5 t5_ek_at)) (ak_net (at?_mono h5 t5_ct_at)) trivial (.inr rfl) hk
+private def compPqOrKemTr (useKem : Bool) (b : ExecTrace) : ExecTrace :=
+  if useKem then invertTr (breakKEMTr b) pqskB else compPqTr b "bob" pqskB
 
-/-! ### `trThm7Case3_pq` and `trThm7Case3_kem` -/
+private theorem compPqOrKem_bundle (useKem : Bool) {b : ExecTrace} {n : Nat}
+    (hr : b.Reachable reachability) (h4 : t4 ≤ b) (hlen : b.length = n) :
+    let tr := compPqOrKemTr useKem b
+    let evLast : PQXDHEvent := if useKem then .BrokenKEM else .CompromisedPQSPK "bob" (kemPk pqskB)
+    b ≤ tr ∧ tr.Reachable reachability ∧ evIdx tr isCompromise = evIdx b isCompromise ++ [n] ∧
+    tr.EventLoggedAt evLast n ∧ trEvIdx tr isAnyTRExposure = trEvIdx b isAnyTRExposure ∧ pqskB.AttackerKnows tr := by
+  obtain ⟨_, _, _, _, _, _, _, hp19, hp20, _⟩ := t4_facts
+  cases useKem <;>
+    refine ⟨by simp only [compPqOrKemTr, Bool.false_eq_true, ↓reduceIte, compPqTr, invertTr, breakKEMTr]; dy_le,
+      ?_,
+      by simp only [compPqOrKemTr, Bool.false_eq_true, ↓reduceIte, compPqTr, invertTr, breakKEMTr]
+         rw [evIdx_append_ev_net _ _ _ _ rfl, hlen],
+      append2_ev_at _ _ _ hlen,
+      by change evIdxOf TREvent _ _ = _
+         simp only [compPqOrKemTr, Bool.false_eq_true, ↓reduceIte, compPqTr, invertTr, breakKEMTr]; dy_ev_peel; rfl,
+      ak_net (append2_snd_at _ _ _ rfl)⟩
+  · exact compPqTr_reach (idx := 19) hr (at?_mono h4 hp19)
+  · exact invertKEM_reach_sk (pkIdx := 20) (breakKEMTr_reach hr)
+      (someEventB_of_at? (Trace.at?_append _ _) rfl) (at?_mono (Trace.append_le _ _) (at?_mono h4 hp20))
 
-private theorem t5_breakDH_reach : (invertTr (invertTr (breakDHTr t5) ikB) spkB).Reachable reachability :=
-  invertDH_reach_sk (pkIdx := 14)
-    (invertDH_reach_sk (pkIdx := 7) (breakDHTr_reach t5_reach) (someEventB_of_at? (Trace.at?_append _ _) rfl) (at?_mono (le_append_of_le t4_le_t5 _) t4_ikB_at))
-    (someEventB_of_at? (at?_mono (Trace.append_le _ _) (Trace.at?_append _ _)) rfl) (at?_mono (le_append2 t4_le_t5 _ _) t4_facts.2.2.2.2.2.1)
+private def respCompTr (useKem : Bool) (base : ExecTrace) : ExecTrace :=
+  compPqOrKemTr useKem (compSpkTr (compIkTr base "bob" ikB) "bob" spkB)
 
-@[expose] def trThm7Case3_pq : ExecTrace := compPqTr (invertTr (invertTr (breakDHTr t5) ikB) spkB) "bob" pqskB
-theorem trThm7Case3_pq_reach : trThm7Case3_pq.Reachable reachability :=
-  compPqTr_reach (idx := 19) t5_breakDH_reach (at?_mono (le_append_of_le (le_append2 t4_le_t5 _ _) _) t4_facts.2.2.2.2.2.2.2.1)
-theorem trThm7Case3_pq_aliceDone : trThm7Case3_pq.EventLoggedAt (PQXDHEvent.AliceDone "alice" "bob" (dhPk ikA) (dhPk ikB) (dhPk spkB) (kemPk pqskB) none o1.ek o1.ct keys1) 27 :=
-  eventLoggedAt_mono (by dsimp only [trThm7Case3_pq, compPqTr, invertTr, breakDHTr]; dy_le) t5_aliceDone_at
-theorem trThm7Case3_pq_brokenDH : trThm7Case3_pq.EventLoggedAt PQXDHEvent.BrokenDH 31 :=
-  eventLoggedAt_mono (by dsimp only [trThm7Case3_pq, compPqTr, invertTr]; dy_le) (append1_ev_at _ _ t5_length)
-theorem trThm7Case3_pq_compPQ : trThm7Case3_pq.EventLoggedAt (PQXDHEvent.CompromisedPQSPK "bob" (kemPk pqskB)) 34 :=
-  append2_ev_at _ _ _ (by dsimp only [invertTr, breakDHTr]; simp only [dylean_trace_simps, t5_length])
-theorem trThm7Case3_pq_compromise_indices : evIdx trThm7Case3_pq isCompromise = [31, 34] := by
-  dsimp only [trThm7Case3_pq, compPqTr, invertTr, breakDHTr]
-  rw [evIdx_append_ev_net _ _ _ _ rfl, evIdx_append_net, evIdx_append_ev_net _ _ _ _ rfl, evIdx_t5_comp]; simp only [dylean_trace_simps, t5_length]; rfl
-theorem trThm7Case3_pq_trExposure_indices : trEvIdx trThm7Case3_pq isAnyTRExposure = [] := by
-  change evIdxOf TREvent _ _ = _; dsimp only [trThm7Case3_pq, compPqTr, invertTr, breakDHTr]; dy_ev_peel; exact trEvIdx_t5
-theorem trThm7Case3_pq_no_sessionStateExposed (k : Bytes) : ¬ SessionStateExposed trThm7Case3_pq keys1 k :=
-  not_sessionStateExposed_of_no_trExposure trThm7Case3_pq_trExposure_indices _ k
-theorem trThm7Case3_pq_knows_block {k : Bytes} (hk : IsHandshakeBlock keys1 k) : k.AttackerKnows trThm7Case3_pq :=
-  have h5 : t5 ≤ trThm7Case3_pq := by dsimp only [trThm7Case3_pq, compPqTr, invertTr, breakDHTr]; dy_le
-  ak_aliceAgreement_block_of_responderSecrets (opkSk := none)
-    (ak_net (at?_mono (Trace.le_trans _ _ _ t4_le_t5 h5) t4_ikA_at)) (ak_net (at?_mono h5 t5_ek_at))
-    (ak_net (at?_mono (by dy_le) (append2_snd_at _ _ _ rfl))) (ak_net (at?_mono (by dy_le) (at?_append_at _ _ rfl)))
-    (ak_net (append2_snd_at _ _ _ rfl)) trivial (ak_net (at?_mono h5 t5_ct_at)) hk
+private theorem respComp_bundle (useKem : Bool) {base : ExecTrace} {ek e : Bytes} {opkSk : Option Bytes}
+    {n : Nat} {cs : List (Nat × PQXDHEvent)} (hr : base.Reachable reachability) (h4 : t4 ≤ base)
+    (hlen : base.length = n) (hcomp : evIdx base isCompromise = cs.map Prod.fst)
+    (hlog : ∀ x ∈ cs, base.EventLoggedAt x.2 x.1) (htr : trEvIdx base isAnyTRExposure = [])
+    (hek : (dhPk ek).AttackerKnows base) (hct : (kemEncap (kemPk pqskB) e).1.AttackerKnows base)
+    (hopk : match opkSk with | none => True | some sk => sk.AttackerKnows base) :
+    let tr := respCompTr useKem base
+    let evLast : PQXDHEvent := if useKem then .BrokenKEM else .CompromisedPQSPK "bob" (kemPk pqskB)
+    base ≤ tr ∧ PqWit tr (cs ++ [(n, .CompromisedIK "bob" (dhPk ikB)), (n + 2, .CompromisedSPK "bob" (dhPk spkB)), (n + 4, evLast)]) ∧
+    ∀ {k}, IsHandshakeBlock (aliceAgreement ikA ek (dhPk ikB) (dhPk spkB) (kemPk pqskB) (opkSk.map dhPk) e).2 k →
+      k.AttackerKnows tr := by
+  obtain ⟨_, _, _, hb9, hs13, _, _, _, _, _⟩ := t4_facts
+  let b1 := compIkTr base "bob" ikB
+  let b2 := compSpkTr b1 "bob" spkB
+  have r2 := compSpkTr_reach (idx := 13) (compIkTr_reach (idx := 9) hr (at?_mono h4 hb9)) (at?_mono (le_append2 h4 _ _) hs13)
+  have hle12 : base ≤ b2 := by dsimp only [b2, b1, compSpkTr, compIkTr]; dy_le
+  have hl2 : b2.length = n + 4 := by dsimp only [b2, b1, compSpkTr, compIkTr]; simp only [dylean_trace_simps, hlen]
+  have hpq := compPqOrKem_bundle useKem r2 (Trace.le_trans _ _ _ h4 hle12) hl2
+  have hle : base ≤ respCompTr useKem base := Trace.le_trans _ _ _ hle12 hpq.1
+  have h1_tr : b1 ≤ respCompTr useKem base := Trace.le_trans _ _ _ (by dsimp only [b2, compSpkTr]; dy_le) hpq.1
+  refine ⟨hle, ⟨hpq.2.1, ?_, fun x hx => ?_, ?_⟩, fun hk =>
+    ak_aliceAgreement_block_of_responderSecrets (opkSk := opkSk)
+      (ak_net (at?_mono (Trace.le_trans _ _ _ h4 hle) t4_ikA_at)) (Bytes.AttackerKnows_le _ _ _ hle hek)
+      (ak_net (at?_mono h1_tr (append2_snd_at _ _ _ rfl))) (ak_net (at?_mono hpq.1 (append2_snd_at _ _ _ rfl)))
+      hpq.2.2.2.2.2 (by cases opkSk with | none => trivial | some _ => exact Bytes.AttackerKnows_le _ _ _ hle hopk)
+      (Bytes.AttackerKnows_le _ _ _ hle hct) hk⟩
+  · change evIdx (compPqOrKemTr useKem b2) isCompromise = _; rw [hpq.2.2.1]; dsimp only [b2, b1, compSpkTr, compIkTr]
+    rw [evIdx_append_ev_net _ _ _ _ rfl, evIdx_append_ev_net _ _ _ _ rfl, hcomp]
+    simp only [dylean_trace_simps, hlen, List.map_append, List.map_cons, List.map_nil, List.append_assoc]; rfl
+  · rcases List.mem_append.mp hx with h | h
+    · exact eventLoggedAt_mono hle (hlog x h)
+    · simp only [List.mem_cons, List.not_mem_nil, or_false] at h
+      rcases h with rfl | rfl | rfl
+      · exact eventLoggedAt_mono h1_tr (append2_ev_at _ _ _ hlen)
+      · exact eventLoggedAt_mono hpq.1 (append2_ev_at _ _ _ (by dsimp only [b1, compIkTr]; simp only [dylean_trace_simps, hlen]))
+      · exact hpq.2.2.2.1
+  · change trEvIdx (compPqOrKemTr useKem b2) isAnyTRExposure = []; rw [hpq.2.2.2.2.1]
+    change evIdxOf TREvent _ _ = _; dsimp only [b2, b1, compSpkTr, compIkTr]; dy_ev_peel; exact htr
 
-@[expose] def trThm7Case3_kem : ExecTrace := invertTr (breakKEMTr (invertTr (invertTr (breakDHTr t5) ikB) spkB)) pqskB
-theorem trThm7Case3_kem_reach : trThm7Case3_kem.Reachable reachability :=
-  invertKEM_reach_sk (pkIdx := 20) (breakKEMTr_reach t5_breakDH_reach) (someEventB_of_at? (Trace.at?_append _ _) rfl)
-    (at?_mono (le_append2 (le_append2 t4_le_t5 _ _) _ _) t4_facts.2.2.2.2.2.2.2.2.1)
-theorem trThm7Case3_kem_aliceDone : trThm7Case3_kem.EventLoggedAt (PQXDHEvent.AliceDone "alice" "bob" (dhPk ikA) (dhPk ikB) (dhPk spkB) (kemPk pqskB) none o1.ek o1.ct keys1) 27 :=
-  eventLoggedAt_mono (by dsimp only [trThm7Case3_kem, invertTr, breakKEMTr, breakDHTr]; dy_le) t5_aliceDone_at
-theorem trThm7Case3_kem_brokenDH : trThm7Case3_kem.EventLoggedAt PQXDHEvent.BrokenDH 31 :=
-  eventLoggedAt_mono (by dsimp only [trThm7Case3_kem, invertTr, breakKEMTr]; dy_le) (append1_ev_at _ _ t5_length)
-theorem trThm7Case3_kem_brokenKEM : trThm7Case3_kem.EventLoggedAt PQXDHEvent.BrokenKEM 34 :=
-  append2_ev_at _ _ _ (by dsimp only [invertTr, breakDHTr]; simp only [dylean_trace_simps, t5_length])
-theorem trThm7Case3_kem_compromise_indices : evIdx trThm7Case3_kem isCompromise = [31, 34] := by
-  dsimp only [trThm7Case3_kem, invertTr, breakKEMTr, breakDHTr]
-  rw [evIdx_append_ev_net _ _ _ _ rfl, evIdx_append_net, evIdx_append_ev_net _ _ _ _ rfl, evIdx_t5_comp]; simp only [dylean_trace_simps, t5_length]; rfl
-theorem trThm7Case3_kem_trExposure_indices : trEvIdx trThm7Case3_kem isAnyTRExposure = [] := by
-  change evIdxOf TREvent _ _ = _; dsimp only [trThm7Case3_kem, invertTr, breakKEMTr, breakDHTr]; dy_ev_peel; exact trEvIdx_t5
-theorem trThm7Case3_kem_no_sessionStateExposed (k : Bytes) : ¬ SessionStateExposed trThm7Case3_kem keys1 k :=
-  not_sessionStateExposed_of_no_trExposure trThm7Case3_kem_trExposure_indices _ k
-theorem trThm7Case3_kem_knows_block {k : Bytes} (hk : IsHandshakeBlock keys1 k) : k.AttackerKnows trThm7Case3_kem :=
-  have h5 : t5 ≤ trThm7Case3_kem := by dsimp only [trThm7Case3_kem, invertTr, breakKEMTr, breakDHTr]; dy_le
-  ak_aliceAgreement_block_of_responderSecrets (opkSk := none)
-    (ak_net (at?_mono (Trace.le_trans _ _ _ t4_le_t5 h5) t4_ikA_at)) (ak_net (at?_mono h5 t5_ek_at))
-    (ak_net (at?_mono (by dy_le) (append2_snd_at _ _ _ rfl))) (ak_net (at?_mono (by dy_le) (at?_append_at _ _ rfl)))
-    (ak_net (append2_snd_at _ _ _ rfl)) trivial (ak_net (at?_mono h5 t5_ct_at)) hk
+private theorem breakDHComp_bundle (useKem : Bool) {base : ExecTrace} {s1 s2 : Bytes}
+    {pk1 pk2 n : Nat} (hr : base.Reachable reachability) (h4 : t4 ≤ base) (hlen : base.length = n)
+    (hp1 : base.at? pk1 = some (NetE (dhPk s1))) (hp2 : base.at? pk2 = some (NetE (dhPk s2)))
+    (hcomp : evIdx base isCompromise = []) (htr : trEvIdx base isAnyTRExposure = []) :
+    let tr := compPqOrKemTr useKem (invertTr (invertTr (breakDHTr base) s1) s2)
+    let evLast : PQXDHEvent := if useKem then .BrokenKEM else .CompromisedPQSPK "bob" (kemPk pqskB)
+    base ≤ tr ∧ PqWit tr [(n, .BrokenDH), (n + 3, evLast)] ∧
+    s1.AttackerKnows tr ∧ s2.AttackerKnows tr ∧ pqskB.AttackerKnows tr := by
+  let b := invertTr (invertTr (breakDHTr base) s1) s2
+  have rdh : b.Reachable reachability := invertDH_reach_sk (pkIdx := pk2)
+    (invertDH_reach_sk (pkIdx := pk1) (breakDHTr_reach hr) (someEventB_of_at? (Trace.at?_append _ _) rfl)
+      (at?_mono (Trace.append_le _ _) hp1))
+    (someEventB_of_at? (at?_mono (Trace.append_le _ _) (Trace.at?_append _ _)) rfl) (at?_mono (by dy_le) hp2)
+  have hle_b : base ≤ b := by dsimp only [b, invertTr, breakDHTr]; dy_le
+  have hlb : b.length = n + 3 := by dsimp only [b, invertTr, breakDHTr]; simp only [dylean_trace_simps, hlen]
+  have hpq := compPqOrKem_bundle useKem rdh (Trace.le_trans _ _ _ h4 hle_b) hlb
+  refine ⟨Trace.le_trans _ _ _ hle_b hpq.1, ⟨hpq.2.1, ?_, fun x hx => ?_, ?_⟩,
+    ak_net (at?_mono (Trace.le_trans _ _ _ (Trace.append_le _ _) hpq.1) (append2_snd_at _ _ _ rfl)),
+    ak_net (at?_mono hpq.1 (at?_append_at _ _ rfl)), hpq.2.2.2.2.2⟩
+  · rw [hpq.2.2.1]; dsimp only [b, invertTr, breakDHTr]
+    rw [show evIdx (((base.append (EvP .BrokenDH)).append (NetE s1)).append (NetE s2)) isCompromise =
+        evIdx ((base.append (EvP .BrokenDH)).append (NetE s1)) isCompromise from evIdxOf_append_non _ _ _ rfl,
+      evIdx_append_ev_net _ _ _ _ rfl, hcomp, hlen]; rfl
+  · simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
+    rcases hx with rfl | rfl
+    · exact eventLoggedAt_mono (Trace.le_trans _ _ _ (by dsimp only [b, invertTr]; dy_le) hpq.1) (append1_ev_at _ _ hlen)
+    · exact hpq.2.2.2.1
+  · rw [hpq.2.2.2.2.1]; change evIdxOf TREvent _ _ = _; dsimp only [b, invertTr, breakDHTr]; dy_ev_peel; exact htr
 
-/-! ### `trThm9Case2`, `trThm9Case3`, `trThm9Case5`, `trThm9Case6` -/
+def trThm7Case1 (useKem : Bool) : ExecTrace := respCompTr useKem t5
+theorem witT7C1 (useKem : Bool) :
+    PqWit (trThm7Case1 useKem) [(31, .CompromisedIK "bob" (dhPk ikB)), (33, .CompromisedSPK "bob" (dhPk spkB)),
+      (35, if useKem then .BrokenKEM else .CompromisedPQSPK "bob" (kemPk pqskB))] ∧
+    (trThm7Case1 useKem).EventLoggedAt (PQXDHEvent.AliceDone "alice" "bob" (dhPk ikA) (dhPk ikB)
+      (dhPk spkB) (kemPk pqskB) none o1.ek o1.ct keys1) 27 ∧
+    ∀ {k}, IsHandshakeBlock keys1 k → k.AttackerKnows (trThm7Case1 useKem) :=
+  let b := respComp_bundle useKem (opkSk := none) (cs := []) t5_reach t4_le_t5 t5_length
+    evIdx_t5_comp (fun _ h => nomatch h) trEvIdx_t5 (ak_net t5_ek_at) (ak_net t5_ct_at) trivial
+  ⟨b.2.1, eventLoggedAt_mono b.1 t5_aliceDone_at, b.2.2⟩
 
-private theorem t4_le_t8 : t4 ≤ t8 := Trace.le_trans _ _ _ t4_le_t5 wTr_le_facts.1
+def trThm7Case3 (useKem : Bool) : ExecTrace := compPqOrKemTr useKem (invertTr (invertTr (breakDHTr t5) ikB) spkB)
+theorem witT7C3 (useKem : Bool) :
+    PqWit (trThm7Case3 useKem) [(31, .BrokenDH),
+      (34, if useKem then .BrokenKEM else .CompromisedPQSPK "bob" (kemPk pqskB))] ∧
+    (trThm7Case3 useKem).EventLoggedAt (PQXDHEvent.AliceDone "alice" "bob" (dhPk ikA) (dhPk ikB)
+      (dhPk spkB) (kemPk pqskB) none o1.ek o1.ct keys1) 27 ∧
+    ∀ {k}, IsHandshakeBlock keys1 k → k.AttackerKnows (trThm7Case3 useKem) :=
+  let b := breakDHComp_bundle useKem (pk1 := 7) (pk2 := 14) t5_reach t4_le_t5 t5_length
+    (at?_mono t4_le_t5 t4_ikB_at) (at?_mono t4_le_t5 t4_facts.2.2.2.2.2.1) evIdx_t5_comp trEvIdx_t5
+  ⟨b.2.1, eventLoggedAt_mono b.1 t5_aliceDone_at, fun hk =>
+    ak_aliceAgreement_block_of_responderSecrets (opkSk := none) (ak_net (at?_mono (Trace.le_trans _ _ _ t4_le_t5 b.1) t4_ikA_at))
+      (ak_net (at?_mono b.1 t5_ek_at)) b.2.2.1 b.2.2.2.1 b.2.2.2.2 trivial (ak_net (at?_mono b.1 t5_ct_at)) hk⟩
 
-@[expose] def trThm9Case2 : ExecTrace := compPqTr (compSpkTr (compIkTr t8 "bob" ikB) "bob" spkB) "bob" pqskB
-theorem trThm9Case2_reach : trThm9Case2.Reachable reachability := respComp_pq_core t8_reach t4_le_t8
-theorem trThm9Case2_bobDone : trThm9Case2.EventLoggedAt (PQXDHEvent.BobDone "bob" "alice" (dhPk ikB) (dhPk ikA) (dhPk spkB) (kemPk pqskB) none o1.ek o1.ct keys1) 47 :=
-  eventLoggedAt_mono (by dsimp only [trThm9Case2, compPqTr, compSpkTr, compIkTr]; dy_le) t8_bobDone_at
-theorem trThm9Case2_compIK : trThm9Case2.EventLoggedAt (PQXDHEvent.CompromisedIK "bob" (dhPk ikB)) 54 :=
-  eventLoggedAt_mono (by dsimp only [trThm9Case2, compPqTr, compSpkTr]; dy_le) (append2_ev_at _ _ _ t8_length)
-theorem trThm9Case2_compSPK : trThm9Case2.EventLoggedAt (PQXDHEvent.CompromisedSPK "bob" (dhPk spkB)) 56 :=
-  eventLoggedAt_mono (by dsimp only [trThm9Case2, compPqTr]; dy_le) (append2_ev_at _ _ _ (by dsimp only [compIkTr]; simp only [dylean_trace_simps, t8_length]))
-theorem trThm9Case2_compPQ : trThm9Case2.EventLoggedAt (PQXDHEvent.CompromisedPQSPK "bob" (kemPk pqskB)) 58 :=
-  append2_ev_at _ _ _ (by dsimp only [compSpkTr, compIkTr]; simp only [dylean_trace_simps, t8_length])
-theorem trThm9Case2_compromise_indices : evIdx trThm9Case2 isCompromise = [54, 56, 58] := by
-  dsimp only [trThm9Case2, compPqTr, compSpkTr, compIkTr]
-  rw [evIdx_append_ev_net _ _ _ _ rfl, evIdx_append_ev_net _ _ _ _ rfl, evIdx_append_ev_net _ _ _ _ rfl, evIdx_t8_comp]; simp only [dylean_trace_simps, t8_length]; rfl
-theorem trThm9Case2_trExposure_indices : trEvIdx trThm9Case2 isAnyTRExposure = [] := by
-  change evIdxOf TREvent _ _ = _; dsimp only [trThm9Case2, compPqTr, compSpkTr, compIkTr]; dy_ev_peel; exact trEvIdx_t8
-theorem trThm9Case2_no_sessionStateExposed (k : Bytes) : ¬ SessionStateExposed trThm9Case2 keys1 k :=
-  not_sessionStateExposed_of_no_trExposure trThm9Case2_trExposure_indices _ k
-theorem trThm9Case2_knows_block {k : Bytes} (hk : IsHandshakeBlock keys1 k) : k.AttackerKnows trThm9Case2 :=
-  have h5 : t5 ≤ trThm9Case2 := Trace.le_trans _ _ _ wTr_le_facts.1 (by dsimp only [trThm9Case2, compPqTr, compSpkTr, compIkTr]; dy_le)
-  respComp_knows (opkSk := none) (Trace.le_trans _ _ _ t4_le_t5 h5) (ak_net (at?_mono h5 t5_ek_at)) (ak_net (at?_mono h5 t5_ct_at)) trivial (.inl rfl) hk
+def trThm9Case23 (useKem : Bool) : ExecTrace := respCompTr useKem t8
+theorem witT9C23 (useKem : Bool) :
+    PqWit (trThm9Case23 useKem) [(54, .CompromisedIK "bob" (dhPk ikB)), (56, .CompromisedSPK "bob" (dhPk spkB)),
+      (58, if useKem then .BrokenKEM else .CompromisedPQSPK "bob" (kemPk pqskB))] ∧
+    (trThm9Case23 useKem).EventLoggedAt (PQXDHEvent.BobDone "bob" "alice" (dhPk ikB) (dhPk ikA)
+      (dhPk spkB) (kemPk pqskB) none o1.ek o1.ct keys1) 47 ∧
+    ∀ {k}, IsHandshakeBlock keys1 k → k.AttackerKnows (trThm9Case23 useKem) :=
+  let b := respComp_bundle useKem (opkSk := none) (cs := []) t8_reach t4_le_t8 t8_length evIdx_t8_comp
+    (fun _ h => nomatch h) trEvIdx_t8 (ak_net (at?_mono wTr_le_facts.1 t5_ek_at)) (ak_net (at?_mono wTr_le_facts.1 t5_ct_at)) trivial
+  ⟨b.2.1, eventLoggedAt_mono b.1 t8_bobDone_at, b.2.2⟩
 
-def trThm9Case3 : ExecTrace := invertTr (breakKEMTr (compSpkTr (compIkTr t8 "bob" ikB) "bob" spkB)) pqskB
-theorem trThm9Case3_reach : trThm9Case3.Reachable reachability := respComp_kem_core t8_reach t4_le_t8
-theorem trThm9Case3_bobDone : trThm9Case3.EventLoggedAt (PQXDHEvent.BobDone "bob" "alice" (dhPk ikB) (dhPk ikA) (dhPk spkB) (kemPk pqskB) none o1.ek o1.ct keys1) 47 :=
-  eventLoggedAt_mono (by dsimp only [trThm9Case3, invertTr, breakKEMTr, compSpkTr, compIkTr]; dy_le) t8_bobDone_at
-theorem trThm9Case3_compIK : trThm9Case3.EventLoggedAt (PQXDHEvent.CompromisedIK "bob" (dhPk ikB)) 54 :=
-  eventLoggedAt_mono (by dsimp only [trThm9Case3, invertTr, breakKEMTr, compSpkTr]; dy_le) (append2_ev_at _ _ _ t8_length)
-theorem trThm9Case3_compSPK : trThm9Case3.EventLoggedAt (PQXDHEvent.CompromisedSPK "bob" (dhPk spkB)) 56 :=
-  eventLoggedAt_mono (by dsimp only [trThm9Case3, invertTr, breakKEMTr]; dy_le) (append2_ev_at _ _ _ (by dsimp only [compIkTr]; simp only [dylean_trace_simps, t8_length]))
-theorem trThm9Case3_brokenKEM : trThm9Case3.EventLoggedAt PQXDHEvent.BrokenKEM 58 :=
-  append2_ev_at _ _ _ (by dsimp only [compSpkTr, compIkTr]; simp only [dylean_trace_simps, t8_length])
-theorem trThm9Case3_compromise_indices : evIdx trThm9Case3 isCompromise = [54, 56, 58] := by
-  dsimp only [trThm9Case3, invertTr, breakKEMTr, compSpkTr, compIkTr]
-  rw [evIdx_append_ev_net _ _ _ _ rfl, evIdx_append_ev_net _ _ _ _ rfl, evIdx_append_ev_net _ _ _ _ rfl, evIdx_t8_comp]; simp only [dylean_trace_simps, t8_length]; rfl
-theorem trThm9Case3_trExposure_indices : trEvIdx trThm9Case3 isAnyTRExposure = [] := by
-  change evIdxOf TREvent _ _ = _; dsimp only [trThm9Case3, invertTr, breakKEMTr, compSpkTr, compIkTr]; dy_ev_peel; exact trEvIdx_t8
-theorem trThm9Case3_no_sessionStateExposed (k : Bytes) : ¬ SessionStateExposed trThm9Case3 keys1 k :=
-  not_sessionStateExposed_of_no_trExposure trThm9Case3_trExposure_indices _ k
-theorem trThm9Case3_knows_block {k : Bytes} (hk : IsHandshakeBlock keys1 k) : k.AttackerKnows trThm9Case3 :=
-  have h5 : t5 ≤ trThm9Case3 := Trace.le_trans _ _ _ wTr_le_facts.1 (by dsimp only [trThm9Case3, invertTr, breakKEMTr, compSpkTr, compIkTr]; dy_le)
-  respComp_knows (opkSk := none) (Trace.le_trans _ _ _ t4_le_t5 h5) (ak_net (at?_mono h5 t5_ek_at)) (ak_net (at?_mono h5 t5_ct_at)) trivial (.inr rfl) hk
+def trThm9Case56 (useKem : Bool) : ExecTrace := compPqOrKemTr useKem (invertTr (invertTr (breakDHTr t8) ikA) (rnd 22 32))
+theorem witT9C56 (useKem : Bool) :
+    PqWit (trThm9Case56 useKem) [(54, .BrokenDH),
+      (57, if useKem then .BrokenKEM else .CompromisedPQSPK "bob" (kemPk pqskB))] ∧
+    (trThm9Case56 useKem).EventLoggedAt (PQXDHEvent.BobDone "bob" "alice" (dhPk ikB) (dhPk ikA)
+      (dhPk spkB) (kemPk pqskB) none o1.ek o1.ct keys1) 47 ∧
+    ∀ {k}, IsHandshakeBlock keys1 k → k.AttackerKnows (trThm9Case56 useKem) :=
+  let b := breakDHComp_bundle useKem (pk1 := 2) (pk2 := 25) t8_reach t4_le_t8 t8_length
+    (at?_mono t4_le_t8 t4_ikA_at) (at?_mono wTr_le_facts.1 (by simpa only [t4_length] using t5_ek_at)) evIdx_t8_comp trEvIdx_t8
+  ⟨b.2.1, eventLoggedAt_mono b.1 t8_bobDone_at, fun hk =>
+    ak_aliceAgreement_block_of_initiatorSecrets (opkSk := none) b.2.2.1 (by rw [t4_length]; exact b.2.2.2.1)
+      (ak_net (at?_mono (Trace.le_trans _ _ _ t4_le_t8 b.1) t4_ikB_at))
+      (ak_net (at?_mono (Trace.le_trans _ _ _ t4_le_t8 b.1) t4_facts.2.2.2.2.2.1))
+      b.2.2.2.2 trivial (ak_net (at?_mono (Trace.le_trans _ _ _ wTr_le_facts.1 b.1) t5_ct_at)) hk⟩
 
-private theorem t8_breakDH_reach : (invertTr (invertTr (breakDHTr t8) ikA) (rnd 22 32)).Reachable reachability :=
-  invertDH_reach_sk (pkIdx := 25)
-    (invertDH_reach_sk (pkIdx := 2) (breakDHTr_reach t8_reach) (someEventB_of_at? (Trace.at?_append _ _) rfl) (at?_mono (le_append_of_le t4_le_t8 _) t4_ikA_at))
-    (someEventB_of_at? (at?_mono (Trace.append_le _ _) (Trace.at?_append _ _)) rfl)
-    (at?_mono (le_append2 wTr_le_facts.1 _ _) (by simpa only [t4_length] using t5_ek_at))
+private def t6Opk_comp : ExecTrace := compOpkTr t6Opk "bob" opkB
+private def wTrOpk_comp : ExecTrace :=
+  bobFinishTr t6Opk_comp "bob" "alice" ikB spkB pqskB (some (dhPk opkB)) (dhPk ikA) oOpk.ek oOpk.ct
+    keysOpk stA0Opk dhsAOpk m0Opk coins0Opk key0Opk pqm0Opk
+def trThm9Case23_opk (useKem : Bool) : ExecTrace := respCompTr useKem wTrOpk_comp
 
-def trThm9Case5 : ExecTrace := compPqTr (invertTr (invertTr (breakDHTr t8) ikA) (rnd 22 32)) "bob" pqskB
-theorem trThm9Case5_reach : trThm9Case5.Reachable reachability :=
-  compPqTr_reach (idx := 19) t8_breakDH_reach (at?_mono (le_append_of_le (le_append2 t4_le_t8 _ _) _) t4_facts.2.2.2.2.2.2.2.1)
-theorem trThm9Case5_bobDone : trThm9Case5.EventLoggedAt (PQXDHEvent.BobDone "bob" "alice" (dhPk ikB) (dhPk ikA) (dhPk spkB) (kemPk pqskB) none o1.ek o1.ct keys1) 47 :=
-  eventLoggedAt_mono (by dsimp only [trThm9Case5, compPqTr, invertTr, breakDHTr]; dy_le) t8_bobDone_at
-theorem trThm9Case5_brokenDH : trThm9Case5.EventLoggedAt PQXDHEvent.BrokenDH 54 :=
-  eventLoggedAt_mono (by dsimp only [trThm9Case5, compPqTr, invertTr]; dy_le) (append1_ev_at _ _ t8_length)
-theorem trThm9Case5_compPQ : trThm9Case5.EventLoggedAt (PQXDHEvent.CompromisedPQSPK "bob" (kemPk pqskB)) 57 :=
-  append2_ev_at _ _ _ (by dsimp only [invertTr, breakDHTr]; simp only [dylean_trace_simps, t8_length])
-theorem trThm9Case5_compromise_indices : evIdx trThm9Case5 isCompromise = [54, 57] := by
-  dsimp only [trThm9Case5, compPqTr, invertTr, breakDHTr]
-  rw [evIdx_append_ev_net _ _ _ _ rfl, evIdx_append_net, evIdx_append_ev_net _ _ _ _ rfl, evIdx_t8_comp]; simp only [dylean_trace_simps, t8_length]; rfl
-theorem trThm9Case5_trExposure_indices : trEvIdx trThm9Case5 isAnyTRExposure = [] := by
-  change evIdxOf TREvent _ _ = _; dsimp only [trThm9Case5, compPqTr, invertTr, breakDHTr]; dy_ev_peel; exact trEvIdx_t8
-theorem trThm9Case5_no_sessionStateExposed (k : Bytes) : ¬ SessionStateExposed trThm9Case5 keys1 k :=
-  not_sessionStateExposed_of_no_trExposure trThm9Case5_trExposure_indices _ k
-theorem trThm9Case5_knows_block {k : Bytes} (hk : IsHandshakeBlock keys1 k) : k.AttackerKnows trThm9Case5 :=
-  have h5 : t5 ≤ trThm9Case5 := Trace.le_trans _ _ _ wTr_le_facts.1 (by dsimp only [trThm9Case5, compPqTr, invertTr, breakDHTr]; dy_le)
-  have h4 := Trace.le_trans _ _ _ t4_le_t5 h5
-  ak_aliceAgreement_block_of_initiatorSecrets (opkSk := none)
-    (ak_net (at?_mono (by dy_le) (append2_snd_at _ _ _ rfl)))
-    (by rw [t4_length]; exact ak_net (at?_mono (by dy_le) (at?_append_at _ _ rfl)))
-    (ak_net (at?_mono h4 t4_ikB_at)) (ak_net (at?_mono h4 t4_facts.2.2.2.2.2.1))
-    (ak_net (append2_snd_at _ _ _ rfl)) trivial (ak_net (at?_mono h5 t5_ct_at)) hk
-
-def trThm9Case6 : ExecTrace := invertTr (breakKEMTr (invertTr (invertTr (breakDHTr t8) ikA) (rnd 22 32))) pqskB
-theorem trThm9Case6_reach : trThm9Case6.Reachable reachability :=
-  invertKEM_reach_sk (pkIdx := 20) (breakKEMTr_reach t8_breakDH_reach) (someEventB_of_at? (Trace.at?_append _ _) rfl)
-    (at?_mono (le_append2 (le_append2 t4_le_t8 _ _) _ _) t4_facts.2.2.2.2.2.2.2.2.1)
-theorem trThm9Case6_bobDone : trThm9Case6.EventLoggedAt (PQXDHEvent.BobDone "bob" "alice" (dhPk ikB) (dhPk ikA) (dhPk spkB) (kemPk pqskB) none o1.ek o1.ct keys1) 47 :=
-  eventLoggedAt_mono (by dsimp only [trThm9Case6, invertTr, breakKEMTr, breakDHTr]; dy_le) t8_bobDone_at
-theorem trThm9Case6_brokenDH : trThm9Case6.EventLoggedAt PQXDHEvent.BrokenDH 54 :=
-  eventLoggedAt_mono (by dsimp only [trThm9Case6, invertTr, breakKEMTr]; dy_le) (append1_ev_at _ _ t8_length)
-theorem trThm9Case6_brokenKEM : trThm9Case6.EventLoggedAt PQXDHEvent.BrokenKEM 57 :=
-  append2_ev_at _ _ _ (by dsimp only [invertTr, breakDHTr]; simp only [dylean_trace_simps, t8_length])
-theorem trThm9Case6_compromise_indices : evIdx trThm9Case6 isCompromise = [54, 57] := by
-  dsimp only [trThm9Case6, invertTr, breakKEMTr, breakDHTr]
-  rw [evIdx_append_ev_net _ _ _ _ rfl, evIdx_append_net, evIdx_append_ev_net _ _ _ _ rfl, evIdx_t8_comp]; simp only [dylean_trace_simps, t8_length]; rfl
-theorem trThm9Case6_trExposure_indices : trEvIdx trThm9Case6 isAnyTRExposure = [] := by
-  change evIdxOf TREvent _ _ = _; dsimp only [trThm9Case6, invertTr, breakKEMTr, breakDHTr]; dy_ev_peel; exact trEvIdx_t8
-theorem trThm9Case6_no_sessionStateExposed (k : Bytes) : ¬ SessionStateExposed trThm9Case6 keys1 k :=
-  not_sessionStateExposed_of_no_trExposure trThm9Case6_trExposure_indices _ k
-theorem trThm9Case6_knows_block {k : Bytes} (hk : IsHandshakeBlock keys1 k) : k.AttackerKnows trThm9Case6 :=
-  have h5 : t5 ≤ trThm9Case6 := Trace.le_trans _ _ _ wTr_le_facts.1 (by dsimp only [trThm9Case6, invertTr, breakKEMTr, breakDHTr]; dy_le)
-  have h4 := Trace.le_trans _ _ _ t4_le_t5 h5
-  ak_aliceAgreement_block_of_initiatorSecrets (opkSk := none)
-    (ak_net (at?_mono (by dy_le) (append2_snd_at _ _ _ rfl)))
-    (by rw [t4_length]; exact ak_net (at?_mono (by dy_le) (at?_append_at _ _ rfl)))
-    (ak_net (at?_mono h4 t4_ikB_at)) (ak_net (at?_mono h4 t4_facts.2.2.2.2.2.1))
-    (ak_net (append2_snd_at _ _ _ rfl)) trivial (ak_net (at?_mono h5 t5_ct_at)) hk
-
-/-! ### Witness Traces `trThm9Case2_opk` and `trThm9Case3_opk` -/
-
-@[expose] def t6Opk_comp : ExecTrace := compOpkTr t6Opk "bob" opkB
-abbrev dhsB1Opk_comp : Bytes := rnd 44 32
-@[expose] def stB0'Opk_comp : TRState := (ratchetState stB00Opk (dhPk dhsAOpk) dhsB1Opk_comp).1
-@[expose] def stB1Opk_comp : TRState := { stB0'Opk_comp with recv := [cB'Opk], spqr := recvSt (Spqr.spqrInit keysOpk.pqr spqrB2A) pqm0Opk }
-
-@[expose] def wTrOpk_comp : ExecTrace :=
-  let tr1 := ((t6Opk_comp.append (RndE 32)).append (NetE key0Opk)).append (EvP (.OPKUsed "bob" (dhPk opkB)))
-  let tr5 := (((tr1.append (EvP (.BobDone "bob" "alice" (dhPk ikB) (dhPk ikA) (dhPk spkB)
-      (kemPk pqskB) (some (dhPk opkB)) oOpk.ek oOpk.ct keysOpk))).append
-      (EvT (.DHRatchet "bob" "alice" (dhPk dhsAOpk) (dhPk dhsB1Opk_comp)))).append
-      (EvT (.HonestDH (stB0'Opk_comp.sessionInfo "bob") dhsB1Opk_comp 0))).append
-      (EvC (.HandshakeSession (stB0'Opk_comp.sessionInfo "bob") 47))
-  ((tr5.append (EvT (.Received "bob" "alice" (dhPk dhsAOpk) 0 m0Opk))).append
-    (EvT (.MessageKey (stB0'Opk_comp.sessionInfo "bob") .receiver seedB0Opk key0Opk 0 2 53))).append (StT "bob" stB1Opk_comp)
-
-private theorem t6Opk_comp_length : t6Opk_comp.length = 44 := by dsimp only [t6Opk_comp, compOpkTr]; simp only [dylean_trace_simps, t6Opk_length]
-private theorem wTrOpk_comp_length : wTrOpk_comp.length = 54 := by dsimp only [wTrOpk_comp]; simp only [dylean_trace_simps, t6Opk_comp_length]
-private theorem t6Opk_comp_le_wTrOpk_comp : t6Opk_comp ≤ wTrOpk_comp := by dsimp only [wTrOpk_comp]; dy_le
-private theorem t6Opk_le_wTrOpk_comp : t6Opk ≤ wTrOpk_comp := Trace.le_trans _ _ _ (by dsimp only [t6Opk_comp, compOpkTr]; dy_le) t6Opk_comp_le_wTrOpk_comp
-private theorem t4Opk_le_t6Opk : t4Opk ≤ t6Opk := Trace.le_trans _ _ _ (aliceTrOpt_le _ _ _ _ _ _ _ _) (encTr_le _ _ _ _ _)
-private theorem t4_le_t6Opk : t4 ≤ t6Opk := Trace.le_trans _ _ _ (by dsimp only [t4Opk, genOneTimePrekeyTr]; dy_le) t4Opk_le_t6Opk
-private theorem t4_le_wTrOpk_comp : t4 ≤ wTrOpk_comp := Trace.le_trans _ _ _ t4_le_t6Opk t6Opk_le_wTrOpk_comp
-private theorem t6Opk_ek_at : t6Opk.at? 29 = some (NetE oOpk.ek) :=
-  at?_mono (encTr_le _ _ _ _ _) (at?_idx_eq (aliceTrOpt_facts t4Opk "alice" "bob" ikA (dhPk ikB) (dhPk spkB) (kemPk pqskB) (some (dhPk opkB))).1 (by rw [t4Opk_length]))
-private theorem t6Opk_ct_at : t6Opk.at? 30 = some (NetE oOpk.ct) :=
-  at?_mono (encTr_le _ _ _ _ _) (at?_idx_eq (aliceTrOpt_facts t4Opk "alice" "bob" ikA (dhPk ikB) (dhPk spkB) (kemPk pqskB) (some (dhPk opkB))).2.1 (by rw [t4Opk_length]))
-
-private theorem wTrOpk_comp_reach : wTrOpk_comp.Reachable reachability := by
+theorem witT9C23_opk (useKem : Bool) :
+    PqWit (trThm9Case23_opk useKem) [(42, .CompromisedOPK "bob" (dhPk opkB)),
+      (54, .CompromisedIK "bob" (dhPk ikB)), (56, .CompromisedSPK "bob" (dhPk spkB)),
+      (58, if useKem then .BrokenKEM else .CompromisedPQSPK "bob" (kemPk pqskB))] ∧
+    (trThm9Case23_opk useKem).EventLoggedAt (PQXDHEvent.BobDone "bob" "alice" (dhPk ikB) (dhPk ikA)
+      (dhPk spkB) (kemPk pqskB) (some (dhPk opkB)) oOpk.ek oOpk.ct keysOpk) 47 ∧
+    ∀ {k}, IsHandshakeBlock keysOpk k → k.AttackerKnows (trThm9Case23_opk useKem) := by
   obtain ⟨ha1, _, _, hb9, hs13, _, _, hp19, _, _⟩ := t4_facts
-  have hnoOpk : ∀ p : PQXDHEvent → Bool, (∀ u k v b, p (.IdentityRegistered u k v b) = false) → (∀ u k, p (.SignedPrekeyPublished u k) = false) → (∀ u k, p (.PQPrekeyPublished u k) = false) → (∀ u k, p (.OneTimePrekeyPublished u k) = false) → (∀ a b c d e f g h i j, p (.AliceDone a b c d e f g h i j) = false) → evIdx t6Opk p = [] := by
-    intro p h1 h2 h3 h4 h5; change evIdxOf PQXDHEvent _ _ = _; dsimp only [t6Opk]; rw [evIdxOf_encTr_pq]
-    dsimp only [t5Opk, aliceTrOpk]; rw [evIdxOf_aliceTrOpt_false _ _ _ _ _ _ _ _ _ (fun _ _ _ _ _ _ _ _ => h5 _ _ _ _ _ _ _ _ _ _)]
-    dsimp only [t4Opk, genOneTimePrekeyTr]; dy_ev_peel; rw [evIdxOf_append_ev_false _ _ _ (h4 _ _)]; dy_ev_peel; exact evIdx_t4_false p h1 h2 h3
-  have r6c := compOpkTr_reach (idx := 24) t6Opk_reach
-    (at?_mono t4Opk_le_t6Opk (by dsimp only [t4Opk, genOneTimePrekeyTr, opkB]; rw [t4_length]; dy_at [t4_length]))
-    (by unfold PQXDH.opkUsedB; rw [someEventB_of_evIdxOf_nil (hnoOpk _ (fun _ _ _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ _ _ _ _ _ _ _ _ => rfl))]; rfl)
+  have h4Opk_6 : t4Opk ≤ t6Opk := Trace.le_trans _ _ _ (aliceTrOpt_le _ _ _ _ _ _ _ _) (encTr_le _ _ _ _ _)
+  have h4_6 : t4 ≤ t6Opk := Trace.le_trans _ _ _ (by dsimp only [t4Opk, genOneTimePrekeyTr]; dy_le) h4Opk_6
   have h6_6c : t6Opk ≤ t6Opk_comp := by dsimp only [t6Opk_comp, compOpkTr]; dy_le
-  have h4_6c : t4 ≤ t6Opk_comp := Trace.le_trans _ _ _ t4_le_t6Opk h6_6c
-  have hset : setRecvChain stB0'Opk_comp.recv cB'Opk = [cB'Opk] := by
-    simp [setRecvChain, stB0'Opk_comp, ratchetState, cB'Opk, cBOpk, stB00Opk, bobSt0, maxReceiverChains]
-  exact reach_of_runs (runs_cast (Runs.bobStartOpk (kh := khOpk) (mh := mhOpk) (keys := keysOpk)
-    (msg := encSig stA0Opk coins0Opk key0Opk m0Opk) (t := encMsg stA0Opk coins0Opk key0Opk m0Opk)
-    (st' := stB0'Opk_comp) (c := cBOpk) (c' := cB'Opk) (seed := seedB0Opk) (pq := key0Opk) (m := m0Opk)
-    (at?_mono h4_6c hb9) (at?_mono h4_6c hs13) (at?_mono h4_6c hp19) rfl
-    (at?_mono h6_6c (at?_mono t4Opk_le_t6Opk (by dsimp only [t4Opk, genOneTimePrekeyTr, opkB]; rw [t4_length]; dy_at [t4_length])))
-    (at?_mono h4_6c ha1) (at?_mono h6_6c t6Opk_ek_at) (at?_mono h6_6c t6Opk_ct_at) (isCanonicalKey_dhPk _)
+  have h6c_w : t6Opk_comp ≤ wTrOpk_comp := by dsimp only [wTrOpk_comp, bobFinishTr]; dy_le
+  have h4_6c : t4 ≤ t6Opk_comp := Trace.le_trans _ _ _ h4_6 h6_6c
+  have hl6c : t6Opk_comp.length = 44 := by dsimp only [t6Opk_comp, compOpkTr]; simp only [dylean_trace_simps, t6Opk_length]
+  have hnoOpk : ∀ p : PQXDHEvent → Bool,
+      (∀ p' ik vk h, p (.IdentityRegistered p' ik vk h) = false) → (∀ p' pk, p (.SignedPrekeyPublished p' pk) = false) →
+      (∀ p' pk, p (.PQPrekeyPublished p' pk) = false) → (∀ p' pk, p (.OneTimePrekeyPublished p' pk) = false) →
+      (∀ a b ikA' ikB' spk' pq' opk' ek' ct' ks', p (.AliceDone a b ikA' ikB' spk' pq' opk' ek' ct' ks') = false) →
+      evIdxOf PQXDHEvent t6Opk p = [] := fun p h1 h2 h3 h4' h5 => by
+    dsimp only [t6Opk]; rw [evIdxOf_encTr_pq]; dsimp only [t5Opk, aliceTrOpk]
+    rw [evIdxOf_aliceTrOpt_false _ _ _ _ _ _ _ _ _ (h5 _ _)]; dsimp only [t4Opk, genOneTimePrekeyTr]; dy_ev_peel
+    rw [evIdxOf_append_ev_false _ _ _ (h4' _ _)]; dy_ev_peel; exact evIdx_t4_false _ h1 h2 h3
+  have hopk24 : t4Opk.at? 24 = some (StP "bob" { kind := .oneTimePrekey, sk := opkB }) := by
+    dsimp only [t4Opk, genOneTimePrekeyTr, opkB]; rw [t4_length]; dy_at [t4_length]
+  have r6c := compOpkTr_reach (idx := 24) t6Opk_reach (at?_mono h4Opk_6 hopk24)
+    (by unfold PQXDH.opkUsedB; rw [someEventB_of_evIdxOf_nil]; rfl
+        exact hnoOpk _ (fun _ _ _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ _ _ _ _ _ _ _ _ => rfl))
+  have af := aliceTrOpt_facts t4Opk "alice" "bob" ikA (dhPk ikB) (dhPk spkB) (kemPk pqskB) (some (dhPk opkB))
+  have hek6 : t6Opk.at? 29 = some (NetE oOpk.ek) := at?_mono (encTr_le _ _ _ _ _) (at?_idx_eq af.1 (by rw [t4Opk_length]))
+  have hct6 : t6Opk.at? 30 = some (NetE oOpk.ct) := at?_mono (encTr_le _ _ _ _ _) (at?_idx_eq af.2.1 (by rw [t4Opk_length]))
+  have rwOpk := bobFinish_reach (opkSk := some opkB) (kh := khOpk) (regA := 1) (mh := mhOpk)
+    (pqIdx := 37) (honest := true) r6c (at?_mono h4_6c hb9) (at?_mono h4_6c hs13) (at?_mono h4_6c hp19)
+    (at?_mono h6_6c (at?_mono h4Opk_6 hopk24)) ⟨_, at?_mono h4_6c ha1⟩
+    (at?_mono h6_6c hek6) (at?_mono h6_6c hct6) (isCanonicalKey_dhPk _)
     (bobAgreement_honest_opk ikA (rnd t4Opk.length 32) ikB spkB pqskB opkB (rnd (t4Opk.length + 1) 32))
-    (at?_mono h6_6c (encTr_msg_at t5Opk "alice" 34 stA0Opk coins0Opk key0Opk m0Opk (by rw [t5Opk_length]) (by rw [t5Opk_length]) (by rw [t5Opk_length]; rfl)))
-    (parse_encMsg _ _ _ _) rfl (x25519LowOrder_dhPk dhsAOpk) (by rw [t6Opk_comp_length]; rfl) rfl
-    (show Spqr.spqrRecv stB0'Opk_comp.spqr pqm0Opk 1 = _ from recv7Opk)
-    (at?_mono (le_append2 h6_6c _ _) (encTr_pq_at t5Opk "alice" 34 stA0Opk key0Opk key0Opk (by rw [t5Opk_length]; rfl) (by rw [t5Opk_length])))
-    (mac_ok seedB0Opk_eq rfl rfl) (dec_ok seedB0Opk_eq)
-    (by unfold PQXDH.opkUsedB; rw [someEventB_of_evIdxOf_nil]; rfl; dsimp only [t6Opk_comp, compOpkTr]; dy_ev_peel; exact hnoOpk _ (fun _ _ _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ _ _ _ _ _ _ _ _ => rfl))
-    (stOut := stB1Opk_comp) (by rw [hset]; rfl))
-    (by rw [skipTr_zero _ _ _ _ _ _ rfl])
-    (by rw [skipTr_zero _ _ _ _ _ _ rfl]; dsimp only [wTrOpk_comp]; simp only [dylean_trace_simps, t6Opk_comp_length]; rfl)) (bobStart_reachable r6c)
-
-private theorem wTrOpk_comp_bobDone_at : wTrOpk_comp.EventLoggedAt (PQXDHEvent.BobDone "bob" "alice" (dhPk ikB) (dhPk ikA) (dhPk spkB) (kemPk pqskB) (some (dhPk opkB)) oOpk.ek oOpk.ct keysOpk) 47 :=
-  eventLoggedAt_of_at? (by dsimp only [wTrOpk_comp]; dy_at [t6Opk_comp_length])
-private theorem wTrOpk_comp_compOPK_at : wTrOpk_comp.EventLoggedAt (PQXDHEvent.CompromisedOPK "bob" (dhPk opkB)) 42 :=
-  eventLoggedAt_mono t6Opk_comp_le_wTrOpk_comp (append2_ev_at _ _ _ t6Opk_length)
-private theorem wTrOpk_comp_netOpk_at : wTrOpk_comp.at? 43 = some (NetE opkB) :=
-  at?_mono t6Opk_comp_le_wTrOpk_comp (append2_snd_at _ _ _ (by rw [t6Opk_length]))
-private theorem wTrOpk_comp_compromise_indices : evIdx wTrOpk_comp isCompromise = [42] := by
-  change evIdxOf PQXDHEvent _ _ = _; dsimp only [wTrOpk_comp]; dy_ev_peel
-  dsimp only [t6Opk_comp, compOpkTr]; rw [evIdxOf_append_non _ _ _ rfl, evIdxOf_append_ev, show isCompromise _ = true from rfl, t6Opk_length]
-  dsimp only [t6Opk]; rw [evIdxOf_encTr_pq]; dsimp only [t5Opk, aliceTrOpk]; rw [evIdxOf_aliceTrOpt_false _ _ _ _ _ _ _ _ _ (fun _ _ _ _ _ _ _ _ => rfl)]
-  dsimp only [t4Opk, genOneTimePrekeyTr]; dy_ev_peel; rw [evIdxOf_t4_comp]; rfl
-private theorem wTrOpk_comp_trExposure_indices : trEvIdx wTrOpk_comp isAnyTRExposure = [] := by
-  change evIdxOf TREvent _ _ = _; dsimp only [wTrOpk_comp, t6Opk_comp, compOpkTr]; dy_ev_peel
-  dsimp only [t6Opk]; rw [show evIdxOf TREvent (encTr _ _ _ _ _) _ = trEvIdx t5Opk isAnyTRExposure from trEvIdx_encTr _ _ _ _ _]
-  dsimp only [t5Opk, aliceTrOpk]; rw [trEvIdx_aliceTrOpt]; change evIdxOf TREvent _ _ = _
-  dsimp only [t4Opk, genOneTimePrekeyTr]; dy_ev_peel; exact trEvIdx_t4
-
-def trThm9Case2_opk : ExecTrace := compPqTr (compSpkTr (compIkTr wTrOpk_comp "bob" ikB) "bob" spkB) "bob" pqskB
-theorem trThm9Case2_opk_reach : trThm9Case2_opk.Reachable reachability := respComp_pq_core wTrOpk_comp_reach t4_le_wTrOpk_comp
-theorem trThm9Case2_opk_bobDone : trThm9Case2_opk.EventLoggedAt (PQXDHEvent.BobDone "bob" "alice" (dhPk ikB) (dhPk ikA) (dhPk spkB) (kemPk pqskB) (some (dhPk opkB)) oOpk.ek oOpk.ct keysOpk) 47 :=
-  eventLoggedAt_mono (by dsimp only [trThm9Case2_opk, compPqTr, compSpkTr, compIkTr]; dy_le) wTrOpk_comp_bobDone_at
-theorem trThm9Case2_opk_compIK : trThm9Case2_opk.EventLoggedAt (PQXDHEvent.CompromisedIK "bob" (dhPk ikB)) 54 :=
-  eventLoggedAt_mono (by dsimp only [trThm9Case2_opk, compPqTr, compSpkTr]; dy_le) (append2_ev_at _ _ _ wTrOpk_comp_length)
-theorem trThm9Case2_opk_compSPK : trThm9Case2_opk.EventLoggedAt (PQXDHEvent.CompromisedSPK "bob" (dhPk spkB)) 56 :=
-  eventLoggedAt_mono (by dsimp only [trThm9Case2_opk, compPqTr]; dy_le) (append2_ev_at _ _ _ (by dsimp only [compIkTr]; simp only [dylean_trace_simps, wTrOpk_comp_length]))
-theorem trThm9Case2_opk_compPQ : trThm9Case2_opk.EventLoggedAt (PQXDHEvent.CompromisedPQSPK "bob" (kemPk pqskB)) 58 :=
-  append2_ev_at _ _ _ (by dsimp only [compSpkTr, compIkTr]; simp only [dylean_trace_simps, wTrOpk_comp_length])
-theorem trThm9Case2_opk_compOPK : trThm9Case2_opk.EventLoggedAt (PQXDHEvent.CompromisedOPK "bob" (dhPk opkB)) 42 :=
-  eventLoggedAt_mono (by dsimp only [trThm9Case2_opk, compPqTr, compSpkTr, compIkTr]; dy_le) wTrOpk_comp_compOPK_at
-theorem trThm9Case2_opk_compromise_indices : evIdx trThm9Case2_opk isCompromise = [42, 54, 56, 58] := by
-  dsimp only [trThm9Case2_opk, compPqTr, compSpkTr, compIkTr]
-  rw [evIdx_append_ev_net _ _ _ _ rfl, evIdx_append_ev_net _ _ _ _ rfl, evIdx_append_ev_net _ _ _ _ rfl, wTrOpk_comp_compromise_indices]; simp only [dylean_trace_simps, wTrOpk_comp_length]; rfl
-theorem trThm9Case2_opk_trExposure_indices : trEvIdx trThm9Case2_opk isAnyTRExposure = [] := by
-  change evIdxOf TREvent _ _ = _; dsimp only [trThm9Case2_opk, compPqTr, compSpkTr, compIkTr]; dy_ev_peel; exact wTrOpk_comp_trExposure_indices
-theorem trThm9Case2_opk_no_sessionStateExposed (k : Bytes) : ¬ SessionStateExposed trThm9Case2_opk keysOpk k :=
-  not_sessionStateExposed_of_no_trExposure trThm9Case2_opk_trExposure_indices _ k
-theorem trThm9Case2_opk_knows_block {k : Bytes} (hk : IsHandshakeBlock keysOpk k) : k.AttackerKnows trThm9Case2_opk :=
-  have ho : wTrOpk_comp ≤ trThm9Case2_opk := by dsimp only [trThm9Case2_opk, compPqTr, compSpkTr, compIkTr]; dy_le
-  have h6 := Trace.le_trans _ _ _ t6Opk_le_wTrOpk_comp ho
-  respComp_knows (opkSk := some opkB) (Trace.le_trans _ _ _ t4_le_t6Opk h6) (ak_net (at?_mono h6 t6Opk_ek_at))
-    (ak_net (at?_mono h6 t6Opk_ct_at)) (ak_net (at?_mono ho wTrOpk_comp_netOpk_at)) (.inl rfl) hk
-
-@[expose] def trThm9Case3_opk : ExecTrace := invertTr (breakKEMTr (compSpkTr (compIkTr wTrOpk_comp "bob" ikB) "bob" spkB)) pqskB
-theorem trThm9Case3_opk_reach : trThm9Case3_opk.Reachable reachability := respComp_kem_core wTrOpk_comp_reach t4_le_wTrOpk_comp
-theorem trThm9Case3_opk_bobDone : trThm9Case3_opk.EventLoggedAt (PQXDHEvent.BobDone "bob" "alice" (dhPk ikB) (dhPk ikA) (dhPk spkB) (kemPk pqskB) (some (dhPk opkB)) oOpk.ek oOpk.ct keysOpk) 47 :=
-  eventLoggedAt_mono (by dsimp only [trThm9Case3_opk, invertTr, breakKEMTr, compSpkTr, compIkTr]; dy_le) wTrOpk_comp_bobDone_at
-theorem trThm9Case3_opk_compIK : trThm9Case3_opk.EventLoggedAt (PQXDHEvent.CompromisedIK "bob" (dhPk ikB)) 54 :=
-  eventLoggedAt_mono (by dsimp only [trThm9Case3_opk, invertTr, breakKEMTr, compSpkTr]; dy_le) (append2_ev_at _ _ _ wTrOpk_comp_length)
-theorem trThm9Case3_opk_compSPK : trThm9Case3_opk.EventLoggedAt (PQXDHEvent.CompromisedSPK "bob" (dhPk spkB)) 56 :=
-  eventLoggedAt_mono (by dsimp only [trThm9Case3_opk, invertTr, breakKEMTr]; dy_le) (append2_ev_at _ _ _ (by dsimp only [compIkTr]; simp only [dylean_trace_simps, wTrOpk_comp_length]))
-theorem trThm9Case3_opk_brokenKEM : trThm9Case3_opk.EventLoggedAt PQXDHEvent.BrokenKEM 58 :=
-  append2_ev_at _ _ _ (by dsimp only [compSpkTr, compIkTr]; simp only [dylean_trace_simps, wTrOpk_comp_length])
-theorem trThm9Case3_opk_compOPK : trThm9Case3_opk.EventLoggedAt (PQXDHEvent.CompromisedOPK "bob" (dhPk opkB)) 42 :=
-  eventLoggedAt_mono (by dsimp only [trThm9Case3_opk, invertTr, breakKEMTr, compSpkTr, compIkTr]; dy_le) wTrOpk_comp_compOPK_at
-theorem trThm9Case3_opk_compromise_indices : evIdx trThm9Case3_opk isCompromise = [42, 54, 56, 58] := by
-  dsimp only [trThm9Case3_opk, invertTr, breakKEMTr, compSpkTr, compIkTr]
-  rw [evIdx_append_ev_net _ _ _ _ rfl, evIdx_append_ev_net _ _ _ _ rfl, evIdx_append_ev_net _ _ _ _ rfl, wTrOpk_comp_compromise_indices]; simp only [dylean_trace_simps, wTrOpk_comp_length]; rfl
-theorem trThm9Case3_opk_trExposure_indices : trEvIdx trThm9Case3_opk isAnyTRExposure = [] := by
-  change evIdxOf TREvent _ _ = _; dsimp only [trThm9Case3_opk, invertTr, breakKEMTr, compSpkTr, compIkTr]; dy_ev_peel; exact wTrOpk_comp_trExposure_indices
-theorem trThm9Case3_opk_no_sessionStateExposed (k : Bytes) : ¬ SessionStateExposed trThm9Case3_opk keysOpk k :=
-  not_sessionStateExposed_of_no_trExposure trThm9Case3_opk_trExposure_indices _ k
-theorem trThm9Case3_opk_knows_block {k : Bytes} (hk : IsHandshakeBlock keysOpk k) : k.AttackerKnows trThm9Case3_opk :=
-  have ho : wTrOpk_comp ≤ trThm9Case3_opk := by dsimp only [trThm9Case3_opk, invertTr, breakKEMTr, compSpkTr, compIkTr]; dy_le
-  have h6 := Trace.le_trans _ _ _ t6Opk_le_wTrOpk_comp ho
-  respComp_knows (opkSk := some opkB) (Trace.le_trans _ _ _ t4_le_t6Opk h6) (ak_net (at?_mono h6 t6Opk_ek_at))
-    (ak_net (at?_mono h6 t6Opk_ct_at)) (ak_net (at?_mono ho wTrOpk_comp_netOpk_at)) (.inr rfl) hk
-
-/-! ### Witness Trace `trSessionExposedCKr` -/
-
-@[expose] def trSessionExposedCKr : ExecTrace := exposeCkrTr t8 "alice" stA0 cA0
-theorem trSessionExposedCKr_reach : trSessionExposedCKr.Reachable reachability :=
-  exposeCkr_reach (stH := 30) (pk := dhPk spkB) t8_reach (at?_mono wTr_le_facts.1 t5_stA0_at) (by simp [findRecvChain, stA0, aliceSt, o1, cA0]; rfl)
-theorem trSessionExposedCKr_aliceDone : trSessionExposedCKr.EventLoggedAt (PQXDHEvent.AliceDone "alice" "bob" (dhPk ikA) (dhPk ikB) (dhPk spkB) (kemPk pqskB) none o1.ek o1.ct keys1) 27 :=
-  eventLoggedAt_mono (le_append2 wTr_le_facts.1 _ _) t5_aliceDone_at
-theorem trSessionExposedCKr_bobDone : trSessionExposedCKr.EventLoggedAt (PQXDHEvent.BobDone "bob" "alice" (dhPk ikB) (dhPk ikA) (dhPk spkB) (kemPk pqskB) none o1.ek o1.ct keys1) 47 :=
-  eventLoggedAt_mono (le_append2 (Trace.le_refl _) _ _) t8_bobDone_at
-theorem trSessionExposedCKr_exposedCKr : trSessionExposedCKr.EventLoggedAt (TREvent.ExposedCKr (stA0.sessionInfo "alice") keys1.ck 0 1) 54 :=
-  append2_ev_at _ _ _ t8_length
-theorem trSessionExposedCKr_compromise_indices : evIdx trSessionExposedCKr isCompromise = [] := by
-  change evIdxOf PQXDHEvent _ _ = _; dsimp only [trSessionExposedCKr, exposeCkrTr]; dy_ev_peel; exact evIdx_t8_comp
-theorem trSessionExposedCKr_noCompromise : NoCompromise trSessionExposedCKr := noCompromise_of_evIdx trSessionExposedCKr_compromise_indices
-theorem trSessionExposedCKr_knows_ck : keys1.ck.AttackerKnows trSessionExposedCKr := ak_net (append2_snd_at _ _ _ rfl)
+    (at?_mono h6_6c (encTr_msg_at t5Opk "alice" 34 stA0Opk coins0Opk key0Opk m0Opk
+      (by rw [t5Opk_length]) (by rw [t5Opk_length]) (by rw [t5Opk_length]; rfl)))
+    rfl rfl rfl rfl rfl recv7Opk
+    (at?_mono (le_append2 h6_6c _ _) (encTr_pq_at t5Opk "alice" 34 stA0Opk key0Opk key0Opk
+      (by rw [t5Opk_length]; rfl) (by rw [t5Opk_length]))) seedB0Opk_eq
+    (fun _ h => by
+      cases h; unfold PQXDH.opkUsedB; rw [someEventB_of_evIdxOf_nil]; rfl
+      dsimp only [t6Opk_comp, compOpkTr]; dy_ev_peel
+      exact hnoOpk _ (fun _ _ _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ _ _ _ _ _ _ _ _ => rfl))
+  have hcompW : evIdx wTrOpk_comp isCompromise = [42] := by
+    dsimp only [wTrOpk_comp]; rw [evIdx_bobFinishTr (opkPk := some (dhPk opkB)) (p := isCompromise)]
+    dsimp only [t6Opk_comp, compOpkTr]; rw [evIdx_append_ev_net _ _ _ _ rfl, t6Opk_length]
+    rw [show evIdx t6Opk isCompromise = [] from
+      hnoOpk _ (fun _ _ _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ _ _ _ _ _ _ _ _ => rfl)]; rfl
+  have htrW : trEvIdx wTrOpk_comp isAnyTRExposure = [] := by
+    dsimp only [wTrOpk_comp]; rw [trEvIdx_bobFinishTr]; change evIdxOf TREvent _ _ = _
+    dsimp only [t6Opk_comp, compOpkTr]; dy_ev_peel; dsimp only [t6Opk]
+    rw [show evIdxOf TREvent (encTr _ _ _ _ _) _ = trEvIdx t5Opk isAnyTRExposure from trEvIdx_encTr _ _ _ _ _]
+    dsimp only [t5Opk, aliceTrOpk]; rw [trEvIdx_aliceTrOpt]
+    change evIdxOf TREvent _ _ = _; dsimp only [t4Opk, genOneTimePrekeyTr]; dy_ev_peel; exact trEvIdx_t4
+  have b := respComp_bundle useKem (opkSk := some opkB) (n := 54) (cs := [(42, .CompromisedOPK "bob" (dhPk opkB))])
+    rwOpk (Trace.le_trans _ _ _ h4_6c h6c_w)
+    (by dsimp only [wTrOpk_comp, bobFinishTr, compOpkTr]; simp only [dylean_trace_simps, t6Opk_length])
+    hcompW (fun x hx => by rw [List.mem_singleton.mp hx]; exact eventLoggedAt_mono h6c_w (append2_ev_at _ _ _ t6Opk_length))
+    htrW (ak_net (at?_mono (Trace.le_trans _ _ _ h6_6c h6c_w) hek6))
+    (ak_net (at?_mono (Trace.le_trans _ _ _ h6_6c h6c_w) hct6))
+    (ak_net (at?_mono h6c_w (append2_snd_at _ _ _ (by rw [t6Opk_length]))))
+  exact ⟨b.2.1, eventLoggedAt_mono b.1 (bobFinish_bobDone (by show t6Opk_comp.length + 3 = 47; rw [hl6c])), b.2.2⟩
 
 end Symbolic.Proofs.Tests.Shared.Composed.Adversary

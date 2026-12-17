@@ -35,6 +35,7 @@ open AtomSep (SepProp Dfrac Entails AbiSpec MachineRegs CalleeSavedPreserved
 open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.MuslRust (ErrnoOwn)
 open VerifiedLibraries.Mallocng (MallocngIface)
+open LibsignalBinary.Proofs.Runtime.Defs (openatCap)
 
 /-! ## 1. Pure Capacity & Geometric-Growth Budget Helpers -/
 
@@ -268,13 +269,13 @@ theorem spliceFileWrite_take_step (bytes : List (BitVec 8)) {written want : Nat}
       ValidRelFilePath (cStringOfBytes pathBytes) ∧
       entries (normalizePath (cStringOfBytes pathBytes)) ≠ some .dir ∧
       ancestorWalkErrno? { entries := entries } (cStringOfBytes pathBytes) = none⌝ ∗
-    fdCredit 1 ∗
+    openatCap ∗
     fsEntries .full entries ∗
     ptsTo pathPtr dqPath pathBytes ∗
     ptsTo bytesPtr dqBytes bytes
   post := fun _ rb' =>
     ⌜rb'.x0 = 0#64⌝ ∗
-    fdCredit 1 ∗
+    openatCap ∗
     fsEntries .full
       (updateFsEntries entries (normalizePath (cStringOfBytes pathBytes)) (some (.file bytes))) ∗
     ptsTo pathPtr dqPath pathBytes ∗
@@ -366,7 +367,7 @@ writes `Ok(Vec::new())` (`[0#64, 1#64, 0#64]`) with zero heap allocation. -/
       entries (normalizePath (cStringOfBytes pathBytes)) = none ∧
       ancestorWalkErrno? { entries := entries } (cStringOfBytes pathBytes) = none⌝ ∗
     ptsToUninit sretPtr 24 ∗
-    fdCredit 1 ∗
+    openatCap ∗
     fsEntries dqFs entries ∗
     ptsTo pathPtr dqPath pathBytes ∗
     ErrnoOwn
@@ -374,7 +375,7 @@ writes `Ok(Vec::new())` (`[0#64, 1#64, 0#64]`) with zero heap allocation. -/
     ptsToU64 sretPtr .full 0#64 ∗
     ptsToU64 (sretPtr + 8#64) .full 1#64 ∗
     ptsToU64 (sretPtr + 16#64) .full 0#64 ∗
-    fdCredit 1 ∗
+    openatCap ∗
     fsEntries dqFs entries ∗
     ptsTo pathPtr dqPath pathBytes ∗
     ErrnoOwn
@@ -404,12 +405,12 @@ both `content.length ≤ FILE_CAP` (`Ok(vec)`) and `FILE_CAP < content.length` (
       IO_CALL_PHYS ≤ physAvail ∧
       IO_CALL_SLOTS ≤ slotsAvail⌝ ∗
     ptsToUninit sretPtr 24 ∗
-    fdCredit 1 ∗
+    openatCap ∗
     fsEntries dqFs entries ∗
     ptsTo pathPtr dqPath pathBytes ∗
     m.Heap physAvail slotsAvail
   post := fun _ _ =>
-    fdCredit 1 ∗
+    openatCap ∗
     fsEntries dqFs entries ∗
     ptsTo pathPtr dqPath pathBytes ∗
     if content.length ≤ FILE_CAP then

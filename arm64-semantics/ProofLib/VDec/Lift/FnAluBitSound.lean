@@ -10,7 +10,6 @@ limitations under the License.
 module
 
 public import ProofLib.VDec.Lift.FnAluArithSound
-import ProofLib.VDec.Lift.LeafAluSound
 
 /-!
 # Function-Level Bitfield, Extended Add/Sub, & Data-Processing Soundness (`VDec.Lift.FnAluBitSound`)

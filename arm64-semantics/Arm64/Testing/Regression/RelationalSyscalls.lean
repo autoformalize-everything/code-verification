@@ -147,27 +147,277 @@ private theorem canMap_empty (base : BitVec 64) (n : Nat) :
   rw [Mem.canMap, allPerm_iff_forall]
   intro i _; rfl
 
+private theorem execExit_def (s : State) :
+    execExit s = s.setStatus (.Exited (s.readReg64 Reg.x0 &&& 0xff#64)) := rfl
+
+private theorem execMmapAt_def (s : State) (base : BitVec 64) (size : Nat) (prot : BitVec 64)
+    (baseMem : Memory := s.mem) (reclaimed : Nat := 0)
+    (hrlim : s.os.rlimits = {} := by rfl) :
+    execMmapAt s base size prot baseMem reclaimed =
+      if prot == MMAP_PROT_NONE then
+        let os1 := if reclaimed == 0 then s.os else s.os.setPhysMemAvail (s.physMemAvail + reclaimed)
+        let os' := (os1.setVmAccounting (s.os.totalVm + size) (s.os.dataVm)).clearStackRange base size
+        (({ (s.setMem ((baseMem.mapZero base size).setPermNonFrozen base size Perm.protNone)) with os := os' }).writeReg64 Reg.x0 base).advancePC
+      else if !decide (size ≤ s.physMemAvail + reclaimed) then
+        s.setStatus .OutOfMemory
+      else
+        let os' := ((s.os.setPhysMemAvail (s.physMemAvail + reclaimed - size)).setVmAccounting
+          (s.os.totalVm + size) (s.os.dataVm + size)).clearStackRange base size
+        (({ (s.setMem (baseMem.mapZero base size)) with os := os' }).writeReg64 Reg.x0 base).advancePC := by
+  unfold execMmapAt AsmCore.execMmapAt
+  have hAs : ∀ d, s.os.rlimitAsExceeded d = false := fun d => by
+    simp [LinuxOsState.rlimitAsExceeded, hrlim]
+  have hData : ∀ d, s.os.rlimitDataExceeded d = false := fun d => by
+    simp [LinuxOsState.rlimitDataExceeded, hrlim]
+  rw [show s.os.physMemAvail = s.physMemAvail from rfl]
+  by_cases h1 : (prot == MMAP_PROT_NONE) = true
+  · simp only [h1, ↓reduceIte, hAs, Bool.and_false, Bool.false_eq_true, Nat.sub_zero]
+    by_cases h2 : (reclaimed == 0) = true <;> simp only [h2, Bool.false_eq_true, ↓reduceIte] <;> rfl
+  · simp only [h1, Bool.false_eq_true, ↓reduceIte, hAs, hData, Bool.and_false, Bool.or_self, Nat.sub_zero]
+    by_cases h2 : (!decide (size ≤ s.physMemAvail + reclaimed)) = true <;>
+      simp only [h2, Bool.false_eq_true, ↓reduceIte] <;> rfl
+
+private theorem execClockGettimeRel_def (s s' : State) :
+    execClockGettimeRel s s' =
+      let clk := s.readReg32 Reg.x0
+      let tp  := s.readReg64 Reg.x1
+      if clk.toNat > 7 then
+        s' = s.setStatus (.Exception "unmodeled clock_gettime clockid")
+      else if !s.mem.canWrite tp 16 then
+        s' = (s.writeReg64 Reg.x0 EFAULT_RET).advancePC
+      else
+        ∃ ts : Timespec,
+          s' = ((s.setMem (s.mem.writeBytes tp (encodeTimespec ts))).writeReg64 Reg.x0 0#64).advancePC := by
+  unfold execClockGettimeRel AsmCore.execClockGettimeRel
+  dsimp only [arm64Abi, arm64Args, CpuState.readReg32]
+  rfl
+
+private theorem execGetrandomRel_def (s s' : State) :
+    execGetrandomRel s s' =
+      let buf   := s.readReg64 Reg.x0
+      let count := s.readReg64 Reg.x1
+      let flags := s.readReg32 Reg.x2
+      if (flags &&& ~~~GRND_KNOWN_MASK) != 0#32 ||
+          (flags &&& (GRND_RANDOM ||| GRND_INSECURE)) == (GRND_RANDOM ||| GRND_INSECURE) then
+        s' = (s.writeReg64 Reg.x0 (-EINVAL)).advancePC
+      else if count.toNat > MAX_RW_COUNT then
+        s' = s.setStatus (.Exception "unmodeled getrandom count > MAX_RW_COUNT (short read)")
+      else if count == 0#64 then
+        if !decide (buf.toNat ≤ USER_VA_LIMIT) then
+          s' = (s.writeReg64 Reg.x0 EFAULT_RET).advancePC
+        else
+          s' = (s.writeReg64 Reg.x0 0#64).advancePC
+      else if !s.mem.canWrite buf count.toNat then
+        if !s.mem.canWrite buf 1 then
+          s' = (s.writeReg64 Reg.x0 EFAULT_RET).advancePC
+        else
+          s' = s.setStatus (.Exception "unmodeled getrandom partial-fault short read")
+      else
+        ∃ bytes : List (BitVec 8), bytes.length = count.toNat ∧
+          s' = ((s.setMem (s.mem.writeBytes buf bytes)).writeReg64 Reg.x0 count).advancePC := by
+  unfold execGetrandomRel AsmCore.execGetrandomRel
+  dsimp only [arm64Abi, arm64Args, CpuState.readReg32]
+  rw [show (BitVec.ofNat 64 USER_VA_LIMIT).toNat = USER_VA_LIMIT from rfl]
+  rfl
+
+private theorem execSchedGetaffinityRel_def (s s' : State) :
+    execSchedGetaffinityRel s s' =
+      let pid   := s.readReg32 Reg.x0
+      let len32 := s.readReg32 Reg.x1
+      let mask  := s.readReg64 Reg.x2
+      if (len32 * 8#32) == 0#32 || (len32 &&& 7#32) != 0#32 then
+        s' = (s.writeReg64 Reg.x0 (-EINVAL)).advancePC
+      else
+        ∃ nrCpuIds : Nat, 1 ≤ nrCpuIds ∧ nrCpuIds ≤ 8192 ∧
+          if (len32 * 8#32).toNat < nrCpuIds then
+            s' = (s.writeReg64 Reg.x0 (-EINVAL)).advancePC
+          else
+            s' = (s.writeReg64 Reg.x0 (-ENOMEM)).advancePC ∨
+            if pid.slt 0#32 then
+              s' = (s.writeReg64 Reg.x0 (-ESRCH)).advancePC
+            else if pid != 0#32 && pid != 1#32 then
+              s' = s.setStatus (.Exception "unmodeled sched_getaffinity pid")
+            else
+              s' = (s.writeReg64 Reg.x0 (-EPERM)).advancePC ∨
+              let cpumaskSize := ((nrCpuIds + 63) / 64) * 8
+              let retlen := min len32.toNat cpumaskSize
+              if !decide (mask.toNat + retlen ≤ USER_VA_LIMIT) || !s.mem.canWrite mask retlen then
+                if !decide (mask.toNat + retlen ≤ USER_VA_LIMIT) || !s.mem.canWrite mask 1 then
+                  s' = (s.writeReg64 Reg.x0 EFAULT_RET).advancePC
+                else
+                  s' = s.setStatus (.Exception "unmodeled sched_getaffinity partial-fault copy_to_user")
+              else
+                ∃ words : List (BitVec 64),
+                  let outBytes := encodeSchedAffinityMask nrCpuIds words (retlen / 8)
+                  s' = ((s.setMem (s.mem.writeBytes mask outBytes)).writeReg64
+                    Reg.x0 (BitVec.ofNat 64 retlen)).advancePC := by
+  unfold execSchedGetaffinityRel AsmCore.execSchedGetaffinityRel
+  dsimp only [arm64Abi, arm64Args, CpuState.readReg32]
+  rw [show (BitVec.ofNat 64 USER_VA_LIMIT).toNat = USER_VA_LIMIT from rfl]
+  rfl
+
+private theorem execMmapRel_def (s s' : State) :
+    execMmapRel s s' =
+      let len := (s.readReg64 Reg.x1).toNat
+      let prot := s.readReg64 Reg.x2
+      let flags := s.readReg64 Reg.x3
+      if (prot != MMAP_PROT_RW && prot != MMAP_PROT_NONE) ||
+          (flags != MMAP_FLAGS_PRIVATE_ANON && flags != MMAP_FLAGS_PRIVATE_ANON_STACK &&
+            flags != MMAP_FLAGS_PRIVATE_ANON_FIXED) ||
+          s.readReg64 Reg.x5 != 0#64 then
+        s' = s.setStatus (.Exception "unmodeled mmap (only anonymous private mappings, PROT_NONE or PROT_READ|PROT_WRITE)")
+      else if len == 0 then
+        s' = (s.writeReg64 Reg.x0 (-EINVAL)).advancePC
+      else if flags == MMAP_FLAGS_PRIVATE_ANON_FIXED then
+        let addr := s.readReg64 Reg.x0
+        let size := pageAlignUp len
+        if addr.toNat % PAGE_SIZE != 0 || addr.toNat < MMAP_MIN_ADDR ||
+            !decide (addr.toNat + size ≤ 2 ^ 48) then
+          s' = s.setStatus (.Exception "unmodeled MAP_FIXED address")
+        else if !s.mem.allPerm (fun p => !p.frozen) addr size then
+          s' = s.setStatus (.Exception "MAP_FIXED on frozen memory")
+        else
+          let reclaimed := s.mem.countRw addr size
+          let oldMapped := s.mem.countPerm (fun p => p.mapped) addr size
+          let oldData := s.mem.countDataRw s.os.isStackByte addr size
+          s' = applySyscallResult s (AsmCore.execMmapAt s.mem s.os addr size prot (s.mem.unmapNonFrozen addr size) reclaimed oldMapped oldData)
+      else
+        let size := pageAlignUp len
+        (∃ base, ValidMmapAddr s.mem base size ∧ s' = execMmapAt s base size prot) ∨
+        ((¬ ∃ base, ValidMmapAddr s.mem base size) ∧ s' = s.setStatus .OutOfMemory) := rfl
+
+private theorem execMremapRel_def (s s' : State) :
+    execMremapRel s s' =
+      let oldAddr := untaggedAddr (s.readReg64 Reg.x0)
+      let oldLen  := (s.readReg64 Reg.x1).toNat
+      let newLen  := (s.readReg64 Reg.x2).toNat
+      let flags   := s.readReg64 Reg.x3
+      if flags != 0#64 && flags != MREMAP_MAYMOVE then
+        s' = s.setStatus (.Exception "unmodeled mremap flags")
+      else if oldAddr.toNat % PAGE_SIZE != 0 || newLen == 0 || !decide (newLen ≤ USER_VA_LIMIT) then
+        s' = (s.writeReg64 Reg.x0 (-EINVAL)).advancePC
+      else if oldLen == 0 || !decide (oldLen ≤ 2 ^ 64 - PAGE_SIZE) then
+        s' = s.setStatus (.Exception "unmodeled mremap (old_size == 0)")
+      else
+        s' = (s.writeReg64 Reg.x0 (-ENOMEM)).advancePC ∨
+        let oldAligned := pageAlignUp oldLen
+        let newAligned := pageAlignUp newLen
+        if !decide (oldAddr.toNat + oldAligned ≤ USER_VA_LIMIT) then
+          if !decide (oldAddr.toNat < USER_VA_LIMIT) || s.mem.canMap oldAddr PAGE_SIZE then
+            s' = (s.writeReg64 Reg.x0 EFAULT_RET).advancePC
+          else if newAligned == oldAligned then
+            s' = (s.writeReg64 Reg.x0 oldAddr).advancePC
+          else if decide (newAligned < oldAligned) then
+            s' = (s.writeReg64 Reg.x0 (-EINVAL)).advancePC
+          else
+            s' = (s.writeReg64 Reg.x0 EFAULT_RET).advancePC
+        else if !s.mem.allPerm (fun p => !p.frozen) oldAddr oldAligned then
+          s' = s.setStatus (.Exception "mremap on frozen memory")
+        else if s.mem.canMap oldAddr oldAligned then
+          s' = (s.writeReg64 Reg.x0 EFAULT_RET).advancePC
+        else if !s.mem.allPerm (· == some Perm.rw) oldAddr oldAligned then
+          s' = s.setStatus (.Exception "unmodeled mremap (range not uniformly PROT_READ|PROT_WRITE)")
+        else if !s.mem.allAnon oldAddr oldAligned then
+          s' = s.setStatus (.Exception "unmodeled mremap on non-anonymous memory")
+        else
+          s' = (s.writeReg64 Reg.x0 EFAULT_RET).advancePC ∨
+          let isStackVma := s.os.isStackByte oldAddr
+          if flags == 0#64 then
+            if decide (newAligned ≤ oldAligned) then
+              let shrink := oldAligned - newAligned
+              let shrinkData := s.mem.countDataRw s.os.isStackByte (oldAddr + BitVec.ofNat 64 newAligned) shrink
+              let mem' := s.mem.remapRw oldAddr oldAligned oldAddr newAligned
+              let os' := ((s.os.setPhysMemAvail (s.physMemAvail + oldAligned - newAligned)).setVmAccounting
+                (s.os.totalVm - shrink) (s.os.dataVm - shrinkData)).clearStackRange (oldAddr + BitVec.ofNat 64 newAligned) shrink
+              s' = (({ (s.setMem mem') with os := os' }).writeReg64 Reg.x0 oldAddr).advancePC
+            else if !decide (oldAddr.toNat + newAligned ≤ USER_VA_LIMIT) ||
+                !s.mem.canMap (oldAddr + BitVec.ofNat 64 oldAligned) (newAligned - oldAligned) then
+              s' = (s.writeReg64 Reg.x0 (-ENOMEM)).advancePC
+            else if s.os.rlimitAsExceeded (newAligned - oldAligned) ||
+                (!isStackVma && s.os.rlimitDataExceeded (newAligned - oldAligned)) then
+              s' = (s.writeReg64 Reg.x0 (-ENOMEM)).advancePC
+            else if !decide (newAligned ≤ s.physMemAvail + oldAligned) then
+              s' = s.setStatus .OutOfMemory
+            else
+              let delta := newAligned - oldAligned
+              let dataDelta := if isStackVma then 0 else delta
+              let mem' := s.mem.remapRw oldAddr oldAligned oldAddr newAligned
+              let os' := ((s.os.setPhysMemAvail (s.physMemAvail + oldAligned - newAligned)).setVmAccounting
+                (s.os.totalVm + delta) (s.os.dataVm + dataDelta)).remapStackRange oldAddr oldAligned oldAddr newAligned isStackVma
+              s' = (({ (s.setMem mem') with os := os' }).writeReg64 Reg.x0 oldAddr).advancePC
+          else if decide (oldAligned < newAligned) &&
+              (s.os.rlimitAsExceeded (newAligned - oldAligned) ||
+                (!isStackVma && s.os.rlimitDataExceeded (newAligned - oldAligned))) then
+            s' = (s.writeReg64 Reg.x0 (-ENOMEM)).advancePC
+          else
+            let mUnmapped := s.mem.unmapNonFrozen oldAddr oldAligned
+            let newTotal :=
+              if decide (oldAligned ≤ newAligned) then s.os.totalVm + (newAligned - oldAligned)
+              else s.os.totalVm - (oldAligned - newAligned)
+            let newData :=
+              if decide (oldAligned ≤ newAligned) then
+                s.os.dataVm + (if isStackVma then 0 else newAligned - oldAligned)
+              else
+                s.os.dataVm - s.mem.countDataRw s.os.isStackByte (oldAddr + BitVec.ofNat 64 newAligned) (oldAligned - newAligned)
+            (∃ newBase, ValidMmapAddr mUnmapped newBase newAligned ∧
+              s' = (if !decide (newAligned ≤ s.physMemAvail + oldAligned) then
+                s.setStatus .OutOfMemory
+              else
+                let mem' := s.mem.remapRw oldAddr oldAligned newBase newAligned
+                let os' := ((s.os.setPhysMemAvail (s.physMemAvail + oldAligned - newAligned)).setVmAccounting
+                  newTotal newData).remapStackRange oldAddr oldAligned newBase newAligned isStackVma
+                (({ (s.setMem mem') with os := os' }).writeReg64 Reg.x0 newBase).advancePC)) ∨
+            ((¬ ∃ newBase, ValidMmapAddr mUnmapped newBase newAligned) ∧
+              s' = (s.writeReg64 Reg.x0 (-ENOMEM)).advancePC) := by
+  unfold execMremapRel AsmCore.execMremapRel
+  dsimp only [arm64Abi, arm64Args]
+  have h1 : ∀ (newBase : BitVec 64) (os' : LinuxOsState),
+      applySyscallResult s
+        (if !decide (pageAlignUp (s.readReg64 Reg.x2).toNat ≤ s.os.physMemAvail + pageAlignUp (s.readReg64 Reg.x1).toNat) then
+          AsmCore.SyscallResult.oom s.mem s.os
+        else
+          AsmCore.SyscallResult.retVal
+            (s.mem.remapRw (untaggedAddr (s.readReg64 Reg.x0)) (pageAlignUp (s.readReg64 Reg.x1).toNat)
+              newBase (pageAlignUp (s.readReg64 Reg.x2).toNat))
+            os'
+            newBase) =
+      (if !decide (pageAlignUp (s.readReg64 Reg.x2).toNat ≤ s.physMemAvail + pageAlignUp (s.readReg64 Reg.x1).toNat) then
+        s.setStatus .OutOfMemory
+      else
+        (({ (s.setMem (s.mem.remapRw (untaggedAddr (s.readReg64 Reg.x0)) (pageAlignUp (s.readReg64 Reg.x1).toNat)
+          newBase (pageAlignUp (s.readReg64 Reg.x2).toNat))) with os := os' }).writeReg64
+          Reg.x0 newBase).advancePC) := fun newBase os' => by
+    rw [show s.os.physMemAvail = s.physMemAvail from rfl]
+    by_cases h2 : (!decide (pageAlignUp (s.readReg64 Reg.x2).toNat ≤
+        s.physMemAvail + pageAlignUp (s.readReg64 Reg.x1).toNat)) = true <;>
+      simp only [h2, Bool.false_eq_true, ↓reduceIte] <;> rfl
+  simp only [h1]
+  rw [show (BitVec.ofNat 64 USER_VA_LIMIT).toNat = USER_VA_LIMIT from rfl]
+  rfl
+
 private theorem readReg64_execMmapAt_rw (s : State) (base : BitVec 64) (size : Nat)
-    (hrun : s.status = .Running) (hmem : size ≤ s.physMemAvail) :
+    (hrun : s.status = .Running) (hmem : size ≤ s.physMemAvail)
+    (hrlim : s.os.rlimits = {} := by rfl) :
     (execMmapAt s base size MMAP_PROT_RW).readReg64 .x0 = base ∧
     (execMmapAt s base size MMAP_PROT_RW).physMemAvail = s.physMemAvail - size ∧
     (execMmapAt s base size MMAP_PROT_RW).status = .Running := by
   have hne : (MMAP_PROT_RW == MMAP_PROT_NONE) = false := by decide
   have hle : (!decide (size ≤ s.physMemAvail + 0)) = false := by
     simp only [Nat.add_zero, hmem, decide_true, Bool.not_true]
-  unfold execMmapAt
+  rw [execMmapAt_def (hrlim := hrlim)]
   simp only [hne, Bool.false_eq_true, ↓reduceIte, hle]
-  simp [CpuState.advancePC, CpuState.writeReg64, CpuState.readReg64,
-    CpuState.setPhysMemAvail, CpuState.physMemAvail, CpuState.setMem, RegFile.read, RegFile.write,
-    hrun]
+  refine ⟨?_, ?_, ?_⟩
+  · simp [CpuState.advancePC, CpuState.writeReg64, CpuState.readReg64, RegFile.read, RegFile.write]
+  · change s.physMemAvail + 0 - size = s.physMemAvail - size; omega
+  · simpa [CpuState.advancePC, CpuState.writeReg64, CpuState.setMem] using hrun
 
 private theorem execMmapAt_rw_oom (s : State) (base : BitVec 64) (size : Nat)
-    (hoom : ¬ size ≤ s.physMemAvail) :
+    (hoom : ¬ size ≤ s.physMemAvail) (hrlim : s.os.rlimits = {} := by rfl) :
     execMmapAt s base size MMAP_PROT_RW = s.setStatus .OutOfMemory := by
   have hne : (MMAP_PROT_RW == MMAP_PROT_NONE) = false := by decide
   have hle : (!decide (size ≤ s.physMemAvail + 0)) = true := by
     simp only [Nat.add_zero, hoom, decide_false, Bool.not_false]
-  unfold execMmapAt
+  rw [execMmapAt_def (hrlim := hrlim)]
   simp only [hne, Bool.false_eq_true, ↓reduceIte, hle]
 
 /-! ## 1. Negative Rejection Tests (`¬ exec*Rel s bad`) -/
@@ -186,7 +436,7 @@ private theorem execMmapRel_nonfixed_rw_elim {m : Memory} {physMem : Nat} {bad :
       bad = (mkSyscallState m physMem SYS_MMAP 0#64 4096#64 MMAP_PROT_RW MMAP_FLAGS_PRIVATE_ANON 0#64 0#64).setStatus .OutOfMemory) := by
   let s := mkSyscallState m physMem SYS_MMAP 0#64 4096#64 MMAP_PROT_RW MMAP_FLAGS_PRIVATE_ANON 0#64 0#64
   change execMmapRel s bad at hrel
-  unfold execMmapRel at hrel
+  rw [execMmapRel_def] at hrel
   have hx1 : s.readReg64 .x1 = 4096#64 := by
     simp [s, mkSyscallState, CpuState.readReg64, CpuState.writeReg64, RegFile.read, RegFile.write]
   have hx2 : s.readReg64 .x2 = MMAP_PROT_RW := by
@@ -358,11 +608,11 @@ private theorem mremap_flags0_grow_elim {m : Memory} {bad : State}
     (if !m.canMap 0x21000#64 4096 then
       bad = (s.writeReg64 .x0 (-ENOMEM)).advancePC
     else
-      bad = (((s.setMem (m.remapRw 0x20000#64 4096 0x20000#64 8192)).setPhysMemAvail
-        (65536 + 4096 - 8192)).writeReg64 .x0 0x20000#64).advancePC) := by
+      ∃ os', os'.physMemAvail = 65536 + 4096 - 8192 ∧
+        bad = (({ (s.setMem (m.remapRw 0x20000#64 4096 0x20000#64 8192)) with os := os' }).writeReg64 .x0 0x20000#64).advancePC) := by
   let s := mkSyscallState m 65536 SYS_MREMAP 0x20000#64 4096#64 8192#64 0#64 0#64 0#64
   change execMremapRel s bad at hrel
-  unfold execMremapRel at hrel
+  rw [execMremapRel_def] at hrel
   have hx0 : s.readReg64 .x0 = 0x20000#64 := by
     simp [s, mkSyscallState, CpuState.readReg64, CpuState.writeReg64, RegFile.read, RegFile.write]
   have hx1 : s.readReg64 .x1 = 4096#64 := by
@@ -398,9 +648,15 @@ private theorem mremap_flags0_grow_elim {m : Memory} {bad : State}
         show (!decide ((0x20000#64 : BitVec 64).toNat + 8192 ≤ USER_VA_LIMIT)) = false by decide,
         show (0x20000#64 + BitVec.ofNat 64 4096) = 0x21000#64 by decide,
         show 8192 - 4096 = 4096 by decide,
+        show s.os.rlimitAsExceeded 4096 = false from rfl,
+        show s.os.rlimitDataExceeded 4096 = false from rfl,
         show (!decide (8192 ≤ 65536 + 4096)) = false by decide,
-        Bool.false_or, Bool.false_eq_true, ↓reduceIte] at hok
-      exact Or.inr (Or.inr hok)
+        Bool.and_false, Bool.or_self, Bool.false_or, Bool.false_eq_true, ↓reduceIte] at hok
+      by_cases hcm : (!m.canMap 0x21000#64 4096) = true
+      · simp only [hcm, ↓reduceIte] at hok ⊢
+        exact Or.inr (Or.inr hok)
+      · simp only [hcm, Bool.false_eq_true, ↓reduceIte] at hok ⊢
+        exact Or.inr (Or.inr ⟨_, rfl, hok⟩)
 
 /-- `execMremapRel` with `flags = 0` rejects relocating to a different address (`0x40000 ≠ 0x20000`). -/
 theorem mremap_flags0_rejects_relocation :
@@ -419,8 +675,12 @@ theorem mremap_flags0_rejects_relocation :
   · rw [hen, readReg64_writeReg64_advancePC_x0] at hret; exact absurd hret (by decide)
   · rw [hef, readReg64_writeReg64_advancePC_x0] at hret; exact absurd hret (by decide)
   · generalize m0.canMap 0x21000#64 4096 = cm at hok
-    cases cm <;> simp only [Bool.not_false, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hok <;>
-      (rw [hok, readReg64_writeReg64_advancePC_x0] at hret; exact absurd hret (by decide))
+    cases cm
+    · simp only [Bool.not_false, ↓reduceIte] at hok
+      rw [hok, readReg64_writeReg64_advancePC_x0] at hret; exact absurd hret (by decide)
+    · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hok
+      rcases hok with ⟨_, _, hok⟩
+      rw [hok, readReg64_writeReg64_advancePC_x0] at hret; exact absurd hret (by decide)
 
 /-- `execMremapRel` with `flags = 0` rejects growing into adjacent mapped memory. -/
 theorem mremap_flags0_rejects_grow_into_mapped :
@@ -453,12 +713,12 @@ private theorem mremap_maymove_elim {m : Memory} {bad : State}
     let s := mkSyscallState m 65536 SYS_MREMAP 0x20000#64 4096#64 8192#64 MREMAP_MAYMOVE 0#64 0#64
     bad = (s.writeReg64 .x0 (-ENOMEM)).advancePC ∨
     bad = (s.writeReg64 .x0 EFAULT_RET).advancePC ∨
-    (∃ newBase, ValidMmapAddr (m.unmapNonFrozen 0x20000#64 4096) newBase 8192 ∧
-      bad = (((s.setMem (m.remapRw 0x20000#64 4096 newBase 8192)).setPhysMemAvail
-        (65536 + 4096 - 8192)).writeReg64 .x0 newBase).advancePC) := by
+    (∃ newBase os', ValidMmapAddr (m.unmapNonFrozen 0x20000#64 4096) newBase 8192 ∧
+      os'.physMemAvail = 65536 + 4096 - 8192 ∧
+      bad = (({ (s.setMem (m.remapRw 0x20000#64 4096 newBase 8192)) with os := os' }).writeReg64 .x0 newBase).advancePC) := by
   let s := mkSyscallState m 65536 SYS_MREMAP 0x20000#64 4096#64 8192#64 MREMAP_MAYMOVE 0#64 0#64
   change execMremapRel s bad at hrel
-  unfold execMremapRel at hrel
+  rw [execMremapRel_def] at hrel
   have hx0 : s.readReg64 .x0 = 0x20000#64 := by
     simp [s, mkSyscallState, CpuState.readReg64, CpuState.writeReg64, RegFile.read, RegFile.write]
   have hx1 : s.readReg64 .x1 = 4096#64 := by
@@ -489,10 +749,13 @@ private theorem mremap_maymove_elim {m : Memory} {bad : State}
     rcases hrest with hef | hok
     · exact Or.inr (Or.inl hef)
     · simp only [show (MREMAP_MAYMOVE == 0#64) = false by decide,
+        show 8192 - 4096 = 4096 by decide,
+        show s.os.rlimitAsExceeded 4096 = false from rfl,
+        show s.os.rlimitDataExceeded 4096 = false from rfl,
         show (!decide (8192 ≤ 65536 + 4096)) = false by decide,
-        Bool.false_eq_true, ↓reduceIte] at hok
+        Bool.and_false, Bool.or_self, Bool.false_eq_true, ↓reduceIte] at hok
       rcases hok with ⟨newBase, hvalid, heq⟩ | ⟨_, henomem⟩
-      · exact Or.inr (Or.inr ⟨newBase, hvalid, heq⟩)
+      · exact Or.inr (Or.inr ⟨newBase, _, hvalid, rfl, heq⟩)
       · exact Or.inl henomem
 
 /-- `execMremapRel` with `MREMAP_MAYMOVE` rejects landing on an overlapping page (`0x40000`). -/
@@ -509,7 +772,7 @@ theorem mremap_maymove_rejects_overlapping :
     exact ⟨by rw [perm_mapZero_ne _ _ _ _ hdisj, perm_mapZero_empty]; simp only [ha, ↓reduceIte],
       by rw [isAnon_mapZero_ne _ _ _ _ hdisj, isAnon_mapZero_empty]; simp only [ha, ↓reduceIte]⟩
   have hret : bad.readReg64 .x0 = 0x40000#64 := readReg64_writeReg64_advancePC_x0 _ _
-  rcases mremap_maymove_elim hpage hrel with hen | hef | ⟨newBase, hvalid, heq⟩
+  rcases mremap_maymove_elim hpage hrel with hen | hef | ⟨newBase, _, hvalid, _, heq⟩
   · rw [hen, readReg64_writeReg64_advancePC_x0] at hret; exact absurd hret (by decide)
   · rw [hef, readReg64_writeReg64_advancePC_x0] at hret; exact absurd hret (by decide)
   · rw [heq, readReg64_writeReg64_advancePC_x0] at hret; subst hret
@@ -531,7 +794,7 @@ theorem mremap_maymove_rejects_misaligned :
     exact ⟨by rw [perm_mapZero_empty]; simp only [ha, ↓reduceIte],
       by rw [isAnon_mapZero_empty]; simp only [ha, ↓reduceIte]⟩
   have hret : bad.readReg64 .x0 = 0x40001#64 := readReg64_writeReg64_advancePC_x0 _ _
-  rcases mremap_maymove_elim hpage hrel with hen | hef | ⟨newBase, hvalid, heq⟩
+  rcases mremap_maymove_elim hpage hrel with hen | hef | ⟨newBase, _, hvalid, _, heq⟩
   · rw [hen, readReg64_writeReg64_advancePC_x0] at hret; exact absurd hret (by decide)
   · rw [hef, readReg64_writeReg64_advancePC_x0] at hret; exact absurd hret (by decide)
   · rw [heq, readReg64_writeReg64_advancePC_x0] at hret; subst hret
@@ -551,12 +814,11 @@ theorem mremap_rejects_wrong_physMem :
       by rw [isAnon_mapZero_empty]; simp only [ha, ↓reduceIte]⟩
   have hret : bad.readReg64 .x0 = 0x40000#64 := readReg64_writeReg64_advancePC_x0 _ _
   have hpm : bad.physMemAvail = 65536 := rfl
-  rcases mremap_maymove_elim hpage hrel with hen | hef | ⟨_, _, heq⟩
+  rcases mremap_maymove_elim hpage hrel with hen | hef | ⟨_, os', _, hpm', heq⟩
   · rw [hen, readReg64_writeReg64_advancePC_x0] at hret; exact absurd hret (by decide)
   · rw [hef, readReg64_writeReg64_advancePC_x0] at hret; exact absurd hret (by decide)
   · rw [heq] at hpm
-    simp only [CpuState.advancePC, CpuState.writeReg64, CpuState.setPhysMemAvail,
-      CpuState.physMemAvail] at hpm
+    change os'.physMemAvail = 65536 at hpm
     omega
 
 /-- `execMremapRel` checks `EINVAL` (unaligned `oldAddr`) strictly BEFORE the nondeterministic
@@ -567,7 +829,7 @@ theorem mremap_unaligned_rejects_enomem :
     let bad := (s.writeReg64 .x0 (-ENOMEM)).advancePC
     ¬ execMremapRel s bad := by
   intro m0 s bad hrel
-  unfold execMremapRel at hrel
+  rw [execMremapRel_def] at hrel
   have hx0 : s.readReg64 .x0 = 0x20001#64 := by decide
   have hx2 : s.readReg64 .x2 = 4096#64 := by decide
   have hx3 : s.readReg64 .x3 = 0#64 := by decide
@@ -605,7 +867,7 @@ theorem getrandom_rejects_extra_byte_written :
     let bad := ((s.setMem (s.mem.writeBytes 0x20000#64 [1#8, 2#8, 3#8])).writeReg64 .x0 2#64).advancePC
     ¬ execGetrandomRel s bad := by
   intro m0 s bad hrel
-  unfold execGetrandomRel at hrel
+  rw [execGetrandomRel_def] at hrel
   have hx0 : s.readReg64 .x0 = 0x20000#64 := by decide
   have hx1 : s.readReg64 .x1 = 2#64 := by decide
   have hx2 : s.readReg32 .x2 = 0#32 := by decide
@@ -636,7 +898,7 @@ theorem getrandom_rejects_wrong_return :
     let bad := ((s.setMem (s.mem.writeBytes 0x20000#64 [1#8, 2#8, 3#8, 4#8])).writeReg64 .x0 3#64).advancePC
     ¬ execGetrandomRel s bad := by
   intro m0 s bad hrel
-  unfold execGetrandomRel at hrel
+  rw [execGetrandomRel_def] at hrel
   have hx0 : s.readReg64 .x0 = 0x20000#64 := by decide
   have hx1 : s.readReg64 .x1 = 4#64 := by decide
   have hx2 : s.readReg32 .x2 = 0#32 := by decide
@@ -661,7 +923,7 @@ theorem getrandom_rejects_non_efault_unwritable :
     let bad := (s.writeReg64 .x0 4#64).advancePC
     ¬ execGetrandomRel s bad := by
   intro s bad hrel
-  unfold execGetrandomRel at hrel
+  rw [execGetrandomRel_def] at hrel
   have hx0 : s.readReg64 .x0 = 0x20000#64 := by decide
   have hx1 : s.readReg64 .x1 = 4#64 := by decide
   have hx2 : s.readReg32 .x2 = 0#32 := by decide
@@ -836,7 +1098,7 @@ theorem clock_gettime_rejects_nsec_overflow :
     let bad := ((s.setMem (s.mem.writeBytes 0x20000#64 badBytes)).writeReg64 .x0 0#64).advancePC
     ¬ execClockGettimeRel s bad := by
   intro m0 s badBytes bad hrel
-  unfold execClockGettimeRel at hrel
+  rw [execClockGettimeRel_def] at hrel
   have hx0 : s.readReg32 .x0 = 1#32 := by decide
   have hx1 : s.readReg64 .x1 = 0x20000#64 := by decide
   rw [hx0, hx1] at hrel
@@ -863,7 +1125,7 @@ theorem clock_gettime_rejects_nonzero_ret :
     let bad := ((s.setMem (s.mem.writeBytes 0x20000#64 (encodeTimespec {}))).writeReg64 .x0 1#64).advancePC
     ¬ execClockGettimeRel s bad := by
   intro m0 s bad hrel
-  unfold execClockGettimeRel at hrel
+  rw [execClockGettimeRel_def] at hrel
   have hx0 : s.readReg32 .x0 = 0#32 := by decide
   have hx1 : s.readReg64 .x1 = 0x20000#64 := by decide
   rw [hx0, hx1] at hrel
@@ -884,7 +1146,7 @@ theorem clock_gettime_rejects_non_efault_unwritable :
     let bad := (s.writeReg64 .x0 0#64).advancePC
     ¬ execClockGettimeRel s bad := by
   intro s bad hrel
-  unfold execClockGettimeRel at hrel
+  rw [execClockGettimeRel_def] at hrel
   have hx0 : s.readReg32 .x0 = 0#32 := by decide
   have hx1 : s.readReg64 .x1 = 0x20000#64 := by decide
   rw [hx0, hx1] at hrel
@@ -904,7 +1166,7 @@ theorem sched_getaffinity_rejects_zero_cpumask :
     let bad := ((s.setMem (s.mem.writeBytes 0x20000#64 (leBytes64 0#64))).writeReg64 .x0 8#64).advancePC
     ¬ execSchedGetaffinityRel s bad := by
   intro m0 s bad hrel
-  unfold execSchedGetaffinityRel at hrel
+  rw [execSchedGetaffinityRel_def] at hrel
   have hx0 : s.readReg32 .x0 = 0#32 := by
     simp [s, mkSyscallState, CpuState.readReg32, CpuState.readReg64, CpuState.writeReg64,
       RegFile.read, RegFile.write]
@@ -961,7 +1223,7 @@ theorem sched_getaffinity_rejects_wrong_retlen :
     let bad := ((s.setMem (s.mem.writeBytes 0x20000#64 (leBytes64 1#64))).writeReg64 .x0 16#64).advancePC
     ¬ execSchedGetaffinityRel s bad := by
   intro m0 s bad hrel
-  unfold execSchedGetaffinityRel at hrel
+  rw [execSchedGetaffinityRel_def] at hrel
   have hx0 : s.readReg32 .x0 = 0#32 := by decide
   have hx1 : s.readReg32 .x1 = 8#32 := by decide
   have hx2 : s.readReg64 .x2 = 0x20000#64 := by decide
@@ -1005,7 +1267,7 @@ theorem sched_getaffinity_rejects_zero_on_misaligned :
     let bad := (s.writeReg64 .x0 0#64).advancePC
     ¬ execSchedGetaffinityRel s bad := by
   intro m0 s bad hrel
-  unfold execSchedGetaffinityRel at hrel
+  rw [execSchedGetaffinityRel_def] at hrel
   have hx1 : s.readReg32 .x1 = 4#32 := by decide
   rw [hx1] at hrel
   simp only [show (((4#32 : BitVec 32) * 8#32) == 0#32 || (4#32 &&& 7#32) != 0#32) = true by decide,
@@ -1017,7 +1279,7 @@ private theorem sched_getaffinity_einval_of_bad_len (s s' : State)
     (hlen : ((s.readReg32 .x1 * 8#32) == 0#32 || (s.readReg32 .x1 &&& 7#32) != 0#32) = true)
     (hrel : execSchedGetaffinityRel s s') :
     s' = (s.writeReg64 .x0 (-EINVAL)).advancePC := by
-  unfold execSchedGetaffinityRel at hrel
+  rw [execSchedGetaffinityRel_def] at hrel
   simp only [hlen, ↓reduceIte] at hrel
   exact hrel
 
@@ -1053,21 +1315,21 @@ theorem getrandom_error_uniqueness :
     (∀ s', execGetrandomRel sLen0 s' → s' = (sLen0.writeReg64 .x0 0#64).advancePC) := by
   intro m0 sBadFlag sMutexFlag sEfault sLen0
   refine ⟨?_, ?_, ?_, ?_⟩
-  · intro s' h; unfold execGetrandomRel at h
+  · intro s' h; rw [execGetrandomRel_def] at h
     have hx2 : sBadFlag.readReg32 .x2 = 0x8#32 := by decide
     rw [hx2] at h
     simp only [show ((0x8#32 &&& ~~~GRND_KNOWN_MASK) != 0#32 ||
       (0x8#32 &&& (GRND_RANDOM ||| GRND_INSECURE)) == (GRND_RANDOM ||| GRND_INSECURE)) = true by decide,
       ↓reduceIte] at h
     exact h
-  · intro s' h; unfold execGetrandomRel at h
+  · intro s' h; rw [execGetrandomRel_def] at h
     have hx2 : sMutexFlag.readReg32 .x2 = 0x6#32 := by decide
     rw [hx2] at h
     simp only [show ((0x6#32 &&& ~~~GRND_KNOWN_MASK) != 0#32 ||
       (0x6#32 &&& (GRND_RANDOM ||| GRND_INSECURE)) == (GRND_RANDOM ||| GRND_INSECURE)) = true by decide,
       ↓reduceIte] at h
     exact h
-  · intro s' h; unfold execGetrandomRel at h
+  · intro s' h; rw [execGetrandomRel_def] at h
     have hx0 : sEfault.readReg64 .x0 = 0x20000#64 := by decide
     have hx1 : sEfault.readReg64 .x1 = 4#64 := by decide
     have hx2 : sEfault.readReg32 .x2 = 0#32 := by decide
@@ -1080,7 +1342,7 @@ theorem getrandom_error_uniqueness :
       show (!sEfault.mem.canWrite 0x20000#64 1) = true by decide,
       Bool.false_eq_true, ↓reduceIte] at h
     exact h
-  · intro s' h; unfold execGetrandomRel at h
+  · intro s' h; rw [execGetrandomRel_def] at h
     have hx0 : sLen0.readReg64 .x0 = 0x20000#64 := by decide
     have hx1 : sLen0.readReg64 .x1 = 0#64 := by decide
     have hx2 : sLen0.readReg32 .x2 = 0#32 := by decide
@@ -1106,7 +1368,7 @@ theorem mmap_error_uniqueness :
     (∀ s', execMmapRel sFrozen s' → s' = sFrozen.setStatus (.Exception "MAP_FIXED on frozen memory")) := by
   intro mFrozen sBadProt sBadFlags sLen0 sFrozen
   refine ⟨?_, ?_, ?_, ?_⟩
-  · intro s' h; unfold execMmapRel at h
+  · intro s' h; rw [execMmapRel_def] at h
     have hx2 : sBadProt.readReg64 .x2 = 0x1#64 := by decide
     rw [hx2] at h
     simp only [show ((0x1#64 != MMAP_PROT_RW && 0x1#64 != MMAP_PROT_NONE) ||
@@ -1115,7 +1377,7 @@ theorem mmap_error_uniqueness :
         sBadProt.readReg64 .x3 != MMAP_FLAGS_PRIVATE_ANON_FIXED) ||
       sBadProt.readReg64 .x5 != 0#64) = true by decide, ↓reduceIte] at h
     rw [h]; decide
-  · intro s' h; unfold execMmapRel at h
+  · intro s' h; rw [execMmapRel_def] at h
     have hx2 : sBadFlags.readReg64 .x2 = MMAP_PROT_RW := by decide
     have hx3 : sBadFlags.readReg64 .x3 = 0x1#64 := by decide
     have hx5 : sBadFlags.readReg64 .x5 = 0#64 := by decide
@@ -1124,7 +1386,7 @@ theorem mmap_error_uniqueness :
       (0x1#64 != MMAP_FLAGS_PRIVATE_ANON && 0x1#64 != MMAP_FLAGS_PRIVATE_ANON_STACK &&
         0x1#64 != MMAP_FLAGS_PRIVATE_ANON_FIXED) || 0#64 != 0#64) = true by decide, ↓reduceIte] at h
     rw [h]; decide
-  · intro s' h; unfold execMmapRel at h
+  · intro s' h; rw [execMmapRel_def] at h
     have hx1 : sLen0.readReg64 .x1 = 0#64 := by decide
     have hx2 : sLen0.readReg64 .x2 = MMAP_PROT_RW := by decide
     have hx3 : sLen0.readReg64 .x3 = MMAP_FLAGS_PRIVATE_ANON := by decide
@@ -1136,7 +1398,7 @@ theorem mmap_error_uniqueness :
           MMAP_FLAGS_PRIVATE_ANON != MMAP_FLAGS_PRIVATE_ANON_FIXED) || 0#64 != 0#64) = false by decide,
       show ((0#64 : BitVec 64).toNat == 0) = true by decide, Bool.false_eq_true, ↓reduceIte] at h
     exact h
-  · intro s' h; unfold execMmapRel at h
+  · intro s' h; rw [execMmapRel_def] at h
     have hx0 : sFrozen.readReg64 .x0 = 0x20000#64 := by decide
     have hx1 : sFrozen.readReg64 .x1 = 4096#64 := by decide
     have hx2 : sFrozen.readReg64 .x2 = MMAP_PROT_RW := by decide
@@ -1173,12 +1435,12 @@ theorem mremap_error_uniqueness :
     (∀ s', execMremapRel sOld0 s' → s' = sOld0.setStatus (.Exception "unmodeled mremap (old_size == 0)")) := by
   intro m0 sBadFlags sUnalign sNew0 sOld0
   refine ⟨?_, ?_, ?_, ?_⟩
-  · intro s' h; unfold execMremapRel at h
+  · intro s' h; rw [execMremapRel_def] at h
     have hx3 : sBadFlags.readReg64 .x3 = 2#64 := by decide
     rw [hx3] at h
     simp only [show (2#64 != 0#64 && 2#64 != MREMAP_MAYMOVE) = true by decide, ↓reduceIte] at h
     exact h
-  · intro s' h; unfold execMremapRel at h
+  · intro s' h; rw [execMremapRel_def] at h
     have hx0 : sUnalign.readReg64 .x0 = 0x20001#64 := by decide
     have hx2 : sUnalign.readReg64 .x2 = 4096#64 := by decide
     have hx3 : sUnalign.readReg64 .x3 = 0#64 := by decide
@@ -1188,7 +1450,7 @@ theorem mremap_error_uniqueness :
         !decide ((4096#64 : BitVec 64).toNat ≤ USER_VA_LIMIT)) = true by decide,
       Bool.false_eq_true, ↓reduceIte] at h
     exact h
-  · intro s' h; unfold execMremapRel at h
+  · intro s' h; rw [execMremapRel_def] at h
     have hx0 : sNew0.readReg64 .x0 = 0x20000#64 := by decide
     have hx2 : sNew0.readReg64 .x2 = 0#64 := by decide
     have hx3 : sNew0.readReg64 .x3 = 0#64 := by decide
@@ -1198,7 +1460,7 @@ theorem mremap_error_uniqueness :
         !decide ((0#64 : BitVec 64).toNat ≤ USER_VA_LIMIT)) = true by decide,
       Bool.false_eq_true, ↓reduceIte] at h
     exact h
-  · intro s' h; unfold execMremapRel at h
+  · intro s' h; rw [execMremapRel_def] at h
     have hx0 : sOld0.readReg64 .x0 = 0x20000#64 := by decide
     have hx1 : sOld0.readReg64 .x1 = 0#64 := by decide
     have hx2 : sOld0.readReg64 .x2 = 4096#64 := by decide
@@ -1220,12 +1482,12 @@ theorem clock_gettime_error_uniqueness :
     (∀ s', execClockGettimeRel sEfault s' → s' = (sEfault.writeReg64 .x0 EFAULT_RET).advancePC) := by
   intro m0 sBadClk sEfault
   refine ⟨?_, ?_⟩
-  · intro s' h; unfold execClockGettimeRel at h
+  · intro s' h; rw [execClockGettimeRel_def] at h
     have hx0 : sBadClk.readReg32 .x0 = 8#32 := by decide
     rw [hx0] at h
     simp only [show (8#32 : BitVec 32).toNat > 7 by decide, ↓reduceIte] at h
     exact h
-  · intro s' h; unfold execClockGettimeRel at h
+  · intro s' h; rw [execClockGettimeRel_def] at h
     have hx0 : sEfault.readReg32 .x0 = 0#32 := by decide
     have hx1 : sEfault.readReg64 .x1 = 0x20000#64 := by decide
     rw [hx0, hx1] at h
@@ -1282,8 +1544,8 @@ private theorem processRunsTo_exit0_implies_stepReaches {s : State}
   refine stepReaches_mono ?_ (stepReaches_of_stepReachesTrace h)
   rintro sf (⟨out, hterm, hcode, _⟩ | ⟨_, hfalse⟩)
   · rcases hterm with ⟨c, hst, rfl⟩ | ⟨sig, _, rfl⟩
-    · simp [ProcessOutcome.ofState] at hcode; subst hcode; exact hst
-    · simp [ProcessOutcome.ofSignal] at hcode
+    · simp [ProcessOutcome.ofOsState] at hcode; subst hcode; exact hst
+    · simp [ProcessOutcome.ofOsSignal] at hcode
       have hval := congrArg BitVec.toNat hcode
       have hsig := sig.isLt
       simp [BitVec.toNat_ofNat] at hval
@@ -1379,22 +1641,25 @@ private def getrandomExitInit : State :=
   (((((s0.writeReg64 .x8 SYS_GETRANDOM).writeReg64 .x0 0x20000#64).writeReg64 .x1 1#64).writeReg64
     .x2 0#64).writeReg64 .x19 0x20000#64)
 
-private def getrandomPostState (b : BitVec 8) : State :=
-  wrapSvcState getrandomExitInit
-    (((getrandomExitInit.setMem (getrandomExitInit.mem.writeBytes 0x20000#64 [b])).writeReg64
-      .x0 1#64).advancePC)
+private def getrandomPostState (b : BitVec 8) (sve' : SveState := getrandomExitInit.sve) : State :=
+  { wrapSvcState getrandomExitInit
+      (((getrandomExitInit.setMem (getrandomExitInit.mem.writeBytes 0x20000#64 [b])).writeReg64
+        .x0 1#64).advancePC) with
+    sve := sve' }
 
 private theorem getrandomExit_step1_iff (s1 : State) :
-    Step Program.pureMem getrandomExitInit s1 ↔ ∃ b : BitVec 8, s1 = getrandomPostState b := by
+    Step Program.pureMem getrandomExitInit s1 ↔
+      ∃ (b : BitVec 8) (sve' : SveState),
+        sve'.vlLen = getrandomExitInit.sve.vlLen ∧ s1 = getrandomPostState b sve' := by
   have hfetch : Program.pureMem.fetchMem getrandomExitInit.mem getrandomExitInit.pc =
       some (.system false 0#16) := by decide
   constructor
   · intro hstep
-    rcases step_svc_only hstep hfetch with ⟨sRaw, hrel, rfl⟩
+    rcases step_svc_only hstep hfetch with ⟨sRaw, sve', hrel, hvl, rfl⟩
     have hnr : getrandomExitInit.readReg64 .x8 = SYS_GETRANDOM := by decide
     change Syscall.standard getrandomExitInit sRaw at hrel
     rw [standard_getrandom _ _ hnr] at hrel
-    unfold execGetrandomRel at hrel
+    rw [execGetrandomRel_def] at hrel
     have hx0 : getrandomExitInit.readReg64 .x0 = 0x20000#64 := by decide
     have hx1 : getrandomExitInit.readReg64 .x1 = 1#64 := by decide
     have hx2 : getrandomExitInit.readReg32 .x2 = 0#32 := by decide
@@ -1411,16 +1676,16 @@ private theorem getrandomExit_step1_iff (s1 : State) :
     | nil => simp at hlen
     | cons b rest =>
       cases rest with
-      | nil => exact ⟨b, rfl⟩
+      | nil => exact ⟨b, sve', hvl, rfl⟩
       | cons _ _ => simp at hlen
-  · rintro ⟨b, rfl⟩
+  · rintro ⟨b, sve', hvl, rfl⟩
     refine Step.exec_svc rfl hfetch ?_
     refine ⟨(((getrandomExitInit.setMem (getrandomExitInit.mem.writeBytes 0x20000#64 [b])).writeReg64
-      .x0 1#64).advancePC), ?_, rfl⟩
+      .x0 1#64).advancePC), sve', ?_, hvl, rfl⟩
     have hnr : getrandomExitInit.readReg64 .x8 = SYS_GETRANDOM := by decide
     change Syscall.standard getrandomExitInit _
     rw [standard_getrandom _ _ hnr]
-    unfold execGetrandomRel
+    rw [execGetrandomRel_def]
     have hx0 : getrandomExitInit.readReg64 .x0 = 0x20000#64 := by decide
     have hx1 : getrandomExitInit.readReg64 .x1 = 1#64 := by decide
     have hx2 : getrandomExitInit.readReg32 .x2 = 0#32 := by decide
@@ -1434,11 +1699,12 @@ private theorem getrandomExit_step1_iff (s1 : State) :
       Bool.false_eq_true, ↓reduceIte]
     exact ⟨[b], rfl, rfl⟩
 
-private theorem getrandomPostState_reaches_exit (b : BitVec 8) :
+private theorem getrandomPostState_reaches_exit (b : BitVec 8)
+    (sve' : SveState := getrandomExitInit.sve) :
     StepReaches Program.pureMem
       (fun sf => sf.status = .Exited (b.zeroExtend 64))
-      (getrandomPostState b) := by
-  let s1 := getrandomPostState b
+      (getrandomPostState b sve') := by
+  let s1 := getrandomPostState b sve'
   have hs1_run : s1.status = .Running := rfl
   have hs1_pc : s1.pc = 0x10004#64 := rfl
   have hcode : ∀ a, (a - 0x10000#64).toNat < 16 →
@@ -1539,16 +1805,18 @@ private theorem getrandomPostState_reaches_exit (b : BitVec 8) :
     rw [hs3_eq, hs2_eq]
     simp [CpuState.advancePC, CpuState.writeReg64, CpuState.readReg64, RegFile.read, RegFile.write]
   have hstep4 : Step Program.pureMem s3 (wrapSvcState s3 (execExit s3)) := by
-    refine Step.exec_svc hs3_run hfetch3 ⟨execExit s3, ?_, rfl⟩
+    refine Step.exec_svc hs3_run hfetch3 ⟨execExit s3, s3.sve, ?_, rfl, rfl⟩
     change Syscall.standard s3 (execExit s3)
     rw [standard_exit _ _ hs3_x8]
   refine StepReaches.step hs3_run ⟨_, hstep4⟩ ?_
   intro s4 hs4
-  rcases step_svc_only hs4 hfetch3 with ⟨sRaw, hrel4, rfl⟩
+  rcases step_svc_only hs4 hfetch3 with ⟨sRaw, sve4, hrel4, _, rfl⟩
   change Syscall.standard s3 sRaw at hrel4
   rw [standard_exit _ _ hs3_x8] at hrel4
   subst hrel4
-  exact StepReaches.here (by simp [wrapSvcState, execExit, CpuState.setStatus, hs3_x0])
+  exact StepReaches.here (by
+    have hmask : ∀ x : BitVec 8, x.zeroExtend 64 &&& 0xff#64 = x.zeroExtend 64 := by decide
+    simp [wrapSvcState, execExit_def, CpuState.setStatus, hs3_x0, hmask b])
 
 /-- **Positive demonic `StepReaches` & `ProcessRunsTo` for `getrandom`:**
     When the postcondition accepts every possible byte outcome (`exitCode.toNat < 256`), the
@@ -1562,10 +1830,11 @@ theorem getrandom_demonic_positive :
   have hreach : StepReaches Program.pureMem
       (fun sf => ∃ code : BitVec 64, sf.status = .Exited code ∧ code.toNat < 256)
       getrandomExitInit := by
-    refine StepReaches.step rfl ⟨getrandomPostState 0#8, (getrandomExit_step1_iff _).mpr ⟨0#8, rfl⟩⟩ ?_
+    refine StepReaches.step rfl ⟨getrandomPostState 0#8,
+      (getrandomExit_step1_iff _).mpr ⟨0#8, getrandomExitInit.sve, rfl, rfl⟩⟩ ?_
     intro s1 hs1
-    rcases (getrandomExit_step1_iff s1).mp hs1 with ⟨b, rfl⟩
-    refine stepReaches_mono ?_ (getrandomPostState_reaches_exit b)
+    rcases (getrandomExit_step1_iff s1).mp hs1 with ⟨b, sve', _, rfl⟩
+    refine stepReaches_mono ?_ (getrandomPostState_reaches_exit b sve')
     intro sf hst
     exact ⟨b.zeroExtend 64, hst, by
       have : (b.zeroExtend 64).toNat = b.toNat := by bv_omega
@@ -1586,7 +1855,8 @@ theorem getrandom_demonic_negative :
     cases hreach with
     | here hdone => cases hdone
     | step _ _ hnext =>
-      have h1 := hnext (getrandomPostState 1#8) ((getrandomExit_step1_iff _).mpr ⟨1#8, rfl⟩)
+      have h1 := hnext (getrandomPostState 1#8)
+        ((getrandomExit_step1_iff _).mpr ⟨1#8, getrandomExitInit.sve, rfl, rfl⟩)
       have h2 := getrandomPostState_reaches_exit 1#8
       have hcontr : ∀ s, StepReaches Program.pureMem (fun sf => sf.status = .Exited 0#64) s →
           StepReaches Program.pureMem (fun sf => sf.status = .Exited (BitVec.zeroExtend 64 1#8)) s →
@@ -1644,11 +1914,11 @@ theorem mremap_unchecked_demonic_negative :
       have hfetch0 : Program.pureMem.fetchMem mremapUnsafeInit.mem mremapUnsafeInit.pc =
           some (.system false 0#16) := by decide
       have hstep1 : Step Program.pureMem mremapUnsafeInit s1 := by
-        refine Step.exec_svc rfl hfetch0 ⟨s1Raw, ?_, rfl⟩
+        refine Step.exec_svc rfl hfetch0 ⟨s1Raw, mremapUnsafeInit.sve, ?_, rfl, rfl⟩
         have hnr : mremapUnsafeInit.readReg64 .x8 = SYS_MREMAP := by decide
         change Syscall.standard mremapUnsafeInit s1Raw
         rw [standard_mremap _ _ hnr]
-        unfold execMremapRel
+        rw [execMremapRel_def]
         have hx0 : mremapUnsafeInit.readReg64 .x0 = 0x20000#64 := by decide
         have hx1 : mremapUnsafeInit.readReg64 .x1 = 4096#64 := by decide
         have hx2 : mremapUnsafeInit.readReg64 .x2 = 8192#64 := by decide
@@ -1781,16 +2051,16 @@ private theorem mremapSafe_tail_reaches_exit (s : State)
     rw [hs2_eq, hs1_eq]
     simp [CpuState.advancePC, CpuState.writeReg64, CpuState.readReg64, RegFile.read, RegFile.write]
   have hstep3 : Step Program.pureMem s2 (wrapSvcState s2 (execExit s2)) := by
-    refine Step.exec_svc hs2_run hfetch3 ⟨execExit s2, ?_, rfl⟩
+    refine Step.exec_svc hs2_run hfetch3 ⟨execExit s2, s2.sve, ?_, rfl, rfl⟩
     change Syscall.standard s2 (execExit s2)
     rw [standard_exit _ _ hs2_x8]
   refine StepReaches.step hs2_run ⟨_, hstep3⟩ ?_
   intro s3 hs3
-  rcases step_svc_only hs3 hfetch3 with ⟨sRaw, hrel3, rfl⟩
+  rcases step_svc_only hs3 hfetch3 with ⟨sRaw, sve3, hrel3, _, rfl⟩
   change Syscall.standard s2 sRaw at hrel3
   rw [standard_exit _ _ hs2_x8] at hrel3
   subst hrel3
-  exact StepReaches.here (by simp [wrapSvcState, execExit, CpuState.setStatus, hs2_x0])
+  exact StepReaches.here (by simp [wrapSvcState, execExit_def, CpuState.setStatus, hs2_x0])
 
 /-- **Positive demonic `StepReaches` & `ProcessRunsTo` for error-checked `mremap`:**
     Checking `X0 < 0` (`TBNZ X0, #63, +8`) before dereferencing guarantees clean `exit(0)` across
@@ -1821,10 +2091,11 @@ theorem mremap_checked_demonic_positive :
   have ⟨hg1, hg2, hg3, hg4⟩ := mremap_single_page_guards mremapSafeInit.mem hpage
   have hstep_enomem : Step Program.pureMem mremapSafeInit
       (wrapSvcState mremapSafeInit ((mremapSafeInit.writeReg64 .x0 (-ENOMEM)).advancePC)) := by
-    refine Step.exec_svc rfl hfetch0 ⟨_, ?_, rfl⟩
+    refine Step.exec_svc rfl hfetch0
+      ⟨(mremapSafeInit.writeReg64 .x0 (-ENOMEM)).advancePC, mremapSafeInit.sve, ?_, rfl, rfl⟩
     change Syscall.standard mremapSafeInit _
     rw [standard_mremap _ _ hnr0]
-    unfold execMremapRel
+    rw [execMremapRel_def]
     rw [hx0, hx1, hx2, hx3]
     simp only [
       show (MREMAP_MAYMOVE != 0#64 && MREMAP_MAYMOVE != MREMAP_MAYMOVE) = false by decide,
@@ -1836,10 +2107,10 @@ theorem mremap_checked_demonic_positive :
   have hreach : StepReaches Program.pureMem (fun sf => sf.status = .Exited 0#64) mremapSafeInit := by
     refine StepReaches.step rfl ⟨_, hstep_enomem⟩ ?_
     intro s1 hs1
-    rcases step_svc_only hs1 hfetch0 with ⟨sRaw, hrel, rfl⟩
+    rcases step_svc_only hs1 hfetch0 with ⟨sRaw, sve1, hrel, _, rfl⟩
     change Syscall.standard mremapSafeInit sRaw at hrel
     rw [standard_mremap _ _ hnr0] at hrel
-    unfold execMremapRel at hrel
+    rw [execMremapRel_def] at hrel
     have hu : untaggedAddr 0x20000#64 = 0x20000#64 := by decide
     have ha1 : pageAlignUp (4096#64 : BitVec 64).toNat = 4096 := by decide
     have ha2 : pageAlignUp (8192#64 : BitVec 64).toNat = 8192 := by decide
@@ -1853,10 +2124,11 @@ theorem mremap_checked_demonic_positive :
       Bool.false_eq_true, ↓reduceIte, ha1, ha2] at hrel
     have hNegBranch : ∀ (err : BitVec 64), err.getLsbD 63 = true →
         sRaw = (mremapSafeInit.writeReg64 .x0 err).advancePC →
-        StepReaches Program.pureMem (fun sf => sf.status = .Exited 0#64) (wrapSvcState mremapSafeInit sRaw) := by
+        StepReaches Program.pureMem (fun sf => sf.status = .Exited 0#64)
+          { wrapSvcState mremapSafeInit sRaw with sve := sve1 } := by
       intro err herr heq
       subst heq
-      let s1 := wrapSvcState mremapSafeInit ((mremapSafeInit.writeReg64 .x0 err).advancePC)
+      let s1 := { wrapSvcState mremapSafeInit ((mremapSafeInit.writeReg64 .x0 err).advancePC) with sve := sve1 }
       have hs1_run : s1.status = .Running := rfl
       have hs1_pc : s1.pc = 0x10004#64 := rfl
       have hfetch1 : Program.pureMem.fetchMem s1.mem s1.pc =
@@ -1899,13 +2171,26 @@ theorem mremap_checked_demonic_positive :
       rcases hrest with hef | hok
       · exact hNegBranch EFAULT_RET (by decide) hef
       · simp only [show (MREMAP_MAYMOVE == 0#64) = false by decide,
+          show 8192 - 4096 = 4096 by decide,
+          show mremapSafeInit.os.rlimitAsExceeded 4096 = false from rfl,
+          show mremapSafeInit.os.rlimitDataExceeded 4096 = false from rfl,
           show (!decide (8192 ≤ mremapSafeInit.physMemAvail + 4096)) = false by decide,
-          Bool.false_eq_true, ↓reduceIte] at hok
+          Bool.and_false, Bool.or_self, Bool.false_eq_true, ↓reduceIte] at hok
         rcases hok with ⟨newBase, hvalid, heq⟩ | ⟨_, henomem⟩
         · subst heq
-          let s1 := wrapSvcState mremapSafeInit
-            (((mremapSafeInit.setMem (mremapSafeInit.mem.remapRw 0x20000#64 4096 newBase 8192)).setPhysMemAvail
-              (mremapSafeInit.physMemAvail + 4096 - 8192)).writeReg64 .x0 newBase).advancePC
+          let s1 := { wrapSvcState mremapSafeInit
+            (({ (mremapSafeInit.setMem (mremapSafeInit.mem.remapRw 0x20000#64 4096 newBase 8192)) with
+              os := ((mremapSafeInit.os.setPhysMemAvail (mremapSafeInit.physMemAvail + 4096 - 8192)).setVmAccounting
+                (if decide (4096 ≤ 8192) then mremapSafeInit.os.totalVm + 4096
+                  else mremapSafeInit.os.totalVm - (4096 - 8192))
+                (if decide (4096 ≤ 8192) then
+                    mremapSafeInit.os.dataVm + (if mremapSafeInit.os.isStackByte 0x20000#64 then 0 else 4096)
+                  else
+                    mremapSafeInit.os.dataVm -
+                      mremapSafeInit.mem.countDataRw mremapSafeInit.os.isStackByte (0x20000#64 + BitVec.ofNat 64 8192)
+                        (4096 - 8192))).remapStackRange 0x20000#64 4096 newBase 8192
+                  (mremapSafeInit.os.isStackByte 0x20000#64) }).writeReg64 .x0 newBase).advancePC with
+            sve := sve1 }
           have hs1_run : s1.status = .Running := rfl
           have hs1_pc : s1.pc = 0x10004#64 := rfl
           have hfetch1 : Program.pureMem.fetchMem s1.mem s1.pc =
@@ -1994,8 +2279,7 @@ theorem mremap_checked_demonic_positive :
               omega
             have hperm : s1.mem.perm (newBase + BitVec.ofNat 64 i) = some Perm.rw := by
               change ((wrapSvcState mremapSafeInit _).mem).perm (newBase + BitVec.ofNat 64 i) = some Perm.rw
-              simp only [wrapSvcState, CpuState.advancePC, CpuState.writeReg64,
-                CpuState.setPhysMemAvail, CpuState.setMem]
+              simp only [wrapSvcState, CpuState.advancePC, CpuState.writeReg64, CpuState.setMem]
               rw [Mem.perm]
               simp only [Mem.remapRw, hnotFrozen, Bool.false_eq_true, ↓reduceIte, hoff]
             exact ⟨hnotFrozen, by simp [hperm, Perm.rw], by simp [hperm, Perm.rw]⟩

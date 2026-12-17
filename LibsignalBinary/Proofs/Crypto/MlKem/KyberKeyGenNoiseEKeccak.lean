@@ -88,18 +88,16 @@ def_ne_blk noiseEBlk3Bytes noiseEBlk3SubAtom noiseEBlk3_eq 7304 0x5240 0x38 0x12
 /-! ## 2. Local Byte-Merge & Demote Helpers -/
 
 private theorem readSlice_self_16 {bs : List (BitVec 8)} (h : bs.length = 16) :
-    leBytes128 (word128OfBytesLE (AtomSep.Pure.readSlice bs 0 16) 0) = bs := by
-  have hr : AtomSep.Pure.readSlice bs 0 16 = bs := by
-    unfold AtomSep.Pure.readSlice; rw [List.drop_zero, List.take_of_length_le (by omega)]
-  rw [hr, AtomSep.Pure.leBytes128_word128OfBytesLE (by omega), List.drop_zero,
+    leBytes128 (word128OfBytesLE bs 0) = bs := by
+  rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by omega), List.drop_zero,
       List.take_of_length_le (by omega)]
 
 private theorem merge_sigma_nonce (sp : BitVec 64) (off : Nat) {sigma : List (BitVec 8)}
     (hsig : sigma.length = 32) (b : BitVec 8) :
     (ptsTo (sp + BitVec.ofNat 64 off) .full
-       (leBytes128 (word128OfBytesLE (AtomSep.Pure.readSlice (sigma.take 16) 0 16) 0)) ∗
+       (leBytes128 (word128OfBytesLE (sigma.take 16) 0)) ∗
      ptsTo (sp + BitVec.ofNat 64 (off + 16)) .full
-       (leBytes128 (word128OfBytesLE (AtomSep.Pure.readSlice (sigma.drop 16) 0 16) 0)) ∗
+       (leBytes128 (word128OfBytesLE (sigma.drop 16) 0)) ∗
      ptsTo (sp + BitVec.ofNat 64 (off + 32)) .full [b]) =
     ptsTo (sp + BitVec.ofNat 64 off) .full (sigma ++ [b]) := by
   have hl0 : (sigma.take 16).length = 16 := by simp [hsig]

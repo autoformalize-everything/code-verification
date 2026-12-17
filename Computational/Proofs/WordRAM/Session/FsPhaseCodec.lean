@@ -16,26 +16,9 @@ import Computational.Proofs.WordRAM.Session.FsWireSurj
 /-!
 # Native Phase `CodecCode` (`DesOK`, `SerOK`, `SerOKP`) for Session FS Games (`FsPhaseCodec`, SC2)
 
-**Not trusted.** Provides concrete native `BitCodec` phase deserializers and serializers for all
-9 Session FS reductions (`pubRed`, `prgRedZero`, `multiRed`, `slotSaltRed`, `lSaltRed`,
-`slotWireRed`, `lWireRed`, `prgRedAuth`, `multiRedAuth`):
-
-1. **Zero-offset phase deserializer (`phaseDesCode`, `phaseDesCode_desOK`)**:
-   wraps `desPrologue ++ [.const regQ 0] ++ sLayPtDesCode` to discharge `Phase.DesOK` for `.unit`,
-   `.bool`, `.prod .bool .unit`, `.prod BV256 BV256`, and `(slotOtccaCodec ℓ Pt).Q`.
-2. **Heap-pointer sum reassociation (`assocSumCode`, `phaseDesAssoc6Code`)**:
-   converts left-associated 6-way `FSAEAD.spec` game queries `(((((Q0 ⊕ Q1) ⊕ Q2) ⊕ Q3) ⊕ Q4) ⊕ Q5)`
-   into right-associated `Cd.Q = Q0 ⊕ (Q1 ⊕ (Q2 ⊕ (Q3 ⊕ (Q4 ⊕ Q5))))` via 4 root applications of
-   `assocSumCode`, discharging `Phase.DesOK` for `(fsaeadPubCodec ℓ Pt).Q` and
-   `(fsaeadRatchetCodec ℓ Pt).Q`.
-3. **Tail-position root-mutating native serializer (`TSerI`, `tserList`, `tserUntaggedSum`,
-   `tserWordTagSum`, `nwTSerCode`)**:
-   * `noWriteReg` + `runIn_reg_eq_of_noWrite`: any `RAMInstr` block that never writes `rI` (`r6`)
-     preserves `c.data.regs rI`, so `flatSer` preserves `rI` with zero code changes.
-   * `TSerI` relaxes `WrPost` by allowing `rR` (`r2`) to change (`SerKeepN` already excludes `rR`),
-     enabling `tserList` (`rI` countdown + `rR` cons-cell pointer) at the tail of `fsRecvStT`,
-     `tserUntaggedSum` for untagged outer `Cd.R` sums against `gameOf`, and `tserWordTagSum` for
-     `prePCw`'s `wordBits w 0` / `wordBits w 1` two-stage tag prefix.
+**Not trusted.** Provides concrete native `BitCodec` phase deserializers (`phaseDesCode`,
+`assocSumCode`, `phaseDesAssoc6Code`) and tail-position root-mutating serializers (`TSerI`,
+`tserList`, `tserUntaggedSum`, `nwTSerCode`) for all Session FS reductions.
 -/
 
 public section
@@ -43,12 +26,12 @@ public section
 set_option autoImplicit false
 
 open OracleComp OracleSpec
-open MainSecurity (BitCodec Fits LawfulBitCodec OracleRangeCodec RAMBinOp RAMCfg RAMCond RAMData
-  RAMInstr RAMMacros RAMProgram packBits wordBits wordsFor writeWords)
-open ReductionDsl (BV256 GameCodec PlainT Sig SigCodec Ty atomicSig fig8HdrT fig8PubAdT
-  fig8PubAdOfV fig8PubAdV fsRecvStOfV fsRecvStT fsRrDec fsRrT fsSendStOfV fsSendStT fsaeadPubCodec
-  fsaeadRatchetCodec lctOfV lctT lctV lpubOfV lpubT lpubV slotAdOfV slotAdT slotAdV slotOtccaCodec
-  wireSaltCtOfV wireSaltCtT wireSaltCtV)
+open MainSecurity (BitCodec Fits RAMBinOp RAMCfg RAMCond RAMData RAMInstr RAMMacros RAMProgram
+  packBits wordBits wordsFor writeWords)
+open ReductionDsl (BV256 PlainT Sig SigCodec Ty atomicSig fig8HdrT fig8PubAdT fig8PubAdV
+  fsRecvStOfV fsRecvStT fsRrDec fsRrT fsSendStOfV fsSendStT fsaeadPubCodec fsaeadRatchetCodec
+  lctOfV lctT lctV lpubOfV lpubT lpubV slotAdT slotAdV slotOtccaCodec wireSaltCtOfV wireSaltCtT
+  wireSaltCtV)
 open CryptoVerification.E2E.RAM (FsG FsPubG SlotG)
 
 namespace Computational.Proofs.WordRAM.Session.FsPhaseCodec
@@ -58,59 +41,51 @@ open Computational.Proofs.WordRAM.RamLib.Run (InR mem_support_ramStep_of_ramStep
 open Computational.Proofs.WordRAM.RamLib.Spec (BlockAt BlockSpec CodeSpec)
 open Computational.Proofs.WordRAM.RamLib.Instr (condHolds goto goto_data goto_pc spec_branch)
 open Computational.Proofs.WordRAM.RamLib.Control (jumpAfter)
-open Computational.Proofs.WordRAM.Compile.Interface (BlobAt Repr ValFitsW cellPtr numRegs regFp
-  regHp)
-open Computational.Proofs.WordRAM.Compile.Phase (DesOK SerOK SerPost SerPre fits_mono regC regLen
-  regOut regSt regT regX)
+open Computational.Proofs.WordRAM.Compile.Interface (Repr ValFitsW cellPtr numRegs regFp regHp)
+open Computational.Proofs.WordRAM.Compile.Phase (DesOK fits_mono regC regSt regT regX)
 open Computational.Proofs.WordRAM.Compile.Codec (DesFOK DesFPost DesFPre SerFOK SerFPre
   desPrologue)
 open Computational.Proofs.WordRAM.Compile.CompileCodec (CodecCode)
-open Computational.Proofs.WordRAM.Compile.CompileSim (SerOKP serOKP_of_serOK)
 open Computational.Proofs.WordRAM.Compile.Prims (AgreeOn Repr_mono Repr_stable Safe SafeAll exec
   execs straight_spec)
 open Computational.Proofs.WordRAM.Compile.Templates.Common (block_mono)
 open Computational.Proofs.WordRAM.Compile.Templates.Common renaming det_seq → det_seq_block
 open Computational.Proofs.WordRAM.Compile.QueryG (regQ writeWords_below)
-open Computational.Proofs.WordRAM.Compile.QueryGN (DesFOKN DesFPreN)
+open Computational.Proofs.WordRAM.Compile.QueryGN (DesFOKN)
 open Computational.Proofs.WordRAM.Compile.SpecG (WordsAt)
 open Computational.Proofs.WordRAM.Compile.MacroExtDet (DetB QFree QFree.append DetB.queries
   det_ite_false det_ite_true det_of det_seq det_straight det_vac noQ_of_block)
 open Computational.Proofs.WordRAM.Compile.MacroWord.Nav (NavIn navCode navCode_data navCode_safe
-  navFrom navFrom_append navIn_append navSteps nav_stable rC rD rI rN rONE rR rSB rT rWR rX rZ)
+  navFrom navFrom_append navIn_append navSteps rC rD rI rN rONE rR rSB rT rWR rX rZ)
 open Computational.Proofs.WordRAM.Compile.MacroWord.Ser (DetB.len_eq det_param iteC iteC_parts)
 open Computational.Proofs.WordRAM.Compile.MacroWord.OpIface (qfree_iteC qfree_lit qfree_navCode)
 open Computational.Proofs.WordRAM.Compile.MacroWord.SerComb (blockAt_app)
-open Computational.Proofs.WordRAM.DslWordCodecProofs (packBits_length packBits_spec wordBits_length)
-open Computational.Proofs.WordRAM.Native.Code (loopC loopC_length putBit wrBlob wrBlob_length
-  wrConst wrConst_length wrNat wrNat_length putBit_length)
+open Computational.Proofs.WordRAM.DslWordCodecProofs (packBits_length wordBits_length)
+open Computational.Proofs.WordRAM.Native.Code (loopC loopC_length wrConst wrConst_length)
 open Computational.Proofs.WordRAM.Native.DesI (NScratch nscr_ne)
-open Computational.Proofs.WordRAM.Native.Des (ndes)
 open Computational.Proofs.WordRAM.Native.DesCost (ndesTD ndes_desFOKN' wordsFor_le_self)
 open Computational.Proofs.WordRAM.Native.LeafSpec (WrPost WrPre)
-open Computational.Proofs.WordRAM.Native.BitsWrAux (wordsAt_writeWords writeWords_self
-  writeWords_writeWords_le)
+open Computational.Proofs.WordRAM.Native.BitsWrAux (writeWords_self writeWords_writeWords_le)
 open Computational.Proofs.WordRAM.Native.BitsWr (fits_of_le_w fits_one lenR_ne loopC_parts
   packBits_length_mono wrConstOK)
-open Computational.Proofs.WordRAM.Native.Layout (layEnc layEncList)
+open Computational.Proofs.WordRAM.Native.Layout (layEnc)
 open Computational.Proofs.WordRAM.Native.PqLay (aEnc)
 open Computational.Proofs.WordRAM.Native.PqAnsBridge (nwRegs_regC_regQ regX_ne_regHp)
 open Computational.Proofs.WordRAM.Native.SerI (NSerI NSerPre SerKeepN nserBase nserBool nserNat
   nserOpt nserProd nserSum nserPre_after_nav nserPre_after_post nwSerPost nwSerPost_facts
   nwSerPost_length nwSerPost_safe nwSerPre nwSerPre_facts nwSerPre_length nwSerPre_safe
-  qfree_wrConst qfree_wrConstSeq serKeepN_regFp_regQ serKeepN_regOut_regQ serKeepN_regSt_regQ
-  wrConstSeq wrConstSeq_length wrConstSeq_ok wrPost_data wrPost_trans wrPre_after_post wrPre_goto
-  wrPre_mono)
+  qfree_wrConst qfree_wrConstSeq wrConstSeq wrConstSeq_length wrConstSeq_ok wrPost_data
+  wrPost_trans wrPre_after_post wrPre_goto wrPre_mono)
 open Computational.Proofs.WordRAM.Native.SessLay (adm sLay sLay_layEnc)
-open Computational.Proofs.WordRAM.Native.SessAnsBridge (adm_noTbl encode_salt32OfV
-  sLay_fsRecvSt_layEnc sLay_fsRr_layEnc sLay_fsSendSt_layEnc sLay_lct_layEnc sLay_lpub_layEnc
-  sLay_opt_map_layEnc sLay_wireSaltCt_layEnc)
+open Computational.Proofs.WordRAM.Native.SessAnsBridge (adm_noTbl sLay_fsRr_layEnc
+  sLay_fsSendSt_layEnc sLay_lct_layEnc sLay_opt_map_layEnc sLay_wireSaltCt_layEnc)
 open Computational.Proofs.WordRAM.Native.SessQuerySer (bitCodec_fig8PubAd bitCodec_lct
-  bitCodec_lpub bitCodec_slotAd bitCodec_wireSaltCt flatSer flatSer_bits flatSer_time_le
-  flatTimeConst regQ_ge13 sEnc_eq_aEnc tyFlat tyFlat_noTbl)
+  bitCodec_lpub bitCodec_slotAd bitCodec_wireSaltCt flatSer flatSer_bits regQ_ge13 tyFlat
+  tyFlat_noTbl)
 open Computational.Proofs.WordRAM.Session.FsWireSurj (fig8PubAdOfV_fig8PubAdV lctOfV_lctV
   slotAdOfV_slotAdV wireSaltCtOfV_wireSaltCtV)
 open Computational.Proofs.WordRAM.Native.SessLayPt (ptBitsOf sLayPt sLayPtDesCode
-  sLayPtDesCode_length sLayPtDesLen sLayPt_layEnc sLayPt_layEnc_eq_sLay sLayPt_layOK sLayPt_layW)
+  sLayPtDesCode_length sLayPtDesLen sLayPt_layEnc_eq_sLay sLayPt_layOK sLayPt_layW)
 
 /-! ## 1. Register-write non-interference (`noWriteReg`) and `det_loop_sum` -/
 
@@ -118,17 +93,9 @@ section NoWriteAndLoop
 
 /-- Syntactic check that `instr` never writes register `reg`. -/
 @[expose] def noWriteReg {r : Nat} (reg : Fin r) : RAMInstr r → Bool
-  | .const d _ => d != reg
-  | .copy d _ => d != reg
-  | .bin _ d _ _ => d != reg
-  | .load d _ => d != reg
-  | .store _ _ => true
-  | .jump _ => true
-  | .branch _ _ => true
-  | .rand d _ => d != reg
-  | .query _ _ d1 d2 => (d1 != reg) && (d2 != reg)
-  | .macro _ _ _ d1 d2 => (d1 != reg) && (d2 != reg)
-  | .halt _ _ => true
+  | .const d _ | .copy d _ | .bin _ d _ _ | .load d _ | .rand d _ => d != reg
+  | .store _ _ | .jump _ | .branch _ _ | .halt _ _ => true
+  | .query _ _ d1 d2 | .macro _ _ _ d1 d2 => (d1 != reg) && (d2 != reg)
 
 private theorem ramStep_reg_eq_of_noWrite {ι : Type} {spec : OracleSpec ι}
     [BitCodec spec.Domain] [BitCodec (Σ q : spec.Domain, spec.Range q)]
@@ -141,34 +108,24 @@ private theorem ramStep_reg_eq_of_noWrite {ι : Type} {spec : OracleSpec ι}
   cases instr with
   | const _ _ | bin _ _ _ _ =>
       simp only [noWriteReg, bne_iff_ne] at hnw; dsimp only at hs
-      split_ifs at hs
-      · simp only [support_pure, Set.mem_singleton_iff, MainSecurity.RAMStep.next.injEq] at hs
-        subst hs; simp [RAMData.set, Ne.symm hnw]
-      · simp at hs
+      split_ifs at hs <;> simp_all [RAMData.set, Ne.symm hnw]
   | copy _ _ | load _ _ =>
       simp only [noWriteReg, bne_iff_ne] at hnw
-      simp only [support_pure, Set.mem_singleton_iff, MainSecurity.RAMStep.next.injEq] at hs
-      subst hs; simp [RAMData.set, Ne.symm hnw]
+      simp_all [RAMData.set, Ne.symm hnw]
   | store _ _ | jump _ | branch _ _ =>
       simp only [support_pure, Set.mem_singleton_iff, MainSecurity.RAMStep.next.injEq] at hs
       subst hs; rfl
   | rand _ _ =>
       simp only [noWriteReg, bne_iff_ne] at hnw; dsimp only at hs
-      obtain ⟨v, -, hv⟩ := (mem_support_bind_iff _ _ _).1 hs
-      split_ifs at hv
-      · simp only [support_pure, Set.mem_singleton_iff, MainSecurity.RAMStep.next.injEq] at hv
-        subst hv; simp [RAMData.set, Ne.symm hnw]
-      · simp at hv
+      obtain ⟨_, -, hv⟩ := (mem_support_bind_iff _ _ _).1 hs
+      split_ifs at hv <;> simp_all [RAMData.set, Ne.symm hnw]
   | query _ _ _ _ =>
       simp only [noWriteReg, Bool.and_eq_true, bne_iff_ne] at hnw; dsimp only at hs
       split_ifs at hs
       · split at hs
         · simp at hs
         · obtain ⟨_, -, hans⟩ := (mem_support_bind_iff _ _ _).1 hs
-          split_ifs at hans
-          · simp only [support_pure, Set.mem_singleton_iff, MainSecurity.RAMStep.next.injEq] at hans
-            subst hans; simp [Ne.symm hnw.2]
-          · simp at hans
+          split_ifs at hans <;> simp_all [Ne.symm hnw.2]
       · simp at hs
   | «macro» _ _ _ _ _ =>
       simp only [noWriteReg, Bool.and_eq_true, bne_iff_ne] at hnw; dsimp only at hs
@@ -176,10 +133,7 @@ private theorem ramStep_reg_eq_of_noWrite {ι : Type} {spec : OracleSpec ι}
       · obtain ⟨ob, -, hob⟩ := (mem_support_bind_iff _ _ _).1 hs
         rcases ob with _ | _
         · simp at hob
-        · dsimp only at hob; split_ifs at hob
-          · simp only [support_pure, Set.mem_singleton_iff, MainSecurity.RAMStep.next.injEq] at hob
-            subst hob; simp [Ne.symm hnw.2]
-          · simp at hob
+        · dsimp only at hob; split_ifs at hob <;> simp_all [Ne.symm hnw.2]
       · simp at hs
   | halt _ _ => dsimp only at hs; split_ifs at hs <;> simp at hs
 
@@ -195,8 +149,7 @@ theorem runIn_reg_eq_of_noWrite {ι : Type} {spec : OracleSpec ι}
   intro c
   induction h : T - c.time using Nat.strong_induction_on generalizing c with
   | _ n ih =>
-    intro c' hc'
-    rw [runIn_eq_ite] at hc'
+    intro c' hc'; rw [runIn_eq_ite] at hc'
     split_ifs at hc' with hR hT
     · obtain ⟨s, hs, hcont⟩ := (mem_support_bind_iff _ _ _).1 hc'
       cases s with
@@ -207,14 +160,12 @@ theorem runIn_reg_eq_of_noWrite {ι : Type} {spec : OracleSpec ι}
             have hp : p[c.pc]? = some (blk[c.pc - o]'hk) := by
               simpa [show o + (c.pc - o) = c.pc by omega, List.getElem?_eq_getElem hk] using
                 hblk (c.pc - o) hk
-            have hi : noWriteReg reg (blk[c.pc - o]'hk) = true :=
-              List.all_eq_true.1 hnw _ (List.getElem_mem hk)
+            have hi := List.all_eq_true.1 hnw _ (List.getElem_mem hk)
             have hs0 := (mem_support_ramStep_of_ramStepWithin w M T p c c₁ hs).1
-            have hstep := ramStep_reg_eq_of_noWrite hp hi hs0
-            exact (ih (T - c₁.time) (by omega) c₁ rfl c' hcont).trans hstep
+            exact (ih (T - c₁.time) (by omega) c₁ rfl c' hcont).trans
+              (ramStep_reg_eq_of_noWrite hp hi hs0)
           · simp at hcont
-      | halt _ _ => simp [runInK] at hcont
-      | fault => simp [runInK] at hcont
+      | halt _ _ | fault => simp [runInK] at hcont
     · simp at hc'
     · simp only [support_pure, Set.mem_singleton_iff, Option.some.injEq] at hc'
       subst hc'; rfl
@@ -231,9 +182,8 @@ theorem det_keep_reg {ι : Type} {spec : OracleSpec ι}
       (fun c c' => Q c c' ∧ c'.data.regs reg = c.data.regs reg) t := by
   refine det_of ⟨hd.run, fun c hpre c' hc' => ?_⟩
   obtain ⟨⟨h1, rfl, hq⟩, ht⟩ := hd.post c hpre c' hc'
-  have hrun := hd.run c hpre (c.time + t) le_rfl
   have hsup : some (g c) ∈ support (runIn (spec := spec) w M p o (o + blk.length) (c.time + t) c) := by
-    rw [hrun]; simp
+    rw [hd.run c hpre (c.time + t) le_rfl]; simp
   exact ⟨⟨h1, hq, runIn_reg_eq_of_noWrite hblk hnw c (g c) hsup⟩, ht⟩
 
 /-- Deterministic exit configuration of `K` counted loop iterations with per-step body `gB k`. -/
@@ -262,9 +212,7 @@ private theorem loopModelSum_det {ι : Type} {spec : OracleSpec ι} {r : Nat} (o
       loopModelSum (spec := spec) o e (fun k c => pure (some (gB k c))) K c =
         pure (some (loopGSum o e gB K c))
   | 0, _ => rfl
-  | k + 1, c => by
-      simp only [loopModelSum, obind_pure_some, loopGSum]
-      exact loopModelSum_det o e gB k _
+  | k + 1, _ => by simp only [loopModelSum, obind_pure_some, loopGSum]; exact loopModelSum_det o e gB k _
 
 /-- Variable-time deterministic counted loop (`DetB`). -/
 theorem det_loop_sum {ι : Type} {spec : OracleSpec ι}
@@ -282,41 +230,29 @@ theorem det_loop_sum {ι : Type} {spec : OracleSpec ι}
     DetB (spec := spec) w M p o (lb + 2) (Inv K) (loopGSum o (o + lb + 2) gB K)
       (fun _ c' => Inv 0 c') (loopTSum tB K) := by
   suffices hS : BlockSpec (spec := spec) w M p o (lb + 2) (Inv K) (fun _ c' => Inv 0 c')
-      (loopTSum tB K) (loopModelSum o (o + lb + 2) (fun k c => pure (some (gB k c))) K) by
-    exact det_of (hS.congr_f (fun c _ => loopModelSum_det o (o + lb + 2) gB K c))
+      (loopTSum tB K) (loopModelSum o (o + lb + 2) (fun k c => pure (some (gB k c))) K) from
+    det_of (hS.congr_f (fun c _ => loopModelSum_det o (o + lb + 2) gB K c))
   induction K with
   | zero =>
       have h0 := (spec_branch (spec := spec) (w := w) (M := M) (o := o) cnd (o + lb + 2) hbr
-        (by omega)).mono (Pre' := fun c => c.pc = o ∧ Inv 0 c) (fun _ h => h.1)
-        (fun _ _ _ h => h) le_rfl
+        (by omega)).mono (Pre' := fun c => c.pc = o ∧ Inv 0 c) (fun _ h => h.1) (fun _ _ _ h => h) le_rfl
       have h1 := CodeSpec.widen (lo := o) (hi := o + (lb + 2)) ⟨le_rfl, by omega⟩ h0
-        (fun c c' ⟨hc, h0'⟩ h => by
-          rw [h, hcnd0 c hc h0']; simp only [ite_true, goto_pc, InR]; omega)
-      refine (h1.mono (fun _ h => h) ?_ (by simp [loopTSum])).congr_f ?_
-      · rintro c c' ⟨hc, h0'⟩ rfl
-        rw [hcnd0 c hc h0']
-        exact ⟨by simp; omega, hInv 0 c _ h0'⟩
-      · rintro c ⟨hc, h0'⟩
-        simp [loopModelSum, hcnd0 c hc h0']
+        (fun c _ ⟨hc, h0'⟩ h => by rw [h, hcnd0 c hc h0']; simp only [ite_true, goto_pc, InR]; omega)
+      refine (h1.mono (fun _ h => h) ?_ (by simp [loopTSum])).congr_f
+        (fun c ⟨hc, h0'⟩ => by simp [loopModelSum, hcnd0 c hc h0'])
+      rintro c _ ⟨hc, h0'⟩ rfl; rw [hcnd0 c hc h0']; exact ⟨by simp; omega, hInv 0 c _ h0'⟩
   | succ K ih =>
-      have hBk : BlockSpec (spec := spec) w M p (o + 1) lb (Inv (K + 1))
-          (fun _ c' => Inv K c') (tB K) (fun c => pure (some (gB K c))) :=
-        (hB K).mono (fun _ h => h) (fun _ _ _ h => ⟨h.1, h.2.2⟩) le_rfl
-      have hBJ := jumpAfter hBk hj (by simp only [InR]; omega)
+      have hBJ := jumpAfter ((hB K).mono (fun _ h => h) (fun _ _ _ h => ⟨h.1, h.2.2⟩) le_rfl)
+        hj (by simp only [InR]; omega)
       have hC := CodeSpec.seq' (lo := o) (hi := o + (lb + 2)) ⟨by omega, by omega⟩ hBJ ih
         (fun _ _ _ h => by obtain ⟨h1, c'', h2, rfl⟩ := h; exact ⟨h1, hInv K c'' o h2⟩)
       have hA := (spec_branch (spec := spec) (w := w) (M := M) (o := o) cnd (o + lb + 2) hbr
-        (by omega)).mono (Pre' := fun c => c.pc = o ∧ Inv (K + 1) c) (fun _ h => h.1)
-        (fun _ _ _ h => h) le_rfl
-      refine ((CodeSpec.seq' ⟨le_rfl, by omega⟩ hA hC ?_).congr_f ?_).mono (fun _ h => h) ?_ ?_
-      · rintro c _ ⟨hc, hK⟩ rfl
-        rw [hcndS K c hc hK]
-        exact ⟨by simp, hInv _ c _ hK⟩
+        (by omega)).mono (Pre' := fun c => c.pc = o ∧ Inv (K + 1) c) (fun _ h => h.1) (fun _ _ _ h => h) le_rfl
+      refine ((CodeSpec.seq' ⟨le_rfl, by omega⟩ hA hC ?_).congr_f ?_).mono (fun _ h => h)
+        (fun _ _ _ ⟨_, _, _, _, h⟩ => h) (by simp only [loopTSum]; omega)
+      · rintro c _ ⟨hc, hK⟩ rfl; rw [hcndS K c hc hK]; exact ⟨by simp, hInv _ c _ hK⟩
       · rintro c ⟨hc, hK⟩
         simp only [hcndS K c hc hK, Bool.false_eq_true, ite_false, obind_pure_some, loopModelSum]
-      · rintro _ _ _ ⟨_, -, _, -, h⟩
-        exact h
-      · simp only [loopTSum]; omega
 
 end NoWriteAndLoop
 
@@ -324,13 +260,9 @@ end NoWriteAndLoop
 
 section FlatSerNoWriteRI
 
-private theorem navSteps_noWrite_rI : ∀ π : List Bool, (navSteps π).all (noWriteReg rI) = true
+private theorem navCode_noWrite_rI : ∀ π : List Bool, (navCode π).all (noWriteReg rI) = true
   | [] => rfl
-  | false :: π => navSteps_noWrite_rI π
-  | true :: π => navSteps_noWrite_rI π
-
-private theorem navCode_noWrite_rI (π : List Bool) : (navCode π).all (noWriteReg rI) = true :=
-  navSteps_noWrite_rI π
+  | false :: π | true :: π => navCode_noWrite_rI π
 
 private theorem wrConst_regQ_noWrite_rI (b : Bool) (o : Nat) :
     (wrConst regQ b o).all (noWriteReg rI) = true := by cases b <;> rfl
@@ -404,37 +336,26 @@ theorem desFOK_of_desFOKN_zero {S : Sig} {ι : Type} {spec : OracleSpec ι}
       (fun i => i = regFp ∨ i = regSt) t tD In) :
     DesFOK (spec := spec) w M enc p o (1 + len) hb regC regT regX
       (fun i => i = regFp ∨ i = regSt) t (fun n => 1 + tD n) In := by
-  intro bs v hin
-  obtain ⟨g, hg⟩ := hN [] bs v hin
+  intro bs v hin; obtain ⟨g, hg⟩ := hN [] bs v hin
   have h0 : Fits w 0 := Nat.two_pow_pos w
   have hA := block_mono (straight_spec (spec := spec) w M p [.const regQ 0] o hc0)
     (Pre' := DesFPre w hb regC regT (1 + tD bs.length) bs)
-    (Post' := fun c c' => c' = execs [.const regQ 0] c ∧
-      DesFPre w hb regC regT (1 + tD bs.length) bs c)
-    (fun _ _ _ => by simp [SafeAll, Safe, h0])
-    (fun _ _ _ hc _ h' => ⟨h', hc⟩) le_rfl
+    (Post' := fun c c' => c' = execs [.const regQ 0] c ∧ DesFPre w hb regC regT (1 + tD bs.length) bs c)
+    (fun _ _ _ => by simp [SafeAll, Safe, h0]) (fun _ _ _ hc _ h' => ⟨h', hc⟩) le_rfl
   refine ⟨_, block_mono (det_seq_block hA hg ?_) (fun _ _ h => h) ?_ le_rfl⟩
   · rintro c - - - ⟨-, hT, hW, hpk, h0b, hhb, hF⟩
-    refine ⟨?_, ?_, ?_, ?_, h0b, ?_, ?_⟩
-    · simp [exec, RAMData.set, regQ]
-    · simpa [exec, RAMData.set, regQ, regT] using hT
-    · simpa [exec, RAMData.set, regQ, regC] using hW
-    · simpa [exec, RAMData.set, regQ, regC, regHp] using hpk
-    · simpa [exec, RAMData.set, regQ, regHp] using hhb
-    · have hF' : Fits w (c.data.regs regHp + tD bs.length) := fits_mono (by omega) hF
-      simpa [exec, RAMData.set, regQ, regHp] using hF'
-  · rintro c c'' - - - ⟨-, rfl, hR, hle, hle', hbelow, hq, hK⟩
-    refine ⟨hR, by simpa [exec, RAMData.set, regQ, regHp] using hle, ?_, fun a ha => ?_,
-      by simpa [exec] using hq, fun i hi => ?_⟩
-    · have hle0 : (g (execs [.const regQ 0] c)).data.regs regHp ≤
-          c.data.regs regHp + tD bs.length := by
-        simpa [exec, RAMData.set, regQ, regHp] using hle'
-      dsimp only
-      omega
-    · rw [hbelow a (by simpa [exec, RAMData.set, regQ, regHp] using ha)]
-      rfl
-    · rw [hK i hi]
-      rcases hi with rfl | rfl <;> rfl
+    have hF' : Fits w (c.data.regs regHp + tD bs.length) := fits_mono (by omega) hF
+    exact ⟨by simp [exec, RAMData.set, regQ], by simpa [exec, RAMData.set, regQ, regT] using hT,
+      by simpa [exec, RAMData.set, regQ, regC] using hW,
+      by simpa [exec, RAMData.set, regQ, regC, regHp] using hpk, h0b,
+      by simpa [exec, RAMData.set, regQ, regHp] using hhb,
+      by simpa [exec, RAMData.set, regQ, regHp] using hF'⟩
+  · rintro c _ - - - ⟨-, rfl, hR, hle, hle', hbelow, hq, hK⟩
+    have hle0 : (g (execs [.const regQ 0] c)).data.regs regHp ≤ c.data.regs regHp + tD bs.length := by
+      simpa [exec, RAMData.set, regQ, regHp] using hle'
+    exact ⟨hR, by simpa [exec, RAMData.set, regQ, regHp] using hle, by dsimp only; omega,
+      fun a ha => (hbelow a (by simpa [exec, RAMData.set, regQ, regHp] using ha)).trans rfl,
+      by simpa [exec] using hq, fun i hi => by rw [hK i hi]; rcases hi with rfl | rfl <;> rfl⟩
 
 /-- Phase deserializer block (`desPrologue ++ [.const regQ 0] ++ sLayPtDesCode`). -/
 @[expose] def phaseDesCode {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [Zero Pt]
@@ -527,176 +448,144 @@ private theorem assocSum_det {S : Sig} {ι : Type} {spec : OracleSpec ι}
         c'.queries = c.queries ∧
         c'.data.regs regFp = c.data.regs regFp ∧ c'.data.regs regSt = c.data.regs regSt)
       26 := by
-  obtain ⟨hpre, hite⟩ := blockAt_app hc
-    (rfl : ([RAMInstr.const rONE 1, .const rZ 0, .load rT regX]).length = 3)
+  let pre3 : List (RAMInstr numRegs) := [.const rONE 1, .const rZ 0, .load rT regX]
+  let load3 : List (RAMInstr numRegs) := [.bin .add rD regX rONE, .load regX rD, .load rT regX]
+  have hpreLen : pre3.length = 3 := rfl
+  have hloadLen : load3.length = 3 := rfl
+  obtain ⟨hpre, hite⟩ := blockAt_app hc hpreLen
   obtain ⟨hbr, hj, hE, hT⟩ := iteC_parts hite
   have h1fit : Fits w 1 := fits_one hw
   have h0fit : Fits w 0 := fits_of_le_w (Nat.zero_le w)
-  have hP := (DetB.len_eq (det_straight (spec := spec) (w := w) (M := M) (p := p)
-      [RAMInstr.const rONE 1, .const rZ 0, .load rT regX] o hpre) (rfl : _ = 3)).mono'
-    (Pre' := fun c => Repr w enc hb (c.data.regs regHp) c.data.mem (.sum (.sum A B) C) v
-        (c.data.regs regX) ∧
-      0 < hb ∧ hb ≤ c.data.regs regHp ∧ Fits w (c.data.regs regHp + 4))
-    (Q' := fun c c' => c' = execs [.const rONE 1, .const rZ 0, .load rT regX] c) (t' := 3)
-    (fun _ _ => by simp [SafeAll, Safe, h1fit, h0fit])
-    (fun _ _ _ _ => rfl) le_rfl
-  have hNQ := noQ_of_block hc (qfree_lit rfl : QFree (assocSumCode o))
-  rw [assocSumCode_length] at hNQ
   let Pre0 : RAMCfg numRegs → Prop := fun c =>
     Repr w enc hb (c.data.regs regHp) c.data.mem (.sum (.sum A B) C) v (c.data.regs regX) ∧
     0 < hb ∧ hb ≤ c.data.regs regHp ∧ Fits w (c.data.regs regHp + 4)
-  have mkOuterInl : ∀ {Q2 : RAMCfg numRegs → RAMCfg numRegs → Prop} {g2 t2}
-      (hv0 : ∀ c : RAMCfg numRegs, Repr w enc hb (c.data.regs regHp) c.data.mem (.sum (.sum A B) C) v (c.data.regs regX) →
-        c.data.mem (c.data.regs regX) = 0),
-      DetB (spec := spec) w M p
-        (o + [RAMInstr.const rONE 1, .const rZ 0, .load rT regX].length + assocSumInrArm.length + 2)
-        (assocSumInlArm (o + [RAMInstr.const rONE 1, .const rZ 0, .load rT regX].length + assocSumInrArm.length + 2)).length
-        (fun d => d.data.regs rONE = 1 ∧ d.data.regs rZ = 0 ∧
-          Repr w enc hb (d.data.regs regHp) d.data.mem (.sum (.sum A B) C) v (d.data.regs regX) ∧
-          Fits w (d.data.regs regHp + 4)) g2 Q2 t2 →
-      t2 + 6 ≤ 26 →
-      DetB (spec := spec) w M p o 26 Pre0
-        (fun c => g2 (goto (execs [.const rONE 1, .const rZ 0, .load rT regX] c)
-          (o + [RAMInstr.const rONE 1, .const rZ 0, .load rT regX].length + assocSumInrArm.length + 2)))
-        (fun c c' => Q2 (goto (execs [.const rONE 1, .const rZ 0, .load rT regX] c)
-          (o + [RAMInstr.const rONE 1, .const rZ 0, .load rT regX].length + assocSumInrArm.length + 2)) c') 26 := by
-    intro Q2 g2 t2 hv0 hInl' ht2
-    have hOuter := det_ite_true (.eq rT rZ)
-      (Pre := fun d => d.data.regs rT = 0 ∧ d.data.regs rONE = 1 ∧ d.data.regs rZ = 0 ∧
-        Repr w enc hb (d.data.regs regHp) d.data.mem (.sum (.sum A B) C) v (d.data.regs regX) ∧
-        Fits w (d.data.regs regHp + 4)) hbr hj hInl'
-      (fun d _ ⟨hT0, _, hZ0, _⟩ => by simp [condHolds, hT0, hZ0])
-      (fun _ _ ⟨_, h1, hZ, hR, hF⟩ => ⟨h1, hZ, hR, hF⟩)
-    have hFull := DetB.len_eq (len' := 26) (det_seq hP hOuter (fun c _ ⟨hR, _, _, hF⟩ rfl => by
-        have htag0 := hv0 c hR; simp only [regX] at htag0
-        exact ⟨by simp [exec, RAMData.set, regX, rONE, rZ, rT, htag0],
-          by simp [exec, RAMData.set, rONE, rZ, rT], by simp [exec, RAMData.set, rONE, rZ, rT],
-          by simpa [exec, RAMData.set, regHp, regX, rONE, rZ, rT] using hR,
-          by simpa [exec, RAMData.set, regHp, rONE, rZ, rT] using hF⟩))
-      (by simp [assocSumInlArm, assocSumInrArm, assocSumInlInrArm, iteC])
-    exact hFull.mono' (fun _ h => h) (fun _ _ _ ⟨rfl, hq⟩ => hq) (by omega)
-  rcases v with (va | vb) | vc
+  have hP := (DetB.len_eq (det_straight (spec := spec) (w := w) (M := M) (p := p) pre3 o hpre)
+    (rfl : pre3.length = 3)).mono' (Pre' := Pre0) (Q' := fun c c' => c' = execs pre3 c) (t' := 3)
+    (fun _ _ => by simp [pre3, SafeAll, Safe, h1fit, h0fit]) (fun _ _ _ _ => rfl) le_rfl
+  have hNQ := noQ_of_block hc (qfree_lit rfl : QFree (assocSumCode o))
+  rw [assocSumCode_length] at hNQ
+  rcases v with vab | vc
   · have hELen : assocSumInrArm.length = 5 := rfl; rw [hELen] at hT
-    obtain ⟨hIpre, hIite⟩ := blockAt_app hT (rfl : ([RAMInstr.bin .add rD regX rONE, .load regX rD, .load rT regX]).length = 3)
-    obtain ⟨hIbr, hIj, _, hIT⟩ := iteC_parts hIite
-    have hIT0 := (DetB.len_eq (det_straight (spec := spec) (w := w) (M := M) (p := p) [] _ hIT)
-      (rfl : ([] : List (RAMInstr numRegs)).length = 0)).mono' (Pre' := fun _ => True)
-      (Q' := fun c c' => c'.data = c.data) (t' := 0) (fun _ _ => trivial) (fun _ _ _ _ => rfl) le_rfl
-    have hI2 := det_ite_true (.eq rT rZ) (Pre := fun d => d.data.regs rT = 0 ∧ d.data.regs rZ = 0)
-      hIbr hIj hIT0 (fun d _ ⟨hT0, hZ0⟩ => by simp [condHolds, hT0, hZ0]) (fun _ _ _ => trivial)
-    have hI1 := (DetB.len_eq (det_straight (spec := spec) (w := w) (M := M) (p := p)
-      [RAMInstr.bin .add rD regX rONE, .load regX rD, .load rT regX] _ hIpre) (rfl : _ = 3)).mono'
+    obtain ⟨hIpre, hIite⟩ := blockAt_app hT hloadLen
+    obtain ⟨hIbr, hIj, hIE, hIT⟩ := iteC_parts hIite
+    have hI1 := (DetB.len_eq (det_straight (spec := spec) (w := w) (M := M) (p := p) load3 _ hIpre)
+      (rfl : load3.length = 3)).mono'
       (Pre' := fun d => d.data.regs rONE = 1 ∧ d.data.regs rZ = 0 ∧
-        Repr w enc hb (d.data.regs regHp) d.data.mem (.sum (.sum A B) C) (.inl (.inl va)) (d.data.regs regX) ∧
+        Repr w enc hb (d.data.regs regHp) d.data.mem (.sum (.sum A B) C) (.inl vab) (d.data.regs regX) ∧
         Fits w (d.data.regs regHp + 4))
-      (Q' := fun d d' => d' = execs [.bin .add rD regX rONE, .load regX rD, .load rT regX] d) (t' := 3)
+      (Q' := fun d d' => d' = execs load3 d) (t' := 3)
       (fun d ⟨h1, _, hR, hF⟩ => by
         have hxH := hR.2.2.1; have hf1 : Fits w (d.data.regs regX + 1) := fits_mono (by omega) hF
-        simp only [regX] at hf1; simp [SafeAll, Safe, RAMBinOp.eval, regX, rONE, h1, hf1])
+        simp only [regX] at hf1; simp [load3, SafeAll, Safe, RAMBinOp.eval, regX, rONE, h1, hf1])
       (fun _ _ _ _ => rfl) le_rfl
-    have hInl := det_seq hI1 hI2 (fun d _ ⟨h1, hZ, hR, _⟩ rfl => by
-      have htag : d.data.mem (d.data.mem (d.data.regs regX + 1)) = 0 := hR.2.2.2.2.2.2.2.1
-      simp only [regX] at htag
-      exact ⟨by simp [exec, RAMData.set, RAMBinOp.eval, regX, rD, rONE, rT, h1, htag],
-        by simp [exec, RAMData.set, regX, rD, rZ, rT, hZ]⟩)
-    have hFull := mkOuterInl (fun _ hR => hR.2.2.2.1)
-      (DetB.len_eq hInl (by simp [assocSumInlArm, iteC]; omega)) (by omega)
-    refine ⟨_, det_of ⟨(hFull.mono' (Q' := fun _ _ => True) (fun _ h => h) (fun _ _ _ _ => trivial) le_rfl).run,
-      fun c ⟨hpc, hpre0⟩ c' hc' => ?_⟩⟩
-    have hq := DetB.queries hFull hNQ hpc hpre0
-    obtain ⟨⟨hpc', rfl, _, hdata⟩, ht⟩ := hFull.post c ⟨hpc, hpre0⟩ c' hc'
-    have hsub := hpre0.1.2.2.2.2
-    refine ⟨⟨hpc', ?_, by rw [hdata]; simp [exec, regHp, rONE, rZ, rT, rD, regX],
-      by rw [hdata]; simp [exec, regHp, rONE, rZ, rT, rD, regX],
-      fun _ _ => by rw [hdata]; rfl, hq, by rw [hdata]; rfl, by rw [hdata]; rfl⟩, ht⟩
-    rw [hdata]; dsimp only [goto_data]
-    have hdX : ∀ pc1, (execs [.bin .add rD regX rONE, .load regX rD, .load rT regX]
-        (goto (execs [.const rONE 1, .const rZ 0, .load rT regX] c) pc1)).data.regs regX =
-        c.data.mem (c.data.regs regX + 1) := fun _ => by simp [exec, RAMBinOp.eval, regX, rD, rONE, rZ, rT]
-    rw [hdX]; exact ⟨hsub.1, hsub.2.1, hsub.2.2.1, hsub.2.2.2.1, hsub.2.2.2.2⟩
-  · have hELen : assocSumInrArm.length = 5 := rfl; rw [hELen] at hT
-    obtain ⟨hIpre, hIite⟩ := blockAt_app hT (rfl : ([RAMInstr.bin .add rD regX rONE, .load regX rD, .load rT regX]).length = 3)
-    obtain ⟨hIbr, hIj, hIE, _⟩ := iteC_parts hIite
-    have hIE0 := (DetB.len_eq (det_straight (spec := spec) (w := w) (M := M) (p := p)
-      assocSumInlInrArm _ hIE) (rfl : _ = 11)).mono'
-      (Pre' := fun d => d.data.regs rONE = 1 ∧ d.data.regs rZ = 0 ∧
-        0 < d.data.regs regX ∧ d.data.regs regX + 2 ≤ d.data.regs regHp ∧ Fits w (d.data.regs regHp + 4))
-      (Q' := fun d d' => d' = execs assocSumInlInrArm d) (t' := 11)
-      (fun d ⟨h1, _, _, hxH, hF⟩ => by
-        have hfX1 : Fits w (d.data.regs regX + 1) := fits_mono (by omega) hF
-        have hfH1 : Fits w (d.data.regs regHp + 1) := fits_mono (by omega) hF
-        have hfH2 : Fits w (d.data.regs regHp + 1 + 1) := fits_mono (by omega) hF
-        have hfH3 : Fits w (d.data.regs regHp + 1 + 1 + 1) := fits_mono (by omega) hF
-        have hfH4 : Fits w (d.data.regs regHp + 1 + 1 + 1 + 1) := fits_mono (by omega) hF
-        simp only [regHp, regX] at hfX1 hfH1 hfH2 hfH3 hfH4
-        simp [assocSumInlInrArm, SafeAll, Safe, exec, RAMBinOp.eval, regHp, regX, rD, rN, rT, rZ,
-          rONE, h1, hfX1, hfH1, hfH2, hfH3, hfH4]) (fun _ _ _ _ => rfl) le_rfl
-    have hI2 := det_ite_false (.eq rT rZ)
-      (Pre := fun d => d.data.regs rT = 1 ∧ d.data.regs rONE = 1 ∧ d.data.regs rZ = 0 ∧
-        0 < d.data.regs regX ∧ d.data.regs regX + 2 ≤ d.data.regs regHp ∧ Fits w (d.data.regs regHp + 4))
-      hIbr hIj hIE0 (fun d _ ⟨hT1, _, hZ0, _⟩ => by simp [condHolds, hT1, hZ0])
-      (fun _ _ ⟨_, h1, hZ, hpos, hxH, hF⟩ => ⟨h1, hZ, hpos, hxH, hF⟩)
-    have hI1 := (DetB.len_eq (det_straight (spec := spec) (w := w) (M := M) (p := p)
-      [RAMInstr.bin .add rD regX rONE, .load regX rD, .load rT regX] _ hIpre) (rfl : _ = 3)).mono'
-      (Pre' := fun d => d.data.regs rONE = 1 ∧ d.data.regs rZ = 0 ∧
-        Repr w enc hb (d.data.regs regHp) d.data.mem (.sum (.sum A B) C) (.inl (.inr vb)) (d.data.regs regX) ∧
-        Fits w (d.data.regs regHp + 4))
-      (Q' := fun d d' => d' = execs [.bin .add rD regX rONE, .load regX rD, .load rT regX] d) (t' := 3)
-      (fun d ⟨h1, _, hR, hF⟩ => by
-        have hxH := hR.2.2.1; have hf1 : Fits w (d.data.regs regX + 1) := fits_mono (by omega) hF
-        simp only [regX] at hf1; simp [SafeAll, Safe, RAMBinOp.eval, regX, rONE, h1, hf1])
-      (fun _ _ _ _ => rfl) le_rfl
-    have hInl := det_seq hI1 hI2 (fun d _ ⟨h1, hZ, hR, hF⟩ rfl => by
-      have hsub := hR.2.2.2.2
-      have htag1 : d.data.mem (d.data.mem (d.data.regs regX + 1)) = 1 := hsub.2.2.2.1
-      have hpos1 : 0 < d.data.mem (d.data.regs regX + 1) := hsub.1
-      simp only [regX] at htag1 hpos1
-      exact ⟨by simp [exec, RAMData.set, RAMBinOp.eval, regX, rD, rONE, rT, h1, htag1],
-        by simp [exec, RAMData.set, regX, rD, rONE, rT, h1],
-        by simp [exec, RAMData.set, regX, rD, rZ, rT, hZ],
-        by simp [exec, RAMData.set, RAMBinOp.eval, regX, rD, rONE, rT, h1, hpos1],
-        by simpa [exec, RAMData.set, RAMBinOp.eval, regHp, regX, rD, rONE, rT, h1] using hsub.2.2.1,
-        by simpa [exec, RAMData.set, regHp, regX, rD, rT] using hF⟩)
-    have hFull := mkOuterInl (fun _ hR => hR.2.2.2.1)
-      (DetB.len_eq hInl (by simp [assocSumInlArm, iteC]; omega)) (by omega)
-    refine ⟨_, det_of ⟨(hFull.mono' (Q' := fun _ _ => True) (fun _ h => h) (fun _ _ _ _ => trivial) le_rfl).run,
-      fun c ⟨hpc, hpre0⟩ c' hc' => ?_⟩⟩
-    have hq := DetB.queries hFull hNQ hpc hpre0
-    obtain ⟨⟨hpc', rfl, _⟩, ht⟩ := hFull.post c ⟨hpc, hpre0⟩ c' hc'
-    obtain ⟨hR0, h0b, hhb, _⟩ := hpre0
-    set hp := c.data.regs regHp; set y := c.data.mem (c.data.regs regX + 1)
-    have hy : 0 < y ∧ hb ≤ y ∧ y + 2 ≤ hp ∧ c.data.mem y = 1 ∧
-        Repr w enc hb hp c.data.mem B vb (c.data.mem (y + 1)) := hR0.2.2.2.2
-    set m1 := Function.update c.data.mem hp 0
-    set m2 := Function.update m1 (hp + 1) (c.data.mem (y + 1))
-    set m3 := Function.update m2 (hp + 2) 1
-    set m4 := Function.update m3 (hp + 3) hp
-    have hdat : ∀ pc1 pc2 pc3, (goto (execs assocSumInlInrArm
-        (goto (execs [.bin .add rD regX rONE, .load regX rD, .load rT regX]
-          (goto (execs [.const rONE 1, .const rZ 0, .load rT regX] c) pc1)) pc2)) pc3).data.mem = m4 :=
-      fun _ _ _ => by simp [assocSumInlInrArm, exec, RAMBinOp.eval, regHp, regX, rD, rN, rT, rZ, rONE, hp, y, m1, m2, m3, m4, Nat.add_assoc]
-    have hHp4 : ∀ pc1 pc2 pc3, (goto (execs assocSumInlInrArm
-        (goto (execs [.bin .add rD regX rONE, .load regX rD, .load rT regX]
-          (goto (execs [.const rONE 1, .const rZ 0, .load rT regX] c) pc1)) pc2)) pc3).data.regs regHp = hp + 4 :=
-      fun _ _ _ => by simp [assocSumInlInrArm, exec, RAMBinOp.eval, regHp, regX, rD, rN, rT, rZ, rONE, hp, Nat.add_assoc]
-    have hX2 : ∀ pc1 pc2 pc3, (goto (execs assocSumInlInrArm
-        (goto (execs [.bin .add rD regX rONE, .load regX rD, .load rT regX]
-          (goto (execs [.const rONE 1, .const rZ 0, .load rT regX] c) pc1)) pc2)) pc3).data.regs regX = hp + 2 :=
-      fun _ _ _ => by simp [assocSumInlInrArm, exec, RAMBinOp.eval, regHp, regX, rD, rN, rT, rZ, rONE, hp, Nat.add_assoc]
-    have hbelow : ∀ a, a < hp → m4 a = c.data.mem a := fun a ha => by
-      simp only [m4, m3, m2, m1]
-      rw [Function.update_of_ne (by omega), Function.update_of_ne (by omega),
-        Function.update_of_ne (by omega), Function.update_of_ne (by omega)]
-    have hRB : Repr w enc hb (hp + 4) m4 B vb (c.data.mem (y + 1)) :=
-      Repr_mono w enc m4 (by omega) B vb _ (Repr_stable w enc (fun a _ ha => hbelow a ha) B vb _ hy.2.2.2.2)
-    refine ⟨⟨hpc', ?_, by rw [hHp4]; omega, by rw [hHp4], fun a ha => by rw [hdat]; exact hbelow a ha, hq, rfl, rfl⟩, ht⟩
-    rw [hdat, hHp4, hX2]
-    refine ⟨by omega, by omega, by omega, by simp only [m4, m3]; rw [Function.update_of_ne (by omega), Function.update_self], ?_⟩
-    rw [show m4 (hp + 2 + 1) = hp by simp [m4]]
-    refine ⟨by omega, hhb, by omega,
-      by simp only [m4, m3, m2, m1]; rw [Function.update_of_ne (by omega), Function.update_of_ne (by omega), Function.update_of_ne (by omega), Function.update_self], ?_⟩
-    rw [show m4 (hp + 1) = c.data.mem (y + 1) by simp only [m4, m3, m2]; rw [Function.update_of_ne (by omega), Function.update_of_ne (by omega), Function.update_self]]
-    exact hRB
+    have mkOuter : ∀ {Q2 : RAMCfg numRegs → RAMCfg numRegs → Prop} {g2 t2},
+        DetB (spec := spec) w M p (o + 3 + 5 + 2) (assocSumInlArm (o + 3 + 5 + 2)).length
+          (fun d => d.data.regs rONE = 1 ∧ d.data.regs rZ = 0 ∧
+            Repr w enc hb (d.data.regs regHp) d.data.mem (.sum (.sum A B) C) (.inl vab) (d.data.regs regX) ∧
+            Fits w (d.data.regs regHp + 4)) g2 Q2 t2 → t2 + 6 ≤ 26 →
+        DetB (spec := spec) w M p o 26 Pre0
+          (fun c => g2 (goto (execs pre3 c) (o + 3 + 5 + 2)))
+          (fun c c' => Q2 (goto (execs pre3 c) (o + 3 + 5 + 2)) c') 26 := by
+      intro Q2 g2 t2 hInl' ht2
+      have hOuter := det_ite_true (.eq rT rZ)
+        (Pre := fun d => d.data.regs rT = 0 ∧ d.data.regs rONE = 1 ∧ d.data.regs rZ = 0 ∧
+          Repr w enc hb (d.data.regs regHp) d.data.mem (.sum (.sum A B) C) (.inl vab) (d.data.regs regX) ∧
+          Fits w (d.data.regs regHp + 4)) hbr hj hInl'
+        (fun d _ ⟨hT0, _, hZ0, _⟩ => by simp [condHolds, hT0, hZ0])
+        (fun _ _ ⟨_, h1, hZ, hR, hF⟩ => ⟨h1, hZ, hR, hF⟩)
+      exact (DetB.len_eq (len' := 26) (det_seq hP hOuter (fun c _ ⟨hR, _, _, hF⟩ rfl => by
+          have htag0 : c.data.mem (c.data.regs regX) = 0 := hR.2.2.2.1; simp only [regX] at htag0
+          exact ⟨by simp [pre3, exec, RAMData.set, regX, rONE, rZ, rT, htag0],
+            by simp [pre3, exec, RAMData.set, rONE, rZ, rT], by simp [pre3, exec, RAMData.set, rONE, rZ, rT],
+            by simpa [pre3, exec, RAMData.set, regHp, regX, rONE, rZ, rT] using hR,
+            by simpa [pre3, exec, RAMData.set, regHp, rONE, rZ, rT] using hF⟩))
+        (by simp [assocSumInlArm, assocSumInrArm, assocSumInlInrArm, iteC]; omega)).mono'
+        (fun _ h => h) (fun _ _ _ ⟨rfl, hq⟩ => hq) (by omega)
+    rcases vab with va | vb
+    · have hIT0 := (DetB.len_eq (det_straight (spec := spec) (w := w) (M := M) (p := p) [] _ hIT)
+        (rfl : ([] : List (RAMInstr numRegs)).length = 0)).mono' (Pre' := fun _ => True)
+        (Q' := fun c c' => c'.data = c.data) (t' := 0) (fun _ _ => trivial) (fun _ _ _ _ => rfl) le_rfl
+      have hI2 := det_ite_true (.eq rT rZ) (Pre := fun d => d.data.regs rT = 0 ∧ d.data.regs rZ = 0)
+        hIbr hIj hIT0 (fun d _ ⟨hT0, hZ0⟩ => by simp [condHolds, hT0, hZ0]) (fun _ _ _ => trivial)
+      have hInl := det_seq hI1 hI2 (fun d _ ⟨h1, hZ, hR, _⟩ rfl => by
+        have htag : d.data.mem (d.data.mem (d.data.regs regX + 1)) = 0 := hR.2.2.2.2.2.2.2.1
+        simp only [regX] at htag
+        exact ⟨by simp [load3, exec, RAMData.set, RAMBinOp.eval, regX, rD, rONE, rT, h1, htag],
+          by simp [load3, exec, RAMData.set, regX, rD, rZ, rT, hZ]⟩)
+      have hFull := mkOuter (DetB.len_eq hInl (by simp [assocSumInlArm, assocSumInlInrArm, iteC]; omega)) (by omega)
+      refine ⟨_, det_of ⟨(hFull.mono' (Q' := fun _ _ => True) (fun _ h => h) (fun _ _ _ _ => trivial) le_rfl).run,
+        fun c ⟨hpc, hpre0⟩ c' hc' => ?_⟩⟩
+      have hq := DetB.queries hFull hNQ hpc hpre0
+      obtain ⟨⟨hpc', rfl, _, hdata⟩, ht⟩ := hFull.post c ⟨hpc, hpre0⟩ c' hc'
+      have hsub := hpre0.1.2.2.2.2
+      refine ⟨⟨hpc', ?_, by rw [hdata]; simp [pre3, load3, exec, regHp, rONE, rZ, rT, rD, regX],
+        by rw [hdata]; simp [pre3, load3, exec, regHp, rONE, rZ, rT, rD, regX],
+        fun _ _ => by rw [hdata]; rfl, hq, by rw [hdata]; rfl, by rw [hdata]; rfl⟩, ht⟩
+      rw [hdata]; dsimp only [goto_data]
+      have hdX : ∀ pc1, (execs load3 (goto (execs pre3 c) pc1)).data.regs regX =
+          c.data.mem (c.data.regs regX + 1) := fun _ => by simp [pre3, load3, exec, RAMBinOp.eval, regX, rD, rONE, rZ, rT]
+      rw [hdX]; exact ⟨hsub.1, hsub.2.1, hsub.2.2.1, hsub.2.2.2.1, hsub.2.2.2.2⟩
+    · have hIE0 := (DetB.len_eq (det_straight (spec := spec) (w := w) (M := M) (p := p)
+        assocSumInlInrArm _ hIE) (rfl : _ = 11)).mono'
+        (Pre' := fun d => d.data.regs rONE = 1 ∧ d.data.regs rZ = 0 ∧
+          0 < d.data.regs regX ∧ d.data.regs regX + 2 ≤ d.data.regs regHp ∧ Fits w (d.data.regs regHp + 4))
+        (Q' := fun d d' => d' = execs assocSumInlInrArm d) (t' := 11)
+        (fun d ⟨h1, _, _, hxH, hF⟩ => by
+          have hfX1 : Fits w (d.data.regs regX + 1) := fits_mono (by omega) hF
+          have hfH1 : Fits w (d.data.regs regHp + 1) := fits_mono (by omega) hF
+          have hfH2 : Fits w (d.data.regs regHp + 1 + 1) := fits_mono (by omega) hF
+          have hfH3 : Fits w (d.data.regs regHp + 1 + 1 + 1) := fits_mono (by omega) hF
+          have hfH4 : Fits w (d.data.regs regHp + 1 + 1 + 1 + 1) := fits_mono (by omega) hF
+          simp only [regHp, regX] at hfX1 hfH1 hfH2 hfH3 hfH4
+          simp [assocSumInlInrArm, SafeAll, Safe, exec, RAMBinOp.eval, regHp, regX, rD, rN, rT, rZ,
+            rONE, h1, hfX1, hfH1, hfH2, hfH3, hfH4]) (fun _ _ _ _ => rfl) le_rfl
+      have hI2 := det_ite_false (.eq rT rZ)
+        (Pre := fun d => d.data.regs rT = 1 ∧ d.data.regs rONE = 1 ∧ d.data.regs rZ = 0 ∧
+          0 < d.data.regs regX ∧ d.data.regs regX + 2 ≤ d.data.regs regHp ∧ Fits w (d.data.regs regHp + 4))
+        hIbr hIj hIE0 (fun d _ ⟨hT1, _, hZ0, _⟩ => by simp [condHolds, hT1, hZ0])
+        (fun _ _ ⟨_, h1, hZ, hpos, hxH, hF⟩ => ⟨h1, hZ, hpos, hxH, hF⟩)
+      have hInl := det_seq hI1 hI2 (fun d _ ⟨h1, hZ, hR, hF⟩ rfl => by
+        have hsub := hR.2.2.2.2
+        have htag1 : d.data.mem (d.data.mem (d.data.regs regX + 1)) = 1 := hsub.2.2.2.1
+        have hpos1 : 0 < d.data.mem (d.data.regs regX + 1) := hsub.1
+        simp only [regX] at htag1 hpos1
+        exact ⟨by simp [load3, exec, RAMData.set, RAMBinOp.eval, regX, rD, rONE, rT, h1, htag1],
+          by simp [load3, exec, RAMData.set, regX, rD, rONE, rT, h1],
+          by simp [load3, exec, RAMData.set, regX, rD, rZ, rT, hZ],
+          by simp [load3, exec, RAMData.set, RAMBinOp.eval, regX, rD, rONE, rT, h1, hpos1],
+          by simpa [load3, exec, RAMData.set, RAMBinOp.eval, regHp, regX, rD, rONE, rT, h1] using hsub.2.2.1,
+          by simpa [load3, exec, RAMData.set, regHp, regX, rD, rT] using hF⟩)
+      have hFull := mkOuter (DetB.len_eq hInl (by simp [assocSumInlArm, assocSumInlInrArm, iteC]; omega)) (by omega)
+      refine ⟨_, det_of ⟨(hFull.mono' (Q' := fun _ _ => True) (fun _ h => h) (fun _ _ _ _ => trivial) le_rfl).run,
+        fun c ⟨hpc, hpre0⟩ c' hc' => ?_⟩⟩
+      have hq := DetB.queries hFull hNQ hpc hpre0
+      obtain ⟨⟨hpc', rfl, _⟩, ht⟩ := hFull.post c ⟨hpc, hpre0⟩ c' hc'
+      obtain ⟨hR0, h0b, hhb, _⟩ := hpre0
+      set hp := c.data.regs regHp; set y := c.data.mem (c.data.regs regX + 1)
+      have hy : 0 < y ∧ hb ≤ y ∧ y + 2 ≤ hp ∧ c.data.mem y = 1 ∧
+          Repr w enc hb hp c.data.mem B vb (c.data.mem (y + 1)) := hR0.2.2.2.2
+      set m1 := Function.update c.data.mem hp 0
+      set m2 := Function.update m1 (hp + 1) (c.data.mem (y + 1))
+      set m3 := Function.update m2 (hp + 2) 1; set m4 := Function.update m3 (hp + 3) hp
+      have hdat : ∀ pc1 pc2 pc3, (goto (execs assocSumInlInrArm (goto (execs load3 (goto (execs pre3 c) pc1)) pc2)) pc3).data.mem = m4 :=
+        fun _ _ _ => by simp [pre3, load3, assocSumInlInrArm, exec, RAMBinOp.eval, regHp, regX, rD, rN, rT, rZ, rONE, hp, y, m1, m2, m3, m4, Nat.add_assoc]
+      have hHp4 : ∀ pc1 pc2 pc3, (goto (execs assocSumInlInrArm (goto (execs load3 (goto (execs pre3 c) pc1)) pc2)) pc3).data.regs regHp = hp + 4 :=
+        fun _ _ _ => by simp [pre3, load3, assocSumInlInrArm, exec, RAMBinOp.eval, regHp, regX, rD, rN, rT, rZ, rONE, hp, Nat.add_assoc]
+      have hX2 : ∀ pc1 pc2 pc3, (goto (execs assocSumInlInrArm (goto (execs load3 (goto (execs pre3 c) pc1)) pc2)) pc3).data.regs regX = hp + 2 :=
+        fun _ _ _ => by simp [pre3, load3, assocSumInlInrArm, exec, RAMBinOp.eval, regHp, regX, rD, rN, rT, rZ, rONE, hp, Nat.add_assoc]
+      have hbelow : ∀ a, a < hp → m4 a = c.data.mem a := fun a ha => by
+        simp only [m4, m3, m2, m1]; repeat rw [Function.update_of_ne (by omega)]
+      have hRB := Repr_mono w enc m4 (hp' := hp + 4) (by omega) B vb _ (Repr_stable w enc (fun a _ ha => hbelow a ha) B vb _ hy.2.2.2.2)
+      refine ⟨⟨hpc', ?_, by rw [hHp4]; omega, by rw [hHp4], fun a ha => by rw [hdat]; exact hbelow a ha, hq, rfl, rfl⟩, ht⟩
+      rw [hdat, hHp4, hX2]
+      refine ⟨by omega, by omega, by omega, by simp [m4, m3], ?_⟩
+      rw [show m4 (hp + 2 + 1) = hp by simp [m4]]
+      refine ⟨by omega, hhb, by omega, by
+          simp only [m4, m3, m2, m1]
+          rw [Function.update_of_ne (by omega), Function.update_of_ne (by omega),
+            Function.update_of_ne (by omega), Function.update_self], ?_⟩
+      rw [show m4 (hp + 1) = c.data.mem (y + 1) by simp only [m4, m3, m2]; rw [Function.update_of_ne (by omega), Function.update_of_ne (by omega), Function.update_self]]
+      exact hRB
   · have hE0 := (DetB.len_eq (det_straight (spec := spec) (w := w) (M := M) (p := p)
       assocSumInrArm _ hE) (rfl : _ = 5)).mono'
       (Pre' := fun d => d.data.regs rONE = 1 ∧ Fits w (d.data.regs regHp + 4))
@@ -712,10 +601,10 @@ private theorem assocSum_det {S : Sig} {ι : Type} {spec : OracleSpec ι}
       hbr hj hE0 (fun d _ ⟨hT1, _, hZ0, _⟩ => by simp [condHolds, hT1, hZ0]) (fun _ _ ⟨_, h1, _, hF⟩ => ⟨h1, hF⟩)
     have hFull := DetB.len_eq (len' := 26) (det_seq hP hOuter (fun c _ ⟨hR, _, _, hF⟩ rfl => by
         have htag1 : c.data.mem (c.data.regs regX) = 1 := hR.2.2.2.1; simp only [regX] at htag1
-        exact ⟨by simp [exec, RAMData.set, regX, rONE, rZ, rT, htag1],
-          by simp [exec, RAMData.set, rONE, rZ, rT], by simp [exec, RAMData.set, rONE, rZ, rT],
-          by simpa [exec, RAMData.set, regHp, rONE, rZ, rT] using hF⟩))
-      (by simp [assocSumInlArm, assocSumInrArm, assocSumInlInrArm, iteC])
+        exact ⟨by simp [pre3, exec, RAMData.set, regX, rONE, rZ, rT, htag1],
+          by simp [pre3, exec, RAMData.set, rONE, rZ, rT], by simp [pre3, exec, RAMData.set, rONE, rZ, rT],
+          by simpa [pre3, exec, RAMData.set, regHp, rONE, rZ, rT] using hF⟩))
+      (by simp [assocSumInlArm, assocSumInrArm, assocSumInlInrArm, iteC]; omega)
     refine ⟨_, det_of ⟨(hFull.mono' (Q' := fun _ _ => True) (t' := 26) (fun _ h => h) (fun _ _ _ _ => trivial) (by omega)).run,
       fun c ⟨hpc, hpre0⟩ c' hc' => ?_⟩⟩
     have hq := DetB.queries hFull hNQ hpc hpre0
@@ -723,28 +612,23 @@ private theorem assocSum_det {S : Sig} {ι : Type} {spec : OracleSpec ι}
     obtain ⟨hR0, h0b, hhb, _⟩ := hpre0
     set hp := c.data.regs regHp; set x := c.data.regs regX
     set m1 := Function.update c.data.mem hp 1; set m2 := Function.update m1 (hp + 1) x
-    have hdat : ∀ pc1 pc2, (goto (execs assocSumInrArm
-        (goto (execs [.const rONE 1, .const rZ 0, .load rT regX] c) pc1)) pc2).data.mem = m2 := fun _ _ => by
-      simp [assocSumInrArm, exec, RAMBinOp.eval, regHp, regX, rD, rONE, rZ, rT, hp, x, m1, m2]
-    have hHp2 : ∀ pc1 pc2, (goto (execs assocSumInrArm
-        (goto (execs [.const rONE 1, .const rZ 0, .load rT regX] c) pc1)) pc2).data.regs regHp = hp + 2 := fun _ _ => by
-      simp [assocSumInrArm, exec, RAMBinOp.eval, regHp, regX, rD, rONE, rZ, rT, hp, Nat.add_assoc]
-    have hX0 : ∀ pc1 pc2, (goto (execs assocSumInrArm
-        (goto (execs [.const rONE 1, .const rZ 0, .load rT regX] c) pc1)) pc2).data.regs regX = hp := fun _ _ => by
-      simp [assocSumInrArm, exec, RAMBinOp.eval, regHp, regX, rD, rONE, rZ, rT, hp]
+    have hdat : ∀ pc1 pc2, (goto (execs assocSumInrArm (goto (execs pre3 c) pc1)) pc2).data.mem = m2 := fun _ _ => by
+      simp [pre3, assocSumInrArm, exec, RAMBinOp.eval, regHp, regX, rD, rONE, rZ, rT, hp, x, m1, m2]
+    have hHp2 : ∀ pc1 pc2, (goto (execs assocSumInrArm (goto (execs pre3 c) pc1)) pc2).data.regs regHp = hp + 2 := fun _ _ => by
+      simp [pre3, assocSumInrArm, exec, RAMBinOp.eval, regHp, regX, rD, rONE, rZ, rT, hp, Nat.add_assoc]
+    have hX0 : ∀ pc1 pc2, (goto (execs assocSumInrArm (goto (execs pre3 c) pc1)) pc2).data.regs regX = hp := fun _ _ => by
+      simp [pre3, assocSumInrArm, exec, RAMBinOp.eval, regHp, regX, rD, rONE, rZ, rT, hp]
     have hbelow : ∀ a, a < hp → m2 a = c.data.mem a := fun a ha => by
       simp only [m2, m1]; rw [Function.update_of_ne (by omega), Function.update_of_ne (by omega)]
-    have hRC : Repr w enc hb (hp + 2) m2 (.sum B C) (.inr vc) x :=
-      Repr_mono w enc m2 (by omega) (.sum B C) (.inr vc) x
-        (Repr_stable w enc (fun a _ ha => hbelow a ha) (.sum B C) (.inr vc) x
-          ⟨hR0.1, hR0.2.1, hR0.2.2.1, hR0.2.2.2.1, hR0.2.2.2.2⟩)
+    have hRC := Repr_mono w enc m2 (hp' := hp + 2) (by omega) (.sum B C) (.inr vc) x
+      (Repr_stable w enc (fun a _ ha => hbelow a ha) (.sum B C) (.inr vc) x
+        ⟨hR0.1, hR0.2.1, hR0.2.2.1, hR0.2.2.2.1, hR0.2.2.2.2⟩)
     refine ⟨⟨hpc', ?_, by rw [hHp2]; omega, by rw [hHp2]; omega, fun a ha => by rw [hdat]; exact hbelow a ha, hq, rfl, rfl⟩, by omega⟩
     rw [hdat, hHp2, hX0]
     exact ⟨by omega, hhb, by omega, by simp only [m2, m1]; rw [Function.update_of_ne (by omega), Function.update_self],
       by simp only [m2]; rw [Function.update_self]; exact hRC⟩
 
-/-- Generalized `desFOK_assocSum` preserving any `keep` subset of `{regFp, regSt}`
-(shared by both `FsPhaseCodec` and `SpkSessCodec`). -/
+/-- Generalized `desFOK_assocSum` preserving any `keep` subset of `{regFp, regSt}`. -/
 theorem desFOK_assocSum_keep {S : Sig} {ι : Type} {spec : OracleSpec ι}
     [BitCodec spec.Domain] [BitCodec (Σ q : spec.Domain, spec.Range q)]
     {w : Nat} (hw : 0 < w) {M : RAMMacros} {enc : (b : S.Base) → S.den b → List Bool}
@@ -758,36 +642,28 @@ theorem desFOK_assocSum_keep {S : Sig} {ι : Type} {spec : OracleSpec ι}
     (hIn : ∀ bs v', In' bs v' → ∃ v, In bs v ∧ assocSumVal v = v') :
     DesFOK (spec := spec) w M enc p o (len + 26) hb regC regT regX keep
       (.sum A (.sum B C)) (fun n => tD n + 26) In' := by
-  intro bs v' hv'
-  obtain ⟨v, hv, rfl⟩ := hIn bs v' hv'
-  obtain ⟨g1, hg1⟩ := hD bs v hv
+  intro bs v' hv'; obtain ⟨v, hv, rfl⟩ := hIn bs v' hv'
+  obtain ⟨_, hg1⟩ := hD bs v hv
   obtain ⟨g2, hg2⟩ := assocSum_det (spec := spec) hw (M := M) (enc := enc) (o + len) hb A B C v hc
   have hg2' : BlockSpec (spec := spec) w M p (o + len) 26
-      (fun c => Repr w enc hb (c.data.regs regHp) c.data.mem (.sum (.sum A B) C) v
-          (c.data.regs regX) ∧
+      (fun c => Repr w enc hb (c.data.regs regHp) c.data.mem (.sum (.sum A B) C) v (c.data.regs regX) ∧
         0 < hb ∧ hb ≤ c.data.regs regHp ∧ Fits w (c.data.regs regHp + 4))
       (DesFPost w enc hb regX keep 26 (.sum A (.sum B C)) (assocSumVal v))
       26 (fun c => pure (some (g2 c))) :=
     hg2.mono (fun _ h => h) (fun _ _ _ ⟨hpc, _, hR, h1, h2, hb0, hq, hfp, hst⟩ =>
-      ⟨hpc, hR, h1, by omega, hb0, hq, fun i hi => by rcases hKeep i hi with rfl | rfl <;> assumption⟩)
-      le_rfl
-  have hg1' := block_mono hg1
-    (Pre' := DesFPre w hb regC regT (tD bs.length + 26) bs)
-    (fun _ _ ⟨hT, hW, hpk, h0b, hhb, hF⟩ =>
-      ⟨hT, hW, hpk, h0b, hhb, fits_mono (by omega) hF⟩)
+      ⟨hpc, hR, h1, by omega, hb0, hq, fun i hi => by rcases hKeep i hi with rfl | rfl <;> assumption⟩) le_rfl
+  have hg1' := block_mono hg1 (Pre' := DesFPre w hb regC regT (tD bs.length + 26) bs)
+    (fun _ _ ⟨hT, hW, hpk, h0b, hhb, hF⟩ => ⟨hT, hW, hpk, h0b, hhb, fits_mono (by omega) hF⟩)
     (fun _ _ _ _ _ h => h) le_rfl
-  refine ⟨_, block_mono (det_seq_block hg1' hg2' ?_)
-    (fun _ _ ⟨hT, hW, hpk, h0b, hhb, hF⟩ =>
-      ⟨hT, hW, hpk, h0b, hhb, fits_mono (by dsimp only; omega) hF⟩) ?_ le_rfl⟩
-  · rintro c - ⟨-, -, -, h0b, hhb, hF⟩ - ⟨hR, hle, hle', -, -, -⟩
-    exact ⟨hR, h0b, by omega, fits_mono (by omega) hF⟩
-  · rintro c c₂ - - - ⟨⟨_, hle1, hle1', hb1, hq1, hK1⟩, rfl, ⟨hR2, hle2, hle2', hb2, hq2, hK2⟩⟩
-    refine ⟨hR2, by omega, by dsimp only; omega, fun a ha => ?_, hq2.trans hq1,
-      fun i hi => (hK2 i hi).trans (hK1 i hi)⟩
-    rw [hb2 a (by omega), hb1 a ha]
+  refine ⟨_, block_mono (det_seq_block hg1' hg2'
+      (fun _ _ ⟨_, _, _, h0b, hhb, hF⟩ _ ⟨hR, hle, hle', _, _, _⟩ =>
+        ⟨hR, h0b, by omega, fits_mono (by omega) hF⟩))
+    (fun _ _ ⟨hT, hW, hpk, h0b, hhb, hF⟩ => ⟨hT, hW, hpk, h0b, hhb, fits_mono (by dsimp only; omega) hF⟩)
+    (fun _ _ _ _ _ ⟨⟨_, hle1, hle1', hb1, hq1, hK1⟩, rfl, ⟨hR2, hle2, hle2', hb2, hq2, hK2⟩⟩ =>
+      ⟨hR2, by omega, by dsimp only; omega, fun a ha => by rw [hb2 a (by omega), hb1 a ha],
+        hq2.trans hq1, fun i hi => (hK2 i hi).trans (hK1 i hi)⟩) le_rfl⟩
 
-/-- Append `assocSumCode` to any `DesFOK` block on `(.sum (.sum A B) C)` to obtain `DesFOK` on
-`(.sum A (.sum B C))`. -/
+/-- Append `assocSumCode` to any `DesFOK` block on `(.sum (.sum A B) C)`. -/
 theorem desFOK_assocSum {S : Sig} {ι : Type} {spec : OracleSpec ι}
     [BitCodec spec.Domain] [BitCodec (Σ q : spec.Domain, spec.Range q)]
     {w : Nat} (hw : 0 < w) {M : RAMMacros} {enc : (b : S.Base) → S.den b → List Bool}
@@ -802,15 +678,12 @@ theorem desFOK_assocSum {S : Sig} {ι : Type} {spec : OracleSpec ι}
       (fun i => i = regFp ∨ i = regSt) (.sum A (.sum B C)) (fun n => tD n + 26) In' :=
   desFOK_assocSum_keep hw (fun _ h => h) hD hc hIn
 
-/-- Left-associated 6-way sum `(((((Q0 ⊕ Q1) ⊕ Q2) ⊕ Q3) ⊕ Q4) ⊕ Q5)` matching `FSAEAD.spec`. -/
 @[expose, reducible] def sumL6 {S : Sig} (Q0 Q1 Q2 Q3 Q4 Q5 : Ty S) : Ty S :=
   .sum (.sum (.sum (.sum (.sum Q0 Q1) Q2) Q3) Q4) Q5
 
-/-- Right-associated 6-way sum `Q0 ⊕ (Q1 ⊕ (Q2 ⊕ (Q3 ⊕ (Q4 ⊕ Q5))))` matching `Cd.Q`. -/
 @[expose, reducible] def sumR6 {S : Sig} (Q0 Q1 Q2 Q3 Q4 Q5 : Ty S) : Ty S :=
   .sum Q0 (.sum Q1 (.sum Q2 (.sum Q3 (.sum Q4 Q5))))
 
-/-- Value conversion from 6-way left-associated sum to 6-way right-associated sum. -/
 @[expose] def assoc6Val {α0 α1 α2 α3 α4 α5 : Type} :
     (((((α0 ⊕ α1) ⊕ α2) ⊕ α3) ⊕ α4) ⊕ α5) → α0 ⊕ (α1 ⊕ (α2 ⊕ (α3 ⊕ (α4 ⊕ α5))))
   | .inl (.inl (.inl (.inl (.inl q0)))) => .inl q0
@@ -832,8 +705,7 @@ private theorem assoc6Val_eq {α0 α1 α2 α3 α4 α5 : Type}
 theorem assoc6Code_length (o : Nat) : (assoc6Code o).length = 104 := by
   simp [assoc6Code, assocSumCode_length]
 
-/-- Phase deserializer block for 6-way right-associated FS queries (`fsaeadPubCodec.Q`,
-`fsaeadRatchetCodec.Q`) when the wire uses 6-way left-associated `FSAEAD.spec` sums. -/
+/-- Phase deserializer block for 6-way right-associated FS queries. -/
 @[expose] def phaseDesAssoc6Code {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [Zero Pt]
     (w : Nat) (hw : 0 < w) (Q0 Q1 Q2 Q3 Q4 Q5 : Ty (atomicSig ℓ Pt))
     (hL : (sumL6 Q0 Q1 Q2 Q3 Q4 Q5).NoTbl) (o : Nat) : List (RAMInstr numRegs) :=
@@ -851,8 +723,7 @@ theorem phaseDesAssoc6Code_length {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [Zero Pt
     (hL : (sumL6 Q0 Q1 Q2 Q3 Q4 Q5).NoTbl) (o : Nat) :
     (phaseDesAssoc6Code w hw Q0 Q1 Q2 Q3 Q4 Q5 hL o).length =
       phaseDesAssoc6Len w hw Q0 Q1 Q2 Q3 Q4 Q5 hL := by
-  simp [phaseDesAssoc6Code, phaseDesAssoc6Len, desPrologue, sLayPtDesCode_length,
-    assoc6Code_length]; omega
+  simp [phaseDesAssoc6Code, phaseDesAssoc6Len, desPrologue, sLayPtDesCode_length, assoc6Code_length]; omega
 
 private theorem desFOK_assocSum' {S : Sig} {ι : Type} {spec : OracleSpec ι}
     [BitCodec spec.Domain] [BitCodec (Σ q : spec.Domain, spec.Range q)]
@@ -867,53 +738,7 @@ private theorem desFOK_assocSum' {S : Sig} {ι : Type} {spec : OracleSpec ι}
     (hIn : ∀ bs v', In' bs v' → ∃ v, In bs v ∧ assocSumVal v = v') :
     DesFOK (spec := spec) w M enc p o len' hb regC regT regX
       (fun i => i = regFp ∨ i = regSt) (.sum A (.sum B C)) (fun n => tD n + 26) In' := by
-  subst ho'; subst hlen'
-  exact desFOK_assocSum hw hD hc hIn
-
-private theorem desOK_of_desFOKN_assoc6 {S : Sig} {ι : Type} {spec : OracleSpec ι}
-    [BitCodec spec.Domain] [BitCodec (Σ q : spec.Domain, spec.Range q)]
-    {w : Nat} (hw : 0 < w) {M : RAMMacros} {enc : (b : S.Base) → S.den b → List Bool}
-    {p : RAMProgram numRegs} {o lD hb T : Nat} {Q0 Q1 Q2 Q3 Q4 Q5 : Ty S}
-    {desCode : List (RAMInstr numRegs)} {tD : Nat → Nat}
-    {In0 : List Bool → (sumL6 Q0 Q1 Q2 Q3 Q4 Q5).denote → Prop}
-    {In : List Bool → (sumR6 Q0 Q1 Q2 Q3 Q4 Q5).denote → Prop}
-    (hLen : desCode.length = lD)
-    (hc : BlockAt p o (desPrologue ++ ([.const regQ 0] ++ (desCode ++ assoc6Code (o + 4 + lD)))))
-    (hN : BlockAt p (o + 4) desCode →
-      DesFOKN (spec := spec) w M enc p (o + 4) lD hb regC regQ regT regX
-        (fun i => i = regFp ∨ i = regSt) (sumL6 Q0 Q1 Q2 Q3 Q4 Q5) tD In0)
-    (hIn : ∀ bs vR, In bs vR → ∃ vL : (sumL6 Q0 Q1 Q2 Q3 Q4 Q5).denote,
-      assoc6Val vL = vR ∧ In0 bs vL ∧ 1 + tD bs.length + 104 ≤ T) :
-    DesOK (spec := spec) w M enc p o (4 + lD + 104) hb (3 + T)
-      (sumR6 Q0 Q1 Q2 Q3 Q4 Q5) In := by
-  have hdlen : desPrologue.length = 3 := rfl
-  have hclen : ([RAMInstr.const regQ 0]).length = 1 := rfl
-  obtain ⟨hpro, hrest1⟩ := blockAt_app hc hdlen
-  obtain ⟨h0, hrest2⟩ := blockAt_app hrest1 hclen
-  rw [show o + 3 + 1 = o + 4 by omega] at hrest2
-  obtain ⟨hdes, haAll⟩ := blockAt_app hrest2 hLen
-  obtain ⟨ha1, ha234⟩ := blockAt_app haAll (assocSumCode_length _)
-  obtain ⟨ha2, ha34⟩ := blockAt_app ha234 (assocSumCode_length _)
-  obtain ⟨ha3, ha4⟩ := blockAt_app ha34 (assocSumCode_length _)
-  have hF0 := desFOK_of_desFOKN_zero (spec := spec) hw h0 (hN hdes)
-  let In1 : List Bool → _ → Prop := fun bs v1 => ∃ v0, In0 bs v0 ∧ assocSumVal v0 = v1
-  let In2 : List Bool → _ → Prop := fun bs v2 => ∃ v1, In1 bs v1 ∧ assocSumVal v1 = v2
-  let In3 : List Bool → _ → Prop := fun bs v3 => ∃ v2, In2 bs v2 ∧ assocSumVal v2 = v3
-  have hF1 := desFOK_assocSum' (spec := spec) hw (In' := In1) (by omega) rfl hF0 ha1 (fun _ _ h => h)
-  have hF2 := desFOK_assocSum' (spec := spec) hw (In' := In2) (by omega) rfl hF1 ha2 (fun _ _ h => h)
-  have hF3 := desFOK_assocSum' (spec := spec) hw (In' := In3) (by omega) rfl hF2 ha3 (fun _ _ h => h)
-  have hF4 := desFOK_assocSum' (spec := spec) hw (len' := 1 + lD + 104) (In' := In)
-    (by omega) (by omega) hF3 ha4
-    (fun bs vR hvR => by
-      obtain ⟨vL, hEq, hin0, -⟩ := hIn bs vR hvR
-      refine ⟨assocSumVal (assocSumVal (assocSumVal vL)),
-        ⟨assocSumVal (assocSumVal vL), ⟨assocSumVal vL, ⟨vL, hin0, rfl⟩, rfl⟩, rfl⟩, ?_⟩
-      rw [assoc6Val_eq, hEq])
-  have hOut := DesFOK.toDesOK (spec := spec) hpro hF4 (Or.inr rfl) (fun bs vR hvR => by
-    obtain ⟨_, -, -, hT⟩ := hIn bs vR hvR
-    omega)
-  have heqL : 3 + (1 + lD + 104) = 4 + lD + 104 := by omega
-  rwa [heqL] at hOut
+  subst ho'; subst hlen'; exact desFOK_assocSum hw hD hc hIn
 
 /-- Closed `Phase.DesOK` for `phaseDesAssoc6Code`. -/
 theorem phaseDesAssoc6Code_desOK {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [Zero Pt]
@@ -932,24 +757,45 @@ theorem phaseDesAssoc6Code_desOK {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [Zero Pt]
     (hc : BlockAt p o (phaseDesAssoc6Code w hw Q0 Q1 Q2 Q3 Q4 Q5 (adm_noTbl _ ha) o)) :
     DesOK (spec := spec) w M (aEnc ℓ Pt) p o
       (phaseDesAssoc6Len w hw Q0 Q1 Q2 Q3 Q4 Q5 (adm_noTbl _ ha)) hb (3 + T)
-      (sumR6 Q0 Q1 Q2 Q3 Q4 Q5) In :=
-  desOK_of_desFOKN_assoc6 (spec := spec) hw
-    (sLayPtDesCode_length w hw (sumL6 Q0 Q1 Q2 Q3 Q4 Q5) (adm_noTbl _ ha) (o + 4))
-    hc
-    (fun hdes => sLayPt_desFOKN_fpSt (spec := spec) hw hPt (sumL6 Q0 Q1 Q2 Q3 Q4 Q5) ha M p
-      (o + 4) hb hdes)
-    (fun bs vR hvR => by
-      obtain ⟨vL, hEq, hbs, hvf, hT⟩ := hIn bs vR hvR
-      exact ⟨vL, hEq, ⟨hbs, hvf⟩, hT⟩)
+      (sumR6 Q0 Q1 Q2 Q3 Q4 Q5) In := by
+  set lD := sLayPtDesLen w hw (sumL6 Q0 Q1 Q2 Q3 Q4 Q5) (adm_noTbl _ ha)
+  have hproLen : desPrologue.length = 3 := rfl
+  have h0Len : ([RAMInstr.const regQ 0]).length = 1 := rfl
+  obtain ⟨hpro, hrest1⟩ := blockAt_app hc hproLen
+  obtain ⟨h0, hrest2⟩ := blockAt_app hrest1 h0Len
+  rw [show o + 3 + 1 = o + 4 by omega] at hrest2
+  obtain ⟨hdes, haAll⟩ := blockAt_app hrest2 (sLayPtDesCode_length w hw _ (adm_noTbl _ ha) (o + 4))
+  obtain ⟨ha1, ha234⟩ := blockAt_app haAll (assocSumCode_length _)
+  obtain ⟨ha2, ha34⟩ := blockAt_app ha234 (assocSumCode_length _)
+  obtain ⟨ha3, ha4⟩ := blockAt_app ha34 (assocSumCode_length _)
+  have hF0 := desFOK_of_desFOKN_zero (spec := spec) hw h0
+    (sLayPt_desFOKN_fpSt (spec := spec) hw hPt (sumL6 Q0 Q1 Q2 Q3 Q4 Q5) ha M p (o + 4) hb hdes)
+  change DesFOK _ _ _ _ _ (1 + lD) _ _ _ _ _ _ _ _ at hF0
+  let In0 := fun bs v =>
+    bs = layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt (sumL6 Q0 Q1 Q2 Q3 Q4 Q5) (adm_noTbl _ ha)) v ∧
+    ValFitsW w (aEnc ℓ Pt) (sumL6 Q0 Q1 Q2 Q3 Q4 Q5) v
+  let In1 : List Bool → _ → Prop := fun bs v1 => ∃ v0, In0 bs v0 ∧ assocSumVal v0 = v1
+  let In2 : List Bool → _ → Prop := fun bs v2 => ∃ v1, In1 bs v1 ∧ assocSumVal v1 = v2
+  let In3 : List Bool → _ → Prop := fun bs v3 => ∃ v2, In2 bs v2 ∧ assocSumVal v2 = v3
+  have hF1 := desFOK_assocSum' (spec := spec) hw (In' := In1) (by omega) rfl hF0 ha1 (fun _ _ h => h)
+  have hF2 := desFOK_assocSum' (spec := spec) hw (In' := In2) (by omega) rfl hF1 ha2 (fun _ _ h => h)
+  have hF3 := desFOK_assocSum' (spec := spec) hw (In' := In3) (by omega) rfl hF2 ha3 (fun _ _ h => h)
+  have hF4 := desFOK_assocSum' (spec := spec) hw (len' := 1 + lD + 104) (In' := In)
+    (by omega) (by omega) hF3 ha4 (fun bs vR hvR => by
+      obtain ⟨vL, hEq, hbs, hvf, -⟩ := hIn bs vR hvR
+      exact ⟨_, ⟨_, ⟨_, ⟨vL, ⟨hbs, hvf⟩, rfl⟩, rfl⟩, rfl⟩, by rw [assoc6Val_eq, hEq]⟩)
+  have hOut := DesFOK.toDesOK (spec := spec) hpro hF4 (Or.inr rfl)
+    (fun bs vR hvR => by obtain ⟨_, -, -, -, hT⟩ := hIn bs vR hvR; omega)
+  rwa [show 3 + (1 + lD + 104) = phaseDesAssoc6Len w hw Q0 Q1 Q2 Q3 Q4 Q5 (adm_noTbl _ ha) by
+    dsimp [phaseDesAssoc6Len, lD]; omega] at hOut
 
 end PhaseDes
 
-/-! ## 4. Tail-position native serializer (`TSerI`, `tserList`, `tserUntaggedSum`, `tserWordTagSum`) -/
+/-! ## 4. Tail-position native serializer (`TSerI`, `tserList`, `tserUntaggedSum`, `nwTSerCode`) -/
 
 section TailSer
 
-/-- Tail-position stream writer postcondition: identical to `WrPost`, except `rR` (`r2`) may also
-be modified (`SerKeepN` already excludes `rR`). -/
+/-- Tail-position stream writer postcondition (`rR` may also change on exit). -/
 @[expose] def TWrPost (w : Nat) (lenR : Fin numRegs) (acc new : List Bool)
     (c c' : RAMCfg numRegs) : Prop :=
   c'.data.regs lenR = (acc ++ new).length ∧
@@ -958,38 +804,44 @@ be modified (`SerKeepN` already excludes `rR`). -/
       c'.data.regs i = c.data.regs i
 
 private theorem tWrPost_of_wrPost {w : Nat} {lenR : Fin numRegs} {acc new : List Bool}
-    {c c' : RAMCfg numRegs} (h : WrPost w lenR acc new c c') :
-    TWrPost w lenR acc new c c' :=
+    {c c' : RAMCfg numRegs} (h : WrPost w lenR acc new c c') : TWrPost w lenR acc new c c' :=
   ⟨h.1, h.2.1, fun i h1 h2 h3 h4 h5 h6 _ h8 => h.2.2 i h1 h2 h3 h4 h5 h6 h8⟩
 
 private theorem tWrPost_data {w : Nat} {lenR : Fin numRegs} {acc new : List Bool}
     {c d c' d' : RAMCfg numRegs} (hc : c.data = d.data) (hc' : c'.data = d'.data)
     (h : TWrPost w lenR acc new d d') : TWrPost w lenR acc new c c' := by
-  simp only [TWrPost, hc, hc']
-  exact h
+  simp only [TWrPost, hc, hc']; exact h
 
 private theorem tWrPost_after_nav {w : Nat} {lenR : Fin numRegs} {π acc new : List Bool}
     {c c' : RAMCfg numRegs} (h1 : c.data.regs rONE = 1)
-    (hp : TWrPost w lenR acc new (execs (navCode π) c) c') :
-    TWrPost w lenR acc new c c' := by
-  have hd := navCode_data π c h1
-  obtain ⟨hl, hm, hr⟩ := hp
+    (hp : TWrPost w lenR acc new (execs (navCode π) c) c') : TWrPost w lenR acc new c c' := by
+  have hd := navCode_data π c h1; obtain ⟨hl, hm, hr⟩ := hp
   refine ⟨hl, by simpa [hd] using hm, fun i i1 i2 i3 i4 i5 i6 i7 i8 => ?_⟩
-  rw [hr i i1 i2 i3 i4 i5 i6 i7 i8]
-  simp [hd, i1]
+  rw [hr i i1 i2 i3 i4 i5 i6 i7 i8]; simp [hd, i1]
+
+private theorem tWrPost_reg {w : Nat} {lenR : Fin numRegs} {acc new : List Bool}
+    {c c' : RAMCfg numRegs} (h : TWrPost w lenR acc new c c') (i : Fin numRegs)
+    (h1 : i ≠ rX := by decide) (h2 : i ≠ rT := by decide) (h3 : i ≠ rI := by decide)
+    (h4 : i ≠ rD := by decide) (h5 : i ≠ rN := by decide) (h6 : i ≠ rSB := by decide)
+    (h7 : i ≠ rR := by decide) (h8 : i ≠ lenR) :
+    c'.data.regs i = c.data.regs i := h.2.2 i h1 h2 h3 h4 h5 h6 h7 h8
+
+private theorem wrPost_reg {w : Nat} {lenR : Fin numRegs} {acc new : List Bool}
+    {c c' : RAMCfg numRegs} (h : WrPost w lenR acc new c c') (i : Fin numRegs)
+    (h1 : i ≠ rX := by decide) (h2 : i ≠ rT := by decide) (h3 : i ≠ rI := by decide)
+    (h4 : i ≠ rD := by decide) (h5 : i ≠ rN := by decide) (h6 : i ≠ rSB := by decide)
+    (h7 : i ≠ lenR := by decide) :
+    c'.data.regs i = c.data.regs i := h.2.2 i h1 h2 h3 h4 h5 h6 h7
 
 private theorem tWrPost_trans {w : Nat} {lenR : Fin numRegs} (h13 : 13 ≤ lenR.val)
     {acc bs₁ bs₂ : List Bool} {c c₁ c₂ : RAMCfg numRegs} (hw : 0 < w)
     (hp₁ : TWrPost w lenR acc bs₁ c c₁) (hp₂ : TWrPost w lenR (acc ++ bs₁) bs₂ c₁ c₂) :
     TWrPost w lenR acc (bs₁ ++ bs₂) c c₂ := by
-  obtain ⟨_, hmem₁, hregs₁⟩ := hp₁
-  obtain ⟨hlen₂, hmem₂, hregs₂⟩ := hp₂
-  have hrC := hregs₁ rC (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-    (by decide) (lenR_ne h13 (by decide)).symm
-  refine ⟨by rw [hlen₂, List.append_assoc], ?_, fun i h1 h2 h3 h4 h5 h6 h7 h8 => ?_⟩
-  · rw [hmem₂, hrC, hmem₁, List.append_assoc]
-    exact writeWords_writeWords_le _ _ (packBits_length_mono hw (by simp))
-  · rw [hregs₂ i h1 h2 h3 h4 h5 h6 h7 h8, hregs₁ i h1 h2 h3 h4 h5 h6 h7 h8]
+  have hrC := tWrPost_reg hp₁ rC (h8 := (lenR_ne h13 (by decide)).symm)
+  refine ⟨by rw [hp₂.1, List.append_assoc], ?_, fun i h1 h2 h3 h4 h5 h6 h7 h8 => by
+    rw [hp₂.2.2 i h1 h2 h3 h4 h5 h6 h7 h8, hp₁.2.2 i h1 h2 h3 h4 h5 h6 h7 h8]⟩
+  rw [hp₂.2.1, hrC, hp₁.2.1, List.append_assoc]
+  exact writeWords_writeWords_le _ _ (packBits_length_mono hw (by simp))
 
 /-- Tail-position native bit-stream serializer (`rR` allowed to change on exit). -/
 structure TSerI {S : Sig} (w : Nat) (enc : (b : S.Base) → S.den b → List Bool)
@@ -1013,13 +865,8 @@ structure TSerI {S : Sig} (w : Nat) (enc : (b : S.Base) → S.den b → List Boo
 @[expose] def ofNSerI {S : Sig} {w : Nat} {enc : (b : S.Base) → S.den b → List Bool}
     {lenR : Fin numRegs} {t : Ty S} {π : List Bool} (A : NSerI w enc lenR t π) :
     TSerI w enc lenR t π where
-  code := A.code
-  len := A.len
-  code_length := A.code_length
-  qfree := A.qfree
-  bits := A.bits
-  time := A.time
-  bits_le_time := A.bits_le_time
+  code := A.code; len := A.len; code_length := A.code_length; qfree := A.qfree
+  bits := A.bits; time := A.time; bits_le_time := A.bits_le_time
   ok {ι spec _ _} M p o hb H R v acc hc := by
     obtain ⟨g, hg⟩ := A.ok (spec := spec) M p o hb H R v acc hc
     exact ⟨g, hg.mono' (fun _ h => h) (fun _ _ _ hq => tWrPost_of_wrPost hq) le_rfl⟩
@@ -1031,12 +878,10 @@ private theorem det_after_navTSer {S : Sig} {ι : Type} {spec : OracleSpec ι}
     {π acc new : List Bool} {m o L T : Nat} (hnav : BlockAt p o (navCode π))
     {g : RAMCfg numRegs → RAMCfg numRegs}
     (hrest : DetB (spec := spec) w M p (o + (navCode π).length) L
-      (fun c => NSerPre w enc lenR hb H R t v π acc m c ∧
-        c.data.regs rX = navFrom c.data.mem R π) g
-      (TWrPost w lenR acc new) T) :
+      (fun c => NSerPre w enc lenR hb H R t v π acc m c ∧ c.data.regs rX = navFrom c.data.mem R π)
+      g (TWrPost w lenR acc new) T) :
     DetB (spec := spec) w M p o ((navCode π).length + L)
-      (NSerPre w enc lenR hb H R t v π acc m)
-      (fun c => g (execs (navCode π) c))
+      (NSerPre w enc lenR hb H R t v π acc m) (fun c => g (execs (navCode π) c))
       (TWrPost w lenR acc new) ((navCode π).length + T) := by
   have hA := (det_straight (spec := spec) (w := w) (M := M) (p := p) (navCode π) o hnav).mono'
     (Pre' := NSerPre w enc lenR hb H R t v π acc m) (Q' := fun _ _ => True)
@@ -1058,18 +903,16 @@ private theorem det_after_navTSer {S : Sig} {ι : Type} {spec : OracleSpec ι}
   bits_le_time v := by have := A.bits_le_time v; simp [List.length_append]; omega
   ok {ι spec _ _} M p o hb H R v acc hc := by
     obtain ⟨hb1, hb2⟩ := blockAt_app hc (wrConstSeq_length lenR pre o)
-    obtain ⟨g1, h1⟩ := wrConstSeq_ok (spec := spec) (w := w) (M := M) (p := p) lenR h13 pre acc o
-      hb1
-    have h1' := h1.mono'
-      (Pre' := NSerPre w enc lenR hb H R t v π acc (pre ++ A.bits v).length)
-      (fun _ hc' => wrPre_mono hc'.wrPre (by simp)) (fun _ _ _ hq => hq) le_rfl
-    obtain ⟨g2, h2⟩ := A.ok (spec := spec) M p (o + 12 * pre.length) hb H R v (acc ++ pre) hb2
-    have h12 := det_seq h1' h2 (fun _ _ hc' hq1 => by
-      have hlen : (pre ++ A.bits v).length = pre.length + (A.bits v).length := List.length_append
-      exact nserPre_after_post h13 (hlen ▸ hc'.wrPre) hc'.root hc'.hpLeC hc'.navIn hc'.repr hq1)
+    obtain ⟨_, h1⟩ := wrConstSeq_ok (spec := spec) (w := w) (M := M) (p := p) lenR h13 pre acc o hb1
+    obtain ⟨_, h2⟩ := A.ok (spec := spec) M p (o + 12 * pre.length) hb H R v (acc ++ pre) hb2
+    have h12 := det_seq
+      (h1.mono' (Pre' := NSerPre w enc lenR hb H R t v π acc (pre ++ A.bits v).length)
+        (fun _ hc' => wrPre_mono hc'.wrPre (by simp)) (fun _ _ _ hq => hq) le_rfl) h2
+      (fun _ _ hc' hq1 => nserPre_after_post h13
+        (show WrPre w lenR acc (pre.length + (A.bits v).length) _ by
+          simpa [List.length_append] using hc'.wrPre) hc'.root hc'.hpLeC hc'.navIn hc'.repr hq1)
     exact ⟨_, h12.mono' (fun _ h => h)
-      (fun _ _ hc' ⟨hq1, hq2⟩ => tWrPost_trans h13 hc'.wrPre.wpos (tWrPost_of_wrPost hq1) hq2)
-      le_rfl⟩
+      (fun _ _ hc' ⟨hq1, hq2⟩ => tWrPost_trans h13 hc'.wrPre.wpos (tWrPost_of_wrPost hq1) hq2) le_rfl⟩
 
 /-- Product where `A : NSerI` (preserving `rR`) precedes `B : TSerI` (at tail position). -/
 @[expose] def tserProd {S : Sig} {w : Nat} {enc : (b : S.Base) → S.den b → List Bool}
@@ -1082,191 +925,129 @@ private theorem det_after_navTSer {S : Sig} {ι : Type} {spec : OracleSpec ι}
   qfree o := (A.qfree o).append (B.qfree _)
   bits v := A.bits v.1 ++ B.bits v.2
   time v := A.time v.1 + B.time v.2
-  bits_le_time v := by
-    have h1 := A.bits_le_time v.1
-    have h2 := B.bits_le_time v.2
-    simp only [List.length_append]; omega
+  bits_le_time v := by have := A.bits_le_time v.1; have := B.bits_le_time v.2; simp; omega
   ok {ι spec _ _} M p o hb H R v acc hc := by
     obtain ⟨hb1, hb2⟩ := blockAt_app hc (A.code_length o)
-    obtain ⟨g1, h1⟩ := A.ok (spec := spec) M p o hb H R v.1 acc hb1
-    have h1' := h1.mono'
-      (Pre' := NSerPre w enc lenR hb H R (.prod t u) v π acc (A.bits v.1 ++ B.bits v.2).length)
-      (fun _ hc' => by
-        obtain ⟨_, _, hxH, hr1, _⟩ := hc'.repr
-        refine ⟨wrPre_mono hc'.wrPre (by simp), hc'.root, hc'.hpLeC,
-          navIn_append _ _ _ _ false hc'.navIn (by simp; omega), ?_⟩
-        rw [navFrom_append]; simpa using hr1)
-      (fun _ _ _ hq => hq) le_rfl
-    obtain ⟨g2, h2⟩ := B.ok (spec := spec) M p (o + A.len) hb H R v.2 (acc ++ A.bits v.1) hb2
-    have h12 := det_seq h1' h2 (fun _ _ hc' hq1 => by
-      obtain ⟨_, _, hxH, _, hr2⟩ := hc'.repr
-      have hlen : (A.bits v.1 ++ B.bits v.2).length = (A.bits v.1).length + (B.bits v.2).length :=
-        List.length_append
-      exact nserPre_after_post h13 (hlen ▸ hc'.wrPre) hc'.root hc'.hpLeC
-        (navIn_append _ _ _ _ true hc'.navIn (by simp; omega))
-        (by rw [navFrom_append]; simpa using hr2) hq1)
+    obtain ⟨_, h1⟩ := A.ok (spec := spec) M p o hb H R v.1 acc hb1
+    obtain ⟨_, h2⟩ := B.ok (spec := spec) M p (o + A.len) hb H R v.2 (acc ++ A.bits v.1) hb2
+    have h12 := det_seq
+      (h1.mono' (Pre' := NSerPre w enc lenR hb H R (.prod t u) v π acc (A.bits v.1 ++ B.bits v.2).length)
+        (fun _ hc' => by
+          obtain ⟨_, _, hxH, hr1, _⟩ := hc'.repr
+          exact ⟨wrPre_mono hc'.wrPre (by simp), hc'.root, hc'.hpLeC,
+            navIn_append _ _ _ _ false hc'.navIn (by simp; omega), by rw [navFrom_append]; simpa using hr1⟩)
+        (fun _ _ _ hq => hq) le_rfl) h2
+      (fun _ _ hc' hq1 => by
+        obtain ⟨_, _, hxH, _, hr2⟩ := hc'.repr
+        exact nserPre_after_post h13
+          (show WrPre w lenR acc ((A.bits v.1).length + (B.bits v.2).length) _ by
+            simpa [List.length_append] using hc'.wrPre) hc'.root hc'.hpLeC
+          (navIn_append _ _ _ _ true hc'.navIn (by simp; omega))
+          (by rw [navFrom_append]; simpa using hr2) hq1)
     exact ⟨_, h12.mono' (fun _ h => h)
-      (fun _ _ hc' ⟨hq1, hq2⟩ => tWrPost_trans h13 hc'.wrPre.wpos (tWrPost_of_wrPost hq1) hq2)
-      le_rfl⟩
+      (fun _ _ hc' ⟨hq1, hq2⟩ => tWrPost_trans h13 hc'.wrPre.wpos (tWrPost_of_wrPost hq1) hq2) le_rfl⟩
 
 /-- `Option t` for `A : TSerI`. -/
 @[expose] def tserOpt {S : Sig} {w : Nat} {enc : (b : S.Base) → S.den b → List Bool}
     {lenR : Fin numRegs} {t : Ty S} {π : List Bool} (h13 : 13 ≤ lenR.val)
     (A : TSerI w enc lenR t (π ++ [false])) : TSerI w enc lenR (.opt t) π where
-  code o :=
-    navCode π ++ iteC (.eq rX rZ) (o + (navCode π).length)
-      (fun o' => wrConst lenR true o' ++ A.code (o' + 12))
-      (fun o' => wrConst lenR false o')
+  code o := navCode π ++ iteC (.eq rX rZ) (o + (navCode π).length)
+    (fun o' => wrConst lenR true o' ++ A.code (o' + 12)) (fun o' => wrConst lenR false o')
   len := (navCode π).length + ((12 + A.len) + 2 + 12)
   code_length _ := by simp [iteC, wrConst_length, A.code_length]; omega
   qfree _ := (qfree_navCode π).append (qfree_iteC _ _ _ _
-    (fun _ => (qfree_wrConst lenR true _).append (A.qfree _))
-    (fun _ => qfree_wrConst lenR false _))
-  bits
-    | none => [false]
-    | some a => true :: A.bits a
-  time
-    | none => (navCode π).length + 18
-    | some a => (navCode π).length + 18 + A.time a
-  bits_le_time
-    | none => by simp
-    | some a => by have := A.bits_le_time a; simp; omega
+    (fun _ => (qfree_wrConst lenR true _).append (A.qfree _)) (fun _ => qfree_wrConst lenR false _))
+  bits | none => [false] | some a => true :: A.bits a
+  time | none => (navCode π).length + 18 | some a => (navCode π).length + 18 + A.time a
+  bits_le_time | none => by simp | some a => by have := A.bits_le_time a; simp; omega
   ok {ι spec _ _} M p o hb H R v acc hc := by
     obtain ⟨hnav, hite⟩ := blockAt_app hc rfl
     obtain ⟨hbr, hj, hE, hT⟩ := iteC_parts hite
     have hELen : (wrConst lenR true (o + (navCode π).length + 1) ++
         A.code (o + (navCode π).length + 1 + 12)).length = 12 + A.len := by
       simp [wrConst_length, A.code_length]
-    have hTLen : (wrConst lenR false
-        (o + (navCode π).length + (wrConst lenR true (o + (navCode π).length + 1) ++
-          A.code (o + (navCode π).length + 1 + 12)).length + 2)).length = 12 :=
-      wrConst_length _ _ _
     cases v with
     | none =>
-        obtain ⟨g0, h0⟩ := wrConstOK (spec := spec) (w := w) (M := M) (p := p) lenR false
-          acc _ h13 hT
-        have h0' := DetB.len_eq h0 hTLen
+        obtain ⟨_, h0⟩ := wrConstOK (spec := spec) (w := w) (M := M) (p := p) lenR false acc _ h13 hT
         have hI := det_ite_true (.eq rX rZ)
           (Pre := fun c => NSerPre w enc lenR hb H R (.opt t) none π acc 1 c ∧
             c.data.regs rX = navFrom c.data.mem R π)
-          hbr hj h0'
-          (fun c _ ⟨hc', hX⟩ => by
-            have hrep : navFrom c.data.mem R π = 0 := hc'.repr
-            simp [condHolds, hX, hrep, hc'.wrPre.zero])
-          (fun c _ ⟨hc', _⟩ => wrPre_goto _ hc'.wrPre)
-        have hI' : DetB (spec := spec) w M p (o + (navCode π).length) ((12 + A.len) + 2 + 12)
-            (fun c => NSerPre w enc lenR hb H R (.opt t) none π acc 1 c ∧
-              c.data.regs rX = navFrom c.data.mem R π)
-            _ (TWrPost w lenR acc [false]) 18 :=
-          DetB.len_eq (hI.mono' (Q' := TWrPost w lenR acc [false]) (t' := 18) (fun _ h => h)
-            (fun c _ _ hq => tWrPost_of_wrPost (wrPost_data (goto_data c _).symm rfl hq))
-            (by decide))
-            (by simp [wrConst_length, A.code_length])
-        exact ⟨_, det_after_navTSer h13 hnav hI'⟩
+          hbr hj (DetB.len_eq h0 (wrConst_length _ _ _))
+          (fun c _ ⟨hc', hX⟩ => by have hr : navFrom c.data.mem R π = 0 := hc'.repr; simp [condHolds, hX, hr, hc'.wrPre.zero])
+          (fun _ _ ⟨hc', _⟩ => wrPre_goto _ hc'.wrPre)
+        exact ⟨_, det_after_navTSer h13 hnav (DetB.len_eq
+          (hI.mono' (Q' := TWrPost w lenR acc [false]) (t' := 18) (fun _ h => h)
+            (fun c _ _ hq => tWrPost_of_wrPost (wrPost_data (goto_data c _).symm rfl hq)) (by decide))
+          (by simp [wrConst_length, A.code_length]))⟩
     | some a =>
         obtain ⟨hE1, hE2⟩ := blockAt_app hE (wrConst_length lenR true _)
-        obtain ⟨g1, h1⟩ := wrConstOK (spec := spec) (w := w) (M := M) (p := p) lenR true
-          acc _ h13 hE1
-        have h1' := (DetB.len_eq h1 (wrConst_length _ _ _)).mono'
-          (Pre' := NSerPre w enc lenR hb H R (.opt t) (some a) π acc (1 + (A.bits a).length))
-          (fun _ hc' => wrPre_mono hc'.wrPre (by omega)) (fun _ _ _ hq => hq) le_rfl
-        obtain ⟨g2, h2⟩ := A.ok (spec := spec) M p _ hb H R a (acc ++ [true]) hE2
-        have h12 := det_seq h1' h2 (fun c _ hc' hq1 => by
-          obtain ⟨_, _, hxH, hr⟩ := hc'.repr
-          exact nserPre_after_post h13
-            (show WrPre w lenR acc ([true].length + (A.bits a).length) c from hc'.wrPre)
-            hc'.root hc'.hpLeC (navIn_append _ _ _ _ false hc'.navIn (by simp; omega))
-            (by rw [navFrom_append]; simpa using hr) hq1)
-        have h12' := DetB.len_eq (h12.mono' (fun _ h => h)
-          (fun _ _ hc' ⟨hq1, hq2⟩ => tWrPost_trans h13 hc'.wrPre.wpos (tWrPost_of_wrPost hq1) hq2)
-          le_rfl) hELen.symm
+        obtain ⟨_, h1⟩ := wrConstOK (spec := spec) (w := w) (M := M) (p := p) lenR true acc _ h13 hE1
+        obtain ⟨_, h2⟩ := A.ok (spec := spec) M p _ hb H R a (acc ++ [true]) hE2
+        have h12 := det_seq ((DetB.len_eq h1 (wrConst_length _ _ _)).mono'
+            (Pre' := NSerPre w enc lenR hb H R (.opt t) (some a) π acc (1 + (A.bits a).length))
+            (fun _ hc' => wrPre_mono hc'.wrPre (by omega)) (fun _ _ _ hq => hq) le_rfl) h2
+          (fun c _ hc' hq1 => by
+            obtain ⟨_, _, hxH, hr⟩ := hc'.repr
+            exact nserPre_after_post h13
+              (show WrPre w lenR acc ([true].length + (A.bits a).length) c from hc'.wrPre)
+              hc'.root hc'.hpLeC (navIn_append _ _ _ _ false hc'.navIn (by simp; omega))
+              (by rw [navFrom_append]; simpa using hr) hq1)
         have hI := det_ite_false (.eq rX rZ)
-          (Pre := fun c => NSerPre w enc lenR hb H R (.opt t) (some a) π acc
-              (1 + (A.bits a).length) c ∧
+          (Pre := fun c => NSerPre w enc lenR hb H R (.opt t) (some a) π acc (1 + (A.bits a).length) c ∧
             c.data.regs rX = navFrom c.data.mem R π)
-          hbr hj h12'
-          (fun c _ ⟨hc', hX⟩ => by
-            have hpos : 0 < navFrom c.data.mem R π := hc'.repr.1
-            simp only [condHolds, decide_eq_false_iff_not, hX, hc'.wrPre.zero]; omega)
-          (fun c _ ⟨hc', _⟩ => hc'.goto_pc _)
-        have hI' : DetB (spec := spec) w M p (o + (navCode π).length) ((12 + A.len) + 2 + 12)
-            (fun c => NSerPre w enc lenR hb H R (.opt t) (some a) π acc (1 + (A.bits a).length) c ∧
-              c.data.regs rX = navFrom c.data.mem R π)
-            _ (TWrPost w lenR acc (true :: A.bits a)) (18 + A.time a) :=
-          DetB.len_eq (hI.mono' (Q' := TWrPost w lenR acc (true :: A.bits a))
-            (t' := 18 + A.time a) (fun _ h => h)
-            (fun c _ _ hq => tWrPost_data (goto_data c _).symm (goto_data _ _) hq)
-            (by omega)) (by simp [wrConst_length, A.code_length])
-        exact ⟨_, (det_after_navTSer h13 hnav hI').mono'
-          (t' := (navCode π).length + 18 + A.time a)
-          (fun _ h => h.mono (by simp; omega)) (fun _ _ _ hq => hq) (by omega)⟩
+          hbr hj (DetB.len_eq (h12.mono' (fun _ h => h)
+            (fun _ _ hc' ⟨hq1, hq2⟩ => tWrPost_trans h13 hc'.wrPre.wpos (tWrPost_of_wrPost hq1) hq2) le_rfl) hELen.symm)
+          (fun c _ ⟨hc', hX⟩ => by have : 0 < navFrom c.data.mem R π := hc'.repr.1; simp only [condHolds, decide_eq_false_iff_not, hX, hc'.wrPre.zero]; omega)
+          (fun _ _ ⟨hc', _⟩ => hc'.goto_pc _)
+        exact ⟨_, (det_after_navTSer h13 hnav (DetB.len_eq
+          (hI.mono' (Q' := TWrPost w lenR acc (true :: A.bits a)) (t' := 18 + A.time a) (fun _ h => h)
+            (fun c _ _ hq => tWrPost_data (goto_data c _).symm (goto_data _ _) hq) (by omega))
+          (by simp [wrConst_length, A.code_length]))).mono'
+          (t' := (navCode π).length + 18 + A.time a) (fun _ h => h.mono (by simp; omega))
+          (fun _ _ _ hq => hq) (by omega)⟩
 
-/-- **Untagged `.sum t u` (`TSerI`)**: branches on `mem[navFrom mem R π]` (`0 ↦ A.bits a`,
-`1 ↦ B.bits b`) **without** emitting a sum-tag bit (matching `gameOf`'s unwrapped per-arm
-`Option ...` wire format). -/
+/-- **Untagged `.sum t u` (`TSerI`)**: branches on `mem[navFrom mem R π]` without emitting a tag bit. -/
 @[expose] def tserUntaggedSum {S : Sig} {w : Nat} {enc : (b : S.Base) → S.den b → List Bool}
     {lenR : Fin numRegs} {t u : Ty S} {π : List Bool} (h13 : 13 ≤ lenR.val)
     (A : TSerI w enc lenR t (π ++ [true])) (B : TSerI w enc lenR u (π ++ [true])) :
     TSerI w enc lenR (.sum t u) π where
-  code o :=
-    navCode π ++ (.load rT rX :: iteC (.eq rT rZ) (o + (navCode π).length + 1)
-      (fun o' => B.code o')
-      (fun o' => A.code o'))
+  code o := navCode π ++ (.load rT rX :: iteC (.eq rT rZ) (o + (navCode π).length + 1) B.code A.code)
   len := (navCode π).length + (1 + (B.len + 2 + A.len))
   code_length _ := by simp [iteC, A.code_length, B.code_length]; omega
-  qfree _ := (qfree_navCode π).append (QFree.cons rfl (qfree_iteC _ _ _ _
-    (fun _ => B.qfree _) (fun _ => A.qfree _)))
-  bits
-    | .inl a => A.bits a
-    | .inr b => B.bits b
-  time
-    | .inl a => (navCode π).length + 4 + A.time a
-    | .inr b => (navCode π).length + 4 + B.time b
+  qfree _ := (qfree_navCode π).append (QFree.cons rfl (qfree_iteC _ _ _ _ B.qfree A.qfree))
+  bits | .inl a => A.bits a | .inr b => B.bits b
+  time | .inl a => (navCode π).length + 4 + A.time a | .inr b => (navCode π).length + 4 + B.time b
   bits_le_time
     | .inl a => by have := A.bits_le_time a; simp only; omega
     | .inr b => by have := B.bits_le_time b; simp only; omega
   ok {ι spec _ _} M p o hb H R v acc hc := by
     obtain ⟨hnav, hrest⟩ := blockAt_app hc rfl
-    obtain ⟨hL, hite⟩ := blockAt_app
-      (show BlockAt p (o + (navCode π).length)
-        ([RAMInstr.load rT rX] ++ iteC (.eq rT rZ) (o + (navCode π).length + 1)
-          (fun o' => B.code o') (fun o' => A.code o')) from hrest) rfl
-    rw [Nat.add_assoc] at hite
-    obtain ⟨hbr, hj, hE, hT⟩ := iteC_parts hite
-    rw [B.code_length, A.code_length] at hj
-    rw [B.code_length] at hbr hT
+    obtain ⟨hL, hite⟩ := blockAt_app (show BlockAt p (o + (navCode π).length)
+      ([RAMInstr.load rT rX] ++ iteC (.eq rT rZ) (o + (navCode π).length + 1) B.code A.code) from hrest) rfl
+    rw [Nat.add_assoc] at hite; obtain ⟨hbr, hj, hE, hT⟩ := iteC_parts hite
+    rw [B.code_length, A.code_length] at hj; rw [B.code_length] at hbr hT
     set mBits : Nat := match v with | .inl a => (A.bits a).length | .inr b => (B.bits b).length
     have hLoad := (DetB.len_eq (det_straight (spec := spec) (w := w) (M := M) (p := p)
       [RAMInstr.load rT rX] _ hL) (rfl : _ = 1)).mono'
       (Pre' := fun c => NSerPre w enc lenR hb H R (.sum t u) v π acc mBits c ∧
         c.data.regs rX = navFrom c.data.mem R π)
-      (Q' := fun _ _ => True) (t' := 1) (fun _ _ => by simp [SafeAll, Safe]) (fun _ _ _ q => q)
-      le_rfl
-    have hLoadPre : ∀ c,
-        NSerPre w enc lenR hb H R (.sum t u) v π acc mBits c →
-        c.data.regs rX = navFrom c.data.mem R π →
-        NSerPre w enc lenR hb H R (.sum t u) v π acc mBits (execs [RAMInstr.load rT rX] c) ∧
-        (execs [RAMInstr.load rT rX] c).data.regs rT = c.data.mem (navFrom c.data.mem R π) := by
-      intro c hc' hX
-      have hneL : lenR ≠ rT := lenR_ne h13 (by decide)
-      refine ⟨⟨⟨hc'.wrPre.wpos, by simp [exec, hc'.wrPre.one],
-        by simp [exec, hc'.wrPre.zero], by simp [exec, hc'.wrPre.wr],
-        by simpa [exec] using hc'.wrPre.words,
-        by simp [exec, hneL, hc'.wrPre.len],
-        by simpa [exec] using hc'.wrPre.fit⟩,
-        by simp [exec, hc'.root], by simpa [exec] using hc'.hpLeC,
-        by simpa [exec] using hc'.navIn, by simpa [exec] using hc'.repr⟩,
-        by simp [exec, hX]⟩
-    have mkBranch : ∀ {bitsV : List Bool} {tV : Nat} {gI : RAMCfg numRegs → RAMCfg numRegs}
-        (hI : DetB (spec := spec) w M p (o + (navCode π).length + 1) (B.len + 2 + A.len)
+      (Q' := fun _ _ => True) (t' := 1) (fun _ _ => by simp [SafeAll, Safe]) (fun _ _ _ q => q) le_rfl
+    have mkBranch : ∀ {bitsV : List Bool} {tV : Nat} {gI : RAMCfg numRegs → RAMCfg numRegs},
+        DetB (spec := spec) w M p (o + (navCode π).length + 1) (B.len + 2 + A.len)
           (fun c => NSerPre w enc lenR hb H R (.sum t u) v π acc mBits c ∧
             c.data.regs rT = c.data.mem (navFrom c.data.mem R π))
-          gI (TWrPost w lenR acc bitsV) (tV + 3)),
+          gI (TWrPost w lenR acc bitsV) (tV + 3) →
         ∃ g, DetB (spec := spec) w M p o ((navCode π).length + (1 + (B.len + 2 + A.len)))
           (NSerPre w enc lenR hb H R (.sum t u) v π acc mBits) g
           (TWrPost w lenR acc bitsV) ((navCode π).length + 4 + tV) := by
       intro bitsV tV gI hI
-      have hLI := (det_seq hLoad hI (fun c _ ⟨hc', hX⟩ _ => hLoadPre c hc' hX)).mono'
+      have hneL : lenR ≠ rT := lenR_ne h13 (by decide)
+      have hLI := (det_seq hLoad hI (fun c _ ⟨hc', hX⟩ _ =>
+        ⟨⟨⟨hc'.wrPre.wpos, by simp [exec, hc'.wrPre.one], by simp [exec, hc'.wrPre.zero],
+          by simp [exec, hc'.wrPre.wr], by simpa [exec] using hc'.wrPre.words,
+          by simp [exec, hneL, hc'.wrPre.len], by simpa [exec] using hc'.wrPre.fit⟩,
+          by simp [exec, hc'.root], by simpa [exec] using hc'.hpLeC,
+          by simpa [exec] using hc'.navIn, by simpa [exec] using hc'.repr⟩, by simp [exec, hX]⟩)).mono'
         (Q' := TWrPost w lenR acc bitsV) (t' := 4 + tV) (fun _ h => h)
         (fun _ _ _ ⟨_, hl, hm, hr⟩ => ⟨hl, by simpa [exec] using hm, fun i i1 i2 i3 i4 i5 i6 i7 i8 => by
           rw [hr i i1 i2 i3 i4 i5 i6 i7 i8]; simp [exec, i2]⟩) (by omega)
@@ -1278,8 +1059,8 @@ private theorem det_after_navTSer {S : Sig} {ι : Type} {spec : OracleSpec ι}
         exact mkBranch ((det_ite_true (.eq rT rZ)
           (Pre := fun c => NSerPre w enc lenR hb H R (.sum t u) (.inl a) π acc (A.bits a).length c ∧
             c.data.regs rT = c.data.mem (navFrom c.data.mem R π)) hbr hj hA0
-          (fun c _ ⟨hc', hT0⟩ => by simp [condHolds, hT0, hc'.repr.2.2.2.1, hc'.wrPre.zero])
-          (fun c _ ⟨hc', _⟩ => by
+          (fun _ _ ⟨hc', hT0⟩ => by simp [condHolds, hT0, hc'.repr.2.2.2.1, hc'.wrPre.zero])
+          (fun _ _ ⟨hc', _⟩ => by
             obtain ⟨_, _, hxH, _, hr⟩ := hc'.repr
             exact ⟨wrPre_goto _ hc'.wrPre, hc'.root, hc'.hpLeC,
               navIn_append _ _ _ _ true hc'.navIn (by simp; omega), by rw [navFrom_append]; simpa using hr⟩)).mono'
@@ -1289,26 +1070,13 @@ private theorem det_after_navTSer {S : Sig} {ι : Type} {spec : OracleSpec ι}
         exact mkBranch ((det_ite_false (.eq rT rZ)
           (Pre := fun c => NSerPre w enc lenR hb H R (.sum t u) (.inr b) π acc (B.bits b).length c ∧
             c.data.regs rT = c.data.mem (navFrom c.data.mem R π)) hbr hj hB0
-          (fun c _ ⟨hc', hT0⟩ => by simp [condHolds, hT0, hc'.repr.2.2.2.1, hc'.wrPre.zero])
-          (fun c _ ⟨hc', _⟩ => by
+          (fun _ _ ⟨hc', hT0⟩ => by simp [condHolds, hT0, hc'.repr.2.2.2.1, hc'.wrPre.zero])
+          (fun _ _ ⟨hc', _⟩ => by
             obtain ⟨_, _, hxH, _, hr⟩ := hc'.repr
             exact ⟨wrPre_goto _ hc'.wrPre, hc'.root, hc'.hpLeC,
               navIn_append _ _ _ _ true hc'.navIn (by simp; omega), by rw [navFrom_append]; simpa using hr⟩)).mono'
           (fun _ h => h) (fun _ _ _ hq => tWrPost_data (goto_data _ _).symm (goto_data _ _) hq) (by omega))
 
-/-- **`w`-bit word-tagged `.sum t u` (`TSerI`)** for `CompileCodec2PW.prePCw`:
-emits `wordBits w 0 ++ A.bits a` on `.inl a` and `wordBits w 1 ++ B.bits b` on `.inr b`. -/
-@[expose] def tserWordTagSum {S : Sig} {w : Nat} {enc : (b : S.Base) → S.den b → List Bool}
-    {lenR : Fin numRegs} {t u : Ty S} {π : List Bool} (h13 : 13 ≤ lenR.val)
-    (A : TSerI w enc lenR t (π ++ [true])) (B : TSerI w enc lenR u (π ++ [true])) :
-    TSerI w enc lenR (.sum t u) π :=
-  tserUntaggedSum h13 (tserPrefixed h13 (wordBits w 0) A) (tserPrefixed h13 (wordBits w 1) B)
-
-/-- **Tail-position `.list t` serializer (`TSerI`)**:
-given `A : NSerI w enc regQ t [false]` with `∀ o, (A.code o).all (noWriteReg rI) = true`,
-serializes `l : List t.denote` at path `π` as `l.foldr (fun x acc => true :: (A.bits x ++ acc)) [false]`
-using `rI` as countdown and `rR` as the current cons-cell pointer (`mem[rR] = head`,
-`mem[rR + 1] = next`). -/
 @[expose] def encodeListBits {α : Type} (f : α → List Bool) : List α → List Bool
   | [] => [false]
   | a :: l => true :: (f a ++ encodeListBits f l)
@@ -1318,408 +1086,255 @@ using `rI` as countdown and `rR` as the current cons-cell pointer (`mem[rR] = he
   | a :: l => (16 + ft a + 3 + 2) + listTimeSum ft l
 
 private theorem encodeListBits_le_time {α : Type} {f : α → List Bool} {ft : α → Nat}
-    (h : ∀ a, (f a).length ≤ ft a) :
-    ∀ l : List α, (encodeListBits f l).length ≤ listTimeSum ft l
+    (h : ∀ a, (f a).length ≤ ft a) : ∀ l : List α, (encodeListBits f l).length ≤ listTimeSum ft l
   | [] => by simp [encodeListBits, listTimeSum]
   | a :: l => by
-      have ha := h a
-      have ih := encodeListBits_le_time h l
-      simp only [encodeListBits, listTimeSum, List.length_cons, List.length_append]
-      omega
+      have := h a; have := encodeListBits_le_time h l
+      simp only [encodeListBits, listTimeSum, List.length_cons, List.length_append]; omega
 
 @[expose] def tserListPre : List (RAMInstr numRegs) :=
   [.load rI rX, .bin .add rD rX rONE, .load rR rD]
 
 @[expose] def tserListStep {S : Sig} {w : Nat} {enc : (b : S.Base) → S.den b → List Bool}
     {t : Ty S} (A : NSerI w enc regQ t [false]) (o' : Nat) : List (RAMInstr numRegs) :=
-  wrConst regQ true o' ++ (A.code (o' + 12) ++
-    [.bin .add rD rR rONE, .load rR rD, .bin .sub rI rI rONE])
+  wrConst regQ true o' ++ (A.code (o' + 12) ++ [.bin .add rD rR rONE, .load rR rD, .bin .sub rI rI rONE])
 
+private theorem cellPtr_succ (m0 : Nat → Nat) : ∀ n q0, cellPtr m0 q0 (n + 1) = m0 (cellPtr m0 q0 n + 1)
+  | 0, _ => rfl
+  | n + 1, q0 => cellPtr_succ m0 n (m0 (q0 + 1))
+
+private theorem len_le_encodeListBits {α : Type} (f : α → List Bool) :
+    ∀ l : List α, l.length ≤ (encodeListBits f l).length
+  | [] => by simp [encodeListBits]
+  | _ :: l => by have := len_le_encodeListBits f l; simp [encodeListBits]; omega
+
+private theorem wrPre_execs_regs {w m : Nat} {acc : List Bool} {c c' : RAMCfg numRegs}
+    (h : WrPre w regQ acc m c) (hm : c'.data.mem = c.data.mem)
+    (h1 : c'.data.regs rONE = c.data.regs rONE) (hz : c'.data.regs rZ = c.data.regs rZ)
+    (hwr : c'.data.regs rWR = c.data.regs rWR) (hC : c'.data.regs rC = c.data.regs rC)
+    (hQ : c'.data.regs regQ = c.data.regs regQ) : WrPre w regQ acc m c' :=
+  ⟨h.wpos, h1.trans h.one, hz.trans h.zero, hwr.trans h.wr,
+    by rw [hm, hC]; exact h.words, hQ.trans h.len, by rw [hC]; exact h.fit⟩
+
+/-- **Tail-position `.list t` serializer (`TSerI`)** using `rI` countdown and `rR` cons-cell pointer. -/
 @[expose] def tserList {S : Sig} {w : Nat} {enc : (b : S.Base) → S.den b → List Bool}
     {t : Ty S} (A : NSerI w enc regQ t [false])
     (hA_noRI : ∀ o, (A.code o).all (noWriteReg rI) = true) (π : List Bool) :
     TSerI w enc regQ (.list t) π where
-  code o :=
-    navCode π ++ (tserListPre ++
-      (loopC (.eq rI rZ) (o + (navCode π).length + 3) (tserListStep A) ++
-        wrConst regQ false (o + (navCode π).length + 3 + ((12 + A.len + 3) + 2))))
+  code o := navCode π ++ (tserListPre ++
+    (loopC (.eq rI rZ) (o + (navCode π).length + 3) (tserListStep A) ++
+      wrConst regQ false (o + (navCode π).length + 3 + ((12 + A.len + 3) + 2))))
   len := (navCode π).length + (3 + ((12 + A.len + 3) + 2 + 12))
-  code_length _ := by
-    simp [tserListPre, tserListStep, loopC_length, wrConst_length, A.code_length]; omega
-  qfree _ :=
-    (qfree_navCode π).append ((qfree_lit rfl).append
-      ((QFree.cons rfl (((qfree_wrConst regQ true _).append
-        ((A.qfree _).append (qfree_lit rfl))).append (qfree_lit rfl))).append
-      (qfree_wrConst regQ false _)))
+  code_length _ := by simp [tserListPre, tserListStep, loopC_length, wrConst_length, A.code_length]; omega
+  qfree _ := (qfree_navCode π).append ((qfree_lit rfl).append
+    ((QFree.cons rfl (((qfree_wrConst regQ true _).append
+      ((A.qfree _).append (qfree_lit rfl))).append (qfree_lit rfl))).append (qfree_wrConst regQ false _)))
   bits l := encodeListBits A.bits l
   time l := (navCode π).length + 4 + listTimeSum A.time l
-  bits_le_time l := by
-    have h := encodeListBits_le_time A.bits_le_time l
-    omega
+  bits_le_time l := by have := encodeListBits_le_time A.bits_le_time l; omega
   ok {ι spec _ _} M p o hb H R l acc hc := by
     obtain ⟨hnav, hrest0⟩ := blockAt_app hc rfl
-    obtain ⟨hpre, hrest1⟩ := blockAt_app hrest0 (rfl : tserListPre.length = 3)
+    have hpreLen : tserListPre.length = 3 := rfl
+    obtain ⟨hpre, hrest1⟩ := blockAt_app hrest0 hpreLen
     have hloopLen : (loopC (.eq rI rZ) (o + (navCode π).length + 3) (tserListStep A)).length =
-        (12 + A.len + 3) + 2 := by
-      simp [tserListStep, loopC_length, wrConst_length, A.code_length]; omega
+        (12 + A.len + 3) + 2 := by simp [tserListStep, loopC_length, wrConst_length, A.code_length]; omega
     obtain ⟨hloop, hfin⟩ := blockAt_app hrest1 hloopLen
-    have hloop' : BlockAt p (o + (navCode π).length + 3)
-        (loopC (.eq rI rZ) (o + (navCode π).length + 3) (tserListStep A)) := hloop
-    have hfin' : BlockAt p (o + (navCode π).length + 3 + ((12 + A.len + 3) + 2))
-        (wrConst regQ false (o + (navCode π).length + 3 + ((12 + A.len + 3) + 2))) := hfin
-    obtain ⟨hbr, hj, hbody⟩ := loopC_parts hloop'
+    obtain ⟨hbr, hj, hbody⟩ := loopC_parts hloop
     have hbodyLen : (tserListStep A (o + (navCode π).length + 3 + 1)).length = 12 + A.len + 3 := by
       simp [tserListStep, wrConst_length, A.code_length]; omega
     rw [hbodyLen] at hbr hj
     set oL := o + (navCode π).length + 3
     obtain ⟨hb1, hbr1⟩ := blockAt_app hbody (wrConst_length regQ true (oL + 1))
     obtain ⟨hb2, hb3⟩ := blockAt_app hbr1 (A.code_length (oL + 1 + 12))
-    -- Parameterize over entry memory/registers after `navCode π ++ tserListPre`
     have hP := (DetB.len_eq (det_straight (spec := spec) (w := w) (M := M) (p := p)
       tserListPre (o + (navCode π).length) hpre) (rfl : _ = 3)).mono'
       (Pre' := fun c => NSerPre w enc regQ hb H R (.list t) l π acc (encodeListBits A.bits l).length c ∧
         c.data.regs rX = navFrom c.data.mem R π)
       (Q' := fun c c' => c' = execs tserListPre c) (t' := 3)
       (fun c ⟨hc', hX⟩ => by
-        have hxH := hc'.repr.2.2.1
-        have hfH := hc'.fitsH
-        have hf1 : Fits w (c.data.regs rX + 1) := fits_mono (by rw [hX]; omega) hfH
+        have hxH := hc'.repr.2.2.1; have hf1 : Fits w (c.data.regs rX + 1) := fits_mono (by rw [hX]; omega) hc'.fitsH
         simp [tserListPre, SafeAll, Safe, exec, RAMBinOp.eval, hc'.wrPre.one, hf1])
       (fun _ _ _ _ => rfl) le_rfl
-    -- Loop invariant parameterized by `(m0, r0)` at loop entry
+    let step3 : List (RAMInstr numRegs) := [.bin .add rD rR rONE, .load rR rD, .bin .sub rI rI rONE]
     have hRest : ∃ gRest, DetB (spec := spec) w M p oL (((12 + A.len + 3) + 2) + 12)
-        (fun d => ∃ p0 : Nat,
-          WrPre w regQ acc (encodeListBits A.bits l).length d ∧
-          H ≤ d.data.regs rC ∧
-          d.data.regs rI = l.length ∧
-          d.data.regs rR = cellPtr d.data.mem p0 0 ∧
-          (∀ k (hk : k < l.length),
-            hb ≤ cellPtr d.data.mem p0 k ∧ cellPtr d.data.mem p0 k + 2 ≤ H ∧
+        (fun d => ∃ p0 : Nat, WrPre w regQ acc (encodeListBits A.bits l).length d ∧
+          H ≤ d.data.regs rC ∧ d.data.regs rI = l.length ∧ d.data.regs rR = cellPtr d.data.mem p0 0 ∧
+          (∀ k (hk : k < l.length), hb ≤ cellPtr d.data.mem p0 k ∧ cellPtr d.data.mem p0 k + 2 ≤ H ∧
             Repr w enc hb H d.data.mem t (l.get ⟨k, hk⟩) (d.data.mem (cellPtr d.data.mem p0 k))))
-        gRest
-        (TWrPost w regQ acc (encodeListBits A.bits l))
-        (1 + listTimeSum A.time l) := by
+        gRest (TWrPost w regQ acc (encodeListBits A.bits l)) (1 + listTimeSum A.time l) := by
       refine det_param _ (fun d => (d.data.mem, d.data.regs))
-        (fun mr d => (∃ p0 : Nat,
-          WrPre w regQ acc (encodeListBits A.bits l).length d ∧
-          H ≤ d.data.regs rC ∧
-          d.data.regs rI = l.length ∧
-          d.data.regs rR = cellPtr d.data.mem p0 0 ∧
-          (∀ k (hk : k < l.length),
-            hb ≤ cellPtr d.data.mem p0 k ∧ cellPtr d.data.mem p0 k + 2 ≤ H ∧
+        (fun mr d => (∃ p0 : Nat, WrPre w regQ acc (encodeListBits A.bits l).length d ∧
+          H ≤ d.data.regs rC ∧ d.data.regs rI = l.length ∧ d.data.regs rR = cellPtr d.data.mem p0 0 ∧
+          (∀ k (hk : k < l.length), hb ≤ cellPtr d.data.mem p0 k ∧ cellPtr d.data.mem p0 k + 2 ≤ H ∧
             Repr w enc hb H d.data.mem t (l.get ⟨k, hk⟩) (d.data.mem (cellPtr d.data.mem p0 k)))) ∧
-          (d.data.mem, d.data.regs) = mr)
-        _ (fun _ h => ⟨h, rfl⟩) ?_
+          (d.data.mem, d.data.regs) = mr) _ (fun _ h => ⟨h, rfl⟩) ?_
       rintro ⟨m0, r0⟩
-      -- Helper: prefix bits emitted before suffix of length `k`
-      let preBits : Nat → List Bool := fun k =>
-        (l.take (l.length - k)).flatMap (fun x => true :: A.bits x)
+      let preBits : Nat → List Bool := fun k => (l.take (l.length - k)).flatMap (fun x => true :: A.bits x)
       let remBits : Nat → List Bool := fun k => encodeListBits A.bits (l.drop (l.length - k))
-      have hSplitBits : ∀ k, k ≤ l.length →
-          preBits k ++ remBits k = encodeListBits A.bits l := by
-        intro k _
-        have htd : l.take (l.length - k) ++ l.drop (l.length - k) = l := List.take_append_drop _ _
-        dsimp only [preBits, remBits]
-        conv_rhs => rw [← htd]
-        clear htd
+      have hSplitBits : ∀ k, k ≤ l.length → preBits k ++ remBits k = encodeListBits A.bits l := by
+        intro k _; dsimp only [preBits, remBits]
+        conv_rhs => rw [← List.take_append_drop (l.length - k) l]
         induction (l.take (l.length - k)) with
         | nil => rfl
-        | cons x xs ih =>
-            simp only [List.flatMap_cons, List.cons_append, encodeListBits, List.append_assoc]
-            rw [ih]
-      let Inv : Nat → RAMCfg numRegs → Prop := fun k c =>
-        ∃ p0 : Nat,
-          k ≤ l.length ∧
-          WrPre w regQ (acc ++ preBits k) (remBits k).length c ∧
-          H ≤ r0 rC ∧
-          c.data.mem = writeWords m0 (r0 rC) (packBits w (acc ++ preBits k)) ∧
-          c.data.regs rI = k ∧
-          c.data.regs rR = cellPtr m0 p0 (l.length - k) ∧
-          (∀ i, i ≠ rX → i ≠ rT → i ≠ rI → i ≠ rD → i ≠ rN → i ≠ rSB → i ≠ rR → i ≠ regQ →
-            c.data.regs i = r0 i) ∧
-          (∀ j (hj : j < l.length),
-            hb ≤ cellPtr m0 p0 j ∧ cellPtr m0 p0 j + 2 ≤ H ∧
-            Repr w enc hb H m0 t (l.get ⟨j, hj⟩) (m0 (cellPtr m0 p0 j)))
-      -- Step body at countdown `k + 1`
+        | cons _ _ ih => simp only [List.flatMap_cons, List.cons_append, encodeListBits, List.append_assoc]; rw [ih]
+      let Inv : Nat → RAMCfg numRegs → Prop := fun k c => ∃ p0 : Nat,
+        k ≤ l.length ∧ WrPre w regQ (acc ++ preBits k) (remBits k).length c ∧ H ≤ r0 rC ∧
+        c.data.mem = writeWords m0 (r0 rC) (packBits w (acc ++ preBits k)) ∧
+        c.data.regs rI = k ∧ c.data.regs rR = cellPtr m0 p0 (l.length - k) ∧
+        (∀ i, i ≠ rX → i ≠ rT → i ≠ rI → i ≠ rD → i ≠ rN → i ≠ rSB → i ≠ rR → i ≠ regQ → c.data.regs i = r0 i) ∧
+        (∀ j (hj : j < l.length), hb ≤ cellPtr m0 p0 j ∧ cellPtr m0 p0 j + 2 ≤ H ∧
+          Repr w enc hb H m0 t (l.get ⟨j, hj⟩) (m0 (cellPtr m0 p0 j)))
       let tBk : Nat → Nat := fun k =>
-        if hk : k + 1 ≤ l.length then
-          16 + A.time (l.get ⟨l.length - (k + 1), by omega⟩) + 3
-        else 19
+        if hk : k + 1 ≤ l.length then 16 + A.time (l.get ⟨l.length - (k + 1), by omega⟩) + 3 else 19
       have hBodyAll : ∀ k, ∃ gBk,
-          DetB (spec := spec) w M p (oL + 1) (12 + A.len + 3)
-            (Inv (k + 1)) gBk (fun _ c' => Inv k c') (tBk k) := by
-        intro k
-        by_cases hkLe : k + 1 ≤ l.length
+          DetB (spec := spec) w M p (oL + 1) (12 + A.len + 3) (Inv (k + 1)) gBk (fun _ c' => Inv k c') (tBk k) := by
+        intro k; by_cases hkLe : k + 1 ≤ l.length
         · have hk : l.length - (k + 1) < l.length := by omega
-          let idx := l.length - (k + 1)
-          let elem := l.get ⟨idx, hk⟩
-          let accK := acc ++ preBits (k + 1)
-          obtain ⟨g1, h1⟩ := wrConstOK (spec := spec) (w := w) (M := M) (p := p) regQ true
-            accK (oL + 1) regQ_ge13 hb1
-          have h1k := det_keep_reg (reg := rI) hb1 (wrConst_regQ_noWrite_rI true _)
-            (DetB.len_eq h1 (wrConst_length _ _ _).symm)
+          let idx := l.length - (k + 1); let elem := l.get ⟨idx, hk⟩; let accK := acc ++ preBits (k + 1)
+          obtain ⟨g1, h1⟩ := wrConstOK (spec := spec) (w := w) (M := M) (p := p) regQ true accK (oL + 1) regQ_ge13 hb1
+          have h1k := det_keep_reg (reg := rI) hb1 (wrConst_regQ_noWrite_rI true _) (DetB.len_eq h1 (wrConst_length _ _ _).symm)
           rw [wrConst_length] at h1k
-          -- Parameterize `A.ok` by `c1.data.regs rR`
           obtain ⟨g2, h2⟩ := det_param (spec := spec) (w := w) (M := M) (p := p)
             (o := oL + 1 + 12) (len := A.len) (t := A.time elem)
-            (fun c1 => NSerPre w enc regQ hb H (c1.data.regs rR) t elem [false] (accK ++ [true])
-              (A.bits elem).length c1)
+            (fun c1 => NSerPre w enc regQ hb H (c1.data.regs rR) t elem [false] (accK ++ [true]) (A.bits elem).length c1)
             (fun c1 => c1.data.regs rR)
-            (fun Rcur c1 => NSerPre w enc regQ hb H Rcur t elem [false] (accK ++ [true])
-              (A.bits elem).length c1 ∧ c1.data.regs rR = Rcur)
-            (fun c1 c2 => WrPost w regQ (accK ++ [true]) (A.bits elem) c1 c2 ∧
-              c2.data.regs rI = c1.data.regs rI)
+            (fun Rcur c1 => NSerPre w enc regQ hb H Rcur t elem [false] (accK ++ [true]) (A.bits elem).length c1 ∧ c1.data.regs rR = Rcur)
+            (fun c1 c2 => WrPost w regQ (accK ++ [true]) (A.bits elem) c1 c2 ∧ c2.data.regs rI = c1.data.regs rI)
             (fun _ h => ⟨h, rfl⟩)
             (fun Rcur => by
-              obtain ⟨gA, hA0⟩ := A.ok (spec := spec) M p (oL + 1 + 12) hb H Rcur elem
-                (accK ++ [true]) hb2
-              have hAk := det_keep_reg (reg := rI) hb2 (hA_noRI _)
-                (DetB.len_eq hA0 (A.code_length _).symm)
-              rw [A.code_length] at hAk
-              exact ⟨gA, hAk.mono' (fun _ h => h.1) (fun _ _ _ hq _ => hq) le_rfl⟩)
+              obtain ⟨gA, hA0⟩ := A.ok (spec := spec) M p (oL + 1 + 12) hb H Rcur elem (accK ++ [true]) hb2
+              have hAk := det_keep_reg (reg := rI) hb2 (hA_noRI _) (DetB.len_eq hA0 (A.code_length _).symm)
+              rw [A.code_length] at hAk; exact ⟨gA, hAk.mono' (fun _ h => h.1) (fun _ _ _ hq _ => hq) le_rfl⟩)
           have h3 := (DetB.len_eq (det_straight (spec := spec) (w := w) (M := M) (p := p)
-            [.bin .add rD rR rONE, .load rR rD, .bin .sub rI rI rONE] ((oL + 1) + (12 + A.len))
-            (by rw [← Nat.add_assoc (oL + 1) 12 A.len]; exact hb3)) (rfl : _ = 3)).mono'
-            (Pre' := fun c2 => c2.data.regs rONE = 1 ∧ c2.data.regs rR + 2 ≤ H ∧ Fits w H ∧
-              1 ≤ c2.data.regs rI ∧ Fits w (c2.data.regs rI))
-            (Q' := fun c2 c3 => c3 = execs [.bin .add rD rR rONE, .load rR rD, .bin .sub rI rI rONE] c2)
-            (t' := 3)
+            step3 ((oL + 1) + (12 + A.len)) (by rw [← Nat.add_assoc (oL + 1) 12 A.len]; exact hb3)) (rfl : _ = 3)).mono'
+            (Pre' := fun c2 => c2.data.regs rONE = 1 ∧ c2.data.regs rR + 2 ≤ H ∧ Fits w H ∧ 1 ≤ c2.data.regs rI ∧ Fits w (c2.data.regs rI))
+            (Q' := fun c2 c3 => c3 = execs step3 c2) (t' := 3)
             (fun c2 ⟨h1o, hRH, hfH, hI1, hfI⟩ => by
               have hfR1 : Fits w (c2.data.regs rR + 1) := fits_mono (by omega) hfH
               have hfSub : Fits w (c2.data.regs rI - 1) := fits_mono (by omega) hfI
-              simp [SafeAll, Safe, exec, RAMBinOp.eval, h1o, hfR1, hfSub])
-            (fun _ _ _ _ => rfl) le_rfl
+              simp [step3, SafeAll, Safe, exec, RAMBinOp.eval, h1o, hfR1, hfSub]) (fun _ _ _ _ => rfl) le_rfl
           have hremDrop : l.drop (l.length - (k + 1)) = elem :: l.drop (l.length - k) := by
-            have h1' : l.length - k = (l.length - (k + 1)) + 1 := by omega
-            rw [h1', ← List.cons_getElem_drop_succ (h := hk)]
-            rfl
+            rw [show l.length - k = idx + 1 by omega, ← List.cons_getElem_drop_succ (h := hk)]; rfl
           have hremLen : (remBits (k + 1)).length = 1 + (A.bits elem).length + (remBits k).length := by
-            dsimp only [remBits]
-            rw [hremDrop, encodeListBits, List.length_cons, List.length_append]
-            omega
+            dsimp only [remBits]; rw [hremDrop, encodeListBits, List.length_cons, List.length_append]; omega
           have hpreStep : preBits k = preBits (k + 1) ++ (true :: A.bits elem) := by
-            dsimp only [preBits]
-            have h1' : l.length - k = idx + 1 := by omega
-            rw [h1', List.take_add_one, List.getElem?_eq_getElem hk, Option.toList_some,
-              List.flatMap_append, List.flatMap_singleton]
-            rfl
-          have h1' := h1k.mono' (Pre' := Inv (k + 1))
-            (Q' := fun c c1 => Inv (k + 1) c ∧ WrPost w regQ accK [true] c c1 ∧
-              c1.data.regs rI = c.data.regs rI)
-            (fun c ⟨_, _, hW, _⟩ => wrPre_mono hW (by omega))
-            (fun _ _ hcI hq => ⟨hcI, hq⟩) le_rfl
-          have h12 := det_seq h1' h2 (fun c _ _ ⟨⟨p0, _, hW, hHC, hm0, hIk, hRk, hfr, hcells⟩,
-              hq1, _⟩ => by
-            set c1 := g1 c
-            have hW1 : WrPre w regQ (accK ++ [true]) ((A.bits elem).length + (remBits k).length) c1 :=
-              wrPre_after_post regQ_ge13
-                (show WrPre w regQ accK (([true]).length + ((A.bits elem).length + (remBits k).length)) c by
-                  simpa [accK, hremLen, Nat.add_assoc] using hW) hq1
-            have hrC1 : c1.data.regs rC = r0 rC := by
-              rw [hq1.2.2 rC (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-                (by decide), hfr rC (by decide) (by decide) (by decide) (by decide) (by decide)
-                (by decide) (by decide) (by decide)]
-            have hrR1 : c1.data.regs rR = cellPtr m0 p0 idx := by
-              rw [hq1.2.2 rR (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-                (by decide), hRk]
-            have hm1 : c1.data.mem = writeWords m0 (r0 rC) (packBits w (accK ++ [true])) := by
-              rw [hq1.2.1, hm0, hfr rC (by decide) (by decide) (by decide) (by decide) (by decide)
-                (by decide) (by decide) (by decide)]
-              exact writeWords_writeWords_le _ _ (packBits_length_mono hW.wpos (by simp [accK]))
-            have hag1 : AgreeOn hb H m0 c1.data.mem := fun a _ ha => by
-              rw [hm1, writeWords_below _ _ _ (by omega)]
-            obtain ⟨_, hcpH, hRelem⟩ := hcells idx hk
-            have hm1_cp : c1.data.mem (cellPtr m0 p0 idx) = m0 (cellPtr m0 p0 idx) := by
-              rw [hm1, writeWords_below _ _ _ (by omega)]
-            refine ⟨wrPre_mono hW1 (by omega), rfl, by rw [hrC1]; exact hHC, ?_, ?_⟩
-            · simp [NavIn, hrR1]; omega
-            · simp only [navFrom, Bool.false_eq_true, ↓reduceIte, Nat.add_zero, hrR1, hm1_cp]
-              exact Repr_stable w enc hag1 t elem _ hRelem)
-          have h123 := det_seq h12 h3 (fun c _ _ ⟨⟨⟨p0, _, hW, hHC, _, hIk, hRk, hfr, hcells⟩,
-              hq1, hI1⟩, hq2, hI2⟩ => by
-            set c2 := g2 (g1 c)
-            have hr1_2 : c2.data.regs rONE = 1 := by
-              rw [hq2.2.2 rONE (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-                (by decide), hq1.2.2 rONE (by decide) (by decide) (by decide) (by decide) (by decide)
-                (by decide) (by decide)]
-              exact hW.one
-            have hrR_2 : c2.data.regs rR = cellPtr m0 p0 idx := by
-              rw [hq2.2.2 rR (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-                (by decide), hq1.2.2 rR (by decide) (by decide) (by decide) (by decide) (by decide)
-                (by decide) (by decide), hRk]
-            have hrC_0 : c.data.regs rC = r0 rC :=
-              hfr rC (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-                (by decide) (by decide)
-            have hfH : Fits w H := fits_mono (by omega) hW.fit
-            have hrI_2 : c2.data.regs rI = k + 1 := by rw [hI2, hI1, hIk]
-            -- Note `l.length ≤ (encodeListBits A.bits l).length`, and `Fits w (r0 rC + ...)`
-            have hll : l.length ≤ (acc ++ encodeListBits A.bits l).length := by
-              rw [← hSplitBits (k + 1) hkLe, List.length_append, List.length_append]
-              have h1l : (l.take idx).length ≤ (preBits (k + 1)).length := by
-                dsimp only [preBits]
-                clear *-
-                induction (l.take idx) with
-                | nil => simp
-                | cons _ xs ih => simp [List.flatMap_cons]; omega
-              have h2l : (l.drop idx).length ≤ (remBits (k + 1)).length := by
-                dsimp only [remBits]
-                clear *-
-                induction (l.drop idx) with
-                | nil => simp [encodeListBits]
-                | cons _ xs ih => simp [encodeListBits]; omega
-              have hsum : (l.take idx).length + (l.drop idx).length = l.length := by
-                rw [← List.length_append, List.take_append_drop]
-              omega
-            have hfI : Fits w (k + 1) := by
-              have hfitAll : Fits w (c.data.regs rC + (acc ++ preBits (k + 1)).length +
-                  (remBits (k + 1)).length) := hW.fit
-              have heqL : (acc ++ preBits (k + 1)).length + (remBits (k + 1)).length =
-                  (acc ++ encodeListBits A.bits l).length := by
-                rw [← List.length_append, List.append_assoc, hSplitBits (k + 1) hkLe]
-              exact fits_mono (by omega) hfitAll
-            exact ⟨hr1_2, by rw [hrR_2]; exact (hcells idx hk).2.1, hfH, by rw [hrI_2]; omega,
-              by rw [hrI_2]; exact hfI⟩)
+            dsimp only [preBits]; rw [show l.length - k = idx + 1 by omega, List.take_add_one,
+              List.getElem?_eq_getElem hk, Option.toList_some, List.flatMap_append, List.flatMap_singleton]; rfl
+          have h12 := det_seq
+            (h1k.mono' (Pre' := Inv (k + 1))
+              (Q' := fun c c1 => Inv (k + 1) c ∧ WrPost w regQ accK [true] c c1 ∧ c1.data.regs rI = c.data.regs rI)
+              (fun _ ⟨_, _, hW, _⟩ => wrPre_mono hW (by omega)) (fun _ _ hcI hq => ⟨hcI, hq⟩) le_rfl) h2
+            (fun c _ _ ⟨⟨p0, _, hW, hHC, hm0, _, hRk, hfr, hcells⟩, hq1, _⟩ => by
+              have hW1 := wrPre_after_post regQ_ge13 (show WrPre w regQ accK ([true].length + ((A.bits elem).length + (remBits k).length)) c by
+                simpa [accK, hremLen, Nat.add_assoc] using hW) hq1
+              have hrC0 : c.data.regs rC = r0 rC := hfr rC (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
+              have hrC1 : (g1 c).data.regs rC = r0 rC := (wrPost_reg hq1 rC).trans hrC0
+              have hrR1 : (g1 c).data.regs rR = cellPtr m0 p0 idx := (wrPost_reg hq1 rR).trans hRk
+              have hm1 : (g1 c).data.mem = writeWords m0 (r0 rC) (packBits w (accK ++ [true])) := by
+                rw [hq1.2.1, hm0, hrC0]; exact writeWords_writeWords_le _ _ (packBits_length_mono hW.wpos (by simp [accK]))
+              have hag1 : AgreeOn hb H m0 (g1 c).data.mem := fun a _ ha => by rw [hm1, writeWords_below _ _ _ (by omega)]
+              obtain ⟨_, hcpH, hRelem⟩ := hcells idx hk
+              have hm1_cp : (g1 c).data.mem (cellPtr m0 p0 idx) = m0 (cellPtr m0 p0 idx) := by rw [hm1, writeWords_below _ _ _ (by omega)]
+              exact ⟨wrPre_mono hW1 (by omega), rfl, by rw [hrC1]; exact hHC, by simp [NavIn, hrR1]; omega,
+                by simp only [navFrom, Bool.false_eq_true, ↓reduceIte, Nat.add_zero, hrR1, hm1_cp]; exact Repr_stable w enc hag1 t elem _ hRelem⟩)
+          have h123 := det_seq h12 h3 (fun c _ _ ⟨⟨⟨p0, _, hW, hHC, _, hIk, hRk, hfr, hcells⟩, hq1, hI1⟩, hq2, hI2⟩ => by
+            have hr1_2 : (g2 (g1 c)).data.regs rONE = 1 := (wrPost_reg hq2 rONE).trans ((wrPost_reg hq1 rONE).trans hW.one)
+            have hrR_2 : (g2 (g1 c)).data.regs rR = cellPtr m0 p0 idx := (wrPost_reg hq2 rR).trans ((wrPost_reg hq1 rR).trans hRk)
+            have hrC0 : c.data.regs rC = r0 rC := hfr rC (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
+            have hrI_2 : (g2 (g1 c)).data.regs rI = k + 1 := by rw [hI2, hI1, hIk]
+            have hll := len_le_encodeListBits A.bits l
+            have heqL : (acc ++ preBits (k + 1)).length + (remBits (k + 1)).length = (acc ++ encodeListBits A.bits l).length := by
+              rw [← List.length_append, List.append_assoc, hSplitBits (k + 1) hkLe]
+            have hfitAll : Fits w (c.data.regs rC + (acc ++ preBits (k + 1)).length + (remBits (k + 1)).length) := hW.fit
+            exact ⟨hr1_2, by rw [hrR_2]; exact (hcells idx hk).2.1, fits_mono (by omega) hW.fit,
+              by rw [hrI_2]; omega, by rw [hrI_2]; exact fits_mono (by simp only [List.length_append] at heqL hfitAll ⊢; omega) hfitAll⟩)
           refine ⟨_, (DetB.len_eq (len' := 12 + A.len + 3) h123 (by omega)).mono' (fun _ h => h)
             (fun c _ _ ⟨⟨⟨⟨p0, _, hW, hHC, hm0, hIk, hRk, hfr, hcells⟩, hq1, hI1⟩, hq2, hI2⟩, _⟩ => ?_)
             (by dsimp only [tBk, elem, idx]; split_ifs; omega)⟩
-          set c2 := g2 (g1 c)
           have hq12 := wrPost_trans regQ_ge13 hW.wpos hq1 hq2
-          have hW2 : WrPre w regQ (acc ++ preBits k) (remBits k).length c2 := by
-            have hW' := wrPre_after_post regQ_ge13
-              (show WrPre w regQ accK (([true] ++ A.bits elem).length + (remBits k).length) c from
-                wrPre_mono hW (by simp [hremLen]))
-              hq12
-            simpa only [accK, hpreStep, List.append_assoc, List.cons_append, List.nil_append] using hW'
-          have hr1_2 : c2.data.regs rONE = 1 := by
-            rw [hq12.2.2 rONE (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-              (by decide)]
-            exact hW.one
-          have hrR_2 : c2.data.regs rR = cellPtr m0 p0 idx := by
-            rw [hq12.2.2 rR (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-              (by decide), hRk]
-          have hrI_2 : c2.data.regs rI = k + 1 := by rw [hI2, hI1, hIk]
-          have hm2 : c2.data.mem = writeWords m0 (r0 rC) (packBits w (acc ++ preBits k)) := by
-            rw [hq12.2.1, hm0, hfr rC (by decide) (by decide) (by decide) (by decide) (by decide)
-              (by decide) (by decide) (by decide), hpreStep]
+          have hW2 : WrPre w regQ (acc ++ preBits k) (remBits k).length (g2 (g1 c)) := by
+            simpa only [accK, hpreStep, List.append_assoc, List.cons_append, List.nil_append] using
+              wrPre_after_post regQ_ge13 (show WrPre w regQ accK (([true] ++ A.bits elem).length + (remBits k).length) c from
+                wrPre_mono hW (by simp [hremLen])) hq12
+          have hr1_2 : (g2 (g1 c)).data.regs rONE = 1 := (wrPost_reg hq12 rONE).trans hW.one
+          have hrR_2 : (g2 (g1 c)).data.regs rR = cellPtr m0 p0 idx := (wrPost_reg hq12 rR).trans hRk
+          have hrI_2 : (g2 (g1 c)).data.regs rI = k + 1 := by rw [hI2, hI1, hIk]
+          have hrC0 : c.data.regs rC = r0 rC := hfr rC (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
+          have hm2 : (g2 (g1 c)).data.mem = writeWords m0 (r0 rC) (packBits w (acc ++ preBits k)) := by
+            rw [hq12.2.1, hm0, hrC0, hpreStep]
             simp only [accK, List.append_assoc, List.cons_append, List.nil_append]
             exact writeWords_writeWords_le _ _ (packBits_length_mono hW.wpos (by simp))
-          have hm2_next : c2.data.mem (cellPtr m0 p0 idx + 1) = m0 (cellPtr m0 p0 idx + 1) := by
-            have hcp2 := (hcells idx hk).2.1
-            rw [hm2, writeWords_below _ _ _ (by omega)]
+          have hm2_next : (g2 (g1 c)).data.mem (cellPtr m0 p0 idx + 1) = m0 (cellPtr m0 p0 idx + 1) := by
+            have := (hcells idx hk).2.1; rw [hm2, writeWords_below _ _ _ (by omega)]
           have hcpStep : cellPtr m0 p0 (l.length - k) = m0 (cellPtr m0 p0 idx + 1) := by
-            have h1' : l.length - k = idx + 1 := by omega
-            rw [h1']
-            have hAux : ∀ (n q0 : Nat), cellPtr m0 q0 (n + 1) = m0 (cellPtr m0 q0 n + 1) := by
-              intro n
-              induction n with
-              | zero => intro _; rfl
-              | succ n ih => intro q0; exact ih (m0 (q0 + 1))
-            exact hAux idx p0
-          refine ⟨p0, by omega, ?_, hHC, by simpa [exec] using hm2, ?_, ?_, ?_, hcells⟩
-          · obtain ⟨hw0, ho0, hz0, hwr0, hwd0, hl0, hf0⟩ := hW2
-            exact ⟨hw0, by simpa [exec, rD, rR, rI, rONE] using ho0,
-              by simpa [exec, rD, rR, rI, rZ] using hz0,
-              by simpa [exec, rD, rR, rI, rWR] using hwr0,
-              by simpa [exec, rD, rR, rI, rC] using hwd0,
-              by simpa [exec, rD, rR, rI, regQ] using hl0,
-              by simpa [exec, rD, rR, rI, rC] using hf0⟩
-          · simp [exec, RAMBinOp.eval, hrI_2, hr1_2]
-          · simp [exec, RAMBinOp.eval, hrR_2, hr1_2, hm2_next, hcpStep]
-          · intro i i1 i2 i3 i4 i5 i6 i7 i8
-            have he3 : (execs [.bin .add rD rR rONE, .load rR rD, .bin .sub rI rI rONE] c2).data.regs i =
-                c2.data.regs i := by simp [exec, i3, i4, i7]
-            rw [he3, hq12.2.2 i i1 i2 i3 i4 i5 i6 i8, hfr i i1 i2 i3 i4 i5 i6 i7 i8]
-        · -- Impossible `k + 1 > l.length`: vacuous `DetB`
-          exact ⟨id, (det_vac (spec := spec) (w := w) (M := M) (p := p)
-            (oL + 1) (12 + A.len + 3) (tBk k) id (fun _ _ => False)).mono'
+            rw [show l.length - k = idx + 1 by omega]; exact cellPtr_succ m0 idx p0
+          refine ⟨p0, by omega, wrPre_execs_regs hW2 rfl (by simp [step3, exec, rD, rR, rI, rONE])
+              (by simp [step3, exec, rD, rR, rI, rZ]) (by simp [step3, exec, rD, rR, rI, rWR])
+              (by simp [step3, exec, rD, rR, rI, rC]) (by simp [step3, exec, rD, rR, rI, regQ]),
+            hHC, by simpa [step3, exec] using hm2,
+            by simp [step3, exec, RAMBinOp.eval, hrI_2, hr1_2],
+            by simp [step3, exec, RAMBinOp.eval, hrR_2, hr1_2, hm2_next, hcpStep],
+            fun i i1 i2 i3 i4 i5 i6 i7 i8 => by
+              rw [show (execs step3 (g2 (g1 c))).data.regs i = (g2 (g1 c)).data.regs i by simp [step3, exec, i3, i4, i7],
+                hq12.2.2 i i1 i2 i3 i4 i5 i6 i8, hfr i i1 i2 i3 i4 i5 i6 i7 i8], hcells⟩
+        · exact ⟨id, (det_vac (spec := spec) (w := w) (M := M) (p := p) (oL + 1) (12 + A.len + 3) (tBk k) id (fun _ _ => False)).mono'
             (fun _ ⟨_, hkLe', _⟩ => absurd hkLe' hkLe) (fun _ _ _ h => h.elim) le_rfl⟩
       choose gBk hgBk using hBodyAll
-      have hLoop := det_loop_sum (spec := spec) (w := w) (M := M) (p := p) (o := oL)
-        (lb := 12 + A.len + 3) (.eq rI rZ) Inv (gB := gBk) (tB := tBk)
-        hbr hj
-        (fun k c pc' ⟨p0, hk, hW, hHC, hm, hI, hR, hfr, hc0⟩ =>
-          ⟨p0, hk, wrPre_goto pc' hW, hHC, hm, hI, hR, hfr, hc0⟩)
-        (fun c _ ⟨_, _, hW, _, _, hI0, _⟩ => by simp [condHolds, hI0, hW.zero])
-        (fun k c _ ⟨_, _, hW, _, _, hIS, _⟩ => by simp [condHolds, hIS, hW.zero])
-        hgBk l.length
-      -- Final `false` nil tag after loop exit (`k = 0`)
-      let accEnd := acc ++ preBits 0
-      obtain ⟨gF, hF⟩ := wrConstOK (spec := spec) (w := w) (M := M) (p := p) regQ false
-        accEnd (oL + ((12 + A.len + 3) + 2)) regQ_ge13 hfin'
-      have hLF := det_seq hLoop hF
-        (fun _ _ _ ⟨_, _, hW, _⟩ => by
-          simpa [remBits, Nat.sub_zero, List.drop_length, encodeListBits] using hW)
+      have hLoop := det_loop_sum (spec := spec) (w := w) (M := M) (p := p) (o := oL) (lb := 12 + A.len + 3)
+        (.eq rI rZ) Inv (gB := gBk) (tB := tBk) hbr hj
+        (fun _ _ pc' ⟨p0, hk, hW, hHC, hm, hI, hR, hfr, hc0⟩ => ⟨p0, hk, wrPre_goto pc' hW, hHC, hm, hI, hR, hfr, hc0⟩)
+        (fun _ _ ⟨_, _, hW, _, _, hI0, _⟩ => by simp [condHolds, hI0, hW.zero])
+        (fun _ _ _ ⟨_, _, hW, _, _, hIS, _⟩ => by simp [condHolds, hIS, hW.zero]) hgBk l.length
+      obtain ⟨_, hF⟩ := wrConstOK (spec := spec) (w := w) (M := M) (p := p) regQ false (acc ++ preBits 0)
+        (oL + ((12 + A.len + 3) + 2)) regQ_ge13 hfin
+      have hLF := det_seq hLoop hF (fun _ _ _ ⟨_, _, hW, _⟩ => by
+        simpa [remBits, Nat.sub_zero, List.drop_length, encodeListBits] using hW)
       rw [wrConst_length] at hLF
       have hTimeBound : loopTSum tBk l.length + 16 ≤ 1 + listTimeSum A.time l := by
-        have hAux : ∀ k, k ≤ l.length →
-            loopTSum tBk k + 16 ≤ 1 + listTimeSum A.time (l.drop (l.length - k)) := by
-          intro k hk
-          induction k with
-          | zero =>
-              simp [loopTSum, List.drop_length, listTimeSum]
+        have hAux : ∀ k, k ≤ l.length → loopTSum tBk k + 16 ≤ 1 + listTimeSum A.time (l.drop (l.length - k)) := by
+          intro k hk; induction k with
+          | zero => simp [loopTSum, List.drop_length, listTimeSum]
           | succ k ih =>
               have hk' : l.length - (k + 1) < l.length := by omega
-              have hdrop : l.drop (l.length - (k + 1)) =
-                  l.get ⟨l.length - (k + 1), hk'⟩ :: l.drop (l.length - k) := by
-                have h1' : l.length - k = (l.length - (k + 1)) + 1 := by omega
-                rw [h1', ← List.cons_getElem_drop_succ (h := hk')]
-                rfl
-              have ih0 := ih (by omega)
-              rw [loopTSum, hdrop, listTimeSum]
-              have htBk : tBk k = 16 + A.time (l.get ⟨l.length - (k + 1), hk'⟩) + 3 := by
-                dsimp only [tBk]; split_ifs; rfl
-              rw [htBk]
-              omega
+              rw [loopTSum, show l.drop (l.length - (k + 1)) = l.get ⟨l.length - (k + 1), hk'⟩ :: l.drop (l.length - k) by
+                rw [show l.length - k = l.length - (k + 1) + 1 by omega, ← List.cons_getElem_drop_succ (h := hk')]; rfl,
+                listTimeSum, show tBk k = 16 + A.time (l.get ⟨l.length - (k + 1), hk'⟩) + 3 by dsimp [tBk]; split_ifs; rfl]
+              have := ih (by omega); omega
         simpa using hAux l.length le_rfl
       refine ⟨_, hLF.mono'
         (fun d ⟨⟨p0, hW, hHC, hIl, hRp, hcells⟩, hmr⟩ => by
           cases hmr
-          refine ⟨p0, le_rfl, ?_, hHC, ?_, hIl, by rw [Nat.sub_self]; exact hRp,
-            fun _ _ _ _ _ _ _ _ _ => rfl, hcells⟩
-          · simpa [preBits, remBits] using hW
-          · simp only [preBits, Nat.sub_self, List.take_zero, List.flatMap_nil, List.append_nil]
-            exact (writeWords_self hW.words).symm)
-        (fun d _ ⟨_, hmr⟩ ⟨⟨_, _, hW0, _, hmL, _, _, hfrL, _⟩, hqF⟩ _ => ?_)
-        hTimeBound⟩
+          exact ⟨p0, le_rfl, by simpa [preBits, remBits] using hW, hHC,
+            by simpa [preBits] using (writeWords_self hW.words).symm, hIl, by rw [Nat.sub_self]; exact hRp,
+            fun _ _ _ _ _ _ _ _ _ => rfl, hcells⟩)
+        (fun d _ ⟨_, hmr⟩ ⟨⟨_, _, hW0, _, hmL, _, _, hfrL, _⟩, hqF⟩ _ => ?_) hTimeBound⟩
       cases hmr
-      have heqBits : accEnd ++ [false] = acc ++ encodeListBits A.bits l := by
-        have hs := hSplitBits 0 (Nat.zero_le _)
-        simpa [accEnd, remBits, Nat.sub_zero, List.drop_length, encodeListBits, List.append_assoc]
-          using congrArg (acc ++ ·) hs
-      refine ⟨by rw [hqF.1, heqBits], ?_, fun i i1 i2 i3 i4 i5 i6 i7 i8 => ?_⟩
-      · have hrCL : (loopGSum oL (oL + (12 + A.len + 3) + 2) gBk l.length d).data.regs rC = d.data.regs rC :=
-          hfrL rC (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-            (by decide) (by decide)
-        rw [hqF.2.1, hrCL, hmL, heqBits]
-        exact writeWords_writeWords_le _ _ (packBits_length_mono hW0.wpos (by
-          rw [← heqBits]; simp [accEnd]))
-      · rw [hqF.2.2 i i1 i2 i3 i4 i5 i6 i8, hfrL i i1 i2 i3 i4 i5 i6 i7 i8]
-    obtain ⟨gRest, hRest0⟩ := hRest
+      have heqBits : (acc ++ preBits 0) ++ [false] = acc ++ encodeListBits A.bits l := by
+        simpa [remBits, Nat.sub_zero, List.drop_length, encodeListBits, List.append_assoc] using
+          congrArg (acc ++ ·) (hSplitBits 0 (Nat.zero_le _))
+      have hrCL : (loopGSum oL (oL + (12 + A.len + 3) + 2) gBk l.length d).data.regs rC = d.data.regs rC :=
+        hfrL rC (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
+      refine ⟨by rw [hqF.1, heqBits], ?_, fun i i1 i2 i3 i4 i5 i6 i7 i8 => by
+        rw [hqF.2.2 i i1 i2 i3 i4 i5 i6 i8, hfrL i i1 i2 i3 i4 i5 i6 i7 i8]⟩
+      rw [hqF.2.1, hrCL, hmL, heqBits]
+      exact writeWords_writeWords_le _ _ (packBits_length_mono hW0.wpos (by rw [← heqBits]; simp))
+    obtain ⟨_, hRest0⟩ := hRest
     have hPR := det_seq hP hRest0 (fun c _ ⟨hc', hX⟩ rfl => by
       obtain ⟨_, _, hxH, hlenM, _, hcells⟩ := hc'.repr
-      set hdr := navFrom c.data.mem R π
-      refine ⟨c.data.mem (hdr + 1), ?_, by simpa [tserListPre, exec] using hc'.hpLeC, ?_, ?_, ?_⟩
-      · obtain ⟨hw0, ho0, hz0, hwr0, hwd0, hl0, hf0⟩ := hc'.wrPre
-        exact ⟨hw0, by simpa [tserListPre, exec, rI, rD, rR, rONE] using ho0,
-          by simpa [tserListPre, exec, rI, rD, rR, rZ] using hz0,
-          by simpa [tserListPre, exec, rI, rD, rR, rWR] using hwr0,
-          by simpa [tserListPre, exec, rI, rD, rR, rC] using hwd0,
-          by simpa [tserListPre, exec, rI, rD, rR, regQ] using hl0,
-          by simpa [tserListPre, exec, rI, rD, rR, rC] using hf0⟩
-      · simp [tserListPre, exec, hX, hdr, hlenM]
-      · simp [tserListPre, exec, RAMBinOp.eval, hc'.wrPre.one, hX, hdr, cellPtr]
-      · simpa [tserListPre, exec] using hcells)
+      exact ⟨c.data.mem (navFrom c.data.mem R π + 1),
+        wrPre_execs_regs hc'.wrPre (by simp [tserListPre, exec]) (by simp [tserListPre, exec, rI, rD, rR, rONE])
+          (by simp [tserListPre, exec, rI, rD, rR, rZ]) (by simp [tserListPre, exec, rI, rD, rR, rWR])
+          (by simp [tserListPre, exec, rI, rD, rR, rC]) (by simp [tserListPre, exec, rI, rD, rR, regQ]),
+        by simpa [tserListPre, exec] using hc'.hpLeC, by simp [tserListPre, exec, hX, hlenM],
+        by simp [tserListPre, exec, RAMBinOp.eval, hc'.wrPre.one, hX, cellPtr],
+        by simpa [tserListPre, exec] using hcells⟩)
     have hPR' := DetB.len_eq (len' := 3 + ((12 + A.len + 3) + 2 + 12))
-      (hPR.mono' (Q' := TWrPost w regQ acc (encodeListBits A.bits l))
-        (fun _ h => h) (fun c _ _ ⟨_, hq⟩ => by
-          obtain ⟨hl, hm, hr⟩ := hq
-          refine ⟨hl, by simpa [tserListPre, exec, rI, rD, rR, rC] using hm,
-            fun i i1 i2 i3 i4 i5 i6 i7 i8 => ?_⟩
-          rw [hr i i1 i2 i3 i4 i5 i6 i7 i8]
-          simp [tserListPre, exec, i3, i4, i7]) le_rfl) (by omega)
+      (hPR.mono' (Q' := TWrPost w regQ acc (encodeListBits A.bits l)) (fun _ h => h)
+        (fun _ _ _ ⟨_, hl, hm, hr⟩ => ⟨hl, by simpa [tserListPre, exec, rI, rD, rR, rC] using hm,
+          fun i i1 i2 i3 i4 i5 i6 i7 i8 => by rw [hr i i1 i2 i3 i4 i5 i6 i7 i8]; simp [tserListPre, exec, i3, i4, i7]⟩)
+        le_rfl) (by omega)
     exact ⟨_, (det_after_navTSer regQ_ge13 hnav hPR').mono'
-      (t' := (navCode π).length + 4 + listTimeSum A.time l)
-      (fun _ h => h) (fun _ _ _ hq => hq) (by omega)⟩
+      (t' := (navCode π).length + 4 + listTimeSum A.time l) (fun _ h => h) (fun _ _ _ hq => hq) (by omega)⟩
 
 /-- Wrapped `SerFOK` block around a root `TSerI`. -/
 @[expose] def nwTSerCode {S : Sig} {w : Nat} {enc : (b : S.Base) → S.den b → List Bool}
@@ -1737,8 +1352,7 @@ theorem qfree_nwTSerCode {S : Sig} {w : Nat} {enc : (b : S.Base) → S.den b →
     QFree (nwTSerCode S0 src o) :=
   (qfree_lit rfl).append ((S0.qfree (o + 5)).append (qfree_lit rfl))
 
-/-- **`nwTSerCode S0` meets `Codec.SerFOK`**, and therefore `CompileSim.SerOKP` on any budget
-`P v → 2 * (5 + S0.time v + 5) ≤ T`. -/
+/-- **`nwTSerCode S0` meets `Codec.SerFOK`**. -/
 theorem nwTSer_serFOK {S : Sig} {w : Nat} (hw : 0 < w)
     {enc : (b : S.Base) → S.den b → List Bool} {lenR : Fin numRegs} (h13 : 13 ≤ lenR.val)
     {t : Ty S} (S0 : TSerI w enc lenR t [])
@@ -1752,99 +1366,65 @@ theorem nwTSer_serFOK {S : Sig} {w : Nat} (hw : 0 < w)
   obtain ⟨hbP, hrest⟩ := blockAt_app hc (nwSerPre_length w src lenR)
   obtain ⟨hbS, hbE⟩ := blockAt_app hrest (S0.code_length (o + 5))
   rw [show o + 5 + S0.len = o + (5 + S0.len) by omega] at hbE
-  have hP : DetB (spec := spec) w M p o 5
-      (SerFPre w enc hb src regC (5 + S0.time v + 5) t v)
+  have hP : DetB (spec := spec) w M p o 5 (SerFPre w enc hb src regC (5 + S0.time v + 5) t v)
       (execs (nwSerPre w src lenR)) (fun _ _ => True) 5 :=
     (det_straight (spec := spec) (w := w) (M := M) (p := p) (nwSerPre w src lenR) o hbP).mono'
       (fun c _ => nwSerPre_safe hw src lenR c) (fun _ _ _ _ => trivial) le_rfl
-  obtain ⟨gMid, hMid⟩ := det_param (spec := spec) (w := w) (M := M) (p := p)
-    (o := o + 5) (len := S0.len) (t := S0.time v)
-    (fun d => NSerPre w enc lenR hb (d.data.regs regHp) (d.data.regs rR) t v [] []
-      (S0.bits v).length d)
+  obtain ⟨gMid, hMid⟩ := det_param (spec := spec) (w := w) (M := M) (p := p) (o := o + 5)
+    (len := S0.len) (t := S0.time v)
+    (fun d => NSerPre w enc lenR hb (d.data.regs regHp) (d.data.regs rR) t v [] [] (S0.bits v).length d)
     (fun d => (d.data.regs regHp, d.data.regs rR))
     (fun hr d => NSerPre w enc lenR hb hr.1 hr.2 t v [] [] (S0.bits v).length d ∧
       (d.data.regs regHp, d.data.regs rR) = hr)
-    (TWrPost w lenR [] (S0.bits v))
-    (fun _ h => ⟨h, rfl⟩)
-    (fun hr => by
-      obtain ⟨g, hg⟩ := S0.ok (spec := spec) M p (o + 5) hb hr.1 hr.2 v [] hbS
-      exact ⟨g, hg.mono' (fun _ h => h.1) (fun _ _ _ hq _ => hq) le_rfl⟩)
+    (TWrPost w lenR [] (S0.bits v)) (fun _ h => ⟨h, rfl⟩)
+    (fun hr => let ⟨g, hg⟩ := S0.ok (spec := spec) M p (o + 5) hb hr.1 hr.2 v [] hbS
+      ⟨g, hg.mono' (fun _ h => h.1) (fun _ _ _ hq _ => hq) le_rfl⟩)
+  have hbt := S0.bits_le_time v
   have h1 := det_seq hP hMid (fun c _ hpre _ => by
     obtain ⟨m1, rR1, rONE1, rZ1, rWR1, rL1, ro1⟩ := nwSerPre_facts w src lenR h13 c
     have rHp1 : (execs (nwSerPre w src lenR) c).data.regs regHp = c.data.regs regHp :=
       ro1 regHp (by decide) (by decide) (by decide) (by decide) (lenR_ne h13 (by decide)).symm
     have rC1 : (execs (nwSerPre w src lenR) c).data.regs rC = c.data.regs regC :=
       ro1 rC (by decide) (by decide) (by decide) (by decide) (lenR_ne h13 (by decide)).symm
-    have hbt := S0.bits_le_time v
-    have hW0 : WordsAt (execs (nwSerPre w src lenR) c).data.mem
-        ((execs (nwSerPre w src lenR) c).data.regs rC) (packBits w []) := by
-      intro _ hk
-      have h0 : wordsFor w 0 = 0 := by
-        simp [wordsFor, show w ≠ 0 by omega, Nat.div_eq_of_lt (show w - 1 < w by omega)]
-      have hk' : _ < wordsFor w ([] : List Bool).length := packBits_length hw [] ▸ hk
-      simp [h0] at hk'
-    refine ⟨⟨hw, rONE1, rZ1, rWR1, hW0, rL1, ?_⟩, rfl, ?_, trivial, ?_⟩
-    · rw [rC1, List.length_nil]; exact fits_mono (by omega) hpre.2.2
-    · rw [rHp1, rC1]; exact hpre.2.1
-    · rw [rHp1, m1, rR1]; exact hpre.1)
+    have hW0 : WordsAt (execs (nwSerPre w src lenR) c).data.mem ((execs (nwSerPre w src lenR) c).data.regs rC) (packBits w []) := by
+      intro _ hk; have hk' : _ < wordsFor w ([] : List Bool).length := packBits_length hw [] ▸ hk
+      simp [wordsFor, show w ≠ 0 by omega, Nat.div_eq_of_lt (show w - 1 < w by omega)] at hk'
+    exact ⟨⟨hw, rONE1, rZ1, rWR1, hW0, rL1, by rw [rC1, List.length_nil]; exact fits_mono (by omega) hpre.2.2⟩,
+      rfl, by rw [rHp1, rC1]; exact hpre.2.1, trivial, by rw [rHp1, m1, rR1]; exact hpre.1⟩)
   have hE : DetB (spec := spec) w M p (o + (5 + S0.len)) 5
       (fun e => e.data.regs rWR = w ∧ Fits w (e.data.regs rC + e.data.regs lenR))
       (execs (nwSerPost lenR)) (fun _ _ => True) 5 :=
     (det_straight (spec := spec) (w := w) (M := M) (p := p) (nwSerPost lenR) _ hbE).mono'
       (fun e ⟨hwr, hfit⟩ => nwSerPost_safe hw lenR h13 e hwr hfit) (fun _ _ _ _ => trivial) le_rfl
-  have h2 := det_seq h1 hE (fun c _ hpre ⟨_, hq1⟩ => by
+  have midRegs : ∀ c, TWrPost w lenR [] (S0.bits v) (execs (nwSerPre w src lenR) c) (gMid (execs (nwSerPre w src lenR) c)) →
+      (execs (nwSerPre w src lenR) c).data.regs rC = c.data.regs regC ∧
+      (gMid (execs (nwSerPre w src lenR) c)).data.regs rWR = w ∧
+      (gMid (execs (nwSerPre w src lenR) c)).data.regs rC = c.data.regs regC := by
+    intro c hq1
     obtain ⟨_, _, _, _, rWR1, _, ro1⟩ := nwSerPre_facts w src lenR h13 c
-    have rC1 : (execs (nwSerPre w src lenR) c).data.regs rC = c.data.regs regC :=
-      ro1 rC (by decide) (by decide) (by decide) (by decide) (lenR_ne h13 (by decide)).symm
-    have rWR2 : (gMid (execs (nwSerPre w src lenR) c)).data.regs rWR = w := by
-      rw [hq1.2.2 rWR (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-        (by decide) (lenR_ne h13 (by decide)).symm, rWR1]
-    have rC2 : (gMid (execs (nwSerPre w src lenR) c)).data.regs rC = c.data.regs regC := by
-      rw [hq1.2.2 rC (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-        (by decide) (lenR_ne h13 (by decide)).symm, rC1]
-    have hbt := S0.bits_le_time v
-    refine ⟨rWR2, ?_⟩
-    rw [rC2, hq1.1, List.nil_append]
-    exact fits_mono (by omega) hpre.2.2)
-  have hNQ := noQ_of_block hc (qfree_nwTSerCode S0 src o)
-  rw [nwTSerCode_length] at hNQ
-  refine ⟨_, h2.mono (fun _ h => h) (fun c c' hcc hh => ?_) le_rfl⟩
-  obtain ⟨hpc, hpre⟩ := hcc
-  obtain ⟨hpc', rfl, ⟨⟨-, hq1⟩, -⟩⟩ := hh
-  refine ⟨hpc', ?_⟩
+    have rC1 := ro1 rC (by decide) (by decide) (by decide) (by decide) (lenR_ne h13 (by decide)).symm
+    exact ⟨rC1, (tWrPost_reg hq1 rWR (h8 := (lenR_ne h13 (by decide)).symm)).trans rWR1,
+      (tWrPost_reg hq1 rC (h8 := (lenR_ne h13 (by decide)).symm)).trans rC1⟩
+  have h2 := det_seq h1 hE (fun c _ hpre ⟨_, hq1⟩ => by
+    obtain ⟨_, rWR2, rC2⟩ := midRegs c hq1
+    exact ⟨rWR2, by rw [rC2, hq1.1, List.nil_append]; exact fits_mono (by omega) hpre.2.2⟩)
+  have hNQ := noQ_of_block hc (qfree_nwTSerCode S0 src o); rw [nwTSerCode_length] at hNQ
+  refine ⟨_, h2.mono (fun _ h => h) ?_ le_rfl⟩
+  rintro c c' ⟨hpc, hpre⟩ ⟨hpc', rfl, ⟨⟨-, hq1⟩, -⟩⟩
   have hq := DetB.queries h2 hNQ hpc hpre
-  set d := execs (nwSerPre w src lenR) c
-  set e := gMid d
-  obtain ⟨m1, _, _, _, rWR1, _, ro1⟩ := nwSerPre_facts w src lenR h13 c
-  have rC1 : d.data.regs rC = c.data.regs regC :=
-    ro1 rC (by decide) (by decide) (by decide) (by decide) (lenR_ne h13 (by decide)).symm
-  have rWR2 : e.data.regs rWR = w := by
-    rw [hq1.2.2 rWR (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-      (by decide) (lenR_ne h13 (by decide)).symm, rWR1]
-  have rC2 : e.data.regs rC = c.data.regs regC := by
-    rw [hq1.2.2 rC (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-      (by decide) (lenR_ne h13 (by decide)).symm, rC1]
-  obtain ⟨m3, rC3, ro3⟩ := nwSerPost_facts hw lenR h13 e rWR2
-  have rL3 : (execs (nwSerPost lenR) e).data.regs lenR = (S0.bits v).length := by
-    rw [ro3 lenR (lenR_ne h13 (by decide)) (lenR_ne h13 (by decide)) (lenR_ne h13 (by decide)),
-      hq1.1, List.nil_append]
-  have hpLen : (packBits w (S0.bits v)).length = wordsFor w (S0.bits v).length :=
-    packBits_length hw (S0.bits v)
-  have hwfLe : wordsFor w (S0.bits v).length ≤ (S0.bits v).length :=
-    wordsFor_le_self w (S0.bits v).length
-  have hbt := S0.bits_le_time v
-  refine ⟨packBits w (S0.bits v), ⟨rfl, rL3⟩, by dsimp only; rw [hpLen]; omega, ?_, ?_, ?_, hq,
-    fun i hi => ?_⟩
-  · rw [m3, hq1.2.1, List.nil_append, m1, rC1]
-  · change (execs (nwSerPost lenR) e).data.regs rC = c.data.regs regC + (packBits w (S0.bits v)).length
-    rw [rC3, rC2, hq1.1, List.nil_append, hpLen]
-  · rw [ro3 regHp (by decide) (by decide) (by decide),
-      hq1.2.2 regHp (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-        (by decide) (lenR_ne h13 (by decide)).symm,
-      ro1 regHp (by decide) (by decide) (by decide) (by decide) (lenR_ne h13 (by decide)).symm]
-  · obtain ⟨hs, hR, hC, h1, hZ, hW, hL⟩ := hi
-    obtain ⟨hx, ht, hi', hd, hn, hsb⟩ := nscr_ne hs
-    rw [ro3 i hi' ht hC, hq1.2.2 i hx ht hi' hd hn hsb hR hL, ro1 i hR h1 hZ hW hL]
+  obtain ⟨m1, _, _, _, _, _, ro1⟩ := nwSerPre_facts w src lenR h13 c
+  obtain ⟨rC1, rWR2, rC2⟩ := midRegs c hq1
+  obtain ⟨m3, rC3, ro3⟩ := nwSerPost_facts hw lenR h13 (gMid (execs (nwSerPre w src lenR) c)) rWR2
+  have hpLen := packBits_length hw (S0.bits v); have hwfLe := wordsFor_le_self w (S0.bits v).length
+  refine ⟨hpc', packBits w (S0.bits v), ⟨rfl, by rw [ro3 lenR (lenR_ne h13 (by decide)) (lenR_ne h13 (by decide)) (lenR_ne h13 (by decide)), hq1.1, List.nil_append]⟩,
+    by dsimp only; rw [hpLen]; omega, by rw [m3, hq1.2.1, List.nil_append, m1, rC1],
+    by change (execs (nwSerPost lenR) (gMid (execs (nwSerPre w src lenR) c))).data.regs rC = _
+       rw [rC3, rC2, hq1.1, List.nil_append, hpLen],
+    by rw [ro3 regHp (by decide) (by decide) (by decide), tWrPost_reg hq1 regHp (h8 := (lenR_ne h13 (by decide)).symm),
+      ro1 regHp (by decide) (by decide) (by decide) (by decide) (lenR_ne h13 (by decide)).symm], hq,
+    fun i ⟨hs, hR, hC, h1, hZ, hW, hL⟩ => by
+      obtain ⟨hx, ht, hi', hd, hn, hsb⟩ := nscr_ne hs
+      rw [ro3 i hi' ht hC, hq1.2.2 i hx ht hi' hd hn hsb hR hL, ro1 i hR h1 hZ hW hL]⟩
 
 end TailSer
 
@@ -1854,28 +1434,19 @@ section ConcreteFsCodecs
 
 variable {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [Zero Pt]
 
-/-- Left-associated 6-way query type for `FsG Pt ℓ` (`fsaeadPubCodec.Q` before reassociation). -/
 @[expose, reducible] def fsPubQL (ℓ : ℕ) (Pt : Type) : Ty (atomicSig ℓ Pt) :=
   sumL6 (.prod fig8HdrT (.prod lpubT PlainT))
     (.prod fig8HdrT (.prod (.prod lpubT PlainT) (.prod lpubT PlainT)))
     .unit .unit (.prod fig8HdrT lctT) (.prod fig8HdrT lctT)
 
-/-- Left-associated 6-way query type for `FsPubG Pt ℓ` (`fsaeadRatchetCodec.Q` before reassociation). -/
 @[expose, reducible] def fsRatchetQL (ℓ : ℕ) (Pt : Type) : Ty (atomicSig ℓ Pt) :=
-  sumL6 (.prod fig8PubAdT PlainT)
-    (.prod fig8PubAdT (.prod PlainT PlainT))
+  sumL6 (.prod fig8PubAdT PlainT) (.prod fig8PubAdT (.prod PlainT PlainT))
     .unit .unit (.prod fig8PubAdT lctT) (.prod fig8PubAdT lctT)
 
-omit [BitCodec Pt] [Zero Pt] in
-theorem fsPubQL_adm : adm ℓ Pt (fsPubQL ℓ Pt) = true := rfl
+omit [BitCodec Pt] [Zero Pt] in theorem fsPubQL_adm : adm ℓ Pt (fsPubQL ℓ Pt) = true := rfl
+omit [BitCodec Pt] [Zero Pt] in theorem fsRatchetQL_adm : adm ℓ Pt (fsRatchetQL ℓ Pt) = true := rfl
+omit [BitCodec Pt] [Zero Pt] in theorem slotQ_adm : adm ℓ Pt (slotOtccaCodec ℓ Pt).Q = true := rfl
 
-omit [BitCodec Pt] [Zero Pt] in
-theorem fsRatchetQL_adm : adm ℓ Pt (fsRatchetQL ℓ Pt) = true := rfl
-
-omit [BitCodec Pt] [Zero Pt] in
-theorem slotQ_adm : adm ℓ Pt (slotOtccaCodec ℓ Pt).Q = true := rfl
-
-/-- Map an `FsG Pt ℓ` query directly to `fsPubQL ℓ Pt` (`assoc6Val ∘ fsPubQLOfQ = fsaeadPubCodec.qenc`). -/
 @[expose] def fsPubQLOfQ : (FsG Pt ℓ).Domain → (fsPubQL ℓ Pt).denote
   | .inl (.inl (.inl (.inl (.inl (h, (p, m)))))) => .inl (.inl (.inl (.inl (.inl (h, (lpubV p, m))))))
   | .inl (.inl (.inl (.inl (.inr (h, ((p0, m0), (p1, m1))))))) =>
@@ -1888,42 +1459,27 @@ theorem slotQ_adm : adm ℓ Pt (slotOtccaCodec ℓ Pt).Q = true := rfl
 omit [BitCodec Pt] [Zero Pt] in
 theorem assoc6Val_fsPubQLOfQ (t : (FsG Pt ℓ).Domain) :
     assoc6Val (fsPubQLOfQ t) = (fsaeadPubCodec ℓ Pt).qenc t := by
-  rcases t with (((((⟨h, p, m⟩ | ⟨h, ⟨p0, m0⟩, ⟨p1, m1⟩⟩) | ⟨⟩) | ⟨⟩) | ⟨h, c⟩) | ⟨h, c⟩) <;> rfl
+  rcases t with (((((⟨_, _, _⟩ | ⟨_, ⟨_, _⟩, ⟨_, _⟩⟩) | ⟨⟩) | ⟨⟩) | ⟨_, _⟩) | ⟨_, _⟩) <;> rfl
 
 theorem fsPubQL_layEnc (t : (FsG Pt ℓ).Domain) :
     layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt (fsPubQL ℓ Pt) (adm_noTbl _ fsPubQL_adm)) (fsPubQLOfQ t) =
       BitCodec.encode t := by
   rw [sLayPt_layEnc_eq_sLay, sLay_layEnc]
-  have hp : ∀ p, lpubOfV (ℓ := ℓ) (Pt := Pt) (lpubV p) = p := by
-    rintro ⟨pn, pq, s, addrs⟩
+  have hp : ∀ p, lpubOfV (ℓ := ℓ) (Pt := Pt) (lpubV p) = p := fun ⟨_, _, _, _⟩ => by
     simp [ReductionDsl.lpubV, ReductionDsl.lpubOfV]
-  rcases t with (((((⟨h, p, m⟩ | ⟨h, ⟨p0, m0⟩, ⟨p1, m1⟩⟩) | ⟨⟩) | ⟨⟩) | ⟨h, c⟩) | ⟨h, c⟩)
-  · change [false, false, false, false, false] ++
-        (BitCodec.encode h ++ (((lpubT (ℓ := ℓ) (Pt := Pt)).bitCodec _).encode (lpubV p) ++
-          BitCodec.encode m)) =
-      [false, false, false, false, false] ++
-        (BitCodec.encode h ++ (BitCodec.encode p ++ BitCodec.encode m))
-    rw [bitCodec_lpub _ (lpubV p), hp p]
-  · change [false, false, false, false, true] ++
-        (BitCodec.encode h ++
-          ((((lpubT (ℓ := ℓ) (Pt := Pt)).bitCodec _).encode (lpubV p0) ++ BitCodec.encode m0) ++
-           (((lpubT (ℓ := ℓ) (Pt := Pt)).bitCodec _).encode (lpubV p1) ++ BitCodec.encode m1))) =
-      [false, false, false, false, true] ++
-        (BitCodec.encode h ++
-          ((BitCodec.encode p0 ++ BitCodec.encode m0) ++ (BitCodec.encode p1 ++ BitCodec.encode m1)))
-    rw [bitCodec_lpub _ (lpubV p0), bitCodec_lpub _ (lpubV p1), hp p0, hp p1]
+  have hlpub : ∀ p, ((lpubT (ℓ := ℓ) (Pt := Pt)).bitCodec (adm_noTbl _ rfl)).encode (lpubV p) =
+      BitCodec.encode p := fun p => by rw [bitCodec_lpub _ (lpubV p), hp p]
+  have hlct : ∀ c, ((lctT (ℓ := ℓ) (Pt := Pt)).bitCodec (adm_noTbl _ rfl)).encode (lctV c) =
+      BitCodec.encode c := fun c => by rw [bitCodec_lct _ (lctV c), lctOfV_lctV]
+  rcases t with (((((⟨_, p, _⟩ | ⟨_, ⟨p0, _⟩, ⟨p1, _⟩⟩) | ⟨⟩) | ⟨⟩) | ⟨_, c⟩) | ⟨_, c⟩)
+  · exact congrArg ([false, false, false, false, false] ++ ·) (congrArg (_ ++ ·) (congrArg (· ++ _) (hlpub p)))
+  · exact congrArg ([false, false, false, false, true] ++ ·) (congrArg (_ ++ ·)
+      (congrArg₂ (· ++ ·) (congrArg (· ++ _) (hlpub p0)) (congrArg (· ++ _) (hlpub p1))))
   · rfl
   · rfl
-  · change [false, true] ++
-        (BitCodec.encode h ++ ((lctT (ℓ := ℓ) (Pt := Pt)).bitCodec _).encode (lctV c)) =
-      [false, true] ++ (BitCodec.encode h ++ BitCodec.encode c)
-    rw [bitCodec_lct _ (lctV c), lctOfV_lctV]
-  · change [true] ++
-        (BitCodec.encode h ++ ((lctT (ℓ := ℓ) (Pt := Pt)).bitCodec _).encode (lctV c)) =
-      [true] ++ (BitCodec.encode h ++ BitCodec.encode c)
-    rw [bitCodec_lct _ (lctV c), lctOfV_lctV]
+  · exact congrArg ([false, true] ++ ·) (congrArg (_ ++ ·) (hlct c))
+  · exact congrArg ([true] ++ ·) (congrArg (_ ++ ·) (hlct c))
 
-/-- Map an `FsPubG Pt ℓ` query directly to `fsRatchetQL ℓ Pt` (`assoc6Val ∘ fsRatchetQLOfQ = fsaeadRatchetCodec.qenc`). -/
 @[expose] def fsRatchetQLOfQ : (FsPubG Pt ℓ).Domain → (fsRatchetQL ℓ Pt).denote
   | .inl (.inl (.inl (.inl (.inl (a, m))))) => .inl (.inl (.inl (.inl (.inl (fig8PubAdV a, m)))))
   | .inl (.inl (.inl (.inl (.inr (a, (m0, m1)))))) =>
@@ -1936,57 +1492,35 @@ theorem fsPubQL_layEnc (t : (FsG Pt ℓ).Domain) :
 omit [BitCodec Pt] [Zero Pt] in
 theorem assoc6Val_fsRatchetQLOfQ (t : (FsPubG Pt ℓ).Domain) :
     assoc6Val (fsRatchetQLOfQ t) = (fsaeadRatchetCodec ℓ Pt).qenc t := by
-  rcases t with (((((⟨a, m⟩ | ⟨a, m0, m1⟩) | ⟨⟩) | ⟨⟩) | ⟨a, c⟩) | ⟨a, c⟩) <;> rfl
+  rcases t with (((((⟨_, _⟩ | ⟨_, _, _⟩) | ⟨⟩) | ⟨⟩) | ⟨_, _⟩) | ⟨_, _⟩) <;> rfl
 
 theorem fsRatchetQL_layEnc (t : (FsPubG Pt ℓ).Domain) :
-    layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt (fsRatchetQL ℓ Pt) (adm_noTbl _ fsRatchetQL_adm))
-        (fsRatchetQLOfQ t) =
+    layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt (fsRatchetQL ℓ Pt) (adm_noTbl _ fsRatchetQL_adm)) (fsRatchetQLOfQ t) =
       BitCodec.encode t := by
   rw [sLayPt_layEnc_eq_sLay, sLay_layEnc]
-  rcases t with (((((⟨a, m⟩ | ⟨a, m0, m1⟩) | ⟨⟩) | ⟨⟩) | ⟨a, c⟩) | ⟨a, c⟩)
-  · change [false, false, false, false, false] ++
-        (((fig8PubAdT (ℓ := ℓ) (Pt := Pt)).bitCodec _).encode (fig8PubAdV a) ++ BitCodec.encode m) =
-      [false, false, false, false, false] ++ (BitCodec.encode a ++ BitCodec.encode m)
-    rw [bitCodec_fig8PubAd _ (fig8PubAdV a), fig8PubAdOfV_fig8PubAdV]
-  · change [false, false, false, false, true] ++
-        (((fig8PubAdT (ℓ := ℓ) (Pt := Pt)).bitCodec _).encode (fig8PubAdV a) ++
-          (BitCodec.encode m0 ++ BitCodec.encode m1)) =
-      [false, false, false, false, true] ++
-        (BitCodec.encode a ++ (BitCodec.encode m0 ++ BitCodec.encode m1))
-    rw [bitCodec_fig8PubAd _ (fig8PubAdV a), fig8PubAdOfV_fig8PubAdV]
+  have ha : ∀ a, ((fig8PubAdT (ℓ := ℓ) (Pt := Pt)).bitCodec (adm_noTbl _ rfl)).encode (fig8PubAdV a) =
+      BitCodec.encode a := fun a => by rw [bitCodec_fig8PubAd _ (fig8PubAdV a), fig8PubAdOfV_fig8PubAdV]
+  have hc : ∀ c, ((lctT (ℓ := ℓ) (Pt := Pt)).bitCodec (adm_noTbl _ rfl)).encode (lctV c) =
+      BitCodec.encode c := fun c => by rw [bitCodec_lct _ (lctV c), lctOfV_lctV]
+  rcases t with (((((⟨a, _⟩ | ⟨a, _, _⟩) | ⟨⟩) | ⟨⟩) | ⟨a, c⟩) | ⟨a, c⟩)
+  · exact congrArg ([false, false, false, false, false] ++ ·) (congrArg (· ++ _) (ha a))
+  · exact congrArg ([false, false, false, false, true] ++ ·) (congrArg (· ++ _) (ha a))
   · rfl
   · rfl
-  · change [false, true] ++
-        (((fig8PubAdT (ℓ := ℓ) (Pt := Pt)).bitCodec _).encode (fig8PubAdV a) ++
-         ((lctT (ℓ := ℓ) (Pt := Pt)).bitCodec _).encode (lctV c)) =
-      [false, true] ++ (BitCodec.encode a ++ BitCodec.encode c)
-    rw [bitCodec_fig8PubAd _ (fig8PubAdV a), bitCodec_lct _ (lctV c),
-      fig8PubAdOfV_fig8PubAdV, lctOfV_lctV]
-  · change [true] ++
-        (((fig8PubAdT (ℓ := ℓ) (Pt := Pt)).bitCodec _).encode (fig8PubAdV a) ++
-         ((lctT (ℓ := ℓ) (Pt := Pt)).bitCodec _).encode (lctV c)) =
-      [true] ++ (BitCodec.encode a ++ BitCodec.encode c)
-    rw [bitCodec_fig8PubAd _ (fig8PubAdV a), bitCodec_lct _ (lctV c),
-      fig8PubAdOfV_fig8PubAdV, lctOfV_lctV]
+  · exact congrArg ([false, true] ++ ·) (congrArg₂ (· ++ ·) (ha a) (hc c))
+  · exact congrArg ([true] ++ ·) (congrArg₂ (· ++ ·) (ha a) (hc c))
 
 theorem slotQ_layEnc (t : (SlotG Pt ℓ).Domain) :
     layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt (slotOtccaCodec ℓ Pt).Q (adm_noTbl _ slotQ_adm))
-        ((slotOtccaCodec ℓ Pt).qenc t) =
-      BitCodec.encode t := by
+      ((slotOtccaCodec ℓ Pt).qenc t) = BitCodec.encode t := by
   rw [sLayPt_layEnc_eq_sLay, sLay_layEnc]
-  rcases t with ⟨a, m⟩ | ⟨a, c⟩
-  · change [false] ++
-        (((slotAdT (ℓ := ℓ) (Pt := Pt)).bitCodec _).encode (slotAdV a) ++ BitCodec.encode m) =
-      [false] ++ (BitCodec.encode a ++ BitCodec.encode m)
-    rw [bitCodec_slotAd _ (slotAdV a), slotAdOfV_slotAdV]
-  · change [true] ++
-        (((slotAdT (ℓ := ℓ) (Pt := Pt)).bitCodec _).encode (slotAdV a) ++
-         ((wireSaltCtT (ℓ := ℓ) (Pt := Pt)).bitCodec _).encode (wireSaltCtV c)) =
-      [true] ++ (BitCodec.encode a ++ BitCodec.encode c)
-    rw [bitCodec_slotAd _ (slotAdV a), bitCodec_wireSaltCt _ (wireSaltCtV c),
-      slotAdOfV_slotAdV, wireSaltCtOfV_wireSaltCtV]
+  have ha : ∀ a, ((slotAdT (ℓ := ℓ) (Pt := Pt)).bitCodec (adm_noTbl _ rfl)).encode (slotAdV a) =
+      BitCodec.encode a := fun a => by rw [bitCodec_slotAd _ (slotAdV a), slotAdOfV_slotAdV]
+  rcases t with ⟨a, _⟩ | ⟨a, c⟩
+  · exact congrArg ([false] ++ ·) (congrArg (· ++ _) (ha a))
+  · exact congrArg ([true] ++ ·) (congrArg₂ (· ++ ·) (ha a)
+      (by rw [bitCodec_wireSaltCt _ (wireSaltCtV c), wireSaltCtOfV_wireSaltCtV]))
 
-/-- `flatSer` specialized to `atomicSig ℓ Pt` with explicit `w` and `aEnc ℓ Pt`. -/
 @[expose] def flatNSer (w : Nat) (t : Ty (atomicSig ℓ Pt)) (ht : tyFlat t = true) (π : List Bool) :
     NSerI w (aEnc ℓ Pt) regQ t π :=
   flatSer (S := atomicSig ℓ Pt) (w := w) regQ_ge13 t ht π
@@ -1996,16 +1530,13 @@ theorem flatNSer_bits (w : Nat) (t : Ty (atomicSig ℓ Pt)) (ht : tyFlat t = tru
     (v : t.denote) :
     (flatNSer (ℓ := ℓ) (Pt := Pt) w t ht π).bits v =
       layEnc (aEnc ℓ Pt) (sLay ℓ Pt t (tyFlat_noTbl t ht)) v := by
-  rw [sLay_layEnc]
-  exact flatSer_bits (S := atomicSig ℓ Pt) (w := w) regQ_ge13 t ht π v
+  rw [sLay_layEnc]; exact flatSer_bits (S := atomicSig ℓ Pt) (w := w) regQ_ge13 t ht π v
 
-/-- Tail-position serializer for `fsRecvStT = .prod BV256 (.prod .nat (.list (.prod .nat BV256)))`. -/
+/-- Tail-position serializer for `fsRecvStT`. -/
 @[expose] def fsRecvStTSer (w : Nat) (π : List Bool) :
     TSerI w (aEnc ℓ Pt) regQ (fsRecvStT (ℓ := ℓ) (Pt := Pt)) π :=
-  tserProd regQ_ge13
-    (flatNSer w BV256 (rfl : tyFlat _ = true) (π ++ [false]))
-    (tserProd regQ_ge13
-      (flatNSer w .nat (rfl : tyFlat _ = true) ((π ++ [true]) ++ [false]))
+  tserProd regQ_ge13 (flatNSer w BV256 (rfl : tyFlat _ = true) (π ++ [false]))
+    (tserProd regQ_ge13 (flatNSer w .nat (rfl : tyFlat _ = true) ((π ++ [true]) ++ [false]))
       (tserList (flatNSer w (.prod .nat BV256) (rfl : tyFlat _ = true) [false])
         (flatSer_noWrite_rI (.prod .nat BV256) (rfl : tyFlat _ = true) [false])
         ((π ++ [true]) ++ [true])))
@@ -2013,134 +1544,100 @@ theorem flatNSer_bits (w : Nat) (t : Ty (atomicSig ℓ Pt)) (ht : tyFlat t = tru
 omit [Zero Pt] in
 private theorem encodeListBits_pair_nat_bv256 (w : Nat) :
     ∀ sk : List (ℕ × BitVec 256),
-      encodeListBits
-        (flatNSer (ℓ := ℓ) (Pt := Pt) w (.prod .nat BV256) (rfl : tyFlat _ = true) [false]).bits
-        sk = BitCodec.encode sk
+      encodeListBits (flatNSer (ℓ := ℓ) (Pt := Pt) w (.prod .nat BV256) (rfl : tyFlat _ = true) [false]).bits sk =
+        BitCodec.encode sk
   | [] => rfl
-  | p :: sk => by
-      dsimp only [encodeListBits]
-      erw [flatNSer_bits, encodeListBits_pair_nat_bv256 w sk, sLay_layEnc]
-      rfl
+  | _ :: sk => by dsimp only [encodeListBits]; erw [flatNSer_bits, encodeListBits_pair_nat_bv256 w sk, sLay_layEnc]; rfl
 
 omit [Zero Pt] in
 theorem fsRecvStTSer_bits (w : Nat) (π : List Bool) (v : (fsRecvStT (ℓ := ℓ) (Pt := Pt)).denote) :
     (fsRecvStTSer (ℓ := ℓ) (Pt := Pt) w π).bits v = BitCodec.encode (fsRecvStOfV v) := by
-  rcases v with ⟨ck, idx, sk⟩
-  dsimp only [fsRecvStTSer, tserProd, tserList]
-  erw [flatNSer_bits, flatNSer_bits, encodeListBits_pair_nat_bv256, sLay_layEnc, sLay_layEnc]
-  rfl
+  rcases v with ⟨_, _, _⟩; dsimp only [fsRecvStTSer, tserProd, tserList]
+  erw [flatNSer_bits, flatNSer_bits, encodeListBits_pair_nat_bv256, sLay_layEnc, sLay_layEnc]; rfl
 
-/-- Serializer for `.opt (.prod fsSendStT fsRecvStT)` (Arm 2 of `fsaeadPubCodec.R` and
-`fsaeadRatchetCodec.R`). -/
+/-- Serializer for `.opt (.prod fsSendStT fsRecvStT)`. -/
 @[expose] def fsCrOptTSer (w : Nat) (π : List Bool) :
     TSerI w (aEnc ℓ Pt) regQ (.opt (.prod (fsSendStT (ℓ := ℓ) (Pt := Pt)) fsRecvStT)) π :=
-  tserOpt regQ_ge13
-    (tserProd regQ_ge13
-      (flatNSer w fsSendStT (rfl : tyFlat _ = true) ((π ++ [false]) ++ [false]))
-      (fsRecvStTSer w ((π ++ [false]) ++ [true])))
+  tserOpt regQ_ge13 (tserProd regQ_ge13
+    (flatNSer w fsSendStT (rfl : tyFlat _ = true) ((π ++ [false]) ++ [false]))
+    (fsRecvStTSer w ((π ++ [false]) ++ [true])))
 
 omit [Zero Pt] in
 theorem fsCrOptTSer_bits (w : Nat) (π : List Bool)
-    (v : (Option ((fsSendStT (ℓ := ℓ) (Pt := Pt)).denote × (fsRecvStT (ℓ := ℓ) (Pt := Pt)).denote))) :
+    (v : Option ((fsSendStT (ℓ := ℓ) (Pt := Pt)).denote × (fsRecvStT (ℓ := ℓ) (Pt := Pt)).denote)) :
     (fsCrOptTSer (ℓ := ℓ) (Pt := Pt) w π).bits v =
       BitCodec.encode (v.map fun (ss, rs) => (fsSendStOfV ss, fsRecvStOfV rs)) := by
-  cases v with
-  | none => rfl
-  | some p =>
-      rcases p with ⟨ss, rs⟩
-      dsimp only [fsCrOptTSer, tserOpt, tserProd]
-      erw [flatNSer_bits, fsRecvStTSer_bits, sLay_fsSendSt_layEnc]
-      rfl
+  rcases v with _ | ⟨_, _⟩
+  · rfl
+  · dsimp only [fsCrOptTSer, tserOpt, tserProd]; erw [flatNSer_bits, fsRecvStTSer_bits, sLay_fsSendSt_layEnc]; rfl
 
-/-- Untagged 2-arm root serializer for `(slotOtccaCodec ℓ Pt).R`. -/
 @[expose] def slotRTSer (w : Nat) : TSerI w (aEnc ℓ Pt) regQ (slotOtccaCodec ℓ Pt).R [] :=
   tserUntaggedSum regQ_ge13
     (ofNSerI (flatNSer w (.opt wireSaltCtT) (rfl : tyFlat _ = true) [true]))
     (ofNSerI (flatNSer w (.opt PlainT) (rfl : tyFlat _ = true) [true]))
 
-/-- Untagged 4-arm root serializer for `(fsaeadPubCodec ℓ Pt).R`. -/
 @[expose] def fsPubRTSer (w : Nat) (π : List Bool) :
     TSerI w (aEnc ℓ Pt) regQ (fsaeadPubCodec ℓ Pt).R π :=
   tserUntaggedSum regQ_ge13
     (ofNSerI (flatNSer w (.opt lctT) (rfl : tyFlat _ = true) (π ++ [true])))
     (tserUntaggedSum regQ_ge13
       (ofNSerI (flatNSer w (.opt fsSendStT) (rfl : tyFlat _ = true) ((π ++ [true]) ++ [true])))
-      (tserUntaggedSum regQ_ge13
-        (fsCrOptTSer w (((π ++ [true]) ++ [true]) ++ [true]))
+      (tserUntaggedSum regQ_ge13 (fsCrOptTSer w (((π ++ [true]) ++ [true]) ++ [true]))
         (ofNSerI (flatNSer w (.opt (fsRrT (.prod lpubT PlainT))) (rfl : tyFlat _ = true)
           (((π ++ [true]) ++ [true]) ++ [true])))))
 
-/-- Untagged 4-arm serializer for `(fsaeadRatchetCodec ℓ Pt).R` at path `π`. -/
 @[expose] def fsRatchetRTSer (w : Nat) (π : List Bool) :
     TSerI w (aEnc ℓ Pt) regQ (fsaeadRatchetCodec ℓ Pt).R π :=
   tserUntaggedSum regQ_ge13
     (ofNSerI (flatNSer w (.opt lctT) (rfl : tyFlat _ = true) (π ++ [true])))
     (tserUntaggedSum regQ_ge13
       (ofNSerI (flatNSer w (.opt fsSendStT) (rfl : tyFlat _ = true) ((π ++ [true]) ++ [true])))
-      (tserUntaggedSum regQ_ge13
-        (fsCrOptTSer w (((π ++ [true]) ++ [true]) ++ [true]))
+      (tserUntaggedSum regQ_ge13 (fsCrOptTSer w (((π ++ [true]) ++ [true]) ++ [true]))
         (ofNSerI (flatNSer w (.opt (fsRrT PlainT)) (rfl : tyFlat _ = true)
           (((π ++ [true]) ++ [true]) ++ [true])))))
-
-/-- `w`-bit word-tagged serializer for `prePCw` (`(.sum (fsaeadRatchetCodec ℓ Pt).R .unit)`). -/
-@[expose] def fsRatchetPreTSer (w : Nat) :
-    TSerI w (aEnc ℓ Pt) regQ (.sum (fsaeadRatchetCodec ℓ Pt).R .unit) [] :=
-  tserWordTagSum regQ_ge13
-    (fsRatchetRTSer w [true])
-    (ofNSerI (flatNSer w .unit (rfl : tyFlat _ = true) [true]))
 
 omit [BitCodec Pt] [Zero Pt] in
 theorem flatMap_wordBits_length (w : Nat) :
     ∀ us : List Nat, (us.flatMap (wordBits w)).length = w * us.length
   | [] => by simp
-  | u :: us => by simp [List.flatMap_cons, wordBits_length, flatMap_wordBits_length w us]; ring
+  | _ :: us => by simp [List.flatMap_cons, wordBits_length, flatMap_wordBits_length w us]; ring
 
 omit [Zero Pt] in
-theorem slotRTSer_bits_inl (w : Nat)
-    (o : Option (wireSaltCtT (ℓ := ℓ) (Pt := Pt)).denote) :
-    (slotRTSer (ℓ := ℓ) (Pt := Pt) w).bits (.inl o) =
-      BitCodec.encode (o.map wireSaltCtOfV) := by
-  dsimp only [slotRTSer, tserUntaggedSum, ofNSerI]
-  erw [flatNSer_bits]
-  exact sLay_opt_map_layEnc (msgT := wireSaltCtT) _ wireSaltCtOfV
+private theorem optMap_flatNSer_bits {α : Type} [BitCodec α] (w : Nat)
+    (msgT : Ty (atomicSig ℓ Pt)) (ht : tyFlat (.opt msgT) = true) (π : List Bool)
+    (f : msgT.denote → α) (hf : ∀ x, layEnc (aEnc ℓ Pt) (sLay ℓ Pt msgT (tyFlat_noTbl _ ht)) x = BitCodec.encode (f x))
+    (o : Option msgT.denote) :
+    (flatNSer (ℓ := ℓ) (Pt := Pt) w (.opt msgT) ht π).bits o = BitCodec.encode (o.map f) := by
+  erw [flatNSer_bits]; exact sLay_opt_map_layEnc (msgT := msgT) _ f hf o
+
+omit [Zero Pt] in
+theorem slotRTSer_bits_inl (w : Nat) (o : Option (wireSaltCtT (ℓ := ℓ) (Pt := Pt)).denote) :
+    (slotRTSer (ℓ := ℓ) (Pt := Pt) w).bits (.inl o) = BitCodec.encode (o.map wireSaltCtOfV) :=
+  optMap_flatNSer_bits w wireSaltCtT rfl [true] wireSaltCtOfV
     (fun x => sLay_wireSaltCt_layEnc (tyFlat_noTbl wireSaltCtT rfl) x) o
 
 omit [Zero Pt] in
-theorem slotRTSer_bits_inr (w : Nat)
-    (o : Option (PlainT (ℓ := ℓ) (Pt := Pt)).denote) :
-    (slotRTSer (ℓ := ℓ) (Pt := Pt) w).bits (.inr o) =
-      BitCodec.encode o := by
-  dsimp only [slotRTSer, tserUntaggedSum, ofNSerI]
-  erw [flatNSer_bits]
-  exact sLay_layEnc (.opt PlainT) _ o
+theorem slotRTSer_bits_inr (w : Nat) (o : Option (PlainT (ℓ := ℓ) (Pt := Pt)).denote) :
+    (slotRTSer (ℓ := ℓ) (Pt := Pt) w).bits (.inr o) = BitCodec.encode o := by
+  dsimp only [slotRTSer, tserUntaggedSum, ofNSerI]; erw [flatNSer_bits]; exact sLay_layEnc (.opt PlainT) _ o
 
 omit [Zero Pt] in
-theorem fsPubRTSer_bits_arm0 (w : Nat) (π : List Bool)
-    (o : Option (lctT (ℓ := ℓ) (Pt := Pt)).denote) :
-    (fsPubRTSer (ℓ := ℓ) (Pt := Pt) w π).bits (.inl o) =
-      BitCodec.encode (o.map lctOfV) := by
-  dsimp only [fsPubRTSer, tserUntaggedSum, ofNSerI]
-  erw [flatNSer_bits]
-  exact sLay_opt_map_layEnc (msgT := lctT) _ lctOfV
-    (fun x => sLay_lct_layEnc (tyFlat_noTbl lctT rfl) x) o
+theorem fsPubRTSer_bits_arm0 (w : Nat) (π : List Bool) (o : Option (lctT (ℓ := ℓ) (Pt := Pt)).denote) :
+    (fsPubRTSer (ℓ := ℓ) (Pt := Pt) w π).bits (.inl o) = BitCodec.encode (o.map lctOfV) :=
+  optMap_flatNSer_bits w lctT rfl _ lctOfV (fun x => sLay_lct_layEnc (tyFlat_noTbl lctT rfl) x) o
 
 omit [Zero Pt] in
-theorem fsPubRTSer_bits_arm1 (w : Nat) (π : List Bool)
-    (o : Option (fsSendStT (ℓ := ℓ) (Pt := Pt)).denote) :
-    (fsPubRTSer (ℓ := ℓ) (Pt := Pt) w π).bits (.inr (.inl o)) =
-      BitCodec.encode (o.map fsSendStOfV) := by
-  dsimp only [fsPubRTSer, tserUntaggedSum, ofNSerI]
-  erw [flatNSer_bits]
-  exact sLay_opt_map_layEnc (msgT := fsSendStT) _ fsSendStOfV
+theorem fsPubRTSer_bits_arm1 (w : Nat) (π : List Bool) (o : Option (fsSendStT (ℓ := ℓ) (Pt := Pt)).denote) :
+    (fsPubRTSer (ℓ := ℓ) (Pt := Pt) w π).bits (.inr (.inl o)) = BitCodec.encode (o.map fsSendStOfV) :=
+  optMap_flatNSer_bits w fsSendStT rfl _ fsSendStOfV
     (fun x => sLay_fsSendSt_layEnc (tyFlat_noTbl fsSendStT rfl) x) o
 
 omit [Zero Pt] in
 theorem fsPubRTSer_bits_arm2 (w : Nat) (π : List Bool)
     (o : Option ((fsSendStT (ℓ := ℓ) (Pt := Pt)).denote × (fsRecvStT (ℓ := ℓ) (Pt := Pt)).denote)) :
     (fsPubRTSer (ℓ := ℓ) (Pt := Pt) w π).bits (.inr (.inr (.inl o))) =
-      BitCodec.encode (o.map fun (ss, rs) => (fsSendStOfV ss, fsRecvStOfV rs)) := by
-  dsimp only [fsPubRTSer, tserUntaggedSum]
-  exact fsCrOptTSer_bits w _ o
+      BitCodec.encode (o.map fun (ss, rs) => (fsSendStOfV ss, fsRecvStOfV rs)) :=
+  fsCrOptTSer_bits w _ o
 
 omit [Zero Pt] in
 theorem fsPubRTSer_bits_arm3 (w : Nat) (π : List Bool)
@@ -2148,117 +1645,70 @@ theorem fsPubRTSer_bits_arm3 (w : Nat) (π : List Bool)
     (fsPubRTSer (ℓ := ℓ) (Pt := Pt) w π).bits (.inr (.inr (.inr o))) =
       BitCodec.encode (o.map (fsRrDec fun (p, m) => (lpubOfV p, m))) := by
   dsimp only [fsPubRTSer, tserUntaggedSum, ofNSerI]
-  erw [flatNSer_bits]
-  refine sLay_opt_map_layEnc (msgT := fsRrT (.prod lpubT PlainT)) _
-    (fsRrDec fun (p, m) => (lpubOfV p, m)) (fun x => ?_) o
-  exact sLay_fsRr_layEnc (tyFlat_noTbl (fsRrT (.prod lpubT PlainT)) rfl)
-    (fun (p, m) => (lpubOfV p, m))
-    (fun (p, m) => by
-      erw [sLay_layEnc]
-      change ((lpubT (ℓ := ℓ) (Pt := Pt)).bitCodec _).encode p ++ BitCodec.encode m =
-        BitCodec.encode (lpubOfV p) ++ BitCodec.encode m
-      rw [bitCodec_lpub _ p]) x
+  exact optMap_flatNSer_bits w (fsRrT (.prod lpubT PlainT)) rfl _ (fsRrDec fun (p, m) => (lpubOfV p, m))
+    (fun x => sLay_fsRr_layEnc (tyFlat_noTbl (fsRrT (.prod lpubT PlainT)) rfl)
+      (fun (p, m) => (lpubOfV p, m)) (fun (p, _) => by
+        erw [sLay_layEnc]; exact congrArg (· ++ _) (bitCodec_lpub (adm_noTbl _ rfl) p)) x) o
 
 omit [Zero Pt] in
-theorem fsRatchetRTSer_bits_arm0 (w : Nat) (π : List Bool)
-    (o : Option (lctT (ℓ := ℓ) (Pt := Pt)).denote) :
-    (fsRatchetRTSer (ℓ := ℓ) (Pt := Pt) w π).bits (.inl o) =
-      BitCodec.encode (o.map lctOfV) := by
-  dsimp only [fsRatchetRTSer, tserUntaggedSum, ofNSerI]
-  erw [flatNSer_bits]
-  exact sLay_opt_map_layEnc (msgT := lctT) _ lctOfV
-    (fun x => sLay_lct_layEnc (tyFlat_noTbl lctT rfl) x) o
+theorem fsRatchetRTSer_bits_arm0 (w : Nat) (π : List Bool) (o : Option (lctT (ℓ := ℓ) (Pt := Pt)).denote) :
+    (fsRatchetRTSer (ℓ := ℓ) (Pt := Pt) w π).bits (.inl o) = BitCodec.encode (o.map lctOfV) :=
+  fsPubRTSer_bits_arm0 w π o
 
 omit [Zero Pt] in
 theorem fsRatchetRTSer_bits_inl_none (w : Nat) (π : List Bool) :
     (fsRatchetRTSer (ℓ := ℓ) (Pt := Pt) w π).bits (.inl none) = [false] := rfl
 
 omit [Zero Pt] in
-theorem fsRatchetRTSer_bits_arm1 (w : Nat) (π : List Bool)
-    (o : Option (fsSendStT (ℓ := ℓ) (Pt := Pt)).denote) :
-    (fsRatchetRTSer (ℓ := ℓ) (Pt := Pt) w π).bits (.inr (.inl o)) =
-      BitCodec.encode (o.map fsSendStOfV) := by
-  dsimp only [fsRatchetRTSer, tserUntaggedSum, ofNSerI]
-  erw [flatNSer_bits]
-  exact sLay_opt_map_layEnc (msgT := fsSendStT) _ fsSendStOfV
-    (fun x => sLay_fsSendSt_layEnc (tyFlat_noTbl fsSendStT rfl) x) o
+theorem fsRatchetRTSer_bits_arm1 (w : Nat) (π : List Bool) (o : Option (fsSendStT (ℓ := ℓ) (Pt := Pt)).denote) :
+    (fsRatchetRTSer (ℓ := ℓ) (Pt := Pt) w π).bits (.inr (.inl o)) = BitCodec.encode (o.map fsSendStOfV) :=
+  fsPubRTSer_bits_arm1 w π o
 
 omit [Zero Pt] in
 theorem fsRatchetRTSer_bits_arm2 (w : Nat) (π : List Bool)
     (o : Option ((fsSendStT (ℓ := ℓ) (Pt := Pt)).denote × (fsRecvStT (ℓ := ℓ) (Pt := Pt)).denote)) :
     (fsRatchetRTSer (ℓ := ℓ) (Pt := Pt) w π).bits (.inr (.inr (.inl o))) =
-      BitCodec.encode (o.map fun (ss, rs) => (fsSendStOfV ss, fsRecvStOfV rs)) := by
-  dsimp only [fsRatchetRTSer, tserUntaggedSum]
-  exact fsCrOptTSer_bits w _ o
+      BitCodec.encode (o.map fun (ss, rs) => (fsSendStOfV ss, fsRecvStOfV rs)) :=
+  fsCrOptTSer_bits w _ o
 
 omit [Zero Pt] in
 theorem fsRatchetRTSer_bits_arm3 (w : Nat) (π : List Bool)
     (o : Option (fsRrT (PlainT (ℓ := ℓ) (Pt := Pt))).denote) :
     (fsRatchetRTSer (ℓ := ℓ) (Pt := Pt) w π).bits (.inr (.inr (.inr o))) =
-      BitCodec.encode (o.map (fsRrDec id)) := by
-  dsimp only [fsRatchetRTSer, tserUntaggedSum, ofNSerI]
-  erw [flatNSer_bits]
-  exact sLay_opt_map_layEnc (msgT := fsRrT PlainT) _ (fsRrDec id)
-    (fun x => sLay_fsRr_layEnc (tyFlat_noTbl (fsRrT PlainT) rfl) id
-      (fun m => sLay_layEnc PlainT trivial m) x) o
+      BitCodec.encode (o.map (fsRrDec id)) :=
+  optMap_flatNSer_bits w (fsRrT PlainT) rfl _ (fsRrDec id)
+    (fun x => sLay_fsRr_layEnc (tyFlat_noTbl (fsRrT PlainT) rfl) id (fun m => sLay_layEnc PlainT trivial m) x) o
 
-/-- Single-type `CodecCode` helper for 2-stage per-phase codecs (`ccI`, `ccP`, `ccC`, `ccR`, `ccO`,
-`ccF` in `codecRC2PW`). -/
 @[expose] def singlePhaseCodecCode {S : Sig}
     (desCode : Nat → List (RAMInstr numRegs)) (desLen : Nat) (hDes : ∀ o, (desCode o).length = desLen)
     (serCode : Nat → List (RAMInstr numRegs)) (serLen : Nat) (hSer : ∀ o, (serCode o).length = serLen)
     (tD tS : Nat) : CodecCode S where
-  des _ := desCode
-  desLen _ := desLen
-  ser _ := serCode
-  serLen _ := serLen
-  tD := tD
-  tS := tS
-  des_length _ := hDes
-  ser_length _ := hSer
+  des _ := desCode; desLen _ := desLen; ser _ := serCode; serLen _ := serLen
+  tD := tD; tS := tS; des_length _ := hDes; ser_length _ := hSer
 
-/-- 1-stage `CodecCode` dispatching `.unit`, `.bool`, and the game query/response sum (`Cd.Q` /
-`Cd.R`, which has head constructor `.sum`). -/
-@[expose] def oneStageGameCodecCode
-    (w : Nat) (hw : 0 < w)
+@[expose] def oneStageGameCodecCode (w : Nat) (hw : 0 < w)
     (qDes : Nat → List (RAMInstr numRegs)) (qDesLen : Nat) (hqD : ∀ o, (qDes o).length = qDesLen)
     (rSer : TSerI w (aEnc ℓ Pt) regQ (slotOtccaCodec ℓ Pt).R [] ⊕
       TSerI w (aEnc ℓ Pt) regQ (fsaeadPubCodec ℓ Pt).R [])
     (tD tS : Nat) : CodecCode (atomicSig ℓ Pt) where
-  des
-    | .unit => phaseDesCode (ℓ := ℓ) (Pt := Pt) w hw .unit trivial
-    | .bool => phaseDesCode (ℓ := ℓ) (Pt := Pt) w hw .bool trivial
-    | _ => qDes
-  desLen
-    | .unit => phaseDesLen (ℓ := ℓ) (Pt := Pt) w hw .unit trivial
-    | .bool => phaseDesLen (ℓ := ℓ) (Pt := Pt) w hw .bool trivial
-    | _ => qDesLen
-  ser
-    | .unit => nwTSerCode (ofNSerI (flatNSer (ℓ := ℓ) (Pt := Pt) w .unit (rfl : tyFlat _ = true) [])) regX
-    | .bool => nwTSerCode (ofNSerI (flatNSer (ℓ := ℓ) (Pt := Pt) w .bool (rfl : tyFlat _ = true) [])) regX
-    | _ => match rSer with
-        | .inl S => nwTSerCode S regX
-        | .inr S => nwTSerCode S regX
-  serLen
-    | .unit => 5 + (flatNSer (ℓ := ℓ) (Pt := Pt) w .unit (rfl : tyFlat _ = true) []).len + 5
-    | .bool => 5 + (flatNSer (ℓ := ℓ) (Pt := Pt) w .bool (rfl : tyFlat _ = true) []).len + 5
-    | _ => match rSer with
-        | .inl S => 5 + S.len + 5
-        | .inr S => 5 + S.len + 5
-  tD := tD
-  tS := tS
+  des | .unit => phaseDesCode (ℓ := ℓ) (Pt := Pt) w hw .unit trivial
+      | .bool => phaseDesCode (ℓ := ℓ) (Pt := Pt) w hw .bool trivial | _ => qDes
+  desLen | .unit => phaseDesLen (ℓ := ℓ) (Pt := Pt) w hw .unit trivial
+         | .bool => phaseDesLen (ℓ := ℓ) (Pt := Pt) w hw .bool trivial | _ => qDesLen
+  ser | .unit => nwTSerCode (ofNSerI (flatNSer (ℓ := ℓ) (Pt := Pt) w .unit (rfl : tyFlat _ = true) [])) regX
+      | .bool => nwTSerCode (ofNSerI (flatNSer (ℓ := ℓ) (Pt := Pt) w .bool (rfl : tyFlat _ = true) [])) regX
+      | _ => match rSer with | .inl S => nwTSerCode S regX | .inr S => nwTSerCode S regX
+  serLen | .unit => 5 + (flatNSer (ℓ := ℓ) (Pt := Pt) w .unit (rfl : tyFlat _ = true) []).len + 5
+         | .bool => 5 + (flatNSer (ℓ := ℓ) (Pt := Pt) w .bool (rfl : tyFlat _ = true) []).len + 5
+         | _ => match rSer with | .inl S => 5 + S.len + 5 | .inr S => 5 + S.len + 5
+  tD := tD; tS := tS
   des_length
     | .unit, o => phaseDesCode_length w hw .unit trivial o
     | .bool, o => phaseDesCode_length w hw .bool trivial o
-    | .base _, o | .nat, o | .prod _ _, o | .sum _ _, o | .opt _, o | .list _, o | .tbl _, o =>
-        hqD o
+    | .base _, o | .nat, o | .prod _ _, o | .sum _ _, o | .opt _, o | .list _, o | .tbl _, o => hqD o
   ser_length
-    | .unit, o =>
-        nwTSerCode_length
-          (ofNSerI (flatNSer (ℓ := ℓ) (Pt := Pt) w .unit (rfl : tyFlat _ = true) [])) regX o
-    | .bool, o =>
-        nwTSerCode_length
-          (ofNSerI (flatNSer (ℓ := ℓ) (Pt := Pt) w .bool (rfl : tyFlat _ = true) [])) regX o
+    | .unit, o => nwTSerCode_length (ofNSerI (flatNSer (ℓ := ℓ) (Pt := Pt) w .unit (rfl : tyFlat _ = true) [])) regX o
+    | .bool, o => nwTSerCode_length (ofNSerI (flatNSer (ℓ := ℓ) (Pt := Pt) w .bool (rfl : tyFlat _ = true) [])) regX o
     | .base _, o | .nat, o | .prod _ _, o | .sum _ _, o | .opt _, o | .list _, o | .tbl _, o => by
         rcases rSer with S | S <;> exact nwTSerCode_length S regX o
 

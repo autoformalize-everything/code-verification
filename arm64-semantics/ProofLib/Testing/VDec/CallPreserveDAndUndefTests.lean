@@ -172,7 +172,8 @@ private theorem preserveD8_abi_sound {onExit : ProcessOutcome → Prop} {pl : Li
           hi64.setWidth 128 <<< 64).setWidth 64 = a0 := by
         apply BitVec.eq_of_getLsbD_eq
         intro i hi
-        simp [hi]
+        have hall : (0xffffffffffffffff#64 : BitVec 64)[i] = true := BitVec.getElem_allOnes i hi
+        simp [hi, hall]
       rw [hlo]
       exact sepPure_intro rfl (Entails.of_eq (emp_sepConj _))
   · intro _ _ _ h; exact False.elim h

@@ -49,6 +49,7 @@ namespace LibsignalBinary.Proofs.Cli.HrmSpecs
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
+open LibsignalBinary.Proofs.Runtime.Defs (openatCap)
 open AtomSep (
   SepProp SepPersistent Dfrac Entails AbiSpec AbiCallOk
   CodeAtomLoaded RWDataAtomInit BssDataAtomInit
@@ -232,7 +233,7 @@ structure CliHrmModelOps where
     DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗
     PreKeyBundleOwn m.Block bundlePtr dqB bundle ∗
     CoinsState pl dqTape nextPtr tape ∗
-    fdCredit 1 ∗
+    openatCap ∗
     fsEntries dqFs entries ∗
     m.Heap physAvail slotsAvail ∗
     (if res.isPanic then abortEnv else emp)
@@ -252,7 +253,7 @@ structure CliHrmModelOps where
         DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess' ∗
         PreKeyBundleOwn m.Block bundlePtr dqB bundle ∗
         CoinsState pl dqTape np' tp' ∗
-        fdCredit 1 ∗
+        openatCap ∗
         fsEntries dqFs entries ∗
         m.Heap pa sa
     | .ok (chIdOwn', chIdPeers', chSess') =>
@@ -267,7 +268,7 @@ structure CliHrmModelOps where
         DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess' ∗
         PreKeyBundleOwn m.Block bundlePtr dqB bundle ∗
         CoinsState pl dqTape np' tp' ∗
-        fdCredit 1 ∗
+        openatCap ∗
         fsEntries dqFs entries ∗
         m.Heap pa sa
 
@@ -327,7 +328,7 @@ structure CliHrmModelOps where
     DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗
     CoinsState pl dqTape nextPtr tape ∗
     CliHwStorageInv pl ∗
-    fdCredit 1 ∗
+    openatCap ∗
     fsEntries dqFs entries ∗
     m.Heap physAvail slotsAvail ∗
     (if res.isPanic then abortEnv else emp)
@@ -360,7 +361,7 @@ structure CliHrmModelOps where
         DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full c7 ∗
         CoinsState pl dqTape np' tp' ∗
         CliHwStorageInv pl ∗
-        fdCredit 1 ∗
+        openatCap ∗
         fsEntries dqFs entries ∗
         m.Heap pa sa
     | .ok (pt, c1, c2, c4, c5, c6, c7) =>
@@ -381,7 +382,7 @@ structure CliHrmModelOps where
         DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full c7 ∗
         CoinsState pl dqTape np' tp' ∗
         CliHwStorageInv pl ∗
-        fdCredit 1 ∗
+        openatCap ∗
         fsEntries dqFs entries ∗
         m.Heap pa sa
 
@@ -427,7 +428,7 @@ structure CliHrmModelOps where
     DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗
     CoinsState pl dqTape nextPtr tape ∗
     CliHwStorageInv pl ∗
-    fdCredit 1 ∗
+    openatCap ∗
     fsEntries dqFs entries ∗
     m.Heap physAvail slotsAvail ∗
     (if res.isPanic then abortEnv else emp)
@@ -444,7 +445,7 @@ structure CliHrmModelOps where
         DirOwn m.Block idPtr 1#64 0 .full c1 ∗
         DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full c2 ∗
         DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full c3 ∗
-        CoinsState pl dqTape np' tp' ∗ CliHwStorageInv pl ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa sa
+        CoinsState pl dqTape np' tp' ∗ CliHwStorageInv pl ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa sa
     | .ok (cm, c1, c2, c3) =>
       ∃ₛ (pa sa : Nat) (np' : BitVec 64) (tp' : List (BitVec 8)),
         ⌜physAvail - hops.hrmPhys ptext.length ≤ pa ∧ slotsAvail - hops.hrmSlots ptext.length ≤ sa⌝ ∗
@@ -454,7 +455,7 @@ structure CliHrmModelOps where
         DirOwn m.Block idPtr 1#64 0 .full c1 ∗
         DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full c2 ∗
         DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full c3 ∗
-        CoinsState pl dqTape np' tp' ∗ CliHwStorageInv pl ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa sa
+        CoinsState pl dqTape np' tp' ∗ CliHwStorageInv pl ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa sa
 
 #derive_abi_frames ratchetEncryptSpec
 
@@ -489,7 +490,7 @@ structure CliHrmModelOps where
     DirOwn m.Block idPtr 1#64 0 .full chIdOwn ∗
     DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full chIdPeers ∗
     DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗
-    CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ fdCredit 1 ∗
+    CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ openatCap ∗
     fsEntries dqFs entries ∗ m.Heap physAvail slotsAvail ∗ (if res.isPanic then abortEnv else emp)
   post := fun _ _ =>
     let res := hops.decSignalEval entries sm rName rDev lName lDev chIdOwn chIdPeers chSess tape
@@ -504,7 +505,7 @@ structure CliHrmModelOps where
         DirOwn m.Block idPtr 1#64 0 .full c1 ∗
         DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full c2 ∗
         DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full c3 ∗
-        CoinsState pl dqTape np' tp' ∗ CliHwStorageInv pl ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa sa
+        CoinsState pl dqTape np' tp' ∗ CliHwStorageInv pl ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa sa
     | .ok (pt, c1, c2, c3) =>
       ∃ₛ (pa sa : Nat) (np' : BitVec 64) (tp' : List (BitVec 8)),
         ⌜physAvail - hops.hrmPhys sm.serialized.length ≤ pa ∧
@@ -514,7 +515,7 @@ structure CliHrmModelOps where
         DirOwn m.Block idPtr 1#64 0 .full c1 ∗
         DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full c2 ∗
         DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full c3 ∗
-        CoinsState pl dqTape np' tp' ∗ CliHwStorageInv pl ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa sa
+        CoinsState pl dqTape np' tp' ∗ CliHwStorageInv pl ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa sa
 
 #derive_abi_frames ratchetDecryptSignalSpec
 
@@ -579,7 +580,7 @@ variants. -/
     ptsTo inputPtr dqIn input ∗
     CoinsState pl dqTape nextPtr tape ∗
     CliHwStorageInv pl ∗
-    fdCredit 1 ∗
+    openatCap ∗
     fsEntries dqFs entries ∗
     m.Heap physAvail slotsAvail ∗
     (if res.isPanic then abortEnv else emp)
@@ -592,13 +593,13 @@ variants. -/
         ⌜physAvail - runPhys input.length ≤ pa ∧ slotsAvail - runSlots input.length ≤ sa⌝ ∗
         CliRunResultOwn pl m.Block sretPtr none ∗ ptsToUninit callPtr 56 ∗ ptsToUninit storesPtr 320 ∗
         ptsTo inputPtr dqIn input ∗ CoinsState pl dqTape np' tp' ∗ CliHwStorageInv pl ∗
-        fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa sa
+        openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa sa
     | .ok (st', out) =>
       ∃ₛ (pa sa : Nat) (np' : BitVec 64) (tp' : List (BitVec 8)),
         ⌜physAvail - runPhys input.length ≤ pa ∧ slotsAvail - runSlots input.length ≤ sa⌝ ∗
         CliRunResultOwn pl m.Block sretPtr (some (st', out)) ∗ ptsToUninit callPtr 56 ∗ ptsToUninit storesPtr 320 ∗
         ptsTo inputPtr dqIn input ∗ CoinsState pl dqTape np' tp' ∗ CliHwStorageInv pl ∗
-        fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa sa
+        openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa sa
 
 #derive_abi_frames cliRunSpec
 

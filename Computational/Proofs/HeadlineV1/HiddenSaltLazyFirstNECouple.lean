@@ -14,7 +14,7 @@ public import Computational.Proofs.CryptoGames.SM.Theorem8.DeliverForgePaperShif
 import Computational.Proofs.CryptoGames.Ratchet.LibsignalSessionStatementsShort
 import Computational.Proofs.CryptoGames.SM.GameProofDefs
 import Computational.Proofs.CryptoGames.SM.Theorem1.Lemma17Aux
-import LibsignalBinary.Proofs.SpqrV1Sync.InSyncEpoch
+import LibsignalBinary.UntrustedSpecs.SpqrV1.SyncChain
 import LibsignalBinary.Specifications.CryptoGames.Party
 import LibsignalBinary.Specifications.CryptoGames.SM.Game
 import Mathlib.Algebra.BigOperators.Group.Finset.Defs

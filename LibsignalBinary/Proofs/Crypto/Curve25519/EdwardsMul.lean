@@ -11,10 +11,8 @@ module
 
 public import LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsMulMath -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsMulPow2 -- proof-setup: allow-public-import
-public import LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsMulBaseLoop -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsMulBase -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsMulBaseWrappers -- proof-setup: allow-public-import
-public import LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsMulScalarLoop -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsMulScalar -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsMulTorsion -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsMulVartime -- proof-setup: allow-public-import
@@ -52,11 +50,8 @@ export LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsMulPow2 (
   edwards_mul_by_pow_2_atom_ok
 )
 
-export LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsMulBaseLoop (
-  mulBaseCallOffsets
-)
-
 export LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsMulBase (
+  mulBaseCallOffsets
   edwards_basepoint_table_mul_base_atom_ok
 )
 
@@ -65,11 +60,8 @@ export LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsMulBaseWrappers (
   edwards_scalar_mul_basepoint_table_atom_ok
 )
 
-export LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsMulScalarLoop (
-  mulScalarCallOffsets
-)
-
 export LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsMulScalar (
+  mulScalarCallOffsets
   edwards_mul_scalar_atom_ok
 )
 

@@ -14,14 +14,11 @@ public import BugInjection.Proofs.Spec.Common.RealPrimsImplHalf
 public import BugInjection.Proofs.Spec.SyntheticRecvCommon.Dag7003States
 public import BugInjection.Proofs.Spec.SyntheticRecvCommon.Real7003Kyber
 public import BugInjection.Proofs.Spec.SyntheticDecryptCloneNotPersisted.RealDag7003Data
+import BugInjection.Proofs.Spec.Common.RealDagTermKit
 import DY.Bytes.Basic
-import DY.ALaCarte.Basic
-import DY.Comparse
-import DyLeanLemmas.DY.Bytes.Basic
 import Symbolic.Proofs.Swarm.CREF.Sem
 import BugInjection.Proofs.Spec.Common443.CliEventBridge
 import Symbolic.Proofs.Tests.CliNonvacuity.HandshakeCollisionsFalse
-import Symbolic.Proofs.Tests.CliNonvacuity.HandshakeCollisionsTrue
 
 /-!
 # Certified 187-Node Real-Primitive DAG and `RealSafeMemo` for `DecryptCloneNotPersisted` (`RealDag7003.lean`)
@@ -71,34 +68,33 @@ open DY.Libsignal.Composed.Refinement.Cli (ExternContractsHoldCli RealPrimsMatch
 open Symbolic.BugInjection (fillFresh)
 open Symbolic.BugInjection.Proofs.Common.RealPrimsImplHalf (CliSetupMatchesRealPinned)
 open Symbolic.BugInjection.Proofs.RealPrims.CryptoEval
-  (hmacSha256Fast aesCbcEncryptFast x25519PubBytesFast x25519DhBytesFast
-   x25519PubBytesFast_length interp_x25519Pub_real interp_x25519Dh_real
-   gamma'_randTerm_nz gamma'_randTerm_zero gamma_randTerm_nz
-   gamma'_dhPk_real gamma_dhPk_real gamma'_dh_pack_real
-   gamma'_kdfExtract_real gamma'_symEnc_real gamma'_trunc8)
-open Symbolic.Proofs.Tests.CliNonvacuity.Table.Defs (BinTree btGet)
+  (gamma'_literalToBytes gamma'_randTerm_zero gamma_randTerm_nz gamma_concat)
+open Symbolic.BugInjection.Proofs.Common.RealDagTermKit
+  (DagAt gamma'_litOf_eq gamma'_plaintext_eq dagAt_litOf dagAt_rand dagAt_concat
+   dagAt_dhPk_real dagAt_dh_dhPk_real dagAt_kdf_real dagAt_trunc8 dagAt_symEncPt_real
+   dagAt_trWire dagAt_kemEncap_interp dagAt_kemSS_interp memoP_randTerm_zero memoP_plaintext
+   opaque_kemPk opaque_spqrInit memoP_spqrSendState memoP_spqrRecvState opaque_spqrSendMsg
+   opaque_spqrChainKey memoP_lit_of memoP_concat_of memoP_mem_bool_of memoP_mem_slowNat_of
+   memoP_mem_slowString_of memoP_mem_uint32_small_of memoP_recvTailTerm_0_1_of
+   memoP_recvTailTerm_1_2_of memoP_concatPrefixes_strict_of memoP_serialize_local_pqxdh_of
+   memoP_trState_of_anchor notAnyAi_of_noAiSuffix notAnyAi_of_noStrictAiSuffix
+   not_memoCollisionOn_of_dag3Way_split)
 open Symbolic.Proofs.Tests.CliNonvacuity.Table.MkTerm
-  (tRnd tLit tCat tDhPk tDh tKdf tSym tTr8 tKemEnc tKemSS tSSendSt tSSendM tTrW)
+  (tRnd tLit tCat tDhPk tKdf tSym tTr8 tKemEnc tKemSS tSSendSt tSSendM tTrW)
 open Symbolic.Proofs.Tests.CliNonvacuity.SessionDag
-  (recvTailTerm stateAnchorPair trStateProxyRoots serialize_localTR_memo)
+  (recvTailTerm stateAnchorPair trStateProxyRoots)
 open Symbolic.Proofs.Tests.CliNonvacuity.HandshakeCollisionsFalse
-  (ai_lit_pack_eq ai_concat_eq ai_trWire_pack_eq
-   concatPrefixes_nil concatPrefixes_cons slowNat_serialize_zero slowNat_serialize_succ
-   slowString_serialize_eq serialize_local_pqxdh_eq_bridge)
-open Symbolic.Proofs.Tests.CliNonvacuity.HandshakeCollisionsTrue
-  (bool_serialize_singleton_head uint32_serialize_singleton_head)
+  (ai_lit_pack_eq ai_concat_eq ai_trWire_pack_eq)
 open Symbolic.Proofs.Tests.Shared.Composed.Runs (aliceSt encSig)
 open Symbolic.BugInjection.Proofs.SyntheticRecvCommon.TraceEvents7003
   (setup7003 pt1M1Bytes pt1M2Bytes pt3M2Bytes coins1Bytes addr1Bytes
    pqrBytes salt1Bytes pqMsg1Bytes)
 open Symbolic.BugInjection.Proofs.SyntheticRecvCommon.PrefixPins7003 (SemPinned2)
 open Symbolic.BugInjection.Proofs.SyntheticRecvCommon.Dag7003Defs
-  (DagOp trWireEvOf trWireShapeVar dagShape dagPairwiseOkExcept dagPairwiseOkExcept_eq_of_ai)
+  (DagOp trWireEvOf trWireShapeVar dagShape dagPairwiseOkExcept dagPairwiseOkExcept_eq_of_ai
+   IsPt7003Bytes IsU32SmallBytes literalToBytes_eq_tLit)
 open Symbolic.BugInjection.Proofs.SyntheticRecvCommon.Dag7003Data hiding
-  dagDepth dagSize bytesTree bytesOf dagAllNodesOk dagPairwiseNoCollideM1
-  dagPairwiseNoCollideM2 dagPairwiseNoCollide
-open Symbolic.BugInjection.Proofs.SyntheticRecvCommon.Memo7003Combinators (IsPt7003Bytes)
-open Symbolic.BugInjection.Proofs.SyntheticRecvCommon.Memo7003TermAt (literalToBytes_eq_tLit IsU32SmallBytes)
+  dagDepth dagSize bytesOf
 open Symbolic.BugInjection.Proofs.SyntheticRecvCommon.Dag7003Nodes
   (isAliceWire_tTrW_dhPk_rnd gClean7003 o1Pure stA0Pure key0Pure pqMsg1Pure
    stA1Pure encMsg1Pure encSig1Pure dhsBPure cB'Pure stB1Pure
@@ -158,36 +154,13 @@ theorem realNotAnyAiNodeBytes_ne {bs : HwBytes} (h : realNotAnyAiNodeBytes bs = 
 
 theorem realNotAnyAiNodeBytes_of_noAiSuffix {sfx bs : HwBytes}
     (h : realNoAiSuffix sfx = true) (hsfx : sfx <:+ bs) :
-    realNotAnyAiNodeBytes bs = true := by
-  rw [realNotAnyAiNodeBytes, List.all_eq_true]
-  intro id hid
-  have hall := List.all_eq_true.mp h id hid
-  cases hai : (opOf id).isAI
-  · simp
-  · simp only [hai, Bool.not_true, Bool.false_or, Bool.not_eq_true'] at hall ⊢
-    rw [beq_eq_false_iff_ne]
-    rintro rfl
-    obtain ⟨l, heq⟩ := hsfx
-    have hle : sfx.length ≤ (realBytesOf id).length := by rw [← heq]; simp
-    have hdrop : (realBytesOf id).drop ((realBytesOf id).length - sfx.length) = sfx := by
-      rw [← heq, show (l ++ sfx).length - sfx.length = l.length by simp, List.drop_left]
-    simp [hle, hdrop] at hall
+    realNotAnyAiNodeBytes bs = true :=
+  notAnyAi_of_noAiSuffix h hsfx
 
 theorem realNotAnyAiNodeBytes_of_noStrictAiSuffix {sfx bs : HwBytes}
     (h : realNoStrictAiSuffix sfx = true) (hlt : sfx.length < bs.length) (hsfx : sfx <:+ bs) :
-    realNotAnyAiNodeBytes bs = true := by
-  rw [realNotAnyAiNodeBytes, List.all_eq_true]
-  intro id hid
-  have hall := List.all_eq_true.mp h id hid
-  cases hai : (opOf id).isAI
-  · simp
-  · simp only [hai, Bool.not_true, Bool.false_or, Bool.not_eq_true'] at hall ⊢
-    rw [beq_eq_false_iff_ne]
-    rintro rfl
-    obtain ⟨l, heq⟩ := hsfx
-    have hdrop : (realBytesOf id).drop ((realBytesOf id).length - sfx.length) = sfx := by
-      rw [← heq, show (l ++ sfx).length - sfx.length = l.length by simp, List.drop_left]
-    simp [hlt, hdrop] at hall
+    realNotAnyAiNodeBytes bs = true :=
+  notAnyAi_of_noStrictAiSuffix h hlt hsfx
 
 def RealNonAiSafeBytes (bs : HwBytes) : Prop :=
   bs.length < 8 ∨
@@ -239,44 +212,6 @@ private theorem realAi_ne_of_isPt7003 {id : Nat} (hid : id < realDagSize)
   · exact h2
   · exact h3
 
-private theorem realSafeEntry_pair_no_collision {pts : List DY.Bytes}
-    {known : DY.Bytes → Prop} {x₁ x₂ : DY.Bytes × DY.Bytes × HwBytes}
-    (hs₁ : RealSafeEntry pts x₁) (hs₂ : RealSafeEntry pts x₂)
-    (hsh : x₁.2.1 ≠ x₂.2.1)
-    (hinj : assumedInjective x₁.1 = true ∨ assumedInjective x₂.1 = true)
-    (hpt₁ : x₁.1 ∈ pts → x₂.1 ∉ pts ∧ assumedInjective x₂.1 = true ∧ ¬ known x₂.1)
-    (hpt₂ : x₂.1 ∈ pts → x₁.1 ∉ pts ∧ assumedInjective x₁.1 = true ∧ ¬ known x₁.1)
-    (hbytes : x₁.2.2 = x₂.2.2) : False := by
-  rcases hs₁ with ⟨hm₁, hb₁⟩ | ⟨hn₁, hsfx₁, _⟩ | ⟨id₁, hid₁, hsh₁, hb₁, hai₁⟩
-  · rcases hs₂ with ⟨hm₂, _⟩ | ⟨hn₂, _, _⟩ | ⟨id₂, hid₂, _, hb₂, hai₂⟩
-    · exact (hpt₁ hm₁).1 hm₂
-    · have ha₂ := (hpt₁ hm₁).2.1; rw [hn₂] at ha₂; cases ha₂
-    · exact realAi_ne_of_isPt7003 hid₂ (hai₂ (hpt₁ hm₁).2.1) hb₁ (hb₂.symm.trans hbytes.symm)
-  · have ha₂ : assumedInjective x₂.1 = true := by
-      rcases hinj with h1 | h2
-      · rw [hn₁] at h1; cases h1
-      · exact h2
-    rcases hs₂ with ⟨hm₂, _⟩ | ⟨hn₂, _, _⟩ | ⟨id₂, hid₂, _, hb₂, hai₂⟩
-    · have ha₁ := (hpt₂ hm₂).2.1; rw [hn₁] at ha₁; cases ha₁
-    · rw [hn₂] at ha₂; cases ha₂
-    · exact realNotAnyAiNodeBytes_ne hsfx₁ hid₂ (hai₂ ha₂) (hbytes.trans hb₂)
-  · rcases hs₂ with ⟨hm₂, hb₂⟩ | ⟨hn₂, hsfx₂, _⟩ | ⟨id₂, hid₂, hsh₂, hb₂, hai₂⟩
-    · exact realAi_ne_of_isPt7003 hid₁ (hai₁ (hpt₂ hm₂).2.1) hb₂ (hb₁.symm.trans hbytes)
-    · have ha₁ : assumedInjective x₁.1 = true := by
-        rcases hinj with h1 | h2
-        · exact h1
-        · rw [hn₂] at h2; cases h2
-      exact realNotAnyAiNodeBytes_ne hsfx₂ hid₁ (hai₁ ha₁) (hbytes.symm.trans hb₁)
-    · have hai_or : (opOf id₁).isAI = true ∨ (opOf id₂).isAI = true := by
-        rcases hinj with h1 | h2
-        · exact Or.inl (hai₁ h1)
-        · exact Or.inr (hai₂ h2)
-      have hid_eq := dagPairwiseOkExcept_eq_of_ai realDagPairwiseNoCollide
-        hid₁ (by unfold realDagSize at hid₁; omega)
-        hid₂ (by unfold realDagSize at hid₂; omega)
-        hai_or (hb₁.symm.trans (hbytes.trans hb₂))
-      exact hsh (hsh₁.trans (hid_eq ▸ hsh₂.symm))
-
 theorem not_memoCollisionOn_of_realSafeMemo
     {interp : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost}
     {known : DY.Bytes → Prop} {tr : ExecTrace} {vis : List VisEntry}
@@ -287,25 +222,14 @@ theorem not_memoCollisionOn_of_realSafeMemo
     (hsec : ∀ t ∈ storedSecrets tr, RealSafeMemo interp S g pts t)
     (hpt_safe : ∀ t ∈ pts, RealSafeMemo interp S g pts t)
     (hnew : ∀ t ∈ newTerms, RealSafeMemo interp S g pts t) :
-    ¬ MemoCollisionOn interp r S g known tr vis newTerms [] := by
-  rintro ⟨x₁, hx₁_raw, x₂, hx₂_raw, hsh, hinj, hpt₁, hpt₂, hbytes⟩
-  rw [hpts, List.append_nil] at hpt₁ hpt₂
-  obtain ⟨t₁, ht₁, hmx₁⟩ := List.mem_flatMap.mp hx₁_raw
-  have hs₁ : RealSafeEntry pts x₁ := hnew t₁ ht₁ x₁ hmx₁
-  have hs₂ : RealSafeEntry pts x₂ := by
-    rcases List.mem_append.mp hx₂_raw with hx₂_pref | hx₂_new
-    · obtain ⟨t₂, ht₂, hmx₂⟩ := List.mem_flatMap.mp hx₂_pref
-      dsimp only [prefixTerms, principalTerms] at ht₂
-      rw [hpts] at ht₂
-      simp only [List.mem_append, List.mem_map] at ht₂
-      rcases ht₂ with ((hsnd | ⟨ls, hls, rfl⟩) | hsc) | hpt
-      · exact hsend t₂ hsnd x₂ hmx₂
-      · exact hsts ls hls x₂ hmx₂
-      · exact hsec t₂ hsc x₂ hmx₂
-      · exact hpt_safe t₂ hpt x₂ hmx₂
-    · obtain ⟨t₂, ht₂, hmx₂⟩ := List.mem_flatMap.mp hx₂_new
-      exact hnew t₂ ht₂ x₂ hmx₂
-  exact realSafeEntry_pair_no_collision hs₁ hs₂ hsh hinj hpt₁ hpt₂ hbytes
+    ¬ MemoCollisionOn interp r S g known tr vis newTerms [] :=
+  not_memoCollisionOn_of_dag3Way_split
+    (NonAiP := fun bs => realNotAnyAiNodeBytes bs = true ∧ RealNonAiSafeBytes bs)
+    (fun {_} hid hai {_} hpt heq => realAi_ne_of_isPt7003 hid hai hpt heq.symm)
+    (fun {_} hid hai {_} hni => realNotAnyAiNodeBytes_ne hni.1 hid hai)
+    (fun _ hi _ hj hai hb => dagPairwiseOkExcept_eq_of_ai realDagPairwiseNoCollide
+      hi (by unfold realDagSize at hi; omega) hj (by unfold realDagSize at hj; omega) hai hb)
+    hpts hsend hsts hsec hpt_safe hnew
 
 /-! ## 3. Seed-7003 Real Kyber-1024 Encaps/Decaps Identities & Per-Constructor `RealTermAt` -/
 
@@ -352,126 +276,67 @@ theorem interp_kyberDecaps_7003 {interp : ExternInterpretation} (hReal : RealPri
 section Unsealed
 unseal DY.Bytes
 
-private theorem ofByteArray_litOf_eq (bs : HwBytes) :
-    ofByteArray ⟨(bs.map UInt8.ofBitVec).toArray⟩ = bs := by
-  simp only [ofByteArray, List.map_map]
-  induction bs with
-  | nil => rfl
-  | cons b rest ih => simp [Function.comp, ih]
+private theorem mkSelf7 {pts : List DY.Bytes} {id : Nat} {t : DY.Bytes} (hid : id < realDagSize)
+    (hai : assumedInjective t = true → (opOf id).isAI = true) :
+    RealSafeEntry pts (t, shapeOf id, realBytesOf id) :=
+  Or.inr (Or.inr ⟨id, hid, rfl, rfl, hai⟩)
 
 theorem gamma'_tLit_real (interp : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
     (bs : HwBytes) :
     gamma' interp S g (tLit bs) =
-      { bytes := bs, shape := tLit bs, memo := [(tLit bs, tLit bs, bs)] } := by
-  unfold gamma'
-  change (({ lit := ⟨(bs.map UInt8.ofBitVec).toArray⟩ } : DY.Literal.Literal.SubF DY.Bytes).pack).rec
-    (concretizeAll interp S g) = _
-  rw [DY.Bytes.rec_eq concretizeLit (concretizeAll interp S g)
-    ({ lit := ⟨(bs.map UInt8.ofBitVec).toArray⟩ } : DY.Literal.Literal.SubF DY.Bytes)]
-  simp [concretizeLit, node, ofByteArray_litOf_eq, tLit, litOf]
+      { bytes := bs, shape := tLit bs, memo := [(tLit bs, tLit bs, bs)] } :=
+  gamma'_litOf_eq interp S g bs
 
 theorem realSafeMemo_randTerm_zero {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
-    {g : Ghost} {pts : List DY.Bytes} (ts : Nat) : RealSafeMemo interp S g pts (tRnd ts 0) := by
-  intro x hx
-  change x ∈ (gamma' interp S g (randTerm ts 0)).memo at hx
-  rw [gamma'_randTerm_zero] at hx
-  cases hx
+    {g : Ghost} {pts : List DY.Bytes} (ts : Nat) : RealSafeMemo interp S g pts (tRnd ts 0) :=
+  memoP_randTerm_zero ts
 
 theorem gamma'_plaintext_real {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
     {g : Ghost} {ts : Nat} {pt : HwBytes} (hg : g.σ ts 32 = pt) :
     gamma' interp S g (tRnd ts 32) =
-      { bytes := pt, shape := tRnd ts 32, memo := [(tRnd ts 32, tRnd ts 32, pt)] } := by
-  change gamma' interp S g (randTerm ts 32) = _
-  rw [gamma'_randTerm_nz interp S g (by decide)]
-  simp [node, hg, tRnd, randTerm]
+      { bytes := pt, shape := tRnd ts 32, memo := [(tRnd ts 32, tRnd ts 32, pt)] } :=
+  gamma'_plaintext_eq hg
 
 theorem realSafeMemo_plaintext {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
     {g : Ghost} {pts : List DY.Bytes} {ts : Nat} {pt : HwBytes}
     (hmem : tRnd ts 32 ∈ pts) (hpt : IsPt7003Bytes pt) (hg : g.σ ts 32 = pt) :
-    RealSafeMemo interp S g pts (tRnd ts 32) := by
-  intro x hx
-  rw [gamma'_plaintext_real hg] at hx
-  rcases List.mem_singleton.mp hx with rfl
-  exact Or.inl ⟨hmem, hpt⟩
+    RealSafeMemo interp S g pts (tRnd ts 32) :=
+  memoP_plaintext hg (Or.inl ⟨hmem, hpt⟩)
 
 theorem realTermAt_lit {interp : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost}
     {pts : List DY.Bytes} {id : Nat} {bs : HwBytes}
     (hop : opOf id = .lit bs := by decide) (hid : id < realDagSize := by decide) :
     RealTermAt interp S g pts (tLit bs) id := by
-  have hok := realDagOpBytesOk_of_id hid
-  rw [hop] at hok
-  simp only [realDagOpBytesOk, beq_iff_eq] at hok
-  have hg' := gamma'_tLit_real interp S g bs
-  have hsh : shapeOf id = tLit bs := by
-    unfold shapeOf; rw [dagShape]; simp [hop]
-  refine ⟨hid, by rw [hg', hok], by rw [hg', hsh], fun x hx => ?_⟩
-  rw [hg'] at hx
-  rcases List.mem_singleton.mp hx with rfl
-  refine Or.inr (Or.inr ⟨id, hid, hsh.symm, hok, fun hai => ?_⟩)
-  have hfalse : assumedInjective (tLit bs) = false := ai_lit_pack_eq _
-  rw [hfalse] at hai; cases hai
+  have hok := realDagOpBytesOk_of_id hid; rw [hop] at hok; simp only [realDagOpBytesOk, beq_iff_eq] at hok
+  exact ⟨hid, dagAt_litOf hok (by (conv_rhs => unfold shapeOf; rw [dagShape]; simp [hop]); rfl)
+    (mkSelf7 hid fun h => by cases h.symm.trans (ai_lit_pack_eq _))⟩
 
 theorem realTermAt_litByteArray {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
     {g : Ghost} {pts : List DY.Bytes} {id : Nat} {ba : ByteArray} {bs : HwBytes}
     (hba : ofByteArray ba = bs)
     (hop : opOf id = .lit bs := by decide) (hid : id < realDagSize := by decide) :
     RealTermAt interp S g pts (DY.Literal.literalToBytes ba) id := by
-  rw [literalToBytes_eq_tLit, hba]
-  exact realTermAt_lit hop hid
+  rw [literalToBytes_eq_tLit, hba]; exact realTermAt_lit hop hid
 
 theorem realTermAt_rand {interp : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost}
     {pts : List DY.Bytes} {id ts sz : Nat}
     (hop : opOf id = .rand ts sz := by decide) (hid : id < realDagSize := by decide)
     (hg : g.σ ts sz = realBytesOf id) :
     RealTermAt interp S g pts (tRnd ts sz) id := by
-  have hok := realDagOpBytesOk_of_id hid
-  rw [hop] at hok
-  simp only [realDagOpBytesOk, decide_eq_true_eq] at hok
-  have hnz : sz ≠ 0 := Nat.ne_of_gt hok
-  have hg' : gamma' interp S g (tRnd ts sz) =
-      { bytes := realBytesOf id, shape := tRnd ts sz,
-        memo := [(tRnd ts sz, tRnd ts sz, realBytesOf id)] } := by
-    change gamma' interp S g (randTerm ts sz) = _
-    rw [gamma'_randTerm_nz interp S g hnz]
-    simp [node, hg, tRnd, randTerm]
-  have hsh : shapeOf id = tRnd ts sz := by
-    unfold shapeOf; rw [dagShape]; simp [hop]
-  refine ⟨hid, by rw [hg'], by rw [hg', hsh], fun x hx => ?_⟩
-  rw [hg'] at hx
-  rcases List.mem_singleton.mp hx with rfl
-  exact Or.inr (Or.inr ⟨id, hid, hsh.symm, rfl, fun _ => by rw [hop]; rfl⟩)
+  have hok := realDagOpBytesOk_of_id hid; rw [hop] at hok; simp only [realDagOpBytesOk, decide_eq_true_eq] at hok
+  exact ⟨hid, dagAt_rand (Nat.ne_of_gt hok) hg (by (conv_rhs => unfold shapeOf; rw [dagShape]; simp [hop]); rfl)
+    (mkSelf7 hid fun _ => by rw [hop]; rfl)⟩
 
 theorem realTermAt_concat {interp : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost}
     {pts : List DY.Bytes} {id l r : Nat} {tl tr : DY.Bytes}
     (hop : opOf id = .concat l r := by decide) (hid : id < realDagSize := by decide)
     (hl : RealTermAt interp S g pts tl l) (hr : RealTermAt interp S g pts tr r) :
     RealTermAt interp S g pts (tCat tl tr) id := by
-  have hok := realDagOpBytesOk_of_id hid
-  rw [hop] at hok
+  have hok := realDagOpBytesOk_of_id hid; rw [hop] at hok
   simp only [realDagOpBytesOk, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hok
-  obtain ⟨⟨hlt, hrt⟩, hb_eq⟩ := hok
-  have hg' : gamma' interp S g (tCat tl tr) =
-      node ((gamma' interp S g tl).bytes ++ (gamma' interp S g tr).bytes)
-        (tCat tl tr)
-        (tCat (gamma' interp S g tl).shape (gamma' interp S g tr).shape)
-        [gamma' interp S g tl, gamma' interp S g tr] :=
-    DY.Bytes.rec_eq concretizeConcat (concretizeAll interp S g)
-      ({ lhs := tl, rhs := tr } : DY.Concat.Concat.SubF DY.Bytes)
-  have hsh : shapeOf id = tCat (shapeOf l) (shapeOf r) := by
-    unfold shapeOf; rw [dagShape]; simp [hop, hlt, hrt]
-  refine ⟨hid, ?_, ?_, fun x hx => ?_⟩
-  · rw [hg']; dsimp only [node]; rw [hl.2.1, hr.2.1, hb_eq]
-  · rw [hg']; dsimp only [node]; rw [hl.2.2.1, hr.2.2.1, hsh]
-  · rw [hg'] at hx; simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil] at hx
-    rcases List.mem_cons.mp hx with rfl | hsub
-    · refine Or.inr (Or.inr ⟨id, hid, ?_, ?_, fun hai => ?_⟩)
-      · rw [hl.2.2.1, hr.2.2.1, hsh]
-      · rw [hl.2.1, hr.2.1, hb_eq]
-      · have hfalse : assumedInjective (tCat tl tr) = false := ai_concat_eq tl tr
-        rw [hfalse] at hai; cases hai
-    · rcases List.mem_append.mp hsub with hxl | hxr
-      · exact hl.2.2.2 x hxl
-      · exact hr.2.2.2 x hxr
+  exact ⟨hid, dagAt_concat hl.2 hr.2 hok.2
+    (by (conv_rhs => unfold shapeOf; rw [dagShape]; simp [hop, hok.1.1, hok.1.2]); rfl)
+    (mkSelf7 hid fun h => by rw [ai_concat_eq] at h; cases h)⟩
 
 theorem realTermAt_dhPk {interp : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost}
     {pts : List DY.Bytes} {id sk : Nat} {tsk : DY.Bytes}
@@ -479,29 +344,12 @@ theorem realTermAt_dhPk {interp : ExternInterpretation} {S : OpaqueSymbolSemanti
     (hop : opOf id = .dhPk sk := by decide) (hid : id < realDagSize := by decide)
     (hsk : RealTermAt interp S g pts tsk sk) :
     RealTermAt interp S g pts (tDhPk tsk) id := by
-  have hok := realDagOpBytesOk_of_id hid
-  rw [hop] at hok
+  have hok := realDagOpBytesOk_of_id hid; rw [hop] at hok
   simp only [realDagOpBytesOk, Bool.and_eq_true, decide_eq_true_eq, Nat.beq_eq, beq_iff_eq] at hok
-  obtain ⟨⟨hsk_lt, hsk_len⟩, hb_eq⟩ := hok
-  rw [x25519PubBytesFast7003_eq] at hb_eq
-  have hgam_sk_len : (gamma interp S g tsk).length = 32 := by
-    change (gamma' interp S g tsk).bytes.length = 32
-    rw [hsk.2.1]; exact hsk_len
-  have hg' := gamma'_dhPk_real S g hReal hgam_sk_len
-  have hsh : shapeOf id = tDhPk (shapeOf sk) := by
-    unfold shapeOf; rw [dagShape]; simp [hop, hsk_lt]
-  refine ⟨hid, ?_, ?_, fun x hx => ?_⟩
-  · change (gamma' interp S g (dhPk tsk)).bytes = _
-    rw [hg']; dsimp only [node]; rw [hsk.2.1, hb_eq]
-  · change (gamma' interp S g (dhPk tsk)).shape = _
-    rw [hg']; dsimp only [node]; rw [hsk.2.2.1, hsh]; rfl
-  · change x ∈ (gamma' interp S g (dhPk tsk)).memo at hx
-    rw [hg'] at hx; simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil] at hx
-    rcases List.mem_cons.mp hx with rfl | hsub
-    · refine Or.inr (Or.inr ⟨id, hid, ?_, ?_, fun _ => by rw [hop]; rfl⟩)
-      · rw [hsk.2.2.1, hsh]; rfl
-      · rw [hsk.2.1, hb_eq]
-    · exact hsk.2.2.2 x hsub
+  rw [x25519PubBytesFast7003_eq] at hok
+  exact ⟨hid, dagAt_dhPk_real hReal hsk.2 hok.1.2 hok.2
+    (by (conv_rhs => unfold shapeOf; rw [dagShape]; simp [hop, hok.1.1]); rfl)
+    (mkSelf7 hid fun _ => by rw [hop]; rfl)⟩
 
 theorem realShapeOf_rand {id ts sz : Nat} (hop : opOf id = .rand ts sz := by decide) :
     tRnd ts sz = shapeOf id := by
@@ -519,97 +367,32 @@ theorem realTermAt_dh_dhPk {interp : ExternInterpretation} {S : OpaqueSymbolSema
     (hsk2 : RealTermAt interp S g pts tsk2 sk2)
     (hpk2 : RealTermAt interp S g pts (dhPk tsk2) pk2) :
     RealTermAt interp S g pts (DY.DiffieHellman.dh (dhPk tsk1) tsk2) id := by
-  have hok := realDagOpBytesOk_of_id hid
-  rw [hop] at hok
+  have hok := realDagOpBytesOk_of_id hid; rw [hop] at hok
   simp only [realDagOpBytesOk, Bool.and_eq_true, decide_eq_true_eq, Nat.beq_eq, beq_iff_eq] at hok
-  obtain ⟨⟨⟨⟨hpk1_lt, hsk2_lt⟩, hpk1_len⟩, hsk2_len⟩, hb_eq⟩ := hok
+  obtain ⟨⟨⟨⟨hpk1_lt, hsk2_lt⟩, _⟩, hsk2_len⟩, hb_eq⟩ := hok
   rw [x25519DhBytesFast7003_eq] at hb_eq
-  have hok_pk1 := realDagOpBytesOk_of_id hpk1.1
-  rw [hop_pk1] at hok_pk1
-  simp only [realDagOpBytesOk, Bool.and_eq_true, decide_eq_true_eq, Nat.beq_eq, beq_iff_eq] at hok_pk1
-  obtain ⟨⟨_, hsk1_len⟩, hpk1_bytes⟩ := hok_pk1
-  rw [x25519PubBytesFast7003_eq] at hpk1_bytes
-  have hok_pk2 := realDagOpBytesOk_of_id hpk2.1
-  rw [hop_pk2] at hok_pk2
-  simp only [realDagOpBytesOk, Bool.and_eq_true, decide_eq_true_eq, Nat.beq_eq, beq_iff_eq] at hok_pk2
-  obtain ⟨⟨_, _⟩, hpk2_bytes⟩ := hok_pk2
-  rw [x25519PubBytesFast7003_eq] at hpk2_bytes
-  have hg_sk1_len : (gamma interp S g tsk1).length = 32 := by
-    change (gamma' interp S g tsk1).bytes.length = 32; rw [hsk1.2.1]; exact hsk1_len
-  have hg_sk2_len : (gamma interp S g tsk2).length = 32 := by
-    change (gamma' interp S g tsk2).bytes.length = 32; rw [hsk2.2.1]; exact hsk2_len
-  have hg_pk1_len : (gamma interp S g (dhPk tsk1)).length = 32 := by
-    change (gamma' interp S g (dhPk tsk1)).bytes.length = 32; rw [hpk1.2.1]; exact hpk1_len
-  have hg_pk2_len : (gamma interp S g (dhPk tsk2)).length = 32 := by
-    change (gamma' interp S g (dhPk tsk2)).bytes.length = 32
-    rw [hpk2.2.1, ← hpk2_bytes, x25519PubBytesFast_length]
-  have hg_pk1_sh : (gamma' interp S g (dhPk tsk1)).shape = dhPk tsk1 := by
-    rw [gamma'_dhPk_real S g hReal hg_sk1_len]; dsimp only [node]; rw [hsk1.2.2.1, ← hsh1]
-  have hg_pk2_sh : (gamma' interp S g (dhPk tsk2)).shape = dhPk tsk2 := by
-    rw [gamma'_dhPk_real S g hReal hg_sk2_len]; dsimp only [node]; rw [hsk2.2.2.1, ← hsh2]
-  have hsh_pk1 : shapeOf pk1 = dhPk tsk1 := hpk1.2.2.1.symm.trans hg_pk1_sh
-  have hsh_raw : shapeOf id = DY.DiffieHellman.dh (shapeOf pk1) (shapeOf sk2) := by
-    unfold shapeOf; rw [dagShape]; simp [hop, hpk1_lt, hsk2_lt]
-  have hsh_id : shapeOf id = DY.DiffieHellman.dh (dhPk tsk1) tsk2 := by
-    rw [hsh_raw, hsh_pk1, ← hsh2]
-  have hdh_unfold : DY.DiffieHellman.dh (dhPk tsk1) tsk2 =
-      (if tsk2 ≤ tsk1 then tDh (dhPk tsk1) tsk2 else tDh (dhPk tsk2) tsk1) := by
-    simp only [DY.DiffieHellman.dh, DY.DiffieHellman.CanDH.dh,
-      dhPk, DY.DiffieHellman.CanDH.dhPk, DY.BytesView.view_pack]
-    rfl
-  by_cases hle : tsk2 ≤ tsk1
-  · have hterm : DY.DiffieHellman.dh (dhPk tsk1) tsk2 = tDh (dhPk tsk1) tsk2 := by
-      rw [hdh_unfold]; simp only [hle, ↓reduceIte]
-    have hsh_eq : shapeOf id = tDh (dhPk tsk1) tsk2 := hsh_id.trans hterm
-    rw [hterm]
-    have hg' := gamma'_dh_pack_real S g hReal hg_pk1_len hg_sk2_len
-    refine ⟨hid, ?_, ?_, fun x hx => ?_⟩
-    · change (gamma' interp S g (({ pk := dhPk tsk1, sk := tsk2 } :
-          DY.DiffieHellman.Dh.SubF DY.Bytes).pack)).bytes = _
-      rw [hg']; dsimp only [node]; rw [hsk2.2.1, hpk1.2.1, hb_eq]
-    · change (gamma' interp S g (({ pk := dhPk tsk1, sk := tsk2 } :
-          DY.DiffieHellman.Dh.SubF DY.Bytes).pack)).shape = _
-      rw [hg']; dsimp only [node]; rw [hg_pk1_sh, hsk2.2.2.1, ← hsh2, hsh_eq]; rfl
-    · change x ∈ (gamma' interp S g (({ pk := dhPk tsk1, sk := tsk2 } :
-          DY.DiffieHellman.Dh.SubF DY.Bytes).pack)).memo at hx
-      rw [hg'] at hx; simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil] at hx
-      rcases List.mem_cons.mp hx with rfl | hsub
-      · refine Or.inr (Or.inr ⟨id, hid, ?_, ?_, fun _ => by rw [hop]; rfl⟩)
-        · rw [hg_pk1_sh, hsk2.2.2.1, ← hsh2, hsh_eq]; rfl
-        · rw [hsk2.2.1, hpk1.2.1, hb_eq]
-      · rcases List.mem_append.mp hsub with hxp | hxs
-        · exact hpk1.2.2.2 x hxp
-        · exact hsk2.2.2.2 x hxs
-  · have hterm : DY.DiffieHellman.dh (dhPk tsk1) tsk2 = tDh (dhPk tsk2) tsk1 := by
-      rw [hdh_unfold]; simp only [hle, ↓reduceIte]
-    have hsh_eq : shapeOf id = tDh (dhPk tsk2) tsk1 := hsh_id.trans hterm
-    have hcomm : x25519DhBytesFast (realBytesOf sk1) (realBytesOf pk2) = realBytesOf id := by
-      rw [← hpk2_bytes,
-          ← interp_x25519Dh_real hReal hsk1_len (x25519PubBytesFast_length _),
-          ← interp_x25519Pub_real hReal hsk2_len,
-          hc.1.x25519_agreement_commutes (clamp (realBytesOf sk1)) (clamp (realBytesOf sk2)),
-          interp_x25519Pub_real hReal hsk1_len,
-          interp_x25519Dh_real hReal hsk2_len (x25519PubBytesFast_length _),
-          hpk1_bytes, hb_eq]
-    rw [hterm]
-    have hg' := gamma'_dh_pack_real S g hReal hg_pk2_len hg_sk1_len
-    refine ⟨hid, ?_, ?_, fun x hx => ?_⟩
-    · change (gamma' interp S g (({ pk := dhPk tsk2, sk := tsk1 } :
-          DY.DiffieHellman.Dh.SubF DY.Bytes).pack)).bytes = _
-      rw [hg']; dsimp only [node]; rw [hsk1.2.1, hpk2.2.1, hcomm]
-    · change (gamma' interp S g (({ pk := dhPk tsk2, sk := tsk1 } :
-          DY.DiffieHellman.Dh.SubF DY.Bytes).pack)).shape = _
-      rw [hg']; dsimp only [node]; rw [hg_pk2_sh, hsk1.2.2.1, ← hsh1, hsh_eq]; rfl
-    · change x ∈ (gamma' interp S g (({ pk := dhPk tsk2, sk := tsk1 } :
-          DY.DiffieHellman.Dh.SubF DY.Bytes).pack)).memo at hx
-      rw [hg'] at hx; simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil] at hx
-      rcases List.mem_cons.mp hx with rfl | hsub
-      · refine Or.inr (Or.inr ⟨id, hid, ?_, ?_, fun _ => by rw [hop]; rfl⟩)
-        · rw [hg_pk2_sh, hsk1.2.2.1, ← hsh1, hsh_eq]; rfl
-        · rw [hsk1.2.1, hpk2.2.1, hcomm]
-      · rcases List.mem_append.mp hsub with hxp | hxs
-        · exact hpk2.2.2.2 x hxp
-        · exact hsk1.2.2.2 x hxs
+  have hok1 := realDagOpBytesOk_of_id hpk1.1; rw [hop_pk1] at hok1
+  simp only [realDagOpBytesOk, Bool.and_eq_true, decide_eq_true_eq, Nat.beq_eq, beq_iff_eq] at hok1
+  obtain ⟨⟨_, hsk1_len⟩, hpk1_bs⟩ := hok1; rw [x25519PubBytesFast7003_eq] at hpk1_bs
+  have hok2 := realDagOpBytesOk_of_id hpk2.1; rw [hop_pk2] at hok2
+  simp only [realDagOpBytesOk, Bool.and_eq_true, decide_eq_true_eq, Nat.beq_eq, beq_iff_eq] at hok2
+  obtain ⟨_, hpk2_bs⟩ := hok2; rw [x25519PubBytesFast7003_eq] at hpk2_bs
+  have hs1' : DagAt interp S g (RealSafeEntry pts) (realBytesOf sk1) tsk1 tsk1 :=
+    ⟨hsk1.2.1, hsk1.2.2.1.trans hsh1.symm, hsk1.2.2.2⟩
+  have hs2' : DagAt interp S g (RealSafeEntry pts) (realBytesOf sk2) tsk2 tsk2 :=
+    ⟨hsk2.2.1, hsk2.2.2.1.trans hsh2.symm, hsk2.2.2.2⟩
+  have hp1' : DagAt interp S g (RealSafeEntry pts) (realBytesOf pk1) (dhPk tsk1) (dhPk tsk1) :=
+    ⟨hpk1.2.1, (dagAt_dhPk_real (P := fun _ => True) hReal
+      ⟨hsk1.2.1, hsk1.2.2.1.trans hsh1.symm, fun _ _ => trivial⟩ hsk1_len rfl rfl trivial).2.1, hpk1.2.2.2⟩
+  have hp2' : DagAt interp S g (RealSafeEntry pts) (realBytesOf pk2) (dhPk tsk2) (dhPk tsk2) :=
+    ⟨hpk2.2.1, (dagAt_dhPk_real (P := fun _ => True) hReal
+      ⟨hsk2.2.1, hsk2.2.2.1.trans hsh2.symm, fun _ _ => trivial⟩ hsk2_len rfl rfl trivial).2.1, hpk2.2.2.2⟩
+  have hsh_id : DY.DiffieHellman.dh (dhPk tsk1) tsk2 = shapeOf id := by
+    have hraw : shapeOf id = DY.DiffieHellman.dh (shapeOf pk1) (shapeOf sk2) := by
+      unfold shapeOf; rw [dagShape]; simp [hop, hpk1_lt, hsk2_lt]
+    rw [hraw, hpk1.2.2.1.symm.trans hp1'.2.1, ← hsh2]
+  exact ⟨hid, dagAt_dh_dhPk_real hc hReal hsk1_len hsk2_len hpk1_bs hpk2_bs hb_eq
+    hs1' hp1' hs2' hp2' hsh_id (mkSelf7 hid fun _ => by rw [hop]; rfl)⟩
 
 theorem realTermAt_kdf {interp : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost}
     {pts : List DY.Bytes} {id salt ikm : Nat} {tsalt tikm : DY.Bytes}
@@ -617,52 +400,22 @@ theorem realTermAt_kdf {interp : ExternInterpretation} {S : OpaqueSymbolSemantic
     (hop : opOf id = .kdf salt ikm := by decide) (hid : id < realDagSize := by decide)
     (hsalt : RealTermAt interp S g pts tsalt salt) (hikm : RealTermAt interp S g pts tikm ikm) :
     RealTermAt interp S g pts (tKdf tsalt tikm) id := by
-  have hok := realDagOpBytesOk_of_id hid
-  rw [hop] at hok
+  have hok := realDagOpBytesOk_of_id hid; rw [hop] at hok
   simp only [realDagOpBytesOk, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hok
-  obtain ⟨⟨hs_lt, hi_lt⟩, hb_eq⟩ := hok
-  have hg' := gamma'_kdfExtract_real S g hReal tsalt tikm
-  have hsh : shapeOf id = tKdf (shapeOf salt) (shapeOf ikm) := by
-    unfold shapeOf; rw [dagShape]; simp [hop, hs_lt, hi_lt]
-  refine ⟨hid, ?_, ?_, fun x hx => ?_⟩
-  · change (gamma' interp S g (DY.KdfExtract.kdfExtract tsalt tikm)).bytes = _
-    rw [hg']; dsimp only [node]; rw [hsalt.2.1, hikm.2.1, hb_eq]
-  · change (gamma' interp S g (DY.KdfExtract.kdfExtract tsalt tikm)).shape = _
-    rw [hg']; dsimp only [node]; rw [hsalt.2.2.1, hikm.2.2.1, hsh]; rfl
-  · change x ∈ (gamma' interp S g (DY.KdfExtract.kdfExtract tsalt tikm)).memo at hx
-    rw [hg'] at hx; simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil] at hx
-    rcases List.mem_cons.mp hx with rfl | hsub
-    · refine Or.inr (Or.inr ⟨id, hid, ?_, ?_, fun _ => by rw [hop]; rfl⟩)
-      · rw [hsalt.2.2.1, hikm.2.2.1, hsh]; rfl
-      · rw [hsalt.2.1, hikm.2.1, hb_eq]
-    · rcases List.mem_append.mp hsub with hxs | hxi
-      · exact hsalt.2.2.2 x hxs
-      · exact hikm.2.2.2 x hxi
+  exact ⟨hid, dagAt_kdf_real hReal hsalt.2 hikm.2 hok.2
+    (by (conv_rhs => unfold shapeOf; rw [dagShape]; simp [hop, hok.1.1, hok.1.2]); rfl)
+    (mkSelf7 hid fun _ => by rw [hop]; rfl)⟩
 
 theorem realTermAt_trunc8 {interp : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost}
     {pts : List DY.Bytes} {id inp : Nat} {tinp : DY.Bytes}
     (hop : opOf id = .trunc8 inp := by decide) (hid : id < realDagSize := by decide)
     (hinp : RealTermAt interp S g pts tinp inp) :
     RealTermAt interp S g pts (tTr8 tinp) id := by
-  have hok := realDagOpBytesOk_of_id hid
-  rw [hop] at hok
+  have hok := realDagOpBytesOk_of_id hid; rw [hop] at hok
   simp only [realDagOpBytesOk, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hok
-  obtain ⟨hi_lt, hb_eq⟩ := hok
-  have hg' := gamma'_trunc8 interp S g tinp
-  have hsh : shapeOf id = tTr8 (shapeOf inp) := by
-    unfold shapeOf; rw [dagShape]; simp [hop, hi_lt]
-  refine ⟨hid, ?_, ?_, fun x hx => ?_⟩
-  · change (gamma' interp S g (DY.Trunc.trunc8 tinp)).bytes = _
-    rw [hg']; dsimp only [node]; rw [hinp.2.1, hb_eq]
-  · change (gamma' interp S g (DY.Trunc.trunc8 tinp)).shape = _
-    rw [hg']; dsimp only [node]; rw [hinp.2.2.1, hsh]; rfl
-  · change x ∈ (gamma' interp S g (DY.Trunc.trunc8 tinp)).memo at hx
-    rw [hg'] at hx; simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil] at hx
-    rcases List.mem_cons.mp hx with rfl | hsub
-    · refine Or.inr (Or.inr ⟨id, hid, ?_, ?_, fun _ => by rw [hop]; rfl⟩)
-      · rw [hinp.2.2.1, hsh]; rfl
-      · rw [hinp.2.1, hb_eq]
-    · exact hinp.2.2.2 x hsub
+  exact ⟨hid, dagAt_trunc8 hinp.2 hok.2
+    (by (conv_rhs => unfold shapeOf; rw [dagShape]; simp [hop, hok.1]); rfl)
+    (mkSelf7 hid fun _ => by rw [hop]; rfl)⟩
 
 theorem realTermAt_symEncPt {interp : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost}
     {pts : List DY.Bytes} {id key iv ts : Nat} {pt : HwBytes} {tkey tiv : DY.Bytes}
@@ -671,35 +424,12 @@ theorem realTermAt_symEncPt {interp : ExternInterpretation} {S : OpaqueSymbolSem
     (hkey : RealTermAt interp S g pts tkey key) (hiv : RealTermAt interp S g pts tiv iv)
     (hpt_mem : tRnd ts 32 ∈ pts) (hpt_bs : IsPt7003Bytes pt) (hg_pt : g.σ ts 32 = pt) :
     RealTermAt interp S g pts (tSym tkey tiv (tRnd ts 32)) id := by
-  have hok := realDagOpBytesOk_of_id hid
-  rw [hop] at hok
+  have hok := realDagOpBytesOk_of_id hid; rw [hop] at hok
   simp only [realDagOpBytesOk, Bool.and_eq_true, decide_eq_true_eq, Nat.beq_eq, beq_iff_eq] at hok
-  obtain ⟨⟨⟨⟨hk_lt, hiv_lt⟩, hk_len⟩, hiv_len⟩, hb_eq⟩ := hok
-  have hg_key_len : (gamma interp S g tkey).length = 32 := by
-    change (gamma' interp S g tkey).bytes.length = 32; rw [hkey.2.1]; exact hk_len
-  have hg_iv_len : 16 ≤ (gamma interp S g tiv).length := by
-    change 16 ≤ (gamma' interp S g tiv).bytes.length; rw [hiv.2.1]; exact hiv_len
-  have hg' := gamma'_symEnc_real S g hReal hg_key_len hg_iv_len (m := tRnd ts 32)
-  have hpt_g := gamma'_plaintext_real (interp := interp) (S := S) hg_pt
-  have hsh : shapeOf id = tSym (shapeOf key) (shapeOf iv) (tRnd ts 32) := by
-    unfold shapeOf; rw [dagShape]; simp [hop, hk_lt, hiv_lt]
-  refine ⟨hid, ?_, ?_, fun x hx => ?_⟩
-  · change (gamma' interp S g (DY.SymEnc.symEnc tkey tiv (tRnd ts 32))).bytes = _
-    rw [hg', hpt_g]; dsimp only [node]; rw [hkey.2.1, hiv.2.1, hb_eq]
-  · change (gamma' interp S g (DY.SymEnc.symEnc tkey tiv (tRnd ts 32))).shape = _
-    rw [hg', hpt_g]; dsimp only [node]; rw [hkey.2.2.1, hiv.2.2.1, hsh]; rfl
-  · change x ∈ (gamma' interp S g (DY.SymEnc.symEnc tkey tiv (tRnd ts 32))).memo at hx
-    rw [hg'] at hx; simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil] at hx
-    rcases List.mem_cons.mp hx with rfl | hsub
-    · rw [hpt_g]
-      refine Or.inr (Or.inr ⟨id, hid, ?_, ?_, fun _ => by rw [hop]; rfl⟩)
-      · rw [hkey.2.2.1, hiv.2.2.1, hsh]; rfl
-      · rw [hkey.2.1, hiv.2.1, hb_eq]
-    · rcases List.mem_append.mp hsub with hxk | rest
-      · exact hkey.2.2.2 x hxk
-      · rcases List.mem_append.mp rest with hxi | hxp
-        · exact hiv.2.2.2 x hxi
-        · exact realSafeMemo_plaintext hpt_mem hpt_bs hg_pt x hxp
+  exact ⟨hid, dagAt_symEncPt_real hReal hkey.2 hiv.2 hok.1.1.2 hok.1.2 hg_pt
+    (realSafeMemo_plaintext hpt_mem hpt_bs hg_pt) hok.2
+    (by (conv_rhs => unfold shapeOf; rw [dagShape]; simp [hop, hok.1.1.1.1, hok.1.1.1.2]); rfl)
+    (mkSelf7 hid fun _ => by rw [hop]; rfl)⟩
 
 theorem realTermAt_trWire {interp : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost}
     {pts : List DY.Bytes} {id : Nat} {ver : UInt8} {rk : Nat} {cnt prev : UInt32}
@@ -710,45 +440,11 @@ theorem realTermAt_trWire {interp : ExternInterpretation} {S : OpaqueSymbolSeman
     (hpq : RealTermAt interp S g pts tpq pq)
     (haddr : g.addr (tTrW ver trk cnt prev tct tpq (trWireEvOf useEv4Var)) = addr) :
     RealTermAt interp S g pts (tTrW ver trk cnt prev tct tpq (trWireEvOf useEv4Var)) id := by
-  have hok := realDagOpBytesOk_of_id hid
-  rw [hop] at hok
+  have hok := realDagOpBytesOk_of_id hid; rw [hop] at hok
   simp only [realDagOpBytesOk, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hok
-  obtain ⟨⟨⟨hrk_lt, hct_lt⟩, hpq_lt⟩, hb_eq⟩ := hok
-  let ev := trWireEvOf useEv4Var
-  let tw := tTrW ver trk cnt prev tct tpq ev
-  have hg' : gamma' interp S g tw =
-      node (trWireBytes (g.addr tw) ev
-          { version := ver.toNat, ratchetKey := (gamma' interp S g trk).bytes,
-            counter := cnt.toNat, previousCounter := prev.toNat,
-            ciphertext := (gamma' interp S g tct).bytes }
-          (gamma' interp S g tpq).bytes)
-        tw
-        (tTrW ver (gamma' interp S g trk).shape cnt prev
-          (gamma' interp S g tct).shape (gamma' interp S g tpq).shape
-          (trWireShapeVar (g.addr tw) useEv4Var))
-        [gamma' interp S g trk, gamma' interp S g tct, gamma' interp S g tpq] :=
-    DY.Bytes.rec_eq (concretizeTrWire g) (concretizeAll interp S g)
-      ({ version := ver, senderRatchetKey := trk, counter := cnt, previousCounter := prev,
-         ciphertext := tct, pqRatchet := tpq,
-         encodingVariation := ev } : DY.TrWire.TrWireMsg.SubF DY.Bytes)
-  have hsh : shapeOf id =
-      tTrW ver (shapeOf rk) cnt prev (shapeOf ct) (shapeOf pq) (trWireShapeVar addr useEv4Var) := by
-    unfold shapeOf; rw [dagShape]; simp [hop, hrk_lt, hct_lt, hpq_lt]
-  refine ⟨hid, ?_, ?_, fun x hx => ?_⟩
-  · rw [hg']; dsimp only [node]; rw [haddr, hrk.2.1, hct.2.1, hpq.2.1, hb_eq]
-  · rw [hg']; dsimp only [node]; rw [haddr, hrk.2.2.1, hct.2.2.1, hpq.2.2.1, hsh]
-  · rw [hg'] at hx; simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil] at hx
-    rcases List.mem_cons.mp hx with rfl | hsub
-    · refine Or.inr (Or.inr ⟨id, hid, ?_, ?_, fun hai => ?_⟩)
-      · rw [haddr, hrk.2.2.1, hct.2.2.1, hpq.2.2.1, hsh]
-      · rw [haddr, hrk.2.1, hct.2.1, hpq.2.1, hb_eq]
-      · have hfalse : assumedInjective tw = false := ai_trWire_pack_eq _
-        rw [hfalse] at hai; cases hai
-    · rcases List.mem_append.mp hsub with hxr | rest
-      · exact hrk.2.2.2 x hxr
-      · rcases List.mem_append.mp rest with hxc | hxp
-        · exact hct.2.2.2 x hxc
-        · exact hpq.2.2.2 x hxp
+  exact ⟨hid, dagAt_trWire hrk.2 hct.2 hpq.2 haddr hok.2
+    (by (conv_rhs => unfold shapeOf; rw [dagShape]; simp [hop, hok.1.1.1, hok.1.1.2, hok.1.2]); rfl)
+    (mkSelf7 hid fun h => by cases h.symm.trans (ai_trWire_pack_eq _))⟩
 
 theorem realTermAt_kemEncap {interp : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost}
     {pts : List DY.Bytes} {id pk ent : Nat} {tpk tent : DY.Bytes}
@@ -756,38 +452,14 @@ theorem realTermAt_kemEncap {interp : ExternInterpretation} {S : OpaqueSymbolSem
     (hop : opOf id = .kemEncap pk ent := by decide) (hid : id < realDagSize := by decide)
     (hpk : RealTermAt interp S g pts tpk pk) (hent : RealTermAt interp S g pts tent ent) :
     RealTermAt interp S g pts (tKemEnc tpk tent) id := by
-  have hok := realDagOpBytesOk_of_id hid
-  rw [hop] at hok
+  have hok := realDagOpBytesOk_of_id hid; rw [hop] at hok
   simp only [realDagOpBytesOk, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hok
   obtain ⟨⟨⟨⟨hpk_lt, hent_lt⟩, hpk_eq⟩, hent_eq⟩, hb_eq⟩ := hok
-  have hlen32 : (realBytesOf ent).length = 32 := by rw [hent_eq]; decide
-  have hg' : gamma' interp S g (tKemEnc tpk tent) =
-      if (gamma' interp S g tent).bytes.length = 32 then
-        node (((interp kyberEncapsSymbol
-            [(gamma' interp S g tpk).bytes, (gamma' interp S g tent).bytes]).getD []).take 1568)
-          (tKemEnc tpk tent)
-          (tKemEnc (gamma' interp S g tpk).shape (gamma' interp S g tent).shape)
-          [gamma' interp S g tpk, gamma' interp S g tent]
-      else opaqueNode [] [gamma' interp S g tpk, gamma' interp S g tent] :=
-    DY.Bytes.rec_eq (concretizeKemEncap interp) (concretizeAll interp S g)
-      ({ pk := tpk, entropy := tent } : DY.PQKem.Encap.SubF DY.Bytes)
-  have hi_eval : ((interp kyberEncapsSymbol [realBytesOf pk, realBytesOf ent]).getD []).take 1568 =
-      realBytesOf id := by
-    rw [hpk_eq, hent_eq, interp_kyberEncaps_7003 hReal, Option.getD_some,
-        List.take_left' compKyber7003Ct0_length, hb_eq]
-  have hsh : shapeOf id = tKemEnc (shapeOf pk) (shapeOf ent) := by
-    unfold shapeOf; rw [dagShape]; simp [hop, hpk_lt, hent_lt]
-  refine ⟨hid, ?_, ?_, fun x hx => ?_⟩
-  · rw [hg']; simp [hent.2.1, hlen32, node, hpk.2.1, hi_eval]
-  · rw [hg']; simp [hent.2.1, hlen32, node, hpk.2.2.1, hent.2.2.1, hsh]
-  · rw [hg'] at hx; simp only [hent.2.1, hlen32, ↓reduceIte, node,
-      List.flatMap_cons, List.flatMap_nil, List.append_nil] at hx
-    rcases List.mem_cons.mp hx with rfl | hsub
-    · exact Or.inr (Or.inr ⟨id, hid, by rw [hpk.2.2.1, hent.2.2.1, hsh],
-        by rw [hpk.2.1, hi_eval], fun _ => by rw [hop]; rfl⟩)
-    · rcases List.mem_append.mp hsub with hxp | hxe
-      · exact hpk.2.2.2 x hxp
-      · exact hent.2.2.2 x hxe
+  exact ⟨hid, dagAt_kemEncap_interp hpk.2 hent.2 (by rw [hent_eq]; decide)
+    (by rw [hpk_eq, hent_eq, interp_kyberEncaps_7003 hReal, Option.getD_some,
+          List.take_left' compKyber7003Ct0_length, hb_eq])
+    (by (conv_rhs => unfold shapeOf; rw [dagShape]; simp [hop, hpk_lt, hent_lt]); rfl)
+    (mkSelf7 hid fun _ => by rw [hop]; rfl)⟩
 
 theorem realTermAt_kemSS {interp : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost}
     {pts : List DY.Bytes} {id pk ent : Nat} {tpk tent : DY.Bytes}
@@ -795,39 +467,14 @@ theorem realTermAt_kemSS {interp : ExternInterpretation} {S : OpaqueSymbolSemant
     (hop : opOf id = .kemSS pk ent := by decide) (hid : id < realDagSize := by decide)
     (hpk : RealTermAt interp S g pts tpk pk) (hent : RealTermAt interp S g pts tent ent) :
     RealTermAt interp S g pts (tKemSS tpk tent) id := by
-  have hok := realDagOpBytesOk_of_id hid
-  rw [hop] at hok
+  have hok := realDagOpBytesOk_of_id hid; rw [hop] at hok
   simp only [realDagOpBytesOk, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hok
   obtain ⟨⟨⟨⟨hpk_lt, hent_lt⟩, hpk_eq⟩, hent_eq⟩, hb_eq⟩ := hok
-  have hlen32 : (realBytesOf ent).length = 32 := by rw [hent_eq]; decide
-  have hg' : gamma' interp S g (tKemSS tpk tent) =
-      if (gamma' interp S g tent).bytes.length = 32 then
-        node (((interp kyberEncapsSymbol
-            [(gamma' interp S g tpk).bytes, (gamma' interp S g tent).bytes]).getD []).drop 1568)
-          (tKemSS tpk tent)
-          (tKemSS (gamma' interp S g tpk).shape (gamma' interp S g tent).shape)
-          [gamma' interp S g tpk, gamma' interp S g tent]
-      else opaqueNode []
-        [gamma' interp S g tpk, gamma' interp S g tent] :=
-    DY.Bytes.rec_eq (concretizeKemSS interp S) (concretizeAll interp S g)
-      ({ pk := tpk, entropy := tent } : DY.PQKem.SharedSecret.SubF DY.Bytes)
-  have hi_eval : ((interp kyberEncapsSymbol [realBytesOf pk, realBytesOf ent]).getD []).drop 1568 =
-      realBytesOf id := by
-    rw [hpk_eq, hent_eq, interp_kyberEncaps_7003 hReal, Option.getD_some,
-        List.drop_left' compKyber7003Ct0_length, hb_eq]
-  have hsh : shapeOf id = tKemSS (shapeOf pk) (shapeOf ent) := by
-    unfold shapeOf; rw [dagShape]; simp [hop, hpk_lt, hent_lt]
-  refine ⟨hid, ?_, ?_, fun x hx => ?_⟩
-  · rw [hg']; simp [hent.2.1, hlen32, node, hpk.2.1, hi_eval]
-  · rw [hg']; simp [hent.2.1, hlen32, node, hpk.2.2.1, hent.2.2.1, hsh]
-  · rw [hg'] at hx; simp only [hent.2.1, hlen32, ↓reduceIte, node,
-      List.flatMap_cons, List.flatMap_nil, List.append_nil] at hx
-    rcases List.mem_cons.mp hx with rfl | hsub
-    · exact Or.inr (Or.inr ⟨id, hid, by rw [hpk.2.2.1, hent.2.2.1, hsh],
-        by rw [hpk.2.1, hi_eval], fun _ => by rw [hop]; rfl⟩)
-    · rcases List.mem_append.mp hsub with hxp | hxe
-      · exact hpk.2.2.2 x hxp
-      · exact hent.2.2.2 x hxe
+  exact ⟨hid, dagAt_kemSS_interp hpk.2 hent.2 (by rw [hent_eq]; decide)
+    (by rw [hpk_eq, hent_eq, interp_kyberEncaps_7003 hReal, Option.getD_some,
+          List.drop_left' compKyber7003Ct0_length, hb_eq])
+    (by (conv_rhs => unfold shapeOf; rw [dagShape]; simp [hop, hpk_lt, hent_lt]); rfl)
+    (mkSelf7 hid fun _ => by rw [hop]; rfl)⟩
 
 /-! ## 4. Opaque-Node and `Comparse` Serialization `RealSafeMemo` Wrappers -/
 
@@ -838,79 +485,35 @@ theorem realTermAt_of_opaque_pinned {interp : ExternInterpretation} {S : OpaqueS
     (hgam : gamma interp S g t = realBytesOf id)
     (hmemo : RealSafeMemo interp S g pts t) :
     RealTermAt interp S g pts t id := by
-  have hok := realDagOpBytesOk_of_id hid
-  rw [hop] at hok
-  simp only [realDagOpBytesOk, beq_iff_eq] at hok
-  have hsh : shapeOf id = tLit bs := by
-    unfold shapeOf; rw [dagShape]; simp [hop]
-  refine ⟨hid, hgam, ?_, hmemo⟩
-  rw [hsh_lit, hgam, ← hok, hsh]
+  have hok := realDagOpBytesOk_of_id hid; rw [hop] at hok; simp only [realDagOpBytesOk, beq_iff_eq] at hok
+  exact ⟨hid, hgam, by rw [hsh_lit, hgam, ← hok]; unfold shapeOf; rw [dagShape]; simp [hop], hmemo⟩
 
 theorem realOpaque_kemPk {interp : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost}
     {pts : List DY.Bytes} {sk : DY.Bytes} (hsk : RealSafeMemo interp S g pts sk) :
     (gamma' interp S g (DY.PQKem.kemPk sk)).shape =
       tLit (gamma interp S g (DY.PQKem.kemPk sk)) ∧
     RealSafeMemo interp S g pts (DY.PQKem.kemPk sk) ∧
-    gamma interp S g (DY.PQKem.kemPk sk) = S.kemPk (gamma interp S g sk) := by
-  have hg' : gamma' interp S g (DY.PQKem.kemPk sk) =
-      opaqueNode (S.kemPk (gamma' interp S g sk).bytes) [gamma' interp S g sk] :=
-    DY.Bytes.rec_eq (concretizeKemPk S) (concretizeAll interp S g)
-      ({ sk := sk } : DY.PQKem.Pk.SubF DY.Bytes)
-  refine ⟨?_, fun x hx => ?_, ?_⟩
-  · unfold gamma; rw [hg']; rfl
-  · rw [hg'] at hx; simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil] at hx
-    exact hsk x hx
-  · unfold gamma; rw [hg']; rfl
+    gamma interp S g (DY.PQKem.kemPk sk) = S.kemPk (gamma interp S g sk) :=
+  opaque_kemPk hsk
 
 theorem realSafeMemo_spqrInit {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
     {g : Ghost} {pts : List DY.Bytes} {a p : DY.Bytes}
     (ha : RealSafeMemo interp S g pts a) (hp : RealSafeMemo interp S g pts p) :
     RealSafeMemo interp S g pts (DY.Spqr.spqrInit a p) ∧
-    gamma interp S g (DY.Spqr.spqrInit a p) = S.init (gamma interp S g a) (gamma interp S g p) := by
-  have hg' : gamma' interp S g (DY.Spqr.spqrInit a p) =
-      opaqueNode (S.init (gamma' interp S g a).bytes (gamma' interp S g p).bytes)
-        [gamma' interp S g a, gamma' interp S g p] :=
-    DY.Bytes.rec_eq (concretizeSpqrInit S) (concretizeAll interp S g)
-      ({ authKey := a, params := p } : DY.Spqr.InitState.SubF DY.Bytes)
-  refine ⟨fun x hx => ?_, ?_⟩
-  · rw [hg'] at hx
-    simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil] at hx
-    rcases List.mem_append.mp hx with hxa | hxp
-    · exact ha x hxa
-    · exact hp x hxp
-  · unfold gamma; rw [hg']; rfl
+    gamma interp S g (DY.Spqr.spqrInit a p) = S.init (gamma interp S g a) (gamma interp S g p) :=
+  opaque_spqrInit ha hp
 
 theorem realSafeMemo_spqrSendState {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
     {g : Ghost} {pts : List DY.Bytes} {st c : DY.Bytes}
     (hst : RealSafeMemo interp S g pts st) (hc : RealSafeMemo interp S g pts c) :
-    RealSafeMemo interp S g pts (tSSendSt st c) := by
-  have hg' : gamma' interp S g (tSSendSt st c) =
-      opaqueNode (S.sendState (gamma' interp S g st).bytes (gamma' interp S g c).bytes)
-        [gamma' interp S g st, gamma' interp S g c] :=
-    DY.Bytes.rec_eq (concretizeSpqrSendState S) (concretizeAll interp S g)
-      ({ st := st, coins := c } : DY.Spqr.SendState.SubF DY.Bytes)
-  intro x hx
-  rw [hg'] at hx
-  simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil] at hx
-  rcases List.mem_append.mp hx with hxs | hxc
-  · exact hst x hxs
-  · exact hc x hxc
+    RealSafeMemo interp S g pts (tSSendSt st c) :=
+  memoP_spqrSendState hst hc
 
 theorem realSafeMemo_spqrRecvState {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
     {g : Ghost} {pts : List DY.Bytes} {st m : DY.Bytes}
     (hst : RealSafeMemo interp S g pts st) (hm : RealSafeMemo interp S g pts m) :
-    RealSafeMemo interp S g pts (({ st := st, msg := m } : DY.Spqr.RecvState.SubF DY.Bytes).pack) := by
-  have hg' : gamma' interp S g (({ st := st, msg := m } : DY.Spqr.RecvState.SubF DY.Bytes).pack) =
-      opaqueNode (S.recvState (gamma' interp S g st).bytes (gamma' interp S g m).bytes)
-        [gamma' interp S g st, gamma' interp S g m] :=
-    DY.Bytes.rec_eq (concretizeSpqrRecvState S) (concretizeAll interp S g)
-      ({ st := st, msg := m } : DY.Spqr.RecvState.SubF DY.Bytes)
-  intro x hx
-  rw [hg'] at hx
-  simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil] at hx
-  rcases List.mem_append.mp hx with hxs | hxm
-  · exact hst x hxs
-  · exact hm x hxm
+    RealSafeMemo interp S g pts (({ st := st, msg := m } : DY.Spqr.RecvState.SubF DY.Bytes).pack) :=
+  memoP_spqrRecvState hst hm
 
 theorem realOpaque_spqrSendMsg {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
     {g : Ghost} {pts : List DY.Bytes} {st c : DY.Bytes}
@@ -918,20 +521,8 @@ theorem realOpaque_spqrSendMsg {interp : ExternInterpretation} {S : OpaqueSymbol
     (gamma' interp S g (tSSendM st c)).shape =
       tLit (gamma interp S g (tSSendM st c)) ∧
     RealSafeMemo interp S g pts (tSSendM st c) ∧
-    gamma interp S g (tSSendM st c) = S.sendMsg (gamma interp S g st) (gamma interp S g c) := by
-  have hg' : gamma' interp S g (tSSendM st c) =
-      opaqueNode (S.sendMsg (gamma' interp S g st).bytes (gamma' interp S g c).bytes)
-        [gamma' interp S g st, gamma' interp S g c] :=
-    DY.Bytes.rec_eq (concretizeSpqrSendMsg S) (concretizeAll interp S g)
-      ({ st := st, coins := c } : DY.Spqr.SendMsg.SubF DY.Bytes)
-  refine ⟨?_, fun x hx => ?_, ?_⟩
-  · unfold gamma; rw [hg']; rfl
-  · rw [hg'] at hx
-    simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil] at hx
-    rcases List.mem_append.mp hx with hxs | hxc
-    · exact hst x hxs
-    · exact hc x hxc
-  · unfold gamma; rw [hg']; rfl
+    gamma interp S g (tSSendM st c) = S.sendMsg (gamma interp S g st) (gamma interp S g c) :=
+  opaque_spqrSendMsg hst hc
 
 theorem realOpaque_spqrChainKey {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
     {g : Ghost} {pts : List DY.Bytes} {a p idx : DY.Bytes}
@@ -941,70 +532,35 @@ theorem realOpaque_spqrChainKey {interp : ExternInterpretation} {S : OpaqueSymbo
       tLit (gamma interp S g (DY.Spqr.spqrChainKey a p idx)) ∧
     RealSafeMemo interp S g pts (DY.Spqr.spqrChainKey a p idx) ∧
     gamma interp S g (DY.Spqr.spqrChainKey a p idx) =
-      spqrKeyBytes (S.chainKey (gamma interp S g a) (gamma interp S g p) (gamma interp S g idx)) := by
-  have hg' : gamma' interp S g (DY.Spqr.spqrChainKey a p idx) =
-      spqrKeyNode (S.chainKey (gamma' interp S g a).bytes (gamma' interp S g p).bytes
-        (gamma' interp S g idx).bytes)
-        [gamma' interp S g a, gamma' interp S g p, gamma' interp S g idx] :=
-    DY.Bytes.rec_eq (concretizeSpqrChainKey S) (concretizeAll interp S g)
-      ({ authKey := a, params := p, idx := idx } : DY.Spqr.ChainKey.SubF DY.Bytes)
-  refine ⟨?_, fun x hx => ?_, ?_⟩
-  · unfold gamma; rw [hg']; rfl
-  · rw [hg'] at hx
-    simp only [spqrKeyNode, opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil] at hx
-    rcases List.mem_append.mp hx with hxa | rest
-    · exact ha x hxa
-    · rcases List.mem_append.mp rest with hxp | hxi
-      · exact hp x hxp
-      · exact hidx x hxi
-  · unfold gamma; rw [hg']; rfl
+      spqrKeyBytes (S.chainKey (gamma interp S g a) (gamma interp S g p) (gamma interp S g idx)) :=
+  let h := opaque_spqrChainKey ha hp hidx; ⟨h.1, h.2.1, h.2.2.1⟩
 
 theorem gamma_literalToBytes_eq {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
     {g : Ghost} (ba : ByteArray) :
     gamma interp S g (DY.Literal.literalToBytes ba) = ofByteArray ba := by
-  rw [literalToBytes_eq_tLit]; unfold gamma; rw [gamma'_tLit_real]
+  unfold gamma; rw [gamma'_literalToBytes]; rfl
 
 theorem realSafeMemo_lit_nonAI {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
     {g : Ghost} {pts : List DY.Bytes} {ba : ByteArray}
     (hno : realNotAnyAiNodeBytes (ofByteArray ba) = true)
     (hnb : RealNonAiSafeBytes (ofByteArray ba)) :
-    RealSafeMemo interp S g pts (DY.Literal.literalToBytes ba) := by
-  rw [literalToBytes_eq_tLit]
-  intro x hx
-  rw [gamma'_tLit_real] at hx
-  rcases List.mem_singleton.mp hx with rfl
-  exact Or.inr (Or.inl ⟨ai_lit_pack_eq _, hno, hnb⟩)
+    RealSafeMemo interp S g pts (DY.Literal.literalToBytes ba) :=
+  memoP_lit_of (Q := fun bs => realNotAnyAiNodeBytes bs = true ∧ RealNonAiSafeBytes bs)
+    (fun _ h1 h2 => Or.inr (Or.inl ⟨h1, h2⟩)) ⟨hno, hnb⟩
 
 theorem gamma_tCat_eq {interp : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost}
     (tl tr : DY.Bytes) :
-    gamma interp S g (tCat tl tr) = gamma interp S g tl ++ gamma interp S g tr := by
-  unfold gamma
-  rw [show gamma' interp S g (tCat tl tr) = _ from
-    DY.Bytes.rec_eq concretizeConcat (concretizeAll interp S g)
-      ({ lhs := tl, rhs := tr } : DY.Concat.Concat.SubF DY.Bytes)]
-  rfl
+    gamma interp S g (tCat tl tr) = gamma interp S g tl ++ gamma interp S g tr :=
+  gamma_concat interp S g tl tr
 
 theorem realSafeMemo_concat_nonAI {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
     {g : Ghost} {pts : List DY.Bytes} {tl tr : DY.Bytes}
     (hl : RealSafeMemo interp S g pts tl) (hr : RealSafeMemo interp S g pts tr)
     (hno : realNotAnyAiNodeBytes (gamma interp S g tl ++ gamma interp S g tr) = true)
     (hnb : RealNonAiSafeBytes (gamma interp S g tl ++ gamma interp S g tr)) :
-    RealSafeMemo interp S g pts (tCat tl tr) := by
-  have hg' : gamma' interp S g (tCat tl tr) =
-      node ((gamma' interp S g tl).bytes ++ (gamma' interp S g tr).bytes)
-        (tCat tl tr)
-        (tCat (gamma' interp S g tl).shape (gamma' interp S g tr).shape)
-        [gamma' interp S g tl, gamma' interp S g tr] :=
-    DY.Bytes.rec_eq concretizeConcat (concretizeAll interp S g)
-      ({ lhs := tl, rhs := tr } : DY.Concat.Concat.SubF DY.Bytes)
-  intro x hx
-  rw [hg'] at hx
-  simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil] at hx
-  rcases List.mem_cons.mp hx with rfl | hsub
-  · exact Or.inr (Or.inl ⟨ai_concat_eq tl tr, hno, hnb⟩)
-  · rcases List.mem_append.mp hsub with hxl | hxr
-    · exact hl x hxl
-    · exact hr x hxr
+    RealSafeMemo interp S g pts (tCat tl tr) :=
+  memoP_concat_of (Q := fun bs => realNotAnyAiNodeBytes bs = true ∧ RealNonAiSafeBytes bs)
+    (fun _ h1 h2 => Or.inr (Or.inl ⟨h1, h2⟩)) hl hr ⟨hno, hnb⟩
 
 theorem realSafeMemo_bytesLike_empty {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
     {g : Ghost} {pts : List DY.Bytes} :
@@ -1013,45 +569,27 @@ theorem realSafeMemo_bytesLike_empty {interp : ExternInterpretation} {S : Opaque
   change RealSafeMemo interp S g pts (DY.Literal.literalToBytes .empty) ∧
     gamma interp S g (DY.Literal.literalToBytes .empty) = []
   have hempty : ofByteArray .empty = [] := rfl
-  refine ⟨realSafeMemo_lit_nonAI ?_ (Or.inl (by rw [hempty]; decide)), by rw [gamma_literalToBytes_eq, hempty]⟩
-  rw [hempty]; decide +kernel
+  exact ⟨realSafeMemo_lit_nonAI (by rw [hempty]; decide +kernel) (Or.inl (by rw [hempty]; decide)),
+    by rw [gamma_literalToBytes_eq, hempty]⟩
 
 theorem realSafeMemo_mem_bool {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
     {g : Ghost} {pts : List DY.Bytes} (b : Bool) {p : DY.Bytes}
     (hp : p ∈ (_root_.Comparse.NonExtensibleMessageFormat.bool (Bytes := DY.Bytes)).serialize b) :
     RealSafeMemo interp S g pts p ∧
     gamma interp S g p = (if b then [1#8] else [0#8]) ∧
-    0 < (gamma interp S g p).length := by
-  obtain ⟨ba, _, hba, hser⟩ := bool_serialize_singleton_head b
-  rw [hser] at hp
-  rcases List.mem_singleton.mp hp with rfl
-  cases b
-  · simp only [Bool.false_eq_true, ↓reduceIte] at hba ⊢
-    subst hba
-    have hob : ofByteArray ⟨#[0]⟩ = [0#8] := rfl
-    exact ⟨realSafeMemo_lit_nonAI (by rw [hob]; decide +kernel) (Or.inl (by rw [hob]; decide)),
-      by rw [gamma_literalToBytes_eq, hob], by rw [gamma_literalToBytes_eq, hob]; decide⟩
-  · simp only [↓reduceIte] at hba ⊢
-    subst hba
-    have hob : ofByteArray ⟨#[1]⟩ = [1#8] := rfl
-    exact ⟨realSafeMemo_lit_nonAI (by rw [hob]; decide +kernel) (Or.inl (by rw [hob]; decide)),
-      by rw [gamma_literalToBytes_eq, hob], by rw [gamma_literalToBytes_eq, hob]; decide⟩
+    0 < (gamma interp S g p).length :=
+  memoP_mem_bool_of (Q := fun bs => realNotAnyAiNodeBytes bs = true ∧ RealNonAiSafeBytes bs)
+    (fun _ h1 h2 => Or.inr (Or.inl ⟨h1, h2⟩))
+    ⟨by decide +kernel, Or.inl (by decide)⟩ ⟨by decide +kernel, Or.inl (by decide)⟩ b hp
 
 theorem realSafeMemo_mem_slowNat {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
     {g : Ghost} {pts : List DY.Bytes} :
     ∀ (n : Nat) {p : DY.Bytes},
       p ∈ (_root_.Comparse.NonExtensibleMessageFormat.slowNat (Bytes := DY.Bytes)).serialize n →
-      RealSafeMemo interp S g pts p ∧ 0 < (gamma interp S g p).length
-  | 0, _, hp => by
-    rw [slowNat_serialize_zero] at hp
-    have h := realSafeMemo_mem_bool (interp := interp) (S := S) (g := g) (pts := pts) false hp
-    exact ⟨h.1, h.2.2⟩
-  | n + 1, _, hp => by
-    rw [slowNat_serialize_succ] at hp
-    rcases List.mem_append.mp hp with h1 | h2
-    · have h := realSafeMemo_mem_bool (interp := interp) (S := S) (g := g) (pts := pts) true h1
-      exact ⟨h.1, h.2.2⟩
-    · exact realSafeMemo_mem_slowNat n h2
+      RealSafeMemo interp S g pts p ∧ 0 < (gamma interp S g p).length :=
+  memoP_mem_slowNat_of (Q := fun bs => realNotAnyAiNodeBytes bs = true ∧ RealNonAiSafeBytes bs)
+    (fun _ h1 h2 => Or.inr (Or.inl ⟨h1, h2⟩))
+    ⟨by decide +kernel, Or.inl (by decide)⟩ ⟨by decide +kernel, Or.inl (by decide)⟩
 
 theorem realSafeMemo_mem_slowString {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
     {g : Ghost} {pts : List DY.Bytes} {str : String}
@@ -1060,133 +598,51 @@ theorem realSafeMemo_mem_slowString {interp : ExternInterpretation} {S : OpaqueS
     (hlt8 : (ofByteArray str.toUTF8).length < 8)
     {p : DY.Bytes}
     (hp : p ∈ (_root_.Comparse.NonExtensibleMessageFormat.slowString (Bytes := DY.Bytes)).serialize str) :
-    RealSafeMemo interp S g pts p ∧ 0 < (gamma interp S g p).length := by
-  rw [slowString_serialize_eq] at hp
-  rcases List.mem_append.mp hp with h1 | h2
-  · exact realSafeMemo_mem_slowNat _ h1
-  · rcases List.mem_singleton.mp h2 with rfl
-    exact ⟨realSafeMemo_lit_nonAI hno (Or.inl hlt8), by rw [gamma_literalToBytes_eq]; exact hne⟩
+    RealSafeMemo interp S g pts p ∧ 0 < (gamma interp S g p).length :=
+  memoP_mem_slowString_of (Q := fun bs => realNotAnyAiNodeBytes bs = true ∧ RealNonAiSafeBytes bs)
+    (fun _ h1 h2 => Or.inr (Or.inl ⟨h1, h2⟩))
+    ⟨by decide +kernel, Or.inl (by decide)⟩ ⟨by decide +kernel, Or.inl (by decide)⟩
+    ⟨hno, Or.inl hlt8⟩ hne hp
 
 theorem realSafeMemo_mem_uint32_small {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
     {g : Ghost} {pts : List DY.Bytes} {x : UInt32} (hx : x = 0 ∨ x = 1 ∨ x = 2) {p : DY.Bytes}
     (hp : p ∈ (_root_.Comparse.NonExtensibleMessageFormat.uint32 (Bytes := DY.Bytes)).serialize x) :
-    RealSafeMemo interp S g pts p ∧ ∃ u : HwBytes, IsU32SmallBytes u ∧ gamma interp S g p = u := by
-  obtain ⟨ba, _, hba, hser⟩ := uint32_serialize_singleton_head x hx
-  rw [hser] at hp
-  rcases List.mem_singleton.mp hp with rfl
-  rcases hba with rfl | rfl | rfl | rfl | rfl
-  · have hob : ofByteArray ⟨#[0, 0, 0, 0]⟩ = [0#8, 0#8, 0#8, 0#8] := rfl
-    exact ⟨realSafeMemo_lit_nonAI (by rw [hob]; decide +kernel) (Or.inl (by rw [hob]; decide)),
-      [0#8, 0#8, 0#8, 0#8], Or.inl rfl, by rw [gamma_literalToBytes_eq, hob]⟩
-  · have hob : ofByteArray ⟨#[0, 0, 0, 1]⟩ = [0#8, 0#8, 0#8, 1#8] := rfl
-    exact ⟨realSafeMemo_lit_nonAI (by rw [hob]; decide +kernel) (Or.inl (by rw [hob]; decide)),
-      [0#8, 0#8, 0#8, 1#8], Or.inr (Or.inl rfl), by rw [gamma_literalToBytes_eq, hob]⟩
-  · have hob : ofByteArray ⟨#[1, 0, 0, 0]⟩ = [1#8, 0#8, 0#8, 0#8] := rfl
-    exact ⟨realSafeMemo_lit_nonAI (by rw [hob]; decide +kernel) (Or.inl (by rw [hob]; decide)),
-      [1#8, 0#8, 0#8, 0#8], Or.inr (Or.inr (Or.inl rfl)), by rw [gamma_literalToBytes_eq, hob]⟩
-  · have hob : ofByteArray ⟨#[0, 0, 0, 2]⟩ = [0#8, 0#8, 0#8, 2#8] := rfl
-    exact ⟨realSafeMemo_lit_nonAI (by rw [hob]; decide +kernel) (Or.inl (by rw [hob]; decide)),
-      [0#8, 0#8, 0#8, 2#8], Or.inr (Or.inr (Or.inr (Or.inl rfl))), by rw [gamma_literalToBytes_eq, hob]⟩
-  · have hob : ofByteArray ⟨#[2, 0, 0, 0]⟩ = [2#8, 0#8, 0#8, 0#8] := rfl
-    exact ⟨realSafeMemo_lit_nonAI (by rw [hob]; decide +kernel) (Or.inl (by rw [hob]; decide)),
-      [2#8, 0#8, 0#8, 0#8], Or.inr (Or.inr (Or.inr (Or.inr rfl))), by rw [gamma_literalToBytes_eq, hob]⟩
+    RealSafeMemo interp S g pts p ∧ ∃ u : HwBytes, IsU32SmallBytes u ∧ gamma interp S g p = u :=
+  memoP_mem_uint32_small_of (Q := fun bs => realNotAnyAiNodeBytes bs = true ∧ RealNonAiSafeBytes bs)
+    (fun _ h1 h2 => Or.inr (Or.inl ⟨h1, h2⟩))
+    (fun _ hu => by rcases hu with rfl | rfl | rfl | rfl | rfl <;>
+      exact ⟨by decide +kernel, Or.inl (by decide)⟩) hx hp
 
 theorem realSafeMemo_recvTailTerm_0_1 {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
     {g : Ghost} {pts : List DY.Bytes} (rk ck : DY.Bytes) :
     let c : RecvChain := { ratchetKey := rk, chainKey := ck, index := 0, rIdx := 1 }
     RealSafeMemo interp S g pts (recvTailTerm c) ∧
     ∃ u : HwBytes, IsU32SmallBytes u ∧
-      gamma interp S g (recvTailTerm c) = u ++ [1#8, 0#8] := by
-  dsimp only [recvTailTerm]
-  obtain ⟨ba0, _, _, hu0⟩ := uint32_serialize_singleton_head 0 (Or.inl rfl)
-  obtain ⟨bat, _, _, hbt⟩ := bool_serialize_singleton_head true
-  obtain ⟨baf, _, _, hbf⟩ := bool_serialize_singleton_head false
-  have hsn1 : (_root_.Comparse.NonExtensibleMessageFormat.slowNat (Bytes := DY.Bytes)).serialize 1 =
-      [DY.Literal.literalToBytes bat, DY.Literal.literalToBytes baf] := by
-    rw [slowNat_serialize_succ, slowNat_serialize_zero, hbt, hbf]; rfl
-  rw [hu0, hsn1]
-  simp only [List.cons_append, List.nil_append, concatPrefixes_cons, concatPrefixes_nil]
-  obtain ⟨hs0, u, hu, hg0⟩ := realSafeMemo_mem_uint32_small (interp := interp) (S := S) (g := g)
-    (pts := pts) (x := 0) (Or.inl rfl) (by rw [hu0]; exact List.mem_singleton.mpr rfl)
-  have hpt := realSafeMemo_mem_bool (interp := interp) (S := S) (g := g) (pts := pts) true
-    (by rw [hbt]; exact List.mem_singleton.mpr rfl)
-  have hpf := realSafeMemo_mem_bool (interp := interp) (S := S) (g := g) (pts := pts) false
-    (by rw [hbf]; exact List.mem_singleton.mpr rfl)
-  have hemp := realSafeMemo_bytesLike_empty (interp := interp) (S := S) (g := g) (pts := pts)
-  let t1 := tCat (DY.Literal.literalToBytes baf) _root_.Comparse.BytesLike.empty
-  have hg1 : gamma interp S g t1 = [0#8] := by
-    dsimp only [t1]; rw [gamma_tCat_eq, hpf.2.1, hemp.2]; rfl
-  have hs1 : RealSafeMemo interp S g pts t1 :=
-    realSafeMemo_concat_nonAI hpf.1 hemp.1 (by rw [hpf.2.1, hemp.2]; decide +kernel)
-      (Or.inl (by rw [hpf.2.1, hemp.2]; decide))
-  let t2 := tCat (DY.Literal.literalToBytes bat) t1
-  have hg2 : gamma interp S g t2 = [1#8, 0#8] := by
-    dsimp only [t2]; rw [gamma_tCat_eq, hpt.2.1, hg1]; rfl
-  have hs2 : RealSafeMemo interp S g pts t2 :=
-    realSafeMemo_concat_nonAI hpt.1 hs1 (by rw [hpt.2.1, hg1]; decide +kernel)
-      (Or.inl (by rw [hpt.2.1, hg1]; decide))
-  let t3 := tCat (DY.Literal.literalToBytes ba0) t2
-  have hg3 : gamma interp S g t3 = u ++ [1#8, 0#8] := by
-    dsimp only [t3]; rw [gamma_tCat_eq, hg0, hg2]
-  have hs3 : RealSafeMemo interp S g pts t3 := by
-    apply realSafeMemo_concat_nonAI hs0 hs2
-    · rw [hg0, hg2]
-      rcases hu with rfl | rfl | rfl | rfl | rfl <;> decide +kernel
-    · rw [hg0, hg2]
-      exact Or.inl (by rcases hu with rfl | rfl | rfl | rfl | rfl <;> decide)
-  exact ⟨hs3, u, hu, hg3⟩
+      gamma interp S g (recvTailTerm c) = u ++ [1#8, 0#8] :=
+  memoP_recvTailTerm_0_1_of (Q := fun bs => realNotAnyAiNodeBytes bs = true ∧ RealNonAiSafeBytes bs)
+    (fun _ h1 h2 => Or.inr (Or.inl ⟨h1, h2⟩))
+    ⟨by decide +kernel, Or.inl (by decide)⟩ ⟨by decide +kernel, Or.inl (by decide)⟩
+    ⟨by decide +kernel, Or.inl (by decide)⟩ ⟨by decide +kernel, Or.inl (by decide)⟩
+    (fun _ hu => by rcases hu with rfl | rfl | rfl | rfl | rfl <;>
+      exact ⟨by decide +kernel, Or.inl (by decide)⟩)
+    (fun _ hu => by rcases hu with rfl | rfl | rfl | rfl | rfl <;>
+      exact ⟨by decide +kernel, Or.inl (by decide)⟩) rk ck
 
 theorem realSafeMemo_recvTailTerm_1_2 {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
     {g : Ghost} {pts : List DY.Bytes} (rk ck : DY.Bytes) :
     let c : RecvChain := { ratchetKey := rk, chainKey := ck, index := 1, rIdx := 2 }
     RealSafeMemo interp S g pts (recvTailTerm c) ∧
     ∃ u : HwBytes, IsU32SmallBytes u ∧
-      gamma interp S g (recvTailTerm c) = u ++ [1#8, 1#8, 0#8] := by
-  dsimp only [recvTailTerm]
-  obtain ⟨ba1, _, _, hu1⟩ := uint32_serialize_singleton_head 1 (Or.inr (Or.inl rfl))
-  obtain ⟨bat, _, _, hbt⟩ := bool_serialize_singleton_head true
-  obtain ⟨baf, _, _, hbf⟩ := bool_serialize_singleton_head false
-  have hsn2 : (_root_.Comparse.NonExtensibleMessageFormat.slowNat (Bytes := DY.Bytes)).serialize 2 =
-      [DY.Literal.literalToBytes bat, DY.Literal.literalToBytes bat,
-       DY.Literal.literalToBytes baf] := by
-    rw [slowNat_serialize_succ, slowNat_serialize_succ, slowNat_serialize_zero, hbt, hbf]; rfl
-  rw [hu1, hsn2]
-  simp only [List.cons_append, List.nil_append, concatPrefixes_cons, concatPrefixes_nil]
-  obtain ⟨hs1, u, hu, hg1⟩ := realSafeMemo_mem_uint32_small (interp := interp) (S := S) (g := g)
-    (pts := pts) (x := 1) (Or.inr (Or.inl rfl)) (by rw [hu1]; exact List.mem_singleton.mpr rfl)
-  have hpt := realSafeMemo_mem_bool (interp := interp) (S := S) (g := g) (pts := pts) true
-    (by rw [hbt]; exact List.mem_singleton.mpr rfl)
-  have hpf := realSafeMemo_mem_bool (interp := interp) (S := S) (g := g) (pts := pts) false
-    (by rw [hbf]; exact List.mem_singleton.mpr rfl)
-  have hemp := realSafeMemo_bytesLike_empty (interp := interp) (S := S) (g := g) (pts := pts)
-  let t1 := tCat (DY.Literal.literalToBytes baf) _root_.Comparse.BytesLike.empty
-  have hgt1 : gamma interp S g t1 = [0#8] := by
-    dsimp only [t1]; rw [gamma_tCat_eq, hpf.2.1, hemp.2]; rfl
-  have hst1 : RealSafeMemo interp S g pts t1 :=
-    realSafeMemo_concat_nonAI hpf.1 hemp.1 (by rw [hpf.2.1, hemp.2]; decide +kernel)
-      (Or.inl (by rw [hpf.2.1, hemp.2]; decide))
-  let t2 := tCat (DY.Literal.literalToBytes bat) t1
-  have hgt2 : gamma interp S g t2 = [1#8, 0#8] := by
-    dsimp only [t2]; rw [gamma_tCat_eq, hpt.2.1, hgt1]; rfl
-  have hst2 : RealSafeMemo interp S g pts t2 :=
-    realSafeMemo_concat_nonAI hpt.1 hst1 (by rw [hpt.2.1, hgt1]; decide +kernel)
-      (Or.inl (by rw [hpt.2.1, hgt1]; decide))
-  let t3 := tCat (DY.Literal.literalToBytes bat) t2
-  have hgt3 : gamma interp S g t3 = [1#8, 1#8, 0#8] := by
-    dsimp only [t3]; rw [gamma_tCat_eq, hpt.2.1, hgt2]; rfl
-  have hst3 : RealSafeMemo interp S g pts t3 :=
-    realSafeMemo_concat_nonAI hpt.1 hst2 (by rw [hpt.2.1, hgt2]; decide +kernel)
-      (Or.inl (by rw [hpt.2.1, hgt2]; decide))
-  let t4 := tCat (DY.Literal.literalToBytes ba1) t3
-  have hgt4 : gamma interp S g t4 = u ++ [1#8, 1#8, 0#8] := by
-    dsimp only [t4]; rw [gamma_tCat_eq, hg1, hgt3]
-  have hst4 : RealSafeMemo interp S g pts t4 := by
-    apply realSafeMemo_concat_nonAI hs1 hst3
-    · rw [hg1, hgt3]
-      rcases hu with rfl | rfl | rfl | rfl | rfl <;> decide +kernel
-    · rw [hg1, hgt3]
-      exact Or.inl (by rcases hu with rfl | rfl | rfl | rfl | rfl <;> decide)
-  exact ⟨hst4, u, hu, hgt4⟩
+      gamma interp S g (recvTailTerm c) = u ++ [1#8, 1#8, 0#8] :=
+  memoP_recvTailTerm_1_2_of (Q := fun bs => realNotAnyAiNodeBytes bs = true ∧ RealNonAiSafeBytes bs)
+    (fun _ h1 h2 => Or.inr (Or.inl ⟨h1, h2⟩))
+    ⟨by decide +kernel, Or.inl (by decide)⟩ ⟨by decide +kernel, Or.inl (by decide)⟩
+    ⟨by decide +kernel, Or.inl (by decide)⟩ ⟨by decide +kernel, Or.inl (by decide)⟩
+    ⟨by decide +kernel, Or.inl (by decide)⟩
+    (fun _ hu => by rcases hu with rfl | rfl | rfl | rfl | rfl <;>
+      exact ⟨by decide +kernel, Or.inl (by decide)⟩)
+    (fun _ hu => by rcases hu with rfl | rfl | rfl | rfl | rfl <;>
+      exact ⟨by decide +kernel, Or.inl (by decide)⟩) rk ck
 
 theorem realSafeMemo_concatPrefixes_strict {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
     {g : Ghost} {pts : List DY.Bytes} (ps : List DY.Bytes) {s : DY.Bytes}
@@ -1195,30 +651,10 @@ theorem realSafeMemo_concatPrefixes_strict {interp : ExternInterpretation} {S : 
     (hstrict : realNoStrictAiSuffix (gamma interp S g s) = true)
     (hsfx_safe : ∀ bs, gamma interp S g s <:+ bs → RealNonAiSafeBytes bs) :
     RealSafeMemo interp S g pts (_root_.Comparse.concatPrefixes ps s) ∧
-    gamma interp S g s <:+ gamma interp S g (_root_.Comparse.concatPrefixes ps s) := by
-  induction ps with
-  | nil =>
-    rw [concatPrefixes_nil]
-    exact ⟨hs, List.suffix_rfl⟩
-  | cons p ps ih =>
-    rw [concatPrefixes_cons]
-    obtain ⟨hrest, hsuf⟩ := ih (fun q hq => hps q (List.mem_cons_of_mem p hq))
-    obtain ⟨hp_safe, hp_pos⟩ := hps p List.mem_cons_self
-    have hsuf' : gamma interp S g s <:+
-        gamma interp S g p ++ gamma interp S g (_root_.Comparse.concatPrefixes ps s) :=
-      hsuf.trans (List.suffix_append _ _)
-    have hle : (gamma interp S g s).length ≤
-        (gamma interp S g (_root_.Comparse.concatPrefixes ps s)).length := hsuf.length_le
-    have hlt : (gamma interp S g s).length <
-        (gamma interp S g p ++
-          gamma interp S g (_root_.Comparse.concatPrefixes ps s)).length := by
-      rw [List.length_append]; omega
-    refine ⟨realSafeMemo_concat_nonAI hp_safe hrest
-      (realNotAnyAiNodeBytes_of_noStrictAiSuffix hstrict hlt hsuf') (hsfx_safe _ hsuf'), ?_⟩
-    change gamma interp S g s <:+
-      gamma interp S g (tCat p (_root_.Comparse.concatPrefixes ps s))
-    rw [gamma_tCat_eq]
-    exact hsuf'
+    gamma interp S g s <:+ gamma interp S g (_root_.Comparse.concatPrefixes ps s) :=
+  memoP_concatPrefixes_strict_of (Q := fun bs => realNotAnyAiNodeBytes bs = true ∧ RealNonAiSafeBytes bs)
+    (fun _ h1 h2 => Or.inr (Or.inl ⟨h1, h2⟩)) ps hps hs
+    (fun _ hlt hsuf => ⟨realNotAnyAiNodeBytes_of_noStrictAiSuffix hstrict hlt hsuf, hsfx_safe _ hsuf⟩)
 
 theorem realSafeMemo_serialize_local_pqxdh {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
     {g : Ghost} {pts : List DY.Bytes} (ls : DY.PersistentLocalState.LocalState PQXDHState)
@@ -1228,16 +664,12 @@ theorem realSafeMemo_serialize_local_pqxdh {interp : ExternInterpretation} {S : 
     (hsk : RealSafeMemo interp S g pts ls.state.sk)
     (hstrict : realNoStrictAiSuffix (gamma interp S g ls.state.sk) = true)
     (hsfx_safe : ∀ bs, gamma interp S g ls.state.sk <:+ bs → RealNonAiSafeBytes bs) :
-    RealSafeMemo interp S g pts (DY.Comparse.serialize ls) := by
-  rw [serialize_local_pqxdh_eq_bridge ls]
-  refine (realSafeMemo_concatPrefixes_strict _ (fun p hp => ?_) hsk hstrict hsfx_safe).1
-  rcases List.mem_append.mp hp with hs | hb
-  · exact realSafeMemo_mem_slowString hpart hpne hplt8 hs
-  · rcases List.mem_append.mp hb with hb1 | hb2
-    · have h := realSafeMemo_mem_bool (interp := interp) (S := S) (g := g) (pts := pts) ls.state.kind.toBits.1 hb1
-      exact ⟨h.1, h.2.2⟩
-    · have h := realSafeMemo_mem_bool (interp := interp) (S := S) (g := g) (pts := pts) ls.state.kind.toBits.2 hb2
-      exact ⟨h.1, h.2.2⟩
+    RealSafeMemo interp S g pts (DY.Comparse.serialize ls) :=
+  memoP_serialize_local_pqxdh_of (Q := fun bs => realNotAnyAiNodeBytes bs = true ∧ RealNonAiSafeBytes bs)
+    (fun _ h1 h2 => Or.inr (Or.inl ⟨h1, h2⟩))
+    ⟨by decide +kernel, Or.inl (by decide)⟩ ⟨by decide +kernel, Or.inl (by decide)⟩
+    ls ⟨hpart, Or.inl hplt8⟩ hpne hsk
+    (fun _ hlt hsuf => ⟨realNotAnyAiNodeBytes_of_noStrictAiSuffix hstrict hlt hsuf, hsfx_safe _ hsuf⟩)
 
 theorem realSafeMemo_trState_of_noAiSuffix {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
     {g : Ghost} {pts : List DY.Bytes} {ls : DY.PersistentLocalState.LocalState TRState}
@@ -1246,11 +678,10 @@ theorem realSafeMemo_trState_of_noAiSuffix {interp : ExternInterpretation} {S : 
     (hanc_safe : ∀ bs, (gamma interp S g (stateAnchorPair ls).1 ++
                         gamma interp S g (stateAnchorPair ls).2) <:+ bs → RealNonAiSafeBytes bs)
     (hroots : ∀ p ∈ trStateProxyRoots ls, RealSafeMemo interp S g pts p) :
-    RealSafeMemo interp S g pts (DY.Comparse.serialize ls) := by
-  intro x hx
-  rcases serialize_localTR_memo interp S g ls hx with ⟨p, hp, hxp⟩ | ⟨hinj, hsfx⟩
-  · exact hroots p hp x hxp
-  · exact Or.inr (Or.inl ⟨hinj, realNotAnyAiNodeBytes_of_noAiSuffix hanc hsfx, hanc_safe _ hsfx⟩)
+    RealSafeMemo interp S g pts (DY.Comparse.serialize ls) :=
+  memoP_trState_of_anchor
+    (fun _ hinj hsfx => Or.inr (Or.inl ⟨hinj, realNotAnyAiNodeBytes_of_noAiSuffix hanc hsfx, hanc_safe _ hsfx⟩))
+    hroots
 
 end Unsealed
 

@@ -33,7 +33,7 @@ import Computational.Proofs.WordRAM.Compile.ReSamp
 import Computational.Proofs.WordRAM.Compile.Templates.ConvFin
 import Computational.Proofs.WordRAM.Form1.Composition.CompQuerySer
 import Computational.Proofs.WordRAM.Form1.Composition.HaltedCompPureKit
-import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindSOKD
+import Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindPhaseBase
 import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindSimBase
 import Computational.Proofs.WordRAM.Form1.Composition.HaltedQueryCodecInst
 import Computational.Proofs.WordRAM.Form1.Composition.Inst1
@@ -99,7 +99,7 @@ open Computational.Proofs.WordRAM.Form1.Composition.CompQuerySer (compKindAnsPre
   compKindQueryCode compKindQueryCode_XQ_static_le e2eOpCod_adm e2eOpCod_layK_le e2eOpGuardCap
   e2eOpRawExt isDynAnsE2EOp isPow8E2EOp)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedCompPureKit (compPureCw compPureGateHooks)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindSOKD (ramWordWindow_ge64)
+open Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindPhaseBase (ramWordWindow_ge64)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindSimBase (KindOK
   compOps_isPure_liftE_kind inlR_renameM lowerKindC lowerKindC_bind lowerKindC_caseSum_pure
   lowerKindC_iter_pure lowerKindC_ret lowerKindC_sample_pure lowerKindE lowerKindE_pure

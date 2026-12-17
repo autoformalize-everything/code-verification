@@ -36,167 +36,130 @@ set_option linter.unusedSectionVars false
 set_option linter.style.haveILetI false
 
 variable {Pt PQ PQC : Type} [Zero Pt] [DecidableEq Pt] [SampleableType Pt] [Inhabited PQ]
-  [SampleableType PQC] {ℓ : ℕ}
+  [SampleableType PQC]
+
+local macro "Bytes" : term => `(List (BitVec 8))
+local macro "BV256" : term => `(BitVec 256)
+local macro "EC" : term => `(Party → BitVec 256)
+local macro "GhostGS" pq:term:max l:term:max : term =>
+  `(SM.GameState (GhostState $pq) (Plain $l) (List (BitVec 8)))
+local macro "Fig8GS" pt:term:max l:term:max : term =>
+  `(SM.GameState (Fig8St $pt) (LibsignalMsgPublicPart × Plain $l) (Fig8C $pt))
+local macro "SMSpec" pq:term:max l:term:max pqc:term:max : term =>
+  `(SM.spec (GhostState $pq) (Plain $l) $pqc (List (BitVec 8)))
+local macro "SMAdv" pq:term:max l:term:max pqc:term:max a:term:max : term =>
+  `(SM.AdversaryComp (GhostState $pq) (Plain $l) $pqc (List (BitVec 8)) $a)
+local macro "sessSch" P:term:max l:term:max encPt:term:max lam:term:max : term =>
+  `(libsignalSessionScheme $P $l $encPt $lam)
+local macro "cfgD0" P:term:max decT:term:max encT:term:max : term =>
+  `(configEpoch0Distinguisher (ratchetKeyAdmissible ($P).codec $decT $encT))
+local macro "cfgR1" P:term:max decT:term:max encT:term:max : term =>
+  `(configR1OnCurve (ratchetKeyAdmissible ($P).codec $decT $encT))
+
+section StepR
+variable (P : Params PQ PQC) (ℓ : ℕ) (Dh : DHFun BV256 Pt)
+  (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
+  (lam : Pt) (qep q r : ℕ)
+
+theorem stepR_D0_eq_of_simInv (x₀ : BV256) (q_sm : (SMSpec PQ ℓ PQC).Domain)
+    (s_R : GhostGS PQ ℓ) (s : SimState PQ Pt ℓ) (s_fig8 : Fig8GS Pt ℓ)
+    (ec : EC) (winBefore : ℕ → Bool) (epExp : ℕ → BV256)
+    (hinv : SimInv P ℓ Dh encPt encT qep q r x₀ s_R s s_fig8 ec winBefore epExp)
+    (hq : ∀ Qw, q_sm ≠ .inl (.inr Qw)) :
+    stepR (sessSch P ℓ encPt lam) 3 qep (cfgD0 P decT encT) q_sm s_R =
+      stepR (sessSch P ℓ encPt lam) 3 qep (cfgR1 P decT encT) q_sm s_R := by
+  refine stepR_configD0_eq_configR1Inj P ℓ encPt lam (ratchetKeyAdmissible P.codec decT encT) qep q_sm s_R hq ?_
+  intro h10; rw [hinv.hmeta.hepoch_R] at h10; rw [hinv.hst_R .A, expectedGhost_chainEpochs]
+  exact chainsEpochInvA_contains_zero_false hinv.hchainsA h10
+
+end StepR
+
+section CloseByStateSec
+variable {α γ : Type} (P : Params PQ PQC) (ℓ : ℕ) (Dh : DHFun BV256 Pt)
+  (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
+  (idOf : Party → IdentityKey) (lam : Pt) (qep q : ℕ) (δ : ℝ≥0∞) (post : α → Bool)
+
+local notation "GGS" => GhostGS PQ ℓ
+local notation "F8GS" => Fig8GS Pt ℓ
+local notation "SPec" => SMSpec PQ ℓ PQC
+local notation "SAdv" => SMAdv PQ ℓ PQC α
+local notation "sR1" => stepR (libsignalSessionScheme P ℓ encPt lam) 3 qep (configR1OnCurve (ratchetKeyAdmissible P.codec decT encT))
+local notation "sD0" => stepR (libsignalSessionScheme P ℓ encPt lam) 3 qep (configEpoch0Distinguisher (ratchetKeyAdmissible P.codec decT encT))
+local notation "stepE" => stepSimEager P ℓ Dh encPt encT decT idOf lam qep
+local notation "runE" => runSimEager P ℓ Dh encPt encT decT idOf lam qep
+local notation "winAt" => runWinAt P ℓ Dh encPt encT decT idOf lam qep
+local notation "ssl" => stepSlack P encPt Dh q qep δ
+local macro "qInl" u:term:max : term => `(liftM (OracleSpec.query (spec := unifSpec + SPec) (.inl $u)))
+local macro "qInr" q:term:max : term => `(liftM (OracleSpec.query (spec := unifSpec + SPec) (.inr $q)))
 
 /-- Relational state-coupling predicate comparing remaining `libsignalSessionScheme` and `lFig8`
 executions within `CloseByRefines`. -/
-@[expose] def CloseByState {α : Type} (P : Params PQ PQC) (ℓ : ℕ) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (idOf : Party → IdentityKey) (lam : Pt) (qep q : ℕ) (δ : ℝ≥0∞)
-    (post : α → Bool)
-    (oa : SM.AdversaryComp (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)) α)
-    (s_R : SM.GameState (GhostState PQ) (Plain ℓ) (List (BitVec 8)))
-    (s : SimState PQ Pt ℓ)
-    (s_fig8 : SM.GameState (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (Fig8C Pt))
-    (ec : Party → BitVec 256)
-    (winBefore : ℕ → Bool) : Prop :=
-  CloseByRefines (q + 1) (stepSlack P encPt Dh q qep δ (remWin qep s.mir))
-    (runRCont (libsignalSessionScheme P ℓ encPt lam) 3 qep (configR1OnCurve (ratchetKeyAdmissible P.codec decT encT)) oa s_R >>=
-      fun z => pure (post z.1 || z.2.win))
-    (runSimEager P ℓ Dh encPt encT decT idOf lam qep none oa (s, s_fig8) ec >>=
-      fun z => pure (post z.1 || z.2.1.2.win))
-    (runWinAt P ℓ Dh encPt encT decT idOf lam qep oa (s, s_fig8) ec winBefore)
-    (runRCont (libsignalSessionScheme P ℓ encPt lam) 3 qep (configEpoch0Distinguisher (ratchetKeyAdmissible P.codec decT encT)) oa s_R >>=
+@[expose] def CloseByState (oa : SAdv) (s_R : GGS) (s : SimState PQ Pt ℓ) (s_fig8 : F8GS)
+    (ec : EC) (winBefore : ℕ → Bool) : Prop :=
+  CloseByRefines (q + 1) (ssl (remWin qep s.mir))
+    (runRCont (sessSch P ℓ encPt lam) 3 qep (cfgR1 P decT encT) oa s_R >>= fun z => pure (post z.1 || z.2.win))
+    (runE none oa (s, s_fig8) ec >>= fun z => pure (post z.1 || z.2.1.2.win))
+    (winAt oa (s, s_fig8) ec winBefore)
+    (runRCont (sessSch P ℓ encPt lam) 3 qep (cfgD0 P decT encT) oa s_R >>=
       fun z => pure ((decide (0 < z.2.maxAcc .A 0) || z.2.win) && !(z.2.corrs.contains (.B, 0))))
 
-theorem closeByState_pure {α : Type} (P : Params PQ PQC) (ℓ : ℕ) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (idOf : Party → IdentityKey) (lam : Pt) (qep q : ℕ) (δ : ℝ≥0∞)
-    (post : α → Bool) (a : α)
-    (s_R : SM.GameState (GhostState PQ) (Plain ℓ) (List (BitVec 8)))
-    (s : SimState PQ Pt ℓ)
-    (s_fig8 : SM.GameState (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (Fig8C Pt))
-    (ec : Party → BitVec 256) (winBefore : ℕ → Bool)
-    (hwin_R : s_R.win = false) (hwin_fig8 : s_fig8.win = false) :
-    CloseByState P ℓ Dh encPt encT decT idOf lam qep q δ post (pure a) s_R s s_fig8 ec winBefore := by
-  unfold CloseByState
-  rw [runRCont_pure, runSimEager_pure]
-  simp only [pure_bind, hwin_R, hwin_fig8]
+local notation "CBS" => CloseByState P ℓ Dh encPt encT decT idOf lam qep q δ post
+
+theorem closeByState_pure (a : α) (s_R : GGS) (s : SimState PQ Pt ℓ) (s_fig8 : F8GS)
+    (ec : EC) (winBefore : ℕ → Bool) (hwin_R : s_R.win = false) (hwin_fig8 : s_fig8.win = false) :
+    CBS (pure a) s_R s s_fig8 ec winBefore := by
+  unfold CloseByState; rw [runRCont_pure, runSimEager_pure]; simp only [pure_bind, hwin_R, hwin_fig8]
   exact closeByRefines_of_eq (q + 1) rfl
 
-theorem closeByState_inl_bind {α : Type} (P : Params PQ PQC) (ℓ : ℕ) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (idOf : Party → IdentityKey) (lam : Pt) (qep q : ℕ) (δ : ℝ≥0∞)
-    (post : α → Bool)
-    (u : unifSpec.Domain)
-    (cont : unifSpec.Range u → SM.AdversaryComp (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)) α)
-    (s_R : SM.GameState (GhostState PQ) (Plain ℓ) (List (BitVec 8)))
-    (s : SimState PQ Pt ℓ)
-    (s_fig8 : SM.GameState (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (Fig8C Pt))
-    (ec : Party → BitVec 256) (winBefore : ℕ → Bool)
-    (h : ∀ x, CloseByState P ℓ Dh encPt encT decT idOf lam qep q δ post (cont x) s_R s s_fig8 ec winBefore) :
-    CloseByState P ℓ Dh encPt encT decT idOf lam qep q δ post
-      (liftM (OracleSpec.query (spec := unifSpec + SM.spec (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8))) (.inl u)) >>= cont)
-      s_R s s_fig8 ec winBefore := by
+theorem closeByState_inl_bind (u : unifSpec.Domain) (cont : unifSpec.Range u → SAdv)
+    (s_R : GGS) (s : SimState PQ Pt ℓ) (s_fig8 : F8GS) (ec : EC) (winBefore : ℕ → Bool)
+    (h : ∀ x, CBS (cont x) s_R s s_fig8 ec winBefore) :
+    CBS (qInl u >>= cont) s_R s s_fig8 ec winBefore := by
   unfold CloseByState
-  refine closeByRefines_congr_all ?_ ?_ ?_ ?_
-    (closeByRefines_bind (q + 1) (stepSlack P encPt Dh q qep δ (remWin qep s.mir))
+  refine closeByRefines_congr_all (by simp only [runRCont_inl_bind, bind_assoc])
+    (by simp only [runSimEager_inl_bind, bind_assoc])
+    (fun idx _ => evalDist_runWinAt_inl_bind P ℓ Dh encPt encT decT idOf lam qep u cont (s, s_fig8) ec winBefore idx)
+    (by simp only [runRCont_inl_bind, bind_assoc])
+    (closeByRefines_bind (q + 1) (ssl (remWin qep s.mir))
       (liftM (OracleSpec.query (spec := unifSpec) u) : ProbComp _) h)
-  · simp only [runRCont_inl_bind, bind_assoc]
-  · simp only [runSimEager_inl_bind, bind_assoc]
-  · intro idx _
-    exact evalDist_runWinAt_inl_bind P ℓ Dh encPt encT decT idOf lam qep u cont (s, s_fig8) ec winBefore idx
-  · simp only [runRCont_inl_bind, bind_assoc]
 
-theorem stepR_D0_eq_of_simInv (P : Params PQ PQC) (ℓ : ℕ) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (lam : Pt) (qep q r : ℕ) (x₀ : BitVec 256)
-    (q_sm : (SM.spec (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8))).Domain)
-    (s_R : SM.GameState (GhostState PQ) (Plain ℓ) (List (BitVec 8)))
-    (s : SimState PQ Pt ℓ)
-    (s_fig8 : SM.GameState (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (Fig8C Pt))
-    (ec : Party → BitVec 256) (winBefore : ℕ → Bool) (epExp : ℕ → BitVec 256)
-    (hinv : SimInv P ℓ Dh encPt encT qep q r x₀ s_R s s_fig8 ec winBefore epExp)
-    (hq : ∀ Qw, q_sm ≠ .inl (.inr Qw)) :
-    stepR (libsignalSessionScheme P ℓ encPt lam) 3 qep (configEpoch0Distinguisher (ratchetKeyAdmissible P.codec decT encT)) q_sm s_R =
-      stepR (libsignalSessionScheme P ℓ encPt lam) 3 qep (configR1OnCurve (ratchetKeyAdmissible P.codec decT encT)) q_sm s_R := by
-  refine stepR_configD0_eq_configR1Inj P ℓ encPt lam (ratchetKeyAdmissible P.codec decT encT) qep q_sm s_R hq ?_
-  intro h10
-  rw [hinv.hmeta.hepoch_R] at h10
-  rw [hinv.hst_R .A, expectedGhost_chainEpochs]
-  exact chainsEpochInvA_contains_zero_false hinv.hchainsA h10
-
-theorem closeByState_inr_same_amb_pure {α : Type} (P : Params PQ PQC) (ℓ : ℕ) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (idOf : Party → IdentityKey) (lam : Pt) (qep q : ℕ) (δ : ℝ≥0∞)
-    (post : α → Bool)
-    (q_sm : (SM.spec (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8))).Domain)
-    (cont : (SM.spec (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8))).Range q_sm →
-      SM.AdversaryComp (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)) α)
-    (s_R s_R' : SM.GameState (GhostState PQ) (Plain ℓ) (List (BitVec 8)))
-    (s s' : SimState PQ Pt ℓ)
-    (s_fig8 s_fig8' : SM.GameState (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (Fig8C Pt))
-    (ec ec' : Party → BitVec 256) (winBefore : ℕ → Bool)
-    (ans : (SM.spec (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8))).Range q_sm)
-    (hD0 : stepR (libsignalSessionScheme P ℓ encPt lam) 3 qep (configEpoch0Distinguisher (ratchetKeyAdmissible P.codec decT encT)) q_sm s_R =
-      stepR (libsignalSessionScheme P ℓ encPt lam) 3 qep (configR1OnCurve (ratchetKeyAdmissible P.codec decT encT)) q_sm s_R)
-    (hstepR : stepR (libsignalSessionScheme P ℓ encPt lam) 3 qep (configR1OnCurve (ratchetKeyAdmissible P.codec decT encT)) q_sm s_R =
-      pure (ans, s_R'))
-    (hstepSim : stepSimEager P ℓ Dh encPt encT decT idOf lam qep none q_sm (s, s_fig8) ec =
-      pure (ans, ((s', s_fig8'), ec')))
-    (hstepWin : ∀ idx, ¬ idx < s.amb →
-      stepSimEager P ℓ Dh encPt encT decT idOf lam qep (some idx) q_sm (s, s_fig8) ec =
-        pure (ans, ((s', s_fig8'), ec')))
-    (hamb : s'.amb = s.amb)
-    (hrem : remWin qep s'.mir ≤ remWin qep s.mir)
-    (hcont : CloseByState P ℓ Dh encPt encT decT idOf lam qep q δ post (cont ans) s_R' s' s_fig8' ec' winBefore) :
-    CloseByState P ℓ Dh encPt encT decT idOf lam qep q δ post
-      (liftM (OracleSpec.query (spec := unifSpec + SM.spec (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8))) (.inr q_sm)) >>= cont)
-      s_R s s_fig8 ec winBefore := by
+theorem closeByState_inr_same_amb_pure (q_sm : (SPec).Domain) (cont : (SPec).Range q_sm → SAdv)
+    (s_R s_R' : GGS) (s s' : SimState PQ Pt ℓ) (s_fig8 s_fig8' : F8GS)
+    (ec ec' : EC) (winBefore : ℕ → Bool) (ans : (SPec).Range q_sm)
+    (hD0 : sD0 q_sm s_R = sR1 q_sm s_R) (hstepR : sR1 q_sm s_R = pure (ans, s_R'))
+    (hstepSim : stepE none q_sm (s, s_fig8) ec = pure (ans, ((s', s_fig8'), ec')))
+    (hstepWin : ∀ idx, ¬ idx < s.amb → stepE (some idx) q_sm (s, s_fig8) ec = pure (ans, ((s', s_fig8'), ec')))
+    (hamb : s'.amb = s.amb) (hrem : remWin qep s'.mir ≤ remWin qep s.mir)
+    (hcont : CBS (cont ans) s_R' s' s_fig8' ec' winBefore) :
+    CBS (qInr q_sm >>= cont) s_R s s_fig8 ec winBefore := by
   unfold CloseByState
-  refine closeByRefines_congr_all ?_ ?_ ?_ ?_
+  refine closeByRefines_congr_all (by simp only [runRCont_inr_bind, hstepR, pure_bind])
+    (by simp only [runSimEager_inr_bind, hstepSim, pure_bind])
+    (fun idx _ => evalDist_runWinAt_inr_same_amb_pure P ℓ Dh encPt encT decT idOf lam qep
+      q_sm cont (s, s_fig8) ec ans (s', s_fig8') ec' hamb hstepWin winBefore idx)
+    (by simp only [runRCont_inr_bind, hD0, hstepR, pure_bind])
     (closeByRefines_mono_d (stepSlack_mono P encPt Dh q qep δ hrem) hcont)
-  · simp only [runRCont_inr_bind, hstepR, pure_bind]
-  · simp only [runSimEager_inr_bind, hstepSim, pure_bind]
-  · intro idx _
-    exact evalDist_runWinAt_inr_same_amb_pure P ℓ Dh encPt encT decT idOf lam qep
-      q_sm cont (s, s_fig8) ec ans (s', s_fig8') ec' hamb hstepWin winBefore idx
-  · simp only [runRCont_inr_bind, hD0, hstepR, pure_bind]
 
-theorem closeByState_inr_same_amb_bind {α γ : Type} (P : Params PQ PQC) (ℓ : ℕ) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (idOf : Party → IdentityKey) (lam : Pt) (qep q : ℕ) (δ : ℝ≥0∞)
-    (post : α → Bool)
-    (q_sm : (SM.spec (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8))).Domain)
-    (cont : (SM.spec (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8))).Range q_sm →
-      SM.AdversaryComp (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)) α)
-    (s_R : SM.GameState (GhostState PQ) (Plain ℓ) (List (BitVec 8)))
-    (s : SimState PQ Pt ℓ)
-    (s_fig8 : SM.GameState (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (Fig8C Pt))
-    (ec : Party → BitVec 256) (winBefore : ℕ → Bool)
-    (N : ProbComp γ)
-    (fR : γ → (SM.spec (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8))).Range q_sm ×
-      SM.GameState (GhostState PQ) (Plain ℓ) (List (BitVec 8)))
-    (fS : γ → (SM.spec (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8))).Range q_sm ×
-      ((SimState PQ Pt ℓ × SM.GameState (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (Fig8C Pt)) ×
-        (Party → BitVec 256)))
+theorem closeByState_inr_same_amb_bind (q_sm : (SPec).Domain) (cont : (SPec).Range q_sm → SAdv)
+    (s_R : GGS) (s : SimState PQ Pt ℓ) (s_fig8 : F8GS) (ec : EC) (winBefore : ℕ → Bool)
+    (N : ProbComp γ) (fR : γ → (SPec).Range q_sm × GGS)
+    (fS : γ → (SPec).Range q_sm × ((SimState PQ Pt ℓ × F8GS) × EC))
     (hans : ∀ x, (fR x).1 = (fS x).1)
-    (hD0 : stepR (libsignalSessionScheme P ℓ encPt lam) 3 qep (configEpoch0Distinguisher (ratchetKeyAdmissible P.codec decT encT)) q_sm s_R =
-      stepR (libsignalSessionScheme P ℓ encPt lam) 3 qep (configR1OnCurve (ratchetKeyAdmissible P.codec decT encT)) q_sm s_R)
-    (hstepR : stepR (libsignalSessionScheme P ℓ encPt lam) 3 qep (configR1OnCurve (ratchetKeyAdmissible P.codec decT encT)) q_sm s_R =
-      N >>= fun x => pure (fR x))
-    (hstepSim : stepSimEager P ℓ Dh encPt encT decT idOf lam qep none q_sm (s, s_fig8) ec =
-      N >>= fun x => pure (fS x))
-    (hstepWin : ∀ idx, ¬ idx < s.amb →
-      stepSimEager P ℓ Dh encPt encT decT idOf lam qep (some idx) q_sm (s, s_fig8) ec =
-        N >>= fun x => pure (fS x))
-    (hamb : ∀ x, (fS x).2.1.1.amb = s.amb)
-    (hrem : ∀ x, remWin qep (fS x).2.1.1.mir ≤ remWin qep s.mir)
-    (hcont : ∀ x, CloseByState P ℓ Dh encPt encT decT idOf lam qep q δ post
-      (cont (fS x).1) (fR x).2 (fS x).2.1.1 (fS x).2.1.2 (fS x).2.2 winBefore) :
-    CloseByState P ℓ Dh encPt encT decT idOf lam qep q δ post
-      (liftM (OracleSpec.query (spec := unifSpec + SM.spec (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8))) (.inr q_sm)) >>= cont)
-      s_R s s_fig8 ec winBefore := by
+    (hD0 : sD0 q_sm s_R = sR1 q_sm s_R) (hstepR : sR1 q_sm s_R = N >>= fun x => pure (fR x))
+    (hstepSim : stepE none q_sm (s, s_fig8) ec = N >>= fun x => pure (fS x))
+    (hstepWin : ∀ idx, ¬ idx < s.amb → stepE (some idx) q_sm (s, s_fig8) ec = N >>= fun x => pure (fS x))
+    (hamb : ∀ x, (fS x).2.1.1.amb = s.amb) (hrem : ∀ x, remWin qep (fS x).2.1.1.mir ≤ remWin qep s.mir)
+    (hcont : ∀ x, CBS (cont (fS x).1) (fR x).2 (fS x).2.1.1 (fS x).2.1.2 (fS x).2.2 winBefore) :
+    CBS (qInr q_sm >>= cont) s_R s s_fig8 ec winBefore := by
   unfold CloseByState
-  refine closeByRefines_congr_all ?_ ?_ ?_ ?_
-    (closeByRefines_bind (q + 1) (stepSlack P encPt Dh q qep δ (remWin qep s.mir)) N
-      (fun x => closeByRefines_mono_d (stepSlack_mono P encPt Dh q qep δ (hrem x)) (hcont x)))
-  · simp only [runRCont_inr_bind, hstepR, bind_assoc, pure_bind, hans]
-  · simp only [runSimEager_inr_bind, hstepSim, bind_assoc, pure_bind]
-  · intro idx _
-    exact evalDist_runWinAt_inr_same_amb_bind P ℓ Dh encPt encT decT idOf lam qep
-      q_sm cont (s, s_fig8) ec N fS hamb hstepWin winBefore idx
-  · simp only [runRCont_inr_bind, hD0, hstepR, bind_assoc, pure_bind, hans]
+  refine closeByRefines_congr_all (by simp only [runRCont_inr_bind, hstepR, bind_assoc, pure_bind, hans])
+    (by simp only [runSimEager_inr_bind, hstepSim, bind_assoc, pure_bind])
+    (fun idx _ => evalDist_runWinAt_inr_same_amb_bind P ℓ Dh encPt encT decT idOf lam qep
+      q_sm cont (s, s_fig8) ec N fS hamb hstepWin winBefore idx)
+    (by simp only [runRCont_inr_bind, hD0, hstepR, bind_assoc, pure_bind, hans])
+    (closeByRefines_bind (q + 1) (ssl (remWin qep s.mir)) N
+      fun x => closeByRefines_mono_d (stepSlack_mono P encPt Dh q qep δ (hrem x)) (hcont x))
+
+end CloseByStateSec
 
 end CryptoGames.LibsignalSM.Proofs.Refinement
-

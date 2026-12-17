@@ -9,6 +9,7 @@ limitations under the License.
 
 module
 
+public import AsmCore.Linux.Effects
 public import Arm64.Trusted.ISA.Semantics
 public import Arm64.Trusted.Linux.Program
 public import Arm64.Trusted.Syscalls.Include.Uapi
@@ -17,22 +18,27 @@ public import Arm64.Trusted.Syscalls.Include.Uapi
 # Minimal Execution Effect Traces (`Arm64.Trusted.Linux.Effects`)
 
 - **Layer / Role**: `Arm64` Trusted Computing Base (`Role::Spec`, `CoreInitOnly`, definitions only,
-  0 theorems). Imports **only** `Arm64.Trusted.ISA.Semantics`, `Arm64.Trusted.Linux.Program`, and
-  `Arm64.Trusted.Syscalls.Include.Uapi` (no syscall handler implementations).
-- **Purpose**: Tracks the minimal per-step `Effect` trace over `Arm64.Step` shared simultaneously
-  by three properties, without modifying `State`, `Eval`, or `Step`:
-  1. **Constant-time crypto** (`ctTrace?`, `ctTraceEquiv`): fetched `pc`, memory read/write
-     addresses and widths (CPU loads/stores and kernel user-buffer transfers), data values read or
-     written while `PSTATE.DIT = 0` or by instructions outside Armv8.4-A `FEAT_DIT` (`.nonDit`,
-     matching the official ARM A64 XML `ISA_A64_xml_A_profile-2026-06` `<operationalnotes>` for
-     `ARMARM_BEICCDDAB3` "About PSTATE.DIT": `CRC32*`/`CRC32C*` are DIT-covered, while `CAS*`,
-     `SWP*`, literal loads, `MRS`/`MSR`, `DC ZVA`, and saturating/rounding-halving/reciprocal-
+  0 theorems). Imports **only** `AsmCore.Linux.Effects`, `Arm64.Trusted.ISA.Semantics`,
+  `Arm64.Trusted.Linux.Program`, and `Arm64.Trusted.Syscalls.Include.Uapi` (no syscall handler
+  implementations).
+- **Purpose**: Instantiates the ISA-agnostic effect-trace vocabulary (`AsmCore.Linux.Effects`) for
+  AArch64 (`Effect := AsmCore.Effect RegWidth`) and tracks the minimal per-step `Effect` trace over
+  `Arm64.Step` shared simultaneously by three properties, without modifying `State`, `Eval`, or
+  `Step`:
+  1. **Constant-time crypto** (`ctTrace?`, `ctTraceEquiv`): fetched `pc`, conditional branch
+     outcomes (`.branch`), memory read/write addresses and widths (CPU loads/stores and kernel
+     user-buffer transfers), data values read or written while `PSTATE.DIT = 0` or by instructions
+     outside Armv8.4-A `FEAT_DIT` (`.nonDit`, matching the official ARM A64 XML
+     `ISA_A64_xml_A_profile-2026-06` `<operationalnotes>` for `ARMARM_BEICCDDAB3` "About
+     PSTATE.DIT": `CRC32*`/`CRC32C*` are DIT-covered, while `CAS*`, `SWP*`, literal loads,
+     `MRS`/`MSR`, `DC ZVA`, bitwise `FMOV (general)`, and saturating/rounding-halving/reciprocal-
      estimate AdvSIMD ops are not), integer division opcode and operands (`.divOp` for
      `UDIV`/`SDIV`), modeled syscall scalar arguments and dereferenced pointer metadata (`.svcObs`),
      external syscall metadata (with written output byte values erased), and `.varTime` for
-     unmodeled variable-latency steps (scalar & vector floating-point ops including `FMOV`,
-     unmodeled/pointer-blind syscalls). `ctTraceEquiv` is a partial equivalence relation in which
-     `.varTime` never compares equivalent to any event, including itself.
+     unmodeled variable-latency steps (scalar & vector floating-point arithmetic/conversions,
+     unallocated or unmodeled SIMD sub-opcodes and system registers, and unmodeled/pointer-blind
+     syscalls or `fcntl`/`ioctl` commands). `ctTraceEquiv` is a partial equivalence relation in
+     which `.varTime` never compares equivalent to any event, including itself.
   2. **Equivalence including external syscalls** (`syscallTrace`): logical per-syscall events
      (`SyscallEvent`) where physical pointers are replaced by pointed-to logical data (`write`
      bytes, `openat` pathname), environment-input syscalls (`read`, `pread64`, `fstat`,
@@ -50,122 +56,46 @@ set_option autoImplicit false
 
 namespace Arm64
 
-/-! ## 1. Logical External Syscall Events (`SyscallEvent`) -/
+/-! ## 1. Logical External Syscall Events (`SyscallEvent`) & Minimal Architectural Effect (`Effect`) -/
 
-/-- Logical record of an externally observable Linux AArch64 syscall.
-    Physical user-space pointers are erased and replaced with logical payloads on a per-syscall
-    basis so plain equality `e₁ = e₂` captures logical syscall equivalence:
-    - `write` records pointed-to logical bytes (not the buffer address);
-    - `read` / `pread64` / `fstat` / `clock_gettime` / `getrandom` record request lengths and
-      return values (omitting environment-supplied input data so equal-length reads are equal even
-      when input bytes differ);
-    - `openat` records the dereferenced pathname string;
-    - process-internal syscalls (`brk`, `mmap`, `munmap`, `mprotect`, `mremap`, `madvise`,
-      `set_tid_address`, `futex`, `getpid`, `gettid`, `sched_getaffinity`, signal setup) produce
-      no external `SyscallEvent`. -/
-inductive SyscallEvent where
-  | read (fd : BitVec 32) (count : Nat) (ret : BitVec 64)
-  | write (fd : BitVec 32) (data : Option (List (BitVec 8))) (ret : BitVec 64)
-  | pread64 (fd : BitVec 32) (count : Nat) (pos : BitVec 64) (ret : BitVec 64)
-  | openat (dfd : BitVec 32) (path : Option String) (flags mode : BitVec 32) (ret : BitVec 64)
-  | close (fd : BitVec 32) (ret : BitVec 64)
-  | lseek (fd : BitVec 32) (offset : BitVec 64) (whence : BitVec 32) (ret : BitVec 64)
-  | fstat (fd : BitVec 32) (ret : BitVec 64)
-  | clockGettime (clkId : BitVec 32) (ret : BitVec 64)
-  | getrandom (count : Nat) (flags : BitVec 32) (ret : BitVec 64)
-  | exit (code : BitVec 64)
-  | signaled (sig : BitVec 7)
-  | other (nr : BitVec 64) (ret : BitVec 64)
-  deriving DecidableEq, Repr, Inhabited, BEq
+export AsmCore (
+  SyscallEvent
+  readLogicalCStringAux readLogicalIovecsAux iovTransferEvents
+  ctEffect? ctTrace? ctEffectEquiv ctTraceEquiv syscallTrace memAccessBytes
+)
 
-/-! ## 2. Minimal Architectural Effect (`Effect`) -/
+/-- AArch64 instantiation of `AsmCore.Effect` (`DivW := RegWidth`). -/
+abbrev Effect := AsmCore.Effect RegWidth
 
-/-- Minimal effect event emitted by one `Arm64.Step` transition, shared simultaneously by
-    constant-time noninterference (`ctTraceEquiv`), observational syscall equivalence
-    (`syscallTrace`), and memory-access volume bounds (`memAccessBytes`). -/
-inductive Effect where
-  /-- Instruction fetched at `pc` (records dynamic control flow). -/
-  | pc (addr : BitVec 64)
-  /-- Memory read of `bytes` contiguous bytes at `addr` (CPU load or kernel `copy_from_user`). -/
-  | memRead (addr : BitVec 64) (bytes : Nat)
-  /-- Memory write of `bytes` contiguous bytes at `addr` (CPU store or kernel `copy_to_user`). -/
-  | memWrite (addr : BitVec 64) (bytes : Nat)
-  /-- Non-DIT data observation: records data values (source register values, read-modify-write
-      destination values, NZCV flags, or loaded/stored memory words) accessed either while
-      `PSTATE.DIT = 0` or by a modeled non-FP instruction outside Armv8.4-A `FEAT_DIT`
-      (`isDitCovered inst = false`), where Arm does not guarantee data-independent timing (e.g.,
-      value-dependent ALU optimizations or data memory-dependent prefetchers). Retained by
-      `ctTraceEquiv` (so public startup with `DIT = 0` or public non-DIT ops compare equal while
-      secret data touched without `FEAT_DIT` coverage fails); ignored by `syscallTrace` and
-      `memAccessBytes`. -/
-  | nonDit (vals : List (BitVec 64))
-  /-- Variable-latency integer division (`UDIV`/`SDIV`): records register width, signedness, and
-      width-masked `(rn, rm)` operands so public-operand division compares equal while differing
-      operands or differing opcodes (`UDIV` vs `SDIV`, 32-bit vs 64-bit) fail `ctTraceEquiv`.
-      Retained by `ctTraceEquiv`; ignored by `syscallTrace` and `memAccessBytes`. -/
-  | divOp (w : RegWidth) (signed : Bool) (rn rm : BitVec 64)
-  /-- Variable-time / unmodeled-timing execution (scalar & vector floating-point ops, or syscalls
-      whose timing or dereferenced inputs are not modeled for constant-time). Scoped strictly to
-      timing: `ctTraceEquiv` fails closed (`.varTime` never compares equivalent to any effect,
-      including itself), while `syscallTrace` and `memAccessBytes` ignore it. -/
-  | varTime
-  /-- Constant-time-observable syscall metadata for a modeled `SVC #0`: syscall number `nr` plus
-      the syscall's actual scalar arguments (and dereferenced pointer metadata where applicable,
-      never only an un-dereferenced input pointer). Retained by `ctTraceEquiv`; ignored by
-      `syscallTrace` and `memAccessBytes`. -/
-  | svcObs (nr : BitVec 64) (vals : List (BitVec 64))
-  /-- Externally observable logical Linux syscall event (physical pointers erased). -/
-  | syscall (ev : SyscallEvent)
-  deriving DecidableEq, Repr, Inhabited, BEq
+abbrev Effect.pc := @AsmCore.Effect.pc RegWidth
+abbrev Effect.branch := @AsmCore.Effect.branch RegWidth
+abbrev Effect.memRead := @AsmCore.Effect.memRead RegWidth
+abbrev Effect.memWrite := @AsmCore.Effect.memWrite RegWidth
+abbrev Effect.nonDit := @AsmCore.Effect.nonDit RegWidth
+abbrev Effect.divOp := @AsmCore.Effect.divOp RegWidth
+abbrev Effect.varTime := @AsmCore.Effect.varTime RegWidth
+abbrev Effect.svcObs := @AsmCore.Effect.svcObs RegWidth
+abbrev Effect.syscall := @AsmCore.Effect.syscall RegWidth
 
-/-! ## 3. Extracting Syscall & Instruction Effects (`stepEffects`) -/
+/-! ## 2. Extracting Syscall & Instruction Effects (`stepEffects`) -/
 
 /-- Read a logical write buffer `[buf, buf + min count MAX_RW_COUNT)` from `m`, or `none` if
     outside `USER_VA_LIMIT` or not readable. -/
-def readLogicalWriteBuf (m : Memory) (buf count : BitVec 64) : Option (List (BitVec 8)) :=
-  if decide (buf.toNat + count.toNat > USER_VA_LIMIT) then none
-  else
-    let count' := min count.toNat MAX_RW_COUNT
-    if m.canRead buf count' then some (m.readBytes buf count') else none
-
-/-- Read a NUL-terminated pathname string (up to `fuel` bytes) from `m`, or `none` on fault. -/
-def readLogicalCStringAux (m : Memory) (ptr : BitVec 64) : Nat → List Char → Option String
-  | 0, _ => none
-  | fuel + 1, acc =>
-    if !m.canRead ptr 1 then none
-    else
-      let b := m.read8 ptr
-      if b == 0#8 then some (String.ofList acc.reverse)
-      else readLogicalCStringAux m (ptr + 1#64) fuel (Char.ofNat b.toNat :: acc)
-
-/-- Read `n` 16-byte `struct iovec` entries `(base, len)` from `m`. -/
-def readLogicalIovecsAux (m : Memory) (vec : BitVec 64) : Nat → Option (List (BitVec 64 × BitVec 64))
-  | 0 => some []
-  | n + 1 =>
-    if !m.canRead vec 16 then none
-    else
-      let base := m.read64 vec
-      let len := m.read64 (vec + 8#64)
-      if len.slt 0#64 then none
-      else (readLogicalIovecsAux m (vec + 16#64) n).map ((base, len) :: ·)
+@[inline] def readLogicalWriteBuf (m : Memory) (buf count : BitVec 64) : Option (List (BitVec 8)) :=
+  AsmCore.readLogicalWriteBuf USER_VA_LIMIT m buf count
 
 /-- Concatenate the pointed-to bytes of a `writev` iovec array from `m`. -/
-def readLogicalIovWriteBytes (m : Memory) : List (BitVec 64 × BitVec 64) → Option (List (BitVec 8))
-  | [] => some []
-  | (base, len) :: rest =>
-    match readLogicalWriteBuf m base len, readLogicalIovWriteBytes m rest with
-    | some bs, some bss => some (bs ++ bss)
-    | _, _ => none
+@[inline] def readLogicalIovWriteBytes (m : Memory) :
+    List (BitVec 64 × BitVec 64) → Option (List (BitVec 8)) :=
+  AsmCore.readLogicalIovWriteBytes USER_VA_LIMIT m
 
-/-- Per-segment kernel memory read/write events for `readv` (`isWrite = true`, kernel writes user
-    buffers) or `writev` (`isWrite = false`, kernel reads user buffers) transferring `rem` bytes. -/
-def iovTransferEvents (isWrite : Bool) : List (BitVec 64 × BitVec 64) → Nat → List Effect
-  | _, 0 => []
-  | [], _ => []
-  | (base, len) :: rest, rem =>
-    let n := min len.toNat rem
-    let ev := if n > 0 then [if isWrite then .memWrite base n else .memRead base n] else []
-    ev ++ iovTransferEvents isWrite rest (rem - n)
+/-- True when `cmd` is a terminal-only `'T'` (`0x54xx`) `ioctl` command outside the generic
+    `do_vfs_ioctl` set (`FIONREAD`, `FIONBIO`, `FIONCLEX`, `FIOCLEX`, `FIOASYNC`, `FIOQSIZE`).
+    On regular files these fail with a negative errno without dereferencing `arg`. -/
+def isTtyOnlyIoctlCmd (cmd : BitVec 32) : Bool :=
+  ((cmd >>> 8) &&& 0xFF#32) == 0x54#32 && (cmd >>> 16) == 0#32 &&
+    !(cmd == 0x541B#32 || cmd == 0x5421#32 || cmd == 0x5450#32 ||
+      cmd == 0x5451#32 || cmd == 0x5452#32 || cmd == 0x5460#32)
 
 /-- Per-syscall constant-time metadata, kernel user-buffer memory transfers, and logical external
     syscall effects for a Linux `SVC #0` transition `(s, s')`.
@@ -196,6 +126,11 @@ def linuxSvcEffects (s s' : State) : List Effect :=
     match nr.toNat with
     | 130 => [.svcObs nr [a0, a1], .syscall (.signaled sig)]
     | 131 => [.svcObs nr [a0, a1, a2], .syscall (.signaled sig)]
+    | 135 =>
+      let ret := s'.readReg64 Reg.x0
+      let readEv := if a1 != 0#64 && s.mem.canRead a1 8 then [.memRead a1 8] else []
+      let outEv := if a2 != 0#64 && ret == 0#64 then [.memWrite a2 8] else []
+      .varTime :: readEv ++ outEv ++ [.syscall (.signaled sig)]
     | _ => [.varTime, .syscall (.signaled sig)]
   | .Running =>
     let w0 := s.readReg32 Reg.x0
@@ -204,10 +139,31 @@ def linuxSvcEffects (s s' : State) : List Effect :=
     let w3 := s.readReg32 Reg.x3
     let ret := s'.readReg64 Reg.x0
     match nr.toNat with
-    | 25 => [.svcObs nr [a0, a1, a2], .syscall (.other nr ret)]
+    | 25 =>
+      -- Allowlist scalar-only `F_GETFD` (1) and `F_SETFD` (2); fail closed on other commands.
+      if w1 == 1#32 || w1 == 2#32 then
+        [.svcObs nr [a0, a1, a2], .syscall (.other nr ret)]
+      else
+        [.varTime, .syscall (.other nr ret)]
     | 29 =>
-      let memEv := if w1 == 0x541B#32 && ret == 0#64 then [.memWrite a2 4] else []
-      .svcObs nr [a0, a1, a2] :: memEv ++ [.syscall (.other nr ret)]
+      -- Allowlist `FIONCLEX` (0x5450), `FIOCLEX` (0x5451), `FIONREAD` (0x541B, 4-byte output),
+      -- `TIOCGWINSZ` (0x5413, 8-byte output), `TCGETS` (0x5401, 36-byte output), and
+      -- failing terminal-only `'T'` probes (e.g. `-ENOTTY` / `-EBADF`); fail closed otherwise.
+      if w1 == 0x5450#32 || w1 == 0x5451#32 then
+        [.svcObs nr [a0, a1, a2], .syscall (.other nr ret)]
+      else if w1 == 0x541B#32 then
+        let memEv := if ret == 0#64 then [.memWrite a2 4] else []
+        .svcObs nr [a0, a1, a2] :: memEv ++ [.syscall (.other nr ret)]
+      else if w1 == 0x5413#32 then
+        let memEv := if ret == 0#64 then [.memWrite a2 8] else []
+        .svcObs nr [a0, a1, a2] :: memEv ++ [.syscall (.other nr ret)]
+      else if w1 == 0x5401#32 then
+        let memEv := if ret == 0#64 then [.memWrite a2 36] else []
+        .svcObs nr [a0, a1, a2] :: memEv ++ [.syscall (.other nr ret)]
+      else if isTtyOnlyIoctlCmd w1 && ret.slt 0#64 then
+        [.svcObs nr [a0, a1, a2], .syscall (.other nr ret)]
+      else
+        [.varTime, .syscall (.other nr ret)]
     | 56 =>
       match readLogicalCStringAux s.mem a1 4096 [] with
       | some path =>
@@ -262,12 +218,12 @@ def linuxSvcEffects (s s' : State) : List Effect :=
     | 131 => [.svcObs nr [a0, a1, a2, ret]]
     | 132 =>
       let outEv := if a1 != 0#64 && ret == 0#64 then [.memWrite a1 24] else []
-      if a0 == 0#64 then .svcObs nr [a0, a1, ret] :: outEv
+      if a0 == 0#64 then .svcObs nr [a0, a1, s.sp, ret] :: outEv
       else if s.mem.canRead a0 24 then
         let ssSp := s.mem.read64 a0
-        let ssFlags := s.mem.read64 (a0 + 8#64)
+        let ssFlags := (s.mem.read32 (a0 + 8#64)).zeroExtend 64
         let ssSize := s.mem.read64 (a0 + 16#64)
-        .svcObs nr [a0, a1, ret, ssSp, ssFlags, ssSize] :: .memRead a0 24 :: outEv
+        .svcObs nr [a0, a1, s.sp, ret, ssSp, ssFlags, ssSize] :: .memRead a0 24 :: outEv
       else [.varTime]
     | 134 =>
       let outEv := if a2 != 0#64 && ret == 0#64 then [.memWrite a2 32] else []
@@ -288,8 +244,12 @@ def linuxSvcEffects (s s' : State) : List Effect :=
     | 172 | 178 => [.svcObs nr [ret]]
     | 214 => [.svcObs nr [a0, ret]]
     | 215 => [.svcObs nr [a0, a1, ret]]
-    | 216 => [.svcObs nr [a0, a1, a2, a3, a4, ret]]
-    | 222 => [.svcObs nr [a0, a1, a2, a3, a4, a5, ret]]
+    | 216 =>
+      let a4' := if (a3 &&& 2#64) != 0#64 then a4 else 0#64
+      [.svcObs nr [a0, a1, a2, a3, a4', ret]]
+    | 222 =>
+      let a4' := if (a3 &&& 0x20#64) == 0#64 then a4 else 0#64
+      [.svcObs nr [a0, a1, a2, a3, a4', a5, ret]]
     | 226 => [.svcObs nr [a0, a1, a2, ret]]
     | 233 => [.svcObs nr [a0, a1, a2, ret]]
     | 278 =>
@@ -310,73 +270,413 @@ def simdSingleWidth (opcode : BitVec 3) (size : BitVec 2) : MemWidth :=
   else if size.extractLsb' 0 1 == 0#1 then .W32
   else .X64
 
-/-- True when a `SimdScalarInstr` performs a floating-point operation (modeled as `.varTime` in
-    constant-time effect traces). -/
-def simdScalarIsFp : SimdScalarInstr → Bool
-  | .shiftImm _ _ _ opc _ _ => opc == 0b11100#5 || opc == 0b11111#5
-  | .threeSame _ _ _ opc _ _ => opc.toNat >= 0b11010
-  | .threeDiff .. => false
-  | .twoRegMisc _ _ opc _ _ =>
-    opc == 0b10110#5 || opc.toNat >= 0b11010 || (opc.toNat >= 0b01100 && opc.toNat <= 0b01110)
-  | .pairwise .. => true
+/-- Pack NZCV condition flags into a 4-bit mask in `BitVec 64`. -/
+def pstateBits (ps : PState) : BitVec 64 :=
+  (if ps.n then 8#64 else 0#64) ||| (if ps.z then 4#64 else 0#64) |||
+  (if ps.c then 2#64 else 0#64) ||| (if ps.v then 1#64 else 0#64)
 
-/-- True when a `simdImmShift` encoding is a floating-point instruction: vector `FMOV #imm8`
-    (`immh = 0, cmode = 1111`, `fmov_advsimd.xml`) or fixed-point FP conversion (`SCVTF`/`UCVTF`/
-    `FCVTZS`/`FCVTZU`, `immh ≠ 0, opc ∈ {11100, 11111}`). -/
-def simdImmShiftIsFp (immh : BitVec 4) (opc : BitVec 5) : Bool :=
-  (immh == 0#4 && opc.extractLsb' 1 4 == 0b1111#4) ||
-  (immh != 0#4 && (opc == 0b11100#5 || opc == 0b11111#5))
+/-- Source value read by a modeled `MRS` (`sysReg true sysreg _`) from pre-state `s`, independent
+    of the destination register (so `MRS XZR, <sysreg>` still exposes the read value). Returns
+    `none` for unmodeled system registers so `instEffectsBase` fails closed to `.varTime`. -/
+def sysRegReadVal? (s : State) (sysreg : BitVec 15) : Option (BitVec 64) :=
+  if sysreg == 0x5e82#15 then some s.tpidrEl0
+  else if sysreg == 0x5a10#15 then some (pstateBits s.pstate <<< 28)
+  else if sysreg == 0x5a20#15 then some 0#64
+  else if sysreg == 0x5a21#15 then some (s.fpsr.zeroExtend 64)
+  else if sysreg == 0x5807#15 then some 4#64
+  else if sysreg == 0x5a15#15 then some (if s.dit then 1#64 <<< 24 else 0#64)
+  else none
 
-/-- True when a modeled `simdTwoRegMisc` encoding is a floating-point instruction: vector
-    `FABS`/`FNEG` (`opcode = 01111, size[1] = 1`, `fabs_advsimd.xml` / `fneg_advsimd.xml`). -/
-def simdTwoRegMiscIsFp (size : BitVec 2) (opcode : BitVec 5) : Bool :=
-  opcode == 0b01111#5 && size.getLsbD 1
+/-- True when `sysreg` is a modeled writable system register (`MSR <sysreg>, Xt`). -/
+def sysRegWriteKnown (sysreg : BitVec 15) : Bool :=
+  sysreg == 0x5e82#15 || sysreg == 0x5a10#15 || sysreg == 0x5a20#15 ||
+  sysreg == 0x5a21#15 || sysreg == 0x5a15#15
 
-/-- Base single-instruction memory, variable-latency, integer-division, and syscall effects for
-    `inst` in transition `(s, s')` before non-DIT operand-leakage augmentation (no wildcard
+/-- True when a `.fmovGprVec` encoding is one of the six bitwise GPR↔SIMD `FMOV (general)` moves
+    (`fmov_float_gen.xml`, `opcode ∈ {110, 111}`), as opposed to an FP↔integer conversion
+    (`FCVT*`/`SCVTF`/`UCVTF`, `opcode ∈ {000..101}`) or an unmodeled encoding. Bitwise `FMOV` is
+    not on Arm's `FEAT_DIT` list, so it is classified as non-DIT (`.nonDit` on its source bits,
+    allowing equal public operands while rejecting secret operands even at `PSTATE.DIT = 1`). -/
+def fmovGprVecIsBitwise (sf : Bool) (ftype rmode : BitVec 2) (opcode : BitVec 3) : Bool :=
+  (opcode == 0b110#3 || opcode == 0b111#3) &&
+  ((!sf && ftype == 0b00#2 && rmode == 0b00#2) ||
+   (sf && ftype == 0b01#2 && rmode == 0b00#2) ||
+   (sf && ftype == 0b10#2 && rmode == 0b01#2))
+
+/-- Three-way fail-closed timing class for multi-opcode instruction families:
+    - `ditSafe`: explicitly allowlisted as covered by Armv8.4-A `FEAT_DIT`.
+    - `nonDit`: modeled non-FP instruction outside `FEAT_DIT` (always emits `.nonDit` operands).
+    - `varTime`: floating-point, unmodeled, or unallocated sub-opcode (always emits `.varTime`). -/
+inductive OpTiming where
+  | ditSafe
+  | nonDit
+  | varTime
+  deriving DecidableEq, Repr, Inhabited, BEq
+
+/-- True when a `simdInsDup` encoding is architecturally allocated in `execInstPure`. -/
+def simdInsDupIsValid (q op : Bool) (imm5 : BitVec 5) (imm4 : BitVec 4) : Bool :=
+  if (imm5.extractLsb' 0 4) == 0#4 then false
+  else
+    let esize : Nat :=
+      if (imm5.extractLsb' 0 1) == 1#1 then 8
+      else if (imm5.extractLsb' 0 2) == 2#2 then 16
+      else if (imm5.extractLsb' 0 3) == 4#3 then 32
+      else 64
+    (!op && (imm4 == 0b0001#4 || imm4 == 0b0000#4) && !(esize == 64 && !q)) ||
+    (q && !op && imm4 == 0b0011#4) ||
+    (!op && imm4 == 0b0111#4 && ((q && esize == 64) || (!q && esize < 64))) ||
+    (!op && imm4 == 0b0101#4 && ((q && esize < 64) || (!q && esize < 32))) ||
+    (q && op)
+
+/-- True when a `simdPermute` encoding is architecturally allocated in `execInstPure`. -/
+def simdPermuteIsValid (q : Bool) (size : BitVec 2) (opcode : BitVec 3) : Bool :=
+  opcode != 0#3 && opcode != 4#3 && !(size == 0b11#2 && !q)
+
+/-- True when a `simdExt` encoding is architecturally allocated in `execInstPure`. -/
+def simdExtIsValid (q : Bool) (imm4 : BitVec 4) : Bool :=
+  q || !imm4.getLsbD 3
+
+/-- Fail-closed timing allowlist for `simdImmShift` (modified-immediate when `immh = 0`, shift by
+    immediate when `immh ≠ 0`). -/
+def simdImmShiftOpTiming (q op : Bool) (immh : BitVec 4) (opc : BitVec 5) : OpTiming :=
+  if immh == 0#4 then
+    -- `o2 = 0` and `cmode ∈ 0000..1110`: MOVI/MVNI/ORR/BIC. `cmode = 1111` (FMOV #imm8) and
+    -- `o2 = 1` (FP16 FMOV / unallocated) fail closed to `.varTime`.
+    if !opc.getLsbD 0 && opc.extractLsb' 1 4 != 0b1111#4 then .ditSafe else .varTime
+  else if !(immh.getLsbD 3 && !q) &&
+          (opc == 0b00000#5 || opc == 0b00010#5 ||                   -- SSHR/USHR, SSRA/USRA
+           opc == 0b00100#5 || opc == 0b00110#5 ||                   -- SRSHR/URSHR, SRSRA/URSRA
+           (op && opc == 0b01000#5) || opc == 0b01010#5)             -- SRI, SHL/SLI
+    then .ditSafe
+  else if !immh.getLsbD 3 &&
+          ((!op && (opc == 0b10000#5 || opc == 0b10001#5)) ||        -- SHRN/RSHRN
+           opc == 0b10100#5)                                         -- SSHLL/USHLL
+    then .ditSafe
+  else if !(immh.getLsbD 3 && !q) &&
+          ((op && opc == 0b01100#5) || opc == 0b01110#5)             -- SQSHLU, SQSHL/UQSHL
+    then .nonDit
+  else if !immh.getLsbD 3 &&
+          ((op && (opc == 0b10000#5 || opc == 0b10001#5)) ||         -- SQSHRUN/SQRSHRUN
+           opc == 0b10010#5 || opc == 0b10011#5)                     -- SQSHRN/SQRSHRN/UQSHRN/UQRSHRN
+    then .nonDit
+  else .varTime
+
+/-- Fail-closed timing allowlist for `simdThreeSame`. All vector-FP (`11xxx`) and unallocated
+    `(q, u, size, opc)` encodings return `.varTime`. -/
+def simdThreeSameOpTiming (q u : Bool) (size : BitVec 2) (opc : BitVec 5) : OpTiming :=
+  if opc == 0b00011#5                                                -- AND/BIC/ORR/ORN/EOR/BSL/BIT/BIF
+    then .ditSafe
+  else if !(size == 0b11#2 && !q) &&
+          (opc == 0b00110#5 || opc == 0b00111#5 ||                   -- CMGT/CMHI, CMGE/CMHS
+           opc == 0b01000#5 || opc == 0b01010#5 ||                   -- SSHL/USHL, SRSHL/URSHL
+           opc == 0b10000#5 || opc == 0b10001#5 ||                   -- ADD/SUB, CMTST/CMEQ
+           (!u && opc == 0b10111#5))                                 -- ADDP
+    then .ditSafe
+  else if (opc == 0b00000#5 || opc == 0b00100#5 ||                   -- SHADD/UHADD, SHSUB/UHSUB
+           opc == 0b01100#5 || opc == 0b01101#5 ||                   -- SMAX/UMAX, SMIN/UMIN
+           opc == 0b01110#5 || opc == 0b01111#5 ||                   -- SABD/UABD, SABA/UABA
+           opc == 0b10010#5 ||                                       -- MLA/MLS
+           opc == 0b10100#5 || opc == 0b10101#5) && size != 0b11#2   -- SMAXP/UMAXP, SMINP/UMINP
+    then .ditSafe
+  else if opc == 0b10011#5 && ((!u && size != 0b11#2) || (u && size == 0b00#2))
+    then .ditSafe                                                    -- MUL (u=0), PMUL (u=1, 8B/16B)
+  else if opc == 0b10110#5 && (size == 0b01#2 || size == 0b10#2)
+    then .ditSafe                                                    -- SQDMULH/SQRDMULH
+  else if (!(size == 0b11#2 && !q) &&
+           (opc == 0b00001#5 || opc == 0b00101#5 ||                  -- SQADD/UQADD, SQSUB/UQSUB
+            opc == 0b01001#5 || opc == 0b01011#5)) ||                -- SQSHL/UQSHL, SQRSHL/UQRSHL
+          (opc == 0b00010#5 && size != 0b11#2)                       -- SRHADD/URHADD
+    then .nonDit
+  else .varTime
+
+/-- Fail-closed timing allowlist for `simdTwoRegMisc`. All vector-FP (`FABS`/`FNEG`, `FCM*`,
+    `FCVT*`, `FRINT*`, `SCVTF`/`UCVTF`, `FRECPE`/`FRSQRTE`, `FSQRT`) and unallocated encodings
+    return `.varTime`. -/
+def simdTwoRegMiscOpTiming (q u : Bool) (size : BitVec 2) (opc : BitVec 5) : OpTiming :=
+  if (opc == 0b00000#5 && ((!u && size != 0b11#2) || (u && !size.getLsbD 1))) || -- REV64/REV32
+     (!u && opc == 0b00001#5 && size == 0b00#2) ||                   -- REV16
+     ((opc == 0b00010#5 || opc == 0b00100#5 || opc == 0b00110#5) && size != 0b11#2) || -- *ADDLP, CLS/CLZ, *ADALP
+     (opc == 0b00101#5 && (size == 0b00#2 || (u && size == 0b01#2))) || -- CNT/NOT/RBIT
+     (!(size == 0b11#2 && !q) &&
+      (opc == 0b01000#5 || opc == 0b01001#5 ||                       -- CMGT/CMGE/CMEQ/CMLE #0
+       (!u && opc == 0b01010#5) || opc == 0b01011#5)) ||             -- CMLT #0, ABS/NEG
+     (!u && opc == 0b10010#5 && size != 0b11#2) ||                   -- XTN/XTN2
+     (u && opc == 0b10011#5 && size != 0b11#2)                       -- SHLL/SHLL2
+    then .ditSafe
+  else if (!(size == 0b11#2 && !q) &&
+           (opc == 0b00011#5 || opc == 0b00111#5)) ||                -- SUQADD/USQADD, SQABS/SQNEG
+          (u && opc == 0b10010#5 && size != 0b11#2) ||               -- SQXTUN/SQXTUN2
+          (opc == 0b10100#5 && size != 0b11#2) ||                    -- SQXTN/UQXTN
+          (opc == 0b11100#5 && size == 0b10#2)                       -- URECPE/URSQRTE
+    then .nonDit
+  else .varTime
+
+/-- Fail-closed timing allowlist for `simdAcrossLanes`. Vector-FP reductions (`FMAXV`/`FMINV`/
+    `FMAXNMV`/`FMINNMV`) and unallocated encodings return `.varTime`. -/
+def simdAcrossLanesOpTiming (q u : Bool) (size : BitVec 2) (opc : BitVec 5) : OpTiming :=
+  if size != 0b11#2 && !(size == 0b10#2 && !q) &&
+     (opc == 0b00011#5 || opc == 0b01010#5 || opc == 0b11010#5 || (!u && opc == 0b11011#5))
+    then .ditSafe
+  else .varTime
+
+/-- Fail-closed timing allowlist for `simdThreeDiff`. -/
+def simdThreeDiffOpTiming (size : BitVec 2) (opc : BitVec 4) : OpTiming :=
+  if validSimdThreeDiff size opc then .ditSafe
+  else if size != 3#2 && (opc == 9#4 || opc == 11#4 || opc == 13#4) then .nonDit
+  else .varTime
+
+/-- Exhaustive timing classification for `SimdElemIntOp` (no wildcard catchall). -/
+def simdElemIntOpTiming : SimdElemIntOp → OpTiming
+  | .mul | .mla | .mls | .sqdmulh | .sqrdmulh | .sqrdmlah
+  | .mlal _ | .mlsl _ | .mull _ => .ditSafe
+  | .sqrdmlsh | .sqdmlal | .sqdmlsl | .sqdmull => .nonDit
+
+/-- Fail-closed timing classification for `SimdElemInstr`. -/
+def simdElemOpTiming : SimdElemInstr → OpTiming
+  | .fp .. => .varTime
+  | .dot .. => .ditSafe
+  | .int _ _ iop _ _ _ _ _ => simdElemIntOpTiming iop
+
+/-- Fail-closed timing allowlist for `SimdScalarInstr`. -/
+def simdScalarOpTiming : SimdScalarInstr → OpTiming
+  | .shiftImm u _ _ opc _ _ =>
+    if opc == 0b00000#5 || opc == 0b00010#5 || opc == 0b00100#5 || opc == 0b00110#5 ||
+       (u && (opc == 0b01000#5 || opc == 0b01010#5)) then .ditSafe
+    else if (u && opc == 0b01100#5) || opc == 0b01110#5 ||
+            (u && (opc == 0b10000#5 || opc == 0b10001#5)) ||
+            opc == 0b10010#5 || opc == 0b10011#5 then .nonDit
+    else .varTime
+  | .threeSame _ size _ opc _ _ =>
+    if opc == 0b00110#5 || opc == 0b00111#5 || opc == 0b01000#5 || opc == 0b01010#5 ||
+       opc == 0b10000#5 || opc == 0b10001#5 ||
+       (opc == 0b10110#5 && (size == 0b01#2 || size == 0b10#2)) then .ditSafe
+    else if opc == 0b00001#5 || opc == 0b00101#5 || opc == 0b01001#5 || opc == 0b01011#5
+      then .nonDit
+    else .varTime
+  | .threeDiff size _ opc _ _ =>
+    if (size == 0b01#2 || size == 0b10#2) && (opc == 9#4 || opc == 11#4 || opc == 13#4)
+      then .nonDit
+    else .varTime
+  | .twoRegMisc u size opc _ _ =>
+    if opc == 0b01000#5 || opc == 0b01001#5 || (!u && opc == 0b01010#5) || opc == 0b01011#5
+      then .ditSafe
+    else if opc == 0b00011#5 || opc == 0b00111#5 ||
+            (u && opc == 0b10010#5 && size != 0b11#2) ||
+            (opc == 0b10100#5 && size != 0b11#2) then .nonDit
+    else .varTime
+  | .pairwise .. => .varTime
+
+/-- Exhaustive `FEAT_DIT` coverage check for LSE `AtomicOp` (no wildcard catchall). -/
+def atomicOpIsDitCovered : AtomicOp → Bool
+  | .ADD | .CLR | .EOR | .SET | .SMAX | .SMIN | .UMAX | .UMIN => true
+  | .SWP => false
+
+/-- Base single-instruction branch, memory, variable-latency, integer-division, and syscall effects
+    for `inst` in transition `(s, s')` before non-DIT operand-leakage augmentation (no wildcard
     catchall, so extending `Arm64.Instr` requires updating this match). -/
 def instEffectsBase (s s' : State) (inst : Instr) : List Effect :=
   match inst with
-  -- Pure register-to-register integer ALU, branches, hints, barriers, CRC32 (on Arm FEAT_DIT
-  -- list: `crc32.xml` `id="CRC32"`, `crc32c.xml` `id="CRC32C"`), integer SIMD & crypto ops
+  -- Pure register-to-register integer ALU, unconditional branches, hints, barriers, CRC32 (on Arm
+  -- FEAT_DIT list: `crc32.xml` `id="CRC32"`, `crc32c.xml` `id="CRC32C"`), integer SIMD & crypto ops
   | .adr .. | .addSubImm .. | .logicalImm .. | .moveWide .. | .bitfield .. | .extr ..
-  | .b .. | .bl .. | .bCond .. | .cbz .. | .tbz .. | .br .. | .blr .. | .ret ..
-  | .nop | .hint .. | .barrier .. | .sysReg .. | .msrDitImm .. | .udf ..
+  | .b .. | .bl .. | .br .. | .blr .. | .ret ..
+  | .nop | .hint .. | .barrier .. | .msrDitImm ..
   | .logicalShift .. | .addSubShift .. | .addSubExt .. | .addSubCarry ..
   | .condCompareReg .. | .condCompareImm .. | .condSelect .. | .dataProc1 ..
   | .dataProc3 .. | .crc32 ..
-  | .simdInsDup .. | .simdThreeSame ..
-  | .simdAcrossLanes .. | .simdPermute .. | .simdExt .. | .simdTbl ..
+  | .simdTbl ..
   | .simdAddpScalar .. | .simdDupScalar .. | .simdShlScalar .. | .simdPmull ..
-  | .simdThreeDiff .. | .aes .. | .cryptoSha2Reg .. | .cryptoSha3Reg ..
+  | .aes .. | .cryptoSha2Reg .. | .cryptoSha3Reg ..
   | .cryptoSha512Reg2 .. | .cryptoSha512Reg3 .. | .cryptoSha3FourReg .. | .cryptoXar .. => []
-  | .simdImmShift _ _ immh _ opc _ _ =>
-    if simdImmShiftIsFp immh opc then [.varTime] else []
-  | .simdTwoRegMisc _ _ size opc _ _ =>
-    if simdTwoRegMiscIsFp size opc then [.varTime] else []
+  | .udf .. => [.varTime]
+  -- Conditional branches record their taken/not-taken outcome explicitly so branches targeting
+  -- `pc + 4` cannot hide a secret-dependent condition behind identical next-PC events.
+  | .bCond cond _ => [.branch (ConditionHolds cond s.pstate)]
+  | .cbz w isNonZero rt _ =>
+    let val := s.readReg w rt
+    [.branch (if isNonZero then (val == 0#64) != true else val == 0#64)]
+  | .tbz _ isNonZero rt bitPos _ =>
+    [.branch ((s.readReg64 rt).getLsbD bitPos == isNonZero)]
+  -- System register reads/writes: fail closed on unmodeled `sysreg` encodings and trapping `MSR FPCR`.
+  | .sysReg isRead sysreg rt =>
+    if (if isRead then (sysRegReadVal? s sysreg).isSome
+        else sysRegWriteKnown sysreg && !(sysreg == 0x5a20#15 && s.readReg64 rt != 0#64)) then []
+    else [.varTime]
+  -- Multi-opcode AdvSIMD families: fail closed to `.varTime` outside explicit allowlists.
+  | .simdInsDup q op imm5 imm4 _ _ =>
+    if simdInsDupIsValid q op imm5 imm4 then [] else [.varTime]
+  | .simdPermute q size _ opcode _ _ =>
+    if simdPermuteIsValid q size opcode then [] else [.varTime]
+  | .simdExt q _ imm4 _ _ =>
+    if simdExtIsValid q imm4 then [] else [.varTime]
+  | .simdImmShift q op immh _ opc _ _ =>
+    if simdImmShiftOpTiming q op immh opc == .varTime then [.varTime] else []
+  | .simdThreeSame q u size _ opc _ _ =>
+    if simdThreeSameOpTiming q u size opc == .varTime then [.varTime] else []
+  | .simdTwoRegMisc q u size opc _ _ =>
+    if simdTwoRegMiscOpTiming q u size opc == .varTime then [.varTime] else []
+  | .simdAcrossLanes q u size opc _ _ =>
+    if simdAcrossLanesOpTiming q u size opc == .varTime then [.varTime] else []
+  | .simdThreeDiff _ _ size _ opc _ _ =>
+    if simdThreeDiffOpTiming size opc == .varTime then [.varTime] else []
   | .simdElem op =>
-    match op with
-    | .fp .. => [.varTime]
-    | .int .. | .dot .. => []
+    if simdElemOpTiming op == .varTime then [.varTime] else []
   | .simdScalar op =>
-    if simdScalarIsFp op then [.varTime] else []
+    if simdScalarOpTiming op == .varTime then [.varTime] else []
+  -- ARMv9 SVE / SVE2 instructions: emit exact memory read/write footprints for memory-access
+  -- accounting and `.varTime` to fail closed for constant-time proofs.
+  | .sve op =>
+    match op with
+    | .ldrZ _ rn imm9 =>
+      let addr := s.readReg64 (Reg.fromSPBits rn) + imm9.signExtend 64 * BitVec.ofNat 64 s.sve.vlBytes
+      [.memRead addr s.sve.vlBytes, .varTime]
+    | .strZ _ rn imm9 =>
+      let addr := s.readReg64 (Reg.fromSPBits rn) + imm9.signExtend 64 * BitVec.ofNat 64 s.sve.vlBytes
+      [.memWrite addr s.sve.vlBytes, .varTime]
+    | .ldrP _ rn imm9 =>
+      let addr := s.readReg64 (Reg.fromSPBits rn) + imm9.signExtend 64 * BitVec.ofNat 64 s.sve.plBytes
+      [.memRead addr s.sve.plBytes, .varTime]
+    | .strP _ rn imm9 =>
+      let addr := s.readReg64 (Reg.fromSPBits rn) + imm9.signExtend 64 * BitVec.ofNat 64 s.sve.plBytes
+      [.memWrite addr s.sve.plBytes, .varTime]
+    | .ld1Imm kind es msz _ _ rn _ imm4 =>
+      match kind with
+      | .firstFault | .nonFault => [.varTime]
+      | .normal | .nonTemporal =>
+        let lanes := es.lanes s.sve.vlBytes
+        let bytes := lanes * msz.bytes
+        let addr := s.readReg64 (Reg.fromSPBits rn) + imm4.signExtend 64 * BitVec.ofNat 64 bytes
+        [.memRead addr bytes, .varTime]
+    | .ld1Reg kind es msz _ _ rn rm _ =>
+      match kind with
+      | .firstFault | .nonFault => [.varTime]
+      | .normal | .nonTemporal =>
+        let lanes := es.lanes s.sve.vlBytes
+        let bytes := lanes * msz.bytes
+        let addr := s.readReg64 (Reg.fromSPBits rn) + (s.readReg64 (Reg.fromZRBits rm) <<< msz.shift)
+        [.memRead addr bytes, .varTime]
+    | .st1Imm _ es msz _ rn _ imm4 =>
+      let lanes := es.lanes s.sve.vlBytes
+      let bytes := lanes * msz.bytes
+      let addr := s.readReg64 (Reg.fromSPBits rn) + imm4.signExtend 64 * BitVec.ofNat 64 bytes
+      [.memWrite addr bytes, .varTime]
+    | .st1Reg _ es msz _ rn rm _ =>
+      let lanes := es.lanes s.sve.vlBytes
+      let bytes := lanes * msz.bytes
+      let addr := s.readReg64 (Reg.fromSPBits rn) + (s.readReg64 (Reg.fromZRBits rm) <<< msz.shift)
+      [.memWrite addr bytes, .varTime]
+    | .ld1r _ msz _ _ rn _ imm6 =>
+      let addr := s.readReg64 (Reg.fromSPBits rn) + BitVec.ofNat 64 (imm6.toNat * msz.bytes)
+      [.memRead addr msz.bytes, .varTime]
+    | .ld1rqImm _ _ rn _ imm4 =>
+      let addr := s.readReg64 (Reg.fromSPBits rn) + imm4.signExtend 64 * 16#64
+      [.memRead addr 16, .varTime]
+    | .ld1rqReg es _ rn rm _ =>
+      let addr := s.readReg64 (Reg.fromSPBits rn) + (s.readReg64 (Reg.fromZRBits rm) <<< es.shift)
+      [.memRead addr 16, .varTime]
+    | .ldNImm nreg _ _ rn _ imm4 =>
+      let bytes := nreg * s.sve.vlBytes
+      let addr := s.readReg64 (Reg.fromSPBits rn) + imm4.signExtend 64 * BitVec.ofNat 64 bytes
+      [.memRead addr bytes, .varTime]
+    | .ldNReg nreg es _ rn rm _ =>
+      let bytes := nreg * s.sve.vlBytes
+      let addr := s.readReg64 (Reg.fromSPBits rn) + (s.readReg64 (Reg.fromZRBits rm) <<< es.shift)
+      [.memRead addr bytes, .varTime]
+    | .stNImm nreg _ _ rn _ imm4 =>
+      let bytes := nreg * s.sve.vlBytes
+      let addr := s.readReg64 (Reg.fromSPBits rn) + imm4.signExtend 64 * BitVec.ofNat 64 bytes
+      [.memWrite addr bytes, .varTime]
+    | .stNReg nreg es _ rn rm _ =>
+      let bytes := nreg * s.sve.vlBytes
+      let addr := s.readReg64 (Reg.fromSPBits rn) + (s.readReg64 (Reg.fromZRBits rm) <<< es.shift)
+      [.memWrite addr bytes, .varTime]
+    | .ld1GatherScalarVec is64 msz _ firstFault scaled offSigned offIs64 pg rn zm _ =>
+      if firstFault then [.varTime]
+      else
+        let es : SveElemSize := if is64 then .D64 else .S32
+        let lanes := es.lanes s.sve.vlBytes
+        let pgVal := s.readPReg (pg.zeroExtend 4)
+        let base := s.readReg64 (Reg.fromSPBits rn)
+        let zmVal := s.readZReg zm
+        let scale := if scaled then msz.shift else 0
+        let laneEffs := (List.range lanes).filterMap fun e =>
+          if Sve.activePredElem pgVal e es.bytes then
+            let rawOff := Sve.getZLane64 zmVal e es.bits
+            let extOff :=
+              if offIs64 then rawOff
+              else if offSigned then (rawOff.truncate 32).signExtend 64
+              else (rawOff.truncate 32).zeroExtend 64
+            some (.memRead (base + (extOff <<< scale)) msz.bytes)
+          else none
+        .varTime :: laneEffs
+    | .ld1GatherVecImm is64 msz _ firstFault pg zn _ imm5 =>
+      if firstFault then [.varTime]
+      else
+        let es : SveElemSize := if is64 then .D64 else .S32
+        let lanes := es.lanes s.sve.vlBytes
+        let pgVal := s.readPReg (pg.zeroExtend 4)
+        let znVal := s.readZReg zn
+        let immOff := BitVec.ofNat 64 (imm5.toNat * msz.bytes)
+        let laneEffs := (List.range lanes).filterMap fun e =>
+          if Sve.activePredElem pgVal e es.bytes then
+            let laneBase :=
+              if is64 then Sve.getZLane64 znVal e 64
+              else (Sve.getZLane64 znVal e 32).truncate 32 |>.zeroExtend 64
+            some (.memRead (laneBase + immOff) msz.bytes)
+          else none
+        .varTime :: laneEffs
+    | .st1ScatterScalarVec is64 msz scaled offSigned offIs64 pg rn zm _ =>
+      let es : SveElemSize := if is64 then .D64 else .S32
+      let lanes := es.lanes s.sve.vlBytes
+      let pgVal := s.readPReg (pg.zeroExtend 4)
+      let base := s.readReg64 (Reg.fromSPBits rn)
+      let zmVal := s.readZReg zm
+      let scale := if scaled then msz.shift else 0
+      let laneEffs := (List.range lanes).filterMap fun e =>
+        if Sve.activePredElem pgVal e es.bytes then
+          let rawOff := Sve.getZLane64 zmVal e es.bits
+          let extOff :=
+            if offIs64 then rawOff
+            else if offSigned then (rawOff.truncate 32).signExtend 64
+            else (rawOff.truncate 32).zeroExtend 64
+          some (.memWrite (base + (extOff <<< scale)) msz.bytes)
+        else none
+      .varTime :: laneEffs
+    | .st1ScatterVecImm is64 msz pg zn _ imm5 =>
+      let es : SveElemSize := if is64 then .D64 else .S32
+      let lanes := es.lanes s.sve.vlBytes
+      let pgVal := s.readPReg (pg.zeroExtend 4)
+      let znVal := s.readZReg zn
+      let immOff := BitVec.ofNat 64 (imm5.toNat * msz.bytes)
+      let laneEffs := (List.range lanes).filterMap fun e =>
+        if Sve.activePredElem pgVal e es.bytes then
+          let laneBase :=
+            if is64 then Sve.getZLane64 znVal e 64
+            else (Sve.getZLane64 znVal e 32).truncate 32 |>.zeroExtend 64
+          some (.memWrite (laneBase + immOff) msz.bytes)
+        else none
+      .varTime :: laneEffs
+    | _ => [.varTime]
 
-  -- Supervisor call (`SVC #0`)
+  -- Supervisor call (`SVC #0`); other `.system` traps (`BRK`, non-zero `SVC`) fail closed.
   | .system isHalt imm =>
-    if !isHalt && imm == 0#16 then linuxSvcEffects s s' else []
+    if !isHalt && imm == 0#16 then linuxSvcEffects s s' else [.varTime]
 
   -- Variable-latency integer division (`UDIV`/`SDIV`, tagged with width, signedness, and
-  -- width-masked operands) and floating-point instructions (under-specified as `.varTime` so
-  -- constant-time proofs fail closed; per `ISA_A64_xml_A_profile-2026-06`, `fmov_float_gen.xml`,
-  -- `fmov_float.xml`, `fmov_float_imm.xml`, and `fmov_advsimd.xml` are NOT on Arm's `FEAT_DIT`
-  -- list — NEON crypto under DIT uses `UMOV`/`SMOV`/`INS`/`DUP`, which are DIT-covered.
-  -- `fcsel_float.xml` is the sole FP instruction in `FEAT_DIT` and is conservatively `.varTime`.)
+  -- width-masked operands), bitwise `FMOV (general)` (non-DIT; emits `.nonDit` on source bits),
+  -- and floating-point arithmetic/conversions (`.varTime` so constant-time proofs fail closed;
+  -- per `ISA_A64_xml_A_profile-2026-06`, `fmov_float_gen.xml`, `fmov_float.xml`,
+  -- `fmov_float_imm.xml`, and `fmov_advsimd.xml` are NOT on Arm's `FEAT_DIT` list — NEON crypto
+  -- under DIT uses `UMOV`/`SMOV`/`INS`/`DUP`, which are DIT-covered. `fcsel_float.xml` is the
+  -- sole FP instruction in `FEAT_DIT` and is conservatively `.varTime`.)
   | .dataProc2 w op _rd rn rm =>
     match op with
     | .UDIV => [.divOp w false (s.readReg w rn) (s.readReg w rm)]
     | .SDIV => [.divOp w true (s.readReg w rn) (s.readReg w rm)]
     | .LSLV | .LSRV | .ASRV | .RORV => []
-  | .fmovGprVec .. | .fpDataProc1 .. | .fpDataProc2 .. | .fpCompare .. | .fpImm ..
+  | .fmovGprVec sf ftype rmode opcode _ _ =>
+    if fmovGprVecIsBitwise sf ftype rmode opcode then [] else [.varTime]
+  | .fpDataProc1 .. | .fpDataProc2 .. | .fpCompare .. | .fpImm ..
   | .fpCondCompare .. | .fpCondSelect .. | .fpDataProc3 .. | .fpFixedConv ..
   | .simdFabdScalar .. | .simdIntToFpScalar .. | .simdFpToIntScalar ..
   | .simdFmulElem2s .. | .simdFaddpScalar .. => [.varTime]
@@ -444,7 +744,13 @@ def instEffectsBase (s s' : State) (inst : Instr) : List Effect :=
     else let ea := s.readReg64 rn; if sz.isAligned ea && s.mem.canRead ea sz.bytes then [.memRead ea sz.bytes] else []
   | .stxr sz _rel _rs rn _rt =>
     if !checkRegSPAligned s rn then []
-    else let ea := s.readReg64 rn; if sz.isAligned ea && s.mem.canWrite ea sz.bytes then [.memWrite ea sz.bytes] else []
+    else
+      let ea := s.readReg64 rn
+      if sz.isAligned ea && s.mem.canWrite ea sz.bytes then
+        -- On spurious failure no bytes are written, so record width 0 to keep `ea` observable
+        -- without over-counting `memAccessBytes` or reading stale memory in `memDataWords`.
+        [.memWrite ea (if s.exclWillFail then 0 else sz.bytes)]
+      else []
   | .ldxp sz _acq rn _rt _rt2 =>
     if !checkRegSPAligned s rn then []
     else
@@ -457,7 +763,8 @@ def instEffectsBase (s s' : State) (inst : Instr) : List Effect :=
     else
       let ea := s.readReg64 rn; let step := BitVec.ofNat 64 sz.bytes
       if (ea &&& (step + step - 1#64)) == 0#64 && s.mem.canWrite ea (2 * sz.bytes) then
-        [.memWrite ea sz.bytes, .memWrite (ea + step) sz.bytes]
+        let n := if s.exclWillFail then 0 else sz.bytes
+        [.memWrite ea n, .memWrite (ea + step) n]
       else []
   | .cas sz _acq _rel rs rn _rt =>
     if !checkRegSPAligned s rn then []
@@ -604,10 +911,16 @@ decreasing_by
   simp [List.length_drop]
   omega
 
-/-- Pack NZCV condition flags into a 4-bit mask in `BitVec 64`. -/
-def pstateBits (ps : PState) : BitVec 64 :=
-  (if ps.n then 8#64 else 0#64) ||| (if ps.z then 4#64 else 0#64) |||
-  (if ps.c then 2#64 else 0#64) ||| (if ps.v then 1#64 else 0#64)
+/-- Individual register operands of `AddrMode.RegOffset` so cancelling secret `(base, index)`
+    pairs that sum to the same effective address remain observable under `PSTATE.DIT = 0`. -/
+def addrModeDataVals (s : State) : AddrMode → List (BitVec 64)
+  | .RegOffset base index _ _ => [s.readReg64 base, s.readReg64 index]
+  | .Offset _ _ | .UnscaledOffset _ _ | .PreIndex _ _ | .PostIndex _ _ => []
+
+/-- Register post-index stride `Xm` read by AdvSIMD structure loads/stores when `postIdx = true`
+    and `rm ≠ 31` (`rm = 31` selects the immediate transfer-size stride). -/
+def postIdxRegVals (s : State) (postIdx : Bool) (rm : BitVec 5) : List (BitVec 64) :=
+  if postIdx && rm != 31#5 then [s.readReg64 (Reg.fromZRBits rm)] else []
 
 /-- Split a 128-bit SIMD/FP register `v` into `[lo64, hi64]`. -/
 def vregWords (s : State) (v : VReg) : List (BitVec 64) :=
@@ -635,96 +948,97 @@ def memDataWords (s s' : State) (effs : List Effect) : List (BitVec 64) :=
       (`AES*`, `SHA*`, `PMULL`, `RAX1`, `EOR3`, `BCAX`, `XAR`), and non-saturating /
       non-rounding-halving AdvSIMD integer ops (plus `SQDMULH`, `SQRDMULH`, `SQRDMLAH`).
     - **Not DIT-covered (`false`, emits `.nonDit` even when `PSTATE.DIT = 1`)**:
-      * `CAS*`, `CASP*`, `SWP*` (`cas.xml`, `casb.xml`, `cash.xml`, `casp.xml`, `swp*.xml`);
+      * `CAS*`, `CASP*`, `SWP*` (`cas.xml`, `casb.xml`, `cash.xml`, `casp.xml`, `swp*.xml`;
+        memory-access footprints assume `Unpredictable_WRITEFAILEDCAS = false`, matching `Eval.lean`);
+      * Prefetch hints `PRFM`/`PRFUM` (`prfm_imm.xml`, `prfm_reg.xml`, `prfm_lit.xml`, `prfum.xml`);
       * PC-relative literal loads `LDR`/`LDRSW` (literal, GP and SIMD&FP: `ldr_lit_gen.xml`,
         `ldrsw_lit.xml`, `ldr_lit_fpsimd.xml`);
       * `MRS`/`MSR` (register) and `DC ZVA` (`mrs.xml`, `msr_reg.xml`, `dc_sys.xml`);
+      * Bitwise `FMOV (general)` (`fmov_float_gen.xml`, the six GPR↔SIMD move encodings);
       * AdvSIMD saturating, rounding-halving, and reciprocal-estimate integer ops:
         `SQADD`/`UQADD`, `SQSUB`/`UQSUB`, `SRHADD`/`URHADD`, `SQSHL`/`UQSHL`, `SQRSHL`/`UQRSHL`,
         `SQSHLU`, `SQSHRN`/`SQRSHRN`/`UQSHRN`/`UQRSHRN`, `SQSHRUN`/`SQRSHRUN`, `SUQADD`/`USQADD`,
         `SQABS`/`SQNEG`, `SQXTN`/`UQXTN`, `SQXTUN`, `SQRDMLSH`, `SQDMLAL`, `SQDMLSL`, `SQDMULL`,
         `URECPE`, `URSQRTE`.
-    - **Already `.varTime` / `.divOp`**: scalar & vector FP (including `FMOV (general)` in
-      `fmov_float_gen.xml`, which is NOT on Arm's `FEAT_DIT` list) and `UDIV`/`SDIV`. -/
+    - **Branches under `PSTATE.DIT = 1` (architectural assumption)**: branch instructions
+      (`B.<cond>`, `CBZ`/`CBNZ`, `TBZ`/`TBNZ`, `BR`, `BLR`, `RET`) are marked `true` because their
+      control-flow observability is captured by `.branch taken` and `.pc`. At `PSTATE.DIT = 1`,
+      conditional branches expose only the 1-bit `taken` outcome (not the remaining bits of `Rt`
+      or other `NZCV` flags), and indirect branches expose the target address via `.pc`.
+    - **Not DIT-covered (`false`, already `.varTime` / `.divOp`)**: scalar & vector FP arithmetic
+      and conversions, trapping/unallocated encodings (`UDF`, `BRK`, non-zero `SVC`, unmodeled
+      SIMD sub-opcodes), and `UDIV`/`SDIV`. -/
 def isDitCovered : Instr → Bool
   | .adr .. | .addSubImm .. | .logicalImm .. | .moveWide .. | .bitfield .. | .extr ..
   | .b .. | .bl .. | .bCond .. | .cbz .. | .tbz .. | .br .. | .blr .. | .ret ..
-  | .nop | .hint .. | .barrier .. | .msrDitImm .. | .udf .. | .system ..
+  | .nop | .hint .. | .barrier .. | .msrDitImm ..
   | .logicalShift .. | .addSubShift .. | .addSubExt .. | .addSubCarry ..
   | .condCompareReg .. | .condCompareImm .. | .condSelect .. | .dataProc1 ..
-  | .dataProc2 .. | .dataProc3 .. | .crc32 ..
+  | .dataProc3 .. | .crc32 ..
   | .ldr .. | .str .. | .ldp .. | .stp .. | .ldnp .. | .stnp ..
   | .ldarStlr .. | .ldxr .. | .stxr .. | .ldxp .. | .stxp .. | .ldapr .. | .ldapurStlur ..
-  | .prfm .. | .prfmLit ..
   | .ldrSimd .. | .strSimd .. | .ldpSimd .. | .stpSimd .. | .ldnpSimd .. | .stnpSimd ..
   | .st1SinglePost .. | .simdLdSt1Single .. | .simdLdStSingle ..
   | .simdLdSt1Multi .. | .simdLdStMulti ..
   | .simdLd1r .. | .simdLd2r .. | .simdLd3r .. | .simdLd4r ..
-  | .simdInsDup .. | .simdAcrossLanes .. | .simdPermute .. | .simdExt .. | .simdTbl ..
+  | .simdTbl ..
   | .simdAddpScalar .. | .simdDupScalar .. | .simdShlScalar .. | .simdPmull ..
   | .aes .. | .cryptoSha2Reg .. | .cryptoSha3Reg .. | .cryptoSha512Reg2 ..
   | .cryptoSha512Reg3 .. | .cryptoSha3FourReg .. | .cryptoXar .. => true
+  | .system isHalt imm => !isHalt && imm == 0#16
+  | .dataProc2 _ op _ _ _ =>
+    match op with
+    | .LSLV | .LSRV | .ASRV | .RORV => true
+    | .UDIV | .SDIV => false
+  | .udf .. | .prfm .. | .prfmLit ..
   | .sysReg .. | .dcZva .. | .ldrLit .. | .ldrSimdLit .. | .cas .. | .casp .. => false
-  | .atomicRmw op .. => op != .SWP
+  | .atomicRmw op .. => atomicOpIsDitCovered op
   | .fmovGprVec .. | .fpDataProc1 .. | .fpDataProc2 .. | .fpCompare .. | .fpImm ..
   | .fpCondCompare .. | .fpCondSelect .. | .fpDataProc3 .. | .fpFixedConv ..
   | .simdFabdScalar .. | .simdIntToFpScalar .. | .simdFpToIntScalar ..
   | .simdFmulElem2s .. | .simdFaddpScalar .. => false
-  | .simdImmShift _ op immh _ opc _ _ =>
-    if immh == 0#4 then !simdImmShiftIsFp immh opc
-    else
-      !(simdImmShiftIsFp immh opc ||
-        (op && opc == 0b01100#5) ||
-        opc == 0b01110#5 ||
-        (op && (opc == 0b10000#5 || opc == 0b10001#5)) ||
-        opc == 0b10010#5 || opc == 0b10011#5)
-  | .simdThreeSame _ _ size _ opc _ _ =>
-    !(opc == 0b00001#5 || (opc == 0b00010#5 && size != 0b11#2) ||
-      opc == 0b00101#5 || opc == 0b01001#5 || opc == 0b01011#5)
-  | .simdTwoRegMisc _ u size opc _ _ =>
-    !(simdTwoRegMiscIsFp size opc ||
-      opc == 0b00011#5 || opc == 0b00111#5 ||
-      (u && opc == 0b10010#5 && size != 0b11#2) ||
-      (opc == 0b10100#5 && size != 0b11#2) ||
-      (opc == 0b11100#5 && size == 0b10#2))
-  | .simdThreeDiff _ _ _ _ opc _ _ =>
-    !(opc == 9#4 || opc == 11#4 || opc == 13#4)
-  | .simdElem op =>
-    match op with
-    | .fp .. => false
-    | .dot .. => true
-    | .int _ _ iop _ _ _ _ _ =>
-      !(iop == .sqrdmlsh || iop == .sqdmlal || iop == .sqdmlsl || iop == .sqdmull)
-  | .simdScalar op =>
-    if simdScalarIsFp op then false
-    else
-      match op with
-      | .shiftImm u _ _ opc _ _ =>
-        !((u && opc == 0b01100#5) || opc == 0b01110#5 ||
-          (u && (opc == 0b10000#5 || opc == 0b10001#5)) ||
-          opc == 0b10010#5 || opc == 0b10011#5)
-      | .threeSame _ _ _ opc _ _ =>
-        !(opc == 0b00001#5 || opc == 0b00101#5 || opc == 0b01001#5 || opc == 0b01011#5)
-      | .threeDiff .. => false
-      | .twoRegMisc u _ opc _ _ =>
-        !(opc == 0b00011#5 || opc == 0b00111#5 || (u && opc == 0b10010#5) || opc == 0b10100#5)
-      | .pairwise .. => false
+  | .simdInsDup q op imm5 imm4 _ _ => simdInsDupIsValid q op imm5 imm4
+  | .simdPermute q size _ opcode _ _ => simdPermuteIsValid q size opcode
+  | .simdExt q _ imm4 _ _ => simdExtIsValid q imm4
+  | .simdImmShift q op immh _ opc _ _ => simdImmShiftOpTiming q op immh opc == .ditSafe
+  | .simdThreeSame q u size _ opc _ _ => simdThreeSameOpTiming q u size opc == .ditSafe
+  | .simdTwoRegMisc q u size opc _ _ => simdTwoRegMiscOpTiming q u size opc == .ditSafe
+  | .simdAcrossLanes q u size opc _ _ => simdAcrossLanesOpTiming q u size opc == .ditSafe
+  | .simdThreeDiff _ _ size _ opc _ _ => simdThreeDiffOpTiming size opc == .ditSafe
+  | .simdElem op => simdElemOpTiming op == .ditSafe
+  | .simdScalar op => simdScalarOpTiming op == .ditSafe
+  | .sve _ => false
 
 /-- Data values (source register values, including destination registers the instruction also
     reads, NZCV flags, or loaded/stored memory words) observable when `inst` executes without
     `FEAT_DIT` coverage (`PSTATE.DIT = 0` or `isDitCovered inst = false`). Pure control/immediate
     ops (`B`, `BL`, `NOP`, `HINT`, `BARRIER`, `MSR DIT, #imm`, `ADR`, `MOVZ`/`MOVN`,
-    `MOVI`/`MVNI`), `UDIV`/`SDIV` (already `.divOp`), and FP ops (already `.varTime`) return `[]`.
+    `MOVI`/`MVNI`), `UDIV`/`SDIV` (already `.divOp`), and `.varTime` ops return `[]`.
     Assumption: `SVC #0` returns `[]` because the Linux kernel runs with `PSTATE.DIT = 1` on
     entry (arm64 kernel DIT support). -/
 def nonDitDataVals (s s' : State) (inst : Instr) (baseEffs : List Effect) : List (BitVec 64) :=
   match inst with
   | .b .. | .bl .. | .nop | .hint .. | .barrier .. | .msrDitImm .. | .udf ..
-  | .adr .. | .system .. | .prfm .. | .prfmLit ..
-  | .fmovGprVec .. | .fpDataProc1 .. | .fpDataProc2 .. | .fpCompare .. | .fpImm ..
+  | .adr .. | .system .. | .prfmLit ..
+  | .fpDataProc1 .. | .fpDataProc2 .. | .fpCompare .. | .fpImm ..
   | .fpCondCompare .. | .fpCondSelect .. | .fpDataProc3 .. | .fpFixedConv ..
   | .simdFabdScalar .. | .simdIntToFpScalar .. | .simdFpToIntScalar ..
   | .simdFmulElem2s .. | .simdFaddpScalar .. => []
+  | .prfm _ addr => addrModeDataVals s addr
+  | .fmovGprVec sf ftype rmode opcode rn rd =>
+    if opcode == 0b110#3 then
+      if !sf && ftype == 0b00#2 && rmode == 0b00#2 then [(s.readVReg32 rn).zeroExtend 64]
+      else if sf && ftype == 0b01#2 && rmode == 0b00#2 then [s.readVReg64 rn]
+      else if sf && ftype == 0b10#2 && rmode == 0b01#2 then [(s.readVReg128 rn).extractLsb' 64 64]
+      else []
+    else if opcode == 0b111#3 then
+      let src := Reg.fromZRBits rn
+      if !sf && ftype == 0b00#2 && rmode == 0b00#2 then [(s.readReg32 src).zeroExtend 64]
+      else if sf && ftype == 0b01#2 && rmode == 0b00#2 then [s.readReg64 src]
+      else if sf && ftype == 0b10#2 && rmode == 0b01#2 then
+        [(s.readVReg128 rd).truncate 64, s.readReg64 src]
+      else []
+    else []
   | .moveWide w op rd _ _ => if op == .MOVK then [s.readReg w rd] else []
   | .addSubImm w _ _ rn _ _ | .logicalImm w _ _ rn _ | .dataProc1 w _ _ rn => [s.readReg w rn]
   | .bitfield w op rd rn _ _ =>
@@ -742,23 +1056,43 @@ def nonDitDataVals (s s' : State) (inst : Instr) (baseEffs : List Effect) : List
     match op with
     | .SMADDL | .SMSUBL | .UMADDL | .UMSUBL =>
       [s.readReg .W32 rn, s.readReg .W32 rm, s.readReg64 ra]
-    | .MADD | .MSUB | .SMULH | .UMULH =>
+    | .MADD | .MSUB =>
       [s.readReg w rn, s.readReg w rm, s.readReg w ra]
+    | .SMULH | .UMULH =>
+      [s.readReg64 rn, s.readReg64 rm]
   | .crc32 _ sz _ rn rm =>
     [s.readReg .W32 rn, s.readReg (match sz with | .X64 => .W64 | _ => .W32) rm]
   | .bCond _ _ => [pstateBits s.pstate]
-  | .cbz w _ rt _ | .tbz w _ rt _ _ => [s.readReg w rt]
+  | .cbz w _ rt _ => [s.readReg w rt]
+  | .tbz _ _ rt _ _ => [s.readReg64 rt]
   | .br rn | .blr rn | .ret rn | .dcZva rn => [s.readReg64 rn]
-  | .sysReg isRead _ rt => [if isRead then s'.readReg64 rt else s.readReg64 rt]
-  | .ldr .. | .ldrLit .. | .str .. | .ldp .. | .stp .. | .ldnp .. | .stnp ..
-  | .ldarStlr .. | .ldxr .. | .stxr .. | .ldxp .. | .stxp .. | .ldapr .. | .ldapurStlur ..
-  | .ldrSimd .. | .strSimd .. | .ldrSimdLit .. | .ldpSimd .. | .stpSimd ..
-  | .ldnpSimd .. | .stnpSimd .. | .st1SinglePost ..
-  | .simdLdSt1Multi .. | .simdLdStMulti ..
-  | .simdLd1r .. | .simdLd2r .. | .simdLd3r .. | .simdLd4r .. => memDataWords s s' baseEffs
-  | .simdLdSt1Single isLoad _ _ _ _ _ _ _ vt =>
+  | .sysReg isRead sysreg rt =>
+    if isRead then
+      match sysRegReadVal? s sysreg with
+      | some v => [v]
+      | none => []
+    else if sysRegWriteKnown sysreg && !(sysreg == 0x5a20#15 && s.readReg64 rt != 0#64) then
+      [s.readReg64 rt]
+    else []
+  | .ldr _ _ _ _ addr | .str _ _ addr | .ldp _ _ _ _ addr | .stp _ _ _ addr
+  | .ldrSimd _ _ addr | .strSimd _ _ addr | .ldpSimd _ _ _ addr | .stpSimd _ _ _ addr =>
+    addrModeDataVals s addr ++ memDataWords s s' baseEffs
+  | .ldrLit .. | .ldnp .. | .stnp ..
+  | .ldarStlr .. | .ldxr .. | .ldxp .. | .ldapr .. | .ldapurStlur ..
+  | .ldrSimdLit .. | .ldnpSimd .. | .stnpSimd .. => memDataWords s s' baseEffs
+  | .stxr _ _ _ _ rt => s.readReg64 rt :: memDataWords s s' baseEffs
+  | .stxp _ _ _ _ rt rt2 => s.readReg64 rt :: s.readReg64 rt2 :: memDataWords s s' baseEffs
+  | .st1SinglePost _ rm _ _ _ _ _ =>
+    postIdxRegVals s true rm ++ memDataWords s s' baseEffs
+  | .simdLdSt1Multi _ _ _ _ _ postIdx rm _ | .simdLdStMulti _ _ _ _ _ postIdx rm _
+  | .simdLd1r _ _ _ postIdx rm _ | .simdLd2r _ _ _ postIdx rm _
+  | .simdLd3r _ _ _ postIdx rm _ | .simdLd4r _ _ _ postIdx rm _ =>
+    postIdxRegVals s postIdx rm ++ memDataWords s s' baseEffs
+  | .simdLdSt1Single isLoad _ postIdx rm _ _ _ _ vt =>
+    postIdxRegVals s postIdx rm ++
     (if isLoad then vregWords s vt else []) ++ memDataWords s s' baseEffs
-  | .simdLdStSingle isLoad _ _ selem _ _ _ _ _ vt =>
+  | .simdLdStSingle isLoad _ postIdx selem rm _ _ _ _ vt =>
+    postIdxRegVals s postIdx rm ++
     (if isLoad then (List.range selem).flatMap fun i => vregWords s (vt + BitVec.ofNat 5 i) else []) ++
     memDataWords s s' baseEffs
   | .cas _ _ _ rs _ rt => s.readReg64 rs :: s.readReg64 rt :: memDataWords s s' baseEffs
@@ -766,24 +1100,35 @@ def nonDitDataVals (s s' : State) (inst : Instr) (baseEffs : List Effect) : List
   | .casp _ _ _ rs rs2 _ rt rt2 =>
     s.readReg64 rs :: s.readReg64 rs2 :: s.readReg64 rt :: s.readReg64 rt2 ::
       memDataWords s s' baseEffs
-  | .simdImmShift _ _ immh _ opc rn rd =>
-    if simdImmShiftIsFp immh opc then []
+  | .simdImmShift q op immh _ opc rn rd =>
+    if simdImmShiftOpTiming q op immh opc == .varTime then []
     else if immh == 0#4 then
       let cmode := opc.extractLsb' 1 4
       if (cmode &&& 0b1001#4) == 0b0001#4 || (cmode &&& 0b1101#4) == 0b1001#4 then
         vregWords s rd
       else []
     else vregWords s rn ++ vregWords s rd
-  | .simdInsDup _ op _ _ rn rd =>
-    (if !op then [s.readReg64 (Reg.fromZRBits rn)] else []) ++ vregWords s rn ++ vregWords s rd
-  | .simdTwoRegMisc _ _ size opc rn rd =>
-    if simdTwoRegMiscIsFp size opc then []
+  | .simdInsDup q op imm5 imm4 rn rd =>
+    if simdInsDupIsValid q op imm5 imm4 then
+      (if !op then [s.readReg64 (Reg.fromZRBits rn)] else []) ++ vregWords s rn ++ vregWords s rd
+    else []
+  | .simdTwoRegMisc q u size opc rn rd =>
+    if simdTwoRegMiscOpTiming q u size opc == .varTime then []
     else vregWords s rn ++ vregWords s rd
-  | .simdAcrossLanes _ _ _ _ rn _
+  | .simdAcrossLanes q u size opc rn _ =>
+    if simdAcrossLanesOpTiming q u size opc == .varTime then []
+    else vregWords s rn
   | .simdAddpScalar rn _ | .simdDupScalar _ rn _ | .simdShlScalar _ rn _ => vregWords s rn
-  | .simdThreeSame _ _ _ rm _ rn rd | .simdThreeDiff _ _ _ rm _ rn rd =>
-    vregWords s rn ++ vregWords s rm ++ vregWords s rd
-  | .simdPermute _ _ rm _ rn _ | .simdExt _ rm _ rn _
+  | .simdThreeSame q u size rm opc rn rd =>
+    if simdThreeSameOpTiming q u size opc == .varTime then []
+    else vregWords s rn ++ vregWords s rm ++ vregWords s rd
+  | .simdThreeDiff _ _ size rm opc rn rd =>
+    if simdThreeDiffOpTiming size opc == .varTime then []
+    else vregWords s rn ++ vregWords s rm ++ vregWords s rd
+  | .simdPermute q size rm opcode rn _ =>
+    if simdPermuteIsValid q size opcode then vregWords s rn ++ vregWords s rm else []
+  | .simdExt q rm imm4 rn _ =>
+    if simdExtIsValid q imm4 then vregWords s rn ++ vregWords s rm else []
   | .simdPmull _ _ rm rn _ | .cryptoXar rm _ rn _ => vregWords s rn ++ vregWords s rm
   | .simdTbl _ rm len isTbx rn rd =>
     vregWords s rm ++ (if isTbx then vregWords s rd else []) ++
@@ -800,13 +1145,14 @@ def nonDitDataVals (s s' : State) (inst : Instr) (baseEffs : List Effect) : List
     | .int _ _ _ _ _ rm rn rd | .dot _ _ _ rm rn rd =>
       vregWords s rn ++ vregWords s rm ++ vregWords s rd
   | .simdScalar op =>
-    if simdScalarIsFp op then []
+    if simdScalarOpTiming op == .varTime then []
     else
       match op with
       | .threeSame _ _ rm _ rn rd | .threeDiff _ rm _ rn rd =>
         vregWords s rn ++ vregWords s rm ++ vregWords s rd
       | .shiftImm _ _ _ _ rn rd | .twoRegMisc _ _ _ rn rd | .pairwise _ _ rn rd =>
         vregWords s rn ++ vregWords s rd
+  | .sve _ => []
 
 /-- Single-instruction effects for `inst` in transition `(s, s')`: appends `.nonDit vals` when
     `PSTATE.DIT = 0` (`s.dit = false`) or `inst` is outside Arm's `FEAT_DIT` list
@@ -845,43 +1191,6 @@ inductive StepReachesTrace (prog : Program) (done : State → List Effect → Pr
       (hprog : ∃ s', Step prog s s')
       (hnext : ∀ s', Step prog s s' → StepReachesTrace prog done s' (tr ++ stepEffects prog s s')) :
       StepReachesTrace prog done s tr
-
-/-! ## 5. Projections: Constant-Time, External Syscalls, & Memory-Access Bounds -/
-
-/-- Constant-time projection of a single `Effect`: returns `none` for `.varTime` execution,
-    erases written output byte values in `.syscall (.write ...)`, and retains every `pc`,
-    `memRead`, `memWrite`, `nonDit`, `divOp`, `svcObs`, and syscall metadata/length. -/
-def ctEffect? : Effect → Option Effect
-  | .varTime => none
-  | .syscall (.write fd (some bs) ret) =>
-      some (.syscall (.write fd (some (List.replicate bs.length 0#8)) ret))
-  | e => some e
-
-/-- Constant-time projection of an effect trace: `some tr'` iff every event has known timing
-    leakage, and `none` if any event is `.varTime`. -/
-def ctTrace? (tr : List Effect) : Option (List Effect) :=
-  tr.mapM ctEffect?
-
-/-- Constant-time equivalence of two single effects (a partial equivalence relation):
-    `.varTime` never compares equivalent to any effect, including itself. -/
-def ctEffectEquiv (e₁ e₂ : Effect) : Prop :=
-  ∃ e, ctEffect? e₁ = some e ∧ ctEffect? e₂ = some e
-
-/-- Constant-time equivalence of two effect traces (a partial equivalence relation):
-    both traces have zero `.varTime` events (`ctTrace? = some _`) and identical projections.
-    Any trace containing `.varTime` is unrelated to every trace, including itself. -/
-def ctTraceEquiv (tr₁ tr₂ : List Effect) : Prop :=
-  ∃ t, ctTrace? tr₁ = some t ∧ ctTrace? tr₂ = some t
-
-/-- Logical external syscall trace projected from `tr`. -/
-def syscallTrace (tr : List Effect) : List SyscallEvent :=
-  tr.filterMap fun
-    | .syscall ev => some ev
-    | _ => none
-
-/-- Total bytes read or written across `.memRead` and `.memWrite` events in `tr`. -/
-def memAccessBytes (tr : List Effect) : Nat :=
-  tr.foldl (fun acc e => match e with | .memRead _ n | .memWrite _ n => acc + n | _ => acc) 0
 
 end Arm64
 

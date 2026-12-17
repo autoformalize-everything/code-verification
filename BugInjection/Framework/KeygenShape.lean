@@ -16,11 +16,10 @@ public import Symbolic.Specifications.Security.Binary
 /-!
 # Directory-Opaque `keygen` Refinement Shape and Disproof Combinators
 
-**Checked by Lean.** Bug-injection disproof combinators outside every promoted headline's trusted
-base. Defines the zero-existential `RefinementShape` `cliCompShapeKeygen` starting from `emptyDirs`
-+ `KeygenBoot` + `pinPeerIdentity` with closed `realOpaqueSem` (`Ghost := Unit`), together with
-`0-sorry` witness-to-disproof combinators refuting `SignalSessionSecureFor` and
-`SignalSessionSecure`.
+Bug-injection disproof combinators outside every promoted headline's trusted base. Defines the
+zero-existential `RefinementShape` `cliCompShapeKeygen` starting from `emptyDirs` + `KeygenBoot` +
+`pinPeerIdentity` with closed `realOpaqueSem` (`Ghost := Unit`), together with `0-sorry`
+witness-to-disproof combinators refuting `SignalSessionSecureFor` and `SignalSessionSecure`.
 -/
 
 public section

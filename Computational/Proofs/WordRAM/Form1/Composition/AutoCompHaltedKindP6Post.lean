@@ -24,19 +24,17 @@ public import Computational.Proofs.WordRAM.Form1.Composition.AutoCompHaltedKindP
 -- proof-setup: allow-public-import (`haltedPureKindRedSat` in exported statements)
 public import Computational.Proofs.WordRAM.Form1.Composition.HaltedInst
 -- proof-setup: allow-public-import (consolidated V2Base signature dependencies)
-public import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindV2Base
+public import Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindV2Core
 -- proof-setup: allow-public-import (`p6SmStep`, `KindStepDesSerOKG`, `KindStepFuel` in exported statements)
 public import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindP6Obligations
 -- proof-setup: allow-public-import (`DrReceiveSemNF` in exported statements)
-public import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindDrRecvSem
+public import Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindDrSem
 -- proof-setup: allow-public-import (`KindGsInv` in exported statements)
-public import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindGsInvDef
+public import Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindCore
 -- proof-setup: allow-public-import (`kindReachShp` in exported statements)
-public import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindReachSplit
 -- proof-setup: allow-public-import (`KindReach`, `compKindQueryCodecSpec17` in exported statements)
 public import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindSimExpr
 -- proof-setup: allow-public-import (`KSuppNF`, `p6SmStep` in exported statements)
-public import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindStepAnsParts
 -- proof-setup: allow-public-import (`stepCtx`, `haltedStepLocalSmGenC` in exported statements)
 public import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindStepWalk
 import Computational.Proofs.E2E.Dsl.CompositionHaltedReds
@@ -55,18 +53,8 @@ import Computational.Proofs.WordRAM.Form1.Composition.CompGameDesSer
 import Computational.Proofs.WordRAM.Form1.Composition.HaltedCompBounds
 import Computational.Proofs.WordRAM.Form1.Composition.HaltedCompNativeChain
 import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindCostInst
-import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindDrSendSem
-import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindDrTrChReach
-import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindDrTrFinishSem
-import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindFinishStartBody
-import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindFinishStartSem
-import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindFinishStartSemNF
-import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindGsTransWF
-import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindKSuppCong
-import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindKSuppExpr
-import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindKSuppLift
-import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindKSuppRen
-import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindPrepGhostSem
+import Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindFsSem
+import Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindSupp
 import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindStepSem
 import Computational.Proofs.WordRAM.Form1.Composition.HaltedNativeHolesInst
 import Computational.Proofs.WordRAM.Form1.Composition.HaltedPhaseWrappers
@@ -127,8 +115,8 @@ open Computational.Proofs.WordRAM.Form1.Composition.AbstractBridge (BhAnsWordWFS
   bhAnsBudgetTight qTot_add_two_lt_two_pow_sub_32_of_modelRAMWidthOK)
 open Computational.Proofs.WordRAM.Form1.Composition.AutoCompHaltedKindP6Base
   (haltedPureKindRedSat_handle_gsupp_of_KSuppNF kindNatWidthOK_step)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindV2Base (KSuppNF.caseOpt_gen
-  KSuppNF.ite_gen KSuppNF.query_keyInd KSuppNF.sample_pure fsCtx kindHandleSemNF
+open Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindV2Core (KSuppNF.caseOpt_gen
+  KSuppNF.ite_gen KSuppNF.sample_pure fsCtx kindHandleSemNF
   liftVal_unliftVal mirrorClampedE_pure mirrorClampedE_rest stCtx unliftVal)
 open Computational.Proofs.WordRAM.Form1.Composition.CompGameDesSer (bhQueryTD_mono)
 open Computational.Proofs.WordRAM.Form1.Composition.CompQuerySer (compKindAnsPred)
@@ -139,38 +127,38 @@ open Computational.Proofs.WordRAM.Form1.Composition.HaltedInst (e2eTargetGameCod
   haltedPureKindRedSat haltedPureKindRedSat_opSize_le_cap haltedPureKindRedSat_queriesIn_active)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindCostInst
   (active_finite_of_le_compKindAnsPred kindF0 kindF1 kindNatRC kindXS xb_step_kindNatRC)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindDrRecvSem (DrReceiveSemNF)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindDrRecvTailSem (get_wk5Ren get_wk6Ren)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindDrSendSem (drSend_wire)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindDrTrChReach (drChSendStage_wire)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindDrTrFinishSem (drTrSendStage_wire)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindFinishStartBody (FinishSpkBodyPostShp
+open Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindDrSem (DrReceiveSemNF)
+open Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindDrSem (get_wk5Ren get_wk6Ren)
+open Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindDrSem (drSend_wire)
+open Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindDrSem (drChSendStage_wire)
+open Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindDrSem (drTrSendStage_wire)
+open Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindFsSem (FinishSpkBodyPostShp
   finishSpkBodyShp_sem)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindFinishStartSem (mem_take_snoc)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindFinishStartSemNF (finishStart_sem
+open Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindFsSem (mem_take_snoc)
+open Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindFsSem (finishStart_sem
   snocTrack_sem)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindGsInvDef (KindGsInv)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindGsTransWF (chArmGsTransWF
+open Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindCore (KindGsInv)
+open Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindFsSem (chArmGsTransWF
   crArmGsTransWF dlArmGsTransWF ijArmGsTransWF trArmGsTransWF)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindGsTransWFDef (GsTransWF)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindKSupp (KESuppNF KSuppNF KSuppNF.bind
+open Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindCore (GsTransWF)
+open Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindSupp (KESuppNF KSuppNF KSuppNF.bind
   KSuppNF.caseSum_pure KSuppNF.ret_pure)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindKSuppCong (KESuppNF.pair
+open Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindSupp (KESuppNF.pair
   KSuppNF.caseOpt KSuppNF.ite KSuppNF.ret)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindKSuppExpr (KESuppNF.of_qFree)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindKSuppLift (KSuppNF.appLiftC)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindKSuppRen (KSuppNF.renComp)
+open Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindSupp (KESuppNF.of_qFree)
+open Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindSupp (KSuppNF.appLiftC)
+open Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindSupp (KSuppNF.renComp)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindP6Obligations (KindStepDesSerOKG
   KindStepFuel kindQh p6SmStep)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindPrepGhostSem (appLiftPrep_inl_ans
+open Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindDrSem (appLiftPrep_inl_ans
   appLiftPrep_inr_mem)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindReachInst (kindFS kindInvN kindQTot
   kindReach kindReach_base kindΔ)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindReachSplit (KindAnsSemSm
+open Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindDrSem (KindAnsSemSm
   kindReachShp kindReach_iff)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindSimExpr (KindReach
   KindReach.step_noop compKindQueryCodecSpec17)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindStepAnsParts (finRetE_eval_fst
+open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindP6Obligations (finRetE_eval_fst
   p6SmStep_stepC_eq)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindStepSem (kindQTot_lt144
   kindStepAnsSem kindStepSem)
@@ -789,17 +777,17 @@ private theorem finishStart_ksuppNF (hWin : RAMWordWindow w) (bOn : QueryBudget)
         (.some (drvBitE (.fst (.fst .v4)))) (.fst .v4) (.snd .v4) .v2 .v1 .v0)
       (fun _ y => Out y) := by
   unfold finishStartSpkHaltedClampedE
-  refine HaltedKindKSuppExpr.KESuppNF.letE
+  refine CompRegimeKindSupp.KESuppNF.letE
     (Ra := fun (ρ : Env (fsCtx S ℓ Pt Γ')) x => x = (ρ.get (.succ (.succ (.succ (.succ .zero))))).1)
     (KESuppNF.of_qFree rfl fun _ _ => rfl) ?_
-  refine HaltedKindKSuppExpr.KESuppNF.letE
+  refine CompRegimeKindSupp.KESuppNF.letE
     (Ra := fun (ρ' : Env (Ty.prod _ _ :: _)) r => BPost (envHd ρ').1 r) ?_ ?_
-  · refine HaltedKindV2Base.KESuppNF.liftLet1E
+  · refine CompRegimeKindV2Core.KESuppNF.liftLet1E
       (Ra := fun (ρ' : Env (Ty.prod _ _ :: _)) (x : (Ty.prod _ (Ty.prod _ _)).denote) =>
         x.2.1 = (envHd ρ').1) (Q := fun _ => True)
       (KESuppNF.of_qFree rfl fun ρ' _ => by cases ρ'; rfl) hBody (fun _ _ _ _ => trivial)
       fun ρ' x y _ hx hy => by have hy' : BPost x.2.1 y := hy; rwa [hx] at hy'
-  refine HaltedKindKSuppCong.KESuppNF.caseOpt
+  refine CompRegimeKindSupp.KESuppNF.caseOpt
     (Re := fun (ρ'' : Env (Ty.prod (Ty.prod _ _) _ :: _)) o => o = (envHd ρ'').1.1)
     (KESuppNF.of_qFree rfl fun ρ'' _ => by cases ρ''; rfl) ?_ ?_
   · refine KESuppNF.of_qFree rfl fun ρ'' h => ?_
@@ -807,7 +795,7 @@ private theorem finishStart_ksuppNF (hWin : RAMWordWindow w) (bOn : QueryBudget)
     obtain ⟨⟨⟨hP, hs⟩, hr⟩, -⟩ := h
     have hs' : s = (ρ.get (.succ (.succ (.succ (.succ .zero))))).1 := hs; subst hs'
     exact hNone ρ r hP hr
-  refine HaltedKindKSuppCong.KESuppNF.caseOpt (Re := fun _ _ => True) (fun _ _ _ _ => trivial) ?_ ?_
+  refine CompRegimeKindSupp.KESuppNF.caseOpt (Re := fun _ _ => True) (fun _ _ _ _ => trivial) ?_ ?_
   · refine KESuppNF.of_qFree rfl fun ρ3 h => ?_
     rcases ρ3 with _ | ⟨i, _ | ⟨r, _ | ⟨s, ρ⟩⟩⟩
     obtain ⟨⟨⟨⟨hP, hs⟩, hr⟩, hi⟩, -⟩ := h
@@ -849,12 +837,12 @@ private theorem finishStartSpkGenIdx_sem (hWin : RAMWordWindow w) (qS nP nB nO n
           bModeE σE argsE))
       (fun ρ y => ∀ i : ℕ, y.1 = some i →
         i = ((liftE2EExpr (Pt := Pt) σE).eval ρ).2.2.2.1.length) := by
-  refine HaltedKindKSuppExpr.KESuppNF.letE
+  refine CompRegimeKindSupp.KESuppNF.letE
     (Ra := fun ρ p => p = (liftE2EExpr (Pt := Pt) (Expr.pair (Expr.pair bModeE σE) argsE)).eval ρ)
     (KESuppNF.of_qFree hq fun _ _ => rfl) ?_
-  refine HaltedKindKSuppCong.KESuppNF.caseOpt (Re := fun _ _ => True) (fun _ _ _ _ => trivial)
+  refine CompRegimeKindSupp.KESuppNF.caseOpt (Re := fun _ _ => True) (fun _ _ _ _ => trivial)
     (KESuppNF.of_qFree rfl fun _ _ _ h => nomatch h) ?_
-  refine HaltedKindKSuppCong.KESuppNF.caseOpt (Re := fun _ _ => True) (fun _ _ _ _ => trivial)
+  refine CompRegimeKindSupp.KESuppNF.caseOpt (Re := fun _ _ => True) (fun _ _ _ _ => trivial)
     (KESuppNF.of_qFree rfl fun _ _ _ h => nomatch h) ?_
   refine KESuppNF.of_qFree rfl fun ρ hP => by
     match ρ, hP with
@@ -882,7 +870,7 @@ private theorem kindFin_idxNF (hWin : RAMWordWindow w) (nIO : ℕ) (b bOn : Quer
         (C := MP.sp.C) (K := MP.sp.K) (decT := MP.sp.decT) (encT := MP.sp.encT) bOn qStart))
       (fun ρ y => ∀ i : ℕ, y.1.1 = some i → i = (envHd ρ).2.1.2.2.2.1.length) := by
     unfold finishSpkWithPqrClampedBodyE
-    refine HaltedKindKSuppCong.KESuppNF.pair (Rb := fun _ _ => True)
+    refine CompRegimeKindSupp.KESuppNF.pair (Rb := fun _ _ => True)
       (finishStartSpkGenIdx_sem (S := S) (MP := MP) (cap := cap) (Γ := [_]) hWin _ _ _ _ _
         _ _ _ rfl) (fun _ _ _ _ => trivial) fun ρ _ _ _ hx _ => by
       match ρ with | .cons _ .nil => exact hx
@@ -1285,6 +1273,9 @@ theorem kindHandleAnsShp_redsHalted
       (fun _ ⟨⟨hm, hR⟩, h1, h2⟩ => ⟨hm, hR, h1, h2⟩) (fun _ _ _ h => h))
     hStepWire).conseq (fun _ ⟨hm, hR, hQ⟩ => ⟨⟨hm, hR⟩, hQ⟩) (fun _ _ _ h => h)
 
+section
+attribute [local irreducible] wireEval gsupp
+
 omit [DecidableEq Pt] [SampleableType Pt] in
 /-- **M4 core**: `KindHandlePostOK` from the handle-level answer-shape walk `hAns`. -/
 theorem kindHandlePostOK_of_ansShp
@@ -1328,6 +1319,8 @@ theorem kindHandlePostOK_of_ansShp
     qStart _ _ (hSem m) (.cons s (.cons ((e2eTargetGameCodecSat S ℓ Pt w).qenc t) .nil))
     ⟨hm, hRsem, t, ht, rfl⟩ v hv
   exact kindHandleAnsPost_of_shpW h1 fun a' ha => by have h3 := h2.1; rw [ha] at h3; exact h3
+
+end
 
 omit [DecidableEq Pt] [SampleableType Pt] in
 /-- **M4: P6 `stepDS` field** at `compKindQueryCodecSpec17`, from `RAMWidthOK`, `DrReceiveSemNF`,

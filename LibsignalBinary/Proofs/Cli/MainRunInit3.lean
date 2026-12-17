@@ -48,6 +48,7 @@ namespace LibsignalBinary.Proofs.Cli.MainRunInit3
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
+open LibsignalBinary.Proofs.Runtime.Defs (openatCap)
 open AtomSep (SepProp SepPersistent CalleeSavedPreserved Dfrac Entails Reaches ReachesAt MachineRegs regsOwn StackBelow emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToU128 ptsToUninit ptsToUninit_add fdCredit fsEntries sepExists_intro sepConj_mono_left pure_sepConj_intro_left)
 open AtomSep.ObjLink (LinkPlacement CodeAtom CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
@@ -140,7 +141,7 @@ private theorem run_init_0710_dec_err_at {onExit : ProcessOutcome → Prop} {pl 
         RawHeapBuf m.Block idCap idPtr ∗ ptsTo lPtr .full lName ∗ VecU8Tail m.Block lCap lPtr .full lName ∗
         ptsTo bPtr .full bundleDir ∗ VecU8Tail m.Block bCap bPtr .full bundleDir ∗
         ptsToUninit sretPtr 344 ∗ StoresOwn pl m.Block storesPtr .full st ∗
-        fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa1 sa1 ∗
+        openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa1 sa1 ∗
         InitBundlePass pl (abortEnv := abortEnv) pan callPtr inputPtr nextPtr dqIn dqTape input tape spF qTail)
       (fun pc' => ⌜pc' = pl.atomAddr cliRunAtom.id + 0x2c84#64⌝ ∗ Q) := by
   have v094c := hpl.hrm.no_veneers cliRunAtom.id 0x094c
@@ -236,7 +237,7 @@ private theorem run_init_06f4_to_074c_at {onExit : ProcessOutcome → Prop} {pl 
           CliAddressOwn m.Block (spF + 0x2a0#64) .full rName rDev ∗ ptsToUninit (spF + 0x4d0#64) 48 ∗ ptsToUninit (spF + 0x1750#64) 48 ∗
           ptsToUninit (spF + 0x23b0#64) 48 ∗ ptsTo lPtr .full lName ∗ VecU8Tail m.Block lCap lPtr .full lName ∗
           ptsTo bPtr .full bundleDir ∗ VecU8Tail m.Block bCap bPtr .full bundleDir ∗ ptsToUninit sretPtr 344 ∗
-          StoresOwn pl m.Block storesPtr .full st ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa1 sa1 ∗
+          StoresOwn pl m.Block storesPtr .full st ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa1 sa1 ∗
           InitBundlePass pl (abortEnv := abortEnv) pan callPtr inputPtr nextPtr dqIn dqTape input tape spF qTail) Q) :
     Reaches onExit (pl.atomAddr cliRunAtom.id + 0x06f4#64)
       (ctx ∗ CodeAtomLoaded cliRunAtom pl ∗ regsOwn rbP ∗ StackBelow spF remCap ∗
@@ -246,7 +247,7 @@ private theorem run_init_06f4_to_074c_at {onExit : ProcessOutcome → Prop} {pl 
         ptsToUninit (spF + 0x4d0#64) 48 ∗ ptsToUninit (spF + 0x1750#64) 48 ∗ ptsToUninit (spF + 0x23b0#64) 48 ∗
         ptsTo idPtr .full idBs ∗ VecU8Tail m.Block idCap idPtr .full idBs ∗ ptsTo lPtr .full lName ∗ VecU8Tail m.Block lCap lPtr .full lName ∗
         ptsTo bPtr .full bundleDir ∗ VecU8Tail m.Block bCap bPtr .full bundleDir ∗ ptsToUninit sretPtr 344 ∗
-        StoresOwn pl m.Block storesPtr .full st ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa1 sa1 ∗
+        StoresOwn pl m.Block storesPtr .full st ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa1 sa1 ∗
         InitBundlePass pl (abortEnv := abortEnv) pan callPtr inputPtr nextPtr dqIn dqTape input tape spF qTail)
       (fun pc' => ⌜pc' = pl.atomAddr cliRunAtom.id + 0x2c84#64⌝ ∗ Q) := by
   rcases sp_off_props 0x4d0 48 hsp_nz hsp_al hsp_bnd (by decide) (by decide) (by decide) with ⟨_, _, h4d0_bnd⟩
@@ -329,7 +330,7 @@ private theorem run_init_06bc_id_err_at {onExit : ProcessOutcome → Prop} {pl :
         RawHeapBuf m.Block pCap pPtr ∗ ptsTo lPtr .full lName ∗ VecU8Tail m.Block lCap lPtr .full lName ∗
         ptsTo bPtr .full bundleDir ∗ VecU8Tail m.Block bCap bPtr .full bundleDir ∗
         ptsToUninit sretPtr 344 ∗ StoresOwn pl m.Block storesPtr .full st ∗
-        fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap paR saR ∗
+        openatCap ∗ fsEntries dqFs entries ∗ m.Heap paR saR ∗
         InitBundlePass pl (abortEnv := abortEnv) pan callPtr inputPtr nextPtr dqIn dqTape input tape spF qTail)
       (fun pc' => ⌜pc' = pl.atomAddr cliRunAtom.id + 0x2c84#64⌝ ∗ Q) := by
   have v06ec := hpl.hrm.no_veneers cliRunAtom.id 0x06ec; have v0878 := hpl.hrm.no_veneers cliRunAtom.id 0x0878
@@ -375,7 +376,7 @@ private theorem run_init_06bc_id_err_at {onExit : ProcessOutcome → Prop} {pl :
             ptsToUninit (spF + 0x1750#64) 48 ∗ ptsToUninit (spF + 0x23b0#64) 48 ∗
             SpeDetached6 m.Block (speTagBaseWord + 1#64) 22#64 rbAlloc.x0 22#64 (pl.atomAddr cst4_offcAtom.id) 4#64 ∗
             ptsTo lPtr .full lName ∗ VecU8Tail m.Block lCap lPtr .full lName ∗ RawHeapBuf m.Block bCap bPtr ∗
-            ptsToUninit sretPtr 344 ∗ StoresOwn pl m.Block storesPtr .full st ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗
+            ptsToUninit sretPtr 344 ∗ StoresOwn pl m.Block storesPtr .full st ∗ openatCap ∗ fsEntries dqFs entries ∗
             m.Heap (paR - mallocPhysCost 22) (saR - mallocSlotsCost 22) ∗
             InitBundlePass pl (abortEnv := abortEnv) pan callPtr inputPtr nextPtr dqIn dqTape input tape spF qTail)
           (fun pc' => ⌜pc' = pl.atomAddr cliRunAtom.id + 0x2c84#64⌝ ∗ Q) := by
@@ -444,7 +445,7 @@ theorem run_init_to_074c_at {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
           ptsTo lPtr .full lName ∗ VecU8Tail m.Block lCap lPtr .full lName ∗
           ptsTo bPtr .full bundleDir ∗ VecU8Tail m.Block bCap bPtr .full bundleDir ∗
           ptsToUninit sretPtr 344 ∗ StoresOwn pl m.Block storesPtr .full st ∗
-          fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa1 sa1 ∗
+          openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa1 sa1 ∗
           InitBundlePass pl (abortEnv := abortEnv) pan callPtr inputPtr nextPtr dqIn dqTape input tape spF qTail) Q) :
     ReachesAt onExit (pl.atomAddr cliRunAtom.id + 0x0654#64) (pl.atomAddr cliRunAtom.id + 0x2c84#64)
       (ctx ∗ CodeAtomLoaded cliRunAtom pl ∗ regsOwn rb ∗ StackBelow spF remCap ∗
@@ -453,7 +454,7 @@ theorem run_init_to_074c_at {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
         ptsTo lPtr .full lName ∗ VecU8Tail m.Block lCap lPtr .full lName ∗ ptsToUninit sretPtr 344 ∗
         CliCallOwn m.Block callPtr .full (.init rName rDev bundleDir) ∗ StoresOwn pl m.Block storesPtr .full st ∗
         ptsTo inputPtr dqIn input ∗ CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗
-        fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap paCur saCur ∗ (if pan then abortEnv else emp)) Q := by
+        openatCap ∗ fsEntries dqFs entries ∗ m.Heap paCur saCur ∗ (if pan then abortEnv else emp)) Q := by
   rcases sp_off_props 0x2a0 32 hsp_nz hsp_al hsp_bnd (by decide) (by decide) (by decide) with ⟨_, _, h2a0_bnd⟩
   rcases sp_off_props 0x4d0 48 hsp_nz hsp_al hsp_bnd (by decide) (by decide) (by decide) with ⟨_, _, h4d0_bnd⟩
   rcases sp_off_props 0x1750 48 hsp_nz hsp_al hsp_bnd (by decide) (by decide) (by decide) with ⟨_, _, h1750_bnd⟩
@@ -571,7 +572,7 @@ private theorem run_init_0c6c_reg_err_tail_at {onExit : ProcessOutcome → Prop}
         ptsToUninit (spF + 0x4d0#64) 48 ∗ ptsToUninit (spF + 0x1750#64) 48 ∗ ptsToUninit (spF + 0x23b0#64) 48 ∗
         SpeDetached6 m.Block (speTagBaseWord + 1#64) 22#64 bufPtr 22#64 (pl.atomAddr cst4_offcAtom.id) 4#64 ∗
         ptsTo lPtr .full lName ∗ VecU8Tail m.Block lCap lPtr .full lName ∗ RawHeapBuf m.Block bCap bPtr ∗
-        ptsToUninit sretPtr 344 ∗ StoresOwn pl m.Block storesPtr .full st ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗
+        ptsToUninit sretPtr 344 ∗ StoresOwn pl m.Block storesPtr .full st ∗ openatCap ∗ fsEntries dqFs entries ∗
         m.Heap pa1 sa1 ∗ InitBundlePass pl (abortEnv := abortEnv) pan callPtr inputPtr nextPtr dqIn dqTape input tape spF qTail)
       (fun pc' => ⌜pc' = pl.atomAddr cliRunAtom.id + 0x2c84#64⌝ ∗ Q) := by
   have hrbQ : rbQ = { rbQ with sp := spF, x12 := speTagBaseWord + 1#64, x19 := storesPtr, x20 := sretPtr,
@@ -624,7 +625,7 @@ private theorem run_init_0784_reg_err_at {onExit : ProcessOutcome → Prop} {pl 
         RawHeapBuf m.Block pCap pPtr ∗ ptsTo lPtr .full lName ∗ VecU8Tail m.Block lCap lPtr .full lName ∗
         ptsTo bPtr .full bundleDir ∗ VecU8Tail m.Block bCap bPtr .full bundleDir ∗
         ptsToUninit sretPtr 344 ∗ StoresOwn pl m.Block storesPtr .full st ∗
-        fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap paR saR ∗
+        openatCap ∗ fsEntries dqFs entries ∗ m.Heap paR saR ∗
         InitBundlePass pl (abortEnv := abortEnv) pan callPtr inputPtr nextPtr dqIn dqTape input tape spF qTail)
       (fun pc' => ⌜pc' = pl.atomAddr cliRunAtom.id + 0x2c84#64⌝ ∗ Q) := by
   have v0c14 := hpl.hrm.no_veneers cliRunAtom.id 0x0c14; have v0c20 := hpl.hrm.no_veneers cliRunAtom.id 0x0c20
@@ -720,7 +721,7 @@ theorem run_init_074c_to_0c6c_at {onExit : ProcessOutcome → Prop} {pl : LinkPl
           ptsTo lPtr .full lName ∗ VecU8Tail m.Block lCap lPtr .full lName ∗
           ptsTo bPtr .full bundleDir ∗ VecU8Tail m.Block bCap bPtr .full bundleDir ∗
           ptsToUninit sretPtr 344 ∗ StoresOwn pl m.Block storesPtr .full st ∗
-          fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa2 sa2 ∗
+          openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa2 sa2 ∗
           InitBundlePass pl (abortEnv := abortEnv) pan callPtr inputPtr nextPtr dqIn dqTape input tape spF qTail) Q) :
     ReachesAt onExit (pl.atomAddr cliRunAtom.id + 0x074c#64) (pl.atomAddr cliRunAtom.id + 0x2c84#64)
       (ctx ∗ CodeAtomLoaded cliRunAtom pl ∗ regsOwn rb1 ∗ StackBelow spF remCap ∗
@@ -734,7 +735,7 @@ theorem run_init_074c_to_0c6c_at {onExit : ProcessOutcome → Prop} {pl : LinkPl
         ptsTo lPtr .full lName ∗ VecU8Tail m.Block lCap lPtr .full lName ∗
         ptsTo bPtr .full bundleDir ∗ VecU8Tail m.Block bCap bPtr .full bundleDir ∗
         ptsToUninit sretPtr 344 ∗ StoresOwn pl m.Block storesPtr .full st ∗
-        fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa1 sa1 ∗
+        openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa1 sa1 ∗
         InitBundlePass pl (abortEnv := abortEnv) pan callPtr inputPtr nextPtr dqIn dqTape input tape spF qTail) Q := by
   rcases sp_off_props 0x4d0 48 hsp_nz hsp_al hsp_bnd (by decide) (by decide) (by decide) with ⟨_, _, h4d0_bnd⟩
   rcases sp_off_props 0x1750 48 hsp_nz hsp_al hsp_bnd (by decide) (by decide) (by decide) with ⟨h1750_nz, h1750_al, h1750_bnd⟩

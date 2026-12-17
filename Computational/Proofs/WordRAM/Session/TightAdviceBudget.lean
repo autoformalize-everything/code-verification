@@ -18,18 +18,9 @@ public import Computational.Proofs.WordRAM.Link.BankedChainExec -- proof-setup: 
 
 **Not trusted** (`Computational/Proofs/` only, `0` edits to `Specifications/` or `Theorems/`).
 
-Parameterizes the 8-hop banked Session chain linkers (`BankedSessionChain` and
-`PrefixChainEnvGuard`) by a `SessChainBudget` assigning each of the 34 dynamic Session reductions
-to one of five static `(ramProgramBits, length)` tiers (`XS`, `S`, `M1`, `M2`, `L`) plus a tight
-`refuseCorrB0` cap (`bits < 2 ^ 20`, `len ≤ 405`):
-
-* `SessChainBudget.legacy60`: uniform legacy placeholder budget (`D_sess = sessionAdviceBudget = 2 ^ 60`,
-  every tier at `2 ^ 55` bits / `2 ^ 42` instrs / `3 * 2 ^ 55` slack).
-* `SessChainBudget.tight36`: sharp Tier-1 tight budget at **`D_sess = 2 ^ 36`** (`68,719,476,736`
-  bits — `2 ^ 24×` tighter than `2 ^ 60`, `4×` tighter than `authAdviceBudget = 2 ^ 38`, and the
-  mathematical floor of the existing `11500 * len` linker formula).
-* `SessRedsStaticCapsAt B qep q D`: 34-reduction tiered static `(ramProgramBits, length)` bundle
-  consumed alongside `SessionRedsPhaseSpecs` by `BankedSessionChain` and `PrefixChainEnvGuard`.
+Parameterizes the 8-hop banked Session chain linkers by a `SessChainBudget` assigning each of the
+34 dynamic Session reductions to five static `(ramProgramBits, length)` tiers (`XS`, `S`, `M1`,
+`M2`, `L`) plus a tight `refuseCorrB0` cap (`bits < 2 ^ 20`, `len ≤ 405`).
 -/
 
 public section
@@ -40,7 +31,6 @@ open CryptoGames.LibsignalSession (maxForwardJumps)
 open CryptoGames.SM (admissibleLastLeakGuesses)
 open CryptoGames.SM.Construction (healEpoch)
 open CryptoVerification.E2E (spkSwapHybridCount)
-open CryptoVerification.E2E.Abstract (sessionAdviceBudget)
 open CryptoVerification.E2E.RAM (SessionRAMReds fsQ)
 open MainSecurity (OracleRAMTransducer TwoStageRAMTransducer ramProgramBits)
 open Computational.Proofs.WordRAM.Link.BankedChainExec (immCapC)
@@ -84,14 +74,10 @@ theorem Red2StaticCap.mono {B₁ L₁ B₂ L₂ : ℕ} {R : TwoStageRAMTransduce
 /-- Sharp Session advice budget (`2 ^ 36` bits). -/
 @[expose] def sessionAdviceBudgetTight : ℕ := 2 ^ 36
 
-/-- Tiered static advice budget for the 8-hop banked Session chain (`BankedSessionChain` and
-`PrefixChainEnvGuard`). -/
+/-- Tiered static advice budget for the 8-hop banked Session chain. -/
 structure SessChainBudget where
-  /-- Exported Session advice cap `D_sess` in `sessionDescH D_sess D_base`. -/
   D_sess : ℕ
-  /-- Per-stage `codeLen` slack (only checked against `immCapC = 2 ^ 195`). -/
   codeSlack : ℕ
-  /-- Per-stage `instrBitsBound` increment for `refuseCorrB0` (`bits < 2 ^ 20`, `len ≤ 405`). -/
   refuseInstr : ℕ
   tierXS_B : ℕ
   tierXS_L : ℕ
@@ -120,8 +106,6 @@ structure SessChainBudget where
   hCodeImmCoin : 7 * codeSlack + 5 * tierL_B + 4 * 2 ^ 192 + 50000 < immCapC
   hMono_B : tierXS_B ≤ tierS_B ∧ tierS_B ≤ tierM1_B ∧ tierM1_B ≤ tierM2_B ∧ tierM2_B ≤ tierL_B
   hMono_I : tierXS_I ≤ tierS_I ∧ tierS_I ≤ tierM1_I ∧ tierM1_I ≤ tierM2_I ∧ tierM2_I ≤ tierL_I
-  /-- Worst-case 8-hop path (`refuse + M1 + XS + L + XS + S + XS + XS`) + close overhead `2750000`
-  fits inside `D_sess`. -/
   hMaxPath :
     refuseInstr + tierM1_I + tierXS_I + tierL_I + tierXS_I + tierS_I + tierXS_I + tierXS_I +
       2750000 ≤ D_sess
@@ -137,139 +121,65 @@ structure SessChainBudget where
 
 theorem SessChainBudget.codeLen_le {B : SessChainBudget} {bits : ℕ} (hb : bits ≤ B.tierL_B) :
     5 * bits + 120 + 60 + 24 + 10000 ≤ B.codeSlack := by
-  have h := B.hCodeMax
-  omega
-
-theorem SessChainBudget.stageInstr_le {bits len inC paC capB capL capI : ℕ}
-    (hStep : capB + 11500 * capL + 500 * 60 + 500 * 24 + 200000 ≤ capI)
-    (hb : bits ≤ capB) (hl : len ≤ capL) (hin : inC ≤ 60) (hpa : paC ≤ 24) :
-    bits + 11500 * len + 500 * inC + 500 * paC + 200000 ≤ capI := by
-  omega
+  have := B.hCodeMax; omega
 
 theorem SessChainBudget.coinInstr_le {bits len capB capL capI : ℕ}
     (hStep : capB + 11500 * capL + 500 * 60 + 500 * 24 + 200000 ≤ capI)
-    (hb : bits ≤ capB) (hl : len ≤ capL) :
-    bits + 10000 * len ≤ capI := by
-  omega
+    (hb : bits ≤ capB) (hl : len ≤ capL) : bits + 10000 * len ≤ capI := by omega
 
 theorem SessChainBudget.closeAdv_l2_le (B : SessChainBudget) {acc : ℕ} (h : acc ≤ B.maxInstr) :
     150000 + acc + 500 * (515 + 2 * 65) + 800 + 2 ^ 21 ≤ B.D_sess := by
-  have hm := B.hMaxPath
-  unfold SessChainBudget.maxInstr at h
-  omega
+  have := B.hMaxPath; unfold SessChainBudget.maxInstr at h; omega
 
 theorem SessChainBudget.closeCoin1_l2_le (B : SessChainBudget) {acc cI : ℕ}
     (h : acc + cI ≤ B.maxInstr) :
     150000 + acc + cI + 500 * 60 + 500 * (525 + 2 * 65) + 30000 + 2 ^ 21 ≤ B.D_sess := by
-  have hm := B.hMaxPath
-  unfold SessChainBudget.maxInstr at h
-  omega
+  have := B.hMaxPath; unfold SessChainBudget.maxInstr at h; omega
 
 theorem SessChainBudget.closeCoin2_l2_le (B : SessChainBudget) {acc cI : ℕ}
     (h : acc + cI ≤ B.maxInstr) :
     150000 + acc + cI + 500 * 60 + 500 * (615 + 2 * 65) + 60000 + 2 ^ 21 ≤ B.D_sess := by
-  have hm := B.hMaxPath
-  unfold SessChainBudget.maxInstr at h
-  omega
+  have := B.hMaxPath; unfold SessChainBudget.maxInstr at h; omega
 
 theorem SessChainBudget.closeAdv_l3_le (B : SessChainBudget) {acc : ℕ} (h : acc ≤ B.maxInstr) :
     160000 + acc + 500 * (515 + 2 * 59) + 800 + 1090000 ≤ B.D_sess := by
-  have hm := B.hMaxPath
-  unfold SessChainBudget.maxInstr at h
-  omega
-
-theorem SessChainBudget.closeCoin1_l3_le (B : SessChainBudget) {acc cI : ℕ}
-    (h : acc + cI ≤ B.maxInstr) :
-    160000 + acc + cI + 500 * 60 + 500 * (525 + 2 * 59) + 30000 + 1090000 ≤ B.D_sess := by
-  have hm := B.hMaxPath
-  unfold SessChainBudget.maxInstr at h
-  omega
+  have := B.hMaxPath; unfold SessChainBudget.maxInstr at h; omega
 
 theorem SessChainBudget.closeCoin2_l3_le (B : SessChainBudget) {acc cI : ℕ}
     (h : acc + cI ≤ B.maxInstr) :
     160000 + acc + cI + 500 * 60 + 500 * (615 + 2 * 59) + 60000 + 1090000 ≤ B.D_sess := by
-  have hm := B.hMaxPath
-  unfold SessChainBudget.maxInstr at h
-  omega
+  have := B.hMaxPath; unfold SessChainBudget.maxInstr at h; omega
 
-/-- Legacy placeholder budget (`D_sess = 2 ^ 60`, every tier uniform at
-`2 ^ 55` bits / `2 ^ 42` instrs / `3 * 2 ^ 55` slack). -/
-@[expose] def SessChainBudget.legacy60 : SessChainBudget where
-  D_sess := 2 ^ 60
-  codeSlack := 2 ^ 58
-  refuseInstr := 3 * 2 ^ 55
-  tierXS_B := 2 ^ 55
-  tierXS_L := 2 ^ 42
-  tierXS_I := 3 * 2 ^ 55
-  tierS_B := 2 ^ 55
-  tierS_L := 2 ^ 42
-  tierS_I := 3 * 2 ^ 55
-  tierM1_B := 2 ^ 55
-  tierM1_L := 2 ^ 42
-  tierM1_I := 3 * 2 ^ 55
-  tierM2_B := 2 ^ 55
-  tierM2_L := 2 ^ 42
-  tierM2_I := 3 * 2 ^ 55
-  tierL_B := 2 ^ 55
-  tierL_L := 2 ^ 42
-  tierL_I := 3 * 2 ^ 55
-  hRefuseCode := by norm_num
-  hRefuseInstr := by norm_num
-  hXS_step := by norm_num
-  hS_step := by norm_num
-  hM1_step := by norm_num
-  hM2_step := by norm_num
-  hL_step := by norm_num
-  hCodeMax := by norm_num
-  hCodeImm := by norm_num [immCapC]
-  hCodeImmCoin := by norm_num [immCapC]
-  hMono_B := ⟨le_rfl, le_rfl, le_rfl, le_rfl⟩
-  hMono_I := ⟨le_rfl, le_rfl, le_rfl, le_rfl⟩
-  hMaxPath := by norm_num
+/-- Legacy placeholder budget (`D_sess = 2 ^ 60`). -/
+@[expose] def SessChainBudget.legacy60 : SessChainBudget := by
+  refine
+    { D_sess := 2 ^ 60, codeSlack := 2 ^ 58, refuseInstr := 3 * 2 ^ 55
+      tierXS_B := 2 ^ 55, tierXS_L := 2 ^ 42, tierXS_I := 3 * 2 ^ 55
+      tierS_B := 2 ^ 55, tierS_L := 2 ^ 42, tierS_I := 3 * 2 ^ 55
+      tierM1_B := 2 ^ 55, tierM1_L := 2 ^ 42, tierM1_I := 3 * 2 ^ 55
+      tierM2_B := 2 ^ 55, tierM2_L := 2 ^ 42, tierM2_I := 3 * 2 ^ 55
+      tierL_B := 2 ^ 55, tierL_L := 2 ^ 42, tierL_I := 3 * 2 ^ 55
+      hRefuseCode := ?_, hRefuseInstr := ?_, hXS_step := ?_, hS_step := ?_, hM1_step := ?_,
+      hM2_step := ?_, hL_step := ?_, hCodeMax := ?_, hCodeImm := ?_, hCodeImmCoin := ?_,
+      hMono_B := ⟨le_rfl, le_rfl, le_rfl, le_rfl⟩, hMono_I := ⟨le_rfl, le_rfl, le_rfl, le_rfl⟩,
+      hMaxPath := ?_ }
+  all_goals norm_num [immCapC]
 
-/-- **Sharp Tier-1 tight budget (`D_sess = 2 ^ 36 = 68,719,476,736`)**:
-* `refuseCorrB0`: `< 2 ^ 20` bits, `≤ 405` instrs ⇒ `6,000,000`
-* **XS** (9 reds): `≤ 100M` bits, `≤ 140k` instrs ⇒ `1,711,000,000`
-* **S** (4 reds): `≤ 180M` bits, `≤ 300k` instrs ⇒ `3,631,000,000`
-* **M1** (17 reds): `≤ 900M` bits, `≤ 1,560k` instrs ⇒ `18,841,000,000`
-* **M2** (3 reds): `≤ 1,400M` bits, `≤ 2,600k` instrs ⇒ `31,400,000,000`
-* **L** (1 red, `B_fs_u`): `≤ 1,700M` bits, `≤ 3,250k` instrs ⇒ `39,076,000,000`
-* Worst-case 8-hop path + close overhead: `68,400,750,000 < 68,719,476,736 = 2 ^ 36`. -/
-@[expose] def SessChainBudget.tight36 : SessChainBudget where
-  D_sess := sessionAdviceBudgetTight
-  codeSlack := 2 ^ 58
-  refuseInstr := 6000000
-  tierXS_B := 100000000
-  tierXS_L := 140000
-  tierXS_I := 1711000000
-  tierS_B := 180000000
-  tierS_L := 300000
-  tierS_I := 3631000000
-  tierM1_B := 900000000
-  tierM1_L := 1560000
-  tierM1_I := 18841000000
-  tierM2_B := 1400000000
-  tierM2_L := 2600000
-  tierM2_I := 31400000000
-  tierL_B := 1700000000
-  tierL_L := 3250000
-  tierL_I := 39076000000
-  hRefuseCode := by norm_num
-  hRefuseInstr := by norm_num
-  hXS_step := by norm_num
-  hS_step := by norm_num
-  hM1_step := by norm_num
-  hM2_step := by norm_num
-  hL_step := by norm_num
-  hCodeMax := by norm_num
-  hCodeImm := by norm_num [immCapC]
-  hCodeImmCoin := by norm_num [immCapC]
-  hMono_B := by norm_num
-  hMono_I := by norm_num
-  hMaxPath := by norm_num [sessionAdviceBudgetTight]
+/-- **Sharp Tier-1 tight budget (`D_sess = 2 ^ 36 = 68,719,476,736`)**. -/
+@[expose] def SessChainBudget.tight36 : SessChainBudget := by
+  refine
+    { D_sess := sessionAdviceBudgetTight, codeSlack := 2 ^ 58, refuseInstr := 6000000
+      tierXS_B := 100000000, tierXS_L := 140000, tierXS_I := 1711000000
+      tierS_B := 180000000, tierS_L := 300000, tierS_I := 3631000000
+      tierM1_B := 900000000, tierM1_L := 1560000, tierM1_I := 18841000000
+      tierM2_B := 1400000000, tierM2_L := 2600000, tierM2_I := 31400000000
+      tierL_B := 1700000000, tierL_L := 3250000, tierL_I := 39076000000
+      hRefuseCode := ?_, hRefuseInstr := ?_, hXS_step := ?_, hS_step := ?_, hM1_step := ?_,
+      hM2_step := ?_, hL_step := ?_, hCodeMax := ?_, hCodeImm := ?_, hCodeImmCoin := ?_,
+      hMono_B := ?_, hMono_I := ?_, hMaxPath := ?_ }
+  all_goals norm_num [immCapC, sessionAdviceBudgetTight]
 
-/-- **Tiered 34-reduction static `(ramProgramBits, length)` bundle (`SessRedsStaticCapsAt`)**
-matching the exact index guards of `SessionRedsPhaseSpecs`. -/
+/-- **Tiered 34-reduction static `(ramProgramBits, length)` bundle (`SessRedsStaticCapsAt`)**. -/
 structure SessRedsStaticCapsAt (B : SessChainBudget) (qep q : ℕ) (D : SessionRAMReds) : Prop where
   spkLeakRed : Red1StaticCap B.tierM1_B B.tierM1_L D.spk.spkLeakRed
   spkLeakRedU : Red1StaticCap B.tierXS_B B.tierXS_L D.spk.spkLeakRedU

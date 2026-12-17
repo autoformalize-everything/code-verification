@@ -15,7 +15,7 @@ import ProofLib.VDec.Lift.FnAtomicSound
 import ProofLib.VDec.Lift.FnEdgeSound
 import ProofLib.VDec.Lift.FnSimdMemSound
 import ProofLib.VDec.Lift.FnStackProbeSound
-import ProofLib.VDec.Lift.LeafAluSound
+import ProofLib.Sep.Tactics
 import ProofLib.Pure.Align
 
 /-!
